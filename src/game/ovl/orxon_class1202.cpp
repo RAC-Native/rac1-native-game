@@ -2,6 +2,7 @@
 // level 10's own addresses (`orig: L10:`).
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/metal.h>
@@ -226,7 +227,7 @@ void orx_2e3ef0_l10(uint32_t m) {
         sw(pv + 0x164, 2);
     } else {
         const uint32_t path = lvd::path(lw(pv + 0x1b0));
-        target_select(m, target, 0, 0, path + 0x10, lw(path), lwc1(pv + 0x1a0));
+        target_select(m, target, 0, 0, path + 0x10, lvd::path_n(path), lwc1(pv + 0x1a0));
     }
     if (lbu(m + 0x20) == 1 || lw(pv + 0x164) != 2) {
         sw(pv + 0x1d4, 0);

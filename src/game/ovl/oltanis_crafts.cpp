@@ -14,6 +14,7 @@
 // add a glow on one side. Ported by hand from Oltanis's own code (L14:0x2fc0f0, 0x2fc9a0, 0x2fc3e8, 0x2fcbb0,
 // 0x2fd918, 0x2fd310, 0x2fe238, 0x2fdbb8, 0x2fded0), the original's order of calls and float operations kept.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -157,8 +158,8 @@ void craft_respawn(uint32_t m, uint32_t pv, uint32_t state, int32_t delay) {
     sb(m + 0x20, state);
     sw(pv + 0x60, 0);
     sw(pv + 0x64, 0);
-    lq_sq(m + 0x10, path + 0x10);
-    swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+    lvd::path_copy_row(m + 0x10, path + 0x10);
+    swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
     swc1(pv + 0x80, 0.0f);
     swc1(pv + 0x78, 0.0f);
     swc1(pv + 0x74, 0.0f);
@@ -283,7 +284,7 @@ void olt_class908_update_l14(uint32_t m) {
     if (hit != 0 && lbu(m + 0x20) != 2) craft_blow_up(m, pv, 2);  // (0x002fc128)
     switch (lbu(m + 0x20)) {
     case 0:  // (0x002fc24c) set up: its path (none, or one without points: retired)
-        if (lw(pv + 0x68) == -1 || lw(lvd::path(lw(pv + 0x68))) == 0) {
+        if (lw(pv + 0x68) == -1 || lvd::path_n(lvd::path(lw(pv + 0x68))) == 0) {
             debug_printf_stub();  // (the original prints the uid)
             moby_retire(m);
             return;
@@ -328,7 +329,7 @@ void olt_class921_update_l14(uint32_t m) {
     if (hit != 0 && lw(pv + 0x8c) == -1 && lbu(m + 0x20) != 3) craft_blow_up(m, pv, 3);  // (0x002fcc8c)
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x002fcdc0) set up: its path, the three slots
-        if (lw(pv + 0x68) == -1 || lw(lvd::path(lw(pv + 0x68))) == 0) {
+        if (lw(pv + 0x68) == -1 || lvd::path_n(lvd::path(lw(pv + 0x68))) == 0) {
             debug_printf_stub();  // (the original prints the uid)
             moby_retire(m);
             return;

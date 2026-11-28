@@ -83,31 +83,31 @@ void ril_class79_update_l5(uint32_t m) {
         auto point = [path](int32_t i) { return path + 0x10 + static_cast<uint32_t>(i) * 16; };
         // the heading from point `a` to point `b`
         auto heading = [&](int32_t a, int32_t b) {
-            return atan2_f(fpu_sub(lwc1(point(b)), lwc1(point(a))), fpu_sub(lwc1(point(b) + 4), lwc1(point(a) + 4)));
+            return atan2_f(fpu_sub(lvd::path_f32(point(b)), lvd::path_f32(point(a))), fpu_sub(lvd::path_f32(point(b) + 4), lvd::path_f32(point(a) + 4)));
         };
-        if (lwc1(path + 0x1c) == -1.0f) {  // the path's turns not worked out yet
-            const int32_t last = lw(path) - 1;
+        if (lvd::path_f32(path + 0x1c) == -1.0f) {  // the path's turns not worked out yet
+            const int32_t last = lvd::path_n(path) - 1;
             float sharpest = 0.0f;
             lvd::set_path_f32(point(0) + 0xc, angle_sub(heading(0, 1), heading(last, 0)));
             int32_t i = 1;
-            for (; i < lw(path) - 1; ++i) {
+            for (; i < lvd::path_n(path) - 1; ++i) {
                 const float in = heading(i - 1, i);
                 const float turn = angle_sub(heading(i, i + 1), in);
                 lvd::set_path_f32(point(i) + 0xc, turn);
-                if (sharpest < abs_f(turn)) sharpest = abs_f(lwc1(point(i) + 0xc));
+                if (sharpest < abs_f(turn)) sharpest = abs_f(lvd::path_f32(point(i) + 0xc));
             }
-            const int32_t n = lw(path);
+            const int32_t n = lvd::path_n(path);
             {
                 const float in = heading(n - 2, n - 1);
                 lvd::set_path_f32(point(n - 1) + 0xc, angle_sub(heading(n - 1, 0), in));
             }
             const float scale = fpu_div(u2f(0x3f860a92u), sharpest);  // (60 degrees over the sharpest)
-            if (lw(path) > 0)
-                for (int32_t k = 0; k < lw(path); ++k) lvd::set_path_f32(point(k) + 0xc, fpu_mul(lwc1(point(k) + 0xc), scale));
+            if (lvd::path_n(path) > 0)
+                for (int32_t k = 0; k < lvd::path_n(path); ++k) lvd::set_path_f32(point(k) + 0xc, fpu_mul(lvd::path_f32(point(k) + 0xc), scale));
         }
-        swc1(pv + 0xc, vec3_distance(V(path + 0x10), V(path + 0x20)));
+        swc1(pv + 0xc, vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20)));
         sb(m + 0x20, 1);
-        swc1(pv + 8, fpu_mul(static_cast<float>(lw(path)), lwc1(pv + 4)));
+        swc1(pv + 8, fpu_mul(static_cast<float>(lvd::path_n(path)), lwc1(pv + 4)));
         break;
     }
     case 1: {  // (0x002d7450) flies

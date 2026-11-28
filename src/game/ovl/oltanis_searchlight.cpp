@@ -7,6 +7,7 @@
 // Also here: the turret group's helpers (0x2b44a8, 0x2b4500, 0x2b4670: in class 30's code, called only by the drones).
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -94,14 +95,14 @@ void class8_paths_init(uint32_t m) {
 
     auto measure_path = [](uint32_t path, uint32_t total_out) {
         if (total_out != 0) sw(total_out, 0);
-        const int32_t n = lw(path);
+        const int32_t n = lvd::path_n(path);
         for (int32_t i = 0; i < n; ++i) {
             const int32_t next = ee_rem(i + 1, n);
             const uint32_t p0 = path + 0x10u + (static_cast<uint32_t>(i) << 4);
             const uint32_t p1 = path + 0x10u + (static_cast<uint32_t>(next) << 4);
-            const float d = vec3_distance(V(p0), V(p1));
+            const float d = vec3_distance(lvd::path_row(p0), lvd::path_row(p1));
             lvd::set_path_f32(path + 0x1cu + (static_cast<uint32_t>(i) << 4), d);
-            if (total_out != 0 && i != lw(path) - 1) {
+            if (total_out != 0 && i != lvd::path_n(path) - 1) {
                 swc1(total_out, fpu_add(lwc1(total_out), d));
             }
         }
@@ -172,10 +173,11 @@ void class8_spot_advance(uint32_t m) {
 void class8_body_follow_spot(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t spot_path = lvd::path(lw(pv + 0x78));
+    const lvd::PathView sv(spot_path);  // (one lookup for the loop's reads)
     const int32_t seg_count = lw(pv + 0x84);
     float acc = 0.0f;
     for (int32_t i = 0; i < seg_count; ++i) {
-        acc = fpu_add(acc, lwc1(spot_path + 0x1cu + (static_cast<uint32_t>(i) << 4)));
+        acc = fpu_add(acc, sv.f32(spot_path + 0x1cu + (static_cast<uint32_t>(i) << 4)));
     }
     const float frac = fpu_div(fpu_add(acc, lwc1(pv + 0x1cc)), lwc1(pv + 0x16c));
     const uint32_t body_path = lvd::path(lw(pv + 0x74));
@@ -197,7 +199,7 @@ void class8_alert_path_step(uint32_t m, float spring_k, float speed, float dir) 
     const uint32_t path = lvd::path(lw(pv + 0x204));
     Vec4 target{};
     if (lh(pv + 0x208) != 0) {
-        target = V(path + (static_cast<uint32_t>(lw(path)) << 4));
+        target = lvd::path_row(path + (static_cast<uint32_t>(lvd::path_n(path)) << 4));
     } else {
         int32_t seg = lw(pv + 0x80);
         float dist = lwc1(pv + 0x8c);
@@ -448,19 +450,19 @@ void olt_class8_update_l14(uint32_t m) {
             return;
         }
         const int32_t p_body = lw(pv + 0x74);
-        if (p_body == -1 || lw(lvd::path(p_body)) == 0) { moby_retire(m); return; }
+        if (p_body == -1 || lvd::path_n(lvd::path(p_body)) == 0) { moby_retire(m); return; }
         const int32_t p_spot = lw(pv + 0x78);
-        if (p_spot == -1 || lw(lvd::path(p_spot)) == 0) { moby_retire(m); return; }
+        if (p_spot == -1 || lvd::path_n(lvd::path(p_spot)) == 0) { moby_retire(m); return; }
         if (lw(pv + 0x70) < 0) { moby_retire(m); return; }
         const int32_t p_alert = lw(pv + 0x204);
-        if (p_alert == -1 || lw(lvd::path(p_alert)) == 0) { moby_retire(m); return; }
+        if (p_alert == -1 || lvd::path_n(lvd::path(p_alert)) == 0) { moby_retire(m); return; }
 
         sb(m + 0x7f, 0x20);
         swc1(pv + 0x20, 4.0f);
         sh(pv + 0x24, 4);
         sb(pv + 0x28, 3);
-        V(m + 0x10) = V(lvd::path(lw(pv + 0x74)) + 0x10u);
-        V(pv + 0x170) = V(lvd::path(lw(pv + 0x78)) + 0x10u);
+        V(m + 0x10) = lvd::path_row(lvd::path(lw(pv + 0x74)) + 0x10u);
+        V(pv + 0x170) = lvd::path_row(lvd::path(lw(pv + 0x78)) + 0x10u);
         class8_paths_init(m);
 
         sh(pv + 0x88, 1);
@@ -623,10 +625,10 @@ void olt_class8_update_l14(uint32_t m) {
         if (class30_group_try_retract(lw(pv + 0x70)) != 0) {
             const uint32_t path = lvd::path(lw(pv + 0x204));
             sb(m + 0x20, 5);
-            const int32_t last_seg = lw(path) - 2;
+            const int32_t last_seg = lvd::path_n(path) - 2;
             sw(pv + 0x80, static_cast<uint32_t>(last_seg));
             sh(pv + 0x208, 0);
-            swc1(pv + 0x8c, lwc1(path + 0x1cu + (static_cast<uint32_t>(last_seg) << 4)));
+            swc1(pv + 0x8c, lvd::path_f32(path + 0x1cu + (static_cast<uint32_t>(last_seg) << 4)));
             class8_alert_path_step(m, u2f(0x3c23d70au), 5.0f, -1.0f);  // 0.01f
             moby_anim_set(m, 0, 0, frame_scale_i(10));
         }
@@ -654,7 +656,7 @@ void olt_class8_update_l14(uint32_t m) {
         const int32_t seg_count = lw(pv + 0x84);
         float acc = 0.0f;
         for (int32_t i = 0; i < seg_count; ++i) {
-            acc = fpu_add(acc, lwc1(spot_path + 0x1cu + (static_cast<uint32_t>(i) << 4)));
+            acc = fpu_add(acc, lvd::path_f32(spot_path + 0x1cu + (static_cast<uint32_t>(i) << 4)));
         }
         const float frac = fpu_div(fpu_add(acc, lwc1(pv + 0x1cc)), lwc1(pv + 0x16c));
         const uint32_t body_path = lvd::path(lw(pv + 0x74));

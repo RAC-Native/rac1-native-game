@@ -196,20 +196,20 @@ void kerwan_class898_update_l3(uint32_t m) {
     swc1(move, fpu_mul(cos_vu(lwc1(m + 0x48)), lwc1(pv + 0x64)));
     sw(move + 8, 0);
     swc1(move + 4, fpu_mul(sin_vu(lwc1(m + 0x48)), lwc1(pv + 0x64)));
-    vec3_add(V(move), V(move), V(lwu(pv + 0x60) + 0x10));
+    vec3_add(V(move), V(move), lvd::path_row(lwu(pv + 0x60) + 0x10));
     const uint32_t path = lwu(pv + 0x60);
-    const float len = lwc1(path + 0x1c);
+    const float len = lvd::path_f32(path + 0x1c);
     const int32_t i = float_to_int(fpu_div(lwc1(pv + 0x64), len));
     const float t = fpu_div(fpu_sub(lwc1(pv + 0x64), fpu_mul(int_to_float(i), len)), len);
-    if (!(i < lw(path) - 2)) {
+    if (!(i < lvd::path_n(path) - 2)) {
         moby_retire(m);
         ee_stack_free(0xb0);
         return;
     }
     const uint32_t at = static_cast<uint32_t>(i) << 4;
-    vec3_sub(V(leg), V(path + at + 0x20), V(path + at + 0x10));
+    vec3_sub(V(leg), lvd::path_row(path + at + 0x20), lvd::path_row(path + at + 0x10));
     vec3_scale(V(leg), V(leg), t);
-    vec3_add(V(m + 0x10), V(leg), V(lwu(pv + 0x60) + at + 0x10));
+    vec3_add(V(m + 0x10), V(leg), lvd::path_row(lwu(pv + 0x60) + at + 0x10));
     vec3_sub(V(move), V(m + 0x10), V(old));
     attach_frame_set(pv + 0x20, move, m + 0x40, m + 0x40);
     ee_stack_free(0xb0);
@@ -226,15 +226,15 @@ void kerwan_class899_update_l3(uint32_t m) {
         }
         const uint32_t path = lvd::path(lw(pv));
         swc1(L3_ADDR(0x00161bc0), fpu_mul(lwc1(0x0015ed6c), 3.0f));
-        for (int32_t i = 0; i < lw(path) - 2; ++i) {
+        for (int32_t i = 0; i < lvd::path_n(path) - 2; ++i) {
             const uint32_t p = path + 0x10 + static_cast<uint32_t>(i) * 0x10;
-            lvd::set_path_f32(p + 0xc, vec3_distance(V(p), V(p + 0x10)));
+            lvd::set_path_f32(p + 0xc, vec3_distance(lvd::path_row(p), lvd::path_row(p + 0x10)));
         }
         sw(pv + 4, 0);
         sb(m + 0x20, 1);
         sw(pv + 8, static_cast<uint32_t>(-1));
         const float gap = u2f(0x4039999au);  // 2.9
-        for (float along = gap; along < fpu_mul(int_to_float(lw(path)), lwc1(path + 0x1c)); along = fpu_add(along, gap)) {
+        for (float along = gap; along < fpu_mul(int_to_float(lvd::path_n(path)), lvd::path_f32(path + 0x1c)); along = fpu_add(along, gap)) {
             escalator_step_spawn_l3(path, along);
         }
         sb(m + 0x30, 0x60);

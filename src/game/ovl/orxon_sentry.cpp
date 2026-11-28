@@ -5,6 +5,7 @@
 // (`orig: L10:`).
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/orxon_common.h>
@@ -115,7 +116,7 @@ void sentry_frame(uint32_t m, bool b) {
     auto along = [&](int32_t p) {  // a target along path p (any target without one)
         if (p < 0) return target_select_any(m, target, lwc1(pv + 0x180));
         const uint32_t path = lvd::path(p);
-        return target_select(m, target, 0, 0, path + 0x10, lw(path), lwc1(pv + 0x180));
+        return target_select(m, target, 0, 0, path + 0x10, lvd::path_n(path), lwc1(pv + 0x180));
     };
     bool check = true;
     if (lw(pv + 0x174) == 2) {
@@ -203,7 +204,7 @@ void orx_class1196_update_l10(uint32_t m) {
     }
     case 5: {  // along its path (0x002df498)
         swc1(m + 0x58, 4.0f);
-        const Vec4 pt = V(path_point(lw(pv + 0x158)));
+        const Vec4 pt = lvd::path_row(path_point(lw(pv + 0x158)));
         const uint32_t pos = frame + 0x10, speed = frame + 0x14;
         swc1(speed, vec3_length(V(pv + 0x120)));
         const float dist = vec3_distance(pt, V(m + 0x10));
@@ -222,12 +223,12 @@ void orx_class1196_update_l10(uint32_t m) {
         if (!(dist < 1.0f)) break;
         const int32_t reached = lw(pv + 0x158);
         sw(pv + 0x158, static_cast<uint32_t>(reached + 1));
-        if (0.0f < lwc1(path_point(reached) + 0xc)) {  // a point with a cue
+        if (0.0f < lvd::path_f32(path_point(reached) + 0xc)) {  // a point with a cue
             sb(m + 0x20, 6);
             anim_to(m, 3);
             break;
         }
-        if (reached + 1 != lw(lvd::path(lw(pv + 0x150)))) break;
+        if (reached + 1 != lvd::path_n(lvd::path(lw(pv + 0x150)))) break;
         sb(m + 0x20, 10);  // the path's end
         anim_to(m, 4);
         note_floor(m, pv);
@@ -238,10 +239,10 @@ void orx_class1196_update_l10(uint32_t m) {
         yaw_seek(m + 0x48, pv + 0x170, atan2_f(fpu_sub(lwc1(watched + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(watched + 0x14), lwc1(m + 0x14))), accel,
                  accel, fpu_mul(dt(), turn_max));
         if ((lbu(m + 0x70) & 2) == 0) break;
-        const int32_t k = float_to_int(lwc1(path_point(lw(pv + 0x158) - 1) + 0xc)) - 1;
+        const int32_t k = float_to_int(lvd::path_f32(path_point(lw(pv + 0x158) - 1) + 0xc)) - 1;
         const uint32_t woken = moby_at(lw(pv + 0x160 + static_cast<uint32_t>(k) * 4));
         if (woken != 0) group_wake(woken);
-        if (lw(pv + 0x158) != lw(lvd::path(lw(pv + 0x150)))) {
+        if (lw(pv + 0x158) != lvd::path_n(lvd::path(lw(pv + 0x150)))) {
             sb(m + 0x20, 5);
             anim_to(m, 4);
         } else {

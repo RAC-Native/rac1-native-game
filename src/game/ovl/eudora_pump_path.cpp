@@ -5,6 +5,7 @@
 // states. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data
 // is L4_ADDR.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/eudora_mobys.h>
 #include <game/ovl/nanotech_draw.h>
@@ -28,12 +29,12 @@ void eud_class617_update_l4(uint32_t m) {
     const uint32_t path = lvd::path(lw(pv + 8));  // (a count, then points of 16 bytes)
     const uint32_t driver_pv = lwu(moby_at(lw(pv)) + 0x78);
     const uint32_t carried = moby_at(lw(pv + 4));
-    const float along = fpu_mul(fpu_sub(1.0f, lwc1(driver_pv)), int_to_float(lw(path) - 1));
+    const float along = fpu_mul(fpu_sub(1.0f, lwc1(driver_pv)), int_to_float(lvd::path_n(path) - 1));
     const float frac = float_fmod_vu(along, 1.0f);
     const int32_t point = float_to_int(along);
     const int32_t next = point + (frac == 0.0f ? 0 : 1);
-    vec3_scale(V(from), V(path + 0x10 + (static_cast<uint32_t>(point) << 4)), fpu_sub(1.0f, frac));
-    vec3_scale(V(to), V(path + 0x10 + (static_cast<uint32_t>(next) << 4)), frac);
+    vec3_scale(V(from), lvd::path_row(path + 0x10 + (static_cast<uint32_t>(point) << 4)), fpu_sub(1.0f, frac));
+    vec3_scale(V(to), lvd::path_row(path + 0x10 + (static_cast<uint32_t>(next) << 4)), frac);
     vec3_add(V(m + 0x10), V(from), V(to));
     lq_sq(carried + 0x10, m + 0x10);
     ee_stack_free(0xa0);

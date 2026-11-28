@@ -3,6 +3,7 @@
 // and 422 (the level's group-clear and Hydro-Pack / Raritanium hint monitor). Level 12 only: `orig: L12:`, level data
 // through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hoven_mobys.h>
 #include <game/ovl/novalis_mobys.h>
@@ -86,9 +87,9 @@ void hov_class336_update_l12(uint32_t m) {
         const uint32_t path = lvd::path(lw(pv + 0x74));
         sw(pv + 0x70, path);
         int32_t idx = lw(pv + 0xa0);
-        const int32_t last = lw(path) - 1;
+        const int32_t last = lvd::path_n(path) - 1;
         if (last < idx) idx = last;
-        lq_sq(m + 0x10, path + 0x10 + (static_cast<uint32_t>(idx) << 4));
+        lvd::path_copy_row(m + 0x10, path + 0x10 + (static_cast<uint32_t>(idx) << 4));
         sw(pv + 0x60, static_cast<uint32_t>(idx));
         sb(pv + 0x2a, 0x10);
         sb(pv + 0x28, 2);
@@ -103,12 +104,12 @@ void hov_class336_update_l12(uint32_t m) {
         const int32_t cur = lw(pv + 0x60);
         const uint32_t path = lwu(fol + 0x10);
         const int32_t dir = static_cast<int8_t>(lbu(fol + 4));
-        const int32_t n = lw(path);
+        const int32_t n = lvd::path_n(path);
         const int32_t prev = ee_rem(cur + n - dir, n);
         const int32_t next = ee_rem(cur + n + dir, n);
-        lq_sq(sp + 0x0, path + 0x10 + (static_cast<uint32_t>(prev) << 4));
-        lq_sq(sp + 0x10, path + 0x10 + (static_cast<uint32_t>(cur) << 4));
-        lq_sq(sp + 0x20, path + 0x10 + (static_cast<uint32_t>(next) << 4));
+        lvd::path_copy_row(sp + 0x0, path + 0x10 + (static_cast<uint32_t>(prev) << 4));
+        lvd::path_copy_row(sp + 0x10, path + 0x10 + (static_cast<uint32_t>(cur) << 4));
+        lvd::path_copy_row(sp + 0x20, path + 0x10 + (static_cast<uint32_t>(next) << 4));
         vec3_sub(V(sp + 0x0), V(sp + 0x10), V(sp + 0x0));
         vec3_sub(V(sp + 0x10), V(sp + 0x20), V(sp + 0x10));
         const float yaw0 = atan2_f(lwc1(sp + 0x0), lwc1(sp + 0x4));
@@ -122,7 +123,7 @@ void hov_class336_update_l12(uint32_t m) {
         if (dist < speed) {
             sw(pv + 0x60, static_cast<uint32_t>(next));
             const uint32_t p2 = lwu(fol + 0x10);
-            if (next == lw(p2) - 1) lq_sq(m + 0x10, p2 + 0x10);
+            if (next == lvd::path_n(p2) - 1) lvd::path_copy_row(m + 0x10, p2 + 0x10);
         }
         const uint32_t vel = sp + 0x30;
         vec3_sub(V(vel), V(sp + 0x20), V(m + 0x10));

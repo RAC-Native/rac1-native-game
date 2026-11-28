@@ -17,6 +17,7 @@
 // of the hero's mode 0xf, +0x39c the state after a scene, +0x3a0 / +0x3a4 the attached mobys, +0x3b0 its sound slot,
 // +0x3c0 its home, +0x3ec the hero's ride seen.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/devastator.h>
@@ -142,7 +143,7 @@ void phase_next(uint32_t m, uint32_t pv, uint32_t sp) {
     sw(pv + 0x374, 0);
     const uint32_t home = pv + 0x300;
     const uint32_t arena = box_centre(lw(pv + 0x250 + static_cast<uint32_t>(old) * 4));
-    lq_sq(home, path + 0x10);
+    lvd::path_copy_row(home, path + 0x10);
     vec3_sub(V(home), V(home), V(arena));
     vec2_set_length(V(home), V(home), 25.0f);
     sw(home + 8, 0);
@@ -170,7 +171,7 @@ void phase_next(uint32_t m, uint32_t pv, uint32_t sp) {
     swc1(first_angles + 8, atan2_f(fpu_sub(lwc1(home + 0), lwc1(first + 0)), fpu_sub(lwc1(home + 4), lwc1(first + 4))));
     swc1(first_angles + 4, -0.17453292f);
     vec_clear(V(last_angles));  // at the path's first point from the last one, 20 degrees up
-    swc1(last_angles + 8, atan2_f(fpu_sub(lwc1(path + 0x10), lwc1(last + 0)), fpu_sub(lwc1(path + 0x14), lwc1(last + 4))));
+    swc1(last_angles + 8, atan2_f(fpu_sub(lvd::path_f32(path + 0x10), lwc1(last + 0)), fpu_sub(lvd::path_f32(path + 0x14), lwc1(last + 4))));
     swc1(last_angles + 4, 0.3490658402f);
     sw(sp + 0, 0);  // (the move's ninth word, on the original's stack)
     vf_pan_start_l18(lwu(pv + 0x334), first, last, first_angles, last_angles, hero, lw(L18_ADDR(0x00162384)),
@@ -234,7 +235,7 @@ void vf_boss_preamble_l18(uint32_t m) {
     attached_place(m, pv, 0x3a0, 0x58f, 0, 4, sp + 0x10);
     attached_place(m, pv, 0x3a4, 0x4e1, 0x3a0, 0, sp + 0x10);
     const uint32_t path = lvd::path(lw(pv + 0x218));
-    target_select(m, pv + 0x70, 0, 0, path + 0x10, lw(path), 512.0f);
+    target_select(m, pv + 0x70, 0, 0, path + 0x10, lvd::path_n(path), 512.0f);
     if (lw(pv + 0xb0) == 0) sw(pv + 0xb0, lwu(HERO_MOBY));
 
     if (static_cast<uint32_t>(lbu(m + 0x20) - 12) < 8) {

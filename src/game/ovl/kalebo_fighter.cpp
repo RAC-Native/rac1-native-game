@@ -8,6 +8,7 @@
 // kalebo_mobys.cpp; checked by batch 250 (class541, class541_cases).
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -245,7 +246,7 @@ void kal_class541_update_l16(uint32_t m) {
             return;
         }
         const uint32_t tp = lvd::path(lw(pv + 0xd8));
-        target_select(m, pv + 0x70, 0, 0, tp + 0x10, lw(tp), 12.0f);
+        target_select(m, pv + 0x70, 0, 0, tp + 0x10, lvd::path_n(tp), 12.0f);
     };
 
     switch (lbu(m + 0x20)) {
@@ -287,7 +288,7 @@ void kal_class541_update_l16(uint32_t m) {
     }
     case 2: {  // (0x002cdf78)
         kal_fighter_plate_press_l16(lwu(pv + 0xf8));
-        V(aim) = V(path_point(path, 0));
+        V(aim) = lvd::path_row(path_point(path, 0));
         if (kal_fighter_step_l16(m, aim, lwc1(m + 0x48)) == 0) break;
         sw(pv + 0xf0, static_cast<uint32_t>(frame_scale_i(0x1e)));
         sw(pv + 0xdc, 1);
@@ -299,7 +300,7 @@ void kal_class541_update_l16(uint32_t m) {
     case 3: {  // (0x002cdfdc)
         if (tick32(pv + 0xf0) == 0) break;
         const uint32_t pt = path_point(path, lwu(pv + 0xdc));
-        V(aim) = V(pt);
+        V(aim) = lvd::path_row(pt);
         if (kal_fighter_step_l16(m, aim, heading_to(m, pt)) == 0) break;
         sw(pv + 0xf0, static_cast<uint32_t>(frame_scale_i(0x1e)));
         sb(m + 0x20, 4);
@@ -344,7 +345,7 @@ void kal_class541_update_l16(uint32_t m) {
             if ((lbu(m + 0x70) & 2) != 0) moby_anim_set(m, 0xb, 0, 1);  // (a raw count: not frame-scaled)
             break;
         }
-        vec3_sub(V(aim), V(path_point(path, lwu(pv + 0xdc))), V(m + 0x10));
+        vec3_sub(V(aim), lvd::path_row(path_point(path, lwu(pv + 0xdc))), V(m + 0x10));
         vec3_clamp_length(aim, fpu_mul(lwc1(L16_ADDR(0x001619d0)), dt()));
         vec3_add(V(m + 0x10), V(m + 0x10), V(aim));
         moby_chain_point_v(m, lwu(L16_ADDR(0x001619c8)), V(at));
@@ -357,7 +358,7 @@ void kal_class541_update_l16(uint32_t m) {
         sw(pv + 0xf0, static_cast<uint32_t>(frame_scale_i(0x3c)));
         if (idx == 0) {
             sw(pv + 0x108, 1);
-        } else if (idx == lwu(path) - 1) {
+        } else if (idx == lvd::path_u32(path) - 1) {
             sw(pv + 0x108, 0xffffffffu);
         }
         break;
@@ -375,7 +376,7 @@ void kal_class541_update_l16(uint32_t m) {
     }
     case 7: {  // (0x002ce500)
         if (tick32(pv + 0xf0) == 0) break;
-        V(aim) = V(path_point(path, lwu(pv + 0xdc)));
+        V(aim) = lvd::path_row(path_point(path, lwu(pv + 0xdc)));
         if (kal_fighter_step_l16(m, aim, lwc1(m + 0x48)) == 0) break;
         sw(pv + 0xf0, static_cast<uint32_t>(frame_scale_i(0x1e)));
         sb(m + 0x20, 8);
@@ -410,7 +411,7 @@ void kal_class541_update_l16(uint32_t m) {
         break;
     }
     case 9: {  // (0x002ce748)
-        V(aim) = V(path_point(path, lwu(pv + 0xdc)));
+        V(aim) = lvd::path_row(path_point(path, lwu(pv + 0xdc)));
         kal_fighter_step_l16(m, aim, lwc1(pv + 0x10c));
         if ((lbu(m + 0x70) & 2) == 0) break;
         sb(m + 0x20, lbu(pv + 0x110));

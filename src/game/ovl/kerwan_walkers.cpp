@@ -10,6 +10,7 @@
 // rest after a strike, +0x248 its leader (-1: none), +0x270 its path (-1: none), +0x274 the path's reach, +0x278 the path's
 // point, +0x27c the box it guards, +0x280 the joint it scales.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/doomlet.h>
@@ -228,8 +229,8 @@ void kerwan_class573_update_l3(uint32_t m) {
     case 1: {  // (0x002c5de4)
         if (lw(pv + 0x270) != -1) {
             const uint32_t path = lvd::path(lw(pv + 0x270));
-            lq_sq(m + 0x10, path + 0x10);
-            swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+            lvd::path_copy_row(m + 0x10, path + 0x10);
+            swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
             bool go = rand_mod(0xe) == 0 && walker_group_busy_l3(lbu(m + 0x21)) != 0;
             if (!go) go = point_in_box(target, lw(pv + 0x27c)) != 0;
             if (!go) {
@@ -278,7 +279,7 @@ void kerwan_class573_update_l3(uint32_t m) {
         if (lw(pv + 0x278) < nearest) sw(pv + 0x278, static_cast<uint32_t>(nearest));
         const uint32_t goal = path + 0x10 + (static_cast<uint32_t>(lw(pv + 0x278)) << 4);
         if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0x180, goal, pv + 0x40)) & 0x14u) != 0) {
-            if (lw(pv + 0x278) < lw(path) - 1) {
+            if (lw(pv + 0x278) < lvd::path_n(path) - 1) {
                 sw(pv + 0x278, lwu(pv + 0x278) + 1);
             } else {
                 sw(pv + 0x270, 0xffffffffu);

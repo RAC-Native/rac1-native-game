@@ -9,6 +9,7 @@
 // offset +0x14 the controller gives it. Level 16 only: `orig: L16:`, level data L16_ADDR / lvd::*, base ELF bare.
 // Registered in kalebo_mobys.cpp; checked by batch 250 (class647, class654, arena_*).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/hydro.h>
@@ -91,7 +92,7 @@ void arena_camera_place(uint32_t m, uint32_t pos, uint32_t rot) {
     mat3_transform(local, local, M(box + 0x40));
     const float across = fpu_mul(fpu_add(local.y, 1.0f), 0.5f);
     seek_1d(pv + 0x1c, pv + 0x20, across, lwc1(0x0015ed70), lwc1(0x0015ed70), fpu_add(lwc1(0x0015ed6c), lwc1(0x0015ed6c)));
-    vec3_lerp(V(pos), V(path + 0x10), V(path + 0x20), lwc1(pv + 0x1c));
+    vec3_lerp(V(pos), lvd::path_row(path + 0x10), lvd::path_row(path + 0x20), lwc1(pv + 0x1c));
     vec_clear(V(rot));
     swc1(rot + 4, lwc1(L16_ADDR(0x00161a8c)));
     swc1(rot + 8, lwc1(m + 0x48));

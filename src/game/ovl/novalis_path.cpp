@@ -24,20 +24,20 @@ void path_follower_init_l1(uint32_t f) {
     const uint32_t path0 = lvd::path(lwu(f + 0x14));
     sw(f + 8, 0);
     sw(f + 0x10, path0);
-    if (!(lw(path0) > 0)) return;
+    if (!(lvd::path_n(path0) > 0)) return;
     const float half = u2f(0x3f000000u);
     uint32_t v1 = lwu(f + 0x10);
     for (int32_t a1 = 0;;) {
         const int32_t s0 = a1 + 1;
         const uint32_t s1 = static_cast<uint32_t>(a1) << 4;
-        const int32_t next = ee_rem(s0, lw(v1));
-        const float d = vec3_distance(V(v1 + s1 + 0x10), V(v1 + (static_cast<uint32_t>(next) << 4) + 0x10));
+        const int32_t next = ee_rem(s0, lvd::path_n(v1));
+        const float d = vec3_distance(lvd::path_row(v1 + s1 + 0x10), lvd::path_row(v1 + (static_cast<uint32_t>(next) << 4) + 0x10));
         lvd::set_path_f32(lwu(f + 0x10) + s1 + 0x1c, d);
-        lvd::set_path_f32(lwu(f + 0x10) + s1 + 0x18, lwc1(lwu(f + 0x10) + s1 + 0x18) + half);
-        lvd::set_path_f32(lwu(f + 0x10) + s1 + 0x18, lwc1(lwu(f + 0x10) + s1 + 0x18) - half);
+        lvd::set_path_f32(lwu(f + 0x10) + s1 + 0x18, lvd::path_f32(lwu(f + 0x10) + s1 + 0x18) + half);
+        lvd::set_path_f32(lwu(f + 0x10) + s1 + 0x18, lvd::path_f32(lwu(f + 0x10) + s1 + 0x18) - half);
         a1 = s0;
         v1 = lwu(f + 0x10);
-        if (!(a1 < lw(v1))) break;
+        if (!(a1 < lvd::path_n(v1))) break;
     }
 }
 
@@ -103,7 +103,7 @@ int32_t path_index_wrap_l1(uint32_t f, int32_t i) {
 // orig: L1:0x0028b878 L3:0x00264728 L4:0x00268de8 L14:0x0027e248
 int32_t path_index_advance_l1(uint32_t f) {
     int32_t a2 = 0;
-    if (!(static_cast<int8_t>(lbu(f + 4)) < 0)) a2 = lw(lwu(f + 0x10)) - 1;
+    if (!(static_cast<int8_t>(lbu(f + 4)) < 0)) a2 = lvd::path_n(lwu(f + 0x10)) - 1;
     int32_t a1 = lw(f) + 1;
     if (a2 < a1) a1 = ee_rem(a1, a2 + 1);
     sw(f, static_cast<uint32_t>(a1));
@@ -208,9 +208,9 @@ float path_measure_l1(uint32_t f, uint32_t debug, uint32_t color, float fa, floa
     float f26 = 0.0f;
     const int32_t saved = lw(f);
     const uint32_t path = lwu(f + 0x10);
-    const int32_t count = lw(path);
+    const int32_t count = lvd::path_n(path);
     sw(f, 0);
-    lq_sq(buf + 0x30, path + 0x10);
+    lvd::path_copy_row(buf + 0x30, path + 0x10);
     if (debug != 0) debug_particle_l1(buf + 0x30, color, 0, 0x80101080u, 0x7f, -1, 0xff, u2f(0x3f2a7efau));
     int32_t s0 = 0;
     path_spline_tangent_l1(buf + 0x10, f, 0, fa, fb);
@@ -224,7 +224,7 @@ float path_measure_l1(uint32_t f, uint32_t debug, uint32_t color, float fa, floa
             const int32_t nx = path_index_wrap_l1(f, s0 + 1);
             float f20 = u2f(0x3d4ccccdu), f21 = 0.0f;
             const uint32_t v1 = lwu(f + 0x10);
-            lq_sq(buf + 0x30, (static_cast<uint32_t>(nx) << 4) + v1 + 0x10);
+            lvd::path_copy_row(buf + 0x30, (static_cast<uint32_t>(nx) << 4) + v1 + 0x10);
             sw(f, static_cast<uint32_t>(s0));
             const float f23 = f20;
             path_spline_tangent_l1(buf + 0x10, f, 1, fa, fb);

@@ -11,6 +11,7 @@
 // only: `orig: L16:`, level data L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class1401,
 // the P16.5 checks).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -105,12 +106,12 @@ void kal_class1401_update_l16(uint32_t m) {
             break;
         }
         // (the original prints the uid where a path or the box is missing, or a path has no points)
-        if (lw(pv + 0xd8) == -1 || lw(lvd::path(lw(pv + 0xd8))) == 0) {
+        if (lw(pv + 0xd8) == -1 || lvd::path_n(lvd::path(lw(pv + 0xd8))) == 0) {
             debug_printf_stub();
             moby_retire(m);
             return;
         }
-        if (kind != 1 && (lw(pv + 0xdc) == -1 || lw(lvd::path(lw(pv + 0xdc))) == 0)) {
+        if (kind != 1 && (lw(pv + 0xdc) == -1 || lvd::path_n(lvd::path(lw(pv + 0xdc))) == 0)) {
             debug_printf_stub();
             moby_retire(m);
             return;
@@ -149,7 +150,7 @@ void kal_class1401_update_l16(uint32_t m) {
     case 3: {  // (0x002e3bc8) at the first path's end
         const uint32_t path = lvd::path(lw(pv + 0xd8));
         if (lw(pv + 0xfc) == 0) class933_carrier_hold(m);
-        lq_sq(f.sp, path + (static_cast<uint32_t>(lw(path)) << 4));  // (its last point)
+        lvd::path_copy_row(f.sp, path + (static_cast<uint32_t>(lvd::path_n(path)) << 4));  // (its last point)
         spring_toward(m, pv, f.sp);
         sparks = true;
         if ((lbu(m + 0x70) & 2) == 0 || lbu(m + 0x52) != lbu(m + 0x53)) break;
@@ -193,8 +194,8 @@ void kal_class1401_update_l16(uint32_t m) {
         swc1(pv + 0xe4, 0.0f);
         {
             const uint32_t path = lvd::path(lw(pv + 0xd8));
-            lq_sq(m + 0x10, path + 0x10);
-            swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+            lvd::path_copy_row(m + 0x10, path + 0x10);
+            swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
         }
         break;
     case 6:  // (0x002e3d84) falling: a burst where it lands, or gone below 5

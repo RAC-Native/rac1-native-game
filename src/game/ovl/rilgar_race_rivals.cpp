@@ -8,6 +8,7 @@
 
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/ovl_common.h>
@@ -49,9 +50,9 @@ uint32_t ril_2f8718_l5(uint32_t m) {
 void ril_306d30_l5(uint32_t m, int32_t i, uint32_t out) {
     const uint32_t path = lwu(lwu(m + 0x78) + 0x244);
     const uint32_t sp = ee_stack_alloc(0x40);
-    lq_sq(out, path + 0x10 + (static_cast<uint32_t>(i) << 4));
-    const int32_t next = ee_rem(i + 1, lw(path));
-    lq_sq(sp, path + 0x10 + (static_cast<uint32_t>(next) << 4));
+    lvd::path_copy_row(out, path + 0x10 + (static_cast<uint32_t>(i) << 4));
+    const int32_t next = ee_rem(i + 1, lvd::path_n(path));
+    lvd::path_copy_row(sp, path + 0x10 + (static_cast<uint32_t>(next) << 4));
     const float a = angle_add(atan2_f(fpu_sub(lwc1(sp), lwc1(out)), fpu_sub(lwc1(sp + 4), lwc1(out + 4))), u2f(0x3fc90fdbu));
     swc1(out, fpu_add(lwc1(out), fpu_mul(cos_vu(a), 0.0f)));
     swc1(out + 4, fpu_add(lwc1(out + 4), fpu_mul(sin_vu(a), 0.0f)));
@@ -77,19 +78,19 @@ void ril_306e10_l5(uint32_t m) {
             break;  // (the original tests 2 < d after it: true)
         }
         const uint32_t path = lwu(pv + 0x244);
-        const int32_t next = ee_rem(lh(pv + 0x258) + 1, lw(path));
+        const int32_t next = ee_rem(lh(pv + 0x258) + 1, lvd::path_n(path));
         sh(pv + 0x258, static_cast<uint32_t>(next));
         const uint32_t main_path = lvd::path(lw(pv + 0x220));
         if (path == main_path) {  // a fork of the course: its side path, 99 times in 100
             const uint32_t pt = path + (static_cast<uint32_t>(static_cast<int16_t>(next)) << 4);
-            if (0.0f < lwc1(pt + 0x1c) && rand_mod(0x64) > 0) {
+            if (0.0f < lvd::path_f32(pt + 0x1c) && rand_mod(0x64) > 0) {
                 const uint32_t q = lwu(pv + 0x244) + (static_cast<uint32_t>(lh(pv + 0x258)) << 4);
-                const int32_t slot = float_to_int(lwc1(q + 0x1c)) - 1;
+                const int32_t slot = float_to_int(lvd::path_f32(q + 0x1c)) - 1;
                 const uint32_t side = lvd::path(lw(pv + 0x224 + (static_cast<uint32_t>(slot) << 2)));
                 sh(pv + 0x258, 0);
                 sw(pv + 0x244, side);
             }
-        } else if (static_cast<int16_t>(next) == lw(path) - 1) {  // the side path's end: back onto the main path
+        } else if (static_cast<int16_t>(next) == lvd::path_n(path) - 1) {  // the side path's end: back onto the main path
             sw(pv + 0x244, main_path);
             const int32_t i = path_nearest_l1(pv + 0x200, main_path, 0.0f);
             sh(pv + 0x258, static_cast<uint32_t>(i));
@@ -108,14 +109,14 @@ void ril_307358_l5(uint32_t m) {
     if (path == lvd::path(lw(pv + 0x220))) return;
     if (!(lwc1(pv + 0x24c) <= 0.0f)) return;
     int32_t i = lh(pv + 0x258);
-    if (lwc1(path + (static_cast<uint32_t>(i) << 4) + 0x1c) != 1.0f) return;
+    if (lvd::path_f32(path + (static_cast<uint32_t>(i) << 4) + 0x1c) != 1.0f) return;
     uint32_t p = path;
     do {
         i = step_index(p, i, 1, 1);
         p = lwu(pv + 0x244);
-    } while (lwc1(p + (static_cast<uint32_t>(i) << 4) + 0x1c) != 2.0f);
+    } while (lvd::path_f32(p + (static_cast<uint32_t>(i) << 4) + 0x1c) != 2.0f);
     sw(pv + 0x27c, static_cast<uint32_t>(i));
-    lq_sq(pv + 0x210, lwu(pv + 0x244) + (static_cast<uint32_t>(i) << 4) + 0x10);
+    lvd::path_copy_row(pv + 0x210, lwu(pv + 0x244) + (static_cast<uint32_t>(i) << 4) + 0x10);
     sw(pv + 0x26c, 1);
 }
 
@@ -227,7 +228,7 @@ void ril_class717_update_l5(uint32_t m) {
         lq_sq(pv + 0x200, m + 0x10);
         sw(m + 0x40, 0);
         sw(m + 0x44, 0);
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+        swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
         const float n = static_cast<float>(lw(pv + 0x250));
         const float d = dt();
         const float per = fpu_mul(n, fpu_mul(d, u2f(0x3fc66666u)));  // (1.55 a racer)
@@ -290,15 +291,15 @@ void ril_class717_update_l5(uint32_t m) {
                     do {
                         const int32_t j = step_index(lwu(pv + 0x244), i, 1, 1);
                         const uint32_t p = lwu(pv + 0x244);
-                        const float d = vec2_distance(V(p + 0x10 + (static_cast<uint32_t>(i) << 4)), V(p + 0x10 + (static_cast<uint32_t>(j) << 4)));
+                        const float d = vec2_distance(lvd::path_row(p + 0x10 + (static_cast<uint32_t>(i) << 4)), lvd::path_row(p + 0x10 + (static_cast<uint32_t>(j) << 4)));
                         i = j;
                         len = fpu_add(len, d);
                     } while (i < lw(pv + 0x27c));
                 }
                 const uint32_t p = lwu(pv + 0x244);
-                const float z0 = lwc1(p + (static_cast<uint32_t>(lh(pv + 0x258)) << 4) + 0x18);
+                const float z0 = lvd::path_f32(p + (static_cast<uint32_t>(lh(pv + 0x258)) << 4) + 0x18);
                 const float time = fpu_div(len, lwc1(pv + 0x240));
-                const float z1 = lwc1(p + (lwu(pv + 0x27c) << 4) + 0x18);
+                const float z1 = lvd::path_f32(p + (lwu(pv + 0x27c) << 4) + 0x18);
                 const float rise = fpu_add(fpu_div(fpu_sub(z1, z0), time), fpu_mul(fpu_mul(gravity(), time), 0.5f));
                 if (lwc1(pv + 0x24c) < 0.0f) swc1(pv + 0x24c, 0.0f);
                 approach_f(pv + 0x24c, rise, fpu_mul(dt2(), 110.0f));

@@ -23,6 +23,7 @@
 // frames, then state 2: it walks the path to its end (a quarter a frame), state 3 there.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -292,10 +293,10 @@ void gml_class1403_update_l13(uint32_t m) {
         sb(m + 0x30, 0xff);
         if (const int32_t pi = lw(pv + 4); pi != -1) {
             const uint32_t path = lvd::path(pi);
-            for (int32_t i = 0; i < lw(path); ++i) {
+            for (int32_t i = 0; i < lvd::path_n(path); ++i) {
                 const uint32_t p = path + 0x10 + (static_cast<uint32_t>(i) << 4);
-                const int32_t next = ee_rem(i + 1, lw(path));
-                lvd::set_path_f32(p + 0xc, vec3_distance(V(p), V(path + 0x10 + (static_cast<uint32_t>(next) << 4))));
+                const int32_t next = ee_rem(i + 1, lvd::path_n(path));
+                lvd::set_path_f32(p + 0xc, vec3_distance(lvd::path_row(p), lvd::path_row(path + 0x10 + (static_cast<uint32_t>(next) << 4))));
             }
         }
         sw(pv + 0x8, 0);
@@ -334,10 +335,10 @@ void gml_class1403_update_l13(uint32_t m) {
     }
     if (lbu(m + 0x20) == 2) {  // along the path to its end
         const int32_t at = lw(pv + 8);
-        if (at < lw(path) - 1) {
+        if (at < lvd::path_n(path) - 1) {
             const int32_t next = path_point_ahead(m, path, m + 0x10, at, 1, fpu_mul(step60(), 0.25f));
             sw(pv + 8, static_cast<uint32_t>(next));
-            swc1(pv + 0xc, vec3_distance(V(m + 0x10), V(path + 0x10 + (static_cast<uint32_t>(next) << 4))));
+            swc1(pv + 0xc, vec3_distance(V(m + 0x10), lvd::path_row(path + 0x10 + (static_cast<uint32_t>(next) << 4))));
         } else {
             sb(m + 0x20, 3);
         }

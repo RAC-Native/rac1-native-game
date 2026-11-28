@@ -6,6 +6,7 @@
 // the craft) it eases back to +0x214 again. Pvars: +0x74 the path (its first point the start), +0x180 the attach frame,
 // +0x204 the hero on board, +0x20c / +0x210 the ease's timer and its inverse, +0x218 the speed when he got off.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/oltanis_mobys.h>
@@ -61,7 +62,7 @@ void olt_class557_update_l14(uint32_t m) {
     V(old_pos) = V(m + 0x10);
     V(old_ang) = V(m + 0x40);
     if (lbu(m + 0x20) == 0) {
-        V(m + 0x10) = V(lvd::path(lw(pv + 0x74)) + 0x10);
+        V(m + 0x10) = lvd::path_row(lvd::path(lw(pv + 0x74)) + 0x10);
         sw(pv + 0x200, 0);
         sw(pv + 0x15c, 0xffffffffu);
         sh(pv + 0x206, 0);

@@ -15,6 +15,7 @@
 // speed, +0x118 / +0x11c its pitch and its speed, +0x120 the path point it walks to, +0x124 its wait, +0x128 its turn's
 // speed, +0x12c its walking speed, +0x130 the aim's reach, +0x134 the aim's sway, +0x138 / +0x13c its two pieces.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -174,7 +175,7 @@ void vf_trooper_walk_l18(uint32_t m) {
     const Frame f(160);
     const uint32_t sp = f.sp, pv = lwu(m + 0x78);
     const uint32_t point = sp, step = sp + 0x10;
-    lq_sq(point, lvd::path(lw(pv + 0x100)) + 0x10 + (lwu(pv + 0x120) << 4));
+    lvd::path_copy_row(point, lvd::path(lw(pv + 0x100)) + 0x10 + (lwu(pv + 0x120) << 4));
     const float yaw = atan2_f(fpu_sub(lwc1(point + 0), lwc1(m + 0x10)), fpu_sub(lwc1(point + 4), lwc1(m + 0x14)));
     yaw_seek(m + 0x48, pv + 0x128, yaw, fpu_mul(dt_sq(), 3.1415927410125732f), fpu_mul(dt_sq(), 3.1415927410125732f),
              fpu_mul(dt(), TWO_PI));
@@ -184,9 +185,9 @@ void vf_trooper_walk_l18(uint32_t m) {
     vec3_set_length(V(step), V(m + 0xc0), lwc1(pv + 0x12c));
     walker_move(m, step, 0, 0.5f, 0.5f, 0.0f);
     if (vec3_distance(V(m + 0x10), V(point)) < 1.0f) {
-        const int32_t n = lw(lvd::path(lw(pv + 0x100)));
+        const int32_t n = lvd::path_n(lvd::path(lw(pv + 0x100)));
         const int32_t r = rand_mod(n - 1);
-        sw(pv + 0x120, static_cast<uint32_t>(ee_rem(lw(pv + 0x120) + r + 1, lw(lvd::path(lw(pv + 0x100))))));
+        sw(pv + 0x120, static_cast<uint32_t>(ee_rem(lw(pv + 0x120) + r + 1, lvd::path_n(lvd::path(lw(pv + 0x100))))));
     }
     float anim = fpu_div(lwc1(pv + 0x12c), fpu_mul(lwc1(L18_ADDR(0x00162480)), dt()));
     if (2.0f < anim) anim = 2.0f;

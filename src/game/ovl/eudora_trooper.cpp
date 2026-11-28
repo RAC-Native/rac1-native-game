@@ -7,6 +7,7 @@
 // Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/eudora_mobys.h>
@@ -86,15 +87,15 @@ void eud_class427_update_l4(uint32_t m) {
     const uint32_t path = lvd::path(lh(pv + 0xe8) != 0 ? lw(pv + 0xe0) : lw(pv + 0xe4));
     float cover_dist = 0.0f;
     int32_t farthest = -1;
-    for (int32_t i = 0; i < lw(path); ++i) {
-        const float d = vec2_distance(V(aim), V(path + 0x10 + (static_cast<uint32_t>(i) << 4)));
+    for (int32_t i = 0; i < lvd::path_n(path); ++i) {
+        const float d = vec2_distance(V(aim), lvd::path_row(path + 0x10 + (static_cast<uint32_t>(i) << 4)));
         if (cover_dist < d) {
             cover_dist = d;
             farthest = i;
         }
     }
     if (farthest != -1) {
-        lq_sq(cover, path + 0x10 + (static_cast<uint32_t>(farthest) << 4));
+        lvd::path_copy_row(cover, path + 0x10 + (static_cast<uint32_t>(farthest) << 4));
         cover_dist = vec2_distance(V(cover), V(pos));
     } else {
         lq_sq(cover, pos);
@@ -302,7 +303,7 @@ void eud_class427_update_l4(uint32_t m) {
             step_ahead(6.0f);
             lq_sq(trial, pos);
             uint32_t set = 0;
-            if (walker_step(m, trial, step, 0, 0.5f, 1.0f, 0.5f, k30Deg) != 0 && point_in_polygon(trial, path + 0x10, lw(path)) != 0) {
+            if (walker_step(m, trial, step, 0, 0.5f, 1.0f, 0.5f, k30Deg) != 0 && point_in_polygon(trial, path + 0x10, lvd::path_n(path)) != 0) {
                 lq_sq(pos, trial);
                 set = 0xb;
             }

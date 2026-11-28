@@ -9,6 +9,7 @@
 // colour pulse (+0x110). Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare. Registered in
 // kalebo_mobys.cpp; checked by batch 250 (class1445, the P16.5 checks).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -73,7 +74,7 @@ void kal_walker_frame_l16(uint32_t m) {
     sb(m + 0xa4, 0xff);
     color_pulse_update(m, pv + 0x110);
     const uint32_t path = lvd::path(lw(pv + 0x1f0));
-    if (target_select(m, pv + 0x180, 0, 0, path + 0x10, lw(path), 16.0f) != 2) {
+    if (target_select(m, pv + 0x180, 0, 0, path + 0x10, lvd::path_n(path), 16.0f) != 2) {
         if (16.0f < vec2_distance(V(pv + 0x1d0), V(pv + 0x180))) sw(pv + 0x1c4, 2);
         else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x188)))) sw(pv + 0x1c4, 2);
     }

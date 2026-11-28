@@ -6,6 +6,7 @@
 // ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class556, class556_cases) and batch 371 (the race's dumps).
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -41,7 +42,7 @@ uint32_t racer_point(uint32_t pv, int32_t i) { return lwu(pv + 0x2c0) + 0x10 + (
 
 // Point `i` of the racer's path (+0x2c0) into `out`.
 // orig: L16:0x002cf9d0
-void kal_racer_point_l16(uint32_t m, int32_t i, uint32_t out) { V(out) = V(racer_point(lwu(m + 0x78), i)); }
+void kal_racer_point_l16(uint32_t m, int32_t i, uint32_t out) { V(out) = lvd::path_row(racer_point(lwu(m + 0x78), i)); }
 
 // The racer's next point (+0x2f4 on its path +0x2c0): it moves on while the point is within 2 ahead (within 90 degrees) or
 // within 4 behind. On the course's main path (+0x290) a point whose w lane is n > 10 sends it, 69 times in 100, onto the
@@ -62,17 +63,17 @@ void kal_racer_next_point_l16(uint32_t m) {
             break;  // (the original tests 2 < d after it: true)
         }
         const uint32_t path = lwu(pv + 0x2c0);
-        const int32_t next = ee_rem(lh(pv + 0x2f4) + 1, lw(path));
+        const int32_t next = ee_rem(lh(pv + 0x2f4) + 1, lvd::path_n(path));
         sh(pv + 0x2f4, static_cast<uint32_t>(next));
         const uint32_t main_path = lvd::path(lw(pv + 0x290));
         if (path == main_path) {  // a fork of the course: its side path, 69 times in 100
-            if (!(10.0f < lwc1(path + (static_cast<uint32_t>(static_cast<int16_t>(next)) << 4) + 0x1c))) continue;
+            if (!(10.0f < lvd::path_f32(path + (static_cast<uint32_t>(static_cast<int16_t>(next)) << 4) + 0x1c))) continue;
             if (rand_mod(0x64) < 0x1f) continue;
-            const int32_t slot = float_to_int(lwc1(racer_point(pv, lh(pv + 0x2f4)) + 0xc)) - 0xb;
+            const int32_t slot = float_to_int(lvd::path_f32(racer_point(pv, lh(pv + 0x2f4)) + 0xc)) - 0xb;
             const uint32_t side = lvd::path(lw(pv + 0x294 + (static_cast<uint32_t>(slot) << 2)));
             sh(pv + 0x2f4, 0);
             sw(pv + 0x2c0, side);
-        } else if (static_cast<int16_t>(next) == lw(path) - 1) {  // the side path's end: back onto the main path
+        } else if (static_cast<int16_t>(next) == lvd::path_n(path) - 1) {  // the side path's end: back onto the main path
             sw(pv + 0x2c0, main_path);
             const int32_t i = path_nearest_l1(pv + 0x260, main_path, 0.0f);
             sh(pv + 0x2f4, static_cast<uint32_t>(i));
@@ -89,14 +90,14 @@ void kal_racer_jump_l16(uint32_t m) {
     if (!(lwc1(pv + 0x2c8) <= 0.0f)) return;
     int32_t i = lh(pv + 0x2f4);
     uint32_t path = lwu(pv + 0x2c0);
-    if (lwc1(path + (static_cast<uint32_t>(i) << 4) + 0x1c) != 1.0f) return;
+    if (lvd::path_f32(path + (static_cast<uint32_t>(i) << 4) + 0x1c) != 1.0f) return;
     // (the original then tests the same w lane against 2, which it cannot be)
     do {
         i = step_index(path, i, 1, 1);
         path = lwu(pv + 0x2c0);
-    } while (lwc1(path + (static_cast<uint32_t>(i) << 4) + 0x1c) != 2.0f);
+    } while (lvd::path_f32(path + (static_cast<uint32_t>(i) << 4) + 0x1c) != 2.0f);
     sh(pv + 0x2f0, static_cast<uint32_t>(i));
-    V(pv + 0x270) = V(racer_point(pv, static_cast<int16_t>(i)));
+    V(pv + 0x270) = lvd::path_row(racer_point(pv, static_cast<int16_t>(i)));
     sw(pv + 0x2e4, 1);
 }
 
@@ -114,10 +115,10 @@ void kal_racer_anims_l16(uint32_t m) {
         const int32_t j = step_index(lwu(pv + 0x2c0), lh(pv + 0x2f4), 1, 1);
         const uint32_t path = lwu(pv + 0x2c0);
         const uint32_t pi = path + 0x10 + (static_cast<uint32_t>(lh(pv + 0x2f4)) << 4), pj = path + 0x10 + (static_cast<uint32_t>(j) << 4);
-        const float run = vec2_distance(V(pi), V(pj));
+        const float run = vec2_distance(lvd::path_row(pi), lvd::path_row(pj));
         const uint32_t path2 = lwu(pv + 0x2c0);
-        const float rise = fpu_sub(lwc1(path2 + (static_cast<uint32_t>(j) << 4) + 0x18),
-                                   lwc1(path2 + (static_cast<uint32_t>(lh(pv + 0x2f4)) << 4) + 0x18));
+        const float rise = fpu_sub(lvd::path_f32(path2 + (static_cast<uint32_t>(j) << 4) + 0x18),
+                                   lvd::path_f32(path2 + (static_cast<uint32_t>(lh(pv + 0x2f4)) << 4) + 0x18));
         pitch = atan2_f(run, rise);
     }
     spring_angle(m + 0x44, pv + 0x2f8, 0, pitch, fpu_mul(dt64(), u2f(0x3ca3d70au)), fpu_mul(dt64(), u2f(0x3e99999au)),
@@ -198,7 +199,7 @@ void kal_class556_update_l16(uint32_t m) {
         V(pv + 0x260) = V(m + 0x10);
         sw(m + 0x40, 0);
         sw(m + 0x44, 0);
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+        swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
         sb(pv + 0x2b, 1);
         const float n = static_cast<float>(lw(pv + 0x2cc));
         const float d = dt();
@@ -289,15 +290,15 @@ void kal_class556_update_l16(uint32_t m) {
                     do {
                         const int32_t j = step_index(lwu(pv + 0x2c0), i, 1, 1);
                         const uint32_t p = lwu(pv + 0x2c0);
-                        const float d = vec2_distance(V(p + 0x10 + (static_cast<uint32_t>(i) << 4)), V(p + 0x10 + (static_cast<uint32_t>(j) << 4)));
+                        const float d = vec2_distance(lvd::path_row(p + 0x10 + (static_cast<uint32_t>(i) << 4)), lvd::path_row(p + 0x10 + (static_cast<uint32_t>(j) << 4)));
                         i = j;
                         len = fpu_add(len, d);
                     } while (i < lh(pv + 0x2f0));
                 }
                 const uint32_t p = lwu(pv + 0x2c0);
-                const float z0 = lwc1(p + (static_cast<uint32_t>(lh(pv + 0x2f4)) << 4) + 0x18);
+                const float z0 = lvd::path_f32(p + (static_cast<uint32_t>(lh(pv + 0x2f4)) << 4) + 0x18);
                 const float time = fpu_div(len, lwc1(pv + 0x2bc));
-                const float z1 = lwc1(p + (static_cast<uint32_t>(lh(pv + 0x2f0)) << 4) + 0x18);
+                const float z1 = lvd::path_f32(p + (static_cast<uint32_t>(lh(pv + 0x2f0)) << 4) + 0x18);
                 const float rise = fpu_add(fpu_div(fpu_sub(z1, z0), time), fpu_mul(fpu_mul(gravity(), time), 0.5f));
                 if (lwc1(pv + 0x2c8) < 0.0f) swc1(pv + 0x2c8, 0.0f);
                 approach_f(pv + 0x2c8, rise, fpu_mul(dt2(), 110.0f));

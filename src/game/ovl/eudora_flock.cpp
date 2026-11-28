@@ -126,8 +126,8 @@ void flock_steer_l4(uint32_t members, int32_t count, uint32_t m, uint32_t pv, ui
     if (area != -1) {
         // the area: the path's polygon; inside, pushed off its edge (inverse square); outside, pulled back in
         path = lvd::path(area);
-        nearest = flock_nearest_point_l4(m, path + 0x10, lw(path));
-        outside = polygon_closest_l4(edge, pos, path + 0x10, lw(path)) != 0;
+        nearest = flock_nearest_point_l4(m, path + 0x10, lvd::path_n(path));
+        outside = polygon_closest_l4(edge, pos, path + 0x10, lvd::path_n(path)) != 0;
         vec3_sub(V(pull), V(edge), V(pos));
         if (!outside) {
             const float d = vec3_length(V(pull));
@@ -148,23 +148,23 @@ void flock_steer_l4(uint32_t members, int32_t count, uint32_t m, uint32_t pv, ui
         if (area != -1) {
             // the path: the mean of the point nearest the stale one (of the nearest point and its two neighbours) and
             // its two neighbours; pulled toward it (from inside only)
-            const int32_t n = lw(path);
+            const int32_t n = lvd::path_n(path);
             auto point = [&](int32_t i) { return path + 0x10 + static_cast<uint32_t>(i) * 16; };
             int32_t pick = nearest;
-            float far = vec3_distance(V(point(pick)), V(stale));
+            float far = vec3_distance(lvd::path_row(point(pick)), V(stale));
             const int32_t next = nearest + 1 < n ? nearest + 1 : 0;
-            float d = vec3_distance(V(point(next)), V(stale));
+            float d = vec3_distance(lvd::path_row(point(next)), V(stale));
             if (far < d) {
                 pick = next;
                 far = d;
             }
             const int32_t prev = nearest - 1 >= 0 ? nearest - 1 : n - 1;
-            d = vec3_distance(V(point(prev)), V(stale));
+            d = vec3_distance(lvd::path_row(point(prev)), V(stale));
             if (far < d) pick = prev;
             const int32_t before = -1 < pick - 1 ? pick - 1 : n - 1;
             const int32_t after = pick + 1 < n ? pick + 1 : 0;
-            vec3_add(V(pull), V(point(after)), V(point(before)));
-            vec3_add(V(pull), V(pull), V(point(pick)));
+            vec3_add(V(pull), lvd::path_row(point(after)), lvd::path_row(point(before)));
+            vec3_add(V(pull), V(pull), lvd::path_row(point(pick)));
             vec3_scale(V(pull), V(pull), u2f(0x3eaaaaabu));
             if (!outside) {
                 vec3_sub(V(pull), V(pull), V(pos));

@@ -5,6 +5,7 @@
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/doomlet.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -175,16 +176,16 @@ void ril_class625_update_l5(uint32_t m) {
     auto patrol = [&] {
         const uint32_t rec = pv + 0xc0;
         const uint32_t path = lwu(rec + 0x10);
-        const int32_t n = lw(path);
+        const int32_t n = lvd::path_n(path);
         const int32_t dir = static_cast<int8_t>(lbu(rec + 4));
         const int32_t end = dir < 0 ? 0 : n - 1;
         const int32_t next = ee_rem(lw(rec) + n + dir, n);
         const uint32_t off = 0x10 + (static_cast<uint32_t>(next) << 4);
         doomlet_259028(m, pv + 0x70, path + off, pv + 0x40);
-        if (!(vec2_distance(V(pos), V(lwu(rec + 0x10) + off)) < 1.0f)) return;
+        if (!(vec2_distance(V(pos), lvd::path_row(lwu(rec + 0x10) + off)) < 1.0f)) return;
         if (next == end) {
             const uint32_t p = lwu(rec + 0x10);
-            if (5.0f < vec3_distance(V(p + (lwu(p) << 4)), V(p + 0x10)))  // (an open path: its ends apart)
+            if (5.0f < vec3_distance(lvd::path_row(p + (lvd::path_u32(p) << 4)), lvd::path_row(p + 0x10)))  // (an open path: its ends apart)
                 sb(rec + 4, static_cast<uint32_t>(-static_cast<int8_t>(lbu(rec + 4))));
         }
         sw(rec, static_cast<uint32_t>(next));
@@ -199,7 +200,7 @@ void ril_class625_update_l5(uint32_t m) {
         const int32_t area = lw(pv + 0x190);
         if (area != -1) {
             const uint32_t p = lvd::path(area);
-            if (point_in_polygon(kHero + 0x80, p + 0x10, lw(p)) == 0) return false;
+            if (point_in_polygon(kHero + 0x80, p + 0x10, lvd::path_n(p)) == 0) return false;
         }
         lq_sq(eye, pos);
         swc1(eye + 8, fpu_add(lwc1(eye + 8), 3.0f));
@@ -244,7 +245,7 @@ void ril_class625_update_l5(uint32_t m) {
         const uint32_t path = lvd::path(lw(pv + 0xd4));
         sw(pv + 0xc0, 1);
         sw(pv + 0xd0, path);
-        lq_sq(pos, path + 0x10);
+        lvd::path_copy_row(pos, path + 0x10);
         sb(m + 0x20, 1);
         if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, 0);
         swc1(pv + 0x94, fpu_mul(lwc1(L5_ADDR(0x00161af8u)), dt()));

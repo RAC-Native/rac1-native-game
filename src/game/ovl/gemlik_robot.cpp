@@ -25,6 +25,7 @@
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -259,7 +260,7 @@ void gml_308d10_l13(uint32_t m) {
 
     swc1(pv + 0x190, lw(pv + 0x184) != 0 ? lwc1(pv + 0x1a0) : lwc1(pv + 0x19c));
     const uint32_t path = lvd::path(lw(pv + 0x180));
-    if (target_select(m, pv + 0x120, 0, 0, path + 0x10, lw(path), lwc1(pv + 0x190)) != 2) {
+    if (target_select(m, pv + 0x120, 0, 0, path + 0x10, lvd::path_n(path), lwc1(pv + 0x190)) != 2) {
         if (lwc1(pv + 0x190) < vec2_distance(V(pv + 0x170), V(pv + 0x120))) sw(pv + 0x164, 2);
         else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x128)))) sw(pv + 0x164, 2);
         const int32_t box = lw(pv + 0x1a4);

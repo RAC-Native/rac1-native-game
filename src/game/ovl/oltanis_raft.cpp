@@ -11,6 +11,7 @@
 // in the level's table of things done (0x14c050) and then comes back. Ported by hand from Oltanis's own code
 // (L14:0x2f0538, 0x2f1140, 0x2f13f8), the original's order of calls and float operations kept.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -65,7 +66,7 @@ void raft_route(uint32_t m) {
         }
     }
     const uint32_t path = lwu(pv + 0xac);
-    const float len = fpu_mul(vec3_distance(V(path + 0x10), V(path + 0x20)), static_cast<float>(lw(path)));
+    const float len = fpu_mul(vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20)), static_cast<float>(lvd::path_n(path)));
     const float v = fpu_mul(dt(), 5.0f), a = fpu_mul(dt2(), 2.5f);
     sw(pv + 0xc4, 0);
     sw(pv + 0xc0, 0);
@@ -211,7 +212,7 @@ void olt_class712_update_l14(uint32_t m) {
         seek_1d(pv + 0xc0, pv + 0xc4, 1.0f, dt2(), dt2(), fpu_mul(dt(), 0.25f));
         stage_point(0xb6, 0x40);
         const uint32_t path = lwu(pv + 0xac);
-        path_point(static_cast<float>(lw(path)), path, 0, sp + 0x30, sp + 0x50, 0);
+        path_point(static_cast<float>(lvd::path_n(path)), path, 0, sp + 0x30, sp + 0x50, 0);
         if (glide(lwc1(pv + 0xc0))) {
             sw(pv + 0xc0, 0);
             sb(m + 0x20, 1);

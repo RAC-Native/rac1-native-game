@@ -4,6 +4,7 @@
 // to move and the path's start is off screen, it is put back at the start. Level 16 only: `orig: L16:`, level data lvd::*,
 // base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class257).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/globals.h>
 #include <game/ovl/kalebo_mobys.h>
@@ -24,7 +25,7 @@ void kal_class257_update_l16(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0: {
         if (lw(pv) == -1 || lw(pv + 4) == -1) { moby_retire(m); break; }
-        const float first = vec3_distance(V(path + 0x10), V(path + 0x20));
+        const float first = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20));
         swc1(pv + 0xc, fpu_div(fpu_mul(lwc1(pv + 8), lwc1(0x0015ed6c)), first));
         sb(m + 0x20, 1);
         sb(m + 0x30, 0x64);
@@ -40,7 +41,7 @@ void kal_class257_update_l16(uint32_t m) {
     case 2: {
         const float t = fpu_add(lwc1(pv + 0x10), lwc1(pv + 0xc));
         swc1(pv + 0x10, t);
-        if (static_cast<float>(lw(path) - (1)) <= t) {
+        if (static_cast<float>(lvd::path_n(path) - (1)) <= t) {
             sb(m + 0x30, 0xff);
             sb(m + 0x20, 3);
         } else {
@@ -62,7 +63,7 @@ void kal_class257_update_l16(uint32_t m) {
             sw(m + 0x94, 0);
         }
         if (lw(g::HERO_SUBSTATE) == 0xf) break;
-        V(f.sp) = V(path + 0x10);
+        V(f.sp) = lvd::path_row(path + 0x10);
         swc1(f.sp + 0xc, 3.0f);
         if (point_on_screen(f.sp, 64.0f) != -1) break;
         sb(m + 0xbc, 0);

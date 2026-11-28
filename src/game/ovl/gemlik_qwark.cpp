@@ -22,6 +22,7 @@
 // hero, 6 gloat, 7 dying, 8 crash, 9 reset.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -110,10 +111,10 @@ void join_path(uint32_t m, uint32_t pv, int32_t slot) {
     const int32_t r = rand_range(3, 7);
     sh(pv + 0x9c, lhu(pv + 0x9c) + static_cast<uint32_t>(r));
     const uint32_t path = slot_path(pv, slot);
-    const int32_t at = ee_rem(lh(pv + 0x9c), lw(path));
+    const int32_t at = ee_rem(lh(pv + 0x9c), lvd::path_n(path));
     sh(pv + 0x9c, static_cast<uint32_t>(at));
     sh(pv + 0x9e, static_cast<uint32_t>(at - 1));
-    if (static_cast<int16_t>(at - 1) < 0) sh(pv + 0x9e, lhu(path) - 1u);
+    if (static_cast<int16_t>(at - 1) < 0) sh(pv + 0x9e, lvd::path_u16(path) - 1u);
 }
 // the new gloat line's index L13:0x161950 after a line said: one on (0 .. 3)
 void gloat_next() {
@@ -330,8 +331,8 @@ int32_t gml_2e9160_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
     const Frame f(160);
     const uint32_t sp = f.sp;
     const uint32_t path = slot_path(pv, slot);
-    const float done = vec3_distance(V(path_point(path, lh(pv + 0x9e))), V(m + 0x10));
-    const float seg = vec3_distance(V(path_point(path, lh(pv + 0x9e))), V(path_point(path, lh(pv + 0x9c))));
+    const float done = vec3_distance(lvd::path_row(path_point(path, lh(pv + 0x9e))), V(m + 0x10));
+    const float seg = vec3_distance(lvd::path_row(path_point(path, lh(pv + 0x9e))), lvd::path_row(path_point(path, lh(pv + 0x9c))));
     const float left = fpu_sub(seg, done);
     int32_t wrapped = 0;
     float k;
@@ -339,12 +340,12 @@ int32_t gml_2e9160_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
         const uint32_t to = lhu(pv + 0x9c);
         sh(pv + 0x9e, to);
         sh(pv + 0x9c, to + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(pv + 0x10c)))));
-        if (!(lh(pv + 0x9c) < lw(path))) {
+        if (!(lh(pv + 0x9c) < lvd::path_n(path))) {
             sh(pv + 0x9c, 0);
             wrapped = 1;
         }
         if (lh(pv + 0x9c) < 0) {
-            sh(pv + 0x9c, lhu(path) - 1u);
+            sh(pv + 0x9c, lvd::path_u16(path) - 1u);
             wrapped = 1;
         }
         k = 0.0f;
@@ -354,7 +355,7 @@ int32_t gml_2e9160_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
     if (k < 0.05f) k = 0.05f;
     if (1.0f < k) k = 1.0f;
     vec3_scale(V(pv + 0x70), V(pv + 0x70), fpu_sub(1.0f, k));
-    vec3_sub(V(sp), V(path_point(path, lh(pv + 0x9c))), V(m + 0x10));
+    vec3_sub(V(sp), lvd::path_row(path_point(path, lh(pv + 0x9c))), V(m + 0x10));
     vec3_set_length(V(sp), V(sp), lwc1(pv + 0xac));
     vec3_scale(V(sp), V(sp), k);
     vec3_add(V(pv + 0x70), V(pv + 0x70), V(sp));
@@ -384,12 +385,12 @@ int32_t gml_2e9408_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
     int32_t r = 0;
     if (path != 0) {
         int32_t next = lh(pv + 0x9c) + 1;
-        if (!(next < lw(path))) next = 0;
-        lq_sq(sp, path_point(path, next));
+        if (!(next < lvd::path_n(path))) next = 0;
+        lvd::path_copy_row(sp, path_point(path, next));
         const float dn = vec3_distance(V(sp), V(HERO_POS));
         int32_t prev = lh(pv + 0x9c) - 1;
-        if (prev < 0) prev = lw(path) - 1;
-        lq_sq(sp + 0x10, path_point(path, prev));
+        if (prev < 0) prev = lvd::path_n(path) - 1;
+        lvd::path_copy_row(sp + 0x10, path_point(path, prev));
         const float dp = vec3_distance(V(sp + 0x10), V(HERO_POS));
         const int32_t dir = static_cast<int8_t>(lbu(pv + 0x10c));
         int32_t want;
@@ -414,7 +415,7 @@ int32_t gml_2e9408_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
         }
         r = gml_2e9160_l13(m, pv, slot, turn);
     }
-    if (0.0f < lwc1(path + (static_cast<uint32_t>(static_cast<int32_t>(lh(pv + 0x9c))) << 4) + 0x1c)) r |= 2;
+    if (0.0f < lvd::path_f32(path + (static_cast<uint32_t>(static_cast<int32_t>(lh(pv + 0x9c))) << 4) + 0x1c)) r |= 2;
     return r;
 }
 
@@ -458,11 +459,11 @@ void gml_2e97e0_l13(uint32_t m, uint32_t pv, uint32_t hs) {
     vec3_set_length(V(pv + 0x70), V(lvd::box(lvd::BOXES, lw(pv + 0x130))), fpu_mul(dt(), 10.0f));
     const uint32_t path = slot_path(pv, lbu(pv + 0x13b));
     const int32_t i = lh(pv + 0x9c);
-    lq_sq(m + 0x10, path_point(path, i));
+    lvd::path_copy_row(m + 0x10, path_point(path, i));
     const uint32_t p0 = path_point(path, i), p1 = path_point(path, i + 1);
-    swc1(m + 0x48, atan2_f(fpu_sub(lwc1(p1), lwc1(p0)), fpu_sub(lwc1(p1 + 4), lwc1(p0 + 4))));
-    const float d = vec2_distance(V(p0), V(p1));
-    swc1(m + 0x44, -atan2_f(d, fpu_sub(lwc1(p1 + 8), lwc1(p0 + 8))));
+    swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(p1), lvd::path_f32(p0)), fpu_sub(lvd::path_f32(p1 + 4), lvd::path_f32(p0 + 4))));
+    const float d = vec2_distance(lvd::path_row(p0), lvd::path_row(p1));
+    swc1(m + 0x44, -atan2_f(d, fpu_sub(lvd::path_f32(p1 + 8), lvd::path_f32(p0 + 8))));
     sb(pv + 0x10c, 1);
     const uint32_t model = moby_at(lw(pv + 0x134));
     sh(model + 0x34, lhu(model + 0x34) | 2u);
@@ -924,14 +925,14 @@ void gml_class388_update_l13(uint32_t m) {
         sw(pv + 0xec, m);
         for (uint32_t k = 0; k < 5; ++k) {  // a path that closes on its first point loses its last
             const uint32_t path = lvd::path(lw(pv + 0xb0 + k * 4));
-            if (vec3_distance(V(path + 0x10), V(path + (static_cast<uint32_t>(lw(path)) << 4))) < 0.5f) lvd::set_path_count(path, lwu(path) - 1u);
+            if (vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + (static_cast<uint32_t>(lvd::path_n(path)) << 4))) < 0.5f) lvd::set_path_count(path, lvd::path_u32(path) - 1u);
         }
         swc1(pv + 0xac, fpu_mul(fpu_mul(dt(), 42.0f), 0.1f));
         swc1(pv + 0x70, fpu_mul(cos_vu(lwc1(m + 0x48)), lwc1(pv + 0xac)));
         const float s = sin_vu(lwc1(m + 0x48));
         sw(pv + 0x78, 0);
         swc1(pv + 0x74, fpu_mul(s, lwc1(pv + 0xac)));
-        lq_sq(m + 0x10, path_point(lvd::path(lw(pv + 0xb0)), 0));
+        lvd::path_copy_row(m + 0x10, path_point(lvd::path(lw(pv + 0xb0)), 0));
         sh(pv + 0x9e, 0);
         sh(pv + 0x9c, 1);
         sh(m + 0x32, 0xff);
@@ -1120,7 +1121,7 @@ void gml_class388_update_l13(uint32_t m) {
         }
         tick32(pv + 0xf8);
         const bool wrapped = gml_2e9160_l13(m, pv, lbu(pv + 0x13b), false) != 0;
-        if (wrapped || !(lh(pv + 0x9c) < lw(slot_path(pv, lbu(pv + 0x13b))) - 1)) {
+        if (wrapped || !(lh(pv + 0x9c) < lvd::path_n(slot_path(pv, lbu(pv + 0x13b))) - 1)) {
             sw(pv + 0xf8, static_cast<uint32_t>(frame_scale_i(0xb4)));
             sb(m + 0x20, 8);
         }
@@ -1128,12 +1129,12 @@ void gml_class388_update_l13(uint32_t m) {
         swc1(m + 0x40, angle_add(lwc1(m + 0x40), fpu_mul(dt(), u2f(0x40860a92u))));  // (240 degrees a second)
         {  // turned along the path toward its point 3 on
             const uint32_t path = slot_path(pv, lbu(pv + 0x13b));
-            const int32_t i = lh(pv + 0x9c), last = lw(path) - 1;
+            const int32_t i = lh(pv + 0x9c), last = lvd::path_n(path) - 1;
             const int32_t j = i + 3 < last ? i + 3 : last;
             const uint32_t p0 = path_point(path, i), p1 = path_point(path, j);
-            const float yaw = atan2_f(fpu_sub(lwc1(p1), lwc1(p0)), fpu_sub(lwc1(p1 + 4), lwc1(p0 + 4)));
-            const float d = vec2_distance(V(p0), V(p1));
-            const float pitch = -atan2_f(d, fpu_sub(lwc1(p1 + 8), lwc1(p0 + 8)));
+            const float yaw = atan2_f(fpu_sub(lvd::path_f32(p1), lvd::path_f32(p0)), fpu_sub(lvd::path_f32(p1 + 4), lvd::path_f32(p0 + 4)));
+            const float d = vec2_distance(lvd::path_row(p0), lvd::path_row(p1));
+            const float pitch = -atan2_f(d, fpu_sub(lvd::path_f32(p1 + 8), lvd::path_f32(p0 + 8)));
             yaw_turn_damped(m, pv + 0xa8, yaw, fpu_mul(dt_sq(), k1), fpu_mul(dt_sq(), k2), fpu_mul(dt(), k2));
             swc1(m + 0x44, angle_seek_rate(pv + 0xa4, lwc1(m + 0x44), pitch, fpu_mul(dt_sq(), k1), fpu_mul(dt_sq(), k2), fpu_mul(dt(), k2)));
         }
@@ -1204,8 +1205,8 @@ void gml_class388_update_l13(uint32_t m) {
             sw(pv + 0x104, 0xffffffffu);
         }
         const uint32_t path = lvd::path(lw(pv + 0xb0));
-        lq_sq(m + 0x10, path + 0x10);
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(m + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(m + 0x14))));
+        lvd::path_copy_row(m + 0x10, path + 0x10);
+        swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lwc1(m + 0x14))));
         sb(pv + 0x10c, 1);
         sb(pv + 0x148, 0);
         sh(pv + 0x9c, 0);

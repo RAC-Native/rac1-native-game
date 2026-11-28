@@ -4,6 +4,7 @@
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/carry_hooks.h>
@@ -136,10 +137,12 @@ void pok_315968_l11(uint32_t m) {
     swc1(pv + 0x248, range);
 
     const uint32_t poly = lvd::path(lw(pv + 0x230));
-    const uint32_t res = target_select(m, pv + 0x1d0, 0, 0, poly + 0x10, lw(poly), range);
+    const uint32_t res = target_select(m, pv + 0x1d0, 0, 0, poly + 0x10, lvd::path_n(poly), range);
     if (res != 2) {
-        const uint32_t ref_pos = (lbu(m + 0x20) == 1) ? (lvd::path(lw(pv + 0x234)) + 0x20) : (m + 0x10);
-        lq_sq(sp, ref_pos);
+        const bool on_path = lbu(m + 0x20) == 1;  // (the path's second point, else the moby's position: only the first is a path read)
+        const uint32_t ref_pos = on_path ? (lvd::path(lw(pv + 0x234)) + 0x20) : (m + 0x10);
+        if (on_path) lvd::path_copy_row(sp, ref_pos);
+        else lq_sq(sp, ref_pos);
         if (lwc1(pv + 0x248) < vec2_distance(V(sp), V(pv + 0x1d0)) ||
             3.0f < fpu_sub(lwc1(sp + 0x8), lwc1(pv + 0x1d8))) {
             sw(pv + 0x214, 2);
@@ -266,14 +269,14 @@ void pok_class1246_update_l11(uint32_t m) {
         if (kind == 2) {
             sb(m + 0x20, 0x13);
             anim_to(4, frame_scale_i(0xa));
-            lq_sq(m + 0x10, lvd::path(lw(pv + 0x234)) + 0x10);
+            lvd::path_copy_row(m + 0x10, lvd::path(lw(pv + 0x234)) + 0x10);
             sw(pv + 0x25c, 1);
         } else if (kind == 1) {
             sb(m + 0x20, 1);
             const uint32_t p = lvd::path(lw(pv + 0x234));
-            lq_sq(m + 0x10, p + 0x10);
+            lvd::path_copy_row(m + 0x10, p + 0x10);
             swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 1.0f));
-            lq_sq(pv + 0x220, p + 0x20);
+            lvd::path_copy_row(pv + 0x220, p + 0x20);
         } else if (lw(pv + 0x254) >= 0) {
             sb(m + 0x20, 0xc);
             swc1(pv + 0x258, rand_range_f(-3.0f, 3.0f));
@@ -290,7 +293,7 @@ void pok_class1246_update_l11(uint32_t m) {
     }
     case 1: {  // (0x00314600)
         const uint32_t p = lvd::path(lw(pv + 0x234));
-        const float ang = atan2_f(fpu_sub(lwc1(p + 0x20), lwc1(m + 0x10)), fpu_sub(lwc1(p + 0x24), lwc1(m + 0x14)));
+        const float ang = atan2_f(fpu_sub(lvd::path_f32(p + 0x20), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(p + 0x24), lwc1(m + 0x14)));
         const float acc = fpu_mul(lwc1(0x0015ed70u), u2f(0x410ba058u));
         const float max_v = fpu_mul(lwc1(0x0015ed6cu), u2f(0x41490fdbu));
         yaw_seek(m + 0x48, pv + 0x250, ang, acc, acc, max_v);
@@ -298,7 +301,7 @@ void pok_class1246_update_l11(uint32_t m) {
             sb(m + 0x20, 7);
             anim_to(0, 5);
             const uint32_t dst = lvd::path(lw(pv + 0x234)) + 0x20;
-            vec3_sub(V(pv + 0x40), V(dst), V(m + 0x10));
+            vec3_sub(V(pv + 0x40), lvd::path_row(dst), V(m + 0x10));
             const float spd = fpu_mul(lwc1(L11_ADDR(0x001622ecu)), lwc1(0x0015ed6cu));
             vec2_set_length(V(pv + 0x40), V(pv + 0x40), spd);
             const float grav = -fpu_mul(lwc1(L11_ADDR(0x001622f0u)), lwc1(0x0015ed70u));
@@ -416,7 +419,7 @@ void pok_class1246_update_l11(uint32_t m) {
                 break;
             }
             const uint32_t poly = lvd::path(lw(pv + 0x230));
-            if (point_in_polygon(m + 0x10, poly + 0x10, lw(poly)) == 0) {
+            if (point_in_polygon(m + 0x10, poly + 0x10, lvd::path_n(poly)) == 0) {
                 moby_retire(m);
                 do_splash = false;
                 break;
@@ -527,7 +530,7 @@ void pok_class1246_update_l11(uint32_t m) {
                 break;
             }
             const uint32_t poly = lvd::path(lw(pv + 0x230));
-            if (point_in_polygon(m + 0x10, poly + 0x10, lw(poly)) == 0) {
+            if (point_in_polygon(m + 0x10, poly + 0x10, lvd::path_n(poly)) == 0) {
                 moby_retire(m);
                 do_splash = false;
                 break;
@@ -554,7 +557,7 @@ void pok_class1246_update_l11(uint32_t m) {
     }
     case 19: {  // (0x00315454)
         const uint32_t p = lvd::path(lw(pv + 0x234));
-        lq_sq(sp, p + 0x10 + (lwu(pv + 0x25c) << 4));
+        lvd::path_copy_row(sp, p + 0x10 + (lwu(pv + 0x25c) << 4));
         if (lw(pv + 0x254) >= 0) {
             const uint32_t raft = lwu(L11_ADDR(0x0015ffd8u)) + (lwu(pv + 0x254) << 8);
             const float cap_z = fpu_sub(lwc1(raft + 0x18), 1.0f);
@@ -576,7 +579,7 @@ void pok_class1246_update_l11(uint32_t m) {
         walker_move(m, sp + 0x10, 0x10, 0.5f, 0.5f, 0.0f);
         if (vec3_distance(V(sp), V(m + 0x10)) < 1.0f) {
             const uint32_t p2 = lvd::path(lw(pv + 0x234));
-            sw(pv + 0x25c, static_cast<uint32_t>(ee_rem(lw(pv + 0x25c) + 1, lw(p2))));
+            sw(pv + 0x25c, static_cast<uint32_t>(ee_rem(lw(pv + 0x25c) + 1, lvd::path_n(p2))));
         }
         if (lwc1(m + 0x54) == 0.0f) {
             const float d = vec2_distance(V(m + 0x10), V(0x0013f3d0u));

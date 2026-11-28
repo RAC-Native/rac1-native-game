@@ -11,6 +11,7 @@
 // timer +0x1c, the path's centre +0x30; a cloud's controller +0x50, its point on the path +0x14, its speed +0xc.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/gaspar_mobys.h>
@@ -170,19 +171,19 @@ uint32_t gas_2eaa50_l9(uint32_t ctl) {
         const uint32_t sp = f.sp;
         const uint32_t path = lvd::path(lw(pv + 0x10));
         const float off = rand_range_f(-30.0f, 30.0f);
-        const uint32_t last = path + (lwu(path) << 4);
-        vec3_sub(V(sp), V(last), V(last - 0x10));
-        vec3_sub(V(sp + 0x10), V(path + 0x20), V(path + 0x10));
+        const uint32_t last = path + (lvd::path_u32(path) << 4);
+        vec3_sub(V(sp), lvd::path_row(last), lvd::path_row(last - 0x10));
+        vec3_sub(V(sp + 0x10), lvd::path_row(path + 0x20), lvd::path_row(path + 0x10));
         vec3_cross_ba(V(sp + 0x10), V(sp + 0x10), V(sp));
         sw(sp + 0x18, 0);
         vec3_set_length(V(pv), V(sp + 0x10), off);
-        vec3_sub(V(sp), V(path + (lwu(path) << 4)), V(path + 0x10));
+        vec3_sub(V(sp), lvd::path_row(path + (lvd::path_u32(path) << 4)), lvd::path_row(path + 0x10));
         vec3_cross_ba(V(sp + 0x10), V(sp + 0x10), V(sp));
         vec3_set_length(V(sp + 0x10), V(sp + 0x10), rand_range_f(0.0f, 5.0f));
         vec3_add(V(pv), V(pv), V(sp + 0x10));
-        lq_sq(pv + 0x20, path + 0x10);
+        lvd::path_copy_row(pv + 0x20, path + 0x10);
         lq_sq(pv + 0x30, cpv + 0x30);
-        vec3_add(V(p + 0x10), V(path + 0x10), V(pv));
+        vec3_add(V(p + 0x10), lvd::path_row(path + 0x10), V(pv));
         vec3_add(V(p + 0x10), V(p + 0x10), V(camera()));
         vec3_sub(V(p + 0x10), V(p + 0x10), V(pv + 0x30));
         const float spd = fpu_add(fpu_div(off, 20.0f), 10.0f);
@@ -405,9 +406,9 @@ void gas_class263_update_l9(uint32_t m) {
             swc1(pv + 0x34, 0.0f);
             if (lw(pv + 0x10) >= 0) {
                 const uint32_t path = lvd::path(lw(pv + 0x10));
-                for (int32_t i = 0; i < lw(path); ++i) vec3_add(V(pv + 0x30), V(pv + 0x30), V(path + 0x10 + static_cast<uint32_t>(i) * 0x10));
-                vec3_scale(V(pv + 0x30), V(pv + 0x30), fpu_div(1.0f, int_to_float(lw(path))));
-                swc1(pv + 0x38, fpu_sub(lwc1(path + 0x18), 10.0f));
+                for (int32_t i = 0; i < lvd::path_n(path); ++i) vec3_add(V(pv + 0x30), V(pv + 0x30), lvd::path_row(path + 0x10 + static_cast<uint32_t>(i) * 0x10));
+                vec3_scale(V(pv + 0x30), V(pv + 0x30), fpu_div(1.0f, int_to_float(lvd::path_n(path))));
+                swc1(pv + 0x38, fpu_sub(lvd::path_f32(path + 0x18), 10.0f));
                 for (int i = 0; i < 23; ++i) {  // meteors already on their way
                     const uint32_t p = gas_2ea778_l9();
                     if (p == 0) continue;
@@ -421,15 +422,15 @@ void gas_class263_update_l9(uint32_t m) {
                     const uint32_t c = gas_2eaa50_l9(m);
                     if (c == 0) continue;
                     const uint32_t cpv = lwu(c + 0x78);
-                    const int32_t k = rand_mod(lw(path) - 2);
+                    const int32_t k = rand_mod(lvd::path_n(path) - 2);
                     const float t = rand_range_f(0.0f, 1.0f);
                     sw(cpv + 0x14, static_cast<uint32_t>(k));
                     const uint32_t p0 = path + 0x10 + (static_cast<uint32_t>(k) << 4);
-                    vec3_sub(V(sp), V(p0 + 0x10), V(p0));
+                    vec3_sub(V(sp), lvd::path_row(p0 + 0x10), lvd::path_row(p0));
                     vec3_scale(V(sp), V(sp), t);
-                    vec3_add(V(cpv + 0x20), V(sp), V(p0));
+                    vec3_add(V(cpv + 0x20), V(sp), lvd::path_row(p0));
                     lq_sq(c + 0x10, cpv + 0x20);
-                    vec3_add(V(c + 0x10), V(path + 0x10), V(cpv));
+                    vec3_add(V(c + 0x10), lvd::path_row(path + 0x10), V(cpv));
                     vec3_add(V(c + 0x10), V(c + 0x10), V(camera()));
                     vec3_sub(V(c + 0x10), V(c + 0x10), V(cpv + 0x30));
                 }
@@ -452,33 +453,33 @@ void gas_class263_update_l9(uint32_t m) {
     swc1(m + 0x44, angle_add(lwc1(m + 0x44), lwc1(pv + 0x44)));
     const int32_t k = path_point_ahead(m, path, m + 0x10, lw(pv + 0x14), 1, lwc1(pv + 0xc));
     sw(pv + 0x14, static_cast<uint32_t>(k));
-    if (k == lw(path) - 1) {
+    if (k == lvd::path_n(path) - 1) {
         if (lbu(m + 0xbc) != 0) {  // a cloud at the end: gone, its controller told
             const uint32_t cpv = lwu(lwu(lwu(m + 0x78) + 0x50) + 0x78);
             sw(cpv + 0x18, lwu(cpv + 0x18) - 1);
             moby_retire(m);
         } else {
             sw(pv + 0x14, 0);
-            lq_sq(m + 0x10, path + 0x10);
+            lvd::path_copy_row(m + 0x10, path + 0x10);
         }
     }
     // faded in over the first and the last segment (by how far along it the moby is), else full (0x80)
     const int32_t at = lw(pv + 0x14);
-    const int32_t n = lw(path);
+    const int32_t n = lvd::path_n(path);
     bool edge = false;
     float seg = 0.0f;
     if (at == 0) {
-        vec3_sub(V(sp), V(path + 0x20), V(path + 0x10));
+        vec3_sub(V(sp), lvd::path_row(path + 0x20), lvd::path_row(path + 0x10));
         seg = vec3_length(V(sp));
         vec3_set_length(V(sp), V(sp), 1.0f);
-        vec3_sub(V(sp + 0x10), V(m + 0x10), V(path + 0x10));
+        vec3_sub(V(sp + 0x10), V(m + 0x10), lvd::path_row(path + 0x10));
         edge = true;
     } else if (at == n - 2) {
         const uint32_t end = path + (static_cast<uint32_t>(n) << 4);
-        vec3_sub(V(sp), V(end - 0x10), V(end));
+        vec3_sub(V(sp), lvd::path_row(end - 0x10), lvd::path_row(end));
         seg = vec3_length(V(sp));
         vec3_set_length(V(sp), V(sp), 1.0f);
-        vec3_sub(V(sp + 0x10), V(m + 0x10), V(path + (lwu(path) << 4)));
+        vec3_sub(V(sp + 0x10), V(m + 0x10), lvd::path_row(path + (lvd::path_u32(path) << 4)));
         edge = true;
     }
     if (edge) {

@@ -7,6 +7,7 @@
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
@@ -387,7 +388,7 @@ void umb_313988_l7(uint32_t m, uint32_t pv, uint32_t goal, uint32_t out) {
         const uint32_t pt1 = lvd::path(lw(pv + 0x188)) + static_cast<uint32_t>(p1 << 4) + 0x10;
         if (nov_276fe8_l1(sp, n, lw(pv + 0x188), pos, pt1, out, 0.0f) == 0) {
             const int32_t p2 = path_nearest_l1(pos, lvd::path(lw(pv + 0x188)), 0.0f);
-            lq_sq(out, lvd::path(lw(pv + 0x188)) + static_cast<uint32_t>(p2 << 4) + 0x10);
+            lvd::path_copy_row(out, lvd::path(lw(pv + 0x188)) + static_cast<uint32_t>(p2 << 4) + 0x10);
         }
     }
     ee_stack_free(0xa0);
@@ -407,7 +408,7 @@ uint32_t umb_313af0_l7(uint32_t m, uint32_t pv, uint32_t goal, uint32_t step_tar
         // (1.02 Fixes, fix 33: the 1.02 build tests bit 2 with `& 2` in place of `== 2`: L7:0x314f50 on the PAL 2.00 disc)
         if (fixes102_umbris_snagglebeast_walk() ? (flags & 2u) != 0 : flags == 2u) {
             const int32_t idx = path_nearest_l1(pos, arena, 0.0f);
-            vec3_sub(V(sp), V(arena + static_cast<uint32_t>(idx << 4) + 0x10), V(pos));
+            vec3_sub(V(sp), lvd::path_row(arena + static_cast<uint32_t>(idx << 4) + 0x10), V(pos));
             vec3_clamp_length_vu(V(sp), V(sp), lwc1(pv + 0x94));
             vec3_add(V(pos), V(pos), V(sp));
         }
@@ -1063,32 +1064,32 @@ void umb_class1106_update_l7(uint32_t m) {
             sw(pv + 0x190, 0);
             if (lw(pv + 0x18c) != -1) {
                 const uint32_t p = lvd::path(lw(pv + 0x18c));
-                const int32_t n = lw(p);
+                const int32_t n = lvd::path_n(p);
                 for (int32_t i = 0; i < n; ++i) {
                     const uint32_t cur = p + static_cast<uint32_t>(i << 4);
                     const uint32_t nxt = p + static_cast<uint32_t>(ee_rem(i + 1, n) << 4);
-                    lvd::set_path_f32(cur + 0x1c, vec3_distance(V(cur + 0x10), V(nxt + 0x10)));
+                    lvd::set_path_f32(cur + 0x1c, vec3_distance(lvd::path_row(cur + 0x10), lvd::path_row(nxt + 0x10)));
                     const uint32_t p_again = lvd::path(lw(pv + 0x18c)) + static_cast<uint32_t>(i << 4);
-                    swc1(pv + 0x190, fpu_add(lwc1(pv + 0x190), lwc1(p_again + 0x1c)));
+                    swc1(pv + 0x190, fpu_add(lwc1(pv + 0x190), lvd::path_f32(p_again + 0x1c)));
                 }
             }
             if (lw(pv + 0x290) != -1) {
                 const uint32_t p = lvd::path(lw(pv + 0x290));
-                for (int32_t i = 0; i < lw(p); ++i) {
-                    const int32_t n = lw(p);
+                for (int32_t i = 0; i < lvd::path_n(p); ++i) {
+                    const int32_t n = lvd::path_n(p);
                     const uint32_t cur = p + static_cast<uint32_t>(i << 4);
                     const uint32_t nxt = p + static_cast<uint32_t>(ee_rem(i + 1, n) << 4);
-                    lvd::set_path_f32(cur + 0x1c, vec3_distance(V(cur + 0x10), V(nxt + 0x10)));
+                    lvd::set_path_f32(cur + 0x1c, vec3_distance(lvd::path_row(cur + 0x10), lvd::path_row(nxt + 0x10)));
                 }
             }
             if (lw(pv + 0x188) != -1) {
                 const uint32_t p0 = lvd::path(lw(pv + 0x188));
-                if (lw(p0) > 0) {
+                if (lvd::path_n(p0) > 0) {
                     for (int32_t i = 0;; ++i) {
                         const uint32_t p = lvd::path(lw(pv + 0x188));
-                        const uint32_t slot = static_cast<uint32_t>(float_to_int(lwc1(p + static_cast<uint32_t>(i << 4) + 0x1c)));
+                        const uint32_t slot = static_cast<uint32_t>(float_to_int(lvd::path_f32(p + static_cast<uint32_t>(i << 4) + 0x1c)));
                         if (slot < 4u) sb(pv + 0x1d4 + slot, static_cast<uint32_t>(i));
-                        if (!(i + 1 < lw(lvd::path(lw(pv + 0x188))))) break;
+                        if (!(i + 1 < lvd::path_n(lvd::path(lw(pv + 0x188))))) break;
                     }
                 }
             }
@@ -1285,21 +1286,21 @@ void umb_class1106_update_l7(uint32_t m) {
             float dist_goal;
             if (to_waypoint) {
                 const uint32_t p = lvd::path(lw(pv + 0x188));
-                lq_sq(sp + 0x90, p + static_cast<uint32_t>(lw(pv + 0x1a8) << 4) + 0x10);
+                lvd::path_copy_row(sp + 0x90, p + static_cast<uint32_t>(lw(pv + 0x1a8) << 4) + 0x10);
                 dist_goal = vec2_distance(V(pos), V(sp + 0x90));
             } else {
                 reach = 6.0f;
                 bool from_island = false;
                 if (lw(pv + 0x29c) != -1 && (lbu(pv + 0x19c) & 3u) == 0u && point_in_box(tgt, lw(pv + 0x29c)) != 0) {
                     const int32_t ni = path_nearest_l1(tgt, lvd::path(lw(pv + 0x1a0)), 0.0f);
-                    lq_sq(sp + 0x90, lvd::path(lw(pv + 0x1a0)) + static_cast<uint32_t>(ni << 4) + 0x10);
+                    lvd::path_copy_row(sp + 0x90, lvd::path(lw(pv + 0x1a0)) + static_cast<uint32_t>(ni << 4) + 0x10);
                     dist_goal = vec2_distance(V(pos), V(sp + 0x90));
                     from_island = true;
                 }
                 if (!from_island) {
                     lq_sq(sp + 0x90, tgt);
                     const int32_t ni = path_nearest_l1(sp + 0x90, lvd::path(lw(pv + 0x290)), 0.0f);
-                    lq_sq(sp + 0x90, lvd::path(lw(pv + 0x290)) + static_cast<uint32_t>(ni << 4) + 0x10);
+                    lvd::path_copy_row(sp + 0x90, lvd::path(lw(pv + 0x290)) + static_cast<uint32_t>(ni << 4) + 0x10);
                     dist_goal = vec2_distance(V(pos), V(sp + 0x90));
                     if (dist_goal < fpu_add(lwc1(pv + 0x9c), 1.0f)) lq_sq(sp + 0x90, tgt);
                 }
@@ -1783,15 +1784,15 @@ void umb_class1106_update_l7(uint32_t m) {
             if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x160))) == 0) break;
             const uint32_t kind = lbu(pv + 0x19d);
             if (kind == 0) {
-                lq_sq(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + 0x10);
+                lvd::path_copy_row(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + 0x10);
                 sb(pv + 0x19c, lbu(pv + 0x19c) & 0xfeu);
             } else if (kind == 1) {
-                lq_sq(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + 0x20);
+                lvd::path_copy_row(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + 0x20);
                 sb(pv + 0x19c, lbu(pv + 0x19c) & 0xfdu);
             } else if (kind == 2) {
-                const float d2 = vec2_distance(V(HERO_POS), V(lvd::path(lw(pv + 0x1a0)) + 0x30));
-                const float d3 = vec2_distance(V(HERO_POS), V(lvd::path(lw(pv + 0x1a0)) + 0x40));
-                lq_sq(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + (d3 < d2 ? 0x30u : 0x40u));
+                const float d2 = vec2_distance(V(HERO_POS), lvd::path_row(lvd::path(lw(pv + 0x1a0)) + 0x30));
+                const float d3 = vec2_distance(V(HERO_POS), lvd::path_row(lvd::path(lw(pv + 0x1a0)) + 0x40));
+                lvd::path_copy_row(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + (d3 < d2 ? 0x30u : 0x40u));
                 sb(pv + 0x19c, lbu(pv + 0x19c) & 0xfbu);
             }
             sw(pv + 0x1a8, lbu(pv + lbu(pv + 0x19d) + 0x1d4));

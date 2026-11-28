@@ -9,6 +9,7 @@
 // sound 4 playing (the slot pvars +0x1e) and, while it plays, counts as shown. Level 16 only: `orig: L16:`, level data
 // L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class1667, the P16.6 checks).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -68,7 +69,7 @@ void kal_flock_line_up_l16(uint32_t m) {
     if (e == 0) return;
     const int32_t path_i = lw(pv);
     if (path_i == -1) return;
-    const float len = fpu_sub(static_cast<float>(lw(lvd::path(path_i))), 1.0f);  // (its point count, less one)
+    const float len = fpu_sub(static_cast<float>(lvd::path_n(lvd::path(path_i))), 1.0f);  // (its point count, less one)
     std::vector<uint32_t> left;  // (the original's list on its stack: read by itself only)
     for (;; e += 2) {
         left.push_back(kalebo::moby_at(lhu(e)));

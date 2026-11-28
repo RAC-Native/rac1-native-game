@@ -85,10 +85,10 @@ void blow_up(uint32_t m, uint32_t pv) {
 void path_setup(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t path = lvd::path(lw(pv + 0x78));
-    for (int32_t i = 0; i < lw(path); ++i) {
-        const int32_t next = ee_rem(i + 1, lw(path));
+    for (int32_t i = 0; i < lvd::path_n(path); ++i) {
+        const int32_t next = ee_rem(i + 1, lvd::path_n(path));
         lvd::set_path_f32(path + (static_cast<uint32_t>(i) << 4) + 0x1c,
-             vec3_distance(V(path + (static_cast<uint32_t>(i) << 4) + 0x10), V(path + (static_cast<uint32_t>(next) << 4) + 0x10)));
+             vec3_distance(lvd::path_row(path + (static_cast<uint32_t>(i) << 4) + 0x10), lvd::path_row(path + (static_cast<uint32_t>(next) << 4) + 0x10)));
     }
     path_start(m, pv, path);
 }
@@ -178,7 +178,7 @@ void olt_class1417_update_l14(uint32_t m) {
     }
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x0030701c) set up on its path (none, or one with no point: gone); hidden until the hero is in its box
-        if (lw(pv + 0x78) == -1 || lw(lvd::path(lw(pv + 0x78))) == 0) {
+        if (lw(pv + 0x78) == -1 || lvd::path_n(lvd::path(lw(pv + 0x78))) == 0) {
             debug_printf_stub();
             moby_retire(m);
             return;

@@ -8,6 +8,7 @@
 // model's scale, +0x100 the start's delay, +0x104 the sound's slot, +0x108 0: run from end to end, else stop at each point,
 // +0x10c the frame count of an end-to-end run, +0x110 the path's length, +0x114 the run's acceleration.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kerwan_mobys.h>
 #include <game/ovl/ovl.h>
@@ -58,7 +59,7 @@ void kerwan_class868_update_l3(uint32_t m) {
     debug_view_2();
     auto direction = [&] { return static_cast<int32_t>(static_cast<int8_t>(lbu(fol + 4))); };
     auto path = [&] { return lwu(fol + 0x10); };
-    auto last = [&] { return path() + static_cast<uint32_t>(lw(path())) * 16; };  // (the last point: the header's 16 bytes)
+    auto last = [&] { return path() + static_cast<uint32_t>(lvd::path_n(path())) * 16; };  // (the last point: the header's 16 bytes)
     auto wait_then = [&](uint32_t next_state) {  // the sound stopped, the next state, the wait +0xf0
         sound_release(m, pv + 0x104);
         sb(m + 0x20, next_state);
@@ -68,13 +69,13 @@ void kerwan_class868_update_l3(uint32_t m) {
     case 0: {  // (0x00294c9c)
         sw(pv + 0xc0, lvd::path(lw(pv + 0xe0)));
         sb(fol + 4, lw(pv + 0xf8) == 0 ? 1u : 0xffu);
-        const int32_t count = lw(path());
-        lq_sq(m + 0x10, direction() < 0 ? path() + 0x10 : path() + 0x10 + static_cast<uint32_t>(count - 1) * 16);
-        sw(fol, direction() < 0 ? 0u : static_cast<uint32_t>(lw(path()) - 1));
+        const int32_t count = lvd::path_n(path());
+        lvd::path_copy_row(m + 0x10, direction() < 0 ? path() + 0x10 : path() + 0x10 + static_cast<uint32_t>(count - 1) * 16);
+        sw(fol, direction() < 0 ? 0u : static_cast<uint32_t>(lvd::path_n(path()) - 1));
         swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), lwc1(pv + 0xfc)));
         sw(pv + 0x104, 0xffffffffu);
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x100))) == 0) break;
-        swc1(pv + 0x110, vec3_distance(V(path() + 0x10), V(last())));
+        swc1(pv + 0x110, vec3_distance(lvd::path_row(path() + 0x10), lvd::path_row(last())));
         const int32_t frames = frame_scale_i(0xf0) * frame_scale_i(0xf0);
         sw(pv + 0x10c, 0);
         swc1(pv + 0x114, fpu_div(fpu_mul(lwc1(pv + 0x110), 4.0f), int_to_float(frames)));
@@ -98,10 +99,10 @@ void kerwan_class868_update_l3(uint32_t m) {
         float along = fpu_add(base, fpu_mul(fpu_mul(accel, 0.5f), int_to_float(t * t)));
         if (direction() < 0) along = fpu_sub(lwc1(pv + 0x110), along);
         const uint32_t span = sp + 0x30, step = sp + 0x20;
-        vec3_sub(V(span), V(last()), V(path() + 0x10));
+        vec3_sub(V(span), lvd::path_row(last()), lvd::path_row(path() + 0x10));
         lq_sq(step, span);
         vec3_set_length(V(step), V(step), along);
-        vec3_add(V(span), V(path() + 0x10), V(step));
+        vec3_add(V(span), lvd::path_row(path() + 0x10), V(step));
         lq_sq(m + 0x10, span);
         if (lw(pv + 0x10c) < frame_scale_i(0xf0)) break;
         sb(fol + 4, static_cast<uint32_t>(-direction()));
@@ -115,13 +116,13 @@ void kerwan_class868_update_l3(uint32_t m) {
         }
         break;
     case 3: {  // (0x00294f48)
-        const int32_t count = lw(path());
+        const int32_t count = lvd::path_n(path());
         const int32_t dir = direction();
         const int32_t end = dir < 0 ? 0 : count - 1;  // the run's last point in its direction
         const int32_t next = ee_rem(lw(fol) + count + dir, count);
-        vec3_sub(V(pv + 0xa0), V(path_point(path(), next)), V(m + 0x10));
+        vec3_sub(V(pv + 0xa0), lvd::path_row(path_point(path(), next)), V(m + 0x10));
         const uint32_t goal = lw(pv + 0x108) != 0 ? path_point(path(), next) : path_point(path(), end);
-        const float d = vec3_distance(V(m + 0x10), V(goal));
+        const float d = vec3_distance(V(m + 0x10), lvd::path_row(goal));
         const float braking = lwc1(pv + 0xf4);
         const float top = lwc1(pv + 0xec);
         if (d < braking)
@@ -130,7 +131,7 @@ void kerwan_class868_update_l3(uint32_t m) {
             approach_f(pv + 0xe4, fpu_mul(top, dt()), fpu_mul(fpu_mul(fpu_div(fpu_mul(top, top), braking), dt_sq()), 0.5f));
         vec3_clamp_length(pv + 0xa0, lwc1(pv + 0xe4));
         vec3_add(V(m + 0x10), V(m + 0x10), V(pv + 0xa0));
-        const float left = vec3_distance(V(m + 0x10), V(path_point(path(), next)));
+        const float left = vec3_distance(V(m + 0x10), lvd::path_row(path_point(path(), next)));
         if (!(left < fpu_add(lwc1(pv + 0xe4), lwc1(pv + 0xe4)))) break;
         sw(fol, static_cast<uint32_t>(next));
         if (next != end && lw(pv + 0x108) == 0) break;

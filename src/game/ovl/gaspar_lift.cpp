@@ -8,6 +8,7 @@
 // ride's time +0xb0 (seconds), its rise this frame +0xbc, the hero gone off it +0xb8, a pause +0xba, its sound +0xc4,
 // whether it carries the hero alone (+0xc8 0: the hero is told to hold still while it rides).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gaspar_mobys.h>
 #include <game/ovl/novalis_mobys.h>
@@ -89,7 +90,7 @@ void gas_class1150_update_l9(uint32_t m) {
         sb(m + 0xbc, first);
         const float at = first != 0 ? 0.0f : 1.0f;
         swc1(pv + 0xa4, at);
-        V(pos) = V(float_to_int(at) == 0 ? path + 0x10 : path + 0x10 + ((lwu(path) - 1) << 4));
+        V(pos) = lvd::path_row(float_to_int(at) == 0 ? path + 0x10 : path + 0x10 + ((lvd::path_u32(path) - 1) << 4));
         sh(pv + 0xba, 0);
         sw(pv + 0xa8, 0);
         sw(pv + 0xbc, 0);
@@ -98,13 +99,13 @@ void gas_class1150_update_l9(uint32_t m) {
         sh(m + 0x32, 0xff);
         sw(pv + 0xc4, 0xffffffffu);
     }
-    const uint32_t last = path + (lwu(path) << 4), start = path + 0x10;
+    const uint32_t last = path + (lvd::path_u32(path) << 4), start = path + 0x10;
     switch (lbu(m + 0xbc)) {
         case 0: {  // at the path's start: the hero nearer its end (or back on it after stepping off) sets it off
             if (!on) break;
             if (lh(pv + 0xb8) == 0 || moby_hero_on_l1(m) == 0) {
-                const float to_end = vec3_distance(V(HERO_POS), V(last));
-                if (!(vec3_distance(V(HERO_POS), V(start)) < to_end)) break;
+                const float to_end = vec3_distance(V(HERO_POS), lvd::path_row(last));
+                if (!(vec3_distance(V(HERO_POS), lvd::path_row(start)) < to_end)) break;
             }
             hold_hero(m, pv);
             set_off(m, pv, -1.0f);
@@ -113,8 +114,8 @@ void gas_class1150_update_l9(uint32_t m) {
         case 1: {  // at its end
             if (!on) break;
             if (lh(pv + 0xb8) == 0 || moby_hero_on_l1(m) == 0) {
-                const float to_start = vec3_distance(V(HERO_POS), V(start));
-                if (!(vec3_distance(V(HERO_POS), V(last)) < to_start)) break;
+                const float to_start = vec3_distance(V(HERO_POS), lvd::path_row(start));
+                if (!(vec3_distance(V(HERO_POS), lvd::path_row(last)) < to_start)) break;
             }
             hold_hero(m, pv);
             moby_sound_start(1, 0, m);
@@ -154,17 +155,17 @@ void gas_class1150_update_l9(uint32_t m) {
                 sh(pv + 0xba, static_cast<uint32_t>(frame_scale_i(15)));
                 sound_off(m, pv);
             }
-            const int32_t n1 = lw(path) - 1;
+            const int32_t n1 = lvd::path_n(path) - 1;
             const int32_t k = float_to_int(fpu_mul(int_to_float(n1), lwc1(pv + 0xa4)));
-            const float frac = fpu_sub(fpu_mul(int_to_float(lw(path) - 1), lwc1(pv + 0xa4)), int_to_float(k));
+            const float frac = fpu_sub(fpu_mul(int_to_float(lvd::path_n(path) - 1), lwc1(pv + 0xa4)), int_to_float(k));
             const uint32_t p0 = start + (static_cast<uint32_t>(k) << 4);
-            if (k == lw(path) - 1) {
-                V(pos) = V(p0);
+            if (k == lvd::path_n(path) - 1) {
+                V(pos) = lvd::path_row(p0);
             } else {
                 Vec4 d;
-                vec3_sub(d, V(p0 + 0x10), V(p0));
+                vec3_sub(d, lvd::path_row(p0 + 0x10), lvd::path_row(p0));
                 vec3_scale(d, d, frac);
-                vec3_add(V(pos), d, V(p0));
+                vec3_add(V(pos), d, lvd::path_row(p0));
             }
             swc1(pv + 0xbc, fpu_sub(lwc1(m + 0x18), old.z));
             break;

@@ -4,6 +4,7 @@
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -105,10 +106,10 @@ void ril_class35_update_l5(uint32_t m) {
             moby_retire(m);
             break;
         }
-        sw(pv + 0x68, static_cast<uint32_t>(rand_mod(lw(lvd::path(lw(pv + 0x60))))));
+        sw(pv + 0x68, static_cast<uint32_t>(rand_mod(lvd::path_n(lvd::path(lw(pv + 0x60))))));
         sw(pv + 0x6c, static_cast<uint32_t>(frame_scale_i(0x258)));
         anim_to(1, frame_scale_i(0xa));
-        const float z = fpu_sub(lwc1(lvd::path(lw(pv + 0x60)) + 0x18), depth());  // (its path's first point, lowered)
+        const float z = fpu_sub(lvd::path_f32(lvd::path(lw(pv + 0x60)) + 0x18), depth());  // (its path's first point, lowered)
         swc1(m + 0x18, z);
         swc1(pv + 0x80, z);
         sb(m + 0x20, 1);
@@ -116,7 +117,7 @@ void ril_class35_update_l5(uint32_t m) {
     }
     case 1: {  // (0x002d17c4) swims along its path
         const uint32_t path = lvd::path(lw(pv + 0x60));
-        lq_sq(sp, path + 0x10 + (lwu(pv + 0x68) << 4));
+        lvd::path_copy_row(sp, path + 0x10 + (lwu(pv + 0x68) << 4));
         const float pi = u2f(0x40490fdbu);
         const float turn = fpu_mul(dt2(), pi);
         yaw_seek(m + 0x48, pv + 0x70, atan2_f(fpu_sub(lwc1(sp), lwc1(m + 0x10)), fpu_sub(lwc1(sp + 4), lwc1(m + 0x14))), turn, turn,
@@ -125,8 +126,8 @@ void ril_class35_update_l5(uint32_t m) {
         vec3_add(V(m + 0x10), V(m + 0x10), V(sp + 0x10));
         // the next point: at the point, or every 10 seconds: a random number of points ahead
         if (vec3_distance(V(m + 0x10), V(sp)) < 3.0f || timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x6c))) != 0) {
-            const int32_t ahead = rand_mod(lw(lvd::path(lw(pv + 0x60))));
-            sw(pv + 0x68, static_cast<uint32_t>(ee_rem(lw(pv + 0x68) + ahead, lw(lvd::path(lw(pv + 0x60))))));
+            const int32_t ahead = rand_mod(lvd::path_n(lvd::path(lw(pv + 0x60))));
+            sw(pv + 0x68, static_cast<uint32_t>(ee_rem(lw(pv + 0x68) + ahead, lvd::path_n(lvd::path(lw(pv + 0x60))))));
             sw(pv + 0x6c, static_cast<uint32_t>(frame_scale_i(0x258)));
         }
         // its height: 2 below the surface while a swimming hero is within 8, else 0.5 below and its wake
@@ -165,7 +166,7 @@ void ril_class35_update_l5(uint32_t m) {
         if (lw(kHero + 0x2084) == 0x12) break;
         // the hero out of the water: the next wait 10 seconds while he is over the path's area, else 3
         const uint32_t path = lvd::path(lw(pv + 0x60));
-        const int32_t inside = point_in_polygon(kHero + 0x80, path + 0x10, lw(path));
+        const int32_t inside = point_in_polygon(kHero + 0x80, path + 0x10, lvd::path_n(path));
         sw(pv + 0x7c, static_cast<uint32_t>(frame_scale_i(inside != 0 ? 0x258 : 0xb4)));
         break;
     }

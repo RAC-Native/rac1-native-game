@@ -6,6 +6,7 @@
 // explodes). Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data
 // is L4_ADDR, the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/eudora_mobys.h>
@@ -336,7 +337,7 @@ void eud_class563_update_l4(uint32_t m) {
     auto has_area = [&] { return lw(pv + 0x3dc) != -1; };
     auto in_area = [&](uint32_t p) {
         const uint32_t area = lvd::path(lw(pv + 0x3dc));
-        return point_in_polygon(p, area + 0x10, lw(area)) != 0;
+        return point_in_polygon(p, area + 0x10, lvd::path_n(area)) != 0;
     };
     auto ahead_in_area = [&] {  // the point two ahead
         swc1(step, fpu_add(cos_vu(lwc1(m + 0x48)), cos_vu(lwc1(m + 0x48))));

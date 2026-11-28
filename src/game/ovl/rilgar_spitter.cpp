@@ -6,6 +6,7 @@
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -58,12 +59,12 @@ float ril_304058_l5(int32_t path, uint32_t pos, uint32_t out, float r) {
     lq_sq(at, pos);
     bool pushed = false;
     float nearest = 512.0f;
-    for (int32_t i = 0; i < lw(lvd::path(path)) - 1; ++i) {
+    for (int32_t i = 0; i < lvd::path_n(lvd::path(path)) - 1; ++i) {
         const uint32_t p = lvd::path(path) + 0x10 + static_cast<uint32_t>(i) * 16;
-        if (lwc1(p + 0xc) == 0.0f && lwc1(p + 0x1c) == 0.0f) continue;
-        vec3_sub(V(d), V(at), V(p));
+        if (lvd::path_f32(p + 0xc) == 0.0f && lvd::path_f32(p + 0x1c) == 0.0f) continue;
+        vec3_sub(V(d), V(at), lvd::path_row(p));
         sw(d + 8, 0);
-        vec3_sub(V(seg), V(lvd::path(path) + 0x20 + static_cast<uint32_t>(i) * 16), V(lvd::path(path) + 0x10 + static_cast<uint32_t>(i) * 16));
+        vec3_sub(V(seg), lvd::path_row(lvd::path(path) + 0x20 + static_cast<uint32_t>(i) * 16), lvd::path_row(lvd::path(path) + 0x10 + static_cast<uint32_t>(i) * 16));
         sw(seg + 8, 0);
         vec3_set_length(V(dir), V(seg), 1.0f);
         vec3_cross_ba(V(cross), V(d), V(dir));
@@ -83,7 +84,7 @@ float ril_304058_l5(int32_t path, uint32_t pos, uint32_t out, float r) {
             vec3_set_length(V(push), V(push), r);
             vec3_add(V(push), V(push), V(along));
         }
-        vec3_add(V(at), V(push), V(lvd::path(path) + 0x10 + static_cast<uint32_t>(i) * 16));
+        vec3_add(V(at), V(push), lvd::path_row(lvd::path(path) + 0x10 + static_cast<uint32_t>(i) * 16));
         swc1(at + 8, lwc1(pos + 8));
     }
     if (pushed) lq_sq(out, at);
@@ -237,7 +238,7 @@ void ril_303390_l5(uint32_t m) {
     swc1(pv + 0x2a0, range);
     {
         const uint32_t path = lvd::path(lw(pv + 0x2cc));
-        if (target_select(m, pv + 0x120, 0, 0, path + 0x10, lw(path), lwc1(pv + 0x2a0)) != 2) {
+        if (target_select(m, pv + 0x120, 0, 0, path + 0x10, lvd::path_n(path), lwc1(pv + 0x2a0)) != 2) {
             if (lwc1(pv + 0x2a0) < vec2_distance(V(pv + 0x270), V(pv + 0x120))) sw(pv + 0x164, 2);
             else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x128)))) sw(pv + 0x164, 2);
         }

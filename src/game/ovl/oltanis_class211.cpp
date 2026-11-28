@@ -15,6 +15,7 @@
 // +0x1e0 the beam's end, +0x200 chain 6's point (the draw callback's). m+0xbc is the beam's sub-state (0 idle, 1 start,
 // 2 opening, 3 firing, 4 closing, 5 pausing).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -60,11 +61,11 @@ void class211_rail_init(uint32_t m) {
     Vec4 near{};
     int32_t seg = 0;
     float frac = h;
-    path_closest_point_v(rail, V(lvd::path(lw(pv + 0x88)) + 0x30), near, &seg, &frac, 0, 20.0f, 5.0f, h);
+    path_closest_point_v(rail, lvd::path_row(lvd::path(lw(pv + 0x88)) + 0x30), near, &seg, &frac, 0, 20.0f, 5.0f, h);
     sh(pv + 0x8c, static_cast<uint16_t>(seg));
     seg = 0;
     frac = h;
-    path_closest_point_v(rail, V(lvd::path(lw(pv + 0x88)) + 0x20), near, &seg, &frac, 0, 20.0f, 5.0f, h);
+    path_closest_point_v(rail, lvd::path_row(lvd::path(lw(pv + 0x88)) + 0x20), near, &seg, &frac, 0, 20.0f, 5.0f, h);
     sh(pv + 0x8e, static_cast<uint16_t>(seg));
     const int32_t from = static_cast<int16_t>(seg);
     const int32_t to = lh(pv + 0x8c);
@@ -79,7 +80,7 @@ bool class211_rise_step(uint32_t m) {
     const uint32_t rail = rail_path(pv);
     const bool done = 0 < timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x6c)));
     const float t = fpu_mul(int_to_float(lw(pv + 0x6c)), lwc1(pv + 0x70));
-    vec3_lerp(V(m + 0x10), V(rail + 0x10), V(lvd::path(lw(pv + 0x84)) + 0x10), t);
+    vec3_lerp(V(m + 0x10), V(rail + 0x10), lvd::path_row(lvd::path(lw(pv + 0x84)) + 0x10), t);
     return done;
 }
 
@@ -347,7 +348,7 @@ void olt_class211_update_l14(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x002d5f94) the set-up: a rail with points, a climb path of 3 points, an end box; else retired
         const int32_t rail = lw(pv + 0x60);
-        if (rail == -1 || lw(lwu(lvd::rail(rail) + 0x10)) == 0 || lw(pv + 0x88) == -1 || lw(lvd::path(lw(pv + 0x88))) != 3 ||
+        if (rail == -1 || lw(lwu(lvd::rail(rail) + 0x10)) == 0 || lw(pv + 0x88) == -1 || lvd::path_n(lvd::path(lw(pv + 0x88))) != 3 ||
             lw(pv + 0x1cc) == -1) {
             moby_retire(m);
             return;
@@ -380,7 +381,7 @@ void olt_class211_update_l14(uint32_t m) {
         swc1(m + 0x58, 0.5f);
         sw(pv + 0x6c, static_cast<uint32_t>(frame_scale_i(lw(L14_ADDR(0x00161a2c)))));
         swc1(pv + 0x70, fpu_div(1.0f, int_to_float(lw(pv + 0x6c))));
-        V(m + 0x10) = V(lvd::path(lw(pv + 0x84)) + 0x10);
+        V(m + 0x10) = lvd::path_row(lvd::path(lw(pv + 0x84)) + 0x10);
         [[fallthrough]];
     case 3:  // (0x002d6158) unfolding: the rise starts at the animation's frame 3; at its end the climb
         if (3.0f <= moby_anim_time(m)) class211_rise_step(m);

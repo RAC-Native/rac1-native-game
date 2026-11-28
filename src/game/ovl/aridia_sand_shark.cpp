@@ -4,6 +4,7 @@
 // aridia_enemies.h; the update and the hook are registered in aridia_mobys.cpp.
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
@@ -302,7 +303,7 @@ void shark_frame_l2(uint32_t m) {
 
     // ---- the target: what it sees along its path's polygon within its reach
     const uint32_t path = lvd::path(lw(pv + 0x290));
-    if (target_select(m, pv + 0x1d0, 0, 0, path + 0x10, lw(path), lwc1(pv + 0x250)) != 2) {
+    if (target_select(m, pv + 0x1d0, 0, 0, path + 0x10, lvd::path_n(path), lwc1(pv + 0x250)) != 2) {
         if (lwc1(pv + 0x250) < vec2_distance(V(pv + 0x220), V(pv + 0x1d0))) sw(pv + 0x214, 2);
         else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x1d8)))) sw(pv + 0x214, 2);
     }
@@ -319,7 +320,7 @@ void shark_frame_l2(uint32_t m) {
 uint32_t shark_path_check_l2(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t path = lvd::path(lw(pv + 0x290));
-    const int32_t in = point_in_polygon(m + 0x10, path + 0x10, lw(path));
+    const int32_t in = point_in_polygon(m + 0x10, path + 0x10, lvd::path_n(path));
     if (in != 0) return static_cast<uint32_t>(in);
     sb(m + 0x20, 0x12);
     anim_to(m, 0, 0x14);
@@ -400,7 +401,7 @@ void sand_shark_update_l2(uint32_t m) {
         switch (state) {  // (the original's jump table at L2:0x1fa8f0)
         case 0: {  // (0x002d3f40) set up
             const int32_t path_i = lw(pv + 0x290);
-            if (path_i == -1 || lw(lvd::path(path_i)) == 0) {
+            if (path_i == -1 || lvd::path_n(lvd::path(path_i)) == 0) {
                 debug_printf_stub();  // (the original prints that the moby has no path / an empty one)
                 moby_retire(m);
                 return;

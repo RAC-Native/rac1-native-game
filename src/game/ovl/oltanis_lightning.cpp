@@ -7,6 +7,7 @@
 // 0x1e0350: three branches of 16 points and their timers, 0x161cf8: where they leave the bolt). The bolt flashes, rumbles
 // (the level's sound 0), smokes where it struck while bright, and is drawn by L14:0x2edc18 (still generated).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/shared_level_helpers.h>
@@ -206,8 +207,8 @@ void olt_class684_update_l14(uint32_t m) {
         int32_t seen[5] = {};
         int32_t count = 0;
         const uint32_t at = ee_stack_alloc(0x10);  // (point_on_screen takes the point by address)
-        for (int32_t k = 0; k < lw(path) && count < 5; ++k) {
-            V(at) = V(path + 0x10u + (static_cast<uint32_t>(k) << 4));
+        for (int32_t k = 0; k < lvd::path_n(path) && count < 5; ++k) {
+            V(at) = lvd::path_row(path + 0x10u + (static_cast<uint32_t>(k) << 4));
             swc1(at + 0x8, fpu_add(lwc1(at + 0x8), lwc1(L14_ADDR(0x00161c64))));
             swc1(at + 0xc, lwc1(L14_ADDR(0x00161c60)));
             if (point_on_screen(at, 255.0f) > 0) seen[count++] = k;
@@ -215,7 +216,7 @@ void olt_class684_update_l14(uint32_t m) {
         ee_stack_free(0x10);
         if (count > 0) {
             const int32_t pick = seen[rand_mod(count)];
-            V(L14_ADDR(0x00161cc0)) = V(path + 0x10u + (static_cast<uint32_t>(pick) << 4));
+            V(L14_ADDR(0x00161cc0)) = lvd::path_row(path + 0x10u + (static_cast<uint32_t>(pick) << 4));
             swc1(L14_ADDR(0x00161ccc), 1.0f);
             V(L14_ADDR(0x00161cd0)) = V(L14_ADDR(0x00161cc0));
             swc1(L14_ADDR(0x00161cd8), lwc1(L14_ADDR(0x00161c5c)));

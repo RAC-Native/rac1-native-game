@@ -7,6 +7,7 @@
 // L6_ADDR (the class's tuning at 0x161ef0 .. 0x161f14), the base ELF's are bare.
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/blarg_own.h>
@@ -184,7 +185,7 @@ void beast_frame_l6(uint32_t m) {
     swc1(pv + 0x128, glow);
     sw(m + 0x90, rgba_lerp(lwu(L6_ADDR(0x00161f10)), lwu(L6_ADDR(0x00161f14)), fpu_mul(fpu_add(sin_vu(glow), 1.0f), 0.5f)));
     const uint32_t arena = lvd::path(lw(pv + 0xec));
-    target_select(m, pv + 0x70, 0, 0, arena + 0x10, lw(arena), 255.0f);
+    target_select(m, pv + 0x70, 0, 0, arena + 0x10, lvd::path_n(arena), 255.0f);
     if (lw(pv + 0xb0) == 0) sw(pv + 0xb0, lwu(0x001413d0));
     ee_stack_free(0x70);
 }
@@ -338,9 +339,9 @@ void blg_class1051_update_l6(uint32_t m) {
         lq_sq(pv + 0xc0, pos);
         sw(pv + 0x10c, 0xffffffffu);
         const uint32_t arena = lvd::path(lw(pv + 0xec));
-        sw(pv + 0x114, lwu(arena));
-        const int32_t n = lw(arena);
-        vec3_lerp(V(pv + 0xd0), V(arena + 0x10), V(arena + 0x10 + (static_cast<uint32_t>(n / 2) << 4)), 0.5f);
+        sw(pv + 0x114, lvd::path_u32(arena));
+        const int32_t n = lvd::path_n(arena);
+        vec3_lerp(V(pv + 0xd0), lvd::path_row(arena + 0x10), lvd::path_row(arena + 0x10 + (static_cast<uint32_t>(n / 2) << 4)), 0.5f);
         swc1(pv + 0xdc, vec2_distance(V(pv + 0xc0), V(pv + 0xd0)));
         swc1(pv + 0x128, rand_angle());
         sw(pv + 0x12c, static_cast<uint32_t>(frame_scale_i(0x1e)));

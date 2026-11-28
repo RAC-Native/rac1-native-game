@@ -6,6 +6,7 @@
 // level 8's (`orig: L8:`); its own data is L8_ADDR (splash and warship tuning at 0x161c00 .. 0x161c4c), the base ELF's
 // are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
 #include <game/ovl/ovl.h>
@@ -40,7 +41,7 @@ uint32_t piece_rec(uint32_t pv, uint32_t k) { return pv + 0x60 + (k << 4); }
 int32_t next_point(uint32_t rec) {
     const uint32_t path = lwu(rec + 0x10);
     const uint32_t dir = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(rec + 4))));
-    return ee_rem(static_cast<int32_t>(lwu(rec) + lwu(path) + dir), lw(path));
+    return ee_rem(static_cast<int32_t>(lwu(rec) + lvd::path_u32(path) + dir), lvd::path_n(path));
 }
 
 // the warship stepped towards `goal` (EE vectors; `step` the step) by at most its speed 0x161c38 a second
@@ -380,11 +381,11 @@ void bat_class444_update_l8(uint32_t m) {
         sw(pv + 0x10, lvd::path(lw(pv + 0x14)));
         sw(pv + 0x40, lvd::path(lw(pv + 0x44)));
         sw(pv + 0x288, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(300.0f, 600.0f)))));
-        lq_sq(pos, lwu(pv + 0x40) + 0x10);
+        lvd::path_copy_row(pos, lwu(pv + 0x40) + 0x10);
         warship_build_l8(m);
         sb(m + 0x20, 2);
         const uint32_t p1 = path_pt(lwu(pv + 0x40), 1);
-        swc1(m + 0x48, heading(lwc1(pos), lwc1(pos + 4), lwc1(p1), lwc1(p1 + 4)));
+        swc1(m + 0x48, heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p1), lvd::path_f32(p1 + 4)));
         sh(m + 0x34, lhu(m + 0x34) | 0x4000u);
         break;
     }
@@ -392,10 +393,10 @@ void bat_class444_update_l8(uint32_t m) {
         const int32_t next = next_point(pv);
         const uint32_t target = lwu(L8_ADDR(0x0015ffd8)) + (lwu(pv + 0x280) << 8);
         const uint32_t p = path_pt(lwu(pv + 0x10), next);
-        yaw_turn_damped(m, pv + 0x284, heading(lwc1(pos), lwc1(pos + 4), lwc1(p), lwc1(p + 4)), 0.004f, 0.3f, 0.02f);
+        yaw_turn_damped(m, pv + 0x284, heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p), lvd::path_f32(p + 4)), 0.004f, 0.3f, 0.02f);
         warship_hits_l8(m);
         warship_pieces_follow_l8(m);
-        lq_sq(goal, path_pt(lwu(pv + 0x10), next));
+        lvd::path_copy_row(goal, path_pt(lwu(pv + 0x10), next));
         if (vec3_distance(V(pos), V(goal)) < 0.5f) sw(pv, static_cast<uint32_t>(next));
         step_to(m, goal, step);
         if (lbu(m + 0xbc) == 0) break;
@@ -428,15 +429,15 @@ void bat_class444_update_l8(uint32_t m) {
         const uint32_t rec = pv + 0x30;
         const uint32_t path = lwu(rec + 0x10);
         const int32_t at = lw(rec);
-        const int32_t n = lw(path);
+        const int32_t n = lvd::path_n(path);
         const int32_t next = ee_rem(at + 1, n);
         // (the original also computes class 462's two-leg eased heading here and discards it in favour of yaw_seek)
         const uint32_t p1 = path_pt(path, next);
-        const float want = heading(lwc1(pos), lwc1(pos + 4), lwc1(p1), lwc1(p1 + 4));
+        const float want = heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p1), lvd::path_f32(p1 + 4));
         const float accel = fpu_mul(fpu_mul(lwc1(L8_ADDR(0x00161c44)), kDegToRad), dt_sq());
         const float vmax = fpu_mul(fpu_mul(lwc1(L8_ADDR(0x00161c48)), kDegToRad), dt());
         yaw_seek(m + 0x48, pv + 0x284, want, accel, accel, vmax);
-        lq_sq(goal, path_pt(lwu(rec + 0x10), next));
+        lvd::path_copy_row(goal, path_pt(lwu(rec + 0x10), next));
         if (vec3_distance(V(pos), V(goal)) < 0.5f) sw(rec, static_cast<uint32_t>(next));
         step_to(m, goal, step);
         warship_pieces_follow_l8(m);
@@ -458,9 +459,9 @@ void bat_class444_update_l8(uint32_t m) {
     case 3: {  // (0x002e2c68) back to the attack run
         sb(m + 0x20, 1);
         const uint32_t path = lwu(pv + 0x10);
-        lq_sq(pos, path + 0x10);
+        lvd::path_copy_row(pos, path + 0x10);
         const uint32_t p1 = path_pt(path, 1);
-        const float yaw = heading(lwc1(pos), lwc1(pos + 4), lwc1(p1), lwc1(p1 + 4));
+        const float yaw = heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p1), lvd::path_f32(p1 + 4));
         sw(m + 0x40, 0);
         swc1(m + 0x48, yaw);
         warship_pieces_follow_l8(m);

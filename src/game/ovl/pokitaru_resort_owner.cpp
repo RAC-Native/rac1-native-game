@@ -7,6 +7,7 @@
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
@@ -213,7 +214,7 @@ void pok_2d2088_l11(uint32_t m, uint32_t state) {
 bool pok_2d2340_l11(uint32_t m, uint32_t to) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t poly = zone_polygon(pv);
-    if (point_in_polygon(to, poly + 0x10, lw(poly)) == 0) return false;
+    if (point_in_polygon(to, poly + 0x10, lvd::path_n(poly)) == 0) return false;
     const uint32_t walls = ee_stack_alloc(0x10);
     sw(walls, lwu(pv + 0x60 + (zone(pv) << 2)));
     int32_t n = 1;
@@ -279,7 +280,7 @@ bool pok_2d25e8_l11(uint32_t m, uint32_t pos) {
     vec3_add(V(spot), V(spot), V(m + 0x10));
     bool ok = false;
     const uint32_t poly = zone_polygon(pv);
-    if (point_in_polygon(spot, poly + 0x10, lw(poly)) != 0) {
+    if (point_in_polygon(spot, poly + 0x10, lvd::path_n(poly)) != 0) {
         swc1(spot + 8, fpu_add(lwc1(spot + 8), 5.0f));
         const float floor = floor_probe_20(spot);
         if (0.5f < abs_f(fpu_sub(floor, lwc1(m + 0x18)))) {

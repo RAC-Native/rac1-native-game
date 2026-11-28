@@ -1,5 +1,6 @@
 // Novalis's own moby classes, part 2g: the Birdbot (class 459) and its helpers. Header novalis_mobys2.h. Addresses are
 // Novalis's (`orig: L1:`); Novalis-only data is L1_ADDR, the base ELF's are bare. Registered in novalis_mobys2.cpp.
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -129,7 +130,7 @@ uint32_t bird_path_pick_l1(uint32_t m, uint32_t idx) {
     const float range = alert ? fpu_add(lwc1(pv + 0x1a0), lwc1(pv + 0x1a0)) : lwc1(pv + 0x1a0);
     target_select_any(m, target, range);
     auto path = [&] { return lwu(fol + 0x10); };
-    auto count = [&] { return lw(path()); };
+    auto count = [&] { return lvd::path_n(path()); };
     auto point = [&](int32_t i) { return path() + static_cast<uint32_t>(i) * 16 + 0x10; };
     auto step = [&](int32_t i) {  // the index after `i` in the follower's direction, wrapped
         return ee_rem(i + count() + static_cast<int8_t>(lbu(fol + 4)), count());
@@ -138,7 +139,7 @@ uint32_t bird_path_pick_l1(uint32_t m, uint32_t idx) {
         for (;;) {
             if (lw(idx) < count() - 1) sw(idx, static_cast<uint32_t>(step(lw(idx))));
             if (lw(idx) == count() - 1) break;
-            if (lwc1(point(lw(idx)) + 0xc) == 1.0f) break;
+            if (lvd::path_f32(point(lw(idx)) + 0xc) == 1.0f) break;
         }
         ee_stack_free(0x130);
         return 1;
@@ -147,8 +148,8 @@ uint32_t bird_path_pick_l1(uint32_t m, uint32_t idx) {
     int32_t nearest = 0, prev_of_nearest = 0, after_nearest = 0, prev = 0;
     float best = u2f(0x461c4000u);
     for (int32_t i = 0; i < count(); ++i) {
-        if (lh(pv + 0x1ae) != 0 && !(lwc1(point(i) + 0xc) == 1.0f)) continue;
-        const float d = vec2_distance(V(point(i)), V(m + 0x10));
+        if (lh(pv + 0x1ae) != 0 && !(lvd::path_f32(point(i) + 0xc) == 1.0f)) continue;
+        const float d = vec2_distance(lvd::path_row(point(i)), V(m + 0x10));
         if (d < best) {
             prev_of_nearest = prev;
             best = d;
@@ -167,7 +168,7 @@ uint32_t bird_path_pick_l1(uint32_t m, uint32_t idx) {
     for (;;) {
         const int32_t i = lw(idx);
         if (i == prev_of_nearest || i == nearest || i == after_nearest) {
-            const Vec4 p = V(point(i));
+            const Vec4 p = lvd::path_row(point(i));
             const bool usable = lh(pv + 0x1ae) == 0 || p.w == 1.0f;
             if (alert) {
                 const float d = vec3_distance(V(target), p);
@@ -385,17 +386,17 @@ void birdbot_update_l1(uint32_t m) {
             const uint32_t p = lwu(paths + static_cast<uint32_t>(walk) * 4);
             sw(pv + 0x120, 0);
             sw(pv + 0x130, p);
-            lq_sq(pos, p + 0x10);
+            lvd::path_copy_row(pos, p + 0x10);
         } else {
-            lq_sq(pos, lwu(pv + 0x160) + 0x10);
+            lvd::path_copy_row(pos, lwu(pv + 0x160) + 0x10);
             if (lw(pv + 0x1b4) == 0) {
                 sw(pv + 0x130, 0);
                 swc1(pos + 8, fpu_add(lwc1(pos + 8), 20.0f));
             }
         }
         sh(pv + 0x1ae, 0);
-        for (int32_t i = 0; i < lw(lwu(pv + 0x160)); ++i)
-            if (lwc1(lwu(pv + 0x160) + static_cast<uint32_t>(i) * 16 + 0x1c) == 1.0f) sh(pv + 0x1ae, 1);
+        for (int32_t i = 0; i < lvd::path_n(lwu(pv + 0x160)); ++i)
+            if (lvd::path_f32(lwu(pv + 0x160) + static_cast<uint32_t>(i) * 16 + 0x1c) == 1.0f) sh(pv + 0x1ae, 1);
         sh(m + 0x34, lhu(m + 0x34) | 0x1000u);
         sb(pv + 0x29, 0);
         sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));
@@ -433,9 +434,9 @@ void birdbot_update_l1(uint32_t m) {
             if (!alert) {
                 go = vec2_distance(V(pos), V(tgt)) < 4.0f && target_dz() < 6.0f;
             }
-            if (go && moved_on != 0 && 0.25f < vec3_distance(V(pos), V(path_point(pv + 0x150, lw(pick))))) {
+            if (go && moved_on != 0 && 0.25f < vec3_distance(V(pos), lvd::path_row(path_point(pv + 0x150, lw(pick))))) {
                 const uint32_t fol = pv + 0x150;
-                if (lh(pv + 0x1ac) == 0 || lw(fol) < lw(lwu(fol + 0x10)) - 1) take_off();
+                if (lh(pv + 0x1ac) == 0 || lw(fol) < lvd::path_n(lwu(fol + 0x10)) - 1) take_off();
             }
         }
         if (lw(pv + 0x1c8) == 0 && lw(pv + 0x1c4) != -1) {  // the scripted camera's time is up: the hero is let go
@@ -466,12 +467,12 @@ void birdbot_update_l1(uint32_t m) {
         bool arrived;
         if (lw(pv + 0x130) != 0) {
             const uint32_t fol = pv + 0x120;
-            const int32_t n = lw(lwu(fol + 0x10));
+            const int32_t n = lvd::path_n(lwu(fol + 0x10));
             const int32_t next = ee_rem(lw(fol) + n + static_cast<int8_t>(lbu(fol + 4)), n);
             const uint32_t np = lwu(fol + 0x10) + static_cast<uint32_t>(next) * 16;
-            yaw_turn_damped(m, pv + 0x194, heading_to(m, lwc1(np + 0x10), lwc1(np + 0x14)), u2f(0x3c23d70au), u2f(0x3e99999au), u2f(0x3dcccccdu));
-            lq_sq(vb, path_point(fol, next));
-            if (lw(fol) == lw(lwu(fol + 0x10)) - 1) {
+            yaw_turn_damped(m, pv + 0x194, heading_to(m, lvd::path_f32(np + 0x10), lvd::path_f32(np + 0x14)), u2f(0x3c23d70au), u2f(0x3e99999au), u2f(0x3dcccccdu));
+            lvd::path_copy_row(vb, path_point(fol, next));
+            if (lw(fol) == lvd::path_n(lwu(fol + 0x10)) - 1) {
                 arrived = true;
             } else {
                 vec3_sub(V(va), V(vb), V(pos));
@@ -560,7 +561,7 @@ void birdbot_update_l1(uint32_t m) {
         {
             bool go = true;
             if (!alert) go = vec2_distance(V(pos), V(tgt)) < 8.0f && target_dz() < 6.0f;
-            if (go && moved_on != 0 && 0.25f < vec3_distance(V(pos), V(lwu(pv + 0x160) + (lwu(pick) << 4) + 0x10))) {
+            if (go && moved_on != 0 && 0.25f < vec3_distance(V(pos), lvd::path_row(lwu(pv + 0x160) + (lwu(pick) << 4) + 0x10))) {
                 sw(pv + 0x150, lwu(pick));
                 anim_to(m, 8, 0xa);
                 sb(m + 0x20, 9);
@@ -583,8 +584,8 @@ void birdbot_update_l1(uint32_t m) {
         if (lh(pv + 0x1ae) != 0) {
             int32_t nearest = 0;
             float best = u2f(0x51ba43b7u);
-            for (int32_t i = 0; i < lw(lwu(fol + 0x10)); ++i) {
-                const float d = vec3_distance(V(lwu(fol + 0x10) + static_cast<uint32_t>(i) * 16 + 0x10), V(pos));
+            for (int32_t i = 0; i < lvd::path_n(lwu(fol + 0x10)); ++i) {
+                const float d = vec3_distance(lvd::path_row(lwu(fol + 0x10) + static_cast<uint32_t>(i) * 16 + 0x10), V(pos));
                 if (d < best) {
                     best = d;
                     nearest = i;
@@ -597,7 +598,7 @@ void birdbot_update_l1(uint32_t m) {
         }
         sh(pv + 0x1a6, aim);
         const float lift = u2f(0x3f4ccccdu);
-        lq_sq(va, path_point(fol, lh(pv + 0x1a6)));
+        lvd::path_copy_row(va, path_point(fol, lh(pv + 0x1a6)));
         swc1(va + 8, fpu_add(lwc1(va + 8), lift));
         yaw_turn_damped(m, pv + 0x194, heading_to(m, lwc1(va), lwc1(va + 4)), fpu_mul(dt_sq(), kTwoPi), fpu_mul(dt_sq(), kPi),
                         fpu_mul(dt(), kTwoPi));
@@ -612,7 +613,7 @@ void birdbot_update_l1(uint32_t m) {
             const float g = dt_sq();
             swc1(m + 0x44, angle_seek_rate(pv + 0x1bc, lwc1(m + 0x44), rate, fpu_mul(g, kTwoPi), fpu_mul(g, kPi), fpu_mul(t, u2f(0x4096cbe4u))));
         }
-        lq_sq(va, path_point(fol, lw(fol)));
+        lvd::path_copy_row(va, path_point(fol, lw(fol)));
         swc1(va + 8, fpu_add(lwc1(va + 8), lift));
         if (vec3_distance(V(pos), V(va)) < 0.25f) sb(m + 0x20, 0xb);
         tail = Tail::Sparks;
@@ -650,7 +651,7 @@ void birdbot_update_l1(uint32_t m) {
     }
     case 0xc:  // (0x002e8604) knocked back: lands on its path (takes off again for the picked point) or blows up out of the level
         if ((enemy_physics(m, pv + 0x70) & 0x40) != 0) {
-            if (0.25f < vec3_distance(V(pos), V(lwu(pv + 0x160) + (lwu(pick) << 4) + 0x10))) {
+            if (0.25f < vec3_distance(V(pos), lvd::path_row(lwu(pv + 0x160) + (lwu(pick) << 4) + 0x10))) {
                 anim_to(m, 8, 0xa);
                 sw(pv + 0x150, lwu(pick));
                 sb(m + 0x20, 9);

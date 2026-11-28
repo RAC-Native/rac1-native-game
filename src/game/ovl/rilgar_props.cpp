@@ -5,6 +5,7 @@
 // Rilgar's own code (L5:0x30bdd8, 0x30bf98, 0x30dc68, 0x30e1f8, 0x30e508, 0x30f5c8, 0x314eb0, 0x3156d0 with 0x315ee0 and
 // 0x315f70, 0x316258, 0x3166a0, 0x318b98, 0x319c28, 0x31d5c8), the original's order of calls and float operations kept.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/rilgar_mobys.h>
@@ -640,7 +641,7 @@ void lift_camera(uint32_t m, uint32_t pos, uint32_t rot) {
 // orig: L5:0x00315f70
 void lift_ring(uint32_t m) {
     const uint32_t path = lvd::path(lw(lwu(m + 0x78) + 0x68));
-    const int32_t n = lw(path);
+    const int32_t n = lvd::path_n(path);
     const float step = fpu_div(u2f(0x40c90fd0u), static_cast<float>(n - 1));
     float a = 0.0f;
     for (int32_t i = 0; i < n; ++i) {

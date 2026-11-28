@@ -671,8 +671,8 @@ void gml_class63_update_l13(uint32_t m) {
             }
             if (lw(pv + 0x220) != -1) {
                 const uint32_t path = lvd::path(lw(pv + 0x220));
-                if (vec3_distance(V(pos), V(path_point(path, lw(pv + 0x224)))) < 0.25f) path_point_next(pv, path);
-                lq_sq(goal, path_point(path, lw(pv + 0x224)));
+                if (vec3_distance(V(pos), lvd::path_row(path_point(path, lw(pv + 0x224)))) < 0.25f) path_point_next(pv, path);
+                lvd::path_copy_row(goal, path_point(path, lw(pv + 0x224)));
                 sb(m + 0x20, 0x12);
                 return Tail::Pulse;
             }
@@ -758,7 +758,7 @@ void gml_class63_update_l13(uint32_t m) {
             }
             if (!(vec3_distance(V(pos), V(goal)) < vec3_length(V(vel)))) return Tail::Particle;
             path_point_next(pv, lwu(sp + 0xa4));
-            lq_sq(goal, path_point(lwu(sp + 0xa4), lw(pv + 0x224)));
+            lvd::path_copy_row(goal, path_point(lwu(sp + 0xa4), lw(pv + 0x224)));
             swc1(pv + 0x1e8, fpu_add(lwc1(pv + 0x1e8), rand_range_f(u2f(0xbe4ccccdu), u2f(0x3e4ccccdu))));  // (-0.2 .. 0.2)
             const float floor = floor_probe_v(0.5f, V(pos), 0x120);
             if (!(1.0f < floor)) return Tail::Particle;

@@ -2,6 +2,7 @@
 // debris pieces) and its four private helpers (0x306350, 0x3064e8, 0x3054b0, 0x306828). Level 12 only: `orig: L12:`, level
 // data through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/hoven_mobys.h>
@@ -459,9 +460,9 @@ void hov_class1274_update_l12(uint32_t m) {
             sw(L12_ADDR(0x00161f24), 0);
             attach_bind(m, pv, 17);
             const uint32_t path = lvd::path(lw(pv + 0x5c0));
-            lq_sq(m + 0x10, path + 0x10);
+            lvd::path_copy_row(m + 0x10, path + 0x10);
             swc1(pv + 0x618, lwc1(m + 0x18));
-            swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+            swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
             if (lwc1(0x0013f3d8u) < 52.0f) swc1(m + 0x18, fpu_add(lwc1(m + 0x18), 3.0f));
             const uint32_t first = lwu(L12_ADDR(0x0015ffd8));
             for (uint32_t k = 0; k < 5; ++k) {
@@ -519,7 +520,7 @@ void hov_class1274_update_l12(uint32_t m) {
         case 2: {  // (0x00306edc)
             dropship_hover_wobble(m, pv);
             const uint32_t path = lvd::path(lw(pv + 0x5c0));
-            if (lh(pv + 0x5f8) < lw(path) - 11) {
+            if (lh(pv + 0x5f8) < lvd::path_n(path) - 11) {
                 approach_f(pv + 0x5f0, fpu_mul(lwc1(0x0015ed6cu), 8.0f), fpu_mul(lwc1(0x0015ed70u), 10.0f));
             } else {
                 approach_f(pv + 0x5f0, 0.0f, fpu_mul(lwc1(0x0015ed70u), 8.0f));
@@ -529,32 +530,32 @@ void hov_class1274_update_l12(uint32_t m) {
                 }
             }
             const int32_t cur = lh(pv + 0x5f8);
-            const int32_t next = ee_rem(cur + 1, lw(path));
-            vec3_sub(V(sp), V(path + 0x10 + (static_cast<uint32_t>(next) << 4)),
-                     V(path + 0x10 + (static_cast<uint32_t>(cur) << 4)));
+            const int32_t next = ee_rem(cur + 1, lvd::path_n(path));
+            vec3_sub(V(sp), lvd::path_row(path + 0x10 + (static_cast<uint32_t>(next) << 4)),
+                     lvd::path_row(path + 0x10 + (static_cast<uint32_t>(cur) << 4)));
             vec3_set_length(V(sp), V(sp), lwc1(pv + 0x5f0));
             vec3_add(V(m + 0x10), V(m + 0x10), V(sp));
 
             const uint32_t p_cur = path + (static_cast<uint32_t>(lh(pv + 0x5f8)) << 4);
             const uint32_t p_nxt = path + (static_cast<uint32_t>(next) << 4);
-            float goal_yaw = atan2_f(fpu_sub(lwc1(p_nxt + 0x10), lwc1(p_cur + 0x10)),
-                                     fpu_sub(lwc1(p_nxt + 0x14), lwc1(p_cur + 0x14)));
-            if (lw(path) - 20 < lh(pv + 0x5f8)) goal_yaw = u2f(0x40437a14u);
+            float goal_yaw = atan2_f(fpu_sub(lvd::path_f32(p_nxt + 0x10), lvd::path_f32(p_cur + 0x10)),
+                                     fpu_sub(lvd::path_f32(p_nxt + 0x14), lvd::path_f32(p_cur + 0x14)));
+            if (lvd::path_n(path) - 20 < lh(pv + 0x5f8)) goal_yaw = u2f(0x40437a14u);
 
             const float k = lwc1(0x0015ed64u), dt = lwc1(0x0015ed6cu);
             yaw_turn_damped(m, pv + 0x5f4, goal_yaw, fpu_mul(k, u2f(0x3ac49ba6u)), fpu_mul(k, u2f(0x3e99999au)),
                             fpu_mul(dt, u2f(0x3e32b8c2u)));
 
             const uint32_t pt_cur = path + 0x10 + (static_cast<uint32_t>(lh(pv + 0x5f8)) << 4);
-            bool advance = vec2_distance(V(m + 0x10), V(pt_cur)) < 5.0f;
+            bool advance = vec2_distance(V(m + 0x10), lvd::path_row(pt_cur)) < 5.0f;
             if (!advance) {
                 const uint32_t pt_chk = path + 0x10 + (static_cast<uint32_t>(lh(pv + 0x5f8)) << 4);
-                const float brg = atan2_f(fpu_sub(lwc1(pt_chk + 0x0), lwc1(m + 0x10)),
-                                          fpu_sub(lwc1(pt_chk + 0x4), lwc1(m + 0x14)));
+                const float brg = atan2_f(fpu_sub(lvd::path_f32(pt_chk + 0x0), lwc1(m + 0x10)),
+                                          fpu_sub(lvd::path_f32(pt_chk + 0x4), lwc1(m + 0x14)));
                 if (u2f(0x3fc90fdbu) < angle_dist(lwc1(m + 0x48), brg)) advance = true;
             }
             if (advance) {
-                sh(pv + 0x5f8, static_cast<uint32_t>(ee_rem(lh(pv + 0x5f8) + 1, lw(path))));
+                sh(pv + 0x5f8, static_cast<uint32_t>(ee_rem(lh(pv + 0x5f8) + 1, lvd::path_n(path))));
             }
             attach_carry(m, pv, 17);
             dropship_turrets_update(m);

@@ -4,6 +4,7 @@
 // (`orig: L8:`); its own data is L8_ADDR (the class's tuning at 0x161a44 .. 0x161a80), the base ELF's are bare (the hero's
 // state 0x1413d4, the frame time 0x15ed6c and its square 0x15ed70).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
 #include <game/ovl/ovl.h>
@@ -88,10 +89,10 @@ void bat_class438_update_l8(uint32_t m) {
             retire();
             return;
         }
-        const float span = vec3_distance(V(path + 0x10), V(path + 0x20));
+        const float span = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20));
         // (the original also measures the distance from the first point to the last and drops it)
         swc1(pv + 8, fpu_div(fpu_mul(lwc1(L8_ADDR(0x00161a44)), dt()), span));
-        swc1(pv + 4, fpu_mul(lwc1(pv + 4), static_cast<float>(lw(path))));
+        swc1(pv + 4, fpu_mul(lwc1(pv + 4), static_cast<float>(lvd::path_n(path))));
         swc1(pv + 0xc, rand_range_signed_f(0.0f, 5.0f));
         sb(m + 0x20, 1);
         sb(m + 0x30, 0xff);
@@ -103,7 +104,7 @@ void bat_class438_update_l8(uint32_t m) {
         swc1(m + 0x18, fpu_add(lwc1(m + 0x18), lwc1(pv + 0xc)));
         const float t = fpu_add(lwc1(pv + 4), lwc1(pv + 8));
         swc1(pv + 4, t);
-        const float points = static_cast<float>(lw(path));
+        const float points = static_cast<float>(lvd::path_n(path));
         if (points < t) swc1(pv + 4, fpu_sub(t, points));  // (round the loop)
         break;
     }

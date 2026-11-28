@@ -4,6 +4,7 @@
 // from anything but class 0x283 reaches it, or when the hero touches it (hero +0x23c), a bigger blast for the latter.
 // The set-up measures the path's segments into the points' w lanes.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
@@ -32,20 +33,20 @@ void olt_class643_update_l14(uint32_t m) {
             return;
         }
         const uint32_t path = lvd::path(lw(pv + 0x60));
-        if (lw(path) == 0) {
+        if (lvd::path_n(path) == 0) {
             debug_printf_stub();  // (a path without points)
             moby_retire(m);
             return;
         }
-        for (int32_t k = 0; k < lw(path); ++k) {  // each segment's length into its first point's w lane (the path loops)
-            const int32_t next = ee_rem(k + 1, lw(path));
+        for (int32_t k = 0; k < lvd::path_n(path); ++k) {  // each segment's length into its first point's w lane (the path loops)
+            const int32_t next = ee_rem(k + 1, lvd::path_n(path));
             lvd::set_path_f32(path + 0x1cu + (static_cast<uint32_t>(k) << 4),
-                 vec3_distance(V(path + 0x10u + (static_cast<uint32_t>(k) << 4)), V(path + 0x10u + (static_cast<uint32_t>(next) << 4))));
+                 vec3_distance(lvd::path_row(path + 0x10u + (static_cast<uint32_t>(k) << 4)), lvd::path_row(path + 0x10u + (static_cast<uint32_t>(next) << 4))));
         }
         sw(pv + 0x64, 0);
         sw(pv + 0x68, 0);
         swc1(pv + 0x6c, rand_mod(2) == 0 ? -1.0f : 1.0f);
-        V(m + 0x10) = V(path + 0x10);
+        V(m + 0x10) = lvd::path_row(path + 0x10);
         sb(m + 0x20, 1);
         swc1(pv + 0x80, rand_range_f(u2f(0x3d567750u), u2f(0x3dd67750u)));
         swc1(pv + 0x84, rand_range_f(u2f(0x3d0efa35u), u2f(0x3d8efa35u)));

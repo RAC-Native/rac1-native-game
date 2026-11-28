@@ -13,6 +13,7 @@
 #include <game/ovl/shared_floaters.h>
 #include <game/ovl/shared_helpers.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/variants_l5.h>
 
 namespace rac1 {
@@ -253,7 +254,7 @@ void raft_route(uint32_t m) {
         sw(pv + 0xac, path);
     }
     const uint32_t path = lwu(pv + 0xac);
-    const float len = fpu_mul(vec3_distance(V(path + 0x10), V(path + 0x20)), static_cast<float>(lw(path)));
+    const float len = fpu_mul(vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20)), static_cast<float>(lvd::path_n(path)));
     const float a = fpu_mul(dt2(), 5.0f), v = fpu_mul(dt(), 20.0f);
     sw(pv + 0xc4, 0);
     sw(pv + 0xc0, 0);
@@ -289,7 +290,7 @@ void ril_class998_update_l5(uint32_t m) {
         lq_sq(pt + 0x20, box + 0x70);
         const uint32_t path = lwu(pv + 0xac);
         if (to_path) path_point(0.0f, path, 0, sp + 0x40, sp + 0x60, 0);
-        else path_point(static_cast<float>(lw(path)), path, 0, sp + 0x30, sp + 0x50, 0);
+        else path_point(static_cast<float>(lvd::path_n(path)), path, 0, sp + 0x30, sp + 0x50, 0);
         vec3_lerp(V(pv + 0x60), V(sp + 0x30), V(sp + 0x40), lwc1(pv + 0xc0));
         swc1(pv + 0x74, angle_add(fpu_mul(angle_sub(lwc1(sp + 0x64), lwc1(sp + 0x54)), lwc1(pv + 0xc0)), lwc1(sp + 0x54)));
         swc1(pv + 0x78, angle_add(fpu_mul(angle_sub(lwc1(sp + 0x68), lwc1(sp + 0x58)), lwc1(pv + 0xc0)), lwc1(sp + 0x58)));

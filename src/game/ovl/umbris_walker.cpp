@@ -206,7 +206,7 @@ bool ahead_free(uint32_t m, uint32_t pv, float yaw, uint32_t at) {
     swc1(at + 0x4, s);
     vec3_add(V(at), V(at), V(m + 0x10));
     const uint32_t area = lwu(pv + 0x128);
-    if (point_in_polygon(at, area + 0x10, lw(area)) == 0) return false;
+    if (point_in_polygon(at, area + 0x10, lvd::path_n(area)) == 0) return false;
     if (segment_collide_v(V(m + 0x10), V(at), 0x24, m, nullptr) != 0) return false;
     return sphere_collide(at, 1.5f, 0x24, m) == 0;
 }
@@ -390,10 +390,10 @@ void umb_class1059_update_l7(uint32_t m) {
         bool in_chase;  // the target (or the hero) in its chase area
         if (lw(pv + 0x110) != 0 && !(lbu(m + 0x20) < 7)) {
             const uint32_t ch = lwu(pv + 0x148);
-            in_chase = point_in_polygon(tgt, ch + 0x10, lw(ch)) != 0;
+            in_chase = point_in_polygon(tgt, ch + 0x10, lvd::path_n(ch)) != 0;
         } else {
             const uint32_t ch = lwu(pv + 0x148);
-            in_chase = point_in_polygon(0x0013f3d0, ch + 0x10, lw(ch)) != 0;
+            in_chase = point_in_polygon(0x0013f3d0, ch + 0x10, lvd::path_n(ch)) != 0;
             if (vec2_distance(V(pos), V(0x0013f3d0)) < 30.0f) {  // the hero as its target
                 sw(F + 0x60, hero_moby());
                 V(F + 0x20) = V(0x0013f3d0);
@@ -409,7 +409,7 @@ void umb_class1059_update_l7(uint32_t m) {
         }
         if (lw(pv + 0x110) != 0) {
             const uint32_t area = lwu(pv + 0x128);
-            point_in_polygon(pos, area + 0x10, lw(area));  // (its answer unused)
+            point_in_polygon(pos, area + 0x10, lvd::path_n(area));  // (its answer unused)
         }
         // the footing: a change gives its new state and animation
         const uint32_t was = lbu(m + 0xbc);

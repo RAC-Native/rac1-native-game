@@ -6,6 +6,7 @@
 // 0x161a00 .. 0x161a30, the camera's place 0x1675c0), the base ELF's are bare (the hero's place 0x13f3d0, the frame time
 // 0x15ed6c and its square 0x15ed70).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
 #include <game/ovl/ovl.h>
@@ -192,7 +193,7 @@ void bat_class435_update_l8(uint32_t m) {
         if (lw(pv + 0x90) == 0) sw(pv + 0x94, static_cast<uint32_t>(frame_scale_i(0xa)));
         const uint32_t path = lvd::path(lw(pv + 0x64));
         sw(pv + 0x60, path);
-        lq_sq(pos, path + 0x10);
+        lvd::path_copy_row(pos, path + 0x10);
         sw(pv + 0x50, 1);
         sb(m + 0x20, 3);
         sh(m + 0x32, 0);
@@ -233,27 +234,27 @@ void bat_class435_update_l8(uint32_t m) {
     case 3: {  // (0x002dda08)
         if (lw(L8_ADDR(0x0015f5c4)) != 0) break;
         const uint32_t path = lwu(pv + 0x60);
-        if (!(vec3_distance(V(0x0013f3d0), V(path + (lwu(path) << 4))) < lwc1(pv + 0x8c))) break;  // (its last point)
+        if (!(vec3_distance(V(0x0013f3d0), lvd::path_row(path + (lvd::path_u32(path) << 4))) < lwc1(pv + 0x8c))) break;  // (its last point)
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x94))) == 0) break;
         sh(m + 0x32, 0x40);
         sb(m + 0x20, 4);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(pos)), fpu_sub(lwc1(path + 0x24), lwc1(pos + 4))));
+        swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lwc1(pos)), fpu_sub(lvd::path_f32(path + 0x24), lwc1(pos + 4))));
         moby_sound_start(1, 0, m);
         break;
     }
     case 4: {  // (0x002ddaac)
         if (lw(L8_ADDR(0x0015f5c4)) != 0) break;
         const uint32_t path = lwu(pv + 0x60);
-        const uint32_t n = lwu(path);
+        const uint32_t n = lvd::path_u32(path);
         const int32_t dir = static_cast<int8_t>(lbu(pv + 0x54));
         const int32_t next = ee_rem(static_cast<int32_t>(lwu(pv + 0x50) + n + static_cast<uint32_t>(dir)), static_cast<int32_t>(n));
         const uint32_t point = path + 0x10 + (static_cast<uint32_t>(next) << 4);
-        yaw_turn_damped(m, pv + 0x80, atan2_f(fpu_sub(lwc1(point), lwc1(pos)), fpu_sub(lwc1(point + 4), lwc1(pos + 4))), 0.1f,
+        yaw_turn_damped(m, pv + 0x80, atan2_f(fpu_sub(lvd::path_f32(point), lwc1(pos)), fpu_sub(lvd::path_f32(point + 4), lwc1(pos + 4))), 0.1f,
                         1.3f, 1.0f);
-        swc1(m + 0x44, atan2_f(vec2_distance(V(point), V(pos)), fpu_sub(lwc1(pos + 8), lwc1(point + 8))));
-        lq_sq(goal, point);
-        if (lwu(pv + 0x50) != lwu(path) - 1u) {
+        swc1(m + 0x44, atan2_f(vec2_distance(lvd::path_row(point), V(pos)), fpu_sub(lwc1(pos + 8), lvd::path_f32(point + 8))));
+        lvd::path_copy_row(goal, point);
+        if (lwu(pv + 0x50) != lvd::path_u32(path) - 1u) {
             // on along the path, the next point taken within 0.5 of it
             const uint32_t step = sp + 0x30;
             vec3_sub(V(step), V(goal), V(pos));

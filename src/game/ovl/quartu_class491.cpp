@@ -100,7 +100,7 @@ void hop_on(uint32_t m, uint32_t pv) {
 }
 
 // the point after this one on the jump path in use exists (and the robot has jump paths)
-bool can_hop_on(uint32_t pv) { return lw(pv + 0x1d4) == 0 && lw(pv + 0x1b4) < lw(jump_path(pv)) - 1; }
+bool can_hop_on(uint32_t pv) { return lw(pv + 0x1d4) == 0 && lw(pv + 0x1b4) < lvd::path_n(jump_path(pv)) - 1; }
 
 // The yaw seeking the target moby
 void face_target(uint32_t m, uint32_t pv, uint32_t tm) {
@@ -336,7 +336,7 @@ void qua_2d0fa8_l15(uint32_t m) {
         const float range = lwc1(pv + 0x178);
         swc1(pv + 0x1b8, range);
         const uint32_t zone = lvd::path(lw(pv + 0x1d0));
-        target_select(m, target, 0, 0, zone + 0x10, lw(zone), range);
+        target_select(m, target, 0, 0, zone + 0x10, lvd::path_n(zone), range);
     }
     if (lwc1(pv + 0x1b8) < vec3_distance(V(m + 0x10), V(target))) sw(pv + 0x164, 2);
     if (lwu(pv + 0x160) == 0) sw(pv + 0x160, lwu(HERO_MOBY));
@@ -383,7 +383,7 @@ void qua_class491_update_l15(uint32_t m) {
             if ((libc_rand() & 1) != 0) sh(m + 0x34, lhu(m + 0x34) | 0x8000);
             hide(m);
             if (lw(pv + 0x180) == -1 || lw(pv + 0x184) == -1) sw(pv + 0x1d4, 1);
-            if (lw(pv + 0x170) != -1) lq_sq(pos, lvd::path(lw(pv + 0x170)) + 0x10);
+            if (lw(pv + 0x170) != -1) lvd::path_copy_row(pos, lvd::path(lw(pv + 0x170)) + 0x10);
             sb(m + 0x20, 1);
             if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, 5);
             break;
@@ -400,7 +400,7 @@ void qua_class491_update_l15(uint32_t m) {
             if (!hero_is_giant() || (lhu(m + 0x34) & 0x1000) == 0) break;
             if (lw(pv + 0x1d0) != -1) {
                 const uint32_t zone = lvd::path(lw(pv + 0x1d0));
-                if (point_in_polygon(HERO_POS, zone + 0x10, lw(zone)) == 0) {
+                if (point_in_polygon(HERO_POS, zone + 0x10, lvd::path_n(zone)) == 0) {
                     hide(m);
                     break;
                 }
@@ -408,12 +408,12 @@ void qua_class491_update_l15(uint32_t m) {
             sb(m + 0x20, 2);
             anim_to(m, 4, frame_scale_i(0x14));
             const uint32_t route = lvd::path(lw(pv + 0x170));
-            for (int32_t i = 0; i < lw(route) - 2; ++i) {  // each segment's length into its first point's w
+            for (int32_t i = 0; i < lvd::path_n(route) - 2; ++i) {  // each segment's length into its first point's w
                 const uint32_t p = route + 0x10 + static_cast<uint32_t>(i) * 0x10;
-                lvd::set_path_f32(p + 0xc, vec3_distance(V(p), V(p + 0x10)));
+                lvd::set_path_f32(p + 0xc, vec3_distance(lvd::path_row(p), lvd::path_row(p + 0x10)));
             }
-            lq_sq(pos, route + 0x10);
-            jump_toward(m, pv, route + (lwu(route) << 4));
+            lvd::path_copy_row(pos, route + 0x10);
+            jump_toward(m, pv, route + (lvd::path_u32(route) << 4));
             break;
         }
         case 2: {  // (0x002cf7e0) along its entry path at 12 a second, two units ahead of its nearest point; at its end, down to state 4
@@ -425,13 +425,13 @@ void qua_class491_update_l15(uint32_t m) {
             path_closest_point_v(route, V(pos), V(near), &i, &t, 0, 999.0f, 5.0f, 0.0f);
             sw(idx, static_cast<uint32_t>(i));
             swc1(frac, t);
-            const float len = lwc1(route + 0x1c);
+            const float len = lvd::path_f32(route + 0x1c);
             const float ahead = fpu_add(fpu_add(fpu_mul(int_to_float(lw(idx)), len), lwc1(frac)), 2.0f);
             const int32_t at = float_to_int(fpu_div(ahead, len));
             sw(idx, static_cast<uint32_t>(at));
-            const float len2 = lwc1(route + 0x1c);
+            const float len2 = lvd::path_f32(route + 0x1c);
             swc1(frac, fpu_div(fpu_sub(ahead, fpu_mul(int_to_float(at), len2)), len2));
-            const int32_t n = lw(route);
+            const int32_t n = lvd::path_n(route);
             if (!(lw(idx) < n - 1)) {
                 const float floor = floor_probe_v(0.5f, V(pos), 0);
                 if (lwc1(m + 0x18) < floor) swc1(m + 0x18, floor);
@@ -439,19 +439,19 @@ void qua_class491_update_l15(uint32_t m) {
                 sw(pv + 0x1c0, static_cast<uint32_t>(frame_scale_i(0xf)));
                 break;
             }
-            if (vec3_distance(V(pos), V(route + (static_cast<uint32_t>(n) << 4))) < fpu_div(speed, frame_scale_f(26.0f))) {
+            if (vec3_distance(V(pos), lvd::path_row(route + (static_cast<uint32_t>(n) << 4))) < fpu_div(speed, frame_scale_f(26.0f))) {
                 anim_to(m, 5, frame_scale_i(6));
             }
             {
                 const uint32_t p = route + (lwu(idx) << 4);
-                vec3_sub(V(near), V(p + 0x20), V(p + 0x10));
+                vec3_sub(V(near), lvd::path_row(p + 0x20), lvd::path_row(p + 0x10));
                 vec3_scale(V(near), V(near), lwc1(frac));
-                vec3_add(V(near), V(near), V(route + (lwu(idx) << 4) + 0x10));
+                vec3_add(V(near), V(near), lvd::path_row(route + (lwu(idx) << 4) + 0x10));
             }
             const int32_t next = lw(idx) + 1;
-            if (next < lw(route) - 8) {
+            if (next < lvd::path_n(route) - 8) {
                 const uint32_t q = route + (static_cast<uint32_t>(next) << 4);
-                const float yaw = atan2_f(fpu_sub(lwc1(q + 0x10), lwc1(pos)), fpu_sub(lwc1(q + 0x14), lwc1(pos + 4)));
+                const float yaw = atan2_f(fpu_sub(lvd::path_f32(q + 0x10), lwc1(pos)), fpu_sub(lvd::path_f32(q + 0x14), lwc1(pos + 4)));
                 swc1(m + 0x48, angle_seek_rate(pv + 0x1bc, lwc1(m + 0x48), yaw, u2f(0x3c23d70a), u2f(0x3e99999a), u2f(0x3dcccccd)));
             }
             vec3_sub(V(step), V(near), V(pos));
@@ -573,7 +573,7 @@ void qua_class491_update_l15(uint32_t m) {
             if (walker_step(m, from, place, 1, 2.25f, 1.75f, 0.5f, u2f(0x3f060a92)) != 0) {
                 // (the original takes the jump path's alternation word +0x1b0, 0 or 1, as the polygon's path index here)
                 const uint32_t zone = lvd::path(lw(pv + 0x1b0));
-                if (point_in_polygon(from, zone + 0x10, lw(zone)) == 0) {
+                if (point_in_polygon(from, zone + 0x10, lvd::path_n(zone)) == 0) {
                     lq_sq(pos, from);
                     break;
                 }
@@ -631,7 +631,7 @@ void qua_class491_update_l15(uint32_t m) {
             const uint32_t which = (lwu(pv + 0x1b0) + 1) & 1;
             sw(pv + 0x1b0, which);
             const uint32_t goal = sp + 0x10;
-            lq_sq(goal, lvd::path(lw(pv + 0x180 + (which << 2))) + 0x10 + (lwu(pv + 0x1b4) << 4));
+            lvd::path_copy_row(goal, lvd::path(lw(pv + 0x180 + (which << 2))) + 0x10 + (lwu(pv + 0x1b4) << 4));
             swc1(goal + 8, floor_probe_v(0.5f, V(goal), 0));
             anim_to(m, 3, frame_scale_i(0x14));
             jump_toward(m, pv, goal);

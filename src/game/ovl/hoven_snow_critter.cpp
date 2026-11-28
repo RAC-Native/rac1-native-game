@@ -16,6 +16,7 @@
 // 15 gone in a burst, 99 dying.
 #include <game/lib/libc.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/enemy_749.h>
@@ -146,7 +147,7 @@ uint32_t critter_walk(uint32_t m, float yaw) {
     vec3_add(V(probe), V(sp), V(back));
     if (path_crossing(lw(pv + 0x2d0), pos, probe, cross) == 0) return result;
     const uint32_t path = lvd::path(lw(pv + 0x2d0));
-    if (point_in_polygon(pos, path + 0x10, lw(path)) == 0) lq_sq(pos, cross);
+    if (point_in_polygon(pos, path + 0x10, lvd::path_n(path)) == 0) lq_sq(pos, cross);
     if (vec3_distance(V(pos), V(sp)) < fpu_mul(dt(), 0.5f)) {
         sw(pv + 0x2d4, lwu(pv + 0x2d4) + 1);
         if (frame_scale_i(10) < lw(pv + 0x2d4)) result = 2;
@@ -548,7 +549,7 @@ void hov_class238_update_l12(uint32_t m) {
             bool outside = false;
             if (lw(pv + 0x2d0) != -1) {  // (the hero outside its path)
                 const uint32_t path = lvd::path(lw(pv + 0x2d0));
-                outside = point_in_polygon(0x0013f3d0, path + 0x10, lw(path)) == 0;
+                outside = point_in_polygon(0x0013f3d0, path + 0x10, lvd::path_n(path)) == 0;
             }
             if (!outside) {
                 if (dist < lwc1(pv + 0x2ac)) {

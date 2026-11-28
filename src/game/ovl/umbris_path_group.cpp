@@ -9,6 +9,7 @@
 // speed +0x7c and spacing +0x80, whether they are moved +0x84 (-1: no), its nearest point +0x90. A member's: the leader
 // +0xa0, its move +0x60, where it is +0x80 (+0x70 its start), its segment +0x90 (+0x94 the next), its timer +0x98.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys.h>
@@ -91,12 +92,12 @@ void umb_class871_update_l7(uint32_t m) {
         const uint32_t at = sp + 0x0, it = sp + 0x10, seg = sp + 0x14, frac = sp + 0x18;
         sw(it, 0);
         sw(frac, 0);
-        V(at) = V(path + 0x10);
+        V(at) = lvd::path_row(path + 0x10);
         // each point's +0xc: its segment's length (the path closed)
-        for (int32_t i = 0; i < lw(path); ++i) {
-            const int32_t next = ee_rem(i + 1, lw(path));
+        for (int32_t i = 0; i < lvd::path_n(path); ++i) {
+            const int32_t next = ee_rem(i + 1, lvd::path_n(path));
             lvd::set_path_f32(path + (static_cast<uint32_t>(i) << 4) + 0x1c,
-                 vec3_distance(V(path + (static_cast<uint32_t>(i) << 4) + 0x10), V(path + (static_cast<uint32_t>(next) << 4) + 0x10)));
+                 vec3_distance(lvd::path_row(path + (static_cast<uint32_t>(i) << 4) + 0x10), lvd::path_row(path + (static_cast<uint32_t>(next) << 4) + 0x10)));
         }
         if (group_first(it, lw(pv + 0x74), 1, 0) != 0) {
             debug_printf_stub();  // (no group: L7:0x211550)
@@ -141,7 +142,7 @@ void umb_class871_update_l7(uint32_t m) {
         for (int32_t k = 0; k < lw(pv + 0x78); ++k) {
             const uint32_t mem = lwu(it);
             const uint32_t mp = lwu(mem + 0x78);
-            float left = vec3_distance(V(mp + 0x80), V(path + (lwu(mp + 0x90) << 4) + 0x10));
+            float left = vec3_distance(V(mp + 0x80), lvd::path_row(path + (lwu(mp + 0x90) << 4) + 0x10));
             int32_t seg = lw(mp + 0x90);
             path_advance_v(path, V(mp + 0x80), &seg, &left, 1, fpu_mul(lwc1(pv + 0x7c), lwc1(0x0015ed6c)));
             sw(mp + 0x90, static_cast<uint32_t>(seg));

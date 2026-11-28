@@ -25,6 +25,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -150,7 +151,7 @@ void zone_marker_update_at(uint32_t m, uint32_t counter) {
     bool in_zone = false;
     if (lw(pv + 0x10) != -1) {
         const uint32_t path = lvd::path(lw(pv + 0x10));
-        in_zone = point_in_polygon(buf, path + 0x10, lw(path)) != 0;
+        in_zone = point_in_polygon(buf, path + 0x10, lvd::path_n(path)) != 0;
     }
     if (!in_zone) {
         if (lw(pv + 0x14) != -1) in_zone = point_in_box(buf, lw(pv + 0x14)) != 0;

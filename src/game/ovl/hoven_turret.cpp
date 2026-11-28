@@ -3,6 +3,7 @@
 // gunships and dropship, queuing draw callbacks 0x304218 and 0x304d98; helpers 0x3032e8 and 0x303370). Level 12 only:
 // `orig: L12:`, level data through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/checkpoint.h>
@@ -118,8 +119,8 @@ void hov_class1259_update_l12(uint32_t m) {
         s = fpu_add(fpu_mul(s, 0.5f), 0.5f);
         if (1.0f < s) s = fpu_sub(s, 2.0f);
         const float t = abs_f(s);
-        lq_sq(sp + 0x0, path + 0x10);
-        lq_sq(sp + 0x10, path + 0x20);
+        lvd::path_copy_row(sp + 0x0, path + 0x10);
+        lvd::path_copy_row(sp + 0x10, path + 0x20);
         vec4_lerp(m + 0x10, sp + 0x0, sp + 0x10, t);
         if (64.0f < vec2_distance(V(m + 0x10), V(0x0013f3d0))) return;
         if (lbu(m + 0x31) == 0) {

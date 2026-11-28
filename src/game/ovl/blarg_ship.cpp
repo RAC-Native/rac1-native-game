@@ -247,34 +247,34 @@ bool ship_flight_l6(uint32_t m, int32_t route) {
     const float ship_at = fpu_mul(t, path_last(ship_path));
     const float frac = fpu_sub(ship_at, static_cast<float>(ci));  // (the original subtracts the camera's index here)
     const int32_t si = float_to_int(ship_at);
-    vec3_lerp(V(cam), V(path_point(cam_path, ci)), V(path_point(cam_path, ci + 1)), cam_frac);
-    vec3_lerp(V(m + 0x10), V(path_point(ship_path, si)), V(path_point(ship_path, si + 1)), frac);
+    vec3_lerp(V(cam), lvd::path_row(path_point(cam_path, ci)), lvd::path_row(path_point(cam_path, ci + 1)), cam_frac);
+    vec3_lerp(V(m + 0x10), lvd::path_row(path_point(ship_path, si)), lvd::path_row(path_point(ship_path, si + 1)), frac);
     uid5_set_pvar_80(cam);
     if (si > 0) {
         const uint32_t prev = path_point(ship_path, si - 1), here = path_point(ship_path, si);
         const uint32_t next = path_point(ship_path, si + 1);
-        const float yaw_in = atan2_f(fpu_sub(lwc1(here), lwc1(prev)), fpu_sub(lwc1(here + 4), lwc1(prev + 4)));
-        const float yaw_out = atan2_f(fpu_sub(lwc1(next), lwc1(here)), fpu_sub(lwc1(next + 4), lwc1(here + 4)));
+        const float yaw_in = atan2_f(fpu_sub(lvd::path_f32(here), lvd::path_f32(prev)), fpu_sub(lvd::path_f32(here + 4), lvd::path_f32(prev + 4)));
+        const float yaw_out = atan2_f(fpu_sub(lvd::path_f32(next), lvd::path_f32(here)), fpu_sub(lvd::path_f32(next + 4), lvd::path_f32(here + 4)));
         swc1(m + 0x48, angle_add(fpu_mul(angle_sub(yaw_out, yaw_in), frac), yaw_in));
-        const float pitch_in = -atan2_f(vec2_distance(V(prev), V(here)), fpu_sub(lwc1(here + 8), lwc1(prev + 8)));
-        const float pitch_out = -atan2_f(vec2_distance(V(here), V(next)), fpu_sub(lwc1(next + 8), lwc1(here + 8)));
+        const float pitch_in = -atan2_f(vec2_distance(lvd::path_row(prev), lvd::path_row(here)), fpu_sub(lvd::path_f32(here + 8), lvd::path_f32(prev + 8)));
+        const float pitch_out = -atan2_f(vec2_distance(lvd::path_row(here), lvd::path_row(next)), fpu_sub(lvd::path_f32(next + 8), lvd::path_f32(here + 8)));
         swc1(m + 0x44, angle_add(fpu_mul(angle_sub(pitch_out, pitch_in), frac), pitch_in));
         const float roll_cos = cos_vu(lwc1(pv + 0xb0));
         swc1(m + 0x44, fpu_mul(lwc1(m + 0x44), roll_cos));
         swc1(m + 0x48, angle_add(lwc1(m + 0x48), lwc1(pv + 0xb0)));
     } else {
         const uint32_t p0 = path_point(ship_path, 0), p1 = path_point(ship_path, 1);
-        swc1(m + 0x44, -atan2_f(vec2_distance(V(p0), V(p1)), fpu_sub(lwc1(p1 + 8), lwc1(p0 + 8))));
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(p1), lwc1(p0)), fpu_sub(lwc1(p1 + 4), lwc1(p0 + 4))));
+        swc1(m + 0x44, -atan2_f(vec2_distance(lvd::path_row(p0), lvd::path_row(p1)), fpu_sub(lvd::path_f32(p1 + 8), lvd::path_f32(p0 + 8))));
+        swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(p1), lvd::path_f32(p0)), fpu_sub(lvd::path_f32(p1 + 4), lvd::path_f32(p0 + 4))));
     }
     if (ci > 0 && li > 0) {
         vec_clear(V(angles));
         const uint32_t a = path_point(look_path, li), b = path_point(look_path, li + 1);
-        const float yaw_a = atan2_f(fpu_sub(lwc1(a), lwc1(cam)), fpu_sub(lwc1(a + 4), lwc1(cam + 4)));
-        const float yaw_b = atan2_f(fpu_sub(lwc1(b), lwc1(cam)), fpu_sub(lwc1(b + 4), lwc1(cam + 4)));
+        const float yaw_a = atan2_f(fpu_sub(lvd::path_f32(a), lwc1(cam)), fpu_sub(lvd::path_f32(a + 4), lwc1(cam + 4)));
+        const float yaw_b = atan2_f(fpu_sub(lvd::path_f32(b), lwc1(cam)), fpu_sub(lvd::path_f32(b + 4), lwc1(cam + 4)));
         swc1(angles + 8, angle_add(fpu_mul(angle_sub(yaw_b, yaw_a), frac), yaw_a));
-        const float pitch_a = -atan2_f(vec2_distance(V(cam), V(a)), fpu_sub(lwc1(a + 8), lwc1(cam + 8)));
-        const float pitch_b = -atan2_f(vec2_distance(V(cam), V(b)), fpu_sub(lwc1(b + 8), lwc1(cam + 8)));
+        const float pitch_a = -atan2_f(vec2_distance(V(cam), lvd::path_row(a)), fpu_sub(lvd::path_f32(a + 8), lwc1(cam + 8)));
+        const float pitch_b = -atan2_f(vec2_distance(V(cam), lvd::path_row(b)), fpu_sub(lvd::path_f32(b + 8), lwc1(cam + 8)));
         swc1(angles + 4, angle_add(fpu_mul(angle_sub(pitch_b, pitch_a), frac), pitch_a));
         uid5_set_pvar_90(angles);
     }
@@ -289,8 +289,8 @@ bool ship_flight_l6(uint32_t m, int32_t route) {
     // original writes is the path's header word +0xc)
     const uint32_t here_w = path_point(cam_path, ci) + 0xc;
     const uint32_t prev_w = path_point(cam_path, ci - 1) + 0xc;
-    const int32_t event = float_to_int(lwc1(here_w));
-    const int32_t prev_event = ci == 0 ? -1 : float_to_int(lwc1(prev_w));
+    const int32_t event = float_to_int(lvd::path_f32(here_w));
+    const int32_t prev_event = ci == 0 ? -1 : float_to_int(lvd::path_f32(prev_w));
     if (event >= 0 || prev_event >= 0) {
         lvd::set_path_f32(here_w, -1.0f);
         lvd::set_path_f32(prev_w, -1.0f);
@@ -362,8 +362,8 @@ void blg_class1109_update_l6(uint32_t m) {
         screen_fade(frame_scale_i(0xa));
         sw(pv + 0xb0, 0);
         const uint32_t r4 = static_cast<uint32_t>(lw(pv + 0xc0)) << 2;
-        lq_sq(from, path_point(lvd::path(lw(pv + 0x60 + r4)), 0));
-        lq_sq(spot, path_point(lvd::path(lw(pv + 0x74 + r4)), 0));
+        lvd::path_copy_row(from, path_point(lvd::path(lw(pv + 0x60 + r4)), 0));
+        lvd::path_copy_row(spot, path_point(lvd::path(lw(pv + 0x74 + r4)), 0));
         vec_clear(V(angles));
         swc1(angles + 8, atan2_f(fpu_sub(lwc1(spot), lwc1(from)), fpu_sub(lwc1(spot + 4), lwc1(from + 4))));
         swc1(angles + 4, -atan2_f(vec2_distance(V(from), V(spot)), fpu_sub(lwc1(spot + 8), lwc1(from + 8))));

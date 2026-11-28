@@ -8,6 +8,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -98,8 +99,8 @@ void lift_update_l1(uint32_t m) {
         const float phase = home == 0 ? 1.0f : 0.0f;
         swc1(pv + 0xa4, phase);
         uint32_t at = path + 0x10;
-        if (float_to_int(phase) != 0) at = at + static_cast<uint32_t>(lw(path) - 1) * 16;
-        lq_sq(m + 0x10, at);
+        if (float_to_int(phase) != 0) at = at + static_cast<uint32_t>(lvd::path_n(path) - 1) * 16;
+        lvd::path_copy_row(m + 0x10, at);
         sh(pv + 0xba, 0);
         sw(pv + 0xa8, 0);
         sw(pv + 0xbc, 0);
@@ -109,7 +110,7 @@ void lift_update_l1(uint32_t m) {
         sw(pv + 0xc4, 0xffffffffu);
     }
     const uint32_t where = lbu(m + 0xbc);
-    const uint32_t last = path + static_cast<uint32_t>(lw(path)) * 16;  // (the last point: the points start at +0x10)
+    const uint32_t last = path + static_cast<uint32_t>(lvd::path_n(path)) * 16;  // (the last point: the points start at +0x10)
     // the lift sets off for the far end (+1.0) or back (-1.0): the time over the path's length in frames
     auto set_off = [&](float dir) {
         sb(m + 0xbc, 2);
@@ -124,8 +125,8 @@ void lift_update_l1(uint32_t m) {
             const bool riding = lh(pv + 0xb8) != 0 && moby_hero_on_l1(m) != 0;
             bool go = riding;
             if (!go) {
-                const float d_last = vec3_distance(V(hero), V(last));
-                const float d_first = vec3_distance(V(hero), V(path + 0x10));
+                const float d_last = vec3_distance(V(hero), lvd::path_row(last));
+                const float d_first = vec3_distance(V(hero), lvd::path_row(path + 0x10));
                 go = where == 0 ? d_first < d_last : d_last < d_first;
             }
             if (go) set_off(where == 0 ? -1.0f : 1.0f);
@@ -180,17 +181,17 @@ void lift_update_l1(uint32_t m) {
                 moby_sound_release_l1(m, lw(pv + 0xc4));
                 sw(pv + 0xc4, 0xffffffffu);
             }
-            const int32_t count = lw(path);
+            const int32_t count = lvd::path_n(path);
             const int32_t seg = float_to_int(int_to_float(count - 1) * lwc1(pv + 0xa4));
             const float frac = int_to_float(count - 1) * lwc1(pv + 0xa4) - int_to_float(seg);
-            if (seg == lw(path) - 1) {
-                lq_sq(m + 0x10, path + static_cast<uint32_t>(seg) * 16 + 0x10);
+            if (seg == lvd::path_n(path) - 1) {
+                lvd::path_copy_row(m + 0x10, path + static_cast<uint32_t>(seg) * 16 + 0x10);
             } else {
                 const uint32_t p0 = path + static_cast<uint32_t>(seg) * 16 + 0x10;
                 Vec4 d;
-                vec3_sub(d, V(p0 + 0x10), V(p0));
+                vec3_sub(d, lvd::path_row(p0 + 0x10), lvd::path_row(p0));
                 vec3_scale(d, d, frac);
-                vec3_add(V(m + 0x10), d, V(p0));
+                vec3_add(V(m + 0x10), d, lvd::path_row(p0));
             }
             swc1(pv + 0xbc, lwc1(m + 0x18) - start.z);
         }

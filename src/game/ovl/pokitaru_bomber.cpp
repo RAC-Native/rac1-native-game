@@ -5,6 +5,7 @@
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -258,11 +259,11 @@ void pok_class1319_update_l11(uint32_t m) {
         const float t = fpu_add(lwc1(pv + 0x68), lwc1(pv + 0x6c));
         if (1.0f < t) {
             swc1(pv + 0x68, fpu_sub(t, 1.0f));
-            const int32_t n = lw(lvd::path(lw(pv + 0x60)));
+            const int32_t n = lvd::path_n(lvd::path(lw(pv + 0x60)));
             sw(pv + 0x64, static_cast<uint32_t>(ee_rem(lw(pv + 0x64) + 1, n)));
         } else if (t < 0.0f) {
             swc1(pv + 0x68, fpu_add(t, 1.0f));
-            const int32_t n = lw(lvd::path(lw(pv + 0x60)));
+            const int32_t n = lvd::path_n(lvd::path(lw(pv + 0x60)));
             sw(pv + 0x64, static_cast<uint32_t>(ee_rem(lw(pv + 0x64) + n - 1, n)));
         } else {
             swc1(pv + 0x68, t);

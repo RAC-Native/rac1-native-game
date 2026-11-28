@@ -11,6 +11,7 @@
 // States (the table L12:0x20c460): 0 set up (by +0xe4, the table L12:0x20c490), 1 at rest, 2 swing with the hero's weight,
 // 3 a swing's pause, 4 swing, 5 the pause of 4, 6 drift, 7 along its path, 8 fall, 9 ride the moby +0xf0.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hoven_mobys.h>
 #include <game/ovl/novalis_mobys.h>
@@ -224,13 +225,13 @@ void hov_class240_update_l12(uint32_t m) {
     case 7: {  // along its path: the next point reached, its speed from the point's w (-1: kept) (0x2e421c)
         jet_platform_jets(m);
         const uint32_t path = lwu(pv + 0xb0);
-        const int32_t n = lw(path);
+        const int32_t n = lvd::path_n(path);
         const int32_t next = ee_rem(lw(pv + 0xa0) + n + static_cast<int8_t>(lbu(pv + 0xa4)), n);
         const uint32_t point = path + (static_cast<uint32_t>(next) << 4) + 0x10;
-        lq_sq(goal, point);
-        if (vec3_distance(V(pos), V(point)) < 0.5f) {
+        lvd::path_copy_row(goal, point);
+        if (vec3_distance(V(pos), lvd::path_row(point)) < 0.5f) {
             sw(pv + 0xa0, static_cast<uint32_t>(next));
-            const float w = lwc1(lwu(pv + 0xb0) + (static_cast<uint32_t>(next) << 4) + 0x1c);
+            const float w = lvd::path_f32(lwu(pv + 0xb0) + (static_cast<uint32_t>(next) << 4) + 0x1c);
             if (w != -1.0f) swc1(pv + 0xd0, w);
         }
         vec3_sub(V(sp + 0x70), V(goal), V(pos));
@@ -243,8 +244,8 @@ void hov_class240_update_l12(uint32_t m) {
         sw(pv + 0xd4, 0);
         const uint32_t path = lwu(pv + 0xb0);
         const float t = swing_weight(pv);
-        lq_sq(ang, path + 0x10);
-        lq_sq(goal, path + 0x20);
+        lvd::path_copy_row(ang, path + 0x10);
+        lvd::path_copy_row(goal, path + 0x20);
         vec4_lerp(pos, ang, goal, t);
         swc1(ang + 8, lwc1(m + 0x48));
         tilt_and_move(pos, 1);
@@ -254,8 +255,8 @@ void hov_class240_update_l12(uint32_t m) {
         swc1(pv + 0xd8, angle_add(lwc1(pv + 0xd8), fpu_mul(dt(), u2f(0x3f9c61aau))));
         const uint32_t path = lwu(pv + 0xb0);
         const float t = swing_weight(pv);
-        lq_sq(ang, path + 0x10);
-        lq_sq(goal, path + 0x20);
+        lvd::path_copy_row(ang, path + 0x10);
+        lvd::path_copy_row(goal, path + 0x20);
         vec4_lerp(pos, ang, goal, t);
         swc1(m + 0x44, u2f(0xbfc90fdbu));
         break;
@@ -297,7 +298,7 @@ void hov_class240_update_l12(uint32_t m) {
         swc1(m + 0x40, angle_add(lwc1(pv + 0xe8), lwc1(m + 0x40)));
         swc1(m + 0x44, angle_add(lwc1(pv + 0xec), lwc1(m + 0x44)));
         const uint32_t path = lwu(pv + 0xb0);
-        if (path != 0 && vec2_distance(V(pos), V(path + 0x10)) < 0.5f) sb(m + 0x20, 0);
+        if (path != 0 && vec2_distance(V(pos), lvd::path_row(path + 0x10)) < 0.5f) sb(m + 0x20, 0);
         if (lwc1(m + 0x18) < 0.0f) moby_retire(m);
         break;
     }

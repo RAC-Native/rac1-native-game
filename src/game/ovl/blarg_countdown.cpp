@@ -5,6 +5,7 @@
 // lost), and the small group helpers it alone calls. Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are
 // level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/blarg_own.h>
@@ -210,8 +211,8 @@ void blg_class1108_update_l6(uint32_t m) {
         lvd::set_shape_f32(raised + 0x38, fpu_add(lwc1(raised + 0x38), 10.0f));
         // the camera at the path's point 1 looking at its point 0
         const uint32_t path = lvd::path(lw(pv + 0x24));
-        lq_sq(p0, path + 0x20);
-        lq_sq(p2, path + 0x10);
+        lvd::path_copy_row(p0, path + 0x20);
+        lvd::path_copy_row(p2, path + 0x10);
         camera_turn(rot, p2, p0, vec2_distance(V(p0), V(p2)));
         camera_scripted_set(p0, rot, 2, static_cast<uint32_t>(frame_scale_i(0x12c)), 0);
         camera_angles_set(lwc1(L6_ADDR(0x00162098)), lwc1(L6_ADDR(0x0016209c)), lwc1(L6_ADDR(0x001620a0)),
@@ -226,9 +227,9 @@ void blg_class1108_update_l6(uint32_t m) {
         // the camera to the path's next point
         const uint32_t path = lvd::path(lw(pv + 0x24));
         const int32_t at = lw(pv + 0xb0);
-        lq_sq(p2, path + 0x10 + (static_cast<uint32_t>(at) << 4));
+        lvd::path_copy_row(p2, path + 0x10 + (static_cast<uint32_t>(at) << 4));
         sw(pv + 0xb0, static_cast<uint32_t>(at + 1));
-        if (at + 1 == lw(lvd::path(lw(pv + 0x24))) - 1) {
+        if (at + 1 == lvd::path_n(lvd::path(lw(pv + 0x24))) - 1) {
             // the path's end: the clock starts
             sb(m + 0x20, 4);
             countdown_voice_l6(m, 1);
@@ -241,7 +242,7 @@ void blg_class1108_update_l6(uint32_t m) {
         smoke_sources_start_l6(lw(pv + 0x34));
         int32_t back = at + 1 - 30;  // (the point looked at: 30 behind, the first at the start)
         if (!(-1 < back)) back = 0;
-        lq_sq(p0, lvd::path(lw(pv + 0x24)) + 0x10 + (static_cast<uint32_t>(back) << 4));
+        lvd::path_copy_row(p0, lvd::path(lw(pv + 0x24)) + 0x10 + (static_cast<uint32_t>(back) << 4));
         camera_turn(rot, p0, p2, vec2_distance(V(p2), V(p0)));  // (the camera at p2 looking at p0)
         uid5_set_pvar_80(p2);
         uid5_set_pvar_90(rot);

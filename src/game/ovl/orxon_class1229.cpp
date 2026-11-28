@@ -2,6 +2,7 @@
 // orxon_classes.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/orxon_classes.h>
 #include <game/ovl/orxon_common.h>
@@ -68,7 +69,7 @@ void orx_2e5968_l10(uint32_t m) {
             sw(pv + 0x114, 2);
         } else {
             const uint32_t area = lvd::path(lw(pv + 0x190));
-            if (point_in_polygon(t + 0x10, area + 0x10, lw(area)) != 0) {
+            if (point_in_polygon(t + 0x10, area + 0x10, lvd::path_n(area)) != 0) {
                 sw(pv + 0x114, 0);
             } else {
                 sw(pv + 0x110, 0);
@@ -77,7 +78,7 @@ void orx_2e5968_l10(uint32_t m) {
         }
     } else {
         const uint32_t area = lvd::path(lw(pv + 0x190));
-        if (target_select(m, pv + 0xd0, 0, 0, area + 0x10, lw(area), 101.0f) != 2 && lbu(m + 0x31) == 0) sw(pv + 0x114, 2);
+        if (target_select(m, pv + 0xd0, 0, 0, area + 0x10, lvd::path_n(area), 101.0f) != 2 && lbu(m + 0x31) == 0) sw(pv + 0x114, 2);
     }
     if (lwu(pv + 0x110) == 0) sw(pv + 0x110, lwu(HERO + 0x2080));
 }
@@ -145,13 +146,13 @@ void orx_class1229_update_l10(uint32_t m) {
     auto hover = [&] {
         const uint32_t path = lvd::path(lw(pv + 0x144));
         const uint32_t pt = frame + 0x30, step = frame + 0x40;
-        lq_sq(pt, path + 0x10 + (lwu(pv + 0x158) << 4));
+        lvd::path_copy_row(pt, path + 0x10 + (lwu(pv + 0x158) << 4));
         vec3_sub(V(step), V(pt), V(m + 0x10));
         vec3_clamp_length(step, fpu_mul(dt(), 8.0f));
         vec3_add(V(m + 0x10), V(m + 0x10), V(step));
         if (!(vec3_length(V(step)) < dt())) return;
         const int32_t next = lw(pv + 0x158) + 1;
-        if (next < lw(path)) sw(pv + 0x158, static_cast<uint32_t>(next));
+        if (next < lvd::path_n(path)) sw(pv + 0x158, static_cast<uint32_t>(next));
     };
     switch (lbu(m + 0x20)) {  // (the table at L10:0x001dd3e0)
     case 0: {  // (0x002e4b34)
@@ -162,7 +163,7 @@ void orx_class1229_update_l10(uint32_t m) {
         sb(pv + 0x29, 0);
         sw(pv + 0x19c, 0);
         sh(m + 0x32, 0x7f);
-        lq_sq(m + 0x10, lvd::path(lw(pv + 0x140)) + 0x10);
+        lvd::path_copy_row(m + 0x10, lvd::path(lw(pv + 0x140)) + 0x10);
         sh(pv + 0x196, static_cast<uint32_t>(frame_scale_i(lw(L10_ADDR(0x00161ee4)))));
         sw(m + 0x94, 0);
         const uint32_t anim = lbu(m + 0x53);
@@ -190,7 +191,7 @@ void orx_class1229_update_l10(uint32_t m) {
         swc1(m + 0x44, pitch);
         if ((lbu(m + 0x70) & 2) != 0 && lbu(m + 0x53) == 1) moby_anim_set(m, 2, 0, frame_scale_i(0x14));
         swc1(m + 0x18, fpu_add(lwc1(m + 0x18), fpu_mul(dt(), 4.0f)));
-        if (!(vec3_distance(V(m + 0x10), V(lvd::path(lw(pv + 0x140)) + 0x10)) < 0.5f)) break;
+        if (!(vec3_distance(V(m + 0x10), lvd::path_row(lvd::path(lw(pv + 0x140)) + 0x10)) < 0.5f)) break;
         sb(m + 0x20, 3);
         if (lbu(m + 0x53) != 2) moby_anim_set(m, 2, 0, frame_scale_i(10));
         break;
@@ -198,7 +199,7 @@ void orx_class1229_update_l10(uint32_t m) {
     case 3: {  // along path +0x140 (0x002e4e4c)
         const uint32_t path = lvd::path(lw(pv + 0x140));
         const uint32_t pt = frame + 0x20, to = frame + 0x30;
-        lq_sq(pt, path + 0x10 + (lwu(pv + 0x158) << 4));
+        lvd::path_copy_row(pt, path + 0x10 + (lwu(pv + 0x158) << 4));
         yaw_turn_damped(m, pv + 0x198, atan2_f(fpu_sub(lwc1(pt), lwc1(m + 0x10)), fpu_sub(lwc1(pt + 4), lwc1(m + 0x14))), u2f(0x3ca3d70au),
                         u2f(0x3e99999au), fpu_mul(dt(), u2f(0x41490fdbu)));
         const float d = vec2_distance(V(m + 0x10), V(target + 0x10));
@@ -209,7 +210,7 @@ void orx_class1229_update_l10(uint32_t m) {
         vec3_add(V(m + 0x10), V(m + 0x10), V(pv + 0x120));
         if (!(vec3_length(V(to)) < 0.5f)) break;
         const int32_t next = lw(pv + 0x158) + 1;
-        if (next < lw(path)) {
+        if (next < lvd::path_n(path)) {
             sw(pv + 0x158, static_cast<uint32_t>(next));
             break;
         }

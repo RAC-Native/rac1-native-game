@@ -114,7 +114,7 @@ void group_to_rail(uint32_t m) {
             swc1(dist, 0.0f);
             int32_t idx = lw(seg);
             float d = lwc1(dist);
-            path_closest_point_v(rail, V(lvd::path(lw(opv + 0x88)) + 0x10), V(near), &idx, &d, 0, 20.0f, 5.0f, 0.0f);
+            path_closest_point_v(rail, lvd::path_row(lvd::path(lw(opv + 0x88)) + 0x10), V(near), &idx, &d, 0, 20.0f, 5.0f, 0.0f);
             sw(seg, static_cast<uint32_t>(idx));
             swc1(dist, d);
             const uint32_t p = rail + (lwu(seg) << 4);
@@ -189,18 +189,18 @@ void olt_cam_type20_init_l14(uint32_t cam) {
     if (lw(d + 0x20) >= 0) {  // the camera's path: its points carrying a field of view kept (their index, the angle), then its legs measured
         const uint32_t path = lvd::path(lw(d + 0x20));
         uint32_t angle = st + 0x68, point = st + 0x58;
-        for (int32_t k = 0; k < lw(path); ++k) {
+        for (int32_t k = 0; k < lvd::path_n(path); ++k) {
             const uint32_t w = path + (static_cast<uint32_t>(k) << 4) + 0x1c;
-            if (0.0f < lwc1(w)) {
-                swc1(angle, lwc1(w));
+            if (0.0f < lvd::path_f32(w)) {
+                swc1(angle, lvd::path_f32(w));
                 sh(point, static_cast<uint32_t>(k));
                 angle += 4;
                 point += 2;
             }
-            const int32_t next = ee_rem(k + 1, lw(path));
-            const float len = vec3_distance(V(path + (static_cast<uint32_t>(k) << 4) + 0x10), V(path + (static_cast<uint32_t>(next) << 4) + 0x10));
+            const int32_t next = ee_rem(k + 1, lvd::path_n(path));
+            const float len = vec3_distance(lvd::path_row(path + (static_cast<uint32_t>(k) << 4) + 0x10), lvd::path_row(path + (static_cast<uint32_t>(next) << 4) + 0x10));
             lvd::set_path_f32(w, len);
-            if (k < lw(path) - 1) swc1(st + 0x48, fpu_add(lwc1(st + 0x48), len));
+            if (k < lvd::path_n(path) - 1) swc1(st + 0x48, fpu_add(lwc1(st + 0x48), len));
         }
     }
     if (lh(d + 0x3a) > 0) swc1(d + 0x3c, fpu_mul(fpu_div(lwc1(st + 0x48), int_to_float(frame_scale_i(lh(d + 0x3a)))), 60.0f));
@@ -236,12 +236,12 @@ void olt_cam_type20_update_l14(uint32_t cam) {
         const uint32_t look = lvd::path(lw(d + 0x24));
         sw(L14_ADDR(0x0015f404), 1);  // (the fade's flag)
         sh(st + 0x54, 1);
-        lq_sq(cam + 0x30, path + 0x10);
+        lvd::path_copy_row(cam + 0x30, path + 0x10);
         if (lw(d + 0x28) >= 0) {
             moby_point(d, a, b);
             vec3_sub(V(dir), V(b), V(cam + 0x30));
         } else {
-            vec3_sub(V(dir), V(look + 0x10), V(cam + 0x30));
+            vec3_sub(V(dir), lvd::path_row(look + 0x10), V(cam + 0x30));
         }
         aim(cam, dir, a);
         return;

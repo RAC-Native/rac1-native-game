@@ -13,6 +13,7 @@
 // speed's sway (its size, its rate in degrees, its phase), +0x140 / +0x144 the bank's sway, +0x148 the horn's wait (-1: the
 // first, +0x14c + up to +0x14e), +0x14a the time gone after a hit, +0x150 the engine sound's slot.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -380,7 +381,7 @@ void kerwan_class75_update_l3(uint32_t m) {
         sh(m + 0x34, lhu(m + 0x34) | 0x1000u);
         if (lw(fol + 0x14) != -1) {
             const uint32_t path = lvd::path(lw(fol + 0x14));
-            if (vec3_distance(V(path + 0x10), V(path + static_cast<uint32_t>(lw(path)) * 16)) < 0.5f) lvd::set_path_count(path, static_cast<uint32_t>(lw(path) - 1));
+            if (vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + static_cast<uint32_t>(lvd::path_n(path)) * 16)) < 0.5f) lvd::set_path_count(path, static_cast<uint32_t>(lvd::path_n(path) - 1));
         }  // (else a debug message naming the moby and its class)
         sb(m + 0x30, 0xff);
         sb(pv + 0x2b, 1);
@@ -401,24 +402,24 @@ void kerwan_class75_update_l3(uint32_t m) {
                 const int32_t near = path_nearest_l1(m + 0x10, lwu(fol + 0x10), 0.0f);
                 sw(fol, static_cast<uint32_t>(near));
                 if (static_cast<int8_t>(lbu(fol + 4)) >= 0) {
-                    if (near == lw(lwu(fol + 0x10)) - 1) sw(fol, 0);
+                    if (near == lvd::path_n(lwu(fol + 0x10)) - 1) sw(fol, 0);
                 } else if (near == 0) {
                     sw(fol, 0);
                 }
             }
             const uint32_t point = lwu(fol + 0x10) + 0x10 + (static_cast<uint32_t>(lw(fol)) << 4);
-            swc1(fol + 0xc, vec3_distance(V(m + 0x10), V(point)));
-            swc1(fol + 0x18, atan2_f(fpu_sub(lwc1(point), lwc1(m + 0x10)), fpu_sub(lwc1(point + 4), lwc1(m + 0x14))));
+            swc1(fol + 0xc, vec3_distance(V(m + 0x10), lvd::path_row(point)));
+            swc1(fol + 0x18, atan2_f(fpu_sub(lvd::path_f32(point), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(point + 4), lwc1(m + 0x14))));
             sb(fol + 5, 2);
             sw(fol + 8, 0);
             sw(fol + 0x1c, 0);
         }
         auto point = [&] { return lwu(fol + 0x10) + 0x10 + (static_cast<uint32_t>(lw(fol)) << 4); };
-        lq_sq(pv + 0xe0, point());
+        lvd::path_copy_row(pv + 0xe0, point());
         swc1(pv + 0x100, 1.0f);
         path_spline_tangent_l1(pv + 0xa0, fol, 0, lwc1(pv + 0x104), lwc1(pv + 0x108));
-        lq_sq(pv + 0xb0, point());
-        lq_sq(pv + 0xc0, point());
+        lvd::path_copy_row(pv + 0xb0, point());
+        lvd::path_copy_row(pv + 0xc0, point());
         sw(m + 0x40, 0);
         swc1(m + 0x44, -atan2_f(vec2_length(V(pv + 0xa0)), lwc1(pv + 0xa8)));
         swc1(m + 0x48, atan2_f(fpu_sub(lwc1(pv + 0xa0), lwc1(origin)), fpu_sub(lwc1(pv + 0xa4), lwc1(origin + 4))));
@@ -450,7 +451,7 @@ void kerwan_class75_update_l3(uint32_t m) {
             path_spline_tangent_l1(pv + 0xa0, fol, 1, lwc1(pv + 0x104), lwc1(pv + 0x108));
             lq_sq(pv + 0xb0, pv + 0xc0);
             const int32_t after = path_index_wrap_l1(fol, next + 1);
-            lq_sq(pv + 0xc0, lwu(fol + 0x10) + 0x10 + (static_cast<uint32_t>(after) << 4));
+            lvd::path_copy_row(pv + 0xc0, lwu(fol + 0x10) + 0x10 + (static_cast<uint32_t>(after) << 4));
         }
         const float sway = fpu_mul(lwc1(pv + 0x134), sin_vu(lwc1(pv + 0x13c)));
         const float speed = fpu_add(lwc1(pv + 0x10c), sway);

@@ -5,6 +5,7 @@
 // recoils, is stunned (+0x404), or dies (knocked back, then explodes). Header eudora_mobys.h; registered in
 // eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/eudora_mobys.h>
@@ -238,14 +239,14 @@ void eud_class217_update_l4(uint32_t m) {
         sw(step + 8, 0);
         vec3_add(V(step), V(step), V(pos));
         uint32_t area = lvd::path(lw(pv + 0x41c));
-        if (point_in_polygon(step, area + 0x10, lw(area)) == 0) {
+        if (point_in_polygon(step, area + 0x10, lvd::path_n(area)) == 0) {
             sw(pv + 0x410, 0);
             biped_anim_set(m, 8, 0, frame_scale_i(0xc));
             sb(m + 0x20, 9);
             if (going_home) sb(m + 0xbc, lbu(m + 0xbc) | 0x10u);
         }
         area = lvd::path(lw(pv + 0x41c));
-        const bool target_inside = point_in_polygon(mark, area + 0x10, lw(area)) != 0;
+        const bool target_inside = point_in_polygon(mark, area + 0x10, lvd::path_n(area)) != 0;
         if (going_home ? target_inside : !target_inside) sb(m + 0x20, going_home ? 1 : 6);
     };
     // a turn of the head at the lunge's rates
@@ -325,17 +326,17 @@ void eud_class217_update_l4(uint32_t m) {
         if (lbu(m + 0x53) != 3) biped_anim_set(m, 3, 0, frame_scale_i(0xc));
         strike_if_near();
         auto point = [&] { return path + 0x10 + (static_cast<uint32_t>(lh(pv + 0x438)) << 4); };
-        if (vec2_distance(V(point()), V(pos)) < 1.0f) {
+        if (vec2_distance(lvd::path_row(point()), V(pos)) < 1.0f) {
             const uint32_t next = (lhu(pv + 0x438) + 1) & 0xffffu;
             sh(pv + 0x438, next);
-            if (static_cast<int16_t>(next) == lw(path)) {
+            if (static_cast<int16_t>(next) == lvd::path_n(path)) {
                 biped_anim_set(m, out_of_sight() ? 0 : 0xd, 0, frame_scale_i(0x18));
                 sb(m + 0x20, 1);
                 break;
             }
         }
         const uint32_t p = point();
-        const float heading = atan2_f(fpu_sub(lwc1(p), lwc1(m + 0x10)), fpu_sub(lwc1(p + 4), lwc1(m + 0x14)));
+        const float heading = atan2_f(fpu_sub(lvd::path_f32(p), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(p + 4), lwc1(m + 0x14)));
         swc1(m + 0x48, angle_seek_rate(pv + 0x410, lwc1(m + 0x48), heading, fpu_mul(dt_sq(), kFourPi), fpu_mul(dt_sq(), kTwoPi),
                                        fpu_mul(dt(), kPi)));
         swc1(step, fpu_mul(cos_vu(lwc1(m + 0x48)), fpu_mul(dt(), 6.0f)));

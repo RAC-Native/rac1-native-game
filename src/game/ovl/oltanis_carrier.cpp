@@ -9,6 +9,7 @@
 // Ported by hand from Oltanis's own code (L14:0x2fe2a0, 0x2fea80), the original's order of calls and float
 // operations kept.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -96,12 +97,12 @@ void olt_class923_update_l14(uint32_t m) {
             break;
         }
         // (the original prints the uid where a path or the box is missing, or a path has no points)
-        if (lw(pv + 0xd8) == -1 || lw(lvd::path(lw(pv + 0xd8))) == 0) {
+        if (lw(pv + 0xd8) == -1 || lvd::path_n(lvd::path(lw(pv + 0xd8))) == 0) {
             debug_printf_stub();
             moby_retire(m);
             return;
         }
-        if (kind != 1 && (lw(pv + 0xdc) == -1 || lw(lvd::path(lw(pv + 0xdc))) == 0)) {
+        if (kind != 1 && (lw(pv + 0xdc) == -1 || lvd::path_n(lvd::path(lw(pv + 0xdc))) == 0)) {
             debug_printf_stub();
             moby_retire(m);
             return;
@@ -141,7 +142,7 @@ void olt_class923_update_l14(uint32_t m) {
         const uint32_t path = lvd::path(lw(pv + 0xd8));
         if (lw(pv + 0xfc) == 0) class933_carrier_hold(m);
         const Frame f(0x80);
-        lq_sq(f.sp, path + (static_cast<uint32_t>(lw(path)) << 4));  // (its last point)
+        lvd::path_copy_row(f.sp, path + (static_cast<uint32_t>(lvd::path_n(path)) << 4));  // (its last point)
         spring_to(m + 0x10, pv + 0xe4, lwc1(f.sp), lwc1(L14_ADDR(0x00161fbc)), lwc1(L14_ADDR(0x00161fc0)), 0.0f);
         spring_to(m + 0x14, pv + 0xe8, lwc1(f.sp + 4), lwc1(L14_ADDR(0x00161fbc)), lwc1(L14_ADDR(0x00161fc0)), 0.0f);
         spring_to(m + 0x18, pv + 0xec, lwc1(f.sp + 8), lwc1(L14_ADDR(0x00161fbc)), lwc1(L14_ADDR(0x00161fc0)), 0.0f);
@@ -187,8 +188,8 @@ void olt_class923_update_l14(uint32_t m) {
         swc1(pv + 0xe4, 0.0f);
         {
             const uint32_t path = lvd::path(lw(pv + 0xd8));
-            lq_sq(m + 0x10, path + 0x10);
-            swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+            lvd::path_copy_row(m + 0x10, path + 0x10);
+            swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
         }
         break;
     case 6: {  // (0x002fe864) falling: a burst where it lands, or gone below 5

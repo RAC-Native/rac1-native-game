@@ -4,6 +4,7 @@
 // base ELF bare. Registered in hoven_mobys.cpp.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hoven_mobys.h>
@@ -37,12 +38,12 @@ void stop_owned_sound(uint32_t m, int32_t ch) {
 void gunship_path_lengths(int32_t path_idx) {
     if (path_idx == -1) return;
     const uint32_t path = lvd::path(path_idx);
-    if (lw(path) - 1 <= 0) return;
-    for (int32_t i = 0; i < lw(path) - 1; ++i) {
-        const int32_t n = lw(path);
+    if (lvd::path_n(path) - 1 <= 0) return;
+    for (int32_t i = 0; i < lvd::path_n(path) - 1; ++i) {
+        const int32_t n = lvd::path_n(path);
         const int32_t next = ee_rem(i + 1, n);
-        const float d = vec3_distance(V(path + 0x10 + (static_cast<uint32_t>(i) << 4)),
-                                      V(path + 0x10 + (static_cast<uint32_t>(next) << 4)));
+        const float d = vec3_distance(lvd::path_row(path + 0x10 + (static_cast<uint32_t>(i) << 4)),
+                                      lvd::path_row(path + 0x10 + (static_cast<uint32_t>(next) << 4)));
         lvd::set_path_f32(path + 0x1c + (static_cast<uint32_t>(i) << 4), d);
     }
 }
@@ -76,15 +77,15 @@ uint32_t gunship_follow_path(uint32_t m, int32_t path_idx) {
     const Frame f(192);
     const uint32_t sp = f.sp, pv = lwu(m + 0x78);
     const uint32_t path = lvd::path(path_idx);
-    const int32_t last = lw(path) - 1;
+    const int32_t last = lvd::path_n(path) - 1;
     const int32_t cur = lw(pv + 0xb4);
     float rem_len = 0.0f;
     for (int32_t k = cur; k < last; ++k) {
-        rem_len = fpu_add(rem_len, lwc1(path + 0x1c + (static_cast<uint32_t>(k) << 4)));
+        rem_len = fpu_add(rem_len, lvd::path_f32(path + 0x1c + (static_cast<uint32_t>(k) << 4)));
     }
     if (5.0f < rem_len) {
         const uint32_t pt = path + (static_cast<uint32_t>(lw(pv + 0xb4)) << 4);
-        const float yaw = atan2_f(fpu_sub(lwc1(pt + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(pt + 0x14), lwc1(m + 0x14)));
+        const float yaw = atan2_f(fpu_sub(lvd::path_f32(pt + 0x10), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(pt + 0x14), lwc1(m + 0x14)));
         const float new_yaw = angle_seek_rate(pv + 0x88, lwc1(m + 0x48), yaw, u2f(0x3b83126fu), u2f(0x3e99999au),
                                               fpu_mul(lwc1(0x0015ed6c), u2f(0x3f490fdbu)));
         swc1(m + 0x48, new_yaw);
@@ -99,14 +100,14 @@ uint32_t gunship_follow_path(uint32_t m, int32_t path_idx) {
         if (lwc1(pv + 0x94) == 0.0f) return 1;
     }
     const uint32_t pt = path + 0x10 + (static_cast<uint32_t>(lw(pv + 0xb4)) << 4);
-    vec3_sub(V(sp), V(pt), V(m + 0x10));
+    vec3_sub(V(sp), lvd::path_row(pt), V(m + 0x10));
     vec3_set_length(V(pv + 0x70), V(sp), lwc1(pv + 0x94));
     vec3_add(V(m + 0x10), V(m + 0x10), V(pv + 0x70));
     const uint32_t pt2 = path + 0x10 + (static_cast<uint32_t>(lw(pv + 0xb4)) << 4);
-    if (vec3_distance(V(m + 0x10), V(pt2)) < 2.0f) {
+    if (vec3_distance(V(m + 0x10), lvd::path_row(pt2)) < 2.0f) {
         const int32_t next = lw(pv + 0xb4) + 1;
         sw(pv + 0xb4, static_cast<uint32_t>(next));
-        const int32_t max_idx = lw(path) - 1;
+        const int32_t max_idx = lvd::path_n(path) - 1;
         if (max_idx < next) sw(pv + 0xb4, static_cast<uint32_t>(max_idx));
     }
     gunship_tilt(m);
@@ -278,7 +279,7 @@ void hov_class326_update_l12(uint32_t m) {
             sh(r2 + 0x34, lhu(r2 + 0x34) | 0x41u);
         }
         const uint32_t path0 = lvd::path(lw(pv + 0xa0));
-        lq_sq(m + 0x10, path0 + 0x10);
+        lvd::path_copy_row(m + 0x10, path0 + 0x10);
         if (lwu(pv + 0xc0) != 0 && lwu(pv + 0xc4) == 0) {
             const int32_t lo_f = frame_scale_i(0xf0), hi_f = frame_scale_i(0x190);
             sw(pv + 0xc4, static_cast<uint32_t>(rand_range(lo_f, hi_f)));
@@ -412,9 +413,9 @@ void hov_class326_update_l12(uint32_t m) {
         swc1(m + 0x48, angle_seek_rate(pv + 0x88, lwc1(m + 0x48), yaw_goal, u2f(0x3b83126fu), u2f(0x3e99999au),
                                        fpu_mul(lwc1(0x0015ed6c), u2f(0x3f490fdbu))));
         const uint32_t path = lvd::path(lw(pv + 0xa4));
-        const uint32_t goal_pt = lh(pv + 0xbe) != 0 ? (path + 0x10) : (path + (lwu(path) << 4));
+        const uint32_t goal_pt = lh(pv + 0xbe) != 0 ? (path + 0x10) : (path + (lvd::path_u32(path) << 4));
         const uint32_t delta = sp + 0x70;
-        vec3_sub(V(delta), V(goal_pt), V(m + 0x10));
+        vec3_sub(V(delta), lvd::path_row(goal_pt), V(m + 0x10));
         bool move = true;
         if (5.5f < vec3_length(V(delta))) {
             approach_f(pv + 0x94, fpu_mul(lwc1(0x0015ed6c), 10.0f), fpu_mul(lwc1(0x0015ed70), 7.0f));

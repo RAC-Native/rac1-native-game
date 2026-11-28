@@ -141,8 +141,8 @@ int32_t gml_2c3c88_l13(uint32_t m, uint32_t pv, bool turn) {
     const Frame f(160);
     const uint32_t sp = f.sp;
     const uint32_t path = lvd::path(lw(pv + 0xa0));
-    const float done = vec3_distance(V(path_point(path, lh(pv + 0xb6))), V(m + 0x10));
-    const float seg = vec3_distance(V(path_point(path, lh(pv + 0xb6))), V(path_point(path, lh(pv + 0xb4))));
+    const float done = vec3_distance(lvd::path_row(path_point(path, lh(pv + 0xb6))), V(m + 0x10));
+    const float seg = vec3_distance(lvd::path_row(path_point(path, lh(pv + 0xb6))), lvd::path_row(path_point(path, lh(pv + 0xb4))));
     const float left = fpu_sub(seg, done);
     const float speed = lwc1(pv + 0xcc);
     int32_t wrapped = 0;
@@ -151,12 +151,12 @@ int32_t gml_2c3c88_l13(uint32_t m, uint32_t pv, bool turn) {
         const uint32_t to = lhu(pv + 0xb4);
         sh(pv + 0xb6, to);
         sh(pv + 0xb4, to + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(pv + 0xd0)))));
-        if (!(lh(pv + 0xb4) < lw(path))) {
+        if (!(lh(pv + 0xb4) < lvd::path_n(path))) {
             sh(pv + 0xb4, 0);
             wrapped = 1;
         }
         if (lh(pv + 0xb4) < 0) {
-            sh(pv + 0xb4, lhu(path) - 1);
+            sh(pv + 0xb4, lvd::path_u16(path) - 1);
             wrapped = 1;
         }
         k = 0.0f;
@@ -166,7 +166,7 @@ int32_t gml_2c3c88_l13(uint32_t m, uint32_t pv, bool turn) {
     if (k < 0.05f) k = 0.05f;
     if (1.0f < k) k = 1.0f;
     vec3_scale(V(pv + 0x70), V(pv + 0x70), fpu_sub(1.0f, k));
-    vec3_sub(V(sp), V(path_point(path, lh(pv + 0xb4))), V(m + 0x10));
+    vec3_sub(V(sp), lvd::path_row(path_point(path, lh(pv + 0xb4))), V(m + 0x10));
     vec3_set_length(V(sp), V(sp), lwc1(pv + 0xcc));
     vec3_scale(V(sp), V(sp), k);
     vec3_add(V(pv + 0x70), V(pv + 0x70), V(sp));
@@ -226,12 +226,12 @@ int32_t gml_2c3fc0_l13(uint32_t m, uint32_t pv, bool turn) {
     }
     const int32_t near = gml_2c3ac8_l13(aim, path, lh(pv + 0xb4), 0.0f);
     int32_t ahead = near + 5;
-    if (!(ahead < lw(path))) ahead -= lw(path);
-    lq_sq(ahead_pt, path_point(path, ahead));
+    if (!(ahead < lvd::path_n(path))) ahead -= lvd::path_n(path);
+    lvd::path_copy_row(ahead_pt, path_point(path, ahead));
     const float da = vec3_distance(V(ahead_pt), V(HERO_POS));
     int32_t behind = near - 5;
-    if (behind < 0) behind += lw(path);
-    lq_sq(behind_pt, path_point(path, behind));
+    if (behind < 0) behind += lvd::path_n(path);
+    lvd::path_copy_row(behind_pt, path_point(path, behind));
     const float db = vec3_distance(V(behind_pt), V(HERO_POS));
     int32_t step, idx;
     if (db < da) {
@@ -244,14 +244,14 @@ int32_t gml_2c3fc0_l13(uint32_t m, uint32_t pv, bool turn) {
         step = 1;
         idx = ahead;
     }
-    for (int32_t k = 0; vec3_distance(V(aim), V(path_point(path, idx))) < 30.0f && k < lw(path); ++k)
-        idx = ee_rem(idx + step, lw(path));
+    for (int32_t k = 0; vec3_distance(V(aim), lvd::path_row(path_point(path, idx))) < 30.0f && k < lvd::path_n(path); ++k)
+        idx = ee_rem(idx + step, lvd::path_n(path));
     // the shorter way from its point to that one
     const int32_t at = lh(pv + 0xb4);
     int32_t dir;
-    if (at < idx) dir = idx - at < lw(path) - idx + at ? 1 : -1;
-    else dir = at - idx < lw(path) - at + idx ? -1 : 1;
-    const float dist = vec3_distance(V(m + 0x10), V(path_point(path, idx)));
+    if (at < idx) dir = idx - at < lvd::path_n(path) - idx + at ? 1 : -1;
+    else dir = at - idx < lvd::path_n(path) - at + idx ? -1 : 1;
+    const float dist = vec3_distance(V(m + 0x10), lvd::path_row(path_point(path, idx)));
     if (dir == static_cast<int8_t>(lbu(pv + 0xd0))) {
         const float speed = lwc1(pv + 0xcc);
         const float eased = fpu_add(speed, fpu_mul(fpu_sub(fpu_div(dist, 60.0f), speed), fpu_mul(step60(), u2f(0x3d8f5c29u))));  // (0.07)
@@ -287,10 +287,10 @@ void gml_class111_update_l13(uint32_t m) {
             moby_retire(m);
             return;
         }
-        lq_sq(m + 0x10, path_point(path, 0));
+        lvd::path_copy_row(m + 0x10, path_point(path, 0));
         sh(pv + 0xb4, 1);
-        sh(pv + 0xb6, lhu(path) - 1);
-        lq_sq(pv + 0x90, path_point(path, 1));
+        sh(pv + 0xb6, lvd::path_u16(path) - 1);
+        lvd::path_copy_row(pv + 0x90, path_point(path, 1));
         lq_sq(m + 0x10, pv + 0x90);
         sw(pv + 0xa8, static_cast<uint32_t>(frame_scale_i(0x14) + 5));
         sb(m + 0x30, 0xff);
@@ -313,7 +313,7 @@ void gml_class111_update_l13(uint32_t m) {
         const int32_t near = path_nearest_l1(from, path, 0.0f);
         sh(pv + 0xb4, static_cast<uint32_t>(near));
         sh(pv + 0xb6, static_cast<uint32_t>(near));
-        lq_sq(pv + 0x90, path_point(path, static_cast<int16_t>(near)));
+        lvd::path_copy_row(pv + 0x90, path_point(path, static_cast<int16_t>(near)));
         lq_sq(m + 0x10, pv + 0x90);
         sh(m + 0x34, (lhu(m + 0x34) & 0xfffeu) | 0x1000u);
         sb(m + 0x31, 1);

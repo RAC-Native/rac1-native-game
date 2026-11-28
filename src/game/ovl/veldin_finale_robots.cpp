@@ -19,6 +19,7 @@
 // +0x1c4 the result: 2 = none), +0x1d0 the throw's velocity, +0x1e0 its path, +0x1e8 its turn's speed, +0x1ec its
 // heading's offset, +0x1f0 its walking speed, +0x1f4 its pop, +0x1f8 its glow's phase.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/carry_hooks.h>
 #include <game/ovl/ee_regs.h>
@@ -146,7 +147,7 @@ void vf_robot_frame_l18(uint32_t m) {
     color_pulse_update(m, pv + 0x60);
     const uint32_t target = pv + 0x180;
     const uint32_t path = lvd::path(lw(pv + 0x1e0));
-    target_select(m, target, 0, 0, path + 0x10, lw(path), 512.0f);
+    target_select(m, target, 0, 0, path + 0x10, lvd::path_n(path), 512.0f);
     if (lw(pv + 0x1c4) == 2) {
         if (lw(HERO + 0x208c) == 0xf) {
             const uint32_t rec = lwu(HERO + 0x560);

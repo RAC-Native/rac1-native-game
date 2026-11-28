@@ -5,6 +5,7 @@
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
@@ -110,7 +111,7 @@ void pok_class1075_update_l11(uint32_t m) {
     auto point = [&](uint32_t path, uint32_t i) { return path + 0x10 + (i << 4); };
     auto bring_back = [&] {  // path +0xa8's points made the world's again from path +0xac's (in its frame)
         const uint32_t world = lvd::path(lw(pv + 0xa8)), local = lvd::path(lw(pv + 0xac));
-        for (int32_t i = 0; i < lw(world); ++i) {
+        for (int32_t i = 0; i < lvd::path_n(world); ++i) {
             mat3_transform(V(point(world, static_cast<uint32_t>(i))), V(point(local, static_cast<uint32_t>(i))), M(m + 0xc0));
             vec3_add(V(point(world, static_cast<uint32_t>(i))), V(point(world, static_cast<uint32_t>(i))), V(m + 0x10));
             lvd::path_rows_written(point(world, static_cast<uint32_t>(i)));
@@ -123,15 +124,15 @@ void pok_class1075_update_l11(uint32_t m) {
         const uint32_t world = lvd::path(lw(pv + 0xa8)), local = lvd::path(lw(pv + 0xac));
         Mat4 inv;
         mat3_transpose(inv, M(m + 0xc0));
-        for (int32_t i = 0; i < lw(world); ++i) {
+        for (int32_t i = 0; i < lvd::path_n(world); ++i) {
             Vec4 rel{};
-            vec3_sub(rel, V(point(world, static_cast<uint32_t>(i))), V(m + 0x10));
+            vec3_sub(rel, lvd::path_row(point(world, static_cast<uint32_t>(i))), V(m + 0x10));
             mat4_transform(V(point(local, static_cast<uint32_t>(i))), rel, inv);
             lvd::path_rows_written(point(local, static_cast<uint32_t>(i)));
         }
         const uint32_t path = lvd::path(lw(pv + 0xa0));
         sw(pv + 0xc4, path);
-        lq_sq(m + 0x10, path + 0x10);
+        lvd::path_copy_row(m + 0x10, path + 0x10);
         sw(pv + 0xd4, 1);
         sb(m + 0x20, 1);
         for (uint32_t k = 0; k < 4; ++k) swc1(pv + 0xf0 + (k << 2), rand_angle());
@@ -144,16 +145,16 @@ void pok_class1075_update_l11(uint32_t m) {
         if (lw(pv + 0xb8) == 0) break;
         const uint32_t path = lvd::path(lw(pv + 0xa0));
         sw(pv + 0xc4, path);
-        const uint32_t n = lwu(path);
-        lq_sq(m + 0x10, path + (n << 4) - 0x10);
+        const uint32_t n = lvd::path_u32(path);
+        lvd::path_copy_row(m + 0x10, path + (n << 4) - 0x10);
         const uint32_t last = path + ((n - 1) << 4);
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(last + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(last + 0x14), lwc1(m + 0x14))));
+        swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(last + 0x10), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(last + 0x14), lwc1(m + 0x14))));
         sb(m + 0x20, 5);
         break;
     }
     case 2: {  // (0x00309d78)
         const uint32_t path = lwu(pv + 0xc4);
-        const Vec4 target = V(point(path, lwu(pv + 0xd4)));
+        const Vec4 target = lvd::path_row(point(path, lwu(pv + 0xd4)));
         if (lwu(0x0013f64c) == m) {
             sound_keep(m, pv + 0xcc, 1);
             sound_stop(m, pv + 0xc8);
@@ -167,11 +168,11 @@ void pok_class1075_update_l11(uint32_t m) {
         vec3_sub(V(step), target, V(m + 0x10));
         vec3_clamp_length(step, lwc1(pv + 0xd0));
         vec3_add(V(m + 0x10), V(m + 0x10), V(step));
-        if (lw(pv + 0xd4) < lw(lwu(pv + 0xc4)) - 1) {
+        if (lw(pv + 0xd4) < lvd::path_n(lwu(pv + 0xc4)) - 1) {
             if (vec3_distance(V(m + 0x10), target) < fpu_mul(lwc1(L11_ADDR(0x00161dd4u)), dt())) {
                 const uint32_t next = lwu(pv + 0xd4) + 1;
                 sw(pv + 0xd4, next);
-                if (lwc1(lwu(pv + 0xc4) + (next << 4) + 0x1c) == 37.0f) sw(pv + 0xc0, 1);
+                if (lvd::path_f32(lwu(pv + 0xc4) + (next << 4) + 0x1c) == 37.0f) sw(pv + 0xc0, 1);
             }
         } else if (vec2_length(V(step)) < u2f(0x3a83126fu)) {
             sound_stop(m, pv + 0xcc);
@@ -200,13 +201,13 @@ void pok_class1075_update_l11(uint32_t m) {
         }
         break;
     case 4: {  // (0x0030a214)
-        const float z = lwc1(point(lwu(pv + 0xc4), lwu(pv + 0xd4)) + 8);
+        const float z = lvd::path_f32(point(lwu(pv + 0xc4), lwu(pv + 0xd4)) + 8);
         seek_1d(m + 0x18, pv + 0xd0, fpu_add(z, 6.0f), dt2(), dt2(), dt());
         if (fpu_add(z, u2f(0x40bccccdu)) <= lwc1(m + 0x18)) sb(m + 0x20, 5);
         break;
     }
     case 5: {  // (0x0030a2bc)
-        const float z = lwc1(point(lwu(pv + 0xc4), lwu(pv + 0xd4)) + 8);
+        const float z = lvd::path_f32(point(lwu(pv + 0xc4), lwu(pv + 0xd4)) + 8);
         if (lw(pv + 0xb0) == 0) break;
         if (lwc1(0x0013f3d8) < lwc1(m + 0x18)) seek_1d(m + 0x18, pv + 0xd0, fpu_add(z, 1.0f), dt2(), dt2(), dt());
         else seek_1d(m + 0x18, pv + 0xd0, fpu_add(z, 8.0f), dt2(), dt2(), dt());

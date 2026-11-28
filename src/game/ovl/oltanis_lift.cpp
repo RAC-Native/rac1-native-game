@@ -5,6 +5,7 @@
 // under it, and carries what stands on it (attach_frame_set). Until the hero has entered its activation box (+0xc0;
 // remembered in the level's save bits by the moby's uid) it stays at its end.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/oltanis_mobys.h>
@@ -37,9 +38,9 @@ void platform_spring_to_end_l14(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t path = lvd::path(lw(pv + 0xb4));
     const uint32_t pt_addr = (0.5f < lwc1(pv + 0xa4))
-                                 ? (path + (static_cast<uint32_t>(lw(path)) << 4))
+                                 ? (path + (static_cast<uint32_t>(lvd::path_n(path)) << 4))
                                  : (path + 0x10u);
-    const Vec4 target = V(pt_addr);
+    const Vec4 target = lvd::path_row(pt_addr);
     const float k = u2f(0x3ba3d70au);     // 0.005f
     const float damp = u2f(0x3e4ccccdu);  // 0.2f
     spring_to(m + 0x10, pv + 0xd0, target.x, k, damp, 0.0f);
@@ -120,9 +121,9 @@ void olt_class903_update_l14(uint32_t m) {
         swc1(pv + 0xa4, t0);
         uint32_t pt = path + 0x10u;
         if (float_to_int(t0) != 0) {
-            pt += static_cast<uint32_t>(lw(path) - 1) << 4;
+            pt += static_cast<uint32_t>(lvd::path_n(path) - 1) << 4;
         }
-        V(m + 0x10) = V(pt);
+        V(m + 0x10) = lvd::path_row(pt);
         sh(pv + 0xba, 0);
         sw(pv + 0xa8, 0);
         sw(pv + 0xbc, 0);
@@ -139,9 +140,9 @@ void olt_class903_update_l14(uint32_t m) {
             if (lh(pv + 0xb8) != 0 && moby_hero_on_l1(m) != 0) {
                 depart = true;
             } else {
-                const uint32_t last_pt = path + (static_cast<uint32_t>(lw(path)) << 4);
-                const float d_last = vec3_distance(V(kHeroPos), V(last_pt));
-                const float d_first = vec3_distance(V(kHeroPos), V(path + 0x10u));
+                const uint32_t last_pt = path + (static_cast<uint32_t>(lvd::path_n(path)) << 4);
+                const float d_last = vec3_distance(V(kHeroPos), lvd::path_row(last_pt));
+                const float d_first = vec3_distance(V(kHeroPos), lvd::path_row(path + 0x10u));
                 depart = (d_first < d_last);
             }
             if (depart) {
@@ -157,9 +158,9 @@ void olt_class903_update_l14(uint32_t m) {
             if (lh(pv + 0xb8) != 0 && moby_hero_on_l1(m) != 0) {
                 depart = true;
             } else {
-                const float d_first = vec3_distance(V(kHeroPos), V(path + 0x10u));
-                const uint32_t last_pt = path + (static_cast<uint32_t>(lw(path)) << 4);
-                const float d_last = vec3_distance(V(kHeroPos), V(last_pt));
+                const float d_first = vec3_distance(V(kHeroPos), lvd::path_row(path + 0x10u));
+                const uint32_t last_pt = path + (static_cast<uint32_t>(lvd::path_n(path)) << 4);
+                const float d_last = vec3_distance(V(kHeroPos), lvd::path_row(last_pt));
                 depart = (d_last < d_first);
             }
             if (depart) {
@@ -215,19 +216,19 @@ void olt_class903_update_l14(uint32_t m) {
                 stop_platform_sound(m, pv);
             }
 
-            const int32_t n_seg = lw(path) - 1;
+            const int32_t n_seg = lvd::path_n(path) - 1;
             const int32_t seg = float_to_int(fpu_mul(int_to_float(n_seg), lwc1(pv + 0xa4)));
-            const float frac = fpu_sub(fpu_mul(int_to_float(lw(path) - 1), lwc1(pv + 0xa4)), int_to_float(seg));
+            const float frac = fpu_sub(fpu_mul(int_to_float(lvd::path_n(path) - 1), lwc1(pv + 0xa4)), int_to_float(seg));
             Vec4 target{};
-            if (seg == lw(path) - 1) {
-                target = V(path + 0x10u + (static_cast<uint32_t>(seg) << 4));
+            if (seg == lvd::path_n(path) - 1) {
+                target = lvd::path_row(path + 0x10u + (static_cast<uint32_t>(seg) << 4));
             } else {
                 const uint32_t p0 = path + 0x10u + (static_cast<uint32_t>(seg) << 4);
                 const uint32_t p1 = path + 0x20u + (static_cast<uint32_t>(seg) << 4);
                 Vec4 tmp{};
-                vec3_sub(tmp, V(p1), V(p0));
+                vec3_sub(tmp, lvd::path_row(p1), lvd::path_row(p0));
                 vec3_scale(tmp, tmp, frac);
-                vec3_add(target, tmp, V(p0));
+                vec3_add(target, tmp, lvd::path_row(p0));
             }
             const float k = u2f(0x3ba3d70au);     // 0.005f
             const float damp = u2f(0x3e4ccccdu);  // 0.2f

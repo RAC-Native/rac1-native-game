@@ -135,7 +135,7 @@ void aimed_shell(uint32_t m, uint32_t from, uint32_t vel, uint32_t to, uint32_t 
 // point when it is reached
 void path_step(uint32_t pv, uint32_t step) {
     const uint32_t pt = lwu(pv + 0x340) + (lwu(pv + 0x348) << 4) + 0x10;
-    vec3_sub(V(step), V(pt), V(pv + 0x3c0));
+    vec3_sub(V(step), lvd::path_row(pt), V(pv + 0x3c0));
     const float speed = lwc1(pv + 0x374);
     if (vec3_length(V(step)) <= speed) sw(pv + 0x348, lwu(pv + 0x348) + 1);
     else vec3_set_length(V(step), V(step), speed);
@@ -185,12 +185,12 @@ void state_wait(uint32_t m, uint32_t pv) {
         }
     }
     const uint32_t poly = lvd::path(lw(pv + 0x270));
-    if (point_in_polygon(HERO_AT, poly + 0x10, lw(poly)) != 0) {  // the hero on the floating platforms' side
+    if (point_in_polygon(HERO_AT, poly + 0x10, lvd::path_n(poly)) != 0) {  // the hero on the floating platforms' side
         show_again(m);
         sb(m + 0x20, 0xa);
         const uint32_t path = lvd::path(lw(pv + 0x260));
         sw(pv + 0x340, path);
-        lq_sq(pv + 0x3c0, path + 0x10);
+        lvd::path_copy_row(pv + 0x3c0, path + 0x10);
         swc1(m + 0x48, atan2_f(fpu_sub(lwc1(HERO_AT + 0), lwc1(pv + 0x3c0)), fpu_sub(lwc1(HERO_AT + 4), lwc1(pv + 0x3c4))));
         vf_group_show_l18(lw(pv + 0x204));
         swc1(pv + 0x38c, fpu_mul(lwc1(pv + 0x38c), u2f(0x3f5b6db7u)));  // (6 / 7)
@@ -246,7 +246,7 @@ void state_on_foot(uint32_t m, uint32_t pv, uint32_t sp) {
         sw(pv + 0x374, 0);
         const uint32_t path = lvd::path(lw(pv + 0x260));
         sw(pv + 0x340, path);
-        lq_sq(pv + 0x3c0, path + 0x10);
+        lvd::path_copy_row(pv + 0x3c0, path + 0x10);
         swc1(m + 0x48, atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(pv + 0x3c0)), fpu_sub(lwc1(HERO + 0x84), lwc1(pv + 0x3c4))));
         sw(pv + 0x368, 0xffffffffu);
         return;
@@ -374,13 +374,13 @@ void state_pan_end(uint32_t m, uint32_t pv) {
 // four rafts sunk
 void state_ball(uint32_t m, uint32_t pv, uint32_t sp) {
     face(m, pv, HERO_AT);
-    lq_sq(sp + 0x20, lwu(pv + 0x340) + 0x10);
+    lvd::path_copy_row(sp + 0x20, lwu(pv + 0x340) + 0x10);
     const uint32_t there = vf_boss_home_step_l18(m, sp + 0x20, 20.0f);
     const float p = vf_pan_progress_l18(lwu(pv + 0x334));
     if (lbu(m + 0x53) == 7) {
         if ((lbu(m + 0x70) & 2) != 0) moby_anim_set(m, 8, 0, frame_scale_i(0xa));
     } else {
-        vec3_sub(V(sp + 0x30), V(lwu(pv + 0x340) + 0x10), V(pv + 0x3c0));
+        vec3_sub(V(sp + 0x30), lvd::path_row(lwu(pv + 0x340) + 0x10), V(pv + 0x3c0));
         vec3_set_length(V(sp + 0x30), V(sp + 0x30), fpu_mul(dt(), 5.0f));
         vec3_add(V(pv + 0x3c0), V(pv + 0x3c0), V(sp + 0x30));
     }
@@ -428,7 +428,7 @@ void state_fly(uint32_t m, uint32_t pv, uint32_t sp) {
         const float pitch = -rand_range_f(u2f(0x3eb2b8c2u), u2f(0x3f060a92u));
         vf_shell_spawn_l18(at, vel, to, frame_scale_i(0x3c), 5, yaw, pitch);
     }
-    if (lw(pv + 0x348) != lw(lwu(pv + 0x340)) - 2) return;
+    if (lw(pv + 0x348) != lvd::path_n(lwu(pv + 0x340)) - 2) return;
     if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, frame_scale_i(0x14));
     sb(m + 0x20, 0xb);
 }
@@ -437,7 +437,7 @@ void state_fly(uint32_t m, uint32_t pv, uint32_t sp) {
 // home at the path's last point, the phase's arena box; state 12 (phases 0, 1), 4 (phase 2 before the hero went down)
 // or 0x15 (the gate farthest round)
 void state_return(uint32_t m, uint32_t pv, uint32_t sp) {
-    if (lw(pv + 0x348) != lw(lwu(pv + 0x340))) {
+    if (lw(pv + 0x348) != lvd::path_n(lwu(pv + 0x340))) {
         approach_f(pv + 0x374, fpu_mul(dt(), 10.0f), fpu_mul(dt_sq(), 20.0f));
         path_step(pv, sp + 0x20);
         return;

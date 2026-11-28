@@ -7,6 +7,7 @@
 
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/lib/libgcc_fp.h>
 #include <game/math/vecmath.h>
@@ -468,7 +469,7 @@ void pok_310698_l11(uint32_t m) {
     color_pulse_update(m, pv + 0x60);
     swc1(pv + 0x140, 24.0f);
     const uint32_t poly = lvd::path(lw(pv + 0x13c));
-    if (target_select(m, pv + 0xd0, 0, 0, poly + 0x10, lw(poly), 24.0f) != 2) {
+    if (target_select(m, pv + 0xd0, 0, 0, poly + 0x10, lvd::path_n(poly), 24.0f) != 2) {
         if (lwc1(pv + 0x140) < vec2_distance(V(m + 0x10), V(pv + 0xd0)) ||
             3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0xd8)))) {
             sw(pv + 0x114, 2);
@@ -515,7 +516,7 @@ void pok_class1231_update_l11(uint32_t m) {
         anim_to(0);
         if (lw(pv + 0x130) != 0) {
             sb(m + 0x20, 1);
-            lq_sq(m + 0x10, lvd::path(lw(pv + 0x134)) + 0x10);
+            lvd::path_copy_row(m + 0x10, lvd::path(lw(pv + 0x134)) + 0x10);
         } else {
             sb(m + 0x20, 3);
             anim_to(0);
@@ -562,7 +563,7 @@ void pok_class1231_update_l11(uint32_t m) {
         uint32_t phys = static_cast<uint32_t>(enemy_physics(m, pv + 0x70));
         if ((phys & 0x41u) != 0) {
             const uint32_t poly = lvd::path(lw(pv + 0x13c));
-            if (point_in_polygon(m + 0x10, poly + 0x10, lw(poly)) != 0) {
+            if (point_in_polygon(m + 0x10, poly + 0x10, lvd::path_n(poly)) != 0) {
                 sb(m + 0x20, 3);
                 anim_to(0);
                 break;

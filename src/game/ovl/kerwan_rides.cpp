@@ -4,6 +4,7 @@
 // kerwan_mobys.cpp. Addresses are Kerwan's (`orig: L3:`); data only Kerwan has is L3_ADDR, the engine's words shared
 // with Veldin are the level's own (OV), the base ELF's (the hero 0x13f350, the frame times) are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/kerwan_mobys.h>
@@ -42,8 +43,8 @@ void ride_level_out(uint32_t m, uint32_t pv, uint32_t angles) {
 // the moby at its path's first point, facing its second
 void ride_place_at_start(uint32_t m, int32_t path_idx) {
     const uint32_t path = lvd::path(path_idx);
-    lq_sq(m + 0x10, path + 0x10);
-    swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(m + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(m + 0x14))));
+    lvd::path_copy_row(m + 0x10, path + 0x10);
+    swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lwc1(m + 0x14))));
 }
 
 // the moby's index (+0xb2) taken (its byte in the level's table 0x1bb230 + 0x454, its bit of 0x14c190's level row)
@@ -83,18 +84,18 @@ uint32_t ride_path_l3(uint32_t m, int32_t path_idx, uint32_t sound) {
     const uint32_t to = sp, step = sp + 0x10, seek = sp + 0x20;
     uint32_t done = 0;
     sw(seek, 0);
-    lq_sq(to, path + (lwu(pv + 0x64) << 4) + 0x10);
+    lvd::path_copy_row(to, path + (lwu(pv + 0x64) << 4) + 0x10);
     vec3_sub(V(step), V(to), V(m + 0x10));
     const float d = vec3_length(V(step));
     {
         const float reach = fpu_mul(lwc1(L3_ADDR(0x00161b08)), dt());
         if (d < fpu_add(reach, reach)) {
             sw(pv + 0x64, lwu(pv + 0x64) + 1);
-            done = lwu(pv + 0x64) == lwu(path) ? 1u : 0u;
+            done = lwu(pv + 0x64) == lvd::path_u32(path) ? 1u : 0u;
         }
     }
     {
-        const float left = vec3_distance(V(m + 0x10), V(path + (lwu(path) << 4)));
+        const float left = vec3_distance(V(m + 0x10), lvd::path_row(path + (lvd::path_u32(path) << 4)));
         const float accel = fpu_mul(lwc1(L3_ADDR(0x00161b0c)), dt_sq());
         seek_1d(seek, pv + 0x60, left, accel, accel, fpu_mul(lwc1(L3_ADDR(0x00161b08)), dt()));
     }
@@ -152,7 +153,7 @@ void kerwan_class816_update_l3(uint32_t m) {
         static const uint32_t colours[] = {0x800000ffu, 0x8000ff00u, 0x80ff0000u};
         for (uint32_t k = 0; k < 3; ++k) {
             const uint32_t word = pv + 0x94 + k * 0x14;
-            for (int32_t i = 0; i < lw(lvd::path(lw(word))); ++i)
+            for (int32_t i = 0; i < lvd::path_n(lvd::path(lw(word))); ++i)
                 debug_particle_l1(lvd::path(lw(word)) + 0x10 + static_cast<uint32_t>(i) * 0x10, m, 4, colours[k], 0x7f, 2, 0xff,
                                   u2f(0x3eaa7efau));
         }
@@ -296,7 +297,7 @@ void kerwan_class1012_update_l3(uint32_t m) {
     case 0: {  // (0x002dcd80)
         const uint32_t start = lbu(pv + 0x80);
         sb(m + 0xbc, start);
-        lq_sq(m + 0x10, end_of(start & 0xffu));
+        lvd::path_copy_row(m + 0x10, end_of(start & 0xffu));
         sw(pv + 0xa4, 0xffffffffu);
         sw(pv + 0x88, 0);
         sb(m + 0x20, 1);
@@ -305,10 +306,10 @@ void kerwan_class1012_update_l3(uint32_t m) {
         break;
     }
     case 1: {  // (0x002dcdd4)
-        const float ha = vec3_distance(V(HERO_POS), V(end_of(0)));
-        const uint32_t hero_end = ha < vec3_distance(V(HERO_POS), V(end_of(1))) ? 1u : 0u;
-        const float ma = vec3_distance(V(m + 0x10), V(end_of(0)));
-        const uint32_t own_end = ma < vec3_distance(V(m + 0x10), V(end_of(1))) ? 1u : 0u;
+        const float ha = vec3_distance(V(HERO_POS), lvd::path_row(end_of(0)));
+        const uint32_t hero_end = ha < vec3_distance(V(HERO_POS), lvd::path_row(end_of(1))) ? 1u : 0u;
+        const float ma = vec3_distance(V(m + 0x10), lvd::path_row(end_of(0)));
+        const uint32_t own_end = ma < vec3_distance(V(m + 0x10), lvd::path_row(end_of(1))) ? 1u : 0u;
         if (lw(pv + 0x7c) == 0) {
             if (lw(pv + 0x8c) == 0 && point_in_box(HERO_POS, lw(pv + 0xa0)) == 0) {
                 sw(m + 0x94, 0);
@@ -318,7 +319,7 @@ void kerwan_class1012_update_l3(uint32_t m) {
             sb(m + 0xbc, hero_end);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
-            lq_sq(m + 0x10, end_of(hero_end));
+            lvd::path_copy_row(m + 0x10, end_of(hero_end));
             sb(m + 0x20, 3);
             sw(pv + 0x7c, 1);
             sw(pv + 0x64, 1);

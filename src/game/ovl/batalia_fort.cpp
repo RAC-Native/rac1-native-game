@@ -5,6 +5,7 @@
 // 8's (`orig: L8:`); its own data and draw callbacks are L8_ADDR, the base ELF's are bare.
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
 #include <game/ovl/ee_regs.h>
@@ -37,7 +38,7 @@ uint32_t path_pt(uint32_t path, int32_t i) { return path + 0x10 + (static_cast<u
 int32_t next_point(uint32_t rec) {
     const uint32_t path = lwu(rec + 0x10);
     const uint32_t dir = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(rec + 4))));
-    return ee_rem(static_cast<int32_t>(lwu(rec) + lwu(path) + dir), lw(path));
+    return ee_rem(static_cast<int32_t>(lwu(rec) + lvd::path_u32(path) + dir), lvd::path_n(path));
 }
 
 // Batalia's two scrolling-layer updates (classes 600 and 1649): state 0 scales the three mesh sets' colours once and
@@ -338,7 +339,7 @@ void bat_class621_update_l8(uint32_t m) {
     }
     case 2: {
         swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), lift));
-        if (lw(pv + 0x14) == -1 || lw(lwu(pv + 0x10)) == 0) {
+        if (lw(pv + 0x14) == -1 || lvd::path_n(lwu(pv + 0x10)) == 0) {
             moby_retire(m);
             break;
         }
@@ -353,8 +354,8 @@ void bat_class621_update_l8(uint32_t m) {
         const uint32_t path = lwu(pv + 0x10);
         const int32_t next = next_point(pv);
         const uint32_t p = path_pt(path, next);
-        yaw_turn_damped(m, pv + 0x34, heading(lwc1(pos), lwc1(pos + 4), lwc1(p), lwc1(p + 4)), 0.01f, 0.3f, 0.1f);
-        lq_sq(goal, path_pt(lwu(pv + 0x10), next));
+        yaw_turn_damped(m, pv + 0x34, heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p), lvd::path_f32(p + 4)), 0.01f, 0.3f, 0.1f);
+        lvd::path_copy_row(goal, path_pt(lwu(pv + 0x10), next));
         if (next != 0) {
             vec3_sub(V(step), V(goal), V(pos));
             vec3_set_length(V(step), V(step), fpu_mul(dt(), 3.0f));

@@ -16,6 +16,7 @@
 
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libgcc_fp.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -293,7 +294,7 @@ void qua_class233_update_l15(uint32_t m) {
         const float range = lwc1(pv + 0x19c);
         swc1(pv + 0x1a0, range);
         const uint32_t zone = lvd::path(lw(pv + 0x194));
-        target_select(m, target, 0, 0, zone + 0x10, lw(zone), range);
+        target_select(m, target, 0, 0, zone + 0x10, lvd::path_n(zone), range);
     }
     if (lwc1(pv + 0x1a0) < vec3_distance(V(pos), V(target))) sw(status, 2);
     if (lwu(target_moby) == 0) sw(target_moby, lwu(HERO_MOBY));
@@ -324,11 +325,11 @@ void qua_class233_update_l15(uint32_t m) {
             sh(m + 0x32, 0x80);
             if (lw(pv + 0x1ac) != -1) {
                 const uint32_t route = lvd::path(lw(pv + 0x1ac));
-                for (int32_t i = 0; i < lw(route) - 2; ++i) {  // each segment's length into its first point's w
+                for (int32_t i = 0; i < lvd::path_n(route) - 2; ++i) {  // each segment's length into its first point's w
                     const uint32_t p = route + 0x10 + static_cast<uint32_t>(i) * 0x10;
-                    lvd::set_path_f32(p + 0xc, vec3_distance(V(p), V(p + 0x10)));
+                    lvd::set_path_f32(p + 0xc, vec3_distance(lvd::path_row(p), lvd::path_row(p + 0x10)));
                 }
-                lq_sq(pos, route + 0x10);
+                lvd::path_copy_row(pos, route + 0x10);
             }
             sb(m + 0x20, 1);
             sw(pv + 0x170, 0);
@@ -371,26 +372,26 @@ void qua_class233_update_l15(uint32_t m) {
             path_closest_point_v(route, V(pos), V(near), &i, &t, 0, 999.0f, 5.0f, 0.0f);
             sw(idx, static_cast<uint32_t>(i));
             swc1(frac, t);
-            const float ahead = fpu_add(fpu_add(fpu_mul(int_to_float(lw(idx)), lwc1(route + 0x1c)), lwc1(frac)), 2.0f);
-            speed_toward(pv, vec3_distance(V(pos), V(route + (lwu(route) << 4))));
-            const int32_t at = float_to_int(fpu_div(ahead, lwc1(route + 0x1c)));
+            const float ahead = fpu_add(fpu_add(fpu_mul(int_to_float(lw(idx)), lvd::path_f32(route + 0x1c)), lwc1(frac)), 2.0f);
+            speed_toward(pv, vec3_distance(V(pos), lvd::path_row(route + (lvd::path_u32(route) << 4))));
+            const int32_t at = float_to_int(fpu_div(ahead, lvd::path_f32(route + 0x1c)));
             sw(idx, static_cast<uint32_t>(at));
-            const float len = lwc1(route + 0x1c);
+            const float len = lvd::path_f32(route + 0x1c);
             swc1(frac, fpu_div(fpu_sub(ahead, fpu_mul(int_to_float(at), len)), len));
-            if (!(lw(idx) < lw(route) - 1)) {
-                sw(idx, static_cast<uint32_t>(lw(route) - 2));
+            if (!(lw(idx) < lvd::path_n(route) - 1)) {
+                sw(idx, static_cast<uint32_t>(lvd::path_n(route) - 2));
                 swc1(frac, 1.0f);
             }
             {
                 const uint32_t p = route + (lwu(idx) << 4);
-                vec3_sub(V(near), V(p + 0x20), V(p + 0x10));
+                vec3_sub(V(near), lvd::path_row(p + 0x20), lvd::path_row(p + 0x10));
                 vec3_scale(V(near), V(near), lwc1(frac));
-                vec3_add(V(near), V(near), V(route + (lwu(idx) << 4) + 0x10));
+                vec3_add(V(near), V(near), lvd::path_row(route + (lwu(idx) << 4) + 0x10));
             }
-            bool arrived = vec2_distance(V(route + (lwu(route) << 4)), V(pos)) < 1.0f;
+            bool arrived = vec2_distance(lvd::path_row(route + (lvd::path_u32(route) << 4)), V(pos)) < 1.0f;
             if (!arrived) {
                 const uint32_t zone = lvd::path(lw(pv + 0x194));
-                arrived = point_in_polygon(pos, zone + 0x10, lw(zone)) != 0;
+                arrived = point_in_polygon(pos, zone + 0x10, lvd::path_n(zone)) != 0;
             }
             if (arrived) {
                 if (lw(status) == 2) {
@@ -401,9 +402,9 @@ void qua_class233_update_l15(uint32_t m) {
                 }
             }
             const int32_t next = lw(idx) + 1;
-            if (next < lw(route) - 8) {
+            if (next < lvd::path_n(route) - 8) {
                 const uint32_t p = route + (static_cast<uint32_t>(next) << 4);
-                yaw_toward(m, pv, fpu_sub(lwc1(p + 0x10), lwc1(pos)), fpu_sub(lwc1(p + 0x14), lwc1(pos + 4)));
+                yaw_toward(m, pv, fpu_sub(lvd::path_f32(p + 0x10), lwc1(pos)), fpu_sub(lvd::path_f32(p + 0x14), lwc1(pos + 4)));
             } else {
                 yaw_toward(m, pv, fpu_sub(lwc1(target), lwc1(pos)), fpu_sub(lwc1(target + 4), lwc1(pos + 4)));
             }
@@ -418,14 +419,14 @@ void qua_class233_update_l15(uint32_t m) {
         case 3: {  // (0x002c5e60) into its zone: toward the zone's last corner (within 9999.999), at the target's height + 7.5
             const uint32_t zone = lvd::path(lw(pv + 0x194));
             lq_sq(step, chased + 0x10);
-            for (int32_t k = 0; k < lw(zone); ++k) {
+            for (int32_t k = 0; k < lvd::path_n(zone); ++k) {
                 const uint32_t p = zone + 0x10 + static_cast<uint32_t>(k) * 0x10;
-                if (vec2_distance(V(p), V(pos)) < u2f(0x461c3fff)) lq_sq(step, p);  // (the bound is never lowered)
+                if (vec2_distance(lvd::path_row(p), V(pos)) < u2f(0x461c3fff)) lvd::path_copy_row(step, p);  // (the bound is never lowered)
             }
             swc1(step + 8, fpu_add(lwc1(chased + 0x18), 7.5f));
             lq_sq(near, chased + 0x10);
             qua_2c4f88_l15(m, V(step), V(near));
-            if (vec2_distance(V(step), V(pos)) < 1.0f || point_in_polygon(pos, zone + 0x10, lw(zone)) != 0) {
+            if (vec2_distance(V(step), V(pos)) < 1.0f || point_in_polygon(pos, zone + 0x10, lvd::path_n(zone)) != 0) {
                 if (lw(status) == 2) {
                     sb(m + 0x20, 4);
                 } else {
@@ -441,7 +442,7 @@ void qua_class233_update_l15(uint32_t m) {
             lq_sq(near, chased + 0x10);
             qua_2c4f88_l15(m, V(step), V(near));
             if (lw(status) == 2) break;
-            if (point_in_polygon(pos, zone + 0x10, lw(zone)) != 0) {
+            if (point_in_polygon(pos, zone + 0x10, lvd::path_n(zone)) != 0) {
                 sb(m + 0x20, 5);
                 sh(pv + 0x168, 0);
             } else {

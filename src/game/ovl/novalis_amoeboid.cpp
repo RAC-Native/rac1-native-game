@@ -21,6 +21,7 @@
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -42,7 +43,7 @@ uint32_t nov_276c40_l1(int32_t path, uint32_t want, uint32_t have) {
         if ((want & have) != 0) return want & have;
         uint32_t grown = have;
         for (int32_t i = 0; i < 32; ++i)
-            if (((static_cast<int32_t>(have) >> i) & 1) != 0) grown |= lwu(p + 0x1c + static_cast<uint32_t>(i) * 16);
+            if (((static_cast<int32_t>(have) >> i) & 1) != 0) grown |= lvd::path_u32(p + 0x1c + static_cast<uint32_t>(i) * 16);
         have = grown;
     }
     return 0;
@@ -56,10 +57,10 @@ uint32_t nov_276c40_l1(int32_t path, uint32_t want, uint32_t have) {
 uint32_t nov_276a48_l1(uint32_t walls, int32_t n, int32_t path, uint32_t pos, float radius) {
     const uint32_t p = level_path(path);
     uint32_t seen = 0;
-    for (int32_t i = 0; i < lw(p);) {
+    for (int32_t i = 0; i < lvd::path_n(p);) {
         const int32_t next = i + 1;
         bool blocked = false;
-        const Vec4& pt = V(path_point(p, i));
+        const Vec4 pt = lvd::path_row(path_point(p, i));  // (by value: nothing in the loop writes the path)
         for (int32_t k = 0; k < n && !blocked; ++k) {
             const uint32_t wall = lwu(walls + static_cast<uint32_t>(k) * 4);
             if (radius == 0.0f) {
@@ -115,16 +116,16 @@ uint32_t nov_276fe8_l1(uint32_t walls, int32_t n, int32_t path, uint32_t from, u
     if (reach == 0) return 0;
     int32_t best = -1;
     float best_d = u2f(0x461c4000u);
-    for (int32_t i = 0; i < lw(p); ++i) {
+    for (int32_t i = 0; i < lvd::path_n(p); ++i) {
         if (((static_cast<int32_t>(reach) >> i) & 1) == 0) continue;
-        const float d = vec2_distance(V(path_point(p, i)), V(to));
+        const float d = vec2_distance(lvd::path_row(path_point(p, i)), V(to));
         if (d < best_d) {
             best_d = d;
             best = i;
         }
     }
     if (best < 0) return 0;
-    lq_sq(out, path_point(p, best));
+    lvd::path_copy_row(out, path_point(p, best));
     return 1;
 }
 
@@ -143,13 +144,13 @@ uint32_t nov_276820_l1(int32_t path, uint32_t from, uint32_t to, uint32_t out) {
     vec_clear(frame.r[2]);
     const uint32_t p = level_path(path);
     Vec4 prev{};
-    vec3_sub(prev, V(p + 0x10), V(from));
+    vec3_sub(prev, lvd::path_row(p + 0x10), V(from));
     mat3_transform(prev, prev, frame);
     float best = 1.0f;
     uint32_t found = 0;
-    for (int32_t i = 1; i < lw(level_path(path)); ++i) {
+    for (int32_t i = 1; i < lvd::path_n(level_path(path)); ++i) {
         Vec4 cur{};
-        vec3_sub(cur, V(path_point(level_path(path), i)), V(from));
+        vec3_sub(cur, lvd::path_row(path_point(level_path(path), i)), V(from));
         mat3_transform(cur, cur, frame);
         if (!(prev.w == 0.0f && cur.w == 0.0f) && fpu_mul(cur.y, prev.y) < 0.0f) {
             const float t = fpu_add(fpu_mul(fpu_div(fpu_sub(prev.x, cur.x), fpu_sub(prev.y, cur.y)), -cur.y), cur.x);
@@ -485,7 +486,7 @@ void nov_2eec68_l1(uint32_t m) {
     const int32_t leader = lw(pv + 0x260);
     if (leader <= 0 || lbu(lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(leader) << 8) + 0xbc) != 0) {
         const uint32_t path = level_path(lw(pv + 0x24c));
-        if (target_select(m, pv + 0x1c0, 0, 0, path + 0x10, lw(path), lwc1(pv + 0x228)) != 2) {
+        if (target_select(m, pv + 0x1c0, 0, 0, path + 0x10, lvd::path_n(path), lwc1(pv + 0x228)) != 2) {
             if (lwc1(pv + 0x228) < vec2_distance(V(pv + 0x210), V(pv + 0x1c0))) sw(pv + 0x204, 2);
             else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x1c8)))) sw(pv + 0x204, 2);
         }

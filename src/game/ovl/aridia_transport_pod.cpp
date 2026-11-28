@@ -3,6 +3,7 @@
 // the level-data facade; the base ELF's (the hero 0x13f350, the game record 0x141968, the switches 0x14c050) are bare.
 // Declared in aridia_enemies.h, registered in aridia_mobys.cpp.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
 #include <game/ovl/arrival.h>
@@ -149,8 +150,8 @@ void transport_pod_update_l2(uint32_t m) {
     vec3_scale(V(moved), V(m + 0x10), -1.0f);
     lq_sq(turn0, m + 0x40);
     if (!(lwc1(L2_ADDR(0x00161c44)) == 0.0f)) {  // (the level's debug flag: the path's points shown)
-        for (int32_t i = 0; i < lw(lvd::path(lw(pv + 0x68))); ++i) {
-            lq_sq(sp + 0x20, lvd::path(lw(pv + 0x68)) + static_cast<uint32_t>(i << 4) + 0x10);
+        for (int32_t i = 0; i < lvd::path_n(lvd::path(lw(pv + 0x68))); ++i) {
+            lvd::path_copy_row(sp + 0x20, lvd::path(lw(pv + 0x68)) + static_cast<uint32_t>(i << 4) + 0x10);
             debug_particle_l1(sp + 0x20, m, 4, 0x800000ffu, 0x7f, 2, 0xff, u2f(0x3dcccccdu));
         }
     }
@@ -170,8 +171,8 @@ void transport_pod_update_l2(uint32_t m) {
         const uint32_t path = lvd::path(lw(pv + 0x68));
         const float a = fpu_mul(dt2(), u2f(0x3dcccccdu));
         const float b = fpu_mul(dt(), u2f(0x3e99999au));
-        swc1(pv + 0xb4, fpu_mul(a, static_cast<float>(lw(path))));
-        swc1(pv + 0xb0, fpu_mul(b, static_cast<float>(lw(path))));
+        swc1(pv + 0xb4, fpu_mul(a, static_cast<float>(lvd::path_n(path))));
+        swc1(pv + 0xb0, fpu_mul(b, static_cast<float>(lvd::path_n(path))));
         pod_doors_snap_l2(m);
         break;
     }
@@ -243,17 +244,17 @@ void transport_pod_update_l2(uint32_t m) {
         float start;
         if (lbu(m + 0xbc) == 0) {
             sw(pv + 0xa0, 0);
-            swc1(pv + 0xa4, static_cast<float>(lw(lvd::path(lw(pv + 0x68))) - 1));
+            swc1(pv + 0xa4, static_cast<float>(lvd::path_n(lvd::path(lw(pv + 0x68))) - 1));
             lq_sq(to, station(pv, 0x60) + 0x70);
             start = lwc1(pv + 0xa4);
         } else {
             sw(pv + 0xa4, 0);
-            sw(pv + 0xa0, static_cast<uint32_t>(lw(lvd::path(lw(pv + 0x68))) - 1));
+            sw(pv + 0xa0, static_cast<uint32_t>(lvd::path_n(lvd::path(lw(pv + 0x68))) - 1));
             lq_sq(to, station(pv, 0x64) + 0x70);
             start = lwc1(pv + 0xa4);
         }
         const int32_t i = float_to_int(start);
-        lq_sq(at, lvd::path(lw(pv + 0x68)) + static_cast<uint32_t>(i << 4) + 0x10);
+        lvd::path_copy_row(at, lvd::path(lw(pv + 0x68)) + static_cast<uint32_t>(i << 4) + 0x10);
         look_from(from, at, rot);
         sb(m + 0x20, 6);
         sw(pv + 0xac, static_cast<uint32_t>(frame_scale_i(0xb4)));

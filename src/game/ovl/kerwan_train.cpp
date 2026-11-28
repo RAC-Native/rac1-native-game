@@ -314,8 +314,8 @@ void kerwan_class822_update_l3(uint32_t m) {
         if (back != -1) {
             const uint32_t path = lvd::path(back);
             sw(pv + 0xd4, 0xffffffffu);
-            for (int32_t i = 0; i < lw(path); ++i) {
-                if (lwc1(path + static_cast<uint32_t>(i) * 16 + 0x1c) == 1.0f) {
+            for (int32_t i = 0; i < lvd::path_n(path); ++i) {
+                if (lvd::path_f32(path + static_cast<uint32_t>(i) * 16 + 0x1c) == 1.0f) {
                     sw(pv + 0xd4, static_cast<uint32_t>(i));
                     break;
                 }
@@ -327,7 +327,7 @@ void kerwan_class822_update_l3(uint32_t m) {
         break;
     }
     case 1: {  // (0x00293078)
-        lq_sq(at, lvd::path(lw(pv + 0xa4)) + 0x10);
+        lvd::path_copy_row(at, lvd::path(lw(pv + 0xa4)) + 0x10);
         train_place_l3(m, at, 0.0f);
         sw(epv + 0x74, lwu(pv + 0xa4));
         swc1(epv + 0xfc, lwc1(pv + 0xc0));
@@ -337,7 +337,7 @@ void kerwan_class822_update_l3(uint32_t m) {
     }
     case 2: {  // (0x002930cc)
         const uint32_t station = lvd::path(lw(pv + 0xa8));
-        lq_sq(at, station + 0x10);
+        lvd::path_copy_row(at, station + 0x10);
         train_place_l3(m, at, first_leg_heading(station));
         sb(m + 0xbc, 3);
         sw(epv + 0x74, lwu(pv + 0xa4));
@@ -423,14 +423,14 @@ void kerwan_class822_update_l3(uint32_t m) {
         lvd::set_shape_word(box + 0x38, 0);
         {
             Vec4 at_back;
-            vec3_add(at_back, V(box + 0x30), V(back + 0x10));
+            vec3_add(at_back, V(box + 0x30), lvd::path_row(back + 0x10));
             lvd::set_shape_row(box + 0x30, at_back);
         }
         lvd::set_shape_f32(box + 0x38, fpu_add(lwc1(box + 0x38), u2f(0x402ccccdu)));
         lvd::set_shape_row(box + 0x70, Vec4{0.0f, 0.0f, 0.0f, 0.0f});
         lvd::set_shape_f32(box + 0x78, first_leg_heading(back));
         sw(cpv + 0x2c, static_cast<uint32_t>(frame_scale_i(0x2710)));
-        lq_sq(at, back + 0x10);
+        lvd::path_copy_row(at, back + 0x10);
         train_place_l3(m, at, first_leg_heading(back));
         sw(epv + 0x74, lwu(pv + 0xac));
         sw(epv + 0x60, 1);

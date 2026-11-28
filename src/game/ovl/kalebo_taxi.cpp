@@ -9,6 +9,7 @@
 // its sound stops. State 6 waits for the level's flag 0x13d4e1 and then comes back (shown). Level 16 only: `orig: L16:`,
 // level data L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class1410, the P16.5 checks).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -52,7 +53,7 @@ void kal_taxi_route_l16(uint32_t m) {
         sw(pv + 0xa4, path);
     }
     const uint32_t path = lwu(pv + 0xa4);
-    const float len = fpu_mul(vec3_distance(V(path + 0x10), V(path + 0x20)), static_cast<float>(lw(path)));
+    const float len = fpu_mul(vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20)), static_cast<float>(lvd::path_n(path)));
     const float v = fpu_mul(dt(), 20.0f), a = fpu_mul(dt2(), 5.0f);
     sw(pv + 0xb4, 0);
     sw(pv + 0xb0, 0);
@@ -129,7 +130,7 @@ void kal_class1410_update_l16(uint32_t m) {
         seek_1d(pv + 0xb0, pv + 0xb4, 1.0f, dt2(), dt2(), fpu_mul(dt(), 0.5f));
         stage_point(0xae, 0x40);
         const uint32_t path = lwu(pv + 0xa4);
-        path_point(static_cast<float>(lw(path)), path, 0, sp + 0x30, sp + 0x50, 0);
+        path_point(static_cast<float>(lvd::path_n(path)), path, 0, sp + 0x30, sp + 0x50, 0);
         if (glide()) {
             sw(pv + 0xb0, 0);
             sw(pv + 0xb4, 0);

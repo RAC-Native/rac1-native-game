@@ -4,6 +4,7 @@
 // and the bomb it fires (class 425). Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at
 // 0x1618a0 .. 0x1618fc), the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
 #include <game/ovl/ovl.h>
@@ -145,7 +146,7 @@ void bomber_tank_frame_l8(uint32_t m) {
     if (lwu(pv + 0x160) != 0) sb(lwu(pv + 0x160) + 0xa4, 0xff);
     if (lwu(pv + 0x164) != 0) sb(lwu(pv + 0x164) + 0xa4, 0xff);
     const uint32_t area = lvd::path(lw(pv + 0x154));
-    target_select(m, pv + 0xb0, 0, 0, area + 0x10, lw(area), 100.0f);
+    target_select(m, pv + 0xb0, 0, 0, area + 0x10, lvd::path_n(area), 100.0f);
     if (lw(pv + 0xf0) == 0) sw(pv + 0xf0, lwu(0x001413d0));
     // the turret's aim
     const float accel = fpu_mul(dt_sq(), u2f(0x41490fdbu));  // 4 pi
@@ -195,7 +196,7 @@ void bomber_tank_drive_l8(uint32_t m, int32_t route) {
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t goal = sp, step = sp + 0x10;
     const uint32_t pos = m + 0x10;
-    lq_sq(goal, path + 0x10 + (lwu(pv + 0x168) << 4));
+    lvd::path_copy_row(goal, path + 0x10 + (lwu(pv + 0x168) << 4));
     const float accel = fpu_mul(dt_sq(), u2f(0x4096cbe4u));  // 3 pi / 2
     yaw_seek(m + 0x48, pv + 0x158, atan2_f(fpu_sub(lwc1(goal), lwc1(pos)), fpu_sub(lwc1(goal + 4), lwc1(pos + 4))), accel,
              accel, fpu_mul(dt(), kPi));
@@ -205,7 +206,7 @@ void bomber_tank_drive_l8(uint32_t m, int32_t route) {
     sw(step + 8, 0);
     vec3_add(V(pos), V(pos), V(step));
     swc1(m + 0x18, floor_probe_v(0.5f, V(pos), 0));
-    if (vec2_distance(V(pos), V(goal)) < 0.5f) sw(pv + 0x168, static_cast<uint32_t>(ee_rem(lw(pv + 0x168) + 1, lw(path))));
+    if (vec2_distance(V(pos), V(goal)) < 0.5f) sw(pv + 0x168, static_cast<uint32_t>(ee_rem(lw(pv + 0x168) + 1, lvd::path_n(path))));
     float track_speed = fpu_div(lwc1(pv + 0x180), fpu_mul(lwc1(L8_ADDR(0x001618a0)), dt()));
     if (2.0f < track_speed) track_speed = 2.0f;
     else if (track_speed < 0.0f) track_speed = 0.0f;
@@ -502,7 +503,7 @@ void bat_class253_update_l8(uint32_t m) {
             anim_to(m, 0, 0);
         } else {
             if (lw(pv + 0x144) > 0) bomber_tank_wall_gone_l8(m);
-            lq_sq(pos, lvd::path(lw(pv + 0x150)) + 0x10);
+            lvd::path_copy_row(pos, lvd::path(lw(pv + 0x150)) + 0x10);
             sb(m + 0x20, 6);
             anim_to(m, 1, 0);
         }
@@ -554,7 +555,7 @@ void bat_class253_update_l8(uint32_t m) {
     case 0xb: {
         const uint32_t key = table_moby(lwu(pv + 0x140));
         if (!(lwc1(lwu(key + 0x78)) == 1.0f)) break;
-        lq_sq(pos, lvd::path(lw(pv + 0x14c)) + 0x10);
+        lvd::path_copy_row(pos, lvd::path(lw(pv + 0x14c)) + 0x10);
         come_in();
         break;
     }

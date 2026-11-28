@@ -2,6 +2,7 @@
 // with their emitters, and the draw callback 0x2da690 that class 1067's light panels queue. Header orxon_classes.h,
 // registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/orxon_classes.h>
 #include <game/ovl/orxon_common.h>
@@ -197,7 +198,7 @@ void orx_class1544_update_l10(uint32_t m) {
     auto points = [&](uint32_t& first) {  // the path's first point and how many (at most 32)
         const uint32_t path = lvd::path(p);
         first = path + 0x10;
-        int32_t n = lw(path);
+        int32_t n = lvd::path_n(path);
         if (!(n < 33)) n = 0x20;
         return n;
     };

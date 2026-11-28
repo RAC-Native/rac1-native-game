@@ -4,6 +4,7 @@
 // Header batalia_own.h; registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR,
 // the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
@@ -46,7 +47,7 @@ void shuttle_start_at(uint32_t pv, uint32_t path, uint32_t at, uint32_t toward) 
 // orig: L8:0x002dc0c8
 void shuttle_corners_l8(uint32_t m) {
     const uint32_t path = lvd::path(lw(lwu(m + 0x78) + 0x8c));
-    if (lw(path) != 8) return;
+    if (lvd::path_n(path) != 8) return;
     for (int32_t k = 0; k < 8; ++k) {
         const uint32_t pt = path_pt(path, k);
         mat3_transform(V(pt), V(L8_ADDR(0x001db280) + static_cast<uint32_t>(k) * 0x10), M(m + 0xc0));
@@ -64,9 +65,9 @@ void shuttle_corners_l8(uint32_t m) {
 void shuttle_to_nearest_l8(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t first = lvd::path(lw(pv + 0x80)), second = lvd::path(lw(pv + 0x84)), back = lvd::path(lw(pv + 0x88));
-    float best = vec3_distance(V(HERO_POS), V(path_pt(back, lw(back) - 1)));
-    const float d_first = vec3_distance(V(HERO_POS), V(path_pt(first, 0)));
-    const float d_second = vec3_distance(V(HERO_POS), V(path_pt(second, 0)));
+    float best = vec3_distance(V(HERO_POS), lvd::path_row(path_pt(back, lvd::path_n(back) - 1)));
+    const float d_first = vec3_distance(V(HERO_POS), lvd::path_row(path_pt(first, 0)));
+    const float d_second = vec3_distance(V(HERO_POS), lvd::path_row(path_pt(second, 0)));
     int32_t end = 0;
     if (d_first < best) {
         best = d_first;
@@ -89,10 +90,10 @@ void shuttle_to_nearest_l8(uint32_t m) {
         break;
     case 0: {
         // at the far end of the way back: it rides it back toward its start
-        const int32_t n = lw(back);
-        lq_sq(pv + 0x60, path_pt(back, n - 1));
+        const int32_t n = lvd::path_n(back);
+        lvd::path_copy_row(pv + 0x60, path_pt(back, n - 1));
         const uint32_t prev = path_pt(back, n - 2);
-        swc1(pv + 0x78, atan2_f(fpu_sub(lwc1(prev), lwc1(pv + 0x60)), fpu_sub(lwc1(prev + 4), lwc1(pv + 0x64))));
+        swc1(pv + 0x78, atan2_f(fpu_sub(lvd::path_f32(prev), lwc1(pv + 0x60)), fpu_sub(lvd::path_f32(prev + 4), lwc1(pv + 0x64))));
         const uint32_t row = 0x0014c050 + (lwu(0x0015ed84) << 4);
         const bool first_cp = lbu(row + lwu(pv + 0x94)) == 0xff, second_cp = lbu(row + lwu(pv + 0x98)) == 0xff;
         swc1(pv + 0xe4, 1.0f);
@@ -124,7 +125,7 @@ bool shuttle_ride_l8(uint32_t m) {
     const uint32_t path = lwu(pv + 0x120);
     seek_1d(pv + 0xe4, pv + 0xe8, lwc1(pv + 0x104), accel, accel, fpu_mul(dt(), u2f(0x3da3d70au)));  // (0.08)
     swc1(pv + 0x110, angle_add(lwc1(pv + 0x110), fpu_mul(lwc1(pv + 0xe8), 50.0f)));
-    path_point(fpu_mul(lwc1(pv + 0xe4), static_cast<float>(lw(path) - 1)), path, 0, pv + 0x60, pv + 0x70, 0);
+    path_point(fpu_mul(lwc1(pv + 0xe4), static_cast<float>(lvd::path_n(path) - 1)), path, 0, pv + 0x60, pv + 0x70, 0);
     sw(pv + 0x74, 0);
     if (abs_f(fpu_sub(lwc1(pv + 0xe4), lwc1(pv + 0x104))) < u2f(0x3e4ccccdu)) {  // (0.2)
         const float turn = fpu_mul(dt_sq(), u2f(0x40060a92u));                   // (2.0944: 2 pi / 3)

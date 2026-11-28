@@ -15,6 +15,7 @@
 #include <game/ovl/variants_l4.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 
 namespace rac1 {
@@ -263,8 +264,8 @@ void jet_update_base_l1(uint32_t m) {
         const int32_t pn = lw(s2 + 0x14);
         if (pn != -1) {
             const uint32_t path = lvd::path(pn);
-            const float d = vec3_distance(V(path + 0x10), V(path + (static_cast<uint32_t>(lw(path)) << 4)));
-            if (d < u2f(0x3f000000u)) lvd::set_path_count(path, static_cast<uint32_t>(lw(path) - 1));
+            const float d = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + (static_cast<uint32_t>(lvd::path_n(path)) << 4)));
+            if (d < u2f(0x3f000000u)) lvd::set_path_count(path, static_cast<uint32_t>(lvd::path_n(path) - 1));
         } else {
             debug_printf_stub();
         }
@@ -296,16 +297,16 @@ void jet_update_base_l1(uint32_t m) {
                 sw(s2, static_cast<uint32_t>(a0));
                 if (static_cast<int8_t>(lbu(s2 + 4)) < 0) {
                     if (a0 == 0) sw(s2, 0);
-                } else if (a0 == lw(lwu(s2 + 0x10)) - 1) {
+                } else if (a0 == lvd::path_n(lwu(s2 + 0x10)) - 1) {
                     sw(s2, 0);
                 }
                 a1 = lw(s2);
             }
             const uint32_t v0 = lwu(s2 + 0x10);
-            const float d = vec3_distance(V(pos), V(v0 + (static_cast<uint32_t>(a1) << 4) + 0x10));
+            const float d = vec3_distance(V(pos), lvd::path_row(v0 + (static_cast<uint32_t>(a1) << 4) + 0x10));
             swc1(s2 + 0xc, d);
             const uint32_t v1 = lwu(s2 + 0x10) + (lwu(s2) << 4);
-            const float f1 = lwc1(v1 + 0x14), f0 = lwc1(v1 + 0x10);
+            const float f1 = lvd::path_f32(v1 + 0x14), f0 = lvd::path_f32(v1 + 0x10);
             const float f12 = f0 - lwc1(m + 0x10), f13 = f1 - lwc1(m + 0x14);
             swc1(s2 + 0x18, atan2_f(f12, f13));
             sb(s2 + 5, 2);
@@ -314,12 +315,12 @@ void jet_update_base_l1(uint32_t m) {
         }
         {
             const uint32_t s0 = pv + 0xa0;
-            lq_sq(pv + 0xe0, lwu(s2 + 0x10) + (lwu(s2) << 4) + 0x10);
+            lvd::path_copy_row(pv + 0xe0, lwu(s2 + 0x10) + (lwu(s2) << 4) + 0x10);
             swc1(pv + 0xf0, u2f(0x3f800000u));
             path_spline_tangent_l1(s0, s2, 0, lwc1(pv + 0xf4), lwc1(pv + 0xf8));
             const uint32_t v1 = lwu(s2) << 4, a1b = lwu(s2 + 0x10);
-            lq_sq(pv + 0xb0, v1 + a1b + 0x10);
-            lq_sq(pv + 0xc0, v1 + a1b + 0x10);
+            lvd::path_copy_row(pv + 0xb0, v1 + a1b + 0x10);
+            lvd::path_copy_row(pv + 0xc0, v1 + a1b + 0x10);
             sw(m + 0x40, 0);
             const float len = vec2_length(V(s0));
             const float pitch = atan2_f(len, lwc1(pv + 0xa8));
@@ -417,7 +418,7 @@ void jet_update_base_l1(uint32_t m) {
         path_spline_tangent_l1(s1, s2, 1, lwc1(pv + 0xf4), lwc1(pv + 0xf8));
         lq_sq(pv + 0xb0, pv + 0xc0);
         const int32_t nx = path_index_wrap_l1(s2, s0 + 1);
-        lq_sq(pv + 0xc0, lwu(s2 + 0x10) + (static_cast<uint32_t>(nx) << 4) + 0x10);
+        lvd::path_copy_row(pv + 0xc0, lwu(s2 + 0x10) + (static_cast<uint32_t>(nx) << 4) + 0x10);
     }
     const uint32_t s0 = pv + 0xd0, s7 = pv + 0xb0, s6 = pv + 0xc0, s5 = pv + 0x90;
     const float sinv = sin_vu(lwc1(pv + 0x12c));

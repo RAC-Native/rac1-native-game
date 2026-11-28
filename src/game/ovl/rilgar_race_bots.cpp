@@ -5,6 +5,7 @@
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/metal.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/ovl_common.h>
@@ -116,7 +117,7 @@ void ril_class133_update_l5(uint32_t m) {
         sb(m + 0x30, 0x40);
         if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, 0);
         const int32_t idx = lw(pv + 0xb0);
-        if (idx == -1 || lw(lvd::path(idx)) == 0) {
+        if (idx == -1 || lvd::path_n(lvd::path(idx)) == 0) {
             moby_retire(m);
             break;
         }
@@ -130,7 +131,7 @@ void ril_class133_update_l5(uint32_t m) {
     case 1: {  // (0x002dad88) walks
         const uint32_t point = lvd::path(lw(pv + 0xb0)) + 0x10 + (lwu(pv + 0xb4) << 4);
         const float turn = fpu_mul(dt2(), u2f(0x3f860a92u));  // (60 degrees)
-        yaw_seek(m + 0x48, pv + 0xbc, atan2_f(fpu_sub(lwc1(point), lwc1(m + 0x10)), fpu_sub(lwc1(point + 4), lwc1(m + 0x14))), turn, turn,
+        yaw_seek(m + 0x48, pv + 0xbc, atan2_f(fpu_sub(lvd::path_f32(point), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(point + 4), lwc1(m + 0x14))), turn, turn,
                  fpu_mul(dt(), u2f(0x40490fdbu)));
         const uint32_t sp = ee_stack_alloc(0x60);
         swc1(sp, cos_vu(lwc1(m + 0x48)));
@@ -139,9 +140,9 @@ void ril_class133_update_l5(uint32_t m) {
         walker_record_step(1.0f, m, pv + 0x60, sp, pv + 0x40);
         ee_stack_free(0x60);
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0xb8))) != 0 ||
-            vec2_distance(V(m + 0x10), V(lvd::path(lw(pv + 0xb0)) + 0x10 + (lwu(pv + 0xb4) << 4))) < 1.0f) {
-            const int32_t ahead = rand_mod(lw(lvd::path(lw(pv + 0xb0))));
-            sw(pv + 0xb4, static_cast<uint32_t>(ee_rem(lw(pv + 0xb4) + ahead, lw(lvd::path(lw(pv + 0xb0))))));
+            vec2_distance(V(m + 0x10), lvd::path_row(lvd::path(lw(pv + 0xb0)) + 0x10 + (lwu(pv + 0xb4) << 4))) < 1.0f) {
+            const int32_t ahead = rand_mod(lvd::path_n(lvd::path(lw(pv + 0xb0))));
+            sw(pv + 0xb4, static_cast<uint32_t>(ee_rem(lw(pv + 0xb4) + ahead, lvd::path_n(lvd::path(lw(pv + 0xb0))))));
             sw(pv + 0xb8, static_cast<uint32_t>(frame_scale_i(0x258)));
         }
         ril_2db018_l5(m);

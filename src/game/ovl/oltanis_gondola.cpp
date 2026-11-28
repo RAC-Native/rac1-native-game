@@ -58,7 +58,7 @@ void gondola_init(uint32_t m) {
         return;
     }
     const uint32_t main_path = lvd::path(lw(pv + 0xa0));
-    if (lw(main_path) == 0 || lw(pv + 0x114) == -1 || lw(lvd::path(lw(pv + 0x114))) != 0xb) {
+    if (lvd::path_n(main_path) == 0 || lw(pv + 0x114) == -1 || lvd::path_n(lvd::path(lw(pv + 0x114))) != 0xb) {
         moby_retire(m);
         return;
     }
@@ -127,7 +127,7 @@ void gondola_hold(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const Vec4 goal = V(end_angles(m, pv));
     const uint32_t path = ride_path(m, pv);
-    const Vec4 at = 0.0f < lwc1(pv + 0xac) ? V(path + (static_cast<uint32_t>(lw(path)) << 4)) : V(path + 0x10);
+    const Vec4 at = 0.0f < lwc1(pv + 0xac) ? lvd::path_row(path + (static_cast<uint32_t>(lvd::path_n(path)) << 4)) : lvd::path_row(path + 0x10);
     spring_to(m + 0x10, pv + 0xc0, at.x, u2f(0x3b449ba6u), u2f(0x3e4ccccdu), 0.0f);
     spring_to(m + 0x14, pv + 0xc4, at.y, u2f(0x3b449ba6u), u2f(0x3e4ccccdu), 0.0f);
     spring_to(m + 0x18, pv + 0xc8, at.z, u2f(0x3b449ba6u), u2f(0x3e4ccccdu), 0.0f);
@@ -201,7 +201,7 @@ void olt_class685_update_l14(uint32_t m) {
         sb(m + 0xbc, 0);
         sb(m + 0x20, 1);
         gondola_init(m);
-        V(m + 0x10) = V(lvd::path(lw(pv + 0xa0)) + 0x10);
+        V(m + 0x10) = lvd::path_row(lvd::path(lw(pv + 0xa0)) + 0x10);
         V(m + 0x40) = V(pv + 0xd0);
         const int16_t uid = lh(m + 0xb2);
         if (lbu(L14_ADDR(0x001bb930) + static_cast<uint32_t>(static_cast<int32_t>(uid)) + 0x454u) != 0) {

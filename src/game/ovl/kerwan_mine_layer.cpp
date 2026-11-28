@@ -9,6 +9,7 @@
 // +0x15c the alert's time, +0x160 the joint it scales.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/doomlet.h>
 #include <game/ovl/enemy_749.h>
@@ -171,7 +172,7 @@ void kerwan_class578_update_l3(uint32_t m) {
         if (lbu(m + 0x53) != set) moby_anim_set(m, set, 0, frames);
     };
     auto path = [&] { return lwu(fol + 0x10); };
-    auto step = [&] { return ee_rem(lw(fol) + lw(path()) + static_cast<int8_t>(lbu(fol + 4)), lw(path())); };
+    auto step = [&] { return ee_rem(lw(fol) + lvd::path_n(path()) + static_cast<int8_t>(lbu(fol + 4)), lvd::path_n(path())); };
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x002c9f8c)
         walker_record_init_l1(pv + 0xd0);
@@ -189,7 +190,7 @@ void kerwan_class578_update_l3(uint32_t m) {
         sb(pv + 0x29, 0);
         const uint32_t p = lvd::path(lw(pv + 0x134));
         sw(pv + 0x130, p);
-        lq_sq(m + 0x10, p + 0x10);
+        lvd::path_copy_row(m + 0x10, p + 0x10);
         sw(pv + 0x120, 1);
         sb(m + 0x20, 1);
         swc1(m + 0x2c, fpu_mul(lwc1(m + 0x2c), lwc1(L3_ADDR(0x00161920))));
@@ -216,7 +217,7 @@ void kerwan_class578_update_l3(uint32_t m) {
         doomlet_259028(m, pv + 0xd0, path() + goal_off, pv + 0x40);
         swc1(m + 0x58, lwc1(L3_ADDR(0x0016191c)));
         timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x156)));
-        if (vec3_distance(V(m + 0x10), V(path() + goal_off)) < 1.0f) {
+        if (vec3_distance(V(m + 0x10), lvd::path_row(path() + goal_off)) < 1.0f) {
             bool advance = true;
             if (lh(pv + 0x156) == 0) {
                 if (25.0f < vec2_distance(V(m + 0x10), V(T))) {
@@ -225,8 +226,8 @@ void kerwan_class578_update_l3(uint32_t m) {
                     advance = false;
                 } else {
                     const uint32_t next = path() + (static_cast<uint32_t>(step()) << 4) + 0x10;
-                    const float from_target = vec2_distance(V(T), V(next));
-                    if (from_target < vec2_distance(V(m + 0x10), V(next))) {  // the target is ahead: turn back
+                    const float from_target = vec2_distance(V(T), lvd::path_row(next));
+                    if (from_target < vec2_distance(V(m + 0x10), lvd::path_row(next))) {  // the target is ahead: turn back
                         sb(fol + 4, static_cast<uint32_t>(-static_cast<int8_t>(lbu(fol + 4))));
                         sh(pv + 0x156, static_cast<uint32_t>(frame_scale_i(0x78)));
                     }

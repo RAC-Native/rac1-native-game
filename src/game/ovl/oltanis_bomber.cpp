@@ -4,6 +4,7 @@
 // it crosses to the other station along +0xdc when its target comes near (7) and flies back out when the target has
 // left (3). Shot down, it sheds both wings (class 81) and explodes (9).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
@@ -118,7 +119,7 @@ void class31_target_update(uint32_t m) {
     if (st == 0 || st == 9) return;
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t zone_path = lvd::path(lw(pv + 0xd4));
-    target_select(m, pv + 0x70, 0, 0, zone_path + 0x10u, lw(zone_path), 255.0f);
+    target_select(m, pv + 0x70, 0, 0, zone_path + 0x10u, lvd::path_n(zone_path), 255.0f);
     if (lwu(pv + 0xb0) == 0) {
         sw(pv + 0xb0, lwu(0x001413d0u));
     }
@@ -128,11 +129,11 @@ void class31_target_update(uint32_t m) {
 void class31_paths_measure(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     auto measure = [](uint32_t path) {
-        const int32_t n = lw(path) - 1;
+        const int32_t n = lvd::path_n(path) - 1;
         for (int32_t i = 0; i < n; ++i) {
             const uint32_t p0 = path + 0x10u + (static_cast<uint32_t>(i) << 4);
             const uint32_t p1 = path + 0x20u + (static_cast<uint32_t>(i) << 4);
-            lvd::set_path_f32(path + 0x1cu + (static_cast<uint32_t>(i) << 4), vec3_distance(V(p0), V(p1)));
+            lvd::set_path_f32(path + 0x1cu + (static_cast<uint32_t>(i) << 4), vec3_distance(lvd::path_row(p0), lvd::path_row(p1)));
         }
     };
     measure(lvd::path(lw(pv + 0xd0)));
@@ -228,10 +229,10 @@ void class31_prepare_retreat(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t pidx = (lw(pv + 0x10c) != 0) ? lw(pv + 0x150) : lw(pv + 0xd0);
     const uint32_t path = lvd::path(pidx);
-    const int32_t last_seg = lw(path) - 2;
+    const int32_t last_seg = lvd::path_n(path) - 2;
     sw(pv + 0xe8, static_cast<uint32_t>(last_seg));
     sw(pv + 0xe4, 0);
-    swc1(pv + 0xec, lwc1(path + 0x1cu + (static_cast<uint32_t>(last_seg) << 4)));
+    swc1(pv + 0xec, lvd::path_f32(path + 0x1cu + (static_cast<uint32_t>(last_seg) << 4)));
     vec_clear(V(pv + 0xf0));
 }
 
@@ -257,9 +258,9 @@ void class31_enter_approach(uint32_t m) {
 
     const int32_t pidx = (lw(pv + 0x10c) != 0) ? lw(pv + 0x150) : lw(pv + 0xd0);
     const uint32_t path = lvd::path(pidx);
-    V(m + 0x10) = V(path + 0x10u);
+    V(m + 0x10) = lvd::path_row(path + 0x10u);
     Vec4 diff{};
-    vec3_sub(diff, V(path + 0x20u), V(m + 0x10));
+    vec3_sub(diff, lvd::path_row(path + 0x20u), V(m + 0x10));
     swc1(m + 0x48, atan2_f(diff.x, diff.y));
     sw(pv + 0xe4, 0);
     vec_clear(V(pv + 0xf0));
@@ -405,7 +406,7 @@ void olt_class31_update_l14(uint32_t m) {
     // jump table L14:0x001fbf80 (10 entries)
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x002b4834) init
-        auto bad_path = [&](int32_t idx) { return idx == -1 || lw(lvd::path(idx)) == 0; };
+        auto bad_path = [&](int32_t idx) { return idx == -1 || lvd::path_n(lvd::path(idx)) == 0; };
         if (bad_path(lw(pv + 0xd0)) || bad_path(lw(pv + 0xd4)) ||
             bad_path(lw(pv + 0xd8)) || bad_path(lw(pv + 0x150))) {
             debug_printf_stub();
@@ -413,9 +414,9 @@ void olt_class31_update_l14(uint32_t m) {
             return;
         }
         const uint32_t entry_path = lvd::path(lw(pv + 0xd0));
-        V(m + 0x10) = V(entry_path + 0x10u);
+        V(m + 0x10) = lvd::path_row(entry_path + 0x10u);
         Vec4 diff{};
-        vec3_sub(diff, V(entry_path + 0x20u), V(m + 0x10));
+        vec3_sub(diff, lvd::path_row(entry_path + 0x20u), V(m + 0x10));
         swc1(m + 0x48, atan2_f(diff.x, diff.y));
         sw(pv + 0x164, 0);
         sw(pv + 0x168, 0);
@@ -452,10 +453,10 @@ void olt_class31_update_l14(uint32_t m) {
             lwc1(L14_ADDR(0x00161580)), lwc1(L14_ADDR(0x00161584)), lwc1(L14_ADDR(0x00161588)));
         if (done == 0) break;
 
-        V(pv + 0x180) = V(path + (static_cast<uint32_t>(lw(path)) << 4));
+        V(pv + 0x180) = lvd::path_row(path + (static_cast<uint32_t>(lvd::path_n(path)) << 4));
         const uint32_t cross_path = lvd::path(lw(pv + 0xdc));
-        const Vec4 p_first = V(cross_path + 0x10u);
-        const Vec4 p_last = V(cross_path + (static_cast<uint32_t>(lw(cross_path)) << 4));
+        const Vec4 p_first = lvd::path_row(cross_path + 0x10u);
+        const Vec4 p_last = lvd::path_row(cross_path + (static_cast<uint32_t>(lvd::path_n(cross_path)) << 4));
         Vec4 diff{};
         if (lw(pv + 0x10c) == 0) {
             vec3_sub(diff, p_last, p_first);
@@ -502,9 +503,9 @@ void olt_class31_update_l14(uint32_t m) {
                 sw(pv + 0xe8, 0);
             } else {
                 const uint32_t cross_path = lvd::path(lw(pv + 0xdc));
-                const int32_t last_seg = lw(cross_path) - 2;
+                const int32_t last_seg = lvd::path_n(cross_path) - 2;
                 sw(pv + 0xe8, static_cast<uint32_t>(last_seg));
-                swc1(pv + 0xec, lwc1(cross_path + 0x1cu + (static_cast<uint32_t>(last_seg) << 4)));
+                swc1(pv + 0xec, lvd::path_f32(cross_path + 0x1cu + (static_cast<uint32_t>(last_seg) << 4)));
             }
             sb(m + 0x20, 7);
             sw(pv + 0xe4, 0);
@@ -527,8 +528,8 @@ void olt_class31_update_l14(uint32_t m) {
     case 5: {  // (0x002b4eac) aiming turret at next bomb drop point
         const uint32_t drop_path = lvd::path(lw(pv + 0xd8));
         const uint32_t pt = drop_path + (static_cast<uint32_t>(lh(pv + 0x100)) << 4);
-        const float aim_yaw = angle_sub(atan2_f(fpu_sub(lwc1(pt + 0x10), lwc1(m + 0x10)),
-                                                fpu_sub(lwc1(pt + 0x14), lwc1(m + 0x14))),
+        const float aim_yaw = angle_sub(atan2_f(fpu_sub(lvd::path_f32(pt + 0x10), lwc1(m + 0x10)),
+                                                fpu_sub(lvd::path_f32(pt + 0x14), lwc1(m + 0x14))),
                                         lwc1(m + 0x48));
         const float denom = int_to_float(frame_scale_i(lw(L14_ADDR(0x0016155c))));
         const float frac = fpu_div(static_cast<float>(lh(pv + 0x102)), denom);
@@ -559,12 +560,12 @@ void olt_class31_update_l14(uint32_t m) {
         const int16_t idx = lh(pv + 0x100);
         const uint32_t pt = drop_path + 0x10u + (static_cast<uint32_t>(idx) << 4);
         Vec4 vel{};
-        vec3_sub(vel, V(pt), muzzle);
+        vec3_sub(vel, lvd::path_row(pt), muzzle);
         vel.z = 0.0f;
         vec3_scale(vel, vel, fpu_div(1.0f, flight));
 
         const float grav = fpu_mul(lwc1(L14_ADDR(0x00161568)), lwc1(0x0015ed70u));
-        const float drop_z = lwc1(drop_path + (static_cast<uint32_t>(lh(pv + 0x100)) << 4) + 0x18u);
+        const float drop_z = lvd::path_f32(drop_path + (static_cast<uint32_t>(lh(pv + 0x100)) << 4) + 0x18u);
         const float vz = fpu_div(-fpu_add(fpu_sub(muzzle.z, drop_z),
                                           fpu_mul(fpu_mul(-grav, fpu_mul(flight, flight)), 0.5f)),
                                  flight);
@@ -576,7 +577,7 @@ void olt_class31_update_l14(uint32_t m) {
 
         const int16_t next_idx = static_cast<int16_t>(lh(pv + 0x100) + 1);
         sh(pv + 0x100, static_cast<uint16_t>(next_idx));
-        if (next_idx < lw(lvd::path(lw(pv + 0xd8)))) {
+        if (next_idx < lvd::path_n(lvd::path(lw(pv + 0xd8)))) {
             sh(pv + 0x102, static_cast<uint16_t>(frame_scale_i(lw(L14_ADDR(0x0016155c)))));
             sb(m + 0x20, 5);
         } else {
@@ -600,11 +601,11 @@ void olt_class31_update_l14(uint32_t m) {
         const uint32_t cp = lvd::path(lw(pv + 0xdc));
         Vec4 p_from{}, p_to{};
         if (lw(pv + 0x10c) == 0) {
-            p_from = V(cp + 0x10u);
-            p_to = V(cp + (static_cast<uint32_t>(lw(cp)) << 4));
+            p_from = lvd::path_row(cp + 0x10u);
+            p_to = lvd::path_row(cp + (static_cast<uint32_t>(lvd::path_n(cp)) << 4));
         } else {
-            p_from = V(cp + (static_cast<uint32_t>(lw(cp)) << 4));
-            p_to = V(cp + 0x10u);
+            p_from = lvd::path_row(cp + (static_cast<uint32_t>(lvd::path_n(cp)) << 4));
+            p_to = lvd::path_row(cp + 0x10u);
         }
         swc1(pv + 0x170, lwc1(L14_ADDR(0x0016158c)));
         swc1(pv + 0x174, lwc1(L14_ADDR(0x00161578)));

@@ -5,6 +5,7 @@
 // critters. Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (its speed
 // 0x161c50, the camera's position 0x1675c0), the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
 #include <game/ovl/devastator.h>
@@ -33,7 +34,7 @@ uint32_t path_pt(uint32_t path, int32_t i) { return path + 0x10 + (static_cast<u
 int32_t next_point(uint32_t rec) {
     const uint32_t path = lwu(rec + 0x10);
     const uint32_t dir = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(rec + 4))));
-    return ee_rem(static_cast<int32_t>(lwu(rec) + lwu(path) + dir), lw(path));
+    return ee_rem(static_cast<int32_t>(lwu(rec) + lvd::path_u32(path) + dir), lvd::path_n(path));
 }
 
 // the animation set `set` started over `frames` frames, unless it plays
@@ -123,7 +124,7 @@ void bat_class452_update_l8(uint32_t m) {
     case 0: {  // (0x002e2fc0) set up
         const uint32_t run = lvd::path(lw(pv + 0xe4));
         sw(pv + 0xe0, run);
-        lq_sq(m + 0x10, run + 0x10);
+        lvd::path_copy_row(m + 0x10, run + 0x10);
         sw(pv + 0xd0, 1);
         if (lw(pv + 0x114) >= 0) {
             sw(pv + 0x100, 1);
@@ -138,7 +139,7 @@ void bat_class452_update_l8(uint32_t m) {
         break;
     }
     case 1:  // (0x002e3060) waiting for Ratchet
-        lq_sq(goal, lvd::path(lw(pv + 0x220)) + 0x10);
+        lvd::path_copy_row(goal, lvd::path(lw(pv + 0x220)) + 0x10);
         if (vec3_distance(V(HERO_POS), V(goal)) < 24.0f) {
             bolt_thief_gather_l8(m);
             sb(m + 0x20, 5);
@@ -149,8 +150,8 @@ void bat_class452_update_l8(uint32_t m) {
         const int32_t next = next_point(pv + 0xd0);
         const uint32_t p = path_pt(lwu(pv + 0xe0), next);
         turn_to(m, pv, p);
-        lq_sq(goal, p);
-        if (lwc1(p + 0xc) == 0.0f) {
+        lvd::path_copy_row(goal, p);
+        if (lvd::path_f32(p + 0xc) == 0.0f) {
             sb(m + 0x20, 3);
             anim_to(m, 2, 6);
             break;
@@ -197,7 +198,7 @@ void bat_class452_update_l8(uint32_t m) {
         const uint32_t rec = pv + 0xd0;
         const int32_t next = next_point(rec);
         turn_to(m, pv, path_pt(lwu(rec + 0x10), next));
-        lq_sq(goal, path_pt(lwu(rec + 0x10), next));
+        lvd::path_copy_row(goal, path_pt(lwu(rec + 0x10), next));
         bool any = false;
         for (int32_t i = 0; i < kCritters; ++i) {
             const uint32_t slot = pv + 0x158 + static_cast<uint32_t>(i) * 4;
@@ -211,7 +212,7 @@ void bat_class452_update_l8(uint32_t m) {
             }
         }
         if (!any) anim_to(m, 3, frame_scale_i(0x14));
-        if (lwu(lwu(rec + 0x10)) - 1u == static_cast<uint32_t>(next)) {
+        if (lvd::path_u32(lwu(rec + 0x10)) - 1u == static_cast<uint32_t>(next)) {
             if (lw(pv + 0x114) < 0) {
                 moby_retire(m);
                 gone = true;
@@ -227,7 +228,7 @@ void bat_class452_update_l8(uint32_t m) {
         const uint32_t rec = pv + 0x100;
         const int32_t next = next_point(rec);
         turn_to(m, pv, path_pt(lwu(rec + 0x10), next));
-        lq_sq(goal, path_pt(lwu(rec + 0x10), next));
+        lvd::path_copy_row(goal, path_pt(lwu(rec + 0x10), next));
         if (step_to(m, goal, step)) sw(rec, static_cast<uint32_t>(next));
         if (19.0f < vec3_distance(V(HERO_POS), V(m + 0x10))) sb(m + 0x20, 7);
         break;
@@ -240,7 +241,7 @@ void bat_class452_update_l8(uint32_t m) {
         const uint32_t rec = pv + 0x100;
         sb(m + 0x20, 6);
         const int32_t next = next_point(rec);
-        if (vec3_distance(V(HERO_POS), V(path_pt(lwu(rec + 0x10), next))) < dist)
+        if (vec3_distance(V(HERO_POS), lvd::path_row(path_pt(lwu(rec + 0x10), next))) < dist)
             sb(rec + 4, static_cast<uint32_t>(-static_cast<int32_t>(static_cast<int8_t>(lbu(rec + 4)))));
         break;
     }

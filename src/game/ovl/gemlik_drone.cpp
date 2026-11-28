@@ -11,6 +11,7 @@
 // States (the table L13:0x1f4630): 0 set up, 1 / 3 nothing, 2 watch (turns to the target), 4 fire (its +0xbc the step
 // below, the table L13:0x1f4660), 5 wait to see the target, 6 fly to the box, 7 flinch, 8 explode.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gemlik_mobys.h>
 #include <game/ovl/gemlik_own.h>
@@ -151,7 +152,7 @@ void gml_2c2d30_l13(uint32_t m) {
     swc1(pv + 0xd8, lbu(m + 0x20) == 4 ? 50.0f : 40.0f);
     {
         const uint32_t path = lvd::path(lw(pv + 0xd0));
-        if (target_select(m, pv + 0x70, 0, 0, path + 0x10, lw(path), lwc1(pv + 0xd8)) != 2) {
+        if (target_select(m, pv + 0x70, 0, 0, path + 0x10, lvd::path_n(path), lwc1(pv + 0xd8)) != 2) {
             if (lwc1(pv + 0xd8) < vec2_distance(V(m + 0x10), V(pv + 0x70)))
                 sw(pv + 0xb4, 2);
             else if (8.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x78))))

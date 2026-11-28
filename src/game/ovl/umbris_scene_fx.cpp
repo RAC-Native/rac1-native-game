@@ -4,6 +4,7 @@
 // are Umbris's (`orig: L7:`); Umbris-only data is L7_ADDR, the base ELF's are bare (the ammo counts 0x13d428, the hero
 // 0x13f3d0), the paths the level-data facade's.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
@@ -43,19 +44,19 @@ void umb_class1142_update_l7(uint32_t m) {
         }
         sw(pv + 0x20, 0);
         uint32_t path = lvd::path(lw(pv + 0x4));
-        if (lw(path) > 0) {
-            for (int32_t i = 0; i < lw(path); ++i) {
+        if (lvd::path_n(path) > 0) {
+            for (int32_t i = 0; i < lvd::path_n(path); ++i) {
                 path = lvd::path(lw(pv + 0x4));
-                const int32_t n = lw(path);
+                const int32_t n = lvd::path_n(path);
                 const int32_t next = ee_rem(i + 1, n);
                 const uint32_t p0 = path + static_cast<uint32_t>(i << 4) + 0x10;
                 const uint32_t p1 = path + static_cast<uint32_t>(next << 4) + 0x10;
-                const float seg_len = vec3_distance(V(p0), V(p1));
+                const float seg_len = vec3_distance(lvd::path_row(p0), lvd::path_row(p1));
                 path = lvd::path(lw(pv + 0x4));
                 lvd::set_path_f32(path + static_cast<uint32_t>(i << 4) + 0x1c, seg_len);
                 path = lvd::path(lw(pv + 0x4));
                 const float cur = lwc1(pv + 0x20);
-                swc1(pv + 0x20, fpu_add(cur, lwc1(path + static_cast<uint32_t>(i << 4) + 0x1c)));
+                swc1(pv + 0x20, fpu_add(cur, lvd::path_f32(path + static_cast<uint32_t>(i << 4) + 0x1c)));
             }
         }
         sb(m + 0x20, 1);

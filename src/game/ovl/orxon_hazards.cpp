@@ -5,6 +5,7 @@
 // orxon_mobys.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/orxon_common.h>
@@ -348,7 +349,7 @@ void orx_class947_update_l10(uint32_t m) {
     case 1: {
         const uint32_t frame = ee_stack_alloc(0x80);
         const uint32_t at = frame, index = frame + 0x10, frac = frame + 0x14;
-        const float leg = vec3_distance(V(path + 0x10), V(path + 0x20));
+        const float leg = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20));
         const float dist = fpu_add(lwc1(pv + 4), fpu_mul(dt(), 5.0f));
         swc1(pv + 4, dist);
         path_point_even(path, index, frac, at, dist, leg);
@@ -372,7 +373,7 @@ void orx_class947_update_l10(uint32_t m) {
                 sw(pv + 0x10, static_cast<uint32_t>(slot));
                 if (slot != -1) lq_sq(SOUND_SLOTS + static_cast<uint32_t>(slot) * 0x70 + 0x90, at);
             }
-            if (lw(index) == lw(path) - 1) {
+            if (lw(index) == lvd::path_n(path) - 1) {
                 sb(m + 0x20, 0);
                 sw(pv + 8, static_cast<uint32_t>(frame_scale_i(0x78)));
             }

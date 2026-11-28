@@ -4,6 +4,7 @@
 // registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the class's tuning at
 // 0x161eb0 .. 0x161eec), the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/blarg_own.h>
 #include <game/ovl/ee_regs.h>
@@ -122,7 +123,7 @@ void creature_frame_l6(uint32_t m) {
         sw(pv + 0x1a0, 0);
     }
     const uint32_t outline = lvd::path(lw(pv + 0x1b0));
-    if (target_select(m, pv + 0x120, 0, 0, outline + 0x10, lw(outline), lwc1(pv + 0x1a0)) != 2) {
+    if (target_select(m, pv + 0x120, 0, 0, outline + 0x10, lvd::path_n(outline), lwc1(pv + 0x1a0)) != 2) {
         if (lwc1(pv + 0x1a0) < vec2_distance(V(pv + 0x170), V(pv + 0x120)))
             sw(pv + 0x164, 2);
         else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x128))))
@@ -436,7 +437,7 @@ void blg_class1048_update_l6(uint32_t m) {
     case 14:
         if ((enemy_physics(m, pv + 0x70) & 0x41) != 0) {
             const uint32_t outline = lvd::path(lw(pv + 0x1b0));
-            if (point_in_polygon(pos, outline + 0x10, lw(outline)) == 0) {
+            if (point_in_polygon(pos, outline + 0x10, lvd::path_n(outline)) == 0) {
                 moby_retire(m);
                 break;
             }

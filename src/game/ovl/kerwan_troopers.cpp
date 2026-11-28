@@ -16,6 +16,7 @@
 // to.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/doomlet.h>
@@ -266,7 +267,7 @@ void trooper_pick_point_l3(uint32_t m) {
     for (;;) {
         const int32_t i = lw(fol);
         if (i != nearest) {
-            lq_sq(point, lwu(fol + 0x10) + 0x10 + (static_cast<uint32_t>(i) << 4));
+            lvd::path_copy_row(point, lwu(fol + 0x10) + 0x10 + (static_cast<uint32_t>(i) << 4));
             const float turn = angle_dist(heading_to(m, lwc1(point), lwc1(point + 4)), heading_to(m, lwc1(target), lwc1(target + 4)));
             const float d = vec3_distance(V(target), V(point));
             bool take;
@@ -280,7 +281,7 @@ void trooper_pick_point_l3(uint32_t m) {
             }
         }
         const uint32_t path = lwu(fol + 0x10);
-        const int32_t next = ee_rem(i + lw(path) + static_cast<int8_t>(lbu(fol + 4)), lw(path));
+        const int32_t next = ee_rem(i + lvd::path_n(path) + static_cast<int8_t>(lbu(fol + 4)), lvd::path_n(path));
         sw(fol, static_cast<uint32_t>(next));
         if (next == 0) break;
     }
@@ -411,7 +412,7 @@ void kerwan_class574_update_l3(uint32_t m) {
     };
     auto to_path_walk = [&] {  // walk to the next point of its path (state 7) when there is one; false at its end
         const int32_t i = lw(pv + 0x120);
-        if (!(i < lw(lwu(pv + 0x130)) - 1)) return false;
+        if (!(i < lvd::path_n(lwu(pv + 0x130)) - 1)) return false;
         sw(pv + 0x120, static_cast<uint32_t>(i + 1));
         sb(m + 0x20, 7);
         anim_to(1, frame_scale_i(10));
@@ -452,7 +453,7 @@ void kerwan_class574_update_l3(uint32_t m) {
             moby_retire(m);
             return;
         }
-        lq_sq(m + 0x10, lwu(pv + 0x130) + 0x10);
+        lvd::path_copy_row(m + 0x10, lwu(pv + 0x130) + 0x10);
         vec_clear(V(pv + 0x40));
         sw(pv + 0xe8, 0);
         sb(m + 0x20, 0xe);
@@ -491,16 +492,16 @@ void kerwan_class574_update_l3(uint32_t m) {
         const uint32_t path = lvd::path(lw(pv + 0x134));
         sw(pv + 0x120, 0);
         sw(pv + 0x130, path);
-        lq_sq(m + 0x10, path + 0x10);
+        lvd::path_copy_row(m + 0x10, path + 0x10);
         sb(m + 0x20, 1);
         sh(pv + 0x288, lhu(m + 0x32));
         sh(pv + 0x28a, lhu(L3_ADDR(0x001618f4)) & 7u);
         sw(L3_ADDR(0x001618f4), lwu(L3_ADDR(0x001618f4)) + 1);
         sb(pv + 0x263, 0);
         if (path != 0) {  // each leg's length in its first point's w
-            for (int32_t i = 0; i < lw(path) - 2; ++i)
+            for (int32_t i = 0; i < lvd::path_n(path) - 2; ++i)
                 lvd::set_path_f32(path + 0x1c + static_cast<uint32_t>(i) * 16,
-                     vec3_distance(V(path + 0x10 + static_cast<uint32_t>(i) * 16), V(path + 0x20 + static_cast<uint32_t>(i) * 16)));
+                     vec3_distance(lvd::path_row(path + 0x10 + static_cast<uint32_t>(i) * 16), lvd::path_row(path + 0x20 + static_cast<uint32_t>(i) * 16)));
         }
         if (lw(pv + 0x284) != -1 && lw(pv + 0x290) == -1) {
             moby_anim_set(m, 0, 0, frame_scale_i(10));
@@ -512,8 +513,8 @@ void kerwan_class574_update_l3(uint32_t m) {
         if ((lbu(m + 0x70) & 2u) != 0 && lbu(m + 0x52) != 0) moby_anim_set(m, 0, 0, frame_scale_i(10));
         if (lw(pv + 0x290) != -1) {
             const uint32_t path = lvd::path(lw(pv + 0x290));
-            lq_sq(m + 0x10, path + 0x10);
-            swc1(m + 0x48, atan2_f(fpu_sub(lwc1(path + 0x20), lwc1(path + 0x10)), fpu_sub(lwc1(path + 0x24), lwc1(path + 0x14))));
+            lvd::path_copy_row(m + 0x10, path + 0x10);
+            swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
             bool go = walker_group_busy_l3(lbu(m + 0x21)) != 0 || point_in_box(T, lw(pv + 0x29c)) != 0 || spawn_mark(m) == 0xff;
             if (!go) go = dist < lwc1(pv + 0x294) && dz() < 4.0f;
             if (!go) break;
@@ -656,7 +657,7 @@ void kerwan_class574_update_l3(uint32_t m) {
             break;
         }
         const uint32_t point = lwu(pv + 0x130) + (static_cast<uint32_t>(lw(pv + 0x120)) << 4);
-        if (trooper_turn_to_l3(m, T, atan2_f(fpu_sub(lwc1(point + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(point + 0x14), lwc1(m + 0x14)))) != 0) break;
+        if (trooper_turn_to_l3(m, T, atan2_f(fpu_sub(lvd::path_f32(point + 0x10), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(point + 0x14), lwc1(m + 0x14)))) != 0) break;
         const uint32_t goal = lwu(pv + 0x130) + 0x10 + (static_cast<uint32_t>(lw(pv + 0x120)) << 4);
         if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0xd0, goal, pv + 0x40)) & 0x14u) == 0) break;
         if (dist < lwc1(pv + 0x278) && abs_f(fpu_sub(lwc1(T + 8), lwc1(m + 0x18))) < 10.0f) move_on(true);
@@ -670,7 +671,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         if (lw(pv + 0x120) < nearest) sw(pv + 0x120, static_cast<uint32_t>(nearest));
         const uint32_t goal = lwu(pv + 0x130) + 0x10 + (static_cast<uint32_t>(lw(pv + 0x120)) << 4);
         if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0xd0, goal, pv + 0x40)) & 0x14u) == 0) break;
-        if (lw(pv + 0x120) < lw(lwu(pv + 0x130)) - 1) sw(pv + 0x120, lwu(pv + 0x120) + 1);
+        if (lw(pv + 0x120) < lvd::path_n(lwu(pv + 0x130)) - 1) sw(pv + 0x120, lwu(pv + 0x120) + 1);
         else to_idle();
         break;
     }
@@ -682,7 +683,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         if (lw(pv + 0x298) < nearest) sw(pv + 0x298, static_cast<uint32_t>(nearest));
         const uint32_t goal = path + 0x10 + (static_cast<uint32_t>(lw(pv + 0x298)) << 4);
         if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0xd0, goal, pv + 0x40)) & 0x14u) == 0) break;
-        if (lw(pv + 0x298) < lw(path) - 1) {
+        if (lw(pv + 0x298) < lvd::path_n(path) - 1) {
             sw(pv + 0x298, lwu(pv + 0x298) + 1);
             break;
         }
@@ -801,7 +802,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         anim_to(0, frame_scale_i(10));
         sh(m + 0x34, lhu(m + 0x34) & 0xefffu);
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
-        lq_sq(m + 0x10, lwu(pv + 0x130) + 0x10);
+        lvd::path_copy_row(m + 0x10, lwu(pv + 0x130) + 0x10);
         sw(m + 0x94, 0);
         break;
     case 15:  // (0x002c8fc4)
@@ -813,7 +814,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         sh(m + 0x34, (lhu(m + 0x34) & 0xffbeu) | 0x1000u);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
         swc1(pv + 0x20, int_to_float(lh(pv + 0x24)));
-        lq_sq(m + 0x10, lwu(pv + 0x130) + 0x10);
+        lvd::path_copy_row(m + 0x10, lwu(pv + 0x130) + 0x10);
         sb(m + 0x20, 1);
         break;
     default:  // 3 (0x002c9038) and beyond the table
@@ -840,7 +841,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         const int16_t cls = lh(o + 0xa6);
         if (cls == 0x335 || cls == 0x4ba) {
             const uint32_t path = lwu(pv + 0x130);
-            for (int32_t i = 0; i < lw(path); ++i) {
+            for (int32_t i = 0; i < lvd::path_n(path); ++i) {
                 const uint32_t ang = sp + 0x80;
                 sd(ang, 0);
                 sd(ang + 8, 0);

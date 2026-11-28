@@ -7,6 +7,7 @@
 // Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (its speed 0x161d34,
 // the drum's spin 0x161d38, the pause flag 0x161d40), the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
 #include <game/ovl/ovl.h>
@@ -43,7 +44,7 @@ void step_to(uint32_t m, uint32_t goal, uint32_t step) {
 int32_t next_point(uint32_t rec) {
     const uint32_t path = lwu(rec + 0x10);
     const uint32_t dir = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(rec + 4))));
-    return ee_rem(static_cast<int32_t>(lwu(rec) + lwu(path) + dir), lw(path));
+    return ee_rem(static_cast<int32_t>(lwu(rec) + lvd::path_u32(path) + dir), lvd::path_n(path));
 }
 
 // the piece of record `rec` flung off by the gunship `m`: a burst of size `burst` at it, sent off away from `from` (an EE
@@ -240,19 +241,19 @@ void bat_class463_update_l8(uint32_t m) {
         sw(pv + 0x40, lvd::path(lw(pv + 0x44)));
         sw(pv + 0x178, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(300.0f, 600.0f)))));
         sh(m + 0x34, lhu(m + 0x34) | 0x4000u);
-        lq_sq(pos, lwu(pv + 0x40) + 0x10);
+        lvd::path_copy_row(pos, lwu(pv + 0x40) + 0x10);
         gunship2_build_l8(m);
         sb(m + 0x20, 2);
         const uint32_t p1 = path_pt(lwu(pv + 0x40), 1);
-        swc1(m + 0x48, heading(lwc1(pos), lwc1(pos + 4), lwc1(p1), lwc1(p1 + 4)));
+        swc1(m + 0x48, heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p1), lvd::path_f32(p1 + 4)));
         break;
     }
     case 1: {  // (0x002e9d08) the attack run
         const int32_t next = next_point(pv);
         const uint32_t target = lwu(L8_ADDR(0x0015ffd8)) + (lwu(pv + 0x170) << 8);
         const uint32_t p = path_pt(lwu(pv + 0x10), next);
-        yaw_turn_damped(m, pv + 0x174, heading(lwc1(pos), lwc1(pos + 4), lwc1(p), lwc1(p + 4)), 0.004f, 0.3f, 0.02f);
-        lq_sq(goal, path_pt(lwu(pv + 0x10), next));
+        yaw_turn_damped(m, pv + 0x174, heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p), lvd::path_f32(p + 4)), 0.004f, 0.3f, 0.02f);
+        lvd::path_copy_row(goal, path_pt(lwu(pv + 0x10), next));
         if (vec3_distance(V(pos), V(goal)) < 0.5f) sw(pv, static_cast<uint32_t>(next));
         step_to(m, goal, step);
         gunship2_hits_l8(m);
@@ -286,16 +287,16 @@ void bat_class463_update_l8(uint32_t m) {
         const uint32_t rec = pv + 0x30;
         const uint32_t path = lwu(rec + 0x10);
         const int32_t at = lw(rec);
-        const int32_t n = lw(path);
+        const int32_t n = lvd::path_n(path);
         const int32_t next = ee_rem(at + 1, n);
         const int32_t after = ee_rem(at + 2, n);
         const uint32_t p0 = path_pt(path, at), p1 = path_pt(path, next), p2 = path_pt(path, after);
-        const float leg = heading(lwc1(p0), lwc1(p0 + 4), lwc1(p1), lwc1(p1 + 4));
-        const float next_leg = heading(lwc1(p1), lwc1(p1 + 4), lwc1(p2), lwc1(p2 + 4));
+        const float leg = heading(lvd::path_f32(p0), lvd::path_f32(p0 + 4), lvd::path_f32(p1), lvd::path_f32(p1 + 4));
+        const float next_leg = heading(lvd::path_f32(p1), lvd::path_f32(p1 + 4), lvd::path_f32(p2), lvd::path_f32(p2 + 4));
         const float turn = angle_sub(leg, next_leg);
-        const float share = fpu_div(vec3_distance(V(pos), V(p1)), vec3_distance(V(p0), V(p1)));
+        const float share = fpu_div(vec3_distance(V(pos), lvd::path_row(p1)), vec3_distance(lvd::path_row(p0), lvd::path_row(p1)));
         swc1(m + 0x48, angle_add(fpu_mul(turn, share), next_leg));
-        lq_sq(goal, path_pt(lwu(rec + 0x10), next));
+        lvd::path_copy_row(goal, path_pt(lwu(rec + 0x10), next));
         if (vec3_distance(V(pos), V(goal)) < 0.5f) sw(rec, static_cast<uint32_t>(next));
         step_to(m, goal, step);
         gunship2_pieces_follow_l8(m);
@@ -317,9 +318,9 @@ void bat_class463_update_l8(uint32_t m) {
     case 3: {  // (0x002ea260) back to the attack run
         sb(m + 0x20, 1);
         const uint32_t path = lwu(pv + 0x10);
-        lq_sq(pos, path + 0x10);
+        lvd::path_copy_row(pos, path + 0x10);
         const uint32_t p1 = path_pt(path, 1);
-        swc1(m + 0x48, heading(lwc1(pos), lwc1(pos + 4), lwc1(p1), lwc1(p1 + 4)));
+        swc1(m + 0x48, heading(lwc1(pos), lwc1(pos + 4), lvd::path_f32(p1), lvd::path_f32(p1 + 4)));
         gunship2_pieces_follow_l8(m);
         break;
     }

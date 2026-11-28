@@ -8,6 +8,7 @@
 // it turns; 0 once a point's w is 42), its spin +0xc0 and turn +0x70, its sway +0xcc (eased to 0 riding, to 1 at an end), its
 // bobs +0xd0 .. +0xdc, whether it is used +0xa0, ridden +0xc8, its hum +0xc4.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gaspar_mobys.h>
 #include <game/ovl/metal.h>
@@ -58,13 +59,13 @@ int32_t gas_30a298_l9(uint32_t m) {
     swc1(pv + 0xcc, fpu_add(lwc1(pv + 0xcc), fpu_mul(fpu_sub(0.0f, lwc1(pv + 0xcc)), u2f(0x3ba3d70au))));
     const uint32_t sp = ee_stack_alloc(0x40);
     const uint32_t target = sp, step = sp + 0x10, at = sp + 0x20, seek = sp + 0x30, pos = m + 0x10;
-    lq_sq(target, path + 0x10 + (static_cast<uint32_t>(lh(pv + 0xba)) << 4));
+    lvd::path_copy_row(target, path + 0x10 + (static_cast<uint32_t>(lh(pv + 0xba)) << 4));
     swc1(target + 8, fpu_add(lwc1(target + 8), fpu_mul(lwc1(pv + 0xa8), lwc1(L9_ADDR(0x00161df8)))));
     vec3_sub(V(step), V(target), V(pos));
     vec3_set_length(V(step), V(step), lwc1(pv + 0xa8));
     vec3_add(V(pos), V(pos), V(step));
     const uint32_t p = path + (static_cast<uint32_t>(lh(pv + 0xba)) << 4);
-    const float to = angle_add(atan2_f(fpu_sub(lwc1(p + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(p + 0x14), lwc1(m + 0x14))), lwc1(pv + 0xbc));
+    const float to = angle_add(atan2_f(fpu_sub(lvd::path_f32(p + 0x10), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(p + 0x14), lwc1(m + 0x14))), lwc1(pv + 0xbc));
     const float k = u2f(0x3ca3d70au);
     gas_30a238_l9(m + 0x48, lwc1(m + 0x48), to, fpu_mul(fpu_sub(1.0f, lwc1(pv + 0xcc)), k));
     gas_30a238_l9(m + 0x40, lwc1(m + 0x40), 0.0f, k);
@@ -74,11 +75,11 @@ int32_t gas_30a298_l9(uint32_t m) {
         if (vec3_distance(V(target), V(pos)) < fpu_add(lwc1(pv + 0xa8), lwc1(pv + 0xa8))) {
             const uint32_t i = lhu(pv + 0xba) + 1;
             sh(pv + 0xba, i);
-            arrived = static_cast<int16_t>(i) == lw(path) ? 1 : 0;
+            arrived = static_cast<int16_t>(i) == lvd::path_n(path) ? 1 : 0;
         }
-        end = path + (lwu(path) << 4);
+        end = path + (lvd::path_u32(path) << 4);
         swc1(seek, 0.0f);
-        seek_1d(seek, pv + 0xa8, vec3_distance(V(pos), V(end)), fpu_mul(lwc1(0x0015ed70), 3.0f), fpu_mul(lwc1(0x0015ed70), 3.0f),
+        seek_1d(seek, pv + 0xa8, vec3_distance(V(pos), lvd::path_row(end)), fpu_mul(lwc1(0x0015ed70), 3.0f), fpu_mul(lwc1(0x0015ed70), 3.0f),
                 fpu_mul(dt(), 10.0f));
     } else {  // back: toward the first
         if (vec3_distance(V(target), V(pos)) < fpu_add(lwc1(pv + 0xa8), lwc1(pv + 0xa8))) {
@@ -88,14 +89,14 @@ int32_t gas_30a298_l9(uint32_t m) {
         }
         end = path + 0x10;
         swc1(seek + 4, 0.0f);
-        seek_1d(seek + 4, pv + 0xa8, vec3_distance(V(pos), V(end)), fpu_mul(lwc1(0x0015ed70), 3.0f), fpu_mul(lwc1(0x0015ed70), 3.0f),
+        seek_1d(seek + 4, pv + 0xa8, vec3_distance(V(pos), lvd::path_row(end)), fpu_mul(lwc1(0x0015ed70), 3.0f), fpu_mul(lwc1(0x0015ed70), 3.0f),
                 fpu_mul(dt(), 10.0f));
     }
-    if (lwc1(path + (static_cast<uint32_t>(lh(pv + 0xba)) << 4) + 0x1c) == 42.0f) sw(pv + 0xbc, 0);
+    if (lvd::path_f32(path + (static_cast<uint32_t>(lh(pv + 0xba)) << 4) + 0x1c) == 42.0f) sw(pv + 0xbc, 0);
     const float spin = angle_add(lwc1(pv + 0xc0), lwc1(pv + 0xa8));
     swc1(pv + 0xc0, spin);
     quat_from_axis_angle(V(pv + 0x70), 0, spin);
-    if (8.0f < vec2_distance(V(pos), V(path + (lwu(path) << 4))) && 8.0f < vec2_distance(V(pos), V(path + 0x10)) && rand_mod(7) == 0) {
+    if (8.0f < vec2_distance(V(pos), lvd::path_row(path + (lvd::path_u32(path) << 4))) && 8.0f < vec2_distance(V(pos), lvd::path_row(path + 0x10)) && rand_mod(7) == 0) {
         lq_sq(at, pos);
         metal_25f8e0(at, 0.5f);
         swc1(at + 8, u2f(0x41c8147bu));
@@ -141,12 +142,12 @@ void gas_class1766_update_l9(uint32_t m) {
                     sh(pv + 0xb8, 1);
                 } else {
                     sh(pv + 0xb8, 0xffffffffu);
-                    sh(pv + 0xba, lhu(p) - 2);
-                    from = p + (lwu(p) << 4);
+                    sh(pv + 0xba, lvd::path_u16(p) - 2);
+                    from = p + (lvd::path_u32(p) << 4);
                 }
-                lq_sq(m + 0x10, from);
+                lvd::path_copy_row(m + 0x10, from);
                 const uint32_t to = p + (static_cast<uint32_t>(lh(pv + 0xba)) << 4);
-                swc1(m + 0x48, atan2_f(fpu_sub(lwc1(to + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(to + 0x14), lwc1(m + 0x14))));
+                swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(to + 0x10), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(to + 0x14), lwc1(m + 0x14))));
             }
             swc1(m + 0x48, angle_add(lwc1(m + 0x48), kPi));
             break;
@@ -175,7 +176,7 @@ void gas_class1766_update_l9(uint32_t m) {
                 const int32_t way = lh(pv + 0xb8);
                 const uint32_t pos = m + 0x10;
                 auto away = [pos, path] {
-                    return 8.0f < vec2_distance(V(pos), V(path + (lwu(path) << 4))) && 8.0f < vec2_distance(V(pos), V(path + 0x10));
+                    return 8.0f < vec2_distance(V(pos), lvd::path_row(path + (lvd::path_u32(path) << 4))) && 8.0f < vec2_distance(V(pos), lvd::path_row(path + 0x10));
                 };
                 if (way < 0) {
                     if (hero_in(lw(pv + 0xb4)) && away()) {
@@ -202,7 +203,7 @@ void gas_class1766_update_l9(uint32_t m) {
             swc1(pv + 0xbc, kPi);
             const uint32_t way = static_cast<uint32_t>(-lh(pv + 0xb8));
             sh(pv + 0xb8, way);
-            if (static_cast<int16_t>(way) <= 0) sh(pv + 0xba, lhu(path) - 1);
+            if (static_cast<int16_t>(way) <= 0) sh(pv + 0xba, lvd::path_u16(path) - 1);
             else sh(pv + 0xba, 0);
             break;
         }

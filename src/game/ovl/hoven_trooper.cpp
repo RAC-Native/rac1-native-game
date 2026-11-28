@@ -360,14 +360,14 @@ void hov_class294_update_l12(uint32_t m) {
                 moby_anim_set_flags(m, 8, 0, frame_scale_i(0xb), 5);
             }
             const uint32_t path = lvd::path(lw(pv + 0x254));
-            if (vec2_distance(V(m + 0x10), V(path + 0x10 + (static_cast<uint32_t>(lw(pv + 0x260)) << 4))) < 3.0f) {
+            if (vec2_distance(V(m + 0x10), lvd::path_row(path + 0x10 + (static_cast<uint32_t>(lw(pv + 0x260)) << 4))) < 3.0f) {
                 sw(pv + 0x260, lwu(pv + 0x260) + 1u);
             }
-            const int32_t last = lw(path) - 1;
+            const int32_t last = lvd::path_n(path) - 1;
             if (last < lw(pv + 0x260)) sw(pv + 0x260, static_cast<uint32_t>(last));
             trooper_walk_toward(m, path + 0x10 + (static_cast<uint32_t>(lw(pv + 0x260)) << 4), 0.0f,
                                 fpu_mul(lwc1(0x0015ed6c), 8.0f));
-            if (lw(pv + 0x260) == lw(path) - 1 ||
+            if (lw(pv + 0x260) == lvd::path_n(path) - 1 ||
                 vec2_distance(V(m + 0x10), V(target_m + 0x10)) < lwc1(pv + 0x264)) {
                 sb(m + 0x20, 3);
             }

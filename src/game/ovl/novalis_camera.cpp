@@ -163,13 +163,13 @@ void cam_type3_init(uint32_t cam) {
     const int32_t path_idx = lw(data + 0x20u);
     if (path_idx >= 0) {
         const uint32_t path = path_at(path_idx);
-        int32_t n = lw(path);
+        int32_t n = lvd::path_n(path);
         for (int32_t i = 0; i < n; ++i) {
             const int32_t next = ee_rem(i + 1, n);
-            const float d = vec3_distance(V(path + 0x10u + static_cast<uint32_t>(i) * 0x10u),
-                                          V(path + 0x10u + static_cast<uint32_t>(next) * 0x10u));
+            const float d = vec3_distance(lvd::path_row(path + 0x10u + static_cast<uint32_t>(i) * 0x10u),
+                                          lvd::path_row(path + 0x10u + static_cast<uint32_t>(next) * 0x10u));
             lvd::set_path_f32(path + static_cast<uint32_t>(i) * 0x10u + 0x1cu, d);
-            n = lw(path);
+            n = lvd::path_n(path);
         }
     }
 
@@ -181,12 +181,12 @@ void cam_type3_init(uint32_t cam) {
         float dist = 0.0f;
         Vec4 closest{};
         if (path_closest_point_v(path, V(HERO_POS), closest, &seg, &dist, 0, 20.0f, 1.0f, 0.0f) != 0) {
-            const int32_t n = lw(path);
+            const int32_t n = lvd::path_n(path);
             const int32_t next = (seg + 1 < n) ? (seg + 1) : (n - 1);
             Vec4 tangent{};
             vec3_sub(tangent,
-                     V(path + 0x10u + static_cast<uint32_t>(next) * 0x10u),
-                     V(path + 0x10u + static_cast<uint32_t>(seg) * 0x10u));
+                     lvd::path_row(path + 0x10u + static_cast<uint32_t>(next) * 0x10u),
+                     lvd::path_row(path + 0x10u + static_cast<uint32_t>(seg) * 0x10u));
             if (vec3_length(tangent) != 0.0f && next != seg) {
                 vec3_set_length(tangent, tangent, 1.0f);
                 Vec4 cam_off{};
@@ -241,14 +241,14 @@ void cam_type3_update(uint32_t cam) {
         const uint32_t rail_path = lwu(RAIL_PATH);
         const uint32_t cam_path = lvd::path(path_idx);
         const float frac = fpu_div(sp7c, lwc1(rail_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu));
-        const float cam_len = fpu_mul(lwc1(cam_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu), frac);
+        const float cam_len = fpu_mul(lvd::path_f32(cam_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu), frac);
 
         Vec4 seg_dir{}, seg_off{}, target{};
         vec3_sub(seg_dir,
-                 V(cam_path + 0x20u + static_cast<uint32_t>(sp78) * 0x10u),
-                 V(cam_path + 0x10u + static_cast<uint32_t>(sp78) * 0x10u));
+                 lvd::path_row(cam_path + 0x20u + static_cast<uint32_t>(sp78) * 0x10u),
+                 lvd::path_row(cam_path + 0x10u + static_cast<uint32_t>(sp78) * 0x10u));
         vec3_set_length(seg_off, seg_dir, cam_len);
-        vec3_add(target, V(cam_path + 0x10u + static_cast<uint32_t>(sp78) * 0x10u), seg_off);
+        vec3_add(target, lvd::path_row(cam_path + 0x10u + static_cast<uint32_t>(sp78) * 0x10u), seg_off);
         look_base = seg_off;
 
         swc1(cam + 0x30u, camera_spring(lwc1(cam + 0x30u), target.x, k_aim, damp, 0.0f, w + 0x0u));
@@ -261,10 +261,10 @@ void cam_type3_update(uint32_t cam) {
         const uint32_t rail_path = lwu(lvd::rail(lw(data + 0x24u)) + 0x10u);
 
         int32_t span = 0;
-        int32_t prev = lw(wp1) - 1;
-        while (span < lw(wp1)) {
-            const int32_t start_seg = float_to_int(lwc1(wp1 + static_cast<uint32_t>(prev) * 0x10u + 0x1cu));
-            const int32_t end_seg = float_to_int(lwc1(wp1 + static_cast<uint32_t>(span) * 0x10u + 0x1cu));
+        int32_t prev = lvd::path_n(wp1) - 1;
+        while (span < lvd::path_n(wp1)) {
+            const int32_t start_seg = float_to_int(lvd::path_f32(wp1 + static_cast<uint32_t>(prev) * 0x10u + 0x1cu));
+            const int32_t end_seg = float_to_int(lvd::path_f32(wp1 + static_cast<uint32_t>(span) * 0x10u + 0x1cu));
             const int32_t cur_seg = lw(RAIL_SEG);
             if (!(end_seg < start_seg)) {
                 if (!(cur_seg < start_seg) && cur_seg < end_seg) break;
@@ -276,14 +276,14 @@ void cam_type3_update(uint32_t cam) {
         }
 
         sw(w + 0x160u, static_cast<uint32_t>(span));
-        const float rail_span_len = lwc1(wp1 + static_cast<uint32_t>(span) * 0x10u + 0x14u);
-        const int32_t n_wp = lw(wp1);
+        const float rail_span_len = lvd::path_f32(wp1 + static_cast<uint32_t>(span) * 0x10u + 0x14u);
+        const int32_t n_wp = lvd::path_n(wp1);
         const int32_t prev_wp = ee_rem(span + n_wp - 1, n_wp);
-        const float wp_look = lwc1(wp1 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x10u);
-        const float cam_span_len = lwc1(wp0 + static_cast<uint32_t>(span) * 0x10u + 0x14u);
+        const float wp_look = lvd::path_f32(wp1 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x10u);
+        const float cam_span_len = lvd::path_f32(wp0 + static_cast<uint32_t>(span) * 0x10u + 0x14u);
         if (wp_look != 0.0f) look_ahead = wp_look;
 
-        const int32_t start_seg = float_to_int(lwc1(wp1 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x1cu));
+        const int32_t start_seg = float_to_int(lvd::path_f32(wp1 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x1cu));
         int32_t seg_diff = lw(RAIL_SEG) - start_seg;
         if (seg_diff < 0) seg_diff += lw(rail_path);
         float dist_along = 0.0f;
@@ -294,13 +294,13 @@ void cam_type3_update(uint32_t cam) {
         dist_along = fpu_add(dist_along, lwc1(RAIL_OFF));
 
         const float cam_step = fpu_mul(cam_span_len, fpu_div(dist_along, rail_span_len));
-        int32_t cam_seg = float_to_int(lwc1(wp0 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x1cu));
+        int32_t cam_seg = float_to_int(lvd::path_f32(wp0 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x1cu));
         float cam_off = 0.0f;
         Vec4 target{};
         path_advance_v(cam_path, target, &cam_seg, &cam_off, 1, cam_step);
         look_base = target;
 
-        const float k_mult = lwc1(wp0 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x10u);
+        const float k_mult = lvd::path_f32(wp0 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x10u);
         float k_pos = u2f(0x3c23d70au);
         if (!(k_mult <= 0.0f)) {
             k_aim = fpu_mul(k_aim, k_mult);

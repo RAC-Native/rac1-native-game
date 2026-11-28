@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 
 namespace rac1 {
@@ -150,16 +151,16 @@ void jet_ship_update_l1(uint32_t m) {
             }
             if (lw(pv + 0x74) != -1) {
                 const uint32_t path = lvd::path(lwu(pv + 0x74));
-                const int32_t count = lw(path);
+                const int32_t count = lvd::path_n(path);
                 if (count > 0) {
                     int32_t i = 0;
-                    if (lwc1(path + 0x1c) == u2f(0x3f800000u)) {
+                    if (lvd::path_f32(path + 0x1c) == u2f(0x3f800000u)) {
                         sw(pv + 0x17c, 0);
                     } else {
                         for (;;) {
                             ++i;
-                            if (!(i < lw(path))) break;
-                            if (lwc1(path + (static_cast<uint32_t>(i) << 4) + 0x1c) == u2f(0x3f800000u)) {
+                            if (!(i < lvd::path_n(path))) break;
+                            if (lvd::path_f32(path + (static_cast<uint32_t>(i) << 4) + 0x1c) == u2f(0x3f800000u)) {
                                 sw(pv + 0x17c, static_cast<uint32_t>(i));
                                 break;
                             }
@@ -210,7 +211,7 @@ void jet_ship_update_l1(uint32_t m) {
                     at_stop = true;
                 }
             }
-            if (!at_stop && f_idx == lw(path) - 2 && lw(pv + 0x184) == 0) {
+            if (!at_stop && f_idx == lvd::path_n(path) - 2 && lw(pv + 0x184) == 0) {
                 moby_retire(m);
                 done();
                 return;
@@ -394,18 +395,18 @@ void jet_bomber_update_l1(uint32_t m) {
                 const uint32_t path = lvd::path(pn);
                 swc1(pv + 0xfc, lwc1(pv + 0xfc) + lwc1(pv + 0xfc));
                 int32_t s2 = 0;
-                const float dd = vec3_distance(V(path + 0x10), V(path + (static_cast<uint32_t>(lw(path)) << 4)));
-                if (dd < u2f(0x3f000000u)) lvd::set_path_count(path, static_cast<uint32_t>(lw(path) - 1));
-                if (lw(path) > 0) {
+                const float dd = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + (static_cast<uint32_t>(lvd::path_n(path)) << 4)));
+                if (dd < u2f(0x3f000000u)) lvd::set_path_count(path, static_cast<uint32_t>(lvd::path_n(path) - 1));
+                if (lvd::path_n(path) > 0) {
                     int32_t s0 = 0;
-                    if (lwc1(path + 0x1c) == f20) {
+                    if (lvd::path_f32(path + 0x1c) == f20) {
                         sb(pv + 0x180, 0);
                         s2 = 1;
                     }
                     for (;;) {
                         ++s0;
-                        if (!(s0 < lw(path))) break;
-                        if (lwc1(path + (static_cast<uint32_t>(s0) << 4) + 0x1c) == f20) {
+                        if (!(s0 < lvd::path_n(path))) break;
+                        if (lvd::path_f32(path + (static_cast<uint32_t>(s0) << 4) + 0x1c) == f20) {
                             sb(pv + 0x180 + static_cast<uint32_t>(s2), static_cast<uint32_t>(s0));
                             ++s2;
                             if (!(s2 < 4)) break;

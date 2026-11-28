@@ -10,6 +10,7 @@
 // base ELF's are bare.
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/eudora_mobys.h>
@@ -58,7 +59,7 @@ bool in_area(uint32_t pv, uint32_t p) {
     const int32_t area = lw(pv + 0x138);
     if (area == -1) return true;
     const uint32_t poly = lvd::path(area);
-    return point_in_polygon(p, poly + 0x10, lw(poly)) != 0;
+    return point_in_polygon(p, poly + 0x10, lvd::path_n(poly)) != 0;
 }
 
 // a turn toward `heading` (+0x130 the turn's speed)
@@ -432,12 +433,12 @@ void eud_class340_update_l4(uint32_t m) {
         const uint32_t path = lvd::path(lw(pv + 0x150));
         notice();
         // the next point once within 1 of this one or this one more than 135 degrees off its heading (wrapping round)
-        bool next = vec2_distance(V(path_point(path)), V(pos)) < 1.0f;
+        bool next = vec2_distance(lvd::path_row(path_point(path)), V(pos)) < 1.0f;
         if (!next) next = u2f(0x4016cbe4u) < angle_dist(lwc1(m + 0x48), heading_to(m, path_point(path)));
         if (next) {
             const uint32_t point = lwu(pv + 0x154) + 1;
             sw(pv + 0x154, point);
-            if (point == lwu(path)) sw(pv + 0x154, 0);
+            if (point == lvd::path_u32(path)) sw(pv + 0x154, 0);
         }
         for (uint32_t i = 0; i < 4; ++i) {  // (once the action timer is out)
             if (lh(pv + 0x146) != 0) continue;
@@ -448,7 +449,7 @@ void eud_class340_update_l4(uint32_t m) {
             sh(pv + 0x15a, 0);
             break;
         }
-        lq_sq(goal, path_point(path));
+        lvd::path_copy_row(goal, path_point(path));
         saw_turn(m, pv, heading_to(m, path_point(path)));
         break;
     }
