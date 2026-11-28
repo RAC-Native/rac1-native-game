@@ -576,41 +576,41 @@ void hov_class1274_update_l12(uint32_t m) {
                 const uint32_t sub_st = lbu(m + 0xbc);
                 if (sub_st == 0) {
                     sb(m + 0xbc, 1);
-                    uid5_set_pvar_80(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x30);
-                    uid5_set_pvar_90(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x70);
+                    uid5_set_pvar_80_shape(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x30);
+                    uid5_set_pvar_90_shape(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x70);
                     sw(L12_ADDR(0x001619a0), 1);
                     sw(L12_ADDR(0x0015f404), 1);
                 } else if (sub_st == 1) {
                     if (lwc1(pv + 0x610) < 1.0f) {
                         const float accel = fpu_mul(lwc1(0x0015ed70u), u2f(0x3f2a7efau));
                         seek_1d(pv + 0x610, pv + 0x614, 1.0f, accel, accel, fpu_mul(lwc1(0x0015ed6cu), u2f(0x3ecccccdu)));
-                        vec3_lerp(V(sp), V(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x30),
-                                  V(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x30), lwc1(pv + 0x610));
+                        vec3_lerp(V(sp), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x30),
+                                  lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x30), lwc1(pv + 0x610));
                         vec_clear(V(sp + 0x10));
 
                         // (as in the original: roll's `angle_add` reads `sp + 0x14` before pitch is stored there, so roll stays
                         // at `b0 + 0x70` while pitch `+0x74` and yaw `+0x78` interpolate by `pv + 0x610`)
                         {
-                            const float dx = angle_sub(lwc1(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x70),
-                                                       lwc1(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x70));
+                            const float dx = angle_sub(lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x70),
+                                                       lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x70));
                             const float step_x = fpu_mul(dx, lwc1(pv + 0x610));
                             const float zero_y = lwc1(sp + 0x14);
                             swc1(sp + 0x10, step_x);
-                            swc1(sp + 0x10, angle_add(lwc1(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x70), zero_y));
+                            swc1(sp + 0x10, angle_add(lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x70), zero_y));
                         }
                         {
-                            const float dy = angle_sub(lwc1(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x74),
-                                                       lwc1(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x74));
+                            const float dy = angle_sub(lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x74),
+                                                       lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x74));
                             const float step_y = fpu_mul(dy, lwc1(pv + 0x610));
                             swc1(sp + 0x14, step_y);
-                            swc1(sp + 0x14, angle_add(lwc1(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x74), step_y));
+                            swc1(sp + 0x14, angle_add(lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x74), step_y));
                         }
                         {
-                            const float dz = angle_sub(lwc1(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x78),
-                                                       lwc1(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x78));
+                            const float dz = angle_sub(lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x60c)) + 0x78),
+                                                       lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x78));
                             const float step_z = fpu_mul(dz, lwc1(pv + 0x610));
                             swc1(sp + 0x18, step_z);
-                            swc1(sp + 0x18, angle_add(lwc1(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x78), step_z));
+                            swc1(sp + 0x18, angle_add(lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x608)) + 0x78), step_z));
                         }
                         uid5_set_pvar_80(sp);
                         uid5_set_pvar_90(sp + 0x10);

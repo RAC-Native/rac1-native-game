@@ -154,6 +154,9 @@ count and cost and the read API's summary ("[ld-read] mode ..., N native reads, 
 misses by accessor: the addresses no record holds). Batch 545 (levels 0 .. 18) checks every accessor on every record of the
 level with `ee` against `native` (after the setup and after a gameplay frame), the check mode (a word changed by hand is
 reported), a miss (read from EE and counted) and the pull (native follows EE words changed by hand).
+The pull holds only records whose pointer and extent resolve in EE memory: a pointer a case's generator scrambled (a float
+where a path's, a list's or a rail spine's address is) leaves that record out of the index for that pull; its reads then miss
+and read EE, counted.
 
 ### Native trial guards
 

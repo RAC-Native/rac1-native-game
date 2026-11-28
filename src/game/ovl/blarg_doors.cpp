@@ -2,6 +2,7 @@
 // out (class 367). Header blarg_own.h; registered in blarg_mobys.cpp under the names the generated code had. Addresses are
 // level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/blarg_own.h>
 #include <game/ovl/ovl.h>
@@ -53,12 +54,12 @@ void blg_class55_update_l6(uint32_t m) {
         const float s = sin_vu(ang);
         sw(pos + 8, 0);
         swc1(pos + 4, fpu_mul(s, lwc1(pv + 0xc)));
-        vec3_add(V(pos), V(pos), V(lvd::box(lvd::BOXES, lw(pv)) + 0x30));
+        vec3_add(V(pos), V(pos), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv)) + 0x30));
         swc1(m + 0x18, z);
     };
     switch (lbu(m + 0x20)) {
     case 0:
-        swc1(pv + 0xc, vec2_distance(V(m + 0x10), V(lvd::box(lvd::BOXES, lw(pv)) + 0x30)));
+        swc1(pv + 0xc, vec2_distance(V(m + 0x10), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv)) + 0x30)));
         swc1(pv + 0x4, lwc1(m + 0x48));
         sb(m + 0x20, lwc1(m + 0x44) == 0.0f ? 2 : 1);
         break;

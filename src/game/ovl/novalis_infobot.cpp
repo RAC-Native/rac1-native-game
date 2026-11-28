@@ -7,6 +7,7 @@
 // height +0xc, the hero's box +0x10, three mobys that must go before it plays +0x14 .. +0x1c, its checkpoint's box +0x30,
 // two mobys noted when it is done +0x34 / +0x38 and a third one woken +0x3c (-1 none).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -30,11 +31,11 @@ uint32_t moby_at(int32_t idx) { return lwu(L1_ADDR(0x0015ffd8)) + (static_cast<u
 // the camera moby's angles (its box's centre +0x30) toward the Infobot: the pitch from the distance and the height above
 // the centre, the heading
 float pitch_to(uint32_t m, uint32_t box) {
-    const float d = vec2_distance(V(box + 0x30), V(m + 0x10));
-    return -atan2_f(d, fpu_sub(lwc1(m + 0x18), lwc1(box + 0x38)));
+    const float d = vec2_distance(lvd::shape_row(box + 0x30), V(m + 0x10));
+    return -atan2_f(d, fpu_sub(lwc1(m + 0x18), lvd::shape_f32(box + 0x38)));
 }
 float heading_to(uint32_t m, uint32_t box) {
-    return atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(box + 0x30)), fpu_sub(lwc1(m + 0x14), lwc1(box + 0x34)));
+    return atan2_f(fpu_sub(lwc1(m + 0x10), lvd::shape_f32(box + 0x30)), fpu_sub(lwc1(m + 0x14), lvd::shape_f32(box + 0x34)));
 }
 }  // namespace
 
@@ -197,7 +198,7 @@ void nov_class730_update_l1(uint32_t m) {
             checkpoint_mark_collected(lbu(m + 0xb0));
             if (lw(pv + 0x30) != -1) {
                 const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x30));
-                checkpoint_save(box + 0x30, box + 0x70);
+                checkpoint_save_shape(box + 0x30, box + 0x70);
             }
             level_change_request(0, -1);
             held_moby_show();

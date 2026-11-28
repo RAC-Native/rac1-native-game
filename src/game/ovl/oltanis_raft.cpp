@@ -120,8 +120,8 @@ void olt_class712_update_l14(uint32_t m) {
     // the box (a camera point) of stage pvar word `stage_word`: its place and turn at sp + at / sp + at + 0x20
     auto stage_point = [&](uint32_t stage_word, uint32_t at) {
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x80 + (static_cast<uint32_t>(lh(pv + stage_word)) << 2)));
-        lq_sq(sp + at, box + 0x30);
-        lq_sq(sp + at + 0x20, box + 0x70);
+        lvd::shape_copy_row(sp + at, box + 0x30);
+        lvd::shape_copy_row(sp + at + 0x20, box + 0x70);
     };
     // the ride point and turn (+0x60, +0x74 / +0x78) at `t` between sp + 0x30 (turn + 0x50) and sp + 0x40 (+ 0x60); the
     // progress +0xc0 at 1: done
@@ -139,12 +139,12 @@ void olt_class712_update_l14(uint32_t m) {
             const uint32_t at = lvd::box(lvd::BOXES, lw(pv + 0x80 + (stage << 2)));
             sh(pv + 0xb4, stage);
             sh(pv + 0xb6, stage);
-            lq_sq(m + 0x10, at + 0x30);
-            lq_sq(m + 0x40, at + 0x70);
+            lvd::shape_copy_row(m + 0x10, at + 0x30);
+            lvd::shape_copy_row(m + 0x40, at + 0x70);
             sb(m + 0x20, 1);
             const uint32_t now = lvd::box(lvd::BOXES, lw(pv + 0x80 + (static_cast<uint32_t>(lh(pv + 0xb4)) << 2)));
-            lq_sq(pv + 0x60, now + 0x30);
-            lq_sq(pv + 0x70, now + 0x70);
+            lvd::shape_copy_row(pv + 0x60, now + 0x30);
+            lvd::shape_copy_row(pv + 0x70, now + 0x70);
         } else {
             sh(pv + 0xb4, from);
             raft_route(m);

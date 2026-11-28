@@ -322,7 +322,7 @@ void umb_313420_l7(uint32_t m, uint32_t pv, uint32_t hp_ptr) {
                     moby_drop_bolts(m, 0, -1);
                     checkpoint_mark_collected(lbu(m + 0xb0));
                     const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0x1f0));
-                    checkpoint_save(b + 0x30, b + 0x70);
+                    checkpoint_save_shape(b + 0x30, b + 0x70);
                 }
                 sb(m + 0x20, 0xa);
             } else {
@@ -1704,15 +1704,15 @@ void umb_class1106_update_l7(uint32_t m) {
                 const uint32_t pv1 = lwu(base_m + (static_cast<uint32_t>(p1) << 8) + 0x78);
                 const int32_t b0 = lw(pv0 + 0x28), b1 = lw(pv1 + 0x28);
                 if (b0 != -1 && b1 != -1) {
-                    const float d0 = vec2_distance(V(HERO_POS), V(lvd::box(lvd::BOXES, b0) + 0x30));
-                    const float d1 = vec2_distance(V(HERO_POS), V(lvd::box(lvd::BOXES, b1) + 0x30));
+                    const float d0 = vec2_distance(V(HERO_POS), lvd::shape_row(lvd::box(lvd::BOXES, b0) + 0x30));
+                    const float d1 = vec2_distance(V(HERO_POS), lvd::shape_row(lvd::box(lvd::BOXES, b1) + 0x30));
                     int32_t chosen = b0;
                     if (d1 < d0) {
                         chosen = b1;
                         slot = alt;
                     }
                     const uint32_t box = lvd::box(lvd::BOXES, chosen);
-                    swc1(m + 0x48, atan2_f(fpu_sub(lwc1(box + 0x30), lwc1(m + 0x10)), fpu_sub(lwc1(box + 0x34), lwc1(m + 0x14))));
+                    swc1(m + 0x48, atan2_f(fpu_sub(lvd::shape_f32(box + 0x30), lwc1(m + 0x10)), fpu_sub(lvd::shape_f32(box + 0x34), lwc1(m + 0x14))));
                 }
             }
             sb(lwu(L7_ADDR(0x0015ffd8)) + (lwu(pv + 0x1d8 + (slot << 2)) << 8) + 0xbc, 1);
@@ -1773,7 +1773,7 @@ void umb_class1106_update_l7(uint32_t m) {
                         moby_drop_bolts(m, 0, -1);
                         checkpoint_mark_collected(lbu(m + 0xb0));
                         const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0x1f0));
-                        checkpoint_save(b + 0x30, b + 0x70);
+                        checkpoint_save_shape(b + 0x30, b + 0x70);
                     }
                     sb(m + 0x20, 0xa);
                 } else {

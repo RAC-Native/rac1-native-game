@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 
 namespace rac1 {
@@ -37,7 +38,7 @@ void pump_camera_start(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t spot = lvd::box(lvd::BOXES, lwu(pv + 0xf8));
     sw(pv + 0x118, 0);
-    hero_place(spot + 0x30, spot + 0x70, 0x72, 0);
+    hero_place_shape(spot + 0x30, spot + 0x70, 0x72, 0);
     // 8 behind the switch, 2 above the hero
     lq_sq(cam, m + 0x10);
     swc1(cam + 8, fpu_add(lwc1(HERO_POS + 8), 2.0f));

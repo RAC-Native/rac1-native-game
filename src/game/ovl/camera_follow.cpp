@@ -28,6 +28,7 @@
 #include <game/ovl/veldin_finale_hooks.h>
 #include <game/ovl/variants_l2.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_grids.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -512,6 +513,16 @@ void cam0_turn_point(uint32_t pos, float speed, float limit) {
     if (lh(cam + 0x86) != 0) return;
     swc1(work(cam) + 0x1bc, speed);
     cam0_turn_toward_point(cam, pos, limit);
+}
+// on a shape's row: cam0_turn_toward_point's read of the point (vec3_sub's V(pos)) through the read API
+// orig: 0x002e8970
+void cam0_turn_point_shape(uint32_t pos, float speed, float limit) {
+    const uint32_t cam = lwu(OV(0x00166e00));
+    if (lh(cam + 0x86) != 0) return;
+    swc1(work(cam) + 0x1bc, speed);
+    alignas(16) Vec4 d;
+    vec3_sub(d, lvd::shape_row(pos), V(work(cam) + 0x40));
+    cam0_turn_toward(cam, d, limit);
 }
 // orig: 0x002e8378 — empty in this build (stack frame only).
 void cam0_nop_d(uint32_t) {}
@@ -1093,14 +1104,14 @@ static int32_t cam_volume_test(const Vec4& pos, int32_t type, Idx idx, float r) 
     alignas(16) Vec4 d, l;
     if (type == 5) {
         const uint32_t s = lvd::box(lvd::SPHERES, idx());
-        const float rad = vec3_length(V(s)) + r;
-        return vec3_distance(p, V(s + 0x30)) < rad ? 1 : 0;
+        const float rad = vec3_length(lvd::shape_row(s)) + r;
+        return vec3_distance(p, lvd::shape_row(s + 0x30)) < rad ? 1 : 0;
     }
     if (type == 3) {
         const uint32_t s = lvd::box(lvd::BOXES, idx());
-        vec3_sub(d, p, V(s + 0x30));
+        vec3_sub(d, p, lvd::shape_row(s + 0x30));
         d.w = 0.0f;
-        mat3_transform(l, d, M(s + 0x40));
+        mat3_transform(l, d, lvd::shape_mat(s + 0x40));
         if (!(-1.0f <= l.x) || !(l.x <= 1.0f)) return 0;
         if (!(-1.0f <= l.y) || !(l.y <= 1.0f)) return 0;
         if (!(-1.0f <= l.z)) return 0;
@@ -1108,30 +1119,30 @@ static int32_t cam_volume_test(const Vec4& pos, int32_t type, Idx idx, float r) 
     }
     if (type == 6) {
         const uint32_t s = lvd::box(lvd::CYLINDERS, idx());
-        vec3_sub(d, p, V(s + 0x30));
+        vec3_sub(d, p, lvd::shape_row(s + 0x30));
         d.w = 0.0f;
-        mat3_transform(l, d, M(s + 0x40));
+        mat3_transform(l, d, lvd::shape_mat(s + 0x40));
         if (!(vec2_length(l) < 1.0f)) return 0;
         if (!(-1.0f <= l.z)) return 0;
         return l.z <= 1.0f ? 1 : 0;
     }
     if (type == 7) {
         const uint32_t s = lvd::volume(idx());
-        vec3_sub(d, p, V(s + 0x30));
+        vec3_sub(d, p, lvd::volume_row(s + 0x30));
         d.w = 0.0f;
-        mat3_transform(l, d, M(s + 0x40));
+        mat3_transform(l, d, lvd::volume_mat(s + 0x40));
         if (vec2_length(l) < 1.0f && -1.0f <= l.z && l.z <= 1.0f) return 1;
         alignas(16) Vec4 c, q;
         Vec4 e = Vec4{0.0f, 0.0f, 1.0f, 1.0f};
-        mat3_transform(c, e, M(s));
-        vec3_add(c, c, V(s + 0x30));
+        mat3_transform(c, e, lvd::volume_mat(s));
+        vec3_add(c, c, lvd::volume_row(s + 0x30));
         vec3_sub(q, p, c);
-        if (vec3_length(q) < lwc1(s + 0x80)) return 1;
+        if (vec3_length(q) < lvd::volume_f32(s + 0x80)) return 1;
         e = Vec4{0.0f, 0.0f, -1.0f, 1.0f};
-        mat3_transform(c, e, M(s));
-        vec3_add(c, c, V(s + 0x30));
+        mat3_transform(c, e, lvd::volume_mat(s));
+        vec3_add(c, c, lvd::volume_row(s + 0x30));
         vec3_sub(q, p, c);
-        return vec3_length(q) < lwc1(s + 0x80) ? 1 : 0;
+        return vec3_length(q) < lvd::volume_f32(s + 0x80) ? 1 : 0;
     }
     return 0;
 }
@@ -1250,14 +1261,14 @@ int32_t cam0_volume_push(const Vec4& pos, float r) {
     if (e == 0) return 0;
     const uint32_t s = lvd::box(lvd::SPHERES, lw(e + 0x14));
     alignas(16) Vec4 d;
-    vec3_sub(d, pos, V(s + 0x30));
-    const float rad = vec3_length(V(s));
+    vec3_sub(d, pos, lvd::shape_row(s + 0x30));
+    const float rad = vec3_length(lvd::shape_row(s));
     const float k = fpu_div(1.0f, vec3_length(d));
     Vec4 pushed = coll_hit_pushed(), point = coll_hit_point();
     vec3_scale(pushed, d, (rad + r) * k);
     vec3_scale(point, d, rad * k);
-    vec3_add(pushed, pushed, V(s + 0x30));
-    vec3_add(point, point, V(s + 0x30));
+    vec3_add(pushed, pushed, lvd::shape_row(s + 0x30));
+    vec3_add(point, point, lvd::shape_row(s + 0x30));
     coll_hit_set_pushed(pushed);
     coll_hit_set_point(point);
     return 1;
@@ -1600,7 +1611,7 @@ static void cam0_volume_pass_ee() {
                 const uint32_t e = list + 0x10 + static_cast<uint32_t>(i) * 0x30;
                 if (lw(e + 0x10) != 5) continue;
                 const uint32_t s = lvd::box(lvd::SPHERES, lw(e + 0x14));
-                sub_001f6c30(s + 0x30, vec3_length(V(s)));
+                sub_001f6c30(s + 0x30, vec3_length(lvd::shape_row(s)));
             }
         }
     }
@@ -1657,7 +1668,7 @@ void cam0_volume_pass() {
                     const uint32_t e = list + 0x10 + static_cast<uint32_t>(i) * 0x30;
                     if (lw(e + 0x10) != 5) continue;
                     const uint32_t s = lvd::box(lvd::SPHERES, lw(e + 0x14));
-                    sub_001f6c30(s + 0x30, vec3_length(V(s)));
+                    sub_001f6c30(s + 0x30, vec3_length(lvd::shape_row(s)));
                 }
                 continue;
             }
@@ -1665,14 +1676,14 @@ void cam0_volume_pass() {
             for (int32_t i = 0; i < L.count; ++i) {
                 if (c->record(L, i).type != 5) continue;
                 const uint32_t s = lvd::box(lvd::SPHERES, c->record(L, i).index);
-                sub_001f6c30(s + 0x30, vec3_length(V(s)));
+                sub_001f6c30(s + 0x30, vec3_length(lvd::shape_row(s)));
             }
         }
         return;
     }
     for (const int32_t idx : c->pass_spheres()) {
         const uint32_t s = lvd::box(lvd::SPHERES, idx);
-        sub_001f6c30(s + 0x30, vec3_length(V(s)));
+        sub_001f6c30(s + 0x30, vec3_length(lvd::shape_row(s)));
     }
 }
 

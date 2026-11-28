@@ -18,6 +18,7 @@
 // (L14:0x2fba20, 0x2ef578, 0x2ef5a8, 0x2fefe0), the original's order of calls and float operations kept; the talks'
 // stream waits are the talk system's.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -69,7 +70,7 @@ void talker_checkpoint(uint32_t m, uint32_t pv, uint32_t box_word) {
     if (lbu(0x0014c050u + idx + (lwu(0x0015ed84u) << 4)) == 0xff) return;
     checkpoint_mark_collected(idx);
     const uint32_t box = lvd::box(lvd::BOXES, lw(pv + box_word));
-    checkpoint_save(box + 0x30, box + 0x70);
+    checkpoint_save_shape(box + 0x30, box + 0x70);
 }
 
 // The head's pvars: the wandering point, the follow timer, the wander timer, the pitch, the turn's two shares, the
@@ -232,9 +233,9 @@ void olt_class924_update_l14(uint32_t m) {
         const uint32_t S = OV(0x0016c860);
         if (region_core_moved()) sb(S + 0x4a, 1);  // (region: the 1.02 build's flag, a byte at +0x4a: hero_walk_to_l1)
         else sh(S + 0x46, 1);
-        lq_sq(S + 0x10, box + 0x30);
+        lvd::shape_copy_row(S + 0x10, box + 0x30);
         vec_clear(V(S + 0x20));
-        swc1(S + 0x28, lwc1(box + 0x78));
+        swc1(S + 0x28, lvd::shape_f32(box + 0x78));
         sb(m + 0x20, 2);
         break;
     }

@@ -144,8 +144,23 @@ void vo_2cbd38_l17(uint32_t m) {
 
 // Spawns class 1368, the cannon's shot, at `from` aimed at `to` with `speed` (its velocity, pvars +0; its target +0x10,
 // its life +0x38: 600 frames, its shooter +0x3c), facing its way.
-// orig: L17:0x002e94d8
-uint32_t vo_2e94d8_l17(uint32_t m, uint32_t from, uint32_t to, float speed) {
+namespace {
+// (kShape, the shape form: its reads of `to`, a shape's row, through the level data's read API where the address
+// form reads them)
+template <bool kShape>
+uint32_t vo_2e94d8_body(uint32_t m, uint32_t from, uint32_t to, float speed) {
+    const auto copy = [](uint32_t dst, uint32_t a) {
+        if constexpr (kShape) lvd::shape_copy_row(dst, a);
+        else lq_sq(dst, a);
+    };
+    const auto f32 = [](uint32_t a) {
+        if constexpr (kShape) return lvd::shape_f32(a);
+        else return lwc1(a);
+    };
+    const auto row = [](uint32_t a) -> decltype(auto) {  // (the address form: V()'s reference, as before)
+        if constexpr (kShape) return lvd::shape_row(a);
+        else return V(a);
+    };
     const Frame f(144);
     const uint32_t sp = f.sp;
     const uint32_t s = moby_spawn(0x558);
@@ -158,16 +173,23 @@ uint32_t vo_2e94d8_l17(uint32_t m, uint32_t from, uint32_t to, float speed) {
     lq_sq(s + 0x10, from);
     const uint32_t spv = lwu(s + 0x78);
     swc1(spv + 0x40, speed);
-    lq_sq(spv + 0x10, to);
+    copy(spv + 0x10, to);
     sw(spv + 0x38, static_cast<uint32_t>(frame_scale_i(0x258)));
     sw(spv + 0x3c, m);
     vec3_sub(V(sp), V(spv + 0x10), V(s + 0x10));
     vec3_set_length(V(spv), V(sp), lwc1(spv + 0x40));
-    swc1(s + 0x48, atan2_f(fpu_sub(lwc1(to + 0x0), lwc1(s + 0x10)), fpu_sub(lwc1(to + 0x4), lwc1(s + 0x14))));
-    const float flat = vec2_distance(V(s + 0x10), V(to));
-    swc1(s + 0x44, -atan2_f(flat, fpu_sub(lwc1(to + 0x8), lwc1(s + 0x18))));
+    swc1(s + 0x48, atan2_f(fpu_sub(f32(to + 0x0), lwc1(s + 0x10)), fpu_sub(f32(to + 0x4), lwc1(s + 0x14))));
+    const float flat = vec2_distance(V(s + 0x10), row(to));
+    swc1(s + 0x44, -atan2_f(flat, fpu_sub(f32(to + 0x8), lwc1(s + 0x18))));
     return s;
 }
+}  // namespace
+
+// orig: L17:0x002e94d8
+uint32_t vo_2e94d8_l17(uint32_t m, uint32_t from, uint32_t to, float speed) { return vo_2e94d8_body<false>(m, from, to, speed); }
+// `to` a shape's (or a volume's) row
+// orig: L17:0x002e94d8
+uint32_t vo_2e94d8_l17_shape(uint32_t m, uint32_t from, uint32_t to, float speed) { return vo_2e94d8_body<true>(m, from, to, speed); }
 
 // One fighter (class 1843) of group `group` waiting (state 4) sent off, picked at one chance in ten each: placed
 // ahead of the camera to a side (by its pvars +0x88, a quarter turn each), aimed at the hero's place (pvars +0xb0),
@@ -238,7 +260,7 @@ void vo_class347_update_l17(uint32_t m) {
             const uint32_t from = sp + 0x10, to = sp + 0x20;
             lq_sq(from, m + 0x10);
             swc1(from + 0x8, fpu_add(lwc1(from + 0x8), 10.0f));
-            vec3_sub(V(to), V(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x30), V(from));
+            vec3_sub(V(to), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x30), V(from));
             vec3_scale(V(to), V(to), u2f(0x3f666666u));
             vec3_add(V(to), V(to), V(from));
             swc1(to + 0x8, fpu_add(lwc1(to + 0x8), 0.5f));
@@ -255,11 +277,11 @@ void vo_class347_update_l17(uint32_t m) {
         moby_joint_positions(m, 2, L17_ADDR(0x00161980), joints);
         // a random point of the box: its centre plus each of its three axes scaled by 0 .. 1
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x70));
-        vec3_scale(V(tmp), V(box), rand_range_f(0.0f, 1.0f));
-        vec3_add(V(mark), V(tmp), V(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x30));
-        vec3_scale(V(tmp), V(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x10), rand_range_f(0.0f, 1.0f));
+        vec3_scale(V(tmp), lvd::shape_row(box), rand_range_f(0.0f, 1.0f));
+        vec3_add(V(mark), V(tmp), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x30));
+        vec3_scale(V(tmp), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x10), rand_range_f(0.0f, 1.0f));
         vec3_add(V(mark), V(mark), V(tmp));
-        vec3_scale(V(tmp), V(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x20), rand_range_f(0.0f, 1.0f));
+        vec3_scale(V(tmp), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x20), rand_range_f(0.0f, 1.0f));
         vec3_add(V(mark), V(mark), V(tmp));
         vec3_sub(V(aim), V(mark), V(joints));
         lq_sq(sp + 0x20, muzzle);
@@ -269,14 +291,14 @@ void vo_class347_update_l17(uint32_t m) {
         const float limit = u2f(0x3d0efa35u);
         if (!(off < limit)) return;
         const uint32_t target = lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x30;
-        const float yaw = atan2_f(fpu_sub(lwc1(target + 0x0), lwc1(m + 0x10)), fpu_sub(lwc1(target + 0x4), lwc1(m + 0x14)));
+        const float yaw = atan2_f(fpu_sub(lvd::shape_f32(target + 0x0), lwc1(m + 0x10)), fpu_sub(lvd::shape_f32(target + 0x4), lwc1(m + 0x14)));
         if (!(angle_dist(lwc1(m + 0x48), yaw) < limit)) return;
         vec3_set_length(V(joints), V(aim), fpu_mul(dt(), 60.0f));
         vec3_add(V(muzzle), V(joints), V(muzzle));
         eer::sq(sp + 0x70, eer::Q128{});
         muzzle_flash(muzzle, sp + 0x70);
         moby_sound_start(0, 0, m);
-        vo_2e94d8_l17(m, sp + 0x20, lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x30, fpu_mul(dt(), 60.0f));
+        vo_2e94d8_l17_shape(m, sp + 0x20, lvd::box(lvd::BOXES, lw(pv + 0x70)) + 0x30, fpu_mul(dt(), 60.0f));
         return;
     }
     case 3: {  // (0x002cb860): at the hero's ship

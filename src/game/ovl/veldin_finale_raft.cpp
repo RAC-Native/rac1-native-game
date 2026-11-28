@@ -15,6 +15,7 @@
 // +0x350 the frames ridden (fix 45).
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -197,8 +198,8 @@ void vf_class1381_update_l18(uint32_t m) {
     const uint32_t st = lbu(m + 0x20);
     if (st - 1 < 2) {
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 4));
-        vec3_lerp(V(m + 0x10), V(pv + 0x10), V(box + 0x30), fpu_mul(lwc1(pv + 0x330), 0.5f));
-        vec3_lerp(V(m + 0x40), V(pv + 0x20), V(box + 0x70), fpu_mul(lwc1(pv + 0x330), 0.5f));
+        vec3_lerp(V(m + 0x10), V(pv + 0x10), lvd::shape_row(box + 0x30), fpu_mul(lwc1(pv + 0x330), 0.5f));
+        vec3_lerp(V(m + 0x40), V(pv + 0x20), lvd::shape_row(box + 0x70), fpu_mul(lwc1(pv + 0x330), 0.5f));
     }
     attach_carry(m, pv + 0x30, lw(pv + 0x338));
     const float odds = lwc1(pv + 0x344);

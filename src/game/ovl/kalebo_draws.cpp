@@ -8,6 +8,7 @@
 // Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250
 // (cb2c9cd0, cb2cef60, cb2cf7a8, the P16.6 checks).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -30,7 +31,7 @@ constexpr uint64_t QUAD_TEX1 = 0xff9000000260ull;  // (the descriptors' +0x80 wo
 // orig: L16:0x002c9cd0
 void kal_cb_2c9cd0_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const float len = fpu_mul(vec3_length(V(lvd::box(lvd::BOXES, lw(pv + 0x60)))), u2f(0x40001062u));  // (its box's x, x 2.001)
+    const float len = fpu_mul(vec3_length(lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x60)))), u2f(0x40001062u));  // (its box's x, x 2.001)
     const int32_t segs = float_to_int(len);
     const float scroll = fpu_add(lwc1(pv + 0x70), lwc1(pv + 0x6c));
     const float step = fpu_div(2.0f, len);  // (a quad's length in the box's frame)
@@ -77,8 +78,8 @@ void kal_cb_2c9cd0_l16(uint32_t m) {
         } else if (s == 1) {
             for (uint32_t o : {0x40u, 0x44u}) { sw(glow + o, lit); sw(belt + o, plain); }
         }
-        quad_draw(glow, lvd::box(lvd::BOXES, lw(pv + 0x60)));
-        quad_draw(belt, lvd::box(lvd::BOXES, lw(pv + 0x60)));
+        quad_draw_shape(glow, lvd::box(lvd::BOXES, lw(pv + 0x60)));
+        quad_draw_shape(belt, lvd::box(lvd::BOXES, lw(pv + 0x60)));
         for (uint32_t k = 0; k < 4; ++k) {
             swc1(glow + k * 0x10, fpu_add(lwc1(glow + k * 0x10), step));
             swc1(belt + k * 0x10, fpu_add(lwc1(belt + k * 0x10), step));

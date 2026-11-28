@@ -6,6 +6,7 @@
 // Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/blarg_own.h>
@@ -36,7 +37,7 @@ void tank_fade(int32_t t) {
 void mark_hero_place(uint32_t pv) {
     const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0xc));
     lvd::copy_shape_row(b + 0x30, HERO_POS);
-    lvd::set_shape_f32(b + 0x38, fpu_sub(lwc1(b + 0x38), 0.5f));
+    lvd::set_shape_f32(b + 0x38, fpu_sub(lvd::shape_f32(b + 0x38), 0.5f));
     sw(pv + 0xc, 0xffffffffu);
 }
 }  // namespace
@@ -115,8 +116,8 @@ void blg_class1083_update_l6(uint32_t m) {
             sw(L6_ADDR(0x0015f404), 1);
             const uint32_t cam = lvd::box(lvd::BOXES, lw(pv + 0x14));
             sw(L6_ADDR(0x0015f408), 0x12);
-            lq_sq(sp, cam + 0x30);
-            lq_sq(sp + 0x10, cam + 0x70);
+            lvd::shape_copy_row(sp, cam + 0x30);
+            lvd::shape_copy_row(sp + 0x10, cam + 0x70);
             camera_scripted_set(sp, sp + 0x10, 1, static_cast<uint32_t>(frame_scale_i(0x12c)), 0);
             const float tiny = u2f(0x3a83126fu);  // 0.001
             camera_angles_set(tiny, 1.0f, 1.0f, tiny, 1.0f, 1.0f);
@@ -124,8 +125,8 @@ void blg_class1083_update_l6(uint32_t m) {
             uid5_set_pvar_90(sp + 0x10);
             sw(pv + 0x18, 0);
             const uint32_t place = lvd::box(lvd::BOXES, lw(pv + 0x10));
-            lvd::set_shape_f32(place + 0x78, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(place + 0x30)), fpu_sub(lwc1(m + 0x14), lwc1(place + 0x34))));
-            hero_place(place + 0x30, place + 0x70, 0x72, 0);
+            lvd::set_shape_f32(place + 0x78, atan2_f(fpu_sub(lwc1(m + 0x10), lvd::shape_f32(place + 0x30)), fpu_sub(lwc1(m + 0x14), lvd::shape_f32(place + 0x34))));
+            hero_place_shape(place + 0x30, place + 0x70, 0x72, 0);
         }
         const int32_t t = lw(pv + 0x24);
         if (t < lw(L6_ADDR(0x00162044))) tank_fade(t);
@@ -157,8 +158,8 @@ void blg_class1083_update_l6(uint32_t m) {
         // the camera: from the box +0x14 (its yaw replaced by 0x162050 degrees) to two units behind Ratchet, 0.85 over him
         const uint32_t cam = lvd::box(lvd::BOXES, lw(pv + 0x14));
         const uint32_t at = sp, rot = sp + 0x20, to = sp + 0x10, to_rot = sp + 0x30, back = sp + 0x40;
-        lq_sq(at, cam + 0x30);
-        lq_sq(rot, cam + 0x70);
+        lvd::shape_copy_row(at, cam + 0x30);
+        lvd::shape_copy_row(rot, cam + 0x70);
         swc1(rot, fpu_mul(lwc1(L6_ADDR(0x00162050)), u2f(0x3c8efa35u)));
         lq_sq(to, HERO_POS);
         lq_sq(to_rot, PLAYER + 0x90);

@@ -196,15 +196,15 @@ void state_wait(uint32_t m, uint32_t pv) {
         swc1(pv + 0x38c, fpu_mul(lwc1(pv + 0x38c), u2f(0x3f5b6db7u)));  // (6 / 7)
         return;
     }
-    if (vec3_distance(V(HERO_AT), V(box_centre(lw(pv + 0x250)))) < 50.0f) {  // phase 0
+    if (vec3_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x250)))) < 50.0f) {  // phase 0
         phase_start(m, pv, -1, 0x260, u2f(0x3f5b6db7u), 0x250);
         return;
     }
-    if (vec3_distance(V(HERO_AT), V(box_centre(lw(pv + 0x254)))) < 50.0f) {  // phase 1
+    if (vec3_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x254)))) < 50.0f) {  // phase 1
         phase_start(m, pv, 1, 0x264, u2f(0x3f36db6eu), 0x254);  // (5 / 7)
         return;
     }
-    if (!(vec3_distance(V(HERO_AT), V(box_centre(lw(pv + 0x258)))) < 50.0f)) return;
+    if (!(vec3_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x258)))) < 50.0f)) return;
     if (lw(L18_ADDR(0x001623a0)) != 0) {  // the fight won already: the end (state 27)
         vf_gates_open_l18(lw(pv + 0x200));
         sound_stop(m, pv);
@@ -232,7 +232,7 @@ void state_on_foot(uint32_t m, uint32_t pv, uint32_t sp) {
         }
         hero_mode_exit();
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x2a0));
-        hero_place(box + 0x30, box + 0x70, 0, 1);
+        hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         checkpoint_mark_collected(lwu(pv + 0x2b0));
         checkpoint_save(HERO + 0x80, HERO + 0x90);
         vf_group_show_l18(lw(pv + 0x204));
@@ -319,8 +319,8 @@ void state_lift_pan(uint32_t m, uint32_t pv, uint32_t sp) {
     swc1(first_angles + 4, u2f(0x3e32b8c2u));
     swc1(last_angles + 4, u2f(0x3f060a92u));
     const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x298));
-    lq_sq(hero, box + 0x30);
-    swc1(hero + 0xc, lwc1(box + 0x78));
+    lvd::shape_copy_row(hero, box + 0x30);
+    swc1(hero + 0xc, lvd::shape_f32(box + 0x78));
     sw(sp + 0, 1);  // (the move's ninth word, on the original's stack)
     vf_pan_start_l18(lwu(pv + 0x334), first, last, first_angles, last_angles, hero, lw(L18_ADDR(0x00162394)),
                      lw(L18_ADDR(0x00162398)), 1);
@@ -355,7 +355,7 @@ void state_scene(uint32_t m, uint32_t pv) {
     if (frame_scale_i(0x3b6) < lw(scene + 0x34) && lw(scene + 0x34) < frame_scale_i(0x3c0)) vf_gates_open_l18(lw(pv + 0x200));
     if (lw(L18_ADDR(0x001623a0)) != 0) return;
     const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x294));
-    checkpoint_save(box + 0x30, box + 0x70);
+    checkpoint_save_shape(box + 0x30, box + 0x70);
     sw(L18_ADDR(0x001623a0), 1);
 }
 
@@ -388,10 +388,10 @@ void state_ball(uint32_t m, uint32_t pv, uint32_t sp) {
         if (lbu(m + 0x53) != 9) moby_anim_set(m, 9, 0, 0);
         if (lw(pv + 0x33c) == 0) return;
         moby_chain_point_v(m, 1, V(sp + 0x30));
-        lq_sq(sp + 0x40, box_centre(lw(pv + 0x344)));
+        lvd::shape_copy_row(sp + 0x40, box_centre(lw(pv + 0x344)));
         swc1(sp + 0x48, fpu_add(lwc1(sp + 0x48), 10.0f));
         swc1(sp + 0x48, floor_probe_v(0.5f, V(sp + 0x40), 0));  // (its result is not used: the ball goes to the box's centre)
-        vf_ball_launch_l18(lwu(pv + 0x33c), sp + 0x30, box_centre(lw(pv + 0x344)), 1, 1.0f);
+        vf_ball_launch_l18_shape(lwu(pv + 0x33c), sp + 0x30, box_centre(lw(pv + 0x344)), 1, 1.0f);
         sw(pv + 0x33c, 0);
         return;
     }
@@ -483,7 +483,7 @@ void state_choose(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
         float best = 0.0f;
         const uint32_t c = sp + 0x20;
         for (uint32_t k = 0; k < 3; ++k) {  // (the bearing from the hero and from the box, both seen from the home)
-            lq_sq(c, box_centre(lw(pv + 0x280 + k * 4)));
+            lvd::shape_copy_row(c, box_centre(lw(pv + 0x280 + k * 4)));
             const float from_hero = atan2_f(fpu_sub(lwc1(pv + 0x3c0), lwc1(HERO + 0x80)), fpu_sub(lwc1(pv + 0x3c4), lwc1(HERO + 0x84)));
             const float from_box = atan2_f(fpu_sub(lwc1(pv + 0x3c0), lwc1(c + 0)), fpu_sub(lwc1(pv + 0x3c4), lwc1(c + 4)));
             const float d = angle_dist(from_hero, from_box);
@@ -630,7 +630,7 @@ void state_barrage(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
             vec3_add(V(aim), V(aim), V(from));
         }
         if (lw(HERO_MODE) == 0xf) {
-            lq_sq(from, box_centre(lw(pv + 0x344)));
+            lvd::shape_copy_row(from, box_centre(lw(pv + 0x344)));
             vec3_sub(V(aim), V(aim), V(from));
             if (29.0f < vec2_length(V(aim))) vec2_set_length(V(aim), V(aim), 29.0f);
             vec3_add(V(aim), V(aim), V(from));
@@ -659,7 +659,7 @@ void state_bombs(uint32_t m, uint32_t pv, uint32_t sp) {
     vf_boss_orbit_l18(m);
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x354))) != 0) {
         const uint32_t centre = sp + 0x20, from = sp + 0x30, to = sp + 0x40;
-        lq_sq(centre, box_centre(lw(pv + 0x344)));
+        lvd::shape_copy_row(centre, box_centre(lw(pv + 0x344)));
         vec3_set_length(V(from), V(m + 0xc0), 3.0f);
         vec3_add(V(from), V(from), V(m + 0x10));
         swc1(from + 8, fpu_add(lwc1(from + 8), 3.0f));
@@ -721,7 +721,7 @@ void state_robots(uint32_t m, uint32_t pv, uint32_t sp) {
 // 18: the lunge to the lunge box +0x3a8 (12 a frame); there: the energy ball (state 14, animation 7) at the target
 void state_lunge(uint32_t m, uint32_t pv, uint32_t target) {
     face(m, pv, pv + 0x70);
-    if (vf_boss_home_step_l18(m, box_centre(lw(pv + 0x3a8)), fpu_mul(dt(), 12.0f)) == 0) return;
+    if (vf_boss_home_step_l18_shape(m, box_centre(lw(pv + 0x3a8)), fpu_mul(dt(), 12.0f)) == 0) return;
     sb(m + 0x20, 0xe);
     anim_to(m, 7, 0x14);
     lq_sq(pv + 0x320, target + 0x10);
@@ -745,7 +745,7 @@ void state_charge(uint32_t m, uint32_t pv) {
         if (vec2_distance(V(HERO + 0x80), V(path + (lwu(path) << 4))) < 3.0f) stop = true;
     }
     if (lw(HERO + 0x2084) == 0x16 && vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 12.0f) stop = true;
-    if (fpu_add(lwc1(L18_ADDR(0x00162378)), 5.8f) < vec2_distance(V(HERO_AT), V(box_centre(lw(pv + 0x258))))) stop = true;
+    if (fpu_add(lwc1(L18_ADDR(0x00162378)), 5.8f) < vec2_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x258))))) stop = true;
     if (!stop) return;
     slot_stop(m, pv);
     sb(m + 0x20, 0xc);
@@ -840,8 +840,8 @@ bool state_end(uint32_t m, uint32_t pv, uint32_t sp) {
         if (region_core_moved()) sb(scene + 0x4a, 1);
         else sh(scene + 0x46, 1);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x294));
-        lq_sq(scene + 0x10, box + 0x30);
-        lq_sq(scene + 0x20, box + 0x70);
+        lvd::shape_copy_row(scene + 0x10, box + 0x30);
+        lvd::shape_copy_row(scene + 0x20, box + 0x70);
         sb(m + 0x20, 7);
         sw(pv + 0x39c, 0x1b);
         return true;

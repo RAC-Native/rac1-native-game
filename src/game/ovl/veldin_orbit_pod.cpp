@@ -65,8 +65,8 @@ bool done(uint32_t m) {
 // the pod's moby put at the end `side` (its box +0x78 / +0x7c: the centre +0x30 and the angles +0x70)
 void put_at(uint32_t m, uint32_t pv, uint32_t side) {
     const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0x78 + side * 4));
-    lq_sq(m + 0x10, b + 0x30);
-    lq_sq(m + 0x40, b + 0x70);
+    lvd::shape_copy_row(m + 0x10, b + 0x30);
+    lvd::shape_copy_row(m + 0x40, b + 0x70);
 }
 
 // the path `i` of the ride's table +0x60 / +0x68 / +0x70 for the direction `dir`
@@ -120,7 +120,7 @@ int32_t vo_2f2180_l17(uint32_t m, int32_t dir) {
     vec3_lerp(V(m + 0x10), lvd::path_row(point(pod_path, ic)), lvd::path_row(point(pod_path, ic + 1)), frac_c);
     uid5_set_pvar_80(cam);
     const uint32_t hide = lvd::box(lvd::BOXES, lw(pv + 0x84));
-    hero_place(hide + 0x30, hide + 0x70, 0x72, 0);
+    hero_place_shape(hide + 0x30, hide + 0x70, 0x72, 0);
     if (ic > 0) {  // the pod's yaw and pitch between its path's turns at the points ic - 1, ic, ic + 1
         const uint32_t p0 = point(pod_path, ic - 1), p1 = point(pod_path, ic), p2 = point(pod_path, ic + 1);
         const float y0 = atan2_f(fpu_sub(lvd::path_f32(p1 + 0), lvd::path_f32(p0 + 0)), fpu_sub(lvd::path_f32(p1 + 4), lvd::path_f32(p0 + 4)));
@@ -233,13 +233,13 @@ void vo_class1448_update_l17(uint32_t m) {
             uid5_set_pvar_80(at);
             uid5_set_pvar_90(ang);
             const uint32_t hide = lvd::box(lvd::BOXES, lw(pv + 0x84));
-            hero_place(hide + 0x30, hide + 0x70, 0x72, 0);
+            hero_place_shape(hide + 0x30, hide + 0x70, 0x72, 0);
             break;
         }
         if (!done(m)) break;
         const uint32_t side = lwu(pv + 0x94);
-        const float here = vec2_distance(V(P + 0x80), V(lvd::box(lvd::BOXES, lw(pv + 0x78 + side * 4)) + 0x30));
-        const float there = vec2_distance(V(P + 0x80), V(lvd::box(lvd::BOXES, lw(pv + 0x78 + (lwu(pv + 0x94) ^ 1) * 4)) + 0x30));
+        const float here = vec2_distance(V(P + 0x80), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x78 + side * 4)) + 0x30));
+        const float there = vec2_distance(V(P + 0x80), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x78 + (lwu(pv + 0x94) ^ 1) * 4)) + 0x30));
         if (!(there < here)) break;
         sw(pv + 0x80, lwu(pv + 0x80) ^ 1);
         sw(pv + 0x98, lwu(pv + 0x98) ^ 1);

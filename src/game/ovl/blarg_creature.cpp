@@ -334,7 +334,7 @@ void blg_class1048_update_l6(uint32_t m) {
         }
         if (lbu(m + 0x53) != 6) break;
         sb(m + 0x20, 5);
-        lq_sq(pv + 0x170, lvd::box(lvd::BOXES, lw(pv + 0x1bc)) + 0x30);
+        lvd::shape_copy_row(pv + 0x170, lvd::box(lvd::BOXES, lw(pv + 0x1bc)) + 0x30);
         const float speed = fpu_div(vec2_distance(V(pos), V(pv + 0x170)), static_cast<float>(frame_scale_i(0x3c)));
         swc1(pv + 0x88, speed);
         swc1(pv + 0x8c, sub_0025abf0(pos, pv + 0x170, nullptr, speed, -lwc1(pv + 0x80)));

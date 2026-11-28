@@ -19,6 +19,7 @@
 #include <game/ovl/veldin_orbit_mobys.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -44,9 +45,9 @@ void skill_point_earned() {
 
 // the camera turned toward the centre of box `box`; true when it looks there (within 2 degrees)
 bool camera_turned_to(int32_t box) {
-    cam0_turn_point(lvd::box(lvd::BOXES, box) + 0x30, u2f(0x3cd67750u), 0.0f);
+    cam0_turn_point_shape(lvd::box(lvd::BOXES, box) + 0x30, u2f(0x3cd67750u), 0.0f);
     const uint32_t b = lvd::box(lvd::BOXES, box);
-    const float yaw = atan2_f(fpu_sub(lwc1(b + 0x30), lwc1(L17_ADDR(0x001676c0))), fpu_sub(lwc1(b + 0x34), lwc1(L17_ADDR(0x001676c4))));
+    const float yaw = atan2_f(fpu_sub(lvd::shape_f32(b + 0x30), lwc1(L17_ADDR(0x001676c0))), fpu_sub(lvd::shape_f32(b + 0x34), lwc1(L17_ADDR(0x001676c4))));
     return angle_dist(lwc1(L17_ADDR(0x001676d8)), yaw) < u2f(0x3d0efa35u);
 }
 }  // namespace

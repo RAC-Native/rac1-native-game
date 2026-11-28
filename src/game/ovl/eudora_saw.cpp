@@ -459,14 +459,14 @@ void eud_class340_update_l4(uint32_t m) {
         auto box = [&] { return lvd::box(lvd::BOXES, lh(pv + 0x158)); };
         switch (lh(pv + 0x15a)) {
         case 0:  // going there (animation 1)
-            lq_sq(goal, box() + 0x30);
-            saw_turn(m, pv, lwc1(box() + 0x78));
+            lvd::shape_copy_row(goal, box() + 0x30);
+            saw_turn(m, pv, lvd::shape_f32(box() + 0x78));
             if (lbu(m + 0x53) != 1) anim_to(m, 1, 0xa);
-            if (vec2_distance(V(pos), V(goal)) < 1.0f && angle_dist(lwc1(m + 0x48), lwc1(box() + 0x78)) < kTenDegrees)
+            if (vec2_distance(V(pos), V(goal)) < 1.0f && angle_dist(lwc1(m + 0x48), lvd::shape_f32(box() + 0x78)) < kTenDegrees)
                 sh(pv + 0x15a, 1);
             break;
         case 1:  // resting
-            lq_sq(goal, box() + 0x30);
+            lvd::shape_copy_row(goal, box() + 0x30);
             if (lbu(m + 0x53) != 7) {
                 anim_to(m, 7, 0xa);
             } else if (anim_ended(m)) {
@@ -476,7 +476,7 @@ void eud_class340_update_l4(uint32_t m) {
             }
             break;
         case 2:  // turning to its path's point: then patrolling, the boxes left alone four seconds
-            lq_sq(goal, box() + 0x30);
+            lvd::shape_copy_row(goal, box() + 0x30);
             saw_turn(m, pv, heading_to(m, path_point(path)));
             if (angle_dist(lwc1(m + 0x48), heading_to(m, path_point(path))) < kTenDegrees) {
                 sb(m + 0x20, 4);

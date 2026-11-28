@@ -3,6 +3,7 @@
 // sweeps the line of its box (+0x80) firing shots of class 681 (0x2a9) while a target is inside its trigger box (+0x90)
 // (4), and sinks again (5) when every turret of its group is idle. Destroyed, it explodes (6).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -189,8 +190,8 @@ void olt_class30_update_l14(uint32_t m) {
         const float ang = angle_add(phase, fpu_mul(lwc1(pv + 0x84), u2f(0x3c8efa35u)));  // deg->rad
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x80));
         Vec4 aim{};
-        vec3_scale(aim, V(box + 0x10), sin_vu(ang));
-        vec3_add(aim, aim, V(box + 0x30));
+        vec3_scale(aim, lvd::shape_row(box + 0x10), sin_vu(ang));
+        vec3_add(aim, aim, lvd::shape_row(box + 0x30));
         swc1(m + 0x48, atan2_f(fpu_sub(aim.x, lwc1(m + 0x10)), fpu_sub(aim.y, lwc1(m + 0x14))));
 
         timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x9c)));

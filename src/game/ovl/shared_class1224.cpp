@@ -24,6 +24,7 @@
 #include <game/ovl/variants_l15.h>
 #include <game/ovl/variants_l17.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 
 namespace rac1 {
@@ -125,7 +126,7 @@ void class1224_bolt(uint32_t m) {
     const int32_t frames = rand_range(lo, frame_scale_i(lw(tune + 8)));
     sw(pv + 0x620, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(frames))));
     sh(pv + 0x12, static_cast<uint32_t>(frames));
-    const float length = vec3_length(V(volume(pv) + 0x10));
+    const float length = vec3_length(lvd::shape_row(volume(pv) + 0x10));
     const float span = fpu_add(length, length);
     // the raw points along the volume's y axis: the three at each end straight, the rest spread and drifting
     for (int32_t i = 0; i < POINTS; ++i) {
@@ -176,9 +177,9 @@ void class1224_bolt(uint32_t m) {
     // the sparks (only with the camera 4 or more away from the volume's centre in the plane): at every eighth point of the
     // bolt and at the first two forks' ends, in the world (the volume's rotation and centre)
     const uint32_t vol = volume(pv);
-    if (4.0f <= vec2_distance(V(vol + 0x30), V(OV(0x00166dc0)))) {
-        euler_to_mat4_vu(M(matrix), V(volume(pv) + 0x70));
-        lq_sq(matrix + 0x30, volume(pv) + 0x30);
+    if (4.0f <= vec2_distance(lvd::shape_row(vol + 0x30), V(OV(0x00166dc0)))) {
+        euler_to_mat4_vu(M(matrix), lvd::shape_row(volume(pv) + 0x70));
+        lvd::shape_copy_row(matrix + 0x30, volume(pv) + 0x30);
         auto spark = [tune, step, jitter](uint32_t n, int32_t texture) {
             const int32_t life = frame_scale_i(rand_mod(10) + 20);
             spawn_particle_02(step, jitter, jitter, lwu(tune + 0x50), lwu(tune + 0x54), n, 0xf, static_cast<uint32_t>(life), texture);
@@ -234,22 +235,22 @@ void class1224_strike(uint32_t m) {
         swc1(hit + 4, lwc1(facing + 4));
     }
     // the two ends, clipped once each (pvars +8 / +0xa set by a new bolt)
-    lq_sq(centre, volume(pv) + 0x30);
+    lvd::shape_copy_row(centre, volume(pv) + 0x30);
     if (lh(pv + 8) != 0) {
-        vec3_add(V(end_a), V(centre), V(volume(pv) + 0x10));
+        vec3_add(V(end_a), V(centre), lvd::shape_row(volume(pv) + 0x10));
         if (clip_end(m, centre, end_a, pv + 0x630, from)) sh(pv + 8, 0);
     }
     if (lh(pv + 0xa) != 0) {
-        vec3_sub(V(end_b), V(centre), V(volume(pv) + 0x10));
+        vec3_sub(V(end_b), V(centre), lvd::shape_row(volume(pv) + 0x10));
         if (clip_end(m, centre, end_b, pv + 0x640, from)) sh(pv + 0xa, 0);
     }
     lq_sq(end_a, pv + 0x630);
     lq_sq(end_b, pv + 0x640);
     // the sweeps: the bolt moved out and back along the volume's x and z axes by the reach
-    vec3_set_length(V(off), V(volume(pv)), lwc1(pv + 0x1c));
+    vec3_set_length(V(off), lvd::shape_row(volume(pv)), lwc1(pv + 0x1c));
     sweep(m, end_a, end_b, off, from, to, hit, true);
     sweep(m, end_a, end_b, off, from, to, hit, false);
-    vec3_set_length(V(off), V(volume(pv) + 0x20), lwc1(pv + 0x1c));
+    vec3_set_length(V(off), lvd::shape_row(volume(pv) + 0x20), lwc1(pv + 0x1c));
     sweep(m, end_a, end_b, off, from, to, hit, true);
     sweep(m, end_a, end_b, off, from, to, hit, false);
     ee_stack_free(0x150);
@@ -291,10 +292,10 @@ void class1224_draw(uint32_t m) {
     const uint32_t quad = sp, colours = sp + 0x40, uvs = sp + 0x50, regs = sp + 0x70;
     const uint32_t matrix = sp + 0x1b0, inverse = sp + 0x1f0, eye = sp + 0x230;
     const uint32_t prev_side = sp + 0x240, side = sp + 0x250, to_eye = sp + 0x260, along = sp + 0x270;
-    euler_to_mat4_vu(M(matrix), V(volume(pv) + 0x70));
+    euler_to_mat4_vu(M(matrix), lvd::shape_row(volume(pv) + 0x70));
     mat3_transpose(M(inverse), M(matrix));
-    lq_sq(matrix + 0x30, volume(pv) + 0x30);
-    vec3_sub(V(eye), V(OV(0x00166dc0)), V(volume(pv) + 0x30));
+    lvd::shape_copy_row(matrix + 0x30, volume(pv) + 0x30);
+    vec3_sub(V(eye), V(OV(0x00166dc0)), lvd::shape_row(volume(pv) + 0x30));
     mat3_transform(V(eye), V(eye), M(inverse));
     // the quad's GS words (as class 1135's ring: the texture's TEX0, the CLAMP-like word, the blend from four selectors,
     // loaded sign-extended and shifted as doublewords)
@@ -355,7 +356,7 @@ void class1224_update(uint32_t m) {
         class1224_bolt(m);
         sh(pv + 0x10, static_cast<uint32_t>(frame_scale_i(lw(pv + 0xc))));
         sb(m + 0x20, 2);
-        swc1(pv + 0x624, vec3_length(V(volume(pv) + 0x10)));
+        swc1(pv + 0x624, vec3_length(lvd::shape_row(volume(pv) + 0x10)));
         sh(pv + 0xa, 1);
         sh(pv + 8, 1);
         break;

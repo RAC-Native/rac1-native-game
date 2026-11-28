@@ -377,8 +377,8 @@ void pok_2d14b0_l11(uint32_t m) {
         lq_sq(m + 0x10, b + 0x30);
         lq_sq(m + 0x40, b + 0x70);
     };
-    auto lift = [&](uint32_t off, float by) { lvd::set_shape_f32(box(off) + 0x38, fpu_add(lwc1(box(off) + 0x38), by)); };
-    auto lower = [&](uint32_t off) { lvd::set_shape_f32(box(off) + 0x38, fpu_sub(lwc1(box(off) + 0x38), 500.0f)); };
+    auto lift = [&](uint32_t off, float by) { lvd::set_shape_f32(box(off) + 0x38, fpu_add(lvd::shape_f32(box(off) + 0x38), by)); };
+    auto lower = [&](uint32_t off) { lvd::set_shape_f32(box(off) + 0x38, fpu_sub(lvd::shape_f32(box(off) + 0x38), 500.0f)); };
     switch (lbu(m + 0x20)) {  // (jump table L11:0x21aa80)
     case 0: {  // (0x002d159c)
         talk_init(m, talk);
@@ -406,7 +406,7 @@ void pok_2d14b0_l11(uint32_t m) {
             pok_30a840_l11(pv_moby(pv, 0xf4));
             return;
         }
-        if (collected(lwu(pv + 0x108)) && vec3_distance(V(kHeroPos), V(box(0xe4) + 0x30)) < 12.0f) {
+        if (collected(lwu(pv + 0x108)) && vec3_distance(V(kHeroPos), lvd::shape_row(box(0xe4) + 0x30)) < 12.0f) {
             sw(pv + 0x158, 1);
             place_at(box(0xe4));
             pok_2d2088_l11(m, 6);
@@ -496,7 +496,7 @@ void pok_2d14b0_l11(uint32_t m) {
         if (vec2_distance(V(m + 0x10), V(pv + 0x120)) < 0.5f) {
             const uint32_t next = lwu(pv + 0x158) + 1;
             sw(pv + 0x158, next);
-            lq_sq(pv + 0x120, box(0xd0 + (next << 2)) + 0x30);
+            lvd::shape_copy_row(pv + 0x120, box(0xd0 + (next << 2)) + 0x30);
             sw(pv + 0x15c, 4);
             pok_2d2088_l11(m, 7);
         }

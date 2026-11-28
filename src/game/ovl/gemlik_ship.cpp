@@ -23,6 +23,7 @@
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ammo_pickup.h>
 #include <game/ovl/arrival.h>
@@ -310,9 +311,9 @@ void gml_2ba178_l13(uint32_t m, uint32_t pv) {
     float reach_z = 310.0f, reach_xy = 500.0f;
     if (lw(pv + 0x110) != -1) {
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x110));
-        lq_sq(goal, box + 0x30);
-        reach_z = vec3_length(V(box + 0x20));
-        vec3_add(V(ext), V(box), V(box + 0x10));
+        lvd::shape_copy_row(goal, box + 0x30);
+        reach_z = vec3_length(lvd::shape_row(box + 0x20));
+        vec3_add(V(ext), lvd::shape_row(box), lvd::shape_row(box + 0x10));
         reach_xy = vec3_length(V(ext));
     } else {
         lq_sq(goal, L13_ADDR(0x00161430));
@@ -576,10 +577,10 @@ void gml_class69_update_l13(uint32_t m) {
         if (fade != 1.0f) break;
         if (lw(pv + 0x130) != -1) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x130));
-            hero_place(box + 0x30, box + 0x70, 0x32, 1);
+            hero_place_shape(box + 0x30, box + 0x70, 0x32, 1);
             const uint32_t box2 = lvd::box(lvd::BOXES, lw(pv + 0x130));
-            lq_sq(m + 0x10, box2 + 0x30);
-            lq_sq(m + 0x40, box2 + 0x70);
+            lvd::shape_copy_row(m + 0x10, box2 + 0x30);
+            lvd::shape_copy_row(m + 0x40, box2 + 0x70);
         }
         if (!fix10) hero_set_state(0x32, 1);  // (1.02 Gameplay, fix 10: skipped when set at the press)
         camera_scripted_set(m + 0x10, m + 0x40, 0, 0, 0);
@@ -657,7 +658,7 @@ void gml_class69_update_l13(uint32_t m) {
         ship_scenery(1);
         if (lw(pv + 0x12c) != -1) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x12c));
-            hero_place(box + 0x30, box + 0x70, 0, 1);
+            hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         } else {
             hero_place(pv + 0x40, lvd::box(lvd::BOXES, lw(pv + 0xfc)) + 0x70, 0, 1);
         }
@@ -703,8 +704,8 @@ void gml_class69_update_l13(uint32_t m) {
             lq_sq(m + 0x40, pv + 0x50);
         } else {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x100));
-            lq_sq(m + 0x10, box + 0x30);
-            lq_sq(m + 0x40, box + 0x70);
+            lvd::shape_copy_row(m + 0x10, box + 0x30);
+            lvd::shape_copy_row(m + 0x40, box + 0x70);
             swc1(m + 0x18, fpu_add(lwc1(m + 0x18), u2f(0x3f12bbedu)));
         }
         swc1(m + 0x2c, lwc1(lwu(m + 0x24) + 0x24));
@@ -715,7 +716,7 @@ void gml_class69_update_l13(uint32_t m) {
             ship_groups(pv, 0);
             ship_scenery(1);
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0xfc));
-            hero_place(box + 0x30, box + 0x70, 0, 1);
+            hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         }
         if (lbu(m + 0xb0) != 0xff) checkpoint_mark_collected(lbu(m + 0xb0));
         sound_stop(pv + 0x108, m);

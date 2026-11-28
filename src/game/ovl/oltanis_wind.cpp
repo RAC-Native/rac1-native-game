@@ -5,6 +5,7 @@
 // frames (+0x50a / +0x50c); once he leaves it the push dies away over 0x161c04 frames (+0xc / +0x10; +0xe = pushing).
 // Pvars: +0x08 the force, +0x14 / +0x18 / +0x1c the box's half sizes (the first doubled).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -27,7 +28,7 @@ void class610_mote_respawn(uint32_t m, int32_t k, const Vec4& dir) {
     Vec4 across{};
     vec3_cross_ba(across, dir, up);
     const uint32_t p = pv + 0x20u + (static_cast<uint32_t>(k) << 4);
-    V(p) = V(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x30);
+    V(p) = lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x30);
     const float back = -lwc1(pv + 0x14);
     const float side = rand_range_signed_f(0.0f, lwc1(pv + 0x18));
     const float high = rand_range_signed_f(0.0f, lwc1(pv + 0x1c));
@@ -104,10 +105,10 @@ void olt_class610_update_l14(uint32_t m) {
             return;
         }
         sh(pv + 0xe, 0);
-        const float length = vec3_length(V(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x0));
+        const float length = vec3_length(lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x0));
         swc1(pv + 0x14, fpu_add(length, length));
-        swc1(pv + 0x18, vec3_length(V(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x10)));
-        swc1(pv + 0x1c, vec3_length(V(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x20)));
+        swc1(pv + 0x18, vec3_length(lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x10)));
+        swc1(pv + 0x1c, vec3_length(lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x504)) + 0x20)));
         const int32_t fade = frame_scale_i(lh(pv + 0x508));
         sh(pv + 0x50a, static_cast<uint16_t>(fade));
         swc1(pv + 0x50c, fpu_div(1.0f, int_to_float(static_cast<int16_t>(fade))));

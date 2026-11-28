@@ -423,10 +423,10 @@ void kerwan_class822_update_l3(uint32_t m) {
         lvd::set_shape_word(box + 0x38, 0);
         {
             Vec4 at_back;
-            vec3_add(at_back, V(box + 0x30), lvd::path_row(back + 0x10));
+            vec3_add(at_back, lvd::shape_row(box + 0x30), lvd::path_row(back + 0x10));
             lvd::set_shape_row(box + 0x30, at_back);
         }
-        lvd::set_shape_f32(box + 0x38, fpu_add(lwc1(box + 0x38), u2f(0x402ccccdu)));
+        lvd::set_shape_f32(box + 0x38, fpu_add(lvd::shape_f32(box + 0x38), u2f(0x402ccccdu)));
         lvd::set_shape_row(box + 0x70, Vec4{0.0f, 0.0f, 0.0f, 0.0f});
         lvd::set_shape_f32(box + 0x78, first_leg_heading(back));
         sw(cpv + 0x2c, static_cast<uint32_t>(frame_scale_i(0x2710)));

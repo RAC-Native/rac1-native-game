@@ -126,9 +126,9 @@ void sentry_frame(uint32_t m, bool b) {
         } else {  // the hero inside its box (in the box's frame), or not
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x194));
             const uint32_t d = frame, local = frame + 0x10;
-            vec3_sub(V(d), V(HERO_POS), V(box + 0x30));
+            vec3_sub(V(d), V(HERO_POS), lvd::shape_row(box + 0x30));
             sw(d + 0xc, 0);
-            mat3_transform(V(local), V(d), M(box + 0x40));
+            mat3_transform(V(local), V(d), lvd::shape_mat(box + 0x40));
             const float x = lwc1(local), y = lwc1(local + 4), z = lwc1(local + 8);
             if (x <= -1.0f || (b ? 1.0f : 0.0f) <= x || y <= -1.0f || 1.0f <= y || z <= -1.0f || 1.0f <= z) sw(pv + 0x104, 2);
         }
@@ -359,7 +359,7 @@ void point_about_floor(uint32_t pv, uint32_t off, uint32_t to) {
     swc1(off + 8, rand_range_f(lwc1(L10_ADDR(0x00161e04)), lwc1(L10_ADDR(0x00161e08))));
     vec3_add(V(to), V(off), V(pv + 0x130));
 }
-float box_height(uint32_t pv) { return lwc1(lvd::box(lvd::BOXES, lw(pv + 0x194)) + 0x38); }
+float box_height(uint32_t pv) { return lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x194)) + 0x38); }
 }  // namespace
 
 // Class 1199: a flying sentry that dives at its target. Its frame's common part (orx_2e17c0_l10), its joint 1's node

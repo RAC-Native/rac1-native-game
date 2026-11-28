@@ -26,6 +26,7 @@
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ammo_pickup.h>
 #include <game/ovl/arrival.h>
@@ -196,11 +197,11 @@ void vo_2edf10_l17(uint32_t m, uint32_t yaw_in, uint32_t pitch_in) {
     vec3_scale(V(ahead), V(pv + 0x10), fpu_mul(lwc1(pv + 0x64), frames));
     vec3_add(V(ahead), V(ahead), V(m + 0x10));
     const float z = lwc1(ahead + 8);
-    vec3_sub(V(ahead), V(ahead), V(lvd::box(lvd::BOXES, lw(pv + 0x12c)) + 0x30));
+    vec3_sub(V(ahead), V(ahead), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x12c)) + 0x30));
     const float off = vec2_length(V(ahead));
     const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x12c));
-    const float reach = vec2_length(V(box));
-    const float half = lwc1(box + 0x28), mid = lwc1(box + 0x38);
+    const float reach = vec2_length(lvd::shape_row(box));
+    const float half = lvd::shape_f32(box + 0x28), mid = lvd::shape_f32(box + 0x38);
     const float top = fpu_add(half, mid), bottom = fpu_add(-half, mid);
     const float back = angle_add(atan2_f(lwc1(ahead + 0), lwc1(ahead + 4)), u2f(0x40490fd0u));
     if (fpu_sub(reach, 10.0f) < off) {
@@ -308,9 +309,9 @@ void vo_2ec360_l17(uint32_t m, uint32_t pv) {
     float reach_z = 310.0f, reach_xy = 500.0f;
     if (lw(pv + 0x110) != -1) {
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x110));
-        lq_sq(goal, box + 0x30);
-        reach_z = vec3_length(V(box + 0x20));
-        vec3_add(V(ext), V(box), V(box + 0x10));
+        lvd::shape_copy_row(goal, box + 0x30);
+        reach_z = vec3_length(lvd::shape_row(box + 0x20));
+        vec3_add(V(ext), lvd::shape_row(box), lvd::shape_row(box + 0x10));
         reach_xy = vec3_length(V(ext));
     } else {
         lq_sq(goal, L17_ADDR(0x001621f0));
@@ -571,10 +572,10 @@ void vo_class1379_update_l17(uint32_t m) {
         music_track_request(2, 4);
         if (lw(pv + 0x120) != -1) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x120));
-            hero_place(box + 0x30, box + 0x70, 0x32, 1);
+            hero_place_shape(box + 0x30, box + 0x70, 0x32, 1);
             const uint32_t box2 = lvd::box(lvd::BOXES, lw(pv + 0x120));
-            lq_sq(m + 0x10, box2 + 0x30);
-            lq_sq(m + 0x40, box2 + 0x70);
+            lvd::shape_copy_row(m + 0x10, box2 + 0x30);
+            lvd::shape_copy_row(m + 0x40, box2 + 0x70);
         }
         hud_message_force(6, 0);
         if (!fix10) hero_set_state(0x32, 1);  // (1.02 Gameplay, fix 10: skipped when set at the press)
@@ -632,7 +633,7 @@ void vo_class1379_update_l17(uint32_t m) {
         swc1(m + 0x2c, lwc1(lwu(m + 0x24) + 0x24));
         moby_update_transform_kept(m);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0xfc));
-        hero_place(box + 0x30, box + 0x70, 0, 1);
+        hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         music_track_request(0, 5);
         sound_stop(pv + 0x108, m);
         sound_stop(pv + 0x10c, m);
@@ -673,8 +674,8 @@ void vo_class1379_update_l17(uint32_t m) {
             lq_sq(m + 0x40, pv + 0x50);
         } else {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x100));
-            lq_sq(m + 0x10, box + 0x30);
-            lq_sq(m + 0x40, box + 0x70);
+            lvd::shape_copy_row(m + 0x10, box + 0x30);
+            lvd::shape_copy_row(m + 0x40, box + 0x70);
             swc1(m + 0x18, fpu_add(lwc1(m + 0x18), u2f(0x3f12bbedu)));
         }
         swc1(m + 0x2c, lwc1(lwu(m + 0x24) + 0x24));
@@ -685,7 +686,7 @@ void vo_class1379_update_l17(uint32_t m) {
             ship_group(pv, 0);
             vo_253a90_l17(0x325, 1, 1, -1);
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0xfc));
-            hero_place(box + 0x30, box + 0x70, 0, 1);
+            hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         }
         if (lbu(m + 0xb0) != 0xff) checkpoint_mark_collected(lbu(m + 0xb0));
         sound_stop(pv + 0x108, m);

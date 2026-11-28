@@ -15,6 +15,7 @@
 // the second list, 2 the first), +0x1d the one it starts on (0: the first). When the watched moby's state is in the
 // list waited on, the states are given and it waits on the other list.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/enemy_749.h>
@@ -290,8 +291,8 @@ void gml_class1353_update_l13(uint32_t m) {
         if (b != -1 && lw(pv + 0x10) != -1) {
             const uint32_t ship = moby_at(lw(pv + 0x10));
             const uint32_t box = lvd::box(lvd::BOXES, b);
-            lq_sq(ship + 0x10, box + 0x30);
-            hero_place(box + 0x30, box + 0x70, 0, 1);
+            lvd::shape_copy_row(ship + 0x10, box + 0x30);
+            hero_place_shape(box + 0x30, box + 0x70, 0, 1);
             sb(0x001413f5, 1);
             swc1(lwu(ship + 0x78) + 0x7c, u2f(0x3f7d70a4u));
             swc1(L13_ADDR(0x0015f3fc), u2f(0x3f7d70a4u));
@@ -316,7 +317,7 @@ void gml_class1353_update_l13(uint32_t m) {
         if (const uint32_t o = moby_at(i); o != 0 && lh(o + 0xa6) == 0x184 && alive(o)) break;
         hide(0x10, 2);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 8));
-        hero_place(box + 0x30, box + 0x70, 0x72, 1);
+        hero_place_shape(box + 0x30, box + 0x70, 0x72, 1);
         sb(0x0013d3ee, 1);
         hide(0x20, 0x41);
         music_track_request(0, 5);

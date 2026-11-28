@@ -438,7 +438,7 @@ void olt_class922_update_l14(uint32_t m) {
     case 2: {  // (0x002fdc68) flying
         const Frame f(0xb0);
         const uint32_t sp = f.sp, way = sp + 0x20;
-        vec3_sub(V(way), V(lvd::box(lvd::BOXES, lw(pv)) + 0x30), V(m + 0x10));
+        vec3_sub(V(way), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv)) + 0x30), V(m + 0x10));
         const float left = vec3_length(V(way));
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0xc)));
         const float step = fpu_mul(lwc1(L14_ADDR(0x00161fa8)), lwc1(0x0015ed6cu));
@@ -451,7 +451,7 @@ void olt_class922_update_l14(uint32_t m) {
             const uint32_t target = level_moby(lw(pv + 4));
             sw(pv + 8, 0xffffffffu);
             if (target != 0) moby_retire(target);
-            lq_sq(m + 0x10, lvd::box(lvd::BOXES, lw(pv)) + 0x30);
+            lvd::shape_copy_row(m + 0x10, lvd::box(lvd::BOXES, lw(pv)) + 0x30);
             lq_sq(sp + 0x30, m + 0xc0);
             swc1(sp + 0x38, 1.0f);
             explosion_effect(m, sp + 0x30, m + 0x10, 0x14, 10, 12, 0, 1, 10, -1, 0, 0.0f, 0.0f, 10.0f, 6.0f, 9.0f, 1.0f, 30.0f);

@@ -123,6 +123,10 @@ void nov_class1546_update_l1(uint32_t m);  // L1:0x0030c190  class 1546, the sce
 // The scripted camera's pvars +0x90 set from `src` (Novalis's build of uid5_set_pvar_90; called by shared_class280.cpp and
 // shared_gold_bolt.cpp on Novalis).
 void nov_316e28_l1(uint32_t src);          // L1:0x00316e28
+// its value form (the quadword by value) and its shape form (`src` a shape's row, read at the call through the level
+// data's read API at lq_sq's aligned address)
+void nov_316e28_l1_v(const Vec4& v);       // L1:0x00316e28
+void nov_316e28_l1_shape(uint32_t src);    // L1:0x00316e28
 
 // ---- class 1848 (novalis_reflections.cpp; its draw in novalis_draw_cbs.h)
 void nov_class1848_update_l1(uint32_t m);  // L1:0x0030f208

@@ -17,6 +17,7 @@
 #include <game/ovl/shared_helpers.h>
 #include <game/ovl/variants_l11.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -153,7 +154,7 @@ void pok_class298_update_l11(uint32_t m) {
         if (!(abs_f(fpu_sub(lwc1(kHeroPos + 8), lwc1(m + 0x18))) < 4.0f)) return;
         checkpoint_mark_collected(lbu(m + 0xb0));
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x48));
-        checkpoint_save(box + 0x30, box + 0x70);
+        checkpoint_save_shape(box + 0x30, box + 0x70);
     };
     switch (lbu(m + 0x20)) {
     case 0:

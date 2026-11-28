@@ -135,7 +135,7 @@ void beast_frame_l6(uint32_t m) {
             sb(m + 0x20, 0xe);
             moby_drop_bolts(m, 0, -1);
             const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0xf8));
-            checkpoint_save(b + 0x30, b + 0x70);
+            checkpoint_save_shape(b + 0x30, b + 0x70);
             const uint32_t flags = lhu(m + 0x34) & 0xefffu;
             sh(m + 0x34, flags);
             if (lbu(m + 0x53) != 0xa) moby_anim_set(m, 0xa, 0, frame_scale_i(0xa));
@@ -171,7 +171,7 @@ void beast_frame_l6(uint32_t m) {
                 sb(m + 0x20, 5);
                 sw(pv + 0x170, 0);
                 const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0xf8));
-                hero_place(b + 0x30, b + 0x70, 0x72, 1);
+                hero_place_shape(b + 0x30, b + 0x70, 0x72, 1);
                 back_to_pit(m, pv);
             }
         }

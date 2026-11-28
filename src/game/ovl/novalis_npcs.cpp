@@ -13,6 +13,7 @@
 #include <game/ovl/variants_l8.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -141,7 +142,7 @@ void plumber_update_l1(uint32_t m) {
             checkpoint_mark_collected(idx);
             if (lw(pv + 0x4c) != -1) {
                 const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x4c));
-                checkpoint_save(box + 0x30, box + 0x70);
+                checkpoint_save_shape(box + 0x30, box + 0x70);
             }
         }
         sb(m + 0x20, 1);

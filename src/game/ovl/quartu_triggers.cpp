@@ -11,6 +11,7 @@
 //               inside its window of the scene's frames (0x16ce94), its cursor blinking once all is shown; a shadow then
 //               the text (draw_detector_text)
 // The original's order of calls is kept. Header quartu_mobys.h.
+#include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/lib/libc.h>
@@ -107,7 +108,7 @@ void qua_class1419_update_l15(uint32_t m) {
         sub_002330d0();
         if (const int32_t box = lw(pv + 0x4); box != -1) {
             const uint32_t b = lvd::box(lvd::BOXES, box);
-            hero_place(b + 0x30, b + 0x70, 0, 1);
+            hero_place_shape(b + 0x30, b + 0x70, 0, 1);
         }
         break;
     case 3:  // (0x002eb620) the scene over: the level left
@@ -115,7 +116,7 @@ void qua_class1419_update_l15(uint32_t m) {
         level_mark_visited(0x11);
         if (const int32_t box = lw(pv + 0x4); box != -1) {
             const uint32_t b = lvd::box(lvd::BOXES, box);
-            checkpoint_save(b + 0x30, b + 0x70);
+            checkpoint_save_shape(b + 0x30, b + 0x70);
         }
         level_arrival_message(0x11);
         level_change_request(0, -1);

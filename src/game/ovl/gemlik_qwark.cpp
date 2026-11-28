@@ -456,7 +456,7 @@ void gml_2e97e0_l13(uint32_t m, uint32_t pv, uint32_t hs) {
     color_pulse_start(m, pv + 0x60);
     sb(pv + 0x13b, 4);
     sh(pv + 0x9c, 0);
-    vec3_set_length(V(pv + 0x70), V(lvd::box(lvd::BOXES, lw(pv + 0x130))), fpu_mul(dt(), 10.0f));
+    vec3_set_length(V(pv + 0x70), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x130))), fpu_mul(dt(), 10.0f));
     const uint32_t path = slot_path(pv, lbu(pv + 0x13b));
     const int32_t i = lh(pv + 0x9c);
     lvd::path_copy_row(m + 0x10, path_point(path, i));

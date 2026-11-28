@@ -29,6 +29,7 @@
 #include <game/ovl/novalis_level_fns.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
 #include <cstdio>
@@ -97,8 +98,8 @@ void cam_trace_list() {
                      lwu(data + 0xc));
         if (lw(data + 0xc) >= 0) {  // (its box, 0x80 each at *(0x1600ec): the centre +0x30)
             const uint32_t box = lvd::box(lvd::BOXES, lw(data + 0xc));
-            std::fprintf(stderr, "[cam]   box %d at %.1f %.1f %.1f\n", lw(data + 0xc), static_cast<double>(lwc1(box + 0x30)), static_cast<double>(lwc1(box + 0x34)),
-                         static_cast<double>(lwc1(box + 0x38)));
+            std::fprintf(stderr, "[cam]   box %d at %.1f %.1f %.1f\n", lw(data + 0xc), static_cast<double>(lvd::shape_f32(box + 0x30)), static_cast<double>(lvd::shape_f32(box + 0x34)),
+                         static_cast<double>(lvd::shape_f32(box + 0x38)));
         }
         std::fprintf(stderr, "[cam]   data:");
         for (uint32_t k = 0; k < 0x40; k += 4) std::fprintf(stderr, " %08x", lwu(data + k));

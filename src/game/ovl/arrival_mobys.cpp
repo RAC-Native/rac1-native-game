@@ -5,6 +5,7 @@
 #include <game/ovl/arrival.h>
 #include <game/enhance/fixes102.h>
 #include <game/enhance/hero_modes.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
@@ -274,12 +275,9 @@ void hero_backpack_attach(uint32_t m, uint32_t pack) {
 // The scripted camera (the level camera of id 5) made the active one at `pos` / `rot` (also the
 // view's 0x166dc0), kind `kind` (+0x88), t0 at its data +0x120; kind 2: a3 at +0xe4 / +0xe0;
 // kind 3: the old view kept as its start, aimed at the hero (0x1ed630), then as kind 2.
-// orig: 0x002eaaa0
-void camera_scripted_set(uint32_t pos, uint32_t rot, int32_t kind, uint32_t a3, uint32_t t0) {
-    const uint32_t sp = ee_stack_alloc(0x40);
-    const uint32_t s0 = moby_table_find_by_uid(5);
-    lq_sq(sp, pos);
-    lq_sq(sp + 0x10, rot);
+namespace {
+// (the rest, once the position and the rotation are at sp / sp + 0x10)
+void camera_scripted_set_rest(uint32_t sp, uint32_t s0, int32_t kind, uint32_t a3, uint32_t t0) {
     lq_sq(sp + 0x20, OV(0x00166dc0));
     lq_sq(sp + 0x30, OV(0x00166dd0));
     camera_switch(s0);
@@ -308,6 +306,34 @@ void camera_scripted_set(uint32_t pos, uint32_t rot, int32_t kind, uint32_t a3, 
     sw(s5 + 4, a3);
     sw(s3 + 0xe0, a3);
     ee_stack_free(0x40);
+}
+}  // namespace
+
+// orig: 0x002eaaa0
+void camera_scripted_set(uint32_t pos, uint32_t rot, int32_t kind, uint32_t a3, uint32_t t0) {
+    const uint32_t sp = ee_stack_alloc(0x40);
+    const uint32_t s0 = moby_table_find_by_uid(5);
+    lq_sq(sp, pos);
+    lq_sq(sp + 0x10, rot);
+    camera_scripted_set_rest(sp, s0, kind, a3, t0);
+}
+
+// the value form: the two quads the address form's lq_sq copy, stored where they store them
+// orig: 0x002eaaa0
+void camera_scripted_set_v(const Vec4& pos, const Vec4& rot, int32_t kind, uint32_t a3, uint32_t t0) {
+    const uint32_t sp = ee_stack_alloc(0x40);
+    const uint32_t s0 = moby_table_find_by_uid(5);
+    V(sp) = pos;
+    V(sp + 0x10) = rot;
+    camera_scripted_set_rest(sp, s0, kind, a3, t0);
+}
+
+// on a shape's rows: both read at the call, the position first, through the read API (at lq_sq's aligned addresses)
+// orig: 0x002eaaa0
+void camera_scripted_set_shape(uint32_t pos, uint32_t rot, int32_t kind, uint32_t a3, uint32_t t0) {
+    const Vec4 p = lvd::shape_row(pos & ~15u);
+    const Vec4 r = lvd::shape_row(rot & ~15u);
+    camera_scripted_set_v(p, r, kind, a3, t0);
 }
 
 // The hero's held moby cleared (0x1414e0 / 0x1414e4).
@@ -386,12 +412,18 @@ void moby_light_zone_pick(uint32_t m) {
 // what he held dropped, his motion cleared, his state `state` (-1: kept), his moby's animation
 // restarted, 0x167014 = (his mode 0x1413dc == 0x11), his ground, the camera of type 0 when
 // `cam`, his light zone.
-// orig: 0x00216f90
-void hero_place(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) {
+namespace {
+// (kShape, the shape form: the three reads of `pos` / `rot` through the read API, lvd::shape_copy_row where lq_sq reads)
+template <bool kShape>
+void hero_place_body(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) {
     constexpr uint32_t S1 = P + 0x80;
-    lq_sq(S1, pos);
-    lq_sq(lwu(P + 0x2080) + 0x10, pos);
-    lq_sq(S1 + 0x10, rot);
+    const auto copy = [](uint32_t dst, uint32_t src) {
+        if constexpr (kShape) lvd::shape_copy_row(dst, src);
+        else lq_sq(dst, src);
+    };
+    copy(S1, pos);
+    copy(lwu(P + 0x2080) + 0x10, pos);
+    copy(S1 + 0x10, rot);
     euler_to_mat4_vu(M(P), V(S1 + 0x10));
     euler_to_mat3_vu(M(lwu(P + 0x2080) + 0xc0), V(S1 + 0x10));
     hero_hold_clear();
@@ -421,5 +453,13 @@ void hero_place(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) {
     if (cam != 0) camera_select_first();
     moby_light_zone_pick(lwu(0x001413d0));
 }
+}  // namespace
+
+// orig: 0x00216f90
+void hero_place(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) { hero_place_body<false>(pos, rot, state, cam); }
+
+// on a shape's (or a volume's) rows
+// orig: 0x00216f90
+void hero_place_shape(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) { hero_place_body<true>(pos, rot, state, cam); }
 
 }  // namespace rac1

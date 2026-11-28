@@ -285,8 +285,8 @@ void gml_class101_update_l13(uint32_t m) {
     case 6: {  // (0x002c2710): fly to the centre of box +0xd4
         sw(sp + 0x40, 0);
         const uint32_t centre = lvd::box(lvd::BOXES, lw(pv + 0xd4)) + 0x30;
-        const float d = vec3_distance(V(m + 0x10), V(centre));
-        vec3_sub(V(sp + 0x20), V(lvd::box(lvd::BOXES, lw(pv + 0xd4)) + 0x30), V(m + 0x10));
+        const float d = vec3_distance(V(m + 0x10), lvd::shape_row(centre));
+        vec3_sub(V(sp + 0x20), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0xd4)) + 0x30), V(m + 0x10));
         const float acc = fpu_mul(dt_sq(), 10.0f);
         seek_1d(sp + 0x40, pv + 0xf0, d, acc, acc, fpu_mul(dt(), 20.0f));
         vec3_set_length(V(sp + 0x20), V(sp + 0x20), lwc1(pv + 0xf0));

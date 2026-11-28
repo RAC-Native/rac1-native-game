@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+#include <runtime/kernel/vu0.h>  // rac1::Vec4
+
 namespace rac1 {
 
 // the boss's shell (class 564): its smoke along `dir` (an EE vector), its blast
@@ -83,6 +85,8 @@ uint32_t vf_burst_spawn_l18(uint32_t owner, uint32_t at, float radius);         
 void vf_burst_move_l18(uint32_t m, uint32_t at, float radius);                                                       // L18:0x002dc458
 uint32_t vf_ball_spawn_l18(uint32_t owner, uint32_t at, uint32_t frames);                                            // L18:0x002ea0f0
 void vf_ball_launch_l18(uint32_t m, uint32_t at, uint32_t target, uint32_t go, float f12);                           // L18:0x002ea168
+// `target` a shape's row: its read through the level data's read API
+void vf_ball_launch_l18_shape(uint32_t m, uint32_t at, uint32_t target, uint32_t go, float f12);                     // L18:0x002ea168
 uint32_t vf_bomb_throw_l18(uint32_t owner, int32_t group, uint32_t from, uint32_t to, uint32_t fuse, float speed);  // L18:0x002d5cf8
 uint32_t vf_robot_launch_l18(int32_t group, uint32_t from, uint32_t to, float speed);                                // L18:0x002fc668
 uint32_t vf_divers_launch_l18(uint32_t owner, int32_t group, uint32_t from);                                         // L18:0x002f0030
@@ -105,6 +109,10 @@ void vf_drek_scale_l18();                                                       
 // stepped toward an EE point (1: there), the charge at the hero, the orbit about the arena, the floating platform to
 // fly to (0: none), the next attack (a state), a bearing against a moby's yaw into `out` + 0x68
 uint32_t vf_boss_home_step_l18(uint32_t m, uint32_t goal, float max);       // L18:0x002f6878
+// its value form (the goal by value, read once where the address form reads it) and its shape form (`goal` a shape's
+// row: read at the call through the level data's read API, then the value form)
+uint32_t vf_boss_home_step_l18_v(uint32_t m, const Vec4& goal, float max);  // L18:0x002f6878
+uint32_t vf_boss_home_step_l18_shape(uint32_t m, uint32_t goal, float max);  // L18:0x002f6878
 void vf_boss_charge_l18(uint32_t m);                                         // L18:0x002f6960
 void vf_boss_orbit_l18(uint32_t m);                                          // L18:0x002f6aa0
 uint32_t vf_boss_float_pick_l18(uint32_t m);                                 // L18:0x002f6e10

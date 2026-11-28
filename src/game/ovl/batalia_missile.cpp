@@ -100,7 +100,7 @@ void missile_rubble_l8(uint32_t m, int32_t box, int32_t count, bool small) {
         swc1(piece + 0x48, rand_angle());
         for (uint32_t lane = 0; lane < 12; lane += 4) swc1(at + lane, rand_range_f(-1.0f, 1.0f));
         swc1(at + 0xc, 1.0f);
-        mat4_transform(V(at), V(at), M(lvd::box(lvd::BOXES, box)));
+        mat4_transform(V(at), V(at), lvd::shape_mat(lvd::box(lvd::BOXES, box)));
         lq_sq(piece + 0x10, at);
         vec_clear(V(offset));
         vec3_sub(V(vel), V(at), V(pos));

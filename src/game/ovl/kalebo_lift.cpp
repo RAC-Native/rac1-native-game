@@ -10,6 +10,7 @@
 // colour from the level's two by its speed. Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare. Registered
 // in kalebo_mobys.cpp; checked by batch 250 (class1826, cb2e84e8, the P16.6 checks).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -60,19 +61,19 @@ void kal_class1826_update_l16(uint32_t m) {
     auto stop_height = [&](bool down) {
         vec_clear(V(p));
         swc1(p + 8, down ? -1.0f : 1.0f);
-        mat4_transform(V(p), V(p), M(lift_cylinder(pv)));
-        return fpu_add(fpu_add(lwc1(p + 8), lwc1(lift_cylinder(pv) + 0x38)), lwc1(L16_ADDR(0x00161eac)));
+        mat4_transform(V(p), V(p), lvd::shape_mat(lift_cylinder(pv)));
+        return fpu_add(fpu_add(lwc1(p + 8), lvd::shape_f32(lift_cylinder(pv) + 0x38)), lwc1(L16_ADDR(0x00161eac)));
     };
     switch (lbu(m + 0x20)) {  // (the original's compare chain)
     case 0: {  // (0x002e8020)
         for (uint32_t k = 0; k < 0x10; k += 4) sw(p + k, 0);
         swc1(p + 8, 1.0f);
         sw(pv + 0xb4, 0xffffffffu);
-        mat3_transform(V(p), V(p), M(lift_cylinder(pv)));
-        swc1(pv + 0xa8, fpu_add(lwc1(p + 8), lwc1(lift_cylinder(pv) + 0x38)));
+        mat3_transform(V(p), V(p), lvd::shape_mat(lift_cylinder(pv)));
+        swc1(pv + 0xa8, fpu_add(lwc1(p + 8), lvd::shape_f32(lift_cylinder(pv) + 0x38)));
         sb(m + 0xbc, 1);
         sb(m + 0x20, 2);
-        swc1(m + 0x18, fpu_add(fpu_add(lwc1(p + 8), lwc1(lift_cylinder(pv) + 0x38)), lwc1(L16_ADDR(0x00161eac))));
+        swc1(m + 0x18, fpu_add(fpu_add(lwc1(p + 8), lvd::shape_f32(lift_cylinder(pv) + 0x38)), lwc1(L16_ADDR(0x00161eac))));
         break;
     }
     case 2: {  // (0x002e80ac)
@@ -100,7 +101,7 @@ void kal_class1826_update_l16(uint32_t m) {
     case 3: {  // (0x002e8290)
         const float rate = lwc1(L16_ADDR(0x00161ebc));
         float target = lwc1(pv + 0xa8), accel = fpu_mul(rate, dt2());
-        if (!(2.25f < vec2_distance(V(HERO_POS), V(lift_cylinder(pv) + 0x30))) &&
+        if (!(2.25f < vec2_distance(V(HERO_POS), lvd::shape_row(lift_cylinder(pv) + 0x30))) &&
             !(1.0f < abs_f(fpu_sub(fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8)), 2.0f))) && !(lwc1(m + 0x18) < lwc1(pv + 0xa8))) {
             target = lwc1(m + 0x18);  // (Ratchet riding it down: held where it is, 4 times the rate)
             accel = fpu_mul(fpu_mul(rate, 4.0f), dt2());
@@ -135,7 +136,7 @@ void kal_class1826_update_l16(uint32_t m) {
 void kal_cb_2e84e8_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t cyl = lift_cylinder(pv);
-    const float half = lwc1(cyl + 0x28), mid = lwc1(cyl + 0x38), rise = lwc1(pv + 0xb8);
+    const float half = lvd::shape_f32(cyl + 0x28), mid = lvd::shape_f32(cyl + 0x38), rise = lwc1(pv + 0xb8);
     const float top = fpu_add(fpu_add(mid, half), rise);
     const float bottom = fpu_add(fpu_sub(mid, half), rise);
     const float fast = fpu_div(abs_f(lwc1(pv + 0xb0)), fpu_mul(lwc1(L16_ADDR(0x00161eb8)), dt()));

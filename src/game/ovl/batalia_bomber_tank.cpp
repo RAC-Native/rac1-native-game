@@ -322,7 +322,7 @@ void bomber_tank_break_wall_l8(uint32_t m) {
         swc1(piece + 0x48, rand_angle());
         for (uint32_t lane = 0; lane < 12; lane += 4) swc1(vel + lane, rand_range_f(-1.0f, 1.0f));
         swc1(vel + 0xc, 1.0f);
-        mat4_transform(V(vel), V(vel), M(lvd::box(lvd::BOXES, lw(pv + 0x148))));
+        mat4_transform(V(vel), V(vel), lvd::shape_mat(lvd::box(lvd::BOXES, lw(pv + 0x148))));
         lq_sq(piece + 0x10, vel);
         const float a = rand_range_f(-kTwelfthPi, kTwelfthPi);
         vec_clear(V(offset));

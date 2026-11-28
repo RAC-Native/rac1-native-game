@@ -14,6 +14,8 @@ uint32_t vo_26fb60_l17(uint32_t m, uint32_t pos, uint32_t vel);  // L17:0x0026fb
 void vo_2cbc10_l17(uint32_t m);                                                // L17:0x002cbc10 (class 347's hits)
 void vo_2cbd38_l17(uint32_t m);                                                // L17:0x002cbd38 (class 347's fighters on their path)
 uint32_t vo_2e94d8_l17(uint32_t m, uint32_t from, uint32_t to, float speed);  // L17:0x002e94d8 (class 1368's spawn)
+// `to` a shape's (or a volume's) row: its reads of it (the target's quad, its x y z) through the level data's read API
+uint32_t vo_2e94d8_l17_shape(uint32_t m, uint32_t from, uint32_t to, float speed);  // L17:0x002e94d8
 uint32_t vo_2f4fb8_l17(int32_t group);                                         // L17:0x002f4fb8 (a fighter of the group launched)
 uint32_t vo_26fdd0_l17(uint32_t pos, uint32_t kind, int32_t fade);            // L17:0x0026fdd0 (a laser glow: particle 0x50)
 

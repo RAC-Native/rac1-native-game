@@ -52,7 +52,7 @@ uint32_t vf_nanotech_spawn_l18(uint32_t at) {
     sw(lwu(c + 0x78) + 0xc, c);
     sw(c + 0x94, 0);
     sh(c + 0x34, lhu(c + 0x34) | 0x41);
-    lq_sq(c + 0x10, at);
+    lvd::shape_copy_row(c + 0x10, at);
     vec_clear(V(c + 0x40));
     euler_to_mat3_vu(M(c + 0xc0), V(c + 0x40));
     return c;

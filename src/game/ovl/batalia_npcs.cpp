@@ -5,6 +5,7 @@
 // helper). Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR, the base ELF's
 // are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/batalia_own.h>
@@ -167,7 +168,7 @@ void bat_class774_update_l8(uint32_t m) {
             checkpoint_mark_collected(idx);
             if (lw(pv + 0x4c) != -1) {
                 const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x4c));
-                checkpoint_save(box + 0x30, box + 0x70);
+                checkpoint_save_shape(box + 0x30, box + 0x70);
             }
         }
         sb(m + 0x20, 1);
@@ -235,8 +236,8 @@ void bat_class1130_update_l8(uint32_t m) {
             sb(m + 0x20, 1);
         } else {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x180));
-            lq_sq(m + 0x10, box + 0x30);
-            lq_sq(m + 0x40, box + 0x70);
+            lvd::shape_copy_row(m + 0x10, box + 0x30);
+            lvd::shape_copy_row(m + 0x40, box + 0x70);
             sb(m + 0x20, 2);
         }
         talk_init(m, pv + 0x20);
@@ -244,8 +245,8 @@ void bat_class1130_update_l8(uint32_t m) {
     case 1:
         if (talk_update(m, pv + 0x20) != 0) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x180));
-            lq_sq(m + 0x10, box + 0x30);
-            lq_sq(m + 0x40, box + 0x70);
+            lvd::shape_copy_row(m + 0x10, box + 0x30);
+            lvd::shape_copy_row(m + 0x40, box + 0x70);
             sb(m + 0x20, 2);
             sb(0x0013d3b4, 1);
         }
@@ -435,7 +436,7 @@ void bat_class1283_update_l8(uint32_t m) {
         if (talk_update(m, pv) != 0) hero_walk_to_l1(u2f(0x402ccccdu), m);
         if (lh(pv + 0x36) == 2) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x48));
-            checkpoint_save(box + 0x30, box + 0x70);
+            checkpoint_save_shape(box + 0x30, box + 0x70);
             sb(m + 0x20, 2);
             const uint32_t turret = lwu(L8_ADDR(0x0015ffd8)) + (lwu(pv + 0x50) << 8);
             turret_mount_start_l8(turret);

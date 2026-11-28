@@ -3,6 +3,7 @@
 // frame time 0x15ed6c) are bare. The update and its helper are declared in aridia_enemies.h, the update registered in
 // aridia_mobys.cpp.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
@@ -185,7 +186,7 @@ void constructorbot_update_l2(uint32_t m) {
             return true;
         case 3: {  // (0x002d79e0) to its work place (6 a frame at most), rising to the floor there: 4
             yaw_turn_damped(m, pv + 0x214, heading_to(m, lwu(pv + 0x220)), k_turn, k_damp, fpu_mul(dt(), u2f(0x3fc90fdbu)));
-            vec3_sub(V(sp + 0x20), V(work_place(pv)), V(m + 0x10));
+            vec3_sub(V(sp + 0x20), lvd::shape_row(work_place(pv)), V(m + 0x10));
             sw(sp + 0x28, 0);
             vec3_clamp_length(sp + 0x20, fpu_mul(dt(), 6.0f));
             vec3_add(V(m + 0x10), V(m + 0x10), V(sp + 0x20));
@@ -213,16 +214,16 @@ void constructorbot_update_l2(uint32_t m) {
                 return true;
             }
             const uint32_t t = lwu(pv + 0x220);
-            if (!(vec3_distance(V(t + 0x10), V(work_place(pv))) < lwc1(pv + 0x180))) return true;
+            if (!(vec3_distance(V(t + 0x10), lvd::shape_row(work_place(pv))) < lwc1(pv + 0x180))) return true;
             if (!(abs_f(fpu_sub(lwc1(lwu(pv + 0x220) + 0x18), lwc1(m + 0x18))) < 4.0f)) return true;
             go(m, 5, 6, 0xa);
             return true;
         }
         case 7: {  // (0x002d7c98) at work
             const uint32_t t = lwu(pv + 0x220);
-            if (vec3_distance(V(t + 0x10), V(work_place(pv))) < lwc1(pv + 0x180) &&
+            if (vec3_distance(V(t + 0x10), lvd::shape_row(work_place(pv))) < lwc1(pv + 0x180) &&
                 abs_f(fpu_sub(lwc1(lwu(pv + 0x220) + 0x18), lwc1(m + 0x18))) < 4.0f) {
-                if (!(vec3_distance(V(m + 0x10), V(work_place(pv))) < 1.0f)) {  // off its place: back to it (5)
+                if (!(vec3_distance(V(m + 0x10), lvd::shape_row(work_place(pv))) < 1.0f)) {  // off its place: back to it (5)
                     go(m, 5, 6, 0xa);
                     return true;
                 }
@@ -240,7 +241,7 @@ void constructorbot_update_l2(uint32_t m) {
             const float r = rand_range_f(1.0f, 2.0f);
             sw(pv + 0x1e8, 0);
             swc1(pv + 0x1e4, fpu_mul(s, r));
-            vec3_add(V(pv + 0x1e0), V(pv + 0x1e0), V(work_place(pv)));
+            vec3_add(V(pv + 0x1e0), V(pv + 0x1e0), lvd::shape_row(work_place(pv)));
             go(m, 6, 6, 0xa);
             return true;
         }
@@ -264,7 +265,7 @@ void constructorbot_update_l2(uint32_t m) {
             const int32_t box = lw(pv + 0x18c);
             bool near;
             if (box >= 0) near = point_in_box(HERO + 0x2a0, box) > 0;
-            else near = vec3_distance(V(HERO + 0x80), V(work_place(pv))) < lwc1(pv + 0x184);
+            else near = vec3_distance(V(HERO + 0x80), lvd::shape_row(work_place(pv))) < lwc1(pv + 0x184);
             if (!near) return true;
             const uint32_t s = lbu(m + 0x20);
             if (s == 8 || s == 9) {

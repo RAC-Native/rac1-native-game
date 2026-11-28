@@ -9,6 +9,7 @@
 
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -108,7 +109,8 @@ void vo_class99_update_l17(uint32_t m) {
             lq_sq(pv, pos);
             const uint32_t target = box != -1 ? lvd::box(lvd::BOXES, box) + 0x30
                                               : lwu(L17_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(mate) << 8) + 0x10;
-            const float dist = vec3_distance(V(pv), V(target));
+            // (a box's centre through the read API; a moby's position as before)
+            const float dist = vec3_distance(V(pv), box != -1 ? lvd::shape_row(target) : V(target));
             swc1(pv + 0x54, fpu_div(fpu_mul(lwc1(pv + 0x48), dt()), dist));
             sb(m + 0x20, 2);
         } else {
@@ -133,7 +135,7 @@ void vo_class99_update_l17(uint32_t m) {
             const uint32_t other = lwu(L17_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(mate) << 8);
             vec3_lerp(V(pos), V(pv), V(lwu(other + 0x78)), lwc1(pv + 0x50));
         } else {
-            vec3_lerp(V(pos), V(pv), V(lvd::box(lvd::BOXES, lw(pv + 0x44)) + 0x30), lwc1(pv + 0x50));
+            vec3_lerp(V(pos), V(pv), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x44)) + 0x30), lwc1(pv + 0x50));
         }
         const int32_t box = lw(pv + 0x40);
         if (box == -1 || point_in_box(HERO_POS, box) != 0) {

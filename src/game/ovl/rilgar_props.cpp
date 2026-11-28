@@ -211,9 +211,9 @@ void ril_class841_update_l5(uint32_t m) {
     if (point_in_box(hero, lw(pv + 0x38)) != 0) {  // the light's blend along the box
         const uint32_t sp = ee_stack_alloc(0x80);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x38));
-        vec3_sub(V(sp), V(hero), V(box + 0x30));
+        vec3_sub(V(sp), V(hero), lvd::shape_row(box + 0x30));
         sw(sp + 0xc, 0);
-        mat3_transform(V(sp + 0x10), V(sp), M(lvd::box(lvd::BOXES, lw(pv + 0x38)) + 0x40));
+        mat3_transform(V(sp + 0x10), V(sp), lvd::shape_mat(lvd::box(lvd::BOXES, lw(pv + 0x38)) + 0x40));
         const uint32_t c = rgba_lerp(lwu(pv + 0x30), lwu(pv + 0x34), fpu_mul(fpu_add(lwc1(sp + 0x10), 1.0f), 0.5f));
         sb(L5_ADDR(0x00161201u), static_cast<uint32_t>(static_cast<int32_t>(c) >> 8));
         sb(L5_ADDR(0x00161202u), static_cast<uint32_t>(static_cast<int32_t>(c) >> 16));
@@ -233,15 +233,15 @@ void ril_class843_update_l5(uint32_t m) {
     const uint32_t off = sp;
     // the offset along the box's axis, `k` times the distance, flipped by +0x1c
     auto offset = [&](uint32_t box, float k_dist) {
-        vec3_set_length(V(off), V(box + 0x10), k_dist);
+        vec3_set_length(V(off), lvd::shape_row(box + 0x10), k_dist);
         if (lw(pv + 0x1c) != 0) vec3_scale(V(off), V(off), -1.0f);
     };
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x0030e56c) set up: in its box, along its axis
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x10));
-        lq_sq(m + 0x10, box + 0x30);
-        swc1(m + 0x48, lwc1(box + 0x78));
-        vec3_set_length(V(off), V(box + 0x10), lwc1(pv + 0x18));
+        lvd::shape_copy_row(m + 0x10, box + 0x30);
+        swc1(m + 0x48, lvd::shape_f32(box + 0x78));
+        vec3_set_length(V(off), lvd::shape_row(box + 0x10), lwc1(pv + 0x18));
         if (lw(pv + 0x1c) != 0) {
             vec3_scale(V(off), V(off), -1.0f);
             sh(m + 0x34, lhu(m + 0x34) | 0x8000u);
@@ -260,7 +260,7 @@ void ril_class843_update_l5(uint32_t m) {
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x10));
         sw(sp + 0x10, 0);
         offset(box, fpu_mul(lwc1(pv + 0x18), 3.0f));
-        vec3_add(V(off), V(box + 0x30), V(off));
+        vec3_add(V(off), lvd::shape_row(box + 0x30), V(off));
         vec3_sub(V(off), V(off), V(m + 0x10));
         const float left = vec3_length(V(off));
         swc1(sp + 0x14, vec3_length(V(pv)));
@@ -273,8 +273,8 @@ void ril_class843_update_l5(uint32_t m) {
     case 3: {  // (0x0030e74c) sinks
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x10));
         const float depth = u2f(0x40bccccdu);  // (5.9)
-        seek_1d(m + 0x18, pv + 8, fpu_sub(lwc1(box + 0x38), depth), fpu_mul(dt2(), 20.0f), fpu_mul(dt2(), 40.0f), fpu_mul(dt(), 10.0f));
-        if (lwc1(m + 0x18) < fpu_sub(lwc1(box + 0x38), depth)) sb(m + 0x20, 4);
+        seek_1d(m + 0x18, pv + 8, fpu_sub(lvd::shape_f32(box + 0x38), depth), fpu_mul(dt2(), 20.0f), fpu_mul(dt2(), 40.0f), fpu_mul(dt(), 10.0f));
+        if (lwc1(m + 0x18) < fpu_sub(lvd::shape_f32(box + 0x38), depth)) sb(m + 0x20, 4);
         break;
     }
     default:
@@ -734,7 +734,7 @@ void ril_class877_update_l5(uint32_t m) {
         seek_1d(pv + 0x70, pv + 0x88, to, a, a, v);
         const float lo = lwc1(pv + 0x64);
         swc1(m + 0x18, fpu_add(fpu_mul(fpu_sub(lwc1(pv + 0x60), lo), lwc1(pv + 0x70)), lo));
-        const float turn = fpu_mul(angle_sub(lwc1(lvd::box(lvd::BOXES, lw(pv + 0x6c)) + 0x78), lwc1(pv + 0x84)), lwc1(pv + 0x70));
+        const float turn = fpu_mul(angle_sub(lvd::shape_f32(lvd::box(lvd::BOXES, lw(pv + 0x6c)) + 0x78), lwc1(pv + 0x84)), lwc1(pv + 0x70));
         swc1(m + 0x48, turn);
         swc1(m + 0x48, angle_add(turn, lwc1(pv + 0x84)));
         if (!(abs_f(fpu_sub(lwc1(pv + 0x70), to)) < u2f(0x3c23d70au))) break;

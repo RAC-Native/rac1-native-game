@@ -97,9 +97,9 @@ int32_t point_in_cylinder(uint32_t pos, int32_t idx) {
     if (idx < 0) return 0;
     const uint32_t c = lvd::box(lvd::CYLINDERS, idx);
     Vec4 d, t;
-    vec3_sub(d, V(pos), V(c + 0x30));
+    vec3_sub(d, V(pos), lvd::shape_row(c + 0x30));
     d.w = 0.0f;
-    mat3_transform(t, d, *static_cast<const Mat4*>(ee_ram_ptr(c + 0x40)));
+    mat3_transform(t, d, lvd::shape_mat(c + 0x40));
     if (!(vec2_length(t) < 1.0f)) return 0;
     if (!(-1.0f <= t.z)) return 0;
     return t.z <= 1.0f ? 1 : 0;
@@ -112,9 +112,9 @@ int32_t point_in_sphere(uint32_t pos, int32_t idx) {
     if (idx < 0) return 0;
     const uint32_t c = lvd::box(lvd::SPHERES, idx);
     Vec4 d, t;
-    vec3_sub(d, V(pos), V(c + 0x30));
+    vec3_sub(d, V(pos), lvd::shape_row(c + 0x30));
     d.w = 0.0f;
-    mat3_transform(t, d, *static_cast<const Mat4*>(ee_ram_ptr(c + 0x40)));
+    mat3_transform(t, d, lvd::shape_mat(c + 0x40));
     return vec3_length(t) < 1.0f ? 1 : 0;
 }
 

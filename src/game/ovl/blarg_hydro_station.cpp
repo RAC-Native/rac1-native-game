@@ -3,6 +3,7 @@
 // first use with the Hydrodisplacer plays the cutscene 3). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses
 // are level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/blarg_own.h>
@@ -34,7 +35,7 @@ bool item6_owned() { return lbu(0x0013d4c0 + 0x6) != 0; }  // (the hero's item 6
 // Ratchet put at the box `box`'s centre and rotation
 void hero_to_box(int32_t box) {
     const uint32_t b = lvd::box(lvd::BOXES, box);
-    hero_place(b + 0x30, b + 0x70, 0, 1);
+    hero_place_shape(b + 0x30, b + 0x70, 0, 1);
 }
 }  // namespace
 
@@ -73,7 +74,7 @@ void blg_class1061_update_l6(uint32_t m) {
         sw(pv + 0x88, 0xffffffffu);
         sb(m + 0x20, lbu(0x0013d3a8) != 0 ? 3 : 1);
         const uint32_t water = lvd::box(lvd::BOXES, lw(pv + 0x78));
-        swc1(m + 0x18, fpu_add(lwc1(water + 0x38), lwc1(water + 0x28)));
+        swc1(m + 0x18, fpu_add(lvd::shape_f32(water + 0x38), lvd::shape_f32(water + 0x28)));
         const uint32_t mode = lbu(PLAYER + 0x20a4);
         if (mode == 0) {
             const uint32_t console = door_at(pv + 0x6c);
@@ -195,8 +196,8 @@ void blg_class1061_update_l6(uint32_t m) {
     case 5:
     case 6: {
         const uint32_t water = lvd::box(lvd::BOXES, lw(pv + 0x78));
-        float level = lwc1(water + 0x38);
-        if (lbu(m + 0x20) == 6) level = fpu_add(level, lwc1(water + 0x28));
+        float level = lvd::shape_f32(water + 0x38);
+        if (lbu(m + 0x20) == 6) level = fpu_add(level, lvd::shape_f32(water + 0x28));
         const float accel = fpu_mul(lwc1(L6_ADDR(0x00161f68)), dt_sq());
         seek_1d(m + 0x18, pv + 0x8c, level, accel, accel, fpu_mul(lwc1(L6_ADDR(0x00161f64)), dt()));
         if (abs_f(fpu_sub(lwc1(m + 0x18), level)) < u2f(0x3c23d70au)) {  // (there: within 0.01)

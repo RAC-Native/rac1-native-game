@@ -8,6 +8,7 @@
 //   class 709  a rock that bursts when a shell of class 686 hits it (20 rocks; a story flag)
 //   class 729  a big rock that bursts when hit (hit mask 0x800000): dust, 100 rocks (a story flag)
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/hydro.h>
@@ -171,7 +172,7 @@ void nov_class700_update_l1(uint32_t m) {
 void nov_2f9000_l1(uint32_t m) {
     const Frame f(0x30);
     const uint32_t box = lvd::box(lvd::BOXES, lw(lwu(m + 0x78) + 0x80));
-    vec_rotate_axis(V(f.sp), V(box), V(box + 0x20), lwc1(L1_ADDR(0x00161c28)));
+    vec_rotate_axis(V(f.sp), lvd::shape_row(box), lvd::shape_row(box + 0x20), lwc1(L1_ADDR(0x00161c28)));
     cam0_turn_dir(f.sp, u2f(0x3e0efa35u), 0.0f);
     cam0_set_distance(0, lwc1(L1_ADDR(0x00161c2c)), lwc1(L1_ADDR(0x00161c38)));
     cam0_set_height(lwc1(L1_ADDR(0x00161c30)), lwc1(L1_ADDR(0x00161c38)));
@@ -217,8 +218,8 @@ void nov_class701_update_l1(uint32_t m) {
             const int32_t bi = lw(pv + 0x80);
             if (bi == -1) break;
             const uint32_t box = lvd::box(lvd::BOXES, bi);
-            if (!(lwc1(box + 0x38) <= lwc1(0x0013f3d8))) break;
-            if (!(vec2_distance(V(0x0013f3d0), V(box + 0x30)) < 10.0f)) break;
+            if (!(lvd::shape_f32(box + 0x38) <= lwc1(0x0013f3d8))) break;
+            if (!(vec2_distance(V(0x0013f3d0), lvd::shape_row(box + 0x30)) < 10.0f)) break;
             const uint32_t hs = lwu(0x001413dc);
             if (!(hs < 2 || hs == 9)) break;
             const int32_t lo = frame_scale_i(300), hi = frame_scale_i(600);

@@ -6,6 +6,7 @@
 
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -147,7 +148,7 @@ void pok_class1157_update_l11(uint32_t m) {
             const uint32_t trig = moby_at(lwu(pv + 0x60));
             hero_place(trig + 0x10, trig + 0x40, 0x72, 1);
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x64));
-            camera_scripted_set(box + 0x30, box + 0x70, 1, 0, 0);
+            camera_scripted_set_shape(box + 0x30, box + 0x70, 1, 0, 0);
         } else if (1.0f <= lwc1(pv + 0x78)) {
             sb(m + 0x20, 3);
         }
@@ -162,15 +163,15 @@ void pok_class1157_update_l11(uint32_t m) {
         seek_1d(pv + 0x6c, pv + 0x70, 1.0f, accel, decel, vmax);
         const uint32_t from = lvd::box(lvd::BOXES, lw(pv + 0x64));
         const uint32_t to = lvd::box(lvd::BOXES, lw(pv + 0x68));
-        vec3_lerp(V(sp), V(from + 0x30), V(to + 0x30), lwc1(pv + 0x6c));
+        vec3_lerp(V(sp), lvd::shape_row(from + 0x30), lvd::shape_row(to + 0x30), lwc1(pv + 0x6c));
         vec_clear(V(sp + 0x10));
         for (uint32_t off = 0; off < 12; off += 4) {
             const uint32_t b_to = lvd::box(lvd::BOXES, lw(pv + 0x68));
             const uint32_t b_from = lvd::box(lvd::BOXES, lw(pv + 0x64));
-            const float diff = fpu_mul(angle_sub(lwc1(b_to + 0x70 + off), lwc1(b_from + 0x70 + off)), lwc1(pv + 0x6c));
+            const float diff = fpu_mul(angle_sub(lvd::shape_f32(b_to + 0x70 + off), lvd::shape_f32(b_from + 0x70 + off)), lwc1(pv + 0x6c));
             swc1(sp + 0x10 + off, diff);
             const uint32_t b_base = lvd::box(lvd::BOXES, lw(pv + 0x64));
-            swc1(sp + 0x10 + off, angle_add(lwc1(b_base + 0x70 + off), diff));
+            swc1(sp + 0x10 + off, angle_add(lvd::shape_f32(b_base + 0x70 + off), diff));
         }
         uid5_set_pvar_80(sp);
         uid5_set_pvar_90(sp + 0x10);

@@ -136,8 +136,8 @@ uint32_t camera_point(uint32_t idx) { return lvd::box(lvd::BOXES, idx); }
 // the raft's ride's point and turn (pvars +0x60 / +0x70) its stage's (pvars `stage`) camera point's
 void ride_to_stage(uint32_t pv, uint32_t stage) {
     const uint32_t c = camera_point(lwu(pv + 0x80 + static_cast<uint32_t>(lh(pv + stage) << 2)));
-    lq_sq(pv + 0x60, c + 0x30);
-    lq_sq(pv + 0x70, c + 0x70);
+    lvd::shape_copy_row(pv + 0x60, c + 0x30);
+    lvd::shape_copy_row(pv + 0x70, c + 0x70);
 }
 
 // the raft carried (state 1) or waiting (state 6)
@@ -161,7 +161,7 @@ void floater_arrive_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     sh(pv + 0xac, 0xffff);
     for (uint32_t k = 0; k < 3; ++k)
-        if (vec3_distance(V(m + 0x10), V(camera_point(lwu(pv + 0x80 + k * 4)) + 0x30)) < 1.0f) sh(pv + 0xac, k);
+        if (vec3_distance(V(m + 0x10), lvd::shape_row(camera_point(lwu(pv + 0x80 + k * 4)) + 0x30)) < 1.0f) sh(pv + 0xac, k);
     if (lbu(0x0013d4e1) != 0 || lh(pv + 0xac) == 2) raft_carried(m);
     else raft_waiting(m);
     ride_to_stage(pv, 0xac);
@@ -172,7 +172,7 @@ void floater_arrive_l5(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     sh(pv + 0xb4, 0xffff);
     for (uint32_t k = 0; k < 5; ++k)
-        if (vec3_distance(V(m + 0x10), V(camera_point(lwu(pv + 0x80 + k * 4)) + 0x30)) < 1.0f) sh(pv + 0xb4, k);
+        if (vec3_distance(V(m + 0x10), lvd::shape_row(camera_point(lwu(pv + 0x80 + k * 4)) + 0x30)) < 1.0f) sh(pv + 0xb4, k);
     // (the table 0x218aa0: the stages 0, 1, 3, 4 -> 0x0031931c, 2 -> 0x003192b8)
     switch (lh(pv + 0xb4)) {
     case 0: case 1: case 3: case 4:  // (0x0031931c)
@@ -195,7 +195,7 @@ void floater_arrive_l14(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     sh(pv + 0xb4, 0xffff);
     for (uint32_t k = 0; k < 5; ++k) {
-        if (vec3_distance(V(m + 0x10), V(camera_point(lwu(pv + 0x80 + k * 4)) + 0x30)) < 1.0f) {
+        if (vec3_distance(V(m + 0x10), lvd::shape_row(camera_point(lwu(pv + 0x80 + k * 4)) + 0x30)) < 1.0f) {
             sh(pv + 0xb4, k);
             break;
         }
@@ -211,8 +211,8 @@ void floater_next_stage(uint32_t m, uint32_t stage) {
     const uint32_t o = on_level(OLTANIS) ? floater_find_checked(m, next, stage) : floater_find(m, next, stage);
     if (o != 0) {
         const uint32_t c = camera_point(lwu(pv + 0x80 + static_cast<uint32_t>(lh(pv + stage) << 2)));
-        lq_sq(o + 0x10, c + 0x30);
-        lq_sq(o + 0x40, c + 0x70);
+        lvd::shape_copy_row(o + 0x10, c + 0x30);
+        lvd::shape_copy_row(o + 0x40, c + 0x70);
         switch (ovl_reloc_level()) {
         case RILGAR: floater_arrive_l5(o); break;
         case OLTANIS: floater_arrive_l14(o); break;

@@ -144,12 +144,12 @@ void phase_next(uint32_t m, uint32_t pv, uint32_t sp) {
     const uint32_t home = pv + 0x300;
     const uint32_t arena = box_centre(lw(pv + 0x250 + static_cast<uint32_t>(old) * 4));
     lvd::path_copy_row(home, path + 0x10);
-    vec3_sub(V(home), V(home), V(arena));
+    vec3_sub(V(home), V(home), lvd::shape_row(arena));
     vec2_set_length(V(home), V(home), 25.0f);
     sw(home + 8, 0);
-    vec3_add(V(home), V(home), V(arena));
+    vec3_add(V(home), V(home), lvd::shape_row(arena));
     vec_clear(V(pv + 0x310));
-    swc1(pv + 0x318, atan2_f(fpu_sub(lwc1(arena + 0), lwc1(home + 0)), fpu_sub(lwc1(arena + 4), lwc1(home + 4))));
+    swc1(pv + 0x318, atan2_f(fpu_sub(lvd::shape_f32(arena + 0), lwc1(home + 0)), fpu_sub(lvd::shape_f32(arena + 4), lwc1(home + 4))));
 
     const uint32_t first = sp + 0x50, last = sp + 0x60, first_angles = sp + 0x70, last_angles = sp + 0x80,
                    hero = sp + 0x90, back = sp + 0xa0;
@@ -157,11 +157,11 @@ void phase_next(uint32_t m, uint32_t pv, uint32_t sp) {
     swc1(first + 0, fpu_add(lwc1(first + 0), fpu_mul(cos_vu(lwc1(pv + 0x318)), 20.0f)));
     swc1(first + 4, fpu_add(lwc1(first + 4), fpu_mul(sin_vu(lwc1(pv + 0x318)), 20.0f)));
     swc1(first + 8, fpu_add(lwc1(first + 8), 3.0f));
-    lq_sq(hero, box_centre(lw(pv + 0x228 + static_cast<uint32_t>(old) * 4)));  // the hero's place: on the floor below his box
+    lvd::shape_copy_row(hero, box_centre(lw(pv + 0x228 + static_cast<uint32_t>(old) * 4)));  // the hero's place: on the floor below his box
     swc1(hero + 8, fpu_add(lwc1(hero + 8), 20.0f));
     swc1(hero + 8, floor_probe_v(0.5f, V(hero), 0));
     lq_sq(last, hero);  // 15 from it away from the arena, 15 up
-    vec3_sub(V(back), V(arena), V(last));
+    vec3_sub(V(back), lvd::shape_row(arena), V(last));
     sw(back + 8, 0);
     vec3_set_length(V(back), V(back), -15.0f);
     vec3_add(V(last), V(last), V(back));
@@ -293,7 +293,7 @@ void vf_boss_camera_l18(uint32_t m) {
         if (close && lw(pv + 0x364) == 0 && lwc1(pv + 0x390) <= 25.0f && lw(pv + 0x360) == 0) {
             dist = lwc1(L18_ADDR(0x001623d0));
             height = lwc1(L18_ADDR(0x001623d4));
-        } else if (vec2_distance(V(HERO_AT), V(box_centre(lw(pv + 0x344)))) < 28.0f) {
+        } else if (vec2_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x344)))) < 28.0f) {
             dist = lwc1(L18_ADDR(0x001623d8));
             height = lwc1(L18_ADDR(0x001623dc));
         }

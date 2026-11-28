@@ -8,6 +8,7 @@
 // +0xc8 / +0x148 the head's pitch and turns, +0x160 where he looks, +0x170 the box the checkpoint is saved at (-1 none),
 // +0x178 the frames he keeps looking at the hero, +0x17c the next look's timer, +0x180 the moby he holds.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -86,7 +87,7 @@ void hov_class282_update_l12(uint32_t m) {
             checkpoint_mark_collected(lbu(m + 0xb0));
             if (lw(pv + 0x170) != -1) {
                 const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x170));
-                checkpoint_save(box + 0x30, box + 0x70);
+                checkpoint_save_shape(box + 0x30, box + 0x70);
             }
             level_change_request(0, -1);
             sb(m + 0x20, 1);

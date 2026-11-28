@@ -396,6 +396,9 @@ void cam_look_init(uint32_t cam);                                              /
 void cam_look_exit(uint32_t cam);                                              // orig: 0x002ea810
 void wind_update();                                                           // orig: 0x002a4890
 void cam0_turn_point(uint32_t pos, float speed, float limit);                // orig: 0x002e8970
+// on a shape's (or a volume's) row `pos`: its one read of the point (cam0_turn_toward_point's V(pos), not reached when
+// the camera is busy) through the level data's read API (lvd::shape_row) where the address form reads it
+void cam0_turn_point_shape(uint32_t pos, float speed, float limit);          // orig: 0x002e8970
 void cam0_nop_d(uint32_t);                                                   // orig: 0x002e8378
 void cam0_hook_call(uint32_t fn);                                            // orig: (helper) jalr to *(0x167010)
 void cam0_modes(uint32_t cam);                                               // orig: 0x002e6000
@@ -727,6 +730,12 @@ uint32_t pad_button_history(uint32_t mask, int32_t back, int32_t* ago);  // orig
 // ---- 0x002exxxx -------------------------------------------------------------
 void uid5_set_pvar_80(uint32_t src);                     // orig: 0x002ea9d8
 void uid5_set_pvar_90(uint32_t src);                     // orig: 0x002eaa30
+// their value forms (the quadword by value, stored where lq_sq stores it) and their shape forms (`src` a shape's or a
+// volume's row: read at the call through the level data's read API, lvd::shape_row at lq_sq's aligned address)
+void uid5_set_pvar_80_v(const Vec4& v);                  // orig: 0x002ea9d8
+void uid5_set_pvar_90_v(const Vec4& v);                  // orig: 0x002eaa30
+void uid5_set_pvar_80_shape(uint32_t src);               // orig: 0x002ea9d8
+void uid5_set_pvar_90_shape(uint32_t src);               // orig: 0x002eaa30
 
 
 // overlay entry and main loop (overlay_entry.cpp)

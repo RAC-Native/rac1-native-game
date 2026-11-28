@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -267,19 +268,19 @@ void scripted_camera_trigger_update_l1(uint32_t m) {
             hero_place(hero_pos, hero_pos + 0x10, 0x72, 1);
         } else {
             const uint32_t box = boxes + (static_cast<uint32_t>(to) << 7);
-            hero_place(box + 0x30, box + 0x70, 0x72, 1);
+            hero_place_shape(box + 0x30, box + 0x70, 0x72, 1);
         }
         const uint32_t home = boxes + (lwu(pv + 0x24) << 7);
         if (lw(pv + 0x30) != 0) {
             camera_scripted_set(buf, buf + 0x10, 2, lwu(pv + 0x34), 0);
         } else {
-            camera_scripted_set(home + 0x30, home + 0x70, 0, 0, 0);
+            camera_scripted_set_shape(home + 0x30, home + 0x70, 0, 0, 0);
         }
         sw(OV(0x0015f404), 1);
         sb(m + 0x20, 2);
         sb(m + 0xbc, 1);
-        lq_sq(pv, home + 0x30);
-        lq_sq(pv + 0x10, home + 0x70);
+        lvd::shape_copy_row(pv, home + 0x30);
+        lvd::shape_copy_row(pv + 0x10, home + 0x70);
         ee_stack_free(0x20);
         return;
     }

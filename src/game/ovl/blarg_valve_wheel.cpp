@@ -5,6 +5,7 @@
 // camera angles 0x162198 .. 0x1621b0, the bursts' tuning 0x1621b4 / 0x1621b8 and colour tables 0x2019a0 / 0x2019b8), the
 // base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/blarg_own.h>
@@ -40,7 +41,7 @@ void wheel_fade(int32_t t) {
 // The camera behind Ratchet's box `box` (2.5 back along y, 1 up) at `at`, its rotation at `rot`: pitched -15 degrees,
 // with Ratchet's yaw.
 void camera_behind(int32_t box, uint32_t at, uint32_t rot) {
-    lq_sq(at, lvd::box(lvd::BOXES, box) + 0x30);
+    lvd::shape_copy_row(at, lvd::box(lvd::BOXES, box) + 0x30);
     const float z = fpu_add(lwc1(at + 8), 1.0f);
     const float y = fpu_sub(lwc1(at + 4), 2.5f);
     swc1(at + 8, z);
@@ -127,8 +128,8 @@ void blg_class1118_update_l6(uint32_t m) {
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x40))) != 0) {
             const uint32_t cam = lvd::box(lvd::BOXES, lw(pv + 0x0));
             const uint32_t at = sp, rot = sp + 0x10;
-            lq_sq(at, cam + 0x30);
-            lq_sq(rot, cam + 0x70);
+            lvd::shape_copy_row(at, cam + 0x30);
+            lvd::shape_copy_row(rot, cam + 0x70);
             sb(m + 0x20, 5);
             sw(pv + 0x2c, 0);
             sw(pv + 0x30, 0);
@@ -154,16 +155,16 @@ void blg_class1118_update_l6(uint32_t m) {
         seek_1d(pv + 0x2c, pv + 0x30, 2.0f, dt_sq(), dt_sq(), fpu_mul(dt(), 0.5f));
         // the camera: the box +0's, risen 18 a unit of the rise
         const uint32_t at = sp;
-        lq_sq(at, lvd::box(lvd::BOXES, lw(pv + 0x0)) + 0x30);
+        lvd::shape_copy_row(at, lvd::box(lvd::BOXES, lw(pv + 0x0)) + 0x30);
         swc1(at + 8, fpu_add(lwc1(at + 8), fpu_mul(lwc1(pv + 0x2c), 18.0f)));
         uid5_set_pvar_80(at);
-        uid5_set_pvar_90(lvd::box(lvd::BOXES, lw(pv + 0x0)) + 0x70);
+        uid5_set_pvar_90_shape(lvd::box(lvd::BOXES, lw(pv + 0x0)) + 0x70);
         // the marked boxes the rise passed this frame burst
         const float from = fpu_mul(fpu_mul(before, 100.0f), kDegree);
         const float to = fpu_mul(fpu_mul(lwc1(pv + 0x2c), 100.0f), kDegree);
         for (uint32_t k = 0; k < 9; ++k) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x8 + k * 4));
-            const float mark = lwc1(box + 0x78);
+            const float mark = lvd::shape_f32(box + 0x78);
             if (from < mark && mark < to) {
                 wheel_burst_l6(box + 0x30);
                 level_sound_play_l6(0, 0, m);
@@ -171,7 +172,7 @@ void blg_class1118_update_l6(uint32_t m) {
         }
         if (u2f(0x3f89999au) <= lwc1(pv + 0x2c)) {  // (1.075)
             const uint32_t place = lvd::box(lvd::BOXES, lw(pv + 0x4));
-            hero_place(place + 0x30, place + 0x70, 0x72, 0);
+            hero_place_shape(place + 0x30, place + 0x70, 0x72, 0);
             screen_fade(frame_scale_i(0xa));
             sb(m + 0x20, 6);
             hydro_2eac18(3);
@@ -194,7 +195,7 @@ void blg_class1118_update_l6(uint32_t m) {
             sb(m + 0x20, 7);
             sw(pv + 0x44, static_cast<uint32_t>(frame_scale_i(0xe10)));
             const uint32_t place = lvd::box(lvd::BOXES, lw(pv + 0x4));
-            hero_place(place + 0x30, place + 0x70, 0, 0);
+            hero_place_shape(place + 0x30, place + 0x70, 0, 0);
             hydro_2eac18(3);
             moby_state_hook(table_moby(lw(pv + 0x34)), 2);
         }

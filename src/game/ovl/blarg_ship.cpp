@@ -54,8 +54,8 @@ bool checkpoint_taken(uint32_t word) {
 // the ship put at the box whose index the pvar `word` holds (its centre and rotation)
 void ship_to_box(uint32_t m, uint32_t word) {
     const uint32_t b = lvd::box(lvd::BOXES, lw(word));
-    lq_sq(m + 0x10, b + 0x30);
-    lq_sq(m + 0x40, b + 0x70);
+    lvd::shape_copy_row(m + 0x10, b + 0x30);
+    lvd::shape_copy_row(m + 0x40, b + 0x70);
 }
 }  // namespace
 
@@ -372,7 +372,7 @@ void blg_class1109_update_l6(uint32_t m) {
         uid5_set_pvar_80(from);
         uid5_set_pvar_90(angles);
         const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0xac));
-        hero_place(b + 0x30, b + 0x70, 0x72, 0);
+        hero_place_shape(b + 0x30, b + 0x70, 0x72, 0);
         moby_sound_start(2, 0, m);
     };
     switch (lbu(m + 0x20)) {  // (the table 0x2018e0: one case a state, 0 .. 9; 5 nothing)

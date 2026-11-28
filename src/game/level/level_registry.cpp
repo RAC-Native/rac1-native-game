@@ -874,6 +874,25 @@ void registry_path_set(uint32_t mem, const float (*pts)[3], int n) {
 
 namespace {
 
+// The pull's guard: the bytes [a, a + n) resolve in EE memory as ee_ram_ptr resolves them (RAM, its kseg / uncached
+// mirrors, the scratchpad), so the pull may read them. A pointer or a count word a case's generator scrambled (a float where
+// a record's address is) leaves it: that record is not held (its address 0 in the registry: no index entry), and the reads
+// of its words miss and read EE, counted, as at any address no record holds.
+bool in_ram(uint32_t a, uint32_t n) {
+    if (ee_is_valid_addr(a, n)) return true;
+    const uint32_t p = (a >> 28) == 0x7 ? 0xffffffffu : ee_mirror_phys(a);
+    return p != 0xffffffffu && ee_is_valid_addr(p, n);
+}
+// A path read again at `a` for the pull with at least `keep` points (read_path(a, max(keep, points_of(a)))); false, `out`
+// left as it is, when its first 16 bytes or its points leave EE memory
+bool pull_path(PathSpline& out, uint32_t a, size_t keep) {
+    if (!in_ram(a, 0x10)) return false;
+    const size_t n = std::max(keep, points_of(a));
+    if (!in_ram(a, static_cast<uint32_t>(0x10 + 0x10 * n))) return false;
+    out = read_path(a, n);
+    return true;
+}
+
 // A record's contents read again from EE at its own address
 void refresh(LevelRegistry& r) {
     const auto at = [](const std::vector<uint32_t>& ee, size_t i) { return i < ee.size() ? ee[i] : 0u; };
@@ -882,23 +901,40 @@ void refresh(LevelRegistry& r) {
         for (uint32_t k = 0; k < 16; ++k) s.matrix[k] = f(a + 4 * k);
         for (uint32_t k = 0; k < 16; ++k) s.to_unit[k] = f(a + 0x40 + 4 * k);
     };
+    // (a record whose words leave EE memory: not held - the pull's guard, in_ram above)
+    const auto held = [](std::vector<uint32_t>& ee, size_t i, uint32_t n) {
+        if (i >= ee.size() || ee[i] == 0) return false;
+        if (in_ram(ee[i], n)) return true;
+        ee[i] = 0;
+        return false;
+    };
     for (size_t i = 0; i < r.paths.size(); ++i)
         if (const uint32_t a = at(r.path_ee, i); a != 0) {
             const uint32_t off = r.paths[i].offset;
-            r.paths[i] = read_path(a, std::max(r.paths[i].points.size(), points_of(a)));
+            if (!pull_path(r.paths[i], a, r.paths[i].points.size())) {
+                r.paths[i] = PathSpline{};
+                r.path_ee[i] = 0;
+            }
             r.paths[i].offset = off;
         }
-    for (LevelRegistry::AddedPath& p : r.added) p.path = read_path(p.ee, p.path.points.size());
+    for (LevelRegistry::AddedPath& p : r.added) {
+        if (p.ee != 0 && !in_ram(p.ee, path_bytes(p.path))) {
+            p.ee = 0;
+            continue;
+        }
+        p.path = read_path(p.ee, p.path.points.size());
+    }
     for (size_t i = 0; i < r.volumes.size(); ++i)
-        if (const uint32_t a = at(r.volume_ee, i); a != 0) {
+        if (held(r.volume_ee, i, 0x90)) {
+            const uint32_t a = r.volume_ee[i];
             shape(r.volumes[i].shape, a);
             for (uint32_t k = 0; k < 4; ++k) r.volumes[i].tail[k] = f(a + 0x80 + 4 * k);
         }
     for (uint32_t l = 0; l < 3; ++l)
         for (size_t i = 0; i < r.shapes[l].size(); ++i)
-            if (const uint32_t a = at(r.shape_ee[l], i); a != 0) shape(r.shapes[l][i], a);
+            if (held(r.shape_ee[l], i, 0x80)) shape(r.shapes[l][i], r.shape_ee[l][i]);
     for (size_t i = 0; i < r.cameras.size(); ++i)
-        if (const uint32_t a = at(r.camera_ee, i); a != 0) {
+        if (const uint32_t a = held(r.camera_ee, i, 0x20) ? r.camera_ee[i] : 0u; a != 0) {
             LdCamera& p = r.cameras[i].placement;
             for (uint32_t k = 0; k < 3; ++k) p.position[k] = f(a + 4 * k);
             p.type = lw(a + 0xc);
@@ -906,7 +942,7 @@ void refresh(LevelRegistry& r) {
             r.cameras[i].pvars = lwu(a + 0x1c);
         }
     for (size_t i = 0; i < r.rails.size(); ++i)
-        if (const uint32_t a = at(r.rail_ee, i); a != 0) {
+        if (const uint32_t a = held(r.rail_ee, i, 0x20) ? r.rail_ee[i] : 0u; a != 0) {
             Rail& rl = r.rails[i];
             for (uint32_t k = 0; k < 3; ++k) rl.centre[k] = f(a + 4 * k);
             rl.radius = f(a + 0xc);
@@ -917,7 +953,10 @@ void refresh(LevelRegistry& r) {
                 r.spine_ee[i] = s;
                 if (s != 0) {
                     const uint32_t off = rl.spine.offset;
-                    rl.spine = read_path(s, std::max(keep, points_of(s)));
+                    if (!pull_path(rl.spine, s, keep)) {
+                        rl.spine = PathSpline{};
+                        r.spine_ee[i] = 0;
+                    }
                     rl.spine.offset = off;
                 }
             }
@@ -940,7 +979,10 @@ void pull_view(LevelRegistry& r, const View& v, bool rails) {
         for (uint32_t i = 0; i < n; ++i)
             if (ee[i] != 0) {
                 const uint32_t off = paths[i].offset;
-                paths[i] = read_path(ee[i], std::max(paths[i].points.size(), points_of(ee[i])));
+                if (!pull_path(paths[i], ee[i], paths[i].points.size())) {
+                    paths[i] = PathSpline{};
+                    ee[i] = 0;
+                }
                 paths[i].offset = off;
             }
         r.paths = std::move(paths);
@@ -949,7 +991,8 @@ void pull_view(LevelRegistry& r, const View& v, bool rails) {
     const auto run = [](std::vector<uint32_t>& out, uint32_t n, uint32_t base, uint32_t size) {
         out.assign(n, 0);
         if (base != 0)
-            for (uint32_t i = 0; i < n; ++i) out[i] = base + i * size;
+            for (uint32_t i = 0; i < n; ++i)
+                if (in_ram(base + i * size, size)) out[i] = base + i * size;  // (else not held: the pull's guard)
     };
     const auto count = [](uint32_t a) { return static_cast<uint32_t>(std::clamp<int32_t>(lw(a), 0, 0x10000)); };
     if (r.has_volumes) {

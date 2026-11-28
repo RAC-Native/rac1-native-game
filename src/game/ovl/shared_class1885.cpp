@@ -188,7 +188,7 @@ void class1885_update(uint32_t m) {
             const int32_t idx = lw(pv + 0xa0 + k * 4);
             if (idx == -1) continue;
             const uint32_t e = camera_point(idx);
-            const float d = vec3_distance(V(0x0013f3d0), V(e + 0x30));
+            const float d = vec3_distance(V(0x0013f3d0), lvd::shape_row(e + 0x30));
             if (d < nearest) {
                 cam = e;
                 nearest = d;
@@ -218,10 +218,10 @@ void class1885_update(uint32_t m) {
         }
     }
     if (cam != 0) {
-        lq_sq(aim, cam + 0x30);
-        vec3_scale(V(vel), V(cam), rand_range_f(-1.0f, 1.0f));
+        lvd::shape_copy_row(aim, cam + 0x30);
+        vec3_scale(V(vel), lvd::shape_row(cam), rand_range_f(-1.0f, 1.0f));
         vec3_add(V(aim), V(aim), V(vel));
-        vec3_scale(V(vel), V(cam + 0x10), rand_range_f(-1.0f, 1.0f));
+        vec3_scale(V(vel), lvd::shape_row(cam + 0x10), rand_range_f(-1.0f, 1.0f));
         vec3_add(V(aim), V(aim), V(vel));
     }
     // onto the floor there

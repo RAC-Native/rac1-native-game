@@ -2,6 +2,7 @@
 // the level's cylinders go through the level-data facade; the base ELF's (the hero 0x13f350, the frame time 0x15ed6c) are
 // bare. Declared in aridia_enemies.h, registered in aridia_mobys.cpp (with its draw callback 0x2dc2c8).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
 #include <game/ovl/ovl.h>
@@ -33,13 +34,13 @@ void elevator_update_l2(uint32_t m) {
     }
     // the cylinder's end `sign` (+1 the top, -1 the bottom) into `end`, its height with the level's lift above
     auto cylinder = [pv] { return lvd::box(lvd::CYLINDERS, lw(pv + 0xa0)); };
-    auto end_height = [&] { return fpu_add(fpu_add(lwc1(end + 8), lwc1(cylinder() + 0x38)), lwc1(L2_ADDR(0x00161bd0))); };
+    auto end_height = [&] { return fpu_add(fpu_add(lwc1(end + 8), lvd::shape_f32(cylinder() + 0x38)), lwc1(L2_ADDR(0x00161bd0))); };
     // to the other end: the goal there, the speed 0, state 3
     auto go_other_end = [&] {
         vec_clear(V(end));
         swc1(end + 8, lbu(m + 0xbc) != 0 ? -1.0f : 1.0f);
         sb(m + 0xbc, (lbu(m + 0xbc) + 1) & 1);
-        mat4_transform(V(end), V(end), M(cylinder()));
+        mat4_transform(V(end), V(end), lvd::shape_mat(cylinder()));
         sw(pv + 0xb0, 0);
         swc1(pv + 0xa8, end_height());
         sb(m + 0x20, 3);
@@ -56,10 +57,10 @@ void elevator_update_l2(uint32_t m) {
         V(end) = Vec4{};
         swc1(end + 8, 1.0f);
         sw(pv + 0xb4, 0xffffffffu);
-        mat3_transform(V(end), V(end), M(cylinder()));
-        swc1(pv + 0xa8, fpu_add(lwc1(end + 8), lwc1(cylinder() + 0x38)));
+        mat3_transform(V(end), V(end), lvd::shape_mat(cylinder()));
+        swc1(pv + 0xa8, fpu_add(lwc1(end + 8), lvd::shape_f32(cylinder() + 0x38)));
         sb(m + 0xbc, 1);
-        swc1(m + 0x18, fpu_add(fpu_add(lwc1(end + 8), lwc1(cylinder() + 0x38)), lwc1(L2_ADDR(0x00161bd0))));
+        swc1(m + 0x18, fpu_add(fpu_add(lwc1(end + 8), lvd::shape_f32(cylinder() + 0x38)), lwc1(L2_ADDR(0x00161bd0))));
         sb(m + 0x20, lw(pv + 0xa4) != 0 ? 2u : 1u);
         break;
     }
@@ -71,7 +72,7 @@ void elevator_update_l2(uint32_t m) {
         if (vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 20.0f) {
             vec_clear(V(end));
             swc1(end + 8, lbu(m + 0xbc) != 0 ? -1.0f : 1.0f);
-            mat4_transform(V(end), V(end), M(cylinder()));
+            mat4_transform(V(end), V(end), lvd::shape_mat(cylinder()));
             const float h = end_height();
             swc1(end + 8, h);
             if (abs_f(fpu_sub(lwc1(HERO + 0x88), h)) < 1.0f) {  // the hero level with that end: it goes there

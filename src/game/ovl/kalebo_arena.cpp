@@ -87,9 +87,9 @@ void arena_camera_place(uint32_t m, uint32_t pos, uint32_t rot) {
     const uint32_t box = lvd::box(lvd::BOXES, lw(pv));
     const uint32_t path = lvd::path(lw(pv + 0xc));
     Vec4 local;
-    vec3_sub(local, V(0x0013f3d0), V(box + 0x30));
+    vec3_sub(local, V(0x0013f3d0), lvd::shape_row(box + 0x30));
     local.w = 0.0f;
-    mat3_transform(local, local, M(box + 0x40));
+    mat3_transform(local, local, lvd::shape_mat(box + 0x40));
     const float across = fpu_mul(fpu_add(local.y, 1.0f), 0.5f);
     seek_1d(pv + 0x1c, pv + 0x20, across, lwc1(0x0015ed70), lwc1(0x0015ed70), fpu_add(lwc1(0x0015ed6c), lwc1(0x0015ed6c)));
     vec3_lerp(V(pos), lvd::path_row(path + 0x10), lvd::path_row(path + 0x20), lwc1(pv + 0x1c));
@@ -185,7 +185,7 @@ void kal_class654_update_l16(uint32_t m) {
         sb(m + 0x20, 4);
         hydro_2eac18(3);
         const uint32_t spot = lvd::box(lvd::BOXES, lw(pv + 0x10));
-        hero_place(spot + 0x30, spot + 0x70, 0, 1);
+        hero_place_shape(spot + 0x30, spot + 0x70, 0, 1);
         moby_sphere_contact(m, lvd::box(lvd::BOXES, lw(pv + 0x10)) + 0x30, 0x10000, 0, 1, 0, 5.0f, 50.0f, 1.0f);
         sb(0x0013d388u + lwu(pv + 0x18) + 0x72, 1);
         gate_sound(gates_open(lw(pv + 4), false));

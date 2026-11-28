@@ -8,6 +8,7 @@
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ammo_pickup.h>
@@ -144,11 +145,11 @@ void pok_313f60_l11(uint32_t m, uint32_t steer_x, uint32_t steer_y) {
     vec3_add(V(sp), V(sp), V(m + 0x10));
     const uint32_t b0 = lvd::box(lvd::BOXES, lw(pv + 0x104));
     const float z = lwc1(sp + 8);
-    vec3_sub(V(sp), V(sp), V(b0 + 0x30));
+    vec3_sub(V(sp), V(sp), lvd::shape_row(b0 + 0x30));
     const float dist_xy = vec2_length(V(sp));
-    const float radius = vec2_length(V(lvd::box(lvd::BOXES, lw(pv + 0x104))));
+    const float radius = vec2_length(lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x104))));
     const uint32_t b2 = lvd::box(lvd::BOXES, lw(pv + 0x104));
-    const float ceil_z = fpu_add(lwc1(b2 + 0x28), lwc1(b2 + 0x38));
+    const float ceil_z = fpu_add(lvd::shape_f32(b2 + 0x28), lvd::shape_f32(b2 + 0x38));
     const float inward = angle_add(atan2_f(lwc1(sp), lwc1(sp + 4)), u2f(0x40490fd0u));
 
     if (fpu_sub(radius, 10.0f) < dist_xy) {
@@ -676,7 +677,7 @@ void pok_class1242_update_l11(uint32_t m) {
         swc1(m + 0x2c, lwc1(lwu(m + 0x24) + 0x24));
         moby_update_transform_kept(m);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0xfc));
-        hero_place(box + 0x30, box + 0x70, 0, 1);
+        hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         stop_loop_sound(m, pv + 0x12c);
         stop_loop_sound(m, pv + 0x12e);
         const float f = u2f(0x3f7d70a4u);
@@ -714,15 +715,15 @@ void pok_class1242_update_l11(uint32_t m) {
                     lq_sq(m + 0x40, pv + 0x50);
                 } else {
                     const uint32_t b = lvd::box(lvd::BOXES, dst_box);
-                    lq_sq(m + 0x10, b + 0x30);
-                    lq_sq(m + 0x40, b + 0x70);
+                    lvd::shape_copy_row(m + 0x10, b + 0x30);
+                    lvd::shape_copy_row(m + 0x40, b + 0x70);
                 }
                 moby_update_transform_kept(m);
                 if (lw(pv + 0xfc) == -1) {
                     debug_printf_stub();
                 } else {
                     const uint32_t hb = lvd::box(lvd::BOXES, lw(pv + 0xfc));
-                    hero_place(hb + 0x30, hb + 0x70, 0, 1);
+                    hero_place_shape(hb + 0x30, hb + 0x70, 0, 1);
                 }
                 const uint8_t cp = lbu(m + 0xb0);
                 if (cp != 0xff) checkpoint_mark_collected(cp);

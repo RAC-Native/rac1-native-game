@@ -286,8 +286,8 @@ void ril_class998_update_l5(uint32_t m) {
         seek_1d(pv + 0xc0, pv + 0xc4, 1.0f, dt2(), dt2(), fpu_mul(dt(), 0.5f));
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + static_cast<uint32_t>(lh(pv + stage_word) << 2) + 0x80));
         const uint32_t pt = to_path ? sp + 0x30 : sp + 0x40;  // (the camera point's place and turn: sp + 0x30 / 0x50, or 0x40 / 0x60)
-        lq_sq(pt, box + 0x30);
-        lq_sq(pt + 0x20, box + 0x70);
+        lvd::shape_copy_row(pt, box + 0x30);
+        lvd::shape_copy_row(pt + 0x20, box + 0x70);
         const uint32_t path = lwu(pv + 0xac);
         if (to_path) path_point(0.0f, path, 0, sp + 0x40, sp + 0x60, 0);
         else path_point(static_cast<float>(lvd::path_n(path)), path, 0, sp + 0x30, sp + 0x50, 0);

@@ -17,6 +17,7 @@
 // the hero's head (0x13f420) while he is within 8 in front of it and moving (two seconds after he stops), else a point it
 // picks at random around itself every 3 to 5 seconds. The original's order of calls and float operations is kept. Header
 // quartu_mobys.h.
+#include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/lib/libgcc_fp.h>
@@ -119,7 +120,7 @@ void qua_class1446_update_l15(uint32_t m) {
         }
         if (const int32_t box = lw(pv + 0x150); box != -1) {
             const uint32_t b = lvd::box(lvd::BOXES, box);
-            checkpoint_save(b + 0x30, b + 0x70);
+            checkpoint_save_shape(b + 0x30, b + 0x70);
         }
         sb(m + 0x20, 3);
         break;
@@ -150,9 +151,9 @@ void qua_class1446_update_l15(uint32_t m) {
         music_track_request(0, 5);
         if (lw(pv + 0x154) != -1) {
             const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0x154));
-            hero_place(b + 0x30, b + 0x70, 0, 1);
+            hero_place_shape(b + 0x30, b + 0x70, 0, 1);
             const uint32_t b2 = lvd::box(lvd::BOXES, lw(pv + 0x154));
-            checkpoint_save(b2 + 0x30, b2 + 0x70);
+            checkpoint_save_shape(b2 + 0x30, b2 + 0x70);
         }
         sb(m + 0x20, 5);
         break;

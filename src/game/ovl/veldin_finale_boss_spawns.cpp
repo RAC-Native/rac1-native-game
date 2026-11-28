@@ -5,6 +5,7 @@
 // veldin_finale_energy_ball.cpp. Level 18 only: the addresses are the finale's (`orig: L18:`), its own data L18_ADDR, the
 // base ELF's bare (the frame time's square 0x15ed70). Declared in veldin_finale_own.h.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -147,6 +148,19 @@ void vf_ball_launch_l18(uint32_t m, uint32_t at, uint32_t target, uint32_t go, f
     sb(m + 0x20, 1);
     sw(pv + 0x28, 0);
     lq_sq(pv + 0x00, target);
+}
+// `target` a shape's (or a volume's) row: its one read (not reached when the ball does not go) through the level
+// data's read API where the address form's lq_sq reads it
+// orig: L18:0x002ea168
+void vf_ball_launch_l18_shape(uint32_t m, uint32_t at, uint32_t target, uint32_t go, float f12) {
+    const uint32_t pv = lwu(m + 0x78);
+    lq_sq(m + 0x10, at);
+    sw(pv + 0x28, static_cast<uint32_t>(frame_scale_i(5)));
+    swc1(pv + 0x24, f12);
+    if (go == 0 || lbu(m + 0x20) != 0) return;
+    sb(m + 0x20, 1);
+    sw(pv + 0x28, 0);
+    lvd::shape_copy_row(pv + 0x00, target);
 }
 
 // ---- the launches out of a group

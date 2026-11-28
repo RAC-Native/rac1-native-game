@@ -52,7 +52,7 @@ bool qua_2f8698_l15(uint32_t cam, float turn_tol, float tilt_tol) {
     if (turn_tol == 0.0f && tilt_tol == 0.0f) return true;
     const Vec4& axis = V(L15_ADDR(0x00167410u) + 0x30);  // (the camera globals' up axis)
     Vec4 to_box, along, box_off, cam_off;
-    vec3_sub(to_box, V(box + 0x30), V(current_camera() + 0x30));
+    vec3_sub(to_box, lvd::shape_row(box + 0x30), V(current_camera() + 0x30));
     const float box_up = vec3_dot(to_box, axis);
     vec3_scale(along, axis, box_up);
     vec3_sub(box_off, to_box, along);
@@ -111,7 +111,7 @@ void qua_2f88e8_l15(uint32_t cam) {
     }
     const float share = fpu_div(int_to_float(lh(d + 0x20)), int_to_float(ramp));
     const float rate = fpu_mul(fpu_mul(lwc1(d + 0x0), DEG), share);
-    if (turning) cam0_turn_point(box + 0x30, rate, 0.0f);
+    if (turning) cam0_turn_point_shape(box + 0x30, rate, 0.0f);
     if (lwc1(d + 0x34) != 0.0f) {
         cam0_set_distance(0, lwc1(d + 0x34), u2f(0x3b449ba6));  // (0.003)
         cam0_set_flag226();

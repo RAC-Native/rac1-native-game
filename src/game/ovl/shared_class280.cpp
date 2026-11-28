@@ -26,6 +26,7 @@
 #include <game/ovl/variants_l4.h>
 #include <game/ovl/variants_l8.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -41,13 +42,14 @@ uint32_t spring_word() {
     if (on_level(EUDORA)) return L4_ADDR(0x00161840);
     return L8_ADDR(0x00161930);
 }
-// the scripted camera's pvar +0x90 (its rotation) from `src` (Novalis's own build)
+// the scripted camera's pvar +0x90 (its rotation) from `src` (Novalis's own build); `src` is a shape's row (its one
+// caller's camera record +0x70): read through the level data's read API, by the helpers' shape forms
 void camera_rot_set(uint32_t src) {
     if (on_level(NOVALIS)) {
-        nov_316e28_l1(src);
+        nov_316e28_l1_shape(src);
         return;
     }
-    uid5_set_pvar_90(src);
+    uid5_set_pvar_90_shape(src);
 }
 
 float frame_time() { return lwc1(0x0015ed6c); }
@@ -69,7 +71,7 @@ void checkpoint_take(uint32_t m, uint32_t pv) {
     moby_data_note_l1(pv, 4, m, 2, OV(0x001ba620));
     checkpoint_mark_collected(lbu(m + 0xb0));
     const int32_t rec = lw(pv + 0x34);
-    if (rec != -1) checkpoint_save(camera_record(rec) + 0x30, camera_record(rec) + 0x70);
+    if (rec != -1) checkpoint_save_shape(camera_record(rec) + 0x30, camera_record(rec) + 0x70);
 }
 }  // namespace
 
@@ -148,7 +150,7 @@ void class280_update(uint32_t m) {
                 hero_set_state(PUMP_STATE, 1);
                 camera_scripted_set(OV(0x00166dc0), OV(0x00166dd0), 3, static_cast<uint32_t>(frame_scale_i(0xb4)), 0);
                 camera_rot_set(camera_record(lw(pv + 0x20)) + 0x70);
-                uid5_set_pvar_80(camera_record(lw(pv + 0x20)) + 0x30);
+                uid5_set_pvar_80_shape(camera_record(lw(pv + 0x20)) + 0x30);
                 camera5_angles_set(lwc1(pv + 0x28), lwc1(pv + 0x2c));
                 sb(m + 0x20, 3);
                 sw(pv + 0x24, 0);

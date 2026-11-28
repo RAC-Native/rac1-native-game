@@ -4,6 +4,7 @@
 // the engine's words shared with Veldin are the level's own (OV), the base ELF's (the hero 0x13f350, the frame times, the
 // level rows of 0x14c050) are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/checkpoint.h>
@@ -65,7 +66,7 @@ void prize_marks(uint32_t o) {
 void checkpoint_at(uint32_t word) {
     if (lw(word) == -1) return;
     const uint32_t box = lvd::box(lvd::BOXES, lw(word));
-    checkpoint_save(box + 0x30, box + 0x70);
+    checkpoint_save_shape(box + 0x30, box + 0x70);
 }
 
 // The citizens' look (Novalis's Plumber has the same code inline, with its own pvars and the pitch x1.25): with the hero
@@ -293,7 +294,7 @@ void kerwan_class909_update_l3(uint32_t m) {
             checkpoint_at(pv + 0x14c);
             level_change_request(0, -1);
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x14c));
-            hero_place(box + 0x30, box + 0x70, 0, 1);
+            hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         }
     }
     float turn = 0.0f, tilt = 0.0f, k = u2f(0x3ca3d70au);

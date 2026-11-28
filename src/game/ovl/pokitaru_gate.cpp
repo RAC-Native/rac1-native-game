@@ -7,6 +7,7 @@
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -200,7 +201,7 @@ void pok_class1156_update_l11(uint32_t m) {
         swc1(ang + 8, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(at)), fpu_sub(lwc1(m + 0x14), lwc1(at + 4))));
         hero_place(at, ang, 0x72, 1);
         ee_stack_free(0x20);
-        camera_scripted_set(lvd::box(lvd::BOXES, lw(pv + 4)) + 0x30, lvd::box(lvd::BOXES, lw(pv + 8)) + 0x70, 1, 0, 0);
+        camera_scripted_set_shape(lvd::box(lvd::BOXES, lw(pv + 4)) + 0x30, lvd::box(lvd::BOXES, lw(pv + 8)) + 0x70, 1, 0, 0);
         show_parts(L11_ADDR(0x001da710u), 6);
         show_parts(L11_ADDR(0x00161f20u), 4);
         show_parts(L11_ADDR(0x00161f30u), 4);
@@ -229,8 +230,8 @@ void pok_class1156_update_l11(uint32_t m) {
         seek_1d(L11_ADDR(0x00161edcu), L11_ADDR(0x00161ef8u), 1.0f, fpu_mul(dt2(), glide), fpu_mul(dt2(), glide), fpu_mul(dt(), glide));
         const uint32_t sp = ee_stack_alloc(0x20);
         const uint32_t from = lvd::box(lvd::BOXES, lw(pv + 4)), to = lvd::box(lvd::BOXES, lw(pv + 8));
-        vec3_lerp(V(sp), V(from + 0x30), V(to + 0x30), word(L11_ADDR(0x00161edcu)));
-        vec3_lerp(V(sp + 0x10), V(from + 0x70), V(to + 0x70), word(L11_ADDR(0x00161edcu)));
+        vec3_lerp(V(sp), lvd::shape_row(from + 0x30), lvd::shape_row(to + 0x30), word(L11_ADDR(0x00161edcu)));
+        vec3_lerp(V(sp + 0x10), lvd::shape_row(from + 0x70), lvd::shape_row(to + 0x70), word(L11_ADDR(0x00161edcu)));
         uid5_set_pvar_80(sp);
         uid5_set_pvar_90(sp + 0x10);
         ee_stack_free(0x20);

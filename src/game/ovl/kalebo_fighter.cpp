@@ -310,7 +310,7 @@ void kal_class541_update_l16(uint32_t m) {
     }
     case 4: {  // (0x002ce098)
         if (lw(pv + 0xb4) == 2)
-            V(aim) = V(lvd::box(lvd::BOXES, lw(pv + 0xd0 + (lwu(pv + 0xdc) << 2))) + 0x30);
+            V(aim) = lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0xd0 + (lwu(pv + 0xdc) << 2))) + 0x30);
         else
             V(aim) = V(pv + 0x70);
         if (anim_crossed(m, 15.0f) != 0 && lwu(pv + 0x104) != 0) {

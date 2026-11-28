@@ -162,7 +162,7 @@ void transport_pod_update_l2(uint32_t m) {
     case 0: {  // (0x002dddd8)
         sb(m + 0x30, 0xff);
         sb(m + 0xbc, 1);
-        lq_sq(m + 0x10, station(pv, 0x64) + 0x30);
+        lvd::shape_copy_row(m + 0x10, station(pv, 0x64) + 0x30);
         sb(m + 0x20, 1);
         swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 6.0f));
         doors_spawn(m, pv);
@@ -199,9 +199,9 @@ void transport_pod_update_l2(uint32_t m) {
     case 3:  // (0x002de168)
     case 10: {  // (0x002dea4c)
         const bool rising = lbu(m + 0x20) == 3;
-        pod_seek(m, pv, lwc1(station(pv, 0x60) + 0x38));
+        pod_seek(m, pv, lvd::shape_f32(station(pv, 0x60) + 0x38));
         pod_doors_snap_l2(m);
-        const float top = lwc1(station(pv, 0x60) + 0x38);
+        const float top = lvd::shape_f32(station(pv, 0x60) + 0x38);
         if (!((rising ? fpu_sub(top, u2f(0x38d1b717u)) : top) <= lwc1(m + 0x18))) break;
         sb(m + 0x20, rising ? 4u : 0xbu);
         moby_sound_start(0, 0, m);
@@ -216,7 +216,7 @@ void transport_pod_update_l2(uint32_t m) {
     case 5: {  // (0x002de298)
         // the hero near the other station: the pod goes there (sunk, rising: 3)
         auto call_to = [&](uint32_t slot, uint32_t at) {
-            lq_sq(m + 0x10, station(pv, slot) + 0x30);
+            lvd::shape_copy_row(m + 0x10, station(pv, slot) + 0x30);
             swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 6.0f));
             swc1(pv + 0x98, -1.0f);
             swc1(pv + 0x94, -1.0f);
@@ -226,12 +226,12 @@ void transport_pod_update_l2(uint32_t m) {
             moby_sound_start(1, 0, m);
         };
         if (lbu(m + 0xbc) == 0) {
-            if (vec2_distance(V(HERO + 0x80), V(station(pv, 0x64) + 0x30)) < 16.0f) {
+            if (vec2_distance(V(HERO + 0x80), lvd::shape_row(station(pv, 0x64) + 0x30)) < 16.0f) {
                 call_to(0x64, 1);
                 break;
             }
         } else if (lbu(m + 0xbc) == 1) {
-            if (vec2_distance(V(HERO + 0x80), V(station(pv, 0x60) + 0x30)) < 16.0f) {
+            if (vec2_distance(V(HERO + 0x80), lvd::shape_row(station(pv, 0x60) + 0x30)) < 16.0f) {
                 call_to(0x60, 0);
                 break;
             }
@@ -245,12 +245,12 @@ void transport_pod_update_l2(uint32_t m) {
         if (lbu(m + 0xbc) == 0) {
             sw(pv + 0xa0, 0);
             swc1(pv + 0xa4, static_cast<float>(lvd::path_n(lvd::path(lw(pv + 0x68))) - 1));
-            lq_sq(to, station(pv, 0x60) + 0x70);
+            lvd::shape_copy_row(to, station(pv, 0x60) + 0x70);
             start = lwc1(pv + 0xa4);
         } else {
             sw(pv + 0xa4, 0);
             sw(pv + 0xa0, static_cast<uint32_t>(lvd::path_n(lvd::path(lw(pv + 0x68))) - 1));
-            lq_sq(to, station(pv, 0x64) + 0x70);
+            lvd::shape_copy_row(to, station(pv, 0x64) + 0x70);
             start = lwc1(pv + 0xa4);
         }
         const int32_t i = float_to_int(start);
@@ -289,9 +289,9 @@ void transport_pod_update_l2(uint32_t m) {
         open_test(1.0f, 1.0f, u2f(0x3c23d70au), 8);
         break;
     case 8: {  // (0x002de750)
-        pod_seek(m, pv, fpu_sub(lwc1(station(pv, 0x60) + 0x38), 6.0f));
+        pod_seek(m, pv, fpu_sub(lvd::shape_f32(station(pv, 0x60) + 0x38), 6.0f));
         pod_doors_snap_l2(m);
-        if (!(lwc1(m + 0x18) < fpu_sub(lwc1(station(pv, 0x60) + 0x38), u2f(0x40bff7cfu)))) break;
+        if (!(lwc1(m + 0x18) < fpu_sub(lvd::shape_f32(station(pv, 0x60) + 0x38), u2f(0x40bff7cfu)))) break;
         uint32_t here, other;
         if (lbu(m + 0xbc) == 0) {
             sb(m + 0xbc, 1);
@@ -303,9 +303,9 @@ void transport_pod_update_l2(uint32_t m) {
             other = 0x64;
         }
         const uint32_t shift = sp + 0x20, place = sp + 0x30, facing = sp + 0x40;
-        lq_sq(m + 0x10, station(pv, here) + 0x30);
-        lq_sq(facing, station(pv, here) + 0x70);
-        vec3_sub(V(shift), V(station(pv, here) + 0x30), V(station(pv, other) + 0x30));
+        lvd::shape_copy_row(m + 0x10, station(pv, here) + 0x30);
+        lvd::shape_copy_row(facing, station(pv, here) + 0x70);
+        vec3_sub(V(shift), lvd::shape_row(station(pv, here) + 0x30), lvd::shape_row(station(pv, other) + 0x30));
         swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 6.0f));
         vec3_add(V(place), V(HERO + 0x80), V(shift));
         hero_place(place, facing, 0x72, 0);
@@ -344,7 +344,7 @@ void transport_pod_update_l2(uint32_t m) {
     }
     case 12:  // (0x002dec20)
         swc1(m + 0x18, fpu_add(lwc1(m + 0x18), fpu_mul(dt(), 4.0f)));
-        if (lwc1(station(pv, 0x60) + 0x38) <= lwc1(m + 0x18)) sb(m + 0x20, 5);
+        if (lvd::shape_f32(station(pv, 0x60) + 0x38) <= lwc1(m + 0x18)) sb(m + 0x20, 5);
         break;
     case 13:  // (0x002dec74)
         if (lwu(HERO + 0x2fc) != m) sb(m + 0x20, 5);

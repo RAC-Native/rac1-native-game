@@ -24,6 +24,7 @@
 #include <game/ovl/variants_l15.h>
 #include <game/ovl/variants_l17.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -83,7 +84,7 @@ void hero_light(uint32_t pv) {
         const uint32_t box = pv + 0x60 + k * 4;
         if (point_in_box(HERO_POS, lw(box)) == 0) continue;
         if (sub_0020d568() == 0) continue;
-        swc1(HERO + 0x2f0, lwc1(spot(lwu(box)) + 0x38));
+        swc1(HERO + 0x2f0, lvd::shape_f32(spot(lwu(box)) + 0x38));
     }
 }
 
@@ -93,8 +94,8 @@ void arc_from_spots(uint32_t m, uint32_t pv) {
     for (uint32_t list = pv + 0x90, k = 0; k < 3; ++k, list += 0x20) {
         if (lw(list) == -1) continue;
         if (best != 0) {
-            const float far = vec3_distance(V(spot(lwu(best)) + 0x30), V(HERO_POS));
-            if (!(vec3_distance(V(spot(lwu(list)) + 0x30), V(HERO_POS)) < far)) continue;
+            const float far = vec3_distance(lvd::shape_row(spot(lwu(best)) + 0x30), V(HERO_POS));
+            if (!(vec3_distance(lvd::shape_row(spot(lwu(list)) + 0x30), V(HERO_POS)) < far)) continue;
         }
         best = list;
     }
@@ -112,8 +113,8 @@ void arc_from_spots(uint32_t m, uint32_t pv) {
     if (n < 2) return;
     const uint32_t pick = best + (static_cast<uint32_t>(rand_range(0, n - 2)) << 2);
     const int32_t light = lw(pv + 0x120);
-    lq_sq(pv + 0xf0, spot(lwu(pick)) + 0x30);
-    lq_sq(pv + 0x110, spot(lwu(pick + 4)) + 0x30);
+    lvd::shape_copy_row(pv + 0xf0, spot(lwu(pick)) + 0x30);
+    lvd::shape_copy_row(pv + 0x110, spot(lwu(pick + 4)) + 0x30);
     lq_sq(pv + 0x100, pv + 0x110);
     if (light == -1) {
         sw(pv + 0x120, static_cast<uint32_t>(light_add(pv + 0xf0, 8.0f, 0.0f, 1.0f, 1.0f, 0.5f)));

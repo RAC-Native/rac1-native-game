@@ -8,6 +8,7 @@
 // own code: L2:0x2e2d88 / 0x2e21f8, otherwise the same code with its addresses moved), as cutscene.cpp's scene end and
 // hero_walk_to_l1 do.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
 #include <game/ovl/arrival.h>
@@ -166,8 +167,8 @@ void skid_race_start_l2(uint32_t m) {
         sub_002359f8(cam2, 0);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x154));
         sw(pv + 0x164, 0xffffffffu);
-        lq_sq(m + 0x10, box + 0x30);
-        swc1(m + 0x48, atan2_f(lwc1(box), lwc1(box + 4)));
+        lvd::shape_copy_row(m + 0x10, box + 0x30);
+        swc1(m + 0x48, atan2_f(lvd::shape_f32(box), lvd::shape_f32(box + 4)));
         const uint32_t sp = ee_stack_alloc(0xa0);
         const uint32_t at = sp, rot = sp + 0x10;
         lq_sq(at, m + 0x10);
@@ -307,7 +308,7 @@ void skid_agent_update_l2(uint32_t m) {
                 const int32_t b = lw(pv + 0x150);
                 if (b == -1) return true;
                 const uint32_t box = lvd::box(lvd::BOXES, b);
-                checkpoint_save(box + 0x30, box + 0x70);
+                checkpoint_save_shape(box + 0x30, box + 0x70);
             } else if (talk == 2) {
                 sb(m + 0x31, 0);
                 sw(m + 0x94, 0);
@@ -333,9 +334,9 @@ void skid_agent_update_l2(uint32_t m) {
                     fpu_mul(lwc1(0x0015ed6c), 0.5f));
             const float t = lwc1(pv + 0x180);
             const uint32_t from = lvd::box(lvd::BOXES, lw(pv + 0x158)), to = lvd::box(lvd::BOXES, lw(pv + 0x15c));
-            vec3_lerp(V(sp), V(from + 0x30), V(to + 0x30), t);
-            lq_sq(sp + 0x20, from + 0x70);
-            lq_sq(sp + 0x30, to + 0x70);
+            vec3_lerp(V(sp), lvd::shape_row(from + 0x30), lvd::shape_row(to + 0x30), t);
+            lvd::shape_copy_row(sp + 0x20, from + 0x70);
+            lvd::shape_copy_row(sp + 0x30, to + 0x70);
             for (const uint32_t k3 : {8u, 4u, 0u}) {  // (z, y, x: the turn's angles eased along)
                 const float a0 = lwc1(sp + 0x20 + k3);
                 swc1(sp + 0x10 + k3, angle_add(fpu_mul(angle_sub(lwc1(sp + 0x30 + k3), a0), lwc1(pv + 0x180)), lwc1(sp + 0x20 + k3)));

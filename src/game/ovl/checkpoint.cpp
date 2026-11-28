@@ -3,6 +3,7 @@
 #include <game/ovl/checkpoint.h>
 
 #include <game/enhance/session_runtime.h>
+#include <game/level/level_read.h>
 
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -24,8 +25,11 @@ void checkpoint_mark_collected(uint32_t idx) {
 // at +0x20, the hero moby's +0x38 / +0x3c / +0x80 at +0x30 / +0x34 / +0x38, the vehicle mode (PLAYER+0x20a4)
 // at +0x44, the hero moby at +0x48, PLAYER+0x22cc at +0x4c, the HUD's +0x64 / +0x68 / +0x69 / +0x6a at
 // +0x3c / +0x40 / +0x41 / +0x42, and the music track (0x151708's byte +0x22, or its +0x38 half when -1) at +0xc54.
-// orig: 0x00284e50
-void checkpoint_save_v(const Vec4& pos, uint32_t rot) {
+namespace {
+// (kShape, the shape form: `pos_a` the position's address, read through the read API where the value `pos` is read;
+// the rotation's reads through it too)
+template <bool kShape>
+void checkpoint_save_body(const Vec4& pos, uint32_t pos_a, uint32_t rot) {
     mem_copy(OV(0x001bb280), OV(0x001ba620), 0x404);
     const uint32_t level = static_cast<uint32_t>(lw(0x0015ed84));
     for (int32_t i = 0; i < 0x7ff; ++i) {
@@ -39,8 +43,13 @@ void checkpoint_save_v(const Vec4& pos, uint32_t rot) {
     }
     const uint32_t C = OV(0x001bb230), P = 0x0013f350, HUD = 0x0013e550;
     sw(C, 1);
-    V(C + 0x10) = pos;
-    lq_sq(C + 0x20, rot);
+    if constexpr (kShape) {
+        V(C + 0x10) = lvd::shape_row(pos_a);
+        lvd::shape_copy_row(C + 0x20, rot);
+    } else {
+        V(C + 0x10) = pos;
+        lq_sq(C + 0x20, rot);
+    }
     const uint32_t hero = lwu(P + 0x2080);
     const int16_t t1 = lh(P + 0x22cc);
     const int32_t t5 = static_cast<int8_t>(lbu(0x001516d0 + 0x22));
@@ -56,12 +65,25 @@ void checkpoint_save_v(const Vec4& pos, uint32_t rot) {
     sb(C + 0x42, lbu(HUD + 0x6a));
     sw(C + 0xc54, t5 == -1 ? static_cast<uint32_t>(static_cast<int32_t>(lh(0x001516d0 + 0x38))) : static_cast<uint32_t>(t5));
     if (g_session_rt) {  // (enhancement: a session's checkpoint, src/game/enhance/session_runtime.h)
-        const float at[3] = {pos.x, pos.y, pos.z};
-        session_checkpoint_game(at, lwc1(rot + 8));
+        if constexpr (kShape) {
+            const float at[3] = {lvd::shape_f32(pos_a), lvd::shape_f32(pos_a + 4), lvd::shape_f32(pos_a + 8)};
+            session_checkpoint_game(at, lvd::shape_f32(rot + 8));
+        } else {
+            const float at[3] = {pos.x, pos.y, pos.z};
+            session_checkpoint_game(at, lwc1(rot + 8));
+        }
     }
 }
+}  // namespace
+
+// orig: 0x00284e50
+void checkpoint_save_v(const Vec4& pos, uint32_t rot) { checkpoint_save_body<false>(pos, 0, rot); }
 
 // orig: 0x00284e50
 void checkpoint_save(uint32_t pos, uint32_t rot) { checkpoint_save_v(V(pos), rot); }
+
+// on a shape's (or a volume's) rows
+// orig: 0x00284e50
+void checkpoint_save_shape(uint32_t pos, uint32_t rot) { checkpoint_save_body<true>(Vec4{}, pos, rot); }
 
 }  // namespace rac1

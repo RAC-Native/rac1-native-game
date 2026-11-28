@@ -364,7 +364,7 @@ void kerwan_class914_update_l3(uint32_t m) {
         if (lh(pv + 4) != 2) break;
         if (lw(pv + 0x4c) != -1) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x4c));
-            checkpoint_save(box + 0x30, box + 0x70);
+            checkpoint_save_shape(box + 0x30, box + 0x70);
         }
         break;
     case 3: {  // its sparks: one in three frames a still grey puff (particle 16) within half a unit of it

@@ -5,6 +5,7 @@
 #include <game/ovl/arrival.h>
 #include <game/ovl/ovl.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 
@@ -233,8 +234,8 @@ void hydro_update(uint32_t m) {
             const uint32_t pool_idx = lwu(lwu(gm2 + 0x78));
             sb(m + 0xbc, 1);
             const uint32_t pool_moby = moby_base + (pool_idx << 8);
-            uid5_set_pvar_80(lvd::box(lvd::BOXES, lw(pv + 8)) + 0x30u);
-            uid5_set_pvar_90(lvd::box(lvd::BOXES, lw(pv + 8)) + 0x70u);
+            uid5_set_pvar_80_shape(lvd::box(lvd::BOXES, lw(pv + 8)) + 0x30u);
+            uid5_set_pvar_90_shape(lvd::box(lvd::BOXES, lw(pv + 8)) + 0x70u);
             const uint32_t has_water = lbu(P + 0x20b0);
             sw(OV(0x0015f404u), 1);
             if (has_water == 0) {
@@ -260,23 +261,23 @@ void hydro_update(uint32_t m) {
                 const uint32_t n_from = lvd::box(lvd::BOXES, lw(pv + 8));
                 const uint32_t n_to = lvd::box(lvd::BOXES, lw(pv + 0xc));
                 Vec4 pos{};
-                vec3_lerp(pos, V(n_from + 0x30), V(n_to + 0x30), lwc1(pv + 0x10));
+                vec3_lerp(pos, lvd::shape_row(n_from + 0x30), lvd::shape_row(n_to + 0x30), lwc1(pv + 0x10));
 
                 Vec4 rot{};
                 vec_clear(rot);
                 {
                     const uint32_t f = lvd::box(lvd::BOXES, lw(pv + 8));
                     const uint32_t t = lvd::box(lvd::BOXES, lw(pv + 0xc));
-                    const float dy = fpu_mul(angle_sub(lwc1(t + 0x74), lwc1(f + 0x74)), lwc1(pv + 0x10));
+                    const float dy = fpu_mul(angle_sub(lvd::shape_f32(t + 0x74), lvd::shape_f32(f + 0x74)), lwc1(pv + 0x10));
                     const uint32_t fb = lvd::box(lvd::BOXES, lw(pv + 8));
-                    rot.y = angle_add(lwc1(fb + 0x74), dy);
+                    rot.y = angle_add(lvd::shape_f32(fb + 0x74), dy);
                 }
                 {
                     const uint32_t f = lvd::box(lvd::BOXES, lw(pv + 8));
                     const uint32_t t = lvd::box(lvd::BOXES, lw(pv + 0xc));
-                    const float dz = fpu_mul(angle_sub(lwc1(t + 0x78), lwc1(f + 0x78)), lwc1(pv + 0x10));
+                    const float dz = fpu_mul(angle_sub(lvd::shape_f32(t + 0x78), lvd::shape_f32(f + 0x78)), lwc1(pv + 0x10));
                     const uint32_t fb = lvd::box(lvd::BOXES, lw(pv + 8));
-                    rot.z = angle_add(lwc1(fb + 0x78), dz);
+                    rot.z = angle_add(lvd::shape_f32(fb + 0x78), dz);
                 }
 
                 const uint32_t tmp = ee_stack_alloc(0x20);

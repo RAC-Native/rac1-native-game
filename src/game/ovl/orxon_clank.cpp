@@ -3,6 +3,7 @@
 // 351, the pads that carry Clank to their partner pad in a spray of sparks; class 18, the O2 Mask on its stand (item
 // 0x1c). Header orxon_mobys.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/helmet_tr.h>
@@ -26,7 +27,7 @@ constexpr uint32_t CLANK_DONE = 0x0013d4c6;  // the game's byte: Clank's part do
 // the hero placed at level box `box`'s place and turn (the box's +0x30 / +0x70)
 void hero_to_box(int32_t box) {
     const uint32_t rec = lvd::box(lvd::BOXES, box);
-    hero_place(rec + 0x30, rec + 0x70, 0, 1);
+    hero_place_shape(rec + 0x30, rec + 0x70, 0, 1);
 }
 // the moby hidden and its +0x94 cleared
 void hide(uint32_t mo) {

@@ -15,6 +15,11 @@ namespace rac1 {
 
 // orig: 0x001fd228
 void quad_draw(uint32_t desc, uint32_t matrix);
+// `matrix` a shape's (or a volume's) matrix (its +0x00 .. +0x30 rows): the quad's four reads of the matrix (lqc2) through
+// the level data's read API (lvd::shape_row); the MRP renderer's note of the quad (mrp_fx.cpp, the host's) still reads the
+// matrix from EE through its address when the window is on
+// orig: 0x001fd228
+void quad_draw_shape(uint32_t desc, uint32_t matrix);
 // The ground decals (*(0x15f434) entries of 0x20 bytes at 0x16e080: +0 the centre, +0xc the
 // size, +0x10 the surface normal): the template quad 0x16c7e0 (x, y offsets, s, t per corner)
 // laid on each one's plane, drawn with the effect texture 0, colour 0x40808080, blended.

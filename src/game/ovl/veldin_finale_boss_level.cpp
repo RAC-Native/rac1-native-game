@@ -5,6 +5,7 @@
 // 0x2dfaa0, 0x2f1cc8, 0x265ff8 the same way). Level 18 only: the addresses are the finale's (`orig: L18:`), its own data
 // L18_ADDR, the base ELF's bare (the hero 0x13f350, the frame time's square 0x15ed70). Declared in veldin_finale_own.h.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -87,8 +88,8 @@ void vf_ties_free_l18(uint32_t kind, int32_t box) {
     Vec4& local = V(f.sp);
     for (int32_t i = 0; i < lh(header() + 0x26); ++i) {
         const uint32_t b = lvd::box(lvd::BOXES, box);
-        vec3_sub(local, V(lwu(header() + 0x28) + (static_cast<uint32_t>(i) << 5)), V(b + 0x30));
-        mat3_transform(local, local, M(lvd::box(lvd::BOXES, box) + 0x40));
+        vec3_sub(local, V(lwu(header() + 0x28) + (static_cast<uint32_t>(i) << 5)), lvd::shape_row(b + 0x30));
+        mat3_transform(local, local, lvd::shape_mat(lvd::box(lvd::BOXES, box) + 0x40));
         if (!(abs_f(lwc1(f.sp + 0)) < 1.0f)) continue;
         if (!(abs_f(lwc1(f.sp + 4)) < 1.0f)) continue;
         sw(lwu(header() + 0x28) + (static_cast<uint32_t>(i) << 5) + 0xc, 0);

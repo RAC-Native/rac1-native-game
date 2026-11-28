@@ -33,6 +33,7 @@
 #include <game/ovl/variants_l6.h>
 #include <game/ovl/variants_l8.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -399,8 +400,8 @@ void class615_camera_goal(uint32_t pos, uint32_t rot, uint32_t m) {
     const int32_t record = lw(lwu(m + 0x78) + 0xe8);
     if (record != -1) {
         const uint32_t r = lvd::box(lvd::BOXES, record);
-        lq_sq(pos, r + 0x30);
-        lq_sq(rot, r + 0x70);
+        lvd::shape_copy_row(pos, r + 0x30);
+        lvd::shape_copy_row(rot, r + 0x70);
         ee_stack_free(0x80);
         return;
     }

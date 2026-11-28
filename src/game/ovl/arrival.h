@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include <runtime/kernel/vu0.h>  // rac1::Vec4
+
 namespace rac1 {
 
 // ---- the scene file (arrival_scene.cpp)
@@ -29,10 +31,18 @@ void hero_ship_parts(uint32_t m);                 // orig: 0x00234a50
 void hero_ship_update(uint32_t m);                // orig: 0x00234b38
 void hero_backpack_attach(uint32_t m, uint32_t pack);  // orig: 0x00234c78
 void camera_scripted_set(uint32_t pos, uint32_t rot, int32_t kind, uint32_t a3, uint32_t t0);  // orig: 0x002eaaa0
+// its value form: the position and the rotation by value, stored where the address form's lq_sq stores them
+void camera_scripted_set_v(const Vec4& pos, const Vec4& rot, int32_t kind, uint32_t a3, uint32_t t0);  // orig: 0x002eaaa0
+// on a shape's (or a volume's) rows `pos` / `rot`: the two quads read at the call through the level data's read API
+// (lvd::shape_row at lq_sq's aligned address, the position first), then the value form
+void camera_scripted_set_shape(uint32_t pos, uint32_t rot, int32_t kind, uint32_t a3, uint32_t t0);  // orig: 0x002eaaa0
 void hero_hold_clear();                           // orig: 0x002118b0
 void hero_anim_set(uint32_t seq, uint32_t frame); // orig: 0x002325a0
 void moby_light_zone_pick(uint32_t m);            // orig: 0x002500b8
 void hero_place(uint32_t pos, uint32_t rot, int32_t state, int32_t cam);  // orig: 0x00216f90
+// on a shape's (or a volume's) rows `pos` / `rot`: hero_place with its three reads of them (the position twice, the
+// rotation) through the level data's read API (lvd::shape_copy_row) where the address form's lq_sq reads them
+void hero_place_shape(uint32_t pos, uint32_t rot, int32_t state, int32_t cam);  // orig: 0x00216f90
 
 // ---- the sequences (arrival.cpp)
 void ship_sequence_start(int32_t step);           // orig: 0x0028e9c8

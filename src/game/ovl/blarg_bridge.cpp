@@ -4,6 +4,7 @@
 // Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the
 // bridge's state lives in the level's words 0x161d50 .. 0x161db0), the base ELF's are bare.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/blarg_own.h>
@@ -197,7 +198,7 @@ void blg_class1028_update_l6(uint32_t m) {
         if (scene_fade(pv)) {
             hero_place(PLAYER + 0x80, PLAYER + 0x90, 0x72, 1);
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x60));
-            camera_scripted_set(box + 0x30, box + 0x70, 1, 0, 0);
+            camera_scripted_set_shape(box + 0x30, box + 0x70, 1, 0, 0);
             break;
         }
         if (1.0f <= lwc1(pv + 0x6c)) {
@@ -246,10 +247,10 @@ void blg_class1028_update_l6(uint32_t m) {
             t = fpu_div(lwc1(L6_ADDR(0x00161d80)), 1000.0f);
             box_to = lw(pv + 0x68);
         }
-        lq_sq(from, lvd::box(lvd::BOXES, box_from) + 0x30);
-        lq_sq(to, lvd::box(lvd::BOXES, box_to) + 0x30);
-        lq_sq(from_rot, lvd::box(lvd::BOXES, box_from) + 0x70);
-        lq_sq(to_rot, lvd::box(lvd::BOXES, box_to) + 0x70);
+        lvd::shape_copy_row(from, lvd::box(lvd::BOXES, box_from) + 0x30);
+        lvd::shape_copy_row(to, lvd::box(lvd::BOXES, box_to) + 0x30);
+        lvd::shape_copy_row(from_rot, lvd::box(lvd::BOXES, box_from) + 0x70);
+        lvd::shape_copy_row(to_rot, lvd::box(lvd::BOXES, box_to) + 0x70);
         vec3_lerp(V(cam_at), V(from), V(to), t);
         for (uint32_t k = 0; k < 12; k += 4) {
             const float turn = fpu_mul(angle_sub(lwc1(to_rot + k), lwc1(from_rot + k)), t);

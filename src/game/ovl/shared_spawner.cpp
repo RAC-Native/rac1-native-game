@@ -23,6 +23,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapons.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -59,8 +60,8 @@ uint32_t class455_box_point(int32_t box, uint32_t out) {
     swc1(out, rand_range_f(-1.0f, 1.0f));
     swc1(out + 4, rand_range_f(-1.0f, 1.0f));
     swc1(out + 8, rand_range_f(-1.0f, 1.0f));
-    mat3_transform(V(out), V(out), M(b));
-    vec3_add(V(out), V(out), V(b + 0x30));
+    mat3_transform(V(out), V(out), lvd::shape_mat(b));
+    vec3_add(V(out), V(out), lvd::shape_row(b + 0x30));
     return 0;
 }
 

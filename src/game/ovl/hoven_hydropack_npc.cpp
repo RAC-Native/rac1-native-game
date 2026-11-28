@@ -3,6 +3,7 @@
 // Level 12 only: the addresses are Hoven's (`orig: L12:`), the level's own data L12_ADDR, the base ELF's bare.
 // Registered in hoven_mobys.cpp.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -64,7 +65,7 @@ void hov_class328_update_l12(uint32_t m) {
             checkpoint_mark_collected(lbu(m + 0xb0));
             if (lw(pv + 0x160) != -1) {
                 const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x160));
-                checkpoint_save(box + 0x30, box + 0x70);
+                checkpoint_save_shape(box + 0x30, box + 0x70);
             }
             sb(m + 0x20, 1);
             if (lh(pv + 0x24) == 2) {
@@ -72,7 +73,7 @@ void hov_class328_update_l12(uint32_t m) {
                 sub_00263d40(TXT(0x2ee6), -1);
                 if (lw(pv + 0x160) != -1) {
                     const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x160));
-                    checkpoint_save(box + 0x30, box + 0x70);
+                    checkpoint_save_shape(box + 0x30, box + 0x70);
                 }
                 level_change_request(0, -1);
             }

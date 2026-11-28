@@ -119,12 +119,12 @@ void eud_class466_update_l4(uint32_t m) {
             break;
         }
         case 1:  // (0x002ca63c) to the box: there and turned to its heading (within 10 degrees), hovering
-            turn_to(lwc1(box() + 0x78));
-            if (vec2_distance(V(pos), V(box() + 0x30)) < 1.0f && angle_dist(lwc1(m + 0x48), lwc1(box() + 0x78)) < u2f(0x3e32b8c2u)) {
+            turn_to(lvd::shape_f32(box() + 0x78));
+            if (vec2_distance(V(pos), lvd::shape_row(box() + 0x30)) < 1.0f && angle_dist(lwc1(m + 0x48), lvd::shape_f32(box() + 0x78)) < u2f(0x3e32b8c2u)) {
                 sb(pv + 0x149, 2);
                 sh(pv + 0x14a, static_cast<uint32_t>(frame_scale_i(0x12c)));
             }
-            vec3_sub(V(step), V(box() + 0x30), V(pos));
+            vec3_sub(V(step), lvd::shape_row(box() + 0x30), V(pos));
             vec3_set_length(V(step), V(step), fpu_mul(dt(), 3.0f));
             vec3_add(V(pos), V(pos), V(step));
             break;

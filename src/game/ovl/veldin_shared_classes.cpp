@@ -546,7 +546,7 @@ void infobot_update_tr(uint32_t m) {
         const int32_t box_id = lw(pv + 8);
         if (box_id != -1) {
             const uint32_t box = lvd::box(lvd::BOXES, box_id);
-            checkpoint_save(box + 0x30, box + 0x70);
+            checkpoint_save_shape(box + 0x30, box + 0x70);
         }
         sb(m + 0x20, 9);
         const int32_t cs = static_cast<int8_t>(lbu(pv + 0xc));
@@ -592,7 +592,7 @@ void infobot_update_tr(uint32_t m) {
             sub_00260400(m, linked, box_ctr, sp + 0x10, box_ctr, sp + 0x10);
             lvd::shape_row_written(box_ctr);  // (the box's centre, moved with the moby it rides: into the native record too)
             const uint32_t box_ctr2 = lvd::box(lvd::BOXES, lw(pv + 0x50)) + 0x30;
-            vec3_add(V(sp + 0x20), V(sp), V(box_ctr2));
+            vec3_add(V(sp + 0x20), V(sp), lvd::shape_row(box_ctr2));
             lq_sq(m + 0x10, sp + 0x20);
         }
     }

@@ -650,10 +650,10 @@ int32_t point_in_box(uint32_t pos, int32_t idx) {
     if (idx == -1) return 0;
     const uint32_t box = lvd::box(lvd::BOXES, idx);
     Vec4 d;
-    vec3_sub(d, V(pos), V(box + 0x30));
+    vec3_sub(d, V(pos), lvd::shape_row(box + 0x30));
     d.w = 0.0f;
     Vec4 l;
-    mat3_transform(l, d, M(box + 0x40));
+    mat3_transform(l, d, lvd::shape_mat(box + 0x40));
     if (!(-1.0f <= l.x) || !(l.x <= 1.0f)) return 0;
     if (!(-1.0f <= l.y) || !(l.y <= 1.0f)) return 0;
     if (!(-1.0f <= l.z) || !(l.z <= 1.0f)) return 0;
