@@ -433,7 +433,7 @@ gameplay files directly. Without a data disc, nothing changes.
 | `--remember` | with `--output-dir`: write the folder into `assets.txt` next to the executable, so that the game finds it from any directory |
 | `--forget` | remove that `assets.txt` (the game reads `assets/` again), then stop |
 | `--force` | regenerate even if present |
-| `--step elf\|moby\|world\|flight\|overlay\|all` | run one step only |
+| `--step elf\|moby\|world\|flight\|overlay\|cache\|all` | run one step only |
 | `--level <n>` | with `--step moby` or `--step world`: that level only (`0` to `18`, or `title`) |
 | `--check-iso` | only check the disc image, and make the setup find it |
 | `--compare-disc` | read every sector through the disc image and through the disc's files (`disc/` in the data's folder), and compare |

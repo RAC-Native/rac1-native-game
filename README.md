@@ -244,6 +244,8 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Architecture](docs/architecture.md): the source tree, the layers, the `// orig:` annotations, the
   per-level overlays.
 - [Port inventory](docs/port-inventory.md): what is ported, what is left, what the game never runs.
+- [The emulated memory](docs/emulated-memory.md): which of the game's state is native data now, what still
+  lives in the original's emulated memory, and the stage of the 1.0 track that moves it.
 - [Port catalog](docs/catalog/README.md): every function and moby class of the game, one by one, with its
   port and its oracle batches, and the host code that stands in for the PS2's hardware and libraries.
 - [Game logic](docs/game-logic.md): the main loop, levels, mobys, the hero, the camera, cutscenes.

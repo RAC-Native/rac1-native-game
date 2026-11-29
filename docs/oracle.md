@@ -175,7 +175,10 @@ words the original reads; `RAC1_CACHE_TABLES=0` runs the ports on EE as before. 
 no generator may write them (batch 58's `level_slot_set` case no longer randomizes the talkers' ranges). After a batch
 switches the translation (to the boot module, batches 89, 101, 130, 544) the ports read EE until the next level setup.
 Batch 542 also checks the accessors against EE on every level (tables/accessor_load, tables/accessors, tables/check,
-tables/planted: its four `[cache-tables] differs` lines are the planted ones).
+tables/planted: its four `[cache-tables] differs` lines are the planted ones). These checks need the level's cache file
+(`generated/level_cache/planetNN.r1lc`, made by the game at the level's first start or by `rac1-native --setup --step
+cache`; see `RAC1_LEVEL_CACHE`):
+without it tables/accessor_load fails ("the level's cache file is not held") and the ports read EE on that level.
 
 ### Native trial guards
 
