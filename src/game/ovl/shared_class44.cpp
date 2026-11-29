@@ -85,10 +85,12 @@ void next_point(uint32_t pv) {
     if (lwu(pv + 0x144) == 0) return;
     sw(pv + 0x13c, static_cast<uint32_t>(ee_rem(lw(pv + 0x13c) + 1, lvd::path_n(path_of(pv)))));
 }
-// the angle (as the original measures it) from the moby to the point `p`
-float facing_to(uint32_t m, uint32_t p) {
-    return angle_dist(lwc1(m + 0x48), atan2_f(fpu_sub(lwc1(p), lwc1(m + 0x10)), fpu_sub(lwc1(p + 4), lwc1(m + 0x14))));
+// the angle (as the original measures it) from the moby to the point `p` (by value: a path's point read through the level
+// data's read API), and to the point at EE `p`
+float facing_to_v(uint32_t m, const Vec4& p) {
+    return angle_dist(lwc1(m + 0x48), atan2_f(fpu_sub(p.x, lwc1(m + 0x10)), fpu_sub(p.y, lwc1(m + 0x14))));
 }
+float facing_to(uint32_t m, uint32_t p) { return facing_to_v(m, V(p)); }
 
 // seeing the hero: alerted, then (first time) the call (state 11, animation 1) and after it `state` / `set`, else straight
 void engage(uint32_t m, uint32_t pv, uint32_t state, uint32_t set) {
@@ -347,11 +349,11 @@ void class44_update(uint32_t m) {
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x14c))) == 0) break;
         next_point(pv);
         sw(pv + 0x144, 0);
-        class44_turn_toward(m, pv, path_point(pv), 4, 0xd);
+        class44_turn_toward_v(m, pv, lvd::path_row(path_point(pv)), 4, 0xd);
         break;
     }
     case 4: {  // (0x00298378) walking to its point
-        if (class44_walk_to(m, path_point(pv), fpu_add(frame_dt(), frame_dt())) != 0) {
+        if (class44_walk_to_v(m, lvd::path_row(path_point(pv)), fpu_add(frame_dt(), frame_dt())) != 0) {
             sb(m + 0x20, 2);
             sw(pv + 0x144, 1);
             anim_to(m, 0);
@@ -439,7 +441,7 @@ void class44_update(uint32_t m) {
         }
         sb(m + 0xbc, 0);
         sw(pv + 0x144, 0);
-        class44_turn_toward(m, pv, path_point(pv), 2, 0);
+        class44_turn_toward_v(m, pv, lvd::path_row(path_point(pv)), 2, 0);
         break;
     }
     case 10: {  // (0x0029801c) an ally's call heard
@@ -501,7 +503,7 @@ void class44_update(uint32_t m) {
         break;
     }
     case 13: {  // (0x002985ac) running along its path to the hero
-        if (class44_walk_to(m, path_point(pv), fpu_mul(frame_dt(), 3.5f)) != 0) {
+        if (class44_walk_to_v(m, lvd::path_row(path_point(pv)), fpu_mul(frame_dt(), 3.5f)) != 0) {
             sb(m + 0x20, 0xc);
             sw(pv + 0x144, 1);
             anim_to(m, 0);
@@ -568,7 +570,7 @@ void class44_update(uint32_t m) {
             sb(m + 0xbc, 0);
             sw(pv + 0x144, 0);
             if (lw(pv + 0x124) == -1) class44_turn_to(m, pv, 2, 0, lwc1(pv + 0x16c));
-            else class44_turn_toward(m, pv, path_point(pv), 2, 0);
+            else class44_turn_toward_v(m, pv, lvd::path_row(path_point(pv)), 2, 0);
             break;
         }
         if (u2f(0x3f490fdbu) < facing_to(m, pv + 0xd0) && lbu(pv + 0x15b) == 0) {
@@ -909,21 +911,25 @@ uint32_t class44_turn_to(uint32_t m, uint32_t pv, uint32_t state, uint32_t set, 
     return 0;
 }
 
-// orig: L15:0x00299a68 L17:0x002a1968
-uint32_t class44_turn_toward(uint32_t m, uint32_t pv, uint32_t point, uint32_t state, uint32_t set) {
-    const float angle = atan2_f(fpu_sub(lwc1(point), lwc1(m + 0x10)), fpu_sub(lwc1(point + 4), lwc1(m + 0x14)));
+// orig: L15:0x00299a68 L17:0x002a1968 (the point by value)
+uint32_t class44_turn_toward_v(uint32_t m, uint32_t pv, const Vec4& point, uint32_t state, uint32_t set) {
+    const float angle = atan2_f(fpu_sub(point.x, lwc1(m + 0x10)), fpu_sub(point.y, lwc1(m + 0x14)));
     return class44_turn_to(m, pv, state, set, angle);
 }
+// orig: L15:0x00299a68 L17:0x002a1968 (EE-address form)
+uint32_t class44_turn_toward(uint32_t m, uint32_t pv, uint32_t point, uint32_t state, uint32_t set) {
+    return class44_turn_toward_v(m, pv, V(point), state, set);
+}
 
-// orig: L15:0x00299ae0 L17:0x002a19e0
-uint32_t class44_walk_to(uint32_t m, uint32_t point, float speed) {
+// orig: L15:0x00299ae0 L17:0x002a19e0 (the point by value)
+uint32_t class44_walk_to_v(uint32_t m, const Vec4& point, float speed) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0x40);
-    const float heading = atan2_f(fpu_sub(lwc1(point), lwc1(m + 0x10)), fpu_sub(lwc1(point + 4), lwc1(m + 0x14)));
+    const float heading = atan2_f(fpu_sub(point.x, lwc1(m + 0x10)), fpu_sub(point.y, lwc1(m + 0x14)));
     const float accel = fpu_mul(frame_dt_sq(), u2f(0x41490fdbu));  // (4 pi)
     yaw_seek(m + 0x48, pv + 0x138, heading, accel, accel, fpu_mul(frame_dt(), u2f(0x40df66f3u)));  // (400 degrees a second)
     const float rate = fpu_mul(frame_dt_sq(), 9.0f);
-    if (facing_to(m, point) < u2f(0x3f490fdbu)) approach_f(pv + 0x134, speed, rate);
+    if (facing_to_v(m, point) < u2f(0x3f490fdbu)) approach_f(pv + 0x134, speed, rate);
     else approach_f(pv + 0x134, 0.0f, rate);
     swc1(sp, fpu_mul(cos_vu(lwc1(m + 0x48)), lwc1(pv + 0x134)));
     const float y = fpu_mul(sin_vu(lwc1(m + 0x48)), lwc1(pv + 0x134));
@@ -932,8 +938,10 @@ uint32_t class44_walk_to(uint32_t m, uint32_t point, float speed) {
     swc1(sp + 8, fall);
     walker_move(m, sp, 0, 0.5f, 0.5f, 0.0f);
     ee_stack_free(0x40);
-    return vec2_distance(V(m + 0x10), V(point)) < 0.2f ? 1u : 0u;
+    return vec2_distance(V(m + 0x10), point) < 0.2f ? 1u : 0u;
 }
+// orig: L15:0x00299ae0 L17:0x002a19e0 (EE-address form)
+uint32_t class44_walk_to(uint32_t m, uint32_t point, float speed) { return class44_walk_to_v(m, V(point), speed); }
 
 // orig: L15:0x0029a0d0 L17:0x002a1fd0
 void class44_alert_group(uint32_t m) {

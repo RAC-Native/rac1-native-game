@@ -181,7 +181,7 @@ void ril_class625_update_l5(uint32_t m) {
         const int32_t end = dir < 0 ? 0 : n - 1;
         const int32_t next = ee_rem(lw(rec) + n + dir, n);
         const uint32_t off = 0x10 + (static_cast<uint32_t>(next) << 4);
-        doomlet_259028(m, pv + 0x70, path + off, pv + 0x40);
+        doomlet_259028_v(m, pv + 0x70, lvd::path_row(path + off), pv + 0x40);
         if (!(vec2_distance(V(pos), lvd::path_row(lwu(rec + 0x10) + off)) < 1.0f)) return;
         if (next == end) {
             const uint32_t p = lwu(rec + 0x10);

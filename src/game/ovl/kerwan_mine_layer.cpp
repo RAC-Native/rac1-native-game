@@ -214,7 +214,7 @@ void kerwan_class578_update_l3(uint32_t m) {
         break;
     case 3: {  // (0x002ca1b0)
         const uint32_t goal_off = (static_cast<uint32_t>(lw(fol)) << 4) + 0x10;
-        doomlet_259028(m, pv + 0xd0, path() + goal_off, pv + 0x40);
+        doomlet_259028_v(m, pv + 0xd0, lvd::path_row(path() + goal_off), pv + 0x40);
         swc1(m + 0x58, lwc1(L3_ADDR(0x0016191c)));
         timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x156)));
         if (vec3_distance(V(m + 0x10), lvd::path_row(path() + goal_off)) < 1.0f) {

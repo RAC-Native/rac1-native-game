@@ -33,14 +33,14 @@ int32_t walker_probe(float up, float down, uint32_t pos, uint32_t self, uint32_t
 // and a short probe ahead against walls and ledges): a blocked step stops it (flags 0x22 or 8), a free one
 // moves it (walker_move_fx) and is put back when the floor is further than +8 / +0xc away; the velocity goes to
 // `out`. Returns flags: 1 touched something, 2 blocked / came off the floor, 4 near the target, 8 / 0x20.
-// orig: 0x00258b50
-uint32_t walker_record_step(float scale, uint32_t m, uint32_t rec, uint32_t target, uint32_t out) {
+// orig: 0x00258b50 (the target by value)
+uint32_t walker_record_step_v(float scale, uint32_t m, uint32_t rec, const Vec4& target, uint32_t out) {
     uint32_t flags = 0;
     const float accel = lwc1(rec + 0x1c) * scale;
     const float vmax = lwc1(rec + 0x24) * scale;
     const uint32_t buf = ee_stack_alloc(0x60);
     const uint32_t home = buf, vel = buf + 0x10, cand = buf + 0x20, cand2 = buf + 0x30;
-    vec3_sub(V(vel), V(target), V(m + 0x10));
+    vec3_sub(V(vel), target, V(m + 0x10));
     const float dist = vec2_length(V(vel));
     V(home) = V(m + 0x10);
     float step = accel * dist;
@@ -119,6 +119,10 @@ uint32_t walker_record_step(float scale, uint32_t m, uint32_t rec, uint32_t targ
     if (dist < stop) flags |= 4;
     ee_stack_free(0x60);
     return flags;
+}
+// orig: 0x00258b50 (EE-address form)
+uint32_t walker_record_step(float scale, uint32_t m, uint32_t rec, uint32_t target, uint32_t out) {
+    return walker_record_step_v(scale, m, rec, V(target), out);
 }
 
 }  // namespace rac1

@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
     // line above for one call sees the fixes its run names (RAC1_FIXES102 / RAC1_GAMEPLAY102) and, for the other row,
     // the settings' bytes of the snapshot (0: off), not this machine's preferences or the rows' default (on)
     rac1::advanced_prefs_load();
-    rac1::coll_scene_set_check(true);  // the collision scene (RAC1_COLL_SCENE=native) compared with EE memory at every use
+    rac1::coll_scene_set_check(true);  // the collision scene compared with EE memory at every use
     rac1::ld_grids_set_check(true);  // the grids' copies (RAC1_LD_GRIDS=native) compared with EE memory at every lookup
     // the level data's reads (stage 5): the harness (the level set-ups, the batches' own code) reads EE, as the cases store
     // into the level data's EE words directly; the compared port runs in

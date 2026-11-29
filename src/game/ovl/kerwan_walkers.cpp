@@ -278,7 +278,7 @@ void kerwan_class573_update_l3(uint32_t m) {
         path_closest_point_v(path, V(m + 0x10), V(ahead), &nearest, &dist, 0, 999.0f, 5.0f, 0.0f);
         if (lw(pv + 0x278) < nearest) sw(pv + 0x278, static_cast<uint32_t>(nearest));
         const uint32_t goal = path + 0x10 + (static_cast<uint32_t>(lw(pv + 0x278)) << 4);
-        if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0x180, goal, pv + 0x40)) & 0x14u) != 0) {
+        if ((static_cast<uint32_t>(doomlet_259028_v(m, pv + 0x180, lvd::path_row(goal), pv + 0x40)) & 0x14u) != 0) {
             if (lw(pv + 0x278) < lvd::path_n(path) - 1) {
                 sw(pv + 0x278, lwu(pv + 0x278) + 1);
             } else {

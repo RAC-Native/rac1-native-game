@@ -1064,6 +1064,7 @@ void level_lights_update();                                                   //
 void dir_pack(uint32_t v, uint32_t out);                                     // orig: 0x00261480
 void dir_unpack(Vec4& d, uint32_t packed);                                   // orig: 0x002615a8
 uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex);  // orig: 0x002690b8
+uint32_t spawn_particle_02_v(const Vec4& pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex);  // orig: 0x002690b8
 uint32_t spawn_particle_0f(uint32_t pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h3a, int32_t tex, int32_t blend, float size);  // orig: 0x0026bb70
 uint32_t spawn_particle_0f_v(const Vec4& pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h3a, int32_t tex, int32_t blend, float size);  // orig: 0x0026bb70
 uint32_t spawn_particle_40(uint32_t pos, uint32_t vel, uint32_t n, uint32_t color, uint32_t w38, uint32_t add, float size, float a, float b);  // orig: 0x002738e8

@@ -1859,7 +1859,7 @@ int32_t path_closest_point_v(uint32_t path, const Vec4& p, Vec4& out, int32_t* i
     int32_t n = lvd::path_n(path);
     if (best > 0 || loop != 0) {
         const int32_t prev = ee_rem(best + n - 1, n);
-        best_d = closest_point_on_segment_v(out, p, path + 0x10 + static_cast<uint32_t>(prev) * 16, path + 0x10 + static_cast<uint32_t>(best) * 16, h);
+        best_d = closest_point_on_segment_r(out, p, lvd::path_row(path + 0x10 + static_cast<uint32_t>(prev) * 16), lvd::path_row(path + 0x10 + static_cast<uint32_t>(best) * 16), h);
         *idx = prev;
         const Vec4 a = lvd::path_row(path + 0x10 + static_cast<uint32_t>(prev) * 16);
         const Vec4 o = out;
@@ -1869,7 +1869,7 @@ int32_t path_closest_point_v(uint32_t path, const Vec4& p, Vec4& out, int32_t* i
     if (!(best < n - 1) && loop == 0) return 1;
     const int32_t next = ee_rem(best + 1, n);
     Vec4 c;
-    const float d = closest_point_on_segment_v(c, p, path + 0x10 + static_cast<uint32_t>(best) * 16, path + 0x10 + static_cast<uint32_t>(next) * 16, h);
+    const float d = closest_point_on_segment_r(c, p, lvd::path_row(path + 0x10 + static_cast<uint32_t>(best) * 16), lvd::path_row(path + 0x10 + static_cast<uint32_t>(next) * 16), h);
     if (!(d < best_d)) return 1;
     out = c;
     *idx = best;

@@ -108,7 +108,7 @@ bool trial(const std::function<void()>& port) {
 // the RAM itself is compared with the original's as always, so the facade reads what the original wrote)
 uint32_t facade_mismatch() {
     const uint32_t B = OV(0x00173e40), H = OV(0x00177f00);
-    coll_state_ee_sync();  // (the compared port run in native: the state written to the EE words first, as the run's end does)
+    coll_state_ee_sync();  // (the compared port run: the state written to the EE words first, as the run's end does)
     auto same = [](const Vec4& v, uint32_t at) { return std::memcmp(&v, &ee_ref<Vec4>(at), sizeof(Vec4)) == 0; };
     const CollisionHit h = coll_hit();
     uint32_t bad = 0;

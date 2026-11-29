@@ -223,7 +223,7 @@ void class631_update(uint32_t m) {
             sb(pv + 0x29, 0);
             sw(pv + 0x130, level_path(lw(pv + 0x134)));
             if (lw(pv + 0x164) != -1) sw(pv + 0x160, level_path(lw(pv + 0x164)));
-            lq_sq(m + 0x10, lwu(pv + 0x130) + 0x10);
+            lvd::path_copy_row(m + 0x10, lwu(pv + 0x130) + 0x10);
             sw(pv + 0x214, 0);
             sw(pv + 0x218, 0);
             sw(pv + 0x21c, 0);
@@ -267,7 +267,7 @@ void class631_update(uint32_t m) {
                 const bool slow = lwc1(pv + 0x214) <= fpu_mul(lwc1(tuning(8)), frame_time());
                 if (lw(pv + 0x134) != -1 && slow) {  // (its end reached: the start path's start, a pause)
                     sw(pv + 0x23c, 0);
-                    lq_sq(m + 0x10, lwu(pv + 0x130) + 0x10);
+                    lvd::path_copy_row(m + 0x10, lwu(pv + 0x130) + 0x10);
                     sw(pv + 0x120, 1);
                     pause(m, pv, 2);
                     break;
@@ -320,18 +320,18 @@ void class631_update(uint32_t m) {
                 if (at < lvd::path_n(path) - 1) {
                     const float d = vec2_distance(lvd::path_row(path + off + 0x10), V(target));
                     if (d < 20.0f && abs_f(fpu_sub(lwc1(target + 8), lwc1(m + 0x18))) < 10.0f &&
-                        d < vec3_distance(V(lwu(follower + 0x10) + off + 0x20), V(target)) && at < lw(lwu(follower + 0x10)) - 2)
+                        d < vec3_distance(lvd::path_row(lwu(follower + 0x10) + off + 0x20), V(target)) && at < lvd::path_n(lwu(follower + 0x10)) - 2)
                         sw(follower, lwu(follower) + 1);
                 }
             }
             // the speed: braking within the stopping distance of the point or when the point is nearer the target, else
             // gaining; then toward the point (away from it when it is nearer the target)
             const uint32_t point = lwu(follower + 0x10) + off + 0x10;
-            vec3_sub(V(aim), V(point), V(m + 0x10));
+            vec3_sub(V(aim), lvd::path_row(point), V(m + 0x10));
             const float accel = fpu_mul(frame_time2(), 4.0f);
             const float speed = lwc1(pv + 0x214);
             bool brake = vec3_length(V(aim)) < fpu_div(fpu_mul(speed, speed), fpu_add(accel, accel));
-            if (!brake) brake = vec3_distance(V(point), V(target)) < vec3_distance(V(m + 0x10), V(target));
+            if (!brake) brake = vec3_distance(lvd::path_row(point), V(target)) < vec3_distance(V(m + 0x10), V(target));
             if (brake) {
                 const float s = fpu_sub(lwc1(pv + 0x214), fpu_mul(frame_time2(), 4.0f));
                 swc1(pv + 0x214, s < 0.0f ? 0.0f : s);
@@ -342,7 +342,7 @@ void class631_update(uint32_t m) {
             }
             const float sp_now = lwc1(pv + 0x214);
             const uint32_t point2 = lwu(follower + 0x10) + off + 0x10;
-            vec3_set_length(V(aim), V(aim), vec3_distance(V(point2), V(target)) < vec3_distance(V(m + 0x10), V(target)) ? -sp_now : sp_now);
+            vec3_set_length(V(aim), V(aim), vec3_distance(lvd::path_row(point2), V(target)) < vec3_distance(V(m + 0x10), V(target)) ? -sp_now : sp_now);
             vec3_add(V(m + 0x10), V(m + 0x10), V(aim));
             tilt(m, pv, aim, 10.0f);
             // the target in the route's zone: on to the route's (other) path; in the fire zone: a charge now and then
@@ -384,7 +384,7 @@ void class631_update(uint32_t m) {
                     const uint32_t flip = lwu(pv + 0x23c) ^ 1;
                     sw(pv + 0x23c, flip);
                     const uint32_t f = flip != 0 ? pv + 0x150 : pv + 0x120;
-                    lq_sq(m + 0x10, lwu(f + 0x10) + 0x10);
+                    lvd::path_copy_row(m + 0x10, lwu(f + 0x10) + 0x10);
                     sw(f, 1);
                     pause(m, pv, 2);
                     break;

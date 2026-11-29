@@ -659,7 +659,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         const uint32_t point = lwu(pv + 0x130) + (static_cast<uint32_t>(lw(pv + 0x120)) << 4);
         if (trooper_turn_to_l3(m, T, atan2_f(fpu_sub(lvd::path_f32(point + 0x10), lwc1(m + 0x10)), fpu_sub(lvd::path_f32(point + 0x14), lwc1(m + 0x14)))) != 0) break;
         const uint32_t goal = lwu(pv + 0x130) + 0x10 + (static_cast<uint32_t>(lw(pv + 0x120)) << 4);
-        if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0xd0, goal, pv + 0x40)) & 0x14u) == 0) break;
+        if ((static_cast<uint32_t>(doomlet_259028_v(m, pv + 0xd0, lvd::path_row(goal), pv + 0x40)) & 0x14u) == 0) break;
         if (dist < lwc1(pv + 0x278) && abs_f(fpu_sub(lwc1(T + 8), lwc1(m + 0x18))) < 10.0f) move_on(true);
         else to_idle();
         break;
@@ -670,7 +670,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         path_closest_point_v(lwu(pv + 0x130), V(m + 0x10), V(sp + 0x70), &nearest, &d, 0, 999.0f, 5.0f, 0.0f);
         if (lw(pv + 0x120) < nearest) sw(pv + 0x120, static_cast<uint32_t>(nearest));
         const uint32_t goal = lwu(pv + 0x130) + 0x10 + (static_cast<uint32_t>(lw(pv + 0x120)) << 4);
-        if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0xd0, goal, pv + 0x40)) & 0x14u) == 0) break;
+        if ((static_cast<uint32_t>(doomlet_259028_v(m, pv + 0xd0, lvd::path_row(goal), pv + 0x40)) & 0x14u) == 0) break;
         if (lw(pv + 0x120) < lvd::path_n(lwu(pv + 0x130)) - 1) sw(pv + 0x120, lwu(pv + 0x120) + 1);
         else to_idle();
         break;
@@ -682,7 +682,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         path_closest_point_v(path, V(m + 0x10), V(sp + 0x70), &nearest, &d, 0, 999.0f, 5.0f, 0.0f);
         if (lw(pv + 0x298) < nearest) sw(pv + 0x298, static_cast<uint32_t>(nearest));
         const uint32_t goal = path + 0x10 + (static_cast<uint32_t>(lw(pv + 0x298)) << 4);
-        if ((static_cast<uint32_t>(doomlet_259028(m, pv + 0xd0, goal, pv + 0x40)) & 0x14u) == 0) break;
+        if ((static_cast<uint32_t>(doomlet_259028_v(m, pv + 0xd0, lvd::path_row(goal), pv + 0x40)) & 0x14u) == 0) break;
         if (lw(pv + 0x298) < lvd::path_n(path) - 1) {
             sw(pv + 0x298, lwu(pv + 0x298) + 1);
             break;

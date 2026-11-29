@@ -73,7 +73,7 @@ namespace {
 struct Puff {
     uint32_t rise, spread, lift, size_lo, size_hi, spin_lo, spin_hi, n0, n1, n2, jitter, c0a, c0b, c1a, c1b;
 };
-void puff(uint32_t at, const Puff& k, uint32_t frame) {
+void puff(const Vec4& at, const Puff& k, uint32_t frame) {
     const uint32_t vel = frame + 0x20, end = frame + 0x30;
     vec_clear(V(vel));
     const float rise = fpu_mul(lwc1(k.rise), dt());
@@ -90,7 +90,7 @@ void puff(uint32_t at, const Puff& k, uint32_t frame) {
     const int32_t n2 = float_to_int(fpu_mul(int_to_float(lw(k.n2)), f));
     const uint32_t c0 = rgba_lerp(lwu(k.c0a), lwu(k.c0b), rand_range_f(0.0f, 1.0f));
     const uint32_t c1 = rgba_lerp(lwu(k.c1a), lwu(k.c1b), rand_range_f(0.0f, 1.0f));
-    spawn_particle_02(at, vel, end, c0, c1, static_cast<uint32_t>(n0), static_cast<uint32_t>(n1), static_cast<uint32_t>(n2), -1);
+    spawn_particle_02_v(at, vel, end, c0, c1, static_cast<uint32_t>(n0), static_cast<uint32_t>(n1), static_cast<uint32_t>(n2), -1);
 }
 
 // a vent's on / off timer (s16 at `t`): counting up to 0 while off (then on for the level's [on_lo, on_hi] frames),
@@ -113,11 +113,12 @@ void puff_wait(uint32_t t, uint32_t lo, uint32_t hi) {
     sh(t, static_cast<uint32_t>(float_to_int(rand_range_f(int_to_float(lw(lo)), int_to_float(lw(hi))))));
 }
 
-// a point within 32 of the camera and on screen (2 or 5 about it; off screen in 1 of 3 frames anyway)
-bool vent_seen(uint32_t at, float dz, float w, uint32_t frame) {
-    if (32.0f < vec3_distance(V(OV(0x00166dc0)), V(at))) return false;
+// a point within 32 of the camera and on screen (2 or 5 about it; off screen in 1 of 3 frames anyway); `at` by value (the
+// moby's position, or a path's point read through the level data's read API), copied into the frame at +0x10
+bool vent_seen(const Vec4& at, float dz, float w, uint32_t frame) {
+    if (32.0f < vec3_distance(V(OV(0x00166dc0)), at)) return false;
     const uint32_t p = frame + 0x10;
-    lq_sq(p, at);
+    V(p) = at;
     if (dz != 0.0f) swc1(p + 8, fpu_add(lwc1(p + 8), dz));
     swc1(p + 0xc, w);
     if (point_on_screen(p, 32.0f) == -1 && rand_mod(3) != 0) return false;
@@ -127,8 +128,8 @@ bool vent_seen(uint32_t at, float dz, float w, uint32_t frame) {
 
 // A smoke vent at `at`: on / off by the timer `cycle` (the level's L10:0x161fac .. 0x161fb8), a puff (the level's table
 // L10:0x161f68 ..) whenever the puff countdown `wait` runs out while it is on and seen.
-// orig: L10:0x002ea4e8
-void orx_2ea4e8_l10(uint32_t at, uint32_t wait, uint32_t cycle) {
+// orig: L10:0x002ea4e8 (the point by value)
+void orx_2ea4e8_l10_v(const Vec4& at, uint32_t wait, uint32_t cycle) {
     if (!vent_cycle(cycle, L10_ADDR(0x00161fac), L10_ADDR(0x00161fb0), L10_ADDR(0x00161fb4), L10_ADDR(0x00161fb8))) return;
     const uint32_t frame = ee_stack_alloc(0x40);
     if (vent_seen(at, 0.0f, 2.0f, frame) && tick16(wait) != 0) {
@@ -139,11 +140,13 @@ void orx_2ea4e8_l10(uint32_t at, uint32_t wait, uint32_t cycle) {
     }
     ee_stack_free(0x40);
 }
+// orig: L10:0x002ea4e8 (EE-address form)
+void orx_2ea4e8_l10(uint32_t at, uint32_t wait, uint32_t cycle) { orx_2ea4e8_l10_v(V(at), wait, cycle); }
 
 // A steam vent at `at` (always on): a puff (the level's table L10:0x161fbc ..) from 6 above it whenever the countdown `wait`
 // runs out while it is seen.
-// orig: L10:0x002ea7b0
-void orx_2ea7b0_l10(uint32_t at, uint32_t wait) {
+// orig: L10:0x002ea7b0 (the point by value)
+void orx_2ea7b0_l10_v(const Vec4& at, uint32_t wait) {
     const uint32_t frame = ee_stack_alloc(0x40);
     if (vent_seen(at, 6.0f, 5.0f, frame) && tick16(wait) != 0) {
         puff(at, Puff{L10_ADDR(0x00161fbc), L10_ADDR(0x00161fc4), L10_ADDR(0x00161fc0), L10_ADDR(0x00161fc8), L10_ADDR(0x00161fcc), L10_ADDR(0x00161fd0), L10_ADDR(0x00161fd4), L10_ADDR(0x00161fd8), L10_ADDR(0x00161fdc), L10_ADDR(0x00161fe0),
@@ -153,16 +156,18 @@ void orx_2ea7b0_l10(uint32_t at, uint32_t wait) {
     }
     ee_stack_free(0x40);
 }
+// orig: L10:0x002ea7b0 (EE-address form)
+void orx_2ea7b0_l10(uint32_t at, uint32_t wait) { orx_2ea7b0_l10_v(V(at), wait); }
 
 // A drip vent at `at`, `height` above its floor: on / off by `cycle` (L10:0x16203c .. 0x162048); while on and its point 4
 // below on screen, whenever `wait` runs out a drop (particle 0x02, the level's table L10:0x162000 ..) falling by the level's
 // gravity, its second count the frames it takes to fall `height`, its texture L10:0x16204c.
-// orig: L10:0x002eaa08
-void orx_2eaa08_l10(uint32_t at, uint32_t wait, uint32_t cycle, float height) {
+// orig: L10:0x002eaa08 (the point by value)
+void orx_2eaa08_l10_v(const Vec4& at, uint32_t wait, uint32_t cycle, float height) {
     if (!vent_cycle(cycle, L10_ADDR(0x0016203c), L10_ADDR(0x00162040), L10_ADDR(0x00162044), L10_ADDR(0x00162048))) return;
     const uint32_t frame = ee_stack_alloc(0x40);
     const uint32_t p = frame + 0x10;
-    lq_sq(p, at);
+    V(p) = at;
     swc1(p + 8, fpu_sub(lwc1(p + 8), 4.0f));
     swc1(p + 0xc, 3.0f);
     if (point_on_screen(p, 32.0f) != -1 && tick16(wait) != 0) {
@@ -181,12 +186,14 @@ void orx_2eaa08_l10(uint32_t at, uint32_t wait, uint32_t cycle, float height) {
         swc1(end + 0xc, rand_range_f(lwc1(L10_ADDR(0x00162010)), lwc1(L10_ADDR(0x00162014))));
         const uint32_t c0 = rgba_lerp(lwu(L10_ADDR(0x00162024)), lwu(L10_ADDR(0x00162028)), rand_range_f(0.0f, 1.0f));
         const uint32_t c1 = rgba_lerp(lwu(L10_ADDR(0x0016202c)), lwu(L10_ADDR(0x00162030)), rand_range_f(0.0f, 1.0f));
-        spawn_particle_02(at, vel, end, c0, c1, static_cast<uint32_t>(n0), static_cast<uint32_t>(n1), static_cast<uint32_t>(n2),
-                          lw(L10_ADDR(0x0016204c)));
+        spawn_particle_02_v(at, vel, end, c0, c1, static_cast<uint32_t>(n0), static_cast<uint32_t>(n1), static_cast<uint32_t>(n2),
+                            lw(L10_ADDR(0x0016204c)));
         puff_wait(wait, L10_ADDR(0x00162034), L10_ADDR(0x00162038));
     }
     ee_stack_free(0x40);
 }
+// orig: L10:0x002eaa08 (EE-address form)
+void orx_2eaa08_l10(uint32_t at, uint32_t wait, uint32_t cycle, float height) { orx_2eaa08_l10_v(V(at), wait, cycle, height); }
 
 // Class 1544: vents at its place (pvars +4 = -1) or at each of the first 32 points of path +4. 0 starts it by its mode
 // (pvars +0): 0 smoke (1), 1 drips (2; the floor under each point noted in its w, or under it in +0x88), 2 steam (3).
@@ -232,7 +239,7 @@ void orx_class1544_update_l10(uint32_t m) {
             uint32_t pt;
             const int32_t n = points(pt);
             for (int32_t i = 0; i < n; ++i)
-                orx_2ea4e8_l10(pt + static_cast<uint32_t>(i) * 0x10, pv + 8 + static_cast<uint32_t>(i) * 2, pv + 0x48 + static_cast<uint32_t>(i) * 2);
+                orx_2ea4e8_l10_v(lvd::path_row(pt + static_cast<uint32_t>(i) * 0x10), pv + 8 + static_cast<uint32_t>(i) * 2, pv + 0x48 + static_cast<uint32_t>(i) * 2);
         }
         break;
     case 2:
@@ -242,8 +249,8 @@ void orx_class1544_update_l10(uint32_t m) {
             uint32_t pt;
             const int32_t n = points(pt);
             for (int32_t i = 0; i < n; ++i) {
-                const uint32_t at = pt + static_cast<uint32_t>(i) * 0x10;
-                orx_2eaa08_l10(at, pv + 8 + static_cast<uint32_t>(i) * 2, pv + 0x48 + static_cast<uint32_t>(i) * 2, lwc1(at + 0xc));
+                const Vec4 at = lvd::path_row(pt + static_cast<uint32_t>(i) * 0x10);  // (its w: the floor's height noted in mode 1)
+                orx_2eaa08_l10_v(at, pv + 8 + static_cast<uint32_t>(i) * 2, pv + 0x48 + static_cast<uint32_t>(i) * 2, at.w);
             }
         }
         break;
@@ -253,7 +260,7 @@ void orx_class1544_update_l10(uint32_t m) {
         } else {
             uint32_t pt;
             const int32_t n = points(pt);
-            for (int32_t i = 0; i < n; ++i) orx_2ea7b0_l10(pt + static_cast<uint32_t>(i) * 0x10, pv + 8 + static_cast<uint32_t>(i) * 2);
+            for (int32_t i = 0; i < n; ++i) orx_2ea7b0_l10_v(lvd::path_row(pt + static_cast<uint32_t>(i) * 0x10), pv + 8 + static_cast<uint32_t>(i) * 2);
         }
         break;
     default:

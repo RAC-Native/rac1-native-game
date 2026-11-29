@@ -203,7 +203,7 @@ void constructorbot_update_l2(uint32_t m) {
             go(m, 5, 6, 6);
             return true;
         case 5:  // (0x002d7b6c) walking to its work place: there, at work (7)
-            if (doomlet_259028(m, pv + 0xd0, work_place(pv), pv + 0x40) != 4) return true;
+            if (doomlet_259028_v(m, pv + 0xd0, lvd::shape_row(work_place(pv)), pv + 0x40) != 4) return true;
             if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, frame_scale_i(0x1e));
             sb(m + 0x20, 7);
             return true;

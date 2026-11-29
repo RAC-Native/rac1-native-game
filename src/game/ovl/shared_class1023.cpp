@@ -351,7 +351,7 @@ void class1023_update(uint32_t m) {
         case 1: {  // patrolling its path to and fro; back home when the target is in sight long enough
             const int32_t at = lw(pv + 0x1f4);
             if (vec2_distance(V(m + 0x10), lvd::path_row(path_point(patrol, at))) < lwc1(pv + 0xe0)) patrol_bounce(pv, patrol, at, true);
-            doomlet_259028(m, pv + 0xd0, path_point(patrol, lw(pv + 0x1f4)), out);
+            doomlet_259028_v(m, pv + 0xd0, lvd::path_row(path_point(patrol, lw(pv + 0x1f4))), out);
             if (target == 0 || lw(pv + 0x164) == 2 || tick32(pv + 0x1f0) == 0) break;
             sw(pv + 0x1f4, static_cast<uint32_t>(path_nearest_l1(m + 0x10, level_path(lw(pv + 0x1d4)), 0.0f)));
             sb(m + 0x20, 2);
@@ -366,7 +366,7 @@ void class1023_update(uint32_t m) {
                 sb(m + 0x20, 3);
                 break;
             }
-            doomlet_259028(m, pv + 0xd0, path_point(level_path(lw(pv + 0x1d4)), lw(pv + 0x1f4)), out);
+            doomlet_259028_v(m, pv + 0xd0, lvd::path_row(path_point(level_path(lw(pv + 0x1d4)), lw(pv + 0x1f4))), out);
             if (lbu(m + 0x53) != 2) moby_anim_set(m, 2, 0, rand4() + 7);
             break;
         }

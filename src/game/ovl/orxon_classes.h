@@ -65,6 +65,10 @@ void orx_class1240_update_l10(uint32_t m);  // L10:0x002e5be0  a spray of partic
 void orx_2ea4e8_l10(uint32_t at, uint32_t wait, uint32_t cycle);  // L10:0x002ea4e8  a smoke vent
 void orx_2ea7b0_l10(uint32_t at, uint32_t wait);                  // L10:0x002ea7b0  a steam vent
 void orx_2eaa08_l10(uint32_t at, uint32_t wait, uint32_t cycle, float height);  // L10:0x002eaa08  a drip vent
+// the three with the point by value (a path's point read through the level data's read API)
+void orx_2ea4e8_l10_v(const Vec4& at, uint32_t wait, uint32_t cycle);  // L10:0x002ea4e8
+void orx_2ea7b0_l10_v(const Vec4& at, uint32_t wait);                  // L10:0x002ea7b0
+void orx_2eaa08_l10_v(const Vec4& at, uint32_t wait, uint32_t cycle, float height);  // L10:0x002eaa08
 void orx_class1544_update_l10(uint32_t m);  // L10:0x002ea1f0  vents at its place or along a path
 void orx_cb_2da690_l10(uint32_t m);         // L10:0x002da690  class 1067's draw callback (the light strips)
 // orxon_scenes.cpp

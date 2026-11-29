@@ -220,11 +220,11 @@ void dir_unpack(Vec4& d, uint32_t packed) {
 // A kind 2 particle (a streak) at `pos`, from direction `a` to `b` (packed by 0x261480, their w
 // scaled to +0x36 / +0x38), colours `c0` / `c1`, `n` frames, +0x32 `h32`, +0x34 `h34`; texture
 // `tex` (-1: 0x1b20dc's, else table 0x1b2080, bit 16: additive).
-// orig: 0x002690b8
-uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex) {
+// orig: 0x002690b8 (value form: `pos` read where the original reads it, after the particle's allocation)
+uint32_t spawn_particle_02_v(const Vec4& pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex) {
     const uint32_t p = alloc_particle(2);
     if (p == 0) return 0;
-    V(p + 0x10) = V(pos);
+    V(p + 0x10) = pos;
     sw(p + 4, c0);
     const int32_t s = float_to_int(4.0f);
     sw(p + 0xc, 0);
@@ -251,6 +251,10 @@ uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, ui
     sh(q + 0x10, n);
     sh(q + 0x12, h32);
     return p;
+}
+// orig: 0x002690b8 (EE-address form)
+uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex) {
+    return spawn_particle_02_v(V(pos), a, b, c0, c1, n, h32, h34, tex);
 }
 
 // A kind 0xf particle (a spark, moved by type 0xf) at `pos` moving `vel`: colours `c0` / `c1`,

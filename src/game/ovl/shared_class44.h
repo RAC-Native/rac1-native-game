@@ -7,6 +7,8 @@
 
 #include <cstdint>
 
+#include <runtime/kernel/vu0.h>  // rac1::Vec4
+
 namespace rac1 {
 
 // Class 44's update.
@@ -22,10 +24,13 @@ uint32_t class44_find_ally(uint32_t m);  // L15:0x00299dd8 L17:0x002a1cd8
 // A turn to `angle`: a turning state (6 / 7 / 8, their animations) for a wide one, then state `state` with the animation
 // `set`; 1 when it turns, else 0 (state and animation set at once).
 uint32_t class44_turn_to(uint32_t m, uint32_t pv, uint32_t state, uint32_t set, float angle);  // L15:0x00299880 L17:0x002a1780
-// The same toward the point `point` (an EE vector).
+// The same toward the point `point` (an EE vector; the _v form takes the point by value: a path's point read through the level
+// data's read API).
 uint32_t class44_turn_toward(uint32_t m, uint32_t pv, uint32_t point, uint32_t state, uint32_t set);  // L15:0x00299a68 L17:0x002a1968
-// A step toward `point` (an EE vector) at up to `speed`, turning; 1 once within 0.2 of it.
+uint32_t class44_turn_toward_v(uint32_t m, uint32_t pv, const Vec4& point, uint32_t state, uint32_t set);  // L15:0x00299a68 L17:0x002a1968
+// A step toward `point` (an EE vector; the _v form: by value) at up to `speed`, turning; 1 once within 0.2 of it.
 uint32_t class44_walk_to(uint32_t m, uint32_t point, float speed);  // L15:0x00299ae0 L17:0x002a19e0
+uint32_t class44_walk_to_v(uint32_t m, const Vec4& point, float speed);  // L15:0x00299ae0 L17:0x002a19e0
 // The guards of its group in sight of it alerted (or itself, ungrouped), and told to look at it.
 void class44_alert_group(uint32_t m);  // L15:0x0029a0d0 L17:0x002a1fd0
 // 1 when its alarm is down and no guard of its group is nearer to its own alarm than it is to its own (and none is in state

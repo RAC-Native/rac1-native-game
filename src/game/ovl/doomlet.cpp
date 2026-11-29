@@ -616,15 +616,15 @@ float doomlet_2bf050(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float p
     return r;
 }
 
-// orig: 0x00259028
-int32_t doomlet_259028(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3) {
+// orig: 0x00259028 (the goal by value)
+int32_t doomlet_259028_v(uint32_t p0, uint32_t p1, const Vec4& p2, uint32_t p3) {
     uint32_t flags = 0;
     vec_clear(V(p3));
-    if (vec3_distance(V(p0 + 0x10), V(p2)) < lwc1(p1 + 0x2c)) {
+    if (vec3_distance(V(p0 + 0x10), p2) < lwc1(p1 + 0x2c)) {
         flags = 4;
     }
 
-    const float yaw = atan2_f(fpu_sub(lwc1(p2 + 0x0), lwc1(p0 + 0x10)), fpu_sub(lwc1(p2 + 0x4), lwc1(p0 + 0x14)));
+    const float yaw = atan2_f(fpu_sub(p2.x, lwc1(p0 + 0x10)), fpu_sub(p2.y, lwc1(p0 + 0x14)));
     yaw_turn_damped(p0, p1 + 0x14, yaw, lwc1(p1 + 0x3c), lwc1(p1 + 0x40), lwc1(p1 + 0x44));
     const float adist = angle_dist(yaw, lwc1(p0 + 0x48));
     if (lwc1(p1 + 0x28) <= adist) {
@@ -641,13 +641,15 @@ int32_t doomlet_259028(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3) {
     if (lw(p1 + 0x48) != 0) {
         const float max_ang = lwc1(p1 + 0x28);
         const float scale = fpu_div(fpu_sub(max_ang, adist), max_ang);
-        flags |= walker_record_step(scale, p0, p1, p2, p3);
+        flags |= walker_record_step_v(scale, p0, p1, p2, p3);
         if (u2f(0x3dcccccdu) < adist) {
             flags &= ~2u;
         }
     }
     return static_cast<int32_t>(flags);
 }
+// orig: 0x00259028 (EE-address form)
+int32_t doomlet_259028(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3) { return doomlet_259028_v(p0, p1, V(p2), p3); }
 
 // orig: 0x002bffa8
 void doomlet_update(uint32_t m) {
