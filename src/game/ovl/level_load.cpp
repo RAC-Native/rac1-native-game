@@ -820,6 +820,9 @@ uint32_t gameplay_load(int32_t level) {
         for (int32_t k = lw(OV(0x00160f50)); k > 0; --k, a += 0x40) sh(a, 0x7f80);
         sw(OV(0x0016c074), 0);
     }
+    // (stage 5) the native level registry from the file just laid out (src/game/level/level_registry.h): built here, once the
+    // level data is in place and before the level start's first readers (the hero's and the camera's set-up and first update)
+    lvd::registry_level_loaded(H);
     sub_001f83d0();
     hero_init();
     hero_level_reset();
@@ -839,7 +842,6 @@ uint32_t gameplay_load(int32_t level) {
     sw(OV(0x0015f318), alt ? OV(0x0016c7b0u) : OV(0x0016c780u));
     sw(OV(0x0015f310), lwu(OV(0x0015f318)));
     mod_code_level_loaded();  // enhancement: a level mod's spawn pools (src/host/mod_code.h; nothing on the game's levels)
-    lvd::registry_level_loaded(H);  // (stage 5) the native level registry from the file just laid out (src/game/level/level_registry.h)
     return s8;
 }
 

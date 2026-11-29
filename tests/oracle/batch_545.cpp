@@ -12,7 +12,9 @@
 //  - a miss: a native read at an address no record holds (the test area) returns the EE word and is counted by its accessor;
 //  - the pull: EE words of each kind changed by hand, then registry_pull_from_ee: native follows (the new words, no
 //    difference); a PathView made before the pull reads the new words too (its generation is gone); put back and pulled;
-//  - the cost: a pull's time and a native read's against an ee read's (printed, not checked).
+//  - the cost: a pull's time and a native read's against an ee read's (printed, not checked);
+//  - the level-aware form (lvd::of_level): every level's own view with no session is the loaded level's tables, and on its own
+//    level each level-own literal it replaces in the game's code names the same words.
 // Run: ORACLE_LEVEL=N build/tests/ovl_oracle --batch 545, N = 0 .. 18.
 
 #include "ovl_oracle.h"
@@ -353,6 +355,45 @@ void report_cost(const char* name) {
                 ns[0], ns[1], static_cast<unsigned long long>(words / 20), sink & 0u);
 }
 
+// the level-aware form (lvd::of_level): with no session (the oracle's), every level's own view is the loaded level's tables;
+// on its own level each level-own literal of the game's code (L<n>_ADDR of the path table, a shape list's pointer) names the
+// same words as the form that replaces it
+bool check_of_level(const char* name) {
+    int words = 0, sites = 0;
+    std::string bad;
+    for (int l = 0; l < 19 && bad.empty(); ++l) {
+        const lvd::LevelView v = lvd::of_level(l);
+        if (lvd::level_own_table(l, lvd::LevelTable::PATHS) != 0 || lvd::level_own_table(l, lvd::LevelTable::BOXES) != 0) bad = "a level's own table without a session";
+        for (int32_t i = 0; i < 176 && bad.empty(); ++i, ++words)
+            if (v.path(i) != lvd::path(i)) bad = "of_level(" + std::to_string(l) + ").path(" + std::to_string(i) + ")";
+        for (int k = 0; k < 3 && bad.empty(); ++k, ++words) {
+            const lvd::BoxList list = static_cast<lvd::BoxList>(k);
+            if (v.box_list(list) != lvd::box_list(list) || v.box(list, 3) != lvd::box(list, 3)) bad = "of_level(" + std::to_string(l) + ").box_list";
+        }
+    }
+    const auto paths = [&](int l, uint32_t table) {
+        for (int32_t i = 0; i < 176 && bad.empty(); ++i, ++words)
+            if (lwu(table + static_cast<uint32_t>(i) * 4) != lvd::of_level(l).path(i)) bad = "the level's literal path table, entry " + std::to_string(i);
+        ++sites;
+    };
+    const auto list = [&](int l, uint32_t word, lvd::BoxList k) {
+        if (lwu(word) != lvd::of_level(l).box_list(k)) bad = "the level's literal shape list";
+        ++words;
+        ++sites;
+    };
+    switch (g_oracle_level) {
+    case 1: paths(1, LVL_ADDR(1, 0x001b0930u)); list(1, LVL_ADDR(1, 0x001600ecu), lvd::BOXES); break;
+    case 2: list(2, LVL_ADDR(2, 0x001600fcu), lvd::CYLINDERS); break;
+    case 5: paths(5, LVL_ADDR(5, 0x001b0930u)); break;
+    case 7: list(7, LVL_ADDR(7, 0x001600ecu), lvd::BOXES); break;
+    case 16: paths(16, LVL_ADDR(16, 0x001b0930u)); break;
+    default: break;
+    }
+    if (!bad.empty()) return fail(name, bad);
+    std::printf("%-26s ok: 19 levels' own views are the loaded tables (no session); %d level-own literal sites equal; %d words\n", name, sites, words);
+    return true;
+}
+
 }  // namespace
 
 void batch_545() {
@@ -369,6 +410,7 @@ void batch_545() {
     check_pull("ld_read_pull");
     report_cost("ld_read_cost");
     report_table("ld_read_table");
+    check_of_level("ld_of_level");
     // after a gameplay frame (the mobys' first updates: the writers write both, the readers read either)
     w32(OV(0x0016c060), 0xf);
     w32(0x0013f2e8, 0xffffffffu);

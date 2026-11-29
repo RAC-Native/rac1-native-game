@@ -172,7 +172,7 @@ void cam0_set_20c(float a, float b, float g) {
 // orig: L3:0x002ec9a8 L2:0x002fb648 L6:0x003156e8 L7:0x00328468 L8:0x00315648 L12:0x00315828 L18:0x003056f0
 int32_t cam_type18_inside(uint32_t cam) {
     const uint32_t override_moby = lwu(OV(0x00166edcu));
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const uint32_t moby = lwu(data + 0x48u);
     if (override_moby != 0 && override_moby == moby) return 1;
     if (lh(data + 0x3cu) == 6) return lwu(HERO_PLAT) == moby ? 1 : 0;
@@ -192,7 +192,7 @@ int32_t cam_type18_inside(uint32_t cam) {
 // heading (both about the up axis 0x166e40; both 0: always).
 // orig: L3:0x002ecae8 L2:0x002fb788 L6:0x00315828 L7:0x003285a8 L8:0x00315788 L12:0x00315968 L18:0x00305830
 int32_t cam_type18_cone_check(uint32_t cam, float max_yaw_deg, float max_pitch_deg) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const uint32_t moby = lwu(data + 0x48u);
     if (max_yaw_deg == 0.0f && max_pitch_deg == 0.0f) return 1;
 
@@ -228,7 +228,7 @@ int32_t cam_type18_cone_check(uint32_t cam, float max_yaw_deg, float max_pitch_d
 // the count +0x20 / +0x3e of the frames the turn waits, then the follow camera turned and set.
 // orig: L3:0x002ecd28 L2:0x002fb9c8 L6:0x00315a68 L7:0x003287e8 L8:0x003159c8 L12:0x00315ba8 L18:0x00305a70
 void cam_type18_update(uint32_t cam) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     if (lw(data + 0x50u) != 0) {
         sh(data + 0x20u, 0);
         cam_mod_release(cam);
@@ -287,7 +287,7 @@ void cam_type18_update(uint32_t cam) {
         const uint32_t act = lwu(OV(0x00166e00u));
         const float cur_yaw = atan2_f(lwc1(act + 0x0u), lwc1(act + 0x4u));
         if (lh(data + 0x20u) < 2) {
-            swc1(data + 0x40u, lwc1(entry_of(cam) + 0x18u));
+            swc1(data + 0x40u, lvd::camera_f32(entry_of(cam) + 0x18u));
         } else if (u2f(0x3e99999au) <= abs_f(lwc1(PAD_RX)) || u2f(0x3e99999au) <= abs_f(lwc1(PAD_RY))) {
             swc1(data + 0x40u, cur_yaw);
         }
@@ -300,7 +300,7 @@ void cam_type18_update(uint32_t cam) {
     if (lh(data + 0x3cu) == 4) {
         const uint32_t act = lwu(OV(0x00166e00u));
         const uint32_t e = entry_of(cam);
-        float yaw = lwc1(e + 0x18u);
+        float yaw = lvd::camera_f32(e + 0x18u);
         const float cur_yaw = atan2_f(lwc1(act + 0x0u), lwc1(act + 0x4u));
         if (u2f(0x3fc90fdbu) < angle_dist(yaw, cur_yaw)) {
             yaw = angle_add(yaw, u2f(0x40490fdbu));
@@ -460,7 +460,7 @@ void cam_callback_queue(uint32_t fn) {
 // or else a quick cut (the follow camera's +0xf3 cleared, the cut kind 2, the rates 0x166f08 / 0x166f14).
 // orig: L3:0x002e8870 L4:0x002ed850
 int32_t cam_type1_accept(uint32_t cam, uint32_t other) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     if (lwu(cam + 0x74u) != 4u) return 0;
     if (other != 0 && lh(other + 0x7eu) == 0 && !(lbu(other + 0x7cu) < lbu(cam + 0x7cu))) {
         return 0;
@@ -492,15 +492,15 @@ void cam_type1_init(uint32_t cam) {
 
     const int32_t idx = lh(cam + 0x84u);
     const uint32_t e = lvd::camera(idx);
-    const uint32_t data = lwu(e + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(e);
     if (idx < 0) {
         debug_trap();
     } else {
         swc1(w + 0x10u + 0x4cu, lwc1(data + 0x18u));
     }
 
-    lq_sq(cam + 0x30u, e);
-    const Vec4 ang = V(e + 0x10u);
+    lvd::camera_copy_row(cam + 0x30u, e);
+    const Vec4 ang = lvd::camera_rot(e);
     Mat4 m{};
     euler_to_mat4_vu(m, ang);
     V(cam + 0x00u) = m.r[0];
@@ -534,7 +534,7 @@ void cam_type1_update(uint32_t cam) {
 // The exit: handed back (+0x7e 3) when the active camera leaves the hero outside its box.
 // orig: L3:0x002e8980 L4:0x002ed960
 void cam_type1_exit(uint32_t cam) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     if (lwu(cam + 0x74u) == 4u && point_in_box(HERO_POS, lw(data + 0xcu)) == 0) {
         sh(cam + 0x7eu, 3u);
     }
@@ -550,7 +550,7 @@ int32_t ker_cam_type14_accept_l3(uint32_t, uint32_t) {
 
 // orig: L3:0x002eb978
 void ker_cam_type14_init_l3(uint32_t cam) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const uint32_t b = lwu(cam + 0x70u) + 0xb0u;
     swc1(b + 0x14u, 1.5f);
     sw(b + 0x10u, lwu(HERO_MOBY));
@@ -581,7 +581,7 @@ void ker_cam_type14_init_l3(uint32_t cam) {
     sw(f + 0x24u, 0);
 
     const uint32_t e2 = entry_of(cam);
-    const Vec4 ang = {lwc1(e2 + 0x10u), lwc1(e2 + 0x14u), lwc1(e2 + 0x18u), 0.0f};
+    const Vec4 ang = {lvd::camera_f32(e2 + 0x10u), lvd::camera_f32(e2 + 0x14u), lvd::camera_f32(e2 + 0x18u), 0.0f};
     Mat4 m{};
     euler_to_mat3_vu(m, ang);
     V(f) = m.r[0];
@@ -638,7 +638,7 @@ void ker_cam_type14_update_l3(uint32_t cam) {
 
 // orig: L3:0x002ebde8
 void ker_cam_type14_exit_l3(uint32_t cam) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const int32_t box = lw(data + 0xcu);
     if (box >= 0 && point_in_box(HERO_POS, box) == 0) {
         sh(cam + 0x7eu, 3u);
@@ -650,7 +650,7 @@ void ker_cam_type14_exit_l3(uint32_t cam) {
 // orig: L3:0x002ed5f8 L2:0x002fc298 L6:0x00316368 L7:0x003290b8 L8:0x00316298 L12:0x00316478 L18:0x00306370
 int32_t cam_type18_accept(uint32_t cam, uint32_t) {
     const uint32_t act = lwu(OV(0x00166e00u));
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     if (lh(act + 0x86u) == 0 && lh(data + 0x20u) >= 0) {
         cam_type18_update(cam);
     }

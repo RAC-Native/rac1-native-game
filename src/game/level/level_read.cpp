@@ -4,6 +4,11 @@
 // and counted. The check mode compares each native word with the EE word.
 #include <game/level/level_read.h>
 
+#include <game/enhance/context.h>
+#include <game/enhance/leveldata.h>
+#include <game/level/level_data.h>
+#include <game/ovl/ovl_reloc.h>
+
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -221,6 +226,27 @@ void read_report() {
         std::printf("[ld-read] (a miss's @offset: its reader's code address from read_report's; addr2line -f at read_report's symbol + offset)\n");
     if (t.differs > DIFFS_SAID) std::printf("[ld-read] differs: %llu in all (the first %llu printed)\n", static_cast<unsigned long long>(t.differs), static_cast<unsigned long long>(DIFFS_SAID));
     std::fflush(stdout);
+}
+
+// orig: (host) see level_data.h. A level's own address site translates through its context when one exists and the level is
+// not the loaded one (ovl_reloc.cpp's region_site_xlate), else as the loaded level's own; here Veldin's object is placed in the
+// level's own addresses through the context's extents (ctx_level_addr: what the level's own literal is) and classified as the
+// site's translation classifies it (the view of the level's registry: its copy; no view: the session's object). No context, or
+// the loaded level: 0, the loaded level's tables (on its own level a site's literal is the loaded level's table: the same word)
+uint32_t level_own_table(int level, LevelTable t) {
+    if (level < 0 || level >= 32 || level == ovl_reloc_level() || !ctx_exists(level)) return 0;
+    uint32_t veldin = LD_PATH_TABLE;
+    switch (t) {
+    case LevelTable::PATHS: veldin = LD_PATH_TABLE; break;
+    case LevelTable::BOXES: veldin = LD_VOLUMES + 0x8; break;
+    case LevelTable::SPHERES: veldin = LD_VOLUMES + 0x10; break;
+    case LevelTable::CYLINDERS: veldin = LD_VOLUMES + 0x18; break;
+    }
+    const uint32_t a = ctx_level_addr(level, veldin);
+    if (a == 0) return 0;
+    uint32_t to = a;
+    ctx_classify(level, a, &to);
+    return to;
 }
 
 }  // namespace rac1::lvd

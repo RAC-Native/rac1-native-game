@@ -8,6 +8,8 @@
 // (+0x8 retired once the course started, +0xc and +0x14 hidden while Qwark talks, +0x10 the trapdoor: retired when the hero
 // falls), the hero's places (+0x18 after the first talk, +0x1c on the trapdoor). The level's scene state 0x15f5c4 (2: a
 // scene playing).
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/cutscene.h>
@@ -44,8 +46,8 @@ void moby_show(int32_t i) {
 // the hero put at the level's place `i` (-1: left where he is; the places 0x1600ec, 0x80 each: +0x30 where, +0x70 facing)
 void hero_to_place(int32_t i, int32_t state) {
     if (i == -1) return;
-    const uint32_t p = lwu(L7_ADDR(0x001600ec)) + (static_cast<uint32_t>(i) << 7);
-    hero_place(p + 0x30, p + 0x70, state, 1);
+    const uint32_t p = lvd::of_level(7).box(lvd::BOXES, i);
+    hero_place_shape(p + 0x30, p + 0x70, state, 1);
 }
 bool scene_playing() { return lw(L7_ADDR(0x0015f5c4)) == 2; }
 }  // namespace

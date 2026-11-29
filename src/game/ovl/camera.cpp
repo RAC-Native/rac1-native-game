@@ -66,7 +66,7 @@ void cam_trace(const char* what, uint32_t old, uint32_t cam) {
     std::fprintf(stderr, "[cam] %s f%u: cam %d (type %d, trig %u, prio %u, req %d) -> cam %d (type %d, trig %u, prio %u, kind %d) hero %.2f %.2f %.2f\n", what,
                  lwu(OV(0x00167018)), idx(old), old ? lh(old + 0x86) : -1, old ? lwu(old + 0x74) : 0u, old ? lbu(old + 0x7c) : 0u,
                  old ? lh(old + 0x7e) : 0, idx(cam), lh(cam + 0x86), lwu(cam + 0x74), lbu(cam + 0x7c),
-                 lwu(level_entry(cam) + 0x1c) ? static_cast<int>(lbu(lwu(level_entry(cam) + 0x1c) + 0x1d)) : -1,
+                 lvd::camera_data_of(level_entry(cam)) ? static_cast<int>(lbu(lvd::camera_data_of(level_entry(cam)) + 0x1d)) : -1,
                  static_cast<double>(lwc1(0x0013f3d0)), static_cast<double>(lwc1(0x0013f3d4)), static_cast<double>(lwc1(0x0013f3d8)));
 }
 // orig: (host) RAC1_CAM_TRACE=1: a change of the hero's camera request 0x1415d4 or of the active camera's request +0x7e
@@ -91,10 +91,10 @@ void cam_trace_list() {
     std::fprintf(stderr, "[cam] slots: follow-camera hook %08x, callback queue %08x\n", OV(0x00167010), OV(0x00168ff0));
     for (int32_t i = 0; i < lvd::camera_count(); ++i) {
         const uint32_t cam = CAMS + static_cast<uint32_t>(i) * 0xa0;
-        const uint32_t e = level_entry(cam), data = lwu(e + 0x1c);
+        const uint32_t e = level_entry(cam), data = lvd::camera_data_of(e);
         std::fprintf(stderr, "[cam] level cam %d: type %d row %d (fns %08x %08x %08x %08x) trig %u prio %u kind %u pos %.1f %.1f %.1f data %08x box %08x\n", i,
                      lh(cam + 0x86), lh(cam + 0x8c), type_fn(cam, 4), type_fn(cam, 8), type_fn(cam, 0xc), type_fn(cam, 0x10), lwu(cam + 0x74),
-                     lbu(cam + 0x7c), lbu(data + 0x1d), static_cast<double>(lwc1(e)), static_cast<double>(lwc1(e + 4)), static_cast<double>(lwc1(e + 8)), data,
+                     lbu(cam + 0x7c), lbu(data + 0x1d), static_cast<double>(lvd::camera_f32(e)), static_cast<double>(lvd::camera_f32(e + 4)), static_cast<double>(lvd::camera_f32(e + 8)), data,
                      lwu(data + 0xc));
         if (lw(data + 0xc) >= 0) {  // (its box, 0x80 each at *(0x1600ec): the centre +0x30)
             const uint32_t box = lvd::box(lvd::BOXES, lw(data + 0xc));
@@ -107,15 +107,15 @@ void cam_trace_list() {
         if (lh(cam + 0x86) == 3 && lw(data + 0x24) >= 0) {
             const uint32_t t = lvd::rail(lw(data + 0x24));
             std::fprintf(stderr, "[cam]   0x15f70c[%d]:", lw(data + 0x24));
-            for (uint32_t k = 0; k < 0x20; k += 4) std::fprintf(stderr, " %08x", lwu(t + k));
+            for (uint32_t k = 0; k < 0x20; k += 4) std::fprintf(stderr, " %08x", k < 0x18 ? lvd::rail_u32(t + k) : lwu(t + k));  // (+0x18 / +0x1c: no record holds them)
             std::fprintf(stderr, "\n");
         }
         if (lh(cam + 0x86) == 3 && on_novalis() && lw(data + 0x20) >= 0) {  // (Novalis's type 3: its path, *(0x1b0930)[data +0x20])
-            const uint32_t path = lwu(L1_ADDR(0x001b0930u) + static_cast<uint32_t>(lw(data + 0x20)) * 4);
-            std::fprintf(stderr, "[cam]   path %d (%d points):", lw(data + 0x20), lw(path));
-            for (int32_t k = 0; k < lw(path) && k < 64; ++k)
-                std::fprintf(stderr, " (%.1f %.1f %.1f)", static_cast<double>(lwc1(path + 0x10 + static_cast<uint32_t>(k) * 0x10)),
-                             static_cast<double>(lwc1(path + 0x14 + static_cast<uint32_t>(k) * 0x10)), static_cast<double>(lwc1(path + 0x18 + static_cast<uint32_t>(k) * 0x10)));
+            const uint32_t path = lvd::of_level(1).path(lw(data + 0x20));
+            std::fprintf(stderr, "[cam]   path %d (%d points):", lw(data + 0x20), lvd::path_n(path));
+            for (int32_t k = 0; k < lvd::path_n(path) && k < 64; ++k)
+                std::fprintf(stderr, " (%.1f %.1f %.1f)", static_cast<double>(lvd::path_f32(path + 0x10 + static_cast<uint32_t>(k) * 0x10)),
+                             static_cast<double>(lvd::path_f32(path + 0x14 + static_cast<uint32_t>(k) * 0x10)), static_cast<double>(lvd::path_f32(path + 0x18 + static_cast<uint32_t>(k) * 0x10)));
             std::fprintf(stderr, "\n");
         }
     }
@@ -304,7 +304,7 @@ void camera_switch(uint32_t cam) {
     int32_t kind = 0;
     const uint32_t old = lwu(ACTIVE);
     cam_trace("switch", old, cam);
-    const uint32_t data = lwu(level_entry(cam) + 0x1c);
+    const uint32_t data = lvd::camera_data_of(level_entry(cam));
     const int32_t req = lh(old + 0x7e);
     if (data != 0) kind = lbu(data + 0x1d);
     auto speed = [&](bool pal_slow) {  // the blend speed of the new camera (+0x78, default 0.018)
@@ -387,7 +387,7 @@ int32_t camera_accept(uint32_t cam, uint32_t cur) {
         if (lh(cur + 0x7e) != 0) return 1;
         return higher() ? 1 : 0;
     case 4: {
-        const uint32_t data = lwu(level_entry(cam) + 0x1c);
+        const uint32_t data = lvd::camera_data_of(level_entry(cam));
         if (cur != 0 && lh(cur + 0x7e) == 0 && !higher()) return 0;
         return point_in_box(0x0013f3d0, lw(data + 0xc)) != 0 ? 1 : 0;
     }
@@ -396,9 +396,9 @@ int32_t camera_accept(uint32_t cam, uint32_t cur) {
         if (id != lw(0x001415d4)) return 0;
         if (lh(cur + 0x7e) == 0 && !higher()) return 0;
         if (id != 3) return 1;
-        const int32_t k = lw(lwu(level_entry(cam) + 0x1c) + 0x24);
+        const int32_t k = lw(lvd::camera_data_of(level_entry(cam)) + 0x24);
         if (k < 0) return 1;
-        if (lw(0x0013f8b0) != lw(lvd::rail(k) + 0x10)) return 0;
+        if (lw(0x0013f8b0) != lvd::rail_s32(lvd::rail(k) + 0x10)) return 0;
         return lw(0x0013f8c0) == 0 ? 1 : 0;
     }
     default:
@@ -937,7 +937,7 @@ void camera_init() {
     for (int32_t i = 0; i < lvd::camera_count(); ++i) {
         const uint32_t cam = CAMS + static_cast<uint32_t>(i) * 0xa0;
         const uint32_t e = lvd::camera(i);
-        const uint32_t data = lwu(e + 0x1c);
+        const uint32_t data = lvd::camera_data_of(e);
         sh(cam + 0x84, static_cast<uint32_t>(i));
         sw(data + 4, cam);
         sh(cam + 0x8e, 0);
@@ -950,7 +950,7 @@ void camera_init() {
         swc1(cam + 0x78, -1.0f);
         sb(cam + 0x7c, lbu(data + 0x1c));
         sw(cam + 0x74, lbu(data + 0x1f));
-        const uint16_t type = lhu(e + 0xc);
+        const uint16_t type = lvd::camera_u16(e + 0xc);
         sw(LIVE + static_cast<uint32_t>(i) * 4, 1);
         sh(cam + 0x86, type);
         sh(cam + 0x8c, static_cast<uint32_t>(camera_type_row(static_cast<int16_t>(type))));

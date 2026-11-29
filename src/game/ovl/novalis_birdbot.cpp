@@ -1,5 +1,6 @@
 // Novalis's own moby classes, part 2g: the Birdbot (class 459) and its helpers. Header novalis_mobys2.h. Addresses are
 // Novalis's (`orig: L1:`); Novalis-only data is L1_ADDR, the base ELF's are bare. Registered in novalis_mobys2.cpp.
+#include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -378,12 +379,11 @@ void birdbot_update_l1(uint32_t m) {
             tail = Tail::Gone;
             break;
         }
-        const uint32_t paths = L1_ADDR(0x001b0930);
         sw(pv + 0x150, 0);
-        sw(pv + 0x160, lwu(paths + static_cast<uint32_t>(path_idx) * 4));
+        sw(pv + 0x160, lvd::of_level(1).path(path_idx));
         const int32_t walk = lw(pv + 0x134);
         if (walk >= 0) {
-            const uint32_t p = lwu(paths + static_cast<uint32_t>(walk) * 4);
+            const uint32_t p = lvd::of_level(1).path(walk);
             sw(pv + 0x120, 0);
             sw(pv + 0x130, p);
             lvd::path_copy_row(pos, p + 0x10);
@@ -451,8 +451,8 @@ void birdbot_update_l1(uint32_t m) {
         if (vec2_distance(V(pos), V(tgt)) < lwc1(pv + 0x1a8) || point_in_box(HERO + 0x80, lw(pv + 0x1c0)) != 0 || lw(pv + 0x1e8) != 0) {
             if (lw(pv + 0x1c4) != -1) {
                 hero_set_state_l1(0x1f, 0);
-                const uint32_t cam = lwu(L1_ADDR(0x001600ec)) + (lwu(pv + 0x1c4) << 7);
-                camera_scripted_set(cam + 0x30, cam + 0x70, 0, 0, 0);
+                const uint32_t cam = lvd::of_level(1).box(lvd::BOXES, lw(pv + 0x1c4));
+                camera_scripted_set_shape(cam + 0x30, cam + 0x70, 0, 0, 0);
                 sw(L1_ADDR(0x0015f404), 1);
                 sw(pv + 0x1c8, static_cast<uint32_t>(frame_scale_i(0x168)));
             }
@@ -483,13 +483,13 @@ void birdbot_update_l1(uint32_t m) {
             }
         } else if (lw(pv + 0x1e4) != -1) {
             const uint32_t vel = pv + 0x1d0;
-            auto cam_point = [&] { return lwu(L1_ADDR(0x001600ec)) + (lwu(pv + 0x1e4) << 7) + 0x30; };
-            yaw_turn_damped(m, pv + 0x194, heading_to(m, lwc1(cam_point()), lwc1(cam_point() + 4)), u2f(0x3c23d70au), u2f(0x3e99999au),
+            auto cam_point = [&] { return lvd::of_level(1).box(lvd::BOXES, lw(pv + 0x1e4)) + 0x30; };
+            yaw_turn_damped(m, pv + 0x194, heading_to(m, lvd::shape_f32(cam_point()), lvd::shape_f32(cam_point() + 4)), u2f(0x3c23d70au), u2f(0x3e99999au),
                             u2f(0x3dcccccdu));
             const float speed = vec3_length(V(vel));
             const float vz = lwc1(pv + 0x1d8);
             vec3_set_length(V(vel), V(vel), fpu_mul(speed, u2f(0x3f733333u)));
-            vec3_sub(V(vb), V(cam_point()), V(pos));
+            vec3_sub(V(vb), lvd::shape_row(cam_point()), V(pos));
             vec3_set_length(V(vb), V(vb), fpu_mul(speed, u2f(0x3d4ccccdu)));
             vec3_add(V(vel), V(vel), V(vb));
             const float t = dt();
@@ -502,7 +502,7 @@ void birdbot_update_l1(uint32_t m) {
             }
             if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1ec))) == 0) swc1(pv + 0x1d8, vz);
             vec3_add(V(pos), V(pos), V(vel));
-            arrived = vec3_distance(V(pos), V(cam_point())) < fpu_mul(dt(), 10.0f);
+            arrived = vec3_distance(V(pos), lvd::shape_row(cam_point())) < fpu_mul(dt(), 10.0f);
         } else {
             vec_clear(V(va));
             const float floor = floor_probe_v(0.5f, V(pos), 0);

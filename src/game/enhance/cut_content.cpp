@@ -1,4 +1,6 @@
 // Cut content brought back (see cut_content.h): behaviours reconstructed, or ported from the beta build.
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/enhance/cut_content.h>
 
 #include <formats/level_core.h>
@@ -307,17 +309,17 @@ void cut_content_ships_update_l4(uint32_t m) {
             sh(m + 0x34, lhu(m + 0x34) & 0xfffe);
             if (lw(pv + 0x160) != -1) {
                 hero_set_state(0x1f, 0);  // (beta 0x200730)
-                const uint32_t cam = lwu(OV(0x001600ec)) + static_cast<uint32_t>(lw(pv + 0x160)) * 0x80;
-                camera_scripted_set(cam + 0x30, cam + 0x70, 0, 0, 0);  // (beta 0x2bcf38)
+                const uint32_t cam = lvd::of_level(4).box(lvd::BOXES, lw(pv + 0x160));
+                camera_scripted_set_shape(cam + 0x30, cam + 0x70, 0, 0, 0);  // (beta 0x2bcf38)
                 sw(OV(0x0015f404), 1);
                 sw(pv + 0x164, static_cast<uint32_t>(frame_scale_i(float_to_int(lwc1(pv + 0x168) * 60.0f))));
             }
             const int32_t path = lw(pv + 0x74);
             if (path != -1) {
-                const uint32_t p = lwu(OV(0x001b04b0) + static_cast<uint32_t>(path) * 4);
-                const int32_t n = lw(p);
+                const uint32_t p = lvd::of_level(4).path(path);
+                const int32_t n = lvd::path_n(p);
                 for (int32_t i = 0; i < n; ++i) {
-                    if (lwc1(p + 0x1c + static_cast<uint32_t>(i) * 16) == 1.0f) {
+                    if (lvd::path_f32(p + 0x1c + static_cast<uint32_t>(i) * 16) == 1.0f) {
                         sw(pv + 0x15c, static_cast<uint32_t>(i));
                         break;
                     }
@@ -330,23 +332,23 @@ void cut_content_ships_update_l4(uint32_t m) {
             // the camera turns to follow it, within +0x170 degrees of its box's heading
             const uint32_t view = OV(0x00166c80);
             float to = atan2_f(lwc1(m + 0x10) - lwc1(view + 0x140), lwc1(m + 0x14) - lwc1(view + 0x144));
-            const uint32_t cam = lwu(OV(0x001600ec)) + static_cast<uint32_t>(lw(pv + 0x160)) * 0x80;
-            const float d = angle_sub(lwc1(cam + 0x78), to);
+            const uint32_t cam = lvd::of_level(4).box(lvd::BOXES, lw(pv + 0x160));
+            const float d = angle_sub(lvd::shape_f32(cam + 0x78), to);
             constexpr float DEG = 0.017453292f;  // (0x3c8efa35)
             if (d < 0.0f) {
-                to = lwc1(cam + 0x78);
+                to = lvd::shape_f32(cam + 0x78);
             } else if (lwc1(pv + 0x170) * DEG < d) {
-                to = angle_add(lwc1(cam + 0x78), -lwc1(pv + 0x170) * DEG);
+                to = angle_add(lvd::shape_f32(cam + 0x78), -lwc1(pv + 0x170) * DEG);
             }
             const float fs = lwc1(0x0015ed70), fs2 = lwc1(0x0015ed6c);
             const uint32_t rot = ee_stack_alloc(0x10);
-            swc1(rot, lwc1(cam + 0x70));
-            swc1(rot + 4, lwc1(cam + 0x74));
+            swc1(rot, lvd::shape_f32(cam + 0x70));
+            swc1(rot + 4, lvd::shape_f32(cam + 0x74));
             swc1(rot + 0xc, 0.0f);
             const float yaw = angle_seek_rate(pv + 0x16c, lwc1(view + 0x158), to, fs * 12.566371f, fs * 125.66371f,
                                               fs2 * 3.1415927f);
             swc1(rot + 8, yaw);
-            uid5_set_pvar_80(cam + 0x30);
+            uid5_set_pvar_80_shape(cam + 0x30);
             uid5_set_pvar_90(rot);
             ee_stack_free(0x10);
             if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x164))) != 0) {
@@ -356,12 +358,12 @@ void cut_content_ships_update_l4(uint32_t m) {
         }
         const int32_t path = lw(pv + 0x74);
         if (path != -1) {
-            const uint32_t p = lwu(OV(0x001b04b0) + static_cast<uint32_t>(path) * 4);
+            const uint32_t p = lvd::of_level(4).path(path);
             const int32_t at = lw(pv + 0x60);  // (the shared update's point on the path)
             if (at == lw(pv + 0x15c) && lw(pv + 0x158) == 0) {
                 sh(pv + 0x156, 0);
                 sw(pv + 0x158, 1);  // (the drop point: dropping starts)
-            } else if (at == lw(p) - 2) {
+            } else if (at == lvd::path_n(p) - 2) {
                 // (the path's end)
                 if (lw(pv + 0x164) == 0) {
                     moby_retire(m);

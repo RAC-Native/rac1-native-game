@@ -279,7 +279,7 @@ void vf_boss_preamble_l18(uint32_t m) {
 // orig: L18:0x002f7288
 void vf_boss_camera_l18(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t cam = lvd::camera_data(lw(pv + 0x224));
+    const uint32_t cam = lvd::camera_data_of(lvd::camera(lw(pv + 0x224)));
     timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x360)));
     const float lo = lwc1(L18_ADDR(0x001623b8)), hi = lwc1(L18_ADDR(0x001623bc));
     const float d = clamp_hi_lo(vec2_distance(V(HERO_AT), V(pv + 0x3c0)), lo, hi);

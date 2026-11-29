@@ -114,6 +114,38 @@ inline uint32_t cam_volume_grid() { return lwu(OV(0x0015ef80)); }
 // orig: (host) the EE address of the zone grid (*0x15f600; 0: none)
 inline uint32_t zone_grid() { return lwu(OV(0x0015f600)); }
 
+// ---- a level's own tables (the code of one level reading its own level's paths and shapes)
+// The accessors above read the loaded level's tables (in a session: the session's, which hold an imported level's only while
+// one of its mobys is updated). A level's own code names its own level's tables: in a session that imports that level (its
+// context, enhance/context.h, and its registry, enhance/leveldata.h) they are the registry's copy, as the level's own address
+// sites (L<n>_ADDR) see them through the context's view; otherwise (the level is the loaded one, or no session imports it)
+// they are the loaded level's, the accessors above. The handles are EE addresses as above.
+enum class LevelTable : uint8_t { PATHS, BOXES, SPHERES, CYLINDERS };
+// orig: (host) the EE address of level `level`'s own copy of the engine's table `t` (the path table's first entry, a shape
+// list's pointer word) when a session imports that level and it is not the loaded one; 0 when its tables are the loaded
+// level's (level_read.cpp)
+uint32_t level_own_table(int level, LevelTable t);
+
+// Level `level`'s own view of the tables: `lvd::of_level(level).path(i)`
+struct LevelView {
+    int level;
+    // orig: (host) the EE address of path `i` of the level's own path table (0: none)
+    uint32_t path(int32_t i) const {
+        const uint32_t t = level_own_table(level, LevelTable::PATHS);
+        return t != 0 ? lwu(t + static_cast<uint32_t>(i) * 4) : lvd::path(i);
+    }
+    // orig: (host) the EE address of the level's own list `list`'s first shape
+    uint32_t box_list(BoxList list) const {
+        const LevelTable t = list == BOXES ? LevelTable::BOXES : list == SPHERES ? LevelTable::SPHERES : LevelTable::CYLINDERS;
+        const uint32_t a = level_own_table(level, t);
+        return a != 0 ? lwu(a) : lvd::box_list(list);
+    }
+    // orig: (host) the EE address of the 0x80-byte shape `i` of the level's own list `list`
+    uint32_t box(BoxList list, int32_t i) const { return box_list(list) + static_cast<uint32_t>(i) * 0x80; }
+};
+// orig: (host) level `level`'s own view of the tables
+inline LevelView of_level(int level) { return LevelView{level}; }
+
 }  // namespace rac1::lvd
 
 #endif

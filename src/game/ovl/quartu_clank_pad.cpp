@@ -15,6 +15,7 @@
 // The original's order of calls and float operations is kept. Header quartu_mobys.h.
 #include <game/ovl/quartu_mobys.h>
 
+#include <game/level/level_read.h>
 #include <game/lib/libgcc_fp.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -99,7 +100,7 @@ int32_t qua_2ebfb0_l15(int32_t group) {
 // orig: L15:0x002f78e0
 bool qua_2f78e0_l15(int32_t camera) {
     if (lh(lwu(L15_ADDR(0x00167400u)) + 0x86) != 0x13) return true;  // (not the level's camera type: nothing to wait for)
-    const int16_t mode = lh(lwu(lwu(lvd::camera_data(camera) + 0x4) + 0x70) + 0x54);  // (the camera record's +0x40 block, its +0x14)
+    const int16_t mode = lh(lwu(lwu(lvd::camera_data_of(lvd::camera(camera)) + 0x4) + 0x70) + 0x54);  // (the camera record's +0x40 block, its +0x14)
     if (mode == 1 && lwc1(L15_ADDR(0x0015f3fcu)) != 0.0f) return true;
     return mode == 3;
 }

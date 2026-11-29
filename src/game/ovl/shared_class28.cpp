@@ -336,7 +336,7 @@ uint32_t class28_spawn_rocket(uint32_t m, uint32_t speed, uint32_t state) {
         sw(rpv + 0x14, 0);
         sw(rpv + 0xc, zone);
         sw(rpv + 0x10, 0);
-        const uint32_t path = lwu(lvd::rail(zone) + 0x10);
+        const uint32_t path = lvd::rail_spine(lvd::rail(zone));
         int32_t idx = lw(rpv + 0x10);
         float dist = lwc1(rpv + 0x14);
         path_closest_point_v(path, V(r + 0x10), V(sp), &idx, &dist, 0, 20.0f, 5.0f, lwc1(rpv + 0x14));

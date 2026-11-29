@@ -49,7 +49,7 @@ int32_t cam_mod_claim(uint32_t cam) {
         return 1;
     }
     if (cur == cam) return 1;
-    const uint32_t a = lwu(entry(cur) + 0x1c), b = lwu(entry(cam) + 0x1c);
+    const uint32_t a = lvd::camera_data_of(entry(cur)), b = lvd::camera_data_of(entry(cam));
     if (lbu(a + 0x1c) < lbu(b + 0x1c)) {
         sw(w + 0x220, cam);
         return 1;
@@ -123,7 +123,7 @@ int32_t point_in_sphere(uint32_t pos, int32_t idx) {
 // count while they run (+0x2e). Never with another camera than the follow camera.
 // orig: 0x002ec7e8
 int32_t cam_mod_inside(uint32_t cam) {
-    const uint32_t d = lwu(entry(cam) + 0x1c);
+    const uint32_t d = lvd::camera_data_of(entry(cam));
     if (lh(lwu(ACTIVE) + 0x86) != 0) return 0;
     bool on = false;
     const int32_t kind = lh(d + 0x2c);
@@ -149,7 +149,7 @@ int32_t cam_mod_inside(uint32_t cam) {
 // those it found); kinds 10 / 11 set the follow camera's state +0x230. Outside, it lets go.
 // orig: 0x002ec988
 void cam_mod_update(uint32_t cam) {
-    const uint32_t d = lwu(entry(cam) + 0x1c);
+    const uint32_t d = lvd::camera_data_of(entry(cam));
     const int32_t k0 = lh(d + 0x2c);
     if (k0 == 8 && lw(work() + 0x230) == 0) return;
     if (k0 == 6 && lw(work() + 0x230) != 0) return;
@@ -167,7 +167,7 @@ void cam_mod_update(uint32_t cam) {
         sh(d + 0x2e, 0);
         return;
     }
-    if (lh(d + 0x36) != 0 && u2f(0x3fb2b8c2u) <= angle_dist(lwc1(entry(cam) + 0x18), lwc1(OV(0x00166dd8)))) {
+    if (lh(d + 0x36) != 0 && u2f(0x3fb2b8c2u) <= angle_dist(lvd::camera_f32(entry(cam) + 0x18), lwc1(OV(0x00166dd8)))) {
         leave();
         return;
     }
@@ -251,9 +251,9 @@ void cam_mod_update(uint32_t cam) {
     }
     // turn toward its direction
     const uint32_t dir = ee_stack_alloc(0x10);
-    const float yaw = lwc1(entry(cam) + 0x18);
+    const float yaw = lvd::camera_f32(entry(cam) + 0x18);
     swc1(dir, cos_vu(yaw));
-    swc1(dir + 4, sin_vu(lwc1(entry(cam) + 0x18)));
+    swc1(dir + 4, sin_vu(lvd::camera_f32(entry(cam) + 0x18)));
     sw(dir + 8, 0);
     const float speed = lwc1(d) * DEG * fpu_div(static_cast<float>(lh(d + 0x2e)), span);
     const int32_t k = lh(d + 0x2c);
@@ -297,7 +297,7 @@ void cam_mod_update(uint32_t cam) {
 // never takes over (0).
 // orig: 0x002ed230
 int32_t cam_mod5_accept(uint32_t cam) {
-    const uint32_t d = lwu(entry(cam) + 0x1c);
+    const uint32_t d = lvd::camera_data_of(entry(cam));
     if (lh(d + 0x48) == 1 && lh(d + 0x4a) != 0) return 0;
     const int32_t kind = lh(d + 0x2c);
     if (kind == 0xb && lbu(0x001413f4) != 2) return 0;
@@ -318,7 +318,7 @@ int32_t cam_mod5_accept(uint32_t cam) {
 // orig: 0x002ed348
 int32_t cam_mod6_inside(uint32_t cam) {
     const uint32_t c = lwu(ACTIVE);
-    const uint32_t d = lwu(entry(cam) + 0x1c);
+    const uint32_t d = lvd::camera_data_of(entry(cam));
     const uint32_t w = lwu(c + 0x70);
     if (lh(c + 0x86) != 0) return 0;
     if (lh(d + 0x46) != 0 && lbu(0x001413f4) != 1) return 0;
@@ -339,7 +339,7 @@ int32_t cam_mod6_inside(uint32_t cam) {
 // distance / height / look height that gives along the hero's axis, then held there.
 // orig: 0x002ed498
 void cam_mod6_update(uint32_t cam) {
-    const uint32_t d = lwu(entry(cam) + 0x1c);
+    const uint32_t d = lvd::camera_data_of(entry(cam));
     auto leave = [&](bool release) {
         if (lw(d + 0x20) != 0) sh(d + 0x26, 1);
         sw(d + 0x20, 0);
@@ -360,9 +360,9 @@ void cam_mod6_update(uint32_t cam) {
     if (lw(d + 0x20) < 2) {
         const uint32_t e = entry(cam);
         Vec4 spot;
-        spot.x = lwc1(e);
-        spot.y = lwc1(e + 4);
-        spot.z = lwc1(e + 8);
+        spot.x = lvd::camera_f32(e);
+        spot.y = lvd::camera_f32(e + 4);
+        spot.z = lvd::camera_f32(e + 8);
         spot.w = 0.0f;
         Vec4 rel, along, across;
         vec3_sub(rel, spot, V(HERO));
@@ -423,7 +423,7 @@ void cam_mod6_update(uint32_t cam) {
 // inside modifier is reset, else it runs; never takes over (0).
 // orig: 0x002ed8b0
 int32_t cam_mod6_accept(uint32_t cam) {
-    const uint32_t d = lwu(entry(cam) + 0x1c);
+    const uint32_t d = lvd::camera_data_of(entry(cam));
     if (lh(d + 0x26) != 0) return 0;
     if (lw(OV(0x0015f5c4)) != 0 && cam_mod6_inside(cam) != 0) {
         sw(d + 0x20, 0);

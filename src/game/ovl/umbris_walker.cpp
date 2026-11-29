@@ -186,7 +186,7 @@ int32_t umb_30ed30_l7(uint32_t m, uint32_t pv) {
         debug_printf_stub();  // (L7:0x2117c0)
         return 1;
     }
-    V(pv + 0xf0) = V(lwu(L7_ADDR(0x001600ec)) + (lwu(pv + 0x114) << 7) + 0x30);
+    V(pv + 0xf0) = lvd::shape_row(lvd::of_level(7).box(lvd::BOXES, lw(pv + 0x114)) + 0x30);
     V(pv + 0xe0) = V(m + 0x10);
     umb_30ec58_l7(m);
     sw(pv + 0x134, static_cast<uint32_t>(ee_rem(libc_rand(), 0x78)));

@@ -5,7 +5,8 @@
 // RAC1_LD_READ=native (found by their EE addresses); RAC1_LD_VERIFY compares it with the EE tables (docs/env-vars.md).
 //
 // One registry per place the engine's level data lives:
-//   - the base: the loaded level's, built at the end of its load (gameplay_load, level_load.cpp) from the gameplay file the
+//   - the base: the loaded level's, built by its load (gameplay_load, level_load.cpp) once the level data is laid out and
+//     before the level start's first readers (the hero's and the camera's set-up and first update), from the gameplay file the
 //     load has just unpacked into EE memory (the same bytes the load lays out);
 //   - one per registry of the open engine (enhance/leveldata.cpp's `ld_registry_make`: a context's level, a world section's,
 //     the session base's own world under LD_BASE_WORLD), built from the same gameplay file (the pool's) that leveldata.cpp
@@ -114,7 +115,8 @@ const LevelRegistry* registry_base();
 // orig: (host) the twin of leveldata.cpp's registry `key` (nullptr none)
 const LevelRegistry* registry_of(int key);
 
-// orig: (host) gameplay_load's end (level_load.cpp): the base registry built from the gameplay file unpacked at EE `gameplay`
+// orig: (host) gameplay_load (level_load.cpp), once the level data is laid out: the base registry built from the gameplay file
+// unpacked at EE `gameplay`
 void registry_level_loaded(uint32_t gameplay);
 // orig: (host) ld_registry_make (leveldata.cpp): registry `key`'s twin built from `gameplay` (level `level`'s gameplay file),
 // the one lay_out has just laid out into the session heap block `block`

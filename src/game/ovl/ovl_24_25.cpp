@@ -245,13 +245,13 @@ float approach_f(uint32_t p, float target, float step) {
 // step goes towards.
 int32_t step_index(uint32_t count, int32_t cur, int32_t delta, int32_t wrap) {
     if (wrap != 0) {
-        const int32_t n = lw(count);
+        const int32_t n = lvd::path_n(count);
         const int32_t v = static_cast<int32_t>(static_cast<uint32_t>(cur) + static_cast<uint32_t>(delta) + static_cast<uint32_t>(n));
         return n == 0 ? v : (n == -1 ? 0 : v % n);
     }
     const int32_t v = static_cast<int32_t>(static_cast<uint32_t>(cur) + static_cast<uint32_t>(delta));
     if (delta < 0) return -1 < v ? v : 0;
-    const int32_t last = lw(count) - 1;
+    const int32_t last = lvd::path_n(count) - 1;
     return last < v ? last : v;
 }
 

@@ -34,7 +34,7 @@ struct Frame {
 };
 
 // a rail's path's first point and its last
-uint32_t path_first(uint32_t rail) { return lwu(rail + 0x10) + 0x10; }
+uint32_t path_first(uint32_t rail) { return lvd::rail_spine(rail) + 0x10; }
 uint32_t path_last(uint32_t rail) {
     const uint32_t path = lvd::rail_spine(rail);
     return path + (lvd::path_u32(path) << 4);
@@ -73,17 +73,17 @@ void vf_class582_update_l18(uint32_t m) {
         do {
             for (int32_t i = 0; i < lvd::rail_count(); ++i) {
                 const uint32_t rail = lvd::rail(i);
-                if (lwc1(rail + 0xc) == 0.0f) continue;
+                if (lvd::rail_reach(rail) == 0.0f) continue;
                 const uint32_t slot = pv + static_cast<uint32_t>(pairs) * 8;
                 sw(slot, rail);
-                swc1(slot + 0x20, lwc1(rail + 0xc));
+                swc1(slot + 0x20, lvd::rail_reach(rail));
                 for (int32_t j = 0; j < lvd::rail_count(); ++j) {
                     const uint32_t twin = lvd::rail(j);
-                    if (lwc1(twin + 0xc) == 0.0f) continue;
-                    if (!(vec3_distance(V(path_first(rail)), V(path_last(twin))) < 0.5f)) continue;
+                    if (lvd::rail_reach(twin) == 0.0f) continue;
+                    if (!(vec3_distance(lvd::path_row(path_first(rail)), lvd::path_row(path_last(twin))) < 0.5f)) continue;
                     ++pairs;
                     sw(slot + 4, twin);
-                    swc1(slot + 0x24, lwc1(twin + 0xc));
+                    swc1(slot + 0x24, lvd::rail_reach(twin));
                     lvd::set_rail_reach_word(twin, 0);
                     lvd::set_rail_reach_word(rail, 0);
                     break;
@@ -99,10 +99,10 @@ void vf_class582_update_l18(uint32_t m) {
             const uint32_t slot = pv + k * 8;
             if (lw(HERO + 0x208c) == 0xf) {
                 const uint32_t on = lwu(HERO + 0x560);
-                if (on == lwu(lwu(slot) + 0x10) || on == lwu(lwu(slot + 4) + 0x10)) continue;
+                if (on == lvd::rail_spine(lwu(slot)) || on == lvd::rail_spine(lwu(slot + 4))) continue;
             }
-            const float to_first = vec2_distance(V(HERO + 0x80), V(path_first(lwu(slot))));
-            const float to_twin = vec2_distance(V(HERO + 0x80), V(path_first(lwu(slot + 4))));
+            const float to_first = vec2_distance(V(HERO + 0x80), lvd::path_row(path_first(lwu(slot))));
+            const float to_twin = vec2_distance(V(HERO + 0x80), lvd::path_row(path_first(lwu(slot + 4))));
             if (to_first < to_twin) {
                 lvd::set_rail_reach(lwu(slot), lwc1(slot + 0x20));
                 lvd::set_rail_reach_word(lwu(slot + 4), 0);

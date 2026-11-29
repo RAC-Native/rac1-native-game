@@ -1,5 +1,7 @@
 // Hoverboard race controller (states 0x6b..0x6f, Zoomerator item 0x24, Rilgar L5 & Kalebo III L16)
 // and Kalebo III's slide/board state 0x3e.
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/hero_hoverboard.h>
 
 #include <game/collision/collision.h>
@@ -25,6 +27,8 @@ inline uint32_t hb_addr() {
     return on_rilgar() ? L5_ADDR(A) : L16_ADDR(A);
 }
 #define HB_ADDR(a) hb_addr<(a)>()
+// the level whose race the board runs (its own tables: lvd::of_level)
+inline int board_level() { return on_rilgar() ? 5 : 16; }
 
 inline int32_t tick_i16(uint32_t addr) {
     int16_t v = lh(addr);
@@ -66,18 +70,18 @@ void board_respawn_point(uint32_t pos_out, uint32_t rot_out) {
     }
     if (level_mod_board_back(pos_out, rot_out)) return;  // enhancement: the board outside a race
     const uint32_t pv = lwu(bm + 0x78);
-    const uint32_t path = lwu(HB_ADDR(0x001b0930u) + (lwu(pv + 0x24) << 2));
+    const uint32_t path = lvd::of_level(board_level()).path(lw(pv + 0x24));
     int32_t best = 0;
     float best_d = u2f(0x4b18967fu);
-    int32_t cnt = lw(path);
+    int32_t cnt = lvd::path_n(path);
     if (cnt > 0) {
         for (int32_t i = 0; i < cnt; i += 2) {
             const uint32_t p = path + static_cast<uint32_t>(i) * 0x10;
-            const float to_pt = atan2_f(lwc1(p + 0x10) - lwc1(P + 0x80), lwc1(p + 0x14) - lwc1(P + 0x84));
-            const int32_t n = lw(path);
+            const float to_pt = atan2_f(lvd::path_f32(p + 0x10) - lwc1(P + 0x80), lvd::path_f32(p + 0x14) - lwc1(P + 0x84));
+            const int32_t n = lvd::path_n(path);
             const int32_t next_i = ee_rem(i + n + 2, n);
             const uint32_t pn = path + static_cast<uint32_t>(next_i) * 0x10;
-            const float seg_dir = atan2_f(lwc1(pn + 0x10) - lwc1(p + 0x10), lwc1(pn + 0x14) - lwc1(p + 0x14));
+            const float seg_dir = atan2_f(lvd::path_f32(pn + 0x10) - lvd::path_f32(p + 0x10), lvd::path_f32(pn + 0x14) - lvd::path_f32(p + 0x14));
             if (u2f(0x3fc90fdbu) < angle_dist(to_pt, seg_dir)) {
                 if (lw(0x0015ed84u) == 0x10) {
                     const uint32_t alt = lwu(P + 0x8b4);
@@ -85,29 +89,29 @@ void board_respawn_point(uint32_t pos_out, uint32_t rot_out) {
                         const float z0 = lwc1(alt + static_cast<uint32_t>(lh(P + 0x8c8) << 4) + 0x18);
                         const float z1 = lwc1(alt + static_cast<uint32_t>(lh(P + 0x898) << 4) + 0x18);
                         const float zref = z0 < z1 ? z1 : z0;
-                        if (4.0f < abs_f(zref - lwc1(p + 0x18))) {
-                            cnt = lw(path);
+                        if (4.0f < abs_f(zref - lvd::path_f32(p + 0x18))) {
+                            cnt = lvd::path_n(path);
                             continue;
                         }
                     }
                 }
-                const float d = vec2_distance(V(P + 0x80), V(p + 0x10));
+                const float d = vec2_distance(V(P + 0x80), lvd::path_row(p + 0x10));
                 if (d < best_d) {
                     best_d = d;
                     best = i;
                 }
             }
-            cnt = lw(path);
+            cnt = lvd::path_n(path);
         }
     }
     const uint32_t p0 = path + static_cast<uint32_t>(best) * 0x10;
-    V(pos_out) = V(p0 + 0x10);
+    V(pos_out) = lvd::path_row(p0 + 0x10);
     Vec4 probe = V(pos_out);
     probe.z = probe.z + 2.0f;
     swc1(pos_out + 0x8, floor_probe_v(0.5f, probe, 0));
     vec_clear(V(rot_out));
     const uint32_t p1 = path + static_cast<uint32_t>(best + 1) * 0x10;
-    swc1(rot_out + 0x8, atan2_f(lwc1(p1 + 0x10) - lwc1(p0 + 0x10), lwc1(p1 + 0x14) - lwc1(p0 + 0x14)));
+    swc1(rot_out + 0x8, atan2_f(lvd::path_f32(p1 + 0x10) - lvd::path_f32(p0 + 0x10), lvd::path_f32(p1 + 0x14) - lvd::path_f32(p0 + 0x14)));
 }
 
 void board_place_at_respawn() {
@@ -153,7 +157,7 @@ void board_race_progress() {
     const uint32_t pv = lwu(bm + 0x78);
     const int32_t track_idx = lw(pv + 0x20);
     if (track_idx == -1) return;
-    const uint32_t path = lwu(HB_ADDR(0x001b0930u) + (static_cast<uint32_t>(track_idx) << 2));
+    const uint32_t path = lvd::of_level(board_level()).path(track_idx);
     const uint32_t planet0 = level_mod_board_planet(lwu(0x0015ed84u));
     sw(P + 0x8b4, path);
     if (planet0 == 0x10u) {
@@ -171,13 +175,13 @@ void board_race_progress() {
         }
     }
 
-    const int32_t path_len = lw(path);
+    const int32_t path_len = lvd::path_n(path);
     const int32_t cur_wp = lh(P + 0x898);
     const int32_t next_wp = ee_rem(cur_wp + path_len + 1, path_len);
     const uint32_t p_cur = path + static_cast<uint32_t>(cur_wp) * 0x10;
     const uint32_t p_next = path + static_cast<uint32_t>(next_wp) * 0x10;
-    const float wp_dir = atan2_f(lwc1(p_next + 0x10) - lwc1(p_cur + 0x10), lwc1(p_next + 0x14) - lwc1(p_cur + 0x14));
-    const float hero_dir = atan2_f(lwc1(P + 0x80) - lwc1(p_cur + 0x10), lwc1(P + 0x84) - lwc1(p_cur + 0x14));
+    const float wp_dir = atan2_f(lvd::path_f32(p_next + 0x10) - lvd::path_f32(p_cur + 0x10), lvd::path_f32(p_next + 0x14) - lvd::path_f32(p_cur + 0x14));
+    const float hero_dir = atan2_f(lwc1(P + 0x80) - lvd::path_f32(p_cur + 0x10), lwc1(P + 0x84) - lvd::path_f32(p_cur + 0x14));
     if (angle_dist(wp_dir, hero_dir) < u2f(0x3fc90fdbu)) {
         sh(P + 0x898, static_cast<uint32_t>(next_wp));
         if (next_wp == 0) sh(P + 0x89a, lhu(P + 0x89a) + 1u);
@@ -186,7 +190,7 @@ void board_race_progress() {
     int32_t low_z = 0;
     if (level_mod_board_planet(lwu(0x0015ed84u)) == 0x10u) {
         const uint32_t pw = path + static_cast<uint32_t>(lh(P + 0x898)) * 0x10;
-        if (lwc1(P + 0x88) < lwc1(pw + 0x18) - 2.0f) {
+        if (lwc1(P + 0x88) < lvd::path_f32(pw + 0x18) - 2.0f) {
             low_z = 1;
             if (static_cast<int32_t>(lbu(P + 0x8ae)) < frame_scale_i(0x46)) {
                 sb(P + 0x8ae, static_cast<uint32_t>(frame_scale_i(0x46)));
@@ -194,12 +198,12 @@ void board_race_progress() {
         }
     }
 
-    const int32_t path_len2 = lw(path);
+    const int32_t path_len2 = lvd::path_n(path);
     const int32_t ref_wp = lh(P + 0x8c8);
     const int32_t ref_next = ee_rem(ref_wp + path_len2 + 1, path_len2);
     const uint32_t pr0 = path + static_cast<uint32_t>(ref_wp) * 0x10;
     const uint32_t pr1 = path + static_cast<uint32_t>(ref_next) * 0x10;
-    const float ref_dir = atan2_f(lwc1(pr1 + 0x10) - lwc1(pr0 + 0x10), lwc1(pr1 + 0x14) - lwc1(pr0 + 0x14));
+    const float ref_dir = atan2_f(lvd::path_f32(pr1 + 0x10) - lvd::path_f32(pr0 + 0x10), lvd::path_f32(pr1 + 0x14) - lvd::path_f32(pr0 + 0x14));
     bool wrong_way = low_z != 0;
     if (!wrong_way) {
         if (u2f(0x3fc90fdbu) < angle_dist(lwc1(P + 0x98), ref_dir) && lbu(P + 0x88d) == 0) {
@@ -239,16 +243,16 @@ void board_race_progress() {
         for (int32_t i = 0; i < lw(pv + 0x40); ++i) {
             const uint32_t wp_addr = P + 0x7b0 + static_cast<uint32_t>(i) * 2u;
             const uint32_t lap_addr = P + 0x7a0 + static_cast<uint32_t>(i) * 2u;
-            const int32_t n = lw(path);
+            const int32_t n = lvd::path_n(path);
             const int32_t rw = lh(wp_addr);
             const int32_t rn = ee_rem(rw + n + 1, n);
             const uint32_t r0 = path + static_cast<uint32_t>(rw) * 0x10;
             const uint32_t r1 = path + static_cast<uint32_t>(rn) * 0x10;
-            const float rdir = atan2_f(lwc1(r1 + 0x10) - lwc1(r0 + 0x10), lwc1(r1 + 0x14) - lwc1(r0 + 0x14));
+            const float rdir = atan2_f(lvd::path_f32(r1 + 0x10) - lvd::path_f32(r0 + 0x10), lvd::path_f32(r1 + 0x14) - lvd::path_f32(r0 + 0x14));
             const uint32_t moby_list = lwu(HB_ADDR(0x0015ffd8u));
             const uint32_t rm = moby_list + (lwu(pv + 0x2c + static_cast<uint32_t>(i) * 4u) << 8);
             const Vec4 rpos = V(rm + 0x10);
-            const float mdir = atan2_f(rpos.x - lwc1(r0 + 0x10), rpos.y - lwc1(r0 + 0x14));
+            const float mdir = atan2_f(rpos.x - lvd::path_f32(r0 + 0x10), rpos.y - lvd::path_f32(r0 + 0x14));
             if (angle_dist(rdir, mdir) < u2f(0x3fc90fdbu)) {
                 sh(wp_addr, static_cast<uint32_t>(rn));
                 if (rn == 0) sh(lap_addr, lhu(lap_addr) + 1u);
@@ -645,10 +649,10 @@ int32_t board_crash_and_land_check() {
             sh(P + 0x8c8, static_cast<uint32_t>(idx));
             if (raw_pl == 5u) {
                 const uint32_t path = lwu(P + 0x8b4);
-                const float z_prev = lwc1(path + (static_cast<uint32_t>(prev) << 4) + 0x18);
-                const float z_idx = lwc1(path + (static_cast<uint32_t>(idx) << 4) + 0x18);
+                const float z_prev = lvd::path_f32(path + (static_cast<uint32_t>(prev) << 4) + 0x18);
+                const float z_idx = lvd::path_f32(path + (static_cast<uint32_t>(idx) << 4) + 0x18);
                 const float z_lo = z_idx < z_prev ? z_idx : z_prev;
-                const float xy_d = vec2_distance(V(P + 0x80), V(path + (static_cast<uint32_t>(idx) << 4) + 0x10));
+                const float xy_d = vec2_distance(V(P + 0x80), lvd::path_row(path + (static_cast<uint32_t>(idx) << 4) + 0x10));
                 if (0.5f < z_lo - lwc1(P + 0x88) && 4.0f < xy_d) {
                     hero_set_state(0x6d, 1);
                     return 1;

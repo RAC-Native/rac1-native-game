@@ -5,6 +5,7 @@
 #include <game/enhance/setpieces.h>
 #include <game/ovl/hero_l1.h>
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l3.h>
@@ -1574,14 +1575,14 @@ int32_t find_rail_v(const Vec4& pos, uint32_t* path_out, Vec4& point, int32_t* i
     const Vec4 p = pos;
     for (int32_t i = 0; i < lvd::rail_count(); ++i) {
         const uint32_t e = lvd::rail(i);
-        if (skip != 0 && static_cast<uint32_t>(lw(e + 0x10)) == skip) continue;
-        if (only != 0 && static_cast<uint32_t>(lw(e + 0x10)) != only) continue;
-        if (lw(lw(e + 0x10)) == 0) continue;
-        if (lwc1(e + 0xc) < vec3_distance(V(e), p)) continue;
+        if (skip != 0 && lvd::rail_spine(e) == skip) continue;
+        if (only != 0 && lvd::rail_spine(e) != only) continue;
+        if (lvd::path_n(lvd::rail_spine(e)) == 0) continue;
+        if (lvd::rail_reach(e) < vec3_distance(lvd::rail_centre(e), p)) continue;
         int32_t k = 0;
         float d = 0.0f;
         const uint32_t e2 = lvd::rail(i);
-        if (path_closest_point_v(lw(e2 + 0x10), p, point, &k, &d, lw(e2 + 0x14), 12.0f, 10.0f, 0.0f) == 0) continue;
+        if (path_closest_point_v(lvd::rail_spine(e2), p, point, &k, &d, lvd::rail_loop(e2), 12.0f, 10.0f, 0.0f) == 0) continue;
         float rxy = u2f(0x3f666666u);
         float rz = 1.5f;
         if (static_cast<uint32_t>(lw(g::PLAYER + 0x208c)) < 2u) rxy = u2f(0x3e99999au);
@@ -1594,10 +1595,10 @@ int32_t find_rail_v(const Vec4& pos, uint32_t* path_out, Vec4& point, int32_t* i
         if (!(dxy < rxy)) continue;
         if (!(dz < rz)) continue;
         const uint32_t e3 = lvd::rail(i);
-        *path_out = static_cast<uint32_t>(lw(e3 + 0x10));
+        *path_out = lvd::rail_spine(e3);
         *idx = k;
         *dist = d;
-        *loop_out = lw(lvd::rail(i) + 0x14);
+        *loop_out = lvd::rail_loop(lvd::rail(i));
         return 1;
     }
     return 0;
@@ -1611,21 +1612,21 @@ int32_t find_rail_l3_v(const Vec4& pos, uint32_t* path_out, Vec4& point, int32_t
     const Vec4 p = pos;
     for (int32_t i = 0; i < lvd::rail_count(); ++i) {
         const uint32_t e = lvd::rail(i);
-        if (skip != 0 && static_cast<uint32_t>(lw(e + 0x10)) == skip) continue;
-        if (only != 0 && static_cast<uint32_t>(lw(e + 0x10)) != only) continue;
-        if (lw(lw(e + 0x10)) == 0) continue;
-        if (lwc1(e + 0xc) < vec3_distance(V(e), p)) continue;
+        if (skip != 0 && lvd::rail_spine(e) == skip) continue;
+        if (only != 0 && lvd::rail_spine(e) != only) continue;
+        if (lvd::path_n(lvd::rail_spine(e)) == 0) continue;
+        if (lvd::rail_reach(e) < vec3_distance(lvd::rail_centre(e), p)) continue;
         int32_t k = 0;
         float d = 0.0f;
         const uint32_t e2 = lvd::rail(i);
-        if (path_closest_point_v(lw(e2 + 0x10), p, point, &k, &d, lw(e2 + 0x14), 12.0f, 10.0f, 0.0f) == 0) continue;
+        if (path_closest_point_v(lvd::rail_spine(e2), p, point, &k, &d, lvd::rail_loop(e2), 12.0f, 10.0f, 0.0f) == 0) continue;
         if (!(vec2_distance(p, point) < u2f(0x3fd9999au))) continue;
         if (!(abs_f(p.z - point.z) < 1.5f)) continue;
         const uint32_t e3 = lvd::rail(i);
-        *path_out = static_cast<uint32_t>(lw(e3 + 0x10));
+        *path_out = lvd::rail_spine(e3);
         *idx = k;
         *dist = d;
-        *loop_out = lw(lvd::rail(i) + 0x14);
+        *loop_out = lvd::rail_loop(lvd::rail(i));
         return 1;
     }
     return 0;

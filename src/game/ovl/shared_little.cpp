@@ -28,7 +28,7 @@ int32_t carry_hook(uint32_t which, uint32_t m, uint32_t a1, uint32_t a2, float f
 }
 
 // the camera entry `i`'s record
-uint32_t cam_entry_record(int32_t i) { return lvd::camera_data(i); }
+uint32_t cam_entry_record(int32_t i) { return lvd::camera_data_of(lvd::camera(i)); }
 
 // class `cls`'s animation set `set`
 uint32_t anim_set(uint32_t cls, uint32_t set) { return lwu(lwu(OV(0x00197300) + (cls << 2)) + (set << 2) + 0x48); }

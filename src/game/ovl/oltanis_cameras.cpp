@@ -56,8 +56,8 @@ struct Frame {  // an EE stack frame of the original's size (its locals' offsets
 };
 
 uint32_t level_moby(int32_t index) { return lwu(L14_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(index) << 8); }
-uint32_t cam_data(uint32_t cam) { return lvd::camera_data(lh(cam + 0x84)); }
-uint32_t rail_path(int32_t rail) { return lwu(lvd::rail(rail) + 0x10); }
+uint32_t cam_data(uint32_t cam) { return lvd::camera_data_of(lvd::camera(lh(cam + 0x84))); }
+uint32_t rail_path(int32_t rail) { return lvd::rail_spine(lvd::rail(rail)); }
 uint32_t keyframe(int32_t i) { return L14_ADDR(0x001f6488) + static_cast<uint32_t>(i) * 0x30; }
 
 // the field of view from its half angle (the projection's tan of it)
@@ -118,7 +118,7 @@ void group_to_rail(uint32_t m) {
             sw(seg, static_cast<uint32_t>(idx));
             swc1(dist, d);
             const uint32_t p = rail + (lwu(seg) << 4);
-            vec3_sub(V(along), V(p + 0x40), V(p + 0x10));
+            vec3_sub(V(along), lvd::path_row(p + 0x40), lvd::path_row(p + 0x10));
             swc1(rot, 0.0f);
             swc1(rot + 4, 0.0f);
             swc1(rot + 8, angle_add(atan2_f(lwc1(along), lwc1(along + 4)), u2f(0xbfc90fdbu)));  // (- pi / 2)
@@ -338,12 +338,12 @@ void olt_cam_type21_init_l14(uint32_t cam) {
         const uint32_t table = L14_ADDR(0x001f6c80) + r * 0xfa0;
         float run = 0.0f;
         int32_t i = 0;
-        if (lw(path) - 1 > 0) {
+        if (lvd::path_n(path) - 1 > 0) {
             for (;;) {
                 swc1(table + static_cast<uint32_t>(i) * 4, run);
                 ++i;
-                const bool more = i < lw(path) - 1;
-                run = fpu_add(run, lwc1(path + static_cast<uint32_t>(i - 1) * 0x10 + 0x1c));
+                const bool more = i < lvd::path_n(path) - 1;
+                run = fpu_add(run, lvd::path_f32(path + static_cast<uint32_t>(i - 1) * 0x10 + 0x1c));
                 if (!more) break;
             }
         }

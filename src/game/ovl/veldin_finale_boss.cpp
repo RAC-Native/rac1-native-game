@@ -742,7 +742,7 @@ void state_charge(uint32_t m, uint32_t pv) {
     }
     if (lw(HERO_MODE) == 0xf) {
         const uint32_t path = lwu(HERO + 0x560);
-        if (vec2_distance(V(HERO + 0x80), V(path + (lwu(path) << 4))) < 3.0f) stop = true;
+        if (vec2_distance(V(HERO + 0x80), lvd::path_row(path + (lvd::path_u32(path) << 4))) < 3.0f) stop = true;
     }
     if (lw(HERO + 0x2084) == 0x16 && vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 12.0f) stop = true;
     if (fpu_add(lwc1(L18_ADDR(0x00162378)), 5.8f) < vec2_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x258))))) stop = true;

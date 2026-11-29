@@ -9,6 +9,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
+#include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <host/level_slots.h>
 #include <runtime/kernel/ee_memory.h>
@@ -157,7 +158,7 @@ int hero_rail_now() {
     const uint32_t path = lwu(P + 0x560);
     for (size_t i = 0; i < g_sp.rails.size(); ++i) {
         const uint32_t e = rail_entry(g_sp.rails[i]);
-        if (e != 0 && lwu(e + 0x10) == path) return static_cast<int>(i + 1);
+        if (e != 0 && lvd::rail_spine(e) == path) return static_cast<int>(i + 1);
     }
     return 0;
 }

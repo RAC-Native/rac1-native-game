@@ -151,7 +151,7 @@ void vf_robot_frame_l18(uint32_t m) {
     if (lw(pv + 0x1c4) == 2) {
         if (lw(HERO + 0x208c) == 0xf) {
             const uint32_t rec = lwu(HERO + 0x560);
-            lq_sq(target, rec + (lwu(rec) << 4));
+            lvd::path_copy_row(target, rec + (lvd::path_u32(rec) << 4));
         } else {
             lq_sq(target, HERO + 0x80);
         }

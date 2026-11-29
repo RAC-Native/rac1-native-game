@@ -1,6 +1,7 @@
 // Ported overlay code: the per-frame update of the hero's current state (0x217970).
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
+#include <game/level/level_read.h>
 #include <cstring>
 
 #include <game/ovl/ovl_reloc.h>
@@ -1969,7 +1970,7 @@ void grind_rail_update() {
     {  // heading along the rail
         const uint32_t path = lwu(P + 0x560);
         const int32_t next = step_index(path, lw(P + 0x564), lw(P + 0x578), lw(P + 0x584));
-        vec3_sub(sp20, V(path + 0x10 + static_cast<uint32_t>(next) * 16u), sp0);
+        vec3_sub(sp20, lvd::path_row(path + 0x10 + static_cast<uint32_t>(next) * 16u), sp0);
         if (vec3_length(sp20) < u2f(0x3a83126fu)) {
             if (lw(P + 0x564) == next) {
                 sw(P + 0x570, static_cast<uint32_t>(frame_scale_i(1)));

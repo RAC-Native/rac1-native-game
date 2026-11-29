@@ -86,7 +86,7 @@ void map_waypoints_to_path(uint32_t wp, uint32_t target, int32_t& seg_idx, float
 // (the rail table's entry data +0x24): each waypoint's segment and the lengths between them.
 // orig: L1:0x00314e98 L5:0x00325340 L8:0x00311890 L16:0x002efe48 L17:0x002fc2c8
 void cam_type3_reset(uint32_t cam) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const uint32_t w1 = lwu(cam + 0x70u) + 0x80u;
     swc1(w1 + 0x4cu, lw(data + 0x30u) == 3 ? 0.5f : 1.5f);
     sw(w1 + 0x40u, 0);
@@ -136,7 +136,7 @@ void cam_type3_reset(uint32_t cam) {
         const uint32_t wp0 = path_at(lw(data + 0x28u));
         const uint32_t cam_path = path_at(lw(data + 0x20u));
         const uint32_t rail_entry = lvd::rail(lw(data + 0x24u));
-        const uint32_t rail_path = lwu(rail_entry + 0x10u);
+        const uint32_t rail_path = lvd::rail_spine(rail_entry);
         const uint32_t wp1 = path_at(lw(data + 0x2cu));
         sh(data + 0x34u, 1u);
         int32_t seg = 0;
@@ -153,7 +153,7 @@ void cam_type3_reset(uint32_t cam) {
 // orig: L1:0x00315de0 L5:0x00326288 L8:0x003127d8 L16:0x002f0d90 L17:0x002fd210
 void cam_type3_init(uint32_t cam) {
     const uint32_t prev = lwu(OV(0x00166e04u));
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     lq_sq(cam + 0x30u, prev + 0x30u);
     lq_sq(cam + 0x00u, prev + 0x00u);
     lq_sq(cam + 0x10u, prev + 0x10u);
@@ -207,7 +207,7 @@ void cam_type3_init(uint32_t cam) {
 // orig: L1:0x00315358 L5:0x00325800 L8:0x00311d50 L16:0x002f0308 L17:0x002fc788
 void cam_type3_update(uint32_t cam) {
     const uint32_t w = lwu(cam + 0x70u);
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const int32_t mode = lw(data + 0x30u);
     const int32_t path_idx = lw(data + 0x20u);
     float k_aim = u2f(0x3c23d70au);
@@ -240,7 +240,7 @@ void cam_type3_update(uint32_t cam) {
 
         const uint32_t rail_path = lwu(RAIL_PATH);
         const uint32_t cam_path = lvd::path(path_idx);
-        const float frac = fpu_div(sp7c, lwc1(rail_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu));
+        const float frac = fpu_div(sp7c, lvd::path_f32(rail_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu));
         const float cam_len = fpu_mul(lvd::path_f32(cam_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu), frac);
 
         Vec4 seg_dir{}, seg_off{}, target{};
@@ -258,7 +258,7 @@ void cam_type3_update(uint32_t cam) {
         const uint32_t cam_path = path_at(path_idx);
         const uint32_t wp1 = path_at(lw(data + 0x2cu));
         const uint32_t wp0 = path_at(lw(data + 0x28u));
-        const uint32_t rail_path = lwu(lvd::rail(lw(data + 0x24u)) + 0x10u);
+        const uint32_t rail_path = lvd::rail_spine(lvd::rail(lw(data + 0x24u)));
 
         int32_t span = 0;
         int32_t prev = lvd::path_n(wp1) - 1;
@@ -285,11 +285,11 @@ void cam_type3_update(uint32_t cam) {
 
         const int32_t start_seg = float_to_int(lvd::path_f32(wp1 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x1cu));
         int32_t seg_diff = lw(RAIL_SEG) - start_seg;
-        if (seg_diff < 0) seg_diff += lw(rail_path);
+        if (seg_diff < 0) seg_diff += lvd::path_n(rail_path);
         float dist_along = 0.0f;
         for (int32_t k = 0; k < seg_diff; ++k) {
-            const int32_t r = ee_rem(start_seg + k, lw(rail_path));
-            dist_along = fpu_add(dist_along, lwc1(rail_path + static_cast<uint32_t>(r) * 0x10u + 0x1cu));
+            const int32_t r = ee_rem(start_seg + k, lvd::path_n(rail_path));
+            dist_along = fpu_add(dist_along, lvd::path_f32(rail_path + static_cast<uint32_t>(r) * 0x10u + 0x1cu));
         }
         dist_along = fpu_add(dist_along, lwc1(RAIL_OFF));
 
@@ -374,11 +374,11 @@ void cam_type3_update(uint32_t cam) {
 // The camera handed back (+0x7e: 5 for kind 3, else 3) unless the hero still asks for it and rides its rail forward.
 // orig: L1:0x00316030 L5:0x003264d8 L8:0x00312a28 L16:0x002f0fe0 L17:0x002fd460
 void cam_type3_exit(uint32_t cam) {
-    const uint32_t data = lwu(entry_of(cam) + 0x1cu);
+    const uint32_t data = lvd::camera_data_of(entry_of(cam));
     if (lw(HERO_CAM_REQ) == lh(cam + 0x86u)) {
         const int32_t k = lw(data + 0x24u);
         if (k < 0) return;
-        const uint32_t rail = lwu(lvd::rail(k) + 0x10u);
+        const uint32_t rail = lvd::rail_spine(lvd::rail(k));
         if (lwu(RAIL_PATH) == rail && lw(RAIL_REV) == 0) return;
     }
     sh(cam + 0x7eu, lw(data + 0x30u) == 3 ? 5u : 3u);

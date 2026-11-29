@@ -29,7 +29,7 @@ namespace {
 constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position
 constexpr uint32_t WORLD_UP = 0x0013f5e0;  // (a vector of the hero's block: its negation is the camera's up)
 
-uint32_t cam_data(uint32_t cam) { return lvd::camera_data(lh(cam + 0x84)); }
+uint32_t cam_data(uint32_t cam) { return lvd::camera_data_of(lvd::camera(lh(cam + 0x84))); }
 uint32_t level_path(int32_t idx) { return lvd::path(idx); }
 
 // the field of view from its angle in degrees (the projection's tan of the half angle)

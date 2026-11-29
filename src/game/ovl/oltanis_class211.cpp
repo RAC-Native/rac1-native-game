@@ -35,10 +35,10 @@ constexpr uint32_t HERO = 0x0013f350u;
 constexpr float kMaxTurn = 1.2217304706573486f;  // 70 degrees (0x3f9c61aa)
 
 // the path of the drone's rail (pvar +0x60: a grind rail; its record's +0x10)
-uint32_t rail_path(uint32_t pv) { return lwu(lvd::rail(lw(pv + 0x60)) + 0x10); }
+uint32_t rail_path(uint32_t pv) { return lvd::rail_spine(lvd::rail(lw(pv + 0x60))); }
 
 // a segment's length: the w lane of its first point
-float segment_length(uint32_t path, int32_t k) { return lwc1(path + 0x1cu + (static_cast<uint32_t>(k) << 4)); }
+float segment_length(uint32_t path, int32_t k) { return lvd::path_f32(path + 0x1cu + (static_cast<uint32_t>(k) << 4)); }
 
 float clamp_turn(float a) {
     if (kMaxTurn < a) return kMaxTurn;
@@ -80,7 +80,7 @@ bool class211_rise_step(uint32_t m) {
     const uint32_t rail = rail_path(pv);
     const bool done = 0 < timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x6c)));
     const float t = fpu_mul(int_to_float(lw(pv + 0x6c)), lwc1(pv + 0x70));
-    vec3_lerp(V(m + 0x10), V(rail + 0x10), lvd::path_row(lvd::path(lw(pv + 0x84)) + 0x10), t);
+    vec3_lerp(V(m + 0x10), lvd::path_row(rail + 0x10), lvd::path_row(lvd::path(lw(pv + 0x84)) + 0x10), t);
     return done;
 }
 
@@ -141,7 +141,7 @@ void class211_chase(uint32_t m) {
     {  // facing along the rail, five points on
         const uint32_t p0 = rail + (static_cast<uint32_t>(lw(pv + 0x64)) << 4);
         const uint32_t p5 = rail + (static_cast<uint32_t>(lw(pv + 0x64) + 5) << 4);
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(p5 + 0x10), lwc1(p0 + 0x10)), fpu_sub(lwc1(p5 + 0x14), lwc1(p0 + 0x14))));
+        swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(p5 + 0x10), lvd::path_f32(p0 + 0x10)), fpu_sub(lvd::path_f32(p5 + 0x14), lvd::path_f32(p0 + 0x14))));
     }
     if (lbu(m + 0xbc) == 5 && timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x1c8))) != 0) sb(m + 0xbc, 1);
 
@@ -348,7 +348,7 @@ void olt_class211_update_l14(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x002d5f94) the set-up: a rail with points, a climb path of 3 points, an end box; else retired
         const int32_t rail = lw(pv + 0x60);
-        if (rail == -1 || lw(lwu(lvd::rail(rail) + 0x10)) == 0 || lw(pv + 0x88) == -1 || lvd::path_n(lvd::path(lw(pv + 0x88))) != 3 ||
+        if (rail == -1 || lvd::path_n(lvd::rail_spine(lvd::rail(rail))) == 0 || lw(pv + 0x88) == -1 || lvd::path_n(lvd::path(lw(pv + 0x88))) != 3 ||
             lw(pv + 0x1cc) == -1) {
             moby_retire(m);
             return;

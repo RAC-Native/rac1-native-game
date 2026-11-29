@@ -1,5 +1,7 @@
 // Ported overlay code: Aridia's Elevator shaft glow draw callback (class 651, L2:0x2dc2c8) and Vendor Orb
 // update (class 1143, L2:0x2ebcb8).
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/aridia_fx.h>
 
 #include <game/math/vecmath.h>
@@ -17,13 +19,13 @@ void ari_elevator_draw_l2(uint32_t m) {
     const uint32_t d = ee_stack_alloc(0xd0);
     const uint32_t mat = d + 0x90u;
 
-    const uint32_t boxes = lwu(L2_ADDR(0x001600fcu));
+    const uint32_t boxes = lvd::of_level(2).box_list(lvd::CYLINDERS);
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t box = boxes + (lwu(pv + 0xa0) << 7);
     const float z_off = lwc1(pv + 0xb8);
     const float height_ang = lwc1(pv + 0xb0);
-    const float half_h = lwc1(box + 0x28);
-    const float center_z = lwc1(box + 0x38);
+    const float half_h = lvd::shape_f32(box + 0x28);
+    const float center_z = lvd::shape_f32(box + 0x38);
     const float z_top = fpu_add(fpu_add(center_z, half_h), z_off);
     const float z_bot = fpu_add(fpu_sub(center_z, half_h), z_off);
 

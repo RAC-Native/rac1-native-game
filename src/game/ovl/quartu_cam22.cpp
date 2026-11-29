@@ -31,7 +31,7 @@ using namespace quartu;
 namespace {
 constexpr float DEG = 0.01745329238474369f;  // 0x3c8efa35: one degree in radians
 uint32_t current_camera() { return lwu(L15_ADDR(0x00167400u)); }
-uint32_t data_of(uint32_t cam) { return lvd::camera_data(lh(cam + 0x84)); }
+uint32_t data_of(uint32_t cam) { return lvd::camera_data_of(lvd::camera(lh(cam + 0x84))); }
 }  // namespace
 
 // orig: L15:0x002f85a8

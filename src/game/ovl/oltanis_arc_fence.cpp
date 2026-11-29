@@ -5,6 +5,7 @@
 // strings of points (+0x00: 10 points, +0xa0: 20 points, phases +0x1e0 .. +0x1e8, spacing +0x1f0) and queues their draw
 // (L14:0x2df458, still generated). Away from it the sound stops.
 #include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/oltanis_mobys.h>
@@ -125,8 +126,8 @@ void class386_sound_stop(uint32_t m, uint32_t pv) {
 bool hero_grinds_rail_of(uint32_t pv) {
     if (lw(HERO + 0x208c) != 0xf) return false;
     const uint32_t on = lwu(HERO + 0x560);
-    return on == lwu(lvd::rail(lw(pv + 0x1f4)) + 0x10) || on == lwu(lvd::rail(lw(pv + 0x1f8)) + 0x10) ||
-           on == lwu(lvd::rail(lw(pv + 0x1fc)) + 0x10);
+    return on == lvd::rail_spine(lvd::rail(lw(pv + 0x1f4))) || on == lvd::rail_spine(lvd::rail(lw(pv + 0x1f8))) ||
+           on == lvd::rail_spine(lvd::rail(lw(pv + 0x1fc)));
 }
 
 }  // namespace
