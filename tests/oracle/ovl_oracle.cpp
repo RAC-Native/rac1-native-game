@@ -53,9 +53,11 @@ int main(int argc, char** argv) {
     rac1::advanced_prefs_load();
     rac1::coll_scene_set_check(true);  // the collision scene (RAC1_COLL_SCENE=native) compared with EE memory at every use
     rac1::ld_grids_set_check(true);  // the grids' copies (RAC1_LD_GRIDS=native) compared with EE memory at every lookup
-    // the level data's reads (stage 5, LD4): the harness reads EE (RAC1_LD_READ's default); the compared port runs in
+    // the level data's reads (stage 5): the harness (the level set-ups, the batches' own code) reads EE, as the cases store
+    // into the level data's EE words directly; the compared port runs in
     // ORACLE_LD_READ's mode (native by default, the records pulled from EE before each: oracle_env.cpp's check_fn), every native
     // read compared with the EE words
+    rac1::lvd::set_read_mode(rac1::lvd::ReadMode::EE);
     rac1::lvd::set_read_check(true);
     // the collision's results (stage 5) are the native state everywhere (collision_state.h): the case's EE words imported before
     // each compared port run, the state flushed to them after it (oracle_env.cpp's check_fn)

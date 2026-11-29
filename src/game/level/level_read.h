@@ -3,15 +3,17 @@
 // an EE address inside the record (a point, a field), as the consumers compute it today.
 //
 // RAC1_LD_READ picks what a read returns:
-//   ee      (the default) the EE word(s), read as the original reads them: the same width, the same address arithmetic
-//           (lw, lwu, lwc1, lhu, a 16-byte V() row, lq_sq's aligned copy) - one predictable branch, then the original's load;
-//   native  the native record (level_registry.h) found through the address index: the word at the same byte offset of the
-//           indexed record. An address the index does not hold (a stack copy, a pvar-held point, a section's table copy, a
-//           record of another kind, a word past a path's parsed points, a rail's +0x18 / +0x1c) is read from EE and counted,
-//           by accessor ("[ld-read] miss" lines at the game's end, the first few with their addresses).
+//   native  (the default) the native record (level_registry.h) found through the address index: the word at the same byte
+//           offset of the indexed record. An address the index does not hold (a stack copy, a pvar-held point, a section's
+//           table copy, a record of another kind, a word past a path's parsed points, a rail's +0x18 / +0x1c) is read from EE
+//           and counted, by accessor;
+//   ee      the EE word(s), read as the original reads them: the same width, the same address arithmetic (lw, lwu, lwc1,
+//           lhu, a 16-byte V() row, lq_sq's aligned copy) - one predictable branch, then the original's load.
 // RAC1_LD_READ_CHECK=1: every native read is compared with the EE word(s); "[ld-read] differs: <accessor> at <address>:
 // native ..., EE ..." (the first 50 printed, the others counted). The oracle turns it on (ovl_oracle.cpp) and picks the
 // ports' mode with ORACLE_LD_READ (docs/oracle.md).
+// The report at the game's end (read_report: the summary, the "[ld-read] miss" lines with the first few addresses, the
+// tables' lines) is printed when it is asked for: RAC1_LD_READ set (to either value) or the check mode on at any time.
 //
 // The handles stay EE addresses: what lvd::path(i), box(), camera(), rail() return does not change; with native they are taken
 // from the current registry's tables (level_registry.h: the same EE words, kept beside the swaps) instead of the EE table
@@ -88,7 +90,8 @@ ReadStats read_stats(ReadAcc acc);
 ReadStats read_stats_total();
 void read_stats_reset();
 // orig: (host) the game's end (orig_main.cpp; the oracle's end): the "[ld-read]" summary, the misses by accessor and the
-// differences' count, when the mode was native at any time
+// differences' count, when the mode was native at any time and the report is asked for (RAC1_LD_READ set, or the check mode
+// on at any time: RAC1_LD_READ_CHECK, set_read_check(true))
 void read_report();
 
 namespace read_detail {

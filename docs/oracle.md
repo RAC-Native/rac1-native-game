@@ -146,8 +146,9 @@ memory and the lookups (`zone_grid_cell`, `zones_from_camera`, `cam_volume_find`
 `RAC1_LD_GRIDS=ee` against `native`, and the copies' keys.
 
 The level data's typed read API (`src/game/level/level_read.h`: the reads of a path's, a shape's, a volume's, a level
-camera's and a rail's words, keyed by the record's EE address) reads EE memory (`RAC1_LD_READ=ee`, the game's default) or the
-indexed native records (`native`). In the oracle, each check's generator and original run with `ee` and the check mode off;
+camera's and a rail's words, keyed by the record's EE address) reads the indexed native records (`native`, the game's default) or EE
+memory (`RAC1_LD_READ=ee`). In the oracle, the harness itself (the level set-ups, the batches' own code) reads EE: the
+oracle's main sets `ee` for it. Each check's generator and original run with `ee` and the check mode off;
 right before the compared port run, `registry_pull_from_ee()` reads every live registry's records again from EE as the case
 left them (the generators store into the level data directly: no native record carries over from another case), then the
 port runs in `ORACLE_LD_READ`'s mode (`native` by default; `ee` runs it as before the API) with `RAC1_LD_READ_CHECK` on (set by

@@ -42,7 +42,7 @@ void lift_setup(uint32_t m, uint32_t pv, uint32_t path) {
     sb(m + 0xbc, first);
     const float at = first != 0 ? 0.0f : 1.0f;
     swc1(pv + 0xa4, at);
-    V(m + 0x10) = V(float_to_int(at) == 0 ? path + 0x10 : path + 0x10 + ((lwu(path) - 1) << 4));
+    V(m + 0x10) = lvd::path_row(float_to_int(at) == 0 ? path + 0x10 : path + 0x10 + ((static_cast<uint32_t>(lvd::path_n(path)) - 1) << 4));
     sh(pv + 0xba, 0);
     sw(pv + 0xa8, 0);
     sw(pv + 0xbc, 0);

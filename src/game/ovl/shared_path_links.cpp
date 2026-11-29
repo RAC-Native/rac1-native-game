@@ -21,7 +21,7 @@ void path_links_build(uint32_t walls, int32_t count, uint32_t path) {
         for (int32_t b = a + 1; b < lvd::path_n(p); ++b) {
             bool blocked = false;
             for (int32_t w = 0; w < count; ++w) {
-                if (path_crossed(lwu(walls + static_cast<uint32_t>(w) * 4), point(a), point(b)) != 0) {
+                if (path_crossed_v(lwu(walls + static_cast<uint32_t>(w) * 4), lvd::path_row(point(a)), lvd::path_row(point(b))) != 0) {
                     blocked = true;
                     break;
                 }

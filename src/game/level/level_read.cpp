@@ -25,14 +25,18 @@ namespace rac1::lvd {
 
 namespace {
 
+// native unless RAC1_LD_READ=ee
 ReadMode mode_from_env() {
     const char* e = std::getenv("RAC1_LD_READ");
-    return e != nullptr && std::strcmp(e, "native") == 0 ? ReadMode::NATIVE : ReadMode::EE;
+    return e != nullptr && std::strcmp(e, "ee") == 0 ? ReadMode::EE : ReadMode::NATIVE;
 }
 bool check_from_env() {
     const char* e = std::getenv("RAC1_LD_READ_CHECK");
     return e != nullptr && std::atoi(e) != 0;
 }
+// the report at the end is asked for by setting RAC1_LD_READ (any value) or by the check mode (RAC1_LD_READ_CHECK, or
+// set_read_check(true) at any time): a run with neither prints nothing of the read API
+bool report_from_env() { return std::getenv("RAC1_LD_READ") != nullptr || check_from_env(); }
 
 constexpr size_t N_ACC = static_cast<size_t>(ReadAcc::COUNT);
 constexpr size_t MISS_KEPT = 4;    // the first addresses kept per accessor
@@ -80,6 +84,7 @@ struct Counter {
 std::array<Counter, N_ACC> g_count;
 uint64_t g_differs_said = 0;
 bool g_native_seen = false;
+bool g_report_asked = report_from_env();
 const char* const kWhy[4] = {"no record", "another kind", "not held", "no table"};
 
 void miss(Counter& c, uint32_t a, uint8_t why, const void* from) {
@@ -127,7 +132,10 @@ void set_read_mode(ReadMode m) {
     g_ld_read = m;
     if (m == ReadMode::NATIVE) g_native_seen = true;
 }
-void set_read_check(bool on) { g_ld_read_check = on; }
+void set_read_check(bool on) {
+    g_ld_read_check = on;
+    if (on) g_report_asked = true;
+}
 
 const char* read_acc_name(ReadAcc acc) { return static_cast<size_t>(acc) < N_ACC ? kNames[static_cast<size_t>(acc)] : "?"; }
 
@@ -236,7 +244,7 @@ void read_stats_reset() {
 
 // orig: (host) see level_read.h
 void read_report() {
-    if (!g_native_seen) return;
+    if (!g_native_seen || !g_report_asked) return;
     const ReadStats t = read_stats_total();
     std::printf("[ld-read] mode %s, check %s: %llu native reads (words), %llu misses read from EE, %llu differing\n",
                 g_ld_read == ReadMode::NATIVE ? "native" : "ee", g_ld_read_check ? "on" : "off", static_cast<unsigned long long>(t.reads),

@@ -1,9 +1,9 @@
 // The level-data facade (stage 5, task L1): typed accessors over the engine's level-data objects - the paths, the volumes
 // and the three lists of 0x80-byte shapes, the level cameras, the grind rails, the moby groups, and the camera-volume and zone
-// grids. With RAC1_LD_READ=ee (the default) each accessor reads the same EE words the original code reads, through OV() (the
-// played level's own overlay, the region tables, a session's view), with the original's widths: what a reader gets is bit for
-// bit what it got from its own `lwu(OV(...))`. With RAC1_LD_READ=native the paths', volumes', shapes', cameras' and rails'
-// lookups and counts take the same words from the current native registry's tables (level_registry.h: the base's, inside
+// grids. With RAC1_LD_READ=ee each accessor reads the same EE words the original code reads, through OV() (the played
+// level's own overlay, the region tables, a session's view), with the original's widths: what a reader gets is bit for bit
+// what it got from its own `lwu(OV(...))`. With RAC1_LD_READ=native (the default) the paths', volumes', shapes', cameras' and
+// rails' lookups and counts take the same words from the current native registry's tables (level_registry.h: the base's, inside
 // ld_enter .. ld_leave the imported class's level's, while a world section is current the world's), and read the EE word only
 // for a word those tables do not hold (a miss, counted by accessor: level_read.h). The groups and the grids stay on EE here.
 //

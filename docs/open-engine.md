@@ -404,7 +404,7 @@ rails (0x15f70c / 0x15f710). In a session each context has its own copy, a **reg
   (`path_crossing`, `path_push_out_2d`, `path_crossed`, `point_in_box`): the engine reads the base's objects. Around the
   update of a moby of an imported class, the moby dispatch swaps the registry's objects into the engine's and back
   (`ld_enter` / `ld_leave`: about 300 words each way); what the engine wrote meanwhile goes back into the registry.
-  With `RAC1_LD_READ=native` the facade's lookups take the tables' words from the current registry, which follows
+  By default (`RAC1_LD_READ=native`; `ee` reads the EE words) the facade's lookups take the tables' words from the current registry, which follows
   `ld_enter` / `ld_leave` and `ld_engine_take` / `ld_engine_restore`.
 - **No index competition.** Each registry's indices are its own: what a mod or a profile adds is taken from the table's end
   down to the level's own count (`ld_path_reserve`), and given back when the moby it was for is gone.
