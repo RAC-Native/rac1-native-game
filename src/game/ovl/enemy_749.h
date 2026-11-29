@@ -33,6 +33,8 @@ uint32_t debris_7a_spawn(uint32_t pos, uint32_t vel, uint32_t life, uint32_t kee
 uint32_t fx_4a8_spawn_v(uint32_t v, const Vec4& pos, const Vec4& vel, uint32_t life, uint32_t r, uint32_t g, uint32_t b, uint32_t a, float scale);  // orig: 0x002df808
 uint32_t fx_4a8_spawn(uint32_t v, uint32_t pos, uint32_t vel, uint32_t life, uint32_t r, uint32_t g, uint32_t b, uint32_t a, float scale);  // orig: 0x002df808
 float e749_chase(uint32_t m, uint32_t target, float cur);                     // orig: 0x002d54c8
+// the same with the target by value (a path's point read through the level data's read API)
+float e749_chase_v(uint32_t m, const Vec4& target, float cur);  // orig: 0x002d54c8
 void e749_hit_update(uint32_t m);                                             // orig: 0x002d5160
 void class_hook_retire(uint32_t m);                                           // orig: 0x002db868
 void explosion_burst(uint32_t m);                                             // orig: 0x002dbf28

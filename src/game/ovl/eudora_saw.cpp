@@ -67,8 +67,10 @@ void saw_turn(uint32_t m, uint32_t pv, float heading) {
     yaw_turn_damped(m, pv + 0x130, heading, fpu_mul(dt_sq(), kThirdPi), fpu_mul(dt_sq(), kPi), fpu_mul(dt(), kPi));
 }
 
-// the heading from the saw to the point `p`
-float heading_to(uint32_t m, uint32_t p) { return atan2_f(fpu_sub(lwc1(p), lwc1(m + 0x10)), fpu_sub(lwc1(p + 4), lwc1(m + 0x14))); }
+// the heading from the saw to the point `p` (by value: a path's point read through the level data's read API)
+float heading_to_v(uint32_t m, const Vec4& p) { return atan2_f(fpu_sub(p.x, lwc1(m + 0x10)), fpu_sub(p.y, lwc1(m + 0x14))); }
+// the heading from the saw to the point at EE `p`
+float heading_to(uint32_t m, uint32_t p) { return heading_to_v(m, V(p)); }
 
 // the range it sees a target within (doubled once alerted)
 float sight_range(uint32_t pv, bool alerted) {
@@ -434,7 +436,7 @@ void eud_class340_update_l4(uint32_t m) {
         notice();
         // the next point once within 1 of this one or this one more than 135 degrees off its heading (wrapping round)
         bool next = vec2_distance(lvd::path_row(path_point(path)), V(pos)) < 1.0f;
-        if (!next) next = u2f(0x4016cbe4u) < angle_dist(lwc1(m + 0x48), heading_to(m, path_point(path)));
+        if (!next) next = u2f(0x4016cbe4u) < angle_dist(lwc1(m + 0x48), heading_to_v(m, lvd::path_row(path_point(path))));
         if (next) {
             const uint32_t point = lwu(pv + 0x154) + 1;
             sw(pv + 0x154, point);
@@ -450,7 +452,7 @@ void eud_class340_update_l4(uint32_t m) {
             break;
         }
         lvd::path_copy_row(goal, path_point(path));
-        saw_turn(m, pv, heading_to(m, path_point(path)));
+        saw_turn(m, pv, heading_to_v(m, lvd::path_row(path_point(path))));
         break;
     }
     case 5: {  // (0x002c316c) a box: to its centre and heading, resting (animation 7 once), back to its path's heading
@@ -477,8 +479,8 @@ void eud_class340_update_l4(uint32_t m) {
             break;
         case 2:  // turning to its path's point: then patrolling, the boxes left alone four seconds
             lvd::shape_copy_row(goal, box() + 0x30);
-            saw_turn(m, pv, heading_to(m, path_point(path)));
-            if (angle_dist(lwc1(m + 0x48), heading_to(m, path_point(path))) < kTenDegrees) {
+            saw_turn(m, pv, heading_to_v(m, lvd::path_row(path_point(path))));
+            if (angle_dist(lwc1(m + 0x48), heading_to_v(m, lvd::path_row(path_point(path)))) < kTenDegrees) {
                 sb(m + 0x20, 4);
                 sh(pv + 0x146, static_cast<uint32_t>(frame_scale_i(0xf0)));
             }

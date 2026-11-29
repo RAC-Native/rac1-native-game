@@ -91,6 +91,9 @@ void smoke_sources_start_l6(int32_t group);        // L6:0x00309240
 void blg_class1109_update_l6(uint32_t m);                                                    // L6:0x00302578  class 1109
 void ship_offer_l6(uint32_t m);                                                              // L6:0x00302fd8
 void ship_explosion_l6(uint32_t m, uint32_t pos, uint32_t dir, int32_t count, float scale);  // L6:0x00303748
+// the same with `pos` and `dir` by value, `pos_q` the quadword at `pos & ~15` (a box's centre and first row read through the
+// level data's read API)
+void ship_explosion_l6_v(uint32_t m, const Vec4& pos, const Vec4& pos_q, const Vec4& dir, int32_t count, float scale);  // L6:0x00303748
 void ship_piece_launch_l6(uint32_t piece, uint32_t vel, uint32_t spin);                      // L6:0x00300f70
 void ship_blast_group_l6(uint32_t m);                                                        // L6:0x00303b68
 bool ship_flight_l6(uint32_t m, int32_t route);                                              // L6:0x00303160
@@ -100,6 +103,8 @@ void ship_pieces_retire_l6(uint32_t m);                                         
 // (blarg_smoke_sparks.cpp)
 void blg_class1118_update_l6(uint32_t m);  // L6:0x00304098  class 1118
 void wheel_burst_l6(uint32_t at);          // L6:0x00304818
+// the same with `at` by value (a box's centre read through the level data's read API)
+void wheel_burst_l6_v(const Vec4& at);  // L6:0x00304818
 void blg_class1123_update_l6(uint32_t m);  // L6:0x003049f8  class 1123
 void arc_hit_test_l6(uint32_t m);          // L6:0x00305000
 void blg_class1512_update_l6(uint32_t m);  // L6:0x00308c68  class 1512

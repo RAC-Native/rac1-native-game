@@ -42,9 +42,9 @@ void anim_to(uint32_t m, uint32_t set, int32_t frames) {
     if (lbu(m + 0x53) != set) moby_anim_set(m, set, 0, frames);
 }
 
-// the thief turning towards the point `p` (its rate pvar +0x224)
+// the thief turning towards its path's point `p` (its rate pvar +0x224; the point read through the level data's read API)
 void turn_to(uint32_t m, uint32_t pv, uint32_t p) {
-    yaw_turn_damped(m, pv + 0x224, heading(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(p), lwc1(p + 4)), 0.01f, 0.3f, 0.1f);
+    yaw_turn_damped(m, pv + 0x224, heading(lwc1(m + 0x10), lwc1(m + 0x14), lvd::path_f32(p), lvd::path_f32(p + 4)), 0.01f, 0.3f, 0.1f);
 }
 
 // the thief stepped towards `goal` (EE vectors; `step` the step) by its speed 0x161c50 a second; true within 0.5 of it

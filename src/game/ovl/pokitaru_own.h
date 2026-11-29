@@ -6,6 +6,8 @@
 
 #include <cstdint>
 
+#include <runtime/kernel/vu0.h>  // rac1::Vec4
+
 namespace rac1 {
 
 // ---- the resort owner (class 114): pokitaru_resort_owner.cpp
@@ -16,6 +18,8 @@ void pok_2d1340_l11(uint32_t m);                     // L11:0x002d1340 the walk 
 void pok_2d14b0_l11(uint32_t m);                     // L11:0x002d14b0 its states (the talks, the walk, the O2 Mask)
 void pok_2d2088_l11(uint32_t m, uint32_t state);     // L11:0x002d2088 a state entered: its animation and goal
 bool pok_2d2340_l11(uint32_t m, uint32_t to);        // L11:0x002d2340 a way to `to` round its zone's walls
+// the same with `to` by value and `to_q` the quadword at `to & ~15` (a shape's centre read through the level data's read API)
+bool pok_2d2340_l11_v(uint32_t m, const Vec4& to, const Vec4& to_q);  // L11:0x002d2340
 int32_t pok_2d2460_l11(uint32_t m);                  // L11:0x002d2460 an enemy of its zone near (2) or alive (1)
 bool pok_2d25e8_l11(uint32_t m, uint32_t pos);       // L11:0x002d25e8 a free spot in front of it (into `pos`)
 void pok_2d27b0_l11(uint32_t m);                     // L11:0x002d27b0 its head turned toward the hero

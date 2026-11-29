@@ -46,14 +46,14 @@ void path_follower_init_l1(uint32_t f) {
 // (Shared: the same code on Kerwan, Eudora, Rilgar, Umbris, Batalia, Gaspar, Hoven, Gemlik, Oltanis and Kalebo III; the
 // hoverboard race's (hero_hoverboard.cpp) on Rilgar and Kalebo III.)
 // orig: L1:0x0028b510 L3:0x00264558 L4:0x00268c18 L5:0x002a0260 L7:0x0029e610 L8:0x002806a8 L9:0x00294a10 L12:0x0028ec00 L13:0x00281d70 L14:0x0027e078 L16:0x00271250
-int32_t path_nearest_l1(uint32_t at, uint32_t path, float bias) {
+int32_t path_nearest_l1_v(const Vec4& at, uint32_t path, float bias) {
     int32_t best = 0;
     float f21 = u2f(0x51ba43b7u);
     int32_t n = lvd::path_n(path);
     if (n > 0) {
         uint32_t s0 = path + 0x10;
         for (int32_t i = 0;;) {
-            const float d = vec3_distance(lvd::path_row(s0), V(at));
+            const float d = vec3_distance(lvd::path_row(s0), at);
             if (abs_f(d - bias) < f21) {
                 f21 = d;
                 best = i;
@@ -66,6 +66,9 @@ int32_t path_nearest_l1(uint32_t at, uint32_t path, float bias) {
     }
     return best;
 }
+// orig: L1:0x0028b510 (EE-address form; the value form above takes `at` by value: a path's point read through the level
+// data's read API)
+int32_t path_nearest_l1(uint32_t at, uint32_t path, float bias) { return path_nearest_l1_v(V(at), path, bias); }
 
 // The address of point `i` of the follower's path: i < 0 counts from the end (past the last point's +0x20 offset);
 // beyond the last wraps around the count; a follower with the byte +4 negative has the single point 0.

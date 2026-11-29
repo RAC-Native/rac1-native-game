@@ -860,6 +860,8 @@ void e1440_flash(uint32_t m);                                                 //
 int32_t fx1471_claim(uint32_t v, uint32_t a, uint32_t b);                     // orig: 0x002e1f28
 void joint_node_spring(uint32_t m, uint32_t node, uint32_t idx, float k, float d);  // orig: 0x002628d8
 int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n);                 // orig: 0x00259740
+// the same with the point by value (a shape's centre read through the level data's read API)
+int32_t point_in_polygon_v(const Vec4& p, uint32_t v, int32_t n);  // orig: 0x00259740
 void vec_yaw_marked_v(const Vec4& v, float& yaw, float& a, float& b);       // orig: 0x0025ab48
 void vec_yaw_marked(uint32_t v, uint32_t yaw, uint32_t a, uint32_t b);        // orig: 0x0025ab48
 void moby_anim_set_flags(uint32_t m, uint32_t set, uint32_t frame, int32_t frames, uint32_t flags);  // orig: 0x002579c8
@@ -875,6 +877,9 @@ uint32_t debris_spawn_v(uint32_t src, uint32_t cls, const Vec4& pos, const Vec4&
 uint32_t debris_spawn(uint32_t src, uint32_t cls, uint32_t pos, uint32_t ang, int32_t life, uint32_t flags, uint32_t vel, uint32_t spin, uint32_t size, float grav);  // orig: 0x00263fd8
 void debris_burst(uint32_t m, int32_t cls0, int32_t n0, int32_t cls1, int32_t nrand, int32_t n1, uint32_t stay);  // orig: 0x00263e30
 void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float size);  // orig: 0x0025f090
+// the same with `pos` by value and `pos_q` the quadword at `pos & ~15` that the blast effect takes (a shape's centre read
+// through the level data's read API)
+void explosion_burst_v(uint32_t src, const Vec4& pos, int32_t snd, float scale, float size, const Vec4& pos_q);  // orig: 0x0025f090
 void e1440_hits_and_target(uint32_t m);                                       // orig: 0x002e1678
 void e1440_update(uint32_t m);                                                // orig: 0x002e0b88
 // smoke_vent.cpp

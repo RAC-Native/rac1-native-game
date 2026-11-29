@@ -384,9 +384,10 @@ void umb_313988_l7(uint32_t m, uint32_t pv, uint32_t goal, uint32_t out) {
     if (nov_276fe8_l1(sp, n, lw(pv + 0x188), pos, goal, out, 0.0f) == 0) {
         const int32_t p0 = path_nearest_l1(goal, lvd::path(lw(pv + 0x290)), 0.0f);
         const uint32_t pt0 = lvd::path(lw(pv + 0x290)) + static_cast<uint32_t>(p0 << 4) + 0x10;
-        const int32_t p1 = path_nearest_l1(pt0, lvd::path(lw(pv + 0x188)), 0.0f);
+        const int32_t p1 = path_nearest_l1_v(lvd::path_row(pt0), lvd::path(lw(pv + 0x188)), 0.0f);
         const uint32_t pt1 = lvd::path(lw(pv + 0x188)) + static_cast<uint32_t>(p1 << 4) + 0x10;
-        if (nov_276fe8_l1(sp, n, lw(pv + 0x188), pos, pt1, out, 0.0f) == 0) {
+        // (the two path points read through the level data's read API; `pt1 & ~15` the quadword the copy into `out` takes)
+        if (nov_276fe8_l1_v(sp, n, lw(pv + 0x188), pos, lvd::path_row(pt1), lvd::path_row(pt1 & ~15u), out, 0.0f) == 0) {
             const int32_t p2 = path_nearest_l1(pos, lvd::path(lw(pv + 0x188)), 0.0f);
             lvd::path_copy_row(out, lvd::path(lw(pv + 0x188)) + static_cast<uint32_t>(p2 << 4) + 0x10);
         }

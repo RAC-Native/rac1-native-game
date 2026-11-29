@@ -186,7 +186,7 @@ void kal_class654_update_l16(uint32_t m) {
         hydro_2eac18(3);
         const uint32_t spot = lvd::box(lvd::BOXES, lw(pv + 0x10));
         hero_place_shape(spot + 0x30, spot + 0x70, 0, 1);
-        moby_sphere_contact(m, lvd::box(lvd::BOXES, lw(pv + 0x10)) + 0x30, 0x10000, 0, 1, 0, 5.0f, 50.0f, 1.0f);
+        moby_sphere_contact_v(m, lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x10)) + 0x30), 0x10000, 0, 1, 0, 5.0f, 50.0f, 1.0f);  // (the box's centre)
         sb(0x0013d388u + lwu(pv + 0x18) + 0x72, 1);
         gate_sound(gates_open(lw(pv + 4), false));
         break;

@@ -55,8 +55,8 @@ void camera_behind(int32_t box, uint32_t at, uint32_t rot) {
 // The wheel's particle bursts at `at`: 0x1621b8 bursts of type 0x0b, each in a colour picked at random from the six of the
 // table 0x2019a0 and a second one from the six of 0x2019b8, 15 .. 20 particles of a 25 .. 30-frame life, sized
 // 0x1621b4 * 400000, at 8 .. 10 times 0x1621b4 a frame.
-// orig: L6:0x00304818
-void wheel_burst_l6(uint32_t at) {
+// orig: L6:0x00304818 (`at` by value: a box's centre read through the level data's read API)
+void wheel_burst_l6_v(const Vec4& at) {
     const uint32_t sp = ee_stack_alloc(0x110);
     const uint32_t still = sp;  // (the bursts' velocity: none)
     vec_clear(V(still));
@@ -67,11 +67,13 @@ void wheel_burst_l6(uint32_t at) {
         const float size = fpu_mul(lwc1(L6_ADDR(0x001621b4)), 400000.0f);
         const int32_t count = rand_range(frame_scale_i(0xf), frame_scale_i(0x14));
         const int32_t life = rand_range(frame_scale_i(0x19), frame_scale_i(0x1e));
-        spawn_particle_0b(at, still, color, second, static_cast<uint32_t>(count), static_cast<uint32_t>(life), 0, 0, size,
+        spawn_particle_0b_v(at, V(still), color, second, static_cast<uint32_t>(count), static_cast<uint32_t>(life), 0, 0, size,
                           fpu_mul(speed, lwc1(L6_ADDR(0x001621b4))));
     }
     ee_stack_free(0x110);
 }
+// orig: L6:0x00304818 (EE-address form)
+void wheel_burst_l6(uint32_t at) { wheel_burst_l6_v(V(at)); }
 
 // Class 1118, a wheel geared to two mobys. pvars: +0 the box of the scene's camera, +4 the box Ratchet is put at, +8 ..
 // +0x28 nine boxes marked along the camera's rise (their rotation z the point, in hundreds of degrees of the rise, where
@@ -166,7 +168,7 @@ void blg_class1118_update_l6(uint32_t m) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x8 + k * 4));
             const float mark = lvd::shape_f32(box + 0x78);
             if (from < mark && mark < to) {
-                wheel_burst_l6(box + 0x30);
+                wheel_burst_l6_v(lvd::shape_row(box + 0x30));
                 level_sound_play_l6(0, 0, m);
             }
         }

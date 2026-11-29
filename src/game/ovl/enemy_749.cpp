@@ -423,13 +423,13 @@ uint32_t fx_4a8_spawn(uint32_t v, uint32_t pos, uint32_t vel, uint32_t life, uin
 // speed +0x1f8 (0x25b970 from `cur` to the distance, at least 0) and the step (0x258830, flags
 // 0x10, falling by 10 a second plus pvars +0x270, the drop kept in +0x270 up to 4 a frame).
 // Returns the distance, or 37 when the step left it airborne (+0x70 bit 2 clear).
-// orig: 0x002d54c8
-float e749_chase(uint32_t m, uint32_t target, float cur) {
+// orig: 0x002d54c8 (the target by value: a path's point read through the level data's read API)
+float e749_chase_v(uint32_t m, const Vec4& target, float cur) {
     const uint32_t pv = lwu(m + 0x78);
     float pos = cur;
-    float yaw = atan2_f(lwc1(target) - lwc1(m + 0x10), lwc1(target + 4) - lwc1(m + 0x14));
+    float yaw = atan2_f(target.x - lwc1(m + 0x10), target.y - lwc1(m + 0x14));
     const float z0 = lwc1(m + 0x18);
-    const float dist = vec3_distance(V(m + 0x10), V(target));
+    const float dist = vec3_distance(V(m + 0x10), target);
     if (2.0f < dist) yaw = angle_add(yaw, lwc1(pv + 0x1fc));
     if (lbu(m + 0x52) != lbu(m + 0x53)) return dist;
     const float tau2 = u2f(0x41490fdbu);
@@ -452,6 +452,8 @@ float e749_chase(uint32_t m, uint32_t target, float cur) {
     if ((lbu(m + 0x70) & 2u) != 0) return dist;
     return u2f(0x42140000u);
 }
+// orig: 0x002d54c8 (EE-address form)
+float e749_chase(uint32_t m, uint32_t target, float cur) { return e749_chase_v(m, V(target), cur); }
 
 // The class-749 enemy's hits and targets each frame: drawn unless 0x15f5c4 is 2; a hit
 // (0x25a420 mask 0x330000, reaction 0x25a478) with damage takes it from its health (pvars +0x20),
@@ -1075,7 +1077,7 @@ void e749_update(uint32_t m) {
         }
         case 2: {  // to the patrol point
             const uint32_t at = path_tbl(static_cast<uint32_t>(lw(pv + 0x1e8))) + static_cast<uint32_t>(lh(pv + 0x274)) * 16 + 0x10;
-            if (!(e749_chase(m, at, 0.5f) < 1.0f)) break;
+            if (!(e749_chase_v(m, lvd::path_row(at), 0.5f) < 1.0f)) break;
             go(1, 2, 0xa);
             break;
         }
@@ -1086,7 +1088,7 @@ void e749_update(uint32_t m) {
         case 4: {  // along the patrol path
             const uint32_t path = path_tbl(static_cast<uint32_t>(lw(pv + 0x1e8)));
             const uint32_t at = path + static_cast<uint32_t>(lh(pv + 0x274)) * 16 + 0x10;
-            if (e749_chase(m, at, 0.5f) < 1.0f) {
+            if (e749_chase_v(m, lvd::path_row(at), 0.5f) < 1.0f) {
                 if (lh(pv + 0x274) < lvd::path_s32(path) - 1) {
                     sh(pv + 0x274, lhu(pv + 0x274) + 1u);
                     break;

@@ -109,10 +109,10 @@ void pok_class1075_update_l11(uint32_t m) {
     if (lbu(m + 0x20) != 0) swc1(m + 0x18, lwc1(pv + 0xe4));
     pok_30a500_l11(m);
     auto point = [&](uint32_t path, uint32_t i) { return path + 0x10 + (i << 4); };
-    auto bring_back = [&] {  // path +0xa8's points made the world's again from path +0xac's (in its frame)
+    auto bring_back = [&] {  // path +0xa8's points made the world's again from path +0xac's (in its frame; those read through the read API)
         const uint32_t world = lvd::path(lw(pv + 0xa8)), local = lvd::path(lw(pv + 0xac));
         for (int32_t i = 0; i < lvd::path_n(world); ++i) {
-            mat3_transform(V(point(world, static_cast<uint32_t>(i))), V(point(local, static_cast<uint32_t>(i))), M(m + 0xc0));
+            mat3_transform(V(point(world, static_cast<uint32_t>(i))), lvd::path_row(point(local, static_cast<uint32_t>(i))), M(m + 0xc0));
             vec3_add(V(point(world, static_cast<uint32_t>(i))), V(point(world, static_cast<uint32_t>(i))), V(m + 0x10));
             lvd::path_rows_written(point(world, static_cast<uint32_t>(i)));
         }

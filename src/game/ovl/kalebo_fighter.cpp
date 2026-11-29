@@ -33,10 +33,13 @@ constexpr int16_t kPlateClass = 0x28a;    // class 650
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // (its square)
 
-// the heading from the moby to the point (x, y) at `p`, as the original works it out
-float heading_to(uint32_t m, uint32_t p) {
-    return atan2_f(fpu_sub(lwc1(p), lwc1(m + 0x10)), fpu_sub(lwc1(p + 4), lwc1(m + 0x14)));
+// the heading from the moby to the point (x, y) `p`, as the original works it out (by value: a path's point read through the
+// level data's read API)
+float heading_to_v(uint32_t m, const Vec4& p) {
+    return atan2_f(fpu_sub(p.x, lwc1(m + 0x10)), fpu_sub(p.y, lwc1(m + 0x14)));
 }
+// the heading from the moby to the point at EE `p`
+float heading_to(uint32_t m, uint32_t p) { return heading_to_v(m, V(p)); }
 
 // the animation set `set` from frame 0 over `frames` 60 Hz frames, unless it is playing
 void anim_to(uint32_t m, uint32_t set, int32_t frames) {
@@ -301,7 +304,7 @@ void kal_class541_update_l16(uint32_t m) {
         if (tick32(pv + 0xf0) == 0) break;
         const uint32_t pt = path_point(path, lwu(pv + 0xdc));
         V(aim) = lvd::path_row(pt);
-        if (kal_fighter_step_l16(m, aim, heading_to(m, pt)) == 0) break;
+        if (kal_fighter_step_l16(m, aim, heading_to_v(m, lvd::path_row(pt))) == 0) break;
         sw(pv + 0xf0, static_cast<uint32_t>(frame_scale_i(0x1e)));
         sb(m + 0x20, 4);
         anim_to(m, 0x15, 0x1e);
@@ -329,13 +332,9 @@ void kal_class541_update_l16(uint32_t m) {
             sb(m + 0x20, 3);
             anim_to(m, 0x17, 0x1e);
         }
-        uint32_t toward;
-        if (moby_anim_time(m) < 15.0f) {
-            toward = aim;  // (facing the target while it aims)
-        } else {
-            toward = path_point(path, (lwu(pv + 0xdc) + 1) & 1u);  // (then the other point of its two)
-        }
-        const float yaw = heading_to(m, toward);
+        // facing the target while it aims, then the other point of its two (that one through the read API)
+        const float yaw = moby_anim_time(m) < 15.0f ? heading_to(m, aim)
+                                                    : heading_to_v(m, lvd::path_row(path_point(path, (lwu(pv + 0xdc) + 1) & 1u)));
         V(at) = V(m + 0x10);
         kal_fighter_step_l16(m, at, yaw);
         break;
@@ -365,7 +364,7 @@ void kal_class541_update_l16(uint32_t m) {
     }
     case 6: {  // (0x002ce440)
         const uint32_t next = lwu(pv + 0xdc) + lwu(pv + 0x108);
-        const float yaw = heading_to(m, path_point(path, next));
+        const float yaw = heading_to_v(m, lvd::path_row(path_point(path, next)));
         const float turn = fpu_mul(dt2(), u2f(0x41490fdbu));  // (4 pi)
         yaw_seek(m + 0x48, pv + 0xfc, yaw, turn, turn, fpu_mul(dt(), u2f(0x41c90fdbu)));  // (8 pi)
         if (tick32(pv + 0xf0) == 0) break;

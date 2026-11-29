@@ -34,10 +34,11 @@ void shuttle_show(uint32_t m, bool on) {
     sh(m + 0x34, on ? (flags & 0xfffeu) : (flags | 1u));
 }
 
-// the shuttle at the path point `at` of `path`, heading to the point `toward`; the path it rides +0x120
+// the shuttle at the path point `at` of `path`, heading to the point `toward` (both read through the level data's read API);
+// the path it rides +0x120
 void shuttle_start_at(uint32_t pv, uint32_t path, uint32_t at, uint32_t toward) {
-    lq_sq(pv + 0x60, at);
-    swc1(pv + 0x78, atan2_f(fpu_sub(lwc1(toward), lwc1(pv + 0x60)), fpu_sub(lwc1(toward + 4), lwc1(pv + 0x64))));
+    lvd::path_copy_row(pv + 0x60, at);
+    swc1(pv + 0x78, atan2_f(fpu_sub(lvd::path_f32(toward), lwc1(pv + 0x60)), fpu_sub(lvd::path_f32(toward + 4), lwc1(pv + 0x64))));
     sw(pv + 0x120, path);
 }
 }  // namespace

@@ -188,10 +188,10 @@ void joint_node_spring(uint32_t m, uint32_t node, uint32_t idx, float k, float d
 
 // Is the point p (x / y) inside the polygon of n corners (16 bytes apart from v)? Even-odd
 // rule on the crossings of the horizontal through p left of it.
-// orig: 0x00259740
-int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n) {
+// orig: 0x00259740 (the point by value: a shape's centre read through the level data's read API)
+int32_t point_in_polygon_v(const Vec4& p, uint32_t v, int32_t n) {
     int32_t in = 0;
-    const float px = lwc1(p), py = lwc1(p + 4);
+    const float px = p.x, py = p.y;
     int32_t j = 0;
     const lvd::PathView pts(v);  // (the polygon's points: one lookup for the loop)
     for (int32_t i = 0; i < n; ++i) {
@@ -205,6 +205,8 @@ int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n) {
     }
     return in;
 }
+// orig: 0x00259740 (EE-address form)
+int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n) { return point_in_polygon_v(V(p), v, n); }
 
 // A direction vector's yaw (atan2 of x / y) into yaw; when its w is the marker 5627.925 its
 // flat length scales a and its z scales b too.
@@ -550,8 +552,10 @@ void debris_burst(uint32_t m, int32_t cls0, int32_t n0, int32_t cls1, int32_t nr
 // orange shards off `src` (if any), a camera shake (0x166de0 = scale / 10 for 20 frames) when
 // on screen, the sound `snd` on `src` (not -1, src alive) and the blast effect 0x1b02f0 sized
 // `size` (none at 0; 13 when negative).
+// (`pos` by value, `pos_q` the quadword at `pos & ~15` that the blast effect's spawn takes, as the original's lq: a shape's
+// centre read through the level data's read API, or the EE vector at an address through the address form below)
 // orig: 0x0025f090
-void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float size) {
+void explosion_burst_v(uint32_t src, const Vec4& pos, int32_t snd, float scale, float size, const Vec4& pos_q) {
     Vec4 still;
     vec_clear(still);
     for (int32_t i = 0; i < 3; ++i) {
@@ -563,13 +567,13 @@ void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float
         const int32_t life = rand_range(a, frame_scale_i(0x14));
         const int32_t b = frame_scale_i(0x19);
         const int32_t fade = rand_range(b, frame_scale_i(0x1e));
-        spawn_particle_0b_v(V(pos), still, c0, c1, static_cast<uint32_t>(life), static_cast<uint32_t>(fade), 0, 0, fx, sp * scale);
+        spawn_particle_0b_v(pos, still, c0, c1, static_cast<uint32_t>(life), static_cast<uint32_t>(fade), 0, 0, fx, sp * scale);
     }
     if (src != 0) {
-        shard_spawn_v(src, V(pos), still, static_cast<uint32_t>(frame_scale_i(0x14)), 0x7f, 0x40, 0, 0x30, scale * 4.0f);
-        shard_spawn_v(src, V(pos), still, static_cast<uint32_t>(frame_scale_i(0x1d)), 0x60, 0x20, 0, 0x20, scale * 3.0f);
+        shard_spawn_v(src, pos, still, static_cast<uint32_t>(frame_scale_i(0x14)), 0x7f, 0x40, 0, 0x30, scale * 4.0f);
+        shard_spawn_v(src, pos, still, static_cast<uint32_t>(frame_scale_i(0x1d)), 0x60, 0x20, 0, 0x20, scale * 3.0f);
     }
-    Vec4 at = V(pos);
+    Vec4 at = pos;
     at.w = 2.0f;
     if (point_on_screen_v(at, 10.0f) != -1) {
         swc1(OV(0x00166de0), scale * u2f(0x3dcccccdu));
@@ -584,8 +588,10 @@ void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float
     swc1(OV(0x001b02f0) + 0x20, sz);
     swc1(OV(0x001b02f0) + 0x24, sz);
     swc1(OV(0x001b02f0) + 0x28, sz);
-    effect_spawn(OV(0x001b02f0), pos, 0, 0);
+    effect_spawn_v(OV(0x001b02f0), pos_q, 0, 0);
 }
+// orig: 0x0025f090 (EE-address form)
+void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float size) { explosion_burst_v(src, V(pos), snd, scale, size, V(pos & ~15u)); }
 
 // The class-1440 enemy's hits and target (0x2e1678, a moby out of state 0): a pending alert
 // (+0x38) arms the alert timer +0x1da (180..300 frames). A hit (0x25a420 / 0x25a478 on its

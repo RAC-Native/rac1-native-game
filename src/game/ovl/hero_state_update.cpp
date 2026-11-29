@@ -972,7 +972,7 @@ void grind_update() {
     path_advance_v(lwu(P + 0x5f0), next, idx, frac, lw(P + 0x60c), lwc1(P + 0x604));
     const int32_t ahead = step_index(lwu(P + 0x5f0), lw(P + 0x5f4), 1, lw(P + 0x60c));
     Vec4 d;
-    vec3_sub(d, V(lwu(P + 0x5f0) + 0x10 + static_cast<uint32_t>(ahead) * 16), next);
+    vec3_sub(d, lvd::path_row(lwu(P + 0x5f0) + 0x10 + static_cast<uint32_t>(ahead) * 16), next);  // (the rail's spine: a path record)
     if (vec3_length(d) < u2f(0x3a83126fu)) {
         if (lw(P + 0x5f4) == ahead) {
             sw(P + 0x600, static_cast<uint32_t>(frame_scale_i(1)));

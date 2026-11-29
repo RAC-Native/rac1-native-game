@@ -116,7 +116,7 @@ void phase_start(uint32_t m, uint32_t pv, int32_t phase, uint32_t path_word, flo
     sb(m + 0x20, 0xc);
     const uint32_t path = lvd::path(lw(pv + path_word));
     sw(pv + 0x340, path);
-    lq_sq(pv + 0x3c0, path_last(path));
+    lvd::path_copy_row(pv + 0x3c0, path_last(path));
     sw(pv + 0x344, lwu(pv + box_word));
 }
 
@@ -445,7 +445,7 @@ void state_return(uint32_t m, uint32_t pv, uint32_t sp) {
     if (!(vec2_distance(V(m + 0x10), V(HERO_AT)) < 50.0f)) return;
     if (!hero_off_platforms()) return;
     sw(pv + 0x374, 0);
-    lq_sq(pv + 0x3c0, path_last(lwu(pv + 0x340)));
+    lvd::path_copy_row(pv + 0x3c0, path_last(lwu(pv + 0x340)));
     const int32_t phase = lw(pv + 0x34c);
     sw(pv + 0x344, lwu(pv + 0x250 + static_cast<uint32_t>(phase) * 4));
     if (phase != 2) {

@@ -22,12 +22,13 @@ namespace {
 float turn_dt() { return lwc1(0x0015ed60); }  // (the time scale of the turns)
 }  // namespace
 
+// (`pts`: a path's points, read through the level data's read API)
 // orig: L4:0x001f3038
 int32_t flock_nearest_point_l4(uint32_t m, uint32_t pts, int32_t n) {
     int32_t nearest = -1;
     float best = 32767.0f;
     for (int32_t i = 0; i < n; ++i) {
-        const float d = vec2_distance(V(m + 0x10), V(pts + static_cast<uint32_t>(i) * 16));
+        const float d = vec2_distance(V(m + 0x10), lvd::path_row(pts + static_cast<uint32_t>(i) * 16));
         if (d < best) {
             best = d;
             nearest = i;
@@ -36,24 +37,26 @@ int32_t flock_nearest_point_l4(uint32_t m, uint32_t pts, int32_t n) {
     return nearest;
 }
 
+// (`pts`: a path's points, read through the level data's read API)
 // orig: L4:0x0024c4f0
 int32_t polygon_outside_edge_l4(uint32_t p, uint32_t pts, int32_t n) {
     const float px = lwc1(p), py = lwc1(p + 4);
     for (int32_t i = 0; i < n; ++i) {
         const uint32_t a = pts + static_cast<uint32_t>(i) * 16, b = pts + static_cast<uint32_t>(ee_rem(i + 1, n)) * 16;
-        const float ax = lwc1(a), ay = lwc1(a + 4);
-        const float side = fpu_sub(fpu_mul(fpu_sub(lwc1(b), ax), fpu_sub(py, ay)), fpu_mul(fpu_sub(lwc1(b + 4), ay), fpu_sub(px, ax)));
+        const float ax = lvd::path_f32(a), ay = lvd::path_f32(a + 4);
+        const float side = fpu_sub(fpu_mul(fpu_sub(lvd::path_f32(b), ax), fpu_sub(py, ay)), fpu_mul(fpu_sub(lvd::path_f32(b + 4), ay), fpu_sub(px, ax)));
         if (0.0f < side) return i + 1;
     }
     return 0;
 }
 
+// (`a`, `b`: two points of a path, read through the level data's read API)
 // orig: L4:0x0024c660
 float segment_closest_l4(uint32_t out, uint32_t a, uint32_t b, uint32_t p) {
     const uint32_t sp = ee_stack_alloc(0xa0);
     const uint32_t ab = sp, cross = sp + 0x10, pa = sp + 0x20, side = sp + 0x30;
-    vec3_sub(V(ab), V(b), V(a));
-    vec3_sub(V(pa), V(a), V(p));
+    vec3_sub(V(ab), lvd::path_row(b), lvd::path_row(a));
+    vec3_sub(V(pa), lvd::path_row(a), V(p));
     // the line through `p` across the segment (its z and w as the frame has them)
     swc1(side, lwc1(ab + 4));
     swc1(side + 4, -lwc1(ab));
@@ -62,19 +65,20 @@ float segment_closest_l4(uint32_t out, uint32_t a, uint32_t b, uint32_t p) {
     const float det = fpu_sub(fpu_mul(lwc1(ab + 4), lwc1(cross)), fpu_mul(lwc1(ab), lwc1(cross + 4)));
     float t = 0.0f;
     if (abs_f(det) < u2f(0x38d1b717u)) {  // (parallel: the segment's start)
-        lq_sq(out, a);
+        lvd::path_copy_row(out, a);
     } else {
         const float inv = fpu_div(1.0f, det);
         t = fpu_mul(fpu_sub(fpu_mul(lwc1(cross + 4), lwc1(pa)), fpu_mul(lwc1(cross), lwc1(pa + 4))), inv);
         float s = t < 0.0f ? 0.0f : t;
         if (1.0f < s) s = 1.0f;
         vec3_scale(V(out), V(ab), s);
-        vec3_add(V(out), V(out), V(a));
+        vec3_add(V(out), V(out), lvd::path_row(a));
     }
     ee_stack_free(0xa0);
     return t;
 }
 
+// (`pts`: a path's points, read through the level data's read API by the two above)
 // orig: L4:0x0024c7d8
 int32_t polygon_closest_l4(uint32_t out, uint32_t p, uint32_t pts, int32_t n) {
     const uint32_t sp = ee_stack_alloc(0xc0);

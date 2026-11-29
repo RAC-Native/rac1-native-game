@@ -54,7 +54,7 @@ uint32_t nov_276c40_l1(int32_t path, uint32_t want, uint32_t have) {
 // crossed with the up vector (0, 0, 1), set to the radius's length).
 // (Shared: the same code on Rilgar, Blarg, Umbris, Orxon and Pokitaru.)
 // orig: L1:0x00276a48 L5:0x0028bc10 L6:0x00270900 L7:0x0028a1d8 L10:0x00254880 L11:0x00287148
-uint32_t nov_276a48_l1(uint32_t walls, int32_t n, int32_t path, uint32_t pos, float radius) {
+uint32_t nov_276a48_l1_v(uint32_t walls, int32_t n, int32_t path, const Vec4& pos, float radius) {
     const uint32_t p = level_path(path);
     uint32_t seen = 0;
     for (int32_t i = 0; i < lvd::path_n(p);) {
@@ -64,17 +64,17 @@ uint32_t nov_276a48_l1(uint32_t walls, int32_t n, int32_t path, uint32_t pos, fl
         for (int32_t k = 0; k < n && !blocked; ++k) {
             const uint32_t wall = lwu(walls + static_cast<uint32_t>(k) * 4);
             if (radius == 0.0f) {
-                blocked = path_crossed_v(wall, V(pos), pt) != 0;
+                blocked = path_crossed_v(wall, pos, pt) != 0;
                 continue;
             }
             const Vec4 up{0.0f, 0.0f, 1.0f, 0.0f};  // (built on the stack each time: the original's quad of zeros, z 1)
             Vec4 side{};
-            vec3_sub(side, V(pos), pt);
+            vec3_sub(side, pos, pt);
             vec3_cross_ba(side, side, up);
             vec3_set_length(side, side, radius);
             Vec4 left{}, right{};
-            vec3_sub(left, V(pos), side);
-            vec3_add(right, V(pos), side);
+            vec3_sub(left, pos, side);
+            vec3_add(right, pos, side);
             blocked = path_crossed_v(wall, left, pt) != 0 || path_crossed_v(wall, right, pt) != 0;
         }
         if (!blocked) seen |= 1u << (i & 31);
@@ -82,43 +82,46 @@ uint32_t nov_276a48_l1(uint32_t walls, int32_t n, int32_t path, uint32_t pos, fl
     }
     return seen;
 }
+// orig: L1:0x00276a48 (EE-address form; the value form above takes `pos` by value: a path's point read through the level
+// data's read API, from nov_276fe8_l1_v)
+uint32_t nov_276a48_l1(uint32_t walls, int32_t n, int32_t path, uint32_t pos, float radius) { return nov_276a48_l1_v(walls, n, path, V(pos), radius); }
 
 // Where to head from `from` to get to `to` past the wall paths of the list `walls` (`n` indices): `to` itself when no
 // wall is in the way (the lines from both sides of a body `radius` wide); else the point of path `path` nearest `to`
 // (in the plane) of those both ends reach through the path's points. 1 with the point in `out`, 0 when there is none.
 // (Shared: the same code on Rilgar, Blarg, Umbris, Orxon and Pokitaru, each calling its own copies of the two above.)
 // orig: L1:0x00276fe8 L5:0x0028c5f8 L6:0x002712e8 L7:0x0028a910 L10:0x00255268 L11:0x00287b30
-uint32_t nov_276fe8_l1(uint32_t walls, int32_t n, int32_t path, uint32_t from, uint32_t to, uint32_t out, float radius) {
+uint32_t nov_276fe8_l1_v(uint32_t walls, int32_t n, int32_t path, uint32_t from, const Vec4& to, const Vec4& to_q, uint32_t out, float radius) {
     bool blocked = false;
     for (int32_t k = 0; k < n && !blocked; ++k) {
         const uint32_t wall = lwu(walls + static_cast<uint32_t>(k) * 4);
         if (radius == 0.0f) {
-            blocked = path_crossed_v(wall, V(from), V(to)) != 0;
+            blocked = path_crossed_v(wall, V(from), to) != 0;
             continue;
         }
         Vec4 side{};
-        vec3_sub(side, V(from), V(to));
+        vec3_sub(side, V(from), to);
         vec3_set_length(side, side, radius);
         side = Vec4{side.y, -side.x, side.z, side.x};  // (turned a quarter in the plane; its w the old x, as written)
         Vec4 left{}, right{};
         vec3_sub(left, V(from), side);
         vec3_add(right, V(from), side);
-        blocked = path_crossed_v(wall, left, V(to)) != 0 || path_crossed_v(wall, right, V(to)) != 0;
+        blocked = path_crossed_v(wall, left, to) != 0 || path_crossed_v(wall, right, to) != 0;
     }
     if (!blocked) {
-        lq_sq(out, to);
+        V(out & ~15u) = to_q;  // (lq_sq's aligned copy: `to_q` is the quadword at `to & ~15`)
         return 1;
     }
     const uint32_t p = level_path(path);
     const uint32_t seen_from = nov_276a48_l1(walls, n, path, from, radius);
-    const uint32_t seen_to = nov_276a48_l1(walls, n, path, to, radius);
+    const uint32_t seen_to = nov_276a48_l1_v(walls, n, path, to, radius);
     const uint32_t reach = nov_276c40_l1(path, seen_from, seen_to);
     if (reach == 0) return 0;
     int32_t best = -1;
     float best_d = u2f(0x461c4000u);
     for (int32_t i = 0; i < lvd::path_n(p); ++i) {
         if (((static_cast<int32_t>(reach) >> i) & 1) == 0) continue;
-        const float d = vec2_distance(lvd::path_row(path_point(p, i)), V(to));
+        const float d = vec2_distance(lvd::path_row(path_point(p, i)), to);
         if (d < best_d) {
             best_d = d;
             best = i;
@@ -127,6 +130,11 @@ uint32_t nov_276fe8_l1(uint32_t walls, int32_t n, int32_t path, uint32_t from, u
     if (best < 0) return 0;
     lvd::path_copy_row(out, path_point(p, best));
     return 1;
+}
+// orig: L1:0x00276fe8 (EE-address form; the value form above takes `to` by value, `to_q` the quadword at `to & ~15` that
+// the copy into `out` takes: a path's point or a shape's centre read through the level data's read API)
+uint32_t nov_276fe8_l1(uint32_t walls, int32_t n, int32_t path, uint32_t from, uint32_t to, uint32_t out, float radius) {
+    return nov_276fe8_l1_v(walls, n, path, from, V(to), V(to & ~15u), out, radius);
 }
 
 // Where the segment `from` -> `to` (in the plane) first crosses the level's path `path` (its edges with a point's w

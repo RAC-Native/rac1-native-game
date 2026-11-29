@@ -210,11 +210,13 @@ void pok_2d2088_l11(uint32_t m, uint32_t state) {
 
 // Whether he can walk to `to`: it lies in his zone's polygon and a way round the zone's walls (and its doors' in zones
 // 2 / 3) reaches it (the way's next point into pvar +0x120).
+// (`to` by value, `to_q` the quadword at `to & ~15` that nov_276fe8's copy takes: a shape's centre read through the level
+// data's read API, or the EE vector at an address through the address form below)
 // orig: L11:0x002d2340
-bool pok_2d2340_l11(uint32_t m, uint32_t to) {
+bool pok_2d2340_l11_v(uint32_t m, const Vec4& to, const Vec4& to_q) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t poly = zone_polygon(pv);
-    if (point_in_polygon(to, poly + 0x10, lvd::path_n(poly)) == 0) return false;
+    if (point_in_polygon_v(to, poly + 0x10, lvd::path_n(poly)) == 0) return false;
     const uint32_t walls = ee_stack_alloc(0x10);
     sw(walls, lwu(pv + 0x60 + (zone(pv) << 2)));
     int32_t n = 1;
@@ -228,10 +230,12 @@ bool pok_2d2340_l11(uint32_t m, uint32_t to) {
         sw(walls + 4, lwu(pv + 0x80));
         sw(walls + 8, lwu(pv + 0x84));
     }
-    const uint32_t way = nov_276fe8_l1(walls, n, lw(pv + 0x70 + (zone(pv) << 2)), m + 0x10, to, pv + 0x120, u2f(0x3e4ccccdu));
+    const uint32_t way = nov_276fe8_l1_v(walls, n, lw(pv + 0x70 + (zone(pv) << 2)), m + 0x10, to, to_q, pv + 0x120, u2f(0x3e4ccccdu));
     ee_stack_free(0x10);
     return way != 0;
 }
+// orig: L11:0x002d2340 (EE-address form)
+bool pok_2d2340_l11(uint32_t m, uint32_t to) { return pok_2d2340_l11_v(m, V(to), V(to & ~15u)); }
 
 // An enemy of class 1246 in one of its harmless states (0xb, 0xc, 0x12, 0x14).
 // orig: L11:0x00316128
@@ -373,9 +377,9 @@ void pok_2d14b0_l11(uint32_t m) {
         ee_stack_free(0x10);
     }
     auto box = [&](uint32_t off) { return lvd::box(lvd::BOXES, lw(pv + off)); };
-    auto place_at = [&](uint32_t b) {  // he is put at the box `b`'s place and angles
-        lq_sq(m + 0x10, b + 0x30);
-        lq_sq(m + 0x40, b + 0x70);
+    auto place_at = [&](uint32_t b) {  // he is put at the box `b`'s place and angles (read through the level data's read API)
+        lvd::shape_copy_row(m + 0x10, b + 0x30);
+        lvd::shape_copy_row(m + 0x40, b + 0x70);
     };
     auto lift = [&](uint32_t off, float by) { lvd::set_shape_f32(box(off) + 0x38, fpu_add(lvd::shape_f32(box(off) + 0x38), by)); };
     auto lower = [&](uint32_t off) { lvd::set_shape_f32(box(off) + 0x38, fpu_sub(lvd::shape_f32(box(off) + 0x38), 500.0f)); };
@@ -445,7 +449,10 @@ void pok_2d14b0_l11(uint32_t m) {
         break;
     case 6: {  // (0x002d1ab8)
         const uint32_t goal = pv + 0x120;
-        pok_2d2340_l11(m, box(0xe0 + (zone(pv) << 2)) + 0x30);
+        {
+            const uint32_t at = box(0xe0 + (zone(pv) << 2)) + 0x30;  // (the box's centre through the read API)
+            pok_2d2340_l11_v(m, lvd::shape_row(at), lvd::shape_row(at & ~15u));
+        }
         if (!(vec2_distance(V(m + 0x10), V(goal)) < 1.0f)) break;
         auto switch_place = [&](uint32_t lever_off, bool flip) {  // the goal: the switch's place, at the level's offsets along its axes
             const uint32_t lever = pv_moby(pv, lever_off);

@@ -98,12 +98,14 @@ void ship_offer_l6(uint32_t m) {
 // 0x162128 a second, their sizes 0x16211c .. 0x162120 and 0x16212c .. 0x162130 times `scale`, colours between
 // 0x162134 / 0x162138 and 0x16213c / 0x162140, frame counts from 0x162144, 0x162148, 0x16214c; texture 0x162154 + the
 // half 0x162158).
+// (`pos` and `dir` by value, `pos_q` the quadword at `pos & ~15` that the burst's blast effect takes: a box's centre and
+// first row read through the level data's read API, or the EE vectors at addresses through the address form below)
 // orig: L6:0x00303748
-void ship_explosion_l6(uint32_t m, uint32_t pos, uint32_t dir, int32_t count, float scale) {
+void ship_explosion_l6_v(uint32_t m, const Vec4& pos, const Vec4& pos_q, const Vec4& dir, int32_t count, float scale) {
     const uint32_t sp = ee_stack_alloc(0x160);
     const uint32_t at = sp + 0x10, toward = sp + 0x20, vel = sp + 0x30, vel2 = sp + 0x40;
     const uint32_t colours_a = sp + 0x50, colours_b = sp + 0x70;
-    explosion_burst(m, pos, -1, 2.0f, 13.0f);
+    explosion_burst_v(m, pos, -1, 2.0f, 13.0f, pos_q);
     for (uint32_t k = 0; k < 0x18; k += 8) {  // (the two colour tables copied to the frame, as the original does)
         sd(colours_a + k, ld(L6_ADDR(0x00201948) + k));
         sd(colours_b + k, ld(L6_ADDR(0x00201960) + k));
@@ -114,17 +116,17 @@ void ship_explosion_l6(uint32_t m, uint32_t pos, uint32_t dir, int32_t count, fl
         const uint32_t colour_b = lwu(colours_b + (static_cast<uint32_t>(rand_mod(6)) << 2));
         const int32_t life_a = rand_range(frame_scale_i(0xf), frame_scale_i(0x14));
         const int32_t life_b = rand_range(frame_scale_i(0x19), frame_scale_i(0x1e));
-        spawn_particle_0b(pos, dir, colour_a, colour_b, static_cast<uint32_t>(life_a), static_cast<uint32_t>(life_b), 0, 0,
+        spawn_particle_0b_v(pos, dir, colour_a, colour_b, static_cast<uint32_t>(life_a), static_cast<uint32_t>(life_b), 0, 0,
                           size, fpu_mul(fpu_mul(dt(), 10.0f), scale));
     }
     for (int32_t i = 0; i < static_cast<int32_t>(lwu(L6_ADDR(0x00162150)) * static_cast<uint32_t>(count)); ++i) {
         rand_sphere_point(at, 0.0f, 1.0f);
-        vec3_add(V(at), V(at), V(pos));
+        vec3_add(V(at), V(at), pos);
         rand_sphere_point(toward, 0.0f, 0.9f);
-        vec3_add(V(toward), V(toward), V(dir));
+        vec3_add(V(toward), V(toward), dir);
         vec3_scale(V(vel), V(toward), fpu_mul(rand_range_f(lwc1(L6_ADDR(0x00162114)), lwc1(L6_ADDR(0x00162118))), dt()));
         rand_sphere_point(toward, 0.0f, 0.9f);
-        vec3_add(V(toward), V(toward), V(dir));
+        vec3_add(V(toward), V(toward), dir);
         vec3_scale(V(vel2), V(toward), fpu_mul(rand_range_f(lwc1(L6_ADDR(0x00162124)), lwc1(L6_ADDR(0x00162128))), dt()));
         swc1(vel + 0xc, fpu_mul(rand_range_f(lwc1(L6_ADDR(0x0016211c)), lwc1(L6_ADDR(0x00162120))), scale));
         swc1(vel2 + 0xc, fpu_mul(rand_range_f(lwc1(L6_ADDR(0x0016212c)), lwc1(L6_ADDR(0x00162130))), scale));
@@ -142,6 +144,10 @@ void ship_explosion_l6(uint32_t m, uint32_t pos, uint32_t dir, int32_t count, fl
                           static_cast<uint32_t>(grow), tex);
     }
     ee_stack_free(0x160);
+}
+// orig: L6:0x00303748 (EE-address form)
+void ship_explosion_l6(uint32_t m, uint32_t pos, uint32_t dir, int32_t count, float scale) {
+    ship_explosion_l6_v(m, V(pos), V(pos & ~15u), V(dir), count, scale);
 }
 
 // A piece of the blasted group launched: its state 2, its velocity (pvars +0) and its spin (pvars +0x10).
@@ -297,7 +303,7 @@ bool ship_flight_l6(uint32_t m, int32_t route) {
         if (event < 8 && prev_event < 8) {
             level_sound_play_l6(0, 0, m);
             const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0xd0 + (static_cast<uint32_t>(event) << 2)));
-            ship_explosion_l6(m, b + 0x30, b, 6, 6.0f);
+            ship_explosion_l6_v(m, lvd::shape_row(b + 0x30), lvd::shape_row((b + 0x30) & ~15u), lvd::shape_row(b), 6, 6.0f);  // (the box's centre and first row)
         } else if (event == 10 || prev_event == 10) {
             level_sound_play_l6(1, 0, m);
             ship_blast_group_l6(m);

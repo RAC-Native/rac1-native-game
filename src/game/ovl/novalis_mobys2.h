@@ -32,6 +32,8 @@ void teleporter_update_l1(uint32_t m);                         // L1:0x00308bd8 
 // ---- the path follower library (novalis_path.cpp)
 void path_follower_init_l1(uint32_t f);                                          // L1:0x0028b410 L3:0x00264458 L4:0x00268b18 L12:0x0028eb00 L14:0x0027df78
 int32_t path_nearest_l1(uint32_t at, uint32_t path, float bias);                 // L1:0x0028b510 L3:0x00264558 L4:0x00268c18 L5:0x002a0260 L7:0x0029e610 L8:0x002806a8 L9:0x00294a10 L12:0x0028ec00 L13:0x00281d70 L14:0x0027e078 L16:0x00271250
+// the same with `at` by value (a path's point read through the level data's read API)
+int32_t path_nearest_l1_v(const Vec4& at, uint32_t path, float bias);  // L1:0x0028b510
 uint32_t path_point_l1(uint32_t f, int32_t i);                                   // L1:0x0028b7b0 L3:0x00264660 L4:0x00268d20 L14:0x0027e180
 int32_t path_index_wrap_l1(uint32_t f, int32_t i);                               // L1:0x0028b828 L3:0x002646d8 L4:0x00268d98 L14:0x0027e1f8
 int32_t path_index_advance_l1(uint32_t f);                                       // L1:0x0028b878 L3:0x00264728 L4:0x00268de8 L14:0x0027e248
@@ -55,7 +57,12 @@ void jet_ship_update_l1(uint32_t m);                          // L1:0x002f4960  
 // ---- the Amoeboids (novalis_amoeboid.cpp)
 uint32_t nov_276c40_l1(int32_t path, uint32_t want, uint32_t have);                                // L1:0x00276c40 L5:0x0028be08 L6:0x00270af8 L7:0x0028a3d0 L10:0x00254a78 L11:0x00287340
 uint32_t nov_276a48_l1(uint32_t walls, int32_t n, int32_t path, uint32_t pos, float radius);       // L1:0x00276a48 L5:0x0028bc10 L6:0x00270900 L7:0x0028a1d8 L10:0x00254880 L11:0x00287148
+// the same with `pos` by value (a path's point read through the level data's read API)
+uint32_t nov_276a48_l1_v(uint32_t walls, int32_t n, int32_t path, const Vec4& pos, float radius);  // L1:0x00276a48
 uint32_t nov_276fe8_l1(uint32_t walls, int32_t n, int32_t path, uint32_t from, uint32_t to, uint32_t out, float radius);  // L1:0x00276fe8 L5:0x0028c5f8 L6:0x002712e8 L7:0x0028a910 L10:0x00255268 L11:0x00287b30
+// the same with `to` by value and `to_q` the quadword at `to & ~15` that the copy into `out` takes (a path's point or a
+// shape's centre read through the level data's read API)
+uint32_t nov_276fe8_l1_v(uint32_t walls, int32_t n, int32_t path, uint32_t from, const Vec4& to, const Vec4& to_q, uint32_t out, float radius);  // L1:0x00276fe8
 uint32_t nov_276820_l1(int32_t path, uint32_t from, uint32_t to, uint32_t out);                   // L1:0x00276820
 uint32_t nov_287158_l1(uint32_t pos, uint32_t a, uint32_t b, int32_t life, float size, float f);  // L1:0x00287158 L5:0x0029c180 L10:0x00264ed8 L11:0x002972c8 L12:0x0028a7d0 L13:0x0027da80
 uint32_t nov_2ef350_l1(uint32_t m);                                                                // L1:0x002ef350 L5:0x003003a0 L11:0x002fb048
