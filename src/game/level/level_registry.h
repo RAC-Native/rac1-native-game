@@ -77,6 +77,47 @@ struct ZoneGrid {
 
 constexpr int KEY_BASE = -1;  // the loaded level's registry (else leveldata.cpp's key: a level 0..18, LD_BASE_WORLD)
 
+// ---- the tables' words ----
+// A registry's copy of the words the facade's lookups read (level_data.h): the path table's 176 slots, the path count and the
+// paths' data word, and the pointer and count of the volumes, the three shape lists, the level cameras and the grind rails (at
+// Veldin's 0x1b04b0, 0x160104 / 0x160108, 0x1600e4 .. 0x160100, 0x15ef50 / 0x15ef54, 0x15f70c / 0x15f710), as its level's
+// tables hold them: the engine's while the registry is the current one, its block's (enhance/leveldata.cpp) otherwise. Taken
+// from those tables at the registry's build and at the pull, then kept by the open engine's hooks where it writes or swaps them
+// (leveldata.cpp, sections.cpp). A word is held when the registry knows it: a path slot that is 0 or names a path's first byte;
+// a pointer its level's load wrote (the object is in the gameplay file) that still names the object's records; a count its
+// level's load wrote that equals the object's records, its pointer held. A word not held is read from EE (a miss).
+enum TableWord : uint16_t {
+    TW_PATH = 0,  // + the slot (0 .. 175)
+    TW_PATH_COUNT = 176,
+    TW_PATH_DATA,
+    TW_VOLUMES,
+    TW_VOLUME_COUNT,
+    TW_BOXES,
+    TW_BOX_COUNT,
+    TW_SPHERES,
+    TW_SPHERE_COUNT,
+    TW_CYLINDERS,
+    TW_CYLINDER_COUNT,
+    TW_CAMERAS,
+    TW_CAMERA_COUNT,
+    TW_RAILS,
+    TW_RAIL_COUNT,
+    TW_N
+};
+constexpr uint32_t TW_PATH_SLOTS = 176;
+struct LevelTables {
+    std::array<uint32_t, TW_N> word{};
+    std::array<uint64_t, (TW_N + 63) / 64> held_bits{};
+    // the pointers its level's load wrote (the volumes, boxes, spheres, cylinders, cameras, rails; 0 for an object the gameplay
+    // file does not have)
+    std::array<uint32_t, 6> own{};
+    bool held(uint32_t k) const { return k < TW_N && ((held_bits[k >> 6] >> (k & 63u)) & 1u) != 0; }
+    void hold(uint32_t k, bool h) {
+        if (h) held_bits[k >> 6] |= uint64_t{1} << (k & 63u);
+        else held_bits[k >> 6] &= ~(uint64_t{1} << (k & 63u));
+    }
+};
+
 struct LevelRegistry {
     int key = KEY_BASE;
     int level = -1;  // the level whose gameplay file it is
@@ -106,6 +147,7 @@ struct LevelRegistry {
         PathSpline path;
     };
     std::vector<AddedPath> added;
+    LevelTables tables;  // its tables' words
     // the host memory it holds (its containers' bytes)
     size_t host_bytes() const;
 };
@@ -173,8 +215,46 @@ extern uint32_t g_ld_gen;
 // words the game has just stored there), each found through the index; no record: the EE store alone, counted
 void record_written(uint32_t a, const uint32_t* w, uint32_t n);
 // orig: (host) every live registry's records and added paths and the index rebuilt from the EE tables and records as they are
-// now (the oracle's import: its cases write the level data to EE)
+// now (the oracle's import: its cases write the level data to EE); the tables' words of every registry whose tables are where
+// the pull can read them (the current one's the engine's, a registry's not swapped in its block's) taken again too
 void registry_pull_from_ee();
+
+// ---- the current registry: whose tables' words the engine's tables hold now ----
+// The base's; inside ld_enter .. ld_leave the imported class's level's (a base enemy's in a world's section: the base's again);
+// while a world section's objects are the engine's (ld_engine_take .. ld_engine_restore) the world's; nested as leveldata.cpp
+// nests the copies (one ld_enter inside one ld_engine_take). The hooks below sit beside leveldata.cpp's copies of the words and
+// follow them exactly; they run in every read mode.
+// orig: (host) the current registry's tables (nullptr: none answers - no level loaded, the base's overlay translation not the
+// current one, or a registry dropped while its words were the engine's)
+const LevelTables* registry_tables_current();
+// orig: (host) registry `key`'s tables (KEY_BASE: the base's; nullptr none)
+const LevelTables* registry_tables_of(int key);
+// orig: (host) the tables whose word `k` is at EE `a` for level `level`'s own code (lvd::of_level): level `level`'s registry's
+// when `a` is that word in its block, the current registry's when `a` is the engine's; nullptr otherwise (a view of a table
+// no registry holds: the twin's own path table)
+const LevelTables* registry_tables_at(int level, uint32_t a, uint32_t k);
+// orig: (host) ld_enter: registry `key`'s words copied into the engine's tables (the engine's kept aside); ld_leave: the
+// engine's copied back into registry `key`'s block, the kept ones the engine's again
+void registry_tables_enter(int key);
+void registry_tables_leave(int key);
+// orig: (host) ld_enter / ld_leave's case of a base enemy in a world's section: the words ld_engine_take kept (the base's)
+// copied into the engine's tables, the world's kept aside; then the engine's copied back where ld_engine_take keeps them
+void registry_tables_base_enter();
+void registry_tables_base_leave();
+// orig: (host) ld_engine_take: registry `key`'s words the engine's (the engine's kept); ld_engine_restore: the engine's copied
+// into that registry's block (`has`: it still exists), the kept ones the engine's again
+void registry_tables_take(int key);
+void registry_tables_restore(bool has);
+// orig: (host) the open engine wrote word `k` of the engine's tables (key KEY_ENGINE) or of registry `key`'s block: `value`
+// (ld_path_reserve / ld_path_release's slots, a section's or ld_rails_put's rail table)
+constexpr int KEY_ENGINE = -2;
+void registry_table_written(int key, uint32_t k, uint32_t value);
+// The swaps' and the hooks' counters (since the start)
+struct TableStats {
+    uint64_t enters = 0, leaves = 0, base_enters = 0, base_leaves = 0, takes = 0, restores = 0, written = 0, written_lost = 0;
+    uint64_t realigned = 0;  // (a copy back found the engine's words another registry's: the words carried over)
+};
+TableStats table_stats();
 
 // ---- RAC1_LD_VERIFY ----
 // RAC1_LD_VERIFY=<n> (0 / unset off): every registry compared with its EE tables at its build and then every n game frames.

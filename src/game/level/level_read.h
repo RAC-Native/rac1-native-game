@@ -13,8 +13,10 @@
 // native ..., EE ..." (the first 50 printed, the others counted). The oracle turns it on (ovl_oracle.cpp) and picks the
 // ports' mode with ORACLE_LD_READ (docs/oracle.md).
 //
-// The handles stay EE addresses: what lvd::path(i), box(), camera(), rail() return does not change; only the reads through
-// them do. Writers stay on level_write.h (the EE store and the native record together).
+// The handles stay EE addresses: what lvd::path(i), box(), camera(), rail() return does not change; with native they are taken
+// from the current registry's tables (level_registry.h: the same EE words, kept beside the swaps) instead of the EE table
+// words, and the reads through them come from the records. Writers stay on level_write.h (the EE store and the native record
+// together).
 //
 // The accessors (each `a` an EE address inside a record of that family; `p` a path's (or rail spine's) handle, `b` a shape's,
 // `v` a volume's, `c` a level camera's 0x20-byte entry, `r` a rail's 0x20-byte record):
@@ -59,6 +61,9 @@ enum class ReadAcc : uint8_t {
     VOLUME_U32, VOLUME_S32, VOLUME_F32, VOLUME_U16, VOLUME_S16, VOLUME_ROW, VOLUME_COPY_ROW, VOLUME_CENTRE, VOLUME_MAT, VOLUME_RADIUS,
     CAMERA_U32, CAMERA_S32, CAMERA_F32, CAMERA_U16, CAMERA_S16, CAMERA_ROW, CAMERA_COPY_ROW, CAMERA_POS, CAMERA_TYPE, CAMERA_ROT, CAMERA_DATA,
     RAIL_U32, RAIL_S32, RAIL_F32, RAIL_U16, RAIL_S16, RAIL_ROW, RAIL_COPY_ROW, RAIL_CENTRE, RAIL_REACH, RAIL_SPINE, RAIL_LOOP,
+    // the facade's table lookups (level_data.h): a word of the tables, not of a record
+    TABLE_PATH, TABLE_PATH_COUNT, TABLE_PATH_DATA, TABLE_VOLUME, TABLE_VOLUME_COUNT, TABLE_BOX, TABLE_BOX_LIST, TABLE_BOX_COUNT,
+    TABLE_CAMERA, TABLE_CAMERA_COUNT, TABLE_RAIL, TABLE_RAIL_COUNT, TABLE_OF_LEVEL_PATH, TABLE_OF_LEVEL_BOX_LIST,
     COUNT
 };
 const char* read_acc_name(ReadAcc acc);
@@ -68,6 +73,12 @@ const char* read_acc_name(ReadAcc acc);
 uint32_t read_native_word(uint32_t a, ReadAcc acc);
 void read_native_words(uint32_t a, uint32_t* out, uint32_t n, ReadAcc acc);
 void read_native_copy_row(uint32_t dst, uint32_t a, ReadAcc acc);
+// The facade's table lookups' native side (level_data.h): word `k` (level_registry.h's TableWord) of the current registry's
+// tables, the EE word at `a` (the word the lookup reads in ee) when none is current or the word is not held (a miss, counted
+// by `acc`); the check mode compares the answer with the EE word. read_level_table_word: of level `level`'s own tables
+// (lvd::of_level), `a` the word its level_own_table names
+uint32_t read_table_word(uint32_t k, uint32_t a, ReadAcc acc);
+uint32_t read_level_table_word(int level, uint32_t k, uint32_t a, ReadAcc acc);
 
 // Counters since the start (or the last reset): native reads (words), misses, differences found by the check
 struct ReadStats {

@@ -495,6 +495,8 @@ void check_added_path() {
     }
     for (uint32_t k = 0; k < LD_PATH_MAX; ++k) w32(table + 4 * k, keep[k]);
     for (uint32_t k = 0; k < mods.size(); ++k) w32(0x000df000u + 4 * k, mods[k]);
+    // (the table put back by hand, as a case writes it: the pull brings the registry's tables' words along)
+    lvd::registry_pull_from_ee();
     std::vector<lvd::RegistryDiff> d;
     if (why.empty() && lvd::registry_compare_base(d, 4) != 0) why = "the tables differ after it";
     if (!why.empty()) {

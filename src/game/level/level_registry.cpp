@@ -166,6 +166,29 @@ View block_view(uint32_t b) {
     return v;
 }
 
+// The EE address of table word `k` (level_registry.h's TableWord) in the tables of `v`
+uint32_t view_word(const View& v, uint32_t k) {
+    if (k < TW_PATH_SLOTS) return v.path_table + 4 * k;
+    switch (k) {
+    case TW_PATH_COUNT: return v.path_count;
+    case TW_PATH_DATA: return v.path_data;
+    case TW_VOLUMES: return v.vol;
+    case TW_VOLUME_COUNT: return v.vol_n;
+    case TW_BOXES: return v.shape[0];
+    case TW_BOX_COUNT: return v.shape_n[0];
+    case TW_SPHERES: return v.shape[1];
+    case TW_SPHERE_COUNT: return v.shape_n[1];
+    case TW_CYLINDERS: return v.shape[2];
+    case TW_CYLINDER_COUNT: return v.shape_n[2];
+    case TW_CAMERAS: return v.cam;
+    case TW_CAMERA_COUNT: return v.cam_n;
+    case TW_RAILS: return v.rail;
+    default: return v.rail_n;
+    }
+}
+// the objects with a pointer and a count: (pointer word, count word), in LevelTables::own's order
+constexpr uint32_t kTablePtr[6] = {TW_VOLUMES, TW_BOXES, TW_SPHERES, TW_CYLINDERS, TW_CAMERAS, TW_RAILS};
+
 // ---- the records' EE addresses ----
 // The addresses of `r`'s records as the tables of `v` name them now (its build: the load or lay_out has just placed them)
 void take_addresses(LevelRegistry& r, const View& v) {
@@ -213,10 +236,13 @@ struct Entry {
 };
 std::vector<Entry> g_index;
 bool g_index_dirty = true;
-// (a record may have moved or gone: the index is rebuilt at the next lookup, the read API's resolved views drop theirs)
+void refresh_current();
+// (a record may have moved or gone: the index is rebuilt at the next lookup, the read API's resolved views drop theirs; a
+// registry may have gone: the current tables found again)
 void index_dirty() {
     g_index_dirty = true;
     ++g_ld_gen;
+    refresh_current();
 }
 std::vector<std::pair<Entry, Entry>> g_overlaps;  // (live records whose bytes overlap: an error the verify reports)
 bool g_overlaps_said = true;
@@ -225,6 +251,53 @@ IndexStats g_stats;
 LevelRegistry* reg_of(int key) {
     if (key == KEY_BASE) return g_base.get();
     return key >= 0 && key < KEYS ? g_twin[key].get() : nullptr;
+}
+
+// ---- the current registry (level_registry.h): leveldata.cpp's copies of the tables' words, followed ----
+constexpr int KEY_NONE = -3;  // (no registry's: the words of a registry dropped while they were the engine's)
+int g_cur = KEY_BASE;          // whose words the engine's tables hold
+int g_enter_prev = KEY_NONE;   // whose words ld_enter keeps aside (leveldata.cpp's g_saved), while g_in_enter
+bool g_in_enter = false;
+int g_take_prev = KEY_NONE;    // whose words ld_engine_take keeps aside (g_taken_saved), while g_taken
+int g_take_key = KEY_NONE;     // the registry taken
+bool g_taken = false;
+const LevelTables* g_cur_tables = nullptr;
+uint32_t g_cur_ovl_gen = 0xffffffffu;
+TableStats g_tstats;
+
+void refresh_current() {
+    const LevelRegistry* r = reg_of(g_cur);
+    // (the base's words are the engine's only under the overlay translation it was built under)
+    if (r != nullptr && g_cur == KEY_BASE && ovl_reloc_level() != g_base_ovl) r = nullptr;
+    g_cur_tables = r != nullptr ? &r->tables : nullptr;
+    g_cur_ovl_gen = g_ovl_gen;
+}
+
+// registry `key`'s words are in the engine's tables or kept aside by a swap (a write into its block is then lost: the swap's end
+// copies the engine's or the kept words over it)
+bool swapped_in(int key) { return key == g_cur || (g_in_enter && key == g_enter_prev) || (g_taken && key == g_take_prev); }
+
+// registry `key` dropped: nothing names it any more
+void tables_forget(int key) {
+    if (g_cur == key) g_cur = KEY_NONE;
+    if (g_enter_prev == key) g_enter_prev = KEY_NONE;
+    if (g_take_prev == key) g_take_prev = KEY_NONE;
+    if (g_take_key == key) g_take_key = KEY_NONE;
+}
+
+void rehold_all(LevelRegistry& r);
+// the engine's words (registry `from`'s) copied into registry `to`'s block by a swap's end: `to`'s from now on
+void carry(int from, int to) {
+    if (from == to) return;
+    LevelRegistry* t = reg_of(to);
+    if (t == nullptr) return;
+    ++g_tstats.realigned;
+    if (const LevelRegistry* f = reg_of(from); f != nullptr) {
+        t->tables.word = f->tables.word;
+        rehold_all(*t);
+    } else {
+        t->tables.held_bits = {};  // (the words of a registry gone: not known)
+    }
 }
 
 void index_add(std::vector<Entry>& out, const LevelRegistry& r) {
@@ -282,6 +355,66 @@ void* path_slot(PathSpline& p, uint32_t o) {
     }
 }
 void* shape_slot(Shape& s, uint32_t o) { return o < 0x40 ? static_cast<void*>(&s.matrix[o / 4]) : o < 0x80 ? static_cast<void*>(&s.to_unit[(o - 0x40) / 4]) : nullptr; }
+
+// ---- the tables' words ----
+// object j's (LevelTables::own's order) records: in the gameplay file or not, their number, the first one's EE address (0 none)
+struct ObjRecords {
+    bool has = false;
+    size_t n = 0;
+    uint32_t first = 0;
+};
+ObjRecords object_records(const LevelRegistry& r, int j) {
+    const auto first = [](const std::vector<uint32_t>& ee) { return ee.empty() ? 0u : ee[0]; };
+    switch (j) {
+    case 0: return {r.has_volumes, r.volumes.size(), first(r.volume_ee)};
+    case 1: case 2: case 3: return {r.has_shapes[static_cast<size_t>(j - 1)], r.shapes[static_cast<size_t>(j - 1)].size(), first(r.shape_ee[static_cast<size_t>(j - 1)])};
+    case 4: return {r.has_cameras, r.cameras.size(), first(r.camera_ee)};
+    default: return {r.has_rails, r.rails.size(), first(r.rail_ee)};
+    }
+}
+
+// whether word `k` of `r`'s tables is held (level_registry.h's LevelTables), from its records as they are now
+void rehold(LevelRegistry& r, uint32_t k) {
+    LevelTables& t = r.tables;
+    const uint32_t w = t.word[k];
+    if (k < TW_PATH_SLOTS) {
+        bool h = w == 0;
+        if (!h) {
+            const Entry* e = index_find(w);
+            h = e != nullptr && e->lo == w && (e->kind == RecordKind::PATH || e->kind == RecordKind::ADDED_PATH);
+        }
+        t.hold(k, h);
+        return;
+    }
+    if (k == TW_PATH_COUNT) {
+        t.hold(k, r.has_paths && static_cast<uint64_t>(w) == r.paths.size());
+        return;
+    }
+    if (k == TW_PATH_DATA) {
+        t.hold(k, r.has_paths);
+        return;
+    }
+    const int j = static_cast<int>(k - TW_VOLUMES) / 2;
+    const uint32_t pk = kTablePtr[j], p = t.word[pk];
+    const ObjRecords o = object_records(r, j);
+    const bool ptr = o.has && p == t.own[static_cast<size_t>(j)] && (o.n == 0 || o.first == p);
+    t.hold(pk, ptr);
+    t.hold(pk + 1, ptr && static_cast<uint64_t>(t.word[pk + 1]) == o.n);
+}
+void rehold_all(LevelRegistry& r) {
+    for (uint32_t k = 0; k <= TW_PATH_DATA; ++k) rehold(r, k);
+    for (const uint32_t pk : kTablePtr) rehold(r, pk);
+}
+// `r`'s tables' words taken from the tables of `v` (its build, the pull); `rails`: its rail table is its own there (else the rails'
+// pointer its load wrote is kept: a section's table is in its place)
+void take_words(LevelRegistry& r, const View& v, bool rails) {
+    LevelTables& t = r.tables;
+    for (uint32_t k = 0; k < TW_N; ++k) t.word[k] = lwu(view_word(v, k));
+    for (int j = 0; j < 6; ++j) {
+        if (j == 5 && !rails) continue;
+        t.own[static_cast<size_t>(j)] = object_records(r, j).has ? t.word[kTablePtr[j]] : 0u;
+    }
+}
 
 // A difference's handler (the comparison only reports: no native slot changes)
 using Sink = void (*)(void* ctx, const RegistryDiff& d);
@@ -435,6 +568,12 @@ void compare_view(LevelRegistry& r, const View& v, Comparer& c) {
     if (v.zones != 0 && !r.zones.empty() && !c.full()) {
         if (const uint32_t g = lwu(v.zones); g != 0) c.bytes("zone grid", r.zones.bytes, g);
     }
+    // the tables' words (what the facade's lookups answer with RAC1_LD_READ=native), held or not, against their EE words (the
+    // rails' pair only where the rail table is the registry's own view's)
+    for (uint32_t k = 0; k < TW_N && !c.full(); ++k) {
+        if ((k == TW_RAILS || k == TW_RAIL_COUNT) && v.rails != View::Rails::Exact) continue;
+        c.word("table word", static_cast<int32_t>(k), 0, r.tables.word[k], view_word(v, k));
+    }
 }
 
 // ---- the verify's log ----
@@ -538,6 +677,7 @@ void drop_gone_twins() {
             summary(k, *g_twin[k]);
             g_twin[k].reset();
             g_twin_block[k] = 0;
+            tables_forget(k);
             index_dirty();
         }
 }
@@ -603,6 +743,98 @@ const LevelRegistry* registry_base() { return g_base.get(); }
 // orig: (host) see level_registry.h
 const LevelRegistry* registry_of(int key) { return key >= 0 && key < KEYS ? g_twin[key].get() : nullptr; }
 
+// ---- the current registry ----
+// orig: (host) see level_registry.h
+const LevelTables* registry_tables_current() {
+    if (g_cur_ovl_gen != g_ovl_gen) refresh_current();
+    return g_cur_tables;
+}
+// orig: (host) see level_registry.h
+const LevelTables* registry_tables_of(int key) {
+    const LevelRegistry* r = reg_of(key);
+    return r != nullptr ? &r->tables : nullptr;
+}
+// orig: (host) see level_registry.h
+const LevelTables* registry_tables_at(int level, uint32_t a, uint32_t k) {
+    if (k >= TW_N) return nullptr;
+    if (const LevelRegistry* r = reg_of(level); r != nullptr && level >= 0 && level < KEYS && g_twin_block[level] != 0 && a == view_word(block_view(g_twin_block[level]), k))
+        return &r->tables;
+    if (a == view_word(engine_view(), k)) return registry_tables_current();
+    return nullptr;
+}
+// orig: (host) see level_registry.h
+void registry_tables_enter(int key) {
+    g_enter_prev = g_cur;
+    g_in_enter = true;
+    g_cur = key;
+    ++g_tstats.enters;
+    refresh_current();
+}
+// orig: (host) see level_registry.h
+void registry_tables_leave(int key) {
+    carry(g_cur, key);  // (the engine's copied into its block)
+    g_cur = g_enter_prev;
+    g_enter_prev = KEY_NONE;
+    g_in_enter = false;
+    ++g_tstats.leaves;
+    refresh_current();
+}
+// orig: (host) see level_registry.h
+void registry_tables_base_enter() {
+    g_enter_prev = g_cur;
+    g_in_enter = true;
+    g_cur = g_take_prev;
+    ++g_tstats.base_enters;
+    refresh_current();
+}
+// orig: (host) see level_registry.h
+void registry_tables_base_leave() {
+    carry(g_cur, g_take_prev);  // (the engine's copied where ld_engine_take keeps the base's)
+    g_cur = g_enter_prev;
+    g_enter_prev = KEY_NONE;
+    g_in_enter = false;
+    ++g_tstats.base_leaves;
+    refresh_current();
+}
+// orig: (host) see level_registry.h
+void registry_tables_take(int key) {
+    g_take_prev = g_cur;
+    g_take_key = key;
+    g_taken = true;
+    g_cur = key;
+    ++g_tstats.takes;
+    refresh_current();
+}
+// orig: (host) see level_registry.h
+void registry_tables_restore(bool has) {
+    if (has) carry(g_cur, g_take_key);  // (the engine's copied into the taken registry's block)
+    g_cur = g_take_prev;
+    g_take_prev = KEY_NONE;
+    g_take_key = KEY_NONE;
+    g_taken = false;
+    ++g_tstats.restores;
+    refresh_current();
+}
+// orig: (host) see level_registry.h
+void registry_table_written(int key, uint32_t k, uint32_t value) {
+    if (k >= TW_N) return;
+    LevelRegistry* r = nullptr;
+    if (key == KEY_ENGINE) {
+        r = reg_of(g_cur);
+    } else if (swapped_in(key)) {
+        ++g_tstats.written_lost;  // (its block's word: overwritten when the swap ends, as in EE)
+        return;
+    } else {
+        r = reg_of(key);
+    }
+    if (r == nullptr) return;
+    r->tables.word[k] = value;
+    rehold(*r, k);
+    ++g_tstats.written;
+}
+// orig: (host) see level_registry.h
+TableStats table_stats() { return g_tstats; }
+
 // orig: (host) see level_registry.h
 bool registry_parse(std::span<const uint8_t> file, int level, LevelRegistry& out, std::string* error) {
     out = LevelRegistry{};
@@ -623,6 +855,11 @@ void registry_level_loaded(uint32_t gameplay) {
     std::vector<LevelRegistry::AddedPath> added;
     if (g_base != nullptr) added = std::move(g_base->added);
     g_base.reset();
+    // (the load has written the engine's tables: the new base's words; a swap still open keeps no registry's words any more)
+    g_cur = KEY_BASE;
+    g_in_enter = false;
+    g_enter_prev = KEY_NONE;
+    if (g_taken) g_take_prev = KEY_NONE;
     index_dirty();
     const uint32_t ram = ee_ram_size();
     if (gameplay == 0 || gameplay >= ram) return;
@@ -640,9 +877,12 @@ void registry_level_loaded(uint32_t gameplay) {
         for (size_t k = 0; k < r->cameras.size(); ++k) r->cameras[k].pvars = lwu(lwu(OV(0x0015ef50)) + static_cast<uint32_t>(k) * 0x20 + 0x1c);
     copy_zone_grid(lwu(OV(0x0015f600)), r->zones);
     take_addresses(*r, engine_view());
+    take_words(*r, engine_view(), true);
     r->added = std::move(added);
     g_base = std::move(r);
     g_base_ovl = ovl_reloc_level();
+    rehold_all(*g_base);
+    refresh_current();
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     report_build(*g_base, KEY_BASE, us, error);
     if (g_ld_verify > 0) {
@@ -670,9 +910,12 @@ void registry_context_made(int key, int level, const std::vector<uint8_t>& gamep
     if (r->has_cameras && cams != 0 && lwu(block + R_CAMERAS + 4) == r->cameras.size())
         for (size_t k = 0; k < r->cameras.size(); ++k) r->cameras[k].pvars = lwu(cams + static_cast<uint32_t>(k) * 0x20 + 0x1c);
     take_addresses(*r, block_view(block));
+    take_words(*r, block_view(block), true);
     g_twin[key] = std::move(r);
     g_twin_block[key] = block;
     g_twin_rails[key] = lwu(block + R_RAILS);
+    rehold_all(*g_twin[key]);
+    refresh_current();
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     report_build(*g_twin[key], key, us, error);
     if (g_ld_verify > 0) verify(*g_twin[key], block_view(block), key, true);
@@ -799,6 +1042,7 @@ void registry_context_dropped(int key) {
     summary(key, *g_twin[key]);
     g_twin[key].reset();
     g_twin_block[key] = 0;
+    tables_forget(key);
     index_dirty();
 }
 
@@ -841,6 +1085,15 @@ void registry_paths_taken(int key, uint32_t table, uint32_t n) {
         g->path_ee[k] = a;
     }
     index_dirty();
+    // (the block's path table and count: the table's paths, 0 past them; lost when its words are swapped in, as the block's)
+    if (!swapped_in(key)) {
+        for (uint32_t k = 0; k < TW_PATH_SLOTS; ++k) g->tables.word[TW_PATH + k] = k < n ? lwu(table + 4 * k) : 0u;
+        g->tables.word[TW_PATH_COUNT] = n;
+        ++g_tstats.written;
+    } else {
+        ++g_tstats.written_lost;
+    }
+    rehold_all(*g);
 }
 
 // orig: (host) see level_registry.h
@@ -1041,7 +1294,23 @@ void registry_pull_from_ee() {
             pull_view(*g_twin[k], bv, lwu(bv.rail) == g_twin_rails[k]);
         }
     }
+    // the tables' words where they are now: the current registry's the engine's (the base's: while its overlay translation is
+    // the current one, whatever the level word holds), a registry not swapped in its block's (the words kept aside by a swap: as
+    // they are)
+    if (g_base != nullptr && g_cur == KEY_BASE && ovl_reloc_level() == g_base_ovl) take_words(*g_base, engine_view(), sections_current() <= 0);
+    for (int k = 0; k < KEYS; ++k) {
+        if (g_twin[k] == nullptr) continue;
+        if (k == g_cur) {
+            take_words(*g_twin[k], engine_view(), false);
+        } else if (!swapped_in(k)) {
+            const View bv = block_view(g_twin_block[k]);
+            take_words(*g_twin[k], bv, lwu(bv.rail) == g_twin_rails[k]);
+        }
+    }
     index_dirty();
+    if (g_base != nullptr) rehold_all(*g_base);
+    for (int k = 0; k < KEYS; ++k)
+        if (g_twin[k] != nullptr) rehold_all(*g_twin[k]);
 }
 
 // orig: (host) see level_registry.h

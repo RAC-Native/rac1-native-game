@@ -12,6 +12,7 @@
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
 #include <game/enhance/setpieces.h>
+#include <game/level/level_registry.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl.h>
@@ -1032,6 +1033,9 @@ void apply_state(int idx) {
     // (stage 7) its grind rails the game's (the hero's rail search reads the current section's): none when it has none
     sw(OV(0x0015f70c), idx != 0 ? s.rails : g_main.rails);
     sw(OV(0x0015f710), idx != 0 ? static_cast<uint32_t>(s.rail_count) : g_main.rail_count);
+    // (stage 5) the same words into the current native registry's tables
+    lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_RAILS, idx != 0 ? s.rails : g_main.rails);
+    lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_RAIL_COUNT, idx != 0 ? static_cast<uint32_t>(s.rail_count) : g_main.rail_count);
     // (a world's) the same table its level's own code sees (its sites read its registry's rails: a rail camera's test of the rail
     // Ratchet grinds, Batalia's type 3, compared another copy's points and let go of him every other frame)
     if (g_worlds && world) ld_rails_put(ld_world_key(s.world), s.rails, static_cast<uint32_t>(s.rail_count));

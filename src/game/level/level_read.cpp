@@ -44,17 +44,20 @@ const char* const kNames[N_ACC] = {
     "volume_u32", "volume_s32", "volume_f32", "volume_u16", "volume_s16", "volume_row", "volume_copy_row", "volume_centre", "volume_mat", "volume_radius",
     "camera_u32", "camera_s32", "camera_f32", "camera_u16", "camera_s16", "camera_row", "camera_copy_row", "camera_pos", "camera_type", "camera_rot", "camera_data_of",
     "rail_u32", "rail_s32", "rail_f32", "rail_u16", "rail_s16", "rail_row", "rail_copy_row", "rail_centre", "rail_reach", "rail_spine", "rail_loop",
+    "path", "path_count", "path_data", "volume", "volume_count", "box", "box_list", "box_count",
+    "camera", "camera_count", "rail", "rail_count", "of_level_path", "of_level_box_list",
 };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == N_ACC);
 
-enum class Family : uint8_t { PATH, SHAPE, VOLUME, CAMERA, RAIL };
+enum class Family : uint8_t { PATH, SHAPE, VOLUME, CAMERA, RAIL, TABLE };
 Family family_of(ReadAcc acc) {
     const auto a = static_cast<uint8_t>(acc);
     if (a < static_cast<uint8_t>(ReadAcc::SHAPE_U32)) return Family::PATH;
     if (a < static_cast<uint8_t>(ReadAcc::VOLUME_U32)) return Family::SHAPE;
     if (a < static_cast<uint8_t>(ReadAcc::CAMERA_U32)) return Family::VOLUME;
     if (a < static_cast<uint8_t>(ReadAcc::RAIL_U32)) return Family::CAMERA;
-    return Family::RAIL;
+    if (a < static_cast<uint8_t>(ReadAcc::TABLE_PATH)) return Family::RAIL;
+    return Family::TABLE;
 }
 // a record of this kind serves this accessor (a shape accessor also reads a volume's first 0x80 bytes: the same layout)
 bool kind_serves(RecordKind k, Family f) {
@@ -63,20 +66,21 @@ bool kind_serves(RecordKind k, Family f) {
     case Family::SHAPE: return k == RecordKind::SHAPE || k == RecordKind::VOLUME;
     case Family::VOLUME: return k == RecordKind::VOLUME;
     case Family::CAMERA: return k == RecordKind::CAMERA;
-    default: return k == RecordKind::RAIL;
+    case Family::RAIL: return k == RecordKind::RAIL;
+    default: return false;  // (a table's word: no record's)
     }
 }
 
 struct Counter {
     uint64_t reads = 0, misses = 0, differs = 0;
     std::array<uint32_t, MISS_KEPT> first{};
-    std::array<uint8_t, MISS_KEPT> why{};  // 0 no record, 1 another kind, 2 a word the record does not hold
+    std::array<uint8_t, MISS_KEPT> why{};  // 0 no record, 1 another kind, 2 a word the record (or the table) does not hold, 3 no table
     std::array<const void*, MISS_KEPT> from{};  // the reader's code address (the accessor is inlined into it)
 };
 std::array<Counter, N_ACC> g_count;
 uint64_t g_differs_said = 0;
 bool g_native_seen = false;
-const char* const kWhy[3] = {"no record", "another kind", "not held"};
+const char* const kWhy[4] = {"no record", "another kind", "not held", "no table"};
 
 void miss(Counter& c, uint32_t a, uint8_t why, const void* from) {
     if (c.misses < MISS_KEPT) {
@@ -175,6 +179,32 @@ void read_native_copy_row(uint32_t dst, uint32_t a, ReadAcc acc) {
     for (uint32_t k = 0; k < 4; ++k) sw(d + 4 * k, w[k]);
 }
 
+namespace {
+uint32_t table_word(const LevelTables* t, uint32_t k, uint32_t a, ReadAcc acc, const void* from) {
+    g_native_seen = true;
+    Counter& c = g_count[static_cast<size_t>(acc)];
+    ++c.reads;
+    if (t == nullptr || !t->held(k)) {
+        miss(c, a, t == nullptr ? 3 : 2, from);
+        return lwu(a);
+    }
+    const uint32_t v = t->word[k];
+    if (g_ld_read_check) {
+        const uint32_t e = lwu(a);
+        if (e != v) differs(acc, c, a, v, e);
+    }
+    return v;
+}
+}  // namespace
+
+// orig: (host) see level_read.h
+uint32_t read_table_word(uint32_t k, uint32_t a, ReadAcc acc) { return table_word(registry_tables_current(), k, a, acc, RAC1_LD_CALLER); }
+
+// orig: (host) see level_read.h
+uint32_t read_level_table_word(int level, uint32_t k, uint32_t a, ReadAcc acc) {
+    return table_word(registry_tables_at(level, a, k), k, a, acc, RAC1_LD_CALLER);
+}
+
 // orig: (host) see level_read.h (PathView's lookup, once)
 void PathView::resolve(uint32_t a) {
     const RecordRef r = record_at(a);
@@ -225,6 +255,26 @@ void read_report() {
     if (t.misses != 0)
         std::printf("[ld-read] (a miss's @offset: its reader's code address from read_report's; addr2line -f at read_report's symbol + offset)\n");
     if (t.differs > DIFFS_SAID) std::printf("[ld-read] differs: %llu in all (the first %llu printed)\n", static_cast<unsigned long long>(t.differs), static_cast<unsigned long long>(DIFFS_SAID));
+    {
+        uint64_t looks = 0, missed = 0;
+        for (size_t k = static_cast<size_t>(ReadAcc::TABLE_PATH); k < N_ACC; ++k) {
+            looks += g_count[k].reads;
+            missed += g_count[k].misses;
+        }
+        const TableStats s = table_stats();
+        std::printf("[ld-read] tables: %llu lookups, %llu misses; ld_enter %llu / ld_leave %llu, a base enemy in a world %llu / %llu, ld_engine_take %llu / "
+                    "ld_engine_restore %llu; words written %llu (%llu into a block swapped in: lost there too), carried over %llu\n",
+                    static_cast<unsigned long long>(looks), static_cast<unsigned long long>(missed), static_cast<unsigned long long>(s.enters),
+                    static_cast<unsigned long long>(s.leaves), static_cast<unsigned long long>(s.base_enters), static_cast<unsigned long long>(s.base_leaves),
+                    static_cast<unsigned long long>(s.takes), static_cast<unsigned long long>(s.restores), static_cast<unsigned long long>(s.written),
+                    static_cast<unsigned long long>(s.written_lost), static_cast<unsigned long long>(s.realigned));
+        if (looks != 0) {
+            std::printf("[ld-read] tables' lookups by accessor:");
+            for (size_t k = static_cast<size_t>(ReadAcc::TABLE_PATH); k < N_ACC; ++k)
+                if (g_count[k].reads != 0) std::printf(" %s %llu", kNames[k], static_cast<unsigned long long>(g_count[k].reads));
+            std::printf("\n");
+        }
+    }
     std::fflush(stdout);
 }
 

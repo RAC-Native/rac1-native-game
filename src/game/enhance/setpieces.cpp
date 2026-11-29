@@ -9,6 +9,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
+#include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <host/level_slots.h>
@@ -29,7 +30,6 @@ namespace {
 constexpr uint32_t P = 0x0013f350;          // the player block
 constexpr uint32_t STATE = 0x001413d4;      // his state (P + 0x2084)
 constexpr uint32_t OWNED = 0x0013d4c0;      // the items owned, a byte each
-constexpr uint32_t RAIL_TABLE = 0x0015f70c, RAIL_COUNT = 0x0015f710;
 constexpr uint32_t CAM_POS = 0x00166dc0, CAM_ANGLES = 0x00166dd0, CAM_ROWS = 0x00166fd0;
 constexpr int kHazards = 64;
 constexpr float kPi = 3.14159265f;
@@ -101,9 +101,9 @@ Rail* rail_of(int32_t h) { return h >= 1 && static_cast<size_t>(h) <= g_sp.rails
 // the rail's record in the game's table (its section the current one), 0 when it is not there
 uint32_t rail_entry(const Rail& r) {
     if (r.section != current_section()) return 0;
-    const uint32_t t = lwu(OV(RAIL_TABLE));
+    const uint32_t t = lvd::rail(0);  // (the table's pointer word)
     const int32_t at = r.index + sections_rail_first(r.section);  // (stage 10: a world's section has its level's rails first)
-    if (t == 0 || at >= lw(OV(RAIL_COUNT))) return 0;
+    if (t == 0 || at >= lvd::rail_count()) return 0;
     return t + static_cast<uint32_t>(at) * 0x20;
 }
 

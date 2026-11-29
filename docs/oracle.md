@@ -157,6 +157,9 @@ reported), a miss (read from EE and counted) and the pull (native follows EE wor
 It also checks the level-aware form (`lvd::of_level`, a level's own view of the paths and shape lists: in a session that
 imports the level its registry's copy, otherwise the loaded level's): with no session every level's own view is the loaded
 level's tables, and on levels 1, 2, 5, 7 and 16 each level-own literal it replaced names the same words (check `ld_of_level`).
+It also checks the facade's table lookups with `native` (the current registry's tables, checks `ld_table_*`): on every
+level every lookup and count equal with `ee` and `native`, the misses only where the tables hold no word, the check mode on
+a planted table word, a case's table words pulled, a section's rail table read from EE, the swaps' hooks, and a lookup's cost.
 The pull holds only records whose pointer and extent resolve in EE memory: a pointer a case's generator scrambled (a float
 where a path's, a list's or a rail spine's address is) leaves that record out of the index for that pull; its reads then miss
 and read EE, counted.

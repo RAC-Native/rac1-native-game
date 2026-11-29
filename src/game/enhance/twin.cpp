@@ -6,6 +6,7 @@
 #include <game/enhance/leveldata.h>
 #include <game/enhance/pool.h>
 #include <game/enhance/session.h>
+#include <game/level/level_data.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/globals.h>
@@ -357,9 +358,9 @@ bool capture() {
     }
     // the level's paths (RAC1_TWIN_PATHS=1: the session's twin sees them, through a view of its context)
     if (const char* e = std::getenv("RAC1_TWIN_PATHS"); e != nullptr && std::atoi(e) != 0) {
-        const uint32_t n = std::min<uint32_t>(lwu(OV(PATH_COUNT)), TWIN_PATH_MAX);
+        const uint32_t n = std::min<uint32_t>(static_cast<uint32_t>(lvd::path_count()), TWIN_PATH_MAX);
         for (uint32_t k = 0; k < n; ++k) {
-            const uint32_t p = lwu(OV(PATH_TABLE) + 4 * k);
+            const uint32_t p = lvd::path(static_cast<int32_t>(k));
             // (the whole path, within what read_capture takes: 0x10000 bytes, 0xfff points; beyond it, the copy's count word
             // the points copied, so that the session's copy and its count agree)
             const uint32_t pts = p != 0 ? std::min<uint32_t>(lwu(p), 0xfff) : 0;

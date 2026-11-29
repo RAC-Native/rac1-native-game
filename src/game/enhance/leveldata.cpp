@@ -266,6 +266,7 @@ int32_t ld_path_reserve(int level, int n, uint32_t* mem) {
         sw(PATH_TABLE + static_cast<uint32_t>(slot) * 4, a);
         *mem = a;
         lvd::registry_path_added(lvd::KEY_BASE, slot, a, size);  // (stage 5) a record of the base registry
+        lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_PATH + static_cast<uint32_t>(slot), a);  // (and the engine's table's slot)
         return slot;
     }
     if (!ld_registry_has(level)) {  // (the base's own objects)
@@ -276,6 +277,7 @@ int32_t ld_path_reserve(int level, int n, uint32_t* mem) {
         for (uint32_t k = 0; k < size; k += 4) sw(*mem + k, 0);
         sw(PATH_TABLE + static_cast<uint32_t>(slot) * 4, *mem);
         lvd::registry_path_added(lvd::KEY_BASE, slot, *mem, size);  // (stage 5) a record of the base registry
+        lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_PATH + static_cast<uint32_t>(slot), *mem);  // (and the engine's table's slot)
         return slot;
     }
     Registry& R = *g_reg[level];
@@ -296,6 +298,7 @@ int32_t ld_path_reserve(int level, int n, uint32_t* mem) {
     sw(R.block + R_PATHS + static_cast<uint32_t>(slot) * 4, a);
     *mem = a;
     lvd::registry_path_added(level, slot, a, size);  // (stage 5) a record of its native twin
+    lvd::registry_table_written(level, lvd::TW_PATH + static_cast<uint32_t>(slot), a);  // (and its block's slot)
     return slot;
 }
 
@@ -309,6 +312,7 @@ void ld_path_release(int level, int32_t index) {
         sw(PATH_TABLE + static_cast<uint32_t>(index) * 4, 0);
         g_base_free.push_back(index);
         lvd::registry_path_released(lvd::KEY_BASE, index);
+        lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_PATH + static_cast<uint32_t>(index), 0);
         return;
     }
     Registry& R = *g_reg[level];
@@ -319,6 +323,7 @@ void ld_path_release(int level, int32_t index) {
     sw(R.block + R_PATHS + static_cast<uint32_t>(index) * 4, 0);
     R.free_slots.push_back(index);
     lvd::registry_path_released(level, index);
+    lvd::registry_table_written(level, lvd::TW_PATH + static_cast<uint32_t>(index), 0);
 }
 
 // orig: (host) see leveldata.h
@@ -407,6 +412,8 @@ void ld_rails_put(int level, uint32_t table, uint32_t count) {
     if (!ld_registry_has(level)) return;
     sw(g_reg[level]->block + R_RAILS, table);
     sw(g_reg[level]->block + R_RAILS + 4, count);
+    lvd::registry_table_written(level, lvd::TW_RAILS, table);  // (stage 5) its native tables' words
+    lvd::registry_table_written(level, lvd::TW_RAIL_COUNT, count);
 }
 
 // orig: (host) see leveldata.h
@@ -459,6 +466,7 @@ int ld_enter(uint32_t moby) {
                 sw(b + k, *b0++);
             }
         }
+        lvd::registry_tables_base_enter();  // (stage 5) the current native registry: the base's
         static bool said = false;
         if (!said) std::printf("[ld] the base's enemies update on the base's level data in level %d's world (class %u first)\n", g_taken, cls);
         said = true;
@@ -474,6 +482,7 @@ int ld_enter(uint32_t moby) {
             sw(b + k, lwu(r + o.off + k));
         }
     }
+    lvd::registry_tables_enter(level);  // (stage 5) the current native registry: the class's level's
     return level;
 }
 
@@ -489,6 +498,7 @@ void ld_leave(int level) {
                 sw(b + k, *s++);
             }
         }
+        lvd::registry_tables_base_leave();  // (stage 5) the current native registry: the world's again
         return;
     }
     if (level < 0 || !ld_registry_has(level)) return;
@@ -501,6 +511,7 @@ void ld_leave(int level) {
             sw(b + k, *s++);
         }
     }
+    lvd::registry_tables_leave(level);  // (stage 5) the current native registry: the one ld_enter found
 }
 
 // ---- a world section's objects the engine's (stage 8) ----
@@ -519,6 +530,7 @@ bool ld_engine_take(int level) {
     }
     g_taken = level;
     g_ld_world = true;
+    lvd::registry_tables_take(level);  // (stage 5) the current native registry: the world's
     return true;
 }
 
@@ -537,6 +549,7 @@ void ld_engine_restore() {
     }
     g_taken = -1;
     g_ld_world = false;
+    lvd::registry_tables_restore(has);  // (stage 5) the current native registry: the one ld_engine_take found
 }
 
 // ---- placements ----
