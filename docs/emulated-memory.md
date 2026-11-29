@@ -23,11 +23,18 @@ range of emulated memory by function, its trap stops the game at the first acces
 The comparison modes `RAC1_LD_READ=ee`, `RAC1_LD_GRIDS=ee` and `RAC1_CACHE_TABLES=0` read emulated memory as before; they
 give the same behaviour and the same RAM hash.
 
+The level data's claim (no game code reads the records' EE words but the level's load, the registry's build, the writers and
+the sections' swap) is checked in two ways: the guard's census on the tours, and a static sweep of `src/game` and `src/host`
+for every use of a record's EE address outside the read API and the writers. The sweep follows an address by name within a
+file and into the functions it is handed to; it cannot follow one through a moby variable set in another file, a table of
+function pointers, the generated code or a plugin.
+
 ## Still in emulated memory, and the stage that moves it
 
 | What | Why it stays now | Stage |
 |---|---|---|
 | The level data's records' EE image and its writers' EE writes; the camera data blocks; the moby groups | records are named by their EE address in moby variables, the camera types write their data blocks as moby state, and plugins read the image (the SDK keeps its layout until it breaks) | 7 (the mobys' variables), 10 (the plugin SDK) |
+| The twin capture's copy of the level's paths (`RAC1_TWIN_PATHS=1`, `src/game/enhance/twin.cpp`) | a tool's copy of each path's bytes for a session's twin, taken from the EE image | with the image (7 / 10) |
 | The world sections' rail tables in the open engine | built by hand from the level's and the mod's rails; no registry holds them, so their lookups read EE memory | not assigned yet |
 | The four static tables of a level mod's composed overlay and of the title | no cache file of their own (the cache is per planet, made from the disc) | not assigned yet |
 | The collision tree, mesh-list and grid pointer words | the keys the host copies are found by | the level load's rewrite (7 / 10) |
