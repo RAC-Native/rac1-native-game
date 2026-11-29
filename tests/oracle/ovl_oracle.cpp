@@ -7,7 +7,6 @@
 
 
 #include <game/collision/collision_scene.h>
-#include <game/collision/collision_state.h>
 #include <game/enhance/advanced.h>
 #include <game/level/level_grids.h>
 #include <game/level/level_read.h>
@@ -58,11 +57,8 @@ int main(int argc, char** argv) {
     // ORACLE_LD_READ's mode (native by default, the records pulled from EE before each: oracle_env.cpp's check_fn), every native
     // read compared with the EE words
     rac1::lvd::set_read_check(true);
-    // the collision's results (stage 5): the harness (level set-ups, generators, a batch's own code) in mirror, the native state
-    // and the EE words written at once, with the check mode on (every accessor read compared with the EE words); the compared
-    // port runs in ORACLE_COLL_STATE's mode (native by default, the flush after each: oracle_env.cpp's check_fn)
-    rac1::coll_state_set_mode(rac1::CollStateMode::Mirror);
-    rac1::coll_state_set_check(true);
+    // the collision's results (stage 5) are the native state everywhere (collision_state.h): the case's EE words imported before
+    // each compared port run, the state flushed to them after it (oracle_env.cpp's check_fn)
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     // --batch N: that batch only; --level N (or ORACLE_LEVEL=N): on level N's own overlay (task 0307)
     int level = std::getenv("ORACLE_LEVEL") != nullptr ? std::atoi(std::getenv("ORACLE_LEVEL")) : 0;

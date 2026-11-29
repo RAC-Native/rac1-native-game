@@ -46,7 +46,7 @@ struct MeshFromEe {
         return lbu(lwu(list + at(i) + 0xc) + static_cast<uint32_t>(lhu(list + at(i) + 0xa)) * 8 + t * 4 + b);
     }
 };
-// ... or from the collision scene's copy (RAC1_COLL_SCENE=native: collision_scene.h)
+// ... or from the collision scene's copy (collision_scene.h)
 struct MeshFromScene {
     const CollMeshScene& m;
     int32_t count() const { return m.count(); }
@@ -199,20 +199,18 @@ int32_t sphere_mesh_collide_from(const Mesh& mesh, uint32_t pos, float radius) {
 // +0x40 normal, +0x50.. triangle, +0x1c 0x1000 | flags, +0x18 0). Returns 1 on a hit. vf25..vf29 w lanes (caller leftovers)
 // are stored as 0. The original's chunk list (0x70000000 + 4 i) and vertices (0x70002000 + 16 i) are on the stack here
 // (8 KB: chunks[] 4 KB, verts 4 KB): nothing reads them after the call (stage 5, task C2a).
-// From RAC1_COLL_SCENE=native on, the list's values come from the collision scene of the list pointer (collision_scene.h;
-// in the check mode its source bytes' hash is compared with EE memory's first, a difference parses it again).
+// The list's values come from the collision scene of the list pointer (collision_scene.h; in the check mode its source
+// bytes' hash is compared with EE memory's first, a difference parses it again), or from EE memory when no scene holds it.
 int32_t sphere_mesh_collide(uint32_t pos, float radius) {
     const SprScope spr_scope(SprScopeId::SphereMeshCollide);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
     const uint32_t list = lwu(OV(0x00166c00u - 0x75e8));
     if (list == 0) return 0;
-    if (coll_scene_native()) {
-        std::shared_ptr<const CollMeshScene> m = coll_scene_mesh(list);
-        if (m != nullptr && coll_scene_check() && m->hash_ee() != m->source_hash()) {
-            m = coll_scene_mesh_stale(list, false);
-            if (m != nullptr && m->hash_ee() != m->source_hash()) coll_scene_mesh_stale(list, true);
-        }
-        if (m != nullptr) return sphere_mesh_collide_from(MeshFromScene{*m}, pos, radius);
+    std::shared_ptr<const CollMeshScene> m = coll_scene_mesh(list);
+    if (m != nullptr && coll_scene_check() && m->hash_ee() != m->source_hash()) {
+        m = coll_scene_mesh_stale(list, false);
+        if (m != nullptr && m->hash_ee() != m->source_hash()) coll_scene_mesh_stale(list, true);
     }
+    if (m != nullptr) return sphere_mesh_collide_from(MeshFromScene{*m}, pos, radius);
     return sphere_mesh_collide_from(MeshFromEe{list}, pos, radius);
 }
 

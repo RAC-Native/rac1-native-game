@@ -3,10 +3,9 @@
 // What the collision queries leave for their callers, typed. segment_collide, sphere_collide, capsule_collide,
 // sphere_mesh_collide and mobys_in_sphere (src/game/collision/collide_*.cpp, declared in game/ovl/ovl.h) leave their nearest
 // contact (the hit) and the mobys they touch (the hit list) in native state (collision_state.h); the original's EE words of
-// them, the block at 0x173e40 +0x18 .. +0x7f and the list 0x177f00, are written by a flush where a tool looks at EE memory
-// (RAC1_COLL_STATE=native, the default), or with the state at the same moment (mirror, ee); contact records go to the ring
-// 0x178100. The accessors here read the hit and the list from the native state (native, mirror) or from those EE words (ee);
-// the setters write the state (and the EE words with the projection). The block's head and the ring are EE memory.
+// them, the block at 0x173e40 +0x18 .. +0x7f and the list 0x177f00, are written by a flush where a tool looks at EE memory;
+// contact records go to the ring 0x178100. The accessors here read the hit and the list from the native state; the setters
+// write the state. The block's head and the ring are EE memory.
 //
 // The block 0x173e40 (the words before +0x18 are the queries' own state, not part of a hit):
 //   +0x00 the level's collision tree, +0x08 the posed-joint cache ring, +0x10 the query counter (a moby's +0x9c stamp),
@@ -27,61 +26,35 @@
 
 namespace rac1 {
 
-// Each read below takes the native state (RAC1_COLL_STATE=native or mirror) or the EE word (=ee); in the check mode
-// (RAC1_COLL_STATE_CHECK=1, which keeps the EE words current) it first compares the two and reports a difference under the
-// accessor's name.
+// Each read below takes the native state.
 // orig: (host) the moby the last query hit, 0 for the level's collision (+0x18: the most read word)
-inline uint32_t coll_hit_moby() {
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_word("coll_hit_moby", OV(0x00173e58), g_coll_state.hit.moby);
-    return g_coll_state_native ? g_coll_state.hit.moby : lwu(OV(0x00173e58));
-}
+inline uint32_t coll_hit_moby() { return g_coll_state.hit.moby; }
 // orig: (host) the last hit's flags (+0x1c; signed: a primitive's is negative)
-inline uint32_t coll_hit_flags() {
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_word("coll_hit_flags", OV(0x00173e5c), g_coll_state.hit.flags);
-    return g_coll_state_native ? g_coll_state.hit.flags : lwu(OV(0x00173e5c));
-}
+inline uint32_t coll_hit_flags() { return g_coll_state.hit.flags; }
 // orig: (host) the same flags read signed (+0x1c: above 0 a triangle of the level, below 0 a moby's primitive)
-inline int32_t coll_hit_flags_signed() {
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_word("coll_hit_flags_signed", OV(0x00173e5c), g_coll_state.hit.flags);
-    return g_coll_state_native ? static_cast<int32_t>(g_coll_state.hit.flags) : lw(OV(0x00173e5c));
-}
+inline int32_t coll_hit_flags_signed() { return static_cast<int32_t>(g_coll_state.hit.flags); }
 // orig: (host) the last contact point (+0x20; its y and z are +0x24 / +0x28)
-inline Vec4 coll_hit_point() {
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_vec("coll_hit_point", OV(0x00173e60), g_coll_state.hit.point);
-    return g_coll_state_native ? g_coll_state.hit.point : V(OV(0x00173e60));
-}
+inline Vec4 coll_hit_point() { return g_coll_state.hit.point; }
 // orig: (host) the query's position pushed out of the last contact (+0x30)
-inline Vec4 coll_hit_pushed() {
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_vec("coll_hit_pushed", OV(0x00173e70), g_coll_state.hit.pushed);
-    return g_coll_state_native ? g_coll_state.hit.pushed : V(OV(0x00173e70));
-}
+inline Vec4 coll_hit_pushed() { return g_coll_state.hit.pushed; }
 // orig: (host) the last contact's normal (+0x40; its z is +0x48)
-inline Vec4 coll_hit_normal() {
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_vec("coll_hit_normal", OV(0x00173e80), g_coll_state.hit.normal);
-    return g_coll_state_native ? g_coll_state.hit.normal : V(OV(0x00173e80));
-}
+inline Vec4 coll_hit_normal() { return g_coll_state.hit.normal; }
 // orig: (host) the last triangle hit's corner k = 0..2 (+0x50 + k * 0x10)
 inline Vec4 coll_hit_tri(int k) {
-    const uint32_t a = OV(0x00173e90) + static_cast<uint32_t>(k) * 0x10u;
-    if (k < 0 || k > 2) return V(a);  // (no such corner: the EE words there, as the original's read)
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_vec("coll_hit_tri", a, g_coll_state.hit.tri[k]);
-    return g_coll_state_native ? g_coll_state.hit.tri[k] : V(a);
+    if (k < 0 || k > 2) return V(OV(0x00173e90) + static_cast<uint32_t>(k) * 0x10u);  // (no such corner: the EE words there, as the original's read)
+    return g_coll_state.hit.tri[k];
 }
 // orig: (host) a vector's lane k = 0..3 as a float (the state's side of the lane accessors below)
 inline float coll_vec_lane(const Vec4& v, uint32_t k) { return k == 0 ? v.x : k == 1 ? v.y : k == 2 ? v.z : v.w; }
 // orig: (host) the last contact point's lane k = 0..2 (x, y, z: +0x20 + k * 4), as a loop over the lanes reads it
 inline float coll_hit_point_lane(uint32_t k) {
-    const uint32_t a = OV(0x00173e60) + 4u * k;
-    if (k > 3) return lwc1(a);  // (past the vector: the EE word there)
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_word("coll_hit_point_lane", a, f2u(coll_vec_lane(g_coll_state.hit.point, k)));
-    return g_coll_state_native ? coll_vec_lane(g_coll_state.hit.point, k) : lwc1(a);
+    if (k > 3) return lwc1(OV(0x00173e60) + 4u * k);  // (past the vector: the EE word there)
+    return coll_vec_lane(g_coll_state.hit.point, k);
 }
 // orig: (host) the last contact's normal's lane k = 0..2 (+0x40 + k * 4)
 inline float coll_hit_normal_lane(uint32_t k) {
-    const uint32_t a = OV(0x00173e80) + 4u * k;
-    if (k > 3) return lwc1(a);  // (past the vector: the EE word there)
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_word("coll_hit_normal_lane", a, f2u(coll_vec_lane(g_coll_state.hit.normal, k)));
-    return g_coll_state_native ? coll_vec_lane(g_coll_state.hit.normal, k) : lwc1(a);
+    if (k > 3) return lwc1(OV(0x00173e80) + 4u * k);  // (past the vector: the EE word there)
+    return coll_vec_lane(g_coll_state.hit.normal, k);
 }
 // orig: (host) the whole hit (+0x18 .. +0x7f), read now
 inline CollisionHit coll_hit() {
@@ -94,7 +67,7 @@ inline CollisionHit coll_hit() {
     for (int k = 0; k < 3; ++k) h.tri[k] = coll_hit_tri(k);
     return h;
 }
-// The setters write the native state, and with the projection the EE words the original stores, at once (collision_state.h).
+// The setters write the native state (collision_state.h).
 // orig: (host) the hit moby set (+0x18), as a few class updates do after a query
 inline void coll_hit_set_moby(uint32_t moby) { coll_state_put_moby(moby); }
 // orig: (host) the last contact's normal set (+0x40), as a few class updates do (they shorten it in place)
@@ -113,9 +86,9 @@ inline void coll_hit_clear_normal_z() { coll_state_put_lane(0x40, 2, 0); }
 // lanes' words as they are), for the copies of the hit's vectors into a caller's memory
 inline void coll_vec_store(uint32_t dst, const Vec4& v) { ee_write<Vec4>(dst & ~15u, v); }
 // orig: (host) the contact point as a live reference (+0x20): a read through it sees the later writes of the hit (the native
-// state's point, or the EE words with RAC1_COLL_STATE=ee), for a callee that reads the point again after its own query
-// rewrites it (explosion_effect_at_hit: the rocket of class 1034, shared_class295.cpp)
-inline const Vec4& coll_hit_point_live() { return g_coll_state_native ? g_coll_state.hit.point : V(OV(0x00173e60)); }
+// state's point), for a callee that reads the point again after its own query rewrites it (explosion_effect_at_hit: the
+// rocket of class 1034, shared_class295.cpp)
+inline const Vec4& coll_hit_point_live() { return g_coll_state.hit.point; }
 
 // The queries' own state (the words before +0x18: not part of a hit): EE memory (collision_state.h says why).
 // orig: (host) the level's collision tree (+0x00)
@@ -150,10 +123,8 @@ inline void coll_set_contact_next(uint32_t i) { sw(OV(0x00173e54), i); }
 inline uint32_t coll_hit_list() { return OV(0x00177f00); }
 // orig: (host) its entry i (past the list's room, i < 0 or i >= 0x80, the EE word there: the contact ring's)
 inline uint32_t coll_hit_list_at(int i) {
-    const uint32_t a = OV(0x00177f00) + static_cast<uint32_t>(i) * 4u;
-    if (i < 0 || i >= static_cast<int>(kCollHitListWords)) return lwu(a);
-    if (__builtin_expect(g_coll_state_check, false)) coll_state_check_word("coll_hit_list_at", a, g_coll_state.list[i]);
-    return g_coll_state_native ? g_coll_state.list[i] : lwu(a);
+    if (i < 0 || i >= static_cast<int>(kCollHitListWords)) return lwu(OV(0x00177f00) + static_cast<uint32_t>(i) * 4u);
+    return g_coll_state.list[i];
 }
 // orig: (host) its length (the entries before the 0; mobys_in_sphere returns the same count)
 inline int coll_hit_list_count() {

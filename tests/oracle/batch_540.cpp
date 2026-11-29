@@ -9,15 +9,17 @@
 //  - scene_mesh: the hero's mesh list *(0x15f618): its count, every chunk's sphere, counts, vertices (the pair loop's reads:
 //    two at least, an odd count one more) and triangle bytes equal EE memory's; a fault found
 //  - scene_queries: B540_N (300) queries around the hero and the level's mobys - segment_collide (flags 0, 2, 0x10, 1),
-//    sphere_collide, capsule_collide, sphere_mesh_collide - each run with RAC1_COLL_SCENE=ee and =native (the check mode off:
-//    the scene alone) from the same RAM, scratchpad and VU0 contact registers: the same return value, RAM, scratchpad and
-//    contact registers; the native runs took their cells from the scene (its parse counted)
+//    sphere_collide, capsule_collide, sphere_mesh_collide - each run with the check mode off (the scene alone) and on (every
+//    cell word and fetched word the query takes from the scene compared with EE memory, the mesh list's source bytes
+//    hashed against it: the values the routines' EE reads would take) from the same RAM, scratchpad and VU0 contact
+//    registers: the same return value, RAM, scratchpad and contact registers, and the check mode found no difference (no
+//    part found stale, no parse error); the queries took their cells from the scene (its parse counted)
 //  - scene_keys (the check mode off, then on): two small trees in the test area, A and B: A, B, A again takes the kept A (no
 //    parse); A's bytes changed while B is current: parsed again at the switch to A; level_collision_set's drop: parsed again
 //    for the same pointer; an edit in place with no switch: with the check mode found at the next lookup (parsed again),
 //    without it the kept scene is used (the limit collision_scene.h states: printed, not a failure). The RAM is put back.
 // A custom level's sections (sections.cpp switches both pointers with coll_set_tree and a plain store) need a session, which
-// a level-built state does not have: the mod tours (07, 08) run with RAC1_COLL_SCENE=native RAC1_COLL_SCENE_CHECK=1 cover them.
+// a level-built state does not have: the mod tours (07, 08) run with RAC1_COLL_SCENE_CHECK=1 cover them.
 // Run: ORACLE_LEVEL=N build/tests/ovl_oracle --batch 540, N = 0 .. 18.
 
 #include "ovl_oracle.h"
@@ -292,7 +294,7 @@ void check_mesh() {
                 m->source_bytes(), ms, m->count() > 0 ? "; the fault found" : "");
 }
 
-// ---- the same query with RAC1_COLL_SCENE=ee and =native
+// ---- the same query with the scene's check mode off and on
 uint32_t first_moby() { return ee_read<uint32_t>(OV(0x0015ffd8)); }
 uint32_t end_moby() { return ee_read<uint32_t>(OV(0x0015ffe0)); }
 std::vector<uint32_t> live_mobys() {
@@ -321,13 +323,14 @@ void check_queries() {
     const uint32_t S = scratch();
     uint8_t* ram = ee_get_ram_base();
     uint8_t* spr = hp<uint8_t>(0x70000000u);
-    std::vector<uint8_t> ee_ram, ee_spr;
-    const bool check_was = coll_scene_check(), native_was = coll_scene_native();
+    std::vector<uint8_t> chk_ram, chk_spr;
+    const bool check_was = coll_scene_check();
     coll_scene_set_check(false);
     (void)coll_scene_tree(coll_tree());  // (parsed here, outside the timed queries, unless the level's set-up already took it)
     (void)coll_scene_mesh(r32(OV(0x0015f618)));
     int kinds[4] = {0, 0, 0, 0}, hits[4] = {0, 0, 0, 0}, bad = 0;
-    double us[2][4] = {};  // (each kind's time, ee and native, microseconds)
+    double us[2][4] = {};  // (each kind's time, the check mode off and on, microseconds)
+    const CollSceneStats st0 = coll_scene_stats();
     std::string first;
     for (int k = 0; k < n; ++k) {
         level();
@@ -356,49 +359,54 @@ void check_queries() {
                 return sphere_mesh_collide(S, r);
             }
         };
-        coll_scene_set_native(false);
+        coll_scene_set_check(true);
         auto t0 = std::chrono::steady_clock::now();
-        const int32_t r_ee = run();
+        const int32_t r_chk = run();
         us[0][kind] += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-        float vu_ee[15];
-        collide_vu_save(vu_ee);
-        ee_ram.assign(ram, ram + 0x02000000);
-        ee_spr.assign(spr, spr + 0x4000);
+        float vu_chk[15];
+        collide_vu_save(vu_chk);
+        chk_ram.assign(ram, ram + 0x02000000);
+        chk_spr.assign(spr, spr + 0x4000);
         level();
-        coll_scene_set_native(true);
+        coll_scene_set_check(false);
         t0 = std::chrono::steady_clock::now();
-        const int32_t r_nat = run();
+        const int32_t r_off = run();
         us[1][kind] += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-        float vu_nat[15];
-        collide_vu_save(vu_nat);
+        float vu_off[15];
+        collide_vu_save(vu_off);
         ++kinds[kind];
-        hits[kind] += r_ee != 0 ? 1 : 0;
+        hits[kind] += r_chk != 0 ? 1 : 0;
         std::string why;
-        if (r_ee != r_nat) why = "return " + std::to_string(r_ee) + " / " + std::to_string(r_nat);
-        else if (std::memcmp(vu_ee, vu_nat, sizeof vu_ee) != 0) why = "the contact registers";
-        else if (std::memcmp(ee_spr.data(), spr, 0x4000) != 0) why = "the scratchpad";
-        else if (std::memcmp(ee_ram.data(), ram, 0x02000000) != 0) {
+        if (r_chk != r_off) why = "return " + std::to_string(r_chk) + " / " + std::to_string(r_off);
+        else if (std::memcmp(vu_chk, vu_off, sizeof vu_chk) != 0) why = "the contact registers";
+        else if (std::memcmp(chk_spr.data(), spr, 0x4000) != 0) why = "the scratchpad";
+        else if (std::memcmp(chk_ram.data(), ram, 0x02000000) != 0) {
             uint32_t a = 0;
-            while (a < 0x02000000u && std::memcmp(ee_ram.data() + a, ram + a, 4) == 0) a += 4;
+            while (a < 0x02000000u && std::memcmp(chk_ram.data() + a, ram + a, 4) == 0) a += 4;
             why = "RAM at " + hex(a);
         }
         if (!why.empty() && bad++ == 0) first = "query " + std::to_string(k) + " (kind " + std::to_string(kind) + ", flags " + hex(fl) + "): " + why;
     }
-    coll_scene_set_native(native_was);
+    const CollSceneStats st1 = coll_scene_stats();
     coll_scene_set_check(check_was);
     level();
+    if (bad == 0 && (st1.stale != st0.stale || st1.parse_errors != st0.parse_errors)) {
+        bad = 1;
+        first = std::to_string(st1.stale - st0.stale) + " part(s) found different from EE memory by the check mode, " + std::to_string(st1.parse_errors - st0.parse_errors) +
+                " parse error(s)";
+    }
     if (bad != 0) {
         fail(name, std::to_string(bad) + " of " + std::to_string(n) + " queries differ; first: " + first);
         return;
     }
     if (coll_scene_tree(coll_tree()) == nullptr) {
-        fail(name, "the native runs had no scene for the tree");
+        fail(name, "the queries had no scene for the tree");
         return;
     }
     std::printf("%-26s ok: %d queries equal (segment %d / %d hits, sphere %d / %d, capsule %d / %d, mesh %d / %d)\n", name, n, kinds[0], hits[0], kinds[1], hits[1],
                 kinds[2], hits[2], kinds[3], hits[3]);
-    // (the scene parsed before the first query: the native times are the lookups' alone)
-    std::printf("  (a query's time, ee / native, microseconds: segment %.2f / %.2f, sphere %.2f / %.2f, capsule %.2f / %.2f, mesh %.2f / %.2f)\n",
+    // (the scene parsed before the first query: the times are the lookups' alone)
+    std::printf("  (a query's time, the check mode on / off, microseconds: segment %.2f / %.2f, sphere %.2f / %.2f, capsule %.2f / %.2f, mesh %.2f / %.2f)\n",
                 us[0][0] / kinds[0], us[1][0] / kinds[0], us[0][1] / kinds[1], us[1][1] / kinds[1], us[0][2] / kinds[2], us[1][2] / kinds[2], us[0][3] / kinds[3],
                 us[1][3] / kinds[3]);
 }
@@ -428,8 +436,7 @@ void check_keys() {
     const char* name = "scene_keys";
     if (!selected(name)) return;
     level();
-    const bool check_was = coll_scene_check(), native_was = coll_scene_native();
-    coll_scene_set_native(true);
+    const bool check_was = coll_scene_check();
     coll_scene_set_check(false);
     const uint32_t A = TEST_AREA + 0x8000, B = TEST_AREA + 0x9000;
     small_tree(A, 3, 1);
@@ -479,7 +486,6 @@ void check_keys() {
     }
     if (err.empty() && coll_scene_stats().parse_errors != 0) err = "a parse error was counted";
     coll_scene_set_check(check_was);
-    coll_scene_set_native(native_was);
     level();
     coll_scene_level_changed();  // (the test trees' parts dropped)
     if (!err.empty()) {

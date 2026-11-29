@@ -107,14 +107,16 @@ It prints one line per check (`ok (40 cases)`, or the differences), then `PASS` 
 number of failing functions. The exit code is 0 for a pass, 1 for a failure, and 77 when the disc's
 files, or the level's address map, are missing. Each batch's header says which levels it runs on and what it needs.
 
-The collision's results (the last hit and the moby hit list, `src/game/collision/collision_state.h`) are native state in
-the game, which writes their EE words only where something looks at memory. In the oracle, each check's compared port run
-uses that mode (`RAC1_COLL_STATE=native`), and right after it (also when it throws) the state is written to its EE words
-(`coll_state_flush`): the RAM comparison with the original then compares the original's block 0x173e40 +0x18 .. +0x7f and
-its list 0x177f00 with the port's native state, byte for byte, through the usual comparison and the checks' ignore lists.
-Everything else (the level set-ups, the generators, a batch's own code) runs in `mirror` (the state and the EE words written
-at once) with `RAC1_COLL_STATE_CHECK` on, as before. `ORACLE_COLL_STATE=mirror` (or `ee`) runs the compared port runs in that
-mode instead, for comparison. Batch 543 checks the state against the EE words and native against mirror.
+The collision's results (the last hit and the moby hit list, `src/game/collision/collision_state.h`) are native state, in
+the game and in the oracle alike: the routines and the setters write the state, the accessors read it, and the EE words of
+the same results (the block 0x173e40 +0x18 .. +0x7f, the list 0x177f00) are written only by a flush of the whole state
+(`coll_state_flush`) where something looks at memory. Before each check's compared port run the case's EE words, as the
+generator and the restore left them, are taken into the state (`coll_state_import`); right after it (also when it throws)
+the state is flushed to its EE words: the RAM comparison with the original then compares the original's block and list
+with the port's native state, byte for byte, through the usual comparison and the checks' ignore lists. Batch 543 checks the
+state against the decode of its flushed EE words (after random queries, imports, setters and flushes); batch 540 checks the
+collision scene (the tree's cells and the mesh list's chunks, `collision_scene.h`) against EE memory, with
+`RAC1_COLL_SCENE_CHECK` on (as in every oracle run) and off.
 
 The collision routines (segment_collide, sphere_collide, capsule_collide, mobys_in_sphere, sphere_mesh_collide) keep their
 work on the host's stack, where the original leaves it in the scratchpad: the chunk lists (+0x0 .. +0x2000), the transformed
@@ -204,6 +206,7 @@ Useful variables:
 | `RAC1_ORACLE_DUMPS=<dir>` | Where the RAM dumps are (default `assets/dumps/oracle`). |
 | `ORACLE_WRITES=1` | After each check, a `WRITES` line: in how many cases the original changed nothing (a check that compares nothing), how many words it changed, whether it wrote into the null page and how far it moved the packet cursor `0x1611c0`. Run it on a new check before trusting it. |
 | `ORACLE_HUD_TRACE=1` | In a check with HUD-width hooks (below), both sides' hook events of every case printed. |
+| `ORACLE_NO_SPR_IGNORE=1` | The scratchpad words a check leaves out (`CollisionScratchIgnored`: the collision routines' and posing's scratch, above) compared anyway: shows what the mask hides. |
 
 ### The HUD-width hooks
 

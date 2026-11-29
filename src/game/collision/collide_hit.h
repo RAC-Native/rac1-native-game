@@ -31,22 +31,21 @@ enum CollHitPart : uint32_t {
     kHitAll = 0x3fu,
 };
 
-// orig: (host) the hit (collision_state.h's native state) and, with the projection (RAC1_COLL_STATE mirror or ee), the hit
-// block 0x173e40 (+0x18 .. +0x7f, the level's copy), written from `hit`: the parts in `parts` (the others are left as they were, in both), every EE word
-// of them (the four lanes of each vector, w included: a lane that carries a raw word, as the pushed-out position's w carries
-// a vertex's outcode, keeps its bits, since a Vec4 lane set with u2f and read with f2u is only ever moved), through sw only
-// (the bytes as the original's on any host). The only writer of those words in the collision routines; it runs inside a
-// BridgeScope (the bridge guard counts it as the mirror of a native object, not as a reader or writer of the EE block).
+// orig: (host) the hit (collision_state.h's native state: the block 0x173e40's +0x18 .. +0x7f), written from `hit`: the
+// parts in `parts` (the others are left as they were), every lane of them (the four lanes of each vector, w included: a
+// lane that carries a raw word, as the pushed-out position's w carries a vertex's outcode, keeps its bits, since a Vec4
+// lane set with u2f and read with f2u is only ever moved; coll_state_flush() writes them with sw). The only writer of the
+// hit in the collision routines.
 void coll_hit_mirror(const CollisionHit& hit, uint32_t parts = kHitAll);
 
-// The debug switch RAC1_COLL_JOINTLESS=1 (off by default; a debug tool, not yet in docs/env-vars.md). A moby's primitive
+// The debug switch RAC1_COLL_JOINTLESS=1 (off by default; docs/env-vars.md). A moby's primitive
 // record that names joints (types other than 1 and 3) in a set whose joint count is 0 makes a query read its "joint
 // positions" through a pointer that is still the scratchpad: within the query the port gives the same words
 // (CollChunkBufs::spr_word), across queries it cannot (the words a previous query left there are no longer in the
 // scratchpad). No level's data has such a record (task C2c's scan of every class of the 19 levels:
 // orch/w5/c2c/jointless_scan.tsv). With the switch on, the first query after a level change scans the level's class table
 // and prints every such record ("[jointless] scan ..."), and every such read is printed as it happens ("[jointless] read
-// ..."): for the play tests and the tours of later waves.
+// ..."): a check of a mod's or a custom level's classes, and of the play tests.
 // orig: (host) the switch is on
 bool coll_jointless_on();
 // orig: (host) the scan of the loaded level's classes, once per level (called by the queries while the switch is on)
@@ -134,7 +133,7 @@ struct CollChunkBufs {
         if (off < 0x2000u && (off & 0xfffu) >> 2 < used[off >> 12]) return w[off >> 12][(off & 0xfffu) >> 2];
         return lwu(a);
     }
-    // orig: (host) the same fetch from a collision scene's copy of the quadwords (RAC1_COLL_SCENE=native): n words
+    // orig: (host) the same fetch from a collision scene's copy of the quadwords: n words
     void fetch_words(uint32_t b, const uint32_t* src, uint32_t n) {
         std::memcpy(w[b], src, n * 4);
         used[b] = std::max(used[b], n);
@@ -149,7 +148,7 @@ struct CollChunkBufs {
 };
 
 // orig: (host) where one query takes the level collision tree's cells from: the collision scene of the tree pointer
-// (collision_scene.h; RAC1_COLL_SCENE=native and a scene that holds the tree) or EE memory (`ee`, or no scene). In the check
+// (collision_scene.h; a scene that holds the tree) or EE memory (no scene: a pointer it cannot hold). In the check
 // mode every cell word and fetched word taken from the scene is compared with EE memory; a difference drops the scene and
 // parses it again (an edit of the tree's bytes in place: the oracle's test trees), a difference right after that is the
 // parse's own error (counted, and the scene's value kept so that the query shows it).
@@ -159,7 +158,7 @@ struct CollTreeSrc {
     bool check = false;
     // (`used` false: a query that does not test the level, flags & 1: no scene looked up)
     explicit CollTreeSrc(uint32_t t, bool used = true) : tree(t) {
-        if (used && coll_scene_native()) {
+        if (used) {
             scene = coll_scene_tree(t);
             check = scene != nullptr && coll_scene_check();
         }

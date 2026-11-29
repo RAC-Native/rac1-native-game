@@ -247,7 +247,7 @@ bool CollMeshScene::same_as(const CollMeshScene& o, std::string* why) const {
     return true;
 }
 
-// ---- the switch, the kept parts ----
+// ---- the check mode, the kept parts ----
 
 namespace {
 
@@ -255,10 +255,6 @@ int env_int(const char* name, int dflt) {
     const char* v = std::getenv(name);
     return v != nullptr && *v != 0 ? std::atoi(v) : dflt;
 }
-std::atomic<bool> g_native{[] {  // (native unless RAC1_COLL_SCENE=ee)
-    const char* v = std::getenv("RAC1_COLL_SCENE");
-    return v == nullptr || std::strcmp(v, "ee") != 0;
-}()};
 std::atomic<bool> g_check{env_int("RAC1_COLL_SCENE_CHECK", 0) != 0};
 const bool g_trace = std::getenv("RAC1_COLL_SCENE_TRACE") != nullptr;
 
@@ -372,8 +368,6 @@ std::shared_ptr<const S> stale(Current<S>& cur, std::vector<Kept<S>>& kept, uint
 
 }  // namespace
 
-bool coll_scene_native() { return g_native.load(std::memory_order_relaxed); }
-void coll_scene_set_native(bool on) { g_native.store(on); }
 bool coll_scene_check() { return g_check.load(std::memory_order_relaxed); }
 void coll_scene_set_check(bool on) { g_check.store(on); }
 

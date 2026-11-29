@@ -6,9 +6,8 @@
 // vertices and the face bytes; the chunks' u16 spheres, counts and vertices and their triangle bytes), so the routines compute
 // the same values from them as from EE memory.
 //
-// RAC1_COLL_SCENE=native (the default): the routines (collide_sphere / _capsule / _segment / _mesh .cpp) take a cell's
-// words and a chunk's data from the scene; `ee`, or no scene for the pointer: from EE memory, as before. The moby
-// collision data (a class header's +0x94) stays in EE.
+// The routines (collide_sphere / _capsule / _segment / _mesh .cpp) take a cell's words and a chunk's data from the scene;
+// with no scene for the pointer (below), from EE memory. The moby collision data (a class header's +0x94) stays in EE.
 //
 // Each part is keyed on its EE pointer. A part is parsed on the first query that meets a pointer, kept (a few per part:
 // the open engine's sections switch the pointers back and forth) and immutable once built: replaced, never edited, so a
@@ -138,11 +137,7 @@ private:
     uint64_t hash_ = 0;
 };
 
-// ---- the switch and the current parts ----
-// orig: (host) RAC1_COLL_SCENE=native (true; the default) or ee (false), read once
-bool coll_scene_native();
-// orig: (host, testing) the switch set (batch 540 runs the same query both ways)
-void coll_scene_set_native(bool on);
+// ---- the check mode and the current parts ----
 // orig: (host) the check mode: RAC1_COLL_SCENE_CHECK=1, or set by the oracle's main
 bool coll_scene_check();
 // orig: (host) the check mode set

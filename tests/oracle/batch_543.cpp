@@ -1,28 +1,21 @@
-// Oracle batch 543 (#150 stage 5, tasks C6a, C6b2): the collision's native results (src/game/collision/collision_state.h: the
-// last hit and the moby hit list) against their EE words - a host check at the boundary, no original code run. On the level
-// after its first gameplay frame (the port's, as batches 530 and 540). The first four checks run in RAC1_COLL_STATE=mirror
-// (the projection on: the EE words written with the state):
+// Oracle batch 543 (#150 stage 5, tasks C6a, C6b2): the collision's native results (src/game/collision/collision_state.h:
+// the last hit and the moby hit list) against the EE decode of their flushed words - a host check at the boundary, no
+// original code run. On the level after its first gameplay frame (the port's, as batches 530 and 540):
 //  - state_queries: B543_N (100) queries of each kind around the hero and the level's mobys - segment_collide (flags 0, 2,
 //    0x10, 1; a contact record now and then), sphere_collide, capsule_collide, sphere_mesh_collide, mobys_in_sphere (a contact
-//    record now and then) - one after another on the same state (the level put back every 50 queries, then imported): after
-//    each, the native state equals the EE words decoded field by field (the hit, the list's 0x80 words), every accessor
-//    reads the same bits with RAC1_COLL_STATE=native and =ee, and the check mode (on) found no difference
+//    record now and then) - one after another on the same state (the level put back every 50 queries, then imported): no
+//    query changes the hit's or the list's EE words; after each, a flush, and the EE words' decode equals the native state
+//    field by field (the hit, the list's 0x80 words) and every accessor reads the decode's words
 //  - state_import: 200 rounds of random words written into the hit's and the list's EE words from outside (as a load or a
-//    generator does): coll_state_import() gives a native state equal to their decode, and the accessors read them in both
-//    modes
-//  - state_check: with the check mode on (its report lines off), each accessor's field changed in EE memory alone: that
-//    accessor's read counts one difference and returns the native value (native) or the EE word (ee); unchanged, none
-//  - state_setters: each setter of collision.h writes the native field and the EE word(s) the original stores, nothing else
-// and in native (the default: the state alone, the EE words written by coll_state_flush()):
-//  - state_native: the same kind of random queries (B543_N of each kind; their inputs drawn first), run once in mirror and once
-//    in native from the same state (the level put back every 50 queries in both): after each 50 and at the end, native and a
-//    flush leave EE memory and the scratchpad byte for byte as mirror leaves them (a hash of each 50, the whole of it at the
-//    end) and the same native state; and in native no query changes the hit's or the list's EE words
+//    generator does): coll_state_import() gives a native state equal to their decode, and the accessors read them
 //  - state_setters_native: each setter writes the native field and no EE byte; a flush then writes the word(s) the original
 //    stores, nothing else
-//  - state_overflow: the list's entries past its 0x80 words (the contact ring's words) stored to EE memory in native too, read
-//    back from there, the state's list untouched, the terminator there counted once (a query listing more than 0x80 mobys is
-//    not built: the store and the count are checked directly)
+//  - state_flush: the same kind of random queries (B543_N of each kind; their inputs drawn first): after each 50 and at the
+//    end, a flush changes EE memory only inside the hit's and the list's words (all of EE memory and the scratchpad compared
+//    with their copies from before it), their decode equals the native state, and a second flush changes nothing
+//  - state_overflow: the list's entries past its 0x80 words (the contact ring's words) stored to EE memory, read back from
+//    there, the state's list untouched, the terminator there counted once (a query listing more than 0x80 mobys is not
+//    built: the store and the count are checked directly)
 // Run: ORACLE_LEVEL=N build/tests/ovl_oracle --batch 543, N = 0 .. 18.
 
 #include "ovl_oracle.h"
@@ -103,10 +96,8 @@ uint32_t scratch() {
 
 uint32_t vw(const Vec4& v, int k) { return f2u(k == 0 ? v.x : k == 1 ? v.y : k == 2 ? v.z : v.w); }
 
-// every accessor of the hit and the list read from the state (`native`: mirror) or from the EE words (ee), as words
-std::vector<uint32_t> read_all(bool native) {
-    const CollStateMode was = coll_state_mode();
-    coll_state_set_mode(native ? CollStateMode::Mirror : CollStateMode::Ee);
+// every accessor of the hit and the list, as words
+std::vector<uint32_t> read_all() {
     std::vector<uint32_t> v;
     v.push_back(coll_hit_moby());
     v.push_back(coll_hit_flags());
@@ -122,18 +113,48 @@ std::vector<uint32_t> read_all(bool native) {
         for (int k = 0; k < 4; ++k) v.push_back(vw(x, k));
     for (int i = 0; i < static_cast<int>(kCollHitListWords); ++i) v.push_back(coll_hit_list_at(i));
     v.push_back(static_cast<uint32_t>(coll_hit_list_count()));
-    coll_state_set_mode(was);
     return v;
 }
 
-// the native state against the EE words' decode and the accessors in both modes; "" when equal
+// the same words as read_all() reads them, taken from the EE words' decode `d` (the EE layout: +0x18 the moby, +0x1c the
+// flags, +0x20 .. +0x7f the vectors, the list's words)
+std::vector<uint32_t> words_of(const CollState& d) {
+    std::vector<uint32_t> v;
+    v.push_back(d.hit.moby);
+    v.push_back(d.hit.flags);
+    v.push_back(d.hit.flags);
+    for (const Vec4& x : {d.hit.point, d.hit.pushed, d.hit.normal, d.hit.tri[0], d.hit.tri[1], d.hit.tri[2]})
+        for (int k = 0; k < 4; ++k) v.push_back(vw(x, k));
+    for (int k = 0; k < 3; ++k) v.push_back(vw(d.hit.point, k));
+    for (int k = 0; k < 3; ++k) v.push_back(vw(d.hit.normal, k));
+    v.push_back(d.hit.moby);
+    v.push_back(d.hit.flags);
+    for (const Vec4& x : {d.hit.point, d.hit.pushed, d.hit.normal, d.hit.tri[0], d.hit.tri[1], d.hit.tri[2]})
+        for (int k = 0; k < 4; ++k) v.push_back(vw(x, k));
+    uint32_t n = 0;
+    while (n < kCollHitListWords && d.list[n] != 0) ++n;
+    for (uint32_t i = 0; i < kCollHitListWords; ++i) v.push_back(d.list[i]);
+    v.push_back(n);
+    return v;
+}
+
+// the native state against the EE words' decode, and the accessors against the decode's words; "" when equal
 std::string state_vs_ee() {
     CollState d;
     coll_state_decode_ee(d);
     const char* field = nullptr;
     if (!coll_state_same(g_coll_state, d, &field)) return std::string("the native state's ") + field + " differs from the EE words'";
-    if (read_all(true) != read_all(false)) return "the accessors read other words with native than with ee";
+    if (read_all() != words_of(d)) return "the accessors read other words than the EE words'";
     return "";
+}
+
+// the hit's 0x68 bytes and the list's 0x200 in EE memory
+std::vector<uint8_t> coll_words() {
+    const uint8_t* ram = ee_get_ram_base();
+    const uint32_t hit_ee = OV(0x00173e58) & 0x01ffffffu, list_ee = OV(0x00177f00) & 0x01ffffffu;
+    std::vector<uint8_t> w(ram + hit_ee, ram + hit_ee + 0x68);
+    w.insert(w.end(), ram + list_ee, ram + list_ee + 0x200);
+    return w;
 }
 
 void check_queries() {
@@ -142,9 +163,6 @@ void check_queries() {
     const int n = std::getenv("B543_N") != nullptr ? std::atoi(std::getenv("B543_N")) : 100;
     const uint32_t hero = r32(0x001413d0);
     const uint32_t S = scratch();
-    const uint64_t diffs0 = coll_state_differences();
-    const bool check_was = coll_state_check();
-    coll_state_set_check(true);
     uint32_t rec[9];
     int kinds[5] = {0, 0, 0, 0, 0}, hits[5] = {0, 0, 0, 0, 0}, listed = 0, bad = 0;
     std::string first;
@@ -168,6 +186,7 @@ void check_queries() {
         const float r = rf(0.2f, kind == 3 ? 4.0f : (kind == 4 ? 8.0f : 2.5f)), h = rf(0.1f, 2.0f);
         for (uint32_t& w : rec) w = R();
         const uint32_t* with_rec = ri(0, 3) == 0 ? rec : nullptr;
+        const std::vector<uint8_t> w0 = coll_words();
         int32_t got = 0;
         switch (kind) {
         case 0: got = segment_collide_v(at, to, fl, ignore, with_rec); break;
@@ -182,21 +201,18 @@ void check_queries() {
         ++kinds[kind];
         hits[kind] += got != 0 ? 1 : 0;
         if (kind == 4) listed += got;
-        const std::string why = state_vs_ee();
+        std::string why;
+        if (coll_words() != w0) why = "the query changed the hit's or the list's EE words";
+        coll_state_flush();
+        if (why.empty()) why = state_vs_ee();
         if (!why.empty() && bad++ == 0) first = "query " + std::to_string(k) + " (kind " + std::to_string(kind) + ", flags " + hex(fl) + "): " + why;
     }
-    const uint64_t diffs = coll_state_differences() - diffs0;
-    coll_state_set_check(check_was);
     level();
     if (bad != 0) {
         fail(name, std::to_string(bad) + " of " + std::to_string(n * 5) + " queries left another state; first: " + first);
         return;
     }
-    if (diffs != 0) {
-        fail(name, "the check mode found " + std::to_string(diffs) + " difference(s)");
-        return;
-    }
-    std::printf("%-26s ok: %d queries, the native state equal to the EE words after each (segment %d / %d hits, sphere %d / %d, capsule %d / %d, "
+    std::printf("%-26s ok: %d queries, no EE word changed by any, the native state equal to the flushed EE words' decode after each (segment %d / %d hits, sphere %d / %d, capsule %d / %d, "
                 "mesh %d / %d, mobys_in_sphere %d / %d, %d mobys listed)\n",
                 name, n * 5, kinds[0], hits[0], kinds[1], hits[1], kinds[2], hits[2], kinds[3], hits[3], kinds[4], hits[4], listed);
 }
@@ -214,8 +230,6 @@ void check_import() {
     const char* name = "state_import";
     if (!selected(name)) return;
     level();
-    const bool check_was = coll_state_check();
-    coll_state_set_check(false);
     int stale = 0, bad = 0;
     std::string first;
     for (int k = 0; k < 200; ++k) {
@@ -227,7 +241,6 @@ void check_import() {
         const std::string why = state_vs_ee();
         if (!why.empty() && bad++ == 0) first = "round " + std::to_string(k) + ": " + why;
     }
-    coll_state_set_check(check_was);
     level();
     if (bad != 0) {
         fail(name, std::to_string(bad) + " of 200 rounds: " + first);
@@ -240,85 +253,11 @@ void check_import() {
     std::printf("%-26s ok: 200 rounds of outside writes, the import equal to the EE words' decode (%d behind before it)\n", name, stale);
 }
 
-// one accessor's field: its EE word (the first, for a vector) and a read of it as a word
-struct Probe {
-    const char* name;
-    uint32_t off;  // from the block 0x173e40, or 0x1000 + 4 i for list entry i
-    uint32_t (*read)();
-};
-uint32_t ee_of(uint32_t off) { return off >= 0x1000u ? OV(0x00177f00) + (off - 0x1000u) : OV(0x00173e40) + off; }
-
-void check_check() {
-    const char* name = "state_check";
+// the setter writes the field alone, no EE byte, and a flush then the word(s)
+void check_setters() {
+    const char* name = "state_setters_native";
     if (!selected(name)) return;
     level();
-    const Probe probes[] = {
-        {"coll_hit_moby", 0x18, [] { return coll_hit_moby(); }},
-        {"coll_hit_flags", 0x1c, [] { return coll_hit_flags(); }},
-        {"coll_hit_flags_signed", 0x1c, [] { return static_cast<uint32_t>(coll_hit_flags_signed()); }},
-        {"coll_hit_point", 0x24, [] { return vw(coll_hit_point(), 1); }},
-        {"coll_hit_pushed", 0x3c, [] { return vw(coll_hit_pushed(), 3); }},
-        {"coll_hit_normal", 0x48, [] { return vw(coll_hit_normal(), 2); }},
-        {"coll_hit_tri", 0x50, [] { return vw(coll_hit_tri(0), 0); }},
-        {"coll_hit_tri", 0x64, [] { return vw(coll_hit_tri(1), 1); }},
-        {"coll_hit_tri", 0x7c, [] { return vw(coll_hit_tri(2), 3); }},
-        {"coll_hit_point_lane", 0x28, [] { return f2u(coll_hit_point_lane(2)); }},
-        {"coll_hit_normal_lane", 0x40, [] { return f2u(coll_hit_normal_lane(0)); }},
-        {"coll_hit (moby)", 0x18, [] { return coll_hit().moby; }},
-        {"coll_hit (tri)", 0x68, [] { return vw(coll_hit().tri[1], 2); }},
-        {"coll_hit_list_at", 0x1000, [] { return coll_hit_list_at(0); }},
-        {"coll_hit_list_at", 0x1000 + 0x1fc, [] { return coll_hit_list_at(0x7f); }},
-    };
-    const bool check_was = coll_state_check();
-    const CollStateMode mode_was = coll_state_mode();
-    coll_state_set_check(true);
-    coll_state_set_check_quiet(true);
-    int bad = 0, planted = 0;
-    std::string first;
-    auto note = [&](const std::string& w) {
-        if (bad++ == 0) first = w;
-    };
-    for (const Probe& p : probes) {
-        for (const bool native : {true, false}) {
-            coll_state_set_mode(native ? CollStateMode::Mirror : CollStateMode::Ee);
-            const uint32_t a = ee_of(p.off);
-            const uint32_t was = r32(a);
-            uint64_t d0 = coll_state_differences();
-            const uint32_t v0 = p.read();
-            if (coll_state_differences() != d0) note(std::string(p.name) + ": a difference counted with none planted");
-            if (v0 != was) note(std::string(p.name) + ": reads " + hex(v0) + ", the word is " + hex(was));
-            const uint32_t planted_word = was ^ (1u << ri(0, 31));
-            w32(a, planted_word);  // (EE memory alone: the native state keeps `was`)
-            d0 = coll_state_differences();
-            const uint32_t v1 = p.read();
-            ++planted;
-            if (coll_state_differences() != d0 + 1)
-                note(std::string(p.name) + " (" + (native ? "native" : "ee") + "): " + std::to_string(coll_state_differences() - d0) +
-                     " difference(s) counted for one planted at " + hex(a));
-            if (v1 != (native ? was : planted_word)) note(std::string(p.name) + " (" + (native ? "native" : "ee") + "): read " + hex(v1));
-            w32(a, was);
-        }
-    }
-    coll_state_set_check_quiet(false);
-    coll_state_set_check(check_was);
-    coll_state_set_mode(mode_was);
-    level();
-    if (bad != 0) {
-        fail(name, std::to_string(bad) + " problem(s); first: " + first);
-        return;
-    }
-    std::printf("%-26s ok: %d planted differences found, one each, under the accessor read; none without\n", name, planted);
-}
-
-// (mirror) the setter writes the field and its EE word(s); (native) the field alone, no EE byte, and a flush then the word(s)
-void check_setters(bool native) {
-    const char* name = native ? "state_setters_native" : "state_setters";
-    if (!selected(name)) return;
-    level();
-    const bool check_was = coll_state_check();
-    const CollStateMode mode_was = coll_state_mode();
-    coll_state_set_check(false);
-    coll_state_set_mode(native ? CollStateMode::Native : CollStateMode::Mirror);
     int bad = 0, n = 0;
     std::string first;
     const uint32_t b = OV(0x00173e40);
@@ -345,10 +284,8 @@ void check_setters(bool native) {
         }
         ++n;
         std::string why;
-        if (native) {
-            if (std::memcmp(before.data(), ram, before.size()) != 0) why = "an EE byte changed with the projection off";
-            coll_state_flush();
-        }
+        if (std::memcmp(before.data(), ram, before.size()) != 0) why = "an EE byte changed by the setter";
+        coll_state_flush();
         if (why.empty()) why = state_vs_ee();
         for (const auto& [a, w] : expect)
             if (why.empty() && r32(a) != w) why = "the word at " + hex(a) + " is " + hex(r32(a)) + ", not " + hex(w);
@@ -361,18 +298,15 @@ void check_setters(bool native) {
         }
         if (!why.empty() && bad++ == 0) first = "setter " + std::to_string(which) + ": " + why;
     }
-    coll_state_set_mode(mode_was);
-    coll_state_set_check(check_was);
     level();
     if (bad != 0) {
         fail(name, std::to_string(bad) + " of " + std::to_string(n) + ": " + first);
         return;
     }
-    if (native) std::printf("%-26s ok: %d setter calls in native, the native field written and no EE byte; the flush then the EE word(s), nothing else\n", name, n);
-    else std::printf("%-26s ok: %d setter calls, the native field and the EE word(s) written, nothing else\n", name, n);
+    std::printf("%-26s ok: %d setter calls in native, the native field written and no EE byte; the flush then the EE word(s), nothing else\n", name, n);
 }
 
-// one query's inputs (state_native: drawn first, run in both modes)
+// one query's inputs (state_flush: drawn first)
 struct Query {
     int kind = 0;
     Vec4 at{}, to{};
@@ -413,43 +347,46 @@ std::vector<Query> draw_queries(int n) {
     return qs;
 }
 
-uint64_t fnv(const uint8_t* p, size_t n, uint64_t h = 1469598103934665603ull) {
-    for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
-    return h;
+// a flush at this point: it changes EE memory only inside the hit's and the list's words, their decode is the native state,
+// and a second flush changes nothing; "" when so
+std::string flush_point() {
+    const uint8_t* ram = ee_get_ram_base();
+    const uint8_t* spr = hp<uint8_t>(0x70000000u);
+    const std::vector<uint8_t> r0(ram, ram + 0x02000000), s0(spr, spr + 0x4000);
+    coll_state_flush();
+    const uint32_t hit_ee = OV(0x00173e58) & 0x01ffffffu, list_ee = OV(0x00177f00) & 0x01ffffffu;
+    for (uint32_t a = 0; a < 0x02000000u; a += 4) {
+        if ((a >= hit_ee && a < hit_ee + 0x68) || (a >= list_ee && a < list_ee + 0x200)) continue;
+        if (std::memcmp(&r0[a], ram + a, 4) != 0) return "the flush changed the EE word at " + hex(a);
+    }
+    if (std::memcmp(s0.data(), spr, 0x4000) != 0) return "the flush changed the scratchpad";
+    const std::string why = state_vs_ee();
+    if (!why.empty()) return why;
+    const std::vector<uint8_t> w = coll_words();
+    coll_state_flush();
+    if (coll_words() != w) return "a second flush changed the hit's or the list's EE words";
+    return "";
 }
 
-// what one mode's run of the queries leaves: a hash of EE memory and the scratchpad after each 50 (after a flush in native),
-// the whole of them and the state at the end, the queries that changed the hit's or the list's EE words, the hits
-struct Run {
-    std::vector<uint64_t> hashes;
-    std::vector<uint8_t> ram, spr;
-    CollState state{};
-    int changed = 0, hits = 0;
-};
-Run run_queries(const std::vector<Query>& qs, CollStateMode mode) {
-    Run out;
+void check_flush() {
+    const char* name = "state_flush";
+    if (!selected(name)) return;
+    const int n = std::getenv("B543_N") != nullptr ? std::atoi(std::getenv("B543_N")) : 100;
+    const std::vector<Query> qs = draw_queries(n);
     const uint32_t S = scratch();
-    uint8_t* ram = ee_get_ram_base();
-    uint8_t* spr = hp<uint8_t>(0x70000000u);
-    const uint32_t hit_ee = OV(0x00173e58), list_ee = OV(0x00177f00);
-    auto words = [&] {  // the hit's 0x68 bytes and the list's 0x200
-        std::vector<uint8_t> w(ram + (hit_ee & 0x01ffffffu), ram + (hit_ee & 0x01ffffffu) + 0x68);
-        w.insert(w.end(), ram + (list_ee & 0x01ffffffu), ram + (list_ee & 0x01ffffffu) + 0x200);
-        return w;
-    };
-    auto mark = [&] {
-        coll_state_ee_sync();  // (native: the flush; mirror: nothing to write)
-        out.hashes.push_back(fnv(spr, 0x4000, fnv(ram, 0x02000000)));
-    };
     level();
-    coll_state_set_mode(mode);
-    for (size_t k = 0; k < qs.size(); ++k) {
+    std::string why;
+    int points = 0, hits = 0, changed = 0;
+    for (size_t k = 0; k < qs.size() && why.empty(); ++k) {
         if (k % 50 == 0 && k != 0) {
-            mark();
+            why = flush_point();
+            ++points;
+            const std::vector<uint8_t> w = coll_words();
             level();
+            if (why.empty() && coll_words() != w) ++changed;  // (the level's words differ from the flushed state's: the flush wrote something)
         }
+        if (!why.empty()) break;
         const Query& q = qs[k];
-        const std::vector<uint8_t> w0 = words();
         int32_t got = 0;
         switch (q.kind) {
         case 0: got = segment_collide_v(q.at, q.to, q.fl, q.ignore, q.with_rec ? q.rec.data() : nullptr); break;
@@ -461,61 +398,29 @@ Run run_queries(const std::vector<Query>& qs, CollStateMode mode) {
             break;
         default: got = mobys_in_sphere_v(q.at, q.r, q.ms_flags, q.ignore, q.with_rec ? q.rec.data() : nullptr); break;
         }
-        out.hits += got != 0 ? 1 : 0;
-        if (words() != w0) ++out.changed;
+        hits += got != 0 ? 1 : 0;
     }
-    mark();
-    out.ram.assign(ram, ram + 0x02000000);
-    out.spr.assign(spr, spr + 0x4000);
-    out.state = g_coll_state;
-    coll_state_set_mode(CollStateMode::Mirror);
-    return out;
-}
-
-void check_native() {
-    const char* name = "state_native";
-    if (!selected(name)) return;
-    const int n = std::getenv("B543_N") != nullptr ? std::atoi(std::getenv("B543_N")) : 100;
-    const bool check_was = coll_state_check();
-    const CollStateMode mode_was = coll_state_mode();
-    coll_state_set_check(false);
-    const std::vector<Query> qs = draw_queries(n);
-    const Run m = run_queries(qs, CollStateMode::Mirror);
-    const Run v = run_queries(qs, CollStateMode::Native);
-    coll_state_set_mode(mode_was);
-    coll_state_set_check(check_was);
+    if (why.empty()) {
+        why = flush_point();
+        ++points;
+    }
     level();
-    std::string why;
-    for (size_t i = 0; i < m.hashes.size() && why.empty(); ++i)
-        if (i >= v.hashes.size() || m.hashes[i] != v.hashes[i]) why = "EE memory after query " + std::to_string(std::min(qs.size(), (i + 1) * 50)) + " differs from mirror's";
-    if (why.empty() && m.ram != v.ram) {
-        uint32_t a = 0;
-        while (a < 0x02000000u && std::memcmp(&m.ram[a], &v.ram[a], 4) == 0) a += 4;
-        why = "EE memory at the end differs from mirror's at " + hex(a);
-    }
-    if (why.empty() && m.spr != v.spr) why = "the scratchpad at the end differs from mirror's";
-    const char* field = nullptr;
-    if (why.empty() && !coll_state_same(m.state, v.state, &field)) why = std::string("the native state's ") + field + " differs from mirror's";
-    if (why.empty() && m.hits != v.hits) why = "the queries hit " + std::to_string(v.hits) + " times, in mirror " + std::to_string(m.hits);
-    if (why.empty() && v.changed != 0) why = std::to_string(v.changed) + " queries in native changed the hit's or the list's EE words";
-    if (why.empty() && m.changed == 0) why = "no query in mirror changed the hit's or the list's EE words (the test tests nothing)";
     if (!why.empty()) {
-        fail(name, why);
+        fail(name, why + " (flush point " + std::to_string(points) + ")");
         return;
     }
-    std::printf("%-26s ok: %zu queries (%d hits), native + flush equal to mirror byte for byte (%zu points: EE memory, the scratchpad; the state at the end); "
-                "the EE words unchanged by every query in native (%d of them changed in mirror)\n",
-                name, qs.size(), v.hits, m.hashes.size(), m.changed);
+    if (changed == 0) {
+        fail(name, "no flush wrote another word than the level's (the test tests nothing)");
+        return;
+    }
+    std::printf("%-26s ok: %zu queries (%d hits), %d flush points: EE memory changed only in the hit's and the list's words, their decode the native state, "
+                "a second flush a no-op (%d of the points wrote words of their own)\n", name, qs.size(), hits, points, changed);
 }
 
 void check_overflow() {
     const char* name = "state_overflow";
     if (!selected(name)) return;
     level();
-    const bool check_was = coll_state_check();
-    const CollStateMode mode_was = coll_state_mode();
-    coll_state_set_check(false);
-    coll_state_set_mode(CollStateMode::Native);
     const uint32_t l = OV(0x00177f00);
     const CollState s0 = g_coll_state;
     std::vector<uint32_t> list0;
@@ -532,14 +437,12 @@ void check_overflow() {
     if (why.empty() && !coll_state_same(g_coll_state, s0, nullptr)) why = "the state changed";
     for (uint32_t i = 0; i < kCollHitListWords && why.empty(); ++i)
         if (r32(l + i * 4) != list0[i]) why = "the list's EE word " + std::to_string(i) + " changed";
-    coll_state_set_mode(mode_was);
-    coll_state_set_check(check_was);
     level();
     if (!why.empty()) {
         fail(name, why);
         return;
     }
-    std::printf("%-26s ok: in native the entries past the list's room stored to EE memory and read from there, the terminator counted once, the state untouched "
+    std::printf("%-26s ok: the entries past the list's room stored to EE memory and read from there, the terminator counted once, the state untouched "
                 "(a query listing more than 0x80 mobys not built)\n", name);
 }
 
@@ -549,13 +452,10 @@ void batch_543() {
     if (g_only_batch != 543) return;
     g_batch = 543;
     std::printf("batch 543: the collision's native results on level %d\n", g_oracle_level);
-    coll_state_set_mode(CollStateMode::Mirror);  // (the oracle's harness mode; the checks below set native where they say so)
     check_queries();
     check_import();
-    check_check();
-    check_setters(false);
-    check_native();
-    check_setters(true);
+    check_setters();
+    check_flush();
     check_overflow();
 }
 
