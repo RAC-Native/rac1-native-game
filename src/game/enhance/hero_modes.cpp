@@ -11,6 +11,7 @@
 #include <game/enhance/session.h>
 #include <game/enhance/sections.h>
 #include <game/enhance/session_runtime.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -304,7 +305,11 @@ int camera_types_take(int level) {
     Row end{};
     for (uint32_t q = 0; q < 128; ++q) {
         Row r;
-        for (uint32_t k = 0; k < 5; ++k) r.w[k] = lwu(CAM_TYPES + q * 0x14 + 4 * k);
+        for (uint32_t k = 0; k < 5; ++k) {  // (the overlay's table from the level cache, cached_tables.h; else the game's memory)
+            const uint32_t off = q * 0x14 + 4 * k;
+            if (!tables::camera_type_word(static_cast<int32_t>(off), r.w[k], tables::Reader::CameraTypesTake)) r.w[k] = lwu(CAM_TYPES + off);
+            else if (tables::check_on()) tables::compare(tables::Reader::CameraTypesTake, "camera type word", off, r.w[k], lwu(CAM_TYPES + off));
+        }
         if (static_cast<int32_t>(r.w[0]) == -1) {
             end = r;
             break;

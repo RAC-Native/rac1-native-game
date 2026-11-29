@@ -167,6 +167,16 @@ The pull holds only records whose pointer and extent resolve in EE memory: a poi
 where a path's, a list's or a rail spine's address is) leaves that record out of the index for that pull; its reads then miss
 and read EE, counted.
 
+The ports of the overlay's four static tables' readers (talker_index, talkers_save, level_slot_set,
+class_update_fn_set, camera.cpp's type rows, sub_0028df58) read the level cache's tables
+(`src/game/ovl/cached_tables.h`): the oracle's level setup loads the level's cache file, the check mode
+(`RAC1_CACHE_TABLES_CHECK`) is on and prints a `[cache-tables] differs` line for any answer that differs from the EE
+words the original reads; `RAC1_CACHE_TABLES=0` runs the ports on EE as before. The game never writes these tables, so
+no generator may write them (batch 58's `level_slot_set` case no longer randomizes the talkers' ranges). After a batch
+switches the translation (to the boot module, batches 89, 101, 130, 544) the ports read EE until the next level setup.
+Batch 542 also checks the accessors against EE on every level (tables/accessor_load, tables/accessors, tables/check,
+tables/planted: its four `[cache-tables] differs` lines are the planted ones).
+
 ### Native trial guards
 
 Some batches first try a random state in the native port, rejecting a `std::exception` or an invalid

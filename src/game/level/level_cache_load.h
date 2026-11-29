@@ -1,7 +1,7 @@
 // The level cache's tables (stage 5, K3; docs/formats/README.md, "The level cache"): made from the disc for each planet
 // (the setup's `--step cache`, or at a level's first load when the file is missing or stale), checked against the game's
-// memory with RAC1_CACHE_VERIFY=1. No reader of the game uses them yet: making, loading and checking them changes nothing
-// in the game's memory or behaviour.
+// memory with RAC1_CACHE_VERIFY=1. The game reads four of them from the cache (game/ovl/cached_tables.h: TALK, CLSR, CAMT,
+// HNDL); making, loading and checking them changes nothing in the game's memory or behaviour.
 #ifndef RAC1_GAME_LEVEL_LEVEL_CACHE_LOAD_H
 #define RAC1_GAME_LEVEL_LEVEL_CACHE_LOAD_H
 

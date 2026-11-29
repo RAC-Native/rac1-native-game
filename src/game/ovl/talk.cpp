@@ -6,6 +6,7 @@
 // flags (1 starts by itself, 4 plays the next scene straight away, 8 the condition's cost paid)),
 // and per level index a state 0x13d5b0 + i * 0x10 (+0xc: talked to once). The Veldin ship moby
 // (class 834) opens the first visit with its script's scene 4.
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
 #include <game/enhance/fixes102.h>
 #include <game/ovl/veldin_mobys.h>
@@ -31,8 +32,18 @@ constexpr uint32_t SPR = 0x70000000;  // the scratchpad
 int32_t talker_index(uint32_t m) {
     const uint32_t lvl = lwu(0x0015ed84);
     if (!(lvl < 0x13)) return 0;
-    const int32_t hi = lw(OV(0x001c44b8) + (lvl + 1) * 4);
-    for (int32_t i = lw(OV(0x001c44b8) + lvl * 4); i < hi; ++i) {
+    // the level's range: the level cache's table (cached_tables.h); else the game's memory
+    int32_t hi = 0, lo = 0;
+    if (tables::talker_first(lvl + 1, hi, tables::Reader::TalkerIndex) && tables::talker_first(lvl, lo, tables::Reader::TalkerIndex)) {
+        if (tables::check_on()) {
+            tables::compare(tables::Reader::TalkerIndex, "level's talkers' end", lvl, static_cast<uint32_t>(hi), lwu(OV(0x001c44b8) + (lvl + 1) * 4));
+            tables::compare(tables::Reader::TalkerIndex, "level's first talker", lvl, static_cast<uint32_t>(lo), lwu(OV(0x001c44b8) + lvl * 4));
+        }
+    } else {
+        hi = lw(OV(0x001c44b8) + (lvl + 1) * 4);
+        lo = lw(OV(0x001c44b8) + lvl * 4);
+    }
+    for (int32_t i = lo; i < hi; ++i) {
         if (lwu(OV(0x001791b8) + static_cast<uint32_t>(i) * 4) == m) return i;
     }
     return -1;

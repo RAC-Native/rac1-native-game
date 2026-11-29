@@ -99,6 +99,7 @@
 #include <game/lib/libcdvd.h>
 #include <game/collision/collision_state.h>
 #include <game/ovl/arrival.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/level_change.h>
 #include <game/ovl/region_core.h>
@@ -1528,6 +1529,7 @@ void engine_image_load(int played) {
     const int level = own ? played : 0;
     LevelLoader::load_level_overlay(level);  // (after the level's files, as the PS2: their load writes into the overlay's data, which this copy restores)
     ovl_reloc_set_level(level);
+    tables::overlay_loaded(level);  // (the overlay's static tables from the level cache: game/ovl/cached_tables.h)
     coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
 }
 
@@ -4876,6 +4878,7 @@ int main(int argc, char** argv) {
     rac1::world_cull_check_report();  // (testing: RAC1_WORLD_CULL_FAST=2)
     rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
+    rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();
     rac1::progress::finish();  // (the launcher's progress.json: the time played since its last write)

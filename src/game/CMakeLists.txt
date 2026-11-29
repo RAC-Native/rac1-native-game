@@ -577,6 +577,7 @@ add_library(rac1_game STATIC
     boot/title_sky.cpp
     ovl/level_load.cpp
     ovl/camera.cpp
+    ovl/cached_tables.cpp
     ovl/camera_follow.cpp
     ovl/overlay_init.cpp
     ovl/game_frame.cpp

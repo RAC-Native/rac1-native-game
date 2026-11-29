@@ -7,6 +7,7 @@
 // the active flag +0x8e. The active camera *(0x166e00), the previous one *(0x166e04); the view
 // the renderer reads: position 0x166dc0, Euler angles 0x166dd0, rows 0x166fd0..0x167000.
 #include <game/collision/collision.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/camera_types.h>
 #include <game/ovl/kerwan_camera.h>
 #include <game/ovl/variants_l3.h>
@@ -48,8 +49,18 @@ int32_t& ref32(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }
 // orig: (helper) the type table: the overlay's, or (enhancement: a session's hero context, hero_modes.cpp) a larger copy in the
 // session heap with that level's own camera types added
 uint32_t types_base() { return g_camera_types_table != 0 ? g_camera_types_table : static_cast<uint32_t>(TYPES); }
-// orig: (helper) the type-table function `col` (4 accept, 8 init, 0xc update, 0x10 exit) of a camera
-uint32_t type_fn(uint32_t cam, uint32_t col) { return lwu(types_base() + static_cast<uint32_t>(lh(cam + 0x8c) * 0x14) + col); }
+// orig: (helper) the type-table function `col` (4 accept, 8 init, 0xc update, 0x10 exit) of a camera: the overlay's table
+// from the level cache (cached_tables.h), else (a session's copy, or no cache) the game's memory
+uint32_t type_fn(uint32_t cam, uint32_t col) {
+    const int32_t off = lh(cam + 0x8c) * 0x14 + static_cast<int32_t>(col);
+    if (g_camera_types_table != 0) {
+        tables::note_memory_read(tables::Reader::TypeFn, tables::Why::SessionCopy);
+    } else if (uint32_t v = 0; tables::camera_type_word(off, v, tables::Reader::TypeFn)) {
+        if (tables::check_on()) tables::compare(tables::Reader::TypeFn, "camera type word", static_cast<uint32_t>(off), v, lwu(TYPES + static_cast<uint32_t>(off)));
+        return v;
+    }
+    return lwu(types_base() + static_cast<uint32_t>(off));
+}
 // orig: (helper) the level camera entry (0x20 each at *(0x15ef50)) of a camera
 uint32_t level_entry(uint32_t cam) { return lvd::camera(lh(cam + 0x84)); }
 // orig: (helper) the three unit rows of the hero's matrix *(0x1413d0) + 0xc0
@@ -862,17 +873,28 @@ void camera_update() {
 
 // orig: 0x001ed230 — the row of the type table 0x1ea880 with id `type` (the end row if none).
 int32_t camera_type_row(int32_t type) {
-    int32_t i = 0;
-    int32_t v = lw(types_base());
-    if (v == -1 || v == type) return i;
-    uint32_t p = types_base() + 0x14;
-    do {
-        v = lw(p);
-        ++i;
-        if (v == -1) return i;
-        p += 0x14;
-    } while (v != type);
-    return i;
+    // (the game memory's table: the overlay's, or a session's copy)
+    auto memory = [type] {
+        int32_t i = 0;
+        int32_t v = lw(types_base());
+        if (v == -1 || v == type) return i;
+        uint32_t p = types_base() + 0x14;
+        do {
+            v = lw(p);
+            ++i;
+            if (v == -1) return i;
+            p += 0x14;
+        } while (v != type);
+        return i;
+    };
+    // the overlay's table from the level cache (cached_tables.h); else the game's memory
+    if (g_camera_types_table != 0) {
+        tables::note_memory_read(tables::Reader::CameraTypeRow, tables::Why::SessionCopy);
+    } else if (int32_t k = 0; tables::camera_type_index(type, k, tables::Reader::CameraTypeRow)) {
+        if (tables::check_on()) tables::compare(tables::Reader::CameraTypeRow, "camera type's row", static_cast<uint32_t>(type), static_cast<uint32_t>(k), static_cast<uint32_t>(memory()));
+        return k;
+    }
+    return memory();
 }
 
 // orig: 0x001ed280 — make the camera of type 0 the active one, with the view on it.

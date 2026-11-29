@@ -3,6 +3,7 @@
 #include <game/collision/collision_scene.h>
 #include <game/ovl/ovl_common.h>
 #include <game/bridge/guard.h>
+#include <game/ovl/cached_tables.h>
 #include <game/enhance/pool.h>
 #include <game/enhance/session.h>
 #include <game/ovl/ovl_reloc.h>
@@ -135,18 +136,34 @@ void class_update_fn_set(int32_t cls) {
         if (hdr != 0) sw(hdr + 0x2c, sword);
         return;
     }
-    uint32_t k = 0;
-    int32_t c = lw(OV(0x001ea300));
-    if (c != -1 && c != cls) {
-        uint32_t row = OV(0x001ea30c);
-        for (;;) {
-            c = lw(row);
-            ++k;
-            if (c == -1 || c == cls) break;
-            row += 0xc;
+    // (the row's index in the game memory's table)
+    auto memory_row = [cls] {
+        uint32_t k = 0;
+        int32_t c = lw(OV(0x001ea300));
+        if (c != -1 && c != cls) {
+            uint32_t row = OV(0x001ea30c);
+            for (;;) {
+                c = lw(row);
+                ++k;
+                if (c == -1 || c == cls) break;
+                row += 0xc;
+            }
         }
+        return k;
+    };
+    // the level cache's table (cached_tables.h); else the game's memory
+    if (tables::ClassRow r; tables::class_row(cls, r)) {
+        if (tables::check_on()) {
+            const uint32_t k = memory_row(), row = OV(0x001ea300) + k * 0xc;
+            tables::compare(tables::Reader::ClassUpdateFnSet, "class's row", static_cast<uint32_t>(cls), r.k, k);
+            tables::compare(tables::Reader::ClassUpdateFnSet, "class's function", static_cast<uint32_t>(cls), r.fn, lwu(row + 4));
+            tables::compare(tables::Reader::ClassUpdateFnSet, "class's +0x2c word", static_cast<uint32_t>(cls), r.word, lwu(row + 8));
+        }
+        sw(OV(0x00197680) + idx * 4, r.fn);
+        if (hdr != 0) sw(lwu(OV(0x00197300) + idx * 4) + 0x2c, r.word);
+        return;
     }
-    const uint32_t row = OV(0x001ea300) + k * 0xc;
+    const uint32_t row = OV(0x001ea300) + memory_row() * 0xc;
     sw(OV(0x00197680) + idx * 4, lwu(row + 4));
     if (hdr != 0) sw(lwu(OV(0x00197300) + idx * 4) + 0x2c, lwu(row + 8));
 }
@@ -791,7 +808,15 @@ void sub_001fb028() { sw(OV(0x0015f45c), 1); }
 void level_slot_set(uint32_t v, int32_t i) {
     const int32_t lv = lw(0x0015ed84);
     if (!(lv < 0x13)) return;
-    const int32_t first = lw(OV(0x001c44b8) + static_cast<uint32_t>(lv) * 4);
+    // the level cache's table (cached_tables.h); else the game's memory
+    int32_t first = 0;
+    if (tables::talker_first(static_cast<uint32_t>(lv), first, tables::Reader::LevelSlotSet)) {  // (a negative level: outside)
+        if (tables::check_on())
+            tables::compare(tables::Reader::LevelSlotSet, "level's first talker", static_cast<uint32_t>(lv), static_cast<uint32_t>(first),
+                            lwu(OV(0x001c44b8) + static_cast<uint32_t>(lv) * 4));
+    } else {
+        first = lw(OV(0x001c44b8) + static_cast<uint32_t>(lv) * 4);
+    }
     sw(OV(0x001791b8) + static_cast<uint32_t>(i + first) * 4, v);
 }
 
@@ -806,6 +831,18 @@ void sub_00266d48() {
 // 0x1ea980 (8-byte rows: id, function; -1 ends it).
 // orig: 0x0028df58
 void sub_0028df58(uint32_t p) {
+    // the level cache's table (cached_tables.h); else the game's memory
+    if (tables::HandlerRow h; tables::handler_row(p, h)) {
+        if (tables::check_on()) {
+            uint32_t k = 0;  // (the game memory's row: the search below)
+            for (int32_t c = lw(OV(0x001ea980)), id = c != -1 ? lh(p) : 0; c != -1 && c != id; c = lw(OV(0x001ea980) + k * 8)) ++k;
+            tables::compare(tables::Reader::HandlerSet, "record's row", lhu(p), h.k, k);
+            tables::compare(tables::Reader::HandlerSet, "record's function", lhu(p), h.fn, lwu(OV(0x001ea980) + k * 8 + 4));
+        }
+        sh(p + 2, h.k);
+        sw(p + 4, h.fn);
+        return;
+    }
     uint32_t k = 0;
     int32_t c = lw(OV(0x001ea980));
     if (c != -1) {

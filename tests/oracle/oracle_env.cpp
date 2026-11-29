@@ -2,6 +2,7 @@
 #include <game/collision/collision_state.h>
 #include <game/level/level_read.h>
 #include <game/level/level_registry.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/render_view.h>
 #include "oracle_env.h"
@@ -34,6 +35,7 @@ bool setup_level(int level) {
     init_memory();
     LevelLoader::load_level_overlay(level);  // the level's own overlay image, as the host loads it
     ovl_reloc_set_level(level);              // the ports' (and the generators') addresses on it
+    tables::overlay_loaded(level);           // its static tables from the level cache, for the ports that read them
     if (ovl_reloc_level() != level) {
         std::printf("SKIP: no overlay map for level %d (run ./setup.sh)\n", level);
         return false;
@@ -457,6 +459,7 @@ void ld_read_oracle_report() {
         std::printf("[ld-read] oracle: %llu pulls before the port runs, %.1f ms in all (%.1f us each)\n", static_cast<unsigned long long>(g_ld_pulls),
                     g_ld_pull_us / 1000.0, g_ld_pull_us / static_cast<double>(g_ld_pulls));
     lvd::read_report();
+    tables::report();  // (the cached tables: the check mode is on in the oracle)
 }
 
 bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::function<Args()>& gen,

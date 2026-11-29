@@ -6443,7 +6443,7 @@ void batches_unit() {
     check("sub_001f83d0", 0x001f83d0, 4, Ret::None, [] { wrand(OV(0x0015f2f0), 0x50); wrand(OV(0x00161200), 0x40); return Args{}; }, [](A) { sub_001f83d0(); return uint64_t{0}; });
     check("sub_001fb028", 0x001fb028, 4, Ret::None, [] { wrand(OV(0x0015f45c), 1); return Args{}; }, [](A) { sub_001fb028(); return uint64_t{0}; });
     check("level_slot_set", 0x0024a798, N, Ret::None, [] {
-        w32(0x0015ed84, u(ri(0, 0x14))); for (int i = 0; i < 0x14; ++i) w32(OV(0x001c44b8) + 4 * u(i), u(ri(0, 40)));
+        w32(0x0015ed84, u(ri(0, 0x14)));  // (the talkers' ranges 0x1c44b8 as the level has them: the game never writes them)
         return Args{{R(), u(ri(0, 8))}, {}};
     }, [](A a) { level_slot_set(a.i[0], static_cast<int32_t>(a.i[1])); return uint64_t{0}; });
     check("sub_00266d48", 0x00266d48, 4, Ret::None, [] { wrand(0x0013cacc, 2); return Args{}; }, [](A) { sub_00266d48(); return uint64_t{0}; });

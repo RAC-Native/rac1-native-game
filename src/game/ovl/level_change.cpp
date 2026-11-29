@@ -10,6 +10,7 @@
 #include <host/level_slots.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/level_change.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -82,8 +83,17 @@ int32_t save_block_write(uint32_t dst, int32_t index, uint32_t list) {
 void talkers_save() {
     const uint32_t lv = lwu(0x0015ed84);
     if (!(lv < 0x13)) return;
-    const int32_t last = lw(OV(0x001c44b8) + (lv + 1) * 4);
-    int32_t first = lw(OV(0x001c44b8) + lv * 4);
+    // the level's range: the level cache's table (cached_tables.h); else the game's memory
+    int32_t last = 0, first = 0;
+    if (tables::talker_first(lv + 1, last, tables::Reader::TalkersSave) && tables::talker_first(lv, first, tables::Reader::TalkersSave)) {
+        if (tables::check_on()) {
+            tables::compare(tables::Reader::TalkersSave, "level's talkers' end", lv, static_cast<uint32_t>(last), lwu(OV(0x001c44b8) + (lv + 1) * 4));
+            tables::compare(tables::Reader::TalkersSave, "level's first talker", lv, static_cast<uint32_t>(first), lwu(OV(0x001c44b8) + lv * 4));
+        }
+    } else {
+        last = lw(OV(0x001c44b8) + (lv + 1) * 4);
+        first = lw(OV(0x001c44b8) + lv * 4);
+    }
     if (!(first < last)) return;
     uint32_t out = static_cast<uint32_t>(first) * 16 + 0x0013d5b0;
     uint32_t m = static_cast<uint32_t>(first) * 4 + OV(0x001791b8);

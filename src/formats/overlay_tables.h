@@ -1,6 +1,6 @@
 // The level cache's tables chunk (`TABL`): the static tables of a level's overlay, as the overlay has them, cut out of the
 // overlay image on the disc (docs/formats/README.md, "The level cache", "The tables chunk"). Stage 5 (K3) writes and checks
-// them; no reader of the game uses them yet.
+// them; the game reads TALK, CLSR, CAMT and HNDL from them (src/game/ovl/cached_tables.h).
 //
 // A level's overlay (the level's own build of the engine: its code, data and tables, linked at its own addresses) is a
 // Ratchet Executable inside the level's data file. The ports name its objects by Veldin's (level 0's, NTSC-U) addresses

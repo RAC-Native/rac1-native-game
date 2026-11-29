@@ -13,6 +13,7 @@
 #include <runtime/ee/ps2_fpu.h>
 #include "ovl_oracle.h"
 
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/ovl_reloc.h>
 using namespace rac1;
 using namespace rac1::oracle;
@@ -59,6 +60,9 @@ int main(int argc, char** argv) {
     // read compared with the EE words
     rac1::lvd::set_read_mode(rac1::lvd::ReadMode::EE);
     rac1::lvd::set_read_check(true);
+    // the overlay's static tables (stage 5): the ports read the level cache's (setup_level loads it), every answer compared with
+    // the EE words the original reads
+    rac1::tables::set_check(true);
     // the collision's results (stage 5) are the native state everywhere (collision_state.h): the case's EE words imported before
     // each compared port run, the state flushed to them after it (oracle_env.cpp's check_fn)
     std::setvbuf(stdout, nullptr, _IONBF, 0);

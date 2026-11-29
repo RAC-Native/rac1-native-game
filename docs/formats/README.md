@@ -90,7 +90,8 @@ then loads from the cache: tables, and later other structures. It is made from t
 never shipped and never in the repository. Library: [`level_cache`](../../src/formats/level_cache.h);
 test: `tests/unit/level_cache_test.cpp` (built with the developer's tests, `RAC1_UNIT_TESTS`, which is
 on when `RAC1_ORACLE` is). One chunk is defined so far, the tables chunk (below); the game makes and checks it,
-but no reader of the game uses it yet.
+and the game reads the tables TALK, CLSR, CAMT and HNDL from it (`src/game/ovl/cached_tables.h`, `RAC1_CACHE_TABLES`);
+the save lists and GIFT are still read from the game's memory.
 
 **Files.** One file per planet, `<cache folder>/planetNN.r1lc` (`NN` the level, 00 to 18), and
 `boot.r1lc` for the boot module. The folder is given by the caller (`level_cache::file_path`); the game's
