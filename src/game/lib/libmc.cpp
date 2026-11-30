@@ -1,6 +1,7 @@
 // libmc's host stand-ins: a virtual memory card (see libmc.h).
 #include <game/lib/libmc.h>
 
+#include <game/save/save_system.h>
 #include <runtime/kernel/ee_memory.h>
 
 #include <platform/platform.h>
@@ -61,6 +62,12 @@ Pending g_mc;
 Card g_snap_card;           // testing: a copy of the card, put back before the port's run
 Pending g_snap_mc;
 uint32_t g_trace = 0;       // testing: an EE word holding a hash of the calls made (0: none)
+
+// The saves in the r1s form (save_system.h): the game directory whose save<N>.bin / save<N>.pc live in the saves' files ("":
+// the card form, every file on the card folder); per slot, a save file written since its opening, and a slot to store
+std::string g_save_dir;
+bool g_slot_written[save_system::kSlots] = {};
+bool g_slot_pending[save_system::kSlots] = {};
 
 // orig: (host) testing
 void trace(uint32_t a, uint32_t b = 0, uint32_t c = 0, uint32_t d = 0, uint32_t e = 0) {
@@ -143,6 +150,12 @@ fs::path host_path(const std::string& p) { return fs::path(g_card.host) / p; }
 // orig: (host) the file as the card has it
 void host_write(const std::string& p) {
     if (g_card.host.empty()) return;
+    int slot = 0;
+    bool items = false;
+    if (save_system::card_file_slot(g_save_dir, p, slot, items)) {  // (the r1s form: stored when the file is closed)
+        g_slot_written[slot] = true;
+        return;
+    }
     const Entry& e = g_card.entries[p];
     // (through a temporary file renamed over the old one: a crash or a full disk during a save never leaves half a file)
     if (!platform::write_file_replace(host_path(p), e.data.data(), e.data.size()))
@@ -159,9 +172,96 @@ void host_mkdir(const std::string& p) {
 // orig: (host)
 void host_remove(const std::string& p) {
     if (g_card.host.empty()) return;
+    int slot = 0;
+    bool items = false;
+    if (save_system::card_file_slot(g_save_dir, p, slot, items)) {  // (the r1s form: the slot stored again, or deleted)
+        g_slot_written[slot] = false;
+        g_slot_pending[slot] = true;
+        return;
+    }
     std::error_code ec;
     fs::remove(host_path(p), ec);
 }
+
+// orig: (host) the r1s form: the game directory's save<N>.bin / save<N>.pc of the card folder's tree (`found`) replaced by
+// the slots' files the save system shows (the card folder's own ones imported when a slot has none yet)
+void r1s_slots_load(const fs::path& root, std::vector<std::pair<std::string, Entry>>& found) {
+    save_system::Slots card{}, shown{};
+    std::vector<std::pair<std::string, Entry>> kept;
+    bool have_dir = false;
+    for (auto& [rel, e] : found) {
+        int slot = 0;
+        bool items = false;
+        if (!e.dir && save_system::card_file_slot(g_save_dir, rel, slot, items)) {
+            save_system::SlotFiles& f = card[static_cast<size_t>(slot)];
+            if (items) {
+                f.pc = true;
+                f.pc_bytes = std::move(e.data);
+            } else {
+                f.bin = true;
+                f.bin_bytes = std::move(e.data);
+                f.time = e.modified;
+            }
+            continue;
+        }
+        if (e.dir && rel == g_save_dir) have_dir = true;
+        kept.emplace_back(rel, std::move(e));
+    }
+    const fs::path saves = save_system::saves_dir();
+    const save_system::LoadReport rep = save_system::card_slots(saves, g_save_dir, root, card, shown);
+    bool any = false;
+    for (int slot = 0; slot < save_system::kSlots; ++slot) {
+        save_system::SlotFiles& f = shown[static_cast<size_t>(slot)];
+        if (!f.bin) continue;
+        any = true;
+        const std::string base = g_save_dir + "/save" + std::to_string(slot);
+        Entry e;
+        e.created = e.modified = f.time;
+        e.data = std::move(f.bin_bytes);
+        kept.emplace_back(base + ".bin", std::move(e));
+        if (f.pc) {
+            Entry pc;
+            pc.created = pc.modified = f.time;
+            pc.data = std::move(f.pc_bytes);
+            kept.emplace_back(base + ".pc", std::move(pc));
+        }
+    }
+    if (any && !have_dir) {  // (saves without the card folder's directory: the game sees its directory, kept in memory)
+        Entry d;
+        d.dir = true;
+        d.created = d.modified = std::time(nullptr);
+        kept.emplace_back(g_save_dir, std::move(d));
+    }
+    found = std::move(kept);
+    std::printf("[saves] the saves: %s (save<N>.r1s; %d read, %d from a .bak or .tmp, %d imported, %d not imported, %d unreadable)\n",
+                saves.generic_string().c_str(), rep.from_r1s, rep.from_backup, rep.imported, rep.refused, rep.unreadable);
+}
+
+// orig: (host) the r1s form: the slots closed or removed since the last time stored into their .r1s files (the virtual
+// card's save<N>.bin and save<N>.pc as the game left them)
+void r1s_slots_store() {
+    if (g_save_dir.empty() || g_card.host.empty()) return;
+    for (int slot = 0; slot < save_system::kSlots; ++slot) {
+        if (!g_slot_pending[slot]) continue;
+        g_slot_pending[slot] = false;
+        const std::string base = g_save_dir + "/save" + std::to_string(slot);
+        save_system::SlotFiles f;
+        if (const auto it = g_card.entries.find(base + ".bin"); it != g_card.entries.end() && !it->second.dir) {
+            f.bin = true;
+            f.bin_bytes = it->second.data;
+        }
+        if (const auto it = g_card.entries.find(base + ".pc"); it != g_card.entries.end() && !it->second.dir) {
+            f.pc = true;
+            f.pc_bytes = it->second.data;
+        }
+        save_system::slot_store(save_system::saves_dir(), g_save_dir, slot, f);
+    }
+}
+
+// orig: (host) the slots still to store, stored at the program's end
+struct SlotsAtExit {
+    ~SlotsAtExit() { r1s_slots_store(); }
+} g_slots_at_exit;
 
 // orig: (host) the card's tree read from the directory
 void host_load(const fs::path& root) {
@@ -182,6 +282,7 @@ void host_load(const fs::path& root) {
         e.created = e.modified = std::chrono::system_clock::to_time_t(sys);
         found.emplace_back(rel, std::move(e));
     }
+    if (!g_save_dir.empty()) r1s_slots_load(root, found);
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (auto& [k, e] : found) {
         e.order = g_card.next_order++;
@@ -276,6 +377,7 @@ int32_t mc_init() { return 0; }
 // orig: (host) stands in for 0x00123d68 (sceMcGetInfo, command 1): type / free / format are
 // written as the reply's end function 0x123d10 does (when their pointers are not 0)
 int32_t mc_get_info(int32_t port, int32_t slot, uint32_t type, uint32_t free, uint32_t format) {
+    r1s_slots_store();  // (the r1s form: a save closed before this command, stored)
     if (g_mc.on) return BUSY;
     trace(1, static_cast<uint32_t>(port), static_cast<uint32_t>(slot), type, free ^ (format << 7));
     int32_t r = card_state(port, slot);
@@ -290,6 +392,7 @@ int32_t mc_get_info(int32_t port, int32_t slot, uint32_t type, uint32_t free, ui
 
 // orig: (host) stands in for 0x001235b0 (sceMcOpen, command 2)
 int32_t mc_open(int32_t port, int32_t slot, uint32_t name, int32_t mode) {
+    r1s_slots_store();  // (the r1s form: a save closed before this command, stored)
     if (g_mc.on) return BUSY;
     if (name == 0 || ee_read<uint8_t>(name) == 0) return -210;  // (the call refused: no name)
     trace(2, static_cast<uint32_t>(port), static_cast<uint32_t>(slot), static_cast<uint32_t>(std::hash<std::string>()(ee_string(name))), static_cast<uint32_t>(mode));
@@ -298,6 +401,7 @@ int32_t mc_open(int32_t port, int32_t slot, uint32_t name, int32_t mode) {
 
 // orig: (host) stands in for 0x001236d8 (sceMcMkdir: sceMcOpen with mode 0x40, command 0xb)
 int32_t mc_mkdir(int32_t port, int32_t slot, uint32_t name) {
+    r1s_slots_store();  // (the r1s form: a save closed before this command, stored)
     if (g_mc.on) return BUSY;
     if (name == 0 || ee_read<uint8_t>(name) == 0) return -210;
     trace(0xb, static_cast<uint32_t>(port), static_cast<uint32_t>(slot), static_cast<uint32_t>(std::hash<std::string>()(ee_string(name))));
@@ -310,6 +414,12 @@ int32_t mc_close(int32_t fd) {
     trace(3, static_cast<uint32_t>(fd));
     OpenFile* f = file_of(fd);
     if (f == nullptr) return post(3, g_card.present ? NOT_FOUND : NO_CARD);
+    int slot = 0;
+    bool items = false;
+    if (save_system::card_file_slot(g_save_dir, f->path, slot, items) && g_slot_written[slot]) {  // (the r1s form)
+        g_slot_written[slot] = false;
+        g_slot_pending[slot] = true;
+    }
     f->used = false;
     return post(3, 0);
 }
@@ -371,6 +481,7 @@ int32_t mc_write(int32_t fd, uint32_t buf, int32_t size) {
 
 // orig: (host) stands in for 0x00123ef0 (sceMcGetDir, command 0xd)
 int32_t mc_get_dir(int32_t port, int32_t slot, uint32_t name, int32_t mode, int32_t max, uint32_t table) {
+    r1s_slots_store();  // (the r1s form: a save closed before this command, stored)
     if (g_mc.on) return BUSY;
     if (name == 0 || ee_read<uint8_t>(name) == 0) return -210;
     trace(0xd, static_cast<uint32_t>(port), static_cast<uint32_t>(std::hash<std::string>()(ee_string(name))), static_cast<uint32_t>(mode), static_cast<uint32_t>(max) ^ (table << 8));
@@ -410,6 +521,7 @@ int32_t mc_get_dir(int32_t port, int32_t slot, uint32_t name, int32_t mode, int3
 // orig: (host) stands in for 0x001240c0 (sceMcChdir, command 0xc): the current directory kept
 // (its old value to `cur` when not 0)
 int32_t mc_chdir(int32_t port, int32_t slot, uint32_t dir, uint32_t cur) {
+    r1s_slots_store();  // (the r1s form: a save closed before this command, stored)
     if (g_mc.on) return BUSY;
     trace(0xc, static_cast<uint32_t>(port), static_cast<uint32_t>(slot), static_cast<uint32_t>(std::hash<std::string>()(ee_string(dir))), cur);
     if (const int32_t s = card_state(port, slot); s != 0) return post(0xc, s);
@@ -425,6 +537,7 @@ int32_t mc_chdir(int32_t port, int32_t slot, uint32_t dir, uint32_t cur) {
 
 // orig: (host) stands in for 0x00124200 (sceMcFormat, command 0x10): the card emptied
 int32_t mc_format(int32_t port, int32_t slot) {
+    r1s_slots_store();  // (the r1s form: a save closed before this command, stored)
     if (g_mc.on) return BUSY;
     trace(0x10, static_cast<uint32_t>(port), static_cast<uint32_t>(slot));
     if (port != 0 || slot != 0 || !g_card.present) return post(0x10, NO_CARD);
@@ -438,6 +551,7 @@ int32_t mc_format(int32_t port, int32_t slot) {
 
 // orig: (host) stands in for 0x001242d0 (sceMcDelete, command 0xf)
 int32_t mc_delete(int32_t port, int32_t slot, uint32_t name) {
+    r1s_slots_store();  // (the r1s form: a save closed before this command, stored)
     if (g_mc.on) return BUSY;
     if (name == 0 || ee_read<uint8_t>(name) == 0) return -210;
     trace(0xf, static_cast<uint32_t>(port), static_cast<uint32_t>(slot), static_cast<uint32_t>(std::hash<std::string>()(ee_string(name))));
@@ -478,9 +592,19 @@ int32_t mc_sync(int32_t mode, uint32_t cmd, uint32_t result) {
 
 // orig: (host)
 void mc_card_insert(const std::string& dir) {
+    r1s_slots_store();
     g_card = Card{};
     g_card.present = true;
     g_card.host = dir;
+    g_save_dir.clear();
+    for (int i = 0; i < save_system::kSlots; ++i) g_slot_written[i] = g_slot_pending[i] = false;
+    if (!dir.empty() && save_system::format() == save_system::Format::R1s) {
+        // the game's directory: the name the game made from the disc's serial (0x13d1d0, "/BASCUS-97199RATCHET")
+        g_save_dir = ee_string(0x0013d1d0);
+        if (!g_save_dir.empty() && g_save_dir[0] == '/') g_save_dir.erase(0, 1);
+        if (g_save_dir.empty() || g_save_dir.find('/') != std::string::npos)
+            std::printf("[saves] RAC1_SAVE_FORMAT=r1s: the game's card directory is not known, the saves stay on the card\n"), g_save_dir.clear();
+    }
     if (!dir.empty()) {
         std::error_code ec;
         fs::create_directories(dir, ec);
@@ -489,7 +613,10 @@ void mc_card_insert(const std::string& dir) {
 }
 
 // orig: (host)
-void mc_card_remove() { g_card = Card{}; }
+void mc_card_remove() {
+    r1s_slots_store();
+    g_card = Card{};
+}
 
 // orig: (host)
 bool mc_card_present() { return g_card.present; }
@@ -558,6 +685,13 @@ bool mc_card_file_write(const std::string& path, const std::vector<uint8_t>& dat
     e.modified = std::time(nullptr);
     e.data = data;
     host_write(p);
+    int slot = 0;
+    bool items = false;
+    if (save_system::card_file_slot(g_save_dir, p, slot, items)) {  // (the r1s form: the slot stored now)
+        g_slot_written[slot] = false;
+        g_slot_pending[slot] = true;
+        r1s_slots_store();
+    }
     return true;
 }
 

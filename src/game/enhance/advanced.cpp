@@ -28,6 +28,7 @@
 #include <game/ovl/ovl_reloc.h>
 
 #include <game/lib/libmc.h>
+#include <game/save/save_system.h>
 
 #include <platform/platform.h>
 
@@ -652,7 +653,7 @@ bool advanced_picture_take(uint32_t buf) {
 // orig: (none) — enhancement (advanced.h)
 void advanced_save_written(int32_t slot) {
     settings_load();
-    if (mc_card_file_write(save_file_path(slot), save_file_make()))
+    if (save_system::items_write(slot, save_file_make()))  // (save<N>.pc, or the slot's .r1s: save_system.h)
         std::printf("[advanced] settings saved with save %d (%s)\n", slot, save_file_path(slot).c_str());
 }
 
@@ -664,7 +665,7 @@ void advanced_save_loaded(int32_t slot) {
     mod_code_pc_reset();
     quick_rings_pc_reset();      // (rings 2 and 3 of the save before: gone; a save without them has them empty)
     std::vector<uint8_t> d;
-    if (!mc_card_file_read(save_file_path(slot), d)) {  // an older save: the settings kept
+    if (!save_system::items_read(slot, d)) {  // an older save: the settings kept
         if (g_mod_code_any) mod_code_save_loaded();  // (the plugins: no bytes of theirs)
         return;
     }
@@ -679,7 +680,7 @@ void advanced_save_loaded(int32_t slot) {
 
 // orig: (none) — enhancement (src/host/level_slots.h)
 bool advanced_save_file_read(int32_t slot, std::vector<uint8_t>& out) {
-    return mc_card_file_read(save_file_path(slot), out);
+    return save_system::items_read(slot, out);
 }
 
 namespace {

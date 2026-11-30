@@ -12,7 +12,9 @@
 // memory, optionally backed by a host directory (written through: each write, mkdir and delete
 // reaches the directory at once; the card's files are the files the game's code wrote, nothing
 // added). No card inserted: every call on it answers -10 (sceMcResNoCard). Port 1 never has a
-// card.
+// card. With the saves in the r1s form (RAC1_SAVE_FORMAT=r1s, src/game/save/save_system.h) the
+// game's directory's save<N>.bin and save<N>.pc are made from the saves' .r1s files at the
+// insertion and stored into them when the game closes them, never written to the directory.
 #ifndef RAC1_GAME_LIB_LIBMC_H
 #define RAC1_GAME_LIB_LIBMC_H
 

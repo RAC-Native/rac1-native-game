@@ -368,6 +368,17 @@ if(RAC1_UNIT_TESTS)
     add_test(NAME save_cli_test COMMAND save_cli_test)
 endif()
 
+# ---- tests/unit/save_system_test.cpp : the save system's files (src/game/save/save_system.cpp, built in: it needs the
+#      formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
+#   ./build/tests/save_system_test [--tmp <folder>] [--card <a copy of the card folder's game directory>]
+if(RAC1_UNIT_TESTS)
+    add_executable(save_system_test tests/unit/save_system_test.cpp src/game/save/save_system.cpp)
+    target_include_directories(save_system_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(save_system_test PRIVATE rac1_formats)
+    set_target_properties(save_system_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME save_system_test COMMAND save_system_test)
+endif()
+
 # ---- tests/neon/ : the scalar-equivalence test for the VU fast paths' NEON twins (tests/neon/vu_neon_equiv.cpp) ----
 # Off by default: ./setup.sh never builds it. It needs no generated sources and no disc: the one test that proves
 # the NEON port of the VU SIMD helpers bit-identical to the scalar rules, on x86 (the SSE path) and on AArch64.

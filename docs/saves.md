@@ -70,8 +70,9 @@ On Windows, 2 and 3 are `%APPDATA%\rac1-native\memcard`.
 `~/.local/share/rac1-native/memcard/BASCUS-97199RATCHET/`. `RAC1_MEMCARD=0` runs without a card
 (with `--debug-tools`); an automated headless run only has a card when `RAC1_MEMCARD_DIR` is set.
 
-The files are the ones the game writes, stored as plain files. The game itself still reads and writes only this
-folder; the converter below moves saves between it, PS2 memory cards and the port's `.r1s` save files.
+The files are the ones the game writes, stored as plain files. By default the game itself still reads and writes only
+this folder (with `RAC1_SAVE_FORMAT=r1s` its save files go to `.r1s` files instead: below); the converter below moves
+saves between it, PS2 memory cards and the port's `.r1s` save files.
 
 ## The PC settings next to each save
 
@@ -106,6 +107,46 @@ written, and a save that has them loads with them read and ignored, the graphics
 reused. A reader skips ids it does not know and keeps its current value for ids that are missing, so older and newer
 versions read each other's files (an older version loading a new save keeps its graphics, as there are none in it). A
 save without a `.pc` file keeps the settings as they are.
+
+## The saves as `.r1s` files (`RAC1_SAVE_FORMAT=r1s`)
+
+With `RAC1_SAVE_FORMAT=r1s` the running game keeps each save slot as one file, `<saves folder>/save<N>.r1s` (the format:
+[the saves' format](formats/README.md); the folder: `$RAC1_SAVES_DIR`, else `saves` in the data folder, as below). Unset,
+empty or `card`, the saves stay on the card folder as above; another value is reported once and the card kept. The
+`.r1s` form is a test for now: the default does not change.
+
+The game still saves and loads through its own card code and the card stand-in, with the same menus, the same card and
+the same steps: only where the bytes of its save files live changes (`src/game/save/save_system.h`, called by
+`libmc.cpp`). For the game's directory of the running disc (`BASCUS-97199RATCHET`, `BESCES-50916RATCHET`):
+
+- when the card is inserted, its `save<N>.bin` and `save<N>.pc` are made from the `.r1s` files, as the game wrote them
+  (the blocks' padding bytes too: the checksums cover them), and shown on the card in place of the card folder's;
+- what the game writes into them goes into `save<N>.r1s` when the file is closed (the game's blocks into `CARR` and
+  `PLNT`, the port's items of `save<N>.pc` into `SETT`, `LMOD`, `SESS`, `PLUG`, `QRNG`; the summary in the file's header
+  from the save), one file write a save, the file before kept as `save<N>.r1s.bak`. A line `[saves] save N stored in ...`
+  says so;
+- nothing is written into the card folder's `save<N>.bin` or `save<N>.pc`, nor removed from it;
+- the card folder's other files (the directory, `icon.sys`, `static.ico`, the game's settings file named as the
+  directory) and the other directories stay on the card folder and are written there as before.
+
+**The saves of 0.x versions** are imported at the start, per slot, when the slot has no `save<N>.r1s` (and no `.bak` or
+`.tmp` of it) and the card folder has its `save<N>.bin`: the file's sizes, every block's length, end record and checksum
+and the record ids (each once in the game's block, the same in all 20 level blocks) are checked, then the save goes into
+`save<N>.r1s` with the items of its `save<N>.pc` (the summary marked imported). The card folder's files are left as
+they are (an older version still finds them). A damaged save is not imported: the game sees it as it sees it on the
+card (a damaged slot), and nothing is written. One line per slot: `[saves] save N imported from ...` or `[saves] save N
+not imported from ...: <why>`, then a line with the counts. Once a slot has its `.r1s` the card folder's `save<N>.bin` is
+no longer read.
+
+**A write cut short.** A `.r1s` is written to `save<N>.r1s.tmp`, the file before renamed to `save<N>.r1s.bak`, then the
+new one renamed to `save<N>.r1s`. If the program stops between the two renames, the next start finds no `save<N>.r1s`:
+it takes the `.bak` (the save before), else a `.tmp` that reads whole, with a line. A `.r1s` that cannot be read
+(damaged) leaves its slot empty, with a line; the file stays as it is.
+
+**New Game** writes the disc's default save into its slot through the same card steps, so it becomes a `.r1s` like any
+save; so do the five default saves the game writes when it makes its directory on a card that has none.
+
+`rac1-native --save-list <saves folder>` lists the `.r1s` files; `--save-export` writes one back onto a card (below).
 
 ## Converting saves
 

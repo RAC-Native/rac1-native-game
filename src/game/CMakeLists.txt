@@ -604,6 +604,8 @@ add_library(rac1_game STATIC
     enhance/advanced.cpp
     level/level_cache_load.cpp
     save/save_items.cpp
+    save/save_system.cpp
+    save/save_system_card.cpp
     enhance/quick_rings.cpp
     enhance/graphics.cpp
     enhance/controls.cpp
