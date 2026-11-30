@@ -1,6 +1,7 @@
 // See behav_trace.h.
 #include <host/behav_trace.h>
 
+#include <game/hero/hero.h>
 #include <game/lib/snd989.h>
 #include <game/ovl/globals.h>
 #include <game/ovl/ovl_common.h>
@@ -168,7 +169,6 @@ void behav_trace_audio_stop_streams() {
 void behav_trace_frame(uint64_t game_frame) {
     if (!g_active || g_file == nullptr) return;
 
-    constexpr uint32_t P = g::PLAYER;        // 0x0013f350
     constexpr uint32_t W_AMMO = 0x0013d428u; // per-item ammo table
 
     const int32_t level_id = lw(0x0015ed84u);
@@ -179,19 +179,19 @@ void behav_trace_frame(uint64_t game_frame) {
     const uint32_t rng_seed = valid_ram_range(reent, 0x60u) ? lwu(reent + 0x58u) : 0u;
     const int32_t bolts = lw(0x0015ed98u);
 
-    const uint32_t hero_moby = lwu(0x001413d0u);
+    const uint32_t hero_moby = hero_view().moby;
     const bool has_hero_moby = valid_ram_range(hero_moby, 0x100u);
-    const int32_t hero_state = lw(0x001413d4u);
-    const int32_t hero_substate = lw(0x001413dcu);
-    const int32_t hero_health = lw(0x001415f8u);
-    const int32_t hero_item = lw(P + 0x10b8u);
+    const int32_t hero_state = hero_view().state;
+    const int32_t hero_substate = hero_view().substate;
+    const int32_t hero_health = hero_view().health;
+    const int32_t hero_item = hero_view().slots[0].item;
     const int32_t hero_ammo = (hero_item >= 0 && hero_item < 0x25) ? lw(W_AMMO + static_cast<uint32_t>(hero_item) * 4u) : 0;
 
-    float hero_pos[3] = {lwc1(P + 0x80u), lwc1(P + 0x84u), lwc1(P + 0x88u)};
-    float hero_rot[3] = {lwc1(P + 0x90u), lwc1(P + 0x94u), lwc1(P + 0x98u)};
-    float hero_vel[3] = {lwc1(P + 0xe0u), lwc1(P + 0xe4u), lwc1(P + 0xe8u)};
+    float hero_pos[3] = {hero_view().pos.x, hero_view().pos.y, hero_view().pos.z};
+    float hero_rot[3] = {hero_view().rot.x, hero_view().rot.y, hero_view().rot.z};
+    float hero_vel[3] = {hero_view().move_vel.x, hero_view().move_vel.y, hero_view().move_vel.z};
     const float hero_anim_pos = has_hero_moby ? lwc1(hero_moby + 0x54u) : 0.0f;
-    const uint8_t hero_mode = lbu(P + 0x20a4u);
+    const uint8_t hero_mode = hero_view().form;
     const uint8_t hero_anim_cur = has_hero_moby ? lbu(hero_moby + 0x52u) : 0u;
     const uint8_t hero_anim_next = has_hero_moby ? lbu(hero_moby + 0x53u) : 0u;
     const uint8_t hero_anim_frame = has_hero_moby ? lbu(hero_moby + 0x50u) : 0u;
