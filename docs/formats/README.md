@@ -228,6 +228,97 @@ milliseconds (about 12 for the first, which reads `layout.txt`); the file is 2.9
 ([Environment variables](../env-vars.md)). Oracle batch 542 checks the chunk against the game's memory
 on every level.
 
+## The saves (`.r1s`)
+
+The `.r1s` file is the port's own save: one file per save slot, holding everything the game's save on a
+memory card holds (the game block and the 20 level blocks) and everything the port keeps beside it in
+`save<N>.pc` (the settings, the level mods', the sessions', the plugins' and the quick rings' items).
+Library: [`save_r1s`](../../src/formats/save_r1s.h), which also reads and writes the game's own
+`save<N>.bin` and the port's `save<N>.pc`, into and out of the same set of records; test:
+`tests/unit/save_r1s_test.cpp` (`RAC1_UNIT_TESTS`; given card folders, `save_r1s_test <folder>...` also
+round-trips every save there). The save-item registry ([`save_items`](../../src/game/save/save_items.h))
+gives, for each row of the game's two save lists (from the level cache's tables chunk, SAVG and SAVL, or
+the game's memory), the record's id, size and where its bytes are, and reads and writes them. Nothing in
+the game calls it, or writes or reads `.r1s` files, yet.
+
+**The records.** A record is the game's bytes as they are in its memory (little-endian images), with its
+id and size. The saves of both regions measured so far have the same ids and sizes; the registry still
+takes the lists from the running disc. A big-endian host would swap
+a record's words where the registry gives them a native field, never in the file.
+
+**Layout.** Little-endian throughout, every field written and read one byte at a time; the container is
+the level cache's with a longer header.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | 4 | magic, the characters `R1SV` |
+| 0x04 | u16 | format version: 1 |
+| 0x06 | u16 | flags: none are defined in version 1, so 0 |
+| 0x08 | 16 | the serial of the disc the save was made with (`SCUS-97199`), ASCII, padded with zeros |
+| 0x18 | u8 | the disc's region: 0 unknown, 1 NTSC-U, 2 PAL, 3 NTSC-J |
+| 0x19 | 3 | zero |
+| 0x1c | 36 | the summary (below) |
+| 0x40 | u32 | the number of chunks (at most 1024) |
+| 0x44 | u32 | the file's size in bytes |
+| 0x48 | u32 | zero |
+| 0x4c | u32 | CRC-32 of bytes 0x00 to 0x4b, then of the whole chunk table |
+| 0x50 | 20 each | the chunk table: u32 id (four characters, the first in the low byte), u16 the chunk's version, u16 zero, u32 offset (a multiple of 16), u32 size, u32 CRC-32 of the chunk's bytes |
+
+The chunks follow in table order, each at a multiple of 16 with zeros between them; the file ends with
+the last chunk's last byte.
+
+**The summary** is what a list of saves shows without reading further, taken from the game block's
+records:
+
+| Offset | Size | Field |
+|---|---|---|
+| +0x00 | i32 | the level (record 0; -1 none) |
+| +0x04 | u32 | the bolts (record 1) |
+| +0x08 | u32 | the time played in frames (record 3) |
+| +0x0c | u32 | the challenge mode (record 2) |
+| +0x10 | 8 | the clock when saved (record 4, as the game keeps it) |
+| +0x18 | u32 | the level mod's id hash (CRC-32 of its `level.id`; 0 none) |
+| +0x1c | u32 | flags: 1 made on a level mod's level, 2 imported from an older save |
+| +0x20 | u32 | zero |
+
+**The chunks** (each of version 1):
+
+| Chunk | Contents |
+|---|---|
+| `CARR` | the game block's records in its order: u32 id, u32 size, the bytes, then the block's own bytes up to the next multiple of 4 |
+| `PLNT` | the 20 level blocks: u32 the level (0 to 19, in order), u32 the record count, the records as in `CARR` |
+| `SETT` | the settings' items (ids below 0x100), and any item whose id no other chunk takes |
+| `LMOD` | the level mods' items (0x200) |
+| `PLUG` | the plugins' items (0x300), each after u32 the plugin's folder name's length and the name, zeros up to a multiple of 4 |
+| `SESS` | the sessions' items (0x201) |
+| `QRNG` | the quick rings' items (0x400) |
+
+An item is u32 id, u32 size, the bytes as `save<N>.pc` has them, zeros up to a multiple of 4. `CARR` and
+`PLNT` are always there, the others only when they hold an item. The game does not clear the bytes that
+pad a record to a multiple of 4 in its blocks, and the block's checksum covers them: `CARR` and `PLNT` keep
+them, so that a `save<N>.bin` written back from a `.r1s` is the same file byte for byte.
+
+**Versions.** A reader refuses, with the reason in plain words, a file of another format version, an
+unknown flag, a bad CRC, an inconsistent table, a `CARR` or `PLNT` chunk of another version or none. A chunk
+it does not know, or a known item chunk of another version, is kept as it is and written again (after the
+known ones) when the save is rewritten. A new item in a chunk needs no new version: items carry their ids.
+The file is written to `<name>.tmp`, the file before it renamed to `<name>.bak` (replacing the older
+`.bak`), then `<name>.tmp` renamed to `<name>`.
+
+**The game's save, `save<N>.bin`.** u32 the game block's size, u32 a level block's size, the game block,
+then the 20 level blocks. A block is u32 its length from +8, u32 its checksum, the records (u32 id, u32
+size, the bytes up to a multiple of 4), and the record (-1, 0). The checksum is the game's 16-bit CRC
+(polynomial 0x1f45, the register starting at 0xedb88320, each byte shifted in from bit 8, over the
+block's bytes from +8). The library refuses a file whose sizes do not match its header, whose checksum is
+0 or wrong (the game refuses the slot), or whose records run past their block.
+
+**Importing an older save** (the rule an importer follows with the library's checks; the game has none
+yet). A slot's `save<N>.bin` (with its `save<N>.pc` when there is one) becomes a `.r1s` only when every block is right: the two sizes, each checksum, each block's records and end record;
+a single bad block imports nothing and says why. The records go to `CARR` and `PLNT` as they are, the
+`.pc` items to their chunks, the summary's imported flag is set, and the older files are left as they are.
+Written back, the `.bin` is the same file byte for byte, and the `.pc` has the same items (the level mods'
+and the sessions' items may come in another order).
+
 ## Decoders kept but not used
 
 [`level_collision`](../../src/formats/level_collision.h) (the collision tree),

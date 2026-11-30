@@ -603,6 +603,7 @@ add_library(rac1_game STATIC
     ovl/gadgebot_commands.cpp
     enhance/advanced.cpp
     level/level_cache_load.cpp
+    save/save_items.cpp
     enhance/quick_rings.cpp
     enhance/graphics.cpp
     enhance/controls.cpp
