@@ -141,6 +141,14 @@ target_link_libraries(rac1_formats PUBLIC rac1_io)
 target_include_directories(rac1_formats PUBLIC src)
 target_link_libraries(rac1_formats PUBLIC tinygltf_headers)
 
+# ---- src/formats/ps2_card/ : PS2 memory cards (raw card images with their ECC, product directories on the host) ----
+target_sources(rac1_formats PRIVATE
+    src/formats/ps2_card/ecc.cpp
+    src/formats/ps2_card/card.cpp
+    src/formats/ps2_card/card_image.cpp
+    src/formats/ps2_card/product_dir.cpp
+)
+
 # ---- src/profiler/ : the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*; openly invented tooling) ----
 add_library(rac1_profiler STATIC src/profiler/host_profiler.cpp)
 target_include_directories(rac1_profiler PUBLIC src)
@@ -338,6 +346,15 @@ endif()
 #   cmake --build build --target dualsense_test && ./build/dualsense_test
 add_executable(dualsense_test EXCLUDE_FROM_ALL tests/rumble/dualsense_test.cpp src/host/dualsense.cpp)
 target_include_directories(dualsense_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+# ---- tests/unit/ps2_card_test.cpp : the PS2 memory card library's test (with the host unit tests, RAC1_UNIT_TESTS) ----
+#   ./build/tests/ps2_card_test [--card <a copy of a card image> --listing <its listing>] [--tmp <a folder for its temporary files>]
+if(RAC1_UNIT_TESTS)
+    add_executable(ps2_card_test tests/unit/ps2_card_test.cpp)
+    target_link_libraries(ps2_card_test PRIVATE rac1_formats)
+    set_target_properties(ps2_card_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME ps2_card_test COMMAND ps2_card_test)
+endif()
 
 # ---- tests/neon/ : the scalar-equivalence test for the VU fast paths' NEON twins (tests/neon/vu_neon_equiv.cpp) ----
 # Off by default: ./setup.sh never builds it. It needs no generated sources and no disc: the one test that proves
