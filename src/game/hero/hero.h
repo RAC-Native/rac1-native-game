@@ -36,7 +36,7 @@ struct HeroSlot {
     uint32_t moby_2;  // +0x24 the slot's second moby
     uint8_t pad_28[0x4];
     uint32_t word_2c;  // +0x2c role unknown (slot 3: a glow moby)
-    uint8_t pad_30[0x4];
+    uint32_t button;  // +0x30 the button of the slot's item (a pad mask)
     int32_t delay;  // +0x34 the slot's delay before it closes
     int16_t timer_38;  // +0x38 the slot's timer
     uint8_t byte_3a;  // +0x3a role unknown (set: the slot keeps its own place)
@@ -55,6 +55,7 @@ static_assert(offsetof(HeroSlot, rot) == 0x10);
 static_assert(offsetof(HeroSlot, moby) == 0x20);
 static_assert(offsetof(HeroSlot, moby_2) == 0x24);
 static_assert(offsetof(HeroSlot, word_2c) == 0x2c);
+static_assert(offsetof(HeroSlot, button) == 0x30);
 static_assert(offsetof(HeroSlot, delay) == 0x34);
 static_assert(offsetof(HeroSlot, timer_38) == 0x38);
 static_assert(offsetof(HeroSlot, byte_3a) == 0x3a);
@@ -98,25 +99,36 @@ struct Hero {
     float target_speed;          // +0x0190 the speed he moves toward
     float speed;                 // +0x0194 his speed
     int32_t state_frames;        // +0x0198 the frames spent in his state
-    uint8_t pad_019c[0x14];
+    int32_t word_19c;            // +0x019c role unknown
+    int32_t word_1a0;            // +0x01a0 role unknown
+    int32_t anim_timer;          // +0x01a4 the timer a change of the hero moby's animation resets
+    uint8_t pad_01a8[0x4];
+    int32_t word_1ac;            // +0x01ac role unknown
     int16_t half_1b0;            // +0x01b0 role unknown
-    uint8_t pad_01b2[0x2];
+    int16_t half_1b2;            // +0x01b2 role unknown
     int32_t word_1b4;            // +0x01b4 role unknown
-    uint8_t pad_01b8[0x8];
+    int32_t word_1b8;            // +0x01b8 role unknown
+    uint8_t pad_01bc[0x4];
     int32_t word_1c0;            // +0x01c0 role unknown
-    uint8_t pad_01c4[0x4];
+    int32_t word_1c4;            // +0x01c4 role unknown
     int16_t half_1c8;            // +0x01c8 role unknown
     int16_t half_1ca;            // +0x01ca role unknown
     int32_t word_1cc;            // +0x01cc role unknown
-    uint8_t pad_01d0[0xa];
+    int32_t word_1d0;            // +0x01d0 role unknown
+    int32_t word_1d4;            // +0x01d4 role unknown
+    int16_t half_1d8;            // +0x01d8 role unknown
     int16_t half_1da;            // +0x01da role unknown
     int16_t half_1dc;            // +0x01dc role unknown
-    uint8_t pad_01de[0x6];
+    int16_t half_1de;            // +0x01de role unknown
+    int16_t half_1e0;            // +0x01e0 role unknown
+    int16_t half_1e2;            // +0x01e2 role unknown
     int16_t half_1e4;            // +0x01e4 role unknown
-    uint8_t pad_01e6[0x8];
+    int16_t half_1e6;            // +0x01e6 role unknown
+    int16_t half_1e8;            // +0x01e8 role unknown
+    uint8_t pad_01ea[0x4];
     int16_t half_1ee;            // +0x01ee role unknown
     int16_t half_1f0;            // +0x01f0 role unknown
-    uint8_t pad_01f2[0x2];
+    int16_t half_1f2;            // +0x01f2 role unknown
     int16_t half_1f4;            // +0x01f4 role unknown
     uint8_t pad_01f6[0x2];
     int16_t half_1f8;            // +0x01f8 role unknown
@@ -171,33 +183,40 @@ struct Hero {
     uint8_t pad_0310[0xa0];
     float float_3b0;             // +0x03b0 role unknown
     float float_3b4;             // +0x03b4 role unknown
-    uint8_t pad_03b8[0x6];
+    int16_t half_3b8;            // +0x03b8 role unknown
+    uint8_t pad_03ba[0x2];
+    int16_t half_3bc;            // +0x03bc role unknown
     int16_t half_3be;            // +0x03be role unknown
     uint8_t pad_03c0[0x10];
     int32_t word_3d0;            // +0x03d0 role unknown
     int32_t word_3d4;            // +0x03d4 role unknown
-    uint8_t pad_03d8[0xc];
+    float float_3d8;             // +0x03d8 role unknown
+    float float_3dc;             // +0x03dc role unknown
+    int32_t word_3e0;            // +0x03e0 role unknown
     int32_t word_3e4;            // +0x03e4 role unknown
     int32_t word_3e8;            // +0x03e8 role unknown
     int32_t word_3ec;            // +0x03ec role unknown
     float float_3f0;             // +0x03f0 role unknown
     float float_3f4;             // +0x03f4 role unknown
-    uint8_t pad_03f8[0x8];
+    float float_3f8;             // +0x03f8 role unknown
+    uint8_t pad_03fc[0x4];
     Vec4 vec_400;                // +0x0400 role unknown
-    uint8_t pad_0410[0x4];
+    float apex_z;                // +0x0410 the jump's apex height
     float float_414;             // +0x0414 role unknown
     int32_t word_418;            // +0x0418 role unknown
     int16_t half_41c;            // +0x041c role unknown
     int16_t half_41e;            // +0x041e role unknown
     int32_t word_420;            // +0x0420 role unknown
-    uint8_t pad_0424[0x4];
+    float float_424;             // +0x0424 role unknown
     float float_428;             // +0x0428 role unknown
     float float_42c;             // +0x042c role unknown
     float float_430;             // +0x0430 role unknown
     float float_434;             // +0x0434 role unknown
     float float_438;             // +0x0438 role unknown
     float float_43c;             // +0x043c role unknown
-    uint8_t pad_0440[0xc];
+    float float_440;             // +0x0440 role unknown
+    float float_444;             // +0x0444 role unknown
+    float float_448;             // +0x0448 role unknown
     int32_t word_44c;            // +0x044c role unknown
     int32_t word_450;            // +0x0450 role unknown
     float float_454;             // +0x0454 role unknown
@@ -205,56 +224,102 @@ struct Hero {
     float float_45c;             // +0x045c role unknown
     Vec4 vec_460;                // +0x0460 role unknown
     Vec4 vec_470;                // +0x0470 role unknown
-    uint8_t pad_0480[0x8];
+    float float_480;             // +0x0480 role unknown
+    float float_484;             // +0x0484 role unknown
     float float_488;             // +0x0488 role unknown
     float float_48c;             // +0x048c role unknown
-    uint8_t pad_0490[0x8];
+    float float_490;             // +0x0490 role unknown
+    float float_494;             // +0x0494 role unknown
     int16_t half_498;            // +0x0498 role unknown
-    uint8_t pad_049a[0x2];
+    int16_t half_49a;            // +0x049a role unknown
     int16_t half_49c;            // +0x049c role unknown
     int16_t half_49e;            // +0x049e role unknown
     float float_4a0;             // +0x04a0 role unknown
     int16_t half_4a4;            // +0x04a4 role unknown
-    uint8_t pad_04a6[0x2];
+    int16_t half_4a6;            // +0x04a6 role unknown
     int16_t half_4a8;            // +0x04a8 role unknown
-    uint8_t pad_04aa[0x26];
+    int16_t half_4aa;            // +0x04aa role unknown
+    int16_t half_4ac;            // +0x04ac role unknown
+    uint8_t byte_4ae;            // +0x04ae role unknown
+    uint8_t byte_4af;            // +0x04af role unknown
+    float comet_gravity;         // +0x04b0 the comet strike's gravity
+    uint8_t pad_04b4[0x4];
+    float comet_dive;            // +0x04b8 the comet strike's dive flag
+    int32_t word_4bc;            // +0x04bc role unknown
+    float float_4c0;             // +0x04c0 role unknown
+    int32_t word_4c4;            // +0x04c4 role unknown
+    uint8_t pad_04c8[0x8];
     Vec4 vec_4d0;                // +0x04d0 role unknown
     float float_4e0;             // +0x04e0 role unknown
     float float_4e4;             // +0x04e4 role unknown
     int32_t word_4e8;            // +0x04e8 role unknown
-    uint8_t pad_04ec[0x8];
+    float float_4ec;             // +0x04ec role unknown
+    float float_4f0;             // +0x04f0 role unknown
     uint32_t word_4f4;           // +0x04f4 role unknown
     int32_t word_4f8;            // +0x04f8 role unknown
     uint8_t pad_04fc[0x4];
     Vec4 vec_500;                // +0x0500 role unknown
-    uint8_t pad_0510[0x50];
+    Vec4 vec_510;                // +0x0510 role unknown
+    Vec4 vec_520;                // +0x0520 role unknown
+    Vec4 vec_530;                // +0x0530 role unknown
+    Vec4 vec_540;                // +0x0540 role unknown
+    float float_550;             // +0x0550 role unknown
+    float float_554;             // +0x0554 role unknown
+    uint8_t pad_0558[0x8];
     int32_t word_560;            // +0x0560 role unknown
     int32_t word_564;            // +0x0564 role unknown
     float float_568;             // +0x0568 role unknown
     int32_t word_56c;            // +0x056c role unknown
     int32_t word_570;            // +0x0570 role unknown
-    uint8_t pad_0574[0x8];
+    float rail_speed;            // +0x0574 his speed along the rail
+    int32_t rail_step;           // +0x0578 the direction he steps along the rail
     float float_57c;             // +0x057c role unknown
     float float_580;             // +0x0580 role unknown
     int32_t word_584;            // +0x0584 role unknown
-    uint8_t pad_0588[0x3c];
+    float float_588;             // +0x0588 role unknown
+    uint32_t rail_stance;        // +0x058c the grind's stance (added to the grind animation 0x31)
+    int32_t word_590;            // +0x0590 role unknown
+    uint32_t word_594;           // +0x0594 role unknown
+    int32_t word_598;            // +0x0598 role unknown
+    float float_59c;             // +0x059c role unknown
+    int32_t word_5a0;            // +0x05a0 role unknown
+    int32_t word_5a4;            // +0x05a4 role unknown
+    int32_t rail_lean;           // +0x05a8 the side he leans to on the rail (-1: none)
+    float float_5ac;             // +0x05ac role unknown
+    float rail_base_speed;       // +0x05b0 the rail speed's base
+    int32_t word_5b4;            // +0x05b4 role unknown
+    int32_t word_5b8;            // +0x05b8 role unknown
+    int16_t half_5bc;            // +0x05bc role unknown
+    int16_t half_5be;            // +0x05be role unknown
+    int32_t word_5c0;            // +0x05c0 role unknown
     int32_t word_5c4;            // +0x05c4 role unknown
-    uint8_t pad_05c8[0x8];
+    float float_5c8;             // +0x05c8 role unknown
+    float float_5cc;             // +0x05cc role unknown
     float float_5d0;             // +0x05d0 role unknown
-    uint8_t pad_05d4[0x4];
+    float float_5d4;             // +0x05d4 role unknown
     uint32_t word_5d8;           // +0x05d8 role unknown
-    uint8_t pad_05dc[0x4];
+    float float_5dc;             // +0x05dc role unknown
     Vec4 vec_5e0;                // +0x05e0 role unknown
     int32_t word_5f0;            // +0x05f0 role unknown
     int32_t word_5f4;            // +0x05f4 role unknown
     float float_5f8;             // +0x05f8 role unknown
     int32_t word_5fc;            // +0x05fc role unknown
-    uint8_t pad_0600[0xc];
+    int32_t path_leave_frames;   // +0x0600 the frames since he started to leave the path (+0x5f0)
+    float path_speed;            // +0x0604 his speed along the path
+    uint8_t pad_0608[0x4];
     int32_t word_60c;            // +0x060c role unknown
-    uint8_t pad_0610[0x30];
+    float path_yaw;              // +0x0610 the path's direction, its yaw
+    float path_pitch;            // +0x0614 the path's direction, its pitch
+    float path_spring_speed;     // +0x0618 the spring speed that pulls him onto the path
+    uint8_t pad_061c[0x24];
     Mat4 mat_640;                // +0x0640 role unknown
     Vec4 vec_680;                // +0x0680 role unknown
-    uint8_t pad_0690[0x18];
+    float float_690;             // +0x0690 role unknown
+    float float_694;             // +0x0694 role unknown
+    int32_t stroke_timer;        // +0x0698 the paddle stroke's timer
+    float float_69c;             // +0x069c role unknown
+    int32_t word_6a0;            // +0x06a0 role unknown
+    uint32_t word_6a4;           // +0x06a4 role unknown
     float float_6a8;             // +0x06a8 role unknown
     float float_6ac;             // +0x06ac role unknown
     float float_6b0;             // +0x06b0 role unknown
@@ -265,11 +330,27 @@ struct Hero {
     int16_t half_8bc;            // +0x08bc role unknown
     uint8_t pad_08be[0x10];
     uint8_t race_bolt;           // +0x08ce the race's bolt (carried or not)
-    uint8_t pad_08cf[0x35];
+    uint8_t pad_08cf[0x11];
+    int32_t word_8e0;            // +0x08e0 role unknown
+    float float_8e4;             // +0x08e4 role unknown
+    float float_8e8;             // +0x08e8 role unknown
+    float float_8ec;             // +0x08ec role unknown
+    int32_t word_8f0;            // +0x08f0 role unknown
+    int32_t word_8f4;            // +0x08f4 role unknown
+    int16_t half_8f8;            // +0x08f8 role unknown
+    uint8_t pad_08fa[0x2];
+    float sink_speed;            // +0x08fc his sink speed under water
+    int16_t half_900;            // +0x0900 role unknown
+    int16_t half_902;            // +0x0902 role unknown
     uint16_t half_904;           // +0x0904 role unknown
     uint16_t half_906;           // +0x0906 role unknown
     uint16_t half_908;           // +0x0908 role unknown
-    uint8_t pad_090a[0x16];
+    int16_t half_90a;            // +0x090a role unknown
+    uint16_t half_90c;           // +0x090c role unknown
+    int16_t half_90e;            // +0x090e role unknown
+    int32_t word_910;            // +0x0910 role unknown
+    int32_t word_914;            // +0x0914 role unknown
+    uint8_t pad_0918[0x8];
     Vec4 stick_vec;              // +0x0920 the stick as a vector (stick_r, stick_a, stick_b as spherical angles)
     float stick_r;               // +0x0930 the stick's length
     float stick_b;               // +0x0934 the stick's second angle
@@ -277,32 +358,74 @@ struct Hero {
     uint8_t pad_093c[0x4];
     float float_940;             // +0x0940 role unknown
     float float_944;             // +0x0944 role unknown
-    uint8_t pad_0948[0x1c];
+    float tilt_0;                // +0x0948 the hero moby's first tilt (eased toward tilt_target_0)
+    float tilt_1;                // +0x094c the hero moby's second tilt (eased toward tilt_target_1)
+    float tilt_target_0;         // +0x0950 the first tilt's target
+    float tilt_target_1;         // +0x0954 the second tilt's target
+    uint8_t pad_0958[0x8];
+    float reel_speed;            // +0x0960 the swingshot's reel speed
     uint32_t riding_moby;        // +0x0964 the moby of his riding states (a moby link)
-    uint8_t pad_0968[0x2c];
+    uint8_t pad_0968[0x4];
+    float reel_frames;           // +0x096c the frames left of the swingshot's pull
+    float float_970;             // +0x0970 role unknown
+    int32_t word_974;            // +0x0974 role unknown
+    uint8_t pad_0978[0x4];
+    float rope_len;              // +0x097c the rope's length while he hangs below the hook
+    float rope_len_target;       // +0x0980 the length the rope's length eases to
+    uint8_t pad_0984[0x4];
+    int32_t word_988;            // +0x0988 role unknown
+    uint8_t pad_098c[0x4];
+    uint32_t word_990;           // +0x0990 role unknown
     uint32_t riding_moby_2;      // +0x0994 the second moby of his riding states (a moby link)
-    uint8_t pad_0998[0xbc];
+    uint8_t pad_0998[0x4];
+    int16_t half_99c;            // +0x099c role unknown
+    uint8_t pad_099e[0x2];
+    float swing_rope_rest;       // +0x09a0 the length the swing's rope springs to
+    float swing_rope_len;        // +0x09a4 the swing's rope length
+    float float_9a8;             // +0x09a8 role unknown
+    float float_9ac;             // +0x09ac role unknown
+    float float_9b0;             // +0x09b0 role unknown
+    float swing_push;            // +0x09b4 the swing's push
+    float float_9b8;             // +0x09b8 role unknown
+    int16_t half_9bc;            // +0x09bc role unknown
+    int16_t half_9be;            // +0x09be role unknown
+    uint8_t pad_09c0[0x4];
+    float float_9c4;             // +0x09c4 role unknown
+    float float_9c8;             // +0x09c8 role unknown
+    float float_9cc;             // +0x09cc role unknown
+    uint8_t pad_09d0[0x4];
+    float float_9d4;             // +0x09d4 role unknown
+    uint8_t pad_09d8[0xc];
+    float float_9e4;             // +0x09e4 role unknown
+    float float_9e8;             // +0x09e8 role unknown
+    uint8_t pad_09ec[0x64];
+    uint32_t word_a50;           // +0x0a50 role unknown
     int32_t word_a54;            // +0x0a54 role unknown
     int32_t word_a58;            // +0x0a58 role unknown
     float float_a5c;             // +0x0a5c role unknown
     int32_t word_a60;            // +0x0a60 role unknown
     int32_t swing_hit;           // +0x0a64 the hit sound played once per swing
-    uint8_t pad_0a68[0xc];
+    float hop_heading;           // +0x0a68 the hop's heading
+    float float_a6c;             // +0x0a6c role unknown
+    float float_a70;             // +0x0a70 role unknown
     float float_a74;             // +0x0a74 role unknown
     float float_a78;             // +0x0a78 role unknown
-    uint8_t pad_0a7c[0x4];
+    int32_t word_a7c;            // +0x0a7c role unknown
     int32_t word_a80;            // +0x0a80 role unknown
-    uint8_t pad_0a84[0x4];
+    uint32_t ridden_moby;        // +0x0a84 the moby he rides in a special mode
     uint32_t rider_moby;         // +0x0a88 the rider moby attached to him
-    uint8_t pad_0a8c[0x4];
+    uint32_t extra_moby;         // +0x0a8c a special mode's extra moby
     float anim_speed;            // +0x0a90 his animation's speed
     float anim_rate;             // +0x0a94 his animation's rate
     int32_t anim_flags;          // +0x0a98 his animation's flags (bit 1: the looping table wraps)
     int32_t word_a9c;            // +0x0a9c role unknown
-    uint8_t pad_0aa0[0x8];
+    uint32_t scripted_rate_row;  // +0x0aa0 the row of the hero moby's scripted rate (table 0x17bdf0)
+    uint32_t scripted_rate_step; // +0x0aa4 the step of the hero moby's scripted rate
     float anim_pos;              // +0x0aa8 the position in the looping table
     float anim_window;           // +0x0aac the looping table's window
-    uint8_t pad_0ab0[0x250];
+    uint8_t pad_0ab0[0x4];
+    int32_t anim_set;            // +0x0ab4 his animation set (0x1a: the dizzy idle)
+    uint8_t pad_0ab8[0x248];
     uint32_t anim_layers[2];     // +0x0d00 his two animation layers' records
     uint32_t hand_layers[2];     // +0x0d08 the hand animation layers
     uint32_t word_d10;           // +0x0d10 role unknown
@@ -334,19 +457,35 @@ struct Hero {
     uint8_t pad_12b0[0x30];
     int16_t half_12e0;           // +0x12e0 role unknown
     uint8_t swinging;            // +0x12e2 he swings
-    uint8_t pad_12e3[0x1];
+    uint8_t byte_12e3;           // +0x12e3 role unknown
     uint8_t byte_12e4;           // +0x12e4 role unknown
-    uint8_t pad_12e5[0x2];
+    uint8_t byte_12e5;           // +0x12e5 role unknown
+    uint8_t pad_12e6[0x1];
     uint8_t byte_12e7;           // +0x12e7 role unknown
-    uint8_t pad_12e8[0x5];
+    uint8_t byte_12e8;           // +0x12e8 role unknown
+    uint8_t pad_12e9[0x1];
+    uint8_t byte_12ea;           // +0x12ea role unknown
+    uint8_t pad_12eb[0x2];
     uint8_t byte_12ed;           // +0x12ed role unknown
-    uint8_t pad_12ee[0x302];
+    uint8_t byte_12ee;           // +0x12ee role unknown
+    uint8_t pad_12ef[0x301];
     uint32_t ship_moby;          // +0x15f0 the ship he flies (a moby link)
-    uint8_t pad_15f4[0x2c];
+    uint8_t pad_15f4[0x20];
+    uint32_t word_1614;          // +0x1614 role unknown
+    uint8_t pad_1618[0x8];
     uint32_t moby_2;             // +0x1620 a second moby (a moby link)
-    uint8_t pad_1624[0x4];
+    uint32_t word_1624;          // +0x1624 role unknown
     float float_1628;            // +0x1628 role unknown
-    uint8_t pad_162c[0x4d4];
+    uint8_t pad_162c[0x4];
+    int32_t word_1630;           // +0x1630 role unknown
+    int16_t camera_request;      // +0x1634 a special mode's camera request
+    int16_t half_1636;           // +0x1636 role unknown
+    uint8_t pad_1638[0x8];
+    Vec4 walk_target;            // +0x1640 the point he walks to (state 0x65)
+    int32_t word_1650;           // +0x1650 role unknown
+    uint8_t pad_1654[0xc];
+    int32_t bounces;             // +0x1660 the count of consecutive bounces (state 0x69)
+    uint8_t pad_1664[0x49c];
     Vec4 pos_ring[32];           // +0x1b00 a ring of 32 of his positions (index +0x21b0, count +0x21b4), stepped back through by the collision resolve
     uint8_t pad_1d00[0x20];
     Vec4 stick_move;             // +0x1d20 the move vector from the stick
@@ -370,22 +509,25 @@ struct Hero {
     int32_t state;               // +0x2084 his state
     int32_t word_2088;           // +0x2088 role unknown
     int32_t substate;            // +0x208c his sub-state
-    uint8_t pad_2090[0x4];
+    int32_t prev_state;          // +0x2090 his previous state
     int32_t word_2094;           // +0x2094 role unknown
-    uint8_t pad_2098[0x8];
+    int32_t word_2098;           // +0x2098 role unknown
+    int32_t word_209c;           // +0x209c role unknown
     int32_t word_20a0;           // +0x20a0 role unknown
     uint8_t form;                // +0x20a4 his form (1: Clank)
     uint8_t byte_20a5;           // +0x20a5 role unknown
     uint8_t byte_20a6;           // +0x20a6 role unknown
     uint8_t byte_20a7;           // +0x20a7 role unknown
     uint8_t holds;               // +0x20a8 he holds a moby
-    uint8_t pad_20a9[0x1];
+    uint8_t byte_20a9;           // +0x20a9 role unknown
     uint8_t holds_2;             // +0x20aa he holds a moby (the second flag)
     uint8_t byte_20ab;           // +0x20ab role unknown
     uint8_t byte_20ac;           // +0x20ac role unknown
-    uint8_t pad_20ad[0x2];
+    uint8_t byte_20ad;           // +0x20ad role unknown
+    uint8_t pad_20ae[0x1];
     uint8_t byte_20af;           // +0x20af role unknown
-    uint8_t pad_20b0[0x3];
+    uint8_t pad_20b0[0x2];
+    uint8_t byte_20b2;           // +0x20b2 role unknown
     uint8_t move_mode;           // +0x20b3 his move mode
     uint8_t pad_20b4[0x4];
     int32_t slot_requests[7];    // +0x20b8 the slots' requested item kinds
@@ -405,32 +547,44 @@ struct Hero {
     int16_t delayed_sounds[32];  // +0x21d8 the 8 delayed sounds (four halfwords each: active, a, b, c)
     int32_t held_slots[8];       // +0x2218 the 8 held sound slots (-1: none)
     uint32_t held_owners[8];     // +0x2238 the held slots' owners (0: his moby)
-    uint8_t pad_2258[0x1c];
+    uint8_t pad_2258[0x18];
+    int32_t word_2270;           // +0x2270 role unknown
     uint32_t look_target;        // +0x2274 the look target of his head
-    uint8_t pad_2278[0x1c];
+    uint8_t pad_2278[0xc];
+    int32_t word_2284;           // +0x2284 role unknown
+    uint8_t pad_2288[0x8];
+    float float_2290;            // +0x2290 role unknown
     uint32_t word_2294;          // +0x2294 role unknown
     int32_t word_2298;           // +0x2298 role unknown
     float stick_tilt;            // +0x229c the stick's tilt
     int32_t word_22a0;           // +0x22a0 role unknown
     float float_22a4;            // +0x22a4 role unknown
     int32_t health;              // +0x22a8 his health
-    uint8_t pad_22ac[0x8];
+    uint32_t word_22ac;          // +0x22ac role unknown
+    int16_t half_22b0;           // +0x22b0 role unknown
+    int16_t half_22b2;           // +0x22b2 role unknown
     int32_t word_22b4;           // +0x22b4 role unknown
-    uint8_t pad_22b8[0x10];
+    uint8_t pad_22b8[0xc];
+    int32_t word_22c4;           // +0x22c4 role unknown
     int16_t leaning;             // +0x22c8 he leans against a wall
-    uint8_t pad_22ca[0x1];
+    uint8_t byte_22ca;           // +0x22ca role unknown
     uint8_t byte_22cb;           // +0x22cb role unknown
-    uint8_t pad_22cc[0x2];
+    int16_t entry_state;         // +0x22cc the state a special mode is entered from
     int16_t half_22ce;           // +0x22ce role unknown
-    uint8_t pad_22d0[0x8];
+    uint8_t pad_22d0[0x2];
+    int16_t half_22d2;           // +0x22d2 role unknown
+    int16_t half_22d4;           // +0x22d4 role unknown
+    int16_t half_22d6;           // +0x22d6 role unknown
     int16_t half_22d8;           // +0x22d8 role unknown
     int16_t half_22da;           // +0x22da role unknown
     int16_t scale_index;         // +0x22dc the scale curve's index
     int16_t half_22de;           // +0x22de role unknown
-    uint8_t pad_22e0[0x14];
+    int16_t half_22e0;           // +0x22e0 role unknown
+    uint8_t pad_22e2[0x12];
     int32_t word_22f4;           // +0x22f4 role unknown
     uint32_t tint;               // +0x22f8 his tint
-    uint8_t pad_22fc[0x14];
+    int16_t half_22fc;           // +0x22fc role unknown
+    uint8_t pad_22fe[0x12];
 };
 static_assert(sizeof(Hero) == 0x2310);
 static_assert(offsetof(Hero, matrix) == 0x0);
@@ -460,17 +614,33 @@ static_assert(offsetof(Hero, turn_rate) == 0x188);
 static_assert(offsetof(Hero, target_speed) == 0x190);
 static_assert(offsetof(Hero, speed) == 0x194);
 static_assert(offsetof(Hero, state_frames) == 0x198);
+static_assert(offsetof(Hero, word_19c) == 0x19c);
+static_assert(offsetof(Hero, word_1a0) == 0x1a0);
+static_assert(offsetof(Hero, anim_timer) == 0x1a4);
+static_assert(offsetof(Hero, word_1ac) == 0x1ac);
 static_assert(offsetof(Hero, half_1b0) == 0x1b0);
+static_assert(offsetof(Hero, half_1b2) == 0x1b2);
 static_assert(offsetof(Hero, word_1b4) == 0x1b4);
+static_assert(offsetof(Hero, word_1b8) == 0x1b8);
 static_assert(offsetof(Hero, word_1c0) == 0x1c0);
+static_assert(offsetof(Hero, word_1c4) == 0x1c4);
 static_assert(offsetof(Hero, half_1c8) == 0x1c8);
 static_assert(offsetof(Hero, half_1ca) == 0x1ca);
 static_assert(offsetof(Hero, word_1cc) == 0x1cc);
+static_assert(offsetof(Hero, word_1d0) == 0x1d0);
+static_assert(offsetof(Hero, word_1d4) == 0x1d4);
+static_assert(offsetof(Hero, half_1d8) == 0x1d8);
 static_assert(offsetof(Hero, half_1da) == 0x1da);
 static_assert(offsetof(Hero, half_1dc) == 0x1dc);
+static_assert(offsetof(Hero, half_1de) == 0x1de);
+static_assert(offsetof(Hero, half_1e0) == 0x1e0);
+static_assert(offsetof(Hero, half_1e2) == 0x1e2);
 static_assert(offsetof(Hero, half_1e4) == 0x1e4);
+static_assert(offsetof(Hero, half_1e6) == 0x1e6);
+static_assert(offsetof(Hero, half_1e8) == 0x1e8);
 static_assert(offsetof(Hero, half_1ee) == 0x1ee);
 static_assert(offsetof(Hero, half_1f0) == 0x1f0);
+static_assert(offsetof(Hero, half_1f2) == 0x1f2);
 static_assert(offsetof(Hero, half_1f4) == 0x1f4);
 static_assert(offsetof(Hero, half_1f8) == 0x1f8);
 static_assert(offsetof(Hero, slope_normal) == 0x200);
@@ -518,26 +688,37 @@ static_assert(offsetof(Hero, half_30c) == 0x30c);
 static_assert(offsetof(Hero, half_30e) == 0x30e);
 static_assert(offsetof(Hero, float_3b0) == 0x3b0);
 static_assert(offsetof(Hero, float_3b4) == 0x3b4);
+static_assert(offsetof(Hero, half_3b8) == 0x3b8);
+static_assert(offsetof(Hero, half_3bc) == 0x3bc);
 static_assert(offsetof(Hero, half_3be) == 0x3be);
 static_assert(offsetof(Hero, word_3d0) == 0x3d0);
 static_assert(offsetof(Hero, word_3d4) == 0x3d4);
+static_assert(offsetof(Hero, float_3d8) == 0x3d8);
+static_assert(offsetof(Hero, float_3dc) == 0x3dc);
+static_assert(offsetof(Hero, word_3e0) == 0x3e0);
 static_assert(offsetof(Hero, word_3e4) == 0x3e4);
 static_assert(offsetof(Hero, word_3e8) == 0x3e8);
 static_assert(offsetof(Hero, word_3ec) == 0x3ec);
 static_assert(offsetof(Hero, float_3f0) == 0x3f0);
 static_assert(offsetof(Hero, float_3f4) == 0x3f4);
+static_assert(offsetof(Hero, float_3f8) == 0x3f8);
 static_assert(offsetof(Hero, vec_400) == 0x400);
+static_assert(offsetof(Hero, apex_z) == 0x410);
 static_assert(offsetof(Hero, float_414) == 0x414);
 static_assert(offsetof(Hero, word_418) == 0x418);
 static_assert(offsetof(Hero, half_41c) == 0x41c);
 static_assert(offsetof(Hero, half_41e) == 0x41e);
 static_assert(offsetof(Hero, word_420) == 0x420);
+static_assert(offsetof(Hero, float_424) == 0x424);
 static_assert(offsetof(Hero, float_428) == 0x428);
 static_assert(offsetof(Hero, float_42c) == 0x42c);
 static_assert(offsetof(Hero, float_430) == 0x430);
 static_assert(offsetof(Hero, float_434) == 0x434);
 static_assert(offsetof(Hero, float_438) == 0x438);
 static_assert(offsetof(Hero, float_43c) == 0x43c);
+static_assert(offsetof(Hero, float_440) == 0x440);
+static_assert(offsetof(Hero, float_444) == 0x444);
+static_assert(offsetof(Hero, float_448) == 0x448);
 static_assert(offsetof(Hero, word_44c) == 0x44c);
 static_assert(offsetof(Hero, word_450) == 0x450);
 static_assert(offsetof(Hero, float_454) == 0x454);
@@ -545,40 +726,96 @@ static_assert(offsetof(Hero, float_458) == 0x458);
 static_assert(offsetof(Hero, float_45c) == 0x45c);
 static_assert(offsetof(Hero, vec_460) == 0x460);
 static_assert(offsetof(Hero, vec_470) == 0x470);
+static_assert(offsetof(Hero, float_480) == 0x480);
+static_assert(offsetof(Hero, float_484) == 0x484);
 static_assert(offsetof(Hero, float_488) == 0x488);
 static_assert(offsetof(Hero, float_48c) == 0x48c);
+static_assert(offsetof(Hero, float_490) == 0x490);
+static_assert(offsetof(Hero, float_494) == 0x494);
 static_assert(offsetof(Hero, half_498) == 0x498);
+static_assert(offsetof(Hero, half_49a) == 0x49a);
 static_assert(offsetof(Hero, half_49c) == 0x49c);
 static_assert(offsetof(Hero, half_49e) == 0x49e);
 static_assert(offsetof(Hero, float_4a0) == 0x4a0);
 static_assert(offsetof(Hero, half_4a4) == 0x4a4);
+static_assert(offsetof(Hero, half_4a6) == 0x4a6);
 static_assert(offsetof(Hero, half_4a8) == 0x4a8);
+static_assert(offsetof(Hero, half_4aa) == 0x4aa);
+static_assert(offsetof(Hero, half_4ac) == 0x4ac);
+static_assert(offsetof(Hero, byte_4ae) == 0x4ae);
+static_assert(offsetof(Hero, byte_4af) == 0x4af);
+static_assert(offsetof(Hero, comet_gravity) == 0x4b0);
+static_assert(offsetof(Hero, comet_dive) == 0x4b8);
+static_assert(offsetof(Hero, word_4bc) == 0x4bc);
+static_assert(offsetof(Hero, float_4c0) == 0x4c0);
+static_assert(offsetof(Hero, word_4c4) == 0x4c4);
 static_assert(offsetof(Hero, vec_4d0) == 0x4d0);
 static_assert(offsetof(Hero, float_4e0) == 0x4e0);
 static_assert(offsetof(Hero, float_4e4) == 0x4e4);
 static_assert(offsetof(Hero, word_4e8) == 0x4e8);
+static_assert(offsetof(Hero, float_4ec) == 0x4ec);
+static_assert(offsetof(Hero, float_4f0) == 0x4f0);
 static_assert(offsetof(Hero, word_4f4) == 0x4f4);
 static_assert(offsetof(Hero, word_4f8) == 0x4f8);
 static_assert(offsetof(Hero, vec_500) == 0x500);
+static_assert(offsetof(Hero, vec_510) == 0x510);
+static_assert(offsetof(Hero, vec_520) == 0x520);
+static_assert(offsetof(Hero, vec_530) == 0x530);
+static_assert(offsetof(Hero, vec_540) == 0x540);
+static_assert(offsetof(Hero, float_550) == 0x550);
+static_assert(offsetof(Hero, float_554) == 0x554);
 static_assert(offsetof(Hero, word_560) == 0x560);
 static_assert(offsetof(Hero, word_564) == 0x564);
 static_assert(offsetof(Hero, float_568) == 0x568);
 static_assert(offsetof(Hero, word_56c) == 0x56c);
 static_assert(offsetof(Hero, word_570) == 0x570);
+static_assert(offsetof(Hero, rail_speed) == 0x574);
+static_assert(offsetof(Hero, rail_step) == 0x578);
 static_assert(offsetof(Hero, float_57c) == 0x57c);
 static_assert(offsetof(Hero, float_580) == 0x580);
 static_assert(offsetof(Hero, word_584) == 0x584);
+static_assert(offsetof(Hero, float_588) == 0x588);
+static_assert(offsetof(Hero, rail_stance) == 0x58c);
+static_assert(offsetof(Hero, word_590) == 0x590);
+static_assert(offsetof(Hero, word_594) == 0x594);
+static_assert(offsetof(Hero, word_598) == 0x598);
+static_assert(offsetof(Hero, float_59c) == 0x59c);
+static_assert(offsetof(Hero, word_5a0) == 0x5a0);
+static_assert(offsetof(Hero, word_5a4) == 0x5a4);
+static_assert(offsetof(Hero, rail_lean) == 0x5a8);
+static_assert(offsetof(Hero, float_5ac) == 0x5ac);
+static_assert(offsetof(Hero, rail_base_speed) == 0x5b0);
+static_assert(offsetof(Hero, word_5b4) == 0x5b4);
+static_assert(offsetof(Hero, word_5b8) == 0x5b8);
+static_assert(offsetof(Hero, half_5bc) == 0x5bc);
+static_assert(offsetof(Hero, half_5be) == 0x5be);
+static_assert(offsetof(Hero, word_5c0) == 0x5c0);
 static_assert(offsetof(Hero, word_5c4) == 0x5c4);
+static_assert(offsetof(Hero, float_5c8) == 0x5c8);
+static_assert(offsetof(Hero, float_5cc) == 0x5cc);
 static_assert(offsetof(Hero, float_5d0) == 0x5d0);
+static_assert(offsetof(Hero, float_5d4) == 0x5d4);
 static_assert(offsetof(Hero, word_5d8) == 0x5d8);
+static_assert(offsetof(Hero, float_5dc) == 0x5dc);
 static_assert(offsetof(Hero, vec_5e0) == 0x5e0);
 static_assert(offsetof(Hero, word_5f0) == 0x5f0);
 static_assert(offsetof(Hero, word_5f4) == 0x5f4);
 static_assert(offsetof(Hero, float_5f8) == 0x5f8);
 static_assert(offsetof(Hero, word_5fc) == 0x5fc);
+static_assert(offsetof(Hero, path_leave_frames) == 0x600);
+static_assert(offsetof(Hero, path_speed) == 0x604);
 static_assert(offsetof(Hero, word_60c) == 0x60c);
+static_assert(offsetof(Hero, path_yaw) == 0x610);
+static_assert(offsetof(Hero, path_pitch) == 0x614);
+static_assert(offsetof(Hero, path_spring_speed) == 0x618);
 static_assert(offsetof(Hero, mat_640) == 0x640);
 static_assert(offsetof(Hero, vec_680) == 0x680);
+static_assert(offsetof(Hero, float_690) == 0x690);
+static_assert(offsetof(Hero, float_694) == 0x694);
+static_assert(offsetof(Hero, stroke_timer) == 0x698);
+static_assert(offsetof(Hero, float_69c) == 0x69c);
+static_assert(offsetof(Hero, word_6a0) == 0x6a0);
+static_assert(offsetof(Hero, word_6a4) == 0x6a4);
 static_assert(offsetof(Hero, float_6a8) == 0x6a8);
 static_assert(offsetof(Hero, float_6ac) == 0x6ac);
 static_assert(offsetof(Hero, float_6b0) == 0x6b0);
@@ -586,32 +823,85 @@ static_assert(offsetof(Hero, float_6b4) == 0x6b4);
 static_assert(offsetof(Hero, board_moby) == 0x86c);
 static_assert(offsetof(Hero, half_8bc) == 0x8bc);
 static_assert(offsetof(Hero, race_bolt) == 0x8ce);
+static_assert(offsetof(Hero, word_8e0) == 0x8e0);
+static_assert(offsetof(Hero, float_8e4) == 0x8e4);
+static_assert(offsetof(Hero, float_8e8) == 0x8e8);
+static_assert(offsetof(Hero, float_8ec) == 0x8ec);
+static_assert(offsetof(Hero, word_8f0) == 0x8f0);
+static_assert(offsetof(Hero, word_8f4) == 0x8f4);
+static_assert(offsetof(Hero, half_8f8) == 0x8f8);
+static_assert(offsetof(Hero, sink_speed) == 0x8fc);
+static_assert(offsetof(Hero, half_900) == 0x900);
+static_assert(offsetof(Hero, half_902) == 0x902);
 static_assert(offsetof(Hero, half_904) == 0x904);
 static_assert(offsetof(Hero, half_906) == 0x906);
 static_assert(offsetof(Hero, half_908) == 0x908);
+static_assert(offsetof(Hero, half_90a) == 0x90a);
+static_assert(offsetof(Hero, half_90c) == 0x90c);
+static_assert(offsetof(Hero, half_90e) == 0x90e);
+static_assert(offsetof(Hero, word_910) == 0x910);
+static_assert(offsetof(Hero, word_914) == 0x914);
 static_assert(offsetof(Hero, stick_vec) == 0x920);
 static_assert(offsetof(Hero, stick_r) == 0x930);
 static_assert(offsetof(Hero, stick_b) == 0x934);
 static_assert(offsetof(Hero, stick_a) == 0x938);
 static_assert(offsetof(Hero, float_940) == 0x940);
 static_assert(offsetof(Hero, float_944) == 0x944);
+static_assert(offsetof(Hero, tilt_0) == 0x948);
+static_assert(offsetof(Hero, tilt_1) == 0x94c);
+static_assert(offsetof(Hero, tilt_target_0) == 0x950);
+static_assert(offsetof(Hero, tilt_target_1) == 0x954);
+static_assert(offsetof(Hero, reel_speed) == 0x960);
 static_assert(offsetof(Hero, riding_moby) == 0x964);
+static_assert(offsetof(Hero, reel_frames) == 0x96c);
+static_assert(offsetof(Hero, float_970) == 0x970);
+static_assert(offsetof(Hero, word_974) == 0x974);
+static_assert(offsetof(Hero, rope_len) == 0x97c);
+static_assert(offsetof(Hero, rope_len_target) == 0x980);
+static_assert(offsetof(Hero, word_988) == 0x988);
+static_assert(offsetof(Hero, word_990) == 0x990);
 static_assert(offsetof(Hero, riding_moby_2) == 0x994);
+static_assert(offsetof(Hero, half_99c) == 0x99c);
+static_assert(offsetof(Hero, swing_rope_rest) == 0x9a0);
+static_assert(offsetof(Hero, swing_rope_len) == 0x9a4);
+static_assert(offsetof(Hero, float_9a8) == 0x9a8);
+static_assert(offsetof(Hero, float_9ac) == 0x9ac);
+static_assert(offsetof(Hero, float_9b0) == 0x9b0);
+static_assert(offsetof(Hero, swing_push) == 0x9b4);
+static_assert(offsetof(Hero, float_9b8) == 0x9b8);
+static_assert(offsetof(Hero, half_9bc) == 0x9bc);
+static_assert(offsetof(Hero, half_9be) == 0x9be);
+static_assert(offsetof(Hero, float_9c4) == 0x9c4);
+static_assert(offsetof(Hero, float_9c8) == 0x9c8);
+static_assert(offsetof(Hero, float_9cc) == 0x9cc);
+static_assert(offsetof(Hero, float_9d4) == 0x9d4);
+static_assert(offsetof(Hero, float_9e4) == 0x9e4);
+static_assert(offsetof(Hero, float_9e8) == 0x9e8);
+static_assert(offsetof(Hero, word_a50) == 0xa50);
 static_assert(offsetof(Hero, word_a54) == 0xa54);
 static_assert(offsetof(Hero, word_a58) == 0xa58);
 static_assert(offsetof(Hero, float_a5c) == 0xa5c);
 static_assert(offsetof(Hero, word_a60) == 0xa60);
 static_assert(offsetof(Hero, swing_hit) == 0xa64);
+static_assert(offsetof(Hero, hop_heading) == 0xa68);
+static_assert(offsetof(Hero, float_a6c) == 0xa6c);
+static_assert(offsetof(Hero, float_a70) == 0xa70);
 static_assert(offsetof(Hero, float_a74) == 0xa74);
 static_assert(offsetof(Hero, float_a78) == 0xa78);
+static_assert(offsetof(Hero, word_a7c) == 0xa7c);
 static_assert(offsetof(Hero, word_a80) == 0xa80);
+static_assert(offsetof(Hero, ridden_moby) == 0xa84);
 static_assert(offsetof(Hero, rider_moby) == 0xa88);
+static_assert(offsetof(Hero, extra_moby) == 0xa8c);
 static_assert(offsetof(Hero, anim_speed) == 0xa90);
 static_assert(offsetof(Hero, anim_rate) == 0xa94);
 static_assert(offsetof(Hero, anim_flags) == 0xa98);
 static_assert(offsetof(Hero, word_a9c) == 0xa9c);
+static_assert(offsetof(Hero, scripted_rate_row) == 0xaa0);
+static_assert(offsetof(Hero, scripted_rate_step) == 0xaa4);
 static_assert(offsetof(Hero, anim_pos) == 0xaa8);
 static_assert(offsetof(Hero, anim_window) == 0xaac);
+static_assert(offsetof(Hero, anim_set) == 0xab4);
 static_assert(offsetof(Hero, anim_layers) == 0xd00);
 static_assert(offsetof(Hero, hand_layers) == 0xd08);
 static_assert(offsetof(Hero, word_d10) == 0xd10);
@@ -637,12 +927,25 @@ static_assert(offsetof(Hero, half_12ac) == 0x12ac);
 static_assert(offsetof(Hero, half_12ae) == 0x12ae);
 static_assert(offsetof(Hero, half_12e0) == 0x12e0);
 static_assert(offsetof(Hero, swinging) == 0x12e2);
+static_assert(offsetof(Hero, byte_12e3) == 0x12e3);
 static_assert(offsetof(Hero, byte_12e4) == 0x12e4);
+static_assert(offsetof(Hero, byte_12e5) == 0x12e5);
 static_assert(offsetof(Hero, byte_12e7) == 0x12e7);
+static_assert(offsetof(Hero, byte_12e8) == 0x12e8);
+static_assert(offsetof(Hero, byte_12ea) == 0x12ea);
 static_assert(offsetof(Hero, byte_12ed) == 0x12ed);
+static_assert(offsetof(Hero, byte_12ee) == 0x12ee);
 static_assert(offsetof(Hero, ship_moby) == 0x15f0);
+static_assert(offsetof(Hero, word_1614) == 0x1614);
 static_assert(offsetof(Hero, moby_2) == 0x1620);
+static_assert(offsetof(Hero, word_1624) == 0x1624);
 static_assert(offsetof(Hero, float_1628) == 0x1628);
+static_assert(offsetof(Hero, word_1630) == 0x1630);
+static_assert(offsetof(Hero, camera_request) == 0x1634);
+static_assert(offsetof(Hero, half_1636) == 0x1636);
+static_assert(offsetof(Hero, walk_target) == 0x1640);
+static_assert(offsetof(Hero, word_1650) == 0x1650);
+static_assert(offsetof(Hero, bounces) == 0x1660);
 static_assert(offsetof(Hero, pos_ring) == 0x1b00);
 static_assert(offsetof(Hero, stick_move) == 0x1d20);
 static_assert(offsetof(Hero, vec_1d80) == 0x1d80);
@@ -660,17 +963,23 @@ static_assert(offsetof(Hero, moby) == 0x2080);
 static_assert(offsetof(Hero, state) == 0x2084);
 static_assert(offsetof(Hero, word_2088) == 0x2088);
 static_assert(offsetof(Hero, substate) == 0x208c);
+static_assert(offsetof(Hero, prev_state) == 0x2090);
 static_assert(offsetof(Hero, word_2094) == 0x2094);
+static_assert(offsetof(Hero, word_2098) == 0x2098);
+static_assert(offsetof(Hero, word_209c) == 0x209c);
 static_assert(offsetof(Hero, word_20a0) == 0x20a0);
 static_assert(offsetof(Hero, form) == 0x20a4);
 static_assert(offsetof(Hero, byte_20a5) == 0x20a5);
 static_assert(offsetof(Hero, byte_20a6) == 0x20a6);
 static_assert(offsetof(Hero, byte_20a7) == 0x20a7);
 static_assert(offsetof(Hero, holds) == 0x20a8);
+static_assert(offsetof(Hero, byte_20a9) == 0x20a9);
 static_assert(offsetof(Hero, holds_2) == 0x20aa);
 static_assert(offsetof(Hero, byte_20ab) == 0x20ab);
 static_assert(offsetof(Hero, byte_20ac) == 0x20ac);
+static_assert(offsetof(Hero, byte_20ad) == 0x20ad);
 static_assert(offsetof(Hero, byte_20af) == 0x20af);
+static_assert(offsetof(Hero, byte_20b2) == 0x20b2);
 static_assert(offsetof(Hero, move_mode) == 0x20b3);
 static_assert(offsetof(Hero, slot_requests) == 0x20b8);
 static_assert(offsetof(Hero, slot_kinds) == 0x20d4);
@@ -689,23 +998,37 @@ static_assert(offsetof(Hero, cheat_index) == 0x21d4);
 static_assert(offsetof(Hero, delayed_sounds) == 0x21d8);
 static_assert(offsetof(Hero, held_slots) == 0x2218);
 static_assert(offsetof(Hero, held_owners) == 0x2238);
+static_assert(offsetof(Hero, word_2270) == 0x2270);
 static_assert(offsetof(Hero, look_target) == 0x2274);
+static_assert(offsetof(Hero, word_2284) == 0x2284);
+static_assert(offsetof(Hero, float_2290) == 0x2290);
 static_assert(offsetof(Hero, word_2294) == 0x2294);
 static_assert(offsetof(Hero, word_2298) == 0x2298);
 static_assert(offsetof(Hero, stick_tilt) == 0x229c);
 static_assert(offsetof(Hero, word_22a0) == 0x22a0);
 static_assert(offsetof(Hero, float_22a4) == 0x22a4);
 static_assert(offsetof(Hero, health) == 0x22a8);
+static_assert(offsetof(Hero, word_22ac) == 0x22ac);
+static_assert(offsetof(Hero, half_22b0) == 0x22b0);
+static_assert(offsetof(Hero, half_22b2) == 0x22b2);
 static_assert(offsetof(Hero, word_22b4) == 0x22b4);
+static_assert(offsetof(Hero, word_22c4) == 0x22c4);
 static_assert(offsetof(Hero, leaning) == 0x22c8);
+static_assert(offsetof(Hero, byte_22ca) == 0x22ca);
 static_assert(offsetof(Hero, byte_22cb) == 0x22cb);
+static_assert(offsetof(Hero, entry_state) == 0x22cc);
 static_assert(offsetof(Hero, half_22ce) == 0x22ce);
+static_assert(offsetof(Hero, half_22d2) == 0x22d2);
+static_assert(offsetof(Hero, half_22d4) == 0x22d4);
+static_assert(offsetof(Hero, half_22d6) == 0x22d6);
 static_assert(offsetof(Hero, half_22d8) == 0x22d8);
 static_assert(offsetof(Hero, half_22da) == 0x22da);
 static_assert(offsetof(Hero, scale_index) == 0x22dc);
 static_assert(offsetof(Hero, half_22de) == 0x22de);
+static_assert(offsetof(Hero, half_22e0) == 0x22e0);
 static_assert(offsetof(Hero, word_22f4) == 0x22f4);
 static_assert(offsetof(Hero, tint) == 0x22f8);
+static_assert(offsetof(Hero, half_22fc) == 0x22fc);
 
 // The view's implementation: the block lives in EE memory at the original's address.
 namespace hero_detail {
@@ -825,6 +1148,7 @@ public:
           moby(off + offsetof(HeroSlot, moby)),
           moby_2(off + offsetof(HeroSlot, moby_2)),
           word_2c(off + offsetof(HeroSlot, word_2c)),
+          button(off + offsetof(HeroSlot, button)),
           delay(off + offsetof(HeroSlot, delay)),
           timer_38(off + offsetof(HeroSlot, timer_38)),
           byte_3a(off + offsetof(HeroSlot, byte_3a)),
@@ -842,6 +1166,7 @@ public:
     HeroScalar<uint32_t> moby;
     HeroScalar<uint32_t> moby_2;
     HeroScalar<uint32_t> word_2c;
+    HeroScalar<uint32_t> button;
     HeroScalar<int32_t> delay;
     HeroScalar<int16_t> timer_38;
     HeroScalar<uint8_t> byte_3a;
@@ -887,17 +1212,33 @@ struct HeroView {
     static constexpr HeroScalar<float> target_speed{offsetof(Hero, target_speed)};
     static constexpr HeroScalar<float> speed{offsetof(Hero, speed)};
     static constexpr HeroScalar<int32_t> state_frames{offsetof(Hero, state_frames)};
+    static constexpr HeroScalar<int32_t> word_19c{offsetof(Hero, word_19c)};
+    static constexpr HeroScalar<int32_t> word_1a0{offsetof(Hero, word_1a0)};
+    static constexpr HeroScalar<int32_t> anim_timer{offsetof(Hero, anim_timer)};
+    static constexpr HeroScalar<int32_t> word_1ac{offsetof(Hero, word_1ac)};
     static constexpr HeroScalar<int16_t> half_1b0{offsetof(Hero, half_1b0)};
+    static constexpr HeroScalar<int16_t> half_1b2{offsetof(Hero, half_1b2)};
     static constexpr HeroScalar<int32_t> word_1b4{offsetof(Hero, word_1b4)};
+    static constexpr HeroScalar<int32_t> word_1b8{offsetof(Hero, word_1b8)};
     static constexpr HeroScalar<int32_t> word_1c0{offsetof(Hero, word_1c0)};
+    static constexpr HeroScalar<int32_t> word_1c4{offsetof(Hero, word_1c4)};
     static constexpr HeroScalar<int16_t> half_1c8{offsetof(Hero, half_1c8)};
     static constexpr HeroScalar<int16_t> half_1ca{offsetof(Hero, half_1ca)};
     static constexpr HeroScalar<int32_t> word_1cc{offsetof(Hero, word_1cc)};
+    static constexpr HeroScalar<int32_t> word_1d0{offsetof(Hero, word_1d0)};
+    static constexpr HeroScalar<int32_t> word_1d4{offsetof(Hero, word_1d4)};
+    static constexpr HeroScalar<int16_t> half_1d8{offsetof(Hero, half_1d8)};
     static constexpr HeroScalar<int16_t> half_1da{offsetof(Hero, half_1da)};
     static constexpr HeroScalar<int16_t> half_1dc{offsetof(Hero, half_1dc)};
+    static constexpr HeroScalar<int16_t> half_1de{offsetof(Hero, half_1de)};
+    static constexpr HeroScalar<int16_t> half_1e0{offsetof(Hero, half_1e0)};
+    static constexpr HeroScalar<int16_t> half_1e2{offsetof(Hero, half_1e2)};
     static constexpr HeroScalar<int16_t> half_1e4{offsetof(Hero, half_1e4)};
+    static constexpr HeroScalar<int16_t> half_1e6{offsetof(Hero, half_1e6)};
+    static constexpr HeroScalar<int16_t> half_1e8{offsetof(Hero, half_1e8)};
     static constexpr HeroScalar<int16_t> half_1ee{offsetof(Hero, half_1ee)};
     static constexpr HeroScalar<int16_t> half_1f0{offsetof(Hero, half_1f0)};
+    static constexpr HeroScalar<int16_t> half_1f2{offsetof(Hero, half_1f2)};
     static constexpr HeroScalar<int16_t> half_1f4{offsetof(Hero, half_1f4)};
     static constexpr HeroScalar<int16_t> half_1f8{offsetof(Hero, half_1f8)};
     static constexpr HeroVec4 slope_normal{offsetof(Hero, slope_normal)};
@@ -945,26 +1286,37 @@ struct HeroView {
     static constexpr HeroScalar<int16_t> half_30e{offsetof(Hero, half_30e)};
     static constexpr HeroScalar<float> float_3b0{offsetof(Hero, float_3b0)};
     static constexpr HeroScalar<float> float_3b4{offsetof(Hero, float_3b4)};
+    static constexpr HeroScalar<int16_t> half_3b8{offsetof(Hero, half_3b8)};
+    static constexpr HeroScalar<int16_t> half_3bc{offsetof(Hero, half_3bc)};
     static constexpr HeroScalar<int16_t> half_3be{offsetof(Hero, half_3be)};
     static constexpr HeroScalar<int32_t> word_3d0{offsetof(Hero, word_3d0)};
     static constexpr HeroScalar<int32_t> word_3d4{offsetof(Hero, word_3d4)};
+    static constexpr HeroScalar<float> float_3d8{offsetof(Hero, float_3d8)};
+    static constexpr HeroScalar<float> float_3dc{offsetof(Hero, float_3dc)};
+    static constexpr HeroScalar<int32_t> word_3e0{offsetof(Hero, word_3e0)};
     static constexpr HeroScalar<int32_t> word_3e4{offsetof(Hero, word_3e4)};
     static constexpr HeroScalar<int32_t> word_3e8{offsetof(Hero, word_3e8)};
     static constexpr HeroScalar<int32_t> word_3ec{offsetof(Hero, word_3ec)};
     static constexpr HeroScalar<float> float_3f0{offsetof(Hero, float_3f0)};
     static constexpr HeroScalar<float> float_3f4{offsetof(Hero, float_3f4)};
+    static constexpr HeroScalar<float> float_3f8{offsetof(Hero, float_3f8)};
     static constexpr HeroVec4 vec_400{offsetof(Hero, vec_400)};
+    static constexpr HeroScalar<float> apex_z{offsetof(Hero, apex_z)};
     static constexpr HeroScalar<float> float_414{offsetof(Hero, float_414)};
     static constexpr HeroScalar<int32_t> word_418{offsetof(Hero, word_418)};
     static constexpr HeroScalar<int16_t> half_41c{offsetof(Hero, half_41c)};
     static constexpr HeroScalar<int16_t> half_41e{offsetof(Hero, half_41e)};
     static constexpr HeroScalar<int32_t> word_420{offsetof(Hero, word_420)};
+    static constexpr HeroScalar<float> float_424{offsetof(Hero, float_424)};
     static constexpr HeroScalar<float> float_428{offsetof(Hero, float_428)};
     static constexpr HeroScalar<float> float_42c{offsetof(Hero, float_42c)};
     static constexpr HeroScalar<float> float_430{offsetof(Hero, float_430)};
     static constexpr HeroScalar<float> float_434{offsetof(Hero, float_434)};
     static constexpr HeroScalar<float> float_438{offsetof(Hero, float_438)};
     static constexpr HeroScalar<float> float_43c{offsetof(Hero, float_43c)};
+    static constexpr HeroScalar<float> float_440{offsetof(Hero, float_440)};
+    static constexpr HeroScalar<float> float_444{offsetof(Hero, float_444)};
+    static constexpr HeroScalar<float> float_448{offsetof(Hero, float_448)};
     static constexpr HeroScalar<int32_t> word_44c{offsetof(Hero, word_44c)};
     static constexpr HeroScalar<int32_t> word_450{offsetof(Hero, word_450)};
     static constexpr HeroScalar<float> float_454{offsetof(Hero, float_454)};
@@ -972,40 +1324,96 @@ struct HeroView {
     static constexpr HeroScalar<float> float_45c{offsetof(Hero, float_45c)};
     static constexpr HeroVec4 vec_460{offsetof(Hero, vec_460)};
     static constexpr HeroVec4 vec_470{offsetof(Hero, vec_470)};
+    static constexpr HeroScalar<float> float_480{offsetof(Hero, float_480)};
+    static constexpr HeroScalar<float> float_484{offsetof(Hero, float_484)};
     static constexpr HeroScalar<float> float_488{offsetof(Hero, float_488)};
     static constexpr HeroScalar<float> float_48c{offsetof(Hero, float_48c)};
+    static constexpr HeroScalar<float> float_490{offsetof(Hero, float_490)};
+    static constexpr HeroScalar<float> float_494{offsetof(Hero, float_494)};
     static constexpr HeroScalar<int16_t> half_498{offsetof(Hero, half_498)};
+    static constexpr HeroScalar<int16_t> half_49a{offsetof(Hero, half_49a)};
     static constexpr HeroScalar<int16_t> half_49c{offsetof(Hero, half_49c)};
     static constexpr HeroScalar<int16_t> half_49e{offsetof(Hero, half_49e)};
     static constexpr HeroScalar<float> float_4a0{offsetof(Hero, float_4a0)};
     static constexpr HeroScalar<int16_t> half_4a4{offsetof(Hero, half_4a4)};
+    static constexpr HeroScalar<int16_t> half_4a6{offsetof(Hero, half_4a6)};
     static constexpr HeroScalar<int16_t> half_4a8{offsetof(Hero, half_4a8)};
+    static constexpr HeroScalar<int16_t> half_4aa{offsetof(Hero, half_4aa)};
+    static constexpr HeroScalar<int16_t> half_4ac{offsetof(Hero, half_4ac)};
+    static constexpr HeroScalar<uint8_t> byte_4ae{offsetof(Hero, byte_4ae)};
+    static constexpr HeroScalar<uint8_t> byte_4af{offsetof(Hero, byte_4af)};
+    static constexpr HeroScalar<float> comet_gravity{offsetof(Hero, comet_gravity)};
+    static constexpr HeroScalar<float> comet_dive{offsetof(Hero, comet_dive)};
+    static constexpr HeroScalar<int32_t> word_4bc{offsetof(Hero, word_4bc)};
+    static constexpr HeroScalar<float> float_4c0{offsetof(Hero, float_4c0)};
+    static constexpr HeroScalar<int32_t> word_4c4{offsetof(Hero, word_4c4)};
     static constexpr HeroVec4 vec_4d0{offsetof(Hero, vec_4d0)};
     static constexpr HeroScalar<float> float_4e0{offsetof(Hero, float_4e0)};
     static constexpr HeroScalar<float> float_4e4{offsetof(Hero, float_4e4)};
     static constexpr HeroScalar<int32_t> word_4e8{offsetof(Hero, word_4e8)};
+    static constexpr HeroScalar<float> float_4ec{offsetof(Hero, float_4ec)};
+    static constexpr HeroScalar<float> float_4f0{offsetof(Hero, float_4f0)};
     static constexpr HeroScalar<uint32_t> word_4f4{offsetof(Hero, word_4f4)};
     static constexpr HeroScalar<int32_t> word_4f8{offsetof(Hero, word_4f8)};
     static constexpr HeroVec4 vec_500{offsetof(Hero, vec_500)};
+    static constexpr HeroVec4 vec_510{offsetof(Hero, vec_510)};
+    static constexpr HeroVec4 vec_520{offsetof(Hero, vec_520)};
+    static constexpr HeroVec4 vec_530{offsetof(Hero, vec_530)};
+    static constexpr HeroVec4 vec_540{offsetof(Hero, vec_540)};
+    static constexpr HeroScalar<float> float_550{offsetof(Hero, float_550)};
+    static constexpr HeroScalar<float> float_554{offsetof(Hero, float_554)};
     static constexpr HeroScalar<int32_t> word_560{offsetof(Hero, word_560)};
     static constexpr HeroScalar<int32_t> word_564{offsetof(Hero, word_564)};
     static constexpr HeroScalar<float> float_568{offsetof(Hero, float_568)};
     static constexpr HeroScalar<int32_t> word_56c{offsetof(Hero, word_56c)};
     static constexpr HeroScalar<int32_t> word_570{offsetof(Hero, word_570)};
+    static constexpr HeroScalar<float> rail_speed{offsetof(Hero, rail_speed)};
+    static constexpr HeroScalar<int32_t> rail_step{offsetof(Hero, rail_step)};
     static constexpr HeroScalar<float> float_57c{offsetof(Hero, float_57c)};
     static constexpr HeroScalar<float> float_580{offsetof(Hero, float_580)};
     static constexpr HeroScalar<int32_t> word_584{offsetof(Hero, word_584)};
+    static constexpr HeroScalar<float> float_588{offsetof(Hero, float_588)};
+    static constexpr HeroScalar<uint32_t> rail_stance{offsetof(Hero, rail_stance)};
+    static constexpr HeroScalar<int32_t> word_590{offsetof(Hero, word_590)};
+    static constexpr HeroScalar<uint32_t> word_594{offsetof(Hero, word_594)};
+    static constexpr HeroScalar<int32_t> word_598{offsetof(Hero, word_598)};
+    static constexpr HeroScalar<float> float_59c{offsetof(Hero, float_59c)};
+    static constexpr HeroScalar<int32_t> word_5a0{offsetof(Hero, word_5a0)};
+    static constexpr HeroScalar<int32_t> word_5a4{offsetof(Hero, word_5a4)};
+    static constexpr HeroScalar<int32_t> rail_lean{offsetof(Hero, rail_lean)};
+    static constexpr HeroScalar<float> float_5ac{offsetof(Hero, float_5ac)};
+    static constexpr HeroScalar<float> rail_base_speed{offsetof(Hero, rail_base_speed)};
+    static constexpr HeroScalar<int32_t> word_5b4{offsetof(Hero, word_5b4)};
+    static constexpr HeroScalar<int32_t> word_5b8{offsetof(Hero, word_5b8)};
+    static constexpr HeroScalar<int16_t> half_5bc{offsetof(Hero, half_5bc)};
+    static constexpr HeroScalar<int16_t> half_5be{offsetof(Hero, half_5be)};
+    static constexpr HeroScalar<int32_t> word_5c0{offsetof(Hero, word_5c0)};
     static constexpr HeroScalar<int32_t> word_5c4{offsetof(Hero, word_5c4)};
+    static constexpr HeroScalar<float> float_5c8{offsetof(Hero, float_5c8)};
+    static constexpr HeroScalar<float> float_5cc{offsetof(Hero, float_5cc)};
     static constexpr HeroScalar<float> float_5d0{offsetof(Hero, float_5d0)};
+    static constexpr HeroScalar<float> float_5d4{offsetof(Hero, float_5d4)};
     static constexpr HeroScalar<uint32_t> word_5d8{offsetof(Hero, word_5d8)};
+    static constexpr HeroScalar<float> float_5dc{offsetof(Hero, float_5dc)};
     static constexpr HeroVec4 vec_5e0{offsetof(Hero, vec_5e0)};
     static constexpr HeroScalar<int32_t> word_5f0{offsetof(Hero, word_5f0)};
     static constexpr HeroScalar<int32_t> word_5f4{offsetof(Hero, word_5f4)};
     static constexpr HeroScalar<float> float_5f8{offsetof(Hero, float_5f8)};
     static constexpr HeroScalar<int32_t> word_5fc{offsetof(Hero, word_5fc)};
+    static constexpr HeroScalar<int32_t> path_leave_frames{offsetof(Hero, path_leave_frames)};
+    static constexpr HeroScalar<float> path_speed{offsetof(Hero, path_speed)};
     static constexpr HeroScalar<int32_t> word_60c{offsetof(Hero, word_60c)};
+    static constexpr HeroScalar<float> path_yaw{offsetof(Hero, path_yaw)};
+    static constexpr HeroScalar<float> path_pitch{offsetof(Hero, path_pitch)};
+    static constexpr HeroScalar<float> path_spring_speed{offsetof(Hero, path_spring_speed)};
     static constexpr HeroMat4 mat_640{offsetof(Hero, mat_640)};
     static constexpr HeroVec4 vec_680{offsetof(Hero, vec_680)};
+    static constexpr HeroScalar<float> float_690{offsetof(Hero, float_690)};
+    static constexpr HeroScalar<float> float_694{offsetof(Hero, float_694)};
+    static constexpr HeroScalar<int32_t> stroke_timer{offsetof(Hero, stroke_timer)};
+    static constexpr HeroScalar<float> float_69c{offsetof(Hero, float_69c)};
+    static constexpr HeroScalar<int32_t> word_6a0{offsetof(Hero, word_6a0)};
+    static constexpr HeroScalar<uint32_t> word_6a4{offsetof(Hero, word_6a4)};
     static constexpr HeroScalar<float> float_6a8{offsetof(Hero, float_6a8)};
     static constexpr HeroScalar<float> float_6ac{offsetof(Hero, float_6ac)};
     static constexpr HeroScalar<float> float_6b0{offsetof(Hero, float_6b0)};
@@ -1013,32 +1421,85 @@ struct HeroView {
     static constexpr HeroScalar<uint32_t> board_moby{offsetof(Hero, board_moby)};
     static constexpr HeroScalar<int16_t> half_8bc{offsetof(Hero, half_8bc)};
     static constexpr HeroScalar<uint8_t> race_bolt{offsetof(Hero, race_bolt)};
+    static constexpr HeroScalar<int32_t> word_8e0{offsetof(Hero, word_8e0)};
+    static constexpr HeroScalar<float> float_8e4{offsetof(Hero, float_8e4)};
+    static constexpr HeroScalar<float> float_8e8{offsetof(Hero, float_8e8)};
+    static constexpr HeroScalar<float> float_8ec{offsetof(Hero, float_8ec)};
+    static constexpr HeroScalar<int32_t> word_8f0{offsetof(Hero, word_8f0)};
+    static constexpr HeroScalar<int32_t> word_8f4{offsetof(Hero, word_8f4)};
+    static constexpr HeroScalar<int16_t> half_8f8{offsetof(Hero, half_8f8)};
+    static constexpr HeroScalar<float> sink_speed{offsetof(Hero, sink_speed)};
+    static constexpr HeroScalar<int16_t> half_900{offsetof(Hero, half_900)};
+    static constexpr HeroScalar<int16_t> half_902{offsetof(Hero, half_902)};
     static constexpr HeroScalar<uint16_t> half_904{offsetof(Hero, half_904)};
     static constexpr HeroScalar<uint16_t> half_906{offsetof(Hero, half_906)};
     static constexpr HeroScalar<uint16_t> half_908{offsetof(Hero, half_908)};
+    static constexpr HeroScalar<int16_t> half_90a{offsetof(Hero, half_90a)};
+    static constexpr HeroScalar<uint16_t> half_90c{offsetof(Hero, half_90c)};
+    static constexpr HeroScalar<int16_t> half_90e{offsetof(Hero, half_90e)};
+    static constexpr HeroScalar<int32_t> word_910{offsetof(Hero, word_910)};
+    static constexpr HeroScalar<int32_t> word_914{offsetof(Hero, word_914)};
     static constexpr HeroVec4 stick_vec{offsetof(Hero, stick_vec)};
     static constexpr HeroScalar<float> stick_r{offsetof(Hero, stick_r)};
     static constexpr HeroScalar<float> stick_b{offsetof(Hero, stick_b)};
     static constexpr HeroScalar<float> stick_a{offsetof(Hero, stick_a)};
     static constexpr HeroScalar<float> float_940{offsetof(Hero, float_940)};
     static constexpr HeroScalar<float> float_944{offsetof(Hero, float_944)};
+    static constexpr HeroScalar<float> tilt_0{offsetof(Hero, tilt_0)};
+    static constexpr HeroScalar<float> tilt_1{offsetof(Hero, tilt_1)};
+    static constexpr HeroScalar<float> tilt_target_0{offsetof(Hero, tilt_target_0)};
+    static constexpr HeroScalar<float> tilt_target_1{offsetof(Hero, tilt_target_1)};
+    static constexpr HeroScalar<float> reel_speed{offsetof(Hero, reel_speed)};
     static constexpr HeroScalar<uint32_t> riding_moby{offsetof(Hero, riding_moby)};
+    static constexpr HeroScalar<float> reel_frames{offsetof(Hero, reel_frames)};
+    static constexpr HeroScalar<float> float_970{offsetof(Hero, float_970)};
+    static constexpr HeroScalar<int32_t> word_974{offsetof(Hero, word_974)};
+    static constexpr HeroScalar<float> rope_len{offsetof(Hero, rope_len)};
+    static constexpr HeroScalar<float> rope_len_target{offsetof(Hero, rope_len_target)};
+    static constexpr HeroScalar<int32_t> word_988{offsetof(Hero, word_988)};
+    static constexpr HeroScalar<uint32_t> word_990{offsetof(Hero, word_990)};
     static constexpr HeroScalar<uint32_t> riding_moby_2{offsetof(Hero, riding_moby_2)};
+    static constexpr HeroScalar<int16_t> half_99c{offsetof(Hero, half_99c)};
+    static constexpr HeroScalar<float> swing_rope_rest{offsetof(Hero, swing_rope_rest)};
+    static constexpr HeroScalar<float> swing_rope_len{offsetof(Hero, swing_rope_len)};
+    static constexpr HeroScalar<float> float_9a8{offsetof(Hero, float_9a8)};
+    static constexpr HeroScalar<float> float_9ac{offsetof(Hero, float_9ac)};
+    static constexpr HeroScalar<float> float_9b0{offsetof(Hero, float_9b0)};
+    static constexpr HeroScalar<float> swing_push{offsetof(Hero, swing_push)};
+    static constexpr HeroScalar<float> float_9b8{offsetof(Hero, float_9b8)};
+    static constexpr HeroScalar<int16_t> half_9bc{offsetof(Hero, half_9bc)};
+    static constexpr HeroScalar<int16_t> half_9be{offsetof(Hero, half_9be)};
+    static constexpr HeroScalar<float> float_9c4{offsetof(Hero, float_9c4)};
+    static constexpr HeroScalar<float> float_9c8{offsetof(Hero, float_9c8)};
+    static constexpr HeroScalar<float> float_9cc{offsetof(Hero, float_9cc)};
+    static constexpr HeroScalar<float> float_9d4{offsetof(Hero, float_9d4)};
+    static constexpr HeroScalar<float> float_9e4{offsetof(Hero, float_9e4)};
+    static constexpr HeroScalar<float> float_9e8{offsetof(Hero, float_9e8)};
+    static constexpr HeroScalar<uint32_t> word_a50{offsetof(Hero, word_a50)};
     static constexpr HeroScalar<int32_t> word_a54{offsetof(Hero, word_a54)};
     static constexpr HeroScalar<int32_t> word_a58{offsetof(Hero, word_a58)};
     static constexpr HeroScalar<float> float_a5c{offsetof(Hero, float_a5c)};
     static constexpr HeroScalar<int32_t> word_a60{offsetof(Hero, word_a60)};
     static constexpr HeroScalar<int32_t> swing_hit{offsetof(Hero, swing_hit)};
+    static constexpr HeroScalar<float> hop_heading{offsetof(Hero, hop_heading)};
+    static constexpr HeroScalar<float> float_a6c{offsetof(Hero, float_a6c)};
+    static constexpr HeroScalar<float> float_a70{offsetof(Hero, float_a70)};
     static constexpr HeroScalar<float> float_a74{offsetof(Hero, float_a74)};
     static constexpr HeroScalar<float> float_a78{offsetof(Hero, float_a78)};
+    static constexpr HeroScalar<int32_t> word_a7c{offsetof(Hero, word_a7c)};
     static constexpr HeroScalar<int32_t> word_a80{offsetof(Hero, word_a80)};
+    static constexpr HeroScalar<uint32_t> ridden_moby{offsetof(Hero, ridden_moby)};
     static constexpr HeroScalar<uint32_t> rider_moby{offsetof(Hero, rider_moby)};
+    static constexpr HeroScalar<uint32_t> extra_moby{offsetof(Hero, extra_moby)};
     static constexpr HeroScalar<float> anim_speed{offsetof(Hero, anim_speed)};
     static constexpr HeroScalar<float> anim_rate{offsetof(Hero, anim_rate)};
     static constexpr HeroScalar<int32_t> anim_flags{offsetof(Hero, anim_flags)};
     static constexpr HeroScalar<int32_t> word_a9c{offsetof(Hero, word_a9c)};
+    static constexpr HeroScalar<uint32_t> scripted_rate_row{offsetof(Hero, scripted_rate_row)};
+    static constexpr HeroScalar<uint32_t> scripted_rate_step{offsetof(Hero, scripted_rate_step)};
     static constexpr HeroScalar<float> anim_pos{offsetof(Hero, anim_pos)};
     static constexpr HeroScalar<float> anim_window{offsetof(Hero, anim_window)};
+    static constexpr HeroScalar<int32_t> anim_set{offsetof(Hero, anim_set)};
     static constexpr HeroArray<HeroScalar<uint32_t>, 4> anim_layers{offsetof(Hero, anim_layers)};
     static constexpr HeroArray<HeroScalar<uint32_t>, 4> hand_layers{offsetof(Hero, hand_layers)};
     static constexpr HeroScalar<uint32_t> word_d10{offsetof(Hero, word_d10)};
@@ -1064,12 +1525,25 @@ struct HeroView {
     static constexpr HeroScalar<uint16_t> half_12ae{offsetof(Hero, half_12ae)};
     static constexpr HeroScalar<int16_t> half_12e0{offsetof(Hero, half_12e0)};
     static constexpr HeroScalar<uint8_t> swinging{offsetof(Hero, swinging)};
+    static constexpr HeroScalar<uint8_t> byte_12e3{offsetof(Hero, byte_12e3)};
     static constexpr HeroScalar<uint8_t> byte_12e4{offsetof(Hero, byte_12e4)};
+    static constexpr HeroScalar<uint8_t> byte_12e5{offsetof(Hero, byte_12e5)};
     static constexpr HeroScalar<uint8_t> byte_12e7{offsetof(Hero, byte_12e7)};
+    static constexpr HeroScalar<uint8_t> byte_12e8{offsetof(Hero, byte_12e8)};
+    static constexpr HeroScalar<uint8_t> byte_12ea{offsetof(Hero, byte_12ea)};
     static constexpr HeroScalar<uint8_t> byte_12ed{offsetof(Hero, byte_12ed)};
+    static constexpr HeroScalar<uint8_t> byte_12ee{offsetof(Hero, byte_12ee)};
     static constexpr HeroScalar<uint32_t> ship_moby{offsetof(Hero, ship_moby)};
+    static constexpr HeroScalar<uint32_t> word_1614{offsetof(Hero, word_1614)};
     static constexpr HeroScalar<uint32_t> moby_2{offsetof(Hero, moby_2)};
+    static constexpr HeroScalar<uint32_t> word_1624{offsetof(Hero, word_1624)};
     static constexpr HeroScalar<float> float_1628{offsetof(Hero, float_1628)};
+    static constexpr HeroScalar<int32_t> word_1630{offsetof(Hero, word_1630)};
+    static constexpr HeroScalar<int16_t> camera_request{offsetof(Hero, camera_request)};
+    static constexpr HeroScalar<int16_t> half_1636{offsetof(Hero, half_1636)};
+    static constexpr HeroVec4 walk_target{offsetof(Hero, walk_target)};
+    static constexpr HeroScalar<int32_t> word_1650{offsetof(Hero, word_1650)};
+    static constexpr HeroScalar<int32_t> bounces{offsetof(Hero, bounces)};
     static constexpr HeroArray<HeroVec4, 16> pos_ring{offsetof(Hero, pos_ring)};
     static constexpr HeroVec4 stick_move{offsetof(Hero, stick_move)};
     static constexpr HeroVec4 vec_1d80{offsetof(Hero, vec_1d80)};
@@ -1087,17 +1561,23 @@ struct HeroView {
     static constexpr HeroScalar<int32_t> state{offsetof(Hero, state)};
     static constexpr HeroScalar<int32_t> word_2088{offsetof(Hero, word_2088)};
     static constexpr HeroScalar<int32_t> substate{offsetof(Hero, substate)};
+    static constexpr HeroScalar<int32_t> prev_state{offsetof(Hero, prev_state)};
     static constexpr HeroScalar<int32_t> word_2094{offsetof(Hero, word_2094)};
+    static constexpr HeroScalar<int32_t> word_2098{offsetof(Hero, word_2098)};
+    static constexpr HeroScalar<int32_t> word_209c{offsetof(Hero, word_209c)};
     static constexpr HeroScalar<int32_t> word_20a0{offsetof(Hero, word_20a0)};
     static constexpr HeroScalar<uint8_t> form{offsetof(Hero, form)};
     static constexpr HeroScalar<uint8_t> byte_20a5{offsetof(Hero, byte_20a5)};
     static constexpr HeroScalar<uint8_t> byte_20a6{offsetof(Hero, byte_20a6)};
     static constexpr HeroScalar<uint8_t> byte_20a7{offsetof(Hero, byte_20a7)};
     static constexpr HeroScalar<uint8_t> holds{offsetof(Hero, holds)};
+    static constexpr HeroScalar<uint8_t> byte_20a9{offsetof(Hero, byte_20a9)};
     static constexpr HeroScalar<uint8_t> holds_2{offsetof(Hero, holds_2)};
     static constexpr HeroScalar<uint8_t> byte_20ab{offsetof(Hero, byte_20ab)};
     static constexpr HeroScalar<uint8_t> byte_20ac{offsetof(Hero, byte_20ac)};
+    static constexpr HeroScalar<uint8_t> byte_20ad{offsetof(Hero, byte_20ad)};
     static constexpr HeroScalar<uint8_t> byte_20af{offsetof(Hero, byte_20af)};
+    static constexpr HeroScalar<uint8_t> byte_20b2{offsetof(Hero, byte_20b2)};
     static constexpr HeroScalar<uint8_t> move_mode{offsetof(Hero, move_mode)};
     static constexpr HeroArray<HeroScalar<int32_t>, 4> slot_requests{offsetof(Hero, slot_requests)};
     static constexpr HeroArray<HeroScalar<int32_t>, 4> slot_kinds{offsetof(Hero, slot_kinds)};
@@ -1116,23 +1596,37 @@ struct HeroView {
     static constexpr HeroArray<HeroScalar<int16_t>, 2> delayed_sounds{offsetof(Hero, delayed_sounds)};
     static constexpr HeroArray<HeroScalar<int32_t>, 4> held_slots{offsetof(Hero, held_slots)};
     static constexpr HeroArray<HeroScalar<uint32_t>, 4> held_owners{offsetof(Hero, held_owners)};
+    static constexpr HeroScalar<int32_t> word_2270{offsetof(Hero, word_2270)};
     static constexpr HeroScalar<uint32_t> look_target{offsetof(Hero, look_target)};
+    static constexpr HeroScalar<int32_t> word_2284{offsetof(Hero, word_2284)};
+    static constexpr HeroScalar<float> float_2290{offsetof(Hero, float_2290)};
     static constexpr HeroScalar<uint32_t> word_2294{offsetof(Hero, word_2294)};
     static constexpr HeroScalar<int32_t> word_2298{offsetof(Hero, word_2298)};
     static constexpr HeroScalar<float> stick_tilt{offsetof(Hero, stick_tilt)};
     static constexpr HeroScalar<int32_t> word_22a0{offsetof(Hero, word_22a0)};
     static constexpr HeroScalar<float> float_22a4{offsetof(Hero, float_22a4)};
     static constexpr HeroScalar<int32_t> health{offsetof(Hero, health)};
+    static constexpr HeroScalar<uint32_t> word_22ac{offsetof(Hero, word_22ac)};
+    static constexpr HeroScalar<int16_t> half_22b0{offsetof(Hero, half_22b0)};
+    static constexpr HeroScalar<int16_t> half_22b2{offsetof(Hero, half_22b2)};
     static constexpr HeroScalar<int32_t> word_22b4{offsetof(Hero, word_22b4)};
+    static constexpr HeroScalar<int32_t> word_22c4{offsetof(Hero, word_22c4)};
     static constexpr HeroScalar<int16_t> leaning{offsetof(Hero, leaning)};
+    static constexpr HeroScalar<uint8_t> byte_22ca{offsetof(Hero, byte_22ca)};
     static constexpr HeroScalar<uint8_t> byte_22cb{offsetof(Hero, byte_22cb)};
+    static constexpr HeroScalar<int16_t> entry_state{offsetof(Hero, entry_state)};
     static constexpr HeroScalar<int16_t> half_22ce{offsetof(Hero, half_22ce)};
+    static constexpr HeroScalar<int16_t> half_22d2{offsetof(Hero, half_22d2)};
+    static constexpr HeroScalar<int16_t> half_22d4{offsetof(Hero, half_22d4)};
+    static constexpr HeroScalar<int16_t> half_22d6{offsetof(Hero, half_22d6)};
     static constexpr HeroScalar<int16_t> half_22d8{offsetof(Hero, half_22d8)};
     static constexpr HeroScalar<int16_t> half_22da{offsetof(Hero, half_22da)};
     static constexpr HeroScalar<int16_t> scale_index{offsetof(Hero, scale_index)};
     static constexpr HeroScalar<int16_t> half_22de{offsetof(Hero, half_22de)};
+    static constexpr HeroScalar<int16_t> half_22e0{offsetof(Hero, half_22e0)};
     static constexpr HeroScalar<int32_t> word_22f4{offsetof(Hero, word_22f4)};
     static constexpr HeroScalar<uint32_t> tint{offsetof(Hero, tint)};
+    static constexpr HeroScalar<int16_t> half_22fc{offsetof(Hero, half_22fc)};
 };
 
 // The hero's block.
