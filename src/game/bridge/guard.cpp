@@ -7,8 +7,10 @@
 //   name! lo hi       an absolute address range (the scratchpad 0x70000000.., the base ELF's data): never translated
 //   name@ table       the contents a level-data table points to, found in EE memory: `paths` (each path's points), `volumes`
 //                     (the 0x90-byte records and the three lists of 0x80-byte records), `rails` (the 0x20-byte rail records),
-//                     `cameras` (the 0x20-byte camera placements), `zones` (the zone grid with its masks, the octant box)
-//                     - again when the table's words are written, when the translation changes, and every 2^20 accesses
+//                     `cameras` (the 0x20-byte camera placements), `zones` (the zone grid with its masks, the octant box),
+//                     `emitters` (the level's 0x90-byte sound emitter records, through the count 0x13f2e0 and the pointer
+//                     0x13f2e4) - again when the table's words are written, when the translation changes, and every 2^20
+//                     accesses
 // A name given on several lines is one range of several pieces. Ranges must not overlap: where they do, the earlier piece
 // keeps the overlapping bytes (a warning says so).
 //
@@ -113,6 +115,69 @@ const char* const kSetSpr =  // the scratchpad, in the areas the collision and t
     "spr_3c00! 0x70003c00 0x70003ffc\n"
     "spr_3ffc! 0x70003ffc 0x70004000\n";
 
+// ---- the built-in sets of the hero, the cameras, the sound, the inventory and the saves (Veldin's addresses: the base ELF's
+// objects stay where they are on every level, the overlay's are translated) ----
+const char* const kSetSave =
+    "card 0x13d1d0 0x13d388\n"           // the memory card's machine: the save names, the card's block 0x13d290 (+0..+0xf8)
+    "card 0x15eeb0 0x15eeb8\n"           // the menus' card state
+    "save_bufs 0x14eed0 0x1516d0\n"      // a save's two blocks as read and written: the game's (0x1800), the level's (0x1000)
+    "save_lists 0x1845c0 0x184980\n"     // the save item lists: the game's 0x1845c0 (47 rows and an end), the levels' 0x1848c0
+                                         // (11 rows and an end)
+    "game_words 0x15ed84 0x15ed88\n"     // the saved game-wide words in the gp area: the level, the bolts, ...
+    "game_words 0x15ed8c 0x15eda4\n"
+    "game_words 0x15edb0 0x15edbc\n"
+    "game_words 0x15edc0 0x15edcc\n"
+    "game_words 0x15edd0 0x15edf4\n"
+    "game_words 0x15ee1c 0x15ee1e\n"
+    "game_words 0x15ee20 0x15ee34\n"
+    "game_words 0x15ee40 0x15ee41\n"
+    "game_words 0x15ee98 0x15eeb0\n"
+    "game_misc 0x13d388 0x13d428\n"      // the other saved game state: the map, the talkers' places, the stats, the skill
+    "game_misc 0x13d510 0x13d560\n"      // points and dialogues, the help log
+    "game_misc 0x13d5b0 0x13dd58\n"
+    "game_misc 0x141660 0x14167c\n"
+    "game_misc 0x141720 0x141e9e\n"
+    "levels 0x13dd58 0x13dd6c\n"         // the per-level saved arrays (20 entries each)
+    "levels 0x13df38 0x13e028\n"
+    "levels 0x141680 0x141720\n"
+    "levels 0x141ec0 0x14e990\n";
+const char* const kSetItems =
+    "weapons 0x13d428 0x13d50d\n"        // the ammo 0x13d428, the items owned 0x13d4c0 and 0x13d4e8
+    "weapons 0x13dd70 0x13df34\n"        // the per-item arrays
+    "weapons 0x13e520 0x13e548\n"        // the gold weapons
+    "weapons 0x141ea0 0x141ec0\n"        // the quick-select ring
+    "items_tab 0x179ac0 0x17a680\n";     // the item table (0x4c per item; +0x20 written at run time)
+const char* const kSetSound =
+    "sound_state 0x13e550 0x13e5c0\n"    // the listener's last four positions 0x13e550, the reverb and group volumes
+    "sound_slots 0x13e5c0 0x13f2e0\n"    // the 30 sound slots (0x70 each: +0 the driver's handle, +4 the state, +8 the
+                                         // definition, +0x18 the moby followed, +0x20 the position)
+    "sound_emitters 0x13f2e0 0x13f2e8\n" // the level's sound emitters: their count, their pointer
+    "sound_rest 0x13f2e8 0x13f350\n";    // the words between the emitters' pointer and the hero block
+const char* const kSetPlayer =  // the hero block 0x13f350 (+0 .. +0x2310) without the five words that hold moby pointers
+    "hero 0x13f350 0x13fcb4\n"
+    "hero 0x13fcb8 0x13fce4\n"
+    "hero 0x13fce8 0x140940\n"
+    "hero 0x140944 0x140970\n"
+    "hero 0x140974 0x1413d0\n"
+    "hero 0x1413d4 0x141660\n";
+const char* const kSetPlayerLinks =  // the hero block's moby pointers: +0x964 and +0x994 the mobys of his riding states,
+                                     // +0x15f0 the ship, +0x1620 a second moby, +0x2080 his moby
+    "hero_links 0x13fcb4 0x13fcb8\n"
+    "hero_links 0x13fce4 0x13fce8\n"
+    "hero_links 0x140940 0x140944\n"
+    "hero_links 0x140970 0x140974\n"
+    "hero_links 0x1413d0 0x1413d4\n";
+const char* const kSetView =
+    "cam_matrices 0x166c80 0x166dc0\n"   // the view matrices 0x166c80, 0x166cc0, 0x166d80 (the drawing passes read them)
+    "cam_view 0x166dc0 0x166e00\n";      // the view: the position 0x166dc0, the angles 0x166dd0, the shake 0x166de0..
+const char* const kSetCamera =
+    "cam_globals 0x166e00 0x167150\n"    // the active and previous camera 0x166e00 / 0x166e04, the work values after them
+    "cameras 0x167150 0x168f50\n"        // the 48 cameras (0xa0 each)
+    "cam_work 0x168f50 0x169610\n"       // a pointer 0x168fc0, the active camera's work block 0x169110 and its copy 0x169390
+    "cam_live 0x169890 0x1698c0\n";      // the cameras' live flags
+const char* const kSetEmitters =
+    "emitter_records@ emitters\n";      // the level's sound emitter records
+
 std::string builtin_set(const std::string& name) {
     if (name == "coll") return kSetColl;
     if (name == "ld") return kSetLd;
@@ -120,12 +185,21 @@ std::string builtin_set(const std::string& name) {
     if (name == "tables") return kSetTables;
     if (name == "spr") return kSetSpr;
     if (name == "all") return std::string(kSetColl) + kSetLd + kSetZones + kSetTables + kSetSpr;
+    if (name == "save") return kSetSave;
+    if (name == "items") return kSetItems;
+    if (name == "sound") return kSetSound;
+    if (name == "player") return kSetPlayer;
+    if (name == "player_links") return kSetPlayerLinks;
+    if (name == "view") return kSetView;
+    if (name == "camera") return kSetCamera;
+    if (name == "emitters") return kSetEmitters;
+    if (name == "stage6") return std::string(kSetSave) + kSetItems + kSetSound + kSetPlayer + kSetPlayerLinks + kSetView + kSetCamera;
     return {};
 }
 
 enum class Mode { Off, Census, Trap, Spr };
 enum class SpecType { Veldin, Absolute, Derived };
-enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones };
+enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones, Emitters };
 
 struct Spec {
     int id = 0;
@@ -208,7 +282,8 @@ bool parse_ranges(const std::string& text, const std::string& where) {
             s >> a;
             spec.type = SpecType::Derived;
             static const std::pair<const char*, Derive> kinds[] = {{"paths", Derive::Paths}, {"volumes", Derive::Volumes}, {"rails", Derive::Rails},
-                                                                   {"cameras", Derive::Cameras}, {"zones", Derive::Zones}};
+                                                                   {"cameras", Derive::Cameras}, {"zones", Derive::Zones},
+                                                                   {"emitters", Derive::Emitters}};
             for (const auto& [k, d] : kinds)
                 if (a == k) spec.derive = d;
             ok = spec.derive != Derive::None;
@@ -283,6 +358,10 @@ void derive(const Spec& spec, std::vector<Piece>& out, std::vector<Piece>& sourc
     case Derive::Cameras:
         src(0x15ef50, 0x15ef58);
         add_records(out, spec.id, ovl_xlate_data(0x15ef50), ovl_xlate_data(0x15ef54), 0x20);
+        break;
+    case Derive::Emitters:  // the count 0x13f2e0, the pointer 0x13f2e4 (written again by each level's load; pointer 0: none)
+        src(0x13f2e0, 0x13f2e8);
+        add_records(out, spec.id, ovl_xlate_data(0x13f2e4), ovl_xlate_data(0x13f2e0), 0x90);
         break;
     case Derive::Zones: {
         src(0x15f600, 0x15f608);
@@ -1031,7 +1110,8 @@ bool bridge_guard_init() {
         while (ok && std::getline(sets, name, ',')) {
             const std::string text = builtin_set(name);
             if (text.empty()) {
-                std::fprintf(stderr, "[bridge-guard] RAC1_BRIDGE_RANGES: %s is neither a file nor a set (coll, ld, zones, tables, spr, all)\n", name.c_str());
+                std::fprintf(stderr, "[bridge-guard] RAC1_BRIDGE_RANGES: %s is neither a file nor a set (coll, ld, zones, tables, spr, all, save, items, sound, player, "
+                                     "player_links, view, camera, emitters, stage6)\n", name.c_str());
                 ok = false;
             } else {
                 ok = parse_ranges(text, name);

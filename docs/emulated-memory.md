@@ -50,6 +50,26 @@ of a run that reaches it, so one that no tour and no play scenario reaches can s
 | The class descriptors, the moby collision data | built with their first native consumer | 7 |
 | The overlay maps (`assets/generated/overlay_map/`) | every `OV()` address is translated through them | 10 |
 
+### Stage 6's objects, and the guard's sets that watch them
+
+All of them are still in emulated memory, where the original keeps them; the guard has a built-in set for each group
+(`RAC1_BRIDGE_RANGES=<set>,...`; `stage6` is all of them but `emitters`), and the census reports every range by its own
+name. Veldin's addresses; the base ELF's objects are at the same address on every level, the overlay's are translated.
+
+| What | Where | Set (its ranges) |
+|---|---|---|
+| The hero block | `0x13f350..0x141660`, without its five moby pointers | `player` (`hero`) |
+| The hero block's moby pointers | `+0x964`, `+0x994`, `+0x15f0`, `+0x1620`, `+0x2080` of the hero block | `player_links` (`hero_links`) |
+| The cameras: the active camera and the work values, the 48 cameras, the active camera's work block and its copy, the live flags | `0x166e00..0x169610`, `0x169890..0x1698c0` (the overlay's) | `camera` (`cam_globals`, `cameras`, `cam_work`, `cam_live`) |
+| The view matrices and the view (position, angles, shake) | `0x166c80..0x166e00` (the overlay's) | `view` (`cam_matrices`, `cam_view`) |
+| The sound: the listener's positions and the volumes, the 30 sound slots, the level's emitters' count and pointer, the words after them | `0x13e550..0x13f350` | `sound` (`sound_state`, `sound_slots`, `sound_emitters`, `sound_rest`) |
+| The level's sound emitter records (0x90 bytes each, in the level's data) | through the count `0x13f2e0` and the pointer `0x13f2e4` | `emitters` (`emitter_records`) |
+| The weapons and the items: the ammo, the items owned, the per-item arrays, the gold weapons, the quick-select ring; the item table | `0x13d428..`, `0x13dd70..`, `0x13e520..`, `0x141ea0..`; `0x179ac0..0x17a680` (the overlay's) | `items` (`weapons`, `items_tab`) |
+| The saves: the memory card's machine, a save's two blocks, the save item lists, the saved game-wide words and other game state, the per-level saved arrays | `0x13d1d0..`, `0x14eed0..0x1516d0`, `0x1845c0..0x184980` (the overlay's), the gp area `0x15ed84..0x15eeb8`, ... | `save` (`card`, `save_bufs`, `save_lists`, `game_words`, `game_misc`, `levels`) |
+
+The sets `tables` and `items` share the item table, and `tables`' save descriptors hold the save lists: given together,
+the earlier set's range keeps the shared bytes (the guard warns).
+
 What the guard cannot see, so what no census above counts: accesses through a host pointer taken once (`V()`, `M()`,
 `ee_get_ram_base() + a`: counted once where taken), the drawing thread's reads from `ee_copy`'s copy, plugins' inline
 reads of `api->ram`, the EE interpreter (the oracle's original) and the scratchpad's direct users through `g_spr`
