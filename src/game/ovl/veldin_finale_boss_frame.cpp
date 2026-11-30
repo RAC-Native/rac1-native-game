@@ -27,6 +27,7 @@
 #include <game/ovl/shared_flash.h>
 #include <game/ovl/variants_l18.h>
 #include <game/ovl/veldin_finale_own.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -34,7 +35,6 @@ namespace {
 constexpr uint32_t HERO_AT = 0x0013f3d0;     // the hero's position (0x13f350 + 0x80)
 constexpr uint32_t HERO_MOBY = 0x001413d0;   // the hero's moby
 constexpr uint32_t HERO_MODE = 0x001413dc;   // his movement mode (0xf: the one the boss's camera and damage test)
-constexpr uint32_t SOUND_SLOTS = 0x0013e550;  // the sound slots, 0x70 bytes each (+0x88 the owner, +0x74 playing)
 
 uint32_t first_moby() { return lwu(L18_ADDR(0x0015ffd8)); }
 uint32_t table_moby(uint32_t index) { return first_moby() + (index << 8); }
@@ -70,8 +70,8 @@ void sound_stop(uint32_t m, uint32_t pv) {
     if (sub_0028d8c0(m, lw(pv + 0x3b0)) == 0) return;
     const int32_t slot = lw(pv + 0x3b0);
     if (slot != -1) {
-        const uint32_t e = SOUND_SLOTS + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x3b0, 0xffffffffu);
 }

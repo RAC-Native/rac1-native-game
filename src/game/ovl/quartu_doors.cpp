@@ -13,19 +13,19 @@
 #include <game/ovl/variants_l15.h>
 #include <game/ovl/veldin_mobys.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
 namespace {
 
 constexpr uint32_t HERO_POS = 0x0013f3d0u;
-constexpr uint32_t SOUND_SLOTS_BASE = 0x0013e550u;
 constexpr uint32_t SOUND_SLOT_STRIDE = 0x70u;
 
 void ensure_door_sound(uint32_t m, uint32_t ch_addr) {
     const int32_t ch = lw(ch_addr);
-    const uint32_t slot = SOUND_SLOTS_BASE + static_cast<uint32_t>(ch * static_cast<int32_t>(SOUND_SLOT_STRIDE));
-    if (lwu(slot + 0x88) != m || lbu(slot + 0x74) == 0) {
+    const SoundSlotView& slot = sound_view().slots[ch];
+    if (slot.moby != m || slot.state == 0) {
         sw(ch_addr, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
     }
 }
@@ -33,8 +33,8 @@ void ensure_door_sound(uint32_t m, uint32_t ch_addr) {
 void stop_door_sound(uint32_t m, uint32_t ch_addr) {
     const int32_t ch = lw(ch_addr);
     if (ch == -1) return;
-    const uint32_t slot = SOUND_SLOTS_BASE + static_cast<uint32_t>(ch * static_cast<int32_t>(SOUND_SLOT_STRIDE));
-    if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) {
+    const SoundSlotView& slot = sound_view().slots[ch];
+    if (slot.moby == m && slot.state != 0) {
         sub_0028d918(ch);
     }
 }

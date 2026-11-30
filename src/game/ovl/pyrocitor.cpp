@@ -15,6 +15,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -236,8 +237,8 @@ void pyrocitor_fire_stats(uint32_t m) {
         }
         const int32_t s = lh(pv + 0x4a);
         if (s != -1) {
-            const uint32_t r = static_cast<uint32_t>(s * 0x70) + 0x0013e550;
-            if (lwu(r + 0x88) == m && lbu(r + 0x74) != 0) sub_0028d918(s);
+            const SoundSlotView& r = sound_view().slots[s];
+            if (r.moby == m && r.state != 0) sub_0028d918(s);
         }
         sh(pv + 0x4a, 0xffff);
         return;
@@ -458,8 +459,8 @@ void pyrocitor_update(uint32_t m) {
                 hero_hold_release();
                 const int32_t s = lh(pv + 0x4a);
                 if (s != -1) {
-                    const uint32_t r = static_cast<uint32_t>(s * 0x70) + 0x0013e550;
-                    if (lwu(r + 0x88) == m && lbu(r + 0x74) != 0) sub_0028d918(s);
+                    const SoundSlotView& r = sound_view().slots[s];
+                    if (r.moby == m && r.state != 0) sub_0028d918(s);
                 }
                 sh(pv + 0x4a, 0xffff);
                 if (ammo == 0) moby_sound_start(0, 0, m);

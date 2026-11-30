@@ -7,6 +7,7 @@
 
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -41,7 +42,8 @@ void checkpoint_save_body(const Vec4& pos, uint32_t pos_a, uint32_t rot) {
         sw(OV(0x001ba4d0) + w, lwu(OV(0x001ba4d0) + w) | bit);
         sw(0x0014c190 + (level << 8) + w, lwu(0x0014c190 + (level << 8) + w) | bit);
     }
-    const uint32_t C = OV(0x001bb230), P = 0x0013f350, HUD = 0x0013e550;
+    const uint32_t C = OV(0x001bb230), P = 0x0013f350;
+    const SoundView sv = sound_view();
     sw(C, 1);
     if constexpr (kShape) {
         V(C + 0x10) = lvd::shape_row(pos_a);
@@ -59,10 +61,10 @@ void checkpoint_save_body(const Vec4& pos, uint32_t pos_a, uint32_t rot) {
     sw(C + 0x38, lwu(hero + 0x80));
     sw(C + 0x48, hero);
     sw(C + 0x4c, static_cast<uint32_t>(static_cast<int32_t>(t1)));
-    sw(C + 0x3c, lwu(HUD + 0x64));
-    sb(C + 0x40, lbu(HUD + 0x68));
-    sb(C + 0x41, lbu(HUD + 0x69));
-    sb(C + 0x42, lbu(HUD + 0x6a));
+    sw(C + 0x3c, sv.reverb_depth);
+    sb(C + 0x40, sv.reverb_type);
+    sb(C + 0x41, sv.reverb_delay);
+    sb(C + 0x42, sv.reverb_feedback);
     sw(C + 0xc54, t5 == -1 ? static_cast<uint32_t>(static_cast<int32_t>(lh(0x001516d0 + 0x38))) : static_cast<uint32_t>(t5));
     if (g_session_rt) {  // (enhancement: a session's checkpoint, src/game/enhance/session_runtime.h)
         if constexpr (kShape) {

@@ -14,6 +14,7 @@
 
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -120,8 +121,8 @@ uint32_t class_hook_pvars60_l6(uint32_t m);  // L6:0x002ea800 L8:0x002d40d8 L9:0
 // (-1: none) stopped while that slot still plays it (its owner +0x88, playing +0x74)
 inline void blarg_sound_stop(uint32_t owner, int32_t slot) {
     if (slot == -1) return;
-    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-    if (lwu(e + 0x88) == owner && lbu(e + 0x74) != 0) sub_0028d918(slot);
+    const SoundSlotView& e = sound_view().slots[slot];
+    if (e.moby == owner && e.state != 0) sub_0028d918(slot);
 }
 
 }  // namespace rac1

@@ -26,6 +26,7 @@
 #include <game/ovl/particle_16_spawn.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -43,8 +44,8 @@ uint32_t camera_pos() { return OV(0x00166dc0); }
 void sound_release(uint32_t m, uint32_t slot_word) {
     const int32_t slot = lw(slot_word);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(slot_word, 0xffffffffu);
 }
@@ -76,9 +77,9 @@ int32_t kerwan_level_sound_start_l3(int32_t idx, uint32_t flags, uint32_t moby) 
     if (!(i < lw(OV(0x0015f5f0)))) return -1;
     const int32_t s = sound_start(lwu(OV(0x0015f5f4)) + (static_cast<uint32_t>(i) << 5), flags, moby, 0, 0x400);
     if (s >= 0) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(s * 0x70);
-        sh(e + 0x7e, static_cast<uint32_t>(i));
-        sw(e + 0x88, moby);
+        const SoundSlotView& e = sound_view().slots[s];
+        e.index = static_cast<uint32_t>(i);
+        e.moby = moby;
     }
     return s;
 }

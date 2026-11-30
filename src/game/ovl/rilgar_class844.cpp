@@ -18,6 +18,7 @@
 #include <game/ovl/rilgar_mobys.h>
 #include <game/ovl/rilgar_own.h>
 #include <game/ovl/variants_l5.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -169,8 +170,8 @@ void ril_class844_update_l5(uint32_t m) {
         if (sub_0028d8c0(m, lw(pv + 0xa8)) != 0) {
             const int32_t slot = lw(pv + 0xa8);
             if (slot != -1) {
-                const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-                if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                const SoundSlotView& e = sound_view().slots[slot];
+                if (e.moby == m && e.state != 0) sub_0028d918(slot);
             }
             sw(pv + 0xa8, 0xffffffffu);
         }

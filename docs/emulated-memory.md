@@ -64,6 +64,17 @@ name. Veldin's addresses; the base ELF's objects are at the same address on ever
 | The view matrices and the view (position, angles, shake) | `0x166c80..0x166e00` (the overlay's) | `view` (`cam_matrices`, `cam_view`) |
 | The sound: the listener's positions and the volumes, the 30 sound slots, the level's emitters' count and pointer, the words after them | `0x13e550..0x13f350` | `sound` (`sound_state`, `sound_slots`, `sound_emitters`, `sound_rest`) |
 | The level's sound emitter records (0x90 bytes each, in the level's data) | through the count `0x13f2e0` and the pointer `0x13f2e4` | `emitters` (`emitter_records`) |
+
+The sound's state and slots (`0x13e550..0x13f2e0`: the listener's positions, the bank's busy word, the six group volumes,
+the reverb request and the occlusion's ignored moby, then the 30 slots of 0x70 bytes) are read and written by the game
+through a typed view (`src/game/sound/sound_slots.h`: `SoundState`, `SoundSlot`, `sound_view()`), by name and slot index.
+With `RAC1_SOUND_STATE=native` they live in a host copy (`src/game/sound/sound_state.h`) and the EE bytes are its image,
+written by a flush where something reads EE memory (the RAM hash, the debug menu's snapshot, a plugin's callback, the
+oracle's comparison) and read back where something writes them from outside (the main executable's image, a loaded
+snapshot, a plugin's raw store, the oracle's cases). The emitters' count and pointer and the words after the slots stay EE
+memory. The level's emitter records are read through the level data's read API (`lvd::emitter_*`, `src/game/level/
+level_read.h`): with `RAC1_LD_READ=native` (the default) from the level registry's copy of the records (taken from EE once
+the level's load has set them up); the records are written only by the load.
 | The weapons and the items: the ammo, the items owned, the per-item arrays, the gold weapons, the quick-select ring; the item table | `0x13d428..`, `0x13dd70..`, `0x13e520..`, `0x141ea0..`; `0x179ac0..0x17a680` (the overlay's) | `items` (`weapons`, `items_tab`) |
 | The saves: the memory card's machine, a save's two blocks, the save item lists, the saved game-wide words and other game state, the per-level saved arrays | `0x13d1d0..`, `0x14eed0..0x1516d0`, `0x1845c0..0x184980` (the overlay's), the gp area `0x15ed84..0x15eeb8`, ... | `save` (`card`, `save_bufs`, `save_lists`, `game_words`, `game_misc`, `levels`) |
 

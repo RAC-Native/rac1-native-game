@@ -21,6 +21,7 @@
 #include <game/ovl/variants_l14.h>
 
 #include <cstdint>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -41,8 +42,8 @@ uint32_t level_moby(int32_t index) { return lwu(L14_ADDR(0x0015ffd8)) + (static_
 void sound_stop(uint32_t m, uint32_t at) {
     const int32_t slot = lw(at);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70u;
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(at, 0xffffffffu);
 }

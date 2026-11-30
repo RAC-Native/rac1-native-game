@@ -9,6 +9,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -392,13 +393,12 @@ void moby_light_zone_pick(uint32_t m) {
     sw(m + 0x38, lwu(lwu(OV(0x00160040)) + s0 + 0x1c));
     e = lwu(OV(0x00160040)) + s0;
     if (lbu(e + 0x27) != 0) {
-        constexpr uint32_t F = 0x0013e550;
-        sw(F + 0x64, lwu(e + 0x20));
-        const uint32_t fl = lbu(F + 0x6b) | 7u;
-        sb(F + 0x68, lbu(e + 0x24));
-        sb(F + 0x69, lbu(e + 0x25));
-        sb(F + 0x6b, fl);
-        sb(F + 0x6a, lbu(e + 0x26));
+        sound_view().reverb_depth = lwu(e + 0x20);
+        const uint32_t fl = sound_view().reverb_changes | 7u;
+        sound_view().reverb_type = lbu(e + 0x24);
+        sound_view().reverb_delay = lbu(e + 0x25);
+        sound_view().reverb_changes = fl;
+        sound_view().reverb_feedback = lbu(e + 0x26);
     }
     e = lwu(OV(0x00160040)) + s0;
     if (lw(e + 0x28) >= 0) {

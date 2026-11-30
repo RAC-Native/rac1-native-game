@@ -19,6 +19,7 @@
 #include <game/level/level_write.h>
 
 #include <cstdint>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -27,8 +28,8 @@ namespace {
 void stop_drone_sound(uint32_t m, uint32_t pv) {
     const int32_t ch = lw(pv + 0x1d0);
     if (ch != -1) {
-        const uint32_t slot = 0x0013e550u + static_cast<uint32_t>(ch * 0x70);
-        if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) {
+        const SoundSlotView& slot = sound_view().slots[ch];
+        if (slot.moby == m && slot.state != 0) {
             sub_0028d918(ch);
         }
     }

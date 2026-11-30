@@ -99,6 +99,7 @@
 #include <game/boot/level_read.h>
 #include <game/lib/libcdvd.h>
 #include <game/collision/collision_state.h>
+#include <game/sound/sound_state.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
@@ -480,6 +481,7 @@ void blocking_loop_vsync(rac1::EeVsyncFrame kind) {
 // orig: (host) testing: the page hashes of the game's RAM and scratchpad at the end of a frame's update
 static void ram_hash_frame(FILE* f, uint64_t frame) {
     coll_state_ee_sync();  // (the collision's results written to their EE words first: collision_state.h)
+    sound_state_flush();   // (the sound block's host copy written to its EE image: sound_state.h; RAC1_SOUND_STATE=native only)
     static std::vector<uint64_t> h;
     h.assign(8192 + 4, 0);
     auto hash_page = [](const uint8_t* p) {
@@ -1632,6 +1634,7 @@ bool title_return() {
     }
     ovl_reloc_set_level(OVL_FRONT);
     coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
+    sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
     boot_return_start();
     std::printf("[orig] quit to the title: the boot module started again\n");
     return true;
@@ -2991,6 +2994,7 @@ int main(int argc, char** argv) {
         }
         ovl_reloc_set_level(OVL_FRONT);
         coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
+        sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
         // the title's scene: its own passes' chain (MRP / faithful); RAC1_TITLE_HOST=1 the old host renderers
         if (const char* th = std::getenv("RAC1_TITLE_HOST")) g_title_scene_host = std::atoi(th) != 0;
         if (g_title_scene_host) g_boot_title_loaded_hook = title_scene_host_load;
@@ -4886,6 +4890,7 @@ int main(int argc, char** argv) {
     rac1::world_cull_check_report();  // (testing: RAC1_WORLD_CULL_FAST=2)
     rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
+    rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)
     rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();

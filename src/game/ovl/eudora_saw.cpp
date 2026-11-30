@@ -23,6 +23,7 @@
 #include <game/ovl/sound_emitter.h>
 #include <game/ovl/variants_l4.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -42,8 +43,8 @@ const float kStepSlope = u2f(0x3f060a92u);   // (pi / 6: the steepest slope it w
 // The saw's sound (its slot +0x238) stopped if the slot still plays it for this saw; the slot forgotten.
 void saw_sound_stop(uint32_t m, uint32_t pv) {
     if (const int32_t slot = lw(pv + 0x238); slot != -1) {
-        const uint32_t c = 0x0013e550 + static_cast<uint32_t>(slot) * 0x70;  // (a sound slot: owner +0x88, playing +0x74)
-        if (lwu(c + 0x88) == m && lbu(c + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& c = sound_view().slots[slot];  // (a sound slot: owner +0x88, playing +0x74)
+        if (c.moby == m && c.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x238, 0xffffffffu);
 }

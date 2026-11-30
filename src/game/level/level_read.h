@@ -35,6 +35,7 @@
 //                 .. +0x18), camera_data_of(c) (+0x1c: the data block's EE address; the block is pvar state and stays EE)
 //   rails         rail_centre(r) (+0 .. +8, w the reach), rail_reach(r) (+0xc), rail_spine(r) (+0x10: the spine's handle, a
 //                 path record for the path accessors), rail_loop(r) (+0x14)
+//   emitters      the loaded level's sound emitter records (level_registry.h's Emitter): the word and row reads, emitter_mat
 #ifndef RAC1_GAME_LEVEL_LEVEL_READ_H
 #define RAC1_GAME_LEVEL_LEVEL_READ_H
 
@@ -63,6 +64,7 @@ enum class ReadAcc : uint8_t {
     VOLUME_U32, VOLUME_S32, VOLUME_F32, VOLUME_U16, VOLUME_S16, VOLUME_ROW, VOLUME_COPY_ROW, VOLUME_CENTRE, VOLUME_MAT, VOLUME_RADIUS,
     CAMERA_U32, CAMERA_S32, CAMERA_F32, CAMERA_U16, CAMERA_S16, CAMERA_ROW, CAMERA_COPY_ROW, CAMERA_POS, CAMERA_TYPE, CAMERA_ROT, CAMERA_DATA,
     RAIL_U32, RAIL_S32, RAIL_F32, RAIL_U16, RAIL_S16, RAIL_ROW, RAIL_COPY_ROW, RAIL_CENTRE, RAIL_REACH, RAIL_SPINE, RAIL_LOOP,
+    EMITTER_U32, EMITTER_S32, EMITTER_F32, EMITTER_U16, EMITTER_S16, EMITTER_ROW, EMITTER_COPY_ROW, EMITTER_MAT,
     // the facade's table lookups (level_data.h): a word of the tables, not of a record
     TABLE_PATH, TABLE_PATH_COUNT, TABLE_PATH_DATA, TABLE_VOLUME, TABLE_VOLUME_COUNT, TABLE_BOX, TABLE_BOX_LIST, TABLE_BOX_COUNT,
     TABLE_CAMERA, TABLE_CAMERA_COUNT, TABLE_RAIL, TABLE_RAIL_COUNT, TABLE_OF_LEVEL_PATH, TABLE_OF_LEVEL_BOX_LIST,
@@ -140,7 +142,18 @@ RAC1_LD_READ_FAMILY(shape, SHAPE)
 RAC1_LD_READ_FAMILY(volume, VOLUME)
 RAC1_LD_READ_FAMILY(camera, CAMERA)
 RAC1_LD_READ_FAMILY(rail, RAIL)
+RAC1_LD_READ_FAMILY(emitter, EMITTER)
 #undef RAC1_LD_READ_FAMILY
+
+// ---- sound emitters (the loaded level's 0x90-byte records, `e` a record's EE address: sound.cpp's sound_emitters_update hands
+// it to the emitter types): emitter_u32(e + 4) the update function, emitter_u32(e + 8) the parameters' EE address,
+// emitter_f32(e + 0xc) the size, emitter_row(e + 0x40) the position, emitter_mat(e + 0x10) the matrix, emitter_mat(e + 0x50)
+// its inverse (a Mat4 by value: M() in ee)
+// orig: (host) the matrix at `a` inside an emitter record
+inline Mat4 emitter_mat(uint32_t a) { return read_native() ? read_detail::mat_native(a, ReadAcc::EMITTER_MAT) : M(a); }
+// orig: (host) the 16 bytes at `a & ~15` when a sound emitter record holds them (native: from the record, as emitter_row), false
+// otherwise (no read made: the caller reads EE as before)
+bool emitter_row_held(uint32_t a, Vec4& out);
 
 // ---- paths (and rails' spines, and the open engine's added paths): the count word at +0, 12 bytes, 16-byte points from +0x10
 // orig: (host) path `p`'s count word (lw)

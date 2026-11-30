@@ -16,6 +16,7 @@
 #include <game/ovl/quad_draw.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -61,8 +62,8 @@ void build_aim_frame(uint32_t hand, Mat4& frame) {
 void stop_suck_sound(uint32_t m, uint32_t pvar) {
     const int32_t snd = lw(pvar + 0x4);
     if (snd != -1) {
-        const uint32_t chan = 0x0013e550u + static_cast<uint32_t>(snd) * 0x70u;
-        if (lwu(chan + 0x88) == m && lbu(chan + 0x74) != 0u) {
+        const SoundSlotView& chan = sound_view().slots[snd];
+        if (chan.moby == m && chan.state != 0u) {
             sub_0028d918(snd);
         }
     }

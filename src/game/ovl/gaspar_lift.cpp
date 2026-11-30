@@ -16,6 +16,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l9.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -26,8 +27,8 @@ constexpr uint32_t HERO_POS = 0x0013f3d0;
 void sound_off(uint32_t m, uint32_t pv) {
     const int32_t slot = lw(pv + 0xc4);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0xc4, 0xffffffffu);
 }

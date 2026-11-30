@@ -7,6 +7,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -62,24 +63,24 @@ float pad_stick_history(int32_t back) {
 // orig: 0x0028d8c0 — slots of 0x70 bytes at 0x13e550.
 int32_t sub_0028d8c0(uint32_t v, int32_t slot) {
     if (slot < 0) return 0;
-    const uint32_t p = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-    if (lwu(p + 0x88) != v) return 0;
-    return (static_cast<uint32_t>(lbu(p + 0x74)) - 1u) < 2u ? 1 : 0;
+    const SoundSlotView& p = sound_view().slots[slot];
+    if (p.moby != v) return 0;
+    return (static_cast<uint32_t>(p.state) - 1u) < 2u ? 1 : 0;
 }
 
 // orig: 0x0028d918 — state 7 → free the slot; states other than 0/6 → 4.
 void sub_0028d918(int32_t slot) {
     if (slot < 0) return;
-    const uint32_t p = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-    const uint32_t st = lbu(p + 0x74);
+    const SoundSlotView& p = sound_view().slots[slot];
+    const uint32_t st = p.state;
     if (st == 7) {
-        sb(p + 0x74, 0);
-        sw(p + 0x88, 0);
-        sw(p + 0x8c, 0);
+        p.state = 0;
+        p.moby = 0;
+        p.emitter = 0;
         return;
     }
     if (st == 0 || st == 6) return;
-    sb(p + 0x74, 4);
+    p.state = 4;
 }
 
 // orig: 0x002a07f8
@@ -550,8 +551,8 @@ int32_t sub_0028c8b0(uint32_t obj, float x, float lo, float hi) {
 // orig: 0x0028c9a0 — sub_0028c8b0 on the range object *(obj+8) with the distance of pos
 // from the camera position 0x166dc0 and the range's limits.
 int32_t sub_0028c9a0(uint32_t obj, uint32_t pos) {
-    const float d = vec3_distance(V(pos), V(OV(0x00166dc0)));
-    const uint32_t r = lwu(obj + 8);
+    const float d = vec3_distance(sound_view().vec_at(pos).ref(), V(OV(0x00166dc0)));
+    const uint32_t r = sound_view().slot_at(obj).def;
     return sub_0028c8b0(r, d, lwc1(r + 0), lwc1(r + 4));
 }
 
@@ -1054,38 +1055,39 @@ int32_t sound_start(uint32_t snd, uint32_t flags, uint32_t moby, uint32_t pos, i
     if (moby != 0) {
         if (moby == lwu(g::PLAYER + 0x2080) || lwu(g::PLAYER + 0x1090) == moby || lh(moby + 0xa6) == 0x472) limit = 0x1e;
     }
-    constexpr uint32_t S = 0x0013e550;
     int32_t s = 0;
-    while (s < limit && lbu(S + static_cast<uint32_t>(s) * 0x70 + 0x74) != 0) ++s;
+    while (s < limit && sound_view().slots[s].state != 0) ++s;
     if (!(s < limit)) return -1;
-    const uint32_t e = S + static_cast<uint32_t>(s) * 0x70;
-    sw(e + 0x78, snd);
-    sh(e + 0x7e, 0xffff);
-    sh(e + 0x7c, lhu(snd + 0x1a));
-    sw(e + 0x8c, 0);
-    sw(e + 0x80, static_cast<uint32_t>(volume));
-    sw(e + 0x88, 0);
-    sd(e + 0xa0, 0);
-    sd(e + 0xa8, 0);
+    const SoundSlotView& e = sound_view().slots[s];
+    e.def = snd;
+    e.index = 0xffff;
+    e.sound = lhu(snd + 0x1a);
+    e.emitter = 0;
+    e.volume = static_cast<uint32_t>(volume);
+    e.moby = 0;
+    e.offset.dword(0) = 0;
+    e.offset.dword(1) = 0;
     if (pos == 0 && moby == 0) {
         flags |= 0x11;
-        vec_clear(V(e + 0x90));
+        vec_clear(e.pos.ref());
     } else if (moby != 0) {
-        lq_sq(e + 0x90, moby + 0x10);
-        swc1(e + 0x98, lwc1(e + 0x98) + 1.0f);
+        e.pos.copy_from_ee(moby + 0x10);
+        e.pos.z = e.pos.z + 1.0f;
+    } else if (Vec4 r; lvd::read_native() && lvd::emitter_row_held(pos, r)) {
+        e.pos = r;  // (a level emitter's position: from its native record, level_read.h)
     } else {
-        lq_sq(e + 0x90, pos);
+        e.pos.copy_from_ee(pos);
     }
-    const int32_t v = (flags & 0x10) == 0 ? sub_0028c9a0(e + 0x70, e + 0x90) : volume;
+    const int32_t v = (flags & 0x10) == 0 ? sub_0028c9a0(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos)) : volume;
     if (v < 0x20) return -1;
-    sb(e + 0x75, flags);
-    sb(e + 0x74, 7);
-    sw(e + 0xb0, 0);
+    e.flags = flags;
+    e.state = 7;
+    e.ring_index = 0;
     const uint32_t hi = lwu(snd + 0x14), lo = lwu(snd + 0x10);
     uint32_t len = hi;
     if (hi != lo) len = static_cast<uint32_t>(rand_mod(static_cast<int32_t>(hi - lo))) + lwu(snd + 0x10);
-    sw(e + 0x70, 0xffffffffu);
-    sw(e + 0x84, len);
+    e.handle = 0xffffffffu;
+    e.pitch_bend = len;
     return s;
 }
 
@@ -1099,9 +1101,9 @@ int32_t moby_sound_play(int32_t idx, uint32_t flags, uint32_t moby, uint32_t set
     if (!(idx < static_cast<int32_t>(lbu(t + 0xd)))) return -1;
     const int32_t ch = sound_start(lwu(t + 0x28) + static_cast<uint32_t>(idx) * 0x20, flags, moby, 0, 0x400);
     if (!(ch < 0)) {
-        const uint32_t c = 0x0013e550 + static_cast<uint32_t>(ch) * 0x70;
-        sh(c + 0x7e, static_cast<uint32_t>(idx));
-        sw(c + 0x88, moby);
+        const SoundSlotView& c = sound_view().slots[ch];
+        c.index = static_cast<uint32_t>(idx);
+        c.moby = moby;
     }
     return ch;
 }
@@ -1139,9 +1141,9 @@ int32_t moby_sound_start(int32_t idx, uint32_t flags, uint32_t moby) {
     if (!(idx < static_cast<int32_t>(lbu(c + 0xd)))) return -1;
     const int32_t s = sound_start(t + static_cast<uint32_t>(idx << 5), flags, moby, 0, 0x400);
     if (s >= 0) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(s * 0x70);
-        sh(e + 0x7e, static_cast<uint32_t>(idx));
-        sw(e + 0x88, moby);
+        const SoundSlotView& e = sound_view().slots[s];
+        e.index = static_cast<uint32_t>(idx);
+        e.moby = moby;
     }
     return s;
 }
@@ -1154,9 +1156,9 @@ int32_t level_sound_start(int32_t a, int32_t b, int32_t c, uint32_t flags, uint3
     if (!(i < lw(OV(0x0015f5f0)))) return -1;
     const int32_t s = sound_start(lwu(OV(0x0015f5f4)) + static_cast<uint32_t>(i << 5), flags, moby, 0, 0x400);
     if (s >= 0) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(s * 0x70);
-        sh(e + 0x7e, static_cast<uint32_t>(i));
-        sw(e + 0x88, moby);
+        const SoundSlotView& e = sound_view().slots[s];
+        e.index = static_cast<uint32_t>(i);
+        e.moby = moby;
     }
     return s;
 }

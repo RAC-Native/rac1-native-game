@@ -17,6 +17,7 @@
 #include <game/ovl/shared_little.h>
 #include <game/ovl/variants_l3.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -124,8 +125,8 @@ uint32_t ride_path_l3(uint32_t m, int32_t path_idx, uint32_t sound) {
         if (sub_0028d8c0(m, slot) == 0) sw(sound, static_cast<uint32_t>(moby_sound_play(0, 4, m, 0x330)));
     } else {
         if (slot != -1) {
-            const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-            if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+            const SoundSlotView& e = sound_view().slots[slot];
+            if (e.moby == m && e.state != 0) sub_0028d918(slot);
         }
         sw(sound, 0xffffffffu);
     }

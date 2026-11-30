@@ -21,6 +21,7 @@
 #include <game/ovl/variants_l16.h>
 
 #include <cstdint>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -161,8 +162,8 @@ void kal_class1410_update_l16(uint32_t m) {
     } else if (sub_0028d8c0(m, lh(pv + 0xaa)) != 0) {  // (0x002e4854) stopped: its sound stopped
         const int32_t slot = lh(pv + 0xaa);
         if (slot != -1) {
-            const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-            if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+            const SoundSlotView& e = sound_view().slots[slot];
+            if (e.moby == m && e.state != 0) sub_0028d918(slot);
         }
         sh(pv + 0xaa, 0xffff);
     }

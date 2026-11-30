@@ -26,6 +26,7 @@
 #include <game/ovl/walker.h>
 #include <game/ovl/weapons.h>
 #include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -36,8 +37,8 @@ constexpr uint32_t HERO_POS = 0x0013f3d0u;
 void stop_beast_sound(uint32_t m, uint32_t pv) {
     const int32_t snd = lw(pv + 0x1f8);
     if (snd != -1) {
-        const uint32_t slot = 0x0013e550u + static_cast<uint32_t>(snd * 0x70);
-        if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) sub_0028d918(snd);
+        const SoundSlotView& slot = sound_view().slots[snd];
+        if (slot.moby == m && slot.state != 0) sub_0028d918(snd);
     }
     sw(pv + 0x1f8, 0xffffffffu);
 }

@@ -16,6 +16,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l9.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -193,8 +194,8 @@ void gas_class1766_update_l9(uint32_t m) {
             if (gas_30a298_l9(m) == 0) break;
             const int32_t slot = lw(pv + 0xc4);
             if (slot != -1) {
-                const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-                if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                const SoundSlotView& e = sound_view().slots[slot];
+                if (e.moby == m && e.state != 0) sub_0028d918(slot);
             }
             sw(pv + 0xc4, 0xffffffffu);
             sw(pv + 0xcc, 0);

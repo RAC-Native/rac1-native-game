@@ -41,6 +41,7 @@
 #include <game/ovl/veldin_finale_own.h>
 #include <game/ovl/veldin_mobys.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -48,7 +49,6 @@ namespace {
 constexpr uint32_t HERO = 0x0013f350;      // the hero's block
 constexpr uint32_t HERO_AT = 0x0013f3d0;   // his position (+0x80)
 constexpr uint32_t HERO_MODE = 0x001413dc;  // his movement mode (+0x208c)
-constexpr uint32_t SOUND_SLOTS = 0x0013e550;
 constexpr float TWO_PI = 6.2831855f;
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
@@ -96,8 +96,8 @@ void show_again(uint32_t m) {
 void slot_stop(uint32_t m, uint32_t pv) {
     const int32_t slot = lw(pv + 0x3b0);
     if (slot != -1) {
-        const uint32_t e = SOUND_SLOTS + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x3b0, 0xffffffffu);
 }

@@ -24,6 +24,7 @@
 #include <game/ovl/weapons.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -34,8 +35,8 @@ uint32_t tuning() { return on_level(KALEBO) ? L16_ADDR(0x00161428) : L9_ADDR(0x0
 // the sound on channel `slot` (a moby's: its pvars +0x194) stopped when it is still this moby's and playing
 void stop_own_sound(uint32_t m, int32_t slot) {
     if (slot == -1) return;
-    const uint32_t ch = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-    if (lwu(ch + 0x88) != m || lbu(ch + 0x74) == 0) return;
+    const SoundSlotView& ch = sound_view().slots[slot];
+    if (ch.moby != m || ch.state == 0) return;
     sub_0028d918(slot);
 }
 

@@ -13,6 +13,7 @@
 #include <game/port_stubs.h>
 
 #include <cstring>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -697,8 +698,8 @@ void tesla_update(uint32_t m) {
         if (ramp > 0) sw(pv + 0x34, static_cast<uint32_t>(ramp - 1));
         const int32_t snd = lw(pv + 0x48);
         if (snd != -1) {
-            const uint32_t entry = 0x0013e550u + static_cast<uint32_t>(snd) * 0x70u;
-            if (lwu(entry + 0x88) == m && lbu(entry + 0x74) != 0) {
+            const SoundSlotView& entry = sound_view().slots[snd];
+            if (entry.moby == m && entry.state != 0) {
                 sub_0028d918(snd);
             }
         }

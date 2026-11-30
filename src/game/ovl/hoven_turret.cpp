@@ -18,6 +18,7 @@
 #include <game/ovl/variants_l12.h>
 #include <game/ovl/veldin_mobys.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -204,7 +205,7 @@ void turret_lock_on(uint32_t m) {
 void hov_class1267_update_l12(uint32_t m) {
     const Frame f(288);
     const uint32_t sp = f.sp, pv = lwu(m + 0x78);
-    sw(0x0013e5bc, m);
+    sound_view().occlusion_ignore = m;
     switch (lbu(m + 0x20)) {  // jump table L12:0x0020c9d0 (9 entries)
     case 0: {                 // (0x003035b8)
         sw(L12_ADDR(0x00161f00), 0);
@@ -224,7 +225,7 @@ void hov_class1267_update_l12(uint32_t m) {
             sw(pv + 0x98, 0xffffffffu);
             swc1(pv + 0xa0, lwc1(m + 0x18));
             swc1(m + 0x48, u2f(0x40490fdbu));
-            sw(0x0013e5bc, m);
+            sound_view().occlusion_ignore = m;
         }
         break;
     }

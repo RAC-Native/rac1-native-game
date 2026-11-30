@@ -13,6 +13,7 @@
 #include <game/ovl/variants_l8.h>
 #include <game/ovl/variants_l9.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -246,9 +247,9 @@ void rocket_door_update_l2(uint32_t m) {
 // orig: (helper) repeated in 0x002df1a8 (the novalis_platforms.cpp one is the same code)
 static void sound_release_l2(uint32_t m, int32_t slot) {
     if (slot == -1) return;
-    const uint32_t c = 0x0013e550 + static_cast<uint32_t>(slot) * 0x70;
-    if (lwu(c + 0x88) != m) return;
-    if (lbu(c + 0x74) == 0) return;
+    const SoundSlotView& c = sound_view().slots[slot];
+    if (c.moby != m) return;
+    if (c.state == 0) return;
     sub_0028d918(slot);
 }
 

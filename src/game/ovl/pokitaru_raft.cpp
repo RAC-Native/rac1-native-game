@@ -14,6 +14,7 @@
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/variants_l11.h>
 #include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -25,8 +26,8 @@ void sound_stop(uint32_t m, uint32_t word) {
     if (sub_0028d8c0(m, lw(word)) == 0) return;
     const int32_t slot = lw(word);
     if (slot != -1) {
-        const uint32_t ch = 0x0013e550 + static_cast<uint32_t>(slot) * 0x70;
-        if (lwu(ch + 0x88) == m && lbu(ch + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& ch = sound_view().slots[slot];
+        if (ch.moby == m && ch.state != 0) sub_0028d918(slot);
     }
     sw(word, 0xffffffffu);
 }

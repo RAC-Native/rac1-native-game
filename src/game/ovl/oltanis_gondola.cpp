@@ -22,6 +22,7 @@
 #include <game/ovl/variants_l14.h>
 
 #include <cstdint>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -171,8 +172,8 @@ void gondola_pulse(uint32_t m) {
 // the hum or the arrival sound stopped if the channel is still the gondola's and playing
 void sound_stop(uint32_t m, int32_t ch) {
     if (ch == -1) return;
-    const uint32_t slot = 0x0013e550u + static_cast<uint32_t>(ch * 0x70);
-    if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) sub_0028d918(ch);
+    const SoundSlotView& slot = sound_view().slots[ch];
+    if (slot.moby == m && slot.state != 0) sub_0028d918(ch);
 }
 
 // the hero carried by the gondola's move since the frame's start
@@ -246,7 +247,7 @@ void olt_class685_update_l14(uint32_t m) {
         if (!(vec2_distance(V(HERO + 0x80), V(m + 0x10)) < 1.0f)) break;
         const int32_t ch = moby_sound_start(1, 0, m);
         if (ch >= 0) {
-            if (lw(pv + 0x134) < 0) sw(pv + 0x134, lwu(0x0013e640u));
+            if (lw(pv + 0x134) < 0) sw(pv + 0x134, sound_view().slots[1].volume.as<uint32_t>());
             sound_slot_volume_set(ch, lwu(pv + 0x134));
         }
         if (lwc1(pv + 0xac) == -1.0f) sb(m + 0xbc, lh(pv + 0x124) != 0 ? 2u : 0u);
@@ -260,7 +261,7 @@ void olt_class685_update_l14(uint32_t m) {
             const int32_t ch = moby_sound_start(0, 4, m);
             sw(pv + 0x12c, static_cast<uint32_t>(ch));
             if (ch != 0) {
-                if (lw(pv + 0x130) < 0) sw(pv + 0x130, lwu(0x0013e5d0u));
+                if (lw(pv + 0x130) < 0) sw(pv + 0x130, sound_view().slots[0].volume.as<uint32_t>());
                 sound_slot_volume_set(lw(pv + 0x12c), lwu(pv + 0x130));
             }
         }

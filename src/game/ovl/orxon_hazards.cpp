@@ -14,6 +14,7 @@
 #include <game/ovl/shared_particle_kinds.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -367,11 +368,11 @@ void orx_class947_update_l10(uint32_t m) {
         if (rand_mod(2) == 0) {
             if ((lw(OV(0x0015f5cc)) & 1) != 0) orx_2dd270_l10(m, at, path, lwc1(pv + 4), fpu_mul(dt(), 5.0f), leg);
             if (sub_0028d8c0(m, lw(pv + 0x10)) != 0) {
-                lq_sq(SOUND_SLOTS + static_cast<uint32_t>(lw(pv + 0x10)) * 0x70 + 0x90, at);
+                sound_view().slots[lw(pv + 0x10)].pos.copy_from_ee(at);
             } else {
                 const int32_t slot = moby_sound_play(0, 0xc, m, 0x442);
                 sw(pv + 0x10, static_cast<uint32_t>(slot));
-                if (slot != -1) lq_sq(SOUND_SLOTS + static_cast<uint32_t>(slot) * 0x70 + 0x90, at);
+                if (slot != -1) sound_view().slots[slot].pos.copy_from_ee(at);
             }
             if (lw(index) == lvd::path_n(path) - 1) {
                 sb(m + 0x20, 0);

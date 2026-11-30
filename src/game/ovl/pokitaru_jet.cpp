@@ -30,6 +30,7 @@
 #include <game/ovl/variants_l11.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -43,8 +44,8 @@ uint32_t moby_at(uint32_t index) { return lwu(L11_ADDR(0x0015ffd8u)) + (index <<
 void stop_loop_sound(uint32_t m, uint32_t half_addr) {
     const int32_t slot = lh(half_addr);
     if (slot != -1) {
-        const uint32_t ch = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(ch + 0x88) == m && lbu(ch + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& ch = sound_view().slots[slot];
+        if (ch.moby == m && ch.state != 0) sub_0028d918(slot);
     }
     sh(half_addr, 0xffffu);
 }

@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l16.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -36,13 +37,13 @@ void conveyor_hum(uint32_t m) {
     if (!(vec3_distance(V(nearest + 0x10), V(L16_ADDR(0x001671c0))) < 64.0f)) return;
     const int32_t slot = lw(pv + 0x74);
     if (slot >= 0) {
-        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-        const uint32_t owner = lwu(e + 0x88);
+        const SoundSlotView& e = sound_view().slots[slot];
+        const uint32_t owner = e.moby;
         if (owner != 0 && lh(owner + 0xa6) == kSegmentClass) {
             Vec4 out;
             vec3_set_length(out, V(nearest + 0xe0), 2.5f);
-            vec3_add(V(0x0013e5e0u + static_cast<uint32_t>(lw(pv + 0x74) * 0x70)), out, V(nearest + 0x10));
-            sw(e + 0x88, nearest);
+            vec3_add(sound_view().slots[lw(pv + 0x74)].pos.ref(), out, V(nearest + 0x10));
+            e.moby = nearest;
             return;
         }
     }
@@ -51,7 +52,7 @@ void conveyor_hum(uint32_t m) {
     if (started < 0) return;
     Vec4 out;
     vec3_set_length(out, V(m + 0xe0), 2.5f);
-    vec3_add(V(0x0013e5e0u + static_cast<uint32_t>(lw(pv + 0x74) * 0x70)), out, V(m + 0x10));
+    vec3_add(sound_view().slots[lw(pv + 0x74)].pos.ref(), out, V(m + 0x10));
 }
 
 // The move `delta` (an EE vector) given to the attach frame (pvar +0x20) of every segment of the group.

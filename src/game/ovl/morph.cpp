@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapon_classes.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -20,7 +21,6 @@ constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t HERO_POS = 0x0013f3d0u;
 constexpr uint32_t CAM_UP = 0x0013f5e0u;
 constexpr uint32_t PAD_HELD = 0x0013cae0u;
-constexpr uint32_t SND_CHANNELS = 0x0013e550u;
 constexpr uint32_t GOLD_MORPH_FLAG = 0x0013e535u;
 
 void morph_275910_v(const Vec4& pos, uint32_t p1, uint32_t p2, uint32_t p3, uint32_t p4, const Vec4& vel, uint32_t p6,
@@ -779,8 +779,8 @@ void morph_update(uint32_t m) {
         const int32_t snd_slot = lw(OV(0x001617c8u));
         if (snd_slot >= 0) {
             if (snd_slot != -1) {
-                const uint32_t ch = SND_CHANNELS + static_cast<uint32_t>(snd_slot) * 0x70u;
-                if (lwu(ch + 0x88u) == m && lbu(ch + 0x74u) != 0u) {
+                const SoundSlotView& ch = sound_view().slots[snd_slot];
+                if (ch.moby == m && ch.state != 0u) {
                     sub_0028d918(snd_slot);
                 }
             }

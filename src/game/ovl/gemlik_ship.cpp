@@ -46,6 +46,7 @@
 #include <game/ovl/variants_l13.h>
 #include <game/ovl/visibomb.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -72,8 +73,8 @@ void sq_zero(uint32_t a) {
 
 // the sound slot `slot` (0x13e550 + 0x70 slot) still plays for `m`
 bool sound_playing(int32_t slot, uint32_t m) {
-    const uint32_t rec = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-    return lwu(rec + 0x88) == m && lbu(rec + 0x74) != 0;
+    const SoundSlotView& rec = sound_view().slots[slot];
+    return rec.moby == m && rec.state != 0;
 }
 
 // the moby's sound in the pvar word `at` stopped (when it plays for the moby), the word -1

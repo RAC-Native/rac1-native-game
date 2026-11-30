@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -388,8 +389,8 @@ L_ab268:
         L_ab2f0:
             sb(m + 0x20, 1);
             if (lw(pv + 0x68) != -1) {
-                const uint32_t e = 0x0013e550u + static_cast<uint32_t>(lw(pv + 0x68)) * 0x70u;
-                if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(lw(pv + 0x68));
+                const SoundSlotView& e = sound_view().slots[lw(pv + 0x68)];
+                if (e.moby == m && e.state != 0) sub_0028d918(lw(pv + 0x68));
             }
             sw(pv + 8, 0);
             sw(pv + 0x68, 0xffffffffu);
@@ -409,8 +410,8 @@ L_ab268:
         }
         sb(m + 0x20, 1);
         if (lw(pv + 0x68) != -1) {
-            const uint32_t e = 0x0013e550u + static_cast<uint32_t>(lw(pv + 0x68)) * 0x70u;
-            if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(lw(pv + 0x68));
+            const SoundSlotView& e = sound_view().slots[lw(pv + 0x68)];
+            if (e.moby == m && e.state != 0) sub_0028d918(lw(pv + 0x68));
         }
         sw(pv + 8, 0);
         sw(pv + 0x68, 0xffffffffu);
@@ -436,8 +437,8 @@ L_ab42c:
             if ((lbu(m + 0x20) & 0x10) != 0) {
                 sb(m + 0x20, 1);
                 if (lw(pv + 0x68) != -1) {
-                    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(lw(pv + 0x68)) * 0x70u;
-                    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(lw(pv + 0x68));
+                    const SoundSlotView& e = sound_view().slots[lw(pv + 0x68)];
+                    if (e.moby == m && e.state != 0) sub_0028d918(lw(pv + 0x68));
                 }
                 sw(pv + 8, 0);
                 sw(pv + 0x54, 0);

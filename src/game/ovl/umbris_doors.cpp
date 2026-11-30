@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/umbris_mobys.h>
 #include <game/ovl/variants_l7.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -112,8 +113,8 @@ void umb_class1013_update_l7(uint32_t m) {
                 swc1(m + 0x18, lwc1(pv + 0x8));
                 const int32_t slot = lh(pv + 0xc);
                 if (slot != -1) {
-                    const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-                    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                    const SoundSlotView& e = sound_view().slots[slot];
+                    if (e.moby == m && e.state != 0) sub_0028d918(slot);
                 }
                 sh(pv + 0xc, 0xffff);
                 const int32_t snd = static_cast<int8_t>(lbu(pv + 0xf));

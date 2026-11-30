@@ -26,6 +26,7 @@
 #include <game/ovl/weapons.h>
 
 #include <cstdint>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -176,8 +177,8 @@ void craft_sound(uint32_t m, uint32_t pv) {
 void craft_sound_stop(uint32_t m, uint32_t pv) {
     const int32_t slot = lw(pv + 0x6c);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x6c, 0xffffffffu);
 }
@@ -445,8 +446,8 @@ void olt_class922_update_l14(uint32_t m) {
         if (left < step || left <= 0.0f) {  // (0x002fdce4) there: its target gone, an explosion at the point
             const int32_t slot = lw(pv + 8);
             if (slot != -1) {
-                const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-                if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                const SoundSlotView& e = sound_view().slots[slot];
+                if (e.moby == m && e.state != 0) sub_0028d918(slot);
             }
             const uint32_t target = level_moby(lw(pv + 4));
             sw(pv + 8, 0xffffffffu);

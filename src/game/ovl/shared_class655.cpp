@@ -25,6 +25,7 @@
 #include <game/ovl/variants_l17.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -57,8 +58,8 @@ uint32_t spot(uint32_t index) { return lvd::box(lvd::BOXES, index); }
 void stop_sound(uint32_t slot, uint32_t owner) {
     const int32_t ch = lw(slot);
     if (ch == -1) return;
-    const uint32_t c = 0x0013e550 + static_cast<uint32_t>(ch * 0x70);
-    if (lwu(c + 0x88) == owner && lbu(c + 0x74) != 0) sub_0028d918(ch);
+    const SoundSlotView& c = sound_view().slots[ch];
+    if (c.moby == owner && c.state != 0) sub_0028d918(ch);
 }
 // both of the field's sounds stopped (their channels -1)
 void stop_sounds(uint32_t pv) {

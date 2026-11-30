@@ -10,6 +10,7 @@
 #include <game/lib/libgraph.h>
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 #include <cstdlib>
 
@@ -242,7 +243,8 @@ void checkpoint_mobys_restore() { moby_data_restore(OV(0x001bb280)); }
 // matrix, the first camera, the saved moby data. Without one, the level state is cleared.
 // orig: 0x00285008
 void checkpoint_restore() {
-    const uint32_t C = OV(0x001bb230), P = 0x0013f350, HUD = 0x0013e550;
+    const uint32_t C = OV(0x001bb230), P = 0x0013f350;
+    const SoundView sv = sound_view();
     if (lw(C) == 0) {
         mem_fill32(OV(0x001ba5d0), 0, 0xc60);
         return;
@@ -254,12 +256,12 @@ void checkpoint_restore() {
     sw(lwu(P + 0x2080) + 0x3c, lwu(C + 0x34));
     sw(lwu(P + 0x2080) + 0x80, lwu(C + 0x38));
     const int32_t vehicle = lw(C + 0x44);
-    sb(HUD + 0x6b, lbu(HUD + 0x6b) | 7u);
+    sv.reverb_changes = sv.reverb_changes | 7u;
     sh(0x00151708, lhu(C + 0xc54));
-    sw(HUD + 0x64, lwu(C + 0x3c));
-    sb(HUD + 0x68, lbu(C + 0x40));
-    sb(HUD + 0x69, lbu(C + 0x41));
-    sb(HUD + 0x6a, lbu(C + 0x42));
+    sv.reverb_depth = lwu(C + 0x3c);
+    sv.reverb_type = lbu(C + 0x40);
+    sv.reverb_delay = lbu(C + 0x41);
+    sv.reverb_feedback = lbu(C + 0x42);
     if (vehicle != 0 && vehicle != 3) {
         int32_t cls = 0;
         if (vehicle == 1) cls = 0x57;

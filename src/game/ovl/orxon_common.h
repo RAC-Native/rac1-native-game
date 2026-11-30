@@ -9,13 +9,13 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l10.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1::orxon {
 
 constexpr uint32_t HERO = 0x0013f350;       // the hero (+0x80 his position, +0x20a4 his form: 1 Clank)
 constexpr uint32_t HERO_POS = 0x0013f3d0;   // (HERO + 0x80)
 constexpr uint32_t HERO_FORM = 0x001413f4;  // (HERO + 0x20a4: 0 Ratchet, 1 Clank, 2 Giant Clank)
-constexpr uint32_t SOUND_SLOTS = 0x0013e550;  // the sound slots, 0x70 bytes each (+0x74 playing, +0x88 the owner, +0x90 the place)
 
 // the frame's time scale and its square
 inline float dt() { return lwc1(0x0015ed6c); }
@@ -54,8 +54,8 @@ inline void flag_mark(uint32_t m) {
 // the moby's sound in `slot` stopped while it still plays for the moby (-1: none)
 inline void sound_stop_owned(uint32_t m, int32_t slot) {
     if (slot == -1) return;
-    const uint32_t e = SOUND_SLOTS + static_cast<uint32_t>(slot) * 0x70;
-    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+    const SoundSlotView& e = sound_view().slots[slot];
+    if (e.moby == m && e.state != 0) sub_0028d918(slot);
 }
 
 }  // namespace rac1::orxon

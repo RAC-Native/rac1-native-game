@@ -14,6 +14,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -214,8 +215,8 @@ void taunter_update(uint32_t m) {
             {
                 const int32_t slot = lw(pv + 4);
                 if (slot != -1) {
-                    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70u;
-                    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                    const SoundSlotView& e = sound_view().slots[slot];
+                    if (e.moby == m && e.state != 0) sub_0028d918(slot);
                 }
                 sw(pv + 0xc, 0);
                 sw(pv + 4, 0xffffffffu);
@@ -270,8 +271,8 @@ void taunter_update(uint32_t m) {
                 if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(5));
                 const int32_t slot = lw(pv + 4);
                 if (slot != -1) {
-                    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70u;
-                    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                    const SoundSlotView& e = sound_view().slots[slot];
+                    if (e.moby == m && e.state != 0) sub_0028d918(slot);
                 }
                 sw(pv + 0xc, 0);
                 sw(pv + 4, 0xffffffffu);

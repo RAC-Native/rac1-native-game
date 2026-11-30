@@ -34,6 +34,7 @@
 #include <game/ovl/veldin_mobys.h>
 #include <game/ovl/weapons.h>
 #include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -42,7 +43,6 @@ namespace {
 constexpr uint32_t HERO_POS = 0x0013f3d0;
 constexpr uint32_t HERO_MOBY = 0x001413d0;
 constexpr uint32_t HERO_FORM = 0x001413f4;  // (the hero moby's +0x24: 2 while the hero is Giant Clank)
-constexpr uint32_t SOUND_SLOTS = 0x0013e550;  // the sound slots, 0x70 bytes each (+0x74 playing, +0x88 the owner)
 constexpr int32_t CHARGE_CLASS = 0x350;       // class 848: its hits are not taken
 
 float frame_time() { return lwc1(0x0015ed6c); }
@@ -71,8 +71,8 @@ void show(uint32_t m) {
 void stop_jets_sound(uint32_t m, uint32_t pv) {
     const int32_t slot = lw(pv + 0x1e0);
     if (slot != -1) {
-        const uint32_t e = SOUND_SLOTS + static_cast<uint32_t>(slot) * 0x70;
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x1e0, 0xffffffffu);
 }

@@ -6,19 +6,19 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
 namespace {
 constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t PAD_BASE = 0x0013c940u;
-constexpr uint32_t SND_CHANNELS = 0x0013e550u;
 
 void stop_metal_sound(uint32_t m, uint32_t slot_addr) {
     const int32_t slot = lw(slot_addr);
     if (slot != -1) {
-        const uint32_t ch = SND_CHANNELS + static_cast<uint32_t>(slot) * 0x70u;
-        if (lwu(ch + 0x88) == m && lbu(ch + 0x74) != 0) {
+        const SoundSlotView& ch = sound_view().slots[slot];
+        if (ch.moby == m && ch.state != 0) {
             sub_0028d918(slot);
         }
     }
@@ -28,7 +28,7 @@ void stop_metal_sound(uint32_t m, uint32_t slot_addr) {
 
 // orig: 0x0028df38
 void metal_28df38(uint32_t p0, uint32_t p1) {
-    sw(SND_CHANNELS + p0 * 0x70u + 0x84u, p1);
+    sound_view().slots[p0].pitch_bend = p1;
 }
 
 // orig: 0x0025f8e0

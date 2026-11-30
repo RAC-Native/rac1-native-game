@@ -38,6 +38,7 @@
 #include <game/ovl/shared_little.h>
 #include <game/ovl/variants_l13.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -55,8 +56,8 @@ uint32_t path_point(uint32_t path, int32_t i) { return path + 0x10 + (static_cas
 uint32_t slot_path(uint32_t pv, int32_t slot) { return lvd::path(lw(pv + 0xb0 + (static_cast<uint32_t>(slot) << 2))); }
 // the sound slot `slot` plays for `m`
 bool slot_playing_for(int32_t slot, uint32_t m) {
-    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-    return lwu(e + 0x88) == m && lbu(e + 0x74) != 0;
+    const SoundSlotView& e = sound_view().slots[slot];
+    return e.moby == m && e.state != 0;
 }
 // the sound of the slot word `at` stopped when it still plays for `m`; the word -1
 void sound_stop(uint32_t at, uint32_t m) {

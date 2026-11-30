@@ -14,6 +14,7 @@
 
 #include <cstdio>
 #include <vector>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -78,7 +79,7 @@ bool movie_player_loop_frame() {
                 lw(p.block + 0xa8) == 1 ? " (skipped)" : "");
     // the loop's end: the sound stopped (0x2ee680), the master volume of group 5 back, the
     // sound commands flushed
-    snd_set_master_volume(5, lw(0x0013e550 + 0x5c));
+    snd_set_master_volume(5, sound_view().group_volume[5]);
     snd_flush();
     return true;
 }

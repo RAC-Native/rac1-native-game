@@ -16,6 +16,7 @@
 #include <game/ovl/shared_small.h>
 #include <game/ovl/variants_l12.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -668,8 +669,8 @@ void hov_class1274_update_l12(uint32_t m) {
     } else {
         const int32_t ch = lw(pv + 0x604);
         if (ch != -1) {
-            const uint32_t slot = 0x0013e550u + static_cast<uint32_t>(ch * 0x70);
-            if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) sub_0028d918(ch);
+            const SoundSlotView& slot = sound_view().slots[ch];
+            if (slot.moby == m && slot.state != 0) sub_0028d918(ch);
         }
         sw(pv + 0x604, 0xffffffffu);
     }

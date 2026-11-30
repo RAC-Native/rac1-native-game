@@ -15,6 +15,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l5.h>
 #include <game/ovl/variants_l16.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -1174,8 +1175,8 @@ void hero_hoverboard_state_update(uint32_t state) {
                 } else {
                     const int32_t s7 = lw(P + 0x2234);
                     if (s7 != -1) {
-                        const uint32_t ch = 0x0013e550u + static_cast<uint32_t>(s7 * 0x70);
-                        if (lwu(ch + 0x88) == bm && lbu(ch + 0x74) != 0) sub_0028d918(s7);
+                        const SoundSlotView& ch = sound_view().slots[s7];
+                        if (ch.moby == bm && ch.state != 0) sub_0028d918(s7);
                     }
                     sw(P + 0x2234, 0xffffffffu);
                 }
@@ -1184,8 +1185,8 @@ void hero_hoverboard_state_update(uint32_t state) {
                 } else {
                     const int32_t s6 = lw(P + 0x2230);
                     if (s6 != -1) {
-                        const uint32_t ch = 0x0013e550u + static_cast<uint32_t>(s6 * 0x70);
-                        if (lwu(ch + 0x88) == lwu(P + 0x86c) && lbu(ch + 0x74) != 0) sub_0028d918(s6);
+                        const SoundSlotView& ch = sound_view().slots[s6];
+                        if (ch.moby == lwu(P + 0x86c) && ch.state != 0) sub_0028d918(s6);
                     }
                     sw(P + 0x2230, 0xffffffffu);
                 }

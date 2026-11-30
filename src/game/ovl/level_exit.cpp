@@ -25,6 +25,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 #include <functional>
 #include <memory>
@@ -435,7 +436,7 @@ void flight_sequence_update() {
         const int32_t lv = lw(0x0015ed84);
         if ((lv != 0 || level_slots_planet_arrival()) && !(lv == 1 && lbu(0x0013dd43) == 0)) {  // (enhancement: the same)
             snd_hold();
-            snd_play_sound(lwu(0x0015ed5c), lwu(G + 0x58), 0x400, 0, 0, 0, 0, 0x0013e5c0);
+            snd_play_sound(lwu(0x0015ed5c), lwu(G + 0x58), 0x400, 0, 0, 0, 0, sound_view().slots[0].ee_addr());  // (no reply: the slot's address only as the command's data)
             snd_release();
             snd_flush();
         }

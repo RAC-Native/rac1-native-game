@@ -24,6 +24,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -54,8 +55,8 @@ void tilt_to(uint32_t pv, float to) {
 void sound_end(uint32_t m, uint32_t pv) {
     const int32_t slot = lw(pv + 0x190);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot) * 0x70;
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x190, 0xffffffffu);
 }

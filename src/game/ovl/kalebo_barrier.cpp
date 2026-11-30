@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l16.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -166,8 +167,8 @@ void kal_class552_update_l16(uint32_t m) {
     const int32_t slot = lw(pv + 0xc);
     sw(pv + 0x8, 0);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0xc, 0xffffffffu);
 }

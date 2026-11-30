@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -1368,12 +1369,12 @@ float closest_point_on_segment(uint32_t out, uint32_t p, uint32_t a, uint32_t b,
 void moby_update_sound(uint32_t m) {
     const uint32_t s = lbu(m + 0x7d);
     if (s != 0xff) {
-        const uint32_t e = 0x0013e550 + s * 0x70u;
-        if (lwu(e + 0x88) != m) {
+        const SoundSlotView& e = sound_view().slots[s];
+        if (e.moby != m) {
             sb(m + 0x7d, 0xff);
             return;
         }
-        if (lh(e + 0x7e) == static_cast<int32_t>(lbu(m + 0x7c))) return;
+        if (e.index == static_cast<int32_t>(lbu(m + 0x7c))) return;
         sub_0028d918(static_cast<int32_t>(s));
         sb(m + 0x7d, 0xff);
         return;

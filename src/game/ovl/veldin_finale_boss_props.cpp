@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l18.h>
 #include <game/ovl/veldin_finale_own.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -51,9 +52,9 @@ int32_t vf_level_sound_l18(int32_t idx, uint32_t flags, uint32_t moby) {
     if (!(snd < lw(L18_ADDR(0x0015f5f0)))) return -1;
     const int32_t slot = sound_start(lwu(L18_ADDR(0x0015f5f4)) + (static_cast<uint32_t>(snd) << 5), flags, moby, 0, 0x400);
     if (slot >= 0) {
-        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-        sh(e + 0x7e, static_cast<uint32_t>(snd));
-        sw(e + 0x88, moby);
+        const SoundSlotView& e = sound_view().slots[slot];
+        e.index = static_cast<uint32_t>(snd);
+        e.moby = moby;
     }
     return slot;
 }
@@ -213,8 +214,8 @@ void vf_lift_stop_l18(uint32_t o) {
     sb(o + 0x20, 3);
     const int32_t slot = lw(pv + 0x70);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == o && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == o && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x70, 0xffffffffu);
 }

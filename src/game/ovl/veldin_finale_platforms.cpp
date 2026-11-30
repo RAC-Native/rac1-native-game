@@ -21,6 +21,7 @@
 #include <game/ovl/variants_l18.h>
 #include <game/ovl/veldin_finale_mobys.h>
 #include <game/ovl/veldin_finale_own.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -88,8 +89,8 @@ void vf_class586_update_l18(uint32_t m) {
             moby_sound_start(0, 0, m);
             const int32_t slot = lw(pv + 0x70);
             if (slot != -1) {
-                const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot) * 0x70u;
-                if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                const SoundSlotView& e = sound_view().slots[slot];
+                if (e.moby == m && e.state != 0) sub_0028d918(slot);
             }
             sw(pv + 0x70, 0xffffffffu);
             return;

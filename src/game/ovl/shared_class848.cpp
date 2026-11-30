@@ -16,6 +16,7 @@
 #include <game/ovl/variants_l15.h>
 #include <game/ovl/variants_l3.h>
 #include <game/ovl/variants_l7.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -33,8 +34,8 @@ constexpr float HALF_PI = 1.5707963705062866f;  // (0x3fc90fdb)
 void sound_end(uint32_t slot, uint32_t owner) {
     const int32_t id = lw(slot);
     if (id != -1) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(id) * 0x70;
-        if (lwu(e + 0x88) == owner && lbu(e + 0x74) != 0) sub_0028d918(id);
+        const SoundSlotView& e = sound_view().slots[id];
+        if (e.moby == owner && e.state != 0) sub_0028d918(id);
     }
     sw(slot, 0xffffffffu);
 }

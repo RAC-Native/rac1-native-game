@@ -17,6 +17,7 @@
 #include <game/ovl/variants_l10.h>
 #include <game/ovl/variants_l17.h>
 #include <game/ovl/variants_l6.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -181,8 +182,8 @@ void class1040_update(uint32_t m) {
         moby_sound_start(1, 0, m);
         const int32_t ch = lw(pv + 0x60);
         if (ch != -1) {
-            const uint32_t slot = static_cast<uint32_t>(ch * 0x70) + 0x0013e550;
-            if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) sub_0028d918(ch);
+            const SoundSlotView& slot = sound_view().slots[ch];
+            if (slot.moby == m && slot.state != 0) sub_0028d918(ch);
         }
         sw(pv + 0x60, 0xffffffffu);
         moby_retire(m);

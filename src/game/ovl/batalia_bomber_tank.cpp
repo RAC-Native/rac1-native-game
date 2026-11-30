@@ -15,6 +15,7 @@
 #include <game/ovl/sound_emitter.h>
 #include <game/ovl/variants_l8.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -50,7 +51,7 @@ void tank_debris(uint32_t m, const uint32_t (&cls)[5]) {
 }
 
 // the sound slot `slot`'s volume (+0x80 of its record)
-int32_t slot_volume(int32_t slot) { return lw(0x0013e550u + static_cast<uint32_t>(slot * 0x70) + 0x80); }
+int32_t slot_volume(int32_t slot) { return sound_view().slots[slot].volume; }
 }  // namespace
 
 // The tank's frame before its state. A hit (mask 0x330000 on the tank, 0x210000 on each track; the largest of the three

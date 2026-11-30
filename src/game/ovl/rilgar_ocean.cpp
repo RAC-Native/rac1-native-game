@@ -15,6 +15,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/variants_l5.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -145,13 +146,12 @@ void ril_class855_update_l5(uint32_t m) {
     if (state != 2) return;
     const uint32_t sp = ee_stack_alloc(0x30);
     const uint32_t ear = L5_ADDR(0x001671c0u);
-    constexpr uint32_t kSlots = 0x0013e550;  // the sound slots (0x70 bytes: +0x88 the moby, +0x90 the place)
     sw(pv + 0x10, lwu(pv + 0x10) + 1);
     if (vec3_distance(V(m + 0x10), V(ear)) < 64.0f) {  // (0x0031520c) the roar
         const int32_t slot = lw(lwu(pv + 0xc));
         bool start = true, take = false;
         if (slot >= 0) {
-            const uint32_t owner = lwu(kSlots + static_cast<uint32_t>(slot * 0x70) + 0x88);
+            const uint32_t owner = sound_view().slots[slot].moby;
             if (owner != 0 && lh(owner + 0xa6) == 0x357) {
                 start = false;
                 if (owner != m) {
@@ -167,13 +167,13 @@ void ril_class855_update_l5(uint32_t m) {
         if (take) {  // (0x00315294) the slot is this one's
             vec3_set_length(V(sp), V(m + 0xc0), 2.5f);
             const int32_t i = lw(lwu(pv + 0xc));
-            vec3_add(V(kSlots + 0x90 + static_cast<uint32_t>(i * 0x70)), V(sp), V(m + 0x10));
-            sw(kSlots + static_cast<uint32_t>(lw(lwu(pv + 0xc)) * 0x70) + 0x88, m);
+            vec3_add(sound_view().slots[i].pos.ref(), V(sp), V(m + 0x10));
+            sound_view().slots[lw(lwu(pv + 0xc))].moby = m;
         } else if (start) {  // (0x003152e4)
             sw(lwu(pv + 0xc), static_cast<uint32_t>(moby_sound_start(0, 0xd, m)));
             if (lw(lwu(pv + 0xc)) >= 0) {
                 vec3_set_length(V(sp), V(m + 0xc0), 2.5f);
-                vec3_add(V(0x0013e5e0 + static_cast<uint32_t>(lw(lwu(pv + 0xc)) * 0x70)), V(sp), V(m + 0x10));
+                vec3_add(sound_view().slots[lw(lwu(pv + 0xc))].pos.ref(), V(sp), V(m + 0x10));
             }
         }
     }
@@ -368,8 +368,8 @@ void ril_class998_update_l5(uint32_t m) {
     } else if (sub_0028d8c0(m, lh(pv + 0xb2)) != 0) {  // (0x00319158) stopped: its sound stopped
         const int32_t slot = lh(pv + 0xb2);
         if (slot != -1) {
-            const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-            if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+            const SoundSlotView& e = sound_view().slots[slot];
+            if (e.moby == m && e.state != 0) sub_0028d918(slot);
         }
         sh(pv + 0xb2, 0xffff);
     }

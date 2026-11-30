@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l17.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -38,8 +39,8 @@ void door_sound(uint32_t m, uint32_t pv) {
 void door_sound_stop(uint32_t m, uint32_t pv) {
     const int32_t slot = lw(pv + 0x20);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70u;
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(pv + 0x20, 0xffffffffu);
 }

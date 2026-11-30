@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -949,9 +950,9 @@ void sub_00206c08() {
         const uint32_t owner = hero_view().held_owners[k];
         const int32_t slot = hero_view().held_slots[k];
         if (slot != -1) {
-            const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
+            const SoundSlotView& e = sound_view().slots[slot];
             const uint32_t want = owner != 0 ? owner : hero_view().moby;
-            if (lwu(e + 0x88) == want && lbu(e + 0x74) != 0) sub_0028d918(slot);
+            if (e.moby == want && e.state != 0) sub_0028d918(slot);
         }
         hero_view().held_slots[k] = 0xffffffffu;
     }

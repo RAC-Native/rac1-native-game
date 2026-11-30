@@ -54,6 +54,8 @@
 #endif
 
 #include "../../../sdk/rac1_mod.h"
+#include <game/sound/sound_slots.h>
+#include <game/sound/sound_state.h>
 
 // (stage 7) ABI 7's room filled with its 16 services: the services after it where they were (ABI 8's path_find first)
 static_assert(offsetof(rac1_api, path_find) == offsetof(rac1_api, rail_find) + 16 * sizeof(void (*)(void)), "ABI 7's room is 16 entries");
@@ -219,6 +221,7 @@ template <typename F>
 void with(Plugin& p, F&& f) {
     Plugin* prev = g_cur;
     g_cur = &p;
+    sound_state_flush();  // (a plugin may read the sound block through api->ram: its EE image made current first, sound_state.h)
     f();
     g_cur = prev;
 }
@@ -243,10 +246,27 @@ int api_mod_path(const char* name, char* out, size_t cap) {
 }
 
 uint32_t api_ov(uint32_t a) { return ovl_xlate_data(a); }
-void api_sw(uint32_t a, uint32_t v) { addr_ok(a, 4) ? sw(a, v) : say("a write", a); }
-void api_sh(uint32_t a, uint32_t v) { addr_ok(a, 2) ? sh(a, v) : say("a write", a); }
-void api_sb(uint32_t a, uint32_t v) { addr_ok(a, 1) ? sb(a, v) : say("a write", a); }
-void api_swf(uint32_t a, float v) { addr_ok(a, 4) ? swc1(a, v) : say("a write", a); }
+// (a write into the sound block also reaches its host copy: SoundEeWrite, sound_state.h)
+void api_sw(uint32_t a, uint32_t v) {
+    if (!addr_ok(a, 4)) return say("a write", a);
+    const SoundEeWrite w(a, 4);
+    sw(a, v);
+}
+void api_sh(uint32_t a, uint32_t v) {
+    if (!addr_ok(a, 2)) return say("a write", a);
+    const SoundEeWrite w(a, 2);
+    sh(a, v);
+}
+void api_sb(uint32_t a, uint32_t v) {
+    if (!addr_ok(a, 1)) return say("a write", a);
+    const SoundEeWrite w(a, 1);
+    sb(a, v);
+}
+void api_swf(uint32_t a, float v) {
+    if (!addr_ok(a, 4)) return say("a write", a);
+    const SoundEeWrite w(a, 4);
+    swc1(a, v);
+}
 
 uint32_t api_ee_alloc(uint32_t size) {
     const uint32_t at = (g_heap + 15) & ~15u;
@@ -940,12 +960,13 @@ int32_t api_sfx_find(const char* name) {
     return -1;
 }
 
-// slot `slot` (sound_start's 0x13e550 + slot * 0x70: +0x74 its state, +0x78 its definition) plays the level's sound
+// slot `slot` (sound_start's slot: its state and its definition) plays the level's sound
 // `sound` (-1: any of the level's)
 int api_sfx_active(int32_t slot, int32_t sound) {
     if (slot < 0 || slot >= 0x1e || g_sdk.bank == 0) return 0;
-    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70, def = lwu(e + 0x78);
-    if (lbu(e + 0x74) == 0 || def < SFX_DEFS || def >= SFX_DEFS + SFX_MAX * 0x20) return 0;
+    const SoundSlotView& e = sound_view().slots[slot];
+    const uint32_t def = e.def;
+    if (e.state == 0 || def < SFX_DEFS || def >= SFX_DEFS + SFX_MAX * 0x20) return 0;
     return sound < 0 || def == SFX_DEFS + static_cast<uint32_t>(sound) * 0x20 ? 1 : 0;
 }
 
@@ -959,12 +980,14 @@ int32_t api_sfx_play(int32_t sound, uint32_t m, const float pos[3]) {
         at = SCRATCH + 0x60;
     }
     const int32_t s = sound_start(SFX_DEFS + static_cast<uint32_t>(sound) * 0x20, g_sdk.sounds[static_cast<size_t>(sound)].loop ? 4u : 0u, m, at, 0x400);
-    if (s >= 0) sw(0x0013e550 + static_cast<uint32_t>(s) * 0x70 + 0x88, m);  // (the moby it follows, as sound_play_indexed)
+    if (s >= 0) sound_view().slots[s].moby = m;  // (the moby it follows, as sound_play_indexed)
+    sound_state_flush();  // (the calling plugin may read the slot through api->ram next)
     return s;
 }
 
 void api_sfx_stop(int32_t slot) {
     if (api_sfx_active(slot, -1)) sub_0028d918(slot);
+    sound_state_flush();  // (the calling plugin may read the slot through api->ram next)
 }
 
 // ---- (ABI 2) triggers, time ----

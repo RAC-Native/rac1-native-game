@@ -22,6 +22,7 @@
 #include <cstdlib>
 
 #include <game/ovl/ovl_reloc.h>
+#include <game/sound/sound_slots.h>
 namespace rac1 {
 
 namespace {
@@ -139,7 +140,7 @@ void attract_start(int32_t k) {
     const uint32_t row = TOC + static_cast<uint32_t>(k) * 8 + (pal ? 0x1a98u : 0x1a78u);
     const uint32_t size = lwu(row + 4), lsn = lwu(row);
     sw(0x0015eed8, 2);
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 8);
+    sound_view().reverb_changes = sound_view().reverb_changes | 8;
     // (FlushCache)
     sound_stop_all();
     music_stop_all();
@@ -166,7 +167,7 @@ void attract_end() {
     sw(0x0015eed8, 0);
     screen_fade(4);
     sw(MODE, 0);
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 0x10);
+    sound_view().reverb_changes = sound_view().reverb_changes | 0x10;
 }
 
 // The main after its title loop (0x1e99c0): the video mode switched if the options asked it,

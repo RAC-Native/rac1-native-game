@@ -10,6 +10,7 @@
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -1628,8 +1629,8 @@ bool transitions(uint32_t state, uint32_t hm0) {
         {
             const int32_t s = lw(P + 0x2220);
             if (s != -1) {
-                const uint32_t e = 0x0013e550 + static_cast<uint32_t>(s * 0x70);
-                if (lwu(e + 0x88) == lwu(P + 0x2080) && lbu(e + 0x74) != 0) sub_0028d918(s);
+                const SoundSlotView& e = sound_view().slots[s];
+                if (e.moby == lwu(P + 0x2080) && e.state != 0) sub_0028d918(s);
             }
             sw(P + 0x2220, 0xffffffffu);
         }

@@ -24,6 +24,7 @@
 #include <game/ovl/sound_emitter.h>
 #include <game/port_stubs.h>
 #include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -62,8 +63,8 @@ void camera_look_at(uint32_t cam_pv, uint32_t at) {
 void sound_release(uint32_t m, uint32_t slot_word) {
     const int32_t slot = lw(slot_word);
     if (slot != -1) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     }
     sw(slot_word, 0xffffffffu);
 }

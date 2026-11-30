@@ -27,6 +27,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l13.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -44,9 +45,9 @@ void mark(uint32_t pv, uint32_t v) {
 // and its +0xa0. (The original returns 1, which its caller never reads.)
 // orig: L13:0x002982e8
 void gml_2982e8_l13(int32_t slot, uint32_t pos) {
-    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-    sb(e + 0x75, lbu(e + 0x75) | 0x40u);
-    lq_sq(e + 0xa0, pos);
+    const SoundSlotView& e = sound_view().slots[slot];
+    e.flags = e.flags | 0x40u;
+    e.offset.copy_from_ee(pos);
 }
 
 // The tower's debris at `pos` (an EE point): smoke puffs, two sets of four chunks (classes 0x162 and 0x163 / 0x164)
@@ -141,8 +142,8 @@ void gml_2cecb8_l13(uint32_t m, uint32_t pv, uint32_t hs) {
                     if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, 0);
                     const int32_t slot = lw(pv + 0x70);
                     if (slot != -1) {
-                        const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-                        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                        const SoundSlotView& e = sound_view().slots[slot];
+                        if (e.moby == m && e.state != 0) sub_0028d918(slot);
                     }
                     sw(pv + 0x70, 0xffffffffu);
                     sb(m + 0x20, 2);

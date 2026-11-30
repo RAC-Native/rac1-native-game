@@ -44,6 +44,7 @@
 #include <game/ovl/variants_l5.h>
 #include <game/ovl/variants_l6.h>
 #include <game/ovl/variants_l8.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -145,7 +146,6 @@ void class1633_update(uint32_t m) {
 namespace {
 constexpr uint32_t HERO = 0x0013f350;        // the hero
 constexpr uint32_t HERO_MOBY = 0x001413d0;   // the hero's moby
-constexpr uint32_t SOUND_SLOTS = 0x0013e550; // the sound slots (0x70 bytes: +0x74 playing, +0x88 the owner)
 
 // the level's tunings (their own data)
 uint32_t sandmouse_tunings() {
@@ -219,12 +219,10 @@ void zero_quad(uint32_t a) {
 }
 // the moby of index `idx` in the moby list
 uint32_t moby_at(uint32_t idx) { return lwu(OV(0x0015ffd8)) + (idx << 8); }
-// the sound slot `slot`
-uint32_t sound_slot(uint32_t slot) { return SOUND_SLOTS + slot * 0x70; }
 // whether the Sandmouse's sound slot still plays its sound
 bool own_sound_playing(uint32_t m, uint32_t pv) {
-    const uint32_t e = sound_slot(lwu(pv + 0x64));
-    return lwu(e + 0x88) == m && lbu(e + 0x74) != 0;
+    const SoundSlotView& e = sound_view().slots[lwu(pv + 0x64)];
+    return e.moby == m && e.state != 0;
 }
 // its sound (1) kept playing
 void keep_sound(uint32_t m, uint32_t pv) {

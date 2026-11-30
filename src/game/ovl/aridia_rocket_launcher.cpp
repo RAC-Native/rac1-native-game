@@ -10,6 +10,7 @@
 #include <game/ovl/variants_l2.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -94,8 +95,8 @@ void rocket_launcher_update_l2(uint32_t m) {
         if (!(lwc1(pv) == 0.0f)) return;
         const int32_t slot = lh(pv + 0xc);
         if (slot != -1) {  // its turning sound stopped when the slot still plays it
-            const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot * 0x70);
-            if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+            const SoundSlotView& e = sound_view().slots[slot];
+            if (e.moby == m && e.state != 0) sub_0028d918(slot);
         }
         sh(pv + 0xc, 0xffffu);
         moby_sound_start(3, 0, m);

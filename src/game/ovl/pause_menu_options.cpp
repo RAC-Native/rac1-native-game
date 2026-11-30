@@ -13,6 +13,7 @@
 #include <game/ovl/pause_menu_pages.h>
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -158,14 +159,13 @@ int32_t menu_sound_update(uint32_t w) {
     }
     const int32_t music = lw(VOL_MUSIC), fx = lw(VOL_FX);
     if (music0 != music || fx0 != fx) {
-        constexpr uint32_t T = 0x0013e550;
-        sw(T + 0x50, static_cast<uint32_t>(music));
-        sw(T + 0x4c, static_cast<uint32_t>(music));
-        sw(T + 0x48, static_cast<uint32_t>(ee_div(fx * 8, 10)));
+        sound_view().group_volume[2] = static_cast<uint32_t>(music);
+        sound_view().group_volume[1] = static_cast<uint32_t>(music);
+        sound_view().group_volume[0] = static_cast<uint32_t>(ee_div(fx * 8, 10));
         const int32_t v = ee_div(fx * 8 - fx, 10);
-        sw(T + 0x54, static_cast<uint32_t>(v));
-        sw(T + 0x5c, static_cast<uint32_t>(fx));
-        sw(T + 0x58, static_cast<uint32_t>(v));
+        sound_view().group_volume[3] = static_cast<uint32_t>(v);
+        sound_view().group_volume[5] = static_cast<uint32_t>(fx);
+        sound_view().group_volume[4] = static_cast<uint32_t>(v);
     }
     if ((lwu(PAD + 0x1c4) & 0x40) != 0) {
         if (lw(w + 0x40) == 2 && !advanced_sound_output_cycle(MONO)) sw(MONO, lw(MONO) == 0 ? 1u : 0u);  // (enhancement: also 5.1 / 7.1)
@@ -178,7 +178,7 @@ int32_t menu_sound_update(uint32_t w) {
 // The sound page left: the volume table's word 0x13e5a0 = effects volume * 8 / 10.
 // orig: 0x0027a748
 int32_t menu_sound_leave(uint32_t) {
-    sw(0x0013e5a0, static_cast<uint32_t>(ee_div(lw(VOL_FX) << 3, 10)));
+    sound_view().group_volume[2] = static_cast<uint32_t>(ee_div(lw(VOL_FX) << 3, 10));
     return 0;
 }
 

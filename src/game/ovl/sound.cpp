@@ -33,6 +33,8 @@
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
+#include <game/level/level_read.h>
 
 namespace rac1 {
 
@@ -43,13 +45,14 @@ int advanced_audio_channels();  // advanced.cpp: Options > Sound's 5.1 / 7.1 (th
 void snd_play_reply(int32_t reply, uint64_t data) {
     const uint32_t s = static_cast<uint32_t>(data);
     if (s == 0) return;
-    sw(s, static_cast<uint32_t>(reply));
+    const SoundSlotView& e = sound_view().slot_at(s);
+    e.handle = static_cast<uint32_t>(reply);
     if (reply == 0) {
-        sb(s + 4, 0);
-        sw(s + 0x18, 0);
-        sw(s + 0x1c, 0);
-    } else if (lbu(s + 4) == 1) {
-        sb(s + 4, 2);
+        e.state = 0;
+        e.moby = 0;
+        e.emitter = 0;
+    } else if (e.state == 1) {
+        e.state = 2;
     }
 }
 
@@ -58,11 +61,12 @@ void snd_play_reply(int32_t reply, uint64_t data) {
 void snd_set_reply(int32_t reply, uint64_t data) {
     const uint32_t s = static_cast<uint32_t>(data);
     if (s == 0) return;
-    sw(s, static_cast<uint32_t>(reply));
+    const SoundSlotView& e = sound_view().slot_at(s);
+    e.handle = static_cast<uint32_t>(reply);
     if (reply == 0) {
-        sb(s + 4, 0);
-        sw(s + 0x18, 0);
-        sw(s + 0x1c, 0);
+        e.state = 0;
+        e.moby = 0;
+        e.emitter = 0;
     }
 }
 
@@ -72,7 +76,7 @@ void snd_set_reply(int32_t reply, uint64_t data) {
 void sound_listener_point_v(Vec4& p) {
     rand_dir_scaled_v(p, 0.5f, 6.0f);
     vec3_add(p, p, V(OV(0x00166dc0)));
-    if (segment_collide_v(V(OV(0x00166dc0)), p, 0x82, lwu(0x0013e5bc), nullptr) != 0) {
+    if (segment_collide_v(V(OV(0x00166dc0)), p, 0x82, sound_view().occlusion_ignore, nullptr) != 0) {
         vec3_sub(p, coll_hit_point(), V(OV(0x00166dc0)));
         vec3_scale(p, p, 0.75f);
         vec3_add(p, p, V(OV(0x00166dc0)));
@@ -85,12 +89,13 @@ void sound_listener_point(uint32_t p) { sound_listener_point_v(V(p)); }
 // way from the camera to the sound (at most 64 out), collision 0x82 ignoring its moby.
 // orig: 0x0028c810
 uint32_t sound_line_blocked_v(uint32_t slot, const Vec4& from) {
+    const SoundSlotView& s = sound_view().slot_at(slot);
     Vec4 t = Vec4{};
-    vec3_sub(t, V(slot + 0x20), V(OV(0x00166dc0)));
+    vec3_sub(t, s.pos.ref(), V(OV(0x00166dc0)));
     vec3_scale(t, t, 0.75f);
     vec3_clamp_length_vu(t, t, 64.0f);
     vec3_add(t, t, V(OV(0x00166dc0)));
-    return static_cast<uint32_t>(segment_collide_v(from, t, 0x82, lwu(slot + 0x18), nullptr));
+    return static_cast<uint32_t>(segment_collide_v(from, t, 0x82, s.moby, nullptr));
 }
 
 // A sound's pan from its position: its angle in the camera's view, in degrees, scaled down
@@ -99,7 +104,7 @@ uint32_t sound_line_blocked_v(uint32_t slot, const Vec4& from) {
 int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) {
     (void)slot;
     Vec4 t = Vec4{};
-    vec3_sub(t, V(pos), V(OV(0x00166dc0)));
+    vec3_sub(t, sound_view().vec_at(pos).ref(), V(OV(0x00166dc0)));
     mat4_transform(t, t, m);
     const float k = clampf(vec2_length(t) - 1.0f, 0.0f, 1.0f);
     const float a = atan2_f(t.x, t.y);
@@ -116,68 +121,69 @@ int32_t sound_frame() {
     float surface = 0.0f;
     if (under != 0) surface = lwc1(0x0013f640);
     snd_flush();
-    const uint32_t rv = lbu(0x0013e5bb);
+    const SoundView sv = sound_view();
+    const uint32_t rv = sv.reverb_changes;
     if ((rv & 8) != 0) {
         snd_cmd_ef68(2, 0, 0, 0, 0);
     } else if ((rv & 0x13) != 0) {
-        snd_cmd_ef68(2, lbu(0x0013e5b8), lwu(0x0013e5b4), lbu(0x0013e5b9), lbu(0x0013e5ba));
+        snd_cmd_ef68(2, sv.reverb_type, sv.reverb_depth, sv.reverb_delay, sv.reverb_feedback);
     } else if ((rv & 4) != 0) {
-        snd_cmd_efe0(2, lwu(0x0013e5b4), 0xc, 3);
+        snd_cmd_efe0(2, sv.reverb_depth, 0xc, 3);
     }
-    sb(0x0013e5bb, 0);
+    sv.reverb_changes = 0;
     Vec4 listener = Vec4{};
     if ((lw(OV(0x0015f5c4)) == 0 || lw(OV(0x0015f5c4)) == 2) && lw(OV(0x0015f5a8)) == 0) {
         sound_listener_point_v(listener);
     }
     Vec4 motion = Vec4{};
-    const int32_t cur = (lw(0x0013e590) + 1) % 4;
-    sw(0x0013e590, static_cast<uint32_t>(cur));
-    V(0x0013e550 + static_cast<uint32_t>(cur) * 0x10) = V(OV(0x00166dc0));
+    const int32_t cur = (sv.camera_ring_index + 1) % 4;
+    sv.camera_ring_index = static_cast<uint32_t>(cur);
+    sv.camera_ring[cur] = V(OV(0x00166dc0));
     int32_t n = 0;
     int32_t a = cur;
     int32_t b = (cur + 3) % 4;
     if (b != a) {
         do {
             Vec4 d = Vec4{};
-            vec3_sub(d, V(0x0013e550 + static_cast<uint32_t>(a) * 0x10), V(0x0013e550 + static_cast<uint32_t>(b) * 0x10));
+            vec3_sub(d, sv.camera_ring[a].ref(), sv.camera_ring[b].ref());
             if (!(vec3_length(d) < lwc1(0x0015ed6c) * 60.0f)) break;
             ++n;
             vec3_add(motion, motion, d);
             a = b;
             b = (b + 3) % 4;
-        } while (b != lw(0x0013e590));
+        } while (b != sv.camera_ring_index);
     }
     if (n >= 2) vec3_scale(motion, motion, fpu_div(1.0f, int_to_float(n)));
     if (lw(OV(0x0015f5c4)) == 2) {
         snd_set_master_volume(1, 0);
-        snd_set_master_volume(0, lw(0x0013e598) / 2);
-        snd_set_master_volume(3, lw(0x0013e5a4) / 2);
+        snd_set_master_volume(0, sv.group_volume[0] / 2);
+        snd_set_master_volume(3, sv.group_volume[3] / 2);
     } else {
-        int32_t v = lw(0x0013e59c);
+        int32_t v = sv.group_volume[1];
         if (under != 0) v = v * 3 / 5;
         snd_set_master_volume(1, v);
-        snd_set_master_volume(0, lw(0x0013e598));
-        snd_set_master_volume(3, lw(0x0013e5a4));
+        snd_set_master_volume(0, sv.group_volume[0]);
+        snd_set_master_volume(3, sv.group_volume[3]);
     }
-    snd_set_master_volume(2, lw(0x0013e5a0));
-    snd_set_master_volume(4, lw(0x0013e5a8));
-    snd_set_master_volume(5, lw(0x0013e5ac));
+    snd_set_master_volume(2, sv.group_volume[2]);
+    snd_set_master_volume(4, sv.group_volume[4]);
+    snd_set_master_volume(5, sv.group_volume[5]);
     uint32_t todo[30] = {};
     int32_t vol[30] = {};
     float dop[30] = {};
     const int32_t mode = lw(OV(0x0015f5c4));
     for (uint32_t i = 0; i < 30; ++i) {
-        const uint32_t e = 0x0013e5c0 + i * 0x70;
-        if (lbu(e + 4) != 7) {
-            const uint32_t h = lwu(e);
+        const SoundSlotView& e = sv.slots[i];
+        if (e.state != 7) {
+            const uint32_t h = e.handle;
             if (h == 0 || h == 0xffffffffu) continue;
         }
-        const uint32_t m = lwu(e + 0x18);
+        const uint32_t m = e.moby;
         bool dead = false;
         if (m != 0 && (lbu(m + 0x20) == 0xfe || lbu(m + 0x20) == 0xfd)) dead = true;
-        if (dead) sw(e + 0x18, 0);
-        const uint32_t st = lbu(e + 4);
-        if (st == 4 || (st != 6 && dead && lbu(lwu(e + 8) + 0x18) != 0)) {
+        if (dead) e.moby = 0;
+        const uint32_t st = e.state;
+        if (st == 4 || (st != 6 && dead && lbu(e.def + 0x18) != 0)) {
             todo[i] = 0x20;
             continue;
         }
@@ -186,53 +192,53 @@ int32_t sound_frame() {
             continue;
         }
         Vec4 d = Vec4{};
-        const uint32_t mo = lwu(e + 0x18);
-        if (mo != 0 && (lbu(e + 5) & 8) == 0) {
-            if ((lbu(e + 5) & 0x40) != 0) {
+        const uint32_t mo = e.moby;
+        if (mo != 0 && (e.flags & 8) == 0) {
+            if ((e.flags & 0x40) != 0) {
                 Vec4 p = Vec4{};
-                mat3_transform(p, V(e + 0x30), M(mo + 0xc0));
+                mat3_transform(p, e.offset.ref(), M(mo + 0xc0));
                 vec3_add(p, p, V(mo + 0x10));
-                vec3_sub(d, p, V(e + 0x20));
-                V(e + 0x20) = p;
+                vec3_sub(d, p, e.pos.ref());
+                e.pos = p;
             } else {
-                swc1(e + 0x28, lwc1(e + 0x28) - 1.0f);
-                vec3_sub(d, V(mo + 0x10), V(e + 0x20));
-                V(e + 0x20) = V(lwu(e + 0x18) + 0x10);
-                swc1(e + 0x28, lwc1(e + 0x28) + 1.0f);
+                e.pos.z = e.pos.z - 1.0f;
+                vec3_sub(d, V(mo + 0x10), e.pos.ref());
+                e.pos = V(e.moby + 0x10);
+                e.pos.z = e.pos.z + 1.0f;
             }
         }
         vec3_sub(d, d, motion);
         Vec4 to = Vec4{};
-        vec3_sub(to, V(OV(0x00166dc0)), V(e + 0x20));
+        vec3_sub(to, V(OV(0x00166dc0)), e.pos.ref());
         vec3_set_length(to, to, 1.0f);
         dop[i] = vec3_dot(to, d);
         int32_t f;
-        if ((lbu(e + 5) & 0x10) == 0) {
-            f = sub_0028c9a0(e, e + 0x20);
-            const int32_t v = f * lw(e + 0x10);
+        if ((e.flags & 0x10) == 0) {
+            f = sub_0028c9a0(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos));
+            const int32_t v = f * e.volume;
             vol[i] = (v < 0 ? v + 0x3ff : v) >> 10;
-            if ((lbu(lwu(e + 8) + 0x19) & 2) == 0) todo[i] |= 8;
+            if ((lbu(e.def + 0x19) & 2) == 0) todo[i] |= 8;
         } else {
             f = 0x400;
-            vol[i] = lw(e + 0x10);
+            vol[i] = e.volume;
         }
-        if (under != 0 && (lbu(lwu(e + 8) + 0x19) & 4) == 0 && surface < lwc1(e + 0x28)) vol[i] /= 2;
+        if (under != 0 && (lbu(e.def + 0x19) & 4) == 0 && surface < e.pos.z) vol[i] /= 2;
         todo[i] |= 1;
-        if (f < 0x20 && vol[i] < 0x20 && (lbu(e + 5) & 4) != 0) {
+        if (f < 0x20 && vol[i] < 0x20 && (e.flags & 4) != 0) {
             todo[i] = 0x20;
             continue;
         }
-        if ((lbu(e + 5) & 1) == 0) {
+        if ((e.flags & 1) == 0) {
             const uint32_t t = todo[i];
             todo[i] = t | 2;
-            if ((lbu(e + 5) & 0x20) == 0) todo[i] = t | 6;
+            if ((e.flags & 0x20) == 0) todo[i] = t | 6;
         }
     }
     for (uint32_t i = 0; i < 30; ++i) {
         if ((todo[i] & 8) == 0) continue;
-        const uint32_t e = 0x0013e5c0 + i * 0x70;
+        const SoundSlotView& e = sv.slots[i];
         int32_t blocked;
-        if (lbu(e + 4) == 7) {
+        if (e.state == 7) {
             if (!(mode == 0 || mode == 2) || lw(OV(0x0015f5a8)) != 0) continue;
             if (lwu(OV(0x0015f5cc)) != lwu(0x0013f2e8)) {
                 for (uint32_t k = 0; k < 6; ++k) sound_listener_point(0x0013f2f0 + k * 0x10);
@@ -240,10 +246,10 @@ int32_t sound_frame() {
             }
             blocked = 0;
             for (uint32_t k = 0, j = 0; j < 0x24; ++k, j += 6) {
-                const uint32_t o = sound_line_blocked_v(e, V(0x0013f2f0 + k * 0x10));
-                sb(e + 0x44 + j, o);
-                for (uint32_t c = 1; c < 6; ++c) sb(e + 0x44 + j + c, lbu(e + 0x44 + j));
-                if (lbu(e + 0x44 + j) != 0) blocked += 6;
+                const uint32_t o = sound_line_blocked_v(e.ee_addr(), V(0x0013f2f0 + k * 0x10));
+                e.blocked[j] = o;
+                for (uint32_t c = 1; c < 6; ++c) e.blocked[j + c] = e.blocked[j];
+                if (e.blocked[j] != 0) blocked += 6;
             }
             if (blocked >= 0x24) {
                 vol[i] = 0;
@@ -252,18 +258,18 @@ int32_t sound_frame() {
             if (blocked < 0x13) continue;
         } else {
             if ((mode == 0 || mode == 2) && lw(OV(0x0015f5a8)) == 0) {
-                const uint32_t k = (lwu(e + 0x40) + 1) % 0x24;
-                sw(e + 0x40, k);
+                const uint32_t k = (e.ring_index + 1) % 0x24;
+                e.ring_index = k;
                 const uint32_t fc = lwu(OV(0x0015f5cc));
                 uint32_t now = (i ^ fc) & 1;
-                if ((lbu(e + 5) & 4) == 0) now = ((fc ^ i) & 3) == 0 ? 1 : 0;
+                if ((e.flags & 4) == 0) now = ((fc ^ i) & 3) == 0 ? 1 : 0;
                 if (now != 0) {
-                    sb(e + 0x44 + lwu(e + 0x40), sound_line_blocked_v(e, listener));
+                    e.blocked[e.ring_index] = sound_line_blocked_v(e.ee_addr(), listener);
                 } else {
-                    sb(e + 0x44 + k, lbu(e + 0x44 + (k + 0x23) % 0x24));
+                    e.blocked[k] = e.blocked[(k + 0x23) % 0x24];
                 }
             }
-            blocked = bytes_sum(e + 0x44, 0x24);
+            blocked = e.blocked.sum(0x24);
             if (blocked >= 0x24) {
                 vol[i] = 0;
                 continue;
@@ -278,37 +284,37 @@ int32_t sound_frame() {
     for (uint32_t i = 0; i < 30; ++i) {
         const uint32_t t = todo[i];
         if (t == 0) continue;
-        const uint32_t e = 0x0013e5c0 + i * 0x70;
-        const uint32_t h = lwu(e);
-        sw(e, 0xffffffffu);
+        const SoundSlotView& e = sv.slots[i];
+        const uint32_t h = e.handle;
+        e.handle = 0xffffffffu;
         if ((t & 0x20) != 0) {
-            if (lbu(e + 4) == 7) {
-                sb(e + 4, 0);
-                sw(e + 0x18, 0);
-                sw(e + 0x1c, 0);
+            if (e.state == 7) {
+                e.state = 0;
+                e.moby = 0;
+                e.emitter = 0;
             } else {
                 snd_stop_sound(h);
-                sb(e + 4, 6);
-                snd_sound_is_playing(h, OVF(0x0028e150), e);
+                e.state = 6;
+                snd_sound_is_playing(h, OVF(0x0028e150), e.ee_addr());
             }
             continue;
         }
         if ((t & 0x10) != 0) {
-            snd_sound_is_playing(h, OVF(0x0028e150), e);
+            snd_sound_is_playing(h, OVF(0x0028e150), e.ee_addr());
             continue;
         }
-        const int32_t pb = lw(e + 0x14);
+        const int32_t pb = e.pitch_bend;
         uint32_t flags = pb != 0 ? 0x11 : 1;
         int32_t pan = 0, pm = 0;
         if ((t & 2) != 0) {
-            pan = sound_pan(e, e + 0x20, view);
+            pan = sound_pan(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos), view);
             flags |= 6;
         }
         if ((todo[i] & 4) != 0) {
             flags |= 8;
             pm = snd_pitch_from_cents(float_to_int(dop[i] * 300.0f));
         }
-        if (under != 0 && (lbu(lwu(e + 8) + 0x19) & 8) == 0) {
+        if (under != 0 && (lbu(e.def + 0x19) & 8) == 0) {
             flags |= 8;
             pm -= 0x5f4;
         }
@@ -320,22 +326,22 @@ int32_t sound_frame() {
         // The menus' and HUD's sounds and the help jingle (0x11), Ratchet's own and Giant Clank's (0x31) stay on the front.
         int place = 0, place_pan = 0;
         if (surround && (t & 2) == 0) {
-            const uint32_t f = lbu(e + 5), mob = lwu(e + 0x18);
+            const uint32_t f = e.flags, mob = e.moby;
             const bool hero = mob != 0 && (mob == lwu(g::PLAYER + 0x2080) || mob == lwu(g::PLAYER + 0x1090) || mob == lwu(g::PLAYER + 0xa88));
             if ((f & 0x11) == 1 && !hero) {
                 place = 1;
-                place_pan = sound_pan(e, e + 0x20, view);
-            } else if (f == 0x15 && lwu(e + 0x1c) != 0) {
+                place_pan = sound_pan(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos), view);
+            } else if (f == 0x15 && e.emitter != 0) {
                 place = 2;
             }
         }
-        if (lbu(e + 4) == 7) {
-            sb(e + 4, 1);
-            const uint32_t def = lwu(e + 8);
+        if (e.state == 7) {
+            e.state = 1;
+            const uint32_t def = e.def;
             if (place != 0) snd989_host_place_next(place, place_pan);
-            snd_play_sound(lwu(def + 0x1c), static_cast<uint32_t>(static_cast<int32_t>(lh(def + 0x1a))), vol[i], pan, pm, pb, OVF(0x0028e108), e);
+            snd_play_sound(lwu(def + 0x1c), static_cast<uint32_t>(static_cast<int32_t>(lh(def + 0x1a))), vol[i], pan, pm, pb, OVF(0x0028e108), e.ee_addr());
         } else {
-            snd_set_sound(h, flags, vol[i], pan, pm, pb, OVF(0x0028e150), e);
+            snd_set_sound(h, flags, vol[i], pan, pm, pb, OVF(0x0028e150), e.ee_addr());
             if (place != 0) snd989_host_place(h, place, place_pan);
         }
     }
@@ -343,7 +349,7 @@ int32_t sound_frame() {
     snd_release();
     snd_flush();
     snd_hold();
-    sw(0x0013e5bc, 0);
+    sv.occlusion_ignore = 0;
     return 0;
 }
 
@@ -354,9 +360,9 @@ int32_t sound_play_indexed(int32_t idx, uint32_t flags, uint32_t moby) {
     if (!(idx < lw(OV(0x0015f574)))) return -1;
     const int32_t s = sound_start(lwu(OV(0x0015f5f4)) + static_cast<uint32_t>(idx) * 0x20, flags, moby, 0, 0x400);
     if (!(s < 0)) {
-        const uint32_t e = static_cast<uint32_t>(s) * 0x70 + 0x0013e550;
-        sh(e + 0x7e, static_cast<uint32_t>(idx));
-        sw(e + 0x88, moby);
+        const SoundSlotView& e = sound_view().slots[s];
+        e.index = static_cast<uint32_t>(idx);
+        e.moby = moby;
     }
     return s;
 }
@@ -370,9 +376,9 @@ int32_t level_sound_play(int32_t idx, uint32_t flags, uint32_t emitter, int32_t 
     if (!(idx < lw(OV(0x0015f5f0)))) return -1;
     const int32_t ch = sound_start(lwu(OV(0x0015f5f4)) + static_cast<uint32_t>(idx) * 0x20, flags, 0, emitter + 0x40, volume);
     if (ch > -1) {
-        const uint32_t e = 0x0013e5c0 + static_cast<uint32_t>(ch) * 0x70;
-        sh(e + 0xe, static_cast<uint32_t>(idx));
-        sw(e + 0x1c, emitter);
+        const SoundSlotView& e = sound_view().slots[ch];
+        e.index = static_cast<uint32_t>(idx);
+        e.emitter = emitter;
     }
     return ch;
 }
@@ -388,8 +394,8 @@ void emitter_rearm(uint32_t prm) {
 // whether the emitter's sound still plays in its slot (params +0x10)
 // orig: (helper) repeated in 0x002ed950 / 0x002edad8
 bool emitter_playing(uint32_t em, uint32_t prm) {
-    const uint32_t e = 0x0013e5c0 + lwu(prm + 0x10) * 0x70;
-    return lwu(e + 0x1c) == em && lbu(e + 4) != 0;
+    const SoundSlotView& e = sound_view().slots[lwu(prm + 0x10)];
+    return e.emitter == em && e.state != 0;
 }
 
 // A sphere sound emitter (params +8: sound +0, interval +4..+8, timer +0xc, slot +0x10): within
@@ -397,10 +403,10 @@ bool emitter_playing(uint32_t em, uint32_t prm) {
 // past) stops it.
 // orig: 0x002ed950
 void emitter_sphere_update(uint32_t em) {
-    const uint32_t prm = lwu(em + 8);
+    const uint32_t prm = lvd::emitter_u32(em + 8);
     if (lw(prm) < 0) return;
-    const float d = vec3_distance(V(OV(0x00166dc0)), V(em + 0x40));
-    const float r = lwc1(em + 0xc);
+    const float d = vec3_distance(V(OV(0x00166dc0)), lvd::emitter_row(em + 0x40));
+    const float r = lvd::emitter_f32(em + 0xc);
     if (d < r) {
         const uint32_t flags = lbu(lwu(OV(0x0015f5f4)) + lwu(prm) * 0x20 + 0x18) != 0 ? 4u : 0u;
         if (emitter_playing(em, prm)) return;
@@ -420,15 +426,15 @@ void emitter_sphere_update(uint32_t em) {
 // camera inside (1 unit of slack) its sound starts at a random point of the box.
 // orig: 0x002edad8
 void emitter_box_update(uint32_t em) {
-    const uint32_t prm = lwu(em + 8);
+    const uint32_t prm = lvd::emitter_u32(em + 8);
     Vec4 d = Vec4{};
-    vec3_sub(d, V(OV(0x00166dc0)), V(em + 0x40));
+    vec3_sub(d, V(OV(0x00166dc0)), lvd::emitter_row(em + 0x40));
     d.w = 0.0f;
-    const float h = lwc1(em + 0xc);
+    const float h = lvd::emitter_f32(em + 0xc);
     const Vec4 ext = Vec4{h, h, h, 0.0f};
     Vec4 a = Vec4{}, b = Vec4{};
-    mat3_transform(a, d, M(em + 0x50));
-    mat3_transform(b, ext, M(em + 0x50));
+    mat3_transform(a, d, lvd::emitter_mat(em + 0x50));
+    mat3_transform(b, ext, lvd::emitter_mat(em + 0x50));
     if (!(abs_f(a.x) <= abs_f(b.x) + 1.0f)) return;
     if (!(abs_f(a.y) <= abs_f(b.y) + 1.0f)) return;
     if (!(abs_f(a.z) <= abs_f(b.z) + 1.0f)) return;
@@ -445,9 +451,9 @@ void emitter_box_update(uint32_t em) {
         p.x = rand_range_f(-1.0f, 1.0f);
         p.y = rand_range_f(-1.0f, 1.0f);
         p.z = rand_range_f(-1.0f, 1.0f);
-        mat3_transform(p, p, M(em + 0x10));
-        vec3_add(p, p, V(em + 0x40));
-        V(0x0013e5c0 + static_cast<uint32_t>(lw(prm + 0x10)) * 0x70 + 0x20) = p;
+        mat3_transform(p, p, lvd::emitter_mat(em + 0x10));
+        vec3_add(p, p, lvd::emitter_row(em + 0x40));
+        sound_view().slots[lw(prm + 0x10)].pos = p;
     }
     emitter_rearm(prm);
 }
@@ -458,7 +464,7 @@ void emitter_box_update(uint32_t em) {
 void sound_emitters_update() {
     for (int32_t i = 0; i < lw(0x0013f2e0); ++i) {
         const uint32_t em = lwu(0x0013f2e4) + static_cast<uint32_t>(i) * 0x90;
-        const uint32_t fn = lwu(em + 4);
+        const uint32_t fn = lvd::emitter_u32(em + 4);
         if (fn == 0) continue;
         if (fn == OVF(0x002ed950)) emitter_sphere_update(em);
         else if (fn == OVF(0x002edad8)) emitter_box_update(em);
@@ -512,12 +518,13 @@ void stream_system_init() {
 // 0x15edf0 (0, 2: 8/10; 3, 4: 7/10; 5: all) and music 0x15edec (1).
 // orig: 0x0028ca88
 void sound_system_init() {
-    for (uint32_t k = 0; k < 4; ++k) V(0x0013e550 + k * 0x10) = Vec4{};
-    sw(0x0013e590, 0);
-    sw(0x0013e594, 0);
-    for (uint32_t e = 0x0013e5c0; e < 0x0013f2e0; e += 0x70) {
-        sw(e, 0);
-        sb(e + 4, 0);
+    const SoundView sv = sound_view();
+    for (uint32_t k = 0; k < 4; ++k) sv.camera_ring[k] = Vec4{};
+    sv.camera_ring_index = 0;
+    sv.bank_busy = 0;
+    for (int32_t i = 0; i < kSoundSlots; ++i) {
+        sv.slots[i].handle = 0;
+        sv.slots[i].state = 0;
     }
     snd_init();
     snd_cmd_0b(lw(0x0015ede8) == 0 ? 1u : 0u);
@@ -527,19 +534,19 @@ void sound_system_init() {
     snd_cmd_4e(2, 0x18, 0x2f);
     snd_cmd_4e(4, 0x18, 0x2f);
     const int32_t sfx = lw(0x0015edf0);
-    sw(0x0013e59c, lwu(0x0015edec));
-    sw(0x0013e598, static_cast<uint32_t>(sfx * 8 / 10));
-    sw(0x0013e5a0, static_cast<uint32_t>(sfx * 8 / 10));
-    sw(0x0013e5a4, static_cast<uint32_t>(sfx * 7 / 10));
-    sw(0x0013e5a8, static_cast<uint32_t>(sfx * 7 / 10));
-    sw(0x0013e5ac, static_cast<uint32_t>(sfx));
+    sv.group_volume[1] = lwu(0x0015edec);
+    sv.group_volume[0] = static_cast<uint32_t>(sfx * 8 / 10);
+    sv.group_volume[2] = static_cast<uint32_t>(sfx * 8 / 10);
+    sv.group_volume[3] = static_cast<uint32_t>(sfx * 7 / 10);
+    sv.group_volume[4] = static_cast<uint32_t>(sfx * 7 / 10);
+    sv.group_volume[5] = static_cast<uint32_t>(sfx);
     stream_system_init();
-    snd_set_master_volume(0, lw(0x0013e598));
-    snd_set_master_volume(1, lw(0x0013e59c));
-    snd_set_master_volume(2, lw(0x0013e5a0));
-    snd_set_master_volume(3, lw(0x0013e5a4));
-    snd_set_master_volume(4, lw(0x0013e5a8));
-    snd_set_master_volume(5, lw(0x0013e5ac));
+    snd_set_master_volume(0, sv.group_volume[0]);
+    snd_set_master_volume(1, sv.group_volume[1]);
+    snd_set_master_volume(2, sv.group_volume[2]);
+    snd_set_master_volume(3, sv.group_volume[3]);
+    snd_set_master_volume(4, sv.group_volume[4]);
+    snd_set_master_volume(5, sv.group_volume[5]);
 }
 
 // Every sound stopped (the level restarts): the batch sent, 989snd's sounds stopped and waited
@@ -551,11 +558,12 @@ void sound_stop_all() {
     snd_cmd_18();
     while (snd_flush() != 0) {
     }
-    for (uint32_t k = 0; k < 4; ++k) V(0x0013e550 + k * 0x10) = Vec4{};
-    sw(0x0013e590, 0);
-    for (uint32_t e = 0x0013e5c0; e < 0x0013f2e0; e += 0x70) {
-        sw(e, 0);
-        sb(e + 4, 0);
+    const SoundView sv = sound_view();
+    for (uint32_t k = 0; k < 4; ++k) sv.camera_ring[k] = Vec4{};
+    sv.camera_ring_index = 0;
+    for (int32_t i = 0; i < kSoundSlots; ++i) {
+        sv.slots[i].handle = 0;
+        sv.slots[i].state = 0;
     }
 }
 

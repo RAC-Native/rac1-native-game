@@ -17,6 +17,7 @@
 #include <game/ovl/variants.h>
 #include <game/ovl/variants_l15.h>
 #include <game/ovl/variants_l17.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -32,8 +33,8 @@ uint32_t first_moby() { return lwu(OV(0x0015ffd8)); }
 int32_t flag_index(uint32_t m) { return static_cast<int16_t>(lhu(m + 0xb2)); }
 // a sound channel (0x13e550, 0x70 bytes each) playing on `m`
 bool playing_on(uint32_t ch, uint32_t m) {
-    const uint32_t c = 0x0013e550 + static_cast<uint32_t>(static_cast<int32_t>(ch) * 0x70);
-    return lwu(c + 0x88) == m && lbu(c + 0x74) != 0;
+    const SoundSlotView& c = sound_view().slots[static_cast<int32_t>(ch)];
+    return c.moby == m && c.state != 0;
 }
 // a quarter / a half of a frame count as the original rounds it (toward zero), through a float
 int32_t quarter(int32_t n) { return float_to_int(static_cast<float>((n < 0 ? n + 3 : n) >> 2)); }

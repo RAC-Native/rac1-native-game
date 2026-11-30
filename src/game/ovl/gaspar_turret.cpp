@@ -18,6 +18,7 @@
 #include <game/ovl/shared_small.h>
 #include <game/ovl/shared_spawns.h>
 #include <game/ovl/variants_l9.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -163,7 +164,7 @@ void gas_class1201_update_l9(uint32_t m) {
             sh(pv + 0x42, 0);
             sw(pv + 0x48, 0);
             sw(pv + 0x4c, 0);
-            sw(0x0013e5bc, m);
+            sound_view().occlusion_ignore = m;
             return;
         case 4: {
             if (!(vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 4.0f) && lwu(0x0013f64c) != m) {  // nobody near: back up, light out
@@ -208,7 +209,7 @@ void gas_class1201_update_l9(uint32_t m) {
             return;
         }
         case 5: {
-            sw(0x0013e5bc, m);
+            sound_view().occlusion_ignore = m;
             rise(m, pv);
             // the stick (its y inverted with the look option)
             const float sx = lwc1(0x00141070), sy = lw(0x0015eddc) != 0 ? -lwc1(0x00141074) : lwc1(0x00141074);

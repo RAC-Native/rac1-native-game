@@ -19,6 +19,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -2251,8 +2252,8 @@ void wrench_sound_stop() {
     constexpr uint32_t P = 0x0013f350;
     const int32_t ch = lw(P + 0x221c);
     if (ch != -1) {
-        const uint32_t c = 0x0013e550 + static_cast<uint32_t>(ch) * 0x70;
-        if (lwu(c + 0x88) == lwu(P + 0x2080) && lbu(c + 0x74) != 0) sub_0028d918(ch);
+        const SoundSlotView& c = sound_view().slots[ch];
+        if (c.moby == lwu(P + 0x2080) && c.state != 0) sub_0028d918(ch);
     }
     sw(P + 0x221c, 0xffffffffu);
 }

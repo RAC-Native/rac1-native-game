@@ -5,6 +5,7 @@
 #include <game/ovl/ovl_common.h>
 
 #include <game/ovl/ovl_reloc.h>
+#include <game/sound/sound_slots.h>
 namespace rac1 {
 
 // orig: 0x002321a8
@@ -811,10 +812,10 @@ void hero_anim_advance() {
     }
     const uint32_t slot = lbu(m + 0x7d);
     if (slot != 0xff) {
-        const uint32_t e = 0x0013e550 + slot * 0x70;
-        if (static_cast<uint32_t>(lw(e + 0x88)) != m) {
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (static_cast<uint32_t>(e.moby.as<int32_t>()) != m) {
             sb(m + 0x7d, 0xff);
-        } else if (lh(e + 0x7e) != static_cast<int32_t>(lbu(m + 0x7c))) {
+        } else if (e.index != static_cast<int32_t>(lbu(m + 0x7c))) {
             sub_0028d918(static_cast<int32_t>(slot));
             sb(m + 0x7d, 0xff);
         }

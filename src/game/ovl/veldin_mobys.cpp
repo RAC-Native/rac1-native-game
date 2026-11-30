@@ -14,6 +14,7 @@
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/bootstrap.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -209,7 +210,7 @@ int32_t hud_message_release(int32_t who) {
 // *(0x15ee88) / *(0x15ee78) (a debug trap past 4 MB of VRAM).
 // orig: 0x002995d0
 void movie_start(uint32_t sector, uint32_t size, uint32_t arg) {
-    sb(0x0013e5bb, lbu(0x0013e5bb) | 8u);
+    sound_view().reverb_changes = sound_view().reverb_changes | 8u;
     FlushCache(0);
     sound_stop_all();
     music_stop_all();

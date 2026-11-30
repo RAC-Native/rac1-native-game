@@ -42,6 +42,13 @@ using Shape = LdShape;        // a 0x80-byte record of the three lists (boxes, s
 using Volume = LdVolume;      // a 0x90-byte volume record
 using Rail = LdRail;          // a grind rail and its spine
 
+// A sound emitter record of the loaded level (0x90 bytes) as its load leaves it, little-endian words: +0 its id (a half),
+// +2 its handler's index, +4 its update function, +8 its parameters' EE address (pvar state: stays EE memory), +0xc its size,
+// +0x10 its matrix (three rows; +0x40 its position, the fourth), +0x50 the matrix's inverse
+struct Emitter {
+    uint32_t word[0x24];
+};
+
 // A level camera: its placement (the file's) and its pvar block (an EE address: the laid-out table's +0x1c)
 struct Camera {
     LdCamera placement;
@@ -132,6 +139,10 @@ struct LevelRegistry {
     uint32_t rail_data_size = 0;
     CamVolumeGrid cam_volumes;
     ZoneGrid zones;  // the base's only
+    // The base's sound emitter records (the count 0x13f2e0 and the pointer 0x13f2e4 the load wrote: copied from EE at the build,
+    // once the load has set each record's handler and relocated its parameters' word; the open engine's registries hold none)
+    std::vector<Emitter> emitters;
+    std::vector<uint32_t> emitter_ee;
     // Each record's EE address (index for index with its container; 0: none), taken from the tables at the build (the base's
     // from the engine's, an open-engine registry's from its block): a path's is its table entry, a rail spine's its rail's
     // +0x10 word. A record never moves while its registry lives (the load and lay_out place it once; a repointed table names
@@ -180,7 +191,7 @@ void registry_path_set(uint32_t mem, const float (*pts)[3], int n);
 // One sorted table of every live record's EE bytes [ee, ee + size) over the base, the open-engine registries and their added
 // paths; rebuilt at the next lookup after a registry is built or dropped or a path added or given back (O(n log n), n the
 // records); a lookup is a binary search (O(log n)).
-enum class RecordKind : uint8_t { NONE, PATH, SPINE, VOLUME, SHAPE, CAMERA, RAIL, ADDED_PATH };
+enum class RecordKind : uint8_t { NONE, PATH, SPINE, VOLUME, SHAPE, CAMERA, RAIL, ADDED_PATH, EMITTER };
 struct RecordRef {
     RecordKind kind = RecordKind::NONE;
     int key = KEY_BASE;   // its registry (KEY_BASE the base's, else leveldata.cpp's key)

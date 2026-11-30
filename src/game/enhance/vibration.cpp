@@ -9,12 +9,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
 namespace {
 constexpr uint32_t HERO = 0x0013f350;   // the player block (g::PLAYER)
-constexpr uint32_t SLOTS = 0x0013e5c0;  // the sound slots (30, 0x70 each: +4 state, +8 sound, +0x18 moby, +0x20 position)
 constexpr int kSlots = 30;
 constexpr float kFrameMs = 1000.0f / 60.0f;  // a gameplay frame (the game's 60)
 
@@ -184,11 +184,11 @@ void shot_pulse(Weight w) {
 // orig: (none) — enhancement: the sound slots read: which are playing, since when, how fast their moby moves
 void slots_read(bool valid) {
     for (int i = 0; i < kSlots; ++i) {
-        const uint32_t e = SLOTS + static_cast<uint32_t>(i) * 0x70;
+        const SoundSlotView& e = sound_view().slots[i];
         SlotSeen& s = g_vibe.slots[i];
-        const uint32_t st = lbu(e + 4), sound = lwu(e + 8), moby = lwu(e + 0x18);
+        const uint32_t st = e.state, sound = e.def, moby = e.moby;
         const bool active = st != 0 && st != 4 && st != 6 && sound != 0;  // (7 to start, 1 started, 2 playing; 4 / 6 stopping)
-        const Vec pos = vec_at(e + 0x20);
+        const Vec pos = Vec{e.pos.x, e.pos.y, e.pos.z};
         const bool same = valid && s.active && active && s.sound == sound && s.moby == moby;
         s.speed = same ? dist(pos, s.pos) : 0.0f;
         s.age = same ? s.age + 1 : 0;

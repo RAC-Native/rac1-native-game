@@ -15,6 +15,7 @@
 #include <game/ovl/variants_l14.h>
 
 #include <cstdint>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -117,8 +118,8 @@ void class386_shock(uint32_t m) {
 void class386_sound_stop(uint32_t m, uint32_t pv) {
     const int32_t ch = lw(pv + 0x204);
     if (ch < 0) return;
-    const uint32_t slot = 0x0013e550u + static_cast<uint32_t>(ch * 0x70);
-    if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) sub_0028d918(ch);
+    const SoundSlotView& slot = sound_view().slots[ch];
+    if (slot.moby == m && slot.state != 0) sub_0028d918(ch);
     sw(pv + 0x204, 0xffffffffu);
 }
 

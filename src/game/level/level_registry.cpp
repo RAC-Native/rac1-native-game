@@ -3,6 +3,7 @@
 
 #include <game/enhance/leveldata.h>
 #include <game/enhance/sections.h>
+#include <game/bridge/guard.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <runtime/kernel/ee_memory.h>
@@ -300,6 +301,24 @@ void carry(int from, int to) {
     }
 }
 
+// the sound emitter records the count 0x13f2e0 and the pointer 0x13f2e4 name, copied from EE (a BridgeScope: the census counts
+// the copy apart from the game's readers)
+void take_emitters(LevelRegistry& r) {
+    const BridgeScope bridge;
+    r.emitters.clear();
+    r.emitter_ee.clear();
+    const int32_t n = lw(0x0013f2e0);
+    const uint32_t p = lwu(0x0013f2e4);
+    if (n <= 0 || n > 0x1000 || p == 0 || !ee_is_valid_addr(p, static_cast<uint32_t>(n) * 0x90)) return;
+    r.emitters.resize(static_cast<size_t>(n));
+    r.emitter_ee.resize(static_cast<size_t>(n));
+    for (int32_t i = 0; i < n; ++i) {
+        const uint32_t a = p + static_cast<uint32_t>(i) * 0x90;
+        r.emitter_ee[static_cast<size_t>(i)] = a;
+        std::memcpy(r.emitters[static_cast<size_t>(i)].word, ee_ram_ptr(a), 0x90);
+    }
+}
+
 void index_add(std::vector<Entry>& out, const LevelRegistry& r) {
     const auto put = [&](uint32_t ee, uint32_t size, RecordKind k, uint32_t list, size_t i) {
         if (ee != 0 && size != 0) out.push_back(Entry{ee, ee + size, static_cast<int16_t>(r.key), k, static_cast<uint8_t>(list), static_cast<int32_t>(i)});
@@ -311,6 +330,7 @@ void index_add(std::vector<Entry>& out, const LevelRegistry& r) {
     for (size_t i = 0; i < r.cameras.size() && i < r.camera_ee.size(); ++i) put(r.camera_ee[i], 0x20, RecordKind::CAMERA, 0, i);
     for (size_t i = 0; i < r.rails.size() && i < r.rail_ee.size(); ++i) put(r.rail_ee[i], 0x20, RecordKind::RAIL, 0, i);
     for (size_t i = 0; i < r.rails.size() && i < r.spine_ee.size(); ++i) put(r.spine_ee[i], path_bytes(r.rails[i].spine), RecordKind::SPINE, 0, i);
+    for (size_t i = 0; i < r.emitters.size() && i < r.emitter_ee.size(); ++i) put(r.emitter_ee[i], 0x90, RecordKind::EMITTER, 0, i);
     for (const LevelRegistry::AddedPath& a : r.added) {
         if (a.ee != 0) out.push_back(Entry{a.ee, a.ee + path_bytes(a.path), static_cast<int16_t>(r.key), RecordKind::ADDED_PATH, 0, a.slot});
     }
@@ -727,6 +747,7 @@ size_t LevelRegistry::host_bytes() const {
     n += rails.capacity() * sizeof(Rail);
     for (const Rail& r : rails) n += path(r.spine);
     n += cam_volumes.bytes.capacity() + zones.bytes.capacity();
+    n += emitters.capacity() * sizeof(Emitter) + emitter_ee.capacity() * sizeof(uint32_t);
     return n;
 }
 
@@ -878,6 +899,7 @@ void registry_level_loaded(uint32_t gameplay) {
     copy_zone_grid(lwu(OV(0x0015f600)), r->zones);
     take_addresses(*r, engine_view());
     take_words(*r, engine_view(), true);
+    take_emitters(*r);
     r->added = std::move(added);
     g_base = std::move(r);
     g_base_ovl = ovl_reloc_level();
@@ -931,6 +953,7 @@ const char* record_kind_name(RecordKind k, int list) {
     case RecordKind::CAMERA: return "camera";
     case RecordKind::RAIL: return "rail";
     case RecordKind::ADDED_PATH: return "added path";
+    case RecordKind::EMITTER: return "sound emitter";
     default: return "none";
     }
 }
@@ -997,6 +1020,7 @@ void* record_slot(const RecordRef& r) {
         if (o == 0x14) return &rl.loop;
         return nullptr;  // (+0x18 / +0x1c: not held)
     }
+    case RecordKind::EMITTER: return i < g->emitters.size() && o < 0x90 ? &g->emitters[i].word[o / 4] : nullptr;
     default: return nullptr;
     }
 }
@@ -1276,6 +1300,10 @@ void pull_view(LevelRegistry& r, const View& v, bool rails) {
 
 // orig: (host) see level_registry.h
 void registry_pull_from_ee() {
+    if (g_base != nullptr) {
+        take_emitters(*g_base);
+        index_dirty();
+    }
     int taken = -1;
     if (g_ld_world) {
         const int w = sections_world();

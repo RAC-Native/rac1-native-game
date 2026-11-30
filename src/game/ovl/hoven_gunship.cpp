@@ -14,6 +14,7 @@
 #include <game/ovl/shared_class1371.h>
 #include <game/ovl/variants_l12.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -28,8 +29,8 @@ struct Frame {
 
 void stop_owned_sound(uint32_t m, int32_t ch) {
     if (ch == -1) return;
-    const uint32_t slot = 0x0013e550u + static_cast<uint32_t>(ch * 0x70);
-    if (lwu(slot + 0x88) == m && lbu(slot + 0x74) != 0) sub_0028d918(ch);
+    const SoundSlotView& slot = sound_view().slots[ch];
+    if (slot.moby == m && slot.state != 0) sub_0028d918(ch);
 }
 }  // namespace
 

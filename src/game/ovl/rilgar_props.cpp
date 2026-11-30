@@ -16,6 +16,7 @@
 #include <game/ovl/variants_l5.h>
 #include <game/ovl/veldin_mobys.h>
 #include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -102,7 +103,6 @@ void ril_class812_update_l5(uint32_t m) {
 void ril_class838_update_l5(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t state = lbu(m + 0x20);
-    constexpr uint32_t kSlots = 0x0013e550;  // (the sound slots, 0x70 bytes each: +0x88 the moby, +0x90 the position)
     switch (state) {
     case 0:  // (0x0030dcd4) set up: hidden, the shared slot none
         sb(m + 0x20, 1);
@@ -122,7 +122,7 @@ void ril_class838_update_l5(uint32_t m) {
             bool start = slot < 0;
             bool take = false;
             if (!start) {
-                const uint32_t o = lwu(kSlots + static_cast<uint32_t>(slot) * 0x70 + 0x88);
+                const uint32_t o = sound_view().slots[slot].moby;
                 if (o == 0 || lh(o + 0xa6) != 0x346) start = true;
                 else if (o != m) {
                     if (lbu(o + 0x20) != state) take = true;
@@ -132,8 +132,8 @@ void ril_class838_update_l5(uint32_t m) {
             if (start) {
                 sw(lwu(pv + 4), static_cast<uint32_t>(moby_sound_start(0, 4, m)));
             } else if (take) {
-                sw(kSlots + static_cast<uint32_t>(lw(lwu(pv + 4))) * 0x70 + 0x88, m);
-                lq_sq(kSlots + 0x90 + static_cast<uint32_t>(lw(lwu(pv + 4))) * 0x70, m + 0x10);
+                sound_view().slots[lw(lwu(pv + 4))].moby = m;
+                sound_view().slots[lw(lwu(pv + 4))].pos.copy_from_ee(m + 0x10);
             }
         }
         const int32_t sw_moby = lw(pv);
@@ -689,8 +689,8 @@ void ril_class877_update_l5(uint32_t m) {
     auto stop_sound = [pv, m] {
         const int32_t slot = lw(pv + 0x74);
         if (slot == -1) return;
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(slot * 0x70);
-        if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+        const SoundSlotView& e = sound_view().slots[slot];
+        if (e.moby == m && e.state != 0) sub_0028d918(slot);
     };
     switch (state) {  // (the table 0x2189a0)
     case 0:  // (0x00315748)

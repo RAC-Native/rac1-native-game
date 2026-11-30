@@ -28,6 +28,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -671,14 +672,13 @@ void session_rt_test_frame(uint64_t frame) {
         // (the Load page's end, save_menus.cpp's load_slots_update: the volumes from the save's settings, the level left)
         const int32_t fx = lw(0x0015edf0);
         sw(S + 0xf4, 1);
-        constexpr uint32_t T = 0x0013e550;
-        sw(T + 0x4c, lwu(0x0015edec));
+        sound_view().group_volume[1] = lwu(0x0015edec);
         const int32_t fx8 = fx * 8 / 10, fx7 = (fx * 8 - fx) / 10;
-        sw(T + 0x48, static_cast<uint32_t>(fx8));
-        sw(T + 0x50, static_cast<uint32_t>(fx8));
-        sw(T + 0x54, static_cast<uint32_t>(fx7));
-        sw(T + 0x5c, static_cast<uint32_t>(fx));
-        sw(T + 0x58, static_cast<uint32_t>(fx7));
+        sound_view().group_volume[0] = static_cast<uint32_t>(fx8);
+        sound_view().group_volume[2] = static_cast<uint32_t>(fx8);
+        sound_view().group_volume[3] = static_cast<uint32_t>(fx7);
+        sound_view().group_volume[5] = static_cast<uint32_t>(fx);
+        sound_view().group_volume[4] = static_cast<uint32_t>(fx7);
         level_exit_to(lw(LEVEL));
         sh(0x0013e05a, 0);
         std::printf("[session] load test: loaded, the level left for level %d\n", lw(LEVEL));

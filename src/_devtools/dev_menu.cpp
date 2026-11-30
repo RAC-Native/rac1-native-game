@@ -10,6 +10,7 @@
 #include "dev_profiler.h"
 
 #include <game/collision/collision_state.h>
+#include <game/sound/sound_state.h>
 #include <game/level/level_registry.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/debug_hooks.h>
@@ -35,6 +36,7 @@
 #include <game/render/render_view.h>
 #include <game/render/shader_manager.h>
 #include <game/render/texture_mods.h>
+#include <game/sound/sound_slots.h>
 #include <runtime/iop/snd989_iop.h>
 #include <runtime/ipu/movie_hw.h>
 #include <runtime/ee/ee_thread.h>
@@ -395,12 +397,13 @@ int ammo_max(int id) {
 // the group volumes from the options' sound / music (as the game's sound start does, 0x28ca88)
 void apply_volumes() {
     const int32_t sfx = r32(SFX_VOL);
-    w32(0x0013e59c, r32(MUSIC_VOL));
-    w32(0x0013e598, sfx * 8 / 10);
-    w32(0x0013e5a0, sfx * 8 / 10);
-    w32(0x0013e5a4, sfx * 7 / 10);
-    w32(0x0013e5a8, sfx * 7 / 10);
-    w32(0x0013e5ac, sfx);
+    const SoundView sv = sound_view();
+    sv.group_volume[1] = static_cast<uint32_t>(r32(MUSIC_VOL));
+    sv.group_volume[0] = static_cast<uint32_t>(sfx * 8 / 10);
+    sv.group_volume[2] = static_cast<uint32_t>(sfx * 8 / 10);
+    sv.group_volume[3] = static_cast<uint32_t>(sfx * 7 / 10);
+    sv.group_volume[4] = static_cast<uint32_t>(sfx * 7 / 10);
+    sv.group_volume[5] = static_cast<uint32_t>(sfx);
 }
 
 // (the window, view mode, field of view, v-sync and frame cap moved to Options > Graphics,
@@ -889,15 +892,15 @@ void tab_audio() {
         ImGui::TableSetupColumn("Handle");
         ImGui::TableHeadersRow();
         for (uint32_t i = 0; i < 30; ++i) {
-            const uint32_t e = 0x0013e5c0 + i * 0x70;
-            const uint8_t st = ee_read<uint8_t>(e + 4);
+            const SoundSlotView& e = sound_view().slots[i];
+            const uint8_t st = e.state;
             if (st == 0) continue;
-            const uint32_t def = ee_read<uint32_t>(e + 8);
+            const uint32_t def = e.def;
             ImGui::TableNextRow();
             ImGui::TableNextColumn(); ImGui::Text("%u", i);
             ImGui::TableNextColumn(); ImGui::Text("%u", st);
             ImGui::TableNextColumn(); ImGui::Text("%d", def != 0 ? ee_read<int16_t>(def + 0x1a) : -1);
-            ImGui::TableNextColumn(); ImGui::Text("%08x", ee_read<uint32_t>(e));
+            ImGui::TableNextColumn(); ImGui::Text("%08x", static_cast<uint32_t>(e.handle));
         }
         ImGui::EndTable();
     }
@@ -2559,6 +2562,7 @@ static void snap_pending_apply() {
         constexpr size_t RAM = 64u * 1024u * 1024u;
         if (g_snap_pending == 1) {
             coll_state_ee_sync();  // (the collision's hit and hit list written to their EE words first: the snapshot carries them)
+            sound_state_flush();   // (the sound block's host copy too: sound_state.h)
             g_snap_ram.assign(ee_get_ram_base(), ee_get_ram_base() + RAM);
             g_snap_spr.assign(ee_get_scratchpad_base(), ee_get_scratchpad_base() + SPR_SIZE);
             g_snap_level = r32(0x0015ed84);
@@ -2566,6 +2570,7 @@ static void snap_pending_apply() {
             std::memcpy(ee_get_ram_base(), g_snap_ram.data(), RAM);
             std::memcpy(ee_get_scratchpad_base(), g_snap_spr.data(), SPR_SIZE);
             coll_state_import();  // (the collision's hit and hit list: their native state taken from the snapshot's words)
+            sound_state_import();  // (the sound block's host copy taken from the snapshot's bytes)
             // (the level registry's native records: taken again from the snapshot's tables and records, as the oracle's import
             // does; the collision scene's and the grids' kept copies are keyed on their EE bytes' hash, unchanged within a level)
             lvd::registry_pull_from_ee();

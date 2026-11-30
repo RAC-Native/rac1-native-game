@@ -12,19 +12,19 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/visibomb.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
 namespace {
 constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t PAD = 0x0013c940u;
-constexpr uint32_t SND_CHANNELS = 0x0013e550u;
 
 void stop_ball_sound(uint32_t m, uint32_t slot_addr) {
     const int32_t slot = lw(slot_addr);
     if (slot != -1) {
-        const uint32_t ch = SND_CHANNELS + static_cast<uint32_t>(slot) * 0x70u;
-        if (lwu(ch + 0x88) == m && lbu(ch + 0x74) != 0) {
+        const SoundSlotView& ch = sound_view().slots[slot];
+        if (ch.moby == m && ch.state != 0) {
             sub_0028d918(slot);
         }
     }

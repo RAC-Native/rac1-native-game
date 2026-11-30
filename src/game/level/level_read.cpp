@@ -48,19 +48,21 @@ const char* const kNames[N_ACC] = {
     "volume_u32", "volume_s32", "volume_f32", "volume_u16", "volume_s16", "volume_row", "volume_copy_row", "volume_centre", "volume_mat", "volume_radius",
     "camera_u32", "camera_s32", "camera_f32", "camera_u16", "camera_s16", "camera_row", "camera_copy_row", "camera_pos", "camera_type", "camera_rot", "camera_data_of",
     "rail_u32", "rail_s32", "rail_f32", "rail_u16", "rail_s16", "rail_row", "rail_copy_row", "rail_centre", "rail_reach", "rail_spine", "rail_loop",
+    "emitter_u32", "emitter_s32", "emitter_f32", "emitter_u16", "emitter_s16", "emitter_row", "emitter_copy_row", "emitter_mat",
     "path", "path_count", "path_data", "volume", "volume_count", "box", "box_list", "box_count",
     "camera", "camera_count", "rail", "rail_count", "of_level_path", "of_level_box_list",
 };
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == N_ACC);
 
-enum class Family : uint8_t { PATH, SHAPE, VOLUME, CAMERA, RAIL, TABLE };
+enum class Family : uint8_t { PATH, SHAPE, VOLUME, CAMERA, RAIL, EMITTER, TABLE };
 Family family_of(ReadAcc acc) {
     const auto a = static_cast<uint8_t>(acc);
     if (a < static_cast<uint8_t>(ReadAcc::SHAPE_U32)) return Family::PATH;
     if (a < static_cast<uint8_t>(ReadAcc::VOLUME_U32)) return Family::SHAPE;
     if (a < static_cast<uint8_t>(ReadAcc::CAMERA_U32)) return Family::VOLUME;
     if (a < static_cast<uint8_t>(ReadAcc::RAIL_U32)) return Family::CAMERA;
-    if (a < static_cast<uint8_t>(ReadAcc::TABLE_PATH)) return Family::RAIL;
+    if (a < static_cast<uint8_t>(ReadAcc::EMITTER_U32)) return Family::RAIL;
+    if (a < static_cast<uint8_t>(ReadAcc::TABLE_PATH)) return Family::EMITTER;
     return Family::TABLE;
 }
 // a record of this kind serves this accessor (a shape accessor also reads a volume's first 0x80 bytes: the same layout)
@@ -71,6 +73,7 @@ bool kind_serves(RecordKind k, Family f) {
     case Family::VOLUME: return k == RecordKind::VOLUME;
     case Family::CAMERA: return k == RecordKind::CAMERA;
     case Family::RAIL: return k == RecordKind::RAIL;
+    case Family::EMITTER: return k == RecordKind::EMITTER;
     default: return false;  // (a table's word: no record's)
     }
 }
@@ -126,6 +129,17 @@ bool word_of(const RecordRef& r, uint32_t w, Family f, Counter& c, uint32_t& out
 }  // namespace
 
 ReadMode g_ld_read = mode_from_env();
+
+// orig: (host) see level_read.h
+bool emitter_row_held(uint32_t a, Vec4& out) {
+    const uint32_t w = a & ~15u;
+    const RecordRef r = record_at(w);
+    if (r.kind != RecordKind::EMITTER || w + 16 > r.ee + r.size) return false;
+    uint32_t v[4];
+    read_native_words(w, v, 4, ReadAcc::EMITTER_ROW);
+    out = read_detail::row_of(v);
+    return true;
+}
 bool g_ld_read_check = check_from_env();
 
 void set_read_mode(ReadMode m) {

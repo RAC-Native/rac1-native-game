@@ -10,6 +10,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l18.h>
 #include <game/ovl/veldin_finale_mobys.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -20,8 +21,8 @@ constexpr int32_t SWITCH_CLASS = 0x267;  // (615)
 void stop_hum(uint32_t m, uint32_t slot) {
     const int32_t ch = lw(slot);
     if (ch != -1) {
-        const uint32_t c = 0x0013e550 + static_cast<uint32_t>(ch * 0x70);
-        if (lwu(c + 0x88) == m && lbu(c + 0x74) != 0) sub_0028d918(ch);
+        const SoundSlotView& c = sound_view().slots[ch];
+        if (c.moby == m && c.state != 0) sub_0028d918(ch);
     }
     sw(slot, 0xffffffffu);
 }

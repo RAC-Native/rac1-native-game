@@ -9,6 +9,7 @@
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -18,9 +19,9 @@ namespace rac1 {
 // orig: (helper) repeated in 0x002b9eb0, 0x002f4710, 0x002fb8a8, ...
 void moby_sound_release_l1(uint32_t m, int32_t slot) {
     if (slot == -1) return;
-    const uint32_t c = 0x0013e550 + static_cast<uint32_t>(slot) * 0x70;
-    if (lwu(c + 0x88) != m) return;
-    if (lbu(c + 0x74) == 0) return;
+    const SoundSlotView& c = sound_view().slots[slot];
+    if (c.moby != m) return;
+    if (c.state == 0) return;
     sub_0028d918(slot);
 }
 

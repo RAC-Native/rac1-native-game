@@ -17,12 +17,12 @@
 #include <game/ovl/variants_l8.h>
 #include <game/ovl/veldin_mobys.h>
 #include <game/ovl/weapons.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
 namespace {
 constexpr uint32_t HERO_POS = 0x0013f3d0;
-constexpr uint32_t SOUND_SLOTS = 0x0013e550;
 constexpr uint32_t HELP_RECS = 0x00141968;
 
 float dt() { return lwc1(0x0015ed6c); }
@@ -250,26 +250,26 @@ void bat_class468_update_l8(uint32_t m) {
                     sound_slot_volume_set(s, 1);
                 } else {
                     const int32_t s = lw(pv + 0x20);
-                    const uint32_t slot = SOUND_SLOTS + static_cast<uint32_t>(s * 0x70);
-                    if (lw(slot + 0x80) < 1024) {
+                    const SoundSlotView& slot = sound_view().slots[s];
+                    if (slot.volume < 1024) {
                         const int32_t step = ee_div(0x400, frame_scale_i(0x3c));
                         const int32_t s2 = lw(pv + 0x20);
-                        const uint32_t slot2 = SOUND_SLOTS + static_cast<uint32_t>(s2 * 0x70);
-                        sound_slot_volume_set(s2, lwu(slot2 + 0x80) + static_cast<uint32_t>(step));
+                        const SoundSlotView& slot2 = sound_view().slots[s2];
+                        sound_slot_volume_set(s2, slot2.volume.as<uint32_t>() + static_cast<uint32_t>(step));
                     }
                 }
             }
         } else if (lh(m + 0xa6) == 0x1d4 && sub_0028d8c0(m, lw(pv + 0x20)) != 0) {
             const int32_t s = lw(pv + 0x20);
-            const uint32_t slot = SOUND_SLOTS + static_cast<uint32_t>(s * 0x70);
-            if (lw(slot + 0x80) < 256) {
+            const SoundSlotView& slot = sound_view().slots[s];
+            if (slot.volume < 256) {
                 sub_0028d918(s);
                 sw(pv + 0x20, 0xffffffffu);
             } else {
                 const int32_t step = ee_div(0x400, frame_scale_i(0x3c));
                 const int32_t s2 = lw(pv + 0x20);
-                const uint32_t slot2 = SOUND_SLOTS + static_cast<uint32_t>(s2 * 0x70);
-                sound_slot_volume_set(s2, lwu(slot2 + 0x80) - static_cast<uint32_t>(step));
+                const SoundSlotView& slot2 = sound_view().slots[s2];
+                sound_slot_volume_set(s2, slot2.volume.as<uint32_t>() - static_cast<uint32_t>(step));
             }
         }
         euler_to_mat4_vu(M(mat), V(m + 0x40));
