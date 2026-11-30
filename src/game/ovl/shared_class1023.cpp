@@ -69,7 +69,7 @@ void patrol_bounce(uint32_t pv, uint32_t path, int32_t at, bool clear_reached) {
     const int32_t dir = lh(pv + 0x20c);
     const int32_t next = at + dir;
     sw(pv + 0x1f4, static_cast<uint32_t>(next));
-    if (next < lw(path) && next >= 0) return;
+    if (next < lvd::path_n(path) && next >= 0) return;
     const uint32_t back = 0u - static_cast<uint32_t>(dir);
     if (clear_reached) sw(pv + 0xe0, 0);
     sh(pv + 0x20c, back);

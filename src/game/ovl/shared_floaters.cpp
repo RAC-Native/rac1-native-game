@@ -63,7 +63,7 @@ int32_t floater_ride(uint32_t m, uint32_t along, uint32_t path) {
     const float rate = lwc1(pv + along + 0x18);
     seek_1d(pv + along, pv + along + 4, 1.0f, rate, rate, lwc1(pv + along + 0x14));
     const uint32_t p = lwu(pv + path);
-    path_point(fpu_mul(lwc1(pv + along), static_cast<float>(lw(p) - 1)), p, 0, pv + 0x60, pv + 0x70, 0);
+    path_point(fpu_mul(lwc1(pv + along), static_cast<float>(lvd::path_n(p) - 1)), p, 0, pv + 0x60, pv + 0x70, 0);
     return 1.0f <= lwc1(pv + along) ? 1 : 0;
 }
 
