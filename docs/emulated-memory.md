@@ -24,10 +24,11 @@ The comparison modes `RAC1_LD_READ=ee`, `RAC1_LD_GRIDS=ee` and `RAC1_CACHE_TABLE
 give the same behaviour and the same RAM hash.
 
 The level data's claim (no game code reads the records' EE words but the level's load, the registry's build, the writers and
-the sections' swap) is checked in two ways: the guard's census on the tours, and a static sweep of `src/game` and `src/host`
-for every use of a record's EE address outside the read API and the writers. The sweep follows an address by name within a
-file and into the functions it is handed to; it cannot follow one through a moby variable set in another file, a table of
-function pointers, the generated code or a plugin.
+the sections' swap) is checked in two ways: the guard's census on the tours and on the PAL play test's scenarios, and a
+static sweep of `src/game` and `src/host` for every use of a record's EE address outside the read API and the writers. The
+sweep follows an address by name within a file and into the functions it is handed to; it cannot follow one through a moby
+variable, a table of function pointers, the generated code or a plugin. A reader it cannot follow shows only in the census
+of a run that reaches it, so one that no tour and no play scenario reaches can still be there.
 
 ## Still in emulated memory, and the stage that moves it
 
