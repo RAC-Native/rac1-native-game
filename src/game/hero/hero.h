@@ -465,7 +465,8 @@ struct Hero {
     uint8_t byte_12e8;           // +0x12e8 role unknown
     uint8_t pad_12e9[0x1];
     uint8_t byte_12ea;           // +0x12ea role unknown
-    uint8_t pad_12eb[0x2];
+    uint8_t quicksand;           // +0x12eb the surface under him is quicksand (kind 0xb)
+    uint8_t byte_12ec;           // +0x12ec role unknown
     uint8_t byte_12ed;           // +0x12ed role unknown
     uint8_t byte_12ee;           // +0x12ee role unknown
     uint8_t pad_12ef[0x301];
@@ -526,7 +527,8 @@ struct Hero {
     uint8_t byte_20ad;           // +0x20ad role unknown
     uint8_t pad_20ae[0x1];
     uint8_t byte_20af;           // +0x20af role unknown
-    uint8_t pad_20b0[0x2];
+    uint8_t pad_20b0[0x1];
+    uint8_t respawn;             // +0x20b1 the respawn flag (set when he is lost or leaves the map)
     uint8_t byte_20b2;           // +0x20b2 role unknown
     uint8_t move_mode;           // +0x20b3 his move mode
     uint8_t pad_20b4[0x4];
@@ -933,6 +935,8 @@ static_assert(offsetof(Hero, byte_12e5) == 0x12e5);
 static_assert(offsetof(Hero, byte_12e7) == 0x12e7);
 static_assert(offsetof(Hero, byte_12e8) == 0x12e8);
 static_assert(offsetof(Hero, byte_12ea) == 0x12ea);
+static_assert(offsetof(Hero, quicksand) == 0x12eb);
+static_assert(offsetof(Hero, byte_12ec) == 0x12ec);
 static_assert(offsetof(Hero, byte_12ed) == 0x12ed);
 static_assert(offsetof(Hero, byte_12ee) == 0x12ee);
 static_assert(offsetof(Hero, ship_moby) == 0x15f0);
@@ -979,6 +983,7 @@ static_assert(offsetof(Hero, byte_20ab) == 0x20ab);
 static_assert(offsetof(Hero, byte_20ac) == 0x20ac);
 static_assert(offsetof(Hero, byte_20ad) == 0x20ad);
 static_assert(offsetof(Hero, byte_20af) == 0x20af);
+static_assert(offsetof(Hero, respawn) == 0x20b1);
 static_assert(offsetof(Hero, byte_20b2) == 0x20b2);
 static_assert(offsetof(Hero, move_mode) == 0x20b3);
 static_assert(offsetof(Hero, slot_requests) == 0x20b8);
@@ -1531,6 +1536,8 @@ struct HeroView {
     static constexpr HeroScalar<uint8_t> byte_12e7{offsetof(Hero, byte_12e7)};
     static constexpr HeroScalar<uint8_t> byte_12e8{offsetof(Hero, byte_12e8)};
     static constexpr HeroScalar<uint8_t> byte_12ea{offsetof(Hero, byte_12ea)};
+    static constexpr HeroScalar<uint8_t> quicksand{offsetof(Hero, quicksand)};
+    static constexpr HeroScalar<uint8_t> byte_12ec{offsetof(Hero, byte_12ec)};
     static constexpr HeroScalar<uint8_t> byte_12ed{offsetof(Hero, byte_12ed)};
     static constexpr HeroScalar<uint8_t> byte_12ee{offsetof(Hero, byte_12ee)};
     static constexpr HeroScalar<uint32_t> ship_moby{offsetof(Hero, ship_moby)};
@@ -1577,6 +1584,7 @@ struct HeroView {
     static constexpr HeroScalar<uint8_t> byte_20ac{offsetof(Hero, byte_20ac)};
     static constexpr HeroScalar<uint8_t> byte_20ad{offsetof(Hero, byte_20ad)};
     static constexpr HeroScalar<uint8_t> byte_20af{offsetof(Hero, byte_20af)};
+    static constexpr HeroScalar<uint8_t> respawn{offsetof(Hero, respawn)};
     static constexpr HeroScalar<uint8_t> byte_20b2{offsetof(Hero, byte_20b2)};
     static constexpr HeroScalar<uint8_t> move_mode{offsetof(Hero, move_mode)};
     static constexpr HeroArray<HeroScalar<int32_t>, 4> slot_requests{offsetof(Hero, slot_requests)};
