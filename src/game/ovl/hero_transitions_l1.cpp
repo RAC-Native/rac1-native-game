@@ -1631,7 +1631,7 @@ bool transitions(uint32_t state, uint32_t hm0) {
             const int32_t s = hero_view().held_slots[2];
             if (s != -1) {
                 const SoundSlotView& e = sound_view().slots[s];
-                if (e.moby == lwu(P + 0x2080) && e.state != 0) sub_0028d918(s);
+                if (e.moby == static_cast<uint32_t>(hero_view().moby) && e.state != 0) sub_0028d918(s);
             }
             hero_view().held_slots[2] = 0xffffffffu;
         }

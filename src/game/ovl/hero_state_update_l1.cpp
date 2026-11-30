@@ -355,7 +355,7 @@ void sound_slot_stop(uint32_t k) {
     const int32_t s = hero_view().held_slots[k];
     if (s != -1) {
         const SoundSlotView& e = sound_view().slots[s];
-        if (e.moby == lwu(P + 0x2080) && e.state != 0) sub_0028d918(s);
+        if (e.moby == static_cast<uint32_t>(hero_view().moby) && e.state != 0) sub_0028d918(s);
     }
     hero_view().held_slots[k] = 0xffffffffu;
 }
