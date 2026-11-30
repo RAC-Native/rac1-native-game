@@ -12,14 +12,12 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr uint32_t P = 0x0013f350, PAD = 0x0013c940;
-constexpr OvConst<0x00166e00u> ACTIVE{};
-constexpr OvConst<0x00166e04u> PREV{};
-constexpr OvConst<0x00166c80u> VIEW{}; constexpr OvConst<0x00166e40u> AXIS{};
 // orig: (helper) the hero's up row *(0x1413d0) + 0xe0, unit length
 Vec4 hero_up() {
     Vec4 up;
@@ -38,9 +36,9 @@ float head_height(float walk) {
 int32_t turned_from_hero(uint32_t row) {
     const uint32_t h = lwu(0x001413d0) + 0xc0;
     Vec4 t, a, b;
-    vec3_scale(t, V(AXIS), vec3_dot(V(AXIS), V(row)));
+    vec3_scale(t, camera_view().facing.ref(), vec3_dot(camera_view().facing.ref(), V(row)));
     vec3_sub(a, V(row), t);
-    vec3_scale(t, V(AXIS), vec3_dot(V(AXIS), V(h)));
+    vec3_scale(t, camera_view().facing.ref(), vec3_dot(camera_view().facing.ref(), V(h)));
     vec3_sub(b, V(h), t);
     float n = vec3_length(b);
     if (n == 0.0f) return -1;
@@ -78,8 +76,8 @@ void cam_look_follow(uint32_t cam) {
     const float k = head_height(lbu(0x0015edb3) != 0 ? u2f(0x3f99999au) : u2f(0x3f666666u));
     Vec4 off;
     vec3_scale(off, up, k);
-    vec3_add(V(cam + 0x30), V(P + 0x80), off);
-    vec3_add(V(cam + 0x30), V(P + 0x140), V(cam + 0x30));
+    vec3_add(camera_at(cam).position.ref(), V(P + 0x80), off);
+    vec3_add(camera_at(cam).position.ref(), V(P + 0x140), camera_at(cam).position.ref());
 }
 
 // The view put at the hero's head, upright, facing across the previous camera's right row.
@@ -88,70 +86,70 @@ void cam_look_place(uint32_t cam) {
     const Vec4 up = hero_up();
     Vec4 off;
     vec3_scale(off, up, head_height(u2f(0x3f666666u)));
-    vec3_add(V(cam + 0x30), V(P + 0x80), off);
-    V(cam + 0x20) = up;
-    vec3_cross_ba(V(cam + 0x10), V(lwu(PREV)), up);
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam), up, V(cam + 0x10));
-    V(cam + 0x40) = V(cam);
+    vec3_add(camera_at(cam).position.ref(), V(P + 0x80), off);
+    camera_at(cam).rows[2].ref() = up;
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_view().previous_camera().rows[0].ref(), up);
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[0].ref(), up, camera_at(cam).rows[1].ref());
+    camera_at(cam).v_40.ref() = camera_at(cam).rows[0].ref();
 }
 
 // The look's springs cleared (+0x70: yaw, pitch, lean and their speeds) and the view placed.
 // orig: 0x002e9ef0
 void cam_look_reset(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     for (uint32_t o = 0; o < 0x1c; o += 4) sw(w + o, 0);
     cam_look_place(cam);
-    sh(cam + 0x7e, 0);
+    camera_at(cam).request = 0;
 }
 
 // orig: 0x002e9f38
 void cam_look_update(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     cam_look_follow(cam);
     const Vec4 up = hero_up();
-    if (lh(VIEW + 0x270) == 0 && lbu(P + 0x20a5) == 0) sb(P + 0x20a5, 1);
+    if (camera_view().transition_mode == 0 && lbu(P + 0x20a5) == 0) sb(P + 0x20a5, 1);
     const float lo = lwc1(OV(0x00166c00u - 0x4e40)), hi = lwc1(OV(0x00166c00u - 0x4e3c));
     // the yaw: about the hero's up axis
     float s = stick(0x108, 0x100, 15, 13);
-    float gain = abs_f(lwc1(w));
+    float gain = abs_f(camera_look_work_at(w).yaw);
     gain = lo + (hi - lo) * gain;
-    const float yaw = camera_spring(lwc1(w), s, lwc1(OV(0x00166c00u - 0x4e38)), lwc1(OV(0x00166c00u - 0x4e34)), lwc1(OV(0x00166c00u - 0x4e30)), w + 4);
-    swc1(w, yaw);
-    if (yaw != 0.0f) vec_rotate_axis(V(cam), V(cam), up, gain * yaw);
-    if (lwc1(P + 0x14c) != 0.0f && lh(P + 0x308) == 0) vec_rotate_axis(V(cam), V(cam), up, lwc1(P + 0x14c));
+    const float yaw = camera_spring(camera_look_work_at(w).yaw, s, lwc1(OV(0x00166c00u - 0x4e38)), lwc1(OV(0x00166c00u - 0x4e34)), lwc1(OV(0x00166c00u - 0x4e30)), camera_look_work_at(w).yaw_speed.ee_addr());
+    camera_look_work_at(w).yaw = yaw;
+    if (yaw != 0.0f) vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), up, gain * yaw);
+    if (lwc1(P + 0x14c) != 0.0f && lh(P + 0x308) == 0) vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), up, lwc1(P + 0x14c));
     // the pitch
     s = stick(0x10c, 0x104, 12, 14);
-    if (lh(VIEW + 0x270) != 0 && lw(P + 0x2090) == 2) s = 0.0f;
+    if (camera_view().transition_mode != 0 && lw(P + 0x2090) == 2) s = 0.0f;
     if (lw(0x0015eddc) == 0) s = -s;
-    gain = abs_f(lwc1(w + 8));
+    gain = abs_f(camera_look_work_at(w).pitch);
     gain = lo + (hi - lo) * gain;
-    const float pitch = camera_spring(lwc1(w + 8), s, lwc1(OV(0x00166c00u - 0x4e38)), lwc1(OV(0x00166c00u - 0x4e34)), lwc1(OV(0x00166c00u - 0x4e30)), w + 0xc);
-    swc1(w + 8, pitch);
+    const float pitch = camera_spring(camera_look_work_at(w).pitch, s, lwc1(OV(0x00166c00u - 0x4e38)), lwc1(OV(0x00166c00u - 0x4e34)), lwc1(OV(0x00166c00u - 0x4e30)), camera_look_work_at(w).pitch_speed.ee_addr());
+    camera_look_work_at(w).pitch = pitch;
     if (pitch != 0.0f) {
         Vec4 side;
-        vec3_cross_ba(side, V(cam), up);
+        vec3_cross_ba(side, camera_at(cam).rows[0].ref(), up);
         const float limit = u2f(0x3f8efa35u);
-        float turn = gain * lwc1(w + 8);
-        float to = abs_f(angle_add(lwc1(w + 0x10), turn));
-        if (limit < to && abs_f(lwc1(w + 0x10)) < to) turn = turn + (0.0f - turn) * fpu_div(angle_sub(to, limit), u2f(0x3eb2b8c4u));
+        float turn = gain * camera_look_work_at(w).pitch;
+        float to = abs_f(angle_add(camera_look_work_at(w).tilt, turn));
+        if (limit < to && abs_f(camera_look_work_at(w).tilt) < to) turn = turn + (0.0f - turn) * fpu_div(angle_sub(to, limit), u2f(0x3eb2b8c4u));
         // the lean forward when looking down past 64 degrees
-        const bool lean = u2f(0x3f8ec104u) <= to && 0.0f < lwc1(w + 0x10);
-        swc1(w + 0x14, camera_spring(lwc1(w + 0x14), lean ? 0.5f : 0.0f, u2f(0x3ba3d70au), u2f(0x3e4ccccdu), 0.0f, w + 0x18));
-        Vec4 t = {lwc1(cam), lwc1(cam + 4), 0.0f, 0.0f};
-        vec3_set_length(t, t, lwc1(w + 0x14));
-        vec3_add(V(cam + 0x30), V(cam + 0x30), t);
-        if (sphere_collide_v(V(cam + 0x30), u2f(0x3e99999au), 0x12, lwu(0x001413d0)) != 0)
-            swc1(w + 0x14, camera_spring(lwc1(w + 0x14), 0.0f, u2f(0x3ba3d70au), u2f(0x3e4ccccdu), 0.0f, w + 0x18));
-        const float next = angle_add(lwc1(w + 0x10), turn);
-        if (u2f(0x3fbba866u) < abs_f(next)) turn = angle_sub(0.0f < next ? u2f(0x3fbba866u) : u2f(0xbfbba866u), lwc1(w + 0x10));
-        vec_rotate_axis(V(cam), V(cam), side, turn);
-        swc1(w + 0x10, angle_add(lwc1(w + 0x10), turn));
+        const bool lean = u2f(0x3f8ec104u) <= to && 0.0f < camera_look_work_at(w).tilt;
+        camera_look_work_at(w).lean = camera_spring(camera_look_work_at(w).lean, lean ? 0.5f : 0.0f, u2f(0x3ba3d70au), u2f(0x3e4ccccdu), 0.0f, camera_look_work_at(w).lean_speed.ee_addr());
+        Vec4 t = {camera_at(cam).rows[0].x, camera_at(cam).rows[0].y, 0.0f, 0.0f};
+        vec3_set_length(t, t, camera_look_work_at(w).lean);
+        vec3_add(camera_at(cam).position.ref(), camera_at(cam).position.ref(), t);
+        if (sphere_collide_v(camera_at(cam).position.ref(), u2f(0x3e99999au), 0x12, lwu(0x001413d0)) != 0)
+            camera_look_work_at(w).lean = camera_spring(camera_look_work_at(w).lean, 0.0f, u2f(0x3ba3d70au), u2f(0x3e4ccccdu), 0.0f, camera_look_work_at(w).lean_speed.ee_addr());
+        const float next = angle_add(camera_look_work_at(w).tilt, turn);
+        if (u2f(0x3fbba866u) < abs_f(next)) turn = angle_sub(0.0f < next ? u2f(0x3fbba866u) : u2f(0xbfbba866u), camera_look_work_at(w).tilt);
+        vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), side, turn);
+        camera_look_work_at(w).tilt = angle_add(camera_look_work_at(w).tilt, turn);
     }
-    vec3_set_length(V(cam), V(cam), 1.0f);
-    vec3_cross_ba(V(cam + 0x10), V(cam), up);
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
+    vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), up);
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
 }
 
 // Takes over (1) once the hero has been in state 4 / 0x51 for 7 frames (the follow camera set
@@ -160,11 +158,11 @@ void cam_look_update(uint32_t cam) {
 // first camera at once when the view was turned 80 degrees or more away.
 // orig: 0x002ea488
 int32_t cam_look_accept(uint32_t cam, uint32_t other) {
-    const uint32_t d = lvd::camera_data_of(lvd::camera(lh(cam + 0x84)));
+    const uint32_t d = lvd::camera_data_of(lvd::camera(camera_at(cam).level_index));
     const int32_t st = lw(P + 0x2284);
-    if (st == lh(cam + 0x86) || st == 0x51) {
-        const uint32_t act = lwu(ACTIVE);
-        if (!look_from(lh(other + 0x86)) || !look_from(lh(act + 0x86))) {
+    if (st == camera_at(cam).type || st == 0x51) {
+        const uint32_t act = camera_view().active;
+        if (!look_from(lh(other + 0x86)) || !look_from(camera_at(act).type)) {
             sh(d + 0x20, 0);
             sh(d + 0x22, 0);
         } else {
@@ -176,7 +174,7 @@ int32_t cam_look_accept(uint32_t cam, uint32_t other) {
             sh(d + 0x22, 1);
             sh(d + 0x20, n);
             if (!(static_cast<int16_t>(n) < frame_scale_i(7))) {
-                if (lh(act + 0x86) == 0) sb(cam + 0x7c, 5);
+                if (camera_at(act).type == 0) camera_at(cam).priority = 5;
                 return 1;
             }
             turn_to_facing(u2f(0x3d8efa35u));
@@ -186,7 +184,7 @@ int32_t cam_look_accept(uint32_t cam, uint32_t other) {
         sh(d + 0x20, 0);
         if (was != 0) {
             sh(d + 0x22, 0);
-            if (turned_from_hero(lwu(ACTIVE)) == 1) {
+            if (turned_from_hero(camera_view().active) == 1) {
                 camera_select_first();
                 return 0;
             }
@@ -202,12 +200,12 @@ int32_t cam_look_accept(uint32_t cam, uint32_t other) {
 
 // orig: 0x002ea7a0
 void cam_look_init(uint32_t cam) {
-    sh(VIEW + 0x270, lh(VIEW + 0x270) != 0 ? 2 : 1);
-    sb(VIEW + 0x273, 0);
-    swc1(VIEW + 0x288, u2f(0x3d4ccccdu));
-    swc1(VIEW + 0x294, u2f(0x3d4ccccdu));
+    camera_view().transition_mode = camera_view().transition_mode != 0 ? 2 : 1;
+    camera_view().transition_kind = 0;
+    camera_view().f_166f08 = u2f(0x3d4ccccdu);
+    camera_view().f_166f14 = u2f(0x3d4ccccdu);
     cam_look_reset(cam);
-    if (lwu(VIEW + 0x254) != 0) moby_sound_start(0, 0, lwu(VIEW + 0x254));
+    if (camera_view().f_166ed4.as<uint32_t>() != 0) moby_sound_start(0, 0, camera_view().f_166ed4.as<uint32_t>());
 }
 
 // Leaving the look (unless the hero is still in state 4 / 0x51): blend back (+0x7e = 2), or
@@ -216,15 +214,15 @@ void cam_look_init(uint32_t cam) {
 void cam_look_exit(uint32_t cam) {
     const int32_t st = lw(P + 0x2284);
     if (st == 0x51 || st == 4) return;
-    if (lh(VIEW + 0x270) != 0 && turned_from_hero(cam) == 1) {
-        sh(VIEW + 0x270, 0);
-        sh(cam + 0x7e, 4);
+    if (camera_view().transition_mode != 0 && turned_from_hero(cam) == 1) {
+        camera_view().transition_mode = 0;
+        camera_at(cam).request = 4;
         return;
     }
-    sb(VIEW + 0x273, 0);
-    sh(cam + 0x7e, 2);
-    swc1(VIEW + 0x288, u2f(0x3c9374bcu));
-    swc1(VIEW + 0x294, u2f(0x3c9374bcu));
+    camera_view().transition_kind = 0;
+    camera_at(cam).request = 2;
+    camera_view().f_166f08 = u2f(0x3c9374bcu);
+    camera_view().f_166f14 = u2f(0x3c9374bcu);
 }
 
 }  // namespace rac1

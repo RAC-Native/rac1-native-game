@@ -15,6 +15,7 @@
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -580,7 +581,7 @@ void orx_class859_update_l10(uint32_t m) {
     if (!gone) {
         const float x = lwc1(m + 0x10), y = lwc1(m + 0x14), z = lwc1(m + 0x18);
         const float lo = 2.0f, hi = 510.0f;
-        gone = x < lo || y < lo || z < lo || hi < x || hi < y || hi < z || 80.0f < vec2_distance(V(m + 0x10), V(OV(0x00166dc0)));
+        gone = x < lo || y < lo || z < lo || hi < x || hi < y || hi < z || 80.0f < vec2_distance(V(m + 0x10), camera_view().position.ref());
     }
     if (gone) moby_retire(m);
     ee_stack_free(0x160);

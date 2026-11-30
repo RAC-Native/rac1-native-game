@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -122,7 +123,7 @@ void rocket_2affa8(uint32_t p0, uint32_t p1, uint32_t p2) {
             (void)asin_f(fpu_div(rad, dist3d));
         }
 
-        if (segment_collide_v(V(OV(0x00166dc0u)), tpos, 6u, p0, nullptr) != 0) continue;
+        if (segment_collide_v(camera_view().position.ref(), tpos, 6u, p0, nullptr) != 0) continue;
 
         best_dist = dist3d;
         aim_pitch = -pitch_to;
@@ -479,7 +480,7 @@ void devastator_rocket_update(uint32_t m) {
         debris_vel.z = rand_range_f(-1.0f, 1.0f);
 
         Vec4 to_cam{};
-        vec3_sub(to_cam, V(OV(0x00166dc0u)), V(m + 0x10));
+        vec3_sub(to_cam, camera_view().position.ref(), V(m + 0x10));
         const float cam_dist = vec3_length(to_cam);
         to_cam.z = fpu_add(to_cam.z, fpu_mul(cam_dist, 0.5f));
         vec3_set_length(debris_vel, debris_vel,
@@ -566,14 +567,13 @@ void devastator_rocket_update(uint32_t m) {
 
         // Note: original binary stores 0 to sp+0xf0 (vel.x) here before camera shake and Gold bounce reflect.
         vel.x = 0.0f;
-        const uint32_t cam_base = OV(0x00166c80u);
         sb(m + 0xbc, 0);
         if (cam_dist < 20.0f) {
-            swc1(cam_base + 0x160, fpu_sub(u2f(0x3ecccccdu), fpu_mul(cam_dist, u2f(0x3c8f5c29u))));
+            camera_view().shake.x = fpu_sub(u2f(0x3ecccccdu), fpu_mul(cam_dist, u2f(0x3c8f5c29u)));
         } else {
-            swc1(cam_base + 0x160, u2f(0x3d4cccd0u));
+            camera_view().shake.x = u2f(0x3d4cccd0u);
         }
-        sw(cam_base + 0x168, static_cast<uint32_t>(frame_scale_i(0x19)));
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
         (void)moby_sound_start(0, 0, m);
 
         if (overloaded == 0) {

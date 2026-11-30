@@ -14,6 +14,7 @@
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -104,7 +105,7 @@ void plumber_update_l1(uint32_t m) {
     if (pv == 0) return;
     const uint32_t P = g::PLAYER, hero = 0x0013f3d0;
     plumber_camera_nodes_l1(m);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 32.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x1a);
     }

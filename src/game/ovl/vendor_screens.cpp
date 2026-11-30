@@ -16,6 +16,7 @@
 #include <game/ovl/screen_fade.h>
 #include <game/ovl/vendor_frame.h>
 #include <game/ovl/vendor_tr.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -417,9 +418,9 @@ void vendor_screen_start_tr(uint32_t a0) {
     if (v == 0) {
         v = moby_spawn(0xb);
         sh(v + 0x32, 0x40);
-        swc1(v + 0x10, fpu_add(lwc1(OV(0x00166dc0)), lwc1(OV(0x00161060))));
-        swc1(v + 0x14, lwc1(OV(0x00166dc4)));
-        swc1(v + 0x18, fpu_sub(lwc1(OV(0x00166dc8)), lwc1(OV(0x00161068))));
+        swc1(v + 0x10, fpu_add(camera_view().position.x, lwc1(OV(0x00161060))));
+        swc1(v + 0x14, camera_view().position.y);
+        swc1(v + 0x18, fpu_sub(camera_view().position.z, lwc1(OV(0x00161068))));
         vec_clear(V(v + 0x40));
         swc1(v + 0x48, PI);
         moby_update_transform(v);

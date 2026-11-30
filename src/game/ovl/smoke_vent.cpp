@@ -10,6 +10,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -152,7 +153,7 @@ void smoke_vent_update(uint32_t m) {
     top.z = top.z + 9.0f;
     top.w = 10.0f;
     if (point_on_screen_v(top, lwc1(OV(0x00166c00u - 0x5220))) < 0) return;
-    if (lh(pv + 0x42) != 0 && vec2_distance(V(OV(0x00166dc0)), V(m + 0x10)) < 128.0f) {
+    if (lh(pv + 0x42) != 0 && vec2_distance(camera_view().position.ref(), V(m + 0x10)) < 128.0f) {
         for (int32_t i = 0; i < lw(OV(0x00166c00u - 0x5244)); ++i) {
             Vec4 v;
             v.x = rand_range_signed_f(0.0f, 1.0f);

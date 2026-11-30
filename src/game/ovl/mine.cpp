@@ -14,6 +14,7 @@
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -95,9 +96,9 @@ int32_t mine_predict(uint32_t pv, uint32_t mine, int32_t mode) {
     }
     if (call) sub_001f93e0(OVF(0x002a9c50), mine);
     V(pv + 0x20) = coll_hit_normal();
-    vec3_sub(V(sp + 0x20), V(pv + 0x10), V(OV(0x00166dc0)));
+    vec3_sub(V(sp + 0x20), V(pv + 0x10), camera_view().position.ref());
     vec3_scale(V(sp + 0x20), V(sp + 0x20), u2f(0x3f733333u));
-    vec3_add(V(pv + 0x10), V(sp + 0x20), V(OV(0x00166dc0)));
+    vec3_add(V(pv + 0x10), V(sp + 0x20), camera_view().position.ref());
     return 1;
 }
 
@@ -656,7 +657,7 @@ L_abbf8:
     } while (false);
     if (lbu(m + 0xbc) == 0) goto L_ac8ac;
     // ---- the blast
-    f27 = vec2_distance(V(pos), V(OV(0x00166dc0)));
+    f27 = vec2_distance(V(pos), camera_view().position.ref());
     if (lh(pv + 0x50) == 0) {
         const float radius = (int_to_float(lbu(0x0013e531)) * 0.5f + 1.0f);
         const int32_t n = mobys_in_sphere(pos, radius + radius, 0x10, m, 0);
@@ -855,9 +856,9 @@ L_ac79c:
 L_ac7a0:
     if (lbu(0x0013e531) != 0) (void)moby_sound_start(3, 0, m);
     else (void)moby_sound_start(2, 0, m);
-    if (f27 < u2f(0x41a00000u)) swc1(OV(0x00166de0), u2f(0x3ecccccdu) - f27 * u2f(0x3c8f5c29u));
-    else swc1(OV(0x00166de0), u2f(0x3d4cccd0u));
-    sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x19)));
+    if (f27 < u2f(0x41a00000u)) camera_view().shake.x = u2f(0x3ecccccdu) - f27 * u2f(0x3c8f5c29u);
+    else camera_view().shake.x = u2f(0x3d4cccd0u);
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
     (void)vec3_distance(V(pos), V(P + 0x80));
     if (lbu(0x0013e531) != 0) (void)effect_spawn(sp + 0x70, pos, 0, 0);
     else (void)effect_spawn(sp + 0x20, pos, 0, 0);

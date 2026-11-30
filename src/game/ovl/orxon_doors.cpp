@@ -11,6 +11,7 @@
 #include <game/ovl/orxon_mobys.h>
 #include <game/ovl/shared_little.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -98,7 +99,7 @@ void orx_class1015_update_l10(uint32_t m) {
             }
             ee_stack_free(0x10);
         }
-        if (!blocked) blocked = orx_2d9000_l10(m, V(OV(0x00166dc0))) || orx_2d9000_l10(m, V(HERO_POS));  // (the camera, the hero)
+        if (!blocked) blocked = orx_2d9000_l10(m, camera_view().position.ref()) || orx_2d9000_l10(m, V(HERO_POS));  // (the camera, the hero)
         if (blocked) sb(m + 0x20, 3);
         break;
     }

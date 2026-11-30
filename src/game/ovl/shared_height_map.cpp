@@ -10,6 +10,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -69,13 +70,13 @@ void ground_puff_at(uint32_t pos) {
     const uint32_t top = sp, bottom = sp + 0x10, off = sp + 0x20;
     lq_sq(top, pos);
     const float h = fpu_add(ground_height_at(V(top)), step);
-    const bool below = h < fpu_add(lwc1(OV(0x00166dc8)), 5.0f);
+    const bool below = h < fpu_add(camera_view().position.z, 5.0f);
     swc1(top + 8, h);
     if (below) {
         lq_sq(bottom, top);
         swc1(bottom + 8, fpu_sub(lwc1(bottom + 8), fpu_add(step, step)));
         if (segment_collide_v(V(top), V(bottom), 0x12, 0, nullptr) != 0) {
-            vec3_sub(V(off), coll_hit_point(), V(OV(0x00166dc0)));
+            vec3_sub(V(off), coll_hit_point(), camera_view().position.ref());
             const float shade = fpu_add(fpu_mul(fpu_div(vec2_length(V(off)), 60.0f), 191.0f), 64.0f);
             ground_puff_spawn_hit(static_cast<uint32_t>(float_to_int(shade)) & 0xffu);
         }

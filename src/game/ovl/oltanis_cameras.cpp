@@ -38,6 +38,7 @@
 #include <game/level/level_write.h>
 
 #include <cstdint>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -177,7 +178,7 @@ void olt_cam_type20_init_l14(uint32_t cam) {
     const uint32_t d = cam_data(cam);
     const Frame f(0xd0);
     sb(d + 0x38, 3);
-    const uint32_t st = lwu(cam + 0x70);
+    const uint32_t st = camera_at(cam).work;
     for (uint32_t o = 0x40; o < 0x54; o += 4) sw(st + o, 0);
     sh(st + 0x54, 0);
     sh(st + 0x56, static_cast<uint32_t>(frame_scale_i(lh(d + 0x3a))));
@@ -213,10 +214,10 @@ void olt_cam_type20_init_l14(uint32_t cam) {
     vec_clear(V(st + 0x30));
     {  // the camera where the current one is (its matrix source)
         const uint32_t src = lwu(L14_ADDR(0x00167504));
-        lq_sq(cam + 0x30, src + 0x30);
-        lq_sq(cam, src);
-        lq_sq(cam + 0x10, src + 0x10);
-        lq_sq(cam + 0x20, src + 0x20);
+        camera_at(cam).position.copy_from_ee(src + 0x30);
+        camera_at(cam).rows[0].copy_from_ee(src);
+        camera_at(cam).rows[1].copy_from_ee(src + 0x10);
+        camera_at(cam).rows[2].copy_from_ee(src + 0x20);
     }
     // the hero put in its box, unturned (state 0x72)
     const uint32_t rot = f.sp;
@@ -227,7 +228,7 @@ void olt_cam_type20_init_l14(uint32_t cam) {
 
 // orig: L14:0x00315290
 void olt_cam_type20_update_l14(uint32_t cam) {
-    const uint32_t st = lwu(cam + 0x70);
+    const uint32_t st = camera_at(cam).work;
     const uint32_t d = cam_data(cam);
     const Frame f(0x110);
     const uint32_t dir = f.sp, a = f.sp + 0x10, b = f.sp + 0x20, c = f.sp + 0x30;
@@ -236,12 +237,12 @@ void olt_cam_type20_update_l14(uint32_t cam) {
         const uint32_t look = lvd::path(lw(d + 0x24));
         sw(L14_ADDR(0x0015f404), 1);  // (the fade's flag)
         sh(st + 0x54, 1);
-        lvd::path_copy_row(cam + 0x30, path + 0x10);
+        lvd::path_copy_row(camera_at(cam).position.ee_addr(), path + 0x10);
         if (lw(d + 0x28) >= 0) {
             moby_point(d, a, b);
-            vec3_sub(V(dir), V(b), V(cam + 0x30));
+            vec3_sub(V(dir), V(b), camera_at(cam).position.ref());
         } else {
-            vec3_sub(V(dir), lvd::path_row(look + 0x10), V(cam + 0x30));
+            vec3_sub(V(dir), lvd::path_row(look + 0x10), camera_at(cam).position.ref());
         }
         aim(cam, dir, a);
         return;
@@ -253,7 +254,7 @@ void olt_cam_type20_update_l14(uint32_t cam) {
     {
         int32_t leg = lw(st + 0x40);
         float frac = lwc1(st + 0x44);
-        ended = path_advance_v(path, V(cam + 0x30), &leg, &frac, 0, fpu_mul(lwc1(d + 0x3c), lwc1(0x0015ed6cu)));
+        ended = path_advance_v(path, camera_at(cam).position.ref(), &leg, &frac, 0, fpu_mul(lwc1(d + 0x3c), lwc1(0x0015ed6cu)));
         sw(st + 0x40, static_cast<uint32_t>(leg));
         swc1(st + 0x44, frac);
     }
@@ -262,23 +263,23 @@ void olt_cam_type20_update_l14(uint32_t cam) {
     if (ended != 0) {  // the end: the field of view back, the camera given back, the group on the rail, 10 ahead of the hero
         set_view_angle(fpu_mul(lwc1(st + 0x88), 0.5f));
         swc1(L14_ADDR(0x001675d8), 0.25f);  // (the letterbox's speed)
-        sh(cam + 0x7e, 4);
+        camera_at(cam).request = 4;
         sw(L14_ADDR(0x0015f404), 0);
         group_to_rail(level_moby(lw(d + 0x50)));
         const uint32_t rail = lwu(HERO + 0x560);
         int32_t leg = lw(HERO + 0x564);
         float frac = lwc1(HERO + 0x568);
-        path_advance_v(rail, V(cam + 0x30), &leg, &frac, 0, 10.0f);
-        swc1(cam + 0x38, fpu_add(lwc1(cam + 0x38), 2.0f));
+        path_advance_v(rail, camera_at(cam).position.ref(), &leg, &frac, 0, 10.0f);
+        camera_at(cam).position.z = fpu_add(camera_at(cam).position.z, 2.0f);
         leg = lw(HERO + 0x564);
         frac = lwc1(HERO + 0x568);
         path_advance_v(rail, V(b), &leg, &frac, 0, 0.0f);
         swc1(b + 8, fpu_add(lwc1(b + 8), 1.5f));
-        vec3_sub(V(a), V(b), V(cam + 0x30));
-        vec3_set_length(V(cam), V(a), 1.0f);
-        vec3_cross_ba(V(cam + 0x10), V(cam), V(WORLD_UP));
-        vec3_set_length(V(cam + 0x10), V(cam + 0x10), -1.0f);
-        vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
+        vec3_sub(V(a), V(b), camera_at(cam).position.ref());
+        vec3_set_length(camera_at(cam).rows[0].ref(), V(a), 1.0f);
+        vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(WORLD_UP));
+        vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), -1.0f);
+        vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
         return;
     }
     // (0x00315618) the field of view between the two of its path points around the camera's leg (eased by the distance)
@@ -298,16 +299,16 @@ void olt_cam_type20_update_l14(uint32_t cam) {
         }
     }
     // (0x003157a0) the distance flown; the look at the moby, or along the look path by the share flown
-    const float flown = fpu_add(lwc1(st + 0x50), vec3_distance(V(dir), V(cam + 0x30)));
+    const float flown = fpu_add(lwc1(st + 0x50), vec3_distance(V(dir), camera_at(cam).position.ref()));
     swc1(st + 0x50, flown);
     if (lw(d + 0x28) >= 0) {
         moby_point(d, b, c);
-        vec3_sub(V(a), V(c), V(cam + 0x30));
+        vec3_sub(V(a), V(c), camera_at(cam).position.ref());
     } else {
         int32_t leg = 0;
         float frac = 0.0f;
         path_advance_v(lvd::path(lw(d + 0x24)), V(b), &leg, &frac, 0, fpu_mul(fpu_div(flown, lwc1(st + 0x48)), lwc1(st + 0x4c)));
-        vec3_sub(V(a), V(b), V(cam + 0x30));
+        vec3_sub(V(a), V(b), camera_at(cam).position.ref());
     }
     aim(cam, a, b);
 }
@@ -349,7 +350,7 @@ void olt_cam_type21_init_l14(uint32_t cam) {
         }
         swc1(table + static_cast<uint32_t>(i) * 4, run);
     }
-    const uint32_t st = lwu(cam + 0x70);
+    const uint32_t st = camera_at(cam).work;
     const uint32_t first = L14_ADDR(0x001f6488);
     sw(st + 0x88, 1);
     sw(st + 0x98, 0);
@@ -370,14 +371,14 @@ void olt_cam_type21_init_l14(uint32_t cam) {
     swc1(ang, atan2_f(lwc1(hm + 0xd0), lwc1(hm + 0xd4)));
     swc1(ang + 4, lwc1(s + 4));
     swc1(ang + 8, lwc1(s + 8));
-    camera_polar_point(cam + 0x30, ang, HERO_POS);
-    vec3_sub(V(dir), V(HERO_POS), V(cam + 0x30));
+    camera_polar_point(camera_at(cam).position.ee_addr(), ang, HERO_POS);
+    vec3_sub(V(dir), V(HERO_POS), camera_at(cam).position.ref());
     vec3_scale(V(up), V(WORLD_UP), -1.5f);
     vec3_add(V(dir), V(dir), V(up));
-    vec3_set_length(V(cam), V(dir), 1.0f);
-    vec3_cross_ba(V(cam + 0x10), V(cam), V(up));
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
+    vec3_set_length(camera_at(cam).rows[0].ref(), V(dir), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
     // the keyframes' list ended (10000) where a record has no start
     for (uint32_t k = 0; k < 39; ++k) {
         const uint32_t w = first + 0x44 + k * 0x30;
@@ -388,7 +389,7 @@ void olt_cam_type21_init_l14(uint32_t cam) {
 // orig: L14:0x00315d48
 void olt_cam_type21_update_l14(uint32_t cam) {
     const uint32_t d = cam_data(cam);
-    const uint32_t st = lwu(cam + 0x70);
+    const uint32_t st = camera_at(cam).work;
     const uint32_t s = st + 0x60, vel = st + 0x74, run = st + 0x88;
     const Frame f(0x120);
     const uint32_t hero_rail = lwu(HERO + 0x560);
@@ -508,30 +509,30 @@ void olt_cam_type21_update_l14(uint32_t cam) {
     swc1(ang, yaw);
     swc1(ang + 4, lwc1(s + 4));
     swc1(ang + 8, lwc1(s + 8));
-    camera_polar_point(cam + 0x30, ang, HERO_POS);
-    vec3_sub(V(dir), V(HERO_POS), V(cam + 0x30));
+    camera_polar_point(camera_at(cam).position.ee_addr(), ang, HERO_POS);
+    vec3_sub(V(dir), V(HERO_POS), camera_at(cam).position.ref());
     vec3_scale(V(up), V(WORLD_UP), -1.5f);
     vec3_add(V(dir), V(dir), V(up));
-    vec3_set_length(V(cam), V(dir), 1.0f);
-    vec3_cross_ba(V(cam + 0x10), V(cam), V(up));
+    vec3_set_length(camera_at(cam).rows[0].ref(), V(dir), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
     if (lwc1(s + 0xc) != 0.0f) {
-        vec_rotate_axis(V(cam), V(cam), V(cam + 0x10), lwc1(s + 0xc));
-        vec3_set_length(V(cam), V(cam), 1.0f);
-        vec3_cross_ba(V(cam + 0x10), V(cam), V(up));
+        vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), camera_at(cam).rows[1].ref(), lwc1(s + 0xc));
+        vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);
+        vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
     }
     if (lwc1(s + 0x10) != 0.0f) {
-        vec_rotate_axis(V(cam), V(cam), V(up), lwc1(s + 0x10));
-        vec3_set_length(V(cam), V(cam), 1.0f);
-        vec3_cross_ba(V(cam + 0x10), V(cam), V(up));
+        vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), V(up), lwc1(s + 0x10));
+        vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);
+        vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
     }
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
     sw(st + 0x88, lwu(st + 0x88) + 1);
 }
 
 // orig: L14:0x003167e0
 void olt_cam_type21_exit_l14(uint32_t cam) {
-    if (lw(0x001413dcu) != 0xf) sh(cam + 0x7e, 3);
+    if (lw(0x001413dcu) != 0xf) camera_at(cam).request = 3;
 }
 
 }  // namespace rac1

@@ -10,6 +10,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -285,7 +286,7 @@ void door_update_l1(uint32_t m) {
     }
     case 3:
         if (vec2_distance(V(pv), V(hero)) <= lwc1(pv + 0x14) * u2f(0x3f8ccccdu)) break;
-        if (vec2_distance(V(pv), V(OV(0x00166dc0))) <= lwc1(pv + 0x14) * u2f(0x3f8ccccdu)) break;
+        if (vec2_distance(V(pv), camera_view().position.ref()) <= lwc1(pv + 0x14) * u2f(0x3f8ccccdu)) break;
         next = 4;
         if (lh(m + 0xa6) == 0x300) moby_sound_start(0, 0, m);
         break;

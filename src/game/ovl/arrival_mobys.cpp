@@ -10,6 +10,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -287,7 +288,7 @@ void camera_scripted_set_rest(uint32_t sp, uint32_t s0, int32_t kind, uint32_t a
     sb(s0 + 0x7c, 7);
     sb(s0 + 0x7d, 1);
     lq_sq(s0 + 0x30, sp);
-    lq_sq(OV(0x00166dc0), sp);
+    camera_view().position.copy_from_ee(sp);
     lq_sq(s0 + 0x40, sp + 0x10);
     lq_sq(s3 + 0x80, sp);
     lq_sq(s3 + 0x90, sp + 0x10);

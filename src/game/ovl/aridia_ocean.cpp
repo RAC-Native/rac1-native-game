@@ -19,6 +19,7 @@
 #include <game/ovl/variants_l2.h>
 #include <game/ovl/vu0_local.h>
 #include <game/render/mrp_fx.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -161,7 +162,7 @@ void ari_ocean_vu7_setup_l2(uint32_t rec) {
     const uint32_t cam = OV(0x00166dc0);
     Mat4 scale_m{};
     mat4_scale_diag(scale_m, 1024.0f);
-    vec3_scale(scale_m.r[3], V(cam), -1024.0f);
+    vec3_scale(scale_m.r[3], camera_view().position.ref(), -1024.0f);
     scale_m.r[3].w = 1.0f;
 
     packet_ref(0x0010e810u, lhu(0x0010e800u));
@@ -359,7 +360,7 @@ void ari_ocean_cells_clip_l2(uint32_t rec) {
     for (int i = 0; i < 8; ++i) {
         load_vf(u, 16 + i, vbase + 0xc0u + static_cast<uint32_t>(i) * 0x10u);
     }
-    load_vf(u, 31, vbase + 0x140u);
+    load_vf(u, 31, camera_view().position.ee_addr());
     load_vf(u, 13, rec + 0x10u);
     qmtc2_s32(u, 2, 0x40e00000u);
     load_vf(u, 24, rec + 0x00u);

@@ -23,6 +23,7 @@
 #include <game/ovl/variants_l7.h>
 #include <game/ovl/vu0_local.h>
 #include <game/render/mrp_fx.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -85,7 +86,7 @@ void clip_corners_4(const Vec4 corners[4], uint32_t& inner_codes, uint32_t& oute
         Vec4 rel{};
         Vec4 p_in{};
         Vec4 p_out{};
-        vec3_sub(rel, corners[i], V(cam));
+        vec3_sub(rel, corners[i], camera_view().position.ref());
         vec3_scale(p_in, rel, 1024.0f);
         vec3_scale(p_out, rel, 1024.0f);
         mat4_transform(p_in, p_in, M(cam - 0x80u));
@@ -114,7 +115,7 @@ void nov_water_vu7_setup_l1() {
     const uint32_t s1 = OV(0x00166dc0);  // camera position
     Mat4 scale_m{};
     mat4_scale_diag(scale_m, 1024.0f);
-    vec3_scale(scale_m.r[3], V(s1), -1024.0f);
+    vec3_scale(scale_m.r[3], camera_view().position.ref(), -1024.0f);
     scale_m.r[3].w = 1.0f;
 
     if (lw(OV(0x0015f5e0)) != 7) {
@@ -571,7 +572,7 @@ void nov_water_grid_light_l1(uint32_t tile) {
     load_vf(u, 16, c_base + 0x00u);
     u.addbc(19, 0, u.lane(0, 3), vu0l::X);
     load_vf(u, 21, c_base + 0x30u);
-    load_vf(u, 20, OV(0x00166c80) + 0x140u);
+    load_vf(u, 20, camera_view().position.ee_addr());
 
     for (int r = 10; r <= 13; ++r) u.addbc(r, 0, u.lane(0, 0), vu0l::XYZW);
     u.subbc(10, 10, u.lane(15, 1), vu0l::Y);

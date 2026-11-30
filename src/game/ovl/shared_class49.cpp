@@ -18,6 +18,7 @@
 #include <game/ovl/variants_l17.h>
 #include <game/ovl/variants_l18.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -140,7 +141,7 @@ uint32_t class50_spawn(uint32_t owner, uint32_t vel, uint32_t pos, uint32_t targ
 // orig: L15:0x0029ac30 L16:0x002a05e8 L17:0x002a2b30 L18:0x002a76e0
 void class49_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lw(pv + 0x10) == 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 15.0f) {
+    if (lw(pv + 0x10) == 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 15.0f) {
         moby_sound_play(9, 0, m, SOUND_SET);
         sw(pv + 0x10, 1);
     }
@@ -178,7 +179,7 @@ void class49_update(uint32_t m) {
 void class50_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t pos = m + 0x10;
-    if (lw(pv + 0x34) == 0 && vec3_distance(V(pos), V(OV(0x00166dc0))) < 15.0f) {
+    if (lw(pv + 0x34) == 0 && vec3_distance(V(pos), camera_view().position.ref()) < 15.0f) {
         sw(pv + 0x34, 1);
         moby_sound_play(5, 0, m, 0x54c);
     }

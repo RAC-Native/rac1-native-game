@@ -23,6 +23,7 @@
 #include <game/port_stubs.h>
 
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -142,11 +143,11 @@ uint32_t end_menu_panel_focus_in_tr(uint32_t w, uint32_t) {
         sw(w + 0x44u, m);
         sh(m + 0x34u, 0u);
         const uint32_t pv = lwu(m + 0x78u);
-        sw(m + 0x10u, f2u(fpu_add(u2f(lwu(OV(0x00166dc0u))), u2f(0x400ccccdu))));
-        sw(m + 0x14u, f2u(fpu_add(u2f(lwu(OV(0x00166dc4u))), 0.0f)));
+        sw(m + 0x10u, f2u(fpu_add(u2f(camera_view().position.x.as<uint32_t>()), u2f(0x400ccccdu))));
+        sw(m + 0x14u, f2u(fpu_add(u2f(camera_view().position.y.as<uint32_t>()), 0.0f)));
         sw(m + 0x48u, 0x40490fdbu);
         sw(m + 0x74u, OVF(0x00283900u));
-        sw(m + 0x18u, f2u(fpu_add(u2f(lwu(OV(0x00166dc8u))), u2f(0xbfcccccdu))));
+        sw(m + 0x18u, f2u(fpu_add(u2f(camera_view().position.z.as<uint32_t>()), u2f(0xbfcccccdu))));
         sw(pv + 0x8u, 0u);
         sw(pv + 0x0u, w);
         sw(pv + 0x4u, 0u);

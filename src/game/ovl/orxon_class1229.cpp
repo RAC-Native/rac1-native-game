@@ -12,6 +12,7 @@
 #include <game/ovl/shared_little.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -318,7 +319,7 @@ void orx_class1229_update_l10(uint32_t m) {
         moby_retire(m);
         return;
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

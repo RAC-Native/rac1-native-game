@@ -15,6 +15,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -37,7 +38,7 @@ void jet_fighter_update_l1(uint32_t m) {
         swc1(pv + 0x174, f1);
     }
     const uint32_t s3 = m + 0x10;
-    const float d = vec3_distance(V(s3), V(OV(0x00166dc0)));
+    const float d = vec3_distance(V(s3), camera_view().position.ref());
     const float f5 = u2f(0x3f800000u);
     const float f3 = lwc1(L1_ADDR(0x00161afc)), f4 = lwc1(L1_ADDR(0x00161af4)), f2 = lwc1(L1_ADDR(0x00161af8));
     float f1 = f5 - f4;
@@ -174,7 +175,7 @@ void jet_ship_update_l1(uint32_t m) {
         const int32_t v1 = lw(pv + 0x180);
         if (v1 != -1) {
             const uint32_t s0 = lwu(lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(v1) << 8) + 0x78);
-            const float cx = lwc1(OV(0x00166dc0)), cy = lwc1(OV(0x00166dc4));
+            const float cx = camera_view().position.x, cy = camera_view().position.y;
             float f20 = atan2_f(lwc1(m + 0x10) - cx, lwc1(m + 0x14) - cy);
             const uint32_t boxes = lvd::box_list(lvd::BOXES);
             const float f1 = angle_sub(lvd::shape_f32((lwu(s0 + 0x24) << 7) + boxes + 0x78), f20);
@@ -196,7 +197,7 @@ void jet_ship_update_l1(uint32_t m) {
             const float f15 = fdt1 * u2f(0x42fb53d1u);
             swc1(s0 + 0x14, lvd::shape_f32(box + 0x74));
             const float f16 = fdt2 * u2f(0x40490fdbu);
-            swc1(s0 + 0x18, angle_seek_rate(pv + 0x18c, lwc1(OV(0x00166dd8)), f20, f14, f15, f16));
+            swc1(s0 + 0x18, angle_seek_rate(pv + 0x18c, camera_view().angles.z, f20, f14, f15, f16));
         }
         if (lw(pv + 0x74) != -1) {
             const uint32_t path = lvd::path(lwu(pv + 0x74));
@@ -351,7 +352,7 @@ void jet_bomber_update_l1(uint32_t m) {
     const float f20 = u2f(0x3f800000u);
     const uint32_t fol = pv + 0x60;
     const uint32_t p50 = buf + 0x50, p40 = buf + 0x40, p60 = buf + 0x60;
-    const float d = vec3_distance(V(pos), V(OV(0x00166dc0)));
+    const float d = vec3_distance(V(pos), camera_view().position.ref());
     const float f3 = lwc1(L1_ADDR(0x00161bd8));
     float f1 = lwc1(L1_ADDR(0x00161bd0));
     float f2 = lwc1(L1_ADDR(0x00161bd4));
@@ -552,7 +553,7 @@ void jet_bomber_update_l1(uint32_t m) {
                     done();
                     return;
                 }
-                if (point_in_box(OV(0x00166dc0), lw(pv + 0x188)) != 0) {
+                if (point_in_box(camera_view().position.ee_addr(), lw(pv + 0x188)) != 0) {
                     done();
                     return;
                 }
@@ -562,7 +563,7 @@ void jet_bomber_update_l1(uint32_t m) {
                     for (;;) {
                         const int32_t v0 = lw(s1 - 0x10);
                         const uint32_t box = lvd::box(lvd::BOXES, v0);
-                        const int32_t r = segment_collide_v(V(OV(0x00166dc0)), lvd::shape_row(box + 0x30), 0x86, m, nullptr);
+                        const int32_t r = segment_collide_v(camera_view().position.ref(), lvd::shape_row(box + 0x30), 0x86, m, nullptr);
                         if (r == 0) {
                             --s0;
                         } else {
@@ -626,7 +627,7 @@ void jet_bomber_update_l1(uint32_t m) {
                             const uint32_t s1p = lwu(mm + 0x78);
                             if (lh(s1p + 4) == 0 && lw(s1p) == 0) {
                                 if (rand_mod(100) < 100) {
-                                    if (point_in_box(0x0013f3d0, lw(s1p + 8)) != 0 && point_in_box(OV(0x00166dc0), lw(s1p + 8)) != 0) {
+                                    if (point_in_box(0x0013f3d0, lw(s1p + 8)) != 0 && point_in_box(camera_view().position.ee_addr(), lw(s1p + 8)) != 0) {
                                         ++s6;
                                         sw(s4p, lwu(s2p));
                                         s4p += 4;

@@ -16,6 +16,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -98,7 +99,7 @@ uint32_t spawn_particle_1a(uint32_t m, uint32_t color, uint32_t h, uint32_t join
     } else {
         const uint32_t f = ee_stack_alloc(0x20);  // the joint's point, its pull toward the camera
         moby_chain_point(lwu(p + 0x20), static_cast<uint32_t>(j), f);
-        vec3_sub(V(f + 0x10), V(OV(0x00166dc0)), V(f));
+        vec3_sub(V(f + 0x10), camera_view().position.ref(), V(f));
         vec3_set_length(V(f + 0x10), V(f + 0x10), u2f(0x3ecccccdu));
         vec3_add(V(p + 0x10), V(f), V(f + 0x10));
         ee_stack_free(0x20);
@@ -182,7 +183,7 @@ void particle_1a_update(uint32_t p) {
     }
     const uint32_t f = ee_stack_alloc(0x20);  // the joint's point, its pull toward the camera
     moby_chain_point(lwu(p + 0x20), static_cast<uint32_t>(j), f);
-    vec3_sub(V(f + 0x10), V(OV(0x00166dc0)), V(f));
+    vec3_sub(V(f + 0x10), camera_view().position.ref(), V(f));
     vec3_set_length(V(f + 0x10), V(f + 0x10), u2f(0x3ecccccdu));
     vec3_add(V(p + 0x10), V(f), V(f + 0x10));
     ee_stack_free(0x20);
@@ -327,7 +328,7 @@ void blaster_bolt_update(uint32_t o) {
     vec_from_spherical_v(V(step), lwc1(0x0015ed6c) * 40.0f, lwc1(o + 0x48), -lwc1(o + 0x44));
     V(old) = V(pos);
     vec3_add(V(pos), V(pos), V(step));
-    if (lwc1(o + 0x10) < 0.0f || lwc1(o + 0x14) < 0.0f || lwc1(o + 0x18) < 0.0f || 64.0f < vec2_distance(V(pos), V(OV(0x00166dc0)))) {
+    if (lwc1(o + 0x10) < 0.0f || lwc1(o + 0x14) < 0.0f || lwc1(o + 0x18) < 0.0f || 64.0f < vec2_distance(V(pos), camera_view().position.ref())) {
         finish(0);
         return;
     }
@@ -397,7 +398,7 @@ void blaster_bolt_update(uint32_t o) {
         vec3_scale(V(step), V(step), lwc1(OV(0x00166c00u - 0x537c)));
     }
     if (rand_mod(5) == 0) {  // a stray spark across the shot
-        vec3_cross_ba(V(tmp), V(step), V(OV(0x00166ff0)));
+        vec3_cross_ba(V(tmp), V(step), camera_view().rows.r2.ref());
         vec_rotate_axis(V(tmp), V(tmp), V(step), rand_range_signed_f(0.0f, u2f(0x40490fdbu)));
         const float l = vec3_length(V(tmp));
         if (l != 0.0f) {
@@ -530,7 +531,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
             }
         }
         if (!(ang < u2f(0x3e20d97cu))) continue;
-        if (segment_collide(OV(0x00166dc0), at, 6, m, 0) != 0 || segment_collide(from, at, 6, m, 0) != 0) {
+        if (segment_collide(camera_view().position.ee_addr(), at, 6, m, 0) != 0 || segment_collide(from, at, 6, m, 0) != 0) {
             ee_stack_free(0x30);
             return best;
         }
@@ -567,7 +568,7 @@ void blaster_update(uint32_t m) {
     const float fs0 = lwc1(0x0015ed6c);
     const int32_t st = lw(P + 0x2084);
     if (st == 0x1e && (lhu(lwu(P + 0x2080) + 0x34) & 1u) != 0) {
-        mat3_copy(M(v30), M(OV(0x00166c80)));
+        mat3_copy(M(v30), camera_view().view_matrices[0].ref());
         mat3_transpose(M(mat), M(v30));
         swc1(dir + 8, fs0 * 40.0f);
         mat4_transform(V(dir), V(dir), M(mat));
@@ -576,13 +577,13 @@ void blaster_update(uint32_t m) {
         swc1(muzzle + 8, lwc1(muzzle + 8) + 0.75f);
         swc1(muzzle, lwc1(muzzle) + u2f(0x3e19999au));
         mat4_transform(V(muzzle), V(muzzle), M(mat));
-        vec3_add(V(muzzle), V(muzzle), V(OV(0x00166dc0)));
+        vec3_add(V(muzzle), V(muzzle), camera_view().position.ref());
         if (lw(P + 0x2084) == st && (lhu(lwu(P + 0x2080) + 0x34) & 1u) != 0 && lbu(P + 0x20ac) == 0) {
             cam_effect_add(m, 0xff0f0fffu, nullptr, 0x26, -1, 1.0f, 0.0f, 90.0f);
             vec3_set_length(V(hit), V(dir), 20.0f);
             vec3_add(V(hit + 0x10), V(hit), V(muzzle));
             V(hit) = V(hit + 0x10);
-            if (segment_collide(OV(0x00166dc0), hit, 0, m, 0) != 0) {
+            if (segment_collide(camera_view().position.ee_addr(), hit, 0, m, 0) != 0) {
                 const uint32_t o = coll_hit_moby();
                 if (o != 0 && (lhu(o + 0x34) & 0x1000u) != 0) target = o;
             }
@@ -613,7 +614,7 @@ void blaster_update(uint32_t m) {
     }
     if (target != 0 && lh(pv + 4) == 0 && sub_00233e98(-1) != 0) {  // the lock-on reticle
         const uint32_t w = moby_pvar_word0(target);
-        const float d = fpu_div(vec3_distance(V(OV(0x00166dc0)), V(target + 0x10)), 50.0f);
+        const float d = fpu_div(vec3_distance(camera_view().position.ref(), V(target + 0x10)), 50.0f);
         V(v30) = V(target + 0x10);
         const float up = w != 0 ? lwc1(w + 0x10) : 0.5f;
         const float k = u2f(0x3f666666u) - d * u2f(0x3f266666u);

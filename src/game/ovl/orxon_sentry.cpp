@@ -13,6 +13,7 @@
 #include <game/ovl/shared_spawns.h>
 #include <game/ovl/walker.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -164,7 +165,7 @@ void orx_class1196_update_l10(uint32_t m) {
     orx_2dfc38_l10(m);
     const uint32_t watched = lwu(pv + 0x100);
     joint_node_scale(m, 0, pv + 0x270, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 29.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 29.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x17);
     }
@@ -380,7 +381,7 @@ void orx_class1199_update_l10(uint32_t m) {
     orx_2e17c0_l10(m);
     const uint32_t watched = lwu(pv + 0x100);
     joint_node_scale(m, 1, pv + 0x270, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 29.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 29.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x17);
     }

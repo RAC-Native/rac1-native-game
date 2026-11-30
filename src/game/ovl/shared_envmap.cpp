@@ -16,6 +16,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/shadows.h>
 #include <game/ovl/variants_l16.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -105,7 +106,7 @@ void envmap_uvs(int32_t n, uint32_t normals, uint32_t verts, uint32_t out) {
     for (int32_t i = 0; i < n; ++i, out += 8) {
         const uint32_t at = static_cast<uint32_t>(i) * 0xc;
         Vec4 eye{};  // (the camera to the point, made a unit; the w words 1.0 as the original sets them)
-        vec3_sub(eye, packed(verts + at, 1.0f), V(OV(0x00166dc0)));
+        vec3_sub(eye, packed(verts + at, 1.0f), camera_view().position.ref());
         vec3_set_length(eye, eye, 1.0f);
         Vec4 normal = packed(normals + at, 1.0f);
         vec3_set_length(normal, normal, 1.0f);

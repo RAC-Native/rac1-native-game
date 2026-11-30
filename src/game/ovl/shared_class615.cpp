@@ -34,6 +34,7 @@
 #include <game/ovl/variants_l8.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -408,7 +409,7 @@ void class615_camera_goal(uint32_t pos, uint32_t rot, uint32_t m) {
     // the side of the pad (its yaw +/- a quarter turn) nearer the camera's goal
     const float left = angle_add(lwc1(m + 0x48), u2f(0x3fc90fdb));
     const float right = angle_add(lwc1(m + 0x48), u2f(0xbfc90fdb));
-    const float toward = atan2_f(fpu_sub(lwc1(OV(0x00166dc0)), lwc1(m + 0x10)), fpu_sub(lwc1(OV(0x00166dc4)), lwc1(m + 0x14)));
+    const float toward = atan2_f(fpu_sub(camera_view().position.x, lwc1(m + 0x10)), fpu_sub(camera_view().position.y, lwc1(m + 0x14)));
     const float side = angle_dist(toward, left) < angle_dist(toward, right) ? left : right;
     vec3_add(V(sp), V(HERO_POS), V(m + 0x10));
     vec3_scale(V(sp), V(sp), 0.5f);
@@ -465,7 +466,7 @@ void class615_update(uint32_t m) {
             sh(pv + 0x10, static_cast<uint32_t>(t));
             hero_set_state(PAD_STATE, 0);
             hero_anim_set(0x57, 0, static_cast<float>(frame_scale_i(6)));
-            camera_scripted_set(OV(0x00166dc0), OV(0x00166dd0), 1, 0, 0);
+            camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             sb(m + 0x20, 2);
             sh(pv + 0x10, static_cast<uint32_t>(frame_scale_i(60)));
             sw(pv + 0x110, 0);
@@ -486,13 +487,13 @@ void class615_update(uint32_t m) {
             uid5_set_pvar_90(goal_rot);
             sw(OV(0x0017e508), 1);
             hud_message_force(6, 0);
-            const uint32_t cam = lwu(OV(0x00166e00));
-            if (cam != 0 && lh(cam + 0x86) != 5) camera_scripted_set(OV(0x00166dc0), OV(0x00166dd0), 1, 0, 0);
+            const uint32_t cam = camera_view().active;
+            if (cam != 0 && camera_at(cam).type != 5) camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             // the first unlit light (12: all lit)
             int32_t unlit = 0;
             bool playing = false;
             if (!(0.99f <= lwc1(pv + 0x110)) ||
-                !(angle_dist(lwc1(OV(0x00166c80) + 0x158), lwc1(goal_rot + 8)) < u2f(0x3c8efa35))) {
+                !(angle_dist(camera_view().angles.z, lwc1(goal_rot + 8)) < u2f(0x3c8efa35))) {
                 // the camera not there yet: the hero's look-around animation
                 if ((lwu(0x0013fde8) & 2) != 0) hero_anim_set(0x58, 0, static_cast<float>(frame_scale_i(6)));
             } else {

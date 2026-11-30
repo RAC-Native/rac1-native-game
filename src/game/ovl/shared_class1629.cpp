@@ -12,17 +12,17 @@
 #include <game/ovl/variants.h>
 #include <game/ovl/variants_l14.h>
 #include <game/ovl/variants_l8.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 // orig: L8:0x003085f0 L14:0x003088b0
 void class1629_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t cam = OV(0x00166dc0);
     const uint32_t wind = on_level(OLTANIS) ? L14_ADDR(0x00162230) : L8_ADDR(0x00162360);  // (class 1400's record +0x20)
     const uint32_t sp = ee_stack_alloc(0xd0);
     const uint32_t at = sp, centre = sp + 0x10, rel = sp + 0x20, vel = sp + 0x30;
-    vec3_sub(V(at), V(cam), V(m + 0x10));
+    vec3_sub(V(at), camera_view().position.ref(), V(m + 0x10));
     sw(at + 8, 0);
     if (vec3_dot(V(at), V(at)) < fpu_mul(lwc1(pv + 4), lwc1(pv + 4))) {
         lq_sq(centre, m + 0x10);
@@ -36,7 +36,7 @@ void class1629_update(uint32_t m) {
             const float r = rand_range_f(lwc1(pv + 0xc), lwc1(pv + 8));
             swc1(at, fpu_add(lwc1(at), fpu_mul(cos_vu(a), r)));
             swc1(at + 4, fpu_add(lwc1(at + 4), fpu_mul(sin_vu(a), r)));
-            vec3_sub(V(rel), V(at), V(cam));
+            vec3_sub(V(rel), V(at), camera_view().position.ref());
             if (vec2_length(V(rel)) <= lwc1(pv + 0x10)) continue;
             swc1(vel, fpu_add(lwc1(wind), rand_range_f(-gust, gust)));
             swc1(vel + 4, fpu_add(lwc1(wind + 4), rand_range_f(-gust, gust)));

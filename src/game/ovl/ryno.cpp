@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -187,7 +188,7 @@ void ryno_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
 
     Mat4 cam_m{}, cam_t{};
-    mat3_copy(cam_m, M(OV(0x00166c80u)));
+    mat3_copy(cam_m, camera_view().view_matrices[0].ref());
     mat3_transpose(cam_t, cam_m);
 
     if (lbu(m + 0x20) - 2u < 2u) {
@@ -212,7 +213,7 @@ void ryno_update(uint32_t m) {
         {
             EeStackFrame sf(0x20);
             const uint32_t aim_addr = sf, pt_addr = sf + 0x10;
-            V(aim_addr) = V(OV(0x00166dd0u));
+            V(aim_addr) = camera_view().angles.ref();
             swc1(aim_addr + 4, -lwc1(aim_addr + 4));
             moby_chain_point_v(m, lbu(pv + 5), V(pt_addr));
             found = static_cast<uint32_t>(
@@ -244,7 +245,7 @@ void ryno_update(uint32_t m) {
                 sw(pv, 0);
                 sw(pv + 0xc, 0);
             } else {
-                const float d = vec3_distance(V(OV(0x00166dc0u)), V(tgt + 0x10));
+                const float d = vec3_distance(camera_view().position.ref(), V(tgt + 0x10));
                 const uint32_t tgt2 = lwu(pv);
                 const float ratio = fpu_div(d, 150.0f);
                 Vec4 rpos = V(tgt2 + 0x10);
@@ -353,7 +354,7 @@ void ryno_update(uint32_t m) {
         sh(pv + 0x12, static_cast<uint32_t>(next_slot16));
         sh(pv + 0x12, static_cast<uint32_t>(ee_rem(static_cast<int32_t>(next_slot16), 7)));
 
-        V(pt_addr) = V(OV(0x00166dd0u));
+        V(pt_addr) = camera_view().angles.ref();
         swc1(pt_addr + 4, -lwc1(pt_addr + 4));
         const float PI = u2f(0x40490fdbu);
         const uint32_t next_tgt =

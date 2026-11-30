@@ -25,6 +25,7 @@
 #include <game/ovl/veldin_mobys.h>
 #include <game/port_stubs.h>
 #include <runtime/ee/ee_thread.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -110,16 +111,16 @@ void menu_open(int32_t state) {
 // orig: 0x00276128
 void menu_camera_set() {
     constexpr OvConst<0x00166c80u> C{};
-    swc1(C + 0x144, 256.0f);
-    swc1(C + 0x148, 64.0f);
-    swc1(C + 0x140, 256.0f);
+    camera_view().position.y = 256.0f;
+    camera_view().position.z = 64.0f;
+    camera_view().position.x = 256.0f;
     sd(C + 0x350, 0); sd(C + 0x358, 0);
     sd(C + 0x360, 0); sd(C + 0x368, 0);
     sd(C + 0x370, 0); sd(C + 0x378, 0);
-    swc1(C + 0x37c, 1.0f);
-    swc1(C + 0x350, 1.0f);
-    swc1(C + 0x364, 1.0f);
-    swc1(C + 0x378, 1.0f);
+    camera_view().rows.r2.w = 1.0f;
+    camera_view().rows.r0.x = 1.0f;
+    camera_view().rows.r1.y = 1.0f;
+    camera_view().rows.r2.z = 1.0f;
 }
 
 // The menu's VRAM buffers (0x1c'a1b8: 5 records of address, kind): one or two (hi-res)
@@ -390,9 +391,9 @@ void menu_page_start() {
         if (m == 0) continue;
         sh(m + 0x34, lhu(m + 0x34) & 0xfffdu);
         sw(m + 0x74, OVF(0x002df638));
-        swc1(m + 0x10, lwc1(OV(0x00166c80) + 0x140));
-        swc1(m + 0x14, lwc1(OV(0x00166c80) + 0x144));
-        swc1(m + 0x18, lwc1(OV(0x00166c80) + 0x148));
+        swc1(m + 0x10, camera_view().position.x);
+        swc1(m + 0x14, camera_view().position.y);
+        swc1(m + 0x18, camera_view().position.z);
         sw(m + 0x40, 0);
         sw(m + 0x44, 0);
         sw(m + 0x48, 0);
@@ -649,8 +650,8 @@ void menu_update() {
         if (lh(0x001516d8) != 0) return;
         sw(OV(0x0015f578), 0x1e000);
         sub_002a07c8();
-        lq_sq(OV(0x00166dc0), MS + 0x40);
-        lq_sq(OV(0x00166dd0), MS + 0x50);
+        camera_view().position.copy_from_ee(MS + 0x40);
+        camera_view().angles.copy_from_ee(MS + 0x50);
         swc1(OV(0x0016caf0), lwc1(MS + 0xe8));
         moby_lists_swap(0);
         if (lwu(MS + 0x140) != 0) {

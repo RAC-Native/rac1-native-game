@@ -15,6 +15,7 @@
 #include <game/port_stubs.h>
 #include <runtime/kernel/bootstrap.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -331,7 +332,7 @@ void ship_update(uint32_t m) {
         }
         sw(m + 0x90, col);
         draw_callback_add(OVF(0x002935b8), m);
-        if (vec2_distance(V(m + 0x10), V(OV(0x00166dc0))) < 32.0f) sub_001f93e0(OVF(0x0028e670), m);
+        if (vec2_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) sub_001f93e0(OVF(0x0028e670), m);
     }
     const uint32_t hatch = OV(0x001bd880) + static_cast<uint32_t>(lh(0x0013e056)) * 0x10;
     if (lh(pv + 0xc) != 0) {

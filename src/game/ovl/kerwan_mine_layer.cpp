@@ -23,6 +23,7 @@
 #include <game/ovl/walker.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -295,7 +296,7 @@ void kerwan_class578_update_l3(uint32_t m) {
             return;
         }
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 32.0f) moby_floor_band(m);
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) moby_floor_band(m);
     ee_stack_free(0x160);
 }
 
@@ -382,7 +383,7 @@ void kerwan_class627_update_l3(uint32_t m) {
         break;
     }
     case 4: {  // (0x002cc224) the blast
-        const float cam_d = vec2_distance(V(m + 0x10), V(OV(0x00166dc0)));
+        const float cam_d = vec2_distance(V(m + 0x10), camera_view().position.ref());
         const int32_t n = mobys_in_sphere(m + 0x10, 2.0f, 0x10, m, 0);
         lq_sq(sp + 0x50, m + 0x10);
         moby_list_hit_coll(m, V(sp + 0x50), n, 0, NOT_ADDR(0x810001u), 4, 1, 3.0f, 0.25f, 1.5f);
@@ -442,9 +443,9 @@ void kerwan_class627_update_l3(uint32_t m) {
         }
         moby_sound_start(0, 0, m);
         // the camera shake (Veldin's 0x166de0 / its count 0x166de8)
-        if (cam_d < 20.0f) swc1(OV(0x00166de0), fpu_sub(u2f(0x3ecccccdu), fpu_mul(cam_d, u2f(0x3c8f5c29u))));
-        else swc1(OV(0x00166de0), u2f(0x3d4cccd0u));
-        sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x19)));
+        if (cam_d < 20.0f) camera_view().shake.x = fpu_sub(u2f(0x3ecccccdu), fpu_mul(cam_d, u2f(0x3c8f5c29u)));
+        else camera_view().shake.x = u2f(0x3d4cccd0u);
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
         effect_spawn(sp, m + 0x10, 0, 0);
         moby_list_remove(m, OV(0x001b07b0));
         gone();

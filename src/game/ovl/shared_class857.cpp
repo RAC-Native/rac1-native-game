@@ -40,6 +40,7 @@
 #include <game/ovl/walker.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -195,7 +196,7 @@ void class857_draw(uint32_t m) {
 // orig: L6:0x002f2148 L10:0x002d6180
 float class857_score(uint32_t m, uint32_t o, int32_t state) {
     const float dist = vec2_distance(V(m + 0x10), V(o + 0x10));
-    const float off_view = angle_dist(lwc1(OV(0x00166dd8)), yaw_to(m, lwc1(o + 0x10), lwc1(o + 0x14)));
+    const float off_view = angle_dist(camera_view().angles.z, yaw_to(m, lwc1(o + 0x10), lwc1(o + 0x14)));
     const float turn = angle_dist(lwc1(m + 0x48), yaw_to(m, lwc1(o + 0x10), lwc1(o + 0x14)));
     float score = fpu_add(dist, fpu_mul(turn, 10.0f));
     score = fpu_add(score, fpu_mul(off_view, 3.0f));
@@ -832,7 +833,7 @@ void tail(uint32_t m, uint32_t pv, Frame& f) {
         }
     }
     if (lbu(m + 0x31) != 0) {
-        if (vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 17.0f) {
+        if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 17.0f) {
             moby_floor_band(m);
             sb(m + 0x7f, 0xd);
         }

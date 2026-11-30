@@ -31,6 +31,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -363,7 +364,7 @@ void class28_visuals(uint32_t m) {
     const uint32_t t = tunings();
     // the first glow half a unit from the muzzle toward the camera
     moby_chain_point_v(m, 1, V(muzzle));
-    vec3_sub(V(back), V(muzzle), V(OV(0x00166dc0)));
+    vec3_sub(V(back), V(muzzle), camera_view().position.ref());
     vec3_set_length(V(back), V(back), -0.5f);
     vec3_add(V(pv + 0x1e0), V(muzzle), V(back));
     // the sparks: one drifting, three still (their life 2 frames, grey, the last sometimes long)

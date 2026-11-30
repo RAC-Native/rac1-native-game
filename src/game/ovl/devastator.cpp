@@ -9,6 +9,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -320,7 +321,7 @@ void devastator_update(uint32_t m) {
     }
 
     Mat4 cam_m{}, cam_t{};
-    mat3_copy(cam_m, M(OV(0x00166c80u)));
+    mat3_copy(cam_m, camera_view().view_matrices[0].ref());
     mat3_transpose(cam_t, cam_m);
 
     (void)timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv)));
@@ -343,7 +344,7 @@ void devastator_update(uint32_t m) {
     if (hstate == 0x1eu && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0 && lbu(HERO + 0x20ac) == 0) {
         Vec4 ray_dir{0.0f, 0.0f, 70.0f, 0.0f};
         mat4_transform(ray_dir, ray_dir, cam_t);
-        const Vec4& cam_pos = V(OV(0x00166dc0u));
+        const Vec4& cam_pos = camera_view().position.ref();
         Vec4 ray_end{};
         vec3_add(ray_end, cam_pos, ray_dir);
 
@@ -365,7 +366,7 @@ void devastator_update(uint32_t m) {
         cam_effect_add(m, 0xff180a65u, nullptr, 0x27u, -1, 1.0f, spin, 90.0f);
 
         if (lwu(pv + 0x10) != 0 && lwu(pv) == 0 && sub_00233e98(-1) != 0) {
-            const float d = vec3_distance(V(OV(0x00166dc0u)), V(lwu(pv + 0x10) + 0x10));
+            const float d = vec3_distance(camera_view().position.ref(), V(lwu(pv + 0x10) + 0x10));
             const uint32_t locked = lwu(pv + 0x10);
             const float ratio = fpu_div(d, 100.0f);
             Vec4 lock_pt = V(locked + 0x10);
@@ -428,7 +429,7 @@ void devastator_update(uint32_t m) {
                 muzzle.z = fpu_add(muzzle.z, 0.75f);
                 muzzle.y = fpu_add(muzzle.y, u2f(0x3e99999au));
                 mat4_transform(muzzle, muzzle, cam_t);
-                vec3_add(muzzle, muzzle, V(OV(0x00166dc0u)));
+                vec3_add(muzzle, muzzle, camera_view().position.ref());
                 if (lwu(pv + 0x10) != 0) {
                     z_off = lwc1(pv + 0x18);
                 }
@@ -491,7 +492,7 @@ void devastator_update(uint32_t m) {
                     }
 
                     if (!(cone_ang < max_cone)) continue;
-                    if (segment_collide_v(V(OV(0x00166dc0u)), cpos, 6u, m, nullptr) != 0) continue;
+                    if (segment_collide_v(camera_view().position.ref(), cpos, 6u, m, nullptr) != 0) continue;
 
                     best_cand = cand;
                     best_dist = dist3d;

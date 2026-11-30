@@ -23,6 +23,7 @@
 #include <game/ovl/variants.h>
 #include <game/ovl/variants_l15.h>
 #include <game/ovl/variants_l17.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -113,8 +114,8 @@ void gadget_pickup_update(uint32_t m) {
             swc1(turn + c, angle_add(fpu_mul(angle_sub(lwc1(turn1 + c), a), lwc1(pv + 0x40)), a));
             if (c == 0) break;
         }
-        const uint32_t cam = lwu(OV(0x00166e00));
-        if (cam != 0 && lh(cam + 0x86) != 5) camera_scripted_set(at, turn, 1, 0, 0);
+        const uint32_t cam = camera_view().active;
+        if (cam != 0 && camera_at(cam).type != 5) camera_scripted_set(at, turn, 1, 0, 0);
         uid5_set_pvar_80(at);
         uid5_set_pvar_90(turn);
         // the screen faded out (to 1) past a fifth of the way while no scripted camera runs, else in

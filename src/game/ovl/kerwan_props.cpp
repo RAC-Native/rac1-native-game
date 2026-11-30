@@ -15,6 +15,7 @@
 #include <game/ovl/veldin_mobys.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -311,7 +312,7 @@ void citizen_mark(uint32_t table, uint32_t m) {
 void kerwan_class914_update_l3(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0xe0);
     const uint32_t pv = lwu(m + 0x78);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 26.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 26.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

@@ -8,6 +8,7 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -178,7 +179,7 @@ uint32_t auto_aim_target(uint32_t ignore, const Vec4& from, const Vec4& dir, flo
             if (r < d) size = size - s;
         }
         if (!(size < cone)) continue;
-        if (segment_collide_v(V(OV(0x00166dc0)), tgt, 6, ignore, nullptr) != 0) continue;
+        if (segment_collide_v(camera_view().position.ref(), tgt, 6, ignore, nullptr) != 0) continue;
         *pitch = -tp;
         best = m;
         best_d = d;
@@ -551,7 +552,7 @@ int32_t sub_0028c8b0(uint32_t obj, float x, float lo, float hi) {
 // orig: 0x0028c9a0 — sub_0028c8b0 on the range object *(obj+8) with the distance of pos
 // from the camera position 0x166dc0 and the range's limits.
 int32_t sub_0028c9a0(uint32_t obj, uint32_t pos) {
-    const float d = vec3_distance(sound_view().vec_at(pos).ref(), V(OV(0x00166dc0)));
+    const float d = vec3_distance(sound_view().vec_at(pos).ref(), camera_view().position.ref());
     const uint32_t r = sound_view().slot_at(obj).def;
     return sub_0028c8b0(r, d, lwc1(r + 0), lwc1(r + 4));
 }

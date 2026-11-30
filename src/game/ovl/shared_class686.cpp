@@ -17,6 +17,7 @@
 #include <game/ovl/variants_l1.h>
 #include <game/ovl/variants_l14.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -94,7 +95,7 @@ void class686_update(uint32_t m) {
         return;
     }
     // the blast
-    const float cam_far = vec3_distance(V(OV(0x00166dc0)), V(pos));
+    const float cam_far = vec3_distance(camera_view().position.ref(), V(pos));
     const float scale = low_detail() ? 4.0f : 8.0f;
     vec3_scale(V(pv), V(pv), u2f(0xbf0ccccdu));  // (-0.55)
     if (low_detail()) {
@@ -108,7 +109,7 @@ void class686_update(uint32_t m) {
         const int32_t cls = hit != 0 ? lh(hit + 0xa6) : 0;
         moby_sound_start(hit != 0 && cls >= 709 && cls < 712 ? 2 : 1, 0, m);
     }
-    const float cam_near = vec3_distance(V(pos), V(OV(0x00166dc0)));
+    const float cam_near = vec3_distance(V(pos), camera_view().position.ref());
     int32_t bursts = low_detail() ? 2 : 5;
     if (cam_near < fpu_add(int_to_float(bursts), int_to_float(bursts))) bursts = float_to_int(cam_near) / 2;
     float close = 0.0f;  // (how much nearer than 7 the camera is)
@@ -177,7 +178,7 @@ void class686_update(uint32_t m) {
         const uint32_t opv = lwu(other + 0x78);
         if (lh(opv + 4) != 0 || lw(opv) != 0) continue;
         if (point_in_box(0x0013f3d0, lw(opv + 8)) == 0) continue;
-        if (point_in_box(OV(0x00166dc0), lw(opv + 8)) == 0) continue;
+        if (point_in_box(camera_view().position.ee_addr(), lw(opv + 8)) == 0) continue;
         sw(opv, static_cast<uint32_t>(frame_scale_i(rand_range(0x3c, 0xb4))));
     }
     moby_retire(m);

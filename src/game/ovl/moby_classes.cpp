@@ -20,6 +20,7 @@
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -1226,7 +1227,7 @@ void crate_shatter(uint32_t m, uint32_t fx, uint32_t src) {
         big = 1; small = 0;
     }
     const float step = u2f(0x3fc8f5c3u);
-    float yaw = atan2_f(lwc1(OV(0x00166dc0)) - lwc1(m + 0x10), lwc1(OV(0x00166dc4)) - lwc1(m + 0x14));
+    float yaw = atan2_f(camera_view().position.x - lwc1(m + 0x10), camera_view().position.y - lwc1(m + 0x14));
     yaw = angle_sub(yaw, lwc1(m + 0x48)) + u2f(0x40490fdau);
     yaw = angle_wrap(static_cast<float>(float_to_int(fpu_div(yaw, step))) * step);
     Vec4 ang;
@@ -1279,7 +1280,7 @@ void crate_shatter(uint32_t m, uint32_t fx, uint32_t src) {
     vec3_set_length(at, V(m + 0xe0), 0.5f);
     vec3_add(at, at, V(m + 0x10));
     Vec4 d;
-    vec3_sub(d, V(m + 0x10), V(OV(0x00166dc0)));
+    vec3_sub(d, V(m + 0x10), camera_view().position.ref());
     Vec4 still;
     vec_clear(still);
     const float dist = vec3_length(d);
@@ -2111,7 +2112,7 @@ void wrench_pull_pickups(uint32_t m) {
 // orig: 0x002a8028
 void wrench_hit_burst(uint32_t m) {
     Vec4 dir;  // the view vector, then (x, y, z only) each spark's direction
-    vec3_sub(dir, V(OV(0x00166dc0)), coll_hit_point());
+    vec3_sub(dir, camera_view().position.ref(), coll_hit_point());
     const float pi = u2f(0x40490fdbu);
     const float pitch = -atan2_f(vec2_length(dir), dir.z);
     // (the original also takes atan2_f(dir.x, dir.y) here and drops it)
@@ -2283,9 +2284,9 @@ void wrench_update(uint32_t m) {
             if ((lwu(0x0013cae0) & 0xau) != 0) cam_effect_add(m, 0xff917267u, nullptr, 0x25, -1, 1.0f, 0.0f, 90.0f);
             sh(p + 0x7e, 0);
             Vec4 aim;
-            vec_from_spherical_v(aim, 10.0f, lwc1(OV(0x00166dd8)), -lwc1(OV(0x00166dd4)));
-            vec3_add(aim, aim, V(OV(0x00166dc0)));
-            if (segment_collide_v(V(OV(0x00166dc0)), aim, 4, lwu(P + 0x2080), nullptr) != 0) {
+            vec_from_spherical_v(aim, 10.0f, camera_view().angles.z, -camera_view().angles.y);
+            vec3_add(aim, aim, camera_view().position.ref());
+            if (segment_collide_v(camera_view().position.ref(), aim, 4, lwu(P + 0x2080), nullptr) != 0) {
                 sh(p + 0x7e, hs0);
                 V(p + 0x50) = coll_hit_point();
             }
@@ -2602,22 +2603,22 @@ void wrench_update(uint32_t m) {
 // within 3/4 pi of the hero's facing, or the hero is still (speed P+0x164 under 0.1 dt).
 // orig: 0x002a4e48
 void moby_1007_update(uint32_t m) {
-    const uint32_t C = OV(0x00166c80), P = 0x0013f350;
-    const uint32_t cam = lwu(C + 0x180);
+    const uint32_t P = 0x0013f350;
+    const uint32_t cam = camera_view().active;
     if (cam == 0) {
         swc1(m + 0x10, 5.0f);
         swc1(m + 0x18, 5.0f);
         swc1(m + 0x14, 5.0f);
         return;
     }
-    V(m + 0x10) = V(cam + 0x30);
+    V(m + 0x10) = camera_at(cam).position.ref();
     Vec4 d, t;
     vec3_sub(d, V(m + 0x10), V(0x0013f3d0));
     float k = vec3_dot(d, V(lwu(P + 0x2080) + 0xe0));
     vec3_scale(t, V(lwu(P + 0x2080) + 0xe0), k);
     vec3_sub(d, d, t);
     if (!(abs_f(k) < 2.5f)) return;
-    if (vec3_length(d) < 0.1f || angle_dist(lwc1(P + 0x98), lwc1(C + 0x158)) < u2f(0x4016cbe4u) || lwc1(P + 0x164) < lwc1(0x0015ed6c) * 0.1f) {
+    if (vec3_length(d) < 0.1f || angle_dist(lwc1(P + 0x98), camera_view().angles.z) < u2f(0x4016cbe4u) || lwc1(P + 0x164) < lwc1(0x0015ed6c) * 0.1f) {
         swc1(m + 0x10, 15.0f);
         swc1(m + 0x18, 15.0f);
         swc1(m + 0x14, 15.0f);

@@ -5,6 +5,7 @@
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -17,11 +18,11 @@ uint64_t sx64(int32_t v) { return static_cast<uint64_t>(static_cast<int64_t>(v))
 void screen_project(uint32_t out, uint32_t in) {
     Mat4 t;
     mat4_identity(t);
-    t.r[3].x = fpu_mul(-lwc1(OV(0x00166dc0)), 1024.0f);
-    t.r[3].y = fpu_mul(-lwc1(OV(0x00166dc4)), 1024.0f);
-    t.r[3].z = fpu_mul(-lwc1(OV(0x00166dc8)), 1024.0f);
+    t.r[3].x = fpu_mul(-camera_view().position.x, 1024.0f);
+    t.r[3].y = fpu_mul(-camera_view().position.y, 1024.0f);
+    t.r[3].z = fpu_mul(-camera_view().position.z, 1024.0f);
     Mat4 m;
-    mat4_mul(m, M(OV(0x00166cc0)), t);
+    mat4_mul(m, camera_view().view_matrices[1].ref(), t);
     Vec4 p;
     vec3_scale(p, V(in), 1024.0f);
     p.w = 1.0f;

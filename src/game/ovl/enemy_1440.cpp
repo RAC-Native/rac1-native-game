@@ -10,6 +10,7 @@
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -576,8 +577,8 @@ void explosion_burst_v(uint32_t src, const Vec4& pos, int32_t snd, float scale, 
     Vec4 at = pos;
     at.w = 2.0f;
     if (point_on_screen_v(at, 10.0f) != -1) {
-        swc1(OV(0x00166de0), scale * u2f(0x3dcccccdu));
-        sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x14)));
+        camera_view().shake.x = scale * u2f(0x3dcccccdu);
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x14)));
     }
     if (src != 0) {
         const uint32_t st = lbu(src + 0x20);
@@ -718,7 +719,7 @@ void e1440_update(uint32_t m) {
         const float g = lwc1(OV(0x00166c00u - 0x7e9c));
         joint_node_spring(m, node, 2, g * u2f(0x3cf5c28fu), g * u2f(0x3e99999au));
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 27.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 27.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

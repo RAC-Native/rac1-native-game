@@ -9,13 +9,13 @@
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};   // the menu's state
 constexpr uint32_t PAD = 0x0013c940;  // pad 1
-constexpr OvConst<0x00166dc0u> CAM{};  // the camera's position
 constexpr uint32_t QS = 0x00141ea0;   // the quick select's 8 items
 // orig: (helper) repeated in 0x0027a3e8 / 0x0027a610: the C remainder by 8 the original computes
 // with a shift (x - ((x < 0 ? x + 7 : x) >> 3 << 3))
@@ -175,11 +175,11 @@ int32_t menu_stats_focus_in(uint32_t w) {
     sw(w + 0x44, m);
     sh(m + 0x34, 0);
     const uint32_t d = lwu(m + 0x78);
-    swc1(m + 0x10, fpu_add(lwc1(CAM), 8.0f));
-    swc1(m + 0x14, fpu_add(lwc1(CAM + 4), 0.5f));
+    swc1(m + 0x10, fpu_add(camera_view().position.x, 8.0f));
+    swc1(m + 0x14, fpu_add(camera_view().position.y, 0.5f));
     swc1(m + 0x44, u2f(0xbff33333));
     sw(m + 0x74, OVF(0x0027cd68));
-    swc1(m + 0x18, fpu_sub(lwc1(CAM + 8), u2f(0x3dcccccd)));
+    swc1(m + 0x18, fpu_sub(camera_view().position.z, u2f(0x3dcccccd)));
     sw(d, w);
     return 0;
 }

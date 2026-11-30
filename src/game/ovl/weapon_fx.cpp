@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -159,7 +160,7 @@ void explosion_body(uint32_t src, const Vec4& P, const Vec4& P16, int32_t n1, in
             ee_stack_free(0x10);
         }
     }
-    vec3_sub(sp10, V(OV(0x00166dc0)), P);
+    vec3_sub(sp10, camera_view().position.ref(), P);
     const float dist = vec3_length(sp10);
     if (E != 0) {
         Vec4 sp30{};
@@ -295,9 +296,9 @@ void explosion_body(uint32_t src, const Vec4& P, const Vec4& P16, int32_t n1, in
         Vec4 sp20 = P;
         sp20.w = 2.0f;
         if (point_on_screen_v(sp20, u2f(0x41200000u)) != -1) {
-            if (dist < u2f(0x41a00000u)) swc1(OV(0x00166de0), u2f(0x3ecccccdu) - dist * u2f(0x3c8f5c29u));
-            else swc1(OV(0x00166de0), u2f(0x3d4cccd0u));
-            sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x19)));
+            if (dist < u2f(0x41a00000u)) camera_view().shake.x = u2f(0x3ecccccdu) - dist * u2f(0x3c8f5c29u);
+            else camera_view().shake.x = u2f(0x3d4cccd0u);
+            camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
         }
     }
     if (src != 0 && C != -1) (void)moby_sound_start(C, 0, src);

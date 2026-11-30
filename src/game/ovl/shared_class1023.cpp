@@ -28,6 +28,7 @@
 #include <game/ovl/variants_l9.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -280,10 +281,9 @@ void class1023_frame(uint32_t m) {
 // orig: L8:0x00301158 L9:0x003009d0
 void class1023_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t camera = OV(0x00166dc0);
-    if (lbu(m + 0x31) == 0 && 40.0f < vec3_distance(V(m + 0x10), V(camera))) return;
+    if (lbu(m + 0x31) == 0 && 40.0f < vec3_distance(V(m + 0x10), camera_view().position.ref())) return;
     joint_node_scale(m, 6, pv + 0x170, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(camera)) < 29.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 29.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x17);
     }

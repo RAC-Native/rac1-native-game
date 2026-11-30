@@ -30,6 +30,7 @@
 #include <functional>
 #include <memory>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -391,7 +392,7 @@ uint32_t flight_camera() {
     const uint32_t flag = lbu(fr + 0xc);
     swc1(OV(0x0016caf0), lwc1(s1 + 0xc));
     projection_setup();
-    lq_sq(CAM, fr);
+    camera_view().position.copy_from_ee(fr);
     Mat4 r;
     vu0_unit_matrix(r);
     vu0_rot_matrix_x(r, r, lwc1(fr + 0x10));
@@ -408,7 +409,7 @@ uint32_t flight_camera() {
     swc1(V0 + 0x374, r.r[1].y);
     swc1(V0 + 0x358, -r.r[2].z);
     swc1(V0 + 0x368, -r.r[0].z);
-    if (cross != 0) vec3_cross_ba(V(CAM + 0x220), V(CAM + 0x230), V(CAM + 0x210));
+    if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
     return flag;
 }
 

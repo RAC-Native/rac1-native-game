@@ -7,6 +7,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/quad_draw.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -186,13 +187,12 @@ void fx1471_effect_start(uint32_t p0, uint32_t p1) {
 void fx1471_beam_prepare(uint32_t p0, uint32_t p1) {
     (void)p0;
     const uint32_t q = ee_stack_alloc(0x90);
-    const uint32_t cam = OV(0x00166dc0u);
     const uint32_t tmpl = OV(0x001e6ce0u);
 
     Mat4 basis{};
     basis.r[3] = V(OV(0x001e6d50u) + (p1 << 6));
     basis.r[3].w = 1.0f;
-    vec3_sub(basis.r[0], V(cam), basis.r[3]);
+    vec3_sub(basis.r[0], camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], basis.r[0], 1.0f);
     vec3_cross_ba(basis.r[1], basis.r[0], V(0x0013f5e0u));
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);
@@ -246,7 +246,7 @@ void fx1471_beam_prepare(uint32_t p0, uint32_t p1) {
     quad_draw(q, 0);
 
     basis.r[3] = V(OV(0x001e6e10u) + (p1 << 4));
-    vec3_sub(basis.r[0], V(cam), basis.r[3]);
+    vec3_sub(basis.r[0], camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], basis.r[0], 1.0f);
     vec3_cross_ba(basis.r[1], basis.r[0], V(0x0013f5e0u));
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);
@@ -341,7 +341,6 @@ void fx1471_beam_strip(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
     Vec4 off_inner{0.0f, 0.0f, base_half_w, 1.0f};
     Vec4 off_outer{0.0f, 0.0f, outer_half_w0, 1.0f};
 
-    const uint32_t cam = OV(0x00166dc0u);
     const uint32_t muz_base = OV(0x001e6d30u) + (p5 << 6);
     const uint32_t muz_pos = muz_base + 0x20;
 
@@ -367,7 +366,7 @@ void fx1471_beam_strip(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
     Mat4 seg_basis{};
     vec3_sub(seg_basis.r[0], w1, w0);
     vec3_set_length(seg_basis.r[0], seg_basis.r[0], 1.0f);
-    vec3_sub(seg_basis.r[1], V(cam), w0);
+    vec3_sub(seg_basis.r[1], camera_view().position.ref(), w0);
     vec3_cross_ba(seg_basis.r[2], seg_basis.r[1], seg_basis.r[0]);
     vec3_set_length(seg_basis.r[2], seg_basis.r[2], 1.0f);
     vec3_cross_ba(seg_basis.r[1], seg_basis.r[0], seg_basis.r[2]);
@@ -391,7 +390,7 @@ void fx1471_beam_strip(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
 
         vec3_sub(seg_basis.r[0], w1, w0);
         vec3_set_length(seg_basis.r[0], seg_basis.r[0], 1.0f);
-        vec3_sub(seg_basis.r[1], V(cam), w0);
+        vec3_sub(seg_basis.r[1], camera_view().position.ref(), w0);
         vec3_cross_ba(seg_basis.r[2], seg_basis.r[1], seg_basis.r[0]);
         vec3_set_length(seg_basis.r[2], seg_basis.r[2], 1.0f);
         vec3_cross_ba(seg_basis.r[1], seg_basis.r[0], seg_basis.r[2]);

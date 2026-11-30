@@ -17,6 +17,7 @@
 #include <game/ovl/variants_l12.h>
 #include <game/ovl/variants_l14.h>
 #include <game/ovl/vu0_regs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -46,7 +47,7 @@ void env_objects_uvs(int32_t n, uint32_t points, uint32_t normals, uint32_t out)
     Vf* r = vf();
     eer::vmacro();
     addbc(r[3], r[0], r[0].v[3], XYZ);  // (1, 1, 1)
-    eer::lqc2_(20, OV(0x00166dc0));
+    eer::lqc2_(20, camera_view().position.ee_addr());
     eer::qmtc2(30, low_word(0x3f000000u));  // (0.5)
     eer::qmtc2(31, low_word(0x3ee66666u));  // (0.45)
     do {  // (as the original: at least one point)

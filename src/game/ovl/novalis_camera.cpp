@@ -11,6 +11,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -87,18 +88,18 @@ void map_waypoints_to_path(uint32_t wp, uint32_t target, int32_t& seg_idx, float
 // orig: L1:0x00314e98 L5:0x00325340 L8:0x00311890 L16:0x002efe48 L17:0x002fc2c8
 void cam_type3_reset(uint32_t cam) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
-    const uint32_t w1 = lwu(cam + 0x70u) + 0x80u;
+    const uint32_t w1 = camera_at(cam).work + 0x80u;
     swc1(w1 + 0x4cu, lw(data + 0x30u) == 3 ? 0.5f : 1.5f);
     sw(w1 + 0x40u, 0);
     swc1(w1 + 0x48u, u2f(0x3e567750u));
 
-    const uint32_t w2 = lwu(cam + 0x70u);
+    const uint32_t w2 = camera_at(cam).work;
     swc1(w2 + 0xe0u, 6.0f);
     swc1(w2 + 0xe4u, 0.5f);
     swc1(w2 + 0xf0u, 2.0f);
 
     const float k01 = u2f(0x3c23d70au);
-    const uint32_t w3 = lwu(cam + 0x70u);
+    const uint32_t w3 = camera_at(cam).work;
     swc1(w3 + 0x20u, u2f(0x3a03126fu));
     swc1(w3 + 0x14u, u2f(0x3e333333u));
     swc1(w3 + 0x10u, k01);
@@ -108,14 +109,14 @@ void cam_type3_reset(uint32_t cam) {
     vec_clear(V(w3));
 
     const float d2 = u2f(0x3e4ccccdu);
-    const uint32_t w4 = lwu(cam + 0x70u) + 0x30u;
+    const uint32_t w4 = camera_at(cam).work + 0x30u;
     swc1(w4 + 0x24u, u2f(0x3e99999au));
     swc1(w4 + 0x20u, k01);
     swc1(w4 + 0x28u, d2);
     sh(w4 + 0x2cu, 0);
     vec_clear(V(w4));
 
-    const uint32_t w5 = lwu(cam + 0x70u);
+    const uint32_t w5 = camera_at(cam).work;
     const uint32_t s0 = w5 + 0x100u;
     vec_clear(V(s0));
     vec_clear(V(w5 + 0x120u));
@@ -125,7 +126,7 @@ void cam_type3_reset(uint32_t cam) {
     swc1(s0 + 0x38u, d2);
     sw(s0 + 0x3cu, 0);
 
-    const uint32_t w6 = lwu(cam + 0x70u) + 0x150u;
+    const uint32_t w6 = camera_at(cam).work + 0x150u;
     sw(w6, 0);
     sw(w6 + 0x10u, 1u);
     sw(w6 + 0x4u, 0);
@@ -145,20 +146,20 @@ void cam_type3_reset(uint32_t cam) {
         map_waypoints_to_path(wp1, rail_path, seg, dist);
     }
 
-    sh(cam + 0x7eu, 0);
+    camera_at(cam).request = 0;
 }
 
 // The camera started: the previous camera's matrix and position taken over, the camera path's segment lengths measured,
 // the direction along the path chosen (data +0x36: the camera ahead of the hero) for kind 3, then the reset.
 // orig: L1:0x00315de0 L5:0x00326288 L8:0x003127d8 L16:0x002f0d90 L17:0x002fd210
 void cam_type3_init(uint32_t cam) {
-    const uint32_t prev = lwu(OV(0x00166e04u));
+    const uint32_t prev = camera_view().previous;
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
-    lq_sq(cam + 0x30u, prev + 0x30u);
-    lq_sq(cam + 0x00u, prev + 0x00u);
-    lq_sq(cam + 0x10u, prev + 0x10u);
-    lq_sq(cam + 0x20u, prev + 0x20u);
-    lq_sq(cam + 0x40u, cam + 0x00u);
+    camera_at(cam).position.copy_from_ee(camera_at(prev).position.ee_addr());
+    camera_at(cam).rows[0].copy_from_ee(prev + 0x00u);
+    camera_at(cam).rows[1].copy_from_ee(camera_at(prev).rows[1].ee_addr());
+    camera_at(cam).rows[2].copy_from_ee(camera_at(prev).rows[2].ee_addr());
+    camera_at(cam).v_40.copy_from_ee(cam + 0x00u);
 
     const int32_t path_idx = lw(data + 0x20u);
     if (path_idx >= 0) {
@@ -190,7 +191,7 @@ void cam_type3_init(uint32_t cam) {
             if (vec3_length(tangent) != 0.0f && next != seg) {
                 vec3_set_length(tangent, tangent, 1.0f);
                 Vec4 cam_off{};
-                vec3_sub(cam_off, V(cam + 0x30u), V(HERO_POS));
+                vec3_sub(cam_off, camera_at(cam).position.ref(), V(HERO_POS));
                 if (0.0f < vec3_dot(cam_off, tangent)) {
                     sh(data + 0x36u, 1u);
                 }
@@ -206,7 +207,7 @@ void cam_type3_init(uint32_t cam) {
 // ahead of the hero on the path or the rail.
 // orig: L1:0x00315358 L5:0x00325800 L8:0x00311d50 L16:0x002f0308 L17:0x002fc788
 void cam_type3_update(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70u);
+    const uint32_t w = camera_at(cam).work;
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const int32_t mode = lw(data + 0x30u);
     const int32_t path_idx = lw(data + 0x20u);
@@ -251,9 +252,9 @@ void cam_type3_update(uint32_t cam) {
         vec3_add(target, lvd::path_row(cam_path + 0x10u + static_cast<uint32_t>(sp78) * 0x10u), seg_off);
         look_base = seg_off;
 
-        swc1(cam + 0x30u, camera_spring(lwc1(cam + 0x30u), target.x, k_aim, damp, 0.0f, w + 0x0u));
-        swc1(cam + 0x34u, camera_spring(lwc1(cam + 0x34u), target.y, k_aim, damp, 0.0f, w + 0x4u));
-        swc1(cam + 0x38u, camera_spring(lwc1(cam + 0x38u), target.z, k_aim, damp, 0.0f, w + 0x8u));
+        camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, target.x, k_aim, damp, 0.0f, w + 0x0u);
+        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, k_aim, damp, 0.0f, w + 0x4u);
+        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, k_aim, damp, 0.0f, w + 0x8u);
     } else if (mode == 2) {
         const uint32_t cam_path = path_at(path_idx);
         const uint32_t wp1 = path_at(lw(data + 0x2cu));
@@ -308,9 +309,9 @@ void cam_type3_update(uint32_t cam) {
         }
         approach_step(w + 0x10u, k_pos, u2f(0x391d4952u));
 
-        swc1(cam + 0x30u, camera_spring(lwc1(cam + 0x30u), target.x, lwc1(w + 0x10u), damp, 0.0f, w + 0x0u));
-        swc1(cam + 0x34u, camera_spring(lwc1(cam + 0x34u), target.y, lwc1(w + 0x10u), damp, 0.0f, w + 0x4u));
-        swc1(cam + 0x38u, camera_spring(lwc1(cam + 0x38u), target.z, lwc1(w + 0x10u), damp, 0.0f, w + 0x8u));
+        camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, target.x, lwc1(w + 0x10u), damp, 0.0f, w + 0x0u);
+        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, lwc1(w + 0x10u), damp, 0.0f, w + 0x4u);
+        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, lwc1(w + 0x10u), damp, 0.0f, w + 0x8u);
     } else {
         const uint32_t cam_path = path_at(path_idx);
         Vec4 target{};
@@ -327,9 +328,9 @@ void cam_type3_update(uint32_t cam) {
         }
 
         const float k_base = u2f(0x3c23d70au);
-        swc1(cam + 0x30u, camera_spring(lwc1(cam + 0x30u), target.x, k_base, damp, 0.0f, w + 0x0u));
-        swc1(cam + 0x34u, camera_spring(lwc1(cam + 0x34u), target.y, k_base, damp, 0.0f, w + 0x4u));
-        swc1(cam + 0x38u, camera_spring(lwc1(cam + 0x38u), target.z, k_base, damp, 0.0f, w + 0x8u));
+        camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, target.x, k_base, damp, 0.0f, w + 0x0u);
+        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, k_base, damp, 0.0f, w + 0x4u);
+        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, k_base, damp, 0.0f, w + 0x8u);
     }
 
     if (lw(data + 0x24u) < 0) {
@@ -347,41 +348,41 @@ void cam_type3_update(uint32_t cam) {
     }
 
     Vec4 up_off{}, aim_pt{}, dir{};
-    vec3_set_length(up_off, V(OV(0x00166e30u)), lwc1(w + 0x80u + 0x4cu));
+    vec3_set_length(up_off, camera_view().axis.ref(), lwc1(w + 0x80u + 0x4cu));
     vec3_add(aim_pt, up_off, look_base);
-    vec3_sub(dir, aim_pt, V(cam + 0x30u));
+    vec3_sub(dir, aim_pt, camera_at(cam).position.ref());
 
     const float len = vec3_length(dir);
     float off_ang = 0.0f;
     if (len != 0.0f) {
         vec3_scale(dir, dir, fpu_div(1.0f, len));
-        off_ang = fpu_sub(u2f(0x3fc90fdbu), asin_f(vec3_dot(dir, V(cam))));
+        off_ang = fpu_sub(u2f(0x3fc90fdbu), asin_f(vec3_dot(dir, camera_at(cam).rows[0].ref())));
     }
 
     approach_step(w + 0x50u, k_aim, u2f(0x391d4952u));
     const float turn = camera_angle_spring(0.0f, off_ang, lwc1(w + 0x50u), damp, 0.0f, w + 0x64u);
 
     Vec4 axis{};
-    vec3_cross_ba(axis, dir, V(cam + 0x40u));
-    vec_rotate_axis(V(cam), V(cam + 0x40u), axis, turn);
-    vec3_set_length(V(cam + 0x40u), V(cam), 1.0f);
-    vec3_set_length(V(cam), V(cam), 1.0f);
-    vec3_cross_ba(V(cam + 0x10u), V(cam), V(OV(0x00166e30u)));
-    vec3_set_length(V(cam + 0x10u), V(cam + 0x10u), 1.0f);
-    vec3_cross_ba(V(cam + 0x20u), V(cam + 0x10u), V(cam));
+    vec3_cross_ba(axis, dir, camera_at(cam).v_40.ref());
+    vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).v_40.ref(), axis, turn);
+    vec3_set_length(camera_at(cam).v_40.ref(), camera_at(cam).rows[0].ref(), 1.0f);
+    vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), camera_view().axis.ref());
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
 }
 
 // The camera handed back (+0x7e: 5 for kind 3, else 3) unless the hero still asks for it and rides its rail forward.
 // orig: L1:0x00316030 L5:0x003264d8 L8:0x00312a28 L16:0x002f0fe0 L17:0x002fd460
 void cam_type3_exit(uint32_t cam) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
-    if (lw(HERO_CAM_REQ) == lh(cam + 0x86u)) {
+    if (lw(HERO_CAM_REQ) == camera_at(cam).type) {
         const int32_t k = lw(data + 0x24u);
         if (k < 0) return;
         const uint32_t rail = lvd::rail_spine(lvd::rail(k));
         if (lwu(RAIL_PATH) == rail && lw(RAIL_REV) == 0) return;
     }
-    sh(cam + 0x7eu, lw(data + 0x30u) == 3 ? 5u : 3u);
+    camera_at(cam).request = lw(data + 0x30u) == 3 ? 5u : 3u;
 }
 
 }  // namespace rac1

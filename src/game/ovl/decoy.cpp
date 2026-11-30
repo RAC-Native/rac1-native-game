@@ -9,6 +9,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -204,7 +205,7 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
 
     V(from) = V(p2);
     Mat4 cam_m{}, cam_t{};
-    mat3_copy(cam_m, M(OV(0x00166c80u)));
+    mat3_copy(cam_m, camera_view().view_matrices[0].ref());
     mat3_transpose(cam_t, cam_m);
 
     const uint32_t decoy = lwu(p1 + 0x50);
@@ -262,8 +263,8 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
             dir.y = fpu_mul(sin_vu(cam_yaw), reach);
 
             Vec4 ray_end{};
-            vec3_add(ray_end, V(OV(0x00166dc0u)), dir);
-            if (segment_collide_v(V(OV(0x00166dc0u)), ray_end, 2u, p0, nullptr) != 0) {
+            vec3_add(ray_end, camera_view().position.ref(), dir);
+            if (segment_collide_v(camera_view().position.ref(), ray_end, 2u, p0, nullptr) != 0) {
                 if (coll_hit_moby() != lwu(0x001413d0u)) {
                     V(target) = coll_hit_point();
                     hit_ok = 1;
@@ -275,7 +276,7 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
                 swc1(target + 0x0, fpu_mul(fpu_mul(cos_vu(cam_yaw), reach), 5.0f));
                 swc1(target + 0x8, fpu_mul(reach_z, 5.0f));
                 swc1(target + 0x4, fpu_mul(fpu_mul(sin_vu(cam_yaw), reach), 5.0f));
-                vec3_add(V(target), V(target), V(OV(0x00166dc0u)));
+                vec3_add(V(target), V(target), camera_view().position.ref());
             }
         }
     }

@@ -15,6 +15,7 @@
 #include <game/ovl/variants.h>
 #include <game/ovl/variants_l14.h>
 #include <game/ovl/variants_l5.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -105,7 +106,7 @@ void class1511_update(uint32_t m) {
         sw(pv + 0x68, (lbu(pv + 0x6e) << 16) | (lbu(pv + 0x6d) << 8) | lbu(pv + 0x6c));
     }
     const uint32_t pos = m + 0x10;
-    const float dist = vec2_distance(V(OV(0x00166dc0)), V(pos));
+    const float dist = vec2_distance(camera_view().position.ref(), V(pos));
     if (48.0f <= dist) return;
     if (32.0f <= dist) {
         const float fade = fpu_sub(1.0f, fpu_mul(fpu_sub(dist, 32.0f), 0.0625f));

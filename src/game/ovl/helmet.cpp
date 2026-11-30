@@ -10,6 +10,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/veldin_mobys.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -42,7 +43,7 @@ void helmet_spawn_fx(uint32_t m) {
     const uint32_t pos = ee_stack_alloc(0x10);
     Vec4 step;
 
-    vec3_sub(V(pos), V(OV(0x00166dc0u)), V(mpos));
+    vec3_sub(V(pos), camera_view().position.ref(), V(mpos));
     vec3_set_length(V(pos), V(pos), u2f(0xbe99999au));
     vec3_set_length(step, V(pos), u2f(0x3dcccccdu));
     vec3_add(V(pos), V(pos), V(mpos));

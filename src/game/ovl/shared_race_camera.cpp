@@ -13,6 +13,7 @@
 #include <game/ovl/variants_l5.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -46,22 +47,22 @@ uint32_t lean_scale() { return on_level(RILGAR) ? L5_ADDR(0x001621a8) : L16_ADDR
 // orig: L5:0x003294c0 L16:0x002f3fc8
 void race_cam_params(float dist, float height, float lift, float boost_dist, float boost_height, float boost_lift, float k,
                      float damp) {
-    const uint32_t c = lwu(OV(0x00166e00));
-    const uint32_t d = lwu(c + 0x70);
+    const uint32_t c = camera_view().active;
+    const uint32_t d = camera_at(c).work;
     swc1(d + 0x18c, boost_lift);
     swc1(d + 0x184, dist);
     swc1(d + 0x188, height);
     swc1(d + 0x180, lift);
     swc1(d + 0x190, boost_dist);
     swc1(d + 0x194, boost_height);
-    const uint32_t d2 = lwu(c + 0x70);  // (read again after the stores)
+    const uint32_t d2 = camera_at(c).work;  // (read again after the stores)
     swc1(d2 + 0x10, k < 0.0f ? u2f(0x3c23d70au) : k);
     swc1(d2 + 0x14, damp < 0.0f ? u2f(0x3e4ccccdu) : damp);
 }
 
 // orig: L5:0x00329358 L16:0x002f3e60
 void race_cam_anchor(uint32_t cam) {
-    const uint32_t d = lwu(cam + 0x70);
+    const uint32_t d = camera_at(cam).work;
     const uint32_t point = d + 0x80;
     Vec4 up_off{};
     mat4_transform(up_off, Vec4{0.0f, 0.0f, u2f(0x3f333333u), 0.0f}, M(HERO));
@@ -85,32 +86,32 @@ void race_cam_anchor(uint32_t cam) {
 
 // orig: L5:0x00329540 L16:0x002f4048
 void race_cam_basis(uint32_t cam) {
-    const uint32_t d = lwu(cam + 0x70);
+    const uint32_t d = camera_at(cam).work;
     race_cam_anchor(cam);
     const uint32_t point = d + 0x80;
     Vec4 back{}, up{}, lift{}, at{}, dir{};
     vec3_set_length(back, V(lwu(HERO_MOBY) + 0xc0), 1.0f);  // (the board's facing, at the distance behind the point)
     vec3_set_length(back, back, lwc1(d + 0xe0));
-    vec3_sub(V(cam + 0x30), V(point), back);
+    vec3_sub(camera_at(cam).position.ref(), V(point), back);
     vec3_set_length(up, V(HERO_AXIS), -1.0f);
     vec3_set_length(back, up, lwc1(d + 0xf0));  // (the height)
-    vec3_add(V(cam + 0x30), V(cam + 0x30), back);
+    vec3_add(camera_at(cam).position.ref(), camera_at(cam).position.ref(), back);
     vec3_set_length(lift, up, lwc1(point + 0x4c));
     vec3_add(at, lift, V(point));
-    vec3_sub(dir, at, V(cam + 0x30));
-    vec3_set_length(V(cam), dir, 1.0f);
-    vec3_cross_ba(V(cam + 0x10), V(cam), up);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_set_length(V(cam + 0x20), V(cam + 0x20), 1.0f);
-    lq_sq(cam + 0x40, cam);
+    vec3_sub(dir, at, camera_at(cam).position.ref());
+    vec3_set_length(camera_at(cam).rows[0].ref(), dir, 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), up);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_set_length(camera_at(cam).rows[2].ref(), camera_at(cam).rows[2].ref(), 1.0f);
+    camera_at(cam).v_40.copy_from_ee(cam);
 }
 
 // orig: L5:0x003296e0 L16:0x002f41e8
 void race_cam_setup(uint32_t cam) {
     const uint32_t par = entry_params(cam);
     sw(par + 0x48, 0);
-    const uint32_t d = lwu(cam + 0x70);
+    const uint32_t d = camera_at(cam).work;
     swc1(d + 0x184, lwc1(par + 0x28));
     swc1(d + 0x188, lwc1(par + 0x2c));
     swc1(d + 0x180, lwc1(par + 0x30));
@@ -120,7 +121,7 @@ void race_cam_setup(uint32_t cam) {
     vec_clear(V(d + 0x1b0));
     vec_clear(V(d + 0x1c0));
     {
-        const uint32_t point = lwu(cam + 0x70) + 0x80;
+        const uint32_t point = camera_at(cam).work + 0x80;
         sw(point + 0x40, 5);
         sw(point + 0x44, lwu(HERO_MOBY));
         swc1(point + 0x48, u2f(0x3e567750u));
@@ -129,13 +130,13 @@ void race_cam_setup(uint32_t cam) {
         swc1(point + 0x4c, lwc1(d + 0x180));
     }
     {
-        const uint32_t b = lwu(cam + 0x70);
+        const uint32_t b = camera_at(cam).work;
         swc1(b + 0xe0, lwc1(d + 0x184));
         swc1(b + 0xe4, 0.5f);
         swc1(b + 0xf0, lwc1(d + 0x188));
     }
     {
-        const uint32_t b = lwu(cam + 0x70);
+        const uint32_t b = camera_at(cam).work;
         swc1(b + 0x10, u2f(0x3c23d70au));
         swc1(b + 0x14, u2f(0x3e4ccccdu));
         sw(b + 0x18, 0);
@@ -143,7 +144,7 @@ void race_cam_setup(uint32_t cam) {
         vec_clear(V(b));
     }
     {
-        const uint32_t lean = lwu(cam + 0x70) + 0x100;
+        const uint32_t lean = camera_at(cam).work + 0x100;
         vec_clear(V(lean));
         vec_clear(V(lean + 0x20));
         sw(lean + 0x40, 0);
@@ -153,7 +154,7 @@ void race_cam_setup(uint32_t cam) {
         swc1(lean + 0x38, lwc1(par + 0x24));
     }
     {
-        const uint32_t b = lwu(cam + 0x70) + 0x30;
+        const uint32_t b = camera_at(cam).work + 0x30;
         swc1(b + 0x20, u2f(0x3f4ccccdu));
         swc1(b + 0x24, u2f(0x3e99999au));
         swc1(b + 0x40, u2f(0x3faaaaabu));
@@ -164,23 +165,23 @@ void race_cam_setup(uint32_t cam) {
     race_cam_params(lwc1(par + 0x28), lwc1(par + 0x2c), lwc1(par + 0x30), lwc1(par + 0x34), lwc1(par + 0x38), lwc1(par + 0x3c),
                     lwc1(par + 0x40), lwc1(par + 0x44));
     race_cam_basis(cam);
-    sh(cam + 0x7e, 0);
+    camera_at(cam).request = 0;
 }
 
 // orig: L5:0x0032a6e0 L16:0x002f51e8
 void race_cam_init(uint32_t cam) {
-    const uint32_t from = lwu(OV(0x00166e04));
-    lq_sq(cam + 0x30, from + 0x30);
-    lq_sq(cam, from);
-    lq_sq(cam + 0x10, from + 0x10);
-    lq_sq(cam + 0x20, from + 0x20);
-    mat_to_quat_at(cam + 0x40, cam);
+    const uint32_t from = camera_view().previous;
+    camera_at(cam).position.copy_from_ee(camera_at(from).position.ee_addr());
+    camera_at(cam).rows[0].copy_from_ee(from);
+    camera_at(cam).rows[1].copy_from_ee(camera_at(from).rows[1].ee_addr());
+    camera_at(cam).rows[2].copy_from_ee(camera_at(from).rows[2].ee_addr());
+    mat_to_quat_at(camera_at(cam).v_40.ee_addr(), cam);
     race_cam_setup(cam);
 }
 
 // orig: L5:0x003298d8 L16:0x002f43e0
 void race_cam_orbit(uint32_t cam) {
-    const uint32_t d = lwu(cam + 0x70);
+    const uint32_t d = camera_at(cam).work;
     const uint32_t point = d + 0x80, springs = d + 0x150;
     Vec4 up{};
     vec3_set_length(up, V(HERO_AXIS), -1.0f);
@@ -192,18 +193,18 @@ void race_cam_orbit(uint32_t cam) {
         vec3_set_length(side, side, 1.0f);
         vec3_cross_ba(ahead, up, side);
         vec3_set_length(ahead, ahead, 1.0f);
-        vec3_sub(rel, V(cam + 0x30), V(point));
+        vec3_sub(rel, camera_at(cam).position.ref(), V(point));
         vec3_set_length(along, up, vec3_dot(rel, up));
         vec3_sub(flat, rel, along);
         float yaw = angle_off(vec3_dot(ahead, flat), vec3_length(flat));
         vec3_set_length(unit, flat, 1.0f);
         if (vec3_dot(side, unit) < 0.0f) yaw = -yaw;
-        swc1(cam + 0x50, yaw);
+        camera_at(cam).f_50 = yaw;
         vec_rotate_axis(turned, ahead, up, yaw);
         const float pitch = angle_off(vec3_dot(turned, rel), vec3_length(rel));
         vec3_set_length(unit, rel, 1.0f);
-        swc1(cam + 0x54, vec3_dot(up, unit) < 0.0f ? pitch : -pitch);
-        swc1(cam + 0x58, vec3_length(rel));
+        camera_at(cam).f_54 = vec3_dot(up, unit) < 0.0f ? pitch : -pitch;
+        camera_at(cam).f_58 = vec3_length(rel);
         V(d + 0xb0) = ahead;
         // the springs' rests (pi, -1.536, 5), speeds 0, tuning 0.005 / 0.2
         swc1(springs + 0x0, u2f(0x40490fdbu));
@@ -222,15 +223,15 @@ void race_cam_orbit(uint32_t cam) {
     if (lh(d + 0x1c) != 1) return;
     // the position from the angles and the distance, then the three sprung toward their rests
     Vec4 back{}, turned{}, axis{}, off{};
-    vec3_set_length(back, V(point + 0x30), lwc1(cam + 0x58));
-    vec_rotate_axis(turned, back, up, lwc1(cam + 0x50));
+    vec3_set_length(back, V(point + 0x30), camera_at(cam).f_58);
+    vec_rotate_axis(turned, back, up, camera_at(cam).f_50);
     vec3_cross_ba(axis, turned, up);
     vec3_set_length(axis, axis, 1.0f);
-    vec_rotate_axis(off, turned, axis, lwc1(cam + 0x54));
-    vec3_add(V(cam + 0x30), V(point), off);
-    swc1(cam + 0x50, camera_angle_spring(lwc1(cam + 0x50), lwc1(springs + 0x0), lwc1(springs + 0x18), lwc1(springs + 0x24), 0.0f, springs + 0xc));
-    swc1(cam + 0x54, camera_angle_spring(lwc1(cam + 0x54), lwc1(springs + 0x4), lwc1(springs + 0x1c), lwc1(springs + 0x28), 0.0f, springs + 0x10));
-    swc1(cam + 0x58, camera_spring(lwc1(cam + 0x58), lwc1(springs + 0x8), lwc1(springs + 0x20), lwc1(springs + 0x2c), 0.0f, springs + 0x14));
+    vec_rotate_axis(off, turned, axis, camera_at(cam).f_54);
+    vec3_add(camera_at(cam).position.ref(), V(point), off);
+    camera_at(cam).f_50 = camera_angle_spring(camera_at(cam).f_50, lwc1(springs + 0x0), lwc1(springs + 0x18), lwc1(springs + 0x24), 0.0f, springs + 0xc);
+    camera_at(cam).f_54 = camera_angle_spring(camera_at(cam).f_54, lwc1(springs + 0x4), lwc1(springs + 0x1c), lwc1(springs + 0x28), 0.0f, springs + 0x10);
+    camera_at(cam).f_58 = camera_spring(camera_at(cam).f_58, lwc1(springs + 0x8), lwc1(springs + 0x20), lwc1(springs + 0x2c), 0.0f, springs + 0x14);
     if (lbu(HERO + 0x88e) == 0) {  // (the orbit over: the position springs' speeds turned back)
         sh(d + 0x1c, 0);
         vec3_scale(V(d), V(d), -1.0f);
@@ -239,7 +240,7 @@ void race_cam_orbit(uint32_t cam) {
 
 // orig: L5:0x00329ce8 L16:0x002f47f0
 void race_cam_follow(uint32_t cam) {
-    const uint32_t d = lwu(cam + 0x70);
+    const uint32_t d = camera_at(cam).work;
     const float rest_lift = lwc1(d + 0x180);
     const uint32_t lean = d + 0x100;
     const uint32_t par = entry_params(cam);
@@ -251,7 +252,7 @@ void race_cam_follow(uint32_t cam) {
     if (lh(d + 0x1c) == 0) {
         // the place behind the point: the camera's offset off the way up kept at the distance, the height along it, the drift
         Vec4 rel{}, along{}, flat{}, place{}, ahead{};
-        vec3_sub(rel, V(cam + 0x30), anchor);
+        vec3_sub(rel, camera_at(cam).position.ref(), anchor);
         vec3_set_length(along, V(d + 0xa0), vec3_dot(rel, V(d + 0xa0)));
         vec3_sub(flat, rel, along);
         vec3_set_length(flat, flat, lwc1(dist));
@@ -259,12 +260,12 @@ void race_cam_follow(uint32_t cam) {
         vec3_set_length(along, V(d + 0xa0), lwc1(dist + 0x10));
         vec3_add(ahead, place, along);
         vec3_add(ahead, ahead, V(d + 0x1b0));
-        swc1(cam + 0x30, camera_spring(lwc1(cam + 0x30), ahead.x, lwc1(d + 0x10), lwc1(d + 0x14), lwc1(d + 0x18), d + 0x0));
-        swc1(cam + 0x34, camera_spring(lwc1(cam + 0x34), ahead.y, lwc1(d + 0x10), lwc1(d + 0x14), lwc1(d + 0x18), d + 0x4));
-        swc1(cam + 0x38, camera_spring(lwc1(cam + 0x38), ahead.z, lwc1(d + 0x10), lwc1(d + 0x14), lwc1(d + 0x18), d + 0x8));
+        camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, ahead.x, lwc1(d + 0x10), lwc1(d + 0x14), lwc1(d + 0x18), d + 0x0);
+        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, ahead.y, lwc1(d + 0x10), lwc1(d + 0x14), lwc1(d + 0x18), d + 0x4);
+        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, ahead.z, lwc1(d + 0x10), lwc1(d + 0x14), lwc1(d + 0x18), d + 0x8);
         // the way from where the camera was (+0x64) in six steps: the first point the ground holds lifts the height
-        Vec4 probe{lwc1(cam + 0x64), lwc1(cam + 0x68), lwc1(cam + 0x6c), 0.0f}, step{};
-        vec3_sub(step, V(cam + 0x30), probe);
+        Vec4 probe{camera_at(cam).drawn_position[0], camera_at(cam).drawn_position[1], camera_at(cam).drawn_position[2], 0.0f}, step{};
+        vec3_sub(step, camera_at(cam).position.ref(), probe);
         vec3_scale(step, step, u2f(0x3e2aaaabu));
         int32_t i = 0;
         for (; i < 6; ++i) {
@@ -307,31 +308,31 @@ void race_cam_follow(uint32_t cam) {
     Vec4 lifted{}, target{}, dir{};
     vec3_set_length(lifted, V(d + 0xa0), lwc1(lift));
     vec3_add(target, anchor, lifted);
-    vec3_sub(dir, target, V(cam + 0x30));
+    vec3_sub(dir, target, camera_at(cam).position.ref());
     vec3_set_length(dir, dir, 1.0f);
-    const float facing = vec3_dot(V(cam), dir);
-    vec3_cross_ba(V(cam + 0x10), dir, up);
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), dir);
+    const float facing = vec3_dot(camera_at(cam).rows[0].ref(), dir);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), dir, up);
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), dir);
     float tilt = 0.0f;
     if (followed && !(abs_f(facing) < 0.5f) && lbu(HERO + 0x88d) == 0) {
         Vec4 board{}, part{};
         vec3_set_length(board, V(lwu(HERO_MOBY) + 0xc0), 1.0f);
-        vec3_set_length(part, V(cam + 0x20), vec3_dot(board, V(cam + 0x20)));
+        vec3_set_length(part, camera_at(cam).rows[2].ref(), vec3_dot(board, camera_at(cam).rows[2].ref()));
         vec3_sub(board, board, part);
-        tilt = fpu_mul(vec3_dot(board, V(cam + 0x10)), lwc1(lean_scale()));
+        tilt = fpu_mul(vec3_dot(board, camera_at(cam).rows[1].ref()), lwc1(lean_scale()));
     }
     swc1(lean + 0x40, camera_spring(lwc1(lean + 0x40), tilt, lwc1(lean + 0x34), lwc1(lean + 0x38), lwc1(lean + 0x3c), lean + 0x20));
     if (u2f(0x3727c5acu) < abs_f(lwc1(lean + 0x40))) {
         Vec4 shift{};
-        vec3_set_length(shift, V(cam + 0x10), lwc1(lean + 0x40));
+        vec3_set_length(shift, camera_at(cam).rows[1].ref(), lwc1(lean + 0x40));
         vec3_add(target, target, shift);
     }
-    vec3_sub(dir, target, V(cam + 0x30));
-    vec3_set_length(V(cam), dir, 1.0f);
-    vec3_cross_ba(V(cam + 0x10), V(cam), up);
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
+    vec3_sub(dir, target, camera_at(cam).position.ref());
+    vec3_set_length(camera_at(cam).rows[0].ref(), dir, 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), up);
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
 }
 
 // orig: L5:0x0032a758 L16:0x002f5260

@@ -68,6 +68,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 // (mrp_particles.cpp: 1 rain, snow and ash kept out from under roofs, RAC1_PARTICLES_SKY; declared here, not in mrp_particles.h)
@@ -99,7 +100,6 @@ constexpr uint32_t POS_RING = P + 0x1b00;  // the last 32 positions (the stuck c
 constexpr uint32_t SLOTS = P + 0x1090;     // the hero's item slots (0x50 each): +0 / +4 their mobys
 constexpr uint32_t ITEM_REQUEST = P + 0x20b8;  // the item in hand asked for (what the quick select writes)
 constexpr uint32_t CHECKPOINT = 0x0013e090, CHECKPOINT_ROT = 0x0013e0a0;
-constexpr OvConst<0x00166dc0u> CAMERA{};
 constexpr OvConst<0x0015ffd8u> MOBYS{};
 constexpr OvConst<0x0015ffdcu> MOBYS_STATIC_END{};
 // the enemy classes of Veldin with a port (src/game/ovl/enemy_749.cpp, enemy_1440.cpp)
@@ -262,7 +262,7 @@ struct FreeCam {
 void hero_move_set(bool on);
 void freecam_start() {
     hero_move_set(false);
-    g_cam.eye = rv(CAMERA);
+    g_cam.eye = rv(camera_view().position.ee_addr());
     const Vec3 h = rv(POS);
     const float dx = h.x - g_cam.eye.x, dy = h.y - g_cam.eye.y, dz = h.z - g_cam.eye.z;
     g_cam.yaw = std::atan2(dy, dx);
@@ -367,7 +367,7 @@ void hero_move_update(GLFWwindow* win) {
         if (gp.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.1f) boost = 4.0f;
     }
     // the camera's heading on the ground plane (the camera towards the hero)
-    const Vec3 c = rv(CAMERA);
+    const Vec3 c = rv(camera_view().position.ee_addr());
     float fx = g_move.pos.x - c.x, fy = g_move.pos.y - c.y;
     const float fl = std::sqrt(fx * fx + fy * fy);
     if (fl > 0.01f) { fx /= fl; fy /= fl; } else { fx = std::cos(g_move.yaw); fy = std::sin(g_move.yaw); }
@@ -593,7 +593,7 @@ void tab_player() {
     if (ImGui::Button("Go##cp")) { const float y = rf(CHECKPOINT_ROT + 8); hero_teleport(cp, &y); }
     ImGui::SameLine();
     if (ImGui::Button("Set here")) { wv(CHECKPOINT, rv(POS)); wv(CHECKPOINT_ROT, rv(ROT)); }
-    const Vec3 cam = rv(CAMERA);
+    const Vec3 cam = rv(camera_view().position.ee_addr());
     ImGui::Text("Camera %.1f %.1f %.1f", cam.x, cam.y, cam.z);
     ImGui::SameLine();
     if (ImGui::Button("Hero to the camera")) hero_teleport(g_cam.on ? g_cam.eye : cam);
@@ -725,7 +725,7 @@ void tab_camera() {
         ImGui::SameLine();
         if (ImGui::Button("Back to the hero")) freecam_start();
     }
-    const Vec3 c = rv(CAMERA);
+    const Vec3 c = rv(camera_view().position.ee_addr());
     ImGui::Text("Game camera %.1f %.1f %.1f", c.x, c.y, c.z);
 }
 

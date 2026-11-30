@@ -25,6 +25,7 @@
 #include <game/ovl/weapons.h>
 #include <game/lib/libc.h>
 #include <game/level/level_data.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -172,7 +173,7 @@ void class193_update(uint32_t m) {
         }
         sb(m + 0xa4, 0xff);
         joint_node_scale(m, 0, pv + 0x230, u2f(0x40066666u));  // (2.1)
-        if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(OV(0x00166dc0))) < 38.0f) {
+        if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 38.0f) {
             moby_floor_band(m);
             sb(m + 0x7f, 0x1e);
         }

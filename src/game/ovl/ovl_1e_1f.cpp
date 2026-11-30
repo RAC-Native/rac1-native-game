@@ -3,6 +3,7 @@
 #include <game/collision/collision.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -56,10 +57,9 @@ void sub_001f93e0(uint32_t a, uint32_t b) {
 // orig: 0x001eb128 — copy the hero moby (*(gp+0x200), 0xa0 bytes) to 0x168f50 and its
 // 0x280-byte block 0x169110 to 0x169610, then point the copy's +0x70 at the latter.
 void sub_001eb128() {
-    const uint32_t copy = OV(0x00168f50), blk = OV(0x00169610);
-    mem_copy128(copy, lwu(OV(0x00166e00)), 0xa0);
-    mem_copy128(blk, blk - 0x500, 0x280);
-    sw(copy + 0x70, blk);
+    mem_copy128(camera_view().snapshot.ee_addr(), camera_view().active, 0xa0);
+    mem_copy128(camera_view().snapshot_work.ee_addr(), camera_view().work.ee_addr(), 0x280);
+    camera_view().snapshot.work = camera_view().snapshot_work.ee_addr();
 }
 
 // orig: 0x001ed630 — yaw/pitch/distance from b to a: out = {yaw, pitch, dist}.
@@ -115,7 +115,7 @@ int32_t sparkle_add(const Vec4& pos, uint32_t kind, float size) {
 // orig: 0x001edf60
 void cam_effect_add(uint32_t kind, uint32_t a, const Vec4* at, uint32_t b, int32_t curve, float f0, float f1, float f2) {
     if (lw(OV(0x0015f5c4)) == 2) return;
-    const int32_t n = lw(OV(0x00169100));
+    const int32_t n = camera_view().effect_count;
     if (!(n < 3)) return;
     const uint32_t e = OV(0x00169040) + static_cast<uint32_t>(n) * 0x30;
     sw(e + 0x20, kind);
@@ -141,7 +141,7 @@ void cam_effect_add(uint32_t kind, uint32_t a, const Vec4* at, uint32_t b, int32
         sh(e + 0x26, 4);
         swc1(e + 0x28, f2);
     }
-    sw(OV(0x00169100), static_cast<uint32_t>(lw(OV(0x00169100)) + 1));
+    camera_view().effect_count = static_cast<uint32_t>(camera_view().effect_count + 1);
 }
 
 }  // namespace rac1

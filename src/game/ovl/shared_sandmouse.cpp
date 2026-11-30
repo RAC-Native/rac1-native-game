@@ -45,6 +45,7 @@
 #include <game/ovl/variants_l6.h>
 #include <game/ovl/variants_l8.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -100,7 +101,7 @@ void class1633_update(uint32_t m) {
     const float x = lwc1(pos), y = lwc1(pos + 4), z = lwc1(pos + 8);
     bool leave = x < 2.0f || 1021.0f < x || y < 2.0f || 1021.0f < y || z < 2.0f || 1021.0f < z;
     leave = leave || x < 0.0f || y < 0.0f || z < 0.0f;
-    leave = leave || 64.0f < vec2_distance(V(pos), V(OV(0x00166dc0)));
+    leave = leave || 64.0f < vec2_distance(V(pos), camera_view().position.ref());
     if (!leave) {
         // the hit record: its direction (from the hero, flat, unit, z 1), the shot, kinds 0x10001, damage 0.5, the class
         sw(rec + 0x14, 0x10001);
@@ -667,7 +668,7 @@ void sandmouse_update(uint32_t m) {
                 const int32_t hs = lw(HERO + 0x208c);
                 if (hs == 0x16) {
                     stay = false;
-                } else if (hs != 0x14 && lbu(HERO + 0x20a4) == 0 && lh(lwu(OV(0x00166e00)) + 0x86) != 0x14 &&
+                } else if (hs != 0x14 && lbu(HERO + 0x20a4) == 0 && camera_view().active_camera().type != 0x14 &&
                            timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x58))) == 0) {
                     stay = lw(pv + 0x5c) < lw(t + 0x1c);
                 }

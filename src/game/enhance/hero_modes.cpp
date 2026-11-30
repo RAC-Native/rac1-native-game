@@ -35,6 +35,7 @@
 #include <memory>
 #include <set>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -803,11 +804,11 @@ void hero_modes_frame(uint64_t frame) {
     const uint32_t hm = lwu(HERO);
     if (hm == 0) return;
     // (the camera: its place 0x166dc0 and the active camera's type, 0x166e00 +0x86)
-    const uint32_t cam = lwu(OV(0x00166e00));
+    const uint32_t cam = camera_view().active;
     std::printf("[hero] frame %llu: state %#x sub %#x form %u at %.2f %.2f %.2f, speed %.2f, anim %u frame %u, board %08x, build %d, camera %.2f %.2f %.2f type %d\n",
                 static_cast<unsigned long long>(frame), lwu(STATE), lwu(SUB), lbu(FORM), lwc1(hm + 0x10), lwc1(hm + 0x14), lwc1(hm + 0x18), lwc1(P + 0x160),
-                lbu(hm + 0x53), lbu(hm + 0x51), lwu(BOARD_RIDDEN), g_hero_level, lwc1(OV(0x00166dc0)), lwc1(OV(0x00166dc4)), lwc1(OV(0x00166dc8)),
-                cam != 0 ? lh(cam + 0x86) : -1);
+                lbu(hm + 0x53), lbu(hm + 0x51), lwu(BOARD_RIDDEN), g_hero_level, static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z),
+                cam != 0 ? static_cast<int16_t>(camera_at(cam).type) : -1);
     // (testing: RAC1_HERO_DETAIL=1: and his body and Ratchet's own moby: the capsule (+0x220 top and +0x224 bottom of its lower sphere over his feet,
     // radius +0x234, with the targets the gait update eases them to), the contact that blocked its growth, the air counter +0x30e and the height over the
     // ground +0x2dc, the velocity; Ratchet's own moby: his flags +0x34, state, animation and its sequence slot 0x81 (the rider's), place)

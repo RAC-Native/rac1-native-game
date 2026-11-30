@@ -13,6 +13,7 @@
 #include <game/ovl/weapon_classes.h>
 #include <game/ovl/weapons.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -635,7 +636,7 @@ void morph_update(uint32_t m) {
         Vec4 dir{0.0f, 0.0f, 0.0f, 0.0f};
         if (lw(P + 0x2084u) == 0x1e && (lhu(lwu(P + 0x2080u) + 0x34u) & 1u) != 0u) {
             Mat4 cam_m{}, cam_inv{};
-            mat3_copy(cam_m, M(OV(0x00166c80u)));
+            mat3_copy(cam_m, camera_view().view_matrices[0].ref());
             mat3_transpose(cam_inv, cam_m);
             dir.z = 1.0f;
             mat4_transform(dir, dir, cam_inv);

@@ -26,6 +26,7 @@
 #include <game/ovl/shared_little.h>
 #include <game/ovl/walker.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -368,7 +369,7 @@ void kerwan_class573_update_l3(uint32_t m) {
         ee_stack_free(0x110);
         return;
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 32.0f) moby_floor_band(m);
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) moby_floor_band(m);
     color_pulse_update(m, pv + 0x110);
     sb(m + 0xbc, 0);
     ee_stack_free(0x110);

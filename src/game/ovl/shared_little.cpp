@@ -16,6 +16,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -96,12 +97,12 @@ void cam_entry_mark(int32_t i) {
 // orig: L13:0x00316f48 L14:0x00314190
 void cam_entry_mark_type19(int32_t i) {
     const uint32_t r = cam_entry_record(i);
-    if (lh(lwu(OV(0x00166e00)) + 0x86) == 0x13) sb(r + 0x39, 1);
+    if (camera_view().active_camera().type == 0x13) sb(r + 0x39, 1);
 }
 
 // orig: L2:0x002f8aa0 L6:0x00312b40 L17:0x002fe2c8
 void camera_angles_set(float a, float b, float c, float d, float e, float f) {
-    const uint32_t blk = lwu(lwu(OV(0x00166e00)) + 0x70);
+    const uint32_t blk = camera_view().active_camera().work;
     swc1(blk + 0x58, f);
     swc1(blk + 0x50, e);
     swc1(blk + 0x54, d);
@@ -263,7 +264,7 @@ void envmap_uvs4(int32_t n, uint32_t normals, uint32_t points, uint32_t /*unused
         swc1(at, lwc1(points + k));
         swc1(at + 4, lwc1(points + k + 4));
         swc1(at + 8, lwc1(points + k + 8));
-        vec3_sub(V(eye), V(at), V(OV(0x00166dc0)));
+        vec3_sub(V(eye), V(at), camera_view().position.ref());
         vec3_set_length(V(eye), V(eye), 1.0f);
         swc1(normal + 0xc, 1.0f);
         swc1(normal, lwc1(normals + k));
@@ -311,7 +312,7 @@ void envmap_uvs4_to_camera(int32_t n, uint32_t normals, uint32_t points, uint32_
         swc1(at, lwc1(points + k));
         swc1(at + 4, lwc1(points + k + 4));
         swc1(at + 8, lwc1(points + k + 8));
-        vec3_sub(V(eye), V(OV(0x00166dc0)), V(at));
+        vec3_sub(V(eye), camera_view().position.ref(), V(at));
         vec3_set_length(V(eye), V(eye), 1.0f);
         swc1(normal + 0xc, 1.0f);
         swc1(normal, lwc1(normals + k));

@@ -18,6 +18,7 @@
 #include <game/ovl/variants_l6.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -103,8 +104,8 @@ uint32_t flash_spawn(uint32_t pos, int32_t frames, uint32_t a, uint32_t b) {
 
 // orig: L6:0x00316330 L18:0x00306338
 void camera_type12_flag(uint32_t cam) {
-    if (lh(cam + 0x86) != 0x12) return;
-    const uint32_t rec = lvd::camera(static_cast<int32_t>(lh(cam + 0x84)));
+    if (camera_at(cam).type != 0x12) return;
+    const uint32_t rec = lvd::camera(static_cast<int32_t>(camera_at(cam).level_index));
     sw(lvd::camera_data_of(rec) + 0x50, 1);
 }
 

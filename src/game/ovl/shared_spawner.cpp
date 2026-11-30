@@ -24,6 +24,7 @@
 #include <game/ovl/weapons.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -104,7 +105,7 @@ void class455_update(uint32_t m) {
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t pos = m + 0x10;
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(OV(0x00166dc0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

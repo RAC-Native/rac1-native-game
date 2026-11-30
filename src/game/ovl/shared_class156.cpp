@@ -19,6 +19,7 @@
 #include <game/ovl/variants_l6.h>
 #include <game/ovl/variants_l8.h>
 #include <game/ovl/variants_l9.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -75,7 +76,7 @@ void class156_burst(uint32_t) {
     const uint32_t sp = ee_stack_alloc(0xa0);
     const uint32_t dir = sp, at = sp + 0x10;
     // about the angle from the hit point up to the camera
-    vec3_sub(V(dir), V(OV(0x00166dc0)), coll_hit_point());
+    vec3_sub(V(dir), camera_view().position.ref(), coll_hit_point());
     const float pitch = -atan2_f(vec2_length(V(dir)), lwc1(dir + 8));
     for (int32_t k = 0; k < 20; ++k) {  // (sparks: 1 .. 3 times 0.2 out, flying on)
         scattered(dir, u2f(0x3e4ccccdu), pitch);  // (0.2)
@@ -101,9 +102,9 @@ void class156_burst(uint32_t) {
 // orig: L1:0x002c7530 L6:0x002bead0 L8:0x002ba8d0 L9:0x002d0d88 L15:0x002aabb8 L17:0x002af608
 void class156_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t pos = m + 0x10, vel = pv + 0x20, cam = OV(0x00166dc0);
-    swc1(m + 0x44, -atan2_f(vec2_distance(V(cam), V(pos)), fpu_sub(lwc1(cam + 8), lwc1(m + 0x18))));
-    swc1(m + 0x48, atan2_f(fpu_sub(lwc1(cam), lwc1(pos)), fpu_sub(lwc1(cam + 4), lwc1(pos + 4))));
+    const uint32_t pos = m + 0x10, vel = pv + 0x20;
+    swc1(m + 0x44, -atan2_f(vec2_distance(camera_view().position.ref(), V(pos)), fpu_sub(camera_view().position.z, lwc1(m + 0x18))));
+    swc1(m + 0x48, atan2_f(fpu_sub(camera_view().position.x, lwc1(pos)), fpu_sub(camera_view().position.y, lwc1(pos + 4))));
     swc1(m + 0x40, angle_add(lwc1(m + 0x40), lwc1(pv + 0xc)));
     vec3_add(V(pos), V(pos), V(vel));
     const uint32_t state = lbu(m + 0x20);

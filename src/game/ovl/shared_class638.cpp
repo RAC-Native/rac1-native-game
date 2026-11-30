@@ -24,6 +24,7 @@
 #include <game/ovl/variants_l18.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -132,7 +133,7 @@ void class638_burst(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x140);
     const uint32_t to_cam = sp, still = sp + 0x10, at = sp + 0x20, col_a = sp + 0x30, col_b = sp + 0x50;
     moby_chain_point_v(m, 2, V(at));
-    vec3_sub(V(to_cam), V(OV(0x00166dc0)), V(at));
+    vec3_sub(V(to_cam), camera_view().position.ref(), V(at));
     vec_clear(V(still));
     const float cam_dist = vec3_length(V(to_cam));
     const int32_t puffs = cam_dist < 8.0f ? float_to_int(cam_dist) + 2 : 10;
@@ -542,7 +543,7 @@ void class638_update(uint32_t m) {
             swc1(m + 0x14, fpu_add(lwc1(pv + 0x2c4), fpu_mul(lwc1(pv + 0x2ec), sin_vu(lwc1(pv + 0x2fc)))));
             swc1(m + 0x18, fpu_add(lwc1(pv + 0x2c8), fpu_mul(lwc1(pv + 0x2ec), sin_vu(lwc1(pv + 0x2e8)))));
         }
-        if (vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 32.0f && sub_0028d8c0(m, lw(pv + 0x304)) == 0)
+        if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f && sub_0028d8c0(m, lw(pv + 0x304)) == 0)
             sw(pv + 0x304, static_cast<uint32_t>(moby_sound_start(7, 4, m)));
     }
     if (lw(on + 4) != 0) class638_aim(m);

@@ -20,6 +20,7 @@
 #include <game/ovl/variants.h>
 #include <game/ovl/variants_l10.h>
 #include <game/ovl/variants_l6.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -66,13 +67,12 @@ void wait_for_bots(uint32_t m, uint32_t pv) {
     const uint32_t at = sp, digit = sp + 0x10;
     lq_sq(at, m + 0x10);
     swc1(at + 8, fpu_add(lwc1(at + 8), u2f(0x40300000u)));  // (2.75 above the moby)
-    const uint32_t cam = OV(0x00166dc0);
-    if (vec3_distance(V(cam), V(m + 0x10)) < u2f(0x42000000u)) {  // (32)
+    if (vec3_distance(camera_view().position.ref(), V(m + 0x10)) < u2f(0x42000000u)) {  // (32)
         const float full = lwc1(tunings(0x10));
         const float v = fpu_add(lwc1(pv + 0x24), fpu_add(frame_time(), frame_time()));
         swc1(pv + 0x24, v);
         if (full < v) swc1(pv + 0x24, full);
-    } else if (u2f(0x42100000u) < vec3_distance(V(cam), V(m + 0x10))) {  // (36)
+    } else if (u2f(0x42100000u) < vec3_distance(camera_view().position.ref(), V(m + 0x10))) {  // (36)
         shrink(pv);
     }
     if (0.0f < lwc1(pv + 0x24)) {
@@ -117,7 +117,7 @@ void wait_for_bots(uint32_t m, uint32_t pv) {
 
 // the rotation about z by the camera's yaw (into `matrix`, its angles at `angles`)
 void facing(uint32_t matrix, uint32_t angles) {
-    swc1(angles + 8, lwc1(OV(0x00166dd8)));
+    swc1(angles + 8, camera_view().angles.z);
     sw(angles, 0);
     sw(angles + 4, 0);
     euler_to_mat3_vu(M(matrix), V(angles));

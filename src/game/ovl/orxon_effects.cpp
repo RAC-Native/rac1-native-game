@@ -12,6 +12,7 @@
 #include <game/ovl/vu0_regs.h>
 #include <game/port_stubs.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -116,7 +117,7 @@ void puff_wait(uint32_t t, uint32_t lo, uint32_t hi) {
 // a point within 32 of the camera and on screen (2 or 5 about it; off screen in 1 of 3 frames anyway); `at` by value (the
 // moby's position, or a path's point read through the level data's read API), copied into the frame at +0x10
 bool vent_seen(const Vec4& at, float dz, float w, uint32_t frame) {
-    if (32.0f < vec3_distance(V(OV(0x00166dc0)), at)) return false;
+    if (32.0f < vec3_distance(camera_view().position.ref(), at)) return false;
     const uint32_t p = frame + 0x10;
     V(p) = at;
     if (dz != 0.0f) swc1(p + 8, fpu_add(lwc1(p + 8), dz));
@@ -309,7 +310,7 @@ void orx_cb_2da690_l10(uint32_t m) {
     const uint32_t mats_size = (static_cast<uint32_t>(strips) << 9) >> 3;
     const uint32_t mats = ee_stack_alloc(mats_size);
     const uint32_t other = lwu(moby_at(lw(pv + 0xc)) + 0x78);
-    const float d = vec3_distance(V(m + 0x10), V(OV(0x00166dc0)));
+    const float d = vec3_distance(V(m + 0x10), camera_view().position.ref());
     const float fade = 48.0f < d ? fpu_mul(fpu_sub(80.0f, d), 0.03125f) : 1.0f;
     const uint32_t scale = f + 0x120;
     scale_rows_vu(scale, fpu_mul(lwc1(pv), 0.5f));

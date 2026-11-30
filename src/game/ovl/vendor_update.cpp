@@ -10,6 +10,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/vendor_tr.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -418,13 +419,13 @@ void list_update() {
             sub_002a07c8();
             moby_anim_set(lwu(VS + VENDOR), 4, 9, 8);
             swc1(lwu(VS + VENDOR) + 0x58, fpu_mul(lwc1(FRAME_TIME), -0.5f));
-            if (lw(VS + PDA) != 0) lq_sq(OV(0x00166dd0), VS + CAM_TARGET);
+            if (lw(VS + PDA) != 0) camera_view().angles.copy_from_ee(VS + CAM_TARGET);
             const uint32_t held = lwu(HERO + 0x1090);
             const uint32_t r2 = OV(0x00165fa0), r0 = OV(0x00165f80), r1 = OV(0x00165f90);
-            lq_sq(OV(0x00166ff0), r2);
+            camera_view().rows.r2.copy_from_ee(r2);
             sw(VS + STATE, 2);
-            lq_sq(OV(0x00166fd0), r0);
-            lq_sq(OV(0x00166fe0), r1);
+            camera_view().rows.r0.copy_from_ee(r0);
+            camera_view().rows.r1.copy_from_ee(r1);
             sw(VS + FRAMES, 0);
             sw(VS + DRAW_MODE, 0);
             if (held != 0) {
@@ -494,9 +495,9 @@ void demo_update() {
     const bool cut = lbu(rec + 0xc) != 0;
     swc1(OV(0x0016caf0), lwc1(rec + 0x1c));
     projection_setup();
-    lq_sq(OV(0x00166dc0), rec);
-    mat3_transform(V(OV(0x00166dc0)), V(OV(0x00166dc0)), M(VS + DEMO_MATRIX));
-    vec3_add(V(OV(0x00166dc0)), V(OV(0x00166dc0)), V(VS + DEMO_POS));
+    camera_view().position.copy_from_ee(rec);
+    mat3_transform(camera_view().position.ref(), camera_view().position.ref(), M(VS + DEMO_MATRIX));
+    vec3_add(camera_view().position.ref(), camera_view().position.ref(), V(VS + DEMO_POS));
     const float yaw = angle_add(lwc1(rec + 0x18), lwc1(VS + DEMO_ANGLES + 8));
     Mat4 rot;
     vu0_unit_matrix(rot);
@@ -504,15 +505,15 @@ void demo_update() {
     vu0_rot_matrix_y(rot, rot, lwc1(rec + 0x14));
     vu0_rot_matrix_z(rot, rot, yaw);
     // the camera's matrix rows (0x166fd0..): -row 2, -row 0, row 1
-    swc1(OV(0x00166ff8), rot.r[1].z);
-    swc1(OV(0x00166fd0), -rot.r[2].x);
-    swc1(OV(0x00166fe0), -rot.r[0].x);
-    swc1(OV(0x00166ff0), rot.r[1].x);
-    swc1(OV(0x00166fd4), -rot.r[2].y);
-    swc1(OV(0x00166fe4), -rot.r[0].y);
-    swc1(OV(0x00166ff4), rot.r[1].y);
-    swc1(OV(0x00166fd8), -rot.r[2].z);
-    swc1(OV(0x00166fe8), -rot.r[0].z);
+    camera_view().rows.r2.z = rot.r[1].z;
+    camera_view().rows.r0.x = -rot.r[2].x;
+    camera_view().rows.r1.x = -rot.r[0].x;
+    camera_view().rows.r2.x = rot.r[1].x;
+    camera_view().rows.r0.y = -rot.r[2].y;
+    camera_view().rows.r1.y = -rot.r[0].y;
+    camera_view().rows.r2.y = rot.r[1].y;
+    camera_view().rows.r0.z = -rot.r[2].z;
+    camera_view().rows.r1.z = -rot.r[0].z;
     // the scene's mobys: between their key positions (+0x78, 16 bytes each) k / 2 and k / 2 + 1, halfway on odd frames
     // (at the second with a cut)
     for (int32_t i = 0; i < lh(sc + 0x44); ++i) {

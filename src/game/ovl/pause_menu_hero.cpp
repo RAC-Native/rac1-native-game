@@ -9,12 +9,12 @@
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
-constexpr OvConst<0x00166dc0u> CAM{};     // the camera's position
 constexpr OvConst<0x00179ac0u> ITEMS{};   // the item table (0x4c bytes per item)
 constexpr OvConst<0x001b9fc0u> Q{};       // the animation requests (8 x 0x38 bytes)
 constexpr OvConst<0x00160410u> QN{};      // their count
@@ -417,11 +417,11 @@ int32_t menu_hero_focus_in(uint32_t w) {
         sw(w + 0x44, m);
         sh(m + 0x34, 0);
         const uint32_t d = lwu(m + 0x78);
-        swc1(m + 0x10, fpu_add(lwc1(CAM), 4.0f));
-        swc1(m + 0x14, lwc1(CAM + 4));
+        swc1(m + 0x10, fpu_add(camera_view().position.x, 4.0f));
+        swc1(m + 0x14, camera_view().position.y);
         swc1(m + 0x48, PI_F);
         sw(m + 0x74, OVF(0x002827a8));
-        swc1(m + 0x18, fpu_sub(lwc1(CAM + 8), u2f(0x3f19999a)));
+        swc1(m + 0x18, fpu_sub(camera_view().position.z, u2f(0x3f19999a)));
         sw(d + 8, 0);
         sw(d, w);
         sw(d + 4, 0);

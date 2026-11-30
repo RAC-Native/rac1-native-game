@@ -10,6 +10,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -100,7 +101,7 @@ void walloper_update(uint32_t m) {
             float f20 = 1.0f;
             for (int32_t s3 = 3; s3 >= 0; --s3) {
                 const uint32_t pk = base + static_cast<uint32_t>(3 - s3) * 0x10;
-                vec3_sub(V(sp + 0x20), V(pk), V(OV(0x00166dc0)));
+                vec3_sub(V(sp + 0x20), V(pk), camera_view().position.ref());
                 const float r = rand_range_f(u2f(0x3e32b8c2u), u2f(0x3f490fdbu));
                 const float ang = r * f20;
                 vec_rotate_axis(V(sp + 0x10), V(sp + 0x10), V(sp + 0x20), ang);

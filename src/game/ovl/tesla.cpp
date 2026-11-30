@@ -14,6 +14,7 @@
 
 #include <cstring>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -102,7 +103,6 @@ void tesla_2b94d0(uint32_t p0) {
         } else {
             uint32_t list = OV(0x001aba00u);
             uint32_t cand = lwu(list);
-            const uint32_t cam = OV(0x00166c80u);
             while (cand != 0) {
                 if (cand != lwu(pv + 0x20) && cand != lwu(pv + 0x38)) {
                     const uint32_t cls_ptr = lwu(cand + 0x24);
@@ -113,9 +113,9 @@ void tesla_2b94d0(uint32_t p0) {
                             vec3_sub(rel, V(cand + 0x10), V(pv));
                             const float dist2d = vec2_length(rel);
                             if (!(lwc1(OV(0x00161594u)) < dist2d)) {
-                                const float cam_ang = atan2_f(fpu_sub(lwc1(cand + 0x10), lwc1(cam + 0x140)),
-                                                              fpu_sub(lwc1(cand + 0x14), lwc1(cam + 0x144)));
-                                const float cam_da = angle_dist(lwc1(cam + 0x158), cam_ang);
+                                const float cam_ang = atan2_f(fpu_sub(lwc1(cand + 0x10), camera_view().position.x),
+                                                              fpu_sub(lwc1(cand + 0x14), camera_view().position.y));
+                                const float cam_da = angle_dist(camera_view().angles.z, cam_ang);
                                 if (!(lwc1(OV(0x0016159cu)) < cam_da)) {
                                     const float hero_ang = atan2_f(fpu_sub(lwc1(cand + 0x10), lwc1(P + 0x80)),
                                                                    fpu_sub(lwc1(cand + 0x14), lwc1(P + 0x84)));
@@ -340,7 +340,7 @@ void tesla_2b94d0(uint32_t p0) {
             seg_hit = segment_collide_v(V(pt_prev2), V(pt_cur), 0x10u, p0, nullptr);
         }
 
-        vec3_sub(hit_dir, V(pt_cur), V(OV(0x00166dc0u)));
+        vec3_sub(hit_dir, V(pt_cur), camera_view().position.ref());
         hit_dir.z = 0.0f;
         const float hd_len = vec3_length(hit_dir);
         if (hd_len == 0.0f) {
@@ -397,7 +397,7 @@ void tesla_2b94d0(uint32_t p0) {
 
     const uint32_t hit_t1 = lwu(pv + 0x20);
     if (hit_t1 != 0 && (ld(pv + 0x40) & 0x0000ffff0000ffffull) == 0) {
-        vec3_sub(seek_vec, V(hit_t1 + 0x10), V(OV(0x00166dc0u)));
+        vec3_sub(seek_vec, V(hit_t1 + 0x10), camera_view().position.ref());
         seek_vec.z = 0.0f;
         vec3_set_length(seek_vec, seek_vec, 1.0f);
         seek_vec.w = u2f(0x45afdf66u);
@@ -414,7 +414,7 @@ void tesla_2b94d0(uint32_t p0) {
 
     const uint32_t hit_t2 = lwu(pv + 0x38);
     if (hit_t2 != 0 && (ld(pv + 0x40) & 0xffff0000ffff0000ull) == 0) {
-        vec3_sub(seek_vec, V(hit_t2 + 0x10), V(OV(0x00166dc0u)));
+        vec3_sub(seek_vec, V(hit_t2 + 0x10), camera_view().position.ref());
         seek_vec.z = 0.0f;
         vec3_set_length(seek_vec, seek_vec, 1.0f);
         seek_vec.w = u2f(0x45afdf66u);
@@ -461,7 +461,7 @@ void tesla_2b94d0(uint32_t p0) {
                 const uint32_t p_src = arc_base + static_cast<uint32_t>((k + 1) * 0x10);
                 const uint32_t p_dst = arc_base + static_cast<uint32_t>((k + 2) * 0x10);
                 Vec4 axis{};
-                vec3_sub(axis, V(p_src), V(OV(0x00166dc0u)));
+                vec3_sub(axis, V(p_src), camera_view().position.ref());
                 const float bend = fpu_mul(rand_range_f(u2f(0x3e32b8c2u), u2f(0x3f75be0bu)), sgn);
                 sgn = -sgn;
                 vec_rotate_axis(seek_vec, seek_vec, axis, bend);
@@ -657,8 +657,7 @@ void tesla_update(uint32_t m) {
 
                 if (lw(P + 0x2084) == 1) {
                     Vec4 off{u2f(0x3f99999au), 0.0f, 0.0f, 0.0f};
-                    const uint32_t fp_mat = OV(0x00166fd0u);
-                    mat3_transform(off, off, M(fp_mat));
+                    mat3_transform(off, off, camera_view().rows.ref());
                     const float reach = lwc1(pv + 0x24);
                     swc1(pv + 8, fpu_add(off.z, lwc1(m + 0x18)));
                     swc1(pv + 0, fpu_add(off.x, lwc1(P + 0x80)));
@@ -666,7 +665,7 @@ void tesla_update(uint32_t m) {
                     off.x = reach;
                     off.y = 0.0f;
                     off.z = 0.0f;
-                    mat3_transform(off, off, M(fp_mat));
+                    mat3_transform(off, off, camera_view().rows.ref());
                     vec3_add(V(pv + 0x10), V(pv), off);
                 } else if (lh(P + 0x22c8) == 1) {
                     moby_chain_point_v(m, 0, V(pv));

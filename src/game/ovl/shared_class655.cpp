@@ -26,6 +26,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -199,22 +200,21 @@ void strike(uint32_t m, uint32_t pv) {
 // the emitters' hum on the one nearest the camera (moving the sounds to it), the strike's second sound while charging, the
 // charge's end, and a switch in state 2 (or a class-1179 moby) bringing the field down
 void hum_and_switches(uint32_t m, uint32_t pv) {
-    const uint32_t cam = OV(0x00166dc0);
     uint32_t nearest = 0;
     for (uint32_t k = 0; k < 3; ++k) {
         const int32_t idx = lw(pv + 0x74 + k * 4);
         if (idx == -1) continue;
         if (nearest != 0) {
-            const float far = vec2_distance(V(nearest + 0x10), V(cam));
-            if (!(vec2_distance(V(moby_at(static_cast<uint32_t>(idx)) + 0x10), V(cam)) < far)) continue;
+            const float far = vec2_distance(V(nearest + 0x10), camera_view().position.ref());
+            if (!(vec2_distance(V(moby_at(static_cast<uint32_t>(idx)) + 0x10), camera_view().position.ref()) < far)) continue;
         }
         nearest = moby_at(static_cast<uint32_t>(idx));
     }
     if (lwu(pv + 0x84) == 0) {
         sw(pv + 0x84, nearest);
     } else {
-        const float far = vec2_distance(V(lwu(pv + 0x84) + 0x10), V(cam));
-        if (vec2_distance(V(nearest + 0x10), V(cam)) < far) {
+        const float far = vec2_distance(V(lwu(pv + 0x84) + 0x10), camera_view().position.ref());
+        if (vec2_distance(V(nearest + 0x10), camera_view().position.ref()) < far) {
             stop_sounds(pv);
             sw(pv + 0x84, nearest);
         }
@@ -524,7 +524,7 @@ void class655_arcs(uint32_t m) {
             float sign = 1.0f;
             for (uint32_t q = 0; q < 3; ++q) {
                 const uint32_t a = p0 + 0x10 + q * 0x10;
-                vec3_sub(V(to_cam), V(a), V(OV(0x00166dc0)));
+                vec3_sub(V(to_cam), V(a), camera_view().position.ref());
                 const float t = fpu_mul(rand_range_f(u2f(0x3e32b8c2u), u2f(0x3f75be0bu)), sign);
                 sign = -sign;
                 vec_rotate_axis(V(to_end), V(to_end), V(to_cam), t);

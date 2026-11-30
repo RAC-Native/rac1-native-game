@@ -9,6 +9,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -111,7 +112,7 @@ void nanotech_ground(uint32_t m) {
 // orig: 0x002d8418
 void nanotech_glints(uint32_t m) {
     Vec4 d;
-    vec3_sub(d, V(OV(0x00166dc0)), V(m + 0x10));
+    vec3_sub(d, camera_view().position.ref(), V(m + 0x10));
     const float dt = lwc1(0x0015ed6c);
     const float r = rand_range_f(lwc1(OV(0x00166c00u - 0x51a0)) * dt, lwc1(OV(0x00166c00u - 0x519c)) * dt);
     Vec4 v;
@@ -426,7 +427,7 @@ void nanotech_update(uint32_t m) {
     at.w = 1.0f;
     if (point_on_screen_v(at, 64.0f) < 0) return;
     sub_001f93e0(OVF(0x002d9810), m);
-    const int32_t life = frame_scale_i(10.0f < vec2_distance(V(m + 0x10), V(OV(0x00166dc0))) ? 5 : 0x28);
+    const int32_t life = frame_scale_i(10.0f < vec2_distance(V(m + 0x10), camera_view().position.ref()) ? 5 : 0x28);
     for (uint32_t i = 0; i < 8; ++i) {
         Vec4 pos;
         nanotech_orb_pos_v(m, pos, static_cast<int32_t>(i));

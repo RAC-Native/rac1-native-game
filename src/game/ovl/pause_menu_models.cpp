@@ -9,12 +9,12 @@
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};    // the menu's state
-constexpr OvConst<0x00166dc0u> CAM{};   // the camera's position (the menu's: (256, 256, 64))
 constexpr OvConst<0x00179ac0u> ITEMS{};  // the item table (0x4c bytes per item)
 constexpr OvConst<0x001c4508u> PLACE{};  // per item: its model's offsets (0x20 bytes)
 constexpr float PI_F = 3.14159274f;     // 0x40490fdb
@@ -129,9 +129,9 @@ int32_t menu_model_update(uint32_t w) {
         sw(w + 0x44, m);
         sh(m + 0x34, 0);
         const uint32_t t = PLACE + static_cast<uint32_t>(item) * 0x20;
-        swc1(m + 0x10, fpu_add(lwc1(CAM), alt ? lwc1(t) : lwc1(t + 4)));
-        swc1(m + 0x14, fpu_add(lwc1(CAM + 4), lwc1(t + 8)));
-        swc1(m + 0x18, fpu_add(lwc1(CAM + 8), lwc1(t + 0xc)));
+        swc1(m + 0x10, fpu_add(camera_view().position.x, alt ? lwc1(t) : lwc1(t + 4)));
+        swc1(m + 0x14, fpu_add(camera_view().position.y, lwc1(t + 8)));
+        swc1(m + 0x18, fpu_add(camera_view().position.z, lwc1(t + 0xc)));
         swc1(m + 0x40, lwc1(t + 0x10));
         sw(m + 0x74, OVF(0x0027c2e0));
         swc1(m + 0x48, PI_F);
@@ -169,9 +169,9 @@ void menu_item_moby_update(uint32_t m) {
     const int32_t item = lw(d + 0xc);
     swc1(m + 0x48, lwc1(w + 0x38));
     const uint32_t t = PLACE + static_cast<uint32_t>(item << 5);
-    swc1(m + 0x10, fpu_add(lwc1(CAM), (lwu(w + 0x30) & 1) != 0 ? lwc1(t) : lwc1(t + 4)));
-    swc1(m + 0x14, fpu_add(lwc1(CAM + 4), lwc1(t + 8)));
-    swc1(m + 0x18, fpu_add(lwc1(CAM + 8), lwc1(t + 0xc)));
+    swc1(m + 0x10, fpu_add(camera_view().position.x, (lwu(w + 0x30) & 1) != 0 ? lwc1(t) : lwc1(t + 4)));
+    swc1(m + 0x14, fpu_add(camera_view().position.y, lwc1(t + 8)));
+    swc1(m + 0x18, fpu_add(camera_view().position.z, lwc1(t + 0xc)));
     float a = lwc1(t + 0x1c);
     float b = lwc1(t + 0x18);
     const float c = cos_vu(lwc1(m + 0x48));
@@ -213,11 +213,11 @@ int32_t menu_ammo_update(uint32_t w) {
         sw(w + 0x44, m);
         sh(m + 0x34, 0);
         const uint32_t d = lwu(m + 0x78);
-        swc1(m + 0x10, fpu_add(lwc1(CAM), 6.0f));
-        swc1(m + 0x14, lwc1(CAM + 4));
+        swc1(m + 0x10, fpu_add(camera_view().position.x, 6.0f));
+        swc1(m + 0x14, camera_view().position.y);
         swc1(m + 0x48, PI_F);
         sw(m + 0x74, OVF(0x0027be40));
-        swc1(m + 0x18, fpu_sub(lwc1(CAM + 8), u2f(0x3e99999a)));
+        swc1(m + 0x18, fpu_sub(camera_view().position.z, u2f(0x3e99999a)));
         sw(d, w);
         return 0;
     }

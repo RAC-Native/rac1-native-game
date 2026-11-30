@@ -18,6 +18,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapon_classes.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -38,9 +39,6 @@ constexpr uint32_t FRAME_SCALE_2 = 0x0015ed70u;
 
 constexpr OvConst<0x0015f5c4u> GAME_MODE{};
 constexpr OvConst<0x0015ffe4u> MOBY_LIST{};  // the live mobys' list (linked through +0x28)
-constexpr OvConst<0x00166dc0u> WALK_POS{};   // walker_move's resolved position, less its probe offset
-constexpr OvConst<0x00166fd0u> WALK_OFS_A{};
-constexpr OvConst<0x00166ff0u> WALK_OFS_B{};
 constexpr OvConst<0x001b215cu> TRAIL_TEX{};
 
 constexpr float PI = std::bit_cast<float>(0x40490fdbu);
@@ -322,8 +320,8 @@ void drone_update(uint32_t m) {
         vec3_sub(w, w, V(m + 0x10));
         vec3_clamp_length_vu(w, w, fpu_mul(lwc1(FRAME_SCALE), 10.0f));
         if ((walker_move(m, want, 0, 0.0f, u2f(0x3e3851ecu), 0.0f) & 1u) != 0 && lbu(m + 0x31) == 0) {
-            vec3_add(V(m + 0x10), V(WALK_POS), V(WALK_OFS_B));
-            vec3_sub(V(m + 0x10), V(m + 0x10), V(WALK_OFS_A));
+            vec3_add(V(m + 0x10), camera_view().position.ref(), camera_view().rows.r2.ref());
+            vec3_sub(V(m + 0x10), V(m + 0x10), camera_view().rows.r0.ref());
         }
         V(probe) = V(m + 0x10);
         if (sphere_collide(probe, u2f(0x3e4ccccdu), 0, m) != 0) {

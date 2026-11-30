@@ -26,6 +26,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -330,8 +331,7 @@ void cut_content_ships_update_l4(uint32_t m) {
         eud_class466_update_l4(m);  // (beta 0x29e5c8: its flight along the path)
         if (lw(pv + 0x160) != -1) {
             // the camera turns to follow it, within +0x170 degrees of its box's heading
-            const uint32_t view = OV(0x00166c80);
-            float to = atan2_f(lwc1(m + 0x10) - lwc1(view + 0x140), lwc1(m + 0x14) - lwc1(view + 0x144));
+            float to = atan2_f(lwc1(m + 0x10) - camera_view().position.x, lwc1(m + 0x14) - camera_view().position.y);
             const uint32_t cam = lvd::of_level(4).box(lvd::BOXES, lw(pv + 0x160));
             const float d = angle_sub(lvd::shape_f32(cam + 0x78), to);
             constexpr float DEG = 0.017453292f;  // (0x3c8efa35)
@@ -345,7 +345,7 @@ void cut_content_ships_update_l4(uint32_t m) {
             swc1(rot, lvd::shape_f32(cam + 0x70));
             swc1(rot + 4, lvd::shape_f32(cam + 0x74));
             swc1(rot + 0xc, 0.0f);
-            const float yaw = angle_seek_rate(pv + 0x16c, lwc1(view + 0x158), to, fs * 12.566371f, fs * 125.66371f,
+            const float yaw = angle_seek_rate(pv + 0x16c, camera_view().angles.z, to, fs * 12.566371f, fs * 125.66371f,
                                               fs2 * 3.1415927f);
             swc1(rot + 8, yaw);
             uid5_set_pvar_80_shape(cam + 0x30);

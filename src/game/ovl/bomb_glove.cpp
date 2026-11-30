@@ -10,6 +10,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -194,7 +195,7 @@ void bomb_glove_update(uint32_t m) {
     hand_off.z = u2f(0xbca3d70au);
     const uint32_t pv = lwu(m + 0x78);
     Mat4 cam, cam_t;
-    mat3_copy(cam, M(OV(0x00166c80)));
+    mat3_copy(cam, camera_view().view_matrices[0].ref());
     mat3_transpose(cam_t, cam);
     if (pv == 0) return;
     {
@@ -273,8 +274,8 @@ void bomb_glove_update(uint32_t m) {
                 d.y = sin_vu(yaw) * reach;
                 d.z = slope;
                 Vec4 end;
-                vec3_add(end, V(OV(0x00166dc0)), d);
-                if (segment_collide_v(V(OV(0x00166dc0)), end, 2, m, nullptr) != 0 && coll_hit_moby() != lwu(P + 0x2080)) {
+                vec3_add(end, camera_view().position.ref(), d);
+                if (segment_collide_v(camera_view().position.ref(), end, 2, m, nullptr) != 0 && coll_hit_moby() != lwu(P + 0x2080)) {
                     target = coll_hit_point();
                     hit = true;
                     yaw = atan2_f(target.x - from.x, target.y - from.y);
@@ -283,7 +284,7 @@ void bomb_glove_update(uint32_t m) {
                     target.x = cos_vu(yaw) * reach * 5.0f;
                     target.y = sin_vu(yaw) * reach * 5.0f;
                     target.z = slope * 5.0f;
-                    vec3_add(target, target, V(OV(0x00166dc0)));
+                    vec3_add(target, target, camera_view().position.ref());
                 }
             }
         } else {
@@ -308,7 +309,7 @@ void bomb_glove_update(uint32_t m) {
                 if (!(dist < range_best)) continue;
                 if (!(pitch < u2f(0x3f75be0bu))) continue;
                 if (!(c.z - from.z < 2.0f)) continue;
-                if (segment_collide_v(V(OV(0x00166dc0)), c, 6, m, nullptr) != 0) continue;
+                if (segment_collide_v(camera_view().position.ref(), c, 6, m, nullptr) != 0) continue;
                 range_best = dist;
                 sw(P + 0xa50, o);
                 yaw = a;

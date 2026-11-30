@@ -35,6 +35,7 @@
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -75,11 +76,11 @@ void snd_set_reply(int32_t reply, uint64_t data) {
 // orig: 0x0028c760
 void sound_listener_point_v(Vec4& p) {
     rand_dir_scaled_v(p, 0.5f, 6.0f);
-    vec3_add(p, p, V(OV(0x00166dc0)));
-    if (segment_collide_v(V(OV(0x00166dc0)), p, 0x82, sound_view().occlusion_ignore, nullptr) != 0) {
-        vec3_sub(p, coll_hit_point(), V(OV(0x00166dc0)));
+    vec3_add(p, p, camera_view().position.ref());
+    if (segment_collide_v(camera_view().position.ref(), p, 0x82, sound_view().occlusion_ignore, nullptr) != 0) {
+        vec3_sub(p, coll_hit_point(), camera_view().position.ref());
         vec3_scale(p, p, 0.75f);
-        vec3_add(p, p, V(OV(0x00166dc0)));
+        vec3_add(p, p, camera_view().position.ref());
     }
 }
 // orig: 0x0028c760 (EE address)
@@ -91,10 +92,10 @@ void sound_listener_point(uint32_t p) { sound_listener_point_v(V(p)); }
 uint32_t sound_line_blocked_v(uint32_t slot, const Vec4& from) {
     const SoundSlotView& s = sound_view().slot_at(slot);
     Vec4 t = Vec4{};
-    vec3_sub(t, s.pos.ref(), V(OV(0x00166dc0)));
+    vec3_sub(t, s.pos.ref(), camera_view().position.ref());
     vec3_scale(t, t, 0.75f);
     vec3_clamp_length_vu(t, t, 64.0f);
-    vec3_add(t, t, V(OV(0x00166dc0)));
+    vec3_add(t, t, camera_view().position.ref());
     return static_cast<uint32_t>(segment_collide_v(from, t, 0x82, s.moby, nullptr));
 }
 
@@ -104,7 +105,7 @@ uint32_t sound_line_blocked_v(uint32_t slot, const Vec4& from) {
 int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) {
     (void)slot;
     Vec4 t = Vec4{};
-    vec3_sub(t, sound_view().vec_at(pos).ref(), V(OV(0x00166dc0)));
+    vec3_sub(t, sound_view().vec_at(pos).ref(), camera_view().position.ref());
     mat4_transform(t, t, m);
     const float k = clampf(vec2_length(t) - 1.0f, 0.0f, 1.0f);
     const float a = atan2_f(t.x, t.y);
@@ -138,7 +139,7 @@ int32_t sound_frame() {
     Vec4 motion = Vec4{};
     const int32_t cur = (sv.camera_ring_index + 1) % 4;
     sv.camera_ring_index = static_cast<uint32_t>(cur);
-    sv.camera_ring[cur] = V(OV(0x00166dc0));
+    sv.camera_ring[cur] = camera_view().position.ref();
     int32_t n = 0;
     int32_t a = cur;
     int32_t b = (cur + 3) % 4;
@@ -209,7 +210,7 @@ int32_t sound_frame() {
         }
         vec3_sub(d, d, motion);
         Vec4 to = Vec4{};
-        vec3_sub(to, V(OV(0x00166dc0)), e.pos.ref());
+        vec3_sub(to, camera_view().position.ref(), e.pos.ref());
         vec3_set_length(to, to, 1.0f);
         dop[i] = vec3_dot(to, d);
         int32_t f;
@@ -279,7 +280,7 @@ int32_t sound_frame() {
         vol[i] = (0x24 - blocked) * vol[i] / 0x12;
     }
     Mat4 view = Mat4{};
-    mat3_transpose(view, M(OV(0x00166fd0)));
+    mat3_transpose(view, camera_view().rows.ref());
     const bool surround = advanced_audio_channels() > 2;  // (host: the places below, 5.1 / 7.1 only)
     for (uint32_t i = 0; i < 30; ++i) {
         const uint32_t t = todo[i];
@@ -405,7 +406,7 @@ bool emitter_playing(uint32_t em, uint32_t prm) {
 void emitter_sphere_update(uint32_t em) {
     const uint32_t prm = lvd::emitter_u32(em + 8);
     if (lw(prm) < 0) return;
-    const float d = vec3_distance(V(OV(0x00166dc0)), lvd::emitter_row(em + 0x40));
+    const float d = vec3_distance(camera_view().position.ref(), lvd::emitter_row(em + 0x40));
     const float r = lvd::emitter_f32(em + 0xc);
     if (d < r) {
         const uint32_t flags = lbu(lwu(OV(0x0015f5f4)) + lwu(prm) * 0x20 + 0x18) != 0 ? 4u : 0u;
@@ -428,7 +429,7 @@ void emitter_sphere_update(uint32_t em) {
 void emitter_box_update(uint32_t em) {
     const uint32_t prm = lvd::emitter_u32(em + 8);
     Vec4 d = Vec4{};
-    vec3_sub(d, V(OV(0x00166dc0)), lvd::emitter_row(em + 0x40));
+    vec3_sub(d, camera_view().position.ref(), lvd::emitter_row(em + 0x40));
     d.w = 0.0f;
     const float h = lvd::emitter_f32(em + 0xc);
     const Vec4 ext = Vec4{h, h, h, 0.0f};

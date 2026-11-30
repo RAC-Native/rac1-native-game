@@ -17,6 +17,7 @@
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/disc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -99,7 +100,7 @@ uint32_t gameplay_load(int32_t level) {
     // 0x118a80 (sceGsSyncPath) before and after: the GS, no memory effect
     wad_decompress(lwu(0x0015ee50), H);
     mem_fill32(0x0013f350, 0, 0x2310);
-    mem_fill32(OV(0x00166c80), 0, 0x3a0);
+    mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
     mem_fill32(OV(0x0018eb40), 0, 0x180);
     libc_srand(0x4d2);
     const float sc = lwc1(0x0015ed60);

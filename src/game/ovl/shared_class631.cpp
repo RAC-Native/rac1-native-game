@@ -30,6 +30,7 @@
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -478,7 +479,7 @@ void class631_update(uint32_t m) {
             break;
     }
     // the tail: the floor band near the camera, the bob, the rider carried along
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 40.0f) moby_floor_band(m);
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 40.0f) moby_floor_band(m);
     swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), fpu_mul(lwc1(tuning(4)), cos_vu(lwc1(pv + 0x210)))));
     const float period = frame_scale_f(fpu_mul(lwc1(tuning(0)), 60.0f));
     const float phase = angle_add(lwc1(pv + 0x210), fpu_div(two_pi, period));

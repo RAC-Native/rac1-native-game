@@ -49,6 +49,7 @@
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
 #include <profiler/host_profiler.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -289,7 +290,7 @@ uint32_t zone_grid_neighbour(float frac, int32_t x0, int32_t y0, int32_t z0, int
 // set.
 // orig: 0x001f7408
 void zones_from_camera() {
-    const float cx = lwc1(OV(0x00166dc0)) * 0.25f, cy = lwc1(OV(0x00166dc4)) * 0.25f, cz = lwc1(OV(0x00166dc8)) * 0.25f;
+    const float cx = camera_view().position.x * 0.25f, cy = camera_view().position.y * 0.25f, cz = camera_view().position.z * 0.25f;
     const int32_t x = float_to_int(cx), y = float_to_int(cy), z = float_to_int(cz);
     uint32_t list = zone_grid_cell(x, y, z);
     if (list != 0) {
@@ -299,9 +300,9 @@ void zones_from_camera() {
     } else {
         sw(OV(0x0015f60c), 1);
         if (lw(OV(0x0015f608)) == 0) {
-            const uint32_t nx = zone_grid_neighbour(lwc1(OV(0x00166dc0)) * 0.25f - int_to_float(x), x - 1, y, z, x + 1, y, z);
-            const uint32_t ny = zone_grid_neighbour(lwc1(OV(0x00166dc4)) * 0.25f - int_to_float(y), x, y - 1, z, x, y + 1, z);
-            const uint32_t nz = zone_grid_neighbour(lwc1(OV(0x00166dc8)) * 0.25f - int_to_float(z), x, y, z - 1, x, y, z + 1);
+            const uint32_t nx = zone_grid_neighbour(camera_view().position.x * 0.25f - int_to_float(x), x - 1, y, z, x + 1, y, z);
+            const uint32_t ny = zone_grid_neighbour(camera_view().position.y * 0.25f - int_to_float(y), x, y - 1, z, x, y + 1, z);
+            const uint32_t nz = zone_grid_neighbour(camera_view().position.z * 0.25f - int_to_float(z), x, y, z - 1, x, y, z + 1);
             if (nx != 0 || ny != 0 || nz != 0) {
                 mem_clear128(OV(0x00173d80), 0x80);
                 if (nx != 0) zone_mask_or(OV(0x00173d80), OV(0x00173d80), nx);
@@ -329,8 +330,8 @@ void zones_from_camera() {
             } else if (mode == 2) {
                 const uint32_t box = lwu(OV(0x0015f604));
                 if (box != 0) {
-                    const uint32_t i = (0.0f < lwc1(OV(0x00166dc0)) - lwc1(box) ? 4u : 0u) + (0.0f < lwc1(OV(0x00166dc4)) - lwc1(box + 4) ? 2u : 0u) +
-                                       (0.0f < lwc1(OV(0x00166dc8)) - lwc1(box + 8) ? 1u : 0u);
+                    const uint32_t i = (0.0f < camera_view().position.x - lwc1(box) ? 4u : 0u) + (0.0f < camera_view().position.y - lwc1(box + 4) ? 2u : 0u) +
+                                       (0.0f < camera_view().position.z - lwc1(box + 8) ? 1u : 0u);
                     mem_copy128(OV(0x00173d00), box + 0x10 + i * 0x80, 0x80);
                 } else {
                     last_or_all();

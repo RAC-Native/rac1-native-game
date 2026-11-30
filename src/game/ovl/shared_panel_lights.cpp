@@ -11,6 +11,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -24,7 +25,7 @@ void panel_lights(uint32_t m, uint32_t base) {
     const uint32_t at = sp, step = sp + 0x10;
     const float half = 0.5f, full = 255.0f;
     swc1(m + 0x18, fpu_add(lwc1(m + 0x18), half));
-    vec3_sub(V(at), V(OV(0x00166dc0)), V(m + 0x10));
+    vec3_sub(V(at), camera_view().position.ref(), V(m + 0x10));
     vec3_set_length(V(at), V(at), u2f(0xbe99999au));
     vec3_set_length(V(step), V(at), u2f(0x3dcccccdu));
     vec3_add(V(at), V(at), V(m + 0x10));

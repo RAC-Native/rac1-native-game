@@ -18,6 +18,7 @@
 #include <game/port_stubs.h>
 
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -296,7 +297,7 @@ void orx_class1067_update_l10(uint32_t m) {
     case 1: {
         const uint32_t at = frame + 0x10;
         draw_if_seen(m, pv, at);
-        if (vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 80.0f && static_cast<int32_t>(point_on_screen(at, 80.0f)) >= 0)
+        if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 80.0f && static_cast<int32_t>(point_on_screen(at, 80.0f)) >= 0)
             draw_callback_add(L10_ADDR(0x002da690), m);
         if (sub_0028d8c0(m, lw(pv + 0x30)) == 0) sw(pv + 0x30, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         break;
@@ -307,7 +308,7 @@ void orx_class1067_update_l10(uint32_t m) {
         const uint32_t at = frame;
         sw(pv + 0x30, 0xffffffffu);
         draw_if_seen(m, pv, at);
-        if (vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 80.0f && static_cast<int32_t>(point_on_screen(at, 80.0f)) >= 0)
+        if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 80.0f && static_cast<int32_t>(point_on_screen(at, 80.0f)) >= 0)
             draw_callback_add(L10_ADDR(0x002da690), m);
         break;
     }

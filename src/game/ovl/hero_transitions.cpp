@@ -10,6 +10,7 @@
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -150,7 +151,7 @@ void stand_input(uint32_t hm0) {
     bool run = true;
     if ((hero_view().prev_state == 1 || hero_view().prev_state == 0x1e) && hero_view().state_frames < frame_scale_i(0x18) && hero_view().half_308 == 0) {
         hero_stick_move(0, 1.0f);
-        if (u2f(0x3f9c61aau) < angle_dist(hero_view().target_yaw, lwc1(OV(0x00166dd8)))) run = false;
+        if (u2f(0x3f9c61aau) < angle_dist(hero_view().target_yaw, camera_view().angles.z)) run = false;
     }
     if (!run || !(u2f(0x3e6147aeu) < hero_view().stick_tilt)) return;
     if (lw(0x0015ed84) == 0xc) {
@@ -1605,8 +1606,8 @@ void jump5a_input(uint32_t hm0) {
         hero_view().word_418 = hero_view().word_418.as<uint32_t>() + 1;
     } else if (hero_view().half_30e == 0 && hero_view().half_41e != 0) {  // touching down
         hero_view().word_418 = static_cast<uint32_t>(frame_scale_i(1));
-        swc1(OV(0x00166de0), u2f(0x3e19999au));
-        sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x1e)));
+        camera_view().shake.x = u2f(0x3e19999au);
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x1e)));
         const int32_t f = float_to_int(hero_view().float_448) + 3;
         if (hero_view().anim_pos < hero_view().float_444) {
             const uint32_t a = lbu(hm0 + 0x53);

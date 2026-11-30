@@ -15,6 +15,7 @@
 #include <game/ovl/shared_panel_lights.h>
 #include <game/ovl/sound_emitter.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -163,10 +164,10 @@ void orx_class351_update_l10(uint32_t m) {
         const uint32_t partner = moby_at(lw(pv));
         hero_place(partner + 0x10, partner + 0x40, 0x43, 0);
         sw(L10_ADDR(0x001618a8), lwu(L10_ADDR(0x001618a0)));
-        const uint32_t cam = lwu(OV(0x00166e00));
-        if (lh(cam + 0x86) == 0) {
-            sh(lwu(cam + 0x70) + 0x20, static_cast<uint32_t>(frame_scale_i(0x5a)));
-            lq_sq(cam + 0x40, cam);
+        const uint32_t cam = camera_view().active;
+        if (camera_at(cam).type == 0) {
+            sh(camera_at(cam).work + 0x20, static_cast<uint32_t>(frame_scale_i(0x5a)));
+            camera_at(cam).v_40.copy_from_ee(cam);
         }
         sparks_about(pos, vel, partner + 0x10, true);
     }

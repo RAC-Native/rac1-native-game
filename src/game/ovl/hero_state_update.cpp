@@ -9,6 +9,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -94,8 +95,8 @@ void idle_update() {
     const uint32_t st = hero_view().state.as<uint32_t>();
     if ((st == 1 || st == 0x1e) && hero_view().byte_20a5 != 0) {
         const Vec4 ax{1.0f, 0.0f, 0.0f, 0.0f};
-        mat3_transform(hero_view().move_dir.ref(), ax, M(OV(0x00166fd0)));
-        hero_view().target_yaw = lwc1(OV(0x00166dd8));
+        mat3_transform(hero_view().move_dir.ref(), ax, camera_view().rows.ref());
+        hero_view().target_yaw = camera_view().angles.z;
         const float k = lwc1(0x0015ed64);
         sub_00211e30(0, k, k * 0.0f, fs6c() * u2f(0x432e886eu));
         const uint32_t T = OV(0x00166c00u - 0x7578);  // the look-around timer, +4 its count
@@ -437,7 +438,7 @@ void crouch_update() {
     if ((lw(PAD + 0x1a0) & 3) != 0) {
         const float k = lwc1(0x0015ed64);
         const float keep = hero_view().target_yaw;
-        hero_view().target_yaw = lwc1(OV(0x00166dd8));
+        hero_view().target_yaw = camera_view().angles.z;
         sub_00211e30(0, k * u2f(0x3c8b4396u), k * u2f(0x3e99999au), fs6c() * u2f(0x4096cbe4u));
         hero_view().target_yaw = keep;
     }
@@ -1377,8 +1378,8 @@ void clank_walk_update() {
         moby_sphere_contact_v(hero_view().moby, p, 0x30000, 0, 1, 0, u2f(0x402ccccdu), 40.0f, 1.0f);
     }
     if (sub_00211870(30.0f) != 0 || sub_00211870(0.0f) != 0) {
-        swc1(OV(0x00166de0), u2f(0x3dcccccdu));
-        sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x14)));
+        camera_view().shake.x = u2f(0x3dcccccdu);
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x14)));
     }
     hero_stick_move(0, fs6c() * 6.0f);
     const float k3 = u2f(0x3e99999au);
@@ -1837,8 +1838,8 @@ void comet_update() {
     }
     if (hero_view().comet_dive == 0.0f || hero_view().half_30e != 0) return;
     if (hero_view().word_4c4 == 0) {
-        swc1(OV(0x00166de0), u2f(0x3e4ccccdu));
-        sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x28)));
+        camera_view().shake.x = u2f(0x3e4ccccdu);
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x28)));
     }
     hero_view().word_4c4 = hero_view().word_4c4.as<uint32_t>() + 1;
 }
@@ -2042,9 +2043,9 @@ void grind_rail_update() {
     if (0.5f < hero_view().stick_tilt && !s8) {  // the stick picks the lean side
         hero_stick_move(0, 1.0f);
         const float HALF_PI = u2f(0x3fc90fdbu);
-        const float rel = angle_dist(hero_view().target_yaw, lwc1(OV(0x00166dd8)));
+        const float rel = angle_dist(hero_view().target_yaw, camera_view().angles.z);
         if (angle_dist(rel, HALF_PI) < u2f(0x3f9c61aau) || angle_dist(rel, u2f(0xbfc90fdbu)) < u2f(0x3f9c61aau)) {
-            const float x = angle_sub(hero_view().target_yaw, lwc1(OV(0x00166dd8)));
+            const float x = angle_sub(hero_view().target_yaw, camera_view().angles.z);
             hero_view().rail_lean = angle_dist(x, HALF_PI) < u2f(0x3f490fdbu) ? 2u : 3u;
         }
     }

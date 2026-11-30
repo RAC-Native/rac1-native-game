@@ -15,6 +15,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -548,7 +549,7 @@ void explosion_burst(uint32_t m) {
     const float k = int_to_float(lbu(B + 9)) + 1.0f;
     const int32_t div = lbu(B + 9) == 0 ? 2 : 1;
     vec3_scale(rise, rise, k);
-    vec3_sub(cam, V(OV(0x00166dc0)), V(pos));
+    vec3_sub(cam, camera_view().position.ref(), V(pos));
     const float dist = vec3_length(cam);
     Vec4 v, t;
     auto fling = [&](float lo, float hi) {  // sideways in the plane, a random rise, times k lo..hi
@@ -625,10 +626,9 @@ void explosion_burst(uint32_t m) {
     smoke(0x7f, 0x3f, 0, 0x30, 4.0f, 0x14);
     smoke(0x60, 0x10, 0, 0x40, u2f(0x40600000u), 0x1b);
     smoke(0x20, 0, 0, 0x20, 3.0f, 0x1d);
-    constexpr OvConst<0x00166c80u> C{};
-    if (dist < 20.0f) swc1(C + 0x160, u2f(0x3ecccccdu) - dist * u2f(0x3c8f5c29u));
-    else swc1(C + 0x160, u2f(0x3d4cccd0u));
-    sw(C + 0x168, static_cast<uint32_t>(frame_scale_i(0x19)));
+    if (dist < 20.0f) camera_view().shake.x = u2f(0x3ecccccdu) - dist * u2f(0x3c8f5c29u);
+    else camera_view().shake.x = u2f(0x3d4cccd0u);
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
     effect_spawn(OV(0x001ea0b0), pos, 0, 0);  // (the original passes a stack copy of the 0x50-byte table)
     if (lbu(B + 9) == 0) return;
     const int32_t n = mobys_in_sphere(pos, 3.0f, 0x10, m, 0);
@@ -1011,7 +1011,7 @@ void e749_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     e749_hit_update(m);
     const uint32_t tgt = lwu(pv + 0x1c0);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 26.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 26.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

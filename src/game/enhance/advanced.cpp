@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -793,7 +794,6 @@ void advanced_set_original_fades(bool on) {
 namespace {
 constexpr uint32_t PAD = 0x0013c940;
 constexpr uint32_t HERO = 0x0013f350;          // the player block (g::PLAYER)
-constexpr OvConst<0x00166dd8u> CAMERA_YAW{};  // the camera's heading (0x166dc0 +0x18)
 constexpr float AIM_SPEED = 1.0f;              // the move speed while aiming, of the stick's (0.7 felt slow)
 constexpr float LEG_TWIST_SIGN = 1.0f;         // the turn's sense in the joints' space (see advanced_pose_hook)
 constexpr float AIM_SNAP = 0.6f;               // within this of the aim (radians) Ratchet is put on it
@@ -890,7 +890,7 @@ float advanced_turn_target(float target, float& k, float& d, float& vmax) {
     k = t * 0.06f;
     d = t * 0.45f;
     vmax = lwc1(0x0015ed6c) * 14.0f;
-    const float aim = g_aim_was ? g_aim_yaw : lwc1(CAMERA_YAW);
+    const float aim = g_aim_was ? g_aim_yaw : camera_view().angles.z;
     // close to the aim: held on it (a spring trails a turning aim); else the spring turns him
     if (abs_f(angle_sub(aim, lwc1(HERO + 0x98))) < AIM_SNAP) {
         swc1(HERO + 0x98, aim);
@@ -936,7 +936,6 @@ void advanced_aim_before_hero() {
 }
 
 namespace {
-constexpr OvConst<0x00166e00u> ACTIVE_CAMERA{};  // the active camera object (rows +0..+0x2f, position +0x30)
 constexpr float AIM_TURN_RATE = 0.045f;          // radians a frame at full right stick (about 2.7 rad/s)
 float g_saved_rx = 0.0f;                         // the right stick's x, kept from the camera while aiming
 float g_saved_ry = 0.0f;                         // and its y
@@ -986,11 +985,11 @@ void advanced_aim_before_camera() {
     // the strafe holds the heading (the right stick's x turns it); the modern aim also the pitch
     const bool aim = advanced_strafing(), pitch_aim = aim && modern_aim();
     if (aim && !g_aim_was) {
-        g_aim_yaw = lwc1(CAMERA_YAW);
+        g_aim_yaw = camera_view().angles.z;
         g_release = 0;
     }
     if (pitch_aim && !g_pitch_was) {
-        const uint32_t cam = lwu(ACTIVE_CAMERA);
+        const uint32_t cam = camera_view().active;
         g_aim_pitch = cam != 0 ? camera_pitch(cam) : 0.0f;
         g_pitch_release = 0;
     }
@@ -1081,10 +1080,10 @@ void aim_shoulder(uint32_t cam, bool aiming) {
         const float near = vec3_length(r);
         if (near < 1.2f) pos.z = pos.z + (1.2f - near) * 0.6f;
     }
-    lq_sq(OV(0x00166dc0), cam + 0x30);
-    swc1(OV(0x00166dc0), pos.x);
-    swc1(OV(0x00166dc4), pos.y);
-    swc1(OV(0x00166dc8), pos.z);
+    camera_view().position.copy_from_ee(cam + 0x30);
+    camera_view().position.x = pos.x;
+    camera_view().position.y = pos.y;
+    camera_view().position.z = pos.z;
 }
 
 // orig: (none) — enhancement: while aiming the camera held on the aim's pitch, turned about the point
@@ -1114,8 +1113,8 @@ void advanced_aim_after_camera() {
     const bool aiming = g_aim_was && advanced_strafing();  // the heading held (strafe or aim)
     const bool modern = aiming && g_pitch_was;              // the pitch and the shoulder view too
     if (!aiming && g_release <= 0 && g_pitch_release <= 0 && g_shoulder <= 0.0f) return;
-    const uint32_t cam = lwu(ACTIVE_CAMERA);
-    if (cam == 0 || lh(cam + 0x86) != 0 || lw(OV(0x0016c06c)) != 0) {  // the follow camera only
+    const uint32_t cam = camera_view().active;
+    if (cam == 0 || camera_at(cam).type != 0 || lw(OV(0x0016c06c)) != 0) {  // the follow camera only
         g_release = 0;
         g_pitch_release = 0;
         g_shoulder = 0.0f;
@@ -1133,7 +1132,7 @@ void advanced_aim_after_camera() {
             g_release -= abs_f(g_saved_rx) < STICK_TURN ? 1 : 4;
             if (g_release < 0) g_release = 0;
         }
-        float d = angle_sub(g_aim_yaw, lwc1(CAMERA_YAW));
+        float d = angle_sub(g_aim_yaw, camera_view().angles.z);
         if (!aiming && abs_f(d) < 0.005f) g_release = 0;  // caught up
         if (!first) d = d * weight;
         if (1e-5f <= abs_f(d)) {
@@ -1143,9 +1142,9 @@ void advanced_aim_after_camera() {
             const float c = cos_vu(d), sn = sin_vu(d);
             const float px = lwc1(0x0013f3d0), py = lwc1(0x0013f3d4);
             for (uint32_t r = 0; r < 0x30; r += 0x10) turn_vec(cam + r, c, sn);
-            turn_point(cam + 0x30, px, py, c, sn);
+            turn_point(camera_at(cam).position.ee_addr(), px, py, c, sn);
             if (first) {
-                const uint32_t w = lwu(cam + 0x70);  // the points 0x2e46b8 carries with the hero, the offset +0x130
+                const uint32_t w = camera_at(cam).work;  // the points 0x2e46b8 carries with the hero, the offset +0x130
                 if (w != 0) {
                     for (const uint32_t o : {0x0u, 0x40u, 0xa0u, 0xd0u}) turn_point(w + o, px, py, c, sn);
                     turn_vec(w + 0x130, c, sn);
@@ -1157,15 +1156,15 @@ void advanced_aim_after_camera() {
     // the view the renderer reads, as camera_update makes it from the active camera (its position
     // moved over the shoulder / out of the walls)
     aim_shoulder(cam, modern && lbu(CONTROLS) != 2);  // (Modern, No Zoom: the view stays at the follow distance, #70)
-    lq_sq(OV(0x00166fd0), cam);
-    lq_sq(OV(0x00166fe0), cam + 0x10);
-    lq_sq(OV(0x00166ff0), cam + 0x20);
+    camera_view().rows.r0.copy_from_ee(cam);
+    camera_view().rows.r1.copy_from_ee(camera_at(cam).rows[1].ee_addr());
+    camera_view().rows.r2.copy_from_ee(camera_at(cam).rows[2].ee_addr());
     Mat4 m;
-    mat3_copy_affine(m, M(OV(0x00166fd0)));
-    mat_to_euler_r(m, V(OV(0x00166dd0)));
+    mat3_copy_affine(m, camera_view().rows.ref());
+    mat_to_euler_r(m, camera_view().angles.ref());
     // the Mirrored Levels cheat (0x15edb4): the view's side row the cross product, as camera_update leaves it (copying the
     // camera's rows undid the mirror while aiming: the level drawn unmirrored with the controls still swapped, issue #95)
-    if (lbu(0x0015edb4) != 0) vec3_cross_ba(V(OV(0x00166fe0)), V(OV(0x00166ff0)), V(OV(0x00166fd0)));
+    if (lbu(0x0015edb4) != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -1195,11 +1194,11 @@ namespace {
 Vec4 aim_shot(const Vec4& from, float speed) {
     // the camera's forward (the view matrix 0x166c80 transposed, as the blaster's first-person aim)
     Mat4 t;
-    mat3_transpose(t, M(OV(0x00166c80)));
+    mat3_transpose(t, camera_view().view_matrices[0].ref());
     Vec4 f = Vec4{0.0f, 0.0f, 1.0f, 0.0f};
     mat4_transform(f, f, t);
     vec3_set_length(f, f, 1.0f);
-    const Vec4 eye = V(OV(0x00166dc0));
+    const Vec4 eye = camera_view().position.ref();
     Vec4 aim;
     vec3_scale(aim, f, AIM_DISTANCE);
     vec3_add(aim, aim, eye);
@@ -1359,14 +1358,14 @@ bool advanced_mouse_direct() {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_mouse_camera(uint32_t cam, float& b) {
-    if (g_advanced_disabled || cam != lwu(ACTIVE_CAMERA)) return;
+    if (g_advanced_disabled || cam != camera_view().active) return;
     g_follow_ran = true;
-    const uint32_t w = lwu(cam + 0x70), s = w + 0x1a8;
+    const uint32_t w = camera_at(cam).work, s = w + 0x1a8;
     const float dx = g_host_in.look_x, dy = g_host_in.look_y;
     g_host_in.look_x = g_host_in.look_y = 0.0f;  // (once)
     if (dx != 0.0f) {  // (the offset turned by +a turns the view's heading by +a: cam0_turn)
         Vec4& off = V(w + 0x130);
-        vec_rotate_axis(off, off, V(OV(0x00166e30)), mouse_yaw(dx));
+        vec_rotate_axis(off, off, camera_view().axis.ref(), mouse_yaw(dx));
     }
     if ((lw(s + 0x10) & 2) != 0 || CAM_PITCH_DEAD < abs_f(b)) {  // a scripted pitch, or the stick's: theirs
         g_mouse_pitch_on = false;

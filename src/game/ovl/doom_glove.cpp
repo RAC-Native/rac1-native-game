@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -126,9 +127,8 @@ void doom_agent_launch(uint32_t from, uint32_t agent, uint32_t vel) {
 void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
     const uint32_t frame = ee_stack_alloc(0x1a0);
     const uint32_t sp = frame;
-    const uint32_t cam = OV(0x00166c80);
     V(sp) = V(from_pos);
-    mat3_copy(M(sp + 0x10), M(cam));
+    mat3_copy(M(sp + 0x10), camera_view().view_matrices[0].ref());
     mat3_transpose(M(sp + 0x40), M(sp + 0x10));
     const uint32_t agent = lwu(pv + 0x50);
     if (agent == 0) {
@@ -163,7 +163,7 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
         if (pitch < u2f(0xbfb2b8c2u)) pitch = u2f(0xbfb2b8c2u);
         const float rr = advanced_camera_aim(lwu(PAD + 0x1a0)) ? u2f(0x40600000u) : u2f(0x40200000u);
         vec_from_spherical_v(V(sp + 0xa0), rr, f22, pitch);
-        V(sp + 0xb0) = V(OV(0x00166dc0));
+        V(sp + 0xb0) = camera_view().position.ref();
         const float len = vec2_length(V(sp + 0xa0));
         const float slope = len == 0.0f ? fpu_div(lwc1(sp + 0xa8), u2f(0x3c23d70au)) : fpu_div(lwc1(sp + 0xa8), len);
         const float g70 = lwc1(0x0015ed70);
@@ -176,8 +176,8 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
             swc1(sp + 0xa0, cos_vu(f22) * f21);
             swc1(sp + 0xa4, sin_vu(f22) * f21);
             swc1(sp + 0xa8, f23);
-            vec3_add(V(sp + 0xc0), V(OV(0x00166dc0)), V(sp + 0xa0));
-            if (segment_collide_v(V(OV(0x00166dc0)), V(sp + 0xc0), 2, hand, nullptr) != 0 && coll_hit_moby() != lwu(P + 0x2080)) {
+            vec3_add(V(sp + 0xc0), camera_view().position.ref(), V(sp + 0xa0));
+            if (segment_collide_v(camera_view().position.ref(), V(sp + 0xc0), 2, hand, nullptr) != 0 && coll_hit_moby() != lwu(P + 0x2080)) {
                 V(sp + 0x90) = coll_hit_point();
                 aimed = true;
                 f22 = atan2_f(lwc1(sp + 0x90) - lwc1(sp), lwc1(sp + 0x94) - lwc1(sp + 4));
@@ -186,7 +186,7 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
                 swc1(sp + 0x90, (cos_vu(f22) * f21) * u2f(0x40a00000u));
                 swc1(sp + 0x94, (sin_vu(f22) * f21) * u2f(0x40a00000u));
                 swc1(sp + 0x98, f23 * u2f(0x40a00000u));
-                vec3_add(V(sp + 0x90), V(sp + 0x90), V(OV(0x00166dc0)));
+                vec3_add(V(sp + 0x90), V(sp + 0x90), camera_view().position.ref());
             }
         }
     } else {

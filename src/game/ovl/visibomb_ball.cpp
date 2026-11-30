@@ -13,6 +13,7 @@
 #include <game/ovl/visibomb.h>
 #include <game/ovl/weapons.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -417,7 +418,7 @@ void visibomb_ball_2b5d00(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3) {
     if (p1 == 0) return;
 
     Vec4 to_cam{};
-    vec3_sub(to_cam, V(OV(0x00166dc0u)), V(p0 + 0x10));
+    vec3_sub(to_cam, camera_view().position.ref(), V(p0 + 0x10));
     Vec4 zero_vel{};
     vec_clear(zero_vel);
 
@@ -467,19 +468,18 @@ void visibomb_ball_203b78() {
 
 // orig: 0x002eba18
 void visibomb_ball_2eba18(uint32_t p0) {
-    const uint32_t cam_g = OV(0x00166c80u);
     const uint32_t hero = lwu(P + 0x2080);
-    const float dx = fpu_sub(lwc1(hero + 0x10), lwc1(cam_g + 0x140));
-    const float dy = fpu_sub(lwc1(hero + 0x14), lwc1(cam_g + 0x144));
+    const float dx = fpu_sub(lwc1(hero + 0x10), camera_view().position.x);
+    const float dy = fpu_sub(lwc1(hero + 0x14), camera_view().position.y);
     const float yaw_to = atan2_f(dx, dy);
-    const float adist = angle_dist(lwc1(cam_g + 0x158), yaw_to);
+    const float adist = angle_dist(camera_view().angles.z, yaw_to);
 
-    if (adist < u2f(0x3f0efa35u) && vec3_distance(V(P + 0x80), V(cam_g + 0x140)) < 8.0f) {
+    if (adist < u2f(0x3f0efa35u) && vec3_distance(V(P + 0x80), camera_view().position.ref()) < 8.0f) {
         const float k = u2f(0x3c9374bcu);
-        sb(cam_g + 0x273, 0u);
+        camera_view().transition_kind = 0u;
         sh(p0 + 0x7e, 2u);
-        swc1(cam_g + 0x288, k);
-        swc1(cam_g + 0x294, k);
+        camera_view().f_166f08 = k;
+        camera_view().f_166f14 = k;
     } else {
         sh(p0 + 0x7e, 4u);
     }

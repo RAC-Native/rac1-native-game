@@ -27,6 +27,7 @@
 #include <game/ovl/variants_l8.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -88,8 +89,8 @@ void class280_level_flags(uint32_t m) {
 
 // orig: L1:0x00316e88 L4:0x002ee798 L8:0x00313880
 void camera5_angles_set(float yaw, float pitch) {
-    const uint32_t cam = lwu(OV(0x00166e00));
-    const uint32_t m = lh(cam + 0x86) == 5 ? cam : moby_table_find_by_uid(5);
+    const uint32_t cam = camera_view().active;
+    const uint32_t m = camera_at(cam).type == 5 ? cam : moby_table_find_by_uid(5);
     const uint32_t p = lwu(m + 0x70) + 0xe0;
     swc1(p + 0x48, pitch);
     swc1(p + 0x44, yaw);
@@ -106,7 +107,7 @@ void class280_update(uint32_t m) {
     // the hero left the pump's state while it was worked: released, the Hydrodisplacer put away
     if (lwu(HERO + 0x2084) != PUMP_STATE && lbu(m + 0x20) == 3) {
         sb(m + 0x20, 1);
-        if (lwu(OV(0x00166e00)) == 0) return;
+        if (camera_view().active == 0) return;
         hydro_2eac18(4);
         return;
     }
@@ -148,7 +149,7 @@ void class280_update(uint32_t m) {
                 }
                 if (blocked) break;
                 hero_set_state(PUMP_STATE, 1);
-                camera_scripted_set(OV(0x00166dc0), OV(0x00166dd0), 3, static_cast<uint32_t>(frame_scale_i(0xb4)), 0);
+                camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 3, static_cast<uint32_t>(frame_scale_i(0xb4)), 0);
                 camera_rot_set(camera_record(lw(pv + 0x20)) + 0x70);
                 uid5_set_pvar_80_shape(camera_record(lw(pv + 0x20)) + 0x30);
                 camera5_angles_set(lwc1(pv + 0x28), lwc1(pv + 0x2c));
@@ -183,7 +184,7 @@ void class280_update(uint32_t m) {
             const uint32_t angles = sp + 0x70, turn = sp, stick = sp + 0x40, push = sp + 0x50, along = sp + 0x60;
             const uint32_t at = sp + 0x80, to_hero = sp + 0x90, dist = sp + 0xa0;
             V(at) = Vec4{};
-            swc1(at + 8, lwc1(OV(0x00166dd8)));
+            swc1(at + 8, camera_view().angles.z);
             lq_sq(angles, at);
             const float from = atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14)));
             // released (the button let go after a second), or the work complete

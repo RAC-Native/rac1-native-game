@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -84,7 +85,7 @@ bool log_on() {
 // orig: (none) — enhancement: the camera's view of a point: its pan, -1 (left) .. 1 (right); centred within a unit of the
 // camera (as the game's sound_pan 0x28c9e8 scales its pan down there)
 float pan_of(const Vec& p) {
-    const Vec cam = vec_at(OV(0x00166dc0)), fwd = vec_at(OV(0x00166fd0)), left = vec_at(OV(0x00166fe0));
+    const Vec cam = vec_at(camera_view().position.ee_addr()), fwd = vec_at(camera_view().rows.r0.ee_addr()), left = vec_at(camera_view().rows.r1.ee_addr());
     const Vec d{p.x - cam.x, p.y - cam.y, p.z - cam.z};
     const float f = d.x * fwd.x + d.y * fwd.y + d.z * fwd.z, l = d.x * left.x + d.y * left.y + d.z * left.z;
     const float h = std::sqrt(f * f + l * l);
@@ -202,7 +203,7 @@ void slots_read(bool valid) {
 // orig: (none) — enhancement: the sound an explosion started (a slot new this frame) nearest the distance from the camera
 // its shake says (0.4 - 0.0175 x the distance; 0.05 from 20 units on): false when none fits
 bool explosion_source(float shake, Vec& pos, float& d) {
-    const Vec cam = vec_at(OV(0x00166dc0));  // (the blasts measure their shake from the camera)
+    const Vec cam = vec_at(camera_view().position.ee_addr());  // (the blasts measure their shake from the camera)
     const float want = shake > 0.05f ? (0.4f - shake) / 0.0175f : 20.0f;
     float best = 1e9f;
     for (const SlotSeen& s : g_vibe.slots) {
@@ -221,7 +222,7 @@ bool explosion_source(float shake, Vec& pos, float& d) {
 // orig: (none) — enhancement: the events of this gameplay frame against the last one's
 void events(Seen& s) {
     const int32_t nanotech = lw(HERO + 0x22a8), hits = lw(0x0015eea8), st = lw(HERO + 0x2084), bolts = lw(0x0015ed98);
-    const int32_t shake_frames = lw(OV(0x00166de8));
+    const int32_t shake_frames = camera_view().shake.z.as<int32_t>();
     const uint32_t item = lwu(HERO + 0x10b8), level = lwu(0x0015ed84);
     const int32_t ammo = item < 0x40 ? lw(0x0013d428 + item * 4) : 0;
     const bool lost = lbu(HERO + 0x20b1) != 0, wrench_hit = lw(HERO + 0xa64) != 0;
@@ -255,7 +256,7 @@ void events(Seen& s) {
         }
         // explosions nearby (a new shake: its frames set again), from the blast's sound
         if (shake_frames > s.shake_frames) {
-            const float shake = lwc1(OV(0x00166de0));
+            const float shake = camera_view().shake.x;
             const float k = std::clamp(shake / 0.4f, 0.15f, 1.0f);
             Vec p;
             float d = 0.0f;

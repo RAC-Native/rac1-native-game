@@ -44,6 +44,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 // (mrp_moby_renderer.cpp: the guest class the MRP draws on the hero; declared here, not in a header: see there)
@@ -69,7 +70,6 @@ constexpr uint32_t PAD = 0x0013c940;        // pad 1: +0x1a0 the buttons held
 constexpr uint32_t HEALTH = P + 0x22a8;
 constexpr uint32_t LEVEL = 0x0015ed84;
 constexpr OvConst<0x0015f5c4u> GAME_MODE{};  // 0 playing, 3 the pause menu, 2 / 6 a dialog, a cutscene, the level's exit
-constexpr OvConst<0x00166dd8u> CAM_YAW{};   // the camera's yaw (hero_stick_move's)
 constexpr OvConst<0x0015f638u> KILL_Z{};    // the level's kill height (the input transition's fall, state 0x77)
 constexpr uint32_t CROSS = 0x40;
 
@@ -354,7 +354,7 @@ void step() {
     float mag = std::sqrt(sx * sx + sy * sy);
     if (mag > 1.0f) mag = 1.0f;
     if (mag > 0.2f) {
-        const float want = wrap(rf(CAM_YAW) + std::atan2(-sx, -sy));  // (stick up: the camera's heading; right: clockwise)
+        const float want = wrap(rf(camera_view().angles.z.ee_addr()) + std::atan2(-sx, -sy));  // (stick up: the camera's heading; right: clockwise)
         const float d = wrap(want - R.yaw);
         const float t = R.speed / MAX_SPEED;
         const float rate = (TURN_SLOW + (TURN_FAST - TURN_SLOW) * std::min(1.0f, t)) * DT;

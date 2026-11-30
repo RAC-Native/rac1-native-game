@@ -15,6 +15,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/shared_helpers.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -30,7 +31,7 @@ void class447_update(uint32_t m) {
     const float deg = u2f(0x3c8efa35);
     const float quarter = u2f(0x3fc90fdb);
     scripted_camera_nodes_l1();
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 30.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 30.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x18);
     }

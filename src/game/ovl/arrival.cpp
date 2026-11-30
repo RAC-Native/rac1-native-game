@@ -16,6 +16,7 @@
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -233,9 +234,9 @@ void ship_sequence_update() {
         swc1(OV(0x0016caf0), lwc1(s1 + 0xc));
         projection_setup();
         constexpr OvConst<0x00166dc0u> CAM{};
-        lq_sq(CAM, fr);
-        mat3_transform(V(CAM), V(CAM), M(lwu(G) + 0xc0));
-        vec3_add(V(CAM), V(CAM), V(lwu(G) + 0x10));
+        camera_view().position.copy_from_ee(fr);
+        mat3_transform(camera_view().position.ref(), camera_view().position.ref(), M(lwu(G) + 0xc0));
+        vec3_add(camera_view().position.ref(), camera_view().position.ref(), V(lwu(G) + 0x10));
         f20 = angle_add(lwc1(s1 + 8), lwc1(lwu(G) + 0x48));
         Mat4 r;
         vu0_unit_matrix(r);
@@ -253,7 +254,7 @@ void ship_sequence_update() {
         swc1(V0 + 0x374, r.r[1].y);
         swc1(V0 + 0x358, -r.r[2].z);
         swc1(V0 + 0x368, -r.r[0].z);
-        if (cross != 0) vec3_cross_ba(V(CAM + 0x220), V(CAM + 0x230), V(CAM + 0x210));
+        if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
         // the scene's mobys
         const float f21 = u2f(0x3dc90fdbu);
         f20 = 80.0f;
@@ -420,7 +421,7 @@ void ship_sequence_update() {
                     sd(lwu(slot) + 0x38, ld(lwu(0x0013f350 + 0x2080) + 0x38));
                 }
             }
-            camera_scripted_set(OV(0x00166dc0), OV(0x00166dd0), 1, 0, 0);
+            camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             const int32_t pi = lw(G + 0x30);
             sw(G + 0x48, 0);
             sw(G + 0x4c, 0);

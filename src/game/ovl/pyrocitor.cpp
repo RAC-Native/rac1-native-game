@@ -16,6 +16,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -386,9 +387,9 @@ void pyrocitor_update(uint32_t m) {
         const float up4 = int_to_float(lbu(0x0013e530)) * 4.0f;
         sw(f + 0x98, (lw(OV(0x0015f5cc)) & 3) == 0 ? 1u : 0u);
         if (lw(0x001413d4) == 1 && (lhu(m + 0x34) & 1u) != 0) {
-            vec3_set_length(V(from), V(OV(0x00166ff0)), -1.0f);
-            vec3_add(V(from), V(from), V(OV(0x00166dc0)));
-            vec3_set_length(V(dir), V(OV(0x00166fd0)), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
+            vec3_set_length(V(from), camera_view().rows.r2.ref(), -1.0f);
+            vec3_add(V(from), V(from), camera_view().position.ref());
+            vec3_set_length(V(dir), camera_view().rows.r0.ref(), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
             vec3_add(V(to), V(dir), V(from));
         } else {
             V(from) = V(nozzle);

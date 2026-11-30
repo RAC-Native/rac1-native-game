@@ -8,6 +8,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -39,7 +40,7 @@ uint32_t chain_spark_spawn(uint32_t m, int32_t joint, float size, float pull) {
     swc1(w + 0x10, fpu_mul(lwc1(0x0015ed60), u2f(0x3c75c28fu)));  // (0.015)
     sb(p + 8, static_cast<uint32_t>(float_to_int(fpu_mul(lwc1(w + 8), 255.0f))));
     moby_chain_point_v(lwu(w), static_cast<uint32_t>(lh(w + 0xe)), V(sp));
-    vec3_sub(V(sp + 0x10), V(OV(0x00166dc0)), V(sp));
+    vec3_sub(V(sp + 0x10), camera_view().position.ref(), V(sp));
     vec3_set_length(V(sp + 0x10), V(sp + 0x10), lwc1(w + 0x14));
     vec3_add(V(p + 0x10), V(sp), V(sp + 0x10));
     ee_stack_free(0x80);

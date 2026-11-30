@@ -9,13 +9,14 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr int32_t CAMERA_TYPE_20 = 0x14;
 
-bool camera_type_20() { return lh(lwu(OV(0x00166e00)) + 0x86) == CAMERA_TYPE_20; }
+bool camera_type_20() { return camera_view().active_camera().type == CAMERA_TYPE_20; }
 
 // the animation that ended: the moby's +0x70 bit 1
 bool anim_done(uint32_t m) { return (lbu(m + 0x70) & 2) != 0; }

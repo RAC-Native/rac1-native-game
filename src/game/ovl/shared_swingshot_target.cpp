@@ -32,6 +32,7 @@
 #include <game/ovl/variants_l6.h>
 #include <game/ovl/variants_l7.h>
 #include <game/ovl/variants_l9.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -119,11 +120,11 @@ Wait waited(uint32_t pv) {
 
 // orig: L2:0x002fa6d8 L3:0x002eb3d0 L4:0x002f0410 L5:0x00328f48 L6:0x00314778 L7:0x00328058 L9:0x003141e8 L10:0x002f4ae0 L11:0x00327a58 L12:0x003148b8 L13:0x00316b10 L14:0x003131a8 L15:0x002f6948 L16:0x002f3a50 L17:0x002fff00 L18:0x003052e0
 void cam0_level_hook_install() {
-    sw(OV(0x00167000), 0);
-    sw(OV(0x00167010), level_hook());
-    swc1(OV(0x00167008), 10000.0f);
-    sw(OV(0x00167004), 0);
-    sw(OV(0x0016700c), 0);
+    camera_view().rows.r3.x.set_as<uint32_t>(0);
+    camera_view().follow_hook = level_hook();
+    camera_view().rows.r3.z = 10000.0f;
+    camera_view().rows.r3.y.set_as<uint32_t>(0);
+    camera_view().rows.r3.w.set_as<uint32_t>(0);
 }
 
 // With the right stick at rest and the active camera (*0x166e00) not in a scripted mode (+0x86), a target within 22 units
@@ -132,26 +133,25 @@ void cam0_level_hook_install() {
 // +8), and the look height +0xc grows by the level's step (up to 1).
 // orig: L2:0x002fa7c8 L3:0x002eb4c0 L4:0x002f0500 L5:0x00329038 L6:0x00314868 L7:0x00328148 L9:0x003142d8 L10:0x002f4bd0 L11:0x00327b48 L12:0x003149a8 L13:0x00316c00 L14:0x00313298 L15:0x002f6a38 L16:0x002f3b40 L17:0x002ffff0 L18:0x003053d0
 void swingshot_target_look(uint32_t m) {
-    const uint32_t cam = lwu(OV(0x00166e00));
-    if (lh(cam + 0x86) != 0 || u2f(0x3d4ccccdu) < abs_f(lwc1(0x0013ca44))) return;
+    const uint32_t cam = camera_view().active;
+    if (camera_at(cam).type != 0 || u2f(0x3d4ccccdu) < abs_f(lwc1(0x0013ca44))) return;
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t rel = sp;
-    const uint32_t block = OV(0x00167000);
     const float right_angle = u2f(0x3fc90fdbu);
     vec3_sub(V(rel), V(m + 0x10), V(HERO_POS));
     float d = vec3_length(V(rel));
-    if (d < 22.0f && 0.0f < d && d < lwc1(block + 8) && 0.0f < lwc1(rel + 8) &&
-        fpu_sub(right_angle, asin_f(fpu_div(vec3_dot(V(cam), V(rel)), d))) < u2f(0x3f8efa35u)) {
-        vec3_sub(V(rel), V(m + 0x10), V(cam + 0x30));
+    if (d < 22.0f && 0.0f < d && d < camera_view().rows.r3.z && 0.0f < lwc1(rel + 8) &&
+        fpu_sub(right_angle, asin_f(fpu_div(vec3_dot(camera_at(cam).rows[0].ref(), V(rel)), d))) < u2f(0x3f8efa35u)) {
+        vec3_sub(V(rel), V(m + 0x10), camera_at(cam).position.ref());
         d = vec3_length(V(rel));
         if (d == 0.0f) d = u2f(0x38d1b717u);
-        if (fpu_sub(right_angle, asin_f(fpu_div(vec3_dot(V(cam), V(rel)), d))) < u2f(0x3f20d97cu)) {
-            const float look = fpu_add(lwc1(block + 0xc), lwc1(look_step()));
-            sw(block, cam);
-            swc1(block + 8, d);
-            sw(block + 4, m);
-            swc1(block + 0xc, look);
-            if (1.0f < look) swc1(block + 0xc, 1.0f);
+        if (fpu_sub(right_angle, asin_f(fpu_div(vec3_dot(camera_at(cam).rows[0].ref(), V(rel)), d))) < u2f(0x3f20d97cu)) {
+            const float look = fpu_add(camera_view().rows.r3.w, lwc1(look_step()));
+            camera_view().rows.r3.x.set_as<uint32_t>(cam);
+            camera_view().rows.r3.z = d;
+            camera_view().rows.r3.y.set_as<uint32_t>(m);
+            camera_view().rows.r3.w = look;
+            if (1.0f < look) camera_view().rows.r3.w = 1.0f;
         }
     }
     ee_stack_free(0x90);

@@ -33,6 +33,7 @@
 #include <game/ovl/variants_l17.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -139,14 +140,13 @@ void class44_update(uint32_t m) {
     }
     // the camera in its boxes (+0x2d0 / +0x2d4: out of them; +0x2d8 / +0x2dc: in them, the first tested as box -1, as the
     // original does): it is not seen then
-    const uint32_t cam = OV(0x00166dc0);
     uint32_t hidden = 0;
     if (lw(pv + 0x2d0) != -1) {
-        hidden = point_in_box(cam, lw(pv + 0x2d0)) == 0 ? 1u : 0u;
-        if (lw(pv + 0x2d4) != -1 && point_in_box(cam, lw(pv + 0x2d4)) != 0) hidden = 0;
+        hidden = point_in_box(camera_view().position.ee_addr(), lw(pv + 0x2d0)) == 0 ? 1u : 0u;
+        if (lw(pv + 0x2d4) != -1 && point_in_box(camera_view().position.ee_addr(), lw(pv + 0x2d4)) != 0) hidden = 0;
     } else if (lw(pv + 0x2d8) != -1) {
-        hidden = static_cast<uint32_t>(point_in_box(cam, -1));
-        if (lw(pv + 0x2dc) != -1) hidden |= static_cast<uint32_t>(point_in_box(cam, lw(pv + 0x2dc)));
+        hidden = static_cast<uint32_t>(point_in_box(camera_view().position.ee_addr(), -1));
+        if (lw(pv + 0x2dc) != -1) hidden |= static_cast<uint32_t>(point_in_box(camera_view().position.ee_addr(), lw(pv + 0x2dc)));
     }
     class44_think(m, hidden);
     const uint32_t state0 = lbu(m + 0x20);
@@ -159,7 +159,7 @@ void class44_update(uint32_t m) {
     sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
     const uint32_t target = lwu(pv + 0x110);
     moby_set_70(pv + 0x1a0, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(cam)) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

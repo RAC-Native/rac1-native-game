@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/quad_draw.h>
 #include <game/ovl/variants_l6.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -48,7 +49,7 @@ bool faces_away(const Mesh& g, int32_t i, float scale, uint32_t mat, uint32_t ce
     const uint32_t k = static_cast<uint32_t>(i) << 4;
     vec3_scale(V(centre), V(g.centres + k), scale);
     mat4_transform(V(centre), V(centre), M(mat));
-    vec3_sub(V(dir), V(centre), V(OV(0x00166dc0)));
+    vec3_sub(V(dir), V(centre), camera_view().position.ref());
     vec3_set_length(V(dir), V(dir), 1.0f);
     mat3_transform(V(centre), V(g.normals + k), M(mat));
     return 0.0f < vec3_dot(V(dir), V(centre));

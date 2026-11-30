@@ -26,6 +26,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -177,7 +178,7 @@ void class1224_bolt(uint32_t m) {
     // the sparks (only with the camera 4 or more away from the volume's centre in the plane): at every eighth point of the
     // bolt and at the first two forks' ends, in the world (the volume's rotation and centre)
     const uint32_t vol = volume(pv);
-    if (4.0f <= vec2_distance(lvd::shape_row(vol + 0x30), V(OV(0x00166dc0)))) {
+    if (4.0f <= vec2_distance(lvd::shape_row(vol + 0x30), camera_view().position.ref())) {
         euler_to_mat4_vu(M(matrix), lvd::shape_row(volume(pv) + 0x70));
         lvd::shape_copy_row(matrix + 0x30, volume(pv) + 0x30);
         auto spark = [tune, step, jitter](uint32_t n, int32_t texture) {

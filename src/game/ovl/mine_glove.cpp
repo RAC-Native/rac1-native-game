@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -163,7 +164,7 @@ void mine_glove_update(uint32_t m) {
     hand_off.y = u2f(0xbdb851ecu);
     hand_off.z = u2f(0xbca3d70au);
     Mat4 cam, cam_t;
-    mat3_copy(cam, M(OV(0x00166c80)));
+    mat3_copy(cam, camera_view().view_matrices[0].ref());
     mat3_transpose(cam_t, cam);
     if (pv == 0) return;
     Vec4 p0;
@@ -236,8 +237,8 @@ void mine_glove_update(uint32_t m) {
                 aim.y = sin_vu(yaw) * reach;
                 aim.z = slope_reach;
                 Vec4 end;
-                vec3_add(end, V(OV(0x00166dc0)), aim);
-                if (segment_collide_v(V(OV(0x00166dc0)), end, 2, m, nullptr) != 0 && coll_hit_moby() != lwu(P + 0x2080)) {
+                vec3_add(end, camera_view().position.ref(), aim);
+                if (segment_collide_v(camera_view().position.ref(), end, 2, m, nullptr) != 0 && coll_hit_moby() != lwu(P + 0x2080)) {
                     target = coll_hit_point();
                     hit = true;
                     yaw = atan2_f(target.x - from.x, target.y - from.y);
@@ -246,7 +247,7 @@ void mine_glove_update(uint32_t m) {
                     target.x = (cos_vu(yaw) * reach) * 5.0f;
                     target.y = (sin_vu(yaw) * reach) * 5.0f;
                     target.z = slope_reach * 5.0f;
-                    vec3_add(target, target, V(OV(0x00166dc0)));
+                    vec3_add(target, target, camera_view().position.ref());
                 }
             }
         }

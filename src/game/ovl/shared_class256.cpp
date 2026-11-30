@@ -23,6 +23,7 @@
 #include <game/ovl/variants_l15.h>
 #include <game/ovl/variants_l18.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -89,7 +90,7 @@ void class256_update(uint32_t m) {
         vec3_scale(V(carry), V(0x0013f490), fpu_div(share, int_to_float(lh(pv + 0x3e))));
     }
     if (lw(OV(0x0015f30c)) != 0 && target != 0) {
-        const float d = fpu_div(vec3_distance(V(OV(0x00166dc0)), V(target + 0x10)), 50.0f);
+        const float d = fpu_div(vec3_distance(camera_view().position.ref(), V(target + 0x10)), 50.0f);
         lq_sq(d0, target + 0x10);
         swc1(d0 + 8, fpu_add(lwc1(d0 + 8), lwc1(pv + 0x1c)));
         const float strength = abs_f(fpu_sub(0.5f, fpu_mul(d, 0.35f)));
@@ -275,7 +276,7 @@ void class256_update(uint32_t m) {
     swc1(col_a + 4, rand_range_f(-1.0f, 1.0f));
     swc1(col_a + 8, rand_range_f(-1.0f, 1.0f));
     lq_sq(lead, col_a);
-    vec3_sub(V(to_cam), V(OV(0x00166dc0)), V(pos));
+    vec3_sub(V(to_cam), camera_view().position.ref(), V(pos));
     const float cam_dist = vec3_length(V(to_cam));
     {
         const float scatter = fpu_div(cam_dist, 5.0f);
@@ -329,10 +330,9 @@ void class256_update(uint32_t m) {
     // the camera shaken (harder the nearer), the burst's sound and effect, and gone
     sw(vel, 0);
     sb(m + 0xbc, 0);
-    const uint32_t shake = OV(0x00166c80);
-    if (cam_dist < 20.0f) swc1(shake + 0x160, fpu_sub(0.4f, fpu_mul(cam_dist, u2f(0x3c8f5c29u))));  // (0.0175)
-    else swc1(shake + 0x160, u2f(0x3d4cccd0u));  // (0.05)
-    sw(shake + 0x168, static_cast<uint32_t>(frame_scale_i(0x19)));
+    if (cam_dist < 20.0f) camera_view().shake.x = fpu_sub(0.4f, fpu_mul(cam_dist, u2f(0x3c8f5c29u)));  // (0.0175)
+    else camera_view().shake.x = u2f(0x3d4cccd0u);  // (0.05)
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
     moby_sound_start(0, 0, m);
     effect_spawn(effect, pos, 0, 0);
     leave();

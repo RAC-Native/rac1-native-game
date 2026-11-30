@@ -29,6 +29,7 @@
 #include <map>
 #include <sstream>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -524,7 +525,7 @@ void session_respawn() {
     sub_001f83d0();
     hero_init();
     hero_level_reset();
-    mem_fill32(OV(0x00166c80), 0, 0x3a0);
+    mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
     camera_init();
     camera_update();
     sub_00266d48();

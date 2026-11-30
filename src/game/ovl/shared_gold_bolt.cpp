@@ -41,6 +41,7 @@
 #include <game/ovl/variants_l9.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -132,7 +133,7 @@ void gold_bolt_glitter(uint32_t m) {
         if (1.0f < fade) fade = 1.0f;
     }
     // the first a little toward the camera, each next 0.1 further along
-    vec3_sub(V(at), V(OV(0x00166dc0)), V(centre));
+    vec3_sub(V(at), camera_view().position.ref(), V(centre));
     vec3_set_length(V(at), V(at), u2f(0xbe99999au));  // (-0.3)
     vec3_set_length(V(step), V(at), u2f(0x3dcccccdu));  // (0.1)
     vec3_add(V(at), V(at), V(centre));

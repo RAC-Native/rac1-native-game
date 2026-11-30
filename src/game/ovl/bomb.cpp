@@ -10,6 +10,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -134,9 +135,9 @@ int32_t bomb_trace(uint32_t pv, uint32_t m, int32_t mode) {
     }
     V(pv + 0x20) = coll_hit_normal();
     Vec4 d;
-    vec3_sub(d, V(pv + 0x10), V(OV(0x00166dc0)));
+    vec3_sub(d, V(pv + 0x10), camera_view().position.ref());
     vec3_scale(d, d, u2f(0x3f733333u));
-    vec3_add(V(pv + 0x10), d, V(OV(0x00166dc0)));
+    vec3_add(V(pv + 0x10), d, camera_view().position.ref());
     return 1;
 }
 
@@ -358,7 +359,7 @@ void bomb_update(uint32_t m) {
     // --- the explosion
     const float big = int_to_float(lbu(0x0013e52a)) + 1.0f;
     vec3_scale(V(f + 0x80), V(f + 0x80), big);
-    vec3_sub(V(f + 0x60), V(OV(0x00166dc0)), V(s8));
+    vec3_sub(V(f + 0x60), camera_view().position.ref(), V(s8));
     const float dist = vec3_length(V(f + 0x60));
     if (lh(pv + 0x68) < frame_scale_i(0x14)) {
         const int32_t n = mobys_in_sphere(s8, big * 0.5f, 0x10, m, 0);
@@ -499,9 +500,9 @@ void bomb_update(uint32_t m) {
         }
     }
     // the camera shake by the distance, the effect left
-    if (dist < 20.0f) swc1(OV(0x00166de0), 0.4f - dist * u2f(0x3c8f5c29u));
-    else swc1(OV(0x00166de0), u2f(0x3d4cccd0u));
-    sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x19)));
+    if (dist < 20.0f) camera_view().shake.x = 0.4f - dist * u2f(0x3c8f5c29u);
+    else camera_view().shake.x = u2f(0x3d4cccd0u);
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
     vec3_distance(V(s8), V(0x0013f3d0));
     effect_spawn(f + 0x10, s8, 0, 0);
     if (lbu(m + 0x20) == 2) {

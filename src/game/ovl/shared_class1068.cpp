@@ -30,6 +30,7 @@
 #include <game/ovl/weapons.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -313,7 +314,7 @@ void class1068_update(uint32_t m) {
     class1068_think(m);
     const uint32_t target = lwu(pv + 0x160);
     joint_node_scale(m, 1, pv + 0x420, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 27.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 27.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

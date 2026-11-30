@@ -6,6 +6,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/quad_draw.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -86,9 +87,8 @@ void tesla_ball_2baae0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float
     swc1(q0 + 0x64, 0.0f);
     swc1(q0 + 0x6c, 1.0f);
 
-    const uint32_t cam = OV(0x00166dc0u);
     Vec4 to_cam{};
-    vec3_sub(to_cam, V(p0), V(cam));
+    vec3_sub(to_cam, V(p0), camera_view().position.ref());
     Vec4 seg{};
     vec3_sub(seg, V(p0 + 0x10), V(p0));
     Vec4 side{};
@@ -103,7 +103,7 @@ void tesla_ball_2baae0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float
     for (int32_t i = 1; i < last_seg; ++i) {
         const uint32_t cur = p0 + static_cast<uint32_t>(i * 0x10);
         const uint32_t nxt = cur + 0x10;
-        vec3_sub(to_cam, V(cur), V(cam));
+        vec3_sub(to_cam, V(cur), camera_view().position.ref());
         vec3_sub(seg, V(nxt), V(cur));
         vec3_cross_ba(side, seg, to_cam);
         float len = vec3_length(side);
@@ -135,8 +135,8 @@ void tesla_ball_2baae0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float
         const uint32_t pb = pa + 0x10;
         Vec4 da{};
         Vec4 db{};
-        vec3_sub(da, V(pa), V(cam));
-        vec3_sub(db, V(pb), V(cam));
+        vec3_sub(da, V(pa), camera_view().position.ref());
+        vec3_sub(db, V(pb), camera_view().position.ref());
         const float la = vec3_length(da);
         const float lb = vec3_length(db);
         if (lb < la) {
@@ -155,8 +155,8 @@ void tesla_ball_2baae0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float
 
         Vec4 wa{};
         Vec4 wb{};
-        vec3_add(wa, V(cam), da);
-        vec3_add(wb, V(cam), db);
+        vec3_add(wa, camera_view().position.ref(), da);
+        vec3_add(wb, camera_view().position.ref(), db);
         vec3_sub(seg, wb, wa);
         Vec4 ext{};
         vec3_scale(ext, seg, pf14);
@@ -164,7 +164,7 @@ void tesla_ball_2baae0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float
         vec3_add(wb, wb, ext);
 
         Vec4 cam_rel{};
-        vec3_sub(cam_rel, V(cam), wa);
+        vec3_sub(cam_rel, camera_view().position.ref(), wa);
         vec3_cross_ba(side, cam_rel, seg);
         float len = vec3_length(side);
         if (len != 0.0f) len = fpu_div(1.0f, len);
@@ -207,14 +207,13 @@ void tesla_ball_2bb0b0(uint32_t p0) {
     sd(q + 0x88, 0x0000008000000048ull);
     sd(q + 0x70, 0ull);
 
-    const uint32_t cam = OV(0x00166dc0u);
     Mat4 basis{};
-    vec3_sub(basis.r[3], V(cam), V(pv));
+    vec3_sub(basis.r[3], camera_view().position.ref(), V(pv));
     vec3_set_length(basis.r[3], basis.r[3], u2f(0x3e99999au));
     vec3_add(basis.r[3], basis.r[3], V(pv));
     basis.r[3].w = 1.0f;
 
-    vec3_sub(basis.r[0], V(cam), basis.r[3]);
+    vec3_sub(basis.r[0], camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], basis.r[0], 1.0f);
     vec3_cross_ba(basis.r[1], basis.r[0], V(0x0013f5e0u));
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);

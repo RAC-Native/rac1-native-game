@@ -21,6 +21,7 @@
 #include <game/ovl/variants_l12.h>
 #include <game/ovl/variants_l14.h>
 #include <game/ovl/variants_l8.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -197,18 +198,18 @@ void class1400_update(uint32_t m) {
         class1400_wind(motes);
     } else if (state == 2) {
         if (float_timer_tick(rec + 0x30) != 0) class1400_wind(motes);
-        vec3_sub(V(sp + 0x10), V(cam), V(pv + 0x30));
+        vec3_sub(V(sp + 0x10), camera_view().position.ref(), V(pv + 0x30));
         lq_sq(OV(0x00160250), sp + 0x10);
         lq_sq(ahead, cam);
         const int32_t count = lw(rec + 0x34);
-        sub_00262cf0(ahead, ahead, 16.0f, lwc1(cam + 0x18), lwc1(cam + 0x14));
-        swc1(ahead + 8, fpu_add(lwc1(cam + 8), lwc1(rec + 4)));
+        sub_00262cf0(ahead, ahead, 16.0f, camera_view().angles.z, camera_view().angles.y);
+        swc1(ahead + 8, fpu_add(camera_view().position.z, lwc1(rec + 4)));
         // a drop at `at` (its velocity at `v`) when the ground under it is below the spawn height: to the ground, or to the
         // lowest height when the ground is below that
         auto fall_to_ground = [rec, cam, motes, at](int32_t kind, uint32_t v) {
-            swc1(OV(0x00160260), fpu_sub(lwc1(cam + 8), lwc1(rec + 0x1c)));
+            swc1(OV(0x00160260), fpu_sub(camera_view().position.z, lwc1(rec + 0x1c)));
             const float ground = ground_height_at(V(at));
-            if (!(ground < fpu_add(lwc1(cam + 8), lwc1(rec + 4)))) return;
+            if (!(ground < fpu_add(camera_view().position.z, lwc1(rec + 4)))) return;
             const float lowest = lwc1(OV(0x00160260));
             const float floor = ground < lowest ? lowest : ground;
             if (motes == 0) class1400_drop(at, kind, v, floor);
@@ -217,7 +218,7 @@ void class1400_update(uint32_t m) {
         for (int32_t k = 0; k < count; ++k) {
             lq_sq(at, ahead);
             scatter(at, lwc1(rec + 8));
-            vec3_sub(V(off), V(at), V(cam));
+            vec3_sub(V(off), V(at), camera_view().position.ref());
             const float dist = vec2_length(V(off));
             float speed = fall;
             if (!(dist <= 8.0f)) {
@@ -234,7 +235,7 @@ void class1400_update(uint32_t m) {
         // the near ones: 1.4 times as many, about the camera, falling at the full speed
         const int32_t near = trunc_w(fpu_mul(static_cast<float>(count), u2f(0x3fb33333u)));  // (1.4)
         lq_sq(ahead, cam);
-        swc1(ahead + 8, fpu_add(lwc1(cam + 8), lwc1(rec + 4)));
+        swc1(ahead + 8, fpu_add(camera_view().position.z, lwc1(rec + 4)));
         for (int32_t k = 0; k < near; ++k) {
             swc1(off, fpu_add(lwc1(rec + 0x20), rand_range_f(-spread, spread)));
             const float wy = rand_range_f(-spread, spread);
@@ -247,16 +248,16 @@ void class1400_update(uint32_t m) {
         }
         if (splashes) {
             lq_sq(ahead, cam);
-            sub_00262cf0(ahead, ahead, 30.0f, lwc1(cam + 0x18), lwc1(cam + 0x14));
-            swc1(ahead + 8, fpu_add(lwc1(cam + 8), lwc1(rec + 4)));
+            sub_00262cf0(ahead, ahead, 30.0f, camera_view().angles.z, camera_view().angles.y);
+            swc1(ahead + 8, fpu_add(camera_view().position.z, lwc1(rec + 4)));
             for (int32_t k = 0; k < near; ++k) {
                 lq_sq(at, ahead);
                 scatter(at, 30.0f);
                 ground_puff_at(at);
             }
             lq_sq(ahead, cam);
-            sub_00262cf0(ahead, ahead, 4.0f, lwc1(cam + 0x18), lwc1(cam + 0x14));
-            swc1(ahead + 8, fpu_add(lwc1(cam + 8), lwc1(rec + 4)));
+            sub_00262cf0(ahead, ahead, 4.0f, camera_view().angles.z, camera_view().angles.y);
+            swc1(ahead + 8, fpu_add(camera_view().position.z, lwc1(rec + 4)));
             for (int32_t k = 0; k < near / 2; ++k) {
                 lq_sq(at, ahead);
                 scatter(at, 8.0f);

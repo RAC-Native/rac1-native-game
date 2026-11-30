@@ -14,6 +14,7 @@
 #include <game/ovl/pause_menu.h>
 #include <game/port_stubs.h>
 #include <profiler/host_profiler.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -88,7 +89,7 @@ void gameplay_frame() {
     }
     const int32_t level = lw(0x0015ed84);
     auto pressed = [](uint32_t m) { return (lwu(PAD + 0x1a4) & m) != 0; };
-    auto cam_type = [] { return lh(lwu(OV(0x00166e00)) + 0x86); };
+    auto cam_type = [] { return static_cast<int16_t>(camera_view().active_camera().type); };
     if (level == 0xf && !(lw(OV(0x0015f5c8)) < 8) && lbu(P + 0x20a4) == 2 && (pressed(0x800) || no_pad)) {
         if (lw(P + 0x2084) != 0x72) {
             if (cam_type() == 0x13) return;

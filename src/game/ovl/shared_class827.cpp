@@ -29,6 +29,7 @@
 #include <game/ovl/variants_l6.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -397,7 +398,7 @@ void class827_update(uint32_t m) {
     if (lbu(m + 0x20) != 16 && (lw(OV(0x0015fdf8)) != 0) != (lh(pv + 0x242) != 0)) return;
     joint_node_scale(m, 1, pv + 0x250, u2f(0x40066666u));
     class827_react(m);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 14.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 14.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0xb);
     }

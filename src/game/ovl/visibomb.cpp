@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -113,9 +114,8 @@ void visibomb_try_fire(uint32_t m, uint32_t pv) {
     if (hstate == 0x72 || hstate == 0x65) return;
     if (gameplay102_on(8) && static_cast<uint32_t>(hstate) == 0x32u) return;  // enhancement: 1.02 Gameplay, fix 8 (fixes102.h)
 
-    const uint32_t cam_g = OV(0x00166c80u);
-    const uint32_t active_cam = lwu(cam_g + 0x180);
-    if (active_cam != 0 && lh(active_cam + 0x86) == 5) return;
+    const uint32_t active_cam = camera_view().active;
+    if (active_cam != 0 && camera_at(active_cam).type == 5) return;
     if (lwu(P + 0x300) == 0) return;
 
     const uint32_t ride = lwu(P + 0x2fc);
@@ -136,14 +136,14 @@ void visibomb_try_fire(uint32_t m, uint32_t pv) {
     Vec4 spawn_pos{};
 
     if (lw(P + 0x2084) == 1 && (lhu(lwu(P + 0x2080) + 0x34) & 1u) != 0) {
-        yaw = atan2_f(lwc1(cam_g + 0x350), lwc1(cam_g + 0x354));
-        const float xy_len = vec2_length(V(cam_g + 0x350));
-        pitch = -atan2_f(xy_len, lwc1(cam_g + 0x358));
-        vec3_set_length(spawn_pos, V(cam_g + 0x350), u2f(0x3e99999au));
+        yaw = atan2_f(camera_view().rows.r0.x, camera_view().rows.r0.y);
+        const float xy_len = vec2_length(camera_view().rows.r0.ref());
+        pitch = -atan2_f(xy_len, camera_view().rows.r0.z);
+        vec3_set_length(spawn_pos, camera_view().rows.r0.ref(), u2f(0x3e99999au));
         Vec4 down_off{};
-        vec3_set_length(down_off, V(cam_g + 0x370), u2f(0xbeb33333u));
+        vec3_set_length(down_off, camera_view().rows.r2.ref(), u2f(0xbeb33333u));
         vec3_add(spawn_pos, spawn_pos, down_off);
-        vec3_add(spawn_pos, spawn_pos, V(cam_g + 0x140));
+        vec3_add(spawn_pos, spawn_pos, camera_view().position.ref());
     } else if (lh(P + 0x22c8) == 1) {
         const float xy_len = vec2_length(V(m + 0xd0));
         pitch = atan2_f(xy_len, lwc1(m + 0xd8));
@@ -295,18 +295,17 @@ void visibomb_2eb648(uint32_t p0, uint32_t p1) {
     }
 
     swc1(w + 0xac, angle_add(lwc1(w + 0xac), lwc1(pv + 0x18)));
-    const uint32_t cam_g = OV(0x00166c80u);
     swc1(pv + 0x18, fpu_mul(lwc1(pv + 0x18), u2f(0x3f7851ecu)));
 
-    const float dx = fpu_sub(lwc1(cam_g + 0x140), lwc1(P + 0x80));
-    const float dy = fpu_sub(lwc1(cam_g + 0x144), lwc1(P + 0x84));
+    const float dx = fpu_sub(camera_view().position.x, lwc1(P + 0x80));
+    const float dy = fpu_sub(camera_view().position.y, lwc1(P + 0x84));
     const float yaw_to = atan2_f(dx, dy);
-    const float adist = angle_dist(yaw_to, lwc1(cam_g + 0x158));
+    const float adist = angle_dist(yaw_to, camera_view().angles.z);
 
-    const float d_hero = vec2_distance(V(P + 0x80), V(cam_g + 0x140));
-    const float d_hand = vec2_distance(V(lwu(P + 0x1090) + 0x10), V(cam_g + 0x140));
+    const float d_hero = vec2_distance(V(P + 0x80), camera_view().position.ref());
+    const float d_hand = vec2_distance(V(lwu(P + 0x1090) + 0x10), camera_view().position.ref());
     const uint32_t near_pos = (d_hero < d_hand) ? (P + 0x80) : (lwu(P + 0x1090) + 0x10);
-    const float min_d = vec2_distance(V(near_pos), V(cam_g + 0x140));
+    const float min_d = vec2_distance(V(near_pos), camera_view().position.ref());
 
     if (min_d < u2f(0x3f451eb8u)) {
         const float cur_r = lwc1(w + 0x1c);
@@ -330,7 +329,7 @@ void visibomb_2eb648(uint32_t p0, uint32_t p1) {
 // orig: 0x002eb930
 int32_t visibomb_2eb930(uint32_t p0) {
     const uint32_t cam = moby_table_find_by_uid(6);
-    sh(OV(0x00166ef0u), 0u);
+    camera_view().transition_mode = 0u;
     camera_switch(cam);
     visibomb_2eb648(cam, p0);
 

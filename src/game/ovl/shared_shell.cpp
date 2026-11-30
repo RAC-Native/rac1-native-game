@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -130,7 +131,7 @@ void shell_update(uint32_t m) {
     fly(m, pv, from);
     const float x = lwc1(m + 0x10), y = lwc1(m + 0x14), z = lwc1(m + 0x18);
     const bool inside = !(x < 2.0f) && !(1021.0f < x) && !(y < 2.0f) && !(1021.0f < y) && !(z < 2.0f) && !(1021.0f < z);
-    if (!inside || 255.0f < vec2_distance(V(m + 0x10), V(OV(0x00166dc0)))) {  // (out of the level, or far from the camera)
+    if (!inside || 255.0f < vec2_distance(V(m + 0x10), camera_view().position.ref())) {  // (out of the level, or far from the camera)
         moby_retire(m);
         return;
     }
@@ -201,7 +202,7 @@ void shot_update(uint32_t m) {
     if (lw(0x0015ed84) == 12) range = 100.0f;
     Vec4 from{};
     fly(m, pv, from);
-    if (lwc1(m + 0x10) < 0.0f || lwc1(m + 0x14) < 0.0f || lwc1(m + 0x18) < 0.0f || range < vec2_distance(V(m + 0x10), V(OV(0x00166dc0)))) {
+    if (lwc1(m + 0x10) < 0.0f || lwc1(m + 0x14) < 0.0f || lwc1(m + 0x18) < 0.0f || range < vec2_distance(V(m + 0x10), camera_view().position.ref())) {
         moby_retire(m);
         return;
     }

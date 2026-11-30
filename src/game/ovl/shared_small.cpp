@@ -9,6 +9,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/veldin_mobys.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -51,7 +52,7 @@ void point_turned(uint32_t point, uint32_t out, uint32_t origin, uint32_t from, 
 
 // orig: L8:0x00313ba8 L9:0x00312888 L12:0x00312f58
 void camera_flag_88() {
-    sb(lwu(OV(0x00166e00)) + 0x88, 1);
+    camera_view().active_camera().f_88 = 1;
 }
 
 // orig: L10:0x0024c7f0 L13:0x00265d68

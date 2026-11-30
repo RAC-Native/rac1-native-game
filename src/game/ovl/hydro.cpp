@@ -8,6 +8,7 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -32,40 +33,38 @@ int32_t hydro_2e02e0() {
 
 // orig: 0x001eb448
 void hydro_1eb448() {
-    const uint32_t cam_state = OV(0x00166c80u);
-    sh(lwu(cam_state + 0x180) + 0x7e, 1);
-    sb(lwu(cam_state + 0x180) + 0x7d, 0);
+    camera_view().active_camera().request = 1;
+    camera_view().active_camera().switch_state = 0;
 }
 
 // orig: 0x002eac18
 void hydro_2eac18(uint32_t p0) {
-    const uint32_t cam_state = OV(0x00166c80u);
-    const uint32_t cam = lwu(cam_state + 0x180);
+    const uint32_t cam = camera_view().active;
     hydro_1eb448();
     if (p0 == 0) {
         Mat4 rot{};
         euler_to_mat4_vu(rot, V(HERO_ROT));
-        mat3_copy(M(cam), rot);
+        mat3_copy(camera_at(cam).matrix.ref(), rot);
         Vec4 back{}, up{};
         vec3_set_length(back, rot.r[0], -1.0f);
         vec3_set_length(up, rot.r[2], u2f(0x3f99999au));
-        vec3_add(V(cam + 0x30), V(HERO_POS), up);
-        vec3_add(V(cam + 0x30), V(cam + 0x30), back);
-        sh(lwu(cam_state + 0x180) + 0x8a, 1);
+        vec3_add(camera_at(cam).position.ref(), V(HERO_POS), up);
+        vec3_add(camera_at(cam).position.ref(), camera_at(cam).position.ref(), back);
+        camera_view().active_camera().f_8a = 1;
     } else if (p0 == 2) {
         const float rate = u2f(0x3c9374bcu);
-        sb(cam_state + 0x273, 0);
-        sh(cam + 0x7e, 2);
-        swc1(cam_state + 0x288, rate);
-        swc1(cam_state + 0x294, rate);
+        camera_view().transition_kind = 0;
+        camera_at(cam).request = 2;
+        camera_view().f_166f08 = rate;
+        camera_view().f_166f14 = rate;
     } else if (p0 == 1) {
-        sh(cam + 0x7e, 3);
+        camera_at(cam).request = 3;
     } else if (p0 == 4) {
         const float rate = u2f(0x3c9374bcu);
-        sb(cam_state + 0x273, 0);
-        sh(cam + 0x7e, 5);
-        swc1(cam_state + 0x288, rate);
-        swc1(cam_state + 0x294, rate);
+        camera_view().transition_kind = 0;
+        camera_at(cam).request = 5;
+        camera_view().f_166f08 = rate;
+        camera_view().f_166f14 = rate;
     }
 }
 
@@ -194,9 +193,8 @@ void hydro_update(uint32_t m) {
         if (lw(gpv + 4) != -1 && lw(gpv + 8) != -1) {
             sb(m + 0xbc, 0);
             sb(m + 0x20, 4);
-            const uint32_t cam_pos = OV(0x00166dc0u);
             sw(pv + 0x10, 0);
-            camera_scripted_set(cam_pos, cam_pos + 0x10u, 1, 0, 0);
+            camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             if (lbu(P + 0x20b0) != 0) {
                 sw(pv + 8, lwu(gpv + 4));
                 sw(pv + 0xc, lwu(gpv + 8));

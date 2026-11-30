@@ -16,6 +16,7 @@
 #include <game/ovl/weapons.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 // ---- class 252's update and its two helpers (task F11). Their level-own words: a record the update hands its pvars
@@ -110,7 +111,7 @@ void class252_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t pos = m + 0x10;
     joint_node_scale(m, 2, pv + 0x230, u2f(0x40666666u));  // (3.6)
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(OV(0x00166dc0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

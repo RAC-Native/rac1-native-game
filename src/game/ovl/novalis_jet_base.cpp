@@ -17,6 +17,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -231,7 +232,7 @@ void jet_update_base_l1(uint32_t m) {
                 if (lh(pv + 0x138) != -1) {
                     if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x138))) == 0) {
                         roll = false;
-                    } else if (vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < u2f(0x41f00000u)) {
+                    } else if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < u2f(0x41f00000u)) {
                         moby_sound_start(1, 0, m);
                     }
                 }

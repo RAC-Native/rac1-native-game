@@ -8,6 +8,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -813,14 +814,14 @@ void hero_stick_move(int32_t mode, float scale) {
         const int32_t q = float_to_int((hero_view().target_yaw + PI) * u2f(0x3fa2f987u) + 0.5f);
         hero_view().target_yaw = int_to_float(q & 7) * u2f(0x3f490fd8u) - PI;
     }
-    hero_view().target_yaw = angle_add(hero_view().target_yaw, mode == 4 ? hero_view().rot.z : lwc1(OV(0x00166dd8)));
+    hero_view().target_yaw = angle_add(hero_view().target_yaw, mode == 4 ? hero_view().rot.z : camera_view().angles.z);
     const float x = s.x, y = s.y;
     s.y = -x;
     s.x = -y;
     s.z = 0.0f;
     s.w = 0.0f;
     if (lbu(0x0015edb4) != 0) s.y = x;
-    mat3_transform(hero_view().move_dir.ref(), s, M(OV(0x00166fd0)));
+    mat3_transform(hero_view().move_dir.ref(), s, camera_view().rows.ref());
     hero_view().target_speed = scale * vec2_length(s);
 }
 
@@ -1291,7 +1292,6 @@ void hero_run_lean() {
 // rotation), pitch rate 23 * dt, effect table 0x140b00 entries and animation set 6.
 void hero_hold_moby_start() {
     if (advanced_rac3_wrench_out()) return;  // enhancement: R&C 3 starts no throw while the wrench is out (UYA 0x4f1a08)
-    constexpr OvConst<0x00166c80u> CAM{};
     bool aimed = false;
     const int32_t st = hero_view().state;
     if (st == 1 || st == 0x1e) aimed = frame_scale_i(0x14) < hero_view().state_frames;
@@ -1310,8 +1310,8 @@ void hero_hold_moby_start() {
             }
         }
         if (!target) {
-            hero_view().float_a74 = lwc1(CAM + 0x158);
-            hero_view().float_a78 = angle_add(-lwc1(CAM + 0x154), u2f(0x3dfa35ddu));
+            hero_view().float_a74 = camera_view().angles.z;
+            hero_view().float_a78 = angle_add(-camera_view().angles.y, u2f(0x3dfa35ddu));
         }
     }
     const uint32_t m = hero_view().slots[0].moby;
@@ -1328,9 +1328,9 @@ void hero_hold_moby_start() {
     Mat4 rot = {}, cam = {}, aff = {};
     euler_to_mat3_vu(rot, ang);
     if (aimed) {
-        ang.x = lwc1(CAM + 0x150);
-        ang.y = lwc1(CAM + 0x154);
-        ang.z = lwc1(CAM + 0x158);
+        ang.x = camera_view().angles.x;
+        ang.y = camera_view().angles.y;
+        ang.z = camera_view().angles.z;
         euler_to_mat3_vu(cam, ang);
         mat3_mul(rot, cam, rot);
     } else {

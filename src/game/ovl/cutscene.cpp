@@ -25,6 +25,7 @@
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -34,8 +35,8 @@ constexpr uint32_t S = 0x001516d0;    // the streams
 constexpr uint32_t P = 0x0013f350;    // the hero
 constexpr OvConst<0x0016c058u> C{};    // the frame control (+8 the update bits)
 constexpr OvConst<0x00179100u> TK{};   // the talk state
-constexpr uint32_t PAD = 0x0013c940;
 constexpr OvConst<0x00166dc0u> CAM{};
+constexpr uint32_t PAD = 0x0013c940;
 
 // orig: (helper) repeated in 0x00298840 / 0x00298b18: the mobys past *(0x15ffdc) of class 0x4a /
 // 0xcb (but those flagged 0x80 in +0x20) hidden (+0x34 | 0x80) or shown again
@@ -151,7 +152,7 @@ int32_t cutscene_camera() {
     swc1(OV(0x0016caf0), fov);
     if (lbu(0x0015edb0) != 0) swc1(OV(0x0016caf0), fov * lwc1(OV(0x0015f59c)));
     projection_setup();
-    lq_sq(CAM, fr);
+    camera_view().position.copy_from_ee(fr);
     Mat4 r;
     vu0_unit_matrix(r);
     vu0_rot_matrix_x(r, r, lwc1(fr + 0x10));
@@ -168,13 +169,13 @@ int32_t cutscene_camera() {
     swc1(V0 + 0x374, r.r[1].y);
     swc1(V0 + 0x358, -r.r[2].z);
     swc1(V0 + 0x368, -r.r[0].z);
-    if (cross != 0) vec3_cross_ba(V(CAM + 0x220), V(CAM + 0x230), V(CAM + 0x210));
+    if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
     const float back = lwc1(OV(0x0015f5a0));
     if (lbu(0x0015edb0) == 0) return flag;
     if (back == 0.0f) return flag;
-    Vec4 d = V(CAM + 0x210);
+    Vec4 d = camera_view().rows.r0.ref();
     vec3_set_length(d, d, back);
-    vec3_sub(V(CAM), V(CAM), d);
+    vec3_sub(camera_view().position.ref(), camera_view().position.ref(), d);
     return flag;
 }
 

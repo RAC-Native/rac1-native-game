@@ -17,6 +17,7 @@
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -31,10 +32,9 @@ constexpr uint32_t PAD_BTN = 0x0013cae0u;
 void build_aim_frame(uint32_t hand, Mat4& frame) {
     const uint32_t state = lwu(HERO + 0x2084);
     if ((state == 0x1eu || state == 1u) && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0u) {
-        const uint32_t cam = OV(0x00166fd0u);
-        frame.r[0] = V(cam);
-        frame.r[1] = V(cam + 0x10);
-        frame.r[2] = V(cam + 0x20);
+        frame.r[0] = camera_view().rows.r0.ref();
+        frame.r[1] = camera_view().rows.r1.ref();
+        frame.r[2] = camera_view().rows.r2.ref();
         return;
     }
     if (lh(HERO + 0x22c8) == 1) {
@@ -223,11 +223,10 @@ void suck_2da250(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
     moby_chain_point(a0, 0u, a3);
     const uint32_t state = lwu(HERO + 0x2084);
     if (state == 1u || state == 0x1eu) {
-        const uint32_t cam = OV(0x00166c80u);
-        swc1(a1, lwc1(cam + 0x158));
-        swc1(a2, -lwc1(cam + 0x154));
+        swc1(a1, camera_view().angles.z);
+        swc1(a2, -camera_view().angles.y);
         Vec4 ofs{u2f(0x3f99999au), 0.0f, 0.0f, 0.0f};
-        mat3_transform(ofs, ofs, M(cam + 0x350));
+        mat3_transform(ofs, ofs, camera_view().rows.ref());
         swc1(a3 + 0x8, fpu_add(ofs.z, lwc1(a0 + 0x18)));
         swc1(a3 + 0x0, fpu_add(ofs.x, lwc1(HERO + 0x80)));
         swc1(a3 + 0x4, fpu_add(ofs.y, lwc1(HERO + 0x84)));
@@ -883,15 +882,14 @@ void suck_cannon_update(uint32_t m) {
             (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0u &&
             lbu(HERO + 0x20ac) == 0u) {
             Vec4 ray_vec{0.0f, 0.0f, 50.0f, 0.0f};
-            const uint32_t cam = OV(0x00166c80u);
             Mat4 cam_rot{};
-            mat3_copy(cam_rot, M(cam));
+            mat3_copy(cam_rot, camera_view().view_matrices[0].ref());
             Mat4 cam_inv{};
             mat3_transpose(cam_inv, cam_rot);
             mat4_transform(ray_vec, ray_vec, cam_inv);
             Vec4 ray_end{};
-            vec3_add(ray_end, V(cam + 0x140), ray_vec);
-            if (segment_collide_v(V(cam + 0x140), ray_end, 0u, m, nullptr) != 0) {
+            vec3_add(ray_end, camera_view().position.ref(), ray_vec);
+            if (segment_collide_v(camera_view().position.ref(), ray_end, 0u, m, nullptr) != 0) {
                 const uint32_t hit_m = coll_hit_moby();
                 if (hit_m != 0u && (lhu(hit_m + 0x34) & 0x1000u) != 0u) {
                     sw(pvar + 0x10, hit_m);
@@ -951,10 +949,9 @@ void suck_cannon_update(uint32_t m) {
         const uint32_t dir_ee = shot_buf;
         const uint32_t from_ee = shot_buf + 0x10u;
 
-        const uint32_t cam = OV(0x00166c80u);
         vec_clear(V(dir_ee));
         Mat4 cam_rot{};
-        mat3_copy(cam_rot, M(cam));
+        mat3_copy(cam_rot, camera_view().view_matrices[0].ref());
         Mat4 cam_inv{};
         mat3_transpose(cam_inv, cam_rot);
 
@@ -963,7 +960,7 @@ void suck_cannon_update(uint32_t m) {
             mat4_transform(V(dir_ee), fwd_local, cam_inv);
             const Vec4 muzzle_local{u2f(0x3e19999au), u2f(0x3e99999au), 1.0f, 0.0f};
             mat4_transform(V(from_ee), muzzle_local, cam_inv);
-            vec3_add(V(from_ee), V(from_ee), V(cam + 0x140));
+            vec3_add(V(from_ee), V(from_ee), camera_view().position.ref());
         } else {
             const Vec4 fwd_local{fpu_mul(lwc1(0x0015ed60u), u2f(0x3ee47454u)), 0.0f, 0.0f, 0.0f};
             mat3_transform(V(dir_ee), fwd_local, M(HERO + 0x640));
@@ -1037,7 +1034,7 @@ void suck_cannon_update(uint32_t m) {
                                 }
 
                                 if (ang < max_cone) {
-                                    if (segment_collide_v(V(OV(0x00166dc0u)), cand_pos, 6u, m, nullptr) != 0) {
+                                    if (segment_collide_v(camera_view().position.ref(), cand_pos, 6u, m, nullptr) != 0) {
                                         break;
                                     }
                                     best_dist = d3;

@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <utility>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -1298,11 +1299,10 @@ float target_score(uint32_t t, int32_t* rejected, float yaw, float max_dist, flo
     float dpitch = angle_dist(atan2_f(d2, lwc1(t + 0x18) - eye.z), 0.0f);
     const int32_t st = hero_view().state;
     if (st == 1 || st == 0x1e) {
-        constexpr OvConst<0x00166c80u> CAM{};
-        const float cy = angle_dist(atan2_f(lwc1(t + 0x10) - lwc1(CAM + 0x140), lwc1(t + 0x14) - lwc1(CAM + 0x144)),
-                                    lwc1(CAM + 0x158));
-        const float cd = vec2_distance(V(CAM + 0x140), V(tp));
-        dpitch = angle_dist(atan2_f(cd, lwc1(t + 0x18) - lwc1(CAM + 0x148)), -lwc1(CAM + 0x154));
+        const float cy = angle_dist(atan2_f(lwc1(t + 0x10) - camera_view().position.x, lwc1(t + 0x14) - camera_view().position.y),
+                                    camera_view().angles.z);
+        const float cd = vec2_distance(camera_view().position.ref(), V(tp));
+        dpitch = angle_dist(atan2_f(cd, lwc1(t + 0x18) - camera_view().position.z), -camera_view().angles.y);
         limit_yaw = dpitch;
         dyaw = cy + dpitch;
         if (dpitch < cy) limit_yaw = cy;

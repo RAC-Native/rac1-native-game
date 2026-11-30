@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -397,7 +398,7 @@ void olt_class31_update_l14(uint32_t m) {
     class31_hover_bob(m);
     class31_exhaust_fx(m);
 
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 40.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 40.0f) {
         const uint8_t st = lbu(m + 0x20);
         if (st != 0 && st != 1 && st != 9) {
             moby_floor_band(m);

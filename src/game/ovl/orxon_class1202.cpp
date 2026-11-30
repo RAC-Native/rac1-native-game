@@ -13,6 +13,7 @@
 #include <game/ovl/orxon_mobys.h>
 #include <game/ovl/shared_spawns.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -723,7 +724,7 @@ void orx_class1202_update_l10(uint32_t m) {
             }
         }
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 18.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 18.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0xe);
     }

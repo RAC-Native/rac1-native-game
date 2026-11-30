@@ -15,6 +15,7 @@
 #include <game/ovl/quad_draw.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -343,9 +344,9 @@ L88e4:
         if (draw) sub_001f93e0(OVF(0x002c7df8), m);
     }
     V(pv + 0x20) = coll_hit_normal();
-    vec3_sub(V(s4), V(pv + 0x10), V(OV(0x00166dc0)));
+    vec3_sub(V(s4), V(pv + 0x10), camera_view().position.ref());
     vec3_scale(V(s4), V(s4), u2f(0x3f733333u));
-    vec3_add(V(pv + 0x10), V(s4), V(OV(0x00166dc0)));
+    vec3_add(V(pv + 0x10), V(s4), camera_view().position.ref());
     return 1;
 }
 

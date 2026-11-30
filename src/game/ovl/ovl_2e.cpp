@@ -3,14 +3,15 @@
 
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 namespace rac1 {
 
 namespace {
 // orig: 0x002ea9d8 (inline prologue shared with 0x002eaa30): the moby with uid 5,
 // *(gp+0x200) when it matches, else a table search.
 uint32_t uid5_moby() {
-    const uint32_t m = lwu(OV(0x00166e00));
-    return lh(m + 0x86) == 5 ? m : moby_table_find_by_uid(5);
+    const uint32_t m = camera_view().active;
+    return camera_at(m).type == 5 ? m : moby_table_find_by_uid(5);
 }
 }  // namespace
 

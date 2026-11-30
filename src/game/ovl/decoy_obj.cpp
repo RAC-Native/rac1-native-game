@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/weapons.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -188,9 +189,9 @@ int32_t decoy_obj_2c3af8(uint32_t p0, uint32_t p1, uint32_t p2) {
     }
 
     V(p0 + 0x30) = coll_hit_normal();
-    vec3_sub(prev_pos, V(p0 + 0x20), V(OV(0x00166dc0u)));
+    vec3_sub(prev_pos, V(p0 + 0x20), camera_view().position.ref());
     vec3_scale(prev_pos, prev_pos, u2f(0x3f733333u));
-    vec3_add(V(p0 + 0x20), prev_pos, V(OV(0x00166dc0u)));
+    vec3_add(V(p0 + 0x20), prev_pos, camera_view().position.ref());
     return 1;
 }
 

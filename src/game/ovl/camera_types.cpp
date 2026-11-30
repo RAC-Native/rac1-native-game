@@ -21,14 +21,12 @@
 #include <game/ovl/ovl.h>
 #include <game/level/level_data.h>
 #include <game/ovl/ovl_common.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr uint32_t P = 0x0013f350, HERO_POS = 0x0013f3d0;
-constexpr OvConst<0x00166e00u> ACTIVE{};
-constexpr OvConst<0x00166e04u> PREV{};
-constexpr OvConst<0x00166c80u> VIEW{};
 // orig: (helper) a 32-bit EE word as the int32_t& the timer helpers take
 int32_t& ref32(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }
 // orig: (helper) repeated in 0x002ead60, 0x002eae20, 0x002eb278, 0x002eb480 — the rows from the
@@ -89,11 +87,11 @@ void camera_polar_point(uint32_t out, uint32_t ang, uint32_t base) {
 // +0x8a set, `pos` is taken as it is (and +0x8a cleared).
 // orig: 0x001ed6a8
 void camera_collide_sweep(uint32_t pos, float radius) {
-    const uint32_t a = lwu(ACTIVE);
-    const Vec4 start = {lwc1(a + 0x64), lwc1(a + 0x68), lwc1(a + 0x6c), 0.0f};
-    if (lh(a + 0x8a) != 0) {
-        if (lw(OV(0x0016c06c)) == 0) lq_sq(OV(0x00166dc0), pos);
-        sh(a + 0x8a, 0);
+    const uint32_t a = camera_view().active;
+    const Vec4 start = {camera_at(a).drawn_position[0], camera_at(a).drawn_position[1], camera_at(a).drawn_position[2], 0.0f};
+    if (camera_at(a).f_8a != 0) {
+        if (lw(OV(0x0016c06c)) == 0) camera_view().position.copy_from_ee(pos);
+        camera_at(a).f_8a = 0;
         return;
     }
     Vec4 step;
@@ -107,11 +105,11 @@ void camera_collide_sweep(uint32_t pos, float radius) {
         for (int32_t k = 0; k < 6; ++k) {
             if (sphere_collide(pos, radius, lwu(OV(0x0015ef5c)), lwu(P + 0x2080)) == 0) break;
             coll_vec_store(pos, coll_hit_pushed());
-            const uint32_t c = lwu(ACTIVE);
-            if (lbu(c + 0x89) == 0) sb(c + 0x89, 1);
+            const uint32_t c = camera_view().active;
+            if (camera_at(c).f_89 == 0) camera_at(c).f_89 = 1;
         }
     }
-    if (lw(OV(0x0016c06c)) == 0) lq_sq(OV(0x00166dc0), pos);
+    if (lw(OV(0x0016c06c)) == 0) camera_view().position.copy_from_ee(pos);
 }
 
 // x, y, z cleared (w kept).
@@ -165,31 +163,31 @@ void angles_cos_ease(uint32_t out, uint32_t a, uint32_t b, float t) {
 // (+0x50.., on +0x5c), their speeds cleared; the rows from the angles.
 // orig: 0x002ead60
 void cam5_init(uint32_t cam) {
-    sw(lwu(cam + 0x70) + 0xc0, 4);
-    const uint32_t a = lwu(cam + 0x70) + 0x30;
+    sw(camera_at(cam).work + 0xc0, 4);
+    const uint32_t a = camera_at(cam).work + 0x30;
     swc1(a + 0x20, u2f(0x3d4ccccdu));
     swc1(a + 0x24, u2f(0x3e99999au));
     swc1(a + 0x28, 1.0f);
     sh(a + 0x2c, 1);
     vec_clear(V(a));
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     swc1(w + 0x14, u2f(0x3e99999au));
     swc1(w + 0x18, 1.0f);
     sh(w + 0x1c, 1);
     swc1(w + 0x10, u2f(0x3e99999au));
     vec_clear(V(w));
     rows_from_angles(cam);
-    sh(cam + 0x7e, 0);
+    camera_at(cam).request = 0;
 }
 
 // orig: 0x002eae20
 void cam5_step(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     const uint32_t tgt = w + 0x80, t = w + 0xe0;
-    const uint32_t mode = lbu(cam + 0x88);
+    const uint32_t mode = camera_at(cam).f_88;
     auto snap = [&] {
-        lq_sq(cam + 0x30, tgt);
-        lq_sq(cam + 0x40, w + 0x90);
+        camera_at(cam).position.copy_from_ee(tgt);
+        camera_at(cam).v_40.copy_from_ee(w + 0x90);
     };
     if (mode == 1) {
         snap();
@@ -197,8 +195,8 @@ void cam5_step(uint32_t cam) {
         timer_tick_i32(ref32(t));
         const float n = int_to_float(lw(t + 4));
         const float f = fpu_div(static_cast<float>(lw(t + 4) - lw(w + 0xe0)), n);
-        vec3_cos_ease(cam + 0x30, cam + 0x30, tgt, f);
-        angles_cos_ease(cam + 0x40, cam + 0x40, w + 0x90, f);
+        vec3_cos_ease(camera_at(cam).position.ee_addr(), camera_at(cam).position.ee_addr(), tgt, f);
+        angles_cos_ease(camera_at(cam).v_40.ee_addr(), camera_at(cam).v_40.ee_addr(), w + 0x90, f);
     } else if (mode == 3) {
         if (timer_tick_i32(ref32(t)) != 0) {
             snap();
@@ -207,7 +205,7 @@ void cam5_step(uint32_t cam) {
             const float f = fpu_div(static_cast<float>(lw(t + 4) - lw(w + 0xe0)), n);
             sub_001ed630(t + 8, tgt, HERO_POS);
             const float dyaw = angle_sub(lwc1(t + 8), lwc1(t + 0x1c));
-            const float vyaw = angle_sub(lwc1(tgt + 0x18), lwc1(OV(0x00166dd8)));
+            const float vyaw = angle_sub(lwc1(tgt + 0x18), camera_view().angles.z);
             const float c = u2f(0x3eb2b8c2u);
             bool cross = false;  // the swing the other way round (both turns over 20 degrees, opposite)
             if (c < dyaw && vyaw < -c) cross = true;
@@ -228,20 +226,20 @@ void cam5_step(uint32_t cam) {
             swc1(t + 0x24, d0 + (lwc1(t + 0x10) - d0) * e);
             swc1(t + 0x20, angle_cos_ease(lwc1(t + 0x20), lwc1(t + 0xc), f));
             vec3_cos_ease(t + 0x30, t + 0x30, HERO_POS, f);
-            camera_polar_point(cam + 0x30, t + 0x1c, t + 0x30);
-            angles_cos_ease(cam + 0x40, cam + 0x40, w + 0x90, f);
+            camera_polar_point(camera_at(cam).position.ee_addr(), t + 0x1c, t + 0x30);
+            angles_cos_ease(camera_at(cam).v_40.ee_addr(), camera_at(cam).v_40.ee_addr(), w + 0x90, f);
         }
     } else {
         if (lh(w + 0x1c) == 1) {
-            swc1(cam + 0x30, camera_spring(lwc1(cam + 0x30), lwc1(w + 0x80), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w));
-            swc1(cam + 0x34, camera_spring(lwc1(cam + 0x34), lwc1(tgt + 4), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w + 4));
-            swc1(cam + 0x38, camera_spring(lwc1(cam + 0x38), lwc1(tgt + 8), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w + 8));
+            camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, lwc1(w + 0x80), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w);
+            camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, lwc1(tgt + 4), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w + 4);
+            camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, lwc1(tgt + 8), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w + 8);
         }
         const uint32_t a = w + 0x30;
         if (lh(a + 0x2c) == 1) {
-            swc1(cam + 0x40, camera_angle_spring(lwc1(cam + 0x40), lwc1(tgt + 0x10), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), a));
-            swc1(cam + 0x44, camera_angle_spring(lwc1(cam + 0x44), lwc1(tgt + 0x14), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), w + 0x34));
-            swc1(cam + 0x48, camera_angle_spring(lwc1(cam + 0x48), lwc1(tgt + 0x18), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), w + 0x38));
+            camera_at(cam).v_40.x = camera_angle_spring(camera_at(cam).v_40.x, lwc1(tgt + 0x10), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), a);
+            camera_at(cam).v_40.y = camera_angle_spring(camera_at(cam).v_40.y, lwc1(tgt + 0x14), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), w + 0x34);
+            camera_at(cam).v_40.z = camera_angle_spring(camera_at(cam).v_40.z, lwc1(tgt + 0x18), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), w + 0x38);
         }
     }
     rows_from_angles(cam);
@@ -250,11 +248,11 @@ void cam5_step(uint32_t cam) {
 // The step, then (with w+0x120 set) the view pushed out of the collision (radius 0.5).
 // orig: 0x002eb218
 void cam5_update(uint32_t cam) {
-    const uint32_t t = lwu(cam + 0x70) + 0xe0;
+    const uint32_t t = camera_at(cam).work + 0xe0;
     cam5_step(cam);
     if (lw(t + 0x40) != 0) {
-        sb(cam + 0x89, 0);
-        camera_collide_sweep(cam + 0x30, 0.5f);
+        camera_at(cam).f_89 = 0;
+        camera_collide_sweep(camera_at(cam).position.ee_addr(), 0.5f);
     }
 }
 
@@ -264,11 +262,11 @@ void cam5_update(uint32_t cam) {
 // then the angles and the rows.
 // orig: 0x002eb278
 void cam6_place(uint32_t cam) {
-    const uint32_t c = lwu(cam + 0x70) + 0xb0;
-    camera_polar_point(cam + 0x30, cam + 0x50, c);
-    const float yaw = angle_add(lwc1(cam + 0x50), lwc1(c + 0x18));
-    sw(cam + 0x40, 0);
-    swc1(cam + 0x50, yaw);
+    const uint32_t c = camera_at(cam).work + 0xb0;
+    camera_polar_point(camera_at(cam).position.ee_addr(), camera_at(cam).f_50.ee_addr(), c);
+    const float yaw = angle_add(camera_at(cam).f_50, lwc1(c + 0x18));
+    camera_at(cam).v_40.x.set_as<uint32_t>(0);
+    camera_at(cam).f_50 = yaw;
     orbit_angles(cam);
     rows_from_angles(cam);
 }
@@ -277,8 +275,8 @@ void cam6_place(uint32_t cam) {
 // orig: 0x002eb3b0
 void cam6_reset(uint32_t cam) {
     const float k4 = u2f(0x3d23d70au), k7 = u2f(0x3d8f5c29u), k3 = u2f(0x3e99999au), k99 = u2f(0x3f7d70a4u);
-    sw(lwu(cam + 0x70) + 0xf0, 0);
-    const uint32_t w = lwu(cam + 0x70);
+    sw(camera_at(cam).work + 0xf0, 0);
+    const uint32_t w = camera_at(cam).work;
     sw(w + 0x9c, 0);
     sw(w + 0xa8, 0);
     sw(w + 0xac, 0);
@@ -298,21 +296,21 @@ void cam6_reset(uint32_t cam) {
     cam_springs_clear(w);
     vec3_clear_xyz(w + 0x90);
     cam6_place(cam);
-    sh(cam + 0x7e, 0);
+    camera_at(cam).request = 0;
 }
 
 // The orbit angles sprung toward w+0x14.. (the yaw turned by w+0xc8), the centre toward w+0x80
 // (or put there with w+0x9c), the position and rows from them.
 // orig: 0x002eb480
 void cam6_step(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     const uint32_t c = w + 0xb0;
     const float yaw = angle_add(lwc1(c + 0x18), lwc1(w + 0x14));
-    swc1(cam + 0x50, camera_angle_spring(lwc1(cam + 0x50), yaw, lwc1(w + 0x28), lwc1(w + 0x3c), lwc1(w + 0x50), w));
-    swc1(cam + 0x54, camera_angle_spring(lwc1(cam + 0x54), lwc1(w + 0x18), lwc1(w + 0x2c), lwc1(w + 0x40), lwc1(w + 0x54), w + 4));
-    swc1(cam + 0x58, camera_spring(lwc1(cam + 0x58), lwc1(w + 0x1c), lwc1(w + 0x30), lwc1(w + 0x44), lwc1(w + 0x58), w + 8));
-    swc1(cam + 0x5c, camera_angle_spring(lwc1(cam + 0x5c), lwc1(w + 0x20), lwc1(w + 0x34), lwc1(w + 0x48), lwc1(w + 0x5c), w + 0xc));
-    swc1(cam + 0x60, camera_angle_spring(lwc1(cam + 0x60), lwc1(w + 0x24), lwc1(w + 0x38), lwc1(w + 0x4c), lwc1(w + 0x60), w + 0x10));
+    camera_at(cam).f_50 = camera_angle_spring(camera_at(cam).f_50, yaw, lwc1(w + 0x28), lwc1(w + 0x3c), lwc1(w + 0x50), w);
+    camera_at(cam).f_54 = camera_angle_spring(camera_at(cam).f_54, lwc1(w + 0x18), lwc1(w + 0x2c), lwc1(w + 0x40), lwc1(w + 0x54), w + 4);
+    camera_at(cam).f_58 = camera_spring(camera_at(cam).f_58, lwc1(w + 0x1c), lwc1(w + 0x30), lwc1(w + 0x44), lwc1(w + 0x58), w + 8);
+    camera_at(cam).f_5c = camera_angle_spring(camera_at(cam).f_5c, lwc1(w + 0x20), lwc1(w + 0x34), lwc1(w + 0x48), lwc1(w + 0x5c), w + 0xc);
+    camera_at(cam).f_60 = camera_angle_spring(camera_at(cam).f_60, lwc1(w + 0x24), lwc1(w + 0x38), lwc1(w + 0x4c), lwc1(w + 0x60), w + 0x10);
     if (lw(w + 0x9c) == 0) {
         swc1(w + 0xb0, camera_spring(lwc1(w + 0xb0), lwc1(w + 0x80), lwc1(w + 0xa0), lwc1(w + 0xa4), lwc1(w + 0xa8), w + 0x90));
         swc1(c + 4, camera_spring(lwc1(c + 4), lwc1(w + 0x84), lwc1(w + 0xa0), lwc1(w + 0xa4), lwc1(w + 0xa8), w + 0x94));
@@ -320,8 +318,8 @@ void cam6_step(uint32_t cam) {
     } else {
         lq_sq(c, w + 0x80);
     }
-    camera_polar_point(cam + 0x30, cam + 0x50, c);
-    swc1(cam + 0x40, lwc1(w + 0xac));
+    camera_polar_point(camera_at(cam).position.ee_addr(), camera_at(cam).f_50.ee_addr(), c);
+    camera_at(cam).v_40.x = lwc1(w + 0xac);
     orbit_angles(cam);
     rows_from_angles(cam);
 }
@@ -330,16 +328,16 @@ void cam6_step(uint32_t cam) {
 // targets cleared but the distance 4.64, the orbit angles from them, then the reset.
 // orig: 0x002ebb00
 void cam6_init(uint32_t cam) {
-    const uint32_t w0 = lwu(cam + 0x70);
+    const uint32_t w0 = camera_at(cam).work;
     const uint32_t c = w0 + 0xb0;
     lq_sq(c, HERO_POS);
     swc1(c + 8, lwc1(c + 8) + 2.0f);
     lq_sq(w0 + 0xc0, HERO_POS + 0x10);
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     lq_sq(w + 0x80, c);
     cam_springs_clear(w + 0x14);
     swc1(w + 0x1c, u2f(0x40947ae1u));
-    cam_angles_copy_turned(cam + 0x50, w + 0x14, 0.0f);
+    cam_angles_copy_turned(camera_at(cam).f_50.ee_addr(), w + 0x14, 0.0f);
     cam6_reset(cam);
 }
 
@@ -351,7 +349,7 @@ void cam6_update(uint32_t cam) { cam6_step(cam); }
 // orig: 0x002ebbd8
 void cam7_init(uint32_t cam) {
     const int32_t level = lw(0x0015ed84);
-    const uint32_t s = lwu(cam + 0x70) + 0x40;
+    const uint32_t s = camera_at(cam).work + 0x40;
     float h = 1.5f;
     sw(s + 0x40, 0);
     if (level == 0xe && static_cast<uint32_t>(lw(P + 0x2084) - 0x2c) < 2u) h = 2.0f;
@@ -360,12 +358,12 @@ void cam7_init(uint32_t cam) {
     swc1(s + 0x58, u2f(0x3ae4c388u));
     swc1(s + 0x5c, u2f(0xbb8efa35u));
     sw(s + 0x44, lwu(P + 0x2080));
-    const uint32_t d = lwu(cam + 0x70) + 0xa0;
+    const uint32_t d = camera_at(cam).work + 0xa0;
     swc1(d, u2f(0x40947ae1u));
     swc1(d + 0x14, u2f(0x3d4ccccdu));
     swc1(d + 4, 0.5f);
     swc1(d + 0x10, 2.0f);
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     sw(w + 0x18, 0);
     swc1(w + 0x10, u2f(0x3c23d70au));
     swc1(w + 0x14, u2f(0x3e99999au));
@@ -373,21 +371,21 @@ void cam7_init(uint32_t cam) {
     sh(w + 0x1c, 0);
     sh(w + 0x1e, static_cast<uint32_t>(n));
     vec_clear(V(w));
-    const uint32_t v = lwu(cam + 0x70);
+    const uint32_t v = camera_at(cam).work;
     swc1(v + 0x34, u2f(0x3ca3d70au));
     swc1(v + 0x38, u2f(0x3e4ccccdu));
     sw(v + 0x3c, 0);
     sw(v + 0x30, 0);
-    const uint32_t w3 = lwu(cam + 0x70);
+    const uint32_t w3 = camera_at(cam).work;
     const uint32_t yaw = w3 + 0xb8;
     sw(yaw + 4, 0);
-    const uint32_t prev = lwu(PREV);
-    lq_sq(cam + 0x30, prev + 0x30);
-    lq_sq(cam, prev);
-    lq_sq(cam + 0x10, prev + 0x10);
-    lq_sq(cam + 0x20, prev + 0x20);
-    lq_sq(cam + 0x40, cam);
-    sh(cam + 0x7e, 0);
+    const uint32_t prev = camera_view().previous;
+    camera_at(cam).position.copy_from_ee(camera_at(prev).position.ee_addr());
+    camera_at(cam).rows[0].copy_from_ee(prev);
+    camera_at(cam).rows[1].copy_from_ee(camera_at(prev).rows[1].ee_addr());
+    camera_at(cam).rows[2].copy_from_ee(camera_at(prev).rows[2].ee_addr());
+    camera_at(cam).v_40.copy_from_ee(cam);
+    camera_at(cam).request = 0;
     uint32_t moby;
     if (static_cast<uint32_t>(lw(P + 0x2084) - 0x2c) < 2u) {
         swc1(s + 0x30, cos_vu(lwc1(P + 0x9ac)));
@@ -396,7 +394,7 @@ void cam7_init(uint32_t cam) {
         swc1(w3 + 0xb8, lwc1(P + 0x9ac));
         moby = lwu(P + 0x994);
     } else {
-        vec3_sub(V(s + 0x30), V(lwu(P + 0x964) + 0x10), V(cam + 0x30));
+        vec3_sub(V(s + 0x30), V(lwu(P + 0x964) + 0x10), camera_at(cam).position.ref());
         sw(s + 0x38, 0);
         sw(s + 0x3c, 0);
         vec3_set_length(V(s + 0x30), V(s + 0x30), 1.0f);
@@ -404,16 +402,16 @@ void cam7_init(uint32_t cam) {
         moby = lwu(P + 0x964);
     }
     sw(yaw + 8, moby);
-    sh(VIEW + 0x270, 1);
-    sb(VIEW + 0x273, 2);
-    sw(VIEW + 0x2f4, static_cast<uint32_t>(frame_scale_i(0x3c)));
+    camera_view().transition_mode = 1;
+    camera_view().transition_kind = 2;
+    camera_view().f_166f74 = static_cast<uint32_t>(frame_scale_i(0x3c));
 }
 
 // The distances eased (by the frame step 0x15ed6c), the yaw w+0xb8 sprung, the view put
 // behind the hero along it and pulled in by the level collision.
 // orig: 0x002ebe70
 void cam7_track(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     const uint32_t yaw = w + 0xb8, s6 = w + 0x40, dist = w + 0xa0;
     const uint32_t ride = lwu(P + 0x994);
     float far, h;
@@ -429,12 +427,12 @@ void cam7_track(uint32_t cam) {
         far = u2f(0x40947ae1u);
         h = 2.0f;
     }
-    approach_f(lwu(lwu(ACTIVE) + 0x70) + 0xa0, far, lwc1(0x0015ed6c) * 8.0f);
-    approach_f(lwu(lwu(ACTIVE) + 0x70) + 0xb0, h, lwc1(0x0015ed6c) * 4.0f);
+    approach_f(camera_view().active_camera().work + 0xa0, far, lwc1(0x0015ed6c) * 8.0f);
+    approach_f(camera_view().active_camera().work + 0xb0, h, lwc1(0x0015ed6c) * 4.0f);
     if (lw(0x0015ed84) == 0xe && lw(P + 0x2084) == 0x2c)
-        approach_f(lwu(lwu(ACTIVE) + 0x70) + 0x8c, h + 0.25f, lwc1(0x0015ed6c) * 8.0f);
+        approach_f(camera_view().active_camera().work + 0x8c, h + 0.25f, lwc1(0x0015ed6c) * 8.0f);
     else
-        approach_f(lwu(lwu(ACTIVE) + 0x70) + 0x8c, h - 0.5f, lwc1(0x0015ed6c) * 8.0f);
+        approach_f(camera_view().active_camera().work + 0x8c, h - 0.5f, lwc1(0x0015ed6c) * 8.0f);
     const uint32_t pos = cam + 0x30;
     const int32_t st = lw(P + 0x2084);
     bool spring = true;
@@ -501,23 +499,23 @@ void cam7_track(uint32_t cam) {
     vec3_set_length(at, V(s6 + 0x30), -lwc1(dist));
     at.z = at.z + lwc1(dist + 0x10);
     vec3_add(at, at, V(HERO_POS));
-    if (segment_collide_v(V(pos), at, 0x12, 0, nullptr) == 0) {
-        V(pos) = at;
+    if (segment_collide_v(camera_at(pos - 0x30).position.ref(), at, 0x12, 0, nullptr) == 0) {
+        camera_at(pos - 0x30).position.ref() = at;
         return;
     }
     Vec4 d;
-    vec3_sub(d, coll_hit_point(), V(pos));
+    vec3_sub(d, coll_hit_point(), camera_at(pos - 0x30).position.ref());
     const float l = vec3_length(d);
     if (0.5f < l) {
         vec3_scale(d, d, fpu_div(l - 0.5f, l));
-        vec3_add(at, V(pos), d);
+        vec3_add(at, camera_at(pos - 0x30).position.ref(), d);
         for (int32_t i = 0; i < 5; ++i) {
             if (sphere_collide_v(at, 0.75f, 0, 0) == 0) break;
             at = coll_hit_pushed();
         }
     }
-    V(pos) = at;
-    vec3_sub(d, V(HERO_POS), V(pos));
+    camera_at(pos - 0x30).position.ref() = at;
+    vec3_sub(d, V(HERO_POS), camera_at(pos - 0x30).position.ref());
     swc1(yaw, atan2_f(d.x, d.y));
     sw(yaw + 4, 0);
 }
@@ -526,13 +524,13 @@ void cam7_track(uint32_t cam) {
 // state 0x25 taken in a ramp w+0x30 up to 1); the rows rebuilt with up 0x166e30.
 // orig: 0x002ec4a8
 void cam7_aim(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70);
+    const uint32_t w = camera_at(cam).work;
     Vec4 at = V(HERO_POS);
     at.z = at.z + lwc1(w + 0x8c);
     Vec4 dir;
-    vec3_sub(dir, at, V(cam + 0x30));
+    vec3_sub(dir, at, camera_at(cam).position.ref());
     vec3_set_length(dir, dir, 1.0f);
-    const float off = u2f(0x3fc90fdbu) - asin_f(vec3_dot(dir, V(cam)));
+    const float off = u2f(0x3fc90fdbu) - asin_f(vec3_dot(dir, camera_at(cam).rows[0].ref()));
     float turn;
     if (lw(HERO_POS + 0x2004) == 0x25) {
         const float r = lwc1(w + 0x30) + u2f(0x3c8b4396u);
@@ -543,13 +541,13 @@ void cam7_aim(uint32_t cam) {
         turn = camera_angle_spring(0.0f, off, u2f(0x3ca3d70au), u2f(0x3e333333u), 0.0f, w + 0x30);
     }
     Vec4 axis;
-    vec3_cross_ba(axis, dir, V(cam + 0x40));
-    vec_rotate_axis(V(cam), V(cam + 0x40), axis, turn);
-    vec3_set_length(V(cam + 0x40), V(cam), 1.0f);
-    lq_sq(cam, cam + 0x40);
-    vec3_cross_ba(V(cam + 0x10), V(cam), V(OV(0x00166e30)));
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
+    vec3_cross_ba(axis, dir, camera_at(cam).v_40.ref());
+    vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).v_40.ref(), axis, turn);
+    vec3_set_length(camera_at(cam).v_40.ref(), camera_at(cam).rows[0].ref(), 1.0f);
+    camera_at(cam).rows[0].copy_from_ee(camera_at(cam).v_40.ee_addr());
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), camera_view().axis.ref());
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
 }
 
 // orig: 0x002ec678
@@ -563,7 +561,7 @@ void cam7_step(uint32_t cam) {
 // timer 0x166f74 set to 45 frames). Then the step and the view pushed out of the collision.
 // orig: 0x002ec6c0
 void cam7_update(uint32_t cam) {
-    const uint32_t yaw = lwu(cam + 0x70) + 0xb8;
+    const uint32_t yaw = camera_at(cam).work + 0xb8;
     const int32_t st = lw(P + 0x2084);
     bool check = true;
     uint32_t moby = 0;
@@ -571,27 +569,27 @@ void cam7_update(uint32_t cam) {
     else if (static_cast<uint32_t>(st - 0x24) < 3u) moby = lwu(P + 0x964);
     else check = false;
     if (check && lwu(yaw + 8) != moby) {
-        const uint32_t prev = lwu(PREV);
-        lq_sq(prev + 0x30, cam + 0x30);
-        lq_sq(prev, cam);
-        lq_sq(prev + 0x10, cam + 0x10);
-        lq_sq(prev + 0x20, cam + 0x20);
+        const uint32_t prev = camera_view().previous;
+        camera_at(prev).position.copy_from_ee(camera_at(cam).position.ee_addr());
+        camera_at(prev).rows[0].copy_from_ee(cam);
+        camera_at(prev).rows[1].copy_from_ee(camera_at(cam).rows[1].ee_addr());
+        camera_at(prev).rows[2].copy_from_ee(camera_at(cam).rows[2].ee_addr());
         cam7_init(cam);
-        sw(VIEW + 0x2f4, static_cast<uint32_t>(frame_scale_i(0x2d)));
+        camera_view().f_166f74 = static_cast<uint32_t>(frame_scale_i(0x2d));
     }
     cam7_step(cam);
-    camera_collide_sweep(cam + 0x30, 0.5f);
-    sw(lwu(cam + 0x70) + 0x80, 0);
+    camera_collide_sweep(camera_at(cam).position.ee_addr(), 0.5f);
+    sw(camera_at(cam).work + 0x80, 0);
 }
 
 // Leaving (unless the hero is still in the camera's state, or in state 6 by +0x2084): blend
 // back (+0x7e = 3).
 // orig: 0x002ec7b0
 void cam7_exit(uint32_t cam) {
-    if (lw(P + 0x2284) == lh(cam + 0x86)) return;
+    if (lw(P + 0x2284) == camera_at(cam).type) return;
     if (lw(P + 0x2084) == 6) return;
-    sb(cam + 0x7d, 0);
-    sh(cam + 0x7e, 3);
+    camera_at(cam).switch_state = 0;
+    camera_at(cam).request = 3;
 }
 
 }  // namespace rac1

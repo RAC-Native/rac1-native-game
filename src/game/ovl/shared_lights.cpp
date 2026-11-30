@@ -8,6 +8,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -51,10 +52,9 @@ void flicker_light_update(uint32_t m) {
     default:
         return;
     }
-    const uint32_t camera = OV(0x00166dc0);
-    const float dist = vec2_distance(V(m + 0x10), V(camera));
+    const float dist = vec2_distance(V(m + 0x10), camera_view().position.ref());
     bool on = dist < lwc1(pv + 0x5c);
-    if (on && lw(pv + 0x80) != -1 && point_in_box(camera, lw(pv + 0x80)) == 0) on = false;
+    if (on && lw(pv + 0x80) != -1 && point_in_box(camera_view().position.ee_addr(), lw(pv + 0x80)) == 0) on = false;
     const int32_t owner = lw(pv + 0x84);
     const uint32_t list = lwu(OV(0x0015ffd8));
     if (owner != -1 && static_cast<int8_t>(lbu(list + (static_cast<uint32_t>(owner) << 8) + 0x20)) < 0) {  // (its moby is dead)

@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -196,12 +197,12 @@ void behav_trace_frame(uint64_t game_frame) {
     const uint8_t hero_anim_next = has_hero_moby ? lbu(hero_moby + 0x53u) : 0u;
     const uint8_t hero_anim_frame = has_hero_moby ? lbu(hero_moby + 0x50u) : 0u;
 
-    const uint32_t active_cam = lwu(OV(0x00166e00u));
-    const int32_t cam_type = valid_ram_range(active_cam, 0x90u) ? static_cast<int32_t>(lh(active_cam + 0x86u)) : -1;
+    const uint32_t active_cam = camera_view().active;
+    const int32_t cam_type = valid_ram_range(active_cam, 0x90u) ? static_cast<int32_t>(camera_at(active_cam).type) : -1;
     const uint32_t cam_pos_addr = OV(0x00166dc0u);
     const uint32_t cam_rot_addr = OV(0x00166dd0u);
-    float cam_pos[3] = {lwc1(cam_pos_addr), lwc1(cam_pos_addr + 4u), lwc1(cam_pos_addr + 8u)};
-    float cam_rot[3] = {lwc1(cam_rot_addr), lwc1(cam_rot_addr + 4u), lwc1(cam_rot_addr + 8u)};
+    float cam_pos[3] = {camera_view().position.x, camera_view().position.y, camera_view().position.z};
+    float cam_rot[3] = {camera_view().angles.x, camera_view().angles.y, camera_view().angles.z};
     const float cam_fov = lwc1(OV(0x0016caf0u));
 
     const uint32_t ms_addr = OV(0x001b9cf0u);
