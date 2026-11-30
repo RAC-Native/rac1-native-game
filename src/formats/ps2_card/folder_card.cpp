@@ -78,10 +78,19 @@ bool read_meta(const fs::path& p, uint16_t& mode, Time& created, Time& modified)
 
 // ---- The index's YAML: the subset an index uses (mappings, block or flow style, of plain or quoted scalars) ----
 
+struct YKid;
+
 struct YNode {
     bool map = false;
     std::string scalar;
-    std::vector<std::pair<std::string, YNode>> kids;
+    std::vector<YKid> kids;  // a mapping's entries, in the file's order
+};
+
+// One entry of a mapping. A struct of its own and not a std::pair: a pair of a type that holds a vector of that pair
+// is not accepted by every standard library.
+struct YKid {
+    std::string key;
+    YNode node;
 };
 
 class Flow {
@@ -105,7 +114,7 @@ public:
             } else if (!scalar(i, v.scalar, false)) {
                 return false;
             }
-            out.kids.emplace_back(key, std::move(v));
+            out.kids.push_back(YKid{key, std::move(v)});
             ws(i);
             if (i < s_.size() && s_[i] == ',') {
                 ++i;
@@ -215,7 +224,7 @@ bool parse_block(const std::vector<Line>& lines, std::size_t& i, std::size_t ind
         } else if (i < lines.size() && lines[i].indent > indent) {
             if (!parse_block(lines, i, lines[i].indent, v)) return false;
         }
-        out.kids.emplace_back(key, std::move(v));
+        out.kids.push_back(YKid{key, std::move(v)});
     }
     return i >= lines.size() || lines[i].indent < indent;
 }
