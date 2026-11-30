@@ -58,6 +58,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <map>
 #include <thread>
@@ -134,6 +135,7 @@
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_world_scene.h>
+#include <setup/save_cli.h>
 #include <setup/setup_manager.h>
 #include <game/render/render_toggles.h>
 #include <game/render/gl_draws.h>
@@ -225,7 +227,7 @@ namespace {
 bool g_debug_tools = false;   // the debug tools asked for
 bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, or the debug tools)
 constexpr const char* PLAYER_ENV[] = {
-    "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
+    "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
     "RAC1_RENDERER", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
@@ -2505,6 +2507,12 @@ int main(int argc, char** argv) {
     // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
     rac1::host_fatal_handlers_install();
     for (int i = 1; i < argc; ++i) {
+        // the save converter (save_cli.h): run without the game, its status the process's
+        if (rac1::save_cli::is_command(argv[i])) {
+            rac1::save_cli::Context context;
+            context.disc_dir = [] { return std::filesystem::path(rac1::io::asset_root()) / "disc"; };
+            return rac1::save_cli::run(std::vector<std::string>(argv + 1, argv + argc), std::cout, std::cerr, context);
+        }
         if (std::string(argv[i]) == "--setup" || std::string(argv[i]) == "-s") {
             return rac1::setup::run_setup(argc, argv);
         }

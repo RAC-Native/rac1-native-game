@@ -6,6 +6,7 @@
 #include "level_compose.h"
 #include "mod_plugins.h"
 #include "mrp_export.h"
+#include "save_cli.h"
 #include "scene_export.h"
 
 #include <io/asset_paths.h>
@@ -77,7 +78,8 @@ void print_usage(const char* prog) {
               << "  --pool             make the asset pool (<data>/generated/pool/: every level's moby classes, for custom-level\n"
               << "                     sessions; docs/open-engine.md) from the game's disc\n"
               << "  --pool-report      the asset pool's contents, per level and in all (made first when missing)\n"
-              << "  --help, -h         show this help\n";
+              << "  --help, -h         show this help\n\n";
+    save_cli::print_usage(std::cout, prog);
 }
 
 void print_status(const fs::path& root) {

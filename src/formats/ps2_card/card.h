@@ -1,8 +1,10 @@
-// A PS2 memory card's files, behind one interface with two kinds of card:
+// A PS2 memory card's files, behind one interface with three kinds of card:
 //   - CardImage (card_image.h): a raw card image, the 8 MB card's pages with their spare bytes, held in memory and
 //     written back whole;
 //   - ProductDir (product_dir.h): a host folder laid out as a card's root, one sub-folder per product directory
-//     (`<folder>/<product directory>/<file>`).
+//     (`<folder>/<product directory>/<file>`);
+//   - FolderCard (folder_card.h): an emulator's folder memory card, a host folder standing for a whole card with the
+//     emulator's metadata files beside the directories.
 // The library moves files: it never looks inside them and names no product.
 //
 // Paths are card paths: components separated by '/', a leading '/' allowed, "" (or "/") the root. A name is 1 to 31

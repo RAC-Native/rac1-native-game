@@ -141,12 +141,14 @@ target_link_libraries(rac1_formats PUBLIC rac1_io)
 target_include_directories(rac1_formats PUBLIC src)
 target_link_libraries(rac1_formats PUBLIC tinygltf_headers)
 
-# ---- src/formats/ps2_card/ : PS2 memory cards (raw card images with their ECC, product directories on the host) ----
+# ---- src/formats/ps2_card/ : PS2 memory cards (raw card images with their ECC, product directories on the host, an
+#      emulator's folder cards) ----
 target_sources(rac1_formats PRIVATE
     src/formats/ps2_card/ecc.cpp
     src/formats/ps2_card/card.cpp
     src/formats/ps2_card/card_image.cpp
     src/formats/ps2_card/product_dir.cpp
+    src/formats/ps2_card/folder_card.cpp
 )
 
 # ---- src/profiler/ : the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*; openly invented tooling) ----
@@ -356,6 +358,16 @@ if(RAC1_UNIT_TESTS)
     add_test(NAME ps2_card_test COMMAND ps2_card_test)
 endif()
 
+# ---- tests/unit/save_cli_test.cpp : the save converter's command line (src/setup/save_cli.cpp, built in: it needs
+#      the formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
+#   ./build/tests/save_cli_test [--tmp <folder>] [--host <a copy of the card folder>] [--image <a copy of a card image>]
+if(RAC1_UNIT_TESTS)
+    add_executable(save_cli_test tests/unit/save_cli_test.cpp src/setup/save_cli.cpp)
+    target_link_libraries(save_cli_test PRIVATE rac1_formats)
+    set_target_properties(save_cli_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME save_cli_test COMMAND save_cli_test)
+endif()
+
 # ---- tests/neon/ : the scalar-equivalence test for the VU fast paths' NEON twins (tests/neon/vu_neon_equiv.cpp) ----
 # Off by default: ./setup.sh never builds it. It needs no generated sources and no disc: the one test that proves
 # the NEON port of the VU SIMD helpers bit-identical to the scalar rules, on x86 (the SSE path) and on AArch64.
@@ -402,6 +414,7 @@ add_library(rac1_setup STATIC
     src/setup/level_music.cpp
     src/setup/level_pictures.cpp
     src/setup/mod_plugins.cpp
+    src/setup/save_cli.cpp
 )
 target_include_directories(rac1_setup PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(rac1_setup PUBLIC rac1_formats rac1_game rac1_runtime)

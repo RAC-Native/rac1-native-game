@@ -15,11 +15,15 @@
 //       its code; every other directory's entries, clusters and spare bytes are byte-identical;
 //   (d) always: a blank card formatted, files and directories written, replaced, removed, read back, saved and opened
 //       again; a full card refused without a change; the same calls on a product directory in --tmp, and a copy from
-//       one card to the other.
+//       one card to the other;
+//   (e) always: a folder card formatted in --tmp: its superblock file, the same calls, its index read back (written by
+//       the library, and hand-written in both YAML styles), the times against independently computed values, the
+//       names and places it refuses, a full card, and copies to and from a card image.
 // The output gives counts only: no names or bytes from the card.
 #include <formats/ps2_card/card.h>
 #include <formats/ps2_card/card_image.h>
 #include <formats/ps2_card/ecc.h>
+#include <formats/ps2_card/folder_card.h>
 #include <formats/ps2_card/product_dir.h>
 
 #include <algorithm>
@@ -626,6 +630,188 @@ void part_d(const fs::path& tmp) {
     std::printf("  free clusters: %u after formatting, %u on the copy\n", free0, copy.free_clusters());
 }
 
+
+// ---- (e) a folder card ----
+
+void write_text(const fs::path& p, const std::string& text) {
+    std::ofstream f(p, std::ios::binary);
+    f << text;
+}
+
+std::string read_text(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+void part_e(const fs::path& tmp) {
+    std::printf("(e) a folder card\n");
+    // the times: card dates against seconds since 1970 as UTC (values from Python's calendar.timegm)
+    struct Vec {
+        uint16_t y;
+        uint8_t mo, d, h, mi, s;
+        int64_t secs;
+    };
+    const Vec vecs[] = {{2026, 11, 30, 12, 34, 56, 1796042096}, {2000, 2, 29, 0, 0, 0, 951782400}, {1970, 1, 1, 0, 0, 0, 0},
+                        {2099, 12, 31, 23, 59, 59, 4102444799}, {1999, 3, 1, 1, 2, 3, 920250123}};
+    int times_same = 0;
+    for (const Vec& v : vecs) {
+        pc::Time t;
+        t.year = v.y, t.month = v.mo, t.day = v.d, t.hour = v.h, t.min = v.mi, t.sec = v.s;
+        times_same += pc::FolderCard::seconds_of(t) == v.secs && pc::FolderCard::time_of(v.secs) == t;
+    }
+    CHECK(times_same == 5);
+    std::printf("  times: %d of 5 equal both ways\n", times_same);
+
+    const fs::path folder = tmp / "folder_e";
+    std::error_code ec;
+    fs::remove_all(folder, ec);
+    pc::FolderCard fc;
+    CHECK_STATUS(fc.open(folder), pc::Status::NotFound);
+    fs::create_directories(folder);
+    CHECK_STATUS(fc.open(folder), pc::Status::Corrupt);  // not formatted
+    write_text(folder / "x", "y");
+    CHECK_STATUS(fc.format(folder), pc::Status::NotEmpty);
+    fs::remove(folder / "x");
+    pc::Time t;
+    t.year = 2026, t.month = 11, t.day = 30, t.hour = 12, t.min = 34, t.sec = 56;
+    fc.set_clock(t);
+    CHECK_OK(fc.format(folder));
+    // the superblock file: a formatted image's first erase block without its spare bytes
+    pc::CardImage img;
+    CHECK_OK(img.format());
+    const std::string sb = read_text(folder / pc::FolderCard::kSuperblockFile);
+    CHECK(sb.size() == pc::FolderCard::kSuperblockSize);
+    CHECK(sb.compare(0, 28, "Sony PS2 Memory Card Format ") == 0 && static_cast<uint8_t>(sb[0x16]) == 0x6f);
+    CHECK(std::memcmp(sb.data(), img.bytes().data(), 512) == 0);
+    CHECK(pc::FolderCard::looks_like(folder));
+    CHECK(fc.free_clusters() == img.free_clusters());
+    std::vector<pc::Entry> l;
+    CHECK_OK(fc.list("", l));
+    CHECK(l.empty());
+
+    common_calls(fc, "folder card");
+    CHECK(!fs::exists(folder / "TEST-00000DIR" / "f1.tmp"));
+    // the index the library wrote: the files' orders and times, the directory's own times
+    const std::string idx = read_text(folder / "TEST-00000DIR" / pc::FolderCard::kIndexFile);
+    CHECK(idx.find("$ROOT:\n  timeCreated: 1796042096\n  timeModified: 1796042096\n") == 0);
+    CHECK(idx.find("f0:\n  order: 1\n  timeCreated: 1796042096\n  timeModified: 1796042096\n") != std::string::npos);
+    CHECK(idx.find("f3:") != std::string::npos && idx.find("sub:") == std::string::npos);
+    CHECK_OK(fc.list("TEST-00000DIR", l));
+    // f3 was removed and written again: it is now last
+    CHECK(l.size() == 9 && l.back().name == "f3" && l.front().name == "f0");
+    CHECK(l.front().created == t && l.front().modified == t && l.front().mode == pc::kModeNewFile);
+    pc::Entry de;
+    CHECK_OK(fc.stat("TEST-00000DIR", de));
+    CHECK(de.is_dir && de.size == 11 && de.created == t && de.mode == pc::kModeNewDir);
+    // the names and places it refuses
+    CHECK_STATUS(fc.write_file("rootfile", {1}), pc::Status::BadName);
+    CHECK_STATUS(fc.write_file("TEST-00000DIR/_pcsx2_index", {1}), pc::Status::BadName);
+    CHECK_STATUS(fc.write_file("TEST-00000DIR/a:b", {1}), pc::Status::BadName);
+    CHECK_STATUS(fc.write_file("TEST-00000DIR/trail.", {1}), pc::Status::BadName);
+    CHECK_STATUS(fc.make_dir("_pcsx2_x"), pc::Status::BadName);
+    // a file left in the root and the metadata are never listed
+    write_text(folder / "stray", "z");
+    CHECK_OK(fc.list("", l));
+    CHECK(l.size() == 1 && l[0].name == "TEST-00000DIR");
+    fs::remove(folder / "stray");
+
+    // a hand-written index, block style with quoted keys and comments, then flow style: the order and times it gives
+    CHECK_OK(fc.make_dir("HAND-00000DIR"));
+    for (const char* n : {"a", "b", "c", "d"}) CHECK_OK(fc.write_file(std::string("HAND-00000DIR/") + n, {1, 2, 3}));
+    write_text(folder / "HAND-00000DIR" / pc::FolderCard::kIndexFile,
+               "# hand made\n$ROOT:\n  timeCreated: 951782400\n  timeModified: 920250123\n'c':\n  order: 1\n"
+               "  timeCreated: 0\n  timeModified: 4102444799\n\"a\":\n  order: 3\nb:\n  order: 2  # second\n");
+    CHECK_OK(fc.list("HAND-00000DIR", l));
+    CHECK(l.size() == 4 && l[0].name == "d" && l[1].name == "c" && l[2].name == "b" && l[3].name == "a");
+    pc::Time t0, t1;
+    t0.year = 1970, t1.year = 2099, t1.month = 12, t1.day = 31, t1.hour = 23, t1.min = 59, t1.sec = 59;
+    CHECK(l[1].created == t0 && l[1].modified == t1);
+    CHECK_OK(fc.stat("HAND-00000DIR", de));
+    CHECK(pc::FolderCard::seconds_of(de.created) == 951782400 && pc::FolderCard::seconds_of(de.modified) == 920250123);
+    write_text(folder / "HAND-00000DIR" / pc::FolderCard::kIndexFile,
+               "{$ROOT: {timeCreated: 0, timeModified: 0}, a: {order: 1, timeCreated: 5, timeModified: 6},\n"
+               " 'b': {order: 4}, c: {order: 2}, d: {order: 3}}\n");
+    CHECK_OK(fc.list("HAND-00000DIR", l));
+    CHECK(l.size() == 4 && l[0].name == "a" && l[1].name == "c" && l[2].name == "d" && l[3].name == "b");
+    CHECK(pc::FolderCard::seconds_of(l[0].modified) == 6);
+    // a new file after them; the index rewritten keeps the others' lines
+    CHECK_OK(fc.write_file("HAND-00000DIR/e", {4}));
+    CHECK_OK(fc.list("HAND-00000DIR", l));
+    CHECK(l.size() == 5 && l[4].name == "e" && l[0].name == "a" && pc::FolderCard::seconds_of(l[0].created) == 5);
+    // an index it cannot read: listed in name order, not written
+    write_text(folder / "HAND-00000DIR" / pc::FolderCard::kIndexFile, "{a: [1, 2\n");
+    CHECK_OK(fc.list("HAND-00000DIR", l));
+    CHECK(l.size() == 5 && l[0].name == "a");
+    CHECK_STATUS(fc.write_file("HAND-00000DIR/f", {1}), pc::Status::Corrupt);
+    CHECK_STATUS(fc.remove("HAND-00000DIR/a"), pc::Status::Corrupt);
+    fs::remove(folder / "HAND-00000DIR" / pc::FolderCard::kIndexFile);
+    for (const char* n : {"a", "b", "c", "d", "e"}) CHECK_OK(fc.remove(std::string("HAND-00000DIR/") + n));
+    CHECK_OK(fc.remove("HAND-00000DIR"));
+    CHECK(!fs::exists(folder / "HAND-00000DIR"));
+
+    // opened again: the same listing; a full card refused without a change
+    pc::FolderCard again;
+    CHECK_OK(again.open(folder));
+    std::vector<pc::Entry> l2;
+    CHECK_OK(fc.list("TEST-00000DIR", l));
+    CHECK_OK(again.list("TEST-00000DIR", l2));
+    CHECK(l.size() == l2.size() && std::equal(l.begin(), l.end(), l2.begin(), [](const pc::Entry& a, const pc::Entry& b) {
+              return a.name == b.name && a.size == b.size && a.created == b.created && a.modified == b.modified;
+          }));
+    const uint32_t fr = again.free_clusters();
+    CHECK_STATUS(again.write_file("TEST-00000DIR/big", pattern(static_cast<std::size_t>(fr) * 1024 + 1, 5)), pc::Status::NoRoom);
+    CHECK(!fs::exists(folder / "TEST-00000DIR" / "big"));
+    // (the directory's 12th entry fits in its 6th cluster: no growth)
+    CHECK_OK(again.write_file("TEST-00000DIR/big", pattern(static_cast<std::size_t>(fr) * 1024, 5)));
+    CHECK(again.free_clusters() == 0);
+    CHECK_STATUS(again.make_dir("FULL"), pc::Status::NoRoom);
+    CHECK_OK(again.remove("TEST-00000DIR/big"));
+    CHECK(again.free_clusters() == fr);
+
+    // copied onto a card image and back onto a new folder card: the same files, the same free clusters
+    pc::CardImage copy;
+    CHECK_OK(copy.format());
+    std::vector<pc::Entry> files;
+    CHECK_OK(again.list("TEST-00000DIR", files));
+    CHECK_OK(copy.make_dir("TEST-00000DIR"));
+    int same = 0;
+    for (const pc::Entry& f : files) {
+        std::vector<uint8_t> x, y;
+        CHECK_OK(again.read_file("TEST-00000DIR/" + f.name, x));
+        CHECK_OK(copy.write_file("TEST-00000DIR/" + f.name, x));
+        CHECK_OK(copy.read_file("TEST-00000DIR/" + f.name, y));
+        same += x == y;
+    }
+    CHECK(same == static_cast<int>(files.size()));
+    CHECK(copy.free_clusters() == again.free_clusters());
+    const fs::path folder2 = tmp / "folder_e2";
+    fs::remove_all(folder2, ec);
+    pc::FolderCard back;
+    CHECK_OK(back.format(folder2));
+    CHECK_OK(back.make_dir("TEST-00000DIR"));
+    std::vector<pc::Entry> files2;
+    CHECK_OK(copy.list("TEST-00000DIR", files2));
+    int same2 = 0;
+    for (const pc::Entry& f : files2) {
+        std::vector<uint8_t> x, y;
+        CHECK_OK(copy.read_file("TEST-00000DIR/" + f.name, x));
+        CHECK_OK(back.write_file("TEST-00000DIR/" + f.name, x));
+        CHECK_OK(back.read_file("TEST-00000DIR/" + f.name, y));
+        same2 += x == y;
+    }
+    std::vector<pc::Entry> files3;
+    CHECK_OK(back.list("TEST-00000DIR", files3));
+    CHECK(same2 == static_cast<int>(files2.size()) && files3.size() == files2.size());
+    for (std::size_t i = 0; i < files3.size() && i < files2.size(); ++i) CHECK(files3[i].name == files2[i].name);
+    CHECK(back.free_clusters() == copy.free_clusters());
+    std::printf("  %zu files copied to an image: %d identical; back to a new folder card: %d identical, in the same order\n",
+                files.size(), same, same2);
+    std::printf("  free clusters: %u (folder card), %u (image), %u (the second folder card)\n", again.free_clusters(),
+                copy.free_clusters(), back.free_clusters());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -660,9 +846,10 @@ int main(int argc, char** argv) {
         std::printf("(a), (b), (c) skipped: no --card\n");
     }
     part_d(tmp);
+    part_e(tmp);
     // the test's own files removed (the folder kept)
     std::error_code ec;
-    for (const char* name : {"card_c.ps2", "card_c.ps2.bak", "card_d.ps2", "product_c", "product_d"}) fs::remove_all(tmp / name, ec);
+    for (const char* name : {"card_c.ps2", "card_c.ps2.bak", "card_d.ps2", "product_c", "product_d", "folder_e", "folder_e2"}) fs::remove_all(tmp / name, ec);
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

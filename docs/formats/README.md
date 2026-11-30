@@ -319,6 +319,28 @@ a single bad block imports nothing and says why. The records go to `CARR` and `P
 Written back, the `.bin` is the same file byte for byte, and the `.pc` has the same items (the level mods'
 and the sessions' items may come in another order).
 
+## PS2 memory cards
+
+`src/formats/ps2_card/` (namespace `ps2_card`; it names no game and never looks inside a file) moves files on three
+kinds of card through one interface (`card.h`: list, stat, read, write whole, make a directory, remove):
+
+- **a raw card image** (`card_image.h`): the 8 MB card's 16,384 pages, each 512 bytes and 16 spare bytes holding the
+  error-correcting code of its four 128-byte chunks (`ecc.h`); the superblock, the indirect FAT clusters, the FAT, the
+  directories' 512-byte entries. Opening checks the superblock, the size, the FAT's place, every chain it follows; a
+  write checks the room first (nothing changes when it does not fit) and gives every page it writes its code. The
+  image is held in memory and **never written in place**: `save` writes `<image>.tmp`, renames the old image to
+  `<image>.bak`, then the new one over it. An image without spare bytes (512 bytes a page) is read and written alike.
+- **an emulator's folder card** (`folder_card.h`): a host folder standing for a whole card, each directory a
+  sub-folder and each file a host file, with the emulator's metadata beside them: `_pcsx2_superblock` (the card's
+  first 8 KB erase block, present when the card is formatted), and in each directory `_pcsx2_index` (YAML: per file its
+  `order` and its creation and modification times as seconds since 1970, the card's dates read as UTC; the
+  directory's own times under `$ROOT`). The library writes the default modes only, refuses names the emulator would
+  change on the host and files in the card's root (the emulator ignores them), and counts the room as an image does.
+- **a product directory** (`product_dir.h`): a plain host folder laid out as a card's root, the port's own card folder.
+
+Host files are written to `<name>.tmp` and renamed over the old ones. The library's tests (`tests/unit/ps2_card_test`)
+check its image code against a real card image when one is given, and its folder card against a card image.
+
 ## Decoders kept but not used
 
 [`level_collision`](../../src/formats/level_collision.h) (the collision tree),
