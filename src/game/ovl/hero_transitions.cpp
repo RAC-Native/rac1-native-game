@@ -2,6 +2,7 @@
 #include <host/mod_code.h>
 #include <game/enhance/advanced.h>
 #include <game/hero/hero.h>
+#include <game/sound/sound_slots.h>
 #include <game/enhance/fixes102.h>
 #include <initializer_list>
 
@@ -2467,8 +2468,8 @@ bool transitions(uint32_t state, uint32_t hm0) {
         {
             const int32_t s = hero_view().held_slots[2];
             if (s != -1) {
-                const uint32_t e = 0x0013e550 + static_cast<uint32_t>(s * 0x70);
-                if (lwu(e + 0x88) == hero_view().moby && lbu(e + 0x74) != 0) sub_0028d918(s);
+                const SoundSlotView& e = sound_view().slots[s];
+                if (e.moby == static_cast<uint32_t>(hero_view().moby) && e.state != 0) sub_0028d918(s);
             }
             hero_view().held_slots[2] = 0xffffffffu;
         }

@@ -2,6 +2,7 @@
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/hero/hero.h>
+#include <game/sound/sound_slots.h>
 #include <game/level/level_read.h>
 #include <cstring>
 
@@ -368,8 +369,8 @@ void jump_update() {
 void sound_slot_stop(uint32_t k) {
     const int32_t s = hero_view().held_slots[k];
     if (s != -1) {
-        const uint32_t e = 0x0013e550 + static_cast<uint32_t>(s * 0x70);
-        if (lwu(e + 0x88) == hero_view().moby && lbu(e + 0x74) != 0) sub_0028d918(s);
+        const SoundSlotView& e = sound_view().slots[s];
+        if (e.moby == static_cast<uint32_t>(hero_view().moby) && e.state != 0) sub_0028d918(s);
     }
     hero_view().held_slots[k] = 0xffffffffu;
 }
