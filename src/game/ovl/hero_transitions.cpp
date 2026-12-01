@@ -3,6 +3,7 @@
 #include <host/mod_code.h>
 #include <game/enhance/advanced.h>
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/sound/sound_slots.h>
 #include <game/enhance/fixes102.h>
 #include <initializer_list>
@@ -2558,6 +2559,7 @@ void hero_input_update() {
         timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_22d4.ee_addr())));
         timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_22d6.ee_addr())));
         if ((pressed() & 0x10) != 0) hero_view().half_22d4 = static_cast<uint32_t>(frame_scale_i(0x14));
+        hero_ee_read(P + 0x22d0, 8);  // (the raw read goes past the view: hero_state.h)
         if ((ld(P + 0x22d0) >> 32) != 0 && (lwu(PAD + 0x1b8) & 0x10) != 0) {  // select released in the window
             if (hero_view().half_22d6 == 0) {
                 hero_view().half_22d6 = static_cast<uint32_t>(frame_scale_i(0x14));

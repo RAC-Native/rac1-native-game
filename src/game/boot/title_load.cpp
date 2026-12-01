@@ -4,6 +4,7 @@
 // (ovl_reloc_set_level(OVL_FRONT)). The addresses below are the boot module's. See
 
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/boot/title.h>
 #include <game/enhance/corrected_texts.h>
 
@@ -54,6 +55,7 @@ void title_texts(int32_t lang) {
 uint32_t title_instances(uint32_t p) {
     uint32_t s8 = lwu(LAYOUT + 0x18);
     mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
+    hero_ee_written(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
     mem_fill32(FR(0x00186f40), 0, 0x3a0);
     mem_fill32(FR(0x001aaa40), 0, 0x180);
     const float sc = lwc1(0x0015ed60);

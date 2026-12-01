@@ -2,6 +2,7 @@
 // it), the Vendor's head and its remarks, the sign's text and the selected item's hologram. See vendor_screens.h for
 // the screens' block and globals.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
@@ -148,6 +149,7 @@ void vendor_demo_start() {
     const int32_t weapon = lw(VS + BOUGHT);
     const uint32_t buf = lwu(OV(0x001611cc)) - 0x40000u;
     const uint32_t scene = lwu(OV(0x001ca020) + static_cast<uint32_t>(weapon) * 4);
+    hero_ee_read(HERO_ITEM, 4);  // (the raw read goes past the view: hero_state.h)
     const uint32_t in_hand = lwu(HERO_ITEM);
     sw(OV(0x0016c8bc), lwu(OV(0x00173e08)) + buf);
     sw(OV(0x0016c8b8), lwu(OV(0x00173e04)) + buf);

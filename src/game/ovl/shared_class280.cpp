@@ -11,6 +11,7 @@
 // speed round it +0x1c, the camera record +0x20, the hero's fall +0x24, the camera's angles +0x28 / +0x2c, the turns for
 // the whole work +0x30, the checkpoint record +0x34 (-1 none), "done when released" +0x38, the pump's top +0x3c.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/ovl/shared_class280.h>
 
 #include <game/math/vecmath.h>
@@ -302,6 +303,7 @@ void class280_update(uint32_t m) {
             if (1.0f < work) swc1(pv, 1.0f);
             if (lwc1(pv) < 0.0f) swc1(pv, 0.0f);
             mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
+            hero_ee_written(hero_view().move_vel.ee_addr(), 0x90);  // (the clear covers nine vectors, past the field the view lent: hero_state.h)
             break;
         }
         case 4: {  // (0x2d9030) sinking half a unit, then done

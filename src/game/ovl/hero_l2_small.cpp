@@ -3,6 +3,7 @@
 // Veldin-equivalent globals go through OV (the level's own address); the player block is in the
 // base ELF (the same on every overlay).
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/enhance/fixes102.h>
 #include <game/ovl/hero_l2.h>
 #include <game/ovl/ovl_common.h>
@@ -34,6 +35,7 @@ void hero_surface_update_l2() {
     const uint32_t keep = hero_view().byte_12ed;
     const int32_t kind = hero_view().half_12e0;
     mem_clear128(P + 0x12e0, 0x10);
+    hero_ee_written(P + 0x12e0, 0x10);  // (the raw write goes past the view: hero_state.h)
     hero_view().byte_12ed = keep;
     hero_view().half_12e0 = 0xffff;
     hero_view().byte_20a9 = 0;

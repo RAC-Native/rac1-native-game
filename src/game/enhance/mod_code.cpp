@@ -59,6 +59,7 @@
 #include <game/sound/sound_slots.h>
 #include <game/sound/sound_state.h>
 #include <game/hero/inventory_state.h>
+#include <game/hero/hero_state.h>
 
 // (stage 7) ABI 7's room filled with its 16 services: the services after it where they were (ABI 8's path_find first)
 static_assert(offsetof(rac1_api, path_find) == offsetof(rac1_api, rail_find) + 16 * sizeof(void (*)(void)), "ABI 7's room is 16 entries");
@@ -226,6 +227,7 @@ void with(Plugin& p, F&& f) {
     g_cur = &p;
     sound_state_flush();  // (a plugin may read the sound block through api->ram: its EE image made current first, sound_state.h)
     inventory_state_flush();  // (and the inventory: inventory_state.h)
+    hero_state_flush();  // (and the hero's object: hero_state.h)
     f();
     g_cur = prev;
 }
@@ -250,30 +252,34 @@ int api_mod_path(const char* name, char* out, size_t cap) {
 }
 
 uint32_t api_ov(uint32_t a) { return ovl_xlate_data(a); }
-// (a write into the sound block or the inventory also reaches its host copy: SoundEeWrite, sound_state.h; InventoryEeWrite,
-// inventory_state.h)
+// (a write into the sound block, the inventory or the hero's block also reaches its host copy: SoundEeWrite, sound_state.h;
+// InventoryEeWrite, inventory_state.h; HeroEeWrite, hero_state.h)
 void api_sw(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 4)) return say("a write", a);
     const SoundEeWrite w(a, 4);
     const InventoryEeWrite iw(a, 4);
+    const HeroEeWrite hw(a, 4);
     sw(a, v);
 }
 void api_sh(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 2)) return say("a write", a);
     const SoundEeWrite w(a, 2);
     const InventoryEeWrite iw(a, 2);
+    const HeroEeWrite hw(a, 2);
     sh(a, v);
 }
 void api_sb(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 1)) return say("a write", a);
     const SoundEeWrite w(a, 1);
     const InventoryEeWrite iw(a, 1);
+    const HeroEeWrite hw(a, 1);
     sb(a, v);
 }
 void api_swf(uint32_t a, float v) {
     if (!addr_ok(a, 4)) return say("a write", a);
     const SoundEeWrite w(a, 4);
     const InventoryEeWrite iw(a, 4);
+    const HeroEeWrite hw(a, 4);
     swc1(a, v);
 }
 

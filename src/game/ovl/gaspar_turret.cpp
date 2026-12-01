@@ -8,6 +8,7 @@
 // pause before the hero may mount it again +0x42, the camera's delay +0x52, the barrel that fires next +0x54, its light +0x68
 // (blinking: +0x6c the frames since it lit).
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/gaspar_mobys.h>
@@ -125,6 +126,7 @@ void gas_class1201_update_l9(uint32_t m) {
             swc1(sp + 0x14, y);
             vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(sp + 0x10));
             mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
+            hero_ee_written(hero_view().move_vel.ee_addr(), 0x90);  // (the clear covers nine vectors, past the field the view lent: hero_state.h)
             if ((lwu(PAD + 0x1a4) & 0x10) != 0) {  // off at once
                 hydro_2eac18(0);
                 hero_set_state(0, 1);

@@ -4,6 +4,7 @@
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/enhance/setpieces.h>
 #include <game/ovl/hero_l1.h>
 #include <game/level/level_data.h>
@@ -3072,8 +3073,10 @@ void hero_slots_update(uint32_t prev) {
             if (k == 0) {
                 s1 = P + 0x18f0;
                 for (uint32_t s0 = P; s0 < P + 0x210; s0 += 0xb0, s1 += 0xb0) {
+                    hero_ee_read(s0 + 0x1990, 2);  // (the raw read goes past the view: hero_state.h)
                     if (lh(s0 + 0x1990) != -1) {
                         sh(s0 + 0x1992, 5);
+                        hero_ee_written(s0 + 0x1992, 2);  // (the raw write goes past the view: hero_state.h)
                         bone_node_update(s1);
                     }
                 }

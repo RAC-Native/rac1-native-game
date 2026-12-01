@@ -4,6 +4,7 @@
 // Addresses are level 8's (`orig: L8:`); its own data and code are L8_ADDR (tuning and offsets at 0x161a90 .. 0x161bf0,
 // the camera 0x1675c0 and shake 0x1675e0 .. 0x1675f8), the base ELF's are bare.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/batalia_own.h>
@@ -117,6 +118,7 @@ void bat_class440_update_l8(uint32_t m) {
         swc1(sp + 0x14, back_y);
         vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(sp + 0x10));
         mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
+        hero_ee_written(hero_view().move_vel.ee_addr(), 0x90);  // (the clear covers nine vectors, past the field the view lent: hero_state.h)
         if (lw(pv + 0x58) == 0) {
             // turret health depleted: place Ratchet in front of the Commander, outcome 0
             sw(m + 0x44, 0);

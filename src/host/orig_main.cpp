@@ -103,6 +103,7 @@
 #include <game/collision/collision_state.h>
 #include <game/sound/sound_state.h>
 #include <game/hero/inventory_state.h>
+#include <game/hero/hero_state.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
@@ -486,6 +487,7 @@ static void ram_hash_frame(FILE* f, uint64_t frame) {
     coll_state_ee_sync();  // (the collision's results written to their EE words first: collision_state.h)
     sound_state_flush();   // (the sound block's host copy written to its EE image: sound_state.h; RAC1_SOUND_STATE=native only)
     inventory_state_flush();  // (the inventory's host copy written to its EE image: inventory_state.h; RAC1_INVENTORY=native only)
+    hero_state_flush();  // (and the hero's object: hero_state.h; RAC1_HERO_STATE=native only)
     static std::vector<uint64_t> h;
     h.assign(8192 + 4, 0);
     auto hash_page = [](const uint8_t* p) {
@@ -1640,6 +1642,7 @@ bool title_return() {
     coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
     sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
     inventory_state_import();  // (and the inventory: inventory_state.h)
+    hero_state_import();  // (and the hero's object: hero_state.h)
     boot_return_start();
     std::printf("[orig] quit to the title: the boot module started again\n");
     return true;
@@ -3001,6 +3004,7 @@ int main(int argc, char** argv) {
         coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
         sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
         inventory_state_import();  // (and the inventory: inventory_state.h)
+        hero_state_import();  // (and the hero's object: hero_state.h)
         // the title's scene: its own passes' chain (MRP / faithful); RAC1_TITLE_HOST=1 the old host renderers
         if (const char* th = std::getenv("RAC1_TITLE_HOST")) g_title_scene_host = std::atoi(th) != 0;
         if (g_title_scene_host) g_boot_title_loaded_hook = title_scene_host_load;
@@ -3460,6 +3464,7 @@ int main(int argc, char** argv) {
                 if (game_frame_ended && k + 1 < steps) moby_skips_note_undrawn();  // (a game frame not drawn: the next may walk its chain)
                 if (game_frame_ended) {  // the main loop's own vsync (overlay_frame's wait 0x122298)
                     vsync_passed();
+                    hero_state_frame_end();  // (the hero's lent words taken back into its object: hero_state.h; RAC1_HERO_STATE=native only)
                     // (a game frame's RAM, also with "Original fades": the hashes of a run compare to another's game frame by game frame)
                     if (ramhash != nullptr) ram_hash_frame(ramhash, game_frame);
                     behav_trace_frame(game_frame);
@@ -4898,6 +4903,7 @@ int main(int argc, char** argv) {
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
     rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)
     rac1::inventory_state_report();  // (testing: printed with RAC1_INVENTORY=native)
+    rac1::hero_state_report();  // (testing: printed with RAC1_HERO_STATE=native)
     rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();

@@ -14,6 +14,7 @@
 #include <game/collision/collision_state.h>
 #include <game/sound/sound_state.h>
 #include <game/hero/inventory_state.h>
+#include <game/hero/hero_state.h>
 #include <game/level/level_registry.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/debug_hooks.h>
@@ -2556,6 +2557,7 @@ static void snap_pending_apply() {
             coll_state_ee_sync();  // (the collision's hit and hit list written to their EE words first: the snapshot carries them)
             sound_state_flush();   // (the sound block's host copy too: sound_state.h)
             inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
+            hero_state_flush();  // (and the hero's object: RAC1_HERO_STATE=native only, hero_state.h)
             g_snap_ram.assign(ee_get_ram_base(), ee_get_ram_base() + RAM);
             g_snap_spr.assign(ee_get_scratchpad_base(), ee_get_scratchpad_base() + SPR_SIZE);
             g_snap_level = r32(0x0015ed84);
@@ -2565,6 +2567,7 @@ static void snap_pending_apply() {
             coll_state_import();  // (the collision's hit and hit list: their native state taken from the snapshot's words)
             sound_state_import();  // (the sound block's host copy taken from the snapshot's bytes)
             inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
+            hero_state_import();  // (and the hero's object: RAC1_HERO_STATE=native only, hero_state.h)
             // (the level registry's native records: taken again from the snapshot's tables and records, as the oracle's import
             // does; the collision scene's and the grids' kept copies are keyed on their EE bytes' hash, unchanged within a level)
             lvd::registry_pull_from_ee();

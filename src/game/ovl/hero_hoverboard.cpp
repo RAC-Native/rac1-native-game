@@ -1,6 +1,7 @@
 // Hoverboard race controller (states 0x6b..0x6f, Zoomerator item 0x24, Rilgar L5 & Kalebo III L16)
 // and Kalebo III's slide/board state 0x3e.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -1037,6 +1038,7 @@ void hero_hoverboard_set_state(uint32_t state, int32_t mode) {
                 }
                 const uint32_t bm = hero_view().board_moby;
                 mem_fill32(P + 0x6c0, 0, 0x210);
+                hero_ee_written(P + 0x6c0, 0x210);  // (the raw write goes past the view: hero_state.h)
                 hero_view().board_moby = bm;
                 const uint32_t pv = lwu(bm + 0x78);
                 hero_view().word_890 = lwu(HB_ADDR(0x0015ffd8u)) + (lwu(pv + 0x28) << 8);
@@ -1463,6 +1465,7 @@ bool hero_hoverboard_input_update(uint32_t state) {
                     hero_view().half_8bc = 1;
                     hero_view().half_89c = 1;
                     mem_fill32(P + 0x6c0, 0, 0x60);
+                    hero_ee_written(P + 0x6c0, 0x60);  // (the raw write goes past the view: hero_state.h)
                     if (hero_view().half_8ac != 0) {
                         const float jz = max_drop + lwc1(0x0015ed6cu) * u2f(0x416b3333u);
                         hero_view().vel.z = jz;
@@ -1557,6 +1560,7 @@ bool hero_hoverboard_input_update(uint32_t state) {
             }
             if (fell_into_6e) {
                 hero_set_state(0x6e, 1);
+                hero_ee_read(P + 0x198, 2);  // (the raw read goes past the view: hero_state.h)
                 const uint16_t raw = static_cast<uint16_t>(static_cast<uint32_t>(frame_scale_i(0x46)) - lhu(P + 0x198));
                 hero_view().half_8be = raw;
                 if (static_cast<int16_t>(raw) < frame_scale_i(0x1e)) {

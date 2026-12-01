@@ -2,6 +2,7 @@
 // it, the shadow probe of the scene's mobys, the scripted camera, Ratchet put back on the ground
 // at the end.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/collision/collision.h>
 #include <game/ovl/arrival.h>
 #include <game/enhance/fixes102.h>
@@ -439,6 +440,7 @@ void hero_place_body(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) {
     vec_clear(hero_view().vec_120.ref());
     vec_clear(hero_view().push_vel.ref());
     vec_clear(V(S1 + 0x20));
+    hero_ee_written(S1 + 0x20, 16);  // (the raw write goes past the view: hero_state.h)
     hero_view().yaw_vel.set_as<uint32_t>(0);
     hero_view().byte_22ca = 0;
     if (gameplay102_on(13)) hero_view().half_22de = 0;  // (1.02 Gameplay, fix 13: the 1.02 build, 0x217718, stops the Hologuise's countdown)

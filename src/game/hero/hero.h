@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 namespace rac1 {
@@ -1414,12 +1415,33 @@ static_assert(offsetof(Hero, half_22fc) == 0x22fc);
 static_assert(offsetof(Hero, half_22fe) == 0x22fe);
 static_assert(offsetof(Hero, word_2300) == 0x2300);
 
-// The view's implementation: the block lives in EE memory at the original's address.
+// The view's implementation: the block lives in EE memory at the original's address (RAC1_HERO_STATE=ee, the default), or
+// its fields in a host object (native: hero_state.h), each access then through hero_state_at() and each EE address handed
+// out through hero_state_lend().
+// orig: (host) RAC1_HERO_STATE=native (hero_state.cpp)
+extern bool g_hero_native;
+// orig: (host) native: the host bytes of `n` bytes at `off` in the block: the object's, or the EE memory's for a word kept
+// or lent there (hero_state.h)
+uint8_t* hero_state_at(uint32_t off, uint32_t n);
+// orig: (host) native: the EE address of `n` bytes at `off` in the block (0: the array that starts there), its words lent
+// to EE memory until the game frame ends (hero_state.h)
+uint32_t hero_state_lend(uint32_t off, uint32_t n);
+
 namespace hero_detail {
 [[gnu::always_inline]] inline uint32_t ee_base() { return g::PLAYER; }
-// A read of the field at `off` as T, through the EE accessor the original uses for T.
+// The EE address of `n` bytes at `off` (native: lent first).
+[[gnu::always_inline]] inline uint32_t ee_addr(uint32_t off, uint32_t n) {
+    if (__builtin_expect(g_hero_native, false)) return hero_state_lend(off, n);
+    return ee_base() + off;
+}
+// A read of the field at `off` as T, through the EE accessor the original uses for T (native: from hero_state_at's bytes).
 template <typename T>
 [[gnu::always_inline]] inline T load(uint32_t off) {
+    if (__builtin_expect(g_hero_native, false)) {
+        T v;
+        std::memcpy(&v, hero_state_at(off, sizeof(T)), sizeof(T));
+        return v;
+    }
     const uint32_t a = ee_base() + off;
     if constexpr (std::is_same_v<T, float>) return lwc1(a);
     else if constexpr (std::is_same_v<T, int32_t>) return lw(a);
@@ -1431,9 +1453,14 @@ template <typename T>
     else static_assert(sizeof(T) == 0, "no EE load for this type");
 }
 // A write of the field at `off` (T its type): a float through swc1, an integer through sw / sh / sb / sd by its size,
-// the value given as those take it.
+// the value given as those take it (native: its bytes as T into hero_state_at's).
 template <typename T>
 [[gnu::always_inline]] inline void store(uint32_t off, std::conditional_t<std::is_same_v<T, float>, float, std::conditional_t<sizeof(T) == 8, uint64_t, uint32_t>> v) {
+    if (__builtin_expect(g_hero_native, false)) {
+        const T t = static_cast<T>(v);
+        std::memcpy(hero_state_at(off, sizeof(T)), &t, sizeof(T));
+        return;
+    }
     const uint32_t a = ee_base() + off;
     if constexpr (std::is_same_v<T, float>) swc1(a, v);
     else if constexpr (sizeof(T) == 4) sw(a, v);
@@ -1474,7 +1501,7 @@ public:
         hero_detail::store<U>(off_, v);
     }
     // the field's EE address, for a callee that takes one
-    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_base() + off_; }
+    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, sizeof(T)); }
 
 private:
     uint32_t off_;
@@ -1487,8 +1514,11 @@ public:
     HeroVec4(const HeroVec4&) = delete;
     HeroVec4(HeroVec4&&) = delete;
     HeroScalar<float> x, y, z, w;
-    [[gnu::always_inline]] Vec4& ref() const { return V(hero_detail::ee_base() + off_); }
-    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_base() + off_; }
+    [[gnu::always_inline]] Vec4& ref() const {
+        if (__builtin_expect(g_hero_native, false)) return *reinterpret_cast<Vec4*>(hero_state_at(off_, sizeof(Vec4)));
+        return V(hero_detail::ee_base() + off_);
+    }
+    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, 16); }
 
 private:
     uint32_t off_;
@@ -1501,8 +1531,11 @@ public:
     HeroMat4(const HeroMat4&) = delete;
     HeroMat4(HeroMat4&&) = delete;
     HeroVec4 r0, r1, r2, r3;
-    [[gnu::always_inline]] Mat4& ref() const { return M(hero_detail::ee_base() + off_); }
-    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_base() + off_; }
+    [[gnu::always_inline]] Mat4& ref() const {
+        if (__builtin_expect(g_hero_native, false)) return *reinterpret_cast<Mat4*>(hero_state_at(off_, sizeof(Mat4)));
+        return M(hero_detail::ee_base() + off_);
+    }
+    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, 64); }
 
 private:
     uint32_t off_;
@@ -1516,7 +1549,7 @@ public:
     HeroArray(const HeroArray&) = delete;
     HeroArray(HeroArray&&) = delete;
     [[gnu::always_inline]] E operator[](uint32_t i) const { return E(off_ + i * kStride); }
-    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_base() + off_; }
+    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, 0); }
 
 private:
     uint32_t off_;
@@ -1561,7 +1594,7 @@ public:
     HeroScalar<int32_t> state;
     HeroScalar<int32_t> item;
     HeroScalar<float> float_4c;
-    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_base() + off_; }
+    [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, sizeof(HeroSlot)); }
 
 private:
     uint32_t off_;

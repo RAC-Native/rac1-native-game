@@ -1,4 +1,5 @@
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/hero_move_mode.h>
 
@@ -154,6 +155,7 @@ void update_mode1_clank() {
     const uint32_t cmd = hero_view().word_22c0;
     if (cmd != 0) {
         moby_sound_start(static_cast<int32_t>(cmd + 0x10u), 0, hero_view().moby);
+        hero_ee_read(P + 0x22c0, 2);  // (the raw read goes past the view: hero_state.h)
         hero_view().half_22fe = lhu(P + 0x22c0);
         hero_view().half_22fc = static_cast<uint32_t>(frame_scale_i(0x39));
     }

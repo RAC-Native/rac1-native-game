@@ -103,6 +103,17 @@ copies an item, the oracle's comparison) and read back where something writes th
 image, a loaded snapshot, a plugin's raw store, a save's read, the oracle's cases). The item table's run-time word (+0x20
 of each record, `item_table_word_20`) has a named accessor and stays in EE memory with the table.
 
+The hero block (`0x13f350..0x141660`) is read and written by the game through a typed view (`src/game/hero/hero.h`:
+`Hero`, `hero_view()`), by field name. With `RAC1_HERO_STATE=native` the fields the layout names live in a host object
+(`src/game/hero/hero_state.h`) and their EE bytes are its image, written by a flush where something reads EE memory (the
+RAM hash, the debug menu's snapshot, a plugin's callback, the oracle's comparison, the hand code's few raw reads) and read
+back where something writes them from outside (the main executable's image, a loaded snapshot, a plugin's raw store, the
+hand code's few raw writes, the oracle's cases). A field whose EE address the view hands out (`ee_addr()`) is lent: its
+image is made current and the view reads and writes it in EE memory until the game frame ends, when it is taken back.
+Kept in EE memory in both modes: the five moby pointers, the posed joints the posing writes (`+0xac0..+0xcff`), the words
+whose EE address the game keeps past a frame (a camera request's `health`, `race_boost`, `word_1630`, `word_2048`,
+`word_2078`, `word_22a0`; a particle's `water_z`) and the bytes no field names.
+
 The sets `tables` and `items` share the item table, and `tables`' save descriptors hold the save lists: given together,
 the earlier set's range keeps the shared bytes (the guard warns).
 

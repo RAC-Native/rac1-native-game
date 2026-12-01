@@ -1,5 +1,6 @@
 // Ported overlay code: the hero's per-frame update root (0x2070d0) and its direct helpers.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/enhance/level_mod_hero.h>
@@ -203,6 +204,7 @@ void hero_surface_update() {
     const uint32_t keep = hero_view().byte_12ed;
     const int32_t kind = hero_view().half_12e0;
     mem_clear128(P + 0x12e0, 0x10);
+    hero_ee_written(P + 0x12e0, 0x10);  // (the raw write goes past the view: hero_state.h)
     hero_view().byte_12ed = keep;
     hero_view().half_12e0 = 0xffff;
     hero_view().byte_20a9 = 0;
@@ -525,6 +527,7 @@ void hero_frame_update() {
 // orig: 0x00204c60
 void hero_init() {
     mem_fill32(P, 0, 0x2310);
+    hero_ee_written(P, 0x2310);  // (the raw clear goes past the view: hero_state.h)
     const uint32_t start = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffdc));
     for (uint32_t m = start; m < end; m += 0x100) {
         if (lh(m + 0xa6) != 0) continue;

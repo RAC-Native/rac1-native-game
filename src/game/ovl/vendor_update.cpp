@@ -2,6 +2,7 @@
 // entries, a wheel from 8), the purchase box (Cross on an entry: a weapon's Yes / No, an ammo's quantity) and the
 // purchase, the Vendor's head and the holograms, the weapon's demo after a purchase. See vendor_screens.h.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
@@ -189,7 +190,10 @@ void purchase_buy() {
     item_give(cursor_item(), 1);
     const int32_t weapon = cursor_item();
     sw(VS + BOUGHT, static_cast<uint32_t>(weapon));
-    if (weapon == ITEM_DRONE_DEVICE) sb(HERO_DRONES, 1);
+    if (weapon == ITEM_DRONE_DEVICE) {
+        sb(HERO_DRONES, 1);
+        hero_ee_written(HERO_DRONES, 1);  // (the raw write goes past the view: hero_state.h)
+    }
     sw(BOLTS, static_cast<uint32_t>(lw(BOLTS) - price));
     item_list_build(lw(VS + PDA) > 0 ? 1 : 0);
     if (lw(VS + AMMO_HUD) != -1) sub_002359f8(lwu(VS + AMMO_HUD), 0);

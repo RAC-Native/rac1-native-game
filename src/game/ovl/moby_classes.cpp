@@ -1,6 +1,7 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
 #include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
 #include <cmath>
 #include <game/collision/collision.h>
@@ -2569,6 +2570,7 @@ void wrench_update(uint32_t m) {
     std::memcpy(rec, &rv, 16);
     rec[4] = m;
     rec[5] = 0x10000;
+    hero_ee_read(P + 0xa7c, 2);  // (the raw read goes past the view: hero_state.h)
     rec[6] = 0x100u | ((lhu(P + 0xa7c) + 1u) << 16);
     rec[7] = f2u(1.0f);
     rec[8] = 1;
