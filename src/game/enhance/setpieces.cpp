@@ -1,6 +1,7 @@
 // See setpieces.h. Not a port: the open engine's stage 7 (rails, items for the visit, the set-piece kit), on the game's own rail
 // code (find_rail_v 0x20cd08, hero_rail_land_check 0x20cf58, grind_rail_update 0x217970) and camera (camera_update 0x1ed0a8:
 // the view the renderer reads, 0x166dc0 / 0x166dd0 / 0x166fd0).
+#include <game/hero/inventory.h>
 #include <game/enhance/setpieces.h>
 
 #include <game/enhance/sections.h>
@@ -29,7 +30,6 @@ namespace {
 
 constexpr uint32_t P = 0x0013f350;          // the player block
 constexpr uint32_t STATE = 0x001413d4;      // his state (P + 0x2084)
-constexpr uint32_t OWNED = 0x0013d4c0;      // the items owned, a byte each
 constexpr uint32_t CAM_POS = 0x00166dc0, CAM_ANGLES = 0x00166dd0, CAM_ROWS = 0x00166fd0;
 constexpr int kHazards = 64;
 constexpr float kPi = 3.14159265f;
@@ -169,14 +169,13 @@ float hero_distance(const Rail& r) {
 }
 
 void give(int id) {
-    const uint32_t a = OWNED + static_cast<uint32_t>(id);
-    if (lbu(a) != 0) return;
-    sb(a, 1);
+    if (inventory_view().owned[id] != 0) return;
+    inventory_view().owned[id] = 1;
     g_sp.given.push_back(id);
 }
 
 void take_back_all() {
-    for (int id : g_sp.given) sb(OWNED + static_cast<uint32_t>(id), 0);
+    for (int id : g_sp.given) inventory_view().owned[static_cast<uint32_t>(id)] = 0;
     if (!g_sp.given.empty()) std::printf("[setpiece] %zu items of the visit taken back\n", g_sp.given.size());
     g_sp.given.clear();
 }
@@ -341,14 +340,14 @@ void setpieces_section(int index) {
 // orig: (host) see setpieces.h
 void setpieces_save_begin() {
     if (g_sp.given.empty()) return;
-    for (int id : g_sp.given) sb(OWNED + static_cast<uint32_t>(id), 0);
+    for (int id : g_sp.given) inventory_view().owned[static_cast<uint32_t>(id)] = 0;
     g_sp.saving = true;
 }
 
 // orig: (host) see setpieces.h
 void setpieces_save_end() {
     if (!g_sp.saving) return;
-    for (int id : g_sp.given) sb(OWNED + static_cast<uint32_t>(id), 1);
+    for (int id : g_sp.given) inventory_view().owned[static_cast<uint32_t>(id)] = 1;
     g_sp.saving = false;
     if (trace()) std::printf("[setpiece] a save written without the %zu items of the visit\n", g_sp.given.size());
 }
@@ -537,7 +536,7 @@ int sp_rail_enable(int32_t rail, int on) {
 // orig: (host) see setpieces.h
 int sp_hero_rail_attach(int32_t rail, float distance, int32_t direction) {
     Rail* r = rail_of(rail);
-    if (r == nullptr || rail_entry(*r) == 0 || lbu(OWNED + 0x1d) == 0 || lwu(P + 0x2080) == 0 || g_host.hero_place == nullptr || !std::isfinite(distance)) return 0;
+    if (r == nullptr || rail_entry(*r) == 0 || inventory_view().owned[0x1d] == 0 || lwu(P + 0x2080) == 0 || g_host.hero_place == nullptr || !std::isfinite(distance)) return 0;
     if (!r->enabled) {
         r->enabled = true;
         rail_apply(*r);
@@ -568,15 +567,14 @@ int sp_rail_speed(int32_t rail, float scale) {
 // orig: (host) see setpieces.h
 int sp_item_visit(int32_t item, int on) {
     if (item < 1 || item >= 0x25 || !g_sp.mod_level) return 0;
-    const uint32_t a = OWNED + static_cast<uint32_t>(item);
     const auto it = std::find(g_sp.given.begin(), g_sp.given.end(), item);
     if (on != 0) {
-        if (lbu(a) != 0) return it != g_sp.given.end() ? 1 : 0;
+        if (inventory_view().owned[item] != 0) return it != g_sp.given.end() ? 1 : 0;
         give(item);
         return 1;
     }
     if (it == g_sp.given.end()) return 0;
-    sb(a, 0);
+    inventory_view().owned[item] = 0;
     g_sp.given.erase(it);
     return 1;
 }

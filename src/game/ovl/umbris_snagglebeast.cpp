@@ -4,6 +4,7 @@
 // fix 33 (the walk flags tested with `& 4` and `& 2` in place of `== 4` and `== 2`, at L7:0x315a94 and L7:0x313b70), which
 // the PAL 2.00 disc's own code runs whatever the fix's row says. Addresses are Umbris's (`orig: L7:`); Umbris-only data is
 // L7_ADDR, level data and collision hits go through Stage 5's facades, and the base ELF's addresses are bare.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -1485,22 +1486,21 @@ void umb_class1106_update_l7(uint32_t m) {
                         sb(m + 0x20, 1);
                     } else {
                         const uint32_t item_u = static_cast<uint32_t>(item);
-                        const uint32_t ammo_addr = 0x0013d428u + (item_u << 2);
                         if (lh(pv + 0x19e) == 0) {
                             const int32_t cap = lh(L7_ADDR(0x00179b40) + item_u * 0x4cu + 0x3c);
-                            const int16_t eighth = static_cast<int16_t>(lw(ammo_addr) / 8);
+                            const int16_t eighth = static_cast<int16_t>(inventory_view().ammo[item_u] / 8);
                             sh(pv + 0x19e, static_cast<uint16_t>(eighth < cap ? cap : eighth));
                             const float d0 = lwc1(pv + 0x1ac);
                             swc1(pv + 0x1ac, rand_range_f(fpu_add(d0, 20.0f), fpu_add(d0, 100.0f)));
                         }
                         int32_t drop = lh(pv + 0x19e);
-                        const int32_t have = lw(ammo_addr);
+                        const int32_t have = inventory_view().ammo[item_u];
                         if (have < drop) {
                             drop = have;
                             sh(pv + 0x19e, 0);
                             sw(pv + 0x164, lwu(pv + 0x164) + 1u);
                         }
-                        const int32_t excess = lw(ammo_addr) - (drop << 3);
+                        const int32_t excess = inventory_view().ammo[item_u] - (drop << 3);
                         if (excess > 0) drop += excess;
                         if (drop > 0) {
                             float land_z = 0.0f;
@@ -1551,7 +1551,7 @@ void umb_class1106_update_l7(uint32_t m) {
                                 const uint32_t pkpv = lwu(pk + 0x78);
                                 lq_sq(pkpv + 0x10, sp + 0x90);
                                 swc1(pkpv + 0x28, land_z);
-                                sw(ammo_addr, lwu(ammo_addr) - static_cast<uint32_t>(drop));
+                                inventory_view().ammo[item_u] = inventory_view().ammo[item_u].as<uint32_t>() - static_cast<uint32_t>(drop);
                                 sw(pv + 0x160, static_cast<uint32_t>(frame_scale_i(0)));
                             }
                         }

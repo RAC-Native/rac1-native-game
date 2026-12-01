@@ -3,6 +3,7 @@
 // kerwan_mobys.h, registered in kerwan_mobys.cpp. Addresses are Kerwan's (`orig: L3:`); data only Kerwan has is L3_ADDR,
 // the engine's words shared with Veldin are the level's own (OV), the base ELF's (the hero 0x13f350, the frame times, the
 // level rows of 0x14c050) are bare.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -172,7 +173,7 @@ void kerwan_class890_update_l3(uint32_t m) {
         ee_stack_free(0xb0);
     };
     if (st == 0) {  // (0x002da8e4)
-        if (lbu(0x0013d4cc) != 0) {
+        if (inventory_view().owned[0xc] != 0) {
             if (const uint32_t f = ferry_of(pv + 0xd4)) ferry_call(m, f, true);
             gone();
             return;
@@ -263,12 +264,12 @@ void kerwan_class909_update_l3(uint32_t m) {
         sb(m + 0x20, 1);
         talk_init(m, pv);
         band_set(m);
-        if (lbu(0x0013d4c2) != 0) sh(pv + 0x36, 0xffffu);
+        if (inventory_view().owned[0x2] != 0) sh(pv + 0x36, 0xffffu);
     } else if (st == 1) {  // (0x002db69c)
         bool talks = true;
-        if (lbu(0x0013d4c2) != 0) {
+        if (inventory_view().owned[0x2] != 0) {
             give_prize();
-            if (lbu(0x0013d4c2) != 0 && lbu(level_row(lbu(m + 0xb0))) == 0xff) talks = false;
+            if (inventory_view().owned[0x2] != 0 && lbu(level_row(lbu(m + 0xb0))) == 0xff) talks = false;
         }
         if (talks && talk_update(m, pv) != 0) {
             if (lw(pv + 0x140) == 0) {

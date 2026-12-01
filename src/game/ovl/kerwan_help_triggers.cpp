@@ -5,6 +5,7 @@
 // event: the count, the first time in 10 s units, the levels seen on). Header kerwan_mobys.h, registered in
 // kerwan_mobys.cpp. Addresses are Kerwan's (`orig: L3:`); the engine's words shared with Veldin are the level's own (OV),
 // the base ELF's (the hero 0x13f350, the game's flags 0x13d3xx, the stats, the clock 0x15eea4) are bare.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kerwan_mobys.h>
 #include <game/ovl/ovl.h>
@@ -103,7 +104,7 @@ void kerwan_class1342_update_l3(uint32_t m) {
         if (vec2_distance(V(o + 0x10), V(HERO_POS)) < 8.0f) ++near;
     }
     bool hint = false;
-    if (in_box(pv + 0x3c) && near == 0 && standing() && lw(P + 0x2084) != 0x1e && lbu(0x0013d4cf) != 0 &&
+    if (in_box(pv + 0x3c) && near == 0 && standing() && lw(P + 0x2084) != 0x1e && inventory_view().owned[0xf] != 0 &&
         !(static_cast<int32_t>(sub_00233e98(0xf)) < 21) && help_free() && lhu(help_rec(0x4a)) == 0 && lhu(event_rec(0x13)) == 0) {
         sub_00203908(0x4e20, 0x4a);
         hint = true;
@@ -114,7 +115,7 @@ void kerwan_class1342_update_l3(uint32_t m) {
         lhu(help_rec(0x40)) != 0 && lhu(help_rec(0x41)) == 0)
         sub_00203908(0x3ed, 0x41);
     box_help(pv + 0x40, 0xbc0, 0x54, never_shown);
-    if (lw(OV(0x0015f5c4)) == 0 && lbu(0x0013d4f4) != 0 && help_free() && lhu(help_rec(0x19)) == 0) sub_00203908(0xbbd, 0x19);
+    if (lw(OV(0x0015f5c4)) == 0 && inventory_view().given[0xc] != 0 && help_free() && lhu(help_rec(0x19)) == 0) sub_00203908(0xbbd, 0x19);
     if (in_box(pv + 0x34) && lhu(event_rec(0xf)) == 0 && standing()) event_note(event_rec(0xf), false);
     // the hero's hits (his word +0x988) until event 0xf: help 0x1a from the third
     if (lw(P + 0x988) != 0 && lhu(event_rec(0xf)) == 0) {
@@ -131,7 +132,7 @@ void kerwan_class1342_update_l3(uint32_t m) {
         int32_t owned = 0;
         for (uint32_t i = 0; i < 37; ++i) {
             if (lw(OV(0x00179ac8) + i * 0x4c) != 0 || i == 8 || i == 0x18) continue;
-            if (lbu(0x0013d4c0 + i) != 0) ++owned;
+            if (inventory_view().owned[i] != 0) ++owned;
         }
         if (!(owned < 2)) sub_00203908(0x4e25, 0x4f);
     }

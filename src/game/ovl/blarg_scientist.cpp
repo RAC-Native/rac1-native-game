@@ -3,6 +3,7 @@
 // are down; the sale ends in a short scene: the camera moves along the room while his voice plays, the screen fades,
 // and he is gone once Ratchet is back). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's
 // (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/blarg_mobys.h>
@@ -86,7 +87,7 @@ void blg_class1105_update_l6(uint32_t m) {
     auto fade_to = [&](float target) { approach_f(L6_ADDR(0x0015f3fc), target, fpu_mul(dt(), 4.0f)); };
     switch (lbu(m + 0x20)) {  // (the table 0x2018a0: one case a state, 0 .. 5)
     case 0:
-        if (lbu(0x0013d505) != 0) {
+        if (inventory_view().given[0x1d] != 0) {
             moby_retire(m);
             ee_stack_free(0xe0);
             return;

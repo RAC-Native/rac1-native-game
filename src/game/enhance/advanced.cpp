@@ -10,6 +10,7 @@
 // The block ADV (EE RAM 0xf0000..0xf2000) is in the PS2 kernel's first megabyte: the port's
 // kernel is the host's, so nothing of the game or the runtime lives there. Its second half (0xf1000..) is the Bug Fixes
 // page's (bug_fixes.cpp).
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <host/level_slots.h>
@@ -1323,9 +1324,8 @@ void item_cycle(int32_t dir) {
         else sw(HERO + 0x20b8, item);
         const uint32_t row = item * 0x18 + OV(0x001c40b0);
         if (lhu(row + 8) != 0) {
-            const uint32_t a = item * 4 + 0x0013d428;
             const int32_t max = static_cast<int32_t>(lhu(row + 0xe));
-            if (max < lw(a)) sw(a, static_cast<uint32_t>(max));
+            if (max < inventory_view().ammo[item]) inventory_view().ammo[item] = static_cast<uint32_t>(max);
         }
         return;
     }

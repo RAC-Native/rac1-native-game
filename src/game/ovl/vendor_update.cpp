@@ -1,6 +1,7 @@
 // The Vendor's screens' update (game mode 5): the opening and the closing, the item list's cursor (a strip up to 7
 // entries, a wheel from 8), the purchase box (Cross on an entry: a weapon's Yes / No, an ammo's quantity) and the
 // purchase, the Vendor's head and the holograms, the weapon's demo after a purchase. See vendor_screens.h.
+#include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
 #include <game/enhance/vendor_buy_all.h>
@@ -32,9 +33,9 @@ uint32_t item_rec(int32_t item) { return ITEMS + static_cast<uint32_t>(item) * 0
 // orig: (helper) a round's price of the item: the PDA's or the Vendor's
 int32_t round_price(int32_t item) { return lhu(item_rec(item) + (lw(VS + PDA) != 0 ? 0xau : 0x8u)); }
 // orig: (helper) a weapon's price: the second with 0x13d4e3 set
-int32_t weapon_price(int32_t item) { return lw(item_rec(item) + (lbu(SECOND_PRICES) != 0 ? 4u : 0u)); }
+int32_t weapon_price(int32_t item) { return lw(item_rec(item) + (inventory_view().owned[0x23] != 0 ? 4u : 0u)); }
 // orig: (helper) the item's ammo is short of its most
-bool ammo_short(int32_t item) { return lw(AMMO + static_cast<uint32_t>(item) * 4) < static_cast<int32_t>(lhu(item_rec(item) + 0xe)); }
+bool ammo_short(int32_t item) { return inventory_view().ammo[static_cast<uint32_t>(item)] < static_cast<int32_t>(lhu(item_rec(item) + 0xe)); }
 // orig: (helper) the entry at the cursor
 uint32_t cursor_entry() { return entry(lw(VS + CURSOR)); }
 int32_t cursor_item() { return lw(cursor_entry() + E_ITEM); }
@@ -46,7 +47,7 @@ bool pressed(uint32_t b) { return (lwu(PAD_NOW) & b) != 0 && (pad_before() & b) 
 // orig: (helper) the HUD's ammo counter of the item (slot 0x30, key 60000 + the item: its ammo, its most)
 int32_t ammo_counter_request(int32_t item) {
     return camera_request(0x30, static_cast<uint32_t>(item + 60000), OVF(0x0023a760), OVF(0x00235ea0), OVF(0x0023a7a8),
-                          AMMO + static_cast<uint32_t>(item) * 4, lhu(item_rec(item) + 0xe));
+                          inventory_view().ammo[item].ee_addr(), lhu(item_rec(item) + 0xe));
 }
 
 // orig: (helper) the cursor moved (0x29c648's four moves, after the cursor is stored): the sign shows the item's name, the
@@ -130,7 +131,7 @@ void purchase_quantity() {
         const int32_t price = round_price(cursor_item());
         int32_t most = ee_div(lw(BOLTS), price);
         const int32_t item = cursor_item();
-        const int32_t room = static_cast<int32_t>(lhu(item_rec(item) + 0xe)) - lw(AMMO + static_cast<uint32_t>(item) * 4);
+        const int32_t room = static_cast<int32_t>(lhu(item_rec(item) + 0xe)) - inventory_view().ammo[static_cast<uint32_t>(item)];
         if (room < most) most = room;
         const int32_t q = lw(QUANTITY);
         if (q < most) {
@@ -163,14 +164,13 @@ void purchase_buy() {
             return;
         }
         const int32_t item = cursor_item();
-        const uint32_t have = AMMO + static_cast<uint32_t>(item) * 4;
         const int32_t most = lhu(item_rec(item) + 0xe);
-        if (most < lw(have)) sw(have, static_cast<uint32_t>(most));
+        if (most < inventory_view().ammo[item]) inventory_view().ammo[item] = static_cast<uint32_t>(most);
         const int32_t asked = lw(QUANTITY);
         const int32_t got = asked - ammo_add(lwu(cursor_entry() + E_ITEM), asked);
         const int32_t paid = round_price(cursor_item()) * got;
-        const uint32_t bought = AMMO_BOUGHT + static_cast<uint32_t>(cursor_item()) * 4;
-        sw(bought, static_cast<uint32_t>(lw(bought) + got));
+        const int32_t bought_item = cursor_item();
+        inventory_view().ammo_bought[bought_item] = static_cast<uint32_t>(inventory_view().ammo_bought[bought_item] + got);
         vendor_remark(3);
         sw(BOLTS, static_cast<uint32_t>(lw(BOLTS) - paid));
         item_list_build(lw(VS + PDA) > 0 ? 1 : 0);

@@ -1,4 +1,5 @@
 // Ported overlay code: the per-frame update of the hero's current state (0x217970).
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/hero/hero.h>
@@ -156,7 +157,7 @@ void idle_update() {
     sub_00212088(0.0f, speed);
     vec_clear(hero_view().move_vel.ref());
     sub_00216710(speed);
-    if (hero_view().byte_12e7 != 0 && lbu(0x0013d4dc) != 0) {
+    if (hero_view().byte_12e7 != 0 && inventory_view().owned[0x1c] != 0) {
         if (0.2f < hero_view().float_2dc) {
             sub_002334d0(hero_view().move_vel.ee_addr(), hero_view().vec_110.ee_addr(), fs70() * 24.0f);
         } else {

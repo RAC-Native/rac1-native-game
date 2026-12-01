@@ -18,6 +18,7 @@
 //   +0x40 the box of the hint 0x7dd (slot 0x48)          +0x48 the box of the hint 0x4e20 (slot 0x4a)
 //   +0x50 the box of the swimming hint 0x3f0 (slot 0x44) +0x54 a moby index to wake (-1 once woken), +0x58 a switch column
 //   +0x60 the falls counted in the boxes +0x34 / +0x38   +0x68 the frames swum in the box +0x50
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
 #include <game/ovl/ee_regs.h>
@@ -35,7 +36,6 @@ constexpr uint32_t P = 0x0013f350;       // the hero's block (+0x80 his position
 constexpr uint32_t HERO = 0x0013f3d0;    // his position
 constexpr uint32_t STATS = 0x00141848;   // the statistics records (8 bytes each, as the game record's)
 constexpr uint32_t RECORD = 0x00141968;  // the game record (slot n at + n * 8)
-constexpr uint32_t OWNED = 0x0013d4c0;   // the items owned (a byte each)
 
 bool hero_in(uint32_t pv, uint32_t off) { return point_in_box(HERO, lw(pv + off)) != 0; }
 
@@ -91,7 +91,7 @@ void ril_class1347_update_l5(uint32_t m) {
 
     // ---- the box +0x24, the hero on no moby: without the Hoverboard (item 0x16) its hint 0x138a every 18 seconds (slot
     // 0x23); with it the hint 0x138b (slot 0x24: the first visit only counted), barred for good once he rides it (0x13)
-    if (lbu(OWNED + 0x16) == 0) {
+    if (inventory_view().owned[0x16] == 0) {
         if (hero_in(pv, 0x24) && lw(P + 0x2fc) == 0) {
             if (hint_due(RECORD + 0x11a)) {
                 sub_00203908(0x138a, 0x23);
@@ -143,8 +143,8 @@ void ril_class1347_update_l5(uint32_t m) {
 
     // ---- the box +0x48 with item 0xf owned and 20 or more of 0x13d464: the hint 0x4e20 (until the statistic +0x90 or the
     // slot 0x4a is counted)
-    if (lhu(STATS + 0x90) == 0 && lhu(RECORD + 0x250) == 0 && lbu(OWNED + 0xf) != 0 && hero_in(pv, 0x48) &&
-        !(lw(0x0013d464) < 20)) {
+    if (lhu(STATS + 0x90) == 0 && lhu(RECORD + 0x250) == 0 && inventory_view().owned[0xf] != 0 && hero_in(pv, 0x48) &&
+        !(inventory_view().ammo[15] < 20)) {
         sub_00203908(0x4e20, 0x4a);
     }
 

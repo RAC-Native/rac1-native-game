@@ -1,4 +1,5 @@
 // Ported overlay code: the hero's per-frame update root (0x2070d0) and its direct helpers.
+#include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/enhance/level_mod_hero.h>
 #include <game/enhance/session_runtime.h>
@@ -125,7 +126,7 @@ void hero_timers_update() {
         swc1(P + 0x228c, 3.0f);
     } else {
         sub_00233660(P + 0xd0, 0.0f, 0.0f, u2f(0x3f333333u));
-        if (lbu(0x0013d4e2) != 0) {
+        if (inventory_view().owned[0x22] != 0) {
             swc1(P + 0x2288, 12.0f);
             swc1(P + 0x228c, 4.5f);
         } else {
@@ -404,7 +405,7 @@ void hero_equipment_spawn() {
             sw(P + 0x1104, 2);
         }
     }
-    if (lwu(P + 0x11d0) == 0 && lbu(0x0013d4e1) != 0) {
+    if (lwu(P + 0x11d0) == 0 && inventory_view().owned[0x21] != 0) {
         const uint32_t m = moby_spawn(lwu(OV(0x0017a49c)));
         sw(P + 0x11f8, 0x21);
         if (m != 0) {
@@ -413,7 +414,7 @@ void hero_equipment_spawn() {
             sw(P + 0x11f4, 2);
         }
     }
-    if (lwu(P + 0x11d4) == 0 && lbu(0x0013d4e2) != 0) {
+    if (lwu(P + 0x11d4) == 0 && inventory_view().owned[0x22] != 0) {
         const uint32_t m = moby_spawn(lwu(OV(0x0017a4e8)));
         sw(P + 0x11f8, 0x22);
         if (m != 0) {
@@ -422,7 +423,7 @@ void hero_equipment_spawn() {
             sw(P + 0x11d4, m);
         }
     }
-    if (lwu(P + 0x1220) != 0 || lbu(0x0013d4e3) == 0) return;
+    if (lwu(P + 0x1220) != 0 || inventory_view().owned[0x23] == 0) return;
     const uint32_t m = moby_spawn(lwu(OV(0x0017a534)));
     sw(P + 0x1248, 0x23);
     if (m == 0) return;

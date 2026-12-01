@@ -1,4 +1,5 @@
 // Ported overlay code 0x00230000..0x0023ffff.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/hero_modes.h>
 #include <game/ovl/hero_l1.h>
@@ -88,7 +89,7 @@ void sub_00233288(int32_t a, int32_t b, int32_t c, int32_t d, float e, float f) 
 uint32_t sub_00233e98(int32_t idx) {
     if (idx == -1) idx = lw(0x00140408);
     if (lhu(OV(0x001c40b0) + static_cast<uint32_t>(idx * 0x18) + 0xe) == 0) return 1;
-    return lwu(0x0013d428 + static_cast<uint32_t>(idx) * 4u);
+    return inventory_view().ammo[static_cast<uint32_t>(idx)].as<uint32_t>();
 }
 
 // orig: 0x00233f38 — 0x65/0x66 → 1, 0x67 → 2, anything else → 0.
@@ -189,12 +190,10 @@ float sub_00233d30(uint32_t v) { return sub_00233d30_v(V(v)); }
 int32_t sub_00233db8(int32_t idx, int32_t amount) {
     if (idx == -1) idx = lw(0x00140408);
     if (lhu(OV(0x001c40b0) + static_cast<uint32_t>(idx * 0x18) + 0xe) == 0) return 1;
-    const uint32_t p = 0x0013d428 + static_cast<uint32_t>(idx) * 4u;
-    const int32_t cur = lw(p);
+    const int32_t cur = inventory_view().ammo[idx];
     if (cur < amount) return 0;
-    sw(p, static_cast<uint32_t>(cur - amount));
-    const uint32_t q = 0x0013dea0 + static_cast<uint32_t>(idx) * 4u;
-    sw(q, static_cast<uint32_t>(lw(q) + amount));
+    inventory_view().ammo[idx] = static_cast<uint32_t>(cur - amount);
+    inventory_view().ammo_spent[idx] = static_cast<uint32_t>(inventory_view().ammo_spent[idx] + amount);
     return 1;
 }
 
@@ -268,7 +267,7 @@ int32_t sub_00233440() {
     int32_t r = lh(g::PLAYER + 0x308);
     if (s == 0x3f || s == 0x71 || s == 0x70) return 1;
     if (lbu(g::PLAYER + 0x12e7) == 0) return r;
-    if (lbu(0x0013d4dc) == 0) return r;
+    if (inventory_view().owned[0x1c] == 0) return r;
     if (s != 0) return r;
     if (lh(g::PLAYER + 0x30e) < frame_scale_i(4)) r = 1;
     return r;

@@ -1,5 +1,6 @@
 // See mod_code.h and sdk/rac1_mod.h. Not a port: the host's plugin loader and the services of its C interface, written on
 // top of the game's own functions.
+#include <game/hero/inventory.h>
 #include <host/mod_code.h>
 
 #include <host/level_slots.h>
@@ -56,6 +57,7 @@
 #include "../../../sdk/rac1_mod.h"
 #include <game/sound/sound_slots.h>
 #include <game/sound/sound_state.h>
+#include <game/hero/inventory_state.h>
 
 // (stage 7) ABI 7's room filled with its 16 services: the services after it where they were (ABI 8's path_find first)
 static_assert(offsetof(rac1_api, path_find) == offsetof(rac1_api, rail_find) + 16 * sizeof(void (*)(void)), "ABI 7's room is 16 entries");
@@ -222,6 +224,7 @@ void with(Plugin& p, F&& f) {
     Plugin* prev = g_cur;
     g_cur = &p;
     sound_state_flush();  // (a plugin may read the sound block through api->ram: its EE image made current first, sound_state.h)
+    inventory_state_flush();  // (and the inventory: inventory_state.h)
     f();
     g_cur = prev;
 }
@@ -246,25 +249,30 @@ int api_mod_path(const char* name, char* out, size_t cap) {
 }
 
 uint32_t api_ov(uint32_t a) { return ovl_xlate_data(a); }
-// (a write into the sound block also reaches its host copy: SoundEeWrite, sound_state.h)
+// (a write into the sound block or the inventory also reaches its host copy: SoundEeWrite, sound_state.h; InventoryEeWrite,
+// inventory_state.h)
 void api_sw(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 4)) return say("a write", a);
     const SoundEeWrite w(a, 4);
+    const InventoryEeWrite iw(a, 4);
     sw(a, v);
 }
 void api_sh(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 2)) return say("a write", a);
     const SoundEeWrite w(a, 2);
+    const InventoryEeWrite iw(a, 2);
     sh(a, v);
 }
 void api_sb(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 1)) return say("a write", a);
     const SoundEeWrite w(a, 1);
+    const InventoryEeWrite iw(a, 1);
     sb(a, v);
 }
 void api_swf(uint32_t a, float v) {
     if (!addr_ok(a, 4)) return say("a write", a);
     const SoundEeWrite w(a, 4);
+    const InventoryEeWrite iw(a, 4);
     swc1(a, v);
 }
 
@@ -1365,12 +1373,12 @@ int api_base_hunt(uint32_t m, int on) {
 // pickups 0x2a5bd8 and the quick select stop at), the item asked in hand P+0x20b8 (what the quick select writes when Triangle
 // is let go, 0x237ba0; the hero's slot update 0x20fea0 then switches, its animation and its sound as for the quick select;
 // the Drone Device 0x18 by P+0x1ff5), the item in hand P+0x10b8, the quick select's ring 0x141ea0[8].
-constexpr uint32_t W_P = 0x0013f350u, W_OWNED = 0x0013d4c0u, W_AMMO = 0x0013d428u, W_RING = 0x00141ea0u, W_WRENCH = 8;
+constexpr uint32_t W_P = 0x0013f350u, W_WRENCH = 8;
 constexpr OvConst<0x001c40b0u> W_ROWS{};
 // the pause menu's Weapons page's items (the weapons: 0x09 Suck Cannon .. 0x19 Decoy Glove, not the Swingshot 0x0c nor the
 // Hydrodisplacer 0x16)
 bool weapon_item(uint32_t i) { return i >= 0x09 && i <= 0x19 && i != 0x0c && i != 0x16; }
-bool item_owned(uint32_t i) { return i < 0x25 && lbu(W_OWNED + i) != 0; }
+bool item_owned(uint32_t i) { return i < 0x25 && inventory_view().owned[i] != 0; }
 uint8_t g_allow[0x25];  // weapon_allow's (g_mod_weapons_limited: only these)
 uint32_t g_w_last = W_WRENCH;  // the last item in hand that was allowed
 uint32_t g_w_wait = 0;          // frames a weapon not allowed has stayed in hand while a switch to an allowed one was pending
@@ -1406,9 +1414,8 @@ void weapon_request(uint32_t item) {
     else sw(W_P + 0x20b8, item);
     const uint32_t row = item * 0x18 + W_ROWS;
     if (lhu(row + 8) != 0) {
-        const uint32_t a = W_AMMO + item * 4;
         const int32_t mx = static_cast<int32_t>(lhu(row + 0xe));
-        if (mx < lw(a)) sw(a, static_cast<uint32_t>(mx));
+        if (mx < inventory_view().ammo[item]) inventory_view().ammo[item] = static_cast<uint32_t>(mx);
     }
 }
 
@@ -1419,6 +1426,7 @@ int api_weapon_equip(int32_t item) {
     if (lwu(W_P + 0x10b8) == i) return 1;  // (in hand already)
     if (!hero_can_switch()) return 0;
     weapon_request(i);
+    inventory_state_flush();  // (the calling plugin may read the ammo through api->ram next, inventory_state.h)
     return 1;
 }
 
@@ -1436,7 +1444,8 @@ int api_ammo_fill(int32_t item) {
     if (item < 0 || item >= 0x25 || !item_owned(static_cast<uint32_t>(item))) return 0;
     const uint32_t row = static_cast<uint32_t>(item) * 0x18 + W_ROWS;
     if (lhu(row + 8) == 0) return 0;
-    sw(W_AMMO + static_cast<uint32_t>(item) * 4, lhu(row + 0xe));
+    inventory_view().ammo[static_cast<uint32_t>(item)] = lhu(row + 0xe);
+    inventory_state_flush();  // (the calling plugin may read the ammo through api->ram next, inventory_state.h)
     return 1;
 }
 

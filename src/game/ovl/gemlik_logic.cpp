@@ -14,6 +14,7 @@
 // +0x19 and +0x1a / +0x1b the ones it takes itself (-1: none), for each list; +0x1c the list it waits on (0 set up, 1
 // the second list, 2 the first), +0x1d the one it starts on (0: the first). When the watched moby's state is in the
 // list waited on, the states are given and it waits on the other list.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/arrival.h>
@@ -59,7 +60,7 @@ void gml_class558_update_l13(uint32_t m) {
                 const uint32_t o = moby_at(idx);
                 present = o != 0 && lh(o + 0xa6) == 0xaa && alive(o);
             }
-            if (present || (lbu(0x0013d4cb) == 0 && lbu(0x0013d4cd) == 0)) {
+            if (present || (inventory_view().owned[0xb] == 0 && inventory_view().owned[0xd] == 0)) {
                 if (point_in_box(hero_pos, lw(pv)) != 0 && lw(0x00141ce4) >= 0) sub_00203908(TXT(0x32c8), 0x6f);
             } else {
                 const uint32_t stats = 0x00141968;

@@ -1,6 +1,7 @@
 // Ported overlay code: the 3D item panels of the Weapons / Gadgets pages (see pause_menu_pages.h
 //): the focused item's model (and its ammo's) spawned as menu
 // mobys turning in front of the menu camera, the ammo count text; the hero panel's draw.
+#include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
@@ -125,7 +126,7 @@ int32_t menu_model_update(uint32_t w) {
     const uint32_t m = menu_moby_spawn(cls);
     const int32_t set = (item ^ 2) == 0 ? 6 : 1;
     if (m != 0) {
-        if (held && lbu(0x0013e520 + static_cast<uint32_t>(item)) != 0) sub_00207330(m, lwu(w + 0x14));
+        if (held && inventory_view().gold[static_cast<uint32_t>(item)] != 0) sub_00207330(m, lwu(w + 0x14));
         sw(w + 0x44, m);
         sh(m + 0x34, 0);
         const uint32_t t = PLACE + static_cast<uint32_t>(item) * 0x20;
@@ -189,7 +190,7 @@ void menu_item_moby_update(uint32_t m) {
 // An item panel's draw: its mobys (the moby pass, 0x24ff08); nothing (0) for an item not owned.
 // orig: 0x0027c250
 int32_t menu_model_draw(uint32_t w) {
-    if (lbu(static_cast<uint32_t>(focused_item()) + 0x0013d4c0) == 0) return 0;
+    if (inventory_view().owned[static_cast<uint32_t>(focused_item())] == 0) return 0;
     if (lwu(w + 0x44) != 0) moby_draw_vu(lwu(w + 0x44));
     if (lwu(w + 0x48) != 0) moby_draw_vu(lwu(w + 0x48));
     return 8;
@@ -244,7 +245,7 @@ void menu_ammo_moby_update(uint32_t m) { swc1(m + 0x48, angle_add(lwc1(m + 0x48)
 // item not owned.
 // orig: 0x0027bd58
 int32_t menu_ammo_draw(uint32_t w) {
-    if (lbu(static_cast<uint32_t>(focused_item()) + 0x0013d4c0) == 0) return 0;
+    if (inventory_view().owned[static_cast<uint32_t>(focused_item())] == 0) return 0;
     if (lwu(w + 0x44) != 0) {
         moby_draw_vu(lwu(w + 0x44));
         if (lwu(w + 0x48) == 0) return 8;
@@ -267,9 +268,9 @@ int32_t menu_ammo_draw(uint32_t w) {
 // orig: 0x0027cda0
 int32_t menu_ammo_count_draw(uint32_t w) {
     const int32_t item = focused_item();
-    if (lbu(static_cast<uint32_t>(item) + 0x0013d4c0) == 0) return 0;
+    if (inventory_view().owned[static_cast<uint32_t>(item)] == 0) return 0;
     const uint32_t e = OV(0x001c40b0) + static_cast<uint32_t>(item * 0x18);
-    const int32_t n = lw(0x0013d428 + static_cast<uint32_t>(item) * 4);
+    const int32_t n = inventory_view().ammo[static_cast<uint32_t>(item)];
     const int32_t max = lhu(e + 0xe);
     sub_002a0ba8(0x42, 0x44);
     sub_002a0ba8(0x47, 0xb);

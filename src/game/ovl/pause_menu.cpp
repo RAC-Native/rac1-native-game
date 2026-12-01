@@ -3,6 +3,7 @@
 // pages and widgets are game data (0x1b2588. in the overlay); see pause_menu.h Callees not ported are TODO_PORT (the other
 // pages' functions,
 // the frame capture, the planet map / ship screens).
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
@@ -484,8 +485,8 @@ void cheat_code_input() {
     }
     if (code == -1) return;
     if (code < 0x25) {
-        sb(0x0013d4e8 + static_cast<uint32_t>(code), 1);
-        sb(0x0013d4c0 + static_cast<uint32_t>(code), 1);
+        inventory_view().given[static_cast<uint32_t>(code)] = 1;
+        inventory_view().owned[static_cast<uint32_t>(code)] = 1;
     } else if (static_cast<uint32_t>(code - 0x25) < 0x12u) {
         level_mark_visited(code - 0x24);
     } else if (static_cast<uint32_t>(code - 0x37) < 6u) {

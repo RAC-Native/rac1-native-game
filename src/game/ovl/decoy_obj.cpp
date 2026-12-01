@@ -1,4 +1,5 @@
 // Ported overlay code: Decoy Glove decoy object (classes 0xcb / gold 0x76c, update 0x002c4380).
+#include <game/hero/inventory.h>
 #include <game/ovl/decoy_obj.h>
 
 #include <game/collision/collision.h>
@@ -17,7 +18,7 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t P = 0x0013f350u;
-constexpr uint32_t GOLD_DECOY = 0x0013e539u;
+constexpr uint32_t DECOY_ITEM = 0x19;  // the item id (its gold version: inventory_view().gold)
 }  // namespace
 
 // orig: 0x002c3440
@@ -252,7 +253,7 @@ void decoy_obj_2c40a0(uint32_t p0) {
 
 // orig: 0x002c4380
 void decoy_object_update(uint32_t m) {
-    uint32_t gold = lbu(GOLD_DECOY);
+    uint32_t gold = inventory_view().gold[DECOY_ITEM];
     const uint32_t dpv = lwu(m + 0x78);
     if (lh(m + 0xa6) == 0xcb) gold = 0;
     const float gold_f = int_to_float(static_cast<int32_t>(gold));

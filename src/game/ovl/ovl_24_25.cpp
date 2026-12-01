@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/sections.h>
 #include <game/enhance/session.h>
@@ -1773,7 +1774,7 @@ void item_class_load(uint32_t cls, int32_t buf) {
     }
     for (uint32_t item = 0; item < 0x25; ++item) {
         if (lwu(OV(0x00179ac0) + item * 0x4c + 0x10) != cls) continue;
-        if (lbu(0x0013e520 + item) == 0) return;
+        if (inventory_view().gold[item] == 0) return;
         const uint32_t c = lwu(slot);
         if (lbu(c + 6) == 0) return;
         const uint32_t sub = lwu(c) + lbu(c + 7) * 16u;

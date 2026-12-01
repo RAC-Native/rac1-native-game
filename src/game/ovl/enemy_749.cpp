@@ -1,4 +1,5 @@
 // The class-749 enemy of Veldin (update 0x2d4610) and the helpers its chain needs.
+#include <game/hero/inventory.h>
 #include <cmath>
 #include <game/collision/collision.h>
 #include <game/ovl/ovl_reloc.h>
@@ -541,13 +542,12 @@ void class_hook_retire(uint32_t m) { moby_retire(m); }
 // and the blast effect 0x1ea0b0.
 // orig: 0x002dbf28
 void explosion_burst(uint32_t m) {
-    constexpr uint32_t B = 0x0013e520;  // (+9: the blast flag)
     const uint32_t pos = m + 0x10;
     Vec4 up{}, rise{}, cam;
     rise.z = lwc1(0x0015ed6c) + lwc1(0x0015ed6c);
     up.z = 1.0f;
-    const float k = int_to_float(lbu(B + 9)) + 1.0f;
-    const int32_t div = lbu(B + 9) == 0 ? 2 : 1;
+    const float k = int_to_float(inventory_view().gold[0x9]) + 1.0f;
+    const int32_t div = inventory_view().gold[0x9] == 0 ? 2 : 1;
     vec3_scale(rise, rise, k);
     vec3_sub(cam, camera_view().position.ref(), V(pos));
     const float dist = vec3_length(cam);
@@ -568,13 +568,13 @@ void explosion_burst(uint32_t m) {
         fling(u2f(0x40600000u), u2f(0x40d00000u));
         const int32_t a = frame_scale_i(0x3c);
         const int32_t life = rand_range(a, frame_scale_i(0x78));
-        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 0, lbu(B + 9));
+        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 0, inventory_view().gold[0x9]);
     }
     for (int32_t i = 0; i < ee_div(4, div); ++i) {
         fling(u2f(0x40d00000u), 10.0f);
         const int32_t a = frame_scale_i(0x3c);
         const int32_t life = rand_range(a, frame_scale_i(0x5a));
-        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, lbu(B + 9));
+        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, inventory_view().gold[0x9]);
     }
     {
         Vec4 r{};
@@ -590,7 +590,7 @@ void explosion_burst(uint32_t m) {
         vec3_clamp_length_vu(v, v, lwc1(0x0015ed6c) * 10.0f);
         const int32_t a = frame_scale_i(0x3c);
         const int32_t life = rand_range(a, frame_scale_i(0x5a));
-        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, lbu(B + 9));
+        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, inventory_view().gold[0x9]);
     }
     int32_t bursts = 4;
     if (dist < 6.0f) bursts = float_to_int(dist) + 1;
@@ -602,8 +602,8 @@ void explosion_burst(uint32_t m) {
         const float slow = near * ft;
         speed = speed * ft - slow;
         // (the original copies the two 6-colour tables to the stack first)
-        const uint32_t c0 = color_swap_channels(lwu(OV(0x001ea100) + static_cast<uint32_t>(rand_mod(6)) * 4), lbu(B + 9));
-        const uint32_t c1 = color_swap_channels(lwu(OV(0x001ea118) + static_cast<uint32_t>(rand_mod(6)) * 4), lbu(B + 9));
+        const uint32_t c0 = color_swap_channels(lwu(OV(0x001ea100) + static_cast<uint32_t>(rand_mod(6)) * 4), inventory_view().gold[0x9]);
+        const uint32_t c1 = color_swap_channels(lwu(OV(0x001ea118) + static_cast<uint32_t>(rand_mod(6)) * 4), inventory_view().gold[0x9]);
         const float size = k * u2f(0x48c35000u);
         const int32_t a = frame_scale_i(0xf);
         const int32_t count = rand_range(a, frame_scale_i(0x14));
@@ -613,7 +613,7 @@ void explosion_burst(uint32_t m) {
     }
     auto smoke = [&](uint32_t r, uint32_t g, uint32_t b, uint32_t alpha, float scale, int32_t frames) {
         uint32_t x = r, y = g, z = b;
-        swap3_by_mask(x, y, z, lbu(B + 9));
+        swap3_by_mask(x, y, z, inventory_view().gold[0x9]);
         const float sc = k * scale;
         const int32_t life = frame_scale_i(frames);
         fx_4a8_spawn_v(m, V(pos), rise, static_cast<uint32_t>(life), x & 0xffu, y & 0xffu, z & 0xffu, alpha, sc);
@@ -630,7 +630,7 @@ void explosion_burst(uint32_t m) {
     else camera_view().shake.x = u2f(0x3d4cccd0u);
     camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
     effect_spawn(OV(0x001ea0b0), pos, 0, 0);  // (the original passes a stack copy of the 0x50-byte table)
-    if (lbu(B + 9) == 0) return;
+    if (inventory_view().gold[0x9] == 0) return;
     const int32_t n = mobys_in_sphere(pos, 3.0f, 0x10, m, 0);
     const Vec4 at = V(m + 0x10);
     moby_list_hit_coll(m, at, n, 0, 0x00830000u, 2, 1, 2.0f, 1.0f, 1.0f);
@@ -931,7 +931,7 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                         explode_and_reset(m, r, 1);
                         return 0;
                     }
-                    if (lbu(0x0013e529) != 0 && !(kind < 5)) {
+                    if (inventory_view().gold[0x9] != 0 && !(kind < 5)) {
                         if (lh(r + 0x9e) >= 0) moby_sound_start(lh(r + 0x9e), 0, m);
                         explode_and_reset(m, r, 1);
                     }

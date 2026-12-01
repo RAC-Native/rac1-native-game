@@ -33,6 +33,7 @@
 #include "dev_unlocks.h"
 #include "item_give_quiet.h"
 
+#include <game/hero/inventory.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_reloc.h>
 #include <runtime/kernel/ee_memory.h>
@@ -54,18 +55,13 @@ constexpr uint32_t HEALTH = P + 0x22a8;             // nanotech (health)
 constexpr uint32_t HEALTH_MAX = 0x0015eda0;
 constexpr uint32_t IN_HAND = P + 0x10b8;            // the item in hand
 constexpr uint32_t ITEM_REQUEST = P + 0x20b8;       // the item asked for in hand (what the quick select writes)
-constexpr uint32_t OWNED = 0x0013d4c0;              // items owned [0x25]
-constexpr uint32_t SEEN = 0x0013d4e8;               // items given once [0x25] (item_give sets both)
 constexpr uint32_t GOODIES = 0x0013d388;            // the goodies (and story flags past them)
-constexpr uint32_t GOLD_WEAPONS = 0x0013e520;       // gold weapons owned [0x25]
 constexpr uint32_t GOLD_BOLTS = 0x0014bec0;         // gold bolts found [20 levels][4]
-constexpr uint32_t QS_RING = 0x00141ea0;            // the quick select's ring [8] (0 empty)
 constexpr uint32_t QS_LEVEL = 0x0015edd0;           // the level gadgets' quick list [12] (item | 0x40, 0xff free)
 constexpr uint32_t WORN = 0x00141660;               // the item in each slot [4] (the item table's +8 kind)
 constexpr uint32_t WORN_REQUEST = 0x00141408;       // the slot's request [4] (0x26: none)
 constexpr OvConst<0x00179ac0u> ITEM_ROWS{};         // items (0x4c): +8 kind (the slot)
 constexpr int WRENCH = 8;
-constexpr uint32_t AMMO = 0x0013d428;               // items' ammo [0x25]
 constexpr OvConst<0x001c40b0u> AMMO_ROWS{};         // items' ammo rows (0x18): +8 takes ammo, +0xe the maximum
 constexpr uint32_t SKILL = 0x0013d408;              // skill points earned [30] (0x20 bytes counted)
 constexpr int SKILL_POINTS = 30;
@@ -113,17 +109,17 @@ int32_t r32(uint32_t a) { return ee_read<int32_t>(a); }
 void w32(uint32_t a, int32_t v) { ee_write<int32_t>(a, v); }
 
 // --- the items of 0x13d4c0 ---
-bool item_owned(int id) { return rb(OWNED + static_cast<uint32_t>(id)) != 0; }
+bool item_owned(int id) { return inventory_view().owned[id] != 0; }
 void item_give(int id) {
     if (!item_owned(id)) item_give_quiet(id, 0);  // the game's own give (its message only when the level has its text)
 }
 void item_take(int id) {
     if (!item_owned(id)) return;
     const uint32_t i = static_cast<uint32_t>(id);
-    wb(OWNED + i, 0);
-    wb(SEEN + i, 0);
+    inventory_view().owned[i] = 0;
+    inventory_view().given[i] = 0;
     for (uint32_t k = 0; k < 8; ++k)
-        if (r32(QS_RING + k * 4) == id) w32(QS_RING + k * 4, 0);
+        if (inventory_view().ring[k].as<int32_t>() == id) inventory_view().ring[k] = static_cast<uint32_t>(0);
     for (uint32_t k = 0; k < 12; ++k) {
         const uint8_t b = rb(QS_LEVEL + k);
         if (b != 0xff && (b & 0x3f) == id) wb(QS_LEVEL + k, 0xff);
@@ -163,11 +159,11 @@ int gold_bolts_found() {
 }
 int gold_weapons_owned() {
     int n = 0;
-    for (uint32_t i = 0; i < 0x25; ++i) n += rb(GOLD_WEAPONS + i) != 0 ? 1 : 0;
+    for (uint32_t i = 0; i < 0x25; ++i) n += inventory_view().gold[i] != 0 ? 1 : 0;
     return n < 10 ? n : 10;
 }
-bool gold_owned(int id) { return rb(GOLD_WEAPONS + static_cast<uint32_t>(id)) != 0; }
-void gold_set(int id, bool on) { wb(GOLD_WEAPONS + static_cast<uint32_t>(id), on ? 1 : 0); }
+bool gold_owned(int id) { return inventory_view().gold[id] != 0; }
+void gold_set(int id, bool on) { inventory_view().gold[id] = on ? 1 : 0; }
 
 // --- weapons and ammo ---
 void weapons_all(bool on) {
@@ -181,7 +177,7 @@ int ammo_max(int id) {
 // the ammo of every item owned filled to its maximum
 void ammo_fill(bool) {
     for (int id = 0; id < 0x25; ++id)
-        if (item_owned(id) && ammo_max(id) > 0) w32(AMMO + static_cast<uint32_t>(id) * 4, ammo_max(id));
+        if (item_owned(id) && ammo_max(id) > 0) inventory_view().ammo[id] = static_cast<uint32_t>(ammo_max(id));
 }
 
 // --- skill points ---
@@ -429,7 +425,7 @@ void section_weapons() {
             bool on = item_owned(e.id);
             char label[64];
             if (ammo_max(e.id) > 0 && on)
-                std::snprintf(label, sizeof label, "%s (%d / %d)##wp%d", e.name, r32(AMMO + static_cast<uint32_t>(e.id) * 4), ammo_max(e.id), e.id);
+                std::snprintf(label, sizeof label, "%s (%d / %d)##wp%d", e.name, inventory_view().ammo[e.id].as<int32_t>(), ammo_max(e.id), e.id);
             else
                 std::snprintf(label, sizeof label, "%s##wp%d", e.name, e.id);
             if (ImGui::Checkbox(label, &on)) on ? item_give(e.id) : item_take(e.id);

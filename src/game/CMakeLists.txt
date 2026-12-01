@@ -28,6 +28,7 @@ add_library(rac1_game STATIC
     collision/collision_scene.cpp
     collision/collision_state.cpp
     sound/sound_state.cpp
+    hero/inventory_state.cpp
     ovl/veldin_mobys.cpp
     ovl/ovl_20.cpp
     ovl/ovl_21.cpp

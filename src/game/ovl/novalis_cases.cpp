@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 2b: the gold weapon cases. Header novalis_mobys2.h. The port serves Novalis's and Gemlik
 // Base's copies (the `orig:` line lists them): the globals the engine shares with Veldin are the level's own (OV), the case
 // table each level's own (L<n>_ADDR), the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/level_change.h>
@@ -41,14 +42,13 @@ void gold_case_update_l1(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     const uint32_t table = case_weapon_table();
-    const uint32_t bought = 0x0013e520;  // (+ the weapon: a byte per weapon)
     switch (st) {
     case 0:
         if (lh(m + 0xa6) != 0x130) {
             sb(m + 0x20, 2);
             return;
         }
-        if (lbu(lwu(table + (lwu(pv + 0x40) << 2)) + bought) != 0) {
+        if (inventory_view().gold[lwu(table + (lwu(pv + 0x40) << 2))] != 0) {
             sb(m + 0x20, 3);
             return;
         }
@@ -59,7 +59,7 @@ void gold_case_update_l1(uint32_t m) {
         talk_update(m, pv);
         if (lh(pv + 4) != 2) return;
         const uint32_t weapon = lwu(table + (lwu(pv + 0x40) << 2));
-        sb(weapon + bought, 1);
+        inventory_view().gold[weapon] = 1;
         sb(m + 0x20, 4);
         const uint32_t w2 = lwu(table + (lwu(pv + 0x40) << 2));
         const int32_t price = static_cast<int32_t>(lhu(w2 * 0x18 + OV(0x001c40b0) + 0x14));
@@ -70,7 +70,7 @@ void gold_case_update_l1(uint32_t m) {
         return;
     }
     case 2:
-        if (lbu(lwu(table + (lwu(pv + 0x40) << 2)) + bought) != 0) moby_retire(m);
+        if (inventory_view().gold[lwu(table + (lwu(pv + 0x40) << 2))] != 0) moby_retire(m);
         return;
     case 4:
         if (lw(OV(0x0015f5c4)) != 0) return;

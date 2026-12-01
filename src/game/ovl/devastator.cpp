@@ -1,5 +1,6 @@
 // Ported overlay code: the Devastator (item 0x0b, hand class 0x9d), its smoke particle
 // spawner (0x002712b8), rocket spawner (0x002afc70), and muzzle/exhaust effects.
+#include <game/hero/inventory.h>
 #include <game/ovl/devastator.h>
 
 #include <game/collision/collision.h>
@@ -470,7 +471,7 @@ void devastator_update(uint32_t m) {
                     if (best_dist < dist3d) continue;
 
                     const float gold_cone =
-                        fpu_mul(int_to_float(static_cast<int32_t>(lbu(0x0013e52bu))), u2f(0x3f32b8c2u));
+                        fpu_mul(int_to_float(static_cast<int32_t>(inventory_view().gold[0xb])), u2f(0x3f32b8c2u));
                     const float pitch_adj = fpu_add(aim_pitch, fpu_mul(lwc1(HERO + 0x2e4), 0.5f));
                     Vec4 cone_pt{};
                     vec_from_spherical_v(cone_pt, dist3d, aim_yaw, pitch_adj);

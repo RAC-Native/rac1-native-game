@@ -1,4 +1,5 @@
 // Ported overlay code: Tesla Claw weapon moby update, target selection, beam simulation, and hit recording.
+#include <game/hero/inventory.h>
 #include <game/ovl/tesla.h>
 
 #include <game/collision/collision.h>
@@ -74,7 +75,7 @@ void tesla_2b9310(uint32_t p0) {
 // collide segments, apply shock hits, and spawn muzzle/impact spark particles.
 void tesla_2b94d0(uint32_t p0) {
     constexpr uint32_t P = g::PLAYER;
-    const uint32_t gold = lbu(0x0013e533u);
+    const uint32_t gold = inventory_view().gold[0x13];
     const float gold_f = static_cast<float>(static_cast<int32_t>(gold));
     const uint32_t pv = lwu(p0 + 0x78);
 
@@ -650,7 +651,7 @@ void tesla_update(uint32_t m) {
                     sh(pv + 0x2a, 0);
                 }
 
-                const float target_reach = fpu_add(fpu_mul(int_to_float(lbu(0x0013e533u)), 6.0f), 12.0f);
+                const float target_reach = fpu_add(fpu_mul(int_to_float(inventory_view().gold[0x13]), 6.0f), 12.0f);
                 const float cur_reach = lwc1(pv + 0x24);
                 const float reach_rate = fpu_mul(lwc1(0x0015ed60u), u2f(0x3d8f5c29u));
                 swc1(pv + 0x24, fpu_add(cur_reach, fpu_mul(fpu_sub(target_reach, cur_reach), reach_rate)));

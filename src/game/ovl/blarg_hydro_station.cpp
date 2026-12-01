@@ -2,6 +2,7 @@
 // console (Ratchet at the console raises or lowers the water and the lift rides with it between its two door sets; the
 // first use with the Hydrodisplacer plays the cutscene 3). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses
 // are level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -29,8 +30,8 @@ uint32_t table_moby(int32_t i) { return lwu(L6_ADDR(0x0015ffd8)) + (static_cast<
 // the door set whose index the pvar `word` holds
 uint32_t door_at(uint32_t word) { return table_moby(lw(word)); }
 
-bool hydrodisplacer_owned() { return lbu(0x0013d4c0 + 0x16) != 0; }
-bool item6_owned() { return lbu(0x0013d4c0 + 0x6) != 0; }  // (the hero's item 6)
+bool hydrodisplacer_owned() { return inventory_view().owned[0x16] != 0; }
+bool item6_owned() { return inventory_view().owned[0x6] != 0; }  // (the hero's item 6)
 
 // Ratchet put at the box `box`'s centre and rotation
 void hero_to_box(int32_t box) {

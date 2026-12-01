@@ -8,6 +8,7 @@
 // Class 902's pvars: its levels +0x0 (high) and +0x4 (low), whether it starts high +0x8, starts flooding +0xc, the
 // volume that sets the flood going +0x10, its tile +0x14 (-1: none), a timer +0x18. Its state +0x20, its group +0x21,
 // the group's commands +0xbc (4: down, 8: up), its water level its z +0x18.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_mobys.h>
 #include <game/ovl/novalis_mobys.h>
@@ -126,8 +127,8 @@ void umb_class902_update_l7(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
     if (lw(L7_ADDR(0x00161b38)) != 0) {
-        sb(0x0013d4c4, 0);
-        sb(0x0013d4ec, 0);
+        inventory_view().owned[0x4] = 0;
+        inventory_view().given[0x4] = 0;
     }
     switch (lbu(m + 0x20)) {
         case 0:  // L7:0x30c58c

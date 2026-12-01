@@ -8,6 +8,7 @@
 // (5 + upgrade bounces) and leaves a trail of 16 glows (type 0x48) behind its head glow, sparks
 // (type 0x1b) where it hits; 0x2cbcc0 ends it. The hand's pvars: +0 the fire timer, +4 the
 // lock-on timer, +0x10 the light slot, +0x14 the light's frames.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/lib/libc.h>
@@ -355,14 +356,14 @@ void blaster_bolt_update(uint32_t o) {
         } else {
             V(pos) = coll_hit_point();
             hit_sparks(pos, step, tmp - 0x10);  // (the original's +0x60 / +0x50)
-            if (lbu(0x0013e52f) == 0) {
+            if (inventory_view().gold[0xf] == 0) {
                 finish(0);
                 return;
             }
             sw(pv + 0x28, lwu(pv + 0x28) + 1u);
             const uint32_t kind = static_cast<uint32_t>(sub_001f35d8());
             if (kind < 0xe && lwu(OV(0x001e9da0) + kind * 4) == OVF(0x002cb978u)) sw(pv + 0x28, 1000);  // (the jump table's stop surfaces)
-            if (static_cast<int32_t>(lbu(0x0013e52f) + 5u) < lw(pv + 0x28)) {
+            if (static_cast<int32_t>(inventory_view().gold[0xf] + 5u) < lw(pv + 0x28)) {
                 finish(1);
                 return;
             }
@@ -445,7 +446,7 @@ uint32_t blaster_bolt_spawn(uint32_t from, uint32_t pos, uint32_t target, float 
     sw(pv + 0x14, 0);
     const int32_t life = frame_scale_i(0x23);
     sw(pv + 0x28, 0);
-    const uint32_t n = static_cast<uint32_t>(life) + lbu(0x0013e52f) * 10u;
+    const uint32_t n = static_cast<uint32_t>(life) + inventory_view().gold[0xf] * 10u;
     sh(pv + 0x26, n);
     sh(pv + 0x24, n);
     V(start) = V(from + 0x10);
@@ -454,14 +455,14 @@ uint32_t blaster_bolt_spawn(uint32_t from, uint32_t pos, uint32_t target, float 
         vec_from_spherical_v(V(step), lwc1(0x0015ed6c) * 40.0f, lwc1(o + 0x48), -lwc1(o + 0x44));
         V(o + 0x10) = coll_hit_point();
         hit_sparks(o + 0x10, step, f + 0x40);
-        if (lbu(0x0013e52f) == 0) {
+        if (inventory_view().gold[0xf] == 0) {
             blaster_bolt_end(o, 0);
             moby_retire(o);
             ee_stack_free(0x60);
             return 0;
         }
         sw(pv + 0x28, lwu(pv + 0x28) + 1u);
-        if (static_cast<int32_t>(lbu(0x0013e52f) + 5u) < lw(pv + 0x28)) {
+        if (static_cast<int32_t>(inventory_view().gold[0xf] + 5u) < lw(pv + 0x28)) {
             blaster_bolt_end(o, 1);
             moby_retire(o);
             ee_stack_free(0x60);
@@ -624,7 +625,7 @@ void blaster_update(uint32_t m) {
     // the shot
     bool fired_or_skipped = true;
     if (lbu(P + 0x20a8) != 0 && lw(P + 0x2084) != 0x72 && lw(OV(0x0015f5c4)) != 2 &&
-        frame_scale_i(5 - static_cast<int32_t>(lbu(0x0013e52f))) < lw(P + 0x1bc) && lw(pv) == 0) {
+        frame_scale_i(5 - static_cast<int32_t>(inventory_view().gold[0xf])) < lw(P + 0x1bc) && lw(pv) == 0) {
         fired_or_skipped = false;
         if (sub_00233db8(-1, 1) != 0 && lbu(P + 0x20ac) == 0) {
             sw(pv, static_cast<uint32_t>(frame_scale_i(6)));

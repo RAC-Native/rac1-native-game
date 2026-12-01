@@ -2,6 +2,7 @@
 // read from the disc
 // into the menu's buffer and swapped in as the text table), the scrolling text lists, the
 // skill / map pictures, the weapons / gadgets help lists.
+#include <game/hero/inventory.h>
 #include <game/enhance/corrected_texts.h>
 #include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
@@ -255,7 +256,7 @@ int32_t two_pictures_draw(uint32_t w) {
 // port: proved on each level by batch 411.
 // orig: 0x0027a6e0 L1:0x002904a0 L2:0x0027bbf8 L3:0x00269350 L4:0x0026da10 L5:0x002a49e8 L6:0x002894c0 L7:0x002a3100 L8:0x00284e30 L9:0x00299500 L10:0x0026d600 L11:0x0029fa68 L12:0x00293388 L13:0x00286860 L14:0x00282e70 L15:0x0026a388 L16:0x002759d8 L17:0x00274790 L18:0x0027c668
 int32_t items_help_focus_in(uint32_t w) {
-    sw(w + 0x34, lbu(0x0013d4c2) != 0 ? OV(0x001b47d0u) : OV(0x001b4808u));
+    sw(w + 0x34, inventory_view().owned[0x2] != 0 ? OV(0x001b47d0u) : OV(0x001b4808u));
     return 0;
 }
 
@@ -346,9 +347,9 @@ int32_t weapons_help_focus_in(uint32_t) {
     uint32_t cell = OV(0x001ba1e0), text = OV(0x001ba278);
     for (int32_t i = 0; i < 0xf; ++i) {
         const int32_t item = lh(OV(0x001b3226) + static_cast<uint32_t>(i) * 10);
-        if (lbu(static_cast<uint32_t>(item) + 0x0013d4c0) == 0) continue;
+        if (inventory_view().owned[static_cast<uint32_t>(item)] == 0) continue;
         const uint32_t e = ITEMS + static_cast<uint32_t>(item * 0x4c);
-        const uint32_t gold = lbu(static_cast<uint32_t>(item) + 0x0013e520);
+        const uint32_t gold = inventory_view().gold[static_cast<uint32_t>(item)];
         sh(cell + 6, static_cast<uint32_t>(item));
         sh(cell + 4, 0);
         sh(cell + 2, gold != 0 ? 4u : 0u);
@@ -377,7 +378,7 @@ int32_t gadgets_help_focus_in(uint32_t) {
         else if (i < 0xc) src = OV(0x001b2d2c);
         else src = OV(0x001b2d2e);
         const int32_t item = lh(src + static_cast<uint32_t>(i) * 10);
-        if (lbu(static_cast<uint32_t>(item) + 0x0013d4c0) == 0) continue;
+        if (inventory_view().owned[static_cast<uint32_t>(item)] == 0) continue;
         ++n;
         const uint32_t e = ITEMS + static_cast<uint32_t>(item * 0x4c);
         sh(cell, lhu(e + 0x38));

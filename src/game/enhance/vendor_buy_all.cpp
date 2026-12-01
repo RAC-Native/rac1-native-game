@@ -11,6 +11,7 @@
 //   the ammo 0x13d428[item], the ammo bought 0x13dd70[item], the bolts 0x15ed98;
 //   0x161e18 / 0x161e10: the screens busy (an opening, the quantity box): the list does not move; 0x161e30 the pad's
 //     buttons of the frame before (a press counts once: vendor::pad_before()); 0x161e38 the cursor moved (the hologram made again).
+#include <game/hero/inventory.h>
 #include <game/enhance/vendor_buy_all.h>
 
 #include <game/enhance/advanced.h>
@@ -35,7 +36,7 @@ constexpr OvConst<0x0015f5c4u> MODE{};
 constexpr OvConst<0x00161e18u> BUSY_OPEN{};
 constexpr OvConst<0x00161e10u> BUSY_QUANTITY{};
 constexpr OvConst<0x00161e38u> CURSOR_MOVED{};
-constexpr uint32_t AMMO = 0x0013d428, AMMO_BOUGHT = 0x0013dd70, BOLTS = 0x0015ed98;
+constexpr uint32_t BOLTS = 0x0015ed98;
 constexpr uint32_t PAD = 0x0013c940;
 constexpr uint32_t CROSS = 0x40;
 constexpr uint32_t MARK = 0x4c4c41u;  // the entry's +8 ("ALL"): any word but 0
@@ -104,7 +105,7 @@ bool ammo_entry(int32_t i, uint32_t& w) {
 // orig: (none) — enhancement: the rounds the item `w` lacks (0 when full)
 int32_t rounds_missing(uint32_t w) {
     const int32_t most = static_cast<int32_t>(lhu(ITEMS + w * 0x18 + 0xe));
-    const int32_t have = lw(AMMO + w * 4);
+    const int32_t have = inventory_view().ammo[w];
     return most > have ? most - have : 0;
 }
 
@@ -145,7 +146,7 @@ void buy_all() {
         if (rounds < missing) short_of_bolts = true;
         if (rounds <= 0) continue;
         const int32_t got = rounds - ammo_add(w, rounds);
-        sw(AMMO_BOUGHT + w * 4, static_cast<uint32_t>(lw(AMMO_BOUGHT + w * 4) + got));
+        inventory_view().ammo_bought[w] = static_cast<uint32_t>(inventory_view().ammo_bought[w] + got);
         sw(BOLTS, static_cast<uint32_t>(lw(BOLTS) - price * got));
         bought += got;
     }
@@ -223,7 +224,7 @@ void vendor_buy_all_input() {
         for (int32_t i = 0; i < lw(LIST + 0x210) && i < MAX_ENTRIES; ++i) {
             uint32_t w = 0;
             if (is_all(i)) std::printf(" ALL(%02x)", lwu(entry(i)));
-            else if (ammo_entry(i, w)) std::printf(" %02x:%d/%d@%d", w, lw(AMMO + w * 4), lhu(ITEMS + w * 0x18 + 0xe), round_price(w));
+            else if (ammo_entry(i, w)) std::printf(" %02x:%d/%d@%d", w, static_cast<int32_t>(inventory_view().ammo[w]), lhu(ITEMS + w * 0x18 + 0xe), round_price(w));
             else std::printf(" %02x:-", w);
         }
         std::printf("\n");

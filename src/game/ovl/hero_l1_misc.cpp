@@ -1,6 +1,7 @@
 // Novalis's (level 1) variants of the hero's timers, idle entry, landing and item use:
 // Veldin's code minus the features Novalis's build does not have (movement modes 1 / 2, the
 // swingshot, the hoverboard landing). Addresses are Novalis's.
+#include <game/hero/inventory.h>
 #include <game/enhance/advanced.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
@@ -105,7 +106,7 @@ void hero_timers_update_l1() {
     const uint32_t mode = lbu(P + 0x20a4);
     (void)mode;
     sub_00233660(P + 0xd0, 0.0f, 0.0f, u2f(0x3f333333u));
-    if (lbu(0x0013d4e2) != 0) {
+    if (inventory_view().owned[0x22] != 0) {
         swc1(P + 0x2288, 12.0f);
         swc1(P + 0x228c, 4.5f);
     } else {
@@ -356,7 +357,7 @@ int32_t hero_item_use_l1() {
     }
     if (lw(P + 0x198) == t0) {  // no state change: crouch on R1 over a low ceiling
         constexpr OvConst<0x0015f674u> TIMER{};
-        const bool can = sub_0020d498(3) == 3 && lw(P + 0x2084) != 0x81 && (lh(P + 0x308) == 0 || lbu(0x0013d4dc) == 0) &&
+        const bool can = sub_0020d498(3) == 3 && lw(P + 0x2084) != 0x81 && (lh(P + 0x308) == 0 || inventory_view().owned[0x1c] == 0) &&
                          lh(P + 0x22d8) == 0;
         if (can) {
             timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(TIMER)));

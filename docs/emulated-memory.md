@@ -90,6 +90,17 @@ state.
 | The weapons and the items: the ammo, the items owned, the per-item arrays, the gold weapons, the quick-select ring; the item table | `0x13d428..`, `0x13dd70..`, `0x13e520..`, `0x141ea0..`; `0x179ac0..0x17a680` (the overlay's) | `items` (`weapons`, `items_tab`) |
 | The saves: the memory card's machine, a save's two blocks, the save item lists, the saved game-wide words and other game state, the per-level saved arrays | `0x13d1d0..`, `0x14eed0..0x1516d0`, `0x1845c0..0x184980` (the overlay's), the gp area `0x15ed84..0x15eeb8`, ... | `save` (`card`, `save_bufs`, `save_lists`, `game_words`, `game_misc`, `levels`) |
 
+The weapons and items (the ammo `0x13d428`, the owned flags `0x13d4c0` and the "given once" flags `0x13d4e8`, the ammo
+bought, gained and spent `0x13dd70 / 0x13de08 / 0x13dea0`, the gold weapons `0x13e520`, the quick-select ring `0x141ea0`:
+the save's items 9, 10, 11, 1000 .. 1002, 30 and 13) are read and written by the game through a typed view
+(`src/game/hero/inventory.h`: `Inventory`, `inventory_view()`), by item id and ring index; a HUD counter keeps an ammo's
+EE address as its token and reads it back through `InventoryView::at`. With `RAC1_INVENTORY=native` they live in a host
+copy (`src/game/hero/inventory_state.h`) and the EE bytes are its image, written by a flush where something reads EE
+memory (the RAM hash, the debug menu's snapshot, a plugin's callback and the SDK's ammo calls, the save code before it
+copies an item, the oracle's comparison) and read back where something writes them from outside (the main executable's
+image, a loaded snapshot, a plugin's raw store, a save's read, the oracle's cases). The item table's run-time word (+0x20
+of each record, `item_table_word_20`) has a named accessor and stays in EE memory with the table.
+
 The sets `tables` and `items` share the item table, and `tables`' save descriptors hold the save lists: given together,
 the earlier set's range keeps the shared bytes (the guard warns).
 

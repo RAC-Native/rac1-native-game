@@ -16,6 +16,7 @@
 // (as class 655's words, its four branches' halfwords from 0x1620b8 on 4 bytes further on); its points L18:0x1d9d00 ..
 // (as class 655's: the main arc +0x10, its drawn points +0x150, their heights +0x290, their sideways offsets +0x2e0, the
 // drawn heights +0x420, the branches +0x470, from L18:0x1d9cf0).
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/ovl.h>
@@ -199,7 +200,7 @@ void vf_ball_arc_l18(uint32_t m) {
     const uint32_t dir = sp, rnd = sp + 0x10, bend = sp + 0x20, drift = sp + 0x30, side = sp + 0x40, to_end = sp + 0x50;
     const uint32_t across = sp + 0x60, up = sp + 0x70, base = sp + 0x80, to_cam = sp + 0x90, jolt = sp + 0xa0;
     const uint32_t from = m + 0x10, to = pv + 0x10;
-    const uint32_t bright = lbu(0x0013e533);
+    const uint32_t bright = inventory_view().gold[0x13];
     swc1(L18_ADDR(0x00162008), angle_add(lwc1(L18_ADDR(0x00162008)), lwc1(L18_ADDR(0x0016200c))));
     swc1(L18_ADDR(0x00162010), angle_sub(lwc1(L18_ADDR(0x00162010)), lwc1(L18_ADDR(0x00162014))));
     swc1(L18_ADDR(0x00162024), angle_add(lwc1(L18_ADDR(0x00162024)), lwc1(L18_ADDR(0x00162028))));

@@ -2,6 +2,7 @@
 // creature that plays animations by distance to the hero), 384 (geyser / steam vent emitter queuing draw callback 0x2ecac0),
 // and 422 (the level's group-clear and Hydro-Pack / Raritanium hint monitor). Level 12 only: `orig: L12:`, level data
 // through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -302,7 +303,7 @@ void hov_class422_update_l12(uint32_t m) {
         }
     }
 
-    if (lbu(0x0013d4c4) != 0 && lhu(0x00141b58) == 0) {
+    if (inventory_view().owned[0x4] != 0 && lhu(0x00141b58) == 0) {
         sub_00203908(TXT(0x2ee0), 0x3e);
     }
 }

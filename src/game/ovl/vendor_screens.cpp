@@ -1,6 +1,7 @@
 // The Vendor's screens (game mode 5): their start, their ways out (back to the game, or into a weapon's demo and out of
 // it), the Vendor's head and its remarks, the sign's text and the selected item's hologram. See vendor_screens.h for
 // the screens' block and globals.
+#include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
 #include <game/enhance/vendor_buy_all.h>
@@ -48,7 +49,7 @@ void remark_queue(int32_t line) { sw(DIALOG_LINE, static_cast<uint32_t>(line * 6
 // orig: (helper) the HUD's ammo counter of the item `item` (slot 0x30, key 60000 + the item: its ammo, its most)
 int32_t ammo_counter_request(int32_t item) {
     return camera_request(0x30, static_cast<uint32_t>(item + 60000), OVF(0x0023a760), OVF(0x00235ea0), OVF(0x0023a7a8),
-                          AMMO + static_cast<uint32_t>(item) * 4, lhu(ITEMS + static_cast<uint32_t>(item) * 0x18 + 0xe));
+                          inventory_view().ammo[item].ee_addr(), lhu(ITEMS + static_cast<uint32_t>(item) * 0x18 + 0xe));
 }
 
 // orig: (helper) the screens' two ways out: game mode 0, the hero back in the game
@@ -322,7 +323,7 @@ void vendor_hologram_make() {
     if (lw(entry(lw(VS + CURSOR)) + E_AMMO) == 0) {
         const float h = lwc1(OV(0x001c8920) + static_cast<uint32_t>(item_at_cursor()) * 0x30 + 0xc);
         ofs.z = fpu_add(ofs.z, h);
-        if (lbu(SECOND_PRICES) != 0) ofs.z = fpu_add(ofs.z, h);
+        if (inventory_view().owned[0x23] != 0) ofs.z = fpu_add(ofs.z, h);
     }
     mat3_transform(V(mob(0x110)), ofs, M(lwu(VS + VENDOR) + 0xc0));
     vec3_add(V(mob(0x110)), V(mob(0x110)), V(lwu(VS + VENDOR) + 0x10));

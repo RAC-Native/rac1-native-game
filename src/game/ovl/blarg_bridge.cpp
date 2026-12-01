@@ -3,6 +3,7 @@
 // side plates fold up, the checkpoint is taken), with its pieces' placement and the level's build of hero_enter_idle.
 // Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the
 // bridge's state lives in the level's words 0x161d50 .. 0x161db0), the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -188,7 +189,7 @@ void blg_class1028_update_l6(uint32_t m) {
         break;
     }
     case 1:
-        if (lbu(PLAYER + 0x20a4) == 1 && lbu(0x0013d4c0 + 0x16) != 0 && lw(L6_ADDR(0x0015f5c4)) == 0) {
+        if (lbu(PLAYER + 0x20a4) == 1 && inventory_view().owned[0x16] != 0 && lw(L6_ADDR(0x0015f5c4)) == 0) {
             swc1(L6_ADDR(0x0015f3fc), 1.0f);
             sb(m + 0x20, 3);
             swc1(pv + 0x6c, u2f(0xbc23d70au));  // -0.01

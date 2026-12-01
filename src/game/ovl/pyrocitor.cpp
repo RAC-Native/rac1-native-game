@@ -7,6 +7,7 @@
 // and throw streaks when they die. The hand's pvars: +0 the nozzle moby, +4..+0x3f 15 kept
 // flame particles, +0x44 the light slot, +0x4a the fire sound, +0x4c the fire's least time,
 // +0x4e the sparks' timer, +0x50 the frames fired in a row (0x2b8230).
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/math/vecmath.h>
@@ -81,7 +82,7 @@ uint32_t spawn_particle_0c(uint32_t pos, uint32_t vel, uint32_t flags, float siz
         sw(q + 0x14, rgba_lerp(lwu(OV(0x001601a8)), lwu(OV(0x001601ac)), rand_range_f(0.0f, 1.0f)));
         sw(q + 0x18, rgba_lerp(lwu(OV(0x001601b0)), lwu(OV(0x001601b4)), rand_range_f(0.0f, 1.0f)));
         up4 = fl & 4;
-        if (up4 != 0) set = lbu(0x0013e530) != 0 ? 8 : 0;
+        if (up4 != 0) set = inventory_view().gold[0x10] != 0 ? 8 : 0;
         const int32_t k = rand_mod(8) + set;
         sb(p + 3, 0x44);
         sb(p + 2, lbu(lwu(OV(0x001b20b0)) + static_cast<uint32_t>(k)));
@@ -93,11 +94,11 @@ uint32_t spawn_particle_0c(uint32_t pos, uint32_t vel, uint32_t flags, float siz
     swc1(q + 0x10, size);
     sb(q + 0x1f, fl);
     if (up4 != 0) {
-        const int32_t v = lh(p + 0xa) * static_cast<int32_t>(lbu(0x0013e530) + 2u);
+        const int32_t v = lh(p + 0xa) * static_cast<int32_t>(inventory_view().gold[0x10] + 2u);
         sh(p + 0xa, static_cast<uint32_t>(v / 2));
-        (void)color_swap_channels(lwu(p + 4), lbu(0x0013e530));
-        (void)color_swap_channels(lwu(q + 0x14), lbu(0x0013e530));
-        (void)color_swap_channels(lwu(q + 0x18), lbu(0x0013e530));
+        (void)color_swap_channels(lwu(p + 4), inventory_view().gold[0x10]);
+        (void)color_swap_channels(lwu(q + 0x14), inventory_view().gold[0x10]);
+        (void)color_swap_channels(lwu(q + 0x18), inventory_view().gold[0x10]);
     }
     sb(q + 0x1d, lbu(p + 0xa));
     return p;
@@ -114,7 +115,7 @@ void particle_0c_update(uint32_t p) {
     const uint32_t q = p + 0x20;
     float big = 1.0f;
     sb(p + 8, lbu(p + 8) + lbu(q + 0x1e));
-    if ((lbu(q + 0x1f) & 4) != 0) big = int_to_float(lbu(0x0013e530)) * 0.5f + big;
+    if ((lbu(q + 0x1f) & 4) != 0) big = int_to_float(inventory_view().gold[0x10]) * 0.5f + big;
     vec3_add(V(p + 0x10), V(p + 0x10), V(q));
     float vel = -vec3_length(V(q));
     seek_1d_v(*static_cast<float*>(ee_ram_ptr(p + 0x30)), vel, 0.0f, 0.0f, lwc1(OV(0x001601e8)) * lwc1(0x0015ed70), vel);
@@ -286,7 +287,7 @@ void pyrocitor_flames_hit(uint32_t m) {
         vec2_set_length(V(f + 0x10), V(p + 0x20), 1.0f);
         swc1(f + 0x1c, u2f(0x45afdf66u));
         swc1(f + 0x18, 1.0f);
-        sub_00259888(int_to_float(lbu(0x0013e530)) + 1.0f, f + 0x20, static_cast<int32_t>(m), 0x10000, f + 0x10);
+        sub_00259888(int_to_float(inventory_view().gold[0x10]) + 1.0f, f + 0x20, static_cast<int32_t>(m), 0x10000, f + 0x10);
         sh(f + 0x3a, lhu(m + 0xa6));
         sb(f + 0x38, 5);
         sb(f + 0x39, 1);
@@ -304,9 +305,9 @@ void pyrocitor_flames_hit(uint32_t m) {
             swc1(f + 0x6c, lwc1(OV(0x00166c00u - 0x56c0)));
             swc1(f + 0x68, lwc1(0x0015ed6c) * 4.0f);
             const uint32_t c0 = rgba_lerp(lwu(OV(0x00166c00u - 0x56bc)), lwu(OV(0x00166c00u - 0x56b8)), rand_range_f(0.0f, 1.0f));
-            (void)color_swap_channels(c0, lbu(0x0013e530));
+            (void)color_swap_channels(c0, inventory_view().gold[0x10]);
             const uint32_t c1 = rgba_lerp(lwu(OV(0x00166c00u - 0x56b4)), lwu(OV(0x00166c00u - 0x56b0)), rand_range_f(0.0f, 1.0f));
-            (void)color_swap_channels(c1, lbu(0x0013e530));
+            (void)color_swap_channels(c1, inventory_view().gold[0x10]);
             const int32_t h32 = float_to_int(frame_scale_f(rand_range_f(static_cast<float>(lw(OV(0x00166c00u - 0x56ac))), static_cast<float>(lw(OV(0x00166c00u - 0x56a8))))));
             const int32_t h34 = float_to_int(frame_scale_f(rand_range_f(static_cast<float>(lw(OV(0x00166c00u - 0x56ac))), static_cast<float>(lw(OV(0x00166c00u - 0x56a8))))));
             rand_sphere_point(f + 0x70, 0.0f, r + r);
@@ -384,7 +385,7 @@ void pyrocitor_update(uint32_t m) {
         // the flame's line: the hand along the hero's facing, or the camera's line
         swc1(f + 0x90, 0.0f);
         swc1(f + 0x94, 0.0f);
-        const float up4 = int_to_float(lbu(0x0013e530)) * 4.0f;
+        const float up4 = int_to_float(inventory_view().gold[0x10]) * 4.0f;
         sw(f + 0x98, (lw(OV(0x0015f5cc)) & 3) == 0 ? 1u : 0u);
         if (lw(0x001413d4) == 1 && (lhu(m + 0x34) & 1u) != 0) {
             vec3_set_length(V(from), camera_view().rows.r2.ref(), -1.0f);
@@ -429,7 +430,7 @@ void pyrocitor_update(uint32_t m) {
         vec3_add(V(pt), V(pt), V(nozzle));
         sw(rec + 0x14, 0x10000);
         sw(rec + 0x10, m);
-        const float dmg = int_to_float(lbu(0x0013e530)) + 1.0f;
+        const float dmg = int_to_float(inventory_view().gold[0x10]) + 1.0f;
         V(rec) = V(dir);
         swc1(rec + 0x1c, dmg);
         sw(rec + 0x20, 1);
@@ -449,7 +450,7 @@ void pyrocitor_update(uint32_t m) {
             rand_sphere_point(pt, 0.0f, lwc1(0x0015ed6c) + lwc1(0x0015ed6c));
             vec3_scale(V(off), V(dir), rand_range_f(0.5f, 0.1f));
             vec3_add(V(off), V(off), V(pt));
-            spawn_particle_19(from, off, lbu(0x0013e530));
+            spawn_particle_19(from, off, inventory_view().gold[0x10]);
         }
         const int32_t per = frame_scale_i(lw(OV(0x00166c00u - 0x56d0)));
         if (per != 0 && lw(OV(0x0015f5cc)) % per == 0) sub_00233db8(-1, 1);  // (a zero period traps on the EE: break 7)

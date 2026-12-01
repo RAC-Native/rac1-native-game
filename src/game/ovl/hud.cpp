@@ -4,6 +4,7 @@
 // the textures, +0x28 the palettes) comes from the level; its textures go into the GS memory on
 // demand (the upload queue 0x16cd80). Sprites and text are GS packets (REGLIST) in the frame
 // packet; positions in 1/16 pixels from the screen area origin 0x13e510 / 0x13e514.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/mod_code.h>
@@ -515,7 +516,7 @@ void hud_weapon_element() {
     if (item != 0) {
         sw(OV(0x0015f96c), static_cast<uint32_t>(item));
         sw(OV(0x0015f970), static_cast<uint32_t>(camera_request(0x10, static_cast<uint32_t>(item) + 60000, OVF(0x0023a760), OVF(0x0023cdb8), OVF(0x0023a7a8),
-                                                           0x0013d428 + static_cast<uint32_t>(item) * 4,
+                                                           inventory_view().ammo[item].ee_addr(),
                                                            lhu(OV(0x001c40b0) + static_cast<uint32_t>(item) * 0x18 + 0xe))));
         return;
     }

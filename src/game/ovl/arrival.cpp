@@ -2,6 +2,7 @@
 // another one): their start 0x28e9c8, their frame 0x290590 and drawing 0x291d00, the take-off
 // from the ship 0x28ecd8 and the planet chosen on the ship's map 0x28ed58.
 
+#include <game/hero/inventory.h>
 #include <game/ovl/arrival.h>
 #include <host/level_slots.h>
 #include <game/enhance/fixes102.h>
@@ -96,7 +97,7 @@ void ship_sequence_start(int32_t step) {
         const int32_t v = lh(G + 0x26);
         int32_t scene = v + 1;
         snd = v + 6;
-        if (level == 0xa && v == 1 && lbu(0x0013d4c6) == 0) {
+        if (level == 0xa && v == 1 && inventory_view().owned[0x6] == 0) {
             scene = 0;
             snd = 0xb;
         } else if (level == 0xe && lh(G + 0x26) == 2) {
@@ -109,7 +110,7 @@ void ship_sequence_start(int32_t step) {
         const int32_t opt = lh(G + 0x2c);
         snd = opt != 0 ? v : v + 3;
         int32_t scene = v + 5;
-        if (level == 0xa && v == 1 && lbu(0x0013d4c6) == 0) {
+        if (level == 0xa && v == 1 && inventory_view().owned[0x6] == 0) {
             snd = opt != 0 ? 9 : 0xa;
             scene = 4;
         } else if (level == 0xe && lh(G + 0x26) == 2) {
@@ -280,12 +281,12 @@ void ship_sequence_update() {
             const int32_t cls = lh(m + 0xa6);
             if (cls == 0) {  // the hero: his shadow
                 if (lw(G + 0x20) == 0) {
-                    if (lw(0x0015ed84) == 0xa && lbu(0x0013d4c6) == 0) sb(m + 0x7f, 0);
+                    if (lw(0x0015ed84) == 0xa && inventory_view().owned[0x6] == 0) sb(m + 0x7f, 0);
                     else sb(m + 0x7f, frame_scale_i(0x3e) < lw(SC + 0x34) ? 0u : 0x18u);
                 } else if (!(frame_scale_i(0x168) < lw(SC + 0x34))) {
                     sb(m + 0x7f, 0);
                 } else {
-                    sb(m + 0x7f, lw(0x0015ed84) != 0xa || lbu(0x0013d4c6) != 0 ? 0x18u : 0u);
+                    sb(m + 0x7f, lw(0x0015ed84) != 0xa || inventory_view().owned[0x6] != 0 ? 0x18u : 0u);
                 }
             } else if (cls == 10) {  // Clank: his shadow
                 if (lw(G + 0x20) == 0) sb(m + 0x7f, frame_scale_i(0x15e) < lw(SC + 0x34) ? 0u : 0x18u);
@@ -296,7 +297,7 @@ void ship_sequence_update() {
             if (lh(m + 0xa6) == 0) {
                 hero_ship_update(m);
                 const int32_t lv = lw(0x0015ed84);
-                if ((lv == 0xa && lbu(0x0013d4c6) != 0) || lv == 0xd) {
+                if ((lv == 0xa && inventory_view().owned[0x6] != 0) || lv == 0xd) {
                     if (lw(G + 8) == 0) {  // the backpack
                         const uint32_t b = moby_spawn(0x509);
                         sw(G + 8, b);

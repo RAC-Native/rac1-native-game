@@ -1,4 +1,5 @@
 // Ported overlay code 0x00210000..0x0021ffff.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
@@ -889,8 +890,8 @@ void hero_vertical_velocity() {
     if (hero_view().state == 0xe) {
         float boost = lwc1(0x0015ed6c) * 7.0f;
         bool pack = false;
-        if (lbu(0x0013d4c2) != 0 && hero_view().half_22d8 == 0) pack = sub_0020d498(3) == 3;
-        if (lbu(0x0013d4c2) != 0) fixes102_thruster_jump_sound();  // (1.02 Fixes, fix 5: the 1.02 build, 0x2147c0)
+        if (inventory_view().owned[0x2] != 0 && hero_view().half_22d8 == 0) pack = sub_0020d498(3) == 3;
+        if (inventory_view().owned[0x2] != 0) fixes102_thruster_jump_sound();  // (1.02 Fixes, fix 5: the 1.02 build, 0x2147c0)
         Vec4 d;
         vec3_sub(d, hero_view().pos.ref(), hero_view().vec_400.ref());
         const float h = sub_00233a78_v(d);

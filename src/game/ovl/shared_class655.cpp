@@ -12,6 +12,7 @@
 // (the ground), +0x50 .. +0x5c and +0x88 .. +0x8a the fog saved, +0x60 .. +0x6c four boxes (the hero's light), +0x70 a box,
 // +0x74 .. +0x7c three emitters (moby indices), +0x8c a switch held, +0x90 three lists of eight spots (0x20 bytes each), the
 // arc's ends +0xf0 / +0x100 / +0x110, +0x120 its light, +0x124 / +0x128 two boxes.
+#include <game/hero/inventory.h>
 #include <game/ovl/shared_class655.h>
 
 #include <game/math/vecmath.h>
@@ -413,7 +414,7 @@ void class655_arcs(uint32_t m) {
     const uint32_t dir = sp, rnd = sp + 0x10, bend = sp + 0x20, drift = sp + 0x30, side = sp + 0x40, to_end = sp + 0x50;
     const uint32_t across = sp + 0x60, up = sp + 0x70, base = sp + 0x80, to_cam = sp + 0x90, jolt = sp + 0xa0;
     const uint32_t from = pv + 0xf0, to = pv + 0x110;
-    const uint32_t bright = lbu(0x0013e533);
+    const uint32_t bright = inventory_view().gold[0x13];
     swc1(words(0x4c), angle_add(lwc1(words(0x4c)), lwc1(words(0x50))));
     swc1(words(0x54), angle_sub(lwc1(words(0x54)), lwc1(words(0x58))));
     swc1(words(0x68), angle_add(lwc1(words(0x68)), lwc1(words(0x6c))));

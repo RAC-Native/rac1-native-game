@@ -2,6 +2,7 @@
 // becomes Clank at its camera's box, and Ratchet again once the game's byte 0x13d4c6 says Clank's part is done); class
 // 351, the pads that carry Clank to their partner pad in a spray of sparks; class 18, the O2 Mask on its stand (item
 // 0x1c). Header orxon_mobys.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -23,7 +24,7 @@ using namespace orxon;
 
 namespace {
 constexpr uint32_t STATS = 0x00141848;    // the game's statistics block
-constexpr uint32_t CLANK_DONE = 0x0013d4c6;  // the game's byte: Clank's part done
+constexpr uint32_t CLANK_DONE_ITEM = 0x6;  // the owned flag that says Clank's part is done
 
 // the hero placed at level box `box`'s place and turn (the box's +0x30 / +0x70)
 void hero_to_box(int32_t box) {
@@ -67,7 +68,7 @@ void orx_class22_update_l10(uint32_t m) {
         }
     }
     if (flag_set(m)) {
-        if (lbu(CLANK_DONE) != 0) {
+        if (inventory_view().owned[CLANK_DONE_ITEM] != 0) {
             hide(moby_at(lw(pv)));
         } else if (lw(OV(0x0015f5c4)) != 0) {  // (a scene playing)
             if (lbu(HERO_FORM) == 1) return;
@@ -85,7 +86,7 @@ void orx_class22_update_l10(uint32_t m) {
     }
     flag_mark(m);
     if (lw(pv + 8) == -1 || lw(pv) == -1) return;
-    if (lbu(CLANK_DONE) == 0) {
+    if (inventory_view().owned[CLANK_DONE_ITEM] == 0) {
         const uint32_t ship = moby_at(lw(pv));
         sw(ship + 0x94, lwu(lwu(ship + 0x24) + 0x10));
         // (the box: +0x14 when the moby is gone for good, else +8 unless +0x14 is -1, then +0x14: -1)
@@ -217,7 +218,7 @@ void orx_class18_update_l10(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0:
         helmet_init_fx(m);
-        if (lbu(0x0013d504) != 0) {
+        if (inventory_view().given[0x1c] != 0) {
             moby_retire(m);
             break;
         }

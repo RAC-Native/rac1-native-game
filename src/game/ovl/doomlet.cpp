@@ -1,5 +1,6 @@
 // Ported overlay code: the Glove of Doom's homing agents ("doomlets", moby class 0xba, update 0x002bffa8)
 // and shared walker-approach / jump helpers (0x00259028, 0x0025b440).
+#include <game/hero/inventory.h>
 #include <game/ovl/doomlet.h>
 
 #include <game/collision/collision.h>
@@ -20,7 +21,7 @@ namespace {
 constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t HERO_POS = 0x0013f3d0u;
 constexpr uint32_t HERO_MOBY_PTR = 0x001413d0u;
-constexpr uint32_t DOOM_GOLD_ADDR = 0x0013e534u;
+constexpr uint32_t DOOM_ITEM = 0x14;  // the item id (its gold version: inventory_view().gold)
 constexpr uint32_t DOOMLET_WALK_REC = 0x00141210u;
 constexpr uint32_t DOOMLET_JUMP_REC = 0x00141260u;
 
@@ -111,7 +112,7 @@ float doomlet_2bec80_v(const Vec4& pos, uint32_t p1) {
 
 // orig: (helper) Vec4 form of doomlet_2beab0 (0x002beab0)
 int32_t doomlet_2beab0_v(uint32_t p0, uint32_t p1, const Vec4* p2) {
-    const float upg = int_to_float(static_cast<int32_t>(lbu(DOOM_GOLD_ADDR)));
+    const float upg = int_to_float(static_cast<int32_t>(inventory_view().gold[DOOM_ITEM]));
     const float scale = fpu_add(fpu_mul(upg, 0.5f), 1.0f);
     Vec4 pos = (p2 != nullptr) ? *p2 : V(p0 + 0x10);
     const float dz = fpu_mul(scale, u2f(0x3e4ccccdu));
@@ -672,13 +673,13 @@ void doomlet_update(uint32_t m) {
         sb(m + 0x20, 0xb);
     }
 
-    const float grow = fpu_add(int_to_float(static_cast<int32_t>(lbu(DOOM_GOLD_ADDR))), 1.0f);
+    const float grow = fpu_add(int_to_float(static_cast<int32_t>(inventory_view().gold[DOOM_ITEM])), 1.0f);
     const float cur_scale = lwc1(m + 0x2c);
     const float base_scale = lwc1(lwu(m + 0x24) + 0x24);
     const float dscale = fpu_mul(fpu_sub(fpu_mul(base_scale, grow), cur_scale), u2f(0x3d4ccccdu));
     swc1(m + 0x2c, fpu_add(cur_scale, dscale));
 
-    const float grow_half = fpu_add(fpu_mul(int_to_float(static_cast<int32_t>(lbu(DOOM_GOLD_ADDR))), 0.5f), 1.0f);
+    const float grow_half = fpu_add(fpu_mul(int_to_float(static_cast<int32_t>(inventory_view().gold[DOOM_ITEM])), 0.5f), 1.0f);
     const uint32_t anim_id = lbu(m + 0x52);
     if (anim_id == 0 || anim_id == 6 || anim_id == 7) {
         swc1(m + 0x58, fpu_div(grow_half, grow));
@@ -1121,12 +1122,12 @@ void doomlet_update(uint32_t m) {
             moby_retire(m);
             return;
         }
-        const uint32_t gold = lbu(DOOM_GOLD_ADDR);
+        const uint32_t gold = inventory_view().gold[DOOM_ITEM];
         explosion_effect(m, 0, m + 0x10, 5, 2, 4, -1, 1, 5, -1, gold, 0.0f, 0.0f, fpu_add(grow_half, grow_half), grow_half, 9.0f, 1.0f, 15.0f);
         const int32_t count = mobys_in_sphere(m + 0x10, grow_half, 0x15, m, 0);
         const Vec4 hit_pos = V(m + 0x10);
         moby_list_hit_coll(m, hit_pos, count, 0, 0x10000u, 2, 3, 3.0f, 1.0f, 1.0f);
-        if (lbu(DOOM_GOLD_ADDR) != 0) {
+        if (inventory_view().gold[DOOM_ITEM] != 0) {
             (void)moby_sound_start(4, 0, m);
         } else {
             (void)moby_sound_start(0, 0, m);

@@ -3,6 +3,7 @@
 // the counted value's address), +0x40 its animation state (hud_anim_frame), +0x50 its x, +0x58
 // / +0x5c its size, +0x70 / +0x71 the fade of its box / its contents, +0x74 / +0x78 the value
 // shown / to show, +0x7c the time it stays up, +0x80 its animation counters.
+#include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/hud_o2.h>
 #include <game/ovl/hud_slot7_tr.h>
@@ -326,7 +327,7 @@ void hud_plain_start(uint32_t e) {
 void hud_plain_update(uint32_t e) {
     const uint32_t b = e + 0x70;
     if (lwu(e + 0xc) != 0) {
-        int32_t v = lw(lwu(e + 0xc));
+        int32_t v = InventoryView::at<int32_t>(lwu(e + 0xc));  // (the counter's address: an item's ammo, inventory.h)
         if (!(-1 < v)) v = 0;
         sw(e + 0x78, static_cast<uint32_t>(v));
         if (lw(e + 8) < v) sw(e + 0x78, lwu(e + 8));
@@ -368,7 +369,7 @@ void hud_plain_update(uint32_t e) {
 // fades.
 // orig: 0x0023cdb8
 void hud_ammo_update(uint32_t e) {
-    const int32_t v = lw(lwu(e + 0xc)), max = lw(e + 8);
+    const int32_t v = InventoryView::at<int32_t>(lwu(e + 0xc)), max = lw(e + 8);  // (the item's ammo by its address, inventory.h)
     sw(e + 0x74, static_cast<uint32_t>(v));
     if (max < v) sw(e + 0x74, static_cast<uint32_t>(max));
     else if (v < 0) sw(e + 0x74, 0);

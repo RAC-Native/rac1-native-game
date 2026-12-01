@@ -1,5 +1,6 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
+#include <game/hero/inventory.h>
 #include <cmath>
 #include <game/collision/collision.h>
 #include <game/ovl/debris_piece.h>
@@ -548,7 +549,7 @@ int32_t moby_hit_react_r(uint32_t m, uint32_t hit, uint32_t hs, uint32_t mask, i
             case 0: t = 0x25; break;
             case 1: t = 0xf; break;
             case 4: t = 0x3c; break;
-            case 7: t = lbu(0x0013e533) != 0 ? 0x2d : 0x3c; break;
+            case 7: t = inventory_view().gold[0x13] != 0 ? 0x2d : 0x3c; break;
             case 11: t = 0x3c; break;
             default: break;
         }
@@ -688,9 +689,9 @@ int32_t crate_ammo_kind_r(uint32_t m, int32_t& kind) {
         pick = ((lw(0x0014c190 + static_cast<uint32_t>(word) * 4 + lwu(0x0015ed84) * 0x100) >> (b & 0x1f)) & 1) != 0;
     }
     if (pick) {
-        auto owned = [](uint32_t i) { return lbu(0x0013d4c0 + (lbu(0x0015edd0 + i) & 0x3fu)) != 0; };
+        auto owned = [](uint32_t i) { return inventory_view().owned[(lbu(0x0015edd0 + i) & 0x3fu)] != 0; };
         auto maxammo = [](uint32_t i) { return lhu(OV(0x001c40b0) + (lbu(0x0015edd0 + i) & 0x3fu) * 0x18 + 0xe); };
-        auto ammo = [](uint32_t i) { return lw(0x0013d428 + (lbu(0x0015edd0 + i) & 0x3fu) * 4); };
+        auto ammo = [](uint32_t i) { return inventory_view().ammo[(lbu(0x0015edd0 + i) & 0x3fu)]; };
         int32_t with_max = 0, own = 0, short_of = 0;
         if (lbu(0x0015edd0) != 0xff) {
             for (uint32_t i = 0;;) {
@@ -1610,10 +1611,10 @@ void crate_update(uint32_t m) {
         if (level == 0x12) {
             int32_t own = 0, low = 0;
             for (uint32_t i = 0; i < 0x25; ++i) {
-                if (lbu(0x0013d4c0 + i) == 0) continue;
+                if (inventory_view().owned[i] == 0) continue;
                 ++own;
                 const uint32_t mx = lhu(OV(0x001c40b0) + i * 0x18 + 0xe);
-                if (mx != 0 && static_cast<float>(lw(0x0013d428 + i * 4)) < static_cast<float>(static_cast<int32_t>(mx)) * u2f(0x3f4ccccdu)) ++low;
+                if (mx != 0 && static_cast<float>(inventory_view().ammo[i]) < static_cast<float>(static_cast<int32_t>(mx)) * u2f(0x3f4ccccdu)) ++low;
             }
             if (low < 3 && !(own < 3)) go = false;
             if (own < 3 && low != own) go = false;
@@ -2032,14 +2033,14 @@ void hud_message_show(int32_t id, uint32_t value, int32_t frames) {
 // cap). Returns the excess (0 when it all fit).
 // orig: 0x00233e40
 int32_t ammo_add(uint32_t w, int32_t n) {
-    const uint32_t a = 0x0013d428 + w * 4, rec = OV(0x001c40b0) + w * 0x18;
-    const int32_t v = lw(a) + n;
-    sw(a, static_cast<uint32_t>(v));
+    const uint32_t rec = OV(0x001c40b0) + w * 0x18;
+    const int32_t v = inventory_view().ammo[w] + n;
+    inventory_view().ammo[w] = static_cast<uint32_t>(v);
     const uint32_t mx = lhu(rec + 0xe);
     if (mx == 0) return 0;
     const int32_t over = v - static_cast<int32_t>(mx);
     if (!(0 < over)) return 0;
-    sw(a, mx);
+    inventory_view().ammo[w] = mx;
     return over;
 }
 
@@ -2051,18 +2052,17 @@ int32_t ammo_add(uint32_t w, int32_t n) {
 int32_t pickup_collect(uint32_t m) {
     const uint32_t p = lwu(m + 0x78);
     if (lbu(m + 0x20) == 2) return 0;
-    const int32_t before = lw(0x0013d428 + lwu(p + 8) * 4);
+    const int32_t before = inventory_view().ammo[lwu(p + 8)];
     const float excess = static_cast<float>(ammo_add(lwu(p + 8), lw(p)));
     const uint32_t w = lwu(p + 8);
-    const int32_t now = lw(0x0013d428 + w * 4);
+    const int32_t now = inventory_view().ammo[w];
     if (!(before < now)) return 0;
     const int32_t got = now - before;
     const uint32_t rec = OV(0x00179ac0) + w * 0x4c;
     hud_message_show(got == 1 ? lh(rec + 0x36) : lh(rec + 0x34), static_cast<uint32_t>(got), -1);
     if (excess < static_cast<float>(lw(p))) {
         const uint32_t w2 = lwu(p + 8);
-        const uint32_t t = 0x0013de08 + w2 * 4;
-        sw(t, static_cast<uint32_t>(lw(t) + (lw(0x0013d428 + w2 * 4) - before)));
+        inventory_view().ammo_gained[w2] = static_cast<uint32_t>(inventory_view().ammo_gained[w2] + (inventory_view().ammo[w2] - before));
         sb(m + 0x20, 2);
         swc1(m + 0x2c, lwc1(m + 0x2c) * (lwc1(0x0015ed60) * u2f(0x3e4cccd0u) + 1.0f));
         vec_clear(V(p + 0x10));
@@ -2949,7 +2949,7 @@ void moby_hit_sparks(uint32_t m, const Vec4& vel, uint32_t mask) {
         v.z = v.z + lwc1(0x0015ed6c) * u2f(0x3f666666u);
         const int32_t life = frame_scale_i(rand_range(0x14, 0x23));
         const int32_t fade = rand_range(0x28, 0x3c);
-        if (lbu(0x0013e530) != 0) {
+        if (inventory_view().gold[0x10] != 0) {
             spawn_particle_4_v(pts[i], v, 0x7000ffa0u, 0xff00u, static_cast<uint32_t>(life), 0x1e, static_cast<uint32_t>(fade), 1);
         } else {
             spawn_particle_4_v(pts[i], v, 0x7000a0ffu, 0xffu, static_cast<uint32_t>(life), 0x1e, static_cast<uint32_t>(fade), 1);

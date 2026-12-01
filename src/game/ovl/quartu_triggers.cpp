@@ -11,6 +11,7 @@
 //               inside its window of the scene's frames (0x16ce94), its cursor blinking once all is shown; a shadow then
 //               the text (draw_detector_text)
 // The original's order of calls is kept. Header quartu_mobys.h.
+#include <game/hero/inventory.h>
 #include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
 
@@ -47,7 +48,7 @@ void qua_class1388_update_l15(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0:  // set up
         helmet_init_fx(m);
-        if (lbu(0x0013d50a) != 0) {  // (the item is held already)
+        if (inventory_view().given[0x22] != 0) {  // (the item is held already)
             moby_retire(m);
             return;
         }

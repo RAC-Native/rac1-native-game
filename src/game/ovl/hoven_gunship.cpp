@@ -2,6 +2,7 @@
 // 1371 and helpers 0x27ba70 / 0x2eae00 / 0x2eaf68 / 0x2eb220 / 0x2ecce8) and 409 (the rocket 0x199 the gunship fires).
 // Level 12 only: `orig: L12:`, level data through lvd::* and collision hits through coll_hit_*, Hoven-only data L12_ADDR,
 // base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -331,7 +332,7 @@ void hov_class326_update_l12(uint32_t m) {
         break;
     }
     case 3: {  // (0x002ea478)
-        if (lw(0x0015ed84) == 12 && lbu(0x0013d4cb) == 0 && lhu(0x00141c50) == 0) {
+        if (lw(0x0015ed84) == 12 && inventory_view().owned[0xb] == 0 && lhu(0x00141c50) == 0) {
             sub_00203908(TXT(0x2ee2), 0x5d);
         }
         const float hero_d = vec2_distance(V(m + 0x10), V(0x0013f3d0));

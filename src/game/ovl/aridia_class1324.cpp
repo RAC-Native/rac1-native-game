@@ -3,6 +3,7 @@
 // The base ELF's (the hero 0x13f350, the game record 0x141968, the items owned 0x13d4c0, the switches 0x14c050, the
 // difficulty rows 0x14ee90, the play time 0x15eea4) are bare. Declared in aridia_enemies.h, registered in aridia_mobys.cpp.
 // The dialogue ids are the records sub_00203908 starts (as the engine's own hint code passes them), not text ids.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
 #include <game/ovl/ee_regs.h>
@@ -17,7 +18,6 @@ namespace rac1 {
 namespace {
 constexpr uint32_t HERO = 0x0013f350;     // the hero (+0x80 his position; his state 0x1413d4, the one before 0x1413e0)
 constexpr uint32_t RECORD = 0x00141968;   // the game record (the hints' counters and times)
-constexpr uint32_t OWNED = 0x0013d4c0;    // the items owned (a byte each)
 
 bool hero_in(int32_t box) { return point_in_box(HERO + 0x80, box) != 0; }
 }  // namespace
@@ -82,7 +82,7 @@ void class1324_update_l2(uint32_t m) {
         for (int32_t i = 0; i < 37; ++i) {
             if (lw(OV(0x00179ac0) + 8 + static_cast<uint32_t>(i * 0x4c)) != 0) continue;
             if (i == 8 || i == 24) continue;
-            if (lbu(OWNED + static_cast<uint32_t>(i)) != 0) ++owned;
+            if (inventory_view().owned[static_cast<uint32_t>(i)] != 0) ++owned;
         }
         if (owned >= 2) sub_00203908(0x4e25, 0x4f);
     }
@@ -100,7 +100,7 @@ void class1324_update_l2(uint32_t m) {
     }
     const uint32_t switch_on = 0x0014c050u + lwu(pv) + (lwu(0x0015ed84) << 4);  // (its switch, the frame mode's row)
     const uint32_t difficulty = 0x0014ee90u + (lwu(pv) << 2);
-    if (lhu(RECORD + 0x60) == 0 && hero_in(lw(pv + 0x10)) && lbu(switch_on) != 0xff && lbu(OWNED + 0x10) != 0 &&
+    if (lhu(RECORD + 0x60) == 0 && hero_in(lw(pv + 0x10)) && lbu(switch_on) != 0xff && inventory_view().owned[0x10] != 0 &&
         !(lw(difficulty) < 6)) {
         const int32_t since = frame_scale_i(lw(0x0015eea4)) - static_cast<int32_t>(lhu(0x001417a2)) * 0x258;
         if (frame_scale_i(0x4650) < since) sub_00203908(0x7d2, 0xc);
@@ -116,7 +116,7 @@ void class1324_update_l2(uint32_t m) {
         }
     }
     if (lhu(RECORD + 0x68) == 0 && hero_in(lw(pv + 0x10))) {
-        if (lbu(0x0014c050u + lwu(pv) + (lwu(0x0015ed84) << 4)) != 0xff && lbu(OWNED + 0x10) == 0 &&
+        if (lbu(0x0014c050u + lwu(pv) + (lwu(0x0015ed84) << 4)) != 0xff && inventory_view().owned[0x10] == 0 &&
             3.0f <= static_cast<float>(lw(0x0014ee90u + (lwu(pv) << 2))))
             sub_00203908(0x7d3, 0xd);
     }
@@ -126,12 +126,12 @@ void class1324_update_l2(uint32_t m) {
         if (!(lw(pv + 0x30) < 2) && hero_in(lw(pv + 0x1c))) sub_00203908(0x7d6, 0x10);
     }
     bool visit_box = true;  // (with item 0xc owned, box +0x14 is a visited place)
-    if (lbu(OWNED + 0xc) == 0) {
+    if (inventory_view().owned[0xc] == 0) {
         if (hero_in(lw(pv + 0x14))) {
             if (hint_due(RECORD + 0x8a)) sub_00203908(0x7d7, 0x11);
             else hint_seen(RECORD + 0x8a);
         }
-        visit_box = lbu(OWNED + 0xc) != 0;
+        visit_box = inventory_view().owned[0xc] != 0;
     }
     if (visit_box && hero_in(lw(pv + 0x14))) hint_visit(RECORD + 0x90, 0x7d8, 0x12);
     else if (hero_in(lw(pv + 0x1c))) sh(RECORD + 0x90, 0xffff);

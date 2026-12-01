@@ -3,6 +3,7 @@
 // items attached to their joints (each a menu moby with its own update), the item 0x18's orbs
 // circling, the hero's animation for the weapon in hand queued (0x1b9fc0) and streamed from the
 // stash / the disc into the menu's two big buffers.
+#include <game/hero/inventory.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
@@ -602,7 +603,7 @@ void hero_panel_weapon(uint32_t w, uint32_t& last) {
         m = menu_moby_spawn(static_cast<uint32_t>(cls));
         if (m != 0) {
             last = item;
-            if (lbu(0x0013e520 + last) != 0) sub_00207330(m, lwu(w + 0x44));
+            if (inventory_view().gold[last] != 0) sub_00207330(m, lwu(w + 0x44));
             sw(lwu(m + 0x78), w);
             sw(m + 0x74, OVF(0x002827b8));
             sh(m + 0x34, 4);
@@ -716,9 +717,9 @@ int32_t menu_hero_update(uint32_t w) {
     hero_panel_slot1(w, last);
     hero_panel_slot3(w);
     // the gadgets of items 0x23 / 0x21 / 0x22
-    slot_moby(w, 0x6c, lbu(0x0013d4c0 + 0x23) != 0 ? 0x197 : -1, OVF(0x00282d38));
-    slot_moby(w, 0x70, lbu(0x0013d4c0 + 0x21) != 0 ? 0x266 : -1, OVF(0x00282d38));
-    slot_moby(w, 0x74, lbu(0x0013d4c0 + 0x22) != 0 ? 0x26a : -1, OVF(0x00282d38));
+    slot_moby(w, 0x6c, inventory_view().owned[0x23] != 0 ? 0x197 : -1, OVF(0x00282d38));
+    slot_moby(w, 0x70, inventory_view().owned[0x21] != 0 ? 0x266 : -1, OVF(0x00282d38));
+    slot_moby(w, 0x74, inventory_view().owned[0x22] != 0 ? 0x26a : -1, OVF(0x00282d38));
     // the item 0x18's orbs (0x141347 of them, 0x141346 already risen)
     for (uint32_t k = 0; k < 8; ++k) {
         const uint32_t off = 0x78 + k * 4;

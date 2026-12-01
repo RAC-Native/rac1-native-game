@@ -13,6 +13,7 @@
 //   - the hero in box +0x2c: 0x13d3f6 set.
 // The boxes' latest one (+0x40) keeps a message from repeating; +0x3c / +0x38 count the frames in the boxes. The
 // original's order of calls is kept. Header quartu_mobys.h.
+#include <game/hero/inventory.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/lib/libgcc_fp.h>
@@ -72,7 +73,7 @@ void qua_class1469_update_l15(uint32_t m) {
         const uint32_t st = pad != 0 ? lbu(pad + 0x20) : 0;
         if (pad != 0 && lh(pad + 0xa6) == 0x4e && st != 0xfe && st != 0xfd && st != 3 && point_in_box(HERO_POS, lw(pv + 0xc)) != 0 &&
             hero_free(lwu(HERO + 0x208c)) && no_message_running()) {
-            if (lbu(0x0013d4df) == 0) {
+            if (inventory_view().owned[0x1f] == 0) {
                 reminder(HINTS + 0x3da, TXT(0x3a98), 0x7b);
             } else if (lhu(HINTS + 0x3e0) != 0) {
                 reminder(HINTS + 0x3e2, TXT(0x3a99), 0x7c);
@@ -111,7 +112,7 @@ void qua_class1469_update_l15(uint32_t m) {
         const uint32_t st = pad != 0 ? lbu(pad + 0x20) : 0;
         if (pad != 0 && lh(pad + 0xa6) == 0x4e && st != 0xfe && st != 0xfd && st != 3 && lw(pv + 0x34) < lw(pv + 0x3c) && box != -1 &&
             box != lw(pv + 0x40) && hero_free(lwu(HERO + 0x208c)) && no_message_running()) {
-            if (lbu(0x0013d4df) != 0) {
+            if (inventory_view().owned[0x1f] != 0) {
                 sw(pv + 0x34, static_cast<uint32_t>(frame_scale_i(0x708)));
                 if (lw(0x00141d54) >= 0) sub_00203908(TXT(0x3a9a), 0x7d);
                 sw(pv + 0x40, static_cast<uint32_t>(box));
@@ -128,7 +129,7 @@ void qua_class1469_update_l15(uint32_t m) {
         sub_00203908(TXT(0x3a9c), 0x80);
 
     // ---- box +0x20: the level's bit not in 0x141d7c
-    if (point_in_box(HERO_POS, lw(pv + 0x20)) != 0 && no_message_running() && lbu(0x0013d4c4) == 0 &&
+    if (point_in_box(HERO_POS, lw(pv + 0x20)) != 0 && no_message_running() && inventory_view().owned[0x4] == 0 &&
         (lwu(0x00141d7c) & (1u << (lwu(0x0015ed84) & 31))) == 0)
         sub_00203908(TXT(0x3a9d), 0x82);
     box = -1;
@@ -146,7 +147,7 @@ void qua_class1469_update_l15(uint32_t m) {
         sw(pv + 0x38, 0);
         sw(pv + 0x40, 0xffffffffu);
     }
-    if (frame_scale_i(0xe10) < lw(pv + 0x38) && box != -1 && sub_0020d568() != 0 && no_message_running() && lbu(0x0013d4c4) != 0) {
+    if (frame_scale_i(0xe10) < lw(pv + 0x38) && box != -1 && sub_0020d568() != 0 && no_message_running() && inventory_view().owned[0x4] != 0) {
         sub_00203908(TXT(0x4e2e), 0x78);
         sw(pv + 0x40, static_cast<uint32_t>(box));
         sw(pv + 0x38, 0);

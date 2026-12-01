@@ -22,6 +22,7 @@
 //   +0x40, +0x44 two pumps (class 280) and +0x48, +0x4c two Trespasser pads (class 615): their goal flags 0x13d3a6 /
 //         0x13d3a7 set once the pumps are in state 5, 0x13d3a4 / 0x13d3a5 once the pads are in state 4 (solved)
 // States: 0 set up, 1 runs.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/eudora_mobys.h>
 #include <game/ovl/ovl.h>
@@ -106,7 +107,7 @@ void eud_class1343_update_l4(uint32_t m) {
             sw(pv + 0x14, lwu(0x0015eeac));
             hero_stat_use(S + 0xc0);
         } else if (!(lhu(S + 0xc0) < 3)) {
-            if (lbu(0x0013d4d4) == 0) {  // (no Glove of Doom)
+            if (inventory_view().owned[0x14] == 0) {  // (no Glove of Doom)
                 if (lhu(H + 0xe8) == 0) sub_00203908(0xfa1, 0x1d);
             } else if (frame_scale_i(0x4650) < frames_since(0x001417c2) && lhu(H + 0xe0) == 0) {  // (5 minutes)
                 sub_00203908(0xfa0, 0x1c);
@@ -128,7 +129,7 @@ void eud_class1343_update_l4(uint32_t m) {
     }
 
     // ---- the Suck Cannon's hint once its item flag 0x13d4e8 + 9 is set
-    if (lbu(0x0013d4f1) != 0 && message_idle() && lhu(H + 0xf0) == 0) sub_00203908(0xfa2, 0x1e);
+    if (inventory_view().given[0x9] != 0 && message_idle() && lhu(H + 0xf0) == 0) sub_00203908(0xfa2, 0x1e);
 
     // ---- the box +0x3c
     if (in_box(pv, 0x3c) && lhu(S + 0xf8) == 0 && message_idle() && lhu(H + 0x3b8) == 0) sub_00203908(0x4e2d, 0x77);
@@ -141,7 +142,7 @@ void eud_class1343_update_l4(uint32_t m) {
 
     // ---- the box +4: the Trespasser's hints
     if (in_box(pv, 4) && hero_at_ease() && message_idle()) {
-        if (lbu(0x0013d4da) == 0) {  // (no Trespasser)
+        if (inventory_view().owned[0x1a] == 0) {  // (no Trespasser)
             hint_again(0xfa3, 0x1f);
         } else if (moby_in_state(pv, 0x48, 0x267, 4)) {  // (its pad solved)
             hero_stat_use(S + 0x88);

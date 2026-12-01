@@ -1,6 +1,7 @@
 // Orxon's own moby classes (level 10): the classes of the level's scenes and messages: 1326 (the vendor of the two
 // purchases that start a scene), 1344 (the help messages and the Gadgebot run's record) and 1555 (the scenes' smoke).
 // Header orxon_classes.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/level_change.h>
@@ -113,11 +114,11 @@ void orx_class1344_update_l10(uint32_t m) {
             sub_00203908(0x2713, 0x38);
         }
     }
-    if (lw(OV(0x0015f5c4)) == 0 && lbu(0x0013d504) != 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141b18) == 0)
+    if (lw(OV(0x0015f5c4)) == 0 && inventory_view().given[0x1c] != 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141b18) == 0)
         sub_00203908(0x2711, 0x36);
     if (point_in_box(HERO_POS, lw(pv + 8)) != 0) {
         const uint32_t s = lwu(0x001413dc);
-        if ((s < 2 || s == 9) && lbu(0x0013d4cb) == 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141c48) == 0)
+        if ((s < 2 || s == 9) && inventory_view().owned[0xb] == 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141c48) == 0)
             sub_00203908(0x2715, 0x5c);
     }
     bool restless = false;  // a Gadgebot not standing by

@@ -1,5 +1,6 @@
 // Ported overlay code: Suck Cannon (item 0x09) hand moby state machine, vortex beam simulation/draw,
 // carried-moby suction helpers, and ammo bar HUD callbacks.
+#include <game/hero/inventory.h>
 #include <game/ovl/suck_cannon.h>
 
 #include <game/collision/collision.h>
@@ -24,7 +25,7 @@ namespace rac1 {
 namespace {
 
 constexpr uint32_t HERO = 0x0013f350u;
-constexpr uint32_t GOLD_SUCK_CANNON = 0x0013e529u;
+constexpr uint32_t SUCK_CANNON_ITEM = 0x9;  // the item id (its gold version: inventory_view().gold)
 constexpr uint32_t SUCK_SLOTS = 0x001413a0u;  // HERO + 0x2050
 constexpr uint32_t PAD_BTN = 0x0013cae0u;
 
@@ -193,7 +194,7 @@ void suck_2da058(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t t0
     if (res != 2) return;
     if (lh(a3 + 0x68) == 3) return;
 
-    const bool gold = lbu(GOLD_SUCK_CANNON) != 0u;
+    const bool gold = inventory_view().gold[SUCK_CANNON_ITEM] != 0u;
     const int32_t total = static_cast<int32_t>(lwu(HERO + 0x2078) + lwu(HERO + 0x207c));
     if (total >= (gold ? 10 : 5)) return;
 
@@ -206,7 +207,7 @@ void suck_2da058(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t t0
     swc1(a2 + 0x58, 1.0f);
     swc1(a3 + 0x64, vec2_distance(V(a2 + 0x10), V(t0)));
 
-    const int32_t cap = (lbu(GOLD_SUCK_CANNON) != 0u) ? 10 : 5;
+    const int32_t cap = (inventory_view().gold[SUCK_CANNON_ITEM] != 0u) ? 10 : 5;
     for (int32_t slot = 0; slot < cap; ++slot) {
         const uint32_t slot_addr = SUCK_SLOTS + static_cast<uint32_t>(slot) * 4u;
         if (lwu(slot_addr) == 0u) {
@@ -624,7 +625,7 @@ void suck_2da360(uint32_t a0, uint32_t a1) {
                     const bool can_suck =
                         (dist2d < 15.0f) &&
                         (suck_2d9f78() == 0) &&
-                        (lw(HERO + 0x2078) < (lbu(GOLD_SUCK_CANNON) != 0u ? 10 : 5));
+                        (lw(HERO + 0x2078) < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5));
                     if (!can_suck) {
                         if (lh(rec + 0x68) != 0) suck_2da1e0(m);
                     } else {
@@ -705,7 +706,7 @@ void suck_2df048(uint32_t a0) {
 void suck_2da660() {
     sw(HERO + 0x2078, 0u);
     sw(HERO + 0x207c, 0u);
-    for (int32_t i = 0; i < (lbu(GOLD_SUCK_CANNON) != 0u ? 10 : 5); ++i) {
+    for (int32_t i = 0; i < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5); ++i) {
         const uint32_t slot_addr = SUCK_SLOTS + (static_cast<uint32_t>(i) << 2);
         const uint32_t m = lwu(slot_addr);
         if (m == 0u) continue;
@@ -738,7 +739,7 @@ void suck_cannon_update(uint32_t m) {
     const uint8_t st = lbu(m + 0x20);
     switch (st) {
     case 0: {  // init (0x002da880)
-        for (int32_t i = 0; i < (lbu(GOLD_SUCK_CANNON) != 0u ? 10 : 5); ++i) {
+        for (int32_t i = 0; i < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5); ++i) {
             const uint32_t slot_addr = SUCK_SLOTS + (static_cast<uint32_t>(i) << 2);
             const uint32_t entry = lwu(slot_addr);
             if (entry != 0u) {
@@ -821,7 +822,7 @@ void suck_cannon_update(uint32_t m) {
         if (lwu(HERO + 0x207c) != 0u) {
             keep_sucking = true;
         } else {
-            const int32_t cap = (lbu(GOLD_SUCK_CANNON) != 0u) ? 10 : 5;
+            const int32_t cap = (inventory_view().gold[SUCK_CANNON_ITEM] != 0u) ? 10 : 5;
             if (lw(HERO + 0x2078) < cap && suck_2d9f78() == 0 &&
                 ((lwu(PAD_BTN) & lwu(HERO + 0x10a0)) != 0u || lwu(pvar + 0x8) != 0u) &&
                 lbu(HERO + 0x20ac) == 0u && lbu(HERO + 0x20a7) == 0u) {
@@ -934,7 +935,7 @@ void suck_cannon_update(uint32_t m) {
         if (!(0.0f <= moby_anim_time(m))) break;
 
         uint32_t proj = 0u;
-        for (int32_t i = 0; i < (lbu(GOLD_SUCK_CANNON) != 0u ? 10 : 5); ++i) {
+        for (int32_t i = 0; i < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5); ++i) {
             const uint32_t slot_addr = SUCK_SLOTS + (static_cast<uint32_t>(i) << 2);
             const uint32_t cand = lwu(slot_addr);
             if (cand != 0u) {
@@ -1197,7 +1198,7 @@ void suck_camera_237798(uint32_t p0) {
 // orig: 0x002377b8
 void suck_camera_2377b8(uint32_t p0) {
     hud_plain_update(p0);
-    sw(p0 + 0x8, lbu(GOLD_SUCK_CANNON) == 0u ? 5u : 10u);
+    sw(p0 + 0x8, inventory_view().gold[SUCK_CANNON_ITEM] == 0u ? 5u : 10u);
     if (lwu(HERO + 0x10b8) == 9u && lbu(HERO + 0x20a4) == 0u) {
         sw(p0 + 0x7c, static_cast<uint32_t>(frame_scale_i(0x78) + 0x1e));
     } else if (lw(p0 + 0x7c) >= 31) {

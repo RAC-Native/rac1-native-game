@@ -5,6 +5,7 @@
 //
 // The GS packets go into the frame's packet buffer (its cursor 0x1611c0, CUR below) word for word as the original writes
 // them: the oracle compares all of the EE memory.
+#include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
 #include <game/enhance/fixes102.h>
@@ -63,9 +64,9 @@ constexpr uint64_t sx(uint32_t v) { return sx(static_cast<int32_t>(v)); }
 uint32_t cursor_entry() { return entry(lw(VS + CURSOR)); }
 int32_t cursor_item() { return lw(cursor_entry() + E_ITEM); }
 uint32_t item_rec(int32_t item) { return ITEMS + static_cast<uint32_t>(item) * 0x18; }
-bool ammo_short(int32_t item) { return lw(AMMO + static_cast<uint32_t>(item) * 4) < static_cast<int32_t>(lhu(item_rec(item) + 0xe)); }
+bool ammo_short(int32_t item) { return inventory_view().ammo[static_cast<uint32_t>(item)] < static_cast<int32_t>(lhu(item_rec(item) + 0xe)); }
 int32_t round_price(int32_t item) { return lhu(item_rec(item) + (lw(VS + PDA) != 0 ? 0xau : 0x8u)); }
-int32_t weapon_price(int32_t item) { return lw(item_rec(item) + (lbu(SECOND_PRICES) != 0 ? 4u : 0u)); }
+int32_t weapon_price(int32_t item) { return lw(item_rec(item) + (inventory_view().owned[0x23] != 0 ? 4u : 0u)); }
 uint32_t text(uint32_t site, int32_t id) { return vendor_buy_all_text(site, id); }
 
 // orig: (helper) a CNT + DIRECT tag of `qwc` quadwords at `p`
@@ -382,8 +383,8 @@ void panel_monitor() {
     } else {
         text_med(6, 8, WHITE, text(SITE_MONITOR_WEAPON_NAME, lw(HUD_ITEMS + static_cast<uint32_t>(item) * 0x4c)), -1);
         price_format(buf, lw(item_rec(cursor_item())));
-        text_right(0x76, 0x65, lbu(SECOND_PRICES) == 0 ? WHITE : 0x80808080u, buf, -1);
-        if (lbu(SECOND_PRICES) != 0) {
+        text_right(0x76, 0x65, inventory_view().owned[0x23] == 0 ? WHITE : 0x80808080u, buf, -1);
+        if (inventory_view().owned[0x23] != 0) {
             price_strike(text_width_small(buf, -1));
             price_format(buf, weapon_price(cursor_item()));
             text_right(0x76, 0x55, WHITE, buf, -1);

@@ -4,6 +4,7 @@
 // the memory card save asked for) and its callees; the level exit 0x292e08 (the overlay's main
 // loop left: the next level made current, its header and files read, back to the base ELF's
 // overlay load).
+#include <game/hero/inventory_state.h>
 #include <game/enhance/sections.h>
 #include <game/enhance/setpieces.h>
 #include <game/lib/libcdvd.h>
@@ -58,8 +59,10 @@ int32_t save_block_write(uint32_t dst, int32_t index, uint32_t list) {
             sw(out, lwu(e + 8));
             sw(out + 4, lwu(e + 4));
             out += 8;
-            if (!level_slots_save_record(list, index, e, out))  // enhancement: the base level's records while a level mod's are in memory
+            if (!level_slots_save_record(list, index, e, out)) {  // enhancement: the base level's records while a level mod's are in memory
+                const InventoryEeRead inv(src + static_cast<uint32_t>(index * size), static_cast<uint32_t>(size));  // (an item of the inventory: its EE image made current first, inventory_state.h)
                 mem_copy(out, src + static_cast<uint32_t>(index * size), lw(e + 4));
+            }
             const uint32_t n = lwu(e + 4);
             e += 0x10;
             out += n;

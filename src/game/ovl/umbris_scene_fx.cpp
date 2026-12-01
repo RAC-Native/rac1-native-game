@@ -3,6 +3,7 @@
 // overlay. Header umbris_mobys.h, registered in umbris_mobys.cpp. Addresses
 // are Umbris's (`orig: L7:`); Umbris-only data is L7_ADDR, the base ELF's are bare (the ammo counts 0x13d428, the hero
 // 0x13f3d0), the paths the level-data facade's.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -68,7 +69,7 @@ void umb_class1142_update_l7(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x20);
     for (int32_t idx = 0; lw(L7_ADDR(0x00161ca0) + static_cast<uint32_t>(idx << 2)) != -1; ++idx) {
         const uint32_t item = lwu(L7_ADDR(0x00161ca0) + static_cast<uint32_t>(idx << 2));
-        const float have_f = int_to_float(lw(0x0013d428u + (item << 2)));
+        const float have_f = int_to_float(inventory_view().ammo[item]);
         const uint32_t row = static_cast<uint32_t>(static_cast<int32_t>(L7_ADDR(0x001c4130)) + static_cast<int32_t>(item) * 0x18);
         const float max_f = int_to_float(static_cast<int32_t>(lhu(row + 0xe)));
         const float ratio = fpu_div(have_f, max_f);

@@ -6,6 +6,7 @@
 // cluck timer, +0x66 the state timer, +0x68 the turn rate, +0x6c the fall speed, +0x70 the countdown to its end under load
 // (-1: none), +0x74 the puffs (an explosion when it bursts), +0x78 its health (it bursts below 1), +0x7c the hit timer.
 // Its states: 1 idle (pecking), 2 turning away from the hero, 3 running away, 4 fleeing, 5 carried, 6 gone (not drawn).
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/lib/libc.h>
@@ -22,7 +23,7 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t HERO_POS = 0x0013f3d0u;
-constexpr uint32_t GOLD_MORPH_FLAG = 0x0013e535u;  // (0x13e520 + item 0x15)
+constexpr uint32_t MORPH_ITEM = 0x15;  // the item id (its gold version: inventory_view().gold)
 constexpr uint32_t FRAME_DT = 0x0015ed60u;
 constexpr uint32_t FRAME_SCALE = 0x0015ed6cu;
 constexpr uint32_t FRAME_SCALE_2 = 0x0015ed70u;
@@ -178,7 +179,7 @@ uint32_t chicken_debris_spawn(uint32_t chicken, uint32_t pos, uint32_t vel) {
     sw(pv + 0x1c, static_cast<uint32_t>(frame_scale_i(rand_range(life_lo, life_hi))));
     float scale = fpu_mul(lwc1(m + 0x2c), lwc1(DEBRIS_SCALE));
     swc1(m + 0x2c, scale);
-    if (lbu(GOLD_MORPH_FLAG) != 0) {
+    if (inventory_view().gold[MORPH_ITEM] != 0) {
         scale = fpu_add(scale, scale);
         swc1(m + 0x2c, scale);
     }
@@ -208,7 +209,7 @@ void chicken_update(uint32_t m) {
         swc1(pv + 0x78, 1.0f);
     }
     if (lbu(m + 0x20) == 6) return;
-    joint_node_scale(m, lwu(CHICKEN_JOINT), pv + 0x20, lbu(GOLD_MORPH_FLAG) != 0 ? 5.0f : u2f(0x40f66666u));
+    joint_node_scale(m, lwu(CHICKEN_JOINT), pv + 0x20, inventory_view().gold[MORPH_ITEM] != 0 ? 5.0f : u2f(0x40f66666u));
 
     const uint32_t frame = ee_stack_alloc(0x40);
     const uint32_t home = frame;          // where it stands (the walker steps from it, and move it)

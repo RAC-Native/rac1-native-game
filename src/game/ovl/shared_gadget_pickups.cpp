@@ -7,6 +7,7 @@
 // camera 0x166e00, the scripted camera 0x179410; the base ELF's (bare): the hero 0x13f350, the items owned 0x13d4e8, the
 // story flags 0x13d38a / 0x13d400, the level number 0x15ed84, the frame scales 0x15ed6c / 0x15ed70. Header
 // shared_gadget_pickups.h.
+#include <game/hero/inventory.h>
 #include <game/ovl/shared_gadget_pickups.h>
 
 #include <game/collision/collision.h>
@@ -44,7 +45,7 @@ void gadget_pickup_update(uint32_t m) {
     switch (lbu(m + 0x20)) {  // (the level's jump table of six states: 0x1fad40 on Aridia)
     case 0:  // (L2:0x002ea294) set up on the floor, turned up; gone once owned
         glitter_pvars_init(m, 0);
-        if (lbu(0x0013d4e8 + static_cast<uint32_t>(item)) != 0) {
+        if (inventory_view().given[static_cast<uint32_t>(item)] != 0) {
             moby_retire(m);
             return;
         }

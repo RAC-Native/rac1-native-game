@@ -1,6 +1,7 @@
 // Ported overlay code: the Morph-o-Ray (item 0x15, hand update 0x2bc7e8), target selection (0x2bc3b0),
 // beam spine/helices/rings update (0x2bcf98 / 0x2bd0a0), particle 0x4e spawn (0x275910), and chicken
 // transformation (0x2c92d8 / 0x2c9348), and class 804 (0x2d7f88, a piece on the hand moby).
+#include <game/hero/inventory.h>
 #include <game/ovl/morph.h>
 
 #include <game/collision/collision.h>
@@ -22,7 +23,7 @@ constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t HERO_POS = 0x0013f3d0u;
 constexpr uint32_t CAM_UP = 0x0013f5e0u;
 constexpr uint32_t PAD_HELD = 0x0013cae0u;
-constexpr uint32_t GOLD_MORPH_FLAG = 0x0013e535u;
+constexpr uint32_t MORPH_ITEM = 0x15;  // the item id (its gold version: inventory_view().gold)
 
 void morph_275910_v(const Vec4& pos, uint32_t p1, uint32_t p2, uint32_t p3, uint32_t p4, const Vec4& vel, uint32_t p6,
                     float pf12, float pf13) {
@@ -519,10 +520,10 @@ void morph_2c9348(uint32_t p0) {
     const int32_t wait_hi = frame_scale_i(0x12c);
     sh(pv + 0x64u, static_cast<uint32_t>(rand_range(wait_lo, wait_hi)));
 
-    const uint32_t gold = lbu(GOLD_MORPH_FLAG);
+    const uint32_t gold = inventory_view().gold[MORPH_ITEM];
     sw(pv + 0x70u, 0xffffffffu);
     swc1(pv + 0x78u, fpu_add(fpu_mul(int_to_float(static_cast<int32_t>(gold)), 3.0f), 1.0f));
-    sw(pv + 0x74u, lbu(GOLD_MORPH_FLAG));
+    sw(pv + 0x74u, inventory_view().gold[MORPH_ITEM]);
     sb(m + 0xbcu, lbu(pv + 0x74u));
     moby_drop_bolts(p0, 0u, -1);
 
@@ -695,7 +696,7 @@ void morph_update(uint32_t m) {
         }
 
         if (update_meter) {
-            const float gold_mult = fpu_add(fpu_mul(int_to_float(static_cast<int32_t>(lbu(GOLD_MORPH_FLAG))), u2f(0x3ea8f5c3u)), 1.0f);
+            const float gold_mult = fpu_add(fpu_mul(int_to_float(static_cast<int32_t>(inventory_view().gold[MORPH_ITEM])), u2f(0x3ea8f5c3u)), 1.0f);
             const float drain = fpu_mul(fpu_mul(lwc1(OV(0x001616e0u)), lwc1(0x0015ed6cu)), gold_mult);
             float hp = fpu_sub(lwc1(pv + 0x18u), drain);
             if (hp < 0.0f) {

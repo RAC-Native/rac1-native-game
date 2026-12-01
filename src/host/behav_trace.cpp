@@ -1,4 +1,5 @@
 // See behav_trace.h.
+#include <game/hero/inventory.h>
 #include <host/behav_trace.h>
 
 #include <game/hero/hero.h>
@@ -170,7 +171,6 @@ void behav_trace_audio_stop_streams() {
 void behav_trace_frame(uint64_t game_frame) {
     if (!g_active || g_file == nullptr) return;
 
-    constexpr uint32_t W_AMMO = 0x0013d428u; // per-item ammo table
 
     const int32_t level_id = lw(0x0015ed84u);
     const int32_t ovl_unit = ovl_reloc_level();
@@ -186,7 +186,7 @@ void behav_trace_frame(uint64_t game_frame) {
     const int32_t hero_substate = hero_view().substate;
     const int32_t hero_health = hero_view().health;
     const int32_t hero_item = hero_view().slots[0].item;
-    const int32_t hero_ammo = (hero_item >= 0 && hero_item < 0x25) ? lw(W_AMMO + static_cast<uint32_t>(hero_item) * 4u) : 0;
+    const int32_t hero_ammo = (hero_item >= 0 && hero_item < 0x25) ? inventory_view().ammo[static_cast<uint32_t>(hero_item)] : 0;
 
     float hero_pos[3] = {hero_view().pos.x, hero_view().pos.y, hero_view().pos.z};
     float hero_rot[3] = {hero_view().rot.x, hero_view().rot.y, hero_view().rot.z};

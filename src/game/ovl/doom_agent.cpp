@@ -6,6 +6,7 @@
 // +0x10 the last contact point (its normal +0x20), +0x30 the glove moby, +0x34 the glow timer, +0x38
 // the bounce / spawn timer (u16), +0x3a a flag (the throw is under way), +0x3c the agents spawned.
 // The draw callback 0x2c7df8 (two crossed discs at the contact point) is queued by the collision step.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
@@ -407,7 +408,7 @@ void doom_agent_update(uint32_t m) {
     }
     case 2: {
         const float f22 = 0.5f;
-        const float f21 = int_to_float(lbu(0x0013e534)) + 1.0f;
+        const float f21 = int_to_float(inventory_view().gold[0x14]) + 1.0f;
         const float f2 = lwc1(lwu(m + 0x24) + 0x24);
         const float f3 = lwc1(m + 0x2c);
         if (f3 < (f2 * f22) * f21) swc1(m + 0x2c, f3 + ((f2 * (lwc1(0x0015ed60) * u2f(0x3d4ccccdu))) * f21));

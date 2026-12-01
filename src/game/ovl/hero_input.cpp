@@ -1,5 +1,6 @@
 // Ported overlay code: the hero's per-frame input -> state transitions (0x229b70) and the
 // checks it runs before the per-state part.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/ovl/hero_l1.h>
@@ -56,7 +57,7 @@ int32_t hero_try_jump(int32_t back, int32_t no_plain) {
 int32_t hero_water_air() {
     if (lw(P + 0x208c) == 0x11) {
         int32_t used = 0;
-        if (lbu(0x0013d4c6) == 0) {
+        if (inventory_view().owned[0x6] == 0) {
             const int32_t span = frame_scale_i(0x3c) * 15;
             const int32_t per = span != 0 ? 10000 / span : 0;
             camera_request(4, 0x753f, OVF(0x00236268), OVF(0x00236458), OVF(0x002365a8), P + 0x22a0, 10000);
@@ -86,7 +87,7 @@ int32_t hero_water_air() {
     Vec4 b = a;
     b.z = b.z + u2f(0x3e99999au);
     if (segment_collide_v(a, b, 2, lwu(P + 0x2080), nullptr) == 0) return 0;
-    hero_set_state(lbu(0x0013d4c4) != 0 && (buttons() & 0xa) != 0 ? 0x35u : 0x33u, 1);
+    hero_set_state(inventory_view().owned[0x4] != 0 && (buttons() & 0xa) != 0 ? 0x35u : 0x33u, 1);
     return 1;
 }
 
@@ -209,7 +210,7 @@ int32_t hero_jump_input() {
     if (!(frame_scale_i(6) < lw(P + 0x198))) return 0;
     if (pad_button_history(0x40, win, nullptr) == 0) return 0;
     const float k = fs6c() * u2f(0x3f666666u);
-    const bool wall = sub_0020d498(3) == 2 && lbu(0x0013d4c2) != 0 && lh(P + 0x22d8) == 0 &&
+    const bool wall = sub_0020d498(3) == 2 && inventory_view().owned[0x2] != 0 && lh(P + 0x22d8) == 0 &&
                       (2.5f < lwc1(P + 0x248) || lwc1(P + 0x250) < u2f(0x3f490fdbu)) &&
                       u2f(0x3f333333u) < lwc1(P + 0x229c) && k < lwc1(P + 0x168);
     if (wall) {
@@ -226,7 +227,7 @@ int32_t hero_jump_input() {
         hero_set_state(0xd, 1);
         return 1;
     }
-    if (sub_0020d498(3) == 2 && lh(P + 0x22d8) == 0 && lbu(0x0013d4c2) != 0) {
+    if (sub_0020d498(3) == 2 && lh(P + 0x22d8) == 0 && inventory_view().owned[0x2] != 0) {
         hero_set_state(0xf, 1);
         return 1;
     }
@@ -602,7 +603,7 @@ int32_t hero_item_use() {
     }
     if (lw(P + 0x198) == t0) {  // no state change: crouch on R1 over a low ceiling
         constexpr OvConst<0x0015f674u> TIMER{};
-        const bool can = sub_0020d498(3) == 3 && lw(P + 0x2084) != 0x81 && (lh(P + 0x308) == 0 || lbu(0x0013d4dc) == 0) &&
+        const bool can = sub_0020d498(3) == 3 && lw(P + 0x2084) != 0x81 && (lh(P + 0x308) == 0 || inventory_view().owned[0x1c] == 0) &&
                          lh(P + 0x22d8) == 0;
         if (can) {
             timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(TIMER)));

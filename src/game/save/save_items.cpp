@@ -3,6 +3,7 @@
 
 #include <formats/level_cache.h>
 #include <formats/overlay_tables.h>
+#include <game/hero/inventory_state.h>
 #include <game/level/level_cache_load.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/ovl_common.h>
@@ -115,6 +116,7 @@ void read_item(const Item& it, int level, std::vector<uint8_t>& out) {
         if (kept) return;
     }
     const uint32_t src = it.addr + static_cast<uint32_t>(level) * it.size;
+    const InventoryEeRead inv(src, it.size);  // (an item of the inventory: its EE image made current first, inventory_state.h)
     for (uint32_t i = 0; i < it.size; ++i) out[i] = lbu(src + i);
 }
 
@@ -134,6 +136,7 @@ bool write(List list, uint32_t id, int level, std::span<const uint8_t> bytes) {
     if (!level_ok(list, level) || !find(list, id, it)) return false;
     const uint32_t dst = it.addr + static_cast<uint32_t>(level) * it.size;
     const size_t n = std::min<size_t>(it.size, bytes.size());
+    const InventoryEeWrite inv(dst, static_cast<uint32_t>(n));  // (an item of the inventory: taken into its host copy, inventory_state.h)
     for (size_t i = 0; i < n; ++i) sb(dst + static_cast<uint32_t>(i), bytes[i]);
     return true;
 }

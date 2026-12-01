@@ -2,6 +2,7 @@
 // over the item 0x17 (class 925). Both turn their head toward the hero when he stands in front of them, else look
 // around now and then. Ported by hand from Rilgar's own code (L5:0x317470, 0x3180a0), the original's order of calls
 // and float operations kept.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/level_change.h>
@@ -143,7 +144,7 @@ void ril_class925_update_l5(uint32_t m) {
     }
     const uint32_t state = lbu(m + 0x20);
     if (state == 0) {  // (0x00318138)
-        if (lbu(0x0013d4ff) != 0) {
+        if (inventory_view().given[0x17] != 0) {
             moby_retire(m);
             return;
         }

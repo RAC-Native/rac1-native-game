@@ -1,5 +1,6 @@
 // Ported overlay code: Devastator rocket projectile (class 0x99, update 0x002b03a0),
 // Gold Devastator ricochet target search (0x002affa8), and VU0 matrix/vector helpers.
+#include <game/hero/inventory.h>
 #include <game/ovl/rocket.h>
 
 #include <bit>
@@ -108,7 +109,7 @@ void rocket_2affa8(uint32_t p0, uint32_t p1, uint32_t p2) {
 
         if (best_dist < dist3d) continue;
 
-        const float gold_cone = fpu_mul(int_to_float(static_cast<int32_t>(lbu(0x0013e52bu))), u2f(0x3f32b8c2u));
+        const float gold_cone = fpu_mul(int_to_float(static_cast<int32_t>(inventory_view().gold[0xb])), u2f(0x3f32b8c2u));
         const float pitch_adj = fpu_add(aim_pitch, fpu_mul(lwc1(HERO + 0x2e4), 0.5f));
         Vec4 cone_pt{};
         vec_from_spherical_v(cone_pt, dist3d, aim_yaw, pitch_adj);
@@ -193,7 +194,7 @@ void devastator_rocket_update(uint32_t m) {
     Vec4 hero_vel_scaled = hero_vel_sum;
     vec3_scale(hero_vel_scaled, hero_vel_scaled, carry_ratio);
 
-    const float gold_scale = fpu_add(int_to_float(static_cast<int32_t>(lbu(0x0013e52bu))), 1.0f);
+    const float gold_scale = fpu_add(int_to_float(static_cast<int32_t>(inventory_view().gold[0xb])), 1.0f);
 
     // Homing & quadratic lead guidance
     float yaw_goal, pitch_goal;
@@ -334,7 +335,7 @@ void devastator_rocket_update(uint32_t m) {
         Vec4 spark_vel{0.0f, 0.0f, u2f(0x3ca3d70au), 0.0f};
         mat3_transform(spark_vel, spark_vel, M(m + 0xc0));
         vec_rotate_axis(spark_vel, spark_vel, V(m + 0xc0), rand_angle());
-        const uint32_t scol = color_swap_channels(0x4f007fffu, lbu(0x0013e52bu));
+        const uint32_t scol = color_swap_channels(0x4f007fffu, inventory_view().gold[0xb]);
         const uint32_t slife = static_cast<uint32_t>(frame_scale_i(0x0f));
         (void)spawn_particle_15_v(trail_pos, spark_vel, scol, 0x1fffffffu, slife, 1u, u2f(0x46c35000u));
     }
@@ -395,7 +396,7 @@ void devastator_rocket_update(uint32_t m) {
         tang = V(OV(0x00160660u));
         mat3_transform(tang, tang, M(m + 0xc0));
         mat3_transform(norm, norm, M(m + 0xc0));
-        if (lbu(0x0013e52bu) == 0) {
+        if (inventory_view().gold[0xb] == 0) {
             moby_list_remove(m, OV(0x001b0770u));
             moby_retire(m);
             return;
@@ -455,8 +456,8 @@ void devastator_rocket_update(uint32_t m) {
                 fvel.z = fpu_add(fvel.z, fpu_mul(lwc1(0x0015ed6cu), 5.0f));
                 vec3_add(fvel, fvel, refl);
 
-                const uint32_t c0 = color_swap_channels(0x4f007fffu, lbu(0x0013e52bu));
-                const uint32_t c1 = color_swap_channels(0x1f00007fu, lbu(0x0013e52bu));
+                const uint32_t c0 = color_swap_channels(0x4f007fffu, inventory_view().gold[0xb]);
+                const uint32_t c1 = color_swap_channels(0x1f00007fu, inventory_view().gold[0xb]);
                 const float flen = vec3_length(fvel);
                 const float gs = lwc1(0x0015ed6cu);
                 if (1.0f < flen) {
@@ -507,9 +508,9 @@ void devastator_rocket_update(uint32_t m) {
                 const float p_spd = fpu_sub(fpu_mul(r_spd, gs), fpu_mul(close_bias, gs));
 
                 const uint32_t i0 = static_cast<uint32_t>(rand_mod(6));
-                const uint32_t c0 = color_swap_channels(lwu(OV(0x001e99f0u) + (i0 << 2)), lbu(0x0013e52bu));
+                const uint32_t c0 = color_swap_channels(lwu(OV(0x001e99f0u) + (i0 << 2)), inventory_view().gold[0xb]);
                 const uint32_t i1 = static_cast<uint32_t>(rand_mod(6));
-                const uint32_t c1 = color_swap_channels(lwu(OV(0x001e9a08u) + (i1 << 2)), lbu(0x0013e52bu));
+                const uint32_t c1 = color_swap_channels(lwu(OV(0x001e9a08u) + (i1 << 2)), inventory_view().gold[0xb]);
 
                 const uint32_t cnt1 =
                     static_cast<uint32_t>(rand_range(frame_scale_i(0x0f), frame_scale_i(0x14))) - trim7;
@@ -536,9 +537,9 @@ void devastator_rocket_update(uint32_t m) {
                 vec3_set_length(svel, svel, slen);
 
                 const uint32_t i0 = static_cast<uint32_t>(rand_mod(6));
-                const uint32_t c0 = color_swap_channels(lwu(OV(0x001e99f0u) + (i0 << 2)), lbu(0x0013e52bu));
+                const uint32_t c0 = color_swap_channels(lwu(OV(0x001e99f0u) + (i0 << 2)), inventory_view().gold[0xb]);
                 const uint32_t i1 = static_cast<uint32_t>(rand_mod(6));
-                const uint32_t c1 = color_swap_channels(lwu(OV(0x001e9a08u) + (i1 << 2)), lbu(0x0013e52bu));
+                const uint32_t c1 = color_swap_channels(lwu(OV(0x001e9a08u) + (i1 << 2)), inventory_view().gold[0xb]);
                 const float ssz = fpu_mul(gold_scale, u2f(0x48435000u));
                 const int32_t slife =
                     rand_range(frame_scale_i(0x14), frame_scale_i(0x23)) - static_cast<int32_t>(trim10);
@@ -548,7 +549,7 @@ void devastator_rocket_update(uint32_t m) {
         }
 
         if (lwc1(OV(0x0015f5d0u)) < u2f(0x3f733333u) && 9.0f < cam_dist) {
-            const uint32_t ch = lbu(0x0013e52bu) != 0 ? 0x3cu : 0x7fu;
+            const uint32_t ch = inventory_view().gold[0xb] != 0 ? 0x3cu : 0x7fu;
             const float sh_scale = fpu_mul(gold_scale, 4.0f);
             (void)shard_spawn_v(m, V(m + 0x10), refl, static_cast<uint32_t>(frame_scale_i(0x0f)), ch, 0x7fu, ch, 0x20u,
                                 sh_scale);
@@ -557,7 +558,7 @@ void devastator_rocket_update(uint32_t m) {
         }
 
         const float sh_scale2 = fpu_mul(gold_scale, 4.0f);
-        const uint32_t ch2 = lbu(0x0013e52bu) != 0 ? 0x20u : 0x7fu;
+        const uint32_t ch2 = inventory_view().gold[0xb] != 0 ? 0x20u : 0x7fu;
         (void)shard_spawn_v(m, V(m + 0x10), refl, static_cast<uint32_t>(frame_scale_i(0x14)), ch2, 0x7fu, 0u, 0x30u,
                             sh_scale2);
         if (overloaded == 0) {
@@ -577,7 +578,7 @@ void devastator_rocket_update(uint32_t m) {
         (void)moby_sound_start(0, 0, m);
 
         if (overloaded == 0) {
-            const uint32_t src_def = (lbu(0x0013e52bu) != 0) ? OV(0x001e99a0u) : OV(0x001e9950u);
+            const uint32_t src_def = (inventory_view().gold[0xb] != 0) ? OV(0x001e99a0u) : OV(0x001e9950u);
             for (uint32_t i = 0; i < 0x50u; i += 4u) {
                 sw(sf + i, lwu(src_def + i));
             }
@@ -586,7 +587,7 @@ void devastator_rocket_update(uint32_t m) {
 
         const uint32_t bounces = lwu(pv + 0x40) + 1u;
         sw(pv + 0x40, bounces);
-        if (lbu(0x0013e52bu) == 0 || bounces == 3u) {
+        if (inventory_view().gold[0xb] == 0 || bounces == 3u) {
             moby_list_remove(m, OV(0x001b0770u));
             moby_retire(m);
             return;

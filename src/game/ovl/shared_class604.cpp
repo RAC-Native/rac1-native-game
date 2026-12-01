@@ -4,6 +4,7 @@
 // its only level-own word is the state table, replaced by a switch on the index. Header shared_class604.h.
 //
 // The pvars: the yaw it turns to +0, the turn rate +4.
+#include <game/hero/inventory.h>
 #include <game/ovl/shared_class604.h>
 
 #include <game/math/vecmath.h>
@@ -21,7 +22,7 @@ namespace rac1 {
 void class604_update(uint32_t m) {
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
-    if (pv != 0 && lbu(m + 0x20) != 0 && lbu(0x0013d4c5) != 0 && lw(0x001404a8) == 5) {
+    if (pv != 0 && lbu(m + 0x20) != 0 && inventory_view().owned[0x5] != 0 && lw(0x001404a8) == 5) {
         const float k = lwc1(0x0015ed70);
         swc1(m + 0x48, angle_seek_rate(pv + 4, lwc1(m + 0x48), lwc1(pv), fpu_mul(k, u2f(0x40c90fdbu)), fpu_mul(k, u2f(0x40b84e88u)), 0.0f));
     }

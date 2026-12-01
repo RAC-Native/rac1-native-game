@@ -1,6 +1,8 @@
+#include <optional>
 #include <stdexcept>
 #include <game/collision/collision_state.h>
 #include <game/sound/sound_state.h>
+#include <game/hero/inventory_state.h>
 #include <game/level/level_read.h>
 #include <game/level/level_registry.h>
 #include <game/ovl/cached_tables.h>
@@ -163,6 +165,7 @@ void oracle_vu_contact_reset() { g_vu_contact_reset = true; }
 
 std::unordered_set<uint32_t> g_ee_cover;  // ORACLE_COVER_EE=<end address>: the pcs the original ran (printed by check_fn)
 OrigResult call_original(uint32_t addr, const std::vector<uint32_t>& args, const std::vector<float>& fargs) {
+    const InventoryEeOnly inventory_ee;  // (the original's run reads the inventory from EE memory, its hooks' ports too: inventory_state.h)
     static EeInterpreter ee;
     static bool hooked = false;
     if (!hooked) {  // render loops the port leaves to the engine: no-ops on both sides
@@ -388,6 +391,7 @@ void restore_baseline() {
     std::memcpy(ee_get_scratchpad_base(), g_baseline_spr.data(), SPR_SIZE);
     coll_state_import();  // (stage 5, C6a: the collision's native hit and hit list follow the restored words, for a generator's own port calls)
     sound_state_import();  // (the sound block's host copy too: RAC1_SOUND_STATE=native only)
+    inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
 }
 
 // ORACLE_WRITES=1: per check, what the original actually changed in each case (the words of RAM below the interpreter's
@@ -485,6 +489,9 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
     std::unordered_set<uint32_t> hud_reached;
     for (int it = 0; it < iters; ++it) {
         const LdReadEeScope ld_ee;
+        // (the case's generator and the original read and write the inventory in EE memory; the port's run alone uses its
+        // host copy, RAC1_INVENTORY=native: inventory_state.h)
+        std::optional<InventoryEeOnly> inventory_ee(std::in_place);
         if (scope == Scope::FullRam) restore_baseline();
         const Args args = gen();
         if (focus != nullptr && (focus_name != name || (focus_case >= 0 && it != focus_case))) continue;
@@ -512,15 +519,19 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 const HudPortTrace hud_trace(hud);
                 coll_state_import();  // (stage 5, C6a: the case's EE state, as the generator and the restore left it, into the collision's native hit and hit list)
                 sound_state_import();  // (the case's EE state into the sound block's host copy: RAC1_SOUND_STATE=native only, sound_state.h)
+                inventory_ee.reset();
+                inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 ld_ee.port_run();
                 pr = port(args);
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();  // (stage 5: the collision's native results written to their EE words for the comparison: collision_state.h)
                 sound_state_flush();   // (the sound block's host copy written to its EE image for the comparison)
+                inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
             } catch (const std::exception& e) {  // a port fault is a failing case, not the end of the run
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();
                 sound_state_flush();
+                inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 std::printf("  [%s] port: %s (case %d, a0..a3 %08x %08x %08x %08x)\n", name, e.what(), it, args.i.size() > 0 ? args.i[0] : 0u,
                             args.i.size() > 1 ? args.i[1] : 0u, args.i.size() > 2 ? args.i[2] : 0u, args.i.size() > 3 ? args.i[3] : 0u);
                 ++bad;
@@ -565,15 +576,19 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 const HudPortTrace hud_trace(hud);
                 coll_state_import();  // (stage 5, C6a: the case's EE state, as the generator and the restore left it, into the collision's native hit and hit list)
                 sound_state_import();  // (the case's EE state into the sound block's host copy: RAC1_SOUND_STATE=native only, sound_state.h)
+                inventory_ee.reset();
+                inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 ld_ee.port_run();
                 pr = port(args);
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();  // (stage 5: the collision's native results written to their EE words for the comparison: collision_state.h)
                 sound_state_flush();   // (the sound block's host copy written to its EE image for the comparison)
+                inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
             } catch (const std::exception& e) {  // a port fault is a failing case, not the end of the run
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();
                 sound_state_flush();
+                inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 std::printf("  [%s] port: %s (case %d, a0..a3 %08x %08x %08x %08x)\n", name, e.what(), it, args.i.size() > 0 ? args.i[0] : 0u,
                             args.i.size() > 1 ? args.i[1] : 0u, args.i.size() > 2 ? args.i[2] : 0u, args.i.size() > 3 ? args.i[3] : 0u);
                 ++bad;

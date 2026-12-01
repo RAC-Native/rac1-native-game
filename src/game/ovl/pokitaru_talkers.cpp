@@ -3,6 +3,7 @@
 // the hero stands by, his talk sets the level's flags 0x13d4e3 / 0x13d50b, a hint and the level change). Both turn
 // their heads toward the hero (or a point they look at) with the same code at their own pvar offsets.
 // The original's order of calls and float operations kept.
+#include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
@@ -106,7 +107,7 @@ void pok_class90_update_l11(uint32_t m) {
     class_mates_mark_level(m, 0);
     switch (lbu(m + 0x20)) {
     case 0:
-        sb(m + 0x20, lbu(0x0013d4c3) != 0 ? 3u : 1u);
+        sb(m + 0x20, inventory_view().owned[0x3] != 0 ? 3u : 1u);
         talk_init(m, pv);
         swc1(pv + 0xc, u2f(0x406ccccdu));
         break;
@@ -160,7 +161,7 @@ void pok_class298_update_l11(uint32_t m) {
     case 0:
         sb(m + 0x20, 1);
         if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(0x14));
-        if (lbu(0x0013d50b) != 0) {
+        if (inventory_view().given[0x23] != 0) {
             moby_retire(m);
             return;
         }
@@ -172,7 +173,7 @@ void pok_class298_update_l11(uint32_t m) {
             hero_walk_to_l1(3.0f, m);
             sb(m + 0x20, 2);
         }
-        if (lbu(0x0013d389) == 0 && lbu(0x0013d4e3) == 0 && vec3_distance(V(m + 0x10), V(kHeroPos)) < 4.0f) {
+        if (lbu(0x0013d389) == 0 && inventory_view().owned[0x23] == 0 && vec3_distance(V(m + 0x10), V(kHeroPos)) < 4.0f) {
             const uint32_t kept = static_cast<uint32_t>(lhu(0x00141d9a)) * 600u;  // (skill point 0x86's half +2: 0x141968 + 0x86 * 8)
             const int32_t since = frame_scale_i(lw(0x0015eea4)) - static_cast<int32_t>(kept);
             const int32_t limit = static_cast<int32_t>(f2u(eer::cvt_w(fpu_mul(int_to_float(frame_scale_i(0x12)), 60.0f))));  // (cvt.w.s)
@@ -189,8 +190,8 @@ void pok_class298_update_l11(uint32_t m) {
         if (lw(L11_ADDR(0x0015f5c4)) == 2) break;  // (the scene still playing)
         sb(m + 0x20, 1);
         if (lh(pv + 4) != 2) break;
-        sb(0x0013d4e3, 1);
-        sb(0x0013d50b, 1);
+        inventory_view().owned[0x23] = 1;
+        inventory_view().given[0x23] = 1;
         sb(0x0013d389, 0);
         sub_00263d40(TXT(0x2b06), frame_scale_i(0x12c));
         level_change_request(0, -1);

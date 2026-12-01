@@ -1,5 +1,6 @@
 // Hoverboard race controller (states 0x6b..0x6f, Zoomerator item 0x24, Rilgar L5 & Kalebo III L16)
 // and Kalebo III's slide/board state 0x3e.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/hero_hoverboard.h>
@@ -348,7 +349,7 @@ void board_race_progress() {
     } else if (planet2 == 0x10u) {
         const int32_t prize = lw(pv + 0x28);
         if (prize == -1) return;
-        if (lbu(0x0013d4dfu) == 0 && lw(P + 0x8c0) == 1) {
+        if (inventory_view().owned[0x1f] == 0 && lw(P + 0x8c0) == 1) {
             sb(lwu(HB_ADDR(0x0015ffd8u)) + (static_cast<uint32_t>(prize) << 8) + 0xbc, 1);
         } else {
             sw(P + 0x890, lwu(HB_ADDR(0x0015ffd8u)) + (lwu(pv + 0x28) << 8));
@@ -525,7 +526,7 @@ void board_track_pickups_update() {
                     const uint32_t charges = lbu(P + 0x8ce) + 1u;
                     sb(P + 0x8ce, (charges & 0xffu) < 4u ? charges : 3u);
                     sw(P + 0x20b8, 0x24);
-                    sw(0x0013d4b8u, lwu(0x0013d4b8u) + 1u);
+                    inventory_view().ammo[36] = inventory_view().ammo[36].as<uint32_t>() + 1u;
                 }
             }
             group_next_r(m, m, 0, 0);

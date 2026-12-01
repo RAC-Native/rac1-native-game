@@ -4,6 +4,7 @@
 // path, taking its side paths now and then and jumping its gaps, using the boost pads, speeding up or easing off by their
 // place, with tricks in the air and sparks under the board. Level 16 only: `orig: L16:`, level data L16_ADDR / lvd::*, base
 // ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class556, class556_cases) and batch 371 (the race's dumps).
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -208,7 +209,7 @@ void kal_class556_update_l16(uint32_t m) {
         const float ride = fpu_add(fpu_mul(d, 17.0f), per);
         swc1(pv + 0x2b8, start);
         swc1(pv + 0x2b4, ride);
-        if (lbu(0x0013d4df) == 0) {  // not won yet: 0.8% slower an attempt past the fifth, down to 80%
+        if (inventory_view().owned[0x1f] == 0) {  // not won yet: 0.8% slower an attempt past the fifth, down to 80%
             float k = static_cast<float>(lw(0x0015ee3c) - 5);
             if (k < 0.0f) k = 0.0f;
             k = fpu_sub(1.0f, fpu_mul(k, u2f(0x3c03126fu)));

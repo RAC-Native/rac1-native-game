@@ -3,6 +3,7 @@
 // frame (its hits, its wreck and its end, its aim), its drive along its route, its smoke while wrecked, the wall it breaks
 // and the bomb it fires (class 425). Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at
 // 0x1618a0 .. 0x1618fc), the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -527,7 +528,7 @@ void bat_class253_update_l8(uint32_t m) {
         bomber_tank_drive_l8(m, lw(pv + 0x150));
         if (lw(pv + 0xf4) == 2) break;
         if (!(vec2_distance(V(pos), V(target + 0x10)) < 20.0f)) break;
-        if (lhu(0x00141c38) == 0 && lbu(0x0013d4cb) == 0) sub_00203908(0x1f44, 0x5a);
+        if (lhu(0x00141c38) == 0 && inventory_view().owned[0xb] == 0) sub_00203908(0x1f44, 0x5a);
         const uint32_t set = lbu(m + 0x53);
         sb(m + 0x20, 3);
         if (set != 2) moby_anim_set(m, 2, 0, frame_scale_i(0xa));

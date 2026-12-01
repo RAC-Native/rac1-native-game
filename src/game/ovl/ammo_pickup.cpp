@@ -3,6 +3,7 @@
 // height +0x28) and the moby bounding-sphere gap 0x250430 it measures the hero with. Before this
 // port the update was a TODO_PORT stub: the pickups hung where they were spawned and only the
 // wrench (wrench_pull_pickups) could take them.
+#include <game/hero/inventory.h>
 #include <cmath>
 
 #include <game/collision/collision.h>
@@ -101,7 +102,7 @@ void ammo_pickup_update(uint32_t m) {
             take = false;
         }
         const uint32_t w = lwu(p + 8);
-        const int32_t before = lw(0x0013d428 + w * 4);
+        const int32_t before = inventory_view().ammo[w];
         if (!(before < static_cast<int32_t>(lhu(OV(0x001c40b0) + w * 0x18 + 0xe)))) take = false;
         if (lwc1(m + 0x18) < lwc1(p + 0x28) - 2.0f) take = true;
         if (lw(P + 0x22a8) == 0) take = false;
@@ -116,15 +117,14 @@ void ammo_pickup_update(uint32_t m) {
         }
         ammo_add(w, lw(p));
         const uint32_t w1 = lwu(p + 8);
-        const int32_t now = lw(0x0013d428 + w1 * 4);
+        const int32_t now = inventory_view().ammo[w1];
         if (before < now) {
             const int32_t got = now - before;
             const uint32_t rec = OV(0x00179ac0) + w1 * 0x4c;
             hud_message_show(got == 1 ? lh(rec + 0x36) : lh(rec + 0x34), static_cast<uint32_t>(got), -1);
         }
         const uint32_t w2 = lwu(p + 8);
-        const uint32_t gain = 0x0013de08 + w2 * 4;
-        sw(gain, static_cast<uint32_t>(lw(gain) + (lw(0x0013d428 + w2 * 4) - before)));
+        inventory_view().ammo_gained[w2] = static_cast<uint32_t>(inventory_view().ammo_gained[w2] + (inventory_view().ammo[w2] - before));
         sb(m + 0x20, 2);
         swc1(m + 0x2c, lwc1(m + 0x2c) * (lwc1(0x0015ed60) * u2f(0x3e4cccd0u) + 1.0f));
         vec_clear(V(p + 0x10));
@@ -173,7 +173,7 @@ void ammo_pickup_update(uint32_t m) {
         sb(m + 0x23, static_cast<uint32_t>(float_to_int(b)));
         if (!(0.0f <= moby_sphere_gap(m, lwu(0x001413d0)))) {
             const uint32_t w = lwu(p + 8);
-            if (!(lw(0x0013d428 + w * 4) < static_cast<int32_t>(lhu(OV(0x001c40b0) + w * 0x18 + 0xe)))) return;
+            if (!(inventory_view().ammo[w] < static_cast<int32_t>(lhu(OV(0x001c40b0) + w * 0x18 + 0xe)))) return;
         }
         sb(m + 0x20, 1);
         return;

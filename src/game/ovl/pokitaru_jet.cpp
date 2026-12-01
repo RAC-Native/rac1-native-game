@@ -3,6 +3,7 @@
 // clock on the pad (carrying 1.02 Gameplay, fix 10, always on the PAL 2.00 disc), its flight, camera and weapons
 // (carrying 1.02 Fixes, fix 36, always on the PAL 2.00 disc), and the bomber waves of class 1319.
 // The original's order of calls and float operations kept.
+#include <game/hero/inventory.h>
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/collision/collision.h>
@@ -564,7 +565,7 @@ void pok_class1242_update_l11(uint32_t m) {
     }
     case 1: {  // (0x003136c4)
         if (moby_sphere_gap(m, lwu(0x001413d0u)) < lwc1(L11_ADDR(0x00161fd0u)) && !gameplay102_talk_blocked()) {  // (1.02 Gameplay, fix 10)
-            if (lbu(0x0013d4c7u) != 0) {
+            if (inventory_view().owned[0x7] != 0) {
                 hud_message_request(7, TXT(0x2b09));
             } else {
                 const uint32_t kept = static_cast<uint32_t>(lhu(0x00141b4au)) * 0x258u;
@@ -578,7 +579,7 @@ void pok_class1242_update_l11(uint32_t m) {
                         sh(0x00141b4au, static_cast<uint32_t>(ee_div(frame_scale_i(lw(0x0015eea4u)), 0x258)));
                 }
             }
-            if (lbu(0x0013d4c7u) != 0 && (lwu(0x0013cae4u) & 0x10u) != 0) {
+            if (inventory_view().owned[0x7] != 0 && (lwu(0x0013cae4u) & 0x10u) != 0) {
                 sb(m + 0x20, 2);
                 if (fix10) hero_set_state(0x32, 1);  // (1.02 Gameplay, fix 10: 0x32 at the press)
                 sw(pv + 0x118, 0xffffffffu);

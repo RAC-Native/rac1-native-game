@@ -1,3 +1,4 @@
+#include <game/hero/inventory.h>
 #include <game/ovl/hero_move_mode.h>
 
 #include <game/ovl/hero_l1.h>
@@ -243,7 +244,7 @@ void update_mode3_hologuise() {
             }
         } else {
             sw(P + 0x20b8, 0);
-            if (lbu(P + 0x12e7) != 0 && lwu(P + 0x300) != 0 && lbu(0x0013d4dcu) != 0 && lh(P + 0x22de) == 0) {
+            if (lbu(P + 0x12e7) != 0 && lwu(P + 0x300) != 0 && inventory_view().owned[0x1c] != 0 && lh(P + 0x22de) == 0) {
                 hero_sound_start(0x19, 0);
                 sh(P + 0x22dc, 1);
                 sh(P + 0x22de, 0x12);

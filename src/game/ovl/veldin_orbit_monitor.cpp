@@ -16,6 +16,7 @@
 //
 // States: 0 set up (-> 1), 1 watching, 2 the camera turns to the box +0x44 (-> 3), 3 after the look's wait, to the box
 // +0x40 (-> 1, the look done); the others do nothing.
+#include <game/hero/inventory.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
 #include <game/level/level_data.h>
@@ -131,7 +132,7 @@ void vo_class1470_update_l17(uint32_t m) {
         }
         if (mate_ok && lw(pv + 0x38) < lw(pv + 0xc) && hint_box != -1) {
             const uint32_t pose = lwu(P + 0x208c);
-            if ((pose < 2 || pose == 9) && dialogue_idle() && lbu(0x0013d4df) != 0) {
+            if ((pose < 2 || pose == 9) && dialogue_idle() && inventory_view().owned[0x1f] != 0) {
                 sw(pv + 0x38, static_cast<uint32_t>(frame_scale_i(0x708)));
                 if (lw(0x00141d54) >= 0) sub_00203908(0x3a9a, 0x7d);  // (a dialogue id)
                 sw(pv + 0x30, static_cast<uint32_t>(hint_box));
@@ -140,7 +141,7 @@ void vo_class1470_update_l17(uint32_t m) {
         }
 
         // the hint 0x3a9d in box +0x20 (once a level: the level's bit of 0x141d7c)
-        if (hero_in(lw(pv + 0x20)) && dialogue_idle() && lbu(0x0013d4c4) == 0 &&
+        if (hero_in(lw(pv + 0x20)) && dialogue_idle() && inventory_view().owned[0x4] == 0 &&
             (lwu(0x00141d7c) & (1u << (lwu(0x0015ed84) & 31))) == 0)
             sub_00203908(0x3a9d, 0x82);
 
@@ -164,7 +165,7 @@ void vo_class1470_update_l17(uint32_t m) {
             sw(pv + 0x30, 0xffffffffu);
         }
         if (frame_scale_i(0xe10) < lw(pv + 0x2c) && stay_box != -1 && sub_0020d568() != 0 && dialogue_idle() &&
-            lbu(0x0013d4c4) != 0) {
+            inventory_view().owned[0x4] != 0) {
             sub_00203908(0x4e2e, 0x78);
             sw(pv + 0x30, static_cast<uint32_t>(stay_box));
             sw(pv + 0x2c, 0);

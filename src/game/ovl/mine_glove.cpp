@@ -4,6 +4,7 @@
 // mine flying (0x2aa008) on the arc 0x2c1928 computes. The glove's pvars: +0x40 the mine's place
 // in the hand, +0x50 the mine held, +0x54 the refill timer, +0x58 the throw timer, +0x5c its first
 // frames.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/math/vecmath.h>
@@ -196,7 +197,7 @@ void mine_glove_update(uint32_t m) {
     Vec4 from{};  // sp70: the throw's start
     if (lwu(pv + 0x50) != 0 && lbu(P + 0x20ac) == 0) {
         const uint32_t mpv = lwu(lwu(pv + 0x50) + 0x78);
-        const bool up = lbu(0x0013e531) != 0;
+        const bool up = inventory_view().gold[0x11] != 0;
         const bool strafe = advanced_camera_aim(lwu(PAD + 0x1a0));
         // the glove's reach scale: 4 (6 / 12 with the strafe aim; 12 with the upgrade)
         const float reach_k = up ? (strafe ? 12.0f : 4.0f) : (strafe ? 6.0f : 4.0f);

@@ -6,6 +6,7 @@
 // cutscene and movie (the coordinates of level 5) and opens the planet map. With its explosions, the blast and the
 // pieces' launch. Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data
 // is L6_ADDR (the ship's tuning and the particles' at 0x1620f4 .. 0x162194), the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -533,7 +534,7 @@ void blg_class1109_update_l6(uint32_t m) {
     }
     case 7:
         if (lw(L6_ADDR(0x0015f5c4)) == 2) break;
-        if (lbu(0x0013d4de) != 0) {
+        if (inventory_view().owned[0x1e] != 0) {
             cutscene_start(5);
             sb(m + 0x20, 9);
             break;

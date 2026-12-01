@@ -1,6 +1,7 @@
 // Veldin's remaining moby callbacks: the class-1545 update, the class-1440 muzzle
 // flash's billboard, the ship's update and the ships' canopy reflection, with their helpers.
 // Header veldin_mobys.h.
+#include <game/hero/inventory.h>
 #include <game/ovl/veldin_mobys.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -293,7 +294,7 @@ void ship_update(uint32_t m) {
     if (lbu(m + 0x20) == 0x2a) {
         if (lw(OV(0x0015f5c4)) == 2) return;
         constexpr uint32_t F = 0x0013d388;
-        if (lbu(F + 0x48) == 0 && lbu(0x0013d4dc) != 0) {
+        if (lbu(F + 0x48) == 0 && inventory_view().owned[0x1c] != 0) {
             cutscene_start(4);
             sb(F + 0x48, 1);
             return;

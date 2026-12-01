@@ -1,4 +1,5 @@
 // Ported overlay code 0x00200000..0x0020ffff.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
@@ -871,7 +872,7 @@ void hero_counter_use(int32_t n) {
 // (always 0 without *(0x13d4db)); then +0x2044 = 100000, +0x2040 = 0, and when set slot 7
 // requests camera 0x753a (controllers 0x235dc0 / 0x23a218 / 0x23a2d0, args &PLAYER+0x2048, 1).
 void hero_camera_7_update() {
-    if (lbu(0x0013d4db) == 0) {
+    if (inventory_view().owned[0x1b] == 0) {
         hero_view().word_2048 = 0;
         return;
     }
@@ -1058,7 +1059,7 @@ int32_t sub_00203908(int32_t v, int32_t opt) {
 // when the flag 0x13d4c4 is set) and, every 128 ticks, dialogue 0x4e26 when 9+ of the 37
 // collectibles (except #8 and #24) are owned but not yet placed.
 void sub_00206cf8() {
-    if (lhu(0x00141d28) == 0 && lbu(0x0013d4c4) != 0) {
+    if (lhu(0x00141d28) == 0 && inventory_view().owned[0x4] != 0) {
         if (sub_0020d568() != 0) sub_00203908(0x4e2e, 0x78);
     }
     const int32_t t = lw(OV(0x0015f5cc));
@@ -1070,7 +1071,7 @@ void sub_00206cf8() {
     for (int32_t i = 0; i < 0x25; ++i) {
         if (lw(OV(0x00179ac0) + 8 + static_cast<uint32_t>(i * 0x4c)) != 0) continue;
         if (i == 8 || i == 0x18) continue;
-        if (lbu(0x0013d4c0 + static_cast<uint32_t>(i)) != 0) ++n;
+        if (inventory_view().owned[static_cast<uint32_t>(i)] != 0) ++n;
     }
     if (!(n < 9)) sub_00203908(0x4e26, 0x50);
 }
@@ -1250,7 +1251,7 @@ void sub_002076a8() {
     }
     const int32_t s = hero_view().slots[0].item;
     if (s < 0) return;
-    if (lbu(0x0013e520 + static_cast<uint32_t>(s)) == 0) return;
+    if (inventory_view().gold[static_cast<uint32_t>(s)] == 0) return;
     const uint32_t m = hero_view().slots[0].moby;
     if (m == 0) return;
     sub_00207330(m, hero_view().moby);
@@ -1784,7 +1785,7 @@ static bool near_point(float x, float y, float z, float r) {
 // height with +0x1ca) and latch it: point +0x500, path +0x560, segment +0x564, distance +0x568,
 // loop +0x584, flag +0x56c. The rail being left (+0x560 in state 0x29) is not taken again.
 void hero_rail_land_check() {
-    if (lbu(0x0013d4dd) == 0) return;
+    if (inventory_view().owned[0x1d] == 0) return;
     hero_view().word_56c = 0;
     if (hero_view().half_1c8 != 0) return;
     const int32_t level = setpieces_rails_anywhere() ? -1 : lw(0x0015ed84);  // (enhancement: a level mod's own rails, anywhere: setpieces.h)
@@ -2342,7 +2343,7 @@ void hero_extra_layer_update() {
         weight = u2f(0x3f4ccccdu);
         set = 0x7b;
     }
-    if (hero_view().substate == 0x11 && lbu(0x0013d4c6) == 0) {
+    if (hero_view().substate == 0x11 && inventory_view().owned[0x6] == 0) {
         want = true;
         set = 0x78;
         const float f = 1.0f - fpu_div(int_to_float(hero_view().word_22a0), int_to_float(10000));
@@ -2781,15 +2782,15 @@ void hero_slot_update(int32_t k, uint32_t prev) {
                 hero_view().slot_requests[1] = 0x26;
             }
         }
-        if (hero_view().substate == 0xf && lbu(0x0013d4dd) != 0) request1(0x1d);
-        if (hero_view().byte_12e7 != 0 && lbu(0x0013d4dc) != 0) request1(0x1c);
+        if (hero_view().substate == 0xf && inventory_view().owned[0x1d] != 0) request1(0x1d);
+        if (hero_view().byte_12e7 != 0 && inventory_view().owned[0x1c] != 0) request1(0x1c);
     }
     bool req6 = false;
     if (k == 2) {
         const int32_t hs = hero_view().state;
         if (hero_view().substate == 0x11 || hs == 0x76 || hs == 0x6a || hs == 0x82 || hero_view().byte_22cb != 0) {
             if (!(lw(KIND + s2) == 6 && hero_view().slots[ku].item != 0) && hero_view().slots[ku].item != 6 && hero_view().slot_kinds[ku] != 6 &&
-                lbu(0x0013d4c6) != 0) {
+                inventory_view().owned[0x6] != 0) {
                 hero_view().slot_requests[ku] = 6;
                 req6 = true;
                 const int32_t v = hero_view().slots[ku].item;
@@ -2803,7 +2804,7 @@ void hero_slot_update(int32_t k, uint32_t prev) {
     if (k == 3) {
         if (sub_0020d568() != 0 || hero_view().state == 0x12) {
             const uint32_t a2 = hero_view().slots[3].item.as<uint32_t>();
-            if (lw(KIND + 0xc) != 4 && a2 != 4u && lbu(0x0013d4c4) != 0) {
+            if (lw(KIND + 0xc) != 4 && a2 != 4u && inventory_view().owned[0x4] != 0) {
                 hero_view().slot_requests[3] = 4;
                 req4 = true;
                 hero_view().slot_words_20f0[3] = a2;
@@ -2814,7 +2815,7 @@ void hero_slot_update(int32_t k, uint32_t prev) {
         if (hero_view().state == 8 && lw(KIND + s2) == 4) hero_view().slot_requests[ku] = 2;
     }
     // Kind code of the last request: 0x26 means "none".
-    auto mark_kind = [&] { sw(OV(0x00179ac0) + static_cast<uint32_t>(hero_view().slot_kinds[0] * 0x4c) + 0x20, 0x20); };
+    auto mark_kind = [&] { item_table_word_20(static_cast<uint32_t>(hero_view().slot_kinds[0])) = 0x20; };
     if (hero_view().slot_words_210c[ku] != 0) {
         hero_view().slot_words_210c[ku] = 0;
         const int32_t a0 = hero_view().slot_words_20f0[ku];

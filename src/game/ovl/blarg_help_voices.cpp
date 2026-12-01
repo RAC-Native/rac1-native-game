@@ -3,6 +3,7 @@
 // are dealt with, keeping the help records 0x141968.. (+0 a count, +2 the game's clock 0x15eea4 in 600ths, +4 the
 // levels' bits). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data
 // is L6_ADDR, the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/ovl/blarg_own.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/ovl.h>
@@ -51,7 +52,7 @@ void blg_class1348_update_l6(uint32_t m) {
         }
     }
     if ((lhu(help_record(0x2e)) == 0 || lhu(help_record(0x2f)) == 0) && gone(table_moby(lw(pv + 0x28)))) {
-        if (lbu(0x0013d4c0 + 0xe) != 0) {
+        if (inventory_view().owned[0xe] != 0) {
             sub_00203908(0x1777, 0x2e);
             hero_stat_use(help_record(0x2f));
         } else {

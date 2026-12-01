@@ -43,6 +43,7 @@
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#include <game/hero/inventory.h>
 #include <runtime/ee/ps2_fpu.h>
 #include <io/asset_paths.h>
 #include <algorithm>
@@ -100,6 +101,7 @@
 #include <game/lib/libcdvd.h>
 #include <game/collision/collision_state.h>
 #include <game/sound/sound_state.h>
+#include <game/hero/inventory_state.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
@@ -482,6 +484,7 @@ void blocking_loop_vsync(rac1::EeVsyncFrame kind) {
 static void ram_hash_frame(FILE* f, uint64_t frame) {
     coll_state_ee_sync();  // (the collision's results written to their EE words first: collision_state.h)
     sound_state_flush();   // (the sound block's host copy written to its EE image: sound_state.h; RAC1_SOUND_STATE=native only)
+    inventory_state_flush();  // (the inventory's host copy written to its EE image: inventory_state.h; RAC1_INVENTORY=native only)
     static std::vector<uint64_t> h;
     h.assign(8192 + 4, 0);
     auto hash_page = [](const uint8_t* p) {
@@ -1635,6 +1638,7 @@ bool title_return() {
     ovl_reloc_set_level(OVL_FRONT);
     coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
     sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
+    inventory_state_import();  // (and the inventory: inventory_state.h)
     boot_return_start();
     std::printf("[orig] quit to the title: the boot module started again\n");
     return true;
@@ -2213,7 +2217,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 120 && frame < 124) held |= 0x0800;
             if (frame >= 150 && std::getenv("RAC1_PACK") != nullptr) {  // (the slot's record itself: the physics read its item)
                 const uint32_t id = static_cast<uint32_t>(std::strtol(std::getenv("RAC1_PACK"), nullptr, 0));
-                sb(0x0013d4c0 + id, 1);
+                inventory_view().owned[id] = 1;
                 sw(0x0014166c, id);
                 sw(0x0013f350 + 0x11a8, id);
             }
@@ -2995,6 +2999,7 @@ int main(int argc, char** argv) {
         ovl_reloc_set_level(OVL_FRONT);
         coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
         sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
+        inventory_state_import();  // (and the inventory: inventory_state.h)
         // the title's scene: its own passes' chain (MRP / faithful); RAC1_TITLE_HOST=1 the old host renderers
         if (const char* th = std::getenv("RAC1_TITLE_HOST")) g_title_scene_host = std::atoi(th) != 0;
         if (g_title_scene_host) g_boot_title_loaded_hook = title_scene_host_load;
@@ -3478,7 +3483,7 @@ int main(int argc, char** argv) {
                 rac1::progress::frame(lw(0x0015ed84), boot_active(), exiting);  // (the launcher's progress.json)
                 if (std::getenv("RAC1_CARD_LOG") != nullptr) {  // testing: the memory card's machines and screens as they change
                     uint32_t owned = 0;  // the items owned (0x13d4c0, 0x25 bytes) as a bit mask
-                    for (uint32_t i = 0; i < 0x20; ++i) owned |= ee_read<uint8_t>(0x0013d4c0 + i) != 0 ? 1u << i : 0u;
+                    for (uint32_t i = 0; i < 0x20; ++i) owned |= inventory_view().owned[i] != 0 ? 1u << i : 0u;
                     static uint32_t last[7] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
                     const uint32_t now[7] = {lwu(0x0015eeb0), lwu(0x0015eeb4), lwu(0x0013d290 + 0xd4), lwu(0x0013d290 + 0xe4), lwu(OV(0x0015f5c4)),
                                              lwu(OV(0x001b9cf0) + 4), owned};
@@ -4015,7 +4020,7 @@ int main(int argc, char** argv) {
                     const long it = std::strtol(q, &e, 0);
                     if (e == q || *e != ':') break;
                     const long n = std::strtol(e + 1, &e, 0);
-                    sw(0x0013d428 + 4u * static_cast<uint32_t>(it), static_cast<uint32_t>(n));
+                    inventory_view().ammo[static_cast<uint32_t>(it)] = static_cast<uint32_t>(n);
                     q = *e == ',' ? e + 1 : e;
                 }
             }
@@ -4031,7 +4036,7 @@ int main(int argc, char** argv) {
                         const uint32_t it = lwu(p + 8);
                         std::printf("[pickup] frame %d %08x class %d state %u item 0x%x amount %d timer %d pos %.2f %.2f %.2f vel %.3f %.3f %.3f scale %.3f ammo %d/%u hero %.2f %.2f %.2f\n", static_cast<int>(frame), m,
                                     lh(m + 0xa6), st, it, lw(p), lw(p + 0x20), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18), lwc1(p + 0x10), lwc1(p + 0x14), lwc1(p + 0x18), lwc1(m + 0x2c),
-                                    it < 0x40 ? lw(0x0013d428 + it * 4) : -1, it < 0x40 ? lhu(OV(0x001c40b0) + it * 0x18 + 0xe) : 0u, lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8));
+                                    it < 0x40 ? inventory_view().ammo[it] : -1, it < 0x40 ? lhu(OV(0x001c40b0) + it * 0x18 + 0xe) : 0u, lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8));
                     } else if (fn == OVF(0x002cf218u) && (dx * dx + dy * dy < 225.0f || frame == std::strtoul(pl, nullptr, 0))) {  // (all of them the first time)
                         std::printf("[crate] frame %d %08x class %d state %u kind +0xc6 %d +0xcb %u pos %.2f %.2f %.2f\n", static_cast<int>(frame), m, lh(m + 0xa6), st, lh(p + 0xc6), lbu(p + 0xcb),
                                     lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
@@ -4891,6 +4896,7 @@ int main(int argc, char** argv) {
     rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
     rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)
+    rac1::inventory_state_report();  // (testing: printed with RAC1_INVENTORY=native)
     rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();

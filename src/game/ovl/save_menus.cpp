@@ -7,6 +7,7 @@
 // Game page (0x281200: a new game, or the challenge mode's new game keeping the items, saved
 // into the slot, then Veldin). The drawing: the slot list (0x281628) and the focused slot's
 // planet (0x2809e0).
+#include <game/hero/inventory.h>
 #include <game/ovl/save_menus.h>
 
 #include <game/lib/libc.h>
@@ -493,11 +494,11 @@ void new_game_image(uint32_t buf, int32_t n) {
 // menu's buffer M+0xe0 and the card asked to write it (operation 0x13).
 // orig: 0x00284950
 void challenge_game_image(int32_t n) {
-    mem_copy(0x70000000, 0x0013e520, 0x28);
-    mem_copy(0x70000030, 0x0013d4c0, 0x25);
-    mem_copy(0x70000060, 0x0013d428, 0x94);
+    inventory_view().gold.copy_out(0x70000000, 0x28);
+    inventory_view().owned.copy_out(0x70000030, 0x25);
+    inventory_view().ammo.copy_out(0x70000060, 0x94);
     mem_copy(0x70000100, 0x0014bec0, 0x50);
-    mem_copy(0x70000150, 0x00141ea0, 0x20);
+    inventory_view().ring.copy_out(0x70000150, 0x20);
     mem_copy(0x70000170, 0x0015edd0, 0xc);
     mem_copy(0x70000180, 0x0013d408, 0x20);
     quick_rings_challenge_keep();  // (enhancement: rings 2 and 3 kept as ring 1, src/host/quick_rings.h)
@@ -505,17 +506,17 @@ void challenge_game_image(int32_t n) {
     const int32_t count = lw(0x0015ee20);
     const bool f4 = lbu(0x0013d388 + 4) != 0, f5 = lbu(0x0013d388 + 5) != 0;
     new_game_state();
-    mem_copy(0x0013e520, 0x70000000, 0x28);
+    inventory_view().gold.copy_in(0x70000000, 0x28);
     for (uint32_t t = OV(0x001b9ca0); lw(t) != -1; t += 4) {
         const uint32_t k = lwu(t);
-        sb(0x0013d4c0 + k, lbu(0x70000030 + k));
+        inventory_view().owned[k] = lbu(0x70000030 + k);
         if (lw(t + 4) == -1) break;
     }
-    mem_copy(0x0013d428, 0x70000060, 0x94);
+    inventory_view().ammo.copy_in(0x70000060, 0x94);
     mem_copy(0x0014bec0, 0x70000100, 0x50);
     for (uint32_t i = 0; i < 8; ++i) {
         const uint32_t item = lwu(0x70000150 + i * 4);
-        sw(0x00141ea0 + i * 4, lbu(item + 0x0013d4c0) == 0 ? 0u : item);
+        inventory_view().ring[i] = inventory_view().owned[item] == 0 ? 0u : item;
     }
     quick_rings_challenge_restore();  // (enhancement)
     mem_copy(0x0015edd0, 0x70000170, 0xc);

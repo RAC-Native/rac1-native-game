@@ -1,4 +1,5 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <game/hero/inventory.h>
 #include <algorithm>
 #include <game/collision/collision.h>
 #include <game/enhance/vendor_buy_all.h>
@@ -1300,7 +1301,7 @@ void item_list_build(int32_t flagged_only) {
         }
     }
     for (uint32_t i = 0; i < 0x25; ++i) {
-        if (lbu(0x0013d4c0 + i) == 0) continue;
+        if (inventory_view().owned[i] == 0) continue;
         if (lhu(OV(0x001c40b0) + i * 0x18 + 8) == 0) continue;
         const int32_t cnt = lw(L + 0x210);
         bool listed = false;

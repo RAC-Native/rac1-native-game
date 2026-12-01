@@ -1,4 +1,5 @@
 // Controller vibration (see vibration.h). Not a port: everything here is new, reading the game's state only.
+#include <game/hero/inventory.h>
 #include <game/enhance/vibration.h>
 
 #include <game/ovl/ovl_common.h>
@@ -224,7 +225,7 @@ void events(Seen& s) {
     const int32_t nanotech = lw(HERO + 0x22a8), hits = lw(0x0015eea8), st = lw(HERO + 0x2084), bolts = lw(0x0015ed98);
     const int32_t shake_frames = camera_view().shake.z.as<int32_t>();
     const uint32_t item = lwu(HERO + 0x10b8), level = lwu(0x0015ed84);
-    const int32_t ammo = item < 0x40 ? lw(0x0013d428 + item * 4) : 0;
+    const int32_t ammo = item < 0x40 ? inventory_view().ammo[item] : 0;
     const bool lost = lbu(HERO + 0x20b1) != 0, wrench_hit = lw(HERO + 0xa64) != 0;
     const float z = lwc1(HERO + 0x88);
     const bool ship = lbu(HERO + 0x20a4) == 2;
@@ -408,7 +409,7 @@ void vibration_frame(uint32_t level, uint32_t trig, bool modern_aim) {
     {  // the shots, for the triggers' feedback
         Shot& s = v.shot;
         const uint32_t item = lwu(HERO + 0x10b8);
-        const int32_t ammo = item < 0x40 ? lw(0x0013d428 + item * 4) : 0;
+        const int32_t ammo = item < 0x40 ? inventory_view().ammo[item] : 0;
         if (s.fired < 1000) ++s.fired;
         if (s.valid && item == s.item && ammo < s.ammo) s.fired = 0;
         s.valid = true;

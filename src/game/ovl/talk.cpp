@@ -6,6 +6,7 @@
 // flags (1 starts by itself, 4 plays the next scene straight away, 8 the condition's cost paid)),
 // and per level index a state 0x13d5b0 + i * 0x10 (+0xc: talked to once). The Veldin ship moby
 // (class 834) opens the first visit with its script's scene 4.
+#include <game/hero/inventory.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
 #include <game/enhance/fixes102.h>
@@ -233,11 +234,11 @@ void talk_step(uint32_t m, uint32_t t, int32_t next) {
                 break;
             }
             case 1:  // the item owned
-                holds = lbu(0x0013d4c0 + static_cast<uint32_t>(arg)) != 0 ? 1 : 0;
+                holds = inventory_view().owned[static_cast<uint32_t>(arg)] != 0 ? 1 : 0;
                 break;
             case 2:  // the item owned, not upgraded
-                if (lbu(0x0013d4c0 + static_cast<uint32_t>(arg)) == 0) holds = 0;
-                else holds = lbu(0x0013d4e8 + static_cast<uint32_t>(arg)) == 0 ? 1 : 0;
+                if (inventory_view().owned[static_cast<uint32_t>(arg)] == 0) holds = 0;
+                else holds = inventory_view().given[static_cast<uint32_t>(arg)] == 0 ? 1 : 0;
                 break;
             case 3:  // the item of 0x13d388 owned
                 holds = lbu(0x0013d388 + static_cast<uint32_t>(arg)) != 0 ? 1 : 0;

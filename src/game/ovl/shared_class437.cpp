@@ -13,6 +13,7 @@
 // start ahead, +0x14 a target's height (with no pvars), +0x18 the rest, +0x1c the shots it fires, +0x20 the height above
 // the floor it walks at, +0x24 the out time, +0x28 / +0x2c the dust's count, +0x30 the burrow's size, +0x34 / +0x38 the
 // dust's size, +0x3c its alpha, +0x40 its spread, +0x44 .. +0x4c the turn toward a target.
+#include <game/hero/inventory.h>
 #include <game/ovl/shared_class437.h>
 
 #include <game/collision/collision.h>
@@ -401,7 +402,7 @@ void class437_update(uint32_t m) {
             return Exit::Shown;
         }
         case 1: {  // (L2:0x002ccf74) hidden: the hero in its zone, on foot (mode 5), seen: it takes the hero
-            if (lbu(0x0013d4c5) == 0) return Exit::Out;
+            if (inventory_view().owned[0x5] == 0) return Exit::Out;
             if (lw(HERO + 0x1158) != 5) return Exit::Out;
             sw(pv + 0x64, 0);
             sw(pv + 0x60, static_cast<uint32_t>(frame_scale_i(lw(t + 0x18))));

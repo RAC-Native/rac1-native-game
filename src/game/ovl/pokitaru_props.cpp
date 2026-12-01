@@ -1,6 +1,7 @@
 // Pokitaru's (level 11) small props, ported by hand from the level's own code: class 23 (a pickup that ends the resort
 // owner's errand), class 65 (a gate that swings open, with its twin) and class 361 (a height trigger that sets the
 // hero's checkpoint index). The original's order of calls and float operations kept.
+#include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/level_change.h>
@@ -24,7 +25,7 @@ constexpr uint32_t kHeroPos = 0x0013f3d0;  // the hero's position (the hero's bl
 void pok_class23_update_l11(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0:
-        if (lbu(0x0013d4c6) != 0) {
+        if (inventory_view().owned[0x6] != 0) {
             moby_retire(m);
             return;
         }
@@ -34,8 +35,8 @@ void pok_class23_update_l11(uint32_t m) {
         break;
     case 2:
         if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 2.0f) {
-            sb(0x0013d4c6, 1);
-            sb(0x0013d4ee, 1);
+            inventory_view().owned[0x6] = 1;
+            inventory_view().given[0x6] = 1;
             level_change_request(0, -1);
             sub_00203908(TXT(0x2af8), 0x3a);
             moby_retire(m);

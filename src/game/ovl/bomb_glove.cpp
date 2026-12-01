@@ -3,6 +3,7 @@
 // target in front, list 0x1aba00) and, on the throw (states 3 / 4 of the glove), sets the bomb
 // flying (0x2acfd8) on the arc 0x2c2488 computes. The glove's pvars: +0x40 the bomb's place in
 // the hand, +0x50 the bomb held, +0x54 the throw timer, +0x58 its first frames.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/math/vecmath.h>
@@ -20,7 +21,7 @@ constexpr uint32_t PAD = 0x0013c940;
 // orig: (helper) repeated in 0x002c26c8 / 0x002acfd8 — the throw's range: 8.5, more with the
 // strafe aim (R1 / L1 held) by the glove's upgrade 0x13e52a
 float bomb_range() {
-    if (advanced_camera_aim(lwu(PAD + 0x1a0))) return int_to_float(lbu(0x0013e52a)) * 2.5f + 8.5f;
+    if (advanced_camera_aim(lwu(PAD + 0x1a0))) return int_to_float(inventory_view().gold[0xa]) * 2.5f + 8.5f;
     return 8.5f;
 }
 }  // namespace
@@ -62,7 +63,7 @@ void bomb_throw_velocity_v(const Vec4& from, const Vec4& target, Vec4& out, floa
     out.z = sub_0025abf0(f, f + 0x10, nullptr, speed, -g);
     ee_stack_free(0x20);
     float k;
-    if (advanced_camera_aim(lwu(PAD + 0x1a0))) k = fpu_div(int_to_float(lbu(0x0013e52a)) * 2.5f + 8.5f, speed);
+    if (advanced_camera_aim(lwu(PAD + 0x1a0))) k = fpu_div(int_to_float(inventory_view().gold[0xa]) * 2.5f + 8.5f, speed);
     else k = fpu_div(8.5f, speed);
     const float cap = g * k * 0.5f;
     if (cap < out.z) out.z = cap;
@@ -175,7 +176,7 @@ void bomb_throw_start(uint32_t from, uint32_t bomb, uint32_t vel) {
         sb(bomb + 0xbc, 1);
         V(bomb + 0x10) = coll_hit_point();
     }
-    if (lbu(0x0013e52a) != 0 && lw(P + 0x2084) == 1) {
+    if (inventory_view().gold[0xa] != 0 && lw(P + 0x2084) == 1) {
         const float z = lwc1(pv + 8);
         vec3_scale(V(pv), V(pv), 1.5f);
         swc1(pv + 8, fpu_div(z, 1.5f));
@@ -264,7 +265,7 @@ void bomb_glove_update(uint32_t m) {
             float slope = len == 0.0f ? fpu_div(d.z, u2f(0x3c23d70au)) : fpu_div(d.z, len);
             const float g11 = lwc1(0x0015ed70) * 11.0f;
             float q;
-            if (advanced_camera_aim(lwu(PAD + 0x1a0))) q = g11 * (int_to_float(lbu(0x0013e52a)) * 2.5f + 8.5f) * 0.5f;
+            if (advanced_camera_aim(lwu(PAD + 0x1a0))) q = g11 * (int_to_float(inventory_view().gold[0xa]) * 2.5f + 8.5f) * 0.5f;
             else q = g11 * 8.5f * 0.5f;
             const float s = sqrt_f(q);
             const float reach = fpu_div((s + s) * s * (1.0f - slope), lwc1(0x0015ed70) * 11.0f);
@@ -317,7 +318,7 @@ void bomb_glove_update(uint32_t m) {
             }
         }
         float rng;
-        if (advanced_camera_aim(lwu(PAD + 0x1a0))) rng = int_to_float(lbu(0x0013e52a)) * 2.5f + 8.5f;
+        if (advanced_camera_aim(lwu(PAD + 0x1a0))) rng = int_to_float(inventory_view().gold[0xa]) * 2.5f + 8.5f;
         else rng = 8.5f;
         bomb_throw_velocity_v(from, target, V(bpv), lwc1(0x0015ed70) * 11.0f, rng);
     }

@@ -6,11 +6,13 @@
 #include "dev_hoverboard.h"
 #include "dev_unlocks.h"
 #include "item_give_quiet.h"
+#include <game/hero/inventory.h>
 #include <io/asset_paths.h>
 #include "dev_profiler.h"
 
 #include <game/collision/collision_state.h>
 #include <game/sound/sound_state.h>
+#include <game/hero/inventory_state.h>
 #include <game/level/level_registry.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/debug_hooks.h>
@@ -87,8 +89,6 @@ constexpr uint32_t HEALTH = P + 0x22a8;     // nanotech (health)
 constexpr uint32_t HEALTH_MAX = 0x0015eda0;
 constexpr uint32_t BOLTS = 0x0015ed98;
 constexpr OvConst<0x0016c058u> CTRL{};       // the frame's control block: +8 subsystem bits, +0x18 debug view
-constexpr uint32_t OWNED = 0x0013d4c0;      // items owned [0x25]
-constexpr uint32_t AMMO = 0x0013d428;       // items' ammo [0x25]
 constexpr OvConst<0x001c40b0u> AMMO_ROWS{};  // items' ammo rows (0x18): +8 uses ammo, +0x12 maximum
 constexpr OvConst<0x00179ac0u> ITEM_ROWS{};  // items (0x4c): +8 kind
 constexpr uint32_t SFX_VOL = 0x0015edf0, MUSIC_VOL = 0x0015edec;
@@ -242,7 +242,7 @@ const char* const ITEM_NAMES[ITEMS] = {
     "PDA", "Map-o-Matic", "Bolt Grabber", "Persuader", ""};
 std::string item_name(int id) { return id >= 0 && id < ITEMS ? ITEM_NAMES[id] : ""; }
 int item_kind(int id) { return r32(ITEM_ROWS + static_cast<uint32_t>(id) * 0x4c + 8); }
-bool item_owned(int id) { return ee_read<uint8_t>(OWNED + static_cast<uint32_t>(id)) != 0; }
+bool item_owned(int id) { return inventory_view().owned[id] != 0; }
 // in hand: owned, then asked for as the quick select does (item 0x18 has its own flag there)
 void item_equip(int id) {
     if (!item_owned(id)) item_give_quiet(id, 0);
@@ -737,11 +737,11 @@ void tab_items() {
     }
     ImGui::SameLine();
     if (ImGui::Button("Refill ammo")) {
-        for (int id = 0; id < ITEMS; ++id) if (ammo_max(id) > 0) w32(AMMO + static_cast<uint32_t>(id) * 4, ammo_max(id));
+        for (int id = 0; id < ITEMS; ++id) if (ammo_max(id) > 0) inventory_view().ammo[id] = static_cast<uint32_t>(ammo_max(id));
     }
     ImGui::SameLine();
     if (ImGui::Button("Take all but the wrench")) {
-        for (int id = 1; id < ITEMS; ++id) if (id != 8) ee_write<uint8_t>(OWNED + static_cast<uint32_t>(id), 0);
+        for (int id = 1; id < ITEMS; ++id) if (id != 8) inventory_view().owned[id] = 0;
     }
     const int in_hand = r32(P + 0x10b8);
     ImGui::Text("In hand %d %s   selected %d   asked for %d", in_hand, item_name(in_hand).c_str(), r32(0x00141660), r32(ITEM_REQUEST));
@@ -766,13 +766,13 @@ void tab_items() {
             bool owned = item_owned(id);
             if (ImGui::Checkbox("##own", &owned)) {
                 if (owned) item_give_quiet(id, 0);
-                else ee_write<uint8_t>(OWNED + static_cast<uint32_t>(id), 0);
+                else inventory_view().owned[id] = 0;
             }
             ImGui::TableNextColumn();
             if (ammo_max(id) > 0) {
-                int a = r32(AMMO + static_cast<uint32_t>(id) * 4);
+                int a = inventory_view().ammo[id].as<int32_t>();
                 ImGui::SetNextItemWidth(120);
-                if (ImGui::SliderInt("##ammo", &a, 0, ammo_max(id))) w32(AMMO + static_cast<uint32_t>(id) * 4, a);
+                if (ImGui::SliderInt("##ammo", &a, 0, ammo_max(id))) inventory_view().ammo[id] = static_cast<uint32_t>(a);
             }
             ImGui::TableNextColumn();
             if (item_kind(id) == 0 && ImGui::SmallButton("Equip")) item_equip(id);
@@ -2563,6 +2563,7 @@ static void snap_pending_apply() {
         if (g_snap_pending == 1) {
             coll_state_ee_sync();  // (the collision's hit and hit list written to their EE words first: the snapshot carries them)
             sound_state_flush();   // (the sound block's host copy too: sound_state.h)
+            inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
             g_snap_ram.assign(ee_get_ram_base(), ee_get_ram_base() + RAM);
             g_snap_spr.assign(ee_get_scratchpad_base(), ee_get_scratchpad_base() + SPR_SIZE);
             g_snap_level = r32(0x0015ed84);
@@ -2571,6 +2572,7 @@ static void snap_pending_apply() {
             std::memcpy(ee_get_scratchpad_base(), g_snap_spr.data(), SPR_SIZE);
             coll_state_import();  // (the collision's hit and hit list: their native state taken from the snapshot's words)
             sound_state_import();  // (the sound block's host copy taken from the snapshot's bytes)
+            inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
             // (the level registry's native records: taken again from the snapshot's tables and records, as the oracle's import
             // does; the collision scene's and the grids' kept copies are keyed on their EE bytes' hash, unchanged within a level)
             lvd::registry_pull_from_ee();
@@ -2725,7 +2727,7 @@ void dev_menu_game_frame() {
     if (s.infinite_bolts) w32(BOLTS, 9999999);
     if (s.infinite_ammo)
         for (int id = 0; id < ITEMS; ++id)
-            if (ammo_max(id) > 0 && ee_read<uint8_t>(OWNED + static_cast<uint32_t>(id)) != 0) w32(AMMO + static_cast<uint32_t>(id) * 4, ammo_max(id));
+            if (ammo_max(id) > 0 && inventory_view().owned[id] != 0) inventory_view().ammo[id] = static_cast<uint32_t>(ammo_max(id));
 }
 
 // orig: (host) see dev_menu.h

@@ -7,7 +7,9 @@
 // The lists come from the running disc: the level cache's tables chunk (SAVG, SAVL: docs/formats/README.md, "The tables
 // chunk") when the overlay in the game's memory is a level's whose cache file has them and places them where the
 // translation does, else the lists in the game's memory at their translated address (a level mod's build, no cache file,
-// RAC1_LEVEL_CACHE=0, RAC1_CACHE_TABLES=0). Every item's bytes are in the game's memory today.
+// RAC1_LEVEL_CACHE=0, RAC1_CACHE_TABLES=0). Every item's bytes are in the game's memory; the inventory's items (9, 10,
+// 11, 13, 30, 1000 .. 1002) with RAC1_INVENTORY=native as the image of its host copy: read() and block() make that image
+// current first, write() takes the bytes back into the copy (src/game/hero/inventory_state.h).
 //
 // Every call reads or writes the game's memory: call them on the game's thread, between the game's own steps.
 #ifndef RAC1_GAME_SAVE_SAVE_ITEMS_H

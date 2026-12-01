@@ -13,6 +13,7 @@
 // 1.02 Gameplay, fix 10 (the PAL 2.00 disc's own build of this function: L16:0x2e7dc0 / 0x2e7f70): talk_update not run
 // while the hero is in the state 0x1d, and the hero's input locked (+0x20ac) as the race's scene ends; always taken on
 // the PAL 2.00 disc (region_core_moved), as gemlik_ship.cpp's class 69 does.
+#include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -61,7 +62,7 @@ void hero_to_organiser() { hero_place(L16_ADDR(0x001d9860), L16_ADDR(0x001d9870)
 // the race's help message (0x3e83) when the hero comes within 3.5 of the organiser after 18 seconds (1,080 frames) or
 // more away: while he stays, the time is kept up to date at kHelpTime (the game's frame count 0x15eea4 in 600-frame units)
 void race_help(uint32_t m) {
-    if (lbu(0x0013d4de) != 0) return;
+    if (inventory_view().owned[0x1e] != 0) return;
     if (!(vec2_distance(V(kHeroPos), V(m + 0x10)) < 3.5f)) return;
     const int32_t now = frame_scale_i(lw(0x0015eea4));
     const int32_t since = now - static_cast<int32_t>(lhu(kHelpTime)) * 0x258;
@@ -238,7 +239,7 @@ void kal_class1455_update_l16(uint32_t m) {
             sb(m + 0x20, 1);
             hero_to_organiser();
             sb(m + 0xbc, 0);
-            if (lbu(0x0013d507) == 0) {  // (his talk's next record: 4)
+            if (inventory_view().given[0x1f] == 0) {  // (his talk's next record: 4)
                 sb(talk + 8, 1);
                 sh(talk + 4, lhu(talk + 0x36));
                 sh(talk + 0x36, 4);

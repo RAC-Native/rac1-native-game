@@ -1,5 +1,6 @@
 // Orxon's own moby classes (level 10): class 1229 (a flying gun drone on its paths) and its frame helper. Header
 // orxon_classes.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -180,7 +181,7 @@ void orx_class1229_update_l10(uint32_t m) {
         if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(0x14));
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
-        if (lw(OV(0x00179410)) != 0 || lw(OV(0x00179434)) != -1 || lbu(HERO_FORM) != 0 || lhu(0x00141c48) != 0 || lbu(0x0013d4cb) != 0) break;
+        if (lw(OV(0x00179410)) != 0 || lw(OV(0x00179434)) != -1 || lbu(HERO_FORM) != 0 || lhu(0x00141c48) != 0 || inventory_view().owned[0xb] != 0) break;
         sub_00203908(0x2715, 0x5c);
         break;
     case 2: {  // rising (0x002e4ccc)

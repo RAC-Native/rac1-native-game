@@ -1,6 +1,7 @@
 // Aridia's own moby classes: the elevator, hand-ported from Aridia's overlay (`orig: L2:`). Aridia-only data is L2_ADDR;
 // the level's cylinders go through the level-data facade; the base ELF's (the hero 0x13f350, the frame time 0x15ed6c) are
 // bare. Declared in aridia_enemies.h, registered in aridia_mobys.cpp (with its draw callback 0x2dc2c8).
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -65,7 +66,7 @@ void elevator_update_l2(uint32_t m) {
         break;
     }
     case 1:  // idle: the hero on it, or called
-        if (hero_on() || lbu(0x0013d4da) != 0) go_other_end();
+        if (hero_on() || inventory_view().owned[0x1a] != 0) go_other_end();
         break;
     case 2: {  // waiting for the hero
         sound_off();

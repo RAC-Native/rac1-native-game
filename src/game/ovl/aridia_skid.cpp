@@ -7,6 +7,7 @@
 // the scene block, the North American build as a halfword at +0x46: both NPCs read and write it there (the 2.00 disc's
 // own code: L2:0x2e2d88 / 0x2e21f8, otherwise the same code with its addresses moved), as cutscene.cpp's scene end and
 // hero_walk_to_l1 do.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -206,7 +207,7 @@ void skid_update_l2(uint32_t m) {
     skid_race_start_l2(m);
     const uint32_t state = lbu(m + 0x20);
     if (state == 0) {
-        if (lbu(0x0013d506) != 0) {
+        if (inventory_view().given[0x1e] != 0) {
             moby_retire(m);
             return;
         }
@@ -268,7 +269,7 @@ void skid_agent_update_l2(uint32_t m) {
     auto run = [&]() -> bool {  // false: gone (no gadget, no looking about)
         switch (lbu(m + 0x20)) {  // (the original's jump table at L2:0x1fab00)
         case 0: {  // (0x002e0e20)
-            if (lbu(0x0013d4ed) != 0) {
+            if (inventory_view().given[0x5] != 0) {
                 moby_retire(m);
                 return false;
             }
@@ -290,7 +291,7 @@ void skid_agent_update_l2(uint32_t m) {
             if (talk_update(m, pv) != 0) {
                 hero_walk_to_l1(u2f(0x400ccccdu), m);
                 sb(m + 0x20, 2);
-            } else if (lbu(0x0013d4c5) == 0 && vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 3.0f) {
+            } else if (inventory_view().owned[0x5] == 0 && vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 3.0f) {
                 hint_visit(race + 0x70, 0x7d4, 0xe);  // (the hero's visits to it: dialogue 0x7d4 when due)
             }
             idle_fidget(m, pv + 0x172, 1);

@@ -1,4 +1,5 @@
 // Class 1290 (Pilot's Helmet item pickup, 0x002e03a0) and its sparkle helpers.
+#include <game/hero/inventory.h>
 #include <game/ovl/helmet_tr.h>
 
 #include <game/math/vecmath.h>
@@ -90,7 +91,7 @@ void helmet_update_tr(uint32_t m) {
         if (lw(pv + 0x0) == -1) {
             debug_printf_stub();
         }
-        if (lbu(0x0013d4c7u) != 0) {
+        if (inventory_view().owned[0x7] != 0) {
             debug_printf_stub();
             moby_retire(m);
             return;

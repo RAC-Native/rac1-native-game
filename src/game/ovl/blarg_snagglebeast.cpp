@@ -5,6 +5,7 @@
 // build has whatever the fix's row. Header blarg_own.h; registered in blarg_mobys.cpp (its health bar is the shared
 // boss_health_bar_draw, its pump cameras shared_pump_camera.cpp). Addresses are level 6's (`orig: L6:`); its own data is
 // L6_ADDR (the class's tuning at 0x161ef0 .. 0x161f14), the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -350,7 +351,7 @@ void blg_class1051_update_l6(uint32_t m) {
         sh(m + 0x34, (lhu(m + 0x34) | 0x4001u) & 0xefffu);
         swc1(m + 0x18, z);
         group_put_away_l6(lw(pv + 0xf4));
-        if (lbu(0x0013d3ab) == 0 || lbu(0x0013d505) != 0) {
+        if (lbu(0x0013d3ab) == 0 || inventory_view().given[0x1d] != 0) {
             sb(m + 0x20, 1);
         } else {
             moby_retire(m);

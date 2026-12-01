@@ -3,6 +3,7 @@
 // (class 621), the grind-rail skill point and gadget-help triggers (class 1349), the cutscene ship-smoke helper (class
 // 1553), and the steam vent with its particle spawner (class 1641). Registered in batalia_mobys.cpp. Addresses are level
 // 8's (`orig: L8:`); its own data and draw callbacks are L8_ADDR, the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -410,21 +411,21 @@ void bat_class1349_update_l8(uint32_t m) {
         }
     }
 
-    if (lbu(0x0013d4dd) == 0) {
+    if (inventory_view().owned[0x1d] == 0) {
         if (point_in_box(HERO_POS, lw(pv)) != 0) {
             help_repeat(HELP_RECS + 0x30 * 8, TXT(0x1f40), 0x30);
         }
     }
-    if (lbu(0x0013d4dd) != 0) {
+    if (inventory_view().owned[0x1d] != 0) {
         if (point_in_box(HERO_POS, lw(pv)) != 0 && lbu(0x0013d3b7) == 0) {
             help_owned(HELP_RECS + 0x31 * 8, TXT(0x1f41), 0x31);
         }
     }
 
-    if (lbu(0x0013d4dc) == 0) {
+    if (inventory_view().owned[0x1c] == 0) {
         if (point_in_box(HERO_POS, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
             help_repeat(HELP_RECS + 0x32 * 8, TXT(0x1f42), 0x32);
-        } else if (lbu(0x0013d4dc) != 0 && point_in_box(HERO_POS, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
+        } else if (inventory_view().owned[0x1c] != 0 && point_in_box(HERO_POS, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
             help_owned(HELP_RECS + 0x70 * 8, TXT(0x1f45), 0x70);
         }
     } else if (point_in_box(HERO_POS, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {

@@ -8,6 +8,7 @@
 // While it moves (3 .. 5) the hero is held to it and its path laid out, and its sound (4, the slot +0xaa) kept; stopped,
 // its sound stops. State 6 waits for the level's flag 0x13d4e1 and then comes back (shown). Level 16 only: `orig: L16:`,
 // level data L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class1410, the P16.5 checks).
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -141,7 +142,7 @@ void kal_class1410_update_l16(uint32_t m) {
         break;
     }
     case 6:  // (0x002e47c4) gone until the level's flag
-        if (lbu(0x0013d4e1u) != 0) {
+        if (inventory_view().owned[0x21] != 0) {
             const uint32_t anim = lwu(lwu(m + 0x24) + 0x10);
             const uint32_t flags = lhu(m + 0x34) & 0xfffeu;
             sb(m + 0x20, 1);

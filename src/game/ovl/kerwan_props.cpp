@@ -1,6 +1,7 @@
 // Kerwan's own moby classes, part 1: the small props, citizens and mechanisms. Header
 // kerwan_mobys.h. Addresses are Kerwan's (`orig: L3:`); data only Kerwan
 // has is L3_ADDR, the globals the engine shares with Veldin are the level's own (OV), the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -338,7 +339,7 @@ void kerwan_class914_update_l3(uint32_t m) {
         citizen_mark(OV(0x001ba4d0), m);
     }
     sb(m + 0xa4, 0xff);
-    if (lbu(0x0013d4cc) != 0 && lbu(m + 0x20) != 3) {
+    if (inventory_view().owned[0xc] != 0 && lbu(m + 0x20) != 3) {
         ee_stack_free(0xe0);
         return;
     }

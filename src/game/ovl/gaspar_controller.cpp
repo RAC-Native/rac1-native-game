@@ -2,6 +2,7 @@
 // registered in gaspar_mobys.cpp. Addresses are Gaspar's (`orig: L9:`); Gaspar-only data is L9_ADDR, the base ELF's are bare
 // (the story bytes 0x13d388.., the game's counters 0x141968.., the play time 0x15eea4, the level number 0x15ed84, the hero
 // 0x13f3d0).
+#include <game/hero/inventory.h>
 #include <game/ovl/gaspar_mobys.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -29,7 +30,7 @@ void gas_class1000_update_l9(uint32_t m) {
     const uint32_t c = 0x00141968;
     const uint32_t counter = lhu(0x00141c40);
     if (counter != 0) return;
-    if (lbu(0x0013d4cb) != 0) sh(0x00141c40, counter + 1);
+    if (inventory_view().owned[0xb] != 0) sh(0x00141c40, counter + 1);
     const int32_t units = ee_div(frame_scale_i(lw(0x0015eea4)), 600);
     if (static_cast<int32_t>(lhu(c + 0x2da)) < units) sh(c + 0x2da, static_cast<uint32_t>(ee_div(frame_scale_i(lw(0x0015eea4)), 600)));
     sw(c + 0x2dc, lwu(c + 0x2dc) | (1u << (lwu(0x0015ed84) & 31)) | 0x80000000u);

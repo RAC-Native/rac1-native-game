@@ -2,6 +2,7 @@
 // TXT(0x2ee6), checkpoint, level restart), with the two props he spawns while 0x13da1c is zero (classes 0x4c1 and 0x196).
 // Level 12 only: the addresses are Hoven's (`orig: L12:`), the level's own data L12_ADDR, the base ELF's bare.
 // Registered in hoven_mobys.cpp.
+#include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -50,10 +51,10 @@ void hov_class328_update_l12(uint32_t m) {
         talk_init(m, pv + 0x20);
         swc1(pv + 0x2c, u2f(0x3fd9999au));
         band_set(m);
-        if (lbu(0x0013d4c4) != 0) sh(pv + 0x56, 0xffffu);
+        if (inventory_view().owned[0x4] != 0) sh(pv + 0x56, 0xffffu);
         break;
     case 1:  // waiting for the talk (0x2eb678)
-        if (lbu(0x0013d4c4) == 0 && talk_update(m, pv + 0x20) != 0) {
+        if (inventory_view().owned[0x4] == 0 && talk_update(m, pv + 0x20) != 0) {
             hero_walk_to_l1(u2f(0x402147aeu), m);
             sw(m + 0x58, 0);
             sb(m + 0x20, 2);

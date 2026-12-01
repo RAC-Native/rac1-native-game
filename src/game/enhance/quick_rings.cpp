@@ -1,6 +1,7 @@
 // Three quick select rings (see src/host/quick_rings.h). Not a port: everything here is new, on top of the game's quick
 // select (quick_select.cpp: its slots 0x17dac0, 0x1c bytes each, +0 the icon's animation, +0x18 the item) and the pause
 // menu's Quick Select page (pause_menu_quick.cpp: its items at w+0x30).
+#include <game/hero/inventory.h>
 #include <host/quick_rings.h>
 #include <host/mod_code.h>
 
@@ -18,8 +19,6 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t PAD = 0x0013c940;    // pad 1's state (pad_build)
-constexpr uint32_t RING1 = 0x00141ea0;  // the game's quick select items (ring 1), in its save
-constexpr uint32_t OWNED = 0x0013d4c0;  // the items owned (a byte each)
 constexpr uint32_t ITEMS = 0x25;        // the item ids
 constexpr uint32_t PC_ITEM = 0x400;     // our item in save<N>.pc (advanced.cpp's ids are below 0x100, the level mods' 0x200,
                                         // the mods' code's 0x300)
@@ -88,7 +87,7 @@ void ring_dots(int32_t cx, int32_t y, int lit, uint64_t col, int32_t alpha) {
 void ring_write(int r, uint32_t src) {
     for (uint32_t i = 0; i < 8; ++i) {
         const uint32_t item = lwu(src + i * 4);
-        if (r == 0) sw(RING1 + i * 4, item);
+        if (r == 0) inventory_view().ring[i] = item;
         else g_rings[r - 1][i] = static_cast<uint8_t>(item < ITEMS ? item : 0);
     }
 }
@@ -100,13 +99,13 @@ int quick_rings_shown() { return quick_rings_count() > 1 ? g_current : 0; }
 // orig: (none) — enhancement (quick_rings.h)
 uint32_t quick_rings_item(int ring, int place) {
     if (place < 0 || place >= 8) return 0;
-    if (ring <= 0 || ring > 2) return lwu(RING1 + static_cast<uint32_t>(place) * 4);
+    if (ring <= 0 || ring > 2) return inventory_view().ring[static_cast<uint32_t>(place)];
     return g_rings[ring - 1][place];
 }
 
 // orig: (none) — enhancement (quick_rings.h)
 uint32_t quick_rings_shown_item(int32_t place) {
-    if (quick_rings_shown() == 0) return lwu(RING1 + static_cast<uint32_t>(place) * 4);  // (the game's read, as it was)
+    if (quick_rings_shown() == 0) return inventory_view().ring[static_cast<uint32_t>(place)];  // (the game's read, as it was)
     return quick_rings_item(g_current, place);
 }
 
@@ -297,7 +296,7 @@ void quick_rings_challenge_restore() {
     for (uint32_t r = 0; r < 2; ++r)
         for (uint32_t i = 0; i < 8; ++i) {
             const uint8_t item = g_kept[r][i];
-            g_rings[r][i] = item != 0 && lbu(OWNED + item) != 0 ? item : 0;
+            g_rings[r][i] = item != 0 && inventory_view().owned[item] != 0 ? item : 0;
         }
     g_current = g_kept_current;
 }

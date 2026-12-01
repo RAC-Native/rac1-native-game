@@ -1,4 +1,5 @@
 // Ported overlay code: Decoy Glove (item 0x19, hand class 0x232, decoy classes 0xcb / gold 0x76c).
+#include <game/hero/inventory.h>
 #include <game/ovl/decoy.h>
 
 #include <game/collision/collision.h>
@@ -17,7 +18,7 @@ namespace {
 constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t PAD = 0x0013c940u;
 constexpr uint32_t HERO_MAT = 0x0013f990u;
-constexpr uint32_t GOLD_DECOY = 0x0013e539u;
+constexpr uint32_t DECOY_ITEM = 0x19;  // the item id (its gold version: inventory_view().gold)
 }  // namespace
 
 // orig: 0x002c3888
@@ -73,7 +74,7 @@ void decoy_2c3888(uint32_t p0, uint32_t p1, uint32_t p2) {
 
 // orig: 0x002c35c0
 int32_t decoy_2c35c0(uint32_t p0, uint32_t p1, uint32_t p2) {
-    const uint32_t cls = (lbu(GOLD_DECOY) == 0) ? 0xcbu : 0x76cu;
+    const uint32_t cls = (inventory_view().gold[DECOY_ITEM] == 0) ? 0xcbu : 0x76cu;
     const uint32_t d = moby_spawn(cls);
     if (d == 0) return 0;
 
@@ -92,7 +93,7 @@ int32_t decoy_2c35c0(uint32_t p0, uint32_t p1, uint32_t p2) {
     sw(dpv + 0x54, 0);
     swc1(d + 0x2c, fpu_mul(lwc1(lwu(d + 0x24) + 0x24), scale_fac));
 
-    const float hp = fpu_mul(fpu_add(int_to_float(static_cast<int32_t>(lbu(GOLD_DECOY))), 1.0f), 4.0f);
+    const float hp = fpu_mul(fpu_add(int_to_float(static_cast<int32_t>(inventory_view().gold[DECOY_ITEM])), 1.0f), 4.0f);
     swc1(dpv + 0x48, hp);
 
     if (lbu(d + 0x53) != 0) {
@@ -308,7 +309,7 @@ void decoy_update(uint32_t m) {
     uint32_t held = lwu(pv + 0x50);
     if (held != 0) {
         sw(held + 0x98, 1u);
-        if (lbu(GOLD_DECOY) != 0 && lh(lwu(pv + 0x50) + 0xa6) != 0x76c) {
+        if (inventory_view().gold[DECOY_ITEM] != 0 && lh(lwu(pv + 0x50) + 0xa6) != 0x76c) {
             vec_clear(V(tmp));
             moby_list_remove(lwu(pv + 0x50), OV(0x001b0830u));
             moby_retire(lwu(pv + 0x50));

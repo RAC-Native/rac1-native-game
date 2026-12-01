@@ -5,6 +5,7 @@
 // normal, +0x30 the hand moby, +0x34 / +0x36 the arc's frames left / flag, +0x40..0x4c the
 // armed spin / target, +0x50 in water, +0x54 the thing it hit, +0x58 the fuse, +0x5c its stamp
 // (-1: the glove's eighth-oldest mine, to go), +0x60..0x70 roll / tilt, +0x74 the frame it landed.
+#include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
@@ -552,7 +553,7 @@ L_ab7e8:
     }
     // 2ab990: the targets list: the nearest one in reach arms the mine
     s6 = 0;
-    f21 = (int_to_float(lbu(0x0013e531)) + 1.0f) * u2f(0x40800000u);
+    f21 = (int_to_float(inventory_view().gold[0x11]) + 1.0f) * u2f(0x40800000u);
     if (lwu(pv + 0x78) != 0) f21 = f21 * u2f(0x40400000u);
     s7 = 0;
     s1 = lwu(OV(0x001aba00));
@@ -659,7 +660,7 @@ L_abbf8:
     // ---- the blast
     f27 = vec2_distance(V(pos), camera_view().position.ref());
     if (lh(pv + 0x50) == 0) {
-        const float radius = (int_to_float(lbu(0x0013e531)) * 0.5f + 1.0f);
+        const float radius = (int_to_float(inventory_view().gold[0x11]) * 0.5f + 1.0f);
         const int32_t n = mobys_in_sphere(pos, radius + radius, 0x10, m, 0);
         V(sp + 0x120) = V(m + 0x10);
         moby_list_hit_coll(m, V(sp + 0x120), n, 0, 0x810000u, 4, 1, 3.0f, 0.25f, 1.5f);
@@ -670,12 +671,12 @@ L_abbf8:
             if (fl + 2.0f < lwc1(m + 0x18)) {
                 // an air burst
                 vec_clear(V(sp + 0x120));
-                explosion_effect(m, sp + 0x120, 0, 3, 3, 5, 2, 0, 1, -1, lbu(0x0013e531), 0.0f, 0.0f, 2.0f, 1.0f, 4.0f, 1.0f, 7.0f);
+                explosion_effect(m, sp + 0x120, 0, 3, 3, 5, 2, 0, 1, -1, inventory_view().gold[0x11], 0.0f, 0.0f, 2.0f, 1.0f, 4.0f, 1.0f, 7.0f);
                 goto L_ac79c;
             }
             // a ground burst: the dust / smoke / fire sprays
             {
-                f22 = int_to_float(lbu(0x0013e531)) * 0.5f + 1.0f;
+                f22 = int_to_float(inventory_view().gold[0x11]) * 0.5f + 1.0f;
                 const int32_t cnt = float_to_int(f27 * u2f(0x41700000u));
                 if (cnt <= 0) goto L_ac798;
                 int32_t s8 = cnt;
@@ -715,7 +716,7 @@ L_abbf8:
                     } while (false);
                     switch (kind) {
                     case 0: {
-                        const uint32_t c0 = color_swap_channels(0x1f101820u, lbu(0x0013e531));
+                        const uint32_t c0 = color_swap_channels(0x1f101820u, inventory_view().gold[0x11]);
                         const float sz = rand_range_f(u2f(0x48435000u), u2f(0x48927c00u)) * f22;
                         const int32_t a = frame_scale_i(0xb4);
                         const int32_t b = frame_scale_i(0xf0);
@@ -724,8 +725,8 @@ L_abbf8:
                         break;
                     }
                     case 1: {
-                        const uint32_t c0 = color_swap_channels(0x3f081020u, lbu(0x0013e531));
-                        const uint32_t c1 = color_swap_channels(0x0f081020u, lbu(0x0013e531));
+                        const uint32_t c0 = color_swap_channels(0x3f081020u, inventory_view().gold[0x11]);
+                        const uint32_t c1 = color_swap_channels(0x0f081020u, inventory_view().gold[0x11]);
                         const float sz = rand_range_f(u2f(0x47435000u), u2f(0x47c35000u)) * f22;
                         const int32_t a = frame_scale_i(0xb4);
                         (void)spawn_particle_10(s4, sp + 0x130, c0, c1, static_cast<uint32_t>(a), 1u, sz);
@@ -734,8 +735,8 @@ L_abbf8:
                     case 2: {
                         const int32_t rr = rand_mod(0x64);
                         const uint32_t sel = 0x27 < rr ? 0x2f486078u : 0x5ff8f8f8u;
-                        const uint32_t c0 = color_swap_channels(sel, lbu(0x0013e531));
-                        const uint32_t c1 = color_swap_channels(0x0f000020u, lbu(0x0013e531));
+                        const uint32_t c0 = color_swap_channels(sel, inventory_view().gold[0x11]);
+                        const uint32_t c1 = color_swap_channels(0x0f000020u, inventory_view().gold[0x11]);
                         const float sz = f22 * u2f(0x48127c00u);
                         const int32_t a = frame_scale_i(0x1e);
                         const int32_t b = frame_scale_i(0x2d);
@@ -746,8 +747,8 @@ L_abbf8:
                     case 3: {
                         uint32_t s2 = rgba_lerp_ovl(0x7f000000u, 0x7f182030u, rand_range_f(u2f(0x3e800000u), f23));
                         uint32_t s1c = rgba_lerp_ovl(0u, 0x005f5f5fu, rand_range_f(0.5f, f23));
-                        s2 = color_swap_channels(s2, lbu(0x0013e531));
-                        s1c = color_swap_channels(s1c, lbu(0x0013e531));
+                        s2 = color_swap_channels(s2, inventory_view().gold[0x11]);
+                        s1c = color_swap_channels(s1c, inventory_view().gold[0x11]);
                         const float r3 = rand_range_f(0.0f, f23) * lwc1(0x0015ed6c);
                         const float yaw2 = rand_angle();
                         vec_from_spherical_v(V(sp + 0x130), r3, f21, yaw2);
@@ -838,8 +839,8 @@ L_abbf8:
             V(sp + 0x130) = V(m + 0x10);
             swc1(sp + 0x138, f22);
             swc1(sp + 0x148, rr2);
-            const uint32_t c0 = color_swap_channels(s1c, lbu(0x0013e531));
-            const uint32_t c1 = color_swap_channels(s2c, lbu(0x0013e531));
+            const uint32_t c0 = color_swap_channels(s1c, inventory_view().gold[0x11]);
+            const uint32_t c1 = color_swap_channels(s2c, inventory_view().gold[0x11]);
             const float sz = rand_range_f(u2f(0x46f61801u), u2f(0x474d1400u));
             const int32_t a = frame_scale_i(0x5a);
             const int32_t b = frame_scale_i(0x96);
@@ -854,13 +855,13 @@ L_ac798:
 L_ac79c:
     sb(m + 0xbc, 0);
 L_ac7a0:
-    if (lbu(0x0013e531) != 0) (void)moby_sound_start(3, 0, m);
+    if (inventory_view().gold[0x11] != 0) (void)moby_sound_start(3, 0, m);
     else (void)moby_sound_start(2, 0, m);
     if (f27 < u2f(0x41a00000u)) camera_view().shake.x = u2f(0x3ecccccdu) - f27 * u2f(0x3c8f5c29u);
     else camera_view().shake.x = u2f(0x3d4cccd0u);
     camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
     (void)vec3_distance(V(pos), V(P + 0x80));
-    if (lbu(0x0013e531) != 0) (void)effect_spawn(sp + 0x70, pos, 0, 0);
+    if (inventory_view().gold[0x11] != 0) (void)effect_spawn(sp + 0x70, pos, 0, 0);
     else (void)effect_spawn(sp + 0x20, pos, 0, 0);
     moby_list_remove(m, OV(0x001b07b0));
 L_retire:

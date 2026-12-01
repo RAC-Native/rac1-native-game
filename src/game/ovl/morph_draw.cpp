@@ -1,5 +1,6 @@
 // Ported overlay code: the Morph-o-Ray's beam draw callback (0x2bdc50), helix ribbons (0x2be078),
 // travelling rings (0x2be650), and muzzle glow (0x2be890).
+#include <game/hero/inventory.h>
 #include <game/ovl/morph_draw.h>
 
 #include <game/math/vecmath.h>
@@ -12,7 +13,7 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t CAM_UP = 0x0013f5e0u;
-constexpr uint32_t GOLD_MORPH_FLAG = 0x0013e535u;
+constexpr uint32_t MORPH_ITEM = 0x15;  // the item id (its gold version: inventory_view().gold)
 }  // namespace
 
 // orig: 0x002bdc50
@@ -30,7 +31,7 @@ void morph_2bdc50_update(uint32_t m) {
     morph_draw_2be650();
     morph_draw_2be890(m);
 
-    const uint32_t base_col = lbu(GOLD_MORPH_FLAG) != 0u ? lwu(OV(0x00161798u)) : lwu(OV(0x00161794u));
+    const uint32_t base_col = inventory_view().gold[MORPH_ITEM] != 0u ? lwu(OV(0x00161798u)) : lwu(OV(0x00161794u));
     const uint64_t tex0 = effect_tex0(lw(OV(0x0016179cu)));
     const float dt60 = lwc1(0x0015ed60u);
     const float step18 = fpu_mul(lwc1(OV(0x0016171cu)), dt60);
@@ -298,7 +299,7 @@ void morph_draw_2be078(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
 void morph_draw_2be650() {
     const uint32_t desc = ee_stack_alloc(0x90);
     const uint64_t tex0 = effect_tex0(8);
-    const uint32_t gold = lbu(GOLD_MORPH_FLAG);
+    const uint32_t gold = inventory_view().gold[MORPH_ITEM];
 
     sd(desc + 0x78u, tex0);
     sd(desc + 0x88u, 0x0000008000000048ull);

@@ -5,6 +5,7 @@
 // the moby whose index its pvars +4 hold, asks for the level's save (the level change request 0, -1) and is gone the
 // frame after. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only
 // data is L4_ADDR, the base ELF's are bare.
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -81,7 +82,7 @@ void eud_class1120_update_l4(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0:  // (0x002e1ac0) set up: the sparkles; gone if the hero has the cannon; a unit up
         helmet_init_fx(m);
-        if (lbu(0x0013d4e8 + SUCK_CANNON) != 0) {
+        if (inventory_view().given[SUCK_CANNON] != 0) {
             moby_retire(m);
             break;
         }
@@ -97,7 +98,7 @@ void eud_class1120_update_l4(uint32_t m) {
         break;
     case 2: {  // (0x002e1b54) the scene over: the message, the cannon, the checkpoint, the save request
         if (scene_playing()) break;
-        sub_00263d40(lbu(0x0013d4c0 + SUCK_CANNON) != 0 ? TXT(0x53df) : TXT(0xfa7), -1);
+        sub_00263d40(inventory_view().owned[SUCK_CANNON] != 0 ? TXT(0x53df) : TXT(0xfa7), -1);
         sw(L4_ADDR(0x0015f640), 0xb4);
         item_give(SUCK_CANNON, 1);
         if (const int32_t at = lw(pv + 4); at != -1) {

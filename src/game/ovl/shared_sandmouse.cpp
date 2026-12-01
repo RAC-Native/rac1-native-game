@@ -5,6 +5,7 @@
 //
 // The shot's pvars: its pitch +0 and yaw +4 turn rates (angle_seek_rate's), the aimed pitch +8 and yaw +0xc, the
 // shooter +0x10, its life +0x14.
+#include <game/hero/inventory.h>
 #include <game/ovl/shared_sandmouse.h>
 
 #include <game/collision/collision.h>
@@ -573,7 +574,7 @@ void sandmouse_update(uint32_t m) {
             return Exit::Shown;
         }
         case 1: {  // (L2:0x002f1330) hidden: the hero in its zone, on foot (state 5), seen: it takes the hero
-            if (lbu(0x0013d4c5) == 0) return Exit::Out;
+            if (inventory_view().owned[0x5] == 0) return Exit::Out;
             if (lw(HERO + 0x1158) != 5) return Exit::Out;
             sw(pv + 0x5c, 0);
             sw(pv + 0x58, static_cast<uint32_t>(frame_scale_i(lw(t + 0x18))));
