@@ -368,7 +368,7 @@ void sound_slot_stop(uint32_t k) {
 void slide_end() {
     sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), hero_view().float_940);
     const float lim = -(fs6c() * 50.0f);
-    if (sub_00233a78_v(hero_view().move_vel.ref()) < lim) sub_00233b20(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), lim);
+    if (sub_00233a78_v(hero_view().move_vel.ref()) < lim) sub_00233b20_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), lim);
 }
 
 // Sliding (states 6 / 0x2d; 0x2d also tilts the hero moby by the slope +0x2dc and flags the
@@ -379,9 +379,9 @@ void slide_update() {
         const float target = 4.0f < hero_view().float_2dc ? u2f(0x3edf66f3u) : 0.0f;
         Vec4 r = hero_view().rot.ref();
         const float k = lwc1(0x0015ed64), k1 = u2f(0x3ca3d70au), k2 = u2f(0x3e99999au), k3 = u2f(0x40278d36u);
-        spring_angle_v(r.y, hero_view().rot_vel_y.ee_addr(), 0, target, k * k1, k * k2, fs6c() * k3);
+        spring_angle_cell(r.y, hero_view().rot_vel_y.cell(), 0, target, k * k1, k * k2, fs6c() * k3);
         const float kk = lwc1(0x0015ed64);
-        spring_angle_v(r.x, hero_view().rot_vel_x.ee_addr(), 0, 0.0f, kk * k1, kk * k2, fs6c() * k3);
+        spring_angle_cell(r.x, hero_view().rot_vel_x.cell(), 0, 0.0f, kk * k1, kk * k2, fs6c() * k3);
         sub_002091d8(hero_view().rot_vel_x, hero_view().rot_vel_y, 0.0f);
         if (1.0f < hero_view().float_2dc) hero_view().word_2088 = 1;
     }
@@ -434,12 +434,12 @@ void crouch_update() {
     hero_run_lean();
     hero_wall_slide(1);
     if (deep) {
-        sub_002338d0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr());
+        sub_002338d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref());
         sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), slow * u2f(0x3f3851ecu));
         hero_view().ground_z_vel = hero_view().move_vel.z;
     } else {
         const float k = lwc1(0x0015ed64);
-        spring_to(hero_view().pos.z.ee_addr(), hero_view().ground_z_vel.ee_addr(), hero_view().ground_z + u2f(0x3e2e147bu), k * u2f(0x3ca3d70au), k * u2f(0x3eb33333u), fs6c() * 2.5f);
+        spring_to_cell(hero_view().pos.z.ref(), hero_view().ground_z_vel.cell(), hero_view().ground_z + u2f(0x3e2e147bu), k * u2f(0x3ca3d70au), k * u2f(0x3eb33333u), fs6c() * 2.5f);
     }
 }
 
@@ -461,7 +461,7 @@ void hang_update() {
     sub_00212088(fs70() * 15.0f, fs70() * 7.0f);
     sub_002120d8(99999.0f);
     hero_run_lean();
-    sub_002338d0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr());
+    sub_002338d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref());
     sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), sp * u2f(0x3f3851ecu));
     if (hero_view().pos.z < hero_view().apex_z) approach_f_v(hero_view().apex_z.ref(), hero_view().pos.z, fs6c() * 4.0f);
     hero_air_wall_check();
@@ -491,7 +491,7 @@ void slam_update() {
         slam_chase(25.0f);
     } else {
         sub_00212088(fs70() * 15.0f, fs70() * 15.0f);
-        sub_00233ba0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), hero_view().speed);
+        sub_00233ba0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), hero_view().speed);
     }
     if (hero_view().word_a58 != 0 || hero_view().word_a54.as<uint32_t>() != 0) {
         const float k = lwc1(0x0015ed64);
@@ -531,12 +531,12 @@ void slam_update() {
     if (hero_view().state_frames < lift) {
         float v = sub_00233a78_v(hero_view().move_vel.ref());
         approach_f_v(v, up, rate);
-        sub_00233b20(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), v);
+        sub_00233b20_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), v);
     } else if (dive < hero_view().state_frames) {
         sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), fs70() * 130.0f);
         if (sub_00233a78_v(hero_view().move_vel.ref()) < 0.0f) hero_view().float_a70 = 1.0f;
         const float lim = fs6c() * -37.0f;
-        if (sub_00233a78_v(hero_view().move_vel.ref()) < lim) sub_00233b20(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), lim);
+        if (sub_00233a78_v(hero_view().move_vel.ref()) < lim) sub_00233b20_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), lim);
     }
 }
 
@@ -800,10 +800,10 @@ void surface_swim_update(uint32_t hm) {
     const float tmax = fs6c() * u2f(0x3fb2b8c2u);
     if (tmax < turn) turn = tmax;
     turn = turn * 9.0f;
-    spring_angle_v(hero_view().rot.x.ref(), hero_view().float_9e4.ee_addr(), 0, turn * 0.5f, u2f(0x3be56042u), u2f(0x3e2e147bu), fs6c() * u2f(0x3f9c61aau));
+    spring_angle_cell(hero_view().rot.x.ref(), hero_view().float_9e4.cell(), 0, turn * 0.5f, u2f(0x3be56042u), u2f(0x3e2e147bu), fs6c() * u2f(0x3f9c61aau));
     if (frame_scale_i(100) < hero_view().state_frames) {
         const float kk = lwc1(0x0015ed64);
-        spring_angle_v(hero_view().rot.y.ref(), hero_view().float_9e8.ee_addr(), 0, -hero_view().float_9d4, kk * u2f(0x3d0f5c29u), kk * u2f(0x3e99999au), fs6c() * u2f(0x3ff5be0bu));
+        spring_angle_cell(hero_view().rot.y.ref(), hero_view().float_9e8.cell(), 0, -hero_view().float_9d4, kk * u2f(0x3d0f5c29u), kk * u2f(0x3e99999au), fs6c() * u2f(0x3ff5be0bu));
     }
     fx_params_set_1(u2f(0x3c1374bcu), u2f(0x3e6147aeu));
     fx_params_set_2(u2f(0x3d23d70au), k2);
@@ -1123,14 +1123,14 @@ void talk_update() {
 void comet_update() {
     hero_view().target_speed.set_as<uint32_t>(0);
     sub_00212088(fs70() * 30.0f, fs70() * 30.0f);
-    sub_00233ba0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), hero_view().speed);
+    sub_00233ba0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), hero_view().speed);
     const int32_t lift = frame_scale_i(0xc);
     const float up = fs6c() * u2f(0x40b66666u), rate = fs70() * 70.0f;
     const int32_t dive = frame_scale_i(0x21);
     if (hero_view().state_frames < lift) {
         float v = sub_00233a78_v(hero_view().move_vel.ref());
         approach_f_v(v, up, rate);
-        sub_00233b20(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), v);
+        sub_00233b20_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), v);
     } else if (dive < hero_view().state_frames) {
         sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), hero_view().comet_gravity);
         if (sub_00233a78_v(hero_view().move_vel.ref()) < 0.0f) hero_view().comet_dive = 1.0f;
@@ -1261,7 +1261,7 @@ void swim_update() {
     if ((lwu(PAD + 0x1a0) & 0x80) != 0) hero_view().word_910 = 0;
     if (hero_view().state == 0x34) target = 0.0f;
     const float pitch0 = hero_view().rot.y;
-    spring_angle_v(hero_view().rot.y.ref(), hero_view().float_8e8.ee_addr(), 0, target, kk, d, vmax);
+    spring_angle_cell(hero_view().rot.y.ref(), hero_view().float_8e8.cell(), 0, target, kk, d, vmax);
     const float dpitch = angle_sub(hero_view().rot.y, pitch0);
     hero_stick_move(0, 1.0f);
     {  // turn
@@ -1356,7 +1356,7 @@ void swim_update() {
     }
     hero_wall_slide(0);
     const float roll = hero_view().float_8ec * cos_vu(pitch) * -7.0f;
-    spring_angle_v(hero_view().rot.x.ref(), hero_view().float_8e4.ee_addr(), 0, roll, u2f(0x3be56042u), u2f(0x3e2e147bu), fs6c() * u2f(0x3f9c61aau));
+    spring_angle_cell(hero_view().rot.x.ref(), hero_view().float_8e4.cell(), 0, roll, u2f(0x3be56042u), u2f(0x3e2e147bu), fs6c() * u2f(0x3f9c61aau));
     fx_params_set_1(u2f(0x3c1374bcu), u2f(0x3e6147aeu));
     fx_params_set_2(u2f(0x3d23d70au), 0.2f);
     fx_params_set_3(u2f(0x3ca3d70au), 0.2f);
@@ -1491,7 +1491,7 @@ void swingshot_update(uint32_t hm) {
         float yaw = lwc1(t + 0x48);
         if (90.0f < angle_dist(yaw, hero_view().rot.z)) yaw = angle_add(yaw, u2f(0x40490fdbu));
         const float k = lwc1(0x0015ed64);
-        spring_angle_v(hero_view().float_9ac.ref(), hero_view().float_9b8.ee_addr(), 0, yaw, k * u2f(0x3ca3d70au), k * u2f(0x3e99999au), 0.0f);
+        spring_angle_cell(hero_view().float_9ac.ref(), hero_view().float_9b8.cell(), 0, yaw, k * u2f(0x3ca3d70au), k * u2f(0x3e99999au), 0.0f);
     }
     {
         const float k = lwc1(0x0015ed64);
@@ -1514,9 +1514,9 @@ void swingshot_update(uint32_t hm) {
         const float roll = atan2_f(d.z, d.x);
         const float k = lwc1(0x0015ed64);
         const float k1 = u2f(0x3d23d70au), k2 = u2f(0x3e4ccccdu), k3 = u2f(0x411996c7u);
-        spring_angle_v(hero_view().rot.y.ref(), hero_view().rot_vel_y.ee_addr(), 0, roll, k * k1, k * k2, fs6c() * k3);
+        spring_angle_cell(hero_view().rot.y.ref(), hero_view().rot_vel_y.cell(), 0, roll, k * k1, k * k2, fs6c() * k3);
         const float kk = lwc1(0x0015ed64);
-        spring_angle_v(hero_view().rot.x.ref(), hero_view().rot_vel_x.ee_addr(), 0, pitch, kk * k1, kk * k2, fs6c() * k3);
+        spring_angle_cell(hero_view().rot.x.ref(), hero_view().rot_vel_x.cell(), 0, pitch, kk * k1, kk * k2, fs6c() * k3);
     }
     const bool below = hero_view().pos.z < lwc1(hero_view().riding_moby_2 + 0x18);
     Vec4 tmp;
@@ -1568,7 +1568,7 @@ void swingshot_update(uint32_t hm) {
     vec3_add(tmp, V(hero_view().riding_moby_2 + 0x10), rope);
     vec3_sub(hero_view().move_vel.ref(), tmp, side);
     const float old = hero_view().swing_rope_len;
-    spring_to(hero_view().swing_rope_len.ee_addr(), hero_view().float_9a8.ee_addr(), hero_view().swing_rope_rest, hero_view().float_9c4, hero_view().float_9c8, hero_view().float_9cc);
+    spring_to_cell(hero_view().swing_rope_len.ref(), hero_view().float_9a8.cell(), hero_view().swing_rope_rest, hero_view().float_9c4, hero_view().float_9c8, hero_view().float_9cc);
     const float grow = hero_view().swing_rope_len - old;
     if (hero_view().swing_rope_len < vec3_length(rope)) {
         vec3_set_length(rope, rope, grow);
@@ -1579,7 +1579,7 @@ void swingshot_update(uint32_t hm) {
         float h = vec2_length(hero_view().move_vel.ref());
         if (h < target) {
             const float k = lwc1(0x0015ed64);
-            spring_to_v(h, hero_view().swing_push.ee_addr(), target, k * u2f(0x3d408312u), k * u2f(0x3e99999au), 0.0f);
+            spring_to_cell(h, hero_view().swing_push.cell(), target, k * u2f(0x3d408312u), k * u2f(0x3e99999au), 0.0f);
             Vec4 v = {};
             v.x = cos_vu(hero_view().float_9ac) * hero_view().swing_push;
             v.y = sin_vu(hero_view().float_9ac) * hero_view().swing_push;

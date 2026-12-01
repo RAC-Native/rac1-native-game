@@ -49,11 +49,11 @@ void npc_head_look(uint32_t m, uint32_t pv, uint32_t idle_anim, uint32_t wander_
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(track)));
             } else if (lw(track) != 0) {
                 sw(track, 0);
-                lq_sq(wander, hero_view().centre.ee_addr());
+                hero_view().centre.copy_to_ee(wander);
             }
         } else if (lw(track) != 0) {
             sw(track, 0);
-            lq_sq(wander, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(wander);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(timer))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -65,7 +65,7 @@ void npc_head_look(uint32_t m, uint32_t pv, uint32_t idle_anim, uint32_t wander_
             vec3_add(V(wander), V(wander), V(m + 0x10));
         }
         if (lw(track) != 0) {
-            lq_sq(tp, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(tp);
             k = fast_k;
         } else {
             lq_sq(tp, wander);

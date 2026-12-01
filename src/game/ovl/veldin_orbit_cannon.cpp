@@ -216,7 +216,7 @@ uint32_t vo_2f4fb8_l17(int32_t group) {
             vec3_add(V(place), V(place), V(sp));
             vec3_set_length(V(sp), V(mat), 6.0f);
             vec3_add(V(place), V(place), V(sp));
-            lq_sq(fpv + 0xb0, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(fpv + 0xb0);
             lq_sq(fm + 0x10, place);
             sb(fm + 0xbc, 1);
             sb(fm + 0x20, 5);
@@ -394,7 +394,7 @@ void vo_class1368_update_l17(uint32_t m) {
         sh(m + 0x32, 0);
         sb(m + 0x31, 0);
         const uint32_t hero = sp + 0x30;
-        lq_sq(hero, hero_view().centre.ee_addr());
+        hero_view().centre.copy_to_ee(hero);
         swc1(hero + 0x8, fpu_sub(lwc1(hero + 0x8), 0.5f));
         if (vec2_distance(V(hero), V(pv + 0x10)) < 8.0f) vec3_lerp(V(pv + 0x10), V(hero), V(pv + 0x10), u2f(0x3f7d70a4u));
         if (4.0f < vec2_distance(V(pos), V(pv + 0x10))) {

@@ -398,7 +398,7 @@ void qua_class491_update_l15(uint32_t m) {
             if (!hero_is_giant() || (lhu(m + 0x34) & 0x1000) == 0) break;
             if (lw(pv + 0x1d0) != -1) {
                 const uint32_t zone = lvd::path(lw(pv + 0x1d0));
-                if (point_in_polygon(hero_view().pos.ee_addr(), zone + 0x10, lvd::path_n(zone)) == 0) {
+                if (point_in_polygon_v(hero_view().pos.ref(), zone + 0x10, lvd::path_n(zone)) == 0) {
                     hide(m);
                     break;
                 }

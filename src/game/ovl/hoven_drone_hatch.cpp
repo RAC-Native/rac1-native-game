@@ -208,7 +208,7 @@ void drone_hatch_target(uint32_t m) {
     }
     if (lwu(pv + 0xb0) == 0) {
         sw(pv + 0xb0, hero_view().moby);
-        lq_sq(pv + 0x70, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0x70);
     }
 }
 

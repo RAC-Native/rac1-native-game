@@ -70,7 +70,7 @@ void class258_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t at = sp;
-    lq_sq(at, static_cast<int8_t>(lbu(pv + 0x7e)) != 0 ? camera_view().position.ee_addr() : hero_view().pos.ee_addr());
+    if (static_cast<int8_t>(lbu(pv + 0x7e)) != 0) lq_sq(at, camera_view().position.ee_addr()); else hero_view().pos.copy_to_ee(at);
     bool inside = false;
     if (0.0f < lwc1(pv + 4)) inside = vec3_distance(V(m + 0x10), V(at)) < lwc1(pv + 4);
     if (!inside && lw(pv) != -1) {

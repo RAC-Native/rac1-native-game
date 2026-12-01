@@ -150,7 +150,7 @@ void ril_class35_update_l5(uint32_t m) {
             swc1(m + 0x44, u2f(0xbfc6d3f2u));  // (-1.5533)
             swc1(m + 0x48, angle_add(lwc1(L5_ADDR(0x001671d8u)), u2f(0x3fc90fdbu)));
             euler_to_mat3_vu(M(m + 0xc0), V(m + 0x40));
-            lq_sq(m + 0x10, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(m + 0x10);
             vec3_set_length(V(sp), V(m + 0xe0), depth());
             vec3_sub(V(m + 0x10), V(m + 0x10), V(sp));
             swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 2.0f));
@@ -166,7 +166,7 @@ void ril_class35_update_l5(uint32_t m) {
         if (hero_view().state == 0x12) break;
         // the hero out of the water: the next wait 10 seconds while he is over the path's area, else 3
         const uint32_t path = lvd::path(lw(pv + 0x60));
-        const int32_t inside = point_in_polygon(hero_view().pos.ee_addr(), path + 0x10, lvd::path_n(path));
+        const int32_t inside = point_in_polygon_v(hero_view().pos.ref(), path + 0x10, lvd::path_n(path));
         sw(pv + 0x7c, static_cast<uint32_t>(frame_scale_i(inside != 0 ? 0x258 : 0xb4)));
         break;
     }
@@ -174,12 +174,12 @@ void ril_class35_update_l5(uint32_t m) {
         const float hero_water = hero_view().water_z;
         if (hero_water < lwc1(m + 0x18) || lwc1(pv + 0x78) < 0.0f) {  // above the surface or falling: the hero in its mouth
             if (hero_view().state != 0x72) {
-                lq_sq(sp, hero_view().pos.ee_addr());
+                hero_view().pos.copy_to_ee(sp);
                 swc1(sp + 8, hero_water);
                 ril_2d1fd8_l5(sp);
                 hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0x72, 0);
             } else {
-                lq_sq(hero_view().pos.ee_addr(), m + 0x10);
+                hero_view().pos.copy_from_ee(m + 0x10);
             }
             hero_view().byte_20a5 = 1;
             hero_view().pos.z = fpu_add(hero_view().pos.z, 20.0f);

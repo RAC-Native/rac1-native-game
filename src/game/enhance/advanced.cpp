@@ -1182,7 +1182,7 @@ void advanced_aim_after_hero() {
     // standing still: no state turned the hero this frame, turn him to the camera here
     float k = 0.0f, d = 0.0f, vmax = 0.0f;
     const float target = advanced_turn_target(0.0f, k, d, vmax);
-    hero_view().turn_rate = spring_angle_v(hero_view().rot.z.ref(), hero_view().yaw_vel.ee_addr(), 0, target, k, d, vmax);
+    hero_view().turn_rate = spring_angle_cell(hero_view().rot.z.ref(), hero_view().yaw_vel.cell(), 0, target, k, d, vmax);
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -1440,13 +1440,12 @@ void advanced_rac3_stop() {
     if (cap < hero_view().speed) hero_view().speed = cap;
     // the drift vector +0x150 and the velocity +0xe0 (0x13f430, horizontal): without the latter the
     // hero still slid 26 frames
-    for (const uint32_t v : {hero_view().push_vel.ee_addr(), hero_view().move_vel.ee_addr(), hero_view().vel.ee_addr(),
-                             hero_view().vec_110.ee_addr(), hero_view().move_vel_kept.ee_addr()}) {
-        const float dx = lwc1(v), dy = lwc1(v + 4);
+    for (const uint32_t v : {offsetof(Hero, push_vel), offsetof(Hero, move_vel), offsetof(Hero, vel), offsetof(Hero, vec_110), offsetof(Hero, move_vel_kept)}) {
+        const float dx = hero_view().field_at<float>(v), dy = hero_view().field_at<float>(v + 4);
         const float len = sqrt_f(dx * dx + dy * dy);
         if (cap < len) {
-            swc1(v, dx * cap / len);
-            swc1(v + 4, dy * cap / len);
+            hero_view().field_at<float>(v) = dx * cap / len;
+            hero_view().field_at<float>(v + 4) = dy * cap / len;
         }
     }
 }

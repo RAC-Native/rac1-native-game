@@ -1135,8 +1135,8 @@ float hero_fall_time(float t, float g, float h) {
     sub_0025d238_v(q, p);
     if (segment_collide_v(hero_view().pos.ref(), p, fall_flags(), 0, nullptr) == 0) return t;
     const float a = g * -0.5f;
-    const float b = sub_00233a78(hero_view().move_vel.ee_addr()) - a;
-    const float z = sub_00233a78(hero_view().pos.ee_addr());
+    const float b = sub_00233a78_v(hero_view().move_vel.ref()) - a;
+    const float z = sub_00233a78_v(hero_view().pos.ref());
     float r_hi = 0.0f, r_lo = 0.0f;
     if (solve_quadratic(&r_hi, &r_lo, a, b, z - sub_00233a78_v(coll_hit_point())) <= 0) return t;
     return 0.0f < r_hi ? r_hi : t;

@@ -251,8 +251,8 @@ void checkpoint_restore() {
         return;
     }
     mem_copy(OV(0x001ba5d0), C, 0xc60);
-    lq_sq(hero_view().pos.ee_addr(), C + 0x10);
-    lq_sq(hero_view().rot.ee_addr(), C + 0x20);
+    hero_view().pos.copy_from_ee(C + 0x10);
+    hero_view().rot.copy_from_ee(C + 0x20);
     sw(hero_view().moby + 0x38, lwu(C + 0x30));
     sw(hero_view().moby + 0x3c, lwu(C + 0x34));
     sw(hero_view().moby + 0x80, lwu(C + 0x38));

@@ -569,6 +569,8 @@ void sub_0024eed8(uint32_t m, int32_t idx, uint32_t pos, float a, float b);  // 
 void moby_set_anim(uint32_t m, uint32_t set, int32_t frame);  // orig: 0x002577c8
 int32_t solve_quadratic(float* r_hi, float* r_lo, float a, float b, float c);  // orig: 0x002595a0
 float spring_step(uint32_t p, float t, float k, float d, float vmax);  // orig: 0x0025b798
+class F32Cell;  // (ovl_common.h)
+float spring_step_cell(F32Cell p, float t, float k, float d, float vmax);  // orig: 0x0025b798 (cell form)
 float turn_towards(uint32_t ang, int32_t dir, float target, float step);  // orig: 0x0025bc00
 int32_t point_in_box(uint32_t pos, int32_t idx);         // orig: 0x0025f960
 int32_t point_in_box_v(const Vec4& pos, int32_t idx);    // orig: 0x0025f960 (host form)
@@ -581,6 +583,7 @@ template <typename F>
 void sub_0024a7e8(float* x, float* y, int32_t idx, float sx, float sy);  // orig: 0x0024a7e8
 float moby_anim_time(uint32_t m);                        // orig: 0x0024edc8
 float spring_to_v(float& p, uint32_t v, float target, float k, float d, float vmax);  // orig: 0x0025b8c0
+float spring_to_cell(float& p, F32Cell v, float target, float k, float d, float vmax);  // orig: 0x0025b8c0 (cell form)
 float spring_to(uint32_t p, uint32_t v, float target, float k, float d, float vmax);  // orig: 0x0025b8c0
 void sub_0025d238_v(const Vec4& src, Vec4& dst);         // orig: 0x0025d238
 void sub_0025d238(uint32_t src, uint32_t dst);           // orig: 0x0025d238
@@ -627,6 +630,7 @@ void moby_update_sound(uint32_t m);                      // orig: 0x0024ec80
 int32_t path_advance_v(uint32_t path, Vec4& out, int32_t* idx, float* frac, int32_t loop, float step); // orig: 0x0025d808
 int32_t path_advance(uint32_t path, uint32_t out, int32_t* idx, float* frac, int32_t loop, float step);  // orig: 0x0025d808
 float spring_angle_v(float& ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax);  // orig: 0x0025bc98
+float spring_angle_cell(float& ang, F32Cell vel, int32_t dir, float target, float k, float d, float vmax);  // orig: 0x0025bc98 (cell form)
 float spring_angle(uint32_t ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax);  // orig: 0x0025bc98
 float closest_point_on_segment_xy_v(Vec4& out, const Vec4& p, uint32_t a, uint32_t b); // orig: 0x0025db00
 float closest_point_on_segment_xy(uint32_t out, uint32_t p, uint32_t a, uint32_t b);  // orig: 0x0025db00

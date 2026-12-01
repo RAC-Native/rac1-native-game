@@ -160,8 +160,8 @@ void blg_class1083_update_l6(uint32_t m) {
         lvd::shape_copy_row(at, cam + 0x30);
         lvd::shape_copy_row(rot, cam + 0x70);
         swc1(rot, fpu_mul(lwc1(L6_ADDR(0x00162050)), u2f(0x3c8efa35u)));
-        lq_sq(to, hero_view().pos.ee_addr());
-        lq_sq(to_rot, hero_view().rot.ee_addr());
+        hero_view().pos.copy_to_ee(to);
+        hero_view().rot.copy_to_ee(to_rot);
         swc1(to_rot + 4, lwc1(rot + 4));
         vec3_set_length(V(back), hero_view().matrix.r0.ref(), -2.0f);
         vec3_add(V(to), V(to), V(back));

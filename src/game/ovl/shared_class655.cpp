@@ -162,7 +162,7 @@ void strike(uint32_t m, uint32_t pv) {
     vec_from_spherical_v(V(pv + 0x110), r, a, b);
     vec3_add_inplace(V(pv + 0x110), hero_view().centre.ref());
     lq_sq(pv + 0x100, pv + 0x110);
-    lq_sq(pv + 0xf0, hero_view().centre.ee_addr());
+    hero_view().centre.copy_to_ee(pv + 0xf0);
     class655_arcs_reset(m);
     class655_arcs(m);
     draw_callback_add(arc_draw(), m);
@@ -570,7 +570,7 @@ uint32_t class655_hero_grounded() {
     if (sub_0020d568() != 0) return 1;
     if (hero_view().state.as<uint32_t>() - 0x18u >= 2) return 0;
     const uint32_t sp = ee_stack_alloc(0x40);
-    lq_sq(sp, hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(sp);
     swc1(sp + 8, fpu_add(lwc1(sp + 8), 2.0f));
     const float floor = floor_probe_v(0.5f, V(sp), 0);
     ee_stack_free(0x40);

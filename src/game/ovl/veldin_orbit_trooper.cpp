@@ -57,7 +57,7 @@ float yaw_to(uint32_t m, uint32_t at) {
 // the hero inside the trooper's area (the level's path +0x1d0 taken as a polygon)
 bool hero_in_area(uint32_t pv) {
     const uint32_t area = lvd::path(lw(pv + 0x1d0));
-    return point_in_polygon(hero_view().pos.ee_addr(), area + 0x10, lvd::path_n(area)) != 0;
+    return point_in_polygon_v(hero_view().pos.ref(), area + 0x10, lvd::path_n(area)) != 0;
 }
 }  // namespace
 

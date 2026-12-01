@@ -561,7 +561,7 @@ void doomlet_2bec00(uint32_t p0) {
     hero_view().word_1f28 = lwu(p0 + 0x58);
     hero_view().byte_1f3f = lbu(p0 + 0x68);
     hero_view().word_1f40 = lwu(p0 + 0x44);
-    lq_sq(hero_view().vec_1f10.ee_addr(), p0);
+    hero_view().vec_1f10.copy_from_ee(p0);
 }
 
 // orig: 0x002bf8b0

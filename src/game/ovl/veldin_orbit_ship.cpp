@@ -715,8 +715,8 @@ void vo_class1379_update_l17(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     if (st == 4) {
-        lq_sq(hero_view().pos.ee_addr(), m + 0x10);
-        lq_sq(hero_view().rot.ee_addr(), pv + 0x30);
+        hero_view().pos.copy_from_ee(m + 0x10);
+        hero_view().rot.copy_from_ee(pv + 0x30);
     }
     if (st - 3u < 2u) ship_exhaust_spawn(m, pv);
 }

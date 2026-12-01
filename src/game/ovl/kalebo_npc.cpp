@@ -52,7 +52,7 @@ void npc_head_look(uint32_t m, uint32_t pv) {
         }
         if (lost && lw(track) != 0) {
             sw(track, 0);
-            lq_sq(wander, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(wander);
         }
         if (kalebo::tick32(wait) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -63,7 +63,7 @@ void npc_head_look(uint32_t m, uint32_t pv) {
             vec3_add(V(wander), V(wander), V(m + 0x10));
         }
         if (lw(track) != 0) {
-            lq_sq(target, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(target);
             k = u2f(0x3d23d70au);  // (0.04)
         } else {
             lq_sq(target, wander);

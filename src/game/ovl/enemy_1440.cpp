@@ -398,8 +398,8 @@ int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox,
         lq_sq(out, best + 0x10);
         lq_sq(out + 0x10, best + 0x40);
         if (best == hero_view().moby) {
-            lq_sq(out + 0x20, hero_view().camera_focus.ee_addr());
-            lq_sq(out + 0x30, hero_view().centre.ee_addr());
+            hero_view().camera_focus.copy_to_ee(out + 0x20);
+            hero_view().centre.copy_to_ee(out + 0x30);
         } else {
             lq_sq(out + 0x30, out);
             swc1(out + 0x38, lwc1(out + 0x38) + u2f(0x3f19999au));
@@ -679,7 +679,7 @@ void e1440_hits_and_target(uint32_t m) {
     }
     if (lw(pv + 0x110) == 0) {
         sw(pv + 0x110, hero_view().moby);
-        lq_sq(pv + 0xd0, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0xd0);
     }
     const int32_t k = lw(pv + 0x1bc);
     if (k < 0) return;

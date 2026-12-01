@@ -941,7 +941,7 @@ void hero_state_3e_update() {
                 float hop = lwc1(0x0015ed6cu) * 5.0f;
                 if (0.0f < nd) hop = hop + nd;
                 hero_view().float_854 = hop;
-                sub_002338d0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr());
+                sub_002338d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref());
                 sub_00233810(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), hero_view().float_854);
                 hero_view().half_30e = 1;
             }
@@ -993,7 +993,7 @@ void hero_state_3e_update() {
     }
 
     if (hero_view().half_30e != 0) {
-        sub_002338d0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr());
+        sub_002338d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref());
         const float vz = hero_view().float_854 - hero_view().float_860;
         hero_view().float_854 = vz;
         sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), -vz);
@@ -1116,7 +1116,7 @@ void hero_hoverboard_set_state(uint32_t state, int32_t mode) {
             if (bob < u2f(0xbe4ccccdu)) hero_view().float_690 = u2f(0xbe4ccccdu);
             vec_clear(hero_view().move_vel.ref());
             hero_view().push_vel.ref() = hero_view().vec_110.ref();
-            sub_002338d0(hero_view().push_vel.ee_addr(), hero_view().push_vel.ee_addr());
+            sub_002338d0_v(hero_view().push_vel.ref(), hero_view().push_vel.ref());
             vec3_clamp_length_v(hero_view().push_vel.ref(), lwc1(0x0015ed6cu) * 9.5f);
             hero_view().event_range = 0x68;
             if (mode != 0) {
@@ -1202,8 +1202,7 @@ void hero_hoverboard_state_update(uint32_t state) {
                 const float dt2 = lwc1(0x0015ed64u);
                 const float dt1 = lwc1(0x0015ed6cu);
                 hero_view().half_884 = 1;
-                spring_to(hero_view().float_87c.ee_addr(), hero_view().float_858.ee_addr(), u2f(0x3f9c61aau), dt2 * u2f(0x3c23d70au), dt2 * u2f(0x3e99999au),
-                          dt1 * u2f(0x3f32b8c2u));
+                spring_to_cell(hero_view().float_87c.ref(), hero_view().float_858.cell(), u2f(0x3f9c61aau), dt2 * u2f(0x3c23d70au), dt2 * u2f(0x3e99999au), dt1 * u2f(0x3f32b8c2u));
                 approach_f_v(hero_view().float_868.ref(), lwc1(0x0015ed6cu) * 11.0f, lwc1(0x0015ed70u) * 20.0f);
                 if (hero_view().boost_frames != 0) {
                     tick_i32(hero_view().boost_frames.ee_addr());
@@ -1216,8 +1215,7 @@ void hero_hoverboard_state_update(uint32_t state) {
                 const float dt2 = lwc1(0x0015ed64u);
                 const float dt1 = lwc1(0x0015ed6cu);
                 hero_view().half_884 = 0;
-                spring_to(hero_view().float_87c.ee_addr(), hero_view().float_858.ee_addr(), u2f(0x3f9c61aau), dt2 * u2f(0x3be56042u), dt2 * u2f(0x3e99999au),
-                          dt1 * u2f(0x3f060a92u));
+                spring_to_cell(hero_view().float_87c.ref(), hero_view().float_858.cell(), u2f(0x3f9c61aau), dt2 * u2f(0x3be56042u), dt2 * u2f(0x3e99999au), dt1 * u2f(0x3f060a92u));
                 approach_f_v(hero_view().float_868.ref(), 0.0f, lwc1(0x0015ed70u) * 10.0f);
             }
 
@@ -1257,7 +1255,7 @@ void hero_hoverboard_state_update(uint32_t state) {
                 if (hero_view().byte_88d == 0 && abs_f(hero_view().rot.y) < u2f(0x3f32b8c2u) &&
                     abs_f(hero_view().rot.x) < u2f(0x3f32b8c2u)) {
                     const float dt2 = lwc1(0x0015ed64u);
-                    spring_angle_v(hero_view().rot.z.ref(), hero_view().float_878.ee_addr(), 0, hero_view().float_874, dt2 * u2f(0x3d23d70au), dt2 * u2f(0x3e99999au), lwc1(0x0015ed6cu) * u2f(0x40df66f3u));
+                    spring_angle_cell(hero_view().rot.z.ref(), hero_view().float_878.cell(), 0, hero_view().float_874, dt2 * u2f(0x3d23d70au), dt2 * u2f(0x3e99999au), lwc1(0x0015ed6cu) * u2f(0x40df66f3u));
                 }
             }
 

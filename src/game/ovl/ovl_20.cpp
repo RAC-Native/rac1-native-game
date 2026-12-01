@@ -404,7 +404,7 @@ void hero_ledge_grab_check() {
 // orig: 0x0020b5b8
 void hero_air_wall_check() {
     if (hero_view().float_2dc < u2f(0x3ecccccdu)) return;
-    if (sub_00233a78(hero_view().move_vel.ee_addr()) < lwc1(0x0015ed6c) * -20.0f) return;
+    if (sub_00233a78_v(hero_view().move_vel.ref()) < lwc1(0x0015ed6c) * -20.0f) return;
     if (hero_view().word_4e8 != 0) {
         hero_view().word_1b4 = 0;
         return;
@@ -1980,8 +1980,8 @@ void hero_moby_sync() {
     sub_00232fe8();
     sb(hero_view().moby.as<int32_t>() + 0xa4, 0xff);
     const uint32_t hm = hero_view().moby.as<int32_t>();
-    lq_sq(hm + 0x10, hero_view().pos.ee_addr());
-    lq_sq(hm + 0x40, hero_view().rot.ee_addr());
+    hero_view().pos.copy_to_ee(hm + 0x10);
+    hero_view().rot.copy_to_ee(hm + 0x40);
     mem_copy(hm + 0xc0, hero_view().matrix.ee_addr(), 0x30);
     moby_update_transform(hero_view().moby.as<int32_t>());
     if (hero_view().word_1cc != 0) return;
@@ -2006,9 +2006,9 @@ void hero_moby_update() {
     } else {
         sub_002330d0();
     }
-    lq_sq(hero_view().moby.as<int32_t>() + 0x10, hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(hero_view().moby.as<int32_t>() + 0x10);
     sub_002078a8();
-    lq_sq(hero_view().moby.as<int32_t>() + 0x40, hero_view().rot.ee_addr());
+    hero_view().rot.copy_to_ee(hero_view().moby.as<int32_t>() + 0x40);
     sub_002079e8();
     mem_copy(hero_view().moby.as<int32_t>() + 0xc0, hero_view().matrix.ee_addr(), 0x30);
     moby_update_transform(hero_view().moby.as<int32_t>());
@@ -2514,22 +2514,22 @@ void hero_hold_update() {
     }
     if (hero_view().substate != 0xf) {
         const uint32_t hm = hero_view().moby;
-        lq_sq(hero_view().mat_640.ee_addr(), hm + 0xc0);
-        lq_sq(hero_view().mat_640.r1.ee_addr(), hm + 0xd0);
-        lq_sq(hero_view().mat_640.r2.ee_addr(), hm + 0xe0);
+        hero_view().mat_640.r0.copy_from_ee(hm + 0xc0);
+        hero_view().mat_640.r1.copy_from_ee(hm + 0xd0);
+        hero_view().mat_640.r2.copy_from_ee(hm + 0xe0);
         vec_clear(hero_view().mat_640.r3.ref());
         hero_view().mat_640.r3.x = 1.0f;
         mat3_transform(hero_view().mat_640.r3.ref(), hero_view().mat_640.r3.ref(), hero_view().mat_640.ref());
-        lq_sq(hero_view().vec_680.ee_addr(), hero_view().rot.ee_addr());
+        hero_view().vec_680.copy_from(hero_view().rot);
         return;
     }
     const uint32_t tgt = hero_view().word_5d8;
     float yaw;
     if (tgt != 0) {
-        lq_sq(hero_view().vec_680.ee_addr(), hero_view().rot.ee_addr());
+        hero_view().vec_680.copy_from(hero_view().rot);
         yaw = atan2_f(lwc1(tgt + 0x10) - hero_view().pos.x, lwc1(tgt + 0x14) - hero_view().pos.y);
     } else {
-        lq_sq(hero_view().vec_680.ee_addr(), hero_view().rot.ee_addr());
+        hero_view().vec_680.copy_from(hero_view().rot);
         yaw = angle_add(hero_view().float_57c, hero_view().float_5d0);
     }
     hero_view().vec_680.z = yaw;
@@ -2918,7 +2918,7 @@ void hero_slot_mobys_update() {
                 if (k == 1 && j == 1) idx = 3;
                 const uint32_t s0 = idx << 6;
                 if (hero_view().slots[ks].byte_3a != 0) {
-                    lq_sq(hero_view().slots[ks].pos.ee_addr(), P + 0xaf0 + s0);
+                    hero_view().slots[ks].pos.copy_from_ee(P + 0xaf0 + s0);
                     mat_to_euler(PTS + s0, hero_view().slots[ks].rot.ee_addr());
                     moby_anim_advance(m);
                     moby_update_transform(m);
@@ -2978,8 +2978,8 @@ void hero_slot_mobys_update() {
                 hero_view().slots[3].word_2c = v;
                 if (v == 0) continue;
                 sw(v + 0x90, 0x801432d7u);
-                lq_sq(v + 0x10, hero_view().pos.ee_addr());
-                lq_sq(v + 0x40, hero_view().rot.ee_addr());
+                hero_view().pos.copy_to_ee(v + 0x10);
+                hero_view().rot.copy_to_ee(v + 0x40);
                 sh(v + 0x32, 0x40);
                 sb(v + 0x31, 1);
                 sb(v + 0x30, 0);

@@ -45,7 +45,7 @@ bool qua_2f85a8_l15(uint32_t cam) {
     if (lw(d + 0x8) >= 0) return point_in_sphere(hero_view().pos.ee_addr(), lw(d + 0x8)) != 0;
     if (lw(d + 0x14) < 0) return false;
     const uint32_t polygon = lvd::path(lw(d + 0x14));
-    return point_in_polygon(hero_view().pos.ee_addr(), polygon + 0x10, lvd::path_s32(polygon + 0x0)) != 0;
+    return point_in_polygon_v(hero_view().pos.ref(), polygon + 0x10, lvd::path_s32(polygon + 0x0)) != 0;
 }
 
 // orig: L15:0x002f8698

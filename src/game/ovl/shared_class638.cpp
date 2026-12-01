@@ -173,7 +173,7 @@ void class638_aim(uint32_t m) {
     if (lw(pv + 0x114) != 2) {
         lq_sq(from, m + 0x10);
         swc1(from + 8, fpu_add(lwc1(from + 8), 2.0f));
-        lq_sq(target, lh(lwu(pv + 0x110) + 0xa6) == 0 ? hero_view().centre.ee_addr() : pv + 0xd0);
+        if (lh(lwu(pv + 0x110) + 0xa6) == 0) hero_view().centre.copy_to_ee(target); else lq_sq(target, pv + 0xd0);
         mat3_transpose(M(inv), M(m + 0xc0));
         vec3_sub(V(rel), V(target), V(from));
         mat3_transform(V(rel), V(rel), M(inv));
@@ -363,7 +363,7 @@ void class638_update(uint32_t m) {
     {
         const uint32_t t = lwu(pv + 0x110);
         const int16_t cls = static_cast<int16_t>(lh(t + 0xa6));
-        lq_sq(aim, cls == 0 || cls == 0x1a3 ? hero_view().camera_focus.ee_addr() : t + 0x10);
+        if (cls == 0 || cls == 0x1a3) hero_view().camera_focus.copy_to_ee(aim); else lq_sq(aim, t + 0x10);
     }
     if (lbu(0x0015edb7) != 0) moby_set_70(pv + 0x130, 2.5f);
     bool retired = false;

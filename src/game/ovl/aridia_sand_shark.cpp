@@ -309,7 +309,7 @@ void shark_frame_l2(uint32_t m) {
     }
     if (lw(pv + 0x210) == 0) {
         sw(pv + 0x210, hero_view().moby);
-        lq_sq(pv + 0x1d0, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0x1d0);
     }
     ee_stack_free(0xa0);
 }

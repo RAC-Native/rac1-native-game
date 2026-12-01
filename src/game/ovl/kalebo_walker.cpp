@@ -81,7 +81,7 @@ void kal_walker_frame_l16(uint32_t m) {
     }
     if (lwu(pv + 0x1c0) == 0) {  // (0x002e63e4) the hero then
         sw(pv + 0x1c0, hero_view().moby);
-        lq_sq(pv + 0x180, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0x180);
     }
 }
 

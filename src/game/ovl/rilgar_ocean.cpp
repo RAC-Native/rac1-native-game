@@ -82,7 +82,7 @@ void ril_class982_update_l5(uint32_t m) {
             break;
         }
         sw(L5_ADDR(0x001612dcu), state);
-        lq_sq(L5_ADDR(0x001612e0u), hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(L5_ADDR(0x001612e0u));
         hero_view().half_1de = 5;
         swc1(L5_ADDR(0x001612ecu), 48.0f);
         swc1(L5_ADDR(0x001612e8u), swell(59.5f));

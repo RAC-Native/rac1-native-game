@@ -29,7 +29,7 @@ void sub_00221b68() {
     if (d < hero_view().radius * u2f(0x3d4ccccdu)) dir = hero_view().rot.z;
     float x = d - lim;
     const float t = lwc1(0x0015ed64);
-    spring_to_v(x, hero_view().push_speed.ee_addr(), 0.0f, t * u2f(0x3cf5c28fu), t * u2f(0x3e99999au), lwc1(0x0015ed6c) * u2f(0x40333333u));
+    spring_to_cell(x, hero_view().push_speed.cell(), 0.0f, t * u2f(0x3cf5c28fu), t * u2f(0x3e99999au), lwc1(0x0015ed6c) * u2f(0x40333333u));
     hero_view().vec_f0.x = cos_vu(dir) * hero_view().push_speed;
     const float y = sin_vu(dir) * hero_view().push_speed;
     hero_view().vec_f0.z = 0.0f;
@@ -46,8 +46,7 @@ void sub_00227d40() {
     if (settle) {
         const float k1 = lwc1(0x0015ed64);
         if (hero_view().state == 0x36) {
-            spring_to(hero_view().float_690.ee_addr(), hero_view().sink_speed.ee_addr(), 0.0f, k1 * u2f(0x3cf5c28fu), k1 * u2f(0x3e99999au),
-                      lwc1(0x0015ed6c) * 1.5f);
+            spring_to_cell(hero_view().float_690.ref(), hero_view().sink_speed.cell(), 0.0f, k1 * u2f(0x3cf5c28fu), k1 * u2f(0x3e99999au), lwc1(0x0015ed6c) * 1.5f);
             hero_view().float_694 = 0.0f;
         } else {
             const float a = k1 * u2f(0x3ba3d70au);
@@ -68,7 +67,7 @@ void sub_00227d40() {
     if (hero_view().state != 0x7f) {
         const float floor = hero_view().substate == 0x16 ? hero_view().float_8a0 : hero_view().water_z;
         const float k = lwc1(0x0015ed64);
-        spring_to(hero_view().float_69c.ee_addr(), hero_view().word_6a0.ee_addr(), floor, k * u2f(0x3cdd2f1bu), k * u2f(0x3e99999au), 0.0f);
+        spring_to_cell(hero_view().float_69c.ref(), hero_view().word_6a0.cell(), floor, k * u2f(0x3cdd2f1bu), k * u2f(0x3e99999au), 0.0f);
     }
     hero_view().pos.z = (hero_view().float_69c + u2f(0xbdf5c28fu)) + hero_view().float_690;
 }

@@ -115,8 +115,8 @@ void gas_class1201_update_l9(uint32_t m) {
             hero_view().state != 0x3d)
             mount = true;
         if (mount) {  // the hero seated
-            lq_sq(hero_view().pos.ee_addr(), seat);
-            lq_sq(hero_view().rot.ee_addr(), m + 0x40);
+            hero_view().pos.copy_from_ee(seat);
+            hero_view().rot.copy_from_ee(m + 0x40);
             const float turn = angle_add(kQuarter, hero_view().rot.z);
             hero_view().rot.z = turn;
             const float k = u2f(0xbf333333u);

@@ -193,7 +193,7 @@ void bat_class424_update_l8(uint32_t m) {
             break;
         }
         if (lw(L8_ADDR(0x00179c10)) != 0 || lw(L8_ADDR(0x00179c34)) != -1) break;  // (a voice line playing)
-        lq_sq(push, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(push);
         path_push_out_2d(lwu(pv + 0x8c), push, push, 0.5f);
         if (!(vec3_distance(hero_view().pos.ref(), V(push)) < u2f(0x3a83126fu))) break;  // (on it: within 0.001)
         shuttle_help_l8(m);

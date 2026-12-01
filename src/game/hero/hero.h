@@ -12,6 +12,12 @@
 //   hero_view().pos.ref()             a vector's (matrix's) host reference into the block (V() / M()); a scalar's the same
 //                                     (hero_view().speed.ref(), a float& for a callee that takes one)
 //   hero_view().speed.ee_addr()       the field's EE address, for a callee that takes one
+//   hero_view().yaw_vel.cell()        a 4-byte field as an F32Cell (ovl_common.h), for a callee that reads and writes it as
+//                                     an EE word (its EE address: the callee's own EE loads and stores)
+//   hero_view().pos.copy_from_ee(a)   a vector's 16 bytes copied from EE `a & ~15` (lq_sq's read and write); .copy_to_ee(a)
+//                                     the other way, .copy_from(hero_view().vel) from another vector field
+//   hero_view().field_at<T>(off)      the scalar field of type T at `off` (an offset of the layout: offsetof(Hero, ...)), for
+//                                     a walk over a list of fields
 //   hero_view().slots[k].item         an element of an array (slots, rings), k at run time
 // A field object is not copied: `auto x = hero_view().state` does not compile (a copy would read later); read into a value
 // of the field's type instead.
@@ -1509,6 +1515,13 @@ public:
         if (__builtin_expect(g_hero_native, false)) return *reinterpret_cast<T*>(hero_state_at(off_, sizeof(T)));
         return *static_cast<T*>(ee_ram_ptr(hero_detail::ee_base() + off_));
     }
+    // a 4-byte field as a float cell (ovl_common.h), for a callee that reads and writes it as an EE word: the field's EE
+    // address (ee), the object's bytes (native)
+    [[gnu::always_inline]] F32Cell cell() const {
+        static_assert(sizeof(T) == 4);
+        if (__builtin_expect(g_hero_native, false)) return F32Cell::host(hero_state_at(off_, 4));
+        return F32Cell::ee(hero_detail::ee_base() + off_);
+    }
 
 private:
     uint32_t off_;
@@ -1528,6 +1541,32 @@ public:
         return V(hero_detail::ee_base() + off_);
     }
     [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, 16); }
+    // the 16 bytes at EE `src & ~15` copied into the field (lq_sq in ee: the same 16-byte read and write)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (__builtin_expect(g_hero_native, false)) {
+            std::memcpy(hero_state_at(off_, 16), ee_ram_ptr(src & ~15u), 16);
+            return;
+        }
+        lq_sq(hero_detail::ee_base() + off_, src);
+    }
+    // the field's 16 bytes copied to EE `dst & ~15` (lq_sq in ee)
+    [[gnu::always_inline]] void copy_to_ee(uint32_t dst) const {
+        if (__builtin_expect(g_hero_native, false)) {
+            std::memcpy(ee_ram_ptr(dst & ~15u), hero_state_at(off_, 16), 16);
+            return;
+        }
+        lq_sq(dst, hero_detail::ee_base() + off_);
+    }
+    // another vector field's 16 bytes copied into this one (lq_sq in ee)
+    [[gnu::always_inline]] void copy_from(const HeroVec4& o) const {
+        if (__builtin_expect(g_hero_native, false)) {
+            uint8_t q[16];
+            std::memcpy(q, hero_state_at(o.off_, 16), 16);
+            std::memcpy(hero_state_at(off_, 16), q, 16);
+            return;
+        }
+        lq_sq(hero_detail::ee_base() + off_, hero_detail::ee_base() + o.off_);
+    }
 
 private:
     uint32_t off_;
@@ -1611,6 +1650,9 @@ private:
 
 // The block's fields by name (Hero's), each reaching its bytes through the view's implementation.
 struct HeroView {
+    // the scalar field of type T at `off` (an offset of the layout: offsetof(Hero, ...)), for a walk over a list of fields
+    template <typename T>
+    [[gnu::always_inline]] static HeroScalar<T> field_at(uint32_t off) { return HeroScalar<T>(off); }
     static constexpr HeroMat4 matrix{offsetof(Hero, matrix)};
     static constexpr HeroMat4 move_matrix{offsetof(Hero, move_matrix)};
     static constexpr HeroVec4 pos{offsetof(Hero, pos)};

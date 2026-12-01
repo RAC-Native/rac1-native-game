@@ -188,7 +188,7 @@ int32_t gml_2c3c88_l13(uint32_t m, uint32_t pv, bool turn) {
 void gml_2c3f08_l13(uint32_t out, float dist) {
     const uint32_t ship = hero_view().ship_moby;
     if (ship == 0) {
-        lq_sq(out, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(out);
         return;
     }
     const uint32_t spv = lwu(ship + 0x78);
@@ -223,7 +223,7 @@ int32_t gml_2c3fc0_l13(uint32_t m, uint32_t pv, bool turn) {
             gml_2c3f08_l13(aim, 140.0f);
         }
     } else {
-        lq_sq(aim, lead != 0 ? lead + 0x10 : hero_view().pos.ee_addr());
+        if (lead != 0) lq_sq(aim, lead + 0x10); else hero_view().pos.copy_to_ee(aim);
     }
     const int32_t near = gml_2c3ac8_l13(aim, path, lh(pv + 0xb4), 0.0f);
     int32_t ahead = near + 5;
@@ -336,7 +336,7 @@ void gml_class111_update_l13(uint32_t m) {
                 if ((cls == 0x45 || cls == 0x4da) && d < 110.0f) near = true;
             }
         } else {
-            lq_sq(target, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(target);
         }
         if (lbu(m + 0x31) == 0) sw(pv + 0xa8, lwu(pv + 0xa8) + 1);
         else if (near) sw(pv + 0xa8, 0);

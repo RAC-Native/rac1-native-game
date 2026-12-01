@@ -18,7 +18,6 @@ constexpr uint32_t PAD = 0x0013c940;
 float fs6c() { return lwc1(0x0015ed6c); }
 uint32_t buttons() { return lwu(PAD + 0x1a0); }
 int32_t& i32_at(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }  // orig: (helper) EE word
-int16_t& i16_at(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }  // orig: (helper) EE halfword
 // the C remainder of a ring index by the 32-entry history length
 // orig: (helper) the (i < 0 ? i + 31 : i) >> 5 idiom
 int32_t ring32(int32_t i) { return i - ((i < 0 ? i + 31 : i) >> 5) * 32; }
@@ -43,9 +42,9 @@ void hero_timers_update_l1() {
     timer_tick_i16(hero_view().half_1d8.ref());
     timer_tick_i16(hero_view().half_1de.ref());
     timer_tick_i32(hero_view().word_1b4.ref());
-    for (uint32_t a : {hero_view().half_1f0.ee_addr(), hero_view().half_1b0.ee_addr(), hero_view().half_1c8.ee_addr(), hero_view().half_1ca.ee_addr(), hero_view().half_1e4.ee_addr(), hero_view().half_1e6.ee_addr()}) timer_tick_i16(i16_at(a));
-    for (uint32_t a : {hero_view().word_1cc.ee_addr(), hero_view().word_1d0.ee_addr(), hero_view().word_1d4.ee_addr()}) timer_tick_i32(i32_at(a));
-    for (uint32_t a : {hero_view().half_1e8.ee_addr(), hero_view().half_1e0.ee_addr(), hero_view().half_1ee.ee_addr(), hero_view().push_timer.ee_addr(), hero_view().half_1f4.ee_addr(), hero_view().half_1f2.ee_addr(), hero_view().half_1dc.ee_addr(), hero_view().half_1f6.ee_addr(), hero_view().half_1da.ee_addr(), hero_view().half_1f8.ee_addr()}) timer_tick_i16(i16_at(a));
+    for (uint32_t a : {offsetof(Hero, half_1f0), offsetof(Hero, half_1b0), offsetof(Hero, half_1c8), offsetof(Hero, half_1ca), offsetof(Hero, half_1e4), offsetof(Hero, half_1e6)}) timer_tick_i16(hero_view().field_at<int16_t>(a).ref());
+    for (uint32_t a : {offsetof(Hero, word_1cc), offsetof(Hero, word_1d0), offsetof(Hero, word_1d4)}) timer_tick_i32(hero_view().field_at<int32_t>(a).ref());
+    for (uint32_t a : {offsetof(Hero, half_1e8), offsetof(Hero, half_1e0), offsetof(Hero, half_1ee), offsetof(Hero, push_timer), offsetof(Hero, half_1f4), offsetof(Hero, half_1f2), offsetof(Hero, half_1dc), offsetof(Hero, half_1f6), offsetof(Hero, half_1da), offsetof(Hero, half_1f8)}) timer_tick_i16(hero_view().field_at<int16_t>(a).ref());
     if ((lwu(PAD + 0x1a0) & 5) == 0) hero_view().half_1ec = 0;
     if (hero_view().holds == 0) {
         hero_view().item_frames = 0;
@@ -82,7 +81,7 @@ void hero_timers_update_l1() {
     for (uint32_t e = OV(0x001798f0); e < OV(0x001798f0) + 0x230; e += 0x70) timer_tick_i32(i32_at(e));
     hero_view().float_22b8 = u2f(0x461c3c00u);
     bool rising = false;
-    if (hero_view().half_30e != 0 && sub_00233a78(hero_view().move_vel.ee_addr()) < 0.0f) {
+    if (hero_view().half_30e != 0 && sub_00233a78_v(hero_view().move_vel.ref()) < 0.0f) {
         if (hero_view().word_21b4 != 0x20) {
             rising = true;  // (the count is left as it is)
         } else {
@@ -105,7 +104,7 @@ void hero_timers_update_l1() {
     sub_00221b68();
     const uint32_t mode = hero_view().form;
     (void)mode;
-    sub_00233660(hero_view().centre.ee_addr(), 0.0f, 0.0f, u2f(0x3f333333u));
+    sub_00233660_v(hero_view().centre.ref(), 0.0f, 0.0f, u2f(0x3f333333u));
     if (inventory_view().owned[0x22] != 0) {
         hero_view().float_2288 = 12.0f;
         hero_view().float_228c = 4.5f;

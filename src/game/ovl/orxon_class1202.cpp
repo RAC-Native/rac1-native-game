@@ -138,7 +138,7 @@ void orx_2e3ef0_l10(uint32_t m) {
         const uint32_t from = frame, to = frame + 0x10;
         if (lhu(hit + 0x2a) == 0x47) {  // the hero's shot: a wall between him and it
             lq_sq(to, m + 0x10);
-            lq_sq(from, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(from);
             swc1(to + 8, fpu_add(lwc1(to + 8), 1.0f));
             swc1(from + 8, fpu_add(lwc1(from + 8), 1.0f));
             if (segment_collide_v(V(from), V(to), 2, m, nullptr) != 0) {

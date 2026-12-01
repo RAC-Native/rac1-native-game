@@ -308,8 +308,8 @@ void gold_bolt_update(uint32_t m) {
         uid5_set_pvar_80(cam);
         uid5_set_pvar_90_here(cam_ang);
         ee_stack_free(0x100);
-        lq_sq(m + 0x10, hero_view().pos.ee_addr());
-        lq_sq(m + 0x40, hero_view().rot.ee_addr());
+        hero_view().pos.copy_to_ee(m + 0x10);
+        hero_view().rot.copy_to_ee(m + 0x40);
         if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, 0);
         hero_anim_set(0x82, 0, 0.0f);
         if (lbu(0x0015edb5) != 0) sh(m + 0x34, lhu(m + 0x34) | 0x8000);
@@ -322,8 +322,8 @@ void gold_bolt_update(uint32_t m) {
     if (state != 2) return;
     // the scene: the bolt at the hero's hand
     gold_bolt_camera(m);
-    lq_sq(m + 0x10, hero_view().pos.ee_addr());
-    lq_sq(m + 0x40, hero_view().rot.ee_addr());
+    hero_view().pos.copy_to_ee(m + 0x10);
+    hero_view().rot.copy_to_ee(m + 0x40);
     if (lbu(m + 0x52) == 1) {
         gold_bolt_spin(m);
         if (rand_mod(0xa) == 0) gold_bolt_sparkles(m);

@@ -58,7 +58,7 @@ void class819_update(uint32_t m) {
         const float speed = vec3_length(V(pv));
         lq_sq(aim, lwu(pv + 0x14) + 0x10);
         const float floor = fpu_add(floor_probe_v(0.5f, V(aim), 0), u2f(0x3e4ccccdu));
-        lq_sq(hero_vel, hero_view().vel.ee_addr());
+        hero_view().vel.copy_to_ee(hero_vel);
         sw(hero_vel + 8, 0);
         swc1(aim + 8, kind == 2 ? fpu_add(floor, 2.0f) : floor);
         vec3_sub(V(rel), V(aim), V(pos));

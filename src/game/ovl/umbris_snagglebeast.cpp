@@ -622,7 +622,7 @@ float umb_317e60_l7(uint32_t m, uint32_t mouth) {
     const uint32_t sp = ee_stack_alloc(0x2a0);
     umb_317cb0_l7(m, mouth);
     float min_dist = 1000.0f;
-    lq_sq(sp + 0x0, hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(sp + 0x0);
     swc1(sp + 0x8, fpu_add(lwc1(sp + 0x8), u2f(0x3f19999au)));  // (+0.6)
     sh(L7_ADDR(0x0020dbc8), lhu(L7_ADDR(0x0020dbc8)) + 4u);
     for (uint32_t i = 0; i < 9; ++i) {
@@ -1260,7 +1260,7 @@ void umb_class1106_update_l7(uint32_t m) {
             vec3_add(V(sp + 0xa0), V(sp + 0xa0), V(sp + 0x80));
             vec3_set_length(V(sp + 0x90), V(sp + 0x90), 2.0f);
             vec3_sub(V(sp + 0xa0), V(sp + 0xa0), V(sp + 0x90));
-            lq_sq(sp + 0xe0, hero_view().vel.ee_addr());
+            hero_view().vel.copy_to_ee(sp + 0xe0);
             sw(sp + 0xe8, 0);
             vec3_scale(V(sp + 0xc0), V(sp + 0xe0), static_cast<float>(frame_scale_i(0x28)));
             vec3_sub(V(sp + 0x90), V(sp + 0xa0), V(sp + 0xb0));
@@ -1395,7 +1395,7 @@ void umb_class1106_update_l7(uint32_t m) {
             break;
         }
         case 7: {  // (0x00315dfc)
-            if (lbu(pv + 0x1f5) == 0) lq_sq(pv + 0xc0, hero_view().pos.ee_addr());
+            if (lbu(pv + 0x1f5) == 0) hero_view().pos.copy_to_ee(pv + 0xc0);
             const float diff = angle_sub(atan2_f(fpu_sub(lwc1(pv + 0xc0), lwc1(m + 0x10)), fpu_sub(lwc1(pv + 0xc4), lwc1(m + 0x14))),
                                          lwc1(m + 0x48));
             if (!want_balls && (lbu(m + 0x70) & 2u) != 0) {
@@ -1438,7 +1438,7 @@ void umb_class1106_update_l7(uint32_t m) {
             moby_chain_point_v(m, 4, V(sp + 0x80));
             const float min_d = umb_317e60_l7(m, sp + 0x80);
             if (lbu(m + 0x52) != 6) break;
-            lq_sq(pv + 0x140, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(pv + 0x140);
             const float reach_r = u2f(0x3f19999au);  // (0.6)
             const float cur_len = lwc1(pv + 0x16c);
             swc1(pv + 0x148, fpu_add(lwc1(pv + 0x148), reach_r));
@@ -1455,8 +1455,8 @@ void umb_class1106_update_l7(uint32_t m) {
                 }
                 if (caught) {
                     if (hero_view().state != 0x78) {
-                        lq_sq(pv + 0x110, hero_view().pos.ee_addr());
-                        lq_sq(pv + 0x120, hero_view().pos.ee_addr());
+                        hero_view().pos.copy_to_ee(pv + 0x110);
+                        hero_view().pos.copy_to_ee(pv + 0x120);
                         const float hz = hero_view().pos.z, bz = lwc1(m + 0x18);
                         swc1(pv + 0x128, fpu_add(bz < hz ? hz : bz, 2.0f));
                         hero_set_state(0x78, 1);
@@ -1467,8 +1467,8 @@ void umb_class1106_update_l7(uint32_t m) {
                     vec3_sub(V(sp + 0x90), V(pv + 0x120), V(pv + 0x110));
                     vec3_scale(V(sp + 0x90), V(sp + 0x90), fpu_mul(lwc1(0x0015ed60), u2f(0x3dcccccdu)));
                     vec3_add(V(pv + 0x110), V(pv + 0x110), V(sp + 0x90));
-                    lq_sq(hero_view().vec_1d30.ee_addr(), pv + 0x110);
-                    lq_sq(hero_view().pos.ee_addr(), pv + 0x110);
+                    hero_view().vec_1d30.copy_from_ee(pv + 0x110);
+                    hero_view().pos.copy_from_ee(pv + 0x110);
                     const float spin = u2f(0x41c90fdbu);  // (8 * pi)
                     const float a0 = angle_add(hero_view().float_1d48, fpu_mul(lwc1(0x0015ed6c), spin));
                     hero_view().float_1d48 = a0;

@@ -1031,7 +1031,7 @@ void gml_class388_update_l13(uint32_t m) {
                 vec3_set_length(V(way), V(way), fpu_mul(dt(), 40.0f));
                 vec3_add(V(aim), V(aim), V(way));
             } else {
-                lq_sq(way, hero_view().pos.ee_addr());
+                hero_view().pos.copy_to_ee(way);
                 sw(pv + 0xf8, static_cast<uint32_t>(frame_scale_i(0x78)));
                 if ((lhu(pv + 0x138) & 4) == 0 && gml_2e86f8_l13(m, pv, 0x17, 4) != 0) sh(pv + 0x138, lhu(pv + 0x138) | 4u);
                 sb(pv + 0xff, 1);

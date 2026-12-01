@@ -96,7 +96,7 @@ void class679_update(uint32_t m) {
     if (at_end != 0) {
         const float slow = fpu_add(fpu_mul(lwc1(0x0015ed60), u2f(0xbc23d700u)), 1.0f);
         vec3_scale(hero_view().push_vel.ref(), hero_view().push_vel.ref(), slow);
-        lq_sq(hero_view().vec_f0.ee_addr(), hero_view().push_vel.ee_addr());
+        hero_view().vec_f0.copy_from(hero_view().push_vel);
         hero_view().vec_f0.w.set_as<uint32_t>(0);
         ee_stack_free(0x110);
         return;
@@ -112,13 +112,13 @@ void class679_update(uint32_t m) {
     const float rate = fpu_mul(lwc1(0x0015ed6c), 5.0f);
     const float g = lwc1(0x0015ed64);
     swc1(spring, -vec2_length(V(pull)));
-    spring_to(spring, hero_view().carry_pull.ee_addr(), 0.0f, fpu_mul(g, u2f(0x3c03126fu)), fpu_mul(g, u2f(0x3e99999au)), rate);
+    spring_to_cell(*static_cast<float*>(ee_ram_ptr(spring)), hero_view().carry_pull.cell(), 0.0f, fpu_mul(g, u2f(0x3c03126fu)), fpu_mul(g, u2f(0x3e99999au)), rate);
     const float dist = vec3_length(V(pull));
     if (dist < hero_view().carry_pull) hero_view().carry_pull = dist;
     if (hero_view().carry_pull < dist) vec3_set_length(V(pull), V(pull), hero_view().carry_pull);
     vec3_add(hero_view().vec_f0.ref(), hero_view().vec_f0.ref(), V(pull));
     hero_view().vec_f0.w = 0.0f;
-    lq_sq(hero_view().push_vel.ee_addr(), hero_view().vec_f0.ee_addr());
+    hero_view().push_vel.copy_from(hero_view().vec_f0);
     if (hero_view().half_1e0 < frame_scale_i(0x1e)) hero_view().half_1e0 = static_cast<uint32_t>(frame_scale_i(0x1e));
     ee_stack_free(0x110);
 }

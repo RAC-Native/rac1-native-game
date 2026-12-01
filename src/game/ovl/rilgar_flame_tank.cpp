@@ -199,7 +199,7 @@ void ril_class625_update_l5(uint32_t m) {
         const int32_t area = lw(pv + 0x190);
         if (area != -1) {
             const uint32_t p = lvd::path(area);
-            if (point_in_polygon(hero_view().pos.ee_addr(), p + 0x10, lvd::path_n(p)) == 0) return false;
+            if (point_in_polygon_v(hero_view().pos.ref(), p + 0x10, lvd::path_n(p)) == 0) return false;
         }
         lq_sq(eye, pos);
         swc1(eye + 8, fpu_add(lwc1(eye + 8), 3.0f));

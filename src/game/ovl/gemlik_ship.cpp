@@ -741,8 +741,8 @@ void gml_class69_update_l13(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     if (st == 4) {
-        lq_sq(hero_view().pos.ee_addr(), m + 0x10);
-        lq_sq(hero_view().rot.ee_addr(), pv + 0x30);
+        hero_view().pos.copy_from_ee(m + 0x10);
+        hero_view().rot.copy_from_ee(pv + 0x30);
     }
     if (st == 3 || st == 4 || st == 8) gml_2b8590_l13(m, pv);
 }

@@ -148,7 +148,7 @@ void class1324_update_l2(uint32_t m) {
         }
     }
     if (lbu(0x0013d39c) == 0 && hero_in(lw(pv + 0x44))) sb(0x0013d39c, 1);
-    lq_sq(pv + 0x20, hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(pv + 0x20);
 }
 
 }  // namespace rac1

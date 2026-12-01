@@ -47,7 +47,7 @@ void head_turn(uint32_t m, bool looking, const Head& h) {
         auto forget = [&] {
             if (lw(h.watch_timer) == 0) return;
             sw(h.watch_timer, 0);
-            lq_sq(h.look_at, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(h.look_at);
         };
         if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
             const float to_hero = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));

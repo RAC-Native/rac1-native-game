@@ -146,7 +146,7 @@ void zone_marker_update_at(uint32_t m, uint32_t counter) {
     }
     const uint32_t buf = ee_stack_alloc(0x10);
     const uint32_t ridden = hero_view().slots[0].moby;
-    lq_sq(buf, ridden != 0 && hero_view().slots[0].item == 0x1b ? lwu(ridden + 0x78) + 0x10 : hero_view().pos.ee_addr());
+    if (ridden != 0 && hero_view().slots[0].item == 0x1b) lq_sq(buf, lwu(ridden + 0x78) + 0x10); else hero_view().pos.copy_to_ee(buf);
     bool in_zone = false;
     if (lw(pv + 0x10) != -1) {
         const uint32_t path = lvd::path(lw(pv + 0x10));

@@ -57,7 +57,7 @@ int32_t cam0_accept(uint32_t, uint32_t) { return 0; }
 void cam0_exit(uint32_t) {}
 
 // orig: 0x002e4168 — the hero position (0x13f3d0) to out.
-void cam0_hero_pos(uint32_t, uint32_t out) { lq_sq(out, hero_view().pos.ee_addr()); }
+void cam0_hero_pos(uint32_t, uint32_t out) { hero_view().pos.copy_to_ee(out); }
 
 // orig: 0x002e42c0 — the point the camera looks at: the hero, or while the hero hangs / swings
 // (0x13f65c) the point above it (0x13f62c, at least 30 units: 0.2 along the facing, then a

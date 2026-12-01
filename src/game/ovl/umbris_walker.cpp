@@ -394,7 +394,7 @@ void umb_class1059_update_l7(uint32_t m) {
             in_chase = point_in_polygon(tgt, ch + 0x10, lvd::path_n(ch)) != 0;
         } else {
             const uint32_t ch = lwu(pv + 0x148);
-            in_chase = point_in_polygon(hero_view().pos.ee_addr(), ch + 0x10, lvd::path_n(ch)) != 0;
+            in_chase = point_in_polygon_v(hero_view().pos.ref(), ch + 0x10, lvd::path_n(ch)) != 0;
             if (vec2_distance(V(pos), hero_view().pos.ref()) < 30.0f) {  // the hero as its target
                 sw(F + 0x60, hero_moby());
                 V(F + 0x20) = hero_view().pos.ref();

@@ -92,7 +92,7 @@ bool citizen_look(uint32_t m, uint32_t pv, const Look& w, uint32_t sp, float& tu
     }
     if (lost && lw(near) != 0) {
         sw(near, 0);
-        lq_sq(point, hero_view().centre.ee_addr());
+        hero_view().centre.copy_to_ee(point);
     }
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(wander))) != 0) {
         const float deg = u2f(0x3c8efa35u);
@@ -104,7 +104,7 @@ bool citizen_look(uint32_t m, uint32_t pv, const Look& w, uint32_t sp, float& tu
     }
     k = u2f(0x3ca3d70au);
     if (lw(near) != 0) {
-        lq_sq(sp, hero_view().centre.ee_addr());
+        hero_view().centre.copy_to_ee(sp);
         k = u2f(0x3d23d70au);
     } else {
         lq_sq(sp, point);

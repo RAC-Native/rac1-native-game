@@ -439,7 +439,7 @@ uint32_t pok_31a7d8_l11(int32_t group) {
             vec3_add(V(sp + 0x10), V(sp + 0x10), V(sp));
             vec3_set_length(V(sp), V(sp + 0x30), 6.0f);
             vec3_add(V(sp + 0x10), V(sp + 0x10), V(sp));
-            lq_sq(bpv + 0xb0, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(bpv + 0xb0);
             lq_sq(b + 0x10, sp + 0x10);
             sb(b + 0xbc, 1);
             sb(b + 0x20, 5);
@@ -747,8 +747,8 @@ void pok_class1242_update_l11(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     if (st == 4) {
-        lq_sq(hero_view().pos.ee_addr(), m + 0x10);
-        lq_sq(hero_view().rot.ee_addr(), pv + 0x30);
+        hero_view().pos.copy_from_ee(m + 0x10);
+        hero_view().rot.copy_from_ee(pv + 0x30);
     }
     if (st - 3u < 2u) {
         ship_exhaust_spawn(m, pv);

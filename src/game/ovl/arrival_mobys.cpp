@@ -171,7 +171,7 @@ void moby_shadow_probe(uint32_t m) {
 // 0x1409a0; the hero's state 0x65 unless in 0x65..0x67.
 // orig: 0x00233ee8
 void hero_cam_target_set(uint32_t pos, float t, uint32_t flag) {
-    lq_sq(hero_view().walk_target.ee_addr(), pos);
+    hero_view().walk_target.copy_from_ee(pos);
     const int32_t st = hero_view().state;
     hero_view().walk_target.w = t;
     hero_view().word_1650 = flag;
@@ -190,7 +190,7 @@ void hero_ship_floor_fix() {
     swc1(sp + 8, h);
     if (!(u2f(0x3e99999au) < abs_f(hero_view().pos.z - h))) {
         hero_cam_target_set(hero_view().pos.ee_addr(), hero_view().rot.z, 1);
-        lq_sq(hero_view().pos.ee_addr(), sp);
+        hero_view().pos.copy_from_ee(sp);
     }
     ee_stack_free(0x10);
 }
@@ -209,8 +209,8 @@ void hero_ship_parts(uint32_t m) {
     hero_chain_world(m);
     hero_slot_mobys_update();
     sub_00234808();
-    for (uint32_t a : {hero_view().slots[4].moby.ee_addr(), hero_view().slots[4].moby_2.ee_addr(), hero_view().slots[5].moby.ee_addr()}) {
-        const uint32_t h = lwu(a);
+    for (uint32_t a : {offsetof(Hero, slots[4].moby), offsetof(Hero, slots[4].moby_2), offsetof(Hero, slots[5].moby)}) {
+        const uint32_t h = hero_view().field_at<uint32_t>(a);
         if (h != 0) sh(h + 0x34, lhu(h + 0x34) & 0xfffeu);
     }
 }

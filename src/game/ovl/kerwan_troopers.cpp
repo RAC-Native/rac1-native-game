@@ -941,7 +941,7 @@ void kerwan_class833_update_l3(uint32_t m) {
     target_select_any(m, T, fpu_mul(int_to_float(lw(pv + 0x14) << 1), lwc1(pv + 0x24)));
     lq_sq(from, m + 0x10);
     vec3_add(V(m + 0x10), V(m + 0x10), V(pv));
-    lq_sq(drift, hero_view().vec_140.ee_addr());
+    hero_view().vec_140.copy_to_ee(drift);
     swc1(drift + 8, fpu_mul(lwc1(drift + 8), lwc1(L3_ADDR(0x00161b28))));
     vec3_add_inplace(V(m + 0x10), V(drift));
     swc1(m + 0x48, lwc1(pv + 0x1c));

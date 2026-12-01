@@ -43,7 +43,7 @@ void head_look(uint32_t m, uint32_t pv, uint32_t hold, uint32_t look, uint32_t t
             else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + hold)));
         } else if (lw(pv + hold) != 0) {
             sw(pv + hold, 0);
-            lq_sq(pv + target, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + target);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + look))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -54,7 +54,7 @@ void head_look(uint32_t m, uint32_t pv, uint32_t hold, uint32_t look, uint32_t t
             vec3_add(V(pv + target), V(pv + target), V(m + 0x10));
         }
         if (lw(pv + hold) != 0) {
-            lq_sq(sp, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(sp);
             k = u2f(0x3d23d70au);  // (0.04)
             d = u2f(0x3e99999au);
         } else {

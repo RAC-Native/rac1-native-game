@@ -124,7 +124,7 @@ void pod_camera_mode_l2(uint32_t mode, uint32_t t) {
     sb(cam + 0x88, mode);
     if (mode != 2 && mode != 3) return;
     if (mode == 3) {
-        lq_sq(rec + 0x110, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(rec + 0x110);
         sub_001ed630(rec + 0xfc, L2_ADDR(0x001673c0), hero_view().pos.ee_addr());
     }
     sw(rec + 0xe4, t);

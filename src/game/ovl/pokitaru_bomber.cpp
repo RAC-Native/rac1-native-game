@@ -314,7 +314,7 @@ void pok_class1319_update_l11(uint32_t m) {
         else if (pitch < u2f(0xbe860a92u)) swc1(sp + 0x34, u2f(0xbe860a92u));
         euler_to_mat3_vu(M(sp + 0x40), V(sp + 0x30));
         vec3_sub(V(sp + 0x20), hero_view().pos.ref(), V(pv + 0xb0));
-        lq_sq(pv + 0xb0, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0xb0);
         vec3_add(V(m + 0x10), V(m + 0x10), V(sp + 0x20));
 
         const float slot_ang = angle_add(u2f(0x3f490fdbu), fpu_mul(int_to_float(lw(pv + 0x88)), u2f(0x3fc90fdbu)));
@@ -381,7 +381,7 @@ void pok_class1319_update_l11(uint32_t m) {
         sh(0x00141c18u, 0xffffu);
         const uint32_t sp = ee_stack_alloc(0x10);
         vec3_sub(V(sp), hero_view().pos.ref(), V(pv + 0xb0));
-        lq_sq(pv + 0xb0, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0xb0);
         vec3_add(V(m + 0x10), V(m + 0x10), V(sp));
         ee_stack_free(0x10);
         explode_and_drop();

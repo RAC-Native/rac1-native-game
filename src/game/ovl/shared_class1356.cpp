@@ -190,7 +190,7 @@ void class1356_hits(uint32_t m) {
     }
     if (lwu(pv + 0xb0) == 0) {
         sw(pv + 0xb0, hero_view().moby);
-        lq_sq(pv + 0x70, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0x70);
     }
     ee_stack_free(0x80);
 }
@@ -240,7 +240,7 @@ void class1356_update(uint32_t m) {
         if (lw(OV(0x0015f5c4)) != 0) break;
         if (lw(pv + 0xd4) != -1) {
             const uint32_t p = path_of(lw(pv + 0xd4));
-            if (point_in_polygon(hero_view().pos.ee_addr(), p + 0x10, lvd::path_n(p)) == 0) break;
+            if (point_in_polygon_v(hero_view().pos.ref(), p + 0x10, lvd::path_n(p)) == 0) break;
         }
         sb(m + 0x20, 2);
         const uint32_t bits = lhu(m + 0x34) & 0xfffeu;

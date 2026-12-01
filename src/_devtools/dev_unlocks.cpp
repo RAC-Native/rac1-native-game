@@ -122,9 +122,9 @@ void item_take(int id) {
     }
     const int32_t kind = ee_read<int32_t>(ITEM_ROWS + i * 0x4c + 8);
     if (kind == 0) {  // held: the wrench asked for in its place
-        if (r32(hero_view().slots[0].item.ee_addr()) == id || r32(hero_view().slot_requests[0].ee_addr()) == id || r32(WORN) == id) w32(hero_view().slot_requests[0].ee_addr(), WRENCH);
+        if (hero_view().slots[0].item.as<int32_t>() == id || hero_view().slot_requests[0].as<int32_t>() == id || r32(WORN) == id) hero_view().slot_requests[0].set_as<int32_t>(WRENCH);
     } else if (kind > 0 && kind < 4 && r32(WORN + static_cast<uint32_t>(kind) * 4) == id) {
-        w32(hero_view().slot_requests[static_cast<uint32_t>(kind)].ee_addr(), 0x26);  // taken off, as the pause menu does
+        hero_view().slot_requests[static_cast<uint32_t>(kind)].set_as<int32_t>(0x26);  // taken off, as the pause menu does
     }
 }
 
@@ -134,7 +134,7 @@ bool goodie_owned(int i) { return rb(GOODIES + static_cast<uint32_t>(i)) != 0; }
 void nanotech_apply(bool fill) {
     const int32_t max = goodie_owned(ULTRA) ? 8 : goodie_owned(PREMIUM) ? 5 : 4;
     w32(HEALTH_MAX, max);
-    if (fill || r32(hero_view().health.ee_addr()) > max) w32(hero_view().health.ee_addr(), max);
+    if (fill || hero_view().health.as<int32_t>() > max) hero_view().health.set_as<int32_t>(max);
 }
 void goodie_set(int i, bool on) {
     if (goodie_owned(i) == on) return;

@@ -181,7 +181,7 @@ int32_t cam_type18_inside(uint32_t cam) {
     const int32_t poly = lw(data + 0x14u);
     if (poly < 0) return 0;
     const uint32_t p = lvd::path(poly);
-    return point_in_polygon(hero_view().pos.ee_addr(), p + 0x10u, lvd::path_n(p)) != 0 ? 1 : 0;
+    return point_in_polygon_v(hero_view().pos.ref(), p + 0x10u, lvd::path_n(p)) != 0 ? 1 : 0;
 }
 
 // Whether the moby of the data (+0x48) is within `max_pitch_deg` of the active camera's pitch and `max_yaw_deg` of its

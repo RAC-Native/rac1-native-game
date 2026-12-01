@@ -113,7 +113,7 @@ void hov_class282_update_l12(uint32_t m) {
         if (tick_timer) timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x178)));
         if (!at_hero && lwu(pv + 0x178) != 0) {
             sw(pv + 0x178, 0);
-            lq_sq(pv + 0x160, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + 0x160);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x17c))) != 0) {  // a new look about, 3 .. 5 s on
             const float deg = u2f(0x3c8efa35u);
@@ -124,7 +124,7 @@ void hov_class282_update_l12(uint32_t m) {
             vec3_add(V(pv + 0x160), V(pv + 0x160), V(pos));
         }
         if (lwu(pv + 0x178) != 0) {
-            lq_sq(sp, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(sp);
             spring_k = u2f(0x3d23d70au);
             spring_d = u2f(0x3e99999au);
         } else {

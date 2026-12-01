@@ -584,7 +584,7 @@ void sandmouse_update(uint32_t m) {
             const uint32_t from = sp, to = sp + 0x10;
             lq_sq(from, house() + 0x10);
             swc1(from + 8, fpu_add(lwc1(from + 8), 0.5f));
-            lq_sq(to, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(to);
             swc1(to + 8, fpu_add(lwc1(to + 8), u2f(0x3e4ccccdu)));  // (0.2)
             bool seen = point_in_box_ref(hero_view().pos, lw(pv + 0x40)) != 0;
             if (seen && segment_collide_v(V(from), V(to), 0, m, nullptr) != 0) seen = coll_hit_moby() == hero_view().moby;

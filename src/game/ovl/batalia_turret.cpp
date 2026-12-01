@@ -110,8 +110,8 @@ void bat_class440_update_l8(uint32_t m) {
     const uint32_t ride = lbu(m + 0xbc);
 
     if (ready != 0 && ride == 1) {
-        lq_sq(hero_view().pos.ee_addr(), seat);
-        lq_sq(hero_view().rot.ee_addr(), rot);
+        hero_view().pos.copy_from_ee(seat);
+        hero_view().rot.copy_from_ee(rot);
         swc1(sp + 0x10, fpu_mul(cos_vu(hero_view().rot.z), -0.7f));
         const float back_y = fpu_mul(sin_vu(hero_view().rot.z), -0.7f);
         sw(sp + 0x18, 0);

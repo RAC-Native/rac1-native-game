@@ -412,7 +412,7 @@ void nov_2eec68_l1(uint32_t m) {
         if (src == 0) {
             lq_sq(from, hit);
         } else if (lh(src + 0xa6) == 0x47) {
-            lq_sq(from, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(from);
         } else {
             const uint32_t cls = lwu(src + 0x24);
             if ((cls != 0 && lh(cls + 0x46) == 5) || lh(src + 0xa6) == 0xba) lq_sq(from, eye);

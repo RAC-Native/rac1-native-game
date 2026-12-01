@@ -58,7 +58,7 @@ void burst(uint32_t m) {
 // the formation moves with Ratchet: his move since the last frame (pvars +0xb0) added to the moby's place, into `move`
 void follow_hero(uint32_t m, uint32_t pv, uint32_t move) {
     vec3_sub(V(move), hero_view().pos.ref(), V(pv + 0xb0));
-    lq_sq(pv + 0xb0, hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(pv + 0xb0);
     vec3_add(V(m + 0x10), V(m + 0x10), V(move));
 }
 

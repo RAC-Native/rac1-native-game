@@ -47,7 +47,7 @@ void bat_class327_update_l8(uint32_t m) {
         hero_view().half_22b2 = 0xffffu;
     }
     // the splash's place: his, on the surface
-    lq_sq(sp, hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(sp);
     swc1(sp + 0x8, lwc1(L8_ADDR(0x001d7068)));
     const uint32_t ring = spawn_moby_307(sp, 3.0f);
     if (ring != 0) sb(ring + 0x23, 0x70);

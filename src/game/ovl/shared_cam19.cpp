@@ -78,7 +78,7 @@ int32_t cam_type19_zone(uint32_t cam) {
     else if (lw(d + 8) >= 0) in = point_in_sphere(hero_view().pos.ee_addr(), lw(d + 8));
     else if (lw(d + 0x14) >= 0) {
         const uint32_t poly = level_path(lw(d + 0x14));
-        in = point_in_polygon(hero_view().pos.ee_addr(), poly + 0x10, lvd::path_n(poly));
+        in = point_in_polygon_v(hero_view().pos.ref(), poly + 0x10, lvd::path_n(poly));
     } else {
         return lbu(d + 0x38) != 0 && lbu(d + 0x39) == 0 ? 1 : 0;
     }

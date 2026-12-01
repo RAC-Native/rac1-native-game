@@ -2005,7 +2005,7 @@ void rail_jump_input() {
         }
     }
     bool landing = true;
-    if (hero_view().word_420 < hero_view().state_frames && sub_00233a78(hero_view().move_vel.ee_addr()) < u2f(0x3a83126fu)) hero_view().half_41e = 1;
+    if (hero_view().word_420 < hero_view().state_frames && sub_00233a78_v(hero_view().move_vel.ref()) < u2f(0x3a83126fu)) hero_view().half_41e = 1;
     const bool early = hero_view().state_frames < hero_view().word_420 + frame_scale_i(1);
     if (!early && hero_view().state_frames < hero_view().word_420 + frame_scale_i(9) && hero_view().half_41e == 0 && hero_view().word_a9c == 0) {  // the arc
         int32_t frames = 0;

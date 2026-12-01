@@ -201,7 +201,7 @@ void blg_class1105_update_l6(uint32_t m) {
             else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x158)));
         } else if (lw(pv + 0x158) != 0) {
             sw(pv + 0x158, 0);
-            lq_sq(pv + 0x140, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + 0x140);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x15c))) != 0) {
             sw(pv + 0x15c, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 300.0f)))));
@@ -212,7 +212,7 @@ void blg_class1105_update_l6(uint32_t m) {
         }
         const uint32_t target = sp, eye = sp + 0x10, d = sp + 0x20;
         if (lw(pv + 0x158) != 0) {
-            lq_sq(target, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(target);
             k = 0.04f;
             damp = 0.3f;
         } else {

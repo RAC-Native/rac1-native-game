@@ -619,22 +619,24 @@ int32_t solve_quadratic(float* r_hi, float* r_lo, float a, float b, float c) {
 
 // orig: 0x0025b798 — damped spring: *p += k t - d *p, clamped to +-vmax (if vmax > 0) and to
 // +-|t|. Returns +|t| when clamped to it from above, -|t| otherwise.
-float spring_step(uint32_t p, float t, float k, float d, float vmax) {
-    float v = lwc1(p) + (k * t - d * lwc1(p));
-    swc1(p, v);
+float spring_step_cell(F32Cell p, float t, float k, float d, float vmax) {
+    float v = p.get() + (k * t - d * p.get());
+    p.set(v);
     if (0.0f < vmax) {
-        if (vmax < v) swc1(p, vmax);
-        else if (v < -vmax) swc1(p, -vmax);
+        if (vmax < v) p.set(vmax);
+        else if (v < -vmax) p.set(-vmax);
     }
-    if (abs_f(t) < lwc1(p)) {
+    if (abs_f(t) < p.get()) {
         const float r = abs_f(t);
-        swc1(p, r);
+        p.set(r);
         return r;
     }
     const float lo = -abs_f(t);
-    if (lwc1(p) < lo) swc1(p, -abs_f(t));
+    if (p.get() < lo) p.set(-abs_f(t));
     return lo;
 }
+// orig: 0x0025b798 (EE-address form)
+float spring_step(uint32_t p, float t, float k, float d, float vmax) { return spring_step_cell(F32Cell::ee(p), t, k, d, vmax); }
 
 // orig: 0x0025bc00 — turn *ang towards target by at most `step` (direction rule of
 // sub_0025bb38); returns the remaining difference.
@@ -707,18 +709,20 @@ float moby_anim_time(uint32_t m) {
 
 // orig: 0x0025b8c0 — spring p towards target with velocity *v (spring_step); snaps when
 // within vmax/100. Returns the remaining distance (0 after a snap).
-float spring_to_v(float& p, uint32_t v, float target, float k, float d, float vmax) {
-    spring_step(v, target - p, k, d, vmax);
-    const float n = p + lwc1(v);
+float spring_to_cell(float& p, F32Cell v, float target, float k, float d, float vmax) {
+    spring_step_cell(v, target - p, k, d, vmax);
+    const float n = p + v.get();
     const float rest = target - n;
     p = n;
     if (abs_f(rest) < vmax * u2f(0x3c23d70au)) {
         p = target;
-        sw(v, 0);
-        return lwc1(v);
+        v.set_word(0);
+        return v.get();
     }
     return rest;
 }
+// orig: 0x0025b8c0 (the velocity by its EE address)
+float spring_to_v(float& p, uint32_t v, float target, float k, float d, float vmax) { return spring_to_cell(p, F32Cell::ee(v), target, k, d, vmax); }
 // orig: 0x0025b8c0 (EE-address form)
 float spring_to(uint32_t p, uint32_t v, float target, float k, float d, float vmax) {
     return spring_to_v(*static_cast<float*>(ee_ram_ptr(p)), v, target, k, d, vmax);
@@ -1010,23 +1014,27 @@ void sub_0024f440(uint32_t m, uint32_t set, uint32_t frame, uint32_t dst) {
 // orig: 0x0025bc98 — spring an angle `ang` towards target with angular velocity *vel
 // (spring_step) along the direction rule of sub_0025bb38 (dir 2: pick the side from the
 // signs); snaps when within vmax/100. Returns the remaining difference (0 after a snap).
-float spring_angle_v(float& ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax) {
+float spring_angle_cell(float& ang, F32Cell vel, int32_t dir, float target, float k, float d, float vmax) {
     if (dir == 2) {
         dir = 0;
         const float a = ang;
         if ((0.0f < target && a < 0.0f) || (target < 0.0f && 0.0f < a)) dir = target < 0.0f ? -1 : 1;
     }
     const float diff = sub_0025bb38(dir, target, ang);
-    spring_step(vel, diff, k, d, vmax);
-    const float n = angle_add(ang, lwc1(vel));
+    spring_step_cell(vel, diff, k, d, vmax);
+    const float n = angle_add(ang, vel.get());
     ang = n;
     const float rest = sub_0025bb38(dir, target, n);
     if (abs_f(rest) < vmax * u2f(0x3c23d70au)) {
         ang = target;
-        sw(vel, 0);
-        return lwc1(vel);
+        vel.set_word(0);
+        return vel.get();
     }
     return rest;
+}
+// orig: 0x0025bc98 (the velocity by its EE address)
+float spring_angle_v(float& ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax) {
+    return spring_angle_cell(ang, F32Cell::ee(vel), dir, target, k, d, vmax);
 }
 // orig: 0x0025bc98 (EE-address form)
 float spring_angle(uint32_t ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax) {

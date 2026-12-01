@@ -302,7 +302,7 @@ void hov_class294_update_l12(uint32_t m) {
     uint32_t target_m = lwu(sp + 0x40);
     if (target_m == 0) {
         target_m = hero_view().moby;
-        lq_sq(sp + 0x20, hero_view().centre.ee_addr());
+        hero_view().centre.copy_to_ee(sp + 0x20);
     }
 
     switch (lbu(m + 0x20)) {  // jump table L12:0x0020c4d0 (10 entries)

@@ -49,8 +49,8 @@ constexpr int32_t kSkillScore = 4500;         // the skill point's score
 // (L16 0x1d9860 / 0x1d9870 to the camera block 0x141050 / 0x141060)
 void hero_to_start_line() {
     hero_place(L16_ADDR(0x001d9840), L16_ADDR(0x001d9850), 0, 1);
-    lq_sq(hero_view().cutscene_pos.ee_addr(), L16_ADDR(0x001d9860));
-    lq_sq(hero_view().cutscene_rot.ee_addr(), L16_ADDR(0x001d9870));
+    hero_view().cutscene_pos.copy_from_ee(L16_ADDR(0x001d9860));
+    hero_view().cutscene_rot.copy_from_ee(L16_ADDR(0x001d9870));
 }
 
 // the hero put back beside the organiser (L16 0x1d9860 / 0x1d9870: position, rotation)
@@ -91,7 +91,7 @@ void look_at_hero(uint32_t m, uint32_t pv) {
         }
         if (!timer_running && lw(pv + 0xc8) != 0) {
             sw(pv + 0xc8, 0);
-            lq_sq(pv + 0xd0, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + 0xd0);
         }
         if (tick32(pv + 0xcc) != 0) {  // (idle or expired: a new point)
             const float deg = u2f(0x3c8efa35u);
@@ -102,7 +102,7 @@ void look_at_hero(uint32_t m, uint32_t pv) {
             vec3_add(V(pv + 0xd0), V(pv + 0xd0), V(m + 0x10));
         }
         if (lw(pv + 0xc8) != 0) {
-            lq_sq(look, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(look);
             k = u2f(0x3d23d70au);  // (0.04)
             damp = u2f(0x3e99999au);
         } else {

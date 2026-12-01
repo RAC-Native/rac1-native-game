@@ -95,7 +95,7 @@ void talker_head(uint32_t m, uint32_t pv, uint32_t sp, const Head& h) {
         }
         if (!near && lw(pv + h.follow) != 0) {
             sw(pv + h.follow, 0);
-            lq_sq(pv + h.point, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + h.point);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + h.wander))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -106,7 +106,7 @@ void talker_head(uint32_t m, uint32_t pv, uint32_t sp, const Head& h) {
             vec3_add(V(pv + h.point), V(pv + h.point), V(m + 0x10));
         }
         if (lw(pv + h.follow) != 0) {
-            lq_sq(sp, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(sp);
             k = u2f(0x3d23d70au);
             d = u2f(0x3e99999au);
         } else {

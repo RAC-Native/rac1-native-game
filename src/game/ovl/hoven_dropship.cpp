@@ -221,7 +221,7 @@ void dropship_turrets_update(uint32_t m) {
                             lq_sq(sp + 0x20, L12_ADDR(0x00167240));
                             z_jit = rand_range_f(-1.5f, u2f(0x3e99999au));
                         } else {
-                            lq_sq(sp + 0x20, hero_view().centre.ee_addr());
+                            hero_view().centre.copy_to_ee(sp + 0x20);
                             z_jit = rand_range_signed_f(0.0f, 0.5f);
                         }
                         swc1(sp + 0x28, fpu_add(lwc1(sp + 0x28), z_jit));

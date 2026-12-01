@@ -84,7 +84,7 @@ void class447_update(uint32_t m) {
         }
         if (!looking && lw(pv + 0x118) != 0) {
             sw(pv + 0x118, 0);
-            lq_sq(pv + 0x100, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + 0x100);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x11c))) != 0) {
             sw(pv + 0x11c, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 300.0f)))));

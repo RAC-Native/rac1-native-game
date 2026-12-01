@@ -360,8 +360,8 @@ void hero_model_refresh(uint32_t m) {
     hero_chain_world(m);
     hero_slot_mobys_update();
     sub_00234808();
-    for (uint32_t a : {hero_view().slots[4].moby.ee_addr(), hero_view().slots[4].moby_2.ee_addr(), hero_view().slots[5].moby.ee_addr()}) {
-        const uint32_t o = lwu(a);
+    for (uint32_t a : {offsetof(Hero, slots[4].moby), offsetof(Hero, slots[4].moby_2), offsetof(Hero, slots[5].moby)}) {
+        const uint32_t o = hero_view().field_at<uint32_t>(a);
         if (o != 0) sh(o + 0x34, lhu(o + 0x34) & 0xfffeu);
     }
 }

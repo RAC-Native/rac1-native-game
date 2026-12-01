@@ -518,7 +518,7 @@ void e749_hit_update(uint32_t m) {
     target_select(m, pv + 0x180, 0, 0, path + 0x10, lvd::path_n(path), far ? 64.0f : 24.0f);
     if (lw(pv + 0x1c0) == 0) {
         sw(pv + 0x1c0, hero_view().moby);
-        lq_sq(pv + 0x180, hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(pv + 0x180);
     }
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x276)));
     if (lw(pv + 0x38) != 0) sh(pv + 0x276, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 240.0f)))));

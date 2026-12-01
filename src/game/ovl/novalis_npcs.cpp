@@ -193,11 +193,11 @@ void plumber_update_l1(uint32_t m) {
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x164)));
             } else if (lw(pv + 0x164) != 0) {
                 sw(pv + 0x164, 0);
-                lq_sq(pv + 0x150, hero_view().centre.ee_addr());
+                hero_view().centre.copy_to_ee(pv + 0x150);
             }
         } else if (lw(pv + 0x164) != 0) {
             sw(pv + 0x164, 0);
-            lq_sq(pv + 0x150, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + 0x150);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x168))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -210,7 +210,7 @@ void plumber_update_l1(uint32_t m) {
             vec3_add(V(at), V(at), V(m + 0x10));
         }
         if (lw(pv + 0x164) != 0) {
-            lq_sq(tp, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(tp);
             k = u2f(0x3d23d70au);
         } else {
             lq_sq(tp, pv + 0x150);

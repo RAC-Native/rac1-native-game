@@ -153,7 +153,7 @@ void vf_robot_frame_l18(uint32_t m) {
             const uint32_t rec = hero_view().word_560.as<uint32_t>();
             lvd::path_copy_row(target, rec + (lvd::path_u32(rec) << 4));
         } else {
-            lq_sq(target, hero_view().pos.ee_addr());
+            hero_view().pos.copy_to_ee(target);
         }
     }
     if (lwu(pv + 0x1c0) == 0) sw(pv + 0x1c0, hero_view().moby);

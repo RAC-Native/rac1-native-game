@@ -1185,7 +1185,6 @@ void bridge_guard_access(uint32_t addr, uint32_t size, BridgeAccess kind, const 
 }
 
 // orig: (host) see guard.h
-// orig: (host) see guard.h
 void bridge_guard_lent(BridgeLentFn fn) {
     for (BridgeLentFn& f : g_lent) {
         if (f == fn) return;

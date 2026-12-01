@@ -549,7 +549,7 @@ void hov_class238_update_l12(uint32_t m) {
             bool outside = false;
             if (lw(pv + 0x2d0) != -1) {  // (the hero outside its path)
                 const uint32_t path = lvd::path(lw(pv + 0x2d0));
-                outside = point_in_polygon(hero_view().pos.ee_addr(), path + 0x10, lvd::path_n(path)) == 0;
+                outside = point_in_polygon_v(hero_view().pos.ref(), path + 0x10, lvd::path_n(path)) == 0;
             }
             if (!outside) {
                 if (dist < lwc1(pv + 0x2ac)) {

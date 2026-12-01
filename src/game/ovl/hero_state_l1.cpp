@@ -153,7 +153,7 @@ int32_t enter_jump(uint32_t state, int32_t mode, uint32_t hm_old, uint32_t old_2
             hero_view().float_48c = u2f(0x3ffd70a4u);
             hero_view().float_488 = u2f(0x3ff9999au);
         } else {
-            sub_00233b20(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), 0.0f);
+            sub_00233b20_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), 0.0f);
             hero_view().half_41c = 1;
             hero_view().word_3d0 = static_cast<uint32_t>(frame_scale_i(2));
             hero_view().word_3d4 = static_cast<uint32_t>(frame_scale_i(0x23)) + hero_view().word_3d0.as<uint32_t>();
@@ -949,7 +949,7 @@ int32_t enter_state(uint32_t state, int32_t mode, uint32_t hm_old, uint32_t old_
     case 0x66:
         hero_view().substate = 1;
         hero_view().word_2284 = 0;
-        hero_view().speed = sub_002339d0(hero_view().vec_110.ee_addr());
+        hero_view().speed = sub_002339d0_v(hero_view().vec_110.ref());
         copy_vel_150();
         if (mode == 0) return 1;
         stop_anim(lbu(hm_old + 0x52));

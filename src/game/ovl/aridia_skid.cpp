@@ -99,7 +99,7 @@ void look_about(uint32_t m, uint32_t pv, uint32_t frame, const Look& c) {
         }
         if (!tracking && held() != 0) {
             hold_set(0);
-            lq_sq(pv + c.spot, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(pv + c.spot);
         }
         if (tick(c.pick) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -111,7 +111,7 @@ void look_about(uint32_t m, uint32_t pv, uint32_t frame, const Look& c) {
             vec3_add(V(pv + c.spot), V(pv + c.spot), V(m + 0x10));
         }
         if (held() != 0) {
-            lq_sq(target, hero_view().centre.ee_addr());
+            hero_view().centre.copy_to_ee(target);
             k_spring = u2f(0x3d23d70au);  // (0.04)
             k_damp = u2f(0x3e99999au);
         } else {

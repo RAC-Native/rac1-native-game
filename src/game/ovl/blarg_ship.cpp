@@ -355,7 +355,7 @@ void blg_class1109_update_l6(uint32_t m) {
     swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), lwc1(L6_ADDR(0x001620f8))));
     if (lw(L6_ADDR(0x00162104)) != 0) {  // (a flash asked for)
         sw(L6_ADDR(0x00162104), 0);
-        lq_sq(spot, hero_view().centre.ee_addr());
+        hero_view().centre.copy_to_ee(spot);
         flash_spawn(spot, frame_scale_i(lw(L6_ADDR(0x00162108))), lwu(L6_ADDR(0x0016210c)), lwu(L6_ADDR(0x00162110)));
     }
     // a flight starts: the fade, the scripted camera at the route's first camera point looking at the look path's first,

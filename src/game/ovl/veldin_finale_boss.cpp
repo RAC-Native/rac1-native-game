@@ -183,7 +183,7 @@ void state_wait(uint32_t m, uint32_t pv) {
         }
     }
     const uint32_t poly = lvd::path(lw(pv + 0x270));
-    if (point_in_polygon(hero_view().pos.ee_addr(), poly + 0x10, lvd::path_n(poly)) != 0) {  // the hero on the floating platforms' side
+    if (point_in_polygon_v(hero_view().pos.ref(), poly + 0x10, lvd::path_n(poly)) != 0) {  // the hero on the floating platforms' side
         show_again(m);
         sb(m + 0x20, 0xa);
         const uint32_t path = lvd::path(lw(pv + 0x260));
@@ -251,7 +251,7 @@ void state_on_foot(uint32_t m, uint32_t pv, uint32_t sp) {
     }
     if (lbu(m + 0x53) == 0xa && (anim_crossed(m, 1.0f) != 0 || anim_crossed(m, 16.0f) != 0)) {
         const uint32_t to = sp + 0x20, from = sp + 0x30;
-        lq_sq(to, hero_view().camera_focus.ee_addr());
+        hero_view().camera_focus.copy_to_ee(to);
         if (abs_f(fpu_sub(lwc1(to + 8), lwc1(pv + 0x3c8))) < 5.0f) {
             const float frame = static_cast<float>(static_cast<int32_t>(lbu(m + 0x50)));
             moby_chain_point_v(m, frame < 15.0f ? 2 : 3, V(from));
@@ -618,7 +618,7 @@ void state_barrage(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
         if (k == 0 && lw(pv + 0xb4) != 2) {
             lq_sq(aim, pv + 0x70);
         } else {
-            lq_sq(from, lw(pv + 0xb4) == 2 ? hero_view().pos.ee_addr() : pv + 0x70);
+            if (lw(pv + 0xb4) == 2) hero_view().pos.copy_to_ee(from); else lq_sq(from, pv + 0x70);
             const float a = rand_angle();
             const float r = rand_range_f(1.0f, 10.0f);
             swc1(aim + 0, fpu_mul(cos_vu(a), r));
