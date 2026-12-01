@@ -28,6 +28,7 @@
 #include <game/ovl/variants_l18.h>
 #include <game/ovl/veldin_finale_own.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -308,13 +309,13 @@ void vf_boss_camera_l18(uint32_t m) {
         for (uint32_t i = 0; i < 48; ++i) {  // (the level's live cameras: the first of type 0x12)
             if (lw(L18_ADDR(0x0016a290) + i * 4) == 0) continue;
             const uint32_t c = L18_ADDR(0x00167b50) + i * 0xa0;
-            if (lh(c + 0x86) != 0x12) continue;
+            if (camera_at(c).type != 0x12) continue;
             camera_type12_flag(c);
             camera_release(pv);
             if (state < 2) break;
             if (lw(pv + 0x3ec) == 0 && lw(L18_ADDR(0x001623a0)) == 0) break;
             const uint32_t active = lwu(L18_ADDR(0x00167680) + 0x180);
-            if (active != 0 && lh(active + 0x86) == 0) {
+            if (active != 0 && camera_at(active).type == 0) {
                 cam0_set_distance(0, lwc1(L18_ADDR(0x001623e0)), 0.003f);
                 cam0_set_height(lwc1(L18_ADDR(0x001623e4)), 0.003f);
             }

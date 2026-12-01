@@ -25,6 +25,7 @@
 #include <game/port_stubs.h>
 #include <game/level/level_write.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -41,7 +42,7 @@ const float kDegree = u2f(0x3c8efa35u);
 uint32_t moby_at(int32_t i) { return lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(i) << 8); }
 
 // the camera's position (the level's view, Veldin's 0x166dc0)
-uint32_t camera_pos() { return OV(0x00166dc0); }
+uint32_t camera_pos() { return camera_view().position.ee_addr(); }
 
 // The gap the level keeps between two carriages' couplings (Kerwan's own word).
 float coupling_gap() { return lwc1(L3_ADDR(0x00161368)); }

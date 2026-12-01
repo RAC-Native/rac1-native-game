@@ -15,6 +15,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -61,7 +62,7 @@ uint32_t pump_camera_follow(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     vec_clear(V(rot));
     if (lbu(m + 0x53) == 6) {
-        lq_sq(cam, OV(0x00166dc0));
+        lq_sq(cam, camera_view().position.ee_addr());
     } else {
         const float half_sq = fpu_mul(lwc1(0x0015ed70), 0.5f);
         seek_1d(pv + 0x118, pv + 0x11c, 1.0f, half_sq, half_sq, fpu_mul(lwc1(0x0015ed6c), 0.5f));

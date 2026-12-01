@@ -13,6 +13,7 @@
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -260,8 +261,8 @@ void scripted_camera_trigger_update_l1(uint32_t m) {
         const uint32_t hero_pos = 0x0013f3d0;
         if (point_in_box(hero_pos, lw(pv + 0x20)) == 0 && lbu(m + 0xbc) != 1) return;
         const uint32_t buf = ee_stack_alloc(0x20);
-        lq_sq(buf, OV(0x00166dc0));
-        lq_sq(buf + 0x10, OV(0x00166dd0));
+        lq_sq(buf, camera_view().position.ee_addr());
+        lq_sq(buf + 0x10, camera_view().angles.ee_addr());
         const uint32_t boxes = lvd::box_list(lvd::BOXES);
         const int32_t to = lw(pv + 0x28);
         if (to == -1) {

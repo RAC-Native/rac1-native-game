@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -144,7 +145,7 @@ void stand_input(uint32_t hm0) {
     bool run = true;
     if ((hero_view().prev_state == 1 || hero_view().prev_state == 0x1e) && hero_view().state_frames < frame_scale_i(0x18) && hero_view().half_308 == 0) {
         hero_stick_move(0, 1.0f);
-        if (u2f(0x3f9c61aau) < angle_dist(hero_view().target_yaw, lwc1(OV(0x00166dd8)))) run = false;
+        if (u2f(0x3f9c61aau) < angle_dist(hero_view().target_yaw, camera_view().angles.z)) run = false;
     }
     if (!run || !(u2f(0x3e6147aeu) < hero_view().stick_tilt)) return;
     if (lw(0x0015ed84) == 0xc) {

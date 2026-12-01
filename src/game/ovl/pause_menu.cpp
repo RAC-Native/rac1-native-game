@@ -111,13 +111,12 @@ void menu_open(int32_t state) {
 // The menu camera: at (256, 256, 64), no rotation (0x166c80 +0x140, the rows +0x350..).
 // orig: 0x00276128
 void menu_camera_set() {
-    constexpr OvConst<0x00166c80u> C{};
     camera_view().position.y = 256.0f;
     camera_view().position.z = 64.0f;
     camera_view().position.x = 256.0f;
-    sd(C + 0x350, 0); sd(C + 0x358, 0);
-    sd(C + 0x360, 0); sd(C + 0x368, 0);
-    sd(C + 0x370, 0); sd(C + 0x378, 0);
+    camera_view().rows.r0.set_dword(0, 0); camera_view().rows.r0.set_dword(2, 0);
+    camera_view().rows.r1.set_dword(0, 0); camera_view().rows.r1.set_dword(2, 0);
+    camera_view().rows.r2.set_dword(0, 0); camera_view().rows.r2.set_dword(2, 0);
     camera_view().rows.r2.w = 1.0f;
     camera_view().rows.r0.x = 1.0f;
     camera_view().rows.r1.y = 1.0f;
@@ -316,8 +315,8 @@ void menu_page_start() {
     lq_sq(OV(0x00180240), OV(0x00160290));
     sd(OV(0x00180270), 0); sd(OV(0x00180278), 0);
     sd(OV(0x00180260), 0); sd(OV(0x00180268), 0);
-    lq_sq(MS + 0x40, OV(0x00166dc0));
-    lq_sq(MS + 0x50, OV(0x00166dd0));
+    lq_sq(MS + 0x40, camera_view().position.ee_addr());
+    lq_sq(MS + 0x50, camera_view().angles.ee_addr());
     constexpr OvConst<0x0016ca40u> R{};
     swc1(MS + 0xe8, lwc1(R + 0xb0));
     swc1(R + 0xb0, u2f(0x3f2147ae));

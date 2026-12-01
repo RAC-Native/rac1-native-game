@@ -174,6 +174,7 @@ const char* const kSetCamera =
     "cam_globals 0x166e00 0x167150\n"    // the active and previous camera 0x166e00 / 0x166e04, the work values after them
     "cameras 0x167150 0x168f50\n"        // the 48 cameras (0xa0 each)
     "cam_work 0x168f50 0x169610\n"       // a pointer 0x168fc0, the active camera's work block 0x169110 and its copy 0x169390
+    "cam_snapshot 0x169610 0x169890\n"   // the per-frame copy of the active camera's work block (sub_001eb128)
     "cam_live 0x169890 0x1698c0\n";      // the cameras' live flags
 const char* const kSetEmitters =
     "emitter_records@ emitters\n";      // the level's sound emitter records

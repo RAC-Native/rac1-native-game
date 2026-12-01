@@ -280,33 +280,32 @@ void hero_backpack_attach(uint32_t m, uint32_t pack) {
 namespace {
 // (the rest, once the position and the rotation are at sp / sp + 0x10)
 void camera_scripted_set_rest(uint32_t sp, uint32_t s0, int32_t kind, uint32_t a3, uint32_t t0) {
-    lq_sq(sp + 0x20, OV(0x00166dc0));
-    lq_sq(sp + 0x30, OV(0x00166dd0));
+    lq_sq(sp + 0x20, camera_view().position.ee_addr());
+    lq_sq(sp + 0x30, camera_view().angles.ee_addr());
     camera_switch(s0);
-    const uint32_t s3 = lwu(s0 + 0x70);
-    const uint32_t s5 = s3 + 0xe0;
-    sb(s0 + 0x7c, 7);
-    sb(s0 + 0x7d, 1);
-    lq_sq(s0 + 0x30, sp);
+    const uint32_t s3 = camera_at(s0).work;
+    camera_at(s0).priority = 7;
+    camera_at(s0).switch_state = 1;
+    camera_at(s0).position.copy_from_ee(sp);
     camera_view().position.copy_from_ee(sp);
-    lq_sq(s0 + 0x40, sp + 0x10);
-    lq_sq(s3 + 0x80, sp);
-    lq_sq(s3 + 0x90, sp + 0x10);
-    sw(s5 + 0x40, t0);
-    sb(s0 + 0x88, static_cast<uint32_t>(kind));
+    camera_at(s0).v_40.copy_from_ee(sp + 0x10);
+    camera_scripted_work_at(s3).target_position.copy_from_ee(sp);
+    camera_scripted_work_at(s3).target_angles.copy_from_ee(sp + 0x10);
+    camera_scripted_work_at(s3).collide = t0;
+    camera_at(s0).f_88 = static_cast<uint32_t>(kind);
     if (kind == 3) {
-        sw(s5 + 0x48, 0);
-        swc1(s5 + 0x44, 1.0f);
-        lq_sq(s0 + 0x30, sp + 0x20);
-        lq_sq(s0 + 0x40, sp + 0x30);
-        lq_sq(s3 + 0x110, 0x0013f3d0);
-        sub_001ed630(s3 + 0xfc, sp + 0x20, 0x0013f3d0);
+        camera_scripted_work_at(s3).f_128.set_as<uint32_t>(0);
+        camera_scripted_work_at(s3).f_124 = 1.0f;
+        camera_at(s0).position.copy_from_ee(sp + 0x20);
+        camera_at(s0).v_40.copy_from_ee(sp + 0x30);
+        camera_scripted_work_at(s3).swing_centre.copy_from_ee(0x0013f3d0);
+        sub_001ed630(camera_scripted_work_at(s3).swing[0].ee_addr(), sp + 0x20, 0x0013f3d0);
     } else if (kind != 2) {
         ee_stack_free(0x40);
         return;
     }
-    sw(s5 + 4, a3);
-    sw(s3 + 0xe0, a3);
+    camera_scripted_work_at(s3).timer_length = a3;
+    camera_scripted_work_at(s3).timer = a3;
     ee_stack_free(0x40);
 }
 }  // namespace

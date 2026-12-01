@@ -2,7 +2,9 @@
 #define RAC1_GAME_CAMERA_CAMERAS_H
 // The cameras' state: 48 camera records (`Camera`, 0xa0 bytes each, from 0x167150), their live flags (0x169890), the
 // active camera's work block (0x169110, 0x280 bytes; its layout is the active camera type's: `CameraFollowWork` for the
-// follow camera, `CameraLookWork` for the look camera) and the previous camera's copy of it (0x169390), and the fixed
+// follow camera, `CameraLookWork` for the look camera, `CameraScriptedWork`, `CameraOrbitWork`, `CameraRideWork`,
+// `CameraRaceWork`, `CameraPathWork`, `CameraFlyWork`, `CameraFlyAlongWork`, `CameraRailWork`, `CameraFixedWork` and
+// `CameraType14Work` for the other types) and the previous camera's copy of it (0x169390), and the fixed
 // words (`CameraGlobals`, 0x166c80 .. 0x16714f): the view matrices, the view the rest of the game reads (the position,
 // the angles, the shake), the active and previous camera's pointers and the work values after them. `camera_view()`
 // reads and writes them by name.
@@ -22,12 +24,13 @@
 //   .as<U>() / .set_as<U>(v)               the same bytes read / written as U (the original's other load / store)
 //   .ee_addr()                             a field's or block's EE address, for a callee that takes one
 // Bridges, for what the game hands on by its EE address: camera_at(ee) (a camera record), camera_follow_work_at(ee) /
-// camera_look_work_at(ee) (a work block: a camera's +0x70).
+// camera_look_work_at(ee) and camera_<type>_work_at(ee) for the other types (a work block: a camera's +0x70).
 // A field object is not copied: `auto x = camera_view().active` does not compile (a copy would read later); read into a
 // value of the field's type instead.
 //
-// Names: from the comments of camera.cpp, camera_follow.cpp, camera_look.cpp and camera_mods.cpp (each field's comment
-// below); a field named by its offset (`f_` a scalar, `v_` a vector) has a role nobody has described yet. 0x167014
+// Names: from the comments of camera.cpp, camera_follow.cpp, camera_look.cpp and camera_mods.cpp, and for the other
+// types' work blocks of camera_types.cpp, shared_race_camera.h, shared_cam19.cpp, oltanis_cameras.cpp, kerwan_camera.cpp
+// and arrival_mobys.cpp (each field's comment below); a field named by its offset (`f_` a scalar, `v_` a vector) has a role nobody has described yet. 0x167014
 // (the hero under water, read by the sound) lies among the fixed words but is not camera state: it has no field.
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_common.h>
@@ -328,6 +331,573 @@ static_assert(offsetof(CameraLookWork, tilt) == 0x10);
 static_assert(offsetof(CameraLookWork, lean) == 0x14);
 static_assert(offsetof(CameraLookWork, lean_speed) == 0x18);
 
+// The scripted camera's (type id 5, row 2 of the engine's type table) work block: the springs of its position and angles, the target it snaps, eases or swings to, the timer of the ease.
+struct CameraScriptedWork {
+    Vec4 position_speed;  // +0x0 the springs ... their speeds cleared; camera_types.cpp header: follows the target with springs (position w+0x00..)
+    float position_k;  // +0x10 the springs: position k 0.3 / damping 0.3 / max 1 (+0x10.., on +0x1c)
+    float position_damping;  // +0x14 position k 0.3 / damping 0.3 / max 1 (+0x10..)
+    float position_max;  // +0x18 position k 0.3 / damping 0.3 / max 1 (+0x10..)
+    int16_t position_on;  // +0x1c position k / damping / max (+0x10.., on +0x1c)
+    uint8_t pad_01e[0x12];
+    Vec4 angles_speed;  // +0x30 their speeds cleared; camera_types.cpp header: angles w+0x30..
+    uint8_t pad_040[0x10];
+    float angles_k;  // +0x50 angles 0.05 / 0.3 / 1 (+0x50.., on +0x5c)
+    float angles_damping;  // +0x54 angles 0.05 / 0.3 / 1 (+0x50..): the damping
+    float angles_max;  // +0x58 angles 0.05 / 0.3 / 1 (+0x50..): the max
+    int16_t angles_on;  // +0x5c angles (+0x50.., on +0x5c)
+    uint8_t pad_05e[0x22];
+    Vec4 target_position;  // +0x80 1 snaps to the target position w+0x80
+    Vec4 target_angles;  // +0x90 / angles w+0x90
+    uint8_t pad_0a0[0x20];
+    uint32_t f_c0;  // +0xc0
+    uint8_t pad_0c4[0x1c];
+    int32_t timer;  // +0xe0 2 cosine-eases there over the timer w+0xe0
+    int32_t timer_length;  // +0xe4 (length w+0xe4)
+    float f_e8;  // +0xe8
+    float f_ec;  // +0xec
+    float f_f0;  // +0xf0
+    uint8_t pad_0f4[0x8];
+    float swing[3];  // +0xfc 3 swings round the hero (yaw / pitch / distance w+0xfc..)
+    uint8_t pad_108[0x8];
+    Vec4 swing_centre;  // +0x110 the centre w+0x110 toward the hero
+    int32_t collide;  // +0x120 (with w+0x120 set) the view pushed out of the collision; camera_scripted_set: t0 at its data +0x120
+    float f_124;  // +0x124
+    float f_128;  // +0x128
+    uint8_t pad_12c[0x154];
+};
+static_assert(sizeof(CameraScriptedWork) == 0x280);
+static_assert(offsetof(CameraScriptedWork, position_speed) == 0x0);
+static_assert(offsetof(CameraScriptedWork, position_k) == 0x10);
+static_assert(offsetof(CameraScriptedWork, position_damping) == 0x14);
+static_assert(offsetof(CameraScriptedWork, position_max) == 0x18);
+static_assert(offsetof(CameraScriptedWork, position_on) == 0x1c);
+static_assert(offsetof(CameraScriptedWork, angles_speed) == 0x30);
+static_assert(offsetof(CameraScriptedWork, angles_k) == 0x50);
+static_assert(offsetof(CameraScriptedWork, angles_damping) == 0x54);
+static_assert(offsetof(CameraScriptedWork, angles_max) == 0x58);
+static_assert(offsetof(CameraScriptedWork, angles_on) == 0x5c);
+static_assert(offsetof(CameraScriptedWork, target_position) == 0x80);
+static_assert(offsetof(CameraScriptedWork, target_angles) == 0x90);
+static_assert(offsetof(CameraScriptedWork, f_c0) == 0xc0);
+static_assert(offsetof(CameraScriptedWork, timer) == 0xe0);
+static_assert(offsetof(CameraScriptedWork, timer_length) == 0xe4);
+static_assert(offsetof(CameraScriptedWork, f_e8) == 0xe8);
+static_assert(offsetof(CameraScriptedWork, f_ec) == 0xec);
+static_assert(offsetof(CameraScriptedWork, f_f0) == 0xf0);
+static_assert(offsetof(CameraScriptedWork, swing) == 0xfc);
+static_assert(offsetof(CameraScriptedWork, swing_centre) == 0x110);
+static_assert(offsetof(CameraScriptedWork, collide) == 0x120);
+static_assert(offsetof(CameraScriptedWork, f_124) == 0x124);
+static_assert(offsetof(CameraScriptedWork, f_128) == 0x128);
+
+// The orbit camera's (type id 6, row 3 of the engine's type table) work block: the orbit's targets, its centre and the centre's target.
+struct CameraOrbitWork {
+    uint8_t pad_000[0x4];
+    float f_04;  // +0x4
+    float f_08;  // +0x8
+    float f_0c;  // +0xc
+    float f_10;  // +0x10
+    float targets[5];  // +0x14 yaw / pitch / distance / two offsets at cam+0x50.. sprung toward w+0x14..
+    float f_28;  // +0x28
+    float f_2c;  // +0x2c
+    float f_30;  // +0x30
+    float f_34;  // +0x34
+    float f_38;  // +0x38
+    float f_3c;  // +0x3c
+    float f_40;  // +0x40
+    float f_44;  // +0x44
+    float f_48;  // +0x48
+    float f_4c;  // +0x4c
+    float f_50;  // +0x50
+    float f_54;  // +0x54
+    float f_58;  // +0x58
+    float f_5c;  // +0x5c
+    float f_60;  // +0x60
+    uint8_t pad_064[0x1c];
+    Vec4 centre_target;  // +0x80 the centre toward w+0x80
+    float f_90;  // +0x90
+    float f_94;  // +0x94
+    float f_98;  // +0x98
+    int32_t centre_snap;  // +0x9c (or put there with w+0x9c)
+    float f_a0;  // +0xa0
+    float f_a4;  // +0xa4
+    float f_a8;  // +0xa8
+    float f_ac;  // +0xac
+    Vec4 centre;  // +0xb0 about the centre w+0xb0
+    Vec4 hero_row;  // +0xc0 w+0xc0: the hero's +0x10 row (its lane z: cam6_place: the yaw turned by w+0xc8 first)
+    uint8_t pad_0d0[0x20];
+    uint32_t f_f0;  // +0xf0
+    uint8_t pad_0f4[0x18c];
+};
+static_assert(sizeof(CameraOrbitWork) == 0x280);
+static_assert(offsetof(CameraOrbitWork, f_04) == 0x4);
+static_assert(offsetof(CameraOrbitWork, f_08) == 0x8);
+static_assert(offsetof(CameraOrbitWork, f_0c) == 0xc);
+static_assert(offsetof(CameraOrbitWork, f_10) == 0x10);
+static_assert(offsetof(CameraOrbitWork, targets) == 0x14);
+static_assert(offsetof(CameraOrbitWork, f_28) == 0x28);
+static_assert(offsetof(CameraOrbitWork, f_2c) == 0x2c);
+static_assert(offsetof(CameraOrbitWork, f_30) == 0x30);
+static_assert(offsetof(CameraOrbitWork, f_34) == 0x34);
+static_assert(offsetof(CameraOrbitWork, f_38) == 0x38);
+static_assert(offsetof(CameraOrbitWork, f_3c) == 0x3c);
+static_assert(offsetof(CameraOrbitWork, f_40) == 0x40);
+static_assert(offsetof(CameraOrbitWork, f_44) == 0x44);
+static_assert(offsetof(CameraOrbitWork, f_48) == 0x48);
+static_assert(offsetof(CameraOrbitWork, f_4c) == 0x4c);
+static_assert(offsetof(CameraOrbitWork, f_50) == 0x50);
+static_assert(offsetof(CameraOrbitWork, f_54) == 0x54);
+static_assert(offsetof(CameraOrbitWork, f_58) == 0x58);
+static_assert(offsetof(CameraOrbitWork, f_5c) == 0x5c);
+static_assert(offsetof(CameraOrbitWork, f_60) == 0x60);
+static_assert(offsetof(CameraOrbitWork, centre_target) == 0x80);
+static_assert(offsetof(CameraOrbitWork, f_90) == 0x90);
+static_assert(offsetof(CameraOrbitWork, f_94) == 0x94);
+static_assert(offsetof(CameraOrbitWork, f_98) == 0x98);
+static_assert(offsetof(CameraOrbitWork, centre_snap) == 0x9c);
+static_assert(offsetof(CameraOrbitWork, f_a0) == 0xa0);
+static_assert(offsetof(CameraOrbitWork, f_a4) == 0xa4);
+static_assert(offsetof(CameraOrbitWork, f_a8) == 0xa8);
+static_assert(offsetof(CameraOrbitWork, f_ac) == 0xac);
+static_assert(offsetof(CameraOrbitWork, centre) == 0xb0);
+static_assert(offsetof(CameraOrbitWork, hero_row) == 0xc0);
+static_assert(offsetof(CameraOrbitWork, f_f0) == 0xf0);
+
+// The riding camera's (type id 7, row 4 of the engine's type table: the hero riding a moby) work block: the yaw behind the hero, the aim's height, the ridden moby.
+struct CameraRideWork {
+    Vec4 v_00;  // +0x0
+    float f_10;  // +0x10
+    float f_14;  // +0x14
+    uint32_t f_18;  // +0x18
+    int16_t f_1c;  // +0x1c
+    int16_t f_1e;  // +0x1e
+    uint8_t pad_020[0x10];
+    float ramp;  // +0x30 or in hero state 0x25 taken in a ramp w+0x30 up to 1
+    float f_34;  // +0x34
+    float f_38;  // +0x38
+    uint32_t f_3c;  // +0x3c
+    uint8_t pad_040[0x30];
+    Vec4 v_70;  // +0x70
+    int32_t f_80;  // +0x80
+    uint32_t f_84;  // +0x84
+    float f_88;  // +0x88
+    float aim_height;  // +0x8c the view turned toward the hero (+w+0x8c above)
+    uint8_t pad_090[0x8];
+    float f_98;  // +0x98
+    float f_9c;  // +0x9c
+    float f_a0;  // +0xa0
+    float f_a4;  // +0xa4
+    uint8_t pad_0a8[0x8];
+    float f_b0;  // +0xb0
+    float f_b4;  // +0xb4
+    float yaw;  // +0xb8 a yaw w+0xb8 sprung behind the hero
+    uint32_t f_bc;  // +0xbc
+    uint32_t ridden_moby;  // +0xc0 the hero's moby ... is not the one w+0xc0 was set up for
+    uint8_t pad_0c4[0x1bc];
+};
+static_assert(sizeof(CameraRideWork) == 0x280);
+static_assert(offsetof(CameraRideWork, v_00) == 0x0);
+static_assert(offsetof(CameraRideWork, f_10) == 0x10);
+static_assert(offsetof(CameraRideWork, f_14) == 0x14);
+static_assert(offsetof(CameraRideWork, f_18) == 0x18);
+static_assert(offsetof(CameraRideWork, f_1c) == 0x1c);
+static_assert(offsetof(CameraRideWork, f_1e) == 0x1e);
+static_assert(offsetof(CameraRideWork, ramp) == 0x30);
+static_assert(offsetof(CameraRideWork, f_34) == 0x34);
+static_assert(offsetof(CameraRideWork, f_38) == 0x38);
+static_assert(offsetof(CameraRideWork, f_3c) == 0x3c);
+static_assert(offsetof(CameraRideWork, v_70) == 0x70);
+static_assert(offsetof(CameraRideWork, f_80) == 0x80);
+static_assert(offsetof(CameraRideWork, f_84) == 0x84);
+static_assert(offsetof(CameraRideWork, f_88) == 0x88);
+static_assert(offsetof(CameraRideWork, aim_height) == 0x8c);
+static_assert(offsetof(CameraRideWork, f_98) == 0x98);
+static_assert(offsetof(CameraRideWork, f_9c) == 0x9c);
+static_assert(offsetof(CameraRideWork, f_a0) == 0xa0);
+static_assert(offsetof(CameraRideWork, f_a4) == 0xa4);
+static_assert(offsetof(CameraRideWork, f_b0) == 0xb0);
+static_assert(offsetof(CameraRideWork, f_b4) == 0xb4);
+static_assert(offsetof(CameraRideWork, yaw) == 0xb8);
+static_assert(offsetof(CameraRideWork, f_bc) == 0xbc);
+static_assert(offsetof(CameraRideWork, ridden_moby) == 0xc0);
+
+// The hoverboard races' camera's (type 8 of Rilgar and Kalebo III) work block: the springs, the board's point, the orbit, the distances and their targets, the lean, the drift.
+struct CameraRaceWork {
+    Vec4 spring_speeds;  // +0x0 the position springs' speeds +0x00
+    float tuning_k;  // +0x10 their tuning +0x10..+0x18; race_cam_params: k to +0x10
+    float tuning_damp;  // +0x14 their tuning +0x10..+0x18; race_cam_params: damp to +0x14
+    float f_18;  // +0x18
+    int16_t orbit_flag;  // +0x1c the orbit flag +0x1c
+    uint8_t pad_01e[0x12];
+    Vec4 v_30;  // +0x30
+    uint8_t pad_040[0x10];
+    float f_50;  // +0x50
+    float f_54;  // +0x54
+    uint32_t f_58;  // +0x58
+    int16_t f_5c;  // +0x5c
+    uint8_t pad_05e[0x12];
+    float f_70;  // +0x70
+    uint8_t pad_074[0xc];
+    Vec4 board_point;  // +0x80 the board's point +0x80 (its height +0x88)
+    uint8_t pad_090[0x10];
+    Vec4 up;  // +0xa0 the way up +0xa0
+    Vec4 orbit_axis;  // +0xb0 the orbit's axis +0xb0
+    uint32_t f_c0;  // +0xc0
+    uint32_t f_c4;  // +0xc4
+    float f_c8;  // +0xc8
+    float lift;  // +0xcc the lift +0xcc
+    uint8_t pad_0d0[0x8];
+    float f_d8;  // +0xd8
+    float f_dc;  // +0xdc
+    float distance;  // +0xe0 the distance +0xe0
+    float f_e4;  // +0xe4
+    uint8_t pad_0e8[0x8];
+    float height;  // +0xf0 / height +0xf0
+    uint8_t pad_0f4[0xc];
+    Vec4 v_100;  // +0x100
+    float f_110;  // +0x110
+    uint8_t pad_114[0xc];
+    Vec4 lean_spring;  // +0x120 the sideways lean +0x140 and its spring +0x120..
+    uint8_t pad_130[0x4];
+    float f_134;  // +0x134
+    float f_138;  // +0x138
+    float f_13c;  // +0x13c
+    float lean;  // +0x140 the sideways lean +0x140
+    uint8_t pad_144[0xc];
+    float orbit_springs;  // +0x150 the orbit's springs +0x150..
+    float f_154;  // +0x154
+    float f_158;  // +0x158
+    float f_15c;  // +0x15c
+    float f_160;  // +0x160
+    float f_164;  // +0x164
+    float f_168;  // +0x168
+    float f_16c;  // +0x16c
+    float f_170;  // +0x170
+    float f_174;  // +0x174
+    float f_178;  // +0x178
+    float f_17c;  // +0x17c
+    float lift_target;  // +0x180 lift to +0x180 (the targets +0x180..+0x194)
+    float distance_target;  // +0x184 dist to +0x184
+    float height_target;  // +0x188 height to +0x188
+    float boost_lift;  // +0x18c boost_lift to +0x18c
+    float boost_distance;  // +0x190 boost_dist to +0x190
+    float boost_height;  // +0x194 boost_height to +0x194
+    uint8_t pad_198[0x8];
+    Vec4 v_1a0;  // +0x1a0
+    Vec4 drift;  // +0x1b0 the drift +0x1b0
+    Vec4 drift_speeds;  // +0x1c0 the drift +0x1b0 (its speeds +0x1c0)
+    Vec4 next_point;  // +0x1d0 the board's next point +0x1d0
+    uint8_t pad_1e0[0xa0];
+};
+static_assert(sizeof(CameraRaceWork) == 0x280);
+static_assert(offsetof(CameraRaceWork, spring_speeds) == 0x0);
+static_assert(offsetof(CameraRaceWork, tuning_k) == 0x10);
+static_assert(offsetof(CameraRaceWork, tuning_damp) == 0x14);
+static_assert(offsetof(CameraRaceWork, f_18) == 0x18);
+static_assert(offsetof(CameraRaceWork, orbit_flag) == 0x1c);
+static_assert(offsetof(CameraRaceWork, v_30) == 0x30);
+static_assert(offsetof(CameraRaceWork, f_50) == 0x50);
+static_assert(offsetof(CameraRaceWork, f_54) == 0x54);
+static_assert(offsetof(CameraRaceWork, f_58) == 0x58);
+static_assert(offsetof(CameraRaceWork, f_5c) == 0x5c);
+static_assert(offsetof(CameraRaceWork, f_70) == 0x70);
+static_assert(offsetof(CameraRaceWork, board_point) == 0x80);
+static_assert(offsetof(CameraRaceWork, up) == 0xa0);
+static_assert(offsetof(CameraRaceWork, orbit_axis) == 0xb0);
+static_assert(offsetof(CameraRaceWork, f_c0) == 0xc0);
+static_assert(offsetof(CameraRaceWork, f_c4) == 0xc4);
+static_assert(offsetof(CameraRaceWork, f_c8) == 0xc8);
+static_assert(offsetof(CameraRaceWork, lift) == 0xcc);
+static_assert(offsetof(CameraRaceWork, f_d8) == 0xd8);
+static_assert(offsetof(CameraRaceWork, f_dc) == 0xdc);
+static_assert(offsetof(CameraRaceWork, distance) == 0xe0);
+static_assert(offsetof(CameraRaceWork, f_e4) == 0xe4);
+static_assert(offsetof(CameraRaceWork, height) == 0xf0);
+static_assert(offsetof(CameraRaceWork, v_100) == 0x100);
+static_assert(offsetof(CameraRaceWork, f_110) == 0x110);
+static_assert(offsetof(CameraRaceWork, lean_spring) == 0x120);
+static_assert(offsetof(CameraRaceWork, f_134) == 0x134);
+static_assert(offsetof(CameraRaceWork, f_138) == 0x138);
+static_assert(offsetof(CameraRaceWork, f_13c) == 0x13c);
+static_assert(offsetof(CameraRaceWork, lean) == 0x140);
+static_assert(offsetof(CameraRaceWork, orbit_springs) == 0x150);
+static_assert(offsetof(CameraRaceWork, f_154) == 0x154);
+static_assert(offsetof(CameraRaceWork, f_158) == 0x158);
+static_assert(offsetof(CameraRaceWork, f_15c) == 0x15c);
+static_assert(offsetof(CameraRaceWork, f_160) == 0x160);
+static_assert(offsetof(CameraRaceWork, f_164) == 0x164);
+static_assert(offsetof(CameraRaceWork, f_168) == 0x168);
+static_assert(offsetof(CameraRaceWork, f_16c) == 0x16c);
+static_assert(offsetof(CameraRaceWork, f_170) == 0x170);
+static_assert(offsetof(CameraRaceWork, f_174) == 0x174);
+static_assert(offsetof(CameraRaceWork, f_178) == 0x178);
+static_assert(offsetof(CameraRaceWork, f_17c) == 0x17c);
+static_assert(offsetof(CameraRaceWork, lift_target) == 0x180);
+static_assert(offsetof(CameraRaceWork, distance_target) == 0x184);
+static_assert(offsetof(CameraRaceWork, height_target) == 0x188);
+static_assert(offsetof(CameraRaceWork, boost_lift) == 0x18c);
+static_assert(offsetof(CameraRaceWork, boost_distance) == 0x190);
+static_assert(offsetof(CameraRaceWork, boost_height) == 0x194);
+static_assert(offsetof(CameraRaceWork, v_1a0) == 0x1a0);
+static_assert(offsetof(CameraRaceWork, drift) == 0x1b0);
+static_assert(offsetof(CameraRaceWork, drift_speeds) == 0x1c0);
+static_assert(offsetof(CameraRaceWork, next_point) == 0x1d0);
+
+// The path camera's (type 3 of Novalis, Rilgar, Batalia, Kalebo III and Drek's fleet: slides and rails) work block.
+struct CameraPathWork {
+    Vec4 v_00;  // +0x0
+    float f_10;  // +0x10
+    float f_14;  // +0x14
+    uint32_t f_18;  // +0x18
+    int16_t f_1c;  // +0x1c
+    uint8_t pad_01e[0x2];
+    float f_20;  // +0x20
+    uint32_t f_24;  // +0x24
+    uint8_t pad_028[0x8];
+    Vec4 v_30;  // +0x30
+    uint8_t pad_040[0x10];
+    float f_50;  // +0x50
+    float f_54;  // +0x54
+    float f_58;  // +0x58
+    int16_t f_5c;  // +0x5c
+    uint8_t pad_05e[0x6];
+    float f_64;  // +0x64
+    uint8_t pad_068[0x18];
+    Vec4 v_80;  // +0x80
+    uint8_t pad_090[0x30];
+    uint32_t f_c0;  // +0xc0
+    uint8_t pad_0c4[0x4];
+    float f_c8;  // +0xc8
+    float f_cc;  // +0xcc
+    uint8_t pad_0d0[0x10];
+    float f_e0;  // +0xe0
+    float f_e4;  // +0xe4
+    uint8_t pad_0e8[0x8];
+    float f_f0;  // +0xf0
+    uint8_t pad_0f4[0xc];
+    Vec4 v_100;  // +0x100
+    uint8_t pad_110[0x10];
+    Vec4 v_120;  // +0x120
+    float f_130;  // +0x130
+    float f_134;  // +0x134
+    float f_138;  // +0x138
+    uint32_t f_13c;  // +0x13c
+    float f_140;  // +0x140
+    uint8_t pad_144[0xc];
+    uint32_t f_150;  // +0x150
+    float f_154;  // +0x154
+    uint32_t f_158;  // +0x158
+    uint32_t f_15c;  // +0x15c
+    uint32_t f_160;  // +0x160
+    uint8_t pad_164[0x11c];
+};
+static_assert(sizeof(CameraPathWork) == 0x280);
+static_assert(offsetof(CameraPathWork, v_00) == 0x0);
+static_assert(offsetof(CameraPathWork, f_10) == 0x10);
+static_assert(offsetof(CameraPathWork, f_14) == 0x14);
+static_assert(offsetof(CameraPathWork, f_18) == 0x18);
+static_assert(offsetof(CameraPathWork, f_1c) == 0x1c);
+static_assert(offsetof(CameraPathWork, f_20) == 0x20);
+static_assert(offsetof(CameraPathWork, f_24) == 0x24);
+static_assert(offsetof(CameraPathWork, v_30) == 0x30);
+static_assert(offsetof(CameraPathWork, f_50) == 0x50);
+static_assert(offsetof(CameraPathWork, f_54) == 0x54);
+static_assert(offsetof(CameraPathWork, f_58) == 0x58);
+static_assert(offsetof(CameraPathWork, f_5c) == 0x5c);
+static_assert(offsetof(CameraPathWork, f_64) == 0x64);
+static_assert(offsetof(CameraPathWork, v_80) == 0x80);
+static_assert(offsetof(CameraPathWork, f_c0) == 0xc0);
+static_assert(offsetof(CameraPathWork, f_c8) == 0xc8);
+static_assert(offsetof(CameraPathWork, f_cc) == 0xcc);
+static_assert(offsetof(CameraPathWork, f_e0) == 0xe0);
+static_assert(offsetof(CameraPathWork, f_e4) == 0xe4);
+static_assert(offsetof(CameraPathWork, f_f0) == 0xf0);
+static_assert(offsetof(CameraPathWork, v_100) == 0x100);
+static_assert(offsetof(CameraPathWork, v_120) == 0x120);
+static_assert(offsetof(CameraPathWork, f_130) == 0x130);
+static_assert(offsetof(CameraPathWork, f_134) == 0x134);
+static_assert(offsetof(CameraPathWork, f_138) == 0x138);
+static_assert(offsetof(CameraPathWork, f_13c) == 0x13c);
+static_assert(offsetof(CameraPathWork, f_140) == 0x140);
+static_assert(offsetof(CameraPathWork, f_150) == 0x150);
+static_assert(offsetof(CameraPathWork, f_154) == 0x154);
+static_assert(offsetof(CameraPathWork, f_158) == 0x158);
+static_assert(offsetof(CameraPathWork, f_15c) == 0x15c);
+static_assert(offsetof(CameraPathWork, f_160) == 0x160);
+
+// Camera type 19's (a scripted fly-through) work block: two springs, the path's leg, the paths' lengths, the phase and its timer, the field of view along the path.
+struct CameraFlyWork {
+    float spring_rate;  // +0x0 two springs +0 / +0x20 (rate, damping, a vector)
+    float spring_damping;  // +0x4 two springs +0 / +0x20 (rate, damping, a vector)
+    uint8_t pad_008[0x8];
+    Vec4 spring_vector;  // +0x10 two springs +0 / +0x20 (rate, damping, a vector)
+    float spring_2_rate;  // +0x20 two springs +0 / +0x20 (rate, damping, a vector)
+    float spring_2_damping;  // +0x24 two springs +0 / +0x20 (rate, damping, a vector)
+    uint8_t pad_028[0x8];
+    Vec4 spring_2_vector;  // +0x30 two springs +0 / +0x20 (rate, damping, a vector)
+    int32_t leg;  // +0x40 the path's leg +0x40
+    float leg_fraction;  // +0x44 and its fraction +0x44
+    float path_length;  // +0x48 the two paths' lengths +0x48 / +0x4c
+    float look_path_length;  // +0x4c the two paths' lengths +0x48 / +0x4c
+    float distance;  // +0x50 the distance flown +0x50
+    int16_t phase;  // +0x54 the phase +0x54 (0 fading in, 1 flying, 2 fading out, 3 done)
+    int16_t timer;  // +0x56 the timer +0x56
+    int16_t fov_points[8];  // +0x58 the field of view's eight path points +0x58 (halves, -1 none)
+    float fov_angles[8];  // +0x68 with their angles +0x68
+    float start_fov;  // +0x88 the starting field of view +0x88
+    uint8_t pad_08c[0x1f4];
+};
+static_assert(sizeof(CameraFlyWork) == 0x280);
+static_assert(offsetof(CameraFlyWork, spring_rate) == 0x0);
+static_assert(offsetof(CameraFlyWork, spring_damping) == 0x4);
+static_assert(offsetof(CameraFlyWork, spring_vector) == 0x10);
+static_assert(offsetof(CameraFlyWork, spring_2_rate) == 0x20);
+static_assert(offsetof(CameraFlyWork, spring_2_damping) == 0x24);
+static_assert(offsetof(CameraFlyWork, spring_2_vector) == 0x30);
+static_assert(offsetof(CameraFlyWork, leg) == 0x40);
+static_assert(offsetof(CameraFlyWork, leg_fraction) == 0x44);
+static_assert(offsetof(CameraFlyWork, path_length) == 0x48);
+static_assert(offsetof(CameraFlyWork, look_path_length) == 0x4c);
+static_assert(offsetof(CameraFlyWork, distance) == 0x50);
+static_assert(offsetof(CameraFlyWork, phase) == 0x54);
+static_assert(offsetof(CameraFlyWork, timer) == 0x56);
+static_assert(offsetof(CameraFlyWork, fov_points) == 0x58);
+static_assert(offsetof(CameraFlyWork, fov_angles) == 0x68);
+static_assert(offsetof(CameraFlyWork, start_fov) == 0x88);
+
+// Oltanis' camera type 20's (a scripted fly-along) work block: described as type 19's (the same offsets and roles); a layout of its own.
+struct CameraFlyAlongWork {
+    float spring_rate;  // +0x0 two springs +0 / +0x20 (rate, damping, a vector)
+    float spring_damping;  // +0x4 two springs +0 / +0x20 (rate, damping, a vector)
+    uint8_t pad_008[0x8];
+    Vec4 spring_vector;  // +0x10 two springs +0 / +0x20 (rate, damping, a vector)
+    float spring_2_rate;  // +0x20 two springs +0 / +0x20 (rate, damping, a vector)
+    float spring_2_damping;  // +0x24 two springs +0 / +0x20 (rate, damping, a vector)
+    uint8_t pad_028[0x8];
+    Vec4 spring_2_vector;  // +0x30 two springs +0 / +0x20 (rate, damping, a vector)
+    int32_t leg;  // +0x40 the path's leg +0x40
+    float leg_fraction;  // +0x44 and its fraction +0x44
+    float path_length;  // +0x48 the two paths' lengths +0x48 / +0x4c
+    float look_path_length;  // +0x4c the two paths' lengths +0x48 / +0x4c
+    float distance;  // +0x50 the distance flown +0x50
+    int16_t phase;  // +0x54 the phase +0x54 (0 fading in, 1 flying, 2 fading out, 3 done)
+    int16_t timer;  // +0x56 the timer +0x56
+    int16_t fov_points[8];  // +0x58 the field of view's eight path points +0x58 (halves, -1 none)
+    float fov_angles[8];  // +0x68 with their angles +0x68
+    float start_fov;  // +0x88 the starting field of view +0x88
+    uint8_t pad_08c[0x1f4];
+};
+static_assert(sizeof(CameraFlyAlongWork) == 0x280);
+static_assert(offsetof(CameraFlyAlongWork, spring_rate) == 0x0);
+static_assert(offsetof(CameraFlyAlongWork, spring_damping) == 0x4);
+static_assert(offsetof(CameraFlyAlongWork, spring_vector) == 0x10);
+static_assert(offsetof(CameraFlyAlongWork, spring_2_rate) == 0x20);
+static_assert(offsetof(CameraFlyAlongWork, spring_2_damping) == 0x24);
+static_assert(offsetof(CameraFlyAlongWork, spring_2_vector) == 0x30);
+static_assert(offsetof(CameraFlyAlongWork, leg) == 0x40);
+static_assert(offsetof(CameraFlyAlongWork, leg_fraction) == 0x44);
+static_assert(offsetof(CameraFlyAlongWork, path_length) == 0x48);
+static_assert(offsetof(CameraFlyAlongWork, look_path_length) == 0x4c);
+static_assert(offsetof(CameraFlyAlongWork, distance) == 0x50);
+static_assert(offsetof(CameraFlyAlongWork, phase) == 0x54);
+static_assert(offsetof(CameraFlyAlongWork, timer) == 0x56);
+static_assert(offsetof(CameraFlyAlongWork, fov_points) == 0x58);
+static_assert(offsetof(CameraFlyAlongWork, fov_angles) == 0x68);
+static_assert(offsetof(CameraFlyAlongWork, start_fov) == 0x88);
+
+// Oltanis' camera type 21's (the hero followed along a rail) work block: five springs, the frame counter, the keyframe record, the yaw targets and their ease.
+struct CameraRailWork {
+    uint8_t pad_000[0x60];
+    float spring_values[5];  // +0x60 the five springs' values +0x60 .. +0x70
+    float spring_velocities[5];  // +0x74 and their velocities +0x74 .. +0x84
+    uint32_t frames;  // +0x88 the frame counter +0x88
+    int32_t record;  // +0x8c the record +0x8c
+    float last_yaw_targets[2];  // +0x90 the last yaw targets +0x90 / +0x94
+    float ease;  // +0x98 and the ease +0x98
+    uint8_t pad_09c[0x1e4];
+};
+static_assert(sizeof(CameraRailWork) == 0x280);
+static_assert(offsetof(CameraRailWork, spring_values) == 0x60);
+static_assert(offsetof(CameraRailWork, spring_velocities) == 0x74);
+static_assert(offsetof(CameraRailWork, frames) == 0x88);
+static_assert(offsetof(CameraRailWork, record) == 0x8c);
+static_assert(offsetof(CameraRailWork, last_yaw_targets) == 0x90);
+static_assert(offsetof(CameraRailWork, ease) == 0x98);
+
+// Camera type 1's (a fixed camera that turns to the hero: Kerwan's and Eudora's) work block: the turn's spring and the look height.
+struct CameraFixedWork {
+    uint8_t pad_000[0x4];
+    float f_04;  // +0x4
+    float f_08;  // +0x8
+    float f_0c;  // +0xc
+    uint8_t pad_010[0x40];
+    uint32_t f_50;  // +0x50
+    uint8_t pad_054[0x8];
+    float look_height;  // +0x5c the look height from the data (+0x18); cam_type1_update: his position + the look height
+    uint8_t pad_060[0x20];
+    uint32_t f_80;  // +0x80
+    uint8_t pad_084[0x1fc];
+};
+static_assert(sizeof(CameraFixedWork) == 0x280);
+static_assert(offsetof(CameraFixedWork, f_04) == 0x4);
+static_assert(offsetof(CameraFixedWork, f_08) == 0x8);
+static_assert(offsetof(CameraFixedWork, f_0c) == 0xc);
+static_assert(offsetof(CameraFixedWork, f_50) == 0x50);
+static_assert(offsetof(CameraFixedWork, look_height) == 0x5c);
+static_assert(offsetof(CameraFixedWork, f_80) == 0x80);
+
+// Kerwan's camera type 14's work block.
+struct CameraType14Work {
+    Vec4 v_00;  // +0x0
+    Vec4 v_10;  // +0x10
+    float f_20;  // +0x20
+    float f_24;  // +0x24
+    float f_28;  // +0x28
+    uint8_t pad_02c[0x4];
+    uint32_t f_30;  // +0x30
+    uint8_t pad_034[0x7c];
+    Vec4 v_b0;  // +0xb0
+    uint32_t f_c0;  // +0xc0
+    float f_c4;  // +0xc4
+    uint8_t pad_0c8[0x8];
+    float f_d0;  // +0xd0
+    uint8_t pad_0d4[0x4];
+    float f_d8;  // +0xd8
+    uint8_t pad_0dc[0x4];
+    float f_e0;  // +0xe0
+    uint8_t pad_0e4[0xc];
+    Vec4 v_f0;  // +0xf0
+    Vec4 v_100;  // +0x100
+    uint32_t f_110;  // +0x110
+    uint32_t f_114;  // +0x114
+    uint32_t f_118;  // +0x118
+    uint32_t f_11c;  // +0x11c
+    uint32_t f_120;  // +0x120
+    float f_124;  // +0x124
+    uint8_t pad_128[0x158];
+};
+static_assert(sizeof(CameraType14Work) == 0x280);
+static_assert(offsetof(CameraType14Work, v_00) == 0x0);
+static_assert(offsetof(CameraType14Work, v_10) == 0x10);
+static_assert(offsetof(CameraType14Work, f_20) == 0x20);
+static_assert(offsetof(CameraType14Work, f_24) == 0x24);
+static_assert(offsetof(CameraType14Work, f_28) == 0x28);
+static_assert(offsetof(CameraType14Work, f_30) == 0x30);
+static_assert(offsetof(CameraType14Work, v_b0) == 0xb0);
+static_assert(offsetof(CameraType14Work, f_c0) == 0xc0);
+static_assert(offsetof(CameraType14Work, f_c4) == 0xc4);
+static_assert(offsetof(CameraType14Work, f_d0) == 0xd0);
+static_assert(offsetof(CameraType14Work, f_d8) == 0xd8);
+static_assert(offsetof(CameraType14Work, f_e0) == 0xe0);
+static_assert(offsetof(CameraType14Work, v_f0) == 0xf0);
+static_assert(offsetof(CameraType14Work, v_100) == 0x100);
+static_assert(offsetof(CameraType14Work, f_110) == 0x110);
+static_assert(offsetof(CameraType14Work, f_114) == 0x114);
+static_assert(offsetof(CameraType14Work, f_118) == 0x118);
+static_assert(offsetof(CameraType14Work, f_11c) == 0x11c);
+static_assert(offsetof(CameraType14Work, f_120) == 0x120);
+static_assert(offsetof(CameraType14Work, f_124) == 0x124);
+
 // The fixed words, 0x166c80 .. 0x16714f: the view matrices, the view (position, angles, shake), the active and previous camera, the work values after them.
 struct CameraGlobals {
     Mat4 view_matrices[5];  // +0x0 the view matrices 0x166c80, 0x166cc0, 0x166d80 (the drawing passes read them)
@@ -532,6 +1102,8 @@ public:
     [[gnu::always_inline]] Vec4& ref() const { return V(cam_detail::at<B>(off_)); }
     // the 16 bytes at EE `src` copied in (lq_sq)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const { lq_sq(cam_detail::at<B>(off_), src); }
+    // lanes `lane` and `lane + 1` written as one doubleword (sd: the original's 64-bit store of both)
+    [[gnu::always_inline]] void set_dword(uint32_t lane, uint64_t v) const { sd(cam_detail::at<B>(off_ + lane * 4), v); }
     // the vector's EE address, for a callee that takes one
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
 
@@ -547,6 +1119,8 @@ public:
     CamMat4(const CamMat4&) = delete;
     CamMat4(CamMat4&&) = delete;
     CamVec4<B> r0, r1, r2, r3;
+    // row i, i at run time (no bounds check, as the original's: past r3 it is the next matrix's row)
+    [[gnu::always_inline]] CamVec4<B> row(uint32_t i) const { return CamVec4<B>(off_ + i * 0x10); }
     // the matrix's host reference (M()), valid for the expression or call that uses it
     [[gnu::always_inline]] Mat4& ref() const { return M(cam_detail::at<B>(off_)); }
     // the matrix's EE address, for a callee that takes one
@@ -882,6 +1456,610 @@ private:
     uint32_t off_;
 };
 
+// The fields of CameraScriptedWork.
+template <uint32_t B>
+class CameraScriptedWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraScriptedWorkView(uint32_t off)
+        : position_speed(off + 0x0),
+          position_k(off + 0x10),
+          position_damping(off + 0x14),
+          position_max(off + 0x18),
+          position_on(off + 0x1c),
+          angles_speed(off + 0x30),
+          angles_k(off + 0x50),
+          angles_damping(off + 0x54),
+          angles_max(off + 0x58),
+          angles_on(off + 0x5c),
+          target_position(off + 0x80),
+          target_angles(off + 0x90),
+          f_c0(off + 0xc0),
+          timer(off + 0xe0),
+          timer_length(off + 0xe4),
+          f_e8(off + 0xe8),
+          f_ec(off + 0xec),
+          f_f0(off + 0xf0),
+          swing(off + 0xfc),
+          swing_centre(off + 0x110),
+          collide(off + 0x120),
+          f_124(off + 0x124),
+          f_128(off + 0x128),
+          off_(off) {}
+    CameraScriptedWorkView(const CameraScriptedWorkView&) = delete;
+    CameraScriptedWorkView(CameraScriptedWorkView&&) = delete;
+    CamVec4<B> position_speed;
+    CamScalar<float, B> position_k;
+    CamScalar<float, B> position_damping;
+    CamScalar<float, B> position_max;
+    CamScalar<int16_t, B> position_on;
+    CamVec4<B> angles_speed;
+    CamScalar<float, B> angles_k;
+    CamScalar<float, B> angles_damping;
+    CamScalar<float, B> angles_max;
+    CamScalar<int16_t, B> angles_on;
+    CamVec4<B> target_position;
+    CamVec4<B> target_angles;
+    CamScalar<uint32_t, B> f_c0;
+    CamScalar<int32_t, B> timer;
+    CamScalar<int32_t, B> timer_length;
+    CamScalar<float, B> f_e8;
+    CamScalar<float, B> f_ec;
+    CamScalar<float, B> f_f0;
+    CamArray<CamScalar<float, B>, 4> swing;
+    CamVec4<B> swing_centre;
+    CamScalar<int32_t, B> collide;
+    CamScalar<float, B> f_124;
+    CamScalar<float, B> f_128;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraOrbitWork.
+template <uint32_t B>
+class CameraOrbitWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraOrbitWorkView(uint32_t off)
+        : f_04(off + 0x4),
+          f_08(off + 0x8),
+          f_0c(off + 0xc),
+          f_10(off + 0x10),
+          targets(off + 0x14),
+          f_28(off + 0x28),
+          f_2c(off + 0x2c),
+          f_30(off + 0x30),
+          f_34(off + 0x34),
+          f_38(off + 0x38),
+          f_3c(off + 0x3c),
+          f_40(off + 0x40),
+          f_44(off + 0x44),
+          f_48(off + 0x48),
+          f_4c(off + 0x4c),
+          f_50(off + 0x50),
+          f_54(off + 0x54),
+          f_58(off + 0x58),
+          f_5c(off + 0x5c),
+          f_60(off + 0x60),
+          centre_target(off + 0x80),
+          f_90(off + 0x90),
+          f_94(off + 0x94),
+          f_98(off + 0x98),
+          centre_snap(off + 0x9c),
+          f_a0(off + 0xa0),
+          f_a4(off + 0xa4),
+          f_a8(off + 0xa8),
+          f_ac(off + 0xac),
+          centre(off + 0xb0),
+          hero_row(off + 0xc0),
+          f_f0(off + 0xf0),
+          off_(off) {}
+    CameraOrbitWorkView(const CameraOrbitWorkView&) = delete;
+    CameraOrbitWorkView(CameraOrbitWorkView&&) = delete;
+    CamScalar<float, B> f_04;
+    CamScalar<float, B> f_08;
+    CamScalar<float, B> f_0c;
+    CamScalar<float, B> f_10;
+    CamArray<CamScalar<float, B>, 4> targets;
+    CamScalar<float, B> f_28;
+    CamScalar<float, B> f_2c;
+    CamScalar<float, B> f_30;
+    CamScalar<float, B> f_34;
+    CamScalar<float, B> f_38;
+    CamScalar<float, B> f_3c;
+    CamScalar<float, B> f_40;
+    CamScalar<float, B> f_44;
+    CamScalar<float, B> f_48;
+    CamScalar<float, B> f_4c;
+    CamScalar<float, B> f_50;
+    CamScalar<float, B> f_54;
+    CamScalar<float, B> f_58;
+    CamScalar<float, B> f_5c;
+    CamScalar<float, B> f_60;
+    CamVec4<B> centre_target;
+    CamScalar<float, B> f_90;
+    CamScalar<float, B> f_94;
+    CamScalar<float, B> f_98;
+    CamScalar<int32_t, B> centre_snap;
+    CamScalar<float, B> f_a0;
+    CamScalar<float, B> f_a4;
+    CamScalar<float, B> f_a8;
+    CamScalar<float, B> f_ac;
+    CamVec4<B> centre;
+    CamVec4<B> hero_row;
+    CamScalar<uint32_t, B> f_f0;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraRideWork.
+template <uint32_t B>
+class CameraRideWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraRideWorkView(uint32_t off)
+        : v_00(off + 0x0),
+          f_10(off + 0x10),
+          f_14(off + 0x14),
+          f_18(off + 0x18),
+          f_1c(off + 0x1c),
+          f_1e(off + 0x1e),
+          ramp(off + 0x30),
+          f_34(off + 0x34),
+          f_38(off + 0x38),
+          f_3c(off + 0x3c),
+          v_70(off + 0x70),
+          f_80(off + 0x80),
+          f_84(off + 0x84),
+          f_88(off + 0x88),
+          aim_height(off + 0x8c),
+          f_98(off + 0x98),
+          f_9c(off + 0x9c),
+          f_a0(off + 0xa0),
+          f_a4(off + 0xa4),
+          f_b0(off + 0xb0),
+          f_b4(off + 0xb4),
+          yaw(off + 0xb8),
+          f_bc(off + 0xbc),
+          ridden_moby(off + 0xc0),
+          off_(off) {}
+    CameraRideWorkView(const CameraRideWorkView&) = delete;
+    CameraRideWorkView(CameraRideWorkView&&) = delete;
+    CamVec4<B> v_00;
+    CamScalar<float, B> f_10;
+    CamScalar<float, B> f_14;
+    CamScalar<uint32_t, B> f_18;
+    CamScalar<int16_t, B> f_1c;
+    CamScalar<int16_t, B> f_1e;
+    CamScalar<float, B> ramp;
+    CamScalar<float, B> f_34;
+    CamScalar<float, B> f_38;
+    CamScalar<uint32_t, B> f_3c;
+    CamVec4<B> v_70;
+    CamScalar<int32_t, B> f_80;
+    CamScalar<uint32_t, B> f_84;
+    CamScalar<float, B> f_88;
+    CamScalar<float, B> aim_height;
+    CamScalar<float, B> f_98;
+    CamScalar<float, B> f_9c;
+    CamScalar<float, B> f_a0;
+    CamScalar<float, B> f_a4;
+    CamScalar<float, B> f_b0;
+    CamScalar<float, B> f_b4;
+    CamScalar<float, B> yaw;
+    CamScalar<uint32_t, B> f_bc;
+    CamScalar<uint32_t, B> ridden_moby;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraRaceWork.
+template <uint32_t B>
+class CameraRaceWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraRaceWorkView(uint32_t off)
+        : spring_speeds(off + 0x0),
+          tuning_k(off + 0x10),
+          tuning_damp(off + 0x14),
+          f_18(off + 0x18),
+          orbit_flag(off + 0x1c),
+          v_30(off + 0x30),
+          f_50(off + 0x50),
+          f_54(off + 0x54),
+          f_58(off + 0x58),
+          f_5c(off + 0x5c),
+          f_70(off + 0x70),
+          board_point(off + 0x80),
+          up(off + 0xa0),
+          orbit_axis(off + 0xb0),
+          f_c0(off + 0xc0),
+          f_c4(off + 0xc4),
+          f_c8(off + 0xc8),
+          lift(off + 0xcc),
+          f_d8(off + 0xd8),
+          f_dc(off + 0xdc),
+          distance(off + 0xe0),
+          f_e4(off + 0xe4),
+          height(off + 0xf0),
+          v_100(off + 0x100),
+          f_110(off + 0x110),
+          lean_spring(off + 0x120),
+          f_134(off + 0x134),
+          f_138(off + 0x138),
+          f_13c(off + 0x13c),
+          lean(off + 0x140),
+          orbit_springs(off + 0x150),
+          f_154(off + 0x154),
+          f_158(off + 0x158),
+          f_15c(off + 0x15c),
+          f_160(off + 0x160),
+          f_164(off + 0x164),
+          f_168(off + 0x168),
+          f_16c(off + 0x16c),
+          f_170(off + 0x170),
+          f_174(off + 0x174),
+          f_178(off + 0x178),
+          f_17c(off + 0x17c),
+          lift_target(off + 0x180),
+          distance_target(off + 0x184),
+          height_target(off + 0x188),
+          boost_lift(off + 0x18c),
+          boost_distance(off + 0x190),
+          boost_height(off + 0x194),
+          v_1a0(off + 0x1a0),
+          drift(off + 0x1b0),
+          drift_speeds(off + 0x1c0),
+          next_point(off + 0x1d0),
+          off_(off) {}
+    CameraRaceWorkView(const CameraRaceWorkView&) = delete;
+    CameraRaceWorkView(CameraRaceWorkView&&) = delete;
+    CamVec4<B> spring_speeds;
+    CamScalar<float, B> tuning_k;
+    CamScalar<float, B> tuning_damp;
+    CamScalar<float, B> f_18;
+    CamScalar<int16_t, B> orbit_flag;
+    CamVec4<B> v_30;
+    CamScalar<float, B> f_50;
+    CamScalar<float, B> f_54;
+    CamScalar<uint32_t, B> f_58;
+    CamScalar<int16_t, B> f_5c;
+    CamScalar<float, B> f_70;
+    CamVec4<B> board_point;
+    CamVec4<B> up;
+    CamVec4<B> orbit_axis;
+    CamScalar<uint32_t, B> f_c0;
+    CamScalar<uint32_t, B> f_c4;
+    CamScalar<float, B> f_c8;
+    CamScalar<float, B> lift;
+    CamScalar<float, B> f_d8;
+    CamScalar<float, B> f_dc;
+    CamScalar<float, B> distance;
+    CamScalar<float, B> f_e4;
+    CamScalar<float, B> height;
+    CamVec4<B> v_100;
+    CamScalar<float, B> f_110;
+    CamVec4<B> lean_spring;
+    CamScalar<float, B> f_134;
+    CamScalar<float, B> f_138;
+    CamScalar<float, B> f_13c;
+    CamScalar<float, B> lean;
+    CamScalar<float, B> orbit_springs;
+    CamScalar<float, B> f_154;
+    CamScalar<float, B> f_158;
+    CamScalar<float, B> f_15c;
+    CamScalar<float, B> f_160;
+    CamScalar<float, B> f_164;
+    CamScalar<float, B> f_168;
+    CamScalar<float, B> f_16c;
+    CamScalar<float, B> f_170;
+    CamScalar<float, B> f_174;
+    CamScalar<float, B> f_178;
+    CamScalar<float, B> f_17c;
+    CamScalar<float, B> lift_target;
+    CamScalar<float, B> distance_target;
+    CamScalar<float, B> height_target;
+    CamScalar<float, B> boost_lift;
+    CamScalar<float, B> boost_distance;
+    CamScalar<float, B> boost_height;
+    CamVec4<B> v_1a0;
+    CamVec4<B> drift;
+    CamVec4<B> drift_speeds;
+    CamVec4<B> next_point;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraPathWork.
+template <uint32_t B>
+class CameraPathWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraPathWorkView(uint32_t off)
+        : v_00(off + 0x0),
+          f_10(off + 0x10),
+          f_14(off + 0x14),
+          f_18(off + 0x18),
+          f_1c(off + 0x1c),
+          f_20(off + 0x20),
+          f_24(off + 0x24),
+          v_30(off + 0x30),
+          f_50(off + 0x50),
+          f_54(off + 0x54),
+          f_58(off + 0x58),
+          f_5c(off + 0x5c),
+          f_64(off + 0x64),
+          v_80(off + 0x80),
+          f_c0(off + 0xc0),
+          f_c8(off + 0xc8),
+          f_cc(off + 0xcc),
+          f_e0(off + 0xe0),
+          f_e4(off + 0xe4),
+          f_f0(off + 0xf0),
+          v_100(off + 0x100),
+          v_120(off + 0x120),
+          f_130(off + 0x130),
+          f_134(off + 0x134),
+          f_138(off + 0x138),
+          f_13c(off + 0x13c),
+          f_140(off + 0x140),
+          f_150(off + 0x150),
+          f_154(off + 0x154),
+          f_158(off + 0x158),
+          f_15c(off + 0x15c),
+          f_160(off + 0x160),
+          off_(off) {}
+    CameraPathWorkView(const CameraPathWorkView&) = delete;
+    CameraPathWorkView(CameraPathWorkView&&) = delete;
+    CamVec4<B> v_00;
+    CamScalar<float, B> f_10;
+    CamScalar<float, B> f_14;
+    CamScalar<uint32_t, B> f_18;
+    CamScalar<int16_t, B> f_1c;
+    CamScalar<float, B> f_20;
+    CamScalar<uint32_t, B> f_24;
+    CamVec4<B> v_30;
+    CamScalar<float, B> f_50;
+    CamScalar<float, B> f_54;
+    CamScalar<float, B> f_58;
+    CamScalar<int16_t, B> f_5c;
+    CamScalar<float, B> f_64;
+    CamVec4<B> v_80;
+    CamScalar<uint32_t, B> f_c0;
+    CamScalar<float, B> f_c8;
+    CamScalar<float, B> f_cc;
+    CamScalar<float, B> f_e0;
+    CamScalar<float, B> f_e4;
+    CamScalar<float, B> f_f0;
+    CamVec4<B> v_100;
+    CamVec4<B> v_120;
+    CamScalar<float, B> f_130;
+    CamScalar<float, B> f_134;
+    CamScalar<float, B> f_138;
+    CamScalar<uint32_t, B> f_13c;
+    CamScalar<float, B> f_140;
+    CamScalar<uint32_t, B> f_150;
+    CamScalar<float, B> f_154;
+    CamScalar<uint32_t, B> f_158;
+    CamScalar<uint32_t, B> f_15c;
+    CamScalar<uint32_t, B> f_160;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraFlyWork.
+template <uint32_t B>
+class CameraFlyWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraFlyWorkView(uint32_t off)
+        : spring_rate(off + 0x0),
+          spring_damping(off + 0x4),
+          spring_vector(off + 0x10),
+          spring_2_rate(off + 0x20),
+          spring_2_damping(off + 0x24),
+          spring_2_vector(off + 0x30),
+          leg(off + 0x40),
+          leg_fraction(off + 0x44),
+          path_length(off + 0x48),
+          look_path_length(off + 0x4c),
+          distance(off + 0x50),
+          phase(off + 0x54),
+          timer(off + 0x56),
+          fov_points(off + 0x58),
+          fov_angles(off + 0x68),
+          start_fov(off + 0x88),
+          off_(off) {}
+    CameraFlyWorkView(const CameraFlyWorkView&) = delete;
+    CameraFlyWorkView(CameraFlyWorkView&&) = delete;
+    CamScalar<float, B> spring_rate;
+    CamScalar<float, B> spring_damping;
+    CamVec4<B> spring_vector;
+    CamScalar<float, B> spring_2_rate;
+    CamScalar<float, B> spring_2_damping;
+    CamVec4<B> spring_2_vector;
+    CamScalar<int32_t, B> leg;
+    CamScalar<float, B> leg_fraction;
+    CamScalar<float, B> path_length;
+    CamScalar<float, B> look_path_length;
+    CamScalar<float, B> distance;
+    CamScalar<int16_t, B> phase;
+    CamScalar<int16_t, B> timer;
+    CamArray<CamScalar<int16_t, B>, 2> fov_points;
+    CamArray<CamScalar<float, B>, 4> fov_angles;
+    CamScalar<float, B> start_fov;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraFlyAlongWork.
+template <uint32_t B>
+class CameraFlyAlongWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraFlyAlongWorkView(uint32_t off)
+        : spring_rate(off + 0x0),
+          spring_damping(off + 0x4),
+          spring_vector(off + 0x10),
+          spring_2_rate(off + 0x20),
+          spring_2_damping(off + 0x24),
+          spring_2_vector(off + 0x30),
+          leg(off + 0x40),
+          leg_fraction(off + 0x44),
+          path_length(off + 0x48),
+          look_path_length(off + 0x4c),
+          distance(off + 0x50),
+          phase(off + 0x54),
+          timer(off + 0x56),
+          fov_points(off + 0x58),
+          fov_angles(off + 0x68),
+          start_fov(off + 0x88),
+          off_(off) {}
+    CameraFlyAlongWorkView(const CameraFlyAlongWorkView&) = delete;
+    CameraFlyAlongWorkView(CameraFlyAlongWorkView&&) = delete;
+    CamScalar<float, B> spring_rate;
+    CamScalar<float, B> spring_damping;
+    CamVec4<B> spring_vector;
+    CamScalar<float, B> spring_2_rate;
+    CamScalar<float, B> spring_2_damping;
+    CamVec4<B> spring_2_vector;
+    CamScalar<int32_t, B> leg;
+    CamScalar<float, B> leg_fraction;
+    CamScalar<float, B> path_length;
+    CamScalar<float, B> look_path_length;
+    CamScalar<float, B> distance;
+    CamScalar<int16_t, B> phase;
+    CamScalar<int16_t, B> timer;
+    CamArray<CamScalar<int16_t, B>, 2> fov_points;
+    CamArray<CamScalar<float, B>, 4> fov_angles;
+    CamScalar<float, B> start_fov;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraRailWork.
+template <uint32_t B>
+class CameraRailWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraRailWorkView(uint32_t off)
+        : spring_values(off + 0x60),
+          spring_velocities(off + 0x74),
+          frames(off + 0x88),
+          record(off + 0x8c),
+          last_yaw_targets(off + 0x90),
+          ease(off + 0x98),
+          off_(off) {}
+    CameraRailWorkView(const CameraRailWorkView&) = delete;
+    CameraRailWorkView(CameraRailWorkView&&) = delete;
+    CamArray<CamScalar<float, B>, 4> spring_values;
+    CamArray<CamScalar<float, B>, 4> spring_velocities;
+    CamScalar<uint32_t, B> frames;
+    CamScalar<int32_t, B> record;
+    CamArray<CamScalar<float, B>, 4> last_yaw_targets;
+    CamScalar<float, B> ease;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraFixedWork.
+template <uint32_t B>
+class CameraFixedWorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraFixedWorkView(uint32_t off)
+        : f_04(off + 0x4),
+          f_08(off + 0x8),
+          f_0c(off + 0xc),
+          f_50(off + 0x50),
+          look_height(off + 0x5c),
+          f_80(off + 0x80),
+          off_(off) {}
+    CameraFixedWorkView(const CameraFixedWorkView&) = delete;
+    CameraFixedWorkView(CameraFixedWorkView&&) = delete;
+    CamScalar<float, B> f_04;
+    CamScalar<float, B> f_08;
+    CamScalar<float, B> f_0c;
+    CamScalar<uint32_t, B> f_50;
+    CamScalar<float, B> look_height;
+    CamScalar<uint32_t, B> f_80;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
+// The fields of CameraType14Work.
+template <uint32_t B>
+class CameraType14WorkView {
+public:
+    [[gnu::always_inline]] constexpr explicit CameraType14WorkView(uint32_t off)
+        : v_00(off + 0x0),
+          v_10(off + 0x10),
+          f_20(off + 0x20),
+          f_24(off + 0x24),
+          f_28(off + 0x28),
+          f_30(off + 0x30),
+          v_b0(off + 0xb0),
+          f_c0(off + 0xc0),
+          f_c4(off + 0xc4),
+          f_d0(off + 0xd0),
+          f_d8(off + 0xd8),
+          f_e0(off + 0xe0),
+          v_f0(off + 0xf0),
+          v_100(off + 0x100),
+          f_110(off + 0x110),
+          f_114(off + 0x114),
+          f_118(off + 0x118),
+          f_11c(off + 0x11c),
+          f_120(off + 0x120),
+          f_124(off + 0x124),
+          off_(off) {}
+    CameraType14WorkView(const CameraType14WorkView&) = delete;
+    CameraType14WorkView(CameraType14WorkView&&) = delete;
+    CamVec4<B> v_00;
+    CamVec4<B> v_10;
+    CamScalar<float, B> f_20;
+    CamScalar<float, B> f_24;
+    CamScalar<float, B> f_28;
+    CamScalar<uint32_t, B> f_30;
+    CamVec4<B> v_b0;
+    CamScalar<uint32_t, B> f_c0;
+    CamScalar<float, B> f_c4;
+    CamScalar<float, B> f_d0;
+    CamScalar<float, B> f_d8;
+    CamScalar<float, B> f_e0;
+    CamVec4<B> v_f0;
+    CamVec4<B> v_100;
+    CamScalar<uint32_t, B> f_110;
+    CamScalar<uint32_t, B> f_114;
+    CamScalar<uint32_t, B> f_118;
+    CamScalar<uint32_t, B> f_11c;
+    CamScalar<uint32_t, B> f_120;
+    CamScalar<float, B> f_124;
+    // the EE address of the block
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+
+private:
+    uint32_t off_;
+};
+
 // The fixed words by name, the cameras by index, the active and previous camera, the work block and its copy.
 struct CameraSystemView {
     static constexpr CamArray<CamMat4<0x166c80>, 64> view_matrices{0x0};
@@ -960,6 +2138,26 @@ struct CameraSystemView {
 [[gnu::always_inline]] inline CameraFollowWorkView<0> camera_follow_work_at(uint32_t ee) { return CameraFollowWorkView<0>(ee); }
 // the look camera's work block at EE address `ee` (a camera's +0x70)
 [[gnu::always_inline]] inline CameraLookWorkView<0> camera_look_work_at(uint32_t ee) { return CameraLookWorkView<0>(ee); }
+// CameraScriptedWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraScriptedWorkView<0> camera_scripted_work_at(uint32_t ee) { return CameraScriptedWorkView<0>(ee); }
+// CameraOrbitWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraOrbitWorkView<0> camera_orbit_work_at(uint32_t ee) { return CameraOrbitWorkView<0>(ee); }
+// CameraRideWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraRideWorkView<0> camera_ride_work_at(uint32_t ee) { return CameraRideWorkView<0>(ee); }
+// CameraRaceWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraRaceWorkView<0> camera_race_work_at(uint32_t ee) { return CameraRaceWorkView<0>(ee); }
+// CameraPathWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraPathWorkView<0> camera_path_work_at(uint32_t ee) { return CameraPathWorkView<0>(ee); }
+// CameraFlyWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraFlyWorkView<0> camera_fly_work_at(uint32_t ee) { return CameraFlyWorkView<0>(ee); }
+// CameraFlyAlongWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraFlyAlongWorkView<0> camera_fly_along_work_at(uint32_t ee) { return CameraFlyAlongWorkView<0>(ee); }
+// CameraRailWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraRailWorkView<0> camera_rail_work_at(uint32_t ee) { return CameraRailWorkView<0>(ee); }
+// CameraFixedWork at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraFixedWorkView<0> camera_fixed_work_at(uint32_t ee) { return CameraFixedWorkView<0>(ee); }
+// CameraType14Work at EE address `ee` (a camera's +0x70)
+[[gnu::always_inline]] inline CameraType14WorkView<0> camera_type14_work_at(uint32_t ee) { return CameraType14WorkView<0>(ee); }
 
 }  // namespace rac1
 

@@ -32,6 +32,7 @@
 #include <game/ovl/walker.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -48,7 +49,7 @@ const float kQuarterPi = u2f(0x3f490fdbu);
 uint32_t moby_at(int32_t i) { return lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(i) << 8); }
 
 // the camera's position (the level's view, Veldin's 0x166dc0)
-uint32_t camera_pos() { return OV(0x00166dc0); }
+uint32_t camera_pos() { return camera_view().position.ee_addr(); }
 
 // the heading from the moby to (x, y)
 float heading_to(uint32_t m, float x, float y) { return atan2_f(fpu_sub(x, lwc1(m + 0x10)), fpu_sub(y, lwc1(m + 0x14))); }

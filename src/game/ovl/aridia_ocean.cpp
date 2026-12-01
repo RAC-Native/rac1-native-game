@@ -356,9 +356,8 @@ void ari_ocean_cells_clip_l2(uint32_t rec) {
     vu0l::Vu u;
     u.load();
 
-    const uint32_t vbase = OV(0x00166c80);
     for (int i = 0; i < 8; ++i) {
-        load_vf(u, 16 + i, vbase + 0xc0u + static_cast<uint32_t>(i) * 0x10u);
+        load_vf(u, 16 + i, camera_view().view_matrices[3].row(static_cast<uint32_t>(i)).ee_addr());
     }
     load_vf(u, 31, camera_view().position.ee_addr());
     load_vf(u, 13, rec + 0x10u);

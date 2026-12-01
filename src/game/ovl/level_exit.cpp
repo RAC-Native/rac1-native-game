@@ -386,7 +386,7 @@ void loading_screen_setup() {
 // flag +0xc.
 // orig: 0x0028e540
 uint32_t flight_camera() {
-    const uint32_t SC = OV(0x0016c860), CAM = OV(0x00166dc0);
+    const uint32_t SC = OV(0x0016c860), CAM = camera_view().position.ee_addr();
     const uint32_t fr = lwu(SC + 0x54) + (lwu(SC + 0x38) << 5);
     const uint32_t s1 = fr + 0x10;
     const uint32_t flag = lbu(fr + 0xc);

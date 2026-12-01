@@ -169,7 +169,7 @@ void class1400_update(uint32_t m) {
     const uint32_t level = lwu(0x0015ed84);
     const uint32_t motes = level == 0xc || level == 0x200 ? 1u : 0u;  // (Hoven, and the level number 0x200)
     const uint32_t rec = record();
-    const uint32_t cam = OV(0x00166dc0);
+    const uint32_t cam = camera_view().position.ee_addr();
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0x150);
     const uint32_t at = sp, ahead = sp + 0x20, off = sp + 0x30, vel = sp + 0x40;

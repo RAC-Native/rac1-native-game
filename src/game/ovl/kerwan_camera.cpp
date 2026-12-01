@@ -46,7 +46,7 @@ constexpr uint32_t PAD_RX = 0x0013ca40u;
 constexpr uint32_t PAD_RY = 0x0013ca44u;
 
 uint32_t entry_of(uint32_t cam) {
-    return lvd::camera(lh(cam + 0x84u));
+    return lvd::camera(camera_at(cam).level_index);
 }
 
 // The level's own end-of-update callback of the look-height hook (cam0_level_callback's copy: the address the hook
@@ -118,22 +118,22 @@ namespace {
 
 // orig: L3:0x002eb7e0
 void type14_place_l3(uint32_t cam) {
-    const uint32_t w = lwu(cam + 0x70u);
+    const uint32_t w = camera_at(cam).work;
     Vec4 up_off{}, back_off{}, tmp{}, look_pt{}, dir{};
-    vec3_set_length(up_off, V(HERO_AXIS), -lwc1(w + 0xe0u));
-    vec3_set_length(back_off, V(w + 0xf0u), -lwc1(w + 0xd0u));
+    vec3_set_length(up_off, V(HERO_AXIS), -camera_type14_work_at(w).f_e0);
+    vec3_set_length(back_off, camera_type14_work_at(w).v_f0.ref(), -camera_type14_work_at(w).f_d0);
     vec3_add(tmp, V(HERO_POS), up_off);
-    vec3_add(V(cam + 0x30u), tmp, back_off);
-    vec3_set_length(look_pt, V(HERO_AXIS), -lwc1(w + 0xb0u + 0x14u));
+    vec3_add(camera_at(cam).position.ref(), tmp, back_off);
+    vec3_set_length(look_pt, V(HERO_AXIS), -camera_type14_work_at(w).f_c4);
     vec3_add(look_pt, V(HERO_POS), look_pt);
-    vec3_sub(dir, look_pt, V(cam + 0x30u));
-    vec3_set_length(V(w + 0x100u), dir, 1.0f);
-    vec3_set_length(V(cam), V(w + 0x100u), 1.0f);
-    vec3_set_length(V(cam + 0x40u), V(cam), 1.0f);
-    lq_sq(cam, cam + 0x40u);
-    vec3_cross_ba(V(cam + 0x10u), V(cam), V(HERO_AXIS));
-    vec3_set_length(V(cam + 0x10u), V(cam + 0x10u), -1.0f);
-    vec3_cross_ba(V(cam + 0x20u), V(cam + 0x10u), V(cam));
+    vec3_sub(dir, look_pt, camera_at(cam).position.ref());
+    vec3_set_length(camera_type14_work_at(w).v_100.ref(), dir, 1.0f);
+    vec3_set_length(camera_at(cam).rows[0].ref(), camera_type14_work_at(w).v_100.ref(), 1.0f);
+    vec3_set_length(camera_at(cam).v_40.ref(), camera_at(cam).rows[0].ref(), 1.0f);
+    camera_at(cam).rows[0].copy_from_ee(camera_at(cam).v_40.ee_addr());
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(HERO_AXIS));
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), -1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
 }
 
 }  // namespace
@@ -144,7 +144,7 @@ void type14_place_l3(uint32_t cam) {
 void cam0_set_218(uint32_t v) {
     const uint32_t c = camera_view().active;
     if (camera_at(c).type == 0) {
-        sw(camera_at(c).work + 0x218u, v);
+        camera_follow_work_at(camera_at(c).work).f_218 = v;
     }
 }
 
@@ -155,9 +155,9 @@ void cam0_set_20c(float a, float b, float g) {
     const uint32_t c = camera_view().active;
     if (camera_at(c).type != 0) return;
     const uint32_t p = camera_at(c).work + 0x1d0u;
-    if (lwc1(p + 0x3cu) != 0.0f) swc1(p + 0x3cu, a);
-    if (lwc1(p + 0x40u) != 0.0f) swc1(p + 0x40u, b);
-    if (lwc1(p + 0x44u) != 0.0f) swc1(p + 0x44u, g);
+    if (camera_follow_work_at(p - 0x1d0).f_20c != 0.0f) camera_follow_work_at(p - 0x1d0).f_20c = a;
+    if (camera_follow_work_at(p - 0x1d0).f_210 != 0.0f) camera_follow_work_at(p - 0x1d0).f_210 = b;
+    if (camera_follow_work_at(p - 0x1d0).f_214 != 0.0f) camera_follow_work_at(p - 0x1d0).f_214 = g;
 }
 
 // Camera type 18 (0x12): a modifier of the follow camera while the hero is in its zone near a moby of its data (+0x48; the
@@ -384,7 +384,7 @@ void cam_type18_update(uint32_t cam) {
             const Vec4 dir = {cos_vu(lwc1(data + 0x40u)), sin_vu(lwc1(data + 0x40u)), 0.0f, 0.0f};
             const uint32_t act = camera_view().active;
             if (camera_at(act).type == 0 && speed != 0.0f) {
-                swc1(camera_at(act).work + 0x1bcu, speed);
+                camera_follow_work_at(camera_at(act).work).turn_speed = speed;
                 cam0_turn_toward(act, dir, 0.0f);
             }
         } else {
@@ -462,7 +462,7 @@ void cam_callback_queue(uint32_t fn) {
 int32_t cam_type1_accept(uint32_t cam, uint32_t other) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
     if (camera_at(cam).trigger != 4u) return 0;
-    if (other != 0 && lh(other + 0x7eu) == 0 && !(lbu(other + 0x7cu) < camera_at(cam).priority)) {
+    if (other != 0 && camera_at(other).request == 0 && !(camera_at(other).priority < camera_at(cam).priority)) {
         return 0;
     }
     if (point_in_box(HERO_POS, lw(data + 0xcu)) == 0) return 0;
@@ -481,14 +481,14 @@ int32_t cam_type1_accept(uint32_t cam, uint32_t other) {
 // orig: L3:0x002e8940 (via L3:0x002e8628) L4:0x002ed920 (via L4:0x002ed608)
 void cam_type1_init(uint32_t cam) {
     const uint32_t w = camera_at(cam).work;
-    swc1(w + 0x10u + 0x4cu, 1.5f);
-    sw(w + 0x10u + 0x40u, 0);
-    sw(camera_at(cam).work + 0x80u, 0);
+    camera_fixed_work_at(w).look_height = 1.5f;
+    camera_fixed_work_at(w).f_50 = 0;
+    camera_fixed_work_at(camera_at(cam).work).f_80 = 0;
 
     const uint32_t w0 = camera_at(cam).work;
-    swc1(w0 + 0x4u, u2f(0x3ca3d70au));
-    swc1(w0 + 0x8u, u2f(0x3dcccccdu));
-    sw(w0 + 0xcu, 0);
+    camera_fixed_work_at(w0).f_04 = u2f(0x3ca3d70au);
+    camera_fixed_work_at(w0).f_08 = u2f(0x3dcccccdu);
+    camera_fixed_work_at(w0).f_0c.set_as<uint32_t>(0);
 
     const int32_t idx = camera_at(cam).level_index;
     const uint32_t e = lvd::camera(idx);
@@ -496,7 +496,7 @@ void cam_type1_init(uint32_t cam) {
     if (idx < 0) {
         debug_trap();
     } else {
-        swc1(w + 0x10u + 0x4cu, lwc1(data + 0x18u));
+        camera_fixed_work_at(w).look_height = lwc1(data + 0x18u);
     }
 
     lvd::camera_copy_row(camera_at(cam).position.ee_addr(), e);
@@ -515,14 +515,14 @@ void cam_type1_init(uint32_t cam) {
 void cam_type1_update(uint32_t cam) {
     const uint32_t w = camera_at(cam).work;
     Vec4 at = V(HERO_POS);
-    at.z = fpu_add(at.z, lwc1(w + 0x10u + 0x4cu));
+    at.z = fpu_add(at.z, camera_fixed_work_at(w).look_height);
 
     Vec4 dir{};
     vec3_sub(dir, at, camera_at(cam).position.ref());
     vec3_set_length(dir, dir, 1.0f);
 
     const float off = fpu_sub(u2f(0x3fc90fdbu), asin_f(vec3_dot(dir, camera_at(cam).rows[0].ref())));
-    const float turn = camera_angle_spring(0.0f, off, lwc1(w + 0x4u), lwc1(w + 0x8u), lwc1(w + 0xcu), w);
+    const float turn = camera_angle_spring(0.0f, off, camera_fixed_work_at(w).f_04, camera_fixed_work_at(w).f_08, camera_fixed_work_at(w).f_0c, w);
     slerp_vec_toward(camera_at(cam).rows[0].ref(), camera_at(cam).v_40.ref(), dir, 1, turn);
     vec3_set_length(camera_at(cam).v_40.ref(), camera_at(cam).rows[0].ref(), 1.0f);
     camera_at(cam).rows[0].copy_from_ee(camera_at(cam).v_40.ee_addr());
@@ -552,39 +552,39 @@ int32_t ker_cam_type14_accept_l3(uint32_t, uint32_t) {
 void ker_cam_type14_init_l3(uint32_t cam) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const uint32_t b = camera_at(cam).work + 0xb0u;
-    swc1(b + 0x14u, 1.5f);
-    sw(b + 0x10u, lwu(HERO_MOBY));
-    lq_sq(b, HERO_POS);
-    sw(b + 0xcu, 0);
+    camera_type14_work_at(b - 0xb0).f_c4 = 1.5f;
+    camera_type14_work_at(b - 0xb0).f_c0 = lwu(HERO_MOBY);
+    camera_type14_work_at(b - 0xb0).v_b0.copy_from_ee(HERO_POS);
+    camera_type14_work_at(b - 0xb0).v_b0.w.set_as<uint32_t>(0);
 
     const uint32_t w2 = camera_at(cam).work;
     const float dist = lwc1(data + 0x20u);
-    swc1(w2 + 0xd8u, dist);
-    swc1(w2 + 0xd0u, dist);
-    swc1(w2 + 0xe0u, lwc1(data + 0x24u));
+    camera_type14_work_at(w2).f_d8 = dist;
+    camera_type14_work_at(w2).f_d0 = dist;
+    camera_type14_work_at(w2).f_e0 = lwc1(data + 0x24u);
 
     const uint32_t w3 = camera_at(cam).work;
-    sw(w3 + 0x28u, 0);
-    swc1(w3 + 0x20u, u2f(0x3c23d70au));
-    swc1(w3 + 0x24u, u2f(0x3e4ccccdu));
-    vec_clear(V(w3 + 0x10u));
-    lq_sq(w3, HERO_POS);
+    camera_type14_work_at(w3).f_28.set_as<uint32_t>(0);
+    camera_type14_work_at(w3).f_20 = u2f(0x3c23d70au);
+    camera_type14_work_at(w3).f_24 = u2f(0x3e4ccccdu);
+    vec_clear(camera_type14_work_at(w3).v_10.ref());
+    camera_type14_work_at(w3).v_00.copy_from_ee(HERO_POS);
 
-    sw(camera_at(cam).work + 0x30u, static_cast<uint32_t>(frame_scale_i(0x78)));
+    camera_type14_work_at(camera_at(cam).work).f_30 = static_cast<uint32_t>(frame_scale_i(0x78));
 
     const uint32_t f = camera_at(cam).work + 0xf0u;
-    sw(f + 0x30u, 0);
-    sw(f + 0x28u, 0);
-    sw(f + 0x2cu, 0);
-    sw(f + 0x20u, 0);
-    swc1(f + 0x34u, lwc1(HERO_POS + 0x8u));
-    sw(f + 0x24u, 0);
+    camera_type14_work_at(f - 0xf0).f_120 = 0;
+    camera_type14_work_at(f - 0xf0).f_118 = 0;
+    camera_type14_work_at(f - 0xf0).f_11c = 0;
+    camera_type14_work_at(f - 0xf0).f_110 = 0;
+    camera_type14_work_at(f - 0xf0).f_124 = lwc1(HERO_POS + 0x8u);
+    camera_type14_work_at(f - 0xf0).f_114 = 0;
 
     const uint32_t e2 = entry_of(cam);
     const Vec4 ang = {lvd::camera_f32(e2 + 0x10u), lvd::camera_f32(e2 + 0x14u), lvd::camera_f32(e2 + 0x18u), 0.0f};
     Mat4 m{};
     euler_to_mat3_vu(m, ang);
-    V(f) = m.r[0];
+    camera_type14_work_at(f - 0xf0).v_f0.ref() = m.r[0];
 
     type14_place_l3(cam);
     camera_at(cam).request = 0;
@@ -598,19 +598,19 @@ void ker_cam_type14_update_l3(uint32_t cam) {
         const uint32_t d = w + 0xd0u;
         const uint32_t f = w + 0xf0u;
         if (!(lw(HERO_CAM_REQ) == 0x50 && lw(HERO_STATE) != 0x11)) {
-            swc1(f + 0x34u, lwc1(HERO_POS + 0x8u));
+            camera_type14_work_at(f - 0xf0).f_124 = lwc1(HERO_POS + 0x8u);
         }
 
         Vec4 up_off{}, back_off{};
-        vec3_set_length(up_off, V(HERO_AXIS), -lwc1(d + 0x10u));
-        vec3_set_length(back_off, V(f), -lwc1(d));
+        vec3_set_length(up_off, V(HERO_AXIS), -camera_type14_work_at(d - 0xd0).f_e0);
+        vec3_set_length(back_off, camera_type14_work_at(f - 0xf0).v_f0.ref(), -camera_type14_work_at(d - 0xd0).f_d0);
 
-        swc1(w + 0x0u, camera_spring(lwc1(w + 0x0u), lwc1(HERO_POS + 0x0u), lwc1(w + 0x20u), lwc1(w + 0x24u), lwc1(w + 0x28u), w + 0x10u));
-        swc1(w + 0x4u, camera_spring(lwc1(w + 0x4u), lwc1(HERO_POS + 0x4u), lwc1(w + 0x20u), lwc1(w + 0x24u), lwc1(w + 0x28u), w + 0x14u));
-        swc1(w + 0x8u, camera_spring(lwc1(w + 0x8u), lwc1(f + 0x34u),        lwc1(w + 0x20u), lwc1(w + 0x24u), lwc1(w + 0x28u), w + 0x18u));
+        camera_type14_work_at(w).v_00.x = camera_spring(camera_type14_work_at(w).v_00.x, lwc1(HERO_POS + 0x0u), camera_type14_work_at(w).f_20, camera_type14_work_at(w).f_24, camera_type14_work_at(w).f_28, camera_type14_work_at(w).v_10.ee_addr());
+        camera_type14_work_at(w).v_00.y = camera_spring(camera_type14_work_at(w).v_00.y, lwc1(HERO_POS + 0x4u), camera_type14_work_at(w).f_20, camera_type14_work_at(w).f_24, camera_type14_work_at(w).f_28, camera_type14_work_at(w).v_10.y.ee_addr());
+        camera_type14_work_at(w).v_00.z = camera_spring(camera_type14_work_at(w).v_00.z, camera_type14_work_at(f - 0xf0).f_124, camera_type14_work_at(w).f_20, camera_type14_work_at(w).f_24, camera_type14_work_at(w).f_28, camera_type14_work_at(w).v_10.z.ee_addr());
 
         Vec4 pos{};
-        vec3_add(pos, V(w), up_off);
+        vec3_add(pos, camera_type14_work_at(w).v_00.ref(), up_off);
         vec3_add(pos, pos, back_off);
         camera_at(cam).position.x = pos.x;
         camera_at(cam).position.z = pos.z;
@@ -619,11 +619,11 @@ void ker_cam_type14_update_l3(uint32_t cam) {
     {
         const uint32_t w = camera_at(cam).work;
         const uint32_t b = w + 0xb0u;
-        Vec4 target = V(w);
-        swc1(b + 0x8u, camera_spring(lwc1(b + 0x8u), lwc1(HERO_POS + 0x8u), lwc1(L3_ADDR(0x00161e70u)), lwc1(L3_ADDR(0x00161e74u)), 0.0f, w + 0xbcu));
+        Vec4 target = camera_type14_work_at(w).v_00.ref();
+        camera_type14_work_at(b - 0xb0).v_b0.z = camera_spring(camera_type14_work_at(b - 0xb0).v_b0.z, lwc1(HERO_POS + 0x8u), lwc1(L3_ADDR(0x00161e70u)), lwc1(L3_ADDR(0x00161e74u)), 0.0f, camera_type14_work_at(w).v_b0.w.ee_addr());
 
         Vec4 off{};
-        vec3_set_length(off, V(L3_ADDR(0x00166f40u)), lwc1(b + 0x14u));
+        vec3_set_length(off, V(L3_ADDR(0x00166f40u)), camera_type14_work_at(b - 0xb0).f_c4);
         vec3_add(target, off, target);
 
         Vec4 dir{};

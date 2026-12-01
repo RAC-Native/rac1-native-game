@@ -696,7 +696,7 @@ void camera_shake(uint32_t s, int32_t axis) {
     const float off = ((lwc1(s) * c) * f) * f;
     swc1(s + 4, off);
     Vec4 v;
-    vec3_set_length(v, V(axis == 0 ? OV(0x00166ff0u) : OV(0x00166fd0u)), off);
+    vec3_set_length(v, axis == 0 ? camera_view().rows.r2.ref() : camera_view().rows.r0.ref(), off);
     vec3_add(camera_view().position.ref(), camera_view().position.ref(), v);
 }
 

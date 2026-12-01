@@ -103,12 +103,12 @@ void cam_entry_mark_type19(int32_t i) {
 // orig: L2:0x002f8aa0 L6:0x00312b40 L17:0x002fe2c8
 void camera_angles_set(float a, float b, float c, float d, float e, float f) {
     const uint32_t blk = camera_view().active_camera().work;
-    swc1(blk + 0x58, f);
-    swc1(blk + 0x50, e);
-    swc1(blk + 0x54, d);
-    swc1(blk + 0x18, c);
-    swc1(blk + 0x10, b);
-    swc1(blk + 0x14, a);
+    camera_scripted_work_at(blk).angles_max = f;
+    camera_scripted_work_at(blk).angles_k = e;
+    camera_scripted_work_at(blk).angles_damping = d;
+    camera_scripted_work_at(blk).position_max = c;
+    camera_scripted_work_at(blk).position_k = b;
+    camera_scripted_work_at(blk).position_damping = a;
 }
 
 // orig: L4:0x00241910 L15:0x0023e4c8 L17:0x00249618

@@ -19,6 +19,7 @@
 #include <game/ovl/variants_l8.h>
 #include <game/sound/sound_slots.h>
 #include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -27,7 +28,7 @@ constexpr uint32_t STREAMS = 0x001516d0; // the music streams: the next track +0
 constexpr uint32_t HERO_POS = 0x0013f3d0;
 
 // the camera (its position +0, its "ambience on" word +0x254)
-uint32_t camera() { return OV(0x00166dc0); }
+uint32_t camera() { return camera_view().position.ee_addr(); }
 
 // `p` - the emitter's position, in the emitter's frame (its inverse matrix +0x50); w cleared first as the original does
 Vec4 to_local(uint32_t em, const Vec4& p) {

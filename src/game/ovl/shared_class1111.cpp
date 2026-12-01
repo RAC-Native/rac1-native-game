@@ -25,6 +25,7 @@
 #include <game/ovl/variants.h>
 #include <game/ovl/variants_l11.h>
 #include <game/ovl/variants_l16.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -59,7 +60,7 @@ constexpr int32_t BAND_POINTS = 12;
 constexpr int32_t ROW_POINTS = 64;
 constexpr uint32_t HERO_STATE = 0x001413d4u;
 
-uint32_t camera() { return OV(0x00166dc0); }
+uint32_t camera() { return camera_view().position.ee_addr(); }
 uint32_t view_fog() { return OV(0x0016ca40) + 0x228; }  // (+0 / +4: the fog's two values)
 
 // a texture offset kept inside -1 .. 1 (one wrap each way)

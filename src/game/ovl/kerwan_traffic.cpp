@@ -27,6 +27,7 @@
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -38,7 +39,7 @@ const float kDegree = u2f(0x3c8efa35u);
 const float kTwoPi = u2f(0x40c90fdbu);
 
 // the camera's position (the level's view, Veldin's 0x166dc0)
-uint32_t camera_pos() { return OV(0x00166dc0); }
+uint32_t camera_pos() { return camera_view().position.ee_addr(); }
 
 // The moby's sound in the slot word `slot_word` stopped when that slot still plays it, and the word set to -1.
 void sound_release(uint32_t m, uint32_t slot_word) {

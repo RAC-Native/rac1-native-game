@@ -33,18 +33,18 @@ int32_t& ref32(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }
 // Euler angles at cam+0x40 (built on the stack, rows 0..2 copied)
 void rows_from_angles(uint32_t cam) {
     Mat4 m;
-    euler_to_mat4_vu(m, V(cam + 0x40));
-    mat3_copy(M(cam), m);
+    euler_to_mat4_vu(m, camera_at(cam).v_40.ref());
+    mat3_copy(camera_at(cam).matrix.ref(), m);
 }
 // orig: (helper) repeated in 0x002eb278, 0x002eb480 — the angles +0x40 from the orbit angles
 // +0x50: pitch + pitch offset, pi + yaw + roll offset (the last write wins over the first)
 void orbit_angles(uint32_t cam) {
-    swc1(cam + 0x44, angle_add(lwc1(cam + 0x54), lwc1(cam + 0x5c)));
-    const float f = angle_add(u2f(0x40490fdbu), lwc1(cam + 0x50));
-    swc1(cam + 0x48, f);
-    const float g = angle_add(f, lwc1(cam + 0x60));
-    sw(cam + 0x4c, 0);
-    swc1(cam + 0x48, g);
+    camera_at(cam).v_40.y = angle_add(camera_at(cam).f_54, camera_at(cam).f_5c);
+    const float f = angle_add(u2f(0x40490fdbu), camera_at(cam).f_50);
+    camera_at(cam).v_40.z = f;
+    const float g = angle_add(f, camera_at(cam).f_60);
+    camera_at(cam).v_40.w.set_as<uint32_t>(0);
+    camera_at(cam).v_40.z = g;
 }
 }  // namespace
 
@@ -163,19 +163,19 @@ void angles_cos_ease(uint32_t out, uint32_t a, uint32_t b, float t) {
 // (+0x50.., on +0x5c), their speeds cleared; the rows from the angles.
 // orig: 0x002ead60
 void cam5_init(uint32_t cam) {
-    sw(camera_at(cam).work + 0xc0, 4);
+    camera_scripted_work_at(camera_at(cam).work).f_c0 = 4;
     const uint32_t a = camera_at(cam).work + 0x30;
-    swc1(a + 0x20, u2f(0x3d4ccccdu));
-    swc1(a + 0x24, u2f(0x3e99999au));
-    swc1(a + 0x28, 1.0f);
-    sh(a + 0x2c, 1);
-    vec_clear(V(a));
+    camera_scripted_work_at(a - 0x30).angles_k = u2f(0x3d4ccccdu);
+    camera_scripted_work_at(a - 0x30).angles_damping = u2f(0x3e99999au);
+    camera_scripted_work_at(a - 0x30).angles_max = 1.0f;
+    camera_scripted_work_at(a - 0x30).angles_on = 1;
+    vec_clear(camera_scripted_work_at(a - 0x30).angles_speed.ref());
     const uint32_t w = camera_at(cam).work;
-    swc1(w + 0x14, u2f(0x3e99999au));
-    swc1(w + 0x18, 1.0f);
-    sh(w + 0x1c, 1);
-    swc1(w + 0x10, u2f(0x3e99999au));
-    vec_clear(V(w));
+    camera_scripted_work_at(w).position_damping = u2f(0x3e99999au);
+    camera_scripted_work_at(w).position_max = 1.0f;
+    camera_scripted_work_at(w).position_on = 1;
+    camera_scripted_work_at(w).position_k = u2f(0x3e99999au);
+    vec_clear(camera_scripted_work_at(w).position_speed.ref());
     rows_from_angles(cam);
     camera_at(cam).request = 0;
 }
@@ -186,60 +186,60 @@ void cam5_step(uint32_t cam) {
     const uint32_t tgt = w + 0x80, t = w + 0xe0;
     const uint32_t mode = camera_at(cam).f_88;
     auto snap = [&] {
-        camera_at(cam).position.copy_from_ee(tgt);
-        camera_at(cam).v_40.copy_from_ee(w + 0x90);
+        camera_at(cam).position.copy_from_ee(camera_scripted_work_at(tgt - 0x80).target_position.ee_addr());
+        camera_at(cam).v_40.copy_from_ee(camera_scripted_work_at(w).target_angles.ee_addr());
     };
     if (mode == 1) {
         snap();
     } else if (mode == 2) {
-        timer_tick_i32(ref32(t));
-        const float n = int_to_float(lw(t + 4));
-        const float f = fpu_div(static_cast<float>(lw(t + 4) - lw(w + 0xe0)), n);
-        vec3_cos_ease(camera_at(cam).position.ee_addr(), camera_at(cam).position.ee_addr(), tgt, f);
-        angles_cos_ease(camera_at(cam).v_40.ee_addr(), camera_at(cam).v_40.ee_addr(), w + 0x90, f);
+        timer_tick_i32(ref32(camera_scripted_work_at(t - 0xe0).timer.ee_addr()));
+        const float n = int_to_float(camera_scripted_work_at(t - 0xe0).timer_length);
+        const float f = fpu_div(static_cast<float>(camera_scripted_work_at(t - 0xe0).timer_length - camera_scripted_work_at(w).timer), n);
+        vec3_cos_ease(camera_at(cam).position.ee_addr(), camera_at(cam).position.ee_addr(), camera_scripted_work_at(tgt - 0x80).target_position.ee_addr(), f);
+        angles_cos_ease(camera_at(cam).v_40.ee_addr(), camera_at(cam).v_40.ee_addr(), camera_scripted_work_at(w).target_angles.ee_addr(), f);
     } else if (mode == 3) {
-        if (timer_tick_i32(ref32(t)) != 0) {
+        if (timer_tick_i32(ref32(camera_scripted_work_at(t - 0xe0).timer.ee_addr())) != 0) {
             snap();
         } else {
-            const float n = int_to_float(lw(t + 4));
-            const float f = fpu_div(static_cast<float>(lw(t + 4) - lw(w + 0xe0)), n);
-            sub_001ed630(t + 8, tgt, HERO_POS);
-            const float dyaw = angle_sub(lwc1(t + 8), lwc1(t + 0x1c));
-            const float vyaw = angle_sub(lwc1(tgt + 0x18), camera_view().angles.z);
+            const float n = int_to_float(camera_scripted_work_at(t - 0xe0).timer_length);
+            const float f = fpu_div(static_cast<float>(camera_scripted_work_at(t - 0xe0).timer_length - camera_scripted_work_at(w).timer), n);
+            sub_001ed630(camera_scripted_work_at(t - 0xe0).f_e8.ee_addr(), camera_scripted_work_at(tgt - 0x80).target_position.ee_addr(), HERO_POS);
+            const float dyaw = angle_sub(camera_scripted_work_at(t - 0xe0).f_e8, camera_scripted_work_at(t - 0xe0).swing[0]);
+            const float vyaw = angle_sub(camera_scripted_work_at(tgt - 0x80).target_angles.z, camera_view().angles.z);
             const float c = u2f(0x3eb2b8c2u);
             bool cross = false;  // the swing the other way round (both turns over 20 degrees, opposite)
             if (c < dyaw && vyaw < -c) cross = true;
             else if (dyaw < -c && c < vyaw) cross = true;
             if (cross) {
-                float d = lwc1(t + 8) - lwc1(t + 0x1c);
+                float d = camera_scripted_work_at(t - 0xe0).f_e8 - camera_scripted_work_at(t - 0xe0).swing[0];
                 if (d < 0.0f) {
                     if (0.0f < vyaw) d = -d;
                 } else if (0.0f < d) {
                     if (vyaw < 0.0f) d = -d;
                 }
-                swc1(t + 0x1c, lwc1(t + 0x1c) + cos_ease(0.0f, d, f));
+                camera_scripted_work_at(t - 0xe0).swing[0] = camera_scripted_work_at(t - 0xe0).swing[0] + cos_ease(0.0f, d, f);
             } else {
-                swc1(t + 0x1c, angle_cos_ease(lwc1(t + 0x1c), lwc1(t + 8), f));
+                camera_scripted_work_at(t - 0xe0).swing[0] = angle_cos_ease(camera_scripted_work_at(t - 0xe0).swing[0], camera_scripted_work_at(t - 0xe0).f_e8, f);
             }
-            const float e = cubic_interp(lwc1(t + 0x44), 0.0f, 1.0f, lwc1(t + 0x48), f);
-            const float d0 = lwc1(t + 0x24);
-            swc1(t + 0x24, d0 + (lwc1(t + 0x10) - d0) * e);
-            swc1(t + 0x20, angle_cos_ease(lwc1(t + 0x20), lwc1(t + 0xc), f));
-            vec3_cos_ease(t + 0x30, t + 0x30, HERO_POS, f);
-            camera_polar_point(camera_at(cam).position.ee_addr(), t + 0x1c, t + 0x30);
-            angles_cos_ease(camera_at(cam).v_40.ee_addr(), camera_at(cam).v_40.ee_addr(), w + 0x90, f);
+            const float e = cubic_interp(camera_scripted_work_at(t - 0xe0).f_124, 0.0f, 1.0f, camera_scripted_work_at(t - 0xe0).f_128, f);
+            const float d0 = camera_scripted_work_at(t - 0xe0).swing[2];
+            camera_scripted_work_at(t - 0xe0).swing[2] = d0 + (camera_scripted_work_at(t - 0xe0).f_f0 - d0) * e;
+            camera_scripted_work_at(t - 0xe0).swing[1] = angle_cos_ease(camera_scripted_work_at(t - 0xe0).swing[1], camera_scripted_work_at(t - 0xe0).f_ec, f);
+            vec3_cos_ease(camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr(), camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr(), HERO_POS, f);
+            camera_polar_point(camera_at(cam).position.ee_addr(), camera_scripted_work_at(t - 0xe0).swing[0].ee_addr(), camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr());
+            angles_cos_ease(camera_at(cam).v_40.ee_addr(), camera_at(cam).v_40.ee_addr(), camera_scripted_work_at(w).target_angles.ee_addr(), f);
         }
     } else {
-        if (lh(w + 0x1c) == 1) {
-            camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, lwc1(w + 0x80), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w);
-            camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, lwc1(tgt + 4), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w + 4);
-            camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, lwc1(tgt + 8), lwc1(w + 0x10), lwc1(w + 0x14), lwc1(w + 0x18), w + 8);
+        if (camera_scripted_work_at(w).position_on == 1) {
+            camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, camera_scripted_work_at(w).target_position.x, camera_scripted_work_at(w).position_k, camera_scripted_work_at(w).position_damping, camera_scripted_work_at(w).position_max, w);
+            camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, camera_scripted_work_at(tgt - 0x80).target_position.y, camera_scripted_work_at(w).position_k, camera_scripted_work_at(w).position_damping, camera_scripted_work_at(w).position_max, camera_scripted_work_at(w).position_speed.y.ee_addr());
+            camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, camera_scripted_work_at(tgt - 0x80).target_position.z, camera_scripted_work_at(w).position_k, camera_scripted_work_at(w).position_damping, camera_scripted_work_at(w).position_max, camera_scripted_work_at(w).position_speed.z.ee_addr());
         }
         const uint32_t a = w + 0x30;
-        if (lh(a + 0x2c) == 1) {
-            camera_at(cam).v_40.x = camera_angle_spring(camera_at(cam).v_40.x, lwc1(tgt + 0x10), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), a);
-            camera_at(cam).v_40.y = camera_angle_spring(camera_at(cam).v_40.y, lwc1(tgt + 0x14), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), w + 0x34);
-            camera_at(cam).v_40.z = camera_angle_spring(camera_at(cam).v_40.z, lwc1(tgt + 0x18), lwc1(a + 0x20), lwc1(a + 0x24), lwc1(a + 0x28), w + 0x38);
+        if (camera_scripted_work_at(a - 0x30).angles_on == 1) {
+            camera_at(cam).v_40.x = camera_angle_spring(camera_at(cam).v_40.x, camera_scripted_work_at(tgt - 0x80).target_angles.x, camera_scripted_work_at(a - 0x30).angles_k, camera_scripted_work_at(a - 0x30).angles_damping, camera_scripted_work_at(a - 0x30).angles_max, camera_scripted_work_at(a - 0x30).angles_speed.ee_addr());
+            camera_at(cam).v_40.y = camera_angle_spring(camera_at(cam).v_40.y, camera_scripted_work_at(tgt - 0x80).target_angles.y, camera_scripted_work_at(a - 0x30).angles_k, camera_scripted_work_at(a - 0x30).angles_damping, camera_scripted_work_at(a - 0x30).angles_max, camera_scripted_work_at(w).angles_speed.y.ee_addr());
+            camera_at(cam).v_40.z = camera_angle_spring(camera_at(cam).v_40.z, camera_scripted_work_at(tgt - 0x80).target_angles.z, camera_scripted_work_at(a - 0x30).angles_k, camera_scripted_work_at(a - 0x30).angles_damping, camera_scripted_work_at(a - 0x30).angles_max, camera_scripted_work_at(w).angles_speed.z.ee_addr());
         }
     }
     rows_from_angles(cam);
@@ -250,7 +250,7 @@ void cam5_step(uint32_t cam) {
 void cam5_update(uint32_t cam) {
     const uint32_t t = camera_at(cam).work + 0xe0;
     cam5_step(cam);
-    if (lw(t + 0x40) != 0) {
+    if (camera_scripted_work_at(t - 0xe0).collide != 0) {
         camera_at(cam).f_89 = 0;
         camera_collide_sweep(camera_at(cam).position.ee_addr(), 0.5f);
     }
@@ -263,8 +263,8 @@ void cam5_update(uint32_t cam) {
 // orig: 0x002eb278
 void cam6_place(uint32_t cam) {
     const uint32_t c = camera_at(cam).work + 0xb0;
-    camera_polar_point(camera_at(cam).position.ee_addr(), camera_at(cam).f_50.ee_addr(), c);
-    const float yaw = angle_add(camera_at(cam).f_50, lwc1(c + 0x18));
+    camera_polar_point(camera_at(cam).position.ee_addr(), camera_at(cam).f_50.ee_addr(), camera_orbit_work_at(c - 0xb0).centre.ee_addr());
+    const float yaw = angle_add(camera_at(cam).f_50, camera_orbit_work_at(c - 0xb0).hero_row.z);
     camera_at(cam).v_40.x.set_as<uint32_t>(0);
     camera_at(cam).f_50 = yaw;
     orbit_angles(cam);
@@ -275,26 +275,26 @@ void cam6_place(uint32_t cam) {
 // orig: 0x002eb3b0
 void cam6_reset(uint32_t cam) {
     const float k4 = u2f(0x3d23d70au), k7 = u2f(0x3d8f5c29u), k3 = u2f(0x3e99999au), k99 = u2f(0x3f7d70a4u);
-    sw(camera_at(cam).work + 0xf0, 0);
+    camera_orbit_work_at(camera_at(cam).work).f_f0 = 0;
     const uint32_t w = camera_at(cam).work;
-    sw(w + 0x9c, 0);
-    sw(w + 0xa8, 0);
-    sw(w + 0xac, 0);
-    swc1(w + 0xa4, k3);
-    swc1(w + 0x48, k99);
-    swc1(w + 0x4c, k4);
-    swc1(w + 0x34, 1.0f);
-    swc1(w + 0x38, k7);
-    swc1(w + 0xa0, k3);
-    swc1(w + 0x3c, k4);
-    swc1(w + 0x40, k4);
-    swc1(w + 0x44, k4);
-    swc1(w + 0x28, k7);
-    swc1(w + 0x2c, 1.0f);
-    swc1(w + 0x30, k7);
-    cam_springs_clear(w + 0x50);
+    camera_orbit_work_at(w).centre_snap = 0;
+    camera_orbit_work_at(w).f_a8.set_as<uint32_t>(0);
+    camera_orbit_work_at(w).f_ac.set_as<uint32_t>(0);
+    camera_orbit_work_at(w).f_a4 = k3;
+    camera_orbit_work_at(w).f_48 = k99;
+    camera_orbit_work_at(w).f_4c = k4;
+    camera_orbit_work_at(w).f_34 = 1.0f;
+    camera_orbit_work_at(w).f_38 = k7;
+    camera_orbit_work_at(w).f_a0 = k3;
+    camera_orbit_work_at(w).f_3c = k4;
+    camera_orbit_work_at(w).f_40 = k4;
+    camera_orbit_work_at(w).f_44 = k4;
+    camera_orbit_work_at(w).f_28 = k7;
+    camera_orbit_work_at(w).f_2c = 1.0f;
+    camera_orbit_work_at(w).f_30 = k7;
+    cam_springs_clear(camera_orbit_work_at(w).f_50.ee_addr());
     cam_springs_clear(w);
-    vec3_clear_xyz(w + 0x90);
+    vec3_clear_xyz(camera_orbit_work_at(w).f_90.ee_addr());
     cam6_place(cam);
     camera_at(cam).request = 0;
 }
@@ -305,21 +305,21 @@ void cam6_reset(uint32_t cam) {
 void cam6_step(uint32_t cam) {
     const uint32_t w = camera_at(cam).work;
     const uint32_t c = w + 0xb0;
-    const float yaw = angle_add(lwc1(c + 0x18), lwc1(w + 0x14));
-    camera_at(cam).f_50 = camera_angle_spring(camera_at(cam).f_50, yaw, lwc1(w + 0x28), lwc1(w + 0x3c), lwc1(w + 0x50), w);
-    camera_at(cam).f_54 = camera_angle_spring(camera_at(cam).f_54, lwc1(w + 0x18), lwc1(w + 0x2c), lwc1(w + 0x40), lwc1(w + 0x54), w + 4);
-    camera_at(cam).f_58 = camera_spring(camera_at(cam).f_58, lwc1(w + 0x1c), lwc1(w + 0x30), lwc1(w + 0x44), lwc1(w + 0x58), w + 8);
-    camera_at(cam).f_5c = camera_angle_spring(camera_at(cam).f_5c, lwc1(w + 0x20), lwc1(w + 0x34), lwc1(w + 0x48), lwc1(w + 0x5c), w + 0xc);
-    camera_at(cam).f_60 = camera_angle_spring(camera_at(cam).f_60, lwc1(w + 0x24), lwc1(w + 0x38), lwc1(w + 0x4c), lwc1(w + 0x60), w + 0x10);
-    if (lw(w + 0x9c) == 0) {
-        swc1(w + 0xb0, camera_spring(lwc1(w + 0xb0), lwc1(w + 0x80), lwc1(w + 0xa0), lwc1(w + 0xa4), lwc1(w + 0xa8), w + 0x90));
-        swc1(c + 4, camera_spring(lwc1(c + 4), lwc1(w + 0x84), lwc1(w + 0xa0), lwc1(w + 0xa4), lwc1(w + 0xa8), w + 0x94));
-        swc1(c + 8, camera_spring(lwc1(c + 8), lwc1(w + 0x88), lwc1(w + 0xa0), lwc1(w + 0xa4), lwc1(w + 0xa8), w + 0x98));
+    const float yaw = angle_add(camera_orbit_work_at(c - 0xb0).hero_row.z, camera_orbit_work_at(w).targets[0]);
+    camera_at(cam).f_50 = camera_angle_spring(camera_at(cam).f_50, yaw, camera_orbit_work_at(w).f_28, camera_orbit_work_at(w).f_3c, camera_orbit_work_at(w).f_50, w);
+    camera_at(cam).f_54 = camera_angle_spring(camera_at(cam).f_54, camera_orbit_work_at(w).targets[1], camera_orbit_work_at(w).f_2c, camera_orbit_work_at(w).f_40, camera_orbit_work_at(w).f_54, camera_orbit_work_at(w).f_04.ee_addr());
+    camera_at(cam).f_58 = camera_spring(camera_at(cam).f_58, camera_orbit_work_at(w).targets[2], camera_orbit_work_at(w).f_30, camera_orbit_work_at(w).f_44, camera_orbit_work_at(w).f_58, camera_orbit_work_at(w).f_08.ee_addr());
+    camera_at(cam).f_5c = camera_angle_spring(camera_at(cam).f_5c, camera_orbit_work_at(w).targets[3], camera_orbit_work_at(w).f_34, camera_orbit_work_at(w).f_48, camera_orbit_work_at(w).f_5c, camera_orbit_work_at(w).f_0c.ee_addr());
+    camera_at(cam).f_60 = camera_angle_spring(camera_at(cam).f_60, camera_orbit_work_at(w).targets[4], camera_orbit_work_at(w).f_38, camera_orbit_work_at(w).f_4c, camera_orbit_work_at(w).f_60, camera_orbit_work_at(w).f_10.ee_addr());
+    if (camera_orbit_work_at(w).centre_snap == 0) {
+        camera_orbit_work_at(w).centre.x = camera_spring(camera_orbit_work_at(w).centre.x, camera_orbit_work_at(w).centre_target.x, camera_orbit_work_at(w).f_a0, camera_orbit_work_at(w).f_a4, camera_orbit_work_at(w).f_a8, camera_orbit_work_at(w).f_90.ee_addr());
+        camera_orbit_work_at(c - 0xb0).centre.y = camera_spring(camera_orbit_work_at(c - 0xb0).centre.y, camera_orbit_work_at(w).centre_target.y, camera_orbit_work_at(w).f_a0, camera_orbit_work_at(w).f_a4, camera_orbit_work_at(w).f_a8, camera_orbit_work_at(w).f_94.ee_addr());
+        camera_orbit_work_at(c - 0xb0).centre.z = camera_spring(camera_orbit_work_at(c - 0xb0).centre.z, camera_orbit_work_at(w).centre_target.z, camera_orbit_work_at(w).f_a0, camera_orbit_work_at(w).f_a4, camera_orbit_work_at(w).f_a8, camera_orbit_work_at(w).f_98.ee_addr());
     } else {
-        lq_sq(c, w + 0x80);
+        camera_orbit_work_at(c - 0xb0).centre.copy_from_ee(camera_orbit_work_at(w).centre_target.ee_addr());
     }
-    camera_polar_point(camera_at(cam).position.ee_addr(), camera_at(cam).f_50.ee_addr(), c);
-    camera_at(cam).v_40.x = lwc1(w + 0xac);
+    camera_polar_point(camera_at(cam).position.ee_addr(), camera_at(cam).f_50.ee_addr(), camera_orbit_work_at(c - 0xb0).centre.ee_addr());
+    camera_at(cam).v_40.x = camera_orbit_work_at(w).f_ac;
     orbit_angles(cam);
     rows_from_angles(cam);
 }
@@ -330,14 +330,14 @@ void cam6_step(uint32_t cam) {
 void cam6_init(uint32_t cam) {
     const uint32_t w0 = camera_at(cam).work;
     const uint32_t c = w0 + 0xb0;
-    lq_sq(c, HERO_POS);
-    swc1(c + 8, lwc1(c + 8) + 2.0f);
-    lq_sq(w0 + 0xc0, HERO_POS + 0x10);
+    camera_orbit_work_at(c - 0xb0).centre.copy_from_ee(HERO_POS);
+    camera_orbit_work_at(c - 0xb0).centre.z = camera_orbit_work_at(c - 0xb0).centre.z + 2.0f;
+    camera_orbit_work_at(w0).hero_row.copy_from_ee(HERO_POS + 0x10);
     const uint32_t w = camera_at(cam).work;
-    lq_sq(w + 0x80, c);
-    cam_springs_clear(w + 0x14);
-    swc1(w + 0x1c, u2f(0x40947ae1u));
-    cam_angles_copy_turned(camera_at(cam).f_50.ee_addr(), w + 0x14, 0.0f);
+    camera_orbit_work_at(w).centre_target.copy_from_ee(camera_orbit_work_at(c - 0xb0).centre.ee_addr());
+    cam_springs_clear(camera_orbit_work_at(w).targets[0].ee_addr());
+    camera_orbit_work_at(w).targets[2] = u2f(0x40947ae1u);
+    cam_angles_copy_turned(camera_at(cam).f_50.ee_addr(), camera_orbit_work_at(w).targets[0].ee_addr(), 0.0f);
     cam6_reset(cam);
 }
 
@@ -351,34 +351,34 @@ void cam7_init(uint32_t cam) {
     const int32_t level = lw(0x0015ed84);
     const uint32_t s = camera_at(cam).work + 0x40;
     float h = 1.5f;
-    sw(s + 0x40, 0);
+    camera_ride_work_at(s - 0x40).f_80 = 0;
     if (level == 0xe && static_cast<uint32_t>(lw(P + 0x2084) - 0x2c) < 2u) h = 2.0f;
-    swc1(s + 0x4c, h);
-    swc1(s + 0x48, u2f(0x3e567750u));
-    swc1(s + 0x58, u2f(0x3ae4c388u));
-    swc1(s + 0x5c, u2f(0xbb8efa35u));
-    sw(s + 0x44, lwu(P + 0x2080));
+    camera_ride_work_at(s - 0x40).aim_height = h;
+    camera_ride_work_at(s - 0x40).f_88 = u2f(0x3e567750u);
+    camera_ride_work_at(s - 0x40).f_98 = u2f(0x3ae4c388u);
+    camera_ride_work_at(s - 0x40).f_9c = u2f(0xbb8efa35u);
+    camera_ride_work_at(s - 0x40).f_84 = lwu(P + 0x2080);
     const uint32_t d = camera_at(cam).work + 0xa0;
-    swc1(d, u2f(0x40947ae1u));
-    swc1(d + 0x14, u2f(0x3d4ccccdu));
-    swc1(d + 4, 0.5f);
-    swc1(d + 0x10, 2.0f);
+    camera_ride_work_at(d - 0xa0).f_a0 = u2f(0x40947ae1u);
+    camera_ride_work_at(d - 0xa0).f_b4 = u2f(0x3d4ccccdu);
+    camera_ride_work_at(d - 0xa0).f_a4 = 0.5f;
+    camera_ride_work_at(d - 0xa0).f_b0 = 2.0f;
     const uint32_t w = camera_at(cam).work;
-    sw(w + 0x18, 0);
-    swc1(w + 0x10, u2f(0x3c23d70au));
-    swc1(w + 0x14, u2f(0x3e99999au));
+    camera_ride_work_at(w).f_18 = 0;
+    camera_ride_work_at(w).f_10 = u2f(0x3c23d70au);
+    camera_ride_work_at(w).f_14 = u2f(0x3e99999au);
     const int32_t n = frame_scale_i(0x78);
-    sh(w + 0x1c, 0);
-    sh(w + 0x1e, static_cast<uint32_t>(n));
-    vec_clear(V(w));
+    camera_ride_work_at(w).f_1c = 0;
+    camera_ride_work_at(w).f_1e = static_cast<uint32_t>(n);
+    vec_clear(camera_ride_work_at(w).v_00.ref());
     const uint32_t v = camera_at(cam).work;
-    swc1(v + 0x34, u2f(0x3ca3d70au));
-    swc1(v + 0x38, u2f(0x3e4ccccdu));
-    sw(v + 0x3c, 0);
-    sw(v + 0x30, 0);
+    camera_ride_work_at(v).f_34 = u2f(0x3ca3d70au);
+    camera_ride_work_at(v).f_38 = u2f(0x3e4ccccdu);
+    camera_ride_work_at(v).f_3c = 0;
+    camera_ride_work_at(v).ramp.set_as<uint32_t>(0);
     const uint32_t w3 = camera_at(cam).work;
     const uint32_t yaw = w3 + 0xb8;
-    sw(yaw + 4, 0);
+    camera_ride_work_at(yaw - 0xb8).f_bc = 0;
     const uint32_t prev = camera_view().previous;
     camera_at(cam).position.copy_from_ee(camera_at(prev).position.ee_addr());
     camera_at(cam).rows[0].copy_from_ee(prev);
@@ -388,20 +388,20 @@ void cam7_init(uint32_t cam) {
     camera_at(cam).request = 0;
     uint32_t moby;
     if (static_cast<uint32_t>(lw(P + 0x2084) - 0x2c) < 2u) {
-        swc1(s + 0x30, cos_vu(lwc1(P + 0x9ac)));
-        swc1(s + 0x34, sin_vu(lwc1(P + 0x9ac)));
-        sw(s + 0x38, 0);
-        swc1(w3 + 0xb8, lwc1(P + 0x9ac));
+        camera_ride_work_at(s - 0x40).v_70.x = cos_vu(lwc1(P + 0x9ac));
+        camera_ride_work_at(s - 0x40).v_70.y = sin_vu(lwc1(P + 0x9ac));
+        camera_ride_work_at(s - 0x40).v_70.z.set_as<uint32_t>(0);
+        camera_ride_work_at(w3).yaw = lwc1(P + 0x9ac);
         moby = lwu(P + 0x994);
     } else {
-        vec3_sub(V(s + 0x30), V(lwu(P + 0x964) + 0x10), camera_at(cam).position.ref());
-        sw(s + 0x38, 0);
-        sw(s + 0x3c, 0);
-        vec3_set_length(V(s + 0x30), V(s + 0x30), 1.0f);
-        swc1(w3 + 0xb8, atan2_f(lwc1(s + 0x30), lwc1(s + 0x34)));
+        vec3_sub(camera_ride_work_at(s - 0x40).v_70.ref(), V(lwu(P + 0x964) + 0x10), camera_at(cam).position.ref());
+        camera_ride_work_at(s - 0x40).v_70.z.set_as<uint32_t>(0);
+        camera_ride_work_at(s - 0x40).v_70.w.set_as<uint32_t>(0);
+        vec3_set_length(camera_ride_work_at(s - 0x40).v_70.ref(), camera_ride_work_at(s - 0x40).v_70.ref(), 1.0f);
+        camera_ride_work_at(w3).yaw = atan2_f(camera_ride_work_at(s - 0x40).v_70.x, camera_ride_work_at(s - 0x40).v_70.y);
         moby = lwu(P + 0x964);
     }
-    sw(yaw + 8, moby);
+    camera_ride_work_at(yaw - 0xb8).ridden_moby = moby;
     camera_view().transition_mode = 1;
     camera_view().transition_kind = 2;
     camera_view().f_166f74 = static_cast<uint32_t>(frame_scale_i(0x3c));
@@ -427,19 +427,19 @@ void cam7_track(uint32_t cam) {
         far = u2f(0x40947ae1u);
         h = 2.0f;
     }
-    approach_f(camera_view().active_camera().work + 0xa0, far, lwc1(0x0015ed6c) * 8.0f);
-    approach_f(camera_view().active_camera().work + 0xb0, h, lwc1(0x0015ed6c) * 4.0f);
+    approach_f(camera_ride_work_at(camera_view().active_camera().work).f_a0.ee_addr(), far, lwc1(0x0015ed6c) * 8.0f);
+    approach_f(camera_ride_work_at(camera_view().active_camera().work).f_b0.ee_addr(), h, lwc1(0x0015ed6c) * 4.0f);
     if (lw(0x0015ed84) == 0xe && lw(P + 0x2084) == 0x2c)
-        approach_f(camera_view().active_camera().work + 0x8c, h + 0.25f, lwc1(0x0015ed6c) * 8.0f);
+        approach_f(camera_ride_work_at(camera_view().active_camera().work).aim_height.ee_addr(), h + 0.25f, lwc1(0x0015ed6c) * 8.0f);
     else
-        approach_f(camera_view().active_camera().work + 0x8c, h - 0.5f, lwc1(0x0015ed6c) * 8.0f);
+        approach_f(camera_ride_work_at(camera_view().active_camera().work).aim_height.ee_addr(), h - 0.5f, lwc1(0x0015ed6c) * 8.0f);
     const uint32_t pos = cam + 0x30;
     const int32_t st = lw(P + 0x2084);
     bool spring = true;
     float target = 0.0f, k = u2f(0x3aa3d70au);
     // the yaw target: behind the hero (+0x98), the angle of the moby +0x84 (when +0x80 is 1), or
     // the nearest moby of class 0x323 / 0x2f6 in front, from the list 0x1ab840 of the ridden moby
-    auto own = [&] { target = lw(s6 + 0x40) == 1 ? lwc1(lwu(s6 + 0x44) + 0x48) : lwc1(P + 0x98); };
+    auto own = [&] { target = camera_ride_work_at(s6 - 0x40).f_80 == 1 ? lwc1(camera_ride_work_at(s6 - 0x40).f_84 + 0x48) : lwc1(P + 0x98); };
     if (st == 0x2c) {
         const int32_t level = lw(0x0015ed84);
         bool list = false;
@@ -490,14 +490,14 @@ void cam7_track(uint32_t cam) {
     } else {
         spring = false;
     }
-    if (spring) swc1(yaw, camera_angle_spring(lwc1(yaw), target, k, u2f(0x3e333333u), 0.0f, yaw + 4));
-    swc1(s6 + 0x30, cos_vu(lwc1(yaw)));
-    swc1(s6 + 0x34, sin_vu(lwc1(yaw)));
-    sw(s6 + 0x38, 0);
-    swc1(s6 + 0x3c, lwc1(s6 + 0x38));
+    if (spring) camera_ride_work_at(yaw - 0xb8).yaw = camera_angle_spring(camera_ride_work_at(yaw - 0xb8).yaw, target, k, u2f(0x3e333333u), 0.0f, camera_ride_work_at(yaw - 0xb8).f_bc.ee_addr());
+    camera_ride_work_at(s6 - 0x40).v_70.x = cos_vu(camera_ride_work_at(yaw - 0xb8).yaw);
+    camera_ride_work_at(s6 - 0x40).v_70.y = sin_vu(camera_ride_work_at(yaw - 0xb8).yaw);
+    camera_ride_work_at(s6 - 0x40).v_70.z.set_as<uint32_t>(0);
+    camera_ride_work_at(s6 - 0x40).v_70.w = camera_ride_work_at(s6 - 0x40).v_70.z;
     Vec4 at;
-    vec3_set_length(at, V(s6 + 0x30), -lwc1(dist));
-    at.z = at.z + lwc1(dist + 0x10);
+    vec3_set_length(at, camera_ride_work_at(s6 - 0x40).v_70.ref(), -camera_ride_work_at(dist - 0xa0).f_a0);
+    at.z = at.z + camera_ride_work_at(dist - 0xa0).f_b0;
     vec3_add(at, at, V(HERO_POS));
     if (segment_collide_v(camera_at(pos - 0x30).position.ref(), at, 0x12, 0, nullptr) == 0) {
         camera_at(pos - 0x30).position.ref() = at;
@@ -516,8 +516,8 @@ void cam7_track(uint32_t cam) {
     }
     camera_at(pos - 0x30).position.ref() = at;
     vec3_sub(d, V(HERO_POS), camera_at(pos - 0x30).position.ref());
-    swc1(yaw, atan2_f(d.x, d.y));
-    sw(yaw + 4, 0);
+    camera_ride_work_at(yaw - 0xb8).yaw = atan2_f(d.x, d.y);
+    camera_ride_work_at(yaw - 0xb8).f_bc = 0;
 }
 
 // The view turned toward the hero (+w+0x8c above): the pitch it is off by, sprung (or in hero
@@ -526,19 +526,19 @@ void cam7_track(uint32_t cam) {
 void cam7_aim(uint32_t cam) {
     const uint32_t w = camera_at(cam).work;
     Vec4 at = V(HERO_POS);
-    at.z = at.z + lwc1(w + 0x8c);
+    at.z = at.z + camera_ride_work_at(w).aim_height;
     Vec4 dir;
     vec3_sub(dir, at, camera_at(cam).position.ref());
     vec3_set_length(dir, dir, 1.0f);
     const float off = u2f(0x3fc90fdbu) - asin_f(vec3_dot(dir, camera_at(cam).rows[0].ref()));
     float turn;
     if (lw(HERO_POS + 0x2004) == 0x25) {
-        const float r = lwc1(w + 0x30) + u2f(0x3c8b4396u);
-        swc1(w + 0x30, r);
-        if (1.0f < r) swc1(w + 0x30, 1.0f);
-        turn = off * lwc1(w + 0x30);
+        const float r = camera_ride_work_at(w).ramp + u2f(0x3c8b4396u);
+        camera_ride_work_at(w).ramp = r;
+        if (1.0f < r) camera_ride_work_at(w).ramp = 1.0f;
+        turn = off * camera_ride_work_at(w).ramp;
     } else {
-        turn = camera_angle_spring(0.0f, off, u2f(0x3ca3d70au), u2f(0x3e333333u), 0.0f, w + 0x30);
+        turn = camera_angle_spring(0.0f, off, u2f(0x3ca3d70au), u2f(0x3e333333u), 0.0f, camera_ride_work_at(w).ramp.ee_addr());
     }
     Vec4 axis;
     vec3_cross_ba(axis, dir, camera_at(cam).v_40.ref());
@@ -568,7 +568,7 @@ void cam7_update(uint32_t cam) {
     if (st == 0x2c) moby = lwu(P + 0x994);
     else if (static_cast<uint32_t>(st - 0x24) < 3u) moby = lwu(P + 0x964);
     else check = false;
-    if (check && lwu(yaw + 8) != moby) {
+    if (check && camera_ride_work_at(yaw - 0xb8).ridden_moby != moby) {
         const uint32_t prev = camera_view().previous;
         camera_at(prev).position.copy_from_ee(camera_at(cam).position.ee_addr());
         camera_at(prev).rows[0].copy_from_ee(cam);
@@ -579,7 +579,7 @@ void cam7_update(uint32_t cam) {
     }
     cam7_step(cam);
     camera_collide_sweep(camera_at(cam).position.ee_addr(), 0.5f);
-    sw(camera_at(cam).work + 0x80, 0);
+    camera_ride_work_at(camera_at(cam).work).f_80 = 0;
 }
 
 // Leaving (unless the hero is still in the camera's state, or in state 6 by +0x2084): blend

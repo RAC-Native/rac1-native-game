@@ -11,12 +11,12 @@ namespace rac1 {
 uint32_t moby_table_find_by_uid(int32_t uid) {
     const uint32_t end = g::MOBY_TABLE_167150 + 0x1e00;
     uint32_t p = g::MOBY_TABLE_167150;
-    int32_t v = lh(p + 0x86);
+    int32_t v = camera_at(p).type;
     for (;;) {
         if (v == uid) return p;
         p += 0xa0;
         if (!(static_cast<int32_t>(p) < static_cast<int32_t>(end))) return 0;
-        v = lh(p + 0x86);
+        v = camera_at(p).type;
     }
 }
 

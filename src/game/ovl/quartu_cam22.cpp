@@ -14,6 +14,7 @@
 // original's order of calls and float operations is kept. Header quartu_mobys.h.
 #include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
+#include <game/camera/cameras.h>
 
 #include <game/lib/libgcc_fp.h>
 #include <game/math/vecmath.h>
@@ -31,7 +32,7 @@ using namespace quartu;
 namespace {
 constexpr float DEG = 0.01745329238474369f;  // 0x3c8efa35: one degree in radians
 uint32_t current_camera() { return lwu(L15_ADDR(0x00167400u)); }
-uint32_t data_of(uint32_t cam) { return lvd::camera_data_of(lvd::camera(lh(cam + 0x84))); }
+uint32_t data_of(uint32_t cam) { return lvd::camera_data_of(lvd::camera(camera_at(cam).level_index)); }
 }  // namespace
 
 // orig: L15:0x002f85a8
@@ -52,14 +53,14 @@ bool qua_2f8698_l15(uint32_t cam, float turn_tol, float tilt_tol) {
     if (turn_tol == 0.0f && tilt_tol == 0.0f) return true;
     const Vec4& axis = V(L15_ADDR(0x00167410u) + 0x30);  // (the camera globals' up axis)
     Vec4 to_box, along, box_off, cam_off;
-    vec3_sub(to_box, lvd::shape_row(box + 0x30), V(current_camera() + 0x30));
+    vec3_sub(to_box, lvd::shape_row(box + 0x30), camera_at(current_camera()).position.ref());
     const float box_up = vec3_dot(to_box, axis);
     vec3_scale(along, axis, box_up);
     vec3_sub(box_off, to_box, along);
     const float box_out = vec3_length(box_off);
-    const float cam_up = vec3_dot(V(current_camera()), axis);
+    const float cam_up = vec3_dot(camera_at(current_camera()).rows[0].ref(), axis);
     vec3_scale(along, axis, cam_up);
-    vec3_sub(cam_off, V(current_camera()), along);
+    vec3_sub(cam_off, camera_at(current_camera()).rows[0].ref(), along);
     const float cam_out = vec3_length(cam_off);
     if (tilt_tol != 0.0f) {
         const float a = atan2_f(box_out, box_up);
@@ -87,7 +88,7 @@ void qua_2f88e8_l15(uint32_t cam) {
         cam_mod_release(cam);
         return;
     }
-    sw(lwu(current_camera() + 0x70) + 0x230, 2);
+    camera_follow_work_at(camera_at(current_camera()).work).state = 2;
     sh(d + 0x20, lhu(d + 0x20) + 1);
     const int32_t hold = frame_scale_i(0x12c), retry = frame_scale_i(0x190), restart = frame_scale_i(0x230), ramp = frame_scale_i(0xc8);
     cam0_set_20c(1.0f, 12.0f, u2f(0x3de147ae));  // (0.11)
@@ -122,7 +123,7 @@ void qua_2f88e8_l15(uint32_t cam) {
 
 // orig: L15:0x002f8ba8
 int32_t qua_cam_type22_accept_l15(uint32_t cam) {
-    if (lh(current_camera() + 0x86) == 0 && lh(data_of(cam) + 0x20) >= 0 && lbu(HERO_FORM) == 2) qua_2f88e8_l15(cam);
+    if (camera_at(current_camera()).type == 0 && lh(data_of(cam) + 0x20) >= 0 && lbu(HERO_FORM) == 2) qua_2f88e8_l15(cam);
     return -1;
 }
 

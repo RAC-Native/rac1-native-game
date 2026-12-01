@@ -470,8 +470,8 @@ void class615_update(uint32_t m) {
             sb(m + 0x20, 2);
             sh(pv + 0x10, static_cast<uint32_t>(frame_scale_i(60)));
             sw(pv + 0x110, 0);
-            lq_sq(pv + 0xf0, OV(0x00166dc0));
-            lq_sq(pv + 0x100, OV(0x00166dd0));
+            lq_sq(pv + 0xf0, camera_view().position.ee_addr());
+            lq_sq(pv + 0x100, camera_view().angles.ee_addr());
             break;
         }
         case 2: {  // the puzzle

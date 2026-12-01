@@ -57,7 +57,7 @@ struct Frame {  // an EE stack frame of the original's size (its locals' offsets
 };
 
 uint32_t level_moby(int32_t index) { return lwu(L14_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(index) << 8); }
-uint32_t cam_data(uint32_t cam) { return lvd::camera_data_of(lvd::camera(lh(cam + 0x84))); }
+uint32_t cam_data(uint32_t cam) { return lvd::camera_data_of(lvd::camera(camera_at(cam).level_index)); }
 uint32_t rail_path(int32_t rail) { return lvd::rail_spine(lvd::rail(rail)); }
 uint32_t keyframe(int32_t i) { return L14_ADDR(0x001f6488) + static_cast<uint32_t>(i) * 0x30; }
 
@@ -80,10 +80,10 @@ void measure_path(uint32_t path, uint32_t total) {
 // the camera's rows from its look direction `dir`: forward, side (with the up `up`), up
 void aim(uint32_t cam, uint32_t dir, uint32_t up) {
     vec3_scale(V(up), V(WORLD_UP), -1.0f);
-    vec3_set_length(V(cam), V(dir), 1.0f);
-    vec3_cross_ba(V(cam + 0x10), V(cam), V(up));
-    vec3_set_length(V(cam + 0x10), V(cam + 0x10), 1.0f);
-    vec3_cross_ba(V(cam + 0x20), V(cam + 0x10), V(cam));
+    vec3_set_length(camera_at(cam).rows[0].ref(), V(dir), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
+    vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
+    vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
 }
 
 // the looked-at moby's point (its position plus the offset turned by the camera's rotation) into `at`, through `off`
@@ -166,7 +166,7 @@ float legs(uint32_t path, int32_t from, int32_t to, float sum) {
 int32_t olt_cam_type20_accept_l14(uint32_t cam, uint32_t other) {
     const uint32_t d = cam_data(cam);
     if (lbu(d + 0x38) != 0) return -1;
-    if (other != 0 && lh(other + 0x7e) == 0 && lw(0x001413dcu) != 0xf) return 0;
+    if (other != 0 && camera_at(other).request == 0 && lw(0x001413dcu) != 0xf) return 0;
     if (cam_type19_zone(cam) == 0) return 0;
     if (lw(d + 0x48) >= 0 && lw(0x001413dcu) != lw(d + 0x48)) return 0;
     if (lw(d + 0x44) >= 0 && lw(0x001413d4u) != lw(d + 0x44)) return 0;
@@ -180,44 +180,43 @@ void olt_cam_type20_init_l14(uint32_t cam) {
     sb(d + 0x38, 3);
     const uint32_t st = camera_at(cam).work;
     for (uint32_t o = 0x40; o < 0x54; o += 4) sw(st + o, 0);
-    sh(st + 0x54, 0);
-    sh(st + 0x56, static_cast<uint32_t>(frame_scale_i(lh(d + 0x3a))));
+    camera_fly_along_work_at(st).phase = 0;
+    camera_fly_along_work_at(st).timer = static_cast<uint32_t>(frame_scale_i(lh(d + 0x3a)));
     for (uint32_t k = 0; k < 8; ++k) {
-        sw(st + 0x68 + k * 4, 0);
-        sh(st + 0x58 + k * 2, 0xffff);
+        camera_fly_along_work_at(st).fov_angles[k].set_as<uint32_t>(0);
+        camera_fly_along_work_at(st).fov_points[k] = 0xffff;
     }
-    swc1(st + 0x88, [] { const float a = atan2_f(1.0f, lwc1(L14_ADDR(0x0016d1f0))); return fpu_add(a, a); }());
+    camera_fly_along_work_at(st).start_fov = [] { const float a = atan2_f(1.0f, lwc1(L14_ADDR(0x0016d1f0))); return fpu_add(a, a); }();
     if (lw(d + 0x20) >= 0) {  // the camera's path: its points carrying a field of view kept (their index, the angle), then its legs measured
         const uint32_t path = lvd::path(lw(d + 0x20));
-        uint32_t angle = st + 0x68, point = st + 0x58;
+        uint32_t slot = 0;  // (the next of the eight path points)
         for (int32_t k = 0; k < lvd::path_n(path); ++k) {
             const uint32_t w = path + (static_cast<uint32_t>(k) << 4) + 0x1c;
             if (0.0f < lvd::path_f32(w)) {
-                swc1(angle, lvd::path_f32(w));
-                sh(point, static_cast<uint32_t>(k));
-                angle += 4;
-                point += 2;
+                camera_fly_along_work_at(st).fov_angles[slot] = lvd::path_f32(w);
+                camera_fly_along_work_at(st).fov_points[slot] = static_cast<uint32_t>(k);
+                ++slot;
             }
             const int32_t next = ee_rem(k + 1, lvd::path_n(path));
             const float len = vec3_distance(lvd::path_row(path + (static_cast<uint32_t>(k) << 4) + 0x10), lvd::path_row(path + (static_cast<uint32_t>(next) << 4) + 0x10));
             lvd::set_path_f32(w, len);
-            if (k < lvd::path_n(path) - 1) swc1(st + 0x48, fpu_add(lwc1(st + 0x48), len));
+            if (k < lvd::path_n(path) - 1) camera_fly_along_work_at(st).path_length = fpu_add(camera_fly_along_work_at(st).path_length, len);
         }
     }
-    if (lh(d + 0x3a) > 0) swc1(d + 0x3c, fpu_mul(fpu_div(lwc1(st + 0x48), int_to_float(frame_scale_i(lh(d + 0x3a)))), 60.0f));
-    if (lw(d + 0x24) >= 0) measure_path(lvd::path(lw(d + 0x24)), st + 0x4c);
-    swc1(st, u2f(0x3cf5c28fu));  // (0.03)
-    swc1(st + 4, u2f(0x3e4ccccdu));  // (0.2)
-    vec_clear(V(st + 0x10));
-    swc1(st + 0x20, u2f(0x3cf5c28fu));
-    swc1(st + 0x24, u2f(0x3e4ccccdu));
-    vec_clear(V(st + 0x30));
+    if (lh(d + 0x3a) > 0) swc1(d + 0x3c, fpu_mul(fpu_div(camera_fly_along_work_at(st).path_length, int_to_float(frame_scale_i(lh(d + 0x3a)))), 60.0f));
+    if (lw(d + 0x24) >= 0) measure_path(lvd::path(lw(d + 0x24)), camera_fly_along_work_at(st).look_path_length.ee_addr());
+    camera_fly_along_work_at(st).spring_rate = u2f(0x3cf5c28fu);  // (0.03)
+    camera_fly_along_work_at(st).spring_damping = u2f(0x3e4ccccdu);  // (0.2)
+    vec_clear(camera_fly_along_work_at(st).spring_vector.ref());
+    camera_fly_along_work_at(st).spring_2_rate = u2f(0x3cf5c28fu);
+    camera_fly_along_work_at(st).spring_2_damping = u2f(0x3e4ccccdu);
+    vec_clear(camera_fly_along_work_at(st).spring_2_vector.ref());
     {  // the camera where the current one is (its matrix source)
         const uint32_t src = lwu(L14_ADDR(0x00167504));
-        camera_at(cam).position.copy_from_ee(src + 0x30);
-        camera_at(cam).rows[0].copy_from_ee(src);
-        camera_at(cam).rows[1].copy_from_ee(src + 0x10);
-        camera_at(cam).rows[2].copy_from_ee(src + 0x20);
+        camera_at(cam).position.copy_from_ee(camera_at(src).position.ee_addr());
+        camera_at(cam).rows[0].copy_from_ee(camera_at(src).rows[0].ee_addr());
+        camera_at(cam).rows[1].copy_from_ee(camera_at(src).rows[1].ee_addr());
+        camera_at(cam).rows[2].copy_from_ee(camera_at(src).rows[2].ee_addr());
     }
     // the hero put in its box, unturned (state 0x72)
     const uint32_t rot = f.sp;
@@ -232,11 +231,11 @@ void olt_cam_type20_update_l14(uint32_t cam) {
     const uint32_t d = cam_data(cam);
     const Frame f(0x110);
     const uint32_t dir = f.sp, a = f.sp + 0x10, b = f.sp + 0x20, c = f.sp + 0x30;
-    if (lh(st + 0x54) == 0) {  // (the start: at the path's first point, looking at the moby or the look path's first point)
+    if (camera_fly_along_work_at(st).phase == 0) {  // (the start: at the path's first point, looking at the moby or the look path's first point)
         const uint32_t path = lvd::path(lw(d + 0x20));
         const uint32_t look = lvd::path(lw(d + 0x24));
         sw(L14_ADDR(0x0015f404), 1);  // (the fade's flag)
-        sh(st + 0x54, 1);
+        camera_fly_along_work_at(st).phase = 1;
         lvd::path_copy_row(camera_at(cam).position.ee_addr(), path + 0x10);
         if (lw(d + 0x28) >= 0) {
             moby_point(d, a, b);
@@ -249,19 +248,19 @@ void olt_cam_type20_update_l14(uint32_t cam) {
     }
     // (0x00315428) along the path at its speed
     const uint32_t path = lvd::path(lw(d + 0x20));
-    lq_sq(dir, cam + 0x30);  // (the place before the step)
+    lq_sq(dir, camera_at(cam).position.ee_addr());  // (the place before the step)
     int32_t ended;
     {
-        int32_t leg = lw(st + 0x40);
-        float frac = lwc1(st + 0x44);
+        int32_t leg = camera_fly_along_work_at(st).leg;
+        float frac = camera_fly_along_work_at(st).leg_fraction;
         ended = path_advance_v(path, camera_at(cam).position.ref(), &leg, &frac, 0, fpu_mul(lwc1(d + 0x3c), lwc1(0x0015ed6cu)));
-        sw(st + 0x40, static_cast<uint32_t>(leg));
-        swc1(st + 0x44, frac);
+        camera_fly_along_work_at(st).leg = static_cast<uint32_t>(leg);
+        camera_fly_along_work_at(st).leg_fraction = frac;
     }
-    if (lh(st + 0x56) != 0 && timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(st + 0x56))) != 0) ended = 1;
+    if (camera_fly_along_work_at(st).timer != 0 && timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_fly_along_work_at(st).timer.ee_addr()))) != 0) ended = 1;
     if (lbu(d + 0x39) != 0) ended = 1;
     if (ended != 0) {  // the end: the field of view back, the camera given back, the group on the rail, 10 ahead of the hero
-        set_view_angle(fpu_mul(lwc1(st + 0x88), 0.5f));
+        set_view_angle(fpu_mul(camera_fly_along_work_at(st).start_fov, 0.5f));
         swc1(L14_ADDR(0x001675d8), 0.25f);  // (the letterbox's speed)
         camera_at(cam).request = 4;
         sw(L14_ADDR(0x0015f404), 0);
@@ -283,31 +282,31 @@ void olt_cam_type20_update_l14(uint32_t cam) {
         return;
     }
     // (0x00315618) the field of view between the two of its path points around the camera's leg (eased by the distance)
-    if (lh(st + 0x58) >= 0 && lh(st + 0x5a) >= 0) {
+    if (camera_fly_along_work_at(st).fov_points[0] >= 0 && camera_fly_along_work_at(st).fov_points[1] >= 0) {
         for (int32_t i = 0;;) {
-            const int32_t leg = lw(st + 0x40);
-            const int32_t p0 = lh(st + 0x58 + static_cast<uint32_t>(i) * 2), p1 = lh(st + 0x58 + static_cast<uint32_t>(i + 1) * 2);
+            const int32_t leg = camera_fly_along_work_at(st).leg;
+            const int32_t p0 = camera_fly_along_work_at(st).fov_points[i], p1 = camera_fly_along_work_at(st).fov_points[i + 1];
             if (!(leg < p0) && leg < p1) {
-                const float done = fpu_add(legs(path, p0, leg, 0.0f), lwc1(st + 0x44));
+                const float done = fpu_add(legs(path, p0, leg, 0.0f), camera_fly_along_work_at(st).leg_fraction);
                 const float whole = legs(path, leg, p1, legs(path, p0, leg, 0.0f));
                 const float t = fpu_div(done, whole);
-                const float deg = cos_ease(lwc1(st + 0x68 + static_cast<uint32_t>(i) * 4), lwc1(st + 0x68 + static_cast<uint32_t>(i + 1) * 4), t);
+                const float deg = cos_ease(camera_fly_along_work_at(st).fov_angles[i], camera_fly_along_work_at(st).fov_angles[i + 1], t);
                 set_view_angle(fpu_mul(fpu_mul(deg, DEGREE), 0.5f));
             }
             ++i;
-            if (!(i < 7) || lh(st + 0x58 + static_cast<uint32_t>(i) * 2) < 0 || lh(st + 0x58 + static_cast<uint32_t>(i + 1) * 2) < 0) break;
+            if (!(i < 7) || camera_fly_along_work_at(st).fov_points[i] < 0 || camera_fly_along_work_at(st).fov_points[i + 1] < 0) break;
         }
     }
     // (0x003157a0) the distance flown; the look at the moby, or along the look path by the share flown
-    const float flown = fpu_add(lwc1(st + 0x50), vec3_distance(V(dir), camera_at(cam).position.ref()));
-    swc1(st + 0x50, flown);
+    const float flown = fpu_add(camera_fly_along_work_at(st).distance, vec3_distance(V(dir), camera_at(cam).position.ref()));
+    camera_fly_along_work_at(st).distance = flown;
     if (lw(d + 0x28) >= 0) {
         moby_point(d, b, c);
         vec3_sub(V(a), V(c), camera_at(cam).position.ref());
     } else {
         int32_t leg = 0;
         float frac = 0.0f;
-        path_advance_v(lvd::path(lw(d + 0x24)), V(b), &leg, &frac, 0, fpu_mul(fpu_div(flown, lwc1(st + 0x48)), lwc1(st + 0x4c)));
+        path_advance_v(lvd::path(lw(d + 0x24)), V(b), &leg, &frac, 0, fpu_mul(fpu_div(flown, camera_fly_along_work_at(st).path_length), camera_fly_along_work_at(st).look_path_length));
         vec3_sub(V(a), V(b), camera_at(cam).position.ref());
     }
     aim(cam, a, b);
@@ -316,14 +315,14 @@ void olt_cam_type20_update_l14(uint32_t cam) {
 // orig: L14:0x00316748
 int32_t olt_cam_type21_accept_l14(uint32_t cam, uint32_t other) {
     const uint32_t d = cam_data(cam);
-    const bool current_is_20 = lh(lwu(L14_ADDR(0x00167500)) + 0x86) == 0x14;  // (the current camera)
+    const bool current_is_20 = camera_at(lwu(L14_ADDR(0x00167500))).type == 0x14;  // (the current camera)
     if (lw(d + 0x20) == 0) {  // (waiting: accepted, for the next frame, once the current camera is of type 20)
         if (current_is_20) sw(d + 0x20, 1);
         return 0;
     }
     if (lw(d + 0x20) != 1) return 0;
     if (!current_is_20) return 1;
-    if (other == 0 || lh(other + 0x7e) != 0) return 1;
+    if (other == 0 || camera_at(other).request != 0) return 1;
     return 0;
 }
 
@@ -352,25 +351,25 @@ void olt_cam_type21_init_l14(uint32_t cam) {
     }
     const uint32_t st = camera_at(cam).work;
     const uint32_t first = L14_ADDR(0x001f6488);
-    sw(st + 0x88, 1);
-    sw(st + 0x98, 0);
-    sw(st + 0x8c, 0);
-    sw(st + 0x90, 0);
-    sw(st + 0x94, 0);
+    camera_rail_work_at(st).frames = 1;
+    camera_rail_work_at(st).ease.set_as<uint32_t>(0);
+    camera_rail_work_at(st).record = 0;
+    camera_rail_work_at(st).last_yaw_targets[0].set_as<uint32_t>(0);
+    camera_rail_work_at(st).last_yaw_targets[1].set_as<uint32_t>(0);
     swc1(L14_ADDR(0x001624a8), 1.0f);
     const uint32_t s = st + 0x60;
-    swc1(s, fpu_mul(lwc1(first), DEGREE));
-    swc1(s + 4, fpu_mul(lwc1(first + 4), DEGREE));
-    swc1(s + 8, lwc1(first + 8));
-    swc1(s + 0xc, fpu_mul(lwc1(first + 0xc), DEGREE));
-    swc1(s + 0x10, fpu_mul(lwc1(first + 0x10), DEGREE));
-    for (uint32_t o = 0x74; o < 0x88; o += 4) sw(st + o, 0);
+    camera_rail_work_at(s - 0x60).spring_values[0] = fpu_mul(lwc1(first), DEGREE);
+    camera_rail_work_at(s - 0x60).spring_values[1] = fpu_mul(lwc1(first + 4), DEGREE);
+    camera_rail_work_at(s - 0x60).spring_values[2] = lwc1(first + 8);
+    camera_rail_work_at(s - 0x60).spring_values[3] = fpu_mul(lwc1(first + 0xc), DEGREE);
+    camera_rail_work_at(s - 0x60).spring_values[4] = fpu_mul(lwc1(first + 0x10), DEGREE);
+    for (uint32_t k = 0; k < 5; ++k) camera_rail_work_at(st).spring_velocities[k].set_as<uint32_t>(0);
     // behind the hero (his moby's facing), looking at him 1.5 above
     const uint32_t ang = f.sp, dir = f.sp + 0x20, up = f.sp + 0x30;
     const uint32_t hm = lwu(0x001413d0u);
     swc1(ang, atan2_f(lwc1(hm + 0xd0), lwc1(hm + 0xd4)));
-    swc1(ang + 4, lwc1(s + 4));
-    swc1(ang + 8, lwc1(s + 8));
+    swc1(ang + 4, camera_rail_work_at(s - 0x60).spring_values[1]);
+    swc1(ang + 8, camera_rail_work_at(s - 0x60).spring_values[2]);
     camera_polar_point(camera_at(cam).position.ee_addr(), ang, HERO_POS);
     vec3_sub(V(dir), V(HERO_POS), camera_at(cam).position.ref());
     vec3_scale(V(up), V(WORLD_UP), -1.5f);
@@ -393,8 +392,8 @@ void olt_cam_type21_update_l14(uint32_t cam) {
     const uint32_t s = st + 0x60, vel = st + 0x74, run = st + 0x88;
     const Frame f(0x120);
     const uint32_t hero_rail = lwu(HERO + 0x560);
-    sw(L14_ADDR(0x001624b4), lwu(st + 0x88));
-    sw(L14_ADDR(0x001624b8), lwu(run + 4));
+    sw(L14_ADDR(0x001624b4), camera_rail_work_at(st).frames);
+    sw(L14_ADDR(0x001624b8), camera_rail_work_at(run - 0x88).record.as<uint32_t>());
     // the rail the hero is on (0, 1, or the third)
     int32_t r;
     if (hero_rail == rail_path(lw(d + 0x34))) r = 0;
@@ -445,15 +444,15 @@ void olt_cam_type21_update_l14(uint32_t cam) {
     }
     {  // (0x003160e4) the next keyframe once the progress reaches its start on the hero's rail
         const uint32_t col = 0x24 + static_cast<uint32_t>(r) * 4;
-        const int32_t k = lw(run + 4);
-        if (lwc1(keyframe(k + 1) + col) <= lwc1(L14_ADDR(0x001624c0))) sw(run + 4, static_cast<uint32_t>(k + 1));
+        const int32_t k = camera_rail_work_at(run - 0x88).record;
+        if (lwc1(keyframe(k + 1) + col) <= lwc1(L14_ADDR(0x001624c0))) camera_rail_work_at(run - 0x88).record = static_cast<uint32_t>(k + 1);
     }
     float t;
     {  // (0x003161a4) the share of the way between this keyframe and the next (the list's end: the last one, whole)
-        const int32_t k = lw(run + 4);
+        const int32_t k = camera_rail_work_at(run - 0x88).record;
         if (lw(keyframe(k + 1) + 0x14) == 0x2710) {
             t = 1.0f;
-            sw(run + 4, static_cast<uint32_t>(k - 1));
+            camera_rail_work_at(run - 0x88).record = static_cast<uint32_t>(k - 1);
         } else {
             const uint32_t col = 0x24 + static_cast<uint32_t>(r) * 4;
             const float a0 = lwc1(keyframe(k) + col), a1 = lwc1(keyframe(k + 1) + col);
@@ -462,72 +461,72 @@ void olt_cam_type21_update_l14(uint32_t cam) {
     }
     // (0x00316224) the five values sprung toward the keyframes' blend
     const auto angle_at = [&](uint32_t o) {
-        const int32_t k = lw(run + 4);
+        const int32_t k = camera_rail_work_at(run - 0x88).record;
         return angle_lerp(fpu_mul(lwc1(keyframe(k) + o), DEGREE), fpu_mul(lwc1(keyframe(k + 1) + o), DEGREE), t);
     };
-    swc1(s, camera_angle_spring(lwc1(s), angle_at(0), lwc1(L14_ADDR(0x00162490)), u2f(0x3e4ccccdu), 0.0f, vel));
-    swc1(s + 4, camera_angle_spring(lwc1(s + 4), angle_at(4), lwc1(L14_ADDR(0x00162494)), u2f(0x3e4ccccdu), 0.0f, vel + 4));
+    camera_rail_work_at(s - 0x60).spring_values[0] = camera_angle_spring(camera_rail_work_at(s - 0x60).spring_values[0], angle_at(0), lwc1(L14_ADDR(0x00162490)), u2f(0x3e4ccccdu), 0.0f, camera_rail_work_at(vel - 0x74).spring_velocities[0].ee_addr());
+    camera_rail_work_at(s - 0x60).spring_values[1] = camera_angle_spring(camera_rail_work_at(s - 0x60).spring_values[1], angle_at(4), lwc1(L14_ADDR(0x00162494)), u2f(0x3e4ccccdu), 0.0f, camera_rail_work_at(vel - 0x74).spring_velocities[1].ee_addr());
     {
-        const int32_t k = lw(run + 4);
+        const int32_t k = camera_rail_work_at(run - 0x88).record;
         const float d0 = lwc1(keyframe(k) + 8), d1 = lwc1(keyframe(k + 1) + 8);
-        swc1(s + 8, camera_spring(lwc1(s + 8), fpu_add(d0, fpu_mul(fpu_sub(d1, d0), t)), lwc1(L14_ADDR(0x00162498)), u2f(0x3e4ccccdu), 0.0f, vel + 8));
+        camera_rail_work_at(s - 0x60).spring_values[2] = camera_spring(camera_rail_work_at(s - 0x60).spring_values[2], fpu_add(d0, fpu_mul(fpu_sub(d1, d0), t)), lwc1(L14_ADDR(0x00162498)), u2f(0x3e4ccccdu), 0.0f, camera_rail_work_at(vel - 0x74).spring_velocities[2].ee_addr());
     }
-    swc1(s + 0xc, camera_angle_spring(lwc1(s + 0xc), angle_at(0xc), lwc1(L14_ADDR(0x0016249c)), u2f(0x3e4ccccdu), 0.0f, vel + 0xc));
-    swc1(s + 0x10, camera_angle_spring(lwc1(s + 0x10), angle_at(0x10), lwc1(L14_ADDR(0x001624a0)), u2f(0x3e4ccccdu), 0.0f, vel + 0x10));
+    camera_rail_work_at(s - 0x60).spring_values[3] = camera_angle_spring(camera_rail_work_at(s - 0x60).spring_values[3], angle_at(0xc), lwc1(L14_ADDR(0x0016249c)), u2f(0x3e4ccccdu), 0.0f, camera_rail_work_at(vel - 0x74).spring_velocities[3].ee_addr());
+    camera_rail_work_at(s - 0x60).spring_values[4] = camera_angle_spring(camera_rail_work_at(s - 0x60).spring_values[4], angle_at(0x10), lwc1(L14_ADDR(0x001624a0)), u2f(0x3e4ccccdu), 0.0f, camera_rail_work_at(vel - 0x74).spring_velocities[4].ee_addr());
     // (the yaw: the hero's moby's facing plus the first value, eased toward the keyframes' yaw target for the rail)
     const uint32_t hm = lwu(0x001413d0u);
-    float yaw = angle_add(atan2_f(lwc1(hm + 0xd0), lwc1(hm + 0xd4)), lwc1(s));
+    float yaw = angle_add(atan2_f(lwc1(hm + 0xd0), lwc1(hm + 0xd4)), camera_rail_work_at(s - 0x60).spring_values[0]);
     swc1(L14_ADDR(0x001624bc), yaw);
     {
         const uint32_t col = 0x18 + static_cast<uint32_t>(r) * 4;
-        const int32_t k = lw(run + 4);
+        const int32_t k = camera_rail_work_at(run - 0x88).record;
         float next = lwc1(keyframe(k + 1) + col);
         const float here = lwc1(keyframe(k) + col);
         const uint32_t ease = run + 0x10;
         if (next == 0.0f && here == 0.0f) {  // (no target: back to the last one, the ease running out)
-            next = lwc1(run + 0xc);
-            if (lwc1(run + 0xc) == 0.0f) next = lwc1(run + 8);
-            const float e = fpu_add(lwc1(ease), fpu_mul(fpu_sub(0.0f, lwc1(ease)), lwc1(L14_ADDR(0x001624a4))));
-            swc1(ease, e);
+            next = camera_rail_work_at(run - 0x88).last_yaw_targets[1];
+            if (camera_rail_work_at(run - 0x88).last_yaw_targets[1] == 0.0f) next = camera_rail_work_at(run - 0x88).last_yaw_targets[0];
+            const float e = fpu_add(camera_rail_work_at(ease - 0x98).ease, fpu_mul(fpu_sub(0.0f, camera_rail_work_at(ease - 0x98).ease), lwc1(L14_ADDR(0x001624a4))));
+            camera_rail_work_at(ease - 0x98).ease = e;
             yaw = angle_lerp(yaw, next, cubic_interp(1.0f, 0.0f, 1.0f, 0.0f, e));
         } else if (next != 0.0f) {  // (the next keyframe's target, the ease running in)
-            const float e = fpu_add(lwc1(ease), fpu_mul(fpu_sub(1.0f, lwc1(ease)), lwc1(L14_ADDR(0x001624a4))));
-            swc1(ease, e);
+            const float e = fpu_add(camera_rail_work_at(ease - 0x98).ease, fpu_mul(fpu_sub(1.0f, camera_rail_work_at(ease - 0x98).ease), lwc1(L14_ADDR(0x001624a4))));
+            camera_rail_work_at(ease - 0x98).ease = e;
             yaw = angle_lerp(yaw, next, cubic_interp(1.0f, 0.0f, 1.0f, 0.0f, e));
-            swc1(run + 8, here);
-            swc1(run + 0xc, next);
+            camera_rail_work_at(run - 0x88).last_yaw_targets[0] = here;
+            camera_rail_work_at(run - 0x88).last_yaw_targets[1] = next;
         } else {  // (this keyframe's target, the ease running out)
-            const float e = fpu_add(lwc1(ease), fpu_mul(fpu_sub(0.0f, lwc1(ease)), lwc1(L14_ADDR(0x001624a4))));
-            swc1(ease, e);
+            const float e = fpu_add(camera_rail_work_at(ease - 0x98).ease, fpu_mul(fpu_sub(0.0f, camera_rail_work_at(ease - 0x98).ease), lwc1(L14_ADDR(0x001624a4))));
+            camera_rail_work_at(ease - 0x98).ease = e;
             yaw = angle_lerp(yaw, here, cubic_interp(1.0f, 0.0f, 1.0f, 0.0f, e));
-            swc1(run + 8, here);
-            swc1(run + 0xc, next);
+            camera_rail_work_at(run - 0x88).last_yaw_targets[0] = here;
+            camera_rail_work_at(run - 0x88).last_yaw_targets[1] = next;
         }
     }
     // (0x003165b0) the camera at the yaw / pitch / distance from the hero, looking at him 1.5 above, rolled and turned
     const uint32_t ang = f.sp, dir = f.sp + 0x20, up = f.sp + 0x30;
     swc1(ang, yaw);
-    swc1(ang + 4, lwc1(s + 4));
-    swc1(ang + 8, lwc1(s + 8));
+    swc1(ang + 4, camera_rail_work_at(s - 0x60).spring_values[1]);
+    swc1(ang + 8, camera_rail_work_at(s - 0x60).spring_values[2]);
     camera_polar_point(camera_at(cam).position.ee_addr(), ang, HERO_POS);
     vec3_sub(V(dir), V(HERO_POS), camera_at(cam).position.ref());
     vec3_scale(V(up), V(WORLD_UP), -1.5f);
     vec3_add(V(dir), V(dir), V(up));
     vec3_set_length(camera_at(cam).rows[0].ref(), V(dir), 1.0f);
     vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
-    if (lwc1(s + 0xc) != 0.0f) {
-        vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), camera_at(cam).rows[1].ref(), lwc1(s + 0xc));
+    if (camera_rail_work_at(s - 0x60).spring_values[3] != 0.0f) {
+        vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), camera_at(cam).rows[1].ref(), camera_rail_work_at(s - 0x60).spring_values[3]);
         vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);
         vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
     }
-    if (lwc1(s + 0x10) != 0.0f) {
-        vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), V(up), lwc1(s + 0x10));
+    if (camera_rail_work_at(s - 0x60).spring_values[4] != 0.0f) {
+        vec_rotate_axis(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), V(up), camera_rail_work_at(s - 0x60).spring_values[4]);
         vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);
         vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
     }
     vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
     vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
-    sw(st + 0x88, lwu(st + 0x88) + 1);
+    camera_rail_work_at(st).frames = camera_rail_work_at(st).frames + 1;
 }
 
 // orig: L14:0x003167e0

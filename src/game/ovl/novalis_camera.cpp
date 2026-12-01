@@ -25,7 +25,7 @@ constexpr uint32_t RAIL_REV = 0x0013f8c0u;
 constexpr uint32_t HERO_CAM_REQ = 0x001415d4u;
 
 uint32_t entry_of(uint32_t cam) {
-    return lvd::camera(lh(cam + 0x84));
+    return lvd::camera(camera_at(cam).level_index);
 }
 
 uint32_t path_at(int32_t idx) {
@@ -89,49 +89,49 @@ void map_waypoints_to_path(uint32_t wp, uint32_t target, int32_t& seg_idx, float
 void cam_type3_reset(uint32_t cam) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const uint32_t w1 = camera_at(cam).work + 0x80u;
-    swc1(w1 + 0x4cu, lw(data + 0x30u) == 3 ? 0.5f : 1.5f);
-    sw(w1 + 0x40u, 0);
-    swc1(w1 + 0x48u, u2f(0x3e567750u));
+    camera_path_work_at(w1 - 0x80).f_cc = lw(data + 0x30u) == 3 ? 0.5f : 1.5f;
+    camera_path_work_at(w1 - 0x80).f_c0 = 0;
+    camera_path_work_at(w1 - 0x80).f_c8 = u2f(0x3e567750u);
 
     const uint32_t w2 = camera_at(cam).work;
-    swc1(w2 + 0xe0u, 6.0f);
-    swc1(w2 + 0xe4u, 0.5f);
-    swc1(w2 + 0xf0u, 2.0f);
+    camera_path_work_at(w2).f_e0 = 6.0f;
+    camera_path_work_at(w2).f_e4 = 0.5f;
+    camera_path_work_at(w2).f_f0 = 2.0f;
 
     const float k01 = u2f(0x3c23d70au);
     const uint32_t w3 = camera_at(cam).work;
-    swc1(w3 + 0x20u, u2f(0x3a03126fu));
-    swc1(w3 + 0x14u, u2f(0x3e333333u));
-    swc1(w3 + 0x10u, k01);
-    sw(w3 + 0x18u, 0);
-    sh(w3 + 0x1cu, 0);
-    sw(w3 + 0x24u, 0);
-    vec_clear(V(w3));
+    camera_path_work_at(w3).f_20 = u2f(0x3a03126fu);
+    camera_path_work_at(w3).f_14 = u2f(0x3e333333u);
+    camera_path_work_at(w3).f_10 = k01;
+    camera_path_work_at(w3).f_18 = 0;
+    camera_path_work_at(w3).f_1c = 0;
+    camera_path_work_at(w3).f_24 = 0;
+    vec_clear(camera_path_work_at(w3).v_00.ref());
 
     const float d2 = u2f(0x3e4ccccdu);
     const uint32_t w4 = camera_at(cam).work + 0x30u;
-    swc1(w4 + 0x24u, u2f(0x3e99999au));
-    swc1(w4 + 0x20u, k01);
-    swc1(w4 + 0x28u, d2);
-    sh(w4 + 0x2cu, 0);
-    vec_clear(V(w4));
+    camera_path_work_at(w4 - 0x30).f_54 = u2f(0x3e99999au);
+    camera_path_work_at(w4 - 0x30).f_50 = k01;
+    camera_path_work_at(w4 - 0x30).f_58 = d2;
+    camera_path_work_at(w4 - 0x30).f_5c = 0;
+    vec_clear(camera_path_work_at(w4 - 0x30).v_30.ref());
 
     const uint32_t w5 = camera_at(cam).work;
     const uint32_t s0 = w5 + 0x100u;
-    vec_clear(V(s0));
-    vec_clear(V(w5 + 0x120u));
-    swc1(s0 + 0x40u, 3.0f);
-    swc1(s0 + 0x30u, u2f(0x3b449ba6u));
-    swc1(s0 + 0x34u, u2f(0x3dcccccdu));
-    swc1(s0 + 0x38u, d2);
-    sw(s0 + 0x3cu, 0);
+    vec_clear(camera_path_work_at(s0 - 0x100).v_100.ref());
+    vec_clear(camera_path_work_at(w5).v_120.ref());
+    camera_path_work_at(s0 - 0x100).f_140 = 3.0f;
+    camera_path_work_at(s0 - 0x100).f_130 = u2f(0x3b449ba6u);
+    camera_path_work_at(s0 - 0x100).f_134 = u2f(0x3dcccccdu);
+    camera_path_work_at(s0 - 0x100).f_138 = d2;
+    camera_path_work_at(s0 - 0x100).f_13c = 0;
 
     const uint32_t w6 = camera_at(cam).work + 0x150u;
-    sw(w6, 0);
-    sw(w6 + 0x10u, 1u);
-    sw(w6 + 0x4u, 0);
-    sw(w6 + 0x8u, 0);
-    sw(w6 + 0xcu, 0);
+    camera_path_work_at(w6 - 0x150).f_150 = 0;
+    camera_path_work_at(w6 - 0x150).f_160 = 1u;
+    camera_path_work_at(w6 - 0x150).f_154.set_as<uint32_t>(0);
+    camera_path_work_at(w6 - 0x150).f_158 = 0;
+    camera_path_work_at(w6 - 0x150).f_15c = 0;
 
     if (lw(data + 0x30u) == 2 && lh(data + 0x34u) == 0) {
         const uint32_t wp0 = path_at(lw(data + 0x28u));
@@ -228,16 +228,16 @@ void cam_type3_update(uint32_t cam) {
         const float rail_off = lwc1(RAIL_OFF);
         sp78 = rail_seg;
         sp7c = rail_off;
-        sw(w + 0x150u, static_cast<uint32_t>(rail_seg));
-        swc1(w + 0x154u, rail_off);
+        camera_path_work_at(w).f_150 = static_cast<uint32_t>(rail_seg);
+        camera_path_work_at(w).f_154 = rail_off;
 
         int32_t adv_seg = rail_seg;
         float adv_off = rail_off;
         Vec4 adv_out{};
         path_advance_v(lvd::path(path_idx), adv_out, &adv_seg, &adv_off, 0, 1.0f);
-        sw(w + 0x150u, static_cast<uint32_t>(adv_seg));
-        swc1(w + 0x154u, adv_off);
-        V(w + 0x80u) = adv_out;
+        camera_path_work_at(w).f_150 = static_cast<uint32_t>(adv_seg);
+        camera_path_work_at(w).f_154 = adv_off;
+        camera_path_work_at(w).v_80.ref() = adv_out;
 
         const uint32_t rail_path = lwu(RAIL_PATH);
         const uint32_t cam_path = lvd::path(path_idx);
@@ -253,8 +253,8 @@ void cam_type3_update(uint32_t cam) {
         look_base = seg_off;
 
         camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, target.x, k_aim, damp, 0.0f, w + 0x0u);
-        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, k_aim, damp, 0.0f, w + 0x4u);
-        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, k_aim, damp, 0.0f, w + 0x8u);
+        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, k_aim, damp, 0.0f, camera_path_work_at(w).v_00.y.ee_addr());
+        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, k_aim, damp, 0.0f, camera_path_work_at(w).v_00.z.ee_addr());
     } else if (mode == 2) {
         const uint32_t cam_path = path_at(path_idx);
         const uint32_t wp1 = path_at(lw(data + 0x2cu));
@@ -276,7 +276,7 @@ void cam_type3_update(uint32_t cam) {
             ++span;
         }
 
-        sw(w + 0x160u, static_cast<uint32_t>(span));
+        camera_path_work_at(w).f_160 = static_cast<uint32_t>(span);
         const float rail_span_len = lvd::path_f32(wp1 + static_cast<uint32_t>(span) * 0x10u + 0x14u);
         const int32_t n_wp = lvd::path_n(wp1);
         const int32_t prev_wp = ee_rem(span + n_wp - 1, n_wp);
@@ -307,11 +307,11 @@ void cam_type3_update(uint32_t cam) {
             k_aim = fpu_mul(k_aim, k_mult);
             k_pos = fpu_mul(k_mult, u2f(0x3c23d70au));
         }
-        approach_step(w + 0x10u, k_pos, u2f(0x391d4952u));
+        approach_step(camera_path_work_at(w).f_10.ee_addr(), k_pos, u2f(0x391d4952u));
 
-        camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, target.x, lwc1(w + 0x10u), damp, 0.0f, w + 0x0u);
-        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, lwc1(w + 0x10u), damp, 0.0f, w + 0x4u);
-        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, lwc1(w + 0x10u), damp, 0.0f, w + 0x8u);
+        camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, target.x, camera_path_work_at(w).f_10, damp, 0.0f, w + 0x0u);
+        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, camera_path_work_at(w).f_10, damp, 0.0f, camera_path_work_at(w).v_00.y.ee_addr());
+        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, camera_path_work_at(w).f_10, damp, 0.0f, camera_path_work_at(w).v_00.z.ee_addr());
     } else {
         const uint32_t cam_path = path_at(path_idx);
         Vec4 target{};
@@ -329,8 +329,8 @@ void cam_type3_update(uint32_t cam) {
 
         const float k_base = u2f(0x3c23d70au);
         camera_at(cam).position.x = camera_spring(camera_at(cam).position.x, target.x, k_base, damp, 0.0f, w + 0x0u);
-        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, k_base, damp, 0.0f, w + 0x4u);
-        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, k_base, damp, 0.0f, w + 0x8u);
+        camera_at(cam).position.y = camera_spring(camera_at(cam).position.y, target.y, k_base, damp, 0.0f, camera_path_work_at(w).v_00.y.ee_addr());
+        camera_at(cam).position.z = camera_spring(camera_at(cam).position.z, target.z, k_base, damp, 0.0f, camera_path_work_at(w).v_00.z.ee_addr());
     }
 
     if (lw(data + 0x24u) < 0) {
@@ -348,7 +348,7 @@ void cam_type3_update(uint32_t cam) {
     }
 
     Vec4 up_off{}, aim_pt{}, dir{};
-    vec3_set_length(up_off, camera_view().axis.ref(), lwc1(w + 0x80u + 0x4cu));
+    vec3_set_length(up_off, camera_view().axis.ref(), camera_path_work_at(w).f_cc);
     vec3_add(aim_pt, up_off, look_base);
     vec3_sub(dir, aim_pt, camera_at(cam).position.ref());
 
@@ -359,8 +359,8 @@ void cam_type3_update(uint32_t cam) {
         off_ang = fpu_sub(u2f(0x3fc90fdbu), asin_f(vec3_dot(dir, camera_at(cam).rows[0].ref())));
     }
 
-    approach_step(w + 0x50u, k_aim, u2f(0x391d4952u));
-    const float turn = camera_angle_spring(0.0f, off_ang, lwc1(w + 0x50u), damp, 0.0f, w + 0x64u);
+    approach_step(camera_path_work_at(w).f_50.ee_addr(), k_aim, u2f(0x391d4952u));
+    const float turn = camera_angle_spring(0.0f, off_ang, camera_path_work_at(w).f_50, damp, 0.0f, camera_path_work_at(w).f_64.ee_addr());
 
     Vec4 axis{};
     vec3_cross_ba(axis, dir, camera_at(cam).v_40.ref());
