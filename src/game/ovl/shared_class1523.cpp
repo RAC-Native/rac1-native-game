@@ -7,6 +7,7 @@
 //
 // The pvars: +0 the velocity, +0x10 the frames charged, +0x14 the frames flown, +0x2c its light region (-1: none), +0x2e the
 // button held (cleared every frame).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1523.h>
 
 #include <game/collision/collision.h>
@@ -23,7 +24,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;
 constexpr uint32_t GIANT_CLANK = 2;  // (the hero moby's mode byte +0x24)
 
 // the streaks' life (frames)
@@ -91,12 +91,12 @@ void class1523_update(uint32_t m) {
     const uint32_t dir = f, rnd = f + 0x10, at = f + 0x20;
     const uint32_t pos = m + 0x10;
     if (st == 0) {
-        if (lh(pv + 0x2e) == 0 || lbu(0x001413f4) != GIANT_CLANK) {  // (fired)
+        if (lh(pv + 0x2e) == 0 || hero_view().form != GIANT_CLANK) {  // (fired)
             sw(OV(0x0015f320), 0);
             sw(OV(0x0015f330), 0);
             sw(pv + 0x10, 0);
-            swc1(pv, fpu_mul(cos_vu(lwc1(HERO + 0x98)), fpu_mul(dt(), 40.0f)));
-            const float s = sin_vu(lwc1(HERO + 0x98));
+            swc1(pv, fpu_mul(cos_vu(hero_view().rot.z), fpu_mul(dt(), 40.0f)));
+            const float s = sin_vu(hero_view().rot.z);
             sw(pv + 8, 0);
             swc1(pv + 4, fpu_mul(s, fpu_mul(dt(), 40.0f)));
             sb(m + 0x20, 1);
@@ -183,7 +183,7 @@ void class1523_update(uint32_t m) {
             sh(pv + 0x2c, 0xffff);
         }
     }
-    bool gone = frame_scale_i(0x3c) < lw(pv + 0x14) || lbu(0x001413f4) != GIANT_CLANK;
+    bool gone = frame_scale_i(0x3c) < lw(pv + 0x14) || hero_view().form != GIANT_CLANK;
     if (!gone) {
         vec3_add_inplace(V(pos), V(pv));
         for (uint32_t k = 0; k < 3 && !gone; ++k) {

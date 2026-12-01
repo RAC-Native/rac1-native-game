@@ -6,6 +6,7 @@
 // cutscene and movie (the coordinates of level 5) and opens the planet map. With its explosions, the blast and the
 // pieces' launch. Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data
 // is L6_ADDR (the ship's tuning and the particles' at 0x1620f4 .. 0x162194), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -30,8 +31,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position, +0x2fc the moby he stands on)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 const float kPi = u2f(0x40490fdbu);
 const float kTwoPi = u2f(0x40c90fdbu);
 
@@ -356,7 +355,7 @@ void blg_class1109_update_l6(uint32_t m) {
     swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), lwc1(L6_ADDR(0x001620f8))));
     if (lw(L6_ADDR(0x00162104)) != 0) {  // (a flash asked for)
         sw(L6_ADDR(0x00162104), 0);
-        lq_sq(spot, PLAYER + 0xd0);
+        lq_sq(spot, hero_view().centre.ee_addr());
         flash_spawn(spot, frame_scale_i(lw(L6_ADDR(0x00162108))), lwu(L6_ADDR(0x0016210c)), lwu(L6_ADDR(0x00162110)));
     }
     // a flight starts: the fade, the scripted camera at the route's first camera point looking at the look path's first,
@@ -391,7 +390,7 @@ void blg_class1109_update_l6(uint32_t m) {
         sh(m + 0x32, 0x80);
         const uint32_t set = lbu(m + 0x53);
         sb(m + 0x20, 1);
-        sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));  // (the hero moby's look)
+        sd(m + 0x38, ld(hero_view().moby + 0x38));  // (the hero moby's look)
         if (set != 2) moby_anim_set(m, 2, 0, 0);
         sw(pv + 0xbc, 0);
         sw(pv + 0xc0, 0);
@@ -401,7 +400,7 @@ void blg_class1109_update_l6(uint32_t m) {
         bool busy = false;  // (a voice line playing while 0x15ee1c / 0x15ee1d is set)
         if (lbu(0x0015ee1d) != 0 || lbu(0x0015ee1c) != 0)
             busy = lw(L6_ADDR(0x00179b90)) != 0 || lw(L6_ADDR(0x00179bb4)) != -1;
-        const bool on_it = !busy && lwu(PLAYER + 0x2fc) == m && lh(PLAYER + 0x30e) == 0;
+        const bool on_it = !busy && hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0;
         if (on_it || lw(L6_ADDR(0x00162100)) != 0) {
             ship_offer_l6(m);
             const bool asked = lw(L6_ADDR(0x00162100)) != 0;
@@ -451,15 +450,15 @@ void blg_class1109_update_l6(uint32_t m) {
             }
         } else if (lw(pv + 0x110) == 0) {
             // Ratchet elsewhere in the station: the ship moved to the site near him
-            if (lw(pv + 0xbc) == 0 && point_in_box(HERO_POS, lw(pv + 0x100)) != 0) {
+            if (lw(pv + 0xbc) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x100)) != 0) {
                 ship_to_box(m, pv + 0xa8);
                 sw(pv + 0xbc, 2);
                 sw(L6_ADDR(0x0015fdf8), 0);
-            } else if (lw(pv + 0xbc) == 2 && point_in_box(HERO_POS, lw(pv + 0x104)) != 0) {
+            } else if (lw(pv + 0xbc) == 2 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x104)) != 0) {
                 ship_to_box(m, pv + 0xa0);
                 sw(pv + 0xbc, 0);
                 sw(L6_ADDR(0x0015fdf8), 0);
-            } else if (lw(pv + 0xbc) != 1 && point_in_box(HERO_POS, lw(pv + 0x108)) != 0) {
+            } else if (lw(pv + 0xbc) != 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x108)) != 0) {
                 ship_to_box(m, pv + 0xa4);
                 sw(pv + 0xbc, 1);
                 sw(L6_ADDR(0x0015fdf8), 1);
@@ -470,7 +469,7 @@ void blg_class1109_update_l6(uint32_t m) {
         break;
     }
     case 2:
-        if (point_in_box(HERO_POS, lw(pv + 0xf0)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xf0)) == 0) break;
         sw(pv + 0xc0, 2);
         swc1(pv + 0xc4, lwc1(L6_ADDR(0x001620f4)));
         swc1(pv + 0xc8, lwc1(L6_ADDR(0x001620f8)));
@@ -518,7 +517,7 @@ void blg_class1109_update_l6(uint32_t m) {
     }
     case 6: {
         const uint32_t bot = table_moby(lwu(pv + 0x10c));
-        if (!(vec2_distance(V(HERO_POS), V(bot + 0x10)) < 3.5f)) break;
+        if (!(vec2_distance(hero_view().pos.ref(), V(bot + 0x10)) < 3.5f)) break;
         lq_sq(spot, bot + 0x10);
         lq_sq(angles, bot + 0x40);
         swc1(angles + 8, angle_add(lwc1(angles + 8), u2f(0x40490fd0u)));  // (a half turn, 3.14159)

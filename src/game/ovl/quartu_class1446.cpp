@@ -17,6 +17,7 @@
 // the hero's head (0x13f420) while he is within 8 in front of it and moving (two seconds after he stops), else a point it
 // picks at random around itself every 3 to 5 seconds. The original's order of calls and float operations is kept. Header
 // quartu_mobys.h.
+#include <game/hero/hero.h>
 #include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
 
@@ -44,8 +45,6 @@ namespace {
 
 constexpr float HALF_PI = 1.5707963705062866f;  // 0x3fc90fdb
 constexpr float DEG = 0.01745329238474369f;     // 0x3c8efa35: one degree in radians
-constexpr uint32_t HERO_HEAD = 0x0013f420;      // the player block's +0xd0
-constexpr uint32_t HERO_SPEED = 0x0013f450;     // the player block's +0x100
 
 bool in_scene() { return lw(L15_ADDR(0x0015f5c4u)) == 2; }
 
@@ -66,7 +65,7 @@ void qua_class1446_update_l15(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     class_mates_mark_fixed(m, 1);  // (the level's copy 0x2ec678: joint 1)
     if (lw(pv + 0x14c) == -1) return;
-    if (lbu(HERO_FORM) != 2) {  // its linked moby hidden while the hero is not Giant Clank
+    if (hero_view().form != 2) {  // its linked moby hidden while the hero is not Giant Clank
         sw(lwu(OV(0x0015ffd8)) + (lwu(pv + 0x14c) << 8) + 0x94, 0);
         const uint32_t link = lwu(OV(0x0015ffd8)) + (lwu(pv + 0x14c) << 8);
         sh(link + 0x34, lhu(link + 0x34) | 0x41);
@@ -101,8 +100,8 @@ void qua_class1446_update_l15(uint32_t m) {
         retire_checkpoint_mates(m, pv);
         break;
     case 1: {  // (0x002ec96c)
-        if (point_in_box(HERO_POS, lw(pv + 0x27c)) == 0) break;
-        const uint32_t free = lwu(HERO + 0x208c);
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x27c)) == 0) break;
+        const uint32_t free = hero_view().substate.as<uint32_t>();
         if (!(free < 2 || free == 9)) break;
         if (talk_update(m, pv) == 0) break;
         checkpoint_mark_collected(lwu(pv + 0x280));
@@ -125,7 +124,7 @@ void qua_class1446_update_l15(uint32_t m) {
         sb(m + 0x20, 3);
         break;
     case 3: {  // (0x002ecac0)
-        if (lbu(HERO + 0x20a4) != 2) break;
+        if (hero_view().form != 2) break;
         if (const int32_t k = lw(pv + 0x158); k != -1) {
             const uint32_t o = lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(k) << 8);
             if (o != 0 && lbu(o + 0x20) != 0xfe && lbu(o + 0x20) != 0xfd) {
@@ -186,10 +185,10 @@ void qua_class1446_update_l15(uint32_t m) {
     // ---- the head's look point: the hero's head while he is near, in front and moving (two seconds after he stops)
     float stiff = u2f(0x3ca3d70a), damp = u2f(0x3e99999a);  // (0.02, 0.3)
     bool timer_left = false;  // (the hero is not in front: the look timer +0x274 read as it is)
-    if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 8.0f) {
-        const float to_hero = atan2_f(fpu_sub(lwc1(HERO + 0xd0), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0xd4), lwc1(m + 0x14)));
+    if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+        const float to_hero = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
         if (angle_dist(lwc1(m + 0x48), to_hero) < HALF_PI) {
-            if (u2f(0x3c23d70a) < vec3_length(V(HERO_SPEED))) sw(pv + 0x274, static_cast<uint32_t>(frame_scale_i(0x78)));  // (0.01)
+            if (u2f(0x3c23d70a) < vec3_length(hero_view().vel.ref())) sw(pv + 0x274, static_cast<uint32_t>(frame_scale_i(0x78)));  // (0.01)
             else tick32(pv + 0x274);
         } else {
             timer_left = true;
@@ -199,7 +198,7 @@ void qua_class1446_update_l15(uint32_t m) {
     }
     if (timer_left && lwu(pv + 0x274) != 0) {
         sw(pv + 0x274, 0);
-        V(pv + 0x260) = V(HERO_HEAD);
+        V(pv + 0x260) = hero_view().centre.ref();
     }
     // a new point around itself every 3 to 5 seconds: 6 away, up to 90 degrees to each side, up to 30 degrees up
     if (tick32(pv + 0x278) != 0) {
@@ -211,7 +210,7 @@ void qua_class1446_update_l15(uint32_t m) {
     }
     Vec4 look;
     if (lwu(pv + 0x274) != 0) {
-        look = V(HERO_HEAD);
+        look = hero_view().centre.ref();
         stiff = u2f(0x3d23d70a);  // (0.04)
         damp = u2f(0x3e99999a);
     } else {

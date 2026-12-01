@@ -1,4 +1,5 @@
 // Ported overlay code: the Swingshot's grapple hook moby (class 0xd1, update 0x2c7070).
+#include <game/hero/hero.h>
 #include <game/ovl/grapple.h>
 
 #include <game/math/vecmath.h>
@@ -24,7 +25,7 @@ void swingshot_grapple_update(uint32_t m) {
         return;
     }
 
-    if ((lhu(hand + 0x34) & 0x1u) != 0 || lbu(0x001413ffu) != 0) {
+    if ((lhu(hand + 0x34) & 0x1u) != 0 || hero_view().byte_20af != 0) {
         sh(m + 0x34, lhu(m + 0x34) | 0x0041u);
     } else {
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);

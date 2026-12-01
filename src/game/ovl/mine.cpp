@@ -5,6 +5,7 @@
 // normal, +0x30 the hand moby, +0x34 / +0x36 the arc's frames left / flag, +0x40..0x4c the
 // armed spin / target, +0x50 in water, +0x54 the thing it hit, +0x58 the fuse, +0x5c its stamp
 // (-1: the glove's eighth-oldest mine, to go), +0x60..0x70 roll / tilt, +0x74 the frame it landed.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 // orig: (helper) a function's stack frame in the EE stack (its slots addressed as in the original)
 struct StackFrame {
     uint32_t n, base;
@@ -36,22 +36,22 @@ struct StackFrame {
 // the aim marker's draw callback 0x2a9c50 registered; 1 when a point was found.
 // orig: 0x002aa2a8
 int32_t mine_predict(uint32_t pv, uint32_t mine, int32_t mode) {
-    if (lw(P + 0x2084) == 0x72) return 0;
+    if (hero_view().state == 0x72) return 0;
     if (lw(OV(0x0015f5c4)) != 0) return 0;
     StackFrame fr(0xe0);
     const uint32_t sp = fr.base;
     V(sp + 0x20) = V(mine + 0x10);
     int32_t life;
     if (lbu(mine + 0x20) == 0) {
-        const float x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu);
-        const float y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu);
+        const float x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu);
+        const float y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu);
         swc1(sp, x);
         sw(sp + 8, 0);
         swc1(sp + 4, y);
-        vec3_add(V(sp), V(sp), V(P + 0x80));
+        vec3_add(V(sp), V(sp), hero_view().pos.ref());
         swc1(sp + 8, lwc1(sp + 8) + u2f(0x3efb4cc2u));
         V(sp + 0x10) = V(pv);
-        if (lwu(P + 0x2fc) != 0 && moby_pvar_word2(lwu(P + 0x2fc)) != 0 && mode != 0) vec3_add(V(sp + 0x10), V(sp + 0x10), V(P + 0x100));
+        if (hero_view().word_2fc.as<uint32_t>() != 0 && moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) != 0 && mode != 0) vec3_add(V(sp + 0x10), V(sp + 0x10), hero_view().vel.ref());
         life = frame_scale_i(0x78);
     } else {
         const uint32_t hpv = lwu(lwu(pv + 0x30) + 0x78);
@@ -62,9 +62,9 @@ int32_t mine_predict(uint32_t pv, uint32_t mine, int32_t mode) {
     }
     sw(sp + 0x40, static_cast<uint32_t>(life));
     const float z0 = lwc1(sp + 8);
-    V(sp + 0x30) = V(lwu(P + 0x2080) + 0x10);
+    V(sp + 0x30) = V(hero_view().moby + 0x10);
     swc1(sp + 0x38, z0);
-    if (segment_collide(sp + 0x30, sp, 0x10, lwu(P + 0x2080), 0) != 0) {
+    if (segment_collide(sp + 0x30, sp, 0x10, hero_view().moby, 0) != 0) {
         if (sub_001f35d8() != 0 && coll_hit_flags_signed() > 0) V(pv + 0x10) = coll_hit_point();
     }
     for (;;) {
@@ -136,16 +136,16 @@ void mine_update(uint32_t m) {
     pv = lwu(m + 0x78);
     {
         uint32_t fl = lhu(m + 0x34);
-        if ((lbu(P + 0x20a5) != 0 || lbu(P + 0x20af) != 0) && lbu(m + 0x20) == 0) fl |= 0x41;
+        if ((hero_view().byte_20a5 != 0 || hero_view().byte_20af != 0) && lbu(m + 0x20) == 0) fl |= 0x41;
         else fl &= 0xffbe;
         sh(m + 0x34, fl);
     }
     {
-        const uint32_t item = lwu(P + 0x1090);
+        const uint32_t item = hero_view().slots[0].moby;
         if (!(item != 0 && lh(item + 0xa6) == 0xbe)) {
             if (lbu(m + 0x20) == 0) goto L_retire;
         }
-        if (lbu(P + 0x20a4) != 0) {
+        if (hero_view().form != 0) {
             if (lbu(m + 0x20) == 0) goto L_retire;
         }
     }
@@ -153,7 +153,7 @@ void mine_update(uint32_t m) {
         const uint32_t hand = lwu(pv + 0x30);
         if (hand != 0 && lbu(hand + 0x20) != 0xfe && lbu(hand + 0x20) != 0xfd && lh(hand + 0xa6) == 0xbe && lh(pv + 0x36) == 0) {
             if (0.0f < vec3_length(V(pv))) {
-                if (lwu(P + 0x2fc) == 0 || moby_pvar_word2(lwu(P + 0x2fc)) == 0) {
+                if (hero_view().word_2fc.as<uint32_t>() == 0 || moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) == 0) {
                     (void)mine_predict(pv, m, 1);
                 } else if (mine_predict(pv, m, 0) == 0) {
                     (void)mine_predict(pv, m, 2);
@@ -163,7 +163,7 @@ void mine_update(uint32_t m) {
     }
     if (lbu(m + 0x20) == 0) {
         // the mine in the hand: its matrix the hand's chain point turned by pi
-        const uint32_t item = lwu(P + 0x1090);
+        const uint32_t item = hero_view().slots[0].moby;
         if (item == 0) goto L_retire;
         if (lh(item + 0xa6) != 0xbe) goto L_retire;
         Vec4 ang{};
@@ -266,7 +266,7 @@ L_aacec:
     }
     hitm = coll_hit_moby();
     if (lh(hitm + 0xa6) == lh(m + 0xa6)) goto L_aad88;
-    if (hitm == lwu(P + 0x2080)) goto L_aad88;
+    if (hitm == hero_view().moby) goto L_aad88;
     if (hitm == lwu(pv + 0x30)) goto L_aad88;
     sb(m + 0xbc, 1);
     if (lbu(m + 0x20) == 1) goto L_ab7e4;
@@ -301,7 +301,7 @@ L_aad88:
     V(sp + 0x130) = coll_hit_normal();
     goto L_ab198;
 L_aaeb8:
-    if (hitm == lwu(P + 0x2080)) goto L_aaed4;
+    if (hitm == hero_view().moby) goto L_aaed4;
     if (hitm != lwu(pv + 0x30)) goto L_aaee4;
 L_aaed0:
 L_aaed4:
@@ -531,8 +531,8 @@ L_ab7e8:
         sb(m + 0xbc, 1);
         goto L_abba0;
     }
-    if (vec2_distance(V(lwu(P + 0x2080) + 0x10), V(pos)) < u2f(0x3f400000u)) {
-        const float d = abs_f(lwc1(m + 0x18) - lwc1(P + 0x88));
+    if (vec2_distance(V(hero_view().moby + 0x10), V(pos)) < u2f(0x3f400000u)) {
+        const float d = abs_f(lwc1(m + 0x18) - hero_view().pos.z);
         if (d < u2f(0x3e800000u)) {
             if ((lbu(m + 0x20) & 0x10) != 0) {
                 sb(m + 0xbc, 1);
@@ -541,12 +541,12 @@ L_ab7e8:
         }
     }
     // 2ab8e0
-    if (vec3_distance(V(lwu(P + 0x2080) + 0x10), V(pos)) < u2f(0x3f400000u)) {
+    if (vec3_distance(V(hero_view().moby + 0x10), V(pos)) < u2f(0x3f400000u)) {
         // the hero is on it: it is pushed out of him (a walker step)
-        vec3_sub(V(sp + 0x140), V(pos), V(lwu(P + 0x2080) + 0x10));
+        vec3_sub(V(sp + 0x140), V(pos), V(hero_view().moby + 0x10));
         V(sp + 0x120) = V(sp + 0x140);
         vec3_set_length(V(sp + 0x120), V(sp + 0x120), u2f(0x3f400000u));
-        vec3_add(V(sp + 0x140), V(lwu(P + 0x2080) + 0x10), V(sp + 0x120));
+        vec3_add(V(sp + 0x140), V(hero_view().moby + 0x10), V(sp + 0x120));
         V(sp + 0x130) = V(sp + 0x140);
         (void)walker_step(m, pos, sp + 0x130, 0, u2f(0x3ecccccdu), u2f(0x3e800000u), u2f(0x3e800000u), u2f(0x3f060a92u));
         goto L_abba4;
@@ -860,7 +860,7 @@ L_ac7a0:
     if (f27 < u2f(0x41a00000u)) camera_view().shake.x = u2f(0x3ecccccdu) - f27 * u2f(0x3c8f5c29u);
     else camera_view().shake.x = u2f(0x3d4cccd0u);
     camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
-    (void)vec3_distance(V(pos), V(P + 0x80));
+    (void)vec3_distance(V(pos), hero_view().pos.ref());
     if (inventory_view().gold[0x11] != 0) (void)effect_spawn(sp + 0x70, pos, 0, 0);
     else (void)effect_spawn(sp + 0x20, pos, 0, 0);
     moby_list_remove(m, OV(0x001b07b0));

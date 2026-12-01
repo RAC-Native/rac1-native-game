@@ -4,6 +4,7 @@
 // of Ratchet's reach; hit once it is thrown, drops its bolts and bursts on landing. With its helper that picks its
 // critters. Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (its speed
 // 0x161c50, the camera's position 0x1675c0), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -17,9 +18,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
-constexpr uint32_t HERO_MOBY = 0x001413d0;  // the hero's moby
 constexpr int32_t kCritters = 50;           // the slots of the critter list (pvars +0x158)
 
 float dt() { return lwc1(0x0015ed6c); }  // the frame's time scale
@@ -112,7 +110,7 @@ void bat_class452_update_l8(uint32_t m) {
         swc1(pv + 0x84, 0.0005f);
         swc1(pv + 0x88, fpu_mul(dt(), 8.0f));
         sb(pv + 0xad, 0);
-        move_state_start(m, pv + 0x70, 4, 1, 0, heading(lwc1(HERO_POS), lwc1(HERO_POS + 4), lwc1(m + 0x10), lwc1(m + 0x14)));
+        move_state_start(m, pv + 0x70, 4, 1, 0, heading(hero_view().pos.x, hero_view().pos.y, lwc1(m + 0x10), lwc1(m + 0x14)));
         sb(pv + 0x67, 0x78);
         moby_drop_bolts(m, 0, -1);
         sb(m + 0x20, 8);
@@ -132,7 +130,7 @@ void bat_class452_update_l8(uint32_t m) {
         }
         sh(m + 0x34, lhu(m + 0x34) | 0x1000u);
         sb(pv + 0x29, 0);
-        sd(m + 0x38, ld(lwu(HERO_MOBY) + 0x38));
+        sd(m + 0x38, ld(hero_view().moby + 0x38));
         vec_clear(V(pv + 0x40));
         sb(m + 0x20, 1);
         anim_to(m, 1, 0);
@@ -140,7 +138,7 @@ void bat_class452_update_l8(uint32_t m) {
     }
     case 1:  // (0x002e3060) waiting for Ratchet
         lvd::path_copy_row(goal, lvd::path(lw(pv + 0x220)) + 0x10);
-        if (vec3_distance(V(HERO_POS), V(goal)) < 24.0f) {
+        if (vec3_distance(hero_view().pos.ref(), V(goal)) < 24.0f) {
             bolt_thief_gather_l8(m);
             sb(m + 0x20, 5);
             anim_to(m, 3, 6);
@@ -230,18 +228,18 @@ void bat_class452_update_l8(uint32_t m) {
         turn_to(m, pv, path_pt(lwu(rec + 0x10), next));
         lvd::path_copy_row(goal, path_pt(lwu(rec + 0x10), next));
         if (step_to(m, goal, step)) sw(rec, static_cast<uint32_t>(next));
-        if (19.0f < vec3_distance(V(HERO_POS), V(m + 0x10))) sb(m + 0x20, 7);
+        if (19.0f < vec3_distance(hero_view().pos.ref(), V(m + 0x10))) sb(m + 0x20, 7);
         break;
     }
     case 7: {  // (0x002e36bc) out of reach, facing Ratchet
-        yaw_turn_damped(m, pv + 0x224, heading(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(HERO_POS), lwc1(HERO_POS + 4)), 0.01f,
+        yaw_turn_damped(m, pv + 0x224, heading(lwc1(m + 0x10), lwc1(m + 0x14), hero_view().pos.x, hero_view().pos.y), 0.01f,
                         0.3f, 0.1f);
-        const float dist = vec3_distance(V(HERO_POS), V(m + 0x10));
+        const float dist = vec3_distance(hero_view().pos.ref(), V(m + 0x10));
         if (!(dist < 17.0f) && dev_25f878(m) == 0) break;
         const uint32_t rec = pv + 0x100;
         sb(m + 0x20, 6);
         const int32_t next = next_point(rec);
-        if (vec3_distance(V(HERO_POS), lvd::path_row(path_pt(lwu(rec + 0x10), next))) < dist)
+        if (vec3_distance(hero_view().pos.ref(), lvd::path_row(path_pt(lwu(rec + 0x10), next))) < dist)
             sb(rec + 4, static_cast<uint32_t>(-static_cast<int32_t>(static_cast<int8_t>(lbu(rec + 4)))));
         break;
     }

@@ -5,6 +5,7 @@
 // and the warship's build, follow and hit helpers. Header batalia_own.h; registered in batalia_mobys.cpp. Addresses are
 // level 8's (`orig: L8:`); its own data is L8_ADDR (splash and warship tuning at 0x161c00 .. 0x161c4c), the base ELF's
 // are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -17,8 +18,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
-constexpr uint32_t HERO_MOBY = 0x001413d0;
 constexpr uint32_t kWarshipPieces = 33;  // the piece records after the warship's own (pvars +0x70 .. +0x27f)
 
 const float kDegToRad = u2f(0x3c8efa35u);
@@ -179,7 +178,7 @@ uint32_t bat_piece_spawn_l8(uint32_t parent, uint32_t cls, uint32_t piece_joint,
         sb(piece + 0x30, 0xff);
         sb(piece + 0x31, 1);
         sh(piece + 0x34, lhu(piece + 0x34) | 0x4000u);
-        sd(piece + 0x38, ld(lwu(HERO_MOBY) + 0x38));
+        sd(piece + 0x38, ld(hero_view().moby + 0x38));
         lq_sq(piece + 0x40, parent + 0x40);
         moby_chain_point_v(piece, piece_joint, V(at));
         moby_chain_point_v(parent, parent_joint, V(want));
@@ -291,7 +290,7 @@ void warship_pieces_follow_l8(uint32_t m) {
     spin_drum(pv + 0xf0, false);
     const uint32_t gun1 = lwu(pv + 0x90);
     if (gun1 != 0) {
-        const float yaw = heading(lwc1(gun1 + 0x10), lwc1(gun1 + 0x14), lwc1(HERO_POS), lwc1(HERO_POS + 4));
+        const float yaw = heading(lwc1(gun1 + 0x10), lwc1(gun1 + 0x14), hero_view().pos.x, hero_view().pos.y);
         swc1(lwu(pv + 0x90) + 0x48, yaw);
     }
     for (uint32_t k = 1; k <= kWarshipPieces; ++k) {

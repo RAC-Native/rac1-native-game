@@ -22,6 +22,7 @@
 // PAL: the 2.00 disc's build (1.02) starts the beam's run-up (state 2) from state 1 only while the target is nearer
 // than 15.0, and takes state 7 otherwise: 1.02 Fixes, fix 44 (fixes102_gemlik_robot_reach), the 2.00 disc's own code
 // whatever the row. The three helpers and the 1.00 disc's build: relocations only.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -267,7 +268,7 @@ void gml_308d10_l13(uint32_t m) {
         if (box == -1 || point_in_box(pv + 0x120, box) != 0) sw(pv + 0x1a4, 0xffffffffu);
         else sw(pv + 0x164, 2);
     }
-    if (lw(pv + 0x160) == 0) sw(pv + 0x160, lwu(0x001413d0));
+    if (lw(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
 
     const float floor = floor_probe_v(0.5f, V(m + 0x10), 0);
     auto fall = [m, pv]() {

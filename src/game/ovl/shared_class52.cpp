@@ -10,6 +10,7 @@
 // +0x160 the target, +0x164 2 when out of reach, +0x180 its path (an index of the path table), +0x184 the life timer,
 // +0x188 the search's range, +0x18c the yaw's rate, +0x190 the search timer, +0x194 the sound's channel, +0x198 whether
 // it closes in, +0x280 the joint's scale.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class52.h>
 
 #include <game/math/vecmath.h>
@@ -168,7 +169,7 @@ void class52_hit(uint32_t m) {
             else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x128)))) sw(pv + 0x164, 2);
         }
     }
-    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, lwu(0x001413d0));
+    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
     ee_stack_free(0xa0);
 }
 
@@ -265,13 +266,13 @@ void class52_update(uint32_t m) {
             swc1(dir, fpu_mul(cos_vu(lwc1(m + 0x48)), lwc1(pv + 0xf4)));
             swc1(dir + 4, fpu_mul(sin_vu(lwc1(m + 0x48)), lwc1(pv + 0xf4)));
             sw(dir + 8, 0);
-            const float over = fpu_add(lwc1(0x0013f3d8), u2f(0x3f4ccccdu));  // (0.8)
+            const float over = fpu_add(hero_view().pos.z, u2f(0x3f4ccccdu));  // (0.8)
             const float k = lwc1(m + 0x18) < over ? u2f(0x3dcccccdu) : u2f(0x3d4ccccdu);  // (0.1 below, else 0.05)
             rise = fpu_mul(fpu_sub(over, z0), k);
         } else {
             sd(dir, 0);
             sd(dir + 8, 0);
-            const float over = fpu_add(lwc1(0x0013f3d8), u2f(0x3e4ccccdu));  // (0.2)
+            const float over = fpu_add(hero_view().pos.z, u2f(0x3e4ccccdu));  // (0.2)
             const float k = lwc1(m + 0x18) < over ? u2f(0x3dcccccdu) : u2f(0x3d4ccccdu);
             rise = fpu_mul(fpu_sub(over, z0), k);
         }

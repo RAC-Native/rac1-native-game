@@ -12,6 +12,7 @@
 //     1 / 12 / 0.11.
 // No VU0 instruction of its own: the vector helpers are the engine's host ports, as the transliteration called them. The
 // original's order of calls and float operations is kept. Header quartu_mobys.h.
+#include <game/hero/hero.h>
 #include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
 #include <game/camera/cameras.h>
@@ -38,13 +39,13 @@ uint32_t data_of(uint32_t cam) { return lvd::camera_data_of(lvd::camera(camera_a
 // orig: L15:0x002f85a8
 bool qua_2f85a8_l15(uint32_t cam) {
     const uint32_t d = data_of(cam);
-    if (lw(d + 0x28) >= 0 && point_in_cylinder(HERO_POS, lw(d + 0x28)) != 0) return false;  // (its excluded cylinder)
-    if (lw(d + 0xc) >= 0) return point_in_box(HERO_POS, lw(d + 0xc)) != 0;
-    if (lw(d + 0x10) >= 0) return point_in_cylinder(HERO_POS, lw(d + 0x10)) != 0;
-    if (lw(d + 0x8) >= 0) return point_in_sphere(HERO_POS, lw(d + 0x8)) != 0;
+    if (lw(d + 0x28) >= 0 && point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x28)) != 0) return false;  // (its excluded cylinder)
+    if (lw(d + 0xc) >= 0) return point_in_box(hero_view().pos.ee_addr(), lw(d + 0xc)) != 0;
+    if (lw(d + 0x10) >= 0) return point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x10)) != 0;
+    if (lw(d + 0x8) >= 0) return point_in_sphere(hero_view().pos.ee_addr(), lw(d + 0x8)) != 0;
     if (lw(d + 0x14) < 0) return false;
     const uint32_t polygon = lvd::path(lw(d + 0x14));
-    return point_in_polygon(HERO_POS, polygon + 0x10, lvd::path_s32(polygon + 0x0)) != 0;
+    return point_in_polygon(hero_view().pos.ee_addr(), polygon + 0x10, lvd::path_s32(polygon + 0x0)) != 0;
 }
 
 // orig: L15:0x002f8698
@@ -123,7 +124,7 @@ void qua_2f88e8_l15(uint32_t cam) {
 
 // orig: L15:0x002f8ba8
 int32_t qua_cam_type22_accept_l15(uint32_t cam) {
-    if (camera_at(current_camera()).type == 0 && lh(data_of(cam) + 0x20) >= 0 && lbu(HERO_FORM) == 2) qua_2f88e8_l15(cam);
+    if (camera_at(current_camera()).type == 0 && lh(data_of(cam) + 0x20) >= 0 && hero_view().form == 2) qua_2f88e8_l15(cam);
     return -1;
 }
 

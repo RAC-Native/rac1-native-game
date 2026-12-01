@@ -5,6 +5,7 @@
 // pickup's message (per level below); the group lists 0x1ab840, the moby list 0x15ffd8, the message buffer 0x179118 and its
 // timer 0x15f640 go through OV(); the Raritanium flag 0x13d389 and the hero 0x13f3d0 are the base ELF's. Header
 // shared_tiles.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_tiles.h>
 
 #include <game/lib/libc.h>
@@ -84,7 +85,7 @@ void tile_group_height(uint32_t m) {
 // the level's code) shown for three seconds, and the pickup is gone.
 // orig: L11:0x002cb790 L12:0x002bf9b8
 void raritanium_pickup_update(uint32_t m) {
-    if (!(vec3_distance(V(m + 0x10), V(0x0013f3d0)) < 2.0f)) return;
+    if (!(vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 2.0f)) return;
     sb(0x0013d389, 1);
     libc_sprintf(OV(0x00179118), on_level(POKITARU) ? L11_ADDR(0x0021a900) : L12_ADDR(0x0020bce0), {});  // (the message: no format)
     sw(OV(0x0015f640), static_cast<uint32_t>(frame_scale_i(0xb4)));

@@ -9,6 +9,7 @@
 // and settles (4, or 1 once the hero has stepped off). Pvars: +0x110 the save's byte it reads, +0x124 the ride already
 // done (the save bit by uid), +0x126 / +0x128 the hum's volume spring, +0x134 the arrival sound's volume, +0x138 the
 // pulse's phase.
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -28,7 +29,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 // a path's last segment: the cursor (+0xa4 segment, +0xa8 its length) put at its end
 void cursor_at_end(uint32_t pv, uint32_t path) {
@@ -150,7 +150,7 @@ void gondola_camera_path(uint32_t m) {
         swc1(p + 0xc, 1.0f);
         lvd::path_rows_written(p);
     }
-    sh(0x0014162au, lhu(pv + 0x114));
+    hero_view().half_22da = lhu(pv + 0x114);
 }
 
 // orig: L14:0x002ef6f0 -- the colour: a pulse (once a second) while the hero is within 40 across the ground, else back to
@@ -158,7 +158,7 @@ void gondola_camera_path(uint32_t m) {
 void gondola_pulse(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     uint32_t colour = 0x80303030u;
-    if (!(40.0f < abs_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)))) && !(40.0f < abs_f(fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84))))) {
+    if (!(40.0f < abs_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x))) && !(40.0f < abs_f(fpu_sub(lwc1(m + 0x14), hero_view().pos.y)))) {
         swc1(pv + 0x138, angle_add(lwc1(pv + 0x138), fpu_mul(lwc1(0x0015ed6cu), u2f(0x40c90fdbu))));
         int32_t level = float_to_int(fpu_mul(fpu_sub(fpu_mul(sin_vu(lwc1(pv + 0x138)), 4.0f), 3.0f), 128.0f));
         if (!(level < 129)) level = 0x80;
@@ -224,27 +224,27 @@ void olt_class685_update_l14(uint32_t m) {
     }
     case 1: {  // (0x002eeacc) at a station: the boxes set the next ride; the hero aboard starts it
         gondola_pulse(m);
-        if (lw(pv + 0x118) >= 0 && point_in_box(HERO + 0x80, lw(pv + 0x118)) != 0) {  // back along the main path
+        if (lw(pv + 0x118) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x118)) != 0) {  // back along the main path
             sb(m + 0xbc, 0);
             swc1(pv + 0xac, -1.0f);
             sw(pv + 0xa4, 0);
             sw(pv + 0xa8, 0);
         }
-        if (lw(pv + 0x11c) >= 0 && point_in_box(HERO + 0x80, lw(pv + 0x11c)) != 0) {  // forward along the main path
+        if (lw(pv + 0x11c) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x11c)) != 0) {  // forward along the main path
             sb(m + 0xbc, 0);
             cursor_at_end(pv, lvd::path(lw(pv + 0xa0)));
             swc1(pv + 0xac, 1.0f);
         }
-        if (lw(pv + 0x120) >= 0 && point_in_box(HERO + 0x80, lw(pv + 0x120)) != 0) {  // along the branch
+        if (lw(pv + 0x120) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x120)) != 0) {  // along the branch
             sb(m + 0xbc, 1);
             cursor_at_end(pv, lvd::path(lw(pv + 0xb8)));
             swc1(pv + 0xac, 1.0f);
         }
-        if (lwu(HERO + 0x2fc) != m || lh(HERO + 0x30c) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30c.as<int16_t>() != 0) break;
         // 1.02 fix 49 (the PAL 2.00 disc's own L14:0x2f0050): the ride starts only while the gondola's up row and the
         // hero's moby's agree
-        if (fixes102_oltanis_gondola_upright() && !(0.0f < vec3_dot(V(m + 0xe0), V(lwu(HERO + 0x2080) + 0xe0)))) break;
-        if (!(vec2_distance(V(HERO + 0x80), V(m + 0x10)) < 1.0f)) break;
+        if (fixes102_oltanis_gondola_upright() && !(0.0f < vec3_dot(V(m + 0xe0), V(hero_view().moby + 0xe0)))) break;
+        if (!(vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 1.0f)) break;
         const int32_t ch = moby_sound_start(1, 0, m);
         if (ch >= 0) {
             if (lw(pv + 0x134) < 0) sw(pv + 0x134, sound_view().slots[1].volume.as<uint32_t>());
@@ -293,12 +293,12 @@ void olt_class685_update_l14(uint32_t m) {
             if (ch >= 0) sound_slot_volume_set(ch, static_cast<uint32_t>(ee_div(lw(pv + 0x134), 3)));
         }
         sb(m + 0x20, 4);
-        if (lwu(HERO + 0x2fc) != m) sb(m + 0x20, 1);
+        if (hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0x20, 1);
         break;
     }
     case 4:  // (0x002eeec4) settled: back to waiting once the hero has stepped off
         gondola_pulse(m);
-        if (lwu(HERO + 0x2fc) != m) sb(m + 0x20, 1);
+        if (hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0x20, 1);
         break;
     default:
         break;
@@ -306,7 +306,7 @@ void olt_class685_update_l14(uint32_t m) {
     const uint8_t st = lbu(m + 0x20);
     if (st != 2 && st != 0) {
         gondola_hold(m);
-        if (lwu(HERO + 0x2fc) == m) carry_hero(m, pv, old_pos, old_ang, moved);
+        if (hero_view().word_2fc.as<uint32_t>() == m) carry_hero(m, pv, old_pos, old_ang, moved);
     }
     ee_stack_free(0x40);
 }

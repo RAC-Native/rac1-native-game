@@ -5,6 +5,7 @@
 // words every overlay moves the same way go through OV() (the paths table 0x1b04b0, the frame counter 0x15f5cc, the zero
 // vector 0x15f580); the base ELF's are bare (the game's level number 0x15ed84, the frame time 0x15ed6c / 0x15ed60 and its
 // square 0x15ed70, the hero 0x1413d4 / 0x1413f4, the sound flags 0x13d408 ..). Header shared_bg_ships.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_bg_ships.h>
 
 #include <game/math/vecmath.h>
@@ -133,7 +134,7 @@ void bg_ship2_update(uint32_t m) {
         break;
     }
     case 1: {
-        if (lbu(0x001413f4) == 1 && game_level() == 10) {
+        if (hero_view().form == 1 && game_level() == 10) {
             retire = true;
             break;
         }
@@ -166,7 +167,7 @@ void bg_ship2_update(uint32_t m) {
                 sub_00263d40(TXT(0x53d6), -1);
             }
         }
-        if (game_level() == 9 && lw(0x001413d4) == 0x32) {  // (Gaspar, the hero in state 0x32: the fifth)
+        if (game_level() == 9 && hero_view().state == 0x32) {  // (Gaspar, the hero in state 0x32: the fifth)
             const int32_t n = lw(0x0015edfc) + 1;
             sw(0x0015edfc, static_cast<uint32_t>(n));
             if (!(n < 5) && lbu(0x0013d417) == 0) {
@@ -272,7 +273,7 @@ void bg_ship1_update(uint32_t m) {
                 sub_00263d40(TXT(0x53d6), -1);
             }
         }
-        if (game_level() == 9 && lw(0x001413d4) == 0x32) {  // (Gaspar, the hero in state 0x32: the fifth)
+        if (game_level() == 9 && hero_view().state == 0x32) {  // (Gaspar, the hero in state 0x32: the fifth)
             const int32_t n = lw(0x0015edfc) + 1;
             sw(0x0015edfc, static_cast<uint32_t>(n));
             if (!(n < 5) && lbu(0x0013d417) == 0) {

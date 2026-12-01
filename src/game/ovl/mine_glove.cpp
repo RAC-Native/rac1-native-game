@@ -4,6 +4,7 @@
 // mine flying (0x2aa008) on the arc 0x2c1928 computes. The glove's pvars: +0x40 the mine's place
 // in the hand, +0x50 the mine held, +0x54 the refill timer, +0x58 the throw timer, +0x5c its first
 // frames.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
@@ -18,7 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 constexpr uint32_t PAD = 0x0013c940;
 }  // namespace
 
@@ -112,7 +112,7 @@ void mine_throw_start(const Vec4& from, uint32_t mine, uint32_t vel) {
     const float len = rand_range_f(gs * u2f(0x3c23d70au), gs * u2f(0x3dcccccdu));
     vec3_set_length(r, r, len);
     vec3_add(V(pv), r, V(vel));
-    if (lwu(P + 0x2fc) != 0 && moby_pvar_word2(lwu(P + 0x2fc)) != 0) vec3_add(V(pv), V(pv), V(P + 0x100));
+    if (hero_view().word_2fc.as<uint32_t>() != 0 && moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) != 0) vec3_add(V(pv), V(pv), hero_view().vel.ref());
     sh(pv + 0x34, static_cast<uint32_t>(frame_scale_i(0x78)));
     uint32_t count = 0, oldest = 0;
     int32_t t0 = 0;
@@ -132,9 +132,9 @@ void mine_throw_start(const Vec4& from, uint32_t mine, uint32_t vel) {
     }
     if (count >= 8) sw(lwu(oldest + 0x78) + 0x5c, 0xffffffffu);
     V(mine + 0x10) = from;
-    Vec4 start = V(lwu(P + 0x2080) + 0x10);
+    Vec4 start = V(hero_view().moby + 0x10);
     start.z = from.z;
-    if (segment_collide_v(start, from, 0, lwu(P + 0x2080), nullptr) != 0) {
+    if (segment_collide_v(start, from, 0, hero_view().moby, nullptr) != 0) {
         V(mine + 0x10) = coll_hit_point();
         Vec4 push;
         vec3_set_length(push, coll_hit_normal(), lwc1(0x0015ed70) * u2f(0x411b3333u));
@@ -182,12 +182,12 @@ void mine_glove_update(uint32_t m) {
     } else {
         sw(pv + 0x50, 0);
     }
-    if (lw(P + 0x2084) == 1) hero_set_state(0x1e, 1);
-    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x58))) != 0 && lbu(P + 0x20ac) == 0) {
+    if (hero_view().state == 1) hero_set_state(0x1e, 1);
+    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x58))) != 0 && hero_view().byte_20ac == 0) {
         bool thrown = false;
-        if (lbu(P + 0x20a8) != 0 && lw(P + 0x1bc) == frame_scale_i(0x11)) thrown = true;
-        if (!thrown && (lwu(0x0013cae4) & lwu(P + 0x10a0)) != 0 && lw(P + 0x2084) == 0x1e && sub_00233e98(-1) != 0) thrown = true;
-        if (!thrown && lw(P + 0x2084) == 0x23 && lw(P + 0x198) == frame_scale_i(0x10)) thrown = true;
+        if (hero_view().holds != 0 && hero_view().item_frames.as<int32_t>() == frame_scale_i(0x11)) thrown = true;
+        if (!thrown && (lwu(0x0013cae4) & hero_view().slots[0].button) != 0 && hero_view().state == 0x1e && sub_00233e98(-1) != 0) thrown = true;
+        if (!thrown && hero_view().state == 0x23 && hero_view().state_frames == frame_scale_i(0x10)) thrown = true;
         if (thrown) {
             hero_sound_start(0x1a, 0);
             sub_00233db8(-1, 1);
@@ -195,7 +195,7 @@ void mine_glove_update(uint32_t m) {
         }
     }
     Vec4 from{};  // sp70: the throw's start
-    if (lwu(pv + 0x50) != 0 && lbu(P + 0x20ac) == 0) {
+    if (lwu(pv + 0x50) != 0 && hero_view().byte_20ac == 0) {
         const uint32_t mpv = lwu(lwu(pv + 0x50) + 0x78);
         const bool up = inventory_view().gold[0x11] != 0;
         const bool strafe = advanced_camera_aim(lwu(PAD + 0x1a0));
@@ -204,11 +204,11 @@ void mine_glove_update(uint32_t m) {
         Vec4 aim{};  // sp110
         aim.x = lwc1(0x0015ed6c) * reach_k;
         Vec4 d = aim;  // sp100
-        mat3_transform(d, d, M(P + 0x640));
-        from.x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu);
-        from.y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu);
+        mat3_transform(d, d, hero_view().mat_640.ref());
+        from.x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu);
+        from.y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu);
         from.z = 0.0f;
-        vec3_add(from, from, V(P + 0x80));
+        vec3_add(from, from, hero_view().pos.ref());
         from.z = from.z + u2f(0x3efb4cc2u);
         (void)atan2_f(d.x, d.y);  // (result unused)
         Vec4 target;
@@ -221,7 +221,7 @@ void mine_glove_update(uint32_t m) {
             bool hit = false;
             aim = e;
             mat4_transform(aim, aim, cam_t);
-            (void)angle_sub(lwc1(lwu(P + 0x2080) + 0x48), atan2_f(aim.x, aim.y));  // (result unused)
+            (void)angle_sub(lwc1(hero_view().moby + 0x48), atan2_f(aim.x, aim.y));  // (result unused)
             float yaw = atan2_f(aim.x, aim.y);
             float pitch = atan2_f(vec2_length(aim), aim.z);
             if (u2f(0x3f17e9d8u) < pitch) pitch = u2f(0x3f17e9d8u);
@@ -239,7 +239,7 @@ void mine_glove_update(uint32_t m) {
                 aim.z = slope_reach;
                 Vec4 end;
                 vec3_add(end, camera_view().position.ref(), aim);
-                if (segment_collide_v(camera_view().position.ref(), end, 2, m, nullptr) != 0 && coll_hit_moby() != lwu(P + 0x2080)) {
+                if (segment_collide_v(camera_view().position.ref(), end, 2, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
                     target = coll_hit_point();
                     hit = true;
                     yaw = atan2_f(target.x - from.x, target.y - from.y);
@@ -280,7 +280,7 @@ void mine_glove_update(uint32_t m) {
         break;
     }
     case 4:
-        if (lw(P + 0x2084) != 0x23 && lbu(P + 0x20a8) == 0) sb(m + 0x20, 2);
+        if (hero_view().state != 0x23 && hero_view().holds == 0) sb(m + 0x20, 2);
         break;
     case 5:
         sb(m + 0x20, 6);

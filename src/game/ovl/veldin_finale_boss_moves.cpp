@@ -9,6 +9,7 @@
 // The boss's pvars used here: +0x25c the box of the charge, +0x344 the arena's box (the level's box list), +0x34c the
 // fight's phase, +0x350 the last attack (its state), +0x364 no charge, +0x374 its speed toward the goal, +0x398 the group
 // of floating platforms, +0x3c0 its home point (where it hovers: the update moves it there), +0x3c8 its height.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -22,7 +23,6 @@ namespace rac1 {
 
 namespace {
 constexpr int16_t FLOAT_CLASS = 0x24b;  // class 587, the floating platforms
-constexpr uint32_t HERO_AT = 0x0013f3d0;  // the hero's position (0x13f350 + 0x80)
 
 float dt() { return lwc1(0x0015ed6c); }  // the frame's time scale
 uint32_t first_moby() { return lwu(L18_ADDR(0x0015ffd8)); }
@@ -86,11 +86,11 @@ void vf_boss_charge_l18(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     Frame f(0x60);
     const uint32_t goal = f.sp;
-    vec3_sub(V(goal), V(HERO_AT), lvd::shape_row(arena(pv) + 0x30));
+    vec3_sub(V(goal), hero_view().pos.ref(), lvd::shape_row(arena(pv) + 0x30));
     sw(goal + 8, 0);
-    vec3_clamp_length(goal, lw(0x001413dc) == 0xf ? lwc1(L18_ADDR(0x0016237c)) : lwc1(L18_ADDR(0x00162378)));
+    vec3_clamp_length(goal, hero_view().substate == 0xf ? lwc1(L18_ADDR(0x0016237c)) : lwc1(L18_ADDR(0x00162378)));
     vec3_add(V(goal), V(goal), lvd::shape_row(arena(pv) + 0x30));
-    float speed = lwc1(0x0013f4b0);
+    float speed = hero_view().float_160;
     const float d = vec2_distance(V(m + 0x10), V(goal));
     const float reach = lwc1(L18_ADDR(0x0016234c));
     const float t = dt();
@@ -111,8 +111,8 @@ void vf_boss_orbit_l18(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     Frame f(0x70);
     const uint32_t goal = f.sp;
-    const float hero_bearing = atan2_f(fpu_sub(lwc1(HERO_AT + 0), lvd::shape_f32(arena(pv) + 0x30)),
-                                       fpu_sub(lwc1(HERO_AT + 4), lvd::shape_f32(arena(pv) + 0x34)));
+    const float hero_bearing = atan2_f(fpu_sub(hero_view().pos.x, lvd::shape_f32(arena(pv) + 0x30)),
+                                       fpu_sub(hero_view().pos.y, lvd::shape_f32(arena(pv) + 0x34)));
     const float bearing = atan2_f(fpu_sub(lwc1(pv + 0x3c0), lvd::shape_f32(arena(pv) + 0x30)),
                                   fpu_sub(lwc1(pv + 0x3c4), lvd::shape_f32(arena(pv) + 0x34)));
     const float side = angle_sub(bearing, hero_bearing) < 0.0f ? -2.3561945f : 2.3561945f;
@@ -128,7 +128,7 @@ void vf_boss_orbit_l18(uint32_t m) {
     float speed;
     if (fpu_add(lwc1(L18_ADDR(0x00162374)), 1.0f) < vec2_distance(V(pv + 0x3c0), lvd::shape_row(arena(pv) + 0x30))) {
         speed = 10.0f;
-    } else if (lw(0x001413dc) == 0xf) {
+    } else if (hero_view().substate == 0xf) {
         speed = 20.0f;
     } else {
         const uint8_t state = lbu(m + 0x20);
@@ -145,7 +145,7 @@ void vf_boss_orbit_l18(uint32_t m) {
             fast = 10.0f;
             near = fpu_mul(near, 1.5f);
         }
-        const float d = clamp_hi_lo(vec2_distance(V(m + 0x10), V(HERO_AT)), near, far);
+        const float d = clamp_hi_lo(vec2_distance(V(m + 0x10), hero_view().pos.ref()), near, far);
         const float k = fpu_sub(1.0f, fpu_div(fpu_sub(d, near), fpu_sub(far, near)));
         speed = fpu_add(fpu_mul(fpu_sub(fast, slow), k), slow);
     }
@@ -215,7 +215,7 @@ int32_t vf_boss_next_attack_l18(uint32_t m) {
         if (next == 0x13) {
             if (lw(pv + 0x364) != 0) ok = 0;
             else if (fpu_add(lwc1(L18_ADDR(0x00162378)), 2.0f) <
-                     vec2_distance(V(HERO_AT), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x25c)) + 0x30)))
+                     vec2_distance(hero_view().pos.ref(), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x25c)) + 0x30)))
                 ok = 0;
         }
         if (next == 0x11 && lw(pv + 0x350) == 0xe) ok = 0;

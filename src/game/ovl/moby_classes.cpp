@@ -2281,7 +2281,7 @@ void wrench_update(uint32_t m) {
             Vec4 aim;
             vec_from_spherical_v(aim, 10.0f, camera_view().angles.z, -camera_view().angles.y);
             vec3_add(aim, aim, camera_view().position.ref());
-            if (segment_collide_v(camera_view().position.ref(), aim, 4, lwu(P + 0x2080), nullptr) != 0) {
+            if (segment_collide_v(camera_view().position.ref(), aim, 4, hero_view().moby, nullptr) != 0) {
                 sh(p + 0x7e, hs0);
                 V(p + 0x50) = coll_hit_point();
             }
@@ -2598,7 +2598,6 @@ void wrench_update(uint32_t m) {
 // within 3/4 pi of the hero's facing, or the hero is still (speed P+0x164 under 0.1 dt).
 // orig: 0x002a4e48
 void moby_1007_update(uint32_t m) {
-    const uint32_t P = 0x0013f350;
     const uint32_t cam = camera_view().active;
     if (cam == 0) {
         swc1(m + 0x10, 5.0f);
@@ -2613,7 +2612,7 @@ void moby_1007_update(uint32_t m) {
     vec3_scale(t, V(hero_view().moby + 0xe0), k);
     vec3_sub(d, d, t);
     if (!(abs_f(k) < 2.5f)) return;
-    if (vec3_length(d) < 0.1f || angle_dist(lwc1(P + 0x98), camera_view().angles.z) < u2f(0x4016cbe4u) || lwc1(P + 0x164) < lwc1(0x0015ed6c) * 0.1f) {
+    if (vec3_length(d) < 0.1f || angle_dist(hero_view().rot.z, camera_view().angles.z) < u2f(0x4016cbe4u) || hero_view().float_164 < lwc1(0x0015ed6c) * 0.1f) {
         swc1(m + 0x10, 15.0f);
         swc1(m + 0x18, 15.0f);
         swc1(m + 0x14, 15.0f);

@@ -12,6 +12,7 @@
 //
 // The 1.02 build (the PAL disc 2.00) changed the update: see class1111_update. Its draw callback is the North American code
 // relocated on both PAL discs, and so is the update on the PAL disc 1.00.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1111.h>
 
 #include <game/enhance/fixes102.h>
@@ -58,7 +59,6 @@ uint32_t draw_callback() {
 constexpr int32_t LAYERS = 2;
 constexpr int32_t BAND_POINTS = 12;
 constexpr int32_t ROW_POINTS = 64;
-constexpr uint32_t HERO_STATE = 0x001413d4u;
 
 uint32_t camera() { return camera_view().position.ee_addr(); }
 uint32_t view_fog() { return OV(0x0016ca40) + 0x228; }  // (+0 / +4: the fog's two values)
@@ -76,7 +76,7 @@ void fraction(uint32_t a) {
 }
 
 // the sea is not seen up close: the hero not in his state 0x1d and 0x16c780 clear
-bool open_view() { return lw(HERO_STATE) != 0x1d && lw(OV(0x0016c780)) == 0; }
+bool open_view() { return hero_view().state != 0x1d && lw(OV(0x0016c780)) == 0; }
 
 // One vertex of a row of tiles: at the camera's (x, y) + (`x`, `y`) + 1 at the swell's height, its texture coordinates
 // (`x`, `y`) / 2 tiles scaled by the layer's scale and moved by its offsets.

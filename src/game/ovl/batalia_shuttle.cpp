@@ -3,6 +3,7 @@
 // one of its three paths), and its helpers.
 // Header batalia_own.h; registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR,
 // the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -18,8 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position, +0x2fc the moby he stands on)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -66,9 +65,9 @@ void shuttle_corners_l8(uint32_t m) {
 void shuttle_to_nearest_l8(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t first = lvd::path(lw(pv + 0x80)), second = lvd::path(lw(pv + 0x84)), back = lvd::path(lw(pv + 0x88));
-    float best = vec3_distance(V(HERO_POS), lvd::path_row(path_pt(back, lvd::path_n(back) - 1)));
-    const float d_first = vec3_distance(V(HERO_POS), lvd::path_row(path_pt(first, 0)));
-    const float d_second = vec3_distance(V(HERO_POS), lvd::path_row(path_pt(second, 0)));
+    float best = vec3_distance(hero_view().pos.ref(), lvd::path_row(path_pt(back, lvd::path_n(back) - 1)));
+    const float d_first = vec3_distance(hero_view().pos.ref(), lvd::path_row(path_pt(first, 0)));
+    const float d_second = vec3_distance(hero_view().pos.ref(), lvd::path_row(path_pt(second, 0)));
     int32_t end = 0;
     if (d_first < best) {
         best = d_first;
@@ -103,7 +102,7 @@ void shuttle_to_nearest_l8(uint32_t m) {
             sw(pv + 0x120, second);
         } else if (first_cp) {
             sw(pv + 0x120, first);
-        } else if (32.0f < vec2_distance(V(m + 0x10), V(HERO_POS)) || lw(L8_ADDR(0x0015f5cc)) < 5) {
+        } else if (32.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) || lw(L8_ADDR(0x0015f5cc)) < 5) {
             shuttle_show(m, false);
             sw(pv + 0x124, 0);
             sw(m + 0x94, 0);
@@ -189,23 +188,23 @@ void bat_class424_update_l8(uint32_t m) {
         sb(m + 0x30, 0xff);
         break;
     case 2: {
-        if (lwu(PLAYER + 0x2fc) != m) {
+        if (hero_view().word_2fc.as<uint32_t>() != m) {
             shuttle_to_nearest_l8(m);
             break;
         }
         if (lw(L8_ADDR(0x00179c10)) != 0 || lw(L8_ADDR(0x00179c34)) != -1) break;  // (a voice line playing)
-        lq_sq(push, HERO_POS);
+        lq_sq(push, hero_view().pos.ee_addr());
         path_push_out_2d(lwu(pv + 0x8c), push, push, 0.5f);
-        if (!(vec3_distance(V(HERO_POS), V(push)) < u2f(0x3a83126fu))) break;  // (on it: within 0.001)
+        if (!(vec3_distance(hero_view().pos.ref(), V(push)) < u2f(0x3a83126fu))) break;  // (on it: within 0.001)
         shuttle_help_l8(m);
-        if ((lwu(0x0013cae4) & 0x10u) == 0 || lh(0x0013f65e) != 0) break;
+        if ((lwu(0x0013cae4) & 0x10u) == 0 || hero_view().half_30e != 0) break;
         if (lw(L8_ADDR(0x0015f594)) == 10) sb(m + 0x20, 3);
         break;
     }
     case 3:
-        sh(0x0013f544, 5);
-        sh(0x0013f542, 5);
-        sh(PLAYER + 0x22da, lhu(pv + 0x8c));
+        hero_view().half_1f4 = 5;
+        hero_view().half_1f2 = 5;
+        hero_view().half_22da = lhu(pv + 0x8c);
         if (shuttle_ride_l8(m)) {
             shuttle_to_nearest_l8(m);
             sb(m + 0x20, 2);

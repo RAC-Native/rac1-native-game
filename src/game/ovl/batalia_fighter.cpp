@@ -3,6 +3,7 @@
 // they crash; one shot down with the hero in state 0x32 gives the skill point 0x13d414. Addresses are level 8's
 // (`orig: L8:`); its own data is L8_ADDR (the class's tuning at 0x161a44 .. 0x161a80), the base ELF's are bare (the hero's
 // state 0x1413d4, the frame time 0x15ed6c and its square 0x15ed70).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -135,7 +136,7 @@ void bat_class438_update_l8(uint32_t m) {
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
     if (sub_0025a420(m, 0x10000, 0) != 0 && lbu(m + 0x20) != 2) {
         // shot down
-        if (lw(0x001413d4) == 0x32 && lbu(0x0013d414) == 0) {
+        if (hero_view().state == 0x32 && lbu(0x0013d414) == 0) {
             sb(0x0013d414, 1);
             sound_play_indexed(1, 0, 0);
             sub_00263d40(TXT(0x53d6), -1);

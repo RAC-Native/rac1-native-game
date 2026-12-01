@@ -1,5 +1,6 @@
 // Orxon's own moby classes (level 10): class 1229 (a flying gun drone on its paths) and its frame helper. Header
 // orxon_classes.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -64,7 +65,7 @@ void orx_2e5968_l10(uint32_t m) {
     }
     sb(m + 0xa4, 0xff);
     color_pulse_update(m, pulse);
-    if (lbu(HERO_FORM) == 1) {
+    if (hero_view().form == 1) {
         class827_target_pick(m, pv + 0x110, 101.0f);
         const uint32_t t = lwu(pv + 0x110);
         if (t == 0) {
@@ -82,7 +83,7 @@ void orx_2e5968_l10(uint32_t m) {
         const uint32_t area = lvd::path(lw(pv + 0x190));
         if (target_select(m, pv + 0xd0, 0, 0, area + 0x10, lvd::path_n(area), 101.0f) != 2 && lbu(m + 0x31) == 0) sw(pv + 0x114, 2);
     }
-    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, lwu(HERO + 0x2080));
+    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, hero_view().moby);
 }
 
 namespace {
@@ -93,14 +94,14 @@ namespace {
 void aim_point(uint32_t m, uint32_t pv, uint32_t target, uint32_t frame) {
     const uint32_t aim = frame + 0x20;
     lq_sq(aim, target + 0x10);
-    if (lbu(HERO_FORM) != 1) {
+    if (hero_view().form != 1) {
         lq_sq(aim, pv + 0xf0);
         segment_collide_v(V(m + 0x10), V(aim), 0, m, nullptr);
         return;
     }
-    if (lwu(HERO + 0x2080) == target) {
+    if (hero_view().moby == target) {
         const uint32_t ahead = frame + 0x40, step = frame + 0x30;
-        vec3_scale(V(ahead), V(HERO_POS + 0x80), int_to_float(frame_scale_i(0x14)));
+        vec3_scale(V(ahead), hero_view().vel.ref(), int_to_float(frame_scale_i(0x14)));
         lq_sq(step, ahead);
         vec3_add_inplace(V(aim), V(step));
         swc1(aim + 8, floor_probe_v(0.5f, V(aim), 0));
@@ -181,7 +182,7 @@ void orx_class1229_update_l10(uint32_t m) {
         if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(0x14));
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
-        if (lw(OV(0x00179410)) != 0 || lw(OV(0x00179434)) != -1 || lbu(HERO_FORM) != 0 || lhu(0x00141c48) != 0 || inventory_view().owned[0xb] != 0) break;
+        if (lw(OV(0x00179410)) != 0 || lw(OV(0x00179434)) != -1 || hero_view().form != 0 || lhu(0x00141c48) != 0 || inventory_view().owned[0xb] != 0) break;
         sub_00203908(0x2715, 0x5c);
         break;
     case 2: {  // rising (0x002e4ccc)
@@ -222,7 +223,7 @@ void orx_class1229_update_l10(uint32_t m) {
         break;
     }
     case 4: {  // shooting (0x002e4fec)
-        if (point_in_box(HERO_POS, lw(pv + 0x1b0)) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1b0)) != 0) {
             sb(m + 0x20, 6);
             break;
         }
@@ -262,7 +263,7 @@ void orx_class1229_update_l10(uint32_t m) {
         break;
     }
     case 5:  // resting (0x002e53c8)
-        if (point_in_box(HERO_POS, lw(pv + 0x1b0)) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1b0)) != 0) {
             sb(m + 0x20, 6);
             break;
         }

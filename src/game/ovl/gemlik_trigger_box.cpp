@@ -7,6 +7,7 @@
 // none), +0x14 .. +0x20 four groups (-1 none); the states to set (signed bytes, -1 leaves it): entering +0x24 .. +0x27
 // the mobys', +0x2c .. +0x2f the groups', +0x34 its own state, +0x36 its +0xbc; leaving +0x28 .. +0x2b, +0x30 .. +0x33,
 // +0x35, +0x37; +0x38 whether the hero is inside (1) or not (0).
+#include <game/hero/hero.h>
 #include <game/ovl/gemlik_mobys.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/ovl.h>
@@ -48,7 +49,7 @@ void gml_class6_update_l13(uint32_t m) {
         return;
     }
     const int8_t inside = static_cast<int8_t>(lbu(pv + 0x38));
-    if (point_in_box(0x0013f3d0, box) != 0) {
+    if (point_in_box(hero_view().pos.ee_addr(), box) != 0) {
         if (inside != 0) return;
         trigger_set_states(m, pv, 0x24, 0x2c, 0x34, 0x36);
         sb(pv + 0x38, 1);

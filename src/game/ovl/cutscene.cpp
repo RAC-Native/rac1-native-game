@@ -5,6 +5,7 @@
 // records, the next block read every 0x60 frames (0x50 PAL); at its end (or skipped with Start)
 // the hero is given back and the music's pause lifted after 30 frames (0x265880).
 
+#include <game/hero/hero.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/region_core.h>
@@ -32,7 +33,6 @@ namespace rac1 {
 namespace {
 constexpr OvConst<0x0016c860u> SC{};   // the scene
 constexpr uint32_t S = 0x001516d0;    // the streams
-constexpr uint32_t P = 0x0013f350;    // the hero
 constexpr OvConst<0x0016c058u> C{};    // the frame control (+8 the update bits)
 constexpr OvConst<0x00179100u> TK{};   // the talk state
 constexpr OvConst<0x00166dc0u> CAM{};
@@ -68,7 +68,7 @@ bool update_on(uint32_t bit, uint32_t mask) {
 void cutscene_start(int32_t scene) {
     if (scene < 0) return;
     if (fixes102_cutscene_refused()) return;  // enhancement: 1.02 Fixes, fix 15: none while one runs (off: never)
-    if (lw(P + 0x22a8) == 0) {
+    if (hero_view().health == 0) {
         hero_lost();
         return;
     }
@@ -96,7 +96,7 @@ void cutscene_start(int32_t scene) {
     fixes102_cutscene_start();  // enhancement: 1.02 Fixes, fix 15: the underwater view put aside (off: nothing)
     sw(OV(0x0015f400), 0);
     hero_set_state(0x64, 2);
-    sb(P + 0x20a5, 1);
+    hero_view().byte_20a5 = 1;
     sub_00232fe8();
     if (const uint32_t m = lwu(TK + 8); m != 0) sh(m + 0x34, lhu(m + 0x34) | 1u);
     if (const uint32_t m = lwu(OV(0x001b9ddc)); m != 0) sh(m + 0x34, lhu(m + 0x34) | 1u);
@@ -288,11 +288,11 @@ void cutscene_end() {
     }
     markers_hide(false);
     hero_set_state(0, 1);
-    float f20 = floor_probe(0.5f, P + 0x80, 0);
+    float f20 = floor_probe(0.5f, hero_view().pos.ee_addr(), 0);
     if (2.0f < f20) {
-        if (abs_f(lwc1(P + 0x88) - f20) < 4.5f) swc1(P + 0x88, f20);
+        if (abs_f(hero_view().pos.z - f20) < 4.5f) hero_view().pos.z = f20;
     }
-    sb(P + 0x20a5, 0);
+    hero_view().byte_20a5 = 0;
     sub_002330d0();
     // (region: the 1.02 build, the PAL disc 2.00, keeps the flag as a byte at +0x4a, its +0x46 the scene's frame count; its
     // own walk-to code sets it there: the levels' copies the code generators translate from that disc, 0x00299e70 reads it)

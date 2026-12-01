@@ -2,6 +2,7 @@
 // becomes Clank at its camera's box, and Ratchet again once the game's byte 0x13d4c6 says Clank's part is done); class
 // 351, the pads that carry Clank to their partner pad in a spray of sparks; class 18, the O2 Mask on its stand (item
 // 0x1c). Header orxon_mobys.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -71,7 +72,7 @@ void orx_class22_update_l10(uint32_t m) {
         if (inventory_view().owned[CLANK_DONE_ITEM] != 0) {
             hide(moby_at(lw(pv)));
         } else if (lw(OV(0x0015f5c4)) != 0) {  // (a scene playing)
-            if (lbu(HERO_FORM) == 1) return;
+            if (hero_view().form == 1) return;
         } else {
             if (lhu(STATS + 0x100) < frame_scale_i(0x12c)) {
                 const uint32_t t = lhu(STATS + 0x100);
@@ -81,7 +82,7 @@ void orx_class22_update_l10(uint32_t m) {
                 sw(STATS + 0x104, lwu(STATS + 0x104) | (1u << (level_number() & 31)) | 0x80000000u);
                 hud_message_request(1, TXT(0x53f1));
             }
-            if (lbu(HERO_FORM) == 1) return;
+            if (hero_view().form == 1) return;
         }
     }
     flag_mark(m);
@@ -97,13 +98,13 @@ void orx_class22_update_l10(uint32_t m) {
         music_track_request(2, 4);
         return;
     }
-    if (lbu(HERO + 0x20a4) == 1) {
+    if (hero_view().form == 1) {
         hero_mode_exit();
         hero_to_box(lw(pv + 4));
         music_track_request(0, 5);
         hide(moby_at(lw(pv)));
     }
-    sb(HERO + 0x22cb, 1);
+    hero_view().byte_22cb = 1;
     moby_retire(m);
 }
 
@@ -159,8 +160,8 @@ void orx_class351_update_l10(uint32_t m) {
     }
     const uint32_t frame = ee_stack_alloc(0x100);
     const uint32_t vel = frame, pos = frame + 0x10;
-    if (lbu(HERO_FORM) == 1 && lw(pv) != -1 && vec2_distance(V(m + 0x10), V(HERO_POS)) < 0.5f) {
-        sparks_about(pos, vel, HERO_POS, false);
+    if (hero_view().form == 1 && lw(pv) != -1 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 0.5f) {
+        sparks_about(pos, vel, hero_view().pos.ee_addr(), false);
         moby_sound_start(0, 0, m);
         const uint32_t partner = moby_at(lw(pv));
         hero_place(partner + 0x10, partner + 0x40, 0x43, 0);
@@ -228,9 +229,9 @@ void orx_class18_update_l10(uint32_t m) {
         break;
     case 1:
         panel_lights(m, 0x10);
-        if (!(vec2_distance(V(m + 0x10), V(HERO_POS)) < 3.0f)) break;
-        if (!(abs_f(fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8))) < 2.0f)) break;
-        if (lwu(0x001415f8) == 0) break;  // (the hero's health)
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f)) break;
+        if (!(abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 2.0f)) break;
+        if (hero_view().health.as<uint32_t>() == 0) break;  // (the hero's health)
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
         cutscene_start(2);
         sb(m + 0x20, 2);

@@ -10,6 +10,7 @@
 // (16 bits), +0x4e the generations it can still break into (16 bits). States (the table L13:0x1f4ca0): 0 set up, 1
 // waiting, 2 drifting, 3 back home (spins anew), 4 hidden until its home point is off screen. The space's bounds
 // (20 .. 1003) and the spin are kept every frame.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -79,7 +80,7 @@ void gml_2e1348_l13(uint32_t m, uint32_t pv, float k) {
     const uint32_t sp = f.sp;
     float push = fpu_mul(k, 7.0f);
     float shake = fpu_mul(k, 10.0f);
-    if (20.0f < vec3_distance(V(m + 0x10), V(0x0013f3d0))) {
+    if (20.0f < vec3_distance(V(m + 0x10), hero_view().pos.ref())) {
         shake = 0.0f;
         push = 0.0f;
     }
@@ -129,7 +130,7 @@ void gml_2e1348_l13(uint32_t m, uint32_t pv, float k) {
 // orig: L13:0x002e1638
 void gml_class212_update_l13(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const float d = vec3_distance(V(m + 0x10), V(0x0013f3d0));
+    const float d = vec3_distance(V(m + 0x10), hero_view().pos.ref());
     switch (lbu(m + 0x20)) {  // (the table L13:0x1f4ca0)
     case 0:  // (0x002e1698)
         lq_sq(pv + 0x10, m + 0x10);
@@ -141,8 +142,8 @@ void gml_class212_update_l13(uint32_t m) {
         sb(m + 0x20, 3);
         break;
     case 1: {  // (0x002e1704): waits for the hero to fly his ship (near it, or while it is drawn)
-        const uint32_t ship = lwu(HERO + 0x15f0);
-        if (lw(0x001413d4) != 0x32 || ship == 0 || lh(ship + 0xa6) != 0x45) break;
+        const uint32_t ship = hero_view().ship_moby;
+        if (hero_view().state != 0x32 || ship == 0 || lh(ship + 0xa6) != 0x45) break;
         if (lbu(m + 0x31) == 0 && !(d < 40.0f)) break;
         vec3_set_length(V(pv), V(pv + 0x20), fpu_mul(rand_range_f(1.0f, 10.0f), dt()));
         sb(m + 0x20, 2);

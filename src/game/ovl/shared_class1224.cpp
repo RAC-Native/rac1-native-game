@@ -11,6 +11,7 @@
 // sweeps; +0x20 the bolt's 32 points, +0x220 their drift; +0x420 the four forks' four points (one row of four a step),
 // +0x520 their drift (the same); +0x620 the bolt's frames at its start, +0x624 the volume's length (the cull radius),
 // +0x630 / +0x640 the clipped ends.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1224.h>
 
 #include <game/collision/collision.h>
@@ -227,7 +228,7 @@ void class1224_strike(uint32_t m) {
     swc1(facing, cos_vu(lwc1(m + 0x48)));
     swc1(facing + 4, sin_vu(lwc1(m + 0x48)));
     swc1(facing + 8, 0.0f);
-    vec3_sub(V(to_hero), V(0x0013f3d0), V(m + 0x10));
+    vec3_sub(V(to_hero), hero_view().pos.ref(), V(m + 0x10));
     swc1(to_hero + 8, 0.0f);
     const float ahead = vec3_dot(V(facing), V(to_hero));
     if (vec3_length(V(to_hero)) != 0.0f) {
@@ -390,7 +391,7 @@ void class1224_update(uint32_t m) {
     default:
         break;
     }
-    if (lw(tune + 0x20) == 0 && vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 10.0f) class1224_strike(m);
+    if (lw(tune + 0x20) == 0 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 10.0f) class1224_strike(m);
     if (lh(pv + 0x12) == 0) return;
     if (lw(tune + 0x18) == 0) class1224_fade(m);
     if (!(lw(tune + 0x10) < lh(pv + 0x12))) return;

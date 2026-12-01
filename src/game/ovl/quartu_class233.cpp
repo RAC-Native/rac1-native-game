@@ -12,6 +12,7 @@
 // +0x18c), the group +0x190, the zone polygon (a path index) +0x194, the target's ranges +0x198 (waiting) / +0x19c and the
 // one in use +0x1a0, the Giant-Clank-only flag +0x1a4, the flight height +0x1a8, the route path +0x1ac, the start box +0x1b0.
 // The original's order of calls and float operations is kept. Header quartu_mobys.h.
+#include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/collision/collision.h>
@@ -34,15 +35,12 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO_POS = 0x0013f3d0;
-constexpr uint32_t HERO_MOBY = 0x001413d0;
-constexpr uint32_t HERO_FORM = 0x001413f4;  // (the hero moby's +0x24: 2 while the hero is Giant Clank)
 constexpr int32_t CHARGE_CLASS = 0x350;     // class 848, the charge it drops
 constexpr uint32_t APPLIED = 0x45afdf66;    // (a hit record's "applied" mark, +0x1c)
 
 float frame_time() { return lwc1(0x0015ed6c); }
 float frame_time2() { return lwc1(0x0015ed70); }
-bool hero_is_giant() { return lbu(HERO_FORM) == 2; }
+bool hero_is_giant() { return hero_view().form == 2; }
 
 // hidden and still (its collision off), its piece too
 void hide(uint32_t m, uint32_t pv) {
@@ -297,7 +295,7 @@ void qua_class233_update_l15(uint32_t m) {
         target_select(m, target, 0, 0, zone + 0x10, lvd::path_n(zone), range);
     }
     if (lwc1(pv + 0x1a0) < vec3_distance(V(pos), V(target))) sw(status, 2);
-    if (lwu(target_moby) == 0) sw(target_moby, lwu(HERO_MOBY));
+    if (lwu(target_moby) == 0) sw(target_moby, hero_view().moby);
     const uint32_t chased = lwu(target_moby);
     if (lbu(m + 0x20) != 0 && lbu(pv + 0x2e) != 1) {  // (its hit record dead: gone with its piece)
         if (lwu(pv + 0x160) != 0) moby_retire(lwu(pv + 0x160));
@@ -361,7 +359,7 @@ void qua_class233_update_l15(uint32_t m) {
                 break;
             }
             const int32_t box = lw(pv + 0x1b0);
-            const bool in_box = point_in_box(HERO_POS, box) != 0;
+            const bool in_box = point_in_box(hero_view().pos.ee_addr(), box) != 0;
             if (lw(status) != 2 && (in_box || box == -1)) start(m, pv);
             break;
         }

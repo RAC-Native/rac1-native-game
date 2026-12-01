@@ -17,6 +17,7 @@
 // point 6 away every 180 .. 300 frames, sprung on their two joint nodes. Ported by hand from Oltanis's own code
 // (L14:0x2fba20, 0x2ef578, 0x2ef5a8, 0x2fefe0), the original's order of calls and float operations kept; the talks'
 // stream waits are the talk system's.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -84,17 +85,17 @@ void talker_head(uint32_t m, uint32_t pv, uint32_t sp, const Head& h) {
     float k = u2f(0x3ca3d70au), d = u2f(0x3e99999au);
     if (lbu(m + 0x53) == 0) {
         bool near = false;
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0u)) < 8.0f) {
-            const float yaw = atan2_f(fpu_sub(lwc1(0x0013f420u), lwc1(m + 0x10)), fpu_sub(lwc1(0x0013f424u), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), yaw) < u2f(0x3fc90fdbu)) {
                 near = true;
-                if (u2f(0x3c23d70au) < vec3_length(V(0x0013f450u))) sw(pv + h.follow, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(pv + h.follow, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + h.follow)));
             }
         }
         if (!near && lw(pv + h.follow) != 0) {
             sw(pv + h.follow, 0);
-            lq_sq(pv + h.point, 0x0013f420u);
+            lq_sq(pv + h.point, hero_view().centre.ee_addr());
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + h.wander))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -105,7 +106,7 @@ void talker_head(uint32_t m, uint32_t pv, uint32_t sp, const Head& h) {
             vec3_add(V(pv + h.point), V(pv + h.point), V(m + 0x10));
         }
         if (lw(pv + h.follow) != 0) {
-            lq_sq(sp, 0x0013f420u);
+            lq_sq(sp, hero_view().centre.ee_addr());
             k = u2f(0x3d23d70au);
             d = u2f(0x3e99999au);
         } else {
@@ -170,7 +171,7 @@ void olt_class851_update_l14(uint32_t m) {
         sb(m + 0x20, 1);
         break;
     case 1:  // (0x002fbb68) talking
-        if (lbu(pv + 8) == 1 && point_in_box(0x0013f3d0u, lw(pv + 0x40))) {
+        if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40))) {
             talker_checkpoint(m, pv, 0x48);
             gondola_ready(level_moby(lw(pv + 0x44)));
             swc1(pv + 0xc, 255.0f);
@@ -221,7 +222,7 @@ void olt_class924_update_l14(uint32_t m) {
         sb(pv + 8, 1);
         break;
     case 1: {  // (0x002ff0f0) talking
-        if (lbu(pv + 8) == 1 && point_in_box(0x0013f3d0u, lw(pv + 0x40))) {
+        if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40))) {
             talker_checkpoint(m, pv, 0x44);
             swc1(pv + 0xc, 255.0f);
         } else {

@@ -6,6 +6,7 @@
 // type table 0x1ea880 +0x8c (0x14 each: id, then the accept / init / update / exit functions),
 // the active flag +0x8e. The active camera *(0x166e00), the previous one *(0x166e04); the view
 // the renderer reads: position 0x166dc0, Euler angles 0x166dd0, rows 0x166fd0..0x167000.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/camera_types.h>
@@ -65,9 +66,9 @@ uint32_t type_fn(uint32_t cam, uint32_t col) {
 uint32_t level_entry(uint32_t cam) { return lvd::camera(lh(cam + 0x84)); }
 // orig: (helper) the three unit rows of the hero's matrix *(0x1413d0) + 0xc0
 void hero_rows(Vec4& r0, Vec4& r1, Vec4& r2) {
-    vec3_set_length(r0, V(lwu(0x001413d0) + 0xc0), 1.0f);
-    vec3_set_length(r1, V(lwu(0x001413d0) + 0xd0), 1.0f);
-    vec3_set_length(r2, V(lwu(0x001413d0) + 0xe0), 1.0f);
+    vec3_set_length(r0, V(hero_view().moby + 0xc0), 1.0f);
+    vec3_set_length(r1, V(hero_view().moby + 0xd0), 1.0f);
+    vec3_set_length(r2, V(hero_view().moby + 0xe0), 1.0f);
 }
 // orig: (host) RAC1_CAM_TRACE=1 (testing): every camera switch on stderr
 void cam_trace(const char* what, uint32_t old, uint32_t cam) {
@@ -78,7 +79,7 @@ void cam_trace(const char* what, uint32_t old, uint32_t cam) {
                  camera_view().frames.as<uint32_t>(), idx(old), old ? lh(old + 0x86) : -1, old ? lwu(old + 0x74) : 0u, old ? lbu(old + 0x7c) : 0u,
                  old ? lh(old + 0x7e) : 0, idx(cam), lh(cam + 0x86), lwu(cam + 0x74), lbu(cam + 0x7c),
                  lvd::camera_data_of(level_entry(cam)) ? static_cast<int>(lbu(lvd::camera_data_of(level_entry(cam)) + 0x1d)) : -1,
-                 static_cast<double>(lwc1(0x0013f3d0)), static_cast<double>(lwc1(0x0013f3d4)), static_cast<double>(lwc1(0x0013f3d8)));
+                 static_cast<double>(hero_view().pos.x), static_cast<double>(hero_view().pos.y), static_cast<double>(hero_view().pos.z));
 }
 // orig: (host) RAC1_CAM_TRACE=1: a change of the hero's camera request 0x1415d4 or of the active camera's request +0x7e
 void cam_trace_frame(uint32_t cur) {
@@ -86,11 +87,11 @@ void cam_trace_frame(uint32_t cur) {
     if (!on) return;
     static int32_t last_req = -999, last_7e = -999;
     static uint32_t last_cur = 0;
-    const int32_t req = lw(0x001415d4), r7e = cur ? lh(cur + 0x7e) : -1;
+    const int32_t req = hero_view().word_2284, r7e = cur ? lh(cur + 0x7e) : -1;
     if (req != last_req || r7e != last_7e || cur != last_cur || camera_view().frames.as<uint32_t>() % 30 == 0)
         std::fprintf(stderr, "[cam] f%u: active cam %d (type %d) +0x7e %d, hero camera request 0x1415d4 = %d, hero %.2f %.2f %.2f\n", camera_view().frames.as<uint32_t>(),
-                     cur ? static_cast<int>((cur - CAMS) / 0xa0) : -1, cur ? lh(cur + 0x86) : -1, r7e, req, static_cast<double>(lwc1(0x0013f3d0)),
-                     static_cast<double>(lwc1(0x0013f3d4)), static_cast<double>(lwc1(0x0013f3d8)));
+                     cur ? static_cast<int>((cur - CAMS) / 0xa0) : -1, cur ? lh(cur + 0x86) : -1, r7e, req, static_cast<double>(hero_view().pos.x),
+                     static_cast<double>(hero_view().pos.y), static_cast<double>(hero_view().pos.z));
     last_req = req;
     last_7e = r7e;
     last_cur = cur;
@@ -399,17 +400,17 @@ int32_t camera_accept(uint32_t cam, uint32_t cur) {
     case 4: {
         const uint32_t data = lvd::camera_data_of(level_entry(cam));
         if (cur != 0 && camera_at(cur).request == 0 && !higher()) return 0;
-        return point_in_box(0x0013f3d0, lw(data + 0xc)) != 0 ? 1 : 0;
+        return point_in_box(hero_view().pos.ee_addr(), lw(data + 0xc)) != 0 ? 1 : 0;
     }
     case 7: {
         const int32_t id = camera_at(cam).type;
-        if (id != lw(0x001415d4)) return 0;
+        if (id != hero_view().word_2284) return 0;
         if (camera_at(cur).request == 0 && !higher()) return 0;
         if (id != 3) return 1;
         const int32_t k = lw(lvd::camera_data_of(level_entry(cam)) + 0x24);
         if (k < 0) return 1;
-        if (lw(0x0013f8b0) != lvd::rail_s32(lvd::rail(k) + 0x10)) return 0;
-        return lw(0x0013f8c0) == 0 ? 1 : 0;
+        if (hero_view().word_560 != lvd::rail_s32(lvd::rail(k) + 0x10)) return 0;
+        return hero_view().word_570 == 0 ? 1 : 0;
     }
     default:
         return 0;
@@ -476,7 +477,7 @@ void camera_trans_hero_angles() {
     hero_rows(r0, r1, r2);
     camera_view().v_166f80.ref() = r0;
     camera_view().v_166f90.ref() = r2;
-    camera_angles(camera_view().f_166f60.ee_addr(), camera_view().v_166fb0.ref(), V(0x0013f3d0), r0, r1, r2);
+    camera_angles(camera_view().f_166f60.ee_addr(), camera_view().v_166fb0.ref(), hero_view().pos.ref(), r0, r1, r2);
     camera_view().v_166fa0.copy_from_ee(camera_view().v_166fc0.ee_addr());
 }
 
@@ -484,7 +485,7 @@ void camera_trans_hero_angles() {
 void camera_trans_end_from_start() {
     if (camera_view().transition_state != 0) return;
     camera_view().v_166fb0.copy_from_ee(camera_view().v_166f40.ee_addr());
-    if (camera_view().transition_kind == 2) vec3_add(camera_view().v_166fb0.ref(), V(0x0013f490), camera_view().v_166fb0.ref());
+    if (camera_view().transition_kind == 2) vec3_add(camera_view().v_166fb0.ref(), hero_view().vec_140.ref(), camera_view().v_166fb0.ref());
     camera_view().v_166fc0.copy_from_ee(camera_view().v_166f50.ee_addr());
 }
 
@@ -549,7 +550,7 @@ void camera_trans_begin(uint32_t old) {
 int32_t camera_blend(uint32_t cam, uint32_t t) {
     if (lwc1(t + 0xc) == 1.0f && lwc1(t) == 1.0f) return 1;
     const float k = cos_ease(0.0f, 1.0f, lwc1(t + 0xc));
-    vec3_add(V(t + 0x30), V(0x0013f490), V(t + 0x30));
+    vec3_add(V(t + 0x30), hero_view().vec_140.ref(), V(t + 0x30));
     for (uint32_t o = 0; o < 0xc; o += 4) {
         const float a = lwc1(t + 0x30 + o);
         swc1(t + 0x40 + o, a + (lwc1(cam + 0x30 + o) - a) * k);
@@ -586,15 +587,15 @@ int32_t camera_orbit(uint32_t cam, uint32_t t) {
     alignas(16) float ang[4];
     Vec4 centre, r0, r2, r1;
     if (camera_view().transition_state == 2) {
-        centre = V(0x0013f3d0);
+        centre = hero_view().pos.ref();
         r0 = V(t + 0x20);
         r2 = V(t + 0x30);
         vec3_cross_ba(r1, r0, r2);
         camera_angles_v(ang, camera_at(cam).position.ref(), centre, r0, r1, r2);
     } else {
         centre = camera_at(cam).position.ref();
-        vec3_set_length(r0, V(lwu(0x001413d0) + 0xc0), 1.0f);
-        vec3_set_length(r2, V(lwu(0x001413d0) + 0xe0), 1.0f);
+        vec3_set_length(r0, V(hero_view().moby + 0xc0), 1.0f);
+        vec3_set_length(r2, V(hero_view().moby + 0xe0), 1.0f);
         ang[0] = u2f(0x40490fdbu);
         ang[1] = 0.0f;
         ang[2] = 0.0f;
@@ -649,7 +650,7 @@ int32_t camera_orbit(uint32_t cam, uint32_t t) {
     tilt = (0.0f <= vec3_dot(xr, camera_at(cam).rows[2].ref())) ? tilt * 1.0f : tilt * -1.0f;
     vec_rotate_axis(x, x, y, tilt * k);
     vec3_set_length(camera_view().rows.r0.ref(), x, 1.0f);
-    vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r0.ref(), V(0x0013f5e0));
+    vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r0.ref(), hero_view().up.ref());
     vec3_set_length(camera_view().rows.r1.ref(), camera_view().rows.r1.ref(), -1.0f);
     vec3_cross_ba(camera_view().rows.r2.ref(), camera_view().rows.r1.ref(), camera_view().rows.r0.ref());
     mat_to_quat_at(t + 0x60, camera_view().rows.r0.ee_addr());
@@ -706,7 +707,7 @@ void camera_shake(uint32_t s, int32_t axis) {
 // 0x166ebc.., and the platform the hero stands on 0x166ee4 (its height change 0x166eec).
 void camera_track() {
     alignas(16) Vec4 dir;
-    vec3_set_length(dir, V(0x0013f5e0), -1.0f);
+    vec3_set_length(dir, hero_view().up.ref(), -1.0f);
     camera_view().v_166e50.copy_from_ee(camera_view().facing.ee_addr());
     camera_view().facing.ref() = dir;
     if (vec3_dot(camera_view().axis.ref(), dir) < u2f(0xbf7ae148u)) {
@@ -719,7 +720,7 @@ void camera_track() {
     camera_view().axis.y = camera_spring(camera_view().axis.y, dir.y, k, d, 0.0f, camera_view().v_166e60.y.ee_addr());
     camera_view().axis.z = camera_spring(camera_view().axis.z, dir.z, k, d, 0.0f, camera_view().v_166e60.z.ee_addr());
     vec3_set_length(camera_view().axis.ref(), camera_view().axis.ref(), 1.0f);
-    vec3_sub(camera_view().v_166e80.ref(), V(0x0013f3d0), camera_view().v_166e70.ref());
+    vec3_sub(camera_view().v_166e80.ref(), hero_view().pos.ref(), camera_view().v_166e70.ref());
     camera_view().f_166eb0 = vec3_length(camera_view().v_166e80.ref());
     const float along = vec3_dot(camera_view().v_166e80.ref(), dir);
     camera_view().f_166eb8 = along;
@@ -730,24 +731,24 @@ void camera_track() {
     const float across = vec3_length(camera_view().v_166e90.ref());
     camera_view().f_166eb4 = across;
     vec3_scale(camera_view().v_166e90.ref(), camera_view().v_166e90.ref(), fpu_div(1.0f, across));
-    camera_view().v_166e70.copy_from_ee(0x0013f3d0);
-    if (lw(0x001415d4) == 0x50 && lw(0x001413d4) != 0x11) {
-        camera_view().hero_smoothed.x = lwc1(0x0013f3d0);
-        camera_view().hero_smoothed.y = lwc1(0x0013f3d4);
+    camera_view().v_166e70.copy_from_ee(hero_view().pos.ee_addr());
+    if (hero_view().word_2284 == 0x50 && hero_view().state != 0x11) {
+        camera_view().hero_smoothed.x = hero_view().pos.x;
+        camera_view().hero_smoothed.y = hero_view().pos.y;
     } else {
-        const float x = lwc1(0x0013f3d0), y = lwc1(0x0013f3d4);
+        const float x = hero_view().pos.x, y = hero_view().pos.y;
         camera_view().hero_smoothed.x = x;
         camera_view().hero_smoothed.y = y;
-        camera_view().hero_smoothed.z = camera_spring(camera_view().hero_smoothed.z, lwc1(0x0013f3d8), u2f(0x3bf5c28fu), u2f(0x3e333333u), 0.0f, camera_view().f_166e20.ee_addr());
-        camera_view().hero_smoothed.w = lwc1(0x0013f3d8);
+        camera_view().hero_smoothed.z = camera_spring(camera_view().hero_smoothed.z, hero_view().pos.z, u2f(0x3bf5c28fu), u2f(0x3e333333u), 0.0f, camera_view().f_166e20.ee_addr());
+        camera_view().hero_smoothed.w = hero_view().pos.z;
     }
     for (uint32_t i = 0; i < 4; ++i) camera_view().hero_headings[i].set_as<uint32_t>(camera_view().hero_headings[i + 1].as<uint32_t>());
-    camera_view().hero_headings[4] = lwc1(0x0013f3e8);
-    const uint32_t plat = lwu(0x0013f64c);
+    camera_view().hero_headings[4] = hero_view().rot.z;
+    const uint32_t plat = hero_view().word_2fc.as<uint32_t>();
     if (plat == 0 || lh(plat + 0xa6) == 0x4ba || lh(plat + 0xa6) == 0x336) {
         camera_view().f_166eec = 0;
         camera_view().hero_platform = 0;
-        camera_view().f_166ee8 = lwc1(0x0013f3d8);
+        camera_view().f_166ee8 = hero_view().pos.z;
     } else if (plat != camera_view().hero_platform) {
         camera_view().hero_platform = plat;
         camera_view().f_166eec = 0;
@@ -788,19 +789,19 @@ void camera_ground_check() {
 // 0x15ef58) by the hero's state and what the hero carries.
 void camera_masks() {
     sw(OV(0x0015ef5c), 0x14);
-    if (static_cast<uint32_t>(lw(0x001413dc) - 0x11) < 2u || lw(0x001413d4) == 0x73) sw(OV(0x0015ef5c), 0x34);
-    if (lw(0x001413dc) != 0x11 && lwc1(0x0013f640) < camera_view().position.z) sw(OV(0x0015ef5c), 0x14);
+    if (static_cast<uint32_t>(hero_view().substate - 0x11) < 2u || hero_view().state == 0x73) sw(OV(0x0015ef5c), 0x34);
+    if (hero_view().substate != 0x11 && hero_view().water_z < camera_view().position.z) sw(OV(0x0015ef5c), 0x14);
     const uint32_t m = lwu(OV(0x0015ef5c));
     sw(OV(0x0015ef60), m);
     sw(OV(0x0015ef5c), m | 0x80);
     sw(OV(0x0015ef58), 0xb4);
     uint32_t v, w;
-    if (lbu(0x00140635) != 0) { v = 0x100; w = 0x1b4; }
-    else if (lbu(0x0014063b) != 0) { v = 0xb00; w = 0xbb4; }
-    else if (lbu(0x00140636) != 0) { v = 0x300; w = 0x3b4; }
-    else if (lbu(0x0014063c) != 0) { v = 0xd00; w = 0xdb4; }
+    if (hero_view().byte_12e5 != 0) { v = 0x100; w = 0x1b4; }
+    else if (hero_view().quicksand != 0) { v = 0xb00; w = 0xbb4; }
+    else if (hero_view().lava != 0) { v = 0x300; w = 0x3b4; }
+    else if (hero_view().byte_12ec != 0) { v = 0xd00; w = 0xdb4; }
     else {
-        if (lbu(0x00140634) != 0) {
+        if (hero_view().byte_12e4 != 0) {
             camera_view().f_166ed0 = 0;
             sw(OV(0x0015ef58), 0xb4);
         } else {
@@ -910,9 +911,9 @@ void camera_select_first() {
     camera_at(c).drawn_position[0] = camera_view().position.x;
     camera_at(c).drawn_position[1] = camera_view().position.y;
     camera_at(c).drawn_position[2] = camera_view().position.z;
-    camera_view().hero_smoothed.x = lwc1(0x0013f3d0);
-    camera_view().hero_smoothed.z = lwc1(0x0013f3d8);
-    camera_view().hero_smoothed.y = lwc1(0x0013f3d4);
+    camera_view().hero_smoothed.x = hero_view().pos.x;
+    camera_view().hero_smoothed.z = hero_view().pos.z;
+    camera_view().hero_smoothed.y = hero_view().pos.y;
 }
 
 // orig: 0x001ed358 — the camera system at a level start: the targets on the hero, one camera
@@ -928,12 +929,12 @@ void camera_init() {
     }
     camera_view().previous = 0;
     camera_view().transition_mode = 0;
-    vec3_set_length(camera_view().axis.ref(), V(lwu(0x001413d0) + 0xe0), 1.0f);
+    vec3_set_length(camera_view().axis.ref(), V(hero_view().moby + 0xe0), 1.0f);
     camera_view().facing.copy_from_ee(camera_view().axis.ee_addr());
     camera_view().v_166e50.copy_from_ee(camera_view().axis.ee_addr());
     vec_clear(camera_view().v_166e60.ref());
-    camera_view().v_166e70.copy_from_ee(0x0013f3d0);
-    const float z = lwc1(0x0013f3d8), g = lwc1(0x0013f3e8);
+    camera_view().v_166e70.copy_from_ee(hero_view().pos.ee_addr());
+    const float z = hero_view().pos.z, g = hero_view().rot.z;
     camera_view().f_166ee8 = z;
     camera_view().hero_headings[0] = g;
     camera_view().f_166ed4 = 0;

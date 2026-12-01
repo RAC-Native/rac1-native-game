@@ -3,6 +3,7 @@
 // are down; the sale ends in a short scene: the camera moves along the room while his voice plays, the screen fades,
 // and he is gone once Ratchet is back). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's
 // (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -22,9 +23,7 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position, +0x90 his rotation, +0xd0 his target, +0x100
                                          // his velocity, +0x208c his sub-state)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 const float kHalfPi = u2f(0x3fc90fdbu);
 const float kSixthPi = u2f(0x3f060a92u);
 const float kDegree = u2f(0x3c8efa35u);  // pi / 180
@@ -106,7 +105,7 @@ void blg_class1105_update_l6(uint32_t m) {
         talk_init(m, pv);
         break;
     case 1:
-        if (lbu(pv + 0x8) == 1 && point_in_box(HERO_POS, lw(pv + 0x168)) != 0) swc1(pv + 0xc, 16.0f);
+        if (lbu(pv + 0x8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x168)) != 0) swc1(pv + 0xc, 16.0f);
         else swc1(pv + 0xc, 3.7f);
         if (group_walkers_down_l6(lw(pv + 0x170)) != 0 &&
             timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x174))) != 0 && talk_update(m, pv) != 0) {
@@ -115,7 +114,7 @@ void blg_class1105_update_l6(uint32_t m) {
             // (the hero's walk-to: Ratchet put 2.2 in front of him when the scene ends; L6:0x272670, the shared port: batch 501)
             hero_walk_to_l1(2.2f, m);
         }
-        if (lw(PLAYER + 0x208c) == 0xf) door_set_open_l6(door_at(pv + 0x160));
+        if (hero_view().substate == 0xf) door_set_open_l6(door_at(pv + 0x160));
         break;
     case 2:
         if (lw(L6_ADDR(0x0015f5c4)) == 2) break;  // (a cutscene running)
@@ -135,7 +134,7 @@ void blg_class1105_update_l6(uint32_t m) {
             set_vec(sp, 178.47f, 319.76f, 146.31f);
             set_vec(sp + 0x10, 0.07f, 0.18f, -1.77f);
             camera_scripted_set(sp, sp + 0x10, 1, 0, 0);
-            hero_place(HERO_POS, PLAYER + 0x90, 0x72, 1);
+            hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0x72, 1);
             door_set_shut_l6(door_at(pv + 0x164));
             sb(m + 0x20, 3);
             sb(m + 0x31, 0);
@@ -168,7 +167,7 @@ void blg_class1105_update_l6(uint32_t m) {
                          (lw(L6_ADDR(0x00179b90)) == 0 && lw(L6_ADDR(0x00179bb4)) == -1 && 0.2f < moved);
         fade_to(out ? 1.0f : 0.0f);
         if (lwc1(L6_ADDR(0x0015f3fc)) == 1.0f) {
-            hero_place(HERO_POS, PLAYER + 0x90, 0, 0);
+            hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0, 0);
             hydro_2eac18(0);
             sb(m + 0x20, 4);
         }
@@ -179,7 +178,7 @@ void blg_class1105_update_l6(uint32_t m) {
         if (lwc1(L6_ADDR(0x0015f3fc)) == 0.0f) sb(m + 0x20, 5);
         break;
     case 5:
-        if (lw(PLAYER + 0x208c) != 0xf) break;
+        if (hero_view().substate != 0xf) break;
         door_set_open_l6(door_at(pv + 0x164));
         moby_retire(m);
         ee_stack_free(0xe0);
@@ -193,16 +192,16 @@ void blg_class1105_update_l6(uint32_t m) {
     if (lbu(m + 0x53) == 0) {
         const uint32_t pos = m + 0x10;
         bool facing = false;
-        if (vec2_distance(V(pos), V(HERO_POS)) < 8.0f) {
-            const float yaw = atan2_f(fpu_sub(lwc1(PLAYER + 0xd0), lwc1(m + 0x10)), fpu_sub(lwc1(PLAYER + 0xd4), lwc1(m + 0x14)));
+        if (vec2_distance(V(pos), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             facing = angle_dist(lwc1(m + 0x48), yaw) < kHalfPi;
         }
         if (facing) {
-            if (0.01f < vec3_length(V(PLAYER + 0x100))) sw(pv + 0x158, static_cast<uint32_t>(frame_scale_i(0x78)));
+            if (0.01f < vec3_length(hero_view().vel.ref())) sw(pv + 0x158, static_cast<uint32_t>(frame_scale_i(0x78)));
             else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x158)));
         } else if (lw(pv + 0x158) != 0) {
             sw(pv + 0x158, 0);
-            lq_sq(pv + 0x140, PLAYER + 0xd0);
+            lq_sq(pv + 0x140, hero_view().centre.ee_addr());
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x15c))) != 0) {
             sw(pv + 0x15c, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 300.0f)))));
@@ -213,7 +212,7 @@ void blg_class1105_update_l6(uint32_t m) {
         }
         const uint32_t target = sp, eye = sp + 0x10, d = sp + 0x20;
         if (lw(pv + 0x158) != 0) {
-            lq_sq(target, PLAYER + 0xd0);
+            lq_sq(target, hero_view().centre.ee_addr());
             k = 0.04f;
             damp = 0.3f;
         } else {

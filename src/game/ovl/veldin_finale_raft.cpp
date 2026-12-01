@@ -13,6 +13,7 @@
 // platforms' records (0x30 bytes each; the platform's moby index at +0x20 of its record), +0x330 its progress, +0x334 its
 // speed, +0x338 its platforms, +0x340 its fall's speed, +0x344 the odds of a rock, +0x348 ridden, +0x34c its wait,
 // +0x350 the frames ridden (fix 45).
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -31,7 +32,6 @@ namespace rac1 {
 namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-constexpr uint32_t HERO = 0x0013f350;       // the hero (+0x80 his position, +0x2fc the moby he stands on, +0x30e in the air)
 constexpr int32_t PLATFORM_CLASS = 0x630;   // (1584)
 constexpr int32_t GROUND_CLASS = 0x764;     // (1892)
 
@@ -83,7 +83,7 @@ void ride(uint32_t m, uint32_t pv) {
     const uint32_t n = lwu(pv + 0x338);
     bool held = false;
     for (uint32_t k = 0; static_cast<int32_t>(k) < static_cast<int32_t>(n); ++k) {
-        if (lwu(HERO + 0x2fc) != platform(pv, k)) continue;
+        if (hero_view().word_2fc.as<uint32_t>() != platform(pv, k)) continue;
         if (fix45) {
             sw(pv + 0x350, lwu(pv + 0x350) + 1);
             if (frame_scale_i(0x1e) < lw(pv + 0x350)) sw(pv + 0x348, 1);
@@ -93,12 +93,12 @@ void ride(uint32_t m, uint32_t pv) {
         held = true;
         break;
     }
-    const uint32_t under = lwu(HERO + 0x2fc);
+    const uint32_t under = hero_view().word_2fc.as<uint32_t>();
     if (under != 0) {
         if (lh(under + 0xa6) == GROUND_CLASS) held = true;
         if (fix45 && lh(under + 0xa6) == lh(m + 0xa6) && lbu(under + 0x20) == 4) held = true;
     }
-    if (lw(pv + 0x348) == 0 || held || lh(HERO + 0x30e) != 0) return;
+    if (lw(pv + 0x348) == 0 || held || hero_view().half_30e != 0) return;
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x34c))) != 0) sb(m + 0x20, 4);
 }
 
@@ -110,7 +110,7 @@ void drop_rock(uint32_t at) {
     const float y = fpu_mul(sin_vu(a), r);
     swc1(at + 8, 15.0f);
     swc1(at + 4, y);
-    vec3_add(V(at), V(at), V(HERO + 0x80));
+    vec3_add(V(at), V(at), hero_view().pos.ref());
     rock_spawn(at, L18_ADDR(0x0015f580), 0x2b8, frame_scale_i(0xf0), 0, lwc1(L18_ADDR(0x001622c0)), 2.0f, 1.0f, 0.75f);
 }
 }  // namespace

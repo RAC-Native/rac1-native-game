@@ -5,6 +5,7 @@
 //
 // The pvars: the home +0 and its yaw +0x10, the opening +0x14 and its rate +0x20, the trigger moby +0x1c (an index, -1 the
 // hero), the seven other petals +0x24.. (mobys).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1021.h>
 
 #include <game/math/vecmath.h>
@@ -19,7 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 constexpr uint32_t PETAL_CLASS = 0x3fd;  // class 1021
 constexpr int32_t PETALS = 7;
 
@@ -91,10 +91,10 @@ void class1021_update(uint32_t m) {
             if (idx >= 0) {
                 const uint32_t o = lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(idx) << 8);
                 const int32_t cls = lh(o + 0xa6);
-                if (cls == 0x5a8) fire = vec2_distance(V(HERO_POS), V(o + 0x10)) < 20.0f;
+                if (cls == 0x5a8) fire = vec2_distance(hero_view().pos.ref(), V(o + 0x10)) < 20.0f;
                 else if (cls == 0x24a) fire = lbu(o + 0xbc) != 0;
                 else fire = lbu(o + 0x20) >= 3;
-            } else if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 6.0f) {
+            } else if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 6.0f) {
                 fire = lwc1(tunings(0xc)) == 0.0f;
             }
             if (fire) {

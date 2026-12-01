@@ -3,6 +3,7 @@
 // with the relocated fields masked); each level has its own copy of the ring's two tables (its own data, per level below:
 // the blend's four selectors, the texture, the colour and the ring's height; the four corners' texture coordinates). The
 // rest is the base ELF's (bare: the hero's moby 0x1413d0). Header shared_class1135.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1135.h>
 
 #include <game/math/vecmath.h>
@@ -82,7 +83,7 @@ void class1135_draw(uint32_t m) {
         if (1.0f < t) t = 1.0f;
         else if (t < 0.0f) t = 0.0f;
         half = fpu_add(t, 0.1f);
-        if (lbu(m + 0x20) - 7u >= 2u) sb(0x001413f5, radius < u2f(0x3f266666u) ? 1u : 0u);
+        if (lbu(m + 0x20) - 7u >= 2u) hero_view().byte_20a5 = radius < u2f(0x3f266666u) ? 1u : 0u;
     }
     for (int32_t seg = 0; seg < 32; ++seg) {
         for (int32_t k = 0; k < 4; ++k) {

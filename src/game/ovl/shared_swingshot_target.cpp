@@ -9,6 +9,7 @@
 //
 // The target's pvars: its flag in the level's flag table +0x30 (-1 none), its turn speed +0x38, the moby it waits for +0x3c
 // (an index, -1 none).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_swingshot_target.h>
 
 #include <game/math/vecmath.h>
@@ -37,8 +38,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;      // the hero (+0x80 his position, +0x2084 his state)
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // his position
 constexpr uint32_t CLASS_803 = 0x323;
 
 // The level's sparkle tunings of class 803 (its own data, four words): its life in frames +0 (a float), its colour +4,
@@ -138,7 +137,7 @@ void swingshot_target_look(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t rel = sp;
     const float right_angle = u2f(0x3fc90fdbu);
-    vec3_sub(V(rel), V(m + 0x10), V(HERO_POS));
+    vec3_sub(V(rel), V(m + 0x10), hero_view().pos.ref());
     float d = vec3_length(V(rel));
     if (d < 22.0f && 0.0f < d && d < camera_view().rows.r3.z && 0.0f < lwc1(rel + 8) &&
         fpu_sub(right_angle, asin_f(fpu_div(vec3_dot(camera_at(cam).rows[0].ref(), V(rel)), d))) < u2f(0x3f8efa35u)) {
@@ -181,7 +180,7 @@ void swingshot_target_update(uint32_t m) {
     }
     case 1: {
         if (lh(m + 0xa6) == static_cast<int32_t>(CLASS_803)) {
-            const float yaw = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
+            const float yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
             const float accel = fpu_mul(lwc1(0x0015ed70), u2f(0x40c90fdbu));
             yaw_seek(m + 0x48, pv + 0x38, yaw, accel, accel, fpu_mul(lwc1(0x0015ed6c), u2f(0x41490fdbu)));
             const uint32_t frame = lwu(OV(0x0015f5cc));
@@ -198,7 +197,7 @@ void swingshot_target_update(uint32_t m) {
                 ee_stack_free(0x70);
             }
         }
-        if (lw(HERO + 0x2084) != 0x2c) swingshot_target_look(m);
+        if (hero_view().state != 0x2c) swingshot_target_look(m);
         return;
     }
     case 2: {

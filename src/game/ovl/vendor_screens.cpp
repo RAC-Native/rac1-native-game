@@ -1,6 +1,7 @@
 // The Vendor's screens (game mode 5): their start, their ways out (back to the game, or into a weapon's demo and out of
 // it), the Vendor's head and its remarks, the sign's text and the selected item's hologram. See vendor_screens.h for
 // the screens' block and globals.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
@@ -57,7 +58,7 @@ void hero_back() {
     sw(SKIP_DRAW, 1);
     sw(GAME_MODE, 0);
     hero_set_state(0, 1);
-    sb(HERO + 0x20a5, 0);
+    hero_view().byte_20a5 = 0;
     sub_002330d0();
 }
 
@@ -155,7 +156,7 @@ void vendor_demo_start() {
     sw(OV(0x0015f400), 0);
     if (in_hand != 0 && static_cast<uint32_t>(weapon) != in_hand) hero_slot_close(0, 0);
     const int32_t bought = lw(VS + BOUGHT);
-    sw(HERO + 0x20b8, bought == ITEM_DRONE_DEVICE ? 0u : static_cast<uint32_t>(bought));
+    hero_view().slot_requests[0] = bought == ITEM_DRONE_DEVICE ? 0u : static_cast<uint32_t>(bought);
     item_class_load(lwu(HUD_ITEMS + static_cast<uint32_t>(lw(VS + BOUGHT)) * 0x4c + 0x10), -1);
     scene_stream_load(static_cast<int32_t>(scene));
     sw(DIALOG_LINE, 0x2734);
@@ -466,8 +467,8 @@ void vendor_screen_start_tr(uint32_t a0) {
     sw(GAME_MODE, 5);
     sw(OV(0x0015f400), 0);
     hero_set_state(0x64, 1);
-    sb(HERO + 0x20a5, 1);
-    sb(HERO + 0x20ac, 1);
+    hero_view().byte_20a5 = 1;
+    hero_view().byte_20ac = 1;
     sub_00232fe8();
     moby_set_anim(v, lw(VS + PDA) != 0 ? 3u : 2u, 0);
     swc1(v + 0x58, fpu_mul(lwc1(FRAME_TIME), 0.5f));

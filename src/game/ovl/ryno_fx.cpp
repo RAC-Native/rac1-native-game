@@ -1,4 +1,5 @@
 // Ported overlay code: R.Y.N.O. homing rocket projectile (class 0x1c9, update 0x002cd1f0).
+#include <game/hero/hero.h>
 #include <game/ovl/ryno_fx.h>
 
 #include <game/collision/collision.h>
@@ -219,7 +220,7 @@ void ryno_2cd1f0_update(uint32_t m) {
     if (segment_collide_v(prev_pos, V(m + 0x10), 0u, m, rec) != 0) {
         const uint32_t hit = coll_hit_moby();
         if (hit != 0) {
-            if (hit != lwu(0x001413d0u) && hit != lwu(pv + 0x20)) {
+            if (hit != hero_view().moby && hit != lwu(pv + 0x20)) {
                 const int32_t hit_cls = lh(hit + 0xa6);
                 if (hit_cls != 0x1c9 && hit_cls != 0) {
                     sb(m + 0xbc, 2);
@@ -237,7 +238,7 @@ void ryno_2cd1f0_update(uint32_t m) {
             return;
         }
     } else if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x24))) != 0 ||
-               200.0f < vec2_distance(V(m + 0x10), V(lwu(0x001413d0u) + 0x10))) {
+               200.0f < vec2_distance(V(m + 0x10), V(hero_view().moby + 0x10))) {
         moby_retire(m);
         return;
     }

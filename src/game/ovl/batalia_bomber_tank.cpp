@@ -3,6 +3,7 @@
 // frame (its hits, its wreck and its end, its aim), its drive along its route, its smoke while wrecked, the wall it breaks
 // and the bomb it fires (class 425). Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at
 // 0x1618a0 .. 0x1618fc), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -149,7 +150,7 @@ void bomber_tank_frame_l8(uint32_t m) {
     if (lwu(pv + 0x164) != 0) sb(lwu(pv + 0x164) + 0xa4, 0xff);
     const uint32_t area = lvd::path(lw(pv + 0x154));
     target_select(m, pv + 0xb0, 0, 0, area + 0x10, lvd::path_n(area), 100.0f);
-    if (lw(pv + 0xf0) == 0) sw(pv + 0xf0, lwu(0x001413d0));
+    if (lw(pv + 0xf0) == 0) sw(pv + 0xf0, hero_view().moby);
     // the turret's aim
     const float accel = fpu_mul(dt_sq(), u2f(0x41490fdbu));  // 4 pi
     const float rate = fpu_mul(dt(), u2f(0x4116cbe4u));      // 3 pi
@@ -485,7 +486,7 @@ void bat_class253_update_l8(uint32_t m) {
             sb(track + 0x30, 0x40);
             sh(track + 0x32, 0x40);
             sb(track + 0x31, 1);
-            sd(track + 0x38, ld(lwu(0x001413d0) + 0x38));
+            sd(track + 0x38, ld(hero_view().moby + 0x38));
             sh(track + 0x34, slot == 0x160u ? 0x4000u : 0xc000u);
             lq_sq(track + 0x10, pos);
             sw(track + 0x94, 0);

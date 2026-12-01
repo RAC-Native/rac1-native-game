@@ -1,6 +1,7 @@
 // Hoven's (level 12) classes 1269 (homing seeker drone released by class 1281) and 1281 (the floor hatch that opens and
 // releases up to 12 drones from `pv + 0xc0`, with helpers 0x3076e0 and 0x307ab8). Level 12 only: `orig: L12:`, collision
 // hits through coll_hit_*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hoven_mobys.h>
@@ -101,7 +102,7 @@ void hov_class1269_update_l12(uint32_t m) {
         }
         if (frame_scale_i(0x1e) < lw(pv + 0x84)) {
             float flr = floor_probe_v(0.5f, V(m + 0x10), 0);
-            const float hero_flr = lwc1(0x0013f628u);
+            const float hero_flr = hero_view().ground_z;
             if (flr < hero_flr) flr = hero_flr;
             const float diff = fpu_sub(flr, lwc1(m + 0x18));
             if (diff < 0.5f && -3.0f < diff) {
@@ -206,8 +207,8 @@ void drone_hatch_target(uint32_t m) {
         }
     }
     if (lwu(pv + 0xb0) == 0) {
-        sw(pv + 0xb0, lwu(0x001413d0u));
-        lq_sq(pv + 0x70, 0x0013f3d0u);
+        sw(pv + 0xb0, hero_view().moby);
+        lq_sq(pv + 0x70, hero_view().pos.ee_addr());
     }
 }
 

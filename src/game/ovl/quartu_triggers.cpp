@@ -11,6 +11,7 @@
 //               inside its window of the scene's frames (0x16ce94), its cursor blinking once all is shown; a shadow then
 //               the text (draw_detector_text)
 // The original's order of calls is kept. Header quartu_mobys.h.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
@@ -57,7 +58,7 @@ void qua_class1388_update_l15(uint32_t m) {
         return;
     case 1:  // waiting for the hero
         panel_lights(m, 0x10u);  // (the level's copy 0x2ea9b0: the lights' table at the pvars' +0x10)
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 3.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f) {
             sh(m + 0x34, lhu(m + 0x34) | 0x41);
             cutscene_start(5);
             sb(m + 0x20, 2);
@@ -89,7 +90,7 @@ void qua_class1419_update_l15(uint32_t m) {
         const uint32_t idx = lbu(m + 0xb0) + (lwu(0x0015ed84) << 4);
         if (lbu(0x0014c050 + idx) == 0xff) break;
         if (lw(L15_ADDR(0x00161ac0u)) != 0) break;
-        if (point_in_box(HERO_POS, lw(pv + 0x0)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x0)) == 0) break;
         if (lbu(lwu(OV(0x0015ffd8)) + (lwu(pv + 0x8) << 8) + 0x20) != 3) break;
         cutscene_start(3);
         sb(m + 0x20, 2);

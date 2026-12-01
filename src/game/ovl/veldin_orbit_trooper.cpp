@@ -19,6 +19,7 @@
 // States (the table L17:0x1e6ed0, 16): 0 set up, 1 at rest (sees the hero: 2), 2 alerted (then 5, or 6 / 7 when seen
 // ahead), 3 back to rest, 4 falling (it lands: 5), 5 turns to its target, 6 / 7 on guard (one animation each), 8 turns to
 // the target's point, 9 walks to it, 10 strikes, 11 walks home, 12 carried, 13 / 14 nothing, 15 knocked down.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
 #include <game/level/level_data.h>
@@ -38,7 +39,6 @@ namespace {
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x80 his place, +0xd0 his point, +0x20a4 his vehicle mode)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
 struct Frame {
@@ -57,7 +57,7 @@ float yaw_to(uint32_t m, uint32_t at) {
 // the hero inside the trooper's area (the level's path +0x1d0 taken as a polygon)
 bool hero_in_area(uint32_t pv) {
     const uint32_t area = lvd::path(lw(pv + 0x1d0));
-    return point_in_polygon(P + 0x80, area + 0x10, lvd::path_n(area)) != 0;
+    return point_in_polygon(hero_view().pos.ee_addr(), area + 0x10, lvd::path_n(area)) != 0;
 }
 }  // namespace
 
@@ -109,7 +109,7 @@ void vo_2efa48_l17(uint32_t m, int32_t idle) {
     const float off = angle_dist(lwc1(m + 0x48), yaw_to(m, pv + 0x180));
     Vec4 eye = V(m + 0x10);
     eye.z = fpu_add(eye.z, 1.0f);
-    const uint32_t seen = segment_collide_v(eye, V(P + 0xd0), 2, 0, nullptr) == 0 ? 1u : 0u;
+    const uint32_t seen = segment_collide_v(eye, hero_view().centre.ref(), 2, 0, nullptr) == 0 ? 1u : 0u;
     sb(pv + 0x1e4, off < u2f(0x3f860a92u) ? seen << 1 : seen);  // (60 degrees)
 }
 
@@ -138,7 +138,7 @@ void vo_2f00a0_l17(uint32_t m) {
     Vec4 from = V(m + 0x10);
     from.z = fpu_add(from.z, 0.5f);
     Vec4 d;
-    vec3_sub(d, V(P + 0xd0), from);
+    vec3_sub(d, hero_view().centre.ref(), from);
     float yaw = angle_sub(atan2_f(d.x, d.y), lwc1(m + 0x48));
     float pitch = -atan2_f(vec2_length(d), d.z);
     const float yaw_max = u2f(0x3f860a92u), pitch_max = u2f(0x3f060a92u);  // (60 and 30 degrees)
@@ -252,7 +252,7 @@ void vo_class1382_update_l17(uint32_t m) {
     };
     // on guard: one animation (state 6) in a vehicle mode 3, the other (state 7) otherwise
     auto guard = [go] {
-        if (lbu(P + 0x20a4) == 3) go(6, 7);
+        if (hero_view().form == 3) go(6, 7);
         else go(7, 8);
     };
     // at rest: an idle animation from a random frame of its first `less` .. (the model's animation count +0x10)
@@ -314,7 +314,7 @@ void vo_class1382_update_l17(uint32_t m) {
         if (fpu_mul(dt(), u2f(0x3db2b8c2u)) < abs_f(lwc1(pv + 0x1dc))) anim_to(lwc1(pv + 0x1dc) < 0.0f ? 4 : 5);  // (5 degrees)
         else anim_to(3);
         swc1(m + 0x58, u2f(0x3fd9999au));  // (1.7)
-        if (lbu(pv + 0x1e4) == 2 && (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1e2))) != 0 || lbu(P + 0x20a4) != 3)) {
+        if (lbu(pv + 0x1e4) == 2 && (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1e2))) != 0 || hero_view().form != 3)) {
             if (rand_mod(3) == 0) anim_to(2);
             else guard();
             break;

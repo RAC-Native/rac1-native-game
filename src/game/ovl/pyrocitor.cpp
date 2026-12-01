@@ -7,6 +7,7 @@
 // and throw streaks when they die. The hand's pvars: +0 the nozzle moby, +4..+0x3f 15 kept
 // flame particles, +0x44 the light slot, +0x4a the fire sound, +0x4c the fire's least time,
 // +0x4e the sparks' timer, +0x50 the frames fired in a row (0x2b8230).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
@@ -22,7 +23,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 constexpr uint32_t PAD = 0x0013c940;
 int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
 }  // namespace
@@ -186,7 +186,7 @@ void pyrocitor_nozzle_update(uint32_t o) {
         sh(o + 0x34, f);
         sh(o + 0x34, f | (lhu(lwu(pv + 8) + 0x34) & 1u));
     }
-    if (lw(P + 0x10b0) < frame_scale_i(0x19)) sh(o + 0x34, lhu(o + 0x34) | 0x41u);
+    if (hero_view().slots[0].word_40 < frame_scale_i(0x19)) sh(o + 0x34, lhu(o + 0x34) | 0x41u);
     const int32_t was = lw(pv + 4);
     const int32_t now = was - 0xc0;
     sw(pv + 4, static_cast<uint32_t>(now));
@@ -261,10 +261,10 @@ void pyrocitor_fire_stats(uint32_t m) {
         if (static_cast<int32_t>(lhu(ST + 0x52)) < tens) sh(ST + 0x52, static_cast<uint32_t>(frame_scale_i(lw(0x0015eea4)) / 0x258));
         sw(ST + 0x54, lwu(ST + 0x54) | (1u << (lwu(0x0015ed84) & 31u)) | 0x80000000u);
     } else if (lh(pv + 0x50) < frame_scale_i(0x1e)) {
-        sb(P + 0x20b4, lbu(P + 0x20b4) + 1u);
+        hero_view().short_bursts = hero_view().short_bursts + 1u;
     }
     sh(pv + 0x50, 0);
-    if (!(lbu(P + 0x20b4) < 3)) sub_00203908(0x4e24, 0x4e);
+    if (!(hero_view().short_bursts < 3)) sub_00203908(0x4e24, 0x4e);
 }
 
 // The kept flame particles burn what they touch: each live one (type 0xc) hits the mobys in its
@@ -342,7 +342,7 @@ void pyrocitor_update(uint32_t m) {
         sb(m + 0x20, 1);
     } else if (st == 1) {
         if (lbu(m + 0x52) == 1) sb(m + 0x20, 2);
-        if (lbu(m + 0x52) == 0 && 10.0f < moby_anim_time(m) && (lw(PAD + 0x1a0) & lw(P + 0x10a0)) != 0 && lbu(m + 0x53) != 1)
+        if (lbu(m + 0x52) == 0 && 10.0f < moby_anim_time(m) && (lw(PAD + 0x1a0) & hero_view().slots[0].button.as<int32_t>()) != 0 && lbu(m + 0x53) != 1)
             moby_anim_set(m, 1, 0, frame_scale_i(5));
     } else if (st == 2) {
         if (lwu(pv) == 0) {
@@ -360,12 +360,12 @@ void pyrocitor_update(uint32_t m) {
                 sh(pv + 0x44, 0xffff);
             }
         }
-        if ((lw(PAD + 0x1a0) & lw(P + 0x10a0)) != 0 && lbu(P + 0x20ac) == 0 && sub_00233e98(-1) != 0) {
+        if ((lw(PAD + 0x1a0) & hero_view().slots[0].button.as<int32_t>()) != 0 && hero_view().byte_20ac == 0 && sub_00233e98(-1) != 0) {
             sb(m + 0x20, 3);
             hero_hold_start();
             sh(pv + 0x4c, static_cast<uint32_t>(frame_scale_i(10)));
             if (lh(pv + 0x44) == -1) sh(pv + 0x44, static_cast<uint32_t>(sub_0023e5e0(m + 0x10, 0, 7.5f, 0.0f)));
-        } else if ((lw(PAD + 0x1a4) & lw(P + 0x10a0)) != 0 && sub_00233e98(-1) == 0) {
+        } else if ((lw(PAD + 0x1a4) & hero_view().slots[0].button.as<int32_t>()) != 0 && sub_00233e98(-1) == 0) {
             moby_sound_start(0, 0, m);
         }
     } else if (st == 3) {
@@ -373,8 +373,8 @@ void pyrocitor_update(uint32_t m) {
         if (lh(pv + 0x44) != -1 && lbu(m + 0x20) == 3) {
             // the light: at the hero's side, pulsing every 120 frames
             V(dir) = Vec4{2.0f, 0.0f, 2.0f, 0.0f};
-            mat3_transform(V(dir), V(dir), M(0x0013f990));
-            vec3_add(V(light(0x10)), V(0x0013f3d0), V(dir));
+            mat3_transform(V(dir), V(dir), hero_view().mat_640.ref());
+            vec3_add(V(light(0x10)), hero_view().pos.ref(), V(dir));
             const int32_t fr = lw(OV(0x0015f5cc)) % 0x78;
             swc1(light(0x1c), 7.5f);
             const float a = fpu_div(static_cast<float>(fr), 120.0f) * u2f(0x40c90fd0u) - u2f(0x40490fd0u);
@@ -387,19 +387,19 @@ void pyrocitor_update(uint32_t m) {
         swc1(f + 0x94, 0.0f);
         const float up4 = int_to_float(inventory_view().gold[0x10]) * 4.0f;
         sw(f + 0x98, (lw(OV(0x0015f5cc)) & 3) == 0 ? 1u : 0u);
-        if (lw(0x001413d4) == 1 && (lhu(m + 0x34) & 1u) != 0) {
+        if (hero_view().state == 1 && (lhu(m + 0x34) & 1u) != 0) {
             vec3_set_length(V(from), camera_view().rows.r2.ref(), -1.0f);
             vec3_add(V(from), V(from), camera_view().position.ref());
             vec3_set_length(V(dir), camera_view().rows.r0.ref(), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
             vec3_add(V(to), V(dir), V(from));
         } else {
             V(from) = V(nozzle);
-            vec3_set_length(V(dir), V(0x0013f9c0), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
+            vec3_set_length(V(dir), hero_view().mat_640.r3.ref(), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
             advanced_aim_shot(nozzle, dir);  // enhancement: the modern aim's line (advanced.h), the facing otherwise
             vec3_add(V(to), V(dir), V(nozzle));
         }
         float len;
-        if (segment_collide(0x0013f420, from, 2, 0, 0) != 0) {
+        if (segment_collide(hero_view().centre.ee_addr(), from, 2, 0, 0) != 0) {
             len = 0.0f;
         } else if (segment_collide(from, to, 2, 0, 0) == 0) {
             len = lwc1(OV(0x00166c00u - 0x56e0)) + up4;
@@ -426,7 +426,7 @@ void pyrocitor_update(uint32_t m) {
         }
         // the burn: two spheres ahead of the hand, a type-5 hit along the flame
         V(off) = Vec4{u2f(0xbe99999au), 0.0f, 0.0f, 0.0f};
-        mat3_transform(V(pt), V(off), M(0x0013f990));
+        mat3_transform(V(pt), V(off), hero_view().mat_640.ref());
         vec3_add(V(pt), V(pt), V(nozzle));
         sw(rec + 0x14, 0x10000);
         sw(rec + 0x10, m);
@@ -439,11 +439,11 @@ void pyrocitor_update(uint32_t m) {
         swc1(rec + 8, 1.0f);
         sw(rec + 0x20, 1);
         sb(rec + 0x18, 5);
-        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, lwu(P + 0x2080), rec);
+        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, hero_view().moby, rec);
         swc1(off, u2f(0xbf4ccccdu));
-        mat3_transform(V(pt), V(off), M(0x0013f990));
+        mat3_transform(V(pt), V(off), hero_view().mat_640.ref());
         vec3_add(V(pt), V(pt), V(nozzle));
-        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, lwu(P + 0x2080), rec);
+        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, hero_view().moby, rec);
         if (timer_tick_i16(h16(pv + 0x4e)) != 0) {  // sparks
             const int32_t n = float_to_int(frame_scale_f(rand_range_f(10.0f, 30.0f)));
             sh(pv + 0x4e, static_cast<uint32_t>(n));
@@ -456,7 +456,7 @@ void pyrocitor_update(uint32_t m) {
         if (per != 0 && lw(OV(0x0015f5cc)) % per == 0) sub_00233db8(-1, 1);  // (a zero period traps on the EE: break 7)
         const uint32_t ammo = sub_00233e98(-1);
         if (timer_tick_i16(h16(pv + 0x4c)) != 0) {
-            if (!((lw(PAD + 0x1a0) & lw(P + 0x10a0)) != 0 && lbu(P + 0x20ac) == 0 && ammo != 0)) {
+            if (!((lw(PAD + 0x1a0) & hero_view().slots[0].button.as<int32_t>()) != 0 && hero_view().byte_20ac == 0 && ammo != 0)) {
                 sb(m + 0x20, 2);
                 hero_hold_release();
                 const int32_t s = lh(pv + 0x4a);

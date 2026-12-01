@@ -2,6 +2,7 @@
 // another one): their start 0x28e9c8, their frame 0x290590 and drawing 0x291d00, the take-off
 // from the ship 0x28ecd8 and the planet chosen on the ship's map 0x28ed58.
 
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/arrival.h>
 #include <host/level_slots.h>
@@ -86,7 +87,7 @@ void ship_sequence_start(int32_t step) {
     sw(OV(0x001611cc), base);
     sw(OV(0x0015f400), 0);
     hero_set_state(0x64, 2);
-    sb(0x001413f5, 1);
+    hero_view().byte_20a5 = 1;
     sub_00232fe8();
     const uint32_t ship = lwu(G);
     sh(ship + 0x34, lhu(ship + 0x34) | 1u);
@@ -217,7 +218,7 @@ void ship_sequence_update() {
             sw(OV(0x0015f5c4), 0);
             music_volumes_default();
             sw(OV(0x0015f5d8), 1);
-            sb(0x001413f5, 0);
+            hero_view().byte_20a5 = 0;
             sub_002330d0();
             if (lh(G + 0x2c) != 0) hero_ship_floor_fix();
             else hero_place(G + 0x60, G + 0x70, 0, 1);
@@ -419,7 +420,7 @@ void ship_sequence_update() {
                     sb(lwu(slot) + 0x72, 0xff);
                     sw(lwu(slot) + 0x94, 0);
                     sh(lwu(slot) + 0x34, lhu(lwu(slot) + 0x34) | 6u);
-                    sd(lwu(slot) + 0x38, ld(lwu(0x0013f350 + 0x2080) + 0x38));
+                    sd(lwu(slot) + 0x38, ld(hero_view().moby + 0x38));
                 }
             }
             camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
@@ -641,8 +642,7 @@ void planet_travel(int32_t planet) {
 // dialog stopped, a sound frame, 0x2039a0, the take-off (step 0); 0x13e05c = 0.
 // orig: 0x0028ecd8
 void ship_takeoff_start() {
-    constexpr uint32_t P = 0x0013f350;
-    if (!(0 < lw(P + 0x22a8))) sw(P + 0x22a8, 1);
+    if (!(0 < hero_view().health)) hero_view().health = 1;
     sw(OV(0x0015f5d8), 1);
     sub_00265828(0);
     dialog_slot_stop();

@@ -5,6 +5,7 @@
 // the moby whose index its pvars +4 hold, asks for the level's save (the level change request 0, -1) and is gone the
 // frame after. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only
 // data is L4_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position)
 constexpr int32_t SUCK_CANNON = 9;     // (the item)
 const float kHalfPi = u2f(0x3fc90fdbu);
 float dt() { return lwc1(0x0015ed6c); }  // the frame's time scale
@@ -91,7 +91,7 @@ void eud_class1120_update_l4(uint32_t m) {
         break;
     case 1:  // (0x002e1b00) waiting: the hero within 3, hidden, scene 2
         cannon_sparkles_l4(m);
-        if (!(vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 3.0f)) break;
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f)) break;
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
         cutscene_start(2);
         sb(m + 0x20, 2);

@@ -8,6 +8,7 @@
 // with no box (or no pvars) is retired. Class 647 slides along its direction +0xc0 from its rest place (pvar +0x0) toward the
 // offset +0x14 the controller gives it. Level 16 only: `orig: L16:`, level data L16_ADDR / lvd::*, base ELF bare.
 // Registered in kalebo_mobys.cpp; checked by batch 250 (class647, class654, arena_*).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -87,7 +88,7 @@ void arena_camera_place(uint32_t m, uint32_t pos, uint32_t rot) {
     const uint32_t box = lvd::box(lvd::BOXES, lw(pv));
     const uint32_t path = lvd::path(lw(pv + 0xc));
     Vec4 local;
-    vec3_sub(local, V(0x0013f3d0), lvd::shape_row(box + 0x30));
+    vec3_sub(local, hero_view().pos.ref(), lvd::shape_row(box + 0x30));
     local.w = 0.0f;
     mat3_transform(local, local, lvd::shape_mat(box + 0x40));
     const float across = fpu_mul(fpu_add(local.y, 1.0f), 0.5f);
@@ -100,7 +101,7 @@ void arena_camera_place(uint32_t m, uint32_t pos, uint32_t rot) {
 
 // The level-wide player halfword the controller sets from its pvar +0x14 (when not negative).
 void arena_set_hero_word(uint32_t pv) {
-    if (lw(pv + 0x14) >= (0)) sh(0x0014162au, lhu(pv + 0x14));
+    if (lw(pv + 0x14) >= (0)) hero_view().half_22da = lhu(pv + 0x14);
 }
 
 }  // namespace
@@ -157,7 +158,7 @@ void kal_class654_update_l16(uint32_t m) {
         break;
     }
     case 1:  // (0x002d5fa0)
-        if (point_in_box(0x0013f3d0, lw(pv)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) == 0) break;
         sw(pv + 0x24, static_cast<uint32_t>(frame_scale_i(0x3c)));
         sb(m + 0x20, 2);
         arena_set_hero_word(pv);
@@ -192,13 +193,13 @@ void kal_class654_update_l16(uint32_t m) {
         break;
     }
     case 5:  // (0x002d618c)
-        if (point_in_box(0x0013f3d0, lw(pv)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) == 0) break;
         gates_shut(lw(pv + 4), false);
         fighters_wake(lw(pv + 8));
         sb(m + 0x20, 6);
         break;
     case 6:  // (0x002d61c4)
-        if (point_in_box(0x0013f3d0, lw(pv)) != 0) arena_set_hero_word(pv);
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) arena_set_hero_word(pv);
         if (moby_group_count_l1(lw(pv + 8), -1) != 0) break;
         sb(m + 0x20, 4);
         gate_sound(gates_open(lw(pv + 4), false));

@@ -3,6 +3,7 @@
 // shares with the levels is the ports' (src/game/ovl), relocated onto the boot module
 // (ovl_reloc_set_level(OVL_FRONT)). The addresses below are the boot module's. See
 
+#include <game/hero/hero.h>
 #include <game/boot/title.h>
 #include <game/enhance/corrected_texts.h>
 
@@ -52,7 +53,7 @@ void title_texts(int32_t lang) {
 // orig: front:0x001e9b10
 uint32_t title_instances(uint32_t p) {
     uint32_t s8 = lwu(LAYOUT + 0x18);
-    mem_fill32(0x0013f350, 0, 0x2310);
+    mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
     mem_fill32(FR(0x00186f40), 0, 0x3a0);
     mem_fill32(FR(0x001aaa40), 0, 0x180);
     const float sc = lwc1(0x0015ed60);

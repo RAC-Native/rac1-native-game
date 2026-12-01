@@ -10,6 +10,7 @@
 // The pvars: the work done +0 (0..1), the frames since it was last worked +0x14, the turn accumulated +0x18, the hero's
 // speed round it +0x1c, the camera record +0x20, the hero's fall +0x24, the camera's angles +0x28 / +0x2c, the turns for
 // the whole work +0x30, the checkpoint record +0x34 (-1 none), "done when released" +0x38, the pump's top +0x3c.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class280.h>
 
 #include <game/math/vecmath.h>
@@ -32,8 +33,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // (+0x80)
 constexpr uint32_t PUMP_STATE = 0x3b;       // the hero's state at the pump
 constexpr uint32_t HYDRODISPLACER = 8;      // the item in hand
 
@@ -105,7 +104,7 @@ void class280_update(uint32_t m) {
         return;
     }
     // the hero left the pump's state while it was worked: released, the Hydrodisplacer put away
-    if (lwu(HERO + 0x2084) != PUMP_STATE && lbu(m + 0x20) == 3) {
+    if (hero_view().state.as<uint32_t>() != PUMP_STATE && lbu(m + 0x20) == 3) {
         sb(m + 0x20, 1);
         if (camera_view().active == 0) return;
         hydro_2eac18(4);
@@ -125,11 +124,11 @@ void class280_update(uint32_t m) {
                 break;
             }
             bool engaged = false;
-            if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 1.75f && lbu(HERO + 0x20a4) == 0) {
-                const float to = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84)));
-                if (angle_dist(lwc1(HERO + 0x98), to) < u2f(0x3fc90fdb) &&
-                    abs_f(fpu_sub(fpu_sub(lwc1(HERO + 0x88), u2f(0x3e99999a)), lwc1(m + 0x18))) < u2f(0x3e4ccccd) &&
-                    lwu(HERO + 0x10b8) == HYDRODISPLACER && lwu(HERO + 0x1090) != 0 &&
+            if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.75f && hero_view().form == 0) {
+                const float to = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
+                if (angle_dist(hero_view().rot.z, to) < u2f(0x3fc90fdb) &&
+                    abs_f(fpu_sub(fpu_sub(hero_view().pos.z, u2f(0x3e99999a)), lwc1(m + 0x18))) < u2f(0x3e4ccccd) &&
+                    hero_view().slots[0].item.as<uint32_t>() == HYDRODISPLACER && hero_view().slots[0].moby != 0 &&
                     pad_button_history(0x80, frame_scale_i(7), nullptr) != 0 &&
                     static_cast<uint32_t>(frame_scale_i(30)) < lwu(pv + 0x14) && lwc1(m + 0x18) == lwc1(pv + 0x3c) &&
                     lwc1(pv) < 1.0f) {
@@ -186,10 +185,10 @@ void class280_update(uint32_t m) {
             V(at) = Vec4{};
             swc1(at + 8, camera_view().angles.z);
             lq_sq(angles, at);
-            const float from = atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14)));
+            const float from = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
             // released (the button let go after a second), or the work complete
             bool release = false;
-            if (pad_button_history(0x80, frame_scale_i(7), nullptr) != 0 && frame_scale_i(60) < lw(HERO + 0x198)) release = true;
+            if (pad_button_history(0x80, frame_scale_i(7), nullptr) != 0 && frame_scale_i(60) < hero_view().state_frames) release = true;
             else release = lwc1(pv) == 1.0f;
             if (release) {
                 hero_set_state(0, 1);
@@ -213,14 +212,14 @@ void class280_update(uint32_t m) {
                 return;
             }
             // the stick (camera relative, at most 1) along the hero's facing: his speed round the pump
-            swc1(stick + 4, -lwc1(HERO + 0x1d20));
-            swc1(stick, -lwc1(HERO + 0x1d24));
+            swc1(stick + 4, -hero_view().stick_move.x);
+            swc1(stick, -hero_view().stick_move.y);
             const float len = vec2_length(V(stick));
             if (1.0f < len) vec3_div(V(stick), V(stick), len);
             euler_to_mat4_vu(M(turn), V(angles));
             mat4_transform(V(stick), V(stick), M(turn));
-            swc1(along, cos_vu(lwc1(lwu(HERO + 0x2080) + 0x48)));
-            swc1(along + 4, sin_vu(lwc1(lwu(HERO + 0x2080) + 0x48)));
+            swc1(along, cos_vu(lwc1(hero_view().moby + 0x48)));
+            swc1(along + 4, sin_vu(lwc1(hero_view().moby + 0x48)));
             sw(along + 8, 0);
             const float speed = lwc1(pv + 0x1c);
             float change = fpu_sub(vec3_dot(V(along), V(stick)), speed);
@@ -235,13 +234,13 @@ void class280_update(uint32_t m) {
             vec3_set_length(V(push), V(along), lwc1(pv + 0x1c));
             // the hero's animations: pushing (0x40 / 0x41 by the speed), standing (0x3f)
             bool check_hold = true;
-            if ((lwu(HERO + 0xa98) & 2) != 0) {
-                if (lbu(lwu(HERO + 0x2080) + 0x53) == 0x44) hero_anim_set(0x3f, 0, static_cast<float>(frame_scale_i(7)));
+            if ((hero_view().anim_flags.as<uint32_t>() & 2) != 0) {
+                if (lbu(hero_view().moby + 0x53) == 0x44) hero_anim_set(0x3f, 0, static_cast<float>(frame_scale_i(7)));
                 else check_hold = false;
             }
-            if (!(check_hold && lbu(lwu(HERO + 0x2080) + 0x53) == 0x44) && lwu(HERO + 0xa9c) == 0) {
+            if (!(check_hold && lbu(hero_view().moby + 0x53) == 0x44) && hero_view().word_a9c.as<uint32_t>() == 0) {
                 const float fast = fpu_mul(frame_time(), u2f(0x406ccccd));
-                const uint32_t cur = lbu(lwu(HERO + 0x2080) + 0x52);
+                const uint32_t cur = lbu(hero_view().moby + 0x52);
                 bool slow_check = false;
                 if (cur == 0x40 && abs_f(lwc1(pv + 0x1c)) == 0.0f) {
                     hero_anim_set(0x3f, 0, static_cast<float>(frame_scale_i(14)));
@@ -253,43 +252,43 @@ void class280_update(uint32_t m) {
                 } else {
                     slow_check = true;
                 }
-                if (slow_check && lbu(lwu(HERO + 0x2080) + 0x52) == 0x41 &&
+                if (slow_check && lbu(hero_view().moby + 0x52) == 0x41 &&
                     lwc1(pv + 0x1c) < fpu_mul(fpu_mul(frame_time(), u2f(0x406ccccd)), u2f(0x3ecccccd)))
                     hero_anim_set(0x40, 0, static_cast<float>(frame_scale_i(16)));
             }
             // the hero moved by it and held at his distance (a spring) round the pump, his height kept, turned along
-            const float z = lwc1(HERO + 0x88);
-            vec3_add(V(HERO_POS), V(HERO_POS), V(push));
-            const float yaw = atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14)));
+            const float z = hero_view().pos.z;
+            vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(push));
+            const float yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
             const float r = u2f(0x3f866666);  // 1.05
             swc1(push, fpu_mul(cos_vu(yaw), r));
             swc1(push + 4, fpu_mul(sin_vu(yaw), r));
             sw(push + 8, 0);
             vec3_add(V(at), V(m + 0x10), V(push));
-            vec3_sub(V(to_hero), V(at), V(HERO_POS));
+            vec3_sub(V(to_hero), V(at), hero_view().pos.ref());
             sw(to_hero + 8, 0);
             swc1(dist, -vec2_length(V(to_hero)));
             const float step = lwc1(0x0015ed64);
             spring_to(dist, spring_word(), 0.0f, fpu_mul(step, u2f(0x3c75c28f)), fpu_mul(step, u2f(0x3e99999a)), fpu_mul(frame_time(), 7.0f));
             vec3_set_length(V(to_hero), V(to_hero), lwc1(spring_word()));
-            vec3_add(V(HERO_POS), V(HERO_POS), V(to_hero));
-            swc1(HERO + 0x88, z);
+            vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(to_hero));
+            hero_view().pos.z = z;
             const float side = lbu(0x0015edb5) != 0 ? u2f(0xbfc90fdb) : u2f(0x3fc90fdb);
-            swc1(HERO + 0x180, angle_add(side, yaw));
-            turn_towards(HERO + 0x98, 0, lwc1(HERO + 0x180), fpu_mul(frame_time(), two_pi));
+            hero_view().target_yaw = angle_add(side, yaw);
+            turn_towards(hero_view().rot.z.ee_addr(), 0, hero_view().target_yaw, fpu_mul(frame_time(), two_pi));
             // he falls to the floor (two units over his feet)
             const float fall = fpu_add(lwc1(pv + 0x24), fpu_mul(frame_time2(), u2f(0x411ccccd)));
             swc1(pv + 0x24, fall);
-            swc1(HERO + 0x88, fpu_sub(lwc1(HERO + 0x88), fpu_sub(fall, 2.0f)));
-            const float floor = floor_probe_v(0.5f, V(HERO_POS), 0);
-            const float feet = fpu_sub(lwc1(HERO + 0x88), 2.0f);
-            swc1(HERO + 0x88, feet);
+            hero_view().pos.z = fpu_sub(hero_view().pos.z, fpu_sub(fall, 2.0f));
+            const float floor = floor_probe_v(0.5f, hero_view().pos.ref(), 0);
+            const float feet = fpu_sub(hero_view().pos.z, 2.0f);
+            hero_view().pos.z = feet;
             if (feet < floor) {
-                swc1(HERO + 0x88, floor);
+                hero_view().pos.z = floor;
                 sw(pv + 0x24, 0);
             }
             // the pump turned toward the hero (a twelfth of a turn ahead, at most a sixth behind)
-            if (lbu(lwu(HERO + 0x2080) + 0x53) != 0x44) {
+            if (lbu(hero_view().moby + 0x53) != 0x44) {
                 const float goal = angle_add(u2f(0x3e860a92), yaw);
                 const float sixth = u2f(0x3f860a92);
                 turn_towards(m + 0x48, 0, goal, fpu_mul(frame_time(), u2f(0x40490fdb)));
@@ -302,7 +301,7 @@ void class280_update(uint32_t m) {
             swc1(pv, work);
             if (1.0f < work) swc1(pv, 1.0f);
             if (lwc1(pv) < 0.0f) swc1(pv, 0.0f);
-            mem_clear128(HERO + 0xe0, 0x90);
+            mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
             break;
         }
         case 4: {  // (0x2d9030) sinking half a unit, then done

@@ -3,6 +3,7 @@
 // pages and widgets are game data (0x1b2588. in the overlay); see pause_menu.h Callees not ported are TODO_PORT (the other
 // pages' functions,
 // the frame capture, the planet map / ship screens).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
@@ -87,7 +88,7 @@ void menu_open(int32_t state) {
     }
     if (lw(0x00141660) == 0x24) sw(0x00141660, 0);
     const int32_t level = lw(0x0015ed84);
-    sw(MS + 0x134, (level == 0xd || lbu(0x0014161b) != 0) ? 1u : 0u);
+    sw(MS + 0x134, (level == 0xd || hero_view().byte_22cb != 0) ? 1u : 0u);
     sw(MS + 0x138, (level == 0 || level == 0xe) ? 1u : 0u);
     sw(MS + 0xd8, (lw(0x0015eea0) != 0 || lw(0x0015ee20) != 0 || lw(MS + 0xf8) != 0) ? 1u : 0u);
     sw(MS + 0xdc, state == 0x23 ? 1u : 0u);
@@ -415,7 +416,7 @@ void menu_close() {
     }
     for (uint32_t k = 0; k < 4; ++k) {
         const uint32_t cur = lwu(0x00141660 + k * 4), saved = lwu(MS + 0x30 + k * 4);
-        if (cur != saved) sw(0x00141408 + k * 4, saved != 0 ? saved : 0x26u);
+        if (cur != saved) hero_view().slot_requests[k] = saved != 0 ? saved : 0x26u;
     }
     constexpr OvConst<0x0017e4d8u> H{};
     sw(0x0015ee78, lwu(MS + 0x18));
@@ -502,7 +503,7 @@ void cheat_code_input() {
 // The focus-in of the save entries: their action 3 (a page) unless 0x1413f4 is 1 (0).
 // orig: 0x0027ba18
 int32_t menu_save_entry_focus(uint32_t w) {
-    sh(lwu(w + 0x34) + 2, lbu(0x001413f4) == 1 ? 0u : 3u);
+    sh(lwu(w + 0x34) + 2, hero_view().form == 1 ? 0u : 3u);
     return 0;
 }
 

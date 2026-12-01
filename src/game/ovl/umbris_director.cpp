@@ -8,6 +8,7 @@
 // (+0x8 retired once the course started, +0xc and +0x14 hidden while Qwark talks, +0x10 the trapdoor: retired when the hero
 // falls), the hero's places (+0x18 after the first talk, +0x1c on the trapdoor). The level's scene state 0x15f5c4 (2: a
 // scene playing).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -27,7 +28,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 constexpr uint32_t STORY = 0x0013d388;  // (the story bytes +0x28 the course started, +0x29 the trapdoor's talk, +0x2a fallen)
 
 // the level's moby `i` (its table 0x15ffd8)
@@ -109,7 +109,7 @@ void umb_class436_update_l7(uint32_t m) {
                 const int32_t vol = lw(pv + 0x0);
                 if (vol == -1) {
                     sb(m + 0x20, 8);
-                } else if (point_in_box(HERO_POS, vol) != 0) {
+                } else if (point_in_box(hero_view().pos.ee_addr(), vol) != 0) {
                     sb(STORY + 0x29, 1);
                     moby_hide(lw(pv + 0xc));
                     moby_hide(lw(pv + 0x14));
@@ -152,7 +152,7 @@ void umb_class436_update_l7(uint32_t m) {
                     const int32_t vol = lw(pv + 0x4);
                     if (vol == -1) {
                         sb(m + 0x20, 0xd);
-                    } else if (point_in_box(HERO_POS, vol) != 0) {
+                    } else if (point_in_box(hero_view().pos.ee_addr(), vol) != 0) {
                         hero_to_place(lw(pv + 0x1c), 0x72);
                         sb(STORY + 0x2a, 1);
                         sb(m + 0x20, 9);
@@ -182,9 +182,9 @@ void umb_class436_update_l7(uint32_t m) {
                 // the trapdoor drawn toward the hero (0.9 at most) before it goes
                 const uint32_t d = moby_at(door);
                 Vec4 v;
-                vec3_sub(v, V(HERO_POS), V(d + 0x10));
+                vec3_sub(v, hero_view().pos.ref(), V(d + 0x10));
                 vec3_clamp_length_vu(v, v, u2f(0x3f666666u));
-                vec3_add(V(d + 0x10), V(HERO_POS), v);
+                vec3_add(V(d + 0x10), hero_view().pos.ref(), v);
                 moby_retire(d);
             }
             umb_270248_l7(0x87, 0xc, 0x56, 0x3c);

@@ -7,6 +7,7 @@
 // The pvars: two joint springs' records (+0 and +0x80; the head's angles +0x64 / +0x68 / +0xe8, the spring +0x70), the
 // point it looks at +0x100, the timer of its look at the hero +0x118, the timer of its next point +0x11c, the zone it waits
 // for +0x120 and two mobys by index: the one it waits on +0x124 and the one it sets to state 3 when it leaves +0x128.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class447.h>
 
 #include <game/math/vecmath.h>
@@ -20,9 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;   // the hero's position
-constexpr uint32_t HERO_HEAD = 0x0013f420;  // the point of the hero the head looks at
-constexpr uint32_t HERO_VEL = 0x0013f450;   // the hero's velocity
 }  // namespace
 
 // orig: L3:0x002dc478 L5:0x00317aa0 L7:0x002f61c0 L13:0x002edbe8
@@ -58,7 +56,7 @@ void class447_update(uint32_t m) {
         }
         case 1: {  // waiting for the hero in its zone: then its talker word, and on
             const int32_t zone = lw(pv + 0x120);
-            if (zone != -1 && point_in_box(HERO_POS, zone) != 0) {
+            if (zone != -1 && point_in_box(hero_view().pos.ee_addr(), zone) != 0) {
                 talker_word_set(m, 1);
                 sb(m + 0x20, 2);
             }
@@ -76,17 +74,17 @@ void class447_update(uint32_t m) {
     float k = 0.02f, d = 0.3f;
     if (lbu(m + 0x53) == 0) {
         bool looking = false;
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 8.0f) {
-            const float to = atan2_f(fpu_sub(lwc1(HERO_HEAD), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_HEAD + 4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float to = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), to) < quarter) {
                 looking = true;
-                if (0.01f < vec3_length(V(HERO_VEL))) sw(pv + 0x118, static_cast<uint32_t>(frame_scale_i(120)));
+                if (0.01f < vec3_length(hero_view().vel.ref())) sw(pv + 0x118, static_cast<uint32_t>(frame_scale_i(120)));
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x118)));
             }
         }
         if (!looking && lw(pv + 0x118) != 0) {
             sw(pv + 0x118, 0);
-            lq_sq(pv + 0x100, HERO_HEAD);
+            lq_sq(pv + 0x100, hero_view().centre.ee_addr());
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x11c))) != 0) {
             sw(pv + 0x11c, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 300.0f)))));
@@ -97,7 +95,7 @@ void class447_update(uint32_t m) {
         }
         Vec4 target;
         if (lw(pv + 0x118) != 0) {
-            target = V(HERO_HEAD);
+            target = hero_view().centre.ref();
             k = u2f(0x3d23d70a);  // 0.04
             d = u2f(0x3e99999a);  // 0.3
         } else {

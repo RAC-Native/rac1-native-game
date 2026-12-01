@@ -1,4 +1,5 @@
 // Ported overlay code: Tesla Claw beam strip and muzzle glow draw callback (0x002ba970).
+#include <game/hero/hero.h>
 #include <game/ovl/tesla_ball.h>
 
 #include <game/math/vecmath.h>
@@ -215,7 +216,7 @@ void tesla_ball_2bb0b0(uint32_t p0) {
 
     vec3_sub(basis.r[0], camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], basis.r[0], 1.0f);
-    vec3_cross_ba(basis.r[1], basis.r[0], V(0x0013f5e0u));
+    vec3_cross_ba(basis.r[1], basis.r[0], hero_view().up.ref());
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);
     vec3_cross_ba(basis.r[2], basis.r[1], basis.r[0]);
 

@@ -1,6 +1,7 @@
 // Aridia's own moby classes: the elevator, hand-ported from Aridia's overlay (`orig: L2:`). Aridia-only data is L2_ADDR;
 // the level's cylinders go through the level-data facade; the base ELF's (the hero 0x13f350, the frame time 0x15ed6c) are
 // bare. Declared in aridia_enemies.h, registered in aridia_mobys.cpp (with its draw callback 0x2dc2c8).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -26,7 +27,6 @@ void elevator_update_l2(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0xc0);
     const uint32_t moved = sp, turn0 = sp + 0x10, end = sp + 0x20;
-    constexpr uint32_t HERO = 0x0013f350;
     vec3_scale(V(moved), V(m + 0x10), -1.0f);
     lq_sq(turn0, m + 0x40);
     if (pv == 0) {
@@ -46,7 +46,7 @@ void elevator_update_l2(uint32_t m) {
         swc1(pv + 0xa8, end_height());
         sb(m + 0x20, 3);
     };
-    auto hero_on = [m] { return lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0; };
+    auto hero_on = [m] { return hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0; };
     // the sound +0xb4 stopped (-1)
     auto sound_off = [m, pv] {
         if (sub_0028d8c0(m, lw(pv + 0xb4)) == 0) return;
@@ -70,13 +70,13 @@ void elevator_update_l2(uint32_t m) {
         break;
     case 2: {  // waiting for the hero
         sound_off();
-        if (vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 20.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 20.0f) {
             vec_clear(V(end));
             swc1(end + 8, lbu(m + 0xbc) != 0 ? -1.0f : 1.0f);
             mat4_transform(V(end), V(end), lvd::shape_mat(cylinder()));
             const float h = end_height();
             swc1(end + 8, h);
-            if (abs_f(fpu_sub(lwc1(HERO + 0x88), h)) < 1.0f) {  // the hero level with that end: it goes there
+            if (abs_f(fpu_sub(hero_view().pos.z, h)) < 1.0f) {  // the hero level with that end: it goes there
                 sb(m + 0xbc, (lbu(m + 0xbc) + 1) & 1);
                 swc1(pv + 0xa8, h);
                 sw(pv + 0xb0, 0);
@@ -84,8 +84,8 @@ void elevator_update_l2(uint32_t m) {
                 break;
             }
         }
-        if (lwu(HERO + 0x2fc) != m) break;
-        if (lh(HERO + 0x30e) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m) break;
+        if (hero_view().half_30e != 0) break;
         go_other_end();
         break;
     }
@@ -93,8 +93,8 @@ void elevator_update_l2(uint32_t m) {
                // its goal, it seeks its own height at four times the rate
         float goal = lwc1(pv + 0xa8);
         float accel = fpu_mul(lwc1(L2_ADDR(0x00161be0)), lwc1(0x0015ed70));
-        if (point_in_cylinder(HERO + 0xd0, lw(pv + 0xa0)) != 0 &&
-            !(1.0f < abs_f(fpu_sub(fpu_sub(lwc1(m + 0x18), lwc1(HERO + 0x88)), 2.0f))) && !(lwc1(m + 0x18) < lwc1(pv + 0xa8))) {
+        if (point_in_cylinder(hero_view().centre.ee_addr(), lw(pv + 0xa0)) != 0 &&
+            !(1.0f < abs_f(fpu_sub(fpu_sub(lwc1(m + 0x18), hero_view().pos.z), 2.0f))) && !(lwc1(m + 0x18) < lwc1(pv + 0xa8))) {
             goal = lwc1(m + 0x18);  // (the original's register still holds its height: it seeks where it is)
             accel = fpu_mul(fpu_mul(lwc1(L2_ADDR(0x00161be0)), 4.0f), lwc1(0x0015ed70));
         }

@@ -7,6 +7,7 @@
 // The pvars: its turn's quaternion +0x10, its pitch +0x44 and the yaw / pitch rates +0x60 / +0x64, its rest height +0x5c, the
 // pause before the hero may mount it again +0x42, the camera's delay +0x52, the barrel that fires next +0x54, its light +0x68
 // (blinking: +0x6c the frames since it lit).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/gaspar_mobys.h>
@@ -32,7 +33,6 @@ struct Frame {
     Frame& operator=(const Frame&) = delete;
 };
 
-constexpr uint32_t HERO = 0x0013f350;
 constexpr uint32_t PAD = 0x0013c940;
 const float kQuarter = u2f(0x3fc90fdbu);  // (pi / 2)
 float dt() { return lwc1(0x0015ed6c); }
@@ -44,7 +44,7 @@ void rise(uint32_t m, uint32_t pv) {
 }
 
 // the hero in a state that keeps him off it (0x14 or 7 at +0x208c)
-bool hero_busy() { return lw(HERO + 0x208c) == 0x14 || lw(HERO + 0x208c) == 7; }
+bool hero_busy() { return hero_view().substate == 0x14 || hero_view().substate == 7; }
 
 // a shot from the barrel `joint` (1 or 2): the shell at 60 a second along its aim, its sound, the camera shaken, five sparks
 // off the muzzle spread from the aim (each a little slower than it), a flash
@@ -111,20 +111,20 @@ void gas_class1201_update_l9(uint32_t m) {
     if (!(lbu(m + 0x20) < 4)) {
         bool mount = false;
         if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x42))) != 0 && lbu(m + 0xbc) == 1 && !hero_busy() &&
-            lw(HERO + 0x2084) != 0x3d)
+            hero_view().state != 0x3d)
             mount = true;
         if (mount) {  // the hero seated
-            lq_sq(HERO + 0x80, seat);
-            lq_sq(HERO + 0x90, m + 0x40);
-            const float turn = angle_add(kQuarter, lwc1(HERO + 0x98));
-            swc1(HERO + 0x98, turn);
+            lq_sq(hero_view().pos.ee_addr(), seat);
+            lq_sq(hero_view().rot.ee_addr(), m + 0x40);
+            const float turn = angle_add(kQuarter, hero_view().rot.z);
+            hero_view().rot.z = turn;
             const float k = u2f(0xbf333333u);
             swc1(sp + 0x10, fpu_mul(cos_vu(turn), k));
-            const float y = fpu_mul(sin_vu(lwc1(HERO + 0x98)), k);
+            const float y = fpu_mul(sin_vu(hero_view().rot.z), k);
             sw(sp + 0x18, 0);
             swc1(sp + 0x14, y);
-            vec3_add(V(HERO + 0x80), V(HERO + 0x80), V(sp + 0x10));
-            mem_clear128(0x0013f430, 0x90);
+            vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(sp + 0x10));
+            mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
             if ((lwu(PAD + 0x1a4) & 0x10) != 0) {  // off at once
                 hydro_2eac18(0);
                 hero_set_state(0, 1);
@@ -140,12 +140,12 @@ void gas_class1201_update_l9(uint32_t m) {
                 sb(m + 0x20, 5);
             }
         } else if (lbu(m + 0xbc) == 2) {  // got off: the pause once he is away (or off it)
-            if (1.2f < vec3_distance(V(seat), V(lwu(HERO + 0x2080) + 0x10)) || lwu(HERO + 0x2fc) != m) {
+            if (1.2f < vec3_distance(V(seat), V(hero_view().moby + 0x10)) || hero_view().word_2fc.as<uint32_t>() != m) {
                 sb(m + 0xbc, 0);
                 sh(pv + 0x42, static_cast<uint32_t>(frame_scale_i(60)));
             }
-        } else if (!hero_busy() && lw(HERO + 0x2084) != 0x3d && lwu(HERO + 0x2fc) == m &&
-                   vec3_distance(V(seat), V(lwu(HERO + 0x2080) + 0x10)) < 1.2f && lh(pv + 0x42) == 0) {
+        } else if (!hero_busy() && hero_view().state != 0x3d && hero_view().word_2fc.as<uint32_t>() == m &&
+                   vec3_distance(V(seat), V(hero_view().moby + 0x10)) < 1.2f && lh(pv + 0x42) == 0) {
             sb(m + 0xbc, 1);
             hero_set_state(0x32, 1);
         }
@@ -167,9 +167,9 @@ void gas_class1201_update_l9(uint32_t m) {
             sound_view().occlusion_ignore = m;
             return;
         case 4: {
-            if (!(vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 4.0f) && lwu(0x0013f64c) != m) {  // nobody near: back up, light out
+            if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 4.0f) && hero_view().word_2fc.as<uint32_t>() != m) {  // nobody near: back up, light out
                 rise(m, pv);
-                if (lwu(0x0013f64c) == m || lw(pv + 0x68) == -1) return;
+                if (hero_view().word_2fc.as<uint32_t>() == m || lw(pv + 0x68) == -1) return;
                 moby_sound_start(2, 0, m);
                 region_clear(lwu(pv + 0x68));
                 sw(pv + 0x68, 0xffffffffu);
@@ -179,7 +179,7 @@ void gas_class1201_update_l9(uint32_t m) {
             const float z = lwc1(m + 0x18);
             const float x = lwc1(m + 0x10), y = lwc1(m + 0x14);
             swc1(m + 0x18, fpu_add(z, fpu_mul(fpu_sub(fpu_sub(lwc1(pv + 0x5c), 1.0f), z), u2f(0x3de147aeu))));
-            const float to = atan2_f(fpu_sub(lwc1(HERO + 0x80), x), fpu_sub(lwc1(HERO + 0x84), y));
+            const float to = atan2_f(fpu_sub(hero_view().pos.x, x), fpu_sub(hero_view().pos.y, y));
             const float off = angle_add(angle_sub(to, lwc1(m + 0x48)), kQuarter);
             const float rate = fpu_mul(angle_add(lwc1(pv + 0x60), fpu_mul(off, u2f(0x3c23d70au))), u2f(0x3f666666u));
             swc1(pv + 0x60, rate);
@@ -212,7 +212,7 @@ void gas_class1201_update_l9(uint32_t m) {
             sound_view().occlusion_ignore = m;
             rise(m, pv);
             // the stick (its y inverted with the look option)
-            const float sx = lwc1(0x00141070), sy = lw(0x0015eddc) != 0 ? -lwc1(0x00141074) : lwc1(0x00141074);
+            const float sx = hero_view().stick_move.x, sy = lw(0x0015eddc) != 0 ? -hero_view().stick_move.y : hero_view().stick_move.y;
             Vec4 stick{sx, sy, lwc1(sp + 0x28), lwc1(sp + 0x2c)};
             const float len = vec2_length(stick);
             if (1.0f < len) vec3_div(stick, stick, len);

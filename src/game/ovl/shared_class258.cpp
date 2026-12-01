@@ -8,6 +8,7 @@
 // +0x50; what it does inside (outside: the opposite): +0x7c > 0 shows the mobys (< 0 hides them), +0x7d > 0 wakes them
 // (+0x31 1, < 0 puts them to sleep), +0x7f > 0 makes them solid (+0x94 their class's collision, < 0 none); +0x7e: the
 // camera's position decides, not the hero's.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class258.h>
 
 #include <game/math/vecmath.h>
@@ -69,7 +70,7 @@ void class258_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t at = sp;
-    lq_sq(at, static_cast<int8_t>(lbu(pv + 0x7e)) != 0 ? camera_view().position.ee_addr() : 0x0013f3d0u);
+    lq_sq(at, static_cast<int8_t>(lbu(pv + 0x7e)) != 0 ? camera_view().position.ee_addr() : hero_view().pos.ee_addr());
     bool inside = false;
     if (0.0f < lwc1(pv + 4)) inside = vec3_distance(V(m + 0x10), V(at)) < lwc1(pv + 4);
     if (!inside && lw(pv) != -1) {

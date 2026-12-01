@@ -1,5 +1,6 @@
 // The host renderer's view (see render_view.h). Host code: the PS2 draws with the VU from the
 // matrices of 0x1f6e48; the host builds the equivalent GL view from the same data.
+#include <game/hero/hero.h>
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
 #include <game/ovl/ovl_reloc.h>
@@ -485,7 +486,7 @@ namespace {
 glm::vec3 camera_live() {
     if (g_view_debug) return g_view_debug_eye;
     if (g_view_from_game) return {ee_read<float>(OV(0x166dc0)), ee_read<float>(OV(0x166dc4)), ee_read<float>(OV(0x166dc8))};
-    const uint32_t active_cam = ee_read<uint32_t>(0x13f350 + 0x2080);
+    const uint32_t active_cam = ee_read<uint32_t>(hero_view().moby.ee_addr());
     const uint32_t a = active_cam != 0 ? active_cam + 0x10 : 0x01c00010u;
     return {ee_read<float>(a), ee_read<float>(a + 4), ee_read<float>(a + 8)};
 }

@@ -1,6 +1,7 @@
 // Three quick select rings (see src/host/quick_rings.h). Not a port: everything here is new, on top of the game's quick
 // select (quick_select.cpp: its slots 0x17dac0, 0x1c bytes each, +0 the icon's animation, +0x18 the item) and the pause
 // menu's Quick Select page (pause_menu_quick.cpp: its items at w+0x30).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <host/quick_rings.h>
 #include <host/mod_code.h>
@@ -137,7 +138,7 @@ void quick_rings_start(uint32_t) {
     g_closed = false;
     g_fade = fade_frames();
     if (quick_rings_count() < 3) return;
-    std::printf("[quick rings] opened on ring %d (in hand 0x%x)\n", g_current + 1, lwu(0x0013f350 + 0x10b8));
+    std::printf("[quick rings] opened on ring %d (in hand 0x%x)\n", g_current + 1, hero_view().slots[0].item.as<uint32_t>());
     if (g_current != 0) slots_fill();
 }
 

@@ -11,6 +11,7 @@
 // The glitter (0x305a38 / 0x305b18) is a near copy of the gold bolt's (glitter_pvars_init / gold_bolt_glitter): other
 // sizes (2.0 / 2.5), colours (0x4040ffff / 0x1040ffff) and particle words (0x35 / 1), the centre its pvars +0 lifted by
 // 0.1 while the camera's direction is taken, no fade: a copy of its own, not the shared port.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -110,8 +111,8 @@ void olt_class1354_update_l14(uint32_t m) {
         vec3_add(V(m + 0x10), V(m + 0x10), V(f.sp));
         glitter(m);
         if (ee_rem(lw(L14_ADDR(0x0015f5cc)), 10) != 0) return;
-        if (!(vec2_distance(V(m + 0x10), V(0x0013f3d0u)) < 1.0f)) return;
-        if (!(abs_f(fpu_sub(lwc1(m + 0x18), lwc1(0x0013f3d8u))) < 2.0f)) return;
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.0f)) return;
+        if (!(abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 2.0f)) return;
         sw(pv + 0x18, inventory_view().owned[0x15] != 0 ? 1u : 0u);  // (the state, 1, when the flag is set)
         item_give(0x15, 1);
         cutscene_start(6);

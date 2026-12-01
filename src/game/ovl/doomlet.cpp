@@ -1,5 +1,6 @@
 // Ported overlay code: the Glove of Doom's homing agents ("doomlets", moby class 0xba, update 0x002bffa8)
 // and shared walker-approach / jump helpers (0x00259028, 0x0025b440).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/doomlet.h>
 
@@ -18,12 +19,7 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t P = 0x0013f350u;
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
-constexpr uint32_t HERO_MOBY_PTR = 0x001413d0u;
 constexpr uint32_t DOOM_ITEM = 0x14;  // the item id (its gold version: inventory_view().gold)
-constexpr uint32_t DOOMLET_WALK_REC = 0x00141210u;
-constexpr uint32_t DOOMLET_JUMP_REC = 0x00141260u;
 
 // orig: (helper) world-coordinate bounds check [2.0f, 1021.0f] along x, y, z in doomlet_update
 inline bool in_world_bounds(uint32_t m) {
@@ -193,7 +189,7 @@ int32_t doomlet_2bf9f0_v(uint32_t p0, uint32_t p1, const Vec4& target, uint32_t 
     }
 
     doomlet_2bec00(p1);
-    doomlet_2bf8b0_v(p0, DOOMLET_JUMP_REC, landing);
+    doomlet_2bf8b0_v(p0, hero_view().vec_1f10.ee_addr(), landing);
     doomlet_2bec48(p1);
 
     vec3_scale(probe, step, 0.5f);
@@ -201,7 +197,7 @@ int32_t doomlet_2bf9f0_v(uint32_t p0, uint32_t p1, const Vec4& target, uint32_t 
 
     Vec4 arc{};
     arc.z = lwc1(p1 + 0x50);
-    probe.z = sub_00259468_v(V(p0 + 0x10), arc, nullptr, lwc1(0x0014127cu));
+    probe.z = sub_00259468_v(V(p0 + 0x10), arc, nullptr, hero_view().float_1f2c);
 
     doomlet_2bf810_v(from_top, probe, 10);
     doomlet_2bf810_v(land_top, probe, 10);
@@ -282,8 +278,8 @@ int32_t doomlet_2bed90_v(uint32_t p0, const Vec4& origin, uint32_t p2, uint32_t 
     }
 
     if (best_moby == 0) {
-        if (u2f(0x404ccccdu) < vec2_distance(V(p0 + 0x10), V(HERO_POS))) {
-            best_moby = lwu(HERO_MOBY_PTR);
+        if (u2f(0x404ccccdu) < vec2_distance(V(p0 + 0x10), hero_view().pos.ref())) {
+            best_moby = hero_view().moby;
         }
     }
     return static_cast<int32_t>(best_moby);
@@ -477,11 +473,11 @@ int32_t doomlet_2bfec8(uint32_t p0) {
 
 // orig: 0x002beb90
 void doomlet_2beb90(uint32_t p0) {
-    sw(P + 0x1ed0u, lwu(p0 + 0x40));
-    sw(P + 0x1ed4u, lwu(p0 + 0x44));
-    sw(P + 0x1ed8u, lwu(p0 + 0x48));
-    sw(P + 0x1f08u, lwu(p0 + 0x4c));
-    sw(P + 0x1ee4u, lwu(p0 + 0x5c));
+    hero_view().word_1ed0 = lwu(p0 + 0x40);
+    hero_view().word_1ed4 = lwu(p0 + 0x44);
+    hero_view().word_1ed8 = lwu(p0 + 0x48);
+    hero_view().word_1f08 = lwu(p0 + 0x4c);
+    hero_view().float_1ee4.set_as<uint32_t>(lwu(p0 + 0x5c));
 }
 
 // orig: 0x0025b440
@@ -551,21 +547,21 @@ int32_t doomlet_25b440(uint32_t p0, uint32_t p1) {
 
 // orig: 0x002bebc8
 void doomlet_2bebc8(uint32_t p0) {
-    sw(p0 + 0x40, lwu(P + 0x1ed0u));
-    sw(p0 + 0x44, lwu(P + 0x1ed4u));
-    sw(p0 + 0x48, lwu(P + 0x1ed8u));
-    sw(p0 + 0x4c, lwu(P + 0x1f08u));
-    sw(p0 + 0x5c, lwu(P + 0x1ee4u));
+    sw(p0 + 0x40, hero_view().word_1ed0);
+    sw(p0 + 0x44, hero_view().word_1ed4);
+    sw(p0 + 0x48, hero_view().word_1ed8);
+    sw(p0 + 0x4c, hero_view().word_1f08);
+    sw(p0 + 0x5c, hero_view().float_1ee4.as<uint32_t>());
 }
 
 // orig: 0x002bec00
 void doomlet_2bec00(uint32_t p0) {
-    sw(P + 0x1f20u, lwu(p0 + 0x50));
-    sw(P + 0x1f24u, lwu(p0 + 0x54));
-    sw(P + 0x1f28u, lwu(p0 + 0x58));
-    sb(P + 0x1f3fu, lbu(p0 + 0x68));
-    sw(P + 0x1f40u, lwu(p0 + 0x44));
-    lq_sq(P + 0x1f10u, p0);
+    hero_view().word_1f20 = lwu(p0 + 0x50);
+    hero_view().word_1f24 = lwu(p0 + 0x54);
+    hero_view().word_1f28 = lwu(p0 + 0x58);
+    hero_view().byte_1f3f = lbu(p0 + 0x68);
+    hero_view().word_1f40 = lwu(p0 + 0x44);
+    lq_sq(hero_view().vec_1f10.ee_addr(), p0);
 }
 
 // orig: 0x002bf8b0
@@ -587,11 +583,11 @@ int32_t doomlet_2beab0(uint32_t p0, uint32_t p1, uint32_t p2) {
 
 // orig: 0x002bec48
 void doomlet_2bec48(uint32_t p0) {
-    sw(p0 + 0x50, lwu(P + 0x1f20u));
-    sw(p0 + 0x54, lwu(P + 0x1f24u));
-    sw(p0 + 0x58, lwu(P + 0x1f28u));
-    sb(p0 + 0x68, lbu(P + 0x1f3fu));
-    sw(p0 + 0x44, lwu(P + 0x1f40u));
+    sw(p0 + 0x50, hero_view().word_1f20);
+    sw(p0 + 0x54, hero_view().word_1f24);
+    sw(p0 + 0x58, hero_view().word_1f28);
+    sb(p0 + 0x68, hero_view().byte_1f3f);
+    sw(p0 + 0x44, hero_view().word_1f40);
 }
 
 // orig: 0x002bf810
@@ -691,12 +687,12 @@ void doomlet_update(uint32_t m) {
         const float k02 = u2f(0x3ca3d70au);
         const int32_t rad = float_to_int(fpu_mul(grow, u2f(0x43374bc7u))) + 1;
         const float up = fpu_add(fpu_mul(grow, u2f(0x3e4ac083u)), k02);
-        sw(P + 0x1ec0u, static_cast<uint32_t>(rad));
-        sw(P + 0x1ef0u, 0);
-        swc1(P + 0x1ec4u, up);
+        hero_view().word_1ec0 = static_cast<uint32_t>(rad);
+        hero_view().float_1ef0.set_as<uint32_t>(0);
+        hero_view().float_1ec4 = up;
 
         if (lbu(m + 0x20) == 0) {  // first frame: the walk and jump records' parameters, scaled by the frame time
-            (void)libc_memset(P + 0x1f10u, 0, 0x40);
+            (void)libc_memset(hero_view().vec_1f10.ee_addr(), 0, 0x40);
             const float dt = lwc1(0x0015ed60u);
             const float k_001 = u2f(0x3c23d70au);
             const float walk_turn_acc = fpu_mul(fpu_mul(grow, k_001), dt);
@@ -708,29 +704,29 @@ void doomlet_update(uint32_t m) {
             const float turn_acc = fpu_mul(dt, k02);
             const float turn_damp = fpu_mul(dt, k_001);
             const float tenth = u2f(0x3dcccccdu);
-            swc1(P + 0x1eccu, quarter);
-            swc1(P + 0x1ec8u, quarter);
+            hero_view().float_1ecc = quarter;
+            hero_view().float_1ec8 = quarter;
             swc1(pv + 0x44, run_turn_acc);
             swc1(pv + 0x40, walk_turn_acc);
-            swc1(P + 0x1ee0u, u2f(0x3e99999au));
-            swc1(P + 0x1ee4u, u2f(0x402ccccdu));
-            swc1(P + 0x1edcu, walk_turn_acc);
-            sw(P + 0x1ed8u, 0);
+            hero_view().float_1ee0 = u2f(0x3e99999au);
+            hero_view().float_1ee4 = u2f(0x402ccccdu);
+            hero_view().float_1edc = walk_turn_acc;
+            hero_view().word_1ed8 = 0;
             swc1(pv + 0x5c, chase_speed);
-            sb(P + 0x1f3eu, 4);
-            sb(P + 0x1f3cu, 2);
-            sb(P + 0x1f3du, 3);
-            swc1(P + 0x1f4cu, turn_vmax);
-            swc1(P + 0x1ee8u, u2f(0x40490fdbu));
-            swc1(P + 0x1f2cu, jump_gravity);
-            swc1(P + 0x1f30u, fpu_mul(grow, tenth));
-            swc1(P + 0x1f34u, 7.5f);
-            swc1(P + 0x1f38u, 11.5f);
-            swc1(P + 0x1f44u, turn_acc);
-            swc1(P + 0x1f48u, turn_damp);
-            swc1(P + 0x1f00u, turn_damp);
-            swc1(P + 0x1efcu, turn_acc);
-            swc1(P + 0x1f04u, turn_vmax);
+            hero_view().byte_1f3e = 4;
+            hero_view().byte_1f3c = 2;
+            hero_view().byte_1f3d = 3;
+            hero_view().float_1f4c = turn_vmax;
+            hero_view().float_1ee8 = u2f(0x40490fdbu);
+            hero_view().float_1f2c = jump_gravity;
+            hero_view().float_1f30 = fpu_mul(grow, tenth);
+            hero_view().float_1f34 = 7.5f;
+            hero_view().float_1f38 = 11.5f;
+            hero_view().float_1f44 = turn_acc;
+            hero_view().float_1f48 = turn_damp;
+            hero_view().float_1f00 = turn_damp;
+            hero_view().float_1efc = turn_acc;
+            hero_view().float_1f04 = turn_vmax;
             sw(pv + 0x38, 0);
             sb(m + 0x20, 0xe);
             sw(pv + 0x30, 0);
@@ -827,7 +823,7 @@ void doomlet_update(uint32_t m) {
         const uint32_t vel_addr = pv + 0x10;
         swc1(pv + 0x18, fpu_sub(lwc1(pv + 0x18), fpu_mul(lwc1(0x0015ed70u), 9.0f)));
         doomlet_2beb90(pv);
-        const uint32_t moved = walker_move_fx(m, vel_addr, lw(P + 0x1ec0u), 0, fpu_mul(grow, u2f(0x3f333333u)), lwc1(P + 0x1ef0u));
+        const uint32_t moved = walker_move_fx(m, vel_addr, hero_view().word_1ec0, 0, fpu_mul(grow, u2f(0x3f333333u)), hero_view().float_1ef0);
         const uint32_t hit_floor = moved & 2u;
         if (hit_floor != 0) {
             sw(pv + 0x18, 0);
@@ -842,7 +838,7 @@ void doomlet_update(uint32_t m) {
             }
         }
         const float yaw = atan2_f(lwc1(pv + 0x10), lwc1(pv + 0x14));
-        yaw_turn_damped(m, pv + 0x40, yaw, lwc1(P + 0x1edcu), lwc1(P + 0x1ee0u), lwc1(P + 0x1ee4u));
+        yaw_turn_damped(m, pv + 0x40, yaw, hero_view().float_1edc, hero_view().float_1ee0, hero_view().float_1ee4);
         doomlet_2bebc8(pv);
         check_fall = true;
         break;
@@ -881,7 +877,7 @@ void doomlet_update(uint32_t m) {
                     const float z_mid = fpu_add(lwc1(m + 0x18), fpu_mul(grow_half, u2f(0x3dcccccdu)));
                     if (abs_f(fpu_sub(target_z, z_mid)) < reach) {
                         doomlet_2bec00(pv);
-                        doomlet_2bf8b0(m, DOOMLET_JUMP_REC, lwu(pv + 0x38) + 0x10u);
+                        doomlet_2bf8b0(m, hero_view().vec_1f10.ee_addr(), lwu(pv + 0x38) + 0x10u);
                         doomlet_2bec48(pv);
                         V(pv + 0x0) = V(lwu(pv + 0x38) + 0x10u);
                         swc1(pv + 0x5c, fpu_mul(fpu_mul(lwc1(0x0015ed60u), u2f(0x3d872b02u)), grow_half));
@@ -910,7 +906,7 @@ void doomlet_update(uint32_t m) {
             const float wander_yaw = rand_range_f(u2f(0xc0490fdbu), u2f(0x40490fdbu));
             if (rand_mod(4) == 0) {
                 const float step_z = fpu_mul(grow, u2f(0x3eb33333u));
-                const float r_near = fpu_mul(int_to_float(lw(DOOMLET_WALK_REC)), u2f(0x3a800000u));
+                const float r_near = fpu_mul(int_to_float(hero_view().word_1ec0), u2f(0x3a800000u));
                 swc1(pv + 0x64, doomlet_2bf050_v(m, V(m + 0x10), 0, clearance, wander_yaw, u2f(0x3fec8b1fu), 4.0f, step_z, 4.0f, r_near));
             } else {
                 clearance = 5.0f;
@@ -919,7 +915,7 @@ void doomlet_update(uint32_t m) {
 
         uint32_t tgt = lwu(pv + 0x38);
         if (tgt != 0) {
-            bool valid = (tgt == lwu(HERO_MOBY_PTR));
+            bool valid = (tgt == hero_view().moby);
             if (!valid) {
                 const uint32_t tst = lbu(tgt + 0x20);
                 if (tst != 0xfeu && tst != 0xfdu) {
@@ -957,7 +953,7 @@ void doomlet_update(uint32_t m) {
             }
 
             const float dist2d = vec2_distance(V(m + 0x10), V(lwu(pv + 0x38) + 0x10u));
-            if (lwu(pv + 0x38) == lwu(P + 0x2080u)) {
+            if (lwu(pv + 0x38) == hero_view().moby) {
                 const uint32_t m70 = lbu(m + 0x70);
                 sb(m + 0x20, 5);
                 if ((m70 & 2u) != 0 && lbu(m + 0x53) != 6) {
@@ -986,7 +982,7 @@ void doomlet_update(uint32_t m) {
 
             if (rand_mod(4) == 0) {
                 const uint32_t tgt_pos = lwu(pv + 0x38) + 0x10u;
-                const float r_near = fpu_mul(int_to_float(lw(P + 0x1ec0u)), u2f(0x3a800000u));
+                const float r_near = fpu_mul(int_to_float(hero_view().word_1ec0), u2f(0x3a800000u));
                 swc1(pv + 0x64, doomlet_2bf050_v(m, V(m + 0x10), tgt_pos, clearance, lwc1(m + 0x48), u2f(0x3fec8b1fu), 4.0f, u2f(0x3eb33333u), 4.0f, r_near));
             } else {
                 clearance = 5.0f;
@@ -1008,7 +1004,7 @@ void doomlet_update(uint32_t m) {
         swc1(pv + 0x0, fpu_add(lwc1(m + 0x10), fpu_mul(cos_vu(lwc1(pv + 0x64)), 5.0f)));
         swc1(pv + 0x8, fpu_add(lwc1(m + 0x18), 1.0f));
         doomlet_2beb90(pv);
-        yaw_turn_damped(m, pv + 0x44, lwc1(pv + 0x64), lwc1(P + 0x1efcu), lwc1(P + 0x1f00u), lwc1(P + 0x1f04u));
+        yaw_turn_damped(m, pv + 0x44, lwc1(pv + 0x64), hero_view().float_1efc, hero_view().float_1f00, hero_view().float_1f04);
 
         Vec4 ahead{};
         vec3_scale(ahead, V(pv + 0x10), 5.0f);
@@ -1032,7 +1028,7 @@ void doomlet_update(uint32_t m) {
         uint32_t walk_flags;
         if (can_walk) {
             const float saved_z = lwc1(m + 0x18);
-            walk_flags = static_cast<uint32_t>(doomlet_259028(m, DOOMLET_WALK_REC, pv, pv + 0x10));
+            walk_flags = static_cast<uint32_t>(doomlet_259028(m, hero_view().word_1ec0.ee_addr(), pv, pv + 0x10));
             if (1.0f < abs_f(fpu_sub(lwc1(m + 0x18), saved_z))) {
                 swc1(m + 0x18, saved_z);
                 if (doomlet_2beab0_v(m, 5, nullptr) != 0) {
@@ -1085,13 +1081,13 @@ void doomlet_update(uint32_t m) {
     case 6: {  // (0x002c10f4)
         const float yaw_to_goal = atan2_f(fpu_sub(lwc1(pv + 0x0), lwc1(m + 0x10)), fpu_sub(lwc1(pv + 0x4), lwc1(m + 0x14)));
         doomlet_2beb90(pv);
-        const float acc = fpu_add(lwc1(P + 0x1efcu), lwc1(P + 0x1efcu));
-        const float damp = fpu_mul(lwc1(P + 0x1f00u), 0.5f);
-        const float vmax = fpu_add(lwc1(P + 0x1f04u), lwc1(P + 0x1f04u));
-        yaw_turn_damped(m, 0x00141224u, yaw_to_goal, acc, damp, vmax);
+        const float acc = fpu_add(hero_view().float_1efc, hero_view().float_1efc);
+        const float damp = fpu_mul(hero_view().float_1f00, 0.5f);
+        const float vmax = fpu_add(hero_view().float_1f04, hero_view().float_1f04);
+        yaw_turn_damped(m, hero_view().word_1ed4.ee_addr(), yaw_to_goal, acc, damp, vmax);
         doomlet_2bebc8(pv);
         if (angle_dist(lwc1(m + 0x48), yaw_to_goal) < u2f(0x3db2b8c2u)) {
-            const uint32_t anim = lbu(P + 0x1f3cu);
+            const uint32_t anim = hero_view().byte_1f3c;
             moby_anim_set(m, anim, 0, frame_scale_i(3));
             sb(m + 0x20, 7);
         }
@@ -1102,7 +1098,7 @@ void doomlet_update(uint32_t m) {
     case 7: {  // (0x002c11b4)
         const float old_z = lwc1(m + 0x18);
         doomlet_2bec00(pv);
-        const int32_t jst = doomlet_25b440(m, DOOMLET_JUMP_REC);
+        const int32_t jst = doomlet_25b440(m, hero_view().vec_1f10.ee_addr());
         if (jst == 4) {
             const uint32_t cur_anim = lbu(m + 0x53);
             sb(m + 0x20, 4);
@@ -1167,7 +1163,7 @@ void doomlet_update(uint32_t m) {
         }
         swc1(pv + 0x18, fpu_sub(lwc1(pv + 0x18), fpu_mul(lwc1(0x0015ed70u), 9.0f)));
         doomlet_2beb90(pv);
-        const uint32_t moved = walker_move_fx(m, vel_addr, lw(P + 0x1ec0u), 0, fpu_mul(grow, u2f(0x3f333333u)), lwc1(P + 0x1ef0u));
+        const uint32_t moved = walker_move_fx(m, vel_addr, hero_view().word_1ec0, 0, fpu_mul(grow, u2f(0x3f333333u)), hero_view().float_1ef0);
         const uint32_t hit_floor = moved & 2u;
         if (hit_floor != 0) {
             sw(pv + 0x18, 0);
@@ -1180,7 +1176,7 @@ void doomlet_update(uint32_t m) {
             moby_anim_set(m, 5, 0, frame_scale_i(5));
         }
         const float yaw = atan2_f(lwc1(pv + 0x10), lwc1(pv + 0x14));
-        yaw_turn_damped(m, pv + 0x40, yaw, lwc1(P + 0x1edcu), lwc1(P + 0x1ee0u), lwc1(P + 0x1ee4u));
+        yaw_turn_damped(m, pv + 0x40, yaw, hero_view().float_1edc, hero_view().float_1ee0, hero_view().float_1ee4);
         doomlet_2bebc8(pv);
         check_fall = true;
         break;

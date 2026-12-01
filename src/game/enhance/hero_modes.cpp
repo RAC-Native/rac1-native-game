@@ -1,5 +1,6 @@
 // See hero_modes.h. Not a port: the session's choice of the hero build that runs Ratchet, the game's own hero modes entered
 // and left for a plugin or a section, and the hero class's empty sequence slots filled from another level's core.
+#include <game/hero/hero.h>
 #include <game/enhance/hero_modes.h>
 
 #include <formats/level_core.h>
@@ -42,13 +43,6 @@ namespace rac1 {
 bool g_hero_seq_on = false;
 
 namespace {
-constexpr uint32_t P = 0x0013f350;     // the player block
-constexpr uint32_t HERO = P + 0x2080;  // the hero's moby (a mode's object while in it)
-constexpr uint32_t OWN = P + 0xa88;    // Ratchet's own moby
-constexpr uint32_t STATE = P + 0x2084, SUB = P + 0x208c, FORM = P + 0x20a4, LOST = P + 0x20b1;
-constexpr uint32_t HEALTH = P + 0x22a8;
-constexpr uint32_t ENERGY = P + 0x1630;  // Giant Clank's energy bar (form 2): 200 at the mode's start, hero_hurt takes from it, 0 is his fall (state 0x62)
-constexpr uint32_t BOARD_RIDDEN = P + 0x86c;  // the board he rides (Kalebo III's and Rilgar's builds)
 constexpr uint32_t BOARD_STATE = 0x6b, BOARD_SUB = 0x16;
 
 // the board outside a race (a level mod's level): the rule (HERO_BOARD_*), the fall height and the place a fall puts him back at
@@ -135,7 +129,7 @@ bool g_seq_off() {
 
 // the hero's own class (Ratchet's: not a mode's object), 0 none
 uint32_t hero_class() {
-    const uint32_t own = lwu(OWN) != 0 ? lwu(OWN) : lwu(HERO);
+    const uint32_t own = hero_view().rider_moby != 0 ? hero_view().rider_moby : hero_view().moby;
     return own != 0 ? lwu(own + 0x24) : 0;
 }
 
@@ -277,7 +271,7 @@ int g_cam_table_level = -1;  // (the level whose rows the copy has)
 // the cameras made again from the level's (as a level start makes them: their rows +0x8c found in the table now; a camera made
 // with the table before would name another row: the end row's index is an added type's in the copy)
 void cameras_again() {
-    if (lwu(HERO) == 0) return;
+    if (hero_view().moby == 0) return;
     camera_init();
     camera_update();
 }
@@ -384,7 +378,7 @@ bool board_free_now() {
 
 // where he got on the board (a fall's place back when the plugin chose none)
 void board_got_on() {
-    g_board_on[0] = lwc1(P + 0x80), g_board_on[1] = lwc1(P + 0x84), g_board_on[2] = lwc1(P + 0x88), g_board_on[3] = lwc1(P + 0x98);
+    g_board_on[0] = hero_view().pos.x, g_board_on[1] = hero_view().pos.y, g_board_on[2] = hero_view().pos.z, g_board_on[3] = hero_view().rot.z;
     g_board_on_set = true;
     g_board_was = true;
     if (board_level_mod())
@@ -466,19 +460,19 @@ bool hero_camera_level_set(int level, const char* why) {
 
 // orig: (host) see hero_modes.h
 int32_t hero_mode_now() {
-    if (lwu(HERO) == 0) return HERO_MODE_NONE;
-    const uint32_t form = lbu(FORM);
+    if (hero_view().moby == 0) return HERO_MODE_NONE;
+    const uint32_t form = hero_view().form;
     if (form != 0) return static_cast<int32_t>(form);
-    const uint32_t st = lwu(STATE);
-    if (lw(SUB) == static_cast<int32_t>(BOARD_SUB) && st >= BOARD_STATE && st <= 0x6f && board_build()) return HERO_MODE_BOARD;
+    const uint32_t st = hero_view().state.as<uint32_t>();
+    if (hero_view().substate == static_cast<int32_t>(BOARD_SUB) && st >= BOARD_STATE && st <= 0x6f && board_build()) return HERO_MODE_BOARD;
     return HERO_MODE_NONE;
 }
 
 // orig: (host) see hero_modes.h
 int32_t hero_giant_energy(int32_t set) {
     if (hero_mode_now() != HERO_MODE_GIANT_CLANK) return -1;
-    if (set >= 0) sw(ENERGY, static_cast<uint32_t>(std::min(set, GIANT_ENERGY_MAX)));
-    return lw(ENERGY);
+    if (set >= 0) hero_view().word_1630 = static_cast<uint32_t>(std::min(set, GIANT_ENERGY_MAX));
+    return hero_view().word_1630;
 }
 
 // orig: (host) see hero_modes.h
@@ -494,7 +488,7 @@ uint32_t hero_mode_class(int32_t mode) {
 
 // orig: (host) see hero_modes.h
 bool hero_mode_set(int32_t mode, uint32_t moby, const char* why) {
-    const uint32_t hm = lwu(HERO);
+    const uint32_t hm = hero_view().moby;
     const int32_t now = hero_mode_now();
     auto refuse = [&](const char* r) {
         std::printf("[hero] mode %d not entered (%s): %s\n", static_cast<int>(mode), why, r);
@@ -509,11 +503,11 @@ bool hero_mode_set(int32_t mode, uint32_t moby, const char* why) {
             hero_mode_exit();  // (the game's: his own moby back at the mode's object's place, state 0; form 1's health given back)
         }
         mode_classes_release();
-        std::printf("[hero] mode %d left (%s): Ratchet at %.2f %.2f %.2f, state %#x, health %d\n", static_cast<int>(now), why, lwc1(lwu(HERO) + 0x10),
-                    lwc1(lwu(HERO) + 0x14), lwc1(lwu(HERO) + 0x18), lwu(STATE), lw(HEALTH));
+        std::printf("[hero] mode %d left (%s): Ratchet at %.2f %.2f %.2f, state %#x, health %d\n", static_cast<int>(now), why, lwc1(hero_view().moby + 0x10),
+                    lwc1(hero_view().moby + 0x14), lwc1(hero_view().moby + 0x18), hero_view().state.as<uint32_t>(), static_cast<int32_t>(hero_view().health));
         return true;
     }
-    if (lbu(LOST) != 0 || lw(HEALTH) <= 0) return refuse("Ratchet is lost or dying");
+    if (hero_view().respawn != 0 || hero_view().health <= 0) return refuse("Ratchet is lost or dying");
     if (now != HERO_MODE_NONE) return refuse("he is in another mode: leave it first");
     if (moby == 0 || static_cast<int8_t>(lbu(moby + 0x20)) < 0) return refuse("no such object");
     const double t0 = now_ms();
@@ -528,26 +522,26 @@ bool hero_mode_set(int32_t mode, uint32_t moby, const char* why) {
         // base the dispatch takes Kalebo III's (`on_kalebo()`, true whatever the hero context), which has no Giant Clank: the energy
         // stayed 0 and, with the frame's check `energy > 0` failing, Giant Clank fell (state 0x62: a death) ten seconds after the start
         if (mode == HERO_MODE_GIANT_CLANK) {
-            sw(ENERGY, static_cast<uint32_t>(GIANT_ENERGY_MAX));
+            hero_view().word_1630 = static_cast<uint32_t>(GIANT_ENERGY_MAX);
             // Giant Clank's body (the capsule the hero's collision is: top +0x220, the lower sphere's centre +0x224, its radius +0x234) is Ratchet's
             // at the mode's start and grows to the form's (5.25, 4.44, 3.75: the targets +0x228, +0x22c, +0x230 the gait update has set) in about
             // two seconds, as it does on Quartu. The game's easing stops while a contact is near his feet, and the capsule's lower sphere, growing
             // faster than the sphere's centre rises, dips under his feet: entered in the air or just after a landing, the contact was there from
             // the first frame and the body stayed Ratchet's size plus a part, 1.6 units off the ground in the fall state for ever (the
             // ground test wants his feet on it): the body given at once when the hero is not standing still on the ground
-            if (lh(P + 0x30e) != 0 || lbu(P + 0x257) != 0) {
+            if (hero_view().half_30e != 0 || hero_view().byte_257 != 0) {
                 hero_gait_update();  // (the targets of the form in his new state: the enter's own were the falling Ratchet's, a bottom of 0.5)
-                sw(P + 0x220, lwu(P + 0x228));
-                sw(P + 0x224, lwu(P + 0x22c));
-                sw(P + 0x234, lwu(P + 0x230));
-                sw(P + 0x238, 0);
+                hero_view().float_220.set_as<uint32_t>(hero_view().float_228.as<uint32_t>());
+                hero_view().float_224.set_as<uint32_t>(hero_view().float_22c.as<uint32_t>());
+                hero_view().radius.set_as<uint32_t>(hero_view().float_230.as<uint32_t>());
+                hero_view().float_238.set_as<uint32_t>(0);
             }
         }
     } else if (mode == HERO_MODE_BOARD) {
         if (!board_build()) return refuse("the hero code has no board state: a hero context of level 16 or 5 first");
         // the board's mount (what its own update does in its state 0 once Ratchet is near: dev_menu.cpp's)
         const uint32_t pv = lwu(moby + 0x78);
-        sw(BOARD_RIDDEN, moby);
+        hero_view().board_moby = moby;
         hero_set_state(BOARD_STATE, 1);
         if (pv != 0 && lwu(pv + 0x50) == 0)
             for (uint32_t k = 0; k < 16; k += 4) sw(pv + 0x10 + k, lwu(moby + 0x10 + k));
@@ -558,7 +552,7 @@ bool hero_mode_set(int32_t mode, uint32_t moby, const char* why) {
         return refuse("not a mode the session knows (1 Clank, 2 Giant Clank, 4 the board)");
     }
     std::printf("[hero] mode %d entered (%s): riding moby %08x (class %u), state %#x, form %u: %.3f ms\n", static_cast<int>(mode), why, moby, lhu(moby + 0xa6),
-                lwu(STATE), lbu(FORM), now_ms() - t0);
+                hero_view().state.as<uint32_t>(), static_cast<uint8_t>(hero_view().form), now_ms() - t0);
     return hero_mode_now() == mode;
 }
 
@@ -585,7 +579,7 @@ uint32_t level_mod_camera_planet(uint32_t level) {
 bool level_mod_board_fell(float z) {
     const float f = board_fall_height();
     if (!(z < f)) return false;
-    swc1(P + 0x8a0, f);  // (the height the fall's state holds him at, as the race's own test sets it)
+    hero_view().float_8a0 = f;  // (the height the fall's state holds him at, as the race's own test sets it)
     std::printf("[hero] the free board: a fall (%.2f under %.2f)\n", z, f);
     return true;
 }
@@ -593,8 +587,8 @@ bool level_mod_board_fell(float z) {
 // orig: (host) see level_mod_hero.h
 bool level_mod_board_back(uint32_t pos, uint32_t rot) {
     if (!board_free_now()) return false;
-    float at[4] = {lwc1(P + 0x80), lwc1(P + 0x84), lwc1(P + 0x88), lwc1(P + 0x98)};
-    const bool fell = lwu(STATE) == 0x6e;
+    float at[4] = {hero_view().pos.x, hero_view().pos.y, hero_view().pos.z, hero_view().rot.z};
+    const bool fell = hero_view().state.as<uint32_t>() == 0x6e;
     if (fell) {
         const float* p = g_board_ret_set ? g_board_ret : g_board_on_set ? g_board_on : nullptr;
         if (p != nullptr) std::copy(p, p + 4, at);
@@ -604,7 +598,7 @@ bool level_mod_board_back(uint32_t pos, uint32_t rot) {
     }
     g_board_trail_n = 0;
     for (uint32_t k = 0; k < 3; ++k) swc1(pos + 4 * k, at[k]);
-    sw(pos + 0xc, lwu(P + 0x8c));
+    sw(pos + 0xc, hero_view().pos.w.as<uint32_t>());
     for (uint32_t k = 0; k < 4; ++k) sw(rot + 4 * k, 0);
     swc1(rot + 8, at[3]);
     std::printf("[hero] the free board: back on it at %.2f %.2f %.2f (%s)\n", at[0], at[1], at[2],
@@ -639,7 +633,7 @@ void hero_board_fall(bool set, float z) {
 // orig: (host) see hero_modes.h
 int32_t hero_board_touching(uint32_t* out, int32_t max) {
     if (hero_mode_now() != HERO_MODE_BOARD) return 0;
-    const uint32_t hm = lwu(HERO), board = lwu(BOARD_RIDDEN);
+    const uint32_t hm = hero_view().moby, board = hero_view().board_moby;
     const Vec4 at{lwc1(hm + 0x10), lwc1(hm + 0x14), lwc1(hm + 0x18) + 0.8f, 1.0f};
     if (at.x < 2.0f || at.y < 2.0f || at.z < 2.0f || at.x > 1022.0f || at.y > 1022.0f || at.z > 1022.0f) return 0;
     const int32_t n = mobys_in_sphere_v(at, 1.6f, 0, hm, nullptr);  // (the game's own query: the mobys whose collision the sphere touches)
@@ -647,7 +641,7 @@ int32_t hero_board_touching(uint32_t* out, int32_t max) {
     for (int32_t i = 0; i < n && k < max; ++i) {
         const uint32_t m = coll_hit_list_at(i);  // (its list of hits)
         if (m == 0) break;
-        if (m == hm || m == board || m == lwu(OWN) || static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
+        if (m == hm || m == board || m == hero_view().rider_moby || static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         out[k++] = m;
     }
     return k;
@@ -656,13 +650,13 @@ int32_t hero_board_touching(uint32_t* out, int32_t max) {
 // orig: (host) see hero_modes.h
 void hero_seq_need(uint32_t set) {
     if (!g_hero_seq_on || set > 255 || g_seq_off()) return;
-    const uint32_t hm = lwu(HERO);
-    if (hm == 0 || lbu(FORM) != 0) return;  // (a mode's object plays its own class's)
+    const uint32_t hm = hero_view().moby;
+    if (hm == 0 || hero_view().form != 0) return;  // (a mode's object plays its own class's)
     const uint32_t cls = lwu(hm + 0x24);
     if (cls == 0 || cls != hero_class() || set >= lbu(cls + 0xc)) return;
     const uint32_t slot = cls + 0x48 + 4 * set;
     if (lwu(slot) != 0) return;
-    if (!g_session && g_hero_level != HERO_GENERIC && lbu(P + 0x12e7) == 0) return;  // (a level mod of format 1 / 2: the magnetic walk's only)
+    if (!g_session && g_hero_level != HERO_GENERIC && hero_view().byte_12e7 == 0) return;  // (a level mod of format 1 / 2: the magnetic walk's only)
     // the donors: the hero context's level's core, then Veldin's (every sequence)
     const int donors[2] = {g_hero_level >= 0 ? g_hero_level : -1, 0};
     for (const int d : donors) {
@@ -724,12 +718,12 @@ void hero_modes_frame(uint64_t frame) {
         if (on && !g_board_was) board_got_on(), g_board_trail_n = 0;
         g_board_was = on;
         if (on && board_free_now()) {
-            const uint32_t pv = lwu(lwu(BOARD_RIDDEN) + 0x78);
+            const uint32_t pv = lwu(hero_view().board_moby + 0x78);
             if (pv != 0 && lw(pv + 0x20) != -1) sw(pv + 0x20, 0xffffffffu);  // (its race path: none)
-            sw(P + 0x8b4, 0);
-            if (lwu(STATE) == BOARD_STATE) {
+            hero_view().word_8b4 = 0;
+            if (hero_view().state.as<uint32_t>() == BOARD_STATE) {
                 float* t = g_board_trail[g_board_trail_n++ % 64];
-                t[0] = lwc1(P + 0x80), t[1] = lwc1(P + 0x84), t[2] = lwc1(P + 0x88), t[3] = lwc1(P + 0x98);
+                t[0] = hero_view().pos.x, t[1] = hero_view().pos.y, t[2] = hero_view().pos.z, t[3] = hero_view().rot.z;
             }
         }
     }
@@ -740,11 +734,11 @@ void hero_modes_frame(uint64_t frame) {
         // a level mod of format 1 / 2 on a base whose core lacks hero sequences (every level's but Veldin's): Veldin's core read on
         // the worker the first time Ratchet is on a Magneboots surface (his magnetic walk's sequence may be empty; read at the
         // level's start, the read slowed the level's load: the arena's regression runs changed)
-        if (!g_session && g_base != 0 && lbu(P + 0x12e7) != 0) donor_ask(0);
+        if (!g_session && g_base != 0 && hero_view().byte_12e7 != 0) donor_ask(0);
         // a sequence asked before its donor was read: filled once it is, while he still plays it (the game sets it once, then
         // loops it)
         if (g_wanted >= 0) {
-            const uint32_t hm = lwu(HERO);
+            const uint32_t hm = hero_view().moby;
             if (hm != 0 && lbu(hm + 0x53) == static_cast<uint32_t>(g_wanted)) hero_seq_need(static_cast<uint32_t>(g_wanted));
             else g_wanted = -1;
         }
@@ -793,7 +787,7 @@ void hero_modes_frame(uint64_t frame) {
                             "hero %.2f %.2f %.2f health %d; update %08x\n",
                             static_cast<unsigned long long>(frame), cls, m, lbu(m + 0x20), lbu(m + 0x53), lbu(m + 0x51), lwc1(m + 0x10), lwc1(m + 0x14),
                             lwc1(m + 0x18), lwc1(m + 0x48), static_cast<int8_t>(lbu(m + 0x2c)), pv, pv != 0 ? lwu(pv + pvo) : 0u, pv != 0 ? lwu(pv + pvo + 4) : 0u,
-                            pv != 0 ? lwu(pv + pvo + 8) : 0u, pv != 0 ? lwu(pv + pvo + 0xc) : 0u, lwc1(P + 0x80), lwc1(P + 0x84), lwc1(P + 0x88), lw(HEALTH), lwu(m + 0x74));
+                            pv != 0 ? lwu(pv + pvo + 8) : 0u, pv != 0 ? lwu(pv + pvo + 0xc) : 0u, static_cast<float>(hero_view().pos.x), static_cast<float>(hero_view().pos.y), static_cast<float>(hero_view().pos.z), static_cast<int32_t>(hero_view().health), lwu(m + 0x74));
                 break;
             }
         }
@@ -801,23 +795,23 @@ void hero_modes_frame(uint64_t frame) {
     // (testing: RAC1_HERO_STATE=<n>: the hero's state, sub-state, form, place and animation every n frames, on any level)
     static const int every = std::getenv("RAC1_HERO_STATE") != nullptr ? std::max(1, std::atoi(std::getenv("RAC1_HERO_STATE"))) : 0;
     if (every == 0 || frame % static_cast<uint64_t>(every) != 0) return;
-    const uint32_t hm = lwu(HERO);
+    const uint32_t hm = hero_view().moby;
     if (hm == 0) return;
     // (the camera: its place 0x166dc0 and the active camera's type, 0x166e00 +0x86)
     const uint32_t cam = camera_view().active;
     std::printf("[hero] frame %llu: state %#x sub %#x form %u at %.2f %.2f %.2f, speed %.2f, anim %u frame %u, board %08x, build %d, camera %.2f %.2f %.2f type %d\n",
-                static_cast<unsigned long long>(frame), lwu(STATE), lwu(SUB), lbu(FORM), lwc1(hm + 0x10), lwc1(hm + 0x14), lwc1(hm + 0x18), lwc1(P + 0x160),
-                lbu(hm + 0x53), lbu(hm + 0x51), lwu(BOARD_RIDDEN), g_hero_level, static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z),
+                static_cast<unsigned long long>(frame), hero_view().state.as<uint32_t>(), hero_view().substate.as<uint32_t>(), static_cast<uint8_t>(hero_view().form), lwc1(hm + 0x10), lwc1(hm + 0x14), lwc1(hm + 0x18), static_cast<float>(hero_view().float_160),
+                lbu(hm + 0x53), lbu(hm + 0x51), static_cast<uint32_t>(hero_view().board_moby), g_hero_level, static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z),
                 cam != 0 ? static_cast<int16_t>(camera_at(cam).type) : -1);
     // (testing: RAC1_HERO_DETAIL=1: and his body and Ratchet's own moby: the capsule (+0x220 top and +0x224 bottom of its lower sphere over his feet,
     // radius +0x234, with the targets the gait update eases them to), the contact that blocked its growth, the air counter +0x30e and the height over the
     // ground +0x2dc, the velocity; Ratchet's own moby: his flags +0x34, state, animation and its sequence slot 0x81 (the rider's), place)
     static const bool detail = std::getenv("RAC1_HERO_DETAIL") != nullptr;
     if (!detail) return;
-    const uint32_t own = lwu(OWN);
+    const uint32_t own = hero_view().rider_moby;
     std::printf("[hero]   capsule top %.2f bottom %.2f radius %.2f (targets %.2f %.2f %.2f), contact %.2f %.2f %.2f flag %u, ground %.2f, air %d over %.2f, vel %.2f %.2f %.2f, energy %d\n",
-                lwc1(P + 0x220), lwc1(P + 0x224), lwc1(P + 0x234), lwc1(P + 0x228), lwc1(P + 0x22c), lwc1(P + 0x230), lwc1(P + 0x210), lwc1(P + 0x214), lwc1(P + 0x218),
-                lbu(P + 0x257), lwc1(P + 0x2d8), lh(P + 0x30e), lwc1(P + 0x2dc), lwc1(P + 0xe0), lwc1(P + 0xe4), lwc1(P + 0xe8), lw(ENERGY));
+                static_cast<float>(hero_view().float_220), static_cast<float>(hero_view().float_224), static_cast<float>(hero_view().radius), static_cast<float>(hero_view().float_228), static_cast<float>(hero_view().float_22c), static_cast<float>(hero_view().float_230), static_cast<float>(hero_view().vec_210.x), static_cast<float>(hero_view().vec_210.y), static_cast<float>(hero_view().vec_210.z),
+                static_cast<uint8_t>(hero_view().byte_257), static_cast<float>(hero_view().ground_z), static_cast<int16_t>(hero_view().half_30e), static_cast<float>(hero_view().float_2dc), static_cast<float>(hero_view().move_vel.x), static_cast<float>(hero_view().move_vel.y), static_cast<float>(hero_view().move_vel.z), static_cast<int32_t>(hero_view().word_1630));
     std::printf("[hero]   Ratchet's own moby %08x%s flags %04x state %d anim %u frame %u (slot 0x81: %08x) at %.2f %.2f %.2f\n", own, own == hm ? " (the hero's)" : "",
                 own != 0 ? lhu(own + 0x34) : 0u, own != 0 ? static_cast<int8_t>(lbu(own + 0x20)) : 0, own != 0 ? lbu(own + 0x53) : 0u, own != 0 ? lbu(own + 0x51) : 0u,
                 own != 0 && lwu(own + 0x24) != 0 ? lwu(lwu(own + 0x24) + 0x48 + 4 * RIDER_SEQ) : 0u, own != 0 ? lwc1(own + 0x10) : 0.0f, own != 0 ? lwc1(own + 0x14) : 0.0f,

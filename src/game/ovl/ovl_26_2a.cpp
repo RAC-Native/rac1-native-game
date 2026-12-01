@@ -1,4 +1,5 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <algorithm>
 #include <game/collision/collision.h>
@@ -142,7 +143,6 @@ void vec_from_spherical(uint32_t dst, float r, float a, float b) { vec_from_sphe
 // ray's pitch is raised by half PLAYER+0x2e4. Returns the moby or 0.
 // orig: 0x002630c8
 uint32_t auto_aim_target(uint32_t ignore, const Vec4& from, const Vec4& dir, float* yaw, float* pitch, float* height, float cone) {
-    const uint32_t P = g::PLAYER;
     float best_d = u2f(0x461c4000u);
     uint32_t best = 0;
     *yaw = atan2_f(dir.x, dir.y);
@@ -161,8 +161,8 @@ uint32_t auto_aim_target(uint32_t ignore, const Vec4& from, const Vec4& dir, flo
         const float d = vec3_distance(from, tgt);
         if (d < 7.5f) {
             const float lim = u2f(0x3f860a92u);
-            const float a = atan2_f(lwc1(m + 0x10) - lwc1(P + 0x80), lwc1(m + 0x14) - lwc1(P + 0x84));
-            if (angle_dist(lwc1(lwu(P + 0x2080) + 0x48), a) < lim && abs_f(tp) < lim) {
+            const float a = atan2_f(lwc1(m + 0x10) - hero_view().pos.x, lwc1(m + 0x14) - hero_view().pos.y);
+            if (angle_dist(lwc1(hero_view().moby + 0x48), a) < lim && abs_f(tp) < lim) {
                 *pitch = -tp;
                 *yaw = ty;
                 return m;
@@ -170,7 +170,7 @@ uint32_t auto_aim_target(uint32_t ignore, const Vec4& from, const Vec4& dir, flo
         }
         if (best_d < d) continue;
         Vec4 ray{0.0f, 0.0f, 0.0f, 0.0f};
-        vec_from_spherical_v(ray, d, *yaw, *pitch + lwc1(P + 0x2e4) * 0.5f);
+        vec_from_spherical_v(ray, d, *yaw, *pitch + hero_view().move_pitch * 0.5f);
         vec3_add(ray, ray, from);
         float size = asin_f(fpu_div(vec3_distance(ray, tgt), d + d));
         size = size + size;
@@ -247,13 +247,13 @@ uint32_t spawn_projectile_100_v(uint32_t owner, const Vec4& pos, uint32_t target
         swc1(pv + 8, lwc1(pv + 8) + h);
         swc1(pv + 0x1c, h);
     }
-    const bool fast = lwc1(0x0015ed6c) * u2f(0x3dcccccdu) < vec3_length(V(g::PLAYER + 0x140));
+    const bool fast = lwc1(0x0015ed6c) * u2f(0x3dcccccdu) < vec3_length(hero_view().vec_140.ref());
     const int32_t t = frame_scale_i(fast ? 0x3c : 1);
     sh(pv + 0x3c, static_cast<uint32_t>(t));
     sh(pv + 0x3e, static_cast<uint32_t>(t));
     Vec4 a = V(owner + 0x10);
     a.z = pos.z;
-    if (segment_collide_v(a, pos, 0, lwu(g::PLAYER + 0x2080), nullptr) != 0) {
+    if (segment_collide_v(a, pos, 0, hero_view().moby, nullptr) != 0) {
         sb(m + 0xbc, 1);
         V(m + 0x10) = coll_hit_point();
     }
@@ -421,7 +421,7 @@ uint32_t spawn_particle_3b_v(const Vec4& pos, uint32_t color, uint32_t frame, ui
     const uint32_t p = alloc_particle(0x3b);
     if (p == 0) return 0;
     sw(p + 0x30, rel);
-    if (rel == 1) vec3_sub(V(p + 0x20), pos, V(0x0013f3d0));
+    if (rel == 1) vec3_sub(V(p + 0x20), pos, hero_view().pos.ref());
     V(p + 0x10) = pos;
     sw(p + 4, color);
     sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x20));
@@ -451,9 +451,9 @@ uint32_t spawn_particle_3c_v(const Vec4& pos, const Vec4& vel, uint32_t color, u
     V(p + 0x20) = vel;
     sw(p + 0x3c, rel);
     if (rel == 1) {
-        swc1(p + 0x30, lwc1(p + 0x10) - lwc1(0x0013f3d0));
-        swc1(p + 0x34, lwc1(p + 0x14) - lwc1(0x0013f3d4));
-        swc1(p + 0x38, lwc1(p + 0x18) - lwc1(0x0013f3d8));
+        swc1(p + 0x30, lwc1(p + 0x10) - hero_view().pos.x);
+        swc1(p + 0x34, lwc1(p + 0x14) - hero_view().pos.y);
+        swc1(p + 0x38, lwc1(p + 0x18) - hero_view().pos.z);
     }
     sw(p + 4, color);
     sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x20));
@@ -998,8 +998,8 @@ uint32_t spawn_particle_22_v(const Vec4& pos, const Vec4& vel, float scale, floa
     const int32_t b = frame_scale_i(0x8c);
     sh(p + 0xa, static_cast<uint32_t>(rand_range(a, b)));
     if (h == -1.0f) {
-        if (lw(g::HERO_STATE) == 0x31) swc1(q + 0x10, lwc1(g::PLAYER + 0x88) + u2f(0x3ecccccdu));
-        else swc1(q + 0x10, lwc1(g::PLAYER + 0x2f0));
+        if (hero_view().state == 0x31) swc1(q + 0x10, hero_view().pos.z + u2f(0x3ecccccdu));
+        else swc1(q + 0x10, hero_view().water_z);
     } else {
         swc1(q + 0x10, h);
     }
@@ -1055,7 +1055,7 @@ int32_t sound_start(uint32_t snd, uint32_t flags, uint32_t moby, uint32_t pos, i
     if (((flags & 4) != 0) == unique) return -1;
     int32_t limit = 0x1a;
     if (moby != 0) {
-        if (moby == lwu(g::PLAYER + 0x2080) || lwu(g::PLAYER + 0x1090) == moby || lh(moby + 0xa6) == 0x472) limit = 0x1e;
+        if (moby == hero_view().moby || hero_view().slots[0].moby == moby || lh(moby + 0xa6) == 0x472) limit = 0x1e;
     }
     int32_t s = 0;
     while (s < limit && sound_view().slots[s].state != 0) ++s;
@@ -1439,7 +1439,7 @@ void remove_moby_5f3() {
 // restored, and 1 is returned; otherwise out is left alone.
 int32_t path_push_out(uint32_t idx, uint32_t pos, uint32_t out, float r) {
     const uint32_t path = lvd::path(static_cast<int32_t>(idx));
-    const Vec4& axis = V(0x0013f5e0);
+    const Vec4& axis = hero_view().up.ref();
     Vec4 p = V(pos);
     const float h0 = vec3_dot(p, axis);
     int32_t hit = 0;

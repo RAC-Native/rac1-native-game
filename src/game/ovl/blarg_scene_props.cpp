@@ -3,6 +3,7 @@
 // set drifting, drifts and spins away until the scene lets him go) and class 1551 (a smoke source in the cutscene 5).
 // Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR, the
 // base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/blarg_own.h>
 #include <game/ovl/ovl.h>
@@ -15,7 +16,7 @@ namespace rac1 {
 
 namespace {
 // Ratchet held in a scene (the hero's state 0x72)
-bool hero_held() { return lw(0x001413d4) == 0x72; }
+bool hero_held() { return hero_view().state == 0x72; }
 }  // namespace
 
 // Class 1091 (and 1092 .. 1098, 1103), a floating piece. pvars: its drift +0 (x, y, z; +0xc its rest height, also the

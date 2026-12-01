@@ -1,5 +1,6 @@
 // Ported overlay code: the Swingshot (item 0x0c, hand class 0xd0, update 0x2c6158), grapple spawn (0x2c6f88),
 // and rope draw callback (0x2c5dc8).
+#include <game/hero/hero.h>
 #include <game/ovl/swingshot.h>
 #include <game/ovl/swingshot_rope_tr.h>
 
@@ -12,8 +13,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350u;
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 }  // namespace
 
 // orig: 0x002c6f88
@@ -47,7 +46,7 @@ uint32_t swingshot_spawn_grapple(uint32_t m, float pf12) {
 // orig: 0x002c6158
 void swingshot_update(uint32_t m) {
     if (m == 0) return;
-    if (lw(P + 0x2084) == 1) {
+    if (hero_view().state == 1) {
         (void)hero_set_state(0x1e, 1);
     }
 
@@ -66,13 +65,13 @@ void swingshot_update(uint32_t m) {
         gpv = lwu(g + 0x78);
     }
 
-    const int32_t hst0 = lw(P + 0x2084);
-    if ((hst0 == 1 || hst0 == 0x1e) && lw(P + 0x198) >= 2) {
+    const int32_t hst0 = hero_view().state;
+    if ((hst0 == 1 || hst0 == 0x1e) && hero_view().state_frames >= 2) {
         cam_effect_add(m, 0xff0000ffu, nullptr, 0x24, -1, 1.0f, 0.0f, 90.0f);
-        if (lw(P + 0x968) != 0 && lwu(P + 0x964) != 0) {
-            cam_effect_add(m, 0xff00ff00u, &V(lwu(P + 0x964) + 0x10u), 0x24, -1, 0.5f, 0.0f, 90.0f);
-        } else if (lwu(P + 0x990) != 0) {
-            cam_effect_add(m, 0xff00ff00u, &V(lwu(P + 0x990) + 0x10u), 0x24, -1, 0.5f, 0.0f, 90.0f);
+        if (hero_view().hook_clear != 0 && hero_view().riding_moby != 0) {
+            cam_effect_add(m, 0xff00ff00u, &V(hero_view().riding_moby + 0x10u), 0x24, -1, 0.5f, 0.0f, 90.0f);
+        } else if (hero_view().word_990 != 0) {
+            cam_effect_add(m, 0xff00ff00u, &V(hero_view().word_990 + 0x10u), 0x24, -1, 0.5f, 0.0f, 90.0f);
         }
     }
 
@@ -93,7 +92,7 @@ void swingshot_update(uint32_t m) {
             V(g2 + 0xd0) = V(m + 0xd0);
             V(g2 + 0xe0) = V(m + 0xe0);
         }
-        if (lw(P + 0x2084) == 0x24 || (lw(P + 0x208c) == 0xf && lw(P + 0x5b4) != 0)) {
+        if (hero_view().state == 0x24 || (hero_view().substate == 0xf && hero_view().word_5b4 != 0)) {
             if (gpv != 0) {
                 const float spd = fpu_mul(lwc1(0x0015ed6cu), 24.0f);
                 swc1(pv + 0x20, u2f(0x3e8f5c29u));
@@ -107,11 +106,11 @@ void swingshot_update(uint32_t m) {
                 sb(m + 0x20, 2);
             }
         }
-        if (lw(P + 0x2084) != 0x2c || gpv == 0) return;
+        if (hero_view().state != 0x2c || gpv == 0) return;
 
-        const float dist = vec3_distance(V(lwu(P + 0x994) + 0x10u), V(lwu(pv + 0x14) + 0x10u));
+        const float dist = vec3_distance(V(hero_view().riding_moby_2 + 0x10u), V(lwu(pv + 0x14) + 0x10u));
         int32_t frames = frame_scale_i(7);
-        if (lw(P + 0x10b0) < frame_scale_i(0x1e)) {
+        if (hero_view().slots[0].word_40 < frame_scale_i(0x1e)) {
             frames = frame_scale_i(5);
         }
         swc1(gpv + 0x4, fpu_div(dist, static_cast<float>(frames)));
@@ -132,18 +131,18 @@ void swingshot_update(uint32_t m) {
         }
 
         Vec4 delta{};
-        vec3_sub(delta, V(lwu(P + 0x964) + 0x10u), V(lwu(pv + 0x14) + 0x10u));
+        vec3_sub(delta, V(hero_view().riding_moby + 0x10u), V(lwu(pv + 0x14) + 0x10u));
         float step = lwc1(gpv + 0x4);
-        if (lw(P + 0x208c) == 0xf) {
-            step = fpu_add(step, lwc1(P + 0x574));
-        } else if ((lw(P + 0x2094) == 4 || lw(P + 0x2094) == 2) && 2.0f < lwc1(P + 0x2dc)) {
+        if (hero_view().substate == 0xf) {
+            step = fpu_add(step, hero_view().rail_speed);
+        } else if ((hero_view().word_2094 == 4 || hero_view().word_2094 == 2) && 2.0f < hero_view().float_2dc) {
             step = fpu_mul(lwc1(0x0015ed6cu), 48.0f);
         }
 
-        Vec4 probe_start = V(HERO_POS);
+        Vec4 probe_start = hero_view().pos.ref();
         probe_start.z = fpu_add(probe_start.z, 0.5f);
-        if (segment_collide_v(probe_start, V(lwu(P + 0x964) + 0x10u), 2, 0, nullptr) != 0) {
-            if (0.5f < lwc1(P + 0x2dc)) {
+        if (segment_collide_v(probe_start, V(hero_view().riding_moby + 0x10u), 2, 0, nullptr) != 0) {
+            if (0.5f < hero_view().float_2dc) {
                 (void)hero_set_state(6, 1);
             } else {
                 (void)hero_set_state(0, 0);
@@ -154,12 +153,12 @@ void swingshot_update(uint32_t m) {
             break;
         }
 
-        if (step < vec3_distance(V(lwu(pv + 0x14) + 0x10u), V(lwu(P + 0x964) + 0x10u))) {
+        if (step < vec3_distance(V(lwu(pv + 0x14) + 0x10u), V(hero_view().riding_moby + 0x10u))) {
             vec3_set_length(delta, delta, step);
             const uint32_t gp = lwu(pv + 0x14) + 0x10u;
             vec3_add(V(gp), V(gp), delta);
         } else {
-            V(lwu(pv + 0x14) + 0x10u) = V(lwu(P + 0x964) + 0x10u);
+            V(lwu(pv + 0x14) + 0x10u) = V(hero_view().riding_moby + 0x10u);
             sb(m + 0x20, 3);
         }
         break;
@@ -167,17 +166,17 @@ void swingshot_update(uint32_t m) {
     case 3: {
         (void)moby_sound_start(1, 0, m);
         sub_001f93e0(OVF(0x002c5dc8u), m);
-        V(lwu(pv + 0x14) + 0x10u) = V(lwu(P + 0x964) + 0x10u);
+        V(lwu(pv + 0x14) + 0x10u) = V(hero_view().riding_moby + 0x10u);
         sb(m + 0x20, 4);
         break;
     }
     case 4: {
         Vec4 probe_start{};
         moby_chain_point_v(m, 0, probe_start);
-        probe_start = V(HERO_POS);
+        probe_start = hero_view().pos.ref();
         probe_start.z = fpu_add(probe_start.z, 0.5f);
-        if (segment_collide_v(probe_start, V(lwu(P + 0x964) + 0x10u), 2, 0, nullptr) != 0) {
-            (void)hero_set_state(lh(P + 0x30e) != 0 ? 6u : 0u, 1);
+        if (segment_collide_v(probe_start, V(hero_view().riding_moby + 0x10u), 2, 0, nullptr) != 0) {
+            (void)hero_set_state(hero_view().half_30e != 0 ? 6u : 0u, 1);
             sb(m + 0x20, 6);
             break;
         }
@@ -193,15 +192,15 @@ void swingshot_update(uint32_t m) {
         swc1(pv + 0x20, wave_amp);
         if (!(wave_amp < u2f(0x3e2c0832u))) break;
 
-        sw(P + 0x5b4, 0);
+        hero_view().word_5b4 = 0;
         const uint32_t g_cur = lwu(pv + 0x14);
-        if (g_cur != 0 && 3.5f < vec3_distance(V(g_cur + 0x10u), V(P + 0x80))) {
-            if ((lwu(0x0013cae0u) & lwu(P + 0x10a0)) != 0) {
+        if (g_cur != 0 && 3.5f < vec3_distance(V(g_cur + 0x10u), hero_view().pos.ref())) {
+            if ((lwu(0x0013cae0u) & hero_view().slots[0].button) != 0) {
                 (void)moby_sound_start(2, 0, m);
-                (void)hero_set_state(lw(P + 0x978) != 0 ? 0x26u : 0x25u, 1);
+                (void)hero_set_state(hero_view().word_978 != 0 ? 0x26u : 0x25u, 1);
                 sb(m + 0x20, 5);
             } else {
-                sw(P + 0x988, 1);
+                hero_view().word_988 = 1;
                 (void)hero_set_state(0, 0);
                 const uint32_t anim = sub_00205000(0);
                 hero_anim_set(anim, 0, static_cast<float>(frame_scale_i(0xe)));
@@ -214,7 +213,7 @@ void swingshot_update(uint32_t m) {
         break;
     }
     case 5: {
-        V(lwu(pv + 0x14) + 0x10u) = V(lwu(P + 0x964) + 0x10u);
+        V(lwu(pv + 0x14) + 0x10u) = V(hero_view().riding_moby + 0x10u);
         if ((lbu(m + 0x70) & 0x2u) != 0 && lbu(m + 0x53) != 4) {
             moby_anim_set(m, 4, 0, frame_scale_i(0xa));
         }
@@ -222,7 +221,7 @@ void swingshot_update(uint32_t m) {
         swc1(pv + 0x18, fpu_add(lwc1(pv + 0x18), u2f(0x3f32b8c2u)));
         swc1(pv + 0x20, fpu_mul(lwc1(pv + 0x20), damp));
         sub_001f93e0(OVF(0x002c5dc8u), m);
-        if (static_cast<uint32_t>(lw(P + 0x2084) - 0x25) >= 2u) {
+        if (static_cast<uint32_t>(hero_view().state - 0x25) >= 2u) {
             sb(m + 0x20, 6);
         }
         break;
@@ -261,7 +260,7 @@ void swingshot_update(uint32_t m) {
             moby_anim_set(m, 4, 0, frame_scale_i(0xa));
         }
         Vec4 delta{};
-        vec3_sub(delta, V(lwu(P + 0x994) + 0x10u), V(lwu(pv + 0x14) + 0x10u));
+        vec3_sub(delta, V(hero_view().riding_moby_2 + 0x10u), V(lwu(pv + 0x14) + 0x10u));
         const float dist = vec3_length(delta);
         const float step = lwc1(gpv + 0x4);
         if (step < dist) {
@@ -269,7 +268,7 @@ void swingshot_update(uint32_t m) {
             const uint32_t gp = lwu(pv + 0x14) + 0x10u;
             vec3_add(V(gp), V(gp), delta);
         } else {
-            V(lwu(pv + 0x14) + 0x10u) = V(lwu(P + 0x994) + 0x10u);
+            V(lwu(pv + 0x14) + 0x10u) = V(hero_view().riding_moby_2 + 0x10u);
             sb(m + 0x20, 0xb);
             (void)moby_sound_start(1, 0, m);
         }
@@ -290,13 +289,13 @@ void swingshot_update(uint32_t m) {
         swc1(pv + 0x18, fpu_add(lwc1(pv + 0x18), u2f(0x3f32b8c2u)));
         swc1(pv + 0x20, wave_amp);
         if (wave_amp < u2f(0x3e2c0832u)) {
-            sh(P + 0x99c, 1);
+            hero_view().half_99c = 1;
             sb(m + 0x20, 0xc);
         }
         break;
     }
     case 12: {
-        const uint32_t target = lwu(P + 0x994);
+        const uint32_t target = hero_view().riding_moby_2;
         if (target != 0) {
             V(lwu(pv + 0x14) + 0x10u) = V(target + 0x10u);
         }
@@ -307,7 +306,7 @@ void swingshot_update(uint32_t m) {
         swc1(pv + 0x18, fpu_add(lwc1(pv + 0x18), u2f(0x3f32b8c2u)));
         swc1(pv + 0x20, fpu_mul(lwc1(pv + 0x20), damp));
         sub_001f93e0(OVF(0x002c5dc8u), m);
-        if (lw(P + 0x2084) != 0x2c) {
+        if (hero_view().state != 0x2c) {
             sb(m + 0x20, 0xd);
         }
         break;
@@ -343,8 +342,8 @@ void swingshot_update(uint32_t m) {
             sb(m + 0x20, 1);
         }
 
-        if (lw(P + 0x2084) != 0x2c || gpv == 0) return;
-        const float d_new = vec3_distance(V(lwu(P + 0x994) + 0x10u), V(lwu(pv + 0x14) + 0x10u));
+        if (hero_view().state != 0x2c || gpv == 0) return;
+        const float d_new = vec3_distance(V(hero_view().riding_moby_2 + 0x10u), V(lwu(pv + 0x14) + 0x10u));
         swc1(gpv + 0x4, fpu_div(d_new, 10.0f));
         swc1(pv + 0x1c, 1.0f);
         sw(pv + 0x18, 0);

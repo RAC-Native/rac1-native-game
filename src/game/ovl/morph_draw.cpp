@@ -1,5 +1,6 @@
 // Ported overlay code: the Morph-o-Ray's beam draw callback (0x2bdc50), helix ribbons (0x2be078),
 // travelling rings (0x2be650), and muzzle glow (0x2be890).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/morph_draw.h>
 
@@ -12,7 +13,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t CAM_UP = 0x0013f5e0u;
 constexpr uint32_t MORPH_ITEM = 0x15;  // the item id (its gold version: inventory_view().gold)
 }  // namespace
 
@@ -328,7 +328,7 @@ void morph_draw_2be650() {
         Mat4 basis{};
         basis.r[3] = V(OV(0x001dd0a0u) + i * 0x10u);
         basis.r[0] = V(OV(0x001dd0d0u) + i * 0x10u);
-        vec3_scale(basis.r[2], V(CAM_UP), -1.0f);
+        vec3_scale(basis.r[2], hero_view().up.ref(), -1.0f);
         vec3_cross_ba(basis.r[1], basis.r[0], basis.r[2]);
         vec3_set_length(basis.r[1], basis.r[1], 1.0f);
         vec3_cross_ba(basis.r[2], basis.r[1], basis.r[0]);
@@ -375,7 +375,7 @@ void morph_draw_2be890(uint32_t p0) {
     vec3_add(basis.r[3], V(OV(0x001dbf60u)), off);
     vec3_sub(off, V(OV(0x00166dc0u)), basis.r[3]);
     vec3_set_length(basis.r[0], off, 1.0f);
-    vec3_cross_ba(basis.r[1], basis.r[0], V(CAM_UP));
+    vec3_cross_ba(basis.r[1], basis.r[0], hero_view().up.ref());
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);
     vec3_cross_ba(basis.r[2], basis.r[1], basis.r[0]);
 

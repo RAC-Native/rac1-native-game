@@ -1,5 +1,6 @@
 // Ported overlay code: Devastator smoke / exhaust particle (type 0x2c, update 0x00271450)
 // and VU0 in-place xyz vector scale helper 0x001ff318.
+#include <game/hero/hero.h>
 #include <game/ovl/dev_271450.h>
 
 #include <game/math/vecmath.h>
@@ -37,12 +38,12 @@ void devastator_271450_update(uint32_t m) {
     Vec4 vel{lwc1(m + 0x20), lwc1(ext + 4), lwc1(ext + 8), 0.0f};
     vec3_add(V(m + 0x10), V(m + 0x10), vel);
 
-    Vec4 carry = V(0x0013f490u);
+    Vec4 carry = hero_view().vec_140.ref();
     vec3_scale(carry, carry, lwc1(m + 0x1c));
     vec3_add_inplace(V(m + 0x10), carry);
 
     Vec4 grav{};
-    vec3_scale(grav, V(0x0013f5e0u), lwc1(ext + 0xc));
+    vec3_scale(grav, hero_view().up.ref(), lwc1(ext + 0xc));
     vec3_add(vel, vel, grav);
     vec3_scale(vel, vel, lwc1(ext + 0x18));
 

@@ -14,6 +14,7 @@
 // States (the table L12:0x20c2d0; 16 .. 98 and 100 up: only the tail): 0 set up, 1 at home, 3 turn to the target, 4 chase,
 // 5 bite, 6 go home, 7 knocked back, 8 carried, 9 buried, 10 get up, 11 leap, 12 in the air, 13 out of the snow, 14 landed,
 // 15 gone in a burst, 99 dying.
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -36,7 +37,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_MOBY = 0x001413d0;  // the hero's moby (a pointer)
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -237,7 +237,7 @@ void critter_hits(uint32_t m) {
             swc1(sp + 0, cos_vu(angle_add(lwc1(m + 0x48), kPi)));
             swc1(sp + 4, sin_vu(angle_add(lwc1(m + 0x48), kPi)));
             sw(sp + 8, 0);
-            sub_00259bc8(m, lwu(HERO_MOBY), 0x10000, m + 0x10, sp, 1.0f);
+            sub_00259bc8(m, hero_view().moby, 0x10000, m + 0x10, sp, 1.0f);
         }
     }
     const uint32_t hit = sub_0025a420(m, NOT_ADDR(0x330000), 0);
@@ -307,7 +307,7 @@ void hov_class238_update_l12(uint32_t m) {
     moby_set_70(pv + 0x200, u2f(0x400ccccdu));
     target_select_any(m, sp, lwc1(pv + 0x2ac));
     uint32_t tgt = lwu(sp + 0x40);
-    if (tgt == 0) tgt = lwu(HERO_MOBY);
+    if (tgt == 0) tgt = hero_view().moby;
     const uint32_t home = pv + 0x280;
 
     // what follows a state's part: the tail, a plain return, or retired
@@ -520,7 +520,7 @@ void hov_class238_update_l12(uint32_t m) {
             return Next::Tail;
         }
         case 5: {  // the bite: at its frame 13, a target close in front is pushed; then chase again unless still close (0x2e28e8)
-            swc1(lwu(HERO_MOBY) + 0x58, u2f(0x3fa66666u));
+            swc1(hero_view().moby + 0x58, u2f(0x3fa66666u));
             const float k = u2f(0x3e4ccccdu);  // 0.2
             yaw_turn_damped(m, pv + 0x2a0, heading_to(m, tgt + 0x10), 0.05f, u2f(0x3e99999au), k);
             const uint32_t at = tgt + 0x10;
@@ -549,7 +549,7 @@ void hov_class238_update_l12(uint32_t m) {
             bool outside = false;
             if (lw(pv + 0x2d0) != -1) {  // (the hero outside its path)
                 const uint32_t path = lvd::path(lw(pv + 0x2d0));
-                outside = point_in_polygon(0x0013f3d0, path + 0x10, lvd::path_n(path)) == 0;
+                outside = point_in_polygon(hero_view().pos.ee_addr(), path + 0x10, lvd::path_n(path)) == 0;
             }
             if (!outside) {
                 if (dist < lwc1(pv + 0x2ac)) {

@@ -1,4 +1,5 @@
 // Ported overlay code: quad-drawing callbacks (see effect_quads.h).
+#include <game/hero/hero.h>
 #include <game/ovl/effect_quads.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -63,7 +64,7 @@ void wrench_trail_draw(uint32_t m) {
     if (pv == 0) return;
     const float t0 = lwc1(pv + 0x70);
     if (t0 == 0.0f) return;
-    const uint32_t hero = lwu(0x001413d0);
+    const uint32_t hero = hero_view().moby;
     if (t0 == 1.0f) {
         const uint32_t a = lbu(hero + 0x52);
         if (a != lbu(hero + 0x53) || a == 0xff) {

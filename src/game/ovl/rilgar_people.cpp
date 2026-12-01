@@ -2,6 +2,7 @@
 // over the item 0x17 (class 925). Both turn their head toward the hero when he stands in front of them, else look
 // around now and then. Ported by hand from Rilgar's own code (L5:0x317470, 0x3180a0), the original's order of calls
 // and float operations kept.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/ovl/cutscene.h>
@@ -17,9 +18,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHeroPos = 0x0013f3d0;   // the hero's position
-constexpr uint32_t kHeroHead = 0x0013f420;  // the point the people look at when they look at him
-constexpr uint32_t kHeroVel = 0x0013f450;   // his velocity
 uint32_t frames_between(float lo, float hi) {
     return static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(lo, hi))));
 }
@@ -36,16 +34,16 @@ void head_look(uint32_t m, uint32_t pv, uint32_t hold, uint32_t look, uint32_t t
     const bool talking = lbu(m + 0x53) != 0;
     if (!talking) {
         bool in_front = false;
-        if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 8.0f) {
-            const float a = atan2_f(fpu_sub(lwc1(kHeroHead), lwc1(m + 0x10)), fpu_sub(lwc1(kHeroHead + 4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float a = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             in_front = angle_dist(lwc1(m + 0x48), a) < u2f(0x3fc90fdbu);
         }
         if (in_front) {
-            if (u2f(0x3c23d70au) < vec3_length(V(kHeroVel))) sw(pv + hold, static_cast<uint32_t>(frame_scale_i(0x78)));
+            if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(pv + hold, static_cast<uint32_t>(frame_scale_i(0x78)));
             else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + hold)));
         } else if (lw(pv + hold) != 0) {
             sw(pv + hold, 0);
-            lq_sq(pv + target, kHeroHead);
+            lq_sq(pv + target, hero_view().centre.ee_addr());
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + look))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -56,7 +54,7 @@ void head_look(uint32_t m, uint32_t pv, uint32_t hold, uint32_t look, uint32_t t
             vec3_add(V(pv + target), V(pv + target), V(m + 0x10));
         }
         if (lw(pv + hold) != 0) {
-            lq_sq(sp, kHeroHead);
+            lq_sq(sp, hero_view().centre.ee_addr());
             k = u2f(0x3d23d70au);  // (0.04)
             d = u2f(0x3e99999au);
         } else {

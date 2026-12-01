@@ -1,4 +1,5 @@
 // Metal Detector HUD slot 7 callbacks (start 0x00235dc0, update 0x0023a218, draw 0x0023a2d0).
+#include <game/hero/hero.h>
 #include <game/ovl/hud_slot7_tr.h>
 
 #include <game/lib/libc.h>
@@ -32,7 +33,7 @@ void hud_slot7_start_tr(uint32_t e) {
 
 // orig: 0x0023a218
 void hud_slot7_update_tr(uint32_t e) {
-    if (lw(0x00141398u) != 0) {
+    if (hero_view().word_2048 != 0) {
         sw(e + 0x7c, static_cast<uint32_t>(frame_scale_i(0xa)));
         const int32_t max_step = lw(OV(0x0015f7f0u));
         const uint8_t b0 = lbu(e + 0x70);
@@ -67,7 +68,7 @@ void hud_slot7_draw_tr(uint32_t e) {
     const int32_t y = lw(0x0015ed80u) != 0 ? scr_h - 0x2a : scr_h - 0x32;
     const int32_t x_base = lw(e + 0x50);
 
-    if (lbu(0x001413f4u) == 2u || lw(0x001413d4u) == 0x32 || lbu(e + 0x70) == 0) {
+    if (hero_view().form == 2u || hero_view().state == 0x32 || lbu(e + 0x70) == 0) {
         return;
     }
 

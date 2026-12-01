@@ -3,6 +3,7 @@
 // 1219 (the parachute itself, with its hit helper L11:0x30fe50) and class 1231 (the enemy that charges and throws an
 // energy ball of class 1297, with helpers L11:0x318e78, L11:0x318ed8, L11:0x318d10, L11:0x318e98 and L11:0x310698).
 // The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/collision/collision.h>
@@ -86,7 +87,7 @@ bool pok_30f660_l11(uint32_t m, uint32_t pv) {
 // orig: L11:0x0030f728
 void pok_class1218_update_l11(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0xc0);
-    const uint32_t jet = lwu(0x00140940u);
+    const uint32_t jet = hero_view().ship_moby;
     const uint32_t pv = lwu(m + 0x78);
     bool touched_jet = false;
     float dist3 = 100000.0f;
@@ -109,7 +110,7 @@ void pok_class1218_update_l11(uint32_t m) {
     }
 
     if (lbu(m + 0x20) < 4u) {
-        if (lw(0x001413d4u) == 0x32 && jet != 0) {
+        if (hero_view().state == 0x32 && jet != 0) {
             const uint8_t jst = lbu(jet + 0x20);
             const int16_t jcls = lh(jet + 0xa6);
             if (jst != 0xfe && jst != 0xfd && (jcls == 0x4da || jcls == 0x45 || jcls == 0x563)) {
@@ -126,22 +127,22 @@ void pok_class1218_update_l11(uint32_t m) {
             if (chute != 0) sw(chute + 0x94, 0);
             const int16_t cls = lh(m + 0xa6);
             if (cls == 0x4c2) {
-                const uint32_t ship = lwu(0x00140940u);
-                sb(0x00140946u, static_cast<uint8_t>(lbu(0x00140946u) + 5u));
+                const uint32_t ship = hero_view().ship_moby;
+                hero_view().ship_ammo = static_cast<uint8_t>(hero_view().ship_ammo + 5u);
                 if (ship != 0) {
                     const uint8_t sst = lbu(ship + 0x20);
                     if (sst != 0xfe && sst != 0xfd) moby_sound_start(4, 0, ship);
                 }
-                if (lbu(0x00140947u) < lbu(0x00140946u)) sb(0x00140946u, lbu(0x00140947u));
+                if (hero_view().ship_ammo_max < hero_view().ship_ammo) hero_view().ship_ammo = hero_view().ship_ammo_max;
             } else if (cls == 0x4c4) {
-                const float bonus = fpu_mul(lwc1(0x00140950u), 0.25f);
-                const uint32_t ship = lwu(0x00140940u);
-                swc1(0x0014094cu, fpu_add(lwc1(0x0014094cu), bonus));
+                const float bonus = fpu_mul(hero_view().ship_shield_max, 0.25f);
+                const uint32_t ship = hero_view().ship_moby;
+                hero_view().ship_shield = fpu_add(hero_view().ship_shield, bonus);
                 if (ship != 0) {
                     const uint8_t sst = lbu(ship + 0x20);
                     if (sst != 0xfe && sst != 0xfd) moby_sound_start(5, 0, ship);
                 }
-                if (lwc1(0x00140950u) < lwc1(0x0014094cu)) swc1(0x0014094cu, lwc1(0x00140950u));
+                if (hero_view().ship_shield_max < hero_view().ship_shield) hero_view().ship_shield = hero_view().ship_shield_max;
             }
             sb(m + 0x20, 4);
         }
@@ -475,7 +476,7 @@ void pok_310698_l11(uint32_t m) {
             sw(pv + 0x114, 2);
         }
     }
-    if (lw(pv + 0x110) == 0) sw(pv + 0x110, lwu(0x001413d0u));
+    if (lw(pv + 0x110) == 0) sw(pv + 0x110, hero_view().moby);
     ee_stack_free(0x80);
 }
 
@@ -523,7 +524,7 @@ void pok_class1231_update_l11(uint32_t m) {
         }
         break;
     case 3:  // (0x003102f4)
-        turn_to(lwu(0x001413d0u));
+        turn_to(hero_view().moby);
         if (lw(pv + 0x114) != 2) {
             sb(m + 0x20, 4);
             anim_to(2);

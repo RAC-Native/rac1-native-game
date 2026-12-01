@@ -9,6 +9,7 @@
 // The pvars: +0 the gate's base, +0x10 its ground's height, +0x14 / +0x18 the leaves, +0x1c the frame, +0x20 the leaves'
 // opening now, +0x24 the opening to reach, +0x28 the speed of the move, +0x2c the wait before it shuts, +0x30 no wait,
 // +0x34 its rise, +0x38 it stands on a moby.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
@@ -22,7 +23,6 @@ namespace rac1 {
 namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-constexpr uint32_t HERO = 0x0013f350;       // the hero (+0x30e, his state +0x2084)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
 struct Frame {
@@ -101,7 +101,7 @@ void vf_class583_update_l18(uint32_t m) {
         if (lw(pv + 0x30) == 0 && timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x2c))) == 2) shuts = true;
         else if (lw(L18_ADDR(0x0015f5c4)) == 2 && !(lw(L18_ADDR(0x0016d290)) < 4)) shuts = true;
         if (shuts) shut(m, pv);
-        if (lh(HERO + 0x30e) == 0 && lw(g::HERO_STATE) == 0x22) shut(m, pv);
+        if (hero_view().half_30e == 0 && hero_view().state == 0x22) shut(m, pv);
     }
     const float goal = lwc1(pv + 0x24);
     if (goal != 0.0f) {

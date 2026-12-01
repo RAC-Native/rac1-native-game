@@ -9,6 +9,7 @@
 // The pvars: +0 the camera's first point, +0x10 its last, +0x20 / +0x30 its first / last angles (y at +4, z at +8), +0x40
 // where the hero stands (his yaw +0x4c), +0x60 the move's progress 0..1, +0x64 its speed, +0x68 its acceleration, +0x6c the
 // fade, +0x70 the top speed, +0x74 the wait before the move, +0x78 the move with Clank's line.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/globals.h>
@@ -102,7 +103,7 @@ void vf_class644_update_l18(uint32_t m) {
         swc1(L18_ADDR(0x0015f3fc), fade);
         if (1.0f <= t) {
             finish(m, pv, rot, 2);
-        } else if (lw(g::HERO_STATE) != 0x72) {
+        } else if (hero_view().state != 0x72) {
             hero_put(pv, rot, 0x72, 1);
         }
         return;
@@ -117,7 +118,7 @@ void vf_class644_update_l18(uint32_t m) {
             if (!(1.0f <= fade)) return;
             swc1(pv + 0x60, 1.0f);
             finish(m, pv, rot, 3);
-        } else if (lw(g::HERO_STATE) == 0x72) {
+        } else if (hero_view().state == 0x72) {
             swc1(L18_ADDR(0x0015f3fc), fade_to(pv, 0.0f));
         } else {
             hero_put(pv, rot, 0x72, 1);

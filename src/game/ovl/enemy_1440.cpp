@@ -1,4 +1,5 @@
 // The class-1440 enemy of Veldin (update 0x2e0b88) and the helpers its chain needs.
+#include <game/hero/hero.h>
 #include <cmath>
 #include <game/collision/collision.h>
 #include <game/ovl/ovl_reloc.h>
@@ -355,8 +356,7 @@ void color_pulse_update(uint32_t m, uint32_t rec) {
 // hero, 1 another moby, 2 none.
 // orig: 0x0025ff38
 int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox, uint32_t poly, int32_t npoly, float range) {
-    constexpr uint32_t P = 0x0013f350;
-    uint32_t best = lwu(P + 0x2080);
+    uint32_t best = hero_view().moby;
     int32_t status = 0;
     auto in_area = [&](uint32_t pos) {
         if (nbox > 0) {
@@ -367,7 +367,7 @@ int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox,
         if (poly != 0 && npoly > 0) return point_in_polygon(pos, poly, npoly) != 0;
         return true;
     };
-    if (lw(P + 0x208c) == 0x18 || lw(P + 0x2084) == 0x72 || !in_area(0x0013f3d0)) {
+    if (hero_view().substate == 0x18 || hero_view().state == 0x72 || !in_area(hero_view().pos.ee_addr())) {
         status = 2;
         best = 0;
     }
@@ -397,9 +397,9 @@ int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox,
         sw(out + 0x40, best);
         lq_sq(out, best + 0x10);
         lq_sq(out + 0x10, best + 0x40);
-        if (best == lwu(P + 0x2080)) {
-            lq_sq(out + 0x20, P + 0xc0);
-            lq_sq(out + 0x30, P + 0xd0);
+        if (best == hero_view().moby) {
+            lq_sq(out + 0x20, hero_view().camera_focus.ee_addr());
+            lq_sq(out + 0x30, hero_view().centre.ee_addr());
         } else {
             lq_sq(out + 0x30, out);
             swc1(out + 0x38, lwc1(out + 0x38) + u2f(0x3f19999au));
@@ -604,7 +604,6 @@ void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float
 // (+0x114 = 2) when beyond; the hero by default, or the moby +0x1bc when that is nearer.
 // orig: 0x002e1678
 void e1440_hits_and_target(uint32_t m) {
-    constexpr uint32_t P = 0x0013f350;
     const uint32_t pv = lwu(m + 0x78);
     if (lbu(m + 0x20) == 0) return;
     if (lw(pv + 0x38) != 0) {
@@ -679,8 +678,8 @@ void e1440_hits_and_target(uint32_t m) {
         if (target_select_any(m, pv + 0xd0, r) != 2 && r < vec2_distance(V(m + 0x10), V(pv + 0xd0))) sw(pv + 0x114, 2);
     }
     if (lw(pv + 0x110) == 0) {
-        sw(pv + 0x110, lwu(P + 0x2080));
-        lq_sq(pv + 0xd0, P + 0x80);
+        sw(pv + 0x110, hero_view().moby);
+        lq_sq(pv + 0xd0, hero_view().pos.ee_addr());
     }
     const int32_t k = lw(pv + 0x1bc);
     if (k < 0) return;
@@ -709,7 +708,6 @@ void e1440_hits_and_target(uint32_t m) {
 // 0x78d..0x78f, then it is removed. Every state but the removal ends with the flash 0x2e1aa8.
 // orig: 0x002e0b88
 void e1440_update(uint32_t m) {
-    constexpr uint32_t P = 0x0013f350;
     const uint32_t pv = lwu(m + 0x78);
     e1440_hits_and_target(m);
     const uint32_t node = pv + 0x120;
@@ -795,7 +793,7 @@ void e1440_update(uint32_t m) {
     }
     case 3:
         turn_to(lwc1(tgt + 0x10), lwc1(tgt + 0x14), lwc1(0x0015ed70) * four_pi, lwc1(0x0015ed6c) * four_pi);
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 20.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 20.0f) {
             set(4, frame_scale_i(0x14));
         } else if ((lbu(m + 0x70) & 2u) != 0) {
             const uint32_t a = lbu(m + 0x53);
@@ -850,10 +848,10 @@ void e1440_update(uint32_t m) {
             sb(m + 0x20, 6);
             set(7, frame_scale_i(10));
         };
-        if (segment_collide_v(start, body, 0, m, rec) != 0 && done && coll_hit_moby() == lwu(0x001413d0)) hit_hero();
+        if (segment_collide_v(start, body, 0, m, rec) != 0 && done && coll_hit_moby() == hero_view().moby) hit_hero();
         if (segment_collide_v(start, end, 0, m, rec) != 0) {
             end = coll_hit_point();
-            if (done && coll_hit_moby() == lwu(0x001413d0)) hit_hero();
+            if (done && coll_hit_moby() == hero_view().moby) hit_hero();
         }
         fx1471_set_v(m, mat, end);
         if ((lbu(m + 0x70) & 2u) == 0) break;

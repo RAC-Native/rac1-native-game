@@ -1,5 +1,6 @@
 // Ported overlay code: the R.Y.N.O. (item 0x17, hand update 0x002cc608), its target
 // acquisition scan (0x002cc360), and rocket spawner (0x002ccee0).
+#include <game/hero/hero.h>
 #include <game/ovl/ryno.h>
 
 #include <game/collision/collision.h>
@@ -28,7 +29,6 @@ struct EeStackFrame {
     operator uint32_t() const { return addr; }
 };
 
-constexpr uint32_t HERO = 0x0013f350u;
 constexpr uint32_t PAD = 0x0013c940u;
 
 // orig: (helper) shared fire-burst initiation in states 2 and 3 of 0x002cc608
@@ -46,7 +46,7 @@ void ryno_begin_burst(uint32_t m, uint32_t pv) {
         sh(stats + 0xba, static_cast<uint32_t>(mins2));
     }
     const uint32_t lvl_bit = 1u << (lwu(0x0015ed84u) & 31u);
-    sb(HERO + 0x10ac, 2);
+    hero_view().slots[0].byte_3c = 2;
     sw(stats + 0xbc, lwu(stats + 0xbc) | lvl_bit | 0x80000000u);
     sb(m + 0x20, 4);
     sh(pv + 6, 0);
@@ -112,7 +112,7 @@ void ryno_2ccee0(uint32_t p0, uint32_t p1, uint32_t p2, float pf12, float pf13, 
     moby_update_transform(r);
     (void)moby_sound_start(1, 0, r);
 
-    const uint32_t hero_moby = lwu(0x001413d0u);
+    const uint32_t hero_moby = hero_view().moby;
     Vec4 from = V(hero_moby + 0x10);
     from.z = lwc1(p1 + 8);
     if (segment_collide_v(from, V(p1), 0u, hero_moby, nullptr) != 0) {
@@ -264,7 +264,7 @@ void ryno_update(uint32_t m) {
     switch (st) {
     case 0:  // (0x002cc89c) init
         sw(pv, 0);
-        sb(0x001403fcu, 0);
+        hero_view().slots[0].byte_3c = 0;
         sb(m + 0x20, 1);
         sh(pv + 0x10, 0);
         return;
@@ -276,11 +276,11 @@ void ryno_update(uint32_t m) {
         return;
 
     case 2:  // (0x002cc8d0) third-person ready
-        if (lwu(HERO + 0x2084) == 1u) {
+        if (hero_view().state.as<uint32_t>() == 1u) {
             (void)hero_set_state(0x1eu, 1);
         }
-        if ((lwu(0x0013cae4u) & lwu(HERO + 0x10a0)) == 0) return;
-        if (lbu(HERO + 0x20ac) != 0) return;
+        if ((lwu(0x0013cae4u) & hero_view().slots[0].button) == 0) return;
+        if (hero_view().byte_20ac != 0) return;
         ryno_begin_burst(m, pv);
         return;
 
@@ -290,8 +290,8 @@ void ryno_update(uint32_t m) {
             sb(m + 0x20, 2);
             return;
         }
-        if ((lwu(PAD + 0x1a4) & lwu(HERO + 0x10a0)) == 0) return;
-        if (lbu(HERO + 0x20ac) != 0) return;
+        if ((lwu(PAD + 0x1a4) & hero_view().slots[0].button) == 0) return;
+        if (hero_view().byte_20ac != 0) return;
         ryno_begin_burst(m, pv);
         return;
 
@@ -308,22 +308,22 @@ void ryno_update(uint32_t m) {
         EeStackFrame sf(0x20);
         const uint32_t pt_addr = sf, dir_addr = sf + 0x10;
         V(dir_addr) = Vec4{0.0f, 0.0f, 0.0f, 0.0f};
-        if (lwu(HERO + 0x2084) == 0x1eu) {
+        if (hero_view().state.as<uint32_t>() == 0x1eu) {
             V(dir_addr).z = 1.0f;
             mat4_transform(V(dir_addr), V(dir_addr), cam_t);
         } else {
             V(dir_addr).x = 1.0f;
-            mat3_transform(V(dir_addr), V(dir_addr), M(HERO + 0x640));
+            mat3_transform(V(dir_addr), V(dir_addr), hero_view().mat_640.ref());
             advanced_aim_shot_hand(m, dir_addr);
         }
 
         Vec4 hvel{};
-        vec3_add(hvel, V(0x0013f450u), V(0x0013f490u));
+        vec3_add(hvel, hero_view().vel.ref(), hero_view().vec_140.ref());
         vec3_scale(hvel, hvel, 3.0f);
         vec3_add(V(dir_addr), V(dir_addr), hvel);
 
         const float yaw =
-            (lwu(HERO + 0x12b0) != 0) ? lwc1(HERO + 0x12bc) : atan2_f(lwc1(dir_addr), lwc1(dir_addr + 4));
+            (hero_view().word_12b0 != 0) ? hero_view().float_12bc : atan2_f(lwc1(dir_addr), lwc1(dir_addr + 4));
         const float pitch = -atan2_f(vec2_length(V(dir_addr)), lwc1(dir_addr + 8));
 
         moby_chain_point_v(m, lbu(pv + 5), V(pt_addr));
@@ -331,7 +331,7 @@ void ryno_update(uint32_t m) {
         ryno_2ccee0(m, pt_addr, lwu(pv), lwc1(pv + 0xc), yaw, pitch);
 
         if (!(lbu(pv + 4) < 7u)) {
-            sb(HERO + 0x10ac, 0);
+            hero_view().slots[0].byte_3c = 0;
             hero_hold_release();
             sb(m + 0x20, 5);
             sh(pv + 6, static_cast<uint32_t>(frame_scale_i(0x3c)));

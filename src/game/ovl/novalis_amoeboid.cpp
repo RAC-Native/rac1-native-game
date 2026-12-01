@@ -5,6 +5,7 @@
 // that carries a copy (their `orig:` lines; batch 501): what they name is the engine's (OV). The Amoeboids and their
 // helpers are the same code on Rilgar and Pokitaru (batch 511): the engine's words through OV, the class's tuning block
 // (the level's own data) by level. Registered in novalis_mobys2.cpp.
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -411,7 +412,7 @@ void nov_2eec68_l1(uint32_t m) {
         if (src == 0) {
             lq_sq(from, hit);
         } else if (lh(src + 0xa6) == 0x47) {
-            lq_sq(from, 0x0013f420);
+            lq_sq(from, hero_view().centre.ee_addr());
         } else {
             const uint32_t cls = lwu(src + 0x24);
             if ((cls != 0 && lh(cls + 0x46) == 5) || lh(src + 0xa6) == 0xba) lq_sq(from, eye);
@@ -511,7 +512,7 @@ void nov_2eec68_l1(uint32_t m) {
             }
         }
     }
-    if (lwu(pv + 0x200) == 0) sw(pv + 0x200, lwu(0x001413d0));
+    if (lwu(pv + 0x200) == 0) sw(pv + 0x200, hero_view().moby);
     swc1(pv + 0x254, angle_add(lwc1(pv + 0x254), fpu_mul(dt_l1(), u2f(0x4116cbe4u))));
     const float pulse = fpu_mul(fpu_add(sin_vu(lwc1(pv + 0x254)), 1.0f), 0.5f);
     sw(m + 0x90, rgba_lerp(lwu(tune(kColourA)), lwu(tune(kColourB)), pulse));
@@ -744,7 +745,7 @@ void amoeboid_update_l1(uint32_t m) {
         break;
     case 0xd:  // (0x002eebac) hidden until the hero is in its box +0x25c: then drops in, 20 higher
         sh(m + 0x34, lhu(m + 0x34) | 1u);
-        if (point_in_box(0x0013f420, lw(pv + 0x25c)) == 0) break;
+        if (point_in_box(hero_view().centre.ee_addr(), lw(pv + 0x25c)) == 0) break;
         {
             const uint32_t flags = lhu(m + 0x34) | 0x1000u;
             sb(m + 0x20, 1);

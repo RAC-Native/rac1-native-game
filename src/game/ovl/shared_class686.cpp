@@ -6,6 +6,7 @@
 //
 // The pvars: +0 the velocity, +0x10 the target point, +0x20 four mobys to wake (indices, -1 none), +0x38 the reach at
 // which it arrives.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class686.h>
 
 #include <game/collision/collision.h>
@@ -104,7 +105,7 @@ void class686_update(uint32_t m) {
         swc1(rec + 0x1c, 0.0f);
         vec_clear(V(rec));
         sw(rec + 0x20, 0);
-        mobys_in_sphere(pos, 1.0f, 9, lwu(0x001413d0), rec);
+        mobys_in_sphere(pos, 1.0f, 9, hero_view().moby, rec);
         const uint32_t hit = coll_hit_moby();
         const int32_t cls = hit != 0 ? lh(hit + 0xa6) : 0;
         moby_sound_start(hit != 0 && cls >= 709 && cls < 712 ? 2 : 1, 0, m);
@@ -177,7 +178,7 @@ void class686_update(uint32_t m) {
         if (lh(other + 0xa6) != 0x2bc) continue;
         const uint32_t opv = lwu(other + 0x78);
         if (lh(opv + 4) != 0 || lw(opv) != 0) continue;
-        if (point_in_box(0x0013f3d0, lw(opv + 8)) == 0) continue;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(opv + 8)) == 0) continue;
         if (point_in_box(camera_view().position.ee_addr(), lw(opv + 8)) == 0) continue;
         sw(opv, static_cast<uint32_t>(frame_scale_i(rand_range(0x3c, 0xb4))));
     }

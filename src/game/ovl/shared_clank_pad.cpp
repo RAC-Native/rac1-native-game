@@ -11,6 +11,7 @@
 // (fixes102.h: gameplay102_clank_pad()), off by default, always on on the PAL disc 2.00, whose own code it is. Everything
 // else in the 2.00 build is a relocation or the compiler's scheduling, and the PAL disc 1.00 has the North American code
 // relocated.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_clank_pad.h>
 
 #include <game/enhance/fixes102.h>
@@ -26,14 +27,13 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;
 int32_t game_level() { return lw(0x0015ed84); }
 uint32_t moby_at(int32_t index) { return lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(index) << 8); }
 
 // the hero's frame kept for the cutscene (+0x80 / +0x90 into +0x1d00 / +0x1d10)
 void keep_hero_frame() {
-    V(HERO + 0x1d00) = V(HERO + 0x80);
-    V(HERO + 0x1d10) = V(HERO + 0x90);
+    hero_view().cutscene_pos.ref() = hero_view().pos.ref();
+    hero_view().cutscene_rot.ref() = hero_view().rot.ref();
 }
 }  // namespace
 
@@ -67,15 +67,15 @@ void clank_pad_update(uint32_t m) {
         return;
     }
     // Ratchet on the pad, free (not in a cutscene, not in state 0x1d)
-    if (lwu(HERO + 0x2fc) != m || lh(HERO + 0x30e) != 0 || lw(OV(0x0015f5c4)) == 2 || lw(HERO + 0x2084) == 0x1d) {
+    if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0 || lw(OV(0x0015f5c4)) == 2 || hero_view().state == 0x1d) {
         sw(pv + 0x68, 0xffffffffu);
         return;
     }
-    const uint32_t mode = lbu(HERO + 0x20a4);
+    const uint32_t mode = hero_view().form;
     if (mode == 0) hud_message_request(4, TXT(0x3aa4));
     else if (mode == 2 && game_level() != 0x12) hud_message_request(4, TXT(0x3aa5));
     if ((lwu(0x0013cae4) & 0x10) == 0 || lw(OV(0x0015f594)) != 4) return;  // (the press)
-    if (lbu(HERO + 0x20a4) == 2) {
+    if (hero_view().form == 2) {
         if (game_level() != 0xf) return;  // (Giant Clank on the finale: no way back)
         const uint32_t clank = moby_at(lw(pv + 0x60));  // (Quartu: back to Ratchet, Giant Clank hidden)
         sw(clank + 0x94, 0);
@@ -88,7 +88,7 @@ void clank_pad_update(uint32_t m) {
         music_track_request(0, 5);
         return;
     }
-    if (lbu(HERO + 0x20a4) != 0) return;
+    if (hero_view().form != 0) return;
     const uint32_t clank = moby_at(lw(pv + 0x60));
     if (gameplay102_clank_pad()) {  // enhancement: 1.02 Gameplay, fix 23 (fixes102.h; region: the PAL 2.00 disc's own code): a moby left linked is retired
         const int32_t left = lw(pv + 0x70);

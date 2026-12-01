@@ -8,6 +8,7 @@
 //
 // The pvars: +8 the phase, +0xc the colour cycle (0 .. 1), +0x10 .. +0x1c the rings' angles, +0x20 its group (-1: none), +0x24
 // its sound.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1443.h>
 
 #include <game/math/vecmath.h>
@@ -60,7 +61,7 @@ void class1443_group_sound(int32_t group) {
     for (;; e += 2) {
         const uint32_t mm = member(e);
         if (lh(mm + 0xa6) != CLASS_LEFT_OUT) {
-            const float d = vec3_distance(V(0x0013f3d0), V(mm + 0x10));
+            const float d = vec3_distance(hero_view().pos.ref(), V(mm + 0x10));
             if (d < best) {
                 best = d;
                 nearest = mm;

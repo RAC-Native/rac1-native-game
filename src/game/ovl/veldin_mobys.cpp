@@ -1,6 +1,7 @@
 // Veldin's remaining moby callbacks: the class-1545 update, the class-1440 muzzle
 // flash's billboard, the ship's update and the ships' canopy reflection, with their helpers.
 // Header veldin_mobys.h.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/veldin_mobys.h>
 
@@ -167,7 +168,7 @@ void e1440_flash_draw(uint32_t m) {
     swc1(mat + 0x3c, 1.0f);
     vec3_sub(V(mat), V(OV(0x00166dc0)), V(mat + 0x30));
     vec3_set_length(V(mat), V(mat), 1.0f);
-    vec3_cross_ba(V(mat + 0x10), V(mat), V(0x0013f5e0));
+    vec3_cross_ba(V(mat + 0x10), V(mat), hero_view().up.ref());
     vec3_set_length(V(mat + 0x10), V(mat + 0x10), -1.0f);
     vec3_cross_ba(V(mat + 0x20), V(mat + 0x10), V(mat));
     sd(f + 0x78, effect_tex0(0xb));
@@ -270,11 +271,11 @@ void movie_play(int32_t n) {
         size = lwu(e + 0x180c);
         sector = lwu(e + 0x1808);
     }
-    if (lw(0x001415f8) == 0) {
+    if (hero_view().health == 0) {
         hero_lost();
         return;
     }
-    if (lbu(0x00141401) != 0) return;
+    if (hero_view().respawn != 0) return;
     movie_start(sector, size, lwu(0x0015ed88));
 }
 
@@ -340,19 +341,19 @@ void ship_update(uint32_t m) {
         Vec4 at;
         mat3_transform(at, V(hatch), M(m + 0xc0));
         vec3_add(at, at, V(m + 0x10));
-        if (u2f(0x40833333u) < vec3_distance(at, V(0x0013f3d0))) sh(pv + 0xc, 0);
-    } else if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 6.0f) {
+        if (u2f(0x40833333u) < vec3_distance(at, hero_view().pos.ref())) sh(pv + 0xc, 0);
+    } else if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 6.0f) {
         Vec4 at;
         mat3_transform(at, V(hatch), M(m + 0xc0));
         vec3_add(at, at, V(m + 0x10));
-        if (vec3_distance(at, V(0x0013f3d0)) < 4.0f) sh(pv + 0xc, 1);
+        if (vec3_distance(at, hero_view().pos.ref()) < 4.0f) sh(pv + 0xc, 1);
     }
     if ((lhu(m + 0x34) & 1u) != 0) sh(pv + 0xc, 0);
     if (lh(pv + 0xc) == 0) return;
     const bool shown = hud_message_request(2, TXT(0x53e4)) != 0;
     if ((lw(0x0013cae4) & 0x10) == 0) return;
     if (!shown) return;
-    if (lw(0x0015ed84) == 10 && lbu(0x001413f4) == 1) {
+    if (lw(0x0015ed84) == 10 && hero_view().form == 1) {
         sb(m + 0x20, 0x2a);
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
         cutscene_start(9);

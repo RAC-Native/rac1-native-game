@@ -1,6 +1,7 @@
 // Rilgar's (level 5) water monster (class 35): the creature that swims round Blackwater City's deep water along a path
 // and eats Ratchet when he swims too far out. Ported by hand from Rilgar's own code (its three functions, L5:0x2d1688,
 // 0x2d1e30, 0x2d1fd8), the original's order of calls and float operations kept (the random sequence above all).
+#include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
@@ -14,7 +15,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;  // the hero's block (+0x80 his position, +0x2f0 the height of the water he is in,
                                         // +0x2084 / +0x208c his state and his previous one: 0x12 swimming)
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
@@ -132,7 +132,7 @@ void ril_class35_update_l5(uint32_t m) {
         }
         // its height: 2 below the surface while a swimming hero is within 8, else 0.5 below and its wake
         float target;
-        if ((lw(kHero + 0x208c) == 0x12 || lw(kHero + 0x2084) == 0x12) && vec2_distance(V(m + 0x10), V(kHero + 0x80)) < 8.0f) {
+        if ((hero_view().substate == 0x12 || hero_view().state == 0x12) && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
             target = fpu_sub(fpu_sub(water_height(), depth()), 2.0f);
         } else {
             target = fpu_sub(fpu_sub(water_height(), depth()), 0.5f);
@@ -144,13 +144,13 @@ void ril_class35_update_l5(uint32_t m) {
     }
     case 2: {  // (0x002d19c4) waits under the surface
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x7c)));
-        if (abs_f(fpu_sub(lwc1(kHero + 0x2f0), lwc1(pv + 0x74))) < u2f(0x3ea8f5c3u) && lw(kHero + 0x208c) == 0x12) {  // (0.33)
+        if (abs_f(fpu_sub(hero_view().water_z, lwc1(pv + 0x74))) < u2f(0x3ea8f5c3u) && hero_view().substate == 0x12) {  // (0.33)
             if (lw(pv + 0x7c) != 0) break;
             // the lunge: pitched up, facing the camera's yaw turned a quarter, right under the hero
             swc1(m + 0x44, u2f(0xbfc6d3f2u));  // (-1.5533)
             swc1(m + 0x48, angle_add(lwc1(L5_ADDR(0x001671d8u)), u2f(0x3fc90fdbu)));
             euler_to_mat3_vu(M(m + 0xc0), V(m + 0x40));
-            lq_sq(m + 0x10, kHero + 0x80);
+            lq_sq(m + 0x10, hero_view().pos.ee_addr());
             vec3_set_length(V(sp), V(m + 0xe0), depth());
             vec3_sub(V(m + 0x10), V(m + 0x10), V(sp));
             swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 2.0f));
@@ -163,26 +163,26 @@ void ril_class35_update_l5(uint32_t m) {
             camera_scripted_set(cam + 0x140, cam + 0x150, 0, 0, 0);
             break;
         }
-        if (lw(kHero + 0x2084) == 0x12) break;
+        if (hero_view().state == 0x12) break;
         // the hero out of the water: the next wait 10 seconds while he is over the path's area, else 3
         const uint32_t path = lvd::path(lw(pv + 0x60));
-        const int32_t inside = point_in_polygon(kHero + 0x80, path + 0x10, lvd::path_n(path));
+        const int32_t inside = point_in_polygon(hero_view().pos.ee_addr(), path + 0x10, lvd::path_n(path));
         sw(pv + 0x7c, static_cast<uint32_t>(frame_scale_i(inside != 0 ? 0x258 : 0xb4)));
         break;
     }
     case 3: {  // (0x002d1b68) the lunge: rises, then falls back
-        const float hero_water = lwc1(kHero + 0x2f0);
+        const float hero_water = hero_view().water_z;
         if (hero_water < lwc1(m + 0x18) || lwc1(pv + 0x78) < 0.0f) {  // above the surface or falling: the hero in its mouth
-            if (lw(kHero + 0x2084) != 0x72) {
-                lq_sq(sp, kHero + 0x80);
+            if (hero_view().state != 0x72) {
+                lq_sq(sp, hero_view().pos.ee_addr());
                 swc1(sp + 8, hero_water);
                 ril_2d1fd8_l5(sp);
-                hero_place(kHero + 0x80, kHero + 0x90, 0x72, 0);
+                hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0x72, 0);
             } else {
-                lq_sq(kHero + 0x80, m + 0x10);
+                lq_sq(hero_view().pos.ee_addr(), m + 0x10);
             }
-            sb(kHero + 0x20a5, 1);
-            swc1(kHero + 0x88, fpu_add(lwc1(kHero + 0x88), 20.0f));
+            hero_view().byte_20a5 = 1;
+            hero_view().pos.z = fpu_add(hero_view().pos.z, 20.0f);
         }
         swc1(m + 0x18, fpu_add(lwc1(m + 0x18), lwc1(pv + 0x78)));
         const float speed = fpu_sub(lwc1(pv + 0x78), fpu_mul(dt2(), 10.0f));
@@ -196,12 +196,12 @@ void ril_class35_update_l5(uint32_t m) {
             vec3_sub(V(sp + 0x20), V(sp + 0x10), V(sp));
             vec3_sub(V(m + 0x10), V(m + 0x10), V(sp + 0x20));
         }
-        if (lwc1(pv + 0x78) < 0.0f && lwc1(m + 0x18) < lwc1(kHero + 0x2f0) && lbu(m + 0xbc) == 0) {  // back under: the splash, once
+        if (lwc1(pv + 0x78) < 0.0f && lwc1(m + 0x18) < hero_view().water_z && lbu(m + 0xbc) == 0) {  // back under: the splash, once
             sb(m + 0xbc, 1);
             moby_sound_start(0, 0, m);
             vec3_set_length(V(sp), V(m + 0xe0), depth());
             vec3_add(V(sp), V(sp), V(m + 0x10));
-            swc1(sp + 8, lwc1(kHero + 0x2f0));
+            swc1(sp + 8, hero_view().water_z);
             ril_2d1fd8_l5(sp);
         }
         if (lwc1(pv + 0x78) < 0.0f && lwc1(m + 0x18) < fpu_sub(lwc1(pv + 0x74), 8.0f)) hero_lost();

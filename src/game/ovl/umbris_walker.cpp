@@ -10,6 +10,7 @@
 // floor moby +0x118 (its height +0x12c, the floor under it +0x130, the height it keeps +0x138), its place +0x114, its
 // timer +0x134, its heading +0x13c, its turn step +0x140, its chase path +0x144 (+0x148), its shove +0x14c, its turn
 // rates +0x120 / +0x124, its joint node +0x150.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -337,7 +338,7 @@ namespace {
 const float SLOW = u2f(0xbd4cccd0u);  // (-0.05: the velocity's damping per unit of 0x15ed60)
 float dt() { return lwc1(0x0015ed6c); }
 float dt2() { return lwc1(0x0015ed70); }
-uint32_t hero_moby() { return lwu(0x001413d0); }
+uint32_t hero_moby() { return hero_view().moby; }
 void anim(uint32_t m, uint32_t set, int32_t frame, int32_t frames) {
     if (lbu(m + 0x53) != set) moby_anim_set(m, set, frame, frames);
 }
@@ -393,13 +394,13 @@ void umb_class1059_update_l7(uint32_t m) {
             in_chase = point_in_polygon(tgt, ch + 0x10, lvd::path_n(ch)) != 0;
         } else {
             const uint32_t ch = lwu(pv + 0x148);
-            in_chase = point_in_polygon(0x0013f3d0, ch + 0x10, lvd::path_n(ch)) != 0;
-            if (vec2_distance(V(pos), V(0x0013f3d0)) < 30.0f) {  // the hero as its target
+            in_chase = point_in_polygon(hero_view().pos.ee_addr(), ch + 0x10, lvd::path_n(ch)) != 0;
+            if (vec2_distance(V(pos), hero_view().pos.ref()) < 30.0f) {  // the hero as its target
                 sw(F + 0x60, hero_moby());
-                V(F + 0x20) = V(0x0013f3d0);
-                V(F + 0x30) = V(0x0013f3e0);
-                V(F + 0x40) = V(0x0013f410);
-                V(F + 0x50) = V(0x0013f420);
+                V(F + 0x20) = hero_view().pos.ref();
+                V(F + 0x30) = hero_view().rot.ref();
+                V(F + 0x40) = hero_view().camera_focus.ref();
+                V(F + 0x50) = hero_view().centre.ref();
                 sw(F + 0x64, 0);
             } else {
                 sw(F + 0x60, 0);
@@ -452,7 +453,7 @@ void umb_class1059_update_l7(uint32_t m) {
             }
         }
         // the hero held at its place once the grab is done
-        if (1.0f <= lwc1(pv + 0x14c)) V(0x0013f3d0) = V(pos);
+        if (1.0f <= lwc1(pv + 0x14c)) hero_view().pos.ref() = V(pos);
         const uint32_t target = lwu(F + 0x60);
         const bool to_hero = target != 0 && target == hero_moby();
         bool tail = false;  // (the footing's new state and animation, when it changed)
@@ -529,7 +530,7 @@ void umb_class1059_update_l7(uint32_t m) {
                 turn(m, pv, yaw, four_pi, 0.0f, four_pi);
                 const float pitch = atan2_f(vec2_distance(V(pos), V(tgt)), fpu_sub(lwc1(tgt + 0x8), lwc1(m + 0x18)));
                 swc1(m + 0x44, pitch_seek(m, pv, -pitch, four_pi, 0.0f, four_pi));
-                const bool close = vec2_distance(V(pos), V(0x0013f3d0)) < 3.0f;
+                const bool close = vec2_distance(V(pos), hero_view().pos.ref()) < 3.0f;
                 if (close) damp(pv, u2f(0xbdccccd0u));
                 if (umb_30f1e0_l7(m, pv, yaw, u2f(0x3e567750u), fpu_mul(dt2(), 20.0f), u2f(0x3f060a92u), fpu_mul(dt2(), 3.0f),
                                   fpu_mul(dt(), 20.0f), fpu_mul(dt(), 5.0f)) != 0 && close) {
@@ -541,7 +542,7 @@ void umb_class1059_update_l7(uint32_t m) {
                 }
                 swc1(pv + 0x138, fpu_sub(lwc1(tgt + 0x8), 0.25f));
                 umb_30f0f8_l7(m, pv, fpu_mul(dt2(), 38.0f), fpu_mul(dt2(), 0.0f), fpu_mul(dt(), 38.0f));
-                if (!(in_chase && lh(0x0013f65c) != 0)) {
+                if (!(in_chase && hero_view().half_30c.as<int16_t>() != 0)) {
                     anim(m, 1, 0, 0xa);
                     sb(m + 0x20, 2);
                 }
@@ -566,15 +567,15 @@ void umb_class1059_update_l7(uint32_t m) {
                 debug_stub_1f6c28();
                 vec3_sub(V(pv + 0xd0), V(pos), V(F + 0xb0));
                 if (1.0f <= lwc1(pv + 0x14c)) {  // held: the hero's state 0x3d
-                    sw(0x001415f8, 0);
+                    hero_view().health = 0;
                     hero_set_state(0x3d, 1);
                     sw(hero_moby() + 0x98, 0xffffffffu);
-                    sb(0x001413f5, 1);
+                    hero_view().byte_20a5 = 1;
                     sb(m + 0x20, 6);
                 } else {
                     swc1(pv + 0x13c, yaw);
                 }
-                if (!in_chase && lh(0x0013f65c) == 0) {
+                if (!in_chase && hero_view().half_30c.as<int16_t>() == 0) {
                     sw(pv + 0x14c, 0);
                     anim(m, 1, 0, 0xa);
                     sb(m + 0x20, 2);

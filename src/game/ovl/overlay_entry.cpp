@@ -4,6 +4,7 @@
 // waits on (the RCNT1 counter, vsync, DMA kicks) is the host's: see host_rcnt1().
 // The zone grid *(0x15f600) (zone_grid_cell, zones_from_camera) is read from its host copy with RAC1_LD_GRIDS=native
 // (src/game/level/level_grids.h); the masks' EE addresses and the visible masks 0x173d00 .. are as before.
+#include <game/hero/hero.h>
 #include <host/mod_code.h>
 #include <game/enhance/session_runtime.h>
 #include <game/level/level_cache_load.h>
@@ -642,7 +643,7 @@ void dma_wait(uint32_t mask) {
 
 // orig: 0x001f8e30
 void render_frame_gate() {
-    if (lw(OV(0x0015f5d8)) != 0 || lbu(0x00141401) != 0) return;
+    if (lw(OV(0x0015f5d8)) != 0 || hero_view().respawn != 0) return;
     sw(OV(0x0015f3f4), 0x100ff);
     if (lw(OV(0x0015f5c4)) == 3) sw(OV(0x0015f3f4), 0x7f);
     render_frame();
@@ -807,7 +808,7 @@ static bool overlay_frame_end(int32_t mode) {
     dma_wait(1);
     swc1(OV(0x0015f5d0), fpu_div(int_to_float(static_cast<int32_t>(host_rcnt1())), lw(0x0015ed80) != 0 ? 11520.0f : 9600.0f));
     if (lw(OV(0x0015f5c4)) == 0 && lw(OV(0x0016c070)) != 0) debug_hook_1f6d90();
-    if (lbu(0x00141401) == 0) {
+    if (hero_view().respawn == 0) {
         const int32_t m = lw(OV(0x0015f5c4));
         if (m == 0 || m == 2) {
             const int32_t budget = lw(0x0015ed80) != 0 ? 0x2d00 : 0x2580;
@@ -832,7 +833,7 @@ static bool overlay_frame_end(int32_t mode) {
         }
     }
     // 0x1f8540: the GS display registers (the host's window)
-    if (lw(OV(0x0015f5c4)) == 0 && lbu(0x00141401) != 0) {  // the hero died: the level restarts
+    if (lw(OV(0x0015f5c4)) == 0 && hero_view().respawn != 0) {  // the hero died: the level restarts
         sub_002a07f8();
         snd_release();
         snd_flush();

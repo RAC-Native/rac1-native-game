@@ -8,6 +8,7 @@
 // (the lead's), +0xb the switches of the group (the lead's), +0xc the time the group has (frames), +0x10 the lead, +0x14 the
 // switch's radius, +0x18 the done state's time, +0x1c already done. The moby: its group +0x21, its flag index +0xb2 (s16).
 // States: 0 start, 1 waiting, 2 the group running (the lead's), 3 back to waiting, 4 done.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_floor_switch.h>
 
 #include <game/math/vecmath.h>
@@ -53,7 +54,7 @@ void floor_switch_update(uint32_t m) {
     // the hero on the switch: within its radius, and less than 0.2 along its local y
     bool stood_on = false;
     if (state == 1 || state == 2) {
-        vec3_sub(V(rel), V(m + 0x10), V(0x0013f3d0));
+        vec3_sub(V(rel), V(m + 0x10), hero_view().pos.ref());
         if (vec3_length(V(rel)) < lwc1(pv + 0x14)) {
             mat3_transpose(M(rot), M(m + 0xc0));
             mat4_transform(V(rel), V(rel), M(rot));

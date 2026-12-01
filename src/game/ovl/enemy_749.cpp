@@ -1,4 +1,5 @@
 // The class-749 enemy of Veldin (update 0x2d4610) and the helpers its chain needs.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <cmath>
 #include <game/collision/collision.h>
@@ -516,8 +517,8 @@ void e749_hit_update(uint32_t m) {
     const uint32_t path = lvd::path(lw(pv + (far ? 0x1e4 : 0x1e0)));
     target_select(m, pv + 0x180, 0, 0, path + 0x10, lvd::path_n(path), far ? 64.0f : 24.0f);
     if (lw(pv + 0x1c0) == 0) {
-        sw(pv + 0x1c0, lwu(0x0013f350 + 0x2080));
-        lq_sq(pv + 0x180, 0x0013f350 + 0x80);
+        sw(pv + 0x1c0, hero_view().moby);
+        lq_sq(pv + 0x180, hero_view().pos.ee_addr());
     }
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x276)));
     if (lw(pv + 0x38) != 0) sh(pv + 0x276, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 240.0f)))));
@@ -697,7 +698,6 @@ int32_t carry_update(uint32_t m, uint32_t p) {
     if (s == 0xfe) return 0;
     if (s == 0xfd) return 0;
     const uint32_t r = class_hook_10(m);
-    const uint32_t P = 0x0013f350;
     if (r != 0) {
         V(r + 0x30) = V(m + 0x10);
         const int32_t st = static_cast<int16_t>(lhu(r + 0x68) - 1u);
@@ -756,22 +756,22 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                 if (most < pull) swc1(r + 0x98, most);
                 if (d < lwc1(r + 0x98) * 70.0f) moby_anim_set(lwu(r + 0x60), 4, 0, frame_scale_i(2));
                 if (d < 3.0f) {
-                    sb(0x001403fc, 2);
+                    hero_view().slots[0].byte_3c = 2;
                     sw(m + 0x94, 0);
                 }
                 if (d < lwc1(r + 0x98)) {  // handed over
-                    sw(P + 0x207c, lwu(P + 0x207c) - 1u);
-                    sw(P + 0x2078, lwu(P + 0x2078) + 1u);
+                    hero_view().word_207c = hero_view().word_207c - 1u;
+                    hero_view().word_2078 = hero_view().word_2078.as<uint32_t>() + 1u;
                     const uint32_t at_ee = ee_stack_alloc(0x10);  // (the vector `at` is in the original's frame, a1 = sp)
                     V(at_ee) = at;
                     class_hook_4(m, at_ee);
                     ee_stack_free(0x10);
-                    const uint32_t o = lwu(P + 0x2050 + static_cast<uint32_t>(lh(r + 0x6a)) * 4);
+                    const uint32_t o = hero_view().suck_slots[static_cast<uint32_t>(lh(r + 0x6a))];
                     sh(o + 0x34, lhu(o + 0x34) & 0xefffu);
                     break;
                 }
                 Mat4 cam;
-                mat3_transpose(cam, M(0x0013f990));
+                mat3_transpose(cam, hero_view().mat_640.ref());
                 Vec4 rel;
                 vec3_sub(rel, V(m + 0x10), at);
                 mat4_transform(rel, rel, cam);
@@ -790,7 +790,7 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                     off.x = abs_f(rel.y) < 2.0f ? abs_f(rel.y) : 2.0f;
                 }
                 off.z = 0.0f;
-                mat3_transform(off, off, M(0x0013f990));
+                mat3_transform(off, off, hero_view().mat_640.ref());
                 off.z = 0.0f;
                 vec3_add(at, at, off);
                 debug_stub_1f6c28();  // (given the chain point before and after the offset)
@@ -940,7 +940,7 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                     vec3_reflect(vel, vel, n);
                 }
                 const bool expired = timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(r + 0x94))) != 0;
-                if (expired || 60.0f < vec2_distance(V(m + 0x10), V(P + 0x80)) || vec3_length(vel) < lwc1(0x0015ed60) * u2f(0x3c23d70au)) {
+                if (expired || 60.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) || vec3_length(vel) < lwc1(0x0015ed60) * u2f(0x3c23d70au)) {
                     explode_and_reset(m, r, 1);
                     return 0;
                 }

@@ -2,6 +2,7 @@
 // 0x30a500, 0x30a850): a paddle-wheeled raft that carries the hero along a path (pvar +0xa0) while he stands on it,
 // rising out of the water at its end once its zone's enemies are gone, bobbing on the waves, its four wheels turning
 // and spraying. The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/level/level_data.h>
@@ -156,7 +157,7 @@ void pok_class1075_update_l11(uint32_t m) {
     case 2: {  // (0x00309d78)
         const uint32_t path = lwu(pv + 0xc4);
         const Vec4 target = lvd::path_row(point(path, lwu(pv + 0xd4)));
-        if (lwu(0x0013f64c) == m) {
+        if (hero_view().word_2fc.as<uint32_t>() == m) {
             sound_keep(m, pv + 0xcc, 1);
             sound_stop(m, pv + 0xc8);
             approach_f(pv + 0xd0, fpu_mul(lwc1(L11_ADDR(0x00161dd4u)), dt()), fpu_mul(dt2(), 6.0f));
@@ -210,7 +211,7 @@ void pok_class1075_update_l11(uint32_t m) {
     case 5: {  // (0x0030a2bc)
         const float z = lvd::path_f32(point(lwu(pv + 0xc4), lwu(pv + 0xd4)) + 8);
         if (lw(pv + 0xb0) == 0) break;
-        if (lwc1(0x0013f3d8) < lwc1(m + 0x18)) seek_1d(m + 0x18, pv + 0xd0, fpu_add(z, 1.0f), dt2(), dt2(), dt());
+        if (hero_view().pos.z < lwc1(m + 0x18)) seek_1d(m + 0x18, pv + 0xd0, fpu_add(z, 1.0f), dt2(), dt2(), dt());
         else seek_1d(m + 0x18, pv + 0xd0, fpu_add(z, 8.0f), dt2(), dt2(), dt());
         break;
     }

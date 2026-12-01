@@ -2,6 +2,7 @@
 // units veldin_particles and veldin_particles4): types 0x07, 0x27, 0x2a (with spawner 0x270758),
 // 0x30, 0x32, 0x33, 0x36, 0x3a, 0x3d, 0x41, 0x43, 0x47, 0x49, 0x4b, 0x4c, 0x4f, and the alpha-step
 // helper 0x259430. Declarations in particle_types_tr.h and particle_types4_tr.h.
+#include <game/hero/hero.h>
 #include <game/ovl/particle_types_tr.h>
 #include <game/ovl/particle_types4_tr.h>
 
@@ -414,12 +415,12 @@ void particle_3a_update(uint32_t p) {
         if (timer_tick_i16(h16(p + 0xa)) != 0) {
             free_particle(p);
         }
-        if (vec2_distance(V(pos), V(g::PLAYER + 0x80)) < u2f(0x3e99999au) &&
-            lwc1(g::PLAYER + 0x88) < fpu_add(lwc1(p + 0x18), u2f(0x3f99999au))) {
-            vec3_sub(V(sp), V(g::PLAYER + 0x80), V(pos));
+        if (vec2_distance(V(pos), hero_view().pos.ref()) < u2f(0x3e99999au) &&
+            hero_view().pos.z < fpu_add(lwc1(p + 0x18), u2f(0x3f99999au))) {
+            vec3_sub(V(sp), hero_view().pos.ref(), V(pos));
             vec3_set_length(V(sp), V(sp), 1.0f);
             swc1(sp + 8, 1.0f);
-            sub_00259bc8(lwu(g::PLAYER + 0x2080), lwu(q + 0x18), 1, pos, sp, lwc1(q + 0x1c));
+            sub_00259bc8(hero_view().moby, lwu(q + 0x18), 1, pos, sp, lwc1(q + 0x1c));
         }
         break;
     }
@@ -655,7 +656,7 @@ void particle_47_update(uint32_t p) {
         sb(p + 8, (lbu(p + 8) + 1u) & 0xffu);
     }
 
-    const float dist = vec3_distance(V(pos), V(g::PLAYER + 0xd0));
+    const float dist = vec3_distance(V(pos), hero_view().centre.ref());
     if (dist < 5.0f) {
         const uint32_t target = lwu(q + 0x18);
         if (0.0f < lwc1(target + 8)) {

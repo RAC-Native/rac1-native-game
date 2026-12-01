@@ -13,6 +13,7 @@
 // 1.02 Gameplay, fix 10 (the PAL 2.00 disc's own build of this function: L16:0x2e7dc0 / 0x2e7f70): talk_update not run
 // while the hero is in the state 0x1d, and the hero's input locked (+0x20ac) as the race's scene ends; always taken on
 // the PAL 2.00 disc (region_core_moved), as gemlik_ship.cpp's class 69 does.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
@@ -41,10 +42,6 @@ namespace {
 using kalebo::Frame;
 using kalebo::tick32;
 
-constexpr uint32_t kHeroPos = 0x0013f3d0;     // the hero's position (PLAYER + 0x80)
-constexpr uint32_t kHeroTarget = 0x0013f420;  // the point the hero looks at (PLAYER + 0xd0)
-constexpr uint32_t kHeroVel = 0x0013f450;     // his velocity (PLAYER + 0x100)
-constexpr uint32_t kScore = 0x0013fbf8;       // the race's score (PLAYER + 0x8a8)
 constexpr uint32_t kHelpTime = 0x00141da2;    // the race help message's last time (in 600-frame units), a halfword
 constexpr int32_t kSkillScore = 4500;         // the skill point's score
 
@@ -52,8 +49,8 @@ constexpr int32_t kSkillScore = 4500;         // the skill point's score
 // (L16 0x1d9860 / 0x1d9870 to the camera block 0x141050 / 0x141060)
 void hero_to_start_line() {
     hero_place(L16_ADDR(0x001d9840), L16_ADDR(0x001d9850), 0, 1);
-    lq_sq(0x00141050, L16_ADDR(0x001d9860));
-    lq_sq(0x00141060, L16_ADDR(0x001d9870));
+    lq_sq(hero_view().cutscene_pos.ee_addr(), L16_ADDR(0x001d9860));
+    lq_sq(hero_view().cutscene_rot.ee_addr(), L16_ADDR(0x001d9870));
 }
 
 // the hero put back beside the organiser (L16 0x1d9860 / 0x1d9870: position, rotation)
@@ -63,7 +60,7 @@ void hero_to_organiser() { hero_place(L16_ADDR(0x001d9860), L16_ADDR(0x001d9870)
 // more away: while he stays, the time is kept up to date at kHelpTime (the game's frame count 0x15eea4 in 600-frame units)
 void race_help(uint32_t m) {
     if (inventory_view().owned[0x1e] != 0) return;
-    if (!(vec2_distance(V(kHeroPos), V(m + 0x10)) < 3.5f)) return;
+    if (!(vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 3.5f)) return;
     const int32_t now = frame_scale_i(lw(0x0015eea4));
     const int32_t since = now - static_cast<int32_t>(lhu(kHelpTime)) * 0x258;
     const int32_t limit = static_cast<int32_t>(f2u(eer::cvt_w(fpu_mul(static_cast<float>(frame_scale_i(0x12)), 60.0f))));
@@ -84,17 +81,17 @@ void look_at_hero(uint32_t m, uint32_t pv) {
     float k = u2f(0x3ca3d70au), damp = u2f(0x3e99999au);  // (0.02, 0.3)
     if (lbu(m + 0x53) == 0) {
         bool timer_running = false;  // (+0xc8 set or ticked this frame: its zero test skipped)
-        if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 8.0f) {
-            const float a = atan2_f(fpu_sub(lwc1(kHeroTarget), lwc1(m + 0x10)), fpu_sub(lwc1(kHeroTarget + 4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float a = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), a) < u2f(0x3fc90fdbu)) {
-                if (0.01f < vec3_length(V(kHeroVel))) sw(pv + 0xc8, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (0.01f < vec3_length(hero_view().vel.ref())) sw(pv + 0xc8, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else tick32(pv + 0xc8);
                 timer_running = true;
             }
         }
         if (!timer_running && lw(pv + 0xc8) != 0) {
             sw(pv + 0xc8, 0);
-            lq_sq(pv + 0xd0, kHeroTarget);
+            lq_sq(pv + 0xd0, hero_view().centre.ee_addr());
         }
         if (tick32(pv + 0xcc) != 0) {  // (idle or expired: a new point)
             const float deg = u2f(0x3c8efa35u);
@@ -105,7 +102,7 @@ void look_at_hero(uint32_t m, uint32_t pv) {
             vec3_add(V(pv + 0xd0), V(pv + 0xd0), V(m + 0x10));
         }
         if (lw(pv + 0xc8) != 0) {
-            lq_sq(look, kHeroTarget);
+            lq_sq(look, hero_view().centre.ee_addr());
             k = u2f(0x3d23d70au);  // (0.04)
             damp = u2f(0x3e99999au);
         } else {
@@ -183,8 +180,8 @@ void kal_class1455_update_l16(uint32_t m) {
         break;
     }
     case 1: {  // (0x002e6928) waiting to be talked to
-        swc1(L16_ADDR(0x0015f638), lw(g::HERO_SUBSTATE) == 0xf ? 100.0f : 115.0f);  // (the death height)
-        if (!(fix10 && lw(g::HERO_STATE) == 0x1d) && talk_update(m, talk) != 0) {
+        swc1(L16_ADDR(0x0015f638), hero_view().substate == 0xf ? 100.0f : 115.0f);  // (the death height)
+        if (!(fix10 && hero_view().state == 0x1d) && talk_update(m, talk) != 0) {
             swc1(m + 0x48, lwc1(pv + 0xc4));
             hero_walk_to_l1(3.5f, m);  // (the hero walked to 3.5 in front of him: the level's copy L16:0x25e948 of the shared walk-to)
             sb(m + 0x20, 2);
@@ -196,11 +193,11 @@ void kal_class1455_update_l16(uint32_t m) {
             sw(talk + 0x38, lwu(L16_ADDR(0x0015f5cc)));
             sb(m + 0xbc, 0);
             hero_to_start_line();
-            if (fix10) sb(g::PLAYER + 0x20ac, 1);  // (1.02 Gameplay, fix 10: the hero's input locked)
+            if (fix10) hero_view().byte_20ac = 1;  // (1.02 Gameplay, fix 10: the hero's input locked)
             sb(m + 0x20, 3);
             kal_race_course_on_l16(m);
         }
-        if (lw(g::HERO_SUBSTATE) == 0x16) {  // (racing)
+        if (hero_view().substate == 0x16) {  // (racing)
             sb(m + 0x20, 3);
             kal_race_course_on_l16(m);
         }
@@ -223,15 +220,15 @@ void kal_class1455_update_l16(uint32_t m) {
         break;
     }
     default: {  // 3 (0x002e6b9c) the race on
-        if (lw(kScore) >= kSkillScore) {
+        if (hero_view().race_score >= kSkillScore) {
             if (lbu(0x0013d422) == 0) {
                 sb(0x0013d422, 1);
                 sound_play_indexed(1, 0, 0);
                 sub_00263d40(TXT(0x53d6), -1);  // ("You just earned a Skill Point!")
             }
-            if (lw(0x0015ee6c) < kSkillScore) sw(0x0015ee6c, lwu(kScore));
+            if (lw(0x0015ee6c) < kSkillScore) sw(0x0015ee6c, hero_view().race_score.as<uint32_t>());
         }
-        if (lw(g::HERO_SUBSTATE) == 0) {  // (the race over)
+        if (hero_view().substate == 0) {  // (the race over)
             sb(m + 0x20, 1);
             kal_race_course_off_l16(m);
         }

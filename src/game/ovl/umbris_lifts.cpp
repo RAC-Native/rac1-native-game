@@ -7,6 +7,7 @@
 // attach frame +0x60, where it is along the path +0xa4 (0 .. 1) at the speed +0xa8 toward +0xac, the ride's time +0xb0
 // (seconds), its rise this frame +0xbc, the hero gone off it +0xb8, a pause +0xba, its sound +0xc4, whether it carries the
 // hero alone (+0xc8 0: the hero is told to hold still while it rides).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 
 // the sound in the moby's slot +0xc4 stopped when it is still the moby's and playing; the slot -1
 void sound_off(uint32_t m, uint32_t pv) {
@@ -93,8 +93,8 @@ void lift_update(uint32_t m, uint32_t pv, uint32_t path, uint32_t at_end) {
         }
         case 2: {  // riding
             bool stop = lh(pv + 0xba) != 0;
-            if (!stop && lwc1(pv + 0xbc) < 0.0f && vec2_distance(V(pos), V(HERO_POS)) < 2.0f &&
-                abs_f(fpu_sub(lwc1(HERO_POS + 8), lwc1(m + 0x18))) < 4.0f && 1.0f < fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8))) {
+            if (!stop && lwc1(pv + 0xbc) < 0.0f && vec2_distance(V(pos), hero_view().pos.ref()) < 2.0f &&
+                abs_f(fpu_sub(hero_view().pos.z, lwc1(m + 0x18))) < 4.0f && 1.0f < fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) {
                 // the hero under it going down: a pause
                 if (lh(pv + 0xba) == 0) sh(pv + 0xba, static_cast<uint32_t>(frame_scale_i(30)));
                 stop = true;
@@ -153,7 +153,7 @@ void lift_update(uint32_t m, uint32_t pv, uint32_t path, uint32_t at_end) {
         ee_stack_free(0x10);
     }
     if (moby_hero_on_l1(m) != 0) return;
-    if (!(2.0f < vec2_distance(V(pos), V(HERO_POS)))) return;
+    if (!(2.0f < vec2_distance(V(pos), hero_view().pos.ref()))) return;
     if (lh(pv + 0xba) == 0) sh(pv + 0xb8, 1);
 }
 

@@ -2,6 +2,7 @@
 // falls into it. Addresses are level 8's (`orig: L8:`); its own data and code are L8_ADDR, the base ELF's are bare (the
 // hero 0x13f350: his position +0x80, his z +0x88, his z speed +0x108, his sound slot +0x22b2; his moby 0x1413d0; the level
 // number 0x15ed84; the frame time 0x15ed6c).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_mobys.h>
 #include <game/ovl/batalia_own.h>
@@ -34,19 +35,19 @@ void bat_class327_update_l8(uint32_t m) {
         ee_stack_free(0xb0);
         return;
     }
-    const float hero_z = lwc1(0x0013f3d8), sea = lwc1(L8_ADDR(0x001d7068));
-    if (!(hero_z < sea) || !(sea <= fpu_sub(hero_z, lwc1(0x0013f458)))) {
+    const float hero_z = hero_view().pos.z, sea = lwc1(L8_ADDR(0x001d7068));
+    if (!(hero_z < sea) || !(sea <= fpu_sub(hero_z, hero_view().vel.z))) {
         ee_stack_free(0xb0);
         return;
     }
 
     // Ratchet went in: his sound stopped while the slot is still his
-    if (sub_0028d8c0(lwu(0x001413d0), static_cast<int16_t>(lhu(0x00141602))) != 0) {
-        sub_0028d918(static_cast<int16_t>(lhu(0x00141602)));
-        sh(0x00141602, 0xffffu);
+    if (sub_0028d8c0(hero_view().moby, static_cast<int16_t>(hero_view().half_22b2.as<uint16_t>())) != 0) {
+        sub_0028d918(static_cast<int16_t>(hero_view().half_22b2.as<uint16_t>()));
+        hero_view().half_22b2 = 0xffffu;
     }
     // the splash's place: his, on the surface
-    lq_sq(sp, 0x0013f3d0);
+    lq_sq(sp, hero_view().pos.ee_addr());
     swc1(sp + 0x8, lwc1(L8_ADDR(0x001d7068)));
     const uint32_t ring = spawn_moby_307(sp, 3.0f);
     if (ring != 0) sb(ring + 0x23, 0x70);

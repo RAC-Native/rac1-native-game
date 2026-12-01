@@ -13,6 +13,7 @@
 // start ahead, +0x14 a target's height (with no pvars), +0x18 the rest, +0x1c the shots it fires, +0x20 the height above
 // the floor it walks at, +0x24 the out time, +0x28 / +0x2c the dust's count, +0x30 the burrow's size, +0x34 / +0x38 the
 // dust's size, +0x3c its alpha, +0x40 its spread, +0x44 .. +0x4c the turn toward a target.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/shared_class437.h>
 
@@ -34,7 +35,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its place, +0x1130 the moby it holds, +0x1158 its mode, +0x2080 its moby)
 
 // the class's tunings (the level's own data)
 uint32_t tunings() {
@@ -86,10 +86,10 @@ uint32_t class437_sink(uint32_t m, uint32_t pv) {
 void class437_goal_by_hero(uint32_t m, uint32_t pv) {
     const uint32_t sp = ee_stack_alloc(0x80);
     const uint32_t ahead = sp, side = sp + 0x10;
-    vec3_set_length(V(ahead), V(lwu(HERO + 0x2080) + 0xd0), u2f(0x3f8ccccdu));  // (1.1)
-    vec3_set_length(V(side), V(lwu(HERO + 0x2080) + 0xe0), 1.0f);
+    vec3_set_length(V(ahead), V(hero_view().moby + 0xd0), u2f(0x3f8ccccdu));  // (1.1)
+    vec3_set_length(V(side), V(hero_view().moby + 0xe0), 1.0f);
     vec3_add(V(pv), V(ahead), V(side));
-    vec3_add(V(pv), V(pv), V(HERO + 0x80));
+    vec3_add(V(pv), V(pv), hero_view().pos.ref());
     if (lwu(pv + 0x68) != 0) {
         swc1(pv + 8, fpu_add(lwc1(pv + 8), 1.0f));
     } else if (walker_probe(lwc1(sandmouse_walker_rec() + 8), 2.0f, pv, m, 0) != 0) {
@@ -187,7 +187,7 @@ uint32_t class437_find_target(uint32_t m, uint32_t from, uint32_t angles, float 
         // seen: nothing between, or what is between is of its kind (not the hero)
         if (segment_collide_v(V(from), V(aim), 0, m, nullptr) != 0) {
             const uint32_t hit = coll_hit_moby();
-            if (hit == 0 || hit == lwu(HERO + 0x2080)) continue;
+            if (hit == 0 || hit == hero_view().moby) continue;
             const uint32_t hcls = lwu(hit + 0x24);
             if (hcls == 0 || lh(hcls + 0x46) != kind) continue;
         }
@@ -216,7 +216,7 @@ void class437_shoot(uint32_t m, uint32_t pv) {
     } else {
         sw(pv + 0x68, target);
         // it shoots at a target above the hero's feet, in front of it, but in the mode 2
-        if (fpu_add(lwc1(HERO + 0x88), u2f(0x3f8ccccdu)) < lwc1(m + 0x18) &&  // (1.1)
+        if (fpu_add(hero_view().pos.z, u2f(0x3f8ccccdu)) < lwc1(m + 0x18) &&  // (1.1)
             angle_dist(lwc1(m + 0x48), heading_to(m, target + 0x10)) < u2f(0x3f060a92u) &&  // (30 degrees)
             lw(OV(0x0015f5c4)) != 2) {
             lq_sq(at, target + 0x10);
@@ -246,7 +246,7 @@ void class437_move(uint32_t m, uint32_t pv) {
     vec3_sub(V(step), V(pv), V(pos));
     // the distance from its home (while going home, state 6) or from the hero (the original also measures the one to its
     // goal and drops it)
-    const float away = vec2_distance(V(pos), V(lbu(m + 0x20) == 6 ? pv + 0x30 : HERO + 0x80));
+    const float away = vec2_distance(V(pos), V(lbu(m + 0x20) == 6 ? pv + 0x30 : hero_view().pos.ee_addr()));
     const float far = u2f(0x3fa66666u);  // (1.3)
     const uint32_t mode = lbu(m + 0xbc);  // (0: turning toward the goal, 2 / 3: walking)
     if (mode == 0) {
@@ -324,7 +324,7 @@ void class437_move(uint32_t m, uint32_t pv) {
     const float close = u2f(0x3f8ccccdu);
     if (lbu(m + 0x20) != 6 && away < close) {
         const float push = fpu_sub(close, away);
-        const float a = atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14)));
+        const float a = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
         const float k = u2f(0x3dcccccdu);  // (0.1)
         swc1(vel, fpu_sub(lwc1(vel), fpu_mul(fpu_mul(push, cos_vu(a)), fpu_mul(lwc1(0x0015ed64), k))));
         swc1(vel + 4, fpu_sub(lwc1(vel + 4), fpu_mul(fpu_mul(push, sin_vu(a)), fpu_mul(lwc1(0x0015ed64), k))));
@@ -346,7 +346,7 @@ void class437_update(uint32_t m) {
     // the house turned toward the hero (while it waits) or toward it
     if (has_house()) {
         const uint32_t h = house();
-        const uint32_t to = lbu(m + 0x20) < 5 ? HERO + 0x80 : m + 0x10;
+        const uint32_t to = lbu(m + 0x20) < 5 ? hero_view().pos.ee_addr() : m + 0x10;
         swc1(lwu(h + 0x78), atan2_f(fpu_sub(lwc1(to), lwc1(h + 0x10)), fpu_sub(lwc1(to + 4), lwc1(h + 0x14))));
         if (has_house()) sw(house() + 0x94, 0);
     }
@@ -403,22 +403,22 @@ void class437_update(uint32_t m) {
         }
         case 1: {  // (L2:0x002ccf74) hidden: the hero in its zone, on foot (mode 5), seen: it takes the hero
             if (inventory_view().owned[0x5] == 0) return Exit::Out;
-            if (lw(HERO + 0x1158) != 5) return Exit::Out;
+            if (hero_view().slots[2].item != 5) return Exit::Out;
             sw(pv + 0x64, 0);
             sw(pv + 0x60, static_cast<uint32_t>(frame_scale_i(lw(t + 0x18))));
             if (lbu(m + 0x31) != 0 && (lbu(m + 0x70) & 2) != 0) idle_anim(m, 0xa);
-            if (has_house()) sb(house() + 0xbc, point_in_box(HERO + 0x80, lw(pv + 0x40)) != 0 ? 3 : 1);
-            if (lwu(HERO + 0x1130) == 0 || lw(HERO + 0x1158) != 5) return Exit::Out;
-            turn_toward(m, heading_to(m, HERO + 0x80));
+            if (has_house()) sb(house() + 0xbc, point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) != 0 ? 3 : 1);
+            if (hero_view().slots[2].moby == 0 || hero_view().slots[2].item != 5) return Exit::Out;
+            turn_toward(m, heading_to(m, hero_view().pos.ee_addr()));
             const uint32_t from = sp, to = sp + 0x10;
             lq_sq(from, house() + 0x10);
             swc1(from + 8, fpu_add(lwc1(from + 8), 0.5f));
-            lq_sq(to, HERO + 0x80);
+            lq_sq(to, hero_view().pos.ee_addr());
             swc1(to + 8, fpu_add(lwc1(to + 8), u2f(0x3e4ccccdu)));  // (0.2)
-            if (point_in_box(HERO + 0x80, lw(pv + 0x40)) == 0) return Exit::Out;
-            if (segment_collide_v(V(from), V(to), 0, m, nullptr) != 0 && coll_hit_moby() != lwu(HERO + 0x2080)) return Exit::Out;
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) == 0) return Exit::Out;
+            if (segment_collide_v(V(from), V(to), 0, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) return Exit::Out;
             point_ahead_of_hero(m, pv);
-            const uint32_t held = lwu(HERO + 0x1130);
+            const uint32_t held = hero_view().slots[2].moby;
             if (held != 0 && lh(held + 0xa6) == 0x1b1) {
                 const uint32_t st = lbu(held + 0x20);
                 if (st != 0xfe && st != 0xfd) sb(held + 0x20, 1);
@@ -451,7 +451,7 @@ void class437_update(uint32_t m) {
             point_ahead_of_hero(m, pv);
             turn_toward(m, heading_to(m, pv));
             const uint32_t blocked = sandmouse_walker_step(m, rec, pv, pv + 0x10);
-            if ((blocked & 6) != 0 || vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 1.0f) {
+            if ((blocked & 6) != 0 || vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.0f) {
                 zero_quad(pv + 0x10);
                 sb(m + 0x20, 4);
                 sh(pv + 0x4c, static_cast<uint32_t>(frame_scale_i(0x78)));
@@ -467,19 +467,19 @@ void class437_update(uint32_t m) {
             sh(m + 0x34, lhu(m + 0x34) & 0xffbe);
             if (has_house()) sh(house() + 0x34, lhu(house() + 0x34) & 0xffbe);
             sb(m + 0x20, 5);
-            const uint32_t held = lwu(HERO + 0x1130);
+            const uint32_t held = hero_view().slots[2].moby;
             if (held == 0 || lh(held + 0xa6) != 0x1b1) return Exit::Out;
             const uint32_t st = lbu(held + 0x20);
             if (st == 0xfe || st == 0xfd) return Exit::Out;
             sb(pv + 0x48, 0xff);
-            sb(lwu(HERO + 0x1130) + 0x20, 2);
+            sb(hero_view().slots[2].moby + 0x20, 2);
             return Exit::Out;
         }
         case 5: {  // (L2:0x002cd464) out: shooting while it may; back home when its time or its shots run out or the hero leaves
             bool stay = false;
-            if (lwu(HERO + 0x1130) != 0 && lw(HERO + 0x1158) == 5) {
-                const int32_t hs = lw(HERO + 0x208c);
-                if (hs != 0x16 && hs != 0x14 && lbu(HERO + 0x20a4) == 0 &&
+            if (hero_view().slots[2].moby != 0 && hero_view().slots[2].item == 5) {
+                const int32_t hs = hero_view().substate;
+                if (hs != 0x16 && hs != 0x14 && hero_view().form == 0 &&
                     timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x60))) == 0)
                     stay = lw(pv + 0x64) < lw(t + 0x1c);
             }

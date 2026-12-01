@@ -1,4 +1,5 @@
 // orig: (host) The MRP moby renderer (see mrp_moby_renderer.h).
+#include <game/hero/hero.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/enhance/session.h>
 #include <io/asset_paths.h>
@@ -2017,7 +2018,7 @@ void moby_emissive_refresh() {
 void append_guest(Frame& F, const MrpFrame& f, const ViewInverse& vinv, const glm::dmat4& vp, bool turned, const glm::mat3& turn) {
     Level& L = g_level;
     if (L.guest == nullptr || F.menu || F.title) return;
-    const uint32_t hero = lwu(0x0013f350u + 0x2080u);
+    const uint32_t hero = hero_view().moby;
     const MrpMoby* h = nullptr;
     for (const MrpMoby& m : f.mobys)
         if (m.moby == hero && !m.rt && !m.other_view && m.part_count > 0 && m.scale > 0.0f) {

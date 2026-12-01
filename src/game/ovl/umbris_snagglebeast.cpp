@@ -4,6 +4,7 @@
 // fix 33 (the walk flags tested with `& 4` and `& 2` in place of `== 4` and `== 2`, at L7:0x315a94 and L7:0x313b70), which
 // the PAL 2.00 disc's own code runs whatever the fix's row says. Addresses are Umbris's (`orig: L7:`); Umbris-only data is
 // L7_ADDR, level data and collision hits go through Stage 5's facades, and the base ELF's addresses are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
@@ -32,7 +33,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 
 // stop the beast's active sound slot (`pv + 0x1f8`) if it still belongs to `m` and is playing, then clear `+0x1f8` to -1
 void stop_beast_sound(uint32_t m, uint32_t pv) {
@@ -318,7 +318,7 @@ void umb_313420_l7(uint32_t m, uint32_t pv, uint32_t hp_ptr) {
                 sb(pv + 0x67, 0x78);
                 color_pulse_start(m, pv + 0x60);
                 if (lbu(m + 0x53) != 2) moby_anim_set(m, 2, 0, rand_range(0xa, 0xd));
-                if (lw(0x001413d4) == 0x78) hero_set_state(0, 1);
+                if (hero_view().state == 0x78) hero_set_state(0, 1);
                 if (lw(pv + 0x1f0) != -1) {
                     talker_word_set(m, 1);
                     moby_drop_bolts(m, 0, -1);
@@ -345,7 +345,7 @@ void umb_313420_l7(uint32_t m, uint32_t pv, uint32_t hp_ptr) {
                 sh(pv + 0x26, static_cast<uint32_t>(frame_scale_i(0)));
                 color_pulse_start(m, pv + 0x60);
                 if (lbu(m + 0x20) < 10u && lwc1(hp_ptr) < lwc1(sp + 4)) {
-                    if (lw(0x001413d4) == 0x78) hero_set_state(0, 1);
+                    if (hero_view().state == 0x78) hero_set_state(0, 1);
                     anim_rand(m, 2, 0, 2, 0x14, 0x16);
                     swc1(pv + 0x1c8, 0.0f);
                     sb(pv + 0x1c5, 1);
@@ -416,7 +416,7 @@ uint32_t umb_313af0_l7(uint32_t m, uint32_t pv, uint32_t goal, uint32_t step_tar
             vec3_add(V(pos), V(pos), V(sp));
         }
     } else {
-        const float yaw = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
+        const float yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
         const float dt2 = lwc1(0x0015ed70);
         const float rate = u2f(0x40060a92u);  // (120 degrees)
         const float dt = lwc1(0x0015ed6c);
@@ -622,14 +622,14 @@ float umb_317e60_l7(uint32_t m, uint32_t mouth) {
     const uint32_t sp = ee_stack_alloc(0x2a0);
     umb_317cb0_l7(m, mouth);
     float min_dist = 1000.0f;
-    lq_sq(sp + 0x0, HERO_POS);
+    lq_sq(sp + 0x0, hero_view().pos.ee_addr());
     swc1(sp + 0x8, fpu_add(lwc1(sp + 0x8), u2f(0x3f19999au)));  // (+0.6)
     sh(L7_ADDR(0x0020dbc8), lhu(L7_ADDR(0x0020dbc8)) + 4u);
     for (uint32_t i = 0; i < 9; ++i) {
         sh(L7_ADDR(0x0020dbca) + i * 2, lhu(L7_ADDR(0x0020dbc8) + i * 2) - 0x20u);
     }
     const float seg_step = u2f(0x40333333u);  // (2.8)
-    vec3_sub(V(sp + 0x10), V(HERO_POS), V(mouth));
+    vec3_sub(V(sp + 0x10), hero_view().pos.ref(), V(mouth));
     swc1(sp + 0x18, fpu_add(lwc1(sp + 0x18), u2f(0x3f19999au)));
     vec3_set_length(V(sp + 0x10), V(sp + 0x10), seg_step);
     vec3_cross_ba(V(sp + 0x20), V(sp + 0x10), V(m + 0xd0));
@@ -664,7 +664,7 @@ float umb_317e60_l7(uint32_t m, uint32_t mouth) {
         }
     }
     swc1(L7_ADDR(0x00161b84), angle_add(lwc1(L7_ADDR(0x00161b84)), u2f(0x3dcccccdu)));
-    vec3_set_length(V(sp + 0x50), V(0x0013f5e0), -1.0f);
+    vec3_set_length(V(sp + 0x50), hero_view().up.ref(), -1.0f);
     lq_sq(sp + 0xa0, sp + 0x50);
     vec3_cross_ba(V(sp + 0x90), V(sp + 0x10), V(sp + 0xa0));
     vec3_set_length(V(sp + 0x90), V(sp + 0x90), 1.0f);
@@ -708,7 +708,7 @@ float umb_317e60_l7(uint32_t m, uint32_t mouth) {
             vec3_cross_ba(V(sp + 0x130), V(sp + 0x110), V(sp + 0x140));
             if (0.0f < vec3_dot(V(sp + 0x120), V(sp + 0x130))) vec3_scale(V(sp + 0x110), V(sp + 0x110), -1.0f);
         } else {
-            vec3_set_length(V(sp + 0x110), V(0x0013f5e0), -1.0f);
+            vec3_set_length(V(sp + 0x110), hero_view().up.ref(), -1.0f);
         }
         vec3_set_length(V(sp + 0xf0), V(sp + 0xe0), 1.0f);
         vec3_cross_ba(V(sp + 0x100), V(sp + 0xf0), V(sp + 0x110));
@@ -912,7 +912,7 @@ void umb_class1106_update_l7(uint32_t m) {
         ee_stack_free(0x1f0);
         return;
     }
-    if (lw(pv + 0x1a4) != -1 && point_in_box(HERO_POS, lw(pv + 0x1a4)) == 0) {
+    if (lw(pv + 0x1a4) != -1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1a4)) == 0) {
         ee_stack_free(0x1f0);
         return;
     }
@@ -929,19 +929,19 @@ void umb_class1106_update_l7(uint32_t m) {
     target_select_any(m, tgt, 30.0f);
     const float tgt_dist = vec2_distance(V(tgt), V(pos));
     const float tgt_yaw = atan2_f(fpu_sub(lwc1(tgt), lwc1(m + 0x10)), fpu_sub(lwc1(tgt + 4), lwc1(m + 0x14)));
-    const float hero_dist = vec2_distance(V(pos), V(HERO_POS));
-    const float hero_yaw = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
+    const float hero_dist = vec2_distance(V(pos), hero_view().pos.ref());
+    const float hero_yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
     if (countdown_u8(pv + 0x1f7) != 0) {
-        if (8.0f < vec2_distance(V(pos), V(HERO_POS)) && lbu(m + 0x20) != 5) {
+        if (8.0f < vec2_distance(V(pos), hero_view().pos.ref()) && lbu(m + 0x20) != 5) {
             want_walk = true;
-        } else if (6.0f < vec2_distance(V(pos), V(HERO_POS)) && (lbu(m + 0x20) == 5 || (lbu(m + 0xbc) % 3u) == 1u)) {
+        } else if (6.0f < vec2_distance(V(pos), hero_view().pos.ref()) && (lbu(m + 0x20) == 5 || (lbu(m + 0xbc) % 3u) == 1u)) {
             want_walk = true;
         }
     }
     bool want_stomp = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x194))) > 0;
     bool want_charge = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x19a))) != 0 && 9.0f < tgt_dist;
     bool want_suck = false;
-    if (lbu(pv + 0x1c7) != 0 && lwu(sp + 0x70) == lwu(0x001413d0) && tgt_dist < 30.0f) {
+    if (lbu(pv + 0x1c7) != 0 && lwu(sp + 0x70) == hero_view().moby && tgt_dist < 30.0f) {
         if (abs_f(angle_sub(tgt_yaw, lwc1(m + 0x48))) < u2f(0x3fb2b8c2u)) want_suck = true;  // (80 degrees)
     }
     bool want_balls = false;
@@ -951,8 +951,8 @@ void umb_class1106_update_l7(uint32_t m) {
     }
     bool to_waypoint = false;
     bool hero_on_pillar = false;
-    if (fpu_add(lwc1(m + 0x18), 1.0f) < lwc1(0x0013f628)) {
-        const uint32_t ground_m = lwu(0x0013f64c);
+    if (fpu_add(lwc1(m + 0x18), 1.0f) < hero_view().ground_z) {
+        const uint32_t ground_m = hero_view().word_2fc.as<uint32_t>();
         if (ground_m != 0) {
             const int32_t uid = lh(ground_m + 0xa6);
             hero_on_pillar = uid >= 1113 && uid < 1117;
@@ -1041,7 +1041,7 @@ void umb_class1106_update_l7(uint32_t m) {
         if (lwc1(pv + 0x1c8) < 0.0f) swc1(pv + 0x1c8, 0.0f);
     }
     if (0.0f < lwc1(pv + 0x1c8)) sub_001f93e0(L7_ADDR(0x00312dc8), m);
-    umb_313f60_l7(m, pv, HERO_POS);
+    umb_313f60_l7(m, pv, hero_view().pos.ee_addr());
     {
         const uint32_t st = lbu(m + 0x20);
         if (st != 0 && st != 0xa && st != 0x10) {
@@ -1155,7 +1155,7 @@ void umb_class1106_update_l7(uint32_t m) {
             const float old_yaw = lwc1(m + 0x48);
             if (ee_rem(lw(L7_ADDR(0x0015f5cc)), 6) == 0) chain_spark_spawn(m, 0, 600000.0f, 5.0f);
             if (ee_rem(lw(L7_ADDR(0x0015f5cc)) - 2, 6) == 0) chain_spark_spawn(m, 1, 600000.0f, 5.0f);
-            if (umb_313de8_l7(m, pv, HERO_POS, 9, 0) != 0) break;
+            if (umb_313de8_l7(m, pv, hero_view().pos.ee_addr(), 9, 0) != 0) break;
             turn_damped_std(tgt_yaw);
             const float turned = angle_dist(lwc1(m + 0x48), old_yaw);
             const uint32_t set = fpu_mul(lwc1(0x0015ed6c), u2f(0x3e32b8c2u)) < turned ? 0xdu : 9u;  // (10 degrees/s)
@@ -1217,7 +1217,7 @@ void umb_class1106_update_l7(uint32_t m) {
             break;
         }
         case 4: {  // (0x0031537c)
-            if (umb_313de8_l7(m, pv, HERO_POS, 5, 0) != 0) break;
+            if (umb_313de8_l7(m, pv, hero_view().pos.ee_addr(), 5, 0) != 0) break;
             if (lw(pv + 0x160) < frame_scale_i(0x3c) / 2) {
                 moby_chain_point_v(m, 2, V(sp + 0x80));
                 umb_311eb8_l7(m, pv, 2, sp + 0x80, static_cast<int16_t>(frame_scale_i(0x1e)), 0x800060ffu, 0, 10.0f);
@@ -1260,7 +1260,7 @@ void umb_class1106_update_l7(uint32_t m) {
             vec3_add(V(sp + 0xa0), V(sp + 0xa0), V(sp + 0x80));
             vec3_set_length(V(sp + 0x90), V(sp + 0x90), 2.0f);
             vec3_sub(V(sp + 0xa0), V(sp + 0xa0), V(sp + 0x90));
-            lq_sq(sp + 0xe0, 0x0013f450);
+            lq_sq(sp + 0xe0, hero_view().vel.ee_addr());
             sw(sp + 0xe8, 0);
             vec3_scale(V(sp + 0xc0), V(sp + 0xe0), static_cast<float>(frame_scale_i(0x28)));
             vec3_sub(V(sp + 0x90), V(sp + 0xa0), V(sp + 0xb0));
@@ -1361,7 +1361,7 @@ void umb_class1106_update_l7(uint32_t m) {
                     }
                     if (hero_on_pillar) {
                         sw(pv + 0x164, 0);
-                        lq_sq(pv + 0x150, lwu(0x0013f64c) + 0x10);
+                        lq_sq(pv + 0x150, hero_view().word_2fc.as<uint32_t>() + 0x10);
                         swc1(pv + 0x158, fpu_add(lwc1(pv + 0x158), 3.0f));
                         sb(m + 0x20, 9);
                     }
@@ -1395,7 +1395,7 @@ void umb_class1106_update_l7(uint32_t m) {
             break;
         }
         case 7: {  // (0x00315dfc)
-            if (lbu(pv + 0x1f5) == 0) lq_sq(pv + 0xc0, HERO_POS);
+            if (lbu(pv + 0x1f5) == 0) lq_sq(pv + 0xc0, hero_view().pos.ee_addr());
             const float diff = angle_sub(atan2_f(fpu_sub(lwc1(pv + 0xc0), lwc1(m + 0x10)), fpu_sub(lwc1(pv + 0xc4), lwc1(m + 0x14))),
                                          lwc1(m + 0x48));
             if (!want_balls && (lbu(m + 0x70) & 2u) != 0) {
@@ -1432,13 +1432,13 @@ void umb_class1106_update_l7(uint32_t m) {
             break;
         }
         case 8: {  // (0x00316a3c)
-            if (lw(pv + 0x294) <= 0 && umb_313de8_l7(m, pv, HERO_POS, 6, 0) != 0) break;
+            if (lw(pv + 0x294) <= 0 && umb_313de8_l7(m, pv, hero_view().pos.ee_addr(), 6, 0) != 0) break;
             sw(pv + 0x294, 1);
             turn_damped_std(hero_yaw);
             moby_chain_point_v(m, 4, V(sp + 0x80));
             const float min_d = umb_317e60_l7(m, sp + 0x80);
             if (lbu(m + 0x52) != 6) break;
-            lq_sq(pv + 0x140, HERO_POS);
+            lq_sq(pv + 0x140, hero_view().pos.ee_addr());
             const float reach_r = u2f(0x3f19999au);  // (0.6)
             const float cur_len = lwc1(pv + 0x16c);
             swc1(pv + 0x148, fpu_add(lwc1(pv + 0x148), reach_r));
@@ -1454,10 +1454,10 @@ void umb_class1106_update_l7(uint32_t m) {
                     caught = true;
                 }
                 if (caught) {
-                    if (lw(0x001413d4) != 0x78) {
-                        lq_sq(pv + 0x110, HERO_POS);
-                        lq_sq(pv + 0x120, HERO_POS);
-                        const float hz = lwc1(0x0013f3d8), bz = lwc1(m + 0x18);
+                    if (hero_view().state != 0x78) {
+                        lq_sq(pv + 0x110, hero_view().pos.ee_addr());
+                        lq_sq(pv + 0x120, hero_view().pos.ee_addr());
+                        const float hz = hero_view().pos.z, bz = lwc1(m + 0x18);
                         swc1(pv + 0x128, fpu_add(bz < hz ? hz : bz, 2.0f));
                         hero_set_state(0x78, 1);
                         sw(pv + 0x164, 0);
@@ -1467,12 +1467,12 @@ void umb_class1106_update_l7(uint32_t m) {
                     vec3_sub(V(sp + 0x90), V(pv + 0x120), V(pv + 0x110));
                     vec3_scale(V(sp + 0x90), V(sp + 0x90), fpu_mul(lwc1(0x0015ed60), u2f(0x3dcccccdu)));
                     vec3_add(V(pv + 0x110), V(pv + 0x110), V(sp + 0x90));
-                    lq_sq(0x00141080, pv + 0x110);
-                    lq_sq(HERO_POS, pv + 0x110);
+                    lq_sq(hero_view().vec_1d30.ee_addr(), pv + 0x110);
+                    lq_sq(hero_view().pos.ee_addr(), pv + 0x110);
                     const float spin = u2f(0x41c90fdbu);  // (8 * pi)
-                    const float a0 = angle_add(lwc1(0x00141098), fpu_mul(lwc1(0x0015ed6c), spin));
-                    swc1(0x00141098, a0);
-                    swc1(0x0013f3e8, angle_add(a0, fpu_mul(lwc1(0x0015ed6c), spin)));
+                    const float a0 = angle_add(hero_view().float_1d48, fpu_mul(lwc1(0x0015ed6c), spin));
+                    hero_view().float_1d48 = a0;
+                    hero_view().rot.z = angle_add(a0, fpu_mul(lwc1(0x0015ed6c), spin));
                     swc1(pv + 0x16c, hero_dist);
                     const int32_t item = lw(L7_ADDR(0x0020c600) + (lwu(pv + 0x164) << 4));
                     if (item == -1) {
@@ -1480,7 +1480,7 @@ void umb_class1106_update_l7(uint32_t m) {
                         sh(pv + 0x196, static_cast<uint32_t>(frame_scale_i(0x320)));
                         sw(pv + 0x160, static_cast<uint32_t>(frame_scale_i(0xf0)));
                         umb_318e98_l7(m);
-                        if (lw(0x001413d4) == 0x78) hero_set_state(0, 1);
+                        if (hero_view().state == 0x78) hero_set_state(0, 1);
                         sb(pv + 0x1c7, 0);
                         stop_beast_sound(m, pv);
                         sb(m + 0x20, 1);
@@ -1512,10 +1512,10 @@ void umb_class1106_update_l7(uint32_t m) {
                                     swc1(sp + 0x98, rand_range_f(fpu_mul(dt1, 3.0f), fpu_mul(dt1, 6.0f)));
                                 }
                                 vec3_set_length(V(sp + 0xa0), V(sp + 0x90), u2f(0x3f666666u));  // (0.9)
-                                vec3_add(V(sp + 0xa0), V(sp + 0xa0), V(HERO_POS));
+                                vec3_add(V(sp + 0xa0), V(sp + 0xa0), hero_view().pos.ref());
                             } else {
                                 const uint32_t p = lvd::path(lw(pv + 0x18c));
-                                sw(sp + 0xf4, static_cast<uint32_t>(path_nearest_l1(HERO_POS, p, 0.0f)));
+                                sw(sp + 0xf4, static_cast<uint32_t>(path_nearest_l1(hero_view().pos.ee_addr(), p, 0.0f)));
                                 swc1(sp + 0xf8, 0.0f);
                                 float step_d = lwc1(pv + 0x1ac);
                                 for (;;) {
@@ -1526,19 +1526,19 @@ void umb_class1106_update_l7(uint32_t m) {
                                     path_advance_v(p, V(sp + 0xb0), &pi, &pf, 1, step_d);
                                     sw(sp + 0xf4, static_cast<uint32_t>(pi));
                                     swc1(sp + 0xf8, pf);
-                                    const float dh = vec2_distance(V(HERO_POS), V(sp + 0xb0));
+                                    const float dh = vec2_distance(hero_view().pos.ref(), V(sp + 0xb0));
                                     const float db = vec2_distance(V(pos), V(sp + 0xb0));
                                     if (!(dh < 8.0f) && !(db < 12.0f)) break;
                                     step_d = lwc1(pv + 0x1ac);
                                 }
                                 umb_313920_l7(sp + 0xb0, 0.5f);
-                                vec3_sub(V(sp + 0xa0), V(sp + 0xb0), V(HERO_POS));
+                                vec3_sub(V(sp + 0xa0), V(sp + 0xb0), hero_view().pos.ref());
                                 land_z = lwc1(sp + 0xb8);
                                 vec3_set_length(V(sp + 0xa0), V(sp + 0xa0), u2f(0x3f666666u));
                                 lq_sq(sp + 0x90, sp + 0xa0);
                                 sw(sp + 0x98, 0);
                                 vec3_set_length(V(sp + 0x90), V(sp + 0x90), fpu_mul(lwc1(0x0015ed6c), 15.0f));
-                                vec3_add(V(sp + 0xa0), V(sp + 0xa0), V(HERO_POS));
+                                vec3_add(V(sp + 0xa0), V(sp + 0xa0), hero_view().pos.ref());
                                 const float spd = fpu_mul(lwc1(0x0015ed6c), 15.0f);
                                 const float grav = fpu_mul(lwc1(0x0015ed70), u2f(0xc11ccccdu));  // (-9.8)
                                 swc1(sp + 0x98, sub_0025abf0(sp + 0xa0, sp + 0xb0, nullptr, spd, grav));
@@ -1562,7 +1562,7 @@ void umb_class1106_update_l7(uint32_t m) {
                 sw(pv + 0x164, 0);
                 sh(pv + 0x196, static_cast<uint32_t>(frame_scale_i(0xf)));
                 umb_318e98_l7(m);
-                if (lw(0x001413d4) == 0x78) hero_set_state(0, 1);
+                if (hero_view().state == 0x78) hero_set_state(0, 1);
                 sw(pv + 0x160, static_cast<uint32_t>(frame_scale_i(0x46)));
                 sb(pv + 0x1c7, 0);
                 stop_beast_sound(m, pv);
@@ -1572,7 +1572,7 @@ void umb_class1106_update_l7(uint32_t m) {
                 sh(pv + 0x196, static_cast<uint32_t>(frame_scale_i(0x1e)));
                 anim_rand(m, 9, 0, 2, 0x10, 0x19);
                 umb_318e98_l7(m);
-                if (lw(0x001413d4) == 0x78) hero_set_state(0, 1);
+                if (hero_view().state == 0x78) hero_set_state(0, 1);
                 stop_beast_sound(m, pv);
                 sb(m + 0x20, 2);
             }
@@ -1675,7 +1675,7 @@ void umb_class1106_update_l7(uint32_t m) {
             if ((lbu(m + 0x70) & 2u) == 0) break;
             if (hero_on_pillar) {
                 sw(pv + 0x164, 0);
-                lq_sq(pv + 0x150, lwu(0x0013f64c) + 0x10);
+                lq_sq(pv + 0x150, hero_view().word_2fc.as<uint32_t>() + 0x10);
                 swc1(pv + 0x158, fpu_add(lwc1(pv + 0x158), 3.0f));
                 sb(m + 0x20, 9);
             } else {
@@ -1706,8 +1706,8 @@ void umb_class1106_update_l7(uint32_t m) {
                 const uint32_t pv1 = lwu(base_m + (static_cast<uint32_t>(p1) << 8) + 0x78);
                 const int32_t b0 = lw(pv0 + 0x28), b1 = lw(pv1 + 0x28);
                 if (b0 != -1 && b1 != -1) {
-                    const float d0 = vec2_distance(V(HERO_POS), lvd::shape_row(lvd::box(lvd::BOXES, b0) + 0x30));
-                    const float d1 = vec2_distance(V(HERO_POS), lvd::shape_row(lvd::box(lvd::BOXES, b1) + 0x30));
+                    const float d0 = vec2_distance(hero_view().pos.ref(), lvd::shape_row(lvd::box(lvd::BOXES, b0) + 0x30));
+                    const float d1 = vec2_distance(hero_view().pos.ref(), lvd::shape_row(lvd::box(lvd::BOXES, b1) + 0x30));
                     int32_t chosen = b0;
                     if (d1 < d0) {
                         chosen = b1;
@@ -1792,8 +1792,8 @@ void umb_class1106_update_l7(uint32_t m) {
                 lvd::path_copy_row(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + 0x20);
                 sb(pv + 0x19c, lbu(pv + 0x19c) & 0xfdu);
             } else if (kind == 2) {
-                const float d2 = vec2_distance(V(HERO_POS), lvd::path_row(lvd::path(lw(pv + 0x1a0)) + 0x30));
-                const float d3 = vec2_distance(V(HERO_POS), lvd::path_row(lvd::path(lw(pv + 0x1a0)) + 0x40));
+                const float d2 = vec2_distance(hero_view().pos.ref(), lvd::path_row(lvd::path(lw(pv + 0x1a0)) + 0x30));
+                const float d3 = vec2_distance(hero_view().pos.ref(), lvd::path_row(lvd::path(lw(pv + 0x1a0)) + 0x40));
                 lvd::path_copy_row(pv + 0x120, lvd::path(lw(pv + 0x1a0)) + (d3 < d2 ? 0x30u : 0x40u));
                 sb(pv + 0x19c, lbu(pv + 0x19c) & 0xfbu);
             }

@@ -17,6 +17,7 @@
 // is held after a ride (then let go: hero_set_state 0), no "armed" flag (it waits again as soon as the hero is off it).
 // Its states (the table L13:0x1f56b0): 0 set up (to 4), 1 the camera's move, 2 / 3 ride to +0x60 / +0x64, 4 / 5 wait
 // at +0x60 / +0x64, 6 / 7 stopped there.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/gemlik_mobys.h>
@@ -32,7 +33,6 @@ namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x80 his position, +0x2fc the moby he stands on, +0x30e in the air)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
 struct Frame {
@@ -44,7 +44,7 @@ struct Frame {
 };
 
 // the hero stands on the lift, on the ground
-bool hero_on(uint32_t m) { return lwu(P + 0x2fc) == m && lh(P + 0x30e) == 0; }
+bool hero_on(uint32_t m) { return hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0; }
 }  // namespace
 
 // The ride's camera beside the lift: `pos` 2.5 (2.0 for class 21) from its centre across its yaw (to the left while it
@@ -68,7 +68,7 @@ void gml_2b4060_l13(uint32_t m, uint32_t pos, uint32_t rot) {
     swc1(pos + 4, fpu_mul(sin_vu(yaw), side));
     vec3_add(V(pos), V(pos), V(m + 0x10));
     vec_clear(V(rot));
-    swc1(rot + 8, atan2_f(fpu_sub(lwc1(P + 0xd0), lwc1(pos + 0)), fpu_sub(lwc1(P + 0xd4), lwc1(pos + 4))));
+    swc1(rot + 8, atan2_f(fpu_sub(hero_view().centre.x, lwc1(pos + 0)), fpu_sub(hero_view().centre.y, lwc1(pos + 4))));
     sw(rot + 4, 0);
 }
 
@@ -137,7 +137,7 @@ void gml_class21_update_l13(uint32_t m) {
             sub_0028d918(lw(pv + 0x6c));
             sw(pv + 0x6c, 0xffffffffu);
         }
-        if (hero_on(m) && !(0.5f < vec2_distance(V(P + 0x80), V(m + 0x10)))) break;
+        if (hero_on(m) && !(0.5f < vec2_distance(hero_view().pos.ref(), V(m + 0x10)))) break;
         sb(pv + 0x7c, 0);
         sb(m + 0x20, lbu(m + 0x20) == 7 ? 5 : 4);
         break;
@@ -150,8 +150,8 @@ void gml_class21_update_l13(uint32_t m) {
         else if (c <= 0x1f) c = 0x20;
         const uint32_t cu = static_cast<uint32_t>(c);
         sw(m + 0x90, 0x80000000u | (cu << 16) | (cu << 8) | cu);
-        if (!hero_on(m) || 1.1f < vec2_distance(V(0x0013f3d0), V(m + 0x10))) sb(pv + 0x7c, 1);
-        if (lbu(pv + 0x7c) != 0 && hero_on(m) && vec2_distance(V(P + 0x80), V(m + 0x10)) < 0.5f) {  // boarded
+        if (!hero_on(m) || 1.1f < vec2_distance(hero_view().pos.ref(), V(m + 0x10))) sb(pv + 0x7c, 1);
+        if (lbu(pv + 0x7c) != 0 && hero_on(m) && vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 0.5f) {  // boarded
             sw(m + 0x90, 0x80208020u);
             sb(m + 0xbc, lbu(m + 0x20) == 5 ? 2 : 3);
             sb(m + 0x20, 1);
@@ -162,8 +162,8 @@ void gml_class21_update_l13(uint32_t m) {
         }
         // called from the other height: the hero 5 .. 32 away, within 2 of that height
         const bool at4 = lbu(m + 0x20) == 4;
-        const float d = vec2_distance(V(m + 0x10), V(0x0013f3d0));
-        if (abs_f(fpu_sub(lwc1(P + 0x2d8), lwc1(pv + (at4 ? 0x64 : 0x60)))) < 2.0f && d < 32.0f && 5.0f < d) {
+        const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        if (abs_f(fpu_sub(hero_view().ground_z, lwc1(pv + (at4 ? 0x64 : 0x60)))) < 2.0f && d < 32.0f && 5.0f < d) {
             sb(m + 0xbc, 0);
             sb(m + 0x20, at4 ? 3 : 2);
             const float v = fpu_mul(dt(), 5.0f);
@@ -195,7 +195,7 @@ void gml_30ad38_l13(uint32_t m, uint32_t pos, uint32_t rot) {
     swc1(pos + 4, fpu_mul(sin_vu(a), 2.25f));
     mat3_transform(V(pos), V(pos), M(m + 0xc0));
     vec3_add(V(pos), V(pos), V(m + 0x10));
-    swc1(rot + 8, atan2_f(fpu_sub(lwc1(P + 0xd0), lwc1(pos + 0)), fpu_sub(lwc1(P + 0xd4), lwc1(pos + 4))));
+    swc1(rot + 8, atan2_f(fpu_sub(hero_view().centre.x, lwc1(pos + 0)), fpu_sub(hero_view().centre.y, lwc1(pos + 4))));
 }
 
 // orig: L13:0x0030a6d8
@@ -268,7 +268,7 @@ void gml_class1270_update_l13(uint32_t m) {
             sub_0028d918(lw(pv + 0x6c));
             sw(pv + 0x6c, 0xffffffffu);
         }
-        if (lwu(P + 0x2fc) == m) break;
+        if (hero_view().word_2fc.as<uint32_t>() == m) break;
         sb(m + 0x20, lbu(m + 0x20) == 7 ? 5 : 4);
         break;
     }
@@ -280,7 +280,7 @@ void gml_class1270_update_l13(uint32_t m) {
         else if (c <= 0x1f) c = 0x20;
         const uint32_t cu = static_cast<uint32_t>(c);
         sw(m + 0x90, 0x80000000u | (cu << 16) | (cu << 8) | cu);
-        if (hero_on(m) && vec2_distance(V(0x0013f3d0), V(m + 0x10)) < 0.5f) {  // boarded
+        if (hero_on(m) && vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 0.5f) {  // boarded
             sw(m + 0x90, 0x80208020u);
             sb(m + 0xbc, lbu(m + 0x20) == 5 ? 2 : 3);
             sb(m + 0x20, 1);
@@ -291,8 +291,8 @@ void gml_class1270_update_l13(uint32_t m) {
         }
         // called from the other height: the hero 5 .. 32 away, within 2 of that height
         const bool at4 = lbu(m + 0x20) == 4;
-        const float d = vec2_distance(V(m + 0x10), V(0x0013f3d0));
-        if (abs_f(fpu_sub(lwc1(P + 0x2d8), lwc1(pv + (at4 ? 0x64 : 0x60)))) < 2.0f && d < 32.0f && 5.0f < d) {
+        const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        if (abs_f(fpu_sub(hero_view().ground_z, lwc1(pv + (at4 ? 0x64 : 0x60)))) < 2.0f && d < 32.0f && 5.0f < d) {
             sb(m + 0xbc, 0);
             sb(m + 0x20, at4 ? 3 : 2);
             const float v = fpu_mul(dt(), 5.0f);

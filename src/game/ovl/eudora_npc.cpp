@@ -3,6 +3,7 @@
 // taken, the hero is sent to walk to a spot 2 in front of it (the walk-to scene block) and the level change is asked
 // for. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is
 // L4_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -42,7 +43,7 @@ void eud_class1190_update_l4(uint32_t m) {
         break;
     }
     case 1:
-        swc1(pv + 0xc, point_in_box(0x0013f3d0, lw(pv + 0x140)) != 0 ? 255.0f : 1.0f);
+        swc1(pv + 0xc, point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x140)) != 0 ? 255.0f : 1.0f);
         if (talk_update(m, pv) != 0) sb(m + 0x20, 2);
         break;
     case 2: {

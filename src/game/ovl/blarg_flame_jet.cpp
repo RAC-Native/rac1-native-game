@@ -2,6 +2,7 @@
 // sweeping to and fro or blowing in bursts), and its three helpers. Header blarg_own.h; registered in blarg_mobys.cpp.
 // Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the jets' shared tuning at 0x161cec .. 0x161d28), the
 // base ELF's are bare.
+#include <game/hero/hero.h>
 #include <algorithm>
 
 #include <game/math/vecmath.h>
@@ -14,7 +15,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position
 const float kDegree = u2f(0x3c8efa35u);    // pi / 180
 
 float dt() { return lwc1(0x0015ed6c); }  // the frame's time scale
@@ -25,7 +25,7 @@ float int_word(uint32_t a) { return static_cast<float>(lw(a)); }
 // The hit record a flame's line test hands segment_collide at `rec` (0x24 bytes): what it touches is burnt by 1.0 with
 // the damage kind 3, the jet `m` its source (its class +0xa6); the flags 0x10001, or 0x10000 while 0x1404a8 is 6.
 void flame_hit_record(uint32_t rec, uint32_t m) {
-    sw(rec + 0x14, (lw(0x001404a8) ^ 6) != 0 ? 0x10001u : 0x10000u);
+    sw(rec + 0x14, (hero_view().slots[2].item ^ 6) != 0 ? 0x10001u : 0x10000u);
     sw(rec + 0x10, m);
     swc1(rec + 0x1c, 1.0f);
     sw(rec + 0x20, 1);
@@ -55,11 +55,11 @@ void flame_jet_particles_l6(uint32_t m) {
                    vel = sp + 0x90, nozzle = sp + 0xa0;
     lq_sq(nozzle, pos);
     swc1(nozzle + 0xc, 4.0f);
-    if (10.0f < vec3_distance(V(HERO_POS), V(pos)) && point_on_screen(nozzle, 24.0f) == -1) {
+    if (10.0f < vec3_distance(hero_view().pos.ref(), V(pos)) && point_on_screen(nozzle, 24.0f) == -1) {
         ee_stack_free(0x160);
         return;
     }
-    if (24.0f < vec3_distance(V(HERO_POS), V(pos))) {
+    if (24.0f < vec3_distance(hero_view().pos.ref(), V(pos))) {
         ee_stack_free(0x160);
         return;
     }
@@ -169,7 +169,7 @@ void blg_class911_update_l6(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t box = lw(pv + 0x90);
     if (box >= 0) {
-        if (point_in_box(HERO_POS, box) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), box) != 0) {
             swc1(pv + 0x50, lwc1(L6_ADDR(0x00161d24)));
             swc1(pv + 0x54, lwc1(L6_ADDR(0x00161d28)));
         } else {

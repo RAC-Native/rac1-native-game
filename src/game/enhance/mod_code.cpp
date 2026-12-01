@@ -1,5 +1,6 @@
 // See mod_code.h and sdk/rac1_mod.h. Not a port: the host's plugin loader and the services of its C interface, written on
 // top of the game's own functions.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <host/mod_code.h>
 
@@ -368,7 +369,7 @@ void api_hero_place(const float pos[3], float yaw) {
 
 int32_t api_bolts() { return lw(0x0015ed98); }
 void api_bolts_add(int32_t n) { sw(0x0015ed98, static_cast<uint32_t>(std::max(0, lw(0x0015ed98) + n))); }
-int32_t api_health() { return lw(0x001415f8); }
+int32_t api_health() { return hero_view().health; }
 
 int32_t api_sound(int32_t idx, uint32_t m) {
     if (idx < 0 || idx >= lw(OV(0x0015f574))) return -1;
@@ -1373,7 +1374,7 @@ int api_base_hunt(uint32_t m, int on) {
 // pickups 0x2a5bd8 and the quick select stop at), the item asked in hand P+0x20b8 (what the quick select writes when Triangle
 // is let go, 0x237ba0; the hero's slot update 0x20fea0 then switches, its animation and its sound as for the quick select;
 // the Drone Device 0x18 by P+0x1ff5), the item in hand P+0x10b8, the quick select's ring 0x141ea0[8].
-constexpr uint32_t W_P = 0x0013f350u, W_WRENCH = 8;
+constexpr uint32_t W_WRENCH = 8;
 constexpr OvConst<0x001c40b0u> W_ROWS{};
 // the pause menu's Weapons page's items (the weapons: 0x09 Suck Cannon .. 0x19 Decoy Glove, not the Swingshot 0x0c nor the
 // Hydrodisplacer 0x16)
@@ -1398,20 +1399,20 @@ int32_t api_weapons_owned(int32_t* out, int32_t max) {
 // it, not in a vehicle, a ship or on a hoverboard (+0x20a4 not 0 or 3), not while an item is being switched or used (+0x10ac
 // 2, +0x20ac / +0x20a7), nor with the game's input taken (0x15f594)
 bool hero_can_switch() {
-    const int32_t st = lw(W_P + 0x2084);
+    const int32_t st = hero_view().state;
     const bool aim = st == 0 || st == 2 || st == 3 || st == 0x73 || st == 7 || (st >= 9 && st <= 0x12) || st == 0x1c || st == 0x3c || st == 0x49 ||
                      st == 0x4c || st == 0x5e || st == 0x69;
-    const uint32_t mode = lbu(W_P + 0x20a4);
-    if (!aim || lbu(W_P + 0x10ac) == 2 || lw(OV(0x0015f594)) != 0 || (mode != 0 && mode != 3)) return false;
-    if (!(lbu(W_P + 0x20ac) == 0 || mode == 1 || lh(W_P + 0x1b2) != 0)) return false;
-    if (!(lbu(W_P + 0x20a7) == 0 || mode == 1 || lh(W_P + 0x1b2) != 0)) return false;
+    const uint32_t mode = hero_view().form;
+    if (!aim || hero_view().slots[0].byte_3c == 2 || lw(OV(0x0015f594)) != 0 || (mode != 0 && mode != 3)) return false;
+    if (!(hero_view().byte_20ac == 0 || mode == 1 || hero_view().half_1b2 != 0)) return false;
+    if (!(hero_view().byte_20a7 == 0 || mode == 1 || hero_view().half_1b2 != 0)) return false;
     return true;
 }
 
 // the quick select's equip (0x237ba0 on Triangle's release): the request, the ammo clamped to its most
 void weapon_request(uint32_t item) {
-    if (item == 0x18) sb(W_P + 0x1ff5, 1);
-    else sw(W_P + 0x20b8, item);
+    if (item == 0x18) hero_view().byte_1ff5 = 1;
+    else hero_view().slot_requests[0] = item;
     const uint32_t row = item * 0x18 + W_ROWS;
     if (lhu(row + 8) != 0) {
         const int32_t mx = static_cast<int32_t>(lhu(row + 0xe));
@@ -1423,7 +1424,7 @@ int api_weapon_equip(int32_t item) {
     if (g_in_hud || ee_journal_active() || moby_base() == 0 || lw(OV(0x0015f5c4)) != 0) return 0;
     const uint32_t i = static_cast<uint32_t>(item);
     if (item < 0 || !weapon_item(i) || !item_owned(i) || !mod_code_weapon_allowed(i)) return 0;
-    if (lwu(W_P + 0x10b8) == i) return 1;  // (in hand already)
+    if (hero_view().slots[0].item.as<uint32_t>() == i) return 1;  // (in hand already)
     if (!hero_can_switch()) return 0;
     weapon_request(i);
     inventory_state_flush();  // (the calling plugin may read the ammo through api->ram next, inventory_state.h)
@@ -1461,16 +1462,16 @@ bool weapon_target_ok(uint32_t i) { return i == W_WRENCH || (i < 0x25 && weapon_
 // either order, in one frame or across frames, end with the new weapon in hand, not the wrench. (A switch still pending
 // after 2 s is overruled.)
 void weapons_frame() {
-    const uint32_t req = lwu(W_P + 0x20b8);
-    if (req < 0x25 && weapon_item(req) && g_allow[req] == 0) sw(W_P + 0x20b8, 0);
-    const uint32_t now = lwu(W_P + 0x10b8);
+    const uint32_t req = hero_view().slot_requests[0].as<uint32_t>();
+    if (req < 0x25 && weapon_item(req) && g_allow[req] == 0) hero_view().slot_requests[0] = 0;
+    const uint32_t now = hero_view().slots[0].item.as<uint32_t>();
     const bool bad = now < 0x25 && weapon_item(now) && g_allow[now] == 0;
     if (!bad) {
         g_w_wait = 0;
         if (now != 0 && now < 0x25 && (now == W_WRENCH || weapon_item(now))) g_w_last = now;
         return;
     }
-    const uint32_t asked = lwu(W_P + 0x20b8), taking = lwu(W_P + 0x20d4);
+    const uint32_t asked = hero_view().slot_requests[0].as<uint32_t>(), taking = hero_view().slot_kinds[0].as<uint32_t>();
     const bool pending = weapon_target_ok(asked) || (asked == 0 && taking != now && weapon_target_ok(taking));
     if (pending && ++g_w_wait <= 120) return;
     if (asked != 0 && !weapon_target_ok(asked)) return;  // (another item asked: a gadget's own switch)
@@ -1595,7 +1596,7 @@ const char* game_save_refusal() {
     if (!g_started || moby_base() == 0) return "no level in play";
     if (lw(OV(0x0015f5c4)) != 0) return "not in play (a menu, a cutscene, the ship, the vendor, a screen)";
     if (lw(OV(0x0015f5d8)) != 0 || lw(OV(0x0015f570)) != 0) return "the level is being left";
-    if (lbu(0x00141401) != 0 || lw(0x001415f8) <= 0) return "Ratchet is dead";
+    if (hero_view().respawn != 0 || hero_view().health <= 0) return "Ratchet is dead";
     if (sections_switching()) return "a section switch";
     if (session_rt_placing()) return "a loaded save not placed yet";
     const int32_t port = lw(SAVE_BLOCK + 0xc0);

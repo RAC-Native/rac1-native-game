@@ -1,6 +1,7 @@
 // Pokitaru's (level 11) fighter-jet HUD draw-list callback (L11:0x311d50) and its radar/lock-on helpers
 // (0x311710, 0x311a88, 0x311be8, 0x318050, 0x311948, 0x311c80), ported by hand.
 // Carries the 10 HUD-width hooks (render_view_hud_begin / render_view_hud_end) for the radar and missiles.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -148,7 +149,7 @@ uint32_t pok_311948_l11(uint32_t jet, uint32_t pv, uint32_t cur_target) {
 // Updates the jet's missile lock-on target (pvar +0x88) and lock timer (pvar +0x8c).
 // orig: L11:0x00311c80
 void pok_311c80_l11(uint32_t jet, uint32_t pv) {
-    if (lbu(0x00140946u) == 0) {
+    if (hero_view().ship_ammo == 0) {
         sw(pv + 0x88, 0);
         return;
     }
@@ -203,17 +204,17 @@ void pok_cb_311d50_l11(uint32_t m) {
         }
     }
 
-    if (lbu(0x00140947u) != 0) {
+    if (hero_view().ship_ammo_max != 0) {
         int32_t x = 0x18;
         int32_t y = 0x40;
         int32_t i = 0;
         for (;;) {
-            const bool loaded = i < static_cast<int32_t>(lbu(0x00140946u));
+            const bool loaded = i < static_cast<int32_t>(hero_view().ship_ammo);
             render_view_hud_begin(1);  // (a missile)
             hud_line_strip(L11_ADDR(0x001f0cf8u), 0x19, 0x00fffff3u, loaded ? 0x50008f00ULL : 0x20004f00ULL,
                            static_cast<float>(x), static_cast<float>(y), 0.5f);
             render_view_hud_end();
-            const int32_t cap = static_cast<int32_t>(lbu(0x00140947u));
+            const int32_t cap = static_cast<int32_t>(hero_view().ship_ammo_max);
             if (i == (cap >> 1)) {
                 y = 0x2e;
                 x += 0x1e;
@@ -255,7 +256,7 @@ void pok_cb_311d50_l11(uint32_t m) {
 
     // Low-health help prompt (0x2aff, slot 0x58)
     const uint32_t help_base = 0x00141968u;
-    if (lwc1(0x0014094cu) < fpu_mul(lwc1(0x00140950u), 0.25f)) {
+    if (hero_view().ship_shield < fpu_mul(hero_view().ship_shield_max, 0.25f)) {
         const uint32_t shown = lhu(help_base + 0x2c0);
         if (shown == 0) {
             sub_00203908(TXT(0x2aff), 0x58);
@@ -277,7 +278,7 @@ void pok_cb_311d50_l11(uint32_t m) {
 
     // Low-missiles help prompt (0x2afe, slot 0x57)
     timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x120)));
-    const uint32_t missiles = lbu(0x00140946u);
+    const uint32_t missiles = hero_view().ship_ammo;
     if ((missiles < 5 && lhu(help_base + 0x2b8) == 0) ||
         (missiles == 0 && lhu(help_base + 0x2b8) < 2 && lw(pv + 0x120) == 0)) {
         sub_00203908(TXT(0x2afe), 0x57);
@@ -296,12 +297,12 @@ void pok_cb_311d50_l11(uint32_t m) {
     }
 
     // Smoothly approach ship health and update the 256-entry CLUT strip at *(L11:0x16216c).
-    float delta = fpu_mul(fpu_sub(lwc1(0x0014094cu), lwc1(pv + 0xf0)), u2f(0x3e4ccccdu));
+    float delta = fpu_mul(fpu_sub(hero_view().ship_shield, lwc1(pv + 0xf0)), u2f(0x3e4ccccdu));
     const float abs_d = abs_f(delta);
     if (1.0f < abs_d) delta = fpu_div(delta, abs_d);
     const float cur = fpu_add(lwc1(pv + 0xf0), delta);
     swc1(pv + 0xf0, cur);
-    int32_t bar = float_to_int(fpu_div(fpu_mul(cur, 251.0f), lwc1(0x00140950u))) + 2;
+    int32_t bar = float_to_int(fpu_div(fpu_mul(cur, 251.0f), hero_view().ship_shield_max)) + 2;
     if (bar >= 254) bar = 0xfd;
     if (bar <= 1) bar = 2;
     const int32_t prev_bar = lw(pv + 0xf4);

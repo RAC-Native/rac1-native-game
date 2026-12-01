@@ -4,6 +4,7 @@
 // easing off by their place and the race's attempts, with the board's tricks in the air. Ported by hand from Rilgar's
 // own code (L5:0x307910 and its helpers 0x2f8718, 0x306d30, 0x306e10, 0x307358, 0x307470, 0x307480, 0x307570), the
 // original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/collision/collision.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;  // the hero's block (+0x208c his state: 0x16 racing; +0x7c0 the racers'
                                         // places, +0x894 the race's frames, +0x8c0 his place)
 float dt() { return lwc1(0x0015ed6c); }    // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }   // its square
@@ -249,7 +249,7 @@ void ril_class717_update_l5(uint32_t m) {
         break;
     }
     case 1: {  // (0x00307b30) waits for the race: shown, its board spawned
-        if (lw(kHero + 0x208c) != 0x16) break;
+        if (hero_view().substate != 0x16) break;
         sb(m + 0x30, 0xff);
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         sh(pv + 0x258, 0);
@@ -274,7 +274,7 @@ void ril_class717_update_l5(uint32_t m) {
         break;
     }
     case 2: {  // (0x00307bec) races
-        if (lw(kHero + 0x208c) != 0x16) {
+        if (hero_view().substate != 0x16) {
             sb(m + 0x20, 0);
             break;
         }
@@ -340,9 +340,9 @@ void ril_class717_update_l5(uint32_t m) {
         swc1(pv + 0x208, fpu_add(lwc1(pv + 0x208), lwc1(pv + 0x24c)));
         if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x25a))) != 0) {  // racing: its speed by its place
             float target = floor < lwc1(pv + 0x208) ? fpu_mul(dt(), 19.0f) : lwc1(pv + 0x238);
-            if (lw(kHero + 0x894) < frame_scale_i(0x2bc)) target = fpu_add(target, fpu_mul(dt(), 3.0f));  // (the first 700 frames)
-            const int32_t place = lh(kHero + 0x7c0 + (lwu(pv + 0x250) << 1));
-            if (place < lw(kHero + 0x8c0)) target = fpu_sub(target, fpu_mul(dt(), 1.5f));  // (ahead of the hero: easing off)
+            if (hero_view().race_frames.as<int32_t>() < frame_scale_i(0x2bc)) target = fpu_add(target, fpu_mul(dt(), 3.0f));  // (the first 700 frames)
+            const int32_t place = hero_view().racer_places[lwu(pv + 0x250)];
+            if (place < hero_view().race_place) target = fpu_sub(target, fpu_mul(dt(), 1.5f));  // (ahead of the hero: easing off)
             else target = fpu_add(target, dt());
             approach_f(pv + 0x240, target, fpu_mul(dt2(), target < lwc1(pv + 0x240) ? 7.0f : 15.0f));
         } else {  // the start

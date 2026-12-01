@@ -2,6 +2,7 @@
 // 1062, which picks the station's meshes to draw by the camera's place, and class 1066, a vent that lets out its group's
 // creatures. Header blarg_own.h; registered in blarg_mobys.cpp (class 1062's draw callbacks 0x2fd460 / 0x2fd1a0 /
 // 0x2fd748 are blarg_part2's). Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/blarg_own.h>
@@ -14,7 +15,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position
 const float kDegree = u2f(0x3c8efa35u);    // pi / 180
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
@@ -67,7 +67,7 @@ void blg_class1054_update_l6(uint32_t m) {
         break;
     }
     case 1:
-        if (point_in_box(HERO_POS, lw(pv)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) == 0) break;
         if (lw(pv + 4) == 1) {
             sb(m + 0x20, 4);
             sw(pv + 0x4c, static_cast<uint32_t>(frame_scale_i(0x14)));
@@ -183,7 +183,7 @@ void blg_class1062_update_l6(uint32_t m) {
         }
     }
     for (uint32_t i = 0; i < 4; ++i) {
-        if (lw(0x0013f350 + 0x208c) == 0xf) {
+        if (hero_view().substate == 0xf) {
             sub_001f93e0(L6_ADDR(0x002fd748), m);
             return;
         }
@@ -205,7 +205,7 @@ void blg_class1066_update_l6(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0: {
         const int32_t box = lw(pv + 4);
-        if (box < 0 || point_in_box(HERO_POS, box) == 0) break;
+        if (box < 0 || point_in_box(hero_view().pos.ee_addr(), box) == 0) break;
         const uint32_t set = lbu(m + 0x53);
         sb(m + 0x20, 1);
         if (set != 1) moby_anim_set(m, 1, 0, 5);

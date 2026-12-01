@@ -10,6 +10,7 @@
 //   class 1425  a steam vent: now and then (one frame in the level's 0x16219c - 1) a puff of particle 0x22 upward
 //   and the level's own build of the scenes' extras (cutscene_level_extras): the scene's mobys lit in its shots 3 and 4
 // The original's order of calls and float operations is kept. Header quartu_mobys.h.
+#include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/collision/collision.h>
@@ -149,7 +150,7 @@ void qua_class1257_update_l15(uint32_t m) {
             V(m + 0x10) = coll_hit_point();
             break;
         }
-        if (coll_hit_moby() == lwu(HERO_MOBY) || lwc1(pv + 0x8) < fpu_mul(frame_time(), u2f(0xc11ccccd))) {  // (-9.8)
+        if (coll_hit_moby() == hero_view().moby || lwc1(pv + 0x8) < fpu_mul(frame_time(), u2f(0xc11ccccd))) {  // (-9.8)
             sb(m + 0xbc, 1);
             V(m + 0x10) = coll_hit_point();
             vec3_reflect(bounce, V(pv), coll_hit_normal());

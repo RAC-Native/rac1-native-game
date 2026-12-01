@@ -14,6 +14,7 @@
 // +0xc0 the hit node, +0xd0 the aim's rotation (a quaternion), +0x100 its path, +0x110 / +0x114 the aim's yaw and its
 // speed, +0x118 / +0x11c its pitch and its speed, +0x120 the path point it walks to, +0x124 its wait, +0x128 its turn's
 // speed, +0x12c its walking speed, +0x130 the aim's reach, +0x134 the aim's sway, +0x138 / +0x13c its two pieces.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -30,7 +31,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position)
 constexpr float TWO_PI = 6.2831854820251465f;
 constexpr float AIM_TURN = 12.566370964050293f;  // (4 pi: the aim's acceleration, x the frame time's square)
 constexpr float AIM_TOP = 9.42477798461914f;     // (3 pi: its top speed, x the frame time)
@@ -53,7 +53,7 @@ uint32_t piece_spawn(uint32_t m, uint32_t turn) {
     sb(o + 0x30, 0x40);
     sh(o + 0x32, 0x40);
     sb(o + 0x31, 1);
-    sd(o + 0x38, ld(lwu(0x001413d0) + 0x38));
+    sd(o + 0x38, ld(hero_view().moby + 0x38));
     sh(o + 0x34, turn);
     lq_sq(o + 0x10, m + 0x10);
     sw(o + 0x94, 0);
@@ -138,9 +138,9 @@ void vf_trooper_frame_l18(uint32_t m) {
     sb(m + 0xa4, 0xff);
     const uint32_t target = pv + 0x70;
     if (target_select_any(m, target, 30.0f) != 2) {
-        if (vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 10.0f) {
-            sw(pv + 0xb0, lwu(0x001413d0));
-            lq_sq(target, lwu(0x001413d0) + 0x10);
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 10.0f) {
+            sw(pv + 0xb0, hero_view().moby);
+            lq_sq(target, hero_view().moby + 0x10);
         } else if (lwu(pv + 0xb0) != 0 && 30.0f < vec2_distance(V(m + 0x10), V(lwu(pv + 0xb0) + 0x10))) {
             sw(pv + 0xb4, 2);
         }
@@ -242,7 +242,7 @@ void vf_class1454_update_l18(uint32_t m) {
             swc1(vel + 8, fpu_mul(-sin_vu(lwc1(pv + 0x118)), speed));
             moby_sound_start(0, 0, m);
             spark_burst(m, muzzle, 0);
-            const bool far = 10.0f < vec2_distance(V(m + 0x10), V(HERO + 0x80));
+            const bool far = 10.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref());
             vf_rocket_spawn_l18(m, muzzle, vel, far ? 0 : 1);
         }
         if (lw(pv + 0xb4) != 2) break;

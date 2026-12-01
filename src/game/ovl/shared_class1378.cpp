@@ -5,6 +5,7 @@
 // Header shared_class1378.h.
 //
 // The pvars: the quads' scale in x +0 and in z +4.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1378.h>
 
 #include <game/math/vecmath.h>
@@ -54,13 +55,13 @@ void class1378_update(uint32_t m) {
     if (state != 1) return;
     const uint32_t sp = ee_stack_alloc(0xb0);
     const uint32_t local = sp, undo = sp + 0x10;
-    if (vec3_distance(V(m + 0x10), V(0x0013f3d0)) < 8.0f) {
-        vec3_sub(V(local), V(0x0013f420), V(m + 0x10));
+    if (vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+        vec3_sub(V(local), hero_view().centre.ref(), V(m + 0x10));
         mat3_transpose(M(undo), M(m + 0xc0));
         mat4_transform(V(local), V(local), M(undo));
         const float x = lwc1(local), y = lwc1(local + 4), z = lwc1(local + 8);
-        if (-5.0f < x && x < 5.0f && 0.0f < z && z < 8.0f) sb(0x0014161b, y < 0.5f ? state : 0u);
-        else if (0.0f < y) sb(0x0014161b, 0);
+        if (-5.0f < x && x < 5.0f && 0.0f < z && z < 8.0f) hero_view().byte_22cb = y < 0.5f ? state : 0u;
+        else if (0.0f < y) hero_view().byte_22cb = 0;
     }
     sub_001f93e0(draw_addr(), m);
     ee_stack_free(0xb0);

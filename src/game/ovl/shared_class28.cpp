@@ -14,6 +14,7 @@
 // point and fraction, +0x254 / +0x258 the drift, +0x25c, +0x260 the fire pause, +0x262 the firing timer, +0x264 the moby
 // it calls, +0x268 / +0x26c the body's turn and its rate, +0x270 / +0x274 the head's, +0x278 the yaw it fires at,
 // +0x27c the path's direction, +0x280 / +0x284 the tilt and its rate, +0x288 hidden for the difficulty.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class28.h>
 
 #include <game/collision/collision.h>
@@ -36,9 +37,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;   // the hero's position
-constexpr uint32_t HERO_MOBY = 0x001413d0;  // the hero's moby
-constexpr uint32_t UP_AXIS = 0x0013f5e0;    // the view's up axis
 constexpr uint32_t CLASS_TURRET = 0x1c;     // class 28
 
 // the level's tunings: +0 the third glow's reach, +8 .. +0x10 the muzzle's offsets, +0x1c the range, +0x20 the knock-back's
@@ -78,7 +76,7 @@ float yaw_to(uint32_t m, uint32_t t) {
     return atan2_f(fpu_sub(lwc1(t + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(t + 0x14), lwc1(m + 0x14)));
 }
 // the bolts it leaves (more on the difficulty 2)
-void drop_bolts(uint32_t m) { moby_drop_bolts(m, lbu(0x001413f4) == 2 ? 0x200u : 0u, -1); }
+void drop_bolts(uint32_t m) { moby_drop_bolts(m, hero_view().form == 2 ? 0x200u : 0u, -1); }
 // the path's state reset (its direction forward, no drift; with `turns` the body's and head's turns too: the words are
 // zeroed, the original copying the zeroed word's float into the drift's)
 void path_reset(uint32_t pv, bool turns) {
@@ -94,15 +92,15 @@ void path_reset(uint32_t pv, bool turns) {
 void thrown(uint32_t from, uint32_t sp, uint32_t speeds, uint32_t vel, float tilt_lo, float tilt_hi, uint32_t spins,
             uint32_t spin, uint32_t rates) {
     const uint32_t away = sp, side = sp + 0x10;
-    vec3_sub(V(away), V(from), V(HERO_POS));
+    vec3_sub(V(away), V(from), hero_view().pos.ref());
     {
         const float scale = lwc1(0x0015ed60);
         const float lo = fpu_mul(lwc1(speeds), scale), hi = fpu_mul(lwc1(speeds + 4), scale);
         swc1(away + 8, 0.0f);
         vec3_set_length(V(away), V(away), rand_range_f(lo, hi));
     }
-    vec3_cross_ba(V(side), V(UP_AXIS), V(away));
-    vec_rotate_axis(V(vel), V(away), V(UP_AXIS), rand_range_signed_f(tilt_lo, tilt_hi));
+    vec3_cross_ba(V(side), hero_view().up.ref(), V(away));
+    vec_rotate_axis(V(vel), V(away), hero_view().up.ref(), rand_range_signed_f(tilt_lo, tilt_hi));
     {
         const float scale = lwc1(0x0015ed60);
         swc1(spin, rand_range_f(fpu_mul(lwc1(spins), scale), fpu_mul(lwc1(spins + 4), scale)));
@@ -228,7 +226,7 @@ void class28_pick_target(uint32_t m) {
     if (target_select(m, point, 0, 0, zone + 0x10, lvd::path_n(zone), lwc1(pv + 0x234)) != 2 &&
         lwc1(pv + 0x234) < vec2_distance(V(m + 0x10), V(point)))
         sw(pv + 0x114, 2);
-    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, lwu(HERO_MOBY));
+    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, hero_view().moby);
 }
 
 // orig: L14:0x002b3358 L15:0x00297140
@@ -291,7 +289,7 @@ float class28_aim(uint32_t m, int32_t pitch_too, float yaw) {
         const uint32_t sp = ee_stack_alloc(0xb0);
         const uint32_t at = sp, rel = sp + 0x10, tilt = sp + 0x20;
         lq_sq(at, target + 0x10);
-        if (lwu(HERO_MOBY) == target) swc1(at + 8, fpu_sub(lwc1(at + 8), lwc1(0x0013f62c)));
+        if (hero_view().moby == target) swc1(at + 8, fpu_sub(lwc1(at + 8), hero_view().float_2dc));
         vec3_sub(V(rel), V(at), V(m + 0x10));
         swc1(rel + 8, fpu_add(lwc1(rel + 8), 1.5f));
         const float pitch = atan2_f(vec2_length(V(rel)), lwc1(rel + 8));
@@ -487,7 +485,7 @@ void class28_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     joint_node_scale(m, 2, pv + 0x120, 2.5f);
     if (lwu(pv + 0x288) != 0) {
-        if (lbu(0x001413f4) != 2) {
+        if (hero_view().form != 2) {
             const uint32_t flags = lhu(m + 0x34) | 0x41;
             sw(m + 0x94, 0);
             sh(m + 0x34, flags);

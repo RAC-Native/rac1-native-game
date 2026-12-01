@@ -7,6 +7,7 @@
 // path's start), the attach frame +0x60, where it is along the path +0xa4 (0 .. 1) at the speed +0xa8 toward +0xac, the
 // ride's time +0xb0 (seconds), its rise this frame +0xbc, the hero gone off it +0xb8, a pause +0xba, its sound +0xc4,
 // whether it carries the hero alone (+0xc8 0: the hero is told to hold still while it rides).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 
 // the sound in the moby's slot `slot` stopped when it is still the moby's and playing; the slot -1 (and the speed 0)
 void sound_off(uint32_t m, uint32_t pv) {
@@ -60,7 +60,7 @@ void gas_class1150_update_l9(uint32_t m) {
     const uint32_t path = lvd::path(lw(pv + 0xb4));
     bool on = true;
     if (lw(pv + 0xc0) != -1) {
-        bool switched = point_in_box(HERO_POS, lw(pv + 0xc0)) != 0;
+        bool switched = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc0)) != 0;
         if (!switched) {
             const int32_t idx = lh(m + 0xb2);
             if (lbu(L9_ADDR(0x001bb3b0) + static_cast<uint32_t>(idx) + 0x454) != 0) {
@@ -105,8 +105,8 @@ void gas_class1150_update_l9(uint32_t m) {
         case 0: {  // at the path's start: the hero nearer its end (or back on it after stepping off) sets it off
             if (!on) break;
             if (lh(pv + 0xb8) == 0 || moby_hero_on_l1(m) == 0) {
-                const float to_end = vec3_distance(V(HERO_POS), lvd::path_row(last));
-                if (!(vec3_distance(V(HERO_POS), lvd::path_row(start)) < to_end)) break;
+                const float to_end = vec3_distance(hero_view().pos.ref(), lvd::path_row(last));
+                if (!(vec3_distance(hero_view().pos.ref(), lvd::path_row(start)) < to_end)) break;
             }
             hold_hero(m, pv);
             set_off(m, pv, -1.0f);
@@ -115,8 +115,8 @@ void gas_class1150_update_l9(uint32_t m) {
         case 1: {  // at its end
             if (!on) break;
             if (lh(pv + 0xb8) == 0 || moby_hero_on_l1(m) == 0) {
-                const float to_start = vec3_distance(V(HERO_POS), lvd::path_row(start));
-                if (!(vec3_distance(V(HERO_POS), lvd::path_row(last)) < to_start)) break;
+                const float to_start = vec3_distance(hero_view().pos.ref(), lvd::path_row(start));
+                if (!(vec3_distance(hero_view().pos.ref(), lvd::path_row(last)) < to_start)) break;
             }
             hold_hero(m, pv);
             moby_sound_start(1, 0, m);
@@ -125,8 +125,8 @@ void gas_class1150_update_l9(uint32_t m) {
         }
         case 2: {  // riding
             bool stop = lh(pv + 0xba) != 0;
-            if (!stop && lwc1(pv + 0xbc) < 0.0f && vec2_distance(V(pos), V(HERO_POS)) < 2.0f &&
-                abs_f(fpu_sub(lwc1(HERO_POS + 8), lwc1(m + 0x18))) < 4.0f && 1.0f < fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8))) {
+            if (!stop && lwc1(pv + 0xbc) < 0.0f && vec2_distance(V(pos), hero_view().pos.ref()) < 2.0f &&
+                abs_f(fpu_sub(hero_view().pos.z, lwc1(m + 0x18))) < 4.0f && 1.0f < fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) {
                 // the hero under it going down: a pause
                 if (lh(pv + 0xba) == 0) sh(pv + 0xba, static_cast<uint32_t>(frame_scale_i(30)));
                 stop = true;
@@ -184,7 +184,7 @@ void gas_class1150_update_l9(uint32_t m) {
         ee_stack_free(0x10);
     }
     if (moby_hero_on_l1(m) != 0) return;
-    if (!(2.0f < vec2_distance(V(pos), V(HERO_POS)))) return;
+    if (!(2.0f < vec2_distance(V(pos), hero_view().pos.ref()))) return;
     if (lh(pv + 0xba) == 0) sh(pv + 0xb8, 1);
 }
 

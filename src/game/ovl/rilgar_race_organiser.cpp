@@ -20,6 +20,7 @@
 // - 1.02 Gameplay, fix 10: talk_update (and the race's start) skipped while the hero is in the state 0x1d, and his input
 //   locked (+0x20ac) as the race starts. The PAL 2.00 disc's own code (0x3180a8, 0x318150): taken there whatever the row
 //   (region_core_moved), as kalebo_race_organiser.cpp's class 1455; the PAL 1.00 disc does not have it.
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -40,9 +41,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;     // the hero's block (+0x80 his position, +0x100 his velocity, +0x198 his state's frames)
-constexpr uint32_t HERO = 0x0013f3d0;  // his position
-constexpr uint32_t AIM = 0x0013f420;   // his head (the point characters look at)
 
 // a timer word ticked (timer_tick_i32 on the word, written back): 0 while it runs
 int32_t tick(uint32_t a) {
@@ -55,8 +53,8 @@ int32_t tick(uint32_t a) {
 // the hero on the start line, the camera's rows set for the race
 void hero_to_start_line() {
     hero_place(L5_ADDR(0x00215bc0), L5_ADDR(0x00215bd0), 0, 1);
-    V(0x00141050) = V(L5_ADDR(0x00215be0));
-    V(0x00141060) = V(L5_ADDR(0x00215bf0));
+    hero_view().cutscene_pos.ref() = V(L5_ADDR(0x00215be0));
+    hero_view().cutscene_rot.ref() = V(L5_ADDR(0x00215bf0));
 }
 
 // the hero back beside the organiser
@@ -126,7 +124,7 @@ void ril_class918_update_l5(uint32_t m) {
         talk_init(m, pv);
         band_set(m);
     } else if (st == 1) {  // (0x00316be0) waiting to be talked to; the race's start
-        if (!(fix10 && lw(g::HERO_STATE) == 0x1d)) {
+        if (!(fix10 && hero_view().state == 0x1d)) {
             if (talk_update(m, pv) != 0) {
                 hero_walk_to_l1(2.0f, m);
                 sb(m + 0x20, 3);
@@ -137,7 +135,7 @@ void ril_class918_update_l5(uint32_t m) {
                 sh(pv + 0x36, 2);
                 sb(m + 0xbc, 0);
                 hero_to_start_line();
-                if (fix10) sb(P + 0x20ac, 1);  // (1.02 Gameplay, fix 10: the hero's input locked)
+                if (fix10) hero_view().byte_20ac = 1;  // (1.02 Gameplay, fix 10: the hero's input locked)
                 music_track_request(2, 6);
             }
         }
@@ -200,16 +198,16 @@ void ril_class918_update_l5(uint32_t m) {
     const uint32_t anim = lbu(m + 0x53);
     if (anim == 0 || anim == 2) {
         bool facing = false;
-        if (vec2_distance(V(m + 0x10), V(HERO)) < 8.0f) {
-            const float to_hero = atan2_f(fpu_sub(lwc1(AIM), lwc1(m + 0x10)), fpu_sub(lwc1(AIM + 4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float to_hero = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             facing = angle_dist(lwc1(m + 0x48), to_hero) < 1.5707963705062866f;
         }
         if (facing) {
-            if (0.009999999776482582f < vec3_length(V(P + 0x100))) sw(pv + 0x248, static_cast<uint32_t>(frame_scale_i(0x78)));
+            if (0.009999999776482582f < vec3_length(hero_view().vel.ref())) sw(pv + 0x248, static_cast<uint32_t>(frame_scale_i(0x78)));
             else tick(pv + 0x248);
         } else if (lw(pv + 0x248) != 0) {
             sw(pv + 0x248, 0);
-            V(pv + 0x250) = V(AIM);
+            V(pv + 0x250) = hero_view().centre.ref();
         }
         if (tick(pv + 0x24c) != 0) {
             sw(pv + 0x24c, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 300.0f)))));
@@ -220,7 +218,7 @@ void ril_class918_update_l5(uint32_t m) {
         }
         Vec4 target;
         if (lw(pv + 0x248) != 0) {
-            target = V(AIM);
+            target = hero_view().centre.ref();
             k = 0.029999999329447746f;
             damping = 0.30000001192092896f;
         } else {
@@ -243,15 +241,15 @@ void ril_class918_update_l5(uint32_t m) {
 
     // ---- the cheer: the hero within 15 before him doing a trick (state 0xb at its sub-state 0xf) raises it (at most 20),
     // standing (state 4) for a third of a second lowers it every tenth frame
-    if (vec2_distance(V(m + 0x10), V(HERO)) < 15.0f) {
-        const float to_hero = atan2_f(fpu_sub(lwc1(P + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(P + 0x84), lwc1(m + 0x14)));
+    if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 15.0f) {
+        const float to_hero = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
         if (angle_dist(lwc1(m + 0x48), to_hero) < 1.2217304706573486f) {
-            if (lw(P + 0x2084) == 0xb && lw(P + 0x198) == 0xf) {
+            if (hero_view().state == 0xb && hero_view().state_frames == 0xf) {
                 const int32_t cheer = lw(pv + 0x260) + 1;
                 sw(pv + 0x260, static_cast<uint32_t>(cheer < 21 ? cheer : 20));
                 sw(L5_ADDR(0x00161ed0), lwu(pv + 0x260));
             }
-            if (lw(P + 0x2084) == 4 && frame_scale_i(0x14) < lw(P + 0x198) && ee_rem(lw(L5_ADDR(0x0015f5cc)), 10) == 0) {
+            if (hero_view().state == 4 && frame_scale_i(0x14) < hero_view().state_frames && ee_rem(lw(L5_ADDR(0x0015f5cc)), 10) == 0) {
                 const int32_t cheer = lw(pv + 0x260) - 1;
                 sw(pv + 0x260, static_cast<uint32_t>(cheer < 0 ? 0 : cheer));
                 sw(L5_ADDR(0x00161ed0), lwu(pv + 0x260));

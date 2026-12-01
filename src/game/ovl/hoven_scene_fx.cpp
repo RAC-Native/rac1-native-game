@@ -2,6 +2,7 @@
 // draw callback 0x308350), class 1404 (box trigger starting cutscene `pv + 8`, with the 1.02 walk-to byte fork), class 1557
 // (scene moby smoke during scenes 1 and 7), and class 1901 (waterfall / ice UV-scroll controller queuing draw callback
 // 0x30be68). Level 12 only: `orig: L12:`, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_mobys.h>
 #include <game/ovl/checkpoint.h>
@@ -72,14 +73,13 @@ void hov_class1404_update_l12(uint32_t m) {
         moby_retire(m);
         return;
     }
-    constexpr uint32_t kHero = 0x0013f3d0u;
-    if (point_in_box(kHero, lw(pv + 0)) == 0) return;
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0)) == 0) return;
 
     sb(0x0013d388u + lwu(pv + 4) + 0x5c, 1);
     const uint32_t scene = OV(0x0016c860);
-    lq_sq(scene + 0x10, kHero);
-    swc1(scene + 0x18, lwc1(kHero + 0x258));
-    lq_sq(scene + 0x20, kHero + 0x10);
+    lq_sq(scene + 0x10, hero_view().pos.ee_addr());
+    swc1(scene + 0x18, hero_view().ground_z);
+    lq_sq(scene + 0x20, hero_view().rot.ee_addr());
     if (region_core_moved()) sb(scene + 0x4a, 1);  // (region: the 1.02 build's walk-to flag, a byte at +0x4a)
     else sh(scene + 0x46, 1);
     cutscene_start(lw(pv + 8));

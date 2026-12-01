@@ -13,6 +13,7 @@
 //   class 624  +0 its velocity while it falls, +0x20 the ring's growth per frame, +0x24 its radius, +0x28 the radius it ends at,
 //              +0x2c the wait on the ground, +0x30 its glow's phase, +0x34 a moby its segments ignore
 //   class 628  +0 its radius, +4 its glow (grows), +8 its life (frames), +0xc the moby it hurts for (the boss)
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/devastator.h>
@@ -29,7 +30,6 @@ namespace rac1 {
 namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-constexpr uint32_t HERO_POS = 0x0013f3d0;   // the hero's position (0x13f350 + 0x80)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address, and the stale lanes they
 // read are the fresh frame's, as in the transliteration)
@@ -75,7 +75,7 @@ void face_along(uint32_t m, uint32_t dir) {
 // The push of a hit toward the hero, flat: `push` = the way from `from` to the hero, its z 0, of length dt * 4, then its
 // z set to dt * 4 (a hop); the hit record at `rec` made from it with damage `dmg` and the flags 0x10001.
 void hit_toward_hero(uint32_t m, uint32_t from, uint32_t rec, uint32_t push, float dmg) {
-    vec3_sub(V(push), V(HERO_POS), V(from));
+    vec3_sub(V(push), hero_view().pos.ref(), V(from));
     sw(push + 8, 0);
     vec3_set_length(V(push), V(push), fpu_mul(dt(), 4.0f));
     swc1(push + 8, fpu_mul(dt(), 4.0f));
@@ -97,7 +97,7 @@ void vf_class41_update_l18(uint32_t m) {
     swc1(m + 0x40, angle_add(lwc1(m + 0x40), fpu_mul(dt(), u2f(0x40c90fdbu))));  // (2 pi a second)
     if (lh(pv + 0x12) != 0) {
         const float speed = vec3_length(V(pv));
-        vec3_sub(V(pv), V(0x0013f410), V(pos));
+        vec3_sub(V(pv), hero_view().camera_focus.ref(), V(pos));
         const float d = vec3_length(V(pv));
         if (speed < d) {
             vec3_set_length(V(pv), V(pv), speed);
@@ -154,7 +154,7 @@ void vf_shell_blast_l18(uint32_t m, uint32_t dir) {
     const float radius = (flags & 4) != 0 ? 0.0f : 1.5f;
     explosion_effect(m, sp + 0x20, m + 0x10, 0x14, 6, 0x20, 1, 0, 0, -1, 0, radius, 1.0f, b, c, 9.0f, s, 5.0f);
     if (radius == 0.0f) return;
-    if (lbu(0x001413f4) != 2) return;  // (the hero's movement mode: 2 Giant Clank)
+    if (hero_view().form != 2) return;  // (the hero's movement mode: 2 Giant Clank)
     moby_sphere_contact(m, m + 0x10, 2, 0, 1, 0, 2.0f, lwc1(L18_ADDR(0x0016196c)), 1.0f);
 }
 
@@ -167,7 +167,7 @@ void vf_shell_blast_l18(uint32_t m, uint32_t dir) {
 void vf_class564_update_l18(uint32_t m) {
     const Frame f(384);
     const uint32_t sp = f.sp, pv = lwu(m + 0x78), pos = m + 0x10;
-    if (lw(g::HERO_STATE) == 0x72 || lw(L18_ADDR(0x0015f5c4)) == 2) {
+    if (hero_view().state == 0x72 || lw(L18_ADDR(0x0015f5c4)) == 2) {
         moby_retire(m);
         return;
     }
@@ -283,7 +283,7 @@ void vf_ring_hurt_l18(uint32_t m) {
 void vf_class624_update_l18(uint32_t m) {
     const Frame f(288);
     const uint32_t sp = f.sp, pv = lwu(m + 0x78), pos = m + 0x10;
-    if (lw(g::HERO_STATE) == 0x72 || lw(L18_ADDR(0x0015f5c4)) == 2) {
+    if (hero_view().state == 0x72 || lw(L18_ADDR(0x0015f5c4)) == 2) {
         moby_retire(m);
         return;
     }
@@ -373,9 +373,9 @@ void vf_class628_update_l18(uint32_t m) {
         moby_retire(m);
         return;
     }
-    if (vec2_distance(V(pos), V(HERO_POS)) < fpu_add(lwc1(pv + 0), 0.5f)) {
+    if (vec2_distance(V(pos), hero_view().pos.ref()) < fpu_add(lwc1(pv + 0), 0.5f)) {
         hit_toward_hero(m, pos, sp, sp + 0x30, 1.0f);
-        moby_hit_record(lwu(g::HERO_MOBY), sp);
+        moby_hit_record(hero_view().moby, sp);
     }
     swc1(pv + 4, fpu_add(lwc1(pv + 4), fpu_mul(lwc1(L18_ADDR(0x00161ca0)), dt())));
     if ((lwu(L18_ADDR(0x0015f5cc)) & 4) == 0) moby_sphere_contact(lwu(pv + 0xc), pos, 0x10000, 0, 1, 0, lwc1(pv + 0), 1.0f, 1.0f);

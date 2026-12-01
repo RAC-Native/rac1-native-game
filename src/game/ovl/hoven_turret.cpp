@@ -2,6 +2,7 @@
 // callback 0x3028c8; helper 0x302c58) and 1267 (the missile turret Ratchet mounts to shoot down the planetary defense
 // gunships and dropship, queuing draw callbacks 0x304218 and 0x304d98; helpers 0x3032e8 and 0x303370). Level 12 only:
 // `orig: L12:`, level data through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -123,7 +124,7 @@ void hov_class1259_update_l12(uint32_t m) {
         lvd::path_copy_row(sp + 0x0, path + 0x10);
         lvd::path_copy_row(sp + 0x10, path + 0x20);
         vec4_lerp(m + 0x10, sp + 0x0, sp + 0x10, t);
-        if (64.0f < vec2_distance(V(m + 0x10), V(0x0013f3d0))) return;
+        if (64.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref())) return;
         if (lbu(m + 0x31) == 0) {
             const uint32_t mate2 = lwu(L12_ADDR(0x0015ffd8)) + (lwu(pv + 0x2314) << 8);
             if (lbu(mate2 + 0x31) == 0) {
@@ -234,12 +235,12 @@ void hov_class1267_update_l12(uint32_t m) {
         break;
     case 3: {  // (0x00303660)
         moby_chain_point_v(m, 3, V(sp + 0x20));
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 7.0f || lwu(0x0013f64c) == m) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 7.0f || hero_view().word_2fc.as<uint32_t>() == m) {
             const float target_z = fpu_sub(lwc1(pv + 0xa0), u2f(0x3f99999au));
             const float z = lwc1(m + 0x18);
             swc1(m + 0x18, fpu_add(z, fpu_mul(fpu_sub(target_z, z), u2f(0x3de147aeu))));
             const float to_hero =
-                atan2_f(fpu_sub(lwc1(0x0013f3d0), lwc1(m + 0x10)), fpu_sub(lwc1(0x0013f3d4), lwc1(m + 0x14)));
+                atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
             const float diff = angle_add(angle_sub(to_hero, lwc1(m + 0x48)), u2f(0x3fc90fdbu));
             const float vel_yaw = fpu_mul(angle_add(lwc1(pv + 0xa4), fpu_mul(diff, u2f(0x3c23d70au))), u2f(0x3f666666u));
             swc1(pv + 0xa4, vel_yaw);
@@ -248,10 +249,10 @@ void hov_class1267_update_l12(uint32_t m) {
             const float z = lwc1(m + 0x18), z0 = lwc1(pv + 0xa0);
             if (z < z0) swc1(m + 0x18, fpu_add(z, lwc1(0x0015ed6c)));
             else swc1(m + 0x18, z0);
-            if (lwu(0x0013f64c) != m && lw(pv + 0x98) != -1) moby_sound_start(2, 0, m);
+            if (hero_view().word_2fc.as<uint32_t>() != m && lw(pv + 0x98) != -1) moby_sound_start(2, 0, m);
         }
-        const uint32_t hm = lwu(0x001413d0);
-        if (vec2_distance(V(m + 0x10), V(hm + 0x10)) < u2f(0x3fa66666u) && frame_scale_i(0xf) < lw(0x0013f650)) {
+        const uint32_t hm = hero_view().moby;
+        if (vec2_distance(V(m + 0x10), V(hm + 0x10)) < u2f(0x3fa66666u) && frame_scale_i(0xf) < hero_view().word_300) {
             camera_scripted_set(m + 0x10, m + 0x40, 1, 0, 0);
             if (lbu(m + 0x53) != 5) moby_set_anim(m, 5, 0);
             hero_set_state(0x32, 1);
@@ -264,12 +265,12 @@ void hov_class1267_update_l12(uint32_t m) {
         break;
     }
     case 4: {  // (0x00303884)
-        sb(0x001413f5, 1);
+        hero_view().byte_20a5 = 1;
         sw(L12_ADDR(0x00161f00), 1);
-        sw(0x0013f51c, static_cast<uint32_t>(frame_scale_i(0x78)));
+        hero_view().word_1cc = static_cast<uint32_t>(frame_scale_i(0x78));
         const uint32_t hide_t = static_cast<uint32_t>(frame_scale_i(0x78));
         const int32_t sc = lw(L12_ADDR(0x0015f5c4));
-        sw(0x0013f510, hide_t);
+        hero_view().word_1c0 = hide_t;
         if (sc != 2 && lw(L12_ADDR(0x001619a0)) == 0) {
             draw_callback_add(L12_ADDR(0x00304218), m);
         }
@@ -283,9 +284,9 @@ void hov_class1267_update_l12(uint32_t m) {
             sb(m + 0xa4, 0xff);
         }
         if (lw(L12_ADDR(0x00161f24)) == 0) {
-            if ((lbu(0x0014095f) & 1u) != 0) {
+            if ((hero_view().byte_160f & 1u) != 0) {
                 if (100.0f < lwc1(pv + 0x8c)) sw(L12_ADDR(0x00161f20), lwu(L12_ADDR(0x00161f20)) - 1u);
-                sb(0x0014095f, 0);
+                hero_view().byte_160f = 0;
                 hero_lost();
             }
             if (lwc1(pv + 0x8c) <= 0.0f) {
@@ -325,7 +326,7 @@ void hov_class1267_update_l12(uint32_t m) {
         }
         if (lw(L12_ADDR(0x001619a0)) != 0) return;
 
-        float sx = lwc1(0x00141070), sy = lwc1(0x00141074);
+        float sx = hero_view().stick_move.x, sy = hero_view().stick_move.y;
         swc1(sp + 0x20, sx);
         if (lw(0x0015eddc) == 0) sy = -sy;
         swc1(sp + 0x24, sy);

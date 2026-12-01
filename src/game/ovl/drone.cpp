@@ -9,6 +9,7 @@
 // heading around the hero, +0x30 the target moby (+0x48 its class, to tell a reused moby), +0x34 / +0x40 the pitch / heading
 // it heads for, +0x3c its height, +0x4c / +0x50 its two trail particles, +0x54 its slot, +0x56 its hit points against
 // class 0x4d6, +0x58 / +0x5c the turn rates of its heading / pitch.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -23,16 +24,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350u;              // the hero struct
-constexpr uint32_t HERO_POS = P + 0x80u;
-constexpr uint32_t SWARM_TURN = P + 0x1ff4u;     // u8
-constexpr uint32_t SWARM_COUNT = P + 0x1ff6u;    // u8
-constexpr uint32_t SWARM_ACTIVE = P + 0x1ff7u;   // u8
-constexpr uint32_t SWARM_SPIN = P + 0x1ff8u;     // float
-constexpr uint32_t SWARM_TARGETS = P + 0x1ffcu;  // 9 words
-constexpr uint32_t SWARM_SLOTS = P + 0x2020u;    // 6 words
-constexpr uint32_t HERO_MOBY = P + 0x2080u;
-constexpr uint32_t HERO_MODE = P + 0x2084u;
 constexpr uint32_t FRAME_DT = 0x0015ed60u;      // the frame's time step (1.0 at 60 Hz)
 constexpr uint32_t FRAME_SCALE = 0x0015ed6cu;
 constexpr uint32_t FRAME_SCALE_2 = 0x0015ed70u;
@@ -94,31 +85,30 @@ void face_step(uint32_t m, const Vec4& from) {
 // the targets taken listed, and a new target given to the free drone closest to it.
 // orig: (helper) part of 0x002ce358
 void swarm_frame(uint32_t m) {
-    sb(SWARM_TURN, 1);
-    sb(SWARM_ACTIVE, 0);
-    swc1(SWARM_SPIN, angle_add(lwc1(SWARM_SPIN), fpu_mul(lwc1(FRAME_DT), u2f(0x3d4ccccdu))));
+    hero_view().drone_turn = 1;
+    hero_view().drones_alive = 0;
+    hero_view().swarm_spin = angle_add(hero_view().swarm_spin, fpu_mul(lwc1(FRAME_DT), u2f(0x3d4ccccdu)));
     int32_t live = 0;
     for (uint32_t k = 0; k < 6; ++k) {
-        const uint32_t slot = SWARM_SLOTS + k * 4;
-        const uint32_t d = lwu(slot);
+        const uint32_t d = hero_view().swarm_drones[k];
         if (d == 0) continue;
         if (lh(d + 0xa6) != 0x1df || moby_dying(d)) {
-            sw(slot, 0);
+            hero_view().swarm_drones[k] = 0;
             continue;
         }
-        sw(SWARM_TARGETS + static_cast<uint32_t>(live) * 4, lwu(lwu(d + 0x78) + 0x30));
+        hero_view().swarm_targets[static_cast<uint32_t>(live)] = lwu(lwu(d + 0x78) + 0x30);
         ++live;
-        if (lbu(d + 0x20) < 4) sb(SWARM_ACTIVE, lbu(SWARM_ACTIVE) + 1u);
+        if (lbu(d + 0x20) < 4) hero_view().drones_alive = hero_view().drones_alive + 1u;
     }
-    for (int32_t i = live; i < 9; ++i) sw(SWARM_TARGETS + static_cast<uint32_t>(i) * 4, 0);
+    for (int32_t i = live; i < 9; ++i) hero_view().swarm_targets[static_cast<uint32_t>(i)] = 0;
 
-    const uint32_t target = drone_target_find(HERO_POS, SWARM_TARGETS);
+    const uint32_t target = drone_target_find(hero_view().pos.ee_addr(), hero_view().swarm_targets.ee_addr());
     if (target == 0) return;
     Vec4 aim = target_point(target);
     uint32_t best = 0;
     float best_dist = 1000000.0f;
     for (uint32_t k = 0; k < 6; ++k) {
-        const uint32_t d = lwu(SWARM_SLOTS + k * 4);
+        const uint32_t d = hero_view().swarm_drones[k];
         if (d == 0) continue;
         const uint32_t busy = lwu(lwu(d + 0x78) + 0x30);
         if (busy != 0 && !moby_dying(busy)) continue;
@@ -137,7 +127,7 @@ void swarm_frame(uint32_t m) {
     sb(best + 0x20, 3);
     const int32_t r = ee_rem(libc_rand(), 3);
     moby_sound_start(r + (0 < r ? 1 : 0), 0, m);
-    sw(SWARM_TARGETS + static_cast<uint32_t>(live) * 4, lwu(bp + 0x30));
+    hero_view().swarm_targets[static_cast<uint32_t>(live)] = lwu(bp + 0x30);
 }
 }  // namespace
 
@@ -248,20 +238,20 @@ void particle_37_update(uint32_t p) {
 void drone_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t mode = lw(GAME_MODE);
-    if (mode == 2 || mode == 5 || mode == 6 || lw(HERO_MODE) == 0x32) {
+    if (mode == 2 || mode == 5 || mode == 6 || hero_view().state == 0x32) {
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
         return;
     }
     sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
 
     if (lbu(m + 0x20) < 5) {
-        const uint32_t turn = lbu(SWARM_TURN) + 1u;
-        sb(SWARM_TURN, turn);
-        if (lbu(SWARM_COUNT) < (turn & 0xffu)) swarm_frame(m);
+        const uint32_t turn = hero_view().drone_turn + 1u;
+        hero_view().drone_turn = turn;
+        if (hero_view().drone_count < (turn & 0xffu)) swarm_frame(m);
 
         // the place the drone circles at: by its turn among the swarm
-        const int32_t count = lbu(SWARM_COUNT);
-        const int32_t idx = lbu(SWARM_TURN);
+        const int32_t count = hero_view().drone_count;
+        const int32_t idx = hero_view().drone_turn;
         const int32_t n = count + 1;
         const float fcount = static_cast<float>(count != 0 ? count : 1);
         swc1(pv + 0x40, fpu_sub(fpu_mul(fpu_div(int_to_float(idx), fcount), TWO_PI), PI));
@@ -295,7 +285,7 @@ void drone_update(uint32_t m) {
         swc1(m + 0x2c, fpu_add(scale, fpu_mul(fpu_sub(lwc1(lwu(m + 0x24) + 0x24), scale), ease)));
         const float radius = lwc1(pv + 0x20);
         swc1(pv + 0x20, fpu_add(radius, fpu_mul(fpu_sub(1.0f, radius), ease)));
-        const float heading_to = angle_add(lwc1(pv + 0x40), lwc1(SWARM_SPIN));
+        const float heading_to = angle_add(lwc1(pv + 0x40), hero_view().swarm_spin);
         const float dh = angle_sub(heading_to, lwc1(pv + 0x28));
         swc1(pv + 0x28, angle_add(lwc1(pv + 0x28), fpu_mul(dh, fpu_mul(lwc1(FRAME_DT), u2f(0x3d4ccccdu)))));
         const float dp = angle_sub(lwc1(pv + 0x34), lwc1(pv + 0x24));
@@ -311,7 +301,7 @@ void drone_update(uint32_t m) {
         mat4_transform(off, off, rot);
 
         Vec4& w = V(want);
-        vec3_add(w, V(HERO_POS), V(lwu(HERO_MOBY) + 0xe0));
+        vec3_add(w, hero_view().pos.ref(), V(hero_view().moby + 0xe0));
         w.x = fpu_add(w.x, off.x);
         w.y = fpu_add(w.y, off.y);
         const float height = lwc1(pv + 0x3c);
@@ -405,8 +395,8 @@ void drone_update(uint32_t m) {
         break;
     }
     case 5:  // gone: off the swarm
-        sb(SWARM_COUNT, lbu(SWARM_COUNT) - 1u);
-        sw(SWARM_SLOTS + static_cast<uint32_t>(static_cast<int32_t>(lh(pv + 0x54))) * 4, 0);
+        hero_view().drone_count = hero_view().drone_count - 1u;
+        hero_view().swarm_drones[static_cast<uint32_t>(static_cast<int32_t>(lh(pv + 0x54)))] = 0;
         moby_retire(m);
         ee_stack_free(0x60);
         return;

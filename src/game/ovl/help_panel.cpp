@@ -1,4 +1,5 @@
 // Help message panel HUD callbacks (init 0x00237190, update 0x002371e0, draw 0x00237200).
+#include <game/hero/hero.h>
 #include <game/ovl/help_panel_tr.h>
 
 #include <game/lib/libc.h>
@@ -88,7 +89,7 @@ void help_panel_draw_tr(uint32_t e) {
     const Vec4 kiosk = (level == 5)
         ? Vec4{u2f(0x43934000u), u2f(0x43616666u), u2f(0x42c80000u), 0.0f}
         : Vec4{u2f(0x42e76666u), u2f(0x438f8000u), u2f(0x42ef0000u), 0.0f};
-    if (!(vec3_distance(V(0x0013f3d0u), kiosk) < 5.0f)) {
+    if (!(vec3_distance(hero_view().pos.ref(), kiosk) < 5.0f)) {
         return;
     }
 

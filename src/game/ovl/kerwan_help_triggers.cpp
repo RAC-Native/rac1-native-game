@@ -5,6 +5,7 @@
 // event: the count, the first time in 10 s units, the levels seen on). Header kerwan_mobys.h, registered in
 // kerwan_mobys.cpp. Addresses are Kerwan's (`orig: L3:`); the engine's words shared with Veldin are the level's own (OV),
 // the base ELF's (the hero 0x13f350, the game's flags 0x13d3xx, the stats, the clock 0x15eea4) are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kerwan_mobys.h>
@@ -16,13 +17,11 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;         // the hero
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // his position
 constexpr OvConst<0x00179410u> HELP{};     // the help state: +0 the message shown, +0x24 its voice line
 
 // the hero standing (his move state below 2, or 9)
 bool standing() {
-    const uint32_t st = lwu(P + 0x208c);
+    const uint32_t st = hero_view().substate.as<uint32_t>();
     return st < 2u || st == 9u;
 }
 // no help message up
@@ -41,7 +40,7 @@ void event_note(uint32_t rec, bool saturate) {
     sw(rec + 4, lwu(rec + 4) | (1u << (lwu(0x0015ed84) & 31)) | 0x80000000u);
 }
 // the hero in the box of the pvar word `word`
-bool in_box(uint32_t word) { return point_in_box(HERO_POS, lw(word)) != 0; }
+bool in_box(uint32_t word) { return point_in_box(hero_view().pos.ee_addr(), lw(word)) != 0; }
 // a help (text `id`, index `i`) from the box `word`, for the hero standing in it, no message up and `unseen`
 void box_help(uint32_t word, int32_t id, int32_t i, bool (*unseen)(uint32_t)) {
     if (!in_box(word) || !standing() || !help_free()) return;
@@ -101,34 +100,34 @@ void kerwan_class1342_update_l3(uint32_t m) {
     for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
         const uint32_t cd = lwu(o + 0x24);
         if (cd == 0 || lh(cd + 0x46) != 5) continue;
-        if (vec2_distance(V(o + 0x10), V(HERO_POS)) < 8.0f) ++near;
+        if (vec2_distance(V(o + 0x10), hero_view().pos.ref()) < 8.0f) ++near;
     }
     bool hint = false;
-    if (in_box(pv + 0x3c) && near == 0 && standing() && lw(P + 0x2084) != 0x1e && inventory_view().owned[0xf] != 0 &&
+    if (in_box(pv + 0x3c) && near == 0 && standing() && hero_view().state != 0x1e && inventory_view().owned[0xf] != 0 &&
         !(static_cast<int32_t>(sub_00233e98(0xf)) < 21) && help_free() && lhu(help_rec(0x4a)) == 0 && lhu(event_rec(0x13)) == 0) {
         sub_00203908(0x4e20, 0x4a);
         hint = true;
     }
-    if (!hint && lw(P + 0x2084) == 0x1e) event_note(event_rec(0x13), true);
+    if (!hint && hero_view().state == 0x1e) event_note(event_rec(0x13), true);
     if (in_box(pv + 0x38) && standing() && lw(OV(0x0015f68c)) < 3 && help_free() && lhu(help_rec(0x40)) == 0) sub_00203908(0x3ec, 0x40);
-    if (in_box(pv + 0x38) && standing() && lw(P + 0x2084) == 1 && lw(OV(0x0015f688)) == -1 && help_free() &&
+    if (in_box(pv + 0x38) && standing() && hero_view().state == 1 && lw(OV(0x0015f688)) == -1 && help_free() &&
         lhu(help_rec(0x40)) != 0 && lhu(help_rec(0x41)) == 0)
         sub_00203908(0x3ed, 0x41);
     box_help(pv + 0x40, 0xbc0, 0x54, never_shown);
     if (lw(OV(0x0015f5c4)) == 0 && inventory_view().given[0xc] != 0 && help_free() && lhu(help_rec(0x19)) == 0) sub_00203908(0xbbd, 0x19);
     if (in_box(pv + 0x34) && lhu(event_rec(0xf)) == 0 && standing()) event_note(event_rec(0xf), false);
     // the hero's hits (his word +0x988) until event 0xf: help 0x1a from the third
-    if (lw(P + 0x988) != 0 && lhu(event_rec(0xf)) == 0) {
-        sw(P + 0x988, 0);
+    if (hero_view().word_988 != 0 && lhu(event_rec(0xf)) == 0) {
+        hero_view().word_988 = 0;
         sw(pv + 0x54, lwu(pv + 0x54) + 1);
     }
     if (lhu(event_rec(0xf)) == 0 && standing() && !(lw(pv + 0x54) < 3) && help_free() && lhu(help_rec(0x1a)) == 0) sub_00203908(0xbbe, 0x1a);
-    if (lw(P + 0x2084) == 0x74 && lhu(event_rec(0x10)) == 0) event_note(event_rec(0x10), false);
-    if (in_box(pv + 0x2c) && lhu(event_rec(0x10)) == 0 && lw(P + 0x208c) == 6 && lw(P + 0x10b8) == 8 && help_free() &&
+    if (hero_view().state == 0x74 && lhu(event_rec(0x10)) == 0) event_note(event_rec(0x10), false);
+    if (in_box(pv + 0x2c) && lhu(event_rec(0x10)) == 0 && hero_view().substate == 6 && hero_view().slots[0].item == 8 && help_free() &&
         lhu(help_rec(0x1b)) == 0)
         sub_00203908(0xbbf, 0x1b);
     box_help(pv + 0x44, 0x4e2f, 0x79, never_shown);
-    if (in_box(pv + 0x7c) && lwu(P + 0x208c) < 2u && lhu(help_rec(0x4f)) == 0 && lhu(event_rec(0x14)) == 0) {
+    if (in_box(pv + 0x7c) && hero_view().substate.as<uint32_t>() < 2u && lhu(help_rec(0x4f)) == 0 && lhu(event_rec(0x14)) == 0) {
         int32_t owned = 0;
         for (uint32_t i = 0; i < 37; ++i) {
             if (lw(OV(0x00179ac8) + i * 0x4c) != 0 || i == 8 || i == 0x18) continue;

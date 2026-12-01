@@ -1,6 +1,7 @@
 // Kerwan's own moby classes, part 1: the small props, citizens and mechanisms. Header
 // kerwan_mobys.h. Addresses are Kerwan's (`orig: L3:`); data only Kerwan
 // has is L3_ADDR, the globals the engine shares with Veldin are the level's own (OV), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -26,8 +27,8 @@ namespace rac1 {
 // only): this port serves it.
 // orig: L3:0x002dc310 L10:0x002d7fe8
 void fred_update_l3(uint32_t m) {
-    (void)vec3_distance(V(m + 0x10), V(0x0013f3d0));
-    const float to = atan2_f(fpu_sub(lwc1(0x0013f3d0), lwc1(m + 0x10)), fpu_sub(lwc1(0x0013f3d4), lwc1(m + 0x14)));  // (the hero's x, y)
+    (void)vec3_distance(V(m + 0x10), hero_view().pos.ref());
+    const float to = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));  // (the hero's x, y)
     (void)angle_dist(to, lwc1(m + 0x48));
     moby_retire(m);
 }
@@ -345,7 +346,7 @@ void kerwan_class914_update_l3(uint32_t m) {
     }
     switch (lbu(m + 0x20)) {
     case 0:
-        sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));  // the hero's colour
+        sd(m + 0x38, ld(hero_view().moby + 0x38));  // the hero's colour
         sb(m + 0x20, 1);
         talk_init(m, pv);
         if (lbu(0x0013d3a1) != 0) {

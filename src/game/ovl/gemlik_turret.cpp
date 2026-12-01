@@ -12,6 +12,7 @@
 // Class 36's pvars: +0 its hit record (+0x20: +0 its health, +0x10 a value fix 38 changes: its use not traced), +0xc
 // its colour pulse (+0x60), +0x70 its base. States: 0 set up, 1 alive (its animation follows the base's), 2 broken
 // (explodes at its animation's end).
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gemlik_mobys.h>
@@ -112,7 +113,7 @@ void gml_2b47a0_l13(uint32_t m) {
 void gml_2b48d8_l13(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     target_select_any(m, pv, lbu(m + 0x20) == 3 ? 22.0f : 20.0f);
-    if (lwu(pv + 0x40) == 0) sw(pv + 0x40, lwu(0x001413d0));
+    if (lwu(pv + 0x40) == 0) sw(pv + 0x40, hero_view().moby);
     const uint32_t bc = lbu(m + 0xbc);
     if (bc >= 4) sb(m + 0x20, bc);
 }
@@ -173,7 +174,7 @@ void gml_class29_update_l13(uint32_t m) {
         if (u2f(0x3fc90fdbu) <= angle_dist(yaw_to(m, tgt), lwc1(pv + 0x54))) return false;
         if (22.0f < vec2_distance(V(m + 0x10), V(tgt + 0x10))) return false;
         const int32_t box = lw(pv + 0x50);
-        return box == -1 || point_in_box(0x0013f420, box) != 0;
+        return box == -1 || point_in_box(hero_view().centre.ee_addr(), box) != 0;
     };
 
     switch (lbu(m + 0x20)) {  // (the table L13:0x1f4270)
@@ -188,7 +189,7 @@ void gml_class29_update_l13(uint32_t m) {
     case 1: {  // (0x002b4290): idle; wakes when the target is in front, within 20 (the box)
         if (angle_dist(yaw_to(m, tgt), lwc1(pv + 0x54)) < u2f(0x3fc90fdbu) && vec2_distance(V(m + 0x10), V(tgt + 0x10)) < 20.0f) {
             const int32_t box = lw(pv + 0x50);
-            if (box == -1 || point_in_box(0x0013f420, box) != 0) {
+            if (box == -1 || point_in_box(hero_view().centre.ee_addr(), box) != 0) {
                 swc1(pv + 0x68, 8.0f);
                 if (lbu(m + 0x53) != 1) {
                     const int32_t frame = rand_range(0, 3);

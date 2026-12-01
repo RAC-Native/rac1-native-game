@@ -3,6 +3,7 @@
 // plays sound 1 once when it passes within 7 of him. At the path's end it hides and waits; once Ratchet is no longer free
 // to move and the path's start is off screen, it is put back at the start. Level 16 only: `orig: L16:`, level data lvd::*,
 // base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class257).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -33,8 +34,8 @@ void kal_class257_update_l16(uint32_t m) {
         break;
     }
     case 1:
-        if (lw(g::HERO_SUBSTATE) != 0xf) break;
-        if (point_in_box(0x0013f350u + 0xd0, lw(pv)) == 0) break;
+        if (hero_view().substate != 0xf) break;
+        if (point_in_box(hero_view().centre.ee_addr(), lw(pv)) == 0) break;
         sb(m + 0x20, 2);
         sh(pv + 0x16, 0);
         break;
@@ -50,7 +51,7 @@ void kal_class257_update_l16(uint32_t m) {
         if (lbu(m + 0xbc) != 0) sw(m + 0x94, 0);
         if (sub_0028d8c0(m, lh(pv + 0x14)) == 0) sh(pv + 0x14, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         if (lh(pv + 0x16) != 0) break;
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < (7.0f)) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < (7.0f)) {
             sh(pv + 0x16, 1);
             moby_sound_start(1, 0, m);
         }
@@ -62,7 +63,7 @@ void kal_class257_update_l16(uint32_t m) {
             sh(m + 0x34, lhu(m + 0x34) | 1u);
             sw(m + 0x94, 0);
         }
-        if (lw(g::HERO_SUBSTATE) == 0xf) break;
+        if (hero_view().substate == 0xf) break;
         V(f.sp) = lvd::path_row(path + 0x10);
         swc1(f.sp + 0xc, 3.0f);
         if (point_on_screen(f.sp, 64.0f) != -1) break;

@@ -5,6 +5,7 @@
 // or goes home. Hit, it recoils and lunges away from the hero within its area, staggers, or dies (knocked back, then
 // explodes). Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data
 // is L4_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/lib/libc.h>
@@ -24,7 +25,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position)
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
 float turn_dt() { return lwc1(0x0015ed60); }  // (the time scale of the turns)
@@ -224,7 +224,7 @@ void eud_class563_update_l4(uint32_t m) {
         if (hit != 0 && lwc1(hit_dmg) != 0.0f && lbu(m + 0x20) != 0 && lh(pv + 0x3c4) == 0) {
             swc1(hit_scale, 1.0f);
             const uint32_t src = lwu(hit + 0x20);
-            const uint32_t from = (src == 0 || src == lwu(0x001403e0)) ? HERO + 0x80 : src + 0x10;
+            const uint32_t from = (src == 0 || src == hero_view().slots[0].moby) ? hero_view().pos.ee_addr() : src + 0x10;
             swc1(hit_yaw, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(from)), fpu_sub(lwc1(m + 0x14), lwc1(from + 4))));
             sw(pv + 0xe4, 9);
             swc1(pv + 0xd0, fpu_mul(dt_sq(), 30.0f));
@@ -309,7 +309,7 @@ void eud_class563_update_l4(uint32_t m) {
         sw(blow + 0x14, 0x10001);
         swc1(blow + 0x1c, 1.0f);
         sw(blow + 0x10, m);
-        vec3_sub(V(blow), V(HERO + 0x80), V(pos));
+        vec3_sub(V(blow), hero_view().pos.ref(), V(pos));
         vec3_set_length(V(blow), V(blow), fpu_mul(dt(), 5.0f));
         sw(blow + 0x20, 1);
         moby_joint_positions(m, 6, list, joints);
@@ -547,7 +547,7 @@ void eud_class563_update_l4(uint32_t m) {
                         if (rand_mod(100) & 1) sign = -1.0f;
                     }
                     const float side = fpu_mul(sign, lwc1(angles + (static_cast<uint32_t>(i >> 1) << 2)));
-                    const float away = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84)));
+                    const float away = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
                     const float heading = angle_add(side, away);
                     vec_from_spherical_v(V(probe), 6.0f, heading, lwc1(m + 0x44));
                     vec3_add(V(probe), V(probe), V(pos));
@@ -626,7 +626,7 @@ void eud_class563_update_l4(uint32_t m) {
     // ---- every frame: the colour pulse, the push away from the hero, the twitch, the fall
     color_pulse_update(m, pv + 0xb0);
     if (0.0f < lwc1(pv + 0x3e4)) {
-        const float away = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84)));
+        const float away = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
         swc1(step, fpu_mul(cos_vu(away), lwc1(pv + 0x3e4)));
         swc1(step + 8, 0.0f);
         swc1(step + 4, fpu_mul(sin_vu(away), lwc1(pv + 0x3e4)));

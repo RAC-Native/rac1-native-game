@@ -5,6 +5,7 @@
 // drop it in its jump (state 4). Hit, it recoils or is knocked back, sliding away from the shot, and then changes paths;
 // killed, it is thrown in an arc and retired where it lands. Header eudora_mobys.h; registered in eudora_mobys.cpp.
 // Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -110,7 +111,7 @@ void eud_class427_update_l4(uint32_t m) {
     if (hit != 0 && lbu(m + 0x20) < 11 && lh(pv + 0xf0) == 0) {
         swc1(hit_scale, 1.0f);
         const uint32_t src = lwu(hit + 0x20);
-        const uint32_t from = (src == 0 || src == lwu(0x001403e0)) ? 0x0013f350 + 0x80 : src + 0x10;  // (the hero's)
+        const uint32_t from = (src == 0 || src == hero_view().slots[0].moby) ? hero_view().pos.ee_addr() : src + 0x10;  // (the hero's)
         swc1(hit_yaw, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(from)), fpu_sub(lwc1(m + 0x14), lwc1(from + 4))));
         const float hp = fpu_sub(lwc1(pv + 0x20), lwc1(hit_dmg));
         swc1(pv + 0x20, hp);
@@ -464,7 +465,7 @@ void eud_class427_update_l4(uint32_t m) {
     // ---- every frame: the colour pulse, the head and body toward the target, the springs, the gun, the fall
     color_pulse_update(m, pv + 0x60);
     if (const uint32_t state = lbu(m + 0x20); state == 1 || state == 3 || state == 4 || state == 5 || state == 6) {
-        const uint32_t who = victim != 0 ? victim : lwu(0x001413d0);  // (else the hero's moby)
+        const uint32_t who = victim != 0 ? victim : hero_view().moby;  // (else the hero's moby)
         if (vec2_distance(V(pos), V(who + 0x10)) < 24.0f) {  // its joints turned toward it, at most 55 degrees
             float look = angle_sub(atan2_f(fpu_sub(lwc1(who + 0x10), lwc1(m + 0x10)), fpu_sub(lwc1(who + 0x14), lwc1(m + 0x14))),
                                    lwc1(m + 0x48));

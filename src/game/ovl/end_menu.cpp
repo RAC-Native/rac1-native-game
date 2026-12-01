@@ -3,6 +3,7 @@
 // credits on level 18 ("Challenge Mode" vs "Timewarp before defeating Drek", completion stats, and
 // scrolling epilogue text).
 
+#include <game/hero/hero.h>
 #include <game/ovl/end_menu_tr.h>
 #include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
@@ -218,7 +219,7 @@ uint32_t end_menu_choice_update_tr(uint32_t, uint32_t) {
     level_change_request(0, -1);
     sub_00284e00();
     screen_fade(frame_scale_i(0x10));
-    sb(0x00141401u, 1u);
+    hero_view().respawn = 1u;
     return 0xffffffffu;
 }
 

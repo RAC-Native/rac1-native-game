@@ -10,6 +10,7 @@
 // its sound (4, the slot +0xb2) kept; stopped, its sound stops. State 6 waits for one of its two slots (+0xb8, +0xbc)
 // in the level's table of things done (0x14c050) and then comes back. Ported by hand from Oltanis's own code
 // (L14:0x2f0538, 0x2f1140, 0x2f13f8), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -27,7 +28,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350u;
 float dt() { return lwc1(0x0015ed6cu); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70u); }  // its square
 
@@ -40,7 +40,7 @@ struct Frame {  // an EE stack frame of the original's size (its locals' offsets
 };
 
 // the hero standing on the raft (his ground moby, +0x2fc) and on his feet (+0x30e)
-bool hero_aboard(uint32_t m) { return lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0; }
+bool hero_aboard(uint32_t m) { return hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0; }
 
 // The raft's next ride (Oltanis's build of Rilgar's raft_route): by its stage (+0xb4) the path to ride (the level's
 // path at +0x94 / +0x98 / +0x9c / +0xa0, at +0xac) and the stage it ends at (+0xb6); stage 4 and past keep the path
@@ -93,7 +93,7 @@ void raft_message(uint32_t m) {
 // sp + 0x70, w 0): within 1.2 of its middle line.
 bool on_deck(uint32_t m, uint32_t sp, uint32_t mat) {
     mat3_transpose(M(sp + mat), M(m + 0xc0));
-    vec3_sub(V(sp + 0x70), V(0x0013f3d0u), V(m + 0x10));
+    vec3_sub(V(sp + 0x70), hero_view().pos.ref(), V(m + 0x10));
     sw(sp + 0x7c, 0);
     mat4_transform(V(sp + 0x70), V(sp + 0x70), M(sp + mat));
     return abs_f(lwc1(sp + 0x74)) < u2f(0x3f99999au);
@@ -135,7 +135,7 @@ void olt_class712_update_l14(uint32_t m) {
     // an activation box (pvar word `box_word`): the hero in it puts the raft at `stage` -- in place during the level's
     // first ten frames (waiting, its ride point that stage's), else by a ride from `from` (state 3)
     auto activate = [&](uint32_t box_word, uint32_t stage, uint32_t from) {
-        if (!point_in_box(0x0013f3d0u, lw(pv + box_word))) return;
+        if (!point_in_box(hero_view().pos.ee_addr(), lw(pv + box_word))) return;
         if (lw(L14_ADDR(0x0015f5cc)) < frame_scale_i(10)) {
             const uint32_t at = lvd::box(lvd::BOXES, lw(pv + 0x80 + (stage << 2)));
             sh(pv + 0xb4, stage);
@@ -252,8 +252,8 @@ void olt_class712_update_l14(uint32_t m) {
     floater_bob(m, 0xc8);
     if (lbu(m + 0x20) - 3u < 2u) {  // (0x002f0f20) riding: the hero held, the path laid out, the sound kept
         if (hero_aboard(m)) {
-            sh(0x0013f544u, 2);
-            sh(HERO + 0x1f2, 2);
+            hero_view().half_1f4 = 2;
+            hero_view().half_1f2 = 2;
             floater_lay_path(m, 0xdc);
         }
         if (sub_0028d8c0(m, lh(pv + 0xb2)) == 0) sh(pv + 0xb2, static_cast<uint32_t>(moby_sound_start(0, 4, m)));

@@ -9,6 +9,7 @@
 // at above it, +0x20 the speed, +0x24 / +0x28 the turn rates, +0x2c / +0x30 the heading it keeps without a target, +0x34 the
 // speed it reaches for, +0x38 leading the target, +0x3c / +0x3e the share of the hero's velocity it carries (a countdown over
 // its start).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class256.h>
 
 #include <game/collision/collision.h>
@@ -87,7 +88,7 @@ void class256_update(uint32_t m) {
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x3c)));
     {
         const float share = int_to_float(lh(pv + 0x3c));
-        vec3_scale(V(carry), V(0x0013f490), fpu_div(share, int_to_float(lh(pv + 0x3e))));
+        vec3_scale(V(carry), hero_view().vec_140.ref(), fpu_div(share, int_to_float(lh(pv + 0x3e))));
     }
     if (lw(OV(0x0015f30c)) != 0 && target != 0) {
         const float d = fpu_div(vec3_distance(camera_view().position.ref(), V(target + 0x10)), 50.0f);
@@ -200,7 +201,7 @@ void class256_update(uint32_t m) {
     sh(e0 + 0xa, lhu(m + 0xa6));
     swc1(d0 + 8, 1.0f);
     sb(e0 + 9, 1);
-    const uint32_t hero_moby = lwu(0x001413d0);
+    const uint32_t hero_moby = hero_view().moby;
     if (segment_collide(was, pos, 0, hero_moby, d0) != 0) {
         const uint32_t hit = coll_hit_moby();
         bool wall = false;
@@ -211,7 +212,7 @@ void class256_update(uint32_t m) {
                 vec3_sub(V(side), coll_hit_tri(0), coll_hit_tri(1));
                 wall = true;
             }
-        } else if (hit != lwu(0x001413d0)) {
+        } else if (hit != hero_view().moby) {
             if (hit != lwu(pv + 0x10)) {
                 sb(m + 0xbc, 2);
                 coll_vec_store(pos, coll_hit_point());
@@ -227,7 +228,7 @@ void class256_update(uint32_t m) {
             vec3_set_length(V(norm), coll_hit_normal(), 1.0f);
         }
     } else if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x14))) != 0 ||
-               260.0f < vec2_distance(V(pos), V(0x0013f3d0))) {
+               260.0f < vec2_distance(V(pos), hero_view().pos.ref())) {
         return leave();
     }
     if (lbu(m + 0xbc) == 0) {

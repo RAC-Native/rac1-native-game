@@ -1,6 +1,7 @@
 // Ported overlay code: the item grids of the Weapons / Gadgets / Quick Select / Items pages (see
 // pause_menu_pages.h): a grid of HUD icons moved through with
 // the pad (to the neighbouring grids at its edges), cross equipping the item.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -124,10 +125,10 @@ int32_t menu_grid_update(uint32_t w) {
         if (sub_00233e98(0x18) == 0) return 0;
         if (lw(MS) != 3) return 0;
         const uint32_t n = sub_00233e98(0x18);
-        sb(0x00141345, 1);
-        uint32_t v = lbu(0x00141347) + n;
+        hero_view().byte_1ff5 = 1;
+        uint32_t v = hero_view().drones_alive + n;
         if (!(static_cast<int32_t>(v) < 7)) v = 6;
-        sb(0x00141347, v);
+        hero_view().drones_alive = v;
         return 0;
     }
     sw(MS + 0x30 + slot * 4, static_cast<uint32_t>(it));

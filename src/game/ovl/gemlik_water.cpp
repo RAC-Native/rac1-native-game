@@ -7,6 +7,7 @@
 // at the set-up, then radians a frame), +0x10 its tile (its record; -1 none). The moby: +0x20 the state (0 set up, 1
 // bobbing, others: the record only). Nothing at all while Ratchet flies his ship (a live class 0x45 moby at the hero's
 // +0x15f0 and his state 0x32).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gemlik_mobys.h>
 #include <game/ovl/gemlik_own.h>
@@ -36,7 +37,7 @@ void gml_2aeba8_l13(uint32_t regs, int32_t n, float x, float y, float radius, fl
 // the tile L13:0x161ef0 given L13:0x161ef4 instead, into the table too).
 // orig: L13:0x00309e88
 void gml_class1263_update_l13(uint32_t m) {
-    if (const uint32_t ship = lwu(HERO + 0x15f0); ship != 0 && lh(ship + 0xa6) == 0x45 && alive(ship) && lw(0x001413d4) == 0x32) return;
+    if (const uint32_t ship = hero_view().ship_moby; ship != 0 && lh(ship + 0xa6) == 0x45 && alive(ship) && hero_view().state == 0x32) return;
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
     const uint32_t grids = L13_ADDR(0x001d9bc0), looks = L13_ADDR(0x001f1e20);
@@ -102,7 +103,7 @@ void gml_class1263_update_l13(uint32_t m) {
     case 1: {  // bobbing
         const float half = fpu_mul(fpu_sub(lwc1(pv + 0x0), lwc1(pv + 0x4)), 0.5f);
         swc1(m + 0x18, fpu_add(lwc1(pv + 0x4), fpu_add(fpu_mul(cos_vu(lwc1(pv + 0x8)), half), half)));
-        const int32_t walk = lw(HERO + 0x208c), st = lw(HERO + 0x2084);
+        const int32_t walk = hero_view().substate, st = hero_view().state;
         if (walk != 0x14 && walk != 0x19 && st != 0x3d && st != 0x7b && st != 0x7c)
             swc1(pv + 0x8, angle_add(lwc1(pv + 0x8), lwc1(pv + 0xc)));
         sb(record() + 0x1c, lbu(L13_ADDR(0x001cabbc)));

@@ -20,6 +20,7 @@
 // States (the table L13:0x1f44e0): 0 set up, 1 on the pad (the prompt), 2 the fade in (boards), 3 nothing, 4 flies,
 // 5 lands, 6 shot down (the sounds stop), 7 the loss's countdown (the hero lost), 8 the fight won (to the landing box),
 // 9 the moby goes, 10 nothing.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -55,7 +56,6 @@ float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float step60() { return lwc1(0x0015ed60); }  // (the frame's step at 60 Hz: 1.0)
 float spring_k() { return lwc1(0x0015ed64); }
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x2080 his moby, +0x15f0 .. the HUD's ship record: +0x15fc its health)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
 struct Frame {
@@ -224,7 +224,7 @@ void gml_2b9df8_l13(uint32_t m, uint32_t pv, float yaw, float pitch) {
 void gml_2b9f58_l13(uint32_t m, uint32_t pv) {
     const Frame f(144);
     const uint32_t sp = f.sp, from = sp, ahead = sp + 0x10;
-    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x84))) == 0 || (lwu(0x0013caf0) & 0x28u) == 0 || lbu(0x00140946) == 0) return;
+    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x84))) == 0 || (lwu(0x0013caf0) & 0x28u) == 0 || hero_view().ship_ammo == 0) return;
     const uint32_t k = (lhu(pv + 0x6a) + 1u) & 3u;
     sh(pv + 0x6a, k);
     moby_chain_point_v(m, k + 7, V(from));
@@ -233,7 +233,7 @@ void gml_2b9f58_l13(uint32_t m, uint32_t pv) {
     const float speed = fpu_mul(dt(), 100.0f);
     if (class295_launch(m, from, lwu(pv + 0xec), m + 0x40, frame_scale_i(0x12c), speed) != 0) {
         moby_sound_start(2, 0, m);
-        sb(0x00140946, lbu(0x00140946) - 1u);
+        hero_view().ship_ammo = hero_view().ship_ammo - 1u;
         sw(pv + 0x84, static_cast<uint32_t>(frame_scale_i(0x1e)));
     }
 }
@@ -284,7 +284,7 @@ void gml_2ba178_l13(uint32_t m, uint32_t pv) {
     // the stick
     if (frame_scale_i(5) < lh(pv + 0x68)) {
         const float s60 = step60();
-        float lim_v = fpu_mul(s60, u2f(0x3dcccccdu)), yaw_in = lwc1(0x00141070), pitch_in = lwc1(0x00141074),
+        float lim_v = fpu_mul(s60, u2f(0x3dcccccdu)), yaw_in = hero_view().stick_move.x, pitch_in = hero_view().stick_move.y,
               lim_p = fpu_mul(s60, 0.25f);
         if ((lwu(0x0013cae0) & 0x200u) != 0) {  // R1: the slow turn
             const float a = fpu_mul(s60, u2f(0x3c490fdbu)), b = fpu_mul(s60, u2f(0x3c80adfdu));
@@ -433,8 +433,8 @@ void gml_2ba178_l13(uint32_t m, uint32_t pv) {
             swc1(pv + 0x64, fpu_mul(lwc1(pv + 0x64), u2f(0x3f333333u)));
             if (coll_hit_moby() != 0) {
                 if (lw(pv + 0xdc) == 0) {
-                    const float left = fpu_sub(lwc1(0x0014094c), 5.0f);
-                    swc1(0x0014094c, left);
+                    const float left = fpu_sub(hero_view().ship_shield, 5.0f);
+                    hero_view().ship_shield = left;
                     if (left < 0.0f) {  // shot down by the crash
                         // (the original also sets the triangle's edge and the normal to length 1 in its frame, which nothing reads)
                         const uint32_t bounce = sp + 0x30;
@@ -447,7 +447,7 @@ void gml_2ba178_l13(uint32_t m, uint32_t pv) {
                     sw(pv + 0xdc, static_cast<uint32_t>(frame_scale_i(0xa)));
                 }
             } else {  // the world: shot down at once
-                swc1(0x0014094c, 0.0f);
+                hero_view().ship_shield = 0.0f;
                 explosion_effect(m, zero_v, 0, 0x1e, 0xa, 0x18, 6, 1, 1, -1, 0, 8.0f, 100.0f, 16.0f, 8.0f, 9.0f, 1.0f, 50.0f);
                 sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                 sh(pv + 0x62, static_cast<uint32_t>(frame_scale_i(0xf0)));
@@ -465,7 +465,7 @@ void gml_2ba178_l13(uint32_t m, uint32_t pv) {
 
 // orig: L13:0x002bb068
 void gml_class69_update_l13(uint32_t m) {
-    if (lw(0x001413d4) == 0x72) return;
+    if (hero_view().state == 0x72) return;
     const Frame f(192);
     const uint32_t sp = f.sp;
     const uint32_t pv = lwu(m + 0x78);
@@ -479,10 +479,10 @@ void gml_class69_update_l13(uint32_t m) {
         if (!(st == 6 || st == 7 || st == 1 || st == 2)) {
             const uint32_t hit = sub_0025a420(m, NOT_ADDR(0x30001), 0);
             if (hit != 0 && lbu(m + 0x20) == 4) {
-                const float health = lwc1(0x0014094c), dmg = lwc1(hit + 0x2c);
+                const float health = hero_view().ship_shield, dmg = lwc1(hit + 0x2c);
                 const uint32_t dir = sp + 0x20;
                 if (dmg < health) {
-                    swc1(0x0014094c, fpu_sub(health, dmg));
+                    hero_view().ship_shield = fpu_sub(health, dmg);
                     const uint32_t by = lwu(hit + 0x20);
                     if (by != 0 && lhu(by + 0xa6) - 0x52u < 2u) sw(pv + 0x120, static_cast<uint32_t>(lh(by + 0xa6)));
                     if ((lwu(hit + 0x30) & 1u) != 0) {
@@ -504,7 +504,7 @@ void gml_class69_update_l13(uint32_t m) {
                     if (by != 0 && lhu(by + 0xa6) - 0x52u < 2u) sw(pv + 0x120, static_cast<uint32_t>(lh(by + 0xa6) + 0x2710));
                     swc1(L13_ADDR(0x001670e0), u2f(0x3e4ccccdu));
                     sw(L13_ADDR(0x001670e8), static_cast<uint32_t>(frame_scale_i(5)));
-                    sw(P + 0x15fc, 0);
+                    hero_view().ship_shield.set_as<uint32_t>(0);
                     sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                     explosion_effect(m, dir, 0, 0xa, 3, 0x10, 6, 1, 1, -1, 0, 0.0f, 0.0f, 4.0f, 2.0f, 9.0f, 1.0f, 15.0f);
                     sw(m + 0x94, 0);
@@ -515,8 +515,8 @@ void gml_class69_update_l13(uint32_t m) {
         }
     }
     sb(m + 0xa4, 0xff);
-    if (lwu(P + 0x15f0) == m)  // the HUD's bar: the health in 200ths
-        swc1(P + 0x1608, eer::cvt_w(fpu_mul(fpu_mul(lwc1(P + 0x15fc), 0.00390625f), 200.0f)));
+    if (hero_view().ship_moby == m)  // the HUD's bar: the health in 200ths
+        hero_view().float_1608 = eer::cvt_w(fpu_mul(fpu_mul(hero_view().ship_shield, 0.00390625f), 200.0f));
 
     switch (lbu(m + 0x20)) {  // (the table L13:0x1f44e0)
     case 0: {  // (0x002bb3dc): set up
@@ -548,12 +548,12 @@ void gml_class69_update_l13(uint32_t m) {
         bool go = false;
         if (checkpoint_taken(m)) {
             sb(m + 0x20, 9);
-        } else if (lw(pv + 0x134) != -1 && point_in_box(0x0013f3d0, lw(pv + 0x134)) != 0) {
+        } else if (lw(pv + 0x134) != -1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x134)) != 0) {
             const float f99 = u2f(0x3f7d70a4u);
             go = true;
             swc1(pv + 0x7c, f99);
             swc1(L13_ADDR(0x0015f3fc), f99);
-        } else if (moby_sphere_gap(m, lwu(P + 0x2080)) < 2.0f && !gameplay102_talk_blocked()) {  // (1.02 Gameplay, fix 10)
+        } else if (moby_sphere_gap(m, hero_view().moby) < 2.0f && !gameplay102_talk_blocked()) {  // (1.02 Gameplay, fix 10)
             const int32_t shown = hud_message_request(7, TXT(0x53e4));
             if ((lwu(0x0013cae4) & 0x10u) != 0) go = shown != 0;
         }
@@ -593,30 +593,30 @@ void gml_class69_update_l13(uint32_t m) {
         sw(pv + 0x80, 0);
         sb(m + 0x30, 0xff);
         sh(m + 0x32, 0xff);
-        sw(lwu(P + 0x2080) + 0x98, 0xffffffffu);
+        sw(hero_view().moby + 0x98, 0xffffffffu);
         lq_sq(pv + 0x20, m + 0x40);
         for (uint32_t o : {0xa0u, 0xa4u, 0xa8u, 0xc8u, 0xccu, 0xd0u}) sw(pv + o, 0);
-        sw(P + 0x15f0, m);
-        swc1(P + 0x15fc, 255.0f);
-        sb(P + 0x15f6, 0xa);
-        sb(P + 0x15f8, 0x14);
-        sb(P + 0x160e, 1);
-        sb(P + 0x15f7, 0x14);
-        sh(P + 0x15f4, lhu(m + 0xa6));
+        hero_view().ship_moby = m;
+        hero_view().ship_shield = 255.0f;
+        hero_view().ship_ammo = 0xa;
+        hero_view().byte_15f8 = 0x14;
+        hero_view().byte_160e = 1;
+        hero_view().ship_ammo_max = 0x14;
+        hero_view().half_15f4 = lhu(m + 0xa6);
         sw(pv + 0xf4, 0xff);
         sw(pv + 0xf0, 0);
-        sb(P + 0x15fb, 3);
-        sb(P + 0x15f9, 3);
-        sb(P + 0x15fa, 3);
-        sb(P + 0x160f, 0);
-        swc1(P + 0x1600, 256.0f);
-        swc1(P + 0x1604, 100.0f);
+        hero_view().byte_15fb = 3;
+        hero_view().byte_15f9 = 3;
+        hero_view().byte_15fa = 3;
+        hero_view().byte_160f = 0;
+        hero_view().ship_shield_max = 256.0f;
+        hero_view().float_1604 = 100.0f;
         vec_from_spherical_v(V(pv), fpu_mul(step60(), u2f(0x3dcccccdu)), lwc1(pv + 0x38), -lwc1(pv + 0x34));
         ship_groups(pv, 1);
         ship_scenery(0);
         swc1(m + 0x18, fpu_add(lwc1(m + 0x18), 3.0f));
         swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), 0.25f));
-        sb(P + 0x20a5, 1);
+        hero_view().byte_20a5 = 1;
         if (lw(pv + 0x108) == -1) sw(pv + 0x108, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         sw(L13_ADDR(0x0015f608), 2);
         gml_2ba178_l13(m, pv);
@@ -637,7 +637,7 @@ void gml_class69_update_l13(uint32_t m) {
             sw(pv + 0x108, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         }
         gml_2ba178_l13(m, pv);
-        if ((lbu(P + 0x160f) & 1u) != 0) sb(m + 0x20, 5);
+        if ((hero_view().byte_160f & 1u) != 0) sb(m + 0x20, 5);
         if (lw(pv + 0xe8) <= 0) {
             sw(pv + 0xf8, static_cast<uint32_t>(frame_scale_i(0x4b0)));
             sb(m + 0x20, 8);
@@ -645,12 +645,12 @@ void gml_class69_update_l13(uint32_t m) {
         break;
     }
     case 5: {  // (0x002bbb38): back on the pad (or its exit box), Ratchet off
-        const uint32_t hm = lwu(P + 0x2080);
-        sb(P + 0x20a5, 0);
+        const uint32_t hm = hero_view().moby;
+        hero_view().byte_20a5 = 0;
         sw(hm + 0x98, 0);
         hero_set_state(0, 1);
         hydro_2eac18(0);
-        sub_002359f8(static_cast<uint32_t>(lh(P + 0x160c)), 0);
+        sub_002359f8(static_cast<uint32_t>(hero_view().half_160c), 0);
         lq_sq(m + 0x10, pv + 0x40);
         lq_sq(m + 0x40, pv + 0x50);
         swc1(m + 0x2c, lwc1(lwu(m + 0x24) + 0x24));
@@ -694,8 +694,8 @@ void gml_class69_update_l13(uint32_t m) {
         break;
     }
     case 8: {  // (0x002bbebc): the fight won: to the landing box, Ratchet off, the checkpoint
-        const uint32_t hm = lwu(P + 0x2080);
-        sb(P + 0x20a5, 0);
+        const uint32_t hm = hero_view().moby;
+        hero_view().byte_20a5 = 0;
         sw(hm + 0x98, 0);
         hero_set_state(0, 1);
         hydro_2eac18(0);
@@ -722,7 +722,7 @@ void gml_class69_update_l13(uint32_t m) {
         if (lbu(m + 0xb0) != 0xff) checkpoint_mark_collected(lbu(m + 0xb0));
         sound_stop(pv + 0x108, m);
         sound_stop(pv + 0x10c, m);
-        checkpoint_save(0x0013f3d0, 0x0013f3e0);
+        checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
         sb(m + 0x20, 9);
         break;
     }
@@ -741,8 +741,8 @@ void gml_class69_update_l13(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     if (st == 4) {
-        lq_sq(0x0013f3d0, m + 0x10);
-        lq_sq(0x0013f3e0, pv + 0x30);
+        lq_sq(hero_view().pos.ee_addr(), m + 0x10);
+        lq_sq(hero_view().rot.ee_addr(), pv + 0x30);
     }
     if (st == 3 || st == 4 || st == 8) gml_2b8590_l13(m, pv);
 }

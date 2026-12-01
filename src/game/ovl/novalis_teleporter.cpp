@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 2c: the teleporter pads (class 1135). Header novalis_mobys2.h. Every function here serves
 // every level's copy of it (the `orig:` lines list them): the globals the engine shares with Veldin are the level's own (OV),
 // the levels' own words come from per-level tables (L<n>_ADDR), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -212,7 +213,7 @@ void teleporter_update_l1(uint32_t m) {
         s4 = s4 != 0 ? 1u : 0u;
         const int32_t a1 = lw(pv + 4);
         if (a1 != -1 && s4 == 0) {
-            if (point_in_box(0x0013f3d0, a1) != 0) {
+            if (point_in_box(hero_view().pos.ee_addr(), a1) != 0) {
                 s4 = 1;
                 teleporter_trigger_l1(m);
                 teleporter_show_l1(m);
@@ -232,7 +233,6 @@ void teleporter_update_l1(uint32_t m) {
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         sw(m + 0x94, lwu(cls + 0x10));
     }
-    const uint32_t P = 0x0013f350;
     // one step of a pair of the pad's springs: the position at `pos`, its velocity at `vel`, towards `target`
     auto seek = [&](uint32_t pos, uint32_t vel, float target, float ft) {
         const uint32_t rates = tele_sdata();
@@ -249,9 +249,9 @@ void teleporter_update_l1(uint32_t m) {
             if (lbu(0x0014c050 + static_cast<uint32_t>(v1) + (level << 4)) != 0xff) return;
         }
         if (lw(pv) == -1) return;
-        if (lbu(P + 0x20a4) == 2) return;
-        if (lwu(P + 0x2fc) != m) return;
-        if (lh(P + 0x30e) != 0) return;
+        if (hero_view().form == 2) return;
+        if (hero_view().word_2fc.as<uint32_t>() != m) return;
+        if (hero_view().half_30e != 0) return;
         teleporter_hint_l1(m);
         if ((lwu(0x0013cae4) & 0x10u) == 0) return;
         moby_sound_start(0, 0, m);
@@ -273,7 +273,7 @@ void teleporter_update_l1(uint32_t m) {
             sw(s0, moby_spawn(0x13b));
             sh(lwu(s0) + 0x32, 0x40);
             sb(lwu(s0) + 0x31, 1);
-            sd(lwu(s0) + 0x38, ld(lwu(P + 0x2080) + 0x38));
+            sd(lwu(s0) + 0x38, ld(hero_view().moby + 0x38));
             sh(lwu(s0) + 0x34, lhu(m + 0x34));
             const uint32_t a1 = lwu(s0);
             lq_sq(a1 + 0x10, m + 0x10);
@@ -340,7 +340,7 @@ void teleporter_update_l1(uint32_t m) {
         swc1(buf + 8, z);
         hero_place(buf, s0 + 0x40, 0, 1);
         ee_stack_free(0x10);
-        sb(0x001413f5, 1);
+        hero_view().byte_20a5 = 1;
         uint32_t v0 = 4;
         if (lw(pv + 0x40) != -1 && lw(pv + 0x44) != -1) {
             music_track_request(lw(pv + 0x40), lwu(pv + 0x44));  // (the music track pair: L1:0x0027a248)

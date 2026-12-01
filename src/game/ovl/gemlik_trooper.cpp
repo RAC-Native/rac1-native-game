@@ -30,6 +30,7 @@
 // (region_core_moved(), no number). (3) At the end of the frame, a wave's robot not drawn this frame is retired one frame
 // in 29 while either of the frame's load factors is above 0.98 and its group has 3 or more live members: 1.02 Gameplay
 // fix 48. The PAL 1.00 build: relocations only; the four helpers: relocations only on both.
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -298,7 +299,7 @@ void gml_class63_update_l13(uint32_t m) {
                 sb(pv + 0x117, 0x78);
                 color_pulse_start(m, pulse);
                 // enhancement: 1.02 Gameplay, fix 25 (fixes102.h): with Ratchet at the height 248, the bolts' flag 0x200
-                const bool to_hero = gameplay102_gemlik_bolts_flag() && abs_f(fpu_sub(lwc1(0x0013f3d8), 248.0f)) < 4.0f;
+                const bool to_hero = gameplay102_gemlik_bolts_flag() && abs_f(fpu_sub(hero_view().pos.z, 248.0f)) < 4.0f;
                 moby_drop_bolts(m, to_hero ? 0x200u : 0u, -1);
             } else {
                 swc1(pv + 0x170, 5.0f);

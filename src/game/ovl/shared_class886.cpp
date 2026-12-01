@@ -5,6 +5,7 @@
 //
 // The pvars: +0 the timer it stays lit, +4 the tick sound's timer, +8 whether it is lit, +0xc / +0xe the flash's timer and
 // step, +0x10 its time in seconds (0: 15). The moby's +0xb0: its index in the level's collected flags (0xff none).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class886.h>
 
 #include <game/math/vecmath.h>
@@ -18,7 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;  // (the hero)
 
 // the level's collected flag `index`: 0xff when set
 bool collected(uint32_t index) { return lbu(0x0014c050u + index + (lwu(0x0015ed84) << 4)) == 0xff; }
@@ -36,13 +36,13 @@ void class886_update(uint32_t m) {
     const uint32_t index = lbu(m + 0xb0);
     if (lbu(m + 0x20) < 6 && index != 0xff && collected(index)) moby_group_set_state(lbu(m + 0x21), 6);
     if (lw(pv + 8) == 0) {
-        if (lh(P + 0x30e) == 0) stood = lwu(P + 0x2fc) == m;
-        if (u2f(0x3f490fdbu) < abs_f(lwc1(m + 0x44)) && vec2_distance(V(m + 0x10), V(P + 0x80)) < 2.0f && lw(P + 0x2084) == 0x11 &&
-            lwc1(P + 0xaa8) < 7.0f) {
+        if (hero_view().half_30e == 0) stood = hero_view().word_2fc.as<uint32_t>() == m;
+        if (u2f(0x3f490fdbu) < abs_f(lwc1(m + 0x44)) && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 2.0f && hero_view().state == 0x11 &&
+            hero_view().anim_pos < 7.0f) {
             // (tilted beyond pi / 4: the hero's place in its frame)
             const uint32_t sp = ee_stack_alloc(0xd0);
             const uint32_t rel = sp, frame = sp + 0x10;
-            vec3_sub(V(rel), V(m + 0x10), V(P + 0x80));
+            vec3_sub(V(rel), V(m + 0x10), hero_view().pos.ref());
             mat4_identity(M(frame));
             mat3_transpose(M(frame), M(m + 0xc0));
             mat4_transform(V(rel), V(rel), M(frame));

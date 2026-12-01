@@ -6,6 +6,7 @@
 #include "dev_hoverboard.h"
 #include "dev_unlocks.h"
 #include "item_give_quiet.h"
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <io/asset_paths.h>
 #include "dev_profiler.h"
@@ -84,8 +85,6 @@ namespace rac1::devtools {
 
 namespace {
 // the game's memory (see the ported code for each)
-constexpr uint32_t P = 0x0013f350;          // the player
-constexpr uint32_t HEALTH = P + 0x22a8;     // nanotech (health)
 constexpr uint32_t HEALTH_MAX = 0x0015eda0;
 constexpr uint32_t BOLTS = 0x0015ed98;
 constexpr OvConst<0x0016c058u> CTRL{};       // the frame's control block: +8 subsystem bits, +0x18 debug view
@@ -93,12 +92,6 @@ constexpr OvConst<0x001c40b0u> AMMO_ROWS{};  // items' ammo rows (0x18): +8 uses
 constexpr OvConst<0x00179ac0u> ITEM_ROWS{};  // items (0x4c): +8 kind
 constexpr uint32_t SFX_VOL = 0x0015edf0, MUSIC_VOL = 0x0015edec;
 constexpr int ITEMS = 0x25;
-constexpr uint32_t HERO_MOBY = P + 0x2080;  // the hero moby
-constexpr uint32_t POS = P + 0x80, ROT = P + 0x90;  // the hero's position, angles (+0x98 yaw)
-constexpr uint32_t VEL = P + 0xe0, VEL_H = P + 0x100;  // velocity, horizontal velocity
-constexpr uint32_t POS_RING = P + 0x1b00;  // the last 32 positions (the stuck check)
-constexpr uint32_t SLOTS = P + 0x1090;     // the hero's item slots (0x50 each): +0 / +4 their mobys
-constexpr uint32_t ITEM_REQUEST = P + 0x20b8;  // the item in hand asked for (what the quick select writes)
 constexpr uint32_t CHECKPOINT = 0x0013e090, CHECKPOINT_ROT = 0x0013e0a0;
 constexpr OvConst<0x0015ffd8u> MOBYS{};
 constexpr OvConst<0x0015ffdcu> MOBYS_STATIC_END{};
@@ -165,9 +158,9 @@ bool is_enemy_class(int c) { return std::find(std::begin(ENEMY_CLASSES), std::en
 
 // the hero's own mobys (the hero, the items in his slots), never frozen by "freeze all"
 bool hero_owned(uint32_t m) {
-    if (m == ru(HERO_MOBY)) return true;
+    if (m == ru(hero_view().moby.ee_addr())) return true;
     for (uint32_t k = 0; k < 6; ++k)
-        if (ru(SLOTS + k * 0x50) == m || ru(SLOTS + k * 0x50 + 4) == m) return true;
+        if (ru(hero_view().slots[k].moby.ee_addr()) == m || ru(hero_view().slots[k].moby_2.ee_addr()) == m) return true;
     return false;
 }
 
@@ -195,13 +188,13 @@ void update_freeze_hook() {
 // a teleport: the position (hero, his moby, the position ring) set, the velocities cleared; the
 // game's next frame finds the ground (or makes him fall)
 void hero_teleport(const Vec3& p, const float* yaw = nullptr) {
-    wv(POS, p);
-    wv(P + 0xc0, p);
-    for (uint32_t i = 0; i < 32; ++i) wv(POS_RING + i * 16, p);
-    wv(VEL, {});
-    wv(VEL_H, {});
-    if (yaw != nullptr) wf(ROT + 8, *yaw);
-    const uint32_t hm = ru(HERO_MOBY);
+    wv(hero_view().pos.ee_addr(), p);
+    wv(hero_view().camera_focus.ee_addr(), p);
+    for (uint32_t i = 0; i < 32; ++i) wv(hero_view().pos_ring[i].ee_addr(), p);
+    wv(hero_view().move_vel.ee_addr(), {});
+    wv(hero_view().vel.ee_addr(), {});
+    if (yaw != nullptr) wf(hero_view().rot.z.ee_addr(), *yaw);
+    const uint32_t hm = ru(hero_view().moby.ee_addr());
     if (hm != 0) {
         wv(hm + 0x10, p);
         if (yaw != nullptr) wf(hm + 0x48, *yaw);
@@ -246,8 +239,8 @@ bool item_owned(int id) { return inventory_view().owned[id] != 0; }
 // in hand: owned, then asked for as the quick select does (item 0x18 has its own flag there)
 void item_equip(int id) {
     if (!item_owned(id)) item_give_quiet(id, 0);
-    if (id == 0x18) ee_write<uint8_t>(P + 0x1ff5, 1);
-    else w32(ITEM_REQUEST, id);
+    if (id == 0x18) ee_write<uint8_t>(hero_view().byte_1ff5.ee_addr(), 1);
+    else w32(hero_view().slot_requests[0].ee_addr(), id);
 }
 
 // --- the free camera ---
@@ -263,7 +256,7 @@ void hero_move_set(bool on);
 void freecam_start() {
     hero_move_set(false);
     g_cam.eye = rv(camera_view().position.ee_addr());
-    const Vec3 h = rv(POS);
+    const Vec3 h = rv(hero_view().pos.ee_addr());
     const float dx = h.x - g_cam.eye.x, dy = h.y - g_cam.eye.y, dz = h.z - g_cam.eye.z;
     g_cam.yaw = std::atan2(dy, dx);
     g_cam.pitch = std::atan2(dz, std::sqrt(dx * dx + dy * dy));
@@ -336,8 +329,8 @@ void hero_move_set(bool on) {
     if (on == g_move.on) return;
     if (on) {
         if (g_cam.on) freecam_stop();
-        g_move.pos = rv(POS);
-        g_move.yaw = rf(ROT + 8);
+        g_move.pos = rv(hero_view().pos.ee_addr());
+        g_move.yaw = rf(hero_view().rot.z.ee_addr());
         g_move.last = glfwGetTime();
     }
     g_move.on = on;
@@ -485,7 +478,6 @@ void tab_game() {
 
 // --- Hoverboard anywhere (dev_hoverboard_apply: what it does) ---
 constexpr int BOARD_CLASS = 439;
-constexpr uint32_t BOARD_RIDDEN = P + 0x86c;  // the board the hero rides
 constexpr uint32_t LEVEL = 0x0015ed84;
 int g_board_pending = 0;     // 1 get on, 2 get off
 bool g_board_on = false;     // on the board because of the menu
@@ -498,7 +490,7 @@ bool hoverboard_level() { return on_rilgar() || on_kalebo(); }
 uint32_t hoverboard_find() {
     uint32_t best = 0;
     float best_d = 1e30f;
-    const Vec3 hp = rv(POS);
+    const Vec3 hp = rv(hero_view().pos.ee_addr());
     for_each_moby([&](uint32_t m) {
         if (moby_class(m) != BOARD_CLASS || ee_read<uint8_t>(m + 0x20) != 0) return;
         const float d = dist(rv(m + 0x10), hp);
@@ -508,16 +500,16 @@ uint32_t hoverboard_find() {
 }
 
 // orig: (host) whether the hero rides a board (his board sub-state)
-bool hoverboard_riding() { return ru(HERO_MOBY) != 0 && r32(P + 0x208c) == 0x16; }
+bool hoverboard_riding() { return ru(hero_view().moby.ee_addr()) != 0 && r32(hero_view().substate.ee_addr()) == 0x16; }
 
 void tab_player() {
     DevSettings& s = g_settings;
-    int hp = r32(HEALTH), hpmax = r32(HEALTH_MAX), bolts = r32(BOLTS);
-    if (ImGui::InputInt("Nanotech (health)", &hp)) w32(HEALTH, std::max(0, hp));
+    int hp = r32(hero_view().health.ee_addr()), hpmax = r32(HEALTH_MAX), bolts = r32(BOLTS);
+    if (ImGui::InputInt("Nanotech (health)", &hp)) w32(hero_view().health.ee_addr(), std::max(0, hp));
     if (ImGui::InputInt("Nanotech maximum", &hpmax)) w32(HEALTH_MAX, std::clamp(hpmax, 1, 80));
-    if (ImGui::Button("Refill nanotech")) w32(HEALTH, r32(HEALTH_MAX));
+    if (ImGui::Button("Refill nanotech")) w32(hero_view().health.ee_addr(), r32(HEALTH_MAX));
     ImGui::SameLine();
-    if (ImGui::Button("Max nanotech (80)")) { w32(HEALTH_MAX, 80); w32(HEALTH, 80); }
+    if (ImGui::Button("Max nanotech (80)")) { w32(HEALTH_MAX, 80); w32(hero_view().health.ee_addr(), 80); }
     if (ImGui::InputInt("Bolts", &bolts, 100, 1000)) w32(BOLTS, std::clamp(bolts, 0, 9999999));
     if (ImGui::Button("+1000 bolts")) w32(BOLTS, std::min(r32(BOLTS) + 1000, 9999999));
     ImGui::SameLine();
@@ -530,7 +522,7 @@ void tab_player() {
         ImGui::SetTooltip("The game's own death: nanotech 0 and the hero in his death state (0x3d, what the locomotion's check sets\n"
                           "when the nanotech is gone); the animation plays, then the game's lost-hero path fades out and reloads the checkpoint.");
     ImGui::Separator();
-    if (ru(HERO_MOBY) == 0) {
+    if (ru(hero_view().moby.ee_addr()) == 0) {
         ImGui::TextDisabled("No hero moby yet.");
         return;
     }
@@ -559,23 +551,23 @@ void tab_player() {
     ImGui::SliderFloat("Move speed", &g_move.speed, 1.0f, 60.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
     if (g_move.on)
         ImGui::TextDisabled("WASD / left stick move (from the camera), E Q / R1 L1 up / down, Shift / R2 faster; off: he falls.");
-    ImGui::Text("State %d   mode %d   ground mode %d", r32(P + 0x2084), r32(P + 0x208c), ee_read<uint8_t>(P + 0x20a4));
-    const Vec3 v = rv(VEL);
+    ImGui::Text("State %d   mode %d   ground mode %d", r32(hero_view().state.ee_addr()), r32(hero_view().substate.ee_addr()), ee_read<uint8_t>(hero_view().form.ee_addr()));
+    const Vec3 v = rv(hero_view().move_vel.ee_addr());
     ImGui::Text("Velocity %.3f %.3f %.3f", v.x, v.y, v.z);
     // the position: edited, then applied as a teleport
     static Vec3 edit;
     static bool editing = false;
-    if (!editing) edit = rv(POS);
+    if (!editing) edit = rv(hero_view().pos.ee_addr());
     ImGui::SetNextItemWidth(300);
     ImGui::DragFloat3("Position", &edit.x, 0.1f, -10000.0f, 10000.0f, "%.2f");
     editing = ImGui::IsItemActive();
     if (ImGui::IsItemDeactivatedAfterEdit()) hero_teleport(edit);
-    float yaw = rf(ROT + 8);
+    float yaw = rf(hero_view().rot.z.ee_addr());
     ImGui::SetNextItemWidth(300);
-    if (ImGui::SliderAngle("Facing", &yaw, -180.0f, 180.0f)) hero_teleport(rv(POS), &yaw);
+    if (ImGui::SliderAngle("Facing", &yaw, -180.0f, 180.0f)) hero_teleport(rv(hero_view().pos.ee_addr()), &yaw);
     ImGui::TextUnformatted("Nudge:");
     static float step = 2.0f;
-    const Vec3 p = rv(POS);
+    const Vec3 p = rv(hero_view().pos.ee_addr());
     ImGui::SameLine(); if (ImGui::Button("+X")) hero_teleport({p.x + step, p.y, p.z});
     ImGui::SameLine(); if (ImGui::Button("-X")) hero_teleport({p.x - step, p.y, p.z});
     ImGui::SameLine(); if (ImGui::Button("+Y")) hero_teleport({p.x, p.y + step, p.z});
@@ -584,7 +576,7 @@ void tab_player() {
     ImGui::SameLine(); if (ImGui::Button("Down")) hero_teleport({p.x, p.y, p.z - step});
     ImGui::SameLine(); ImGui::SetNextItemWidth(90); ImGui::InputFloat("##step", &step, 0, 0, "%.1f");
     ImGui::SameLine(); if (ImGui::Button("Forward")) {
-        const float y = rf(ROT + 8);
+        const float y = rf(hero_view().rot.z.ee_addr());
         hero_teleport({p.x + std::cos(y) * step, p.y + std::sin(y) * step, p.z});
     }
     const Vec3 cp = rv(CHECKPOINT);
@@ -592,7 +584,7 @@ void tab_player() {
     ImGui::SameLine();
     if (ImGui::Button("Go##cp")) { const float y = rf(CHECKPOINT_ROT + 8); hero_teleport(cp, &y); }
     ImGui::SameLine();
-    if (ImGui::Button("Set here")) { wv(CHECKPOINT, rv(POS)); wv(CHECKPOINT_ROT, rv(ROT)); }
+    if (ImGui::Button("Set here")) { wv(CHECKPOINT, rv(hero_view().pos.ee_addr())); wv(CHECKPOINT_ROT, rv(hero_view().rot.ee_addr())); }
     const Vec3 cam = rv(camera_view().position.ee_addr());
     ImGui::Text("Camera %.1f %.1f %.1f", cam.x, cam.y, cam.z);
     ImGui::SameLine();
@@ -602,7 +594,7 @@ void tab_player() {
     for (int i = 0; i < static_cast<int>(g_saved_pos.size()); ++i) {
         SavedPos& sp = g_saved_pos[static_cast<size_t>(i)];
         ImGui::PushID(i);
-        if (ImGui::Button("Save")) { sp = {true, rv(POS), rf(ROT + 8)}; positions_save(); }
+        if (ImGui::Button("Save")) { sp = {true, rv(hero_view().pos.ee_addr()), rf(hero_view().rot.z.ee_addr())}; positions_save(); }
         ImGui::SameLine();
         ImGui::BeginDisabled(!sp.set);
         if (ImGui::Button("Go")) hero_teleport(sp.p, &sp.yaw);
@@ -670,7 +662,7 @@ void tab_mobys() {
     ImGui::SliderFloat("Within", &radius, 5.0f, 500.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
     ImGui::SameLine();
     ImGui::Checkbox("Alive only", &only_live);
-    const Vec3 hp = rv(POS);
+    const Vec3 hp = rv(hero_view().pos.ee_addr());
     struct Row { uint32_t m; float d; };
     std::vector<Row> rows;
     for_each_moby([&](uint32_t m) {
@@ -743,8 +735,8 @@ void tab_items() {
     if (ImGui::Button("Take all but the wrench")) {
         for (int id = 1; id < ITEMS; ++id) if (id != 8) inventory_view().owned[id] = 0;
     }
-    const int in_hand = r32(P + 0x10b8);
-    ImGui::Text("In hand %d %s   selected %d   asked for %d", in_hand, item_name(in_hand).c_str(), r32(0x00141660), r32(ITEM_REQUEST));
+    const int in_hand = r32(hero_view().slots[0].item.ee_addr());
+    ImGui::Text("In hand %d %s   selected %d   asked for %d", in_hand, item_name(in_hand).c_str(), r32(0x00141660), r32(hero_view().slot_requests[0].ee_addr()));
     ImGui::TextDisabled("Equip: owned, then asked for in hand as the quick select does (kind 0 items).");
     if (ImGui::BeginTable("items", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 380))) {
         ImGui::TableSetupColumn("Item");
@@ -2594,7 +2586,7 @@ void dev_menu_poll(GLFWwindow* window) {
     bool mk = glfwGetKey(window, GLFW_KEY_F2) == GLFW_PRESS;
     if (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &s))
         mk = mk || s.buttons[GLFW_GAMEPAD_BUTTON_LEFT_THUMB] == GLFW_PRESS;
-    if (mk && !g_move.prev_key && ru(HERO_MOBY) != 0) hero_move_set(!g_move.on);
+    if (mk && !g_move.prev_key && ru(hero_view().moby.ee_addr()) != 0) hero_move_set(!g_move.on);
     g_move.prev_key = mk;
     if (g_move.on) hero_move_update(window);
     if (g_cam.on) freecam_update(window);
@@ -2632,10 +2624,10 @@ void dev_kill_hero() { g_kill_pending = true; }
 void dev_kill_apply() {
     if (!g_kill_pending) return;
     g_kill_pending = false;
-    if (ru(HERO_MOBY) == 0) return;
-    if (ee_read<uint8_t>(P + 0x20b1) != 0) return;  // already lost (the respawn flag)
-    const uint32_t sub = ru(P + 0x208c), mode = ee_read<uint8_t>(P + 0x20a4);
-    w32(HEALTH, 0);
+    if (ru(hero_view().moby.ee_addr()) == 0) return;
+    if (ee_read<uint8_t>(hero_view().respawn.ee_addr()) != 0) return;  // already lost (the respawn flag)
+    const uint32_t sub = ru(hero_view().substate.ee_addr()), mode = ee_read<uint8_t>(hero_view().form.ee_addr());
+    w32(hero_view().health.ee_addr(), 0);
     if (sub == 0x14 || mode == 2) return;  // already dying (0x3d, 0x47, 0x7f...) / in the ship
     hero_set_state(mode == 1 ? 0x47 : 0x3d, 1);
 }
@@ -2675,26 +2667,26 @@ void dev_hoverboard_apply() {
         return;
     }
     if (pending != 1 || g_board_on) return;
-    if (!hoverboard_level() || ru(HERO_MOBY) == 0) return;
-    if (ee_read<uint8_t>(P + 0x20b1) != 0 || r32(HEALTH) <= 0) return;  // lost / dying
-    if (ee_read<uint8_t>(P + 0x20a4) != 0) return;                        // in another movement mode
-    const int32_t sub = r32(P + 0x208c);
+    if (!hoverboard_level() || ru(hero_view().moby.ee_addr()) == 0) return;
+    if (ee_read<uint8_t>(hero_view().respawn.ee_addr()) != 0 || r32(hero_view().health.ee_addr()) <= 0) return;  // lost / dying
+    if (ee_read<uint8_t>(hero_view().form.ee_addr()) != 0) return;                        // in another movement mode
+    const int32_t sub = r32(hero_view().substate.ee_addr());
     if (sub == 0x14 || sub == 0x15 || sub == 0x16) return;  // dying / the board's own check (0x15, 0x16)
     const uint32_t board = hoverboard_find();
     if (board == 0) return;
-    const Vec3 pos = rv(POS);
-    const float yaw = rf(ROT + 8);
+    const Vec3 pos = rv(hero_view().pos.ee_addr());
+    const float yaw = rf(hero_view().rot.z.ee_addr());
     // the board's mount (its update's state 0 once the hero is near)
     const uint32_t pv = ru(board + 0x78);
-    w32(BOARD_RIDDEN, static_cast<int32_t>(board));
+    w32(hero_view().board_moby.ee_addr(), static_cast<int32_t>(board));
     hero_set_state(0x6b, 1);
     if (ru(pv + 0x50) == 0)
         for (uint32_t k = 0; k < 16; k += 4) w32(pv + 0x10 + k, r32(board + 0x10 + k));  // (its lq / sq)
     ee_write<uint8_t>(board + 0x20, 1);
     ee_write<uint8_t>(board + 0x30, 0xff);
-    if (dist(rv(POS), pos) > 0.01f) {  // (Rilgar's entry: the race's start line, facing along the track)
+    if (dist(rv(hero_view().pos.ee_addr()), pos) > 0.01f) {  // (Rilgar's entry: the race's start line, facing along the track)
         hero_teleport(pos, &yaw);
-        wf(P + 0x874, yaw);  // (the entry's heading the board's crash check compares with: +0x98 there)
+        wf(hero_view().float_874.ee_addr(), yaw);  // (the entry's heading the board's crash check compares with: +0x98 there)
     }
     g_board_on = hoverboard_riding();
     g_board_level = r32(LEVEL);
@@ -2723,7 +2715,7 @@ void dev_menu_game_frame() {
     dev_kill_apply();
     dev_hoverboard_apply();
     if (g_move.on) hero_teleport(g_move.pos, &g_move.yaw);
-    if (s.god_mode && r32(HEALTH) > 0) w32(HEALTH, r32(HEALTH_MAX));
+    if (s.god_mode && r32(hero_view().health.ee_addr()) > 0) w32(hero_view().health.ee_addr(), r32(HEALTH_MAX));
     if (s.infinite_bolts) w32(BOLTS, 9999999);
     if (s.infinite_ammo)
         for (int id = 0; id < ITEMS; ++id)
@@ -2755,8 +2747,8 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         ImGui::Begin("stats", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs);
         ImGui::Text("%.1f fps  frame %.2f ms  update %.2f ms", frame_ms > 0 ? 1000.0 / frame_ms : 0.0, frame_ms, update_ms);
         const uint32_t hero = ee_read<uint32_t>(OV(0x0015ffd8));
-        if (hero != 0) ImGui::Text("hero %.1f %.1f %.1f  state %d", rf(hero + 0x10), rf(hero + 0x14), rf(hero + 0x18), r32(0x001413d4));
-        ImGui::Text("nanotech %d/%d  bolts %d  sounds %d", r32(HEALTH), r32(HEALTH_MAX), r32(BOLTS), snd989_iop_active_sounds());
+        if (hero != 0) ImGui::Text("hero %.1f %.1f %.1f  state %d", rf(hero + 0x10), rf(hero + 0x14), rf(hero + 0x18), r32(hero_view().state.ee_addr()));
+        ImGui::Text("nanotech %d/%d  bolts %d  sounds %d", r32(hero_view().health.ee_addr()), r32(HEALTH_MAX), r32(BOLTS), snd989_iop_active_sounds());
         ImGui::End();
     }
     profiler_overlay();

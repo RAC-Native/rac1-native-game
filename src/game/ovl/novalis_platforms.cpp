@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 2: the platforms, doors and lifts. Header
 // novalis_mobys.h. Addresses are Novalis's (`orig: L1:`); Novalis-
 // only data is L1_ADDR, the globals the engine shares with Veldin are the level's own (OV).
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys.h>
@@ -32,10 +33,9 @@ void moby_sound_release_l1(uint32_t m, int32_t slot) {
 // 9, 10, 12, 13 and 14, some of them with several copies: this port serves them all.
 // orig: L1:0x00277fb8 L3:0x00251598 L3:0x002d3140 L3:0x002dcb70 L7:0x002cd258 L7:0x002cdad0 L7:0x00311b70 L9:0x00303348 L10:0x00256338 L10:0x00295bc8 L12:0x002e38f0 L13:0x0026ed40 L14:0x0026afa0
 int32_t moby_hero_on_l1(uint32_t m) {
-    const uint32_t P = g::PLAYER;
-    if (lw(P + 0x208c) == 3 || lw(P + 0x2084) == 0x1c) return lwu(P + 0x4f8) == m ? 1 : 0;
-    if (lh(P + 0x30e) != 0) return 0;
-    return lwu(P + 0x2fc) == m ? 1 : 0;
+    if (hero_view().substate == 3 || hero_view().state == 0x1c) return hero_view().word_4f8.as<uint32_t>() == m ? 1 : 0;
+    if (hero_view().half_30e != 0) return 0;
+    return hero_view().word_2fc.as<uint32_t>() == m ? 1 : 0;
 }
 
 // Class 726, Novalis's lift: a platform running back and forth along a path (pvars: the path
@@ -50,16 +50,15 @@ void lift_update_l1(uint32_t m) {
     bool ready = false;
     if (lw(pv + 0xb4) == -1) return;
     const uint32_t path = lvd::path(lw(pv + 0xb4));
-    const uint32_t hero = 0x0013f3d0;
     const uint32_t level = static_cast<uint32_t>(lw(0x0015ed84));
     if (lw(pv + 0xcc) != -1) {
-        if (point_in_box(hero, lw(pv + 0xcc)) == 0) {  // (the hero is not in the lift's box: hidden)
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xcc)) == 0) {  // (the hero is not in the lift's box: hidden)
             sb(m + 0x30, 0xff);
             sw(m + 0x94, 0);
             sh(m + 0x34, lhu(m + 0x34) | 0x41u);
             return;
         }
-        if (point_in_box(hero, lw(pv + 0xcc)) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xcc)) != 0) {
             sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             sw(pv + 0xcc, 0xffffffffu);
@@ -69,7 +68,7 @@ void lift_update_l1(uint32_t m) {
     if (c0 == -1) {
         ready = true;
     } else {
-        bool seen = point_in_box(hero, c0) != 0;
+        bool seen = point_in_box(hero_view().pos.ee_addr(), c0) != 0;
         if (!seen) {
             const uint32_t idx16 = lhu(m + 0xb2);
             const int32_t idx = static_cast<int16_t>(idx16);
@@ -127,25 +126,25 @@ void lift_update_l1(uint32_t m) {
             const bool riding = lh(pv + 0xb8) != 0 && moby_hero_on_l1(m) != 0;
             bool go = riding;
             if (!go) {
-                const float d_last = vec3_distance(V(hero), lvd::path_row(last));
-                const float d_first = vec3_distance(V(hero), lvd::path_row(path + 0x10));
+                const float d_last = vec3_distance(hero_view().pos.ref(), lvd::path_row(last));
+                const float d_first = vec3_distance(hero_view().pos.ref(), lvd::path_row(path + 0x10));
                 go = where == 0 ? d_first < d_last : d_last < d_first;
             }
             if (go) set_off(where == 0 ? -1.0f : 1.0f);
         }
     } else if (where == 2) {
         if (lw(pv + 0xc8) == 0 && moby_hero_on_l1(m) != 0) {
-            sh(g::PLAYER + 0x1f4, 4);
-            sh(g::PLAYER + 0x1f2, 4);
+            hero_view().half_1f4 = 4;
+            hero_view().half_1f2 = 4;
         }
         bool waiting = lh(pv + 0xba) != 0;
         bool stop_sound = false;
         if (!waiting) {
             bool hop = false;  // the hero stepping on a descending lift (pvar +0xbc < 0) from just above it
             if (!(lwc1(pv + 0xbc) < 0.0f)) {
-            } else if (!(vec2_distance(V(m + 0x10), V(hero)) < u2f(0x40351eb8u))) {
-            } else if (!(abs_f(lwc1(g::PLAYER + 0x88) - lwc1(m + 0x18)) < 4.0f)) {
-            } else if (!(u2f(0x3f666666u) < lwc1(m + 0x18) - lwc1(g::PLAYER + 0x88))) {
+            } else if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < u2f(0x40351eb8u))) {
+            } else if (!(abs_f(hero_view().pos.z - lwc1(m + 0x18)) < 4.0f)) {
+            } else if (!(u2f(0x3f666666u) < lwc1(m + 0x18) - hero_view().pos.z)) {
             } else {
                 hop = true;
             }
@@ -207,7 +206,7 @@ void lift_update_l1(uint32_t m) {
     Vec4 moved;
     vec3_sub(moved, V(m + 0x10), start);
     attach_frame_set_v(pv + 0x60, moved, V(m + 0x40), V(m + 0x40));
-    if (moby_hero_on_l1(m) == 0 && 2.0f < vec2_distance(V(m + 0x10), V(hero)) && lh(pv + 0xba) == 0) sh(pv + 0xb8, 1);
+    if (moby_hero_on_l1(m) == 0 && 2.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) && lh(pv + 0xba) == 0) sh(pv + 0xb8, 1);
 }
 
 // Class 665, a door half: slides between its start (pvars +4 / +8, set on the first frame) and the point
@@ -259,7 +258,6 @@ void door_half_update_l1(uint32_t m) {
 // orig: L1:0x002fed68
 void door_update_l1(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t hero = 0x0013f3d0;
     uint32_t next = lbu(m + 0x20);  // (the state this frame ends in)
     switch (lbu(m + 0x20)) {
     case 0:
@@ -271,8 +269,8 @@ void door_update_l1(uint32_t m) {
         next = 1;
         break;
     case 1:
-        if (!(vec2_distance(V(pv), V(hero)) < lwc1(pv + 0x14))) break;
-        if (!(abs_f(lwc1(m + 0x18) - lwc1(hero + 8)) < 2.0f)) break;
+        if (!(vec2_distance(V(pv), hero_view().pos.ref()) < lwc1(pv + 0x14))) break;
+        if (!(abs_f(lwc1(m + 0x18) - hero_view().pos.z) < 2.0f)) break;
         next = 2;
         if (lh(m + 0xa6) == 0x300) moby_sound_start(0, 0, m);
         break;
@@ -285,14 +283,14 @@ void door_update_l1(uint32_t m) {
         break;
     }
     case 3:
-        if (vec2_distance(V(pv), V(hero)) <= lwc1(pv + 0x14) * u2f(0x3f8ccccdu)) break;
+        if (vec2_distance(V(pv), hero_view().pos.ref()) <= lwc1(pv + 0x14) * u2f(0x3f8ccccdu)) break;
         if (vec2_distance(V(pv), camera_view().position.ref()) <= lwc1(pv + 0x14) * u2f(0x3f8ccccdu)) break;
         next = 4;
         if (lh(m + 0xa6) == 0x300) moby_sound_start(0, 0, m);
         break;
     case 4:
-        if (vec2_distance(V(pv), V(hero)) < lwc1(pv + 0x14)) {
-            if (abs_f(lwc1(m + 0x18) - lwc1(hero + 8)) < 2.0f) {
+        if (vec2_distance(V(pv), hero_view().pos.ref()) < lwc1(pv + 0x14)) {
+            if (abs_f(lwc1(m + 0x18) - hero_view().pos.z) < 2.0f) {
                 next = 2;
                 break;
             }

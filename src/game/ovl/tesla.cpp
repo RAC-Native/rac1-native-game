@@ -1,4 +1,5 @@
 // Ported overlay code: Tesla Claw weapon moby update, target selection, beam simulation, and hit recording.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/tesla.h>
 
@@ -74,7 +75,6 @@ void tesla_2b9310(uint32_t p0) {
 // orig: 0x002b94d0 — pick primary/secondary targets, advance the two 20-point beams and 4 side arcs,
 // collide segments, apply shock hits, and spawn muzzle/impact spark particles.
 void tesla_2b94d0(uint32_t p0) {
-    constexpr uint32_t P = g::PLAYER;
     const uint32_t gold = inventory_view().gold[0x13];
     const float gold_f = static_cast<float>(static_cast<int32_t>(gold));
     const uint32_t pv = lwu(p0 + 0x78);
@@ -118,9 +118,9 @@ void tesla_2b94d0(uint32_t p0) {
                                                               fpu_sub(lwc1(cand + 0x14), camera_view().position.y));
                                 const float cam_da = angle_dist(camera_view().angles.z, cam_ang);
                                 if (!(lwc1(OV(0x0016159cu)) < cam_da)) {
-                                    const float hero_ang = atan2_f(fpu_sub(lwc1(cand + 0x10), lwc1(P + 0x80)),
-                                                                   fpu_sub(lwc1(cand + 0x14), lwc1(P + 0x84)));
-                                    const float hero_da = angle_dist(hero_ang, lwc1(P + 0x98));
+                                    const float hero_ang = atan2_f(fpu_sub(lwc1(cand + 0x10), hero_view().pos.x),
+                                                                   fpu_sub(lwc1(cand + 0x14), hero_view().pos.y));
+                                    const float hero_da = angle_dist(hero_ang, hero_view().rot.z);
                                     if (!(lwc1(OV(0x00161598u)) < hero_da)) {
                                         const float max_cam_ang = lwc1(OV(0x0016159cu));
                                         const float max_dist = lwc1(OV(0x00161594u));
@@ -197,14 +197,14 @@ void tesla_2b94d0(uint32_t p0) {
     sub_00259888_v(fpu_add(gold_f, 2.0f), rec, static_cast<int32_t>(p0), 0x210000, hit_dir);
     rec[6] = 5u | (1u << 8) | (static_cast<uint32_t>(lhu(p0 + 0xa6)) << 16);
     sh(pv + 0x3e, 20);
-    mobys_in_sphere_v(V(pv), u2f(0x3e99999au), 0x10u, lwu(P + 0x2080), rec);
+    mobys_in_sphere_v(V(pv), u2f(0x3e99999au), 0x10u, hero_view().moby, rec);
 
     Vec4 dir{};
     vec3_sub(dir, V(pv + 0x10), V(pv));
     vec3_set_length(dir, dir, 1.0f);
     Vec4 tmp_vec{};
     if (lwu(pv + 0x20) != 0 || lwu(pv + 0x38) != 0) {
-        vec3_cross_ba(tmp_vec, dir, V(P + 0x290));
+        vec3_cross_ba(tmp_vec, dir, hero_view().up.ref());
         vec_rotate_axis(dir, dir, tmp_vec, u2f(0x3e32b8c2u));
     }
 
@@ -331,10 +331,10 @@ void tesla_2b94d0(uint32_t p0) {
         }
 
         if (i == 1) {
-            const uint32_t hero_moby = lwu(P + 0x2080);
+            const uint32_t hero_moby = hero_view().moby;
             Vec4 half_vel{};
             vec3_scale(half_vel, V(hero_moby + 0xe0), 0.5f);
-            vec3_add(seek_vec, V(P + 0x80), half_vel);
+            vec3_add(seek_vec, hero_view().pos.ref(), half_vel);
             seg_hit = segment_collide_v(seek_vec, V(pv), 0x10u, hero_moby, nullptr);
         } else {
             const uint32_t pt_prev2 = OV(0x001db5a0u) + static_cast<uint32_t>(i * 0x10);
@@ -451,8 +451,8 @@ void tesla_2b94d0(uint32_t p0) {
             const float rot_side = rand_range_signed_f(u2f(0x3f060a92u), u2f(0x3f860a92u));
             const float rot_fwd = rand_range_f(u2f(0xbf860a92u), u2f(0x3e32b8c2u));
             vec3_scale(seek_vec, dir, arc_scale);
-            vec_rotate_axis(seek_vec, seek_vec, V(0x0013f9a0u), rot_fwd);
-            vec_rotate_axis(seek_vec, seek_vec, V(0x0013f9b0u), rot_side);
+            vec_rotate_axis(seek_vec, seek_vec, hero_view().mat_640.r1.ref(), rot_fwd);
+            vec_rotate_axis(seek_vec, seek_vec, hero_view().mat_640.r2.ref(), rot_side);
 
             V(arc_base) = anchor;
             vec3_add(V(arc_base + 0x10), anchor, seek_vec);
@@ -496,8 +496,8 @@ void tesla_2b94d0(uint32_t p0) {
     const float sp_rot_side = rand_range_signed_f(u2f(0x3f060a92u), u2f(0x3f860a92u));
     const float sp_rot_fwd = rand_range_f(u2f(0xbf060a92u), u2f(0x3f860a92u));
     vec3_scale(seek_vec, dir, fpu_mul(lwc1(OV(0x00161628u)), lwc1(0x0015ed60u)));
-    vec_rotate_axis(seek_vec, seek_vec, V(0x0013f9a0u), sp_rot_fwd);
-    vec_rotate_axis(seek_vec, seek_vec, V(0x0013f9b0u), sp_rot_side);
+    vec_rotate_axis(seek_vec, seek_vec, hero_view().mat_640.r1.ref(), sp_rot_fwd);
+    vec_rotate_axis(seek_vec, seek_vec, hero_view().mat_640.r2.ref(), sp_rot_side);
 
     int32_t spin1 = rand_range(1, 8);
     if (rand_mod(2) != 0) spin1 = -spin1;
@@ -524,12 +524,11 @@ void tesla_2b94d0(uint32_t p0) {
 
 // orig: 0x002b87e0 — Tesla Claw weapon moby update (class update registered at 0x002b87e0).
 void tesla_update(uint32_t m) {
-    constexpr uint32_t P = g::PLAYER;
     constexpr uint32_t PAD = 0x0013c940u;
     const uint32_t pv = lwu(m + 0x78);
 
-    const bool unequipped = ((lwu(P + 0x10b4) ^ 3u) < 1u);
-    if ((lwu(PAD + 0x1a4) & lwu(P + 0x10a0)) != 0 && lbu(P + 0x20ac) == 0) {
+    const bool unequipped = ((hero_view().slots[0].state.as<uint32_t>() ^ 3u) < 1u);
+    if ((lwu(PAD + 0x1a4) & hero_view().slots[0].button) != 0 && hero_view().byte_20ac == 0) {
         swc1(pv + 0x24, u2f(0x3f4ccccdu));
     }
 
@@ -537,21 +536,21 @@ void tesla_update(uint32_t m) {
     const int32_t ammo = sub_00233e98(-1);
     bool firing = false;
 
-    if (lhu(0x00141d70u) == 0 && lhu(0x00141918u) == 0 && lbu(P + 0x20b5) >= 3u) {
-        const uint32_t hst = lwu(P + 0x208c);
+    if (lhu(0x00141d70u) == 0 && lhu(0x00141918u) == 0 && hero_view().byte_20b5 >= 3u) {
+        const uint32_t hst = hero_view().substate.as<uint32_t>();
         if (hst < 2u || hst == 9u) {
             sub_00203908(0x4e30, 0x81);
         }
     }
 
-    if ((lwu(PAD + 0x1a0) & lwu(P + 0x10a0)) == 0) {
+    if ((lwu(PAD + 0x1a0) & hero_view().slots[0].button) == 0) {
         sw(pv + 0x20, 0);
         sw(pv + 0x38, 0);
         sh(pv + 0x40, 0);
         sh(pv + 0x42, 0);
     } else {
         const uint8_t mst = lbu(m + 0x20);
-        if (mst == 4u || mst == 0u || lbu(P + 0x20ac) != 0 || lw(P + 0x2084) == 0x72) {
+        if (mst == 4u || mst == 0u || hero_view().byte_20ac != 0 || hero_view().state == 0x72) {
             sw(pv + 0x20, 0);
             sw(pv + 0x38, 0);
             sh(pv + 0x40, 0);
@@ -585,14 +584,14 @@ void tesla_update(uint32_t m) {
 
                 uint32_t t1 = lwu(pv + 0x20);
                 if (t1 != 0) {
-                    const float ang = atan2_f(fpu_sub(lwc1(t1 + 0x10), lwc1(P + 0x80)),
-                                              fpu_sub(lwc1(t1 + 0x14), lwc1(P + 0x84)));
-                    if (u2f(0x40060903u) < angle_dist(lwc1(P + 0x98), ang)) {
+                    const float ang = atan2_f(fpu_sub(lwc1(t1 + 0x10), hero_view().pos.x),
+                                              fpu_sub(lwc1(t1 + 0x14), hero_view().pos.y));
+                    if (u2f(0x40060903u) < angle_dist(hero_view().rot.z, ang)) {
                         sw(pv + 0x20, 0);
                         sh(pv + 0x40, 0);
                     } else {
                         t1 = lwu(pv + 0x20);
-                        if (lbu(t1 + 0x31) == 0 || 20.0f < vec3_distance(V(t1 + 0x10), V(P + 0x80))) {
+                        if (lbu(t1 + 0x31) == 0 || 20.0f < vec3_distance(V(t1 + 0x10), hero_view().pos.ref())) {
                             sw(pv + 0x20, 0);
                             sh(pv + 0x40, 0);
                         }
@@ -601,14 +600,14 @@ void tesla_update(uint32_t m) {
 
                 uint32_t t2 = lwu(pv + 0x38);
                 if (t2 != 0) {
-                    const float ang = atan2_f(fpu_sub(lwc1(t2 + 0x10), lwc1(P + 0x80)),
-                                              fpu_sub(lwc1(t2 + 0x14), lwc1(P + 0x84)));
-                    if (u2f(0x40060903u) < angle_dist(lwc1(P + 0x98), ang)) {
+                    const float ang = atan2_f(fpu_sub(lwc1(t2 + 0x10), hero_view().pos.x),
+                                              fpu_sub(lwc1(t2 + 0x14), hero_view().pos.y));
+                    if (u2f(0x40060903u) < angle_dist(hero_view().rot.z, ang)) {
                         sw(pv + 0x38, 0);
                         sh(pv + 0x42, 0);
                     } else {
                         t2 = lwu(pv + 0x38);
-                        if (lbu(t2 + 0x31) == 0 || 20.0f < vec3_distance(V(t2 + 0x10), V(P + 0x80))) {
+                        if (lbu(t2 + 0x31) == 0 || 20.0f < vec3_distance(V(t2 + 0x10), hero_view().pos.ref())) {
                             sw(pv + 0x38, 0);
                             sh(pv + 0x42, 0);
                         }
@@ -656,26 +655,26 @@ void tesla_update(uint32_t m) {
                 const float reach_rate = fpu_mul(lwc1(0x0015ed60u), u2f(0x3d8f5c29u));
                 swc1(pv + 0x24, fpu_add(cur_reach, fpu_mul(fpu_sub(target_reach, cur_reach), reach_rate)));
 
-                if (lw(P + 0x2084) == 1) {
+                if (hero_view().state == 1) {
                     Vec4 off{u2f(0x3f99999au), 0.0f, 0.0f, 0.0f};
                     mat3_transform(off, off, camera_view().rows.ref());
                     const float reach = lwc1(pv + 0x24);
                     swc1(pv + 8, fpu_add(off.z, lwc1(m + 0x18)));
-                    swc1(pv + 0, fpu_add(off.x, lwc1(P + 0x80)));
-                    swc1(pv + 4, fpu_add(off.y, lwc1(P + 0x84)));
+                    swc1(pv + 0, fpu_add(off.x, hero_view().pos.x));
+                    swc1(pv + 4, fpu_add(off.y, hero_view().pos.y));
                     off.x = reach;
                     off.y = 0.0f;
                     off.z = 0.0f;
                     mat3_transform(off, off, camera_view().rows.ref());
                     vec3_add(V(pv + 0x10), V(pv), off);
-                } else if (lh(P + 0x22c8) == 1) {
+                } else if (hero_view().leaning == 1) {
                     moby_chain_point_v(m, 0, V(pv));
                     Vec4 off{0.0f, -lwc1(pv + 0x24), 0.0f, 0.0f};
                     mat3_transform(off, off, M(m + 0xc0));
                     vec3_add(V(pv + 0x10), V(pv), off);
                 } else {
                     moby_chain_point_v(m, 0, V(pv));
-                    vec3_set_length(V(pv + 0x10), V(P + 0x640), lwc1(pv + 0x24));
+                    vec3_set_length(V(pv + 0x10), hero_view().mat_640.r0.ref(), lwc1(pv + 0x24));
                     advanced_aim_shot(pv, pv + 0x10);  // enhancement: modern aim line (advanced.h)
                     vec3_add(V(pv + 0x10), V(pv), V(pv + 0x10));
                 }
@@ -741,7 +740,7 @@ void tesla_update(uint32_t m) {
                 hero_hold_start();
                 sb(m + 0x20, 3);
             }
-            if ((lwu(PAD + 0x1a4) & lwu(P + 0x10a0)) == 0 || lbu(P + 0x20ac) != 0) {
+            if ((lwu(PAD + 0x1a4) & hero_view().slots[0].button) == 0 || hero_view().byte_20ac != 0) {
                 break;
             }
             if (firing) {
@@ -774,11 +773,11 @@ void tesla_update(uint32_t m) {
             break;
         }
         case 3: {  // (0x002b9058)
-            if ((lwu(PAD + 0x1a8) & lwu(P + 0x10a0)) == 0 && firing && lbu(P + 0x20ac) == 0) {
+            if ((lwu(PAD + 0x1a8) & hero_view().slots[0].button) == 0 && firing && hero_view().byte_20ac == 0) {
                 break;
             }
             int32_t f_in;
-            if (frame_scale_i(0x46) < lw(P + 0x1bc)) {
+            if (frame_scale_i(0x46) < hero_view().item_frames.as<int32_t>()) {
                 const uint32_t stat0 = 0x00141848u;
                 const uint16_t cnt = lhu(stat0 + 0xd0);
                 if (cnt > 0xfffeu) {
@@ -799,10 +798,10 @@ void tesla_update(uint32_t m) {
                 bit = lwu(0x0015ed84u);
             }
             sw(stat + 0xd4, lwu(stat + 0xd4) | (1u << (bit & 31u)) | 0x80000000u);
-            if (lw(P + 0x1bc) < frame_scale_i(0x1e)) {
-                sb(P + 0x20b5, lbu(P + 0x20b5) + 1u);
+            if (hero_view().item_frames.as<int32_t>() < frame_scale_i(0x1e)) {
+                hero_view().byte_20b5 = hero_view().byte_20b5 + 1u;
             } else {
-                sb(P + 0x20b5, 0);
+                hero_view().byte_20b5 = 0;
             }
             sw(pv + 0x20, 0);
             sw(pv + 0x38, 0);
@@ -820,12 +819,12 @@ void tesla_update(uint32_t m) {
 
     if (lw(pv + 0x30) != -1) {
         Vec4 lpos{2.0f, 0.0f, 2.0f, 0.0f};
-        mat3_transform(lpos, lpos, M(0x0013f990u));
+        mat3_transform(lpos, lpos, hero_view().mat_640.ref());
         const uint32_t lights = OV(0x001802c0u);
         uint32_t slot = static_cast<uint32_t>(lw(pv + 0x30));
-        swc1(lights + (slot << 5) + 0x10, fpu_add(lwc1(P + 0x80), lpos.x));
-        const float py = fpu_add(lwc1(P + 0x84), lpos.y);
-        const float pz = fpu_add(lwc1(P + 0x88), lpos.z);
+        swc1(lights + (slot << 5) + 0x10, fpu_add(hero_view().pos.x, lpos.x));
+        const float py = fpu_add(hero_view().pos.y, lpos.y);
+        const float pz = fpu_add(hero_view().pos.z, lpos.z);
         slot = static_cast<uint32_t>(lw(pv + 0x30));
         swc1(lights + (slot << 5) + 0x14, py);
         slot = static_cast<uint32_t>(lw(pv + 0x30));

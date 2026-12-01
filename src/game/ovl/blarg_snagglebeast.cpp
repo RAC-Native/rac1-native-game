@@ -5,6 +5,7 @@
 // build has whatever the fix's row. Header blarg_own.h; registered in blarg_mobys.cpp (its health bar is the shared
 // boss_health_bar_draw, its pump cameras shared_pump_camera.cpp). Addresses are level 6's (`orig: L6:`); its own data is
 // L6_ADDR (the class's tuning at 0x161ef0 .. 0x161f14), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -26,8 +27,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0 a direction, +0x80 his position)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 const float kDegree = u2f(0x3c8efa35u);  // pi / 180
 const float kPi = u2f(0x40490fdbu);
 const float kTwoPi = u2f(0x40c90fdbu);
@@ -63,7 +62,7 @@ void bar_down(uint32_t pv) {
 // back in its pit for a phase of its fight: at its home (+0xc0) facing Ratchet, the animation 6, the pump camera
 void back_to_pit(uint32_t m, uint32_t pv) {
     lq_sq(m + 0x10, pv + 0xc0);
-    swc1(m + 0x48, heading(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(HERO_POS), lwc1(HERO_POS + 4)));
+    swc1(m + 0x48, heading(lwc1(m + 0x10), lwc1(m + 0x14), hero_view().pos.x, hero_view().pos.y));
     euler_to_mat3_vu(M(m + 0xc0), V(m + 0x40));
     anim_to(m, 6, 5);
     pump_camera_start(m);
@@ -86,7 +85,7 @@ void beast_frame_l6(uint32_t m) {
     if (lbu(m + 0x20) == 0) return;
     const uint32_t sp = ee_stack_alloc(0x70);
     const uint32_t hit_state = sp, hit_damage = sp + 4;
-    if (static_cast<uint32_t>(lbu(m + 0x20) - 4) < 10u && lw(pv + 0x108) != -1) sh(0x0014162a, lhu(pv + 0x108));
+    if (static_cast<uint32_t>(lbu(m + 0x20) - 4) < 10u && lw(pv + 0x108) != -1) hero_view().half_22da = lhu(pv + 0x108);
     sw(pv + 0x110, static_cast<uint32_t>(float_to_int(fpu_mul(lwc1(pv + 0x20), 16.0f))));
     swc1(hit_damage, 0.0f);
     const uint32_t hit = sub_0025a420(m, NOT_ADDR(0x330000), 0);
@@ -154,7 +153,7 @@ void beast_frame_l6(uint32_t m) {
         ee_stack_free(0x70);
         return;
     }
-    if (lbu(m + 0x20) >= 2 && lw(0x00140408) != 8 && (lwu(0x0013cae0) & 0x20u) != 0) sw(pv + 0x178, 1);
+    if (lbu(m + 0x20) >= 2 && hero_view().slots[0].item != 8 && (lwu(0x0013cae0) & 0x20u) != 0) sw(pv + 0x178, 1);
     const int32_t count = lw(pv + 0x12c);
     if (count != 0 && lw(pv + 0x170) != 0) {
         // the phase change counting down, the screen fading out over its last 10 frames
@@ -187,7 +186,7 @@ void beast_frame_l6(uint32_t m) {
     sw(m + 0x90, rgba_lerp(lwu(L6_ADDR(0x00161f10)), lwu(L6_ADDR(0x00161f14)), fpu_mul(fpu_add(sin_vu(glow), 1.0f), 0.5f)));
     const uint32_t arena = lvd::path(lw(pv + 0xec));
     target_select(m, pv + 0x70, 0, 0, arena + 0x10, lvd::path_n(arena), 255.0f);
-    if (lw(pv + 0xb0) == 0) sw(pv + 0xb0, lwu(0x001413d0));
+    if (lw(pv + 0xb0) == 0) sw(pv + 0xb0, hero_view().moby);
     ee_stack_free(0x70);
 }
 
@@ -207,9 +206,9 @@ uint32_t beast_rise_camera_l6(uint32_t m) {
         seek_1d(pv + 0x118, pv + 0x11c, 1.0f, accel, accel, fpu_add(dt(), dt()));
         vec3_set_length(V(near), V(m + 0xc0), 8.0f);
         vec3_add(V(near), V(near), V(m + 0x10));
-        swc1(near + 8, fpu_add(lwc1(HERO_POS + 8), 2.0f));
-        vec3_set_length(V(behind), V(PLAYER), -7.0f);
-        vec3_add(V(behind), V(behind), V(HERO_POS));
+        swc1(near + 8, fpu_add(hero_view().pos.z, 2.0f));
+        vec3_set_length(V(behind), hero_view().matrix.r0.ref(), -7.0f);
+        vec3_add(V(behind), V(behind), hero_view().pos.ref());
         swc1(behind + 8, fpu_add(lwc1(behind + 8), 4.0f));
         vec3_lerp(V(at), V(near), V(behind), lwc1(pv + 0x118));
     }
@@ -234,7 +233,7 @@ void beast_circle_l6(uint32_t m) {
     const uint32_t spot = sp, step = sp + 0x10;
     const uint32_t pos = m + 0x10;
     const uint32_t target = lwu(pv + 0xb0);
-    const float hero_side = heading(lwc1(pv + 0xd0), lwc1(pv + 0xd4), lwc1(HERO_POS), lwc1(HERO_POS + 4));
+    const float hero_side = heading(lwc1(pv + 0xd0), lwc1(pv + 0xd4), hero_view().pos.x, hero_view().pos.y);
     const float own_side = heading(lwc1(pv + 0xd0), lwc1(pv + 0xd4), lwc1(pos), lwc1(pos + 4));
     float swing = angle_sub(angle_add(hero_side, u2f(0x40490fd0u)), own_side);
     if (kQuarterPi < swing) swing = kQuarterPi;
@@ -245,7 +244,7 @@ void beast_circle_l6(uint32_t m) {
     sw(spot + 8, 0);
     vec3_add(V(spot), V(spot), V(pv + 0xd0));
     turn_toward(m, pv, heading(lwc1(pos), lwc1(pos + 4), lwc1(target + 0x10), lwc1(target + 0x14)));
-    if (1.0f < vec3_distance(V(pos), V(spot)) && vec2_distance(V(pos), V(HERO_POS)) < 16.0f)
+    if (1.0f < vec3_distance(V(pos), V(spot)) && vec2_distance(V(pos), hero_view().pos.ref()) < 16.0f)
         approach_f(pv + 0xe8, fpu_mul(lwc1(L6_ADDR(0x00161ef8)), dt()), fpu_mul(lwc1(L6_ADDR(0x00161efc)), dt_sq()));
     else
         approach_f(pv + 0xe8, 0.0f, fpu_mul(lwc1(L6_ADDR(0x00161efc)), dt_sq()));

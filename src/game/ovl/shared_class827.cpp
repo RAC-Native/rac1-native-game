@@ -14,6 +14,7 @@
 // mode +0x202, a fixed target's index +0x204 (-1 none), the path's point +0x208, the frame slot +0x20a, the rider +0x20c,
 // the home +0x210, the next goal +0x230, the lives +0x240, the mode flag +0x242, the jump's reach +0x244, the hero's
 // range +0x24c, the pulse's phase +0x248, the joint's node +0x250.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class827.h>
 
 #include <game/collision/collision.h>
@@ -34,8 +35,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;   // the hero's position
-constexpr uint32_t HERO_MOBY = 0x001413d0;  // the hero's moby
 constexpr uint32_t MATE_CLASS = 0x359;      // class 857
 constexpr uint32_t RIDER_CLASS = 0x1f4;     // class 500
 
@@ -168,7 +167,7 @@ void class827_target_pick(uint32_t m, uint32_t out, float range) {
     sw(best, 0);
     for (int32_t i = 0; i < lw(tunings(0xf4)); ++i)
         class827_target_score(m, lwu(out), lwu(candidates() + static_cast<uint32_t>(i) * 4), best, best_score, range);
-    class827_target_score(m, lwu(out), lwu(HERO_MOBY), best, best_score, range);
+    class827_target_score(m, lwu(out), hero_view().moby, best, best_score, range);
     sw(out, lwu(best));
     ee_stack_free(0x90);
 }
@@ -350,7 +349,7 @@ void class827_react(uint32_t m) {
         sw(pv + 0x1c4, 1);
         sw(pv + 0x1c0, o);
         lq_sq(pv + 0x180, o + 0x10);
-    } else if (lbu(0x001413f4) == 1) {
+    } else if (hero_view().form == 1) {
         if (lw(OV(0x0015f5cc)) % 8 == lh(pv + 0x20a)) {
             class827_target_pick(m, pv + 0x1c0, lwc1(pv + 0x1e0));
             const uint32_t t = lwu(pv + 0x1c0);
@@ -376,7 +375,7 @@ void class827_react(uint32_t m) {
                 sw(pv + 0x1c4, 2);
         }
     }
-    if (lwu(pv + 0x1c0) == 0) sw(pv + 0x1c0, lwu(HERO_MOBY));
+    if (lwu(pv + 0x1c0) == 0) sw(pv + 0x1c0, hero_view().moby);
     ee_stack_free(0x70);
 }
 
@@ -498,7 +497,7 @@ void class827_update(uint32_t m) {
         vec3_sub(V(sp), V(target + 0x10), V(m + 0x10));
         class827_ground(m);
         class827_turn_v(m, coll_hit_normal(), sp);
-        if (vec2_distance(V(HERO_POS), V(m + 0x10)) < lwc1(pv + 0x24c)) go(4, 4, 0, frame_scale_i(5));
+        if (vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < lwc1(pv + 0x24c)) go(4, 4, 0, frame_scale_i(5));
         break;
     case 4: {  // (0x002e8a9c) along the path's points to its last, then a jump there
         const uint32_t path = lvd::path(lwu(pv + 0x1f8));
@@ -591,7 +590,7 @@ void class827_update(uint32_t m) {
         sw(sp + 0x18, 0);
         class827_turn(m, m + 0xe0, sp + 0x10);
         const float t = moby_anim_time(m);
-        if (lbu(m + 0x52) == lbu(m + 0x53) && 10.0f <= t && t <= 15.0f && lw(0x001413d4) != 0x51) {
+        if (lbu(m + 0x52) == lbu(m + 0x53) && 10.0f <= t && t <= 15.0f && hero_view().state != 0x51) {
             vec3_set_length(V(sp), V(m + 0xc0), fpu_mul(fpu_add(lwc1(pv + 0x1e4), lwc1(pv + 0x1e4)), frame_time()));
             class827_move(m, sp, 1, u2f(0x3e99999au), u2f(0x3e99999au));
             moby_chain_contact(m, 0, 1, 0, 1, 0, u2f(0x3eaa7efau), 1.0f);

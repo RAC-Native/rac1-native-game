@@ -9,6 +9,7 @@
 // the unpack buffer, +0x240..0x250 GS addresses, +0x258..0x268 the planets' TEX0, +0x278.. 5
 // buffers of planet data (+0x28c their planet | 0x1000 while read, +0x2a4 their sizes, +0x2a0 the
 // one being read).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl_reloc.h>
@@ -436,10 +437,10 @@ void map_marker_text(int32_t idx, uint32_t out) {
 void map_markers_setup(int32_t planet, int32_t hero) {
     if (planet < 0x13 && lbu(0x0013dd58 + static_cast<uint32_t>(planet)) != 0) sw(MAP + 0x20, lwu(OV(0x00186cc0) + static_cast<uint32_t>(planet) * 4));
     else sw(MAP + 0x20, 0);
-    if (!(lwc1(0x0013f3d8) == 0.0f) && planet == lw(0x0015ed84) && hero != 0) {
+    if (!(hero_view().pos.z == 0.0f) && planet == lw(0x0015ed84) && hero != 0) {
         const int32_t idx = lw(OV(0x0015fdf8)) == 0 ? planet : planet + 0x64;
         const uint32_t xy = ee_stack_alloc(0x10);
-        sub_0024a7e8(fp(xy), fp(xy + 4), idx, lwc1(0x0013f3d0), lwc1(0x0013f3d4));
+        sub_0024a7e8(fp(xy), fp(xy + 4), idx, hero_view().pos.x, hero_view().pos.y);
         const int32_t x = cvt_w_s(fpu_mul(lwc1(xy), 4096.0f)), y = cvt_w_s(fpu_mul(lwc1(xy + 4), 4096.0f));
         sw(MAP + static_cast<uint32_t>(planet) * 4 + 0x104, static_cast<uint32_t>(x << 16));
         sw(MAP + static_cast<uint32_t>(planet) * 4 + 0x154, static_cast<uint32_t>(y << 16));

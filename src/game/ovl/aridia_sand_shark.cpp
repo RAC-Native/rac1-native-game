@@ -2,6 +2,7 @@
 // overlay (`orig: L2:`). Aridia-only data is L2_ADDR; the engine's lists go through OV() and the level-data facade; the
 // base ELF's (the hero 0x13f350, the frame time 0x15ed6c) are bare. The update, the hook and the helpers are declared in
 // aridia_enemies.h; the update and the hook are registered in aridia_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position (0x13f350 + 0x80)
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }    // (its square: the accelerations' scale)
@@ -240,7 +240,7 @@ void shark_frame_l2(uint32_t m) {
     bool rearm = true;
     if (lw(pv + 0x38) == 0) {
         if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x25c))) != 0) rearm = false;
-        else rearm = vec2_distance(V(m + 0x10), V(HERO_POS)) < 10.0f;
+        else rearm = vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 10.0f;
     }
     if (rearm) sh(pv + 0x25e, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 240.0f)))));
     sw(pv + 0x38, 0);
@@ -308,8 +308,8 @@ void shark_frame_l2(uint32_t m) {
         else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x1d8)))) sw(pv + 0x214, 2);
     }
     if (lw(pv + 0x210) == 0) {
-        sw(pv + 0x210, lwu(0x001413d0));
-        lq_sq(pv + 0x1d0, HERO_POS);
+        sw(pv + 0x210, hero_view().moby);
+        lq_sq(pv + 0x1d0, hero_view().pos.ee_addr());
     }
     ee_stack_free(0xa0);
 }
@@ -453,7 +453,7 @@ void sand_shark_update_l2(uint32_t m) {
         case 29: {  // (0x002d4160) its trigger moby (+0x258) past state 4 and the hero not in state 0x72: it starts
             const uint32_t trigger = lwu(OV(0x0015ffd8)) + (lwu(pv + 0x258) << 8);
             if (lbu(trigger + 0x20) < 5) return;
-            if (lw(0x001413d4) == 0x72) return;
+            if (hero_view().state == 0x72) return;
             sh(m + 0x34, (lhu(m + 0x34) & 0xffbeu) | 0x1000u);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             sw(pv + 0x258, 0xffffffffu);
@@ -700,7 +700,7 @@ void sand_shark_update_l2(uint32_t m) {
             }
             return;
         case 12: {  // (0x002d5194) in its lair (+0x28c) until the hero is in one of its boxes: a leap toward home (0xd)
-            const bool seen = point_in_box(HERO_POS, lw(pv + 0x26c)) != 0 || point_in_box(HERO_POS, lw(pv + 0x270)) > 0;
+            const bool seen = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x26c)) != 0 || point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x270)) > 0;
             if (!seen) return;
             const uint32_t lair = lwu(OV(0x0015ffd8)) + (lwu(pv + 0x28c) << 8);
             const float g = u2f(0x412ccccdu);  // (10.8)

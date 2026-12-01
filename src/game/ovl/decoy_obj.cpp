@@ -1,4 +1,5 @@
 // Ported overlay code: Decoy Glove decoy object (classes 0xcb / gold 0x76c, update 0x002c4380).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/decoy_obj.h>
 
@@ -17,7 +18,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t DECOY_ITEM = 0x19;  // the item id (its gold version: inventory_view().gold)
 }  // namespace
 
@@ -65,7 +65,7 @@ void decoy_obj_2c4328(uint32_t p0) {
 
 // orig: 0x002c3af8
 int32_t decoy_obj_2c3af8(uint32_t p0, uint32_t p1, uint32_t p2) {
-    if (lw(P + 0x2084) == 0x72) return 0;
+    if (hero_view().state == 0x72) return 0;
     if (lw(OV(0x0015f5c4u)) != 0) return 0;
 
     Vec4 prev_pos = V(p1 + 0x10);
@@ -75,21 +75,21 @@ int32_t decoy_obj_2c3af8(uint32_t p0, uint32_t p1, uint32_t p2) {
     int32_t landed = 0;
 
     if (lbu(p1 + 0x20) == 1) {
-        float ang = angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
+        float ang = angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
         cur_pos.x = fpu_mul(cos_vu(ang), u2f(0x3f5be9fbu));
-        ang = angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
+        ang = angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
         cur_pos.z = 0.0f;
         cur_pos.y = fpu_mul(sin_vu(ang), u2f(0x3f5be9fbu));
-        vec3_add(cur_pos, cur_pos, V(P + 0x80));
+        vec3_add(cur_pos, cur_pos, hero_view().pos.ref());
         cur_pos.z = fpu_add(cur_pos.z, u2f(0x3ec8198fu));
 
         vel = V(p0 + 0x10);
-        if (lw(P + 0x208c) == 0xf) {
-            vec3_add(vel, vel, V(P + 0x100));
+        if (hero_view().substate == 0xf) {
+            vec3_add(vel, vel, hero_view().vel.ref());
         }
-        const uint32_t plat = lwu(P + 0x2fc);
+        const uint32_t plat = hero_view().word_2fc.as<uint32_t>();
         if (plat != 0 && moby_pvar_word2(plat) != 0 && p2 != 0) {
-            vec3_add(vel, vel, V(P + 0x100));
+            vec3_add(vel, vel, hero_view().vel.ref());
         }
         ticks = frame_scale_i(0x12c);
     } else {
@@ -104,7 +104,7 @@ int32_t decoy_obj_2c3af8(uint32_t p0, uint32_t p1, uint32_t p2) {
     }
 
     vel.z = fpu_sub(vel.z, fpu_mul(lwc1(0x0015ed6cu), 0.5f));
-    const uint32_t hero = lwu(P + 0x2080);
+    const uint32_t hero = hero_view().moby;
     Vec4 hero_start = V(hero + 0x10);
     hero_start.z = cur_pos.z;
 
@@ -117,7 +117,7 @@ int32_t decoy_obj_2c3af8(uint32_t p0, uint32_t p1, uint32_t p2) {
                     landed = 1;
                 } else {
                     bool accept = true;
-                    if (hit_m == lwu(P + 0x2080) || hit_m == lwu(p0 + 0x40)) {
+                    if (hit_m == hero_view().moby || hit_m == lwu(p0 + 0x40)) {
                         const int32_t thr = frame_scale_i(0x12c) - frame_scale_i(0xa);
                         if (!(ticks < thr)) accept = false;
                     }
@@ -152,7 +152,7 @@ int32_t decoy_obj_2c3af8(uint32_t p0, uint32_t p1, uint32_t p2) {
                             break;
                         }
                         bool accept = true;
-                        if (hit_m == lwu(P + 0x2080) || hit_m == lwu(p0 + 0x40)) {
+                        if (hit_m == hero_view().moby || hit_m == lwu(p0 + 0x40)) {
                             const int32_t thr = frame_scale_i(0x12c) - frame_scale_i(0xa);
                             if (!(ticks < thr)) accept = false;
                         }
@@ -199,16 +199,16 @@ int32_t decoy_obj_2c3af8(uint32_t p0, uint32_t p1, uint32_t p2) {
 // orig: 0x002c40a0
 void decoy_obj_2c40a0(uint32_t p0) {
     const uint32_t dpv = lwu(p0 + 0x78);
-    const int32_t hero_grounded = lh(P + 0x1e2);
+    const int32_t hero_grounded = hero_view().half_1e2;
     if (lw(dpv + 0x68) == 0) {
         if (hero_grounded == 0) return;
-        if (!(vec2_distance(V(P + 0x80), V(p0 + 0x10)) < 1.0f)) return;
-        if (!(abs_f(fpu_sub(lwc1(P + 0x88), lwc1(p0 + 0x18))) < u2f(0x3fa66666u))) return;
+        if (!(vec2_distance(hero_view().pos.ref(), V(p0 + 0x10)) < 1.0f)) return;
+        if (!(abs_f(fpu_sub(hero_view().pos.z, lwc1(p0 + 0x18))) < u2f(0x3fa66666u))) return;
         sw(dpv + 0x68, 1u);
     }
 
     Vec4 diff{};
-    vec3_sub(diff, V(p0 + 0x10), V(P + 0x80));
+    vec3_sub(diff, V(p0 + 0x10), hero_view().pos.ref());
     diff.z = 0.0f;
     float pen = fpu_sub(vec2_length(diff), u2f(0x3fb33333u));
     if (0.0f < pen) pen = 0.0f;
@@ -268,27 +268,27 @@ void decoy_object_update(uint32_t m) {
         return;
     }
 
-    const uint32_t equipped = lwu(P + 0x1090);
+    const uint32_t equipped = hero_view().slots[0].moby;
     if ((equipped == 0 || lh(equipped + 0xa6) != 0x232) && lbu(m + 0x20) == 1) {
         moby_list_remove(m, OV(0x001b0830u));
         moby_retire(m);
         return;
     }
-    if (lbu(P + 0x20a4) != 0 && lbu(m + 0x20) == 1) {
+    if (hero_view().form != 0 && lbu(m + 0x20) == 1) {
         moby_list_remove(m, OV(0x001b0830u));
         moby_retire(m);
         return;
     }
 
     sw(dpv + 0x54, lwu(dpv + 0x54) + 1u);
-    if (lbu(P + 0x20a5) != 0 && lbu(m + 0x20) < 2u) {
+    if (hero_view().byte_20a5 != 0 && lbu(m + 0x20) < 2u) {
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
     } else {
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
     }
 
     if (lh(lwu(dpv + 0x40) + 0xa6) == 0x232 && lh(dpv + 0x46) == 0 && 0.0f < vec3_length(V(dpv + 0x10))) {
-        const uint32_t plat = lwu(P + 0x2fc);
+        const uint32_t plat = hero_view().word_2fc.as<uint32_t>();
         if (plat != 0 && moby_pvar_word2(plat) != 0) {
             if (decoy_obj_2c3af8(dpv, m, 0) == 0) {
                 (void)decoy_obj_2c3af8(dpv, m, 2);
@@ -319,7 +319,7 @@ void decoy_object_update(uint32_t m) {
         const uint32_t owner = lwu(dpv + 0x40);
         sh(dpv + 0x44, 0);
         if (owner != 0 && (lbu(owner + 0x20) & 0xf0u) != 0xf0u) {
-            const uint32_t eq = lwu(P + 0x1090);
+            const uint32_t eq = hero_view().slots[0].moby;
             if (eq != 0 && lh(eq + 0xa6) == 0x232) return;
         }
         moby_list_remove(m, OV(0x001b0830u));
@@ -360,8 +360,8 @@ void decoy_object_update(uint32_t m) {
             } while (!(lh(OV(0x001b0830u)) < idx));
         }
 
-        if (lw(P + 0x2084) == 0x1e) {
-            sw(lwu(P + 0x2080) + 0x94, 0);
+        if (hero_view().state == 0x1e) {
+            sw(hero_view().moby + 0x94, 0);
         }
 
         const float k02 = u2f(0x3e4ccccdu);
@@ -371,7 +371,7 @@ void decoy_object_update(uint32_t m) {
             if (sphere_collide_v(sp_pos, u2f(0x3e6b851fu), 0, m) != 0) {
                 if (lwc1(dpv + 0x18) < 0.0f) {
                     Vec4 hsep{};
-                    vec3_sub(hsep, V(m + 0x10), V(P + 0x80));
+                    vec3_sub(hsep, V(m + 0x10), hero_view().pos.ref());
                     hsep.z = 0.0f;
                     const float hl = vec3_length(hsep);
                     if (hl < u2f(0x3fe66666u)) {
@@ -390,10 +390,10 @@ void decoy_object_update(uint32_t m) {
                 const float k001 = u2f(0x3c23d70au);
                 bool low_speed = vec3_length(V(dpv + 0x10)) < fpu_mul(lwc1(0x0015ed60u), k001);
                 if (!low_speed) {
-                    const uint32_t plat = lwu(P + 0x2fc);
+                    const uint32_t plat = hero_view().word_2fc.as<uint32_t>();
                     if (plat != 0 && moby_pvar_word2(plat) != 0) {
                         const float vl = vec3_length(V(dpv + 0x10));
-                        const float pl = vec3_length(V(P + 0x100));
+                        const float pl = vec3_length(hero_view().vel.ref());
                         if (vl < fpu_add(fpu_mul(lwc1(0x0015ed60u), k001), pl)) {
                             low_speed = true;
                         }
@@ -456,8 +456,8 @@ void decoy_object_update(uint32_t m) {
             }
         }
 
-        if (lw(P + 0x2084) == 0x1e) {
-            const uint32_t hero = lwu(P + 0x2080);
+        if (hero_view().state == 0x1e) {
+            const uint32_t hero = hero_view().moby;
             sw(hero + 0x94, lwu(lwu(hero + 0x24) + 0x10));
         }
         return;

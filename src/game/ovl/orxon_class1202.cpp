@@ -1,5 +1,6 @@
 // Orxon's own moby classes (level 10): class 1202 and its helpers. Header orxon_classes.h, registered in orxon_mobys.cpp;
 // level 10's own addresses (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -88,7 +89,7 @@ void orx_2e3a90_l10(uint32_t m) {
 // orig: L10:0x002e3ef0
 void orx_2e3ef0_l10(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lw(0x00140408) == 0x15 && lwu(lwu(lwu(0x001403e0) + 0x78) + 0x10) == m) {
+    if (hero_view().slots[0].item == 0x15 && lwu(lwu(hero_view().slots[0].moby + 0x78) + 0x10) == m) {
         group_wake(m);
         if (lbu(m + 0x20) == 1) sb(m + 0x20, 2);
     }
@@ -125,7 +126,7 @@ void orx_2e3ef0_l10(uint32_t m) {
             reaction = 11;
             if (lwc1(damage_w) < 3.0f) sw(damage_w, 0);
         }
-        if (lw(HERO + 0x2084) == 0x20 || (lw(HERO + 0x2090) == 0x20 && lw(HERO + 0x198) < frame_scale_i(0x1e))) {
+        if (hero_view().state == 0x20 || (hero_view().prev_state == 0x20 && hero_view().state_frames < frame_scale_i(0x1e))) {
             if (2.0f < lwc1(damage_w)) swc1(damage_w, 2.0f);
         }
         auto nothing = [&] {
@@ -133,11 +134,11 @@ void orx_2e3ef0_l10(uint32_t m) {
             reaction = 11;
         };
         if (static_cast<int32_t>(lhu(hit + 0x2a)) == lh(m + 0xa6)) nothing();
-        if (lbu(m + 0x53) - 6u < 2u && lbu(HERO_FORM) == 1 && lwu(hit + 0x20) == lwu(HERO + 0x2080)) nothing();
+        if (lbu(m + 0x53) - 6u < 2u && hero_view().form == 1 && lwu(hit + 0x20) == hero_view().moby) nothing();
         const uint32_t from = frame, to = frame + 0x10;
         if (lhu(hit + 0x2a) == 0x47) {  // the hero's shot: a wall between him and it
             lq_sq(to, m + 0x10);
-            lq_sq(from, HERO_POS);
+            lq_sq(from, hero_view().pos.ee_addr());
             swc1(to + 8, fpu_add(lwc1(to + 8), 1.0f));
             swc1(from + 8, fpu_add(lwc1(from + 8), 1.0f));
             if (segment_collide_v(V(from), V(to), 2, m, nullptr) != 0) {
@@ -191,7 +192,7 @@ void orx_2e3ef0_l10(uint32_t m) {
             knock(0.5f, 8.0f, 10.0f, true);
             break;
         case 4: case 5:  // (0x002e4414)
-            knock(lbu(HERO_FORM) == 1 ? 1.0f : 3.0f, 3.5f, 7.0f, false);
+            knock(hero_view().form == 1 ? 1.0f : 3.0f, 3.5f, 7.0f, false);
             break;
         case 1: case 2:  // (0x002e44f0)
             sb(m + 0x20, 11);
@@ -215,9 +216,9 @@ void orx_2e3ef0_l10(uint32_t m) {
     } else if (st != 1) {
         swc1(pv + 0x1a0, lwc1(L10_ADDR(0x00161e40)));
     } else {
-        if (m == lwu(HERO + 0x240) || m == lwu(HERO + 0x23c)) swc1(pv + 0x1a0, 6.0f);
+        if (m == hero_view().word_240.as<uint32_t>() || m == hero_view().word_23c.as<uint32_t>()) swc1(pv + 0x1a0, 6.0f);
         else sw(pv + 0x1a0, 0);
-        if (lbu(HERO_FORM) == 1) group_wake(m);
+        if (hero_view().form == 1) group_wake(m);
     }
     const uint32_t target = pv + 0x120, from = pv + 0x170;
     if (alert != 0) {
@@ -238,13 +239,13 @@ void orx_2e3ef0_l10(uint32_t m) {
             if (1.0f < vec3_distance(V(m + 0x10), V(from))) {
                 sb(m + 0x20, 8);
                 if (lbu(m + 0x53) != 4) moby_anim_set(m, 4, 0, frame_scale_i(0xc));
-            } else if (lbu(HERO_FORM) != 1) {
+            } else if (hero_view().form != 1) {
                 sb(m + 0x20, 1);
                 if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, frame_scale_i(0x14));
             }
         }
     }
-    if (lw(pv + 0x160) == 0) sw(pv + 0x160, lwu(HERO + 0x2080));
+    if (lw(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
 }
 
 // Class 1202's heading away from its leader (+0x160) into the widest gap between its group's mobys (+0x21; 0xff: straight
@@ -327,7 +328,7 @@ void orx_class1202_update_l10(uint32_t m) {
             }
             if (inside) sees = segment_collide_v(V(a), V(b), 2, m, nullptr) == 0;
         }
-        if (sees && !(abs_f(fpu_sub(lwc1(leader + 0x18), lwc1(m + 0x18))) < 1.0f) && moby_in_range_class_500(lwu(0x0013f64c)) == 0) sees = false;
+        if (sees && !(abs_f(fpu_sub(lwc1(leader + 0x18), lwc1(m + 0x18))) < 1.0f) && moby_in_range_class_500(hero_view().word_2fc.as<uint32_t>()) == 0) sees = false;
     }
     auto anim_if = [&](uint32_t set, int32_t frames) {  // the animation `set` unless it plays
         if (lbu(m + 0x53) != set) moby_anim_set(m, set, 0, frame_scale_i(frames));
@@ -377,7 +378,7 @@ void orx_class1202_update_l10(uint32_t m) {
     bool tail = true;
     switch (lbu(m + 0x20)) {  // (the table at L10:0x001dd320)
     case 0: {  // (0x002e1f70)
-        if (lw(pv + 0x1dc) != 0 && lbu(HERO_FORM) == 1) {
+        if (lw(pv + 0x1dc) != 0 && hero_view().form == 1) {
             moby_retire(m);
             tail = false;
             break;
@@ -433,7 +434,7 @@ void orx_class1202_update_l10(uint32_t m) {
             break;
         }
         if ((lbu(m + 0x70) & 2) == 0) break;
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < lwc1(L10_ADDR(0x00161e40))) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < lwc1(L10_ADDR(0x00161e40))) {
             chase_start();
         } else {
             sb(m + 0x20, 3);
@@ -476,7 +477,7 @@ void orx_class1202_update_l10(uint32_t m) {
         swc1(place + 4, lh(leader + 0xa6) == 0x359 ? fpu_add(sn, sn) : fpu_mul(sn, u2f(0x40647ae1u)));
         sw(place + 8, 0);
         vec3_add(V(place), V(place), V(leader + 0x10));
-        if (lbu(HERO_FORM) != 1) {
+        if (hero_view().form != 1) {
             const float yaw_before = lwc1(m + 0x48);
             const float yaw = atan2_f(fpu_sub(lwc1(place), lwc1(m + 0x10)), fpu_sub(lwc1(place + 4), lwc1(m + 0x14)));
             swc1(m + 0x48, yaw);
@@ -518,14 +519,14 @@ void orx_class1202_update_l10(uint32_t m) {
             anim_if(1, 7);
         }
         swc1(m + 0x58, u2f(0x3f99999au));
-        if ((lbu(HERO_FORM) == 1 ? 1.0f : 30.0f) < vec3_distance(V(m + 0x10), V(pv + 0x170)) || lw(pv + 0x164) == 2) {  // home
+        if ((hero_view().form == 1 ? 1.0f : 30.0f) < vec3_distance(V(m + 0x10), V(pv + 0x170)) || lw(pv + 0x164) == 2) {  // home
             sb(m + 0x20, 8);
             moby_anim_set(m, 4, 0, frame_scale_i(0xc));
             break;
         }
         const float near = vec2_distance(V(m + 0x10), V(leader + 0x10));
         if (!(near < (lh(leader + 0xa6) == 0x359 ? u2f(0x401ccccdu) : u2f(0x4080a3d7u)))) break;
-        if (!(lw(HERO + 0x1c0) < frame_scale_i(10))) break;
+        if (!(hero_view().word_1c0 < frame_scale_i(10))) break;
         if (!(off < u2f(0x3eb2b8c2u))) break;
         if (!sees) break;
         const uint32_t swing = (rand_mod(100) & 1) != 0 ? 6 : 7;  // a swing (7) with one of two animations
@@ -560,12 +561,12 @@ void orx_class1202_update_l10(uint32_t m) {
                     sw(pv + 0x1a8, static_cast<uint32_t>(frame_scale_i(0xf)));
                 }
             }
-            if ((lbu(HERO_FORM) == 1 ? 1.0f : 30.0f) < vec3_distance(V(m + 0x10), V(pv + 0x170)) || lw(pv + 0x164) == 2) {
+            if ((hero_view().form == 1 ? 1.0f : 30.0f) < vec3_distance(V(m + 0x10), V(pv + 0x170)) || lw(pv + 0x164) == 2) {
                 sb(m + 0x20, 8);
                 moby_anim_set(m, 4, 0, frame_scale_i(0xc));
             } else {
                 const float near = vec2_distance(V(m + 0x10), V(leader + 0x10));
-                if (near < (lh(leader + 0xa6) == 0x359 ? u2f(0x401ccccdu) : u2f(0x4080a3d7u)) && lw(HERO + 0x1c0) < frame_scale_i(10) &&
+                if (near < (lh(leader + 0xa6) == 0x359 ? u2f(0x401ccccdu) : u2f(0x4080a3d7u)) && hero_view().word_1c0 < frame_scale_i(10) &&
                     off < fpu_mul(lwc1(L10_ADDR(0x00161e4c)), degree) && sees) {
                     const uint32_t swing = (rand_mod(100) & 1) != 0 ? 6 : 7;
                     sb(m + 0x20, 7);
@@ -600,7 +601,7 @@ void orx_class1202_update_l10(uint32_t m) {
             break;
         }
         if ((lbu(m + 0x70) & 2) == 0) break;
-        if ((lbu(HERO_FORM) == 1 ? 1.0f : 30.0f) < vec3_distance(V(m + 0x10), V(pv + 0x170)) || lw(pv + 0x164) == 2) {
+        if ((hero_view().form == 1 ? 1.0f : 30.0f) < vec3_distance(V(m + 0x10), V(pv + 0x170)) || lw(pv + 0x164) == 2) {
             sb(m + 0x20, 8);
             moby_anim_set(m, 4, 0, frame_scale_i(0xc));
             break;

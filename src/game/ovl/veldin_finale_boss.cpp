@@ -22,6 +22,7 @@
 // the bombs' group, +0x2b0 the checkpoint, +0x320 the energy ball's goal, +0x330 the gate, +0x33c the energy ball,
 // +0x340 / +0x348 the path flown and its point, +0x350 the last attack, +0x354 .. 0x35c timers, +0x3a8 the lunge's box,
 // +0x3ac the end's count, +0x3b4 the glow's phase, +0x3b8 its colour, +0x3bc the rings' spread, +0x3d0 .. 0x3e0 the hover.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -46,9 +47,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;      // the hero's block
-constexpr uint32_t HERO_AT = 0x0013f3d0;   // his position (+0x80)
-constexpr uint32_t HERO_MODE = 0x001413dc;  // his movement mode (+0x208c)
 constexpr float TWO_PI = 6.2831855f;
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
@@ -127,7 +125,7 @@ void aimed_shell(uint32_t m, uint32_t from, uint32_t vel, uint32_t to, uint32_t 
     vec3_set_length(V(vel), V(m + 0xc0), fpu_mul(dt(), 20.0f));
     const float yaw = rand_range_signed_f(u2f(0x3db2b8c2u), u2f(0x3f060a92u));
     const float pitch = -rand_range_f(u2f(0x3db2b8c2u), u2f(0x3e32b8c2u));
-    const float n = clamp_hi_lo(fpu_mul(vec2_distance(V(m + 0x10), V(HERO_AT)), 3.0f), 60.0f, 120.0f);
+    const float n = clamp_hi_lo(fpu_mul(vec2_distance(V(m + 0x10), hero_view().pos.ref()), 3.0f), 60.0f, 120.0f);
     vf_shell_spawn_l18(from, vel, to, float_to_int(frame_scale_f(n)), flags, yaw, pitch);
 }
 
@@ -171,8 +169,8 @@ void state_setup(uint32_t m, uint32_t pv) {
 
 // 1: waiting for the hero
 void state_wait(uint32_t m, uint32_t pv) {
-    if (point_in_box(HERO_AT, lw(pv + 0x274)) != 0) {
-        const uint8_t form = lbu(0x001413f4);
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x274)) != 0) {
+        const uint8_t form = hero_view().form;
         if (form == 2) {  // Giant Clank in the box: scene 0
             sb(m + 0x20, 7);
             sh(m + 0x34, lhu(m + 0x34) | 0x41u);
@@ -185,26 +183,26 @@ void state_wait(uint32_t m, uint32_t pv) {
         }
     }
     const uint32_t poly = lvd::path(lw(pv + 0x270));
-    if (point_in_polygon(HERO_AT, poly + 0x10, lvd::path_n(poly)) != 0) {  // the hero on the floating platforms' side
+    if (point_in_polygon(hero_view().pos.ee_addr(), poly + 0x10, lvd::path_n(poly)) != 0) {  // the hero on the floating platforms' side
         show_again(m);
         sb(m + 0x20, 0xa);
         const uint32_t path = lvd::path(lw(pv + 0x260));
         sw(pv + 0x340, path);
         lvd::path_copy_row(pv + 0x3c0, path + 0x10);
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(HERO_AT + 0), lwc1(pv + 0x3c0)), fpu_sub(lwc1(HERO_AT + 4), lwc1(pv + 0x3c4))));
+        swc1(m + 0x48, atan2_f(fpu_sub(hero_view().pos.x, lwc1(pv + 0x3c0)), fpu_sub(hero_view().pos.y, lwc1(pv + 0x3c4))));
         vf_group_show_l18(lw(pv + 0x204));
         swc1(pv + 0x38c, fpu_mul(lwc1(pv + 0x38c), u2f(0x3f5b6db7u)));  // (6 / 7)
         return;
     }
-    if (vec3_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x250)))) < 50.0f) {  // phase 0
+    if (vec3_distance(hero_view().pos.ref(), lvd::shape_row(box_centre(lw(pv + 0x250)))) < 50.0f) {  // phase 0
         phase_start(m, pv, -1, 0x260, u2f(0x3f5b6db7u), 0x250);
         return;
     }
-    if (vec3_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x254)))) < 50.0f) {  // phase 1
+    if (vec3_distance(hero_view().pos.ref(), lvd::shape_row(box_centre(lw(pv + 0x254)))) < 50.0f) {  // phase 1
         phase_start(m, pv, 1, 0x264, u2f(0x3f36db6eu), 0x254);  // (5 / 7)
         return;
     }
-    if (!(vec3_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x258)))) < 50.0f)) return;
+    if (!(vec3_distance(hero_view().pos.ref(), lvd::shape_row(box_centre(lw(pv + 0x258)))) < 50.0f)) return;
     if (lw(L18_ADDR(0x001623a0)) != 0) {  // the fight won already: the end (state 27)
         vf_gates_open_l18(lw(pv + 0x200));
         sound_stop(m, pv);
@@ -222,19 +220,19 @@ void state_wait(uint32_t m, uint32_t pv) {
 // 2: the fight on foot: turned to the hero, the orbit; at 301 health the phase change (scene 1: the hero placed at box
 // +0x2a0, the checkpoint); else, in animation 0xa, a shell at its frames 1 and 16 when the hero's point is level with it
 void state_on_foot(uint32_t m, uint32_t pv, uint32_t sp) {
-    face(m, pv, HERO_AT);
+    face(m, pv, hero_view().pos.ee_addr());
     vf_boss_orbit_l18(m);
     if (lwc1(pv + 0x38c) <= 301.0f) {
-        if (lbu(0x001413f4) != 0) {
-            sw(lwu(0x001413d0) + 0x94, 0);
-            const uint32_t hm = lwu(0x001413d0);
+        if (hero_view().form != 0) {
+            sw(hero_view().moby + 0x94, 0);
+            const uint32_t hm = hero_view().moby;
             sh(hm + 0x34, lhu(hm + 0x34) | 0x41u);
         }
         hero_mode_exit();
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x2a0));
         hero_place_shape(box + 0x30, box + 0x70, 0, 1);
         checkpoint_mark_collected(lwu(pv + 0x2b0));
-        checkpoint_save(HERO + 0x80, HERO + 0x90);
+        checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
         vf_group_show_l18(lw(pv + 0x204));
         cutscene_start(1);
         const uint32_t flags = lhu(m + 0x34) | 0x41u;
@@ -247,13 +245,13 @@ void state_on_foot(uint32_t m, uint32_t pv, uint32_t sp) {
         const uint32_t path = lvd::path(lw(pv + 0x260));
         sw(pv + 0x340, path);
         lvd::path_copy_row(pv + 0x3c0, path + 0x10);
-        swc1(m + 0x48, atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(pv + 0x3c0)), fpu_sub(lwc1(HERO + 0x84), lwc1(pv + 0x3c4))));
+        swc1(m + 0x48, atan2_f(fpu_sub(hero_view().pos.x, lwc1(pv + 0x3c0)), fpu_sub(hero_view().pos.y, lwc1(pv + 0x3c4))));
         sw(pv + 0x368, 0xffffffffu);
         return;
     }
     if (lbu(m + 0x53) == 0xa && (anim_crossed(m, 1.0f) != 0 || anim_crossed(m, 16.0f) != 0)) {
         const uint32_t to = sp + 0x20, from = sp + 0x30;
-        lq_sq(to, HERO + 0xc0);
+        lq_sq(to, hero_view().camera_focus.ee_addr());
         if (abs_f(fpu_sub(lwc1(to + 8), lwc1(pv + 0x3c8))) < 5.0f) {
             const float frame = static_cast<float>(static_cast<int32_t>(lbu(m + 0x50)));
             moby_chain_point_v(m, frame < 15.0f ? 2 : 3, V(from));
@@ -279,8 +277,8 @@ void state_pan_wait(uint32_t m, uint32_t pv, uint32_t sp) {
 
 // the hero on the floor (not on a floating platform, not hanging: 0x13f65e)
 bool hero_off_platforms() {
-    if (lh(0x0013f65e) != 0) return false;
-    const uint32_t ride = lwu(0x0013f64c);
+    if (hero_view().half_30e != 0) return false;
+    const uint32_t ride = hero_view().word_2fc.as<uint32_t>();
     return ride == 0 || lh(ride + 0xa6) != 0x24b;
 }
 
@@ -290,7 +288,7 @@ void state_hero_down(uint32_t m, uint32_t pv) {
     sw(L18_ADDR(0x00162360), 1);
     sb(m + 0x20, 7);
     sw(pv + 0x39c, 5);
-    sw(pv + 0x330, vf_gate_nearest_l18(HERO + 0x80, lw(pv + 0x200)));
+    sw(pv + 0x330, vf_gate_nearest_l18(hero_view().pos.ee_addr(), lw(pv + 0x200)));
     sh(m + 0x34, lhu(m + 0x34) | 0x41u);
     cutscene_start(2);
     for (uint32_t k = 0; k < 3; ++k) vf_group_hide_l18(lw(pv + 0x204 + k * 4));
@@ -324,7 +322,7 @@ void state_lift_pan(uint32_t m, uint32_t pv, uint32_t sp) {
     sw(sp + 0, 1);  // (the move's ninth word, on the original's stack)
     vf_pan_start_l18(lwu(pv + 0x334), first, last, first_angles, last_angles, hero, lw(L18_ADDR(0x00162394)),
                      lw(L18_ADDR(0x00162398)), 1);
-    sw(0x00141414, 3);
+    hero_view().slot_requests[3] = 3;
     sb(m + 0x20, 8);
     vf_lift_start_l18(table_moby(lwu(pv + 0x21c)), frame_scale_i(0x708));
 }
@@ -373,7 +371,7 @@ void state_pan_end(uint32_t m, uint32_t pv) {
 // once the camera move is between 0.5 and 0.7 (animation 9); past 0.729 animation 0, state 10 when home, the phase's
 // four rafts sunk
 void state_ball(uint32_t m, uint32_t pv, uint32_t sp) {
-    face(m, pv, HERO_AT);
+    face(m, pv, hero_view().pos.ee_addr());
     lvd::path_copy_row(sp + 0x20, lwu(pv + 0x340) + 0x10);
     const uint32_t there = vf_boss_home_step_l18(m, sp + 0x20, 20.0f);
     const float p = vf_pan_progress_l18(lwu(pv + 0x334));
@@ -413,7 +411,7 @@ void state_ball(uint32_t m, uint32_t pv, uint32_t sp) {
 // 10: the flight to a floating platform along the path +0x340 (speed up to 12 a frame); shells at the platform it picks
 // at its animation's frames 1 and 16; past the path's last but one point animation 0 and state 11
 void state_fly(uint32_t m, uint32_t pv, uint32_t sp) {
-    face(m, pv, HERO_AT);
+    face(m, pv, hero_view().pos.ee_addr());
     approach_f(pv + 0x374, fpu_mul(dt(), 12.0f), fpu_mul(dt_sq(), 20.0f));
     if (lwc1(pv + 0x374) != 0.0f) path_step(pv, sp + 0x20);
     const uint32_t fl = vf_boss_float_pick_l18(m);
@@ -442,7 +440,7 @@ void state_return(uint32_t m, uint32_t pv, uint32_t sp) {
         path_step(pv, sp + 0x20);
         return;
     }
-    if (!(vec2_distance(V(m + 0x10), V(HERO_AT)) < 50.0f)) return;
+    if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 50.0f)) return;
     if (!hero_off_platforms()) return;
     sw(pv + 0x374, 0);
     lvd::path_copy_row(pv + 0x3c0, path_last(lwu(pv + 0x340)));
@@ -457,7 +455,7 @@ void state_return(uint32_t m, uint32_t pv, uint32_t sp) {
         return;
     }
     sb(m + 0x20, 0x15);
-    sw(pv + 0x330, vf_gate_farthest_round_l18(pv + 0x3c0, HERO_AT, lw(pv + 0x200)));
+    sw(pv + 0x330, vf_gate_farthest_round_l18(pv + 0x3c0, hero_view().pos.ee_addr(), lw(pv + 0x200)));
 }
 
 // 12: the attack chooser: turned to the target, the orbit; at the animation's end the next attack (the table
@@ -484,7 +482,7 @@ void state_choose(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
         const uint32_t c = sp + 0x20;
         for (uint32_t k = 0; k < 3; ++k) {  // (the bearing from the hero and from the box, both seen from the home)
             lvd::shape_copy_row(c, box_centre(lw(pv + 0x280 + k * 4)));
-            const float from_hero = atan2_f(fpu_sub(lwc1(pv + 0x3c0), lwc1(HERO + 0x80)), fpu_sub(lwc1(pv + 0x3c4), lwc1(HERO + 0x84)));
+            const float from_hero = atan2_f(fpu_sub(lwc1(pv + 0x3c0), hero_view().pos.x), fpu_sub(lwc1(pv + 0x3c4), hero_view().pos.y));
             const float from_box = atan2_f(fpu_sub(lwc1(pv + 0x3c0), lwc1(c + 0)), fpu_sub(lwc1(pv + 0x3c4), lwc1(c + 4)));
             const float d = angle_dist(from_hero, from_box);
             if (best < d) {
@@ -512,7 +510,7 @@ void state_choose(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
     case 6: {  // (0x002f43f8) the charge
         sb(m + 0x20, 0x13);
         anim_to(m, 1, 0x14);
-        sw(pv + 0x354, vec2_distance(V(m + 0x10), V(HERO_AT)) < 16.0f ? static_cast<uint32_t>(frame_scale_i(0x5a)) : 0u);
+        sw(pv + 0x354, vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 16.0f ? static_cast<uint32_t>(frame_scale_i(0x5a)) : 0u);
         sw(pv + 0x358, static_cast<uint32_t>(frame_scale_i(0x258)));
         sw(pv + 0x35c, static_cast<uint32_t>(frame_scale_i(0x258)));
         sw(pv + 0x338, vf_burst_spawn_l18(m, pv + 0x3c0, 5.8f));
@@ -620,7 +618,7 @@ void state_barrage(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
         if (k == 0 && lw(pv + 0xb4) != 2) {
             lq_sq(aim, pv + 0x70);
         } else {
-            lq_sq(from, lw(pv + 0xb4) == 2 ? HERO_AT : pv + 0x70);
+            lq_sq(from, lw(pv + 0xb4) == 2 ? hero_view().pos.ee_addr() : pv + 0x70);
             const float a = rand_angle();
             const float r = rand_range_f(1.0f, 10.0f);
             swc1(aim + 0, fpu_mul(cos_vu(a), r));
@@ -629,7 +627,7 @@ void state_barrage(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
             swc1(aim + 4, fpu_mul(s, r));
             vec3_add(V(aim), V(aim), V(from));
         }
-        if (lw(HERO_MODE) == 0xf) {
+        if (hero_view().substate == 0xf) {
             lvd::shape_copy_row(from, box_centre(lw(pv + 0x344)));
             vec3_sub(V(aim), V(aim), V(from));
             if (29.0f < vec2_length(V(aim))) vec2_set_length(V(aim), V(aim), 29.0f);
@@ -655,7 +653,7 @@ void state_barrage(uint32_t m, uint32_t pv, uint32_t sp, uint32_t target) {
 // floor point 3 .. 29 about the arena's centre level with the boss (a second's flight, its fuse 18 .. 20 seconds);
 // done when +0x358 is over
 void state_bombs(uint32_t m, uint32_t pv, uint32_t sp) {
-    face(m, pv, HERO_AT);
+    face(m, pv, hero_view().pos.ee_addr());
     vf_boss_orbit_l18(m);
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x354))) != 0) {
         const uint32_t centre = sp + 0x20, from = sp + 0x30, to = sp + 0x40;
@@ -689,7 +687,7 @@ void state_bombs(uint32_t m, uint32_t pv, uint32_t sp) {
 // writes: the original's frame word); more than 10 out: a long wait; fewer than 3 out with the wait long: done at once;
 // done when +0x358 is over (animation 0xd)
 void state_robots(uint32_t m, uint32_t pv, uint32_t sp) {
-    face(m, pv, HERO_AT);
+    face(m, pv, hero_view().pos.ee_addr());
     vf_boss_orbit_l18(m);
     if ((lbu(m + 0x70) & 2) != 0) anim_to(m, 0xc, 0x14);
     bool launch;
@@ -731,21 +729,21 @@ void state_lunge(uint32_t m, uint32_t pv, uint32_t target) {
 // 12, animation 0, the last attack 0x13, the sound stopped) when +0x358 is over (and in the hero's mode 0xf +0x35c too),
 // the hero in his mode 0xf near his path's end, in his state 0x16 within 12, or past L18:0x162378 + 5.8 of the box +0x258
 void state_charge(uint32_t m, uint32_t pv) {
-    face(m, pv, HERO_AT);
+    face(m, pv, hero_view().pos.ee_addr());
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x354))) != 0) vf_boss_charge_l18(m);
     vf_burst_move_l18(lwu(pv + 0x338), pv + 0x3c0, 5.8f);
     if (sub_0028d8c0(m, lw(pv + 0x3b0)) == 0) sw(pv + 0x3b0, static_cast<uint32_t>(moby_sound_start(0xe, 4, m)));
     bool stop = false;
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x358))) != 0) {
-        if (lw(HERO_MODE) != 0xf) stop = true;
+        if (hero_view().substate != 0xf) stop = true;
         else if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x35c))) != 0) stop = true;
     }
-    if (lw(HERO_MODE) == 0xf) {
-        const uint32_t path = lwu(HERO + 0x560);
-        if (vec2_distance(V(HERO + 0x80), lvd::path_row(path + (lvd::path_u32(path) << 4))) < 3.0f) stop = true;
+    if (hero_view().substate == 0xf) {
+        const uint32_t path = hero_view().word_560.as<uint32_t>();
+        if (vec2_distance(hero_view().pos.ref(), lvd::path_row(path + (lvd::path_u32(path) << 4))) < 3.0f) stop = true;
     }
-    if (lw(HERO + 0x2084) == 0x16 && vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 12.0f) stop = true;
-    if (fpu_add(lwc1(L18_ADDR(0x00162378)), 5.8f) < vec2_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x258))))) stop = true;
+    if (hero_view().state == 0x16 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 12.0f) stop = true;
+    if (fpu_add(lwc1(L18_ADDR(0x00162378)), 5.8f) < vec2_distance(hero_view().pos.ref(), lvd::shape_row(box_centre(lw(pv + 0x258))))) stop = true;
     if (!stop) return;
     slot_stop(m, pv);
     sb(m + 0x20, 0xc);
@@ -793,7 +791,7 @@ void state_phase_end(uint32_t m, uint32_t pv) {
 // 26: the death: every 20 frames an explosion 6 from the home within 30 degrees of the facing, at frame 120 a big one
 // 3 ahead (animation 0xe); at animation 0xe's frame 30 the end (state 27), the lift stopped
 void state_death(uint32_t m, uint32_t pv, uint32_t sp) {
-    face(m, pv, HERO_AT);
+    face(m, pv, hero_view().pos.ee_addr());
     vf_boss_orbit_l18(m);
     sw(pv + 0x358, static_cast<uint32_t>(lw(pv + 0x358) + 1));
     const uint32_t at = sp + 0x20;
@@ -847,8 +845,8 @@ bool state_end(uint32_t m, uint32_t pv, uint32_t sp) {
         return true;
     }
     if (step == 7) {
-        const uint32_t ride = lwu(0x0013f64c);
-        const bool on_gate = ride != 0 && lh(0x0013f65e) == 0 && lh(ride + 0xa6) == 0x247 && lw(0x001413d4) == 0x22;
+        const uint32_t ride = hero_view().word_2fc.as<uint32_t>();
+        const bool on_gate = ride != 0 && hero_view().half_30e == 0 && lh(ride + 0xa6) == 0x247 && hero_view().state == 0x22;
         int32_t count = lw(pv + 0x3ac);
         if (count == 0) {
             if (on_gate) sw(pv + 0x3ac, 1);
@@ -915,7 +913,7 @@ void tail(uint32_t m, uint32_t pv, uint32_t sp) {
         vec3_set_length(V(d), V(d), 0.1f);
         smoke_burst(a, a, d, 600000.0f, 0.0f);
     }
-    if (!(lw(pv + 0x34c) < 2)) sw(0x0013f928, m);
+    if (!(lw(pv + 0x34c) < 2)) hero_view().word_5d8 = m;
     lq_sq(m + 0x10, pv + 0x3c0);
     const float bob = angle_add(lwc1(pv + 0x3d4), fpu_mul(dt(), u2f(0x40490fdbu)));
     swc1(pv + 0x3d4, bob);

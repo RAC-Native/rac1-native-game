@@ -14,6 +14,7 @@
 // for, +0x288 / +0x28a its draw distance and its eighth of the frames, +0x28c the heading of its turn, +0x290 / +0x294 / +0x298 /
 // +0x29c a second path, its reach, its point and the box it guards. Its state is the moby's +0x20; +0xbc the state a turn returns
 // to.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -37,7 +38,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position)
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -171,8 +171,8 @@ void trooper_hits_l3(uint32_t m) {
     int32_t kind = moby_hit_react_r(m, hit, pv + 0x20, 0, state, &damage, nullptr, 4);
     if (hit != 0 && state != 1 && lbu(m + 0x20) != 0xd) {
         const uint32_t src = lwu(hit + 0x20);
-        if (src == 0) swc1(from, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84))));
-        else if (src == lwu(0x001403e0)) swc1(from, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(0x0013f3d4))));
+        if (src == 0) swc1(from, atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y)));
+        else if (src == hero_view().slots[0].moby) swc1(from, atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y)));
         else swc1(from, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(src + 0x10)), fpu_sub(lwc1(m + 0x14), lwc1(src + 0x14))));
         const float health = fpu_sub(lwc1(pv + 0x20), damage);
         swc1(pv + 0x20, health);
@@ -464,7 +464,7 @@ void kerwan_class574_update_l3(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x002c7324)
         sb(m + 0x7f, 0x1c);
-        sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));
+        sd(m + 0x38, ld(hero_view().moby + 0x38));
         walker_record_init_l1(pv + 0xd0);
         swc1(pv + 0xdc, 3.0f);
         sw(pv + 0xe8, 0);
@@ -941,7 +941,7 @@ void kerwan_class833_update_l3(uint32_t m) {
     target_select_any(m, T, fpu_mul(int_to_float(lw(pv + 0x14) << 1), lwc1(pv + 0x24)));
     lq_sq(from, m + 0x10);
     vec3_add(V(m + 0x10), V(m + 0x10), V(pv));
-    lq_sq(drift, 0x0013f490);
+    lq_sq(drift, hero_view().vec_140.ee_addr());
     swc1(drift + 8, fpu_mul(lwc1(drift + 8), lwc1(L3_ADDR(0x00161b28))));
     vec3_add_inplace(V(m + 0x10), V(drift));
     swc1(m + 0x48, lwc1(pv + 0x1c));

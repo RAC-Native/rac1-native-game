@@ -2,6 +2,7 @@
 // console (Ratchet at the console raises or lowers the water and the lift rides with it between its two door sets; the
 // first use with the Hydrodisplacer plays the cutscene 3). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses
 // are level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -19,8 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position, +0x2080 his moby, +0x20a4 his movement mode)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -76,7 +75,7 @@ void blg_class1061_update_l6(uint32_t m) {
         sb(m + 0x20, lbu(0x0013d3a8) != 0 ? 3 : 1);
         const uint32_t water = lvd::box(lvd::BOXES, lw(pv + 0x78));
         swc1(m + 0x18, fpu_add(lvd::shape_f32(water + 0x38), lvd::shape_f32(water + 0x28)));
-        const uint32_t mode = lbu(PLAYER + 0x20a4);
+        const uint32_t mode = hero_view().form;
         if (mode == 0) {
             const uint32_t console = door_at(pv + 0x6c);
             sh(console + 0x34, lhu(console + 0x34) | 1u);
@@ -90,11 +89,11 @@ void blg_class1061_update_l6(uint32_t m) {
         break;
     }
     case 1:
-        if (point_in_box(HERO_POS, lw(pv + 0x70)) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x70)) != 0) {
             if (lbu(0x0013d3a8) == 0) sb(0x0013d3a8, 1);
             sb(m + 0x20, 3);
             sw(pv + 0x90, 0);
-        } else if (lh(lwu(PLAYER + 0x2080) + 0xa6) == 0x57) {
+        } else if (lh(hero_view().moby + 0xa6) == 0x57) {
             sb(m + 0x20, 3);
             sw(pv + 0x84, 1);
         }
@@ -104,16 +103,16 @@ void blg_class1061_update_l6(uint32_t m) {
         break;
     case 3:
     case 4: {
-        if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x90))) != 0 && point_in_box(HERO_POS, lw(pv + 0x70)) != 0) {
+        if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x90))) != 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x70)) != 0) {
             int32_t text;
-            if (lbu(PLAYER + 0x20a4) == 1) text = 0x1781;
+            if (hero_view().form == 1) text = 0x1781;
             else if (!item6_owned()) text = 0x177e;
             else text = lw(pv + 0x84) != 0 ? 0x1785 : 0x1789;
             const bool shown = 0 < hud_message_request(9, TXT(text));
-            if ((lwu(0x0013cae4) & 0x10u) != 0 && lw(PLAYER + 0x2084) != 0x64 && shown) {
-                sh(PLAYER + 0x1f2, static_cast<uint32_t>(frame_scale_i(0x3c)));
+            if ((lwu(0x0013cae4) & 0x10u) != 0 && hero_view().state != 0x64 && shown) {
+                hero_view().half_1f2 = static_cast<uint32_t>(frame_scale_i(0x3c));
                 sw(pv + 0x90, static_cast<uint32_t>(frame_scale_i(0x78)));
-                if (lbu(PLAYER + 0x20a4) == 1) {
+                if (hero_view().form == 1) {
                     // Ratchet leaves the console
                     screen_fade(frame_scale_i(0x10));
                     door_set_reset_l6(door_at(pv + 0x64));
@@ -169,17 +168,17 @@ void blg_class1061_update_l6(uint32_t m) {
         // Ratchet riding it, above it and on it (within 1): it moves
         const uint32_t pos = m + 0x10;
         bool moving = false;
-        if (lwu(PLAYER + 0x2fc) == m && lh(PLAYER + 0x30e) == 0 &&
+        if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0 &&
             timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x90))) != 0 &&
-            fpu_add(lwc1(m + 0x18), u2f(0x3e947ae1u)) < lwc1(PLAYER + 0x88) &&  // (0.29)
-            vec2_distance(V(HERO_POS), V(pos)) < 1.0f) {
+            fpu_add(lwc1(m + 0x18), u2f(0x3e947ae1u)) < hero_view().pos.z &&  // (0.29)
+            vec2_distance(hero_view().pos.ref(), V(pos)) < 1.0f) {
             moby_sound_start(0, 0, m);
             if (lbu(m + 0x20) == 3) start_move(5, pv + 0x64);
             else start_move(6, pv + 0x68);
             moving = true;
         }
-        if (!moving && vec2_distance(V(pos), V(HERO_POS)) < 24.0f && lbu(m + 0x20) == 3 &&
-            fpu_add(lwc1(HERO_POS + 8), 5.0f) < lwc1(m + 0x18)) {
+        if (!moving && vec2_distance(V(pos), hero_view().pos.ref()) < 24.0f && lbu(m + 0x20) == 3 &&
+            fpu_add(hero_view().pos.z, 5.0f) < lwc1(m + 0x18)) {
             // Ratchet below it: it comes down
             sw(pv + 0x94, 1);
             sw(pv + 0x84, 1);
@@ -189,8 +188,8 @@ void blg_class1061_update_l6(uint32_t m) {
             sw(pv + 0x90, static_cast<uint32_t>(frame_scale_i(0x78)));
             moving = true;
         }
-        if (!moving && vec2_distance(V(pos), V(HERO_POS)) < 24.0f && lbu(m + 0x20) == 4 &&
-            lwc1(m + 0x18) < fpu_sub(lwc1(HERO_POS + 8), 5.0f))
+        if (!moving && vec2_distance(V(pos), hero_view().pos.ref()) < 24.0f && lbu(m + 0x20) == 4 &&
+            lwc1(m + 0x18) < fpu_sub(hero_view().pos.z, 5.0f))
             start_move(6, pv + 0x68);  // (Ratchet above it: it goes up)
         break;
     }
@@ -214,12 +213,12 @@ void blg_class1061_update_l6(uint32_t m) {
     }
     case 7:
     case 8:
-        if (1.0f <= vec2_distance(V(HERO_POS), V(m + 0x10))) sb(m + 0x20, lbu(m + 0x20) == 7 ? 3 : 4);
+        if (1.0f <= vec2_distance(hero_view().pos.ref(), V(m + 0x10))) sb(m + 0x20, lbu(m + 0x20) == 7 ? 3 : 4);
         break;
     default:
         break;
     }
-    sb(PLAYER + 0x22cb, lw(pv + 0x94) != 0 ? 1 : 0);
+    hero_view().byte_22cb = lw(pv + 0x94) != 0 ? 1 : 0;
     uint32_t colour;
     if (static_cast<uint32_t>(lbu(m + 0x20) - 5) < 4u) {  // (moving or just arrived: its steady colour)
         sw(pv + 0x9c, 0);

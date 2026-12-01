@@ -10,6 +10,7 @@
 // +0xd8 / +0xdc the paths in and out, +0xe0 its joint's spring, +0x160 / +0x164 / +0x184 timers, +0x168 / +0x16c the point and
 // fraction along the path, +0x170 the speed, +0x174 the path's step, +0x178 / +0x180 / +0x188 turn rates, +0x17c the wings'
 // tilt, +0x18c the bob's phase, +0x190 its sound, +0x194 the height it bobs about.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1356.h>
 
 #include <game/math/vecmath.h>
@@ -160,10 +161,10 @@ void class1356_hits(uint32_t m) {
     if (lw(state) != 1 && lbu(m + 0x20) != 8) {
         const float health = fpu_sub(lwc1(pv + 0x20), lwc1(dmg));
         swc1(pv + 0x20, health);
-        if (health <= 0.0f || (lbu(0x001413f4) == 2 && 2.0f <= lwc1(dmg))) reaction = 1;
+        if (health <= 0.0f || (hero_view().form == 2 && 2.0f <= lwc1(dmg))) reaction = 1;
         if (reaction > 0 && reaction < 3) {
             moby_sound_start(3, 0, m);
-            if (lbu(0x001413f4) != 2) moby_sound_start(2, 0, m);
+            if (hero_view().form != 2) moby_sound_start(2, 0, m);
             for (uint32_t k = 0; k < 4; ++k) {
                 const int32_t drone = lw(pv + 0xc0 + k * 4);
                 if (drone >= 0) moby_retire(moby_at(drone));
@@ -181,15 +182,15 @@ void class1356_hits(uint32_t m) {
     sb(m + 0xa4, 0xff);
     color_pulse_update(m, pulse);
     const int32_t area = lw(pv + 0xd0);
-    if (area == -1 || lw(0x001413dc) == 0x16) {
+    if (area == -1 || hero_view().substate == 0x16) {
         sw(pv + 0xb4, 2);
     } else {
         const uint32_t p = path_of(area);
         target_select(m, pv + 0x70, 0, 0, p + 0x10, lvd::path_n(p), 128.0f);
     }
     if (lwu(pv + 0xb0) == 0) {
-        sw(pv + 0xb0, lwu(0x001413d0));
-        lq_sq(pv + 0x70, 0x0013f3d0);
+        sw(pv + 0xb0, hero_view().moby);
+        lq_sq(pv + 0x70, hero_view().pos.ee_addr());
     }
     ee_stack_free(0x80);
 }
@@ -239,7 +240,7 @@ void class1356_update(uint32_t m) {
         if (lw(OV(0x0015f5c4)) != 0) break;
         if (lw(pv + 0xd4) != -1) {
             const uint32_t p = path_of(lw(pv + 0xd4));
-            if (point_in_polygon(0x0013f3d0, p + 0x10, lvd::path_n(p)) == 0) break;
+            if (point_in_polygon(hero_view().pos.ee_addr(), p + 0x10, lvd::path_n(p)) == 0) break;
         }
         sb(m + 0x20, 2);
         const uint32_t bits = lhu(m + 0x34) & 0xfffeu;
@@ -333,7 +334,7 @@ void class1356_update(uint32_t m) {
         const float step = dt();
         swc1(pv + 0x194, fpu_sub(lwc1(pv + 0x194), fpu_add(step, step)));
         swc1(m + 0x40, fpu_add(lwc1(m + 0x40), fpu_mul(step, u2f(0x3e860a92u))));  // (15 degrees)
-        if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x160))) == 0 && lbu(0x001413f4) != 2) break;
+        if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x160))) == 0 && hero_view().form != 2) break;
         const uint32_t zero = OV(0x0015f580);
         explosion_effect(m, zero, m + 0x10, 0x14, 0xc, 8, -1, 0, 0, -1, 0, 0.0f, 0.0f, 4.0f, 2.5f, 9.0f, 2.0f, 0.0f);
         debris_spawn(m, 0x634, m + 0x10, m + 0x40, 0, 0, zero, zero, zero, 0.0f);

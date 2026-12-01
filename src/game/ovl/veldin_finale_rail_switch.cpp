@@ -8,6 +8,7 @@
 //
 // The pvars: +0 .. +0x1c four pairs of rail records (each the rail, then its twin), +0x20 .. +0x3c their radii,
 // +0x40 / +0x44 the boxes of the two pickups.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -22,7 +23,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position, +0x560 the path he grinds, +0x208c his move: 0xf grinding)
 
 // an EE stack frame of the original's size
 struct Frame {
@@ -94,15 +94,15 @@ void vf_class582_update_l18(uint32_t m) {
         return;
     }
     case 1:
-        sh(HERO + 0x1ca, 5);
+        hero_view().half_1ca = 5;
         for (uint32_t k = 0; k < 4; ++k) {
             const uint32_t slot = pv + k * 8;
-            if (lw(HERO + 0x208c) == 0xf) {
-                const uint32_t on = lwu(HERO + 0x560);
+            if (hero_view().substate == 0xf) {
+                const uint32_t on = hero_view().word_560.as<uint32_t>();
                 if (on == lvd::rail_spine(lwu(slot)) || on == lvd::rail_spine(lwu(slot + 4))) continue;
             }
-            const float to_first = vec2_distance(V(HERO + 0x80), lvd::path_row(path_first(lwu(slot))));
-            const float to_twin = vec2_distance(V(HERO + 0x80), lvd::path_row(path_first(lwu(slot + 4))));
+            const float to_first = vec2_distance(hero_view().pos.ref(), lvd::path_row(path_first(lwu(slot))));
+            const float to_twin = vec2_distance(hero_view().pos.ref(), lvd::path_row(path_first(lwu(slot + 4))));
             if (to_first < to_twin) {
                 lvd::set_rail_reach(lwu(slot), lwc1(slot + 0x20));
                 lvd::set_rail_reach_word(lwu(slot + 4), 0);

@@ -3,6 +3,7 @@
 // .. +0x1c), trails sparks and a smoke spray from its first joint and carries a light; it explodes when it meets the world
 // or comes within 10 of the hero across the ground, and is retired when its timer (+0x10) runs out or it leaves the level's
 // cube (2 .. 1021). Pvars: +0x00 velocity, +0x10 the life timer, +0x12 its light (-1: none yet), +0x20 the bomber.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -17,7 +18,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 // orig: L14:0x002bb4d8 -- the wing's end: its light freed, the moby retired
 void wing_retire(uint32_t m) {
@@ -73,8 +73,8 @@ void olt_class81_update_l14(uint32_t m) {
 
     bool explode = sphere_collide(m + 0x10, 0.75f, 0, 0) != 0;
     if (!explode) {
-        explode = abs_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80))) < 10.0f &&
-                  abs_f(fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84))) < 10.0f;
+        explode = abs_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x)) < 10.0f &&
+                  abs_f(fpu_sub(lwc1(m + 0x14), hero_view().pos.y)) < 10.0f;
     }
     if (explode) {
         const uint32_t zero = ee_stack_alloc(0x10);

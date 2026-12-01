@@ -2,6 +2,7 @@
 // 1371 and helpers 0x27ba70 / 0x2eae00 / 0x2eaf68 / 0x2eb220 / 0x2ecce8) and 409 (the rocket 0x199 the gunship fires).
 // Level 12 only: `orig: L12:`, level data through lvd::* and collision hits through coll_hit_*, Hoven-only data L12_ADDR,
 // base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -210,7 +211,7 @@ void hov_class326_update_l12(uint32_t m) {
     }
     gunship_hits(m);
 
-    if (lbu(0x001413f4) == 2) {
+    if (hero_view().form == 2) {
         swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), 0.5f));
         const uint32_t r = lwu(pv + 0xac);
         if (r != 0) swc1(r + 0x2c, fpu_mul(lwc1(lwu(r + 0x24) + 0x24), 0.5f));
@@ -301,7 +302,7 @@ void hov_class326_update_l12(uint32_t m) {
             timed_out = timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0xc4))) > 0 ? 1 : 0;
         }
         const int32_t box = lw(pv + 0x80);
-        if ((box != -1 && point_in_box(0x0013f3d0, box) != 0) || timed_out != 0) {
+        if ((box != -1 && point_in_box(hero_view().pos.ee_addr(), box) != 0) || timed_out != 0) {
             sb(pv + 0x58, 0x16);
             sb(pv + 0x59, 1);
             sb(pv + 0x5a, 7);
@@ -335,9 +336,9 @@ void hov_class326_update_l12(uint32_t m) {
         if (lw(0x0015ed84) == 12 && inventory_view().owned[0xb] == 0 && lhu(0x00141c50) == 0) {
             sub_00203908(TXT(0x2ee2), 0x5d);
         }
-        const float hero_d = vec2_distance(V(m + 0x10), V(0x0013f3d0));
+        const float hero_d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
         if (lwu(pv + 0xc0) == 0) {
-            if (hero_d < 21.0f && 1.0f < fpu_sub(lwc1(m + 0x18), lwc1(0x0013f3d8))) {
+            if (hero_d < 21.0f && 1.0f < fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) {
                 if (lwu(L12_ADDR(0x0016735c)) == 0) {
                     sw(L12_ADDR(0x00167360), 0);
                     sw(L12_ADDR(0x0016735c), m);
@@ -516,7 +517,7 @@ void hov_class409_update_l12(uint32_t m) {
             sb(m + 0x20, 2);
             return;
         }
-        if (lw(0x0015ed84) == 12 && lw(0x001413d4) == 0x32) {
+        if (lw(0x0015ed84) == 12 && hero_view().state == 0x32) {
             const uint32_t owner = lwu(pv + 0x10);
             if (owner != 0) {
                 if (static_cast<int8_t>(lbu(owner + 0x20)) < 0) {
@@ -553,7 +554,7 @@ void hov_class409_update_l12(uint32_t m) {
             const uint32_t hit_m = coll_hit_moby();
             if (hit_m != 0 && hit_m != lwu(pv + 0x10)) {
                 int32_t dmg_i = 1;
-                if (lw(0x0015ed84) == 12 && lw(0x001413d4) == 0x32) {
+                if (lw(0x0015ed84) == 12 && hero_view().state == 0x32) {
                     dmg_i = lw(L12_ADDR(0x00161f20)) < 16 ? 3 : 2;
                 }
                 const uint32_t rec = sp + 0x60;
@@ -576,7 +577,7 @@ void hov_class409_update_l12(uint32_t m) {
         vec3_sub(V(sp + 0x20), V(m + 0x10), V(L12_ADDR(0x00167240)));
         vec3_set_length(V(sp + 0x20), V(sp + 0x20), u2f(0x3ecccccd));
         vec3_add(V(m + 0x10), V(m + 0x10), V(sp + 0x20));
-        if (lw(0x0015ed84) == 12 && lw(0x001413d4) == 0x32) {
+        if (lw(0x0015ed84) == 12 && hero_view().state == 0x32) {
             sw(sp + 0x8, 0xffffffffu);
             sw(sp + 0x0, 0);
             sw(sp + 0x10, 0);

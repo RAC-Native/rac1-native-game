@@ -17,6 +17,7 @@
 // At its range's end or its frames' end: sparks (when visible) and retired; what it meets on its step: sparks off the
 // surface, a sound when that is the hero's moby (class 0), retired. Both are retired outside the space's cube (2 ..
 // 1021).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/devastator.h>
@@ -178,14 +179,14 @@ void gml_class1238_update_l13(uint32_t m) {
     vec2_set_length(V(heading), V(heading), 1.0f);
     swc1(heading + 8, 1.0f);
     // the hero's byte 0x141346 set and the shot within 2 of him: turned back, and the first of his six mobys hit
-    if (lbu(0x00141346) != 0 && lwc1(pv + 0xc) != mark && vec3_distance(V(pos), V(0x0013f3d0)) < 2.0f) {
+    if (hero_view().drone_count != 0 && lwc1(pv + 0xc) != mark && vec3_distance(V(pos), hero_view().pos.ref()) < 2.0f) {
         vec3_set_length(V(pv), V(pv), 0.5f);
         vec3_sub(V(pos), V(pos), V(pv));
         sq_zero(pv);
         sw(pv + 0x2c, 5);
         swc1(pv + 0xc, mark);
         for (uint32_t k = 0; k < 6; ++k) {
-            const uint32_t o = lwu(0x00141370 + k * 4);
+            const uint32_t o = hero_view().swarm_drones[k];
             if (o == 0) continue;
             sub_00259888(1.0f, rec, static_cast<int32_t>(m), 0x10001, heading);
             sb(rec + 0x18, 1);

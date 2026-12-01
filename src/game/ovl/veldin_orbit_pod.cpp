@@ -18,6 +18,7 @@
 // starts, +0xac nonzero: its arrival's sound is done, +0xb0 the frames at rest (fix 39 only).
 //
 // States: 0 set up (at the end +0x7c), 1 waiting, 2 riding, 3 arrived (then 1); the others do nothing.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
 #include <game/enhance/fixes102.h>
@@ -42,7 +43,6 @@ namespace {
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x80 his place, +0x2080 his moby, +0x2fc the moby he stands on, +0x30e
                                     // nonzero: in the air)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
@@ -177,7 +177,7 @@ void vo_class1448_update_l17(uint32_t m) {
         }
         sb(m + 0x30, 0xff);
         sh(m + 0x32, 0x80);
-        const uint32_t hero_moby = lwu(P + 0x2080);
+        const uint32_t hero_moby = hero_view().moby;
         sb(m + 0x20, 1);
         sd(m + 0x38, ld(hero_moby + 0x38));
         if (fix39) sw(pv + 0xb0, 0);
@@ -193,7 +193,7 @@ void vo_class1448_update_l17(uint32_t m) {
             moby_sound_start(1, 0, m);
             sw(pv + 0xac, 0);
         }
-        if (lwu(P + 0x2fc) == m && lh(P + 0x30e) == 0 && (!fix39 || frame_scale_i(0x1e) < lw(pv + 0xb0))) {
+        if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0 && (!fix39 || frame_scale_i(0x1e) < lw(pv + 0xb0))) {
             vo_2f20d8_l17(m);
             if ((lwu(0x0013cae4) & 0x10) != 0 && lw(L17_ADDR(0x0015f594)) == 0xa) {  // (the triangle, its prompt shown)
                 const int32_t end = lw(pv + 0x80);
@@ -238,8 +238,8 @@ void vo_class1448_update_l17(uint32_t m) {
         }
         if (!done(m)) break;
         const uint32_t side = lwu(pv + 0x94);
-        const float here = vec2_distance(V(P + 0x80), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x78 + side * 4)) + 0x30));
-        const float there = vec2_distance(V(P + 0x80), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x78 + (lwu(pv + 0x94) ^ 1) * 4)) + 0x30));
+        const float here = vec2_distance(hero_view().pos.ref(), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x78 + side * 4)) + 0x30));
+        const float there = vec2_distance(hero_view().pos.ref(), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x78 + (lwu(pv + 0x94) ^ 1) * 4)) + 0x30));
         if (!(there < here)) break;
         sw(pv + 0x80, lwu(pv + 0x80) ^ 1);
         sw(pv + 0x98, lwu(pv + 0x98) ^ 1);

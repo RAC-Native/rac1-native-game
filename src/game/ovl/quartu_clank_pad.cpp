@@ -13,6 +13,7 @@
 // Its helpers: 0x2eb9e0 spawns the Clank (class 1428) at a place and a rotation, 0x2ebf28 hides or shows a group's mobys,
 // 0x2ebfb0 counts a group's gone mobys, 0x2f78e0 tells whether the level camera of an index is the one running and settled.
 // The original's order of calls and float operations is kept. Header quartu_mobys.h.
+#include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/level/level_read.h>
@@ -136,8 +137,8 @@ void qua_class1430_update_l15(uint32_t m) {
     }
     case 1:  // (0x002ec1a0)
         if (lbu(0x0013d38a) == 0) return;
-        if (!(vec2_distance(V(HERO_POS), V(m + 0x10)) < 3.0f)) return;
-        if (lbu(HERO_FORM) != 0) return;
+        if (!(vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 3.0f)) return;
+        if (hero_view().form != 0) return;
         cam_entry_mark(lw(pv + 0x0));
         sb(m + 0x20, 2);
         return;

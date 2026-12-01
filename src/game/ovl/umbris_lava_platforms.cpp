@@ -11,6 +11,7 @@
 // +0xbc (the moby's) is a request: 1 shake, 2 sink.
 // Class 1080's: its attach frame +0x60, its shake countdown +0xa0 (a halfword) with the sound +0xa2, its fall speed +0xa4,
 // its angles at the hero's step +0xa8 / +0xac.
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -147,7 +148,7 @@ void umb_class1069_update_l7(uint32_t m) {
         case 5: {  // (0x003116f4) floating
             const float next_z = fpu_add(lwc1(m + 0x18), lwc1(pv + 0xb0));
             const float surface = lwc1(pv + 0xb8);
-            if (lh(0x0013f65e) == 0 && lwu(0x0013f64c) == m) {  // the hero landed on it: held down 90 frames at least
+            if (hero_view().half_30e == 0 && hero_view().word_2fc.as<uint32_t>() == m) {  // the hero landed on it: held down 90 frames at least
                 if (lw(pv + 0xac) == 0) moby_sound_start(0, 0, m);
                 if (lw(pv + 0xac) < frame_scale_i(0x5a)) sw(pv + 0xac, static_cast<uint32_t>(frame_scale_i(0x5a)));
             }
@@ -179,7 +180,7 @@ void umb_class1069_update_l7(uint32_t m) {
             if (lw(pv + 0xac) != 0) {  // held down: tilted toward the hero, who is carried round with it
                 timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0xac)));
                 Vec4 to_hero;
-                vec3_sub(to_hero, V(0x0013f3d0), V(pos));
+                vec3_sub(to_hero, hero_view().pos.ref(), V(pos));
                 const float along = vec3_dot(to_hero, V(m + 0xc0));
                 const float across = vec3_dot(to_hero, V(m + 0xd0));
                 goal_x = angle_add(angle_add(goal_x, fpu_mul(across, u2f(0xbcf5c28fu))), fpu_mul(along, u2f(0x3cf5c28fu)));  // (-0.03, 0.03)
@@ -187,10 +188,10 @@ void umb_class1069_update_l7(uint32_t m) {
                 // (point_turned takes its angles and writes its point by address: the original's stack)
                 const uint32_t sp = ee_stack_alloc(0x20);
                 V(sp) = V(m + 0x40);
-                point_turned(0x0013f3d0, sp + 0x10, pos, sp, m + 0x40);
-                vec3_sub(V(0x0013f440), V(sp + 0x10), V(0x0013f3d0));
+                point_turned(hero_view().pos.ee_addr(), sp + 0x10, pos, sp, m + 0x40);
+                vec3_sub(hero_view().vec_f0.ref(), V(sp + 0x10), hero_view().pos.ref());
                 ee_stack_free(0x20);
-                swc1(0x0013f448, fpu_add(lwc1(0x0013f448), fpu_sub(lwc1(m + 0x18), z0)));
+                hero_view().vec_f0.z = fpu_add(hero_view().vec_f0.z, fpu_sub(lwc1(m + 0x18), z0));
             }
             const float rate = fpu_mul(lwc1(0x0015ed6c), u2f(0x3e32b8c2u));  // (10 degrees a second)
             turn_towards(m + 0x40, 0, goal_x, rate);

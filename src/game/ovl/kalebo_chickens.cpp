@@ -4,6 +4,7 @@
 // the chicken is put on the floor under the door and let go (state 4), or, when something is already there (a sphere of 0.2),
 // bursts into four feathers (chicken_debris_spawn) with sound 1. Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF
 // bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class1923 and the P16.4 checks).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -18,7 +19,6 @@ namespace rac1 {
 
 namespace {
 constexpr int16_t kChickenClass = 0x10e;  // class 270
-constexpr uint32_t kHeroPos = 0x0013f3d0;
 
 // The next wait: 180 .. 360 frames (scaled), in pvar +0xc.
 void next_wait(uint32_t pv) { sw(pv + 0xc, static_cast<uint32_t>(frame_scale_i(rand_range(0xb4, 0x168)))); }
@@ -98,7 +98,7 @@ void kal_chicken_release_l16(uint32_t m, const Vec4& point) {
 // orig: L16:0x002e8970
 void kal_class1923_update_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (point_in_box(kHeroPos, lw(pv + 8)) == 0) return;
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) == 0) return;
     const uint32_t door = lwu(L16_ADDR(0x0015ffd8)) + (lwu(pv + 4) << 8);
     switch (lbu(m + 0x20)) {
     case 0:
@@ -106,7 +106,7 @@ void kal_class1923_update_l16(uint32_t m) {
         next_wait(pv);
         return;
     case 1:
-        if (!(3.0f < vec2_distance(V(kHeroPos), V(door + 0x10)))) return;
+        if (!(3.0f < vec2_distance(hero_view().pos.ref(), V(door + 0x10)))) return;
         if (kal_chicken_waiting_l16(lw(pv)) == 0) return;
         if (kalebo::tick32(pv + 0xc) == 0) return;
         sb(m + 0x20, 2);

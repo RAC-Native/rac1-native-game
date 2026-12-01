@@ -16,6 +16,7 @@
 // as an integer, +0x378 / +0x37c the camera seeks' speeds, +0x38c its health, +0x390 / +0x394 the damage taken in and out
 // of the hero's mode 0xf, +0x39c the state after a scene, +0x3a0 / +0x3a4 the attached mobys, +0x3b0 its sound slot,
 // +0x3c0 its home, +0x3ec the hero's ride seen.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -33,9 +34,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_AT = 0x0013f3d0;     // the hero's position (0x13f350 + 0x80)
-constexpr uint32_t HERO_MOBY = 0x001413d0;   // the hero's moby
-constexpr uint32_t HERO_MODE = 0x001413dc;   // his movement mode (0xf: the one the boss's camera and damage test)
 
 uint32_t first_moby() { return lwu(L18_ADDR(0x0015ffd8)); }
 uint32_t table_moby(uint32_t index) { return first_moby() + (index << 8); }
@@ -108,7 +106,7 @@ bool take_damage(uint32_t m, uint32_t pv, uint32_t hit, uint32_t dmg, float floo
         if (cls == 0xb1) swc1(dmg, fpu_mul(lwc1(dmg), 3.0f));
         else if (cls == 0x131) swc1(dmg, fpu_mul(lwc1(dmg), 0.666f));
     }
-    if (lw(HERO_MODE) == 0xf) swc1(pv + 0x390, fpu_add(lwc1(pv + 0x390), lwc1(dmg)));
+    if (hero_view().substate == 0xf) swc1(pv + 0x390, fpu_add(lwc1(pv + 0x390), lwc1(dmg)));
     else swc1(pv + 0x394, fpu_add(lwc1(pv + 0x394), lwc1(dmg)));
     if (lwc1(dmg) == 0.0f) return false;
     if (lbu(m + 0x20) == 2 && hit != 0 && (lwu(hit + 0x24) & 0x80000u) != 0 && lbu(m + 0x53) != 0xe)
@@ -185,7 +183,7 @@ void phase_last(uint32_t m, uint32_t pv) {
     sb(m + 0x20, 0x15);
     sound_stop(m, pv);
     if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, frame_scale_i(0x14));
-    sw(pv + 0x330, vf_gate_farthest_round_l18(pv + 0x3c0, HERO_AT, lw(pv + 0x200)));
+    sw(pv + 0x330, vf_gate_farthest_round_l18(pv + 0x3c0, hero_view().pos.ee_addr(), lw(pv + 0x200)));
     sw(pv + 0x394, 0);
     sw(pv + 0x390, 0);
 }
@@ -237,7 +235,7 @@ void vf_boss_preamble_l18(uint32_t m) {
     attached_place(m, pv, 0x3a4, 0x4e1, 0x3a0, 0, sp + 0x10);
     const uint32_t path = lvd::path(lw(pv + 0x218));
     target_select(m, pv + 0x70, 0, 0, path + 0x10, lvd::path_n(path), 512.0f);
-    if (lw(pv + 0xb0) == 0) sw(pv + 0xb0, lwu(HERO_MOBY));
+    if (lw(pv + 0xb0) == 0) sw(pv + 0xb0, hero_view().moby);
 
     if (static_cast<uint32_t>(lbu(m + 0x20) - 12) < 8) {
         const int32_t lift = vf_lift_poll_l18(table_moby(lwu(pv + 0x21c)));
@@ -257,7 +255,7 @@ void vf_boss_preamble_l18(uint32_t m) {
     }
 
     if (!crossed && lw(L18_ADDR(0x0016238c)) == 0) return;
-    if (lw(0x001415f8) == 0) return;
+    if (hero_view().health == 0) return;
     if (lw(L18_ADDR(0x0016238c)) != 0) {  // the fight started again: phase 0, the rafts held
         sw(pv + 0x34c, 0);
         for (uint32_t k = 0; k < 4; ++k) vf_raft_hold_l18(table_moby(lwu(pv + 0x230 + k * 4)));
@@ -283,18 +281,18 @@ void vf_boss_camera_l18(uint32_t m) {
     const uint32_t cam = lvd::camera_data_of(lvd::camera(lw(pv + 0x224)));
     timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x360)));
     const float lo = lwc1(L18_ADDR(0x001623b8)), hi = lwc1(L18_ADDR(0x001623bc));
-    const float d = clamp_hi_lo(vec2_distance(V(HERO_AT), V(pv + 0x3c0)), lo, hi);
+    const float d = clamp_hi_lo(vec2_distance(hero_view().pos.ref(), V(pv + 0x3c0)), lo, hi);
     const float k = fpu_div(fpu_sub(d, lo), fpu_sub(hi, lo));
     const float near_dist = lwc1(L18_ADDR(0x001623c8)), near_height = lwc1(L18_ADDR(0x001623cc));
     float dist = fpu_add(fpu_mul(fpu_sub(lwc1(L18_ADDR(0x001623c0)), near_dist), k), near_dist);
     float height = fpu_add(fpu_mul(fpu_sub(lwc1(L18_ADDR(0x001623c4)), near_height), k), near_height);
     const uint8_t state = lbu(m + 0x20);
     if (state == 0x13) {
-        const bool close = lw(HERO_MODE) == 0xf || lw(0x001413d4) == 0x42;
+        const bool close = hero_view().substate == 0xf || hero_view().state == 0x42;
         if (close && lw(pv + 0x364) == 0 && lwc1(pv + 0x390) <= 25.0f && lw(pv + 0x360) == 0) {
             dist = lwc1(L18_ADDR(0x001623d0));
             height = lwc1(L18_ADDR(0x001623d4));
-        } else if (vec2_distance(V(HERO_AT), lvd::shape_row(box_centre(lw(pv + 0x344)))) < 28.0f) {
+        } else if (vec2_distance(hero_view().pos.ref(), lvd::shape_row(box_centre(lw(pv + 0x344)))) < 28.0f) {
             dist = lwc1(L18_ADDR(0x001623d8));
             height = lwc1(L18_ADDR(0x001623dc));
         }
@@ -303,7 +301,7 @@ void vf_boss_camera_l18(uint32_t m) {
         height = lwc1(L18_ADDR(0x001623e4));
     } else if (state == 0 || state == 0xa || state == 0xb || state == 1 || state == 0x1b) {
         if (lw(pv + 0x3ec) == 0) {  // (the original tests it again in every turn of the loop below: the same answer)
-            const uint32_t ride = lwu(0x0013f64c);
+            const uint32_t ride = hero_view().word_2fc.as<uint32_t>();
             if (ride != 0 && lh(ride + 0xa6) == 0x24b) sw(pv + 0x3ec, 1);
         }
         for (uint32_t i = 0; i < 48; ++i) {  // (the level's live cameras: the first of type 0x12)

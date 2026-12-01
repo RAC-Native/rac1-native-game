@@ -2,6 +2,7 @@
 // handle, +4 the state (7 to start, 1 started, 2 playing, 4 to stop, 6 stopping, 0 free), +8 the
 // sound's definition (+0x1a the sound, +0x1c the bank), +0x18 the moby it follows, +0x20 the
 // position; their per-frame update 0x28cc08 sends them to 989snd.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/lib/snd989.h>
 #include <runtime/iop/snd989_iop.h>
@@ -120,7 +121,7 @@ int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) {
 int32_t sound_frame() {
     const int32_t under = lw(OV(0x00167014));  // the hero under water: muffled
     float surface = 0.0f;
-    if (under != 0) surface = lwc1(0x0013f640);
+    if (under != 0) surface = hero_view().water_z;
     snd_flush();
     const SoundView sv = sound_view();
     const uint32_t rv = sv.reverb_changes;
@@ -328,7 +329,7 @@ int32_t sound_frame() {
         int place = 0, place_pan = 0;
         if (surround && (t & 2) == 0) {
             const uint32_t f = e.flags, mob = e.moby;
-            const bool hero = mob != 0 && (mob == lwu(g::PLAYER + 0x2080) || mob == lwu(g::PLAYER + 0x1090) || mob == lwu(g::PLAYER + 0xa88));
+            const bool hero = mob != 0 && (mob == hero_view().moby || mob == hero_view().slots[0].moby || mob == hero_view().rider_moby);
             if ((f & 0x11) == 1 && !hero) {
                 place = 1;
                 place_pan = sound_pan(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos), view);

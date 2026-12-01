@@ -3,6 +3,7 @@
 // clock on the pad (carrying 1.02 Gameplay, fix 10, always on the PAL 2.00 disc), its flight, camera and weapons
 // (carrying 1.02 Fixes, fix 36, always on the PAL 2.00 disc), and the bomber waves of class 1319.
 // The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -36,8 +37,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kPlayer = 0x0013f350u;
-constexpr uint32_t kHeroPos = 0x0013f3d0u;
 float dt() { return lwc1(0x0015ed6cu); }
 float dt2() { return lwc1(0x0015ed70u); }
 uint32_t moby_at(uint32_t index) { return lwu(L11_ADDR(0x0015ffd8u)) + (index << 8); }
@@ -116,7 +115,7 @@ uint32_t pok_309378_l11(uint32_t m, uint32_t pos, uint32_t target, uint32_t rot,
 void pok_3126f8_l11(uint32_t m, uint32_t pv) {
     const uint32_t sp = ee_stack_alloc(0x90);
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x84))) != 0 && (lwu(0x0013caf0u) & 0x28u) != 0 &&
-        lbu(0x00140946u) != 0) {
+        hero_view().ship_ammo != 0) {
         const uint32_t pod = (lhu(pv + 0x6a) + 1u) & 3u;
         sh(pv + 0x6a, pod);
         moby_chain_point_v(m, pod + 7u, V(sp));
@@ -129,7 +128,7 @@ void pok_3126f8_l11(uint32_t m, uint32_t pv) {
         const uint32_t life = static_cast<uint32_t>(frame_scale_i(0x12c));
         if (pok_309378_l11(m, sp, target, m + 0x40, life, speed) != 0) {
             moby_sound_start(2, 0, m);
-            sb(0x00140946u, static_cast<uint8_t>(lbu(0x00140946u) - 1u));
+            hero_view().ship_ammo = static_cast<uint8_t>(hero_view().ship_ammo - 1u);
             sw(pv + 0x84, lwu(L11_ADDR(0x00162068u)));
         }
     }
@@ -162,7 +161,7 @@ void pok_313f60_l11(uint32_t m, uint32_t steer_x, uint32_t steer_y) {
         const float cur = lwc1(steer_x);
         const float goal = 0.0f < turn ? -1.0f : 1.0f;
         swc1(steer_x, fpu_add(fpu_mul(fpu_sub(goal, cur), w), cur));
-        sb(0x0014095fu, lbu(0x0014095fu) | 2u);
+        hero_view().byte_160f = hero_view().byte_160f | 2u;
     }
 
     const float sixth_pi = u2f(0x3f060a92u);
@@ -176,7 +175,7 @@ void pok_313f60_l11(uint32_t m, uint32_t steer_x, uint32_t steer_y) {
         const float w = fpu_mul(wz, wp);
         const float cur = lwc1(steer_y);
         swc1(steer_y, fpu_add(fpu_mul(fpu_sub(-1.0f, cur), w), cur));
-        sb(0x0014095fu, lbu(0x0014095fu) | 2u);
+        hero_view().byte_160f = hero_view().byte_160f | 2u;
     } else if (z < 260.0f) {
         float wp = fpu_div(fpu_add(lwc1(pv + 0x34), sixth_pi), sixth_pi);
         float wz = fpu_div(fpu_add(fpu_sub(250.0f, z), 10.0f), 10.0f);
@@ -187,7 +186,7 @@ void pok_313f60_l11(uint32_t m, uint32_t steer_x, uint32_t steer_y) {
         const float cur = lwc1(steer_y);
         const float w = fpu_mul(wz, wp);
         swc1(steer_y, fpu_add(fpu_mul(fpu_sub(1.0f, cur), w), cur));
-        sb(0x0014095fu, lbu(0x0014095fu) | 2u);
+        hero_view().byte_160f = hero_view().byte_160f | 2u;
     }
     ee_stack_free(0x80);
 }
@@ -244,8 +243,8 @@ void pok_312838_l11(uint32_t m, uint32_t pv) {
     }
 
     if (lw(L11_ADDR(0x00162004u)) < lh(pv + 0x68)) {
-        const float sy_raw = lwc1(0x00141074u);
-        const float sx_raw = lwc1(0x00141070u);
+        const float sy_raw = hero_view().stick_move.y;
+        const float sx_raw = hero_view().stick_move.x;
         float damp_x = lwc1(L11_ADDR(0x001620a4u));
         float damp_y = lwc1(L11_ADDR(0x001620b4u));
         swc1(sp + 0x110, sx_raw);
@@ -368,8 +367,8 @@ void pok_312838_l11(uint32_t m, uint32_t pv) {
                 swc1(pv + 0x34, new_pitch);
                 swc1(pv + 0x64, new_spd);
                 if (cool == 0) {
-                    const float hp = fpu_sub(lwc1(0x0014094cu), lwc1(L11_ADDR(0x00162050u)));
-                    swc1(0x0014094cu, hp);
+                    const float hp = fpu_sub(hero_view().ship_shield, lwc1(L11_ADDR(0x00162050u)));
+                    hero_view().ship_shield = hp;
                     if (hp < 0.0f) {
                         vec3_sub(V(sp + 0x60), coll_hit_tri(0), coll_hit_tri(1));
                         vec3_set_length(V(sp + 0x60), V(sp + 0x60), 1.0f);
@@ -440,7 +439,7 @@ uint32_t pok_31a7d8_l11(int32_t group) {
             vec3_add(V(sp + 0x10), V(sp + 0x10), V(sp));
             vec3_set_length(V(sp), V(sp + 0x30), 6.0f);
             vec3_add(V(sp + 0x10), V(sp + 0x10), V(sp));
-            lq_sq(bpv + 0xb0, kHeroPos);
+            lq_sq(bpv + 0xb0, hero_view().pos.ee_addr());
             lq_sq(b + 0x10, sp + 0x10);
             sb(b + 0xbc, 1);
             sb(b + 0x20, 5);
@@ -477,9 +476,9 @@ void pok_class1242_update_l11(uint32_t m) {
         const uint32_t hit = sub_0025a420(m, 0x30001u, 0);
         if (hit != 0 && lbu(m + 0x20) == 4) {
             const float dmg = lwc1(hit + 0x2c);
-            const float hp = lwc1(0x0014094cu);
+            const float hp = hero_view().ship_shield;
             if (dmg < hp) {
-                swc1(0x0014094cu, fpu_sub(hp, dmg));
+                hero_view().ship_shield = fpu_sub(hp, dmg);
                 if ((lwu(hit + 0x30) & 1u) != 0) {
                     const float push = fpu_mul(lwc1(hit + 0x2c), lwc1(L11_ADDR(0x00162078u)));
                     vec_from_spherical_v(V(sp + 0x20), lwc1(pv + 0x64), lwc1(pv + 0x38), -lwc1(pv + 0x34));
@@ -494,17 +493,17 @@ void pok_class1242_update_l11(uint32_t m) {
                 }
             } else {
                 vec_from_spherical_v(V(sp + 0x20), lwc1(pv + 0x64), lwc1(pv + 0x38), -lwc1(pv + 0x34));
-                sw(0x0014094cu, 0);
+                hero_view().ship_shield.set_as<uint32_t>(0);
                 sb(m + 0x20, 7);
                 sh(pv + 0x62, 0xb4);
-                const uint32_t hm = lwu(0x001413d0u);
-                swc1(0x0013f3d8u, fpu_add(lwc1(0x0013f3d8u), u2f(0x3e4ccccdu)));
+                const uint32_t hm = hero_view().moby;
+                hero_view().pos.z = fpu_add(hero_view().pos.z, u2f(0x3e4ccccdu));
                 sw(hm + 0x98, 0);
                 hero_set_state(0, 1);
-                sh(0x00140944u, 0xffffu);
+                hero_view().half_15f4 = 0xffffu;
                 sw(sp, 1);
                 sw(sp + 8, 0xffffffffu);
-                sw(0x00140940u, 0);
+                hero_view().ship_moby = 0;
                 sw(sp + 0x10, 0);
                 explosion_effect(m, sp + 0x20, 0, 0xa, 3, 0x10, -1, 1, 1, -1, 0, 0.0f, 0.0f, 4.0f, 2.0f, 9.0f, 1.0f, 15.0f);
             }
@@ -512,10 +511,10 @@ void pok_class1242_update_l11(uint32_t m) {
     }
 
     sb(m + 0xa4, 0xff);
-    if (lwu(0x00140940u) == m) {
-        const float pct = fpu_div(lwc1(0x0014094cu), lwc1(L11_ADDR(0x00162074u)));
-        sb(0x0014095fu, lbu(0x0014095fu) & 0xfdu);
-        swc1(0x00140958u, eer::cvt_w(fpu_mul(pct, 200.0f)));
+    if (hero_view().ship_moby == m) {
+        const float pct = fpu_div(hero_view().ship_shield, lwc1(L11_ADDR(0x00162074u)));
+        hero_view().byte_160f = hero_view().byte_160f & 0xfdu;
+        hero_view().float_1608 = eer::cvt_w(fpu_mul(pct, 200.0f));
     }
 
     const bool fix10 = gameplay102_on(10) || region_core_moved();
@@ -564,7 +563,7 @@ void pok_class1242_update_l11(uint32_t m) {
         break;
     }
     case 1: {  // (0x003136c4)
-        if (moby_sphere_gap(m, lwu(0x001413d0u)) < lwc1(L11_ADDR(0x00161fd0u)) && !gameplay102_talk_blocked()) {  // (1.02 Gameplay, fix 10)
+        if (moby_sphere_gap(m, hero_view().moby) < lwc1(L11_ADDR(0x00161fd0u)) && !gameplay102_talk_blocked()) {  // (1.02 Gameplay, fix 10)
             if (inventory_view().owned[0x7] != 0) {
                 hud_message_request(7, TXT(0x2b09));
             } else {
@@ -606,26 +605,26 @@ void pok_class1242_update_l11(uint32_t m) {
             sw(pv + 0x114, static_cast<uint32_t>(frame_scale_i(0x708)));
             if (lhu(0x00141c10u) == 0) sub_00203908(TXT(0x2afc), 0x55);
             sb(m + 0x20, 4);
-            sw(0x00140940u, m);
+            hero_view().ship_moby = m;
             const float hp0 = lwc1(L11_ADDR(0x00162048u));
             const uint8_t ammo0 = lbu(L11_ADDR(0x00162054u));
             const uint8_t ammo_max = lbu(L11_ADDR(0x00162058u));
             const uint16_t cls_id = lhu(m + 0xa6);
-            sb(0x00140946u, ammo0);
-            sb(0x00140948u, ammo_max);
-            sb(0x0014095eu, 1);
-            sb(0x00140947u, ammo_max);
-            swc1(0x0014094cu, hp0);
+            hero_view().ship_ammo = ammo0;
+            hero_view().byte_15f8 = ammo_max;
+            hero_view().byte_160e = 1;
+            hero_view().ship_ammo_max = ammo_max;
+            hero_view().ship_shield = hp0;
             const float hp_max = lwc1(L11_ADDR(0x00162074u));
-            sh(0x00140944u, cls_id);
+            hero_view().half_15f4 = cls_id;
             sw(pv + 0xf0, 0);
             sw(pv + 0xf4, 0xff);
-            swc1(0x00140950u, hp_max);
-            swc1(0x00140954u, 100.0f);
-            sb(0x0014094bu, 3);
-            sb(0x00140949u, 3);
-            sb(0x0014094au, 3);
-            sb(0x0014095fu, 0);
+            hero_view().ship_shield_max = hp_max;
+            hero_view().float_1604 = 100.0f;
+            hero_view().byte_15fb = 3;
+            hero_view().byte_15f9 = 3;
+            hero_view().byte_15fa = 3;
+            hero_view().byte_160f = 0;
             camera_scripted_set(L11_ADDR(0x001677c0u), L11_ADDR(0x001677d0u), 1, 0, 0);
             const float spd0 = lwc1(L11_ADDR(0x00161fd4u));
             sh(pv + 0x68, 0);
@@ -644,9 +643,9 @@ void pok_class1242_update_l11(uint32_t m) {
             const float cz = fpu_mul(lwc1(L11_ADDR(0x00162028u)), scale);
             swc1(pv + 0xb4, cx);
             swc1(pv + 0xbc, cz);
-            sw(lwu(0x001413d0u) + 0x98, 0xffffffffu);
+            sw(hero_view().moby + 0x98, 0xffffffffu);
             swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), scale));
-            sb(0x001413f5u, 1);
+            hero_view().byte_20a5 = 1;
         }
         break;
     }
@@ -663,16 +662,16 @@ void pok_class1242_update_l11(uint32_t m) {
             sw(pv + 0xf8, lwu(L11_ADDR(0x00162168u)));
             sb(m + 0x20, 8);
         }
-        if ((lbu(0x0014095fu) & 1u) != 0) sb(m + 0x20, 5);
+        if ((hero_view().byte_160f & 1u) != 0) sb(m + 0x20, 5);
         break;
     }
     case 5: {  // (0x00313ab0)
-        const uint32_t hm = lwu(0x001413d0u);
-        sb(0x001413f5u, 0);
+        const uint32_t hm = hero_view().moby;
+        hero_view().byte_20a5 = 0;
         sw(hm + 0x98, 0);
         hero_set_state(0, 1);
         hydro_2eac18(0);
-        sub_002359f8(lh(0x0014095cu), 0);
+        sub_002359f8(hero_view().half_160c, 0);
         music_track_request(0, 8);
         lq_sq(m + 0x10, pv + 0x40);
         lq_sq(m + 0x40, pv + 0x50);
@@ -700,8 +699,8 @@ void pok_class1242_update_l11(uint32_t m) {
             const float f = lwc1(pv + 0x130);
             swc1(L11_ADDR(0x0015f3fcu), f);
             if (1.0f <= f) {
-                const uint32_t hm = lwu(0x001413d0u);
-                sb(0x001413f5u, 0);
+                const uint32_t hm = hero_view().moby;
+                hero_view().byte_20a5 = 0;
                 sw(hm + 0x98, 0);
                 hero_set_state(0, 1);
                 hydro_2eac18(0);
@@ -748,8 +747,8 @@ void pok_class1242_update_l11(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     if (st == 4) {
-        lq_sq(kHeroPos, m + 0x10);
-        lq_sq(kHeroPos + 0x10, pv + 0x30);
+        lq_sq(hero_view().pos.ee_addr(), m + 0x10);
+        lq_sq(hero_view().rot.ee_addr(), pv + 0x30);
     }
     if (st - 3u < 2u) {
         ship_exhaust_spawn(m, pv);

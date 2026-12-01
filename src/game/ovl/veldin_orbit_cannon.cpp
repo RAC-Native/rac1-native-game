@@ -6,6 +6,7 @@
 // homes on the hero's place a little, glows (particle 0x50, L17:0x26fdd0), hurts what it meets and bursts. The
 // original's order of calls and float operations kept. Level 17 only: `orig: L17:`, level data through lvd::* and the
 // collision facade, the level's own data L17_ADDR, base ELF bare. Registered in veldin_orbit_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
 #include <game/collision/collision.h>
@@ -34,8 +35,6 @@ struct Frame {
 float dt() { return lwc1(0x0015ed6cu); }
 float dt2() { return lwc1(0x0015ed70u); }
 
-constexpr uint32_t PLAYER = 0x0013f350u;
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 constexpr int16_t FIGHTER = 0x733;  // class 1843
 constexpr int16_t HERO_SHIP = 0x563;  // class 1379
 
@@ -45,8 +44,8 @@ bool group_last(uint32_t e) { return lh(e) < 0; }
 
 // the hero flies his ship: state 0x32 with a class-1379 moby as the vehicle
 bool hero_in_ship() {
-    if (lw(PLAYER + 0x2084) != 0x32) return false;
-    const uint32_t ship = lwu(PLAYER + 0x15f0);
+    if (hero_view().state != 0x32) return false;
+    const uint32_t ship = hero_view().ship_moby;
     return ship != 0 && lh(ship + 0xa6) == HERO_SHIP;
 }
 
@@ -217,7 +216,7 @@ uint32_t vo_2f4fb8_l17(int32_t group) {
             vec3_add(V(place), V(place), V(sp));
             vec3_set_length(V(sp), V(mat), 6.0f);
             vec3_add(V(place), V(place), V(sp));
-            lq_sq(fpv + 0xb0, HERO_POS);
+            lq_sq(fpv + 0xb0, hero_view().pos.ee_addr());
             lq_sq(fm + 0x10, place);
             sb(fm + 0xbc, 1);
             sb(fm + 0x20, 5);
@@ -256,7 +255,7 @@ void vo_class347_update_l17(uint32_t m) {
         return;
     }
     case 1: {  // (0x002cb3d8)
-        if (lh(PLAYER + 0x308) != 0) {
+        if (hero_view().half_308 != 0) {
             const uint32_t from = sp + 0x10, to = sp + 0x20;
             lq_sq(from, m + 0x10);
             swc1(from + 0x8, fpu_add(lwc1(from + 0x8), 10.0f));
@@ -268,12 +267,12 @@ void vo_class347_update_l17(uint32_t m) {
             return;
         }
         if (!hero_in_ship()) return;
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 254.0f) sb(m + 0x20, 3);
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 254.0f) sb(m + 0x20, 3);
         return;
     }
     case 2: {  // (0x002cb4f8): into the box
         const uint32_t joints = sp + 0x30, muzzle = sp + 0x40, aim = sp + 0x10, mark = sp + 0x50, tmp = sp + 0x60;
-        if (lh(PLAYER + 0x308) == 0) sb(m + 0x20, 1);
+        if (hero_view().half_308 == 0) sb(m + 0x20, 1);
         moby_joint_positions(m, 2, L17_ADDR(0x00161980), joints);
         // a random point of the box: its centre plus each of its three axes scaled by 0 .. 1
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x70));
@@ -316,7 +315,7 @@ void vo_class347_update_l17(uint32_t m) {
             const float limit = u2f(0x3d0efa35u);
             if (off < limit) {
                 const float yaw = atan2_f(fpu_sub(lwc1(target + 0x0), lwc1(m + 0x10)), fpu_sub(lwc1(target + 0x4), lwc1(m + 0x14)));
-                if (angle_dist(lwc1(m + 0x48), yaw) < limit && segment_collide(from, target, 2, lwu(PLAYER + 0x15f0), 0) == 0) {
+                if (angle_dist(lwc1(m + 0x48), yaw) < limit && segment_collide(from, target, 2, hero_view().ship_moby, 0) == 0) {
                     const uint32_t far = sp + 0xb0;
                     eer::sq(sp + 0xa0, eer::Q128{});
                     vec3_sub(V(far), V(muzzle), V(joints));
@@ -395,7 +394,7 @@ void vo_class1368_update_l17(uint32_t m) {
         sh(m + 0x32, 0);
         sb(m + 0x31, 0);
         const uint32_t hero = sp + 0x30;
-        lq_sq(hero, 0x0013f420u);
+        lq_sq(hero, hero_view().centre.ee_addr());
         swc1(hero + 0x8, fpu_sub(lwc1(hero + 0x8), 0.5f));
         if (vec2_distance(V(hero), V(pv + 0x10)) < 8.0f) vec3_lerp(V(pv + 0x10), V(hero), V(pv + 0x10), u2f(0x3f7d70a4u));
         if (4.0f < vec2_distance(V(pos), V(pv + 0x10))) {
@@ -432,10 +431,10 @@ void vo_class1368_update_l17(uint32_t m) {
                     return;
                 }
             } else if (what != lwu(pv + 0x3c)) {
-                if (lh(PLAYER + 0x308) != 0 && what == lwu(0x001413d0u) && lhu(0x00141dc0u) == 0) hit_note();
+                if (hero_view().half_308 != 0 && what == hero_view().moby && lhu(0x00141dc0u) == 0) hit_note();
                 V(pos) = coll_hit_point();
                 moby_sphere_contact(m, pos, 1, 0, 1, 0, 0.75f, 6.0f, 0.0f);
-                if (lh(PLAYER + 0x308) != 0 && coll_hit_moby() == lwu(PLAYER + 0x2080) && lhu(0x00141dc0u) == 0) hit_note();
+                if (hero_view().half_308 != 0 && coll_hit_moby() == hero_view().moby && lhu(0x00141dc0u) == 0) hit_note();
                 burst();
                 return;
             }

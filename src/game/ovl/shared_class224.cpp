@@ -7,6 +7,7 @@
 // frames before it shows (-1: at once) and +0x10 their timer, +0xc shown from the start, +0xd back after it is taken (else
 // gone), +0x14 / +0x18 its bob's offset and angle. States: 0 start, 1 / 2 wait for the moby, 3 wait the frames, 4 shown, 5
 // taken (it shrinks), 6 gone or back to 1.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class224.h>
 
 #include <game/collision/collision.h>
@@ -19,7 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = g::PLAYER;
 constexpr int32_t AMMO_CLASS = 0xe0;    // (224)
 constexpr int32_t SHIELD_CLASS = 0xe4;  // (228)
 
@@ -70,7 +70,7 @@ void shown(uint32_t m, uint32_t ship, uint32_t at, uint32_t pull) {
         if (met != 0 && ship_class(lh(met + 0xa6))) hit = true;
     }
     float dist = 100000.0f;
-    if (lw(P + 0x2084) == 0x32 && ship != 0) {
+    if (hero_view().state == 0x32 && ship != 0) {
         const uint32_t st = lbu(ship + 0x20);
         if (st != 0xfe && st != 0xfd && ship_class(lh(ship + 0xa6))) dist = vec3_distance(V(ship + 0x10), V(m + 0x10));
     }
@@ -78,13 +78,13 @@ void shown(uint32_t m, uint32_t ship, uint32_t at, uint32_t pull) {
         const int32_t cls = lh(m + 0xa6);
         sw(m + 0x94, 0);
         if (cls == AMMO_CLASS) {
-            sb(P + 0x15f6, lbu(P + 0x15f6) + 5);
-            ship_sound(4, lwu(P + 0x15f0));
-            if (lbu(P + 0x15f7) < lbu(P + 0x15f6)) sb(P + 0x15f6, lbu(P + 0x15f7));
+            hero_view().ship_ammo = hero_view().ship_ammo + 5;
+            ship_sound(4, hero_view().ship_moby);
+            if (hero_view().ship_ammo_max < hero_view().ship_ammo) hero_view().ship_ammo = hero_view().ship_ammo_max;
         } else if (cls == SHIELD_CLASS) {
-            swc1(P + 0x15fc, fpu_add(lwc1(P + 0x15fc), 10.0f));
-            ship_sound(5, lwu(P + 0x15f0));
-            if (lwc1(P + 0x1600) < lwc1(P + 0x15fc)) swc1(P + 0x15fc, lwc1(P + 0x1600));
+            hero_view().ship_shield = fpu_add(hero_view().ship_shield, 10.0f);
+            ship_sound(5, hero_view().ship_moby);
+            if (hero_view().ship_shield_max < hero_view().ship_shield) hero_view().ship_shield = hero_view().ship_shield_max;
         }
         sb(m + 0x20, 5);
         return;
@@ -100,7 +100,7 @@ void shown(uint32_t m, uint32_t ship, uint32_t at, uint32_t pull) {
 // orig: L13:0x002e1cc8 L17:0x002c53d8
 void class224_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t ship = lwu(P + 0x15f0);
+    const uint32_t ship = hero_view().ship_moby;
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t at = sp, pull = sp + 0x10;
     switch (lbu(m + 0x20)) {  // (the level's state table: L13 0x1f4cc0, each state its own case)

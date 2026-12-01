@@ -4,6 +4,7 @@
 // blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the scene's
 // camera angles 0x162198 .. 0x1621b0, the bursts' tuning 0x1621b4 / 0x1621b8 and colour tables 0x2019a0 / 0x2019b8), the
 // base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -22,8 +23,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position, +0x98 his yaw)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 const float kQuarterPi = u2f(0x3f490fdbu);
 const float kDegree = u2f(0x3c8efa35u);  // pi / 180
 
@@ -48,7 +47,7 @@ void camera_behind(int32_t box, uint32_t at, uint32_t rot) {
     swc1(at + 4, y);
     vec_clear(V(rot));
     swc1(rot + 4, u2f(0xbe860a92u));  // -15 degrees
-    swc1(rot + 8, lwc1(PLAYER + 0x98));
+    swc1(rot + 8, hero_view().rot.z);
 }
 }  // namespace
 
@@ -117,7 +116,7 @@ void blg_class1118_update_l6(uint32_t m) {
         break;
     }
     case 3: {
-        if (!(vec2_distance(V(HERO_POS), V(m + 0x10)) < 3.7f)) break;
+        if (!(vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 3.7f)) break;
         const bool shown = hud_message_request(4, TXT(0x1783)) != 0;
         if ((lwu(0x0013cae4) & 0x10u) == 0 || !shown) break;
         moby_sound_start(2, 0, m);

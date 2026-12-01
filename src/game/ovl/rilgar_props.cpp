@@ -4,6 +4,7 @@
 // the bobbing floats (984), the props hidden in the scenes (1099) and the scenes' smoke (1550). Ported by hand from
 // Rilgar's own code (L5:0x30bdd8, 0x30bf98, 0x30dc68, 0x30e1f8, 0x30e508, 0x30f5c8, 0x314eb0, 0x3156d0 with 0x315ee0 and
 // 0x315f70, 0x316258, 0x3166a0, 0x318b98, 0x319c28, 0x31d5c8), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;  // the hero's block (+0x80 his position, +0x2f0 the height of the water he is in)
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
 float deg() { return u2f(0x3c8efa35u); }  // (one degree in radians)
@@ -159,8 +159,7 @@ void ril_class838_update_l5(uint32_t m) {
 // orig: L5:0x0030e1f8
 void ril_class841_update_l5(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t hero = kHero + 0x80;
-    if (point_in_box(hero, lw(pv + 0x28)) != 0) swc1(kHero + 0x2f0, 500.0f);
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x28)) != 0) hero_view().water_z = 500.0f;
     // the level's fog from the colour bytes at `c` and the floats at `f` (near / far / two more, as the zone keeps them)
     auto set_fog = [](uint32_t c, uint32_t f0, uint32_t f1, uint32_t f2, uint32_t f3) {
         sb(L5_ADDR(0x0015f444u), lbu(c));
@@ -196,22 +195,22 @@ void ril_class841_update_l5(uint32_t m) {
         break;
     }
     case 1:  // (0x0030e35c) outside: the zone's fog on entering its box
-        if (point_in_box(hero, lw(pv + 0x2c)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x2c)) == 0) break;
         set_fog(pv + 0x23, pv + 0x10, pv + 0x18, pv + 0x14, pv + 0x1c);
         sb(m + 0x20, 2);
         break;
     case 2:  // (0x0030e3cc) inside: the level's fog back on leaving through its box
-        if (point_in_box(hero, lw(pv + 0x28)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x28)) == 0) break;
         set_fog(pv + 0x20, pv, pv + 8, pv + 4, pv + 0xc);
         sb(m + 0x20, 1);
         break;
     default:
         break;
     }
-    if (point_in_box(hero, lw(pv + 0x38)) != 0) {  // the light's blend along the box
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x38)) != 0) {  // the light's blend along the box
         const uint32_t sp = ee_stack_alloc(0x80);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x38));
-        vec3_sub(V(sp), V(hero), lvd::shape_row(box + 0x30));
+        vec3_sub(V(sp), hero_view().pos.ref(), lvd::shape_row(box + 0x30));
         sw(sp + 0xc, 0);
         mat3_transform(V(sp + 0x10), V(sp), lvd::shape_mat(lvd::box(lvd::BOXES, lw(pv + 0x38)) + 0x40));
         const uint32_t c = rgba_lerp(lwu(pv + 0x30), lwu(pv + 0x34), fpu_mul(fpu_add(lwc1(sp + 0x10), 1.0f), 0.5f));
@@ -551,7 +550,7 @@ void ril_class893_update_l5(uint32_t m) {
             swc1(pv + 0x60, open);
             hatch_at(pv, open);
         }
-        sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));
+        sd(m + 0x38, ld(hero_view().moby + 0x38));
         break;
     }
     case 1:
@@ -666,7 +665,7 @@ void lift_lamp(uint32_t m, uint32_t pv) {
 }
 // the hero standing on moby `m` (0x13f64c) on his feet (0x13f65e 0) within 0.5 of its middle
 bool hero_on_middle(uint32_t m) {
-    return lwu(0x0013f64c) == m && lh(0x0013f65e) == 0 && vec2_distance(V(0x0013f3d0), V(m + 0x10)) < 0.5f;
+    return hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0 && vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 0.5f;
 }
 }  // namespace
 
@@ -700,7 +699,7 @@ void ril_class877_update_l5(uint32_t m) {
         sb(m + 0x20, 3);
         break;
     case 1: {  // (0x00315770) its camera eased in, then off
-        sh(0x0014162a, lhu(pv + 0x68));
+        hero_view().half_22da = lhu(pv + 0x68);
         approach_f(pv + 0x78, 1.0f, u2f(0x3e083127u));
         const float k = lwc1(pv + 0x78);
         swc1(L5_ADDR(0x0015f3fcu), k);
@@ -717,7 +716,7 @@ void ril_class877_update_l5(uint32_t m) {
         if (sub_0028d8c0(m, lw(pv + 0x74)) == 0) sw(pv + 0x74, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         float a, v;
         if (lbu(m + 0xbc) != 0) {
-            sh(0x0014162a, lhu(pv + 0x68));
+            hero_view().half_22da = lhu(pv + 0x68);
             approach_f(pv + 0x78, 0.0f, u2f(0x3e083127u));
             swc1(L5_ADDR(0x0015f3fcu), lwc1(pv + 0x78));
             lift_camera(m, sp + 0x20, sp + 0x30);
@@ -762,9 +761,9 @@ void ril_class877_update_l5(uint32_t m) {
             sw(pv + 0x78, 0);
         } else {
             // the hero at the other end's height, 5 to 32 away: it goes for him
-            const float d = vec2_distance(V(m + 0x10), V(0x0013f3d0));
+            const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
             const float h = lwc1(state == 4 ? pv + 0x64 : pv + 0x60);
-            if (abs_f(fpu_sub(lwc1(0x0013f628), h)) < 2.0f && d < 32.0f && 5.0f < d) {
+            if (abs_f(fpu_sub(hero_view().ground_z, h)) < 2.0f && d < 32.0f && 5.0f < d) {
                 sb(m + 0xbc, 0);
                 sb(m + 0x20, state == 4 ? 3 : 2);
             }
@@ -776,9 +775,9 @@ void ril_class877_update_l5(uint32_t m) {
             sub_0028d918(lw(pv + 0x74));
             sw(pv + 0x74, 0xffffffffu);
         }
-        if (frame_scale_i(0x1e) < lw(pv + 0x7c) || 0.5f < vec2_distance(V(0x0013f3d0), V(m + 0x10)))
+        if (frame_scale_i(0x1e) < lw(pv + 0x7c) || 0.5f < vec2_distance(hero_view().pos.ref(), V(m + 0x10)))
             timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x7c)));
-        if (lwu(0x0013f64c) != m) {
+        if (hero_view().word_2fc.as<uint32_t>() != m) {
             hydro_2eac18(1);
             sb(m + 0x20, state == 7 ? 5 : 4);
             break;

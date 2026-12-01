@@ -8,6 +8,7 @@
 //
 // The pvars: +0 a record to mark, +8 the spin per frame, +0xc a second spin (set, never used), +0x10 the flight's
 // velocity, +0x1c the height it started from.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/ovl.h>
@@ -23,7 +24,6 @@ namespace rac1 {
 namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-constexpr uint32_t HERO_POS = 0x0013f3d0;   // the hero's position (0x13f350 + 0x80)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
 struct Frame {
@@ -87,7 +87,7 @@ void launch(uint32_t m, uint32_t pv, uint32_t push) {
     sb(m + 0x20, 3);
     swc1(pv + 0x8, fpu_mul(fpu_mul(rand_range_signed_f(0.0f, 90.0f), u2f(0x3c8efa35u)), dt()));  // (degrees to radians)
     swc1(pv + 0xc, fpu_mul(fpu_mul(rand_range_signed_f(0.0f, 90.0f), u2f(0x3c8efa35u)), dt()));
-    vec3_sub(V(pv + 0x10), V(m + 0x10), V(HERO_POS));
+    vec3_sub(V(pv + 0x10), V(m + 0x10), hero_view().pos.ref());
     swc1(pv + 0x18, 0.0f);
     vec3_set_length(V(pv + 0x10), V(pv + 0x10), speed);
     rand_sphere_point(push, speed, speed);

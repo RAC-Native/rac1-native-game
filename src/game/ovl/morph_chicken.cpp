@@ -6,6 +6,7 @@
 // cluck timer, +0x66 the state timer, +0x68 the turn rate, +0x6c the fall speed, +0x70 the countdown to its end under load
 // (-1: none), +0x74 the puffs (an explosion when it bursts), +0x78 its health (it bursts below 1), +0x7c the hit timer.
 // Its states: 1 idle (pecking), 2 turning away from the hero, 3 running away, 4 fleeing, 5 carried, 6 gone (not drawn).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -22,7 +23,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 constexpr uint32_t MORPH_ITEM = 0x15;  // the item id (its gold version: inventory_view().gold)
 constexpr uint32_t FRAME_DT = 0x0015ed60u;
 constexpr uint32_t FRAME_SCALE = 0x0015ed6cu;
@@ -199,7 +199,7 @@ void chicken_hook_c(uint32_t m) { (void)enemy10e_hookc(m, 0, 0, 0.0f); }
 // orig: 0x002c97e0
 void chicken_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const float away = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO_POS + 0)), fpu_sub(lwc1(m + 0x14), lwc1(HERO_POS + 4)));
+    const float away = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
     const float saved_58 = lwc1(m + 0x58);
     if (lbu(m + 0x20) == 0) {
         sb(m + 0x20, 1);
@@ -329,7 +329,7 @@ void chicken_update(uint32_t m) {
     case 1: {  // (0x002c9fa4) idle: pecking, now and then a step
         if ((lbu(m + 0x70) & 2) != 0) moby_anim_set(m, rand_mod(2) == 0 ? 1u : 0u, 0, frame_scale_i(5));
         const bool ticked = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x66))) != 0;
-        if (ticked && vec2_distance(V(m + 0x10), V(HERO_POS)) < near) {
+        if (ticked && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < near) {
             heading_step(m, step, V(home), lwc1(FRAME_SCALE), size);
             blocked = chicken_step(m, home, step, size, fall);
             if (blocked != 0 || step_kept(m, home, size)) {  // off it runs
@@ -337,7 +337,7 @@ void chicken_update(uint32_t m) {
             } else {
                 sh(pv + 0x66, static_cast<uint32_t>(rand_range(frame_scale_i(0x3c), frame_scale_i(0xb4))));
             }
-        } else if (vec2_distance(V(m + 0x10), V(HERO_POS)) < near && u2f(0x3f060a92u) < angle_dist(away, lwc1(m + 0x48))) {
+        } else if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < near && u2f(0x3f060a92u) < angle_dist(away, lwc1(m + 0x48))) {
             chicken_step(m, home, home, size, fall);
             set_state_anim(m, 2, 3);
         } else {
@@ -349,25 +349,25 @@ void chicken_update(uint32_t m) {
         turn_away(m, pv, away);
         chicken_step(m, home, home, size, fall);
         if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x66))) != 0 &&
-            vec2_distance(V(m + 0x10), V(HERO_POS)) < near) {
+            vec2_distance(V(m + 0x10), hero_view().pos.ref()) < near) {
             heading_step(m, step, V(home), lwc1(FRAME_SCALE), size);
             const float floor = floor_probe_v(0.5f, V(step), 0);
             if (abs_f(fpu_sub(floor, lwc1(step + 8))) <= fpu_mul(fpu_add(lwc1(FRAME_SCALE), lwc1(FRAME_SCALE)), size))
                 set_state_anim(m, 3, 3);
         } else if (angle_dist(away, lwc1(m + 0x48)) < u2f(0x3db2b8c2u) ||
-                   fpu_mul(size, 6.0f) < vec2_distance(V(m + 0x10), V(HERO_POS))) {
+                   fpu_mul(size, 6.0f) < vec2_distance(V(m + 0x10), hero_view().pos.ref())) {
             settle(m, pv, 1);
         }
         break;
     }
     case 3: {  // (0x002ca3dc) running away
-        const float dist = vec2_distance(V(m + 0x10), V(HERO_POS));
+        const float dist = vec2_distance(V(m + 0x10), hero_view().pos.ref());
         if (fpu_mul(size, 6.0f) < dist) {  // far enough: idle
             settle(m, pv, 1);
             chicken_step(m, home, home, size, fall);
             break;
         }
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < fpu_mul(size, 3.0f)) {  // close: a big step, then flee
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < fpu_mul(size, 3.0f)) {  // close: a big step, then flee
             turn_away(m, pv, away);
             const float two = fpu_add(lwc1(FRAME_SCALE), lwc1(FRAME_SCALE));
             swc1(step + 0, fpu_mul(cos_vu(lwc1(m + 0x48)), two));
@@ -387,7 +387,7 @@ void chicken_update(uint32_t m) {
     }
     case 4: {  // (0x002ca6c0) fleeing
         const bool ticked = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x66))) != 0;
-        if (ticked && fpu_mul(size, 4.0f) < vec2_distance(V(m + 0x10), V(HERO_POS))) {  // far: back to running
+        if (ticked && fpu_mul(size, 4.0f) < vec2_distance(V(m + 0x10), hero_view().pos.ref())) {  // far: back to running
             turn_away(m, pv, away);
             heading_step(m, step, V(home), lwc1(FRAME_SCALE), size);
             blocked = chicken_step(m, home, step, size, fall);

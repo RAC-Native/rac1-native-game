@@ -2,6 +2,7 @@
 // - class 148 (L15:0x002a7880): destructible pillar / tower (shatters into rocks, cap piece if class 0x94, and dust)
 // - class 154 (L15:0x002aa280): destructible wall / barrier oriented along moby yaw
 // The original's order of calls and float operations is preserved.
+#include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/collision/collision.h>
@@ -41,7 +42,7 @@ bool persistent_bit_set(uint32_t m) {
 // Destructible pillar / tower (class 148).
 // orig: L15:0x002a7880
 void qua_class148_update_l15(uint32_t m) {
-    if (lbu(0x001413f4u) != 2 && lbu(m + 0x20) == 1) return;
+    if (hero_view().form != 2 && lbu(m + 0x20) == 1) return;
 
     const uint32_t hit = find_giant_hit(m);
     sb(m + 0xa4, 0xff);
@@ -155,7 +156,7 @@ void qua_class148_update_l15(uint32_t m) {
 // Destructible wall / barrier (class 154).
 // orig: L15:0x002aa280
 void qua_class154_update_l15(uint32_t m) {
-    if (lbu(0x001413f4u) != 2 && lbu(m + 0x20) == 1) return;
+    if (hero_view().form != 2 && lbu(m + 0x20) == 1) return;
 
     const uint32_t hit = find_giant_hit(m);
     sb(m + 0xa4, 0xff);

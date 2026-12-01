@@ -1,4 +1,5 @@
 // Class 1290 (Pilot's Helmet item pickup, 0x002e03a0) and its sparkle helpers.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/helmet_tr.h>
 
@@ -102,13 +103,13 @@ void helmet_update_tr(uint32_t m) {
 
     case 1: {
         helmet_spawn_fx(m);
-        if (!(vec2_distance(V(m + 0x10), V(0x0013f3d0u)) < 3.0f)) {
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f)) {
             return;
         }
-        if (!(abs_f(fpu_sub(lwc1(m + 0x18), lwc1(0x0013f3d8u))) < 2.0f)) {
+        if (!(abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 2.0f)) {
             return;
         }
-        if (lw(0x001415f8u) == 0) {
+        if (hero_view().health == 0) {
             return;
         }
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
@@ -160,7 +161,7 @@ void helmet_update_tr(uint32_t m) {
         if (self_uid != 0xffu) {
             checkpoint_mark_collected(self_uid);
         }
-        sw(0x00141410u, 7u);
+        hero_view().slot_requests[2] = 7u;
         sb(m + 0x20, 3u);
         break;
     }

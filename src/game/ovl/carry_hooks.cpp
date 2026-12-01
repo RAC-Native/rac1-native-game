@@ -1,6 +1,7 @@
 // Ported overlay code: the class hooks of the carried / sucked mobys: the default class's four hooks
 // (0x2db848..0x2db860), the generic carry bodies 0x2db8f8 (+0), 0x2dbb20 (+4), 0x2dbc30 (+8), 0x2dbe20 (+0xc),
 // class 749's hooks (0x2d56e0..0x2d57d0), and class 0x10e's hooks (0x2cadc0..0x2caf40).
+#include <game/hero/hero.h>
 #include <game/ovl/carry_hooks.h>
 
 #include <game/math/vecmath.h>
@@ -124,7 +125,7 @@ int32_t carry_hook4(uint32_t m, uint32_t pa1, uint32_t /*pa2*/, float /*pf12*/) 
     suck_2d9fd0(lwu(r + 0x60), m, OV(0x00161b20u));
     moby_update_transform_kept(m);
 
-    const uint32_t snd_moby = lwu(0x001403e0u);
+    const uint32_t snd_moby = hero_view().slots[0].moby;
     if (snd_moby != 0 && lh(snd_moby + 0xa6) == 0x351) {
         moby_sound_start(5, 0, snd_moby);
     }
@@ -184,7 +185,7 @@ int32_t carry_hook8(uint32_t m, uint32_t pa1, uint32_t pa2, float pf12) {
         swc1(r + 0x48, fpu_add(z, pf12));
     }
 
-    if (vec2_distance(V(m + 0x10), V(0x0013f3d0u)) < 1.0f) {
+    if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.0f) {
         vec3_add(V(m + 0x10), V(m + 0x10), V(r + 0x10));
     }
 
@@ -211,11 +212,10 @@ int32_t carry_hookc(uint32_t m, uint32_t /*pa1*/, uint32_t /*pa2*/, float /*pf12
     case 3: {  // (0x002dbe90)
         const int32_t slot = lh(r + 0x6a);
         if (slot != -1) {
-            constexpr uint32_t P = 0x0013f350u;
-            sw(P + 0x2050u + (static_cast<uint32_t>(slot) << 2), 0);
-            const int32_t cnt = lw(P + 0x207cu);
+            hero_view().suck_slots[static_cast<uint32_t>(slot)] = 0;
+            const int32_t cnt = hero_view().word_207c.as<int32_t>();
             if (cnt > 0) {
-                sw(P + 0x207cu, static_cast<uint32_t>(cnt - 1));
+                hero_view().word_207c = static_cast<uint32_t>(cnt - 1);
             }
         }
         [[fallthrough]];

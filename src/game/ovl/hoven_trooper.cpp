@@ -2,6 +2,7 @@
 // `pv + 0x254`, boundary path `pv + 0x26c`, and its 9 helpers 0x27b8e0 / 0x2e7290 / 0x2e86d0 / 0x2e81e0 / 0x2e8608 /
 // 0x2e8720 / 0x2e87b0 / 0x271dd8 / 0x2e8808). Level 12 only: `orig: L12:`, level data through lvd::* and collision list
 // through coll_hit_list_at, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -86,12 +87,12 @@ void trooper_hits(uint32_t m) {
                 const float back2 = angle_add(lwc1(m + 0x48), u2f(0x40490fdbu));
                 swc1(sp + 0x4, sin_vu(back2));
                 sw(sp + 0x8, 0);
-                sub_00259bc8(m, lwu(0x001413d0), 0x00010000u, m + 0x10, sp, 1.0f);
+                sub_00259bc8(m, hero_view().moby, 0x00010000u, m + 0x10, sp, 1.0f);
             }
         }
     }
     const int32_t kill_box = lw(pv + 0x290);
-    if (kill_box != -1 && point_in_box(0x0013f3d0, kill_box) != 0) {
+    if (kill_box != -1 && point_in_box(hero_view().pos.ee_addr(), kill_box) != 0) {
         trooper_retire(m);
         return;
     }
@@ -276,8 +277,8 @@ void hov_class294_update_l12(uint32_t m) {
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         if (lwu(pv + 0x248) != 0) sh(lwu(pv + 0x248) + 0x34, lhu(lwu(pv + 0x248) + 0x34) & 0xffbeu);
     }
-    if (lbu(pv + 0x269) != 0 && lw(0x001413d4) == 0 && lw(0x001413e0) == 0x67 &&
-        vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 30.0f) {
+    if (lbu(pv + 0x269) != 0 && hero_view().state == 0 && hero_view().prev_state == 0x67 &&
+        vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 30.0f) {
         trooper_retire(m);
         return;
     }
@@ -300,8 +301,8 @@ void hov_class294_update_l12(uint32_t m) {
     target_select_any(m, sp, lwc1(pv + 0x230));
     uint32_t target_m = lwu(sp + 0x40);
     if (target_m == 0) {
-        target_m = lwu(0x001413d0);
-        lq_sq(sp + 0x20, 0x0013f420);
+        target_m = hero_view().moby;
+        lq_sq(sp + 0x20, hero_view().centre.ee_addr());
     }
 
     switch (lbu(m + 0x20)) {  // jump table L12:0x0020c4d0 (10 entries)
@@ -375,7 +376,7 @@ void hov_class294_update_l12(uint32_t m) {
         break;
     }
     case 2: {  // (0x002e7680)
-        if (64.0f < vec3_distance(V(m + 0x10), V(0x0013f3d0))) return;
+        if (64.0f < vec3_distance(V(m + 0x10), hero_view().pos.ref())) return;
         if (lbu(m + 0x53) != 0 && lbu(m + 0x52) == lbu(m + 0x53)) {
             moby_anim_set_flags(m, 0, 0, frame_scale_i(8), 5);
         }
@@ -419,7 +420,7 @@ void hov_class294_update_l12(uint32_t m) {
                     if (moby_in_range_class_500(hit_m) != 0) {
                         const uint32_t hm2 = coll_hit_list_at(i);
                         if (abs_f(fpu_sub(lwc1(m + 0x18), lwc1(hm2 + 0x18))) < u2f(0x3f333333u)) {
-                            sub_00259bc8(coll_hit_list_at(i), lwu(0x001413d0), 0x00010000u, m + 0x10, sp + 0x60, 1.0f);
+                            sub_00259bc8(coll_hit_list_at(i), hero_view().moby, 0x00010000u, m + 0x10, sp + 0x60, 1.0f);
                         }
                     }
                 }

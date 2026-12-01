@@ -6,6 +6,7 @@
 // The pvars: +0 the moby that fired it (its class chooses the sounds), +4 the fuse, +8 the speed along the path, +0xc the
 // path's index, +0x10 / +0x14 the place on the path, +0x18 / +0x1c the last step in the plane (the smoke's drift), +0x20 ..
 // +0x28 the spin, +0x30 the velocity in free flight.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class403.h>
 
 #include <game/math/vecmath.h>
@@ -30,7 +31,7 @@ void blow_up(uint32_t m, int32_t sound, uint32_t vel, uint32_t pos) {
     const uint32_t pv = lwu(m + 0x78);
     moby_sound_play(sound, 0, m, static_cast<uint32_t>(lh(lwu(pv) + 0xa6)));
     explosion_effect(m, vel, pos, 5, 2, 4, -1, 0, 3, -1, 0, 0.0f, 0.0f, 1.0f, 0.5f, 9.0f, 1.0f, 15.0f);
-    sphere_collide(m + 0x10, 1.0f, 0, lwu(0x001413d0));
+    sphere_collide(m + 0x10, 1.0f, 0, hero_view().moby);
     moby_retire(m);
 }
 

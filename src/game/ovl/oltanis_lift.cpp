@@ -4,6 +4,7 @@
 // sub-state 2 glides along the path (the place +0xa4 from 0 to 1, +0xb0 seconds a trip), pauses while the hero stands
 // under it, and carries what stands on it (attach_frame_set). Until the hero has entered its activation box (+0xc0;
 // remembered in the level's save bits by the moby's uid) it stays at its end.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t kHeroPos = 0x0013f3d0u;
 
 void stop_platform_sound(uint32_t m, uint32_t pv) {
     const int32_t ch = lw(pv + 0xc4);
@@ -62,14 +62,14 @@ void olt_class903_update_l14(uint32_t m) {
 
     const int32_t hide_box = lw(pv + 0xcc);
     if (hide_box != -1) {
-        if (point_in_box(kHeroPos, hide_box) == 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), hide_box) == 0) {
             sb(m + 0x30, 0xff);
             sh(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34) | 0x41u));
             sw(m + 0x94, 0);
             return;
         }
         const int32_t hide_box2 = lw(pv + 0xcc);
-        if (hide_box2 != -1 && point_in_box(kHeroPos, hide_box2) != 0) {
+        if (hide_box2 != -1 && point_in_box(hero_view().pos.ee_addr(), hide_box2) != 0) {
             sh(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34) & 0xffbeu));
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             sw(pv + 0xcc, static_cast<uint32_t>(-1));
@@ -80,7 +80,7 @@ void olt_class903_update_l14(uint32_t m) {
     if (act_box == -1) {
         activated = true;
     } else {
-        bool triggered = (point_in_box(kHeroPos, act_box) != 0);
+        bool triggered = (point_in_box(hero_view().pos.ee_addr(), act_box) != 0);
         if (!triggered) {
             const int16_t uid = lh(m + 0xb2);
             if (lbu(L14_ADDR(0x001bb930) + static_cast<uint32_t>(static_cast<int32_t>(uid)) + 0x454u) != 0) {
@@ -142,8 +142,8 @@ void olt_class903_update_l14(uint32_t m) {
                 depart = true;
             } else {
                 const uint32_t last_pt = path + (static_cast<uint32_t>(lvd::path_n(path)) << 4);
-                const float d_last = vec3_distance(V(kHeroPos), lvd::path_row(last_pt));
-                const float d_first = vec3_distance(V(kHeroPos), lvd::path_row(path + 0x10u));
+                const float d_last = vec3_distance(hero_view().pos.ref(), lvd::path_row(last_pt));
+                const float d_first = vec3_distance(hero_view().pos.ref(), lvd::path_row(path + 0x10u));
                 depart = (d_first < d_last);
             }
             if (depart) {
@@ -159,9 +159,9 @@ void olt_class903_update_l14(uint32_t m) {
             if (lh(pv + 0xb8) != 0 && moby_hero_on_l1(m) != 0) {
                 depart = true;
             } else {
-                const float d_first = vec3_distance(V(kHeroPos), lvd::path_row(path + 0x10u));
+                const float d_first = vec3_distance(hero_view().pos.ref(), lvd::path_row(path + 0x10u));
                 const uint32_t last_pt = path + (static_cast<uint32_t>(lvd::path_n(path)) << 4);
-                const float d_last = vec3_distance(V(kHeroPos), lvd::path_row(last_pt));
+                const float d_last = vec3_distance(hero_view().pos.ref(), lvd::path_row(last_pt));
                 depart = (d_last < d_first);
             }
             if (depart) {
@@ -173,15 +173,15 @@ void olt_class903_update_l14(uint32_t m) {
         }
     } else if (substate == 2) {
         if (lw(pv + 0xc8) == 0 && moby_hero_on_l1(m) != 0) {
-            sh(0x0013f544u, 4);
-            sh(0x0013f542u, 4);
+            hero_view().half_1f4 = 4;
+            hero_view().half_1f2 = 4;
         }
 
         bool blocked = (lh(pv + 0xba) != 0);
         if (!blocked && lwc1(pv + 0xbc) < 0.0f &&
-            vec2_distance(V(m + 0x10), V(kHeroPos)) < 2.0f &&
-            abs_f(fpu_sub(lwc1(0x0013f3d8u), lwc1(m + 0x18))) < 4.0f &&
-            1.0f < fpu_sub(lwc1(m + 0x18), lwc1(0x0013f3d8u))) {
+            vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 2.0f &&
+            abs_f(fpu_sub(hero_view().pos.z, lwc1(m + 0x18))) < 4.0f &&
+            1.0f < fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) {
             if (lh(pv + 0xba) == 0) {
                 sh(pv + 0xba, static_cast<uint16_t>(frame_scale_i(30)));
             }
@@ -249,7 +249,7 @@ void olt_class903_update_l14(uint32_t m) {
     attach_frame_set(pv + 0x60, delta_addr, m + 0x40, m + 0x40);
     ee_stack_free(0x10);
 
-    if (moby_hero_on_l1(m) == 0 && 2.0f < vec2_distance(V(m + 0x10), V(kHeroPos)) && lh(pv + 0xba) == 0) {
+    if (moby_hero_on_l1(m) == 0 && 2.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) && lh(pv + 0xba) == 0) {
         sh(pv + 0xb8, 1);
     }
 }

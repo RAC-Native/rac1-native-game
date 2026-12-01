@@ -5,6 +5,7 @@
 //
 // To add a fix: a number in bug_fixes.h, a row in FIXES (its preferences key, its name and help texts), its test
 // bug_fix_on(n) where the game should change, and its section in docs/advanced.md "Bug Fixes".
+#include <game/hero/hero.h>
 #include <game/enhance/bug_fixes.h>
 
 #include <game/enhance/advanced.h>
@@ -250,9 +251,9 @@ void bug_fixes_race_quit() {
 // orig: (none) — enhancement (bug_fixes.h)
 void bug_fixes_faucet_ride() {
     constexpr uint32_t P = 0x0013f350u;  // the hero (g::PLAYER)
-    const int32_t st = lw(P + 0x2084);
+    const int32_t st = hero_view().state;
     if (st < 0x38 || st > 0x3a) return;
-    const uint32_t m = lwu(P + 0x2fc);  // the moby he stands on: the faucet while he rides it
+    const uint32_t m = hero_view().word_2fc.as<uint32_t>();  // the moby he stands on: the faucet while he rides it
     if (m == 0 || lh(m + 0xa6) != 0x155 || !bug_fix_on(BUG_FIX_FAUCET_RIDE)) return;
     // on each axis: on the origin, or close to it on the side away from zero, the hero is put one step short of it on
     // the side toward zero (the ride's pull, rounded toward zero, stops there)

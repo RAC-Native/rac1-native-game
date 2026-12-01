@@ -3,6 +3,7 @@
 // disc (class 982: the level's water disc, 0x1612dc, set over the hero while he is in its box), the waterfalls
 // (class 855 and its drops) and the raft (class 998). Ported by hand from Rilgar's own code (L5:0x316110, 0x318a68,
 // 0x3150f0, 0x29be70, 0x318c78, 0x3193a8, 0x316070), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/aridia_mobys.h>
 #include <game/ovl/aridia_ocean.h>
 #include <game/ovl/ee_regs.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;  // the hero's block (+0x80 his position, +0x1de, +0x208c his state: 0x16 racing)
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
 // the swell: 0.25 either side of `base`, one turn every 360 frames (the frame counter 0x15f5cc)
@@ -42,7 +42,7 @@ void ril_class879_update_l5(uint32_t m) {
         sb(m + 0x20, 1);
         break;
     case 1:  // (0x00316164)
-        swc1(L5_ADDR(0x00211b28u), swell(lw(kHero + 0x208c) == 0x16 ? 61.5f : 59.5f));
+        swc1(L5_ADDR(0x00211b28u), swell(hero_view().substate == 0x16 ? 61.5f : 59.5f));
         draw_hook_add_dc80_l2(L5_ADDR(0x00316070u), m);
         break;
     default:
@@ -77,13 +77,13 @@ void ril_class982_update_l5(uint32_t m) {
         sw(m + 0x94, 0);
         break;
     case 1:  // (0x00318ac0)
-        if (point_in_box(kHero + 0x80, lw(lwu(m + 0x78))) == 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(lwu(m + 0x78))) == 0) {
             sw(L5_ADDR(0x001612dcu), 0);
             break;
         }
         sw(L5_ADDR(0x001612dcu), state);
-        lq_sq(L5_ADDR(0x001612e0u), kHero + 0x80);
-        sh(kHero + 0x1de, 5);
+        lq_sq(L5_ADDR(0x001612e0u), hero_view().pos.ee_addr());
+        hero_view().half_1de = 5;
         swc1(L5_ADDR(0x001612ecu), 48.0f);
         swc1(L5_ADDR(0x001612e8u), swell(59.5f));
         break;
@@ -303,9 +303,9 @@ void ril_class998_update_l5(uint32_t m) {
         floater_arrive_l5(m);
         break;
     case 1: {  // (0x00318d20) waits at its stage
-        if (lwu(0x0013f64c) != m || lh(0x0013f65e) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0) break;
         mat3_transpose(M(sp + 0x30), M(m + 0xc0));
-        vec3_sub(V(sp + 0x70), V(0x0013f3d0), V(m + 0x10));
+        vec3_sub(V(sp + 0x70), hero_view().pos.ref(), V(m + 0x10));
         sw(sp + 0x7c, 0);
         mat4_transform(V(sp + 0x70), V(sp + 0x70), M(sp + 0x30));
         if (!(abs_f(lwc1(sp + 0x74)) < u2f(0x3f99999au))) break;
@@ -361,8 +361,8 @@ void ril_class998_update_l5(uint32_t m) {
     floater_bob(m, 0xc8);
     const uint32_t st = lbu(m + 0x20);
     if (st - 3u < 3u) {  // (0x00319110) moving
-        sh(0x0013f544, 2);
-        sh(0x0013f542, 2);
+        hero_view().half_1f4 = 2;
+        hero_view().half_1f2 = 2;
         floater_lay_path(m, 0xdc);
         if (sub_0028d8c0(m, lh(pv + 0xb2)) == 0) sh(pv + 0xb2, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
     } else if (sub_0028d8c0(m, lh(pv + 0xb2)) != 0) {  // (0x00319158) stopped: its sound stopped

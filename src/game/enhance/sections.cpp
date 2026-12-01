@@ -1,4 +1,5 @@
 // See sections.h.
+#include <game/hero/hero.h>
 #include <game/enhance/sections.h>
 
 #include <formats/host_meshes.h>
@@ -49,7 +50,6 @@ bool g_section_equiv = [] {
 
 namespace {
 
-constexpr uint32_t P = 0x0013f350u;         // the player block
 constexpr uint32_t LEVEL = 0x0015ed84u;     // the game's level number (the base's)
 constexpr uint32_t GRID_OUT = 0x80807f7fu;  // a moby's grid rectangle outside the grid
 constexpr OvConst<0x0016ca40u> S{};         // the level's settings (the background's words at +0x23c)
@@ -947,7 +947,7 @@ void reset_section(Section& s, const char* why) {
 }
 
 void hero_pos(float p[3]) {
-    const uint32_t hm = lwu(P + 0x2080);
+    const uint32_t hm = hero_view().moby;
     for (uint32_t k = 0; k < 3; ++k) p[k] = hm != 0 ? lwc1(hm + 0x10 + 4 * k) : 0.0f;
 }
 
@@ -973,7 +973,7 @@ void hero_mode_frame() {
         g_mode_pending = false;
         return;
     }
-    if (lw(OV(0x0015f5c4)) != 0 || lwu(P + 0x2080) == 0 || lbu(P + 0x20b1) != 0 || g_pend.on) return;  // (not playing yet: a fade, a scene)
+    if (lw(OV(0x0015f5c4)) != 0 || hero_view().moby == 0 || hero_view().respawn != 0 || g_pend.on) return;  // (not playing yet: a fade, a scene)
     g_mode_pending = false;
     const int32_t mode = mode_of(s.hero_mode);
     if (hero_mode_now() == mode) return;
@@ -981,7 +981,7 @@ void hero_mode_frame() {
     const int32_t id = session_import_id(level, hero_mode_class(mode));
     float p[3];
     hero_pos(p);
-    const float yaw = lwc1(lwu(P + 0x2080) + 0x48);
+    const float yaw = lwc1(hero_view().moby + 0x48);
     if (s.hero_obj != 0 && static_cast<int8_t>(lbu(s.hero_obj + 0x20)) >= 0) moby_retire(s.hero_obj);
     s.hero_obj = id >= 0 ? session_import_spawn(static_cast<uint32_t>(id), p, yaw) : 0;
     if (s.hero_obj == 0) {
@@ -1672,7 +1672,7 @@ void sections_frame(uint64_t frame) {
         return;
     }
     // the portals of the current section: Ratchet stepping into one's box
-    if (lw(OV(0x0015f5c4)) != 0 || lwu(P + 0x2080) == 0) return;  // (in play only)
+    if (lw(OV(0x0015f5c4)) != 0 || hero_view().moby == 0) return;  // (in play only)
     float hp[3];
     hero_pos(hp);
     Section& c = g_secs[static_cast<size_t>(g_cur)];

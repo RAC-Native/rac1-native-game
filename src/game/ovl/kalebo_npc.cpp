@@ -7,6 +7,7 @@
 // head follows Ratchet's look point within 8 (or a random point every 3 .. 5 seconds), the joint nodes at pvars +0x60
 // (joint 0) and +0xe0 (joint 2) springing to it. Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare.
 // Registered in kalebo_mobys.cpp; checked by batch 250 (class1377, the P16.6 checks).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/checkpoint.h>
@@ -28,10 +29,6 @@ namespace rac1 {
 namespace {
 using kalebo::Frame;
 
-constexpr uint32_t HERO = 0x0013f350u;
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
-constexpr uint32_t HERO_LOOK = 0x0013f420u;  // (the hero's look point, +0xd0)
-constexpr uint32_t HERO_VEL = 0x0013f450u;
 
 // The head's look: while animation 0 plays, Ratchet's look point when he is within 8 and less than a quarter turn off its
 // yaw (held for 120 frames once he moves), else the wandering point pvars +0x170 (a new one 6 away, up to 90 degrees off
@@ -45,17 +42,17 @@ void npc_head_look(uint32_t m, uint32_t pv) {
         const uint32_t target = f.sp, from = f.sp + 0x10, d = f.sp + 0x20;
         const uint32_t track = pv + 0x168, wait = pv + 0x16c, wander = pv + 0x170;
         bool lost = true;
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 8.0f) {
-            const float yaw = atan2_f(fpu_sub(lwc1(HERO_LOOK), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_LOOK + 4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), yaw) < u2f(0x3fc90fdbu)) {
                 lost = false;
-                if (u2f(0x3c23d70au) < vec3_length(V(HERO_VEL))) sw(track, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(track, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else kalebo::tick32(track);
             }
         }
         if (lost && lw(track) != 0) {
             sw(track, 0);
-            lq_sq(wander, HERO_LOOK);
+            lq_sq(wander, hero_view().centre.ee_addr());
         }
         if (kalebo::tick32(wait) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -66,7 +63,7 @@ void npc_head_look(uint32_t m, uint32_t pv) {
             vec3_add(V(wander), V(wander), V(m + 0x10));
         }
         if (lw(track) != 0) {
-            lq_sq(target, HERO_LOOK);
+            lq_sq(target, hero_view().centre.ee_addr());
             k = u2f(0x3d23d70au);  // (0.04)
         } else {
             lq_sq(target, wander);
@@ -105,10 +102,10 @@ void kal_class1377_update_l16(uint32_t m) {
         sb(m + 0x30, 0xff);
         break;
     case 1: {  // (0x002e322c)
-        if (lh(HERO + 0x30e) != 0) break;
-        const uint32_t sub = lwu(0x001413dc);
+        if (hero_view().half_30e != 0) break;
+        const uint32_t sub = hero_view().substate.as<uint32_t>();
         if (sub == 0xf || sub == 0x16) break;
-        if (point_in_box(HERO_POS, lw(pv + 0x160)) != 0 && talk_update(m, talk) != 0) sb(m + 0x20, 2);
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x160)) != 0 && talk_update(m, talk) != 0) sb(m + 0x20, 2);
         break;
     }
     case 2: {  // (0x002e3284)
@@ -119,7 +116,7 @@ void kal_class1377_update_l16(uint32_t m) {
         sub_00203908(TXT(0x3e82), 0x84);
         item_give(0x21, 1);
         checkpoint_mark_collected(lbu(m + 0xb0));
-        checkpoint_save(HERO_POS, HERO_POS + 0x10);
+        checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
         level_change_request(0, -1);
         sb(m + 0x20, 3);
         break;
@@ -128,8 +125,8 @@ void kal_class1377_update_l16(uint32_t m) {
         break;
     }
 
-    if (lbu(0x0013d3f8) == 0 && point_in_box(HERO_POS, lw(pv + 0x164)) != 0) sb(0x0013d3f8, 1);
-    if (lbu(0x0013d3f9) == 0 && lw(0x001413dc) == 0xf) sb(0x0013d3f9, 1);
+    if (lbu(0x0013d3f8) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x164)) != 0) sb(0x0013d3f8, 1);
+    if (lbu(0x0013d3f9) == 0 && hero_view().substate == 0xf) sb(0x0013d3f9, 1);
     npc_head_look(m, pv);
 }
 

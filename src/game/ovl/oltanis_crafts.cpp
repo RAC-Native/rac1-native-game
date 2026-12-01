@@ -13,6 +13,7 @@
 // (+0x90) and goes. Done before (its uid's byte or save bit), it takes the carried mobys with it at once. Its jets
 // add a glow on one side. Ported by hand from Oltanis's own code (L14:0x2fc0f0, 0x2fc9a0, 0x2fc3e8, 0x2fcbb0,
 // 0x2fd918, 0x2fd310, 0x2fe238, 0x2fdbb8, 0x2fded0), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -359,8 +360,8 @@ void olt_class921_update_l14(uint32_t m) {
     }
     case 1: {  // (0x002fcecc) hidden: called when the slots are done and the hero, in its box, sees the cargo
         if (!slot_done(pv, 0x98) || !slot_done(pv, 0x9c) || !slot_done(pv, 0xa0)) break;
-        if (lh(0x0013f65cu) != 0 || lwu(0x0013f64cu) != 0) break;
-        if (!point_in_box(0x0013f3d0u, lw(pv + 0xa4))) break;
+        if (hero_view().half_30c.as<int16_t>() != 0 || hero_view().word_2fc.as<uint32_t>() != 0) break;
+        if (!point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xa4))) break;
         const Frame f(0xc0);
         const uint32_t sp = f.sp;
         const uint32_t p = level_moby(lw(pv + 0x8c));

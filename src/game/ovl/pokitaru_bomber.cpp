@@ -1,6 +1,7 @@
 // Pokitaru's (level 11) Blarg bomber (class 1319, L11:0x319838, helper 0x30f5a8), energy ball (class 1297,
 // L11:0x318b30, helpers 0x319028, 0x3191c0), rising double-panel bridge (class 1248, L11:0x316320), and
 // fighter-jet skill-point monitor (class 1350, L11:0x31aa80), ported by hand.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -33,7 +34,7 @@ void pok_class1248_update_l11(uint32_t m) {
             sw(pv + slot_off, h);
             sh(h + 0x32, 0x40);
             sb(h + 0x31, 1);
-            sd(h + 0x38, ld(lwu(0x001413d0u) + 0x38));
+            sd(h + 0x38, ld(hero_view().moby + 0x38));
             sh(h + 0x34, lhu(m + 0x34) | extra_flag);
             lq_sq(h + 0x10, m + 0x10);
             swc1(h + 0x18, fpu_sub(lwc1(h + 0x18), 4.0f));
@@ -52,7 +53,7 @@ void pok_class1248_update_l11(uint32_t m) {
         break;
     }
     case 1: {  // (0x003164fc)
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0u)) < 12.0f && point_in_box(0x0013f3d0u, lw(pv + 0x10)) != 0) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 12.0f && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) != 0) {
             sw(pv + 0x8, 0);
             sb(m + 0x20, 2);
             moby_sound_start(0, 4, lwu(pv + 0x0));
@@ -274,7 +275,7 @@ void pok_class1319_update_l11(uint32_t m) {
             explode_and_drop();
             sh(0x00141c18u, 0xffffu);
             hide_state(3);
-        } else if (lbu(m + 0x31) == 0 && vec3_distance(V(m + 0x10), V(0x0013f3d0u)) < 32.0f) {
+        } else if (lbu(m + 0x31) == 0 && vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 32.0f) {
             hide_state(3);
         }
         break;
@@ -289,7 +290,7 @@ void pok_class1319_update_l11(uint32_t m) {
             sw(pv + 0x84, 0);
             break;
         }
-        if (32.0f < vec3_distance(V(m + 0x10), V(0x0013f3d0u))) {
+        if (32.0f < vec3_distance(V(m + 0x10), hero_view().pos.ref())) {
             const int32_t w = lw(pv + 0x84) + 1;
             sw(pv + 0x84, static_cast<uint32_t>(w));
             if (frame_scale_i(0x3c) < w) {
@@ -312,8 +313,8 @@ void pok_class1319_update_l11(uint32_t m) {
         if (u2f(0x3e860a92u) < pitch) swc1(sp + 0x34, u2f(0x3e860a92u));
         else if (pitch < u2f(0xbe860a92u)) swc1(sp + 0x34, u2f(0xbe860a92u));
         euler_to_mat3_vu(M(sp + 0x40), V(sp + 0x30));
-        vec3_sub(V(sp + 0x20), V(0x0013f3d0u), V(pv + 0xb0));
-        lq_sq(pv + 0xb0, 0x0013f3d0u);
+        vec3_sub(V(sp + 0x20), hero_view().pos.ref(), V(pv + 0xb0));
+        lq_sq(pv + 0xb0, hero_view().pos.ee_addr());
         vec3_add(V(m + 0x10), V(m + 0x10), V(sp + 0x20));
 
         const float slot_ang = angle_add(u2f(0x3f490fdbu), fpu_mul(int_to_float(lw(pv + 0x88)), u2f(0x3fc90fdbu)));
@@ -329,7 +330,7 @@ void pok_class1319_update_l11(uint32_t m) {
         const float dt = lwc1(0x0015ed6cu);
         const float acc = fpu_add(dt2, dt2);
         const float dec = fpu_mul(dt2, 20.0f);
-        if ((lbu(0x0014095fu) & 2u) != 0) {
+        if ((hero_view().byte_160f & 2u) != 0) {
             seek_1d(sp + 0xc0, pv + 0x6c, dist, acc, dec, dt);
         } else if (lbu(m + 0xbc) != 0) {
             seek_1d(sp + 0xc0, pv + 0x6c, dist, acc, dec, fpu_mul(dt, 15.0f));
@@ -345,7 +346,7 @@ void pok_class1319_update_l11(uint32_t m) {
                 sb(m + 0xbc, 0);
             }
         } else {
-            vec3_sub(V(sp + 0x70), V(0x0013f3d0u), V(m + 0x10));
+            vec3_sub(V(sp + 0x70), hero_view().pos.ref(), V(m + 0x10));
             const float rate = u2f(0x41490fdbu);
             const float yaw_acc = fpu_mul(lwc1(0x0015ed70u), rate);
             const float yaw_max = fpu_mul(lwc1(0x0015ed6cu), rate);
@@ -358,7 +359,7 @@ void pok_class1319_update_l11(uint32_t m) {
                 moby_sound_start(2, 0, m);
                 approach_f(pv + 0x94, 0.0f, 0.25f);
                 vec3_set_length(V(sp + 0xb0), V(sp + 0x20), lwc1(pv + 0x94));
-                vec3_add(V(sp + 0xb0), V(sp + 0xb0), V(0x0013f3d0u));
+                vec3_add(V(sp + 0xb0), V(sp + 0xb0), hero_view().pos.ref());
                 const uint32_t muzzle_off = (ee_rem(lw(L11_ADDR(0x0015f5ccu)), 20) == 0) ? L11_ADDR(0x001f14b0u) : L11_ADDR(0x001f14c0u);
                 mat3_transform(V(sp + 0xa0), V(muzzle_off), M(m + 0xc0));
                 vec3_add(V(sp + 0xa0), V(sp + 0xa0), V(m + 0x10));
@@ -379,8 +380,8 @@ void pok_class1319_update_l11(uint32_t m) {
     case 6: {  // (0x0031a0c0)
         sh(0x00141c18u, 0xffffu);
         const uint32_t sp = ee_stack_alloc(0x10);
-        vec3_sub(V(sp), V(0x0013f3d0u), V(pv + 0xb0));
-        lq_sq(pv + 0xb0, 0x0013f3d0u);
+        vec3_sub(V(sp), hero_view().pos.ref(), V(pv + 0xb0));
+        lq_sq(pv + 0xb0, hero_view().pos.ee_addr());
         vec3_add(V(m + 0x10), V(m + 0x10), V(sp));
         ee_stack_free(0x10);
         explode_and_drop();

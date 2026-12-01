@@ -5,6 +5,7 @@
 // 0x15f580) or the base ELF's (bare: the frame time 0x15ed6c, the hero moby's byte 0x1413f4). Header shared_class49.h.
 //
 // The pvars: +0 the velocity, +0x10 the sound of its flight played, +0x14 its life, +0x18 its owner (not hit).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class49.h>
 
 #include <game/collision/collision.h>
@@ -154,7 +155,7 @@ void class49_update(uint32_t m) {
     vec3_scale(V(back), V(pv), -2.0f);
     vec3_add(V(back), V(back), V(pos));
     float strength = 1.0f;
-    if (lbu(0x001413f4) == 2 && rand_mod(5) != 0) strength = 0.0f;
+    if (hero_view().form == 2 && rand_mod(5) != 0) strength = 0.0f;
     sub_00259888(strength, rec, static_cast<int32_t>(m), 0x10003, pv);
     sh(rec + 0x1a, lhu(m + 0xa6));
     bool burst = segment_collide(back, next, 0x10, m, rec) != 0;
@@ -208,7 +209,7 @@ void class50_update(uint32_t m) {
         swc1(m + 0x44, pitch);
     }
     if (segment_collide_v(V(pos), V(next), 0, m, nullptr) != 0 || vec3_length(V(to)) < lwc1(pv + 0x24)) {
-        if (lbu(0x001413f4) == 2) moby_sphere_contact(m, pos, 3, 0, 1, 0, 2.0f, 2.0f, 1.0f);
+        if (hero_view().form == 2) moby_sphere_contact(m, pos, 3, 0, 1, 0, 2.0f, 2.0f, 1.0f);
         moby_sound_play(4, 0, m, 0x54c);
         explosion_effect(m, pv, pos, 0xa, 3, 0x10, -1, 1, 1, -1, 0, 4.0f, 4.0f, 4.0f, 2.0f, 9.0f, 1.0f, 15.0f);
         moby_retire(m);

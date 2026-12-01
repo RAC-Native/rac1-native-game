@@ -3,6 +3,7 @@
 // (the Gadgebots of class 857 spawn both). Class 302's draw reads the level's own mesh (one block of tables, per level below) and
 // its drawing words (the level's own small data, per level below); the camera 0x166dc0 and the frame counter 0x15f5cc are
 // the engine's (OV). Header shared_class302.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class302.h>
 
 #include <game/math/vecmath.h>
@@ -163,8 +164,8 @@ void class302_break(uint32_t m, uint32_t hit) {
         swc1(vel + 8, 0.0f);
         const float push = rand_range_f(fpu_mul(ft, u2f(0x3f333333u)), fpu_mul(ft, 1.5f));  // (0.7 .. 1.5 a second)
         const float away = hit != 0 ? atan2_f(lwc1(hit + 0x10), lwc1(hit + 0x14))
-                                    : atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(0x0013f3d0)),
-                                              fpu_sub(lwc1(m + 0x14), lwc1(0x0013f3d4)));
+                                    : atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x),
+                                              fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
         swc1(vel, fpu_add(lwc1(vel), fpu_mul(cos_vu(away), push)));
         swc1(vel + 4, fpu_add(lwc1(vel + 4), fpu_mul(sin_vu(away), push)));
         swc1(vel + 8, fpu_mul(rand_range_f(2.0f, 7.0f), ft));

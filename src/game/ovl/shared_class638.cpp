@@ -12,6 +12,7 @@
 // it keeps while attached, +0x2d0 the moby it is attached to, +0x2d4 the seek speed, +0x2d8 the turn rate, +0x2dc / +0x2de
 // a timer and the shots of a burst, +0x2e0 the look-round timer, +0x2e4 .. +0x2fc the bob (three phases, three rates, its
 // size +0x2ec), +0x300 the path point, +0x302 a timer, +0x304 its sound, +0x308 counts towards the skill point.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class638.h>
 
 #include <game/math/vecmath.h>
@@ -172,7 +173,7 @@ void class638_aim(uint32_t m) {
     if (lw(pv + 0x114) != 2) {
         lq_sq(from, m + 0x10);
         swc1(from + 8, fpu_add(lwc1(from + 8), 2.0f));
-        lq_sq(target, lh(lwu(pv + 0x110) + 0xa6) == 0 ? 0x0013f420u : pv + 0xd0);
+        lq_sq(target, lh(lwu(pv + 0x110) + 0xa6) == 0 ? hero_view().centre.ee_addr() : pv + 0xd0);
         mat3_transpose(M(inv), M(m + 0xc0));
         vec3_sub(V(rel), V(target), V(from));
         mat3_transform(V(rel), V(rel), M(inv));
@@ -301,7 +302,7 @@ void class638_hits(uint32_t m) {
             }
             swc1(pv + 0x80, fpu_mul(lwc1(0x0015ed70), 20.0f));
             sh(m + 0x34, lhu(m + 0x34) & 0xefffu);
-            if (lbu(0x001413f4) == 2) {
+            if (hero_view().form == 2) {
                 const float step = dt();
                 swc1(m + 0x58, 0.5f);
                 swc1(pv + 0x88, fpu_mul(step, 24.0f));
@@ -330,7 +331,7 @@ void class638_hits(uint32_t m) {
     sw(pv + 0x38, 0);
     const float range = looking != 0 ? 255.0f : lwc1(pv + 0x124);
     const uint32_t point = pv + 0xd0;
-    if (lw(0x0013f350 + 0x208c) == 0x16) {
+    if (hero_view().substate == 0x16) {
         sw(pv + 0x114, 2);
     } else {
         const int32_t path = lw(pv + 0x12c);
@@ -342,7 +343,7 @@ void class638_hits(uint32_t m) {
         }
     }
     if (range < vec2_distance(V(m + 0x10), V(point))) sw(pv + 0x114, 2);
-    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, lwu(0x0013f350 + 0x2080));
+    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, hero_view().moby);
     ee_stack_free(0x90);
 }
 
@@ -362,7 +363,7 @@ void class638_update(uint32_t m) {
     {
         const uint32_t t = lwu(pv + 0x110);
         const int16_t cls = static_cast<int16_t>(lh(t + 0xa6));
-        lq_sq(aim, cls == 0 || cls == 0x1a3 ? 0x0013f410u : t + 0x10);
+        lq_sq(aim, cls == 0 || cls == 0x1a3 ? hero_view().camera_focus.ee_addr() : t + 0x10);
     }
     if (lbu(0x0015edb7) != 0) moby_set_70(pv + 0x130, 2.5f);
     bool retired = false;
@@ -547,7 +548,7 @@ void class638_update(uint32_t m) {
             sw(pv + 0x304, static_cast<uint32_t>(moby_sound_start(7, 4, m)));
     }
     if (lw(on + 4) != 0) class638_aim(m);
-    if (lw(on + 8) != 0 && lw(0x001413dc) != 0x16) class638_sparks(m);
+    if (lw(on + 8) != 0 && hero_view().substate != 0x16) class638_sparks(m);
     if (lw(0x0015ed84) == 0x12 && lw(OV(0x0015f5c4)) == 2 && lwu(OV(0x0016c890)) - 3u < 3u) moby_retire(m);
     ee_stack_free(0xa0);
 }

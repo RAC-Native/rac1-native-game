@@ -12,6 +12,7 @@
 // lights +0xb0 (0 off, 1 unlit, 2 lit), the active ring +0xe0 (1..3) and its turn in progress +0xe4 (radians), the camera
 // record +0xe8 (-1 none), the texture base +0xec, the camera's start +0xf0 / +0x100 and the blend +0x110 / its speed
 // +0x114, the sound flags +0x11e.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class615.h>
 
 #include <game/math/vecmath.h>
@@ -39,8 +40,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;          // the hero's record
-constexpr uint32_t HERO_POS = 0x0013f3d0;      // his position (+0x80)
 constexpr uint32_t PAD = 0x0013c940;           // the pad's record: +0x1a4 the buttons pressed, +0x1c0 the sticks
 constexpr uint32_t TRESPASSER_ITEM = 0x1a;     // the Trespasser, the item in hand (+0x10b8)
 constexpr uint32_t PAD_STATE = 0x72;           // the hero's state on the pad
@@ -384,14 +383,14 @@ void class615_puzzle_draw(uint32_t m) {
 void class615_hero_to_pad(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x40);
     moby_chain_point_v(m, 0, V(sp));
-    vec3_sub(V(sp), V(sp), V(HERO_POS));
+    vec3_sub(V(sp), V(sp), hero_view().pos.ref());
     vec3_clamp_length(sp, fpu_mul(frame_time(), 4.0f));
-    vec3_add(V(HERO_POS), V(HERO_POS), V(sp));
-    float turn = angle_sub(angle_add(lwc1(m + 0x48), u2f(0x40490fd0)), lwc1(HERO + 0x98));
+    vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(sp));
+    float turn = angle_sub(angle_add(lwc1(m + 0x48), u2f(0x40490fd0)), hero_view().rot.z);
     const float most = fpu_mul(frame_time(), u2f(0x40c90fdb));
     if (most < turn) turn = most;
     else if (turn < -most) turn = -most;
-    swc1(HERO + 0x98, angle_add(turn, lwc1(HERO + 0x98)));
+    hero_view().rot.z = angle_add(turn, hero_view().rot.z);
     ee_stack_free(0x40);
 }
 
@@ -411,7 +410,7 @@ void class615_camera_goal(uint32_t pos, uint32_t rot, uint32_t m) {
     const float right = angle_add(lwc1(m + 0x48), u2f(0xbfc90fdb));
     const float toward = atan2_f(fpu_sub(camera_view().position.x, lwc1(m + 0x10)), fpu_sub(camera_view().position.y, lwc1(m + 0x14)));
     const float side = angle_dist(toward, left) < angle_dist(toward, right) ? left : right;
-    vec3_add(V(sp), V(HERO_POS), V(m + 0x10));
+    vec3_add(V(sp), hero_view().pos.ref(), V(m + 0x10));
     vec3_scale(V(sp), V(sp), 0.5f);
     lq_sq(pos, sp);
     swc1(pos, fpu_add(lwc1(pos), fpu_add(cos_vu(side), cos_vu(side))));
@@ -448,7 +447,7 @@ void class615_update(uint32_t m) {
             break;
         }
         case 1: {  // waiting for the hero on the pad with the Trespasser in hand (its colour says which)
-            if (lwu(HERO + 0x2fc) != m || lh(HERO + 0x30e) != 0) {
+            if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0) {
                 sh(pv + 0x12, 0);
                 sw(m + 0x90, lwu(data(0x08)));
                 break;
@@ -457,9 +456,9 @@ void class615_update(uint32_t m) {
                 sh(pv + 0x12, 1);
                 moby_sound_start(3, 0, m);
             }
-            const bool ready = lwu(HERO + 0x1090) != 0 && lwu(HERO + 0x10b8) == TRESPASSER_ITEM;
+            const bool ready = hero_view().slots[0].moby != 0 && hero_view().slots[0].item.as<uint32_t>() == TRESPASSER_ITEM;
             sw(m + 0x90, ready ? lwu(data(0x00)) : lwu(data(0x04)));
-            if (!ready || lbu(lwu(HERO + 0x1090) + 0xbc) == 0) break;
+            if (!ready || lbu(hero_view().slots[0].moby + 0xbc) == 0) break;
             const int32_t t = frame_scale_i(300);
             sh(pv + 0x11c, 0);
             sh(pv + 0x11e, 0);
@@ -495,7 +494,7 @@ void class615_update(uint32_t m) {
             if (!(0.99f <= lwc1(pv + 0x110)) ||
                 !(angle_dist(camera_view().angles.z, lwc1(goal_rot + 8)) < u2f(0x3c8efa35))) {
                 // the camera not there yet: the hero's look-around animation
-                if ((lwu(0x0013fde8) & 2) != 0) hero_anim_set(0x58, 0, static_cast<float>(frame_scale_i(6)));
+                if ((hero_view().anim_flags.as<uint32_t>() & 2) != 0) hero_anim_set(0x58, 0, static_cast<float>(frame_scale_i(6)));
             } else {
                 playing = true;
                 sub_001f93e0(puzzle_draw_fn(), m);
@@ -559,7 +558,7 @@ void class615_update(uint32_t m) {
             // leaving: triangle (unless the save state forbids it), or the hero out of his pad state
             bool leave = false;
             if ((lwu(0x0013cae4) & 0x10) != 0 && lwu(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1) leave = true;
-            if (!leave) leave = lwu(0x001413d4) != PAD_STATE || lwu(HERO + 0x10b8) != TRESPASSER_ITEM;
+            if (!leave) leave = hero_view().state.as<uint32_t>() != PAD_STATE || hero_view().slots[0].item.as<uint32_t>() != TRESPASSER_ITEM;
             if (!leave) break;
             sb(m + 0x20, 1);
             hydro_2eac18(1);
@@ -568,7 +567,7 @@ void class615_update(uint32_t m) {
             break;
         }
         case 3:  // solved: recorded once the hero's animation allows, the hero back
-            if ((lwu(0x0013fde8) & 2) == 0) break;
+            if ((hero_view().anim_flags.as<uint32_t>() & 2) == 0) break;
             if (lbu(m + 0xb0) != 0xff) record_solved(m);
             hydro_2eac18(1);
             hero_set_state(0, 1);

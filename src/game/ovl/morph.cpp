@@ -1,6 +1,7 @@
 // Ported overlay code: the Morph-o-Ray (item 0x15, hand update 0x2bc7e8), target selection (0x2bc3b0),
 // beam spine/helices/rings update (0x2bcf98 / 0x2bd0a0), particle 0x4e spawn (0x275910), and chicken
 // transformation (0x2c92d8 / 0x2c9348), and class 804 (0x2d7f88, a piece on the hand moby).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/morph.h>
 
@@ -19,9 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350u;
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
-constexpr uint32_t CAM_UP = 0x0013f5e0u;
 constexpr uint32_t PAD_HELD = 0x0013cae0u;
 constexpr uint32_t MORPH_ITEM = 0x15;  // the item id (its gold version: inventory_view().gold)
 
@@ -76,7 +74,7 @@ void morph_275910_v(const Vec4& pos, uint32_t p1, uint32_t p2, uint32_t p3, uint
 
 int32_t morph_2bc3b0_v(uint32_t p0, const Vec4& from, uint32_t p2, uint32_t p3) {
     float best_dist = lwc1(OV(0x001616dcu));
-    const uint32_t hero_moby = lwu(P + 0x2080u);
+    const uint32_t hero_moby = hero_view().moby;
     Vec4 hero_start = V(hero_moby + 0x10u);
     hero_start.z = from.z;
     if (segment_collide_v(hero_start, from, 6u, hero_moby, nullptr) != 0) {
@@ -109,12 +107,12 @@ int32_t morph_2bc3b0_v(uint32_t p0, const Vec4& from, uint32_t p2, uint32_t p3) 
         const float dist3d = vec3_distance(from, cand_pos);
 
         if (dist3d < 2.5f) {
-            const float hero_to_cand = atan2_f(fpu_sub(lwc1(cand + 0x10u), lwc1(HERO_POS + 0x0u)),
-                                               fpu_sub(lwc1(cand + 0x14u), lwc1(HERO_POS + 0x4u)));
-            const uint32_t hm = lwu(P + 0x2080u);
+            const float hero_to_cand = atan2_f(fpu_sub(lwc1(cand + 0x10u), hero_view().pos.x),
+                                               fpu_sub(lwc1(cand + 0x14u), hero_view().pos.y));
+            const uint32_t hm = hero_view().moby;
             if (angle_dist(lwc1(hm + 0x48u), hero_to_cand) < u2f(0x3f860a92u) &&
                 abs_f(fpu_sub(from.z, cand_pos.z)) < 2.0f &&
-                segment_collide_v(from, cand_pos, 6u, lwu(P + 0x2080u), nullptr) == 0) {
+                segment_collide_v(from, cand_pos, 6u, hero_view().moby, nullptr) == 0) {
                 swc1(p3, -to_pitch);
                 swc1(p2, to_yaw);
                 return static_cast<int32_t>(cand);
@@ -123,7 +121,7 @@ int32_t morph_2bc3b0_v(uint32_t p0, const Vec4& from, uint32_t p2, uint32_t p3) 
 
         if (best_dist < dist3d) continue;
 
-        const float adj_pitch = fpu_add(lwc1(p3), fpu_mul(lwc1(P + 0x2e4u), 0.5f));
+        const float adj_pitch = fpu_add(lwc1(p3), fpu_mul(hero_view().move_pitch, 0.5f));
         Vec4 aim_pt{};
         vec_from_spherical_v(aim_pt, dist3d, lwc1(p2), adj_pitch);
         vec3_add(aim_pt, aim_pt, from);
@@ -233,7 +231,7 @@ void morph_2bd0a0(uint32_t p0) {
     const uint32_t tgt1 = lwu(pv + 0x10u);
     if (tgt1 != 0u) {
         beam_len = vec2_distance(V(tgt1 + 0x10u), V(pv));
-    } else if (segment_collide_v(V(pv), end_pt, 0x14u, lwu(P + 0x2080u), nullptr) != 0) {
+    } else if (segment_collide_v(V(pv), end_pt, 0x14u, hero_view().moby, nullptr) != 0) {
         beam_len = vec2_distance(coll_hit_point(), V(pv));
     }
 
@@ -274,7 +272,7 @@ void morph_2bd0a0(uint32_t p0) {
         }
 
         vec3_sub(seg_dir, V(cur_node), V(prev_node));
-        vec3_cross_ba(perp_vec, seg_dir, V(CAM_UP));
+        vec3_cross_ba(perp_vec, seg_dir, hero_view().up.ref());
         const float r0 = lwc1(OV(0x00161708u));
         const float r1 = lwc1(OV(0x0016170cu));
         const float tube_r = fpu_add(r0, fpu_mul(fpu_sub(r1, r0), f22));
@@ -344,8 +342,8 @@ void morph_2bd0a0(uint32_t p0) {
         const float ang2 = rand_range_signed_f(0.0f, lwc1(OV(0x0016173cu)));
 
         Vec4 vel_dir{}, side_axis{};
-        vec_rotate_axis(vel_dir, seg_dir, V(CAM_UP), ang2);
-        vec3_cross_ba(side_axis, seg_dir, V(CAM_UP));
+        vec_rotate_axis(vel_dir, seg_dir, hero_view().up.ref(), ang2);
+        vec3_cross_ba(side_axis, seg_dir, hero_view().up.ref());
         vec_rotate_axis(vel_dir, vel_dir, side_axis, ang1);
 
         const float denom = fpu_mul(lwc1(OV(0x00161734u)), lwc1(0x0015ed60u));
@@ -489,8 +487,8 @@ void morph_2c9348(uint32_t p0) {
     V(m + 0x10u) = V(p0 + 0x10u);
     vec_clear(V(m + 0x40u));
 
-    const float yaw = atan2_f(fpu_sub(lwc1(m + 0x10u), lwc1(HERO_POS + 0x0u)),
-                              fpu_sub(lwc1(m + 0x14u), lwc1(HERO_POS + 0x4u)));
+    const float yaw = atan2_f(fpu_sub(lwc1(m + 0x10u), hero_view().pos.x),
+                              fpu_sub(lwc1(m + 0x14u), hero_view().pos.y));
     swc1(m + 0x48u, yaw);
     const float floor_z = floor_probe(0.5f, m + 0x10u, 0u);
     if (lwc1(m + 0x18u) <= floor_z) {
@@ -586,7 +584,7 @@ int32_t morph_2bc3b0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3) {
 
 // orig: 0x002bc7e8
 void morph_update(uint32_t m) {
-    const bool mode_is_3 = lw(P + 0x10b4u) == 3;
+    const bool mode_is_3 = hero_view().slots[0].state == 3;
     const uint32_t st = lbu(m + 0x20u);
     const uint32_t pv = lwu(m + 0x78u);
     if (st == 0u) {
@@ -602,12 +600,12 @@ void morph_update(uint32_t m) {
     }
 
     (void)timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1cu)));
-    const uint32_t move_state = lwu(P + 0x208cu);
+    const uint32_t move_state = hero_view().substate.as<uint32_t>();
     const bool allowed_state = (move_state < 2u || move_state == 0xcu || move_state == 4u || move_state == 5u);
-    const bool firing = allowed_state && ((lwu(PAD_HELD) & lwu(P + 0x10a0u)) != 0u) && !mode_is_3 && ready;
+    const bool firing = allowed_state && ((lwu(PAD_HELD) & hero_view().slots[0].button) != 0u) && !mode_is_3 && ready;
 
     if (firing) {
-        if (lbu(P + 0x20a8u) == 0u) {
+        if (hero_view().holds == 0u) {
             hero_hold_start();
         }
         if (lh(pv + 0x1eu) == 0) {
@@ -630,22 +628,22 @@ void morph_update(uint32_t m) {
         }
 
         moby_chain_point_v(m, 0u, V(pv));
-        if (lw(P + 0x2084u) == 1) {
+        if (hero_view().state == 1) {
             (void)hero_set_state(0x1eu, 1);
         }
 
         Vec4 dir{0.0f, 0.0f, 0.0f, 0.0f};
-        if (lw(P + 0x2084u) == 0x1e && (lhu(lwu(P + 0x2080u) + 0x34u) & 1u) != 0u) {
+        if (hero_view().state == 0x1e && (lhu(hero_view().moby + 0x34u) & 1u) != 0u) {
             Mat4 cam_m{}, cam_inv{};
             mat3_copy(cam_m, camera_view().view_matrices[0].ref());
             mat3_transpose(cam_inv, cam_m);
             dir.z = 1.0f;
             mat4_transform(dir, dir, cam_inv);
-        } else if (lh(P + 0x22c8u) == 1) {
+        } else if (hero_view().leaning == 1) {
             vec3_scale(dir, V(m + 0xd0u), -1.0f);
         } else {
             dir.x = 1.0f;
-            mat3_transform(dir, dir, M(P + 0x640u));
+            mat3_transform(dir, dir, hero_view().mat_640.ref());
             if (advanced_aiming()) {  // enhancement: the modern aim's line (advanced.h), the original's facing otherwise
                 const uint32_t tmp = ee_stack_alloc(0x10);
                 V(tmp) = dir;

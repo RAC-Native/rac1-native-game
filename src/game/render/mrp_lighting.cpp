@@ -1,4 +1,5 @@
 // The MRP's modern lighting: the sun's cascaded shadow maps (see mrp_lighting.h). Host code, an enhancement: none of it is the game's.
+#include <game/hero/hero.h>
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_reflect.h>
@@ -4557,8 +4558,7 @@ void material_uniforms(MatUniforms& u) {
     const int shells = g_grass_shells > 0 ? g_grass_shells : 4;
     u.mat[kEmissivePreviewSlot] = glm::vec4(0.0f, 0.0f, static_cast<float>(g_grass), mat_ssr_this_frame() ? 1.0f : 0.0f);
     {
-        constexpr uint32_t kHeroPos = 0x0013f350u + 0x80u;  // (the player's position, as the debug menu reads it)
-        const glm::vec3 h(draw_lwc1(kHeroPos), draw_lwc1(kHeroPos + 4), draw_lwc1(kHeroPos + 8));
+        const glm::vec3 h(draw_lwc1(hero_view().pos.ee_addr()), draw_lwc1(hero_view().pos.y.ee_addr()), draw_lwc1(hero_view().pos.z.ee_addr()));
         u.mat2[0] = glm::vec4(h, std::isfinite(h.x + h.y + h.z) ? 1.0f : 0.0f);
     }
     glm::vec2 wind(0.55f, 0.32f);

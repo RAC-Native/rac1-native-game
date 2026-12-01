@@ -9,6 +9,7 @@
 // place +0 (the true one), its target +0x20 (the ground under it, 25 at the least: the lava), its spin +0x40 / +0x44, its
 // speed +0x54, its sound +0x58; a puff's velocity +0, place +0x20; the controller's path +0x10, the clouds' count +0x18 and
 // timer +0x1c, the path's centre +0x30; a cloud's controller +0x50, its point on the path +0x14, its speed +0xc.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -91,7 +92,7 @@ void impact(uint32_t m, uint32_t pv, uint32_t vel) {
     const int32_t snd = moby_sound_play(6, 0, m, 0xc1);
     sw(pv + 0x58, static_cast<uint32_t>(snd));
     if (snd != 0) sound_slot_volume_set(snd, 0x800);
-    if (lwu(0x001413d4) == 0x32) return;
+    if (hero_view().state.as<uint32_t>() == 0x32) return;
     const float d = vec3_distance(V(pv), V(camera()));
     if (!(d < 15.0f)) return;
     swc1(L9_ADDR(0x00166f60), fpu_mul(fpu_sub(64.0f, d), u2f(0x3c23d70au)));

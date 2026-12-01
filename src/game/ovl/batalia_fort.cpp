@@ -3,6 +3,7 @@
 // (class 621), the grind-rail skill point and gadget-help triggers (class 1349), the cutscene ship-smoke helper (class
 // 1553), and the steam vent with its particle spawner (class 1641). Registered in batalia_mobys.cpp. Addresses are level
 // 8's (`orig: L8:`); its own data and draw callbacks are L8_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -23,7 +24,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 constexpr uint32_t HELP_RECS = 0x00141968;
 
 float dt() { return lwc1(0x0015ed6c); }
@@ -325,7 +325,7 @@ void bat_class621_update_l8(uint32_t m) {
         break;
     case 1: {
         const uint32_t hit = sub_0025a420(m, NOT_ADDR(0x330000), 0);
-        if ((vec2_distance(V(pos), V(HERO_POS)) < 2.0f && lw(0x001413d4) == 0x42) || lwu(0x0013f58c) == m) {
+        if ((vec2_distance(V(pos), hero_view().pos.ref()) < 2.0f && hero_view().state == 0x42) || hero_view().word_23c.as<uint32_t>() == m) {
             moby_sound_start(0, 0, m);
             explosion_effect(m, L8_ADDR(0x0015f580), pos, 0xa, 0x14, 0x3c, -1, 1, 1, -1, 0, 3.0f, 1.0f, 3.0f, 5.0f,
                              9.0f, 1.0f, 15.0f);
@@ -346,7 +346,7 @@ void bat_class621_update_l8(uint32_t m) {
         }
         const float spin = fpu_mul(fpu_mul(lwc1(L8_ADDR(0x00161f70)), u2f(0x3c8efa35u)), dt());
         swc1(m + 0x44, angle_add(lwc1(m + 0x44), spin));
-        if (vec2_distance(V(pos), V(HERO_POS)) < 2.0f && lw(0x001413d4) == 0x42) {
+        if (vec2_distance(V(pos), hero_view().pos.ref()) < 2.0f && hero_view().state == 0x42) {
             vec_clear(V(zero_v));
             explosion_effect(m, zero_v, pos, 0xa, 0x14, 0x3c, -1, 1, 1, -1, 0, 0.0f, 0.0f, 3.0f, 5.0f, 9.0f, 1.0f, 15.0f);
             moby_retire(m);
@@ -361,7 +361,7 @@ void bat_class621_update_l8(uint32_t m) {
             vec3_sub(V(step), V(goal), V(pos));
             vec3_set_length(V(step), V(step), fpu_mul(dt(), 3.0f));
             vec3_add(V(pos), V(pos), V(step));
-        } else if (vec2_distance(V(pos), V(HERO_POS)) < 24.0f) {
+        } else if (vec2_distance(V(pos), hero_view().pos.ref()) < 24.0f) {
             vec_clear(V(zero_v));
             explosion_effect(m, zero_v, pos, 0xa, 0x14, 0x3c, -1, 1, 1, -1, 0, 0.0f, 0.0f, 3.0f, 5.0f, 9.0f, 1.0f, 15.0f);
             moby_sound_start(0, 0, m);
@@ -398,13 +398,13 @@ void bat_class1349_update_l8(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t st = lw(pv + 0x10);
     if (st == 0) {
-        if (point_in_box(HERO_POS, lw(pv + 8)) != 0 && lw(0x001413dc) == 0xf) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) != 0 && hero_view().substate == 0xf) {
             sw(pv + 0x10, 1);
         }
     } else if (st == 1) {
-        if (lw(0x001413d4) == 0x42) {
+        if (hero_view().state == 0x42) {
             sw(pv + 0x10, 0);
-        } else if (point_in_box(HERO_POS, lw(pv + 0xc)) != 0 && lbu(0x0013d413) == 0) {
+        } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc)) != 0 && lbu(0x0013d413) == 0) {
             sb(0x0013d413, 1);
             sound_play_indexed(1, 0, 0);
             sub_00263d40(TXT(0x53d6), -1);
@@ -412,32 +412,32 @@ void bat_class1349_update_l8(uint32_t m) {
     }
 
     if (inventory_view().owned[0x1d] == 0) {
-        if (point_in_box(HERO_POS, lw(pv)) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) {
             help_repeat(HELP_RECS + 0x30 * 8, TXT(0x1f40), 0x30);
         }
     }
     if (inventory_view().owned[0x1d] != 0) {
-        if (point_in_box(HERO_POS, lw(pv)) != 0 && lbu(0x0013d3b7) == 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && lbu(0x0013d3b7) == 0) {
             help_owned(HELP_RECS + 0x31 * 8, TXT(0x1f41), 0x31);
         }
     }
 
     if (inventory_view().owned[0x1c] == 0) {
-        if (point_in_box(HERO_POS, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
             help_repeat(HELP_RECS + 0x32 * 8, TXT(0x1f42), 0x32);
-        } else if (inventory_view().owned[0x1c] != 0 && point_in_box(HERO_POS, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
+        } else if (inventory_view().owned[0x1c] != 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
             help_owned(HELP_RECS + 0x70 * 8, TXT(0x1f45), 0x70);
         }
-    } else if (point_in_box(HERO_POS, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
+    } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
         help_owned(HELP_RECS + 0x70 * 8, TXT(0x1f45), 0x70);
     }
 
     zero_q(sp);
     swc1(sp + 8, -1.0f);
-    if (vec3_dot(V(0x0013f5e0), V(sp)) < u2f(0x3dcccccdu)) {
+    if (vec3_dot(hero_view().up.ref(), V(sp)) < u2f(0x3dcccccdu)) {
         sh(HELP_RECS + 0x70 * 8, 0xffffu);
     }
-    if (lbu(0x0013d3b7) == 0 && lw(0x001413dc) == 0xf) {
+    if (lbu(0x0013d3b7) == 0 && hero_view().substate == 0xf) {
         sb(0x0013d3b7, 1);
     }
     ee_stack_free(144);

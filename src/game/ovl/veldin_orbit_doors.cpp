@@ -4,6 +4,7 @@
 // its box, and back when they and the camera have left; with its sound while it moves. The original's order of calls
 // and float operations kept. Level 17 only: `orig: L17:`, the level's own data L17_ADDR, base ELF bare. Registered in
 // veldin_orbit_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
 #include <game/math/vecmath.h>
@@ -24,7 +25,6 @@ struct Frame {
     Frame& operator=(const Frame&) = delete;
 };
 
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 
 float dt() { return lwc1(0x0015ed6cu); }
 
@@ -93,8 +93,8 @@ void vo_class1359_update_l17(uint32_t m) {
     case 1: {  // (0x002e8a10): shut, until the hero (turned to it, or as the ship's pilot) or the mate is in the box
         door_sound_stop(m, pv);
         sw(pv + 0x14, 0);
-        if (!(abs_f(lwc1(m + 0x40)) < u2f(0x3f490fdbu)) && lh(0x0013f658u) == 0) return;
-        if (point_in_box(HERO_POS, lw(pv + 0x18)) == 0 && !mate_in_box(pv, lw(pv + 0x18))) return;
+        if (!(abs_f(lwc1(m + 0x40)) < u2f(0x3f490fdbu)) && hero_view().half_308 == 0) return;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18)) == 0 && !mate_in_box(pv, lw(pv + 0x18))) return;
         door_sound(m, pv);
         sb(m + 0x20, 2);
         return;
@@ -113,7 +113,7 @@ void vo_class1359_update_l17(uint32_t m) {
     }
     case 4: {  // (0x002e8b10): open, until the hero and the camera have left the second box and the mate the first
         door_sound_stop(m, pv);
-        if (point_in_box(HERO_POS, lw(pv + 0x1c)) != 0) return;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c)) != 0) return;
         if (point_in_box(camera, lw(pv + 0x1c)) != 0) return;
         if (mate_in_box(pv, lw(pv + 0x18))) return;
         door_sound(m, pv);
@@ -122,7 +122,7 @@ void vo_class1359_update_l17(uint32_t m) {
     }
     case 5: {  // (0x002e8bf8): closing, opening again when the hero, the camera or the mate comes into the box
         door_sound(m, pv);
-        if (point_in_box(HERO_POS, lw(pv + 0x18)) != 0 || point_in_box(camera, lw(pv + 0x18)) != 0 ||
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18)) != 0 || point_in_box(camera, lw(pv + 0x18)) != 0 ||
             mate_in_box(pv, lw(pv + 0x18))) {
             sb(m + 0x20, 2);
             return;

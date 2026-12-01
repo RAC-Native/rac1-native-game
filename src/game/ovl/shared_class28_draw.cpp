@@ -1,6 +1,7 @@
 // Class 28's draw callbacks: one port of the copies Oltanis and Quartu carry (the same code relinked). Each level keeps its
 // own words (the glows' sizes and colour, two corner templates: per level below); the rest is the engine's (OV: the camera
 // 0x166dc0) or the base ELF's (bare: the view's up axis 0x13f5e0). Header shared_class28_draw.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class28_draw.h>
 
 #include <game/math/vecmath.h>
@@ -34,7 +35,7 @@ void quad_regs(uint32_t regs, uint64_t clamp) {
 void face_camera(uint32_t frame, uint32_t pos) {
     vec3_sub(V(frame), V(OV(0x00166dc0)), V(pos));
     vec3_set_length(V(frame), V(frame), 1.0f);
-    vec3_cross_ba(V(frame + 0x10), V(frame), V(0x0013f5e0));
+    vec3_cross_ba(V(frame + 0x10), V(frame), hero_view().up.ref());
     vec3_set_length(V(frame + 0x10), V(frame + 0x10), -1.0f);
     vec3_cross_ba(V(frame + 0x20), V(frame + 0x10), V(frame));
 }

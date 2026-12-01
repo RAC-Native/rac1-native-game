@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 4: the NPCs (the Plumber). Header novalis_mobys.h. Addresses are Novalis's (`orig:
 // L1:`); Novalis-only data is L1_ADDR, the globals
 // the engine shares with Veldin are the level's own (OV).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -103,7 +104,6 @@ void hero_walk_to_l1(float r, uint32_t m) {
 void plumber_update_l1(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
-    const uint32_t P = g::PLAYER, hero = 0x0013f3d0;
     plumber_camera_nodes_l1(m);
     if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) {
         moby_floor_band(m);
@@ -170,9 +170,9 @@ void plumber_update_l1(uint32_t m) {
         if (lh(pv + 6) != 2) {
             sb(m + 0x20, 4);
         } else {
-            swc1(hero, u2f(0x43028000u));
-            swc1(hero + 8, u2f(0x42380000u));
-            swc1(hero + 4, u2f(0x4395c000u));
+            hero_view().pos.x = u2f(0x43028000u);
+            hero_view().pos.z = u2f(0x42380000u);
+            hero_view().pos.y = u2f(0x4395c000u);
             sb(m + 0x20, 6);
         }
         break;
@@ -186,18 +186,18 @@ void plumber_update_l1(uint32_t m) {
     bool looking = false;
     if (lbu(m + 0x53) == 0) {
         looking = true;
-        if (vec2_distance(V(m + 0x10), V(hero)) < 8.0f) {
-            const float yaw = atan2_f(lwc1(P + 0xd0) - lwc1(m + 0x10), lwc1(P + 0xd4) - lwc1(m + 0x14));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(hero_view().centre.x - lwc1(m + 0x10), hero_view().centre.y - lwc1(m + 0x14));
             if (angle_dist(lwc1(m + 0x48), yaw) < u2f(0x3fc90fdbu)) {
-                if (u2f(0x3c23d70au) < vec3_length(V(0x0013f450))) sw(pv + 0x164, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(pv + 0x164, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x164)));
             } else if (lw(pv + 0x164) != 0) {
                 sw(pv + 0x164, 0);
-                lq_sq(pv + 0x150, 0x0013f420);
+                lq_sq(pv + 0x150, hero_view().centre.ee_addr());
             }
         } else if (lw(pv + 0x164) != 0) {
             sw(pv + 0x164, 0);
-            lq_sq(pv + 0x150, 0x0013f420);
+            lq_sq(pv + 0x150, hero_view().centre.ee_addr());
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x168))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -210,7 +210,7 @@ void plumber_update_l1(uint32_t m) {
             vec3_add(V(at), V(at), V(m + 0x10));
         }
         if (lw(pv + 0x164) != 0) {
-            lq_sq(tp, 0x0013f420);
+            lq_sq(tp, hero_view().centre.ee_addr());
             k = u2f(0x3d23d70au);
         } else {
             lq_sq(tp, pv + 0x150);

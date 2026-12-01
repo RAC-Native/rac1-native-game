@@ -5,6 +5,7 @@
 // 0x15ed6c). Header shared_class341.h.
 //
 // The pad's pvars: the moby it follows (an index) +0, the glow's phase +0x18 and strength +0x1c.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class341.h>
 
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x2fc the moby he stands on)
 
 // The level's glow colours (its own data, five words): unlit +0, pressed +4 / +8, not pressed +0xc / +0x10.
 uint32_t glow_colours() {
@@ -40,9 +40,9 @@ uint32_t glow_colours() {
 void class341_glow(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const float dt = lwc1(0x0015ed6c);
-    if (lwu(HERO + 0x2fc) == m) {
+    if (hero_view().word_2fc.as<uint32_t>() == m) {
         approach_f(pv + 0x1c, 1.0f, fpu_add(dt, dt));
-        sb(m + 0xbc, lwu(0x001403e0) != 0 && lw(0x00140408) == 0x16 ? 1u : 0u);
+        sb(m + 0xbc, hero_view().slots[0].moby != 0 && hero_view().slots[0].item == 0x16 ? 1u : 0u);
     } else {
         approach_f(pv + 0x1c, 0.0f, dt);
     }
@@ -64,7 +64,7 @@ void class341_glow(uint32_t m) {
 // holding it releases (3) when the moby's bit 2 is set, the same way; released, back to rest. Then its glow.
 // orig: L5:0x002f8080 L7:0x002f5508 L11:0x002f30b0 L12:0x002ec478 L18:0x002ce800
 void class341_update(uint32_t m) {
-    const bool stood_on = lwu(HERO + 0x2fc) == m && lw(0x001413dc) == 0x13;
+    const bool stood_on = hero_view().word_2fc.as<uint32_t>() == m && hero_view().substate == 0x13;
     const uint32_t pv = lwu(m + 0x78);
     // the followed moby's +0xbc has `bit`, and the hero does not hold the pad down
     auto followed = [m, pv, stood_on](uint32_t bit) {

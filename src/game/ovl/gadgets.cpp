@@ -2,6 +2,7 @@
 // 0x2c1718 is the hand moby's (shown while the pad's button mask 0x1403f0 is held) and, with a
 // non-zero pvar +4, the pickup lying in the world (0x2c1778: it spins, and when the hero walks
 // up to it, within 1 in the plane and 2 in height, gives the item).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
@@ -13,7 +14,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 }  // namespace
 
 // The Trespasser pickup's frame: state 0 sets it on the floor (a probe 0.5 up, the hit's height
@@ -35,9 +35,9 @@ void trespasser_pickup_update(uint32_t m) {
     case 1: {
         swc1(m + 0x48, angle_add(lwc1(m + 0x48), lwc1(OV(0x00166c00u - 0x53d0))));
         if (ee_rem(lw(OV(0x0015f5cc)), 10) != 0) break;
-        if (lwu(P + 0x22a8) == 0) break;
-        if (!(vec2_distance(V(m + 0x10), V(P + 0x80)) < 1.0f)) break;
-        if (!(abs_f(lwc1(m + 0x18) - lwc1(P + 0x88)) < 2.0f)) break;
+        if (hero_view().health.as<uint32_t>() == 0) break;
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.0f)) break;
+        if (!(abs_f(lwc1(m + 0x18) - hero_view().pos.z) < 2.0f)) break;
         item_give(0x1a, 1);
         sb(m + 0x20, 2);
         break;
@@ -62,7 +62,7 @@ void trespasser_update(uint32_t m) {
         trespasser_pickup_update(m);
         return;
     }
-    sb(m + 0xbc, (lwu(0x0013cae0) & lwu(0x001403f0)) != 0 ? 1u : 0u);
+    sb(m + 0xbc, (lwu(0x0013cae0) & hero_view().slots[0].button) != 0 ? 1u : 0u);
 }
 
 // orig: (none) — the gadgets' updates for the moby classes' indirect calls.

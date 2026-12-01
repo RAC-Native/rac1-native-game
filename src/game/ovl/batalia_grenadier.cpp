@@ -5,6 +5,7 @@
 // it fades. With its helpers: the grenade's spawn and the choice of the next post. Registered in batalia_mobys.cpp.
 // Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at 0x161978 .. 0x161990, the
 // camera's position 0x1675c0 and yaw 0x1675d8), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
@@ -19,9 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
-constexpr uint32_t HERO_MOBY = 0x001413d0;  // the hero's moby
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -66,7 +64,7 @@ void knock_back(uint32_t m, uint32_t pv, uint32_t set, float out, float up) {
     swc1(pv + 0x80, fpu_mul(dt_sq(), 30.0f));
     swc1(pv + 0x84, u2f(0x3a03126fu));  // 0.0005
     sb(pv + 0xad, 0);
-    move_state_start(m, pv + 0x70, set, 1, 0, heading(lwc1(HERO_POS), lwc1(HERO_POS + 4), lwc1(m + 0x10), lwc1(m + 0x14)));
+    move_state_start(m, pv + 0x70, set, 1, 0, heading(hero_view().pos.x, hero_view().pos.y, lwc1(m + 0x10), lwc1(m + 0x14)));
     swc1(pv + 0xc0, 6.0f);
     swc1(pv + 0xc4, 10.0f);
 }
@@ -111,7 +109,7 @@ uint32_t grenadier_next_post_l8(uint32_t m) {
         const uint32_t post = lwu(L8_ADDR(0x0015ffd8)) + ((lhu(e) & 0x7fffu) << 8);
         if (lh(post + 0xa6) != 0x14d && lbu(post + 0xbc) == 0) {
             const float to_post = heading(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(post + 0x10), lwc1(post + 0x14));
-            const float to_hero = heading(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(HERO_POS), lwc1(HERO_POS + 4));
+            const float to_hero = heading(lwc1(m + 0x10), lwc1(m + 0x14), hero_view().pos.x, hero_view().pos.y);
             const float angle = angle_dist(to_post, to_hero);
             const float dist = vec3_distance(V(m + 0x10), V(post + 0x10));
             bool take;
@@ -216,7 +214,7 @@ void bat_class333_update_l8(uint32_t m) {
 
     sb(m + 0xa4, 0xff);
     sw(target_rec + 0x44, static_cast<uint32_t>(target_select_any(m, target_rec, 16.0f)));
-    if (lw(target_rec + 0x40) == 0) sw(target_rec + 0x40, lwu(HERO_MOBY));
+    if (lw(target_rec + 0x40) == 0) sw(target_rec + 0x40, hero_view().moby);
     const uint32_t target = lwu(target_rec + 0x40);
 
     switch (lbu(m + 0x20)) {  // (the table 0x1fbd90: states 0 .. 99; those not named here, and 100 and above: nothing)

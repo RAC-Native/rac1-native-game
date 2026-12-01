@@ -1,5 +1,6 @@
 // The checkpoint's save side (its restore, 0x285008, is in level_setup.cpp) and the table of the
 // level's collected things. Header checkpoint.h.
+#include <game/hero/hero.h>
 #include <game/ovl/checkpoint.h>
 
 #include <game/enhance/session_runtime.h>
@@ -42,7 +43,7 @@ void checkpoint_save_body(const Vec4& pos, uint32_t pos_a, uint32_t rot) {
         sw(OV(0x001ba4d0) + w, lwu(OV(0x001ba4d0) + w) | bit);
         sw(0x0014c190 + (level << 8) + w, lwu(0x0014c190 + (level << 8) + w) | bit);
     }
-    const uint32_t C = OV(0x001bb230), P = 0x0013f350;
+    const uint32_t C = OV(0x001bb230);
     const SoundView sv = sound_view();
     sw(C, 1);
     if constexpr (kShape) {
@@ -52,12 +53,12 @@ void checkpoint_save_body(const Vec4& pos, uint32_t pos_a, uint32_t rot) {
         V(C + 0x10) = pos;
         lq_sq(C + 0x20, rot);
     }
-    const uint32_t hero = lwu(P + 0x2080);
-    const int16_t t1 = lh(P + 0x22cc);
+    const uint32_t hero = hero_view().moby;
+    const int16_t t1 = hero_view().entry_state;
     const int32_t t5 = static_cast<int8_t>(lbu(0x001516d0 + 0x22));
     sw(C + 0x30, lwu(hero + 0x38));
     sw(C + 0x34, lwu(hero + 0x3c));
-    sw(C + 0x44, lbu(P + 0x20a4));
+    sw(C + 0x44, hero_view().form);
     sw(C + 0x38, lwu(hero + 0x80));
     sw(C + 0x48, hero);
     sw(C + 0x4c, static_cast<uint32_t>(static_cast<int32_t>(t1)));

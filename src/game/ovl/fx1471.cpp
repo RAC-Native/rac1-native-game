@@ -1,4 +1,5 @@
 // Ported overlay code: class-1471 effect manager's beams (the class-1440 shooting robot's beam).
+#include <game/hero/hero.h>
 #include <game/ovl/fx1471.h>
 
 #include <game/math/vecmath.h>
@@ -74,7 +75,7 @@ void fx1471_effect_start(uint32_t p0, uint32_t p1) {
     Vec4 diff{};
     vec3_sub(diff, V(OV(0x001e6de0u) + off16), basis.r[3]);
     vec3_set_length(basis.r[0], diff, 1.0f);
-    vec3_cross_ba(basis.r[1], basis.r[0], V(0x0013f5e0u));
+    vec3_cross_ba(basis.r[1], basis.r[0], hero_view().up.ref());
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);
     vec3_cross_ba(basis.r[2], basis.r[1], basis.r[0]);
 
@@ -194,7 +195,7 @@ void fx1471_beam_prepare(uint32_t p0, uint32_t p1) {
     basis.r[3].w = 1.0f;
     vec3_sub(basis.r[0], camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], basis.r[0], 1.0f);
-    vec3_cross_ba(basis.r[1], basis.r[0], V(0x0013f5e0u));
+    vec3_cross_ba(basis.r[1], basis.r[0], hero_view().up.ref());
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);
     vec3_cross_ba(basis.r[2], basis.r[1], basis.r[0]);
 
@@ -248,7 +249,7 @@ void fx1471_beam_prepare(uint32_t p0, uint32_t p1) {
     basis.r[3] = V(OV(0x001e6e10u) + (p1 << 4));
     vec3_sub(basis.r[0], camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], basis.r[0], 1.0f);
-    vec3_cross_ba(basis.r[1], basis.r[0], V(0x0013f5e0u));
+    vec3_cross_ba(basis.r[1], basis.r[0], hero_view().up.ref());
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);
     vec3_cross_ba(basis.r[2], basis.r[1], basis.r[0]);
 
@@ -349,7 +350,7 @@ void fx1471_beam_strip(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
     Vec4 span{};
     vec3_sub(span, V(OV(0x001e6de0u) + (p5 << 4)), beam_frame.r[3]);
     vec3_set_length(beam_frame.r[0], span, 1.0f);
-    vec3_cross_ba(beam_frame.r[1], beam_frame.r[0], V(0x0013f5e0u));
+    vec3_cross_ba(beam_frame.r[1], beam_frame.r[0], hero_view().up.ref());
     vec3_set_length(beam_frame.r[1], beam_frame.r[1], -1.0f);
     vec3_cross_ba(beam_frame.r[2], beam_frame.r[1], beam_frame.r[0]);
 

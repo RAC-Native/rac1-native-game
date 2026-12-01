@@ -4,6 +4,7 @@
 // anti-air turret who plays the Blarg Fleet movie and gives the Metal Detector, with his scene helper and the turret-mount
 // helper). Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR, the base ELF's
 // are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -24,10 +25,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;
-constexpr uint32_t HERO_POS = 0x0013f3d0;
-constexpr uint32_t HERO_LOOK = 0x0013f420;
-constexpr uint32_t HERO_VEL = 0x0013f450;
 
 // The shared head-tracking and joint-node spring tail of Batalia's four NPCs: while animation `idle_anim` plays, tracks
 // Ratchet's look point (0x13f420) within 8 horizontally and pi/2 in yaw, or wanders to a random target every 180 .. 300
@@ -45,18 +42,18 @@ void npc_head_look(uint32_t m, uint32_t pv, uint32_t idle_anim, uint32_t wander_
 
     if (lbu(m + 0x53) == idle_anim) {
         looking = true;
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 8.0f) {
-            const float yaw = atan2_f(fpu_sub(lwc1(HERO_LOOK), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_LOOK + 4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), yaw) < u2f(0x3fc90fdbu)) {
-                if (u2f(0x3c23d70au) < vec3_length(V(HERO_VEL))) sw(track, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(track, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(track)));
             } else if (lw(track) != 0) {
                 sw(track, 0);
-                lq_sq(wander, HERO_LOOK);
+                lq_sq(wander, hero_view().centre.ee_addr());
             }
         } else if (lw(track) != 0) {
             sw(track, 0);
-            lq_sq(wander, HERO_LOOK);
+            lq_sq(wander, hero_view().centre.ee_addr());
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(timer))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -68,7 +65,7 @@ void npc_head_look(uint32_t m, uint32_t pv, uint32_t idle_anim, uint32_t wander_
             vec3_add(V(wander), V(wander), V(m + 0x10));
         }
         if (lw(track) != 0) {
-            lq_sq(tp, HERO_LOOK);
+            lq_sq(tp, hero_view().centre.ee_addr());
             k = fast_k;
         } else {
             lq_sq(tp, wander);
@@ -195,9 +192,9 @@ void bat_class774_update_l8(uint32_t m) {
         if (lh(pv + 6) != 2) {
             sb(m + 0x20, 4);
         } else {
-            swc1(HERO_POS, 130.5f);
-            swc1(HERO_POS + 8, 46.0f);
-            swc1(HERO_POS + 4, 299.5f);
+            hero_view().pos.x = 130.5f;
+            hero_view().pos.z = 46.0f;
+            hero_view().pos.y = 299.5f;
             sb(m + 0x20, 6);
         }
         break;
@@ -270,7 +267,7 @@ void bat_class1130_update_l8(uint32_t m) {
             level_mark_visited(0xa);
             level_arrival_message(0xa);
             checkpoint_mark_collected(lbu(m + 0xb0));
-            checkpoint_save(HERO_POS, HERO_POS + 0x10);
+            checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
             level_change_request(0, -1);
             moby_retire(m);
             return;
@@ -335,7 +332,7 @@ void bat_class1144_update_l8(uint32_t m) {
         if (lw(pv + 0x64) >= 0) talk_init(m, pv + 0x20);
         break;
     case 1:
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 8.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
             checkpoint_mark_collected(lbu(m + 0xb0));
             sb(m + 0x20, 2);
         }
@@ -345,7 +342,7 @@ void bat_class1144_update_l8(uint32_t m) {
             const uint32_t next_anim = static_cast<uint32_t>(rand_mod(2) + 1);
             moby_anim_set(m, next_anim, 0, frame_scale_i(0x14));
         }
-        if (lw(PLAYER + 0x2fc) == 0 && (frame_scale_i(0x1e) < lw(PLAYER + 0x300) || lh(pv + 0x56) != 0)) {
+        if (hero_view().word_2fc == 0 && (frame_scale_i(0x1e) < hero_view().word_300 || lh(pv + 0x56) != 0)) {
             talk_update(m, pv + 0x20);
             hero_walk_to_l1(u2f(0x400ccccdu), m);
         }

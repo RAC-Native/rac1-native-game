@@ -4,6 +4,7 @@
 // the path +0x41c) on the legged walker (eudora_walker.cpp, its record at pvars +0x1a0) and strikes it close up; hit, it
 // recoils, is stunned (+0x404), or dies (knocked back, then explodes). Header eudora_mobys.h; registered in
 // eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/lib/libc.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position)
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
 const float kPi = u2f(0x40490fdbu);
@@ -127,7 +127,7 @@ void eud_class217_update_l4(uint32_t m) {
         int32_t reaction = moby_hit_react(m, hit, pv + 0x20, 0, hit_state, hit_dmg, 0, 4);
         if (hit != 0 && lwc1(hit_dmg) != 0.0f && lbu(m + 0x20) != 0) {
             const uint32_t src = lwu(hit + 0x20);
-            const uint32_t from = (src == 0 || src == lwu(0x001403e0)) ? HERO + 0x80 : src + 0x10;
+            const uint32_t from = (src == 0 || src == hero_view().slots[0].moby) ? hero_view().pos.ee_addr() : src + 0x10;
             swc1(hit_yaw, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(from)), fpu_sub(lwc1(m + 0x14), lwc1(from + 4))));
             sw(pv + 0xe4, 9);
             swc1(pv + 0xd4, fpu_mul(dt_sq(), 12.0f));
@@ -295,7 +295,7 @@ void eud_class217_update_l4(uint32_t m) {
         if (turn_up && lbu(m + 0x53) != 0xd && (lbu(m + 0x53) != 6 || anim_ended()) && in_sight())
             biped_anim_set(m, 0xd, 0, frame_scale_i(0x18));
         const int32_t box = lw(pv + 0x430);
-        if (box != -1 && lw(pv + 0x434) != -1 && lh(pv + 0x43a) == 0 && (alerted || point_in_box(HERO + 0x80, box) != 0)) {
+        if (box != -1 && lw(pv + 0x434) != -1 && lh(pv + 0x43a) == 0 && (alerted || point_in_box(hero_view().pos.ee_addr(), box) != 0)) {
             sb(m + 0x20, 4);  // off along its path
             sb(m + 0xbc, lbu(m + 0xbc) | 1u);
             sh(pv + 0x43a, 1);
@@ -449,7 +449,7 @@ void eud_class217_update_l4(uint32_t m) {
     // ---- every frame: the colour pulse, the push away from the hero, the twitch, the fall, the head, the rider
     color_pulse_update(m, pv + 0xb0);
     if (0.0f < lwc1(pv + 0x42c)) {
-        const float away = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84)));
+        const float away = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
         swc1(step, fpu_mul(cos_vu(away), lwc1(pv + 0x42c)));
         swc1(step + 8, 0.0f);
         swc1(step + 4, fpu_mul(sin_vu(away), lwc1(pv + 0x42c)));

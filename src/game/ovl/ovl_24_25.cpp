@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/sections.h>
@@ -159,7 +160,7 @@ uint32_t moby_pvar_word0(uint32_t moby) {
 }
 
 // orig: 0x0025d1b8
-void moby_copy_hero_color(uint32_t moby) { sd(moby + 0x38, ld(lwu(g::HERO_MOBY) + 0x38)); }
+void moby_copy_hero_color(uint32_t moby) { sd(moby + 0x38, ld(hero_view().moby + 0x38)); }
 
 // orig: 0x0025e3b8 — moby pointer inside [*(gp-0x6c28), *(gp-0x6c20)] and class 500..540.
 int32_t moby_in_range_class_500(uint32_t moby) {
@@ -2001,8 +2002,8 @@ void moby_update_transform_kept(uint32_t m) { moby_transform_core(m, true); }
 namespace {
 // "in a vehicle/turret" test shared by the map conditions (sub-states 0x11/0x12 or +0x12e4 == 1)
 static bool hero_riding() {
-    if (static_cast<uint32_t>(lw(g::PLAYER + 0x208c) - 0x11) < 2u) return true;
-    return lbu(g::PLAYER + 0x12e4) == 1;
+    if (static_cast<uint32_t>(hero_view().substate - 0x11) < 2u) return true;
+    return hero_view().byte_12e4 == 1;
 }
 static int32_t flag_set(uint32_t a) { return lbu(a) != 0 ? 1 : 0; }
 }  // namespace
@@ -2022,14 +2023,14 @@ namespace {
 static int32_t mc_248bf0(int32_t x, int32_t y, float, float, float) { return map_side(x, y, 0xd3, 0xdb, 0x129, 0xf9); }
 // orig: 0x00248c48
 static int32_t mc_248c48(int32_t, int32_t y, float, float, float z) {
-    const bool sub10 = lw(g::PLAYER + 0x208c) == 0x10;
+    const bool sub10 = hero_view().substate == 0x10;
     const bool ride = hero_riding();
     if (y < 0xc8) return (39.5f <= z && z <= 42.5f && !ride) ? 1 : 0;
     return (87.0f <= z && !sub10) ? 1 : 0;
 }
 // orig: 0x00248d08
 static int32_t mc_248d08(int32_t x, int32_t, float, float, float z) {
-    const bool sub10 = lw(0x001413dc) == 0x10;
+    const bool sub10 = hero_view().substate == 0x10;
     if (x < 0x100) return flag_set(0x0013d396);
     return (58.0f <= z && z <= 86.0f && !sub10) ? 1 : 0;
 }
@@ -2136,7 +2137,7 @@ static int32_t mc_249630(int32_t x, int32_t y, float, float, float z) {
 // orig: 0x002496f8
 static int32_t mc_2496f8(int32_t, int32_t y, float, float, float) {
     if (y < 0x101) return flag_set(0x0013d3bd);
-    return lw(0x001413dc) == 0xf ? 1 : 0;
+    return hero_view().substate == 0xf ? 1 : 0;
 }
 // orig: 0x00249728
 static int32_t mc_249728(int32_t x, int32_t, float, float, float z) { return x < 0xe0 ? (47.75f <= z ? 1 : 0) : (z < 29.0f ? 1 : 0); }
@@ -2275,7 +2276,7 @@ void map_reveal(uint32_t pos) {
     if (!(-1 < level)) level = 0;
     if (!(level < 0x13)) level = 0;
     const bool ride = hero_riding();
-    const int32_t sub = lw(g::PLAYER + 0x208c);
+    const int32_t sub = hero_view().substate;
     const bool sub_f = sub == 0xf, sub_10 = sub == 0x10;
     int32_t allowed[16];
     for (uint32_t r = 0; r < 16; ++r) {
@@ -2284,7 +2285,7 @@ void map_reveal(uint32_t pos) {
         const uint32_t R = OV(0x00182ba0) + static_cast<uint32_t>(level) * 256 + r * 16;
         const float lo = lwc1(R + 0), hi = lwc1(R + 4);
         if (!(lo == hi)) {
-            const float hz = lwc1(lw(g::PLAYER + 0x2080) + 0x18);
+            const float hz = lwc1(hero_view().moby.as<int32_t>() + 0x18);
             if (hz < lo || hi < hz) {
                 allowed[r] = 0;
                 continue;
@@ -2300,7 +2301,7 @@ void map_reveal(uint32_t pos) {
         else if ((f & 8) != 0 && sub_10) ok = false;
         else if ((f & 0x10) != 0 && !sub_f) ok = false;
         else if ((f & 0x20) != 0 && sub_f) ok = false;
-        else if ((f & 0x40) != 0 && lh(g::PLAYER + 0x308) == 0) ok = false;
+        else if ((f & 0x40) != 0 && hero_view().half_308 == 0) ok = false;
         else if ((f & 0x80) != 0 && lw(OV(0x001844a8) + static_cast<uint32_t>(idx) * 4) == 0) ok = false;
         for (uint32_t b = 0; ok && b < 8; ++b) {
             if ((f & (0x100u << b)) == 0) continue;

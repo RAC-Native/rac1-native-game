@@ -12,6 +12,7 @@
 // vector), the path's leg +0x40 and its fraction +0x44, the two paths' lengths +0x48 / +0x4c, the distance flown +0x50, the
 // phase +0x54 (0 fading in, 1 flying, 2 fading out, 3 done), the timer +0x56, the field of view's eight path points
 // +0x58 (halves, -1 none) with their angles +0x68, the starting field of view +0x88.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_cam19.h>
 
 #include <game/math/vecmath.h>
@@ -27,8 +28,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position
-constexpr uint32_t WORLD_UP = 0x0013f5e0;  // (a vector of the hero's block: its negation is the camera's up)
 
 uint32_t cam_data(uint32_t cam) { return lvd::camera_data_of(lvd::camera(camera_at(cam).level_index)); }
 uint32_t level_path(int32_t idx) { return lvd::path(idx); }
@@ -51,7 +50,7 @@ void measure_path(uint32_t path, uint32_t total) {
 
 // the camera's rows from its look direction `dir`: forward, side (with the up `up`), up
 void aim(uint32_t cam, uint32_t dir, uint32_t up) {
-    vec3_scale(V(up), V(WORLD_UP), -1.0f);
+    vec3_scale(V(up), hero_view().up.ref(), -1.0f);
     vec3_set_length(camera_at(cam).rows[0].ref(), V(dir), 1.0f);
     vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(up));
     vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
@@ -74,12 +73,12 @@ void moby_point(uint32_t data, uint32_t off, uint32_t at) {
 int32_t cam_type19_zone(uint32_t cam) {
     const uint32_t d = cam_data(cam);
     int32_t in;
-    if (lw(d + 0xc) >= 0) in = point_in_box(HERO_POS, lw(d + 0xc));
-    else if (lw(d + 0x10) >= 0) in = point_in_cylinder(HERO_POS, lw(d + 0x10));
-    else if (lw(d + 8) >= 0) in = point_in_sphere(HERO_POS, lw(d + 8));
+    if (lw(d + 0xc) >= 0) in = point_in_box(hero_view().pos.ee_addr(), lw(d + 0xc));
+    else if (lw(d + 0x10) >= 0) in = point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x10));
+    else if (lw(d + 8) >= 0) in = point_in_sphere(hero_view().pos.ee_addr(), lw(d + 8));
     else if (lw(d + 0x14) >= 0) {
         const uint32_t poly = level_path(lw(d + 0x14));
-        in = point_in_polygon(HERO_POS, poly + 0x10, lvd::path_n(poly));
+        in = point_in_polygon(hero_view().pos.ee_addr(), poly + 0x10, lvd::path_n(poly));
     } else {
         return lbu(d + 0x38) != 0 && lbu(d + 0x39) == 0 ? 1 : 0;
     }
@@ -95,8 +94,8 @@ int32_t cam_type19_accept(uint32_t cam, uint32_t other) {
     if (lbu(d + 0x38) != 0 && camera_at(other).type != 0x13) return 1;
     if (other != 0 && camera_at(other).request == 0 && !(camera_at(other).priority < camera_at(cam).priority)) return 0;
     if (cam_type19_zone(cam) == 0) return 0;
-    if (lw(d + 0x48) >= 0 && lw(0x001413dc) != lw(d + 0x48)) return 0;
-    if (lw(d + 0x44) >= 0 && lw(0x001413d4) != lw(d + 0x44)) return 0;
+    if (lw(d + 0x48) >= 0 && hero_view().substate != lw(d + 0x48)) return 0;
+    if (lw(d + 0x44) >= 0 && hero_view().state != lw(d + 0x44)) return 0;
     return 1;
 }
 

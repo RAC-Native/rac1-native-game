@@ -3,6 +3,7 @@
 // - class 92 (L15:0x002a36d0): vertical sliding door (also used in the Giant Clank arena with a level flag)
 // - class 93 (L15:0x002a3ba8): hinged swinging door triggered by proximity boxes or a linked switch moby
 // The original's order of calls and float operations is preserved.
+#include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/lib/libgcc_fp.h>
@@ -19,7 +20,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 constexpr uint32_t SOUND_SLOT_STRIDE = 0x70u;
 
 void ensure_door_sound(uint32_t m, uint32_t ch_addr) {
@@ -91,7 +91,7 @@ void qua_class67_update_l15(uint32_t m) {
                 }
             }
         }
-        if (point_in_box(HERO_POS, lw(pv + 0x10)) != 0 || open) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) != 0 || open) {
             sb(m + 0x20, 2);
         }
         break;
@@ -123,7 +123,7 @@ void qua_class67_update_l15(uint32_t m) {
         break;
     }
     case 3: {  // (0x0029b2f0)
-        if (point_in_box(HERO_POS, lw(pv + 0x14)) == 0 &&
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x14)) == 0 &&
             point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x14)) == 0) {
             sb(m + 0x20, 4);
         }
@@ -141,7 +141,7 @@ void qua_class67_update_l15(uint32_t m) {
             sb(m + 0x20, 1);
         }
         slide_horizontal(m, pv);
-        if (point_in_box(HERO_POS, lw(pv + 0x10)) != 0 ||
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) != 0 ||
             point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x10)) != 0) {
             sb(m + 0x20, 2);
         }
@@ -207,8 +207,8 @@ void qua_class92_update_l15(uint32_t m) {
                 sw(pv + 0x28, 1);
             }
         } else {
-            if (point_in_box(HERO_POS, lw(pv + 0x10)) != 0) {
-                if (lw(pv + 0x20) == -1 || lbu(0x001413f4u) == 2) {
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) != 0) {
+                if (lw(pv + 0x20) == -1 || hero_view().form == 2) {
                     sb(m + 0x20, 2);
                 }
             }
@@ -239,9 +239,9 @@ void qua_class92_update_l15(uint32_t m) {
             sw(L15_ADDR(0x00184aa8u), 1);
         }
         bool close = false;
-        if (point_in_box(HERO_POS, lw(pv + 0x14)) != 0 ||
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x14)) != 0 ||
             point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x14)) != 0) {
-            if (point_in_box(HERO_POS, lw(pv + 0x20)) != 0 && lw(pv + 0x28) == 0) {
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 && lw(pv + 0x28) == 0) {
                 close = true;
             }
         } else if (lw(pv + 0x28) == 0) {
@@ -268,7 +268,7 @@ void qua_class92_update_l15(uint32_t m) {
             }
         }
         apply_z();
-        if (point_in_box(HERO_POS, lw(pv + 0x10)) != 0 ||
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) != 0 ||
             point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x10)) != 0) {
             sb(m + 0x20, 2);
         }
@@ -278,7 +278,7 @@ void qua_class92_update_l15(uint32_t m) {
         if (lbu(0x0013dd50u) != 0) {
             swc1(m + 0x18, fpu_sub(lwc1(pv + 0x8), lwc1(L15_ADDR(0x001614f8u))));
             sw(L15_ADDR(0x00184aa8u), 1);
-        } else if (lbu(0x001413f4u) != 2) {
+        } else if (hero_view().form != 2) {
             sb(m + 0x20, 1);
             swc1(m + 0x18, lwc1(pv + 0x8));
             sw(L15_ADDR(0x00184aa8u), 0);
@@ -298,10 +298,10 @@ void qua_class93_update_l15(uint32_t m) {
 
     if (linked_idx == -1) {
         if (lbu(m + 0x20) != 0) {
-            if (point_in_box(HERO_POS, lw(pv + 0x4)) != 0 ||
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x4)) != 0 ||
                 point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x4)) != 0) {
                 open = true;
-            } else if (point_in_box(HERO_POS, lw(pv + 0x8)) == 0 &&
+            } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x8)) == 0 &&
                        point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x8)) == 0) {
                 close = true;
             }

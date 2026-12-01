@@ -3,6 +3,7 @@
 // and the base ELF's hero moby byte 0x1413f4. Header shared_class250.h.
 //
 // The pvars: +0 armed, +4 the frames it waits, +8 the timer.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class250.h>
 
 #include <game/math/vecmath.h>
@@ -28,7 +29,7 @@ bool anim_done(uint32_t m) { return (lbu(m + 0x70) & 2) != 0; }
 // orig: L14:0x002d96e0 L15:0x002c6f08
 void class250_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lbu(0x001413f4) == 2) sw(m + 0x94, 0);
+    if (hero_view().form == 2) sw(m + 0x94, 0);
     else sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
     switch (lbu(m + 0x20)) {  // (the level's jump table of eight states)
     case 0:  // (L14:0x002d9744)

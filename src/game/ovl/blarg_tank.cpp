@@ -4,6 +4,7 @@
 // fixes102_blarg_far_debris), which the PAL disc 2.00's own build has whatever the fix's row. Header blarg_own.h;
 // registered in blarg_mobys.cpp (its four draw callbacks 0x3003f0 / 0x300588 / 0x300720 / 0x300958 are blarg_part2's).
 // Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -22,8 +23,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0 a direction, +0x80 his position, +0x90 his rotation)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -36,7 +35,7 @@ void tank_fade(int32_t t) {
 // the hero's place mark (the box pvar +0xc's centre) put where he stands, half a unit lower, and the mark used up
 void mark_hero_place(uint32_t pv) {
     const uint32_t b = lvd::box(lvd::BOXES, lw(pv + 0xc));
-    lvd::copy_shape_row(b + 0x30, HERO_POS);
+    lvd::copy_shape_row(b + 0x30, hero_view().pos.ee_addr());
     lvd::set_shape_f32(b + 0x38, fpu_sub(lvd::shape_f32(b + 0x38), 0.5f));
     sw(pv + 0xc, 0xffffffffu);
 }
@@ -101,7 +100,7 @@ void blg_class1083_update_l6(uint32_t m) {
         const int32_t trigger = lw(pv + 0x8);
         const bool set_off = trigger >= 0 && lbu(lwu(L6_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(trigger) << 8) + 0xbc) != 0;
         if (!set_off && lw(pv + 0x20) != -1) break;
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 32.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 32.0f) {
             sb(m + 0x20, 2);
             sw(pv + 0x24, static_cast<uint32_t>(frame_scale_i(0x1e)));
         } else {
@@ -161,10 +160,10 @@ void blg_class1083_update_l6(uint32_t m) {
         lvd::shape_copy_row(at, cam + 0x30);
         lvd::shape_copy_row(rot, cam + 0x70);
         swc1(rot, fpu_mul(lwc1(L6_ADDR(0x00162050)), u2f(0x3c8efa35u)));
-        lq_sq(to, HERO_POS);
-        lq_sq(to_rot, PLAYER + 0x90);
+        lq_sq(to, hero_view().pos.ee_addr());
+        lq_sq(to_rot, hero_view().rot.ee_addr());
         swc1(to_rot + 4, lwc1(rot + 4));
-        vec3_set_length(V(back), V(PLAYER), -2.0f);
+        vec3_set_length(V(back), hero_view().matrix.r0.ref(), -2.0f);
         vec3_add(V(to), V(to), V(back));
         swc1(to + 8, fpu_add(lwc1(to + 8), u2f(0x3f59999au)));  // 0.85
         vec3_lerp(V(at), V(at), V(to), lwc1(pv + 0x18));
@@ -174,7 +173,7 @@ void blg_class1083_update_l6(uint32_t m) {
         break;
     }
     case 4:
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 16.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 16.0f) {
             mark_hero_place(pv);
             sb(m + 0x20, 5);
         }

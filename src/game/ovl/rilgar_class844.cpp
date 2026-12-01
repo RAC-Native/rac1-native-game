@@ -11,6 +11,7 @@
 // centre, +0x88 the time it hangs (frames, a float), +0x8c a timer, +0x90 / +0x94 the sway's yaw speeds, +0x98 / +0x9c the
 // sway's phases and +0xa0 / +0xa4 their steps, +0xa8 the sound slot, +0xac the companion moby.
 // States: 0 set up, 1 at home (swaying), 2 leaping, 3 hanging, 4 sinking.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -23,7 +24,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f3d0;  // the hero's position (the hero's block 0x13f350 + 0x80)
 constexpr float DEG = 0.01745329238474369f;  // (0x3c8efa35)
 
 float frame_time() { return lwc1(0x0015ed6c); }
@@ -112,9 +112,9 @@ void ril_30f218_l5(uint32_t m, float lo, float hi) {
 void ril_30f408_l5(uint32_t m, float k, float s) {
     const uint32_t pv = lwu(m + 0x78);
     float roll = 0.0f, pitch = 0.0f;
-    if (lwu(0x0013f64c) == m && lh(0x0013f65e) == 0) {
+    if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) {
         Vec4 d{};
-        vec3_sub(d, V(HERO), V(m + 0x10));
+        vec3_sub(d, hero_view().pos.ref(), V(m + 0x10));
         pitch = fpu_mul(k, vec3_dot(d, V(m + 0xc0)));
         roll = fpu_mul(-k, vec3_dot(d, V(m + 0xd0)));
     }
@@ -192,7 +192,7 @@ void ril_class844_update_l5(uint32_t m) {
     }
     case 1: {  // (0x0030e9fc) at home: leaps once the hero has been within 24 for the timer
         ril_30f408_l5(m, 0.0f, 8.0f);
-        if (lw(L5_ADDR(0x0015f5c4)) == 0 && vec2_distance(V(m + 0x10), V(HERO)) < 24.0f && tick(pv + 0x8c) != 0) {
+        if (lw(L5_ADDR(0x0015f5c4)) == 0 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 24.0f && tick(pv + 0x8c) != 0) {
             sb(m + 0x20, 2);
             vec_clear(V(pv + 0x60));
             const float g = fpu_mul(lwc1(L5_ADDR(0x00161dac)), frame_time_sq());
@@ -257,14 +257,14 @@ void ril_class844_update_l5(uint32_t m) {
     }
 
     // the hero under it (lower by 2) within the reach 0x161e00: pushed away from it
-    if (lwc1(HERO + 8) < fpu_sub(lwc1(m + 0x18), 2.0f) && vec2_distance(V(m + 0x10), V(HERO)) < lwc1(L5_ADDR(0x00161e00))) {
+    if (hero_view().pos.z < fpu_sub(lwc1(m + 0x18), 2.0f) && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < lwc1(L5_ADDR(0x00161e00))) {
         const uint32_t dir = sp + 0x40, at = sp + 0x50;
-        swc1(dir, fpu_mul(cos_vu(atan2_f(fpu_sub(lwc1(HERO), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 4), lwc1(m + 0x14)))), 0.2f));
-        swc1(dir + 4, fpu_mul(sin_vu(atan2_f(fpu_sub(lwc1(HERO), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 4), lwc1(m + 0x14)))), 0.2f));
+        swc1(dir, fpu_mul(cos_vu(atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)))), 0.2f));
+        swc1(dir + 4, fpu_mul(sin_vu(atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)))), 0.2f));
         sw(dir + 8, 0);
-        V(at) = V(HERO);
+        V(at) = hero_view().pos.ref();
         swc1(at + 8, fpu_add(lwc1(at + 8), 0.75f));
-        sub_00259bc8(lwu(0x001413d0), m, 1, at, dir, lwc1(dir + 8));
+        sub_00259bc8(hero_view().moby, m, 1, at, dir, lwc1(dir + 8));
     }
 
     // what stands on it carried, the companion moby (class 0x388, spawned once) kept at its point

@@ -2,6 +2,7 @@
 // TXT(0x2ee6), checkpoint, level restart), with the two props he spawns while 0x13da1c is zero (classes 0x4c1 and 0x196).
 // Level 12 only: the addresses are Hoven's (`orig: L12:`), the level's own data L12_ADDR, the base ELF's bare.
 // Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his place, +0xd0 his head's, +0x100 his move)
 
 struct Frame {
     uint32_t n, sp;
@@ -90,18 +90,18 @@ void hov_class328_update_l12(uint32_t m) {
         look_active = true;
         const uint32_t pos = m + 0x10;
         bool tick_timer = false, at_hero = false;
-        if (vec2_distance(V(pos), V(HERO + 0x80)) < 8.0f) {
-            const float yaw = atan2_f(fpu_sub(lwc1(HERO + 0xd0), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0xd4), lwc1(m + 0x14)));
+        if (vec2_distance(V(pos), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), yaw) < u2f(0x3fc90fdbu)) {
                 at_hero = true;
-                if (u2f(0x3c23d70au) < vec3_length(V(HERO + 0x100))) sw(pv + 0x184, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(pv + 0x184, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else tick_timer = true;
             }
         }
         if (tick_timer) timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x184)));
         if (!at_hero && lwu(pv + 0x184) != 0) {
             sw(pv + 0x184, 0);
-            lq_sq(pv + 0x170, HERO + 0xd0);
+            lq_sq(pv + 0x170, hero_view().centre.ee_addr());
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x188))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -112,7 +112,7 @@ void hov_class328_update_l12(uint32_t m) {
             vec3_add(V(pv + 0x170), V(pv + 0x170), V(pos));
         }
         if (lwu(pv + 0x184) != 0) {
-            lq_sq(sp, HERO + 0xd0);
+            lq_sq(sp, hero_view().centre.ee_addr());
             spring_k = u2f(0x3d23d70au);
             spring_d = u2f(0x3e99999au);
         } else {

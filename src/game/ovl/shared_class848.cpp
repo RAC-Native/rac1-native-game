@@ -5,6 +5,7 @@
 //
 // The pvars: +0 the velocity, +0xc the height it keeps to, +0x10 its owner (the helicopter), +0x14 the timer, +0x18 the gun
 // that fired last (0 / 1).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class848.h>
 
 #include <game/collision/collision.h>
@@ -44,7 +45,7 @@ void sound_end(uint32_t slot, uint32_t owner) {
 bool hit_ends(uint32_t m) {
     const uint32_t hit = coll_hit_moby();
     if (hit == 0) return false;
-    if (hit == lwu(0x001413d0) || lh(hit + 0xa6) == 0x1df) {
+    if (hit == hero_view().moby || lh(hit + 0xa6) == 0x1df) {
         sb(m + 0x20, 2);
         return true;
     }

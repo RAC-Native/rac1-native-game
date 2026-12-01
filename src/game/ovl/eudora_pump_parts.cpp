@@ -4,6 +4,7 @@
 // it settles, and holds another moby (pvars +4) at its joint 0. Both play a loop sound while the work moves and a stop
 // sound at either end. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`);
 // Eudora-only data is L4_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/ovl/eudora_mobys.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -137,8 +138,8 @@ void eud_class434_update_l4(uint32_t m) {
             sb(m + 0x20, 2);
         } else if (lw(pv + 4) != -1 && lw(pv + 0xc) == 0) {
             // the work done: settling once the hero (standing, state < 2, 9 or 0xc) stands on the held moby
-            const uint32_t st = lwu(0x0013f350 + 0x208c);
-            if ((st < 2 || st == 9 || st == 0xc) && lwu(0x0013f350 + 0x2fc) == moby_at(lw(pv + 4))) sb(m + 0x20, 2);
+            const uint32_t st = hero_view().substate.as<uint32_t>();
+            if ((st < 2 || st == 9 || st == 0xc) && hero_view().word_2fc.as<uint32_t>() == moby_at(lw(pv + 4))) sb(m + 0x20, 2);
         }
         sounds(pp);
         break;

@@ -4,6 +4,7 @@
 // hand-ported from Umbris's own overlay. Header umbris_mobys.h, registered in umbris_mobys.cpp. Addresses are Umbris's
 // (`orig: L7:`); the base ELF's are bare (the frame time 0x15ed6c, its square 0x15ed70, the hero's moby 0x1413d0), the
 // hit record the collision facades'.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys.h>
@@ -60,7 +61,7 @@ void umb_class1046_update_l7(uint32_t m) {
         return;
     }
     sub_001f93e0(L7_ADDR(0x0030dcf0), m);
-    umb_30e0e0_l7(lwu(0x001413d0), m, pv);
+    umb_30e0e0_l7(hero_view().moby, m, pv);
     for (uint32_t o = lwu(L7_ADDR(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) umb_30e0e0_l7(o, m, pv);
 }
 

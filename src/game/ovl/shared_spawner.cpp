@@ -11,6 +11,7 @@
 // +0x90, the outer radius +0x9c, four boxes +0xa0, the trigger box +0xd0, the pods' gravity +0xdc and speed +0xe4, the
 // moby indices of its mobys +0xe8 (18; -1 none). A pod's pvars: its velocity +0, its Spawner +0x10, its timer +0x14,
 // the moby it brought +0x18, the flags +0x1c, the sound timer +0x20.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_spawner.h>
 
 #include <game/collision/collision.h>
@@ -29,7 +30,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position
 constexpr uint32_t POD_CLASS = 0x221;      // class 545
 constexpr uint32_t LIST_LEN = 18;          // the Spawner's moby indices (+0xe8)
 const float kPi = u2f(0x40490fdbu);
@@ -124,13 +124,13 @@ void class455_update(uint32_t m) {
     }
     count_live_pods(pv);
 
-    const float hero_dist = vec2_distance(V(pos), V(HERO_POS));
+    const float hero_dist = vec2_distance(V(pos), hero_view().pos.ref());
     const bool within_outer = hero_dist < lwc1(pv + 0x9c);
     const bool within_inner = hero_dist < lwc1(pv + 0x90);
     const bool timer_out = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x88))) != 0;
     bool room = lbu(pv + 0x86) < lbu(pv + 0x87);
     bool in_box = false;
-    if (lw(pv + 0xd0) != -1) in_box = point_in_box(HERO_POS, lw(pv + 0xd0)) != 0;
+    if (lw(pv + 0xd0) != -1) in_box = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xd0)) != 0;
     bool triggered;
     switch (lbu(pv + 0x82)) {
     case 0: triggered = within_outer; break;
@@ -248,7 +248,7 @@ void class455_update(uint32_t m) {
                 const float count = int_to_float(static_cast<int32_t>(lbu(pv + 0x86)));
                 const float slots = int_to_float(static_cast<int32_t>(lbu(pv + 0x87) + 1));
                 const float angle = angle_wrap_mod(fpu_sub(fpu_div(fpu_mul(fpu_add(count, count), kPi), slots), kPi));
-                float radius = fpu_mul(vec2_distance(V(pos), V(HERO_POS)), 0.5f);
+                float radius = fpu_mul(vec2_distance(V(pos), hero_view().pos.ref()), 0.5f);
                 if (spread) radius = rand_range_f(radius, 3.0f);
                 if (radius < 3.0f) radius = 3.0f;
                 swc1(step, fpu_mul(cos_vu(angle), radius));
@@ -258,7 +258,7 @@ void class455_update(uint32_t m) {
                 break;
             }
             case 1: {  // (0x002e6c54) halfway toward the hero
-                vec3_sub(V(step), V(HERO_POS), V(at));
+                vec3_sub(V(step), hero_view().pos.ref(), V(at));
                 sw(step + 8, 0);
                 vec3_scale(V(step), V(step), 0.5f);
                 if (spread) vec3_set_length(V(step), V(step), rand_range_f(vec3_length(V(step)), 3.0f));
@@ -272,7 +272,7 @@ void class455_update(uint32_t m) {
                 for (uint32_t i = 0; i < 4; ++i) {
                     if (lw(taken + i * 4) == 1) continue;
                     if (class455_box_point(lw(pv + 0xa0 + i * 4), cand) != 0) continue;
-                    const float d = vec2_distance(V(pos), V(HERO_POS));  // (the Spawner's distance: the first box wins)
+                    const float d = vec2_distance(V(pos), hero_view().pos.ref());  // (the Spawner's distance: the first box wins)
                     if (!(d < best)) continue;
                     lq_sq(spot, cand);
                     best = d;

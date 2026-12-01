@@ -17,6 +17,7 @@
 // +0x18 its frames left and +0x1a its life (16 bits), +0x1c its scale; the moby's +0xbc its kind (1: the fast ones,
 // with two trails of smoke each frame (particle 2, the settings L13:0x161f08 ..) and stopped by what they meet). It
 // shrinks over the last quarter of its life; retired at its life's end or below the space's floor (0 on any axis).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -214,7 +215,7 @@ void gml_class1634_update_l13(uint32_t m) {
         moby_retire(m);
         return;
     }
-    if (lbu(m + 0xbc) == 1 && segment_collide_v(V(from), V(pos), 2, lwu(0x001413d0), nullptr) != 0) {
+    if (lbu(m + 0xbc) == 1 && segment_collide_v(V(from), V(pos), 2, hero_view().moby, nullptr) != 0) {
         particle34_puff_2(m);
         moby_retire(m);
     }

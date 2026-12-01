@@ -8,6 +8,7 @@
 // The pvars: +0 the bolt's index (of the level's four; -1 none), +4 / +8 the camera path's two points (-1 none), +0xc the
 // difficulty's skip (not 0: taken at once), +0x10 its place, +0x1c its yaw, +0x20 .. +0x5c the glitter (four colour
 // phases, their rates, the timers, the sizes), +0x60 .. +0x68 the spin's rates, +0x6c the scene's timer.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_gold_bolt.h>
 
 #include <game/math/vecmath.h>
@@ -46,7 +47,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position, +0x90 its angles)
 constexpr float DEGREE = 0.0174532924f;  // (0x3c8efa35)
 
 // the level's tunings: +0 the scale, +4 / +8 the bob's height and size, +0x10 .. +0x1c the spin's four rates (degrees a
@@ -164,11 +164,11 @@ void gold_bolt_camera(uint32_t m) {
     const int32_t a = lw(pv + 4), b = lw(pv + 8);
     if (a == -1 || b == -1) {
         // 5 from the hero, 1 up, swinging round by 40 degrees as it plays, looking back at it, tilting down
-        const float yaw = angle_add(fpu_sub(fpu_mul(k, u2f(0x3f32b8c2u)), u2f(0x3eb2b8c2u)), lwc1(HERO + 0x98));  // (40, 20 degrees)
+        const float yaw = angle_add(fpu_sub(fpu_mul(k, u2f(0x3f32b8c2u)), u2f(0x3eb2b8c2u)), hero_view().rot.z);  // (40, 20 degrees)
         swc1(pos, fpu_mul(cos_vu(yaw), 5.0f));
         swc1(pos + 4, fpu_mul(sin_vu(yaw), 5.0f));
         sw(pos + 8, 0);
-        vec3_add(V(pos), V(pos), V(HERO + 0x80));
+        vec3_add(V(pos), V(pos), hero_view().pos.ref());
         swc1(pos + 8, fpu_add(lwc1(pos + 8), 1.0f));
         vec_clear(V(ang));
         swc1(ang + 8, angle_add(yaw, u2f(0x40490fd0u)));  // (3.14159)
@@ -268,10 +268,10 @@ void gold_bolt_update(uint32_t m) {
         gold_bolt_glitter(m);
         if (rand_mod(lw(t + 0x40)) == 0) gold_bolt_sparkles(m);
         // taken: the hero within 3 (2 in height), in a state that may take it, on foot (0) or in the mode 3
-        if (!(vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 3.0f)) return;
-        if (!(abs_f(fpu_sub(lwc1(m + 0x18), lwc1(HERO + 0x88))) < 2.0f)) return;
-        if (lwu(HERO + 0x22a8) == 0) return;
-        const uint32_t mode = lbu(HERO + 0x20a4);
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f)) return;
+        if (!(abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 2.0f)) return;
+        if (hero_view().health.as<uint32_t>() == 0) return;
+        const uint32_t mode = hero_view().form;
         if (mode != 3 && mode != 0) return;
         if (lh(pv + 0xc) != 0) {  // (taken at once)
             taken_jingle();
@@ -290,7 +290,7 @@ void gold_bolt_update(uint32_t m) {
         vec_clear(V(facing));
         swc1(facing + 8, angle_add(lwc1(pv + 0x1c), u2f(0x40490fdbu)));  // (pi)
         screen_fade(frame_scale_i(0xa));
-        if (lbu(HERO + 0x20a4) == 3) hero_mode_exit_here();
+        if (hero_view().form == 3) hero_mode_exit_here();
         hero_place(place, facing, 0x72, 0);
         moby_sound_start(0, 0, m);
         // the camera 1.25 before and 4 to the side, 1 up, looking across
@@ -308,12 +308,12 @@ void gold_bolt_update(uint32_t m) {
         uid5_set_pvar_80(cam);
         uid5_set_pvar_90_here(cam_ang);
         ee_stack_free(0x100);
-        lq_sq(m + 0x10, HERO + 0x80);
-        lq_sq(m + 0x40, HERO + 0x90);
+        lq_sq(m + 0x10, hero_view().pos.ee_addr());
+        lq_sq(m + 0x40, hero_view().rot.ee_addr());
         if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, 0);
         hero_anim_set(0x82, 0, 0.0f);
         if (lbu(0x0015edb5) != 0) sh(m + 0x34, lhu(m + 0x34) | 0x8000);
-        sb(HERO + 0x20af, 1);
+        hero_view().byte_20af = 1;
         sw(OV(0x0015f404), 1);
         sb(m + 0x20, 2);
         sw(pv + 0x6c, static_cast<uint32_t>(frame_scale_i(0x3c)));
@@ -322,8 +322,8 @@ void gold_bolt_update(uint32_t m) {
     if (state != 2) return;
     // the scene: the bolt at the hero's hand
     gold_bolt_camera(m);
-    lq_sq(m + 0x10, HERO + 0x80);
-    lq_sq(m + 0x40, HERO + 0x90);
+    lq_sq(m + 0x10, hero_view().pos.ee_addr());
+    lq_sq(m + 0x40, hero_view().rot.ee_addr());
     if (lbu(m + 0x52) == 1) {
         gold_bolt_spin(m);
         if (rand_mod(0xa) == 0) gold_bolt_sparkles(m);
@@ -334,13 +334,13 @@ void gold_bolt_update(uint32_t m) {
             for (int32_t k = 0; k < 4; ++k) gold_bolt_sparkles(m);
         }
     }
-    if ((lwu(HERO + 0xa98) & 2) != 0) hero_anim_set(0, 0, static_cast<float>(frame_scale_i(0x1e)));
+    if ((hero_view().anim_flags.as<uint32_t>() & 2) != 0) hero_anim_set(0, 0, static_cast<float>(frame_scale_i(0x1e)));
     if (lbu(m + 0x52) != 0) return;
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x6c))) == 0) return;
     taken_jingle();
     mark_taken(pv);
     sw(OV(0x0015f404), 0);
-    hero_place(HERO + 0x80, HERO + 0x90, 0, 0);
+    hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0, 0);
     hydro_2eac18(0);
     level_change_request(0, -1);
     moby_retire(m);

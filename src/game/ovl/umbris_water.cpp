@@ -8,6 +8,7 @@
 // Class 902's pvars: its levels +0x0 (high) and +0x4 (low), whether it starts high +0x8, starts flooding +0xc, the
 // volume that sets the flood going +0x10, its tile +0x14 (-1: none), a timer +0x18. Its state +0x20, its group +0x21,
 // the group's commands +0xbc (4: down, 8: up), its water level its z +0x18.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_mobys.h>
@@ -25,7 +26,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 constexpr uint32_t TILE_SIZE = 0x1190;
 constexpr int32_t TILES = 36;
 
@@ -159,7 +159,7 @@ void umb_class902_update_l7(uint32_t m) {
             break;
         case 3: {  // L7:0x30ca38
             const int32_t vol = lw(pv + 0x10);
-            if (vol >= 0 && point_in_box(HERO_POS, vol) != 0) {
+            if (vol >= 0 && point_in_box(hero_view().pos.ee_addr(), vol) != 0) {
                 sw(pv + 0x1c, 0);
                 moby_group_set_state(static_cast<int32_t>(lbu(m + 0x21)), 4);
             }

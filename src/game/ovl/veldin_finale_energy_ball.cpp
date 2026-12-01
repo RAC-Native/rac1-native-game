@@ -16,6 +16,7 @@
 // (as class 655's words, its four branches' halfwords from 0x1620b8 on 4 bytes further on); its points L18:0x1d9d00 ..
 // (as class 655's: the main arc +0x10, its drawn points +0x150, their heights +0x290, their sideways offsets +0x2e0, the
 // drawn heights +0x420, the branches +0x470, from L18:0x1d9cf0).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -31,7 +32,6 @@ namespace rac1 {
 
 namespace {
 float dt() { return lwc1(0x0015ed6c); }  // the frame's time scale
-constexpr uint32_t UP = 0x0013f5e0;      // the view's up axis
 constexpr int32_t POINTS = 20;           // (the main arc's)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address, and the stale lanes they
@@ -208,7 +208,7 @@ void vf_ball_arc_l18(uint32_t m) {
     sw(L18_ADDR(0x00162054), bright != 0 ? 0x7f2040u : 0x7f2020u);
     vec3_sub(V(dir), V(to), V(from));
     vec3_set_length(V(dir), V(dir), 1.0f);
-    vec3_cross_ba(V(rnd), V(dir), V(UP));
+    vec3_cross_ba(V(rnd), V(dir), hero_view().up.ref());
     vec_rotate_axis(V(dir), V(dir), V(rnd), u2f(0x3e32b8c2u));  // (10 degrees)
     vec3_scale(V(drift), V(dir), seg);
     lq_sq(main_point(0), from);
@@ -284,9 +284,9 @@ void vf_ball_arc_l18(uint32_t m) {
     }
     // the four branches: two from the ball, two from the far end; each re-forms when its timer runs out, else flickers,
     // its fade from its timers
-    vec3_cross_ba(V(across), V(dir), V(UP));
+    vec3_cross_ba(V(across), V(dir), hero_view().up.ref());
     vec3_set_length(V(across), V(across), 1.0f);
-    vec3_set_length(V(up), V(UP), 1.0f);
+    vec3_set_length(V(up), hero_view().up.ref(), 1.0f);
     for (uint32_t j = 0; j < 4; ++j) {
         float reach;
         if (j < 2) {

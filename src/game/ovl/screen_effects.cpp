@@ -1,4 +1,5 @@
 // Ported overlay code: the screen-space effects (see screen_effects.h).
+#include <game/hero/hero.h>
 #include <game/ovl/screen_effects.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -128,7 +129,7 @@ void screen_effect_draw(uint32_t e, float x, float y) {
 // orig: 0x001ee040
 void screen_effects_draw() {
     constexpr OvConst<0x00169040u> L{};
-    if (lw(0x001413d4) == 0x72) sw(L + 0xc0, 0);
+    if (hero_view().state == 0x72) sw(L + 0xc0, 0);
     if (lw(L + 0xc0) == 0) return;
     const float cx = int_to_float(lw(0x0013e508)), cy = int_to_float(lw(0x0013e50c));
     const uint32_t sp = ee_stack_alloc(0x20);

@@ -1,6 +1,7 @@
 // Orxon's own moby classes (level 10): the classes of the level's scenes and messages: 1326 (the vendor of the two
 // purchases that start a scene), 1344 (the help messages and the Gadgebot run's record) and 1555 (the scenes' smoke).
 // Header orxon_classes.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
@@ -37,9 +38,9 @@ void orx_class1326_update_l10(uint32_t m) {
         return;
     }
     if (st != 0) return;
-    const float to_hero = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
+    const float to_hero = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
     if (!(angle_dist(lwc1(m + 0x48), to_hero) < u2f(0x3fc90fdbu))) return;
-    if (!(vec2_distance(V(m + 0x10), V(HERO_POS)) < 4.0f)) return;
+    if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 4.0f)) return;
     if (lw(pv + 4) != 0) return;
     if (lw(OV(0x0015f5c4)) == 2) return;
     talker_word_set(m, 1);
@@ -71,7 +72,7 @@ void orx_class1326_update_l10(uint32_t m) {
         scene = 1;
     }
     sb(bought, 1);
-    sw(0x001415f8, state);
+    hero_view().health = state;
     sw(0x0015ed98, static_cast<uint32_t>(lw(0x0015ed98) - price));
     sw(0x0015eda0, state);
     cutscene_start(scene);
@@ -82,7 +83,7 @@ namespace {
 // the hero standing (his state 0x1413dc 0 or 1, or 9) and no message or scene of the help system running (0x179410 /
 // 0x179434 at Veldin's addresses)
 bool may_help() {
-    const uint32_t s = lwu(0x001413dc);
+    const uint32_t s = hero_view().substate.as<uint32_t>();
     if (!(s < 2) && s != 9) return false;
     return lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1;
 }
@@ -98,7 +99,7 @@ bool may_help() {
 // orig: L10:0x002e85b8
 void orx_class1344_update_l10(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    sw(L10_ADDR(0x00161f38), point_in_box(HERO_POS, lw(pv + 0x1c)) != 0 ? 1u : 0u);
+    sw(L10_ADDR(0x00161f38), point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c)) != 0 ? 1u : 0u);
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
         sb(m + 0x20, 1);
@@ -106,8 +107,8 @@ void orx_class1344_update_l10(uint32_t m) {
         return;
     }
     if (st != 1) return;
-    if (point_in_box(HERO_POS, lw(pv)) != 0 && may_help() && lhu(0x00141b10) == 0) sub_00203908(0x2710, 0x35);
-    if (point_in_box(HERO_POS, lw(pv + 4)) != 0 && may_help()) {
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && may_help() && lhu(0x00141b10) == 0) sub_00203908(0x2710, 0x35);
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && may_help()) {
         if (lbu(0x0013d38c) == 0) {
             if (lhu(0x00141b20) == 0) sub_00203908(0x2712, 0x37);
         } else if (lbu(0x0013d38d) == 0 && lhu(0x00141b28) == 0) {
@@ -116,8 +117,8 @@ void orx_class1344_update_l10(uint32_t m) {
     }
     if (lw(OV(0x0015f5c4)) == 0 && inventory_view().given[0x1c] != 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141b18) == 0)
         sub_00203908(0x2711, 0x36);
-    if (point_in_box(HERO_POS, lw(pv + 8)) != 0) {
-        const uint32_t s = lwu(0x001413dc);
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) != 0) {
+        const uint32_t s = hero_view().substate.as<uint32_t>();
         if ((s < 2 || s == 9) && inventory_view().owned[0xb] == 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141c48) == 0)
             sub_00203908(0x2715, 0x5c);
     }
@@ -125,10 +126,10 @@ void orx_class1344_update_l10(uint32_t m) {
     for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28))
         if (lh(o + 0xa6) == 0x359 && (lbu(o + 0x20) ^ 1u) != 0) restless = true;
     if (!restless) return;
-    if (lw(pv + 0x10) != -1 && vec2_distance(V(HERO_POS), V(moby_at(lw(pv + 0x10)) + 0x10)) < 15.0f && lw(pv + 0x14) != -1 &&
-        vec2_distance(V(HERO_POS), V(moby_at(lw(pv + 0x14)) + 0x10)) < 15.0f && lhu(0x00141cb8) == 0)
+    if (lw(pv + 0x10) != -1 && vec2_distance(hero_view().pos.ref(), V(moby_at(lw(pv + 0x10)) + 0x10)) < 15.0f && lw(pv + 0x14) != -1 &&
+        vec2_distance(hero_view().pos.ref(), V(moby_at(lw(pv + 0x14)) + 0x10)) < 15.0f && lhu(0x00141cb8) == 0)
         sub_00203908(0x2717, 0x6a);
-    if (point_in_box(HERO_POS, lw(pv + 0x18)) == 0) return;
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18)) == 0) return;
     if (lw(pv + 0x20) == -1) return;
     const uint32_t goal = moby_at(lw(pv + 0x20));
     if (lh(goal + 0xa6) != 0x3f7 || lbu(goal + 0x20) == 4) return;

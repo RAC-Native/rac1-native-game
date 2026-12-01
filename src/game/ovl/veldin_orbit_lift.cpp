@@ -13,6 +13,7 @@
 // States (the table L17:0x1e6ea0): 0 set up (its path of 11 points, else it goes), 1 the camera's ease, 2 / 3 up / down
 // with the hero (his path laid out), 4 / 5 up / down without him, 6 / 7 waiting below / above (the lights pulse; the hero
 // on it at its centre starts it, the hero near below / above calls it), 8 / 9 stopped (until the hero leaves it).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -31,7 +32,6 @@ namespace {
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x80 his place, +0x2d8 his ground's height, +0x2fc the moby he stands
                                     // on, +0x308 nonzero: walking, +0x30e)
 
 struct Frame {
@@ -59,7 +59,7 @@ void vo_2ee9c0_l17(uint32_t m, uint32_t pos, uint32_t ang) {
     swc1(pos + 8, 1.5f);
     vec3_add(V(pos), V(pos), V(m + 0x10));
     vec_clear(V(ang));
-    swc1(ang + 8, atan2_f(fpu_sub(lwc1(P + 0xd0), lwc1(pos + 0)), fpu_sub(lwc1(P + 0xd4), lwc1(pos + 4))));
+    swc1(ang + 8, atan2_f(fpu_sub(hero_view().centre.x, lwc1(pos + 0)), fpu_sub(hero_view().centre.y, lwc1(pos + 4))));
     sw(ang + 4, 0);
 }
 
@@ -68,8 +68,8 @@ void vo_2ee9c0_l17(uint32_t m, uint32_t pos, uint32_t ang) {
 // orig: L17:0x002eea70
 void vo_2eea70_l17(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lh(P + 0x308) == 0) return;
-    const uint32_t on = lwu(P + 0x2fc);
+    if (hero_view().half_308 == 0) return;
+    const uint32_t on = hero_view().word_2fc.as<uint32_t>();
     if (on != m) return;
     uint32_t pt = lvd::path(lw(pv + 0x80)) + 0x10;
     uint32_t tmpl = L17_ADDR(0x001d9f70);
@@ -79,7 +79,7 @@ void vo_2eea70_l17(uint32_t m) {
         swc1(pt + 0xc, 1.0f);
         lvd::path_rows_written(pt);
     }
-    sh(P + 0x22da, lhu(pv + 0x80));
+    hero_view().half_22da = lhu(pv + 0x80);
 }
 
 // orig: L17:0x002ee2b0
@@ -137,8 +137,8 @@ void vo_class1380_update_l17(uint32_t m) {
         [[fallthrough]];
     case 4: case 5: {  // (0x002ee524): moving up (2, 4) or down (3, 5); the hero off it: on without him
         sw(m + 0x90, rgba_lerp(lwu(m + 0x90), 0x80808040u, u2f(0x3dcccccdu)));
-        if (lbu(m + 0x20) == 2 && lwu(P + 0x2fc) != m) sb(m + 0x20, 4);
-        if (lbu(m + 0x20) == 3 && lwu(P + 0x2fc) != m) sb(m + 0x20, 5);
+        if (lbu(m + 0x20) == 2 && hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0x20, 4);
+        if (lbu(m + 0x20) == 3 && hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0x20, 5);
         if (sub_0028d8c0(m, lw(pv + 0x6c)) == 0) sw(pv + 0x6c, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         const uint32_t st = lbu(m + 0x20);
         const float target = (st == 2 || st == 4) ? lwc1(pv + 0x60) : lwc1(pv + 0x64);
@@ -159,17 +159,17 @@ void vo_class1380_update_l17(uint32_t m) {
         const int32_t v = float_to_int(fpu_mul(fpu_sub(fpu_mul(s, 4.0f), 3.0f), 128.0f));
         const uint32_t c = v >= 129 ? 0x80u : (0x1f < v ? static_cast<uint32_t>(v) : 0x20u);
         sw(m + 0x90, (c << 16) | ((c << 8) | 0x80000000u) | c);
-        if (lh(P + 0x308) == 0 && lw(pv + 0x7c) != 0) break;
-        if (lwu(P + 0x2fc) == m && lh(P + 0x30e) == 0 && vec2_distance(V(P + 0x80), V(m + 0x10)) < 0.5f) {
+        if (hero_view().half_308 == 0 && lw(pv + 0x7c) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0 && vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 0.5f) {
             moby_sound_start(1, 0, m);  // the hero at its centre: it starts
             sb(m + 0x20, lbu(m + 0x20) == 7 ? 2 : 3);
             break;
         }
         // the hero near (2 .. 32), on the ground at its other end (within half its travel): it comes
         const uint32_t st = lbu(m + 0x20);
-        const float d = vec2_distance(V(m + 0x10), V(P + 0x80));
+        const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
         const float other = st == 6 ? lwc1(pv + 0x64) : lwc1(pv + 0x60);
-        const float dz = abs_f(fpu_sub(lwc1(P + 0x2d8), other));
+        const float dz = abs_f(fpu_sub(hero_view().ground_z, other));
         const float half = fpu_mul(abs_f(fpu_sub(lwc1(pv + 0x60), lwc1(pv + 0x64))), 0.5f);
         if (dz < half && d < 32.0f && 2.0f < d) {
             sb(m + 0xbc, 0);
@@ -180,7 +180,7 @@ void vo_class1380_update_l17(uint32_t m) {
     }
     case 8: case 9: {  // (0x002ee6a0): stopped, until the hero leaves it (8 -> 6, 9 -> 7)
         sound_stop(m, pv);
-        if (lwu(P + 0x2fc) == m) break;
+        if (hero_view().word_2fc.as<uint32_t>() == m) break;
         sb(m + 0x20, lbu(m + 0x20) == 9 ? 7 : 6);
         break;
     }

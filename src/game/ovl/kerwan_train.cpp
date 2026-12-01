@@ -9,6 +9,7 @@
 // +0xcc / +0xd0 the turn rates, +0xd4 the leg of the path it stops at, +0xd8 / +0x100 the two cameras of the ride (scripted
 // camera mobys), +0xdc the gap to the engine, +0xe0 eight class 574 mobys of the station, +0x104 the whistle's wait,
 // +0x108 the rolling sound's slot, +0x10c how long the hero has been below the track. The state is the moby's byte +0xbc.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -30,8 +31,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;      // the hero (+0x80 his position)
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // (the same, +0x80)
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -350,9 +349,9 @@ void kerwan_class822_update_l3(uint32_t m) {
     }
     case 3: {  // (0x00293158)
         train_hold_l3(m);
-        if (point_in_box(HERO_POS, lw(pv + 0xb4)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xb4)) == 0) break;
         if (lw(pv + 0x100) == -1) break;
-        const uint32_t hero_state = lwu(0x001413dc);
+        const uint32_t hero_state = hero_view().substate.as<uint32_t>();
         if (!(hero_state < 2 || hero_state == 9 || hero_state == 0xc)) break;
         sb(m + 0xbc, 4);
         sw(OV(0x0015fdfc), 1);
@@ -360,7 +359,7 @@ void kerwan_class822_update_l3(uint32_t m) {
         talker_word_set(m, 1);
         const uint32_t cam = moby_at(lw(pv + 0x100));
         sb(cam + 0xbc, 1);
-        camera_look_at(lwu(cam + 0x78), HERO_POS);
+        camera_look_at(lwu(cam + 0x78), hero_view().pos.ee_addr());
         sw(lwu(cam + 0x78) + 0x2c, static_cast<uint32_t>(frame_scale_i(0x35c)));
         sw(pv + 0x104, static_cast<uint32_t>(frame_scale_i(0x1e)));
         sw(pv + 0x108, 0xffffffffu);
@@ -376,25 +375,25 @@ void kerwan_class822_update_l3(uint32_t m) {
         train_sounds(m, pv);
         // the hero below the track (10 under its nearest point) for more than 60 frames: the ride ends with a fade
         bool below_counted = false;
-        if (lh(0x0013f65e) != 0 && lw(0x001413dc) != 3) {
+        if (hero_view().half_30e != 0 && hero_view().substate != 3) {
             int32_t idx = 0;
             float dist = 0.0f;
-            path_closest_point_v(lwu(epv + 0x70), V(HERO_POS), V(at), &idx, &dist, 0, 999.0f, 5.0f, 0.0f);
+            path_closest_point_v(lwu(epv + 0x70), hero_view().pos.ref(), V(at), &idx, &dist, 0, 999.0f, 5.0f, 0.0f);
             sw(pv + 0x10c, lwu(pv + 0x10c) + 1);
             below_counted = true;
-            if (frame_scale_i(0x3c) < lw(pv + 0x10c) && lwc1(HERO_POS + 8) < fpu_sub(lwc1(at + 8), 10.0f)) {
+            if (frame_scale_i(0x3c) < lw(pv + 0x10c) && hero_view().pos.z < fpu_sub(lwc1(at + 8), 10.0f)) {
                 sound_release(m, pv + 0x108);
                 screen_fade(frame_scale_i(0x10));
-                sb(HERO + 0x20b1, 1);
+                hero_view().respawn = 1;
                 break;
             }
         }
         if (!below_counted) sw(pv + 0x10c, 0);
         {
             const uint32_t cam = moby_at(lw(pv + 0x100));
-            if (lbu(cam + 0xbc) != 0) camera_look_at(lwu(cam + 0x78), HERO_POS);
+            if (lbu(cam + 0xbc) != 0) camera_look_at(lwu(cam + 0x78), hero_view().pos.ee_addr());
         }
-        const uint32_t talker = lwu(HERO + 0x2fc);
+        const uint32_t talker = hero_view().word_2fc.as<uint32_t>();
         if (talker != 0 && (lh(talker + 0xa6) == 0x336 || lh(talker + 0xa6) == 0x4ba)) talker_word_set(talker, 3);
         if (moby_hero_on_l1(m) == 0) break;
         if (lw(pv + 0xac) == -1 || lw(pv + 0xd8) == -1) break;
@@ -462,11 +461,11 @@ void kerwan_class822_update_l3(uint32_t m) {
                 sound_release(m, pv + 0x108);
             }
         }
-        camera_look_at(cpv, HERO_POS);
+        camera_look_at(cpv, hero_view().pos.ee_addr());
         break;
     }
     case 6: {  // (0x00293a68)
-        if (point_in_box(HERO_POS, lw(pv + 0xb0)) == 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xb0)) == 0) {
             train_hold_l3(m);
             break;
         }

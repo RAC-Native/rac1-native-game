@@ -20,6 +20,7 @@
 // slot, +0x13c the lines said (a bit each), +0x144 / +0x146 two timers that hold lines off, +0x148 a line held.
 // States (the table L13:0x1f4f60): 0 set up, 1 wait for Ratchet's ship, 2 approach, 3 / 4 fight, 5 a run past the
 // hero, 6 gloat, 7 dying, 8 crash, 9 reset.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -45,8 +46,6 @@ namespace rac1 {
 using namespace gml;
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position (+0x80)
-constexpr uint32_t SHIP = 0x00140940;      // the ship the hero flies (+0x15f0: a moby or 0)
 
 // the level's moby of index `idx`
 uint32_t moby_at(int32_t idx) { return lwu(L13_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(idx) << 8); }
@@ -97,7 +96,7 @@ void ship_clear(uint32_t ship) {
 }
 // a ship of class 0x45 the hero flies given +0xbc = `v`
 void ship_bc(uint8_t v) {
-    const uint32_t ship = lwu(SHIP);
+    const uint32_t ship = hero_view().ship_moby;
     if (ship != 0 && lh(ship + 0xa6) == 0x45) sb(ship + 0xbc, v);
 }
 // the HUD's health bar (element 0x11, drawn by L13:0x245cf8 with +0x108 and the full health) requested for this frame
@@ -365,9 +364,9 @@ int32_t gml_2e9160_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
     float yaw = atan2_f(lwc1(sp), lwc1(sp + 4));
     float pitch = -atan2_f(vec2_length(V(sp)), lwc1(sp + 8));
     if (lbu(m + 0x20) == 5) {
-        yaw = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
-        const float d = vec2_distance(V(m + 0x10), V(HERO_POS));
-        pitch = -atan2_f(d, fpu_sub(lwc1(HERO_POS + 8), lwc1(m + 0x18)));
+        yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
+        const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        pitch = -atan2_f(d, fpu_sub(hero_view().pos.z, lwc1(m + 0x18)));
     }
     if (turn) gml_2e9018_l13(m, pv, yaw, pitch);
     return wrapped;
@@ -388,11 +387,11 @@ int32_t gml_2e9408_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
         int32_t next = lh(pv + 0x9c) + 1;
         if (!(next < lvd::path_n(path))) next = 0;
         lvd::path_copy_row(sp, path_point(path, next));
-        const float dn = vec3_distance(V(sp), V(HERO_POS));
+        const float dn = vec3_distance(V(sp), hero_view().pos.ref());
         int32_t prev = lh(pv + 0x9c) - 1;
         if (prev < 0) prev = lvd::path_n(path) - 1;
         lvd::path_copy_row(sp + 0x10, path_point(path, prev));
-        const float dp = vec3_distance(V(sp + 0x10), V(HERO_POS));
+        const float dp = vec3_distance(V(sp + 0x10), hero_view().pos.ref());
         const int32_t dir = static_cast<int8_t>(lbu(pv + 0x10c));
         int32_t want;
         if (dn < dp) want = -1;
@@ -408,7 +407,7 @@ int32_t gml_2e9408_l13(uint32_t m, uint32_t pv, int32_t slot, bool turn) {
                 sh(pv + 0x9e, to);
             }
         } else {
-            const float d = vec3_distance(V(m + 0x10), V(HERO_POS));
+            const float d = vec3_distance(V(m + 0x10), hero_view().pos.ref());
             const float k = lbu(m + 0xbc) == 4 ? 3.0f : 1.0f;
             const float speed = lwc1(pv + 0xac);
             const float eased = fpu_add(speed, fpu_mul(fpu_sub(fpu_div(fpu_mul(k, 30.0f), d), speed), fpu_mul(step60(), 0.12f)));
@@ -519,7 +518,7 @@ void gml_2e9a48_l13(uint32_t m, uint32_t pv) {
             sb(m + 0xbc, lbu(m + 0xbc) + 1);
             sound_stop(pv + 0x11c, m);
             sw(sp + 4, 1);
-            ship_clear(lwu(SHIP));
+            ship_clear(hero_view().ship_moby);
             sh(pv + 0x138, 0);
             sb(pv + 0x148, 0);
             taken = 2;
@@ -569,7 +568,7 @@ void gml_2e9a48_l13(uint32_t m, uint32_t pv) {
             if (lbu(m + 0x20) == 7) {
                 sw(sp + 4, 1);
                 sb(m + 0xbc, lbu(m + 0xbc) + 1);
-                ship_clear(lwu(SHIP));
+                ship_clear(hero_view().ship_moby);
                 return;
             }
             const float now = lwc1(hs);
@@ -646,14 +645,14 @@ uint32_t gml_2c13b0_l13(uint32_t m, uint32_t at, uint32_t target, uint32_t rot, 
 // time, written to `out` (an EE vector).
 // orig: L13:0x002ea330
 void gml_2ea330_l13(uint32_t out, uint32_t from, float speed) {
-    const uint32_t ship = lwu(SHIP);
+    const uint32_t ship = hero_view().ship_moby;
     const uint32_t spv = lwu(ship + 0x78);
     const float yaw = angle_add(lwc1(ship + 0x48), lwc1(spv + 0x90));
-    const float pitch = angle_add(lwc1(lwu(SHIP) + 0x44), lwc1(spv + 0x94));
-    const float d = vec3_distance(V(from), V(lwu(SHIP) + 0x10));
+    const float pitch = angle_add(lwc1(hero_view().ship_moby + 0x44), lwc1(spv + 0x94));
+    const float d = vec3_distance(V(from), V(hero_view().ship_moby + 0x10));
     const float sspeed = lwc1(spv + 0x64);
     vec_from_spherical_v(V(out), fpu_mul(fpu_div(d, fpu_add(sspeed, speed)), sspeed), yaw, -pitch);
-    vec3_add(V(out), V(out), V(lwu(SHIP) + 0x10));
+    vec3_add(V(out), V(out), V(hero_view().ship_moby + 0x10));
 }
 
 // The yaw from `from` to its aim (the point ahead of Ratchet's ship for `speed` above 0, the ship itself otherwise;
@@ -663,7 +662,7 @@ void gml_2ea330_l13(uint32_t out, uint32_t from, float speed) {
 float gml_2ea400_l13(uint32_t from, uint32_t pitch_out, uint32_t yaw_out, float speed) {
     const Frame f(112);
     const uint32_t sp = f.sp;
-    const uint32_t ship = lwu(SHIP);
+    const uint32_t ship = hero_view().ship_moby;
     float yaw, d, dz;
     if (ship != 0 && lh(ship + 0xa6) == 0x45) {
         if (0.0f < speed) gml_2ea330_l13(sp, from, speed);
@@ -672,9 +671,9 @@ float gml_2ea400_l13(uint32_t from, uint32_t pitch_out, uint32_t yaw_out, float 
         d = vec2_distance(V(from), V(sp));
         dz = fpu_sub(lwc1(sp + 8), lwc1(from + 8));
     } else {
-        yaw = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(from)), fpu_sub(lwc1(HERO_POS + 4), lwc1(from + 4)));
-        d = vec2_distance(V(from), V(HERO_POS));
-        dz = fpu_sub(lwc1(HERO_POS + 8), lwc1(from + 8));
+        yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(from)), fpu_sub(hero_view().pos.y, lwc1(from + 4)));
+        d = vec2_distance(V(from), hero_view().pos.ref());
+        dz = fpu_sub(hero_view().pos.z, lwc1(from + 8));
     }
     const float pitch = -atan2_f(d, dz);
     if (yaw_out != 0) swc1(yaw_out, yaw);
@@ -699,7 +698,7 @@ uint32_t gml_2ea540_l13(uint32_t m, uint32_t pv) {
     swc1(rot + 8, lwc1(m + 0x48));
     swc1(rot + 4, u2f(0x3edf66f3u));  // (25 degrees)
     const int32_t frames = frame_scale_i(0x12c);
-    const uint32_t p = gml_2c13b0_l13(m, at, lwu(SHIP), rot, frames, speed, fpu_mul(dt(), 18.0f));
+    const uint32_t p = gml_2c13b0_l13(m, at, hero_view().ship_moby, rot, frames, speed, fpu_mul(dt(), 18.0f));
     if (p != 0) moby_sound_start(2, 0, m);
     return p;
 }
@@ -740,15 +739,15 @@ uint32_t gml_2ea6b8_l13(uint32_t m, uint32_t pv) {
     const Frame f(240);
     const uint32_t sp = f.sp, at = sp, vel = sp + 0x10, ahead = sp + 0x20, way = sp + 0x30, side = sp + 0x40;
     moby_chain_point_v(m, 0xe, V(at));
-    const uint32_t ship = lwu(SHIP);
+    const uint32_t ship = hero_view().ship_moby;
     if (ship != 0 && lh(ship + 0xa6) == 0x45) {
         gml_2ea330_l13(ahead, at, fpu_mul(dt(), 20.0f));
         vec3_sub(V(way), V(ahead), V(at));
         vec3_set_length(V(vel), V(way), fpu_mul(dt(), 20.0f));
         const float j = fpu_mul(dt(), 30.0f);
-        vec3_set_length(V(side), V(lwu(SHIP) + 0xd0), rand_range_f(-j, j));
+        vec3_set_length(V(side), V(hero_view().ship_moby + 0xd0), rand_range_f(-j, j));
         const float j2 = fpu_mul(dt(), 30.0f);
-        vec3_set_length(V(way), V(lwu(SHIP) + 0xe0), rand_range_f(-j2, j2));
+        vec3_set_length(V(way), V(hero_view().ship_moby + 0xe0), rand_range_f(-j2, j2));
         vec3_add(V(side), V(side), V(way));
         const float hi = fpu_mul(dt(), 30.0f), lo = fpu_mul(dt(), 5.0f);
         vec3_set_length(V(side), V(side), rand_range_f(lo, hi));
@@ -841,7 +840,7 @@ void gml_2eac00_l13(uint32_t m, uint32_t pv) {
         }
         sound_stop(pv + 0x11c, m);
         moby_chain_point_v(m, 0x13, V(sp));
-        const float d = vec3_distance(V(sp), V(HERO_POS));
+        const float d = vec3_distance(V(sp), hero_view().pos.ref());
         if (lw(pv + 0x100) == 0 && d < 100.0f && 60.0f < d) {  // a run starts
             if (lw(pv + 0xf8) != 0 || lw(pv + 0x124) != 0) return;
             sw(pv + 0x100, static_cast<uint32_t>(frame_scale_i(0x258)));
@@ -884,7 +883,7 @@ void gml_2eac00_l13(uint32_t m, uint32_t pv) {
         if (lbu(pv + 0x10e) != 0) return;
         sb(m + 0xbc, 5);
         gml_2e86f8_l13(m, pv, 0x1b, 2);
-        ship_clear(lwu(SHIP));
+        ship_clear(hero_view().ship_moby);
         return;
     default:
         return;
@@ -961,12 +960,12 @@ void gml_class388_update_l13(uint32_t m) {
         break;
     }
     case 1: {  // (0x002eb3c8): wait until Ratchet flies a ship (his state 0x32)
-        if (lw(0x001413d4) != 0x32 || lwu(SHIP) == 0) break;
+        if (hero_view().state != 0x32 || hero_view().ship_moby == 0) break;
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         sh(m + 0x32, 0x3ff);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
-        if (lwu(SHIP) != 0) {
-            const uint32_t spv = lwu(lwu(SHIP) + 0x78);
+        if (hero_view().ship_moby != 0) {
+            const uint32_t spv = lwu(hero_view().ship_moby + 0x78);
             if (lw(L13_ADDR(0x00161954)) == -1) {  // the fight's first frame
                 sw(L13_ADDR(0x00161954), lwu(0x0015eea4));
                 debug_printf_stub();  // (the format L13:0x1f4ef0 with the frame / 60 and / 360: the release build prints nothing)
@@ -994,7 +993,7 @@ void gml_class388_update_l13(uint32_t m) {
         swc1(pv + 0xac, fpu_add(lwc1(pv + 0xac), fpu_mul(fpu_sub(fpu_mul(dt(), 42.0f), lwc1(pv + 0xac)), 0.1f)));
         if (gml_2e9160_l13(m, pv, 0, true) == 0) break;
         sb(m + 0xbc, 1);
-        ship_clear(lwu(HERO + 0x15f0));
+        ship_clear(hero_view().ship_moby);
         sb(pv + 0x13b, lbu(L13_ADDR(0x001d3448) + (static_cast<uint32_t>(lbu(m + 0xbc)) << 2)));
         sw(pv + 0xf8, static_cast<uint32_t>(frame_scale_i(0x14)));
         sb(m + 0x20, 3);
@@ -1021,18 +1020,18 @@ void gml_class388_update_l13(uint32_t m) {
         gml_2eac00_l13(m, pv);
         const uint32_t aim = pv + 0x80, nose = sp + 0x30, way = sp + 0x20, from = sp + 0x40, seen = sp + 0x50;
         moby_chain_point_v(m, 0x13, V(nose));
-        const float to_hero = vec3_distance(V(aim), V(HERO_POS));
+        const float to_hero = vec3_distance(V(aim), hero_view().pos.ref());
         sound_keep(pv + 0x11c, 4, m);
         if (lbu(pv + 0xff) == 0) {  // the aim moved toward the hero, then held (line 0x17 once)
             ship_bc(0);
             const float speed = fpu_add(lwc1(pv + 0xac), fpu_mul(fpu_sub(fpu_mul(dt(), 30.0f), lwc1(pv + 0xac)), 0.1f));
             swc1(pv + 0xac, speed);
             if (fpu_mul(dt(), 40.0f) < to_hero) {
-                vec3_sub(V(way), V(HERO_POS), V(aim));
+                vec3_sub(V(way), hero_view().pos.ref(), V(aim));
                 vec3_set_length(V(way), V(way), fpu_mul(dt(), 40.0f));
                 vec3_add(V(aim), V(aim), V(way));
             } else {
-                lq_sq(way, HERO_POS);
+                lq_sq(way, hero_view().pos.ee_addr());
                 sw(pv + 0xf8, static_cast<uint32_t>(frame_scale_i(0x78)));
                 if ((lhu(pv + 0x138) & 4) == 0 && gml_2e86f8_l13(m, pv, 0x17, 4) != 0) sh(pv + 0x138, lhu(pv + 0x138) | 4u);
                 sb(pv + 0xff, 1);
@@ -1059,29 +1058,29 @@ void gml_class388_update_l13(uint32_t m) {
                 debug_printf_stub();  // (L13:0x1f4f18)
                 sw(pv + 0x100, 0);
             }
-            if (100.0f < vec3_distance(V(from), V(HERO_POS))) {
+            if (100.0f < vec3_distance(V(from), hero_view().pos.ref())) {
                 debug_printf_stub();  // (L13:0x1f4f38)
                 sw(pv + 0x100, 0);
             }
         } else {  // turned to the hero, slowed, the aim walked to 30 off the nose, Ratchet's ship dragged onto it
-            const float yaw = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
-            const float d = vec2_distance(V(m + 0x10), V(HERO_POS));
-            gml_2e9018_l13(m, pv, yaw, -atan2_f(d, fpu_sub(lwc1(HERO_POS + 8), lwc1(m + 0x18))));
+            const float yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
+            const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+            gml_2e9018_l13(m, pv, yaw, -atan2_f(d, fpu_sub(hero_view().pos.z, lwc1(m + 0x18))));
             ship_bc(1);
             swc1(pv + 0xac, fpu_mul(lwc1(pv + 0xac), 0.8f));
-            (void)vec3_distance(V(m + 0x10), V(HERO_POS));  // (the original's result is left unused)
+            (void)vec3_distance(V(m + 0x10), hero_view().pos.ref());  // (the original's result is left unused)
             moby_chain_point_v(m, 0x13, V(seen));
             vec3_sub(V(from), V(aim), V(seen));
             vec3_set_length(V(from), V(from), 30.0f);
             vec3_add(V(from), V(from), V(seen));
             vec3_sub(V(way), V(from), V(aim));
-            const float off = vec3_distance(V(from), V(HERO_POS));
+            const float off = vec3_distance(V(from), hero_view().pos.ref());
             if (!(off == 30.0f)) {
                 const float step = fpu_mul(dt(), 15.0f);
                 vec3_set_length(V(way), V(way), step < off ? step : off);
                 vec3_add(V(aim), V(aim), V(way));
             }
-            const uint32_t ship = lwu(HERO + 0x15f0);
+            const uint32_t ship = hero_view().ship_moby;
             if (ship != 0) {
                 lq_sq(ship + 0x10, aim);
                 const uint32_t spv = lwu(ship + 0x78);
@@ -1089,8 +1088,8 @@ void gml_class388_update_l13(uint32_t m) {
                 const float dyaw = angle_sub(atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(ship + 0x10)), fpu_sub(lwc1(m + 0x14), lwc1(ship + 0x14))),
                                              lwc1(spv + 0x38));
                 const float ayaw = abs_f(dyaw);
-                const float dd = vec2_distance(V(lwu(HERO + 0x15f0) + 0x10), V(m + 0x10));
-                const float dpitch = angle_sub(-atan2_f(dd, fpu_sub(lwc1(m + 0x18), lwc1(lwu(HERO + 0x15f0) + 0x18))), lwc1(spv + 0x34));
+                const float dd = vec2_distance(V(hero_view().ship_moby + 0x10), V(m + 0x10));
+                const float dpitch = angle_sub(-atan2_f(dd, fpu_sub(lwc1(m + 0x18), lwc1(hero_view().ship_moby + 0x18))), lwc1(spv + 0x34));
                 const float apitch = abs_f(dpitch);
                 if (limit < ayaw)
                     swc1(spv + 0x38, angle_add(lwc1(spv + 0x38), angle_wrap_mod(fpu_mul(fpu_div(fpu_sub(ayaw, limit), per), dyaw))));
@@ -1101,7 +1100,7 @@ void gml_class388_update_l13(uint32_t m) {
         if (lbu(m + 0xbc) != 4) gml_2e9a48_l13(m, pv);
         else color_pulse_update(m, pv + 0x60);
         // the beam drawn while it faces the hero (within 60 degrees)
-        const float to = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
+        const float to = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
         if (angle_dist(lwc1(m + 0x48), to) < u2f(0x3f860a92u)) sub_001f93e0(L13_ADDR(0x002ea8c8), m);
         break;
     }
@@ -1286,14 +1285,14 @@ void gml_class388_update_l13(uint32_t m) {
             sh(pv + 0x146, static_cast<uint32_t>(frame_scale_i(0x3c)));
             sb(pv + 0x13a, 0);
         }
-    } else if (lbu(m + 0x20) != 6 && lw(0x001413d4) == 0x32) {  // a taunt now and then while Ratchet flies
-        const uint32_t ship = lwu(SHIP);
+    } else if (lbu(m + 0x20) != 6 && hero_view().state == 0x32) {  // a taunt now and then while Ratchet flies
+        const uint32_t ship = hero_view().ship_moby;
         if (ship != 0 && lh(ship + 0xa6) == 0x45 && lwu(lwu(ship + 0x78) + 0x120) - 1u < 9999u && rand_mod(2) == 0)
             gml_2e86f8_l13(m, pv, 3, 9);
     }
     tick16(pv + 0x144);
     tick16(pv + 0x146);
-    if (lbu(m + 0x20) - 2u < 4u && (lbu(0x0014095f) & 1) != 0) sb(m + 0x20, 9);
+    if (lbu(m + 0x20) - 2u < 4u && (hero_view().byte_160f & 1) != 0) sb(m + 0x20, 9);
 }
 
 // The beam drawn by class 388 in a run (queued by its state 5): quads of the effect texture 0x34 from its nose (chain

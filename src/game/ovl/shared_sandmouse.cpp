@@ -5,6 +5,7 @@
 //
 // The shot's pvars: its pitch +0 and yaw +4 turn rates (angle_seek_rate's), the aimed pitch +8 and yaw +0xc, the
 // shooter +0x10, its life +0x14.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/shared_sandmouse.h>
 
@@ -51,7 +52,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position
 
 // a glow (Veldin's glow_draw 0x263618: the levels' copies are the same code, but Aridia's, its own build, hand-written)
 void level_glow(uint32_t point, uint32_t rgba, float size, float toward) {
@@ -109,7 +109,7 @@ void class1633_update(uint32_t m) {
         swc1(rec + 0x1c, 0.5f);
         sw(rec + 0x10, m);
         sw(rec + 0x20, 1);
-        vec3_sub(V(rec), V(pos), V(HERO_POS));
+        vec3_sub(V(rec), V(pos), hero_view().pos.ref());
         vec2_set_length(V(rec), V(rec), 1.0f);
         swc1(rec + 8, 1.0f);
         swc1(rec + 0xc, u2f(0x45afdf66u));
@@ -146,8 +146,6 @@ void class1633_update(uint32_t m) {
 
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;        // the hero
-constexpr uint32_t HERO_MOBY = 0x001413d0;   // the hero's moby
 
 // the level's tunings (their own data)
 uint32_t sandmouse_tunings() {
@@ -263,8 +261,8 @@ void idle_anim(uint32_t m) {
 // orig: L1:0x002e30b8 L1:0x0030d208 L2:0x002cbda0 L2:0x002f0250 L3:0x002e0c38 L4:0x002c6fc0 L4:0x002e5c98 L5:0x0031dad0 L6:0x0030a150 L8:0x00309ef0 L11:0x0031bac8 L12:0x003099b8 L14:0x00308f50
 void point_ahead_of_hero(uint32_t, uint32_t out) {
     const uint32_t sp = ee_stack_alloc(0x20);
-    vec3_set_length(V(sp), V(lwu(HERO_MOBY) + 0xd0), 1.0f);
-    vec3_add(V(out), V(sp), V(HERO + 0x80));
+    vec3_set_length(V(sp), V(hero_view().moby + 0xd0), 1.0f);
+    vec3_add(V(out), V(sp), hero_view().pos.ref());
     ee_stack_free(0x20);
 }
 
@@ -272,10 +270,10 @@ void point_ahead_of_hero(uint32_t, uint32_t out) {
 void sandmouse_goal_by_hero(uint32_t, uint32_t pv) {
     const uint32_t sp = ee_stack_alloc(0x30);
     const uint32_t ahead = sp, side = sp + 0x10;
-    vec3_set_length(V(ahead), V(lwu(HERO_MOBY) + 0xd0), u2f(0x3f8ccccdu));  // (1.1)
-    vec3_set_length(V(side), V(lwu(HERO_MOBY) + 0xe0), 1.0f);
+    vec3_set_length(V(ahead), V(hero_view().moby + 0xd0), u2f(0x3f8ccccdu));  // (1.1)
+    vec3_set_length(V(side), V(hero_view().moby + 0xe0), 1.0f);
     vec3_add(V(pv), V(ahead), V(side));
-    vec3_add(V(pv), V(pv), V(HERO + 0x80));
+    vec3_add(V(pv), V(pv), hero_view().pos.ref());
     swc1(pv + 8, fpu_add(lwc1(pv + 8), 1.0f));
     ee_stack_free(0x30);
 }
@@ -372,7 +370,7 @@ uint32_t sandmouse_find_target(uint32_t m, uint32_t from, uint32_t angles, float
         // seen: nothing between, or what is between is of its kind (not the hero)
         if (segment_collide_v(V(from), V(aim), 0, m, nullptr) != 0) {
             const uint32_t hit = coll_hit_moby();
-            if (hit == 0 || hit == lwu(HERO_MOBY)) continue;
+            if (hit == 0 || hit == hero_view().moby) continue;
             const uint32_t hcls = lwu(hit + 0x24);
             if (hcls == 0 || lh(hcls + 0x46) != kind) continue;
         }
@@ -400,7 +398,7 @@ void sandmouse_shoot(uint32_t m, uint32_t pv) {
     } else {
         sw(pv + 0x60, target);
         // it shoots at a target above the hero's feet, in front of it, but in the mode 2
-        if (fpu_add(lwc1(HERO + 0x88), u2f(0x3f8ccccdu)) < lwc1(m + 0x18) &&  // (1.1)
+        if (fpu_add(hero_view().pos.z, u2f(0x3f8ccccdu)) < lwc1(m + 0x18) &&  // (1.1)
             angle_dist(lwc1(m + 0x48), heading_to(m, target + 0x10)) < u2f(0x3f060a92u) &&  // (30 degrees)
             lw(OV(0x0015f5c4)) != 2) {
             lq_sq(at, target + 0x10);
@@ -431,7 +429,7 @@ void sandmouse_move(uint32_t m, uint32_t pv) {
     const uint32_t pos = m + 0x10, vel = pv + 0x10;
     vec3_sub(V(step), V(pv), V(pos));
     // the distance from its home (while going home, state 6) or from the hero
-    const float away = vec2_distance(V(pos), V(lbu(m + 0x20) == 6 ? pv + 0x30 : HERO + 0x80));
+    const float away = vec2_distance(V(pos), V(lbu(m + 0x20) == 6 ? pv + 0x30 : hero_view().pos.ee_addr()));
     const uint32_t mode = lbu(m + 0xbc);  // (0: turning toward the goal, 2: walking)
     const float far = u2f(0x3fa66666u);    // (1.3)
     if (mode == 2) {
@@ -469,7 +467,7 @@ void sandmouse_move(uint32_t m, uint32_t pv) {
         const float close = u2f(0x3f8ccccdu);
         if (away < close) {
             const float push = fpu_sub(close, away);
-            const float a = atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14)));
+            const float a = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
             const float k = u2f(0x3dcccccdu);  // (0.1)
             swc1(vel, fpu_sub(lwc1(vel), fpu_mul(fpu_mul(push, cos_vu(a)), fpu_mul(lwc1(0x0015ed64), k))));
             swc1(vel + 4, fpu_sub(lwc1(vel + 4), fpu_mul(fpu_mul(push, sin_vu(a)), fpu_mul(lwc1(0x0015ed64), k))));
@@ -507,7 +505,7 @@ void sandmouse_update(uint32_t m) {
     // the house turned toward the hero (while it waits) or toward the Sandmouse
     if (has_house()) {
         const uint32_t h = house();
-        const uint32_t to = lbu(m + 0x20) < 5 ? HERO + 0x80 : m + 0x10;
+        const uint32_t to = lbu(m + 0x20) < 5 ? hero_view().pos.ee_addr() : m + 0x10;
         swc1(lwu(h + 0x78), atan2_f(fpu_sub(lwc1(to), lwc1(h + 0x10)), fpu_sub(lwc1(to + 4), lwc1(h + 0x14))));
         if (has_house()) sw(house() + 0x94, 0);
     }
@@ -575,25 +573,25 @@ void sandmouse_update(uint32_t m) {
         }
         case 1: {  // (L2:0x002f1330) hidden: the hero in its zone, on foot (state 5), seen: it takes the hero
             if (inventory_view().owned[0x5] == 0) return Exit::Out;
-            if (lw(HERO + 0x1158) != 5) return Exit::Out;
+            if (hero_view().slots[2].item != 5) return Exit::Out;
             sw(pv + 0x5c, 0);
             sw(pv + 0x58, static_cast<uint32_t>(frame_scale_i(lw(t + 0x18))));
             if (lbu(m + 0x31) != 0 && (lbu(m + 0x70) & 2) != 0) anim_unless(m, 2, 0xa);
-            if (has_house()) sb(house() + 0xbc, point_in_box(HERO + 0x80, lw(pv + 0x40)) != 0 ? 3 : 1);
-            if (lwu(HERO + 0x1130) == 0 || lw(HERO + 0x1158) != 5) return Exit::Out;
-            turn_toward(m, heading_to(m, HERO + 0x80));
+            if (has_house()) sb(house() + 0xbc, point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) != 0 ? 3 : 1);
+            if (hero_view().slots[2].moby == 0 || hero_view().slots[2].item != 5) return Exit::Out;
+            turn_toward(m, heading_to(m, hero_view().pos.ee_addr()));
             const uint32_t sp = ee_stack_alloc(0x90);
             const uint32_t from = sp, to = sp + 0x10;
             lq_sq(from, house() + 0x10);
             swc1(from + 8, fpu_add(lwc1(from + 8), 0.5f));
-            lq_sq(to, HERO + 0x80);
+            lq_sq(to, hero_view().pos.ee_addr());
             swc1(to + 8, fpu_add(lwc1(to + 8), u2f(0x3e4ccccdu)));  // (0.2)
-            bool seen = point_in_box(HERO + 0x80, lw(pv + 0x40)) != 0;
-            if (seen && segment_collide_v(V(from), V(to), 0, m, nullptr) != 0) seen = coll_hit_moby() == lwu(HERO + 0x2080);
+            bool seen = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) != 0;
+            if (seen && segment_collide_v(V(from), V(to), 0, m, nullptr) != 0) seen = coll_hit_moby() == hero_view().moby;
             ee_stack_free(0x90);
             if (!seen) return Exit::Out;
             point_ahead_of_hero(m, pv);
-            const uint32_t held = lwu(HERO + 0x1130);
+            const uint32_t held = hero_view().slots[2].moby;
             if (held != 0 && lh(held + 0xa6) == 0x1b1) {
                 const uint32_t st = lbu(held + 0x20);
                 if (st != 0xfe && st != 0xfd) sb(held + 0x20, 1);
@@ -665,11 +663,11 @@ void sandmouse_update(uint32_t m) {
                 idle_anim(m);
             }
             bool stay = false;
-            if (lwu(HERO + 0x1130) != 0 && lw(HERO + 0x1158) == 5) {
-                const int32_t hs = lw(HERO + 0x208c);
+            if (hero_view().slots[2].moby != 0 && hero_view().slots[2].item == 5) {
+                const int32_t hs = hero_view().substate;
                 if (hs == 0x16) {
                     stay = false;
-                } else if (hs != 0x14 && lbu(HERO + 0x20a4) == 0 && camera_view().active_camera().type != 0x14 &&
+                } else if (hs != 0x14 && hero_view().form == 0 && camera_view().active_camera().type != 0x14 &&
                            timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x58))) == 0) {
                     stay = lw(pv + 0x5c) < lw(t + 0x1c);
                 }

@@ -3,6 +3,7 @@
 // off the floor and the walls, a wander), while the flock itself circles its place or moves along a path ahead of its
 // nearest member. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
 // Registered in eudora_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/ovl/eudora_flock.h>
 
 #include <game/collision/collision.h>
@@ -189,7 +190,7 @@ void flock_steer_l4(uint32_t members, int32_t count, uint32_t m, uint32_t pv, ui
         // away from the other members and the hero (the last): those of the classes listed within range; one nearer
         // than the members' radius ends the search (the steering then away from it alone, below)
         for (int32_t i = 0; i <= count; ++i) {
-            const uint32_t o = i < count ? lwu(members + static_cast<uint32_t>(i) * 4) : lwu(0x001413d0);
+            const uint32_t o = i < count ? lwu(members + static_cast<uint32_t>(i) * 4) : hero_view().moby;
             if (static_cast<int8_t>(lbu(o + 0x20)) < 0 || o == m) continue;
             const float d = vec3_distance(V(pos), V(o + 0x10));
             if (lwc1(pv + 0x4c) < d) continue;

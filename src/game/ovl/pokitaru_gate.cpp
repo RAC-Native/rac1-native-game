@@ -4,6 +4,7 @@
 // one after the other (the level's words 0x161ec4 .. 0x161ed8, their speeds 0x161ee0 ..), the camera glides from one
 // box to the other (0x161edc), the hero is put by the lift and, once open, the camera is let go. Its progress is the
 // level's word 0x15f3fc. The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/level/level_data.h>
@@ -59,7 +60,7 @@ void spawn_parts(uint32_t m, uint32_t list, uint32_t cls, int32_t n, bool links)
         sw(slot, moby_spawn(cls));
         sh(lwu(slot) + 0x32, 0x40);
         sb(lwu(slot) + 0x31, 1);
-        const uint32_t hero = lwu(0x0013f350 + 0x2080);
+        const uint32_t hero = hero_view().moby;
         sw(lwu(slot) + 0x38, lwu(hero + 0x38));
         sw(lwu(slot) + 0x3c, lwu(hero + 0x3c));
         const uint32_t p = lwu(slot);
@@ -245,7 +246,7 @@ void pok_class1156_update_l11(uint32_t m) {
         pok_30d1b0_l11(m);
         sb(m + 0x20, 4);
         hydro_2eac18(3);
-        hero_place(0x0013f3d0, 0x0013f3e0, 0, 1);
+        hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0, 1);
         sb(0x0013d3de, 1);
         break;
     }

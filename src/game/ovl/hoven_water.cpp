@@ -6,6 +6,7 @@
 // The moby: +0x20 the state (0 set up, 1 linked, 2 running), +0xbc bit 2 a raise asked; the pvars: +0 / +4 the records'
 // texture words less 0x28, +8 its height's speed, +0xc its tile (the order the tiles were set up in, the counter
 // L12:0x161388), +0x10 the height it seeks, +0x14 seeking, +0x18 the box it is drawn in (-1 always).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hoven_mobys.h>
 #include <game/ovl/novalis_mobys.h>
@@ -99,8 +100,8 @@ void hov_class19_update_l12(uint32_t m) {
             seek_1d(m + 0x18, pv + 8, lwc1(pv + 0x10), accel, accel, fpu_mul(lwc1(0x0015ed6c), 4.0f));
             tile_group_height(m);
         }
-        if (abs_f(fpu_sub(lwc1(0x0013f3d0), lwc1(m + 0x10))) <= 8.0f || abs_f(fpu_sub(lwc1(0x0013f3d4), lwc1(m + 0x14))) <= 8.0f)
-            swc1(0x0013f350 + 0x2f0, lwc1(m + 0x18));
+        if (abs_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10))) <= 8.0f || abs_f(fpu_sub(hero_view().pos.y, lwc1(m + 0x14))) <= 8.0f)
+            hero_view().water_z = lwc1(m + 0x18);
         if (rand_mod(0xc8) == 0) {
             const float dx = rand_range_f(-4.0f, 4.0f);
             const float x = fpu_add(lwc1(record() + 0x0), dx);

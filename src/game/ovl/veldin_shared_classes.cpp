@@ -2,6 +2,7 @@
 // the Vendor (class 11, 0x2a57a8), the Infobot (class 750, 0x2d5de8, with helpers 0x2d5988 and 0x2d6cd0),
 // and the Thruster-Pack jets (class 167, update 0x2b4198, particle emitter 0x2b3c50, draw callback 0x2b3628).
 // Declarations in shared_classes_tr.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_classes_tr.h>
 
 #include <game/enhance/fixes102.h>
@@ -94,8 +95,8 @@ void vendor_update_tr(uint32_t m) {
             sh(h + 0x34, lhu(h + 0x34) | 1u);
         }
         if ((lwu(OV(0x0015f5cc)) & 7u) == 0) {
-            if (vec2_distance(V(m + 0x10), V(g::PLAYER + 0x80)) <= 16.0f &&
-                abs_f(fpu_sub(lwc1(m + 0x18), lwc1(g::PLAYER + 0x88))) <= 8.0f) {
+            if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) <= 16.0f &&
+                abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) <= 8.0f) {
                 sb(m + 0x20, 2);
                 if (lbu(m + 0x53) != 1) {
                     moby_anim_set(m, 1, 0, 0xa);
@@ -111,8 +112,8 @@ void vendor_update_tr(uint32_t m) {
         if (lwc1(pv + 0x90) < 1.0f) {
             swc1(pv + 0x90, fpu_add(lwc1(pv + 0x90), u2f(0x3dcccccd)));
         }
-        const float dxy = vec2_distance(V(m + 0x10), V(g::PLAYER + 0x80));
-        const float dz = abs_f(fpu_sub(lwc1(m + 0x18), lwc1(g::PLAYER + 0x88)));
+        const float dxy = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        const float dz = abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z));
         if ((lwu(OV(0x0015f5cc)) & 7u) == 0 && (18.0f < dxy || 10.0f < dz)) {
             sb(m + 0x20, 1);
             if (lbu(m + 0x53) != 0) {
@@ -124,17 +125,17 @@ void vendor_update_tr(uint32_t m) {
 
         bool can_open = true;
         bool can_prompt = true;
-        const uint32_t sub = lwu(g::HERO_SUBSTATE);
-        if (sub != 0 && lwu(g::HERO_STATE) != 3 && sub != 1) {
+        const uint32_t sub = hero_view().substate.as<uint32_t>();
+        if (sub != 0 && hero_view().state.as<uint32_t>() != 3 && sub != 1) {
             can_open = false;
             can_prompt = false;
         }
-        const uint32_t hs = lwu(g::HERO_STATE);
+        const uint32_t hs = hero_view().state.as<uint32_t>();
         if (hs == 0x1d || hs == 0x32) {
             can_open = false;
             can_prompt = false;
         }
-        if (lbu(g::PLAYER + 0x20a4) != 0) {
+        if (hero_view().form != 0) {
             can_open = false;
             can_prompt = false;
         }
@@ -146,9 +147,9 @@ void vendor_update_tr(uint32_t m) {
             can_prompt = false;
         }
         const float bearing = atan2_f(
-            fpu_sub(lwc1(m + 0x10), lwc1(g::PLAYER + 0x80)),
-            fpu_sub(lwc1(m + 0x14), lwc1(g::PLAYER + 0x84)));
-        if (u2f(0x3fc90fdbu) < angle_dist(lwc1(g::PLAYER + 0x98), bearing)) {
+            fpu_sub(lwc1(m + 0x10), hero_view().pos.x),
+            fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
+        if (u2f(0x3fc90fdbu) < angle_dist(hero_view().rot.z, bearing)) {
             can_open = false;
             can_prompt = false;
         }
@@ -232,8 +233,8 @@ void infobot_follow_path(uint32_t m, uint32_t path, uint8_t done_state) {
         aim_x = lvd::path_f32(look + 0x10);
         aim_y = lvd::path_f32(look + 0x14);
     } else {
-        aim_x = lwc1(g::PLAYER + 0x80);
-        aim_y = lwc1(g::PLAYER + 0x84);
+        aim_x = hero_view().pos.x;
+        aim_y = hero_view().pos.y;
     }
     const float want_yaw = atan2_f(fpu_sub(aim_x, lwc1(m + 0x10)), fpu_sub(aim_y, lwc1(m + 0x14)));
     swc1(m + 0x48, angle_seek_rate(pv + 0x6c, lwc1(m + 0x48), want_yaw, u2f(0x3c23d70au), u2f(0x3e99999au), u2f(0x3dcccccd)));
@@ -379,7 +380,7 @@ void infobot_update_tr(uint32_t m) {
             run_tail = false;
             break;
         }
-        if (vec3_distance(V(g::PLAYER + 0x80), V(m + 0x10)) < radius && lwu(0x001415f8) != 0) {
+        if (vec3_distance(hero_view().pos.ref(), V(m + 0x10)) < radius && hero_view().health.as<uint32_t>() != 0) {
             sb(m + 0x20, 8);
         }
         break;
@@ -396,12 +397,12 @@ void infobot_update_tr(uint32_t m) {
             break;
         }
         const float want_yaw = atan2_f(
-            fpu_sub(lwc1(g::PLAYER + 0x80), lwc1(m + 0x10)),
-            fpu_sub(lwc1(g::PLAYER + 0x84), lwc1(m + 0x14)));
+            fpu_sub(hero_view().pos.x, lwc1(m + 0x10)),
+            fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
         swc1(m + 0x48, angle_seek_rate(pv + 0x6c, lwc1(m + 0x48), want_yaw,
                                        u2f(0x3c23d70au), u2f(0x3e99999au), u2f(0x3dcccccd)));
         settle_pitch_roll(0.0f, 0.0f);
-        if (vec3_distance(V(g::PLAYER + 0x80), V(m + 0x10)) < 8.0f) {
+        if (vec3_distance(hero_view().pos.ref(), V(m + 0x10)) < 8.0f) {
             sb(m + 0x20, 4);
             talker_word_set(m, 1);
         }
@@ -533,7 +534,7 @@ void infobot_update_tr(uint32_t m) {
         vec3_add(V(sp + 0x10), V(sp), lvd::path_row(end_pt));
         lq_sq(m + 0x10, sp + 0x10);
 
-        if (vec3_distance(V(g::PLAYER + 0x80), lvd::path_row(path + (lvd::path_u32(path) << 4))) < 2.0f && lwu(0x001415f8) != 0) {
+        if (vec3_distance(hero_view().pos.ref(), lvd::path_row(path + (lvd::path_u32(path) << 4))) < 2.0f && hero_view().health.as<uint32_t>() != 0) {
             sb(m + 0x20, 8);
         }
         settle_pitch_roll(0.0f, 0.0f);
@@ -612,7 +613,7 @@ void class167_emit_particles(uint32_t m) {
     mat3_transform(V(sp), V(sp), M(m + 0xc0));
 
     lq_sq(sp + 0x10, m + 0x10);
-    if (lwu(g::HERO_STATE) != 0x81 || ee_rem(lw(OV(0x0015f5cc)), 3) == 0) {
+    if (hero_view().state.as<uint32_t>() != 0x81 || ee_rem(lw(OV(0x0015f5cc)), 3) == 0) {
         spawn_particle_15_v(V(sp + 0x10), V(sp), 0x4f007fffu, 0x1fffffffu,
                             static_cast<uint32_t>(frame_scale_i(0xa)), 1, 10000.0f);
     }
@@ -641,12 +642,12 @@ void class167_emit_particles(uint32_t m) {
 
     const float z_base = u2f(0x3ccccccdu);
     swc1(sp + 8, z_base);
-    if (lwu(g::HERO_STATE) == 8) {
+    if (hero_view().state.as<uint32_t>() == 8) {
         col = 0x00a0a0a0u;
         growth = u2f(0x3f821cacu);
         swc1(sp + 8, fpu_sub(z_base, fpu_mul(lwc1(0x0015ed6c), 5.0f)));
     }
-    if (lwu(g::HERO_STATE) == 0x81) {
+    if (hero_view().state.as<uint32_t>() == 0x81) {
         col = 0x00a0a0a0u;
         growth = u2f(0x3f84bc6au);
         swc1(sp + 8, fpu_sub(lwc1(sp + 8), fpu_mul(lwc1(0x0015ed6c), 3.0f)));
@@ -659,7 +660,7 @@ void class167_emit_particles(uint32_t m) {
         const float step_d = fpu_mul(vec3_distance(V(pv + 0x10), V(sp + 0x10)), u2f(0x3e2aab8au));
         vec3_sub(V(sp + 0x20), V(pv + 0x10), V(sp + 0x10));
         int32_t steps = 4;
-        const uint32_t hs = lwu(g::HERO_STATE);
+        const uint32_t hs = hero_view().state.as<uint32_t>();
         if (hs == 8) steps = 2;
         if (hs == 0x81) steps = 1;
         for (int32_t i = 1; i < steps; ++i) {
@@ -683,30 +684,30 @@ void class167_update_tr(uint32_t m) {
     bool thrust = false;
     const uint8_t state = lbu(m + 0x20);
 
-    if (lwu(0x001404f8) == 3 && (state == 1 || state == 3)) {
-        const uint32_t hs = lwu(g::HERO_STATE);
+    if (hero_view().slots[3].item.as<uint32_t>() == 3 && (state == 1 || state == 3)) {
+        const uint32_t hs = hero_view().state.as<uint32_t>();
         if (hs - 0xbu < 4u) {
-            thrust = (lh(g::PLAYER + 0x41e) == 0);
+            thrust = (hero_view().half_41e == 0);
         } else if (hs == 0x1c) {
-            const uint32_t hm = lwu(g::HERO_MOBY);
+            const uint32_t hm = hero_view().moby;
             if (lbu(hm + 0x52) == lbu(hm + 0x53)) {
-                const float f = lwc1(g::PLAYER + 0xaa8);
+                const float f = hero_view().anim_pos;
                 if (6.0f <= f && f <= 16.0f) {
-                    thrust = (lh(g::PLAYER + 0x41e) == 0);
+                    thrust = (hero_view().half_41e == 0);
                 }
             }
         }
-        if (lwu(g::HERO_STATE) == 0x10 && lw(g::PLAYER + 0x198) < frame_scale_i(0x2c)) {
+        if (hero_view().state.as<uint32_t>() == 0x10 && hero_view().state_frames < frame_scale_i(0x2c)) {
             thrust = true;
         }
-        if (lwu(g::HERO_STATE) == 0x22) {
-            if (lw(g::PLAYER + 0x198) < frame_scale_i(0xf)) {
+        if (hero_view().state.as<uint32_t>() == 0x22) {
+            if (hero_view().state_frames < frame_scale_i(0xf)) {
                 thrust = true;
-            } else if (frame_scale_i(0x21) < lw(g::PLAYER + 0x198) && lh(g::PLAYER + 0x30e) != 0) {
+            } else if (frame_scale_i(0x21) < hero_view().state_frames && hero_view().half_30e != 0) {
                 thrust = true;
             }
         }
-        const uint32_t hs2 = lwu(g::HERO_STATE);
+        const uint32_t hs2 = hero_view().state.as<uint32_t>();
         if (hs2 == 8 || hs2 == 0x81) {
             thrust = true;
         }
@@ -747,7 +748,7 @@ void class167_update_tr(uint32_t m) {
         swc1(pv + 0x24, fpu_add(lwc1(pv + 0x24), lwc1(pv + 0x34)));
         swc1(pv + 0x28, fpu_add(lwc1(pv + 0x28), lwc1(pv + 0x38)));
         swc1(pv + 0x2c, fpu_add(lwc1(pv + 0x2c), lwc1(pv + 0x3c)));
-        sw(pv + 8, lwu(g::PLAYER + 0x1180));
+        sw(pv + 8, hero_view().slots[3].moby);
         draw_callback_add(OVF(0x002b3628), m);
         if (timer_tick_i32(w32_ref(pv)) != 0) {
             sb(m + 0x20, 3);
@@ -759,7 +760,7 @@ void class167_update_tr(uint32_t m) {
         }
         break;
     case 3:  // (0x002b450c)
-        sw(pv + 8, lwu(g::PLAYER + 0x1180));
+        sw(pv + 8, hero_view().slots[3].moby);
         draw_callback_add(OVF(0x002b3628), m);
         if (thrust) {
             swc1(pv + 0x20, u2f(0x3c4ccccdu));
@@ -778,7 +779,7 @@ void class167_update_tr(uint32_t m) {
         swc1(pv + 0x24, fpu_sub(lwc1(pv + 0x24), lwc1(pv + 0x34)));
         swc1(pv + 0x28, fpu_sub(lwc1(pv + 0x28), lwc1(pv + 0x38)));
         swc1(pv + 0x2c, fpu_sub(lwc1(pv + 0x2c), lwc1(pv + 0x3c)));
-        sw(pv + 8, lwu(g::PLAYER + 0x1180));
+        sw(pv + 8, hero_view().slots[3].moby);
         draw_callback_add(OVF(0x002b3628), m);
         break;
     default:
@@ -869,7 +870,7 @@ void class167_draw_tr(uint32_t m) {
     vec3_add(V(cam_m + 0x30), V(cam_m + 0x30), V(basis + 0x30));
     vec3_sub(V(cam_m + 0x00), V(OV(0x00166dc0)), V(cam_m + 0x30));
     vec3_set_length(V(cam_m + 0x00), V(cam_m + 0x00), 1.0f);
-    vec3_cross_ba(V(cam_m + 0x10), V(cam_m + 0x00), V(0x0013f5e0));
+    vec3_cross_ba(V(cam_m + 0x10), V(cam_m + 0x00), hero_view().up.ref());
     vec3_set_length(V(cam_m + 0x10), V(cam_m + 0x10), -1.0f);
     vec3_cross_ba(V(cam_m + 0x20), V(cam_m + 0x10), V(cam_m + 0x00));
 

@@ -5,6 +5,7 @@
 // touches a moby other than another mine, scattering 150 sparks of particle 0x22). The original's order of calls and
 // float operations kept. Level 17 only: `orig: L17:`, the collision facade, the level's own data L17_ADDR, base ELF
 // bare. Registered in veldin_orbit_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
 #include <game/collision/collision.h>
@@ -32,7 +33,6 @@ struct Frame {
 
 float dt() { return lwc1(0x0015ed6cu); }
 
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 constexpr uint32_t DEG = 0x3c8efa35u;  // (pi / 180)
 }  // namespace
 
@@ -57,7 +57,7 @@ void vo_class669_update_l17(uint32_t m) {
         sub_001f93e0(L17_ADDR(0x002d7cf0), m);
     }
     // the hit record (sp + 0x20): pushed away from the fan's face on the hero's side
-    vec3_sub(V(sp), V(HERO_POS), V(pos));
+    vec3_sub(V(sp), hero_view().pos.ref(), V(pos));
     const float side = vec3_dot(V(sp), V(mat));
     vec3_set_length(V(sp + 0x10), V(mat), 0.0f < side ? 1.0f : -1.0f);
     const uint32_t rec = sp + 0x20;
@@ -86,7 +86,7 @@ void vo_class669_update_l17(uint32_t m) {
             vec_from_spherical_v(V(point), lwc1(L17_ADDR(0x00161b84)), u2f(0x3fc90fdbu), a);
             mat4_transform(V(point), V(point), M(sp + 0x80));
             vec3_add_inplace(V(point), V(pos));
-            if (vec3_distance(V(pos), V(HERO_POS)) < 30.0f) segment_collide(pos, point, 9, m, rec);
+            if (vec3_distance(V(pos), hero_view().pos.ref()) < 30.0f) segment_collide(pos, point, 9, m, rec);
             lq_sq(centre, pos);
             swc1(centre + 0xc, lwc1(L17_ADDR(0x00161b84)));
             if (point_on_screen(centre, 20.0f) == -1) continue;
@@ -215,7 +215,7 @@ void vo_class835_update_l17(uint32_t m) {
     const uint32_t probe = sp + 0x60;
     lq_sq(probe, m + 0x10);
     swc1(probe + 0x8, fpu_add(lwc1(probe + 0x8), 0.75f));
-    const bool stood_on = lwu(0x0013f58cu) == m || lwu(0x0013f590u) == m;
+    const bool stood_on = hero_view().word_23c.as<uint32_t>() == m || hero_view().word_240.as<uint32_t>() == m;
     if (!stood_on && mobys_in_sphere(probe, 1.0f, 0x10, m, rec) == 0) return;
     const uint32_t met = coll_hit_moby();
     if (met == 0 || lh(met + 0xa6) == 0x343) return;

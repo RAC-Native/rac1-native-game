@@ -2,6 +2,7 @@
 // position it is headed for, +0x20 the surface normal it hit, +0x30 / +0x40 the moby it stuck to
 // (its position, the bomb's offset from it), +0x50 the glove moby, +0x54 the frames left,
 // +0x56 the glove's lock, +0x60 the moby it stuck to, +0x64 the frames stuck there.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -16,7 +17,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
 }  // namespace
 
@@ -30,22 +30,22 @@ int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
 int32_t bomb_trace(uint32_t pv, uint32_t m, int32_t mode) {
     bool hit = false;
     int32_t stuck = 0;
-    if (lw(P + 0x2084) == 0x72) return 0;
+    if (hero_view().state == 0x72) return 0;
     if (lw(OV(0x0015f5c4)) != 0) return 0;
     Vec4 pos, vel, from, prev;
     prev = V(m + 0x10);
     int32_t frames;
     if (lbu(m + 0x20) == 0) {
         const float r = u2f(0x3f5be9fbu);
-        pos.x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * r;
-        pos.y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * r;
+        pos.x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * r;
+        pos.y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * r;
         pos.z = 0.0f;
         pos.w = 0.0f;  // (a stack leftover in the original; only xyz are used)
-        vec3_add(pos, pos, V(P + 0x80));
+        vec3_add(pos, pos, hero_view().pos.ref());
         pos.z = pos.z + u2f(0x3efb4cc2u);
         vel = V(pv);
-        if (lw(P + 0x208c) == 0xf) vec3_add(vel, vel, V(P + 0x100));
-        if (lwu(P + 0x2fc) != 0 && moby_pvar_word2(lwu(P + 0x2fc)) != 0 && mode != 0) vec3_add(vel, vel, V(P + 0x100));
+        if (hero_view().substate == 0xf) vec3_add(vel, vel, hero_view().vel.ref());
+        if (hero_view().word_2fc.as<uint32_t>() != 0 && moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) != 0 && mode != 0) vec3_add(vel, vel, hero_view().vel.ref());
         frames = frame_scale_i(0x12c);
     } else {
         const uint32_t gpv = lwu(lwu(pv + 0x50) + 0x78);
@@ -75,15 +75,15 @@ int32_t bomb_trace(uint32_t pv, uint32_t m, int32_t mode) {
     };
     // too soon to hit the hero / the glove again
     auto too_soon = [&](uint32_t o) {
-        if (o != lwu(P + 0x2080) && o != lwu(pv + 0x50)) return false;
+        if (o != hero_view().moby && o != lwu(pv + 0x50)) return false;
         const int32_t a = frame_scale_i(0x12c);
         const int32_t b = frame_scale_i(0xa);
         return !(frames < a - b);
     };
-    from = V(lwu(P + 0x2080) + 0x10);
+    from = V(hero_view().moby + 0x10);
     const float z0 = pos.z;
     from.z = z0;
-    if (segment_collide_v(from, pos, 0x10, lwu(P + 0x2080), nullptr) != 0 && (sub_001f35d8() != 0 || 0.0f < vel.z)) {
+    if (segment_collide_v(from, pos, 0x10, hero_view().moby, nullptr) != 0 && (sub_001f35d8() != 0 || 0.0f < vel.z)) {
         const uint32_t o = coll_hit_moby();
         if (0 < coll_hit_flags_signed()) {
             V(pv + 0x10) = coll_hit_point();
@@ -92,7 +92,7 @@ int32_t bomb_trace(uint32_t pv, uint32_t m, int32_t mode) {
             stick(o);
         }
     }
-    if (inventory_view().gold[0xa] != 0 && lw(P + 0x2084) == 1) {
+    if (inventory_view().gold[0xa] != 0 && hero_view().state == 1) {
         const float vz = vel.z;
         vec3_scale(vel, vel, 1.5f);
         vel.z = fpu_div(vz, 1.5f);
@@ -180,25 +180,25 @@ void bomb_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t s8 = m + 0x10;
     {
-        const uint32_t h = lwu(P + 0x1090);
+        const uint32_t h = hero_view().slots[0].moby;
         if (!(h != 0 && lh(h + 0xa6) == 0xc0) && lbu(m + 0x20) == 0) {
             moby_retire(m);
             done();
             return;
         }
-        if (lbu(P + 0x20a4) != 0 && lbu(m + 0x20) == 0) {
+        if (hero_view().form != 0 && lbu(m + 0x20) == 0) {
             moby_retire(m);
             done();
             return;
         }
         bool show;
-        if (lbu(P + 0x20a5) != 0) show = lbu(m + 0x20) == 0;
-        else if (lbu(P + 0x20af) == 0) show = false;
+        if (hero_view().byte_20a5 != 0) show = lbu(m + 0x20) == 0;
+        else if (hero_view().byte_20af == 0) show = false;
         else show = lbu(m + 0x20) == 0;
         sh(m + 0x34, show ? (lhu(m + 0x34) | 0x41u) : (lhu(m + 0x34) & 0xffbeu));
     }
     if (lh(lwu(pv + 0x50) + 0xa6) == 0xc0 && lh(pv + 0x56) == 0 && 0.0f < vec3_length(V(pv))) {
-        if (lwu(P + 0x2fc) != 0 && moby_pvar_word2(lwu(P + 0x2fc)) != 0) {
+        if (hero_view().word_2fc.as<uint32_t>() != 0 && moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) != 0) {
             if (bomb_trace(pv, m, 0) == 0) bomb_trace(pv, m, 2);
         } else {
             bomb_trace(pv, m, 1);
@@ -334,7 +334,7 @@ void bomb_update(uint32_t m) {
             bool boom = false;
             if (o == 0) {
                 boom = 0 < coll_hit_flags_signed();
-            } else if ((o == lwu(P + 0x2080) || o == lwu(pv + 0x50)) && !(lh(pv + 0x54) < frame_scale_i(0x12c) - frame_scale_i(0xa))) {
+            } else if ((o == hero_view().moby || o == lwu(pv + 0x50)) && !(lh(pv + 0x54) < frame_scale_i(0x12c) - frame_scale_i(0xa))) {
                 boom = false;
             } else {
                 boom = lwu(o + 0x74) != lwu(OV(0x00160770)) || lh(o + 0xa6) == 0x336;
@@ -504,7 +504,7 @@ void bomb_update(uint32_t m) {
     if (dist < 20.0f) camera_view().shake.x = 0.4f - dist * u2f(0x3c8f5c29u);
     else camera_view().shake.x = u2f(0x3d4cccd0u);
     camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
-    vec3_distance(V(s8), V(0x0013f3d0));
+    vec3_distance(V(s8), hero_view().pos.ref());
     effect_spawn(f + 0x10, s8, 0, 0);
     if (lbu(m + 0x20) == 2) {
         blast();

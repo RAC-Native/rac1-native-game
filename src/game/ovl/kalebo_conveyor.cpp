@@ -4,6 +4,7 @@
 // its two boxes (pvars +0x64 / +0x68) turns it the other way. The nearest segment of the group to the camera, within 64,
 // carries the hum (sound 0xd). Queues its draw callback L16:0x2c9cd0. Level 16 only: `orig: L16:`, level data L16_ADDR,
 // base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class471, conveyor_*).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -92,12 +93,12 @@ void kal_class471_update_l16(uint32_t m) {
         break;
     case 1:
         run(fpu_mul(lwc1(L16_ADDR(0x0016198c)), lwc1(0x0015ed6c)));
-        if (point_in_box(0x0013f3d0, lw(pv + 0x64)) != 0) sb(m + 0x20, 2);
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x64)) != 0) sb(m + 0x20, 2);
         sub_001f93e0(L16_ADDR(0x002c9cd0), m);
         break;
     case 2:
         run(-fpu_mul(lwc1(L16_ADDR(0x0016198c)), lwc1(0x0015ed6c)));
-        if (point_in_box(0x0013f3d0, lw(pv + 0x68)) != 0) sb(m + 0x20, 1);
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x68)) != 0) sb(m + 0x20, 1);
         sub_001f93e0(L16_ADDR(0x002c9cd0), m);
         break;
     default:

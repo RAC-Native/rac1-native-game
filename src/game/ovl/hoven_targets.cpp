@@ -2,6 +2,7 @@
 // creature that plays animations by distance to the hero), 384 (geyser / steam vent emitter queuing draw callback 0x2ecac0),
 // and 422 (the level's group-clear and Hydro-Pack / Raritanium hint monitor). Level 12 only: `orig: L12:`, level data
 // through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -35,7 +36,7 @@ void target336_hits(uint32_t m, uint32_t off_screen) {
     const Frame f(160);
     const uint32_t sp = f.sp, pv = lwu(m + 0x78);
     if (sub_0025a420(m, 0x00a30000u, 0) != 0) {
-        if (lw(0x001413d4) != 0x32) {
+        if (hero_view().state != 0x32) {
             const int32_t count = lw(0x0015ee04) + 1;
             sw(0x0015ee04, static_cast<uint32_t>(count));
             if (count >= 5 && lbu(0x0013d41d) == 0) {
@@ -141,7 +142,7 @@ void hov_class336_update_l12(uint32_t m) {
 // `m + 0xbc`, reacting to the hero's distance.
 // orig: L12:0x002ec1d0
 void hov_class339_update_l12(uint32_t m) {
-    const float dist = vec2_distance(V(m + 0x10), V(0x0013f3d0));
+    const float dist = vec2_distance(V(m + 0x10), hero_view().pos.ref());
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
         if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, 0);
@@ -265,22 +266,22 @@ void hov_class422_update_l12(uint32_t m) {
 
     const uint32_t c0 = lhu(0x00141cd0);
     if (c0 == 0) {
-        if (lw(0x001413d4) == 0x81) sh(0x00141cd0, c0 + 1u);
+        if (hero_view().state == 0x81) sh(0x00141cd0, c0 + 1u);
         const int32_t mins = ee_div(frame_scale_i(lw(0x0015eea4)), 0x258);
         if (static_cast<int32_t>(lhu(0x00141cd2)) < mins) {
             sh(0x00141cd2, static_cast<uint32_t>(ee_div(frame_scale_i(lw(0x0015eea4)), 0x258)));
         }
         const uint32_t lvl = lwu(0x0015ed84);
         sw(0x00141cd4, lwu(0x00141cd4) | (1u << (lvl & 31u)) | 0x80000000u);
-        if (point_in_box(0x0013f3d0, lw(pv + 0x0)) != 0) sub_00203908(TXT(0x2ee3), 0x6d);
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x0)) != 0) sub_00203908(TXT(0x2ee3), 0x6d);
     }
 
     const uint32_t h1 = lhu(0x00141cd8);
     const bool check_swim =
         h1 == 0 || (h1 < 2 && frame_scale_i(0x00011940) < frame_scale_i(lw(0x0015eea4)) - static_cast<int32_t>(lhu(0x00141cda)) * 0x258);
-    if (check_swim && lw(0x001413d4) == 0x81) {
+    if (check_swim && hero_view().state == 0x81) {
         sw(pv + 0x4, lwu(pv + 0x4) + 1u);
-        if ((lwu(0x0013cae0) & 3u) != 0 && u2f(0x3e99999au) < lwc1(0x001415ec)) {
+        if ((lwu(0x0013cae0) & 3u) != 0 && u2f(0x3e99999au) < hero_view().stick_tilt) {
             sw(pv + 0x8, lwu(pv + 0x8) + 1u);
         } else {
             sw(pv + 0x8, 0);

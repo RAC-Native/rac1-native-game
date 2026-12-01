@@ -1,4 +1,5 @@
 // Ported overlay code: the overlay's start-up tables (0x23d028 and its callees).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -123,9 +124,9 @@ void item_give(int32_t id, int32_t equip) {
     const uint32_t kind = OV(0x00179ac0) + static_cast<uint32_t>(id) * 0x4c + 8;
     if (equip != 0) {
         const int32_t k = lw(kind);
-        if (k == 0) sw(0x00141408, static_cast<uint32_t>(id));
-        else if (k == 3) sw(0x00141414, static_cast<uint32_t>(id));
-        else if (k == 2) sw(0x00141410, static_cast<uint32_t>(id));
+        if (k == 0) hero_view().slot_requests[0] = static_cast<uint32_t>(id);
+        else if (k == 3) hero_view().slot_requests[3] = static_cast<uint32_t>(id);
+        else if (k == 2) hero_view().slot_requests[2] = static_cast<uint32_t>(id);
     }
     if (lw(kind) != 0) return;
     for (uint32_t i = 0; i < 8; ++i) {

@@ -1,6 +1,7 @@
 // Class 655's glows: one port of the copies Quartu and Drek's fleet carry (the same code relinked). Each level keeps its own
 // words (the two glows' colours and sizes, the corners and their texture coordinates: per level below); the camera is the
 // engine's (OV 0x166dc0), the view's up axis the base ELF's (0x13f5e0). Header shared_class655_glows.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class655_glows.h>
 
 #include <game/math/vecmath.h>
@@ -40,7 +41,7 @@ void glows_at(uint32_t point, uint32_t w, uint32_t tmpl) {
     swc1(at + 0xc, 1.0f);
     vec3_sub(V(frame), V(cam), V(at));
     vec3_set_length(V(frame), V(frame), 1.0f);
-    vec3_cross_ba(V(frame + 0x10), V(frame), V(0x0013f5e0));
+    vec3_cross_ba(V(frame + 0x10), V(frame), hero_view().up.ref());
     vec3_set_length(V(frame + 0x10), V(frame + 0x10), -1.0f);
     vec3_cross_ba(V(frame + 0x20), V(frame + 0x10), V(frame));
     for (int32_t glow = 0; glow < 2; ++glow) {

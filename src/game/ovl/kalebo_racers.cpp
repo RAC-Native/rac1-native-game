@@ -4,6 +4,7 @@
 // path, taking its side paths now and then and jumping its gaps, using the boost pads, speeding up or easing off by their
 // place, with tricks in the air and sparks under the board. Level 16 only: `orig: L16:`, level data L16_ADDR / lvd::*, base
 // ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class556, class556_cases) and batch 371 (the race's dumps).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -24,14 +25,13 @@ namespace rac1 {
 namespace {
 using kalebo::Frame;
 
-constexpr uint32_t kHero = 0x0013f350;  // the hero's block (+0x7c0 the racers' places, +0x894 the race's frames, +0x8a8
                                         // the race's score, +0x8c0 his place); his moby's state word 0x1413dc (0x16: racing)
 float dt() { return lwc1(0x0015ed6c); }    // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }   // its square
 float dt64() { return lwc1(0x0015ed64); }  // (the springs' time scale)
 float gravity() { return fpu_mul(dt2(), 21.0f); }  // (21 a second squared)
 
-bool racing() { return lw(0x001413dc) == 0x16; }
+bool racing() { return hero_view().substate == 0x16; }
 
 // the racer's animation `set` from `frame` over `frames` (the level's helper is a bare call)
 // orig: L16:0x002d0038
@@ -271,7 +271,7 @@ void kal_class556_update_l16(uint32_t m) {
             debris_burst(m, 0x655, 1, 0x656, 2, 2, 0);
             debris_burst(m, 0x6fa, 1, 0x6fb, 1, 1, 0);
             sh(pv + 0x2f2, 0);
-            sw(kHero + 0x8a8, lwu(kHero + 0x8a8) + 0xfa);
+            hero_view().race_score = hero_view().race_score.as<uint32_t>() + 0xfa;
             sb(m + 0x20, 3);
             sw(m + 0x94, 0);
             sh(m + 0x34, lhu(m + 0x34) | 0x41u);
@@ -339,9 +339,9 @@ void kal_class556_update_l16(uint32_t m) {
         swc1(pv + 0x268, fpu_add(lwc1(pv + 0x268), lwc1(pv + 0x2c8)));
         if (kalebo::tick16(pv + 0x2f6) != 0) {  // racing: its speed by its place
             float target = floor < lwc1(pv + 0x268) ? fpu_mul(dt(), 19.0f) : lwc1(pv + 0x2b4);
-            if (lw(kHero + 0x894) < frame_scale_i(0x2bc)) target = fpu_add(target, fpu_mul(dt(), 3.0f));  // (the first 700 frames)
-            const int32_t place = lh(kHero + 0x7c0 + (lwu(pv + 0x2cc) << 1));
-            if (place < lw(kHero + 0x8c0)) target = fpu_sub(target, dt());  // (ahead of the hero: easing off)
+            if (hero_view().race_frames.as<int32_t>() < frame_scale_i(0x2bc)) target = fpu_add(target, fpu_mul(dt(), 3.0f));  // (the first 700 frames)
+            const int32_t place = hero_view().racer_places[lwu(pv + 0x2cc)];
+            if (place < hero_view().race_place) target = fpu_sub(target, dt());  // (ahead of the hero: easing off)
             else target = fpu_add(target, dt());
             approach_f(pv + 0x2bc, target, fpu_mul(dt2(), target < lwc1(pv + 0x2bc) ? 7.0f : 15.0f));
         } else {  // the start

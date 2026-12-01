@@ -6,6 +6,7 @@
 // +0x10 the last contact point (its normal +0x20), +0x30 the glove moby, +0x34 the glow timer, +0x38
 // the bounce / spawn timer (u16), +0x3a a flag (the throw is under way), +0x3c the agents spawned.
 // The draw callback 0x2c7df8 (two crossed discs at the contact point) is queued by the collision step.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 // orig: (helper) a function's stack frame in the EE stack (its slots addressed as in the original)
 struct StackFrame {
     uint32_t n, base;
@@ -218,7 +218,7 @@ void doom_agent_draw(uint32_t m) {
 // 1 on a hit, else 0.
 // orig: 0x002c8440
 int32_t doom_agent_step(uint32_t pv, uint32_t m, int32_t mode) {
-    if (lw(P + 0x2084) == 0x72) return 0;
+    if (hero_view().state == 0x72) return 0;
     if (lw(OV(0x0015f5c4)) != 0) return 0;
     StackFrame fr(0x110);
     const uint32_t sp = fr.base;
@@ -231,16 +231,16 @@ int32_t doom_agent_step(uint32_t pv, uint32_t m, int32_t mode) {
     if (lbu(m + 0x20) == 1) {
         const float f20 = u2f(0xbeb953dfu);
         const float f21 = u2f(0x3f5be9fbu);
-        float b = angle_add(f20, atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
+        float b = angle_add(f20, atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
         swc1(sp, cos_vu(b) * f21);
-        b = angle_add(f20, atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
+        b = angle_add(f20, atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
         swc1(sp + 4, sin_vu(b) * f21);
         sw(sp + 8, 0);
-        vec3_add(V(sp), V(sp), V(P + 0x80));
+        vec3_add(V(sp), V(sp), hero_view().pos.ref());
         swc1(sp + 8, lwc1(sp + 8) + u2f(0x3ec8198fu));
         V(s6) = V(pv);
-        if (lw(P + 0x208c) == 0xf) vec3_add(V(s6), V(s6), V(P + 0x100));
-        if (lwu(P + 0x2fc) != 0 && moby_pvar_word2(lwu(P + 0x2fc)) != 0 && mode != 0) vec3_add(V(s6), V(s6), V(P + 0x100));
+        if (hero_view().substate == 0xf) vec3_add(V(s6), V(s6), hero_view().vel.ref());
+        if (hero_view().word_2fc.as<uint32_t>() != 0 && moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) != 0 && mode != 0) vec3_add(V(s6), V(s6), hero_view().vel.ref());
         sw(sp + 0x50, static_cast<uint32_t>(frame_scale_i(0x12c)));
     } else {
         const uint32_t hpv = lwu(lwu(pv + 0x30) + 0x78);
@@ -253,7 +253,7 @@ int32_t doom_agent_step(uint32_t pv, uint32_t m, int32_t mode) {
     {
         const float f1 = lwc1(0x0015ed6c) * 0.5f;
         const float f2 = lwc1(sp + 8);
-        hero = lwu(P + 0x2080);
+        hero = hero_view().moby;
         swc1(sp + 0x18, lwc1(sp + 0x18) - f1);
         V(sp + 0x30) = V(hero + 0x10);
         swc1(sp + 0x38, f2);
@@ -274,7 +274,7 @@ int32_t doom_agent_step(uint32_t pv, uint32_t m, int32_t mode) {
         s8 = 1;
         goto L88cc;
     }
-    if (hit == lwu(P + 0x2080) || hit == lwu(pv + 0x30)) {
+    if (hit == hero_view().moby || hit == lwu(pv + 0x30)) {
         s0 = frame_scale_i(0x12c) - frame_scale_i(0xa);
         if (!(lw(sp + 0x50) < s0)) goto L88cc;
     }
@@ -311,7 +311,7 @@ L8760:
         v0 = lw(sp + 0x50);
         goto L88e4;
     }
-    if (hit == lwu(P + 0x2080) || hit == lwu(pv + 0x30)) {
+    if (hit == hero_view().moby || hit == lwu(pv + 0x30)) {
         s0 = frame_scale_i(0x12c) - frame_scale_i(0xa);
         if (!(lw(sp + 0x50) < s0)) goto L88cc;
     }
@@ -367,13 +367,13 @@ void doom_agent_update(uint32_t m) {
     }
     {
         uint32_t fl = lhu(m + 0x34);
-        if (lbu(P + 0x20a5) != 0 && lbu(m + 0x20) < 2) fl |= 0x41u;
+        if (hero_view().byte_20a5 != 0 && lbu(m + 0x20) < 2) fl |= 0x41u;
         else fl &= 0xffbeu;
         sh(m + 0x34, fl);
     }
     if (lh(lwu(pv + 0x30) + 0xa6) == 0xe5 && lh(pv + 0x3a) == 0) {
         if (0.0f < vec3_length(V(pv))) {
-            const uint32_t a0 = lwu(P + 0x2fc);
+            const uint32_t a0 = hero_view().word_2fc.as<uint32_t>();
             if (a0 == 0 || moby_pvar_word2(a0) == 0) {
                 (void)doom_agent_step(pv, m, 1);
             } else if (doom_agent_step(pv, m, 0) == 0) {
@@ -395,13 +395,13 @@ void doom_agent_update(uint32_t m) {
         if (f3 < f2 * u2f(0x3e800000u)) swc1(m + 0x2c, f3 + f2 * (lwc1(0x0015ed60) * u2f(0x3d4ccccdu)));
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x34))) != 0) {
             sw(pv + 0x34, static_cast<uint32_t>(frame_scale_i(4)));
-            if (lbu(P + 0x20a5) == 0) (void)glow_particle_20(m);
+            if (hero_view().byte_20a5 == 0) (void)glow_particle_20(m);
         }
-        if (lbu(P + 0x20a4) != 0) goto L9284;
+        if (hero_view().form != 0) goto L9284;
         const uint32_t hand = lwu(pv + 0x30);
         if (hand == 0) goto L9284;
         if ((lbu(hand + 0x20) & 0xf0u) == 0xf0u) goto L9284;
-        const uint32_t cur = lwu(P + 0x1090);
+        const uint32_t cur = hero_view().slots[0].moby;
         if (cur == 0) goto L9284;
         if (lh(cur + 0xa6) == 0xe5) return;
         goto L9284;
@@ -423,7 +423,7 @@ void doom_agent_update(uint32_t m) {
         swc1(pv + 8, lwc1(pv + 8) - f1 * u2f(0x41100000u));
         vec3_add(V(sp), V(s1), V(pv));
         const uint32_t s0 = sp + 0x30;
-        vec3_add_inplace(V(s1), V(0x0013f490));
+        vec3_add_inplace(V(s1), hero_view().vec_140.ref());
         const uint32_t s5 = sp + 0x10, s4 = sp + 0x20;
         V(s5) = V(s1);
         const float f23 = u2f(0x3e19999au);
@@ -434,11 +434,11 @@ void doom_agent_update(uint32_t m) {
         V(s0) = V(sp);
         const float f20 = f21 * u2f(0x3e4ccccdu);
         swc1(sp + 0x38, lwc1(sp + 0x38) + f20);
-        if (sphere_collide(s0, f21 * u2f(0x3e99999au), 4, lwu(P + 0x2080)) != 0) {
+        if (sphere_collide(s0, f21 * u2f(0x3e99999au), 4, hero_view().moby) != 0) {
             V(s1) = coll_hit_pushed();
             swc1(m + 0x18, lwc1(m + 0x18) - f20);
         } else {
-            if (segment_collide(s5, s4, 0, lwu(P + 0x2080), 0) == 0) {
+            if (segment_collide(s5, s4, 0, hero_view().moby, 0) == 0) {
                 V(s1) = V(sp);
                 return;
             }
@@ -453,10 +453,10 @@ void doom_agent_update(uint32_t m) {
         if (vec3_length(V(pv)) < lwc1(0x0015ed60) * f21b) {
             count = true;
         } else {
-            const uint32_t a0 = lwu(P + 0x2fc);
+            const uint32_t a0 = hero_view().word_2fc.as<uint32_t>();
             if (a0 != 0 && moby_pvar_word2(a0) != 0) {
                 const float l1 = vec3_length(V(pv));
-                const float l2 = vec3_length(V(0x0013f450));
+                const float l2 = vec3_length(hero_view().vel.ref());
                 if (l1 < lwc1(0x0015ed60) * f21b + l2) count = true;
             }
         }
@@ -471,8 +471,8 @@ void doom_agent_update(uint32_t m) {
             }
         }
         {
-            const uint32_t a0 = lwu(P + 0x2fc);
-            if (a0 != 0 && moby_pvar_word2(a0) != 0) vec3_add(V(pv), V(pv), V(P + 0x100));
+            const uint32_t a0 = hero_view().word_2fc.as<uint32_t>();
+            if (a0 != 0 && moby_pvar_word2(a0) != 0) vec3_add(V(pv), V(pv), hero_view().vel.ref());
         }
         vec3_add(V(s1), V(s1), V(pv));
         doom_agent_splash(m);
@@ -499,8 +499,8 @@ void doom_agent_update(uint32_t m) {
                 const float f20b = f1 * f20;
                 swc1(sp + 0x18, f1 * u2f(0x3ca3d70au));
                 swc1(sp + 0x14, f20b * sn);
-                const uint32_t a0 = lwu(P + 0x2fc);
-                if (a0 != 0 && moby_pvar_word2(a0) != 0) vec3_add(V(sp + 0x10), V(sp + 0x10), V(P + 0x100));
+                const uint32_t a0 = hero_view().word_2fc.as<uint32_t>();
+                if (a0 != 0 && moby_pvar_word2(a0) != 0) vec3_add(V(sp + 0x10), V(sp + 0x10), hero_view().vel.ref());
                 vec3_add(V(sp), V(sp + 0x10), V(s0));
                 (void)doom_spawn_agent(lwu(pv + 0x30), sp, sp + 0x10);
                 sh(pv + 0x38, static_cast<uint32_t>(frame_scale_i(8)));

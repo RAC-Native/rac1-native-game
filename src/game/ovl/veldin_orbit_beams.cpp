@@ -5,6 +5,7 @@
 // it and at its end, and queues its draw (L17:0x2a95b8: a camera-facing textured quad along the beam, quad_draw). The
 // original's order of calls and float operations kept. Level 17 only: `orig: L17:`, level data through lvd::* and the collision facade, the level's own
 // data L17_ADDR, base ELF bare. Registered in veldin_orbit_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
 #include <game/collision/collision.h>
@@ -40,7 +41,6 @@ void quad_x(uint32_t v, float x) {
     swc1(v, x);
 }
 
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 }  // namespace
 
 // Spawns a spark (particle 0x4f) at `pos` moving by `vel`: tied to moby `m` (its offset from the moby kept, a short
@@ -121,7 +121,7 @@ void vo_class99_update_l17(uint32_t m) {
         cast_beam();
     } else if (st == 1) {
         const int32_t box = lw(pv + 0x40);
-        if (box == -1 || point_in_box(HERO_POS, box) != 0) shown = true;
+        if (box == -1 || point_in_box(hero_view().pos.ee_addr(), box) != 0) shown = true;
     } else if (st == 2) {
         const float step = lwc1(pv + 0x54);
         const float t = fpu_add(lwc1(pv + 0x50), step);
@@ -138,7 +138,7 @@ void vo_class99_update_l17(uint32_t m) {
             vec3_lerp(V(pos), V(pv), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x44)) + 0x30), lwc1(pv + 0x50));
         }
         const int32_t box = lw(pv + 0x40);
-        if (box == -1 || point_in_box(HERO_POS, box) != 0) {
+        if (box == -1 || point_in_box(hero_view().pos.ee_addr(), box) != 0) {
             cast_beam();
             shown = true;
         }
@@ -176,7 +176,7 @@ void vo_class99_update_l17(uint32_t m) {
     if (point_on_screen(tip, 32.0f) != -1) {
         // the hero's place across the beam: the hit record pushes along it
         const uint32_t across = sp + 0x30;
-        vec3_sub(V(across), V(HERO_POS), V(pos));
+        vec3_sub(V(across), hero_view().pos.ref(), V(pos));
         const float along = vec3_dot(V(mat), V(across));
         vec3_set_length(V(sp + 0x40), V(mat), along);
         vec3_sub(V(across), V(across), V(sp + 0x40));

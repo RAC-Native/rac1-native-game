@@ -7,6 +7,7 @@
 // camera 0x166e00, the scripted camera 0x179410; the base ELF's (bare): the hero 0x13f350, the items owned 0x13d4e8, the
 // story flags 0x13d38a / 0x13d400, the level number 0x15ed84, the frame scales 0x15ed6c / 0x15ed70. Header
 // shared_gadget_pickups.h.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/shared_gadget_pickups.h>
 
@@ -29,7 +30,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's place (+0x10 its turn)
 constexpr int32_t TRESPASSER_CLASS = 0x3ed;
 
 float frame_dt() { return lwc1(0x0015ed6c); }
@@ -59,8 +59,8 @@ void gadget_pickup_update(uint32_t m) {
         swc1(m + 0x48, angle_add(lwc1(m + 0x48), spin));
         panel_lights(m, 0);
         if (ee_rem(lw(OV(0x0015f5cc)), 10) != 0) return;
-        if (!(vec2_distance(V(m + 0x10), V(HERO_POS)) < 1.0f)) return;
-        if (!(abs_f(fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8))) < 2.0f)) return;
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.0f)) return;
+        if (!(abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 2.0f)) return;
         sb(m + 0x20, 3);
         sh(m + 0x34, lhu(m + 0x34) | 1);
         sb(m + 0x31, 0);
@@ -69,7 +69,7 @@ void gadget_pickup_update(uint32_t m) {
         return;
     case 3:  // (L2:0x002ea3e4) given (and equipped but in the hero's state 1 / 0x16 has its message cleared)
         if (lw(OV(0x0015f5c4)) == 2) return;
-        if (lbu(0x001413f4) == 0) {
+        if (hero_view().form == 0) {
             item_give(item, 1);
         } else if (item == 0x16) {
             item_give(0x16, 0);
@@ -88,7 +88,7 @@ void gadget_pickup_update(uint32_t m) {
         sub_00203908(0x7d9, 0x13);
         swc1(fade, 1.0f);
         sb(m + 0x20, 4);
-        hero_place(HERO_POS, HERO_POS + 0x10, 0x72, 1);
+        hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0x72, 1);
         return;
     case 4: {  // (L2:0x002ea4bc) the camera moved along a fixed line toward the panel, eased; the fade with it
         const uint32_t sp = ee_stack_alloc(0xc0);
@@ -129,7 +129,7 @@ void gadget_pickup_update(uint32_t m) {
             shade = lwc1(fade);
         }
         if (shade == 1.0f) {
-            hero_place(HERO_POS, HERO_POS + 0x10, 0, 0);
+            hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0, 0);
             hydro_2eac18(0);
             sb(m + 0x20, 5);
         }
@@ -166,8 +166,8 @@ void class1428_update(uint32_t m) {
         return;
     case 1:  // spinning; the hero within 3 (not in the state 0x32): its scene
         panel_lights(m, 0);
-        if (!(vec3_distance(V(m + 0x10), V(HERO_POS)) < 3.0f)) return;
-        if (lw(0x001413d4) == 0x32) return;
+        if (!(vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f)) return;
+        if (hero_view().state == 0x32) return;
         sh(m + 0x34, lhu(m + 0x34) | 0x41);
         cutscene_start(1);
         sb(m + 0x20, 2);

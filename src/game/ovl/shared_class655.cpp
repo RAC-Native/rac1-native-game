@@ -12,6 +12,7 @@
 // (the ground), +0x50 .. +0x5c and +0x88 .. +0x8a the fog saved, +0x60 .. +0x6c four boxes (the hero's light), +0x70 a box,
 // +0x74 .. +0x7c three emitters (moby indices), +0x8c a switch held, +0x90 three lists of eight spots (0x20 bytes each), the
 // arc's ends +0xf0 / +0x100 / +0x110, +0x120 its light, +0x124 / +0x128 two boxes.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/shared_class655.h>
 
@@ -34,11 +35,6 @@ namespace rac1 {
 namespace {
 constexpr int32_t SWITCH_CLASS = 0x33e;  // (830)
 constexpr int32_t LIFT_CLASS = 0x49b;    // (1179)
-constexpr uint32_t HERO = 0x0013f350;
-constexpr uint32_t HERO_POS = 0x0013f3d0;
-constexpr uint32_t HERO_HEAD = 0x0013f420;
-constexpr uint32_t HERO_MOBY = 0x001413d0;
-constexpr uint32_t UP = 0x0013f5e0;
 constexpr uint32_t SOUND_SET = 0x28f;
 constexpr int32_t POINTS = 20;  // (the main arc's)
 
@@ -85,9 +81,9 @@ void recharge(uint32_t m, uint32_t pv) {
 void hero_light(uint32_t pv) {
     for (uint32_t k = 0; k < 4; ++k) {
         const uint32_t box = pv + 0x60 + k * 4;
-        if (point_in_box(HERO_POS, lw(box)) == 0) continue;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(box)) == 0) continue;
         if (sub_0020d568() == 0) continue;
-        swc1(HERO + 0x2f0, lvd::shape_f32(spot(lwu(box)) + 0x38));
+        hero_view().water_z = lvd::shape_f32(spot(lwu(box)) + 0x38);
     }
 }
 
@@ -97,8 +93,8 @@ void arc_from_spots(uint32_t m, uint32_t pv) {
     for (uint32_t list = pv + 0x90, k = 0; k < 3; ++k, list += 0x20) {
         if (lw(list) == -1) continue;
         if (best != 0) {
-            const float far = vec3_distance(lvd::shape_row(spot(lwu(best)) + 0x30), V(HERO_POS));
-            if (!(vec3_distance(lvd::shape_row(spot(lwu(list)) + 0x30), V(HERO_POS)) < far)) continue;
+            const float far = vec3_distance(lvd::shape_row(spot(lwu(best)) + 0x30), hero_view().pos.ref());
+            if (!(vec3_distance(lvd::shape_row(spot(lwu(list)) + 0x30), hero_view().pos.ref()) < far)) continue;
         }
         best = list;
     }
@@ -138,10 +134,10 @@ void arc_from_spots(uint32_t m, uint32_t pv) {
 // the strike: the arc from the hero's head to a point about it, the hero hit (a push away from the field's facing), the fog
 // lit (saved on the first frame), restored when the field went down this frame
 void strike(uint32_t m, uint32_t pv) {
-    if (lwu(pv + 0x84) != 0 && lwu(pv + 0x84) != lwu(HERO_MOBY)) stop_sounds(pv);
-    sw(pv + 0x84, lwu(HERO_MOBY));
-    sw(pv + 0x14, static_cast<uint32_t>(moby_sound_play(0, 4, lwu(HERO_MOBY), SOUND_SET)));
-    const int32_t second = moby_sound_play(1, 4, lwu(HERO_MOBY), SOUND_SET);
+    if (lwu(pv + 0x84) != 0 && lwu(pv + 0x84) != hero_view().moby) stop_sounds(pv);
+    sw(pv + 0x84, hero_view().moby);
+    sw(pv + 0x14, static_cast<uint32_t>(moby_sound_play(0, 4, hero_view().moby, SOUND_SET)));
+    const int32_t second = moby_sound_play(1, 4, hero_view().moby, SOUND_SET);
     sw(pv + 0x80, static_cast<uint32_t>(second));
     if (lwu(pv + 0x1c) == 0) {
         swc1(pv + 0x50, lwc1(OV(0x0015f448)));
@@ -164,9 +160,9 @@ void strike(uint32_t m, uint32_t pv) {
     const float a = rand_angle();
     const float b = rand_angle();
     vec_from_spherical_v(V(pv + 0x110), r, a, b);
-    vec3_add_inplace(V(pv + 0x110), V(HERO_HEAD));
+    vec3_add_inplace(V(pv + 0x110), hero_view().centre.ref());
     lq_sq(pv + 0x100, pv + 0x110);
-    lq_sq(pv + 0xf0, HERO_HEAD);
+    lq_sq(pv + 0xf0, hero_view().centre.ee_addr());
     class655_arcs_reset(m);
     class655_arcs(m);
     draw_callback_add(arc_draw(), m);
@@ -186,7 +182,7 @@ void strike(uint32_t m, uint32_t pv) {
     swc1(rec + 8, 1.0f);
     swc1(rec + 0xc, u2f(0x45afdf66u));
     sb(rec + 0x18, 0);
-    moby_hit_record(lwu(HERO_MOBY), rec);
+    moby_hit_record(hero_view().moby, rec);
     ee_stack_free(0x40);
     if (lbu(m + 0x20) != 2) return;
     swc1(OV(0x0015f448), lwc1(pv + 0x50));
@@ -242,7 +238,7 @@ void hum_and_switches(uint32_t m, uint32_t pv) {
 void class655_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t state = lbu(m + 0x20);
-    if (state != 0 && point_in_box(HERO_POS, lw(pv + 0x124)) == 0) {  // the hero away: quiet
+    if (state != 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x124)) == 0) {  // the hero away: quiet
         if (lwu(pv + 0x84) != 0) {
             stop_sound(pv + 0x14, lwu(pv + 0x84));
             sw(pv + 0x14, 0xffffffffu);
@@ -296,7 +292,7 @@ void class655_update(uint32_t m) {
                 }
             }
             for (uint32_t k = 0; k < 12; ++k)
-                if (point_in_box(HERO_POS, lw(pv + 0x20 + k * 4)) != 0) {
+                if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20 + k * 4)) != 0) {
                     in_area = true;
                     break;
                 }
@@ -339,7 +335,7 @@ void class655_update(uint32_t m) {
             const int32_t idx = lw(pv + k * 4);
             if (idx == -1) continue;
             const uint32_t o = moby_at(static_cast<uint32_t>(idx));
-            if (lwu(HERO + 0x2fc) != o || lh(o + 0xa6) != SWITCH_CLASS || lh(HERO + 0x30e) != 0) continue;
+            if (hero_view().word_2fc.as<uint32_t>() != o || lh(o + 0xa6) != SWITCH_CLASS || hero_view().half_30e != 0) continue;
             if (lwu(pv + 0x8c) != 0) {
                 const int32_t left = lh(pv + 0x12);
                 if (left < seconds(lwc1(pv + 0x18)) - frame_scale_i(0x3c)) {
@@ -352,8 +348,8 @@ void class655_update(uint32_t m) {
         sw(pv + 0x8c, held);
         bool up = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x12))) != 0;
         if (!up) {
-            if (point_in_box(HERO_POS, lw(pv + 0x70)) != 0 && lh(HERO + 0x30e) == 0) up = true;
-            else if (point_in_box(HERO_POS, lw(pv + 0x128)) != 0) up = true;
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x70)) != 0 && hero_view().half_30e == 0) up = true;
+            else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x128)) != 0) up = true;
         }
         if (!up) break;
         for (uint32_t k = 0; k < 4; ++k) {
@@ -422,7 +418,7 @@ void class655_arcs(uint32_t m) {
     sw(words(0x98), bright != 0 ? 0x7f2040u : 0x7f2020u);
     vec3_sub(V(dir), V(pv + 0x100), V(from));
     vec3_set_length(V(dir), V(dir), 1.0f);
-    vec3_cross_ba(V(rnd), V(dir), V(UP));
+    vec3_cross_ba(V(rnd), V(dir), hero_view().up.ref());
     vec_rotate_axis(V(dir), V(dir), V(rnd), u2f(0x3e32b8c2u));  // (10 degrees)
     vec3_scale(V(drift), V(dir), seg);
     lq_sq(arc(0x10), from);
@@ -498,9 +494,9 @@ void class655_arcs(uint32_t m) {
     }
     // the four branches: two from the start, two from the middle (+0x100); each re-forms when its timer runs out, else
     // flickers, its fade from its timers
-    vec3_cross_ba(V(across), V(dir), V(UP));
+    vec3_cross_ba(V(across), V(dir), hero_view().up.ref());
     vec3_set_length(V(across), V(across), 1.0f);
-    vec3_set_length(V(up), V(UP), 1.0f);
+    vec3_set_length(V(up), hero_view().up.ref(), 1.0f);
     for (uint32_t j = 0; j < 4; ++j) {
         float reach;
         if (j < 2) {
@@ -572,14 +568,14 @@ void class655_arcs(uint32_t m) {
 // orig: L15:0x002d6770 L17:0x002d4de8
 uint32_t class655_hero_grounded() {
     if (sub_0020d568() != 0) return 1;
-    if (lwu(0x001413d4) - 0x18u >= 2) return 0;
+    if (hero_view().state.as<uint32_t>() - 0x18u >= 2) return 0;
     const uint32_t sp = ee_stack_alloc(0x40);
-    lq_sq(sp, HERO_POS);
+    lq_sq(sp, hero_view().pos.ee_addr());
     swc1(sp + 8, fpu_add(lwc1(sp + 8), 2.0f));
     const float floor = floor_probe_v(0.5f, V(sp), 0);
     ee_stack_free(0x40);
     if (sub_001f35d8() != 0) return 0;
-    return lwc1(HERO_POS + 8) <= floor ? 1u : 0u;
+    return hero_view().pos.z <= floor ? 1u : 0u;
 }
 
 // orig: L15:0x002d95a0 L17:0x002d77a8

@@ -1,4 +1,5 @@
 // (testing) RAC1_AUTOPILOT: the left stick steered toward a target (see sim_autopilot.h).
+#include <game/hero/hero.h>
 #include "sim_autopilot.h"
 
 #include <game/ovl/ovl_common.h>
@@ -91,7 +92,7 @@ void sim_autopilot(uint64_t frame, uint16_t& held, float& lx, float& ly) {
     }();
     static const int trace = std::getenv("RAC1_AUTOPILOT_TRACE") != nullptr ? std::atoi(std::getenv("RAC1_AUTOPILOT_TRACE")) : 0;
     static const int log_cls = std::getenv("RAC1_AUTOPILOT_LOG") != nullptr ? std::atoi(std::getenv("RAC1_AUTOPILOT_LOG")) : -1;
-    const uint32_t hm = static_cast<uint32_t>(lw(0x001413d0));
+    const uint32_t hm = static_cast<uint32_t>(hero_view().moby.as<int32_t>());
     if (log_cls >= 0 && frame % 10 == 0)
         for (int k = 0; k < 8; ++k)
             if (const uint32_t m = nth_moby(log_cls, k))

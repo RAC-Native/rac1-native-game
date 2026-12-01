@@ -8,6 +8,7 @@
 // Its pvars: the moby that brought it +0, its float height +4 and rise speed +8, its pulse +0xc, its spin rates
 // +0x10..+0x18. The carrier's: its path +0xd8 and the next one +0xdc, its leg / distance +0xd0 / +0xd4, +0xe4..+0xf0 zeroed
 // at the path's start, the one it holds +0xf4, +0xfc 1 when it has no next path.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class933.h>
 
 #include <game/math/vecmath.h>
@@ -78,7 +79,6 @@ void glow_and_spin(uint32_t m, uint32_t pv) {
 // orig: L14:0x002ff640 L16:0x002ddde0
 void class933_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t hero = 0x0013f350;
     const uint32_t sp = ee_stack_alloc(0xe0);
     const uint32_t spec = sp + 0x20, none = sp + 0x60, hit_state = sp + 0x70;
     switch (lbu(m + 0x20)) {
@@ -101,7 +101,7 @@ void class933_update(uint32_t m) {
             if (lwc1(pv + 4) < 0.0f) swc1(pv + 4, floor_height(m));
             const float dt = lwc1(0x0015ed64);
             spring_to(m + 0x18, pv + 8, lwc1(pv + 4), fpu_mul(dt, u2f(0x3cf5c28fu)), fpu_mul(dt, u2f(0x3e99999au)), 0.0f);
-            if (lwu(OV(0x0015ffdc)) < m && lw(hero + 0x208c) != 0xf) {
+            if (lwu(OV(0x0015ffdc)) < m && hero_view().substate != 0xf) {
                 moby_retire(m);
                 ee_stack_free(0xe0);
                 return;
@@ -120,10 +120,10 @@ void class933_update(uint32_t m) {
             sw(hit_state, static_cast<uint32_t>(st));
         }
         const bool struck = !(lw(hit_state) < 2) && hit != 0 && lh(lwu(hit + 0x20) + 0xa6) != 0x283;
-        if (!struck && lwu(hero + 0x23c) != m) break;
+        if (!struck && hero_view().word_23c.as<uint32_t>() != m) break;
         vec_clear(V(none));
         moby_sound_start(0, 0, m);
-        if (lwu(hero + 0x23c) == m)
+        if (hero_view().word_23c.as<uint32_t>() == m)
             explosion_effect(m, none, m + 0x10, 0xa, 0x14, 0x3c, -1, 1, 1, -1, 0, 3.0f, 1.0f, 3.0f, 5.0f, 9.0f, 1.0f, 15.0f);
         else
             explosion_effect(m, none, m + 0x10, 0xa, 0x14, 0x3c, -1, 1, 1, -1, 0, 0.0f, 0.0f, 3.0f, 5.0f, 9.0f, 1.0f, 15.0f);

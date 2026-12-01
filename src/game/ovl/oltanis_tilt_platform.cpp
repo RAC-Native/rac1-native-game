@@ -3,6 +3,7 @@
 // vertical (+0xbc = 1); otherwise back to upright (+0xbc = 0). A creak (the class's sound +0x28) at most once a second
 // while it moves. Its rotation rows are rebuilt from the up row, its attach frame (pvar +0x20) from its angles.
 // Pvars: +0x20 the attach frame, +0x5c 1, +0x60 .. +0x68 the up row's spring speeds, +0x70 the creak's timer.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -16,24 +17,23 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 // orig: L14:0x002de2b8 -- the up row toward the hero standing on the platform (or upright), the creak, the rows rebuilt
 void class309_tilt(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const Vec4 upright{0.0f, 0.0f, 1.0f, 1.0f};
     Vec4 goal{};
-    const bool on = (lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0) || (lwu(HERO + 0x4f8) == m && lw(HERO + 0x208c) == 3);
+    const bool on = (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) || (hero_view().word_4f8.as<uint32_t>() == m && hero_view().substate == 3);
     if (!on) {
         goal = upright;
         sb(m + 0xbc, 0);
     } else {
         sb(m + 0xbc, 1);
-        if (abs_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10))) < 0.1f && abs_f(fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14))) < 0.1f) {
+        if (abs_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10))) < 0.1f && abs_f(fpu_sub(hero_view().pos.y, lwc1(m + 0x14))) < 0.1f) {
             goal = upright;  // (the hero on its centre)
         } else {
             Vec4 to{};
-            vec3_sub(to, V(HERO + 0x80), V(m + 0x10));
+            vec3_sub(to, hero_view().pos.ref(), V(m + 0x10));
             to.z = fpu_add(to.z, lwc1(L14_ADDR(0x00161b04)));
             const float len = vec3_length(to);
             if (len == 0.0f) {

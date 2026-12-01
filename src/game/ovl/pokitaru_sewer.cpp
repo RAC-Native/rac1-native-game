@@ -2,6 +2,7 @@
 // camera sweep, with its blade helper L11:0x30dd18), class 1158 (the sewer's rising water tiles; 1.02 Fixes, fix 35,
 // always on the PAL 2.00 disc), class 1159 (a sliding plug and its twin), class 1178 (a tilting platform) and class 1180
 // (a swinging valve). The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/enhance/fixes102.h>
@@ -27,7 +28,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHeroPos = 0x0013f3d0u;  // the hero's position (0x13f350 + 0x80)
 float dt() { return lwc1(0x0015ed6cu); }
 float dt2() { return lwc1(0x0015ed70u); }
 uint32_t moby_at(uint32_t index) { return lwu(L11_ADDR(0x0015ffd8u)) + (index << 8); }
@@ -114,7 +114,7 @@ void pok_class1157_update_l11(uint32_t m) {
                 const uint32_t b1 = lwu(slot);
                 sb(b1 + 0x31, 1);
                 const uint32_t b2 = lwu(slot);
-                sd(b2 + 0x38, ld(lwu(0x001413d0u) + 0x38));
+                sd(b2 + 0x38, ld(hero_view().moby + 0x38));
                 const uint32_t b3 = lwu(slot);
                 sh(b3 + 0x34, lhu(m + 0x34));
                 const uint32_t b4 = lwu(slot);
@@ -187,7 +187,7 @@ void pok_class1157_update_l11(uint32_t m) {
         approach_f(pv + 0x78, 1.0f, step);
         swc1(L11_ADDR(0x0015f3fcu), fpu_sub(1.0f, abs_f(lwc1(pv + 0x78))));
         if (prev < 0.0f && 0.0f <= lwc1(pv + 0x78)) {
-            hero_place(kHeroPos, kHeroPos + 0x10, 0, 1);
+            hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0, 1);
             hydro_2eac18(3);
         } else if (1.0f <= lwc1(pv + 0x78)) {
             sb(m + 0x20, 5);
@@ -388,8 +388,8 @@ void pok_class1178_update_l11(uint32_t m) {
                                fpu_mul(lwc1(L11_ADDR(0x00161f70u)), vel0));
     swc1(pv + 0x60, fpu_add(fpu_add(vel0, restore), damp));
 
-    if (lwu(0x0013f64cu) == m && lh(0x0013f65eu) == 0) {
-        vec3_sub(V(sp + 0x60), V(kHeroPos), V(m + 0x10));
+    if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) {
+        vec3_sub(V(sp + 0x60), hero_view().pos.ref(), V(m + 0x10));
         mat3_transpose(M(sp + 0x20), M(m + 0xc0));
         mat4_transform(V(sp + 0x60), V(sp + 0x60), M(sp + 0x20));
         const float rate = fpu_mul(fpu_mul(lwc1(L11_ADDR(0x00161f78u)), deg), dt2());
@@ -401,7 +401,7 @@ void pok_class1178_update_l11(uint32_t m) {
         push = push < 0.0f ? fpu_sub(push, bias) : fpu_add(push, bias);
         swc1(pv + 0x60, fpu_add(lwc1(pv + 0x60), push));
         const float limit = fpu_mul(lwc1(L11_ADDR(0x00161f84u)), u2f(0x3c8efa35u));
-        if (limit < abs_f(lwc1(m + 0x44)) && lwu(0x001413dcu) < 2u) {
+        if (limit < abs_f(lwc1(m + 0x44)) && hero_view().substate.as<uint32_t>() < 2u) {
             hero_set_state(6, 1);
         }
     }

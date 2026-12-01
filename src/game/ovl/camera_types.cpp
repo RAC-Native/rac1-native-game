@@ -13,6 +13,7 @@
 // *(P+0x994)): a yaw w+0xb8 sprung behind the hero (or toward the nearest moby of class 0x323
 // / 0x2f6 listed for the ridden moby), the view pulled in by the level collision and pitched
 // toward the hero.
+#include <game/hero/hero.h>
 #include <game/ovl/camera_types.h>
 
 #include <game/collision/collision.h>
@@ -26,7 +27,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350, HERO_POS = 0x0013f3d0;
 // orig: (helper) a 32-bit EE word as the int32_t& the timer helpers take
 int32_t& ref32(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }
 // orig: (helper) repeated in 0x002ead60, 0x002eae20, 0x002eb278, 0x002eb480 — the rows from the
@@ -103,7 +103,7 @@ void camera_collide_sweep(uint32_t pos, float radius) {
     for (int32_t i = 0; i < n; ++i) {
         vec3_add(V(pos), V(pos), step);
         for (int32_t k = 0; k < 6; ++k) {
-            if (sphere_collide(pos, radius, lwu(OV(0x0015ef5c)), lwu(P + 0x2080)) == 0) break;
+            if (sphere_collide(pos, radius, lwu(OV(0x0015ef5c)), hero_view().moby) == 0) break;
             coll_vec_store(pos, coll_hit_pushed());
             const uint32_t c = camera_view().active;
             if (camera_at(c).f_89 == 0) camera_at(c).f_89 = 1;
@@ -203,7 +203,7 @@ void cam5_step(uint32_t cam) {
         } else {
             const float n = int_to_float(camera_scripted_work_at(t - 0xe0).timer_length);
             const float f = fpu_div(static_cast<float>(camera_scripted_work_at(t - 0xe0).timer_length - camera_scripted_work_at(w).timer), n);
-            sub_001ed630(camera_scripted_work_at(t - 0xe0).f_e8.ee_addr(), camera_scripted_work_at(tgt - 0x80).target_position.ee_addr(), HERO_POS);
+            sub_001ed630(camera_scripted_work_at(t - 0xe0).f_e8.ee_addr(), camera_scripted_work_at(tgt - 0x80).target_position.ee_addr(), hero_view().pos.ee_addr());
             const float dyaw = angle_sub(camera_scripted_work_at(t - 0xe0).f_e8, camera_scripted_work_at(t - 0xe0).swing[0]);
             const float vyaw = angle_sub(camera_scripted_work_at(tgt - 0x80).target_angles.z, camera_view().angles.z);
             const float c = u2f(0x3eb2b8c2u);
@@ -225,7 +225,7 @@ void cam5_step(uint32_t cam) {
             const float d0 = camera_scripted_work_at(t - 0xe0).swing[2];
             camera_scripted_work_at(t - 0xe0).swing[2] = d0 + (camera_scripted_work_at(t - 0xe0).f_f0 - d0) * e;
             camera_scripted_work_at(t - 0xe0).swing[1] = angle_cos_ease(camera_scripted_work_at(t - 0xe0).swing[1], camera_scripted_work_at(t - 0xe0).f_ec, f);
-            vec3_cos_ease(camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr(), camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr(), HERO_POS, f);
+            vec3_cos_ease(camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr(), camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr(), hero_view().pos.ee_addr(), f);
             camera_polar_point(camera_at(cam).position.ee_addr(), camera_scripted_work_at(t - 0xe0).swing[0].ee_addr(), camera_scripted_work_at(t - 0xe0).swing_centre.ee_addr());
             angles_cos_ease(camera_at(cam).v_40.ee_addr(), camera_at(cam).v_40.ee_addr(), camera_scripted_work_at(w).target_angles.ee_addr(), f);
         }
@@ -330,9 +330,9 @@ void cam6_step(uint32_t cam) {
 void cam6_init(uint32_t cam) {
     const uint32_t w0 = camera_at(cam).work;
     const uint32_t c = w0 + 0xb0;
-    camera_orbit_work_at(c - 0xb0).centre.copy_from_ee(HERO_POS);
+    camera_orbit_work_at(c - 0xb0).centre.copy_from_ee(hero_view().pos.ee_addr());
     camera_orbit_work_at(c - 0xb0).centre.z = camera_orbit_work_at(c - 0xb0).centre.z + 2.0f;
-    camera_orbit_work_at(w0).hero_row.copy_from_ee(HERO_POS + 0x10);
+    camera_orbit_work_at(w0).hero_row.copy_from_ee(hero_view().rot.ee_addr());
     const uint32_t w = camera_at(cam).work;
     camera_orbit_work_at(w).centre_target.copy_from_ee(camera_orbit_work_at(c - 0xb0).centre.ee_addr());
     cam_springs_clear(camera_orbit_work_at(w).targets[0].ee_addr());
@@ -352,12 +352,12 @@ void cam7_init(uint32_t cam) {
     const uint32_t s = camera_at(cam).work + 0x40;
     float h = 1.5f;
     camera_ride_work_at(s - 0x40).f_80 = 0;
-    if (level == 0xe && static_cast<uint32_t>(lw(P + 0x2084) - 0x2c) < 2u) h = 2.0f;
+    if (level == 0xe && static_cast<uint32_t>(hero_view().state - 0x2c) < 2u) h = 2.0f;
     camera_ride_work_at(s - 0x40).aim_height = h;
     camera_ride_work_at(s - 0x40).f_88 = u2f(0x3e567750u);
     camera_ride_work_at(s - 0x40).f_98 = u2f(0x3ae4c388u);
     camera_ride_work_at(s - 0x40).f_9c = u2f(0xbb8efa35u);
-    camera_ride_work_at(s - 0x40).f_84 = lwu(P + 0x2080);
+    camera_ride_work_at(s - 0x40).f_84 = hero_view().moby;
     const uint32_t d = camera_at(cam).work + 0xa0;
     camera_ride_work_at(d - 0xa0).f_a0 = u2f(0x40947ae1u);
     camera_ride_work_at(d - 0xa0).f_b4 = u2f(0x3d4ccccdu);
@@ -387,19 +387,19 @@ void cam7_init(uint32_t cam) {
     camera_at(cam).v_40.copy_from_ee(cam);
     camera_at(cam).request = 0;
     uint32_t moby;
-    if (static_cast<uint32_t>(lw(P + 0x2084) - 0x2c) < 2u) {
-        camera_ride_work_at(s - 0x40).v_70.x = cos_vu(lwc1(P + 0x9ac));
-        camera_ride_work_at(s - 0x40).v_70.y = sin_vu(lwc1(P + 0x9ac));
+    if (static_cast<uint32_t>(hero_view().state - 0x2c) < 2u) {
+        camera_ride_work_at(s - 0x40).v_70.x = cos_vu(hero_view().float_9ac);
+        camera_ride_work_at(s - 0x40).v_70.y = sin_vu(hero_view().float_9ac);
         camera_ride_work_at(s - 0x40).v_70.z.set_as<uint32_t>(0);
-        camera_ride_work_at(w3).yaw = lwc1(P + 0x9ac);
-        moby = lwu(P + 0x994);
+        camera_ride_work_at(w3).yaw = hero_view().float_9ac;
+        moby = hero_view().riding_moby_2;
     } else {
-        vec3_sub(camera_ride_work_at(s - 0x40).v_70.ref(), V(lwu(P + 0x964) + 0x10), camera_at(cam).position.ref());
+        vec3_sub(camera_ride_work_at(s - 0x40).v_70.ref(), V(hero_view().riding_moby + 0x10), camera_at(cam).position.ref());
         camera_ride_work_at(s - 0x40).v_70.z.set_as<uint32_t>(0);
         camera_ride_work_at(s - 0x40).v_70.w.set_as<uint32_t>(0);
         vec3_set_length(camera_ride_work_at(s - 0x40).v_70.ref(), camera_ride_work_at(s - 0x40).v_70.ref(), 1.0f);
         camera_ride_work_at(w3).yaw = atan2_f(camera_ride_work_at(s - 0x40).v_70.x, camera_ride_work_at(s - 0x40).v_70.y);
-        moby = lwu(P + 0x964);
+        moby = hero_view().riding_moby;
     }
     camera_ride_work_at(yaw - 0xb8).ridden_moby = moby;
     camera_view().transition_mode = 1;
@@ -413,14 +413,14 @@ void cam7_init(uint32_t cam) {
 void cam7_track(uint32_t cam) {
     const uint32_t w = camera_at(cam).work;
     const uint32_t yaw = w + 0xb8, s6 = w + 0x40, dist = w + 0xa0;
-    const uint32_t ride = lwu(P + 0x994);
+    const uint32_t ride = hero_view().riding_moby_2;
     float far, h;
-    if (ride != 0 && lw(P + 0x2084) == 0x2c) {
-        float f = lwc1(ride + 0x18) - lwc1(P + 0x88);
-        const float top = lwc1(P + 0x9a0);
+    if (ride != 0 && hero_view().state == 0x2c) {
+        float f = lwc1(ride + 0x18) - hero_view().pos.z;
+        const float top = hero_view().swing_rope_rest;
         if (top < f) f = top;
         else if (f < 0.0f) f = 0.0f;
-        f = fpu_div(f, lwc1(P + 0x9a0));
+        f = fpu_div(f, hero_view().swing_rope_rest);
         far = f + u2f(0x4069999au);
         h = f + f;
     } else {
@@ -429,28 +429,28 @@ void cam7_track(uint32_t cam) {
     }
     approach_f(camera_ride_work_at(camera_view().active_camera().work).f_a0.ee_addr(), far, lwc1(0x0015ed6c) * 8.0f);
     approach_f(camera_ride_work_at(camera_view().active_camera().work).f_b0.ee_addr(), h, lwc1(0x0015ed6c) * 4.0f);
-    if (lw(0x0015ed84) == 0xe && lw(P + 0x2084) == 0x2c)
+    if (lw(0x0015ed84) == 0xe && hero_view().state == 0x2c)
         approach_f(camera_ride_work_at(camera_view().active_camera().work).aim_height.ee_addr(), h + 0.25f, lwc1(0x0015ed6c) * 8.0f);
     else
         approach_f(camera_ride_work_at(camera_view().active_camera().work).aim_height.ee_addr(), h - 0.5f, lwc1(0x0015ed6c) * 8.0f);
     const uint32_t pos = cam + 0x30;
-    const int32_t st = lw(P + 0x2084);
+    const int32_t st = hero_view().state;
     bool spring = true;
     float target = 0.0f, k = u2f(0x3aa3d70au);
     // the yaw target: behind the hero (+0x98), the angle of the moby +0x84 (when +0x80 is 1), or
     // the nearest moby of class 0x323 / 0x2f6 in front, from the list 0x1ab840 of the ridden moby
-    auto own = [&] { target = camera_ride_work_at(s6 - 0x40).f_80 == 1 ? lwc1(camera_ride_work_at(s6 - 0x40).f_84 + 0x48) : lwc1(P + 0x98); };
+    auto own = [&] { target = camera_ride_work_at(s6 - 0x40).f_80 == 1 ? lwc1(camera_ride_work_at(s6 - 0x40).f_84 + 0x48) : hero_view().rot.z; };
     if (st == 0x2c) {
         const int32_t level = lw(0x0015ed84);
         bool list = false;
         if (level == 0xe || level == 7 || level == 9) {
-            const uint32_t r = lwu(P + 0x994);
+            const uint32_t r = hero_view().riding_moby_2;
             list = r == 0 || lbu(r + 0x21) != 0xff;
         }
         if (!list) {
-            target = lwc1(P + 0x98);
+            target = hero_view().rot.z;
         } else {
-            const uint32_t r = lwu(P + 0x994);
+            const uint32_t r = hero_view().riding_moby_2;
             uint32_t best = 0;
             float bd = u2f(0x447a0000u);
             uint32_t e = lvd::group(lbu(r + 0x21));
@@ -462,7 +462,7 @@ void cam7_track(uint32_t cam) {
                         Vec4 d, n;
                         vec3_sub(d, V(m + 0x10), V(r + 0x10));
                         vec3_set_length(n, d, 1.0f);
-                        const Vec4 f = {cos_vu(lwc1(P + 0x98)), sin_vu(lwc1(P + 0x98)), 0.0f, 0.0f};
+                        const Vec4 f = {cos_vu(hero_view().rot.z), sin_vu(hero_view().rot.z), 0.0f, 0.0f};
                         const float dot = vec3_dot(n, f);
                         if (0.0f < dot) {
                             const float l = vec3_length(d) - dot * 10.0f;
@@ -498,7 +498,7 @@ void cam7_track(uint32_t cam) {
     Vec4 at;
     vec3_set_length(at, camera_ride_work_at(s6 - 0x40).v_70.ref(), -camera_ride_work_at(dist - 0xa0).f_a0);
     at.z = at.z + camera_ride_work_at(dist - 0xa0).f_b0;
-    vec3_add(at, at, V(HERO_POS));
+    vec3_add(at, at, hero_view().pos.ref());
     if (segment_collide_v(camera_at(pos - 0x30).position.ref(), at, 0x12, 0, nullptr) == 0) {
         camera_at(pos - 0x30).position.ref() = at;
         return;
@@ -515,7 +515,7 @@ void cam7_track(uint32_t cam) {
         }
     }
     camera_at(pos - 0x30).position.ref() = at;
-    vec3_sub(d, V(HERO_POS), camera_at(pos - 0x30).position.ref());
+    vec3_sub(d, hero_view().pos.ref(), camera_at(pos - 0x30).position.ref());
     camera_ride_work_at(yaw - 0xb8).yaw = atan2_f(d.x, d.y);
     camera_ride_work_at(yaw - 0xb8).f_bc = 0;
 }
@@ -525,14 +525,14 @@ void cam7_track(uint32_t cam) {
 // orig: 0x002ec4a8
 void cam7_aim(uint32_t cam) {
     const uint32_t w = camera_at(cam).work;
-    Vec4 at = V(HERO_POS);
+    Vec4 at = hero_view().pos.ref();
     at.z = at.z + camera_ride_work_at(w).aim_height;
     Vec4 dir;
     vec3_sub(dir, at, camera_at(cam).position.ref());
     vec3_set_length(dir, dir, 1.0f);
     const float off = u2f(0x3fc90fdbu) - asin_f(vec3_dot(dir, camera_at(cam).rows[0].ref()));
     float turn;
-    if (lw(HERO_POS + 0x2004) == 0x25) {
+    if (hero_view().state == 0x25) {
         const float r = camera_ride_work_at(w).ramp + u2f(0x3c8b4396u);
         camera_ride_work_at(w).ramp = r;
         if (1.0f < r) camera_ride_work_at(w).ramp = 1.0f;
@@ -562,11 +562,11 @@ void cam7_step(uint32_t cam) {
 // orig: 0x002ec6c0
 void cam7_update(uint32_t cam) {
     const uint32_t yaw = camera_at(cam).work + 0xb8;
-    const int32_t st = lw(P + 0x2084);
+    const int32_t st = hero_view().state;
     bool check = true;
     uint32_t moby = 0;
-    if (st == 0x2c) moby = lwu(P + 0x994);
-    else if (static_cast<uint32_t>(st - 0x24) < 3u) moby = lwu(P + 0x964);
+    if (st == 0x2c) moby = hero_view().riding_moby_2;
+    else if (static_cast<uint32_t>(st - 0x24) < 3u) moby = hero_view().riding_moby;
     else check = false;
     if (check && camera_ride_work_at(yaw - 0xb8).ridden_moby != moby) {
         const uint32_t prev = camera_view().previous;
@@ -586,8 +586,8 @@ void cam7_update(uint32_t cam) {
 // back (+0x7e = 3).
 // orig: 0x002ec7b0
 void cam7_exit(uint32_t cam) {
-    if (lw(P + 0x2284) == camera_at(cam).type) return;
-    if (lw(P + 0x2084) == 6) return;
+    if (hero_view().word_2284 == camera_at(cam).type) return;
+    if (hero_view().state == 6) return;
     camera_at(cam).switch_state = 0;
     camera_at(cam).request = 3;
 }

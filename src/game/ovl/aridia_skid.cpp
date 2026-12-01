@@ -7,6 +7,7 @@
 // the scene block, the North American build as a halfword at +0x46: both NPCs read and write it there (the 2.00 disc's
 // own code: L2:0x2e2d88 / 0x2e21f8, otherwise the same code with its addresses moved), as cutscene.cpp's scene end and
 // hero_walk_to_l1 do.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -33,7 +34,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position, +0xd0 his head, +0x100 his velocity)
 
 // the scene block (the engine's 0x16c860) and its walk-to flag (see the file's head)
 uint32_t scene() { return OV(0x0016c860); }
@@ -89,17 +89,17 @@ void look_about(uint32_t m, uint32_t pv, uint32_t frame, const Look& c) {
     if (lbu(m + 0x53) == 0) {
         const uint32_t target = frame, from = frame + 0x10, d = frame + 0x20;
         bool tracking = false;
-        if (vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 8.0f) {
-            const float yaw = atan2_f(fpu_sub(lwc1(HERO + 0xd0), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0xd4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), yaw) < u2f(0x3fc90fdbu)) {
                 tracking = true;
-                if (u2f(0x3c23d70au) < vec3_length(V(HERO + 0x100))) hold_set(static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) hold_set(static_cast<uint32_t>(frame_scale_i(0x78)));
                 else tick(c.hold);
             }
         }
         if (!tracking && held() != 0) {
             hold_set(0);
-            lq_sq(pv + c.spot, HERO + 0xd0);
+            lq_sq(pv + c.spot, hero_view().centre.ee_addr());
         }
         if (tick(c.pick) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -111,7 +111,7 @@ void look_about(uint32_t m, uint32_t pv, uint32_t frame, const Look& c) {
             vec3_add(V(pv + c.spot), V(pv + c.spot), V(m + 0x10));
         }
         if (held() != 0) {
-            lq_sq(target, HERO + 0xd0);
+            lq_sq(target, hero_view().centre.ee_addr());
             k_spring = u2f(0x3d23d70au);  // (0.04)
             k_damp = u2f(0x3e99999au);
         } else {
@@ -150,7 +150,7 @@ void skid_race_start_l2(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t mode = lw(pv + 0x180);
     if (mode == 1) {
-        if (point_in_box(HERO + 0x80, lw(pv + 0x148)) == 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x148)) == 0) {
             sw(pv + 0x180, 0);
             sub_002359f8(lwu(pv + 0x160), 0);
             sw(pv + 0x160, 0xffffffffu);
@@ -187,7 +187,7 @@ void skid_race_start_l2(uint32_t m) {
         return;
     }
     if (mode != 0) return;
-    if (point_in_box(HERO + 0x80, lw(pv + 0x148)) == 0) return;
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x148)) == 0) return;
     sw(pv + 0x180, 1);
     sw(pv + 0x164, static_cast<uint32_t>(camera_request(0x15, 0x7d0, L2_ADDR(0x0023c990), L2_ADDR(0x0023ccc8), L2_ADDR(0x0023cda8),
                                                       pv + 0x14c, 0x64)));
@@ -218,7 +218,7 @@ void skid_update_l2(uint32_t m) {
         talk_init(m, pv);
         band_set(m);
     } else if (state == 1) {
-        if (lbu(pv + 8) == 1 && point_in_box(HERO + 0x80, lw(pv + 0x16c)) != 0) swc1(pv + 0xc, 255.0f);
+        if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x16c)) != 0) swc1(pv + 0xc, 255.0f);
         else swc1(pv + 0xc, 2.5f);
         if (talk_update(m, pv) != 0) {
             hero_walk_to_l1(2.5f, m);
@@ -228,7 +228,7 @@ void skid_update_l2(uint32_t m) {
             sub_00203908(0x7d0, 0xa);
             item_give(0x1e, 1);
             checkpoint_mark_collected(lbu(m + 0xb0));
-            checkpoint_save(HERO + 0x80, HERO + 0x90);
+            checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
             level_change_request(0, -1);
             moby_retire(m);
             return;
@@ -286,12 +286,12 @@ void skid_agent_update_l2(uint32_t m) {
             return true;
         }
         case 1: {  // (0x002e0e90)
-            if (lbu(pv + 8) == 1 && point_in_box(HERO + 0x80, lw(pv + 0x154)) != 0) swc1(pv + 0xc, 255.0f);
+            if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x154)) != 0) swc1(pv + 0xc, 255.0f);
             else swc1(pv + 0xc, u2f(0x406ccccdu));
             if (talk_update(m, pv) != 0) {
                 hero_walk_to_l1(u2f(0x400ccccdu), m);
                 sb(m + 0x20, 2);
-            } else if (inventory_view().owned[0x5] == 0 && vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 3.0f) {
+            } else if (inventory_view().owned[0x5] == 0 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f) {
                 hint_visit(race + 0x70, 0x7d4, 0xe);  // (the hero's visits to it: dialogue 0x7d4 when due)
             }
             idle_fidget(m, pv + 0x172, 1);

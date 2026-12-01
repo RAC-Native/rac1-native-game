@@ -8,6 +8,7 @@
 // +0xc its sound playing, +0x10 the sound's channel, +0x14 the moby the sound plays on.
 // The pvars: +0 a kind (2: another start), +4 the group of class-78 mobys it wakes, +8 raised, +0xc the frames until it wakes
 // them again (i32) and +0x10 that time, +0x14 the light's phase, +0x18 the frames it stays raised (i32).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class408.h>
 
 #include <game/math/vecmath.h>
@@ -23,7 +24,6 @@ namespace rac1 {
 
 namespace {
 constexpr int32_t ALARM_CLASS = 0x198;  // (408)
-constexpr uint32_t HERO_STATE = 0x001413d4;
 constexpr uint32_t HERO_DEAD = 0x65;
 
 // the alarm's block (the level's own words)
@@ -124,11 +124,11 @@ void class408_update(uint32_t m) {
         break;
     case 8: {  // (0x002cb8a4) watching: wakes its class-78 mobys at the hero in sight within 16 units, until its time runs out
         const uint32_t sp = ee_stack_alloc(0x40);
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 16.0f && lwu(OV(0x0015f5c4)) != 2 &&
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 16.0f && lwu(OV(0x0015f5c4)) != 2 &&
             timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0xc))) != 0) {
             lq_sq(sp, m + 0x10);
             swc1(sp + 8, fpu_add(lwc1(sp + 8), 1.0f));
-            if (segment_collide_v(V(sp), V(0x0013f420), 2, 0, nullptr) == 0 && class78_wake(lw(pv + 4), m + 0x10) != 0)
+            if (segment_collide_v(V(sp), hero_view().centre.ref(), 2, 0, nullptr) == 0 && class78_wake(lw(pv + 4), m + 0x10) != 0)
                 sw(pv + 0xc, lwu(pv + 0x10));
         }
         ee_stack_free(0x40);
@@ -155,10 +155,10 @@ void class408_update(uint32_t m) {
 // orig: L15:0x002cbc30 L17:0x002cc5e8
 void class408_alarm(uint32_t m) {
     const float step = fpu_add(frame_dt(), frame_dt());
-    if (lwu(HERO_STATE) == HERO_DEAD) {
+    if (hero_view().state.as<uint32_t>() == HERO_DEAD) {
         approach_f(alarm(8), 0.0f, step);
         class408_raise(m, 0);
-    } else if (lwu(alarm(4)) != 0 && (lwu(0x0015ed84) != 15 || 240.0f < lwc1(0x0013f3d4))) {
+    } else if (lwu(alarm(4)) != 0 && (lwu(0x0015ed84) != 15 || 240.0f < hero_view().pos.y)) {
         approach_f(alarm(8), 1.0f, step);  // (on Quartu only past the hero's y 240)
     } else {
         approach_f(alarm(8), 0.0f, step);

@@ -11,6 +11,7 @@
 // path +0x1d4, the alert timer +0x1d8 (a half) and the sight range +0x1dc (+0x1e4 its base), the turn speed +0x1e0, the
 // shots' spread +0x1e8, the fire timer +0x1ec, the patrol timer +0x1f0, the path point +0x1f4, the glow moby +0x1f8, the
 // patrol path +0x1fc (-1 none), the leaps +0x1da, the patrol's direction +0x20c, the shot's index +0x20e.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1023.h>
 
 #include <game/collision/collision.h>
@@ -33,8 +34,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 constexpr uint32_t GLOW_CLASS = 0x401;  // the glow moby it carries (class 1025)
 constexpr uint32_t SHOT_CLASS = 0x50c;  // its shot (class 1292)
 
@@ -268,7 +267,7 @@ void class1023_frame(uint32_t m) {
             lq_sq(pv + 0x120, t + 0x10);
         }
     }
-    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, lwu(0x001413d0));
+    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
     // walking, firing, striking: kept on the floor
     const uint32_t s = lbu(m + 0x20);
     if (s == 0 || s == 5 || s == 7 || s == 4) {
@@ -296,9 +295,9 @@ void class1023_update(uint32_t m) {
     if (patrol_i != -1) patrol = level_path(patrol_i);
 
     // the hero's spin attack near: it ducks now and then
-    if (lwu(0x001413d4) == 0x3d && lw(HERO + 0x198) < frame_scale_i(30)) {
+    if (hero_view().state.as<uint32_t>() == 0x3d && hero_view().state_frames < frame_scale_i(30)) {
         const uint32_t s = lbu(m + 0x20);
-        if (s != 8 && s != 0xa && s != 4 && s != 0xb && vec2_distance(V(m + 0x10), V(HERO_POS)) < 25.0f && rand_mod(0x31) == 0) {
+        if (s != 8 && s != 0xa && s != 4 && s != 0xb && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 25.0f && rand_mod(0x31) == 0) {
             if (lbu(m + 0x53) != 0xe) moby_anim_set(m, 0xe, 0, frame_scale_i(11));
             sb(m + 0x20, 8);
         }

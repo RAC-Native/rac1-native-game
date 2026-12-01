@@ -2,6 +2,7 @@
 // move with it) that drives back and forth along its path, turns its turret at the hero and, when he is in range, in
 // its area and in sight, sprays fire at him; it blows up in three blasts and eight pieces. Ported by hand from Rilgar's
 // own code (L5:0x304320, 0x305178, 0x305898), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
@@ -18,8 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;      // the hero's block (+0x80 his position, +0xd0 his centre, +0x1158 his mode)
-constexpr uint32_t kHeroMoby = 0x001413d0;  // (the word holding the hero's moby)
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float deg() { return u2f(0x3c8efa35u); }    // (one degree in radians)
 }  // namespace
@@ -92,7 +91,7 @@ void ril_305178_l5(uint32_t m) {
     if (lw(pv + 0x38) != 0 && lw(pv + 0x178) == 0) {  // alerted: 4 seconds of more range; from behind, the patrol turns
         sw(pv + 0x178, static_cast<uint32_t>(frame_scale_i(0xf0)));
         sw(pv + 0x38, 0);
-        const float a = atan2_f(fpu_sub(lwc1(kHero + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(kHero + 0x84), lwc1(m + 0x14)));
+        const float a = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
         if (u2f(0x3fc90fdbu) < angle_dist(lwc1(m + 0x48), a)) sb(pv + 0xc4, static_cast<uint32_t>(-static_cast<int8_t>(lbu(pv + 0xc4))));
     }
     swc1(pv + 0x174, timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x178))) == 0 ? 14.0f : 20.0f);
@@ -124,14 +123,14 @@ void ril_305898_l5(uint32_t m) {
         if (p == 0) continue;
         if (lbu(p) != 2 || lh(p + 0x32) == 0) sw(s, 0);
     }
-    if (lw(kHero + 0x1158) == 6) return;
+    if (hero_view().slots[2].item == 6) return;
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t rec = sp;  // (the damage record, 0x24 bytes; its +0x20 or'd with 1 as the original's stack word is)
     sw(rec + 0x20, lwu(rec + 0x20) | 1u);
     sw(rec + 0x10, m);
     sw(rec + 0x14, 1);
     swc1(rec + 0x1c, 1.0f);
-    vec3_sub(V(rec), V(kHero + 0x80), V(m + 0x10));
+    vec3_sub(V(rec), hero_view().pos.ref(), V(m + 0x10));
     sw(rec + 8, 0);
     vec2_set_length(V(rec), V(rec), 1.5f);
     swc1(rec + 8, 1.0f);
@@ -193,18 +192,18 @@ void ril_class625_update_l5(uint32_t m) {
     // the hero in its range (+0x174), within 4 in height, in its area (+0x190) and in sight from `eye`
     // (firing: the original's tests read the other way round, `range < distance` / `4 <= height`, equal values keep it)
     auto hero_targeted = [&](uint32_t eye, bool firing) {
-        const float d = vec2_distance(V(pos), V(kHero + 0x80));
+        const float d = vec2_distance(V(pos), hero_view().pos.ref());
         if (firing ? lwc1(pv + 0x174) < d : !(d < lwc1(pv + 0x174))) return false;
-        const float dz = abs_f(fpu_sub(lwc1(m + 0x18), lwc1(kHero + 0x88)));
+        const float dz = abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z));
         if (firing ? 4.0f <= dz : !(dz < 4.0f)) return false;
         const int32_t area = lw(pv + 0x190);
         if (area != -1) {
             const uint32_t p = lvd::path(area);
-            if (point_in_polygon(kHero + 0x80, p + 0x10, lvd::path_n(p)) == 0) return false;
+            if (point_in_polygon(hero_view().pos.ee_addr(), p + 0x10, lvd::path_n(p)) == 0) return false;
         }
         lq_sq(eye, pos);
         swc1(eye + 8, fpu_add(lwc1(eye + 8), 3.0f));
-        return segment_collide(eye, kHero + 0xd0, 2, m, 0) == 0;
+        return segment_collide(eye, hero_view().centre.ee_addr(), 2, m, 0) == 0;
     };
     // the turret: turned to `yaw` / `pitch` (90 degrees a second), its two joints set
     auto turret = [&](float yaw, float pitch) {
@@ -214,7 +213,7 @@ void ril_class625_update_l5(uint32_t m) {
         quat_from_axis_angle(V(pv + 0x140), 1, lwc1(pv + 0x198));
         quat_from_axis_angle(V(pv + 0x100), 2, angle_sub(lwc1(pv + 0x194), lwc1(m + 0x48)));
     };
-    auto hero_yaw = [&] { return atan2_f(fpu_sub(lwc1(kHero + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(kHero + 0x84), lwc1(m + 0x14))); };
+    auto hero_yaw = [&] { return atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14))); };
     const float tilt = u2f(0x3db2b8c2u);  // (5 degrees)
     switch (lbu(m + 0x20)) {
     case 0: {  // (0x00304444) set up: the treads, the turret's joints, the walker, the patrol from the path's first point
@@ -225,7 +224,7 @@ void ril_class625_update_l5(uint32_t m) {
             sb(lwu(slot) + 0x30, 0x40);
             sh(lwu(slot) + 0x32, 0x40);
             sb(lwu(slot) + 0x31, 1);
-            sd(lwu(slot) + 0x38, ld(lwu(kHeroMoby) + 0x38));
+            sd(lwu(slot) + 0x38, ld(hero_view().moby + 0x38));
             sh(lwu(slot) + 0x34, 0x4000);
             lq_sq(lwu(slot) + 0x10, pos);
             sw(lwu(slot) + 0x94, 0);
@@ -234,7 +233,7 @@ void ril_class625_update_l5(uint32_t m) {
         sub_0024f590(m, 0, pv + 0xf0);
         sub_0024f590(m, 1, pv + 0x130);
         sh(m + 0x34, lhu(m + 0x34) | 0x1000u);
-        sd(m + 0x38, ld(lwu(kHeroMoby) + 0x38));
+        sd(m + 0x38, ld(hero_view().moby + 0x38));
         walker_record_init_l1(pv + 0x70);
         sw(pv + 0x70, 0x38d);
         swc1(pv + 0x7c, 2.0f);
@@ -269,7 +268,7 @@ void ril_class625_update_l5(uint32_t m) {
             if (lbu(m + 0x53) != 0) moby_anim_set(m, 0, 0, 3);
             sb(m + 0x20, 2);
         }
-        if (vec2_distance(V(pos), V(kHero + 0x80)) < 16.0f) turret(hero_yaw(), tilt);
+        if (vec2_distance(V(pos), hero_view().pos.ref()) < 16.0f) turret(hero_yaw(), tilt);
         else turret(lwc1(m + 0x48), 0.0f);
         break;
     case 2: {  // (0x00304968) patrols and sprays fire from the nozzle (chain point 2)

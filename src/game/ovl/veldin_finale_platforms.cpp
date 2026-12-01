@@ -13,6 +13,7 @@
 // start, +0x64 its height now, +0x68 / +0x6c its pitch's spring (+0x6c the pitch's step a frame), +0x70 its sinking speed,
 // +0x74 its bob's phase, +0x7c the wait before it rocks, +0x80 sinks faster, +0x84 / +0x88 its kind, +0x8c the bubbles'
 // wait, +0x92 its sound.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/ovl.h>
@@ -28,7 +29,6 @@ namespace rac1 {
 namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-constexpr uint32_t HERO = 0x0013f350;       // the hero
 constexpr uint32_t DIALOGUE = 0x00141968;   // the dialogues' records (8 bytes each: +0 heard, +2 when, in 10 s)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
@@ -41,7 +41,7 @@ struct Frame {
 };
 
 // the hero standing on the moby `m` (and not +0x30e) in his state 0x22
-bool hero_steps_on(uint32_t m) { return lh(HERO + 0x30e) == 0 && lwu(HERO + 0x2fc) == m && lw(g::HERO_STATE) == 0x22; }
+bool hero_steps_on(uint32_t m) { return hero_view().half_30e == 0 && hero_view().word_2fc.as<uint32_t>() == m && hero_view().state == 0x22; }
 
 // the flood's level between L18:0x161a60 and 0x161a64, 0 .. 1
 float flood() {
@@ -95,7 +95,7 @@ void vf_class586_update_l18(uint32_t m) {
             sw(pv + 0x70, 0xffffffffu);
             return;
         }
-        if (lw(g::HERO_STATE) == 0x72) return;
+        if (hero_view().state == 0x72) return;
         sub_001f93e0(L18_ADDR(0x002d8098), m);
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x6c))) != 0) sw(L18_ADDR(0x00162390), 1);
         return;
@@ -107,7 +107,7 @@ void vf_class586_update_l18(uint32_t m) {
             swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 1.5f));
             if (lw(0x0015ed84) == 0x12) sb(0x0013d407, 1);
         }
-        if (!(vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 2.5f)) return;
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 2.5f)) return;
         const uint32_t level_bit = 1u << (lwu(0x0015ed84) & 31);
         if ((lwu(DIALOGUE + 0x10000 + 0x5814) & level_bit) != 0) return;  // (the level's bit: heard here already)
         const uint32_t rec = DIALOGUE + (0x71 << 3);                          // (the hint's record)
@@ -238,11 +238,11 @@ void vf_class587_update_l18(uint32_t m) {
     }
     case 4:  // (0x002d8440)
         bubbles(0x5a, 0x78);
-        if (lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0) {
+        if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) {
             sw(pv + 0x8c, 0);
             start_sinking();
         }
-        if (lw(pv + 0x80) != 0 && vec2_distance(V(pos), V(HERO + 0x80)) < lwc1(L18_ADDR(0x00161a5c))) start_sinking();
+        if (lw(pv + 0x80) != 0 && vec2_distance(V(pos), hero_view().pos.ref()) < lwc1(L18_ADDR(0x00161a5c))) start_sinking();
         break;
     case 5: {  // (0x002d8504)
         bubbles(0xf, 0x1e);
@@ -257,8 +257,8 @@ void vf_class587_update_l18(uint32_t m) {
         swc1(pv + 0x70, fpu_sub(lwc1(pv + 0x70), acc));
         swc1(pv + 0x64, fpu_add(lwc1(pv + 0x64), lwc1(pv + 0x70)));
         if (!(lwc1(m + 0x18) < fpu_sub(lwc1(pv + 0x60), 10.0f))) break;
-        if (lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0) {
-            if (lwc1(HERO + 0x88) < lwc1(L18_ADDR(0x0015f638)) && lw(g::HERO_STATE) != 0x77) hero_set_state(0x77, 1);
+        if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) {
+            if (hero_view().pos.z < lwc1(L18_ADDR(0x0015f638)) && hero_view().state != 0x77) hero_set_state(0x77, 1);
         }
         swc1(pv + 0x70, fpu_sub(lwc1(pv + 0x70), fpu_mul(dt_sq(), u2f(0x415b3333u))));  // (13.7)
         if (lwc1(m + 0x18) < 15.0f) {

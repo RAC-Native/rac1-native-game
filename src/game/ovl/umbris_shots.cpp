@@ -3,6 +3,7 @@
 // it falls, spins and explodes on what it hits) — hand-ported from Umbris's own overlay. Header umbris_mobys.h,
 // registered in umbris_mobys.cpp. Addresses are Umbris's (`orig: L7:`); the frame time 0x15ed6c (and its square 0x15ed70)
 // and the hero 0x13f3d0 are the base ELF's, the hit record the collision facades'.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys.h>
@@ -17,7 +18,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 
 // a shot out of the level's box (2 .. 1021 on each axis) retired
 void retire_outside(uint32_t m) {
@@ -71,7 +71,7 @@ void umb_class880_update_l7(uint32_t m) {
         return;
     }
     const bool shown = lbu(m + 0x31) != 0;
-    if (shown || vec2_distance(V(pos), V(HERO_POS)) < 30.0f) {
+    if (shown || vec2_distance(V(pos), hero_view().pos.ref()) < 30.0f) {
         if (segment_collide_v(old, V(pos), flags, lwu(pv + 0x50), static_cast<const uint32_t*>(ee_ram_ptr(pv))) != 0) {
             V(pos) = coll_hit_point();
             if (lbu(m + 0x31) != 0) {
@@ -121,7 +121,7 @@ void umb_class882_update_l7(uint32_t m) {
         retire_outside(m);
         return;
     }
-    if (lbu(m + 0x31) == 0 && !(vec2_distance(V(pos), V(HERO_POS)) < 5.0f)) {
+    if (lbu(m + 0x31) == 0 && !(vec2_distance(V(pos), hero_view().pos.ref()) < 5.0f)) {
         moby_sound_start(0, 0, m);
         moby_retire(m);
         return;

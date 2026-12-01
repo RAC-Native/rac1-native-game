@@ -4,6 +4,7 @@
 // triangle is let go. Its pages 0x15fac0 (the current 0x15f72c) of 0x1c-byte slots at
 // 0x17dac0 (+0 the icon's animation, +8 / +0xc / +0x10 / +0x14 the d-pad neighbours, +0x18 the
 // item); the slot shown +0x74, the stick's hold timer +0x78.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
@@ -20,7 +21,6 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t PAD = 0x0013c940;
-constexpr uint32_t P = 0x0013f350;
 // orig: (helper) repeated in 0x00237ba0 / 0x002382a0 — the current page's slot `i`
 uint32_t qs_slot(int32_t i) {
     return static_cast<uint32_t>(i) * 0x1c + lwu(lwu(OV(0x0015fac0)) + lwu(OV(0x0015f72c)) * 4);
@@ -101,7 +101,7 @@ void quick_select_update(uint32_t e) {
     quick_rings_update(e);  // (enhancement: L1 / L2 / R1 / R2 show another ring, src/host/quick_rings.h)
     sw(e + 0x7c, static_cast<uint32_t>(frame_scale_i(0xb4)));
     sw(e + 0x6c, 0x18);
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(0x00141622))) != 0) sw(PAD + 0x1cc, 2);
+    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_22d2.ee_addr()))) != 0) sw(PAD + 0x1cc, 2);
     float sx = lwc1(PAD + 0x148), sy = lwc1(PAD + 0x14c);
     const float len = sqrt_f(sx * sx + sy * sy);
     if (!(len == 0.0f)) {
@@ -182,15 +182,15 @@ void quick_select_update(uint32_t e) {
         if (s >= 0) {
             const uint32_t item = lwu(qs_slot(s) + 0x18);
             if (item != 0) {
-                if (lwu(P + 0x10b8) != item) {
+                if (hero_view().slots[0].item.as<uint32_t>() != item) {
                     const uint32_t c = lhu(0x001418e8);
                     if (!(0xfffe < c)) sh(0x001418e8, c + 1);
                 }
                 const int32_t q = ee_div(frame_scale_i(lw(0x0015eea4)), 0x258);
                 if (static_cast<int32_t>(lhu(0x001418ea)) < q) sh(0x001418ea, static_cast<uint32_t>(ee_div(frame_scale_i(lw(0x0015eea4)), 0x258)));
                 sw(0x001418ec, lwu(0x001418ec) | (1u << (lwu(0x0015ed84) & 31)) | 0x80000000u);
-                if (item == 0x18) sb(P + 0x1ff5, 1);
-                else sw(P + 0x20b8, item);
+                if (item == 0x18) hero_view().byte_1ff5 = 1;
+                else hero_view().slot_requests[0] = item;
                 const uint32_t row = item * 0x18 + OV(0x001c40b0);
                 if (lhu(row + 8) != 0) {
                     const int32_t max = static_cast<int32_t>(lhu(row + 0xe));

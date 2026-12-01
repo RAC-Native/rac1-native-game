@@ -10,6 +10,7 @@
 //
 // States (the table L12:0x20c460): 0 set up (by +0xe4, the table L12:0x20c490), 1 at rest, 2 swing with the hero's weight,
 // 3 a swing's pause, 4 swing, 5 the pause of 4, 6 drift, 7 along its path, 8 fall, 9 ride the moby +0xf0.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -129,7 +130,7 @@ void jet_platform_tilt(uint32_t m, uint32_t out, uint32_t on) {
     }
     const Frame f(160);
     const uint32_t sp = f.sp, rel = sp + 0x10, turn = sp + 0x20;
-    vec3_sub(V(rel), V(0x0013f3d0), V(m + 0x10));
+    vec3_sub(V(rel), hero_view().pos.ref(), V(m + 0x10));
     vec_clear(V(sp));
     swc1(sp + 8, -lwc1(m + 0x48));
     euler_to_mat4_vu(M(turn), V(sp));

@@ -14,6 +14,7 @@
 // +0x19 and +0x1a / +0x1b the ones it takes itself (-1: none), for each list; +0x1c the list it waits on (0 set up, 1
 // the second list, 2 the first), +0x1d the one it starts on (0: the first). When the watched moby's state is in the
 // list waited on, the states are given and it waits on the other list.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -50,9 +51,8 @@ void gml_class533_update_l13(uint32_t m) {
 void gml_class558_update_l13(uint32_t m) {
     sb(m + 0x30, 0xff);
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t hero_pos = 0x0013f3d0;
     if (lwu(L13_ADDR(0x00179710)) == 0 && lw(L13_ADDR(0x00179734)) == -1) {
-        const uint32_t walk = lwu(0x001413dc);
+        const uint32_t walk = hero_view().substate.as<uint32_t>();
         if ((walk < 2 || walk == 9) && lwu(L13_ADDR(0x0015f5c4)) == 0) {
             const int32_t idx = lw(pv + 4);
             bool present = false;  // (the class 0xaa moby +4 names, there)
@@ -61,7 +61,7 @@ void gml_class558_update_l13(uint32_t m) {
                 present = o != 0 && lh(o + 0xa6) == 0xaa && alive(o);
             }
             if (present || (inventory_view().owned[0xb] == 0 && inventory_view().owned[0xd] == 0)) {
-                if (point_in_box(hero_pos, lw(pv)) != 0 && lw(0x00141ce4) >= 0) sub_00203908(TXT(0x32c8), 0x6f);
+                if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && lw(0x00141ce4) >= 0) sub_00203908(TXT(0x32c8), 0x6f);
             } else {
                 const uint32_t stats = 0x00141968;
                 if (!(0xfffeu < lhu(stats + 0x378))) sh(stats + 0x378, lhu(stats + 0x378) + 1);
@@ -71,7 +71,7 @@ void gml_class558_update_l13(uint32_t m) {
             }
         }
     }
-    sb(0x0014161b, point_in_box(hero_pos, lw(pv + 8)) == 0 ? 1u : 0u);
+    hero_view().byte_22cb = point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) == 0 ? 1u : 0u;
 }
 
 // orig: L13:0x002f8880
@@ -235,8 +235,8 @@ void gml_class1271_update_l13(uint32_t m) {
         if (gml_30ae68_l13(g, -1) != 0) return;
         e += 4;
     }
-    if (lwu(HERO + 0x15f0) != 0 && lw(0x001413d4) == 0x32) return;
-    if (const int32_t box = lw(pv + 0x28); box != -1 && point_in_box(HERO + 0x80, box) == 0) return;
+    if (hero_view().ship_moby != 0 && hero_view().state == 0x32) return;
+    if (const int32_t box = lw(pv + 0x28); box != -1 && point_in_box(hero_view().pos.ee_addr(), box) == 0) return;
     if (lw(pv + 0x20) != -1) sb(m + 0x20, lbu(pv + 0x20));
     if (lw(pv + 0x24) != -1) sb(m + 0xbc, lbu(pv + 0x24));
 }
@@ -275,7 +275,7 @@ void gml_class1353_update_l13(uint32_t m) {
             sb(m + 0x20, 6);
         } else if (lw(pv) == -1) {
             sb(m + 0x20, 7);
-        } else if (point_in_box(0x0013f3d0, lw(pv)) != 0) {
+        } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) {
             sb(0x0013d3ed, 1);
             hide(0x14, 0x41);
             sb(m + 0x20, 5);
@@ -294,7 +294,7 @@ void gml_class1353_update_l13(uint32_t m) {
             const uint32_t box = lvd::box(lvd::BOXES, b);
             lvd::shape_copy_row(ship + 0x10, box + 0x30);
             hero_place_shape(box + 0x30, box + 0x70, 0, 1);
-            sb(0x001413f5, 1);
+            hero_view().byte_20a5 = 1;
             swc1(lwu(ship + 0x78) + 0x7c, u2f(0x3f7d70a4u));
             swc1(L13_ADDR(0x0015f3fc), u2f(0x3f7d70a4u));
             sb(ship + 0x20, 2);

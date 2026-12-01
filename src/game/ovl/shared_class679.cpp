@@ -6,6 +6,7 @@
 // The current's pvars: its paths' indices +0 (the first -1: none), the speed it gives +0x60, its reach +0x64, its set-up
 // flag +0x68, its path count +0x70. A path: its point count +0, its points from +0x10 (16 bytes; their w the length of
 // the leg to the next one, the last's back to the first, which the current writes once).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class679.h>
 
 #include <game/math/vecmath.h>
@@ -19,7 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position, +0xf0 its velocity)
 }  // namespace
 
 // Set up once: each path's leg lengths, the moby's draw distance 0xff. Then, with the hero in state 0x10: the nearest of
@@ -43,7 +43,7 @@ void class679_update(uint32_t m) {
         }
         sb(m + 0x30, 0xff);
     }
-    if (lw(HERO + 0x208c) != 0x10) return;
+    if (hero_view().substate != 0x10) return;
 
     const uint32_t sp = ee_stack_alloc(0x110);
     const uint32_t nearest = sp, cand = sp + 0x10, along = sp + 0x20, pull = sp + 0x30;
@@ -54,10 +54,10 @@ void class679_update(uint32_t m) {
         const uint32_t p = path_of(i);
         int32_t k = lw(cand_leg);
         float t = lwc1(cand_t);
-        path_closest_point_v(p, V(HERO + 0x80), V(cand), &k, &t, 0, 999.0f, 5.0f, 0.0f);
+        path_closest_point_v(p, hero_view().pos.ref(), V(cand), &k, &t, 0, 999.0f, 5.0f, 0.0f);
         sw(cand_leg, static_cast<uint32_t>(k));
         swc1(cand_t, t);
-        const float d = vec2_distance(V(HERO + 0x80), V(cand));
+        const float d = vec2_distance(hero_view().pos.ref(), V(cand));
         if (!(d < best)) continue;
         path = p;
         lq_sq(nearest, cand);
@@ -95,31 +95,31 @@ void class679_update(uint32_t m) {
     }
     if (at_end != 0) {
         const float slow = fpu_add(fpu_mul(lwc1(0x0015ed60), u2f(0xbc23d700u)), 1.0f);
-        vec3_scale(V(HERO + 0x150), V(HERO + 0x150), slow);
-        lq_sq(HERO + 0xf0, HERO + 0x150);
-        sw(HERO + 0xfc, 0);
+        vec3_scale(hero_view().push_vel.ref(), hero_view().push_vel.ref(), slow);
+        lq_sq(hero_view().vec_f0.ee_addr(), hero_view().push_vel.ee_addr());
+        hero_view().vec_f0.w.set_as<uint32_t>(0);
         ee_stack_free(0x110);
         return;
     }
     vec3_sub(V(along), V(cand), V(nearest));
-    swc1(HERO + 0x9d4, atan2_f(vec2_length(V(along)), lwc1(along + 8)));
-    swc1(HERO + 0x9d0, atan2_f(lwc1(along), lwc1(along + 4)));
+    hero_view().float_9d4 = atan2_f(vec2_length(V(along)), lwc1(along + 8));
+    hero_view().carry_heading = atan2_f(lwc1(along), lwc1(along + 4));
     sw(along + 8, 0);
-    approach_f(HERO + 0x9dc, lwc1(pv + 0x60), fpu_mul(lwc1(0x0015ed70), 6.0f));
-    if (u2f(0x3a83126fu) < vec3_length(V(along))) vec3_set_length(V(HERO + 0xf0), V(along), lwc1(HERO + 0x9dc));
-    vec3_sub(V(pull), V(nearest), V(HERO + 0x80));
+    approach_f(hero_view().carry_speed.ee_addr(), lwc1(pv + 0x60), fpu_mul(lwc1(0x0015ed70), 6.0f));
+    if (u2f(0x3a83126fu) < vec3_length(V(along))) vec3_set_length(hero_view().vec_f0.ref(), V(along), hero_view().carry_speed);
+    vec3_sub(V(pull), V(nearest), hero_view().pos.ref());
     swc1(pull + 8, 0.0f);
     const float rate = fpu_mul(lwc1(0x0015ed6c), 5.0f);
     const float g = lwc1(0x0015ed64);
     swc1(spring, -vec2_length(V(pull)));
-    spring_to(spring, HERO + 0x9e0, 0.0f, fpu_mul(g, u2f(0x3c03126fu)), fpu_mul(g, u2f(0x3e99999au)), rate);
+    spring_to(spring, hero_view().carry_pull.ee_addr(), 0.0f, fpu_mul(g, u2f(0x3c03126fu)), fpu_mul(g, u2f(0x3e99999au)), rate);
     const float dist = vec3_length(V(pull));
-    if (dist < lwc1(HERO + 0x9e0)) swc1(HERO + 0x9e0, dist);
-    if (lwc1(HERO + 0x9e0) < dist) vec3_set_length(V(pull), V(pull), lwc1(HERO + 0x9e0));
-    vec3_add(V(HERO + 0xf0), V(HERO + 0xf0), V(pull));
-    swc1(HERO + 0xfc, 0.0f);
-    lq_sq(HERO + 0x150, HERO + 0xf0);
-    if (lh(HERO + 0x1e0) < frame_scale_i(0x1e)) sh(HERO + 0x1e0, static_cast<uint32_t>(frame_scale_i(0x1e)));
+    if (dist < hero_view().carry_pull) hero_view().carry_pull = dist;
+    if (hero_view().carry_pull < dist) vec3_set_length(V(pull), V(pull), hero_view().carry_pull);
+    vec3_add(hero_view().vec_f0.ref(), hero_view().vec_f0.ref(), V(pull));
+    hero_view().vec_f0.w = 0.0f;
+    lq_sq(hero_view().push_vel.ee_addr(), hero_view().vec_f0.ee_addr());
+    if (hero_view().half_1e0 < frame_scale_i(0x1e)) hero_view().half_1e0 = static_cast<uint32_t>(frame_scale_i(0x1e));
     ee_stack_free(0x110);
 }
 

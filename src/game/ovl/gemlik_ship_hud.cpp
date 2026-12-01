@@ -19,6 +19,7 @@
 // the lock's timer, +0xe0 / +0xe4 the crosshair, +0xe8 the reticled targets counted, +0xec the target locked (for the missiles), +0xf0 /
 // +0xf4 the health bar's value and index, +0x104 the radar's textures' base, +0x114 the arrows' phase, +0x118 the frames off target,
 // +0x124 the target's class, +0x138 a new lock's timer.
+#include <game/hero/hero.h>
 #include <game/ovl/gemlik_mobys.h>
 
 #include <game/lib/libc.h>
@@ -45,7 +46,6 @@ struct Frame {
     Frame& operator=(const Frame&) = delete;
 };
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x80 his place, +0x15f6 / +0x15f7 the missiles / their room, +0x15fc / +0x1600 the ship's health / its full)
 constexpr float kHalfPi = 1.5707963705062866f;     // 0x3fc90fdb
 constexpr float kQuarterPi = 0.7853981852531433f;  // 0x3f490fdb
 constexpr float kPi = 3.1415927410125732f;         // 0x40490fdb
@@ -183,7 +183,7 @@ uint32_t gml_2b8be0_l13(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t r
                     // screen's centre (256, 208), its alpha pulsing (+0x114) faster the nearer the ship's aim is to it; the red
                     // reticles instead when the ship aims within a quarter turn of it both ways
                     mat3_transpose(M(sp + 0x10), M(L13_ADDR(0x001672d0u)));
-                    vec3_sub(V(sp + 0x50), V(m + 0x10), V(P + 0x80));
+                    vec3_sub(V(sp + 0x50), V(m + 0x10), hero_view().pos.ref());
                     mat4_transform(V(sp + 0x50), V(sp + 0x50), M(sp + 0x10));
                     const float ax = -lwc1(sp + 0x54), ay = -lwc1(sp + 0x58);
                     sw(sp + 0x58, 0);
@@ -244,7 +244,7 @@ void gml_2b95b8_l13(uint32_t ship, uint32_t pv) {
         const uint32_t t = lwu(pv + 0x88);
         if (t != 0 && lh(t + 0xa6) == lw(pv + 0x124) && lbu(t + 0x20) != 0xfe && lbu(t + 0x20) != 0xfd) {
             if (lbu(t + 0x31) != 0) {
-                if ((lw(0x0013caf4u) & 0x2000) == 0 && lbu(0x00140946u) != 0) held = true;
+                if ((lw(0x0013caf4u) & 0x2000) == 0 && hero_view().ship_ammo != 0) held = true;
             }
         }
     }
@@ -255,11 +255,11 @@ void gml_2b95b8_l13(uint32_t ship, uint32_t pv) {
     lq_sq(sp + 0x0, L13_ADDR(0x001670d0u));
     // (the original also passes f12 = f13 = 0x3e490fdb, f14 = 255: 0x2b8be0 reads none of them)
     const uint32_t next = gml_2b8be0_l13(ship, pv, L13_ADDR(0x001670c0u), sp, lwu(pv + 0x88), keep);
-    if (!((next == lwu(pv + 0x88) || lw(pv + 0x8c) < 501) && lbu(0x00140946u) != 0)) drop();
+    if (!((next == lwu(pv + 0x88) || lw(pv + 0x8c) < 501) && hero_view().ship_ammo != 0)) drop();
     if (next != 0) {
         const uint32_t t = lwu(pv + 0x88);
         const bool over_3eb = t != 0 && (lh(t + 0xa6) == 0x3eb || lh(next + 0xa6) != 0x3eb);
-        if (!over_3eb && lbu(0x00140946u) != 0) {
+        if (!over_3eb && hero_view().ship_ammo != 0) {
             sw(pv + 0x88, next);
             sw(pv + 0x8c, lwu(pv + 0x138));
             sw(pv + 0x124, static_cast<uint32_t>(lh(next + 0xa6)));
@@ -314,14 +314,14 @@ void gml_cb_2b97f8_l13(uint32_t m) {
         }
     }
 
-    if (lbu(P + 0x15f7) != 0) {
+    if (hero_view().ship_ammo_max != 0) {
         int32_t x = 0x18, y = 0x40, i = 0;
         for (;;) {
-            const bool loaded = i < static_cast<int32_t>(lbu(P + 0x15f6));
+            const bool loaded = i < static_cast<int32_t>(hero_view().ship_ammo);
             render_view_hud_begin(1);  // enhancement: the HUD's width (a missile: 0x2b9a18 loaded, 0x2b9a58 not)
             hud_line_strip(L13_ADDR(0x001cbc60u), 0x19, 0x00fffff3u, loaded ? 0x50008f00u : 0x20004f00u, int_to_float(x), int_to_float(y), 0.5f);
             render_view_hud_end();
-            const int32_t cap = static_cast<int32_t>(lbu(P + 0x15f7));
+            const int32_t cap = static_cast<int32_t>(hero_view().ship_ammo_max);
             if (i == (cap >> 1)) {
                 y = 0x2e;
                 x += 0x1e;
@@ -338,16 +338,16 @@ void gml_cb_2b97f8_l13(uint32_t m) {
     screen_sprite(0x3f, 0x3f, effect_tex0(0x12), 0x00fffff3u, 0xff20ff20u, 0, 0, cx, cy, 40.0f, 40.0f, 0.0f, 0.5f, 0.5f);
     screen_sprite(0x1f, 0x1f, effect_tex0(0x08), 0x00fffff3u, 0xff20ff20u, 0, 0, cx, cy, 10.0f, 10.0f, 0.0f, 0.5f, 0.5f);
 
-    if (lwc1(P + 0x15fc) < fpu_div(lwc1(P + 0x1600), 10.0f) && (ee_div(lw(L13_ADDR(0x0015f5ccu)), 0x5a) & 1) != 0)
+    if (hero_view().ship_shield < fpu_div(hero_view().ship_shield_max, 10.0f) && (ee_div(lw(L13_ADDR(0x0015f5ccu)), 0x5a) & 1) != 0)
         text_centered_med(0x100, 0x186, 0x80000080u, sub_00203ad8(static_cast<int32_t>(TXT(0x5269))), 0x64);
 
     // the health bar's value eased toward the ship's health, its colour strip's entries between the old and new index rewritten
-    float delta = fpu_mul(fpu_sub(lwc1(P + 0x15fc), lwc1(pv + 0xf0)), u2f(0x3e4ccccdu));
+    float delta = fpu_mul(fpu_sub(hero_view().ship_shield, lwc1(pv + 0xf0)), u2f(0x3e4ccccdu));
     const float abs_d = abs_f(delta);
     if (1.0f < abs_d) delta = fpu_div(delta, abs_d);
     const float cur = fpu_add(lwc1(pv + 0xf0), delta);
     swc1(pv + 0xf0, cur);
-    int32_t bar = float_to_int(fpu_div(fpu_mul(cur, 251.0f), lwc1(P + 0x1600))) + 2;
+    int32_t bar = float_to_int(fpu_div(fpu_mul(cur, 251.0f), hero_view().ship_shield_max)) + 2;
     if (!(bar < 254)) bar = 0xfd;
     if (!(1 < bar)) bar = 2;
     const int32_t prev = lw(pv + 0xf4);

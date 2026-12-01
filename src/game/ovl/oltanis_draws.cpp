@@ -9,6 +9,7 @@
 // VU0: none of them has a VU0 macro instruction; their vector work is in the host helpers the generated code already
 // called (vec3_*, mat4_transform, quad_draw), so the VU0 registers are left as they were.
 // Level 14 only: `orig: L14:`, Oltanis data L14_ADDR, base ELF bare. Registered in oltanis_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -216,7 +217,7 @@ void olt_cb_2d71f0_l14(uint32_t m) {
     lq_sq(at, pv + 0xe0);
     swc1(at + 0xc, 1.0f);
     vec3_sub(V(mat), V(L14_ADDR(0x001674c0)), V(at));
-    face(mat, 0x0013f5e0u, -1.0f);
+    face(mat, hero_view().up.ee_addr(), -1.0f);
     quad_gs(quad, 5, effect_tex0(0xb));
     quad_rgba(quad, 0x80ffffffu);
     swc1(quad + 0x50, 0.0f);
@@ -231,7 +232,7 @@ void olt_cb_2d71f0_l14(uint32_t m) {
     quad_draw(quad, 0);
     lq_sq(at, pv + 0x200);
     vec3_sub(V(mat), V(L14_ADDR(0x001674c0)), V(at));
-    face(mat, 0x0013f5e0u, -1.0f);
+    face(mat, hero_view().up.ee_addr(), -1.0f);
     quad_rgba(quad, 0x202020ffu);
     lay_corners(quad, L14_ADDR(0x001de540), mat, u2f(0x3e4ccccdu));  // 0.2
     quad_draw(quad, 0);

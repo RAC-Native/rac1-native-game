@@ -1,4 +1,5 @@
 // Ported overlay code: Morph-o-Ray particle type 0x4e update (0x00275aa0).
+#include <game/hero/hero.h>
 #include <game/ovl/morph_fx.h>
 
 #include <game/math/vecmath.h>
@@ -54,7 +55,7 @@ void morph_275aa0_update(uint32_t m) {
         vec3_sub(to_tgt, V(target + 0x10u), V(m + 0x10u));
         if (to_tgt.x <= 2.0f && to_tgt.y <= 2.0f) {
             Vec4 swirl{};
-            vec3_cross_ba(swirl, to_tgt, V(0x0013f5e0u));
+            vec3_cross_ba(swirl, to_tgt, hero_view().up.ref());
             vec3_set_length(swirl, swirl, lwc1(OV(0x0016024cu)));
             vec3_add(V(m + 0x10u), V(m + 0x10u), swirl);
 

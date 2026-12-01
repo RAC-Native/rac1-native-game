@@ -1,6 +1,7 @@
 // Aridia's own moby classes: the liftcar's platform, riding the liftcar (a moby that runs along its animation) between
 // two stations (hand-ported from Aridia's overlay, `orig: L2:`). The base ELF's (the hero 0x13f350, the sound slots
 // 0x13e550, the switches 0x14c050) are bare. Declared in aridia_enemies.h, registered in aridia_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
 #include <game/ovl/ovl.h>
@@ -13,7 +14,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position)
 
 // the sound in slot `*slot_at` stopped when the slot still plays it for `owner`; the slot -1
 void sound_stop_slot(uint32_t slot_at, uint32_t owner) {
@@ -60,14 +60,14 @@ void liftcar_platform_update_l2(uint32_t m) {
     case 5: {  // (0x002e2358)
         const uint32_t state = lbu(m + 0x20);
         bool go = false;
-        if (lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0 && lbu(m + 0xbc) == 0) {
+        if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0 && lbu(m + 0xbc) == 0) {
             go = true;
-        } else if (vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 16.0f) {
-            if (state == 5 && lwc1(HERO + 0x88) < fpu_sub(lwc1(m + 0x18), 5.0f)) go = true;
-            else if (state == 3 && fpu_add(lwc1(m + 0x18), 5.0f) < lwc1(HERO + 0x88)) go = true;
+        } else if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 16.0f) {
+            if (state == 5 && hero_view().pos.z < fpu_sub(lwc1(m + 0x18), 5.0f)) go = true;
+            else if (state == 3 && fpu_add(lwc1(m + 0x18), 5.0f) < hero_view().pos.z) go = true;
         }
         if (!go) {
-            if (lwu(HERO + 0x2fc) != m) sb(m + 0xbc, 0);
+            if (hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0xbc, 0);
             break;
         }
         if (state == 5) {  // up
@@ -84,12 +84,12 @@ void liftcar_platform_update_l2(uint32_t m) {
     case 2:
     case 4: {  // (0x002e249c)
         face_joint();
-        if (vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 1.5f && lwc1(HERO + 0x88) < fpu_sub(lwc1(m + 0x18), 1.5f)) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.5f && hero_view().pos.z < fpu_sub(lwc1(m + 0x18), 1.5f)) {
             sw(car + 0x58, 0);  // (the hero under it: the car stopped)
             sound_stop_slot(pv + 0xa4, car);
         }
         if (lwc1(car + 0x58) == 0.0f &&
-            (2.0f < vec2_distance(V(m + 0x10), V(HERO + 0x80)) || fpu_sub(lwc1(m + 0x18), 1.25f) < lwc1(HERO + 0x88))) {
+            (2.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) || fpu_sub(lwc1(m + 0x18), 1.25f) < hero_view().pos.z)) {
             swc1(car + 0x58, 1.0f);  // (going again)
             sw(pv + 0xa4, static_cast<uint32_t>(moby_sound_start(lbu(m + 0x20) == 2 ? 2 : 0, 4, car)));
         }

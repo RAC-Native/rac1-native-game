@@ -6,6 +6,7 @@
 // The pvars: a piece's velocity +0 / spin +0x20 / +0x24, its fall +0x64, its timer +0x2a, its base +0x2c and its place on the
 // base +0x30; the base's two swings +0x40 .. +0x60, whether it builds its pieces +0x28, its pieces +0x6c .. (nine words),
 // its story byte +0x68 (-1 none). Gaspar's tuning in its data 0x161368 .. 0x1613d0.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/gaspar_mobys.h>
@@ -192,7 +193,7 @@ void gas_class1182_update_l9(uint32_t m) {
             moby_chain_point_v(m, 0, V(sp + 0x10));
             vec3_sub(V(pv), V(m + 0x10), V(sp + 0x10));
             vec3_scale(V(pv), V(pv), fpu_div(fpu_mul(lwc1(L9_ADDR(0x001613a8)), dt()), 20.0f));
-            vec3_sub(V(sp + 0x20), V(sp + 0x10), V(0x0013f3d0));
+            vec3_sub(V(sp + 0x20), V(sp + 0x10), hero_view().pos.ref());
             const bool heavy = lhu(m + 0xa6) - 0x4a1u < 2;  // (classes 1185 / 1186)
             const float away = heavy ? lwc1(L9_ADDR(0x001613b8)) : lwc1(L9_ADDR(0x001613ac));
             vec3_set_length(V(sp + 0x20), V(sp + 0x20), fpu_mul(away, dt()));

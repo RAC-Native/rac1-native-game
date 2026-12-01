@@ -10,6 +10,7 @@
 // a hit of kind 0x800000 does the same. Gone (3), it comes back at its path's start after the level's delay (+0x8c), with
 // its colour. Its sound (4, the slot +0x7c) plays while it flies. Ported by hand from Oltanis's own code (L14:0x306ee0,
 // 0x307510, 0x307620, 0x3135b8), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -26,7 +27,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position, +0x964 / +0x994 the mobys of his two riding states)
 
 struct Frame {  // an EE stack frame of the original's size (its locals' offsets kept)
     explicit Frame(uint32_t size) : n(size), sp(ee_stack_alloc(size)) {}
@@ -114,8 +114,8 @@ int32_t fly(uint32_t m) {
     }
     // ridden: the hero in his first riding state (0x25 / 0x26) on its carried moby, or in his second (0xe) on it
     const int32_t carried = lw(pv + 0xa0);
-    const bool ridden = (lwu(HERO + 0x2084) - 0x25u < 2u && carried >= 0 && lwu(HERO + 0x964) == level_moby(carried)) ||
-                        (lw(HERO + 0x208c) == 0xe && carried >= 0 && lwu(HERO + 0x994) == level_moby(carried));
+    const bool ridden = (hero_view().state.as<uint32_t>() - 0x25u < 2u && carried >= 0 && hero_view().riding_moby == level_moby(carried)) ||
+                        (hero_view().substate == 0xe && carried >= 0 && hero_view().riding_moby_2 == level_moby(carried));
     if (ridden) {  // (0x003077e4) faster, to the level's limit
         const float speed = fpu_add(lwc1(pv + 0xb4), fpu_mul(lwc1(pv + 0xb8), lwc1(0x0015ed64u)));
         const float limit = fpu_mul(lwc1(L14_ADDR(0x00162280)), lwc1(0x0015ed6cu));
@@ -214,7 +214,7 @@ void olt_class1417_update_l14(uint32_t m) {
         break;
     }
     case 1:  // (0x00307154) hidden; the hero in its box: shown, flying
-        if (point_in_box(0x0013f3d0u, lw(pv + 0xc4)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc4)) == 0) break;
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
         if (lw(pv + 0xa0) >= 0) {
@@ -233,8 +233,8 @@ void olt_class1417_update_l14(uint32_t m) {
         if (lw(pv + 0xa0) < 0) break;
         const uint32_t o = level_moby(lw(pv + 0xa0));
         lay_carried(m, pv, o, off);
-        const int32_t hs = lw(0x001413dcu);  // (the hero's state)
-        if ((hs == 0xd && lwu(HERO + 0x964) == o) || (hs == 0xe && lwu(HERO + 0x994) == o)) {
+        const int32_t hs = hero_view().substate;  // (the hero's state)
+        if ((hs == 0xd && hero_view().riding_moby == o) || (hs == 0xe && hero_view().riding_moby_2 == o)) {
             rider_camera(m);
             sw(pv + 0xcc, static_cast<uint32_t>(frame_scale_i(0x1e)));
             break;

@@ -7,6 +7,7 @@
 //
 // The board's pvars: its last position +0 and its home +0x10, the race's flag +0x50 (it does not go home). The HUD's
 // layout and its formats are the engine's (OV: 0x15f778.., 0x15fa04..0x15fa60, the laps' words 0x15fae0..0x15faec).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_hoverboard.h>
 
 #include <game/lib/libc.h>
@@ -22,7 +23,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350;
 
 // the board's dust: its colour +0, +4, and +0x1c a count (an integer word)
 uint32_t dust_words() { return on_level(RILGAR) ? L5_ADDR(0x0016190c) : L16_ADDR(0x00161968); }
@@ -57,10 +57,10 @@ void class439_update(uint32_t m) {
     const uint32_t move = sp, joint = sp + 0x10, vel = sp + 0x20, side = sp + 0x30, slow = sp + 0x40;
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
-        if (vec3_distance(V(0x0013f3d0), V(pos)) < 5.5f && !(lw(OV(0x0015f5cc)) < 4)) {
-            const int32_t mode = lw(0x001413dc);
+        if (vec3_distance(hero_view().pos.ref(), V(pos)) < 5.5f && !(lw(OV(0x0015f5cc)) < 4)) {
+            const int32_t mode = hero_view().substate;
             if (mode != 0x15 && mode != 0x16) {
-                sw(HERO + 0x86c, m);
+                hero_view().board_moby = m;
                 hero_set_state(0x6b, 1);
                 if (lw(pv + 0x50) == 0) lq_sq(pv + 0x10, pos);
                 sb(m + 0x20, 1);
@@ -69,9 +69,9 @@ void class439_update(uint32_t m) {
         }
     } else if (st == 1) {
         if (lw(pv + 0x50) == 0 && lbu(0x0013d388) != 0 && lhu(0x00141938) == 0 && lw(race_flag()) != 0 &&
-            frame_scale_i(0x4b0) < lw(HERO + 0x19c) && lhu(0x00141c60) == 0)
+            frame_scale_i(0x4b0) < hero_view().word_19c && lhu(0x00141c60) == 0)
             sub_00203908(0x138f, 0x5f);
-        if (lw(HERO + 0x208c) != 0x16) {
+        if (hero_view().substate != 0x16) {
             sb(m + 0x30, 0x10);
             if (lw(pv + 0x50) == 0) lq_sq(pos, pv + 0x10);
             sb(m + 0x20, 0);
@@ -115,9 +115,9 @@ void class439_update(uint32_t m) {
 // orig: L5:0x00307010 L16:0x002cfc00
 void hoverboard_boost_pads(uint32_t m, uint32_t at, uint32_t boost, uint32_t wait) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lw(HERO + 0x894) < frame_scale_i(0xb4)) return;
+    if (hero_view().race_frames.as<int32_t>() < frame_scale_i(0xb4)) return;
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + wait))) == 0) return;
-    const uint32_t board = lwu(HERO + 0x86c);
+    const uint32_t board = hero_view().board_moby;
     if (board == 0) return;
     const uint32_t bpv = lwu(board + 0x78);
     const uint32_t sp = ee_stack_alloc(0xf0);
@@ -174,7 +174,7 @@ void race_hud_start(uint32_t e) {
 // out (-6).
 // orig: L5:0x002661e8 L16:0x002388f8
 void race_hud_update(uint32_t e) {
-    if (lw(HERO + 0x208c) == 0x16) {
+    if (hero_view().substate == 0x16) {
         sw(e + 0x7c, static_cast<uint32_t>(frame_scale_i(0x1e)));
         sw(e + 0x6c, 5);
     } else {
@@ -205,7 +205,7 @@ void race_hud_draw(uint32_t e) {
     const int32_t box_y = bottom - (lw(OV(0x0015fa08)) + margin);
     const int32_t lap_y = bottom - (lw(OV(0x0015fa24)) + margin);
     const int32_t time_y = bottom - (lw(OV(0x0015fa34)) + margin);
-    const int32_t t = lw(HERO + 0x894);
+    const int32_t t = hero_view().race_frames.as<int32_t>();
     const int32_t per_minute = fifty ? 3000 : 3600;
     const int32_t minutes = ee_div(t, per_minute);
     const int32_t per_second = ee_div(per_minute, 60);
@@ -218,13 +218,13 @@ void race_hud_draw(uint32_t e) {
     if (lbu(0x0013d388) != 0) {
         hud_box(lw(OV(0x0015fa04)), box_y, lw(OV(0x0015fa0c)), lw(OV(0x0015fa10)), sx64(lw(OV(0x0015fa14))));
         int32_t x = lw(OV(0x0015fa20));
-        const int32_t lap = lw(HERO + 0x8a8);
+        const int32_t lap = hero_view().race_score;
         libc_sprintf(buf, OV(0x0015f778), {sub_00203ad8(TXT(0x50a6)), sx64(lap)});  // ("%s: %d": its width centres it)
         x -= text_width_small(buf, -1) >> 1;
         libc_sprintf(buf, OV(0x0015f9c8), {sub_00203ad8(TXT(0x50a6))});  // ("%s: ")
         hud_line(x, lap_y, colour1, buf);
         x += text_width_small(buf, -1);
-        libc_sprintf(buf, OV(0x0015fa40), {sx64(lw(HERO + 0x8a8))});  // (" %d")
+        libc_sprintf(buf, OV(0x0015fa40), {sx64(hero_view().race_score)});  // (" %d")
         hud_line(x, lap_y, colour2, buf);
     }
     int32_t x = lw(OV(0x0015fa20));

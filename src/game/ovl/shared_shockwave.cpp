@@ -2,6 +2,7 @@
 // (pvar +0), fades over its last 40 frames (+8 its life), and hurts Ratchet where it reaches him (+0xc the damage). The two
 // levels' copies are the same code, relinked: no level word (the hero's moby 0x1413d0 is the base ELF's). Header
 // shared_shockwave.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_shockwave.h>
 
 #include <game/math/vecmath.h>
@@ -21,7 +22,7 @@ void shockwave_update(uint32_t m) {
         const int32_t fade = frame_scale_i(0x28);
         sb(m + 0x23, static_cast<uint32_t>(ee_div(lw(pv + 8) * 127, fade)));
     }
-    moby_sphere_contact(lwu(0x001413d0), m + 0x10, 0x30000, 0, 1, 0, radius, static_cast<float>(float_to_int(lwc1(pv + 0xc))), 1.0f);
+    moby_sphere_contact(hero_view().moby, m + 0x10, 0x30000, 0, 1, 0, radius, static_cast<float>(float_to_int(lwc1(pv + 0xc))), 1.0f);
     int32_t life = lw(pv + 8);
     const int32_t ticked = timer_tick_i32(life);
     sw(pv + 8, static_cast<uint32_t>(life));

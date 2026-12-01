@@ -3,6 +3,7 @@
 // draw callback L8:0x002deee0 is in batalia_draws.cpp. Header batalia_own.h; registered in batalia_mobys.cpp.
 // Addresses are level 8's (`orig: L8:`); its own data and code are L8_ADDR (tuning and offsets at 0x161a90 .. 0x161bf0,
 // the camera 0x1675c0 and shake 0x1675e0 .. 0x1675f8), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/batalia_own.h>
@@ -17,10 +18,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;      // the hero (+0x80 position, +0x90 rotation, +0x160f dismount flag)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
-constexpr uint32_t HERO_ROT = PLAYER + 0x90;
-constexpr uint32_t HERO_MOBY = 0x001413d0;
 
 const float kDegToRad = u2f(0x3c8efa35u);
 const float kFourDegrees = u2f(0x3d8efa35u);
@@ -112,14 +109,14 @@ void bat_class440_update_l8(uint32_t m) {
     const uint32_t ride = lbu(m + 0xbc);
 
     if (ready != 0 && ride == 1) {
-        lq_sq(HERO_POS, seat);
-        lq_sq(HERO_ROT, rot);
-        swc1(sp + 0x10, fpu_mul(cos_vu(lwc1(HERO_ROT + 8)), -0.7f));
-        const float back_y = fpu_mul(sin_vu(lwc1(HERO_ROT + 8)), -0.7f);
+        lq_sq(hero_view().pos.ee_addr(), seat);
+        lq_sq(hero_view().rot.ee_addr(), rot);
+        swc1(sp + 0x10, fpu_mul(cos_vu(hero_view().rot.z), -0.7f));
+        const float back_y = fpu_mul(sin_vu(hero_view().rot.z), -0.7f);
         sw(sp + 0x18, 0);
         swc1(sp + 0x14, back_y);
-        vec3_add(V(HERO_POS), V(HERO_POS), V(sp + 0x10));
-        mem_clear128(PLAYER + 0xe0, 0x90);
+        vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(sp + 0x10));
+        mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
         if (lw(pv + 0x58) == 0) {
             // turret health depleted: place Ratchet in front of the Commander, outcome 0
             sw(m + 0x44, 0);
@@ -136,10 +133,10 @@ void bat_class440_update_l8(uint32_t m) {
             ee_stack_free(320);
             return;
         }
-        if (!battle_won(m) && (lbu(PLAYER + 0x160f) & 1u) != 0) hero_lost();
-        if (((lwu(0x0013cae4) & 0x10u) != 0 || (lbu(PLAYER + 0x160f) & 1u) != 0) && battle_won(m)) {
+        if (!battle_won(m) && (hero_view().byte_160f & 1u) != 0) hero_lost();
+        if (((lwu(0x0013cae4) & 0x10u) != 0 || (hero_view().byte_160f & 1u) != 0) && battle_won(m)) {
             // dismount after the battle is won
-            sb(PLAYER + 0x160f, 0);
+            hero_view().byte_160f = 0;
             hero_set_state(0, 1);
             sw(m + 0x44, 0);
             sb(m + 0xbc, 2);
@@ -150,7 +147,7 @@ void bat_class440_update_l8(uint32_t m) {
             vec3_add(V(sp + 0x20), V(sp + 0x20), V(pos));
             hero_place(sp + 0x20, sp + 0x30, 0, 1);
             hydro_2eac18(0);
-            swc1(HERO_ROT + 8, angle_add(lwc1(HERO_ROT + 8), kPi));
+            hero_view().rot.z = angle_add(hero_view().rot.z, kPi);
             sb(m + 0x20, 4);
         } else {
             if (lbu(m + 0x20) != 5) {
@@ -164,12 +161,12 @@ void bat_class440_update_l8(uint32_t m) {
             }
         }
     } else if (ride == 2) {
-        if (1.0f < vec2_distance(V(seat), V(lwu(HERO_MOBY) + 0x10))) {
+        if (1.0f < vec2_distance(V(seat), V(hero_view().moby + 0x10))) {
             sb(m + 0xbc, 0);
             sh(pv + 0x42, static_cast<uint32_t>(frame_scale_i(0x3c)));
         }
-    } else if (battle_won(m) && vec2_distance(V(seat), V(lwu(HERO_MOBY) + 0x10)) < 1.0f &&
-               fpu_sub(lwc1(HERO_POS + 8), lwc1(m + 0x18)) < 7.0f && lh(pv + 0x42) == 0 && lw(pv + 0x58) > 0) {
+    } else if (battle_won(m) && vec2_distance(V(seat), V(hero_view().moby + 0x10)) < 1.0f &&
+               fpu_sub(hero_view().pos.z, lwc1(m + 0x18)) < 7.0f && lh(pv + 0x42) == 0 && lw(pv + 0x58) > 0) {
         sb(m + 0xbc, 1);
         hero_set_state(0x32, 1);
     }
@@ -206,8 +203,8 @@ void bat_class440_update_l8(uint32_t m) {
     }
     case 5: {
         if (lw(pv + 0x58) < 0) sw(pv + 0x58, 0);
-        const float sx = lwc1(0x00141070);
-        float sy = lwc1(0x00141074);
+        const float sx = hero_view().stick_move.x;
+        float sy = hero_view().stick_move.y;
         if (lw(0x0015eddc) == 0) sy = -sy;
         swc1(sp + 0x20, sx);
         swc1(sp + 0x24, sy);
@@ -353,13 +350,13 @@ void bat_class440_update_l8(uint32_t m) {
                     for (int32_t i = 0; i < 4; ++i) {
                         const uint32_t g = table_moby(lwu(pv + 0x80 + static_cast<uint32_t>(i) * 4));
                         const float d = angle_dist(
-                            heading(lwc1(HERO_POS), lwc1(HERO_POS + 4), lwc1(g + 0x10), lwc1(g + 0x14)),
-                            lwc1(HERO_ROT + 8));
+                            heading(hero_view().pos.x, hero_view().pos.y, lwc1(g + 0x10), lwc1(g + 0x14)),
+                            hero_view().rot.z);
                         if (d < best && lbu(g + 0x20) < 0x7f) {
                             pick = i;
                             best = angle_dist(
-                                heading(lwc1(HERO_POS), lwc1(HERO_POS + 4), lwc1(g + 0x10), lwc1(g + 0x14)),
-                                lwc1(HERO_ROT + 8));
+                                heading(hero_view().pos.x, hero_view().pos.y, lwc1(g + 0x10), lwc1(g + 0x14)),
+                                hero_view().rot.z);
                         }
                     }
                     sb(pv + 0x5e, static_cast<uint32_t>(pick));

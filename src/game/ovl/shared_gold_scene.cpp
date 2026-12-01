@@ -5,6 +5,7 @@
 // 0x2454c8 / 0x2455c0), waiting for the stream, and the weapon handed to Ratchet's slot. The two levels' copies are the same
 // code, relinked (all their words are the engine's: OV(), or the base ELF's), apart from Ratchet's state: each level's
 // hero_set_state (Novalis's own build). Header shared_gold_scene.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_gold_scene.h>
 
 #include <game/lib/snd989.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;
 constexpr uint32_t STREAMS = 0x001516d0;  // (the music / dialogue streams: +0x1c the next scene's data, +0x5a the state)
 }  // namespace
 
@@ -41,8 +41,8 @@ void gold_weapon_scene(uint32_t m, uint32_t weapon) {
     sub_002039a0();
     if (on_novalis()) hero_set_state_l1(0x64, 1);
     else hero_set_state(0x64, 1);
-    sb(HERO + 0x20a5, 1);
-    sb(HERO + 0x20ac, 1);
+    hero_view().byte_20a5 = 1;
+    hero_view().byte_20ac = 1;
     sub_00232fe8();
     const uint32_t place = scene + 0xc0, turn = scene + 0xb0;
     mat3_transform(V(place), V(OV(0x00161100)), M(m + 0xc0));
@@ -63,7 +63,7 @@ void gold_weapon_scene(uint32_t m, uint32_t weapon) {
     sw(OV(0x001611cc), heap);
     sw(OV(0x0015f400), 0);
     hero_slot_close(0, 0);
-    sw(HERO + 0x20b8, weapon);
+    hero_view().slot_requests[0] = weapon;
     item_class_load(lwu(OV(0x00179ac0) + weapon * 0x4c + 0x10), -1);
     ovl_2454c8_tr(data);
     sw(STREAMS + 0x1c, 0x2734);
@@ -72,7 +72,7 @@ void gold_weapon_scene(uint32_t m, uint32_t weapon) {
         sound_frame();
         ee_thread_vsync(EeVsyncFrame::Held, true);  // (the vsync wait of the stream's load loop: nothing new is drawn, a vsync passes, ADR 0012)
     }
-    sub_00207330(lwu(draw + 0x17c), lwu(HERO + 0x2080));
+    sub_00207330(lwu(draw + 0x17c), hero_view().moby);
     dialog_stream_stop();
 }
 

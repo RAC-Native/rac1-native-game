@@ -6,6 +6,7 @@
 //
 // The pvars: the velocity +0, the shooter +0x10 (never hit), the target +0x14, the life +0x18, the turn rates +0x28 / +0x2c,
 // the warning sound's state +0x30 (closing in) / +0x34 (played), the distance to the hero last frame +0x38.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class819.h>
 
 #include <game/collision/collision.h>
@@ -18,7 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position, +0x100 his velocity, +0x2080 his moby, +0x20a4 his kind)
 }
 
 // State 1: gone with its target (none or retired: it explodes next frame). Aimed at the hero's moby while he stands or is
@@ -53,12 +53,12 @@ void class819_update(uint32_t m) {
         const uint32_t t = lwu(pv + 0x14);
         if (t == 0 || lbu(t + 0x20) == 0xfe || lbu(t + 0x20) == 0xfd) sb(m + 0x20, 2);
     }
-    const uint32_t kind = lbu(HERO + 0x20a4);
-    if (kind - 1u < 2u && lwu(pv + 0x14) == lwu(HERO + 0x2080)) {
+    const uint32_t kind = hero_view().form;
+    if (kind - 1u < 2u && lwu(pv + 0x14) == hero_view().moby) {
         const float speed = vec3_length(V(pv));
         lq_sq(aim, lwu(pv + 0x14) + 0x10);
         const float floor = fpu_add(floor_probe_v(0.5f, V(aim), 0), u2f(0x3e4ccccdu));
-        lq_sq(hero_vel, HERO + 0x100);
+        lq_sq(hero_vel, hero_view().vel.ee_addr());
         sw(hero_vel + 8, 0);
         swc1(aim + 8, kind == 2 ? fpu_add(floor, 2.0f) : floor);
         vec3_sub(V(rel), V(aim), V(pos));
@@ -103,7 +103,7 @@ void class819_update(uint32_t m) {
         const int32_t size = rand_range(0x32, 0x4b);
         spawn_particle_4(pos, still, 0x1fffffffu, 0x4f4f4fu, static_cast<uint32_t>(life), 0x28, static_cast<uint32_t>(size), 0);
     }
-    const float dist = vec3_distance(V(pos), V(HERO + 0x80));
+    const float dist = vec3_distance(V(pos), hero_view().pos.ref());
     vec3_add(V(pos), V(pos), V(pv));
     if (lw(pv + 0x34) == 0 && lw(pv + 0x30) != 0 && lwc1(pv + 0x38) < dist && dist < 5.0f) {
         moby_sound_start(0, 0, m);

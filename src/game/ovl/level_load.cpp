@@ -1,4 +1,5 @@
 // Ported overlay code: the gameplay data loader of the level setup (0x241940).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/enhance/corrected_texts.h>
 #include <game/bridge/guard.h>
@@ -99,7 +100,7 @@ uint32_t gameplay_load(int32_t level) {
     }
     // 0x118a80 (sceGsSyncPath) before and after: the GS, no memory effect
     wad_decompress(lwu(0x0015ee50), H);
-    mem_fill32(0x0013f350, 0, 0x2310);
+    mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
     mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
     mem_fill32(OV(0x0018eb40), 0, 0x180);
     libc_srand(0x4d2);
@@ -837,7 +838,7 @@ uint32_t gameplay_load(int32_t level) {
     sh(OV(0x001b0830), 0);
     sw(OV(0x0015f5cc), 0);
     sw(OV(0x0015f63c), 0);
-    if (shipm != 0) sd(shipm + 0x38, ld(lwu(0x0013f350 + 0x2080) + 0x38));
+    if (shipm != 0) sd(shipm + 0x38, ld(hero_view().moby + 0x38));
     const int32_t lv = lw(0x0015ed84);
     const bool alt = (lv < 9) ? (!(lv < 5) || lv == 2) : lv == 10;
     sw(OV(0x0015f318), alt ? OV(0x0016c7b0u) : OV(0x0016c780u));

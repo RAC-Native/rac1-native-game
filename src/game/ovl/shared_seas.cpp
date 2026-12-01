@@ -2,6 +2,7 @@
 // code relinked; compared word by word: only relocated words differ). Level-own words: the sea's wave record and draw
 // callback, the puff's records (per level below); the engine's (OV): the zero vector 0x15f580; the base ELF's (bare): the
 // hero's state 0x1413dc. Header shared_seas.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_seas.h>
 
 #include <game/math/vecmath.h>
@@ -45,7 +46,7 @@ void class1139_update(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x50);
     lq_sq(sp, m + 0x10);
     swc1(sp + 0xc, 8.0f);
-    if (point_on_screen(sp, 128.0f) != -1 && lw(0x001413dc) == 0x16) {
+    if (point_on_screen(sp, 128.0f) != -1 && hero_view().substate == 0x16) {
         for (int32_t k = 0; k < 3; ++k) {
             const float a = rand_angle();
             const float b = rand_angle();

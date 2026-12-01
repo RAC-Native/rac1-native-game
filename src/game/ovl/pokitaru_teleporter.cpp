@@ -2,6 +2,7 @@
 // 0x2f2cd0, 0x2f3040): a pad with three rotating pieces (class 315) that sends the hero to its partner pad (pvar +0, or
 // +4 once the checkpoint +0xc is taken) on the triangle button, its glow drawn by the level's callback 0x2f2d58 while it
 // fades. The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
 #include <game/lib/libc.h>
@@ -97,7 +98,7 @@ void pok_class318_update_l11(uint32_t m) {
             sw(slot, moby_spawn(0x13b));
             sh(lwu(slot) + 0x32, 0x40);
             sb(lwu(slot) + 0x31, 1);
-            const uint32_t hero = lwu(0x001413d0);
+            const uint32_t hero = hero_view().moby;
             sw(lwu(slot) + 0x38, lwu(hero + 0x38));
             sw(lwu(slot) + 0x3c, lwu(hero + 0x3c));
             sh(lwu(slot) + 0x34, lhu(m + 0x34));
@@ -113,7 +114,7 @@ void pok_class318_update_l11(uint32_t m) {
     case 1: {  // (0x002f26ac)
         if (lw(pv) == -1) break;
         if ((lhu(m + 0x34) & 1u) != 0 && lw(pv + 8) >= 0 && taken(lw(pv + 8))) pok_2f3040_l11(m);
-        if (lwu(0x0013f64c) != m || lh(0x0013f65e) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0) break;
         pok_2f2cd0_l11(m);
         if ((lwu(0x0013cae4) & 0x10u) == 0 || lw(L11_ADDR(0x0015f594u)) != 0xb) break;
         moby_sound_start(0, 0, m);
@@ -155,7 +156,7 @@ void pok_class318_update_l11(uint32_t m) {
         swc1(at + 8, fpu_add(lwc1(at + 8), u2f(0x3e4ccccdu)));
         hero_place(at, to + 0x40, 0, 1);
         ee_stack_free(0x10);
-        sb(0x001413f5, 1);
+        hero_view().byte_20a5 = 1;
         if (lw(pv + 0x30) != -1 && lw(pv + 0x34) != -1) music_track_request(lw(pv + 0x30), lwu(pv + 0x34));
         pok_2f3040_l11(to);
         sb(to + 0x20, 4);
@@ -175,7 +176,7 @@ void pok_class318_update_l11(uint32_t m) {
         break;
     }
     case 4: {  // (0x002f2a38)
-        if (lwc1(0x0013f3d8) < 138.0f) sb(0x0013d3dd, 1);
+        if (hero_view().pos.z < 138.0f) sb(0x0013d3dd, 1);
         const float glow = u2f(0x3ff9999au);  // (1.95)
         if (lwc1(pv + 0x3c) < glow) {
             sub_001f93e0(L11_ADDR(0x002f2d58u), m);
@@ -227,7 +228,7 @@ void pok_cb_2f2d58_l11(uint32_t m) {
         if (1.0f < t2) t2 = 1.0f;
         else if (t2 < 0.0f) t2 = 0.0f;
         half_h = fpu_add(t2, u2f(0x3dcccccd));
-        sb(0x001413f5u, (radius < u2f(0x3f266666u)) ? 1u : 0u);
+        hero_view().byte_20a5 = (radius < u2f(0x3f266666u)) ? 1u : 0u;
     }
     const float two_pi = u2f(0x40c90fd0u);
     const float pi = u2f(0x40490fd0u);

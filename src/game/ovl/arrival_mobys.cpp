@@ -1,6 +1,7 @@
 // The mobys of the ship sequences (game mode 6): the ship's thrusters, Clank and Ratchet riding
 // it, the shadow probe of the scene's mobys, the scripted camera, Ratchet put back on the ground
 // at the end.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/ovl/arrival.h>
 #include <game/enhance/fixes102.h>
@@ -169,10 +170,10 @@ void moby_shadow_probe(uint32_t m) {
 // 0x1409a0; the hero's state 0x65 unless in 0x65..0x67.
 // orig: 0x00233ee8
 void hero_cam_target_set(uint32_t pos, float t, uint32_t flag) {
-    lq_sq(P + 0x1640, pos);
-    const int32_t st = lw(P + 0x2084);
-    swc1(P + 0x164c, t);
-    sw(P + 0x1650, flag);
+    lq_sq(hero_view().walk_target.ee_addr(), pos);
+    const int32_t st = hero_view().state;
+    hero_view().walk_target.w = t;
+    hero_view().word_1650 = flag;
     if (!(static_cast<uint32_t>(st - 0x65) < 3)) hero_set_state(0x65, 1);
 }
 
@@ -181,14 +182,14 @@ void hero_cam_target_set(uint32_t pos, float t, uint32_t flag) {
 // orig: 0x00234d40
 void hero_ship_floor_fix() {
     const uint32_t sp = ee_stack_alloc(0x10);
-    vec3_scale(V(sp), V(P), -0.75f);
-    vec3_add(V(sp), V(sp), V(P + 0x80));
+    vec3_scale(V(sp), hero_view().matrix.r0.ref(), -0.75f);
+    vec3_add(V(sp), V(sp), hero_view().pos.ref());
     swc1(sp + 8, lwc1(sp + 8) + 0.5f);
     const float h = floor_probe(0.5f, sp, 0);
     swc1(sp + 8, h);
-    if (!(u2f(0x3e99999au) < abs_f(lwc1(P + 0x88) - h))) {
-        hero_cam_target_set(P + 0x80, lwc1(P + 0x98), 1);
-        lq_sq(P + 0x80, sp);
+    if (!(u2f(0x3e99999au) < abs_f(hero_view().pos.z - h))) {
+        hero_cam_target_set(hero_view().pos.ee_addr(), hero_view().rot.z, 1);
+        lq_sq(hero_view().pos.ee_addr(), sp);
     }
     ee_stack_free(0x10);
 }
@@ -207,8 +208,8 @@ void hero_ship_parts(uint32_t m) {
     hero_chain_world(m);
     hero_slot_mobys_update();
     sub_00234808();
-    for (uint32_t off : {0x11d0u, 0x11d4u, 0x1220u}) {
-        const uint32_t h = lwu(P + off);
+    for (uint32_t a : {hero_view().slots[4].moby.ee_addr(), hero_view().slots[4].moby_2.ee_addr(), hero_view().slots[5].moby.ee_addr()}) {
+        const uint32_t h = lwu(a);
         if (h != 0) sh(h + 0x34, lhu(h + 0x34) & 0xfffeu);
     }
 }
@@ -239,18 +240,17 @@ void hero_ship_update(uint32_t m) {
     if (fixes102_on(7)) {
         // (1.02 Fixes, fix 7: the 1.02 build, 0x2353b8, pulses the scene's Ratchet as hero_gadget_glow pulses him in
         // play, slower; on Veldin, the scene's frames 835 to 1080 (+0x34, scene +0x30 0) faster, between the second pair)
-        const uint32_t PL = P;
-        float ph = angle_add(lwc1(PL + 0x1628), lwc1(0x0015ed6c) * u2f(0x40060a92u));
-        swc1(PL + 0x1628, ph);
+        float ph = angle_add(hero_view().float_1628, lwc1(0x0015ed6c) * u2f(0x40060a92u));
+        hero_view().float_1628 = ph;
         uint32_t c0 = 0x806e8c6eu, c1 = 0x805a3232u;
         if (lw(0x0015ed84) == 0 && lw(SC + 0x30) == 0 && !(lw(SC + 0x34) < frame_scale_i(0x343)) &&
             !(frame_scale_i(0x438) < lw(SC + 0x34))) {
             ph = angle_add(ph, lwc1(0x0015ed6c) * u2f(0x40bde44eu));
-            swc1(PL + 0x1628, ph);
+            hero_view().float_1628 = ph;
             c0 = 0x806eaafau;
             c1 = 0x80326e5au;
         }
-        const float t = sin_vu(lwc1(PL + 0x1628)) * 0.5f + 0.5f;
+        const float t = sin_vu(hero_view().float_1628) * 0.5f + 0.5f;
         sw(m + 0x90, rgba_lerp(c0, c1, t));
     }
     hero_ship_parts(m);
@@ -298,8 +298,8 @@ void camera_scripted_set_rest(uint32_t sp, uint32_t s0, int32_t kind, uint32_t a
         camera_scripted_work_at(s3).f_124 = 1.0f;
         camera_at(s0).position.copy_from_ee(sp + 0x20);
         camera_at(s0).v_40.copy_from_ee(sp + 0x30);
-        camera_scripted_work_at(s3).swing_centre.copy_from_ee(0x0013f3d0);
-        sub_001ed630(camera_scripted_work_at(s3).swing[0].ee_addr(), sp + 0x20, 0x0013f3d0);
+        camera_scripted_work_at(s3).swing_centre.copy_from_ee(hero_view().pos.ee_addr());
+        sub_001ed630(camera_scripted_work_at(s3).swing[0].ee_addr(), sp + 0x20, hero_view().pos.ee_addr());
     } else if (kind != 2) {
         ee_stack_free(0x40);
         return;
@@ -340,8 +340,8 @@ void camera_scripted_set_shape(uint32_t pos, uint32_t rot, int32_t kind, uint32_
 // The hero's held moby cleared (0x1414e0 / 0x1414e4).
 // orig: 0x002118b0
 void hero_hold_clear() {
-    sw(P + 0x194, 0);
-    sw(P + 0x190, 0);
+    hero_view().speed.set_as<uint32_t>(0);
+    hero_view().target_speed.set_as<uint32_t>(0);
 }
 
 // The hero moby's animation: sequence `seq`, frames `frame` / `frame` + 1, blend 0.
@@ -350,7 +350,7 @@ void hero_hold_clear() {
 // orig: 0x002325a0
 void hero_anim_set(uint32_t seq, uint32_t frame) {
     if (g_hero_seq_on) hero_seq_need(seq);  // enhancement: a level mod's hero class's empty slot filled first (hero_modes.h)
-    const uint32_t v1 = lwu(P + 0x2080);
+    const uint32_t v1 = hero_view().moby;
     sb(v1 + 0x51, frame + 1);
     if (fixes102_on(6)) {
         const int32_t last = static_cast<int32_t>(lbu(lwu(lwu(v1 + 0x24) + seq * 4 + 0x48) + 0x10)) - 1;
@@ -421,37 +421,37 @@ void hero_place_body(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) {
         if constexpr (kShape) lvd::shape_copy_row(dst, src);
         else lq_sq(dst, src);
     };
-    copy(S1, pos);
-    copy(lwu(P + 0x2080) + 0x10, pos);
-    copy(S1 + 0x10, rot);
-    euler_to_mat4_vu(M(P), V(S1 + 0x10));
-    euler_to_mat3_vu(M(lwu(P + 0x2080) + 0xc0), V(S1 + 0x10));
+    copy(hero_view().pos.ee_addr(), pos);
+    copy(hero_view().moby + 0x10, pos);
+    copy(hero_view().rot.ee_addr(), rot);
+    euler_to_mat4_vu(hero_view().matrix.ref(), hero_view().rot.ref());
+    euler_to_mat3_vu(M(hero_view().moby + 0xc0), hero_view().rot.ref());
     hero_hold_clear();
     retire_children(S1 + 0x15f0);
-    const uint32_t f = lwu(P + 0x364) & 0xfffffffeu & 0xfffffffdu;
-    sh(P + 0x30e, 1);
-    sw(P + 0x364, f);
-    sw(P + 0x360, 0);
-    vec_clear(V(S1 + 0x70));
-    vec_clear(V(S1 + 0x60));
-    vec_clear(V(S1 + 0x80));
-    vec_clear(V(S1 + 0x90));
-    vec_clear(V(S1 + 0xa0));
-    vec_clear(V(S1 + 0xd0));
+    const uint32_t f = hero_view().platform_latch.as<uint32_t>() & 0xfffffffeu & 0xfffffffdu;
+    hero_view().half_30e = 1;
+    hero_view().platform_latch = f;
+    hero_view().platform_moby = 0;
+    vec_clear(hero_view().vec_f0.ref());
+    vec_clear(hero_view().move_vel.ref());
+    vec_clear(hero_view().vel.ref());
+    vec_clear(hero_view().vec_110.ref());
+    vec_clear(hero_view().vec_120.ref());
+    vec_clear(hero_view().push_vel.ref());
     vec_clear(V(S1 + 0x20));
-    sw(P + 0x184, 0);
-    sb(P + 0x22ca, 0);
-    if (gameplay102_on(13)) sh(P + 0x22de, 0);  // (1.02 Gameplay, fix 13: the 1.02 build, 0x217718, stops the Hologuise's countdown)
+    hero_view().yaw_vel.set_as<uint32_t>(0);
+    hero_view().byte_22ca = 0;
+    if (gameplay102_on(13)) hero_view().half_22de = 0;  // (1.02 Gameplay, fix 13: the 1.02 build, 0x217718, stops the Hologuise's countdown)
     sub_00266d48();
     hero_hold_release();
     sub_00205538();
     if (state != -1) hero_set_state(static_cast<uint32_t>(state), 1);
-    const uint32_t hm = lwu(P + 0x2080);
+    const uint32_t hm = hero_view().moby;
     hero_anim_set(lbu(hm + 0x53), lbu(hm + 0x51));
-    sw(OV(0x00167014), lw(P + 0x208c) == 0x11 ? 1u : 0u);
+    sw(OV(0x00167014), hero_view().substate == 0x11 ? 1u : 0u);
     hero_ground_update();
     if (cam != 0) camera_select_first();
-    moby_light_zone_pick(lwu(0x001413d0));
+    moby_light_zone_pick(hero_view().moby);
 }
 }  // namespace
 

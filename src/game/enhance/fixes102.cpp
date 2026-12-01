@@ -1,6 +1,7 @@
 // 1.02 Fixes and 1.02 Gameplay (see fixes102.h): the switches, and the pieces shared by more than one site or called from
 // the levels' ports. Each fix's own change is at its site, in the North American port, behind fixes102_on(n) /
 // gameplay102_on(n).
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 
 #include <game/collision/collision.h>
@@ -114,7 +115,7 @@ void fixes102_thruster_jump_sound() {
     if (!fixes102_on(5)) return;
     if (lw(0x0015ed84) == 0xe) return;
     if (sub_0020d498(3) != 3) return;
-    if (lw(g::PLAYER + 0x198) != frame_scale_i(5)) return;
+    if (hero_view().state_frames != frame_scale_i(5)) return;
     hero_sound_start(1, 0);
 }
 
@@ -292,9 +293,9 @@ bool fixes102_finale_water_carry() {
 // 0x31 (swimming at the surface) and the decoy within 1.5 of Ratchet (xy): sub_00259bc8(m, m, 0x10000, Ratchet's
 // place, the zero vector 0x15f580, 1000) before the decoy reads its events (0x30001)
 void gameplay102_decoy_push(uint32_t m) {
-    if (!gameplay102_on(14) || lw(g::HERO_STATE) != 0x31) return;
-    if (!(vec2_distance(V(m + 0x10), V(g::PLAYER + 0x80)) < 1.5f)) return;
-    sub_00259bc8(m, m, 0x10000, g::PLAYER + 0x80, OV(0x0015f580), 1000.0f);
+    if (!gameplay102_on(14) || hero_view().state != 0x31) return;
+    if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 1.5f)) return;
+    sub_00259bc8(m, m, 0x10000, hero_view().pos.ee_addr(), OV(0x0015f580), 1000.0f);
 }
 
 // orig: (none) — enhancement (fixes102.h); fix 21 on, or the PAL 2.00 disc (its own build of class 831 does it: the
@@ -340,45 +341,45 @@ bool gameplay102_water_held() {
 void gameplay102_water_carry(uint32_t m, float target) {
     if (!water_fix21()) return;
     if (!(u2f(0x3dcccccdu) < abs_f(fpu_sub(lwc1(m + 0x18), target)))) return;
-    if (lw(g::PLAYER + 0x208c) - 0x11u >= 2u) return;
+    if (hero_view().substate - 0x11u >= 2u) return;
     const float z = lwc1(m + 0x18);
-    if (lwc1(g::PLAYER + 0x2f0) < z) swc1(g::PLAYER + 0x2f0, z);
+    if (hero_view().water_z < z) hero_view().water_z = z;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's guard before its hud_message_request(7, ...) (Pokitaru
 // 0x314b34, Gemlik 0x2bc910, Drek's fleet 0x2eeff4; on the PAL 2.00 disc Pokitaru's port runs on every disc)
 bool gameplay102_talk_blocked() {
     if (!gameplay102_on(10) && !region_core_moved()) return false;
-    const int32_t st = lw(g::HERO_STATE);
-    return st == 0x32 || st == 0x1d || lbu(g::PLAYER + 0x20a4) != 0;
+    const int32_t st = hero_view().state;
+    return st == 0x32 || st == 0x1d || hero_view().form != 0;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's guard before talk_update (Rilgar 0x3180a8, Kalebo III
 // 0x2e7dc0)
 bool gameplay102_talk_held() {
-    return gameplay102_on(10) && lw(g::HERO_STATE) == 0x1d;
+    return gameplay102_on(10) && hero_view().state == 0x1d;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's sb 1, +0x20ac (Rilgar 0x318150, Kalebo III 0x2e7f70)
 void gameplay102_talk_lock() {
-    if (gameplay102_on(10)) sb(g::PLAYER + 0x20ac, 1);
+    if (gameplay102_on(10)) hero_view().byte_20ac = 1;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's 0x231e3c (hero_input_update, state 0x53)
 bool gameplay102_deadly_ground() {
-    return gameplay102_on(9) && lbu(g::PLAYER + 0x12ea) != 0;
+    return gameplay102_on(9) && hero_view().byte_12ea != 0;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's 0x231f38 (state 0x59, 0.3) / 0x2320d0 (state 0x54, 0.2)
 bool gameplay102_deadly_ground_near(float h) {
-    return gameplay102_deadly_ground() && lwc1(g::PLAYER + 0x2dc) < h;
+    return gameplay102_deadly_ground() && hero_view().float_2dc < h;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's hero_set_state 0x2276d8 (state 0x53) / 0x227814 (0x54)
 bool gameplay102_deadly_landing(uint32_t sub) {
-    if (!gameplay102_deadly_ground() || lh(g::PLAYER + 0x30c) != 0) return false;
-    sw(g::PLAYER + 0x208c, sub);
-    sw(g::PLAYER + 0x2284, 0);
+    if (!gameplay102_deadly_ground() || hero_view().half_30c.as<int16_t>() != 0) return false;
+    hero_view().substate = sub;
+    hero_view().word_2284 = 0;
     hero_set_state(0x58, 1);
     return true;
 }
@@ -387,21 +388,21 @@ bool gameplay102_deadly_landing(uint32_t sub) {
 int gameplay102_board_ride_off() {
     if (!gameplay102_on(9)) return 0;
     const float q = u2f(0x3f490fdbu);
-    const bool off = lw(g::PLAYER + 0x300) != 0 && lbu(g::PLAYER + 0x12e7) == 0 && abs_f(lwc1(g::PLAYER + 0x94)) < q &&
-                     abs_f(lwc1(g::PLAYER + 0x90)) < q;
+    const bool off = hero_view().word_300 != 0 && hero_view().byte_12e7 == 0 && abs_f(hero_view().rot.y) < q &&
+                     abs_f(hero_view().rot.x) < q;
     return off ? 1 : 2;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's 0x20c514 (hero_surface_update)
 bool gameplay102_quicksand_lost() {
-    if (!gameplay102_on(9) || lbu(g::PLAYER + 0x20a4) - 1u >= 2u) return false;
+    if (!gameplay102_on(9) || hero_view().form - 1u >= 2u) return false;
     hero_lost();
     return true;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's 0x222d60 (hero_set_state)
 void gameplay102_mode3_left(uint32_t state) {
-    if (gameplay102_on(13)) sw(g::PLAYER + 0x2084, state);
+    if (gameplay102_on(13)) hero_view().state = state;
 }
 
 // orig: (none) — enhancement (fixes102.h): the 1.02 build's RYNO target search (PAL 2.00 0x2cd7b0), the North American

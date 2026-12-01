@@ -6,6 +6,7 @@
 // The pvars: its rise above its place +0 (where it starts), the camera moby's index +4 (-1 none), its timer +8, its resting
 // height +0xc, the hero's box +0x10, three mobys that must go before it plays +0x14 .. +0x1c, its checkpoint's box +0x30,
 // two mobys noted when it is done +0x34 / +0x38 and a third one woken +0x3c (-1 none).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -95,7 +96,7 @@ void nov_class730_update_l1(uint32_t m) {
                 sb(0x0013d397, 1);
             }
             ship_hide();
-            if (point_in_box(0x0013f3d0, lw(pv + 0x10)) == 0) break;
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) == 0) break;
             sh(m + 0x34, lhu(m + 0x34) & 0xffbe);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             if (lw(pv + 4) != -1) {
@@ -147,7 +148,7 @@ void nov_class730_update_l1(uint32_t m) {
                 }
             }
             if (!gone) break;
-            const uint32_t hs = lwu(0x001413dc);
+            const uint32_t hs = hero_view().substate.as<uint32_t>();
             if (hs == 7 || hs == 0x14) break;
             sh(pv + 8, static_cast<uint32_t>(frame_scale_i(45)));
             sb(m + 0x20, 5);

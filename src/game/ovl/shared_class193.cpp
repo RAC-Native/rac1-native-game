@@ -9,6 +9,7 @@
 // record, +0x180 the walker record, +0x190 its speed, +0x198 the fall, +0x1d0 its home, +0x1f0 the yaw's rate, +0x1f4 /
 // +0x1f8 the side it veers to (radians, degrees), +0x1fc the sight range, +0x204 the speed, +0x208 / +0x210 / +0x214 /
 // +0x224 timers, +0x216 the reach about +0x218 (a moby), +0x21c the path home (-1 none), +0x228 hidden for the difficulty.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class193.h>
 
 #include <game/math/vecmath.h>
@@ -30,7 +31,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position
 
 // the level's words: +0 / +4 the knock-back's two speeds; +0x10 the record the pvar +0xd0 points at
 uint32_t words() { return on_level(QUARTU) ? L15_ADDR(0x001619c8) : L9_ADDR(0x001618c8); }
@@ -151,7 +151,7 @@ void class193_update(uint32_t m) {
                     move_state_start(m, pv + 0x120, 5, 1, 0, away);
                     swc1(pv + 0x170, 11.0f);
                     swc1(pv + 0x174, 18.0f);
-                    moby_drop_bolts(m, lbu(0x001413f4) == 2 ? 0x200u : 0u, -1);
+                    moby_drop_bolts(m, hero_view().form == 2 ? 0x200u : 0u, -1);
                     sw(m + 0x94, 0);
                     sb(m + 0x20, 0x63);
                     sb(pv + 0x117, 0x78);
@@ -177,12 +177,12 @@ void class193_update(uint32_t m) {
             moby_floor_band(m);
             sb(m + 0x7f, 0x1e);
         }
-        if (40.0f < vec2_distance(V(pos), V(HERO_POS))) {
+        if (40.0f < vec2_distance(V(pos), hero_view().pos.ref())) {
             ee_stack_free(0x160);
             return;
         }
         if (lw(pv + 0x228) != 0) {
-            if (lbu(0x001413f4) != 2) {
+            if (hero_view().form != 2) {
                 sb(m + 0x30, 0xff);
                 sw(m + 0x94, 0);
                 sh(m + 0x34, (lhu(m + 0x34) | 0x41) & 0xefff);

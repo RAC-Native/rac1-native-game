@@ -1,5 +1,6 @@
 // Novalis's own moby classes, part 2g: the Birdbot (class 459) and its helpers. Header novalis_mobys2.h. Addresses are
 // Novalis's (`orig: L1:`); Novalis-only data is L1_ADDR, the base ELF's are bare. Registered in novalis_mobys2.cpp.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/lib/libc.h>
@@ -19,7 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position)
 const float kFiveDegrees = u2f(0x3db2b8c2u);
 const float kPi = u2f(0x40490fdbu);
 const float kTwoPi = u2f(0x40c90fdbu);
@@ -245,7 +245,7 @@ void birdbot_update_l1(uint32_t m) {
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x26)));
     if (hit != 0 && lh(pv + 0x26) == 0) {
         const uint32_t src = lwu(hit + 0x20);
-        const uint32_t from = (src == 0 || src == lwu(0x001403e0)) ? HERO + 0x80 : src + 0x10;
+        const uint32_t from = (src == 0 || src == hero_view().slots[0].moby) ? hero_view().pos.ee_addr() : src + 0x10;
         swc1(hit_yaw, atan2_f(fpu_sub(lwc1(pos), lwc1(from)), fpu_sub(lwc1(pos + 4), lwc1(from + 4))));
         sh(pv + 0x1e2, static_cast<uint32_t>(frame_scale_i(0x258)));
         const float hp = fpu_sub(lwc1(pv + 0x20), lwc1(hit_dmg));
@@ -399,7 +399,7 @@ void birdbot_update_l1(uint32_t m) {
             if (lvd::path_f32(lwu(pv + 0x160) + static_cast<uint32_t>(i) * 16 + 0x1c) == 1.0f) sh(pv + 0x1ae, 1);
         sh(m + 0x34, lhu(m + 0x34) | 0x1000u);
         sb(pv + 0x29, 0);
-        sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));
+        sd(m + 0x38, ld(hero_view().moby + 0x38));
         sb(pv + 0x5a, 8);
         sb(pv + 0x58, 8);
         walker_record_init_l1(pv + 0xd0);
@@ -448,7 +448,7 @@ void birdbot_update_l1(uint32_t m) {
         break;
     }
     case 2:  // (0x002e766c) waits for the hero (near, or in its box +0x1c0, or +0x1e8 set): the scripted camera +0x1c4, then walks
-        if (vec2_distance(V(pos), V(tgt)) < lwc1(pv + 0x1a8) || point_in_box(HERO + 0x80, lw(pv + 0x1c0)) != 0 || lw(pv + 0x1e8) != 0) {
+        if (vec2_distance(V(pos), V(tgt)) < lwc1(pv + 0x1a8) || point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c0)) != 0 || lw(pv + 0x1e8) != 0) {
             if (lw(pv + 0x1c4) != -1) {
                 hero_set_state_l1(0x1f, 0);
                 const uint32_t cam = lvd::of_level(1).box(lvd::BOXES, lw(pv + 0x1c4));

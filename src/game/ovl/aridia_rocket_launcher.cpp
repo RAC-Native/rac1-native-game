@@ -1,6 +1,7 @@
 // Aridia's own moby classes: the Rocket Launcher, its rocket's spawn and its sound (hand-ported from Aridia's overlay,
 // `orig: L2:`). Aridia-only data is L2_ADDR; the base ELF's (the sound slots 0x13e550, the frame time 0x15ed6c) are
 // bare. Declared in aridia_enemies.h, registered in aridia_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
 #include <game/ovl/ovl.h>
@@ -38,7 +39,7 @@ void launcher_sound_l2(uint32_t m) {
     const float front = fpu_add(lwc1(pv + 0x10), fpu_mul(lwc1(L2_ADDR(0x00161c80)), dt()));
     swc1(pv + 0x10, front);
     if (!(d < front)) return;
-    if (lw(0x001413d4) == 0x72) return;
+    if (hero_view().state == 0x72) return;
     const int32_t near_slot = moby_sound_start(0, 0x10, m);
     const int32_t far_slot = moby_sound_start(1, 0x10, m);
     const float n0 = lwc1(L2_ADDR(0x00161c88)), n1 = lwc1(L2_ADDR(0x00161c8c));

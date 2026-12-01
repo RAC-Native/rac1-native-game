@@ -5,6 +5,7 @@
 //
 // The pvars: +0x64 the angle off the hero's bearing it creeps along, +0x68 the timer, +0x6c a word holding the frame its
 // group's glow was last queued (none: every frame).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class77.h>
 
 #include <game/math/vecmath.h>
@@ -87,9 +88,9 @@ void class77_update(uint32_t m) {
         sw(pv + 0x68, static_cast<uint32_t>(frame_scale_i(0xf0)));
         break;
     case 3: {
-        const float bearing = atan2_f(fpu_sub(lwc1(0x0013f3d0), lwc1(m + 0x10)), fpu_sub(lwc1(0x0013f3d4), lwc1(m + 0x14)));
+        const float bearing = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
         const float way = angle_add(lwc1(pv + 0x64), bearing);
-        const float ground = lwc1(0x0013f418);
+        const float ground = hero_view().camera_focus.z;
         swc1(step, fpu_mul(cos_vu(way), fpu_mul(lwc1(tune), lwc1(0x0015ed6c))));
         const float dt = lwc1(0x0015ed6c);
         swc1(step + 4, fpu_mul(sin_vu(way), fpu_mul(lwc1(tune), dt)));
@@ -98,7 +99,7 @@ void class77_update(uint32_t m) {
         if (u2f(0x3f19999au) < above) swc1(step + 8, -fpu_mul(dt, 3.0f));  // (0.6)
         else if (above < u2f(0x3ecccccdu)) swc1(step + 8, fpu_mul(dt, 3.0f));  // (0.4)
         walker_move(m, step, 0, 0.25f, 0.25f, 0.0f);
-        if (vec2_distance(V(0x0013f420), V(m + 0x10)) < 0.5f || timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x68))) != 0) {
+        if (vec2_distance(hero_view().centre.ref(), V(m + 0x10)) < 0.5f || timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x68))) != 0) {
             sb(m + 0x20, 4);
         } else if (lbu(m + 0x53) == 1 && (lbu(m + 0x70) & 2) != 0) {
             moby_anim_set(m, 2, 0, frame_scale_i(10));

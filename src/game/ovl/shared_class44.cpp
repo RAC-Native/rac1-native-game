@@ -16,6 +16,7 @@
 // a turn's start, end and size, +0x17c its ally group, +0x180 .. +0x18c four mobys waited for, +0x190 an ally, +0x194 calling,
 // +0x196 the time until it looks for allies, +0x198 a guard it looks at and +0x19c for how long, +0x19e shot, +0x19f looking,
 // +0x1a0 / +0x220 its head and body joints, +0x2a0 its glows' points, +0x2d0 .. +0x2dc four camera boxes.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class44.h>
 
 #include <game/math/vecmath.h>
@@ -41,12 +42,7 @@ namespace {
 constexpr int32_t GUARD_CLASS = 0x2c;  // (44)
 constexpr int32_t ALLY_CLASS = 0x27b;  // (635)
 constexpr int32_t WRENCH = 0x47;
-constexpr uint32_t HERO = 0x0013f350;
-constexpr uint32_t HERO_HEAD = 0x0013f420;
-constexpr uint32_t HERO_MOBY = 0x001413d0;
-constexpr uint32_t HERO_STATE = 0x001413d4;
 constexpr uint32_t HERO_DEAD = 0x65;
-constexpr uint32_t HERO_ALERT = 0x00141630;
 constexpr float DEG = 0.01745329238474369f;  // (0x3c8efa35)
 
 // the level's words (one block): +0 the frame of the last alert, +4 the guards' scale, +8 / +0xc the knock-backs' and the
@@ -163,7 +159,7 @@ void class44_update(uint32_t m) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }
-    if (lwu(HERO_STATE) == HERO_DEAD) sh(pv + 0x156, 0);
+    if (hero_view().state.as<uint32_t>() == HERO_DEAD) sh(pv + 0x156, 0);
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x154)));
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x156)));
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x19c)));
@@ -211,7 +207,7 @@ void class44_update(uint32_t m) {
             to_state(m, 0xc, 0);
             sb(pv + 0x19e, 0);
         };
-        if (lwu(HERO_STATE) == HERO_DEAD) {
+        if (hero_view().state.as<uint32_t>() == HERO_DEAD) {
             settle();
             return;
         }
@@ -335,7 +331,7 @@ void class44_update(uint32_t m) {
                 break;
             }
             // no path: home, watching; a look about now and then
-            if (lh(pv + 0x158) != 0 && lwu(HERO_STATE) == 0x59) {
+            if (lh(pv + 0x158) != 0 && hero_view().state.as<uint32_t>() == 0x59) {
                 if (lw(pv + 0x150) == -1 && lw(pv + 0x12c) == -1 && (lh(pv + 0x154) != 0 || rand_mod(0x78) != 0)) break;
                 sb(pv + 0x15d, 0);
                 sb(pv + 0x15c, 2);
@@ -376,7 +372,7 @@ void class44_update(uint32_t m) {
             class44_turn_toward(m, pv, lwu(pv + 0x198) + 0x10, 0xa, 0xf);
             break;
         }
-        if (lh(pv + 0x158) != 0 && lwu(HERO_STATE) == 0x59) {
+        if (lh(pv + 0x158) != 0 && hero_view().state.as<uint32_t>() == 0x59) {
             if (lw(pv + 0x150) == -1 && lw(pv + 0x12c) == -1 && lh(pv + 0x154) != 0) break;
             const uint32_t s = lbu(m + 0x20);
             sb(pv + 0x15d, 0xd);
@@ -459,7 +455,7 @@ void class44_update(uint32_t m) {
     case 11: {  // (0x00298898) the call: its alarm woken, its group alerted
         if (lw(pv + 0x128) != -1) class408_wake(moby_at(lw(pv + 0x128)));
         if (!anim_ended(m)) break;
-        if (lwu(HERO_STATE) == HERO_DEAD) {
+        if (hero_view().state.as<uint32_t>() == HERO_DEAD) {
             to_state(m, 0xc, 0);
             break;
         }
@@ -480,7 +476,7 @@ void class44_update(uint32_t m) {
         break;
     }
     case 12: {  // (0x002991c8) watching: the hero seen, lost, or alerted by another
-        if (lwu(HERO_STATE) == HERO_DEAD) {
+        if (hero_view().state.as<uint32_t>() == HERO_DEAD) {
             to_state(m, 9, 0xd);
             alarm_raise(-1);
             break;
@@ -543,7 +539,7 @@ void class44_update(uint32_t m) {
         sh(pv + 0x194, 0);
         class44_alert_group(m);
         if (!anim_ended(m)) break;
-        if (lwu(HERO_STATE) == HERO_DEAD) {
+        if (hero_view().state.as<uint32_t>() == HERO_DEAD) {
             to_state(m, 0xc, 0);
             break;
         }
@@ -592,7 +588,7 @@ void class44_update(uint32_t m) {
         floor_probe_v(0.5f, V(m + 0x10), 0);
         if (sub_001f35d8() == -1 && fpu_sub(lwc1(pv + 0x168), 5.0f) < lwc1(m + 0x18)) {
             end = End::Return;
-            if (lwu(HERO_STATE) == HERO_DEAD) {
+            if (hero_view().state.as<uint32_t>() == HERO_DEAD) {
                 to_state(m, 0xc, 0);
                 break;
             }
@@ -632,9 +628,9 @@ void class44_update(uint32_t m) {
     int32_t alert = 2;
     if (lh(pv + 0x156) == 0 && lwu(pv + 0x114) == 2) alert = 0 < lh(pv + 0x158) ? 1 : 0;
     const uint32_t frame = lwu(OV(0x0015f5cc));
-    if (frame != lwu(words(0)) || lh(HERO_ALERT) < alert) {
+    if (frame != lwu(words(0)) || hero_view().half_22e0 < alert) {
         sw(words(0), frame);
-        sh(HERO_ALERT, static_cast<uint32_t>(alert));
+        hero_view().half_22e0 = static_cast<uint32_t>(alert);
     }
     int32_t period = frame_scale_i(0xaa);
     if (alert == 2) period = frame_scale_i(0x32);
@@ -674,7 +670,7 @@ void class44_think(uint32_t m, uint32_t quiet) {
     float dmg = 0.0f;
     int32_t react = moby_hit_react_r(m, hit, pv + 0x20, 0, st, &dmg, nullptr, 4);
     if (st != 1 && lbu(m + 0x20) != 0x17) {  // hit
-        if (lbu(0x001413f4) == 0) class44_alert_group(m);
+        if (hero_view().form == 0) class44_alert_group(m);
         const float health = fpu_sub(lwc1(pv + 0x20), dmg);
         swc1(pv + 0x20, health);
         const bool wrench = lh(lwu(hit + 0x20) + 0xa6) == WRENCH;
@@ -744,11 +740,11 @@ void class44_think(uint32_t m, uint32_t quiet) {
     }
     float_timer_tick(pv + 0x130);
     // the hero's head in sight (within 64, nothing between but its class-78 moby)
-    if (vec3_distance(V(m + 0x10), V(HERO_HEAD)) < 64.0f) {
+    if (vec3_distance(V(m + 0x10), hero_view().centre.ref()) < 64.0f) {
         lq_sq(sp, m + 0x10);
         swc1(sp + 8, fpu_add(lwc1(sp + 8), 1.0f));
         const uint32_t ignore = lw(pv + 0x12c) == -1 ? 0u : moby_at(lw(pv + 0x12c));
-        sb(pv + 0x15a, segment_collide_v(V(sp), V(HERO_HEAD), 2, ignore, nullptr) == 0 ? 1u : 0u);
+        sb(pv + 0x15a, segment_collide_v(V(sp), hero_view().centre.ref(), 2, ignore, nullptr) == 0 ? 1u : 0u);
     } else {
         sb(pv + 0x15a, 0);
     }
@@ -761,11 +757,11 @@ void class44_think(uint32_t m, uint32_t quiet) {
     } else {
         uint32_t seen = 0;
         bool front = facing_to(m, pv + 0xd0) < u2f(0x3fc90fdbu);  // (within 90 degrees)
-        if (front && lh(0x0013f658) != 0 && !(abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0xd8))) < 4.0f)) front = false;
+        if (front && hero_view().half_308 != 0 && !(abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0xd8))) < 4.0f)) front = false;
         if (front || lbu(m + 0x20) == 0x10 || lbu(m + 0x20) == 0x11) seen = lbu(pv + 0x15a);
         if (lwu(pv + 0x114) == 1) {
             sb(pv + 0x15e, lbu(pv + 0x15b) + 1);
-        } else if (lbu(0x001413f4) == 3) {
+        } else if (hero_view().form == 3) {
             if (!(lbu(pv + 0x15e) < 2)) sb(pv + 0x15b, 1);
         } else {
             sb(pv + 0x15e, 0);
@@ -780,7 +776,7 @@ void class44_think(uint32_t m, uint32_t quiet) {
             bool lose;
             if (lh(pv + 0x156) != 0 && lbu(pv + 0x15b) == 0) {
                 lose = lbu(pv + 0x15e) != 0 && lwu(pv + 0x114) != 1;
-            } else if (lbu(0x001413f4) == 3) {
+            } else if (hero_view().form == 3) {
                 lose = true;
             } else {
                 lose = lbu(pv + 0x15e) != 0 && lwu(pv + 0x114) != 1;
@@ -788,13 +784,13 @@ void class44_think(uint32_t m, uint32_t quiet) {
             if (lose) {
                 sw(pv + 0x114, 2);
                 sh(pv + 0x158, 1);
-            } else if (lbu(0x001413f4) != 3 && lwu(pv + 0x114) != 2) {
+            } else if (hero_view().form != 3 && lwu(pv + 0x114) != 2) {
                 sb(pv + 0x15b, 0);
             }
         }
         if (lwu(OV(0x0015f5c4)) == 2) sw(pv + 0x114, 2);
     }
-    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, lwu(HERO_MOBY));
+    if (lwu(pv + 0x110) == 0) sw(pv + 0x110, hero_view().moby);
     ee_stack_free(0x90);
 }
 
@@ -946,7 +942,7 @@ uint32_t class44_walk_to(uint32_t m, uint32_t point, float speed) { return class
 // orig: L15:0x0029a0d0 L17:0x002a1fd0
 void class44_alert_group(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lwu(HERO_STATE) == HERO_DEAD) {
+    if (hero_view().state.as<uint32_t>() == HERO_DEAD) {
         sh(pv + 0x156, 0);
         return;
     }

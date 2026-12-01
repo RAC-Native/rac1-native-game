@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 1: what the player meets at the landing pad. Header
 // novalis_mobys.h. Addresses are Novalis's (`orig: L1:`); the
 // globals Novalis shares with Veldin are the level's own (OV), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/ovl/novalis_mobys.h>
 #include <game/ovl/novalis_mobys2.h>
 
@@ -59,16 +60,16 @@ void spawn_point_update_l1(uint32_t m) {
     }
     const int32_t need = lw(pv + 0x18);
     if (need != -1 && lbu(0x0014c050 + static_cast<uint32_t>(need) + (level << 4)) != 0xff) return;
-    if ((flags & 2) != 0 && lbu(0x001413f4) != 1) return;
+    if ((flags & 2) != 0 && hero_view().form != 1) return;
     if ((flags & 4) != 0) {
-        const uint32_t k = lbu(0x001413f4);
+        const uint32_t k = hero_view().form;
         if (k != 3 && k != 0) return;
     }
     if ((lwu(pv + 8) & 0x10) != 0) {
-        const uint32_t run = lwu(0x001413dc);
+        const uint32_t run = hero_view().substate.as<uint32_t>();
         if (!(run < 2) && run != 9) return;
     }
-    if (point_in_box(0x0013f3d0, lw(pv)) != 0) {
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) {
         edge = lwu(pv + 0x14) != 0 ? 0u : 1u;
         sw(pv + 0x14, 1);
     } else {
@@ -114,7 +115,7 @@ void spawn_point_update_l1(uint32_t m) {
 // (Shared: the same code on levels 4 to 17.)
 // orig: L1:0x002787a0 L4:0x00256460 L5:0x0028dd80 L6:0x00272a68 L7:0x0028c398 L8:0x0026db60 L9:0x00282b10 L10:0x00256e20 L11:0x00288fc0 L12:0x0027c2c8 L13:0x0026f828 L14:0x0026b788 L15:0x00253268 L16:0x0025eef0 L17:0x0025d9d0
 void plant_bolts_drop_l1(uint32_t m) {
-    const uint32_t flags = vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 7.0f ? 2u : 0u;
+    const uint32_t flags = vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 7.0f ? 2u : 0u;
     bolts_drop(m, 4, 7, flags, -1);
 }
 
@@ -258,15 +259,14 @@ void scripted_camera_trigger_update_l1(uint32_t m) {
             sb(m + 0x20, 1);
             return;
         }
-        const uint32_t hero_pos = 0x0013f3d0;
-        if (point_in_box(hero_pos, lw(pv + 0x20)) == 0 && lbu(m + 0xbc) != 1) return;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) == 0 && lbu(m + 0xbc) != 1) return;
         const uint32_t buf = ee_stack_alloc(0x20);
         lq_sq(buf, camera_view().position.ee_addr());
         lq_sq(buf + 0x10, camera_view().angles.ee_addr());
         const uint32_t boxes = lvd::box_list(lvd::BOXES);
         const int32_t to = lw(pv + 0x28);
         if (to == -1) {
-            hero_place(hero_pos, hero_pos + 0x10, 0x72, 1);
+            hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0x72, 1);
         } else {
             const uint32_t box = boxes + (static_cast<uint32_t>(to) << 7);
             hero_place_shape(box + 0x30, box + 0x70, 0x72, 1);
@@ -368,11 +368,11 @@ int64_t moby_on_screen_l1(uint32_t m, float r) {
 // orig: L1:0x0030acb8
 void help_controller_update_l1(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t S = 0x00141848, H = 0x00141968, P = g::PLAYER, hero = 0x0013f3d0;
+    const uint32_t S = 0x00141848, H = 0x00141968;
     const uint32_t G = OV(0x00179410);  // (the hud message state: +0 busy, +0x24 its message)
     auto idle = [&] { return lw(G) == 0 && lw(G + 0x24) == -1; };
     auto running = [&] {
-        const int32_t run = lw(P + 0x208c);
+        const int32_t run = hero_view().substate;
         return static_cast<uint32_t>(run) < 2u || run == 9;
     };
     // a hint shown: how often (+o1), when (+o2, in 600-frame units) and the level's bit (+o3)
@@ -416,23 +416,23 @@ void help_controller_update_l1(uint32_t m) {
             sub_00203908(0x3e9, 5);
         }
     }
-    if (point_in_box(hero, lw(pv + 0x3c)) != 0 && running() && idle()) {
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x3c)) != 0 && running() && idle()) {
         const int32_t since = frame_scale_i(lw(0x0015eea4)) - static_cast<int32_t>(lhu(0x00141892)) * 600;
         if (frame_scale_i(0x34bc0) < since) {
             const uint32_t level = static_cast<uint32_t>(lw(0x0015ed84));
             if ((lwu(H + 0x21c) & (1u << (level & 0x1f))) == 0) sub_00203908(0x3ef, 0x43);
         }
     }
-    if (point_in_box(hero, lw(pv + 0x38)) != 0 && running()) {
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x38)) != 0 && running()) {
         if (lw(OV(0x0015f68c)) < 3 && idle() && lhu(H + 0x200) == 0) sub_00203908(0x3ec, 0x40);
     }
-    if (point_in_box(hero, lw(pv + 0x38)) != 0 && running() && lw(P + 0x2084) == 1) {
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x38)) != 0 && running() && hero_view().state == 1) {
         if (lw(OV(0x0015f688)) == -1 && idle() && lhu(H + 0x200) != 0 && lhu(H + 0x208) == 0) sub_00203908(0x3ed, 0x41);
     }
-    if (lhu(H + 0x210) < 2u && point_in_box(hero, lw(pv + 0x30)) != 0 && lw(P + 0x2090) == 0x3b && lw(P + 0x198) == 0) {
+    if (lhu(H + 0x210) < 2u && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x30)) != 0 && hero_view().prev_state == 0x3b && hero_view().state_frames == 0) {
         for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
             if (lh(o + 0xa6) != 0x118) continue;
-            if (!(vec3_distance(V(o + 0x10), V(hero)) < 3.0f)) continue;
+            if (!(vec3_distance(V(o + 0x10), hero_view().pos.ref()) < 3.0f)) continue;
             if (lwc1(lwu(o + 0x78)) == 1.0f) continue;
             const int32_t n = lw(pv + 0x34) + 1;
             sw(pv + 0x34, static_cast<uint32_t>(n));
@@ -440,19 +440,19 @@ void help_controller_update_l1(uint32_t m) {
         }
     }
     // staying in a box of the stay-put hints (+0x20 / +0x24 with the frame count +0x2c): shown once, logged
-    if (lw(P + 0x208c) == 0x12 && lw(pv + 0x28) == 0 && idle() && (point_in_box(hero, lw(pv + 0x20)) != 0 || point_in_box(hero, lw(pv + 0x24)) != 0)) {
+    if (hero_view().substate == 0x12 && lw(pv + 0x28) == 0 && idle() && (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 || point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x24)) != 0)) {
         sw(pv + 0x2c, lwu(pv + 0x2c) + 1);
         bool shown = false;
-        if (point_in_box(hero, lw(pv + 0x20)) != 0 && frame_scale_i(0xf0) < lw(pv + 0x2c) && lhu(S + 0xb0) == 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 && frame_scale_i(0xf0) < lw(pv + 0x2c) && lhu(S + 0xb0) == 0) {
             sub_00203908(0x3f0, 0x44);
             bump(0xb0, 0xb2, 0xb4);
             shown = true;
         }
-        if (!shown && point_in_box(hero, lw(pv + 0x24)) != 0 && frame_scale_i(0x168) < lw(pv + 0x2c) && lhu(S + 0xb8) == 0) {
+        if (!shown && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x24)) != 0 && frame_scale_i(0x168) < lw(pv + 0x2c) && lhu(S + 0xb8) == 0) {
             sub_00203908(0x3f0, 0x44);
             bump(0xb8, 0xba, 0xbc);
         }
-    } else if (lw(P + 0x208c) != 0x11) {
+    } else if (hero_view().substate != 0x11) {
         sw(pv + 0x2c, 0);
     } else {
         sh(H + 0x220, 0xffff);
@@ -460,11 +460,11 @@ void help_controller_update_l1(uint32_t m) {
     // the class-0x326 mobys within 10 of the hero while nothing else is up
     for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
         if (lh(o + 0xa6) != 0x326) continue;
-        if (!(vec3_distance(V(o + 0x10), V(hero)) < 10.0f)) continue;
+        if (!(vec3_distance(V(o + 0x10), hero_view().pos.ref()) < 10.0f)) continue;
         if (!idle()) continue;
         if (lhu(H + 8) != 0 || lhu(H + 0x10) != 0 || lhu(S + 0x68) != 0) continue;
         if (moby_state_is_1(o) != 0) continue;
-        if (lw(hero + 0x2228) < lw(0x0015eda0)) {
+        if (hero_view().health < lw(0x0015eda0)) {
             bump(0x68, 0x6a, 0x6c);
             sub_00203908(1, 1);
         } else if (moby_on_screen_l1(o, u2f(0x437f0000u)) != 0) {

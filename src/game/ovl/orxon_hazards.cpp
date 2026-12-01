@@ -3,6 +3,7 @@
 // away by a hit and bursts; class 947, a spark that runs along its path with a light and a sound, shedding sparks of
 // class 1090; class 859, a shot that keeps to the ground or to its target's height and bursts on what it meets. Header
 // orxon_mobys.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -197,7 +198,7 @@ void blob_hit(uint32_t m, uint32_t pv, uint32_t yaw_at) {
             if (lbu(hit + 0x28) != 0) {
                 sb(m + 0x20, 3);
             } else {
-                const float yaw = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO_POS)), fpu_sub(lwc1(m + 0x14), lwc1(HERO_POS + 4)));
+                const float yaw = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
                 const float kick = fpu_mul(dt(), 10.0f);
                 const uint32_t yaw_w = yaw_at, out_w = yaw_at + 4, up_w = yaw_at + 8;  // (the in-out floats, in the frame)
                 swc1(yaw_w, yaw);
@@ -442,7 +443,7 @@ void orx_class1073_update_l10(uint32_t m) {
     const uint32_t timers = pv + 0x12c00;
     switch (lbu(m + 0x20)) {
     case 0: {
-        if (level_number() == 10 && lbu(HERO_FORM) == 1) {
+        if (level_number() == 10 && hero_view().form == 1) {
             moby_retire(m);
             return;
         }
@@ -557,7 +558,7 @@ void orx_class859_update_l10(uint32_t m) {
         if (hit == 0 || lh(hit + 0xa6) != 0x359) {
             V(m + 0x10) = coll_hit_point();
             const uint32_t note = lwu(pv + 0x14);
-            if (note != 0 && hit != 0 && hit == lwu(0x001413d0)) {  // (the hero's moby)
+            if (note != 0 && hit != 0 && hit == hero_view().moby) {  // (the hero's moby)
                 const uint32_t shooter = lwu(pv + 0x20);
                 if (shooter != 0 && lbu(shooter + 0x20) != 0xfe && lbu(shooter + 0x20) != 0xfd) sb(note, 1);
             }

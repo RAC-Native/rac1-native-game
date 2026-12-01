@@ -3,6 +3,7 @@
 // (4) turning its mortar toward each point of its drop path (+0xd8) (5) and lobs a mortar bomb (class 1193) at it (6);
 // it crosses to the other station along +0xdc when its target comes near (7) and flies back out when the target has
 // left (3). Shot down, it sheds both wings (class 81) and explodes (9).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -123,7 +124,7 @@ void class31_target_update(uint32_t m) {
     const uint32_t zone_path = lvd::path(lw(pv + 0xd4));
     target_select(m, pv + 0x70, 0, 0, zone_path + 0x10u, lvd::path_n(zone_path), 255.0f);
     if (lwu(pv + 0xb0) == 0) {
-        sw(pv + 0xb0, lwu(0x001413d0u));
+        sw(pv + 0xb0, hero_view().moby);
     }
 }
 
@@ -333,9 +334,9 @@ uint32_t class31_spawn_debris(uint32_t m, const Vec4& pos, float yaw) {
     const float spd = rand_range_f(fpu_mul(fscale, u2f(0x3d99999au)), fpu_mul(fscale, u2f(0x3e4ccccdu)));
     vec3_set_length(away, away, spd);
     Vec4 cross_unused{};
-    vec3_cross_ba(cross_unused, V(0x0013f5e0u), away);
+    vec3_cross_ba(cross_unused, hero_view().up.ref(), away);
     const float deflect = rand_range_signed_f(0.0f, u2f(0x3f490fdbu));
-    vec_rotate_axis(V(dpv), away, V(0x0013f5e0u), deflect);
+    vec_rotate_axis(V(dpv), away, hero_view().up.ref(), deflect);
     const float fscale2 = lwc1(0x0015ed60u);
     swc1(dpv + 0x8, rand_range_f(fpu_mul(fscale2, u2f(0x3d4ccccdu)), fpu_mul(fscale2, u2f(0x3ea3d70au))));
 

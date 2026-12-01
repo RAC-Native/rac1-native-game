@@ -3,6 +3,7 @@
 // class (parameters) and two of the HUD message ids (parameters). Their level-own words: the 7 offsets of the raft's
 // path (below); the rest is the engine's (OV: the level's paths 0x1b04b0, its group lists 0x1ab840, its mobys 0x15ffd8) or
 // the base ELF's (bare: the hero 0x13f350.., the frame time 0x15ed6c). Header shared_floaters.h.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/shared_floaters.h>
 
@@ -82,7 +83,7 @@ void floater_lay_path(uint32_t m, uint32_t path) {
         vec3_add(V(at), V(at), V(m + 0x10));
         lvd::path_rows_written(at);
     }
-    sh(0x0013f350 + 0x22da, lhu(pv + path));
+    hero_view().half_22da = lhu(pv + path);
 }
 
 // orig: L5:0x00319690 L16:0x002e4cd8

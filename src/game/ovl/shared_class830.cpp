@@ -6,6 +6,7 @@
 //
 // The moby: its flag +0xb0 (0xff none), its flag index +0xb2 (s16). The pvars: a path +0 (-1 none) whose points' marks (+0xc)
 // equal to the mark +4 it clears, a flag kind +8, the glow's phase +0xc.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class830.h>
 
 #include <game/math/vecmath.h>
@@ -19,7 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x2fc the moby he stands on, +0x30e)
 
 // pressed: state 2, the lit colour, its byte +0xbc `asked`; the path's points marked as the switch's lose their mark
 void press(uint32_t m, uint32_t pv, uint32_t asked) {
@@ -70,7 +70,7 @@ void class830_update(uint32_t m) {
         else if (!(0x1f < c)) c = 0x20;
         const uint32_t g = static_cast<uint32_t>(c);
         sw(m + 0x90, (g << 16) | (g << 8) | 0x80000000u | g);
-        if (lwu(HERO + 0x2fc) != m || lh(HERO + 0x30e) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0) break;
         const uint32_t at = static_cast<uint32_t>(static_cast<int32_t>(lh(m + 0xb2))) + 0x454;
         sb(OV(0x001ba5d0) + at, lbu(m + 0xb0) + 2u);
         const uint32_t flag = lbu(m + 0xb0);

@@ -4,6 +4,7 @@
 // (or swinging) inside the blowing box (+0x00) it pushes him (his velocity +0xf0) with a force that fades over +0x508
 // frames (+0x50a / +0x50c); once he leaves it the push dies away over 0x161c04 frames (+0xc / +0x10; +0xe = pushing).
 // Pvars: +0x08 the force, +0x14 / +0x18 / +0x1c the box's half sizes (the first doubled).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -19,7 +20,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 // orig: L14:0x002eb388 -- mote k back at the box's upwind end, at a random place across it, with a new speed and life
 void class610_mote_respawn(uint32_t m, int32_t k, const Vec4& dir) {
@@ -56,7 +56,7 @@ void class610_motes_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const Vec4 dir{cos_vu(lwc1(m + 0x48)), sin_vu(lwc1(m + 0x48)), 0.0f, 0.0f};
     const uint32_t at = ee_stack_alloc(0x10);  // (point_in_box takes the hero's place, a unit higher, by address)
-    V(at) = V(HERO + 0x80);
+    V(at) = hero_view().pos.ref();
     swc1(at + 0x8, fpu_add(lwc1(at + 0x8), 1.0f));
     const int32_t inside = point_in_box(at, lw(pv + 0x504));
     ee_stack_free(0x10);
@@ -89,7 +89,7 @@ void class610_motes_update(uint32_t m) {
 // the push on the hero's velocity along the heading
 void push_hero(uint32_t m, float force, float z) {
     Vec4 push{fpu_mul(cos_vu(lwc1(m + 0x48)), force), fpu_mul(sin_vu(lwc1(m + 0x48)), force), z, 0.0f};
-    vec3_add(V(HERO + 0xf0), V(HERO + 0xf0), push);
+    vec3_add(hero_view().vec_f0.ref(), hero_view().vec_f0.ref(), push);
 }
 
 }  // namespace
@@ -115,7 +115,7 @@ void olt_class610_update_l14(uint32_t m) {
         const Vec4 dir{cos_vu(lwc1(m + 0x48)), sin_vu(lwc1(m + 0x48)), 0.0f, 0.0f};
         for (int32_t k = 0; k < 48; ++k) class610_mote_respawn(m, k, dir);
     }
-    if (point_in_box(HERO + 0x80, lw(pv + 0x500)) != 0) {
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x500)) != 0) {
         {
             const float c = fpu_mul(cos_vu(lwc1(m + 0x48)), fpu_mul(lwc1(L14_ADDR(0x00161c08)), lwc1(0x0015ed6cu)));
             swc1(L14_ADDR(0x00162230), c);
@@ -126,9 +126,9 @@ void olt_class610_update_l14(uint32_t m) {
         class610_motes_update(m);
         // the hero in the air (+0x308 == 0, not hero state 0xd at +0x2284; swinging (+0x12e2) or off the ground (+0x30c))
         // inside the blowing box
-        bool blown = lh(HERO + 0x308) == 0 && lw(HERO + 0x2284) != 0xd;
-        if (blown && lbu(HERO + 0x12e2) == 0) blown = lh(HERO + 0x30c) != 0;
-        if (blown) blown = point_in_box(HERO + 0x80, lw(pv + 0x0)) != 0;
+        bool blown = hero_view().half_308 == 0 && hero_view().word_2284 != 0xd;
+        if (blown && hero_view().swinging == 0) blown = hero_view().half_30c.as<int16_t>() != 0;
+        if (blown) blown = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x0)) != 0;
         if (blown) {
             timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x50a)));
             const float faded = fpu_mul(int_to_float(lh(pv + 0x50a)), lwc1(pv + 0x50c));
@@ -149,7 +149,7 @@ void olt_class610_update_l14(uint32_t m) {
         sh(pv + 0x50a, static_cast<uint16_t>(fade));
         swc1(pv + 0x50c, fpu_div(1.0f, int_to_float(static_cast<int16_t>(fade))));
     }
-    if (lh(HERO + 0x308) != 0 || lbu(HERO + 0x12e2) == 0) {  // (on the ground, or not swinging: at most 15 frames left)
+    if (hero_view().half_308 != 0 || hero_view().swinging == 0) {  // (on the ground, or not swinging: at most 15 frames left)
         if (frame_scale_i(15) < lh(pv + 0xc)) {
             const int32_t calm = frame_scale_i(15);
             sh(pv + 0xc, static_cast<uint16_t>(calm));

@@ -2,6 +2,7 @@
 // +0x88, a push with no direction. Each one's copies are the same code, relinked: the movies' table 0x137b80, the hero
 // 0x13f350 and the game's words 0x15ed80 / 0x15ed88 are the base ELF's; the camera 0x166e00 and the zero vector 0x15f580 go
 // through OV(). Header shared_small.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_small.h>
 
 #include <game/math/vecmath.h>
@@ -27,11 +28,11 @@ void level_movie_play(int32_t index) {
         part = lwu(rec + 0x19fc);
         file = lwu(rec + 0x19f8);
     }
-    if (lwu(0x001415f8) == 0) {  // (the hero's +0x22a8)
+    if (hero_view().health.as<uint32_t>() == 0) {  // (the hero's +0x22a8)
         hero_lost();
         return;
     }
-    if (lbu(0x00141401) != 0) return;  // (the hero's +0x20b1)
+    if (hero_view().respawn != 0) return;  // (the hero's +0x20b1)
     movie_start(file, part, lwu(0x0015ed88));
 }
 

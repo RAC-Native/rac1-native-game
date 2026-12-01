@@ -2,6 +2,7 @@
 // point of their paths, leaving puddle rings; a hit bursts one in sparks, and when Ratchet himself hit it his board
 // gets a second of boost; it comes back once he is 48 units away. Ported by hand from Rilgar's own code (L5:0x2dac80,
 // 0x2daf58, 0x2db018, 0x2db238), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
@@ -17,7 +18,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;  // the hero's block (+0x80 his position, +0x8c4 the board's boost frames)
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
 }  // namespace
@@ -72,10 +72,10 @@ void ril_2daf58_l5(uint32_t m) {
     sb(m + 0x20, 2);
     sb(m + 0x31, 0);
     sw(m + 0x94, 0);
-    ril_2db238_l5(m, kHero + 0x100);
+    ril_2db238_l5(m, hero_view().vel.ee_addr());
     moby_sound_start(0, 0, m);
     const uint32_t src = lwu(hit + 0x20);
-    if (src != 0 && lh(src + 0xa6) == 0) sw(kHero + 0x8c4, lwu(kHero + 0x8c4) + static_cast<uint32_t>(frame_scale_i(0x3c)));
+    if (src != 0 && lh(src + 0xa6) == 0) hero_view().boost_frames = hero_view().boost_frames.as<uint32_t>() + static_cast<uint32_t>(frame_scale_i(0x3c));
     sb(m + 0xa4, 0xff);
 }
 
@@ -149,7 +149,7 @@ void ril_class133_update_l5(uint32_t m) {
         break;
     }
     case 2:  // (0x002daef0) burst: back when the hero is far
-        if (48.0f < vec2_distance(V(m + 0x10), V(kHero + 0x80))) {
+        if (48.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref())) {
             sb(m + 0x31, 1);
             sh(m + 0x34, lhu(m + 0x34) & 0xfffeu);
             sb(m + 0x20, 1);

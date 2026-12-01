@@ -4,6 +4,7 @@
 // ELF's (bare: the hero 0x13f350.., the help records 0x141968, the levels' tables 0x14c050 / 0x14c190, the level 0x15ed84,
 // the game time 0x15eea4). Both copies test for level 11 (Pokitaru) and read Pokitaru's rows of the levels' tables, also
 // on Quartu. Header shared_class1179.h.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/shared_class1179.h>
 
@@ -80,7 +81,7 @@ void class1179_update(uint32_t m) {
     }
     if (st != 1) return;
 
-    if (lwu(0x0013f64c) == m && inventory_view().owned[0x3] != 0 && lh(0x0013f65e) == 0 && lw(0x001413d4) == 0x22) {
+    if (hero_view().word_2fc.as<uint32_t>() == m && inventory_view().owned[0x3] != 0 && hero_view().half_30e == 0 && hero_view().state == 0x22) {
         if (lw(0x0015ed84) == POKITARU && lbu(m + 0xb0) != 0xff) {
             sb(OV(0x001ba5d0) + static_cast<uint32_t>(lh(m + 0xb2)) + 0x454, lbu(m + 0xb0) + 2u);
             const uint32_t uid = lbu(m + 0xb0);
@@ -92,8 +93,8 @@ void class1179_update(uint32_t m) {
     }
 
     if (lbu(m + 0xb0) == 0xff) return;
-    if (!(vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 4.0f)) return;
-    if (!(lwu(0x001413dc) < 2u)) return;
+    if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 4.0f)) return;
+    if (!(hero_view().substate.as<uint32_t>() < 2u)) return;
     if (inventory_view().owned[0x3] == 0) {
         help_again(0x2b02, 0x71);
         return;

@@ -4,6 +4,7 @@
 // and its glow. Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the
 // class's tuning at 0x16144c .. 0x16146c, the glow's 0x160200 .. 0x160208, the camera's position 0x1675c0), the base
 // ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
@@ -16,9 +17,7 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 his position, +0x510 / +0x520 / +0x530 three of his points,
                                          // +0x2288 / +0x228c his pickup reach across / up)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 
 // the prize's glow (+0x24) put out
 void glow_out(uint32_t pv) {
@@ -163,13 +162,13 @@ void bat_class152_update_l8(uint32_t m) {
     if (spin) {
         swc1(m + 0x48, angle_add(lwc1(m + 0x48), lwc1(pv + 0xc)));
         bool taken = false;
-        if (lw(0x001413dc) == 0xf) {
+        if (hero_view().substate == 0xf) {
             const float near = 0.5f;
-            if (vec2_distance(V(PLAYER + 0x510), V(m + 0x10)) < near) taken = true;
-            if (vec2_distance(V(PLAYER + 0x520), V(m + 0x10)) < near) taken = true;
-            if (vec2_distance(V(PLAYER + 0x530), V(m + 0x10)) < near) taken = true;
-        } else if (vec2_distance(V(m + 0x10), V(HERO_POS)) < lwc1(PLAYER + 0x2288) &&
-                   abs_f(fpu_sub(lwc1(m + 0x18), lwc1(PLAYER + 0x88))) < lwc1(PLAYER + 0x228c)) {
+            if (vec2_distance(hero_view().vec_510.ref(), V(m + 0x10)) < near) taken = true;
+            if (vec2_distance(hero_view().vec_520.ref(), V(m + 0x10)) < near) taken = true;
+            if (vec2_distance(hero_view().vec_530.ref(), V(m + 0x10)) < near) taken = true;
+        } else if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < hero_view().float_2288 &&
+                   abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < hero_view().float_228c) {
             taken = true;
         }
         if (taken) {

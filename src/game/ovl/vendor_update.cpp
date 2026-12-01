@@ -1,6 +1,7 @@
 // The Vendor's screens' update (game mode 5): the opening and the closing, the item list's cursor (a strip up to 7
 // entries, a wheel from 8), the purchase box (Cross on an entry: a weapon's Yes / No, an ammo's quantity) and the
 // purchase, the Vendor's head and the holograms, the weapon's demo after a purchase. See vendor_screens.h.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
@@ -420,7 +421,7 @@ void list_update() {
             moby_anim_set(lwu(VS + VENDOR), 4, 9, 8);
             swc1(lwu(VS + VENDOR) + 0x58, fpu_mul(lwc1(FRAME_TIME), -0.5f));
             if (lw(VS + PDA) != 0) camera_view().angles.copy_from_ee(VS + CAM_TARGET);
-            const uint32_t held = lwu(HERO + 0x1090);
+            const uint32_t held = hero_view().slots[0].moby;
             const uint32_t r2 = OV(0x00165fa0), r0 = OV(0x00165f80), r1 = OV(0x00165f90);
             camera_view().rows.r2.copy_from_ee(r2);
             sw(VS + STATE, 2);
@@ -430,9 +431,9 @@ void list_update() {
             sw(VS + DRAW_MODE, 0);
             if (held != 0) {
                 item_class_load(static_cast<uint32_t>(lh(held + 0xa6)), -1);
-                const uint32_t m = lwu(HERO + 0x1090);
+                const uint32_t m = hero_view().slots[0].moby;
                 sw(m + 0x24, lwu(OV(0x00197300) + static_cast<uint32_t>(lbu(m + 0x22)) * 4));
-                sub_0024ebc0(lwu(HERO + 0x1090));
+                sub_0024ebc0(hero_view().slots[0].moby);
             }
         }
     } else if (lw(CURSOR_MOVED) != 0) {

@@ -2,6 +2,7 @@
 // its camera, hand-ported from Aridia's overlay (`orig: L2:`). Aridia-only data is L2_ADDR, the engine's through OV() and
 // the level-data facade; the base ELF's (the hero 0x13f350, the game record 0x141968, the switches 0x14c050) are bare.
 // Declared in aridia_enemies.h, registered in aridia_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -24,7 +25,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position)
 
 float dt() { return lwc1(0x0015ed6c); }
 float dt2() { return lwc1(0x0015ed70); }
@@ -111,7 +111,7 @@ void pod_doors_snap_l2(uint32_t m) {
 // The hero let out of the pod: standing (state 0) when he barely moves (0x13f4b0 under 2.7 a frame), else landing (3).
 // orig: L2:0x00237478
 void pod_hero_out_l2() {
-    if (lwc1(0x0013f4b0) < fpu_mul(dt(), u2f(0x402ccccdu))) hero_set_state_l1(0, 1);
+    if (hero_view().float_160 < fpu_mul(dt(), u2f(0x402ccccdu))) hero_set_state_l1(0, 1);
     else hero_set_state_l1(3, 1);
 }
 
@@ -124,8 +124,8 @@ void pod_camera_mode_l2(uint32_t mode, uint32_t t) {
     sb(cam + 0x88, mode);
     if (mode != 2 && mode != 3) return;
     if (mode == 3) {
-        lq_sq(rec + 0x110, HERO + 0x80);
-        sub_001ed630(rec + 0xfc, L2_ADDR(0x001673c0), HERO + 0x80);
+        lq_sq(rec + 0x110, hero_view().pos.ee_addr());
+        sub_001ed630(rec + 0xfc, L2_ADDR(0x001673c0), hero_view().pos.ee_addr());
     }
     sw(rec + 0xe4, t);
     sw(rec + 0xe0, t);
@@ -226,17 +226,17 @@ void transport_pod_update_l2(uint32_t m) {
             moby_sound_start(1, 0, m);
         };
         if (lbu(m + 0xbc) == 0) {
-            if (vec2_distance(V(HERO + 0x80), lvd::shape_row(station(pv, 0x64) + 0x30)) < 16.0f) {
+            if (vec2_distance(hero_view().pos.ref(), lvd::shape_row(station(pv, 0x64) + 0x30)) < 16.0f) {
                 call_to(0x64, 1);
                 break;
             }
         } else if (lbu(m + 0xbc) == 1) {
-            if (vec2_distance(V(HERO + 0x80), lvd::shape_row(station(pv, 0x60) + 0x30)) < 16.0f) {
+            if (vec2_distance(hero_view().pos.ref(), lvd::shape_row(station(pv, 0x60) + 0x30)) < 16.0f) {
                 call_to(0x60, 0);
                 break;
             }
         }
-        if (lwu(HERO + 0x2fc) != m || lh(HERO + 0x30e) != 0 || lbu(HERO + 0x20a4) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0 || hero_view().form != 0) break;
         // the ride: the path from this station's end, the camera scripted from above the pod toward the path's start
         const uint32_t from = sp + 0x30, to = sp + 0x20, at = sp + 0x40, rot = sp + 0x50;
         lq_sq(from, m + 0x10);
@@ -307,7 +307,7 @@ void transport_pod_update_l2(uint32_t m) {
         lvd::shape_copy_row(facing, station(pv, here) + 0x70);
         vec3_sub(V(shift), lvd::shape_row(station(pv, here) + 0x30), lvd::shape_row(station(pv, other) + 0x30));
         swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), 6.0f));
-        vec3_add(V(place), V(HERO + 0x80), V(shift));
+        vec3_add(V(place), hero_view().pos.ref(), V(shift));
         hero_place(place, facing, 0x72, 0);
         swc1(pv + 0x9c, -lwc1(pv + 0x9c));
         sb(m + 0x20, 9);
@@ -347,7 +347,7 @@ void transport_pod_update_l2(uint32_t m) {
         if (lvd::shape_f32(station(pv, 0x60) + 0x38) <= lwc1(m + 0x18)) sb(m + 0x20, 5);
         break;
     case 13:  // (0x002dec74)
-        if (lwu(HERO + 0x2fc) != m) sb(m + 0x20, 5);
+        if (hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0x20, 5);
         break;
     case 14:  // (0x002dec90)
         doors_spawn(m, pv);

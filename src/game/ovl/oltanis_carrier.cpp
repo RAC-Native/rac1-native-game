@@ -8,6 +8,7 @@
 // falls (6), dropping bolts, until it lands (a burst) or falls below 5. Its sparks while it flies; its colour pulse.
 // Ported by hand from Oltanis's own code (L14:0x2fe2a0, 0x2fea80), the original's order of calls and float
 // operations kept.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -24,7 +25,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350u;
 
 struct Frame {  // an EE stack frame of the original's size (its locals' offsets kept)
     explicit Frame(uint32_t size) : n(size), sp(ee_stack_alloc(size)) {}
@@ -68,7 +68,7 @@ void olt_class923_update_l14(uint32_t m) {
     // its animation 1 done (the hold anew): animation 4
     if ((lbu(m + 0x70) & 2) != 0 && lbu(m + 0x52) == lbu(m + 0x53) && lbu(m + 0x52) == 1) moby_anim_set(m, 4, 0, frame_scale_i(5));
     // the hero touching it: animation 1 (a flinch), unless it is in it
-    if (lwu(HERO + 0x23c) == m && lbu(m + 0x53) != 1 && lbu(m + 0x52) != 1) moby_anim_set(m, 1, 0, frame_scale_i(5));
+    if (hero_view().word_23c.as<uint32_t>() == m && lbu(m + 0x53) != 1 && lbu(m + 0x52) != 1) moby_anim_set(m, 1, 0, frame_scale_i(5));
     if (sub_0025a420(m, NOT_ADDR(0x00210000u), 0) != 0 && lbu(m + 0x20) != 6) {  // (0x002fe378) shot: knocked back
         const float dt = lwc1(0x0015ed6cu);
         swc1(pv + 0x80, u2f(0x3c03126fu));
@@ -77,7 +77,7 @@ void olt_class923_update_l14(uint32_t m) {
         swc1(pv + 0x84, u2f(0x3a03126fu));
         swc1(pv + 0x88, fpu_mul(dt, 24.0f));
         sb(pv + 0xad, 0);
-        const float away = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84)));
+        const float away = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
         move_state_start(m, pv + 0x70, 1, 1, 0, away);
         sb(pv + 0x67, 0x78);
         moby_drop_bolts(m, 0, -1);
@@ -121,12 +121,12 @@ void olt_class923_update_l14(uint32_t m) {
         break;
     }
     case 1:  // (0x002fe58c) stands, turning toward the hero
-        yaw_turn_damped(m, pv + 0xf0, atan2_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10)), fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14))),
+        yaw_turn_damped(m, pv + 0xf0, atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14))),
                         u2f(0x3ba3d70au), u2f(0x3e4ccccdu), 0.0f);
         sparks = true;
         break;
     case 2:  // (0x002fe5e0) hidden until the hero enters its box
-        if (!point_in_box(0x0013f3d0u, lw(pv + 0xe0))) break;
+        if (!point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xe0))) break;
         if (lw(pv + 0xfc) == 1) {
             moby_set_anim(m, 0, 0);
         } else {

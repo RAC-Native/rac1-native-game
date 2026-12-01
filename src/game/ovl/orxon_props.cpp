@@ -4,6 +4,7 @@
 // orxon_effects.cpp) it queues while it is on screen; class 1346, a launcher that fires shells at up to three mobys;
 // classes 1855 / 1856, crates that break when hit. Headers orxon_mobys.h / orxon_classes.h, registered in
 // orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys.h>
@@ -272,7 +273,7 @@ void orx_class1067_update_l10(uint32_t m) {
     const uint32_t frame = ee_stack_alloc(0x70);
     switch (lbu(m + 0x20)) {
     case 0: {
-        if (level_number() == 10 && lbu(HERO_FORM) == 1) {
+        if (level_number() == 10 && hero_view().form == 1) {
             moby_retire(m);
             break;
         }

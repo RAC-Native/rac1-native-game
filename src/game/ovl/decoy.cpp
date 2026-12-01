@@ -1,4 +1,5 @@
 // Ported overlay code: Decoy Glove (item 0x19, hand class 0x232, decoy classes 0xcb / gold 0x76c).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/decoy.h>
 
@@ -15,9 +16,7 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t PAD = 0x0013c940u;
-constexpr uint32_t HERO_MAT = 0x0013f990u;
 constexpr uint32_t DECOY_ITEM = 0x19;  // the item id (its gold version: inventory_view().gold)
 }  // namespace
 
@@ -26,13 +25,13 @@ void decoy_2c3888(uint32_t p0, uint32_t p1, uint32_t p2) {
     const uint32_t dpv = lwu(p1 + 0x78);
     V(dpv + 0x10) = V(p2);
 
-    const uint32_t plat = lwu(P + 0x2fc);
+    const uint32_t plat = hero_view().word_2fc.as<uint32_t>();
     if (plat != 0 && moby_pvar_word2(plat) != 0) {
-        vec3_add(V(dpv + 0x10), V(dpv + 0x10), V(P + 0x100));
+        vec3_add(V(dpv + 0x10), V(dpv + 0x10), hero_view().vel.ref());
     }
 
     V(p1 + 0x10) = V(p0);
-    const uint32_t hero = lwu(P + 0x2080);
+    const uint32_t hero = hero_view().moby;
     Vec4 start = V(hero + 0x10);
     start.z = lwc1(p0 + 0x8);
 
@@ -40,7 +39,7 @@ void decoy_2c3888(uint32_t p0, uint32_t p1, uint32_t p2) {
     vec3_set_length(V(p0), V(p0), fpu_add(vec3_length(V(p0)), u2f(0x3e4ccccdu)));
     vec3_add(V(p0), V(p0), start);
 
-    if (segment_collide_v(start, V(p0), 0, lwu(P + 0x2080), nullptr) == 0) {
+    if (segment_collide_v(start, V(p0), 0, hero_view().moby, nullptr) == 0) {
         sb(p1 + 0x20, 2);
         return;
     }
@@ -150,7 +149,7 @@ int32_t decoy_2c35c0(uint32_t p0, uint32_t p1, uint32_t p2) {
     sb(dpv + 0x7, 0x80);
     sub_0025f780(d, OV(0x001b0830u), 0x1f);
 
-    if (lbu(P + 0x20a5) != 0 || lbu(P + 0x20af) != 0) {
+    if (hero_view().byte_20a5 != 0 || hero_view().byte_20af != 0) {
         sh(d + 0x34, lhu(d + 0x34) | 0x41u);
     }
     return static_cast<int32_t>(d);
@@ -172,9 +171,9 @@ void decoy_2d1f30(uint32_t p0, uint32_t p1, uint32_t p2, float pf12, float pf13,
 
     float yaw = atan2_f(fpu_sub(lwc1(tgt + 0x0), lwc1(p0 + 0x0)), fpu_sub(lwc1(tgt + 0x4), lwc1(p0 + 0x4)));
     float dt;
-    if (u2f(0x3f5f66f3u) < angle_dist(lwc1(P + 0x98), yaw) || vec2_distance(V(p0), V(tgt)) < 1.5f) {
-        yaw = lwc1(P + 0x98);
-        Vec4 near_pt{fpu_mul(cos_vu(yaw), 1.5f), fpu_mul(sin_vu(lwc1(P + 0x98)), 1.5f), 0.0f, 0.0f};
+    if (u2f(0x3f5f66f3u) < angle_dist(hero_view().rot.z, yaw) || vec2_distance(V(p0), V(tgt)) < 1.5f) {
+        yaw = hero_view().rot.z;
+        Vec4 near_pt{fpu_mul(cos_vu(yaw), 1.5f), fpu_mul(sin_vu(hero_view().rot.z), 1.5f), 0.0f, 0.0f};
         vec3_add(near_pt, near_pt, V(p0));
         swc1(tgt + 0x0, near_pt.x);
         swc1(tgt + 0x4, near_pt.y);
@@ -217,14 +216,14 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
 
     const uint32_t dpv = lwu(decoy + 0x78);
     Vec4 fwd{1.0f, 0.0f, 0.0f, 0.0f};
-    mat3_transform(fwd, fwd, M(HERO_MAT));
+    mat3_transform(fwd, fwd, hero_view().mat_640.ref());
 
-    float side_ang = angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
+    float side_ang = angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
     swc1(from + 0x0, fpu_mul(cos_vu(side_ang), u2f(0x3f5be9fbu)));
-    side_ang = angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
+    side_ang = angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
     swc1(from + 0x8, 0.0f);
     swc1(from + 0x4, fpu_mul(sin_vu(side_ang), u2f(0x3f5be9fbu)));
-    vec3_add(V(from), V(from), V(P + 0x80));
+    vec3_add(V(from), V(from), hero_view().pos.ref());
     swc1(from + 0x8, fpu_add(lwc1(from + 0x8), u2f(0x3ec8198fu)));
     (void)atan2_f(fwd.x, fwd.y);
 
@@ -233,13 +232,13 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
     vec3_scale(V(target), fwd, aim_dist0);
     vec3_add(V(target), V(target), V(from));
 
-    if (!advanced_camera_aim(lwu(PAD + 0x1a0)) || lbu(P + 0x20ac) != 0) {
-        sw(0x0013fda0u, 0);
+    if (!advanced_camera_aim(lwu(PAD + 0x1a0)) || hero_view().byte_20ac != 0) {
+        hero_view().word_a50 = 0;
     } else {
         Vec4 dir{0.0f, 0.0f, 1.0f, 0.0f};
         mat4_transform(dir, dir, cam_t);
         int32_t hit_ok = 0;
-        (void)angle_sub(lwc1(lwu(P + 0x2080) + 0x48), atan2_f(dir.x, dir.y));
+        (void)angle_sub(lwc1(hero_view().moby + 0x48), atan2_f(dir.x, dir.y));
         float cam_yaw = atan2_f(dir.x, dir.y);
         float pitch = atan2_f(vec2_length(dir), dir.z);
         if (u2f(0x3f17e9d8u) < pitch) pitch = u2f(0x3f17e9d8u);
@@ -266,7 +265,7 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
             Vec4 ray_end{};
             vec3_add(ray_end, camera_view().position.ref(), dir);
             if (segment_collide_v(camera_view().position.ref(), ray_end, 2u, p0, nullptr) != 0) {
-                if (coll_hit_moby() != lwu(0x001413d0u)) {
+                if (coll_hit_moby() != hero_view().moby) {
                     V(target) = coll_hit_point();
                     hit_ok = 1;
                     cam_yaw = atan2_f(fpu_sub(lwc1(target + 0x0), lwc1(from + 0x0)),
@@ -328,18 +327,18 @@ void decoy_update(uint32_t m) {
         sw(pv + 0x50, 0);
     }
 
-    if (lw(P + 0x2084) == 1) {
+    if (hero_view().state == 1) {
         (void)hero_set_state(0x1e, 1);
     }
 
-    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x54))) != 0 && lbu(P + 0x20ac) == 0) {
+    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x54))) != 0 && hero_view().byte_20ac == 0) {
         bool fire = false;
-        if (lbu(P + 0x20a8) != 0 && lw(P + 0x1bc) == frame_scale_i(0x11)) {
+        if (hero_view().holds != 0 && hero_view().item_frames.as<int32_t>() == frame_scale_i(0x11)) {
             fire = true;
         } else {
-            if ((lwu(PAD + 0x1a4) & lwu(P + 0x10a0)) != 0 && lw(P + 0x2084) == 0x1e && sub_00233e98(-1) != 0) {
+            if ((lwu(PAD + 0x1a4) & hero_view().slots[0].button) != 0 && hero_view().state == 0x1e && sub_00233e98(-1) != 0) {
                 fire = true;
-            } else if (lw(P + 0x2084) == 0x23 && lw(P + 0x198) == frame_scale_i(0x10)) {
+            } else if (hero_view().state == 0x23 && hero_view().state_frames == frame_scale_i(0x10)) {
                 fire = true;
             }
         }
@@ -393,7 +392,7 @@ void decoy_update(uint32_t m) {
             sw(pv + 0x54, static_cast<uint32_t>(frame_scale_i(0x14)));
             break;
         case 4:  // (0x002d29d8)
-            if (lw(P + 0x2084) != 0x23 && lbu(P + 0x20a8) == 0) {
+            if (hero_view().state != 0x23 && hero_view().holds == 0) {
                 sb(m + 0x20, 2);
             }
             break;
@@ -409,7 +408,7 @@ void decoy_update(uint32_t m) {
     const uint32_t held_now = lwu(pv + 0x50);
     if (held_now != 0) {
         V(held_now + 0x10) = V(pv + 0x40);
-    } else if (sub_00233e98(-1) != 0 || lbu(P + 0x20a8) != 0) {
+    } else if (sub_00233e98(-1) != 0 || hero_view().holds != 0) {
         vec_clear(V(tmp));
         sw(pv + 0x50, static_cast<uint32_t>(decoy_2c35c0(m, pv + 0x40, tmp)));
     }

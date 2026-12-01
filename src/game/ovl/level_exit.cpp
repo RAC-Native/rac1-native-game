@@ -5,6 +5,7 @@
 // its callees. The function's loops (the loading screen's frames, the load's wait) run one pass a
 // host frame: level_exit_start / level_exit_frame / level_exit_finish.
 
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/ovl/memory_card.h>
 #include <host/level_slots.h>
@@ -248,7 +249,7 @@ void loading_screen_setup() {
     sh(G + 0x24, 0xffff);
     sw(G + 0x20, 4);
     swc1(OV(0x0015f3fc), 1.0f);
-    sw(0x001413d0, 0);
+    hero_view().moby = 0;
     sw(OV(0x001611cc), 0x00100000);
     sw(OV(0x0015f5d8), 0);
     sw(OV(0x0015f400), 0);

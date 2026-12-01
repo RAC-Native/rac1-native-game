@@ -1,6 +1,7 @@
 // Ported overlay code: the 3D item panels of the Weapons / Gadgets pages (see pause_menu_pages.h
 //): the focused item's model (and its ammo's) spawned as menu
 // mobys turning in front of the menu camera, the ammo count text; the hero panel's draw.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
@@ -113,7 +114,7 @@ int32_t menu_model_update(uint32_t w) {
         return 0;
     }
     if (held) {
-        const uint32_t h = lwu(0x00140408);
+        const uint32_t h = hero_view().slots[0].item.as<uint32_t>();
         if (h != 0 && cls != h) hero_slot_close(0, 0);
         if (cls != lwu(MS + 0x11c)) {
             item_class_load(cls, lw(MS + 0x118) == 0 ? 1 : 0);

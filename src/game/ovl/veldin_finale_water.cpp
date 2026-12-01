@@ -11,6 +11,7 @@
 // the helper's declaration in veldin_finale_own.h.
 //
 // The pvars: +0 / +4 its two heights, +8 its turn of the flag, +0x14 its kind, +0x18 its speed, +0x1c its water index.
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
 #include <game/math/vecmath.h>
@@ -28,7 +29,6 @@ namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
 constexpr uint32_t FLAG = 0x0013d406;       // the level's flag byte: the water high
-constexpr uint32_t HERO_BYTE = 0x00141400;  // (the hero's block +0x20b0)
 constexpr int32_t WATER_CLASS = 0x57a;      // (1402)
 
 // the water's height sought toward `goal` (4 a second)
@@ -41,9 +41,9 @@ void seek(uint32_t m, uint32_t pv, float goal) {
 void carry_swimmer(uint32_t m, float goal) {
     if (!fixes102_finale_water_carry()) return;
     if (!(u2f(0x3dcccccdu) < abs_f(fpu_sub(lwc1(m + 0x18), goal)))) return;
-    if (lw(g::PLAYER + 0x208c) - 0x11u >= 2u) return;
+    if (hero_view().substate - 0x11u >= 2u) return;
     const float z = lwc1(m + 0x18);
-    if (lwc1(g::PLAYER + 0x2f0) < z) swc1(g::PLAYER + 0x2f0, z);
+    if (hero_view().water_z < z) hero_view().water_z = z;
 }
 }  // namespace
 
@@ -66,7 +66,7 @@ void vf_class1402_update_l18(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     switch (lbu(m + 0x20)) {
     case 0:  // (0x002f2368)
-        if (lw(L18_ADDR(0x001622fc)) != 0) sb(HERO_BYTE, lbu(L18_ADDR(0x001622fc)));
+        if (lw(L18_ADDR(0x001622fc)) != 0) hero_view().byte_20b0 = lbu(L18_ADDR(0x001622fc));
         sw(pv + 0x1c, lwu(L18_ADDR(0x001622f8)));
         sw(L18_ADDR(0x001622f8), lwu(L18_ADDR(0x001622f8)) + 1);
         sb(m + 0x30, 0xff);
@@ -79,7 +79,7 @@ void vf_class1402_update_l18(uint32_t m) {
         if (lbu(FLAG) != 0) sw(pv + 8, (lwu(pv + 8) + 1) & 1);
         const uint32_t turn = lwu(pv + 8);
         sw(L18_ADDR(0x001622f8), 0);
-        if (turn == 0 || lbu(HERO_BYTE) != 0) {
+        if (turn == 0 || hero_view().byte_20b0 != 0) {
             sb(m + 0x20, 3);
             swc1(m + 0x18, lwc1(pv + 4));
         } else {

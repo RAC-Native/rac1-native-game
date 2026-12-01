@@ -1,5 +1,6 @@
 // Ported overlay code: the gameplay frame (0x297f78) and the overlay's empty debug hooks.
 //. Callees not ported (or not yet proven with the oracle) are TODO_PORT.
+#include <game/hero/hero.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/fixes102.h>
@@ -34,7 +35,6 @@ void debug_view_6() {}
 namespace {
 constexpr OvConst<0x0016c058u> C{};      // the frame's control block (+8 enable bits, +0x14 cutscene, +0x18 debug view)
 constexpr uint32_t PAD = 0x0013c940;    // pad 1 (+0x1a0 held, +0x1a4 pressed, +0x1a8 released)
-constexpr uint32_t P = 0x0013f350;      // the player
 // enhancement: the world held still this frame (Advanced > pause in the quick select)
 bool g_world_paused = false;
 // orig: (helper) a subsystem bit of C+8 is on (or, with bit 0x10, single-stepped by R1 = 0x200)
@@ -78,7 +78,7 @@ void gameplay_frame() {
     // (1.02 Gameplay, fix 10: the 1.02 build, 0x299314, leaves the card's screen for later while the hero is in the
     // state 0x1d)
     if (state == 0 && (lw(0x0015eeb4) & 1) != 0 && !(lw(OV(0x0015f5c8)) < 8) &&
-        !(lw(P + 0x2084) == 0x1d && gameplay102_on(10))) {
+        !(hero_view().state == 0x1d && gameplay102_on(10))) {
         menu(3);
         return;
     }
@@ -90,55 +90,55 @@ void gameplay_frame() {
     const int32_t level = lw(0x0015ed84);
     auto pressed = [](uint32_t m) { return (lwu(PAD + 0x1a4) & m) != 0; };
     auto cam_type = [] { return static_cast<int16_t>(camera_view().active_camera().type); };
-    if (level == 0xf && !(lw(OV(0x0015f5c8)) < 8) && lbu(P + 0x20a4) == 2 && (pressed(0x800) || no_pad)) {
-        if (lw(P + 0x2084) != 0x72) {
+    if (level == 0xf && !(lw(OV(0x0015f5c8)) < 8) && hero_view().form == 2 && (pressed(0x800) || no_pad)) {
+        if (hero_view().state != 0x72) {
             if (cam_type() == 0x13) return;
             menu(4);
             return;
         }
     }
     bool vendor = false;
-    if (lw(P + 0x208c) == 9 && lw(P + 0x2084) == 0x32 && lwu(P + 0x15f0) != 0) {
-        const int32_t cls = lh(lwu(P + 0x15f0) + 0xa6);
+    if (hero_view().substate == 9 && hero_view().state == 0x32 && hero_view().ship_moby != 0) {
+        const int32_t cls = lh(hero_view().ship_moby + 0xa6);
         if (cls == 0x45 || cls == 0x563 || cls == 0x4da) vendor = true;
     }
-    if (vendor && !(lw(OV(0x0015f5c8)) < 8) && (pressed(0x800) || no_pad) && lw(P + 0x2084) != 0x72 && cam_type() != 0x13) {
+    if (vendor && !(lw(OV(0x0015f5c8)) < 8) && (pressed(0x800) || no_pad) && hero_view().state != 0x72 && cam_type() != 0x13) {
         menu(1);
         return;
     }
-    if (state == 0 && (level == 8 || level == 0xc) && (pressed(0x800) || no_pad) && lw(P + 0x2084) == 0x32) {
+    if (state == 0 && (level == 8 || level == 0xc) && (pressed(0x800) || no_pad) && hero_view().state == 0x32) {
         menu(1);
         return;
     }
-    if ((pressed(0x800) || no_pad) && !(lw(OV(0x0015f5c8)) < 8) && lw(P + 0x2084) != 0x72 && lw(P + 0x208c) == 0x16) {
+    if ((pressed(0x800) || no_pad) && !(lw(OV(0x0015f5c8)) < 8) && hero_view().state != 0x72 && hero_view().substate == 0x16) {
         menu(0);
         return;
     }
     if ((pressed(0x800) || no_pad) && !(lw(OV(0x0015f5c8)) < 8)) {
-        const int32_t hs = lw(P + 0x2084);
-        if (hs != 0x72 && lbu(P + 0x10ac) != 2 && hs != 0x32 && hs != 0x1d && lbu(P + 0x20b1) == 0 && lw(P + 0x22a8) != 0 && state == 0) {
+        const int32_t hs = hero_view().state;
+        if (hs != 0x72 && hero_view().slots[0].byte_3c != 2 && hs != 0x32 && hs != 0x1d && hero_view().respawn == 0 && hero_view().health != 0 && state == 0) {
             screen(0);
             return;
         }
     }
     if ((lwu(C + 8) & 0x10) == 0 && !(lw(OV(0x0015f5c8)) < 8) && (lwu(PAD + 0x1a4) & 0x500) != 0) {
-        const int32_t hs = lw(P + 0x2084);
-        if (lw(P + 0x208c) != 0x16 && hs != 0x72 && hs != 0x32 && hs != 0x1d && lbu(P + 0x20b1) == 0 && lw(P + 0x22a8) != 0 && state == 0 &&
+        const int32_t hs = hero_view().state;
+        if (hero_view().substate != 0x16 && hs != 0x72 && hs != 0x32 && hs != 0x1d && hero_view().respawn == 0 && hero_view().health != 0 && state == 0 &&
             !vendor && lw(C + 0xec) == 0) {
             screen(0xa);
             return;
         }
     }
-    if (lw(0x0013d384) != 0 && lbu(0x0013d398) == 0 && !(lw(OV(0x0015f5c8)) < 8) && lw(0x0015ee20) == 0 && lbu(P + 0x20b1) == 0 &&
-        lw(P + 0x22a8) != 0 && frame_scale_i(0x1e) < lw(OV(0x0015f5cc)) && lw(0x0015ed84) != 0) {
+    if (lw(0x0013d384) != 0 && lbu(0x0013d398) == 0 && !(lw(OV(0x0015f5c8)) < 8) && lw(0x0015ee20) == 0 && hero_view().respawn == 0 &&
+        hero_view().health != 0 && frame_scale_i(0x1e) < lw(OV(0x0015f5cc)) && lw(0x0015ed84) != 0) {
         menu(5);
         sb(0x0013d398, 1);
         return;
     }
     {
-        const int32_t hs = lw(P + 0x2084);
+        const int32_t hs = hero_view().state;
         if (hs != 0x1d && hs != 0x32) help_hint_update();
-        const int32_t hs2 = lw(P + 0x2084);
+        const int32_t hs2 = hero_view().state;
         if (pressed(0x200) && hs2 != 0x1d && hs2 != 0x32) {
             const int32_t k = camera_request_7535();
             sub_00235e18(static_cast<uint32_t>(k), frame_scale_i(0xb4));
@@ -150,7 +150,7 @@ void gameplay_frame() {
     if (lw(OV(0x00184214)) != 0 && !g_world_paused) level_stat(0x00141890);
     if (lw(OV(0x0015f630)) != 0) {
         sw(OV(0x0015f630), 0);
-        if (lw(P + 0x22a8) != 0) {
+        if (hero_view().health != 0) {
             ship_takeoff_start();
             return;
         }
@@ -277,7 +277,7 @@ void spin_timers_update() {
 // orig: 0x0024fba8
 void shadow_direction_update() {
     Vec4 c = Vec4{};
-    moby_palette_colour_1_v(lwu(0x001413d0), c);
+    moby_palette_colour_1_v(hero_view().moby, c);
     const float a = atan2_f(c.x, c.y);
     const float k = u2f(0x3e0f5c29u);
     swc1(OV(0x001aeb80), cos_vu(a) * k);

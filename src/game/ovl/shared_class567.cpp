@@ -5,6 +5,7 @@
 // square 0x15ed70). Header shared_class567.h.
 //
 // The bomb's pvars: its velocity +0, its thrower +0x10, its life +0x14, its height above the floor +0x18.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class567.h>
 
 #include <game/collision/collision.h>
@@ -52,7 +53,7 @@ void class567_update(uint32_t m) {
     if (over_floor < above) {
         swc1(m + 0x18, fpu_add(z, fpu_sub(above, over_floor)));
         sw(pv + 8, 0);
-    } else if (z < fpu_add(lwc1(0x0013f5f8), above)) {
+    } else if (z < fpu_add(hero_view().ground_point.z, above)) {
         sw(pv + 8, 0);
     } else {
         swc1(pv + 8, fpu_sub(lwc1(pv + 8), fpu_mul(lwc1(0x0015ed70), u2f(0x412ccccdu))));  // (10.8)

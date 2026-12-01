@@ -14,6 +14,7 @@
 // +0x1cc, the zone polygon (a path index) +0x1d0, "no jump paths" +0x1d4, "no walking" +0x1d8, the start box +0x1dc, the
 // jets' sound slot +0x1e0, the jets' joint node +0x200. The original's order of calls and float operations is kept.
 // Header quartu_mobys.h.
+#include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/collision/collision.h>
@@ -40,14 +41,11 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO_POS = 0x0013f3d0;
-constexpr uint32_t HERO_MOBY = 0x001413d0;
-constexpr uint32_t HERO_FORM = 0x001413f4;  // (the hero moby's +0x24: 2 while the hero is Giant Clank)
 constexpr int32_t CHARGE_CLASS = 0x350;       // class 848: its hits are not taken
 
 float frame_time() { return lwc1(0x0015ed6c); }
 float frame_time2() { return lwc1(0x0015ed70); }
-bool hero_is_giant() { return lbu(HERO_FORM) == 2; }
+bool hero_is_giant() { return hero_view().form == 2; }
 int32_t tick32(uint32_t a) { return timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(a))); }
 
 // its animation `set` over `frames`, unless it is the one playing
@@ -249,7 +247,7 @@ void qua_2d0fa8_l15(uint32_t m) {
         if (lwu(e + 0x34) != m) continue;
         const uint32_t kinds = lwu(e + 0x24);
         if ((kinds & 0xa0000) == 0) continue;
-        if (lwu(e + 0x20) != lwu(HERO_MOBY) || (kinds & 0x80000) != 0) {
+        if (lwu(e + 0x20) != hero_view().moby || (kinds & 0x80000) != 0) {
             hit = e;
             break;
         }
@@ -339,7 +337,7 @@ void qua_2d0fa8_l15(uint32_t m) {
         target_select(m, target, 0, 0, zone + 0x10, lvd::path_n(zone), range);
     }
     if (lwc1(pv + 0x1b8) < vec3_distance(V(m + 0x10), V(target))) sw(pv + 0x164, 2);
-    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, lwu(HERO_MOBY));
+    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
     ee_stack_free(0xb0);
 }
 
@@ -393,14 +391,14 @@ void qua_class491_update_l15(uint32_t m) {
             if (group != -1) {
                 if (moby_group_count_l1(group, 0x40) != 0) break;
                 if (hero_is_giant()) show(m);
-            } else if (point_in_box(HERO_POS, lw(pv + 0x1dc)) != 0) {
+            } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1dc)) != 0) {
                 if (hero_is_giant()) show(m);
             }
             if (lw(pv + 0x164) == 2 || lw(pv + 0x170) == -1) break;
             if (!hero_is_giant() || (lhu(m + 0x34) & 0x1000) == 0) break;
             if (lw(pv + 0x1d0) != -1) {
                 const uint32_t zone = lvd::path(lw(pv + 0x1d0));
-                if (point_in_polygon(HERO_POS, zone + 0x10, lvd::path_n(zone)) == 0) {
+                if (point_in_polygon(hero_view().pos.ee_addr(), zone + 0x10, lvd::path_n(zone)) == 0) {
                     hide(m);
                     break;
                 }

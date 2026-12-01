@@ -18,6 +18,7 @@
 // PAL disc, 0x15ee90 not 0, the port draws the disc's lines). 1.02 Fixes fix 19 brings the same three texts to NTSC-U
 // (fixes102_race_text, after the three sprintf where the generated copies' hooks.glue lines stood until H3; on a PAL disc it
 // writes them whatever the fix's row).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_race_hud.h>
 
 #include <game/enhance/fixes102.h>
@@ -41,7 +42,6 @@ uint32_t race_addr() {
 }
 #define RACE_ADDR(a) race_addr<(a)>()
 
-constexpr uint32_t P = g::PLAYER;
 
 // a colour word as the original passes it: a word loaded (sign-extended) or built by `lui` (sign-extended)
 uint64_t sx(uint32_t v) { return static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(v))); }
@@ -77,8 +77,8 @@ void race_meter_update(uint32_t e) {
     const uint32_t timer = e + 0x70, msg = e + 0x71, state = e + 0x72;
     switch (lbu(state)) {
     case 0: {
-        if (lh(P + 0x30e) < 6) break;
-        const uint32_t score = lwu(P + 0x70c);
+        if (hero_view().half_30e < 6) break;
+        const uint32_t score = hero_view().trick_turns.as<uint32_t>();
         if (!(1.0f <= int_to_float(static_cast<int32_t>(score)))) break;
         sw(RACE_ADDR(0x0015fad4), score);
         sw(RACE_ADDR(0x0015fad8), 0);
@@ -91,19 +91,19 @@ void race_meter_update(uint32_t e) {
     case 1: {
         if (lbu(timer) < 10) sb(timer, lbu(timer) + 1);
         if (lbu(msg) != 0) sb(msg, lbu(msg) - 1);
-        sw(RACE_ADDR(0x0015fad8), lwu(P + 0x6f0));
-        for (uint32_t k = 0; k < 4; ++k) sw(RACE_ADDR(0x0015fae0) + k * 4, lwu(P + 0x6e0 + k * 4));
-        if (lw(RACE_ADDR(0x0015fad4)) < lw(P + 0x70c)) {
-            sw(RACE_ADDR(0x0015fad4), lwu(P + 0x70c));
+        sw(RACE_ADDR(0x0015fad8), hero_view().combo_tricks.as<uint32_t>());
+        for (uint32_t k = 0; k < 4; ++k) sw(RACE_ADDR(0x0015fae0) + k * 4, hero_view().trick_flags[k].as<uint32_t>());
+        if (lw(RACE_ADDR(0x0015fad4)) < hero_view().trick_turns) {
+            sw(RACE_ADDR(0x0015fad4), hero_view().trick_turns.as<uint32_t>());
             sb(msg, lbu(RACE_ADDR(0x0015f87c)));
         }
-        if (lw(P + 0x300) == 0 && static_cast<uint32_t>(lw(g::HERO_STATE) - 0x6d) >= 3u) break;  // (still in the air)
+        if (hero_view().word_300 == 0 && static_cast<uint32_t>(hero_view().state - 0x6d) >= 3u) break;  // (still in the air)
         sw(RACE_ADDR(0x0015fb00), 0);
-        sw(P + 0x70c, 0);
-        sw(P + 0x6f0, 0);
-        for (uint32_t k = 0; k < 4; ++k) sw(P + 0x6ec - k * 4, 0);
-        for (uint32_t k = 0; k < 3; ++k) sw(P + 0x708 - k * 4, 0);
-        if (lw(g::HERO_STATE) == 0x6b) {
+        hero_view().trick_turns = 0;
+        hero_view().combo_tricks = 0;
+        for (uint32_t k = 0; k < 4; ++k) hero_view().trick_flags[3 - k] = 0;
+        for (uint32_t k = 0; k < 3; ++k) hero_view().words_700[2 - k] = 0;
+        if (hero_view().state == 0x6b) {
             if (!(lw(RACE_ADDR(0x0015fad8)) < 3)) {  // (the history shifted: the newest slot open)
                 const uint32_t h2 = lwu(RACE_ADDR(0x0015faf8)), h1 = lwu(RACE_ADDR(0x0015faf4)), h0 = lwu(RACE_ADDR(0x0015faf0));
                 sw(RACE_ADDR(0x0015fafc), h2);
@@ -132,10 +132,10 @@ void race_meter_update(uint32_t e) {
             sb(timer, 0);
         } else if (lbu(state) == 3 && static_cast<int32_t>(lbu(timer)) == frame_scale_i(0x6e)) {
             const int32_t points = lw(RACE_ADDR(0x0015fb00));
-            sw(P + 0x8a8, lwu(P + 0x8a8) + static_cast<uint32_t>(points));
-            sw(P + 0x864, lwu(P + 0x864) + static_cast<uint32_t>(points) * 5u);
+            hero_view().race_score = hero_view().race_score.as<uint32_t>() + static_cast<uint32_t>(points);
+            hero_view().race_boost = hero_view().race_boost.as<uint32_t>() + static_cast<uint32_t>(points) * 5u;
             const int32_t most = float_to_int(fpu_mul(int_to_float(frame_scale_i(0x11)), 60.0f));
-            if (most < lw(P + 0x864)) sw(P + 0x864, static_cast<uint32_t>(float_to_int(fpu_mul(int_to_float(frame_scale_i(0x11)), 60.0f))));
+            if (most < hero_view().race_boost) hero_view().race_boost = static_cast<uint32_t>(float_to_int(fpu_mul(int_to_float(frame_scale_i(0x11)), 60.0f)));
         }
         sb(timer, lbu(timer) - 1);
         break;
@@ -158,7 +158,7 @@ void race_meter_draw(uint32_t e) {
     const uint32_t text = sp, names = sp + 0x80, px = sp + 0x90, py = sp + 0x94;
     float alpha = fpu_div(int_to_float(lbu(e + 0x70)), 10.0f);
     if (1.0f < alpha) alpha = 1.0f;
-    if (lw(g::HERO_SUBSTATE) != 0x16) {
+    if (hero_view().substate != 0x16) {
         ee_stack_free(0x140);
         return;
     }
@@ -245,7 +245,7 @@ void race_meter_draw(uint32_t e) {
     const int32_t width = ee_div(static_cast<int32_t>(lwu(e + 0x74) * 0xddu), lw(e + 8)) + 0x1b;
     hud_sprite_texels(hud_frame(0x7558, 1), lw(px), lw(py), width, 0x40, 0x80);
     hud_sprite(hud_frame(0x7558, 0), lw(px), lw(py), 0x100, 0x40, 0x80);
-    if (!(frame_scale_i(0x78) < static_cast<int32_t>(lbu(P + 0x8ae)))) {
+    if (!(frame_scale_i(0x78) < static_cast<int32_t>(hero_view().byte_8ae))) {
         ee_stack_free(0x140);
         return;
     }
@@ -279,14 +279,14 @@ void race_bar_draw(uint32_t e) {
     draw_detector_text(x, y, sx(lwu(RACE_ADDR(0x0015f998))), text, -1);
     x += text_width_small(text, -1);
     {
-        int32_t lap = lh(P + 0x89a) + 1;
+        int32_t lap = hero_view().lap + 1;
         if (!(lap < 4)) lap = 3;
         libc_sprintf(text, RACE_ADDR(0x0015f9e0), {sx(static_cast<uint32_t>(lap))});
     }
     draw_detector_text(x - 1, y + 2, SHADOW, text, -1);
     draw_detector_text(x, y, sx(lwu(RACE_ADDR(0x0015f99c))), text, -1);
     // the place, right-aligned before the title
-    const int32_t place = lw(P + 0x8c0);
+    const int32_t place = hero_view().race_place;
     x = lw(RACE_ADDR(0x0015f9b0));
     if (!pal_texts()) {
         switch (place) {
@@ -296,7 +296,7 @@ void race_bar_draw(uint32_t e) {
         default: libc_sprintf(text, RACE_ADDR(0x0015fa00), {sx(static_cast<uint32_t>(place))}); break;
         }
     }
-    fixes102_race_text(text, 2, 0, lw(P + 0x8c0));  // enhancement: 1.02 Fixes, fix 19 (the place; a PAL disc's own, region)
+    fixes102_race_text(text, 2, 0, hero_view().race_place);  // enhancement: 1.02 Fixes, fix 19 (the place; a PAL disc's own, region)
     x -= text_width_small(text, -1);
     draw_detector_text(x + 1, shadow_y, SHADOW, text, -1);
     draw_detector_text(x, y, sx(lwu(RACE_ADDR(0x0015f99c))), text, -1);
@@ -317,7 +317,7 @@ void race_bar_draw(uint32_t e) {
         return;
     }
     // Kalebo III: the bolt
-    libc_sprintf(count, RACE_ADDR(0x0015f860), {lbu(P + 0x8ce)});
+    libc_sprintf(count, RACE_ADDR(0x0015f860), {hero_view().race_bolt});
     int32_t bx = 0, by = 0;
     if (lbu(0x0013d388) != 0) {
         bx = lw(RACE_ADDR(0x0015f9c0));
@@ -329,7 +329,7 @@ void race_bar_draw(uint32_t e) {
     hud_box(bx - 0x18, by, lw(RACE_ADDR(0x0015f9c8)), 0x20, 0x60);
     hud_sprite(hud_frame(0x7558, 2), bx, by, 0x20, 0x20, 0x80);
     draw_detector_text(bx + 0x29, by + 8, SHADOW, count, -1);
-    draw_detector_text(bx + 0x28, by + 7, lbu(P + 0x8ce) != 0 ? 0x80e08060ull : 0x80202080ull, count, -1);
+    draw_detector_text(bx + 0x28, by + 7, hero_view().race_bolt != 0 ? 0x80e08060ull : 0x80202080ull, count, -1);
     ee_stack_free(0xf0);
 }
 

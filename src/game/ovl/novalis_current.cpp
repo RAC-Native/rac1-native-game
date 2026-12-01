@@ -4,6 +4,7 @@
 //
 // The pvars: the current's velocity +0 (z kept 0), its path +0x20 (-1 none), its top speed +0x24, its reach +0x28, the hero
 // pulled toward the path's line +0x2c, the path's lengths set +0x2e.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -25,21 +26,20 @@ struct Frame {
     Frame& operator=(const Frame&) = delete;
 };
 
-constexpr uint32_t HERO = 0x0013f350;
 constexpr uint32_t kSwim = 0x11, kDive = 0x12;  // the hero's states in water
 
 // the hero in the water (swimming or diving now, or in his last or previous states)
 bool hero_in_water() {
-    if (lwu(HERO + 0x208c) - kSwim < 2) return true;
-    const uint32_t last = lwu(HERO + 0x2094);
-    return last == kSwim || last == kDive || lwu(HERO + 0x2084) == kDive || lwu(HERO + 0x2090) == kDive;
+    if (hero_view().substate.as<uint32_t>() - kSwim < 2) return true;
+    const uint32_t last = hero_view().word_2094.as<uint32_t>();
+    return last == kSwim || last == kDive || hero_view().state.as<uint32_t>() == kDive || hero_view().prev_state.as<uint32_t>() == kDive;
 }
 
 // the current's speed eased by the time step (-0.005 or -0.015 a step of 0x15ed60), its push given to the hero (+0xf0)
 void ease(uint32_t pv, float rate) {
     const float len = vec3_length(V(pv));
     vec3_set_length(V(pv), V(pv), fpu_add(fpu_mul(fpu_mul(lwc1(0x0015ed60), rate), len), len));
-    V(HERO + 0xf0) = V(pv);
+    hero_view().vec_f0.ref() = V(pv);
 }
 }  // namespace
 
@@ -74,18 +74,18 @@ void nov_class613_update_l1(uint32_t m) {
     // (the index and fraction words start as the frame holds them, as in the original)
     int32_t idx = lw(sp + 0x40);
     float frac = lwc1(sp + 0x44);
-    path_closest_point_v(path, V(HERO + 0x80), V(nearest), &idx, &frac, 0, 999.0f, 5.0f, 0.0f);
+    path_closest_point_v(path, hero_view().pos.ref(), V(nearest), &idx, &frac, 0, 999.0f, 5.0f, 0.0f);
     sw(sp + 0x40, static_cast<uint32_t>(idx));
     swc1(sp + 0x44, frac);
     const int32_t at_end = path_advance_v(path, V(ahead), &idx, &frac, 0, 2.0f);
     sw(sp + 0x40, static_cast<uint32_t>(idx));
     swc1(sp + 0x44, frac);
-    const float d = vec2_distance(V(HERO + 0x80), V(nearest));
+    const float d = vec2_distance(hero_view().pos.ref(), V(nearest));
     if (lwc1(pv + 0x28) < d) return;
-    const uint32_t state = lwu(HERO + 0x208c);
+    const uint32_t state = hero_view().substate.as<uint32_t>();
     if (state - kSwim < 2) {
-        if (lwc1(HERO + 0x22b8) < d) return;
-        swc1(HERO + 0x22b8, d);
+        if (hero_view().float_22b8 < d) return;
+        hero_view().float_22b8 = d;
         if (at_end != 0) {
             ease(pv, u2f(0xbba3d700u));
         } else {
@@ -96,27 +96,27 @@ void nov_class613_update_l1(uint32_t m) {
             swc1(pv + 8, 0.0f);
             const float top = lwc1(pv + 0x24);
             if (top < vec3_length(V(pv))) vec3_set_length(V(pv), V(pv), top);
-            V(HERO + 0xf0) = V(pv);
+            hero_view().vec_f0.ref() = V(pv);
             if (lh(pv + 0x2c) != 0) {
                 const uint32_t pull = sp + 0x30;
-                vec3_sub(V(pull), V(nearest), V(HERO + 0x80));
+                vec3_sub(V(pull), V(nearest), hero_view().pos.ref());
                 swc1(pull + 8, 0.0f);
                 const float most = fpu_mul(lwc1(pv + 0x24), u2f(0x3ecccccdu));
                 if (most < vec3_length(V(pull))) vec3_set_length(V(pull), V(pull), most);
-                vec3_add(V(HERO + 0xf0), V(HERO + 0xf0), V(pull));
+                vec3_add(hero_view().vec_f0.ref(), hero_view().vec_f0.ref(), V(pull));
             }
         }
-        if (lwu(HERO + 0x208c) != kDive || lwu(HERO + 0x2090) != kDive) return;
-        if (!(lw(HERO + 0x198) < frame_scale_i(3))) return;
+        if (hero_view().substate.as<uint32_t>() != kDive || hero_view().prev_state.as<uint32_t>() != kDive) return;
+        if (!(hero_view().state_frames < frame_scale_i(3))) return;
         const float hold = fpu_mul(lwc1(0x0015ed6c), 1.5f);
-        if (hold < lwc1(HERO + 0x194)) swc1(HERO + 0x194, hold);
-        vec_clear(V(HERO + 0x150));
+        if (hold < hero_view().speed) hero_view().speed = hold;
+        vec_clear(hero_view().push_vel.ref());
         return;
     }
-    if (lwu(HERO + 0x2094) != kDive && lwu(HERO + 0x20a0) != kDive) return;
+    if (hero_view().word_2094.as<uint32_t>() != kDive && hero_view().word_20a0.as<uint32_t>() != kDive) return;
     if (state - 4 >= 2) return;
     ease(pv, u2f(0xbc75c280u));
-    if (lh(HERO + 0x1d8) < frame_scale_i(35)) sh(HERO + 0x1d8, static_cast<uint32_t>(frame_scale_i(35)));
+    if (hero_view().half_1d8 < frame_scale_i(35)) hero_view().half_1d8 = static_cast<uint32_t>(frame_scale_i(35));
 }
 
 }  // namespace rac1

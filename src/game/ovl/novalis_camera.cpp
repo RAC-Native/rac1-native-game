@@ -2,6 +2,7 @@
 // and Drek's fleet (levels 5, 8, 16, 17; their camera types table's row 3, its accept a bare `return 0`). What it reads is
 // the engine's (the camera records 0x15ef50, the paths 0x1b04b0, the rails 0x15f70c, the previous camera 0x166e04, the up
 // axis 0x166e30: OV) and the base ELF's (the hero, his rail record 0x13f8b0..): one port serves every level's copy.
+#include <game/hero/hero.h>
 #include <game/ovl/novalis_camera.h>
 
 #include <game/math/vecmath.h>
@@ -17,12 +18,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
-constexpr uint32_t RAIL_PATH = 0x0013f8b0u;
-constexpr uint32_t RAIL_SEG = 0x0013f8b4u;
-constexpr uint32_t RAIL_OFF = 0x0013f8b8u;
-constexpr uint32_t RAIL_REV = 0x0013f8c0u;
-constexpr uint32_t HERO_CAM_REQ = 0x001415d4u;
 
 uint32_t entry_of(uint32_t cam) {
     return lvd::camera(camera_at(cam).level_index);
@@ -181,7 +176,7 @@ void cam_type3_init(uint32_t cam) {
         int32_t seg = 0;
         float dist = 0.0f;
         Vec4 closest{};
-        if (path_closest_point_v(path, V(HERO_POS), closest, &seg, &dist, 0, 20.0f, 1.0f, 0.0f) != 0) {
+        if (path_closest_point_v(path, hero_view().pos.ref(), closest, &seg, &dist, 0, 20.0f, 1.0f, 0.0f) != 0) {
             const int32_t n = lvd::path_n(path);
             const int32_t next = (seg + 1 < n) ? (seg + 1) : (n - 1);
             Vec4 tangent{};
@@ -191,7 +186,7 @@ void cam_type3_init(uint32_t cam) {
             if (vec3_length(tangent) != 0.0f && next != seg) {
                 vec3_set_length(tangent, tangent, 1.0f);
                 Vec4 cam_off{};
-                vec3_sub(cam_off, camera_at(cam).position.ref(), V(HERO_POS));
+                vec3_sub(cam_off, camera_at(cam).position.ref(), hero_view().pos.ref());
                 if (0.0f < vec3_dot(cam_off, tangent)) {
                     sh(data + 0x36u, 1u);
                 }
@@ -224,8 +219,8 @@ void cam_type3_update(uint32_t cam) {
     Vec4 look_base{};
 
     if (mode == 0) {
-        const int32_t rail_seg = lw(RAIL_SEG);
-        const float rail_off = lwc1(RAIL_OFF);
+        const int32_t rail_seg = hero_view().word_564;
+        const float rail_off = hero_view().float_568;
         sp78 = rail_seg;
         sp7c = rail_off;
         camera_path_work_at(w).f_150 = static_cast<uint32_t>(rail_seg);
@@ -239,7 +234,7 @@ void cam_type3_update(uint32_t cam) {
         camera_path_work_at(w).f_154 = adv_off;
         camera_path_work_at(w).v_80.ref() = adv_out;
 
-        const uint32_t rail_path = lwu(RAIL_PATH);
+        const uint32_t rail_path = hero_view().word_560.as<uint32_t>();
         const uint32_t cam_path = lvd::path(path_idx);
         const float frac = fpu_div(sp7c, lvd::path_f32(rail_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu));
         const float cam_len = fpu_mul(lvd::path_f32(cam_path + static_cast<uint32_t>(sp78) * 0x10u + 0x1cu), frac);
@@ -266,7 +261,7 @@ void cam_type3_update(uint32_t cam) {
         while (span < lvd::path_n(wp1)) {
             const int32_t start_seg = float_to_int(lvd::path_f32(wp1 + static_cast<uint32_t>(prev) * 0x10u + 0x1cu));
             const int32_t end_seg = float_to_int(lvd::path_f32(wp1 + static_cast<uint32_t>(span) * 0x10u + 0x1cu));
-            const int32_t cur_seg = lw(RAIL_SEG);
+            const int32_t cur_seg = hero_view().word_564;
             if (!(end_seg < start_seg)) {
                 if (!(cur_seg < start_seg) && cur_seg < end_seg) break;
             } else {
@@ -285,14 +280,14 @@ void cam_type3_update(uint32_t cam) {
         if (wp_look != 0.0f) look_ahead = wp_look;
 
         const int32_t start_seg = float_to_int(lvd::path_f32(wp1 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x1cu));
-        int32_t seg_diff = lw(RAIL_SEG) - start_seg;
+        int32_t seg_diff = hero_view().word_564 - start_seg;
         if (seg_diff < 0) seg_diff += lvd::path_n(rail_path);
         float dist_along = 0.0f;
         for (int32_t k = 0; k < seg_diff; ++k) {
             const int32_t r = ee_rem(start_seg + k, lvd::path_n(rail_path));
             dist_along = fpu_add(dist_along, lvd::path_f32(rail_path + static_cast<uint32_t>(r) * 0x10u + 0x1cu));
         }
-        dist_along = fpu_add(dist_along, lwc1(RAIL_OFF));
+        dist_along = fpu_add(dist_along, hero_view().float_568);
 
         const float cam_step = fpu_mul(cam_span_len, fpu_div(dist_along, rail_span_len));
         int32_t cam_seg = float_to_int(lvd::path_f32(wp0 + static_cast<uint32_t>(prev_wp) * 0x10u + 0x1cu));
@@ -316,14 +311,14 @@ void cam_type3_update(uint32_t cam) {
         const uint32_t cam_path = path_at(path_idx);
         Vec4 target{};
         if (lw(data + 0x24u) < 0) {
-            path_closest_point_v(cam_path, V(HERO_POS), target, &sp78, &sp7c, 0, 20.0f, 1.0f, 0.0f);
+            path_closest_point_v(cam_path, hero_view().pos.ref(), target, &sp78, &sp7c, 0, 20.0f, 1.0f, 0.0f);
             const float step = (lh(data + 0x36u) == 1) ? -fpu_mul(lwc1(data + 0x38u), 4.0f) : lwc1(data + 0x38u);
             path_advance_v(cam_path, target, &sp78, &sp7c, 1, step);
         } else {
-            int32_t r_seg = lw(RAIL_SEG);
-            float r_off = lwc1(RAIL_OFF);
+            int32_t r_seg = hero_view().word_564;
+            float r_off = hero_view().float_568;
             Vec4 rail_pt{};
-            path_advance_v(lwu(RAIL_PATH), rail_pt, &r_seg, &r_off, 1, lwc1(data + 0x38u));
+            path_advance_v(hero_view().word_560.as<uint32_t>(), rail_pt, &r_seg, &r_off, 1, lwc1(data + 0x38u));
             path_closest_point_v(cam_path, rail_pt, target, &sp78, &sp7c, 0, 20.0f, 1.0f, 0.0f);
         }
 
@@ -335,16 +330,16 @@ void cam_type3_update(uint32_t cam) {
 
     if (lw(data + 0x24u) < 0) {
         const uint32_t cam_path = path_at(lw(data + 0x20u));
-        path_closest_point_v(cam_path, V(HERO_POS), look_base, &sp78, &sp7c, 0, 20.0f, 1.0f, 0.0f);
+        path_closest_point_v(cam_path, hero_view().pos.ref(), look_base, &sp78, &sp7c, 0, 20.0f, 1.0f, 0.0f);
         const int32_t loop = (lw(0x0015ed84u) == 0xe && lw(data + 0x30u) == 0) ? 0 : 1;
         Vec4 ahead{};
         path_advance_v(cam_path, ahead, &sp78, &sp7c, loop, look_ahead);
         vec3_sub(ahead, ahead, look_base);
-        vec3_add(look_base, V(HERO_POS), ahead);
+        vec3_add(look_base, hero_view().pos.ref(), ahead);
     } else {
-        int32_t r_seg = lw(RAIL_SEG);
-        float r_off = lwc1(RAIL_OFF);
-        path_advance_v(lwu(RAIL_PATH), look_base, &r_seg, &r_off, 1, look_ahead);
+        int32_t r_seg = hero_view().word_564;
+        float r_off = hero_view().float_568;
+        path_advance_v(hero_view().word_560.as<uint32_t>(), look_base, &r_seg, &r_off, 1, look_ahead);
     }
 
     Vec4 up_off{}, aim_pt{}, dir{};
@@ -376,11 +371,11 @@ void cam_type3_update(uint32_t cam) {
 // orig: L1:0x00316030 L5:0x003264d8 L8:0x00312a28 L16:0x002f0fe0 L17:0x002fd460
 void cam_type3_exit(uint32_t cam) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
-    if (lw(HERO_CAM_REQ) == camera_at(cam).type) {
+    if (hero_view().word_2284 == camera_at(cam).type) {
         const int32_t k = lw(data + 0x24u);
         if (k < 0) return;
         const uint32_t rail = lvd::rail_spine(lvd::rail(k));
-        if (lwu(RAIL_PATH) == rail && lw(RAIL_REV) == 0) return;
+        if (hero_view().word_560.as<uint32_t>() == rail && hero_view().word_570 == 0) return;
     }
     camera_at(cam).request = lw(data + 0x30u) == 3 ? 5u : 3u;
 }

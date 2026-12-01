@@ -14,6 +14,7 @@
 // timers, +0x1c8 the pause before the next sweep, +0x1cc the end box, +0x1d0 the gun's rotation at the sweep's start,
 // +0x1e0 the beam's end, +0x200 chain 6's point (the draw callback's). m+0xbc is the beam's sub-state (0 idle, 1 start,
 // 2 opening, 3 firing, 4 closing, 5 pausing).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -31,7 +32,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 constexpr float kMaxTurn = 1.2217304706573486f;  // 70 degrees (0x3f9c61aa)
 
 // the path of the drone's rail (pvar +0x60: a grind rail; its record's +0x10)
@@ -124,7 +124,7 @@ void class211_chase(uint32_t m) {
         Vec4 near{};
         int32_t seg = 0;
         float frac = zero_h;
-        path_closest_point_v(rail, V(HERO + 0x80), near, &seg, &frac, 0, 20.0f, 5.0f, zero_h);
+        path_closest_point_v(rail, hero_view().pos.ref(), near, &seg, &frac, 0, 20.0f, 5.0f, zero_h);
         sw(pv + 0x64, static_cast<uint32_t>(seg));
         swc1(pv + 0x68, frac);
     }
@@ -289,7 +289,7 @@ void class211_chase(uint32_t m) {
 
     // the head (chain 2) turned toward the hero, at most 70 degrees off the drone's way
     Vec4 to_hero{};
-    vec3_sub(to_hero, V(HERO + 0x80), V(m + 0x10));
+    vec3_sub(to_hero, hero_view().pos.ref(), V(m + 0x10));
     quat_from_axis_angle(V(pv + 0x110), 2, clamp_turn(angle_sub(atan2_f(to_hero.x, to_hero.y), face)));
     ee_stack_free(0x1c0);
 }

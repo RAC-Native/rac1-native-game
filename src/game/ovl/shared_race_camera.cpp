@@ -1,6 +1,7 @@
 // The hoverboard races' camera (camera type 8 of Rilgar and Kalebo III), one port of both levels' copies: see
 // shared_race_camera.h for the records. Every address is the engine's (OV) or the base ELF's, but the follow's lean scale, the
 // level's own word (Rilgar's 0x1621a8, Kalebo III's 0x162198).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_race_camera.h>
 
 #include <game/collision/collision.h>
@@ -18,10 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350u;       // the hero (its matrix +0, flags +0x88d / +0x88e, speed +0x2dc, boost +0x30e)
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
-constexpr uint32_t HERO_AXIS = 0x0013f5e0u;  // the hero's up axis
-constexpr uint32_t HERO_MOBY = 0x001413d0u;
 
 // the camera's entry parameters (the level's camera table *(0x15ef50), the entry +0x84, its +0x1c)
 uint32_t entry_params(uint32_t cam) {
@@ -65,8 +62,8 @@ void race_cam_anchor(uint32_t cam) {
     const uint32_t d = camera_at(cam).work;
     const uint32_t point = d + 0x80;
     Vec4 up_off{};
-    mat4_transform(up_off, Vec4{0.0f, 0.0f, u2f(0x3f333333u), 0.0f}, M(HERO));
-    vec3_add(camera_race_work_at(point - 0x80).board_point.ref(), V(HERO_POS), up_off);
+    mat4_transform(up_off, Vec4{0.0f, 0.0f, u2f(0x3f333333u), 0.0f}, hero_view().matrix.ref());
+    vec3_add(camera_race_work_at(point - 0x80).board_point.ref(), hero_view().pos.ref(), up_off);
     camera_race_work_at(d).next_point.copy_from_ee(camera_race_work_at(point - 0x80).board_point.ee_addr());
     // the tracks' floors: Rilgar's near (286.16, 447.82) 62.4 within 48, else 67.2; Kalebo III's 77.5
     const uint32_t planet = level_mod_camera_planet(lwu(0x0015ed84));  // (enhancement: the race camera in a world's section)
@@ -81,7 +78,7 @@ void race_cam_anchor(uint32_t cam) {
         floored = true;
     }
     if (floored && camera_race_work_at(point - 0x80).board_point.z < floor) camera_race_work_at(point - 0x80).board_point.z = floor;
-    vec3_set_length(camera_race_work_at(point - 0x80).up.ref(), V(HERO_AXIS), -1.0f);
+    vec3_set_length(camera_race_work_at(point - 0x80).up.ref(), hero_view().up.ref(), -1.0f);
 }
 
 // orig: L5:0x00329540 L16:0x002f4048
@@ -90,10 +87,10 @@ void race_cam_basis(uint32_t cam) {
     race_cam_anchor(cam);
     const uint32_t point = d + 0x80;
     Vec4 back{}, up{}, lift{}, at{}, dir{};
-    vec3_set_length(back, V(lwu(HERO_MOBY) + 0xc0), 1.0f);  // (the board's facing, at the distance behind the point)
+    vec3_set_length(back, V(hero_view().moby + 0xc0), 1.0f);  // (the board's facing, at the distance behind the point)
     vec3_set_length(back, back, camera_race_work_at(d).distance);
     vec3_sub(camera_at(cam).position.ref(), camera_race_work_at(point - 0x80).board_point.ref(), back);
-    vec3_set_length(up, V(HERO_AXIS), -1.0f);
+    vec3_set_length(up, hero_view().up.ref(), -1.0f);
     vec3_set_length(back, up, camera_race_work_at(d).height);  // (the height)
     vec3_add(camera_at(cam).position.ref(), camera_at(cam).position.ref(), back);
     vec3_set_length(lift, up, camera_race_work_at(point - 0x80).lift);
@@ -123,7 +120,7 @@ void race_cam_setup(uint32_t cam) {
     {
         const uint32_t point = camera_at(cam).work + 0x80;
         camera_race_work_at(point - 0x80).f_c0 = 5;
-        camera_race_work_at(point - 0x80).f_c4 = lwu(HERO_MOBY);
+        camera_race_work_at(point - 0x80).f_c4 = hero_view().moby;
         camera_race_work_at(point - 0x80).f_c8 = u2f(0x3e567750u);
         camera_race_work_at(point - 0x80).f_d8 = u2f(0x3ae4c388u);
         camera_race_work_at(point - 0x80).f_dc = u2f(0xbb8efa35u);
@@ -184,12 +181,12 @@ void race_cam_orbit(uint32_t cam) {
     const uint32_t d = camera_at(cam).work;
     const uint32_t point = d + 0x80, springs = d + 0x150;
     Vec4 up{};
-    vec3_set_length(up, V(HERO_AXIS), -1.0f);
-    if (camera_race_work_at(d).orbit_flag == 0 && lbu(HERO + 0x88e) != 0) {
+    vec3_set_length(up, hero_view().up.ref(), -1.0f);
+    if (camera_race_work_at(d).orbit_flag == 0 && hero_view().board_orbit != 0) {
         // the orbit starts: its angles about the way up and the side, and its distance, measured from where the camera is
         camera_race_work_at(d).orbit_flag = 1;
         Vec4 side{}, ahead{}, rel{}, along{}, flat{}, unit{}, turned{};
-        vec3_cross_ba(side, V(lwu(HERO_MOBY) + 0xe0), up);
+        vec3_cross_ba(side, V(hero_view().moby + 0xe0), up);
         vec3_set_length(side, side, 1.0f);
         vec3_cross_ba(ahead, up, side);
         vec3_set_length(ahead, ahead, 1.0f);
@@ -232,7 +229,7 @@ void race_cam_orbit(uint32_t cam) {
     camera_at(cam).f_50 = camera_angle_spring(camera_at(cam).f_50, camera_race_work_at(springs - 0x150).orbit_springs, camera_race_work_at(springs - 0x150).f_168, camera_race_work_at(springs - 0x150).f_174, 0.0f, camera_race_work_at(springs - 0x150).f_15c.ee_addr());
     camera_at(cam).f_54 = camera_angle_spring(camera_at(cam).f_54, camera_race_work_at(springs - 0x150).f_154, camera_race_work_at(springs - 0x150).f_16c, camera_race_work_at(springs - 0x150).f_178, 0.0f, camera_race_work_at(springs - 0x150).f_160.ee_addr());
     camera_at(cam).f_58 = camera_spring(camera_at(cam).f_58, camera_race_work_at(springs - 0x150).f_158, camera_race_work_at(springs - 0x150).f_170, camera_race_work_at(springs - 0x150).f_17c, 0.0f, camera_race_work_at(springs - 0x150).f_164.ee_addr());
-    if (lbu(HERO + 0x88e) == 0) {  // (the orbit over: the position springs' speeds turned back)
+    if (hero_view().board_orbit == 0) {  // (the orbit over: the position springs' speeds turned back)
         camera_race_work_at(d).orbit_flag = 0;
         vec3_scale(camera_race_work_at(d).spring_speeds.ref(), camera_race_work_at(d).spring_speeds.ref(), -1.0f);
     }
@@ -246,7 +243,7 @@ void race_cam_follow(uint32_t cam) {
     const uint32_t par = entry_params(cam);
     const uint32_t point = d + 0x80, dist = d + 0xe0, lift = point + 0x4c;
     Vec4 up{};
-    vec3_set_length(up, V(HERO_AXIS), -1.0f);
+    vec3_set_length(up, hero_view().up.ref(), -1.0f);
     Vec4 anchor = camera_race_work_at(point - 0x80).board_point.ref();
     bool followed = false;
     if (camera_race_work_at(d).orbit_flag == 0) {
@@ -283,7 +280,7 @@ void race_cam_follow(uint32_t cam) {
             camera_race_work_at(dist - 0xe0).height = camera_spring(camera_race_work_at(dist - 0xe0).height, camera_race_work_at(d).height_target, u2f(0x3ba3d70au), u2f(0x3e4ccccdu), 0.0f, par + 0x48);
         }
         // the distances toward their targets: the boost's while the board goes fast (+0x30e, speed above 2)
-        if (lh(HERO + 0x30e) != 0 && 2.0f < lwc1(HERO + 0x2dc)) {
+        if (hero_view().half_30e != 0 && 2.0f < hero_view().float_2dc) {
             camera_race_work_at(dist - 0xe0).distance = step_toward(camera_race_work_at(dist - 0xe0).distance, camera_race_work_at(d).boost_distance, u2f(0x3c75c28fu));
             if (i == 6) camera_race_work_at(dist - 0xe0).height = step_toward(camera_race_work_at(dist - 0xe0).height, camera_race_work_at(d).boost_height, u2f(0x3d4ccccdu));
             camera_race_work_at(lift - 0xcc).lift = step_toward(camera_race_work_at(lift - 0xcc).lift, camera_race_work_at(d).boost_lift, u2f(0x3ca3d70au));
@@ -295,7 +292,7 @@ void race_cam_follow(uint32_t cam) {
         followed = true;
     } else {
         // the orbit: the board's facing kept, the distances eased back
-        camera_race_work_at(d).v_1a0.copy_from_ee(lwu(HERO_MOBY) + 0xe0);
+        camera_race_work_at(d).v_1a0.copy_from_ee(hero_view().moby + 0xe0);
         camera_race_work_at(dist - 0xe0).distance = step_toward(camera_race_work_at(dist - 0xe0).distance, camera_race_work_at(d).distance_target, u2f(0x3c75c28fu));
         camera_race_work_at(dist - 0xe0).height = step_toward(camera_race_work_at(dist - 0xe0).height, camera_race_work_at(d).height_target, u2f(0x3d4ccccdu));
         camera_race_work_at(lift - 0xcc).lift = step_toward(camera_race_work_at(lift - 0xcc).lift, rest_lift, u2f(0x3ca3d70au));
@@ -315,9 +312,9 @@ void race_cam_follow(uint32_t cam) {
     vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
     vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), dir);
     float tilt = 0.0f;
-    if (followed && !(abs_f(facing) < 0.5f) && lbu(HERO + 0x88d) == 0) {
+    if (followed && !(abs_f(facing) < 0.5f) && hero_view().byte_88d == 0) {
         Vec4 board{}, part{};
-        vec3_set_length(board, V(lwu(HERO_MOBY) + 0xc0), 1.0f);
+        vec3_set_length(board, V(hero_view().moby + 0xc0), 1.0f);
         vec3_set_length(part, camera_at(cam).rows[2].ref(), vec3_dot(board, camera_at(cam).rows[2].ref()));
         vec3_sub(board, board, part);
         tilt = fpu_mul(vec3_dot(board, camera_at(cam).rows[1].ref()), lwc1(lean_scale()));

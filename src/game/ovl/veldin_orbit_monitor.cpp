@@ -16,6 +16,7 @@
 //
 // States: 0 set up (-> 1), 1 watching, 2 the camera turns to the box +0x44 (-> 3), 3 after the look's wait, to the box
 // +0x40 (-> 1, the look done); the others do nothing.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
@@ -30,10 +31,9 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;       // the hero (+0x80 his place, +0x2084 his state, +0x208c his pose)
 constexpr uint32_t SKILLS = 0x0013d408;  // the skill points' bytes
 
-bool hero_in(int32_t box) { return point_in_box(P + 0x80, box) != 0; }
+bool hero_in(int32_t box) { return point_in_box(hero_view().pos.ee_addr(), box) != 0; }
 
 // the dialogue record (L17:0x179d10) idle: none playing (+0) and none asked for (+0x24)
 bool dialogue_idle() { return lw(L17_ADDR(0x00179d10)) == 0 && lw(L17_ADDR(0x00179d10) + 0x24) == -1; }
@@ -60,9 +60,9 @@ void vo_class1470_update_l17(uint32_t m) {
     // the first skill point: the pose in box +0x60 (stage 1), then box +0x64 or +0x68 reached without the ship or a fall
     const int32_t stage = lw(pv + 0x6c);
     if (stage == 0) {
-        if (hero_in(lw(pv + 0x60)) && lw(P + 0x208c) == 0x11) sw(pv + 0x6c, 1);
+        if (hero_in(lw(pv + 0x60)) && hero_view().substate == 0x11) sw(pv + 0x6c, 1);
     } else if (stage == 1) {
-        const int32_t st = lw(P + 0x2084);
+        const int32_t st = hero_view().state;
         if (st == 0x76 || st == 0x32) {
             sw(pv + 0x6c, 0);
         } else if ((hero_in(lw(pv + 0x64)) || hero_in(lw(pv + 0x68))) && lbu(SKILLS + 0x1c) == 0) {
@@ -131,7 +131,7 @@ void vo_class1470_update_l17(uint32_t m) {
             }
         }
         if (mate_ok && lw(pv + 0x38) < lw(pv + 0xc) && hint_box != -1) {
-            const uint32_t pose = lwu(P + 0x208c);
+            const uint32_t pose = hero_view().substate.as<uint32_t>();
             if ((pose < 2 || pose == 9) && dialogue_idle() && inventory_view().owned[0x1f] != 0) {
                 sw(pv + 0x38, static_cast<uint32_t>(frame_scale_i(0x708)));
                 if (lw(0x00141d54) >= 0) sub_00203908(0x3a9a, 0x7d);  // (a dialogue id)
@@ -158,7 +158,7 @@ void vo_class1470_update_l17(uint32_t m) {
         bool reset = !in_stay;
         if (in_stay) {
             sw(pv + 0x2c, lwu(pv + 0x2c) + 1);
-            reset = lw(P + 0x2084) == 0x35;
+            reset = hero_view().state == 0x35;
         }
         if (reset) {
             sw(pv + 0x2c, 0);

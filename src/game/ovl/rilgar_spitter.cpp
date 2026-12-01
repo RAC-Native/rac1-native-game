@@ -3,6 +3,7 @@
 // round the level's walls, sprays a jet of green slime from its mouth or bites, is thrown back by hits and bursts in
 // three pieces when its health runs out. Ported by hand from Rilgar's own code (L5:0x301f48 and its helpers 0x303390,
 // 0x303b08, 0x303e50, 0x303f80, 0x304058), the original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
@@ -20,8 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;      // the hero's block (+0x80 his position, +0x1158 his mode: 6 in a vehicle)
-constexpr uint32_t kHeroMoby = 0x001413d0;  // (the word holding the hero's moby)
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // its square
 // The spitter's tuning, the level's own words (0x161a74 .. 0x161ad4)
@@ -169,7 +168,7 @@ void ril_303390_l5(uint32_t m) {
         if (src == 0) {
             lq_sq(from, hit);
         } else if (lh(src + 0xa6) == 0x47) {
-            lq_sq(from, kHero + 0xd0);
+            lq_sq(from, hero_view().centre.ee_addr());
         } else {
             const uint32_t cls = lwu(src + 0x24);
             if ((cls != 0 && lh(cls + 0x46) == 5) || lh(src + 0xa6) == 0xba) lq_sq(from, eye);
@@ -252,12 +251,12 @@ void ril_303390_l5(uint32_t m) {
             sw(pv + 0x164, 1);
         }
     }
-    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, lwu(kHeroMoby));
+    if (lwu(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
     swc1(pv + 0x2d8, angle_add(lwc1(pv + 0x2d8), fpu_mul(dt(), u2f(0x4116cbe4u))));  // (3 pi)
     const float pulse = fpu_mul(fpu_add(sin_vu(lwc1(pv + 0x2d8)), 1.0f), 0.5f);
     sw(m + 0x90, rgba_lerp(lwu(L5_ADDR(0x00161a74u)), lwu(L5_ADDR(0x00161a78u)), pulse));
     const uint32_t state = lbu(m + 0x20);
-    if (state >= 4 && state < 10 && lwu(pv + 0x160) == lwu(kHeroMoby)) {  // the head turned at the hero
+    if (state >= 4 && state < 10 && lwu(pv + 0x160) == hero_view().moby) {  // the head turned at the hero
         const uint32_t to = sp;
         vec3_sub(V(to), V(lwu(pv + 0x160) + 0x10), V(m + 0x10));
         float yaw = angle_sub(atan2_f(lwc1(to), lwc1(to + 4)), lwc1(m + 0x48));
@@ -518,7 +517,7 @@ void ril_class623_update_l5(uint32_t m) {
             swc1(dir + 0xc, u2f(0x45afdf66u));  // (5627.92)
             lq_sq(at, tgt);
             swc1(at + 8, fpu_add(lwc1(at + 8), 0.75f));
-            sub_00259bc8(target, m, lw(kHero + 0x1158) == 6 ? 0x10000u : 0x10001u, at, dir, 1.0f);
+            sub_00259bc8(target, m, hero_view().slots[2].item == 6 ? 0x10000u : 0x10001u, at, dir, 1.0f);
         }
         if ((lbu(m + 0x70) & 2) == 0) break;
         sb(m + 0x20, 9);
@@ -588,7 +587,7 @@ void ril_class623_update_l5(uint32_t m) {
         const int32_t trigger = lw(pv + 0x2b8);
         const int32_t box = lw(pv + 0x2bc);
         if ((trigger != -1 && lbu(lwu(L5_ADDR(0x0015ffd8u)) + (static_cast<uint32_t>(trigger) << 8) + 0xbc) != 0) ||
-            (box != -1 && point_in_box(kHero + 0x80, box) != 0)) {
+            (box != -1 && point_in_box(hero_view().pos.ee_addr(), box) != 0)) {
             sh(m + 0x32, 0x40);
             sb(m + 0x20, 1);
             sh(m + 0x34, lhu(m + 0x34) | 0x1000u);

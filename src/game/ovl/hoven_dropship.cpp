@@ -1,6 +1,7 @@
 // Hoven's (level 12) class 1274 (the Blarg planetary-defense dropship / drill rig with 5 attached turrets and 18 falling
 // debris pieces) and its four private helpers (0x306350, 0x3064e8, 0x3054b0, 0x306828). Level 12 only: `orig: L12:`, level
 // data through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -173,7 +174,7 @@ void dropship_turrets_update(uint32_t m) {
         swc1(tpv + 0x60, pitch);
         joint_node_spring(tur, tpv, 0, fpu_mul(k_spring, u2f(0x3c03126fu)), fpu_mul(k_spring, u2f(0x3e99999au)));
 
-        const float to_hero = atan2_f(fpu_sub(lwc1(0x0013f3d0u), lwc1(tur + 0x10)), fpu_sub(lwc1(0x0013f3d4u), lwc1(tur + 0x14)));
+        const float to_hero = atan2_f(fpu_sub(hero_view().pos.x, lwc1(tur + 0x10)), fpu_sub(hero_view().pos.y, lwc1(tur + 0x14)));
         const float goal_yaw = angle_sub(angle_add(to_hero, u2f(0xbfc90fdbu)), lwc1(m + 0x48));
         if (lh(tpv + 0x90) == 0) {
             const float dt = lwc1(0x0015ed6cu);
@@ -194,8 +195,8 @@ void dropship_turrets_update(uint32_t m) {
             if (abs_f(rem) < u2f(0x3c8efa35u)) swc1(tpv + 0x8c, -lwc1(tpv + 0x8c));
         }
 
-        const float hdist = vec2_distance(V(m + 0x10), V(0x0013f3d0u));
-        const float hdz = abs_f(fpu_sub(lwc1(0x0013f3d8u), lwc1(m + 0x18)));
+        const float hdist = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        const float hdz = abs_f(fpu_sub(hero_view().pos.z, lwc1(m + 0x18)));
         const bool near_alert = frame_scale_i(0x4b0) < lw(L12_ADDR(0x00161f34)) && hdist < 80.0f && hdz < 4.0f;
         if (90.0f < hdist || 7.0f < hdz) sw(L12_ADDR(0x00161f34), 0);
 
@@ -220,7 +221,7 @@ void dropship_turrets_update(uint32_t m) {
                             lq_sq(sp + 0x20, L12_ADDR(0x00167240));
                             z_jit = rand_range_f(-1.5f, u2f(0x3e99999au));
                         } else {
-                            lq_sq(sp + 0x20, 0x0013f420u);
+                            lq_sq(sp + 0x20, hero_view().centre.ee_addr());
                             z_jit = rand_range_signed_f(0.0f, 0.5f);
                         }
                         swc1(sp + 0x28, fpu_add(lwc1(sp + 0x28), z_jit));
@@ -464,7 +465,7 @@ void hov_class1274_update_l12(uint32_t m) {
             lvd::path_copy_row(m + 0x10, path + 0x10);
             swc1(pv + 0x618, lwc1(m + 0x18));
             swc1(m + 0x48, atan2_f(fpu_sub(lvd::path_f32(path + 0x20), lvd::path_f32(path + 0x10)), fpu_sub(lvd::path_f32(path + 0x24), lvd::path_f32(path + 0x14))));
-            if (lwc1(0x0013f3d8u) < 52.0f) swc1(m + 0x18, fpu_add(lwc1(m + 0x18), 3.0f));
+            if (hero_view().pos.z < 52.0f) swc1(m + 0x18, fpu_add(lwc1(m + 0x18), 3.0f));
             const uint32_t first = lwu(L12_ADDR(0x0015ffd8));
             for (uint32_t k = 0; k < 5; ++k) {
                 const int32_t ai = lw(pv + 0x5d0 + k * 4);
@@ -491,14 +492,13 @@ void hov_class1274_update_l12(uint32_t m) {
                     sh(pm + 0x34, hide ? (lhu(pm + 0x34) | 0x41u) : (lhu(pm + 0x34) & 0xffbeu));
                 }
             }
-            constexpr uint32_t kHero = 0x0013f3d0u;
-            const int32_t in_628 = point_in_box(kHero, lw(pv + 0x628));
-            if (52.0f < lwc1(kHero + 8) && in_628 == 0) {
+            const int32_t in_628 = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x628));
+            if (52.0f < hero_view().pos.z && in_628 == 0) {
                 const float dt = lwc1(0x0015ed6cu);
                 approach_f(m + 0x18, lwc1(pv + 0x618), fpu_add(dt, dt));
             } else {
                 float lift = in_628 != 0 ? 10.0f : 3.0f;
-                if (point_in_box(kHero, lw(pv + 0x61c)) != 0) sw(pv + 0x620, static_cast<uint32_t>(frame_scale_i(0x5a)));
+                if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x61c)) != 0) sw(pv + 0x620, static_cast<uint32_t>(frame_scale_i(0x5a)));
                 if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x620))) == 0) lift = 19.0f;
                 const float k = lwc1(0x0015ed64u), dt = lwc1(0x0015ed6cu);
                 spring_to(m + 0x18, pv + 0x62c, fpu_add(lwc1(pv + 0x618), lift), fpu_mul(k, u2f(0x3cf5c28fu)),
@@ -506,7 +506,7 @@ void hov_class1274_update_l12(uint32_t m) {
             }
             dropship_hover_wobble(m, pv);
             attach_carry(m, pv, 17);
-            if (point_in_box(kHero, lw(pv + 0x5ec)) != 0 || lw(L12_ADDR(0x00161f00)) != 0) {
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x5ec)) != 0 || lw(L12_ADDR(0x00161f00)) != 0) {
                 sw(L12_ADDR(0x001619b4), 1);
                 for (uint32_t k = 0; k < 5; ++k) {
                     const int32_t ai = lw(pv + 0x5d0 + k * 4);

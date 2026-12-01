@@ -12,6 +12,7 @@
 // grows to twice its class's scale, is pulled toward Ratchet's ship within 60 (while drawn), drifts away from its maker
 // in its first 9 frames, then slows down; once 8 away from its maker it explodes on a moby or the world it touches, or
 // when a hit takes its health.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/devastator.h>
@@ -103,16 +104,16 @@ void gml_class82_update_l13(uint32_t m) {
     };
     const uint32_t tgt = lwu(pv + 0x24);
     if (tgt != 0 && alive(tgt) && vec3_distance(V(pv + 0x10), V(tgt + 0x10)) < 3.0f) {
-        const uint32_t ship = lwu(HERO + 0x15f0);
+        const uint32_t ship = hero_view().ship_moby;
         float yaw, flat, dz;
         if (ship != 0 && lh(ship + 0xa6) == 0x45 && lbu(lwu(pv + 0x20) + 0x20) != 5) {
             // Ratchet's ship: aimed ahead of it, along its heading, by its speed times the missile's flight time
             const uint32_t spv = lwu(ship + 0x78);
             const float a = angle_add(lwc1(ship + 0x48), lwc1(spv + 0x90));
-            const float b = angle_add(lwc1(lwu(HERO + 0x15f0) + 0x44), lwc1(spv + 0x94));
-            const float d = vec3_distance(V(m + 0x10), V(lwu(HERO + 0x15f0) + 0x10));
+            const float b = angle_add(lwc1(hero_view().ship_moby + 0x44), lwc1(spv + 0x94));
+            const float d = vec3_distance(V(m + 0x10), V(hero_view().ship_moby + 0x10));
             vec_from_spherical_v(V(pt), fpu_mul(fpu_div(d, fpu_add(lwc1(pv + 0x2c), 24.0f)), lwc1(spv + 0x64)), a, -b);
-            vec3_add(V(pt), V(pt), V(lwu(HERO + 0x15f0) + 0x10));
+            vec3_add(V(pt), V(pt), V(hero_view().ship_moby + 0x10));
             yaw = atan2_f(fpu_sub(lwc1(pt + 0), lwc1(m + 0x10)), fpu_sub(lwc1(pt + 4), lwc1(m + 0x14)));
             flat = vec2_distance(V(m + 0x10), V(pt));
             dz = fpu_sub(lwc1(pt + 8), lwc1(m + 0x18));
@@ -190,14 +191,14 @@ void gml_class83_update_l13(uint32_t m) {
     if ((lbu(m + 0x70) & 2u) != 0 && lbu(m + 0x52) != 2 && lbu(m + 0x53) != 2) moby_anim_set(m, 2, 0, 0xa);
     const uint32_t vel = pv + 0x60;
     {  // pulled toward Ratchet's ship within 60 (while drawn)
-        const uint32_t ship = lwu(HERO + 0x15f0);
+        const uint32_t ship = hero_view().ship_moby;
         if (ship != 0) {
             const float d = vec3_distance(V(m + 0x10), V(ship + 0x10));
             if (d < 60.0f && lbu(m + 0x31) != 0) {
                 float k = fpu_sub(1.0f, fpu_div(d, 60.0f));
                 if (1.0f < k) k = 1.0f;
                 k = fpu_mul(k, fpu_mul(dt(), 1.5f));
-                vec3_sub(V(dir), V(lwu(HERO + 0x15f0) + 0x10), V(m + 0x10));
+                vec3_sub(V(dir), V(hero_view().ship_moby + 0x10), V(m + 0x10));
                 vec3_set_length(V(dir), V(dir), k);
                 vec3_add(V(vel), V(vel), V(dir));
             }

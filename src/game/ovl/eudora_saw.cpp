@@ -8,6 +8,7 @@
 // it in state 2 (a leap). Its saw's sound follows the animation (volume and pitch eased per animation set). Header
 // eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the
 // base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -28,7 +29,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position, +0x240 the moby he touches)
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
 const float kPi = u2f(0x40490fdbu);
@@ -253,7 +253,7 @@ void eud_class340_update_l4(uint32_t m) {
     saw_sound_update_l4(m);
     // wandering or chasing, touched by the hero (or within 1.5 of him): sawing
     if (const uint32_t s = lbu(m + 0x20); s == 1 || s == 3) {
-        if (lwu(HERO + 0x240) == m || vec3_distance(V(pos), V(HERO + 0x80)) < 1.5f) {
+        if (hero_view().word_240.as<uint32_t>() == m || vec3_distance(V(pos), hero_view().pos.ref()) < 1.5f) {
             anim_to(m, 7, 0xa);
             sh(pv + 0x146, static_cast<uint32_t>(frame_scale_i(0x3c)));
             sb(m + 0x20, 7);
@@ -268,7 +268,7 @@ void eud_class340_update_l4(uint32_t m) {
         int32_t reaction = moby_hit_react(m, hit, pv + 0x20, 0, hit_state, hit_dmg, 0, 4);
         if (hit != 0 && lbu(m + 0x20) != 0 && lbu(pv + 0x14d) == 0) {
             const uint32_t src = lwu(hit + 0x20);
-            const uint32_t at = (src == 0 || src == lwu(0x001403e0)) ? HERO + 0x80 : src + 0x10;
+            const uint32_t at = (src == 0 || src == hero_view().slots[0].moby) ? hero_view().pos.ee_addr() : src + 0x10;
             const float hit_yaw = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(at)), fpu_sub(lwc1(m + 0x14), lwc1(at + 4)));
             swc1(pv + 0xd0, u2f(0x3c03126fu));
             swc1(pv + 0xd4, u2f(0x3a03126fu));
@@ -322,7 +322,7 @@ void eud_class340_update_l4(uint32_t m) {
             sw(step + 0x10, m);  // (the hit: its source, kind, damage 1, ...)
             sw(step + 0x14, 0x10001);
             swc1(step + 0x1c, 1.0f);
-            vec3_sub(V(step), V(HERO + 0x80), V(pos));  // (its push: toward the hero)
+            vec3_sub(V(step), hero_view().pos.ref(), V(pos));  // (its push: toward the hero)
             vec3_set_length(V(step), V(step), fpu_mul(dt(), 10.0f));
             sw(step + 0x20, 1);
             mobys_in_sphere(joint, 0.5f, 0x10, m, step);

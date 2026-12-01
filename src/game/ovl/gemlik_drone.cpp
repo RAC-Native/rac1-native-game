@@ -10,6 +10,7 @@
 // holds (guns 1 / 0), +0x100 / +0x104 and +0x108 / +0x10c its bobbing's angles, +0x110 its hum (a sound, -1 none).
 // States (the table L13:0x1f4630): 0 set up, 1 / 3 nothing, 2 watch (turns to the target), 4 fire (its +0xbc the step
 // below, the table L13:0x1f4660), 5 wait to see the target, 6 fly to the box, 7 flinch, 8 explode.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -157,11 +158,11 @@ void gml_2c2d30_l13(uint32_t m) {
                 sw(pv + 0xb4, 2);
             else if (8.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x78))))
                 sw(pv + 0xb4, 2);
-            else if (lbu(m + 0x20) != 5 && segment_collide_v(V(m + 0x10), V(0x0013f420), 2, m, nullptr) != 0)
+            else if (lbu(m + 0x20) != 5 && segment_collide_v(V(m + 0x10), hero_view().centre.ref(), 2, m, nullptr) != 0)
                 sw(pv + 0xb4, 2);
         }
     }
-    if (lwu(pv + 0xb0) == 0) sw(pv + 0xb0, lwu(0x001413d0));
+    if (lwu(pv + 0xb0) == 0) sw(pv + 0xb0, hero_view().moby);
 }
 
 // orig: L13:0x002c25b8

@@ -5,6 +5,7 @@
 // its patrol. Shot down, it spins away trailing smoke and explodes. A drone placed with +0x1b6 = 1 is the master of the
 // beams: it only pulses the beams' alpha table and queues their draw (state 8).
 // Also here: the turret group's helpers (0x2b44a8, 0x2b4500, 0x2b4670: in class 30's code, called only by the drones).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -527,7 +528,7 @@ void olt_class8_update_l14(uint32_t m) {
             ee_stack_free(0x20);
             if (hit) {
                 const uint32_t hm = coll_hit_moby();
-                if (hm == lwu(0x001413d0u) ||
+                if (hm == hero_view().moby ||
                     (hm != 0 && (lh(hm + 0xa6) == 0xcb || lh(hm + 0xa6) == 0x10e))) {
                     spotted = true;
                     sw(pv + 0x18c, coll_hit_moby());
@@ -696,16 +697,16 @@ void olt_class8_update_l14(uint32_t m) {
         explosion_effect(m, pv + 0x40, m + 0x10, 5, 2, 4, 1, 1, 5, -1, 0, 0.0f, 0.0f, 4.0f, 2.0f, 9.0f, 1.0f, 15.0f);
 
         Vec4 away{};
-        vec3_sub(away, V(m + 0x10), V(0x0013f3d0u));
+        vec3_sub(away, V(m + 0x10), hero_view().pos.ref());
         away.z = 0.0f;
         const float fscale = lwc1(0x0015ed60u);
         const float spd = rand_range_f(fpu_mul(lwc1(L14_ADDR(0x001613d8)), fscale),
                                        fpu_mul(lwc1(L14_ADDR(0x001613dc)), fscale));
         vec3_set_length(away, away, spd);
         Vec4 cross_unused{};
-        vec3_cross_ba(cross_unused, V(0x0013f5e0u), away);
+        vec3_cross_ba(cross_unused, hero_view().up.ref(), away);
         const float deflect = rand_range_signed_f(u2f(0x3f32b8c2u), u2f(0x3f9c61aau));
-        vec_rotate_axis(V(pv + 0x1e0), away, V(0x0013f5e0u), deflect);
+        vec_rotate_axis(V(pv + 0x1e0), away, hero_view().up.ref(), deflect);
         const float fscale2 = lwc1(0x0015ed60u);
         swc1(pv + 0x1e8, rand_range_f(fpu_mul(lwc1(L14_ADDR(0x001613e0)), fscale2),
                                       fpu_mul(lwc1(L14_ADDR(0x001613e4)), fscale2)));

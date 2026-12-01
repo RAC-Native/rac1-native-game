@@ -7,6 +7,7 @@
 // path +0xb8 (1 forward, -1 back) and the point it heads for +0xba, its speed +0xa8, its heading's offset +0xbc (pi at an end:
 // it turns; 0 once a point's w is 42), its spin +0xc0 and turn +0x70, its sway +0xcc (eased to 0 riding, to 1 at an end), its
 // bobs +0xd0 .. +0xdc, whether it is used +0xa0, ridden +0xc8, its hum +0xc4.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;
 const float kPi = u2f(0x40490fdbu);
 float dt() { return lwc1(0x0015ed6c); }
 
@@ -36,7 +36,7 @@ void bob(uint32_t m, uint32_t pv) {
 }
 
 // the hero inside the box `box` (-1: none)
-bool hero_in(int32_t box) { return box != -1 && point_in_box(HERO + 0x80, box) != 0; }
+bool hero_in(int32_t box) { return box != -1 && point_in_box(hero_view().pos.ee_addr(), box) != 0; }
 }  // namespace
 
 // An angle at `at` eased from `from` toward `to` by `k` (the difference times k, added).
@@ -158,14 +158,14 @@ void gas_class1766_update_l9(uint32_t m) {
                 const int32_t way = lh(pv + 0xb8);
                 if ((way > 0 && hero_in(lw(pv + 0xb4))) || (way < 0 && hero_in(lw(pv + 0xb0)))) sb(m + 0x20, 3);
             }
-            if (lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0) {
+            if (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) {
                 sw(pv + 0xc8, 1);
                 sb(m + 0x20, 3);
             }
             break;
         case 2:
             bob(m, pv);
-            if (lwu(HERO + 0x2fc) != m) sb(m + 0x20, 1);
+            if (hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0x20, 1);
             break;
         case 3: {
             if ((lwu(L9_ADDR(0x0015f5cc)) & 7) == ((m >> 8) & 7)) {

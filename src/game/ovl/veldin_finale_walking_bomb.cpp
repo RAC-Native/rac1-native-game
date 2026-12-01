@@ -10,6 +10,7 @@
 // fuse (frames), +0x19c set when it reached a target (it goes off on its next frame).
 //
 // States (the table L18:0x1f2630): 0 set up (state 5), 1 falls, 2 slides, 3 walks, 4 carried, 5 at rest (nothing).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/carry_hooks.h>
 #include <game/ovl/enemy_749.h>
@@ -26,7 +27,6 @@ namespace rac1 {
 namespace {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-constexpr uint32_t HERO = 0x0013f350;       // the hero (+0x80 his position; +0x23c / +0x240 what his hands hold)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
 struct Frame {
@@ -53,20 +53,20 @@ void vf_bomb_fuse_l18(uint32_t m) {
     const uint32_t st = lbu(m + 0x20);
     if (st == 5 || st == 0 || st == 4) return;
     const uint32_t pv = lwu(m + 0x78);
-    if (lw(g::HERO_STATE) == 0x72) {
+    if (hero_view().state == 0x72) {
         to_rest(m);
         return;
     }
     const uint32_t hit = sub_0025a420(m, NOT_ADDR(0x330000u), 0);
     sb(m + 0xa4, 0xff);
-    if (lwu(HERO + 0x23c) == m || lwu(HERO + 0x240) == m || lw(pv + 0x19c) != 0) {
+    if (hero_view().word_23c.as<uint32_t>() == m || hero_view().word_240.as<uint32_t>() == m || lw(pv + 0x19c) != 0) {
         explosion_effect(m, L18_ADDR(0x0015f580), 0, 0x14, 6, 0x20, 1, 1, 0, -1, 0, 1.5f, 1.0f, 3.0f, 1.5f, 9.0f, 1.5f, 0.0f);
         to_rest(m);
         return;
     }
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x194))) == 0 && hit == 0) {
         if (lbu(m + 0x20) != 1) return;
-        if (!(vec2_distance(V(m + 0x10), V(HERO + 0x80)) < 2.0f)) return;
+        if (!(vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 2.0f)) return;
     }
     explosion_effect(m, L18_ADDR(0x0015f580), 0, 5, 2, 8, 1, 0, 0, -1, 0, 0.0f, 0.0f, 1.0f, 0.5f, 9.0f, 0.5f, 0.0f);
     to_rest(m);
@@ -132,7 +132,7 @@ void vf_class568_update_l18(uint32_t m) {
         const float rise = lwc1(pv + 0x48);
         if (0.0f < rise) swc1(pv + 0x48, 0.0f);
         else if (rise < -top) swc1(pv + 0x48, -top);
-        if (tgt == lwu(g::HERO_MOBY)) return;
+        if (tgt == hero_view().moby) return;
         if (vec3_distance(V(tgt + 0x10), V(pos)) < 2.0f) sw(pv + 0x19c, 1);
         return;
     }

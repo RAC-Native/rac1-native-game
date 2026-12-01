@@ -1,5 +1,6 @@
 // Ported overlay code: the Visibomb Gun (item 0x0d, hand class 0xad, update 0x2b3058),
 // its HUD / fog / orbit-camera helpers, and rocket spawn (class 0xac).
+#include <game/hero/hero.h>
 #include <game/ovl/visibomb.h>
 
 #include <game/collision/collision.h>
@@ -38,7 +39,7 @@ int32_t visibomb_spawn_v(uint32_t hand, const Vec4& pos, float yaw, float pitch)
     if (ball == 0) return 0;
 
     const uint32_t pv = lwu(ball + 0x78);
-    sw(P + 0x1fe0, ball);
+    hero_view().word_1fe0 = ball;
     sw(OV(0x0017e508u), 1u);
     sb(ball + 0x30, 0xffu);
     sh(ball + 0x32, 0xffu);
@@ -53,9 +54,9 @@ int32_t visibomb_spawn_v(uint32_t hand, const Vec4& pos, float yaw, float pitch)
     sw(pv + 0x8, 0u);
     sw(pv + 0xc, 0u);
 
-    const uint32_t ride = lwu(P + 0x2fc);
+    const uint32_t ride = hero_view().word_2fc.as<uint32_t>();
     if (ride != 0 && moby_pvar_word2(ride) != 0) {
-        swc1(pv + 0x4, vec3_length(V(P + 0x100)));
+        swc1(pv + 0x4, vec3_length(hero_view().vel.ref()));
     } else {
         sw(pv + 0x4, 0u);
     }
@@ -88,7 +89,7 @@ int32_t visibomb_spawn_v(uint32_t hand, const Vec4& pos, float yaw, float pitch)
 
     Vec4 seg_start = V(hand + 0x10);
     seg_start.z = pos.z;
-    if (segment_collide_v(seg_start, pos, 0u, lwu(P + 0x2080), nullptr) != 0) {
+    if (segment_collide_v(seg_start, pos, 0u, hero_view().moby, nullptr) != 0) {
         sb(ball + 0xbc, 1u);
         V(ball + 0x10) = coll_hit_point();
     }
@@ -99,43 +100,43 @@ int32_t visibomb_spawn_v(uint32_t hand, const Vec4& pos, float yaw, float pitch)
 }
 
 void visibomb_try_fire(uint32_t m, uint32_t pv) {
-    if ((lwu(PAD + 0x1a4) & lwu(P + 0x10a0)) == 0) return;
+    if ((lwu(PAD + 0x1a4) & hero_view().slots[0].button) == 0) return;
     if (lw(pv + 0x0) != 0) return;
     if (lw(pv + 0x4) != 0) return;
-    if (lbu(P + 0x20ac) != 0) return;
+    if (hero_view().byte_20ac != 0) return;
 
-    const int32_t gstate = lw(P + 0x208c);
+    const int32_t gstate = hero_view().substate;
     if (gstate == 7 || gstate == 2 || gstate == 3 || gstate == 4 || gstate == 5 || gstate == 6 ||
         gstate == 0x10 || gstate == 0xe || gstate == 9 || gstate == 0xa || gstate == 0xb || gstate >= 13) {
         return;
     }
 
-    const int32_t hstate = lw(P + 0x2084);
+    const int32_t hstate = hero_view().state;
     if (hstate == 0x72 || hstate == 0x65) return;
     if (gameplay102_on(8) && static_cast<uint32_t>(hstate) == 0x32u) return;  // enhancement: 1.02 Gameplay, fix 8 (fixes102.h)
 
     const uint32_t active_cam = camera_view().active;
     if (active_cam != 0 && camera_at(active_cam).type == 5) return;
-    if (lwu(P + 0x300) == 0) return;
+    if (hero_view().word_300.as<uint32_t>() == 0) return;
 
-    const uint32_t ride = lwu(P + 0x2fc);
+    const uint32_t ride = hero_view().word_2fc.as<uint32_t>();
     if (ride != 0) {
         const int16_t rcls = lh(ride + 0xa6);
         if (rcls == 0x13e || rcls == 0x46f) return;
     }
 
     if (sub_00233db8(-1, 1) == 0) {
-        if ((lwu(PAD + 0x1a4) & lwu(P + 0x10a0)) != 0) {
+        if ((lwu(PAD + 0x1a4) & hero_view().slots[0].button) != 0) {
             moby_sound_start(0, 0u, m);
         }
         return;
     }
 
     float pitch = 0.0f;
-    float yaw = lwc1(P + 0x688);
+    float yaw = hero_view().vec_680.z;
     Vec4 spawn_pos{};
 
-    if (lw(P + 0x2084) == 1 && (lhu(lwu(P + 0x2080) + 0x34) & 1u) != 0) {
+    if (hero_view().state == 1 && (lhu(hero_view().moby + 0x34) & 1u) != 0) {
         yaw = atan2_f(camera_view().rows.r0.x, camera_view().rows.r0.y);
         const float xy_len = vec2_length(camera_view().rows.r0.ref());
         pitch = -atan2_f(xy_len, camera_view().rows.r0.z);
@@ -144,7 +145,7 @@ void visibomb_try_fire(uint32_t m, uint32_t pv) {
         vec3_set_length(down_off, camera_view().rows.r2.ref(), u2f(0xbeb33333u));
         vec3_add(spawn_pos, spawn_pos, down_off);
         vec3_add(spawn_pos, spawn_pos, camera_view().position.ref());
-    } else if (lh(P + 0x22c8) == 1) {
+    } else if (hero_view().leaning == 1) {
         const float xy_len = vec2_length(V(m + 0xd0));
         pitch = atan2_f(xy_len, lwc1(m + 0xd8));
         vec_from_spherical_v(spawn_pos, u2f(0x3f19999au), yaw, -pitch);
@@ -297,14 +298,14 @@ void visibomb_2eb648(uint32_t p0, uint32_t p1) {
     swc1(w + 0xac, angle_add(lwc1(w + 0xac), lwc1(pv + 0x18)));
     swc1(pv + 0x18, fpu_mul(lwc1(pv + 0x18), u2f(0x3f7851ecu)));
 
-    const float dx = fpu_sub(camera_view().position.x, lwc1(P + 0x80));
-    const float dy = fpu_sub(camera_view().position.y, lwc1(P + 0x84));
+    const float dx = fpu_sub(camera_view().position.x, hero_view().pos.x);
+    const float dy = fpu_sub(camera_view().position.y, hero_view().pos.y);
     const float yaw_to = atan2_f(dx, dy);
     const float adist = angle_dist(yaw_to, camera_view().angles.z);
 
-    const float d_hero = vec2_distance(V(P + 0x80), camera_view().position.ref());
-    const float d_hand = vec2_distance(V(lwu(P + 0x1090) + 0x10), camera_view().position.ref());
-    const uint32_t near_pos = (d_hero < d_hand) ? (P + 0x80) : (lwu(P + 0x1090) + 0x10);
+    const float d_hero = vec2_distance(hero_view().pos.ref(), camera_view().position.ref());
+    const float d_hand = vec2_distance(V(hero_view().slots[0].moby + 0x10), camera_view().position.ref());
+    const uint32_t near_pos = (d_hero < d_hand) ? hero_view().pos.ee_addr() : (hero_view().slots[0].moby + 0x10);
     const float min_d = vec2_distance(V(near_pos), camera_view().position.ref());
 
     if (min_d < u2f(0x3f451eb8u)) {

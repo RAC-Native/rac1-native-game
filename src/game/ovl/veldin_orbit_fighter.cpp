@@ -14,6 +14,7 @@
 //
 // States (the table L17:0x1e6fc0, 7): 0 set up, 1 / 2 on its path (2: hit, bursts), 3 off screen, 4 hidden, 5 in formation,
 // 6 crashed (bursts).
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
 #include <game/level/level_data.h>
@@ -30,7 +31,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's place
 
 // an EE stack frame of the original's size (its vectors and the seek's state are passed to the callees by address)
 struct Frame {
@@ -57,8 +57,8 @@ void burst(uint32_t m) {
 
 // the formation moves with Ratchet: his move since the last frame (pvars +0xb0) added to the moby's place, into `move`
 void follow_hero(uint32_t m, uint32_t pv, uint32_t move) {
-    vec3_sub(V(move), V(HERO_POS), V(pv + 0xb0));
-    lq_sq(pv + 0xb0, HERO_POS);
+    vec3_sub(V(move), hero_view().pos.ref(), V(pv + 0xb0));
+    lq_sq(pv + 0xb0, hero_view().pos.ee_addr());
     vec3_add(V(m + 0x10), V(m + 0x10), V(move));
 }
 
@@ -90,7 +90,7 @@ void in_formation(uint32_t m, uint32_t pv) {
     const float dist = vec3_length(V(step));
     // the speed sought: at once while the ship boosts (0x14095f bit 1), fast while it breaks off, else slowly
     const float dt2 = lwc1(0x0015ed70);
-    if ((lbu(0x0014095f) & 2u) != 0) {
+    if ((hero_view().byte_160f & 2u) != 0) {
         seek_1d(seek, pv + 0x6c, dist, fpu_add(dt2, dt2), fpu_mul(dt2, 20.0f), lwc1(0x0015ed6c));
     } else if (lbu(m + 0xbc) != 0) {
         seek_1d(seek, pv + 0x6c, dist, fpu_add(dt2, dt2), fpu_mul(dt2, 20.0f), fpu_mul(lwc1(0x0015ed6c), 15.0f));
@@ -112,7 +112,7 @@ void in_formation(uint32_t m, uint32_t pv) {
     }
 
     // turned toward Ratchet
-    vec3_sub(V(to_hero), V(HERO_POS), V(m + 0x10));
+    vec3_sub(V(to_hero), hero_view().pos.ref(), V(m + 0x10));
     const float rate = u2f(0x41490fdbu);  // (4 pi)
     {
         const float acc = fpu_mul(lwc1(0x0015ed70), rate);
@@ -128,7 +128,7 @@ void in_formation(uint32_t m, uint32_t pv) {
         moby_sound_start(2, 0, m);
         approach_f(pv + 0x94, 0.0f, 0.25f);
         vec3_set_length(V(target), V(move), lwc1(pv + 0x94));
-        vec3_add(V(target), V(target), V(HERO_POS));
+        vec3_add(V(target), V(target), hero_view().pos.ref());
         const uint32_t offset = ee_rem(lw(L17_ADDR(0x0015f5cc)), 20) == 0 ? L17_ADDR(0x001de110) : L17_ADDR(0x001de120);
         mat3_transform(V(muzzle), V(offset), M(m + 0xc0));
         vec3_add(V(muzzle), V(muzzle), V(m + 0x10));
@@ -183,7 +183,7 @@ void vo_class1843_update_l17(uint32_t m) {
         if (lbu(m + 0x20) == 2) {  // hit: bursts
             burst(m);
             hide_in(m, 3);
-        } else if (lbu(m + 0x31) == 0 && vec3_distance(V(m + 0x10), V(HERO_POS)) < 32.0f) {
+        } else if (lbu(m + 0x31) == 0 && vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 32.0f) {
             hide_in(m, 3);
         }
         break;
@@ -198,7 +198,7 @@ void vo_class1843_update_l17(uint32_t m) {
             sw(pv + 0x84, 0);
             break;
         }
-        if (!(32.0f < vec3_distance(V(m + 0x10), V(HERO_POS)))) {
+        if (!(32.0f < vec3_distance(V(m + 0x10), hero_view().pos.ref()))) {
             sw(pv + 0x84, 0);
             break;
         }

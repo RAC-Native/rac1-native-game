@@ -1,6 +1,7 @@
 // Pokitaru's (level 11) sky cargo train (class 1264, L11:0x3172c0), its carriages (class 1265, L11:0x3181f0),
 // its falling bombs/debris (class 1524, L11:0x31ab08), and their helpers (0x317678, 0x317820, 0x318488, 0x317c98,
 // 0x3180a0, 0x31ada0, 0x31ae68, 0x31b098), ported by hand.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -262,7 +263,7 @@ void pok_class1264_update_l11(uint32_t m) {
         return;
     }
     if (state != 1 && state != 2) return;
-    if (state == 1 && lw(0x001413d4u) == 0x32) {
+    if (state == 1 && hero_view().state == 0x32) {
         sb(m + 0x20, 2);
         const uint32_t path = lvd::path(lw(pv + 0x60));
         sw(pv + 0x68, 0);

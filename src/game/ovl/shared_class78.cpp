@@ -8,6 +8,7 @@
 // Class 78's moby: its flag +0xb0, its flag index +0xb2 (s16), its sound channel +0xbc. Its pvars: +0 the aim point (out:
 // the hero's head in front of it, else 0), +0x10 a moby (index) whose state 2 breaks it, +0x14 the frames shown.
 // States: 0 start, 1 awake (sparks, aiming), 2 shown for 61 frames, 3 done.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class78.h>
 
 #include <game/math/vecmath.h>
@@ -23,8 +24,6 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t SHOT_CLASS = 0x3a6;  // (934)
-constexpr uint32_t HERO_POS = 0x0013f3d0;
-constexpr uint32_t HERO_HEAD = 0x0013f420;
 
 // the level's copy of class 78's draw callback
 uint32_t class78_draw() { return on_level(VELDIN_ORBIT) ? L17_ADDR(0x002a8808) : L15_ADDR(0x002a3138); }
@@ -77,7 +76,7 @@ void class78_update(uint32_t m) {
         const uint32_t head = sp + 0x10, rot = sp + 0x20, at = sp + 0x60, vel = sp + 0x70, dir = sp + 0x80;
         const uint32_t pos = m + 0x10, mat = m + 0xc0;
         // the hero's head in the moby's frame, its x cleared
-        vec3_sub(V(head), V(HERO_HEAD), V(pos));
+        vec3_sub(V(head), hero_view().centre.ref(), V(pos));
         mat3_transpose(M(rot), M(mat));
         mat4_transform(V(head), V(head), M(rot));
         sw(head, 0);
@@ -156,7 +155,7 @@ uint32_t class78_wake(int32_t group, uint32_t pos) {
             sw(opv + 0x68, static_cast<uint32_t>(frame_scale_i(0x3c)));
             lq_sq(o + 0x10, pos);
             swc1(o + 0x18, fpu_sub(lwc1(o + 0x18), 1.0f));
-            swc1(o + 0x48, atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(o + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(o + 0x14))));
+            swc1(o + 0x48, atan2_f(fpu_sub(hero_view().pos.x, lwc1(o + 0x10)), fpu_sub(hero_view().pos.y, lwc1(o + 0x14))));
             return 1;
         }
         if (lh(e) < 0) return 0;

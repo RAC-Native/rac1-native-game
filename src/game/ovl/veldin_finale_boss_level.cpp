@@ -4,6 +4,7 @@
 // hero's distance, the hero's ride on a floating platform counted, the scene's Drek model scaled. The boss's update (veldin_finale_boss.cpp) calls them (and its still-generated preamble L18:0x2f5e80 calls
 // 0x2dfaa0, 0x2f1cc8, 0x265ff8 the same way). Level 18 only: the addresses are the finale's (`orig: L18:`), its own data
 // L18_ADDR, the base ELF's bare (the hero 0x13f350, the frame time's square 0x15ed70). Declared in veldin_finale_own.h.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -54,7 +55,7 @@ void vf_pan_start_l18(uint32_t pan, uint32_t first, uint32_t last, uint32_t firs
     swc1(pv + 0x70, fpu_div(1.0f, static_cast<float>(frame_scale_i(frames))));
     sw(pv + 0x74, static_cast<uint32_t>(frame_scale_i(wait)));
     sw(pv + 0x78, clank);
-    sw(0x0013f510, static_cast<uint32_t>(frame_scale_i(frames)));
+    hero_view().word_1c0 = static_cast<uint32_t>(frame_scale_i(frames));
 }
 
 // The camera move's progress (its pvars' +0x60, 0 .. 1).
@@ -124,7 +125,7 @@ void vf_record_by_hero_distance_l18(uint32_t m, float scale) {
     if (m == 0) return;
     const uint32_t rec = moby_pvar_word0(m);
     if (rec == 0) return;
-    const float d = vec3_distance(V(0x0013f3d0), V(m + 0x10));
+    const float d = vec3_distance(hero_view().pos.ref(), V(m + 0x10));
     const int32_t v = static_cast<int32_t>(static_cast<uint32_t>(float_to_int(fpu_mul(fpu_mul(d, 8.0f), scale))) - 1u);
     sb(rec + 0xa, static_cast<uint32_t>(v >= 256 ? 0xff : v <= -1 ? 0 : v));
 }
@@ -136,8 +137,8 @@ void vf_record_by_hero_distance_l18(uint32_t m, float scale) {
 void vf_hero_float_count_l18(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     if (lw(pv + 0x3e4) != 0) return;
-    if (lw(0x0013f650) != 0) sw(pv + 0x3e8, lwu(0x0013f64c));
-    if (lw(0x001413d4) != 0x77) return;
+    if (hero_view().word_300 != 0) sw(pv + 0x3e8, hero_view().word_2fc.as<uint32_t>());
+    if (hero_view().state != 0x77) return;
     sw(pv + 0x3e4, 1);
     const uint32_t o = lwu(pv + 0x3e8);
     if (o == 0) return;

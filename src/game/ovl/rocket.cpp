@@ -1,5 +1,6 @@
 // Ported overlay code: Devastator rocket projectile (class 0x99, update 0x002b03a0),
 // Gold Devastator ricochet target search (0x002affa8), and VU0 matrix/vector helpers.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/rocket.h>
 
@@ -28,7 +29,6 @@ struct EeStackFrame {
     operator uint32_t() const { return addr; }
 };
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 // orig: (helper) VU0 operand/result clamp: denormals -> signed zero, Inf/NaN -> +-FLT_MAX
 inline float vuc(float f) {
@@ -99,8 +99,8 @@ void rocket_2affa8(uint32_t p0, uint32_t p1, uint32_t p2) {
 
         if (dist3d < 2.5f) {
             const float hero_to =
-                atan2_f(fpu_sub(lwc1(cand + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(cand + 0x14), lwc1(HERO + 0x84)));
-            const uint32_t hero_moby = lwu(HERO + 0x2080);
+                atan2_f(fpu_sub(lwc1(cand + 0x10), hero_view().pos.x), fpu_sub(lwc1(cand + 0x14), hero_view().pos.y));
+            const uint32_t hero_moby = hero_view().moby;
             if (angle_dist(lwc1(hero_moby + 0x48), hero_to) < u2f(0x3f860a92u) &&
                 abs_f(pitch_to) < u2f(0x3f490fdbu)) {
                 return;
@@ -110,7 +110,7 @@ void rocket_2affa8(uint32_t p0, uint32_t p1, uint32_t p2) {
         if (best_dist < dist3d) continue;
 
         const float gold_cone = fpu_mul(int_to_float(static_cast<int32_t>(inventory_view().gold[0xb])), u2f(0x3f32b8c2u));
-        const float pitch_adj = fpu_add(aim_pitch, fpu_mul(lwc1(HERO + 0x2e4), 0.5f));
+        const float pitch_adj = fpu_add(aim_pitch, fpu_mul(hero_view().move_pitch, 0.5f));
         Vec4 cone_pt{};
         vec_from_spherical_v(cone_pt, dist3d, aim_yaw, pitch_adj);
         vec3_add(cone_pt, cone_pt, V(p0 + 0x10));
@@ -190,7 +190,7 @@ void devastator_rocket_update(uint32_t m) {
         fpu_div(int_to_float(static_cast<int32_t>(lh(pv + 0x3c))), int_to_float(static_cast<int32_t>(lh(pv + 0x3e))));
 
     Vec4 hero_vel_sum{};
-    vec3_add(hero_vel_sum, V(0x0013f490u), V(0x0013f450u));
+    vec3_add(hero_vel_sum, hero_view().vec_140.ref(), hero_view().vel.ref());
     Vec4 hero_vel_scaled = hero_vel_sum;
     vec3_scale(hero_vel_scaled, hero_vel_scaled, carry_ratio);
 
@@ -366,7 +366,7 @@ void devastator_rocket_update(uint32_t m) {
         1u,
     };
 
-    if (segment_collide_v(prev_pos, V(m + 0x10), 0u, lwu(HERO + 0x2080), rec) != 0) {
+    if (segment_collide_v(prev_pos, V(m + 0x10), 0u, hero_view().moby, rec) != 0) {
         const uint32_t hit = coll_hit_moby();
         if (hit == 0) {
             if (coll_hit_flags_signed() > 0) {
@@ -379,7 +379,7 @@ void devastator_rocket_update(uint32_t m) {
                 vec3_set_length(refl, refl, g2);
                 vec3_set_length(norm, coll_hit_normal(), 1.0f);
             }
-        } else if (hit != lwu(HERO + 0x2080) && hit != lwu(pv + 0x10)) {
+        } else if (hit != hero_view().moby && hit != lwu(pv + 0x10)) {
             sb(m + 0xbc, 2);
             V(m + 0x10) = coll_hit_point();
             vec3_sub(tang, coll_hit_tri(0), coll_hit_tri(1));
@@ -391,7 +391,7 @@ void devastator_rocket_update(uint32_t m) {
             vec3_set_length(norm, coll_hit_normal(), 1.0f);
         }
     } else if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x14))) != 0 ||
-               lwc1(pv + 0x48) < vec2_distance(V(m + 0x10), V(HERO + 0x80))) {
+               lwc1(pv + 0x48) < vec2_distance(V(m + 0x10), hero_view().pos.ref())) {
         norm = V(OV(0x00160680u));
         tang = V(OV(0x00160660u));
         mat3_transform(tang, tang, M(m + 0xc0));

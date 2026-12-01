@@ -9,6 +9,7 @@
 // second), 0x1de040 their fades (0 .. 1, moved by 0x1de070 x the sign 0x1de058, which turns at either end); two
 // scrolls 0x1de0a0 (moved by 0x1623c0, wrapped into [0, 1)). The tuning words L17:0x1623d0 / 0x1623d4 / 0x1623d8 give the
 // far point's two lengths.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
 #include <game/math/vecmath.h>
@@ -24,7 +25,6 @@ namespace {
 // the frame's time scale as the beams read it (1/60, 1/50 at 50 Hz)
 float frame_scale() { return lwc1(0x0015ed7c); }
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x80 his place, +0x15f0 his vehicle, +0x2084 his state)
 
 // an EE stack frame of the original's size (its vectors are passed to the callees by address)
 struct Frame {
@@ -40,9 +40,9 @@ struct Frame {
 void vo_class1772_update_l17(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     if (lw(pv + 0x4c) != -1) {
-        const uint32_t ship = lwu(P + 0x15f0);
-        const bool flying = lw(P + 0x2084) == 0x32 && ship != 0 && static_cast<int16_t>(lhu(ship + 0xa6)) == 0x563;
-        swc1(L17_ADDR(0x0015f638), !flying && point_in_box(P + 0x80, lw(pv + 0x4c)) != 0 ? 150.0f : 10.0f);
+        const uint32_t ship = hero_view().ship_moby;
+        const bool flying = hero_view().state == 0x32 && ship != 0 && static_cast<int16_t>(lhu(ship + 0xa6)) == 0x563;
+        swc1(L17_ADDR(0x0015f638), !flying && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x4c)) != 0 ? 150.0f : 10.0f);
     }
 
     if (lbu(m + 0x20) == 0) {

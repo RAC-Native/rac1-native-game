@@ -15,6 +15,7 @@
 // Gemlik Base, with Ratchet at the height 248 (within 4; `lui at,0x4378`), get moby_drop_bolts' flag 0x200 (their flag 2,
 // as when Ratchet stands next to it): 1.02 Gameplay fix 25 (fixes102.h); and no blob is thrown, while some are out, when
 // either of the frame's load factors (0x15f5d4, then 0x15f5d0) is 0.85 or more: 1.02 Gameplay fix 48.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1885.h>
 
 #include <game/enhance/fixes102.h>
@@ -68,7 +69,7 @@ void class1885_hit(uint32_t m, uint32_t pv) {
             sb(pv + 0x67, 0x5a);
         } else {
             // enhancement: 1.02 Gameplay, fix 25 (fixes102.h): on Gemlik Base with Ratchet at the height 248, the bolts' flag 0x200
-            const bool to_hero = gameplay102_gemlik_bolts_flag() && lw(0x0015ed84) == 0xd && abs_f(fpu_sub(lwc1(0x0013f3d8), 248.0f)) < 4.0f;
+            const bool to_hero = gameplay102_gemlik_bolts_flag() && lw(0x0015ed84) == 0xd && abs_f(fpu_sub(hero_view().pos.z, 248.0f)) < 4.0f;
             moby_drop_bolts(m, to_hero ? 0x200u : 0u, -1);
             sb(m + 0x20, 2);
             sb(pv + 0x67, 0x78);
@@ -188,7 +189,7 @@ void class1885_update(uint32_t m) {
             const int32_t idx = lw(pv + 0xa0 + k * 4);
             if (idx == -1) continue;
             const uint32_t e = camera_point(idx);
-            const float d = vec3_distance(V(0x0013f3d0), lvd::shape_row(e + 0x30));
+            const float d = vec3_distance(hero_view().pos.ref(), lvd::shape_row(e + 0x30));
             if (d < nearest) {
                 cam = e;
                 nearest = d;

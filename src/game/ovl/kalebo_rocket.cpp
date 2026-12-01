@@ -4,6 +4,7 @@
 // record: kinds 0x830000, damage 5627.92) other than Ratchet and its owner (+0x0). It is retired when its time (+0x4) runs
 // out, 60 or more from Ratchet, or below 2 on any axis. Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare.
 // Registered in kalebo_mobys.cpp; checked by batch 250 (class1475, rocket_*).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/devastator.h>
@@ -91,18 +92,18 @@ void kal_class1475_update_l16(uint32_t m) {
     sb(rec + 0x18, 3);
     sh(rec + 0x1a, lhu(m + 0xa6));
     sb(rec + 0x19, 1);
-    if (segment_collide_v(V(at), V(pos), 0, lwu(0x001413d0), static_cast<const uint32_t*>(ee_ram_ptr(rec))) != 0) {
+    if (segment_collide_v(V(at), V(pos), 0, hero_view().moby, static_cast<const uint32_t*>(ee_ram_ptr(rec))) != 0) {
         const uint32_t met = coll_hit_moby();
         if (met == 0) {
             if (static_cast<int32_t>(coll_hit_flags()) <= (0)) return;
-        } else if (met == lwu(0x001413d0) || met == lwu(pv)) {
+        } else if (met == hero_view().moby || met == lwu(pv)) {
             return;
         }
         V(pos) = coll_hit_point();
         sb(m + 0x20, 1);
         return;
     }
-    if (kalebo::tick16(pv + 4) != 0 || 60.0f < vec2_distance(V(pos), V(0x0013f3d0))) moby_retire(m);
+    if (kalebo::tick16(pv + 4) != 0 || 60.0f < vec2_distance(V(pos), hero_view().pos.ref())) moby_retire(m);
 }
 
 }  // namespace rac1

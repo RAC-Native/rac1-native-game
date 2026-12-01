@@ -2,6 +2,7 @@
 // data is L2_ADDR; the engine's lists go through OV() and the level-data facade; the base ELF's (the hero 0x13f350, the
 // frame time 0x15ed6c) are bare. The update and its helper are declared in aridia_enemies.h, the update registered in
 // aridia_mobys.cpp.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/lib/libc.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 its position)
 
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70); }  // (its square: the accelerations' scale)
@@ -78,7 +78,7 @@ void constructorbot_hits_l2(uint32_t m) {
             sw(pv + 0x94, frames);
             swc1(pv + 0xbc, fpu_mul(lwc1(L2_ADDR(0x00161a9c)), dt()));
             sb(pv + 0xad, 0);
-            const float yaw = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84)));
+            const float yaw = atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
             move_state_start(m, pv + 0x70, set, 1, 0, yaw);
             swc1(pv + 0xc0, 6.5f);
         };
@@ -112,7 +112,7 @@ void constructorbot_hits_l2(uint32_t m) {
         target_select_any(m, found, 14.0f);
         sw(pv + 0x220, lwu(found + 0x40));
     }
-    if (lwu(pv + 0x220) == 0) sw(pv + 0x220, lwu(0x001413d0));
+    if (lwu(pv + 0x220) == 0) sw(pv + 0x220, hero_view().moby);
     color_pulse_update(m, pv + 0x60);
     ee_stack_free(0xc0);
 }
@@ -147,7 +147,7 @@ void constructorbot_update_l2(uint32_t m) {
             sb(pv + 0x5c, 1);
             sb(pv + 0x5a, 8);
             sb(pv + 0x29, 0);
-            sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));
+            sd(m + 0x38, ld(hero_view().moby + 0x38));
             walker_record_init_l1(pv + 0xd0);
             sb(pv + 0x28, 2);
             swc1(pv + 0x10c, u2f(0x3cf5c28fu));
@@ -264,8 +264,8 @@ void constructorbot_update_l2(uint32_t m) {
         case 10: {  // (0x002d7f8c) the hero near (in its box +0x18c, or within +0x184 of its place): 8 / 9 up (2), 10 walks (5)
             const int32_t box = lw(pv + 0x18c);
             bool near;
-            if (box >= 0) near = point_in_box(HERO + 0x2a0, box) > 0;
-            else near = vec3_distance(V(HERO + 0x80), lvd::shape_row(work_place(pv))) < lwc1(pv + 0x184);
+            if (box >= 0) near = point_in_box(hero_view().ground_point.ee_addr(), box) > 0;
+            else near = vec3_distance(hero_view().pos.ref(), lvd::shape_row(work_place(pv))) < lwc1(pv + 0x184);
             if (!near) return true;
             const uint32_t s = lbu(m + 0x20);
             if (s == 8 || s == 9) {

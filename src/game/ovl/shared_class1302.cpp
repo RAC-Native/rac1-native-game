@@ -8,6 +8,7 @@
 // The pvars: the four mobys it opens +0 .. +0xc (indices in the moby table, -1 none; the first -1: the update does
 // nothing), the count to show +0x10 and the one left +0x14, the bob's phase +0x18, the texture's scroll +0x1c, the ring's
 // growth +0x20 (0 .. 1), the size +0x24 (0: hidden), the colour pulse's phase +0x28.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1302.h>
 
 #include <game/math/vecmath.h>
@@ -82,7 +83,7 @@ void wait_for_bots(uint32_t m, uint32_t pv) {
         const int32_t swing = float_to_int(fpu_mul(lwc1(tunings(0xc)), cos_vu(lwc1(pv + 0x28))));
         const uint32_t colour = 0x20000000u | (static_cast<uint32_t>(ee_div(swing, 3) + 0xd) << 16) |
                                 (static_cast<uint32_t>(swing / 2 + 0x78) << 8) | static_cast<uint32_t>(swing + 0x96);
-        if (lbu(0x001413f4) == 1) {
+        if (hero_view().form == 1) {
             const int32_t left = lw(pv + 0x14);
             if (left < 10) {
                 debug_particle_l1(at, m, static_cast<uint32_t>(left + 2), colour, 0x7f, 4, 0xff, 0.5f);

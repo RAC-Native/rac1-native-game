@@ -1,4 +1,5 @@
 // Cut content brought back (see cut_content.h): behaviours reconstructed, or ported from the beta build.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/enhance/cut_content.h>
@@ -247,7 +248,7 @@ void cut_content_fred_update_l3(uint32_t m) {
     // the turn's spin: the last word of its 448 bytes of pvars (placement data no code of the game reads)
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
-    if (vec3_distance(V(m + 0x10), V(0x0013f3d0)) >= FRED_RANGE) {
+    if (vec3_distance(V(m + 0x10), hero_view().pos.ref()) >= FRED_RANGE) {
         swc1(pv + FRED_SPIN, 0.0f);  // (no spin left over)
         return;
     }
@@ -305,7 +306,7 @@ void cut_content_ships_update_l4(uint32_t m) {
     }
     if (state == 1) {
         // Ratchet in its trigger box: it shows, and the arrival's camera starts
-        if (point_in_box(0x0013f3d0, lw(pv + 0x150)) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x150)) != 0) {
             sh(pv + SHIP_STATE, 2);
             sh(m + 0x34, lhu(m + 0x34) & 0xfffe);
             if (lw(pv + 0x160) != -1) {
@@ -376,7 +377,6 @@ void cut_content_ships_update_l4(uint32_t m) {
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x156)));
     if (lw(pv + 0x158) != 0 && lh(pv + 0x156) == 0) {
         // dropping: the next one it carries let go, facing Ratchet, in its class's drop state; the next 5 to 8 frames on
-        const uint32_t hero = 0x0013f350;
         for (uint32_t k = 0; k < 4; ++k) {
             const uint32_t link = pv + 0x140 + k * 4;
             const int32_t id = lw(link);
@@ -384,7 +384,7 @@ void cut_content_ships_update_l4(uint32_t m) {
             const uint32_t o = mobys + (static_cast<uint32_t>(id) << 8);
             sh(o + 0x34, lhu(o + 0x34) & 0xfff9);
             vec_clear(V(o + 0x40));
-            swc1(o + 0x48, atan2_f(lwc1(hero + 0x80) - lwc1(m + 0x10), lwc1(hero + 0x84) - lwc1(m + 0x14)));
+            swc1(o + 0x48, atan2_f(hero_view().pos.x - lwc1(m + 0x10), hero_view().pos.y - lwc1(m + 0x14)));
             const int16_t cls = lh(o + 0xa6);
             if (cls == SHIP_CLASS_SAW) {
                 sb(o + 0x20, 2);

@@ -15,6 +15,7 @@
 // frame (each attacker counts itself). States (the table L13:0x1f4730): 0 set up, 1 wait for the leader's call, 2 fly
 // (its +0xbc: 0 approach, 1 attack, 2 cool down), 3 explode, 4 hidden until the leader's +0xbc leaves 4. Its place is
 // kept inside the space's bounds (20 .. 1003 on each axis) but on retiring and on hiding.
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -52,7 +53,6 @@ bool slot_playing_for(int32_t slot, uint32_t m) {
     const SoundSlotView& e = sound_view().slots[slot];
     return e.moby == m && e.state != 0;
 }
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position (+0x80)
 }  // namespace
 
 // The fighter's hits (none while it explodes): its health taken (shaken a little along the hit and at random, its
@@ -174,9 +174,9 @@ int32_t gml_2c3c88_l13(uint32_t m, uint32_t pv, bool turn) {
     vec3_set_length(V(pv + 0x70), V(pv + 0x70), lwc1(pv + 0xcc));
     vec3_add(V(m + 0x10), V(m + 0x10), V(pv + 0x70));
     if (turn) {
-        const float yaw = atan2_f(fpu_sub(lwc1(HERO_POS), lwc1(m + 0x10)), fpu_sub(lwc1(HERO_POS + 4), lwc1(m + 0x14)));
-        const float d = vec2_distance(V(m + 0x10), V(HERO_POS));
-        const float pitch = -atan2_f(d, fpu_sub(lwc1(HERO_POS + 8), lwc1(m + 0x18)));
+        const float yaw = atan2_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)), fpu_sub(hero_view().pos.y, lwc1(m + 0x14)));
+        const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        const float pitch = -atan2_f(d, fpu_sub(hero_view().pos.z, lwc1(m + 0x18)));
         gml_2c3988_l13(m, pv, yaw, pitch);
     }
     return wrapped;
@@ -186,9 +186,9 @@ int32_t gml_2c3c88_l13(uint32_t m, uint32_t pv, bool turn) {
 // its speed +0x64) written to `out` (an EE vector); the hero's place when he flies none.
 // orig: L13:0x002c3f08
 void gml_2c3f08_l13(uint32_t out, float dist) {
-    const uint32_t ship = lwu(HERO + 0x15f0);
+    const uint32_t ship = hero_view().ship_moby;
     if (ship == 0) {
-        lq_sq(out, HERO_POS);
+        lq_sq(out, hero_view().pos.ee_addr());
         return;
     }
     const uint32_t spv = lwu(ship + 0x78);
@@ -211,7 +211,7 @@ int32_t gml_2c3fc0_l13(uint32_t m, uint32_t pv, bool turn) {
     const uint32_t path = lvd::path(lw(pv + 0xa0));
     if (path == 0) return 0;
     const uint32_t aim = sp, ahead_pt = sp + 0x10, behind_pt = sp + 0x20;
-    const uint32_t ship = lwu(HERO + 0x15f0);
+    const uint32_t ship = hero_view().ship_moby;
     const uint32_t lead = live_moby(lw(pv + 0xbc));
     if (ship != 0 && lh(ship + 0xa6) == 0x45) {
         if (lead != 0) {
@@ -223,17 +223,17 @@ int32_t gml_2c3fc0_l13(uint32_t m, uint32_t pv, bool turn) {
             gml_2c3f08_l13(aim, 140.0f);
         }
     } else {
-        lq_sq(aim, lead != 0 ? lead + 0x10 : HERO_POS);
+        lq_sq(aim, lead != 0 ? lead + 0x10 : hero_view().pos.ee_addr());
     }
     const int32_t near = gml_2c3ac8_l13(aim, path, lh(pv + 0xb4), 0.0f);
     int32_t ahead = near + 5;
     if (!(ahead < lvd::path_n(path))) ahead -= lvd::path_n(path);
     lvd::path_copy_row(ahead_pt, path_point(path, ahead));
-    const float da = vec3_distance(V(ahead_pt), V(HERO_POS));
+    const float da = vec3_distance(V(ahead_pt), hero_view().pos.ref());
     int32_t behind = near - 5;
     if (behind < 0) behind += lvd::path_n(path);
     lvd::path_copy_row(behind_pt, path_point(path, behind));
-    const float db = vec3_distance(V(behind_pt), V(HERO_POS));
+    const float db = vec3_distance(V(behind_pt), hero_view().pos.ref());
     int32_t step, idx;
     if (db < da) {
         step = 1;
@@ -261,7 +261,7 @@ int32_t gml_2c3fc0_l13(uint32_t m, uint32_t pv, bool turn) {
     } else if (tick16(pv + 0xd2) != 0) {
         sh(pv + 0xd2, 10);
         swc1(pv + 0xcc, fpu_mul(lwc1(pv + 0xcc), fpu_add(fpu_mul(step60(), u2f(0xbd23d710u)), 1.0f)));  // (-0.04)
-        const float dh = vec2_distance(V(m + 0x10), V(HERO_POS));
+        const float dh = vec2_distance(V(m + 0x10), hero_view().pos.ref());
         const bool slow = lwc1(pv + 0xcc) < fpu_mul(step60(), 0.1f);
         if (dh < 40.0f || slow || lbu(m + 0x31) == 0) {  // turned round
             const uint32_t to = lhu(pv + 0xb4);
@@ -278,7 +278,7 @@ void gml_class111_update_l13(uint32_t m) {
     const Frame f(288);
     const uint32_t sp = f.sp;
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t ship = lwu(HERO + 0x15f0);
+    const uint32_t ship = hero_view().ship_moby;
     const uint32_t path = lw(pv + 0xa0) == -1 ? 0u : lvd::path(lw(pv + 0xa0));
     switch (lbu(m + 0x20)) {  // (the table L13:0x1f4730)
     case 0: {  // (0x002c44c4): set up at its path's second point; retired when it is never drawn nor updated, or has no path
@@ -331,12 +331,12 @@ void gml_class111_update_l13(uint32_t m) {
             spv = lwu(ship + 0x78);
             lq_sq(target, ship + 0x10);
             const float d = vec3_distance(V(m + 0x10), V(target));
-            if (lw(HERO + 0x2084) == 0x32) {
+            if (hero_view().state == 0x32) {
                 const int32_t cls = lh(ship + 0xa6);
                 if ((cls == 0x45 || cls == 0x4da) && d < 110.0f) near = true;
             }
         } else {
-            lq_sq(target, HERO_POS);
+            lq_sq(target, hero_view().pos.ee_addr());
         }
         if (lbu(m + 0x31) == 0) sw(pv + 0xa8, lwu(pv + 0xa8) + 1);
         else if (near) sw(pv + 0xa8, 0);
@@ -393,7 +393,7 @@ void gml_class111_update_l13(uint32_t m) {
                 vec3_add(V(aim), V(target), V(up));
                 vec3_add(V(aim), V(aim), V(side));
                 metal_25f8e0(aim, u2f(0x3f19999au));  // (0.6)
-                const float d = vec2_distance(V(m + 0x10), V(HERO_POS));
+                const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
                 const float sspeed = lwc1(spv + 0x64);
                 vec3_set_length(V(lead_v), V(spv + 0x10), fpu_mul(sspeed, fpu_div(d, fpu_add(sspeed, fpu_mul(dt(), 50.0f)))));
                 vec3_add(V(aim), V(aim), V(lead_v));

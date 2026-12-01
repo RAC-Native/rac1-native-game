@@ -3,6 +3,7 @@
 // side plates fold up, the checkpoint is taken), with its pieces' placement and the level's build of hero_enter_idle.
 // Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the
 // bridge's state lives in the level's words 0x161d50 .. 0x161db0), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 its position, +0x2080 its moby, +0x20a4 its movement mode)
 const float kDegree = u2f(0x3c8efa35u);  // pi / 180
 const float kHalfPi = u2f(0x3fc90fdbu);
 const float kQuarterPi = u2f(0x3f490fdbu);
@@ -53,7 +53,7 @@ bool scene_fade(uint32_t pv) {
 // state 0, mode 1 state 0x43 (without Veldin's test for Clank), mode 3 state 0x53, mode 2 nothing.
 // orig: L6:0x00239528
 void hero_enter_idle_l6() {
-    const uint32_t mode = lbu(PLAYER + 0x20a4);
+    const uint32_t mode = hero_view().form;
     if (mode == 1) {
         hero_set_state(0x43, 1);
     } else if (mode == 0) {
@@ -171,7 +171,7 @@ void blg_class1028_update_l6(uint32_t m) {
             sw(slot, p);
             sh(p + 0x32, 0x40);
             sb(lwu(slot) + 0x31, 1);
-            const uint32_t src = colour_of == 0 ? lwu(PLAYER + 0x2080) : colour_of;
+            const uint32_t src = colour_of == 0 ? hero_view().moby : colour_of;
             sd(lwu(slot) + 0x38, ld(src + 0x38));
             sh(lwu(slot) + 0x34, lhu(m + 0x34));
             lq_sq(lwu(slot) + 0x10, m + 0x10);
@@ -189,7 +189,7 @@ void blg_class1028_update_l6(uint32_t m) {
         break;
     }
     case 1:
-        if (lbu(PLAYER + 0x20a4) == 1 && inventory_view().owned[0x16] != 0 && lw(L6_ADDR(0x0015f5c4)) == 0) {
+        if (hero_view().form == 1 && inventory_view().owned[0x16] != 0 && lw(L6_ADDR(0x0015f5c4)) == 0) {
             swc1(L6_ADDR(0x0015f3fc), 1.0f);
             sb(m + 0x20, 3);
             swc1(pv + 0x6c, u2f(0xbc23d70au));  // -0.01
@@ -197,7 +197,7 @@ void blg_class1028_update_l6(uint32_t m) {
         break;
     case 3:
         if (scene_fade(pv)) {
-            hero_place(PLAYER + 0x80, PLAYER + 0x90, 0x72, 1);
+            hero_place(hero_view().pos.ee_addr(), hero_view().rot.ee_addr(), 0x72, 1);
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x60));
             camera_scripted_set_shape(box + 0x30, box + 0x70, 1, 0, 0);
             break;

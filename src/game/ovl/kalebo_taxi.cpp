@@ -8,6 +8,7 @@
 // While it moves (3 .. 5) the hero is held to it and its path laid out, and its sound (4, the slot +0xaa) kept; stopped,
 // its sound stops. State 6 waits for the level's flag 0x13d4e1 and then comes back (shown). Level 16 only: `orig: L16:`,
 // level data L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class1410, the P16.5 checks).
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -29,7 +30,6 @@ namespace rac1 {
 namespace {
 using kalebo::Frame;
 
-constexpr uint32_t HERO = 0x0013f350u;
 float dt() { return lwc1(0x0015ed6cu); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70u); }  // its square
 }  // namespace
@@ -93,9 +93,9 @@ void kal_class1410_update_l16(uint32_t m) {
         floater_arrive_l16(m);
         break;
     case 1: {  // (0x002e4484) waits at its stage: the hero standing on it (his ground moby +0x2fc, on his feet +0x30e)
-        if (lwu(HERO + 0x2fc) != m || lh(HERO + 0x30e) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0) break;
         mat3_transpose(M(sp + 0x30), M(m + 0xc0));
-        vec3_sub(V(sp + 0x70), V(0x0013f3d0u), V(m + 0x10));
+        vec3_sub(V(sp + 0x70), hero_view().pos.ref(), V(m + 0x10));
         sw(sp + 0x7c, 0);
         mat4_transform(V(sp + 0x70), V(sp + 0x70), M(sp + 0x30));
         if (!(abs_f(lwc1(sp + 0x74)) < u2f(0x3f99999au))) break;  // (within 1.2 of its middle line)
@@ -156,8 +156,8 @@ void kal_class1410_update_l16(uint32_t m) {
     }
     floater_bob(m, 0xb8);
     if (lbu(m + 0x20) - 3u < 3u) {  // (0x002e4808) moving: the hero held, the path laid out, the sound kept
-        sh(0x0013f544u, 2);
-        sh(HERO + 0x1f2, 2);
+        hero_view().half_1f4 = 2;
+        hero_view().half_1f2 = 2;
         floater_lay_path(m, 0xa0);
         if (sub_0028d8c0(m, lh(pv + 0xaa)) == 0) sh(pv + 0xaa, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
     } else if (sub_0028d8c0(m, lh(pv + 0xaa)) != 0) {  // (0x002e4854) stopped: its sound stopped

@@ -3,6 +3,7 @@
 // parameters (or a wrapper per copy). What they name is the engine's (OV: the class table 0x197300, the camera entries
 // 0x15ef50, the active camera 0x166e00, the level's paths 0x1b04b0, particle 0x33's word 0x1b214c) or a level's own data
 // (Kerwan's rates: below). Header shared_little.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_little.h>
 
 #include <game/math/vecmath.h>
@@ -244,7 +245,7 @@ uint32_t class819_launch(uint32_t vel, uint32_t pos, uint32_t a, uint32_t b, int
     sw(pv + 0x14, b);
     sw(pv + 0x28, 0);
     sw(pv + 0x18, static_cast<uint32_t>(life));
-    const float dist = vec3_distance(V(r + 0x10), V(0x0013f3d0));
+    const float dist = vec3_distance(V(r + 0x10), hero_view().pos.ref());
     sw(pv + 0x30, 0);
     sw(pv + 0x34, 0);
     swc1(pv + 0x38, dist);

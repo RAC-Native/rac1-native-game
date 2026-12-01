@@ -6,6 +6,7 @@
 // 0x161cd0, its flash) and its points are in the level's data (0x1dfd80: 40 points, 0x1e0000: their timers, 0x1e0050 /
 // 0x1e0350: three branches of 16 points and their timers, 0x161cf8: where they leave the bolt). The bolt flashes, rumbles
 // (the level's sound 0), smokes where it struck while bright, and is drawn by L14:0x2edc18 (still generated).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -181,7 +182,7 @@ void lightning_bolt(uint32_t m) {
 void olt_class684_update_l14(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     if (lbu(m + 0x20) == 0) {
-        if (lw(0x0015ed84u) == 0xe) sh(0x00141628u, 1);
+        if (lw(0x0015ed84u) == 0xe) hero_view().half_22d8 = 1;
         sb(m + 0x20, 1);
         sb(m + 0x30, 0xff);
         sw(L14_ADDR(0x00161c58), 0);

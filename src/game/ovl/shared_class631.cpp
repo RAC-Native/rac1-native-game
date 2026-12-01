@@ -15,6 +15,7 @@
 // rates +0x224 / +0x22c), the route's two paths +0x230 / +0x234, the rider +0x238 (an index, -1 none), the follower in use
 // +0x23c, the charge in flight +0x240, the start zone +0x248, the first path +0x24c, the sound slot +0x250, the alert
 // timer +0x254.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class631.h>
 
 #include <game/math/vecmath.h>
@@ -35,7 +36,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 constexpr uint32_t RIDER_CLASS = 0x23e;  // class 574
 constexpr uint32_t CHARGE_CLASS = 0x350;  // class 848, the charge it drops
 constexpr uint32_t APPLIED = 0x45afdf66;  // (a hit record's "applied" mark, +0x1c)
@@ -261,7 +261,7 @@ void class631_update(uint32_t m) {
         case 1: {  // (0x2ccdd0) its first path, once the hero is in its start zone
             const uint32_t path = level_path(lw(pv + 0x24c));
             const int32_t zone = lw(pv + 0x248);
-            if (zone != -1 && point_in_box(HERO_POS, zone) == 0) break;
+            if (zone != -1 && point_in_box(hero_view().pos.ee_addr(), zone) == 0) break;
             sw(pv + 0x248, 0xffffffffu);
             const uint32_t at = sp + 0x100, frac = sp + 0x104;
             path_ahead(m, pv, path, near, at, frac);

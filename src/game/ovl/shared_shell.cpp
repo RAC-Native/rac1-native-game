@@ -4,6 +4,7 @@
 // launcher of class 0xff or 0x4b1 fires the strong kind). Each kind's levels have the same code, relinked: no level word; the
 // camera 0x166dc0, the hit's point and normal 0x173e60 / 0x173e80 go through OV(), the base ELF's are bare (the hero 0x13f3d0,
 // the frame time 0x15ed6c, the game's level number 0x15ed84). Header shared_shell.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_shell.h>
 
 #include <game/collision/collision.h>
@@ -19,7 +20,6 @@ namespace rac1 {
 namespace {
 constexpr uint32_t kShellClass = 0x4ea;
 constexpr uint32_t kShotClass = 0xb8;
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 
 float dt() { return lwc1(0x0015ed6c); }
 
@@ -39,7 +39,7 @@ void hit_record(uint32_t* record, const Vec4& dir, uint32_t m, uint32_t kind, ui
 // The whistle (once, going away from the hero after coming closer, within 3) and the round's move by its velocity; `from`
 // gets where it was.
 void fly(uint32_t m, uint32_t pv, Vec4& from) {
-    const float dist = vec3_distance(V(m + 0x10), V(HERO_POS));
+    const float dist = vec3_distance(V(m + 0x10), hero_view().pos.ref());
     from = V(m + 0x10);
     vec3_add(V(m + 0x10), V(m + 0x10), V(pv));
     if (lw(pv + 0x28) == 0 && lw(pv + 0x24) != 0 && lwc1(pv + 0x20) < dist && dist < 3.0f) {
@@ -110,7 +110,7 @@ uint32_t shell_launch(uint32_t src, uint32_t pos, uint32_t vel, int32_t fuse) {
     sh(pv + 0x1c, static_cast<uint32_t>(fuse));
     sh(pv + 0x1e, static_cast<uint32_t>(fuse));
     swc1(pv + 0x10, spin);
-    swc1(pv + 0x20, vec3_distance(V(m + 0x10), V(HERO_POS)));
+    swc1(pv + 0x20, vec3_distance(V(m + 0x10), hero_view().pos.ref()));
     sw(pv + 0x28, 0);
     sw(pv + 0x24, 0);
     const uint32_t glow = static_cast<uint32_t>(fuse * 5 / 4);
@@ -140,7 +140,7 @@ void shell_update(uint32_t m) {
     const bool armed = lbu(m + 0xbc) == 0;
     if (armed) {
         Vec4 away{};
-        vec3_sub(away, V(m + 0x10), V(HERO_POS));
+        vec3_sub(away, V(m + 0x10), hero_view().pos.ref());
         vec2_set_length(away, away, 1.0f);
         hit_record(record, away, m, 0x70001u, 1u | (3u << 8), 3.0f);
     }
@@ -182,7 +182,7 @@ uint32_t shot_launch(uint32_t src, uint32_t pos, uint32_t vel, int32_t fuse) {
     sh(pv + 0x1c, static_cast<uint32_t>(fuse));
     sh(pv + 0x1e, static_cast<uint32_t>(fuse));
     swc1(pv + 0x10, spin);
-    swc1(pv + 0x20, vec3_distance(V(m + 0x10), V(HERO_POS)));
+    swc1(pv + 0x20, vec3_distance(V(m + 0x10), hero_view().pos.ref()));
     sw(pv + 0x28, 0);
     sw(pv + 0x24, 0);
     const uint32_t glow = static_cast<uint32_t>(fuse * 5 / 4);

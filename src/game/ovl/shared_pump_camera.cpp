@@ -5,6 +5,7 @@
 //
 // The pvars: +0xec the pump's path, +0xf8 the hero's spot, +0x118 the camera's blend (0 behind the switch, 1 behind the
 // hero) and +0x11c its rate. The moby's animation +0x53.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_pump_camera.h>
 
 #include <game/math/vecmath.h>
@@ -20,8 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 
 // the camera at `from` turned to look at the switch: its yaw (rot +8) and its pitch (rot +4) less `tilt`
 float pitch_to(uint32_t m, uint32_t from, uint32_t target) {
@@ -42,7 +41,7 @@ void pump_camera_start(uint32_t m) {
     hero_place_shape(spot + 0x30, spot + 0x70, 0x72, 0);
     // 8 behind the switch, 2 above the hero
     lq_sq(cam, m + 0x10);
-    swc1(cam + 8, fpu_add(lwc1(HERO_POS + 8), 2.0f));
+    swc1(cam + 8, fpu_add(hero_view().pos.z, 2.0f));
     vec3_set_length(V(back), V(m + 0xc0), 8.0f);
     vec3_add(V(cam), V(cam), V(back));
     vec_clear(V(rot));
@@ -69,9 +68,9 @@ uint32_t pump_camera_follow(uint32_t m) {
         // 8 behind the switch, 2 above the hero; 7 behind the hero, 4 above it
         vec3_set_length(V(behind_switch), V(m + 0xc0), 8.0f);
         vec3_add(V(behind_switch), V(behind_switch), V(m + 0x10));
-        swc1(behind_switch + 8, fpu_add(lwc1(HERO_POS + 8), 2.0f));
-        vec3_set_length(V(behind_hero), V(HERO), -7.0f);
-        vec3_add(V(behind_hero), V(behind_hero), V(HERO_POS));
+        swc1(behind_switch + 8, fpu_add(hero_view().pos.z, 2.0f));
+        vec3_set_length(V(behind_hero), hero_view().matrix.r0.ref(), -7.0f);
+        vec3_add(V(behind_hero), V(behind_hero), hero_view().pos.ref());
         swc1(behind_hero + 8, fpu_add(lwc1(behind_hero + 8), 4.0f));
         vec3_lerp(V(cam), V(behind_switch), V(behind_hero), lwc1(pv + 0x118));
     }

@@ -43,6 +43,7 @@
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <runtime/ee/ps2_fpu.h>
 #include <io/asset_paths.h>
@@ -2209,8 +2210,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 320 && frame < 323) held |= 0x0080;
             if (frame >= 330 && frame < 450) ly = -1.0f;
             if (frame >= 198 && frame < 450)
-                std::printf("[wrench] frame %llu state %d step %d t %.1f speed %.2f thrown %d\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lw(0x0013f350 + 0xa60), lwc1(0x0013f350 + 0xaa8), std::hypot(lwc1(0x0013f430), lwc1(0x0013f434)) * 60.0f, lbu(0x0013f350 + 0x10aa));
+                std::printf("[wrench] frame %llu state %d step %d t %.1f speed %.2f thrown %d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            static_cast<int32_t>(hero_view().word_a60), static_cast<float>(hero_view().anim_pos), std::hypot(static_cast<float>(hero_view().move_vel.x), static_cast<float>(hero_view().move_vel.y)) * 60.0f, static_cast<uint8_t>(hero_view().slots[0].byte_3a));
         }
         if (std::strcmp(sim, "djump") == 0) {  // testing: Start at 120; cross at 200 and again at 216 (the double
             // jump); RAC1_PACK=<item> asks that pack for slot 3 at frame 150 (0x14166c, owned 0x13d4c0+item); the height logged
@@ -2219,13 +2220,13 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
                 const uint32_t id = static_cast<uint32_t>(std::strtol(std::getenv("RAC1_PACK"), nullptr, 0));
                 inventory_view().owned[id] = 1;
                 sw(0x0014166c, id);
-                sw(0x0013f350 + 0x11a8, id);
+                hero_view().slots[3].item = id;
             }
             static const uint64_t again = std::getenv("RAC1_DJ_AT") != nullptr ? std::strtoull(std::getenv("RAC1_DJ_AT"), nullptr, 10) : 216;
             if ((frame >= 200 && frame < 212) || (frame >= again && frame < again + 12)) held |= 0x0040;
             if (frame >= 195 && frame < 300)
-                std::printf("[djump] frame %llu state %d z %.3f slot3 %d/%d\n", static_cast<unsigned long long>(frame), lw(0x001413d4), lwc1(lwu(0x001413d0) + 0x18),
-                            lw(0x0013f350 + 0x11a4), lw(0x0013f350 + 0x11a8));
+                std::printf("[djump] frame %llu state %d z %.3f slot3 %d/%d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state), lwc1(hero_view().moby + 0x18),
+                            static_cast<int32_t>(hero_view().slots[3].state), static_cast<int32_t>(hero_view().slots[3].item));
         }
         if (std::strcmp(sim, "move") == 0) {  // testing: Start at 120; the stick forward 200..300, back 300..360,
             // let go 360..430, forward again 430..520 with cross (jump) at 440; each frame: state, speed (u/s), facing, height
@@ -2235,8 +2236,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 430 && frame < 520) ly = -1.0f;
             if (frame >= 440 && frame < 444) held |= 0x0040;
             if (frame >= 195 && frame < 520)
-                std::printf("[move] frame %llu state %d speed %.2f facing %.3f z %.3f\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            std::hypot(lwc1(0x0013f430), lwc1(0x0013f434)) * 60.0f, lwc1(0x0013f350 + 0x98), lwc1(lwu(0x001413d0) + 0x18));
+                std::printf("[move] frame %llu state %d speed %.2f facing %.3f z %.3f\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            std::hypot(static_cast<float>(hero_view().move_vel.x), static_cast<float>(hero_view().move_vel.y)) * 60.0f, static_cast<float>(hero_view().rot.z), lwc1(hero_view().moby + 0x18));
         }
         if (std::strcmp(sim, "spin") == 0) {  // testing: Start at 120 (the arrival scene skipped), then the right stick held
             // right from 200: the hero still, the camera turning around him (the shadows' stability)
@@ -2262,8 +2263,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 280 && frame < 360) held |= 0x0002;
             if ((frame >= 420 && frame < 424) || (frame >= 460 && frame < 464)) held |= 0x0080;
             if (frame % 20 == 0 && frame >= 140)
-                std::printf("[wrench] frame %llu state %d item %u held-class %d 0x141660 %08x %08x %08x %08x\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwu(0x0013f350 + 0x10b8), lwu(0x0013f350 + 0x15f0) != 0 ? lh(lwu(0x0013f350 + 0x15f0) + 0xa6) : -1, lwu(0x00141660), lwu(0x00141664), lwu(0x00141668),
+                std::printf("[wrench] frame %llu state %d item %u held-class %d 0x141660 %08x %08x %08x %08x\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            hero_view().slots[0].item.as<uint32_t>(), hero_view().ship_moby != 0 ? lh(hero_view().ship_moby + 0xa6) : -1, lwu(0x00141660), lwu(0x00141664), lwu(0x00141668),
                             lwu(0x0014166c));
         }
         if (std::strcmp(sim, "aimfire") == 0) {  // testing: Start at 120, L2 held 200..400, the right stick up
@@ -2289,8 +2290,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 400 && frame < 420) lx = -1.0f;
             if (frame >= 402 && frame < 406) held |= 0x0040;
             if (frame >= 250 && frame < 480)
-                std::printf("[flips] frame %llu state %d pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwc1(lwu(0x001413d0) + 0x10), lwc1(lwu(0x001413d0) + 0x14), lwc1(lwu(0x001413d0) + 0x18));
+                std::printf("[flips] frame %llu state %d pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), lwc1(hero_view().moby + 0x18));
         }
         if (std::strcmp(sim, "aimjump") == 0) {  // testing: Start at 120, L2 held 200..420 with the stick right,
             // cross (jump) at 260 and 340; every 5 frames: state, facing, camera heading, position (x, y, z)
@@ -2298,8 +2299,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 200 && frame < 420) { held |= 0x0001; lx = 1.0f; }
             if ((frame >= 260 && frame < 264) || (frame >= 340 && frame < 344)) held |= 0x0040;
             if (frame >= 250 && frame < 400 && frame % 5 == 0)
-                std::printf("[aimjump] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwc1(0x0013f350 + 0x98), lwc1(OV(0x00166dd8)), lwc1(lwu(0x001413d0) + 0x10), lwc1(lwu(0x001413d0) + 0x14), lwc1(lwu(0x001413d0) + 0x18));
+                std::printf("[aimjump] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            static_cast<float>(hero_view().rot.z), lwc1(OV(0x00166dd8)), lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), lwc1(hero_view().moby + 0x18));
         }
         if (std::strcmp(sim, "aimstrafe") == 0) {  // testing: Start at 120, L2 held 200..500 with the stick right
             // (200..330), back (330..430), the right stick turning (430..480), R2 at 300; the hero's / camera's heading logged
@@ -2311,10 +2312,10 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 300 && frame < 304) held |= 0x0002;
             if (frame % 10 == 0 || (frame >= 496 && frame < 530))
                 std::printf("[aim] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f speed %.2f cam-hero dist %.2f dz %.2f\n",
-                            static_cast<unsigned long long>(frame), lw(0x001413d4), lwc1(0x0013f350 + 0x98), lwc1(OV(0x00166dd8)),
-                            lwc1(lwu(0x001413d0) + 0x10), lwc1(lwu(0x001413d0) + 0x14), lwc1(0x0013f350 + 0x190),
-                            std::hypot(lwc1(OV(0x00166dc0)) - lwc1(0x0013f3d0), lwc1(OV(0x00166dc4)) - lwc1(0x0013f3d4)),
-                            lwc1(OV(0x00166dc8)) - lwc1(0x0013f3d8));
+                            static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state), static_cast<float>(hero_view().rot.z), lwc1(OV(0x00166dd8)),
+                            lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), static_cast<float>(hero_view().target_speed),
+                            std::hypot(lwc1(OV(0x00166dc0)) - hero_view().pos.x, lwc1(OV(0x00166dc4)) - hero_view().pos.y),
+                            lwc1(OV(0x00166dc8)) - hero_view().pos.z);
         }
         if (std::strcmp(sim, "strafecam") == 0 || std::strcmp(sim, "strafecam0") == 0) {  // testing (RAC1_ADVANCED=1, Movement
             // Strafing or RAC 3): Start at 120, L2 held 200..250 with the stick right, then the right stick right 255..340 (the
@@ -2323,8 +2324,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 200 && frame < 250) { held |= 0x0001; lx = 1.0f; }
             if (sim[9] == 0 && frame >= 255 && frame < 340) rx = 1.0f;
             if (frame >= 240 && frame < 380)
-                std::printf("[strafecam] frame %llu state %d facing %.3f camera %.3f strafing %d\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwc1(0x0013f350 + 0x98), lwc1(OV(0x00166dd8)), advanced_strafing() ? 1 : 0);
+                std::printf("[strafecam] frame %llu state %d facing %.3f camera %.3f strafing %d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            static_cast<float>(hero_view().rot.z), lwc1(OV(0x00166dd8)), advanced_strafing() ? 1 : 0);
         }
         if (std::strcmp(sim, "qshold") == 0) {  // Start at 120 (the arrival scene skipped), the quick select held 200..360
             // with the stick up, the frame counters logged (Advanced > pause in the quick select: they stop)
@@ -3499,7 +3500,7 @@ int main(int argc, char** argv) {
                     std::printf("[orig] frame %llu mode %d update %.2f ms hero %.2f %.2f %.2f camera %.2f %.2f %.2f state %d bolts %d hp %d\n",
                                 static_cast<unsigned long long>(frame), lw(OV(0x0015f5c4)), update_ms / 60.0, hero ? lwc1(hero + 0x10) : 0.0f,
                                 hero ? lwc1(hero + 0x14) : 0.0f, hero ? lwc1(hero + 0x18) : 0.0f, lwc1(OV(0x00166dc0)), lwc1(OV(0x00166dc4)), lwc1(OV(0x00166dc8)),
-                                lw(0x001413d4), lw(0x0015ed98), lw(0x001415f8));
+                                static_cast<int32_t>(hero_view().state), lw(0x0015ed98), static_cast<int32_t>(hero_view().health));
                     update_shown = update_ms / 60.0;
                     update_ms = 0.0;
                 }
@@ -3908,7 +3909,7 @@ int main(int argc, char** argv) {
                 sw(0x0015ed98, static_cast<uint32_t>(std::strtol(bo, nullptr, 0)));
             if (const char* pk = std::getenv("RAC1_POKE8"); pk != nullptr) for (const char* q = pk; *q != 0;) { char* e = nullptr; const uint64_t pf = std::strtoull(q, &e, 0); if (*e != ':') break; const uint32_t pa = static_cast<uint32_t>(std::strtoul(e + 1, &e, 0)); if (*e != '=') break; const uint32_t pv = static_cast<uint32_t>(std::strtoul(e + 1, &e, 0)); if (frame == pf) sb(pa, pv); q = *e == ',' ? e + 1 : e; }  // testing: RAC1_POKE8=<frame>:<addr>=<byte>,.. (e.g. the gold bolts found 0x14bec0[level * 4 + k])
             if (const char* eq = std::getenv("RAC1_EQUIP"); eq != nullptr && frame == give_frame + 10)  // testing: an item asked in hand (as the quick select does)
-                sw(0x0013f350 + 0x20b8, static_cast<uint32_t>(std::strtol(eq, nullptr, 0)));
+                hero_view().slot_requests[0] = static_cast<uint32_t>(std::strtol(eq, nullptr, 0));
             // testing: RAC1_EQUIP_CYCLE=<item>,<item>,...@<period>: from give_frame + 10, the next item asked in hand every
             // <period> frames, round and round
             if (const char* ec = std::getenv("RAC1_EQUIP_CYCLE"); ec != nullptr && frame >= give_frame + 10) {
@@ -3927,7 +3928,7 @@ int main(int argc, char** argv) {
                 const uint64_t k = frame - (give_frame + 10);
                 if (!items.empty() && period != 0 && k % period == 0) {
                     const uint32_t it = items[(k / period) % items.size()];
-                    sw(0x0013f350 + 0x20b8, it);
+                    hero_view().slot_requests[0] = it;
                     std::printf("[equip] frame %llu item %u\n", static_cast<unsigned long long>(frame), it);
                 }
             }
@@ -3970,7 +3971,7 @@ int main(int argc, char** argv) {
                         sw(buf + 0x1c, 0);
                         rac1::hero_place(buf, buf + 0x10, -1, 1);
                         ee_stack_free(0x20);
-                        std::printf("[orig] RAC1_HERO_AT: the hero placed at %.1f %.1f %.1f next to moby %08x of class %d at frame %llu\n", lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8), m, cls,
+                        std::printf("[orig] RAC1_HERO_AT: the hero placed at %.1f %.1f %.1f next to moby %08x of class %d at frame %llu\n", static_cast<float>(hero_view().pos.x), static_cast<float>(hero_view().pos.y), static_cast<float>(hero_view().pos.z), m, cls,
                                     static_cast<unsigned long long>(frame));
                         ++hero_at_done;
                         break;
@@ -4012,7 +4013,7 @@ int main(int argc, char** argv) {
                     }
             }
             if (const char* k = std::getenv("RAC1_KILL_AT"); k != nullptr && frame == std::strtoull(k, nullptr, 0))  // testing: the hero's health to 0
-                sw(0x001415f8, 0);
+                hero_view().health = 0;
             // testing: RAC1_AMMO=<item>:<n>,...: those weapons' ammo 0x13d428[item] set at RAC1_GIVE_FRAME + 5
             if (const char* am = std::getenv("RAC1_AMMO"); am != nullptr && frame == give_frame + 5) {
                 for (const char* q = am; *q != 0;) {
@@ -4031,12 +4032,12 @@ int main(int argc, char** argv) {
                     const uint8_t st = lbu(m + 0x20);
                     if (st >= 0xfe) continue;
                     const uint32_t fn = lwu(m + 0x74), p = lwu(m + 0x78);
-                    const float dx = lwc1(m + 0x10) - lwc1(0x0013f3d0), dy = lwc1(m + 0x14) - lwc1(0x0013f3d4);
+                    const float dx = lwc1(m + 0x10) - hero_view().pos.x, dy = lwc1(m + 0x14) - hero_view().pos.y;
                     if (fn == OVF(0x002c53c0u)) {
                         const uint32_t it = lwu(p + 8);
                         std::printf("[pickup] frame %d %08x class %d state %u item 0x%x amount %d timer %d pos %.2f %.2f %.2f vel %.3f %.3f %.3f scale %.3f ammo %d/%u hero %.2f %.2f %.2f\n", static_cast<int>(frame), m,
                                     lh(m + 0xa6), st, it, lw(p), lw(p + 0x20), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18), lwc1(p + 0x10), lwc1(p + 0x14), lwc1(p + 0x18), lwc1(m + 0x2c),
-                                    it < 0x40 ? inventory_view().ammo[it] : -1, it < 0x40 ? lhu(OV(0x001c40b0) + it * 0x18 + 0xe) : 0u, lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8));
+                                    it < 0x40 ? inventory_view().ammo[it] : -1, it < 0x40 ? lhu(OV(0x001c40b0) + it * 0x18 + 0xe) : 0u, static_cast<float>(hero_view().pos.x), static_cast<float>(hero_view().pos.y), static_cast<float>(hero_view().pos.z));
                     } else if (fn == OVF(0x002cf218u) && (dx * dx + dy * dy < 225.0f || frame == std::strtoul(pl, nullptr, 0))) {  // (all of them the first time)
                         std::printf("[crate] frame %d %08x class %d state %u kind +0xc6 %d +0xcb %u pos %.2f %.2f %.2f\n", static_cast<int>(frame), m, lh(m + 0xa6), st, lh(p + 0xc6), lbu(p + 0xcb),
                                     lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
@@ -4343,7 +4344,7 @@ int main(int argc, char** argv) {
                 }
                 static const bool s_hero_trace = std::getenv("RAC1_HERO_TRACE") != nullptr;  // (testing: the hero in the drawn scene)
                 if (s_hero_trace) {
-                    const uint32_t hm = lwu(0x001413d0);
+                    const uint32_t hm = hero_view().moby;
                     int in_scene = -1;
                     const MrpMoby* sm = nullptr;
                     if (mrp_moby_active())
@@ -4792,7 +4793,7 @@ int main(int argc, char** argv) {
             if (rac1::vk::is_active()) rac1::vk::end_frame();
             if (std::getenv("RAC1_MOBY_LIST") != nullptr)  // the live mobys near the hero at the end
                 for (uint32_t m = lwu(OV(0x0015ffd8)); lbu(m + 0x20) != 0xff && m < 0x01fe0000u; m += 0x100) {
-                    const float dx = lwc1(m + 0x10) - lwc1(0x0013f3d0), dy = lwc1(m + 0x14) - lwc1(0x0013f3d4);
+                    const float dx = lwc1(m + 0x10) - hero_view().pos.x, dy = lwc1(m + 0x14) - hero_view().pos.y;
                     if (static_cast<int8_t>(lbu(m + 0x20)) >= 0 && dx * dx + dy * dy < 400.0f)
                         std::printf("[moby-end] %08x class %d state %d fn %08x pos %.1f %.1f %.1f flags %04x\n", m, lh(m + 0xa6), lbu(m + 0x20), lwu(m + 0x74), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18), lhu(m + 0x34));
                 }

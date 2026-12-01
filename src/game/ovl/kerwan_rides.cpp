@@ -3,6 +3,7 @@
 // goes back along its path home) and class 1012 (a ferry between two ends). Header kerwan_mobys.h, registered in
 // kerwan_mobys.cpp. Addresses are Kerwan's (`orig: L3:`); data only Kerwan has is L3_ADDR, the engine's words shared
 // with Veldin are the level's own (OV), the base ELF's (the hero 0x13f350, the frame times) are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -22,7 +23,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position (0x13f350 + 0x80)
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -184,7 +184,7 @@ void kerwan_class816_update_l3(uint32_t m) {
         for (int32_t c = 0; c < 5; ++c) {
             const int32_t box = lw(pv + 0x80 + static_cast<uint32_t>(c) * 4);
             if (box == -1 && lw(pv + 0x74) != c) continue;
-            if (point_in_box(HERO_POS, box) == 0 && lw(pv + 0x74) != c) continue;
+            if (point_in_box(hero_view().pos.ee_addr(), box) == 0 && lw(pv + 0x74) != c) continue;
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             const uint32_t pc = pv + static_cast<uint32_t>(c) * 4;
             if (lw(pc + 0x94) != -1) ride_place_at_start(m, lw(pc + 0x94));
@@ -206,7 +206,7 @@ void kerwan_class816_update_l3(uint32_t m) {
         break;
     case 3:  // (0x002d3604)
         ride_level_out(m, pv, lwu(sp + 0x30));
-        if (lwu(0x0013f64c) != m || lh(0x0013f65e) != 0) break;
+        if (hero_view().word_2fc.as<uint32_t>() != m || hero_view().half_30e != 0) break;
         platform_help_l3(m, lw(pv + (static_cast<uint32_t>(lbu(m + 0xbc)) << 2) + 0xd0));
         if ((lwu(0x0013cae4) & 0x10u) == 0 || lw(OV(0x0015f594)) != 8) break;
         hero_cam_target_set(m + 0x10, lwc1(m + 0x48), 0);
@@ -218,19 +218,19 @@ void kerwan_class816_update_l3(uint32_t m) {
         break;
     case 5:  // (0x002d3708)
         if (moby_hero_on_l1(m) != 0) {
-            sh(0x0013f544, 4);
-            sh(0x0013f542, 4);
+            hero_view().half_1f4 = 4;
+            hero_view().half_1f2 = 4;
         }
         if (ride_path_l3(m, lw(call + 0xa8), pv + 0x78) != 0) sb(m + 0x20, 6);
         break;
     case 6:  // (0x002d3754)
         ride_level_out(m, pv, lwu(sp + 0x30));
         if (lw(pv + 0xbc + (static_cast<uint32_t>(lbu(m + 0xbc)) << 2)) != -1) {
-            if (15.0f < vec3_distance(V(m + 0x10), V(HERO_POS))) {
+            if (15.0f < vec3_distance(V(m + 0x10), hero_view().pos.ref())) {
                 sb(m + 0x20, 7);
                 sw(pv + 0x64, 1);
             }
-        } else if (5.0f < vec2_distance(V(m + 0x10), V(HERO_POS))) {
+        } else if (5.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref())) {
             sb(m + 0x20, 1);
         }
         break;
@@ -307,12 +307,12 @@ void kerwan_class1012_update_l3(uint32_t m) {
         break;
     }
     case 1: {  // (0x002dcdd4)
-        const float ha = vec3_distance(V(HERO_POS), lvd::path_row(end_of(0)));
-        const uint32_t hero_end = ha < vec3_distance(V(HERO_POS), lvd::path_row(end_of(1))) ? 1u : 0u;
+        const float ha = vec3_distance(hero_view().pos.ref(), lvd::path_row(end_of(0)));
+        const uint32_t hero_end = ha < vec3_distance(hero_view().pos.ref(), lvd::path_row(end_of(1))) ? 1u : 0u;
         const float ma = vec3_distance(V(m + 0x10), lvd::path_row(end_of(0)));
         const uint32_t own_end = ma < vec3_distance(V(m + 0x10), lvd::path_row(end_of(1))) ? 1u : 0u;
         if (lw(pv + 0x7c) == 0) {
-            if (lw(pv + 0x8c) == 0 && point_in_box(HERO_POS, lw(pv + 0xa0)) == 0) {
+            if (lw(pv + 0x8c) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xa0)) == 0) {
                 sw(m + 0x94, 0);
                 sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                 break;
@@ -349,8 +349,8 @@ void kerwan_class1012_update_l3(uint32_t m) {
         break;
     case 3:  // (0x002dcfe8)
         if (moby_hero_on_l1(m) != 0) {
-            sh(0x0013f544, 4);
-            sh(0x0013f542, 4);
+            hero_view().half_1f4 = 4;
+            hero_view().half_1f2 = 4;
         }
         if (ride_path_l3(m, lw(pv + 0x90 + (static_cast<uint32_t>(lbu(m + 0xbc)) << 2)), pv + 0x78) != 0) {
             sb(m + 0x20, 1);
@@ -363,7 +363,7 @@ void kerwan_class1012_update_l3(uint32_t m) {
     kerwan_class1012_turn(m);
     vec3_sub(V(sp + 0x20), V(m + 0x10), V(sp));
     attach_frame_set(pv + 0x20, sp + 0x20, sp + 0x10, m + 0x40);
-    if (moby_hero_on_l1(m) == 0 && 2.0f < vec2_distance(V(m + 0x10), V(HERO_POS)) && lw(pv + 0x88) == 0) sw(pv + 0x84, 1);
+    if (moby_hero_on_l1(m) == 0 && 2.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) && lw(pv + 0x88) == 0) sw(pv + 0x84, 1);
     ee_stack_free(0xd0);
 }
 

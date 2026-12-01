@@ -1,5 +1,6 @@
 // Pokitaru's (level 11) pufferfish / beach-crab enemy (class 1246, L11:0x314318), its carry hook +0
 // (L11:0x316160), and its helpers (0x315968, 0x315f58, 0x316090), ported by hand.
+#include <game/hero/hero.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -149,8 +150,8 @@ void pok_315968_l11(uint32_t m) {
         }
     }
     if (lwu(pv + 0x210) == 0) {
-        sw(pv + 0x210, lwu(0x001413d0u));
-        lq_sq(pv + 0x1d0, 0x0013f3d0u);
+        sw(pv + 0x210, hero_view().moby);
+        lq_sq(pv + 0x1d0, hero_view().pos.ee_addr());
     }
     ee_stack_free(0x20);
 }
@@ -582,7 +583,7 @@ void pok_class1246_update_l11(uint32_t m) {
             sw(pv + 0x25c, static_cast<uint32_t>(ee_rem(lw(pv + 0x25c) + 1, lvd::path_n(p2))));
         }
         if (lwc1(m + 0x54) == 0.0f) {
-            const float d = vec2_distance(V(m + 0x10), V(0x0013f3d0u));
+            const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
             const uint32_t a = lbu(m + 0x53);
             if (a == 4) {
                 if (d < 6.0f) moby_anim_set(m, 5, 0, frame_scale_i(0xa));

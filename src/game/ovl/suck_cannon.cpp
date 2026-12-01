@@ -1,5 +1,6 @@
 // Ported overlay code: Suck Cannon (item 0x09) hand moby state machine, vortex beam simulation/draw,
 // carried-moby suction helpers, and ammo bar HUD callbacks.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/suck_cannon.h>
 
@@ -24,29 +25,27 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 constexpr uint32_t SUCK_CANNON_ITEM = 0x9;  // the item id (its gold version: inventory_view().gold)
-constexpr uint32_t SUCK_SLOTS = 0x001413a0u;  // HERO + 0x2050
 constexpr uint32_t PAD_BTN = 0x0013cae0u;
 
 // Build the 3-row basis for the vortex beam (camera frame in first-person, hand/hero frame otherwise).
 void build_aim_frame(uint32_t hand, Mat4& frame) {
-    const uint32_t state = lwu(HERO + 0x2084);
-    if ((state == 0x1eu || state == 1u) && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0u) {
+    const uint32_t state = hero_view().state.as<uint32_t>();
+    if ((state == 0x1eu || state == 1u) && (lhu(hero_view().moby + 0x34) & 1u) != 0u) {
         frame.r[0] = camera_view().rows.r0.ref();
         frame.r[1] = camera_view().rows.r1.ref();
         frame.r[2] = camera_view().rows.r2.ref();
         return;
     }
-    if (lh(HERO + 0x22c8) == 1) {
+    if (hero_view().leaning == 1) {
         vec3_scale(frame.r[0], V(hand + 0xd0), -1.0f);
         frame.r[1] = V(hand + 0xc0);
         frame.r[2] = V(hand + 0xe0);
         return;
     }
-    frame.r[0] = V(HERO + 0x640);
-    frame.r[1] = V(HERO + 0x650);
-    frame.r[2] = V(HERO + 0x660);
+    frame.r[0] = hero_view().mat_640.r0.ref();
+    frame.r[1] = hero_view().mat_640.r1.ref();
+    frame.r[2] = hero_view().mat_640.r2.ref();
     if (advanced_aiming()) {
         const uint32_t rows = ee_stack_alloc(0x30);
         V(rows) = frame.r[0];
@@ -126,11 +125,11 @@ uint64_t sext32_u64(uint32_t x) {
 // orig: 0x002d9f78
 int32_t suck_2d9f78() {
     // the hero's sub-state (the original's jump table 0x1e9fb0, 13 entries)
-    switch (lwu(HERO + 0x208c)) {
+    switch (hero_view().substate.as<uint32_t>()) {
     case 0: case 1: case 5: case 12:  // (0x002d9fb0)
         return 0;
     case 2: case 4:  // (0x002d9fb8)
-        return lwu(HERO + 0x2084) == 0x3cu ? 1 : 0;
+        return hero_view().state.as<uint32_t>() == 0x3cu ? 1 : 0;
     default:  // 3, 6..11 (0x002d9fc8), and the sub-states past the table
         return 1;
     }
@@ -195,7 +194,7 @@ void suck_2da058(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t t0
     if (lh(a3 + 0x68) == 3) return;
 
     const bool gold = inventory_view().gold[SUCK_CANNON_ITEM] != 0u;
-    const int32_t total = static_cast<int32_t>(lwu(HERO + 0x2078) + lwu(HERO + 0x207c));
+    const int32_t total = static_cast<int32_t>(hero_view().word_2078.as<uint32_t>() + hero_view().word_207c);
     if (total >= (gold ? 10 : 5)) return;
 
     const uint8_t anim = lbu(lwu(a3 + 0x70) + 0x3);
@@ -209,11 +208,10 @@ void suck_2da058(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t t0
 
     const int32_t cap = (inventory_view().gold[SUCK_CANNON_ITEM] != 0u) ? 10 : 5;
     for (int32_t slot = 0; slot < cap; ++slot) {
-        const uint32_t slot_addr = SUCK_SLOTS + static_cast<uint32_t>(slot) * 4u;
-        if (lwu(slot_addr) == 0u) {
-            sw(slot_addr, a2);
+        if (hero_view().suck_slots[static_cast<uint32_t>(slot)] == 0u) {
+            hero_view().suck_slots[static_cast<uint32_t>(slot)] = a2;
             sh(a3 + 0x6a, static_cast<int16_t>(slot));
-            sw(HERO + 0x207c, lwu(HERO + 0x207c) + 1u);
+            hero_view().word_207c = hero_view().word_207c + 1u;
             break;
         }
     }
@@ -222,20 +220,20 @@ void suck_2da058(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t t0
 // orig: 0x002da250
 void suck_2da250(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
     moby_chain_point(a0, 0u, a3);
-    const uint32_t state = lwu(HERO + 0x2084);
+    const uint32_t state = hero_view().state.as<uint32_t>();
     if (state == 1u || state == 0x1eu) {
         swc1(a1, camera_view().angles.z);
         swc1(a2, -camera_view().angles.y);
         Vec4 ofs{u2f(0x3f99999au), 0.0f, 0.0f, 0.0f};
         mat3_transform(ofs, ofs, camera_view().rows.ref());
         swc1(a3 + 0x8, fpu_add(ofs.z, lwc1(a0 + 0x18)));
-        swc1(a3 + 0x0, fpu_add(ofs.x, lwc1(HERO + 0x80)));
-        swc1(a3 + 0x4, fpu_add(ofs.y, lwc1(HERO + 0x84)));
+        swc1(a3 + 0x0, fpu_add(ofs.x, hero_view().pos.x));
+        swc1(a3 + 0x4, fpu_add(ofs.y, hero_view().pos.y));
     } else {
-        const int32_t aim_mode = lh(HERO + 0x22c8);
-        const float yaw = lwc1(HERO + 0x688);
+        const int32_t aim_mode = hero_view().leaning;
+        const float yaw = hero_view().vec_680.z;
         swc1(a1, yaw);
-        swc1(a2, aim_mode == 1 ? lwc1(a0 + 0x44) : lwc1(HERO + 0x684));
+        swc1(a2, aim_mode == 1 ? lwc1(a0 + 0x44) : hero_view().vec_680.y);
     }
 }
 
@@ -303,7 +301,7 @@ void suck_2ddf60(uint32_t a0, uint32_t a1) {
     vec3_add(ray_end, ray_end, V(a1));
 
     const uint32_t alphas = OV(0x001e6008u);
-    if (segment_collide_v(V(a1), ray_end, 0x14u, lwu(HERO + 0x2080), nullptr) != 0) {
+    if (segment_collide_v(V(a1), ray_end, 0x14u, hero_view().moby, nullptr) != 0) {
         const float dist = vec2_distance(coll_hit_point(), V(a1));
         const int32_t seg = float_to_int(fpu_div(dist, lwc1(OV(0x00161b84u))));
         for (int32_t i = seg; i < 10; ++i) {
@@ -580,7 +578,7 @@ void suck_2df1e0(uint32_t a0) {
 
     const uint32_t cls = lwu(a0 + 0x24);
     if (!(cls != 0u && lh(cls + 0x46) == 0x13) && moby_is_pickup(a0) == 0) return;
-    if (!(vec3_distance(V(a0 + 0x10), V(HERO + 0x80)) < 30.0f)) return;
+    if (!(vec3_distance(V(a0 + 0x10), hero_view().pos.ref()) < 30.0f)) return;
 
     const uint32_t alphas = OV(0x001e6008u);
     if (lh(alphas) < 8) return;
@@ -593,7 +591,7 @@ void suck_2df1e0(uint32_t a0) {
         if (vec3_distance(V(a0 + 0x10), V(pts + static_cast<uint32_t>(i) * 0x10u)) < rad) {
             const uint32_t cur_cls = lwu(a0 + 0x24);
             if (cur_cls != 0u && lh(cur_cls + 0x46) == 0x13) {
-                bolt_fly_to(a0, lwu(HERO + 0x2080), 0.0f, 0.0f);
+                bolt_fly_to(a0, hero_view().moby, 0.0f, 0.0f);
             } else {
                 pickup_collect(a0);
             }
@@ -625,7 +623,7 @@ void suck_2da360(uint32_t a0, uint32_t a1) {
                     const bool can_suck =
                         (dist2d < 15.0f) &&
                         (suck_2d9f78() == 0) &&
-                        (lw(HERO + 0x2078) < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5));
+                        (hero_view().word_2078 < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5));
                     if (!can_suck) {
                         if (lh(rec + 0x68) != 0) suck_2da1e0(m);
                     } else {
@@ -704,31 +702,30 @@ void suck_2df048(uint32_t a0) {
 
 // orig: 0x002da660
 void suck_2da660() {
-    sw(HERO + 0x2078, 0u);
-    sw(HERO + 0x207c, 0u);
+    hero_view().word_2078 = 0u;
+    hero_view().word_207c = 0u;
     for (int32_t i = 0; i < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5); ++i) {
-        const uint32_t slot_addr = SUCK_SLOTS + (static_cast<uint32_t>(i) << 2);
-        const uint32_t m = lwu(slot_addr);
+        const uint32_t m = hero_view().suck_slots[static_cast<uint32_t>(i)];
         if (m == 0u) continue;
         const uint32_t rec = class_hook_10(m);
         int32_t st = 0;
         if (rec == 0u || (st = lh(rec + 0x68)) < 3 || st >= 5 || lh(rec + 0x6a) == -1) {
             debug_printf_stub();
-            sw(slot_addr, 0u);
+            hero_view().suck_slots[static_cast<uint32_t>(i)] = 0u;
         } else if (st == 3) {
-            sw(HERO + 0x207c, lwu(HERO + 0x207c) + 1u);
+            hero_view().word_207c = hero_view().word_207c + 1u;
         } else if (st == 4) {
-            sw(HERO + 0x2078, lwu(HERO + 0x2078) + 1u);
+            hero_view().word_2078 = hero_view().word_2078.as<uint32_t>() + 1u;
         }
     }
 }
 
 // orig: 0x002da790
 void suck_cannon_update(uint32_t m) {
-    camera_request(4u, 0x753fu, OVF(0x00237798u), OVF(0x002377b8u), OVF(0x00237840u), 0x001413c8u, 5u);
+    camera_request(4u, 0x753fu, OVF(0x00237798u), OVF(0x002377b8u), OVF(0x00237840u), hero_view().word_2078.ee_addr(), 5u);
 
     const uint32_t pvar = lwu(m + 0x78);
-    const bool mode_is_3 = (lwu(0x00140404u) == 3u);
+    const bool mode_is_3 = (hero_view().slots[0].state.as<uint32_t>() == 3u);
     const uint8_t cur_state = lbu(m + 0x20);
     if (cur_state != 3u && cur_state != 0u) {
         suck_2defe0(m);
@@ -740,16 +737,15 @@ void suck_cannon_update(uint32_t m) {
     switch (st) {
     case 0: {  // init (0x002da880)
         for (int32_t i = 0; i < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5); ++i) {
-            const uint32_t slot_addr = SUCK_SLOTS + (static_cast<uint32_t>(i) << 2);
-            const uint32_t entry = lwu(slot_addr);
+            const uint32_t entry = hero_view().suck_slots[static_cast<uint32_t>(i)];
             if (entry != 0u) {
                 sw(entry + 0x94, 0u);
-                const uint32_t entry2 = lwu(slot_addr);
+                const uint32_t entry2 = hero_view().suck_slots[static_cast<uint32_t>(i)];
                 sh(entry2 + 0x34, static_cast<int16_t>(lhu(entry2 + 0x34) & 0xefffu));
             }
         }
-        const int32_t loaded = lw(HERO + 0x2078);
-        sb(HERO + 0x10ac, 0u);
+        const int32_t loaded = hero_view().word_2078;
+        hero_view().slots[0].byte_3c = 0u;
         if (loaded > 0) {
             sw(pvar + 0xc, 1u);
             moby_anim_set(m, 6u, 0, frame_scale_i(4));
@@ -770,14 +766,14 @@ void suck_cannon_update(uint32_t m) {
         if (lwu(pvar + 0x8) == 0u) {
             hero_hold_release();
         }
-        if (lw(HERO + 0x2078) > 0) {
+        if (hero_view().word_2078 > 0) {
             moby_anim_set(m, 6u, 0, frame_scale_i(4));
             sb(m + 0x20, 4u);
-        } else if ((lwu(PAD_BTN) & lwu(HERO + 0x10a0)) != 0u &&
+        } else if ((lwu(PAD_BTN) & hero_view().slots[0].button) != 0u &&
                    lwu(pvar + 0x8) == 0u &&
-                   lbu(HERO + 0x20a7) == 0u &&
-                   lbu(HERO + 0x20ac) == 0u &&
-                   frame_scale_i(15) < lw(HERO + 0x10b0) &&
+                   hero_view().byte_20a7 == 0u &&
+                   hero_view().byte_20ac == 0u &&
+                   frame_scale_i(15) < hero_view().slots[0].word_40 &&
                    suck_2d9f78() == 0) {
             hero_hold_start();
             sw(pvar + 0x4, static_cast<uint32_t>(moby_sound_start(2, 4u, m)));
@@ -791,11 +787,11 @@ void suck_cannon_update(uint32_t m) {
         if ((lbu(m + 0x70) & 2u) != 0u) {
             moby_anim_set(m, 3u, 0, frame_scale_i(5));
         }
-        if (suck_2d9f78() != 0 || lbu(HERO + 0x20ac) != 0u || lbu(HERO + 0x20a7) != 0u) {
+        if (suck_2d9f78() != 0 || hero_view().byte_20ac != 0u || hero_view().byte_20a7 != 0u) {
             stop_suck_sound(m, pvar);
             hero_hold_release();
-            const int32_t loaded = lw(HERO + 0x2078);
-            sb(HERO + 0x10ac, 0u);
+            const int32_t loaded = hero_view().word_2078;
+            hero_view().slots[0].byte_3c = 0u;
             if (loaded > 0) {
                 moby_anim_set(m, 6u, 0, frame_scale_i(4));
                 sb(m + 0x20, 4u);
@@ -819,13 +815,13 @@ void suck_cannon_update(uint32_t m) {
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pvar + 0x8)));
 
         bool keep_sucking = false;
-        if (lwu(HERO + 0x207c) != 0u) {
+        if (hero_view().word_207c != 0u) {
             keep_sucking = true;
         } else {
             const int32_t cap = (inventory_view().gold[SUCK_CANNON_ITEM] != 0u) ? 10 : 5;
-            if (lw(HERO + 0x2078) < cap && suck_2d9f78() == 0 &&
-                ((lwu(PAD_BTN) & lwu(HERO + 0x10a0)) != 0u || lwu(pvar + 0x8) != 0u) &&
-                lbu(HERO + 0x20ac) == 0u && lbu(HERO + 0x20a7) == 0u) {
+            if (hero_view().word_2078 < cap && suck_2d9f78() == 0 &&
+                ((lwu(PAD_BTN) & hero_view().slots[0].button) != 0u || lwu(pvar + 0x8) != 0u) &&
+                hero_view().byte_20ac == 0u && hero_view().byte_20a7 == 0u) {
                 keep_sucking = true;
             }
         }
@@ -834,8 +830,8 @@ void suck_cannon_update(uint32_t m) {
             hero_hold_release();
             stop_suck_sound(m, pvar);
             suck_2df048(m);
-            const int32_t loaded = lw(HERO + 0x2078);
-            sb(HERO + 0x10ac, 0u);
+            const int32_t loaded = hero_view().word_2078;
+            hero_view().slots[0].byte_3c = 0u;
             if (loaded > 0) {
                 moby_anim_set(m, 6u, 0, frame_scale_i(4));
                 sw(pvar + 0x8, 0u);
@@ -864,7 +860,7 @@ void suck_cannon_update(uint32_t m) {
             moby_anim_set(m, 6u, 0, frame_scale_i(0));
             hero_hold_release();
         }
-        if ((lwu(PAD_BTN) & lwu(HERO + 0x10a0)) == 0u) {
+        if ((lwu(PAD_BTN) & hero_view().slots[0].button) == 0u) {
             sw(pvar + 0xc, 0u);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pvar + 0x14))) != 0) {
@@ -876,12 +872,12 @@ void suck_cannon_update(uint32_t m) {
             }
         }
 
-        if (lwu(HERO + 0x2084) == 1u) {
+        if (hero_view().state.as<uint32_t>() == 1u) {
             hero_set_state(0x1eu, 1);
         }
-        if (lwu(HERO + 0x2084) == 0x1eu &&
-            (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0u &&
-            lbu(HERO + 0x20ac) == 0u) {
+        if (hero_view().state.as<uint32_t>() == 0x1eu &&
+            (lhu(hero_view().moby + 0x34) & 1u) != 0u &&
+            hero_view().byte_20ac == 0u) {
             Vec4 ray_vec{0.0f, 0.0f, 50.0f, 0.0f};
             Mat4 cam_rot{};
             mat3_copy(cam_rot, camera_view().view_matrices[0].ref());
@@ -905,25 +901,25 @@ void suck_cannon_update(uint32_t m) {
             cam_effect_add(m, color, nullptr, 0x21u, -1, 1.0f, 0.0f, 90.0f);
         }
 
-        if (lwu(HERO + 0x12b0) != 0u) {
-            sw(pvar + 0x10, lwu(HERO + 0x12b8));
+        if (hero_view().word_12b0 != 0u) {
+            sw(pvar + 0x10, hero_view().word_12b8);
             sw(pvar + 0x14, static_cast<uint32_t>(frame_scale_i(20)));
             const uint32_t cur_tgt = lwu(pvar + 0x10);
             swc1(pvar + 0x18, fpu_sub(coll_hit_point().z, lwc1(cur_tgt + 0x18)));
         }
 
         if (lwu(pvar + 0xc) == 0u &&
-            lw(HERO + 0x2078) > 0 &&
+            hero_view().word_2078 > 0 &&
             lwu(pvar + 0x8) == 0u &&
-            (lwu(PAD_BTN) & lwu(HERO + 0x10a0)) != 0u) {
-            const uint32_t hs = lwu(HERO + 0x208c);
+            (lwu(PAD_BTN) & hero_view().slots[0].button) != 0u) {
+            const uint32_t hs = hero_view().substate.as<uint32_t>();
             if (hs != 7u && hs != 3u && hs != 0x12u && hs != 0x11u &&
-                lbu(HERO + 0x20ac) == 0u &&
-                lbu(HERO + 0x20a7) == 0u &&
-                frame_scale_i(22) < lw(HERO + 0x10b0)) {
+                hero_view().byte_20ac == 0u &&
+                hero_view().byte_20a7 == 0u &&
+                frame_scale_i(22) < hero_view().slots[0].word_40) {
                 hero_hold_start();
                 moby_anim_set(m, 5u, 0, frame_scale_i(2));
-                sb(HERO + 0x10ac, 2u);
+                hero_view().slots[0].byte_3c = 2u;
                 sw(pvar + 0x8, static_cast<uint32_t>(frame_scale_i(25)));
                 start_suck_rumble(m, 5u);
             }
@@ -936,11 +932,10 @@ void suck_cannon_update(uint32_t m) {
 
         uint32_t proj = 0u;
         for (int32_t i = 0; i < (inventory_view().gold[SUCK_CANNON_ITEM] != 0u ? 10 : 5); ++i) {
-            const uint32_t slot_addr = SUCK_SLOTS + (static_cast<uint32_t>(i) << 2);
-            const uint32_t cand = lwu(slot_addr);
+            const uint32_t cand = hero_view().suck_slots[static_cast<uint32_t>(i)];
             if (cand != 0u) {
                 proj = cand;
-                sw(slot_addr, 0u);
+                hero_view().suck_slots[static_cast<uint32_t>(i)] = 0u;
                 break;
             }
         }
@@ -956,7 +951,7 @@ void suck_cannon_update(uint32_t m) {
         Mat4 cam_inv{};
         mat3_transpose(cam_inv, cam_rot);
 
-        if (lwu(HERO + 0x2084) == 0x1eu && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0u) {
+        if (hero_view().state.as<uint32_t>() == 0x1eu && (lhu(hero_view().moby + 0x34) & 1u) != 0u) {
             const Vec4 fwd_local{0.0f, 0.0f, fpu_mul(lwc1(0x0015ed60u), u2f(0x3ee47454u)), 0.0f};
             mat4_transform(V(dir_ee), fwd_local, cam_inv);
             const Vec4 muzzle_local{u2f(0x3e19999au), u2f(0x3e99999au), 1.0f, 0.0f};
@@ -964,20 +959,20 @@ void suck_cannon_update(uint32_t m) {
             vec3_add(V(from_ee), V(from_ee), camera_view().position.ref());
         } else {
             const Vec4 fwd_local{fpu_mul(lwc1(0x0015ed60u), u2f(0x3ee47454u)), 0.0f, 0.0f, 0.0f};
-            mat3_transform(V(dir_ee), fwd_local, M(HERO + 0x640));
+            mat3_transform(V(dir_ee), fwd_local, hero_view().mat_640.ref());
             moby_chain_point(m, 0u, from_ee);
             advanced_aim_shot(from_ee, dir_ee);  // enhancement: modern aim line (advanced.h)
         }
 
         V(proj + 0x10) = V(from_ee);
         moby_update_transform_kept(proj);
-        vec3_add(V(dir_ee), V(dir_ee), V(HERO + 0x100));
+        vec3_add(V(dir_ee), V(dir_ee), hero_view().vel.ref());
 
-        if (!(lwu(HERO + 0x2084) == 0x1eu && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0u)) {
+        if (!(hero_view().state.as<uint32_t>() == 0x1eu && (lhu(hero_view().moby + 0x34) & 1u) != 0u)) {
             float best_dist = 10000.0f;
             uint32_t best_m = 0u;
-            float aim_yaw = (lwu(HERO + 0x12b0) != 0u)
-                                ? lwc1(HERO + 0x12bc)
+            float aim_yaw = (hero_view().word_12b0 != 0u)
+                                ? hero_view().float_12bc
                                 : atan2_f(lwc1(dir_ee), lwc1(dir_ee + 0x4));
             const float xy_len = vec2_length(V(dir_ee));
             float aim_pitch = -atan2_f(xy_len, lwc1(dir_ee + 0x8));
@@ -1006,9 +1001,9 @@ void suck_cannon_update(uint32_t m) {
 
                             if (d3 < 2.5f) {
                                 const float hero_to_cand = atan2_f(
-                                    fpu_sub(lwc1(cand + 0x10), lwc1(HERO + 0x80)),
-                                    fpu_sub(lwc1(cand + 0x14), lwc1(HERO + 0x84)));
-                                if (angle_dist(lwc1(HERO + 0x688), hero_to_cand) < u2f(0x3f860a92u) &&
+                                    fpu_sub(lwc1(cand + 0x10), hero_view().pos.x),
+                                    fpu_sub(lwc1(cand + 0x14), hero_view().pos.y));
+                                if (angle_dist(hero_view().vec_680.z, hero_to_cand) < u2f(0x3f860a92u) &&
                                     abs_f(cand_pitch) < u2f(0x3f490fdbu)) {
                                     best_m = cand;
                                     break;
@@ -1065,14 +1060,14 @@ void suck_cannon_update(uint32_t m) {
         }
         ee_stack_free(0x20);
 
-        const int32_t rem_loaded = lw(HERO + 0x2078) - 1;
-        sw(HERO + 0x2078, static_cast<uint32_t>(rem_loaded));
+        const int32_t rem_loaded = hero_view().word_2078 - 1;
+        hero_view().word_2078 = static_cast<uint32_t>(rem_loaded);
         if (rem_loaded > 0) {
-            sb(HERO + 0x10ac, 0u);
+            hero_view().slots[0].byte_3c = 0u;
             sb(m + 0x20, 4u);
         } else {
             sw(pvar + 0x8, static_cast<uint32_t>(frame_scale_i(20)));
-            sb(HERO + 0x10ac, 0u);
+            hero_view().slots[0].byte_3c = 0u;
             sb(m + 0x20, 1u);
         }
         break;
@@ -1199,7 +1194,7 @@ void suck_camera_237798(uint32_t p0) {
 void suck_camera_2377b8(uint32_t p0) {
     hud_plain_update(p0);
     sw(p0 + 0x8, inventory_view().gold[SUCK_CANNON_ITEM] == 0u ? 5u : 10u);
-    if (lwu(HERO + 0x10b8) == 9u && lbu(HERO + 0x20a4) == 0u) {
+    if (hero_view().slots[0].item.as<uint32_t>() == 9u && hero_view().form == 0u) {
         sw(p0 + 0x7c, static_cast<uint32_t>(frame_scale_i(0x78) + 0x1e));
     } else if (lw(p0 + 0x7c) >= 31) {
         sw(p0 + 0x7c, 0x1eu);

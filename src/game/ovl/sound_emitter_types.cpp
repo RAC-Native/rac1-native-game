@@ -7,6 +7,7 @@
 // shared_height_map.cpp); the one level-only word is type 4's (L8 / L14). The dispatch is each level's own
 // (`*_sound_emitter_call`, sound.cpp). Header sound_emitter.h. An emitter's record: its update +4, its parameters +8, a size +0xc, its matrix +0x10, its position
 // +0x40, the matrix's inverse +0x50. The sound slots are 0x70 bytes: +4 playing, +0x10 volume, +0x1c emitter, +0x20 position.
+#include <game/hero/hero.h>
 #include <game/ovl/sound_emitter.h>
 
 #include <game/math/vecmath.h>
@@ -25,7 +26,6 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t STREAMS = 0x001516d0; // the music streams: the next track +0x22 / +0x23, the track +0x38, the two pauses +0x3e / +0x76
-constexpr uint32_t HERO_POS = 0x0013f3d0;
 
 // the camera (its position +0, its "ambience on" word +0x254)
 uint32_t camera() { return camera_view().position.ee_addr(); }
@@ -150,7 +150,7 @@ void emitter_fade_box_update(uint32_t em) {
 // orig: L1:0x00319f18 L2:0x002fc6f0 L3:0x002ed800 L5:0x0032ba68 L7:0x00329740 L8:0x00316e48 L9:0x00315c88 L10:0x002f6e58 L12:0x00316a20 L14:0x00316d30 L15:0x002f9230 L16:0x002f5c40 L18:0x00306dd0
 void emitter_reverb_box_update(uint32_t em) {
     const uint32_t prm = lvd::emitter_u32(em + 8);
-    const Vec4 local = to_local(em, V(HERO_POS));
+    const Vec4 local = to_local(em, hero_view().pos.ref());
     if (inside_unit_box(local)) {
         const float t = fpu_mul(fpu_add(local.x, 1.0f), 0.5f);
         const int32_t full = lw(prm + 4);
@@ -227,7 +227,7 @@ void emitter_camera_bed_update(uint32_t em) {
 void emitter_music_box_update(uint32_t em) {
     const uint32_t prm = lvd::emitter_u32(em + 8);
     if (lw(prm + 0xc) == -1) return;
-    const Vec4 local = to_local(em, V(HERO_POS));
+    const Vec4 local = to_local(em, hero_view().pos.ref());
     if (inside_unit_box(local)) {
         sw(prm + 8, 1);
         return;

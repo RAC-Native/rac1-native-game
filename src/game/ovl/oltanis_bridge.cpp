@@ -12,6 +12,7 @@
 // slot (+8 not 0) whose slot is 0xff) it is lit (2) at once. Waiting (1) it pulses its colour; the hero stepping on it (his
 // moby under him, 0x13f64c, and the halfword 0x13f65e clear) sets its bits (the save's and the level's), lights it with
 // its sound. Lit, it opens the way: the points of the path named at its pvars +0 whose w lane equals its +4 are given 0.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -193,8 +194,8 @@ void olt_class1416_update_l14(uint32_t m) {
         else if (!(0x1f < grey)) grey = 0x20;
         const uint32_t g = static_cast<uint32_t>(grey);
         sw(m + 0x90, 0x80000000u | (g << 16) | (g << 8) | g);
-        if (lwu(0x0013f64cu) != m) return;  // (the moby under the hero)
-        if (lh(0x0013f65eu) != 0) return;
+        if (hero_view().word_2fc.as<uint32_t>() != m) return;  // (the moby under the hero)
+        if (hero_view().half_30e != 0) return;
         set_uid_bit(0x0014c190u + (lwu(0x0015ed84u) << 8), m);
         set_uid_bit(L14_ADDR(0x001babd0), m);
         sb(m + 0x20, 2);

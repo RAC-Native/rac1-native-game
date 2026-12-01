@@ -5,6 +5,7 @@
 // story byte remembering it. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at
 // 0x161a00 .. 0x161a30, the camera's place 0x1675c0), the base ELF's are bare (the hero's place 0x13f3d0, the frame time
 // 0x15ed6c and its square 0x15ed70).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -234,7 +235,7 @@ void bat_class435_update_l8(uint32_t m) {
     case 3: {  // (0x002dda08)
         if (lw(L8_ADDR(0x0015f5c4)) != 0) break;
         const uint32_t path = lwu(pv + 0x60);
-        if (!(vec3_distance(V(0x0013f3d0), lvd::path_row(path + (lvd::path_u32(path) << 4))) < lwc1(pv + 0x8c))) break;  // (its last point)
+        if (!(vec3_distance(hero_view().pos.ref(), lvd::path_row(path + (lvd::path_u32(path) << 4))) < lwc1(pv + 0x8c))) break;  // (its last point)
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x94))) == 0) break;
         sh(m + 0x32, 0x40);
         sb(m + 0x20, 4);
@@ -366,7 +367,7 @@ void bat_class435_update_l8(uint32_t m) {
         vec3_add(V(pos), V(pos), V(vel));
         // (the probe: the level's stub, 0 always)
         if (zero_stub() != 0 || lwc1(pos) < 5.0f || 500.0f < lwc1(pos) || lwc1(pos + 4) < 5.0f || 500.0f < lwc1(pos + 4) ||
-            lwc1(pos + 8) < 5.0f || 500.0f < lwc1(pos + 8) || vec3_distance(V(0x0013f3d0), V(pos)) < 16.0f)
+            lwc1(pos + 8) < 5.0f || 500.0f < lwc1(pos + 8) || vec3_distance(hero_view().pos.ref(), V(pos)) < 16.0f)
             sb(m + 0x20, 6);
         break;
     }

@@ -1,5 +1,6 @@
 // Novalis's (level 1) variants of the hero's input / hurt functions. Addresses are
 // Novalis's; the code is Veldin's minus the features Novalis's build does not have.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
@@ -8,7 +9,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = g::PLAYER;
 float fs6c() { return lwc1(0x0015ed6c); }
 }  // namespace
 
@@ -22,12 +22,12 @@ float fs6c() { return lwc1(0x0015ed6c); }
 // (sub-states 0x12 / 0x11 / 3: the grab 0x82, the water hurt states 0x75 / 0x76).
 // orig: L1:0x00231580 L2:0x0021ff70
 int32_t hero_hurt_l1(int32_t knock) {
-    if (lw(P + 0x208c) == 0x14 || lw(P + 0x208c) == 7) return 0;
-    if (lw(P + 0x2084) == 0x32) return 0;
-    if (lw(P + 0x1c0) != 0) return 0;
+    if (hero_view().substate == 0x14 || hero_view().substate == 7) return 0;
+    if (hero_view().state == 0x32) return 0;
+    if (hero_view().word_1c0 != 0) return 0;
     if (lw(OV(0x0015f5c4)) != 0) return 0;
-    sw(P + 0x2280, 0);
-    const uint32_t hm = lwu(P + 0x2080);
+    hero_view().attacker = 0;
+    const uint32_t hm = hero_view().moby;
     const uint32_t idx = lbu(hm + 0xa4);
     if (idx == 0xff) return 0;
     const uint32_t rec = coll_contact(idx);
@@ -36,7 +36,7 @@ int32_t hero_hurt_l1(int32_t knock) {
     const uint32_t lvl = lwu(0x0015ed84);
     sw(0x0013df88 + lvl * 4, lwu(0x0013df88 + lvl * 4) + 1);
     sw(0x0015eea8, lwu(0x0015eea8) + 1);
-    sw(P + 0x2280, lwu(rec + 0x20));
+    hero_view().attacker = lwu(rec + 0x20);
     if (knock == 0) return 1;
     sub_00206c08();
     int32_t scaled = 0;
@@ -46,25 +46,25 @@ int32_t hero_hurt_l1(int32_t knock) {
         push = V(rec + 0x10);
         if (lwc1(rec + 0x1c) == u2f(0x45afdf66u)) scaled = 1;
     } else if (lwu(rec + 0x20) != 0) {
-        vec3_sub(push, V(P + 0x80), V(lwu(rec + 0x20) + 0x10));
+        vec3_sub(push, hero_view().pos.ref(), V(lwu(rec + 0x20) + 0x10));
     } else {
-        push.x = cos_vu(angle_add(lwc1(P + 0x98), u2f(0x40490fdbu)));
-        push.y = sin_vu(angle_add(lwc1(P + 0x98), u2f(0x40490fdbu)));
+        push.x = cos_vu(angle_add(hero_view().rot.z, u2f(0x40490fdbu)));
+        push.y = sin_vu(angle_add(hero_view().rot.z, u2f(0x40490fdbu)));
         push.z = 0.0f;
     }
-    const uint32_t mode = lbu(P + 0x20a4);
+    const uint32_t mode = hero_view().form;
     if (mode == 0) {
-        const uint32_t att = lwu(P + 0x2280);
+        const uint32_t att = hero_view().attacker;
         const int32_t cls = att != 0 ? lh(att + 0xa6) : -1;
         if (att != 0 && (cls == 0x4eb || cls == 0x558)) {
             hero_set_state(0x80, 1);
             return 1;
         }
-        const uint32_t sub = lwu(P + 0x208c);
+        const uint32_t sub = hero_view().substate.as<uint32_t>();
         uint32_t st = 0x16;
         if (sub == 0x16) {  // hanging: let go
             hero_set_state(0x6d, 1);
-            swc1(P + 0x128, fs6c() * 7.0f);
+            hero_view().vec_120.z = fs6c() * 7.0f;
             return 1;
         }
         if (!on_aridia() && (sub == 0x12 || sub == 0x11 || sub == 3)) {
@@ -81,7 +81,7 @@ int32_t hero_hurt_l1(int32_t knock) {
         }
         hero_set_state(st, 1);
         float s = fs6c() * u2f(0x40b66666u), z = fs6c() * u2f(0x4019999au);
-        if (lbu(P + 0x12e7) != 0) {
+        if (hero_view().byte_12e7 != 0) {
             s = 0.0f;
             z = fs6c() * u2f(0x3fd9999au);
         }
@@ -91,8 +91,8 @@ int32_t hero_hurt_l1(int32_t knock) {
         hero_set_state(0x56, 1);
         sub_00210c80_v(push, scaled, fs6c() * 5.0f, fs6c() * u2f(0x4019999au));
     }
-    vec3_add(V(P + 0xe0), V(P + 0xe0), push);
-    vec3_add(V(P + 0x100), V(P + 0x100), push);
+    vec3_add(hero_view().move_vel.ref(), hero_view().move_vel.ref(), push);
+    vec3_add(hero_view().vel.ref(), hero_view().vel.ref(), push);
     return 1;
 }
 

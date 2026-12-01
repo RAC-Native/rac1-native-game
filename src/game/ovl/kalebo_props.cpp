@@ -7,6 +7,7 @@
 // 1442, a two-way switch that flips when hit (0x330000) or when Ratchet, swinging past it in the hero state 0x28, moves
 // across it the way it faces (hero +0x5a8: 3 or 2). Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare.
 // Registered in kalebo_mobys.cpp; checked by batch 250 (class800 .. class1891 and the P16.4 checks).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
@@ -23,7 +24,6 @@ namespace {
 using kalebo::Frame;
 using kalebo::tick32;
 
-constexpr uint32_t kHeroPos = 0x0013f3d0;  // the hero's position (PLAYER + 0x80)
 
 // One of the two pad builds: its two colours, its box in its own frame (six floats: x above / below, y, z), its lit time.
 struct PadBuild {
@@ -46,11 +46,11 @@ void pad_update(uint32_t m, const PadBuild& b) {
         sb(m + 0x30, 0xff);
         return;
     case 1: {
-        if (!(vec3_distance(V(m + 0x10), V(kHeroPos)) < 16.0f)) return;
+        if (!(vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 16.0f)) return;
         Mat4 to_local;
         mat3_transpose(to_local, M(m + 0xc0));
         Vec4 d;
-        vec3_sub(d, V(kHeroPos), V(m + 0x10));
+        vec3_sub(d, hero_view().pos.ref(), V(m + 0x10));
         if (b.w_cleared) d.w = 0.0f;
         mat4_transform(d, d, to_local);
         const uint32_t box = b.box;
@@ -119,11 +119,11 @@ void kal_class1561_update_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t stage = lwu(pv + 8);
     if (stage == 0) {
-        if (point_in_box(kHeroPos, lw(pv)) != 0 && lw(0x001413dc) == 0xf) sw(pv + 8, 1);
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && hero_view().substate == 0xf) sw(pv + 8, 1);
     } else if (stage == 1) {
-        if (lw(0x001413d4) == 0x42) {
+        if (hero_view().state == 0x42) {
             sw(pv + 8, 0);
-        } else if (point_in_box(kHeroPos, lw(pv + 4)) != 0 && lbu(0x0013d421) == 0) {
+        } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013d421) == 0) {
             sb(0x0013d421, stage);
             sound_play_indexed(1, 0, 0);
             sub_00263d40(TXT(0x53d6), -1);  // ("You just earned a Skill Point!")
@@ -206,23 +206,22 @@ void kal_switch_flip_l16(uint32_t m) {
 // orig: L16:0x002e54a0
 void kal_class1442_update_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t P = 0x0013f350;
     switch (lbu(m + 0x20)) {
     case 0:
         sb(m + 0x20, 1);
         swc1(pv, rand_angle());
         break;
     case 1: {
-        if (tick32(pv + 4) != 0 && vec2_distance(V(m + 0x10), V(kHeroPos)) < 4.0f && lw(0x001413d4) == 0x28 &&
-            lw(P + 0x5a8) != -1) {
+        if (tick32(pv + 4) != 0 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 4.0f && hero_view().state == 0x28 &&
+            hero_view().rail_lean != -1) {
             Vec4 v;
             mat3_transform(v, V(L16_ADDR(0x00161df0)), M(m + 0xc0));
             vec3_add(v, v, V(m + 0x10));
-            vec3_sub(v, v, V(kHeroPos));
-            mat3_transform(v, v, M(P + 0x40));
+            vec3_sub(v, v, hero_view().pos.ref());
+            mat3_transform(v, v, hero_view().move_matrix.ref());
             if (abs_f(v.y) < u2f(0x3dcccccdu)) {  // (0.1)
                 const float x = v.x;
-                if ((0.0f < x && lw(P + 0x5a8) == 3) || (x < 0.0f && lw(P + 0x5a8) == 2)) {
+                if ((0.0f < x && hero_view().rail_lean == 3) || (x < 0.0f && hero_view().rail_lean == 2)) {
                     kal_switch_flip_l16(m);
                     moby_sound_start(1, 0, m);
                 }

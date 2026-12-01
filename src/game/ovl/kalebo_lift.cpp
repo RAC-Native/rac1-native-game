@@ -9,6 +9,7 @@
 // to its top (pvars +0xb8 the rise, +0xbc the spacing), turning with the frame counter, each one the other way, their
 // colour from the level's two by its speed. Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare. Registered
 // in kalebo_mobys.cpp; checked by batch 250 (class1826, cb2e84e8, the P16.6 checks).
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -28,8 +29,6 @@ namespace rac1 {
 namespace {
 using kalebo::Frame;
 
-constexpr uint32_t HERO = 0x0013f350u;
-constexpr uint32_t HERO_POS = 0x0013f3d0u;
 
 float dt() { return lwc1(0x0015ed6cu); }   // the frame's time scale
 float dt2() { return lwc1(0x0015ed70u); }  // its square
@@ -37,7 +36,7 @@ float dt2() { return lwc1(0x0015ed70u); }  // its square
 uint32_t lift_cylinder(uint32_t pv) { return lvd::box(lvd::CYLINDERS, lw(pv + 0xa0)); }
 
 // Ratchet stands on the lift `m` (his moby under him, his halfword +0x30e clear)
-bool hero_aboard(uint32_t m) { return lwu(HERO + 0x2fc) == m && lh(HERO + 0x30e) == 0; }
+bool hero_aboard(uint32_t m) { return hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0; }
 
 // its sound (the slot pvars +0xb4) stopped if it plays
 void lift_sound_stop(uint32_t m, uint32_t pv) {
@@ -78,10 +77,10 @@ void kal_class1826_update_l16(uint32_t m) {
     }
     case 2: {  // (0x002e80ac)
         lift_sound_stop(m, pv);
-        if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 20.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 20.0f) {
             const float other = stop_height(lbu(m + 0xbc) != 0);
             swc1(p + 8, other);
-            if (abs_f(fpu_sub(lwc1(HERO_POS + 8), other)) < 1.0f) {  // (called from the other stop)
+            if (abs_f(fpu_sub(hero_view().pos.z, other)) < 1.0f) {  // (called from the other stop)
                 sb(m + 0xbc, (lbu(m + 0xbc) + 1u) & 1u);
                 swc1(pv + 0xa8, lwc1(p + 8));
                 sw(pv + 0xb0, 0);
@@ -101,8 +100,8 @@ void kal_class1826_update_l16(uint32_t m) {
     case 3: {  // (0x002e8290)
         const float rate = lwc1(L16_ADDR(0x00161ebc));
         float target = lwc1(pv + 0xa8), accel = fpu_mul(rate, dt2());
-        if (!(2.25f < vec2_distance(V(HERO_POS), lvd::shape_row(lift_cylinder(pv) + 0x30))) &&
-            !(1.0f < abs_f(fpu_sub(fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8)), 2.0f))) && !(lwc1(m + 0x18) < lwc1(pv + 0xa8))) {
+        if (!(2.25f < vec2_distance(hero_view().pos.ref(), lvd::shape_row(lift_cylinder(pv) + 0x30))) &&
+            !(1.0f < abs_f(fpu_sub(fpu_sub(lwc1(m + 0x18), hero_view().pos.z), 2.0f))) && !(lwc1(m + 0x18) < lwc1(pv + 0xa8))) {
             target = lwc1(m + 0x18);  // (Ratchet riding it down: held where it is, 4 times the rate)
             accel = fpu_mul(fpu_mul(rate, 4.0f), dt2());
         }

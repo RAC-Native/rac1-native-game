@@ -4,6 +4,7 @@
 //
 // The pvars: +0 the home place, +0x10 the moby it waits for (its index; -1 none), +0x14 the speed, +0x18 / +0x1c the boxes
 // that send it out / back (-1 none).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class196.h>
 
 #include <game/math/vecmath.h>
@@ -62,12 +63,12 @@ void class196_update(uint32_t m) {
     }
     case 4:  // (L15:0x002bdf6c)
         sw(pv + 0x14, 0);
-        if (point_in_box(0x0013f3d0, lw(pv + 0x18)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18)) == 0) break;
         if (reverse) moby_sound_start(0, 0, m);
         sb(m + 0x20, 2);
         break;
     case 5:  // (L15:0x002bdfa4)
-        if (point_in_box(0x0013f3d0, lw(pv + 0x1c)) != 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c)) != 0) break;
         if (reverse) moby_sound_start(0, 0, m);
         sb(m + 0x20, 6);
         break;

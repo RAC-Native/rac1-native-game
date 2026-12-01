@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 2a: the beehive. Header novalis_mobys2.h. Addresses are Novalis's (`orig: L1:`);
 // Novalis-only data is L1_ADDR, the globals the
 // engine shares with Veldin are the level's own (OV).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/ovl_common.h>
@@ -88,8 +89,8 @@ void beehive_update_l1(uint32_t m) {
     swc1(bp + 0xb4, u2f(0x41500000u));
     sw(bp + 0x78, 0);
     sw(bp + 0x7c, 0);
-    const float dy = lwc1(0x0013f350 + 0x84) - lwc1(m + 0x14);
-    const float dx = lwc1(0x0013f350 + 0x80) - lwc1(m + 0x10);
+    const float dy = hero_view().pos.y - lwc1(m + 0x14);
+    const float dx = hero_view().pos.x - lwc1(m + 0x10);
     const float ang = angle_add(atan2_f(dx, dy), u2f(0x40490fdbu));
     move_state_start(b, rec, 5, 8, 0, ang);
     sb(b + 0x20, 9);

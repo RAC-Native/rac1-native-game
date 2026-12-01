@@ -3,6 +3,7 @@
 // items attached to their joints (each a menu moby with its own update), the item 0x18's orbs
 // circling, the hero's animation for the weapon in hand queued (0x1b9fc0) and streamed from the
 // stash / the disc into the menu's two big buffers.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl_reloc.h>
@@ -359,9 +360,8 @@ void hero_model_refresh(uint32_t m) {
     hero_chain_world(m);
     hero_slot_mobys_update();
     sub_00234808();
-    constexpr uint32_t H = 0x0013f350;
-    for (uint32_t k : {0x11d0u, 0x11d4u, 0x1220u}) {
-        const uint32_t o = lwu(H + k);
+    for (uint32_t a : {hero_view().slots[4].moby.ee_addr(), hero_view().slots[4].moby_2.ee_addr(), hero_view().slots[5].moby.ee_addr()}) {
+        const uint32_t o = lwu(a);
         if (o != 0) sh(o + 0x34, lhu(o + 0x34) & 0xfffeu);
     }
 }
@@ -590,7 +590,7 @@ void hero_panel_weapon(uint32_t w, uint32_t& last) {
     if (cur != cls && loaded) {
         menu_moby_free(m);
         if (lbu(NODE_A + 1) != 0) sub_0024f608(lwu(w + 0x44), NODE_A);
-        const uint32_t held = lwu(0x00140408);
+        const uint32_t held = hero_view().slots[0].item.as<uint32_t>();
         if (held != 0 && item != held) hero_slot_close(0, 0);
         sw(OV(0x00160010), lw(MS + 0x118) == 0 ? 1u : 0u);
         item_class_load(static_cast<uint32_t>(cls), -1);
@@ -725,12 +725,12 @@ int32_t menu_hero_update(uint32_t w) {
         const uint32_t off = 0x78 + k * 4;
         uint32_t m = lwu(w + off);
         const int32_t cur = m != 0 ? lh(m + 0xa6) : -1;
-        const int32_t cls = static_cast<int32_t>(k) < static_cast<int32_t>(lbu(0x00141347)) ? 0x1df : -1;
+        const int32_t cls = static_cast<int32_t>(k) < static_cast<int32_t>(hero_view().drones_alive) ? 0x1df : -1;
         if (cur == cls) continue;
         m = static_cast<uint32_t>(menu_moby_free(m));
         if (cls != -1) {
             m = menu_moby_spawn(0x1df);
-            const float rise = static_cast<int32_t>(k) < static_cast<int32_t>(lbu(0x00141346)) ? 0.0f : 3.0f;
+            const float rise = static_cast<int32_t>(k) < static_cast<int32_t>(hero_view().drone_count) ? 0.0f : 3.0f;
             swc1(OV(0x001b9f90) + k * 4, rise);
             sw(OV(0x001b9fa8) + k * 4, 0);
             if (m != 0) {

@@ -3,6 +3,7 @@
 // its four switches, class 1302), and its bolts' animation. Header blarg_own.h; registered in blarg_mobys.cpp (its draw
 // callback, 0x2f6dd0, is blarg_part2's). Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the bolts'
 // points at 0x1db0f0, their drift at 0x1db870, the barrier's tuning at 0x161dfc .. 0x161e54), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/blarg_own.h>
@@ -15,7 +16,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 its position, +0x23c the moby it touches, +0x2080 its moby)
 constexpr uint32_t HELP = 0x00141968;    // the help messages' records (8 bytes each: count, longest time in 600ths, levels)
 constexpr uint32_t HELP_GADGEBOTS = HELP + 0x2b * 8;  // help message 0x2b's
 const float kDegree = u2f(0x3c8efa35u);  // pi / 180
@@ -140,14 +140,14 @@ void blg_class1035_update_l6(uint32_t m) {
         if (vec3_distance(V(pos), V(L6_ADDR(0x00167540))) < 48.0f) {  // (the camera's position)
             approach_f(pv + 0x18, 1.0f, fpu_add(dt(), dt()));
             barrier_line(m, sp, lwc1(m + 0x48));
-            if (shock_counts(pv) && coll_hit_moby() == lwu(PLAYER + 0x2080)) count_shock(pv);
+            if (shock_counts(pv) && coll_hit_moby() == hero_view().moby) count_shock(pv);
             barrier_line(m, sp, angle_add(lwc1(m + 0x48), u2f(0x40490fdbu)));
-            if (shock_counts(pv) && coll_hit_moby() == lwu(PLAYER + 0x2080)) count_shock(pv);
-            if (lwu(PLAYER + 0x23c) == m) {  // the hero against it: thrown back to his side
+            if (shock_counts(pv) && coll_hit_moby() == hero_view().moby) count_shock(pv);
+            if (hero_view().word_23c.as<uint32_t>() == m) {  // the hero against it: thrown back to his side
                 const uint32_t rel = sp + 0x70, push = sp + 0x40;
-                vec3_sub(V(rel), V(PLAYER + 0x80), V(pos));
+                vec3_sub(V(rel), hero_view().pos.ref(), V(pos));
                 vec3_set_length(V(push), V(m + 0xc0), 0.0f < vec3_dot(V(rel), V(m + 0xc0)) ? 1.0f : -1.0f);
-                moby_hit_record(lwu(PLAYER + 0x2080), push);
+                moby_hit_record(hero_view().moby, push);
                 if (shock_counts(pv)) count_shock(pv);
             }
         } else {

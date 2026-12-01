@@ -8,6 +8,7 @@
 // (halfword, 0 forward, 1 back), its start / end angles +0x80 / +0x84, its sweep offset +0x88 and span +0x8c, its home z
 // +0x90, its burst count +0x94 (halfword), its pause count +0x98 (word; 0: every other tick), its burst / pause counter
 // +0x9c (halfword) and its shot collision flag +0x9e (byte).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/ovl.h>
@@ -170,7 +171,7 @@ void umb_class1126_update_l7(uint32_t m) {
             }
 
             sh(pv + 0x7c, static_cast<uint32_t>(frame_scale_i(6)));
-            const float dist = vec2_distance(V(m + 0x10), V(0x0013f3d0));
+            const float dist = vec2_distance(V(m + 0x10), hero_view().pos.ref());
             if (!(55.0f < dist)) {
                 if (!(35.0f < dist) || lbu(m + 0x31) != 0) return;
             }

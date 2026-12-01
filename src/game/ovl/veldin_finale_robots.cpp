@@ -18,6 +18,7 @@
 // knock-back), +0x138, +0x140, +0x180 the target's record (target_select's 0x48 bytes: +0x180 its point, +0x1c0 its moby,
 // +0x1c4 the result: 2 = none), +0x1d0 the throw's velocity, +0x1e0 its path, +0x1e8 its turn's speed, +0x1ec its
 // heading's offset, +0x1f0 its walking speed, +0x1f4 its pop, +0x1f8 its glow's phase.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -35,7 +36,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position, +0x208c his mode, +0x560 his point record, +0x2080 his moby)
 constexpr float TWO_PI = 6.2831854820251465f;
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
@@ -92,7 +92,7 @@ void vf_robot_frame_l18(uint32_t m) {
     sw(m + 0x90, c);
     if (lwc1(m + 0x18) < 100.0f && lbu(m + 0x20) != 7) sb(m + 0x20, 6);
     swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), lwc1(L18_ADDR(0x001625fc))));
-    if ((lw(0x001413d4) == 0x72 || lw(L18_ADDR(0x0015f5c4)) == 2) && lbu(m + 0x20) != 7) {  // (0x002fc238) held hidden
+    if ((hero_view().state == 0x72 || lw(L18_ADDR(0x0015f5c4)) == 2) && lbu(m + 0x20) != 7) {  // (0x002fc238) held hidden
         sb(m + 0x20, 8);
         to_rest(m);
         hide(m);
@@ -149,14 +149,14 @@ void vf_robot_frame_l18(uint32_t m) {
     const uint32_t path = lvd::path(lw(pv + 0x1e0));
     target_select(m, target, 0, 0, path + 0x10, lvd::path_n(path), 512.0f);
     if (lw(pv + 0x1c4) == 2) {
-        if (lw(HERO + 0x208c) == 0xf) {
-            const uint32_t rec = lwu(HERO + 0x560);
+        if (hero_view().substate == 0xf) {
+            const uint32_t rec = hero_view().word_560.as<uint32_t>();
             lvd::path_copy_row(target, rec + (lvd::path_u32(rec) << 4));
         } else {
-            lq_sq(target, HERO + 0x80);
+            lq_sq(target, hero_view().pos.ee_addr());
         }
     }
-    if (lwu(pv + 0x1c0) == 0) sw(pv + 0x1c0, lwu(HERO + 0x2080));
+    if (lwu(pv + 0x1c0) == 0) sw(pv + 0x1c0, hero_view().moby);
 }
 
 // The robot's step toward the EE point `goal`: turned toward it (its heading's offset +0x1ec added), its speed +0x1f0

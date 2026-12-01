@@ -7,6 +7,7 @@
 // the walker record, +0xe8 its fall's speed, +0x120 its path follower (+0x120 the point, +0x124 the direction, +0x130 its path),
 // +0x134 its path's index, +0x150 the turn's speed, +0x154 the wait between spreads, +0x156 the wait before it may turn back,
 // +0x15c the alert's time, +0x160 the joint it scales.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -28,7 +29,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position)
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
@@ -38,7 +38,7 @@ float heading_to(uint32_t m, float x, float y) { return atan2_f(fpu_sub(x, lwc1(
 
 // The heading from the hero to the moby.
 float away_from_hero(uint32_t m) {
-    return atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(HERO + 0x80)), fpu_sub(lwc1(m + 0x14), lwc1(HERO + 0x84)));
+    return atan2_f(fpu_sub(lwc1(m + 0x10), hero_view().pos.x), fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
 }
 
 // Its end: an explosion half a unit above its place, its bolts, removed.
@@ -65,7 +65,7 @@ void mine_layer_hits_l3(uint32_t m) {
     int32_t kind = moby_hit_react_r(m, hit, pv + 0x20, 0, state, &damage, nullptr, 4);
     if (state != 1 && lbu(m + 0x20) != 5) {
         const uint32_t src = lwu(hit + 0x20);
-        if (src == 0 || src == lwu(0x001403e0)) swc1(from, away_from_hero(m));
+        if (src == 0 || src == hero_view().slots[0].moby) swc1(from, away_from_hero(m));
         else swc1(from, atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(src + 0x10)), fpu_sub(lwc1(m + 0x14), lwc1(src + 0x14))));
         const float health = fpu_sub(lwc1(pv + 0x20), damage);
         swc1(pv + 0x20, health);
@@ -366,8 +366,8 @@ void kerwan_class627_update_l3(uint32_t m) {
             const uint32_t l = lwu(pv + 0x68);
             if (l == 0 || lbu(l + 0x20) == 0xfe || lbu(l + 0x20) == 0xfd || frame_scale_i(0x1518) < lw(pv + 0x6c)) sb(m + 0x20, 5);
         }
-        const uint32_t hero = lwu(0x001413d0);  // (the hero's moby)
-        if (vec2_distance(V(hero + 0x10), V(m + 0x10)) < 0.5f && abs_f(fpu_sub(lwc1(m + 0x18), lwc1(0x0013f3d8))) < 0.25f) {
+        const uint32_t hero = hero_view().moby;  // (the hero's moby)
+        if (vec2_distance(V(hero + 0x10), V(m + 0x10)) < 0.5f && abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 0.25f) {
             sb(m + 0x20, 4);
             break;
         }

@@ -4,6 +4,7 @@
 // whole grid up and drives its waves. Ported by hand from Rilgar's own code (L5:0x30ca80 and its helpers 0x30d5c0,
 // 0x30d6a0), the original's order of calls and float operations kept; with the 1.02 build's two changes (1.02 Gameplay
 // fix 21, always on the PAL 2.00 disc: fixes102.h).
+#include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/enhance/fixes102.h>
@@ -20,7 +21,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHero = 0x0013f350;  // the hero's block (+0x80 his position, +0x2f0 his water height, +0x2084 /
                                         // +0x208c his state and the previous one)
 constexpr uint32_t kCellSize = 0x1190;
 float dt() { return lwc1(0x0015ed6c); }   // the frame's time scale
@@ -112,7 +112,7 @@ void ril_class831_update_l5(uint32_t m) {
     };
     // the hero on the valve: Ratchet's state 0x6a (+0x198 2) counts a try (0x161d1c)
     auto count_try = [] {
-        if (lw(kHero + 0x2084) == 0x6a && lw(kHero + 0x198) == 2) sw(L5_ADDR(0x00161d1cu), lwu(L5_ADDR(0x00161d1cu)) + 1);
+        if (hero_view().state == 0x6a && hero_view().state_frames == 2) sw(L5_ADDR(0x00161d1cu), lwu(L5_ADDR(0x00161d1cu)) + 1);
     };
     // its height toward `target` (the level's rates 0x161d30 / 0x161d34), its group with it
     auto move_to = [m, pv](float target, bool carry) {
@@ -230,12 +230,12 @@ void ril_class831_update_l5(uint32_t m) {
     case 3: {  // (0x0030d0d0) a flood stage waiting: carries Ratchet swimming within 16 below its surface; Ratchet on the
                // valve within 10: rises (8)
         const uint32_t pos = m + 0x10;
-        if (vec2_distance(V(pos), V(kHero + 0x80)) < 16.0f && lwc1(kHero + 0x88) < lwc1(m + 0x18) && lw(kHero + 0x208c) == 0x11 &&
-            lwc1(kHero + 0x2f0) < lwc1(m + 0x18))
-            swc1(kHero + 0x2f0, lwc1(m + 0x18));
-        if (lw(pv + 0x10) >= 0 && vec2_distance(V(pos), V(kHero + 0x80)) < 10.0f) {
-            const uint32_t on = lwu(kHero + 0x2fc);  // (the moby he stands on)
-            if (on != 0 && lh(kHero + 0x30e) == 0 && lh(on + 0xa6) == 0x33e) {
+        if (vec2_distance(V(pos), hero_view().pos.ref()) < 16.0f && hero_view().pos.z < lwc1(m + 0x18) && hero_view().substate == 0x11 &&
+            hero_view().water_z < lwc1(m + 0x18))
+            hero_view().water_z = lwc1(m + 0x18);
+        if (lw(pv + 0x10) >= 0 && vec2_distance(V(pos), hero_view().pos.ref()) < 10.0f) {
+            const uint32_t on = hero_view().word_2fc.as<uint32_t>();  // (the moby he stands on)
+            if (on != 0 && hero_view().half_30e == 0 && lh(on + 0xa6) == 0x33e) {
                 sw(pv + 0x1c, 0);
                 sb(m + 0x20, 8);
                 sw(L5_ADDR(0x00161d20u), 0);
@@ -271,7 +271,7 @@ void ril_class831_update_l5(uint32_t m) {
         swc1(sp + 4, 338.0f);
         swc1(sp, 211.0f);
         swc1(sp + 8, 25.0f);
-        if (vec3_distance(V(sp), V(kHero + 0x80)) < 6.0f && lw(L5_ADDR(0x00161d2cu)) == 0) {  // at the valve, once
+        if (vec3_distance(V(sp), hero_view().pos.ref()) < 6.0f && lw(L5_ADDR(0x00161d2cu)) == 0) {  // at the valve, once
             const bool above = lwc1(L5_ADDR(0x00161d24u)) < lwc1(m + 0x18);
             sw(L5_ADDR(0x00161d2cu), 1);
             if (above) sw(L5_ADDR(0x00161d20u), 5);

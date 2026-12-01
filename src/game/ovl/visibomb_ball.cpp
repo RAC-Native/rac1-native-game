@@ -1,5 +1,6 @@
 // Ported overlay code: the Visibomb Gun's guided rocket (class 0xac, update 0x2b6140),
 // its exhaust nozzle / tail-fin animation, detonation particles, and camera/fog teardown.
+#include <game/hero/hero.h>
 #include <game/ovl/visibomb_ball.h>
 
 #include <game/collision/collision.h>
@@ -18,7 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350u;
 constexpr uint32_t PAD = 0x0013c940u;
 
 void stop_ball_sound(uint32_t m, uint32_t slot_addr) {
@@ -50,13 +50,13 @@ void visibomb_ball_update(uint32_t m) {
         return;
     }
 
-    const int32_t hstate = lw(P + 0x2084);
+    const int32_t hstate = hero_view().state;
     if (hstate == 0x16 || hstate == 0x3d || hstate == 0x72) {
         visibomb_ball_2b5b20(m, pv);
         return;
     }
 
-    const int32_t gstate = lw(P + 0x208c);
+    const int32_t gstate = hero_view().substate;
     if (gstate == 2 || gstate == 4 || gstate == 3 || gstate >= 13 ||
         gstate == 7 || gstate == 0xa || gstate == 0x10 || gstate == 5) {
         visibomb_ball_2b5b20(m, pv);
@@ -71,12 +71,12 @@ void visibomb_ball_update(uint32_t m) {
         visibomb_ball_2b5b20(m, pv);
         return;
     }
-    if (lwu(P + 0x300) == 0) {
+    if (hero_view().word_300.as<uint32_t>() == 0) {
         visibomb_ball_2b5b20(m, pv);
         return;
     }
 
-    const uint32_t ride = lwu(P + 0x2fc);
+    const uint32_t ride = hero_view().word_2fc.as<uint32_t>();
     if (ride != 0) {
         const int16_t rcls = lh(ride + 0xa6);
         if (rcls == 0x13e || rcls == 0x46f) {
@@ -130,8 +130,8 @@ void visibomb_ball_update(uint32_t m) {
             static_cast<int32_t>(static_cast<uint32_t>(frame_scale_i(0xbb8)) - static_cast<uint32_t>(frame_scale_i(5)));
         if (lw(pv + 0x10) < steer_start) {
             const float dt = lwc1(0x0015ed60u);
-            const float stick_y = lwc1(P + 0x1d24);
-            const float stick_x = lwc1(P + 0x1d20);
+            const float stick_y = hero_view().stick_move.y;
+            const float stick_x = hero_view().stick_move.x;
             float turn_x = lwc1(pv + 0x18);
             float turn_y = lwc1(pv + 0x1c);
 
@@ -249,7 +249,7 @@ void visibomb_ball_update(uint32_t m) {
 
     uint32_t ignore = m;
     if (static_cast<int32_t>(static_cast<uint32_t>(frame_scale_i(0xbb8)) - 0x28u) < lw(pv + 0x10)) {
-        ignore = lwu(P + 0x2080);
+        ignore = hero_view().moby;
     }
 
     bool hit_hero = false;
@@ -258,7 +258,7 @@ void visibomb_ball_update(uint32_t m) {
         bool valid_hit = false;
         if (hit_moby != 0) {
             sb(m + 0xbc, 2u);
-            hit_hero = (hit_moby == lwu(P + 0x2080));
+            hit_hero = (hit_moby == hero_view().moby);
             V(m + 0x10) = coll_hit_point();
             valid_hit = true;
         } else if (coll_hit_flags_signed() > 0) {
@@ -358,7 +358,7 @@ void visibomb_ball_2b5b20(uint32_t p0, uint32_t p1) {
         sw(hand_pv + 0x4, 0u);
     }
 
-    sw(P + 0x1fe0, 0u);
+    hero_view().word_1fe0 = 0u;
     visibomb_ball_2eba18(lwu(p1 + 0x14));
     sw(p1 + 0x14, 0u);
     hero_set_state(0u, 1);
@@ -468,13 +468,13 @@ void visibomb_ball_203b78() {
 
 // orig: 0x002eba18
 void visibomb_ball_2eba18(uint32_t p0) {
-    const uint32_t hero = lwu(P + 0x2080);
+    const uint32_t hero = hero_view().moby;
     const float dx = fpu_sub(lwc1(hero + 0x10), camera_view().position.x);
     const float dy = fpu_sub(lwc1(hero + 0x14), camera_view().position.y);
     const float yaw_to = atan2_f(dx, dy);
     const float adist = angle_dist(camera_view().angles.z, yaw_to);
 
-    if (adist < u2f(0x3f0efa35u) && vec3_distance(V(P + 0x80), camera_view().position.ref()) < 8.0f) {
+    if (adist < u2f(0x3f0efa35u) && vec3_distance(hero_view().pos.ref(), camera_view().position.ref()) < 8.0f) {
         const float k = u2f(0x3c9374bcu);
         camera_view().transition_kind = 0u;
         sh(p0 + 0x7e, 2u);

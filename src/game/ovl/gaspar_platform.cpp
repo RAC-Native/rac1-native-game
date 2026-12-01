@@ -5,6 +5,7 @@
 //
 // The pvars: the attach frame +0x20, the tilt +0x60 / +0x64 and its rates +0x70 / +0x74, set up +0x80, its rest height +0x84,
 // the timer since the hero stepped on +0x88, its two bobs +0x90 .. +0x9c. Gaspar's tuning in its data 0x1619f4 .. 0x161a18.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gaspar_mobys.h>
 #include <game/ovl/ovl.h>
@@ -25,7 +26,6 @@ struct Frame {
     Frame& operator=(const Frame&) = delete;
 };
 
-constexpr uint32_t HERO = 0x0013f350;
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
 const float kDegree = u2f(0x3c8efa35u);
@@ -64,13 +64,13 @@ void gas_class664_update_l9(uint32_t m) {
         sw(pv + 0x80, 1);
         swc1(pv + 0x84, lwc1(m + 0x18));
     }
-    if (lh(HERO + 0x30e) == 0 && lwu(HERO + 0x2fc) == m) {  // the hero on it
+    if (hero_view().half_30e == 0 && hero_view().word_2fc.as<uint32_t>() == m) {  // the hero on it
         if (lw(pv + 0x88) == 0) moby_sound_start(0, 0, m);
         if (lw(pv + 0x88) < frame_scale_i(30)) sw(pv + 0x88, static_cast<uint32_t>(frame_scale_i(30)));
     }
     if (lw(pv + 0x88) != 0) {
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x88)));
-        vec3_sub(V(sp + 0x20), V(HERO + 0x80), V(m + 0x10));
+        vec3_sub(V(sp + 0x20), hero_view().pos.ref(), V(m + 0x10));
         const float along = vec3_dot(V(sp + 0x20), V(m + 0xc0));
         const float across = vec3_dot(V(sp + 0x20), V(m + 0xd0));
         const float k = lwc1(L9_ADDR(0x001619f4));
@@ -81,9 +81,9 @@ void gas_class664_update_l9(uint32_t m) {
         swc1(m + 0x18, z);
         if (quarter < old_z && z <= quarter) moby_sound_start(1, 0, m);
         // the hero carried: his place turned with the tilt, less where he is; plus its fall
-        point_turned(HERO + 0x80, sp + 0x50, m + 0x10, sp + 0x30, pv + 0x60);
-        vec3_sub(V(HERO + 0xf0), V(sp + 0x50), V(HERO + 0x80));
-        swc1(HERO + 0xf8, fpu_add(lwc1(HERO + 0xf8), fpu_sub(lwc1(m + 0x18), lwc1(sp + 0x48))));
+        point_turned(hero_view().pos.ee_addr(), sp + 0x50, m + 0x10, sp + 0x30, pv + 0x60);
+        vec3_sub(hero_view().vec_f0.ref(), V(sp + 0x50), hero_view().pos.ref());
+        hero_view().vec_f0.z = fpu_add(hero_view().vec_f0.z, fpu_sub(lwc1(m + 0x18), lwc1(sp + 0x48)));
     } else {
         tilt(pv, 0.0f, 0.0f, L9_ADDR(0x00161a10), L9_ADDR(0x00161a14), L9_ADDR(0x00161a18));
         const float z = lwc1(m + 0x18);
@@ -141,13 +141,13 @@ void gas_class1293_update_l9(uint32_t m) {
         default:
             return;
     }
-    if (lh(HERO + 0x30e) == 0 && lwu(HERO + 0x2fc) == m) {  // the hero on it
+    if (hero_view().half_30e == 0 && hero_view().word_2fc.as<uint32_t>() == m) {  // the hero on it
         if (lw(pv + 0x88) == 0) moby_sound_start(0, 0, m);
         if (lw(pv + 0x88) < frame_scale_i(30)) sw(pv + 0x88, static_cast<uint32_t>(frame_scale_i(30)));
     }
     if (lw(pv + 0x88) != 0) {
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x88)));
-        vec3_sub(V(sp + 0x20), V(HERO + 0x80), V(m + 0x10));
+        vec3_sub(V(sp + 0x20), hero_view().pos.ref(), V(m + 0x10));
         const float along = vec3_dot(V(sp + 0x20), V(m + 0xc0));
         const float across = vec3_dot(V(sp + 0x20), V(m + 0xd0));
         const float k = lwc1(L9_ADDR(0x00161dc4));
@@ -158,9 +158,9 @@ void gas_class1293_update_l9(uint32_t m) {
         swc1(m + 0x18, z);
         if (low < old_z && z <= low) moby_sound_start(1, 0, m);
         // the hero carried: his place turned with the tilt, less where he is; plus its fall
-        point_turned(HERO + 0x80, sp + 0x50, m + 0x10, sp + 0x30, pv + 0x60);
-        vec3_sub(V(HERO + 0xf0), V(sp + 0x50), V(HERO + 0x80));
-        swc1(HERO + 0xf8, fpu_add(lwc1(HERO + 0xf8), fpu_sub(lwc1(m + 0x18), lwc1(sp + 0x48))));
+        point_turned(hero_view().pos.ee_addr(), sp + 0x50, m + 0x10, sp + 0x30, pv + 0x60);
+        vec3_sub(hero_view().vec_f0.ref(), V(sp + 0x50), hero_view().pos.ref());
+        hero_view().vec_f0.z = fpu_add(hero_view().vec_f0.z, fpu_sub(lwc1(m + 0x18), lwc1(sp + 0x48)));
     } else {
         float z = lwc1(m + 0x18);
         const float rate = fpu_mul(lwc1(L9_ADDR(0x00161dcc)), dt());

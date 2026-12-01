@@ -4,6 +4,7 @@
 // or the hero presses it; classes 1421 (a flap) and 1424 (a sliding door) that open for good once the hero stands in
 // their box with the item 0x13dd4c. Headers orxon_mobys.h / orxon_classes.h, registered in orxon_mobys.cpp; level 10's
 // own addresses (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/orxon_classes.h>
@@ -99,7 +100,7 @@ void orx_class1015_update_l10(uint32_t m) {
             }
             ee_stack_free(0x10);
         }
-        if (!blocked) blocked = orx_2d9000_l10(m, camera_view().position.ref()) || orx_2d9000_l10(m, V(HERO_POS));  // (the camera, the hero)
+        if (!blocked) blocked = orx_2d9000_l10(m, camera_view().position.ref()) || orx_2d9000_l10(m, hero_view().pos.ref());  // (the camera, the hero)
         if (blocked) sb(m + 0x20, 3);
         break;
     }
@@ -192,7 +193,7 @@ void orx_class1421_update_l10(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0:
         sb(m + 0x30, 0xff);
-        if (lbu(HERO_FORM) != 0 || flag_set(m)) {
+        if (hero_view().form != 0 || flag_set(m)) {
             open_now();
             break;
         }
@@ -200,14 +201,14 @@ void orx_class1421_update_l10(uint32_t m) {
         sb(m + 0x20, 1);
         break;
     case 1: {
-        if (lbu(HERO_FORM) != 0 || flag_set(m)) {
+        if (hero_view().form != 0 || flag_set(m)) {
             open_now();
             break;
         }
-        if (point_in_box(HERO_POS, lw(pv + 0xc)) == 0 && lbu(0x0013dd4c) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc)) == 0 && lbu(0x0013dd4c) == 0) break;
         if (lw(pv) <= 0 || lw(pv + 0x10) <= 0) break;
         flag_mark(m);
-        if (point_in_box(HERO_POS, lw(pv + 0xc)) != 0) cam_entry_mark(lw(pv + 0x10));
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc)) != 0) cam_entry_mark(lw(pv + 0x10));
         sw(pv + 8, static_cast<uint32_t>(float_to_int(frame_scale_f(90.0f))));
         sb(m + 0x20, 2);
         break;
@@ -219,7 +220,7 @@ void orx_class1421_update_l10(uint32_t m) {
         break;
     }
     case 3:
-        if (lbu(HERO_FORM) != 0 || flag_set(m)) break;
+        if (hero_view().form != 0 || flag_set(m)) break;
         swc1(m + 0x44, angle_add(lwc1(m + 0x44), u2f(0x3fb2b8c2u)));
         sb(m + 0x20, 0);
         break;
@@ -248,7 +249,7 @@ void orx_class1424_update_l10(uint32_t m) {
     case 0:
         sb(m + 0x30, 0xff);
         lq_sq(pv, m + 0x10);
-        if (lbu(HERO_FORM) != 0 || flag_set(m)) {  // open at once: 1.5 back along its heading
+        if (hero_view().form != 0 || flag_set(m)) {  // open at once: 1.5 back along its heading
             swc1(frame, fpu_mul(cos_vu(angle_add(lwc1(m + 0x48), half_turn)), 1.5f));
             swc1(frame + 4, fpu_mul(sin_vu(angle_add(lwc1(m + 0x48), half_turn)), 1.5f));
             sw(frame + 8, 0);
@@ -261,7 +262,7 @@ void orx_class1424_update_l10(uint32_t m) {
         sb(m + 0x20, 1);
         break;
     case 1:
-        if (lbu(HERO_FORM) != 0 || flag_set(m)) {
+        if (hero_view().form != 0 || flag_set(m)) {
             sb(m + 0x20, 3);
             lq_sq(m + 0x10, pv);
             blocker(false);
@@ -289,7 +290,7 @@ void orx_class1424_update_l10(uint32_t m) {
         break;
     }
     case 3:
-        if (lbu(HERO_FORM) != 0 || flag_set(m)) break;
+        if (hero_view().form != 0 || flag_set(m)) break;
         lq_sq(m + 0x10, pv);
         sb(m + 0x20, 0);
         break;

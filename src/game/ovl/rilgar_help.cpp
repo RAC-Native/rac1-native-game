@@ -18,6 +18,7 @@
 //   +0x40 the box of the hint 0x7dd (slot 0x48)          +0x48 the box of the hint 0x4e20 (slot 0x4a)
 //   +0x50 the box of the swimming hint 0x3f0 (slot 0x44) +0x54 a moby index to wake (-1 once woken), +0x58 a switch column
 //   +0x60 the falls counted in the boxes +0x34 / +0x38   +0x68 the frames swum in the box +0x50
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
@@ -32,12 +33,10 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;       // the hero's block (+0x80 his position, +0x2084 his state before, +0x208c his state)
-constexpr uint32_t HERO = 0x0013f3d0;    // his position
 constexpr uint32_t STATS = 0x00141848;   // the statistics records (8 bytes each, as the game record's)
 constexpr uint32_t RECORD = 0x00141968;  // the game record (slot n at + n * 8)
 
-bool hero_in(uint32_t pv, uint32_t off) { return point_in_box(HERO, lw(pv + off)) != 0; }
+bool hero_in(uint32_t pv, uint32_t off) { return point_in_box(hero_view().pos.ee_addr(), lw(pv + off)) != 0; }
 
 // the frames since the time (in play steps, the half at `when`) of a record
 int32_t frames_since(uint32_t when) {
@@ -60,7 +59,7 @@ void ril_class1347_update_l5(uint32_t m) {
     // level); swimming in state 0x11, or with the item byte 0x13d395, the hint is barred for good (its count 0xffff)
     if (hero_in(pv, 0x50)) {
         bool hinted = false;
-        if (lw(P + 0x208c) == 0x12) {
+        if (hero_view().substate == 0x12) {
             const int32_t frames = lw(pv + 0x68);
             sw(pv + 0x68, static_cast<uint32_t>(frames + 1));
             if (frame_scale_i(0x168) < frames) {
@@ -68,7 +67,7 @@ void ril_class1347_update_l5(uint32_t m) {
                 hinted = true;
             }
         }
-        if (!hinted && (lw(P + 0x208c) == 0x11 || lbu(0x0013d395) != 0)) sh(RECORD + 0x220, 0xffff);
+        if (!hinted && (hero_view().substate == 0x11 || lbu(0x0013d395) != 0)) sh(RECORD + 0x220, 0xffff);
     }
 
     // ---- the box +0x40: the hint 0x7dd an hour (scaled) after the statistic +0x48's time, unless given on this level
@@ -92,7 +91,7 @@ void ril_class1347_update_l5(uint32_t m) {
     // ---- the box +0x24, the hero on no moby: without the Hoverboard (item 0x16) its hint 0x138a every 18 seconds (slot
     // 0x23); with it the hint 0x138b (slot 0x24: the first visit only counted), barred for good once he rides it (0x13)
     if (inventory_view().owned[0x16] == 0) {
-        if (hero_in(pv, 0x24) && lw(P + 0x2fc) == 0) {
+        if (hero_in(pv, 0x24) && hero_view().word_2fc == 0) {
             if (hint_due(RECORD + 0x11a)) {
                 sub_00203908(0x138a, 0x23);
             } else {
@@ -100,8 +99,8 @@ void ril_class1347_update_l5(uint32_t m) {
             }
         }
     } else {
-        if (hero_in(pv, 0x24) && lw(P + 0x2fc) == 0) hint_visit(RECORD + 0x120, 0x138b, 0x24);
-        if (lw(P + 0x208c) == 0x13) sh(RECORD + 0x120, 0xffff);
+        if (hero_in(pv, 0x24) && hero_view().word_2fc == 0) hint_visit(RECORD + 0x120, 0x138b, 0x24);
+        if (hero_view().substate == 0x13) sh(RECORD + 0x120, 0xffff);
     }
 
     // ---- the slot 0x26 given fewer than twice: with the switch +0x20 done its neighbour slot 0x25 counted; else, at the
@@ -123,14 +122,14 @@ void ril_class1347_update_l5(uint32_t m) {
     }
 
     // ---- the flag 0x13d388 set, the slot 0x22 never given: the hint 0x1389 when the hero is in state 0x16
-    if (lbu(0x0013d388) != 0 && lhu(RECORD + 0x110) == 0 && lw(P + 0x208c) == 0x16) sub_00203908(0x1389, 0x22);
+    if (lbu(0x0013d388) != 0 && lhu(RECORD + 0x110) == 0 && hero_view().substate == 0x16) sub_00203908(0x1389, 0x22);
 
     // ---- the falls' hint (slot 0x5e, until given): the hero in state 0xa before in a box +0x34 / +0x38 counts the slot;
     // a fall (state 0x12) whose last grounded point (+0x10) is in one of the boxes is counted at +0x60 (the point cleared);
     // from the second, the hint 0x138e while he is in one of the boxes
     if (lhu(RECORD + 0x2f0) == 0) {
-        if (lw(P + 0x2084) == 0xa && (hero_in(pv, 0x34) || hero_in(pv, 0x38))) hero_stat_use(RECORD + 0x2f0);
-        if (lw(P + 0x208c) == 0x12) {
+        if (hero_view().state == 0xa && (hero_in(pv, 0x34) || hero_in(pv, 0x38))) hero_stat_use(RECORD + 0x2f0);
+        if (hero_view().substate == 0x12) {
             const uint32_t grounded = pv + 0x10;
             if (point_in_box(grounded, lw(pv + 0x34)) != 0 || point_in_box(grounded, lw(pv + 0x38)) != 0) {
                 vec_clear(V(grounded));
@@ -154,7 +153,7 @@ void ril_class1347_update_l5(uint32_t m) {
     if (sleeper != -1 && switch_done(lwu(pv + 0x58)) && switch_done(lwu(pv + 0x20))) {
         bool wake = lw(L5_ADDR(0x0015f5cc)) < 5;
         if (!wake) {
-            const uint32_t on = lwu(P + 0x2fc);
+            const uint32_t on = hero_view().word_2fc.as<uint32_t>();
             wake = on != 0 && (lh(on + 0xa6) == 0x3e6 || lh(on + 0xa6) == 0x33e);
         }
         if (wake) {
@@ -164,8 +163,8 @@ void ril_class1347_update_l5(uint32_t m) {
     }
 
     // ---- the hero's position kept, and where he last was on the ground
-    V(pv) = V(HERO);
-    if (lh(P + 0x30e) == 0) V(pv + 0x10) = V(HERO);
+    V(pv) = hero_view().pos.ref();
+    if (hero_view().half_30e == 0) V(pv + 0x10) = hero_view().pos.ref();
 }
 
 }  // namespace rac1

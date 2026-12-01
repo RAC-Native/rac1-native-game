@@ -4,6 +4,7 @@
 // +0x90 ..) is near, has the hero carry the switches (+0xf0 / +0xf4) to their places, opens the gate (class 65, +0x104)
 // and at the end gives the O2 Mask (item 6) and asks for the level change. On a PAL 2.00 disc the scene's walk-to
 // flag is the 1.02 build's byte (see pok_2d14b0_l11). The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -31,7 +32,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHeroPos = 0x0013f3d0;  // the hero's position (the hero's block 0x13f350 + 0x80)
 
 uint32_t moby_at(uint32_t index) { return lwu(L11_ADDR(0x0015ffd8u)) + (index << 8); }  // the level's moby `index`
 uint32_t pv_moby(uint32_t pv, uint32_t off) { return moby_at(lwu(pv + off)); }          // the moby a pvar word names
@@ -64,8 +64,8 @@ void pok_2cb990_l11(uint32_t gate) {
 // orig: L11:0x0030a480
 bool pok_30a480_l11(uint32_t m) {
     if (lbu(m + 0x20) != 1) return false;
-    const uint32_t held = lwu(0x0013f64c);
-    if (held != m || lh(0x0013f65e) != 0) return false;
+    const uint32_t held = hero_view().word_2fc.as<uint32_t>();
+    if (held != m || hero_view().half_30e != 0) return false;
     sb(held + 0x20, 2);
     if (lbu(held + 0x53) != 0) moby_anim_set(held, 0, 0, frame_scale_i(0x14));
     return true;
@@ -321,7 +321,7 @@ void pok_2d27b0_l11(uint32_t m) {
         break;
     }
     if (looking) {
-        const Vec4 target = V(kHeroPos);
+        const Vec4 target = hero_view().pos.ref();
         Vec4 eye = V(m + 0x10), dv{};
         eye.z = fpu_add(eye.z, 1.0f);
         vec3_sub(dv, target, eye);
@@ -411,7 +411,7 @@ void pok_2d14b0_l11(uint32_t m) {
             pok_30a840_l11(pv_moby(pv, 0xf4));
             return;
         }
-        if (collected(lwu(pv + 0x108)) && vec3_distance(V(kHeroPos), lvd::shape_row(box(0xe4) + 0x30)) < 12.0f) {
+        if (collected(lwu(pv + 0x108)) && vec3_distance(hero_view().pos.ref(), lvd::shape_row(box(0xe4) + 0x30)) < 12.0f) {
             sw(pv + 0x158, 1);
             place_at(box(0xe4));
             pok_2d2088_l11(m, 6);
@@ -428,8 +428,8 @@ void pok_2d14b0_l11(uint32_t m) {
     }
     case 1:  // (0x002d18ac)
         if (lh(pv + 0x56) != 0) {
-            if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 6.0f) pok_2d2088_l11(m, 3);
-        } else if (lh(0x0013f65e) == 0 && talk_update(m, talk) != 0) {
+            if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 6.0f) pok_2d2088_l11(m, 3);
+        } else if (hero_view().half_30e == 0 && talk_update(m, talk) != 0) {
             hero_walk_to_l1(2.5f, m);
             pok_2d2088_l11(m, 2);
         }
@@ -438,15 +438,15 @@ void pok_2d14b0_l11(uint32_t m) {
         if (lw(L11_ADDR(0x0015f5c4u)) != 2) pok_2d2088_l11(m, 3);
         break;
     case 3:  // (0x002d194c)
-        if (6.0f < vec2_distance(V(m + 0x10), V(kHeroPos)) && pok_2d2340_l11(m, kHeroPos) && near == 1) pok_2d2088_l11(m, 4);
+        if (6.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) && pok_2d2340_l11(m, hero_view().pos.ee_addr()) && near == 1) pok_2d2088_l11(m, 4);
         break;
     case 4:  // (0x002d199c)
-        if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 3.0f || !pok_2d2340_l11(m, kHeroPos) || near == 2) pok_2d2088_l11(m, 3);
-        else if (8.0f < vec2_distance(V(m + 0x10), V(kHeroPos))) pok_2d2088_l11(m, 5);
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f || !pok_2d2340_l11(m, hero_view().pos.ee_addr()) || near == 2) pok_2d2088_l11(m, 3);
+        else if (8.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref())) pok_2d2088_l11(m, 5);
         break;
     case 5:  // (0x002d1a20)
-        if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 3.0f || !pok_2d2340_l11(m, kHeroPos) || near == 2) pok_2d2088_l11(m, 3);
-        else if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 4.0f) pok_2d2088_l11(m, 4);
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 3.0f || !pok_2d2340_l11(m, hero_view().pos.ee_addr()) || near == 2) pok_2d2088_l11(m, 3);
+        else if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 4.0f) pok_2d2088_l11(m, 4);
         break;
     case 6: {  // (0x002d1ab8)
         const uint32_t goal = pv + 0x120;
@@ -542,7 +542,7 @@ void pok_2d14b0_l11(uint32_t m) {
         pok_2d2088_l11(m, 0xe);
         break;
     case 14:  // (0x002d1fb0)
-        if (!collected(lwu(pv + 0x118)) || lw(0x001413d4) == 0x32) break;
+        if (!collected(lwu(pv + 0x118)) || hero_view().state == 0x32) break;
         if (talk_update(m, talk) != 0) {
             hero_walk_to_l1(2.5f, m);
             pok_2d2088_l11(m, 0xf);

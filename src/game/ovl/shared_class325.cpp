@@ -5,6 +5,7 @@
 // 0x15ed64, the view's up axis 0x13f5e0). Header shared_class325.h.
 //
 // The pvars: +0 the velocity, +0x10 .. +0x18 the spin, +0x20 the fuse, +0x24 the moby that fired it (not hit by its nose).
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class325.h>
 
 #include <game/math/vecmath.h>
@@ -74,7 +75,7 @@ void class325_update(uint32_t m) {
     }
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x20))) != 0 || sphere_collide(m + 0x10, 0.5f, 0, lwu(pv + 0x24)) != 0) {
         explosion_effect(m, pv, m + 0x10, 5, 2, 4, 0, 1, 5, -1, 0, 0.0f, 0.0f, 1.0f, 0.5f, 9.0f, 1.0f, 15.0f);
-        sphere_collide(m + 0x10, 1.0f, 0, lwu(0x001413d0));
+        sphere_collide(m + 0x10, 1.0f, 0, hero_view().moby);
         moby_retire(m);
         return;
     }
@@ -127,7 +128,7 @@ void class325_draw(uint32_t m) {
     vec3_add(V(centre), V(off_x), V(m + 0x10));
     vec3_sub(V(frame), V(OV(0x00166dc0)), V(centre));
     vec3_set_length(V(frame), V(frame), 1.0f);
-    vec3_cross_ba(V(frame + 0x10), V(frame), V(0x0013f5e0));
+    vec3_cross_ba(V(frame + 0x10), V(frame), hero_view().up.ref());
     vec3_set_length(V(frame + 0x10), V(frame + 0x10), -1.0f);
     vec3_cross_ba(V(frame + 0x20), V(frame + 0x10), V(frame));
     for (uint32_t k = 0; k < 4; ++k) sw(colours + k * 4, 0x202020ffu);

@@ -21,6 +21,7 @@
 // States (the table L17:0x1e6e70): 0 set up, 1 on the pad (the prompt), 2 the fade in (boards), 3 nothing, 4 flies, 5 lands
 // (back on its pad), 6 nothing, 7 the loss's countdown (the hero lost), 8 the fight won (to the landing box), 9 the fade
 // out, then the moby goes, 10 nothing.
+#include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
 #include <game/collision/collision.h>
@@ -60,7 +61,6 @@ namespace {
 float dt() { return lwc1(0x0015ed6c); }  // the frame's time scale
 float tune(uint32_t at) { return lwc1(at); }
 
-constexpr uint32_t P = 0x0013f350;  // the hero (+0x2080 his moby, +0x15f0 .. the HUD's ship record: +0x15fc its health)
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address)
 struct Frame {
@@ -108,8 +108,8 @@ bool checkpoint_taken(uint32_t m) {
 
 // the hero off the ship: his moby's vehicle word, his state 0, the hydro display
 void hero_off() {
-    const uint32_t hm = lwu(P + 0x2080);
-    sb(P + 0x20a5, 0);
+    const uint32_t hm = hero_view().moby;
+    hero_view().byte_20a5 = 0;
     sw(hm + 0x98, 0);
     hero_set_state(0, 1);
     hydro_2eac18(0);
@@ -170,7 +170,7 @@ void vo_2ec150_l17(uint32_t m, uint32_t pv) {
     const Frame f(144);
     const uint32_t sp = f.sp, from = sp, ahead = sp + 0x10;
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x84))) == 0 || (lwu(0x0013caf0) & 0x28u) == 0 ||
-        lbu(P + 0x15f6) == 0)
+        hero_view().ship_ammo == 0)
         return;
     const uint32_t k = (lhu(pv + 0x6a) + 1u) & 3u;
     sh(pv + 0x6a, k);
@@ -180,7 +180,7 @@ void vo_2ec150_l17(uint32_t m, uint32_t pv) {
     const float speed = fpu_mul(tune(L17_ADDR(0x00162074)), tune(L17_ADDR(0x001620a0)));
     if (class295_launch(m, from, lwu(pv + 0xec), m + 0x40, frame_scale_i(0x12c), speed) != 0) {
         moby_sound_start(2, 0, m);
-        sb(P + 0x15f6, lbu(P + 0x15f6) - 1u);
+        hero_view().ship_ammo = hero_view().ship_ammo - 1u;
         sw(pv + 0x84, lwu(L17_ADDR(0x00162078)));
     }
 }
@@ -211,7 +211,7 @@ void vo_2edf10_l17(uint32_t m, uint32_t yaw_in, uint32_t pitch_in) {
         const float y = lwc1(yaw_in);
         const float goal = 0.0f < turn ? fpu_sub(-1.0f, y) : fpu_sub(1.0f, y);
         swc1(yaw_in, fpu_add(fpu_mul(goal, k), y));
-        sb(P + 0x160f, lbu(P + 0x160f) | 2u);
+        hero_view().byte_160f = hero_view().byte_160f | 2u;
     }
     const float lim = u2f(0x3f060a92u);  // (30 degrees)
     float k, goal;
@@ -228,7 +228,7 @@ void vo_2edf10_l17(uint32_t m, uint32_t yaw_in, uint32_t pitch_in) {
     }
     const float p = lwc1(pitch_in);
     swc1(pitch_in, fpu_add(fpu_mul(fpu_sub(goal, p), k), p));
-    sb(P + 0x160f, lbu(P + 0x160f) | 2u);
+    hero_view().byte_160f = hero_view().byte_160f | 2u;
 }
 
 // The flight: the speed (+0x64: the boost button 0x40 to L17:0x162008, else back to 0x162004; eased up over the flight's
@@ -281,7 +281,7 @@ void vo_2ec360_l17(uint32_t m, uint32_t pv) {
     if (lw(L17_ADDR(0x00162014)) < lh(pv + 0x68)) {
         const uint32_t yaw_in = sp + 0x110, pitch_in = sp + 0x114;
         float lim_y = tune(L17_ADDR(0x001620b4)), lim_p = tune(L17_ADDR(0x001620c4));
-        const float sy = lwc1(0x00141070), sp_ = lwc1(0x00141074);
+        const float sy = hero_view().stick_move.x, sp_ = hero_view().stick_move.y;
         swc1(yaw_in, sy);
         swc1(pitch_in, sp_);
         if ((lwu(0x0013cae0) & 0x200u) != 0) {  // R1: the slow turn
@@ -419,8 +419,8 @@ void vo_2ec360_l17(uint32_t m, uint32_t pv) {
             const uint32_t met = coll_hit_moby();
             if (met != 0 && lh(met + 0xa6) != 0x15b) {  // a moby (not a hull cannon): the hits' cooldown
                 if (lw(pv + 0xdc) == 0) {
-                    const float left = fpu_sub(lwc1(P + 0x15fc), tune(L17_ADDR(0x00162060)));
-                    swc1(P + 0x15fc, left);
+                    const float left = fpu_sub(hero_view().ship_shield, tune(L17_ADDR(0x00162060)));
+                    hero_view().ship_shield = left;
                     if (left < 0.0f) {  // shot down by the crash
                         // (the original also sets the triangle's edge and the normal to length 1 in its frame, which nothing reads)
                         const uint32_t bounce = sp + 0x30;
@@ -432,7 +432,7 @@ void vo_2ec360_l17(uint32_t m, uint32_t pv) {
                     sw(pv + 0xdc, lwu(L17_ADDR(0x0016215c)));
                 }
             } else {  // the world or a hull cannon: shot down at once
-                sw(P + 0x15fc, 0);
+                hero_view().ship_shield.set_as<uint32_t>(0);
                 explosion_effect(m, push, 0, 0x1e, 0xa, 0x18, -1, 1, 1, -1, 0, 8.0f, 100.0f, 16.0f, 8.0f, 9.0f, 1.0f, 50.0f);
                 sh(pv + 0x62, lhu(L17_ADDR(0x0016217c)));
                 sb(m + 0x20, 7);
@@ -463,10 +463,10 @@ void vo_class1379_update_l17(uint32_t m) {
         if (!(st == 7 || st == 1 || st == 2)) {
             const uint32_t hit = sub_0025a420(m, 0x30001u, 0);
             if (hit != 0 && lbu(m + 0x20) == 4) {
-                const float health = lwc1(P + 0x15fc), dmg = lwc1(hit + 0x2c);
+                const float health = hero_view().ship_shield, dmg = lwc1(hit + 0x2c);
                 const uint32_t dir = sp + 0x20;
                 if (dmg < health) {
-                    swc1(P + 0x15fc, fpu_sub(health, dmg));
+                    hero_view().ship_shield = fpu_sub(health, dmg);
                     if ((lwu(hit + 0x30) & 1u) != 0) {
                         swc1(L17_ADDR(0x001676e0), 1.0f);
                         sw(L17_ADDR(0x001676e8), static_cast<uint32_t>(frame_scale_i(4)));
@@ -485,15 +485,15 @@ void vo_class1379_update_l17(uint32_t m) {
                     vec_from_spherical_v(V(dir), lwc1(pv + 0x64), lwc1(pv + 0x38), -lwc1(pv + 0x34));
                     swc1(L17_ADDR(0x001676e0), u2f(0x3e4ccccdu));
                     sw(L17_ADDR(0x001676e8), static_cast<uint32_t>(frame_scale_i(5)));
-                    sw(P + 0x15fc, 0);
+                    hero_view().ship_shield.set_as<uint32_t>(0);
                     sb(m + 0x20, 7);
                     sh(pv + 0x62, static_cast<uint32_t>(frame_scale_i(0x1e)));
-                    const uint32_t hm = lwu(P + 0x2080);
-                    swc1(P + 0x88, fpu_add(lwc1(P + 0x88), u2f(0x3e4ccccdu)));
+                    const uint32_t hm = hero_view().moby;
+                    hero_view().pos.z = fpu_add(hero_view().pos.z, u2f(0x3e4ccccdu));
                     sw(hm + 0x98, 0);
                     hero_set_state(0, 1);
-                    sh(P + 0x15f4, 0xffffu);
-                    sw(P + 0x15f0, 0);
+                    hero_view().half_15f4 = 0xffffu;
+                    hero_view().ship_moby = 0;
                     explosion_effect(m, dir, 0, 0xa, 3, 0x10, -1, 1, 1, -1, 0, 0.0f, 0.0f, 4.0f, 2.0f, 9.0f, 1.0f, 15.0f);
                     sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                 }
@@ -501,8 +501,8 @@ void vo_class1379_update_l17(uint32_t m) {
         }
     }
     sb(m + 0xa4, 0xff);
-    if (lwu(P + 0x15f0) == m)  // the HUD's bar: the health in 200ths of the full health L17:0x162084
-        swc1(P + 0x1608, eer::cvt_w(fpu_mul(fpu_div(lwc1(P + 0x15fc), tune(L17_ADDR(0x00162084))), 200.0f)));
+    if (hero_view().ship_moby == m)  // the HUD's bar: the health in 200ths of the full health L17:0x162084
+        hero_view().float_1608 = eer::cvt_w(fpu_mul(fpu_div(hero_view().ship_shield, tune(L17_ADDR(0x00162084))), 200.0f));
 
     switch (lbu(m + 0x20)) {  // (the table L17:0x1e6e70)
     case 0: {  // (0x002ed310): set up
@@ -538,7 +538,7 @@ void vo_class1379_update_l17(uint32_t m) {
     }
     case 1: {  // (0x002ed4e0): on its pad, the prompt; the triangle boards it
         bool go = false;
-        if (moby_sphere_gap(m, lwu(P + 0x2080)) < tune(L17_ADDR(0x00161fe0)) && !gameplay102_talk_blocked()) {  // (1.02 Gameplay, fix 10)
+        if (moby_sphere_gap(m, hero_view().moby) < tune(L17_ADDR(0x00161fe0)) && !gameplay102_talk_blocked()) {  // (1.02 Gameplay, fix 10)
             if (hud_message_request(7, TXT(0x53e4)) != 0) go = (lwu(0x0013cae4) & 0x10u) != 0;
         }
         if (go) {
@@ -555,21 +555,21 @@ void vo_class1379_update_l17(uint32_t m) {
     case 2: {  // (0x002ed5a4): the fade in; then Ratchet aboard, the flight starts
         fade_toward(pv, 1.0f);
         if (lwc1(pv + 0x130) != 1.0f) break;
-        sw(P + 0x15f0, m);
-        sb(P + 0x15f6, lbu(L17_ADDR(0x00162064)));
-        sb(P + 0x15f8, lbu(L17_ADDR(0x00162068)));
-        sb(P + 0x160e, 1);
-        sb(P + 0x15f7, lbu(L17_ADDR(0x00162068)));
-        swc1(P + 0x15fc, tune(L17_ADDR(0x00162058)));
-        sh(P + 0x15f4, lhu(m + 0xa6));
+        hero_view().ship_moby = m;
+        hero_view().ship_ammo = lbu(L17_ADDR(0x00162064));
+        hero_view().byte_15f8 = lbu(L17_ADDR(0x00162068));
+        hero_view().byte_160e = 1;
+        hero_view().ship_ammo_max = lbu(L17_ADDR(0x00162068));
+        hero_view().ship_shield = tune(L17_ADDR(0x00162058));
+        hero_view().half_15f4 = lhu(m + 0xa6);
         sw(pv + 0xf0, 0);
         sw(pv + 0xf4, 0xff);
-        swc1(P + 0x1600, tune(L17_ADDR(0x00162084)));
-        swc1(P + 0x1604, 100.0f);
-        sb(P + 0x15fb, 3);
-        sb(P + 0x15f9, 3);
-        sb(P + 0x15fa, 3);
-        sb(P + 0x160f, 0);
+        hero_view().ship_shield_max = tune(L17_ADDR(0x00162084));
+        hero_view().float_1604 = 100.0f;
+        hero_view().byte_15fb = 3;
+        hero_view().byte_15f9 = 3;
+        hero_view().byte_15fa = 3;
+        hero_view().byte_160f = 0;
         music_track_request(2, 4);
         if (lw(pv + 0x120) != -1) {
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x120));
@@ -596,13 +596,13 @@ void vo_class1379_update_l17(uint32_t m) {
         swc1(pv + 0xbc, fpu_mul(tune(L17_ADDR(0x00162038)), k));
         sw(pv + 0xb8, 0);
         sh(m + 0x32, 0xff);
-        sw(lwu(P + 0x2080) + 0x98, 0xffffffffu);
+        sw(hero_view().moby + 0x98, 0xffffffffu);
         vec_from_spherical_v(V(pv), tune(L17_ADDR(0x00161fe4)), lwc1(pv + 0x38), -lwc1(pv + 0x34));
         ship_group(pv, 1);
         vo_253a90_l17(0x325, 0, 0, -1);
         swc1(m + 0x18, fpu_add(lwc1(m + 0x18), 3.0f));
         swc1(m + 0x2c, fpu_mul(lwc1(lwu(m + 0x24) + 0x24), tune(L17_ADDR(0x0016209c))));
-        sb(P + 0x20a5, 1);
+        hero_view().byte_20a5 = 1;
         if (lw(pv + 0x108) == -1) sw(pv + 0x108, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         visibomb_203b18();
         sw(L17_ADDR(0x0015f608), 2);
@@ -623,12 +623,12 @@ void vo_class1379_update_l17(uint32_t m) {
             sb(m + 0x20, 8);
         }
         if (lwc1(pv + 0x130) != 0.0f) fade_toward(pv, 0.0f);
-        if ((lbu(P + 0x160f) & 1u) != 0) sb(m + 0x20, 5);
+        if ((hero_view().byte_160f & 1u) != 0) sb(m + 0x20, 5);
         break;
     }
     case 5: {  // (0x002ed8e8): back on its pad, Ratchet off at the landing box
         hero_off();
-        sub_002359f8(static_cast<uint32_t>(lh(P + 0x160c)), 0);
+        sub_002359f8(static_cast<uint32_t>(hero_view().half_160c), 0);
         lq_sq(m + 0x10, pv + 0x40);
         lq_sq(m + 0x40, pv + 0x50);
         swc1(m + 0x2c, lwc1(lwu(m + 0x24) + 0x24));
@@ -649,7 +649,7 @@ void vo_class1379_update_l17(uint32_t m) {
         sw(L17_ADDR(0x0015f608), 2);
         if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x62))) == 0) break;
         visibomb_ball_203b78();
-        sw(lwu(P + 0x2080) + 0x98, 0);
+        sw(hero_view().moby + 0x98, 0);
         hero_lost();
         hydro_2eac18(0);
         music_track_request(0, 5);
@@ -692,7 +692,7 @@ void vo_class1379_update_l17(uint32_t m) {
         if (lbu(m + 0xb0) != 0xff) checkpoint_mark_collected(lbu(m + 0xb0));
         sound_stop(pv + 0x108, m);
         sound_stop(pv + 0x10c, m);
-        checkpoint_save(0x0013f3d0, 0x0013f3e0);
+        checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
         sb(m + 0x20, 9);
         break;
     }
@@ -715,8 +715,8 @@ void vo_class1379_update_l17(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     if (st == 4) {
-        lq_sq(0x0013f3d0, m + 0x10);
-        lq_sq(0x0013f3e0, pv + 0x30);
+        lq_sq(hero_view().pos.ee_addr(), m + 0x10);
+        lq_sq(hero_view().rot.ee_addr(), pv + 0x30);
     }
     if (st - 3u < 2u) ship_exhaust_spawn(m, pv);
 }

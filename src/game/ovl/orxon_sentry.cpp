@@ -3,6 +3,7 @@
 // its floor point and swoops at its target. Their frames' common part (hits, target, alert) is sentry_frame, in two
 // builds (orx_2dfc38_l10, orx_2e17c0_l10). Header orxon_classes.h, registered in orxon_mobys.cpp; level 10's own addresses
 // (`orig: L10:`).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -127,7 +128,7 @@ void sentry_frame(uint32_t m, bool b) {
         } else {  // the hero inside its box (in the box's frame), or not
             const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x194));
             const uint32_t d = frame, local = frame + 0x10;
-            vec3_sub(V(d), V(HERO_POS), lvd::shape_row(box + 0x30));
+            vec3_sub(V(d), hero_view().pos.ref(), lvd::shape_row(box + 0x30));
             sw(d + 0xc, 0);
             mat3_transform(V(local), V(d), lvd::shape_mat(box + 0x40));
             const float x = lwc1(local), y = lwc1(local + 4), z = lwc1(local + 8);
@@ -139,7 +140,7 @@ void sentry_frame(uint32_t m, bool b) {
     if (check && found != 2) {
         if (lwc1(pv + 0x180) < vec2_distance(V(pv + 0x130), V(target)) || lbu(m + 0x31) == 0) sw(pv + 0x104, 2);
     }
-    if (lw(pv + 0x100) == 0) sw(pv + 0x100, lwu(0x001413d0));
+    if (lw(pv + 0x100) == 0) sw(pv + 0x100, hero_view().moby);
     ee_stack_free(0x60);
 }
 }  // namespace
@@ -519,7 +520,7 @@ void orx_class1199_update_l10(uint32_t m) {
         walker_move_fx(m, vel, 0x200, 0, 0.5f, 0.0f);
         turn_towards(m + 0x44, 0, -atan2_f(vec2_length(V(vel)), lwc1(pv + 0x128)), fpu_mul(dt(), two_pi));
         if (vec2_distance(V(m + 0x10), V(watched + 0x10)) < lwc1(L10_ADDR(0x00161dfc))) {
-            if (abs_f(fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8))) < 2.0f) {
+            if (abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 2.0f) {
                 moby_sound_start(0, 0, m);
                 sb(m + 0x20, 8);
                 vec_clear(V(vel));
@@ -612,7 +613,7 @@ void orx_class1199_update_l10(uint32_t m) {
         vec_clear(V(rec));
         moby_chain_point_v(m, 0, V(at));
         mobys_in_sphere(at, u2f(0x3e4ccccdu), 0, m, rec);
-        if (vec3_distance(V(m + 0x10), V(watched + 0x10)) < 1.0f || lw(0x001413dc) == 7 || (lbu(m + 0x70) & 2) != 0) {
+        if (vec3_distance(V(m + 0x10), V(watched + 0x10)) < 1.0f || hero_view().substate == 7 || (lbu(m + 0x70) & 2) != 0) {
             sb(m + 0x20, 12);
             if (lbu(m + 0x53) != 3) moby_anim_set(m, 3, 0, frame_scale_i(2));
             break;

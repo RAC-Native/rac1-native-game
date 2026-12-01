@@ -1,6 +1,7 @@
 // Class 252's update and its two helpers: one port of Batalia's (L8) and Oltanis's (L14) copies (the same code relinked;
 // compared word by word: only relocated words differ). Kept apart from the draw callbacks (shared_class252.cpp), whose
 // file another task edits; the header is shared_class252.h.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class252.h>
 
 #include <game/collision/collision.h>
@@ -99,7 +100,7 @@ void class252_hit(uint32_t m) {
             else if (3.0f < abs_f(fpu_sub(lwc1(pv + 0x1c8), lwc1(pv + 0x178)))) sw(pv + 0x1b4, 2);
         }
     }
-    if (lwu(pv + 0x1b0) == 0) sw(pv + 0x1b0, lwu(0x001413d0));
+    if (lwu(pv + 0x1b0) == 0) sw(pv + 0x1b0, hero_view().moby);
 }
 
 // Hit, then by its state: 0 set up (no path: gone), 1 wait (the target out of reach: wander to a point about home, 7), 2

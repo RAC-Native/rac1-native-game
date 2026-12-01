@@ -8,6 +8,7 @@
 // The pvars: +0x60 / +0x64 / +0x68 the path, its point and the way to the next, +0x6c turned round, +0x70 / +0x78 the
 // swing's angle and reach, +0x80 the speed to the pose, +0x88 a hit sends it to state 6 (else 2); +0xc0 / +0x1c0 the two
 // trails' 16 points, +0x2c0 the points recorded, +0x2c4 the head, +0x2c8 the group's word of the frame the draw was queued.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1319.h>
 
 #include <game/lib/libc.h>
@@ -178,10 +179,10 @@ void class1319_hit(uint32_t m) {
     const uint32_t hit = sub_0025a420(m, NOT_ADDR(0x330000), 0);
     sb(m + 0xa4, 0xff);
     // (targeted only while the hero flies)
-    sh(m + 0x34, lw(g::HERO_STATE) == 0x32 ? (lhu(m + 0x34) | 0x1000u) : (lhu(m + 0x34) & 0xefffu));
+    sh(m + 0x34, hero_view().state == 0x32 ? (lhu(m + 0x34) | 0x1000u) : (lhu(m + 0x34) & 0xefffu));
     if (hit == 0) {
         if (lbu(m + 0x20) != 5) return;
-        if (lw(g::HERO_STATE) != 0x32) {
+        if (hero_view().state != 0x32) {
             sb(m + 0x20, 4);
             sw(m + 0x94, 0);
             sh(m + 0x34, lhu(m + 0x34) | 1u);

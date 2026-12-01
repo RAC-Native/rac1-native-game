@@ -33,6 +33,7 @@
 #include "dev_unlocks.h"
 #include "item_give_quiet.h"
 
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_reloc.h>
@@ -50,16 +51,11 @@
 namespace rac1::devtools {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;                  // the player
-constexpr uint32_t HEALTH = P + 0x22a8;             // nanotech (health)
 constexpr uint32_t HEALTH_MAX = 0x0015eda0;
-constexpr uint32_t IN_HAND = P + 0x10b8;            // the item in hand
-constexpr uint32_t ITEM_REQUEST = P + 0x20b8;       // the item asked for in hand (what the quick select writes)
 constexpr uint32_t GOODIES = 0x0013d388;            // the goodies (and story flags past them)
 constexpr uint32_t GOLD_BOLTS = 0x0014bec0;         // gold bolts found [20 levels][4]
 constexpr uint32_t QS_LEVEL = 0x0015edd0;           // the level gadgets' quick list [12] (item | 0x40, 0xff free)
 constexpr uint32_t WORN = 0x00141660;               // the item in each slot [4] (the item table's +8 kind)
-constexpr uint32_t WORN_REQUEST = 0x00141408;       // the slot's request [4] (0x26: none)
 constexpr OvConst<0x00179ac0u> ITEM_ROWS{};         // items (0x4c): +8 kind (the slot)
 constexpr int WRENCH = 8;
 constexpr OvConst<0x001c40b0u> AMMO_ROWS{};         // items' ammo rows (0x18): +8 takes ammo, +0xe the maximum
@@ -126,9 +122,9 @@ void item_take(int id) {
     }
     const int32_t kind = ee_read<int32_t>(ITEM_ROWS + i * 0x4c + 8);
     if (kind == 0) {  // held: the wrench asked for in its place
-        if (r32(IN_HAND) == id || r32(ITEM_REQUEST) == id || r32(WORN) == id) w32(ITEM_REQUEST, WRENCH);
+        if (r32(hero_view().slots[0].item.ee_addr()) == id || r32(hero_view().slot_requests[0].ee_addr()) == id || r32(WORN) == id) w32(hero_view().slot_requests[0].ee_addr(), WRENCH);
     } else if (kind > 0 && kind < 4 && r32(WORN + static_cast<uint32_t>(kind) * 4) == id) {
-        w32(WORN_REQUEST + static_cast<uint32_t>(kind) * 4, 0x26);  // taken off, as the pause menu does
+        w32(hero_view().slot_requests[static_cast<uint32_t>(kind)].ee_addr(), 0x26);  // taken off, as the pause menu does
     }
 }
 
@@ -138,7 +134,7 @@ bool goodie_owned(int i) { return rb(GOODIES + static_cast<uint32_t>(i)) != 0; }
 void nanotech_apply(bool fill) {
     const int32_t max = goodie_owned(ULTRA) ? 8 : goodie_owned(PREMIUM) ? 5 : 4;
     w32(HEALTH_MAX, max);
-    if (fill || r32(HEALTH) > max) w32(HEALTH, max);
+    if (fill || r32(hero_view().health.ee_addr()) > max) w32(hero_view().health.ee_addr(), max);
 }
 void goodie_set(int i, bool on) {
     if (goodie_owned(i) == on) return;

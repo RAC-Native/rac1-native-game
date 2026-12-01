@@ -4,6 +4,7 @@
 // 1 / 4 a message with up to three lines; ...), +4 a countdown, +8 / +0xc / +0x10 the lines'
 // texts, +0x14 the mode to go back to, +0x18 the argument, +0x1c a step, +0x20 / +0x24 counters.
 
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/snd989.h>
@@ -247,14 +248,13 @@ void screen_update() {
                 break;
             case 4:
                 if ((pressed & 0x10) != 0) {
-                    constexpr uint32_t P = 0x0013f350;
-                    const uint32_t hero = lwu(P + 0x2080);
+                    const uint32_t hero = hero_view().moby;
                     const uint32_t f34 = lhu(hero + 0x34);
                     sb(hero + 0x31, 0);
                     sw(hero + 0x94, 0);
                     sh(hero + 0x34, f34 | 1);
                     hero_mode_exit();
-                    hero_place(P + 0x1d00, P + 0x1d10, 0, 1);
+                    hero_place(hero_view().cutscene_pos.ee_addr(), hero_view().cutscene_rot.ee_addr(), 0, 1);
                     sw(MODE, 0);
                 } else if ((pressed & 0x40) != 0) {
                     sw(MODE, 0);
@@ -312,7 +312,7 @@ void screen_update() {
                 sw(OV(0x0015f608), 2);
                 if ((pressed & 0x10) != 0) {
                     sw(MODE, 0);
-                    sb(0x0013f350 + 0x160f, lbu(0x0013f350 + 0x160f) | 1);
+                    hero_view().byte_160f = hero_view().byte_160f | 1;
                 } else if ((pressed & 0x40) != 0) {
                     sw(MODE, 0);
                 }
@@ -342,27 +342,26 @@ void screen_update() {
                             sw(SB + 0x20, lwu(SB + 0x20) - 1);
                             break;
                         }
-                        constexpr uint32_t P = 0x0013f350;
                         if (lw(SB + 0x1c) == 2) {
-                            const int32_t bank = lw(P + 0x880);
+                            const int32_t bank = hero_view().word_880.as<int32_t>();
                             if (bank != -1) {
                                 sub_002359f8(static_cast<uint32_t>(bank), 0);
-                                sw(P + 0x880, 0xffffffffu);
+                                hero_view().word_880 = 0xffffffffu;
                             }
                             hud_weapon_element_release();
-                            if (frame_scale_i(0x1068) < lw(P + 0x19c)) {
+                            if (frame_scale_i(0x1068) < hero_view().word_19c) {
                                 const int32_t lv = lw(0x0015ed84);
                                 if (lv == 5) sw(0x0015ee38, lwu(0x0015ee38) + 1);
                                 else if (lv == 0x10) sw(0x0015ee3c, lwu(0x0015ee3c) + 1);
                             }
                             sw(MODE, 0);
-                            hero_place(0x00141050, 0x00141060, 0, 1);
+                            hero_place(hero_view().cutscene_pos.ee_addr(), hero_view().cutscene_rot.ee_addr(), 0, 1);
                             bug_fixes_race_quit();  // enhancement: Bug Fixes, fix 1 (the planet's music back on Rilgar)
                         } else {
                             sw(MODE, 0);
-                            if (!(lh(P + 0x89a) < 3)) {
-                                sh(P + 0x89a, static_cast<uint32_t>(lh(P + 0x89a) - 1));
-                                sb(lwu(P + 0x890) + 0xbc, 3);
+                            if (!(hero_view().lap < 3)) {
+                                hero_view().lap = static_cast<uint32_t>(hero_view().lap - 1);
+                                sb(hero_view().word_890.as<uint32_t>() + 0xbc, 3);
                             }
                         }
                         break;
@@ -566,7 +565,7 @@ void screen_draw() {
         }
         const uint64_t col_prompt = sxt64(prompt_col32);
 
-        if (lh(0x0013fbea) < 3) {
+        if (hero_view().lap < 3) {
             const int32_t dy0 = float_to_int(fpu_mul(static_cast<float>(lw(OV(0x0015f4c4))), box_s));
             const int32_t top = lw(OV(0x0015f4bc)) - dy0;
             const int32_t dy1 = float_to_int(fpu_mul(static_cast<float>(lw(OV(0x0015f4c4))), box_s));
@@ -591,7 +590,7 @@ void screen_draw() {
             screen_frame(top, bot, left, right, frame_col);
 
             const uint32_t buf = ee_stack_alloc(0x50);
-            const int32_t place = lw(0x0013f350 + 0x8c0);
+            const int32_t place = hero_view().race_place;
             if (lw(0x0015ee90) != 0) {
                 // region: the PAL builds (1.00 and 2.00) take the place's word from the level's text table, in the
                 // game's language: "%s %s" (their string at 0x15f520) with the place's text 0x5224 + place - 1 (the
@@ -615,12 +614,12 @@ void screen_draw() {
                 }
                 sb(buf + 3, 0x20);
             }
-            const bool first_place = (lw(0x0013f350 + 0x8c0) == 1);
+            const bool first_place = (hero_view().race_place == 1);
             text_centered_small(0x100, lw(OV(0x0015f4dc)), first_place ? col_hi : col_lo, buf, -1);
 
             const uint32_t rec_off = (lw(0x0015ed84) == 0x10) ? 4u : 0u;
             const int32_t best_time = lw(0x0015ee58 + rec_off);
-            if (best_time == lw(0x0013fbe4)) {
+            if (best_time == hero_view().race_frames.as<int32_t>()) {
                 const int32_t fpm = (lw(0x0015ed80) != 0) ? 0xbb8 : 0xe10;
                 const int32_t mins = ee_div(best_time, fpm);
                 const int32_t fps = ee_div(fpm, 0x3c);
@@ -638,10 +637,10 @@ void screen_draw() {
 
             const uint32_t score_off = (lw(0x0015ed84) == 0x10) ? 4u : 0u;
             const int32_t best_score = lw(0x0015ee68 + score_off);
-            if (best_score != 0 && best_score == lw(0x0013fbf8)) {
+            if (best_score != 0 && best_score == hero_view().race_score) {
                 libc_sprintf(buf, OV(0x0015f548), {sxt64(static_cast<uint32_t>(sub_00203ad8(TXT(0x50a5))))});
                 text_centered_small(0x100, lw(OV(0x0015f4dc)) + 0x56, col_hi, buf, -1);
-                libc_sprintf(buf, OV(0x0015f560), {sxt64(lwu(0x0013fbf8))});
+                libc_sprintf(buf, OV(0x0015f560), {sxt64(hero_view().race_score.as<uint32_t>())});
                 text_centered_small(0x100, lw(OV(0x0015f4dc)) + 0x6a, col_hi, buf, -1);
             } else {
                 libc_sprintf(buf, OV(0x0015f548), {sxt64(static_cast<uint32_t>(sub_00203ad8(TXT(0x50a4))))});

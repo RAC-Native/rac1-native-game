@@ -7,6 +7,7 @@
 //   class 704  a rock that bursts when hit (hit mask 0x10000): dust, 40 rocks, its bolts
 //   class 709  a rock that bursts when a shell of class 686 hits it (20 rocks; a story flag)
 //   class 729  a big rock that bursts when hit (hit mask 0x800000): dust, 100 rocks (a story flag)
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -218,9 +219,9 @@ void nov_class701_update_l1(uint32_t m) {
             const int32_t bi = lw(pv + 0x80);
             if (bi == -1) break;
             const uint32_t box = lvd::box(lvd::BOXES, bi);
-            if (!(lvd::shape_f32(box + 0x38) <= lwc1(0x0013f3d8))) break;
-            if (!(vec2_distance(V(0x0013f3d0), lvd::shape_row(box + 0x30)) < 10.0f)) break;
-            const uint32_t hs = lwu(0x001413dc);
+            if (!(lvd::shape_f32(box + 0x38) <= hero_view().pos.z)) break;
+            if (!(vec2_distance(hero_view().pos.ref(), lvd::shape_row(box + 0x30)) < 10.0f)) break;
+            const uint32_t hs = hero_view().substate.as<uint32_t>();
             if (!(hs < 2 || hs == 9)) break;
             const int32_t lo = frame_scale_i(300), hi = frame_scale_i(600);
             sh(pv + 0x84, static_cast<uint32_t>(rand_range(lo, hi)));

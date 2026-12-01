@@ -3,6 +3,7 @@
 // are dealt with, keeping the help records 0x141968.. (+0 a count, +2 the game's clock 0x15eea4 in 600ths, +4 the
 // levels' bits). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data
 // is L6_ADDR, the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/blarg_own.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -14,7 +15,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position (0x13f350 + 0x80)
 
 // the help record `k` (8 bytes)
 uint32_t help_record(uint32_t k) { return 0x00141968 + k * 8; }
@@ -43,7 +43,7 @@ int32_t clock_600ths() { return ee_div(frame_scale_i(lw(0x0015eea4)), 0x258); }
 // orig: L6:0x003083b0
 void blg_class1348_update_l6(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lhu(help_record(0x2a)) == 0 && point_in_box(HERO_POS, lw(pv + 0x24)) != 0) sub_00203908(0x1773, 0x2a);
+    if (lhu(help_record(0x2a)) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x24)) != 0) sub_00203908(0x1773, 0x2a);
     if (lhu(help_record(0x29)) == 0) {
         for (uint32_t i = 0; i < 6; ++i) {
             const int32_t idx = lw(pv + i * 4);
@@ -60,7 +60,7 @@ void blg_class1348_update_l6(uint32_t m) {
             hero_stat_use(help_record(0x2e));
         }
     }
-    if (point_in_box(HERO_POS, lw(pv + 0x20)) != 0 && moby_group_count_l1(lw(pv + 0x18), -1) == 0) {
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 && moby_group_count_l1(lw(pv + 0x18), -1) == 0) {
         const uint32_t rec = help_record(0x28);
         for (uint32_t i = 0; i < 6; ++i) {
             const int32_t idx = lw(pv + i * 4);

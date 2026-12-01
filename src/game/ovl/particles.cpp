@@ -3,6 +3,7 @@
 // frames left, +0xc the size, +0x10 the position, +0x20.. the type's own fields) is walked once
 // a frame and each live particle handed to its type's function (table 0x1b1e80, filled by
 // 0x268900).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
@@ -298,7 +299,7 @@ uint32_t spawn_particle_40(uint32_t pos, uint32_t vel, uint32_t n, uint32_t colo
     if (p == 0) return 0;
     const uint32_t q = p + 0x20;
     V(p + 0x10) = V(pos);
-    if (vec2_distance(V(0x0013f3d0), V(pos)) < 80.0f) sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x30));
+    if (vec2_distance(hero_view().pos.ref(), V(pos)) < 80.0f) sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x30));
     else sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x20));
     sb(p + 3, add != 0 ? 0x48u : 0x44u);
     sb(p + 1, 0);
@@ -623,7 +624,7 @@ void particle_23_update(uint32_t p) {
         V(p + 0x10) = to;
     } else if (mode == 3) {
         vec3_add(V(p + 0x10), V(p + 0x10), V(q));
-        const float w = lwc1(0x0013f640);
+        const float w = hero_view().water_z;
         if (lwc1(p + 0x18) < w) {
             swc1(p + 0x18, w);
             spawn_particle_2d(p + 0x10, 0, 0xffffffffu, 0.2f, u2f(0x45a41000u));
@@ -891,7 +892,7 @@ void particle_29_update(uint32_t p) {
 // orig: 0x00273088
 void particle_3b_update(uint32_t p) {
     const uint32_t q = p + 0x20;
-    if (lw(q + 0x10) == 1) vec3_add(V(p + 0x10), V(0x0013f3d0), V(q));
+    if (lw(q + 0x10) == 1) vec3_add(V(p + 0x10), hero_view().pos.ref(), V(q));
     if (timer_tick_i16(h16(p + 0xa)) != 0) free_particle(p);
 }
 
@@ -982,15 +983,15 @@ void particle_2d_update(uint32_t p) {
 // the level or when its frames end; its alpha fades by a frame's share.
 // orig: 0x00273298
 void particle_3c_update(uint32_t p) {
-    const uint32_t q = p + 0x20, H = 0x0013f3d0;
+    const uint32_t q = p + 0x20;
     if (lw(q + 0x1c) == 1) {
-        swc1(p + 0x10, lwc1(H) + lwc1(q + 0x10));
-        swc1(p + 0x14, lwc1(H + 4) + lwc1(q + 0x14));
-        swc1(p + 0x18, lwc1(H + 8) + lwc1(q + 0x18));
+        swc1(p + 0x10, hero_view().pos.x + lwc1(q + 0x10));
+        swc1(p + 0x14, hero_view().pos.y + lwc1(q + 0x14));
+        swc1(p + 0x18, hero_view().pos.z + lwc1(q + 0x18));
         vec3_add(V(p + 0x10), V(p + 0x10), V(q));
-        swc1(q + 0x10, lwc1(p + 0x10) - lwc1(H));
-        swc1(q + 0x14, lwc1(p + 0x14) - lwc1(H + 4));
-        swc1(q + 0x18, lwc1(p + 0x18) - lwc1(H + 8));
+        swc1(q + 0x10, lwc1(p + 0x10) - hero_view().pos.x);
+        swc1(q + 0x14, lwc1(p + 0x14) - hero_view().pos.y);
+        swc1(q + 0x18, lwc1(p + 0x18) - hero_view().pos.z);
     } else {
         vec3_add(V(p + 0x10), V(p + 0x10), V(q));
     }
@@ -1131,7 +1132,7 @@ void particle_19_update(uint32_t p) {
     Vec4 to;
     vec3_add(to, V(p + 0x10), V(q));
     const bool still = lwc1(q) == 0.0f && lwc1(q + 4) == 0.0f && lwc1(q + 8) == 0.0f;
-    if (!still && segment_collide_v(V(p + 0x10), to, 2, lwu(0x001413d0), nullptr) != 0) {
+    if (!still && segment_collide_v(V(p + 0x10), to, 2, hero_view().moby, nullptr) != 0) {
         V(p + 0x10) = coll_hit_point();
         vec_clear(V(q));
         swc1(p + 0xc, lwc1(p + 0xc) + lwc1(p + 0xc));

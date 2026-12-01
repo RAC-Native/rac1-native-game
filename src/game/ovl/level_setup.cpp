@@ -1,4 +1,5 @@
 // Ported overlay code: the level setup (0x244110) and the loaders it calls.
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/collision/collision_scene.h>
 #include <game/ovl/ovl_common.h>
@@ -243,18 +244,18 @@ void checkpoint_mobys_restore() { moby_data_restore(OV(0x001bb280)); }
 // matrix, the first camera, the saved moby data. Without one, the level state is cleared.
 // orig: 0x00285008
 void checkpoint_restore() {
-    const uint32_t C = OV(0x001bb230), P = 0x0013f350;
+    const uint32_t C = OV(0x001bb230);
     const SoundView sv = sound_view();
     if (lw(C) == 0) {
         mem_fill32(OV(0x001ba5d0), 0, 0xc60);
         return;
     }
     mem_copy(OV(0x001ba5d0), C, 0xc60);
-    lq_sq(0x0013f3d0, C + 0x10);
-    lq_sq(0x0013f3e0, C + 0x20);
-    sw(lwu(P + 0x2080) + 0x38, lwu(C + 0x30));
-    sw(lwu(P + 0x2080) + 0x3c, lwu(C + 0x34));
-    sw(lwu(P + 0x2080) + 0x80, lwu(C + 0x38));
+    lq_sq(hero_view().pos.ee_addr(), C + 0x10);
+    lq_sq(hero_view().rot.ee_addr(), C + 0x20);
+    sw(hero_view().moby + 0x38, lwu(C + 0x30));
+    sw(hero_view().moby + 0x3c, lwu(C + 0x34));
+    sw(hero_view().moby + 0x80, lwu(C + 0x38));
     const int32_t vehicle = lw(C + 0x44);
     sv.reverb_changes = sv.reverb_changes | 7u;
     sh(0x00151708, lhu(C + 0xc54));
@@ -277,8 +278,8 @@ void checkpoint_restore() {
             }
         }
     }
-    moby_update_transform(lwu(P + 0x2080));
-    euler_to_mat3_vu(*static_cast<Mat4*>(ee_ram_ptr(lwu(P + 0x2080) + 0xc0)), V(P + 0x90));
+    moby_update_transform(hero_view().moby);
+    euler_to_mat3_vu(*static_cast<Mat4*>(ee_ram_ptr(hero_view().moby + 0xc0)), hero_view().rot.ref());
     camera_select_first();
     checkpoint_mobys_restore();
 }
@@ -902,16 +903,15 @@ void ship_init(uint32_t m) {
 // +0x22cb, the state 0 (0x232628, hero_set_state(0, 1)).
 // orig: 0x00204f80
 void hero_level_reset() {
-    constexpr uint32_t P = 0x0013f350;
-    sw(P + 0x234, 0x3ee66666u);
-    swc1(P + 0xa94, 1.0f);
-    sw(P + 0x228, 0x3f4ccccdu);
-    sw(P + 0x22c, 0x3f333333u);
+    hero_view().radius.set_as<uint32_t>(0x3ee66666u);
+    hero_view().anim_rate = 1.0f;
+    hero_view().float_228.set_as<uint32_t>(0x3f4ccccdu);
+    hero_view().float_22c.set_as<uint32_t>(0x3f333333u);
     sw(0x00141668, 0);
-    sw(P + 0x220, 0x3f4ccccdu);
-    sw(P + 0x224, 0x3f333333u);
-    sb(P + 0x22cb, 0);
-    sw(P + 0x2084, 0);
+    hero_view().float_220.set_as<uint32_t>(0x3f4ccccdu);
+    hero_view().float_224.set_as<uint32_t>(0x3f333333u);
+    hero_view().byte_22cb = 0;
+    hero_view().state = 0;
     sub_00232628();
     hero_set_state(0, 1);
 }

@@ -3,6 +3,7 @@
 // the hero stands by, his talk sets the level's flags 0x13d4e3 / 0x13d50b, a hint and the level change). Both turn
 // their heads toward the hero (or a point they look at) with the same code at their own pvar offsets.
 // The original's order of calls and float operations kept.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -23,8 +24,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t kHeroPos = 0x0013f3d0;    // the hero's position (the hero's block 0x13f350 + 0x80)
-constexpr uint32_t kHeroTarget = 0x0013f420;  // the point the hero looks at (+0xd0)
 const float kHalfPi = u2f(0x3fc90fdbu);
 const float kSixthPi = u2f(0x3f060a92u);
 
@@ -48,12 +47,12 @@ void head_turn(uint32_t m, bool looking, const Head& h) {
         auto forget = [&] {
             if (lw(h.watch_timer) == 0) return;
             sw(h.watch_timer, 0);
-            lq_sq(h.look_at, kHeroTarget);
+            lq_sq(h.look_at, hero_view().centre.ee_addr());
         };
-        if (vec2_distance(V(m + 0x10), V(kHeroPos)) < 8.0f) {
-            const float to_hero = atan2_f(fpu_sub(lwc1(kHeroTarget), lwc1(m + 0x10)), fpu_sub(lwc1(kHeroTarget + 4), lwc1(m + 0x14)));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float to_hero = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
             if (angle_dist(lwc1(m + 0x48), to_hero) < kHalfPi) {
-                if (u2f(0x3c23d70au) < vec3_length(V(0x0013f450))) sw(h.watch_timer, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(h.watch_timer, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(h.watch_timer)));
             } else {
                 forget();
@@ -73,7 +72,7 @@ void head_turn(uint32_t m, bool looking, const Head& h) {
         }
         Vec4 target{};
         if (lw(h.watch_timer) != 0) {
-            target = V(kHeroTarget);
+            target = hero_view().centre.ref();
             k = u2f(0x3d23d70au);  // (0.04)
         } else {
             target = V(h.look_at);
@@ -112,7 +111,7 @@ void pok_class90_update_l11(uint32_t m) {
         swc1(pv + 0xc, u2f(0x406ccccdu));
         break;
     case 1:
-        if (point_in_box(kHeroPos, lw(pv + 0x40)) != 0 && talk_update(m, pv) != 0) {
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) != 0 && talk_update(m, pv) != 0) {
             hero_walk_to_l1(u2f(0x402ccccdu), m);
             sb(m + 0x20, 2);
         }
@@ -122,7 +121,7 @@ void pok_class90_update_l11(uint32_t m) {
         sb(m + 0x20, 1);
         if (lh(pv + 4) != 2) break;
         item_give(3, 1);
-        checkpoint_save(kHeroPos, kHeroPos + 0x10);
+        checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
         level_change_request(0, -1);
         sub_002039a0();
         sub_00203908(TXT(0x2afb), 0x3d);
@@ -151,8 +150,8 @@ void pok_class298_update_l11(uint32_t m) {
     auto checkpoint = [&] {
         const uint32_t level = static_cast<uint32_t>(lw(0x0015ed84));
         if (lbu(0x0014c050 + lbu(m + 0xb0) + (level << 4)) == 0xff) return;
-        if (!(vec3_distance(V(kHeroPos), V(m + 0x10)) < 4.0f)) return;
-        if (!(abs_f(fpu_sub(lwc1(kHeroPos + 8), lwc1(m + 0x18))) < 4.0f)) return;
+        if (!(vec3_distance(hero_view().pos.ref(), V(m + 0x10)) < 4.0f)) return;
+        if (!(abs_f(fpu_sub(hero_view().pos.z, lwc1(m + 0x18))) < 4.0f)) return;
         checkpoint_mark_collected(lbu(m + 0xb0));
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x48));
         checkpoint_save_shape(box + 0x30, box + 0x70);
@@ -173,7 +172,7 @@ void pok_class298_update_l11(uint32_t m) {
             hero_walk_to_l1(3.0f, m);
             sb(m + 0x20, 2);
         }
-        if (lbu(0x0013d389) == 0 && inventory_view().owned[0x23] == 0 && vec3_distance(V(m + 0x10), V(kHeroPos)) < 4.0f) {
+        if (lbu(0x0013d389) == 0 && inventory_view().owned[0x23] == 0 && vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 4.0f) {
             const uint32_t kept = static_cast<uint32_t>(lhu(0x00141d9a)) * 600u;  // (skill point 0x86's half +2: 0x141968 + 0x86 * 8)
             const int32_t since = frame_scale_i(lw(0x0015eea4)) - static_cast<int32_t>(kept);
             const int32_t limit = static_cast<int32_t>(f2u(eer::cvt_w(fpu_mul(int_to_float(frame_scale_i(0x12)), 60.0f))));  // (cvt.w.s)

@@ -3,6 +3,7 @@
 // kerwan_mobys.h, registered in kerwan_mobys.cpp. Addresses are Kerwan's (`orig: L3:`); data only Kerwan has is L3_ADDR,
 // the engine's words shared with Veldin are the level's own (OV), the base ELF's (the hero 0x13f350, the frame times, the
 // level rows of 0x14c050) are bare.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -23,7 +24,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;  // the hero's position (0x13f350 + 0x80)
 constexpr uint16_t FERRY = 0x3f4;          // class 1012, the ferry the citizens call
 
 // the moby of index `i` (the moby list in 0x100-byte steps)
@@ -82,17 +82,17 @@ bool citizen_look(uint32_t m, uint32_t pv, const Look& w, uint32_t sp, float& tu
     if (lbu(m + 0x53) != 0) return false;
     const uint32_t near = pv + w.near_timer, wander = pv + w.wander_timer, point = pv + w.point;
     bool lost = true;
-    if (vec2_distance(V(m + 0x10), V(HERO_POS)) < 8.0f) {
-        const float to = atan2_f(fpu_sub(lwc1(0x0013f420), lwc1(m + 0x10)), fpu_sub(lwc1(0x0013f424), lwc1(m + 0x14)));
+    if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+        const float to = atan2_f(fpu_sub(hero_view().centre.x, lwc1(m + 0x10)), fpu_sub(hero_view().centre.y, lwc1(m + 0x14)));
         if (angle_dist(lwc1(m + 0x48), to) < u2f(0x3fc90fdbu)) {
             lost = false;
-            if (u2f(0x3c23d70au) < vec3_length(V(0x0013f450))) sw(near, static_cast<uint32_t>(frame_scale_i(0x78)));
+            if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(near, static_cast<uint32_t>(frame_scale_i(0x78)));
             else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(near)));
         }
     }
     if (lost && lw(near) != 0) {
         sw(near, 0);
-        lq_sq(point, 0x0013f420);
+        lq_sq(point, hero_view().centre.ee_addr());
     }
     if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(wander))) != 0) {
         const float deg = u2f(0x3c8efa35u);
@@ -104,7 +104,7 @@ bool citizen_look(uint32_t m, uint32_t pv, const Look& w, uint32_t sp, float& tu
     }
     k = u2f(0x3ca3d70au);
     if (lw(near) != 0) {
-        lq_sq(sp, 0x0013f420);
+        lq_sq(sp, hero_view().centre.ee_addr());
         k = u2f(0x3d23d70au);
     } else {
         lq_sq(sp, point);
@@ -181,7 +181,7 @@ void kerwan_class890_update_l3(uint32_t m) {
         if (lbu(level_row(lbu(m + 0xb0))) == 0xff)
             if (const uint32_t f = ferry_of(pv + 0xd4)) ferry_call(m, f, true);
         sb(m + 0x20, 1);
-        sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));  // the hero's colour
+        sd(m + 0x38, ld(hero_view().moby + 0x38));  // the hero's colour
         sw(talk + 0x20, L3_ADDR(0x00161bb8));
         sw(pv + 0xc8, 5);
         talk_init(m, talk);
@@ -260,7 +260,7 @@ void kerwan_class909_update_l3(uint32_t m) {
         }
         if (lbu(level_row(lbu(m + 0xb0))) == 0xff)
             if (const uint32_t f = ferry_of(pv + 0x148)) ferry_call(m, f, false);
-        sd(m + 0x38, ld(lwu(0x001413d0) + 0x38));  // the hero's colour
+        sd(m + 0x38, ld(hero_view().moby + 0x38));  // the hero's colour
         sb(m + 0x20, 1);
         talk_init(m, pv);
         band_set(m);

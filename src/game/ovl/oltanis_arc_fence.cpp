@@ -4,6 +4,7 @@
 // record of damage 5627.92 handed to the hero's moby); when the arc's middle (3.125 ahead) is on screen it moves its two
 // strings of points (+0x00: 10 points, +0xa0: 20 points, phases +0x1e0 .. +0x1e8, spacing +0x1f0) and queues their draw
 // (L14:0x2df458, still generated). Away from it the sound stops.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 // orig: L14:0x002df080 -- the two strings laid out straight: 10 points +0x1f0 apart, 20 points 0.39 apart, the phases 0
 void class386_strings_init(uint32_t m) {
@@ -97,7 +97,7 @@ void class386_strings_move(uint32_t m) {
 // orig: L14:0x002dfc58 -- the hero inside the arc's box: shocked (a hit record on his moby: damage 5627.92, kinds 5 / 4)
 void class386_shock(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (point_in_box(HERO + 0x80, lw(pv + 0x200)) == 0) return;
+    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x200)) == 0) return;
     const uint32_t rec = ee_stack_alloc(0x30);
     sw(rec + 0x14, NOT_ADDR(0x00200001u));
     swc1(rec + 0x1c, 100.0f);
@@ -109,8 +109,8 @@ void class386_shock(uint32_t m) {
     sb(rec + 0x18, 5);
     sb(rec + 0x19, 4);
     sh(rec + 0x1a, lhu(m + 0xa6));
-    sw(HERO + 0x22a8, 0);
-    moby_hit_record(lwu(0x001413d0u), rec);
+    hero_view().health = 0;
+    moby_hit_record(hero_view().moby, rec);
     ee_stack_free(0x30);
 }
 
@@ -125,8 +125,8 @@ void class386_sound_stop(uint32_t m, uint32_t pv) {
 
 // the hero on one of the arc's rails: grinding (state 0xf) with his rail's path the rail's
 bool hero_grinds_rail_of(uint32_t pv) {
-    if (lw(HERO + 0x208c) != 0xf) return false;
-    const uint32_t on = lwu(HERO + 0x560);
+    if (hero_view().substate != 0xf) return false;
+    const uint32_t on = hero_view().word_560.as<uint32_t>();
     return on == lvd::rail_spine(lvd::rail(lw(pv + 0x1f4))) || on == lvd::rail_spine(lvd::rail(lw(pv + 0x1f8))) ||
            on == lvd::rail_spine(lvd::rail(lw(pv + 0x1fc)));
 }
@@ -152,8 +152,8 @@ void olt_class386_update_l14(uint32_t m) {
         class386_sound_stop(m, pv);
         return;
     }
-    const bool near = hero_grinds_rail_of(pv) || (!(16.0f < abs_f(fpu_sub(lwc1(HERO + 0x80), lwc1(m + 0x10)))) &&
-                                                  !(16.0f < abs_f(fpu_sub(lwc1(HERO + 0x84), lwc1(m + 0x14)))));
+    const bool near = hero_grinds_rail_of(pv) || (!(16.0f < abs_f(fpu_sub(hero_view().pos.x, lwc1(m + 0x10)))) &&
+                                                  !(16.0f < abs_f(fpu_sub(hero_view().pos.y, lwc1(m + 0x14)))));
     if (!near) {
         class386_sound_stop(m, pv);
         return;

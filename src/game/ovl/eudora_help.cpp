@@ -22,6 +22,7 @@
 //   +0x40, +0x44 two pumps (class 280) and +0x48, +0x4c two Trespasser pads (class 615): their goal flags 0x13d3a6 /
 //         0x13d3a7 set once the pumps are in state 5, 0x13d3a4 / 0x13d3a5 once the pads are in state 4 (solved)
 // States: 0 set up, 1 runs.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/eudora_mobys.h>
@@ -33,20 +34,18 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;     // the hero's block
-constexpr uint32_t HERO = 0x0013f3d0;  // (his position: P + 0x80)
 constexpr uint32_t S = 0x00141848;     // the statistics records
 constexpr uint32_t H = 0x00141968;     // the help records (option n's at H + n * 8)
 
 // whether the hero stands in the box of the pvar `off`
-bool in_box(uint32_t pv, uint32_t off) { return point_in_box(HERO, lw(pv + off)) != 0; }
+bool in_box(uint32_t pv, uint32_t off) { return point_in_box(hero_view().pos.ee_addr(), lw(pv + off)) != 0; }
 
 // whether no message is up (the message state: +0 busy, +0x24 its message, -1 none)
 bool message_idle() { return lw(L4_ADDR(0x00179590)) == 0 && lw(L4_ADDR(0x001795b4)) == -1; }
 
 // whether the hero is in his states 0, 1 or 9 (P + 0x208c)
 bool hero_at_ease() {
-    const uint32_t st = lwu(P + 0x208c);
+    const uint32_t st = hero_view().substate.as<uint32_t>();
     return st < 2 || st == 9;
 }
 
@@ -117,10 +116,10 @@ void eud_class1343_update_l4(uint32_t m) {
 
     // ---- the boxes +0x34 / +0x38, the Hydrodisplacer in hand (state 0x3b): each frame near an unfinished pump counted,
     // the hint at the third and the sixth
-    if (lhu(H + 0x210) < 4 && (in_box(pv, 0x34) || in_box(pv, 0x38)) && lw(P + 0x2090) == 0x3b && lw(P + 0x198) == 0) {
+    if (lhu(H + 0x210) < 4 && (in_box(pv, 0x34) || in_box(pv, 0x38)) && hero_view().prev_state == 0x3b && hero_view().state_frames == 0) {
         for (uint32_t o = lwu(L4_ADDR(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {  // (the live mobys)
             if (lh(o + 0xa6) != 0x118) continue;
-            if (!(vec3_distance(V(o + 0x10), V(HERO)) < 3.0f)) continue;
+            if (!(vec3_distance(V(o + 0x10), hero_view().pos.ref()) < 3.0f)) continue;
             if (lwc1(lwu(o + 0x78)) == 1.0f) continue;  // (the pump's work done)
             const uint32_t n = lwu(pv + 0x20) + 1;
             sw(pv + 0x20, n);
@@ -168,8 +167,8 @@ void eud_class1343_update_l4(uint32_t m) {
     // ---- on a Trespasser pad (the hero's state 0x72, the moby P + 0x2fc of class 615) in the box +4: the pad's hints, the
     // second after 0x708 frames there
     if (lhu(H + 0x230) == 0 || lhu(H + 0x238) == 0) {
-        const uint32_t pad = lw(P + 0x2084) == 0x72 ? lwu(P + 0x2fc) : 0;
-        if (pad == 0 || lh(pad + 0xa6) != 0x267 || point_in_box(P + 0x80, lw(pv + 4)) == 0) {
+        const uint32_t pad = hero_view().state == 0x72 ? hero_view().word_2fc.as<uint32_t>() : 0;
+        if (pad == 0 || lh(pad + 0xa6) != 0x267 || point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) == 0) {
             sw(pv + 0x1c, 0);
         } else if (lhu(H + 0x230) == 0) {
             sub_00203908(0x7db, 0x46);

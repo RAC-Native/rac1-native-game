@@ -3,6 +3,7 @@
 // mates, lunges and bites, backs off, and goes home when he leaves; with its three helpers. Header blarg_own.h;
 // registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the class's tuning at
 // 0x161eb0 .. 0x161eec), the base ELF's are bare.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -19,8 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t PLAYER = 0x0013f350;  // the hero (+0x80 its position, +0x1c0, +0x23c / +0x240 mobys it touches)
-constexpr uint32_t HERO_POS = PLAYER + 0x80;
 const float kDegree = u2f(0x3c8efa35u);  // pi / 180
 const float kTwoPi = u2f(0x40c90fdbu);
 
@@ -117,7 +116,7 @@ void creature_frame_l6(uint32_t m) {
         swc1(pv + 0x1a0, fpu_add(lwc1(L6_ADDR(0x00161ed0)), 6.0f));
     } else if (lbu(m + 0x20) != 1) {
         swc1(pv + 0x1a0, lwc1(L6_ADDR(0x00161ed0)));
-    } else if (m == lwu(PLAYER + 0x240) || m == lwu(PLAYER + 0x23c)) {
+    } else if (m == hero_view().word_240.as<uint32_t>() || m == hero_view().word_23c.as<uint32_t>()) {
         swc1(pv + 0x1a0, 6.0f);
     } else {
         sw(pv + 0x1a0, 0);
@@ -129,7 +128,7 @@ void creature_frame_l6(uint32_t m) {
         else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x128))))
             sw(pv + 0x164, 2);
     }
-    if (lw(pv + 0x160) == 0) sw(pv + 0x160, lwu(0x001413d0));
+    if (lw(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
     ee_stack_free(0x60);
 }
 
@@ -203,7 +202,7 @@ void blg_class1048_update_l6(uint32_t m) {
     };
     auto face_hero = [&] {
         const float accel = fpu_mul(dt_sq(), kTwoPi);
-        yaw_seek(m + 0x48, pv + 0x190, heading(lwc1(pos), lwc1(pos + 4), lwc1(HERO_POS), lwc1(HERO_POS + 4)), accel, accel,
+        yaw_seek(m + 0x48, pv + 0x190, heading(lwc1(pos), lwc1(pos + 4), hero_view().pos.x, hero_view().pos.y), accel, accel,
                  fpu_mul(dt(), u2f(0x41490fdbu)));
     };
     // a step of the walker record toward the yaw `yaw` (the moby's own yaw kept), then pushed back inside its territory
@@ -305,7 +304,7 @@ void blg_class1048_update_l6(uint32_t m) {
             break;
         }
         if ((lbu(m + 0x70) & 2) == 0) break;  // (the animation not at its end)
-        if (vec2_distance(V(pos), V(HERO_POS)) < lwc1(L6_ADDR(0x00161ed0))) {
+        if (vec2_distance(V(pos), hero_view().pos.ref()) < lwc1(L6_ADDR(0x00161ed0))) {
             sb(m + 0x20, 8);
             const float spread = fpu_mul(lwc1(pv + 0x198), kDegree);
             swc1(pv + 0x194, rand_range_f(spread, -spread));
@@ -322,7 +321,7 @@ void blg_class1048_update_l6(uint32_t m) {
         break;
     case 3:
         if (lw(pv + 0x1c0) < 0) break;
-        if (point_in_box(HERO_POS, lw(pv + 0x1c0)) == 0) break;
+        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c0)) == 0) break;
         sb(m + 0x20, 4);
         anim_to(3, frame_scale_i(5));
         break;
@@ -380,7 +379,7 @@ void blg_class1048_update_l6(uint32_t m) {
         }
         if (!(vec2_distance(V(pos), V(target + 0x10)) < lwc1(L6_ADDR(0x00161ec4)))) break;
         if (!(abs_f(fpu_sub(lwc1(target + 0x18), lwc1(m + 0x18))) < 1.0f)) break;
-        if (!(lw(PLAYER + 0x1c0) < frame_scale_i(10))) break;
+        if (!(hero_view().word_1c0 < frame_scale_i(10))) break;
         go(0xb, 4, 10);
         break;
     case 9: {
@@ -450,7 +449,7 @@ void blg_class1048_update_l6(uint32_t m) {
         break;
     case 15:
         face_hero();
-        if (!(vec2_distance(V(pos), V(HERO_POS)) < 4.0f)) break;
+        if (!(vec2_distance(V(pos), hero_view().pos.ref()) < 4.0f)) break;
         go(0x10, 4, 20);
         break;
     case 16:

@@ -1,5 +1,6 @@
 // Ported overlay code: the Devastator (item 0x0b, hand class 0x9d), its smoke particle
 // spawner (0x002712b8), rocket spawner (0x002afc70), and muzzle/exhaust effects.
+#include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/devastator.h>
 
@@ -26,7 +27,6 @@ struct EeStackFrame {
     operator uint32_t() const { return addr; }
 };
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 // orig: (helper) host-Vec4 form of 0x002712b8
 int32_t dev_2712b8_v(const Vec4& pos, const Vec4& vel, uint32_t life, uint32_t alpha, uint32_t rgb, uint32_t rot_rate,
@@ -128,7 +128,7 @@ void dev_2afc70_v(uint32_t owner, const Vec4& pos, uint32_t target, float aim_ya
     }
 
     const int32_t trail_base =
-        (fpu_mul(lwc1(0x0015ed6cu), u2f(0x3dcccccd)) < vec3_length(V(0x0013f490u))) ? 0x3c : 0x0f;
+        (fpu_mul(lwc1(0x0015ed6cu), u2f(0x3dcccccd)) < vec3_length(hero_view().vec_140.ref())) ? 0x3c : 0x0f;
     const uint32_t trail_frames = static_cast<uint32_t>(frame_scale_i(trail_base));
     sh(pv + 0x3c, trail_frames);
     sh(pv + 0x3e, trail_frames);
@@ -142,11 +142,11 @@ void dev_2afc70_v(uint32_t owner, const Vec4& pos, uint32_t target, float aim_ya
     if (owner_alive) {
         origin = V(owner + 0x10);
     } else {
-        origin = V(HERO + 0x80);
+        origin = hero_view().pos.ref();
     }
     origin.z = pos.z;
 
-    if (segment_collide_v(origin, pos, 0u, lwu(0x001413d0u), nullptr) != 0) {
+    if (segment_collide_v(origin, pos, 0u, hero_view().moby, nullptr) != 0) {
         sb(r + 0xbc, 1);
         V(r + 0x10) = coll_hit_point();
     }
@@ -229,10 +229,10 @@ void dev_2b1af0(uint32_t p0) {
         const float rlen = rand_range_f(u2f(0x3c23d70au), u2f(0x3d75c28fu));
         Vec4 vel{};
         vec3_set_length(vel, sp0, rlen);
-        vec3_scale(sp0, V(0x0013f450u), u2f(0x3f333333u));
+        vec3_scale(sp0, hero_view().vel.ref(), u2f(0x3f333333u));
         sp0.z = 0.0f;
         vec3_add(vel, vel, sp0);
-        vec3_scale(sp0, V(0x0013f490u), u2f(0x3f333333u));
+        vec3_scale(sp0, hero_view().vec_140.ref(), u2f(0x3f333333u));
         sp0.z = 0.0f;
         vec3_add(vel, vel, sp0);
 
@@ -246,10 +246,10 @@ void dev_2b1af0(uint32_t p0) {
         const float rlen = rand_range_f(u2f(0x3c23d70au), u2f(0x3d75c28fu));
         Vec4 vel{};
         vec3_set_length(vel, sp0, rlen);
-        vec3_scale(sp0, V(0x0013f450u), u2f(0x3f0ccccdu));
+        vec3_scale(sp0, hero_view().vel.ref(), u2f(0x3f0ccccdu));
         sp0.z = 0.0f;
         vec3_add(vel, vel, sp0);
-        vec3_scale(sp0, V(0x0013f490u), u2f(0x3f0ccccdu));
+        vec3_scale(sp0, hero_view().vec_140.ref(), u2f(0x3f0ccccdu));
         sp0.z = 0.0f;
         vec3_add(vel, vel, sp0);
 
@@ -272,14 +272,14 @@ void dev_2b1de0(uint32_t p0) {
     for (int32_t i = 0; i < float_to_int(24.0f); ++i) {
         const float jitter = rand_range_signed_f(0.0f, u2f(0x3e060a92u));
         const float ang = fpu_add(fpu_mul(static_cast<float>(i), u2f(0x3e860a92u)), jitter);
-        vec_rotate_axis(vel, V(0x0013f9b0u), V(0x0013f990u), ang);
+        vec_rotate_axis(vel, hero_view().mat_640.r2.ref(), hero_view().mat_640.r0.ref(), ang);
         vec3_set_length(vel, vel, rand_range_f(u2f(0x3d4ccccdu), u2f(0x3dcccccd)));
 
         int32_t rot = rand_range(0, 3);
         if (rand_mod(2) != 0) rot = -rot;
-        if (lwu(0x0013f650u) != 0) {
+        if (hero_view().word_300.as<uint32_t>() != 0) {
             Vec4 hvel{};
-            vec3_scale(hvel, V(0x0013f450u), u2f(0x3fd9999au));
+            vec3_scale(hvel, hero_view().vel.ref(), u2f(0x3fd9999au));
             vec3_add(vel, vel, hvel);
         }
 
@@ -294,7 +294,7 @@ void dev_2b1de0(uint32_t p0) {
     for (int32_t i = 0; i < float_to_int(6.0f); ++i) {
         const float jitter = rand_range_f(0.0f, u2f(0x3f490fdbu));
         const float ang = fpu_add(fpu_mul(static_cast<float>(i), step6), jitter);
-        vec_rotate_axis(vel, V(0x0013f9b0u), V(0x0013f990u), ang);
+        vec_rotate_axis(vel, hero_view().mat_640.r2.ref(), hero_view().mat_640.r0.ref(), ang);
         vec3_set_length(vel, vel, rand_range_f(u2f(0x3d4ccccdu), u2f(0x3dcccccd)));
 
         const int32_t lo_life = frame_scale_i(0x14);
@@ -335,14 +335,14 @@ void devastator_update(uint32_t m) {
         }
     }
 
-    uint32_t hstate = lwu(HERO + 0x2084);
+    uint32_t hstate = hero_view().state.as<uint32_t>();
     if (hstate == 1u) {
         (void)hero_set_state(0x1eu, 1);
-        hstate = lwu(HERO + 0x2084);
+        hstate = hero_view().state.as<uint32_t>();
     }
 
     // First-person scope aiming raycast & reticle
-    if (hstate == 0x1eu && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0 && lbu(HERO + 0x20ac) == 0) {
+    if (hstate == 0x1eu && (lhu(hero_view().moby + 0x34) & 1u) != 0 && hero_view().byte_20ac == 0) {
         Vec4 ray_dir{0.0f, 0.0f, 70.0f, 0.0f};
         mat4_transform(ray_dir, ray_dir, cam_t);
         const Vec4& cam_pos = camera_view().position.ref();
@@ -384,28 +384,28 @@ void devastator_update(uint32_t m) {
     }
 
     // Hero external lock-on target override
-    if (lwu(HERO + 0x12b0) != 0) {
-        sw(pv + 0x10, lwu(HERO + 0x12b8));
+    if (hero_view().word_12b0 != 0) {
+        sw(pv + 0x10, hero_view().word_12b8);
         sw(pv + 0x14, static_cast<uint32_t>(frame_scale_i(0x14)));
         const uint32_t locked = lwu(pv + 0x10);
         swc1(pv + 0x18, fpu_sub(coll_hit_point().z, lwc1(locked + 0x18)));
     }
 
     // Firing check
-    if (lw(OV(0x0015f5c4u)) != 2 && lwu(pv) == 0 && lbu(HERO + 0x20ac) == 0 && lbu(m + 0x52) < 2u &&
-        (lwu(0x0013cae0u) & lwu(HERO + 0x10a0)) != 0 && frame_scale_i(0x16) < lw(HERO + 0x10b0)) {
+    if (lw(OV(0x0015f5c4u)) != 2 && lwu(pv) == 0 && hero_view().byte_20ac == 0 && lbu(m + 0x52) < 2u &&
+        (lwu(0x0013cae0u) & hero_view().slots[0].button) != 0 && frame_scale_i(0x16) < hero_view().slots[0].word_40) {
         if (lbu(m + 0x53) == 0) {
             moby_anim_set(m, 1u, 0, frame_scale_i(4));
         }
 
         Vec4 shot_dir{0.0f, 0.0f, 0.0f, 0.0f};
         const float fwd_len = fpu_mul(lwc1(0x0015ed6cu), 10.0f);
-        if (lwu(HERO + 0x2084) == 0x1eu && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0) {
+        if (hero_view().state.as<uint32_t>() == 0x1eu && (lhu(hero_view().moby + 0x34) & 1u) != 0) {
             shot_dir.z = fwd_len;
             mat4_transform(shot_dir, shot_dir, cam_t);
         } else {
             shot_dir.x = fwd_len;
-            mat3_transform(shot_dir, shot_dir, M(HERO + 0x640));
+            mat3_transform(shot_dir, shot_dir, hero_view().mat_640.ref());
             if (advanced_aiming()) {
                 EeStackFrame sf(0x10);
                 V(sf) = shot_dir;
@@ -417,14 +417,14 @@ void devastator_update(uint32_t m) {
         if (sub_00233db8(-1, 1) == 0) {
             (void)moby_sound_start(1, 0, m);
         } else {
-            float aim_yaw = (lwu(HERO + 0x12b0) != 0) ? lwc1(HERO + 0x12bc) : atan2_f(shot_dir.x, shot_dir.y);
+            float aim_yaw = (hero_view().word_12b0 != 0) ? hero_view().float_12bc : atan2_f(shot_dir.x, shot_dir.y);
             const float init_yaw = aim_yaw;
             float aim_pitch = -atan2_f(vec2_length(shot_dir), shot_dir.z);
             float init_pitch = aim_pitch;
             uint32_t best_cand = 0;
             Vec4 muzzle{};
 
-            if (lwu(HERO + 0x2084) == 0x1eu && (lhu(lwu(HERO + 0x2080) + 0x34) & 1u) != 0) {
+            if (hero_view().state.as<uint32_t>() == 0x1eu && (lhu(hero_view().moby + 0x34) & 1u) != 0) {
                 vec_clear(muzzle);
                 muzzle.x = fpu_add(muzzle.x, u2f(0x3e19999au));
                 muzzle.z = fpu_add(muzzle.z, 0.75f);
@@ -455,9 +455,9 @@ void devastator_update(uint32_t m) {
 
                     if (dist3d < 2.5f) {
                         const float hero_to =
-                            atan2_f(fpu_sub(lwc1(cand + 0x10), lwc1(HERO + 0x80)),
-                                    fpu_sub(lwc1(cand + 0x14), lwc1(HERO + 0x84)));
-                        const uint32_t hero_moby = lwu(HERO + 0x2080);
+                            atan2_f(fpu_sub(lwc1(cand + 0x10), hero_view().pos.x),
+                                    fpu_sub(lwc1(cand + 0x14), hero_view().pos.y));
+                        const uint32_t hero_moby = hero_view().moby;
                         if (angle_dist(lwc1(hero_moby + 0x48), hero_to) < u2f(0x3f860a92u) &&
                             abs_f(pitch_to) < u2f(0x3f490fdbu)) {
                             best_dist = dist3d;
@@ -472,7 +472,7 @@ void devastator_update(uint32_t m) {
 
                     const float gold_cone =
                         fpu_mul(int_to_float(static_cast<int32_t>(inventory_view().gold[0xb])), u2f(0x3f32b8c2u));
-                    const float pitch_adj = fpu_add(aim_pitch, fpu_mul(lwc1(HERO + 0x2e4), 0.5f));
+                    const float pitch_adj = fpu_add(aim_pitch, fpu_mul(hero_view().move_pitch, 0.5f));
                     Vec4 cone_pt{};
                     vec_from_spherical_v(cone_pt, dist3d, aim_yaw, pitch_adj);
                     vec3_add(cone_pt, cone_pt, muzzle);
@@ -509,7 +509,7 @@ void devastator_update(uint32_t m) {
 
             (void)moby_sound_start(0, 0, m);
             sh(pv + 0x1e, static_cast<uint32_t>(frame_scale_i(5) + frame_scale_i(0xa)));
-            if (lwu(HERO + 0x2084) != 0x1eu) {
+            if (hero_view().state.as<uint32_t>() != 0x1eu) {
                 dev_2b1de0(m);
             }
 
@@ -527,7 +527,7 @@ void devastator_update(uint32_t m) {
             const uint32_t lvl_bit = 1u << (lwu(0x0015ed84u) & 31u);
             sw(stats + 0x5c, lwu(stats + 0x5c) | lvl_bit | 0x80000000u);
 
-            const bool strafe_lock = (lh(HERO + 0x22c8) == 1 && lwu(HERO + 0x2084) != 0x1eu);
+            const bool strafe_lock = (hero_view().leaning == 1 && hero_view().state.as<uint32_t>() != 0x1eu);
             if (strafe_lock || best_dist < 2.0f) {
                 if (strafe_lock) {
                     aim_pitch = lwc1(OV(0x0017acf4u));
@@ -544,15 +544,15 @@ void devastator_update(uint32_t m) {
                         const uint32_t w0 = moby_pvar_word0(best_cand);
                         cpos.z = fpu_add(cpos.z, w0 != 0 ? lwc1(w0 + 0x10) : 0.5f);
 
-                        init_pitch = fpu_sub(init_pitch, fpu_mul(lwc1(HERO + 0x2e4), 0.5f));
+                        init_pitch = fpu_sub(init_pitch, fpu_mul(hero_view().move_pitch, 0.5f));
                         Vec4 lead_pt{};
                         vec_from_spherical_v(lead_pt, best_dist, init_yaw, init_pitch);
                         vec3_add(lead_pt, lead_pt, muzzle);
 
                         aim_yaw = atan2_f(fpu_sub(cpos.x, lead_pt.x), fpu_sub(cpos.y, lead_pt.y));
                         aim_pitch = -atan2_f(vec2_distance(lead_pt, cpos), fpu_sub(cpos.z, lead_pt.z));
-                    } else if (lwu(HERO + 0x2084) != 0x1eu) {
-                        const float half_tilt = fpu_mul(lwc1(HERO + 0x2e4), 0.5f);
+                    } else if (hero_view().state.as<uint32_t>() != 0x1eu) {
+                        const float half_tilt = fpu_mul(hero_view().move_pitch, 0.5f);
                         init_pitch = fpu_sub(init_pitch, half_tilt);
                         aim_pitch = fpu_sub(aim_pitch, half_tilt);
                     }
@@ -560,7 +560,7 @@ void devastator_update(uint32_t m) {
                 dev_2afc70_v(m, muzzle, lwu(pv + 0x10), aim_yaw, aim_pitch, z_off, init_yaw, init_pitch);
             }
 
-            if (lwu(HERO + 0x208c) == 0 || (lwu(HERO + 0x2084) == 2u && lwc1(HERO + 0x229c) < u2f(0x3f333333u))) {
+            if (hero_view().substate.as<uint32_t>() == 0 || (hero_view().state.as<uint32_t>() == 2u && hero_view().stick_tilt < u2f(0x3f333333u))) {
                 hero_anim_set(0x36u, 1u, static_cast<float>(frame_scale_i(0xa)));
             } else {
                 hero_hold_start();
@@ -591,9 +591,9 @@ void devastator_update(uint32_t m) {
 
         Vec4 lpos{};
         moby_chain_point_v(m, 0u, lpos);
-        const float h_ang1 = atan2_f(lwc1(HERO + 0x670), lwc1(HERO + 0x674));
+        const float h_ang1 = atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y);
         lpos.x = fpu_add(lpos.x, cos_vu(h_ang1));
-        const float h_ang2 = atan2_f(lwc1(HERO + 0x670), lwc1(HERO + 0x674));
+        const float h_ang2 = atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y);
         lpos.y = fpu_add(lpos.y, sin_vu(h_ang2));
         lpos.z = fpu_add(lpos.z, u2f(0x3e99999au));
 

@@ -6,6 +6,7 @@
 // (state 10) and comes back at its place (+0xe0) as many times as its count +0xc8 says. Its group (+0x21) turns in step
 // (+0x11c, drawn by L16:0x2cef60). Level 16 only: `orig: L16:`, level data L16_ADDR / lvd::*, base ELF bare. Registered in
 // kalebo_mobys.cpp; checked by batch 250 (class541, class541_cases).
+#include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -26,7 +27,6 @@ using kalebo::Frame;
 using kalebo::group_entry_of_class;
 using kalebo::tick32;
 
-constexpr uint32_t HERO = 0x0013f350;     // the hero (+0x80 his position)
 constexpr int16_t kFighterClass = 0x21d;  // class 541
 constexpr int16_t kPlateClass = 0x28a;    // class 650
 
@@ -145,7 +145,7 @@ void kal_fighter_frame_l16(uint32_t m) {
                 sw(pv + 0x110, state);
                 sw(pv + 0x114, lbu(m + 0x53));
             }
-            swc1(pv + 0x10c, heading_to(m, HERO + 0x80));
+            swc1(pv + 0x10c, heading_to(m, hero_view().pos.ee_addr()));
             sb(m + 0x20, 9);
             if (lbu(m + 0x53) != 8) moby_anim_set(m, 8, 2, 1);  // (a raw count: not frame-scaled)
             sb(pv + 0x67, 0x78);
@@ -349,7 +349,7 @@ void kal_class541_update_l16(uint32_t m) {
         vec3_add(V(m + 0x10), V(m + 0x10), V(aim));
         moby_chain_point_v(m, lwu(L16_ADDR(0x001619c8)), V(at));
         moby_sphere_contact(m, at, 1, 0, 1, 0, u2f(0x3eaa7efau), 1.0f, 1.0f);  // (0.333)
-        if (coll_hit_moby() == lwu(0x001413d0) && lw(0x0013f510) == 0) moby_sound_start(6, 0, m);  // (it ran into the hero)
+        if (coll_hit_moby() == hero_view().moby && hero_view().word_1c0 == 0) moby_sound_start(6, 0, m);  // (it ran into the hero)
         if (!(vec3_length(V(aim)) < u2f(0x38d1b717u))) break;  // (1e-4: still on its way)
         anim_to(m, 9, 0x14);
         sb(m + 0x20, 6);

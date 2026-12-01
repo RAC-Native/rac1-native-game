@@ -20,6 +20,7 @@
 // spring +0x288, the glow's phase +0x28c and colour +0x290, the group's frame word +0x294, the switches and their boxes
 // +0x2a0 / +0x2c0 (8 each), the last positions +0x2e0 / +0x2f0, the moby it enters +0x304, the size +0x308, the group
 // +0x30c.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class857.h>
 
 #include <game/collision/collision.h>
@@ -45,8 +46,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;   // the hero's position
-constexpr uint32_t HERO_MOBY = 0x001413d0;  // the hero's moby
 constexpr int32_t CLASS = 857;
 constexpr int32_t ENTRANCE = 1302;  // the Gadgebots' entrance (class1302_update)
 constexpr int32_t PAD = 1024;       // (a pad it goes in by, as the entrance)
@@ -130,7 +129,7 @@ void walls_with_hero(uint32_t m, uint32_t pv) {
     for (uint32_t k = 0; k < 16; ++k) {
         const int32_t w = lw(pv + 0x1e0 + k * 4);
         if (w < 0) continue;
-        if (inside(HERO_POS, w) && inside(m + 0x10, w)) sw(pv + 0x27c, k);
+        if (inside(hero_view().pos.ee_addr(), w) && inside(m + 0x10, w)) sw(pv + 0x27c, k);
     }
 }
 
@@ -158,7 +157,7 @@ void turn_to(uint32_t m, uint32_t pv, float yaw) {
 // the yaw turned toward the hero, 200 degrees a second at most
 void face_hero(uint32_t m, uint32_t pv) {
     const float scale = frame_scale64();
-    yaw_turn_damped(m, pv + 0x44, yaw_to(m, lwc1(HERO_POS), lwc1(HERO_POS + 4)), fpu_mul(scale, u2f(0x3d4ccccdu)),
+    yaw_turn_damped(m, pv + 0x44, yaw_to(m, hero_view().pos.x, hero_view().pos.y), fpu_mul(scale, u2f(0x3d4ccccdu)),
                     fpu_mul(scale, u2f(0x3e99999au)), fpu_mul(frame_time(), u2f(0x405f66f3u)));
 }
 
@@ -465,7 +464,7 @@ void class857_react(uint32_t m) {
     const uint32_t dir = sp, yaw = sp + 0x10;
     swc1(yaw, atan2_f(lwc1(hit + 0x10), lwc1(hit + 0x14)));
     const uint32_t from = lwu(hit + 0x20);
-    if (from != lwu(HERO_MOBY) && lh(from + 0xa6) != lh(m + 0xa6)) {
+    if (from != hero_view().moby && lh(from + 0xa6) != lh(m + 0xa6)) {
         const int32_t frames = frame_scale_i(0x50) * frame_scale_i(0x50);
         sb(pv + 0xbd, 0);
         sw(pv + 0xa4, 9);
@@ -533,7 +532,7 @@ void follow(uint32_t m, uint32_t pv, Frame& f, float dist, float height) {
             if (k > 0 && (lw(pv + 0x2a0 + k * 4) == -1 || lw(pv + 0x2c0 + k * 4) == -1)) break;
             const uint32_t s = first_moby() + (lwu(pv + 0x2a0 + k * 4) << 8);
             if (lh(s + 0xa6) != SWITCH || lbu(s + 0x20) == 4) continue;
-            if (point_in_box(lwu(HERO_MOBY) + 0x10, lw(pv + 0x2c0 + k * 4)) == 0) continue;
+            if (point_in_box(hero_view().moby + 0x10, lw(pv + 0x2c0 + k * 4)) == 0) continue;
             if (point_in_box(m + 0x10, lw(pv + 0x2c0 + k * 4)) == 0) {
                 sb(m + 0x20, 4);
                 lq_sq(m + 0x10, f.buf40);
@@ -553,7 +552,7 @@ void follow(uint32_t m, uint32_t pv, Frame& f, float dist, float height) {
     if (sub == 0 || sub == 1) {
         anim_to(m, 1);
         lq_sq(f.buf60, m + 0x10);
-        way_inside(m, pv, HERO_POS, f.buf50, f.buf70);
+        way_inside(m, pv, hero_view().pos.ee_addr(), f.buf50, f.buf70);
         turn_to(m, pv, angle_add(yaw_to(m, lwc1(f.buf50), lwc1(f.buf50 + 4)), lwc1(pv + 0x17c)));
         // its speed: faster when far, slower when near
         const float ft3 = fpu_mul(frame_time(), 3.0f);
@@ -563,12 +562,12 @@ void follow(uint32_t m, uint32_t pv, Frame& f, float dist, float height) {
         else approach_f(pv + 0x54, fpu_mul(ft3, u2f(0x3f733333u)), frame_time_sq());
         const float most = fpu_mul(fpu_mul(frame_time(), 3.0f), u2f(0x3faccccdu));
         if (most < lwc1(pv + 0x54)) swc1(pv + 0x54, most);
-        if (u2f(0x3f4ccccdu) < dist) f.walked = walker_record_step(1.0f, m, pv + 0x30, HERO_POS, f.walk_out);
+        if (u2f(0x3f4ccccdu) < dist) f.walked = walker_record_step(1.0f, m, pv + 0x30, hero_view().pos.ee_addr(), f.walk_out);
         // one frame in eight (by its slot in the moby table) its contact with the others
         if (frame_counter() % 8 == (static_cast<int32_t>(m) >> 8) % 8)
             moby_sphere_contact(m, m + 0x10, 0x1000000, 0, 1, 0, u2f(0x3ecccccdu), 1.0f, 1.0f);
-        const float near = vec2_distance(V(m + 0x10), V(HERO_POS));
-        const float below = abs_f(fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 0x228)));
+        const float near = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        const float below = abs_f(fpu_sub(lwc1(m + 0x18), hero_view().ground_point.z));
         floor_probe_v(0.5f, V(m + 0x10), 0);
         const uint32_t under = coll_hit_moby();
         if (under != 0 && lh(under + 0xa6) == SLOT_945) lq_sq(m + 0x10, f.buf60);
@@ -576,7 +575,7 @@ void follow(uint32_t m, uint32_t pv, Frame& f, float dist, float height) {
         bool stuck = false;
         if ((f.walked & 1) != 0 && ee_rem(lw(pv + 0x184), 14) == 0) {
             if (vec2_distance(V(pv + 0xf0), V(m + 0x10)) < lwc1(pv + 0x40)) {
-                swc1(pv + 0x188, vec2_distance(V(HERO_POS), V(m + 0x10)));
+                swc1(pv + 0x188, vec2_distance(hero_view().pos.ref(), V(m + 0x10)));
                 stuck = true;
             }
             lq_sq(pv + 0xf0, m + 0x10);
@@ -591,7 +590,7 @@ void follow(uint32_t m, uint32_t pv, Frame& f, float dist, float height) {
         }
     } else if (sub == 2) {
         // waiting: off again when the hero is 1.8 from its spot (0.5 past the stuck distance after a stand-off)
-        const float d = vec2_distance(V(pv), V(HERO_POS));
+        const float d = vec2_distance(V(pv), hero_view().pos.ref());
         const bool away = lh(pv + 0x190) != 0 ? fpu_add(lwc1(pv + 0x188), 0.5f) < d : u2f(0x3fe66666u) < d;
         if (away && height < 1.75f) sb(m + 0xbc, 0);
         anim_to(m, 0);
@@ -855,15 +854,15 @@ void class857_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0xa0);
     Frame f{sp, sp + 0x20, sp + 0x40, sp + 0x50, sp + 0x60, sp + 0x70, sp + 0x80, sp + 0x90, sp + 0x94, 0};
-    const float dist = vec2_distance(V(m + 0x10), V(HERO_POS));
-    const float height = abs_f(fpu_sub(lwc1(m + 0x18), lwc1(0x0013f5f8)));
+    const float dist = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+    const float height = abs_f(fpu_sub(lwc1(m + 0x18), hero_view().ground_point.z));
     lq_sq(f.start, m + 0x10);
     if (lbu(m + 0x20) != 1) {
         class857_react(m);
-        if (dist < 16.0f && abs_f(fpu_sub(lwc1(m + 0x18), lwc1(HERO_POS + 8))) < 1.5f) {
+        if (dist < 16.0f && abs_f(fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) < 1.5f) {
             const uint32_t st = lbu(m + 0x20);
             if (st >= 2 && st <= 7) {
-                const int32_t cmd = lw(0x00141610);
+                const int32_t cmd = hero_view().word_22c0.as<int32_t>();
                 sw(OV(0x0017e504), lwu(OV(0x0017e504)) + 1);
                 if (cmd == 2) {
                     sb(m + 0x20, 4);
@@ -938,7 +937,7 @@ void class857_update(uint32_t m) {
     case 1: {  // (0x2f04bc)
         const uint32_t light = lwu(pv + 0x170);
         if (light != 0 && lbu(light + 0x20) < 2) {  // dormant by its light: hidden and still while the hero is Clank
-            if (lbu(0x001413f4) == 0) {
+            if (hero_view().form == 0) {
                 sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                 sh(light + 0x34, lhu(light + 0x34) | 0x41u);
                 sh(m + 0x34, lhu(m + 0x34) & 0xefffu);

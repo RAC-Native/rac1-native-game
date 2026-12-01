@@ -13,6 +13,7 @@
 // +0x19c, the walls +0x1a4, the path back +0x1a8, the guard box +0x1ac, the arm's last point +0x200, the beam +0x210..
 // (its origin +0x210, the ground's normal +0x220, the 16 points +0x230, each w its strength; its life +0x21c), the joint's
 // node +0x420.
+#include <game/hero/hero.h>
 #include <game/ovl/shared_class1068.h>
 
 #include <game/collision/collision.h>
@@ -35,8 +36,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO_POS = 0x0013f3d0;   // the hero's position
-constexpr uint32_t HERO_MOBY = 0x001413d0;  // the hero's moby
 constexpr int32_t kBeamPoints = 16;
 
 float frame_time() { return lwc1(0x0015ed6c); }
@@ -95,7 +94,7 @@ void arm_swing(uint32_t m, uint32_t pv, float up, bool hero_slows) {
     lq_sq(from, m + 0x10);
     swc1(from + 8, fpu_add(lwc1(from + 8), up));
     const float t = moby_anim_time(m);
-    if (hero_slows && lbu(0x001413f4) == 1 && t < 9.0f) swc1(m + 0x58, lwc1(tunings(0x24)));
+    if (hero_slows && hero_view().form == 1 && t < 9.0f) swc1(m + 0x58, lwc1(tunings(0x24)));
     if (9.0f <= t && t <= 15.0f) {
         swc1(dir, cos_vu(lwc1(m + 0x48)));
         swc1(dir + 4, sin_vu(lwc1(m + 0x48)));
@@ -166,7 +165,7 @@ void class1068_beam_run(uint32_t m) {
     const uint32_t origin = pv + 0x210, normal = pv + 0x220;
     for (int32_t i = 0; i < kBeamPoints; ++i) {
         const uint32_t p = pv + 0x230 + static_cast<uint32_t>(i) * 0x10;
-        const float speed = lbu(0x001413f4) == 1 ? fpu_mul(fpu_mul(lwc1(tunings(0x28)), frame_time()), 0.5f)
+        const float speed = hero_view().form == 1 ? fpu_mul(fpu_mul(lwc1(tunings(0x28)), frame_time()), 0.5f)
                                                   : fpu_mul(lwc1(tunings(0x28)), frame_time());
         vec3_sub(V(next), V(p), V(origin));
         sw(next + 8, 0);
@@ -299,7 +298,7 @@ void class1068_think(uint32_t m) {
         if (lwc1(pv + 0x198) < vec2_distance(V(pv + 0x170), V(pv + 0x120))) sw(pv + 0x164, 2);
         else if (3.0f < abs_f(fpu_sub(lwc1(m + 0x18), lwc1(pv + 0x128)))) sw(pv + 0x164, 2);
     }
-    if (lw(pv + 0x160) == 0) sw(pv + 0x160, lwu(HERO_MOBY));
+    if (lw(pv + 0x160) == 0) sw(pv + 0x160, hero_view().moby);
     ee_stack_free(0x30);
 }
 
@@ -345,7 +344,7 @@ void class1068_update(uint32_t m) {
     }
     case 1: {  // (0x2fdd68)
         if (lw(pv + 0x1ac) != -1 && lw(pv + 0x1a8) != -1) {
-            if (point_in_box(HERO_POS, lw(pv + 0x1ac)) != 0) {
+            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1ac)) != 0) {
                 sb(m + 0x20, 0xe);
                 break;
             }

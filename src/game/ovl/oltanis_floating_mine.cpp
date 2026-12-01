@@ -3,6 +3,7 @@
 // per frame on each axis) and pulsing its colour (+0x7c the pulse's phase). It explodes when a hit of strength 2 or more
 // from anything but class 0x283 reaches it, or when the hero touches it (hero +0x23c), a bigger blast for the latter.
 // The set-up measures the path's segments into the points' w lanes.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -19,7 +20,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350u;
 }  // namespace
 
 // orig: L14:0x002ec810
@@ -73,11 +73,11 @@ void olt_class643_update_l14(uint32_t m) {
     int32_t strength = 0;
     moby_hit_react_r(m, hit, pv + 0x20, 0, strength, nullptr, nullptr, 4);
     const bool shot = !(strength < 2) && hit != 0 && lh(lwu(hit + 0x20) + 0xa6) != 0x283;
-    if (shot || lwu(HERO + 0x23c) == m) {
+    if (shot || hero_view().word_23c.as<uint32_t>() == m) {
         const uint32_t zero = ee_stack_alloc(0x10);
         vec_clear(V(zero));
         moby_sound_start(0, 0, m);
-        if (lwu(HERO + 0x23c) == m) explosion_effect(m, zero, m + 0x10, 10, 20, 60, -1, 1, 1, -1, 0, 3.0f, 1.0f, 3.0f, 5.0f, 9.0f, 1.0f, 15.0f);
+        if (hero_view().word_23c.as<uint32_t>() == m) explosion_effect(m, zero, m + 0x10, 10, 20, 60, -1, 1, 1, -1, 0, 3.0f, 1.0f, 3.0f, 5.0f, 9.0f, 1.0f, 15.0f);
         else explosion_effect(m, zero, m + 0x10, 10, 20, 60, -1, 1, 1, -1, 0, 0.0f, 0.0f, 3.0f, 5.0f, 9.0f, 1.0f, 15.0f);
         ee_stack_free(0x10);
         moby_retire(m);

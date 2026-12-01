@@ -5,6 +5,7 @@
 // it pulls him along with it, and its speed (+0xfc) eases from +0x214 down to 0.005; when he gets off (or drops 3 below
 // the craft) it eases back to +0x214 again. Pvars: +0x74 the path (its first point the start), +0x180 the attach frame,
 // +0x204 the hero on board, +0x20c / +0x210 the ease's timer and its inverse, +0x218 the speed when he got off.
+#include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -21,7 +22,6 @@ namespace rac1 {
 
 namespace {
 
-constexpr uint32_t HERO = 0x0013f350u;
 
 uint32_t level_moby(int32_t index) { return lwu(L14_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(index) << 8); }
 
@@ -36,7 +36,7 @@ void olt_class557_update_l14(uint32_t m) {
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
-    if (lw(pv + 0x21c) >= 0 && point_in_box(HERO + 0x80, lw(pv + 0x21c)) != 0) {  // hidden, with its platform
+    if (lw(pv + 0x21c) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x21c)) != 0) {  // hidden, with its platform
         sw(m + 0x94, 0);
         sh(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34) | 0x41u));
         if (lw(pv + 0x150) >= 0) {
@@ -98,7 +98,7 @@ void olt_class557_update_l14(uint32_t m) {
     attach_frame_set(pv + 0x180, moved, old_ang, m + 0x40);
 
     bool slow = false;  // the speed eased toward 0.005 (the hero on board) or back toward +0x214
-    if (lw(HERO + 0x208c) == 0xd && lwu(HERO + 0x964) == deck) {
+    if (hero_view().substate == 0xd && hero_view().riding_moby == deck) {
         if (lh(pv + 0x204) == 0) {
             sh(pv + 0x204, 1);
             const int32_t life = frame_scale_i(lw(L14_ADDR(0x00161b8c)));
@@ -107,7 +107,7 @@ void olt_class557_update_l14(uint32_t m) {
         }
         slow = true;
     } else if (lh(pv + 0x204) == 1) {
-        if (lh(HERO + 0x30e) == 0 || lwc1(HERO + 0x88) <= fpu_sub(lwc1(m + 0x18), 3.0f)) {  // he got off
+        if (hero_view().half_30e == 0 || hero_view().pos.z <= fpu_sub(lwc1(m + 0x18), 3.0f)) {  // he got off
             sh(pv + 0x204, 0);
             const int32_t life = frame_scale_i(lw(L14_ADDR(0x00161b90)));
             sh(pv + 0x20c, static_cast<uint16_t>(life));
@@ -115,12 +115,12 @@ void olt_class557_update_l14(uint32_t m) {
             swc1(pv + 0x210, fpu_div(1.0f, int_to_float(static_cast<int16_t>(life))));
         } else {  // in the air above it: pulled toward the platform, at most 0x161b88 a second
             Vec4 pull{};
-            vec3_sub(pull, V(deck + 0x10), V(HERO + 0x80));
+            vec3_sub(pull, V(deck + 0x10), hero_view().pos.ref());
             pull.z = 0.0f;
             float len = vec3_length(pull);
             const float most = fpu_mul(lwc1(L14_ADDR(0x00161b88)), lwc1(0x0015ed6cu));
             if (most < len) len = most;
-            vec3_set_length(V(HERO + 0xf0), pull, len);
+            vec3_set_length(hero_view().vec_f0.ref(), pull, len);
         }
         slow = lh(pv + 0x204) != 0;
     } else {
