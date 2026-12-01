@@ -3,6 +3,7 @@
 // Veldin-equivalent globals go through OV (the level's own address); the player block is in the
 // base ELF (the same on every overlay).
 #include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/hero_move_mode.h>
 #include <game/ovl/ovl_common.h>
@@ -91,7 +92,7 @@ void sub_002076a8_l1() {
     }
     const int32_t s = hero_view().slots[0].item;
     if (s < 0) return;
-    if (lbu(0x0013e520 + static_cast<uint32_t>(s)) == 0) return;
+    if (inventory_view().gold[static_cast<uint32_t>(s)] == 0) return;
     const uint32_t m = hero_view().slots[0].moby;
     if (m == 0) return;
     sub_00207330(m, hero_view().moby);

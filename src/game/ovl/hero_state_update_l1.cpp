@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
@@ -153,7 +154,7 @@ void idle_update() {
     sub_00212088(0.0f, speed);
     vec_clear(hero_view().move_vel.ref());
     sub_00216710(speed);
-    if (hero_view().byte_12e7 != 0 && lbu(0x0013d4dc) != 0) {
+    if (hero_view().byte_12e7 != 0 && inventory_view().owned[0x1c] != 0) {
         if (0.2f < hero_view().float_2dc) {
             sub_002334d0(hero_view().move_vel.ee_addr(), hero_view().vec_110.ee_addr(), fs70() * 24.0f);
         } else {

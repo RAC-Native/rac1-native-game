@@ -7,6 +7,7 @@
 #include <initializer_list>
 
 #include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
@@ -53,7 +54,7 @@ void stand_input(uint32_t hm0) {
         return;
     }
     sub_00232628();
-    if (hero_view().byte_22ca != 0 && (hero_view().half_308 == 0 || lbu(0x0013d4dc) == 0)) {
+    if (hero_view().byte_22ca != 0 && (hero_view().half_308 == 0 || inventory_view().owned[0x1c] == 0)) {
         set(0x81);
         return;
     }
@@ -448,7 +449,7 @@ void jump_input(uint32_t hm0) {
     const bool early = hero_view().state_frames < frame_scale_i(7) && pad_button_history(0xa, 2, nullptr) != 0;
     if (early && !st_in(hero_view().state.as<uint32_t>(), {0x10, 0xa, 0x12, 0x3c, 0x11, 0xe, 0x69})) {  // R1 / L1 just after the take-off
         const float k = fs6c() * u2f(0x3f666666u);
-        if (sub_0020d498(3) == 2 && lbu(0x0013d4c2) != 0 && hero_view().half_22d8 == 0 && k < hero_view().float_168) {
+        if (sub_0020d498(3) == 2 && inventory_view().owned[0x2] != 0 && hero_view().half_22d8 == 0 && k < hero_view().float_168) {
             set(0xa);
         } else if (sub_0020d498(3) == 3 && hero_view().half_22d8 == 0 && fs6c() * u2f(0x3f666666u) < hero_view().float_168 &&
                    hero_view().word_1b8 == 0) {
@@ -619,7 +620,7 @@ void jump_input(uint32_t hm0) {
         } else if (st != 0xe) {
             slam_check = false;
         }
-        const bool slam = lbu(0x0013d4c2) != 0 && sub_0020d498(3) != 4 && hero_view().half_22d8 == 0 && (buttons() & 0x40) != 0;
+        const bool slam = inventory_view().owned[0x2] != 0 && sub_0020d498(3) != 4 && hero_view().half_22d8 == 0 && (buttons() & 0x40) != 0;
         if (slam_check && slam && hold < hero_view().state_frames && hero_view().half_4a6 < hero_view().state_frames) {  // the slam from high enough
             float high = u2f(0x3f19999au);
             if (hero_view().state == 9 || hero_view().state == 7) high = 1.0f;
@@ -795,7 +796,7 @@ void fall_input() {
         return;
     }
     if (!(0 < hero_view().health)) return;
-    const bool slam = (buttons() & 0x40) != 0 && lbu(0x0013d4c2) != 0 && sub_0020d498(3) != 4 && hero_view().half_22d8 == 0;
+    const bool slam = (buttons() & 0x40) != 0 && inventory_view().owned[0x2] != 0 && sub_0020d498(3) != 4 && hero_view().half_22d8 == 0;
     if (slam && hero_view().word_1c4 == 0 && u2f(0x3f19999au) < hero_view().float_2dc) {
         set(8);
         return;
@@ -875,7 +876,7 @@ void swing_input() {
 
 // into the water from the surface: the hydro-pack's 0x35 with it and R1 / L1, else the swim 0x33
 // orig: (helper) the shared tail of states 0x34 / 0x36 / 0x37
-void dive() { set(lbu(0x0013d4c4) != 0 && (buttons() & 0xa) != 0 ? 0x35u : 0x33u); }
+void dive() { set(inventory_view().owned[0x4] != 0 && (buttons() & 0xa) != 0 ? 0x35u : 0x33u); }
 
 // Swimming (0x33 stroke, 0x35 hydro-pack): the stroke's animation speed from the speed; with no
 // input after the stroke (frames 9..19) the drift 0x34; R1 / L1 with the hydro-pack → 0x35 (after
@@ -895,7 +896,7 @@ void swim_input() {
             return;
         }
     }
-    if (lbu(0x0013d4c4) != 0 && (buttons() & 0xa) != 0) {
+    if (inventory_view().owned[0x4] != 0 && (buttons() & 0xa) != 0) {
         if (hero_view().state == 0x33) {
             if (frame_scale_i(0x14) < hero_view().state_frames) set(0x35);
             return;
@@ -927,7 +928,7 @@ void surface_input() {
     if (still) hero_view().byte_20a7 = 1;
     if (hero_view().half_1de == 0) {
         bool go = pad_button_history(0x80, frame_scale_i(7), nullptr) != 0;
-        if (still && !go && lbu(0x0013d4c4) != 0) go = pad_button_history(0xa, frame_scale_i(7), nullptr) != 0;
+        if (still && !go && inventory_view().owned[0x4] != 0) go = pad_button_history(0xa, frame_scale_i(7), nullptr) != 0;
         if (go) {
             dive();
             return;
@@ -1479,7 +1480,7 @@ bool transitions(uint32_t state, uint32_t hm0) {
         if ((hero_view().anim_flags & 2) != 0 && lbu(hero_view().moby + 0x53) != 0x3c) {
             hero_anim_set(0x3c, 0, static_cast<float>(frame_scale_i(0xb)));
         }
-        if (0.2f < hero_view().stick_tilt || (buttons() & 0xc0) != 0 || (lbu(0x0013d4c4) != 0 && (buttons() & 0xa) != 0)) dive();
+        if (0.2f < hero_view().stick_tilt || (buttons() & 0xc0) != 0 || (inventory_view().owned[0x4] != 0 && (buttons() & 0xa) != 0)) dive();
         return false;
     case 0x36: case 0x37:
         surface_input();
