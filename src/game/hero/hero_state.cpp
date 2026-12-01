@@ -13,7 +13,7 @@ namespace rac1 {
 
 namespace {
 bool env_native() {
-    const char* v = std::getenv("RAC1_HERO_STATE");
+    const char* v = std::getenv("RAC1_HERO");
     return v != nullptr && std::strcmp(v, "native") == 0;
 }
 bool env_check() {

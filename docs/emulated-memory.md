@@ -104,7 +104,7 @@ image, a loaded snapshot, a plugin's raw store, a save's read, the oracle's case
 of each record, `item_table_word_20`) has a named accessor and stays in EE memory with the table.
 
 The hero block (`0x13f350..0x141660`) is read and written by the game through a typed view (`src/game/hero/hero.h`:
-`Hero`, `hero_view()`), by field name. With `RAC1_HERO_STATE=native` the fields the layout names live in a host object
+`Hero`, `hero_view()`), by field name. With `RAC1_HERO=native` the fields the layout names live in a host object
 (`src/game/hero/hero_state.h`) and their EE bytes are its image, written by a flush where something reads EE memory (the
 RAM hash, the debug menu's snapshot, a plugin's callback, the oracle's comparison, the hand code's few raw reads) and read
 back where something writes them from outside (the main executable's image, a loaded snapshot, a plugin's raw store, the

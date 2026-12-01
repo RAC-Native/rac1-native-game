@@ -1,6 +1,6 @@
 #ifndef RAC1_GAME_HERO_HERO_STATE_H
 #define RAC1_GAME_HERO_HERO_STATE_H
-// The hero block's storage (hero.h is its view): RAC1_HERO_STATE=native keeps its fields in a host object, ee (the default)
+// The hero block's storage (hero.h is its view): RAC1_HERO=native keeps its fields in a host object, ee (the default)
 // in EE memory at 0x13f350 .. 0x141660. In native the EE bytes of the fields the object owns are only an image of it:
 //   - written whole by hero_state_flush() where something reads or copies EE memory: the RAM hash (RAC1_RAMHASH), the debug
 //     menu's state snapshot, a plugin's callback (its inline reads of api->ram), the oracle after each compared port run;
@@ -32,9 +32,9 @@
 
 namespace rac1 {
 
-// orig: (host) RAC1_HERO_STATE=native (hero_state.cpp)
+// orig: (host) RAC1_HERO=native (hero_state.cpp)
 extern bool g_hero_native;
-// orig: (host) RAC1_HERO_STATE=native
+// orig: (host) RAC1_HERO=native
 [[gnu::always_inline]] inline bool hero_state_native() { return g_hero_native; }
 // orig: (host) the object written to its EE image (native only)
 void hero_state_flush();

@@ -1416,10 +1416,10 @@ static_assert(offsetof(Hero, half_22fc) == 0x22fc);
 static_assert(offsetof(Hero, half_22fe) == 0x22fe);
 static_assert(offsetof(Hero, word_2300) == 0x2300);
 
-// The view's implementation: the block lives in EE memory at the original's address (RAC1_HERO_STATE=ee, the default), or
+// The view's implementation: the block lives in EE memory at the original's address (RAC1_HERO=ee, the default), or
 // its fields in a host object (native: hero_state.h), each access then through hero_state_at() and each EE address handed
 // out through hero_state_lend().
-// orig: (host) RAC1_HERO_STATE=native (hero_state.cpp)
+// orig: (host) RAC1_HERO=native (hero_state.cpp)
 extern bool g_hero_native;
 // orig: (host) native: the host bytes of `n` bytes at `off` in the block: the object's, or the EE memory's for a word kept
 // or lent there (hero_state.h)
