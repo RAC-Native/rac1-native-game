@@ -745,7 +745,7 @@ void amoeboid_update_l1(uint32_t m) {
         break;
     case 0xd:  // (0x002eebac) hidden until the hero is in its box +0x25c: then drops in, 20 higher
         sh(m + 0x34, lhu(m + 0x34) | 1u);
-        if (point_in_box(hero_view().centre.ee_addr(), lw(pv + 0x25c)) == 0) break;
+        if (point_in_box_ref(hero_view().centre, lw(pv + 0x25c)) == 0) break;
         {
             const uint32_t flags = lhu(m + 0x34) | 0x1000u;
             sb(m + 0x20, 1);

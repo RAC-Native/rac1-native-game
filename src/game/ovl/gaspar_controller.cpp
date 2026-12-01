@@ -35,7 +35,7 @@ void gas_class1000_update_l9(uint32_t m) {
     const int32_t units = ee_div(frame_scale_i(lw(0x0015eea4)), 600);
     if (static_cast<int32_t>(lhu(c + 0x2da)) < units) sh(c + 0x2da, static_cast<uint32_t>(ee_div(frame_scale_i(lw(0x0015eea4)), 600)));
     sw(c + 0x2dc, lwu(c + 0x2dc) | (1u << (lwu(0x0015ed84) & 31)) | 0x80000000u);
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) sub_00203908(0x2329, 0x5b);
+    if (point_in_box_ref(hero_view().pos, lw(pv)) != 0) sub_00203908(0x2329, 0x5b);
 }
 
 }  // namespace rac1

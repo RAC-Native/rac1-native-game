@@ -251,7 +251,6 @@ void bug_fixes_race_quit() {
 
 // orig: (none) — enhancement (bug_fixes.h)
 void bug_fixes_faucet_ride() {
-    constexpr uint32_t P = 0x0013f350u;  // the hero (g::PLAYER)
     const int32_t st = hero_view().state;
     if (st < 0x38 || st > 0x3a) return;
     const uint32_t m = hero_view().word_2fc.as<uint32_t>();  // the moby he stands on: the faucet while he rides it
@@ -259,12 +258,10 @@ void bug_fixes_faucet_ride() {
     // on each axis: on the origin, or close to it on the side away from zero, the hero is put one step short of it on
     // the side toward zero (the ride's pull, rounded toward zero, stops there)
     for (uint32_t k = 0; k < 2; ++k) {
-        hero_ee_read(P + 0x80 + k * 4, 4);  // (the raw read goes past the view: hero_state.h)
-        const float o = lwc1(m + 0x10 + k * 4), p = lwc1(P + 0x80 + k * 4);
+        const float o = lwc1(m + 0x10 + k * 4), p = hero_view().pos[k];
         if (o == 0.0f || !(std::fabs(p) >= std::fabs(o)) || std::signbit(p) != std::signbit(o) || std::fabs(p - o) > 0.01f)
             continue;
-        swc1(P + 0x80 + k * 4, std::nextafter(o, 0.0f));
-        hero_ee_written(P + 0x80 + k * 4, 4);  // (the raw write goes past the view: hero_state.h)
+        hero_view().pos[k] = std::nextafter(o, 0.0f);
     }
 }
 

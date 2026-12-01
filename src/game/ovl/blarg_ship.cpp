@@ -450,15 +450,15 @@ void blg_class1109_update_l6(uint32_t m) {
             }
         } else if (lw(pv + 0x110) == 0) {
             // Ratchet elsewhere in the station: the ship moved to the site near him
-            if (lw(pv + 0xbc) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x100)) != 0) {
+            if (lw(pv + 0xbc) == 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x100)) != 0) {
                 ship_to_box(m, pv + 0xa8);
                 sw(pv + 0xbc, 2);
                 sw(L6_ADDR(0x0015fdf8), 0);
-            } else if (lw(pv + 0xbc) == 2 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x104)) != 0) {
+            } else if (lw(pv + 0xbc) == 2 && point_in_box_ref(hero_view().pos, lw(pv + 0x104)) != 0) {
                 ship_to_box(m, pv + 0xa0);
                 sw(pv + 0xbc, 0);
                 sw(L6_ADDR(0x0015fdf8), 0);
-            } else if (lw(pv + 0xbc) != 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x108)) != 0) {
+            } else if (lw(pv + 0xbc) != 1 && point_in_box_ref(hero_view().pos, lw(pv + 0x108)) != 0) {
                 ship_to_box(m, pv + 0xa4);
                 sw(pv + 0xbc, 1);
                 sw(L6_ADDR(0x0015fdf8), 1);
@@ -469,7 +469,7 @@ void blg_class1109_update_l6(uint32_t m) {
         break;
     }
     case 2:
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xf0)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xf0)) == 0) break;
         sw(pv + 0xc0, 2);
         swc1(pv + 0xc4, lwc1(L6_ADDR(0x001620f4)));
         swc1(pv + 0xc8, lwc1(L6_ADDR(0x001620f8)));

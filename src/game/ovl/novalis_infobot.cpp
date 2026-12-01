@@ -96,7 +96,7 @@ void nov_class730_update_l1(uint32_t m) {
                 sb(0x0013d397, 1);
             }
             ship_hide();
-            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) == 0) break;
+            if (point_in_box_ref(hero_view().pos, lw(pv + 0x10)) == 0) break;
             sh(m + 0x34, lhu(m + 0x34) & 0xffbe);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             if (lw(pv + 4) != -1) {

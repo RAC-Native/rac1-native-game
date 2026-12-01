@@ -96,6 +96,8 @@ constexpr Span kKept[] = {
     {offsetof(Hero, word_22a0), offsetof(Hero, word_22a0) + 4},    // (the same)
     {offsetof(Hero, water_z), offsetof(Hero, water_z) + 4},        // a particle keeps its address
     {0x18f0, 0x1b00},  // three 0xb0-byte bone records the hand code walks by address (hero_equipment_spawn, hero_slots_update)
+    {0x17ac, 0x17b0},  // word_17ac, the last word of the trail record +0x1670 .. +0x17b0 handed on by address (retire_children,
+                       // trail_update); the rest of the record no field names
 };
 
 struct alignas(64) Bytes {
@@ -107,11 +109,23 @@ uint64_t g_ee[kMaskWords]{};    // the words read and written in EE memory now: 
 uint64_t g_kept[kMaskWords]{};  // the words kept in EE memory always
 bool g_check = false;
 uint64_t g_flushes = 0, g_imports = 0, g_pulls = 0, g_lends = 0, g_lent_words = 0, g_returns = 0, g_ee_accesses = 0, g_past = 0,
-         g_differs = 0, g_lent_differs = 0;
+         g_differs = 0, g_lent_differs = 0, g_guard_lent = 0;
 uint32_t g_past_first = 0;
 
 bool in_ee(uint32_t w) { return ((g_ee[w >> 6] >> (w & 63)) & 1u) != 0; }
 uint8_t* image() { return static_cast<uint8_t*>(ee_ram_ptr(g::PLAYER)); }
+
+// the guard's question (guard.h, BridgeLentFn): every byte of an access at EE `a` (`n` 0: through a pointer, its first byte)
+// lies in the block's words read and written in EE memory now (lent or kept)
+bool lent_now(uint32_t a, uint32_t n) {
+    if (!g_hero_native || a < g::PLAYER) return false;
+    const uint32_t b = a - g::PLAYER, e = b + (n != 0 ? n : 1);
+    if (e > kSize) return false;
+    for (uint32_t w = b / 4; w < (e + 3) / 4; ++w)
+        if (!in_ee(w)) return false;
+    ++g_guard_lent;
+    return true;
+}
 
 void keep(uint32_t b, uint32_t e) {
     for (uint32_t w = b / 4; w < (e + 3) / 4 && w < kWords; ++w) g_kept[w >> 6] |= uint64_t{1} << (w & 63);
@@ -134,6 +148,7 @@ bool setup() {
     }
     std::memcpy(g_ee, g_kept, sizeof g_ee);
     g_check = g_hero_native && env_check();
+    if (g_hero_native) bridge_guard_lent(&lent_now);  // (the guard's trap lets an access to a lent word pass)
     return true;
 }
 [[maybe_unused]] const bool g_ready = setup();
@@ -145,7 +160,7 @@ void check(const char* when) {
         if (in_ee(w)) continue;
         for (uint32_t i = w * 4; i < w * 4 + 4; ++i) {
             if (img[i] == g_last.b[i]) continue;
-            if (g_differs++ < 40)
+            if (g_differs++ < 20)
                 std::fprintf(stderr, "[hero] differs at %s: +%#x was %02x, now %02x (written outside the view)\n", when, i, g_last.b[i], img[i]);
             g_last.b[i] = img[i];  // (each change reported once)
         }
@@ -293,6 +308,7 @@ void hero_state_report() {
                 static_cast<unsigned long long>(g_lends), static_cast<unsigned long long>(g_lent_words), static_cast<unsigned long long>(g_returns),
                 static_cast<unsigned long long>(g_ee_accesses), static_cast<unsigned long long>(g_past));
     if (g_past != 0) std::printf(" (the first at +%#x)", g_past_first);
+    if (g_guard_lent != 0) std::printf(", %llu guard-seen accesses to lent words", static_cast<unsigned long long>(g_guard_lent));
     if (g_check)
         std::printf("; check: %llu bytes differ, %llu lent words written in the object", static_cast<unsigned long long>(g_differs),
                     static_cast<unsigned long long>(g_lent_differs));

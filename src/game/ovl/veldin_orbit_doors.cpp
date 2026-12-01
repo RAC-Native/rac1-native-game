@@ -94,7 +94,7 @@ void vo_class1359_update_l17(uint32_t m) {
         door_sound_stop(m, pv);
         sw(pv + 0x14, 0);
         if (!(abs_f(lwc1(m + 0x40)) < u2f(0x3f490fdbu)) && hero_view().half_308 == 0) return;
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18)) == 0 && !mate_in_box(pv, lw(pv + 0x18))) return;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x18)) == 0 && !mate_in_box(pv, lw(pv + 0x18))) return;
         door_sound(m, pv);
         sb(m + 0x20, 2);
         return;
@@ -113,7 +113,7 @@ void vo_class1359_update_l17(uint32_t m) {
     }
     case 4: {  // (0x002e8b10): open, until the hero and the camera have left the second box and the mate the first
         door_sound_stop(m, pv);
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c)) != 0) return;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x1c)) != 0) return;
         if (point_in_box(camera, lw(pv + 0x1c)) != 0) return;
         if (mate_in_box(pv, lw(pv + 0x18))) return;
         door_sound(m, pv);
@@ -122,7 +122,7 @@ void vo_class1359_update_l17(uint32_t m) {
     }
     case 5: {  // (0x002e8bf8): closing, opening again when the hero, the camera or the mate comes into the box
         door_sound(m, pv);
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18)) != 0 || point_in_box(camera, lw(pv + 0x18)) != 0 ||
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x18)) != 0 || point_in_box(camera, lw(pv + 0x18)) != 0 ||
             mate_in_box(pv, lw(pv + 0x18))) {
             sb(m + 0x20, 2);
             return;

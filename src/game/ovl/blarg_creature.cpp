@@ -321,7 +321,7 @@ void blg_class1048_update_l6(uint32_t m) {
         break;
     case 3:
         if (lw(pv + 0x1c0) < 0) break;
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c0)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x1c0)) == 0) break;
         sb(m + 0x20, 4);
         anim_to(3, frame_scale_i(5));
         break;

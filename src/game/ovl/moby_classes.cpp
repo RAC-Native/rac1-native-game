@@ -249,10 +249,10 @@ void moby_1413_update(uint32_t m) {
         sb(m + 0x20, 1);
     }
     if (lhu(0x00141980) == 0) sub_00203908(3, 3);
-    if (lhu(0x00141d08) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(p + 0x10)) != 0) sub_00203908(0x4e2a, 0x74);
-    if (lhu(0x001419b0) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(p)) != 0 && lhu(0x00141850) == 0) sub_00203908(5, 9);
-    if (lhu(0x001419a8) == 0 && lhu(0x00141848) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(p + 4)) != 0) sub_00203908(4, 8);
-    if (lhu(0x00141968) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(p + 8)) != 0) sub_00203908(0, 0);
+    if (lhu(0x00141d08) == 0 && point_in_box_ref(hero_view().pos, lw(p + 0x10)) != 0) sub_00203908(0x4e2a, 0x74);
+    if (lhu(0x001419b0) == 0 && point_in_box_ref(hero_view().pos, lw(p)) != 0 && lhu(0x00141850) == 0) sub_00203908(5, 9);
+    if (lhu(0x001419a8) == 0 && lhu(0x00141848) == 0 && point_in_box_ref(hero_view().pos, lw(p + 4)) != 0) sub_00203908(4, 8);
+    if (lhu(0x00141968) == 0 && point_in_box_ref(hero_view().pos, lw(p + 8)) != 0) sub_00203908(0, 0);
     if (lhu(0x00141970) != 0 || lhu(0x00141978) != 0) return;
     for (uint32_t k = 0; k < 4; ++k) {
         const int32_t id = lw(p + 0x14 + k * 4);
@@ -2570,8 +2570,10 @@ void wrench_update(uint32_t m) {
     std::memcpy(rec, &rv, 16);
     rec[4] = m;
     rec[5] = 0x10000;
-    hero_ee_read(P + 0xa7c, 2);  // (the raw read goes past the view: hero_state.h)
-    rec[6] = 0x100u | ((lhu(P + 0xa7c) + 1u) << 16);
+    {
+        const HeroEeRead r(P + 0xa7c, 2);  // (the raw read goes past the view: hero_state.h)
+        rec[6] = 0x100u | ((lhu(P + 0xa7c) + 1u) << 16);
+    }
     rec[7] = f2u(1.0f);
     rec[8] = 1;
     Vec4 tip;

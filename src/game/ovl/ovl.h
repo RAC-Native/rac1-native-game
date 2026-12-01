@@ -571,6 +571,13 @@ int32_t solve_quadratic(float* r_hi, float* r_lo, float a, float b, float c);  /
 float spring_step(uint32_t p, float t, float k, float d, float vmax);  // orig: 0x0025b798
 float turn_towards(uint32_t ang, int32_t dir, float target, float step);  // orig: 0x0025bc00
 int32_t point_in_box(uint32_t pos, int32_t idx);         // orig: 0x0025f960
+int32_t point_in_box_v(const Vec4& pos, int32_t idx);    // orig: 0x0025f960 (host form)
+// orig: (helper) point_in_box_v on a field whose view gives its host reference (ref(): the hero's view), the reference
+// taken only when there is a box (idx not -1), where the EE-address form reads the point
+template <typename F>
+[[gnu::always_inline]] inline int32_t point_in_box_ref(const F& field, int32_t idx) {
+    return idx == -1 ? 0 : point_in_box_v(field.ref(), idx);
+}
 void sub_0024a7e8(float* x, float* y, int32_t idx, float sx, float sy);  // orig: 0x0024a7e8
 float moby_anim_time(uint32_t m);                        // orig: 0x0024edc8
 float spring_to_v(float& p, uint32_t v, float target, float k, float d, float vmax);  // orig: 0x0025b8c0

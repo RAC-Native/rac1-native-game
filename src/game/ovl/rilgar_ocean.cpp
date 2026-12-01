@@ -77,7 +77,7 @@ void ril_class982_update_l5(uint32_t m) {
         sw(m + 0x94, 0);
         break;
     case 1:  // (0x00318ac0)
-        if (point_in_box(hero_view().pos.ee_addr(), lw(lwu(m + 0x78))) == 0) {
+        if (point_in_box_ref(hero_view().pos, lw(lwu(m + 0x78))) == 0) {
             sw(L5_ADDR(0x001612dcu), 0);
             break;
         }

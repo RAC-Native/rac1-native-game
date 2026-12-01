@@ -40,7 +40,7 @@ uint32_t data_of(uint32_t cam) { return lvd::camera_data_of(lvd::camera(camera_a
 bool qua_2f85a8_l15(uint32_t cam) {
     const uint32_t d = data_of(cam);
     if (lw(d + 0x28) >= 0 && point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x28)) != 0) return false;  // (its excluded cylinder)
-    if (lw(d + 0xc) >= 0) return point_in_box(hero_view().pos.ee_addr(), lw(d + 0xc)) != 0;
+    if (lw(d + 0xc) >= 0) return point_in_box_ref(hero_view().pos, lw(d + 0xc)) != 0;
     if (lw(d + 0x10) >= 0) return point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x10)) != 0;
     if (lw(d + 0x8) >= 0) return point_in_sphere(hero_view().pos.ee_addr(), lw(d + 0x8)) != 0;
     if (lw(d + 0x14) < 0) return false;

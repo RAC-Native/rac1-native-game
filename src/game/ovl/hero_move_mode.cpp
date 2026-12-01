@@ -68,7 +68,7 @@ void update_mode1_clank() {
     uint32_t col_a = 0x281414c8u;
     uint32_t col_b = 0x1e00004bu;
     hero_view().float_1628 = angle_add(hero_view().float_1628, fpu_mul(lwc1(0x0015ed6cu), u2f(0x403de44eu)));
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_22fc.ee_addr()))) == 0) {
+    if (timer_tick_i16(hero_view().half_22fc.ref()) == 0) {
         hero_view().float_1628 = angle_add(hero_view().float_1628, fpu_mul(lwc1(0x0015ed6cu), u2f(0x41437a14u)));
         switch (hero_view().half_22fe) {
             case 1:
@@ -155,8 +155,10 @@ void update_mode1_clank() {
     const uint32_t cmd = hero_view().word_22c0;
     if (cmd != 0) {
         moby_sound_start(static_cast<int32_t>(cmd + 0x10u), 0, hero_view().moby);
-        hero_ee_read(P + 0x22c0, 2);  // (the raw read goes past the view: hero_state.h)
-        hero_view().half_22fe = lhu(P + 0x22c0);
+        {
+            const HeroEeRead r(P + 0x22c0, 2);  // (the raw read goes past the view: hero_state.h)
+            hero_view().half_22fe = lhu(P + 0x22c0);
+        }
         hero_view().half_22fc = static_cast<uint32_t>(frame_scale_i(0x39));
     }
     hero_view().word_22c0 = 0;

@@ -912,7 +912,7 @@ void umb_class1106_update_l7(uint32_t m) {
         ee_stack_free(0x1f0);
         return;
     }
-    if (lw(pv + 0x1a4) != -1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1a4)) == 0) {
+    if (lw(pv + 0x1a4) != -1 && point_in_box_ref(hero_view().pos, lw(pv + 0x1a4)) == 0) {
         ee_stack_free(0x1f0);
         return;
     }

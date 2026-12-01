@@ -159,7 +159,7 @@ void umb_class902_update_l7(uint32_t m) {
             break;
         case 3: {  // L7:0x30ca38
             const int32_t vol = lw(pv + 0x10);
-            if (vol >= 0 && point_in_box(hero_view().pos.ee_addr(), vol) != 0) {
+            if (vol >= 0 && point_in_box_ref(hero_view().pos, vol) != 0) {
                 sw(pv + 0x1c, 0);
                 moby_group_set_state(static_cast<int32_t>(lbu(m + 0x21)), 4);
             }

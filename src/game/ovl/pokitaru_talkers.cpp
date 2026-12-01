@@ -111,7 +111,7 @@ void pok_class90_update_l11(uint32_t m) {
         swc1(pv + 0xc, u2f(0x406ccccdu));
         break;
     case 1:
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) != 0 && talk_update(m, pv) != 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x40)) != 0 && talk_update(m, pv) != 0) {
             hero_walk_to_l1(u2f(0x402ccccdu), m);
             sb(m + 0x20, 2);
         }

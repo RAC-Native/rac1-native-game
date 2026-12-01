@@ -302,8 +302,10 @@ void class280_update(uint32_t m) {
             swc1(pv, work);
             if (1.0f < work) swc1(pv, 1.0f);
             if (lwc1(pv) < 0.0f) swc1(pv, 0.0f);
-            mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
-            hero_ee_written(hero_view().move_vel.ee_addr(), 0x90);  // (the clear covers nine vectors, past the field the view lent: hero_state.h)
+            {
+                const HeroEeWrite w(hero_view().move_vel.ee_addr(), 0x90);  // (the clear covers nine vectors, past the field the view lent: hero_state.h)
+                mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
+            }
             break;
         }
         case 4: {  // (0x2d9030) sinking half a unit, then done

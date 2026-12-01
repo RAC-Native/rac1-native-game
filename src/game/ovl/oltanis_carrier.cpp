@@ -126,7 +126,7 @@ void olt_class923_update_l14(uint32_t m) {
         sparks = true;
         break;
     case 2:  // (0x002fe5e0) hidden until the hero enters its box
-        if (!point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xe0))) break;
+        if (!point_in_box_ref(hero_view().pos, lw(pv + 0xe0))) break;
         if (lw(pv + 0xfc) == 1) {
             moby_set_anim(m, 0, 0);
         } else {

@@ -224,18 +224,18 @@ void olt_class685_update_l14(uint32_t m) {
     }
     case 1: {  // (0x002eeacc) at a station: the boxes set the next ride; the hero aboard starts it
         gondola_pulse(m);
-        if (lw(pv + 0x118) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x118)) != 0) {  // back along the main path
+        if (lw(pv + 0x118) >= 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x118)) != 0) {  // back along the main path
             sb(m + 0xbc, 0);
             swc1(pv + 0xac, -1.0f);
             sw(pv + 0xa4, 0);
             sw(pv + 0xa8, 0);
         }
-        if (lw(pv + 0x11c) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x11c)) != 0) {  // forward along the main path
+        if (lw(pv + 0x11c) >= 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x11c)) != 0) {  // forward along the main path
             sb(m + 0xbc, 0);
             cursor_at_end(pv, lvd::path(lw(pv + 0xa0)));
             swc1(pv + 0xac, 1.0f);
         }
-        if (lw(pv + 0x120) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x120)) != 0) {  // along the branch
+        if (lw(pv + 0x120) >= 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x120)) != 0) {  // along the branch
             sb(m + 0xbc, 1);
             cursor_at_end(pv, lvd::path(lw(pv + 0xb8)));
             swc1(pv + 0xac, 1.0f);

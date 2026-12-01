@@ -40,7 +40,7 @@ void event_note(uint32_t rec, bool saturate) {
     sw(rec + 4, lwu(rec + 4) | (1u << (lwu(0x0015ed84) & 31)) | 0x80000000u);
 }
 // the hero in the box of the pvar word `word`
-bool in_box(uint32_t word) { return point_in_box(hero_view().pos.ee_addr(), lw(word)) != 0; }
+bool in_box(uint32_t word) { return point_in_box_ref(hero_view().pos, lw(word)) != 0; }
 // a help (text `id`, index `i`) from the box `word`, for the hero standing in it, no message up and `unseen`
 void box_help(uint32_t word, int32_t id, int32_t i, bool (*unseen)(uint32_t)) {
     if (!in_box(word) || !standing() || !help_free()) return;

@@ -33,7 +33,7 @@ namespace rac1 {
 namespace {
 constexpr uint32_t SKILLS = 0x0013d408;  // the skill points' bytes
 
-bool hero_in(int32_t box) { return point_in_box(hero_view().pos.ee_addr(), box) != 0; }
+bool hero_in(int32_t box) { return point_in_box_ref(hero_view().pos, box) != 0; }
 
 // the dialogue record (L17:0x179d10) idle: none playing (+0) and none asked for (+0x24)
 bool dialogue_idle() { return lw(L17_ADDR(0x00179d10)) == 0 && lw(L17_ADDR(0x00179d10) + 0x24) == -1; }

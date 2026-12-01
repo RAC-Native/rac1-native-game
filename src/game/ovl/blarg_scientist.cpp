@@ -105,7 +105,7 @@ void blg_class1105_update_l6(uint32_t m) {
         talk_init(m, pv);
         break;
     case 1:
-        if (lbu(pv + 0x8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x168)) != 0) swc1(pv + 0xc, 16.0f);
+        if (lbu(pv + 0x8) == 1 && point_in_box_ref(hero_view().pos, lw(pv + 0x168)) != 0) swc1(pv + 0xc, 16.0f);
         else swc1(pv + 0xc, 3.7f);
         if (group_walkers_down_l6(lw(pv + 0x170)) != 0 &&
             timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x174))) != 0 && talk_update(m, pv) != 0) {

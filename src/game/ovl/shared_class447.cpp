@@ -56,7 +56,7 @@ void class447_update(uint32_t m) {
         }
         case 1: {  // waiting for the hero in its zone: then its talker word, and on
             const int32_t zone = lw(pv + 0x120);
-            if (zone != -1 && point_in_box(hero_view().pos.ee_addr(), zone) != 0) {
+            if (zone != -1 && point_in_box_ref(hero_view().pos, zone) != 0) {
                 talker_word_set(m, 1);
                 sb(m + 0x20, 2);
             }

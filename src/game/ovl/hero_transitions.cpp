@@ -96,7 +96,7 @@ void stand_input(uint32_t hm0) {
     }
     if (frame_scale_i(0xa) < hero_view().state_frames) {  // the pack's flaps fidget now and then
         const uint32_t m = hero_view().slots[3].moby_2;
-        if (m != 0 && lbu(m + 0x53) == 1 && timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(hero_view().word_22c4.ee_addr()))) != 0 &&
+        if (m != 0 && lbu(m + 0x53) == 1 && timer_tick_i32(hero_view().word_22c4.ref()) != 0 &&
             lwc1(FX + 0x258) < u2f(0x3f0efa35u) && lwc1(FX + 0x254) < u2f(0x3eb2b8c2u) && hero_view().slots[3].state == 2) {
             const int32_t lo = frame_scale_i(0x6e);
             hero_view().word_22c4 = static_cast<uint32_t>(rand_range(lo, frame_scale_i(0x10e)));
@@ -588,7 +588,7 @@ void jump_input(uint32_t hm0) {
     } else if (hero_view().half_41e != 0) {  // falling towards the ground: pace the animation to the landing
         if (static_cast<int32_t>(lbu(hm0 + 0x51)) < float_to_int(hero_view().float_448)) {
             if (hero_view().state == 0xe && hero_view().anim_pos < 37.0f) {
-                approach_f(hero_view().anim_speed.ee_addr(), 1.0f, lwc1(0x0015ed64) * u2f(0x3e19999au));
+                approach_f_v(hero_view().anim_speed.ref(), 1.0f, lwc1(0x0015ed64) * u2f(0x3e19999au));
             } else {
                 const float t = hero_fall_time(60.0f, hero_view().float_4a0, -1.0f);
                 const int32_t n = float_to_int(t);
@@ -659,7 +659,7 @@ void jump_input(uint32_t hm0) {
     if (hero_view().state == 0x10) hold = frame_scale_i(8);
     if (hero_view().state == 0xe && 4.0f < hero_view().float_2dc) {
         if (hero_view().half_41e == 0 && hero_view().anim_speed < u2f(0x3fa66666u)) {
-            approach_f(hero_view().anim_speed.ee_addr(), u2f(0x3fa66666u), lwc1(0x0015ed60) * u2f(0x3dcccccdu));
+            approach_f_v(hero_view().anim_speed.ref(), u2f(0x3fa66666u), lwc1(0x0015ed60) * u2f(0x3dcccccdu));
         }
         hold = frame_scale_i(0x11);
         hero_view().half_4a6 = static_cast<uint32_t>(hold);
@@ -2556,11 +2556,15 @@ void hero_input_update() {
                 }
             }
         }
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_22d4.ee_addr())));
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_22d6.ee_addr())));
+        timer_tick_i16(hero_view().half_22d4.ref());
+        timer_tick_i16(hero_view().half_22d6.ref());
         if ((pressed() & 0x10) != 0) hero_view().half_22d4 = static_cast<uint32_t>(frame_scale_i(0x14));
-        hero_ee_read(P + 0x22d0, 8);  // (the raw read goes past the view: hero_state.h)
-        if ((ld(P + 0x22d0) >> 32) != 0 && (lwu(PAD + 0x1b8) & 0x10) != 0) {  // select released in the window
+        bool select_released;
+        {
+            const HeroEeRead r(P + 0x22d0, 8);  // (the raw read goes past the view: hero_state.h)
+            select_released = (ld(P + 0x22d0) >> 32) != 0 && (lwu(PAD + 0x1b8) & 0x10) != 0;
+        }
+        if (select_released) {  // select released in the window
             if (hero_view().half_22d6 == 0) {
                 hero_view().half_22d6 = static_cast<uint32_t>(frame_scale_i(0x14));
             } else {

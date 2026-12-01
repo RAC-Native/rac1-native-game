@@ -49,7 +49,7 @@ void gml_class6_update_l13(uint32_t m) {
         return;
     }
     const int8_t inside = static_cast<int8_t>(lbu(pv + 0x38));
-    if (point_in_box(hero_view().pos.ee_addr(), box) != 0) {
+    if (point_in_box_ref(hero_view().pos, box) != 0) {
         if (inside != 0) return;
         trigger_set_states(m, pv, 0x24, 0x2c, 0x34, 0x36);
         sb(pv + 0x38, 1);

@@ -302,7 +302,7 @@ void hov_class326_update_l12(uint32_t m) {
             timed_out = timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0xc4))) > 0 ? 1 : 0;
         }
         const int32_t box = lw(pv + 0x80);
-        if ((box != -1 && point_in_box(hero_view().pos.ee_addr(), box) != 0) || timed_out != 0) {
+        if ((box != -1 && point_in_box_ref(hero_view().pos, box) != 0) || timed_out != 0) {
             sb(pv + 0x58, 0x16);
             sb(pv + 0x59, 1);
             sb(pv + 0x5a, 7);

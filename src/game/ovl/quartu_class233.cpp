@@ -359,7 +359,7 @@ void qua_class233_update_l15(uint32_t m) {
                 break;
             }
             const int32_t box = lw(pv + 0x1b0);
-            const bool in_box = point_in_box(hero_view().pos.ee_addr(), box) != 0;
+            const bool in_box = point_in_box_ref(hero_view().pos, box) != 0;
             if (lw(status) != 2 && (in_box || box == -1)) start(m, pv);
             break;
         }

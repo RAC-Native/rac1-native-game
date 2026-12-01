@@ -548,7 +548,7 @@ void gml_class69_update_l13(uint32_t m) {
         bool go = false;
         if (checkpoint_taken(m)) {
             sb(m + 0x20, 9);
-        } else if (lw(pv + 0x134) != -1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x134)) != 0) {
+        } else if (lw(pv + 0x134) != -1 && point_in_box_ref(hero_view().pos, lw(pv + 0x134)) != 0) {
             const float f99 = u2f(0x3f7d70a4u);
             go = true;
             swc1(pv + 0x7c, f99);

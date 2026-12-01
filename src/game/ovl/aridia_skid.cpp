@@ -150,7 +150,7 @@ void skid_race_start_l2(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t mode = lw(pv + 0x180);
     if (mode == 1) {
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x148)) == 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x148)) == 0) {
             sw(pv + 0x180, 0);
             sub_002359f8(lwu(pv + 0x160), 0);
             sw(pv + 0x160, 0xffffffffu);
@@ -187,7 +187,7 @@ void skid_race_start_l2(uint32_t m) {
         return;
     }
     if (mode != 0) return;
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x148)) == 0) return;
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x148)) == 0) return;
     sw(pv + 0x180, 1);
     sw(pv + 0x164, static_cast<uint32_t>(camera_request(0x15, 0x7d0, L2_ADDR(0x0023c990), L2_ADDR(0x0023ccc8), L2_ADDR(0x0023cda8),
                                                       pv + 0x14c, 0x64)));
@@ -218,7 +218,7 @@ void skid_update_l2(uint32_t m) {
         talk_init(m, pv);
         band_set(m);
     } else if (state == 1) {
-        if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x16c)) != 0) swc1(pv + 0xc, 255.0f);
+        if (lbu(pv + 8) == 1 && point_in_box_ref(hero_view().pos, lw(pv + 0x16c)) != 0) swc1(pv + 0xc, 255.0f);
         else swc1(pv + 0xc, 2.5f);
         if (talk_update(m, pv) != 0) {
             hero_walk_to_l1(2.5f, m);
@@ -286,7 +286,7 @@ void skid_agent_update_l2(uint32_t m) {
             return true;
         }
         case 1: {  // (0x002e0e90)
-            if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x154)) != 0) swc1(pv + 0xc, 255.0f);
+            if (lbu(pv + 8) == 1 && point_in_box_ref(hero_view().pos, lw(pv + 0x154)) != 0) swc1(pv + 0xc, 255.0f);
             else swc1(pv + 0xc, u2f(0x406ccccdu));
             if (talk_update(m, pv) != 0) {
                 hero_walk_to_l1(u2f(0x400ccccdu), m);

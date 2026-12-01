@@ -62,14 +62,14 @@ void olt_class903_update_l14(uint32_t m) {
 
     const int32_t hide_box = lw(pv + 0xcc);
     if (hide_box != -1) {
-        if (point_in_box(hero_view().pos.ee_addr(), hide_box) == 0) {
+        if (point_in_box_ref(hero_view().pos, hide_box) == 0) {
             sb(m + 0x30, 0xff);
             sh(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34) | 0x41u));
             sw(m + 0x94, 0);
             return;
         }
         const int32_t hide_box2 = lw(pv + 0xcc);
-        if (hide_box2 != -1 && point_in_box(hero_view().pos.ee_addr(), hide_box2) != 0) {
+        if (hide_box2 != -1 && point_in_box_ref(hero_view().pos, hide_box2) != 0) {
             sh(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34) & 0xffbeu));
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             sw(pv + 0xcc, static_cast<uint32_t>(-1));
@@ -80,7 +80,7 @@ void olt_class903_update_l14(uint32_t m) {
     if (act_box == -1) {
         activated = true;
     } else {
-        bool triggered = (point_in_box(hero_view().pos.ee_addr(), act_box) != 0);
+        bool triggered = (point_in_box_ref(hero_view().pos, act_box) != 0);
         if (!triggered) {
             const int16_t uid = lh(m + 0xb2);
             if (lbu(L14_ADDR(0x001bb930) + static_cast<uint32_t>(static_cast<int32_t>(uid)) + 0x454u) != 0) {

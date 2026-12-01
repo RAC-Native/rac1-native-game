@@ -112,7 +112,7 @@ void hero_glows_draw(uint32_t) {
     } else {
         hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, u2f(0x3ca3d70au));
     }
-    approach_f(hero_view().float_162c.ee_addr(), target, fpu_mul(lwc1(0x0015ed60), u2f(0x3b449ba6u)));
+    approach_f_v(hero_view().float_162c.ref(), target, fpu_mul(lwc1(0x0015ed60), u2f(0x3b449ba6u)));
     glow_draw(hero_view().vec_1d80.ee_addr(), hero_view().word_2300, hero_view().float_162c, u2f(0x3da3d70au));
 }
 

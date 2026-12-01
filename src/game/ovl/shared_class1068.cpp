@@ -344,7 +344,7 @@ void class1068_update(uint32_t m) {
     }
     case 1: {  // (0x2fdd68)
         if (lw(pv + 0x1ac) != -1 && lw(pv + 0x1a8) != -1) {
-            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1ac)) != 0) {
+            if (point_in_box_ref(hero_view().pos, lw(pv + 0x1ac)) != 0) {
                 sb(m + 0x20, 0xe);
                 break;
             }

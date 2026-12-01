@@ -361,7 +361,7 @@ void olt_class921_update_l14(uint32_t m) {
     case 1: {  // (0x002fcecc) hidden: called when the slots are done and the hero, in its box, sees the cargo
         if (!slot_done(pv, 0x98) || !slot_done(pv, 0x9c) || !slot_done(pv, 0xa0)) break;
         if (hero_view().half_30c.as<int16_t>() != 0 || hero_view().word_2fc.as<uint32_t>() != 0) break;
-        if (!point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xa4))) break;
+        if (!point_in_box_ref(hero_view().pos, lw(pv + 0xa4))) break;
         const Frame f(0xc0);
         const uint32_t sp = f.sp;
         const uint32_t p = level_moby(lw(pv + 0x8c));

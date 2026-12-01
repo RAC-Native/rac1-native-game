@@ -448,7 +448,7 @@ void birdbot_update_l1(uint32_t m) {
         break;
     }
     case 2:  // (0x002e766c) waits for the hero (near, or in its box +0x1c0, or +0x1e8 set): the scripted camera +0x1c4, then walks
-        if (vec2_distance(V(pos), V(tgt)) < lwc1(pv + 0x1a8) || point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c0)) != 0 || lw(pv + 0x1e8) != 0) {
+        if (vec2_distance(V(pos), V(tgt)) < lwc1(pv + 0x1a8) || point_in_box_ref(hero_view().pos, lw(pv + 0x1c0)) != 0 || lw(pv + 0x1e8) != 0) {
             if (lw(pv + 0x1c4) != -1) {
                 hero_set_state_l1(0x1f, 0);
                 const uint32_t cam = lvd::of_level(1).box(lvd::BOXES, lw(pv + 0x1c4));

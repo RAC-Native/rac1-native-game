@@ -492,13 +492,13 @@ void hov_class1274_update_l12(uint32_t m) {
                     sh(pm + 0x34, hide ? (lhu(pm + 0x34) | 0x41u) : (lhu(pm + 0x34) & 0xffbeu));
                 }
             }
-            const int32_t in_628 = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x628));
+            const int32_t in_628 = point_in_box_ref(hero_view().pos, lw(pv + 0x628));
             if (52.0f < hero_view().pos.z && in_628 == 0) {
                 const float dt = lwc1(0x0015ed6cu);
                 approach_f(m + 0x18, lwc1(pv + 0x618), fpu_add(dt, dt));
             } else {
                 float lift = in_628 != 0 ? 10.0f : 3.0f;
-                if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x61c)) != 0) sw(pv + 0x620, static_cast<uint32_t>(frame_scale_i(0x5a)));
+                if (point_in_box_ref(hero_view().pos, lw(pv + 0x61c)) != 0) sw(pv + 0x620, static_cast<uint32_t>(frame_scale_i(0x5a)));
                 if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x620))) == 0) lift = 19.0f;
                 const float k = lwc1(0x0015ed64u), dt = lwc1(0x0015ed6cu);
                 spring_to(m + 0x18, pv + 0x62c, fpu_add(lwc1(pv + 0x618), lift), fpu_mul(k, u2f(0x3cf5c28fu)),
@@ -506,7 +506,7 @@ void hov_class1274_update_l12(uint32_t m) {
             }
             dropship_hover_wobble(m, pv);
             attach_carry(m, pv, 17);
-            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x5ec)) != 0 || lw(L12_ADDR(0x00161f00)) != 0) {
+            if (point_in_box_ref(hero_view().pos, lw(pv + 0x5ec)) != 0 || lw(L12_ADDR(0x00161f00)) != 0) {
                 sw(L12_ADDR(0x001619b4), 1);
                 for (uint32_t k = 0; k < 5; ++k) {
                     const int32_t ai = lw(pv + 0x5d0 + k * 4);

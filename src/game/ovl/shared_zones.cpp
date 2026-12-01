@@ -41,13 +41,13 @@ void deadly_zones_update(uint32_t m) {
     }
     for (int32_t i = 0; i < kBoxes; ++i) {  // (falling)
         const int32_t box = lw(pv + static_cast<uint32_t>(i) * 4);
-        if (box < 0 || point_in_box(hero_view().pos.ee_addr(), box) == 0) continue;
+        if (box < 0 || point_in_box_ref(hero_view().pos, box) == 0) continue;
         if (hero_view().form != 0) lost();
         else if (hero_view().state != static_cast<int32_t>(kFall)) hero_set_state(kFall, 1);
     }
     for (int32_t i = 0; i < kBoxes; ++i) {  // (lost)
         const int32_t box = lw(pv + 0x80 + static_cast<uint32_t>(i) * 4);
-        if (box < 0 || point_in_box(hero_view().pos.ee_addr(), box) == 0) continue;
+        if (box < 0 || point_in_box_ref(hero_view().pos, box) == 0) continue;
         lost();
     }
 }

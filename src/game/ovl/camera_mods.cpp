@@ -129,8 +129,8 @@ int32_t cam_mod_inside(uint32_t cam) {
     const int32_t kind = lh(d + 0x2c);
     if (kind == 2 && hero_view().substate == 0x1a && 0 < lh(d + 0x2e)) on = true;
     else if (kind == 4 && hero_view().word_2284 == 3) on = 0 < lh(d + 0x2e);
-    if (lw(d + 0xc) >= 0 && (on || point_in_box(hero_view().pos.ee_addr(), lw(d + 0xc)) != 0)) return 1;
-    if (lw(d + 0x4c) >= 0 && (on || point_in_box(hero_view().pos.ee_addr(), lw(d + 0x4c)) != 0)) return 1;
+    if (lw(d + 0xc) >= 0 && (on || point_in_box_ref(hero_view().pos, lw(d + 0xc)) != 0)) return 1;
+    if (lw(d + 0x4c) >= 0 && (on || point_in_box_ref(hero_view().pos, lw(d + 0x4c)) != 0)) return 1;
     if (lw(d + 0x10) >= 0 && (on || point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x10)) != 0)) return 1;
     if (lw(d + 8) >= 0 && (on || point_in_sphere(hero_view().pos.ee_addr(), lw(d + 8)) != 0)) return 1;
     const int32_t poly = lw(d + 0x14);
@@ -327,7 +327,7 @@ int32_t cam_mod6_inside(uint32_t cam) {
         if (u2f(0x3c23d70au) < abs_f(camera_follow_work_at(w).f_164)) return 0;
         if (u2f(0x3c23d70au) < abs_f(camera_follow_work_at(w).f_1b0)) return 0;
     }
-    if (lw(d + 0xc) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(d + 0xc)) != 0) return 1;
+    if (lw(d + 0xc) >= 0 && point_in_box_ref(hero_view().pos, lw(d + 0xc)) != 0) return 1;
     if (lw(d + 0x10) >= 0 && point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x10)) != 0) return 1;
     if (lw(d + 8) >= 0 && point_in_sphere(hero_view().pos.ee_addr(), lw(d + 8)) != 0) return 1;
     sh(d + 0x26, 1);

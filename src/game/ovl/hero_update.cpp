@@ -49,13 +49,13 @@ void hero_timers_update() {
     hero_view().word_19c = hero_view().word_19c.as<uint32_t>() + 1;
     hero_view().word_1a0 = hero_view().word_1a0.as<uint32_t>() + 1;
     hero_view().anim_timer = hero_view().anim_timer.as<uint32_t>() + 1;
-    timer_tick_i32(i32_at(hero_view().word_1c4.ee_addr()));
-    timer_tick_i32(i32_at(hero_view().word_1c0.ee_addr()));
-    timer_tick_i16(i16_at(hero_view().half_1b2.ee_addr()));
-    timer_tick_i32(i32_at(hero_view().word_1b8.ee_addr()));
-    timer_tick_i16(i16_at(hero_view().half_1d8.ee_addr()));
-    timer_tick_i16(i16_at(hero_view().half_1de.ee_addr()));
-    timer_tick_i32(i32_at(hero_view().word_1b4.ee_addr()));
+    timer_tick_i32(hero_view().word_1c4.ref());
+    timer_tick_i32(hero_view().word_1c0.ref());
+    timer_tick_i16(hero_view().half_1b2.ref());
+    timer_tick_i32(hero_view().word_1b8.ref());
+    timer_tick_i16(hero_view().half_1d8.ref());
+    timer_tick_i16(hero_view().half_1de.ref());
+    timer_tick_i32(hero_view().word_1b4.ref());
     for (uint32_t a : {hero_view().half_1f0.ee_addr(), hero_view().half_1b0.ee_addr(), hero_view().half_1c8.ee_addr(), hero_view().half_1ca.ee_addr(), hero_view().half_1e4.ee_addr(), hero_view().half_1e6.ee_addr()}) timer_tick_i16(i16_at(a));
     for (uint32_t a : {hero_view().word_1cc.ee_addr(), hero_view().word_1d0.ee_addr(), hero_view().word_1d4.ee_addr()}) timer_tick_i32(i32_at(a));
     for (uint32_t a : {hero_view().half_1e8.ee_addr(), hero_view().half_1e0.ee_addr(), hero_view().half_1ee.ee_addr(), hero_view().push_timer.ee_addr(), hero_view().half_1f4.ee_addr(), hero_view().half_1f2.ee_addr(), hero_view().half_1dc.ee_addr(), hero_view().half_1f6.ee_addr(), hero_view().half_1da.ee_addr(), hero_view().half_1f8.ee_addr()}) timer_tick_i16(i16_at(a));
@@ -72,7 +72,7 @@ void hero_timers_update() {
         hero_view().word_1ac = 0;
         hero_view().word_1a8 = hero_view().word_1a8 + 1;
     }
-    if (hero_view().half_22de != 0 && timer_tick_i16(i16_at(hero_view().half_22de.ee_addr())) != 0 && hero_view().health != 0 && lw(OV(0x0015f5c4)) == 0) {
+    if (hero_view().half_22de != 0 && timer_tick_i16(hero_view().half_22de.ref()) != 0 && hero_view().health != 0 && lw(OV(0x0015f5c4)) == 0) {
         if (hero_view().form == 3) {
             hero_mode_exit();
             if (pad_button_history(0x80, frame_scale_i(0x12), nullptr) != 0) hero_view().byte_20a6 = 1;
@@ -92,7 +92,7 @@ void hero_timers_update() {
             }
         }
     }
-    if (hero_has_giant_clank() && hero_view().form == 2) timer_tick_i16(i16_at(hero_view().half_1636.ee_addr()));
+    if (hero_has_giant_clank() && hero_view().form == 2) timer_tick_i16(hero_view().half_1636.ref());
     for (uint32_t e = OV(0x001798f0); e < OV(0x001798f0) + 0x230; e += 0x70) timer_tick_i32(i32_at(e));
     hero_view().float_22b8 = u2f(0x461c3c00u);
     bool rising = false;
@@ -203,8 +203,10 @@ void hero_surface_update() {
     if (on_aridia()) return hero_surface_update_l2();
     const uint32_t keep = hero_view().byte_12ed;
     const int32_t kind = hero_view().half_12e0;
-    mem_clear128(P + 0x12e0, 0x10);
-    hero_ee_written(P + 0x12e0, 0x10);  // (the raw write goes past the view: hero_state.h)
+    {
+        const HeroEeWrite w(P + 0x12e0, 0x10);  // (the raw write goes past the view: hero_state.h)
+        mem_clear128(P + 0x12e0, 0x10);
+    }
     hero_view().byte_12ed = keep;
     hero_view().half_12e0 = 0xffff;
     hero_view().byte_20a9 = 0;
@@ -526,8 +528,10 @@ void hero_frame_update() {
 // frames), +0xd20 / +0x1014 / +0x1018.
 // orig: 0x00204c60
 void hero_init() {
-    mem_fill32(P, 0, 0x2310);
-    hero_ee_written(P, 0x2310);  // (the raw clear goes past the view: hero_state.h)
+    {
+        const HeroEeWrite w(P, 0x2310);  // (the raw clear goes past the view: hero_state.h)
+        mem_fill32(P, 0, 0x2310);
+    }
     const uint32_t start = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffdc));
     for (uint32_t m = start; m < end; m += 0x100) {
         if (lh(m + 0xa6) != 0) continue;

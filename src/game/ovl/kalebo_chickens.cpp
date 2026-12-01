@@ -98,7 +98,7 @@ void kal_chicken_release_l16(uint32_t m, const Vec4& point) {
 // orig: L16:0x002e8970
 void kal_class1923_update_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) == 0) return;
+    if (point_in_box_ref(hero_view().pos, lw(pv + 8)) == 0) return;
     const uint32_t door = lwu(L16_ADDR(0x0015ffd8)) + (lwu(pv + 4) << 8);
     switch (lbu(m + 0x20)) {
     case 0:

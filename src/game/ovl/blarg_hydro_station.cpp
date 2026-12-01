@@ -89,7 +89,7 @@ void blg_class1061_update_l6(uint32_t m) {
         break;
     }
     case 1:
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x70)) != 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x70)) != 0) {
             if (lbu(0x0013d3a8) == 0) sb(0x0013d3a8, 1);
             sb(m + 0x20, 3);
             sw(pv + 0x90, 0);
@@ -103,7 +103,7 @@ void blg_class1061_update_l6(uint32_t m) {
         break;
     case 3:
     case 4: {
-        if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x90))) != 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x70)) != 0) {
+        if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x90))) != 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x70)) != 0) {
             int32_t text;
             if (hero_view().form == 1) text = 0x1781;
             else if (!item6_owned()) text = 0x177e;

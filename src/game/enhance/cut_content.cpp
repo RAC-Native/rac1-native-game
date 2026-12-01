@@ -306,7 +306,7 @@ void cut_content_ships_update_l4(uint32_t m) {
     }
     if (state == 1) {
         // Ratchet in its trigger box: it shows, and the arrival's camera starts
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x150)) != 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x150)) != 0) {
             sh(pv + SHIP_STATE, 2);
             sh(m + 0x34, lhu(m + 0x34) & 0xfffe);
             if (lw(pv + 0x160) != -1) {

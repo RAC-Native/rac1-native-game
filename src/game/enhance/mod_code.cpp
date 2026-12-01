@@ -371,6 +371,7 @@ void api_hero_place(const float pos[3], float yaw) {
     swc1(SCRATCH + 0x38, fold_angle(yaw));
     swc1(SCRATCH + 0x3c, 0.0f);
     hero_place(SCRATCH + 0x20, SCRATCH + 0x30, 0, 1);  // (state 0, standing, as the game's own teleports: -1 left a blend between two animations without its second, a crash)
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
 }
 
 int32_t api_bolts() { return lw(0x0015ed98); }
@@ -509,6 +510,7 @@ int api_call_port(uint32_t veldin_addr, uint32_t arg) {
     const uint32_t at = ovl_xlate_code(veldin_addr);
     if (at == 0 || !ovl_moby_fn_ported(at)) return 0;
     ovl_call_moby_fn(at, arg);
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
     return 1;
 }
 
@@ -929,6 +931,7 @@ void api_hit_send(uint32_t m, uint32_t kinds, float strength, uint32_t from) {
     for (uint32_t k = 0; k < 3; ++k) swc1(SCRATCH + 0x40 + 4 * k, lwc1(at + 0x10 + 4 * k));
     swc1(SCRATCH + 0x4c, 1.0f);
     sub_00259bc8_v(m, from, kinds, SCRATCH + 0x40, Vec4{0.0f, 0.0f, 0.0f, 0.0f}, strength);
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
 }
 
 int api_hero_damage(int32_t amount, uint32_t from) {
@@ -957,6 +960,7 @@ int api_hero_damage(int32_t amount, uint32_t from) {
     swc1(SCRATCH + 0x48, lwc1(SCRATCH + 0x48) + 0.75f);
     swc1(SCRATCH + 0x4c, 1.0f);
     sub_00259bc8_v(h, from, RAC1_HIT_HERO, SCRATCH + 0x40, Vec4{dx, dy, 0.0f, 0.0f}, static_cast<float>(amount));
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
     return 1;
 }
 
@@ -1174,14 +1178,25 @@ int32_t api_section_current(char* name, int32_t cap) {
 int32_t api_section_policy(const char* name, int32_t policy) { return name != nullptr ? section_policy(name, policy) : -1; }
 
 // ---- (ABI 12) hero contexts and modes (hero_modes.h) ----
-int api_hero_build(int32_t level) { return hero_build_set(level, "the plugin's hero_build") ? 1 : 0; }
+int api_hero_build(int32_t level) {
+    const bool ok = hero_build_set(level, "the plugin's hero_build");
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
+    return ok ? 1 : 0;
+}
 int32_t api_hero_build_now() { return hero_build_level(); }
 int32_t api_board_rule(int32_t rule) { return hero_board_rule(rule); }
-void api_board_return(const float pos[3], float yaw) { hero_board_return(pos, yaw); }
+void api_board_return(const float pos[3], float yaw) {
+    hero_board_return(pos, yaw);
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
+}
 void api_board_fall(int32_t set, float z) { hero_board_fall(set != 0, z); }
 int32_t api_board_touching(uint32_t* out, int32_t max) { return out == nullptr || max <= 0 ? 0 : hero_board_touching(out, max); }
 int api_section_reset(const char* name) { return name != nullptr ? section_reset(name) : 0; }  // (ABI 17)
-int api_hero_mode(int32_t mode, uint32_t obj) { return g_session_rt && hero_mode_set(mode, obj, "the plugin's hero_mode") ? 1 : 0; }
+int api_hero_mode(int32_t mode, uint32_t obj) {
+    const bool ok = g_session_rt && hero_mode_set(mode, obj, "the plugin's hero_mode");
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
+    return ok ? 1 : 0;
+}
 int32_t api_hero_mode_now() { return hero_mode_now(); }
 int32_t api_hero_energy(int32_t set) { return g_session_rt ? hero_giant_energy(set) : -1; }  // (ABI 18)
 
@@ -1434,6 +1449,7 @@ int api_weapon_equip(int32_t item) {
     if (!hero_can_switch()) return 0;
     weapon_request(i);
     inventory_state_flush();  // (the calling plugin may read the ammo through api->ram next, inventory_state.h)
+    hero_state_flush();  // (and the hero's weapon request, hero_state.h)
     return 1;
 }
 

@@ -117,8 +117,10 @@ void bat_class440_update_l8(uint32_t m) {
         sw(sp + 0x18, 0);
         swc1(sp + 0x14, back_y);
         vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(sp + 0x10));
-        mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
-        hero_ee_written(hero_view().move_vel.ee_addr(), 0x90);  // (the clear covers nine vectors, past the field the view lent: hero_state.h)
+        {
+            const HeroEeWrite w(hero_view().move_vel.ee_addr(), 0x90);  // (the clear covers nine vectors, past the field the view lent: hero_state.h)
+            mem_clear128(hero_view().move_vel.ee_addr(), 0x90);
+        }
         if (lw(pv + 0x58) == 0) {
             // turret health depleted: place Ratchet in front of the Commander, outcome 0
             sw(m + 0x44, 0);

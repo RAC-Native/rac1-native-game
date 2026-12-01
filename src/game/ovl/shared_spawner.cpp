@@ -130,7 +130,7 @@ void class455_update(uint32_t m) {
     const bool timer_out = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x88))) != 0;
     bool room = lbu(pv + 0x86) < lbu(pv + 0x87);
     bool in_box = false;
-    if (lw(pv + 0xd0) != -1) in_box = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xd0)) != 0;
+    if (lw(pv + 0xd0) != -1) in_box = point_in_box_ref(hero_view().pos, lw(pv + 0xd0)) != 0;
     bool triggered;
     switch (lbu(pv + 0x82)) {
     case 0: triggered = within_outer; break;

@@ -112,7 +112,11 @@ hand code's few raw writes, the oracle's cases). A field whose EE address the vi
 image is made current and the view reads and writes it in EE memory until the game frame ends, when it is taken back.
 Kept in EE memory in both modes: the five moby pointers, the posed joints the posing writes (`+0xac0..+0xcff`), the words
 whose EE address the game keeps past a frame (a camera request's `health`, `race_boost`, `word_1630`, `word_2048`,
-`word_2078`, `word_22a0`; a particle's `water_z`) and the bytes no field names.
+`word_2078`, `word_22a0`; a particle's `water_z`) and the bytes no field names. The hand code's raw reads and writes run
+inside `HeroEeRead` / `HeroEeWrite` (a `BridgeScope`); the busiest callees that took a field's EE address take the field's
+host reference instead (`ref()`: `point_in_box_ref`, `sub_002334d0_v`, `approach_f_v`, `spring_angle_v`, the timers), so
+they lend nothing. `RAC1_BRIDGE_GUARD=trap` with a ranges file of the words the object owns stops on any access to such a
+word outside a scope while the object owns it; a word lent for now passes (`bridge_guard_lent`, `guard.h`).
 
 The sets `tables` and `items` share the item table, and `tables`' save descriptors hold the save lists: given together,
 the earlier set's range keeps the shared bytes (the guard warns).

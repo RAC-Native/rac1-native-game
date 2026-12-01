@@ -105,7 +105,7 @@ void kal_class1377_update_l16(uint32_t m) {
         if (hero_view().half_30e != 0) break;
         const uint32_t sub = hero_view().substate.as<uint32_t>();
         if (sub == 0xf || sub == 0x16) break;
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x160)) != 0 && talk_update(m, talk) != 0) sb(m + 0x20, 2);
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x160)) != 0 && talk_update(m, talk) != 0) sb(m + 0x20, 2);
         break;
     }
     case 2: {  // (0x002e3284)
@@ -125,7 +125,7 @@ void kal_class1377_update_l16(uint32_t m) {
         break;
     }
 
-    if (lbu(0x0013d3f8) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x164)) != 0) sb(0x0013d3f8, 1);
+    if (lbu(0x0013d3f8) == 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x164)) != 0) sb(0x0013d3f8, 1);
     if (lbu(0x0013d3f9) == 0 && hero_view().substate == 0xf) sb(0x0013d3f9, 1);
     npc_head_look(m, pv);
 }

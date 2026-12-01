@@ -159,7 +159,7 @@ void ril_class838_update_l5(uint32_t m) {
 // orig: L5:0x0030e1f8
 void ril_class841_update_l5(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x28)) != 0) hero_view().water_z = 500.0f;
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x28)) != 0) hero_view().water_z = 500.0f;
     // the level's fog from the colour bytes at `c` and the floats at `f` (near / far / two more, as the zone keeps them)
     auto set_fog = [](uint32_t c, uint32_t f0, uint32_t f1, uint32_t f2, uint32_t f3) {
         sb(L5_ADDR(0x0015f444u), lbu(c));
@@ -195,19 +195,19 @@ void ril_class841_update_l5(uint32_t m) {
         break;
     }
     case 1:  // (0x0030e35c) outside: the zone's fog on entering its box
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x2c)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x2c)) == 0) break;
         set_fog(pv + 0x23, pv + 0x10, pv + 0x18, pv + 0x14, pv + 0x1c);
         sb(m + 0x20, 2);
         break;
     case 2:  // (0x0030e3cc) inside: the level's fog back on leaving through its box
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x28)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x28)) == 0) break;
         set_fog(pv + 0x20, pv, pv + 8, pv + 4, pv + 0xc);
         sb(m + 0x20, 1);
         break;
     default:
         break;
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x38)) != 0) {  // the light's blend along the box
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x38)) != 0) {  // the light's blend along the box
         const uint32_t sp = ee_stack_alloc(0x80);
         const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x38));
         vec3_sub(V(sp), hero_view().pos.ref(), lvd::shape_row(box + 0x30));

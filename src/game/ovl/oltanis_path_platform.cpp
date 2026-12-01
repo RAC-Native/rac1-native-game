@@ -214,7 +214,7 @@ void olt_class1417_update_l14(uint32_t m) {
         break;
     }
     case 1:  // (0x00307154) hidden; the hero in its box: shown, flying
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc4)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xc4)) == 0) break;
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
         if (lw(pv + 0xa0) >= 0) {

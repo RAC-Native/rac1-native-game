@@ -7,7 +7,8 @@
 //   - read whole into the object by hero_state_import() where EE memory was written from outside: the main executable's
 //     image loaded (the start, a return to the title), a state snapshot loaded, the oracle before each port run;
 //   - read in part by hero_state_ee_written() after a write the view does not make: the SDK's raw writes api->sw / sh / sb /
-//     swf (HeroEeWrite), the hand code's raw writes over the block (HeroEeWrite);
+//     swf and the hand code's raw writes and clears over the block, each inside a HeroEeWrite; the hand code's raw reads run
+//     inside a HeroEeRead (the image made current first);
 //   - lent: when the view hands out a field's EE address (ee_addr()), the field's bytes are written to the image and the
 //     view reads and writes them in EE memory until the game frame ends (hero_state_frame_end()), when they are taken back
 //     into the object; a view access that covers a lent word and an owned one lends the rest too.
@@ -17,6 +18,8 @@
 // water_z), and the words no field of the layout names. RAC1_HERO_EE=<off>-<end>,... (hex offsets) keeps more (testing).
 // Every flush, import, pull, lend and return runs inside a BridgeScope (the guard counts it apart), and so does the view's
 // access to a word kept in EE (hero_state_at). In ee each is a no-op.
+// With the bridge guard's trap (RAC1_BRIDGE_GUARD=trap) on the words the object owns, an access to a word lent now passes
+// (bridge_guard_lent, guard.h): the trap stops on an access to a word while the object owns it.
 // RAC1_HERO_CHECK=1 (with native): at each flush, at each game frame's end and at the end the image of the owned words is
 // compared with what the last flush (import, pull, return) left in it: a byte changed in between was written by something
 // that bypassed the view and was not pulled ("[hero] differs" lines, the first 20 printed, all counted); a lent word whose
@@ -47,13 +50,13 @@ void hero_state_frame_end();
 // orig: (host) `n` bytes at EE `a` overlap the block
 bool hero_state_overlaps(uint32_t a, uint32_t n);
 
-// orig: (host) before a read the view does not make (the hand code's raw read over the block): the object's words there
-// written to their image (native only; ee: nothing)
+// orig: (host) before a read the view does not make: the object's words there written to their image (native only; ee:
+// nothing). Without a scope: the guard's trap stops on the read that follows; the hand code's raw reads use HeroEeRead.
 [[gnu::always_inline]] inline void hero_ee_read(uint32_t a, uint32_t n) {
     if (__builtin_expect(g_hero_native, false)) hero_state_flush_range(a, n);
 }
-// orig: (host) after a write the view does not make (the hand code's raw write over the block): its bytes taken into the
-// object (native only; ee: nothing)
+// orig: (host) after a write the view does not make: its bytes taken into the object (native only; ee: nothing). Without
+// a scope: the guard's trap stops on the write before it; the hand code's raw writes use HeroEeWrite.
 [[gnu::always_inline]] inline void hero_ee_written(uint32_t a, uint32_t n) {
     if (__builtin_expect(g_hero_native, false)) hero_state_ee_written(a, n);
 }

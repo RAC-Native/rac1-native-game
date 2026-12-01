@@ -400,7 +400,7 @@ int32_t camera_accept(uint32_t cam, uint32_t cur) {
     case 4: {
         const uint32_t data = lvd::camera_data_of(level_entry(cam));
         if (cur != 0 && camera_at(cur).request == 0 && !higher()) return 0;
-        return point_in_box(hero_view().pos.ee_addr(), lw(data + 0xc)) != 0 ? 1 : 0;
+        return point_in_box_ref(hero_view().pos, lw(data + 0xc)) != 0 ? 1 : 0;
     }
     case 7: {
         const int32_t id = camera_at(cam).type;

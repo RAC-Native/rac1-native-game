@@ -67,7 +67,7 @@ void blg_class1054_update_l6(uint32_t m) {
         break;
     }
     case 1:
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv)) == 0) break;
         if (lw(pv + 4) == 1) {
             sb(m + 0x20, 4);
             sw(pv + 0x4c, static_cast<uint32_t>(frame_scale_i(0x14)));
@@ -205,7 +205,7 @@ void blg_class1066_update_l6(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 0: {
         const int32_t box = lw(pv + 4);
-        if (box < 0 || point_in_box(hero_view().pos.ee_addr(), box) == 0) break;
+        if (box < 0 || point_in_box_ref(hero_view().pos, box) == 0) break;
         const uint32_t set = lbu(m + 0x53);
         sb(m + 0x20, 1);
         if (set != 1) moby_anim_set(m, 1, 0, 5);

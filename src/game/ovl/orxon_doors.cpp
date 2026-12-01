@@ -205,10 +205,10 @@ void orx_class1421_update_l10(uint32_t m) {
             open_now();
             break;
         }
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc)) == 0 && lbu(0x0013dd4c) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xc)) == 0 && lbu(0x0013dd4c) == 0) break;
         if (lw(pv) <= 0 || lw(pv + 0x10) <= 0) break;
         flag_mark(m);
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc)) != 0) cam_entry_mark(lw(pv + 0x10));
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xc)) != 0) cam_entry_mark(lw(pv + 0x10));
         sw(pv + 8, static_cast<uint32_t>(float_to_int(frame_scale_f(90.0f))));
         sb(m + 0x20, 2);
         break;

@@ -661,9 +661,11 @@ void sub_00234808() {
     const float s = sin_vu(hero_view().glow_phase_2);
     sw(m + 0x90, rgba_lerp(0x00aac8aau, 0x00965050u, s * 0.5f + 0.5f));
     if (hero_view().byte_1d91 == 0) {
-        hero_ee_read(g::PLAYER + 0x1d90, 16);  // (the raw address goes past the view: hero_state.h)
-        sub_0024f590(m, 0, g::PLAYER + 0x1d90);
-        hero_ee_written(g::PLAYER + 0x1d90, 16);
+        {
+            const HeroEeRead r(g::PLAYER + 0x1d90, 16);  // (the callee reads and writes the record at the raw address: hero_state.h)
+            const HeroEeWrite w(g::PLAYER + 0x1d90, 16);
+            sub_0024f590(m, 0, g::PLAYER + 0x1d90);
+        }
     }
     else quat_from_axis_angle(hero_view().vec_1da0.ref(), 0, hero_view().glow_phase_2);
 }
@@ -771,17 +773,21 @@ void hero_anim_advance() {
                 hero_view().word_ab8 = 0;
                 hero_view().anim_rate = rate0;
                 swc1(m + 0x54, 0.0f);
-                hero_ee_read(P + 0xab4, 1);  // (the raw reads go past the view: hero_state.h)
-                sb(m + 0x51, lbu(P + 0xab4));
-                sw(m + 0x6c, lw(anim_of(lbu(m + 0x53)) + (lbu(P + 0xab4) & 0xffu) * 4 + 0x1c));
+                {
+                    const HeroEeRead r(P + 0xab4, 1);  // (the raw reads go past the view: hero_state.h)
+                    sb(m + 0x51, lbu(P + 0xab4));
+                    sw(m + 0x6c, lw(anim_of(lbu(m + 0x53)) + (lbu(P + 0xab4) & 0xffu) * 4 + 0x1c));
+                }
                 sub_00232628();
                 sub_00232320();
             } else if (hero_view().word_ab0 != -1 && hero_view().anim_set < static_cast<int32_t>(lbu(m + 0x51))) {
                 hero_view().anim_rate = u2f(0x3eaaaaabu);
                 sw(m + 0x54, 0);
-                hero_ee_read(P + 0xab0, 1);  // (the raw reads go past the view: hero_state.h)
-                sb(m + 0x51, lbu(P + 0xab0));
-                sw(m + 0x6c, lw(anim_of(lbu(m + 0x53)) + (lbu(P + 0xab0) & 0xffu) * 4 + 0x1c));
+                {
+                    const HeroEeRead r(P + 0xab0, 1);  // (the raw reads go past the view: hero_state.h)
+                    sb(m + 0x51, lbu(P + 0xab0));
+                    sw(m + 0x6c, lw(anim_of(lbu(m + 0x53)) + (lbu(P + 0xab0) & 0xffu) * 4 + 0x1c));
+                }
                 sub_00232320();
             } else {
                 if (!(lbu(m + 0x51) < lbu(anim_of(lbu(m + 0x53)) + 0x10))) {

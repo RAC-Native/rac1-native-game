@@ -308,7 +308,7 @@ void veldin_ship_update(uint32_t m) {
     }
     if (st == 1) {
         if (lh(pv + 0x56) != 0) {
-            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x60)) == 0) swc1(pv + 0x2c, 3.0f);
+            if (point_in_box_ref(hero_view().pos, lw(pv + 0x60)) == 0) swc1(pv + 0x2c, 3.0f);
             else swc1(pv + 0x2c, 16.0f);
         }
         if (talk_update(m, pv + 0x20) != 0) {

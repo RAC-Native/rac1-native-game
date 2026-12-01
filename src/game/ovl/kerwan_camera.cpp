@@ -175,7 +175,7 @@ int32_t cam_type18_inside(uint32_t cam) {
     if (lbu(data + 0x22u) == 1) {
         return vec3_distance(hero_view().pos.ref(), V(moby + 0x10u)) < lwc1(data + 0x24u) ? 1 : 0;
     }
-    if (lw(data + 0xcu) >= 0) return point_in_box(hero_view().pos.ee_addr(), lw(data + 0xcu)) != 0 ? 1 : 0;
+    if (lw(data + 0xcu) >= 0) return point_in_box_ref(hero_view().pos, lw(data + 0xcu)) != 0 ? 1 : 0;
     if (lw(data + 0x10u) >= 0) return point_in_cylinder(hero_view().pos.ee_addr(), lw(data + 0x10u)) != 0 ? 1 : 0;
     if (lw(data + 0x8u) >= 0) return point_in_sphere(hero_view().pos.ee_addr(), lw(data + 0x8u)) != 0 ? 1 : 0;
     const int32_t poly = lw(data + 0x14u);
@@ -460,7 +460,7 @@ int32_t cam_type1_accept(uint32_t cam, uint32_t other) {
     if (other != 0 && camera_at(other).request == 0 && !(camera_at(other).priority < camera_at(cam).priority)) {
         return 0;
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(data + 0xcu)) == 0) return 0;
+    if (point_in_box_ref(hero_view().pos, lw(data + 0xcu)) == 0) return 0;
     if (point_in_box(camera_view().position.ee_addr(), lw(data + 0xcu)) != 0) return 1;
 
     const float spd = u2f(0x3c9374bcu);
@@ -530,7 +530,7 @@ void cam_type1_update(uint32_t cam) {
 // orig: L3:0x002e8980 L4:0x002ed960
 void cam_type1_exit(uint32_t cam) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
-    if (camera_at(cam).trigger == 4u && point_in_box(hero_view().pos.ee_addr(), lw(data + 0xcu)) == 0) {
+    if (camera_at(cam).trigger == 4u && point_in_box_ref(hero_view().pos, lw(data + 0xcu)) == 0) {
         camera_at(cam).request = 3u;
     }
 }
@@ -635,7 +635,7 @@ void ker_cam_type14_update_l3(uint32_t cam) {
 void ker_cam_type14_exit_l3(uint32_t cam) {
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
     const int32_t box = lw(data + 0xcu);
-    if (box >= 0 && point_in_box(hero_view().pos.ee_addr(), box) == 0) {
+    if (box >= 0 && point_in_box_ref(hero_view().pos, box) == 0) {
         camera_at(cam).request = 3u;
     }
 }

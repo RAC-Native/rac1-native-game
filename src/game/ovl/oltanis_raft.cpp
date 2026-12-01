@@ -135,7 +135,7 @@ void olt_class712_update_l14(uint32_t m) {
     // an activation box (pvar word `box_word`): the hero in it puts the raft at `stage` -- in place during the level's
     // first ten frames (waiting, its ride point that stage's), else by a ride from `from` (state 3)
     auto activate = [&](uint32_t box_word, uint32_t stage, uint32_t from) {
-        if (!point_in_box(hero_view().pos.ee_addr(), lw(pv + box_word))) return;
+        if (!point_in_box_ref(hero_view().pos, lw(pv + box_word))) return;
         if (lw(L14_ADDR(0x0015f5cc)) < frame_scale_i(10)) {
             const uint32_t at = lvd::box(lvd::BOXES, lw(pv + 0x80 + (stage << 2)));
             sh(pv + 0xb4, stage);

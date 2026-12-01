@@ -42,7 +42,7 @@ void vo_class1772_update_l17(uint32_t m) {
     if (lw(pv + 0x4c) != -1) {
         const uint32_t ship = hero_view().ship_moby;
         const bool flying = hero_view().state == 0x32 && ship != 0 && static_cast<int16_t>(lhu(ship + 0xa6)) == 0x563;
-        swc1(L17_ADDR(0x0015f638), !flying && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x4c)) != 0 ? 150.0f : 10.0f);
+        swc1(L17_ADDR(0x0015f638), !flying && point_in_box_ref(hero_view().pos, lw(pv + 0x4c)) != 0 ? 150.0f : 10.0f);
     }
 
     if (lbu(m + 0x20) == 0) {

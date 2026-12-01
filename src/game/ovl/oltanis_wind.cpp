@@ -115,7 +115,7 @@ void olt_class610_update_l14(uint32_t m) {
         const Vec4 dir{cos_vu(lwc1(m + 0x48)), sin_vu(lwc1(m + 0x48)), 0.0f, 0.0f};
         for (int32_t k = 0; k < 48; ++k) class610_mote_respawn(m, k, dir);
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x500)) != 0) {
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x500)) != 0) {
         {
             const float c = fpu_mul(cos_vu(lwc1(m + 0x48)), fpu_mul(lwc1(L14_ADDR(0x00161c08)), lwc1(0x0015ed6cu)));
             swc1(L14_ADDR(0x00162230), c);
@@ -128,7 +128,7 @@ void olt_class610_update_l14(uint32_t m) {
         // inside the blowing box
         bool blown = hero_view().half_308 == 0 && hero_view().word_2284 != 0xd;
         if (blown && hero_view().swinging == 0) blown = hero_view().half_30c.as<int16_t>() != 0;
-        if (blown) blown = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x0)) != 0;
+        if (blown) blown = point_in_box_ref(hero_view().pos, lw(pv + 0x0)) != 0;
         if (blown) {
             timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x50a)));
             const float faded = fpu_mul(int_to_float(lh(pv + 0x50a)), lwc1(pv + 0x50c));

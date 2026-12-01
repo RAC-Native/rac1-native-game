@@ -92,7 +92,7 @@ void trooper_hits(uint32_t m) {
         }
     }
     const int32_t kill_box = lw(pv + 0x290);
-    if (kill_box != -1 && point_in_box(hero_view().pos.ee_addr(), kill_box) != 0) {
+    if (kill_box != -1 && point_in_box_ref(hero_view().pos, kill_box) != 0) {
         trooper_retire(m);
         return;
     }

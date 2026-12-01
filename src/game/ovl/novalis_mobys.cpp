@@ -69,7 +69,7 @@ void spawn_point_update_l1(uint32_t m) {
         const uint32_t run = hero_view().substate.as<uint32_t>();
         if (!(run < 2) && run != 9) return;
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) {
+    if (point_in_box_ref(hero_view().pos, lw(pv)) != 0) {
         edge = lwu(pv + 0x14) != 0 ? 0u : 1u;
         sw(pv + 0x14, 1);
     } else {
@@ -259,7 +259,7 @@ void scripted_camera_trigger_update_l1(uint32_t m) {
             sb(m + 0x20, 1);
             return;
         }
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) == 0 && lbu(m + 0xbc) != 1) return;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x20)) == 0 && lbu(m + 0xbc) != 1) return;
         const uint32_t buf = ee_stack_alloc(0x20);
         lq_sq(buf, camera_view().position.ee_addr());
         lq_sq(buf + 0x10, camera_view().angles.ee_addr());
@@ -416,20 +416,20 @@ void help_controller_update_l1(uint32_t m) {
             sub_00203908(0x3e9, 5);
         }
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x3c)) != 0 && running() && idle()) {
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x3c)) != 0 && running() && idle()) {
         const int32_t since = frame_scale_i(lw(0x0015eea4)) - static_cast<int32_t>(lhu(0x00141892)) * 600;
         if (frame_scale_i(0x34bc0) < since) {
             const uint32_t level = static_cast<uint32_t>(lw(0x0015ed84));
             if ((lwu(H + 0x21c) & (1u << (level & 0x1f))) == 0) sub_00203908(0x3ef, 0x43);
         }
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x38)) != 0 && running()) {
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x38)) != 0 && running()) {
         if (lw(OV(0x0015f68c)) < 3 && idle() && lhu(H + 0x200) == 0) sub_00203908(0x3ec, 0x40);
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x38)) != 0 && running() && hero_view().state == 1) {
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x38)) != 0 && running() && hero_view().state == 1) {
         if (lw(OV(0x0015f688)) == -1 && idle() && lhu(H + 0x200) != 0 && lhu(H + 0x208) == 0) sub_00203908(0x3ed, 0x41);
     }
-    if (lhu(H + 0x210) < 2u && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x30)) != 0 && hero_view().prev_state == 0x3b && hero_view().state_frames == 0) {
+    if (lhu(H + 0x210) < 2u && point_in_box_ref(hero_view().pos, lw(pv + 0x30)) != 0 && hero_view().prev_state == 0x3b && hero_view().state_frames == 0) {
         for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
             if (lh(o + 0xa6) != 0x118) continue;
             if (!(vec3_distance(V(o + 0x10), hero_view().pos.ref()) < 3.0f)) continue;
@@ -440,15 +440,15 @@ void help_controller_update_l1(uint32_t m) {
         }
     }
     // staying in a box of the stay-put hints (+0x20 / +0x24 with the frame count +0x2c): shown once, logged
-    if (hero_view().substate == 0x12 && lw(pv + 0x28) == 0 && idle() && (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 || point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x24)) != 0)) {
+    if (hero_view().substate == 0x12 && lw(pv + 0x28) == 0 && idle() && (point_in_box_ref(hero_view().pos, lw(pv + 0x20)) != 0 || point_in_box_ref(hero_view().pos, lw(pv + 0x24)) != 0)) {
         sw(pv + 0x2c, lwu(pv + 0x2c) + 1);
         bool shown = false;
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 && frame_scale_i(0xf0) < lw(pv + 0x2c) && lhu(S + 0xb0) == 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x20)) != 0 && frame_scale_i(0xf0) < lw(pv + 0x2c) && lhu(S + 0xb0) == 0) {
             sub_00203908(0x3f0, 0x44);
             bump(0xb0, 0xb2, 0xb4);
             shown = true;
         }
-        if (!shown && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x24)) != 0 && frame_scale_i(0x168) < lw(pv + 0x2c) && lhu(S + 0xb8) == 0) {
+        if (!shown && point_in_box_ref(hero_view().pos, lw(pv + 0x24)) != 0 && frame_scale_i(0x168) < lw(pv + 0x2c) && lhu(S + 0xb8) == 0) {
             sub_00203908(0x3f0, 0x44);
             bump(0xb8, 0xba, 0xbc);
         }

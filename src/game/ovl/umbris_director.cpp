@@ -109,7 +109,7 @@ void umb_class436_update_l7(uint32_t m) {
                 const int32_t vol = lw(pv + 0x0);
                 if (vol == -1) {
                     sb(m + 0x20, 8);
-                } else if (point_in_box(hero_view().pos.ee_addr(), vol) != 0) {
+                } else if (point_in_box_ref(hero_view().pos, vol) != 0) {
                     sb(STORY + 0x29, 1);
                     moby_hide(lw(pv + 0xc));
                     moby_hide(lw(pv + 0x14));
@@ -152,7 +152,7 @@ void umb_class436_update_l7(uint32_t m) {
                     const int32_t vol = lw(pv + 0x4);
                     if (vol == -1) {
                         sb(m + 0x20, 0xd);
-                    } else if (point_in_box(hero_view().pos.ee_addr(), vol) != 0) {
+                    } else if (point_in_box_ref(hero_view().pos, vol) != 0) {
                         hero_to_place(lw(pv + 0x1c), 0x72);
                         sb(STORY + 0x2a, 1);
                         sb(m + 0x20, 9);

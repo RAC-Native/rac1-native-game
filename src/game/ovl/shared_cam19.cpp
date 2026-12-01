@@ -73,7 +73,7 @@ void moby_point(uint32_t data, uint32_t off, uint32_t at) {
 int32_t cam_type19_zone(uint32_t cam) {
     const uint32_t d = cam_data(cam);
     int32_t in;
-    if (lw(d + 0xc) >= 0) in = point_in_box(hero_view().pos.ee_addr(), lw(d + 0xc));
+    if (lw(d + 0xc) >= 0) in = point_in_box_ref(hero_view().pos, lw(d + 0xc));
     else if (lw(d + 0x10) >= 0) in = point_in_cylinder(hero_view().pos.ee_addr(), lw(d + 0x10));
     else if (lw(d + 8) >= 0) in = point_in_sphere(hero_view().pos.ee_addr(), lw(d + 8));
     else if (lw(d + 0x14) >= 0) {

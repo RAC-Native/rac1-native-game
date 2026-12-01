@@ -36,7 +36,7 @@ namespace {
 constexpr uint32_t STATS = 0x00141848;   // the statistics records (8 bytes each, as the game record's)
 constexpr uint32_t RECORD = 0x00141968;  // the game record (slot n at + n * 8)
 
-bool hero_in(uint32_t pv, uint32_t off) { return point_in_box(hero_view().pos.ee_addr(), lw(pv + off)) != 0; }
+bool hero_in(uint32_t pv, uint32_t off) { return point_in_box_ref(hero_view().pos, lw(pv + off)) != 0; }
 
 // the frames since the time (in play steps, the half at `when`) of a record
 int32_t frames_since(uint32_t when) {

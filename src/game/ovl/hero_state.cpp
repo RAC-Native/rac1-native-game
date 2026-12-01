@@ -999,8 +999,10 @@ int32_t enter_state(uint32_t state, int32_t mode, uint32_t hm_old, uint32_t old_
         hero_view().byte_20a7 = 1;
         hero_view().word_2284 = 3;
         hero_view().substate = 0x10;
-        mem_fill32(P + 0x9d0, 0, 0x20);
-        hero_ee_written(P + 0x9d0, 0x20);  // (the raw write goes past the view: hero_state.h)
+        {
+            const HeroEeWrite w(P + 0x9d0, 0x20);  // (the raw write goes past the view: hero_state.h)
+            mem_fill32(P + 0x9d0, 0, 0x20);
+        }
         copy_vel_150_from_100();
         if (mode != 0) hero_anim_set(0x64, 0, static_cast<float>(frame_scale_i(0xf)));
         return 1;
@@ -1099,8 +1101,10 @@ int32_t enter_state(uint32_t state, int32_t mode, uint32_t hm_old, uint32_t old_
         hero_view().float_9c4 = fs * u2f(0x3ccccccdu);
         hero_view().float_9c8 = fs * u2f(0x3ea8f5c3u);
         hero_view().float_9cc = lwc1(0x0015ed6c) * 11.0f;
-        vec_clear(V(P + 0xa0));
-        hero_ee_written(P + 0xa0, 16);  // (the raw write goes past the view: hero_state.h)
+        {
+            const HeroEeWrite w(P + 0xa0, 16);  // (the raw write goes past the view: hero_state.h)
+            vec_clear(V(P + 0xa0));
+        }
         hero_view().half_1e6 = static_cast<uint32_t>(frame_scale_i(0x28));
         if (lwc1(pv + 0x24) != 0.0f) hero_view().float_9c4 = lwc1(pv + 0x24);
         if (lwc1(pv + 0x28) != 0.0f) hero_view().float_9c8 = lwc1(pv + 0x28);
@@ -1122,8 +1126,10 @@ int32_t enter_state(uint32_t state, int32_t mode, uint32_t hm_old, uint32_t old_
     case 0x2d:
         hero_view().word_2284 = 7;
         hero_view().substate = 2;
-        vec_clear(V(P + 0xa0));
-        hero_ee_written(P + 0xa0, 16);  // (the raw write goes past the view: hero_state.h)
+        {
+            const HeroEeWrite w(P + 0xa0, 16);  // (the raw write goes past the view: hero_state.h)
+            vec_clear(V(P + 0xa0));
+        }
         hero_view().move_vel.ref() = hero_view().vec_110.ref();
         if (mode != 0) hero_anim_set(0xb, 0, static_cast<float>(frame_scale_i(0xf)));
         return 1;

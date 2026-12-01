@@ -101,7 +101,7 @@ void quick_select_update(uint32_t e) {
     quick_rings_update(e);  // (enhancement: L1 / L2 / R1 / R2 show another ring, src/host/quick_rings.h)
     sw(e + 0x7c, static_cast<uint32_t>(frame_scale_i(0xb4)));
     sw(e + 0x6c, 0x18);
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_22d2.ee_addr()))) != 0) sw(PAD + 0x1cc, 2);
+    if (timer_tick_i16(hero_view().half_22d2.ref()) != 0) sw(PAD + 0x1cc, 2);
     float sx = lwc1(PAD + 0x148), sy = lwc1(PAD + 0x14c);
     const float len = sqrt_f(sx * sx + sy * sy);
     if (!(len == 0.0f)) {

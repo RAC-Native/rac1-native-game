@@ -213,7 +213,7 @@ void teleporter_update_l1(uint32_t m) {
         s4 = s4 != 0 ? 1u : 0u;
         const int32_t a1 = lw(pv + 4);
         if (a1 != -1 && s4 == 0) {
-            if (point_in_box(hero_view().pos.ee_addr(), a1) != 0) {
+            if (point_in_box_ref(hero_view().pos, a1) != 0) {
                 s4 = 1;
                 teleporter_trigger_l1(m);
                 teleporter_show_l1(m);

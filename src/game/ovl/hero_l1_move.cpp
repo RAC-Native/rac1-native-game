@@ -51,8 +51,8 @@ void hero_gait_update_l1() {
         if (!(hero_view().radius * 0.5f < d)) return;
     }
     const float r = u2f(0x3ca3d70au);
-    approach_f(hero_view().float_220.ee_addr(), hero_view().float_228, lwc1(0x0015ed60) * r);
-    approach_f(hero_view().float_224.ee_addr(), hero_view().float_22c, lwc1(0x0015ed60) * r);
+    approach_f_v(hero_view().float_220.ref(), hero_view().float_228, lwc1(0x0015ed60) * r);
+    approach_f_v(hero_view().float_224.ref(), hero_view().float_22c, lwc1(0x0015ed60) * r);
     const float t = lwc1(0x0015ed64);
     spring_to(hero_view().radius.ee_addr(), hero_view().float_238.ee_addr(), hero_view().float_230, t * r, t * u2f(0x3e99999au), lwc1(0x0015ed6c) * 4.0f);
 }
@@ -492,7 +492,7 @@ void hero_horizontal_velocity_l1() {
     if (st == 0x10) {
         if (frame_scale_i(0x36) < hero_view().state_frames) {
             const float k = lwc1(OV(0x00166c00u - 0x7e90));
-            approach_f(hero_view().float_4a0.ee_addr(), k * 25.0f, k * 7.0f);
+            approach_f_v(hero_view().float_4a0.ref(), k * 25.0f, k * 7.0f);
         }
         if (hero_view().state_frames < frame_scale_i(0x37)) {
             hero_view().target_speed = hero_view().float_3f4;
@@ -515,10 +515,10 @@ void hero_horizontal_velocity_l1() {
         if (13.0f <= at && at <= 30.0f) {
             const float k = lwc1(OV(0x00166c00u - 0x7e90));
             if (27.0f < at) {
-                approach_f(hero_view().float_45c.ee_addr(), 0.0f, k * 8.0f);
+                approach_f_v(hero_view().float_45c.ref(), 0.0f, k * 8.0f);
             } else {
                 const float vm = lwc1(0x0015ed6c);
-                approach_f(hero_view().float_45c.ee_addr(), vm + vm, k * 8.0f);
+                approach_f_v(hero_view().float_45c.ref(), vm + vm, k * 8.0f);
             }
         }
         hero_view().move_vel.x = cos_vu(hero_view().rot.z) * hero_view().float_45c;
@@ -536,12 +536,12 @@ void hero_horizontal_velocity_l1() {
             hero_view().speed = hero_view().float_454;
         }
         if (advanced_strafe_flip_active()) {  // enhancement: R&C 3's strafe flip speed
-            approach_f(hero_view().float_458.ee_addr(), advanced_strafe_flip_speed(), lwc1(0x0015ed70) * 47.0f);
+            approach_f_v(hero_view().float_458.ref(), advanced_strafe_flip_speed(), lwc1(0x0015ed70) * 47.0f);
         } else if (hero_view().state == 0xb) {
             if (hero_view().half_41e != 0 && hero_view().word_44c < frame_scale_i(0xc)) {
-                approach_f(hero_view().float_458.ee_addr(), 0.0f, lwc1(OV(0x00166c00u - 0x7e90)) * 8.0f);
+                approach_f_v(hero_view().float_458.ref(), 0.0f, lwc1(OV(0x00166c00u - 0x7e90)) * 8.0f);
             } else {
-                approach_f(hero_view().float_458.ee_addr(), lwc1(0x0015ed6c) * u2f(0x40866666u), lwc1(0x0015ed70) * 8.0f);
+                approach_f_v(hero_view().float_458.ref(), lwc1(0x0015ed6c) * u2f(0x40866666u), lwc1(0x0015ed70) * 8.0f);
             }
         }
         hero_view().move_vel.x = cos_vu(hero_view().float_438) * hero_view().float_458;

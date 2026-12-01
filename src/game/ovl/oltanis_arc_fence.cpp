@@ -97,7 +97,7 @@ void class386_strings_move(uint32_t m) {
 // orig: L14:0x002dfc58 -- the hero inside the arc's box: shocked (a hit record on his moby: damage 5627.92, kinds 5 / 4)
 void class386_shock(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x200)) == 0) return;
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x200)) == 0) return;
     const uint32_t rec = ee_stack_alloc(0x30);
     sw(rec + 0x14, NOT_ADDR(0x00200001u));
     swc1(rec + 0x1c, 100.0f);

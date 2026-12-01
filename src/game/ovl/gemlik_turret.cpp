@@ -174,7 +174,7 @@ void gml_class29_update_l13(uint32_t m) {
         if (u2f(0x3fc90fdbu) <= angle_dist(yaw_to(m, tgt), lwc1(pv + 0x54))) return false;
         if (22.0f < vec2_distance(V(m + 0x10), V(tgt + 0x10))) return false;
         const int32_t box = lw(pv + 0x50);
-        return box == -1 || point_in_box(hero_view().centre.ee_addr(), box) != 0;
+        return box == -1 || point_in_box_ref(hero_view().centre, box) != 0;
     };
 
     switch (lbu(m + 0x20)) {  // (the table L13:0x1f4270)
@@ -189,7 +189,7 @@ void gml_class29_update_l13(uint32_t m) {
     case 1: {  // (0x002b4290): idle; wakes when the target is in front, within 20 (the box)
         if (angle_dist(yaw_to(m, tgt), lwc1(pv + 0x54)) < u2f(0x3fc90fdbu) && vec2_distance(V(m + 0x10), V(tgt + 0x10)) < 20.0f) {
             const int32_t box = lw(pv + 0x50);
-            if (box == -1 || point_in_box(hero_view().centre.ee_addr(), box) != 0) {
+            if (box == -1 || point_in_box_ref(hero_view().centre, box) != 0) {
                 swc1(pv + 0x68, 8.0f);
                 if (lbu(m + 0x53) != 1) {
                     const int32_t frame = rand_range(0, 3);

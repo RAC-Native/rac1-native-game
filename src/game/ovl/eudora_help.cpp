@@ -38,7 +38,7 @@ constexpr uint32_t S = 0x00141848;     // the statistics records
 constexpr uint32_t H = 0x00141968;     // the help records (option n's at H + n * 8)
 
 // whether the hero stands in the box of the pvar `off`
-bool in_box(uint32_t pv, uint32_t off) { return point_in_box(hero_view().pos.ee_addr(), lw(pv + off)) != 0; }
+bool in_box(uint32_t pv, uint32_t off) { return point_in_box_ref(hero_view().pos, lw(pv + off)) != 0; }
 
 // whether no message is up (the message state: +0 busy, +0x24 its message, -1 none)
 bool message_idle() { return lw(L4_ADDR(0x00179590)) == 0 && lw(L4_ADDR(0x001795b4)) == -1; }
@@ -168,7 +168,7 @@ void eud_class1343_update_l4(uint32_t m) {
     // second after 0x708 frames there
     if (lhu(H + 0x230) == 0 || lhu(H + 0x238) == 0) {
         const uint32_t pad = hero_view().state == 0x72 ? hero_view().word_2fc.as<uint32_t>() : 0;
-        if (pad == 0 || lh(pad + 0xa6) != 0x267 || point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) == 0) {
+        if (pad == 0 || lh(pad + 0xa6) != 0x267 || point_in_box_ref(hero_view().pos, lw(pv + 4)) == 0) {
             sw(pv + 0x1c, 0);
         } else if (lhu(H + 0x230) == 0) {
             sub_00203908(0x7db, 0x46);

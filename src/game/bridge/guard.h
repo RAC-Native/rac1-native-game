@@ -85,6 +85,15 @@ public:
     BridgeScope& operator=(const BridgeScope&) = delete;
 };
 
+// orig: (host) an object's words lent to EE memory for now (a native object that hands out a field's EE address keeps that
+// field in EE memory until it takes it back): `fn(addr, size)` answers whether every byte of an access at the resolved
+// address `addr` (`size` 0: through a pointer, its first byte) lies in words the object reads and writes in EE memory at
+// this moment. The trap lets such an access pass (it stops on a word the object owns while it owns it); the census counts
+// every access as before. Up to four, each registered once (before the host's other threads start).
+using BridgeLentFn = bool (*)(uint32_t addr, uint32_t size);
+// orig: (host) see BridgeLentFn
+void bridge_guard_lent(BridgeLentFn fn);
+
 }  // namespace rac1
 
 #endif

@@ -8,8 +8,9 @@
 // lw / lwu / sw, a halfword through lh / lhu / sh, a byte through lbu / sb, a vector or a matrix through V() / M()).
 //   hero_view().state                 the field's value, read now (operator T); .as<U>() reads the same bytes as U
 //   hero_view().state = v             the field written (v converted as the EE store converts it); .set_as<U>(v) writes v's bytes as U
-//   hero_view().pos.x                 a vector's lane, a float field
-//   hero_view().pos.ref()             a vector's (matrix's) host reference into the block (V() / M())
+//   hero_view().pos.x                 a vector's lane, a float field; hero_view().pos[i] lane i, i at run time
+//   hero_view().pos.ref()             a vector's (matrix's) host reference into the block (V() / M()); a scalar's the same
+//                                     (hero_view().speed.ref(), a float& for a callee that takes one)
 //   hero_view().speed.ee_addr()       the field's EE address, for a callee that takes one
 //   hero_view().slots[k].item         an element of an array (slots, rings), k at run time
 // A field object is not copied: `auto x = hero_view().state` does not compile (a copy would read later); read into a value
@@ -1502,6 +1503,12 @@ public:
     }
     // the field's EE address, for a callee that takes one
     [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, sizeof(T)); }
+    // the field as a host reference, for a callee that takes one: the EE memory's bytes through ee_ram_ptr (ee), the
+    // object's (native)
+    [[gnu::always_inline]] T& ref() const {
+        if (__builtin_expect(g_hero_native, false)) return *reinterpret_cast<T*>(hero_state_at(off_, sizeof(T)));
+        return *static_cast<T*>(ee_ram_ptr(hero_detail::ee_base() + off_));
+    }
 
 private:
     uint32_t off_;
@@ -1514,6 +1521,8 @@ public:
     HeroVec4(const HeroVec4&) = delete;
     HeroVec4(HeroVec4&&) = delete;
     HeroScalar<float> x, y, z, w;
+    // lane i (0 .. 3, an index known at run time) as a float field
+    [[gnu::always_inline]] HeroScalar<float> operator[](uint32_t i) const { return HeroScalar<float>(off_ + i * 4); }
     [[gnu::always_inline]] Vec4& ref() const {
         if (__builtin_expect(g_hero_native, false)) return *reinterpret_cast<Vec4*>(hero_state_at(off_, sizeof(Vec4)));
         return V(hero_detail::ee_base() + off_);

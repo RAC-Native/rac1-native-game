@@ -36,7 +36,7 @@ void olt_class557_update_l14(uint32_t m) {
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
-    if (lw(pv + 0x21c) >= 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x21c)) != 0) {  // hidden, with its platform
+    if (lw(pv + 0x21c) >= 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x21c)) != 0) {  // hidden, with its platform
         sw(m + 0x94, 0);
         sh(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34) | 0x41u));
         if (lw(pv + 0x150) >= 0) {

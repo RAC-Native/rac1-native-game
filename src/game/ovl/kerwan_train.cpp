@@ -349,7 +349,7 @@ void kerwan_class822_update_l3(uint32_t m) {
     }
     case 3: {  // (0x00293158)
         train_hold_l3(m);
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xb4)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xb4)) == 0) break;
         if (lw(pv + 0x100) == -1) break;
         const uint32_t hero_state = hero_view().substate.as<uint32_t>();
         if (!(hero_state < 2 || hero_state == 9 || hero_state == 0xc)) break;
@@ -465,7 +465,7 @@ void kerwan_class822_update_l3(uint32_t m) {
         break;
     }
     case 6: {  // (0x00293a68)
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xb0)) == 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xb0)) == 0) {
             train_hold_l3(m);
             break;
         }

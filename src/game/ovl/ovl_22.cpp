@@ -63,7 +63,7 @@ void sub_00227d40() {
     hero_view().float_690 = n;
     if (hero_view().state == 0x36 && 0.0f < n) {
         if (0.0f < v) hero_view().float_694 = 0.0f;
-        approach_f(hero_view().float_690.ee_addr(), 0.0f, lwc1(0x0015ed6c) * u2f(0x3f333333u));
+        approach_f_v(hero_view().float_690.ref(), 0.0f, lwc1(0x0015ed6c) * u2f(0x3f333333u));
     }
     if (hero_view().state != 0x7f) {
         const float floor = hero_view().substate == 0x16 ? hero_view().float_8a0 : hero_view().water_z;
@@ -223,7 +223,7 @@ void hero_pick_target_323() {
         if (rejected != 0) continue;
         if (lbu(m + 0x31) == 0) score = score + 10.0f;
         const int32_t box = lw(pv + 0x1c);
-        if (box >= 0 && point_in_box(hero_view().pos.ee_addr(), box) != 0) continue;
+        if (box >= 0 && point_in_box_ref(hero_view().pos, box) != 0) continue;
         if (score < best_score) {
             best_score = score;
             best = m;
@@ -270,7 +270,7 @@ int32_t hero_pick_target_2f6() {
         if (vec2_distance(hero_view().pos.ref(), V(m + 0x10)) < 4.0f) continue;
         if (lbu(m + 0x31) == 0) score = score + 10.0f;
         const int32_t box = lw(pv + 0x1c);
-        if (box >= 0 && point_in_box(hero_view().pos.ee_addr(), box) != 0) continue;
+        if (box >= 0 && point_in_box_ref(hero_view().pos, box) != 0) continue;
         if (score < best_score) {
             best_score = score;
             best = m;

@@ -996,9 +996,9 @@ void hero_state_3e_update() {
         sub_002338d0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr());
         const float vz = hero_view().float_854 - hero_view().float_860;
         hero_view().float_854 = vz;
-        sub_002334d0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), -vz);
+        sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), -vz);
     } else {
-        sub_002334d0(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), lwc1(0x0015ed70u) * 20.0f);
+        sub_002334d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), lwc1(0x0015ed70u) * 20.0f);
     }
 }
 
@@ -1037,8 +1037,10 @@ void hero_hoverboard_set_state(uint32_t state, int32_t mode) {
                     hero_view().rot.z = u2f(0xc0066666u);
                 }
                 const uint32_t bm = hero_view().board_moby;
-                mem_fill32(P + 0x6c0, 0, 0x210);
-                hero_ee_written(P + 0x6c0, 0x210);  // (the raw write goes past the view: hero_state.h)
+                {
+                    const HeroEeWrite w(P + 0x6c0, 0x210);  // (the raw write goes past the view: hero_state.h)
+                    mem_fill32(P + 0x6c0, 0, 0x210);
+                }
                 hero_view().board_moby = bm;
                 const uint32_t pv = lwu(bm + 0x78);
                 hero_view().word_890 = lwu(HB_ADDR(0x0015ffd8u)) + (lwu(pv + 0x28) << 8);
@@ -1202,7 +1204,7 @@ void hero_hoverboard_state_update(uint32_t state) {
                 hero_view().half_884 = 1;
                 spring_to(hero_view().float_87c.ee_addr(), hero_view().float_858.ee_addr(), u2f(0x3f9c61aau), dt2 * u2f(0x3c23d70au), dt2 * u2f(0x3e99999au),
                           dt1 * u2f(0x3f32b8c2u));
-                approach_f(hero_view().float_868.ee_addr(), lwc1(0x0015ed6cu) * 11.0f, lwc1(0x0015ed70u) * 20.0f);
+                approach_f_v(hero_view().float_868.ref(), lwc1(0x0015ed6cu) * 11.0f, lwc1(0x0015ed70u) * 20.0f);
                 if (hero_view().boost_frames != 0) {
                     tick_i32(hero_view().boost_frames.ee_addr());
                 } else {
@@ -1216,7 +1218,7 @@ void hero_hoverboard_state_update(uint32_t state) {
                 hero_view().half_884 = 0;
                 spring_to(hero_view().float_87c.ee_addr(), hero_view().float_858.ee_addr(), u2f(0x3f9c61aau), dt2 * u2f(0x3be56042u), dt2 * u2f(0x3e99999au),
                           dt1 * u2f(0x3f060a92u));
-                approach_f(hero_view().float_868.ee_addr(), 0.0f, lwc1(0x0015ed70u) * 10.0f);
+                approach_f_v(hero_view().float_868.ref(), 0.0f, lwc1(0x0015ed70u) * 10.0f);
             }
 
             Mat4 unused_mat;
@@ -1238,9 +1240,9 @@ void hero_hoverboard_state_update(uint32_t state) {
 
             const float dt0 = lwc1(0x0015ed70u);
             if (hero_view().byte_257 != 0) {
-                approach_f(hero_view().float_85c.ee_addr(), 0.0f, dt0 * 5.0f);
+                approach_f_v(hero_view().float_85c.ref(), 0.0f, dt0 * 5.0f);
             } else {
-                approach_f(hero_view().float_85c.ee_addr(), lwc1(0x0015ed6cu) * 15.0f, dt0 * 17.0f);
+                approach_f_v(hero_view().float_85c.ref(), lwc1(0x0015ed6cu) * 15.0f, dt0 * 17.0f);
             }
             const float accel = lwc1(0x0015ed70u) * 36.0f;
             hero_view().target_speed = hero_view().float_85c + hero_view().float_868;
@@ -1255,8 +1257,7 @@ void hero_hoverboard_state_update(uint32_t state) {
                 if (hero_view().byte_88d == 0 && abs_f(hero_view().rot.y) < u2f(0x3f32b8c2u) &&
                     abs_f(hero_view().rot.x) < u2f(0x3f32b8c2u)) {
                     const float dt2 = lwc1(0x0015ed64u);
-                    spring_angle(hero_view().rot.z.ee_addr(), hero_view().float_878.ee_addr(), 0, hero_view().float_874, dt2 * u2f(0x3d23d70au),
-                                 dt2 * u2f(0x3e99999au), lwc1(0x0015ed6cu) * u2f(0x40df66f3u));
+                    spring_angle_v(hero_view().rot.z.ref(), hero_view().float_878.ee_addr(), 0, hero_view().float_874, dt2 * u2f(0x3d23d70au), dt2 * u2f(0x3e99999au), lwc1(0x0015ed6cu) * u2f(0x40df66f3u));
                 }
             }
 
@@ -1284,7 +1285,7 @@ void hero_hoverboard_state_update(uint32_t state) {
                     swc1(sp, hero_view().yaw_vel);
                     sub_00211e30(0, k, d, vmax);
                     if (hero_view().half_30e != 0) {
-                        spring_angle(hero_view().float_874.ee_addr(), sp, 0, hero_view().target_yaw, k, d, vmax);
+                        spring_angle_v(hero_view().float_874.ref(), sp, 0, hero_view().target_yaw, k, d, vmax);
                     }
                     ee_stack_free(0x10);
                 }
@@ -1365,7 +1366,7 @@ void hero_hoverboard_state_update(uint32_t state) {
             approach_f_v(spd, 0.0f, lwc1(0x0015ed70u) * 15.0f);
             vec2_set_length(hero_view().move_vel.ref(), hero_view().move_vel.ref(), spd);
             const float g = lwc1(0x0015ed70u) * 27.0f;
-            sub_002334d0(hero_view().move_vel.ee_addr(), hero_view().vec_120.ee_addr(), g);
+            sub_002334d0_v(hero_view().move_vel.ref(), hero_view().vec_120.ref(), g);
             const int32_t ft = float_to_int(hero_fall_time(60.0f, g, -1.0f));
             if (ft != 0 && 1.0f < static_cast<float>(0x10) - hero_view().anim_pos) {
                 sub_00208f20(static_cast<float>(0x10), static_cast<float>(ft), 0.5f, -1.0f);
@@ -1464,8 +1465,10 @@ bool hero_hoverboard_input_update(uint32_t state) {
                 if (can_jump && pad_button_history(0x40, frame_scale_i(9), nullptr) != 0) {
                     hero_view().half_8bc = 1;
                     hero_view().half_89c = 1;
-                    mem_fill32(P + 0x6c0, 0, 0x60);
-                    hero_ee_written(P + 0x6c0, 0x60);  // (the raw write goes past the view: hero_state.h)
+                    {
+                        const HeroEeWrite w(P + 0x6c0, 0x60);  // (the raw write goes past the view: hero_state.h)
+                        mem_fill32(P + 0x6c0, 0, 0x60);
+                    }
                     if (hero_view().half_8ac != 0) {
                         const float jz = max_drop + lwc1(0x0015ed6cu) * u2f(0x416b3333u);
                         hero_view().vel.z = jz;
@@ -1560,8 +1563,11 @@ bool hero_hoverboard_input_update(uint32_t state) {
             }
             if (fell_into_6e) {
                 hero_set_state(0x6e, 1);
-                hero_ee_read(P + 0x198, 2);  // (the raw read goes past the view: hero_state.h)
-                const uint16_t raw = static_cast<uint16_t>(static_cast<uint32_t>(frame_scale_i(0x46)) - lhu(P + 0x198));
+                uint16_t raw;
+                {
+                    const HeroEeRead r(P + 0x198, 2);  // (the raw read goes past the view: hero_state.h)
+                    raw = static_cast<uint16_t>(static_cast<uint32_t>(frame_scale_i(0x46)) - lhu(P + 0x198));
+                }
                 hero_view().half_8be = raw;
                 if (static_cast<int16_t>(raw) < frame_scale_i(0x1e)) {
                     hero_view().half_8be = static_cast<uint32_t>(frame_scale_i(0x1e));

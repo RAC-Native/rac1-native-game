@@ -700,7 +700,7 @@ void sand_shark_update_l2(uint32_t m) {
             }
             return;
         case 12: {  // (0x002d5194) in its lair (+0x28c) until the hero is in one of its boxes: a leap toward home (0xd)
-            const bool seen = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x26c)) != 0 || point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x270)) > 0;
+            const bool seen = point_in_box_ref(hero_view().pos, lw(pv + 0x26c)) != 0 || point_in_box_ref(hero_view().pos, lw(pv + 0x270)) > 0;
             if (!seen) return;
             const uint32_t lair = lwu(OV(0x0015ffd8)) + (lwu(pv + 0x28c) << 8);
             const float g = u2f(0x412ccccdu);  // (10.8)

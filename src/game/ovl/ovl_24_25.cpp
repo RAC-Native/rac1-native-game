@@ -649,11 +649,11 @@ float turn_towards(uint32_t ang, int32_t dir, float target, float step) {
 
 // orig: 0x0025f960 — is pos inside the unit box `idx` (-1: none) of the table *(0x1600ec)
 // (128-byte entries: centre +0x30, inverse axes +0x40)?
-int32_t point_in_box(uint32_t pos, int32_t idx) {
+int32_t point_in_box_v(const Vec4& pos, int32_t idx) {
     if (idx == -1) return 0;
     const uint32_t box = lvd::box(lvd::BOXES, idx);
     Vec4 d;
-    vec3_sub(d, V(pos), lvd::shape_row(box + 0x30));
+    vec3_sub(d, pos, lvd::shape_row(box + 0x30));
     d.w = 0.0f;
     Vec4 l;
     mat3_transform(l, d, lvd::shape_mat(box + 0x40));
@@ -661,6 +661,11 @@ int32_t point_in_box(uint32_t pos, int32_t idx) {
     if (!(-1.0f <= l.y) || !(l.y <= 1.0f)) return 0;
     if (!(-1.0f <= l.z) || !(l.z <= 1.0f)) return 0;
     return 1;
+}
+// orig: 0x0025f960 (EE-address form; the point read only when there is a box)
+int32_t point_in_box(uint32_t pos, int32_t idx) {
+    if (idx == -1) return 0;
+    return point_in_box_v(V(pos), idx);
 }
 
 // orig: 0x0024a7e8 — screen position (1/512 units) for HUD slot idx (>= 100: alternate

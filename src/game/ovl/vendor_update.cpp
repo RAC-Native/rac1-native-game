@@ -191,8 +191,7 @@ void purchase_buy() {
     const int32_t weapon = cursor_item();
     sw(VS + BOUGHT, static_cast<uint32_t>(weapon));
     if (weapon == ITEM_DRONE_DEVICE) {
-        sb(HERO_DRONES, 1);
-        hero_ee_written(HERO_DRONES, 1);  // (the raw write goes past the view: hero_state.h)
+        hero_view().byte_1ff5 = 1;
     }
     sw(BOLTS, static_cast<uint32_t>(lw(BOLTS) - price));
     item_list_build(lw(VS + PDA) > 0 ? 1 : 0);

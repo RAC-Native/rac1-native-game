@@ -35,7 +35,7 @@ void kal_class257_update_l16(uint32_t m) {
     }
     case 1:
         if (hero_view().substate != 0xf) break;
-        if (point_in_box(hero_view().centre.ee_addr(), lw(pv)) == 0) break;
+        if (point_in_box_ref(hero_view().centre, lw(pv)) == 0) break;
         sb(m + 0x20, 2);
         sh(pv + 0x16, 0);
         break;

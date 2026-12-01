@@ -60,7 +60,7 @@ void gas_class1150_update_l9(uint32_t m) {
     const uint32_t path = lvd::path(lw(pv + 0xb4));
     bool on = true;
     if (lw(pv + 0xc0) != -1) {
-        bool switched = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc0)) != 0;
+        bool switched = point_in_box_ref(hero_view().pos, lw(pv + 0xc0)) != 0;
         if (!switched) {
             const int32_t idx = lh(m + 0xb2);
             if (lbu(L9_ADDR(0x001bb3b0) + static_cast<uint32_t>(idx) + 0x454) != 0) {

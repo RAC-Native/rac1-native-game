@@ -101,8 +101,10 @@ uint32_t gameplay_load(int32_t level) {
     }
     // 0x118a80 (sceGsSyncPath) before and after: the GS, no memory effect
     wad_decompress(lwu(0x0015ee50), H);
-    mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
-    hero_ee_written(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
+    {
+        const HeroEeWrite w(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
+        mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
+    }
     mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
     mem_fill32(OV(0x0018eb40), 0, 0x180);
     libc_srand(0x4d2);

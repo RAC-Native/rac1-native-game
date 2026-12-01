@@ -295,7 +295,7 @@ void eud_class217_update_l4(uint32_t m) {
         if (turn_up && lbu(m + 0x53) != 0xd && (lbu(m + 0x53) != 6 || anim_ended()) && in_sight())
             biped_anim_set(m, 0xd, 0, frame_scale_i(0x18));
         const int32_t box = lw(pv + 0x430);
-        if (box != -1 && lw(pv + 0x434) != -1 && lh(pv + 0x43a) == 0 && (alerted || point_in_box(hero_view().pos.ee_addr(), box) != 0)) {
+        if (box != -1 && lw(pv + 0x434) != -1 && lh(pv + 0x43a) == 0 && (alerted || point_in_box_ref(hero_view().pos, box) != 0)) {
             sb(m + 0x20, 4);  // off along its path
             sb(m + 0xbc, lbu(m + 0xbc) | 1u);
             sh(pv + 0x43a, 1);

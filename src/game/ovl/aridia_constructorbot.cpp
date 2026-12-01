@@ -264,7 +264,7 @@ void constructorbot_update_l2(uint32_t m) {
         case 10: {  // (0x002d7f8c) the hero near (in its box +0x18c, or within +0x184 of its place): 8 / 9 up (2), 10 walks (5)
             const int32_t box = lw(pv + 0x18c);
             bool near;
-            if (box >= 0) near = point_in_box(hero_view().ground_point.ee_addr(), box) > 0;
+            if (box >= 0) near = point_in_box_ref(hero_view().ground_point, box) > 0;
             else near = vec3_distance(hero_view().pos.ref(), lvd::shape_row(work_place(pv))) < lwc1(pv + 0x184);
             if (!near) return true;
             const uint32_t s = lbu(m + 0x20);

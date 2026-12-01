@@ -391,7 +391,7 @@ void qua_class491_update_l15(uint32_t m) {
             if (group != -1) {
                 if (moby_group_count_l1(group, 0x40) != 0) break;
                 if (hero_is_giant()) show(m);
-            } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1dc)) != 0) {
+            } else if (point_in_box_ref(hero_view().pos, lw(pv + 0x1dc)) != 0) {
                 if (hero_is_giant()) show(m);
             }
             if (lw(pv + 0x164) == 2 || lw(pv + 0x170) == -1) break;

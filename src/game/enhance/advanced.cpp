@@ -1182,7 +1182,7 @@ void advanced_aim_after_hero() {
     // standing still: no state turned the hero this frame, turn him to the camera here
     float k = 0.0f, d = 0.0f, vmax = 0.0f;
     const float target = advanced_turn_target(0.0f, k, d, vmax);
-    hero_view().turn_rate = spring_angle(hero_view().rot.z.ee_addr(), hero_view().yaw_vel.ee_addr(), 0, target, k, d, vmax);
+    hero_view().turn_rate = spring_angle_v(hero_view().rot.z.ref(), hero_view().yaw_vel.ee_addr(), 0, target, k, d, vmax);
 }
 
 // orig: (none) — enhancement (advanced.h)

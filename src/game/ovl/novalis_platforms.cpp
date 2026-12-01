@@ -52,13 +52,13 @@ void lift_update_l1(uint32_t m) {
     const uint32_t path = lvd::path(lw(pv + 0xb4));
     const uint32_t level = static_cast<uint32_t>(lw(0x0015ed84));
     if (lw(pv + 0xcc) != -1) {
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xcc)) == 0) {  // (the hero is not in the lift's box: hidden)
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xcc)) == 0) {  // (the hero is not in the lift's box: hidden)
             sb(m + 0x30, 0xff);
             sw(m + 0x94, 0);
             sh(m + 0x34, lhu(m + 0x34) | 0x41u);
             return;
         }
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xcc)) != 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0xcc)) != 0) {
             sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             sw(pv + 0xcc, 0xffffffffu);
@@ -68,7 +68,7 @@ void lift_update_l1(uint32_t m) {
     if (c0 == -1) {
         ready = true;
     } else {
-        bool seen = point_in_box(hero_view().pos.ee_addr(), c0) != 0;
+        bool seen = point_in_box_ref(hero_view().pos, c0) != 0;
         if (!seen) {
             const uint32_t idx16 = lhu(m + 0xb2);
             const int32_t idx = static_cast<int16_t>(idx16);

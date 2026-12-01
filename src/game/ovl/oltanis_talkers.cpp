@@ -171,7 +171,7 @@ void olt_class851_update_l14(uint32_t m) {
         sb(m + 0x20, 1);
         break;
     case 1:  // (0x002fbb68) talking
-        if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40))) {
+        if (lbu(pv + 8) == 1 && point_in_box_ref(hero_view().pos, lw(pv + 0x40))) {
             talker_checkpoint(m, pv, 0x48);
             gondola_ready(level_moby(lw(pv + 0x44)));
             swc1(pv + 0xc, 255.0f);
@@ -222,7 +222,7 @@ void olt_class924_update_l14(uint32_t m) {
         sb(pv + 8, 1);
         break;
     case 1: {  // (0x002ff0f0) talking
-        if (lbu(pv + 8) == 1 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40))) {
+        if (lbu(pv + 8) == 1 && point_in_box_ref(hero_view().pos, lw(pv + 0x40))) {
             talker_checkpoint(m, pv, 0x44);
             swc1(pv + 0xc, 255.0f);
         } else {

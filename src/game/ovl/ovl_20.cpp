@@ -1037,7 +1037,7 @@ void sub_00208f20(float x, float a, float b, float c) {
     if (hero_view().word_a9c != 0) fr = lwc1(lwu(hero_view().moby + 0x6c));
     const float v = fpu_div(vuc(b * dist), vuc(a * fr));
     if (c == -1.0f) hero_view().anim_speed = v;
-    else approach_f(hero_view().anim_speed.ee_addr(), v, c);
+    else approach_f_v(hero_view().anim_speed.ref(), v, c);
 }
 
 // orig: 0x00203908 — start dialogue/record `v` with option `opt` when nothing is active.
@@ -1323,7 +1323,7 @@ void sub_0020a9e8() {
     if (hero_view().state != 0) return;
     if (lbu(hero_view().moby + 0x53) != 0) return;
     for (uint32_t k = 0; k < 4; ++k) {
-        if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(hero_view().fidget_timers[k].ee_addr()))) != 0) {
+        if (timer_tick_i32(hero_view().fidget_timers[k].ref()) != 0) {
             if (k == 0) {
                 hero_view().fidget_angles[0].z = rand_range_signed_f(u2f(0x3e32b8c2u), u2f(0x3f060a92u));
                 const int32_t lo = frame_scale_i(0x46);
@@ -1699,7 +1699,7 @@ void hero_rot_smooth(uint32_t obj, uint32_t src) {
 // (next burst in 3..7 frames).
 void hero_smoke_fx() {
     Vec4 vel{0.0f, 0.0f, 0.0f, 0.0f};  // one stack slot: part B's w lane is part A's (else uninitialised)
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_49e.ee_addr()))) != 0) {
+    if (timer_tick_i16(hero_view().half_49e.ref()) != 0) {
         const Vec4 pos = hero_view().pos.ref();
         const float yaw = angle_add(hero_view().rot.z, u2f(0x3fc90fdbu));
         const float vm = lwc1(0x0015ed6c);
@@ -1711,7 +1711,7 @@ void hero_smoke_fx() {
         spawn_particle_19_v(pos, vel, 0);
         hero_view().half_49e = static_cast<uint32_t>(rand_range(2, 3));
     }
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_49c.ee_addr()))) == 0) return;
+    if (timer_tick_i16(hero_view().half_49c.ref()) == 0) return;
     const int32_t t40 = frame_scale_i(0x28);
     const float span = static_cast<float>(frame_scale_i(0x28));
     float f = fpu_div(static_cast<float>(t40 - hero_view().state_frames), span);
@@ -1858,7 +1858,7 @@ void hero_head_motion() {
         const int32_t hi = frame_scale_i(0x46);
         hero_view().word_1010 = static_cast<uint32_t>(rand_range(lo, hi));
     }
-    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(hero_view().word_1010.ee_addr()))) != 0) {
+    if (timer_tick_i32(hero_view().word_1010.ref()) != 0) {
         hero_view().float_1004 = -rand_range_f(u2f(0xbe20d97cu), u2f(0x3edf66f3u));
         hero_view().float_1008 = rand_range_signed_f(u2f(0x3eb2b8c2u), u2f(0x3f7eadaeu));
         const float r = rand_range_f(0.0f, 1.0f);
@@ -1937,7 +1937,7 @@ void clank_glow_blink() {
     }
     sw(m + 0x90, 0x80000000u | static_cast<uint32_t>(b) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(r));
     if (hero_view().form != 0) return;
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().half_ffc.ee_addr()))) != 0 && lbu(m + 0x53) == 1) {
+    if (timer_tick_i16(hero_view().half_ffc.ref()) != 0 && lbu(m + 0x53) == 1) {
         const int32_t lo = frame_scale_i(0x32);
         const int32_t hi = frame_scale_i(0xc8);
         const int32_t t = rand_range(lo, hi);
@@ -2868,7 +2868,7 @@ void hero_slot_update(int32_t k, uint32_t prev) {
     const uint32_t b = hero_view().slots[ku].byte_3c;
     if (b == 2) changed = false;
     if (b == 1 && hero_view().slots[ku].timer_38 == 0) hero_view().slots[ku].timer_38 = hero_view().slots[ku].byte_3d;
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(hero_view().slots[ku].timer_38.ee_addr()))) == 0) changed = false;
+    if (timer_tick_i16(hero_view().slots[ku].timer_38.ref()) == 0) changed = false;
     if (!changed) return;
     hero_view().slots[ku].word_40 = 3;
     sub_0020a500();
@@ -3073,10 +3073,8 @@ void hero_slots_update(uint32_t prev) {
             if (k == 0) {
                 s1 = P + 0x18f0;
                 for (uint32_t s0 = P; s0 < P + 0x210; s0 += 0xb0, s1 += 0xb0) {
-                    hero_ee_read(s0 + 0x1990, 2);  // (the raw read goes past the view: hero_state.h)
                     if (lh(s0 + 0x1990) != -1) {
                         sh(s0 + 0x1992, 5);
-                        hero_ee_written(s0 + 0x1992, 2);  // (the raw write goes past the view: hero_state.h)
                         bone_node_update(s1);
                     }
                 }

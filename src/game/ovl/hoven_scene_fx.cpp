@@ -73,7 +73,7 @@ void hov_class1404_update_l12(uint32_t m) {
         moby_retire(m);
         return;
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0)) == 0) return;
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0)) == 0) return;
 
     sb(0x0013d388u + lwu(pv + 4) + 0x5c, 1);
     const uint32_t scene = OV(0x0016c860);

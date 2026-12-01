@@ -587,7 +587,7 @@ void ril_class623_update_l5(uint32_t m) {
         const int32_t trigger = lw(pv + 0x2b8);
         const int32_t box = lw(pv + 0x2bc);
         if ((trigger != -1 && lbu(lwu(L5_ADDR(0x0015ffd8u)) + (static_cast<uint32_t>(trigger) << 8) + 0xbc) != 0) ||
-            (box != -1 && point_in_box(hero_view().pos.ee_addr(), box) != 0)) {
+            (box != -1 && point_in_box_ref(hero_view().pos, box) != 0)) {
             sh(m + 0x32, 0x40);
             sb(m + 0x20, 1);
             sh(m + 0x34, lhu(m + 0x34) | 0x1000u);

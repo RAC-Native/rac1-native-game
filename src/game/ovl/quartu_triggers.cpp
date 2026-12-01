@@ -90,7 +90,7 @@ void qua_class1419_update_l15(uint32_t m) {
         const uint32_t idx = lbu(m + 0xb0) + (lwu(0x0015ed84) << 4);
         if (lbu(0x0014c050 + idx) == 0xff) break;
         if (lw(L15_ADDR(0x00161ac0u)) != 0) break;
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x0)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x0)) == 0) break;
         if (lbu(lwu(OV(0x0015ffd8)) + (lwu(pv + 0x8) << 8) + 0x20) != 3) break;
         cutscene_start(3);
         sb(m + 0x20, 2);

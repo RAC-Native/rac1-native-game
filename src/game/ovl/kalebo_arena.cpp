@@ -158,7 +158,7 @@ void kal_class654_update_l16(uint32_t m) {
         break;
     }
     case 1:  // (0x002d5fa0)
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv)) == 0) break;
         sw(pv + 0x24, static_cast<uint32_t>(frame_scale_i(0x3c)));
         sb(m + 0x20, 2);
         arena_set_hero_word(pv);
@@ -193,13 +193,13 @@ void kal_class654_update_l16(uint32_t m) {
         break;
     }
     case 5:  // (0x002d618c)
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv)) == 0) break;
         gates_shut(lw(pv + 4), false);
         fighters_wake(lw(pv + 8));
         sb(m + 0x20, 6);
         break;
     case 6:  // (0x002d61c4)
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) arena_set_hero_word(pv);
+        if (point_in_box_ref(hero_view().pos, lw(pv)) != 0) arena_set_hero_word(pv);
         if (moby_group_count_l1(lw(pv + 8), -1) != 0) break;
         sb(m + 0x20, 4);
         gate_sound(gates_open(lw(pv + 4), false));

@@ -72,7 +72,7 @@ void qua_class1469_update_l15(uint32_t m) {
     if (const int32_t k = lw(pv + 0x10); k != -1) {
         const uint32_t pad = lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(k) << 8);
         const uint32_t st = pad != 0 ? lbu(pad + 0x20) : 0;
-        if (pad != 0 && lh(pad + 0xa6) == 0x4e && st != 0xfe && st != 0xfd && st != 3 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc)) != 0 &&
+        if (pad != 0 && lh(pad + 0xa6) == 0x4e && st != 0xfe && st != 0xfd && st != 3 && point_in_box_ref(hero_view().pos, lw(pv + 0xc)) != 0 &&
             hero_free(hero_view().substate.as<uint32_t>()) && no_message_running()) {
             if (inventory_view().owned[0x1f] == 0) {
                 reminder(HINTS + 0x3da, TXT(0x3a98), 0x7b);
@@ -91,13 +91,13 @@ void qua_class1469_update_l15(uint32_t m) {
     }
 
     // ---- box +0x54: the hero in his movement mode 3
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x54)) != 0 && hero_view().form == 3 && hero_view().half_22e0 == 0 && lw(L15_ADDR(0x00161ac0u)) == 0 &&
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x54)) != 0 && hero_view().form == 3 && hero_view().half_22e0 == 0 && lw(L15_ADDR(0x00161ac0u)) == 0 &&
         lhu(0x00141da8) == 0)
         sub_00203908(TXT(0x3a9e), 0x88);
     int32_t box = -1, pad_index = -1;  // (the box the hero is in and the pad moby it names)
     bool in_box = false;
     // ---- box +0: the hero near the pad for longer than the wait
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x0)) != 0) {
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x0)) != 0) {
         box = lw(pv + 0x0);
         pad_index = lw(pv + 0x10);
         in_box = true;
@@ -125,12 +125,12 @@ void qua_class1469_update_l15(uint32_t m) {
     if (lbu(hero_view().moby + 0x52) == 0xc && hero_view().form == 2) sb(ITEMS + 0x6f, 1);
 
     // ---- box +0x1c: Giant Clank there
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c)) != 0 && hero_view().form == 2 && lbu(ITEMS + 0x6f) == 0 && no_message_running() &&
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x1c)) != 0 && hero_view().form == 2 && lbu(ITEMS + 0x6f) == 0 && no_message_running() &&
         lw(0x00141d6c) >= 0)
         sub_00203908(TXT(0x3a9c), 0x80);
 
     // ---- box +0x20: the level's bit not in 0x141d7c
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 && no_message_running() && inventory_view().owned[0x4] == 0 &&
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x20)) != 0 && no_message_running() && inventory_view().owned[0x4] == 0 &&
         (lwu(0x00141d7c) & (1u << (lwu(0x0015ed84) & 31))) == 0)
         sub_00203908(TXT(0x3a9d), 0x82);
     box = -1;
@@ -138,7 +138,7 @@ void qua_class1469_update_l15(uint32_t m) {
     // ---- the boxes +0x20 .. +0x28: the hero in one of them for a minute
     for (uint32_t k = 0; k < 3; ++k) {
         const uint32_t e = pv + 0x20 + (k << 2);
-        if (point_in_box(hero_view().pos.ee_addr(), lw(e)) == 0) continue;
+        if (point_in_box_ref(hero_view().pos, lw(e)) == 0) continue;
         in_box = true;
         if (lw(pv + 0x40) != lw(e)) box = lw(e);
         break;
@@ -154,7 +154,7 @@ void qua_class1469_update_l15(uint32_t m) {
         sw(pv + 0x38, 0);
     }
     // ---- box +0x2c: 0x13d3f6 set
-    if (lbu(ITEMS + 0x6e) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x2c)) != 0) sb(ITEMS + 0x6e, 1);
+    if (lbu(ITEMS + 0x6e) == 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x2c)) != 0) sb(ITEMS + 0x6e, 1);
 }
 
 }  // namespace rac1

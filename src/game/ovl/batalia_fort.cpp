@@ -398,13 +398,13 @@ void bat_class1349_update_l8(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t st = lw(pv + 0x10);
     if (st == 0) {
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) != 0 && hero_view().substate == 0xf) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 8)) != 0 && hero_view().substate == 0xf) {
             sw(pv + 0x10, 1);
         }
     } else if (st == 1) {
         if (hero_view().state == 0x42) {
             sw(pv + 0x10, 0);
-        } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xc)) != 0 && lbu(0x0013d413) == 0) {
+        } else if (point_in_box_ref(hero_view().pos, lw(pv + 0xc)) != 0 && lbu(0x0013d413) == 0) {
             sb(0x0013d413, 1);
             sound_play_indexed(1, 0, 0);
             sub_00263d40(TXT(0x53d6), -1);
@@ -412,23 +412,23 @@ void bat_class1349_update_l8(uint32_t m) {
     }
 
     if (inventory_view().owned[0x1d] == 0) {
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv)) != 0) {
             help_repeat(HELP_RECS + 0x30 * 8, TXT(0x1f40), 0x30);
         }
     }
     if (inventory_view().owned[0x1d] != 0) {
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && lbu(0x0013d3b7) == 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv)) != 0 && lbu(0x0013d3b7) == 0) {
             help_owned(HELP_RECS + 0x31 * 8, TXT(0x1f41), 0x31);
         }
     }
 
     if (inventory_view().owned[0x1c] == 0) {
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
+        if (point_in_box_ref(hero_view().pos, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
             help_repeat(HELP_RECS + 0x32 * 8, TXT(0x1f42), 0x32);
-        } else if (inventory_view().owned[0x1c] != 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
+        } else if (inventory_view().owned[0x1c] != 0 && point_in_box_ref(hero_view().pos, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
             help_owned(HELP_RECS + 0x70 * 8, TXT(0x1f45), 0x70);
         }
-    } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
+    } else if (point_in_box_ref(hero_view().pos, lw(pv + 4)) != 0 && lbu(0x0013dd4a) != 0) {
         help_owned(HELP_RECS + 0x70 * 8, TXT(0x1f45), 0x70);
     }
 

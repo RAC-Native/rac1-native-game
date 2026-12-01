@@ -105,7 +105,7 @@ void class679_update(uint32_t m) {
     hero_view().float_9d4 = atan2_f(vec2_length(V(along)), lwc1(along + 8));
     hero_view().carry_heading = atan2_f(lwc1(along), lwc1(along + 4));
     sw(along + 8, 0);
-    approach_f(hero_view().carry_speed.ee_addr(), lwc1(pv + 0x60), fpu_mul(lwc1(0x0015ed70), 6.0f));
+    approach_f_v(hero_view().carry_speed.ref(), lwc1(pv + 0x60), fpu_mul(lwc1(0x0015ed70), 6.0f));
     if (u2f(0x3a83126fu) < vec3_length(V(along))) vec3_set_length(hero_view().vec_f0.ref(), V(along), hero_view().carry_speed);
     vec3_sub(V(pull), V(nearest), hero_view().pos.ref());
     swc1(pull + 8, 0.0f);

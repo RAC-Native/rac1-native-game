@@ -504,8 +504,7 @@ int sp_hero_rail(rac1_rail_info* out) {
     v.segment = hero_view().word_564;
     v.speed = hero_view().rail_speed;
     v.direction = hero_view().rail_step < 0 ? -1 : 1;
-    hero_ee_read(P + 0x500, 12);  // (the raw reads go past the view: hero_state.h)
-    for (uint32_t l = 0; l < 3; ++l) v.pos[l] = lwc1(P + 0x500 + 4 * l);
+    for (uint32_t l = 0; l < 3; ++l) v.pos[l] = hero_view().vec_500[l];
     if (const Rail* r = rail_of(v.rail); r != nullptr) {
         v.distance = hero_distance(*r);
         v.length = r->length;

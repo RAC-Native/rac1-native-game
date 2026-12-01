@@ -273,7 +273,7 @@ void hov_class422_update_l12(uint32_t m) {
         }
         const uint32_t lvl = lwu(0x0015ed84);
         sw(0x00141cd4, lwu(0x00141cd4) | (1u << (lvl & 31u)) | 0x80000000u);
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x0)) != 0) sub_00203908(TXT(0x2ee3), 0x6d);
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x0)) != 0) sub_00203908(TXT(0x2ee3), 0x6d);
     }
 
     const uint32_t h1 = lhu(0x00141cd8);

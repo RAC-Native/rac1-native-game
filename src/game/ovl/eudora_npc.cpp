@@ -43,7 +43,7 @@ void eud_class1190_update_l4(uint32_t m) {
         break;
     }
     case 1:
-        swc1(pv + 0xc, point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x140)) != 0 ? 255.0f : 1.0f);
+        swc1(pv + 0xc, point_in_box_ref(hero_view().pos, lw(pv + 0x140)) != 0 ? 255.0f : 1.0f);
         if (talk_update(m, pv) != 0) sb(m + 0x20, 2);
         break;
     case 2: {

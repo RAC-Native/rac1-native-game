@@ -184,7 +184,7 @@ void kerwan_class816_update_l3(uint32_t m) {
         for (int32_t c = 0; c < 5; ++c) {
             const int32_t box = lw(pv + 0x80 + static_cast<uint32_t>(c) * 4);
             if (box == -1 && lw(pv + 0x74) != c) continue;
-            if (point_in_box(hero_view().pos.ee_addr(), box) == 0 && lw(pv + 0x74) != c) continue;
+            if (point_in_box_ref(hero_view().pos, box) == 0 && lw(pv + 0x74) != c) continue;
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             const uint32_t pc = pv + static_cast<uint32_t>(c) * 4;
             if (lw(pc + 0x94) != -1) ride_place_at_start(m, lw(pc + 0x94));
@@ -312,7 +312,7 @@ void kerwan_class1012_update_l3(uint32_t m) {
         const float ma = vec3_distance(V(m + 0x10), lvd::path_row(end_of(0)));
         const uint32_t own_end = ma < vec3_distance(V(m + 0x10), lvd::path_row(end_of(1))) ? 1u : 0u;
         if (lw(pv + 0x7c) == 0) {
-            if (lw(pv + 0x8c) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0xa0)) == 0) {
+            if (lw(pv + 0x8c) == 0 && point_in_box_ref(hero_view().pos, lw(pv + 0xa0)) == 0) {
                 sw(m + 0x94, 0);
                 sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                 break;

@@ -577,7 +577,7 @@ void sandmouse_update(uint32_t m) {
             sw(pv + 0x5c, 0);
             sw(pv + 0x58, static_cast<uint32_t>(frame_scale_i(lw(t + 0x18))));
             if (lbu(m + 0x31) != 0 && (lbu(m + 0x70) & 2) != 0) anim_unless(m, 2, 0xa);
-            if (has_house()) sb(house() + 0xbc, point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) != 0 ? 3 : 1);
+            if (has_house()) sb(house() + 0xbc, point_in_box_ref(hero_view().pos, lw(pv + 0x40)) != 0 ? 3 : 1);
             if (hero_view().slots[2].moby == 0 || hero_view().slots[2].item != 5) return Exit::Out;
             turn_toward(m, heading_to(m, hero_view().pos.ee_addr()));
             const uint32_t sp = ee_stack_alloc(0x90);
@@ -586,7 +586,7 @@ void sandmouse_update(uint32_t m) {
             swc1(from + 8, fpu_add(lwc1(from + 8), 0.5f));
             lq_sq(to, hero_view().pos.ee_addr());
             swc1(to + 8, fpu_add(lwc1(to + 8), u2f(0x3e4ccccdu)));  // (0.2)
-            bool seen = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x40)) != 0;
+            bool seen = point_in_box_ref(hero_view().pos, lw(pv + 0x40)) != 0;
             if (seen && segment_collide_v(V(from), V(to), 0, m, nullptr) != 0) seen = coll_hit_moby() == hero_view().moby;
             ee_stack_free(0x90);
             if (!seen) return Exit::Out;

@@ -100,7 +100,7 @@ void qua_class1446_update_l15(uint32_t m) {
         retire_checkpoint_mates(m, pv);
         break;
     case 1: {  // (0x002ec96c)
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x27c)) == 0) break;
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x27c)) == 0) break;
         const uint32_t free = hero_view().substate.as<uint32_t>();
         if (!(free < 2 || free == 9)) break;
         if (talk_update(m, pv) == 0) break;

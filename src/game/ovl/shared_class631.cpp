@@ -261,7 +261,7 @@ void class631_update(uint32_t m) {
         case 1: {  // (0x2ccdd0) its first path, once the hero is in its start zone
             const uint32_t path = level_path(lw(pv + 0x24c));
             const int32_t zone = lw(pv + 0x248);
-            if (zone != -1 && point_in_box(hero_view().pos.ee_addr(), zone) == 0) break;
+            if (zone != -1 && point_in_box_ref(hero_view().pos, zone) == 0) break;
             sw(pv + 0x248, 0xffffffffu);
             const uint32_t at = sp + 0x100, frac = sp + 0x104;
             path_ahead(m, pv, path, near, at, frac);

@@ -93,12 +93,12 @@ void kal_class471_update_l16(uint32_t m) {
         break;
     case 1:
         run(fpu_mul(lwc1(L16_ADDR(0x0016198c)), lwc1(0x0015ed6c)));
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x64)) != 0) sb(m + 0x20, 2);
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x64)) != 0) sb(m + 0x20, 2);
         sub_001f93e0(L16_ADDR(0x002c9cd0), m);
         break;
     case 2:
         run(-fpu_mul(lwc1(L16_ADDR(0x0016198c)), lwc1(0x0015ed6c)));
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x68)) != 0) sb(m + 0x20, 1);
+        if (point_in_box_ref(hero_view().pos, lw(pv + 0x68)) != 0) sb(m + 0x20, 1);
         sub_001f93e0(L16_ADDR(0x002c9cd0), m);
         break;
     default:

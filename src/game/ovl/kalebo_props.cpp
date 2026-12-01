@@ -119,11 +119,11 @@ void kal_class1561_update_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t stage = lwu(pv + 8);
     if (stage == 0) {
-        if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && hero_view().substate == 0xf) sw(pv + 8, 1);
+        if (point_in_box_ref(hero_view().pos, lw(pv)) != 0 && hero_view().substate == 0xf) sw(pv + 8, 1);
     } else if (stage == 1) {
         if (hero_view().state == 0x42) {
             sw(pv + 8, 0);
-        } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && lbu(0x0013d421) == 0) {
+        } else if (point_in_box_ref(hero_view().pos, lw(pv + 4)) != 0 && lbu(0x0013d421) == 0) {
             sb(0x0013d421, stage);
             sound_play_indexed(1, 0, 0);
             sub_00263d40(TXT(0x53d6), -1);  // ("You just earned a Skill Point!")

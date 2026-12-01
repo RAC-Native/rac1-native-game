@@ -61,7 +61,7 @@ void gml_class558_update_l13(uint32_t m) {
                 present = o != 0 && lh(o + 0xa6) == 0xaa && alive(o);
             }
             if (present || (inventory_view().owned[0xb] == 0 && inventory_view().owned[0xd] == 0)) {
-                if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && lw(0x00141ce4) >= 0) sub_00203908(TXT(0x32c8), 0x6f);
+                if (point_in_box_ref(hero_view().pos, lw(pv)) != 0 && lw(0x00141ce4) >= 0) sub_00203908(TXT(0x32c8), 0x6f);
             } else {
                 const uint32_t stats = 0x00141968;
                 if (!(0xfffeu < lhu(stats + 0x378))) sh(stats + 0x378, lhu(stats + 0x378) + 1);
@@ -71,7 +71,7 @@ void gml_class558_update_l13(uint32_t m) {
             }
         }
     }
-    hero_view().byte_22cb = point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) == 0 ? 1u : 0u;
+    hero_view().byte_22cb = point_in_box_ref(hero_view().pos, lw(pv + 8)) == 0 ? 1u : 0u;
 }
 
 // orig: L13:0x002f8880
@@ -236,7 +236,7 @@ void gml_class1271_update_l13(uint32_t m) {
         e += 4;
     }
     if (hero_view().ship_moby != 0 && hero_view().state == 0x32) return;
-    if (const int32_t box = lw(pv + 0x28); box != -1 && point_in_box(hero_view().pos.ee_addr(), box) == 0) return;
+    if (const int32_t box = lw(pv + 0x28); box != -1 && point_in_box_ref(hero_view().pos, box) == 0) return;
     if (lw(pv + 0x20) != -1) sb(m + 0x20, lbu(pv + 0x20));
     if (lw(pv + 0x24) != -1) sb(m + 0xbc, lbu(pv + 0x24));
 }
@@ -275,7 +275,7 @@ void gml_class1353_update_l13(uint32_t m) {
             sb(m + 0x20, 6);
         } else if (lw(pv) == -1) {
             sb(m + 0x20, 7);
-        } else if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0) {
+        } else if (point_in_box_ref(hero_view().pos, lw(pv)) != 0) {
             sb(0x0013d3ed, 1);
             hide(0x14, 0x41);
             sb(m + 0x20, 5);

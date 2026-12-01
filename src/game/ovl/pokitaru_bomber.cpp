@@ -53,7 +53,7 @@ void pok_class1248_update_l11(uint32_t m) {
         break;
     }
     case 1: {  // (0x003164fc)
-        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 12.0f && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x10)) != 0) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 12.0f && point_in_box_ref(hero_view().pos, lw(pv + 0x10)) != 0) {
             sw(pv + 0x8, 0);
             sb(m + 0x20, 2);
             moby_sound_start(0, 4, lwu(pv + 0x0));

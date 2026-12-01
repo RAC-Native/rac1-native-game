@@ -980,6 +980,14 @@ void spr_access(uint32_t addr, uint32_t size, BridgeAccess kind, const void* cal
 }
 
 // ---- trap ----
+// the objects' lent words (guard.h, BridgeLentFn): registered at start-up, read by the trap
+BridgeLentFn g_lent[4] = {};
+bool lent_now(uint32_t addr, uint32_t size) {
+    for (const BridgeLentFn fn : g_lent)
+        if (fn != nullptr && fn(addr, size)) return true;
+    return false;
+}
+
 [[noreturn]] void trap(uint32_t addr, uint32_t size, BridgeAccess kind, int id, const void* ra, const void* cfa) {
     static const char* const kinds[] = {"?", "read", "write", "pointer"};
     std::fprintf(stderr,
@@ -1161,7 +1169,7 @@ void bridge_guard_access(uint32_t addr, uint32_t size, BridgeAccess kind, const 
         if (it->id == last) continue;
         last = it->id;
         if (g_mode == Mode::Trap) {
-            if (t_scope == 0) trap(addr, size, kind, it->id, caller, cfa);
+            if (t_scope == 0 && !lent_now(addr, size)) trap(addr, size, kind, it->id, caller, cfa);
         } else {
             census_add(it->id, kind, caller_function(caller, cfa));
         }
@@ -1174,6 +1182,19 @@ void bridge_guard_access(uint32_t addr, uint32_t size, BridgeAccess kind, const 
             }
     }
     t_in_guard = false;
+}
+
+// orig: (host) see guard.h
+// orig: (host) see guard.h
+void bridge_guard_lent(BridgeLentFn fn) {
+    for (BridgeLentFn& f : g_lent) {
+        if (f == fn) return;
+        if (f == nullptr) {
+            f = fn;
+            return;
+        }
+    }
+    std::fprintf(stderr, "[bridge-guard] more than %zu lent-word answers registered: one left out\n", sizeof g_lent / sizeof g_lent[0]);
 }
 
 // orig: (host) see guard.h

@@ -141,7 +141,7 @@ void jet_ship_update_l1(uint32_t m) {
         done();
         return;
     } else if (stage == 1) {
-        if (point_in_box(hero_view().pos.ee_addr(), a1) != 0) {
+        if (point_in_box_ref(hero_view().pos, a1) != 0) {
             sh(pv + 0x174, 2);
             sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
             if (lw(pv + 0x180) != -1) {
@@ -453,7 +453,7 @@ void jet_bomber_update_l1(uint32_t m) {
             int32_t s0 = lh(pv + 0x186);
             bool countdown = (s0 != -1);
             if (!countdown) {
-                if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x170)) == 0) {
+                if (point_in_box_ref(hero_view().pos, lw(pv + 0x170)) == 0) {
                     if (lh(pv + 0x186) == -1) {
                         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                         done();
@@ -613,7 +613,7 @@ void jet_bomber_update_l1(uint32_t m) {
                     vec3_sub(V(p40), lvd::shape_row(lvd::box_list(lvd::BOXES) + boxi + 0x30), V(p50));
                     vec3_set_length(V(p40), V(p40), lwc1(0x0015ed6c) * u2f(0x43200000u));
                     lvd::shape_copy_row(p60, lvd::box_list(lvd::BOXES) + boxi + 0x30);
-                    const int32_t inbox = point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18c));
+                    const int32_t inbox = point_in_box_ref(hero_view().pos, lw(pv + 0x18c));
                     const uint32_t shot = bomber_shot_spawn_l1(m, p50, p40, p60, static_cast<uint32_t>(inbox));
                     if (shot != 0) {
                         int32_t s6 = 0;
@@ -628,7 +628,7 @@ void jet_bomber_update_l1(uint32_t m) {
                             const uint32_t s1p = lwu(mm + 0x78);
                             if (lh(s1p + 4) == 0 && lw(s1p) == 0) {
                                 if (rand_mod(100) < 100) {
-                                    if (point_in_box(hero_view().pos.ee_addr(), lw(s1p + 8)) != 0 && point_in_box(camera_view().position.ee_addr(), lw(s1p + 8)) != 0) {
+                                    if (point_in_box_ref(hero_view().pos, lw(s1p + 8)) != 0 && point_in_box(camera_view().position.ee_addr(), lw(s1p + 8)) != 0) {
                                         ++s6;
                                         sw(s4p, lwu(s2p));
                                         s4p += 4;

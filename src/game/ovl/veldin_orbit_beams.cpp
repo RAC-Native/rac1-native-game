@@ -121,7 +121,7 @@ void vo_class99_update_l17(uint32_t m) {
         cast_beam();
     } else if (st == 1) {
         const int32_t box = lw(pv + 0x40);
-        if (box == -1 || point_in_box(hero_view().pos.ee_addr(), box) != 0) shown = true;
+        if (box == -1 || point_in_box_ref(hero_view().pos, box) != 0) shown = true;
     } else if (st == 2) {
         const float step = lwc1(pv + 0x54);
         const float t = fpu_add(lwc1(pv + 0x50), step);
@@ -138,7 +138,7 @@ void vo_class99_update_l17(uint32_t m) {
             vec3_lerp(V(pos), V(pv), lvd::shape_row(lvd::box(lvd::BOXES, lw(pv + 0x44)) + 0x30), lwc1(pv + 0x50));
         }
         const int32_t box = lw(pv + 0x40);
-        if (box == -1 || point_in_box(hero_view().pos.ee_addr(), box) != 0) {
+        if (box == -1 || point_in_box_ref(hero_view().pos, box) != 0) {
             cast_beam();
             shown = true;
         }

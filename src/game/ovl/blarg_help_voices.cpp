@@ -43,7 +43,7 @@ int32_t clock_600ths() { return ee_div(frame_scale_i(lw(0x0015eea4)), 0x258); }
 // orig: L6:0x003083b0
 void blg_class1348_update_l6(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lhu(help_record(0x2a)) == 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x24)) != 0) sub_00203908(0x1773, 0x2a);
+    if (lhu(help_record(0x2a)) == 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x24)) != 0) sub_00203908(0x1773, 0x2a);
     if (lhu(help_record(0x29)) == 0) {
         for (uint32_t i = 0; i < 6; ++i) {
             const int32_t idx = lw(pv + i * 4);
@@ -60,7 +60,7 @@ void blg_class1348_update_l6(uint32_t m) {
             hero_stat_use(help_record(0x2e));
         }
     }
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20)) != 0 && moby_group_count_l1(lw(pv + 0x18), -1) == 0) {
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x20)) != 0 && moby_group_count_l1(lw(pv + 0x18), -1) == 0) {
         const uint32_t rec = help_record(0x28);
         for (uint32_t i = 0; i < 6; ++i) {
             const int32_t idx = lw(pv + i * 4);

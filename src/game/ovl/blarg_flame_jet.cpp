@@ -169,7 +169,7 @@ void blg_class911_update_l6(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const int32_t box = lw(pv + 0x90);
     if (box >= 0) {
-        if (point_in_box(hero_view().pos.ee_addr(), box) != 0) {
+        if (point_in_box_ref(hero_view().pos, box) != 0) {
             swc1(pv + 0x50, lwc1(L6_ADDR(0x00161d24)));
             swc1(pv + 0x54, lwc1(L6_ADDR(0x00161d28)));
         } else {

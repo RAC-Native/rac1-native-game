@@ -36,7 +36,7 @@ void bob(uint32_t m, uint32_t pv) {
 }
 
 // the hero inside the box `box` (-1: none)
-bool hero_in(int32_t box) { return box != -1 && point_in_box(hero_view().pos.ee_addr(), box) != 0; }
+bool hero_in(int32_t box) { return box != -1 && point_in_box_ref(hero_view().pos, box) != 0; }
 }  // namespace
 
 // An angle at `at` eased from `from` toward `to` by `k` (the difference times k, added).

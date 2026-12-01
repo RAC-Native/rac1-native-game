@@ -81,7 +81,7 @@ void recharge(uint32_t m, uint32_t pv) {
 void hero_light(uint32_t pv) {
     for (uint32_t k = 0; k < 4; ++k) {
         const uint32_t box = pv + 0x60 + k * 4;
-        if (point_in_box(hero_view().pos.ee_addr(), lw(box)) == 0) continue;
+        if (point_in_box_ref(hero_view().pos, lw(box)) == 0) continue;
         if (sub_0020d568() == 0) continue;
         hero_view().water_z = lvd::shape_f32(spot(lwu(box)) + 0x38);
     }
@@ -238,7 +238,7 @@ void hum_and_switches(uint32_t m, uint32_t pv) {
 void class655_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t state = lbu(m + 0x20);
-    if (state != 0 && point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x124)) == 0) {  // the hero away: quiet
+    if (state != 0 && point_in_box_ref(hero_view().pos, lw(pv + 0x124)) == 0) {  // the hero away: quiet
         if (lwu(pv + 0x84) != 0) {
             stop_sound(pv + 0x14, lwu(pv + 0x84));
             sw(pv + 0x14, 0xffffffffu);
@@ -292,7 +292,7 @@ void class655_update(uint32_t m) {
                 }
             }
             for (uint32_t k = 0; k < 12; ++k)
-                if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x20 + k * 4)) != 0) {
+                if (point_in_box_ref(hero_view().pos, lw(pv + 0x20 + k * 4)) != 0) {
                     in_area = true;
                     break;
                 }
@@ -348,8 +348,8 @@ void class655_update(uint32_t m) {
         sw(pv + 0x8c, held);
         bool up = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x12))) != 0;
         if (!up) {
-            if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x70)) != 0 && hero_view().half_30e == 0) up = true;
-            else if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x128)) != 0) up = true;
+            if (point_in_box_ref(hero_view().pos, lw(pv + 0x70)) != 0 && hero_view().half_30e == 0) up = true;
+            else if (point_in_box_ref(hero_view().pos, lw(pv + 0x128)) != 0) up = true;
         }
         if (!up) break;
         for (uint32_t k = 0; k < 4; ++k) {

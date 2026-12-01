@@ -19,7 +19,7 @@ namespace rac1 {
 namespace {
 constexpr uint32_t RECORD = 0x00141968;   // the game record (the hints' counters and times)
 
-bool hero_in(int32_t box) { return point_in_box(hero_view().pos.ee_addr(), box) != 0; }
+bool hero_in(int32_t box) { return point_in_box_ref(hero_view().pos, box) != 0; }
 }  // namespace
 
 // The play time in steps of 0x258 frames (10 s at 60 Hz).

@@ -99,7 +99,7 @@ bool may_help() {
 // orig: L10:0x002e85b8
 void orx_class1344_update_l10(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    sw(L10_ADDR(0x00161f38), point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x1c)) != 0 ? 1u : 0u);
+    sw(L10_ADDR(0x00161f38), point_in_box_ref(hero_view().pos, lw(pv + 0x1c)) != 0 ? 1u : 0u);
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
         sb(m + 0x20, 1);
@@ -107,8 +107,8 @@ void orx_class1344_update_l10(uint32_t m) {
         return;
     }
     if (st != 1) return;
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv)) != 0 && may_help() && lhu(0x00141b10) == 0) sub_00203908(0x2710, 0x35);
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 4)) != 0 && may_help()) {
+    if (point_in_box_ref(hero_view().pos, lw(pv)) != 0 && may_help() && lhu(0x00141b10) == 0) sub_00203908(0x2710, 0x35);
+    if (point_in_box_ref(hero_view().pos, lw(pv + 4)) != 0 && may_help()) {
         if (lbu(0x0013d38c) == 0) {
             if (lhu(0x00141b20) == 0) sub_00203908(0x2712, 0x37);
         } else if (lbu(0x0013d38d) == 0 && lhu(0x00141b28) == 0) {
@@ -117,7 +117,7 @@ void orx_class1344_update_l10(uint32_t m) {
     }
     if (lw(OV(0x0015f5c4)) == 0 && inventory_view().given[0x1c] != 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141b18) == 0)
         sub_00203908(0x2711, 0x36);
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 8)) != 0) {
+    if (point_in_box_ref(hero_view().pos, lw(pv + 8)) != 0) {
         const uint32_t s = hero_view().substate.as<uint32_t>();
         if ((s < 2 || s == 9) && inventory_view().owned[0xb] == 0 && lw(OV(0x00179410)) == 0 && lw(OV(0x00179434)) == -1 && lhu(0x00141c48) == 0)
             sub_00203908(0x2715, 0x5c);
@@ -129,7 +129,7 @@ void orx_class1344_update_l10(uint32_t m) {
     if (lw(pv + 0x10) != -1 && vec2_distance(hero_view().pos.ref(), V(moby_at(lw(pv + 0x10)) + 0x10)) < 15.0f && lw(pv + 0x14) != -1 &&
         vec2_distance(hero_view().pos.ref(), V(moby_at(lw(pv + 0x14)) + 0x10)) < 15.0f && lhu(0x00141cb8) == 0)
         sub_00203908(0x2717, 0x6a);
-    if (point_in_box(hero_view().pos.ee_addr(), lw(pv + 0x18)) == 0) return;
+    if (point_in_box_ref(hero_view().pos, lw(pv + 0x18)) == 0) return;
     if (lw(pv + 0x20) == -1) return;
     const uint32_t goal = moby_at(lw(pv + 0x20));
     if (lh(goal + 0xa6) != 0x3f7 || lbu(goal + 0x20) == 4) return;
