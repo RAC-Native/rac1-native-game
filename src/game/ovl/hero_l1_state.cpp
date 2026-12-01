@@ -1,5 +1,6 @@
 // Novalis's (level 1) variants of the hero's mode / state helpers. Addresses are
 // Novalis's; the code is Veldin's minus the features Novalis's build does not have.
+#include <game/hero/hero.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -17,31 +18,31 @@ constexpr uint32_t P = g::PLAYER;
 // orig: L1:0x00231348 L2:0x0021fd38
 void hero_mode_enter_l1(uint32_t mode, uint32_t state, uint32_t moby) {
     hero_hold_release();
-    sb(P + 0x20a6, 1);
-    hero_slots_update(P);
-    sw(P + 0x2080, lwu(P + 0xa88));
+    hero_view().byte_20a6 = 1;
+    hero_slots_update(hero_view().matrix.ee_addr());
+    hero_view().moby = hero_view().rider_moby;
     retire_children(P + 0x1670);
-    sw(lwu(P + 0x2080) + 0x98, 0xffffffffu);
+    sw(hero_view().moby + 0x98, 0xffffffffu);
     sub_00232fe8();
     sub_00206c08();
     sub_00205538();
-    sw(P + 0x2080, moby);
-    sb(P + 0x20a4, mode);
-    sw(P + 0xa84, moby);
+    hero_view().moby = moby;
+    hero_view().form = mode;
+    hero_view().ridden_moby = moby;
     hero_gait_update();
-    swc1(P + 0x224, lwc1(P + 0x22c));
-    swc1(P + 0x220, lwc1(P + 0x228));
-    const uint32_t hm = lwu(P + 0x2080);
+    hero_view().float_224 = hero_view().float_22c;
+    hero_view().float_220 = hero_view().float_228;
+    const uint32_t hm = hero_view().moby;
     sh(hm + 0x34, lhu(hm + 0x34) | 6u);
-    swc1(P + 0xa94, 1.0f);
-    swc1(P + 0xa90, 1.0f);
+    hero_view().anim_rate = 1.0f;
+    hero_view().anim_speed = 1.0f;
     sub_00232628();
-    moby_update_light(lwu(P + 0x2080));
+    moby_update_light(hero_view().moby);
     sub_00207a58();
-    sh(P + 0x22cc, state);
+    hero_view().entry_state = state;
     if (mode == 1) {
-        sh(P + 0x22b0, lhu(P + 0x22a8));
-        sw(P + 0x22a8, lwu(P + 0x22ac));
+        hero_view().half_22b0 = lhu(P + 0x22a8);
+        hero_view().health = hero_view().word_22ac;
     }
     hero_set_state(state, 1);
 }
@@ -53,22 +54,22 @@ void hero_mode_enter_l1(uint32_t mode, uint32_t state, uint32_t moby) {
 // orig: L1:0x00231450 L2:0x0021fe40
 void hero_mode_exit_l1() {
     sub_00205538();
-    sb(P + 0x20a4, 0);
-    const uint32_t ride = lwu(P + 0xa84);
+    hero_view().form = 0;
+    const uint32_t ride = hero_view().ridden_moby;
     if (ride != 0) sh(ride + 0x34, lhu(ride + 0x34) & 0xfff9u);
-    sw(P + 0xa84, 0);
-    if (lwu(P + 0xa8c) != 0) {
-        moby_retire(lwu(P + 0xa8c));
-        sw(P + 0xa8c, 0);
+    hero_view().ridden_moby = 0;
+    if (hero_view().extra_moby != 0) {
+        moby_retire(hero_view().extra_moby);
+        hero_view().extra_moby = 0;
     }
     sub_00206c08();
-    const uint32_t hm = lwu(P + 0xa88);
-    sw(P + 0x2080, hm);
-    V(hm + 0x10) = V(P + 0x80);
+    const uint32_t hm = hero_view().rider_moby;
+    hero_view().moby = hm;
+    V(hm + 0x10) = hero_view().pos.ref();
     sw(hm + 0x98, 0);
-    swc1(P + 0xa94, 1.0f);
+    hero_view().anim_rate = 1.0f;
     sub_00232628();
-    if (lw(P + 0x2084) == 0x64) {
+    if (hero_view().state == 0x64) {
         const int32_t lvl = lw(OV(0x0015f5c4));
         if (lvl == 2 || lvl == 6) return;
     }

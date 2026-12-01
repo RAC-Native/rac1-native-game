@@ -2,6 +2,7 @@
 // source as Veldin's, built with other features, so the code differs. Addresses are Aridia's.
 // Veldin-equivalent globals go through OV (the level's own address); the player block is in the
 // base ELF (the same on every overlay).
+#include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/ovl/hero_l2.h>
 #include <game/ovl/ovl_common.h>
@@ -16,8 +17,8 @@ constexpr uint32_t P = g::PLAYER;
 // the hero's feet within 1 of the height h (0.25 above them) and below it, coming down
 // orig: (helper) the hazard tests of hero_surface_update (L2 blocks 0x21b864 / 0x21b8fc / 0x21b9cc)
 bool sinking_into(float h) {
-    if (!(abs_f(h - (lwc1(P + 0x88) + 0.25f)) < 1.0f)) return false;
-    return 0.0f < h - lwc1(P + 0x88);
+    if (!(abs_f(h - (hero_view().pos.z + 0.25f)) < 1.0f)) return false;
+    return 0.0f < h - hero_view().pos.z;
 }
 }  // namespace
 
@@ -30,50 +31,50 @@ bool sinking_into(float h) {
 // and coming down, the lava's 0x68 / 0x7b and the quicksand's 0x7b.
 // orig: L2:0x0021b698
 void hero_surface_update_l2() {
-    const uint32_t keep = lbu(P + 0x12ed);
-    const int32_t kind = lh(P + 0x12e0);
+    const uint32_t keep = hero_view().byte_12ed;
+    const int32_t kind = hero_view().half_12e0;
     mem_clear128(P + 0x12e0, 0x10);
-    sb(P + 0x12ed, keep);
-    sh(P + 0x12e0, 0xffff);
-    sb(P + 0x20a9, 0);
-    sh(P + 0x308, 0);
+    hero_view().byte_12ed = keep;
+    hero_view().half_12e0 = 0xffff;
+    hero_view().byte_20a9 = 0;
+    hero_view().half_308 = 0;
     if (kind == -1) return;
-    if (kind == 2 && (lh(P + 0x30c) == 0 || lwc1(P + 0x2dc) < u2f(0x3e99999au))) {
-        sb(P + 0x12e7, 1);
-        if (lbu(P + 0x20a4) == 0) {
-            const uint32_t m = lwu(P + 0x10e0);
-            if (m != 0 && lh(m + 0xa6) == 0xad) sh(P + 0x308, 1);
+    if (kind == 2 && (hero_view().half_30c.as<int16_t>() == 0 || hero_view().float_2dc < u2f(0x3e99999au))) {
+        hero_view().byte_12e7 = 1;
+        if (hero_view().form == 0) {
+            const uint32_t m = hero_view().slots[1].moby;
+            if (m != 0 && lh(m + 0xa6) == 0xad) hero_view().half_308 = 1;
         }
     }
-    if (kind == 3) sb(P + 0x12e6, 1);
-    if (lw(0x0015ed84) == 0xd && lw(P + 0x2084) != 0x7b) {
-        const float r = lwc1(P + 0x234) + u2f(0x3cf5c28fu);
-        if (sphere_collide_v(V(P + 0xd0), r, 2, 0) != 0 && sub_001f35d8() == 0xb) {
+    if (kind == 3) hero_view().lava = 1;
+    if (lw(0x0015ed84) == 0xd && hero_view().state != 0x7b) {
+        const float r = hero_view().radius + u2f(0x3cf5c28fu);
+        if (sphere_collide_v(hero_view().centre.ref(), r, 2, 0) != 0 && sub_001f35d8() == 0xb) {
             hero_set_state(0x7b, 1);
             return;
         }
     }
-    if (kind == 0xb) sb(P + 0x12eb, 1);
-    if (kind == 2) sb(P + 0x12e7, 1);
-    if (kind == 0xd) sb(P + 0x12ec, 1);
-    if (kind == 8) sb(P + 0x12ea, 1);
-    if (kind == 9) sb(P + 0x12ee, 1);
-    if (kind == 0xc) sb(P + 0x12ea, 1);
-    if (lbu(P + 0x12ec) != 0 && lw(P + 0x2084) != 0x7f && sinking_into(lwc1(P + 0x2f0)) && lwc1(P + 0x108) < 0.0f) {
+    if (kind == 0xb) hero_view().quicksand = 1;
+    if (kind == 2) hero_view().byte_12e7 = 1;
+    if (kind == 0xd) hero_view().byte_12ec = 1;
+    if (kind == 8) hero_view().byte_12ea = 1;
+    if (kind == 9) hero_view().byte_12ee = 1;
+    if (kind == 0xc) hero_view().byte_12ea = 1;
+    if (hero_view().byte_12ec != 0 && hero_view().state != 0x7f && sinking_into(hero_view().water_z) && hero_view().vel.z < 0.0f) {
         hero_mode3_exit();
         hero_set_state(0x7f, 1);
         return;
     }
-    if (lbu(P + 0x12e6) != 0 && lw(P + 0x2084) != 0x68 && lw(P + 0x2084) != 0x7b && sinking_into(lwc1(P + 0x2f4))) {  // lava
-        const bool falling = lw(P + 0x2084) != 0x69 || lh(P + 0x41e) != 0;
-        if (falling && lwc1(P + 0x108) < 0.0f) {
+    if (hero_view().lava != 0 && hero_view().state != 0x68 && hero_view().state != 0x7b && sinking_into(hero_view().float_2f4)) {  // lava
+        const bool falling = hero_view().state != 0x69 || hero_view().half_41e != 0;
+        if (falling && hero_view().vel.z < 0.0f) {
             hero_mode3_exit();
-            hero_set_state(lw(P + 0x22a8) != 0 ? 0x68u : 0x7bu, 1);
+            hero_set_state(hero_view().health != 0 ? 0x68u : 0x7bu, 1);
             return;
         }
     }
-    if (lbu(P + 0x12eb) == 0 || lw(P + 0x2084) == 0x7b) return;  // quicksand
-    if (!sinking_into(lwc1(P + 0x2f4)) || !(lwc1(P + 0x108) < 0.0f)) return;
+    if (hero_view().quicksand == 0 || hero_view().state == 0x7b) return;  // quicksand
+    if (!sinking_into(hero_view().float_2f4) || !(hero_view().vel.z < 0.0f)) return;
     if (gameplay102_quicksand_lost()) return;  // (1.02 Gameplay, fix 9: the 1.02 build's Aridia, 0x21c048)
     hero_mode3_exit();
     hero_set_state(0x7b, 1);
