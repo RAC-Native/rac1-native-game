@@ -863,8 +863,8 @@ void particle_2e_update(uint32_t p) {
     swc1(q + 0x14, spin);
     swc1(q + 0x10, turn);
     sb(p + 8, static_cast<uint32_t>(float_to_int(turn)));
-    if (lwu(q + 0x18) != 0 && abs_f(lwc1(p + 0x18) - lwc1(lwu(q + 0x18))) < u2f(0x3e4ccccdu))
-        swc1(p + 0x18, lwc1(lwu(q + 0x18)) + u2f(0x3ca3d70au));
+    if (lwu(q + 0x18) != 0 && abs_f(lwc1(p + 0x18) - HeroView::at<float>(lwu(q + 0x18))) < u2f(0x3e4ccccdu))  // (a hero field's
+        swc1(p + 0x18, HeroView::at<float>(lwu(q + 0x18)) + u2f(0x3ca3d70au));                                        // address: the view)
     alpha_countdown(p, 1);
 }
 
@@ -975,7 +975,8 @@ void particle_2d_update(uint32_t p) {
     const float z = lwc1(p + 0x18);
     swc1(p + 0xc, lwc1(p + 0xc) + lwc1(q + 0x10));
     sb(p + 8, lbu(p + 8) + 1u);
-    if (lwu(q + 0x14) != 0 && abs_f(z - lwc1(lwu(q + 0x14))) < u2f(0x3e4ccccdu)) swc1(p + 0x18, lwc1(lwu(q + 0x14)) + u2f(0x3ca3d70au));
+    if (lwu(q + 0x14) != 0 && abs_f(z - HeroView::at<float>(lwu(q + 0x14))) < u2f(0x3e4ccccdu))  // (a hero field's address: the view)
+        swc1(p + 0x18, HeroView::at<float>(lwu(q + 0x14)) + u2f(0x3ca3d70au));
     alpha_countdown(p, 4);
 }
 

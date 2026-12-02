@@ -88,14 +88,9 @@ constexpr Span kUnnamed[] = {
 };
 // The words whose EE address the game keeps past a frame, and the records it walks by address: kept in EE memory.
 constexpr Span kKept[] = {
-    {offsetof(Hero, health), offsetof(Hero, health) + 4},          // a camera request keeps its address
-    {offsetof(Hero, race_boost), offsetof(Hero, race_boost) + 4},  // (the same)
-    {offsetof(Hero, word_1630), offsetof(Hero, word_1630) + 4},    // (the same)
-    {offsetof(Hero, word_2048), offsetof(Hero, word_2048) + 4},    // (the same)
-    {offsetof(Hero, word_2078), offsetof(Hero, word_2078) + 4},    // (the same)
-    {offsetof(Hero, word_22a0), offsetof(Hero, word_22a0) + 4},    // (the same)
-    {offsetof(Hero, water_z), offsetof(Hero, water_z) + 4},        // a particle keeps its address
     {0x18f0, 0x1b00},  // three 0xb0-byte bone records the hand code walks by address (hero_equipment_spawn, hero_slots_update)
+    {0x1d90, 0x1dd0},  // the light node sub_00234808 links into slots[5]'s moby (sub_0024f590 writes it up to +0x1db8); the
+                       // pose walk reads it every frame while linked
     {0x17ac, 0x17b0},  // word_17ac, the last word of the trail record +0x1670 .. +0x17b0 handed on by address (retire_children,
                        // trail_update); the rest of the record no field names
 };

@@ -110,12 +110,19 @@ RAM hash, the debug menu's snapshot, a plugin's callback, the oracle's compariso
 back where something writes them from outside (the main executable's image, a loaded snapshot, a plugin's raw store, the
 hand code's few raw writes, the oracle's cases). A field whose EE address the view hands out (`ee_addr()`) is lent: its
 image is made current and the view reads and writes it in EE memory until the game frame ends, when it is taken back.
-Kept in EE memory in both modes: the five moby pointers, the posed joints the posing writes (`+0xac0..+0xcff`), the words
-whose EE address the game keeps past a frame (a camera request's `health`, `race_boost`, `word_1630`, `word_2048`,
-`word_2078`, `word_22a0`; a particle's `water_z`) and the bytes no field names. The hand code's raw reads and writes run
+Kept in EE memory in both modes: the five moby pointers, the posed joints the posing writes (`+0xac0..+0xcff`), the
+records the game walks by address (the trail record's live word `+0x17ac`, the three bone records `+0x18f0..+0x1b00`, the
+light node `+0x1d90..+0x1dd0` the pose walk reads while it is linked) and the bytes no field names. A field whose EE
+address a HUD element or a particle keeps past a frame (a camera request's `health`, `race_boost`, `word_1630`,
+`word_2048`, `word_2078`, `word_22a0`; a particle's `water_z`) is the object's: the request hands the address out as a key
+(`ee_key()`, no lend) and the reader reads the value back through `HeroView::at<T>(address)` (the field when the address
+lies in the block, EE memory otherwise; the same load in `ee`). The hand code's raw reads and writes run
 inside `HeroEeRead` / `HeroEeWrite` (a `BridgeScope`); the busiest callees that took a field's EE address take the field's
 host reference instead (`ref()`: `point_in_box_ref`, the vector callees' `_v` forms, `approach_f_v`, `spring_angle_v`, the
-timers), its 16 bytes as a value (`copy_from_ee` / `copy_to_ee` / `copy_from`: `lq_sq`'s copies), a float cell
+timers, `project`'s field, `mobys_in_sphere_v`, the float* `hero_wall_probe`), its 16 bytes as a copy (`copy_from_ee` /
+`copy_to_ee` / `copy_from`: `lq_sq`'s copies; the cameras' copies of the hero's position) or as a value read at once
+(`value()`: `glow_draw_v`), its rows (`copy_rows_to_ee`: `mem_copy` of the matrix into the hero's moby), its lanes read as
+values by the caller (`sphere_mesh_collide_v`), a float cell
 (`cell()`, an `F32Cell`: the spring callees' velocity, still read and written by the callee's own EE loads and stores in
 `ee`) or a field by its layout offset (`field_at<T>(offsetof(Hero, ...))`: the loops over lists of fields), so they lend
 nothing. `RAC1_BRIDGE_GUARD=trap` with a ranges file of the words the object owns stops on any access to such a

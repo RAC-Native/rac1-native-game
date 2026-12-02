@@ -549,7 +549,7 @@ void ker_cam_type14_init_l3(uint32_t cam) {
     const uint32_t b = camera_at(cam).work + 0xb0u;
     camera_type14_work_at(b - 0xb0).f_c4 = 1.5f;
     camera_type14_work_at(b - 0xb0).f_c0 = hero_view().moby;
-    camera_type14_work_at(b - 0xb0).v_b0.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_type14_work_at(b - 0xb0).v_b0.ee_addr());
     camera_type14_work_at(b - 0xb0).v_b0.w.set_as<uint32_t>(0);
 
     const uint32_t w2 = camera_at(cam).work;
@@ -563,7 +563,7 @@ void ker_cam_type14_init_l3(uint32_t cam) {
     camera_type14_work_at(w3).f_20 = u2f(0x3c23d70au);
     camera_type14_work_at(w3).f_24 = u2f(0x3e4ccccdu);
     vec_clear(camera_type14_work_at(w3).v_10.ref());
-    camera_type14_work_at(w3).v_00.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_type14_work_at(w3).v_00.ee_addr());
 
     camera_type14_work_at(camera_at(cam).work).f_30 = static_cast<uint32_t>(frame_scale_i(0x78));
 

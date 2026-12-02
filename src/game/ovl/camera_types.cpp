@@ -330,9 +330,9 @@ void cam6_step(uint32_t cam) {
 void cam6_init(uint32_t cam) {
     const uint32_t w0 = camera_at(cam).work;
     const uint32_t c = w0 + 0xb0;
-    camera_orbit_work_at(c - 0xb0).centre.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_orbit_work_at(c - 0xb0).centre.ee_addr());
     camera_orbit_work_at(c - 0xb0).centre.z = camera_orbit_work_at(c - 0xb0).centre.z + 2.0f;
-    camera_orbit_work_at(w0).hero_row.copy_from_ee(hero_view().rot.ee_addr());
+    hero_view().rot.copy_to_ee(camera_orbit_work_at(w0).hero_row.ee_addr());
     const uint32_t w = camera_at(cam).work;
     camera_orbit_work_at(w).centre_target.copy_from_ee(camera_orbit_work_at(c - 0xb0).centre.ee_addr());
     cam_springs_clear(camera_orbit_work_at(w).targets[0].ee_addr());

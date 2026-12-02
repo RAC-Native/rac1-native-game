@@ -2353,8 +2353,8 @@ void wrench_update(uint32_t m) {
         float yaw = hero_view().rot.z;
         hero_view().vec_a20.ref() = hero_view().vec_a00.ref();
         hero_view().vec_a10.ref() = hero_view().vec_9f0.ref();
-        moby_chain_point(m, 1, hero_view().vec_a00.ee_addr());
-        moby_chain_point(hero_view().moby, 0, hero_view().vec_9f0.ee_addr());
+        moby_chain_point_v(m, 1, hero_view().vec_a00.ref());
+        moby_chain_point_v(hero_view().moby, 0, hero_view().vec_9f0.ref());
         const uint32_t hs2 = hero_view().state.as<uint32_t>();
         if (hs2 == 0x13 || hs2 == 0x70 || hs2 == 0x2b) {
             yaw = atan2_f(hero_view().vec_a00.x - hero_view().pos.x, hero_view().vec_a00.y - hero_view().pos.y);

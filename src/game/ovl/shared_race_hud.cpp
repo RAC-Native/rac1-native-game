@@ -72,7 +72,7 @@ void race_meter_update(uint32_t e) {
     const uint32_t sp = ee_stack_alloc(0x50);
     const uint32_t fill = sp;
     swc1(fill, int_to_float(lw(e + 0x74)));
-    approach_f(fill, int_to_float(lw(lwu(e + 0xc))), 6.0f);
+    approach_f(fill, int_to_float(HeroView::at<int32_t>(lwu(e + 0xc))), 6.0f);  // (a hero field's address: through the view)
     sw(e + 0x74, static_cast<uint32_t>(float_to_int(lwc1(fill))));
     const uint32_t timer = e + 0x70, msg = e + 0x71, state = e + 0x72;
     switch (lbu(state)) {

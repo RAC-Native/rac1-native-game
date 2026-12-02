@@ -165,6 +165,21 @@ RAC1_HOT_INLINE void lq_sq(uint32_t dst, uint32_t src) {  // 128-bit aligned cop
     struct Qw { uint64_t lo, hi; };
     ee_write<Qw>(dst & ~15u, ee_read<Qw>(src & ~15u));
 }
+// the 16 bytes at EE `src & ~15` read at once (lq_sq's read) as a vector value
+RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
+    struct Qw { uint64_t lo, hi; };
+    const Qw q = ee_read<Qw>(src & ~15u);
+    Vec4 v;
+    std::memcpy(&v, &q, 16);
+    return v;
+}
+// a vector value's 16 bytes written at EE `dst & ~15` at once (lq_sq's write)
+RAC1_HOT_INLINE void sq_v(uint32_t dst, const Vec4& v) {
+    struct Qw { uint64_t lo, hi; };
+    Qw q;
+    std::memcpy(&q, &v, 16);
+    ee_write<Qw>(dst & ~15u, q);
+}
 // orig: (helper) scratchpad DMA, normal mode, done synchronously: toSPR (ch9, 0x1000d400) copies
 // qwc quadwords from RAM madr to the scratchpad at sadr (wrapping in 16 KB); fromSPR (ch8) back.
 inline void spr_dma_to(uint32_t sadr, uint32_t madr, uint32_t qwc) {

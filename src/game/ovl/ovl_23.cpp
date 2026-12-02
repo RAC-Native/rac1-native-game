@@ -1213,7 +1213,7 @@ void camera_reset() {
 // orig: 0x00234e00 — slot 1 request 0x7535 (controllers 0x2395b0 / 0x239630 / 0x239810, args
 // 0x1415f8, 8).
 int32_t camera_request_7535() {
-    return camera_request(1, 0x7535, OVF(0x002395b0), OVF(0x00239630), OVF(0x00239810), hero_view().health.ee_addr(), 8);
+    return camera_request(1, 0x7535, OVF(0x002395b0), OVF(0x00239630), OVF(0x00239810), hero_view().health.ee_key(), 8);
 }
 
 }  // namespace rac1

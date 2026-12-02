@@ -1714,11 +1714,7 @@ void hero_input_update_l1() {
         timer_tick_i16(hero_view().half_22d4.ref());
         timer_tick_i16(hero_view().half_22d6.ref());
         if ((pressed() & 0x10) != 0) hero_view().half_22d4 = static_cast<uint32_t>(frame_scale_i(0x14));
-        bool select_released;
-        {
-            const HeroEeRead r(P + 0x22d0, 8);  // (the raw read goes past the view: hero_state.h)
-            select_released = (ld(P + 0x22d0) >> 32) != 0 && (lwu(PAD + 0x1b8) & 0x10) != 0;
-        }
+        const bool select_released = (hero_view().field_at<uint64_t>(offsetof(Hero, pad_22d0)) >> 32) != 0 && (lwu(PAD + 0x1b8) & 0x10) != 0;
         if (select_released) {  // select released in the window
             if (hero_view().half_22d6 == 0) {
                 hero_view().half_22d6 = static_cast<uint32_t>(frame_scale_i(0x14));

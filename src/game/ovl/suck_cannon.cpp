@@ -722,7 +722,7 @@ void suck_2da660() {
 
 // orig: 0x002da790
 void suck_cannon_update(uint32_t m) {
-    camera_request(4u, 0x753fu, OVF(0x00237798u), OVF(0x002377b8u), OVF(0x00237840u), hero_view().word_2078.ee_addr(), 5u);
+    camera_request(4u, 0x753fu, OVF(0x00237798u), OVF(0x002377b8u), OVF(0x00237840u), hero_view().word_2078.ee_key(), 5u);
 
     const uint32_t pvar = lwu(m + 0x78);
     const bool mode_is_3 = (hero_view().slots[0].state.as<uint32_t>() == 3u);

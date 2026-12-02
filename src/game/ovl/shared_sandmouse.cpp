@@ -505,8 +505,10 @@ void sandmouse_update(uint32_t m) {
     // the house turned toward the hero (while it waits) or toward the Sandmouse
     if (has_house()) {
         const uint32_t h = house();
-        const uint32_t to = lbu(m + 0x20) < 5 ? hero_view().pos.ee_addr() : m + 0x10;
-        swc1(lwu(h + 0x78), atan2_f(fpu_sub(lwc1(to), lwc1(h + 0x10)), fpu_sub(lwc1(to + 4), lwc1(h + 0x14))));
+        const bool at_hero = lbu(m + 0x20) < 5;
+        const float tx = at_hero ? static_cast<float>(hero_view().pos.x) : lwc1(m + 0x10);
+        const float ty = at_hero ? static_cast<float>(hero_view().pos.y) : lwc1(m + 0x14);
+        swc1(lwu(h + 0x78), atan2_f(fpu_sub(tx, lwc1(h + 0x10)), fpu_sub(ty, lwc1(h + 0x14))));
         if (has_house()) sw(house() + 0x94, 0);
     }
     if (lbu(m + 0x20) >= 3) {

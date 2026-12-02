@@ -14,7 +14,7 @@ namespace rac1 {
 // The frame as the original lays it out (descriptor at +0, the basis rows d / right / up /
 // point at +0xa0..+0xd0, z axis at +0x90), so the vector helpers see the same lanes.
 // orig: 0x00263618
-void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) {
+void glow_draw_v(const Vec4& point, uint32_t rgba, float size, float toward) {
     const uint32_t sp = ee_stack_alloc(0xf0);
     sd(sp + 0x90, 0);
     sd(sp + 0x98, 0);
@@ -34,7 +34,7 @@ void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) {
     swc1(sp + 0x68, 1.0f);
     swc1(sp + 0x6c, 1.0f);
     const uint32_t d = sp + 0xa0, right = sp + 0xb0, up = sp + 0xc0, at = sp + 0xd0, push = sp + 0xe0;
-    lq_sq(at, point);
+    sq_v(at, point);
     vec3_sub(V(d), V(OV(0x00166dc0)), V(at));
     vec3_set_length(V(d), V(d), 1.0f);
     vec3_cross_ba(V(right), V(d), V(sp + 0x90));
@@ -50,6 +50,8 @@ void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) {
     quad_draw(sp, 0);
     ee_stack_free(0xf0);
 }
+// orig: 0x00263618 (EE-address form: the point's 16 bytes read at once, as the original's lq, then the value form)
+void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) { glow_draw_v(lq_v(point), rgba, size, toward); }
 
 namespace {
 // orig: (helper) repeated in 0x00207d40 — the glows of the *(0x13f350 + 0x1eb0) points at +0x1dd0
@@ -60,7 +62,7 @@ void hero_point_glows() {
     do {
         const uint32_t k = static_cast<uint32_t>(i);
         ++i;
-        glow_draw(hero_view().queue_vec[k].ee_addr(), hero_view().queue_word[k], hero_view().queue_a[k], hero_view().queue_b[k]);
+        glow_draw_v(hero_view().queue_vec[k].value(), hero_view().queue_word[k], hero_view().queue_a[k], hero_view().queue_b[k]);
     } while (i < hero_view().queue_count);
 }
 }  // namespace
@@ -79,7 +81,7 @@ void hero_glows_draw(uint32_t) {
     const uint32_t item = hero_view().form;
     if (item == 3) {
         const uint32_t c = hero_view().glow_colour.as<uint32_t>();
-        for (uint32_t k = 0; k < 3; ++k) glow_draw(hero_view().glow_points[k].ee_addr(), c, u2f(0x3e4ccccdu), u2f(0x3da3d70au));
+        for (uint32_t k = 0; k < 3; ++k) glow_draw_v(hero_view().glow_points[k].value(), c, u2f(0x3e4ccccdu), u2f(0x3da3d70au));
         return;
     }
     if (item == 0) {
@@ -89,7 +91,7 @@ void hero_glows_draw(uint32_t) {
         if (small) {
             const float k = u2f(0x3c75c28fu);
             hero_view().vec_1d80.z = fpu_add(hero_view().vec_1d80.z, k);
-            glow_draw(hero_view().vec_1d80.ee_addr(), 0x280000c0u, u2f(0x3d6978d5u), u2f(0x3da3d70au));
+            glow_draw_v(hero_view().vec_1d80.value(), 0x280000c0u, u2f(0x3d6978d5u), u2f(0x3da3d70au));
             hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, k);
         }
         hero_point_glows();
@@ -98,7 +100,7 @@ void hero_glows_draw(uint32_t) {
     if (item == 2) {
         const float k = u2f(0x3d8f5c29u);
         hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, k);
-        glow_draw(hero_view().vec_1d80.ee_addr(), 0x300000c0u, 0.25f, u2f(0x3da3d70au));
+        glow_draw_v(hero_view().vec_1d80.value(), 0x300000c0u, 0.25f, u2f(0x3da3d70au));
         hero_view().vec_1d80.z = fpu_add(hero_view().vec_1d80.z, k);
         return;
     }
@@ -113,7 +115,7 @@ void hero_glows_draw(uint32_t) {
         hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, u2f(0x3ca3d70au));
     }
     approach_f_v(hero_view().float_162c.ref(), target, fpu_mul(lwc1(0x0015ed60), u2f(0x3b449ba6u)));
-    glow_draw(hero_view().vec_1d80.ee_addr(), hero_view().word_2300, hero_view().float_162c, u2f(0x3da3d70au));
+    glow_draw_v(hero_view().vec_1d80.value(), hero_view().word_2300, hero_view().float_162c, u2f(0x3da3d70au));
 }
 
 // orig: 0x002df3d8

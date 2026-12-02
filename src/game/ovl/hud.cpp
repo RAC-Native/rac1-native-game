@@ -525,7 +525,7 @@ void hud_weapon_element() {
             hud_request_flags(lw(OV(0x0015f970)), 0);
             sw(OV(0x0015f970), 0xffffffffu);
         }
-        hero_view().camera_request = static_cast<uint32_t>(camera_request(0x10, 0xffff, OVF(0x00235d80), OVF(0x00235ea0), OVF(0x0023a640), hero_view().word_1630.ee_addr(), 200));
+        hero_view().camera_request = static_cast<uint32_t>(camera_request(0x10, 0xffff, OVF(0x00235d80), OVF(0x00235ea0), OVF(0x0023a640), hero_view().word_1630.ee_key(), 200));
         return;
     }
     if (lw(OV(0x0015f970)) != -1) {

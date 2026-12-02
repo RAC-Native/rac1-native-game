@@ -217,7 +217,7 @@ void cam0_from_transition(uint32_t cam) {
     const uint32_t w = work(cam), t = w + 0x40, off = w + 0x130;
     alignas(16) Vec4 back, a;
     vec3_scale(back, hero_view().up.ref(), -1.0f);
-    camera_follow_work_at(t - 0x40).target.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_follow_work_at(t - 0x40).target.ee_addr());
     camera_follow_work_at(w).v_a0.copy_from_ee(camera_follow_work_at(t - 0x40).target.ee_addr());
     vec3_scale(camera_follow_work_at(w).v_50.ref(), back, vec3_dot(camera_follow_work_at(t - 0x40).target.ref(), back));
     vec_clear(camera_follow_work_at(w).v_b0.ref());
@@ -242,7 +242,7 @@ void cam0_init(uint32_t cam) {
     sw(OV(0x00161d8c), 0);
     sw(OV(0x00161d90), 0);
     const uint32_t t = w0 + 0x40;
-    camera_follow_work_at(t - 0x40).target.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_follow_work_at(t - 0x40).target.ee_addr());
     camera_follow_work_at(t - 0x40).height = 1.5f;
     camera_follow_work_at(t - 0x40).f_104 = 0;
     camera_follow_work_at(t - 0x40).flag_116 = 0;
@@ -319,8 +319,8 @@ void cam0_init(uint32_t cam) {
     const uint32_t wa = work(cam);
     camera_follow_work_at(wa).f_268 = 0;
     camera_follow_work_at(wa).f_264 = 0;
-    camera_follow_work_at(wa).previous_target.copy_from_ee(hero_view().pos.ee_addr());
-    camera_follow_work_at(wa).v_250.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_follow_work_at(wa).previous_target.ee_addr());
+    hero_view().pos.copy_to_ee(camera_follow_work_at(wa).v_250.ee_addr());
     if (camera_at(cam).switch_state == 2) {
         cam0_from_transition(cam);
         camera_at(cam).v_40.copy_from_ee(cam);
@@ -635,7 +635,7 @@ void cam0_modes(uint32_t cam) {
         cam0_turn_point(camera_view().f_166edc + 0x10, f * u2f(0x3e567750u), 0.0f);
         camera_follow_work_at(p - 0x220).state = 0;
     }
-    const int32_t n = mobys_in_sphere(hero_view().pos.ee_addr(), 15.0f, 1, hero_view().moby, 0);
+    const int32_t n = mobys_in_sphere_v(hero_view().pos.ref(), 15.0f, 1, hero_view().moby, nullptr);
     for (int32_t i = 0; i < n; ++i) {
         const uint32_t pv = moby_pvar_word0(coll_hit_list_at(i));
         if (pv == 0) continue;

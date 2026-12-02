@@ -310,7 +310,7 @@ int32_t hero_collide_push_l1(int32_t mode) {
             float h = hero_view().float_220 - hero_view().float_224;
             if (h < u2f(0x3d4ccccdu)) h = u2f(0x3d4ccccdu);
             const int32_t a = capsule_collide_v(hero_view().pos.ref(), hero_view().radius, h, flags, hero_view().moby);
-            const int32_t b = sphere_mesh_collide(hero_view().pos.ee_addr(), hero_view().radius);
+            const int32_t b = sphere_mesh_collide_v(hero_view().pos.x, hero_view().pos.y, hero_view().pos.z, hero_view().radius);
             hit = a | b;
         }
         if (hit == 0) break;
@@ -374,24 +374,24 @@ void hero_move_integrate_l1() {
     } else {
         hero_ground_update();
     }
-    auto project = [](uint32_t dst, const Vec4& v) {  // dst (a move) := v's share along it, >= 0
-        vec3_set_length(V(dst), V(dst), 1.0f);
-        float d = vec3_dot(V(dst), v);
+    auto project = [](const auto& dst, const Vec4& v) __attribute__((always_inline)) {  // dst (a move field) := v's share along it, >= 0
+        vec3_set_length(dst.ref(), dst.ref(), 1.0f);
+        float d = vec3_dot(dst.ref(), v);
         if (d < 0.0f) d = 0.0f;
-        vec3_set_length(V(dst), v, d);
+        vec3_set_length(dst.ref(), v, d);
     };
     vec3_sub(hero_view().vec_110.ref(), hero_view().pos.ref(), old);
     hero_view().move_vel_kept.ref() = hero_view().vec_110.ref();
     hero_view().vec_120.ref() = hero_view().vec_110.ref();
-    project(hero_view().vec_110.ee_addr(), hero_view().move_vel.ref());
+    project(hero_view().vec_110, hero_view().move_vel.ref());
     Vec4 g = hero_view().move_vel.ref();
     sub_002338d0_v(g, g);
     sub_002338d0_v(hero_view().move_vel_kept.ref(), hero_view().move_vel_kept.ref());
-    project(hero_view().move_vel_kept.ee_addr(), g);
+    project(hero_view().move_vel_kept, g);
     Vec4 h = hero_view().move_vel.ref();
     sub_00233ba0_v(h, h, 0.0f);
     sub_00233ba0_v(hero_view().vec_120.ref(), hero_view().vec_120.ref(), 0.0f);
-    project(hero_view().vec_120.ee_addr(), h);
+    project(hero_view().vec_120, h);
     hero_view().float_160 = vec3_length(hero_view().vec_110.ref());
     hero_view().float_164 = vec2_length(hero_view().vec_110.ref());
     const Vec4 v110 = hero_view().vec_110.ref();
@@ -470,7 +470,7 @@ void sub_00213e68_l1(float dt) {
     float s = sub_002339d0_v(hero_view().move_vel.ref());
     approach_f_v(s, hero_view().target_speed, dt);
     sub_00233ba0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), 0.0f);
-    sub_00233708(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), s);
+    sub_00233708_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), s);
 }
 
 // Hero horizontal velocity PLAYER+0xe0 per state (Veldin's 0x214658, Novalis's build): 0xa (frozen), 0x10
@@ -502,7 +502,7 @@ void hero_horizontal_velocity_l1() {
         const float k = lwc1(0x0015ed70);
         sub_00212088(k * 44.0f, k * 45.0f);
         sub_00233ba0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), 0.0f);
-        sub_00233708(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), hero_view().speed);
+        sub_00233708_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), hero_view().speed);
         return;
     }
     if (st == 0x1c) {

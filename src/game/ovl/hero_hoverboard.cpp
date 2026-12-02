@@ -942,7 +942,7 @@ void hero_state_3e_update() {
                 if (0.0f < nd) hop = hop + nd;
                 hero_view().float_854 = hop;
                 sub_002338d0_v(hero_view().move_vel.ref(), hero_view().move_vel.ref());
-                sub_00233810(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), hero_view().float_854);
+                sub_00233810_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), hero_view().float_854);
                 hero_view().half_30e = 1;
             }
         }
@@ -1053,7 +1053,7 @@ void hero_hoverboard_set_state(uint32_t state, int32_t mode) {
                     const uint32_t cb1 = on_rilgar() ? L5_ADDR(0x00262b58u) : L16_ADDR(0x00235268u);
                     const uint32_t cb2 = on_rilgar() ? L5_ADDR(0x00262f50u) : L16_ADDR(0x00235660u);
                     const uint32_t dur = static_cast<uint32_t>(float_to_int(static_cast<float>(frame_scale_i(0x11)) * 60.0f));
-                    hero_view().word_880 = static_cast<uint32_t>(camera_request(0x10, 0xffff, cb0, cb1, cb2, hero_view().race_boost.ee_addr(), dur));
+                    hero_view().word_880 = static_cast<uint32_t>(camera_request(0x10, 0xffff, cb0, cb1, cb2, hero_view().race_boost.ee_key(), dur));
                 }
                 if (level_mod_board_hud_off()) {  // enhancement: the board outside a race
                     hero_view().float_874.set_as<uint32_t>(hero_view().rot.z.as<uint32_t>());

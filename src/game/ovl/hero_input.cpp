@@ -60,7 +60,7 @@ int32_t hero_water_air() {
         if (inventory_view().owned[0x6] == 0) {
             const int32_t span = frame_scale_i(0x3c) * 15;
             const int32_t per = span != 0 ? 10000 / span : 0;
-            camera_request(4, 0x753f, OVF(0x00236268), OVF(0x00236458), OVF(0x002365a8), hero_view().word_22a0.ee_addr(), 10000);
+            camera_request(4, 0x753f, OVF(0x00236268), OVF(0x00236458), OVF(0x002365a8), hero_view().word_22a0.ee_key(), 10000);
             used = per;
         }
         hero_view().word_22a0 = static_cast<uint32_t>(hero_view().word_22a0 - used);

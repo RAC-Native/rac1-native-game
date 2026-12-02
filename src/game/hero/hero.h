@@ -18,6 +18,13 @@
 //                                     the other way, .copy_from(hero_view().vel) from another vector field
 //   hero_view().field_at<T>(off)      the scalar field of type T at `off` (an offset of the layout: offsetof(Hero, ...)), for
 //                                     a walk over a list of fields
+//   hero_view().pos.value()           a vector's 16 bytes read at once (one 16-byte EE read, as lq_sq's), for a callee that
+//                                     takes the vector as a value
+//   hero_view().matrix.copy_rows_to_ee(a, n)  a matrix's first `n` bytes (whole rows) copied to EE `a` (mem_copy)
+//   hero_view().health.ee_key()       the field's EE address as a key, without a lend: for a HUD element or a particle that
+//                                     keeps it and reads the field back with HeroView::at<T>(key); not a place to read
+//   HeroView::at<T>(a)                the value of type T at EE `a`: the field there when `a` lies in the block (the view's
+//                                     read), else EE memory (the original's load)
 //   hero_view().slots[k].item         an element of an array (slots, rings), k at run time
 // A field object is not copied: `auto x = hero_view().state` does not compile (a copy would read later); read into a value
 // of the field's type instead.
@@ -1475,6 +1482,17 @@ template <typename T>
     else if constexpr (sizeof(T) == 1) sb(a, v);
     else sd(a, v);
 }
+// A read of T at EE `a` (an address that may lie anywhere) through the EE accessor the original uses for T.
+template <typename T>
+[[gnu::always_inline]] inline T load_ee(uint32_t a) {
+    if constexpr (std::is_same_v<T, float>) return lwc1(a);
+    else if constexpr (std::is_same_v<T, int32_t>) return lw(a);
+    else if constexpr (std::is_same_v<T, uint32_t>) return lwu(a);
+    else if constexpr (std::is_same_v<T, int16_t>) return lh(a);
+    else if constexpr (std::is_same_v<T, uint16_t>) return lhu(a);
+    else if constexpr (std::is_same_v<T, uint8_t>) return lbu(a);
+    else static_assert(sizeof(T) == 0, "no EE load for this type");
+}
 }  // namespace hero_detail
 
 // A scalar field of type T.
@@ -1509,6 +1527,9 @@ public:
     }
     // the field's EE address, for a callee that takes one
     [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, sizeof(T)); }
+    // the field's EE address as a key, without a lend, for a HUD element or a particle that keeps it and reads the field
+    // back through HeroView::at; not a place to read or write (in native the EE bytes of an owned word are stale)
+    [[gnu::always_inline]] uint32_t ee_key() const { return hero_detail::ee_base() + off_; }
     // the field as a host reference, for a callee that takes one: the EE memory's bytes through ee_ram_ptr (ee), the
     // object's (native)
     [[gnu::always_inline]] T& ref() const {
@@ -1541,6 +1562,15 @@ public:
         return V(hero_detail::ee_base() + off_);
     }
     [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, 16); }
+    // the field's 16 bytes read at once (lq_v in ee: lq_sq's 16-byte read), for a callee that takes the vector as a value
+    [[gnu::always_inline]] Vec4 value() const {
+        if (__builtin_expect(g_hero_native, false)) {
+            Vec4 v;
+            std::memcpy(&v, hero_state_at(off_, 16), 16);
+            return v;
+        }
+        return lq_v(hero_detail::ee_base() + off_);
+    }
     // the 16 bytes at EE `src & ~15` copied into the field (lq_sq in ee: the same 16-byte read and write)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (__builtin_expect(g_hero_native, false)) {
@@ -1584,6 +1614,14 @@ public:
         return M(hero_detail::ee_base() + off_);
     }
     [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, 64); }
+    // the field's first `n` bytes (whole rows) copied to EE `dst` (mem_copy in ee: the same call on the same addresses)
+    [[gnu::always_inline]] void copy_rows_to_ee(uint32_t dst, uint32_t n) const {
+        if (__builtin_expect(g_hero_native, false)) {
+            std::memcpy(ee_ram_ptr(dst), hero_state_at(off_, n), n);
+            return;
+        }
+        mem_copy(dst, hero_detail::ee_base() + off_, static_cast<int32_t>(n));
+    }
 
 private:
     uint32_t off_;
@@ -1653,6 +1691,15 @@ struct HeroView {
     // the scalar field of type T at `off` (an offset of the layout: offsetof(Hero, ...)), for a walk over a list of fields
     template <typename T>
     [[gnu::always_inline]] static HeroScalar<T> field_at(uint32_t off) { return HeroScalar<T>(off); }
+    // the value of type T at EE `a` (a key ee_key() gave, kept by a HUD element or a particle, or any other address): the
+    // view's read of the field there when `a` lies in the block (native: the object's bytes), else EE memory (ee: the
+    // original's load at `a` either way)
+    template <typename T>
+    [[gnu::always_inline]] static T at(uint32_t a) {
+        const uint32_t off = a - hero_detail::ee_base();
+        if (__builtin_expect(g_hero_native, false) && off <= sizeof(Hero) - sizeof(T)) return hero_detail::load<T>(off);
+        return hero_detail::load_ee<T>(a);
+    }
     static constexpr HeroMat4 matrix{offsetof(Hero, matrix)};
     static constexpr HeroMat4 move_matrix{offsetof(Hero, move_matrix)};
     static constexpr HeroVec4 pos{offsetof(Hero, pos)};

@@ -360,7 +360,7 @@ void hero_motion_update() {
         hero_view().float_248 = 4.0f;
         hero_view().byte_254 = 0;
         hero_view().byte_255 = 0;
-        if (hero_wall_probe(hero_view().float_248.ee_addr(), u2f(0x3f333333u), 4.0f) != 0) {
+        if (hero_wall_probe(&hero_view().float_248.ref(), u2f(0x3f333333u), 4.0f) != 0) {
             hero_view().float_250 = atan2_f(coll_hit_normal().z, vec2_length(coll_hit_normal()));
             const uint32_t m = coll_hit_moby();
             if (m != 0) {

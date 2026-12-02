@@ -299,7 +299,7 @@ void camera_scripted_set_rest(uint32_t sp, uint32_t s0, int32_t kind, uint32_t a
         camera_scripted_work_at(s3).f_124 = 1.0f;
         camera_at(s0).position.copy_from_ee(sp + 0x20);
         camera_at(s0).v_40.copy_from_ee(sp + 0x30);
-        camera_scripted_work_at(s3).swing_centre.copy_from_ee(hero_view().pos.ee_addr());
+        hero_view().pos.copy_to_ee(camera_scripted_work_at(s3).swing_centre.ee_addr());
         sub_001ed630(camera_scripted_work_at(s3).swing[0].ee_addr(), sp + 0x20, hero_view().pos.ee_addr());
     } else if (kind != 2) {
         ee_stack_free(0x40);

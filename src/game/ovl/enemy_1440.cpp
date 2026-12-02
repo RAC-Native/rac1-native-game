@@ -367,7 +367,16 @@ int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox,
         if (poly != 0 && npoly > 0) return point_in_polygon(pos, poly, npoly) != 0;
         return true;
     };
-    if (hero_view().substate == 0x18 || hero_view().state == 0x72 || !in_area(hero_view().pos.ee_addr())) {
+    auto in_area_hero = [&] {  // in_area on the hero's position, through its host reference
+        if (nbox > 0) {
+            for (int32_t i = 0; i < nbox - 1; ++i)
+                if (point_in_box_ref(hero_view().pos, lw(boxes + static_cast<uint32_t>(i) * 4)) != 0) return false;
+            return true;
+        }
+        if (poly != 0 && npoly > 0) return point_in_polygon_v(hero_view().pos.ref(), poly, npoly) != 0;
+        return true;
+    };
+    if (hero_view().substate == 0x18 || hero_view().state == 0x72 || !in_area_hero()) {
         status = 2;
         best = 0;
     }

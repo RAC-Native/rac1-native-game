@@ -40,8 +40,8 @@ void hud_element_size(uint32_t e) {
         sw(e + 0x74, 99999);
         sw(e + 0x78, 99999);
     } else {
-        sw(e + 0x78, lwu(c));
-        if (lw(e + 8) < lw(c)) sw(e + 0x78, lwu(e + 8));
+        sw(e + 0x78, HeroView::at<uint32_t>(c));  // (a hero field's address is read through the view, hero.h)
+        if (lw(e + 8) < HeroView::at<int32_t>(c)) sw(e + 0x78, lwu(e + 8));
         sw(e + 0x74, lwu(e + 0x78));
     }
     int32_t digits = 0;
@@ -123,7 +123,7 @@ void hud_health_start(uint32_t e) {
 void hud_health_update(uint32_t e) {
     const uint32_t b = e + 0x70;
     if (lwu(e + 0xc) != 0) {
-        int32_t v = lw(lwu(e + 0xc));
+        int32_t v = HeroView::at<int32_t>(lwu(e + 0xc));  // (a hero field's address is read through the view, hero.h)
         if (!(-1 < v)) v = 0;
         sw(e + 0x78, static_cast<uint32_t>(v));
         const uint32_t s = lwu(e + 0x80);
@@ -321,13 +321,21 @@ void hud_plain_start(uint32_t e) {
     hud_element_size(e);
 }
 
+// The value of type T at a counter's EE address: a hero field through the hero's view (hero.h), an item's ammo
+// through the inventory's (inventory.h), any other address from EE memory.
+template <typename T>
+[[gnu::always_inline]] inline T counter_at(uint32_t a) {
+    if (a - g::PLAYER < sizeof(Hero)) return HeroView::at<T>(a);
+    return InventoryView::at<T>(a);
+}
+
 // A plain counter element's frame: the shown value (+0x74) counts toward the value (+0x78) in
 // steps growing with the distance (the remainder kept in +0x73), 3 s up on a change; the fades.
 // orig: 0x00235ea0
 void hud_plain_update(uint32_t e) {
     const uint32_t b = e + 0x70;
     if (lwu(e + 0xc) != 0) {
-        int32_t v = InventoryView::at<int32_t>(lwu(e + 0xc));  // (the counter's address: an item's ammo, inventory.h)
+        int32_t v = counter_at<int32_t>(lwu(e + 0xc));  // (the counter's address: a hero field or an item's ammo)
         if (!(-1 < v)) v = 0;
         sw(e + 0x78, static_cast<uint32_t>(v));
         if (lw(e + 8) < v) sw(e + 0x78, lwu(e + 8));

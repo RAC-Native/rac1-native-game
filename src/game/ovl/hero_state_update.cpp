@@ -315,10 +315,10 @@ void jump_update() {
         }
         sub_002132b8(0.5f, fs6c() + fs6c());
         if (hero_view().state == 9 && hero_view().state_frames < hero_view().word_420 + frame_scale_i(4)) {
-            sub_00233708(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), fs70() * 16.0f * static_cast<float>(hero_view().state_frames));
+            sub_00233708_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), fs70() * 16.0f * static_cast<float>(hero_view().state_frames));
         }
         if (hero_view().state == 0xa && hero_view().state_frames < frame_scale_i(0x22)) {
-            sub_00233708(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), fs70() * 53.0f * static_cast<float>(hero_view().state_frames));
+            sub_00233708_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), fs70() * 53.0f * static_cast<float>(hero_view().state_frames));
         }
         if (hero_view().state_frames < frame_scale_i(10) && 0.2f < hero_view().stick_tilt) {  // a ledge just ahead
             Vec4 a = hero_view().pos.ref();
@@ -963,8 +963,8 @@ void grind_update() {
         }
     }
     const uint32_t path = hero_view().word_5f0.as<uint32_t>();
-    auto* idx = static_cast<int32_t*>(ee_ram_ptr(hero_view().word_5f4.ee_addr()));
-    auto* frac = static_cast<float*>(ee_ram_ptr(hero_view().float_5f8.ee_addr()));
+    auto* idx = reinterpret_cast<int32_t*>(&hero_view().word_5f4.ref());
+    auto* frac = reinterpret_cast<float*>(&hero_view().float_5f8.ref());
     path_closest_point_v(path, hand, hero_view().vec_5e0.ref(), idx, frac, hero_view().word_60c, 999.0f, 8.0f, 2.5f);
     if (hero_view().path_leave_frames != 0) {
         hero_view().move_vel.ref() = hero_view().vec_110.ref();

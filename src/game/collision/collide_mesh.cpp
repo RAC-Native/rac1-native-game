@@ -61,12 +61,16 @@ struct MeshFromScene {
     uint32_t tri(uint32_t i, uint32_t t, uint32_t b) const { return m.triangle(m.chunk(i), t)[b]; }
 };
 
-template <class Mesh>
-int32_t sphere_mesh_collide_from(const Mesh& mesh, uint32_t pos, float radius) {
+// the sphere's centre: three floats read at EE `pos` (lwc1), or given as values
+[[gnu::always_inline]] inline L3 centre_l3(uint32_t pos) { return l3(pos); }
+[[gnu::always_inline]] inline L3 centre_l3(const L3& p) { return p; }
+
+template <class Mesh, class Pos>
+int32_t sphere_mesh_collide_from(const Mesh& mesh, const Pos& pos, float radius) {
     int32_t t9 = mesh.count();
     const float w21 = u2f(0x3f7fdf3bu);
     const float r = qmul(radius, 64.0f);
-    const L3 p = muls(l3(pos), 64.0f);
+    const L3 p = muls(centre_l3(pos), 64.0f);
     const L3 lo3 = L3{qsub(p.x, r), qsub(p.y, r), qsub(p.z, r)};
     const L3 hi3 = L3{qadd(p.x, r), qadd(p.y, r), qadd(p.z, r)};
     float r2 = qmul(r, r);
@@ -201,7 +205,8 @@ int32_t sphere_mesh_collide_from(const Mesh& mesh, uint32_t pos, float radius) {
 // (8 KB: chunks[] 4 KB, verts 4 KB): nothing reads them after the call (stage 5, task C2a).
 // The list's values come from the collision scene of the list pointer (collision_scene.h; in the check mode its source
 // bytes' hash is compared with EE memory's first, a difference parses it again), or from EE memory when no scene holds it.
-int32_t sphere_mesh_collide(uint32_t pos, float radius) {
+template <class Pos>
+int32_t sphere_mesh_collide_at(const Pos& pos, float radius) {
     const SprScope spr_scope(SprScopeId::SphereMeshCollide);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
     const uint32_t list = lwu(OV(0x00166c00u - 0x75e8));
     if (list == 0) return 0;
@@ -213,5 +218,8 @@ int32_t sphere_mesh_collide(uint32_t pos, float radius) {
     if (m != nullptr) return sphere_mesh_collide_from(MeshFromScene{*m}, pos, radius);
     return sphere_mesh_collide_from(MeshFromEe{list}, pos, radius);
 }
+int32_t sphere_mesh_collide(uint32_t pos, float radius) { return sphere_mesh_collide_at(pos, radius); }
+// orig: 0x001f3170 (host form: the centre's x, y, z given as values, read by the caller)
+int32_t sphere_mesh_collide_v(float x, float y, float z, float radius) { return sphere_mesh_collide_at(L3{x, y, z}, radius); }
 
 }  // namespace rac1

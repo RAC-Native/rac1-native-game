@@ -560,7 +560,7 @@ void hero_init() {
     hero_view().float_2288 = 2.125f;
     hero_view().float_228c = 1.25f;
     hero_view().word_22ac = 4;
-    hero_view().half_22b0 = lhu(P + 0x22a8);
+    hero_view().half_22b0 = hero_view().field_at<uint16_t>(offsetof(Hero, health));
     const int32_t lo = frame_scale_i(0xb4);
     const int32_t hi = frame_scale_i(0x12c);
     hero_view().word_1010 = static_cast<uint32_t>(rand_range(lo, hi));

@@ -13,9 +13,12 @@
 //     view reads and writes them in EE memory until the game frame ends (hero_state_frame_end()), when they are taken back
 //     into the object; a view access that covers a lent word and an owned one lends the rest too.
 // Kept in EE memory in both modes (the view reads and writes them there): the five moby links (+0x964, +0x994, +0x15f0,
-// +0x1620, +0x2080), the posed joints the posing writes (+0xac0 .. +0xcff), the words whose EE address the game keeps
-// past a frame (the camera requests' health, race_boost, word_1630, word_2048, word_2078, word_22a0; the particles'
-// water_z), and the words no field of the layout names. RAC1_HERO_EE=<off>-<end>,... (hex offsets) keeps more (testing).
+// +0x1620, +0x2080), the posed joints the posing writes (+0xac0 .. +0xcff), the records the game walks by address (the
+// trail record's live word +0x17ac, the three bone records +0x18f0 .. +0x1b00, the light node +0x1d90 .. +0x1dd0) and the
+// words no field of the layout names. A field whose EE address a HUD element or a particle keeps past a frame (health,
+// race_boost, word_1630, word_2048, word_2078, word_22a0, water_z) is the object's: the request hands out the address as a
+// key (ee_key(), no lend) and the reader reads the field back through HeroView::at (hero.h).
+// RAC1_HERO_EE=<off>-<end>,... (hex offsets) keeps more (testing).
 // Every flush, import, pull, lend and return runs inside a BridgeScope (the guard counts it apart), and so does the view's
 // access to a word kept in EE (hero_state_at). In ee each is a no-op.
 // With the bridge guard's trap (RAC1_BRIDGE_GUARD=trap) on the words the object owns, an access to a word lent now passes

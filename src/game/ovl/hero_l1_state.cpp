@@ -41,7 +41,7 @@ void hero_mode_enter_l1(uint32_t mode, uint32_t state, uint32_t moby) {
     sub_00207a58();
     hero_view().entry_state = state;
     if (mode == 1) {
-        hero_view().half_22b0 = lhu(P + 0x22a8);
+        hero_view().half_22b0 = hero_view().field_at<uint16_t>(offsetof(Hero, health));
         hero_view().health = hero_view().word_22ac;
     }
     hero_set_state(state, 1);

@@ -416,7 +416,7 @@ void hero_air_wall_check() {
     p.x = p.x + hero_view().vel.x * fn;
     p.y = p.y + hero_view().vel.y * fn;
     p.z = p.z + hero_view().move_vel.z * fn - drop;
-    if (hero_ledge_check_v(p, reinterpret_cast<const float*>(ee_ram_ptr(hero_view().rot.z.ee_addr()))) != 0) {
+    if (hero_ledge_check_v(p, reinterpret_cast<const float*>(&hero_view().rot.z.ref())) != 0) {
         hero_view().word_1b4 = 0;
         hero_view().half_1f0 = static_cast<uint32_t>(n + 2);
         return;
@@ -880,7 +880,7 @@ void hero_camera_7_update() {
     hero_view().word_2048 = hero_view().float_2044 < 20.0f && hero_view().word_2040 != 0 ? 1u : 0u;
     hero_view().float_2044 = u2f(0x47c35000u);
     hero_view().word_2040 = 0;
-    if (hero_view().word_2048 != 0) camera_request(7, 0x753a, OVF(0x00235dc0), OVF(0x0023a218), OVF(0x0023a2d0), hero_view().word_2048.ee_addr(), 1);
+    if (hero_view().word_2048 != 0) camera_request(7, 0x753a, OVF(0x00235dc0), OVF(0x0023a218), OVF(0x0023a2d0), hero_view().word_2048.ee_key(), 1);
 }
 
 // orig: 0x00205538 — reset the 31 effect records at FX_PARAMS (stride 0xb0): detach
@@ -1146,7 +1146,7 @@ void sub_00209540(int32_t n, int32_t limit) {
     p.y = hero_view().pos.y + rand_range_f(lo, hi);
     p.z = hero_view().water_z;
     const float size = rand_range_f(u2f(0x3ecccccdu), u2f(0x3f19999au));
-    spawn_particle_2d_v(p, hero_view().water_z.ee_addr(), 0xffffffffu, size, u2f(0x45a41000u));
+    spawn_particle_2d_v(p, hero_view().water_z.ee_key(), 0xffffffffu, size, u2f(0x45a41000u));
     hero_view().half_904 = static_cast<uint32_t>(rand_mod(n));
 }
 
@@ -1279,7 +1279,7 @@ void sub_00209638(int32_t n, int32_t limit) {
         vel.x = vel.x - cos_vu(hero_view().rot.z) * (lwc1(0x0015ed6c) * k15);
         vel.y = vel.y - sin_vu(hero_view().rot.z) * (lwc1(0x0015ed6c) * k15);
         const float size = rand_range_f(u2f(0x3ecccccdu), 0.5f);
-        spawn_particle_2e_v(pos, vel, hero_view().water_z.ee_addr(), size, side == 0 ? 2.0f : -2.0f);
+        spawn_particle_2e_v(pos, vel, hero_view().water_z.ee_key(), size, side == 0 ? 2.0f : -2.0f);
         hero_view().half_908 = n == 0 ? 0u : static_cast<uint32_t>(rand_mod(n));
     }
 }
@@ -1982,7 +1982,7 @@ void hero_moby_sync() {
     const uint32_t hm = hero_view().moby.as<int32_t>();
     hero_view().pos.copy_to_ee(hm + 0x10);
     hero_view().rot.copy_to_ee(hm + 0x40);
-    mem_copy(hm + 0xc0, hero_view().matrix.ee_addr(), 0x30);
+    hero_view().matrix.copy_rows_to_ee(hm + 0xc0, 0x30);
     moby_update_transform(hero_view().moby.as<int32_t>());
     if (hero_view().word_1cc != 0) return;
     if (lw(hero_view().moby.as<int32_t>() + 0x94) == 0) return;
@@ -2010,7 +2010,7 @@ void hero_moby_update() {
     sub_002078a8();
     hero_view().rot.copy_to_ee(hero_view().moby.as<int32_t>() + 0x40);
     sub_002079e8();
-    mem_copy(hero_view().moby.as<int32_t>() + 0xc0, hero_view().matrix.ee_addr(), 0x30);
+    hero_view().matrix.copy_rows_to_ee(hero_view().moby.as<int32_t>() + 0xc0, 0x30);
     moby_update_transform(hero_view().moby.as<int32_t>());
     if (hero_view().word_1cc == 0 && lw(hero_view().moby.as<int32_t>() + 0x94) != 0) {
         const float lo = u2f(0x3d4ccccdu);
@@ -2052,7 +2052,7 @@ void hero_land_fx(int32_t puffs, int32_t sparks, int32_t ring) {
         const float dy = rand_range_f(lo, hi);
         a.z = hero_view().water_z;
         a.y = hero_view().pos.y + dy;
-        spawn_particle_2d_v(a, hero_view().water_z.ee_addr(), 0xffffffffu, rand_range_f(hi, u2f(0x3f19999au)), u2f(0x45a41000u));
+        spawn_particle_2d_v(a, hero_view().water_z.ee_key(), 0xffffffffu, rand_range_f(hi, u2f(0x3f19999au)), u2f(0x45a41000u));
     }
     for (int32_t n = sparks; n > 0; --n) {
         const float ang = rand_angle();

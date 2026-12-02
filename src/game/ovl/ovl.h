@@ -721,6 +721,7 @@ int32_t sub_002604f0(uint32_t obj, uint32_t moby, uint32_t pos, uint32_t ang, ui
 uint32_t spawn_particle_35_v(const Vec4& pos, uint32_t a, uint32_t colour, int32_t mode, uint32_t b, const Vec4& vec, float s0, float s1, float c);  // orig: 0x00272060
 uint32_t spawn_particle_35(uint32_t pos, uint32_t a, uint32_t colour, int32_t mode, uint32_t b, uint32_t vec, float s0, float s1, float c);  // orig: 0x00272060
 int32_t sphere_mesh_collide(uint32_t pos, float radius);  // orig: 0x001f3170
+int32_t sphere_mesh_collide_v(float x, float y, float z, float radius);  // orig: 0x001f3170 (host form: the centre as values)
 int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore, const uint32_t* rec);  // orig: 0x001f2868
 int32_t mobys_in_sphere(uint32_t pos, float radius, uint32_t flags, uint32_t ignore, uint32_t rec);  // orig: 0x001f2868
 int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore);  // orig: 0x001f0d60

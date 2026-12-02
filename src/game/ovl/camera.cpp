@@ -731,7 +731,7 @@ void camera_track() {
     const float across = vec3_length(camera_view().v_166e90.ref());
     camera_view().f_166eb4 = across;
     vec3_scale(camera_view().v_166e90.ref(), camera_view().v_166e90.ref(), fpu_div(1.0f, across));
-    camera_view().v_166e70.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_view().v_166e70.ee_addr());
     if (hero_view().word_2284 == 0x50 && hero_view().state != 0x11) {
         camera_view().hero_smoothed.x = hero_view().pos.x;
         camera_view().hero_smoothed.y = hero_view().pos.y;
@@ -933,7 +933,7 @@ void camera_init() {
     camera_view().facing.copy_from_ee(camera_view().axis.ee_addr());
     camera_view().v_166e50.copy_from_ee(camera_view().axis.ee_addr());
     vec_clear(camera_view().v_166e60.ref());
-    camera_view().v_166e70.copy_from_ee(hero_view().pos.ee_addr());
+    hero_view().pos.copy_to_ee(camera_view().v_166e70.ee_addr());
     const float z = hero_view().pos.z, g = hero_view().rot.z;
     camera_view().f_166ee8 = z;
     camera_view().hero_headings[0] = g;

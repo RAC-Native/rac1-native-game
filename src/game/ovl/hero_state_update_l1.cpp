@@ -302,10 +302,10 @@ void jump_update() {
         }
         sub_002132b8(0.5f, fs6c() + fs6c());
         if (hero_view().state == 9 && hero_view().state_frames < hero_view().word_420 + frame_scale_i(4)) {
-            sub_00233708(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), fs70() * 16.0f * static_cast<float>(hero_view().state_frames));
+            sub_00233708_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), fs70() * 16.0f * static_cast<float>(hero_view().state_frames));
         }
         if (hero_view().state == 0xa && hero_view().state_frames < frame_scale_i(0x22)) {
-            sub_00233708(hero_view().move_vel.ee_addr(), hero_view().move_vel.ee_addr(), fs70() * 53.0f * static_cast<float>(hero_view().state_frames));
+            sub_00233708_v(hero_view().move_vel.ref(), hero_view().move_vel.ref(), fs70() * 53.0f * static_cast<float>(hero_view().state_frames));
         }
         if (hero_view().state_frames < frame_scale_i(10) && 0.2f < hero_view().stick_tilt) {  // a ledge just ahead
             Vec4 a = hero_view().pos.ref();
