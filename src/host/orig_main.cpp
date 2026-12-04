@@ -3490,13 +3490,18 @@ int main(int argc, char** argv) {
                 if (std::getenv("RAC1_CARD_LOG") != nullptr) {  // testing: the memory card's machines and screens as they change
                     uint32_t owned = 0;  // the items owned (0x13d4c0, 0x25 bytes) as a bit mask
                     for (uint32_t i = 0; i < 0x20; ++i) owned |= inventory_view().owned[i] != 0 ? 1u << i : 0u;
-                    static uint32_t last[7] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
-                    const uint32_t now[7] = {lwu(0x0015eeb0), lwu(0x0015eeb4), lwu(0x0013d290 + 0xd4), lwu(0x0013d290 + 0xe4), lwu(OV(0x0015f5c4)),
-                                             lwu(OV(0x001b9cf0) + 4), owned};
+                    uint32_t sums = 0x811c9dc5u;  // the five slots' summaries (0x13d2b0..) as a hash
+                    for (uint32_t a = 0x0013d2b0; a < 0x0013d2b0 + 5 * 0x1c; ++a) sums = (sums ^ lbu(a)) * 0x01000193u;
+                    static uint32_t last[13] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
+                    const uint32_t now[13] = {lwu(0x0015eeb0), lwu(0x0015eeb4), lwu(0x0013d290 + 0xd4), lwu(0x0013d290 + 0xe4), lwu(OV(0x0015f5c4)),
+                                              lwu(OV(0x001b9cf0) + 4), owned, lwu(0x0013d290 + 0xdc), lwu(0x0013d290 + 0x1c), lwu(0x0013d290 + 0xac),
+                                              lwu(0x0013d290 + 0xbc), lwu(0x0013d290 + 0xc8), sums};
                     if (std::memcmp(now, last, sizeof now) != 0) {
-                        std::printf("[card] frame %llu ui %u flags %x machine %u error %x mode %u page %08x level %d slot %d items %08x bolts %d\n",
+                        std::printf("[card] frame %llu ui %u flags %x machine %u error %x mode %u page %08x level %d slot %d items %08x bolts %d"
+                                    " asked %d status %d problems %d answer %d level index %d summaries %08x\n",
                                     static_cast<unsigned long long>(frame), now[0], now[1], now[2], now[3], now[4], now[5], lw(0x0015ed84), lw(0x0013d290 + 0x14), owned,
-                                    lw(0x0015ed98));
+                                    lw(0x0015ed98), static_cast<int32_t>(now[7]), static_cast<int32_t>(now[8]), static_cast<int32_t>(now[9]),
+                                    static_cast<int32_t>(now[10]), static_cast<int32_t>(now[11]), now[12]);
                         std::memcpy(last, now, sizeof now);
                     }
                 }

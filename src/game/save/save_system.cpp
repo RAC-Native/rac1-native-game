@@ -187,19 +187,25 @@ LoadReport card_slots(const fs::path& saves, const std::string& game_dir, const 
         const fs::path p = slot_path(saves, slot);
         std::string why;
         std::error_code ec;
-        if (fs::exists(p, ec)) {
-            if (load_file(p, o, why)) {
-                ++rep.from_r1s;
-            } else {
-                ++rep.unreadable;
-                std::printf("[saves] save %d unreadable, the slot shows no save: %s\n", slot, why.c_str());
-            }
-            continue;
-        }
-        // (a write stopped between its two renames: the save before as .bak, the new one as .tmp)
         fs::path bak = p, tmp = p;
         bak += ".bak";
         tmp += ".tmp";
+        if (fs::exists(p, ec)) {
+            if (load_file(p, o, why)) {
+                ++rep.from_r1s;
+                continue;
+            }
+            std::string w;
+            if (fs::exists(bak, ec) && load_file(bak, o, w)) {
+                ++rep.from_backup;
+                std::printf("[saves] save %d: %s unreadable (%s), %s taken\n", slot, text(p.filename()).c_str(), why.c_str(), text(bak).c_str());
+                continue;
+            }
+            ++rep.unreadable;
+            std::printf("[saves] save %d unreadable, the slot shows no save: %s\n", slot, why.c_str());
+            continue;
+        }
+        // (a write stopped between its two renames: the save before as .bak, the new one as .tmp)
         bool taken = false;
         for (const fs::path& b : {bak, tmp}) {
             if (!fs::exists(b, ec)) continue;
@@ -216,9 +222,11 @@ LoadReport card_slots(const fs::path& saves, const std::string& game_dir, const 
         const SlotFiles& c = card[static_cast<size_t>(slot)];
         if (!c.bin) continue;
         const fs::path from = card_dir / game_dir / ("save" + std::to_string(slot) + ".bin");
+        if (slot_marked(saves, slot)) continue;  // (the slot held a save of this folder: one deleted stays deleted)
         size_t items = 0;
         if (import_slot(p, game_dir, slot, c, items, why)) {
             ++rep.imported;
+            slot_mark(saves, slot, "imported from " + text(from));
             std::printf("[saves] save %d imported from %s%s (%zu items) into %s\n", slot, text(from).c_str(), c.pc ? " and its .pc" : "", items, text(p).c_str());
         } else {
             ++rep.refused;
@@ -269,7 +277,75 @@ bool slot_store(const fs::path& saves, const std::string& game_dir, int slot, co
         return false;
     }
     std::printf("[saves] save %d stored in %s\n", slot, text(p).c_str());
+    slot_mark(saves, slot, "saved");
     return true;
+}
+
+// orig: (host) see save_system.h
+fs::path slot_marker_path(const fs::path& saves, int slot) { return saves / ("save" + std::to_string(slot) + ".used"); }
+
+// orig: (host) see save_system.h
+bool slot_marked(const fs::path& saves, int slot) {
+    std::error_code ec;
+    return fs::exists(slot_marker_path(saves, slot), ec);
+}
+
+// orig: (host) see save_system.h
+bool slot_mark(const fs::path& saves, int slot, const std::string& why) {
+    const fs::path m = slot_marker_path(saves, slot);
+    std::error_code ec;
+    if (fs::exists(m, ec)) return true;
+    fs::create_directories(saves, ec);
+    fs::path tmp = m;
+    tmp += ".tmp";
+    {
+        std::FILE* f = platform::open_file(tmp, "wb");
+        if (f == nullptr) return false;
+        const std::string line = "save " + std::to_string(slot) + " held a save of this folder (" + why +
+                                 "): an older version's save is never imported into it again\n";
+        const bool ok = std::fwrite(line.data(), 1, line.size(), f) == line.size();
+        if (std::fclose(f) != 0 || !ok) {
+            fs::remove(tmp, ec);
+            return false;
+        }
+    }
+    fs::rename(tmp, m, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+// orig: (host) see save_system.h
+SlotSummary slot_summary(const SlotFiles& files) {
+    SlotSummary s;
+    if (!files.bin) return s;
+    r1s::Save save;
+    if (r1s::decode_bin(files.bin_bytes, save, "save")) {
+        r1s::summary_update(save);
+        s.level = save.summary.level;
+        s.bolts = save.summary.bolts;
+        s.challenge = save.summary.challenge;
+        s.play_time = save.summary.play_time;
+        s.clock = save.summary.clock;
+        return s;
+    }
+    // (as 0x24d118 reads the game block at +8: the first five records' data at +0x10, +0x1c, +0x28, +0x34, +0x40)
+    const std::vector<uint8_t>& b = files.bin_bytes;
+    auto u32 = [&b](size_t at) -> uint32_t {
+        return at + 4 <= b.size() ? static_cast<uint32_t>(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (static_cast<uint32_t>(b[at + 3]) << 24)) : 0u;
+    };
+    constexpr size_t g = 8;
+    s.level = static_cast<int32_t>(u32(g + 0x10));
+    s.bolts = u32(g + 0x1c);
+    s.challenge = u32(g + 0x28);
+    s.play_time = u32(g + 0x34);
+    for (size_t i = 0; i < 8; ++i) s.clock[i] = g + 0x40 + i < b.size() ? b[g + 0x40 + i] : 0;
+    const uint32_t len = u32(g), sum = u32(g + 4);
+    const bool whole = g + 8 + static_cast<size_t>(len) <= b.size();
+    s.bad = sum == 0 || !whole || r1s::block_checksum(std::span<const uint8_t>(b.data() + g + 8, whole ? len : 0)) != sum;
+    return s;
 }
 
 }  // namespace rac1::save_system

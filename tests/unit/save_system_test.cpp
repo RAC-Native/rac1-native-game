@@ -214,6 +214,8 @@ void synthetic_part(const fs::path& tmp) {
     write_host(tmp1, cut);
     ss::Slots c4{};
     c4[1] = files_of(synthetic(7, false));
+    CHECK(ss::slot_marked(saves, 1));  // (stored above: marked; taken away here to try the import)
+    fs::remove(ss::slot_marker_path(saves, 1), ec);
     rep = ss::card_slots(saves, kNtsc, card, c4, out3);
     CHECK(rep.from_backup == 0 && rep.imported == 1 && out3[1].bin_bytes == c4[1].bin_bytes);
     // an unreadable .r1s: the slot shows nothing, the card folder's save not imported over it
@@ -238,6 +240,81 @@ void synthetic_part(const fs::path& tmp) {
     fs::remove_all(tmp, ec);
 }
 
+// The game's own reading of a slot's summary (0x24d118 on the game block at +8 of a save<N>.bin: the first five records'
+// data at +0x10, +0x1c, +0x28, +0x34, +0x40 of the block)
+ss::SlotSummary game_summary(const std::vector<uint8_t>& b) {
+    auto u32 = [&b](size_t at) { return uint32_t(b[at]) | uint32_t(b[at + 1]) << 8 | uint32_t(b[at + 2]) << 16 | uint32_t(b[at + 3]) << 24; };
+    ss::SlotSummary m;
+    m.level = static_cast<int32_t>(u32(8 + 0x10));
+    m.bolts = u32(8 + 0x1c);
+    m.challenge = u32(8 + 0x28);
+    m.play_time = u32(8 + 0x34);
+    for (size_t i = 0; i < 8; ++i) m.clock[i] = b[8 + 0x40 + i];
+    return m;
+}
+bool same_summary(const ss::SlotSummary& a, const ss::SlotSummary& b) {
+    return a.level == b.level && a.bolts == b.bolts && a.challenge == b.challenge && a.play_time == b.play_time && a.clock == b.clock;
+}
+
+// The slots' markers (a deleted save not imported again), the .bak taken for an unreadable .r1s, the summaries
+void marker_part(const fs::path& tmp) {
+    std::printf("the markers, the .bak of an unreadable file, the summaries\n");
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    const fs::path saves = tmp / "saves", card = tmp / "card";
+    ss::Slots c{}, out{};
+    c[0] = files_of(synthetic(11, true));
+    c[2] = files_of(synthetic(12, false));
+    ss::LoadReport rep = ss::card_slots(saves, kNtsc, card, c, out);
+    CHECK(rep.imported == 2 && ss::slot_marked(saves, 0) && ss::slot_marked(saves, 2) && !ss::slot_marked(saves, 1));
+    CHECK(fs::file_size(ss::slot_marker_path(saves, 0), ec) > 10 && fs::file_size(ss::slot_marker_path(saves, 0), ec) < 300);
+    // deleted: the .r1s gone, the marker kept, the card folder's save not imported again
+    CHECK(ss::slot_store(saves, kNtsc, 0, ss::SlotFiles{}));
+    CHECK(!fs::exists(ss::slot_path(saves, 0)) && ss::slot_marked(saves, 0));
+    rep = ss::card_slots(saves, kNtsc, card, c, out);
+    CHECK(rep.imported == 0 && rep.from_r1s == 1 && !out[0].bin && out[2].bin);
+    // a slot first written by a store: marked; deleted, a card folder's save in that slot is not imported
+    CHECK(ss::slot_store(saves, kNtsc, 3, files_of(synthetic(13, false))) && ss::slot_marked(saves, 3));
+    CHECK(ss::slot_store(saves, kNtsc, 3, ss::SlotFiles{}));
+    ss::Slots c3{};
+    c3[3] = files_of(synthetic(14, false));
+    rep = ss::card_slots(saves, kNtsc, card, c3, out);
+    CHECK(rep.imported == 0 && !out[3].bin);
+    // a marker that cannot be made: false (its folder a file)
+    write_host(tmp / "a_file", {1});
+    CHECK(!ss::slot_mark(tmp / "a_file" / "saves", 0, "test"));
+    // an unreadable .r1s with its .bak: the .bak's save, both files left
+    const ss::SlotFiles first = files_of(synthetic(15, true)), second = files_of(synthetic(16, true));
+    CHECK(ss::slot_store(saves, kNtsc, 4, first) && ss::slot_store(saves, kNtsc, 4, second));
+    std::vector<uint8_t> broken = read_host(ss::slot_path(saves, 4));
+    broken[0x60] ^= 1;
+    fs::remove(ss::slot_path(saves, 4), ec);
+    write_host(ss::slot_path(saves, 4), broken);
+    rep = ss::card_slots(saves, kNtsc, card, ss::Slots{}, out);
+    CHECK(rep.from_backup == 1 && rep.unreadable == 0 && out[4].bin && out[4].bin_bytes == first.bin_bytes && out[4].pc_bytes == first.pc_bytes);
+    CHECK(read_host(ss::slot_path(saves, 4)) == broken);
+    // unreadable, no .bak: no save
+    fs::path bak = ss::slot_path(saves, 4);
+    bak += ".bak";
+    fs::remove(bak, ec);
+    rep = ss::card_slots(saves, kNtsc, card, ss::Slots{}, out);
+    CHECK(rep.unreadable == 1 && !out[4].bin);
+    // the summaries: the header's equal the game's own reading; a bad checksum read as the game reads it, flagged
+    int same = 0;
+    for (uint32_t seed = 20; seed < 30; ++seed) {
+        const ss::SlotFiles f = files_of(synthetic(seed, seed % 2 == 0));
+        const ss::SlotSummary m = ss::slot_summary(f);
+        if (same_summary(m, game_summary(f.bin_bytes)) && !m.bad) ++same;
+    }
+    CHECK(same == 10);
+    ss::SlotFiles damaged = files_of(synthetic(31, false));
+    damaged.bin_bytes[8 + 0x50] ^= 0x40;
+    const ss::SlotSummary md = ss::slot_summary(damaged);
+    CHECK(md.bad && same_summary(md, game_summary(damaged.bin_bytes)));
+    CHECK(ss::slot_summary(ss::SlotFiles{}).level == -1);
+    fs::remove_all(tmp, ec);
+}
+
 // The card folder's game directory (a copy): every save imported, shown again, stored back and shown again
 void card_part(const fs::path& dir, const fs::path& tmp) {
     std::printf("the saves of a card folder's directory (a copy)\n");
@@ -258,15 +335,18 @@ void card_part(const fs::path& dir, const fs::path& tmp) {
     ss::Slots again{};
     rep = ss::card_slots(saves, game, dir.parent_path(), ss::Slots{}, again);
     CHECK(rep.from_r1s == bins);
-    int same_bin = 0, same_items = 0;
+    int same_bin = 0, same_items = 0, same_sum = 0;
     for (int i = 0; i < ss::kSlots; ++i) {
         if (!c[i].bin) continue;
+        if (same_summary(ss::slot_summary(again[i]), game_summary(c[i].bin_bytes)) && !ss::slot_summary(again[i]).bad) ++same_sum;
         if (again[i].bin_bytes == c[i].bin_bytes) ++same_bin;
         if (again[i].pc == c[i].pc && (!c[i].pc || item_set(again[i].pc_bytes) == item_set(c[i].pc_bytes))) ++same_items;
         CHECK(ss::slot_store(saves, game, i, again[i]));
     }
     std::printf("  shown from the .r1s files: %d save<N>.bin byte-identical, %d with equal items\n", same_bin, same_items);
     CHECK(same_bin == bins && same_items == bins);
+    std::printf("  summaries from the .r1s equal to the game's own reading of the card's save<N>.bin: %d\n", same_sum);
+    CHECK(same_sum == bins);
     ss::Slots third{};
     rep = ss::card_slots(saves, game, dir.parent_path(), ss::Slots{}, third);
     int same3 = 0;
@@ -291,6 +371,7 @@ int main(int argc, char** argv) {
         }
     }
     synthetic_part(tmp / "synthetic");
+    marker_part(tmp / "marker");
     if (!card.empty()) card_part(card, tmp);
     else std::printf("the card folder: none given, skipped\n");
     std::printf("save_system_test: %d checks, %d failed\n", g_checks, g_failed);

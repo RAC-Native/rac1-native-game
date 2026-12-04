@@ -90,7 +90,7 @@ the work block's layout depends on the active camera's type (one layout per type
 by its EE address). `0x167014` (the hero under water) lies among the fixed words but is not camera
 state.
 | The weapons and the items: the ammo, the items owned, the per-item arrays, the gold weapons, the quick-select ring; the item table | `0x13d428..`, `0x13dd70..`, `0x13e520..`, `0x141ea0..`; `0x179ac0..0x17a680` (the overlay's) | `items` (`weapons`, `items_tab`) |
-| The saves: the memory card's machine, a save's two blocks, the save item lists, the saved game-wide words and other game state, the per-level saved arrays | `0x13d1d0..`, `0x14eed0..0x1516d0`, `0x1845c0..0x184980` (the overlay's), the gp area `0x15ed84..0x15eeb8`, ... | `save` (`card`, `save_bufs`, `save_lists`, `game_words`, `game_misc`, `levels`) |
+| The saves: the memory card's machine (with `RAC1_SAVE_FORMAT=r1s` its words written by the save system, `src/game/save/save_system.h`), a save's two blocks, the save item lists, the saved game-wide words and other game state, the per-level saved arrays | `0x13d1d0..`, `0x14eed0..0x1516d0`, `0x1845c0..0x184980` (the overlay's), the gp area `0x15ed84..0x15eeb8`, ... | `save` (`card`, `save_bufs`, `save_lists`, `game_words`, `game_misc`, `levels`) |
 
 The weapons and items (the ammo `0x13d428`, the owned flags `0x13d4c0` and the "given once" flags `0x13d4e8`, the ammo
 bought, gained and spent `0x13dd70 / 0x13de08 / 0x13dea0`, the gold weapons `0x13e520`, the quick-select ring `0x141ea0`:

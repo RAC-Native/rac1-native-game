@@ -115,19 +115,23 @@ With `RAC1_SAVE_FORMAT=r1s` the running game keeps each save slot as one file, `
 empty or `card`, the saves stay on the card folder as above; another value is reported once and the card kept. The
 `.r1s` form is a test for now: the default does not change.
 
-The game still saves and loads through its own card code and the card stand-in, with the same menus, the same card and
-the same steps: only where the bytes of its save files live changes (`src/game/save/save_system.h`, called by
-`libmc.cpp`). For the game's directory of the running disc (`BASCUS-97199RATCHET`, `BESCES-50916RATCHET`):
+In this form the game's card machine does not run: the save system (`src/game/save/save_system.h`) answers the
+game's Save, Load and New Game pages and the planet change's save itself, as a card that is present, formatted and has
+room would, with the same frames and the same words in the game's memory (the traces of a save and of a load are the
+card form's). So the card's own screens (no card, an unformatted card, not enough room) and the save directory's making
+never come up. For the game's directory of the running disc (`BASCUS-97199RATCHET`, `BESCES-50916RATCHET`):
 
-- when the card is inserted, its `save<N>.bin` and `save<N>.pc` are made from the `.r1s` files, as the game wrote them
-  (the blocks' padding bytes too: the checksums cover them), and shown on the card in place of the card folder's;
-- what the game writes into them goes into `save<N>.r1s` when the file is closed (the game's blocks into `CARR` and
-  `PLNT`, the port's items of `save<N>.pc` into `SETT`, `LMOD`, `SESS`, `PLUG`, `QRNG`; the summary in the file's header
-  from the save), one file write a save, the file before kept as `save<N>.r1s.bak`. A line `[saves] save N stored in ...`
-  says so;
-- nothing is written into the card folder's `save<N>.bin` or `save<N>.pc`, nor removed from it;
-- the card folder's other files (the directory, `icon.sys`, `static.ico`, the game's settings file named as the
-  directory) and the other directories stay on the card folder and are written there as before.
+- the slot lists' summaries come from the `.r1s` files' headers (level, bolts, time, challenge mode, clock);
+- a save is read from its `.r1s` into the game (the game's blocks as it wrote them, the blocks' padding bytes too: the
+  checksums cover them; the port's items of `SETT`, `LMOD`, `SESS`, `PLUG`, `QRNG`);
+- a save written goes into `save<N>.r1s` with the port's items, one file write a save, the file before kept as
+  `save<N>.r1s.bak`. A line `[saves] save N stored in ...` says so; when the file cannot be written the game shows its
+  error page for a save that failed, and the slot keeps the save before;
+- the card folder is never written: neither its `save<N>.bin` / `save<N>.pc` nor its other files (the directory,
+  `icon.sys`, `static.ico`, the game's settings file named as the directory, the other directories).
+
+With no card inserted (`RAC1_MEMCARD=0`, or a headless run without `RAC1_MEMCARD_DIR`) the saves are off: the game sees
+no card, as in the card form.
 
 **The saves of 0.x versions** are imported at the start, per slot, when the slot has no `save<N>.r1s` (and no `.bak` or
 `.tmp` of it) and the card folder has its `save<N>.bin`: the file's sizes, every block's length, end record and checksum
@@ -136,15 +140,18 @@ and the record ids (each once in the game's block, the same in all 20 level bloc
 they are (an older version still finds them). A damaged save is not imported: the game sees it as it sees it on the
 card (a damaged slot), and nothing is written. One line per slot: `[saves] save N imported from ...` or `[saves] save N
 not imported from ...: <why>`, then a line with the counts. Once a slot has its `.r1s` the card folder's `save<N>.bin` is
-no longer read.
+no longer read. A slot that has held a save of the saves folder (imported or saved) gets a marker, `save<N>.used` (one
+line of text): it never imports a card folder's save again, so a save deleted stays deleted (the marker is kept when the
+slot's save is deleted).
 
 **A write cut short.** A `.r1s` is written to `save<N>.r1s.tmp`, the file before renamed to `save<N>.r1s.bak`, then the
 new one renamed to `save<N>.r1s`. If the program stops between the two renames, the next start finds no `save<N>.r1s`:
 it takes the `.bak` (the save before), else a `.tmp` that reads whole, with a line. A `.r1s` that cannot be read
-(damaged) leaves its slot empty, with a line; the file stays as it is.
+(damaged): its `.bak` is taken, with a line; with none (or none readable) the slot is empty, with a line. The damaged
+file stays as it is until the slot is saved again.
 
-**New Game** writes the disc's default save into its slot through the same card steps, so it becomes a `.r1s` like any
-save; so do the five default saves the game writes when it makes its directory on a card that has none.
+**New Game** writes the disc's default save into its slot like any save, so it becomes a `.r1s`. A slot with no `.r1s`
+shows as empty.
 
 `rac1-native --save-list <saves folder>` lists the `.r1s` files; `--save-export` writes one back onto a card (below).
 

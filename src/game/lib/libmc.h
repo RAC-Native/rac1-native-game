@@ -13,8 +13,9 @@
 // reaches the directory at once; the card's files are the files the game's code wrote, nothing
 // added). No card inserted: every call on it answers -10 (sceMcResNoCard). Port 1 never has a
 // card. With the saves in the r1s form (RAC1_SAVE_FORMAT=r1s, src/game/save/save_system.h) the
-// game's directory's save<N>.bin and save<N>.pc are made from the saves' .r1s files at the
-// insertion and stored into them when the game closes them, never written to the directory.
+// game's card machine does not run and the save system answers the game's card calls: the card
+// is then only asked whether it is there (mc_card_status, and the boot's own card check), and the
+// save system reads the card folder's older saves at the insertion to import them.
 #ifndef RAC1_GAME_LIB_LIBMC_H
 #define RAC1_GAME_LIB_LIBMC_H
 
@@ -60,6 +61,9 @@ int32_t mc_sync(int32_t mode, uint32_t cmd, uint32_t result);                   
 void mc_card_insert(const std::string& dir);
 void mc_card_remove();
 bool mc_card_present();
+// The answer sceMcGetInfo would give on (port, slot) now, without a command: 0, -1 a card not seen since its insertion,
+// -10 no card (the card then marked seen, as sceMcGetInfo marks it). The save system's answer to the game's card polling.
+int32_t mc_card_status(int32_t port, int32_t slot);
 std::string mc_default_card_dir();
 // testing: the stand-in's state cleared (no card, no command pending), or a command pending set
 void mc_reset();

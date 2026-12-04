@@ -1,29 +1,683 @@
-// The save system's calls on the game's side (save_system.h): the port's items of a slot through the virtual card.
+// The save system's calls on the game's side (save_system.h): the port's items of a slot, and in the r1s form the answers to
+// the game's save menus in place of the card machine.
 #include <game/save/save_system.h>
 
+#include <game/enhance/advanced.h>
 #include <game/lib/libmc.h>
+#include <game/ovl/memory_card.h>
+#include <game/ovl/memory_card_ops.h>
+#include <game/ovl/music_streams.h>
+#include <game/ovl/ovl.h>
+#include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
 #include <runtime/kernel/ee_memory.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
 
 namespace rac1::save_system {
 
 namespace {
-// orig: (host) the card path of slot `slot`'s items: the game's directory (0x13d1d0, "/BASCUS-97199RATCHET": the name the
-// game made from the disc's serial) + "/save<N>.pc"
-std::string items_path(int slot) {
-    std::string dir;
-    for (uint32_t a = 0x0013d1d0; dir.size() < 64; ++a) {
+namespace fs = std::filesystem;
+
+constexpr uint32_t S = 0x0013d290;    // the save block (memory_card_ops.cpp)
+constexpr uint32_t DIR = 0x0013d1d0;  // "/BASCUS-97199RATCHET": the name the game made from the disc's serial
+constexpr uint32_t TOC = 0x00137b80;  // the disc's table of contents: +0x10 / +0x14 save_game.bin's sector / count
+constexpr uint32_t GAME_BLOCK = 0x0014eed0, LEVEL_BLOCK = 0x001506d0;  // a save's two blocks as read / written
+constexpr int32_t kNotFound = -4;
+constexpr int32_t kFreeClusters = 8000;  // the room answered: an empty 8 MB card's free clusters
+
+// orig: (host) a string of the game's memory
+std::string ee_text(uint32_t a) {
+    std::string s;
+    for (; s.size() < 64; ++a) {
         const char c = static_cast<char>(ee_read<uint8_t>(a));
         if (c == 0) break;
-        dir += c;
+        s += c;
     }
-    return dir + "/save" + std::to_string(slot) + ".pc";
+    return s;
+}
+
+// orig: (host) the card path of slot `slot`'s items: the game's directory + "/save<N>.pc"
+std::string items_path(int slot) { return ee_text(DIR) + "/save" + std::to_string(slot) + ".pc"; }
+
+// The r1s form's answers. The card machine's rhythm is kept call for call: a step that sends a card command makes the
+// next call the command's answer (sceMcSync: the command and its result at +0xb8 / +0xbc), a step that sends none clears
+// that; a command sent while one is unanswered is refused and the step tried again. The commands are answered from the
+// slots held here (each slot as the card form's save<N>.bin / save<N>.pc) instead of the virtual card.
+struct Menus {
+    bool inserted = false;  // the slots read (a card inserted)
+    std::string game_dir;   // "BASCUS-97199RATCHET"
+    Slots slots{};          // per slot: its save<N>.bin and save<N>.pc as the card form would hold them
+    bool sync = false;      // the next call answers the command sent (the card machine's +0xcc)
+    bool cmd_on = false;    // a command sent, not answered yet
+    int32_t cmd = 0, result = 0;
+    uint32_t step = 0;      // the operation's step (the card machine's +0xd8)
+    int32_t file = -1;      // the slot whose file is open
+    uint32_t pos = 0;       // its position
+    bool written = false;   // written since its opening
+    std::vector<uint8_t> data;  // its bytes
+    int32_t store = -1;     // a slot written, stored when its items come (advanced_save_written)
+    bool stored = false;    // the last store written
+    SlotFiles before;       // the slot written's files before (put back when it cannot be stored)
+};
+Menus g_m;
+
+uint32_t rec(uint32_t field) { return S + static_cast<uint32_t>(lw(S + 0xc4) * 0xb8) + field; }  // orig: (host) the port's record
+int32_t slot_of() { return lw(rec(0x14)); }                                                       // orig: (host)
+
+// orig: (host) a command sent: false (nothing done) while one is unanswered
+bool send(int32_t cmd, int32_t result) {
+    if (g_m.cmd_on) return false;
+    g_m.cmd_on = true;
+    g_m.cmd = cmd;
+    g_m.result = result;
+    return true;
+}
+
+void stop() {  // orig: (host) the machine's stop: no command, state 0 (polling), port 0
+    g_m.sync = false;
+    sw(S + 0xd4, 0);
+    sw(S + 0xc4, 0);
+}
+
+void fail(uint32_t e) {  // orig: (host) an error and its port, then stop
+    sw(S + 0xe4, e);
+    sw(S + 0xe8, lwu(S + 0xc4));
+    stop();
+}
+
+// orig: (host) the slot's file opened (a slot without a save shows the game's two list sizes only, as a card's default
+// save would); its fd 0, or kNotFound for a slot out of range
+int32_t file_open(int32_t slot) {
+    if (slot < 0 || slot >= kSlots) return kNotFound;
+    g_m.file = slot;
+    g_m.pos = 0;
+    g_m.written = false;
+    const SlotFiles& f = g_m.slots[static_cast<size_t>(slot)];
+    if (f.bin) {
+        g_m.data = f.bin_bytes;
+    } else {
+        g_m.data.assign(8, 0);
+        const uint32_t a = save_list_size(OV(0x001845c0)), b = save_list_size(OV(0x001848c0));
+        for (int i = 0; i < 4; ++i) g_m.data[static_cast<size_t>(i)] = static_cast<uint8_t>(a >> (8 * i));
+        for (int i = 0; i < 4; ++i) g_m.data[static_cast<size_t>(4 + i)] = static_cast<uint8_t>(b >> (8 * i));
+    }
+    return 0;
+}
+
+// orig: (host) bytes of the open file into the game's memory; the count read
+int32_t file_read(uint32_t buf, int32_t size) {
+    const size_t have = g_m.pos < g_m.data.size() ? g_m.data.size() - g_m.pos : 0;
+    const uint32_t n = size <= 0 ? 0u : static_cast<uint32_t>(std::min<size_t>(static_cast<size_t>(size), have));
+    for (uint32_t i = 0; i < n; ++i) ee_write<uint8_t>(buf + i, g_m.data[g_m.pos + i]);
+    g_m.pos += n;
+    return static_cast<int32_t>(n);
+}
+
+// orig: (host) bytes of the game's memory into the open file; the count written
+int32_t file_write(uint32_t buf, int32_t size) {
+    const uint32_t n = size <= 0 ? 0u : static_cast<uint32_t>(size);
+    if (g_m.pos + n > g_m.data.size()) g_m.data.resize(g_m.pos + n);
+    for (uint32_t i = 0; i < n; ++i) g_m.data[g_m.pos + i] = ee_read<uint8_t>(buf + i);
+    g_m.pos += n;
+    g_m.written = true;
+    return static_cast<int32_t>(n);
+}
+
+// orig: (host) the open file's position (origin 0 the start, 1 the position, 2 the end)
+int32_t file_seek(int32_t offset, int32_t origin) {
+    const int64_t base = origin == 1 ? g_m.pos : origin == 2 ? static_cast<int64_t>(g_m.data.size()) : 0;
+    g_m.pos = static_cast<uint32_t>(std::max<int64_t>(0, base + offset));
+    return static_cast<int32_t>(g_m.pos);
+}
+
+// orig: (host) the open file closed: written, the slot's save bytes replaced (stored with its items: save_written)
+int32_t file_close() {
+    if (g_m.file >= 0 && g_m.written) {
+        SlotFiles& f = g_m.slots[static_cast<size_t>(g_m.file)];
+        g_m.before = f;
+        f.bin = true;
+        f.bin_bytes = std::move(g_m.data);
+        f.time = std::time(nullptr);
+        g_m.store = g_m.file;
+    }
+    g_m.file = -1;
+    g_m.data.clear();
+    g_m.written = false;
+    return 0;
+}
+
+// orig: (host) a slot's files stored into its .r1s; false (a line said) when they were not
+bool store_slot(int slot) {
+    if (g_m.store == slot) g_m.store = -1;
+    g_m.stored = !g_m.game_dir.empty() && slot_store(saves_dir(), g_m.game_dir, slot, g_m.slots[static_cast<size_t>(slot)]);
+    return g_m.stored;
+}
+
+// orig: (host) a save written into slot `slot`: the port's items asked for (advanced_save_written: items_write stores the
+// slot with them, one file write); stored without new items when none came. False when it could not be stored: the
+// slot's save is then the file's again
+bool save_written(int slot) {
+    g_m.store = slot;
+    g_m.stored = false;
+    advanced_save_written(slot);
+    if (g_m.store == slot) store_slot(slot);
+    if (!g_m.stored) g_m.slots[static_cast<size_t>(slot)] = g_m.before;
+    return g_m.stored;
+}
+
+// The card machine's step for the state `st`, as memory_card_ops.cpp's card_step does it on its success paths, its
+// commands answered from the slots held here. The card's own failures (no room, unformatted, a file missing) cannot
+// happen; a store that fails answers as the card's close failing (0x2c).
+// orig: (host) 0x0024b690's steps, the r1s form
+void step(uint32_t st, uint32_t sp) {
+    const int32_t bc = lw(S + 0xbc);
+    uint32_t d8 = g_m.step;
+    switch (st) {
+        case 0: {  // the card asked for (sceMcGetInfo)
+            if (lw(S + 0xc4) < 0) sw(S + 0xc4, 0);
+            if (g_m.cmd_on) return;
+            const int32_t r = mc_card_status(lw(rec(0)), lw(rec(4)));
+            const bool card = r != -10;
+            sw(rec(8), card ? 2u : 0u);
+            if (card) {
+                sw(rec(0xc), static_cast<uint32_t>(kFreeClusters));
+                sw(rec(0x10), 1);
+            }
+            send(1, r);
+            sw(S + 0xd4, 1);
+            return;
+        }
+        case 1:
+            if (lw(S + 0xbc) != 0) {
+                sw(rec(0x14), static_cast<uint32_t>(-3));
+                sw(rec(0x1c), lwu(S + 0xbc));
+                sw(rec(0xac), 0xffffffffu);
+            }
+            {
+                const int32_t p = lw(S + 0xc4) + 1;
+                sw(S + 0xc4, static_cast<uint32_t>(p));
+                sw(S + 0xd4, 0 < p ? 2u : 0u);
+            }
+            g_m.sync = false;
+            return;
+        case 2: {  // idle: an operation asked for started on its port
+            const int32_t op = lw(S + 0xdc);
+            if (op < 0) {
+                const int32_t n = lw(S + 0xc4) + 1;
+                sw(S + 0xc4, static_cast<uint32_t>(n));
+                if (!(n < 0x1f)) {
+                    sw(S + 0xd4, 0);
+                    sw(S + 0xc4, 0);
+                }
+                g_m.sync = false;
+                return;
+            }
+            if (lw(S + 0x1c) == 0) {
+                const int32_t p = lw(S + 0xe0);
+                if (p < 0) {
+                    sw(S + 0xe4, 0x271a);
+                } else {
+                    sw(S + 0xc4, static_cast<uint32_t>(p));
+                    sw(S + 0xd4, static_cast<uint32_t>(op));
+                    sw(S + 0xe4, 0);
+                }
+            }
+            sw(S + 0xe0, 0xffffffffu);
+            sw(S + 0xdc, 0xffffffffu);
+            g_m.sync = false;
+            return;
+        }
+        case 3:  // format / unformat: the card is formatted, nothing to do
+        case 5:
+            g_m.sync = false;
+            sw(S + 0xd4, 2);
+            return;
+        case 4:
+        case 6:
+            stop();
+            return;
+        case 7:  // the save's directory: always there
+            if (!send(0xc, 0)) return;
+            g_m.step = 0;
+            sw(S + 0xd4, 8);
+            return;
+        case 8:  // save0's two sizes checked against the game's lists, then the summaries
+            switch (d8) {
+                case 0:
+                    if (lw(rec(0x14)) < 0) sw(rec(0x14), 0xffffffffu);
+                    g_m.sync = false;
+                    g_m.step = 1;
+                    return;
+                case 1:
+                    if (g_m.cmd_on) return;
+                    send(2, file_open(0));
+                    g_m.step = 2;
+                    return;
+                case 2:
+                    g_m.step = 3;
+                    g_m.sync = false;
+                    return;
+                case 3:
+                    if (g_m.cmd_on) return;
+                    send(5, file_read(rec(0xb0), 8));
+                    g_m.step = 4;
+                    return;
+                case 4:
+                    sw(rec(0xac), 0);
+                    if (lwu(rec(0xb0)) != save_list_size(OV(0x001845c0))) sw(rec(0xac), lwu(rec(0xac)) + 1);
+                    if (lwu(rec(0xb4)) != save_list_size(OV(0x001848c0))) sw(rec(0xac), lwu(rec(0xac)) + 1);
+                    g_m.sync = false;
+                    g_m.step = 5;
+                    return;
+                case 5:
+                    if (g_m.cmd_on) return;
+                    send(3, file_close());
+                    g_m.sync = false;
+                    sw(S + 0xd4, 0x15);
+                    return;
+            }
+            return;
+        case 9:  // the directory and its default saves made: nothing to make, the card's answer at once
+        case 0xa:
+            sw(S + 0x14, 0xffffffffu);
+            sw(S + 0xac, 0);
+            sw(S + 0xd4, 0);
+            sw(S + 0xc4, 0);
+            return;
+        case 0xb:  // the save data deleted: the five slots' .r1s (their markers kept)
+        case 0xc:
+            sw(rec(0x14), static_cast<uint32_t>(-2));
+            for (int n = 0; n < kSlots; ++n) {
+                g_m.slots[static_cast<size_t>(n)] = SlotFiles{};
+                if (!g_m.game_dir.empty()) slot_store(saves_dir(), g_m.game_dir, n, SlotFiles{});
+            }
+            stop();
+            return;
+        case 0xd:  // a save read into the game: the slot +0x14
+            if (slot_of() < 0) {
+                g_m.sync = false;
+                sw(S + 0xe4, 0x13);
+                sw(S + 0xd4, 0);
+                sw(S + 0xc4, 0);
+                return;
+            }
+            sw(S + 0xc8, 0);
+            sw(S + 0xd4, 0xe);
+            g_m.step = 0;
+            d8 = 0;
+            [[fallthrough]];
+        case 0xe:
+        case 0x17: {  // (0x17: a slot's summary, the slot +0x18)
+            const bool summary = lw(S + 0xd4) == 0x17;
+            auto short_io = [&](int32_t r) {  // (a short read: the card's code 0x1b, the file closed)
+                sw(S + 0xe8, lwu(S + 0xc4));
+                sw(S + 0xe4, 0x1b);
+                (void)r;
+                if (g_m.cmd_on) return;
+                send(3, file_close());
+                stop();
+            };
+            switch (d8) {
+                case 0:
+                    if (g_m.cmd_on) return;
+                    send(2, file_open(lw(rec(summary ? 0x18 : 0x14))));
+                    g_m.step = d8 + 1;
+                    return;
+                case 1:
+                    if (bc >= 0) {
+                        g_m.step = 2;
+                        g_m.sync = false;
+                        return;
+                    }
+                    sw(S + 0xe8, lwu(S + 0xc4));
+                    sw(S + 0xe4, 0x16);
+                    sw(S + 0xc4, 0);
+                    sw(S + 0xd4, 0);
+                    g_m.sync = false;
+                    return;
+                case 2:
+                    if (g_m.cmd_on) return;
+                    send(5, file_read(rec(0xb0), 8));
+                    g_m.step = 3;
+                    return;
+                case 3:
+                    if (bc == 8) {
+                        g_m.sync = false;
+                        g_m.step = 4;
+                        return;
+                    }
+                    short_io(bc);
+                    return;
+                case 4: {  // the game's block (a summary: from the slot's .r1s header, nothing read)
+                    if (summary) {
+                        if (g_m.cmd_on) return;
+                        send(5, lw(rec(0xb0)));
+                        g_m.step = 5;
+                        return;
+                    }
+                    const int32_t n = static_cast<int32_t>(lwu(rec(0xb0)));
+                    if (!(n < 0x1801)) debug_trap();
+                    if (g_m.cmd_on) return;
+                    send(5, file_read(GAME_BLOCK, n));
+                    g_m.step = 5;
+                    return;
+                }
+                case 5:
+                    if (summary) {
+                        const int32_t n = lw(rec(0x18));
+                        const SlotSummary m = slot_summary(g_m.slots[static_cast<size_t>(n)]);
+                        const uint32_t r = S + static_cast<uint32_t>(n * 0x1c + lw(S + 0xc4) * 0xb8);
+                        sw(r + 0x38, m.bad ? 1u : 0u);
+                        sw(r + 0x20, static_cast<uint32_t>(m.level));
+                        sw(r + 0x24, m.bolts);
+                        sw(r + 0x28, m.challenge);
+                        sw(r + 0x2c, m.play_time);
+                        for (uint32_t i = 0; i < 8; ++i) sb(r + 0x30 + i, m.clock[i]);
+                        g_m.step = 8;
+                        g_m.sync = false;
+                        return;
+                    }
+                    if (bc == static_cast<int32_t>(lwu(rec(0xb0)))) {
+                        sw(rec(0xac), static_cast<uint32_t>(save_block_read(GAME_BLOCK, 0, OV(0x001845c0))));
+                        g_m.step = 6;
+                        g_m.sync = false;
+                        return;
+                    }
+                    short_io(bc);
+                    return;
+                case 6: {  // a level's block
+                    const int32_t n = static_cast<int32_t>(lwu(rec(0xb4)));
+                    if (!(n < 0x1001)) debug_trap();
+                    if (g_m.cmd_on) return;
+                    send(5, file_read(LEVEL_BLOCK, n));
+                    g_m.step = 7;
+                    return;
+                }
+                case 7:
+                    if (bc == static_cast<int32_t>(lwu(rec(0xb4)))) {
+                        const int32_t bad = save_block_read(LEVEL_BLOCK, lw(S + 0xc8), OV(0x001848c0));
+                        sw(rec(0xac), lwu(rec(0xac)) + static_cast<uint32_t>(bad));
+                        const int32_t n = lw(S + 0xc8) + 1;
+                        sw(S + 0xc8, static_cast<uint32_t>(n));
+                        g_m.step = n < 0x14 ? 6u : 8u;
+                        g_m.sync = false;
+                        return;
+                    }
+                    short_io(bc);
+                    return;
+                case 8:
+                    if (g_m.cmd_on) return;
+                    send(3, file_close());
+                    if (!summary) {
+                        advanced_save_loaded(slot_of());  // enhancement: the port's items of this save
+                        sw(S + 0xc4, 0);
+                        sw(S + 0xd4, 0);
+                        return;
+                    }
+                    g_m.sync = false;
+                    sw(S + 0xd4, 0x16);
+                    return;
+            }
+            return;
+        }
+        case 0xf:  // the game saved into its slot (+0x14), when its save is sound
+            if (lw(rec(0xac)) != 0) {
+                g_m.sync = false;
+                sw(S + 0xe4, 0x2717);
+                sw(S + 0xd4, 0);
+                sw(S + 0xc4, 0);
+                return;
+            }
+            if (slot_of() < 0) {
+                g_m.sync = false;
+                sw(S + 0xe4, 0x1d);
+                sw(S + 0xd4, 0);
+                sw(S + 0xc4, 0);
+                return;
+            }
+            g_m.step = 0;
+            sw(S + 0xd4, 0x10);
+            d8 = 0;
+            [[fallthrough]];
+        case 0x10:
+            switch (d8) {
+                case 0:
+                    if (g_m.cmd_on) return;
+                    send(2, file_open(slot_of()));
+                    g_m.step = 1;
+                    return;
+                case 1:
+                    g_m.step = 2;
+                    g_m.sync = false;
+                    return;
+                case 2:  // past the two sizes
+                    if (g_m.cmd_on) return;
+                    send(4, file_seek(8, 0));
+                    g_m.step = 3;
+                    return;
+                case 3:
+                    g_m.step = 4;
+                    return;
+                case 4:  // the game's block
+                    if (g_m.cmd_on) return;
+                    send(6, file_write(GAME_BLOCK, static_cast<int32_t>(save_list_size(OV(0x001845c0)))));
+                    g_m.step = 5;
+                    return;
+                case 5:
+                    g_m.step = 6;
+                    return;
+                case 6:  // to the level's place (+0xc8)
+                    if (lw(S + 0xc8) == 0) {
+                        g_m.step = 8;
+                        return;
+                    }
+                    if (g_m.cmd_on) return;
+                    send(4, file_seek(lw(S + 0xc8) * static_cast<int32_t>(save_list_size(OV(0x001848c0))), 1));
+                    g_m.step = 7;
+                    return;
+                case 7:
+                    g_m.step = 8;
+                    return;
+                case 8:  // the level's block
+                    if (g_m.cmd_on) return;
+                    send(6, file_write(LEVEL_BLOCK, static_cast<int32_t>(save_list_size(OV(0x001848c0)))));
+                    g_m.step = 9;
+                    return;
+                case 9:
+                    g_m.step = 0xa;
+                    return;
+                case 0xa: {
+                    if (g_m.cmd_on) return;
+                    const int32_t slot = g_m.file;
+                    send(3, file_close());
+                    if (slot >= 0 && !save_written(slot)) {  // (the save not stored: as the card's close failing)
+                        sw(S + 0xe4, 0x2c);
+                        sw(S + 0xe8, lwu(S + 0xc4));
+                    }
+                    sw(S + 0xc4, 0);
+                    sw(S + 0xd4, 0);
+                    return;
+                }
+            }
+            return;
+        case 0x11: {  // save_game.bin read (its step 0x12), as the card machine does it
+            level_buffer_room(lwu(TOC + 0x14) << 11, sp + 0x50, sp + 0x54);
+            stream_disc_read(lwu(sp + 0x50), lwu(TOC + 0x10), lwu(TOC + 0x14));
+            g_m.step = 0x12;
+            g_m.sync = false;
+            return;
+        }
+        case 0x12:
+            if (lh(0x001516d8) != 0) {
+                g_m.sync = false;
+                return;
+            }
+            level_buffer_room(lwu(TOC + 0x14) << 11, sp + 0x58, sp + 0x5c);
+            g_m.step = 0x13;
+            sw(S + 0xec, lwu(sp + 0x58) + lwu(lwu(sp + 0x58) + 0x10));
+            g_m.sync = false;
+            return;
+        case 0x13:  // a save image (+0xec) written to the slot +0x14
+            if (lw(rec(0xac)) != 0) {
+                g_m.sync = false;
+                sw(S + 0xe4, 0x2718);
+                sw(S + 0xd4, 0);
+                sw(S + 0xc4, 0);
+                return;
+            }
+            if (slot_of() < 0) {
+                g_m.sync = false;
+                sw(S + 0xe4, 0x27);
+                sw(S + 0xd4, 0);
+                sw(S + 0xc4, 0);
+                return;
+            }
+            sw(S + 0xc8, 0);
+            sw(S + 0xd4, 0x14);
+            g_m.step = 0;
+            d8 = 0;
+            [[fallthrough]];
+        case 0x14:
+            if (d8 == 0) {
+                if (g_m.cmd_on) return;
+                send(2, file_open(slot_of()));
+                g_m.step = 1;
+                return;
+            }
+            if (d8 == 1) {
+                if (g_m.cmd_on) return;
+                const int32_t size = static_cast<int32_t>(save_list_size(OV(0x001845c0)) + save_list_size(OV(0x001848c0)) * 0x14 + 8);
+                send(6, file_write(lwu(S + 0xec), size));
+                g_m.step = 2;
+                return;
+            }
+            if (d8 == 2) {
+                if (g_m.cmd_on) return;
+                const int32_t slot = g_m.file;
+                send(3, file_close());
+                g_m.step = 3;
+                g_m.store = slot;
+                return;
+            }
+            if (d8 == 3) {
+                const int32_t slot = g_m.store;
+                if (slot >= 0 && !save_written(slot)) fail(0x2c);
+                else stop();
+            }
+            return;
+        case 0x15:  // the slots' summaries: from slot 0
+            sw(S + 0xd4, 0x16);
+            sw(rec(0x18), 0xffffffffu);
+            sw(S + 0xc8, 0);
+            return;
+        case 0x16: {  // the next slot (5)
+            const int32_t n = lw(rec(0x18)) + 1;
+            sw(rec(0x18), static_cast<uint32_t>(n));
+            if (n < 5) {
+                g_m.step = 0;
+                sw(S + 0xd4, 0x17);
+                return;
+            }
+            stop();
+            return;
+        }
+    }
 }
 }  // namespace
 
 // orig: (host) see save_system.h
-bool items_write(int slot, const std::vector<uint8_t>& bytes) { return mc_card_file_write(items_path(slot), bytes); }
+bool items_write(int slot, const std::vector<uint8_t>& bytes) {
+    if (format() != Format::R1s) return mc_card_file_write(items_path(slot), bytes);
+    if (slot < 0 || slot >= kSlots || !g_m.inserted) return false;
+    SlotFiles& f = g_m.slots[static_cast<size_t>(slot)];
+    if (!f.bin) return false;
+    f.pc = true;
+    f.pc_bytes = bytes;
+    return store_slot(slot);
+}
 
 // orig: (host) see save_system.h
-bool items_read(int slot, std::vector<uint8_t>& out) { return mc_card_file_read(items_path(slot), out); }
+bool items_read(int slot, std::vector<uint8_t>& out) {
+    if (format() != Format::R1s) return mc_card_file_read(items_path(slot), out);
+    if (slot < 0 || slot >= kSlots || !g_m.inserted) return false;
+    const SlotFiles& f = g_m.slots[static_cast<size_t>(slot)];
+    if (!f.bin || !f.pc) return false;
+    out = f.pc_bytes;
+    return true;
+}
+
+// orig: (host) see save_system.h
+bool menus_on() { return format() == Format::R1s; }
+
+// orig: (host) see save_system.h
+void menus_insert(const std::string& card_dir) {
+    g_m.inserted = false;
+    g_m.slots = Slots{};
+    g_m.game_dir = ee_text(DIR);
+    if (!g_m.game_dir.empty() && g_m.game_dir[0] == '/') g_m.game_dir.erase(0, 1);
+    if (g_m.game_dir.empty() || g_m.game_dir.find('/') != std::string::npos) {
+        std::printf("[saves] RAC1_SAVE_FORMAT=r1s: the game's card directory is not known, no saves\n");
+        g_m.game_dir.clear();
+        return;
+    }
+    Slots card{};  // the card folder's saves of the game directory (an older version's), for the import
+    const fs::path root(card_dir);
+    for (int n = 0; n < kSlots; ++n) {
+        SlotFiles& f = card[static_cast<size_t>(n)];
+        const fs::path base = root / g_m.game_dir / ("save" + std::to_string(n));
+        std::error_code ec;
+        for (const bool pc : {false, true}) {
+            fs::path p = base;
+            p += pc ? ".pc" : ".bin";
+            if (!fs::is_regular_file(p, ec)) continue;
+            std::ifstream in(p, std::ios::binary);
+            std::vector<uint8_t> d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (pc) {
+                f.pc = true;
+                f.pc_bytes = std::move(d);
+            } else {
+                f.bin = true;
+                f.bin_bytes = std::move(d);
+                f.time = std::time(nullptr);
+            }
+        }
+    }
+    const fs::path saves = saves_dir();
+    const LoadReport rep = card_slots(saves, g_m.game_dir, root, card, g_m.slots);
+    g_m.inserted = true;
+    std::printf("[saves] the saves: %s (save<N>.r1s; %d read, %d from a .bak or .tmp, %d imported, %d not imported, %d unreadable)\n",
+                saves.generic_string().c_str(), rep.from_r1s, rep.from_backup, rep.imported, rep.refused, rep.unreadable);
+}
+
+// The card machine's call, the r1s form: the answer to the command sent (its sync), else the state's step (as
+// card_machine 0x24b690 does it, memory_card_ops.cpp).
+// orig: (host) see save_system.h
+void menus_step() {
+    static bool said = false;
+    if (!said) {
+        said = true;
+        std::printf("[saves] the save system answers the card's calls (RAC1_SAVE_FORMAT=r1s: the card machine does not run)\n");
+        g_m.sync = lw(S + 0xcc) != 0;  // (the machine's word as the game starts with it: set, the first call is an answer)
+    }
+    if (g_m.sync) {
+        if (g_m.cmd_on) {
+            sw(S + 0xb8, static_cast<uint32_t>(g_m.cmd));
+            sw(S + 0xbc, static_cast<uint32_t>(g_m.result));
+            g_m.cmd_on = false;
+        }
+        g_m.sync = false;
+        return;
+    }
+    const uint32_t st = lwu(S + 0xd4);
+    g_m.sync = true;
+    if (!(st < 0x18)) return;
+    const uint32_t sp = ee_stack_alloc(0x60);
+    step(st, sp);
+    ee_stack_free(0x60);
+}
 
 }  // namespace rac1::save_system
