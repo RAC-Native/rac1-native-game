@@ -2,6 +2,7 @@
 // shared_env_objects.cpp). Level 12 only: the addresses are Hoven's (`orig: L12:`). Registered in hoven_mobys.cpp.
 //
 // The moby: +0x20 the state (0 set up, 1 running); the pvars: +0xc the box the camera must be in (-1: anywhere).
+#include <game/camera/cameras.h>
 #include <game/ovl/aridia_mobys.h>
 #include <game/ovl/hoven_mobys.h>
 #include <game/ovl/ovl.h>
@@ -22,7 +23,7 @@ void hov_class293_update_l12(uint32_t m) {
         break;
     case 1: {
         const int32_t box = lw(lwu(m + 0x78) + 0xc);
-        if (box == -1 || point_in_box(L12_ADDR(0x00167240), box) != 0) draw_hook_add_dc80_l2(L12_ADDR(0x002e71b0), m);
+        if (box == -1 || point_in_box(camera_view().position.ee_addr(), box) != 0) draw_hook_add_dc80_l2(L12_ADDR(0x002e71b0), m);
         break;
     }
     default:

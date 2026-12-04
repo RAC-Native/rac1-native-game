@@ -4,6 +4,7 @@
 // easing off by their place and the race's attempts, with the board's tricks in the air. Ported by hand from Rilgar's
 // own code (L5:0x307910 and its helpers 0x2f8718, 0x306d30, 0x306e10, 0x307358, 0x307470, 0x307480, 0x307570), the
 // original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
@@ -211,7 +212,7 @@ void ril_307570_l5(uint32_t m) {
 // orig: L5:0x00307910
 void ril_class717_update_l5(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L5_ADDR(0x001671c0u))) < 29.0f) {  // near the camera
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 29.0f) {  // near the camera
         moby_floor_band(m);
         sb(m + 0x7f, 0x17);
     }

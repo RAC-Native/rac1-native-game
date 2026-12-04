@@ -4,6 +4,7 @@
 // (or swinging) inside the blowing box (+0x00) it pushes him (his velocity +0xf0) with a force that fades over +0x508
 // frames (+0x50a / +0x50c); once he leaves it the push dies away over 0x161c04 frames (+0xc / +0x10; +0xe = pushing).
 // Pvars: +0x08 the force, +0x14 / +0x18 / +0x1c the box's half sizes (the first doubled).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -78,9 +79,9 @@ void class610_motes_update(uint32_t m) {
         vec3_scale(step, dir, lwc1(pv + 0x440u + (static_cast<uint32_t>(k) << 2)));
         vec3_add(V(p), V(p), step);
         if (inside == 0) continue;
-        if (!(abs_f(fpu_sub(lwc1(p + 0x0), lwc1(L14_ADDR(0x001674c0)))) < 8.0f)) continue;
-        if (!(abs_f(fpu_sub(lwc1(p + 0x4), lwc1(L14_ADDR(0x001674c4)))) < 8.0f)) continue;
-        if (!(u2f(0x4016cbe4u) < angle_dist(lwc1(m + 0x48), lwc1(L14_ADDR(0x001674d8))))) continue;
+        if (!(abs_f(fpu_sub(lwc1(p + 0x0), camera_view().position.x)) < 8.0f)) continue;
+        if (!(abs_f(fpu_sub(lwc1(p + 0x4), camera_view().position.y)) < 8.0f)) continue;
+        if (!(u2f(0x4016cbe4u) < angle_dist(lwc1(m + 0x48), camera_view().angles.z))) continue;
         if (frame_scale_i(20) < lh(h + 0x320)) sh(h + 0x320, static_cast<uint16_t>(frame_scale_i(20)));
     }
     draw_callback_add(L14_ADDR(0x002eb810), m);

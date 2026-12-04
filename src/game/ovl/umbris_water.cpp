@@ -8,6 +8,7 @@
 // Class 902's pvars: its levels +0x0 (high) and +0x4 (low), whether it starts high +0x8, starts flooding +0xc, the
 // volume that sets the flood going +0x10, its tile +0x14 (-1: none), a timer +0x18. Its state +0x20, its group +0x21,
 // the group's commands +0xbc (4: down, 8: up), its water level its z +0x18.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -227,7 +228,7 @@ void umb_class1018_update_l7(uint32_t m) {
         sb(m + 0x30, 0xff);
         sb(m + 0x20, 1);
     } else if (st == 1) {
-        if (point_in_box(L7_ADDR(0x00166e40), lw(lwu(m + 0x78))) == 0) draw_hook_add_dc80_l2(L7_ADDR(0x0030d420), m);
+        if (point_in_box(camera_view().position.ee_addr(), lw(lwu(m + 0x78))) == 0) draw_hook_add_dc80_l2(L7_ADDR(0x0030d420), m);
     }
 }
 

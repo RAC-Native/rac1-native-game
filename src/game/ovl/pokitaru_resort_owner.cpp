@@ -4,6 +4,7 @@
 // +0x90 ..) is near, has the hero carry the switches (+0xf0 / +0xf4) to their places, opens the gate (class 65, +0x104)
 // and at the end gives the O2 Mask (item 6) and asks for the level change. On a PAL 2.00 disc the scene's walk-to
 // flag is the 1.02 build's byte (see pok_2d14b0_l11). The original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/pokitaru_own.h>
@@ -565,7 +566,7 @@ void pok_2d14b0_l11(uint32_t m) {
 // orig: L11:0x002d0fa8
 void pok_class114_update_l11(uint32_t m) {
     class_mates_mark_fixed(m, 0);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L11_ADDR(0x001677c0u))) < 38.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 38.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x1e);
     }

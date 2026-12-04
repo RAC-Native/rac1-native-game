@@ -14,6 +14,7 @@
 //
 // States (the table L17:0x1e6fc0, 7): 0 set up, 1 / 2 on its path (2: hit, bursts), 3 off screen, 4 hidden, 5 in formation,
 // 6 crashed (bursts).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
@@ -70,7 +71,7 @@ void in_formation(uint32_t m, uint32_t pv) {
     const uint32_t aim = sp + 0x80, shot = sp + 0x90, muzzle = sp + 0xa0, target = sp + 0xb0, seek = sp + 0xc0;
     swc1(seek, 0.0f);
     // the camera's angles, rolled level and pitched within 15 degrees, to a matrix
-    lq_sq(cam, L17_ADDR(0x001676d0));
+    lq_sq(cam, camera_view().angles.ee_addr());
     const float pitch = lwc1(cam + 4);
     swc1(cam, 0.0f);
     if (u2f(0x3e860a92u) < pitch) swc1(cam + 4, u2f(0x3e860a92u));
@@ -81,7 +82,7 @@ void in_formation(uint32_t m, uint32_t pv) {
     // its slot: 8 out from the camera at the slot's angle (45 + 90 degrees x +0x88), 20 ahead
     const float angle = angle_add(u2f(0x3f490fdbu), fpu_mul(static_cast<float>(lw(pv + 0x88)), u2f(0x3fc90fdbu)));
     vec3_set_length(V(step), V(sp + 0x50), fpu_mul(sin_vu(angle), 8.0f));
-    vec3_add(V(slot), V(L17_ADDR(0x001676c0)), V(step));
+    vec3_add(V(slot), camera_view().position.ref(), V(step));
     vec3_set_length(V(step), V(sp + 0x60), fpu_mul(cos_vu(angle), 8.0f));
     vec3_add(V(slot), V(slot), V(step));
     vec3_set_length(V(step), V(rows), 20.0f);

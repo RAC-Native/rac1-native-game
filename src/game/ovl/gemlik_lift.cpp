@@ -17,6 +17,7 @@
 // is held after a ride (then let go: hero_set_state 0), no "armed" flag (it waits again as soon as the hero is off it).
 // Its states (the table L13:0x1f56b0): 0 set up (to 4), 1 the camera's move, 2 / 3 ride to +0x60 / +0x64, 4 / 5 wait
 // at +0x60 / +0x64, 6 / 7 stopped there.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -96,11 +97,11 @@ void gml_class21_update_l13(uint32_t m) {
             const float left = fpu_div(fpu_sub(1.0f, now), fpu_sub(1.0f, before));  // (the part of the way still to go, kept from the camera's place)
             const uint32_t pos = sp + 0x30, ang = sp + 0x40, d = sp + 0x20;
             gml_2b4060_l13(m, pos, ang);
-            vec3_sub(V(d), V(L13_ADDR(0x001670c0)), V(pos));
+            vec3_sub(V(d), camera_view().position.ref(), V(pos));
             vec3_scale(V(d), V(d), left);
             vec3_add(V(pos), V(pos), V(d));
-            swc1(ang + 4, angle_add(fpu_mul(angle_sub(lwc1(L13_ADDR(0x001670d4)), lwc1(ang + 4)), left), lwc1(ang + 4)));
-            swc1(ang + 8, angle_add(fpu_mul(angle_sub(lwc1(L13_ADDR(0x001670d8)), lwc1(ang + 8)), left), lwc1(ang + 8)));
+            swc1(ang + 4, angle_add(fpu_mul(angle_sub(camera_view().angles.y, lwc1(ang + 4)), left), lwc1(ang + 4)));
+            swc1(ang + 8, angle_add(fpu_mul(angle_sub(camera_view().angles.z, lwc1(ang + 8)), left), lwc1(ang + 8)));
             uid5_set_pvar_80(pos);
             uid5_set_pvar_90(ang);
         } else {
@@ -156,7 +157,7 @@ void gml_class21_update_l13(uint32_t m) {
             sb(m + 0xbc, lbu(m + 0x20) == 5 ? 2 : 3);
             sb(m + 0x20, 1);
             hero_set_state(0x72, 1);
-            camera_scripted_set(L13_ADDR(0x001670c0), L13_ADDR(0x001670d0), 1, 0, 0);
+            camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             sw(pv + 0x70, 0);
             break;
         }
@@ -228,11 +229,11 @@ void gml_class1270_update_l13(uint32_t m) {
             const float left = fpu_div(fpu_sub(1.0f, now), fpu_sub(1.0f, before));
             const uint32_t pos = sp + 0x30, ang = sp + 0x40, d = sp + 0x20;
             gml_30ad38_l13(m, pos, ang);
-            vec3_sub(V(d), V(L13_ADDR(0x001670c0)), V(pos));
+            vec3_sub(V(d), camera_view().position.ref(), V(pos));
             vec3_scale(V(d), V(d), left);
             vec3_add(V(pos), V(pos), V(d));
-            swc1(ang + 4, angle_add(fpu_mul(angle_sub(lwc1(L13_ADDR(0x001670d4)), lwc1(ang + 4)), left), lwc1(ang + 4)));
-            swc1(ang + 8, angle_add(fpu_mul(angle_sub(lwc1(L13_ADDR(0x001670d8)), lwc1(ang + 8)), left), lwc1(ang + 8)));
+            swc1(ang + 4, angle_add(fpu_mul(angle_sub(camera_view().angles.y, lwc1(ang + 4)), left), lwc1(ang + 4)));
+            swc1(ang + 8, angle_add(fpu_mul(angle_sub(camera_view().angles.z, lwc1(ang + 8)), left), lwc1(ang + 8)));
             uid5_set_pvar_80(pos);
             uid5_set_pvar_90(ang);
         } else {
@@ -285,7 +286,7 @@ void gml_class1270_update_l13(uint32_t m) {
             sb(m + 0xbc, lbu(m + 0x20) == 5 ? 2 : 3);
             sb(m + 0x20, 1);
             hero_set_state(0x72, 1);
-            camera_scripted_set(L13_ADDR(0x001670c0), L13_ADDR(0x001670d0), 1, 0, 0);
+            camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             sw(pv + 0x70, 0);
             break;
         }

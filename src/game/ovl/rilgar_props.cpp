@@ -4,6 +4,7 @@
 // the bobbing floats (984), the props hidden in the scenes (1099) and the scenes' smoke (1550). Ported by hand from
 // Rilgar's own code (L5:0x30bdd8, 0x30bf98, 0x30dc68, 0x30e1f8, 0x30e508, 0x30f5c8, 0x314eb0, 0x3156d0 with 0x315ee0 and
 // 0x315f70, 0x316258, 0x3166a0, 0x318b98, 0x319c28, 0x31d5c8), the original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -116,7 +117,7 @@ void ril_class838_update_l5(uint32_t m) {
             sw(L5_ADDR(0x00161d38u), frame);
             sub_001f93e0(L5_ADDR(0x0030de90u), m);
         }
-        const uint32_t cam = L5_ADDR(0x001671c0u);
+        const uint32_t cam = camera_view().position.ee_addr();
         if (vec3_distance(V(m + 0x10), V(cam)) < 64.0f) {
             const int32_t slot = lw(lwu(pv + 4));
             bool start = slot < 0;

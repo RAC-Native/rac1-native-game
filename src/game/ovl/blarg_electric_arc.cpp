@@ -4,6 +4,7 @@
 // registered in blarg_mobys.cpp (its draw callback 0x305170 is blarg_part2's). Addresses are level 6's (`orig: L6:`); its
 // own data is L6_ADDR (the arcs' shared tuning 0x1621e8 .. 0x162238, the sparks' four directions 0x1fe890), the base
 // ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/blarg_own.h>
 #include <game/ovl/ovl.h>
@@ -131,7 +132,7 @@ void blg_class1123_update_l6(uint32_t m) {
                 sw(count, lwu(count) - 1);
             }
         }
-        if (vec3_distance(V(m + 0x10), V(L6_ADDR(0x00167540))) < 48.0f) sub_001f93e0(L6_ADDR(0x00305170), m);
+        if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 48.0f) sub_001f93e0(L6_ADDR(0x00305170), m);
         const int32_t sw_index = lw(pv + 0xf14);
         if (sw_index < 0 || lbu(table_moby(sw_index) + 0xbc) == 0) break;
         sw(m + 0x94, 0);

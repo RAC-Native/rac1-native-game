@@ -20,6 +20,7 @@
 // slot, +0x13c the lines said (a bit each), +0x144 / +0x146 two timers that hold lines off, +0x148 a line held.
 // States (the table L13:0x1f4f60): 0 set up, 1 wait for Ratchet's ship, 2 approach, 3 / 4 fight, 5 a run past the
 // hero, 6 gloat, 7 dying, 8 crash, 9 reset.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -1166,9 +1167,9 @@ void gml_class388_update_l13(uint32_t m) {
         ship_bc(0);
         swc1(m + 0x40, angle_add(lwc1(m + 0x40), fpu_mul(dt(), u2f(0x40860a92u))));
         const float scale = lwc1(m + 0x2c);
-        swc1(m + 0x48, lwc1(L13_ADDR(0x001670d8)));
+        swc1(m + 0x48, camera_view().angles.z);
         swc1(m + 0x2c, fpu_mul(scale, 0.98f));
-        swc1(m + 0x44, lwc1(L13_ADDR(0x001670d4)));
+        swc1(m + 0x44, camera_view().angles.y);
         if (lw(pv + 0xf8) == frame_scale_i(0x1e))
             explosion_effect(m, pv + 0x70, 0, 0x1e, 8, 0x20, 7, 1, 5, -1, 0, 0.0f, 0.0f, 5.0f, 3.0f, 0.0f, 1.0f, 0.0f);
         gml_2e8b58_l13(m, pv);

@@ -44,7 +44,7 @@ namespace rac1 {
 uint32_t g_camera_types_table = 0;
 
 namespace {
-constexpr OvConst<0x00167150u> CAMS{}; constexpr OvConst<0x001ea880u> TYPES{};
+constexpr OvConst<0x001ea880u> TYPES{};
 // orig: (helper) a 32-bit EE word as the int32_t& the timer helpers take
 int32_t& ref32(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }
 // orig: (helper) the type table: the overlay's, or (enhancement: a session's hero context, hero_modes.cpp) a larger copy in the
@@ -53,7 +53,7 @@ uint32_t types_base() { return g_camera_types_table != 0 ? g_camera_types_table 
 // orig: (helper) the type-table function `col` (4 accept, 8 init, 0xc update, 0x10 exit) of a camera: the overlay's table
 // from the level cache (cached_tables.h), else (a session's copy, or no cache) the game's memory
 uint32_t type_fn(uint32_t cam, uint32_t col) {
-    const int32_t off = lh(cam + 0x8c) * 0x14 + static_cast<int32_t>(col);
+    const int32_t off = camera_at(cam).type_row * 0x14 + static_cast<int32_t>(col);
     if (g_camera_types_table != 0) {
         tables::note_memory_read(tables::Reader::TypeFn, tables::Why::SessionCopy);
     } else if (uint32_t v = 0; tables::camera_type_word(off, v, tables::Reader::TypeFn)) {
@@ -63,7 +63,7 @@ uint32_t type_fn(uint32_t cam, uint32_t col) {
     return lwu(types_base() + static_cast<uint32_t>(off));
 }
 // orig: (helper) the level camera entry (0x20 each at *(0x15ef50)) of a camera
-uint32_t level_entry(uint32_t cam) { return lvd::camera(lh(cam + 0x84)); }
+uint32_t level_entry(uint32_t cam) { return lvd::camera(camera_at(cam).level_index); }
 // orig: (helper) the three unit rows of the hero's matrix *(0x1413d0) + 0xc0
 void hero_rows(Vec4& r0, Vec4& r1, Vec4& r2) {
     vec3_set_length(r0, V(hero_view().moby + 0xc0), 1.0f);
@@ -74,10 +74,10 @@ void hero_rows(Vec4& r0, Vec4& r1, Vec4& r2) {
 void cam_trace(const char* what, uint32_t old, uint32_t cam) {
     static const bool on = std::getenv("RAC1_CAM_TRACE") != nullptr;
     if (!on) return;
-    auto idx = [](uint32_t c) { return c == 0 ? -1 : static_cast<int>((c - CAMS) / 0xa0); };
+    auto idx = [](uint32_t c) { return c == 0 ? -1 : static_cast<int>((c - camera_view().cameras[0].ee_addr()) / 0xa0); };
     std::fprintf(stderr, "[cam] %s f%u: cam %d (type %d, trig %u, prio %u, req %d) -> cam %d (type %d, trig %u, prio %u, kind %d) hero %.2f %.2f %.2f\n", what,
-                 camera_view().frames.as<uint32_t>(), idx(old), old ? lh(old + 0x86) : -1, old ? lwu(old + 0x74) : 0u, old ? lbu(old + 0x7c) : 0u,
-                 old ? lh(old + 0x7e) : 0, idx(cam), lh(cam + 0x86), lwu(cam + 0x74), lbu(cam + 0x7c),
+                 camera_view().frames.as<uint32_t>(), idx(old), old ? static_cast<int16_t>(camera_at(old).type) : -1, old ? static_cast<uint32_t>(camera_at(old).trigger) : 0u, old ? static_cast<uint8_t>(camera_at(old).priority) : 0u,
+                 old ? static_cast<int16_t>(camera_at(old).request) : 0, idx(cam), static_cast<int16_t>(camera_at(cam).type), static_cast<uint32_t>(camera_at(cam).trigger), static_cast<uint8_t>(camera_at(cam).priority),
                  lvd::camera_data_of(level_entry(cam)) ? static_cast<int>(lbu(lvd::camera_data_of(level_entry(cam)) + 0x1d)) : -1,
                  static_cast<double>(hero_view().pos.x), static_cast<double>(hero_view().pos.y), static_cast<double>(hero_view().pos.z));
 }
@@ -87,10 +87,10 @@ void cam_trace_frame(uint32_t cur) {
     if (!on) return;
     static int32_t last_req = -999, last_7e = -999;
     static uint32_t last_cur = 0;
-    const int32_t req = hero_view().word_2284, r7e = cur ? lh(cur + 0x7e) : -1;
+    const int32_t req = hero_view().word_2284, r7e = cur ? static_cast<int16_t>(camera_at(cur).request) : -1;
     if (req != last_req || r7e != last_7e || cur != last_cur || camera_view().frames.as<uint32_t>() % 30 == 0)
         std::fprintf(stderr, "[cam] f%u: active cam %d (type %d) +0x7e %d, hero camera request 0x1415d4 = %d, hero %.2f %.2f %.2f\n", camera_view().frames.as<uint32_t>(),
-                     cur ? static_cast<int>((cur - CAMS) / 0xa0) : -1, cur ? lh(cur + 0x86) : -1, r7e, req, static_cast<double>(hero_view().pos.x),
+                     cur ? static_cast<int>((cur - camera_view().cameras[0].ee_addr()) / 0xa0) : -1, cur ? static_cast<int16_t>(camera_at(cur).type) : -1, r7e, req, static_cast<double>(hero_view().pos.x),
                      static_cast<double>(hero_view().pos.y), static_cast<double>(hero_view().pos.z));
     last_req = req;
     last_7e = r7e;
@@ -100,9 +100,9 @@ void cam_trace_frame(uint32_t cur) {
 void cam_trace_list() {
     static const bool on = std::getenv("RAC1_CAM_TRACE") != nullptr;
     if (!on) return;
-    std::fprintf(stderr, "[cam] slots: follow-camera hook %08x, callback queue %08x\n", camera_view().follow_hook.ee_addr(), OV(0x00168ff0));
+    std::fprintf(stderr, "[cam] slots: follow-camera hook %08x, callback queue %08x\n", camera_view().follow_hook.ee_addr(), camera_view().callbacks[0].ee_addr());
     for (int32_t i = 0; i < lvd::camera_count(); ++i) {
-        const uint32_t cam = CAMS + static_cast<uint32_t>(i) * 0xa0;
+        const uint32_t cam = camera_view().cameras[i].ee_addr();
         const uint32_t e = level_entry(cam), data = lvd::camera_data_of(e);
         std::fprintf(stderr, "[cam] level cam %d: type %d row %d (fns %08x %08x %08x %08x) trig %u prio %u kind %u pos %.1f %.1f %.1f data %08x box %08x\n", i,
                      static_cast<int16_t>(camera_at(cam).type), static_cast<int16_t>(camera_at(cam).type_row), type_fn(cam, 4), type_fn(cam, 8), type_fn(cam, 0xc), type_fn(cam, 0x10), static_cast<uint32_t>(camera_at(cam).trigger),
@@ -424,7 +424,7 @@ int32_t camera_select() {
     bool switched = false;
     cam_trace_frame(cur);
     camera_type_exit(cur);
-    uint32_t c = CAMS;
+    uint32_t c = camera_view().cameras[0].ee_addr();
     for (int32_t i = 0; i < 48; ++i, c += 0xa0) {
         if (camera_view().live[i] == 0 || c == cur) continue;
         if (camera_accept(c, cur) != 0) {
@@ -949,7 +949,7 @@ void camera_init() {
     camera_view().hero_platform = 0;
     camera_view().f_166eec = 0;
     for (int32_t i = 0; i < lvd::camera_count(); ++i) {
-        const uint32_t cam = CAMS + static_cast<uint32_t>(i) * 0xa0;
+        const uint32_t cam = camera_view().cameras[i].ee_addr();
         const uint32_t e = lvd::camera(i);
         const uint32_t data = lvd::camera_data_of(e);
         camera_at(cam).level_index = static_cast<uint32_t>(i);

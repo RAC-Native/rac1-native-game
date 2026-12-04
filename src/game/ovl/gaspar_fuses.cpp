@@ -8,6 +8,7 @@
 //              and drops its bolts; set off itself (+0xbc 1) it hums (+0x7c), sets off +0x78 and bursts 10 frames later
 //   class 1181 a charge hung between two parts (+0x60 the one it hangs from, +0x64 the next; found at the set-up): it sways
 //              toward the first, falls when the next fell; set off it sets off +0x6c, drops and bursts 10 frames later
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gaspar_mobys.h>
 #include <game/ovl/ovl.h>
@@ -61,7 +62,7 @@ void sound_off(uint32_t m, uint32_t slot_at) {
 // the burst that ends a charge, away from the camera
 void burst(uint32_t m, int32_t n, int32_t a, int32_t b, float f14, float f15, float f16, float f17, float f18) {
     const uint32_t sp = ee_stack_alloc(0x10);
-    vec3_sub(V(sp), V(L9_ADDR(0x00166f40)), V(m + 0x10));
+    vec3_sub(V(sp), camera_view().position.ref(), V(m + 0x10));
     explosion_effect(m, sp, 0, n, a, b, 0, 0, 1, -1, 0, 0.0f, 0.0f, f14, f15, f16, f17, f18);
     ee_stack_free(0x10);
     moby_retire(m);
@@ -226,7 +227,7 @@ void gas_class1181_update_l9(uint32_t m) {
             return;
         }
         case 1: {
-            if (lbu(m + 0x31) == 0 || 32.0f < vec3_distance(V(m + 0x10), V(L9_ADDR(0x00166f40)))) {
+            if (lbu(m + 0x31) == 0 || 32.0f < vec3_distance(V(m + 0x10), camera_view().position.ref())) {
                 const int32_t slot = lh(m + 0xb2);
                 if (ee_rem(lw(L9_ADDR(0x0015f5cc)), 8) != static_cast<int16_t>(ee_rem(slot, 8))) return;
             }

@@ -20,6 +20,7 @@
 // States (the table L13:0x1f44e0): 0 set up, 1 on the pad (the prompt), 2 the fade in (boards), 3 nothing, 4 flies,
 // 5 lands, 6 shot down (the sounds stop), 7 the loss's countdown (the hero lost), 8 the fight won (to the landing box),
 // 9 the moby goes, 10 nothing.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
@@ -402,7 +403,7 @@ void gml_2ba178_l13(uint32_t m, uint32_t pv) {
         swc1(rot + 8, lwc1(pv + 0x28));
         swc1(rot + 4, lwc1(pv + 0x24));
         uid5_set_pvar_90(rot);
-        if (lh(lwu(L13_ADDR(0x00167100)) + 0x86) != 5) {
+        if (lh(camera_view().active + 0x86) != 5) {
             debug_printf_stub();  // (the original prints a note with the format L13:0x1f4450)
             camera_scripted_set(cam, rot, 0, 0, 0);
         }
@@ -486,8 +487,8 @@ void gml_class69_update_l13(uint32_t m) {
                     const uint32_t by = lwu(hit + 0x20);
                     if (by != 0 && lhu(by + 0xa6) - 0x52u < 2u) sw(pv + 0x120, static_cast<uint32_t>(lh(by + 0xa6)));
                     if ((lwu(hit + 0x30) & 1u) != 0) {
-                        swc1(L13_ADDR(0x001670e0), 1.0f);
-                        sw(L13_ADDR(0x001670e8), static_cast<uint32_t>(frame_scale_i(4)));
+                        camera_view().shake.x = 1.0f;
+                        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(4)));
                         const float k = u2f(0x3dcccccdu);
                         const float w = fpu_mul(lwc1(hit + 0x2c), u2f(0x3d4ccccdu));
                         vec_from_spherical_v(V(dir), lwc1(pv + 0x64), lwc1(pv + 0x38), -lwc1(pv + 0x34));
@@ -502,8 +503,8 @@ void gml_class69_update_l13(uint32_t m) {
                     vec_from_spherical_v(V(dir), lwc1(pv + 0x64), lwc1(pv + 0x38), -lwc1(pv + 0x34));
                     const uint32_t by = lwu(hit + 0x20);
                     if (by != 0 && lhu(by + 0xa6) - 0x52u < 2u) sw(pv + 0x120, static_cast<uint32_t>(lh(by + 0xa6) + 0x2710));
-                    swc1(L13_ADDR(0x001670e0), u2f(0x3e4ccccdu));
-                    sw(L13_ADDR(0x001670e8), static_cast<uint32_t>(frame_scale_i(5)));
+                    camera_view().shake.x = u2f(0x3e4ccccdu);
+                    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(5)));
                     hero_view().ship_shield.set_as<uint32_t>(0);
                     sh(m + 0x34, lhu(m + 0x34) | 0x41u);
                     explosion_effect(m, dir, 0, 0xa, 3, 0x10, 6, 1, 1, -1, 0, 0.0f, 0.0f, 4.0f, 2.0f, 9.0f, 1.0f, 15.0f);

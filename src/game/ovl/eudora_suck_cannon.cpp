@@ -5,6 +5,7 @@
 // the moby whose index its pvars +4 hold, asks for the level's save (the level change request 0, -1) and is gone the
 // frame after. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only
 // data is L4_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -40,7 +41,7 @@ void cannon_sparkles_l4(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t pos = m + 0x10, at = sp, step = sp + 0x10;  // (EE frame locals: the sparkle's place, the step back)
     swc1(m + 0x18, fpu_add(lwc1(m + 0x18), 0.25f));
-    vec3_sub(V(at), V(L4_ADDR(0x00166f40)), V(pos));
+    vec3_sub(V(at), camera_view().position.ref(), V(pos));
     vec3_set_length(V(at), V(at), u2f(0xbe99999au));
     vec3_set_length(V(step), V(at), u2f(0x3dcccccdu));
     vec3_add(V(at), V(at), V(pos));

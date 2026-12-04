@@ -3,6 +3,7 @@
 // update, draw callback and two helpers (a waving cloth / flame curtain drawn with quad_draw, optional embers and sparks,
 // and an optional dynamic light). Registered in batalia_mobys.cpp and batalia_part2.cpp. Addresses are level 8's (`orig:
 // L8:`); its own data and callbacks are L8_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
@@ -723,7 +724,7 @@ void bat_class671_update_l8(uint32_t m) {
     swc1(m + 0x2c, fpu_mul(fpu_mul(lwc1(lwu(m + 0x24) + 0x24), span), 0.25f));
 
     const float max_d = int_to_float(lh(m + 0x32));
-    const float dist = vec3_distance(V(m + 0x10), V(L8_ADDR(0x001675c0)));
+    const float dist = vec3_distance(V(m + 0x10), camera_view().position.ref());
     const float fade_len = lwc1(pv + 0x150);
     float near_d = fpu_sub(max_d, fade_len);
     if (near_d < 0.0f) near_d = 0.0f;

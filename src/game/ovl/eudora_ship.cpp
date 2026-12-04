@@ -17,6 +17,7 @@
 // 2 hovering, 3 back to the path), its timer +0x14a, the heading +0x14c and the place +0x160 it left the path at, the
 // four boxes +0x150 .. +0x15c (-1: none), the hidden time +0x170 (hidden while +0x174 is set), the draw distance +0x178,
 // the carried moby's index +0x17c (-1: none).
+#include <game/camera/cameras.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
@@ -313,9 +314,9 @@ void eud_class466_update_l4(uint32_t m) {
     if (lw(pv + 0x174) != 0) {
         bool back = false;
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x170))) != 0) {
-            const float from_camera = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(L4_ADDR(0x00166f40))),
-                                              fpu_sub(lwc1(m + 0x14), lwc1(L4_ADDR(0x00166f44))));
-            back = kHalfPi < angle_dist(lwc1(L4_ADDR(0x00166f58)), from_camera);
+            const float from_camera = atan2_f(fpu_sub(lwc1(m + 0x10), camera_view().position.x),
+                                              fpu_sub(lwc1(m + 0x14), camera_view().position.y));
+            back = kHalfPi < angle_dist(camera_view().angles.z, from_camera);
         }
         if (back) {
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));

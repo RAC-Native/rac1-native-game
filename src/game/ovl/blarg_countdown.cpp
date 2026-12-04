@@ -4,6 +4,7 @@
 // Ratchet out of reach of the clock (the hero's state 0x72, his ship's flight) ends it, else the screen fades and he is
 // lost), and the small group helpers it alone calls. Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are
 // level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -261,8 +262,8 @@ void blg_class1108_update_l6(uint32_t m) {
             // a rumble and a shake (0.4 for 60 frames), the next in 8 to 10 seconds
             level_sound_play_l6(0, 0, hero_view().moby);
             sw(pv + 0xc0, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(480.0f, 600.0f)))));
-            swc1(L6_ADDR(0x00167560), 0.4f);
-            sw(L6_ADDR(0x00167568), static_cast<uint32_t>(frame_scale_i(0x3c)));
+            camera_view().shake.x = 0.4f;
+            camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x3c)));
         }
         if (lw(L6_ADDR(0x0015f5c4)) == 0) sub_001f93e0(L6_ADDR(0x003021d8), m);  // (the clock's draw)
         if (hero_view().state == 0x72) {

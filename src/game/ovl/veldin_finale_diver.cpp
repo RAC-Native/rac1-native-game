@@ -15,6 +15,7 @@
 // +0x128 its height), +0x130 the dive's first step, +0x140 its turn speed, +0x144 its climb speed, +0x148 a turn added to
 // its aim, +0x14c the dive's bend, +0x150 / +0x154 its turn's acceleration / top speed, +0x158 / +0x15c its climb's, +0x160
 // its timer, +0x164 the trail's points laid, +0x166 the trail's last point, +0x168 an angle, +0x16c the moby it keeps off.
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -182,7 +183,7 @@ void vf_class1355_update_l18(uint32_t m) {
         sb(m + 0x20, 2);
         sh(pv + 0x164, 0);
         explosion_effect(lwu(pv + 0x16c), L18_ADDR(0x0015f580), pos, 0xa, 3, 0x10, 2, 0, 0, -1, 0, 1.0f, 1.0f, 1.5f, 0.5f, 9.0f, 1.0f, 5.0f);
-        lq_sq(pos, L18_ADDR(0x001677c0));  // (put 20 above the camera)
+        lq_sq(pos, camera_view().position.ee_addr());  // (put 20 above the camera)
         swc1(m + 0x18, fpu_add(lwc1(m + 0x18), 20.0f));
         for (uint32_t k = 0; k < 4; ++k) lq_sq(pv + 0x10 + k * 0x10, pos);
         return;

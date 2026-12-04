@@ -8,6 +8,7 @@
 // on the same record) and is put back to wait (1). Its head joint scaled (2.1), its floor band near the camera, its
 // colour pulse (+0x110). Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare. Registered in
 // kalebo_mobys.cpp; checked by batch 250 (class1445, the P16.5 checks).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -112,7 +113,7 @@ void kal_class1445_update_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     kal_walker_frame_l16(m);
     joint_node_scale(m, 1, pv + 0x220, u2f(0x40066666u));
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L16_ADDR(0x001671c0))) < 29.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 29.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x17);
     }

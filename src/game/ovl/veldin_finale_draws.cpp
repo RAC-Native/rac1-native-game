@@ -8,6 +8,7 @@
 // VU0: none of these callbacks has a VU0 instruction of its own; their vector work is in the engine's helpers (glow_draw,
 // quad_draw, moby_chain_point_v / moby_chain_world_one, the vec3 / matrix helpers, sin_vu, angle_add, rgba_lerp), which
 // the generated code called the same way before (the notes of tasks P18.4 / P18.5 list the registers the originals leave).
+#include <game/camera/cameras.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/level/level_data.h>
@@ -59,7 +60,7 @@ void glow_quad_colour(uint32_t desc, uint32_t colour) {
 // a camera-facing frame at `frame` (rows +0 toward the point from the camera, +0x10 / +0x20 across, +0x30 the point,
 // already there): the reference `ref` (0, 0, 1, 1)
 void facing_frame(uint32_t frame, uint32_t ref) {
-    vec3_sub(V(frame), V(frame + 0x30), V(L18_ADDR(0x001677c0)));
+    vec3_sub(V(frame), V(frame + 0x30), camera_view().position.ref());
     vec3_set_length(V(frame), V(frame), 1.0f);
     sw(ref, 0);
     sw(ref + 4, 0);
@@ -105,7 +106,7 @@ void vf_cb_2fc860_l18(uint32_t m) {
     swc1(at + 8, fpu_sub(lwc1(at + 8), lwc1(L18_ADDR(0x00162648))));
     vec_clear(V(up));
     swc1(up + 8, height);
-    vec3_sub(V(side), V(L18_ADDR(0x001677c0)), V(m + 0x10));
+    vec3_sub(V(side), camera_view().position.ref(), V(m + 0x10));
     vec3_cross_ba(V(face), V(side), V(up));
     vec3_cross_ba(V(side), V(face), V(up));
     vec3_set_length(V(side), V(side), width);
@@ -220,8 +221,8 @@ void vf_cb_2f9780_l18(uint32_t) {
         swc1(L18_ADDR(0x0016255c), 1.0f);
     }
     glow_quad_begin(desc);
-    mat3_transform(V(at), V(L18_ADDR(0x00162550)), M(L18_ADDR(0x001679d0)));
-    vec3_add(V(at), V(at), V(L18_ADDR(0x001677c0)));
+    mat3_transform(V(at), V(L18_ADDR(0x00162550)), camera_view().rows.ref());
+    vec3_add(V(at), V(at), camera_view().position.ref());
     facing_frame(frame, ref);
     glow_quad_st(desc);
     static const float parts[] = {1.0f, 0.75f, 0.5f};
@@ -254,7 +255,7 @@ void vf_cb_2f9eb8_l18(uint32_t m) {
     swc1(ref + 8, -1.0f);
     swc1(ref + 0xc, 1.0f);
     mat3_transform(V(down), V(ref), M(m + 0xc0));
-    vec3_sub(V(face), V(at), V(L18_ADDR(0x001677c0)));
+    vec3_sub(V(face), V(at), camera_view().position.ref());
     vec3_cross_ba(V(across), V(face), V(down));
     vec3_set_length(V(across), V(across), 1.0f);
     vec3_cross_ba(V(face), V(down), V(across));
@@ -368,7 +369,7 @@ void vf_cb_2f1fd8_l18(uint32_t m) {
     float scroll = fpu_add(lwc1(pv + 8), fpu_mul(lwc1(L18_ADDR(0x001622e0)), lwc1(0x0015ed6c)));
     if (scroll > 1.0f) scroll = fpu_sub(scroll, 1.0f);
     swc1(pv + 8, scroll);
-    float glow = fpu_mul(fpu_sub(48.0f, vec3_distance(V(m + 0x10), V(L18_ADDR(0x001677c0)))), 0.25f);
+    float glow = fpu_mul(fpu_sub(48.0f, vec3_distance(V(m + 0x10), camera_view().position.ref())), 0.25f);
     if (lwc1(pv + 0xc) < glow) glow = lwc1(pv + 0xc);
     else if (glow < 0.0f) glow = 0.0f;
     for (int32_t q = 0; q < 4; ++q) {

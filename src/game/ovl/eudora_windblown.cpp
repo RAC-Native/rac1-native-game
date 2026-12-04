@@ -6,6 +6,7 @@
 // times -elapsed / 10, as the original computes it) and shrinks by 1 % a frame over the last 100; then it is back home,
 // hidden. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data
 // is L4_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/eudora_mobys.h>
@@ -67,7 +68,7 @@ void eud_class642_update_l4(uint32_t m) {
         break;
     }
     case 1: {  // (0x002d7fc4) waiting near the camera point: then blown, along the wind, with a random spin
-        if (!(vec2_distance(V(pos), V(L4_ADDR(0x00166f40))) < 32.0f)) break;
+        if (!(vec2_distance(V(pos), camera_view().position.ref()) < 32.0f)) break;
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x44))) == 0) break;
         vec_clear(V(spin));
         swc1(spin, rand_range_f(-1.0f, 1.0f));

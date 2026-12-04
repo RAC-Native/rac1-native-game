@@ -3,6 +3,7 @@
 // its four switches, class 1302), and its bolts' animation. Header blarg_own.h; registered in blarg_mobys.cpp (its draw
 // callback, 0x2f6dd0, is blarg_part2's). Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the bolts'
 // points at 0x1db0f0, their drift at 0x1db870, the barrier's tuning at 0x161dfc .. 0x161e54), the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -137,7 +138,7 @@ void blg_class1035_update_l6(uint32_t m) {
         timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x16)));
         if (sub_0028d8c0(m, lw(pv + 0x10)) == 0) sw(pv + 0x10, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         barrier_bolts_l6(m);
-        if (vec3_distance(V(pos), V(L6_ADDR(0x00167540))) < 48.0f) {  // (the camera's position)
+        if (vec3_distance(V(pos), camera_view().position.ref()) < 48.0f) {  // (the camera's position)
             approach_f(pv + 0x18, 1.0f, fpu_add(dt(), dt()));
             barrier_line(m, sp, lwc1(m + 0x48));
             if (shock_counts(pv) && coll_hit_moby() == hero_view().moby) count_shock(pv);

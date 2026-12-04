@@ -1,6 +1,7 @@
 // Aridia's own moby classes: the Sand Shark's nest, which sends its group's sharks leaping out (hand-ported from Aridia's
 // overlay, `orig: L2:`). Aridia-only data is L2_ADDR; the base ELF's (the difficulty tables 0x14d590 / 0x14ee90, the frame
 // time 0x15ed6c) are bare. Declared in aridia_enemies.h, registered in aridia_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/level/level_data.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_enemies.h>
@@ -140,7 +141,7 @@ void nest_update_l2(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     nest_hits_l2(m);
     if (static_cast<int8_t>(lbu(m + 0x20)) < 0) return;
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L2_ADDR(0x001673c0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

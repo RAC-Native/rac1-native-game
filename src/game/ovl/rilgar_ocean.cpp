@@ -3,6 +3,7 @@
 // disc (class 982: the level's water disc, 0x1612dc, set over the hero while he is in its box), the waterfalls
 // (class 855 and its drops) and the raft (class 998). Ported by hand from Rilgar's own code (L5:0x316110, 0x318a68,
 // 0x3150f0, 0x29be70, 0x318c78, 0x3193a8, 0x316070), the original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/aridia_mobys.h>
 #include <game/ovl/aridia_ocean.h>
@@ -145,7 +146,7 @@ void ril_class855_update_l5(uint32_t m) {
     }
     if (state != 2) return;
     const uint32_t sp = ee_stack_alloc(0x30);
-    const uint32_t ear = L5_ADDR(0x001671c0u);
+    const uint32_t ear = camera_view().position.ee_addr();
     sw(pv + 0x10, lwu(pv + 0x10) + 1);
     if (vec3_distance(V(m + 0x10), V(ear)) < 64.0f) {  // (0x0031520c) the roar
         const int32_t slot = lw(lwu(pv + 0xc));

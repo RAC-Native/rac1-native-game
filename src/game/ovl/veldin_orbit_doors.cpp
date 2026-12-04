@@ -4,6 +4,7 @@
 // its box, and back when they and the camera have left; with its sound while it moves. The original's order of calls
 // and float operations kept. Level 17 only: `orig: L17:`, the level's own data L17_ADDR, base ELF bare. Registered in
 // veldin_orbit_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
@@ -80,7 +81,7 @@ void vo_class1359_update_l17(uint32_t m) {
     if (lw(L17_ADDR(0x0015f5c4)) == 2) return;
     const Frame f(112);
     const uint32_t sp = f.sp;
-    const uint32_t camera = L17_ADDR(0x001676c0);
+    const uint32_t camera = camera_view().position.ee_addr();
     switch (lbu(m + 0x20)) {  // (the jump table L17:0x1e6de0)
     case 0: {  // (0x002e8858)
         const uint32_t cls = lhu(m + 0xa6);

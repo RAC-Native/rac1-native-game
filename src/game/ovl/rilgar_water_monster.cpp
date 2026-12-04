@@ -1,6 +1,7 @@
 // Rilgar's (level 5) water monster (class 35): the creature that swims round Blackwater City's deep water along a path
 // and eats Ratchet when he swims too far out. Ported by hand from Rilgar's own code (its three functions, L5:0x2d1688,
 // 0x2d1e30, 0x2d1fd8), the original's order of calls and float operations kept (the random sequence above all).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
@@ -148,7 +149,7 @@ void ril_class35_update_l5(uint32_t m) {
             if (lw(pv + 0x7c) != 0) break;
             // the lunge: pitched up, facing the camera's yaw turned a quarter, right under the hero
             swc1(m + 0x44, u2f(0xbfc6d3f2u));  // (-1.5533)
-            swc1(m + 0x48, angle_add(lwc1(L5_ADDR(0x001671d8u)), u2f(0x3fc90fdbu)));
+            swc1(m + 0x48, angle_add(camera_view().angles.z, u2f(0x3fc90fdbu)));
             euler_to_mat3_vu(M(m + 0xc0), V(m + 0x40));
             hero_view().pos.copy_to_ee(m + 0x10);
             vec3_set_length(V(sp), V(m + 0xe0), depth());
@@ -159,7 +160,7 @@ void ril_class35_update_l5(uint32_t m) {
             anim_to(2, frame_scale_i(5));
             sb(m + 0xbc, 0);
             sb(m + 0x20, 3);
-            const uint32_t cam = L5_ADDR(0x00167080u);
+            const uint32_t cam = camera_view().view_matrices[0].ee_addr();
             camera_scripted_set(cam + 0x140, cam + 0x150, 0, 0, 0);
             break;
         }

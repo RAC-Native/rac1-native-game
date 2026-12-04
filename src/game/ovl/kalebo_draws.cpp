@@ -7,6 +7,7 @@
 // a frame per pair, the beam between each barrier of the group and its partner (pvars +0), four quads stacked up.
 // Level 16 only: `orig: L16:`, level data L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250
 // (cb2c9cd0, cb2cef60, cb2cf7a8, the P16.6 checks).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -109,7 +110,7 @@ void kal_cb_2cef60_l16(uint32_t m) {
             lq_sq(place, mob + 0x10);
             swc1(place + 0xc, 1.0f);
             swc1(place + 8, fpu_add(lwc1(place + 8), u2f(0x3e4ccccdu)));  // (0.2 above it)
-            vec3_sub(V(mat), V(L16_ADDR(0x001671c0)), V(place));  // (toward the camera)
+            vec3_sub(V(mat), camera_view().position.ref(), V(place));  // (toward the camera)
             vec3_set_length(V(mat), V(mat), 1.0f);
             vec3_cross_ba(V(mat + 0x10), V(mat), hero_view().up.ref());
             vec3_set_length(V(mat + 0x10), V(mat + 0x10), -1.0f);

@@ -13,6 +13,7 @@
 // (+0x90) and goes. Done before (its uid's byte or save bit), it takes the carried mobys with it at once. Its jets
 // add a glow on one side. Ported by hand from Oltanis's own code (L14:0x2fc0f0, 0x2fc9a0, 0x2fc3e8, 0x2fcbb0,
 // 0x2fd918, 0x2fd310, 0x2fe238, 0x2fdbb8, 0x2fded0), the original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -235,7 +236,7 @@ int32_t craft921_follow(uint32_t m) {
                                           fpu_mul(lwc1(L14_ADDR(0x00161f78)), lwc1(0x0015ed6cu)));
     sw(pv + 0x60, static_cast<uint32_t>(seg));
     swc1(pv + 0x64, frac);
-    if (lw(pv + 0x8c) != 0 && (at_end != 0 || lh(lwu(L14_ADDR(0x00167500)) + 0x86) != 0x13)) {
+    if (lw(pv + 0x8c) != 0 && (at_end != 0 || lh(camera_view().active + 0x86) != 0x13)) {
         cam_entry_mark_type19(lw(pv + 0x90));
         craft_sound_stop(m, pv);
         moby_retire(m);
@@ -368,11 +369,11 @@ void olt_class921_update_l14(uint32_t m) {
         const uint32_t q = level_moby(lw(lwu(p + 0x78) + 4));
         lq_sq(sp, q + 0x10);
         swc1(sp + 8, fpu_add(lwc1(sp + 8), 4.0f));
-        const uint32_t cam = L14_ADDR(0x001674c0);
+        const uint32_t cam = camera_view().position.ee_addr();
         const float dist = vec2_distance(V(cam), V(sp));
-        const float pitch_off = angle_dist(lwc1(L14_ADDR(0x001674d4)), -atan2_f(dist, fpu_sub(lwc1(sp + 8), lwc1(L14_ADDR(0x001674c8)))));
-        const float yaw = atan2_f(fpu_sub(lwc1(q + 0x10), lwc1(L14_ADDR(0x001674c0))), fpu_sub(lwc1(q + 0x14), lwc1(L14_ADDR(0x001674c4))));
-        if (!(angle_dist(lwc1(L14_ADDR(0x001674d8)), yaw) < u2f(0x3efa35ddu))) break;
+        const float pitch_off = angle_dist(camera_view().angles.y, -atan2_f(dist, fpu_sub(lwc1(sp + 8), camera_view().position.z)));
+        const float yaw = atan2_f(fpu_sub(lwc1(q + 0x10), camera_view().position.x), fpu_sub(lwc1(q + 0x14), camera_view().position.y));
+        if (!(angle_dist(camera_view().angles.z, yaw) < u2f(0x3efa35ddu))) break;
         if (!(pitch_off < u2f(0x3eb2b8c2u))) break;
         if (segment_collide_v(V(cam), V(sp), 0x12, q, nullptr) != 0) break;
         set_uid_bit(0x0014c190u + (lwu(0x0015ed84u) << 8), m);

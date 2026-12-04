@@ -1,5 +1,6 @@
 // Pokitaru's (level 11) waterfall / water-surface scroll classes (1903, 1919) and their draw-list callbacks
 // (L11:0x31db50, L11:0x31e930) and UV helpers (0x31e048, 0x31d8d8, 0x31eea8, 0x31e6a8), ported by hand.
+#include <game/camera/cameras.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -88,7 +89,7 @@ void pok_class1903_update_l11(uint32_t m) {
         return;
     }
     if (state != 1) return;
-    if (lwc1(L11_ADDR(0x001677c8u)) < 170.0f) return;
+    if (camera_view().position.z < 170.0f) return;
     const uint32_t sp = ee_stack_alloc(0x20);
     swc1(sp + 0x0, lwc1(L11_ADDR(0x001624e8u)));
     swc1(sp + 0x4, lwc1(L11_ADDR(0x001624ecu)));
@@ -98,7 +99,7 @@ void pok_class1903_update_l11(uint32_t m) {
         ee_stack_free(0x20);
         return;
     }
-    if (!(180.0f < lwc1(L11_ADDR(0x001677c8u)))) {
+    if (!(180.0f < camera_view().position.z)) {
         ee_stack_free(0x20);
         return;
     }
@@ -106,7 +107,7 @@ void pok_class1903_update_l11(uint32_t m) {
     swc1(sp + 0x14, lwc1(L11_ADDR(0x001624ecu)));
     swc1(sp + 0x18, lwc1(L11_ADDR(0x001624f0u)));
     swc1(sp + 0x1c, 1.0f);
-    vec3_sub(V(sp + 0x10), V(L11_ADDR(0x001677c0u)), V(sp + 0x10));
+    vec3_sub(V(sp + 0x10), camera_view().position.ref(), V(sp + 0x10));
     const float dist = vec3_length(V(sp + 0x10));
     if (dist <= 35.0f) {
         pok_31e048_l11(0);
@@ -204,7 +205,7 @@ void pok_class1919_update_l11(uint32_t m) {
         return;
     }
     if (state != 1) return;
-    if (lwc1(L11_ADDR(0x001677c8u)) < 170.0f) return;
+    if (camera_view().position.z < 170.0f) return;
     const uint32_t sp = ee_stack_alloc(0x20);
     swc1(sp + 0x0, lwc1(L11_ADDR(0x001625b8u)));
     swc1(sp + 0x4, lwc1(L11_ADDR(0x001625bcu)));
@@ -214,7 +215,7 @@ void pok_class1919_update_l11(uint32_t m) {
         ee_stack_free(0x20);
         return;
     }
-    if (!(180.0f < lwc1(L11_ADDR(0x001677c8u)))) {
+    if (!(180.0f < camera_view().position.z)) {
         ee_stack_free(0x20);
         return;
     }
@@ -222,7 +223,7 @@ void pok_class1919_update_l11(uint32_t m) {
     swc1(sp + 0x14, lwc1(L11_ADDR(0x001625bcu)));
     swc1(sp + 0x18, lwc1(L11_ADDR(0x001625c0u)));
     swc1(sp + 0x1c, 1.0f);
-    vec3_sub(V(sp + 0x10), V(L11_ADDR(0x001677c0u)), V(sp + 0x10));
+    vec3_sub(V(sp + 0x10), camera_view().position.ref(), V(sp + 0x10));
     const float dist = vec3_length(V(sp + 0x10));
     if (dist <= 100.0f) {
         pok_31eea8_l11(0);
@@ -255,8 +256,8 @@ void pok_cb_31e930_l11(uint32_t m) {
     sub_002a0ba8(0x14, (0xff90ULL << 32) | 0x260ULL);
     sub_002a0ba8(0x47, 0x513f1ULL);
     shadows_vu1_setup();
-    const uint32_t cam = L11_ADDR(0x001677c0u);
-    const bool show_base = (255.0f < lwc1(L11_ADDR(0x001677c8u))) ||
+    const uint32_t cam = camera_view().position.ee_addr();
+    const bool show_base = (255.0f < camera_view().position.z) ||
                            (point_in_box(cam, lw(pv + 0x0)) != 0) ||
                            (point_in_box(cam, lw(pv + 0x4)) != 0) ||
                            (point_in_box(cam, lw(pv + 0x8)) != 0);

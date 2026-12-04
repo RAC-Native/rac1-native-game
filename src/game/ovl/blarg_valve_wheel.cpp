@@ -4,6 +4,7 @@
 // blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the scene's
 // camera angles 0x162198 .. 0x1621b0, the bursts' tuning 0x1621b4 / 0x1621b8 and colour tables 0x2019a0 / 0x2019b8), the
 // base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -180,8 +181,8 @@ void blg_class1118_update_l6(uint32_t m) {
             const uint32_t to_at = sp + 0x20, to_rot = sp + 0x10;
             camera_behind(lw(pv + 0x4), to_at, to_rot);
             camera_scripted_set(to_at, to_rot, 2, static_cast<uint32_t>(frame_scale_i(0x12c)), 0);
-            swc1(L6_ADDR(0x00167560), 0.3f);
-            sw(L6_ADDR(0x00167568), static_cast<uint32_t>(frame_scale_i(0x2d)));
+            camera_view().shake.x = 0.3f;
+            camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x2d)));
             level_sound_play_l6(0, 0, m);
         }
         break;

@@ -6,6 +6,7 @@
 // homes on the hero's place a little, glows (particle 0x50, L17:0x26fdd0), hurts what it meets and bursts. The
 // original's order of calls and float operations kept. Level 17 only: `orig: L17:`, level data through lvd::* and the
 // collision facade, the level's own data L17_ADDR, base ELF bare. Registered in veldin_orbit_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
@@ -202,7 +203,7 @@ uint32_t vo_2f4fb8_l17(int32_t group) {
         const uint32_t fm = group_moby(e);
         if (lh(fm + 0xa6) == FIGHTER && lbu(fm + 0x20) == 4 && rand_mod(10) == 0) {
             const uint32_t fpv = lwu(fm + 0x78);
-            lq_sq(ang, L17_ADDR(0x001676d0));  // the camera's angles, its pitch kept within 10 degrees, no roll
+            lq_sq(ang, camera_view().angles.ee_addr());  // the camera's angles, its pitch kept within 10 degrees, no roll
             const float pitch = lwc1(ang + 0x4);
             sw(ang + 0x0, 0);
             if (u2f(0x3e32b8c2u) < pitch) swc1(ang + 0x4, u2f(0x3e32b8c2u));
@@ -211,7 +212,7 @@ uint32_t vo_2f4fb8_l17(int32_t group) {
             const float side = static_cast<float>(lw(fpv + 0x88));
             const float a = angle_add(u2f(0x3f490fdbu), fpu_mul(side, u2f(0x3fc90fdbu)));
             vec3_set_length(V(sp), V(mat + 0x10), fpu_mul(sin_vu(a), 12.0f));
-            vec3_add(V(place), V(L17_ADDR(0x001676c0)), V(sp));
+            vec3_add(V(place), camera_view().position.ref(), V(sp));
             vec3_set_length(V(sp), V(mat + 0x20), fpu_mul(cos_vu(a), 12.0f));
             vec3_add(V(place), V(place), V(sp));
             vec3_set_length(V(sp), V(mat), 6.0f);

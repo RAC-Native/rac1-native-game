@@ -5,6 +5,7 @@
 // story byte remembering it. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at
 // 0x161a00 .. 0x161a30, the camera's place 0x1675c0), the base ELF's are bare (the hero's place 0x13f3d0, the frame time
 // 0x15ed6c and its square 0x15ed70).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -52,10 +53,10 @@ uint32_t bat_class435_spawn_l8(uint32_t at, uint32_t target, uint32_t vel, float
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t pos = m + 0x10;
     lq_sq(pos, at);
-    const float dist = vec2_distance(V(L8_ADDR(0x001675c0)), V(pos));
-    swc1(m + 0x44, -atan2_f(dist, fpu_sub(lwc1(L8_ADDR(0x001675c8)), lwc1(m + 0x18))));
-    swc1(m + 0x48, atan2_f(fpu_sub(lwc1(L8_ADDR(0x001675c0)), lwc1(m + 0x10)),
-                           fpu_sub(lwc1(L8_ADDR(0x001675c4)), lwc1(m + 0x14))));
+    const float dist = vec2_distance(camera_view().position.ref(), V(pos));
+    swc1(m + 0x44, -atan2_f(dist, fpu_sub(camera_view().position.z, lwc1(m + 0x18))));
+    swc1(m + 0x48, atan2_f(fpu_sub(camera_view().position.x, lwc1(m + 0x10)),
+                           fpu_sub(camera_view().position.y, lwc1(m + 0x14))));
     sb(m + 0x30, 0xff);
     sb(m + 0x20, 1);
     const float size = fpu_mul(lwc1(lwu(m + 0x24) + 0x24), lwc1(L8_ADDR(0x00161a40)));
@@ -335,8 +336,8 @@ void bat_class435_update_l8(uint32_t m) {
                         swc1(throw_vel + 8, rand_range_f(fpu_mul(dt(), 8.0f), fpu_mul(dt(), 12.0f)));
                         sw(piece + 0x94, 0);
                         const float out = atan2_f(lwc1(throw_vel), lwc1(throw_vel + 4));
-                        const float to_camera = atan2_f(fpu_sub(lwc1(L8_ADDR(0x001675c0)), lwc1(pos)),
-                                                        fpu_sub(lwc1(L8_ADDR(0x001675c4)), lwc1(pos + 4)));
+                        const float to_camera = atan2_f(fpu_sub(camera_view().position.x, lwc1(pos)),
+                                                        fpu_sub(camera_view().position.y, lwc1(pos + 4)));
                         const float life =
                             angle_dist(out, to_camera) < kQuarterPi ? rand_range_f(10.0f, 20.0f) : rand_range_f(60.0f, 90.0f);
                         class344_throw(piece, m, throw_vel, offset, float_to_int(life));

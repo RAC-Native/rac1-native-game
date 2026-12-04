@@ -4,6 +4,7 @@
 // of Ratchet's reach; hit once it is thrown, drops its bolts and bursts on landing. With its helper that picks its
 // critters. Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (its speed
 // 0x161c50, the camera's position 0x1675c0), the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -93,7 +94,7 @@ void bat_class452_update_l8(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(208);
     const uint32_t goal = sp, step = sp + 0x10;
     joint_node_scale(m, 1, pv + 0x260, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L8_ADDR(0x001675c0))) < 29.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 29.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x17);
     }

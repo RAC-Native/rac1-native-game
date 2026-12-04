@@ -16,6 +16,7 @@
 // (as class 655's words, its four branches' halfwords from 0x1620b8 on 4 bytes further on); its points L18:0x1d9d00 ..
 // (as class 655's: the main arc +0x10, its drawn points +0x150, their heights +0x290, their sideways offsets +0x2e0, the
 // drawn heights +0x420, the branches +0x470, from L18:0x1d9cf0).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -151,8 +152,8 @@ void vf_ball_blast_l18(uint32_t m) {
                     lbu(L18_ADDR(0x00161fe1)), lbu(L18_ADDR(0x00161fe2)), lbu(L18_ADDR(0x00161fe3)), lwc1(L18_ADDR(0x00161fd8)));
     const float shake = lwc1(L18_ADDR(0x00161fe4));
     if (0.0f < shake) {
-        swc1(L18_ADDR(0x001677e0), shake);
-        sw(L18_ADDR(0x001677e8), static_cast<uint32_t>(frame_scale_i(lw(L18_ADDR(0x00161fe8)))));
+        camera_view().shake.x = shake;
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(lw(L18_ADDR(0x00161fe8)))));
     }
 }
 
@@ -311,7 +312,7 @@ void vf_ball_arc_l18(uint32_t m) {
             float sign = 1.0f;
             for (uint32_t q = 0; q < 3; ++q) {
                 const uint32_t a = p0 + 0x10 + q * 0x10;
-                vec3_sub(V(to_cam), V(a), V(L18_ADDR(0x001677c0)));  // (the camera)
+                vec3_sub(V(to_cam), V(a), camera_view().position.ref());  // (the camera)
                 const float t = fpu_mul(rand_range_f(u2f(0x3e32b8c2u), u2f(0x3f75be0bu)), sign);
                 sign = -sign;
                 vec_rotate_axis(V(to_end), V(to_end), V(to_cam), t);

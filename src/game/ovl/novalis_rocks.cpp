@@ -7,6 +7,7 @@
 //   class 704  a rock that bursts when hit (hit mask 0x10000): dust, 40 rocks, its bolts
 //   class 709  a rock that bursts when a shell of class 686 hits it (20 rocks; a story flag)
 //   class 729  a big rock that bursts when hit (hit mask 0x800000): dust, 100 rocks (a story flag)
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -197,8 +198,8 @@ void nov_class701_update_l1(uint32_t m) {
         rock_spawn(sp + 0x20, sp + 0x10, cls, life, 0, u2f(0x3d4ccccdu), 1.0f, 1.0f, 0.75f);
     }
     auto shake = [](float amount, int32_t frames) {
-        swc1(L1_ADDR(0x00167260), amount);
-        sw(L1_ADDR(0x00167268), static_cast<uint32_t>(frame_scale_i(frames)));
+        camera_view().shake.x = amount;
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(frames)));
     };
     switch (lbu(m + 0x20)) {  // (the table 0x20b4d0)
         case 0:  // (0x2f921c) set up

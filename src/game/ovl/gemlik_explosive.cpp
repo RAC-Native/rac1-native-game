@@ -17,6 +17,7 @@
 // +0x18 its frames left and +0x1a its life (16 bits), +0x1c its scale; the moby's +0xbc its kind (1: the fast ones,
 // with two trails of smoke each frame (particle 2, the settings L13:0x161f08 ..) and stopped by what they meet). It
 // shrinks over the last quarter of its life; retired at its life's end or below the space's floor (0 on any axis).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -76,7 +77,7 @@ void gml_3073c8_l13(uint32_t m) {
     lq_sq(at, m + 0x10);
     swc1(at + 8, fpu_add(lwc1(at + 8), 1.0f));
     vec3_scale(V(drift), V(drift), scale);
-    vec3_sub(V(to_cam), V(L13_ADDR(0x001670c0)), V(at));
+    vec3_sub(V(to_cam), camera_view().position.ref(), V(at));
     const float d = vec3_length(V(to_cam));
     // a piece's velocity: a random direction across the up axis, turned up by a random amount, `lo` .. `hi` a second
     auto fling = [&](float lo, float hi) {

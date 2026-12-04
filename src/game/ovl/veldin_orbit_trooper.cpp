@@ -19,6 +19,7 @@
 // States (the table L17:0x1e6ed0, 16): 0 set up, 1 at rest (sees the hero: 2), 2 alerted (then 5, or 6 / 7 when seen
 // ahead), 3 back to rest, 4 falling (it lands: 5), 5 turns to its target, 6 / 7 on guard (one animation each), 8 turns to
 // the target's point, 9 walks to it, 10 strikes, 11 walks home, 12 carried, 13 / 14 nothing, 15 knocked down.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
@@ -203,7 +204,7 @@ void vo_class1382_update_l17(uint32_t m) {
     const Frame f(160);
     const uint32_t sp = f.sp;
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t cam = L17_ADDR(0x001676c0);  // the camera's place
+    const uint32_t cam = camera_view().position.ee_addr();  // the camera's place
 
     // idle: the camera outside the boxes where it is active (+0x2b0 / +0x2b4), or inside one where it is not (+0x2b8; the
     // original tests box -1 there, +0x2bc)

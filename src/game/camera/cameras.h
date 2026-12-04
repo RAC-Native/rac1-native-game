@@ -23,6 +23,12 @@
 //   camera_view().live[i]                  an element of an array, i at run time (no bounds check, as the original's)
 //   .as<U>() / .set_as<U>(v)               the same bytes read / written as U (the original's other load / store)
 //   .ee_addr()                             a field's or block's EE address, for a callee that takes one
+//   .ref() / .cell() / .value()            a scalar's host reference / float cell, a vector's 16 bytes as a value, for a
+//                                          callee that takes those (no EE address handed out)
+// Storage: RAC1_CAMERAS=ee (the default) keeps every field in EE memory; native keeps the words of the blocks
+// cam_detail::kStored names (the live flags) in a host object (cameras_state.h): their EE bytes are then an image, made
+// current where something outside the view reads EE memory, and a field whose EE address is handed out is lent to EE
+// memory until the game frame ends.
 // Bridges, for what the game hands on by its EE address: camera_at(ee) (a camera record), camera_follow_work_at(ee) /
 // camera_look_work_at(ee) and camera_<type>_work_at(ee) for the other types (a work block: a camera's +0x70).
 // A field object is not copied: `auto x = camera_view().active` does not compile (a copy would read later); read into a
@@ -38,6 +44,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 namespace rac1 {
@@ -905,7 +912,9 @@ struct CameraGlobals {
     Vec4 angles;  // +0x150 Euler angles 0x166dd0 (0x166dd8 the heading: advanced.cpp CAMERA_YAW)
     Vec4 shake;  // +0x160 the shake 0x166de0..
     float f_166df0;  // +0x170
-    uint8_t pad_174[0xc];
+    uint8_t pad_174[0x4];
+    uint32_t f_166df8;  // +0x178
+    uint8_t pad_17c[0x4];
     uint32_t active;  // +0x180 the active camera *(0x166e00)
     uint32_t previous;  // +0x184 the previous one *(0x166e04)
     uint8_t pad_188[0x8];
@@ -970,6 +979,7 @@ static_assert(offsetof(CameraGlobals, position) == 0x140);
 static_assert(offsetof(CameraGlobals, angles) == 0x150);
 static_assert(offsetof(CameraGlobals, shake) == 0x160);
 static_assert(offsetof(CameraGlobals, f_166df0) == 0x170);
+static_assert(offsetof(CameraGlobals, f_166df8) == 0x178);
 static_assert(offsetof(CameraGlobals, active) == 0x180);
 static_assert(offsetof(CameraGlobals, previous) == 0x184);
 static_assert(offsetof(CameraGlobals, hero_smoothed) == 0x190);
@@ -1020,8 +1030,28 @@ static_assert(offsetof(CameraGlobals, rows) == 0x350);
 static_assert(offsetof(CameraGlobals, follow_hook) == 0x390);
 static_assert(offsetof(CameraGlobals, frames) == 0x398);
 
-// The view's implementation.
+// The view's implementation: the fields live in EE memory (RAC1_CAMERAS=ee, the default), or the words of the blocks
+// kStored names in a host object (native: cameras_state.h), each access to them then through cameras_state_at() and each
+// EE address handed out through cameras_state_lend().
+// orig: (host) RAC1_CAMERAS=native (cameras_state.cpp)
+extern bool g_cameras_native;
+// orig: (host) native: the host bytes of `n` bytes at `off` in the block whose Veldin address is `base`: the object's, or
+// the EE memory's for a word not owned or lent now (cameras_state.h)
+uint8_t* cameras_state_at(uint32_t base, uint32_t off, uint32_t n);
+// orig: (host) native: the EE address of `n` bytes at `off` in the block `base`, the owned words among them lent to EE
+// memory until the game frame ends (cameras_state.h)
+uint32_t cameras_state_lend(uint32_t base, uint32_t off, uint32_t n);
+
 namespace cam_detail {
+// the blocks (Veldin's address B of a view's fields) whose words the native storage may own: the cameras' live flags
+template <uint32_t B>
+inline constexpr bool kStored = B == 0x169890u;
+// the field at `off` of block B lives in the host object's storage now (native, a block kStored names)
+template <uint32_t B>
+[[gnu::always_inline]] inline bool native() {
+    if constexpr (kStored<B>) return __builtin_expect(g_cameras_native, false);
+    else return false;
+}
 // the EE address of the field at `off`: B 0, `off` is the address; else Veldin's address B translated, plus `off`
 template <uint32_t B>
 [[gnu::always_inline]] inline uint32_t at(uint32_t off) {
@@ -1052,6 +1082,38 @@ template <typename T>
     else if constexpr (sizeof(T) == 1) sb(a, v);
     else sd(a, v);
 }
+// A read of the field at `off` of block B as T (load's; native: from cameras_state_at's bytes).
+template <typename T, uint32_t B>
+[[gnu::always_inline]] inline T read(uint32_t off) {
+    if (native<B>()) {
+        T v;
+        std::memcpy(&v, cameras_state_at(B, off, sizeof(T)), sizeof(T));
+        return v;
+    }
+    return load<T>(at<B>(off));
+}
+// A write of the field at `off` of block B (store's; native: its bytes as T into cameras_state_at's).
+template <typename T, uint32_t B>
+[[gnu::always_inline]] inline void write(uint32_t off, Stored<T> v) {
+    if (native<B>()) {
+        const T t = static_cast<T>(v);
+        std::memcpy(cameras_state_at(B, off, sizeof(T)), &t, sizeof(T));
+        return;
+    }
+    store<T>(at<B>(off), v);
+}
+// The EE address of `n` bytes at `off` of block B, for a callee that takes one (native: lent first).
+template <uint32_t B>
+[[gnu::always_inline]] inline uint32_t addr(uint32_t off, uint32_t n) {
+    if (native<B>()) return cameras_state_lend(B, off, n);
+    return at<B>(off);
+}
+// The host bytes of `n` bytes at `off` of block B (V() / M()'s in EE memory; native: cameras_state_at's).
+template <uint32_t B>
+[[gnu::always_inline]] inline uint8_t* host(uint32_t off, uint32_t n) {
+    if (native<B>()) return cameras_state_at(B, off, n);
+    return static_cast<uint8_t*>(ee_ram_ptr(at<B>(off)));
+}
 }  // namespace cam_detail
 
 // A scalar field of type T.
@@ -1063,16 +1125,16 @@ public:
     CamScalar(const CamScalar&) = delete;
     CamScalar(CamScalar&&) = delete;
     // the value, read now
-    [[gnu::always_inline]] operator T() const { return cam_detail::load<T>(cam_detail::at<B>(off_)); }
+    [[gnu::always_inline]] operator T() const { return cam_detail::read<T, B>(off_); }
     // the same bytes read as U (the original's other load of the field)
     template <typename U>
     [[gnu::always_inline]] U as() const {
         static_assert(sizeof(U) == sizeof(T));
-        return cam_detail::load<U>(cam_detail::at<B>(off_));
+        return cam_detail::read<U, B>(off_);
     }
     // the field written
     [[gnu::always_inline]] const CamScalar& operator=(Stored v) const {
-        cam_detail::store<T>(cam_detail::at<B>(off_), v);
+        cam_detail::write<T, B>(off_, v);
         return *this;
     }
     // another field's value written into this one (read first, then written)
@@ -1081,10 +1143,19 @@ public:
     template <typename U, typename W>
     [[gnu::always_inline]] void set_as(W v) const {
         static_assert(sizeof(U) == sizeof(T));
-        cam_detail::store<U>(cam_detail::at<B>(off_), v);
+        cam_detail::write<U, B>(off_, v);
     }
-    // the field's EE address, for a callee that takes one
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the field's EE address, for a callee that takes one (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, sizeof(T)); }
+    // the field as a host reference, for a callee that takes one: the EE memory's bytes (ee), the object's (native)
+    [[gnu::always_inline]] T& ref() const { return *reinterpret_cast<T*>(cam_detail::host<B>(off_, sizeof(T))); }
+    // a 4-byte field as a float cell (ovl_common.h), for a callee that reads and writes it as an EE word: the field's EE
+    // address (ee), the object's bytes (native)
+    [[gnu::always_inline]] F32Cell cell() const {
+        static_assert(sizeof(T) == 4);
+        if (cam_detail::native<B>()) return F32Cell::host(cameras_state_at(B, off_, 4));
+        return F32Cell::ee(cam_detail::at<B>(off_));
+    }
 
 private:
     uint32_t off_;
@@ -1099,13 +1170,45 @@ public:
     CamVec4(CamVec4&&) = delete;
     CamScalar<float, B> x, y, z, w;
     // the vector's host reference (V()), valid for the expression or call that uses it
-    [[gnu::always_inline]] Vec4& ref() const { return V(cam_detail::at<B>(off_)); }
+    [[gnu::always_inline]] Vec4& ref() const {
+        if (cam_detail::native<B>()) return *reinterpret_cast<Vec4*>(cameras_state_at(B, off_, sizeof(Vec4)));
+        return V(cam_detail::at<B>(off_));
+    }
     // the 16 bytes at EE `src` copied in (lq_sq)
-    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const { lq_sq(cam_detail::at<B>(off_), src); }
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>()) {
+            std::memcpy(cameras_state_at(B, off_, 16), ee_ram_ptr(src & ~15u), 16);
+            return;
+        }
+        lq_sq(cam_detail::at<B>(off_), src);
+    }
+    // the vector's 16 bytes copied to EE `dst & ~15` (lq_sq)
+    [[gnu::always_inline]] void copy_to_ee(uint32_t dst) const {
+        if (cam_detail::native<B>()) {
+            std::memcpy(ee_ram_ptr(dst & ~15u), cameras_state_at(B, off_, 16), 16);
+            return;
+        }
+        lq_sq(dst, cam_detail::at<B>(off_));
+    }
+    // the vector's 16 bytes read at once (lq_v), for a callee that takes the vector as a value
+    [[gnu::always_inline]] Vec4 value() const {
+        if (cam_detail::native<B>()) {
+            Vec4 v;
+            std::memcpy(&v, cameras_state_at(B, off_, 16), 16);
+            return v;
+        }
+        return lq_v(cam_detail::at<B>(off_));
+    }
     // lanes `lane` and `lane + 1` written as one doubleword (sd: the original's 64-bit store of both)
-    [[gnu::always_inline]] void set_dword(uint32_t lane, uint64_t v) const { sd(cam_detail::at<B>(off_ + lane * 4), v); }
-    // the vector's EE address, for a callee that takes one
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] void set_dword(uint32_t lane, uint64_t v) const {
+        if (cam_detail::native<B>()) {
+            std::memcpy(cameras_state_at(B, off_ + lane * 4, 8), &v, 8);
+            return;
+        }
+        sd(cam_detail::at<B>(off_ + lane * 4), v);
+    }
+    // the vector's EE address, for a callee that takes one (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 16); }
 
 private:
     uint32_t off_;
@@ -1122,9 +1225,12 @@ public:
     // row i, i at run time (no bounds check, as the original's: past r3 it is the next matrix's row)
     [[gnu::always_inline]] CamVec4<B> row(uint32_t i) const { return CamVec4<B>(off_ + i * 0x10); }
     // the matrix's host reference (M()), valid for the expression or call that uses it
-    [[gnu::always_inline]] Mat4& ref() const { return M(cam_detail::at<B>(off_)); }
-    // the matrix's EE address, for a callee that takes one
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] Mat4& ref() const {
+        if (cam_detail::native<B>()) return *reinterpret_cast<Mat4*>(cameras_state_at(B, off_, sizeof(Mat4)));
+        return M(cam_detail::at<B>(off_));
+    }
+    // the matrix's EE address, for a callee that takes one (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 64); }
 
 private:
     uint32_t off_;
@@ -1203,8 +1309,8 @@ public:
     CamScalar<int16_t, B> f_8a;
     CamScalar<int16_t, B> type_row;
     CamScalar<int16_t, B> active;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0xa0); }
 
 private:
     uint32_t off_;
@@ -1420,8 +1526,8 @@ public:
     CamVec4<B> v_250;
     CamScalar<uint32_t, B> f_264;
     CamScalar<int16_t, B> f_268;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1449,8 +1555,8 @@ public:
     CamScalar<float, B> tilt;
     CamScalar<float, B> lean;
     CamScalar<float, B> lean_speed;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1510,8 +1616,8 @@ public:
     CamScalar<int32_t, B> collide;
     CamScalar<float, B> f_124;
     CamScalar<float, B> f_128;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1589,8 +1695,8 @@ public:
     CamVec4<B> centre;
     CamVec4<B> hero_row;
     CamScalar<uint32_t, B> f_f0;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1652,8 +1758,8 @@ public:
     CamScalar<float, B> yaw;
     CamScalar<uint32_t, B> f_bc;
     CamScalar<uint32_t, B> ridden_moby;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1771,8 +1877,8 @@ public:
     CamVec4<B> drift;
     CamVec4<B> drift_speeds;
     CamVec4<B> next_point;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1850,8 +1956,8 @@ public:
     CamScalar<uint32_t, B> f_158;
     CamScalar<uint32_t, B> f_15c;
     CamScalar<uint32_t, B> f_160;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1897,8 +2003,8 @@ public:
     CamArray<CamScalar<int16_t, B>, 2> fov_points;
     CamArray<CamScalar<float, B>, 4> fov_angles;
     CamScalar<float, B> start_fov;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1944,8 +2050,8 @@ public:
     CamArray<CamScalar<int16_t, B>, 2> fov_points;
     CamArray<CamScalar<float, B>, 4> fov_angles;
     CamScalar<float, B> start_fov;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1971,8 +2077,8 @@ public:
     CamScalar<int32_t, B> record;
     CamArray<CamScalar<float, B>, 4> last_yaw_targets;
     CamScalar<float, B> ease;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -1998,8 +2104,8 @@ public:
     CamScalar<uint32_t, B> f_50;
     CamScalar<float, B> look_height;
     CamScalar<uint32_t, B> f_80;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -2053,8 +2159,8 @@ public:
     CamScalar<uint32_t, B> f_11c;
     CamScalar<uint32_t, B> f_120;
     CamScalar<float, B> f_124;
-    // the EE address of the block
-    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::at<B>(off_); }
+    // the EE address of the block (native: its words lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
 
 private:
     uint32_t off_;
@@ -2067,6 +2173,7 @@ struct CameraSystemView {
     static constexpr CamVec4<0x166dc0> angles{0x10};
     static constexpr CamVec4<0x166dc0> shake{0x20};
     static constexpr CamScalar<float, 0x166dc0> f_166df0{0x30};
+    static constexpr CamScalar<uint32_t, 0x166dc0> f_166df8{0x38};
     static constexpr CamScalar<uint32_t, 0x166e00> active{0x0};
     static constexpr CamScalar<uint32_t, 0x166e00> previous{0x4};
     static constexpr CamVec4<0x166e00> hero_smoothed{0x10};

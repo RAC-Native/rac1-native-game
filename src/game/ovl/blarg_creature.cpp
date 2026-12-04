@@ -3,6 +3,7 @@
 // mates, lunges and bites, backs off, and goes home when he leaves; with its three helpers. Header blarg_own.h;
 // registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the class's tuning at
 // 0x161eb0 .. 0x161eec), the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -181,7 +182,7 @@ void blg_class1048_update_l6(uint32_t m) {
     const uint32_t pos = m + 0x10;
     creature_frame_l6(m);
     joint_node_scale(m, 1, pv + 0x1e0, u2f(0x40133333u));  // 2.3
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L6_ADDR(0x00167540))) < 27.0f) {  // (near the camera)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 27.0f) {  // (near the camera)
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

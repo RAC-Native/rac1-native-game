@@ -2,6 +2,7 @@
 // callback 0x3028c8; helper 0x302c58) and 1267 (the missile turret Ratchet mounts to shoot down the planetary defense
 // gunships and dropship, queuing draw callbacks 0x304218 and 0x304d98; helpers 0x3032e8 and 0x303370). Level 12 only:
 // `orig: L12:`, level data through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -82,7 +83,7 @@ void beam1259_arcs(uint32_t m) {
         }
     }
 
-    if (vec3_distance(V(m + 0x10), V(L12_ADDR(0x00167240))) < 48.0f) {
+    if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 48.0f) {
         sub_001f93e0(L12_ADDR(0x003028c8), m);
     }
 }
@@ -135,7 +136,7 @@ void hov_class1259_update_l12(uint32_t m) {
             }
         }
         const int32_t box = lw(pv + 0x2330);
-        if (box != -1 && point_in_box(L12_ADDR(0x00167240), box) != 0) return;
+        if (box != -1 && point_in_box(camera_view().position.ee_addr(), box) != 0) return;
         if (lwu(pv + 0x2320) == 0) return;
         beam1259_arcs(m);
         const int32_t mate_end = lw(pv + 0x2314);
@@ -183,11 +184,11 @@ void turret_lock_on(uint32_t m) {
             pitch_tol = u2f(0x3d567750u);
         }
         const float yaw =
-            atan2_f(fpu_sub(lwc1(sp + 0), lwc1(L12_ADDR(0x00167240))), fpu_sub(lwc1(sp + 4), lwc1(L12_ADDR(0x00167244))));
-        const float d2d = vec2_distance(V(L12_ADDR(0x00167240)), V(sp));
-        const float pitch = atan2_f(d2d, fpu_sub(lwc1(sp + 8), lwc1(L12_ADDR(0x00167248))));
-        if (angle_dist(yaw, lwc1(L12_ADDR(0x00167258))) < yaw_tol &&
-            angle_dist(pitch, -lwc1(L12_ADDR(0x00167254))) < pitch_tol) {
+            atan2_f(fpu_sub(lwc1(sp + 0), camera_view().position.x), fpu_sub(lwc1(sp + 4), camera_view().position.y));
+        const float d2d = vec2_distance(camera_view().position.ref(), V(sp));
+        const float pitch = atan2_f(d2d, fpu_sub(lwc1(sp + 8), camera_view().position.z));
+        if (angle_dist(yaw, camera_view().angles.z) < yaw_tol &&
+            angle_dist(pitch, -camera_view().angles.y) < pitch_tol) {
             locked = true;
         }
     }
@@ -377,10 +378,10 @@ void hov_class1267_update_l12(uint32_t m) {
             vec3_add(V(muzzle), V(muzzle), V(dir));
             homing_missile_launch(m, muzzle, dir, 0);
             moby_sound_start(0, 0, m);
-            swc1(L12_ADDR(0x00167260), u2f(0x3cf5c28fu));
-            sw(L12_ADDR(0x00167268), static_cast<uint32_t>(frame_scale_i(0xa)));
-            swc1(L12_ADDR(0x00167270), u2f(0x3cf5c28fu));
-            sw(L12_ADDR(0x00167278), static_cast<uint32_t>(frame_scale_i(7)));
+            camera_view().shake.x = u2f(0x3cf5c28fu);
+            camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0xa)));
+            camera_view().f_166df0 = u2f(0x3cf5c28fu);
+            camera_view().f_166df8 = static_cast<uint32_t>(frame_scale_i(7));
             sh(pv + 0x70, static_cast<uint32_t>(frame_scale_i(0x14)));
             for (int k = 0; k < 5; ++k) {
                 vec_clear(V(sp + 0x60));
@@ -422,10 +423,10 @@ void hov_class1267_update_l12(uint32_t m) {
         if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xae))) != 0) {
             const float r = rand_range_f(lwc1(L12_ADDR(0x00161e60)), lwc1(L12_ADDR(0x00161e64)));
             const float half_sixth = u2f(0x3f060a92u);
-            const float yaw = angle_add(lwc1(L12_ADDR(0x00167258)), rand_range_signed_f(0.0f, half_sixth));
-            const float pitch = angle_add(lwc1(L12_ADDR(0x00167254)), rand_range_signed_f(0.0f, half_sixth));
+            const float yaw = angle_add(camera_view().angles.z, rand_range_signed_f(0.0f, half_sixth));
+            const float pitch = angle_add(camera_view().angles.y, rand_range_signed_f(0.0f, half_sixth));
             const uint32_t pt = sp + 0x20;
-            lq_sq(pt, L12_ADDR(0x00167240));
+            lq_sq(pt, camera_view().position.ee_addr());
             sub_00262cf0(pt, pt, r, yaw, pitch);
             const float sc = rand_range_f(0.5f, u2f(0x3fa66666u));
             const float sc2 = fpu_mul(sc, u2f(0x3f11eb85u));

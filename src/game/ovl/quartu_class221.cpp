@@ -3,6 +3,7 @@
 // angle, plays an animation cycle while emitting particles (type 0x15), and shatters into three
 // debris pieces + plant bolts when hit.
 // The original's order of calls and float operations is preserved.
+#include <game/camera/cameras.h>
 #include <game/ovl/quartu_mobys.h>
 
 #include <game/level/level_data.h>
@@ -58,7 +59,7 @@ void qua_class221_update_l15(uint32_t m) {
     }
     case 1: {  // (0x002c2a7c)
         if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x80))) == 0) return;
-        if (!(vec3_distance(V(L15_ADDR(0x001673c0u)), V(m + 0x10)) < 42.0f)) return;
+        if (!(vec3_distance(camera_view().position.ref(), V(m + 0x10)) < 42.0f)) return;
 
         const uint8_t grp = lbu(m + 0x21);
         bool ready = true;
@@ -115,7 +116,7 @@ void qua_class221_update_l15(uint32_t m) {
         break;
     }
     case 4: {  // (0x002c2cb8)
-        if (vec3_distance(V(m + 0x10), V(L15_ADDR(0x001673c0u))) < 20.0f &&
+        if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 20.0f &&
             rand_mod(2) == 0 && lbu(m + 0x31) != 0) {
             const float spd_max = lwc1(L15_ADDR(0x001619fcu));
             const float s1 = fpu_mul(rand_range_f(fpu_div(spd_max, 5.0f), spd_max), lwc1(0x0015ed6cu));

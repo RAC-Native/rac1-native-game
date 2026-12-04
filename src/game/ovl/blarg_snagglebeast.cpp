@@ -5,6 +5,7 @@
 // build has whatever the fix's row. Header blarg_own.h; registered in blarg_mobys.cpp (its health bar is the shared
 // boss_health_bar_draw, its pump cameras shared_pump_camera.cpp). Addresses are level 6's (`orig: L6:`); its own data is
 // L6_ADDR (the class's tuning at 0x161ef0 .. 0x161f14), the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
@@ -200,7 +201,7 @@ uint32_t beast_rise_camera_l6(uint32_t m) {
     const uint32_t at = sp, angles = sp + 0x10, near = sp + 0x20, behind = sp + 0x30;
     vec_clear(V(angles));
     if (lbu(m + 0x53) == 8) {
-        lq_sq(at, L6_ADDR(0x00167540));  // (the camera's place)
+        lq_sq(at, camera_view().position.ee_addr());  // (the camera's place)
     } else {
         const float accel = fpu_mul(dt_sq(), 3.0f);
         seek_1d(pv + 0x118, pv + 0x11c, 1.0f, accel, accel, fpu_add(dt(), dt()));
@@ -303,7 +304,7 @@ void blg_class1051_update_l6(uint32_t m) {
     beast_frame_l6(m);
     const uint32_t target = lwu(pv + 0xb0);
     joint_node_scale(m, lwu(L6_ADDR(0x00161ef0)), pv + 0x130, u2f(0x3ff33333u));  // 1.9
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L6_ADDR(0x00167540))) < 45.0f) {  // (near the camera)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 45.0f) {  // (near the camera)
         moby_floor_band(m);
         sb(m + 0x7f, 0x24);
     }
@@ -579,8 +580,8 @@ void blg_class1051_update_l6(uint32_t m) {
     }
     case 15: {
         for (uint32_t i = 0; i < 48; ++i) {  // (the level's live cameras: the first of type 0x12 flagged)
-            if (lw(L6_ADDR(0x0016a010) + i * 4) == 0) continue;
-            const uint32_t cam = L6_ADDR(0x001678d0) + i * 0xa0;
+            if (camera_view().live[i] == 0) continue;
+            const uint32_t cam = camera_view().cameras[i].ee_addr();
             if (lh(cam + 0x86) != 0x12) continue;
             camera_type12_flag(cam);
             break;

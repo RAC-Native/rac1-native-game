@@ -5,6 +5,7 @@
 // drop it in its jump (state 4). Hit, it recoils or is knocked back, sliding away from the shot, and then changes paths;
 // killed, it is thrown in an arc and retired where it lands. Header eudora_mobys.h; registered in eudora_mobys.cpp.
 // Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -61,7 +62,7 @@ void eud_class427_update_l4(uint32_t m) {
     const uint32_t pos = m + 0x10;
     const bool alerted = lw(pv + 0x38) != 0 || lbu(pv + 0xfe) != 0;
     moby_set_70(pv + 0x110, 3.0f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L4_ADDR(0x00166f40))) < 27.0f) {  // (its floor band near the camera)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 27.0f) {  // (its floor band near the camera)
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }
@@ -366,8 +367,8 @@ void eud_class427_update_l4(uint32_t m) {
         }
         // seen by the camera (it looks within 35 degrees of it) and facing the target within 45: a burst of 3 shots
         if (lh(pv + 0xf2) == 0 && dist < 14.0f && height_to_target() < 4.0f &&
-            angle_dist(lwc1(L4_ADDR(0x00166f58)), atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(L4_ADDR(0x00166f40))),
-                                                          fpu_sub(lwc1(m + 0x14), lwc1(L4_ADDR(0x00166f44))))) < u2f(0x3f1c61aau) &&
+            angle_dist(camera_view().angles.z, atan2_f(fpu_sub(lwc1(m + 0x10), camera_view().position.x),
+                                                          fpu_sub(lwc1(m + 0x14), camera_view().position.y))) < u2f(0x3f1c61aau) &&
             angle_dist(lwc1(m + 0x48), heading_to(aim)) < kQuarterPi) {
             sb(m + 0x20, 6);
             anim(5, frame_scale_i(7));

@@ -14,6 +14,7 @@
 // States (the table L12:0x20c2d0; 16 .. 98 and 100 up: only the tail): 0 set up, 1 at home, 3 turn to the target, 4 chase,
 // 5 bite, 6 go home, 7 knocked back, 8 carried, 9 buried, 10 get up, 11 leap, 12 in the air, 13 out of the snow, 14 landed,
 // 15 gone in a burst, 99 dying.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/level/level_data.h>
@@ -625,7 +626,7 @@ void hov_class238_update_l12(uint32_t m) {
     const float k = lwc1(0x0015ed64);
     joint_node_spring(m, pv + 0x200, 0, fpu_mul(k, u2f(0x3c9374bcu)), fpu_mul(k, u2f(0x3e99999au)));
     if (lbu(m + 0x31) == 0) return;
-    if (vec3_distance(V(m + 0x10), V(L12_ADDR(0x00167240))) < 28.0f) {
+    if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

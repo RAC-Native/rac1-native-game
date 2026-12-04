@@ -14,6 +14,7 @@
 // timers, +0x1c8 the pause before the next sweep, +0x1cc the end box, +0x1d0 the gun's rotation at the sweep's start,
 // +0x1e0 the beam's end, +0x200 chain 6's point (the draw callback's). m+0xbc is the beam's sub-state (0 idle, 1 start,
 // 2 opening, 3 firing, 4 closing, 5 pausing).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -304,7 +305,7 @@ void class211_jet(uint32_t m) {
     moby_chain_point_v(m, 1, V(at));
     {
         Vec4 back{};
-        vec3_sub(back, V(at), V(L14_ADDR(0x001674c0)));
+        vec3_sub(back, V(at), camera_view().position.ref());
         vec3_set_length(back, back, -0.5f);
         vec3_add(V(pv + 0xe0), V(at), back);
     }
@@ -368,7 +369,7 @@ void olt_class211_update_l14(uint32_t m) {
         return;
     }
     case 1:  // (0x002d6090) waiting for camera type 20
-        if (lh(lwu(L14_ADDR(0x00167500)) + 0x86) != 0x14) return;
+        if (lh(camera_view().active + 0x86) != 0x14) return;
         sw(pv + 0x6c, static_cast<uint32_t>(frame_scale_i(lw(pv + 0x80))));
         sb(m + 0x20, 2);
         return;

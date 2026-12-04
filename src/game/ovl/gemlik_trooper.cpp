@@ -30,6 +30,7 @@
 // (region_core_moved(), no number). (3) At the end of the frame, a wave's robot not drawn this frame is retired one frame
 // in 29 while either of the frame's load factors is above 0.98 and its group has 3 or more live members: 1.02 Gameplay
 // fix 48. The PAL 1.00 build: relocations only; the four helpers: relocations only on both.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -226,7 +227,7 @@ void gml_class63_update_l13(uint32_t m) {
     const uint32_t v60 = sp + 0x60, v70 = sp + 0x70, v80 = sp + 0x80;
 
     joint_node_scale(m, 0, pv + 0x230, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L13_ADDR(0x001670c0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

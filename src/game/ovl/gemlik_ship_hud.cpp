@@ -19,6 +19,7 @@
 // the lock's timer, +0xe0 / +0xe4 the crosshair, +0xe8 the reticled targets counted, +0xec the target locked (for the missiles), +0xf0 /
 // +0xf4 the health bar's value and index, +0x104 the radar's textures' base, +0x114 the arrows' phase, +0x118 the frames off target,
 // +0x124 the target's class, +0x138 a new lock's timer.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/gemlik_mobys.h>
 
@@ -137,8 +138,8 @@ uint32_t gml_2b8be0_l13(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t r
             int32_t dy = static_cast<int32_t>(lwu(sp + 0x64) - lwu(pv + 0xe4));
             if (!(-1 < dx)) dx = static_cast<int32_t>(0u - static_cast<uint32_t>(dx));
             if (!(-1 < dy)) dy = static_cast<int32_t>(0u - static_cast<uint32_t>(dy));
-            lq_sq(sp + 0x0, L13_ADDR(0x001672e0u));
-            vec3_scale(V(sp + 0x0), V(L13_ADDR(0x001672e0u)), fpu_div(lwc1(m + 0xc), 1280.0f));
+            lq_sq(sp + 0x0, camera_view().rows.r1.ee_addr());
+            vec3_scale(V(sp + 0x0), camera_view().rows.r1.ref(), fpu_div(lwc1(m + 0xc), 1280.0f));
             vec3_add(V(sp + 0x0), V(sp + 0x0), V(m + 0x10));
             hud_screen_point(sp + 0x0, sp + 0x68, sp + 0x6c, 0);
             const uint32_t rx = lwu(sp + 0x68) - lwu(sp + 0x60), ry = lwu(sp + 0x6c) - lwu(sp + 0x64);
@@ -182,7 +183,7 @@ uint32_t gml_2b8be0_l13(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t r
                     // off screen: the arrow toward it in the camera's turn (L13:0x1672d0, transposed) from the hero, 160 from the
                     // screen's centre (256, 208), its alpha pulsing (+0x114) faster the nearer the ship's aim is to it; the red
                     // reticles instead when the ship aims within a quarter turn of it both ways
-                    mat3_transpose(M(sp + 0x10), M(L13_ADDR(0x001672d0u)));
+                    mat3_transpose(M(sp + 0x10), camera_view().rows.ref());
                     vec3_sub(V(sp + 0x50), V(m + 0x10), hero_view().pos.ref());
                     mat4_transform(V(sp + 0x50), V(sp + 0x50), M(sp + 0x10));
                     const float ax = -lwc1(sp + 0x54), ay = -lwc1(sp + 0x58);
@@ -252,9 +253,9 @@ void gml_2b95b8_l13(uint32_t ship, uint32_t pv) {
         if ((lw(0x0013caf4u) & 0x2000) != 0) keep = lwu(pv + 0x88);
         drop();
     }
-    lq_sq(sp + 0x0, L13_ADDR(0x001670d0u));
+    lq_sq(sp + 0x0, camera_view().angles.ee_addr());
     // (the original also passes f12 = f13 = 0x3e490fdb, f14 = 255: 0x2b8be0 reads none of them)
-    const uint32_t next = gml_2b8be0_l13(ship, pv, L13_ADDR(0x001670c0u), sp, lwu(pv + 0x88), keep);
+    const uint32_t next = gml_2b8be0_l13(ship, pv, camera_view().position.ee_addr(), sp, lwu(pv + 0x88), keep);
     if (!((next == lwu(pv + 0x88) || lw(pv + 0x8c) < 501) && hero_view().ship_ammo != 0)) drop();
     if (next != 0) {
         const uint32_t t = lwu(pv + 0x88);

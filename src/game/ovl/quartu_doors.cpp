@@ -3,6 +3,7 @@
 // - class 92 (L15:0x002a36d0): vertical sliding door (also used in the Giant Clank arena with a level flag)
 // - class 93 (L15:0x002a3ba8): hinged swinging door triggered by proximity boxes or a linked switch moby
 // The original's order of calls and float operations is preserved.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
@@ -124,7 +125,7 @@ void qua_class67_update_l15(uint32_t m) {
     }
     case 3: {  // (0x0029b2f0)
         if (point_in_box_ref(hero_view().pos, lw(pv + 0x14)) == 0 &&
-            point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x14)) == 0) {
+            point_in_box(camera_view().position.ee_addr(), lw(pv + 0x14)) == 0) {
             sb(m + 0x20, 4);
         }
         break;
@@ -142,7 +143,7 @@ void qua_class67_update_l15(uint32_t m) {
         }
         slide_horizontal(m, pv);
         if (point_in_box_ref(hero_view().pos, lw(pv + 0x10)) != 0 ||
-            point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x10)) != 0) {
+            point_in_box(camera_view().position.ee_addr(), lw(pv + 0x10)) != 0) {
             sb(m + 0x20, 2);
         }
         break;
@@ -240,7 +241,7 @@ void qua_class92_update_l15(uint32_t m) {
         }
         bool close = false;
         if (point_in_box_ref(hero_view().pos, lw(pv + 0x14)) != 0 ||
-            point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x14)) != 0) {
+            point_in_box(camera_view().position.ee_addr(), lw(pv + 0x14)) != 0) {
             if (point_in_box_ref(hero_view().pos, lw(pv + 0x20)) != 0 && lw(pv + 0x28) == 0) {
                 close = true;
             }
@@ -269,7 +270,7 @@ void qua_class92_update_l15(uint32_t m) {
         }
         apply_z();
         if (point_in_box_ref(hero_view().pos, lw(pv + 0x10)) != 0 ||
-            point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x10)) != 0) {
+            point_in_box(camera_view().position.ee_addr(), lw(pv + 0x10)) != 0) {
             sb(m + 0x20, 2);
         }
         break;
@@ -299,10 +300,10 @@ void qua_class93_update_l15(uint32_t m) {
     if (linked_idx == -1) {
         if (lbu(m + 0x20) != 0) {
             if (point_in_box_ref(hero_view().pos, lw(pv + 0x4)) != 0 ||
-                point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x4)) != 0) {
+                point_in_box(camera_view().position.ee_addr(), lw(pv + 0x4)) != 0) {
                 open = true;
             } else if (point_in_box_ref(hero_view().pos, lw(pv + 0x8)) == 0 &&
-                       point_in_box(L15_ADDR(0x001673c0u), lw(pv + 0x8)) == 0) {
+                       point_in_box(camera_view().position.ee_addr(), lw(pv + 0x8)) == 0) {
                 close = true;
             }
             for (uint32_t node = lwu(L15_ADDR(0x0015ffe4u)); node != 0; node = lwu(node + 0x28)) {

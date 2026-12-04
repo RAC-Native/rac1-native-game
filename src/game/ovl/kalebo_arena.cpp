@@ -8,6 +8,7 @@
 // with no box (or no pvars) is retired. Class 647 slides along its direction +0xc0 from its rest place (pvar +0x0) toward the
 // offset +0x14 the controller gives it. Level 16 only: `orig: L16:`, level data L16_ADDR / lvd::*, base ELF bare.
 // Registered in kalebo_mobys.cpp; checked by batch 250 (class647, class654, arena_*).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -55,7 +56,7 @@ uint32_t gates_move(int32_t group, bool now, float offset, bool as_word) {
     float best = 1000.0f;
     for (;; e += 2) {
         const uint32_t m = group_entry_of_class(e, kGateClass);
-        const float d = vec3_distance(V(L16_ADDR(0x001671c0)), V(m + 0x10));
+        const float d = vec3_distance(camera_view().position.ref(), V(m + 0x10));
         if (d < best) { best = d; nearest = m; }
         const uint32_t pv = lwu(m + 0x78);
         sb(m + 0x20, 1);
@@ -162,7 +163,7 @@ void kal_class654_update_l16(uint32_t m) {
         sw(pv + 0x24, static_cast<uint32_t>(frame_scale_i(0x3c)));
         sb(m + 0x20, 2);
         arena_set_hero_word(pv);
-        camera_scripted_set(L16_ADDR(0x001671c0), L16_ADDR(0x001671c0) + 0x10, 1, 0, 0);
+        camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
         gate_sound(gates_shut(lw(pv + 4), false));
         break;
     case 2:  // (0x002d6010)

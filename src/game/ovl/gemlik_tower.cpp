@@ -14,6 +14,7 @@
 // kind 0x10000 take their damage), 2 broken: when it was the last of its group, the help message TXT(0x53d6) (once:
 // the byte 0x13d41e) with a sound; its sound, its bolts, its save and level bits set, eight pieces (classes 0x709 ..
 // 0x70c, twice) and an explosion, retired.
+#include <game/camera/cameras.h>
 #include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -84,7 +85,7 @@ void gml_2ce688_l13(uint32_t m, uint32_t pos, uint32_t flash) {
         chunk_spawn(m, vel, cp, L13_ADDR(0x0015f580), static_cast<uint32_t>(rand_mod(2) + 0x163), 0, u2f(0x3f99999au), u2f(0x4019999au));
     }
     if (flash == 0) return;
-    vec3_sub(V(cp), V(L13_ADDR(0x001670c0)), V(at));
+    vec3_sub(V(cp), camera_view().position.ref(), V(at));
     vec_clear(V(rnd));
     const float d = vec3_length(V(cp));
     const int32_t n = d < 8.0f ? float_to_int(d) + 2 : 10;

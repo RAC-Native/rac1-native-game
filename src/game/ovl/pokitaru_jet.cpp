@@ -3,6 +3,7 @@
 // clock on the pad (carrying 1.02 Gameplay, fix 10, always on the PAL 2.00 disc), its flight, camera and weapons
 // (carrying 1.02 Fixes, fix 36, always on the PAL 2.00 disc), and the bomber waves of class 1319.
 // The original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/pokitaru_own.h>
@@ -424,7 +425,7 @@ uint32_t pok_31a7d8_l11(int32_t group) {
         if (lh(o + 0xa6) == 0x527 && lbu(o + 0x20) == 4 && rand_mod(0xa) == 0) {
             const uint32_t b = moby_at(idx);
             const uint32_t bpv = lwu(b + 0x78);
-            lq_sq(sp + 0x20, L11_ADDR(0x001677d0u));
+            lq_sq(sp + 0x20, camera_view().angles.ee_addr());
             const float pitch = lwc1(sp + 0x24);
             const float max_p = u2f(0x3e32b8c2u);
             const float min_p = u2f(0xbe32b8c2u);
@@ -434,7 +435,7 @@ uint32_t pok_31a7d8_l11(int32_t group) {
             euler_to_mat3_vu(M(sp + 0x30), V(sp + 0x20));
             const float qang = angle_add(u2f(0x3f490fdbu), fpu_mul(int_to_float(lw(bpv + 0x88)), u2f(0x3fc90fdbu)));
             vec3_set_length(V(sp), V(sp + 0x40), fpu_mul(sin_vu(qang), 12.0f));
-            vec3_add(V(sp + 0x10), V(L11_ADDR(0x001677c0u)), V(sp));
+            vec3_add(V(sp + 0x10), camera_view().position.ref(), V(sp));
             vec3_set_length(V(sp), V(sp + 0x50), fpu_mul(cos_vu(qang), 12.0f));
             vec3_add(V(sp + 0x10), V(sp + 0x10), V(sp));
             vec3_set_length(V(sp), V(sp + 0x30), 6.0f);
@@ -625,7 +626,7 @@ void pok_class1242_update_l11(uint32_t m) {
             hero_view().byte_15f9 = 3;
             hero_view().byte_15fa = 3;
             hero_view().byte_160f = 0;
-            camera_scripted_set(L11_ADDR(0x001677c0u), L11_ADDR(0x001677d0u), 1, 0, 0);
+            camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             const float spd0 = lwc1(L11_ADDR(0x00161fd4u));
             sh(pv + 0x68, 0);
             swc1(pv + 0x64, spd0);

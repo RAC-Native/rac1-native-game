@@ -13,6 +13,7 @@
 // platforms' records (0x30 bytes each; the platform's moby index at +0x20 of its record), +0x330 its progress, +0x334 its
 // speed, +0x338 its platforms, +0x340 its fall's speed, +0x344 the odds of a rock, +0x348 ridden, +0x34c its wait,
 // +0x350 the frames ridden (fix 45).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -104,7 +105,7 @@ void ride(uint32_t m, uint32_t pv) {
 
 // a rock dropped 15 above a point up to 20 from the hero, within 60 degrees of the camera's heading
 void drop_rock(uint32_t at) {
-    const float a = angle_add(rand_range_f(u2f(0xbf860a92u), u2f(0x3f860a92u)), lwc1(L18_ADDR(0x001677d8)));
+    const float a = angle_add(rand_range_f(u2f(0xbf860a92u), u2f(0x3f860a92u)), camera_view().angles.z);
     const float r = rand_range_f(0.0f, 20.0f);
     swc1(at + 0, fpu_mul(cos_vu(a), r));
     const float y = fpu_mul(sin_vu(a), r);

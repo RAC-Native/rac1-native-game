@@ -91,7 +91,7 @@ void moby_point(uint32_t data, uint32_t off, uint32_t at) {
     swc1(off + 4, lwc1(data + 0x30));
     sw(off + 0xc, 0);
     swc1(off + 8, lwc1(data + 0x34));
-    mat3_transform(V(off), V(off), M(L14_ADDR(0x001676d0)));  // (the camera's rotation)
+    mat3_transform(V(off), V(off), camera_view().rows.ref());  // (the camera's rotation)
     vec3_add(V(at), V(mob + 0x10), V(off));
 }
 
@@ -210,7 +210,7 @@ void olt_cam_type20_init_l14(uint32_t cam) {
     camera_fly_along_work_at(st).spring_2_damping = u2f(0x3e4ccccdu);
     vec_clear(camera_fly_along_work_at(st).spring_2_vector.ref());
     {  // the camera where the current one is (its matrix source)
-        const uint32_t src = lwu(L14_ADDR(0x00167504));
+        const uint32_t src = camera_view().previous;
         camera_at(cam).position.copy_from_ee(camera_at(src).position.ee_addr());
         camera_at(cam).rows[0].copy_from_ee(camera_at(src).rows[0].ee_addr());
         camera_at(cam).rows[1].copy_from_ee(camera_at(src).rows[1].ee_addr());
@@ -259,7 +259,7 @@ void olt_cam_type20_update_l14(uint32_t cam) {
     if (lbu(d + 0x39) != 0) ended = 1;
     if (ended != 0) {  // the end: the field of view back, the camera given back, the group on the rail, 10 ahead of the hero
         set_view_angle(fpu_mul(camera_fly_along_work_at(st).start_fov, 0.5f));
-        swc1(L14_ADDR(0x001675d8), 0.25f);  // (the letterbox's speed)
+        camera_view().f_166ed8 = 0.25f;  // (the letterbox's speed)
         camera_at(cam).request = 4;
         sw(L14_ADDR(0x0015f404), 0);
         group_to_rail(level_moby(lw(d + 0x50)));
@@ -313,7 +313,7 @@ void olt_cam_type20_update_l14(uint32_t cam) {
 // orig: L14:0x00316748
 int32_t olt_cam_type21_accept_l14(uint32_t cam, uint32_t other) {
     const uint32_t d = cam_data(cam);
-    const bool current_is_20 = camera_at(lwu(L14_ADDR(0x00167500))).type == 0x14;  // (the current camera)
+    const bool current_is_20 = camera_at(camera_view().active).type == 0x14;  // (the current camera)
     if (lw(d + 0x20) == 0) {  // (waiting: accepted, for the next frame, once the current camera is of type 20)
         if (current_is_20) sw(d + 0x20, 1);
         return 0;

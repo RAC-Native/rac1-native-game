@@ -3,6 +3,7 @@
 // are down; the sale ends in a short scene: the camera moves along the room while his voice plays, the screen fades,
 // and he is gone once Ratchet is back). Header blarg_own.h; registered in blarg_mobys.cpp. Addresses are level 6's
 // (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -70,7 +71,7 @@ void blg_class1105_update_l6(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0xe0);
     class_mates_mark_level(m, 1u);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L6_ADDR(0x00167540))) < 24.0f) {  // (near the camera)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 24.0f) {  // (near the camera)
         moby_floor_band(m);
         sb(m + 0x7f, 0x13);
     }
@@ -157,7 +158,7 @@ void blg_class1105_update_l6(uint32_t m) {
         swc1(look + 8, view_angle_at(lwc1(look_from + 8), lwc1(look_to + 8), t));
         swc1(look + 4, view_angle_at(lwc1(look_from + 4), lwc1(look_to + 4), t));
         swc1(look + 0, view_angle_at(lwc1(look_from + 0), lwc1(look_to + 0), t));
-        const uint32_t cam = lwu(L6_ADDR(0x00167580));
+        const uint32_t cam = camera_view().active;
         if (cam != 0 && lh(cam + 0x86) != 5) camera_scripted_set(from, look_from, 1, 0, 0);
         uid5_set_pvar_80(at);
         uid5_set_pvar_90(look);

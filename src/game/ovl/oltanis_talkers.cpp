@@ -17,6 +17,7 @@
 // point 6 away every 180 .. 300 frames, sprung on their two joint nodes. Ported by hand from Oltanis's own code
 // (L14:0x2fba20, 0x2ef578, 0x2ef5a8, 0x2fefe0), the original's order of calls and float operations kept; the talks'
 // stream waits are the talk system's.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -155,7 +156,7 @@ void olt_class851_update_l14(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const Frame f(0xb0);
     class_mates_mark_fixed(m, 0);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L14_ADDR(0x001674c0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

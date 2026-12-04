@@ -2,6 +2,7 @@
 // 1062, which picks the station's meshes to draw by the camera's place, and class 1066, a vent that lets out its group's
 // creatures. Header blarg_own.h; registered in blarg_mobys.cpp (class 1062's draw callbacks 0x2fd460 / 0x2fd1a0 /
 // 0x2fd748 are blarg_part2's). Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/math/vecmath.h>
@@ -172,7 +173,7 @@ void blg_class1054_update_l6(uint32_t m) {
 // orig: L6:0x002fd088
 void blg_class1062_update_l6(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t cam = L6_ADDR(0x00167540);  // (the camera's place)
+    const uint32_t cam = camera_view().position.ee_addr();  // (the camera's place)
     sub_001f93e0(L6_ADDR(0x002fd460), m);
     for (uint32_t i = 0; i < 4; ++i) {
         const int32_t box = lw(pv + i * 4);

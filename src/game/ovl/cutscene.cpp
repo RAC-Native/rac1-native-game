@@ -35,7 +35,6 @@ constexpr OvConst<0x0016c860u> SC{};   // the scene
 constexpr uint32_t S = 0x001516d0;    // the streams
 constexpr OvConst<0x0016c058u> C{};    // the frame control (+8 the update bits)
 constexpr OvConst<0x00179100u> TK{};   // the talk state
-constexpr OvConst<0x00166dc0u> CAM{};
 constexpr uint32_t PAD = 0x0013c940;
 
 // orig: (helper) repeated in 0x00298840 / 0x00298b18: the mobys past *(0x15ffdc) of class 0x4a /
@@ -158,17 +157,16 @@ int32_t cutscene_camera() {
     vu0_rot_matrix_x(r, r, lwc1(fr + 0x10));
     vu0_rot_matrix_y(r, r, lwc1(s1 + 4));
     vu0_rot_matrix_z(r, r, lwc1(s1 + 8));
-    const uint32_t V0 = CAM - 0x140;
     const uint8_t cross = lbu(0x0015edb4);
-    swc1(V0 + 0x378, r.r[1].z);
-    swc1(V0 + 0x350, -r.r[2].x);
-    swc1(V0 + 0x360, -r.r[0].x);
-    swc1(V0 + 0x370, r.r[1].x);
-    swc1(V0 + 0x354, -r.r[2].y);
-    swc1(V0 + 0x364, -r.r[0].y);
-    swc1(V0 + 0x374, r.r[1].y);
-    swc1(V0 + 0x358, -r.r[2].z);
-    swc1(V0 + 0x368, -r.r[0].z);
+    camera_view().rows.r2.z = r.r[1].z;
+    camera_view().rows.r0.x = -r.r[2].x;
+    camera_view().rows.r1.x = -r.r[0].x;
+    camera_view().rows.r2.x = r.r[1].x;
+    camera_view().rows.r0.y = -r.r[2].y;
+    camera_view().rows.r1.y = -r.r[0].y;
+    camera_view().rows.r2.y = r.r[1].y;
+    camera_view().rows.r0.z = -r.r[2].z;
+    camera_view().rows.r1.z = -r.r[0].z;
     if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
     const float back = lwc1(OV(0x0015f5a0));
     if (lbu(0x0015edb0) == 0) return flag;

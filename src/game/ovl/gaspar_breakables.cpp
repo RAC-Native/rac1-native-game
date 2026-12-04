@@ -9,6 +9,7 @@
 //   class 313  a stone (sparks when its time runs out) and classes 320 / 321, the chunks: they fly, bounce and spark out
 //   class 1285 and its builds 1286 / 1287 / 1288: hit (mask 0x40000) each becomes the next, in a burst (the last's chunks) and
 //              a blast; the last sets its story byte (pvars +0) and goes
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -34,7 +35,7 @@ struct Frame {
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-uint32_t camera() { return L9_ADDR(0x00166f40); }
+uint32_t camera() { return camera_view().position.ee_addr(); }
 
 // `n` sparks (particle 0x1b, white-blue) off the moby's place, each a random direction plus half of it, at 3 .. 6 a frame,
 // for 10 .. 15 frames, size `size`

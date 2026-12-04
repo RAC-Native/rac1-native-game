@@ -6,6 +6,7 @@
 // The scroll: two offsets at 0x162110 / 0x162114 (kept in -1 .. 1). The meshes: five, their vertex counts 0x202ea0, their
 // positions 0x208108 and normals 0x208138 (12 bytes a vertex), a third list 0x208120 (not read), their colours 0x208150; the
 // texture coordinates are written into one buffer 0x208170 (8 bytes a vertex) for each mesh in turn.
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/nanotech_draw.h>
 #include <game/ovl/novalis_draw_cbs.h>
@@ -49,7 +50,7 @@ void nov_30ef18_l1(int32_t n, uint32_t nrm, uint32_t pos, uint32_t out) {
         const uint32_t k = static_cast<uint32_t>(i) * 0xc;
         const Vec4 p{lwc1(pos + k), lwc1(pos + k + 4), lwc1(pos + k + 8), 1.0f};
         Vec4 eye;
-        vec3_sub(eye, p, V(L1_ADDR(0x00167240)));
+        vec3_sub(eye, p, camera_view().position.ref());
         vec3_set_length(eye, eye, 1.0f);
         Vec4 normal{-lwc1(nrm + k), -lwc1(nrm + k + 4), -lwc1(nrm + k + 8), 1.0f};
         vec3_set_length(normal, normal, 1.0f);

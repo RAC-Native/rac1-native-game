@@ -42,7 +42,7 @@ namespace rac1 {
 
 namespace {
 // orig: (helper) the work block of a camera
-uint32_t work(uint32_t cam) { return lwu(cam + 0x70); }
+uint32_t work(uint32_t cam) { return camera_at(cam).work; }
 }  // namespace
 
 // orig: 0x002e4160 — empty in this build.

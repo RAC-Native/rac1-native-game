@@ -88,7 +88,12 @@ the work block's layout depends on the active camera's type (one layout per type
 `CameraScriptedWork`, `CameraOrbitWork`, `CameraRideWork`, `CameraRaceWork`, `CameraPathWork`, `CameraFlyWork`,
 `CameraFlyAlongWork`, `CameraRailWork`, `CameraFixedWork`, `CameraType14Work`; `camera_<type>_work_at(ee)` for a block named
 by its EE address). `0x167014` (the hero under water) lies among the fixed words but is not camera
-state.
+state. With `RAC1_CAMERAS=native` the live flags live in a host object (`src/game/camera/cameras_state.h`) and their EE
+bytes are its image, at the overlay's place: written by a flush where something reads EE memory (the RAM hash, the debug
+menu's snapshot, a plugin's callback, the oracle's comparison), taken back by an import at every overlay load (a level's,
+the boot module's) and wherever EE memory was written from outside (a loaded snapshot, a plugin's raw store, the oracle's
+cases); a field whose EE address is handed out is lent to EE memory until the game frame ends. The rest of the cameras'
+words stay in EE memory in both modes.
 | The weapons and the items: the ammo, the items owned, the per-item arrays, the gold weapons, the quick-select ring; the item table | `0x13d428..`, `0x13dd70..`, `0x13e520..`, `0x141ea0..`; `0x179ac0..0x17a680` (the overlay's) | `items` (`weapons`, `items_tab`) |
 | The saves: the memory card's machine (with `RAC1_SAVE_FORMAT=r1s` its words written by the save system, `src/game/save/save_system.h`), a save's two blocks, the save item lists, the saved game-wide words and other game state, the per-level saved arrays | `0x13d1d0..`, `0x14eed0..0x1516d0`, `0x1845c0..0x184980` (the overlay's), the gp area `0x15ed84..0x15eeb8`, ... | `save` (`card`, `save_bufs`, `save_lists`, `game_words`, `game_misc`, `levels`) |
 

@@ -5,6 +5,7 @@
 // it and at its end, and queues its draw (L17:0x2a95b8: a camera-facing textured quad along the beam, quad_draw). The
 // original's order of calls and float operations kept. Level 17 only: `orig: L17:`, level data through lvd::* and the collision facade, the level's own
 // data L17_ADDR, base ELF bare. Registered in veldin_orbit_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
@@ -226,7 +227,7 @@ void vo_cb_2a95b8_l17(uint32_t m) {
     const Frame f(0x150);
     const uint32_t q = f.sp, side_a = f.sp + 0x90, side_b = f.sp + 0xa0, beam = f.sp + 0xb0, corner = f.sp + 0xc0;
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t a = pv + 0x10, b = pv + 0x20, cam = L17_ADDR(0x001676c0);
+    const uint32_t a = pv + 0x10, b = pv + 0x20, cam = camera_view().position.ee_addr();
     vec3_sub(V(beam), V(a), V(b));
     vec3_sub(V(side_a), V(a), V(cam));
     vec3_sub(V(side_b), V(b), V(cam));

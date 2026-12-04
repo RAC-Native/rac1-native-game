@@ -19,7 +19,7 @@ namespace rac1 {
 namespace {
 const float DEG = u2f(0x3c8efa35u);  // pi / 180
 // orig: (helper) the level camera entry (0x20 each at *(0x15ef50)) of a camera
-uint32_t entry(uint32_t cam) { return lvd::camera(lh(cam + 0x84)); }
+uint32_t entry(uint32_t cam) { return lvd::camera(camera_at(cam).level_index); }
 // orig: (helper) the follow camera's work area (the active camera's +0x70)
 uint32_t work() { return camera_view().active_camera().work; }
 }  // namespace
@@ -182,7 +182,7 @@ void cam_mod_update(uint32_t cam) {
     }
     if (lw(d + 0x2c) == 5) {  // (the word: kind 5 with no frames counted yet) the camera to its spot
         sw(d, 0);
-        const uint32_t c = camera_view().active, w = lwu(c + 0x70);
+        const uint32_t c = camera_view().active, w = camera_at(c).work;
         const uint32_t a = w + 0x130, b = w + 0x40, s = w + 0x20;
         vec3_set_length(camera_follow_work_at(a - 0x130).offset.ref(), camera_follow_work_at(a - 0x130).offset.ref(), lwc1(d + 0x24));
         camera_follow_work_at(a - 0x130).distance = lwc1(d + 0x24);
@@ -379,7 +379,7 @@ void cam_mod6_update(uint32_t cam) {
             const float t = fpu_div(sin_vu(a), cos_vu(a));
             swc1(d + 0x40, lwc1(d + 0x3c) - lwc1(d + 0x38) * t);
         }
-        const uint32_t c = camera_view().active, w = lwu(c + 0x70);
+        const uint32_t c = camera_view().active, w = camera_at(c).work;
         const uint32_t s5 = w + 0x130, s1 = w + 0x20, b = w + 0x40;
         camera_at(c).position.ref() = spot;
         camera_follow_work_at(s5 - 0x130).distance = lwc1(d + 0x38);

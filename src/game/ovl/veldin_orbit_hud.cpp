@@ -14,6 +14,7 @@
 // the lock's timer, +0xe0 / +0xe4 the crosshair, +0xe8 the blips of enemies counted, +0xec the target locked (for the missiles),
 // +0xf0 / +0xf4 the health bar's value and index, +0x104 the radar's textures' base, +0x114 the arrow's phase, +0x118 the frames
 // off target, +0x128 the target's class.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
@@ -130,8 +131,8 @@ uint32_t vo_2eace8_l17(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t ro
             int32_t dy = static_cast<int32_t>(lwu(sp + 0x74) - lwu(pv + 0xe4));
             if (!(-1 < dx)) dx = static_cast<int32_t>(0u - static_cast<uint32_t>(dx));
             if (!(-1 < dy)) dy = static_cast<int32_t>(0u - static_cast<uint32_t>(dy));
-            lq_sq(sp + 0x0, L17_ADDR(0x001678e0u));
-            vec3_scale(V(sp + 0x0), V(L17_ADDR(0x001678e0u)), fpu_div(lwc1(m + 0xc), 1280.0f));
+            lq_sq(sp + 0x0, camera_view().rows.r1.ee_addr());
+            vec3_scale(V(sp + 0x0), camera_view().rows.r1.ref(), fpu_div(lwc1(m + 0xc), 1280.0f));
             vec3_add(V(sp + 0x0), V(sp + 0x0), V(m + 0x10));
             hud_screen_point(sp + 0x0, sp + 0x78, sp + 0x7c, 0);
             const uint32_t rx = lwu(sp + 0x78) - lwu(sp + 0x70), ry = lwu(sp + 0x7c) - lwu(sp + 0x74);
@@ -220,7 +221,7 @@ uint32_t vo_2eace8_l17(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t ro
         lq_sq(sp + 0x60, s1);
         swc1(sp + 0x68, fpu_add(lwc1(sp + 0x68), 4.0f));
         screen_project(sp + 0x10, sp + 0x60);
-        mat3_transpose(M(sp + 0x20), M(L17_ADDR(0x001678d0u)));
+        mat3_transpose(M(sp + 0x20), camera_view().rows.ref());
         vec3_sub(V(sp + 0x0), V(s1), hero_view().pos.ref());
         mat4_transform(V(sp + 0x0), V(sp + 0x0), M(sp + 0x20));
         const float ax = -lwc1(sp + 0x4), ay = -lwc1(sp + 0x8);
@@ -276,8 +277,8 @@ void vo_2eb768_l17(uint32_t ship, uint32_t pv) {
         if ((lw(0x0013caf4u) & 0x2000) != 0) keep = lwu(pv + 0x88);
         drop();
     }
-    lq_sq(sp + 0x0, L17_ADDR(0x001676d0u));
-    const uint32_t next = vo_2eace8_l17(ship, pv, L17_ADDR(0x001676c0u), sp, lwu(pv + 0x88), keep);
+    lq_sq(sp + 0x0, camera_view().angles.ee_addr());
+    const uint32_t next = vo_2eace8_l17(ship, pv, camera_view().position.ee_addr(), sp, lwu(pv + 0x88), keep);
     if (!((next == lwu(pv + 0x88) || lw(pv + 0x8c) < 501) && hero_view().ship_ammo != 0)) drop();
     if (next != 0) {
         const uint32_t t = lwu(pv + 0x88);

@@ -9,6 +9,7 @@
 // position +0x80, its lifetime / respawn timer +0x98, its initial speed +0x9c, its parent moby +0xa0 (whose pvars hold +0x7c
 // speed, +0x84 respawn cooldown, +0x88 wake cone in degrees, +0x8c wake range), its yaw / pitch rates +0xa4 / +0xa8 and its
 // bob timer +0xac.
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -65,7 +66,7 @@ void umb_class1110_update_l7(uint32_t m) {
     const uint32_t pos = m + 0x10;
 
     target_select_any(m, tgt, 8.0f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L7_ADDR(0x00166e40))) < 27.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 27.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }
@@ -203,7 +204,7 @@ void umb_class1112_update_l7(uint32_t m) {
     const uint32_t vel = pv + 0x60;
 
     target_select_any(m, tgt, lwc1(ppv + 0x8c));
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L7_ADDR(0x00166e40))) < 27.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 27.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

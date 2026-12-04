@@ -2,6 +2,7 @@
 // its camera, hand-ported from Aridia's overlay (`orig: L2:`). Aridia-only data is L2_ADDR, the engine's through OV() and
 // the level-data facade; the base ELF's (the hero 0x13f350, the game record 0x141968, the switches 0x14c050) are bare.
 // Declared in aridia_enemies.h, registered in aridia_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -119,13 +120,13 @@ void pod_hero_out_l2() {
 // aims it at the hero from where it is (sub_001ed630).
 // orig: L2:0x002f8a18
 void pod_camera_mode_l2(uint32_t mode, uint32_t t) {
-    const uint32_t cam = lwu(L2_ADDR(0x00167400));
+    const uint32_t cam = camera_view().active;
     const uint32_t rec = lwu(cam + 0x70);
     sb(cam + 0x88, mode);
     if (mode != 2 && mode != 3) return;
     if (mode == 3) {
         hero_view().pos.copy_to_ee(rec + 0x110);
-        sub_001ed630(rec + 0xfc, L2_ADDR(0x001673c0), hero_view().pos.ee_addr());
+        sub_001ed630(rec + 0xfc, camera_view().position.ee_addr(), hero_view().pos.ee_addr());
     }
     sw(rec + 0xe4, t);
     sw(rec + 0xe0, t);
@@ -259,7 +260,7 @@ void transport_pod_update_l2(uint32_t m) {
         sb(m + 0x20, 6);
         sw(pv + 0xac, static_cast<uint32_t>(frame_scale_i(0xb4)));
         hero_cam_target_set(m + 0x10, lwc1(to + 8), 0);
-        camera_scripted_set(L2_ADDR(0x001673c0), L2_ADDR(0x001673d0), 3, static_cast<uint32_t>(frame_scale_i(0xf0)), 0);
+        camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 3, static_cast<uint32_t>(frame_scale_i(0xf0)), 0);
         camera_angles_set(lwc1(L2_ADDR(0x00161c48)), lwc1(L2_ADDR(0x00161c4c)), lwc1(L2_ADDR(0x00161c50)), lwc1(L2_ADDR(0x00161c54)),
                           lwc1(L2_ADDR(0x00161c58)), lwc1(L2_ADDR(0x00161c60)));
         uid5_set_pvar_80(at);

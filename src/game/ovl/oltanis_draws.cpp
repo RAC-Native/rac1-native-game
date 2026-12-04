@@ -9,6 +9,7 @@
 // VU0: none of them has a VU0 macro instruction; their vector work is in the host helpers the generated code already
 // called (vec3_*, mat4_transform, quad_draw), so the VU0 registers are left as they were.
 // Level 14 only: `orig: L14:`, Oltanis data L14_ADDR, base ELF bare. Registered in oltanis_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/oltanis_mobys.h>
@@ -76,7 +77,7 @@ void ribbon(uint32_t m, uint32_t points, uint32_t alpha_a, uint32_t alpha_b, int
     const uint32_t mat = sp + 0x150;                    // the segment's frame: along, towards the camera, across, its start
     const uint32_t rot = sp + 0x190;                    // the moby's matrix, its place in row 3
     const uint32_t p0 = sp + 0x1d0, p1 = sp + 0x1e0;     // the segment's ends
-    const uint32_t cam = L14_ADDR(0x001674c0);
+    const uint32_t cam = camera_view().position.ee_addr();
     const auto a_st = [&] {  // the grey quad's (s, t): s scrolled, (s, 0), (s, 1), (s + 1, 0), (s + 1, 1)
         swc1(qa + 0x54, 0.0f);
         swc1(qa + 0x50, fpu_add(lwc1(pv + 0x1ec), 0.0f));
@@ -216,7 +217,7 @@ void olt_cb_2d71f0_l14(uint32_t m) {
     const uint32_t quad = sp, mat = sp + 0x90, at = sp + 0xc0;
     lq_sq(at, pv + 0xe0);
     swc1(at + 0xc, 1.0f);
-    vec3_sub(V(mat), V(L14_ADDR(0x001674c0)), V(at));
+    vec3_sub(V(mat), camera_view().position.ref(), V(at));
     face(mat, hero_view().up.ee_addr(), -1.0f);
     quad_gs(quad, 5, effect_tex0(0xb));
     quad_rgba(quad, 0x80ffffffu);
@@ -231,7 +232,7 @@ void olt_cb_2d71f0_l14(uint32_t m) {
     lay_corners(quad, L14_ADDR(0x001de540), mat, u2f(0x3ecccccdu));  // 0.4
     quad_draw(quad, 0);
     lq_sq(at, pv + 0x200);
-    vec3_sub(V(mat), V(L14_ADDR(0x001674c0)), V(at));
+    vec3_sub(V(mat), camera_view().position.ref(), V(at));
     face(mat, hero_view().up.ee_addr(), -1.0f);
     quad_rgba(quad, 0x202020ffu);
     lay_corners(quad, L14_ADDR(0x001de540), mat, u2f(0x3e4ccccdu));  // 0.2
@@ -265,7 +266,7 @@ void olt_cb_2eb810_l14(uint32_t m) {
         sw(axis + 4, 0);
         swc1(axis + 8, 1.0f);
         swc1(axis + 0xc, 1.0f);
-        vec3_sub(V(mat), V(spark), V(L14_ADDR(0x001674c0)));
+        vec3_sub(V(mat), V(spark), camera_view().position.ref());
         face(mat, axis, 1.0f);
         lay_corners(quad, L14_ADDR(0x001dfd40), mat, lwc1(spark + 0xc));
         quad_draw(quad, 0);
@@ -289,7 +290,7 @@ void olt_cb_2edc18_l14(uint32_t) {
     const uint32_t at = sp + 0x180;                    // the point the main bolt's segment reaches
     const uint32_t seg = sp + 0x1a0;                   // the segment's frame (its row 3, the place, at +0x30)
     const uint32_t local = sp + 0x1e0, prev = sp + 0x1f0, next = sp + 0x200;  // a branch's point (the bolt's frame), the last two placed
-    const uint32_t cam = L14_ADDR(0x001674c0);
+    const uint32_t cam = camera_view().position.ee_addr();
     const auto alpha = [](int32_t timer) {
         const float frac = fpu_div(int_to_float(timer), int_to_float(frame_scale_i(lw(L14_ADDR(0x00161c70)))));
         int32_t a = static_cast<int32_t>(static_cast<uint32_t>(float_to_int(fpu_mul(frac, 255.0f))) - lbu(L14_ADDR(0x00161ce0)));

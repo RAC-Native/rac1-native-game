@@ -4,6 +4,7 @@
 // the path +0x41c) on the legged walker (eudora_walker.cpp, its record at pvars +0x1a0) and strikes it close up; hit, it
 // recoils, is stunned (+0x404), or dies (knocked back, then explodes). Header eudora_mobys.h; registered in
 // eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -75,7 +76,7 @@ void eud_class217_update_l4(uint32_t m) {
     const bool alerted = lw(pv + 0x38) != 0 || lbu(pv + 0x406) != 0;
     joint_node_scale(m, 0, pv + 0x120, 2.5f);
     auto near_camera = [&](float r, uint32_t band) {  // (its floor band near the camera point)
-        if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L4_ADDR(0x00166f40))) < r) {
+        if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < r) {
             moby_floor_band(m);
             sb(m + 0x7f, band);
         }

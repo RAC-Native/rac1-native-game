@@ -46,7 +46,7 @@ bool ocean_box_visible(uint32_t pvar_box_addr) {
     if (lw(L2_ADDR(0x0015f608u)) != 0) return true;
     const int32_t box = lw(pvar_box_addr);
     if (box == -1) return false;
-    return point_in_box(L2_ADDR(0x001673c0u), box) != 0;
+    return point_in_box(camera_view().position.ee_addr(), box) != 0;
 }
 
 bool all_corners_outside(uint32_t codes) {

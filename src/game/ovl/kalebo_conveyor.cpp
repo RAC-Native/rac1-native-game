@@ -4,6 +4,7 @@
 // its two boxes (pvars +0x64 / +0x68) turns it the other way. The nearest segment of the group to the camera, within 64,
 // carries the hum (sound 0xd). Queues its draw callback L16:0x2c9cd0. Level 16 only: `orig: L16:`, level data L16_ADDR,
 // base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class471, conveyor_*).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
@@ -32,10 +33,10 @@ void conveyor_hum(uint32_t m) {
     float best = 1024.0f;
     for_each_group_moby(lbu(m + 0x21), [&](uint32_t seg) {
         if (lh(seg + 0xa6) != kSegmentClass) return;
-        const float d = vec3_distance(V(L16_ADDR(0x001671c0)), V(seg + 0x10));
+        const float d = vec3_distance(camera_view().position.ref(), V(seg + 0x10));
         if (d < best) { nearest = seg; best = d; }
     });
-    if (!(vec3_distance(V(nearest + 0x10), V(L16_ADDR(0x001671c0))) < 64.0f)) return;
+    if (!(vec3_distance(V(nearest + 0x10), camera_view().position.ref()) < 64.0f)) return;
     const int32_t slot = lw(pv + 0x74);
     if (slot >= 0) {
         const SoundSlotView& e = sound_view().slots[slot];

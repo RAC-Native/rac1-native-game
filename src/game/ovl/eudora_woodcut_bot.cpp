@@ -5,6 +5,7 @@
 // or goes home. Hit, it recoils and lunges away from the hero within its area, staggers, or dies (knocked back, then
 // explodes). Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data
 // is L4_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -201,7 +202,7 @@ void eud_class563_update_l4(uint32_t m) {
     const float sight = alerted ? fpu_add(lwc1(pv + 0x3e8), lwc1(pv + 0x3e8)) : lwc1(pv + 0x3e8);
     target_select_any(m, target, sight);
     joint_node_scale(m, 6, pv + 0x120, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L4_ADDR(0x00166f40))) < 27.0f) {  // (its floor band near the camera point)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 27.0f) {  // (its floor band near the camera point)
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

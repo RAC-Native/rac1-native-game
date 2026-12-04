@@ -3,6 +3,7 @@
 // taken, the hero is sent to walk to a spot 2 in front of it (the walk-to scene block) and the level change is asked
 // for. Header eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is
 // L4_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
@@ -25,7 +26,7 @@ namespace rac1 {
 void eud_class1190_update_l4(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x60);
     const uint32_t pv = lwu(m + 0x78);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L4_ADDR(0x00166f40))) < 30.0f) {  // (its floor band near the camera)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 30.0f) {  // (its floor band near the camera)
         moby_floor_band(m);
         sb(m + 0x7f, 0x18);
     }

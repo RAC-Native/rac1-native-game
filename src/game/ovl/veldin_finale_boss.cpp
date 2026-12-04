@@ -22,6 +22,7 @@
 // the bombs' group, +0x2b0 the checkpoint, +0x320 the energy ball's goal, +0x330 the gate, +0x33c the energy ball,
 // +0x340 / +0x348 the path flown and its point, +0x350 the last attack, +0x354 .. 0x35c timers, +0x3a8 the lunge's box,
 // +0x3ac the end's count, +0x3b4 the glow's phase, +0x3b8 its colour, +0x3bc the rings' spread, +0x3d0 .. 0x3e0 the hover.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -948,7 +949,7 @@ void vf_class1422_update_l18(uint32_t m) {
     vf_drek_scale_l18();
     const uint32_t drek = lwu(pv + 0x3a4);
     if (drek != 0 && static_cast<int8_t>(lbu(drek + 0x20)) >= 0) joint_node_scale(drek, 0, pv + 0x1c0, lwc1(L18_ADDR(0x001623a4)));
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L18_ADDR(0x001677c0))) < 32.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x1a);
     }

@@ -14,6 +14,7 @@
 // in scenes 0, 1, 2, 3 (before frame 0x24a) the draw L18:0x2f9a98, and at scene 3's frame 0x24a a ring of 32 particles
 // before the camera. Level 18 only: the addresses are the finale's (`orig: L18:`), its own data L18_ADDR, the base ELF's
 // bare. Registered in veldin_finale_mobys.cpp; the helpers' declarations in veldin_finale_own.h.
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/memory_card_ops.h>
 #include <game/ovl/morph.h>
@@ -371,11 +372,11 @@ void vf_class1563_update_l18(uint32_t m) {
     if (lw(rec + 0x30) != 3 || frame() != fs(0x24a)) return;
     // scene 3 at its frame 0x24a (0x002f9620): a ring of 32 white particles before the camera
     const uint32_t at = sp + 0x20, arm = sp + 0x30, vel = sp + 0x40;
-    mat3_transform(V(at), V(L18_ADDR(0x001624e0)), M(L18_ADDR(0x001679d0)));
-    vec3_add(V(at), V(at), V(L18_ADDR(0x001677c0)));
-    lq_sq(arm, L18_ADDR(0x001679e0));
+    mat3_transform(V(at), V(L18_ADDR(0x001624e0)), camera_view().rows.ref());
+    vec3_add(V(at), V(at), camera_view().position.ref());
+    lq_sq(arm, camera_view().rows.r1.ee_addr());
     for (int32_t k = 0; k < 32; ++k) {
-        vec_rotate_axis(V(vel), V(arm), V(L18_ADDR(0x001679d0)), fpu_mul(int_to_float(k), 0.19634954631328583f));
+        vec_rotate_axis(V(vel), V(arm), camera_view().rows.r0.ref(), fpu_mul(int_to_float(k), 0.19634954631328583f));
         vec3_set_length(V(vel), V(vel), fpu_mul(lwc1(L18_ADDR(0x001624f0)), lwc1(0x0015ed60)));
         const int32_t spin = random_spin();
         const uint32_t p = spawn_particle_17(at, spin, vel, 0x7f7f7f7fu, 0.0f, 1.0f, u2f(0x3f8147aeu), lwc1(L18_ADDR(0x001624f4)));  // (1.01)

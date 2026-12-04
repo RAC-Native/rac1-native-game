@@ -9,6 +9,7 @@
 // place +0 (the true one), its target +0x20 (the ground under it, 25 at the least: the lava), its spin +0x40 / +0x44, its
 // speed +0x54, its sound +0x58; a puff's velocity +0, place +0x20; the controller's path +0x10, the clouds' count +0x18 and
 // timer +0x1c, the path's centre +0x30; a cloud's controller +0x50, its point on the path +0x14, its speed +0xc.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -38,7 +39,7 @@ struct Frame {
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
 float step() { return lwc1(0x0015ed60); }   // the time step
-uint32_t camera() { return L9_ADDR(0x00166f40); }
+uint32_t camera() { return camera_view().position.ee_addr(); }
 const float kPi = u2f(0x40490fdbu);
 
 // the moby at `at` (an EE vector), drawn at most 100 from the camera when `clamp` (shrunk by the ratio beyond); its scale from
@@ -95,8 +96,8 @@ void impact(uint32_t m, uint32_t pv, uint32_t vel) {
     if (hero_view().state.as<uint32_t>() == 0x32) return;
     const float d = vec3_distance(V(pv), V(camera()));
     if (!(d < 15.0f)) return;
-    swc1(L9_ADDR(0x00166f60), fpu_mul(fpu_sub(64.0f, d), u2f(0x3c23d70au)));
-    sw(L9_ADDR(0x00166f68), static_cast<uint32_t>(frame_scale_i(10)));
+    camera_view().shake.x = fpu_mul(fpu_sub(64.0f, d), u2f(0x3c23d70au));
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(10)));
 }
 }  // namespace
 

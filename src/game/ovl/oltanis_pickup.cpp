@@ -11,6 +11,7 @@
 // The glitter (0x305a38 / 0x305b18) is a near copy of the gold bolt's (glitter_pvars_init / gold_bolt_glitter): other
 // sizes (2.0 / 2.5), colours (0x4040ffff / 0x1040ffff) and particle words (0x35 / 1), the centre its pvars +0 lifted by
 // 0.1 while the camera's direction is taken, no fade: a copy of its own, not the shared port.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -65,7 +66,7 @@ void glitter(uint32_t m) {
     const Frame f(0xb0);
     const uint32_t at = f.sp, step = f.sp + 0x10;
     swc1(pv + 8, fpu_add(lwc1(pv + 8), 0.1f));
-    vec3_sub(V(at), V(L14_ADDR(0x001674c0)), V(pv));  // (the camera's position)
+    vec3_sub(V(at), camera_view().position.ref(), V(pv));  // (the camera's position)
     vec3_set_length(V(at), V(at), -0.3f);
     vec3_set_length(V(step), V(at), 0.1f);
     vec3_add(V(at), V(at), V(pv));

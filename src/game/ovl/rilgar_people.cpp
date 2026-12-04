@@ -2,6 +2,7 @@
 // over the item 0x17 (class 925). Both turn their head toward the hero when he stands in front of them, else look
 // around now and then. Ported by hand from Rilgar's own code (L5:0x317470, 0x3180a0), the original's order of calls
 // and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
@@ -136,7 +137,7 @@ void ril_class919_update_l5(uint32_t m) {
 void ril_class925_update_l5(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     class_mates_mark_fixed(m, 0);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L5_ADDR(0x001671c0u))) < 40.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 40.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x20);
     }

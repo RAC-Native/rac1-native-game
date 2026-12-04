@@ -13,6 +13,7 @@
 // 1.02 Gameplay, fix 10 (the PAL 2.00 disc's own build of this function: L16:0x2e7dc0 / 0x2e7f70): talk_update not run
 // while the hero is in the state 0x1d, and the hero's input locked (+0x20ac) as the race's scene ends; always taken on
 // the PAL 2.00 disc (region_core_moved), as gemlik_ship.cpp's class 69 does.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
@@ -162,7 +163,7 @@ void kal_class1455_update_l16(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t talk = pv + 0x20;  // the talk record
     const bool fix10 = gameplay102_on(10) || region_core_moved();  // (1.02 Gameplay, fix 10: the PAL 2.00 disc's own code)
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L16_ADDR(0x001671c0))) < 28.0f) {  // (the camera within 28)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {  // (the camera within 28)
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

@@ -15,6 +15,7 @@
 // frame (each attacker counts itself). States (the table L13:0x1f4730): 0 set up, 1 wait for the leader's call, 2 fly
 // (its +0xbc: 0 approach, 1 attack, 2 cool down), 3 explode, 4 hidden until the leader's +0xbc leaves 4. Its place is
 // kept inside the space's bounds (20 .. 1003 on each axis) but on retiring and on hiding.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/level/level_data.h>
@@ -309,8 +310,8 @@ void gml_class111_update_l13(uint32_t m) {
         const uint32_t lead = live_moby(lw(pv + 0xbc));
         if (lead != 0 && lbu(lead + 0xbc) != 4) break;
         const uint32_t from = sp + 0x30;
-        vec3_set_length(V(from), V(L13_ADDR(0x001672d0)), 40.0f);
-        vec3_sub(V(from), V(L13_ADDR(0x001670c0)), V(from));
+        vec3_set_length(V(from), camera_view().rows.r0.ref(), 40.0f);
+        vec3_sub(V(from), camera_view().position.ref(), V(from));
         const int32_t near = path_nearest_l1(from, path, 0.0f);
         sh(pv + 0xb4, static_cast<uint32_t>(near));
         sh(pv + 0xb6, static_cast<uint32_t>(near));
@@ -427,7 +428,7 @@ void gml_class111_update_l13(uint32_t m) {
             sw(pv + 0xd4, 0xffffffffu);
         }
         const uint32_t to_cam = sp + 0x30, at = sp + 0x40;
-        vec3_sub(V(to_cam), V(L13_ADDR(0x001670c0)), V(m + 0x10));
+        vec3_sub(V(to_cam), camera_view().position.ref(), V(m + 0x10));
         explosion_effect(m, to_cam, 0, 5, 3, 0xa, -1, 0, 1, -1, 0, 0.0f, 0.0f, 4.0f, 3.0f, 9.0f, 1.1f, 20.0f);
         vec3_set_length(V(to_cam), V(to_cam), 4.0f);
         vec3_sub(V(at), V(m + 0x10), V(to_cam));

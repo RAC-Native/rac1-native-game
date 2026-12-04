@@ -3,6 +3,7 @@
 // it falls, spins and explodes on what it hits) — hand-ported from Umbris's own overlay. Header umbris_mobys.h,
 // registered in umbris_mobys.cpp. Addresses are Umbris's (`orig: L7:`); the frame time 0x15ed6c (and its square 0x15ed70)
 // and the hero 0x13f3d0 are the base ELF's, the hit record the collision facades'.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
@@ -127,7 +128,7 @@ void umb_class882_update_l7(uint32_t m) {
         return;
     }
     const float burn = ee_rem(lw(pv + 0x14), 3) == 0 ? 10.0f : 0.0f;
-    const bool far = 50.0f < vec2_distance(V(pos), V(L7_ADDR(0x00166e40)));
+    const bool far = 50.0f < vec2_distance(V(pos), camera_view().position.ref());
     const bool odd = (lw(pv + 0x14) & 1) != 0;
     if (far) {
         if (odd)

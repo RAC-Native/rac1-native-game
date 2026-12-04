@@ -15,6 +15,7 @@
 // (mat4_scale_diag_vu0, batch 506's check of L14:0x213028). The rest (mat4_mul, mat4_transform, euler_to_mat3_vu, vec3_*,
 // quad_draw, prim_list_packet) are the host helpers the generated code already called: the port leaves VU0 as it was left.
 // Level 14 only: `orig: L14:`, Oltanis data L14_ADDR, base ELF bare. Registered in oltanis_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/level/level_data.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/nanotech_draw.h>
@@ -79,7 +80,7 @@ void beam_lens(uint32_t m) {
     vec3_add(V(centre), V(centre), V(push));
     quad_gs(quad, effect_tex0(0xb));
     sub_002a0ba8(0x47, 0x51001);  // TEST
-    vec3_sub(V(to_cam), V(L14_ADDR(0x001674c0)), V(centre));
+    vec3_sub(V(to_cam), camera_view().position.ref(), V(centre));
     swc1(ang + 8, atan2_f(lwc1(to_cam), lwc1(to_cam + 4)));
     const float pitch = -atan2_f(vec2_length(V(to_cam)), lwc1(to_cam + 8));
     sw(ang, 0);
@@ -106,7 +107,7 @@ void beam_cone(uint32_t m) {
     const uint32_t mat = sp, side = sp + 0x10, up = sp + 0x20, verts = sp + 0x40, tinted = sp + 0x420, pt = sp + 0x570;
     beam_lens(m);
     lq_sq(mat, pv + 0xa0);
-    vec3_sub(V(up), V(pv + 0xd0), V(L14_ADDR(0x001674c0)));
+    vec3_sub(V(up), V(pv + 0xd0), camera_view().position.ref());
     vec3_cross_ba(V(side), V(mat), V(up));
     vec3_set_length(V(side), V(side), 1.0f);
     vec3_cross_ba(V(up), V(side), V(mat));
@@ -252,7 +253,7 @@ void olt_cb_2ae260_l14(uint32_t m) {
     quad_gs(quad, effect_tex0(0xb));
     sub_002a0ba8(0x4a, 0);        // FBA
     sub_002a0ba8(0x47, 0x51001);  // TEST
-    vec3_sub(V(to_cam), V(L14_ADDR(0x001674c0)), V(spot));
+    vec3_sub(V(to_cam), camera_view().position.ref(), V(spot));
     const float dist = vec3_length(V(to_cam));
     if (0.0f < dist) {
         const float d = fpu_sub(dist, lwc1(L14_ADDR(0x0016147c)));

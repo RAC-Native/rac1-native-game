@@ -12,6 +12,7 @@
 // Class 36's pvars: +0 its hit record (+0x20: +0 its health, +0x10 a value fix 38 changes: its use not traced), +0xc
 // its colour pulse (+0x60), +0x70 its base. States: 0 set up, 1 alive (its animation follows the base's), 2 broken
 // (explodes at its animation's end).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
@@ -328,7 +329,7 @@ void gml_class36_update_l13(uint32_t m) {
     }
     case 2: {  // broken: explodes at its animation's end
         if ((lbu(m + 0x70) & 2u) == 0) return;
-        vec3_sub(V(sp + 0x20), V(L13_ADDR(0x001670c0)), V(m + 0x10));
+        vec3_sub(V(sp + 0x20), camera_view().position.ref(), V(m + 0x10));
         moby_chain_point_v(m, 0, V(sp + 0x30));
         explosion_effect(m, sp + 0x20, sp + 0x30, 0x14, 9, 0x20, -1, 0, 1, -1, 0, 0.0f, 0.0f, 10.0f, 7.0f, 20.0f, 2.0f, 40.0f);
         moby_retire(m);

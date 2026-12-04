@@ -1,5 +1,6 @@
 // Hoverboard race controller (states 0x6b..0x6f, Zoomerator item 0x24, Rilgar L5 & Kalebo III L16)
 // and Kalebo III's slide/board state 0x3e.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
@@ -1266,7 +1267,7 @@ void hero_hoverboard_state_update(uint32_t state) {
             } else {
                 float st[2];
                 board_stick_smooth(st, hero_view().vec_720.ee_addr(), lwc1(0x0015ed64u) * u2f(0x3e2e147bu));
-                const float dir = angle_add(lwc1(HB_ADDR(0x001671d8u)), atan2_f(-st[1], st[0]));
+                const float dir = angle_add(camera_view().angles.z, atan2_f(-st[1], st[0]));
                 const float stick_mag = hero_view().stick_tilt;
                 hero_view().target_yaw = dir;
                 if (u2f(0x3e4ccccdu) < stick_mag) {

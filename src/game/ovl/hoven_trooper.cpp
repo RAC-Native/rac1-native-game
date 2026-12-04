@@ -2,6 +2,7 @@
 // `pv + 0x254`, boundary path `pv + 0x26c`, and its 9 helpers 0x27b8e0 / 0x2e7290 / 0x2e86d0 / 0x2e81e0 / 0x2e8608 /
 // 0x2e8720 / 0x2e87b0 / 0x271dd8 / 0x2e8808). Level 12 only: `orig: L12:`, level data through lvd::* and collision list
 // through coll_hit_list_at, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -284,7 +285,7 @@ void hov_class294_update_l12(uint32_t m) {
     }
     const int32_t vis_box = lw(pv + 0x270);
     if (vis_box != -1) {
-        if (point_in_box(L12_ADDR(0x00167240), vis_box) == 0) {
+        if (point_in_box(camera_view().position.ee_addr(), vis_box) == 0) {
             sh(m + 0x34, lhu(m + 0x34) | 0x41u);
             if (lwu(pv + 0x248) != 0) sh(lwu(pv + 0x248) + 0x34, lhu(lwu(pv + 0x248) + 0x34) | 0x41u);
             return;
@@ -388,7 +389,7 @@ void hov_class294_update_l12(uint32_t m) {
             if ((lhu(m + 0x34) & 1u) != 0) {
                 lq_sq(sp + 0x50, m + 0x10);
                 swc1(sp + 0x58, fpu_add(lwc1(sp + 0x58), 0.5f));
-                if (segment_collide_v(V(sp + 0x50), V(L12_ADDR(0x00167240)), 2, m, nullptr) == 0) {
+                if (segment_collide_v(V(sp + 0x50), camera_view().position.ref(), 2, m, nullptr) == 0) {
                     if (lwu(pv + 0x248) != 0) moby_retire(lwu(pv + 0x248));
                     moby_retire(m);
                     return;

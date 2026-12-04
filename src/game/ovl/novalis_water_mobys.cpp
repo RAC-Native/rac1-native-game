@@ -7,6 +7,7 @@
 // The water: 21 tiles of 0x1190 bytes at 0x1e34c0 (their points 0x1fa6c0, one quadword each); seven zones of them: the
 // first tile 0x1fa5e8, the count 0x1fa608, the ripples' chance 0x1fa628, a halfword per tile 0x1fa590; the drips' points
 // 0x1fa650 (five); the bubbles' heights by the frame 0x1fa6a0 (20 bytes). Class 751's pvars: the zones' boxes +0 .. +0x18.
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -175,7 +176,7 @@ void nov_class751_update_l1(uint32_t m) {
     for (int32_t z = 0; z < 7; ++z) {
         const uint32_t zi = static_cast<uint32_t>(z) << 2;
         const int32_t box = lw(pv + zi);
-        if (box == -1 || point_in_box(L1_ADDR(0x00167240), box) == 0) {  // stilled
+        if (box == -1 || point_in_box(camera_view().position.ee_addr(), box) == 0) {  // stilled
             const int32_t n = lw(L1_ADDR(0x001fa608) + zi);
             if (n <= 0) continue;
             uint32_t t = tile(lw(L1_ADDR(0x001fa5e8) + zi)) + 0x1e;

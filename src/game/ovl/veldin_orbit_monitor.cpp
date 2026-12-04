@@ -16,6 +16,7 @@
 //
 // States: 0 set up (-> 1), 1 watching, 2 the camera turns to the box +0x44 (-> 3), 3 after the look's wait, to the box
 // +0x40 (-> 1, the look done); the others do nothing.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/veldin_orbit_mobys.h>
@@ -48,8 +49,8 @@ void skill_point_earned() {
 bool camera_turned_to(int32_t box) {
     cam0_turn_point_shape(lvd::box(lvd::BOXES, box) + 0x30, u2f(0x3cd67750u), 0.0f);
     const uint32_t b = lvd::box(lvd::BOXES, box);
-    const float yaw = atan2_f(fpu_sub(lvd::shape_f32(b + 0x30), lwc1(L17_ADDR(0x001676c0))), fpu_sub(lvd::shape_f32(b + 0x34), lwc1(L17_ADDR(0x001676c4))));
-    return angle_dist(lwc1(L17_ADDR(0x001676d8)), yaw) < u2f(0x3d0efa35u);
+    const float yaw = atan2_f(fpu_sub(lvd::shape_f32(b + 0x30), camera_view().position.x), fpu_sub(lvd::shape_f32(b + 0x34), camera_view().position.y));
+    return angle_dist(camera_view().angles.z, yaw) < u2f(0x3d0efa35u);
 }
 }  // namespace
 

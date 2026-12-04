@@ -4,6 +4,7 @@
 // path, taking its side paths now and then and jumping its gaps, using the boost pads, speeding up or easing off by their
 // place, with tricks in the air and sparks under the board. Level 16 only: `orig: L16:`, level data L16_ADDR / lvd::*, base
 // ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class556, class556_cases) and batch 371 (the race's dumps).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -249,8 +250,8 @@ void kal_class556_update_l16(uint32_t m) {
         const int16_t since = static_cast<int16_t>(lhu(pv + 0x2f2) + 1);
         sh(pv + 0x2f2, static_cast<uint16_t>(since));
         if (!(frame_scale_i(0xf0) < since)) break;
-        const float a = atan2_f(fpu_sub(lwc1(m + 0x10), lwc1(L16_ADDR(0x001671c0))), fpu_sub(lwc1(m + 0x14), lwc1(L16_ADDR(0x001671c4))));
-        if (!(u2f(0x3fc90fdbu) < angle_dist(a, lwc1(L16_ADDR(0x001671d8))))) break;
+        const float a = atan2_f(fpu_sub(lwc1(m + 0x10), camera_view().position.x), fpu_sub(lwc1(m + 0x14), camera_view().position.y));
+        if (!(u2f(0x3fc90fdbu) < angle_dist(a, camera_view().angles.z))) break;
         sb(m + 0x20, 2);
         sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);

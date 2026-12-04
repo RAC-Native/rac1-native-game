@@ -32,7 +32,7 @@ using namespace quartu;
 
 namespace {
 constexpr float DEG = 0.01745329238474369f;  // 0x3c8efa35: one degree in radians
-uint32_t current_camera() { return lwu(L15_ADDR(0x00167400u)); }
+uint32_t current_camera() { return camera_view().active; }
 uint32_t data_of(uint32_t cam) { return lvd::camera_data_of(lvd::camera(camera_at(cam).level_index)); }
 }  // namespace
 
@@ -52,7 +52,7 @@ bool qua_2f85a8_l15(uint32_t cam) {
 bool qua_2f8698_l15(uint32_t cam, float turn_tol, float tilt_tol) {
     const uint32_t box = lvd::box(lvd::BOXES, lw(data_of(cam) + 0x48));
     if (turn_tol == 0.0f && tilt_tol == 0.0f) return true;
-    const Vec4& axis = V(L15_ADDR(0x00167410u) + 0x30);  // (the camera globals' up axis)
+    const Vec4& axis = camera_view().facing.ref();  // (the camera globals' up axis)
     Vec4 to_box, along, box_off, cam_off;
     vec3_sub(to_box, lvd::shape_row(box + 0x30), camera_at(current_camera()).position.ref());
     const float box_up = vec3_dot(to_box, axis);

@@ -2,6 +2,7 @@
 // move with it) that drives back and forth along its path, turns its turret at the hero and, when he is in range, in
 // its area and in sight, sprays fire at him; it blows up in three blasts and eight pieces. Ported by hand from Rilgar's
 // own code (L5:0x304320, 0x305178, 0x305898), the original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
@@ -165,7 +166,7 @@ void ril_class625_update_l5(uint32_t m) {
         retire_all();
         return;
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L5_ADDR(0x001671c0u))) < 27.0f) {  // near the camera
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 27.0f) {  // near the camera
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }

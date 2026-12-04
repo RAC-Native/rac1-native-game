@@ -3,6 +3,7 @@
 // 1219 (the parachute itself, with its hit helper L11:0x30fe50) and class 1231 (the enemy that charges and throws an
 // energy ball of class 1297, with helpers L11:0x318e78, L11:0x318ed8, L11:0x318d10, L11:0x318e98 and L11:0x310698).
 // The original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -491,7 +492,7 @@ void pok_class1231_update_l11(uint32_t m) {
     pok_310698_l11(m);
     const uint32_t tgt = lwu(pv + 0x110);
     joint_node_scale(m, 0, pv + 0x1e0, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L11_ADDR(0x001677c0u))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

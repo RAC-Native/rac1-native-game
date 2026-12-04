@@ -2,6 +2,7 @@
 // 0x30a500, 0x30a850): a paddle-wheeled raft that carries the hero along a path (pvar +0xa0) while he stands on it,
 // rising out of the water at its end once its zone's enemies are gone, bobbing on the waves, its four wheels turning
 // and spraying. The original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -54,7 +55,7 @@ void pok_30a500_l11(uint32_t m) {
         swc1(pv + 0xf0 + (k << 2), a);
         quat_from_axis_angle(V(row + 0x110), 0, a);
     }
-    if (38.0f < vec2_distance(V(m + 0x10), V(L11_ADDR(0x001677c0u)))) return;
+    if (38.0f < vec2_distance(V(m + 0x10), camera_view().position.ref())) return;
     if (lbu(m + 0x20) == 1 && (lwu(L11_ADDR(0x0015f5ccu)) & 1u) != 0) return;
     if (!(lwc1(m + 0x18) < u2f(0x43608000u))) return;
     for (uint32_t k = 0; k < 4; ++k) {

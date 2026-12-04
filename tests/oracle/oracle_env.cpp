@@ -4,6 +4,7 @@
 #include <game/sound/sound_state.h>
 #include <game/hero/inventory_state.h>
 #include <game/hero/hero_state.h>
+#include <game/camera/cameras_state.h>
 #include <game/level/level_read.h>
 #include <game/level/level_registry.h>
 #include <game/ovl/cached_tables.h>
@@ -168,6 +169,7 @@ std::unordered_set<uint32_t> g_ee_cover;  // ORACLE_COVER_EE=<end address>: the 
 OrigResult call_original(uint32_t addr, const std::vector<uint32_t>& args, const std::vector<float>& fargs) {
     const InventoryEeOnly inventory_ee;  // (the original's run reads the inventory from EE memory, its hooks' ports too: inventory_state.h)
     const HeroEeOnly hero_ee;  // (and the hero's block: hero_state.h)
+    const CamerasEeOnly cameras_ee;  // (and the cameras': cameras_state.h)
     static EeInterpreter ee;
     static bool hooked = false;
     if (!hooked) {  // render loops the port leaves to the engine: no-ops on both sides
@@ -395,6 +397,7 @@ void restore_baseline() {
     sound_state_import();  // (the sound block's host copy too: RAC1_SOUND_STATE=native only)
     inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
     hero_state_import();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
+    cameras_state_import();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
 }
 
 // ORACLE_WRITES=1: per check, what the original actually changed in each case (the words of RAM below the interpreter's
@@ -496,6 +499,7 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
         // host copy, RAC1_INVENTORY=native: inventory_state.h)
         std::optional<InventoryEeOnly> inventory_ee(std::in_place);
         std::optional<HeroEeOnly> hero_ee(std::in_place);  // (the hero's block likewise: RAC1_HERO=native, hero_state.h)
+        std::optional<CamerasEeOnly> cameras_ee(std::in_place);  // (and the cameras': RAC1_CAMERAS=native, cameras_state.h)
         if (scope == Scope::FullRam) restore_baseline();
         const Args args = gen();
         if (focus != nullptr && (focus_name != name || (focus_case >= 0 && it != focus_case))) continue;
@@ -526,7 +530,9 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 inventory_ee.reset();
                 inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_ee.reset();
+                cameras_ee.reset();
                 hero_state_import();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
+                cameras_state_import();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
                 ld_ee.port_run();
                 pr = port(args);
                 LdReadEeScope::port_done();
@@ -534,12 +540,14 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 sound_state_flush();   // (the sound block's host copy written to its EE image for the comparison)
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
+                cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
             } catch (const std::exception& e) {  // a port fault is a failing case, not the end of the run
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();
                 sound_state_flush();
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
+                cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
                 std::printf("  [%s] port: %s (case %d, a0..a3 %08x %08x %08x %08x)\n", name, e.what(), it, args.i.size() > 0 ? args.i[0] : 0u,
                             args.i.size() > 1 ? args.i[1] : 0u, args.i.size() > 2 ? args.i[2] : 0u, args.i.size() > 3 ? args.i[3] : 0u);
                 ++bad;
@@ -587,7 +595,9 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 inventory_ee.reset();
                 inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_ee.reset();
+                cameras_ee.reset();
                 hero_state_import();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
+                cameras_state_import();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
                 ld_ee.port_run();
                 pr = port(args);
                 LdReadEeScope::port_done();
@@ -595,12 +605,14 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 sound_state_flush();   // (the sound block's host copy written to its EE image for the comparison)
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
+                cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
             } catch (const std::exception& e) {  // a port fault is a failing case, not the end of the run
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();
                 sound_state_flush();
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
+                cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
                 std::printf("  [%s] port: %s (case %d, a0..a3 %08x %08x %08x %08x)\n", name, e.what(), it, args.i.size() > 0 ? args.i[0] : 0u,
                             args.i.size() > 1 ? args.i[1] : 0u, args.i.size() > 2 ? args.i[2] : 0u, args.i.size() > 3 ? args.i[3] : 0u);
                 ++bad;

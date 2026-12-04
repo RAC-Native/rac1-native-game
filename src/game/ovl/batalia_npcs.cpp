@@ -4,6 +4,7 @@
 // anti-air turret who plays the Blarg Fleet movie and gives the Metal Detector, with his scene helper and the turret-mount
 // helper). Registered in batalia_mobys.cpp. Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR, the base ELF's
 // are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -124,7 +125,7 @@ void bat_class774_update_l8(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
     plumber_camera_nodes_l1(m);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L8_ADDR(0x001675c0))) < 32.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x1a);
     }
@@ -214,7 +215,7 @@ void bat_class774_update_l8(uint32_t m) {
 void bat_class1130_update_l8(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     class_mates_mark_fixed(m, 0);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L8_ADDR(0x001675c0))) < static_cast<float>(lw(L8_ADDR(0x001621d8)))) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < static_cast<float>(lw(L8_ADDR(0x001621d8)))) {
         moby_floor_band(m);
         sb(m + 0x7f, static_cast<uint32_t>((lw(L8_ADDR(0x001621d8)) * 0xd) >> 4));
     }
@@ -314,7 +315,7 @@ void commando_scene_scale_l8(uint32_t m) {
 void bat_class1144_update_l8(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     commando_scene_scale_l8(m);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L8_ADDR(0x001675c0))) < 30.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 30.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x18);
     }

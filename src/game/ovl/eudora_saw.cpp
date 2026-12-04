@@ -8,6 +8,7 @@
 // it in state 2 (a leap). Its saw's sound follows the animation (volume and pitch eased per animation set). Header
 // eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the
 // base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/level/level_data.h>
@@ -240,7 +241,7 @@ void eud_class340_update_l4(uint32_t m) {
     const bool alerted = alerted_now(pv);
     const float yaw0 = lwc1(m + 0x48);
     joint_node_scale(m, 7, pv + 0x270, u2f(0x4039999au));
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L4_ADDR(0x00166f40))) < 27.0f) {  // (its floor band near the camera point)
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 27.0f) {  // (its floor band near the camera point)
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }
@@ -621,7 +622,7 @@ void eud_class340_update_l4(uint32_t m) {
         return;
     }
     // ---- near the camera point, the saw's sparks (from its joint 0, white or red)
-    if (vec2_distance(V(pos), V(L4_ADDR(0x00166f40))) < 20.0f) {
+    if (vec2_distance(V(pos), camera_view().position.ref()) < 20.0f) {
         const uint32_t at = sp + 0x80, vel = sp + 0x70;
         vec_clear(V(at));
         swc1(at, fpu_mul(rand_range_f(1.0f, -1.0f), fpu_mul(dt(), u2f(0x3dcccccdu))));

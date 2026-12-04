@@ -8,6 +8,7 @@
 // the vec3 / matrix helpers, euler_to_mat3_vu / euler_to_mat4_vu, sin_vu / cos_vu, angle_wrap / angle_add, rgba_lerp,
 // atan2_f), which the generated code called the same way before (the notes of task P18.5 list the registers the
 // originals leave).
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -158,7 +159,7 @@ void vf_cb_2dc4b8_l18(uint32_t m) {
 // orig: L18:0x002ea1f8
 void vf_cb_2ea1f8_l18(uint32_t m) {
     const Frame f(0x420);
-    const uint32_t angles = f.sp + 0x240, pos = m + 0x10, camera = L18_ADDR(0x001677c0);
+    const uint32_t angles = f.sp + 0x240, pos = m + 0x10, camera = camera_view().position.ee_addr();
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t mats[4] = {f.sp + 0x250, f.sp + 0x290, f.sp + 0x2d0, f.sp + 0x310};
     vec_clear(V(angles));

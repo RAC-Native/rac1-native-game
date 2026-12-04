@@ -4,6 +4,7 @@
 // fix 33 (the walk flags tested with `& 4` and `& 2` in place of `== 4` and `== 2`, at L7:0x315a94 and L7:0x313b70), which
 // the PAL 2.00 disc's own code runs whatever the fix's row says. Addresses are Umbris's (`orig: L7:`); Umbris-only data is
 // L7_ADDR, level data and collision hits go through Stage 5's facades, and the base ELF's addresses are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -104,9 +105,9 @@ uint32_t umb_30dbb0_l7(uint32_t owner, uint32_t pos, uint32_t extra, float r0, f
     sw(pv + 0x18, extra);
     swc1(pv + 0x0, r0);
     sh(s + 0x34, lhu(s + 0x34) | 0x200u);
-    const float d = vec2_distance(V(s + 0x10), V(L7_ADDR(0x00166e40)));
-    swc1(L7_ADDR(0x00166e60), fpu_sub(u2f(0x3e99999au), fpu_div(d, 100.0f)));  // (0.3 - d / 100)
-    sw(L7_ADDR(0x00166e68), static_cast<uint32_t>(frame_scale_i(0x14)));
+    const float d = vec2_distance(V(s + 0x10), camera_view().position.ref());
+    camera_view().shake.x = fpu_sub(u2f(0x3e99999au), fpu_div(d, 100.0f));  // (0.3 - d / 100)
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x14)));
     moby_update_transform(s);
     moby_sound_start(0, 0, s);
     return s;
@@ -157,10 +158,10 @@ void umb_311eb8_l7(uint32_t m, uint32_t pv, int16_t kind, uint32_t at, int16_t d
 // Shake the camera according to `m`'s 3D distance (up to 80) from the camera (`0x166e40`).
 // orig: L7:0x003120d8
 void umb_3120d8_l7(uint32_t m) {
-    float d = vec3_distance(V(m + 0x10), V(L7_ADDR(0x00166e40)));
+    float d = vec3_distance(V(m + 0x10), camera_view().position.ref());
     if (80.0f < d) d = 80.0f;
-    sw(L7_ADDR(0x00166e68), 0x14);
-    swc1(L7_ADDR(0x00166e60), fpu_mul(fpu_div(fpu_sub(80.0f, d), 80.0f), u2f(0x3dcccccdu)));  // (0.1)
+    camera_view().shake.z.set_as<uint32_t>(0x14);
+    camera_view().shake.x = fpu_mul(fpu_div(fpu_sub(80.0f, d), 80.0f), u2f(0x3dcccccdu));  // (0.1)
 }
 
 // Tick and colour-fade the Snagglebeast's dynamic light region (`pv + 0x280..0x28c`), clearing it when its timer expires.
@@ -917,7 +918,7 @@ void umb_class1106_update_l7(uint32_t m) {
         return;
     }
     const uint32_t pos = m + 0x10;
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L7_ADDR(0x00166e40))) < 35.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 35.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x1c);
     }

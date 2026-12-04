@@ -1,6 +1,7 @@
 // Hoven's (level 12) class 1274 (the Blarg planetary-defense dropship / drill rig with 5 attached turrets and 18 falling
 // debris pieces) and its four private helpers (0x306350, 0x3064e8, 0x3054b0, 0x306828). Level 12 only: `orig: L12:`, level
 // data through lvd::*, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -164,7 +165,7 @@ void dropship_turrets_update(uint32_t m) {
         const uint32_t tur = lwu(L12_ADDR(0x0015ffd8)) + (lwu(rec + 0x20) << 8);
         const uint32_t tpv = lwu(tur + 0x78);
 
-        lq_sq(sp + 0x0, L12_ADDR(0x00167240));
+        lq_sq(sp + 0x0, camera_view().position.ee_addr());
         swc1(sp + 0x8, fpu_sub(lwc1(sp + 0x8), u2f(0x3f333333u)));
         lq_sq(sp + 0x10, tur + 0x10);
         swc1(sp + 0x18, fpu_add(lwc1(sp + 0x18), 1.5f));
@@ -218,7 +219,7 @@ void dropship_turrets_update(uint32_t m) {
                         const float shot_yaw = angle_add(lwc1(tur + 0x48), u2f(0x3fc90fdbu));
                         float z_jit;
                         if (lw(L12_ADDR(0x00161f00)) != 0) {
-                            lq_sq(sp + 0x20, L12_ADDR(0x00167240));
+                            lq_sq(sp + 0x20, camera_view().position.ee_addr());
                             z_jit = rand_range_f(-1.5f, u2f(0x3e99999au));
                         } else {
                             hero_view().centre.copy_to_ee(sp + 0x20);
@@ -482,7 +483,7 @@ void hov_class1274_update_l12(uint32_t m) {
             break;
         }
         case 1: {  // (0x00306c18)
-            const bool hide = point_in_box(L12_ADDR(0x00167240), lw(pv + 0x624)) != 0;
+            const bool hide = point_in_box(camera_view().position.ee_addr(), lw(pv + 0x624)) != 0;
             const uint32_t first = lwu(L12_ADDR(0x0015ffd8));
             sh(m + 0x34, hide ? (lhu(m + 0x34) | 0x41u) : (lhu(m + 0x34) & 0xffbeu));
             for (uint32_t k = 0; k < 17; ++k) {

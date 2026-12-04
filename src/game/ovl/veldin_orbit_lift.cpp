@@ -13,6 +13,7 @@
 // States (the table L17:0x1e6ea0): 0 set up (its path of 11 points, else it goes), 1 the camera's ease, 2 / 3 up / down
 // with the hero (his path laid out), 4 / 5 up / down without him, 6 / 7 waiting below / above (the lights pulse; the hero
 // on it at its centre starts it, the hero near below / above calls it), 8 / 9 stopped (until the hero leaves it).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -54,7 +55,7 @@ void sound_stop(uint32_t m, uint32_t pv) {
 // the hero's point +0xd0).
 // orig: L17:0x002ee9c0
 void vo_2ee9c0_l17(uint32_t m, uint32_t pos, uint32_t ang) {
-    vec3_sub(V(pos), V(L17_ADDR(0x001676c0)), V(m + 0x10));
+    vec3_sub(V(pos), camera_view().position.ref(), V(m + 0x10));
     vec2_set_length(V(pos), V(pos), 2.5f);
     swc1(pos + 8, 1.5f);
     vec3_add(V(pos), V(pos), V(m + 0x10));
@@ -118,11 +119,11 @@ void vo_class1380_update_l17(uint32_t m) {
             const uint32_t pos = sp + 0x30, ang = sp + 0x40, d = sp + 0x20;
             const float k = fpu_div(fpu_sub(1.0f, now), fpu_sub(1.0f, was));
             vo_2ee9c0_l17(m, pos, ang);
-            vec3_sub(V(d), V(L17_ADDR(0x001676c0)), V(pos));
+            vec3_sub(V(d), camera_view().position.ref(), V(pos));
             vec3_scale(V(d), V(d), k);
             vec3_add(V(pos), V(pos), V(d));
-            swc1(ang + 4, angle_add(fpu_mul(angle_sub(lwc1(L17_ADDR(0x001676d4)), lwc1(ang + 4)), k), lwc1(ang + 4)));
-            swc1(ang + 8, angle_add(fpu_mul(angle_sub(lwc1(L17_ADDR(0x001676d8)), lwc1(ang + 8)), k), lwc1(ang + 8)));
+            swc1(ang + 4, angle_add(fpu_mul(angle_sub(camera_view().angles.y, lwc1(ang + 4)), k), lwc1(ang + 4)));
+            swc1(ang + 8, angle_add(fpu_mul(angle_sub(camera_view().angles.z, lwc1(ang + 8)), k), lwc1(ang + 8)));
             uid5_set_pvar_80(pos);
             uid5_set_pvar_90(ang);
         } else {

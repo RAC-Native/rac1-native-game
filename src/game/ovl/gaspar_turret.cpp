@@ -7,6 +7,7 @@
 // The pvars: its turn's quaternion +0x10, its pitch +0x44 and the yaw / pitch rates +0x60 / +0x64, its rest height +0x5c, the
 // pause before the hero may mount it again +0x42, the camera's delay +0x52, the barrel that fires next +0x54, its light +0x68
 // (blinking: +0x6c the frames since it lit).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/math/vecmath.h>
@@ -57,10 +58,10 @@ void fire(uint32_t m, uint32_t pv, uint32_t sp, uint32_t joint) {
     shell_launch(m, muzzle, aim, frame_scale_i(0x5a));
     moby_sound_start(0, 0, m);
     const float shake = u2f(0x3cf5c28fu);
-    swc1(L9_ADDR(0x00166f60), shake);
-    sw(L9_ADDR(0x00166f68), static_cast<uint32_t>(frame_scale_i(10)));
-    swc1(L9_ADDR(0x00166f70), shake);
-    sw(L9_ADDR(0x00166f78), static_cast<uint32_t>(frame_scale_i(7)));
+    camera_view().shake.x = shake;
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(10)));
+    camera_view().f_166df0 = shake;
+    camera_view().f_166df8 = static_cast<uint32_t>(frame_scale_i(7));
     sh(pv + 0x54, joint == 1 ? 0u : 1u);
     for (int i = 0; i < 5; ++i) {
         V(rnd) = Vec4{};

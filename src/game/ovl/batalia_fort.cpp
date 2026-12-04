@@ -3,6 +3,7 @@
 // (class 621), the grind-rail skill point and gadget-help triggers (class 1349), the cutscene ship-smoke helper (class
 // 1553), and the steam vent with its particle spawner (class 1641). Registered in batalia_mobys.cpp. Addresses are level
 // 8's (`orig: L8:`); its own data and draw callbacks are L8_ADDR, the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/fixes102.h>
@@ -100,7 +101,7 @@ void scroll_layer_update(uint32_t m, const ScrollLayerUpdate& d) {
         swc1(rel + 4, lwc1(d.center + 4));
         swc1(rel + 8, lwc1(d.center + 8));
         swc1(rel + 0xc, 1.0f);
-        vec3_sub(V(rel), V(L8_ADDR(0x001675c0)), V(rel));
+        vec3_sub(V(rel), camera_view().position.ref(), V(rel));
         const float dist = vec3_length(V(rel));
         if (dist <= 84.0f) {
             uv_scroll_step(d.step0, 0);

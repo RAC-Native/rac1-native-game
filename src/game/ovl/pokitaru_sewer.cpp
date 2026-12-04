@@ -2,6 +2,7 @@
 // camera sweep, with its blade helper L11:0x30dd18), class 1158 (the sewer's rising water tiles; 1.02 Fixes, fix 35,
 // always on the PAL 2.00 disc), class 1159 (a sliding plug and its twin), class 1178 (a tilting platform) and class 1180
 // (a swinging valve). The original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -207,7 +208,7 @@ void pok_class1157_update_l11(uint32_t m) {
 // when triggered (+0xbc & 4); both splash at random and tile 0 steps and queues the water grid draw (0x30e708).
 // orig: L11:0x0030e088
 void pok_class1158_update_l11(uint32_t m) {
-    if (fixes102_pokitaru_sewer_tint() && lwc1(L11_ADDR(0x001677c8u)) <= 180.0f) {  // (1.02 Fixes, fix 35: PAL 2.00 0x30f4f8)
+    if (fixes102_pokitaru_sewer_tint() && camera_view().position.z <= 180.0f) {  // (1.02 Fixes, fix 35: PAL 2.00 0x30f4f8)
         sb(L11_ADDR(0x00161205u), 0x28);
         sb(L11_ADDR(0x00161203u), 0x40);
         sb(L11_ADDR(0x00161206u), 0x30);

@@ -10,6 +10,7 @@
 // a hit of kind 0x800000 does the same. Gone (3), it comes back at its path's start after the level's delay (+0x8c), with
 // its colour. Its sound (4, the slot +0x7c) plays while it flies. Ported by hand from Oltanis's own code (L14:0x306ee0,
 // 0x307510, 0x307620, 0x3135b8), the original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -151,7 +152,7 @@ int32_t fly(uint32_t m) {
 // A rider on a type 7 camera: the camera told to follow the platform (its state block's +0x80 .. +0x8c, +0xa0, +0xb0).
 // orig: L14:0x003135b8
 void rider_camera(uint32_t m) {
-    const uint32_t cam = lwu(L14_ADDR(0x00167500));  // (the current camera)
+    const uint32_t cam = camera_view().active;  // (the current camera)
     if (lh(cam + 0x86) != 7) return;
     const uint32_t s = lwu(cam + 0x70) + 0x40;
     sw(s + 0x40, 1);

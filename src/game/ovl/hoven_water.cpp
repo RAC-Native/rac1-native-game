@@ -6,6 +6,7 @@
 // The moby: +0x20 the state (0 set up, 1 linked, 2 running), +0xbc bit 2 a raise asked; the pvars: +0 / +4 the records'
 // texture words less 0x28, +8 its height's speed, +0xc its tile (the order the tiles were set up in, the counter
 // L12:0x161388), +0x10 the height it seeks, +0x14 seeking, +0x18 the box it is drawn in (-1 always).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hoven_mobys.h>
@@ -118,7 +119,7 @@ void hov_class19_update_l12(uint32_t m) {
     if (lw(pv + 0xc) < 0) return;
     float shown = moby_on_screen_l1(m, 64.0f) != -1 ? 1.0f : 0.0f;
     const int32_t box = lw(pv + 0x18);
-    if (box != -1 && point_in_box(L12_ADDR(0x00167240), box) == 0) shown = 0.0f;
+    if (box != -1 && point_in_box(camera_view().position.ee_addr(), box) == 0) shown = 0.0f;
     sh(record() + 0x1e, shown == 0.0f ? 0u : 0xffffu);
     if (lw(pv + 0xc) != 0) return;
     nov_water_grid_update_l1(grids, 0x11);

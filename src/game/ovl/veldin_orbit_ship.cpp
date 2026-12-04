@@ -21,6 +21,7 @@
 // States (the table L17:0x1e6e70): 0 set up, 1 on the pad (the prompt), 2 the fade in (boards), 3 nothing, 4 flies, 5 lands
 // (back on its pad), 6 nothing, 7 the loss's countdown (the hero lost), 8 the fight won (to the landing box), 9 the fade
 // out, then the moby goes, 10 nothing.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_own.h>
 
@@ -468,8 +469,8 @@ void vo_class1379_update_l17(uint32_t m) {
                 if (dmg < health) {
                     hero_view().ship_shield = fpu_sub(health, dmg);
                     if ((lwu(hit + 0x30) & 1u) != 0) {
-                        swc1(L17_ADDR(0x001676e0), 1.0f);
-                        sw(L17_ADDR(0x001676e8), static_cast<uint32_t>(frame_scale_i(4)));
+                        camera_view().shake.x = 1.0f;
+                        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(4)));
                         const float w = fpu_mul(lwc1(hit + 0x2c), tune(L17_ADDR(0x00162088)));
                         vec_from_spherical_v(V(dir), lwc1(pv + 0x64), lwc1(pv + 0x38), -lwc1(pv + 0x34));
                         vec3_clamp_length_vu(V(hit + 0x10), V(hit + 0x10), fpu_mul(dt(), 3.0f));
@@ -483,8 +484,8 @@ void vo_class1379_update_l17(uint32_t m) {
                     }
                 } else {  // shot down: Ratchet thrown off, the HUD's ship gone
                     vec_from_spherical_v(V(dir), lwc1(pv + 0x64), lwc1(pv + 0x38), -lwc1(pv + 0x34));
-                    swc1(L17_ADDR(0x001676e0), u2f(0x3e4ccccdu));
-                    sw(L17_ADDR(0x001676e8), static_cast<uint32_t>(frame_scale_i(5)));
+                    camera_view().shake.x = u2f(0x3e4ccccdu);
+                    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(5)));
                     hero_view().ship_shield.set_as<uint32_t>(0);
                     sb(m + 0x20, 7);
                     sh(pv + 0x62, static_cast<uint32_t>(frame_scale_i(0x1e)));

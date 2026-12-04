@@ -2,6 +2,7 @@
 // Blackwater City with red / green running lights and three light trails, updated only while the camera is above the
 // rooftops; a hit brings one down in pieces. Ported by hand from Rilgar's own code (L5:0x2d7140, 0x2d7020, 0x2d7890,
 // 0x2d6f48), the original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
@@ -67,7 +68,7 @@ void ril_2d7890_l5(uint32_t m, uint32_t path) {
 // 0x1671c8); the lights run in every state but 2 while the level's switch 0x1613e4 is on.
 // orig: L5:0x002d7140
 void ril_class79_update_l5(uint32_t m) {
-    if (lwc1(L5_ADDR(0x001671c8u)) < 55.0f) return;
+    if (camera_view().position.z < 55.0f) return;
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t hit = sub_0025a420(m, 0x10000, 0);
     const uint32_t sp = ee_stack_alloc(0xe0);

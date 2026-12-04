@@ -104,6 +104,7 @@
 #include <game/sound/sound_state.h>
 #include <game/hero/inventory_state.h>
 #include <game/hero/hero_state.h>
+#include <game/camera/cameras_state.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
@@ -488,6 +489,7 @@ static void ram_hash_frame(FILE* f, uint64_t frame) {
     sound_state_flush();   // (the sound block's host copy written to its EE image: sound_state.h; RAC1_SOUND_STATE=native only)
     inventory_state_flush();  // (the inventory's host copy written to its EE image: inventory_state.h; RAC1_INVENTORY=native only)
     hero_state_flush();  // (and the hero's object: hero_state.h; RAC1_HERO=native only)
+    cameras_state_flush();  // (and the cameras' object: cameras_state.h; RAC1_CAMERAS=native only)
     static std::vector<uint64_t> h;
     h.assign(8192 + 4, 0);
     auto hash_page = [](const uint8_t* p) {
@@ -1541,6 +1543,7 @@ void engine_image_load(int played) {
     ovl_reloc_set_level(level);
     tables::overlay_loaded(level);  // (the overlay's static tables from the level cache: game/ovl/cached_tables.h)
     coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
+    cameras_state_import();  // (the overlay's image carries the cameras' words: their object taken from it, cameras_state.h)
 }
 
 // The boot module's loader (0x204428: the level's files and sound bank, its reply callback
@@ -1643,6 +1646,7 @@ bool title_return() {
     sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
     inventory_state_import();  // (and the inventory: inventory_state.h)
     hero_state_import();  // (and the hero's object: hero_state.h)
+    cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
     boot_return_start();
     std::printf("[orig] quit to the title: the boot module started again\n");
     return true;
@@ -3005,6 +3009,7 @@ int main(int argc, char** argv) {
         sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
         inventory_state_import();  // (and the inventory: inventory_state.h)
         hero_state_import();  // (and the hero's object: hero_state.h)
+    cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
         // the title's scene: its own passes' chain (MRP / faithful); RAC1_TITLE_HOST=1 the old host renderers
         if (const char* th = std::getenv("RAC1_TITLE_HOST")) g_title_scene_host = std::atoi(th) != 0;
         if (g_title_scene_host) g_boot_title_loaded_hook = title_scene_host_load;
@@ -3465,6 +3470,7 @@ int main(int argc, char** argv) {
                 if (game_frame_ended) {  // the main loop's own vsync (overlay_frame's wait 0x122298)
                     vsync_passed();
                     hero_state_frame_end();  // (the hero's lent words taken back into its object: hero_state.h; RAC1_HERO=native only)
+                    cameras_state_frame_end();  // (and the cameras': cameras_state.h; RAC1_CAMERAS=native only)
                     // (a game frame's RAM, also with "Original fades": the hashes of a run compare to another's game frame by game frame)
                     if (ramhash != nullptr) ram_hash_frame(ramhash, game_frame);
                     behav_trace_frame(game_frame);
@@ -4909,6 +4915,7 @@ int main(int argc, char** argv) {
     rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)
     rac1::inventory_state_report();  // (testing: printed with RAC1_INVENTORY=native)
     rac1::hero_state_report();  // (testing: printed with RAC1_HERO=native)
+    rac1::cameras_state_report();  // (testing: printed with RAC1_CAMERAS=native)
     rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();

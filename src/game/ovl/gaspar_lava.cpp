@@ -9,6 +9,7 @@
 // port ari_ocean_tex_upload_l2 (aridia_ocean.cpp, with the host's texel loop of palette_blend.h; batch 513's ocean_tex_upload at
 // L9). The pools' draw L9:0x002c1920 (with its set-up 0x2c1220) is Gaspar's copy of the ocean's one-record draw, relocations only
 // (batch 513's ocean_draw_one at L9): the shared port, whose set-up blends the pools' texture with the same port.
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/aridia_ocean.h>
 #include <game/ovl/gaspar_mobys.h>
@@ -38,7 +39,7 @@ void tag(uint32_t w0, uint32_t w1, uint32_t w3) {
 // (`world`, `view`) times the 1024 scale about the camera, `zoff` added to their z translation, the fans' tag, the screen's
 // scale / offset (vf29 / vf30) and fog, OFFSET / BASE / MSCALF
 void vu7_constants(uint32_t sp, uint32_t world, uint32_t view_m, bool zoff) {
-    const uint32_t cam = L9_ADDR(0x00166f40), view = L9_ADDR(0x0016cbc0);
+    const uint32_t cam = camera_view().position.ee_addr(), view = L9_ADDR(0x0016cbc0);
     gas_mat_scale_l9(sp, 1024.0f);
     vec3_scale(V(sp + 0x30), V(cam), -1024.0f);
     swc1(sp + 0x3c, 1.0f);
@@ -99,7 +100,7 @@ void gas_21baf8_l9() {
         packet_ref(0x0010e810, lhu(0x0010e800));
         sw(L9_ADDR(0x0015f5e0), 7);
     }
-    vu7_constants(sp, L9_ADDR(0x00166f40) - 0x100, L9_ADDR(0x00166f40) - 0x80, true);
+    vu7_constants(sp, camera_view().position.ee_addr() - 0x100, camera_view().position.ee_addr() - 0x80, true);
     packet_ref_13cf10();
     ee_stack_free(0x40);
 }
@@ -223,7 +224,7 @@ void gas_2c1978_l9(uint32_t rec, uint32_t strips, int32_t n) {
     render_view_setup();
     const uint32_t sp = ee_stack_alloc(0x40);
     packet_ref(0x0010e810, lhu(0x0010e800));
-    vu7_constants(sp, L9_ADDR(0x00166e40), L9_ADDR(0x00166ec0), false);
+    vu7_constants(sp, camera_view().view_matrices[1].ee_addr(), camera_view().view_matrices[3].ee_addr(), false);
     ee_stack_free(0x40);
     sw(cursor(), 0x30000003u);
     sw(cursor() + 4, L9_ADDR(0x001cb470));

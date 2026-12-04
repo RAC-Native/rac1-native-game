@@ -2,6 +2,7 @@
 // overlay (`orig: L2:`). Aridia-only data is L2_ADDR; the engine's lists go through OV() and the level-data facade; the
 // base ELF's (the hero 0x13f350, the frame time 0x15ed6c) are bare. The update, the hook and the helpers are declared in
 // aridia_enemies.h; the update and the hook are registered in aridia_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/level/level_data.h>
@@ -348,7 +349,7 @@ void sand_shark_update_l2(uint32_t m) {
     // (the original starts the EE's timer 0 here and reads it at the end: a profiling count, nothing of the game's)
     const uint32_t pv = lwu(m + 0x78);
     joint_node_scale(m, 0, pv + 0x2a0, u2f(0x40066666u));
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L2_ADDR(0x001673c0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

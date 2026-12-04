@@ -583,7 +583,7 @@ void ker_cam_type14_init_l3(uint32_t cam) {
 
     type14_place_l3(cam);
     camera_at(cam).request = 0;
-    sw(L3_ADDR(0x00167074u), 0x78u);
+    camera_view().f_166f74 = 0x78u;
 }
 
 // orig: L3:0x002ebdb0 (via L3:0x002ebb00, L3:0x002ebaf0, L3:0x002ebc58)
@@ -618,14 +618,14 @@ void ker_cam_type14_update_l3(uint32_t cam) {
         camera_type14_work_at(b - 0xb0).v_b0.z = camera_spring(camera_type14_work_at(b - 0xb0).v_b0.z, hero_view().pos.z, lwc1(L3_ADDR(0x00161e70u)), lwc1(L3_ADDR(0x00161e74u)), 0.0f, camera_type14_work_at(w).v_b0.w.ee_addr());
 
         Vec4 off{};
-        vec3_set_length(off, V(L3_ADDR(0x00166f40u)), camera_type14_work_at(b - 0xb0).f_c4);
+        vec3_set_length(off, camera_view().facing.ref(), camera_type14_work_at(b - 0xb0).f_c4);
         vec3_add(target, off, target);
 
         Vec4 dir{};
         vec3_sub(dir, target, camera_at(cam).position.ref());
         vec3_set_length(camera_at(cam).rows[0].ref(), dir, 1.0f);
         camera_at(cam).v_40.copy_from_ee(cam);
-        vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), V(L3_ADDR(0x00166f30u)));
+        vec3_cross_ba(camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref(), camera_view().axis.ref());
         vec3_set_length(camera_at(cam).rows[1].ref(), camera_at(cam).rows[1].ref(), 1.0f);
         vec3_cross_ba(camera_at(cam).rows[2].ref(), camera_at(cam).rows[1].ref(), camera_at(cam).rows[0].ref());
     }

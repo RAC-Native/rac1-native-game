@@ -3,6 +3,7 @@
 // the hero stands by, his talk sets the level's flags 0x13d4e3 / 0x13d50b, a hint and the level change). Both turn
 // their heads toward the hero (or a point they look at) with the same code at their own pvar offsets.
 // The original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
@@ -143,7 +144,7 @@ void pok_class90_update_l11(uint32_t m) {
 void pok_class298_update_l11(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     class_mates_mark_fixed(m, 0);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L11_ADDR(0x001677c0))) < 30.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 30.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x18);
     }

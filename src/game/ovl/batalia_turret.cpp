@@ -3,6 +3,7 @@
 // draw callback L8:0x002deee0 is in batalia_draws.cpp. Header batalia_own.h; registered in batalia_mobys.cpp.
 // Addresses are level 8's (`orig: L8:`); its own data and code are L8_ADDR (tuning and offsets at 0x161a90 .. 0x161bf0,
 // the camera 0x1675c0 and shake 0x1675e0 .. 0x1675f8), the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/math/vecmath.h>
@@ -54,7 +55,7 @@ uint32_t turret_aimed_missile_l8(uint32_t m) {
         const uint32_t shot = lwu(pv + 0x60 + i * 4);
         if (shot == 0) continue;
         vec_from_spherical_v(V(aim), 1.0f, lwc1(m + 0x48), -lwc1(m + 0x44));
-        vec3_sub(V(to_shot), V(shot + 0x10), V(L8_ADDR(0x001675c0)));
+        vec3_sub(V(to_shot), V(shot + 0x10), camera_view().position.ref());
         vec3_set_length(V(to_shot), V(to_shot), 1.0f);
         const float dot = vec3_dot(V(to_shot), V(aim));
         if (cos_vu(kFourDegrees) < dot) {
@@ -262,10 +263,10 @@ void bat_class440_update_l8(uint32_t m) {
             const uint32_t target = left ? aimed : turret_aimed_missile_l8(m);
             homing_missile_launch(m, muzzle, shot_vel, target);
             moby_sound_start(0, 0, m);
-            swc1(L8_ADDR(0x001675e0), 0.03f);
-            sw(L8_ADDR(0x001675e8), static_cast<uint32_t>(frame_scale_i(0xa)));
-            swc1(L8_ADDR(0x001675f0), 0.03f);
-            sw(L8_ADDR(0x001675f8), static_cast<uint32_t>(frame_scale_i(7)));
+            camera_view().shake.x = 0.03f;
+            camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0xa)));
+            camera_view().f_166df0 = 0.03f;
+            camera_view().f_166df8 = static_cast<uint32_t>(frame_scale_i(7));
             sh(pv + 0x54, left ? 0 : 1);
             sh(pv + 0x40, static_cast<uint32_t>(frame_scale_i(0x14)));
             for (int32_t k = 4; k >= 0; --k) {

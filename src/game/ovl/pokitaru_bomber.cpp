@@ -1,6 +1,7 @@
 // Pokitaru's (level 11) Blarg bomber (class 1319, L11:0x319838, helper 0x30f5a8), energy ball (class 1297,
 // L11:0x318b30, helpers 0x319028, 0x3191c0), rising double-panel bridge (class 1248, L11:0x316320), and
 // fighter-jet skill-point monitor (class 1350, L11:0x31aa80), ported by hand.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
@@ -135,7 +136,7 @@ void pok_class1248_update_l11(uint32_t m) {
 void pok_319028_l11(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0x20);
-    vec3_sub(V(sp), V(L11_ADDR(0x001677c0u)), V(m + 0x10));
+    vec3_sub(V(sp), camera_view().position.ref(), V(m + 0x10));
     vec3_set_length(V(sp), V(sp), u2f(0xbe99999au));
     vec3_set_length(V(sp + 0x10), V(sp), u2f(0x3dcccccd));
     vec3_add(V(sp), V(sp), V(m + 0x10));
@@ -307,7 +308,7 @@ void pok_class1319_update_l11(uint32_t m) {
     case 5: {  // (0x00319bc0)
         const uint32_t sp = ee_stack_alloc(0xd0);
         swc1(sp + 0xc0, 0.0f);
-        lq_sq(sp + 0x30, L11_ADDR(0x001677d0u));
+        lq_sq(sp + 0x30, camera_view().angles.ee_addr());
         swc1(sp + 0x30, 0.0f);
         const float pitch = lwc1(sp + 0x34);
         if (u2f(0x3e860a92u) < pitch) swc1(sp + 0x34, u2f(0x3e860a92u));
@@ -319,7 +320,7 @@ void pok_class1319_update_l11(uint32_t m) {
 
         const float slot_ang = angle_add(u2f(0x3f490fdbu), fpu_mul(int_to_float(lw(pv + 0x88)), u2f(0x3fc90fdbu)));
         vec3_set_length(V(sp), V(sp + 0x50), fpu_mul(sin_vu(slot_ang), 8.0f));
-        vec3_add(V(sp + 0x10), V(L11_ADDR(0x001677c0u)), V(sp));
+        vec3_add(V(sp + 0x10), camera_view().position.ref(), V(sp));
         vec3_set_length(V(sp), V(sp + 0x60), fpu_mul(cos_vu(slot_ang), 8.0f));
         vec3_add(V(sp + 0x10), V(sp + 0x10), V(sp));
         vec3_set_length(V(sp), V(sp + 0x40), 20.0f);

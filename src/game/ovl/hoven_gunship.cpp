@@ -2,6 +2,7 @@
 // 1371 and helpers 0x27ba70 / 0x2eae00 / 0x2eaf68 / 0x2eb220 / 0x2ecce8) and 409 (the rocket 0x199 the gunship fires).
 // Level 12 only: `orig: L12:`, level data through lvd::* and collision hits through coll_hit_*, Hoven-only data L12_ADDR,
 // base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -229,7 +230,7 @@ void hov_class326_update_l12(uint32_t m) {
     }
 
     if (lw(0x0015ed84) == 12 && lw(L12_ADDR(0x00161f00)) != 0 && lwu(pv + 0xc0) == 0) {
-        if (lwu(L12_ADDR(0x0016735c)) == m) sw(L12_ADDR(0x0016735c), 0);
+        if (camera_view().f_166edc == m) camera_view().f_166edc = 0;
         if (lbu(m + 0x31) == 0) {
             if (lwu(pv + 0xac) != 0) {
                 moby_retire(lwu(pv + 0xac));
@@ -317,9 +318,9 @@ void hov_class326_update_l12(uint32_t m) {
         break;
     }
     case 2: {  // (0x002ea3e0)
-        if (lwu(pv + 0xc0) == 0 && lwu(L12_ADDR(0x0016735c)) == 0) {
-            sw(L12_ADDR(0x00167360), 0);
-            sw(L12_ADDR(0x0016735c), m);
+        if (lwu(pv + 0xc0) == 0 && camera_view().f_166edc == 0) {
+            camera_view().f_166ee0 = 0;
+            camera_view().f_166edc = m;
         }
         if (lwu(pv + 0xc0) != 0) {
             int32_t w = lw(L12_ADDR(0x00161f20)) - 3;
@@ -339,12 +340,12 @@ void hov_class326_update_l12(uint32_t m) {
         const float hero_d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
         if (lwu(pv + 0xc0) == 0) {
             if (hero_d < 21.0f && 1.0f < fpu_sub(lwc1(m + 0x18), hero_view().pos.z)) {
-                if (lwu(L12_ADDR(0x0016735c)) == 0) {
-                    sw(L12_ADDR(0x00167360), 0);
-                    sw(L12_ADDR(0x0016735c), m);
+                if (camera_view().f_166edc == 0) {
+                    camera_view().f_166ee0 = 0;
+                    camera_view().f_166edc = m;
                 }
-            } else if (lwu(L12_ADDR(0x0016735c)) == m) {
-                sw(L12_ADDR(0x0016735c), 0);
+            } else if (camera_view().f_166edc == m) {
+                camera_view().f_166edc = 0;
             }
         }
         const bool in_range =
@@ -368,7 +369,7 @@ void hov_class326_update_l12(uint32_t m) {
                 sw(pv + 0xb8, lwu(pv + 0xb8) < 1u ? 1u : 0u);
                 lq_sq(aim, sp + 0x40);
                 if (lwu(pv + 0xc0) != 0) {
-                    lq_sq(aim, L12_ADDR(0x00167240));
+                    lq_sq(aim, camera_view().position.ee_addr());
                     const float rz = rand_range_f(-0.5f, u2f(0x3dcccccd));
                     swc1(aim + 8, fpu_add(lwc1(aim + 8), rz));
                     const float rx = rand_range_signed_f(0.0f, u2f(0x3ecccccd));
@@ -454,7 +455,7 @@ void hov_class326_update_l12(uint32_t m) {
         break;
     }
     case 6: {  // (0x002eab64)
-        if (lwu(L12_ADDR(0x0016735c)) == m) sw(L12_ADDR(0x0016735c), 0);
+        if (camera_view().f_166edc == m) camera_view().f_166edc = 0;
         if (lwu(pv + 0xac) != 0) {
             class1371_throw(m, lwu(pv + 0xac));
             sw(pv + 0xac, 0);
@@ -497,7 +498,7 @@ void hov_class326_update_l12(uint32_t m) {
         sh(r + 0x34, lhu(r + 0x34) | 6u);
     }
     if (lwu(pv + 0xc0) == 0 && lbu(m + 0x20) >= 2 && lbu(m + 0x31) != 0 &&
-        vec3_distance(V(m + 0x10), V(L12_ADDR(0x00167240))) < 30.0f) {
+        vec3_distance(V(m + 0x10), camera_view().position.ref()) < 30.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x18);
     }
@@ -574,7 +575,7 @@ void hov_class409_update_l12(uint32_t m) {
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x14))) != 0) sb(m + 0x20, 2);
     } else if (st == 2) {
-        vec3_sub(V(sp + 0x20), V(m + 0x10), V(L12_ADDR(0x00167240)));
+        vec3_sub(V(sp + 0x20), V(m + 0x10), camera_view().position.ref());
         vec3_set_length(V(sp + 0x20), V(sp + 0x20), u2f(0x3ecccccd));
         vec3_add(V(m + 0x10), V(m + 0x10), V(sp + 0x20));
         if (lw(0x0015ed84) == 12 && hero_view().state == 0x32) {
@@ -583,8 +584,8 @@ void hov_class409_update_l12(uint32_t m) {
             sw(sp + 0x10, 0);
             explosion_effect(m, L12_ADDR(0x0015f580), 0, 3, 3, 5, -1, 0, 0, -1, 0, 0.0f, 0.0f, u2f(0x3e99999au),
                              u2f(0x3e4ccccdu), 0.0f, u2f(0x3e19999au), 0.0f);
-            swc1(L12_ADDR(0x00167260), u2f(0x3ccccccdu));
-            sw(L12_ADDR(0x00167268), static_cast<uint32_t>(frame_scale_i(0x14)));
+            camera_view().shake.x = u2f(0x3ccccccdu);
+            camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x14)));
         } else {
             explosion_burst(m, m + 0x10, 0, 0.25f, 13.0f);
         }

@@ -12,6 +12,7 @@
 // +0x18c), the group +0x190, the zone polygon (a path index) +0x194, the target's ranges +0x198 (waiting) / +0x19c and the
 // one in use +0x1a0, the Giant-Clank-only flag +0x1a4, the flight height +0x1a8, the route path +0x1ac, the start box +0x1b0.
 // The original's order of calls and float operations is kept. Header quartu_mobys.h.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
@@ -534,7 +535,7 @@ void qua_class233_update_l15(uint32_t m) {
 
     // the tail (0x002c6510): the floor band near Clank, the height kept within 10 a second of the frame's start, the bob,
     // the piece carried, the turret on the charge in flight (or on the target, the charge then forgotten)
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L15_ADDR(0x001673c0u))) < 40.0f) moby_floor_band(m);
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 40.0f) moby_floor_band(m);
     if (lbu(m + 0x20) != 1) {
         const float z0 = lwc1(start_pos + 8);
         const float lim = fpu_mul(frame_time(), 10.0f);

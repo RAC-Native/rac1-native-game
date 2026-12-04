@@ -3,6 +3,7 @@
 // frame (its hits, its wreck and its end, its aim), its drive along its route, its smoke while wrecked, the wall it breaks
 // and the bomb it fires (class 425). Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at
 // 0x1618a0 .. 0x1618fc), the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/level/level_data.h>
@@ -364,8 +365,8 @@ void bomber_tank_break_wall_l8(uint32_t m) {
                 sw(rubble_vel + 0xc, 0);
                 lq_sq(offset, rubble_vel);
                 const float out = atan2_f(lwc1(vel), lwc1(vel + 4));
-                const float to_camera = atan2_f(fpu_sub(lwc1(L8_ADDR(0x001675c0)), lwc1(m + 0x10)),
-                                                fpu_sub(lwc1(L8_ADDR(0x001675c4)), lwc1(m + 0x14)));
+                const float to_camera = atan2_f(fpu_sub(camera_view().position.x, lwc1(m + 0x10)),
+                                                fpu_sub(camera_view().position.y, lwc1(m + 0x14)));
                 const float life = angle_dist(out, to_camera) < kTwelfthPi ? rand_range_f(10.0f, 20.0f) : rand_range_f(30.0f, 45.0f);
                 class344_throw(piece, m, vel, offset, float_to_int(life));
             } else if (static_cast<int16_t>(cls) == 0x1d8) {

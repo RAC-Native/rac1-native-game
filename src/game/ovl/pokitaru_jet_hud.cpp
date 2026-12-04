@@ -1,6 +1,7 @@
 // Pokitaru's (level 11) fighter-jet HUD draw-list callback (L11:0x311d50) and its radar/lock-on helpers
 // (0x311710, 0x311a88, 0x311be8, 0x318050, 0x311948, 0x311c80), ported by hand.
 // Carries the 10 HUD-width hooks (render_view_hud_begin / render_view_hud_end) for the radar and missiles.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
@@ -71,8 +72,8 @@ float pok_311a88_l11(uint32_t jet, uint32_t target) {
     int32_t dy = lw(sp + 0x14) - lw(pv + 0xe4);
     if (dx < 0) dx = -dx;
     if (dy < 0) dy = -dy;
-    lq_sq(sp + 0x0, L11_ADDR(0x001679e0u));
-    vec3_scale(V(sp + 0x0), V(L11_ADDR(0x001679e0u)), fpu_div(lwc1(target + 0xc), 1280.0f));
+    lq_sq(sp + 0x0, camera_view().rows.r1.ee_addr());
+    vec3_scale(V(sp + 0x0), camera_view().rows.r1.ref(), fpu_div(lwc1(target + 0xc), 1280.0f));
     vec3_add(V(sp + 0x0), V(sp + 0x0), V(target + 0x10));
     hud_screen_point(sp + 0x0, sp + 0x18, sp + 0x1c, 0);
     const int32_t rx = lw(sp + 0x18) - lw(sp + 0x10);
@@ -196,7 +197,7 @@ void pok_cb_311d50_l11(uint32_t m) {
                 for (int32_t i = 0; i < cnt; ++i) {
                     const uint32_t sub = lwu(sp + 0x10 + (static_cast<uint32_t>(i) << 2));
                     render_view_hud_begin(2);  // (a blip)
-                    pok_311710_l11(L11_ADDR(0x001677d0u), L11_ADDR(0x001677c0u), sub, 0, 0x75808080u);
+                    pok_311710_l11(camera_view().angles.ee_addr(), camera_view().position.ee_addr(), sub, 0, 0x75808080u);
                     render_view_hud_end();
                 }
             }

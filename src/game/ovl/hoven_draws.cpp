@@ -2,6 +2,7 @@
 // strips (0x3028c8), class 1267's turret HUD (0x304218) and exit fade (0x304d98), class 1345's energy barrier quads
 // (0x308350), and class 1901's UV-scrolled waterfall / ice meshes (0x30be68, calling shadows_vu1_setup for L12:0x21f300 /
 // L12:0x222928). Level 12 only: `orig: L12:`, Hoven-only data L12_ADDR, base ELF bare. Registered in hoven_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/hoven_mobys.h>
 #include <game/ovl/nanotech_draw.h>
@@ -402,7 +403,7 @@ void hov_cb_30be68_l12(uint32_t m) {
     sub_002a0ba8(0x14, kClampRepeat);
     sub_002a0ba8(0x47, 0x5360au);
 
-    if (point_in_box(L12_ADDR(0x00167240), lw(pv + 0)) != 0) {
+    if (point_in_box(camera_view().position.ee_addr(), lw(pv + 0)) != 0) {
         sub_002a0ba8(0x6, effect_tex0(0x2c));
         for (uint32_t k = 0; k < 10; ++k) {
             const int32_t cnt = lw(L12_ADDR(0x001fbd10) + k * 4);

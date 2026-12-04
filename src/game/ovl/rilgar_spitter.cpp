@@ -3,6 +3,7 @@
 // round the level's walls, sprays a jet of green slime from its mouth or bites, is thrown back by hits and bursts in
 // three pieces when its health runs out. Ported by hand from Rilgar's own code (L5:0x301f48 and its helpers 0x303390,
 // 0x303b08, 0x303e50, 0x303f80, 0x304058), the original's order of calls and float operations kept.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
@@ -300,7 +301,7 @@ void ril_class623_update_l5(uint32_t m) {
         sw(pv + 0x2dc, 0);
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L5_ADDR(0x001671c0u))) < 28.0f) {  // near the camera
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {  // near the camera
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

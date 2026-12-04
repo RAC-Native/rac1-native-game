@@ -9,6 +9,7 @@
 // second), 0x1de040 their fades (0 .. 1, moved by 0x1de070 x the sign 0x1de058, which turns at either end); two
 // scrolls 0x1de0a0 (moved by 0x1623c0, wrapped into [0, 1)). The tuning words L17:0x1623d0 / 0x1623d4 / 0x1623d8 give the
 // far point's two lengths.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
 
@@ -114,7 +115,7 @@ void vo_cb_2f32f0_l17(uint32_t m) {
     const Frame f(0x1b0);
     const uint32_t q = f.sp, side_a = f.sp + 0x90, side_b = f.sp + 0xa0, beam = f.sp + 0xb0, corner = f.sp + 0xc0;
     const uint32_t pv = lwu(m + 0x78);
-    const uint32_t a = pv, b = pv + 0x10, cam = L17_ADDR(0x001676c0);
+    const uint32_t a = pv, b = pv + 0x10, cam = camera_view().position.ee_addr();
     sub_002a0ba8(0x47, 0x513f1u);
     swc1(L17_ADDR(0x0016d3e4), 8192000.0f);
     swc1(pv + 0x14, -8000.0f);

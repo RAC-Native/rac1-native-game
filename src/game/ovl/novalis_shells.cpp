@@ -4,6 +4,7 @@
 //   class 722   a bomb lobbed in an arc: it bursts on what it meets (the world, a moby) or when its fuse runs out
 //   class 1510  a burning shell (Novalis's build of class 325's: its own drag, gravity and burst), its glow drawn by
 //               class325_draw (shared_class325.cpp)
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -88,7 +89,7 @@ void nov_class722_update_l1(uint32_t m) {
     const float g = fpu_div(fpu_add(one, one), fpu_mul(b, c));
     swc1(pv + 8, fpu_sub(lwc1(pv + 8), g));
     vec3_add(V(m + 0x10), V(m + 0x10), V(pv));
-    if (lwc1(m + 0x10) < 0.0f || lwc1(m + 0x14) < 0.0f || lwc1(m + 0x18) < 0.0f || 64.0f < vec2_distance(V(m + 0x10), V(L1_ADDR(0x00167240)))) {
+    if (lwc1(m + 0x10) < 0.0f || lwc1(m + 0x14) < 0.0f || lwc1(m + 0x18) < 0.0f || 64.0f < vec2_distance(V(m + 0x10), camera_view().position.ref())) {
         moby_retire(m);
         return;
     }

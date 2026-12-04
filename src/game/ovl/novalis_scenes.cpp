@@ -3,6 +3,7 @@
 // Novalis's (`orig: L1:`); Novalis-only data is L1_ADDR, the base ELF's are bare (the frame time 0x15ed6c).
 //
 // The scene record 0x16cce0: the scene playing +0x30, its frame +0x34, its mobys +0x178 (one word each).
+#include <game/camera/cameras.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -51,14 +52,14 @@ void water_splash(uint32_t pos, uint32_t vel, float scale) {
 // shared_gold_bolt.cpp call it on Novalis.
 // orig: L1:0x00316e28
 void nov_316e28_l1(uint32_t src) {
-    const uint32_t cam = lwu(L1_ADDR(0x00167280));
+    const uint32_t cam = camera_view().active;
     const uint32_t m = lh(cam + 0x86) == 5 ? cam : moby_table_find_by_uid(5);
     lq_sq(lwu(m + 0x70) + 0x90, src);
 }
 // the value form: the quadword stored at lq_sq's aligned destination
 // orig: L1:0x00316e28
 void nov_316e28_l1_v(const Vec4& v) {
-    const uint32_t cam = lwu(L1_ADDR(0x00167280));
+    const uint32_t cam = camera_view().active;
     const uint32_t m = lh(cam + 0x86) == 5 ? cam : moby_table_find_by_uid(5);
     V((lwu(m + 0x70) + 0x90) & ~15u) = v;
 }

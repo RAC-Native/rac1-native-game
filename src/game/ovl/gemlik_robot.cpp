@@ -22,6 +22,7 @@
 // PAL: the 2.00 disc's build (1.02) starts the beam's run-up (state 2) from state 1 only while the target is nearer
 // than 15.0, and takes state 7 otherwise: 1.02 Fixes, fix 44 (fixes102_gemlik_robot_reach), the 2.00 disc's own code
 // whatever the row. The three helpers and the 1.00 disc's build: relocations only.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/enhance/fixes102.h>
@@ -350,7 +351,7 @@ void gml_class1262_update_l13(uint32_t m) {
     gml_308d10_l13(m);
     const uint32_t target = lwu(pv + 0x160);
     joint_node_scale(m, 1, pv + 0x400, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L13_ADDR(0x001670c0))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }

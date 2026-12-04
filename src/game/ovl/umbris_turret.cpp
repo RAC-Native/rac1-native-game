@@ -7,6 +7,7 @@
 // Its pvars: its hit state +0x20 (health +0x20), its colour pulse +0x60, the barrel's turn +0x80 (a quaternion, its angle
 // +0xc0), the node +0x70 its barrels hang from, the first wait +0xb0 (frames), when it next acts +0xb4 (frame counter),
 // the fire timer +0xb8, the shells fired +0xba, its aim +0xbc, which barrel pair fires +0xc4 (bit 0).
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys.h>
 #include <game/ovl/ovl.h>
@@ -54,7 +55,7 @@ void umb_class1041_update_l7(uint32_t m) {
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t pos = m + 0x10;
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), V(L7_ADDR(0x00166e40))) < 27.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(pos), camera_view().position.ref()) < 27.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }
@@ -123,7 +124,7 @@ void umb_class1041_update_l7(uint32_t m) {
             // fires when shown, or the camera within 40 (within 90 every other volley)
             bool fire = lbu(m + 0x31) != 0;
             if (!fire) {
-                const uint32_t cam = L7_ADDR(0x00166e40);
+                const uint32_t cam = camera_view().position.ee_addr();
                 if (vec2_distance(V(pos), V(cam)) < 90.0f && (lw(pv + 0xc4) & 1) != 0) fire = true;
                 else if (vec2_distance(V(pos), V(cam)) < 40.0f) fire = true;
             }

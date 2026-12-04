@@ -1,5 +1,6 @@
 // Pokitaru's (level 11) pufferfish / beach-crab enemy (class 1246, L11:0x314318), its carry hook +0
 // (L11:0x316160), and its helpers (0x315968, 0x315f58, 0x316090), ported by hand.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/pokitaru_mobys.h>
 #include <game/ovl/pokitaru_own.h>
@@ -231,7 +232,7 @@ void pok_class1246_update_l11(uint32_t m) {
     }
     const uint32_t tgt = lwu(pv + 0x210);
     joint_node_scale(m, 0, pv + 0x280, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L11_ADDR(0x001677c0u))) < 28.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 28.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x16);
     }
@@ -334,7 +335,7 @@ void pok_class1246_update_l11(uint32_t m) {
         if (lw(pv + 0x214) != 2) {
             start_chase(4);
         } else if ((lbu(m + 0x70) & 2u) != 0 && rand_mod(3) != 0 && lbu(m + 0x31) != 0 &&
-                   vec3_distance(V(m + 0x10), V(L11_ADDR(0x001677c0u))) < 32.0f) {
+                   vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) {
             const float a = rand_angle();
             const float r = rand_range_f(1.0f, 3.0f);
             swc1(pv + 0x260, fpu_mul(cos_vu(a), r));

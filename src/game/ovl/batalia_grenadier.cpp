@@ -5,6 +5,7 @@
 // it fades. With its helpers: the grenade's spawn and the choice of the next post. Registered in batalia_mobys.cpp.
 // Addresses are level 8's (`orig: L8:`); its own data is L8_ADDR (the class's tuning at 0x161978 .. 0x161990, the
 // camera's position 0x1675c0 and yaw 0x1675d8), the base ELF's are bare.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/math/vecmath.h>
@@ -31,8 +32,8 @@ const float kCameraView = u2f(0x3f0efa35u);  // (32 degrees)
 
 // the angle between the camera's yaw and the moby `m`'s direction seen from the camera (in its view: under kCameraView)
 float camera_angle(uint32_t m) {
-    const float from_camera = heading(lwc1(L8_ADDR(0x001675c0)), lwc1(L8_ADDR(0x001675c4)), lwc1(m + 0x10), lwc1(m + 0x14));
-    return angle_dist(lwc1(L8_ADDR(0x001675d8)), from_camera);
+    const float from_camera = heading(camera_view().position.x, camera_view().position.y, lwc1(m + 0x10), lwc1(m + 0x14));
+    return angle_dist(camera_view().angles.z, from_camera);
 }
 
 // the animation set `set` started over `frames` frames, unless it plays
@@ -160,7 +161,7 @@ void bat_class333_update_l8(uint32_t m) {
     const uint32_t hit_state = sp + 0x80, hit_damage = sp + 0x84;
     sw(hit_damage, 0);
     joint_node_scale(m, lwu(L8_ADDR(0x001619ac)), pv + 0x160, 3.0f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L8_ADDR(0x001675c0))) < 29.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 29.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x17);
     }

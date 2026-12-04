@@ -2,6 +2,7 @@
 // data is L2_ADDR; the engine's lists go through OV() and the level-data facade; the base ELF's (the hero 0x13f350, the
 // frame time 0x15ed6c) are bare. The update and its helper are declared in aridia_enemies.h, the update registered in
 // aridia_mobys.cpp.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -128,7 +129,7 @@ void constructorbot_hits_l2(uint32_t m) {
 void constructorbot_update_l2(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     joint_node_scale(m, 1, pv + 0x1a0, 2.5f);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(L2_ADDR(0x001673c0))) < 30.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 30.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x18);
     }
