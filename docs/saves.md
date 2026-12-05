@@ -108,6 +108,15 @@ reused. A reader skips ids it does not know and keeps its current value for ids 
 versions read each other's files (an older version loading a new save keeps its graphics, as there are none in it). A
 save without a `.pc` file keeps the settings as they are.
 
+Each kind of item has an owner, the code that makes it from the game's state and puts it back: the settings
+(`advanced.cpp`), the level mods' progress (`level_slots.cpp`), the sessions' (`session_runtime.cpp`), the mods' code's
+(`mod_code.cpp`) and the quick select rings (`quick_rings.cpp`). The save system (`src/game/save/save_system.h`) knows the
+owners by their chunk (the settings' SETT, the level mods' LMOD, the sessions' SESS, the plugins' PLUG, the rings' QRNG of a
+`.r1s`): a save asks each owner in turn to put its items into one list (`ItemList`), written as the `.pc` in the order the
+owners put them (the same bytes in both forms), and a load hands each item to the owner that has it and tells every owner
+before and after. The card form keeps the `.pc` as it is; the `.r1s` form regroups the items by chunk. Nothing outside an
+owner knows an item's layout.
+
 ## The saves as `.r1s` files (`RAC1_SAVE_FORMAT=r1s`)
 
 With `RAC1_SAVE_FORMAT=r1s` the running game keeps each save slot as one file, `<saves folder>/save<N>.r1s` (the format:

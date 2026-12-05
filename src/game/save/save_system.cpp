@@ -348,4 +348,143 @@ SlotSummary slot_summary(const SlotFiles& files) {
     return s;
 }
 
+// ---- The port's items, by owner ----
+
+// orig: (host) see save_system.h
+ItemChunk item_chunk(uint16_t id) {
+    switch (id) {
+        case save_r1s::kItemLevelMod: return ItemChunk::LevelMods;
+        case save_r1s::kItemSession: return ItemChunk::Sessions;
+        case save_r1s::kItemPlugin: return ItemChunk::Plugins;
+        case save_r1s::kItemQuickRings: return ItemChunk::QuickRings;
+        default: return ItemChunk::Settings;
+    }
+}
+
+// orig: (host) see save_system.h
+const char* item_chunk_name(ItemChunk chunk) {
+    switch (chunk) {
+        case ItemChunk::Settings: return "SETT";
+        case ItemChunk::LevelMods: return "LMOD";
+        case ItemChunk::Sessions: return "SESS";
+        case ItemChunk::Plugins: return "PLUG";
+        case ItemChunk::QuickRings: return "QRNG";
+    }
+    return "?";
+}
+
+// orig: (host) see save_system.h
+bool ItemList::put(ItemChunk c, uint16_t id, std::span<const uint8_t> bytes) {
+    if (item_chunk(id) != c || bytes.size() > 0xffff) return false;
+    Entry e;
+    e.chunk = c;
+    e.item.id = id;
+    e.item.bytes.assign(bytes.begin(), bytes.end());
+    entries.push_back(std::move(e));
+    return true;
+}
+
+// orig: (host) see save_system.h
+std::vector<r1s::Item> ItemList::chunk(ItemChunk c) const {
+    std::vector<r1s::Item> out;
+    for (const Entry& e : entries)
+        if (e.chunk == c) out.push_back(e.item);
+    return out;
+}
+
+// orig: (host) see save_system.h
+uint32_t ItemList::append_items(std::vector<uint8_t>& d) const {
+    for (const Entry& e : entries) {
+        const size_t n = e.item.bytes.size();
+        d.push_back(static_cast<uint8_t>(e.item.id));
+        d.push_back(static_cast<uint8_t>(e.item.id >> 8));
+        d.push_back(static_cast<uint8_t>(n));
+        d.push_back(static_cast<uint8_t>(n >> 8));
+        d.insert(d.end(), e.item.bytes.begin(), e.item.bytes.end());
+    }
+    return static_cast<uint32_t>(entries.size());
+}
+
+// orig: (host) see save_system.h
+std::vector<uint8_t> ItemList::pc_bytes() const {
+    std::vector<uint8_t> d = {'R', '1', 'P', 'C'};
+    const size_t n = entries.size();
+    d.push_back(1);  // (the file's version: 1)
+    d.push_back(0);
+    d.push_back(static_cast<uint8_t>(n));
+    d.push_back(static_cast<uint8_t>(n >> 8));
+    append_items(d);
+    return d;
+}
+
+// orig: (host) see save_system.h
+bool ItemList::from_pc(std::span<const uint8_t> b, ItemList& out) {
+    out.entries.clear();
+    if (b.size() < 8 || b[0] != 'R' || b[1] != '1' || b[2] != 'P' || b[3] != 'C') return false;
+    const uint32_t count = static_cast<uint32_t>(b[6] | (b[7] << 8));
+    size_t at = 8;
+    for (uint32_t i = 0; i < count && at + 4 <= b.size(); ++i) {
+        const uint16_t id = static_cast<uint16_t>(b[at] | (b[at + 1] << 8));
+        const size_t size = static_cast<size_t>(b[at + 2] | (b[at + 3] << 8));
+        at += 4;
+        if (at + size > b.size()) break;
+        Entry e;
+        e.chunk = item_chunk(id);
+        e.item.id = id;
+        e.item.bytes.assign(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + size));
+        out.entries.push_back(std::move(e));
+        at += size;
+    }
+    return true;
+}
+
+namespace {
+// orig: (host) the owners, kept in order (the list is made on first use: owners add themselves while the program starts)
+std::vector<ItemOwner>& owners() {
+    static std::vector<ItemOwner> list;
+    return list;
+}
+}  // namespace
+
+// orig: (host) see save_system.h
+void item_owner_add(const ItemOwner& owner) {
+    std::vector<ItemOwner>& l = owners();
+    auto at = l.begin();
+    while (at != l.end() && at->order <= owner.order) ++at;
+    l.insert(at, owner);
+}
+
+// orig: (host) see save_system.h
+int item_owner_count() { return static_cast<int>(owners().size()); }
+
+// orig: (host) see save_system.h
+ItemList items_make() {
+    ItemList out;
+    if (owners().empty()) std::printf("[saves] no owner of the port's items is registered: the save has none\n");
+    for (const ItemOwner& o : owners())
+        if (o.write != nullptr) o.write(out);
+    return out;
+}
+
+// orig: (host) see save_system.h
+Applied items_apply(const std::vector<uint8_t>* pc) {
+    ItemList items;
+    const bool valid = pc != nullptr && ItemList::from_pc(*pc, items);
+    const std::vector<ItemOwner> list = owners();  // (a copy: an owner's call never changes the list read)
+    if (list.empty()) std::printf("[saves] no owner of the port's items is registered: the save's items are not read\n");
+    for (const ItemOwner& o : list)
+        if (o.reset != nullptr) o.reset(valid);
+    if (pc != nullptr && !valid) return Applied::Invalid;
+    static const uint8_t none = 0;  // (the address of an item with no bytes)
+    for (const ItemList::Entry& e : items.entries) {
+        const uint8_t* p = e.item.bytes.empty() ? &none : e.item.bytes.data();
+        const uint32_t size = static_cast<uint32_t>(e.item.bytes.size());
+        for (const ItemOwner& o : list)
+            if (o.read != nullptr && o.read(e.item.id, p, size)) break;
+    }
+    for (const ItemOwner& o : list)
+        if (o.loaded != nullptr) o.loaded(valid);
+    return valid ? Applied::Ok : Applied::None;
+}
+
 }  // namespace rac1::save_system

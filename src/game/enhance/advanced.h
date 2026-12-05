@@ -49,6 +49,8 @@ void advanced_save_written(int32_t slot);
 // orig: (none) — enhancement: the game loaded save<slot>.bin: the settings of its save<slot>.pc
 // applied (none: an older save, the settings kept as they are)
 void advanced_save_loaded(int32_t slot);
+// orig: (none) — enhancement: the settings added to the save system's owners of items (save_system::item_owners_init calls it)
+void advanced_items_owner_add();
 
 // orig: (none) — enhancement: the settings widget (0x27ef00) changed the byte `byte`: the settings
 // that go together kept so (Aiming = Modern needs Movement = RAC 3)

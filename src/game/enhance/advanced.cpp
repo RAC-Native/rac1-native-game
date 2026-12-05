@@ -345,69 +345,58 @@ std::string save_file_path(int32_t n) {
     return dir + "/save" + std::to_string(n) + ".pc";
 }
 
-// orig: (none) — enhancement: the settings as a save file's bytes
-std::vector<uint8_t> save_file_make() {
-    std::vector<uint8_t> d = {'R', '1', 'P', 'C'};
-    auto u16 = [&d](uint32_t v) {
-        d.push_back(static_cast<uint8_t>(v));
-        d.push_back(static_cast<uint8_t>(v >> 8));
-    };
-    u16(SAVE_VERSION);
-    u16(0);  // (the count, below)
-    uint32_t count = 0;
+// orig: (none) — enhancement: the settings' items put into a save's item list (the settings' owner of the save system's
+// items: the other owners' come after, save_system.h)
+void settings_items_put(save_system::ItemList& out) {
     for (const Row& r : SETTINGS_ROWS) {
         if (!r.in_saves) continue;
-        u16(r.id);
-        u16(1);
-        d.push_back(lbu(r.byte));
-        ++count;
+        const uint8_t v = lbu(r.byte);
+        out.put(save_system::ItemChunk::Settings, r.id, std::span<const uint8_t>(&v, 1));
     }
     // the mode (37; the ids 32..56 around it were the Display and Graphics pages' settings, the machine's now: not written)
     if (g_game_mode != GAME_MODE_NONE) {
-        u16(MODE_ITEM);
-        u16(1);
-        d.push_back(static_cast<uint8_t>(g_game_mode));
-        ++count;
+        const uint8_t v = static_cast<uint8_t>(g_game_mode);
+        out.put(save_system::ItemChunk::Settings, MODE_ITEM, std::span<const uint8_t>(&v, 1));
     }
-    count += level_slots_pc_items(d);  // the level mods' progress (src/host/level_slots.h): only when there is some
-    count += mod_code_pc_items(d);     // the mods' code's own (src/host/mod_code.h): only when there is some
-    count += quick_rings_pc_items(d);  // quick select rings 2 and 3 (src/host/quick_rings.h): only when there is some
-    d[6] = static_cast<uint8_t>(count);
-    d[7] = static_cast<uint8_t>(count >> 8);
-    return d;
 }
 
-// orig: (none) — enhancement: a save file's settings applied; false when it is not one
-bool save_file_apply(const std::vector<uint8_t>& d) {
-    if (d.size() < 8 || d[0] != 'R' || d[1] != '1' || d[2] != 'P' || d[3] != 'C') return false;
-    auto u16 = [&d](size_t at) { return static_cast<uint32_t>(d[at] | (d[at + 1] << 8)); };
-    const uint32_t count = u16(6);
-    size_t at = 8;
-    g_game_mode = GAME_MODE_NONE;  // (a save of before the mode: none known)
-    for (uint32_t i = 0; i < count && at + 4 <= d.size(); ++i) {
-        const uint32_t id = u16(at), size = u16(at + 2);
-        at += 4;
-        if (at + size > d.size()) break;
-        if (level_slots_pc_item(id, d.data() + at, size) || mod_code_pc_item(id, d.data() + at, size) ||  // the mods' (level_slots.h, mod_code.h)
-            quick_rings_pc_item(id, d.data() + at, size)) {  // quick select rings 2 and 3 (quick_rings.h)
-            at += size;
-            continue;
-        }
-        for (const Row& r : SETTINGS_ROWS)
-            if (r.in_saves && r.id == id && size >= 1 && d[at] < row_values(r)) sb(r.byte, d[at]);
-        // the mode: an older save's Experimental (3: Modern plus Graphics Enhanced, High) is Modern, its gameplay rows
-        // are Modern's; the Display and Graphics items (32..56) are the machine's settings now: never applied
-        if (id == MODE_ITEM && size >= 1 && d[at] >= GAME_MODE_ORIGINAL && d[at] <= 3) g_game_mode = d[at] == 3 ? GAME_MODE_MODERN : d[at];
-        at += size;
-    }
+// orig: (none) — enhancement: the settings as a save file's bytes (every owner's items: save_system.h)
+std::vector<uint8_t> save_file_make() { return save_system::items_make().pc_bytes(); }
+
+// orig: (none) — enhancement: a settings item of a save applied (true for every item of the settings' chunk: a row it does
+// not know is left)
+bool settings_item_read(uint32_t id, const uint8_t* p, uint32_t size) {
+    if (save_system::item_chunk(static_cast<uint16_t>(id)) != save_system::ItemChunk::Settings) return false;
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.in_saves && r.id == id && size >= 1 && p[0] < row_values(r)) sb(r.byte, p[0]);
+    // the mode: an older save's Experimental (3: Modern plus Graphics Enhanced, High) is Modern, its gameplay rows
+    // are Modern's; the Display and Graphics items (32..56) are the machine's settings now: never applied
+    if (id == MODE_ITEM && size >= 1 && p[0] >= GAME_MODE_ORIGINAL && p[0] <= 3) g_game_mode = p[0] == 3 ? static_cast<uint32_t>(GAME_MODE_MODERN) : static_cast<uint32_t>(p[0]);
     return true;
 }
+
+// orig: (none) — enhancement: a save file's items applied, every owner's (null: the slot has no file, an older save)
+save_system::Applied save_file_apply(const std::vector<uint8_t>* d) { return save_system::items_apply(d); }
+
 
 // orig: (none) — enhancement: n bytes (a multiple of 4) copied in EE RAM
 void ee_copy(uint32_t dst, uint32_t src, uint32_t n) {
     for (uint32_t i = 0; i < n; i += 4) sw(dst + i, lwu(src + i));
 }
 }  // namespace
+
+// orig: (none) — enhancement (advanced.h): this owner added to the save system's list
+void advanced_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "settings";
+    o.order = 0;
+    o.write = settings_items_put;
+    o.reset = [](bool items) {
+        if (items) g_game_mode = GAME_MODE_NONE;  // (a save of before the mode: none known)
+    };
+    o.read = settings_item_read;
+    save_system::item_owner_add(o);
+}
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_load() { settings_load(); }
@@ -664,17 +653,11 @@ void advanced_save_written(int32_t slot) {
 void advanced_save_loaded(int32_t slot) {
     settings_load();
     language_game_state_read();  // (the Subtitles choice over the save's)
-    level_slots_pc_reset();      // (the level mods' items of the save before: gone)
-    mod_code_pc_reset();
-    quick_rings_pc_reset();      // (rings 2 and 3 of the save before: gone; a save without them has them empty)
+    // (each owner's state of the save before is dropped, the items read, then each owner told: level_slots.cpp, mod_code.cpp,
+    // quick_rings.cpp, session_runtime.cpp)
     std::vector<uint8_t> d;
-    if (!save_system::items_read(slot, d)) {  // an older save: the settings kept
-        if (g_mod_code_any) mod_code_save_loaded();  // (the plugins: no bytes of theirs)
-        return;
-    }
-    if (save_file_apply(d)) {
-        level_slots_save_loaded();  // (a save made on a level mod's level: back there, or the planet prompt)
-        if (g_mod_code_any) mod_code_save_loaded();  // (the plugins with no bytes in it: theirs reset)
+    const bool have = save_system::items_read(slot, d);
+    if (save_file_apply(have ? &d : nullptr) == save_system::Applied::Ok) {
         if (lbu(CONTROLS) != 0 && lbu(MOVEMENT) == 0) sb(MOVEMENT, 1);  // (Aiming = Modern needs the strafe)
         std::printf("[advanced] settings loaded with save %d (mode %s)\n", slot,
                     g_game_mode == GAME_MODE_ORIGINAL ? "Original" : g_game_mode == GAME_MODE_MODERN ? "Modern" : "unknown");

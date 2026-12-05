@@ -256,6 +256,150 @@ bool same_summary(const ss::SlotSummary& a, const ss::SlotSummary& b) {
     return a.level == b.level && a.bolts == b.bolts && a.challenge == b.challenge && a.play_time == b.play_time && a.clock == b.clock;
 }
 
+// What the owners read and write, per chunk: a fake owner of each chunk (the real ones are the game's code), the item list
+// as a save<N>.pc (the card form's file) and as a slot's .r1s, and the apply's order of calls
+namespace {
+struct Calls {
+    std::vector<std::string> log;
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> read[ss::kItemChunks];
+    bool have_items = false;
+} g_calls;
+
+template <int N>
+void fake_reset(bool items) {
+    g_calls.log.push_back("reset" + std::to_string(N) + (items ? "+" : "-"));
+}
+template <int N>
+void fake_loaded(bool items) {
+    g_calls.log.push_back("loaded" + std::to_string(N) + (items ? "+" : "-"));
+}
+template <uint32_t Id, ss::ItemChunk C>
+bool fake_read(uint32_t id, const uint8_t* p, uint32_t size) {
+    if (ss::item_chunk(static_cast<uint16_t>(id)) != C || (Id != 0 && id != Id)) return false;
+    g_calls.read[static_cast<int>(C)].emplace_back(id, std::vector<uint8_t>(p, p + size));
+    return true;
+}
+// level-mods owner: two items around the sessions owner's one (as the game's level owner calls them)
+void fake_write_levels(ss::ItemList& out) {
+    const std::vector<uint8_t> a = pattern(9, 1), b = pattern(30, 2), c = {1, 2, 3};
+    out.put(ss::ItemChunk::LevelMods, 0x200, a);
+    out.put(ss::ItemChunk::Sessions, 0x201, b);
+    out.put(ss::ItemChunk::LevelMods, 0x200, c);
+}
+void fake_write_plugins(ss::ItemList& out) {
+    const std::vector<uint8_t> a = pattern(21, 3);
+    out.put(ss::ItemChunk::Plugins, 0x300, a);
+}
+void fake_write_rings(ss::ItemList& out) {
+    const std::vector<uint8_t> a = pattern(18, 4);
+    out.put(ss::ItemChunk::QuickRings, 0x400, a);
+}
+void fake_write_settings(ss::ItemList& out) {
+    const uint8_t one = 2, mode = 1;
+    out.put(ss::ItemChunk::Settings, 1, std::span<const uint8_t>(&one, 1));
+    out.put(ss::ItemChunk::Settings, 37, std::span<const uint8_t>(&mode, 1));
+}
+}  // namespace
+
+void items_part(const fs::path& tmp) {
+    std::printf("the items by owner\n");
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+
+    // the chunks, and what an owner may put
+    CHECK(ss::item_chunk(1) == ss::ItemChunk::Settings && ss::item_chunk(37) == ss::ItemChunk::Settings);
+    CHECK(ss::item_chunk(0x200) == ss::ItemChunk::LevelMods && ss::item_chunk(0x201) == ss::ItemChunk::Sessions);
+    CHECK(ss::item_chunk(0x300) == ss::ItemChunk::Plugins && ss::item_chunk(0x400) == ss::ItemChunk::QuickRings);
+    CHECK(ss::item_chunk(0x555) == ss::ItemChunk::Settings);  // (as the .r1s sorts an id nobody takes)
+    CHECK(std::string(ss::item_chunk_name(ss::ItemChunk::Plugins)) == "PLUG" && std::string(ss::item_chunk_name(ss::ItemChunk::QuickRings)) == "QRNG");
+    ss::ItemList l;
+    const std::vector<uint8_t> five = pattern(5, 7), big(0x10000, 1), edge(0xffff, 2);
+    CHECK(!l.put(ss::ItemChunk::Plugins, 0x200, five));      // (not the plugins' id)
+    CHECK(!l.put(ss::ItemChunk::LevelMods, 0x200, big));     // (over 0xffff bytes)
+    CHECK(l.put(ss::ItemChunk::LevelMods, 0x200, edge));     // (the most one item holds)
+    CHECK(l.put(ss::ItemChunk::Settings, 5, std::span<const uint8_t>()));  // (an item with no bytes)
+    CHECK(l.entries.size() == 2);
+
+    // the owners, in order (added out of order); the pc as the card form writes it, in the order put
+    ss::item_owner_add({"rings", 30, fake_write_rings, fake_reset<3>, fake_read<0x400, ss::ItemChunk::QuickRings>, fake_loaded<3>});
+    ss::item_owner_add({"levels", 10, fake_write_levels, fake_reset<1>, fake_read<0, ss::ItemChunk::LevelMods>, fake_loaded<1>});
+    ss::item_owner_add({"settings", 0, fake_write_settings, fake_reset<0>, fake_read<0, ss::ItemChunk::Settings>, nullptr});
+    ss::item_owner_add({"plugins", 20, fake_write_plugins, fake_reset<2>, fake_read<0x300, ss::ItemChunk::Plugins>, fake_loaded<2>});
+    ss::item_owner_add({"sessions", 11, nullptr, nullptr, fake_read<0x201, ss::ItemChunk::Sessions>, nullptr});
+    CHECK(ss::item_owner_count() == 5);
+    const ss::ItemList made = ss::items_make();
+    CHECK(made.entries.size() == 7);
+    const std::vector<uint8_t> pc = made.pc_bytes();
+    CHECK(pc.size() > 8 && std::memcmp(pc.data(), "R1PC", 4) == 0 && pc[4] == 1 && pc[5] == 0 && pc[6] == 7 && pc[7] == 0);
+    int order[7];
+    for (size_t i = 0; i < 7; ++i) order[i] = static_cast<int>(made.entries[i].item.id);
+    CHECK(order[0] == 1 && order[1] == 37 && order[2] == 0x200 && order[3] == 0x201 && order[4] == 0x200 && order[5] == 0x300 && order[6] == 0x400);
+    // the per-chunk views
+    CHECK(made.chunk(ss::ItemChunk::LevelMods).size() == 2 && made.chunk(ss::ItemChunk::Sessions).size() == 1);
+    CHECK(made.chunk(ss::ItemChunk::Settings).size() == 2 && made.chunk(ss::ItemChunk::Plugins).size() == 1 && made.chunk(ss::ItemChunk::QuickRings).size() == 1);
+    // the bytes appended as items: the same as the pc without its header
+    std::vector<uint8_t> raw;
+    CHECK(made.append_items(raw) == 7 && raw.size() + 8 == pc.size() && std::equal(raw.begin(), raw.end(), pc.begin() + 8));
+
+    // read back: the list, tolerant of a cut item
+    ss::ItemList back;
+    CHECK(ss::ItemList::from_pc(pc, back) && back.entries.size() == 7);
+    for (size_t i = 0; i < 7; ++i) CHECK(back.entries[i].chunk == made.entries[i].chunk && back.entries[i].item.id == made.entries[i].item.id && back.entries[i].item.bytes == made.entries[i].item.bytes);
+    std::vector<uint8_t> cut(pc.begin(), pc.end() - 5);  // (the last item runs past the end: the six before it kept)
+    CHECK(ss::ItemList::from_pc(cut, back) && back.entries.size() == 6);
+    std::vector<uint8_t> bad = pc;
+    bad[1] = 'X';
+    CHECK(!ss::ItemList::from_pc(bad, back) && back.entries.empty());
+    CHECK(!ss::ItemList::from_pc(std::vector<uint8_t>(pc.begin(), pc.begin() + 7), back));
+
+    // the card form: the pc is the slot's save<N>.pc as it is; the r1s form: the same bytes stored with a save, each chunk's items
+    // as the owners put them (the items regrouped by chunk, in order within each)
+    ss::SlotFiles f = files_of(synthetic(5, false));
+    f.pc = true;
+    f.pc_bytes = pc;
+    CHECK(ss::slot_store(tmp / "saves", kNtsc, 1, f));
+    r1s::Save st;
+    CHECK(static_cast<bool>(r1s::read_file(ss::slot_path(tmp / "saves", 1), st)));
+    CHECK(st.settings.size() == 2 && st.level_mods.size() == 2 && st.sessions.size() == 1 && st.plugins.size() == 1 && st.quick_rings.size() == 1);
+    CHECK(st.level_mods[0].bytes == made.entries[2].item.bytes && st.level_mods[1].bytes == made.entries[4].item.bytes);
+    CHECK(st.sessions[0].bytes == made.entries[3].item.bytes && st.plugins[0].bytes == made.entries[5].item.bytes && st.quick_rings[0].bytes == made.entries[6].item.bytes);
+    ss::Slots card{}, shown{};
+    ss::card_slots(tmp / "saves", kNtsc, tmp / "nocard", card, shown);
+    ss::ItemList slot_items;
+    CHECK(shown[1].pc && ss::ItemList::from_pc(shown[1].pc_bytes, slot_items) && slot_items.entries.size() == 7);
+    for (int c = 0; c < ss::kItemChunks; ++c) {
+        const std::vector<r1s::Item> a = made.chunk(static_cast<ss::ItemChunk>(c)), b = slot_items.chunk(static_cast<ss::ItemChunk>(c));
+        bool same = a.size() == b.size();
+        for (size_t i = 0; same && i < a.size(); ++i) same = a[i].id == b[i].id && a[i].bytes == b[i].bytes;
+        CHECK(same);
+    }
+    // (the card form's order is the order put; the r1s form's pc is encode_pc's: the settings, level mods, sessions, plugins, rings)
+    CHECK(slot_items.entries[2].item.id == 0x200 && slot_items.entries[3].item.id == 0x200 && slot_items.entries[4].item.id == 0x201);
+
+    // the apply: every owner reset, each item to the first owner that has it, every owner told
+    g_calls = Calls{};
+    CHECK(ss::items_apply(&pc) == ss::Applied::Ok);
+    const std::vector<std::string> want_ok = {"reset0+", "reset1+", "reset2+", "reset3+", "loaded1+", "loaded2+", "loaded3+"};
+    CHECK(g_calls.log == want_ok);
+    CHECK(g_calls.read[static_cast<int>(ss::ItemChunk::LevelMods)].size() == 2 && g_calls.read[static_cast<int>(ss::ItemChunk::Sessions)].size() == 1);
+    CHECK(g_calls.read[static_cast<int>(ss::ItemChunk::Settings)].size() == 2 && g_calls.read[static_cast<int>(ss::ItemChunk::Plugins)].size() == 1);
+    CHECK(g_calls.read[static_cast<int>(ss::ItemChunk::QuickRings)].size() == 1);
+    CHECK(g_calls.read[static_cast<int>(ss::ItemChunk::LevelMods)][1].second == made.entries[4].item.bytes);
+    g_calls = Calls{};
+    CHECK(ss::items_apply(nullptr) == ss::Applied::None);  // (an older save: reset and loaded with no items)
+    CHECK((g_calls.log == std::vector<std::string>{"reset0-", "reset1-", "reset2-", "reset3-", "loaded1-", "loaded2-", "loaded3-"}));
+    g_calls = Calls{};
+    CHECK(ss::items_apply(&bad) == ss::Applied::Invalid);  // (not a .pc: reset only, nothing read)
+    CHECK((g_calls.log == std::vector<std::string>{"reset0-", "reset1-", "reset2-", "reset3-"}));
+    CHECK(g_calls.read[0].empty() && g_calls.read[1].empty());
+    // an item nobody claims by id (a newer build's) goes to the settings' owner, which takes the settings' chunk
+    ss::ItemList odd;
+    odd.entries.push_back({ss::ItemChunk::Settings, {0x555, {9}}});
+    g_calls = Calls{};
+    const std::vector<uint8_t> odd_pc = odd.pc_bytes();
+    CHECK(ss::items_apply(&odd_pc) == ss::Applied::Ok && g_calls.read[static_cast<int>(ss::ItemChunk::Settings)].size() == 1);
+}
+
 // The slots' markers (a deleted save not imported again), the .bak taken for an unreadable .r1s, the summaries
 void marker_part(const fs::path& tmp) {
     std::printf("the markers, the .bak of an unreadable file, the summaries\n");
@@ -372,6 +516,7 @@ int main(int argc, char** argv) {
     }
     synthetic_part(tmp / "synthetic");
     marker_part(tmp / "marker");
+    items_part(tmp / "items");
     if (!card.empty()) card_part(card, tmp);
     else std::printf("the card folder: none given, skipped\n");
     std::printf("save_system_test: %d checks, %d failed\n", g_checks, g_failed);

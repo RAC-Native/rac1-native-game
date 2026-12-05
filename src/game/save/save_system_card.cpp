@@ -10,6 +10,9 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <host/level_slots.h>
+#include <host/mod_code.h>
+#include <host/quick_rings.h>
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
@@ -607,6 +610,34 @@ bool items_read(int slot, std::vector<uint8_t>& out) {
     const SlotFiles& f = g_m.slots[static_cast<size_t>(slot)];
     if (!f.bin || !f.pc) return false;
     out = f.pc_bytes;
+    return true;
+}
+
+// orig: (host) see save_system.h
+void item_owners_init() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    advanced_items_owner_add();
+    level_slots_items_owner_add();
+    mod_code_items_owner_add();
+    quick_rings_items_owner_add();
+}
+
+// orig: (host) see save_system.h
+bool items_write(int slot, const ItemList& items) { return items_write(slot, items.pc_bytes()); }
+
+// orig: (host) see save_system.h
+bool items_read(int slot, ItemList& out) {
+    std::vector<uint8_t> d;
+    return items_read(slot, d) && ItemList::from_pc(d, out);
+}
+
+// orig: (host) see save_system.h
+bool items_read(int slot, ItemChunk chunk, std::vector<save_r1s::Item>& out) {
+    ItemList all;
+    if (!items_read(slot, all)) return false;
+    out = all.chunk(chunk);
     return true;
 }
 

@@ -13,6 +13,7 @@
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/ovl/planet_map.h>
+#include <game/save/save_system.h>
 #include <runtime/kernel/disc.h>
 #include <runtime/kernel/mods.h>
 
@@ -775,26 +776,18 @@ void level_slots_new_game() {
         if (disc_level_redirected(l) >= 0) disc_level_redirect(l, -1);
 }
 
-// orig: (none) — enhancement (level_slots.h)
-uint32_t level_slots_pc_items(std::vector<uint8_t>& d) {
+namespace {
+// orig: (none) — enhancement: the level mods' items (and a session's, between its two groups) put into a save's item list
+void level_items_put(save_system::ItemList& out) {
     for (SavePlanet& sp : g_save_planets) sp.read = false;  // (a .pc written: the pages read the slots' again)
-    uint32_t count = 0;
-    auto put_item = [&](const std::vector<uint8_t>& item) {
-        if (item.size() > 0xffff) return;
-        d.push_back(static_cast<uint8_t>(PC_ITEM));
-        d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-        d.push_back(static_cast<uint8_t>(item.size()));
-        d.push_back(static_cast<uint8_t>(item.size() >> 8));
-        d.insert(d.end(), item.begin(), item.end());
-        ++count;
-    };
+    auto put_item = [&out](const std::vector<uint8_t>& item) { out.put(save_system::ItemChunk::LevelMods, static_cast<uint16_t>(PC_ITEM), item); };
     for (const PcItem& c : g_s.carried) {  // (the levels whose mod is not on: as they were read, except that this save is not
         std::vector<uint8_t> raw = c.raw;  // made on them: their "made on it" flag cleared, a version 1 item's word +4)
         if (!c.id.empty() && raw.size() >= 8) std::fill(raw.begin() + 4, raw.begin() + 8, uint8_t{0});
         put_item(raw);
     }
-    count += session_rt_pc_items(d);  // (a save made in a session: its item, session_runtime.h)
-    if (!level_slots_on()) return count;
+    session_rt_items_put(out);  // (a save made in a session: its item, session_runtime.h)
+    if (!level_slots_on()) return;
     const int cur = level_slot_current();
     for (const ModInfo* m : mods_levels()) {
         // its records: in EE memory while it is played, else the host's copy (none yet and not on it: no item)
@@ -815,7 +808,14 @@ uint32_t level_slots_pc_items(std::vector<uint8_t>& d) {
         put_item(item);
         if (trace()) std::printf("[levels] .pc item \"%s\": on %d, from %d, %zu record bytes\n", m->level_id.c_str(), on ? 1 : 0, on ? g_s.from : -1, rec.size());
     }
-    return count;
+}
+}  // namespace
+
+// orig: (none) — enhancement (level_slots.h)
+uint32_t level_slots_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    level_items_put(l);
+    return l.append_items(d);
 }
 
 // orig: (none) — enhancement (level_slots.h)
@@ -887,19 +887,14 @@ const ModInfo* save_slot_mod(int32_t slot, int32_t& level) {
         sp = SavePlanet{};
         sp.read = true;
         std::memcpy(sp.summary, now, sizeof now);
-        std::vector<uint8_t> d;  // (the .pc's items: u16 id, u16 size, the data, after "R1PC", its version, their count)
-        if (advanced_save_file_read(slot, d) && d.size() >= 8 && std::memcmp(d.data(), "R1PC", 4) == 0) {
-            const uint32_t n = d[6] | d[7] << 8;
-            size_t at = 8;
-            for (uint32_t i = 0; i < n && at + 4 <= d.size(); ++i) {
-                const uint32_t id = d[at] | d[at + 1] << 8, size = d[at + 2] | d[at + 3] << 8;
-                at += 4;
-                if (at + size > d.size()) break;
+        std::vector<save_r1s::Item> items;  // (the level mods' items of the slot's save)
+        if (save_system::items_read(slot, save_system::ItemChunk::LevelMods, items))
+            for (const save_r1s::Item& item : items) {
                 PcItem it;
-                if (id == PC_ITEM && pc_item_parse(d.data() + at, size, it) > 0 && it.on) sp.id = it.id, sp.from = it.from;
-                at += size;
+                static const uint8_t none = 0;  // (the address of an item with no bytes)
+                if (pc_item_parse(item.bytes.empty() ? &none : item.bytes.data(), static_cast<uint32_t>(item.bytes.size()), it) > 0 && it.on)
+                    sp.id = it.id, sp.from = it.from;
             }
-        }
         if (trace() && !sp.id.empty()) std::printf("[levels] save slot %d: made on \"%s\" (flown from level %d)\n", slot, sp.id.c_str(), sp.from);
     }
     if (sp.id.empty()) return nullptr;
@@ -1059,6 +1054,20 @@ bool level_music_words_of(int level, uint32_t w[15]) {
     if (!disc_read(lwu(0x0013a448 + static_cast<uint32_t>(level) * 8), 5, h.data())) return false;
     std::memcpy(w, h.data() + 0x148, 15 * 4);
     return true;
+}
+
+// orig: (none) — enhancement (src/host/level_slots.h): this owner added to the save system's list
+void level_slots_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "level mods";
+    o.order = 10;
+    o.write = level_items_put;
+    o.reset = [](bool) { level_slots_pc_reset(); };
+    o.read = level_slots_pc_item;
+    o.loaded = [](bool items) {
+        if (items) level_slots_save_loaded();  // (a save made on a level mod's level: back there, or the planet prompt)
+    };
+    save_system::item_owner_add(o);
 }
 
 }  // namespace rac1

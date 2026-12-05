@@ -75,6 +75,8 @@ uint32_t mod_code_pc_items(std::vector<uint8_t>& d);
 bool mod_code_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 void mod_code_pc_reset();
 void mod_code_save_loaded();
+// orig: (none) — enhancement: the plugins' items added to the save system's owners (save_system::item_owners_init)
+void mod_code_items_owner_add();
 
 // orig: (none) — enhancement: level.txt's path `name` of the current level mod (its level.sdk): its points, x y z each; false none
 bool mod_code_path_points(const std::string& name, std::vector<float>& xyz);

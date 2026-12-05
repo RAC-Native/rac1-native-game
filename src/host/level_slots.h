@@ -153,6 +153,8 @@ bool level_slots_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 // planet prompt when that level's mod is not on
 void level_slots_pc_reset();
 void level_slots_save_loaded();
+// orig: (none) — enhancement: the level mods' (and the sessions') items added to the save system's owners (save_system::item_owners_init)
+void level_slots_items_owner_add();
 
 // orig: (none) — enhancement: the Save and Load pages' planet of save slot `slot` (save_slot_planet_draw; `level` the slot's
 // summary's level, the base level for a save made on a level mod's level): made on a level mod's level that is on, the text

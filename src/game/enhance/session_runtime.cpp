@@ -13,6 +13,7 @@
 #include <game/ovl/cutscene.h>
 #include <game/ovl/memory_card.h>
 #include <game/ovl/save_menus.h>
+#include <game/save/save_system.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -742,6 +743,13 @@ uint32_t session_respawns() { return g_session_rt ? g_rt.respawns : 0; }
 
 // orig: (host) see session_runtime.h
 uint32_t session_rt_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    session_rt_items_put(l);
+    return l.append_items(d);
+}
+
+// orig: (host) see session_runtime.h
+void session_rt_items_put(save_system::ItemList& out) {
     std::vector<uint8_t> item;
     if (g_session_rt && g_rt.loaded) {
         u32_put(item, PC_VERSION);
@@ -784,13 +792,8 @@ uint32_t session_rt_pc_items(std::vector<uint8_t>& d) {
     } else if (g_loaded.valid && mods_level_by_id(g_loaded.id) == nullptr) {
         item = g_loaded.raw;  // (a session whose mod is off or missing: written back as it was read)
     }
-    if (item.empty() || item.size() > 0xffff) return 0;
-    d.push_back(static_cast<uint8_t>(PC_ITEM));
-    d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-    d.push_back(static_cast<uint8_t>(item.size()));
-    d.push_back(static_cast<uint8_t>(item.size() >> 8));
-    d.insert(d.end(), item.begin(), item.end());
-    return 1;
+    if (item.empty()) return;
+    out.put(save_system::ItemChunk::Sessions, static_cast<uint16_t>(PC_ITEM), item);  // (over 0xffff bytes: none put)
 }
 
 // orig: (host) see session_runtime.h

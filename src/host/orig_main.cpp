@@ -84,6 +84,7 @@
 #include <mutex>
 
 #include <game/enhance/session.h>
+#include <game/save/save_system.h>
 #include <game/enhance/section_world.h>
 #include <game/enhance/twin.h>
 #include <game/level/level_registry.h>
@@ -2936,6 +2937,7 @@ int main(int argc, char** argv) {
         const uint32_t cnf = ee_stack_alloc(0x800);
         if (disc_read_ee(cnf, 0x121, 1)) rac1::save_names_init(cnf);
         ee_stack_free(0x800);
+        rac1::save_system::item_owners_init();  // (the port's items of the saves: their owners, before any save or load)
         rac1::card_lib_init();
         const char* mc = std::getenv("RAC1_MEMCARD");
         const bool want = mc != nullptr ? std::atoi(mc) != 0 : (!headless || std::getenv("RAC1_MEMCARD_DIR") != nullptr);

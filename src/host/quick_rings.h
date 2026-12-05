@@ -74,6 +74,8 @@ uint32_t quick_rings_pc_items(std::vector<uint8_t>& d);
 bool quick_rings_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 void quick_rings_pc_reset();
 void quick_rings_new_game();
+// orig: (none) — enhancement: the rings' item added to the save system's owners (save_system::item_owners_init)
+void quick_rings_items_owner_add();
 // orig: (none) — enhancement: the challenge mode's new game (challenge_game_image 0x284950): the rings kept over the default
 // save read (before / after new_game_state), the items no longer owned dropped as the game drops ring 1's
 void quick_rings_challenge_keep();

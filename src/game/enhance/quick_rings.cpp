@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
+#include <game/save/save_system.h>
 
 #include <cstdio>
 #include <cstring>
@@ -246,21 +247,24 @@ void quick_rings_give(uint32_t id) {
             }
 }
 
-// orig: (none) — enhancement (quick_rings.h)
-uint32_t quick_rings_pc_items(std::vector<uint8_t>& d) {
+namespace {
+// orig: (none) — enhancement: rings 2 and 3 and the ring last used put into a save's item list, when there is something to keep
+void rings_items_put(save_system::ItemList& out) {
     bool any = g_current != 0;
     for (const auto& ring : g_rings)
         for (uint8_t place : ring) any = any || place != 0;
-    if (!any) return 0;
-    constexpr uint32_t SIZE = 2 + 16;
-    d.push_back(static_cast<uint8_t>(PC_ITEM));
-    d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-    d.push_back(static_cast<uint8_t>(SIZE));
-    d.push_back(0);
-    d.push_back(PC_VERSION);
-    d.push_back(static_cast<uint8_t>(g_current));
-    for (const auto& ring : g_rings) d.insert(d.end(), ring, ring + 8);
-    return 1;
+    if (!any) return;
+    std::vector<uint8_t> item = {PC_VERSION, static_cast<uint8_t>(g_current)};
+    for (const auto& ring : g_rings) item.insert(item.end(), ring, ring + 8);
+    out.put(save_system::ItemChunk::QuickRings, static_cast<uint16_t>(PC_ITEM), item);
+}
+}  // namespace
+
+// orig: (none) — enhancement (quick_rings.h)
+uint32_t quick_rings_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    rings_items_put(l);
+    return l.append_items(d);
 }
 
 // orig: (none) — enhancement (quick_rings.h)
@@ -313,6 +317,17 @@ uint32_t quick_rings_text(int32_t id) {
     std::snprintf(s, sizeof s, "%s %d", WORD[lang], id - TEXT_FIRST + 1);
     std::memcpy(ee_ram_ptr(LABEL), s, sizeof s);
     return LABEL;
+}
+
+// orig: (none) — enhancement (src/host/quick_rings.h): this owner added to the save system's list
+void quick_rings_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "quick rings";
+    o.order = 30;
+    o.write = rings_items_put;
+    o.reset = [](bool) { quick_rings_pc_reset(); };
+    o.read = quick_rings_pc_item;
+    save_system::item_owner_add(o);
 }
 
 }  // namespace rac1

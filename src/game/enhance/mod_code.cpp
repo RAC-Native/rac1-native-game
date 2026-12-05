@@ -29,6 +29,7 @@
 #include <game/ovl/pause_menu.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/render_view.h>
+#include <game/save/save_system.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/kernel/mods.h>
 #include <formats/host_meshes.h>
@@ -2344,18 +2345,10 @@ void mod_code_new_game() {
         if (p.cb.new_game != nullptr) with(p, [&] { p.cb.new_game(p.cb.user); });
 }
 
-// orig: (none) — enhancement (mod_code.h)
-uint32_t mod_code_pc_items(std::vector<uint8_t>& d) {
-    uint32_t count = 0;
-    auto put_item = [&](const std::vector<uint8_t>& item) {
-        if (item.size() > 0xffff) return;
-        d.push_back(static_cast<uint8_t>(PC_ITEM));
-        d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-        d.push_back(static_cast<uint8_t>(item.size()));
-        d.push_back(static_cast<uint8_t>(item.size() >> 8));
-        d.insert(d.end(), item.begin(), item.end());
-        ++count;
-    };
+namespace {
+// orig: (none) — enhancement: the plugins' items put into a save's item list
+void plugin_items_put(save_system::ItemList& out) {
+    auto put_item = [&out](const std::vector<uint8_t>& item) { out.put(save_system::ItemChunk::Plugins, static_cast<uint16_t>(PC_ITEM), item); };
     for (const std::vector<uint8_t>& c : g_carried) put_item(c);
     for (Plugin& p : g_plugins) {
         if (p.cb.save == nullptr) continue;
@@ -2375,7 +2368,14 @@ uint32_t mod_code_pc_items(std::vector<uint8_t>& d) {
         item.insert(item.end(), buf.begin(), buf.begin() + n);
         put_item(item);
     }
-    return count;
+}
+}  // namespace
+
+// orig: (none) — enhancement (mod_code.h)
+uint32_t mod_code_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    plugin_items_put(l);
+    return l.append_items(d);
 }
 
 // orig: (none) — enhancement (mod_code.h)
@@ -2464,6 +2464,20 @@ void mod_code_session_load(const std::string& folder, const uint8_t* data, uint3
 void mod_code_save_loaded() {
     for (Plugin& p : g_plugins)
         if (!p.loaded_item && p.cb.load != nullptr) with(p, [&] { p.cb.load(p.cb.user, nullptr, 0); });
+}
+
+// orig: (none) — enhancement (src/host/mod_code.h): this owner added to the save system's list
+void mod_code_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "plugins";
+    o.order = 20;
+    o.write = plugin_items_put;
+    o.reset = [](bool) { mod_code_pc_reset(); };
+    o.read = mod_code_pc_item;
+    o.loaded = [](bool) {
+        if (g_mod_code_any) mod_code_save_loaded();  // (the plugins with no bytes in the save: theirs reset)
+    };
+    save_system::item_owner_add(o);
 }
 
 }  // namespace rac1
