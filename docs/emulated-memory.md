@@ -60,7 +60,7 @@ name. Veldin's addresses; the base ELF's objects are at the same address on ever
 |---|---|---|
 | The hero block | `0x13f350..0x141660`, without its five moby pointers | `player` (`hero`) |
 | The hero block's moby pointers | `+0x964`, `+0x994`, `+0x15f0`, `+0x1620`, `+0x2080` of the hero block | `player_links` (`hero_links`) |
-| The cameras: the active camera and the work values, the 48 cameras, the active camera's work block and its copy, the per-frame copy of the active camera's work block, the live flags | `0x166e00..0x1698c0` (the overlay's) | `camera` (`cam_globals`, `cameras`, `cam_work`, `cam_snapshot`, `cam_live`) |
+| The cameras: the active camera and the work values, the 48 cameras, the active camera's work block and its copy, the per-frame copy of the active camera's work block, the live flags | `0x166e00..0x169950` (the overlay's) | `camera` (`cam_globals`, `cameras`, `cam_work`, `cam_snapshot`, `cam_live`, `cam_live_rest`) |
 | The view matrices and the view (position, angles, shake) | `0x166c80..0x166e00` (the overlay's) | `view` (`cam_matrices`, `cam_view`) |
 | The sound: the listener's positions and the volumes, the 30 sound slots, the level's emitters' count and pointer, the words after them | `0x13e550..0x13f350` | `sound` (`sound_state`, `sound_slots`, `sound_emitters`, `sound_rest`) |
 | The level's sound emitter records (0x90 bytes each, in the level's data) | through the count `0x13f2e0` and the pointer `0x13f2e4` | `emitters` (`emitter_records`) |
@@ -88,11 +88,14 @@ the work block's layout depends on the active camera's type (one layout per type
 `CameraScriptedWork`, `CameraOrbitWork`, `CameraRideWork`, `CameraRaceWork`, `CameraPathWork`, `CameraFlyWork`,
 `CameraFlyAlongWork`, `CameraRailWork`, `CameraFixedWork`, `CameraType14Work`; `camera_<type>_work_at(ee)` for a block named
 by its EE address). `0x167014` (the hero under water) lies among the fixed words but is not camera
-state. With `RAC1_CAMERAS=native` the live flags live in a host object (`src/game/camera/cameras_state.h`) and their EE
-bytes are its image, at the overlay's place: written by a flush where something reads EE memory (the RAM hash, the debug
+state. With `RAC1_CAMERAS=native` the live flags, the fixed words only the view reads and writes (`0x166e04..0x16701c`
+but the rows `0x166fd0..0x167010` and `0x167014`) and the per-frame copy of the active camera's record and work block
+(`0x168f50..0x168ff0`, `0x169610..0x169890`, made by value copies through the view; the record's `+0x70` names the
+block's copy by a key, its readers go through the view) live in a host object (`src/game/camera/cameras_state.h`) and
+their EE bytes are its image, at the overlay's place: written by a flush where something reads EE memory (the RAM hash, the debug
 menu's snapshot, a plugin's callback, the oracle's comparison), taken back by an import at every overlay load (a level's,
-the boot module's) and wherever EE memory was written from outside (a loaded snapshot, a plugin's raw store, the oracle's
-cases); a field whose EE address is handed out is lent to EE memory until the game frame ends. The rest of the cameras'
+the boot module's) and wherever EE memory was written from outside (a loaded snapshot, a plugin's raw store, the clear of
+the fixed words when a level or the title loads, the oracle's cases); a field whose EE address is handed out is lent to EE memory until the game frame ends. The rest of the cameras'
 words stay in EE memory in both modes.
 | The weapons and the items: the ammo, the items owned, the per-item arrays, the gold weapons, the quick-select ring; the item table | `0x13d428..`, `0x13dd70..`, `0x13e520..`, `0x141ea0..`; `0x179ac0..0x17a680` (the overlay's) | `items` (`weapons`, `items_tab`) |
 | The saves: the memory card's machine (with `RAC1_SAVE_FORMAT=r1s` its words written by the save system, `src/game/save/save_system.h`), a save's two blocks, the save item lists, the saved game-wide words and other game state, the per-level saved arrays | `0x13d1d0..`, `0x14eed0..0x1516d0`, `0x1845c0..0x184980` (the overlay's), the gp area `0x15ed84..0x15eeb8`, ... | `save` (`card`, `save_bufs`, `save_lists`, `game_words`, `game_misc`, `levels`) |

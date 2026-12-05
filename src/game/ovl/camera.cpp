@@ -262,25 +262,39 @@ void camera_callback_call(uint32_t fn) {
     }
 }
 
-// orig: 0x001eb240 — move `cur` toward `target` with the velocity *vel (spring k, damping d,
-// |vel| clamped to max when max != 0, never past the target).
-float camera_spring(float cur, float target, float k, float d, float max, uint32_t vel) {
+namespace {
+// the spring's velocity read and written: an EE word (lwc1 / swc1) or a float cell (ovl_common.h)
+[[gnu::always_inline]] inline float vel_get(uint32_t a) { return lwc1(a); }
+[[gnu::always_inline]] inline void vel_set(uint32_t a, float v) { swc1(a, v); }
+[[gnu::always_inline]] inline float vel_get(const F32Cell& c) { return c.get(); }
+[[gnu::always_inline]] inline void vel_set(const F32Cell& c, float v) { c.set(v); }
+
+// camera_spring's body over the velocity `vel` (an EE word's address or a float cell)
+template <typename Vel>
+[[gnu::always_inline]] inline float camera_spring_body(float cur, float target, float k, float d, float max, const Vel& vel) {
     const float diff = target - cur;
-    float v = lwc1(vel);
+    float v = vel_get(vel);
     v = v + (k * diff - d * v);
-    swc1(vel, v);
+    vel_set(vel, v);
     if (max != 0.0f) {
-        if (max < v) swc1(vel, max);
-        else if (v < -max) swc1(vel, -max);
+        if (max < v) vel_set(vel, max);
+        else if (v < -max) vel_set(vel, -max);
     }
-    if (abs_f(diff) < lwc1(vel)) {
-        swc1(vel, abs_f(diff));
+    if (abs_f(diff) < vel_get(vel)) {
+        vel_set(vel, abs_f(diff));
     } else {
         const float n = -abs_f(diff);
-        if (lwc1(vel) < n) swc1(vel, -abs_f(diff));
+        if (vel_get(vel) < n) vel_set(vel, -abs_f(diff));
     }
-    return cur + lwc1(vel);
+    return cur + vel_get(vel);
 }
+}  // namespace
+
+// orig: 0x001eb240 — move `cur` toward `target` with the velocity *vel (spring k, damping d,
+// |vel| clamped to max when max != 0, never past the target).
+float camera_spring(float cur, float target, float k, float d, float max, uint32_t vel) { return camera_spring_body(cur, target, k, d, max, vel); }
+// orig: 0x001eb240 (cell form: the velocity a view's field, where its storage keeps it)
+float camera_spring_cell(float cur, float target, float k, float d, float max, F32Cell vel) { return camera_spring_body(cur, target, k, d, max, vel); }
 
 // orig: 0x001eb188 — run and clear the callbacks queued at 0x168ff0 (count 0x15ef4c).
 void camera_callbacks_run() {
@@ -477,23 +491,23 @@ void camera_trans_hero_angles() {
     hero_rows(r0, r1, r2);
     camera_view().v_166f80.ref() = r0;
     camera_view().v_166f90.ref() = r2;
-    camera_angles(camera_view().f_166f60.ee_addr(), camera_view().v_166fb0.ref(), hero_view().pos.ref(), r0, r1, r2);
-    camera_view().v_166fa0.copy_from_ee(camera_view().v_166fc0.ee_addr());
+    camera_angles(camera_view().f_166f60.ee_addr(12), camera_view().v_166fb0.ref(), hero_view().pos.ref(), r0, r1, r2);
+    camera_view().v_166fa0.copy_from(camera_view().v_166fc0);
 }
 
 // orig: 0x001ebdf0 — the transition end from the blend start (moved with the hero for kind 2).
 void camera_trans_end_from_start() {
     if (camera_view().transition_state != 0) return;
-    camera_view().v_166fb0.copy_from_ee(camera_view().v_166f40.ee_addr());
+    camera_view().v_166fb0.copy_from(camera_view().v_166f40);
     if (camera_view().transition_kind == 2) vec3_add(camera_view().v_166fb0.ref(), hero_view().vec_140.ref(), camera_view().v_166fb0.ref());
-    camera_view().v_166fc0.copy_from_ee(camera_view().v_166f50.ee_addr());
+    camera_view().v_166fc0.copy_from(camera_view().v_166f50);
 }
 
 // orig: 0x001ebe68 — the blend start from the transition end (state 1 / 2 restarts).
 void camera_trans_start_from_end() {
     if (camera_view().transition_state == 0) return;
-    camera_view().v_166f40.copy_from_ee(camera_view().v_166fb0.ee_addr());
-    camera_view().v_166f50.copy_from_ee(camera_view().v_166fc0.ee_addr());
+    camera_view().v_166f40.copy_from(camera_view().v_166fb0);
+    camera_view().v_166f50.copy_from(camera_view().v_166fc0);
 }
 
 // orig: 0x001ebea0 — start a transition from camera `old` (mode 1: fresh, 2: interrupted).
@@ -510,9 +524,9 @@ void camera_trans_begin(uint32_t old) {
         } else {
             Vec4 r0, r1, r2;
             hero_rows(r0, r1, r2);
-            camera_angles(camera_view().f_166f60.ee_addr(), camera_at(old).position.ref(), camera_view().active_camera().position.ref(), r0, r1, r2);
+            camera_angles(camera_view().f_166f60.ee_addr(12), camera_at(old).position.ref(), camera_view().active_camera().position.ref(), r0, r1, r2);
             mat_to_quat_at(camera_view().v_166fa0.ee_addr(), old);
-            camera_view().v_166fc0.copy_from_ee(camera_view().v_166fa0.ee_addr());
+            camera_view().v_166fc0.copy_from(camera_view().v_166fa0);
         }
     } else {
         const int32_t kind = camera_view().transition_kind;
@@ -521,7 +535,7 @@ void camera_trans_begin(uint32_t old) {
             camera_trans_hero_angles();
         } else if (kind == 1) {
             camera_trans_end_from_start();
-            camera_view().v_166fa0.copy_from_ee(camera_view().v_166fc0.ee_addr());
+            camera_view().v_166fa0.copy_from(camera_view().v_166fc0);
         } else if (kind == 0) {
             camera_trans_start_from_end();
         }
@@ -532,10 +546,10 @@ void camera_trans_begin(uint32_t old) {
     if (kind == 0) {
         camera_view().f_166f0c = 0;
         camera_view().f_166f10 = camera_view().f_166f14;
-        camera_view().v_166f30.copy_from_ee(camera_view().v_166f40.ee_addr());
+        camera_view().v_166f30.copy_from(camera_view().v_166f40);
         camera_view().f_166f00 = 0;
         camera_view().f_166f04 = camera_view().f_166f08;
-        camera_view().v_166f20.copy_from_ee(camera_view().v_166f50.ee_addr());
+        camera_view().v_166f20.copy_from(camera_view().v_166f50);
         return;
     }
     const int32_t n = camera_view().f_166f74 + 1;
@@ -662,7 +676,7 @@ int32_t camera_orbit(uint32_t cam, uint32_t t) {
 // orig: 0x001ec8b0 — run the transition (blend or orbit); when it ends the view takes the
 // camera's rows and position and the transition mode returns to 0.
 void camera_trans_step(uint32_t cam) {
-    const int32_t done = camera_view().transition_state == 0 ? camera_blend(cam, camera_view().f_166f00.ee_addr()) : camera_orbit(cam, camera_view().f_166f60.ee_addr());
+    const int32_t done = camera_view().transition_state == 0 ? camera_blend(cam, camera_view().f_166f00.ee_addr(0x60)) : camera_orbit(cam, camera_view().f_166f60.ee_addr(0x70));
     if (done == 0) return;
     if (lw(OV(0x0016c06c)) == 0) {
         camera_view().rows.r0.copy_from_ee(cam);
@@ -708,7 +722,7 @@ void camera_shake(uint32_t s, int32_t axis) {
 void camera_track() {
     alignas(16) Vec4 dir;
     vec3_set_length(dir, hero_view().up.ref(), -1.0f);
-    camera_view().v_166e50.copy_from_ee(camera_view().facing.ee_addr());
+    camera_view().v_166e50.copy_from(camera_view().facing);
     camera_view().facing.ref() = dir;
     if (vec3_dot(camera_view().axis.ref(), dir) < u2f(0xbf7ae148u)) {
         dir.x = dir.x + u2f(0x3e4ccccdu);
@@ -716,9 +730,9 @@ void camera_track() {
         dir.z = dir.z + u2f(0x3e4ccccdu);
     }
     const float k = u2f(0x3c75c28fu), d = u2f(0x3e4ccccdu);
-    camera_view().axis.x = camera_spring(camera_view().axis.x, dir.x, k, d, 0.0f, camera_view().v_166e60.ee_addr());
-    camera_view().axis.y = camera_spring(camera_view().axis.y, dir.y, k, d, 0.0f, camera_view().v_166e60.y.ee_addr());
-    camera_view().axis.z = camera_spring(camera_view().axis.z, dir.z, k, d, 0.0f, camera_view().v_166e60.z.ee_addr());
+    camera_view().axis.x = camera_spring_cell(camera_view().axis.x, dir.x, k, d, 0.0f, camera_view().v_166e60.x.cell());
+    camera_view().axis.y = camera_spring_cell(camera_view().axis.y, dir.y, k, d, 0.0f, camera_view().v_166e60.y.cell());
+    camera_view().axis.z = camera_spring_cell(camera_view().axis.z, dir.z, k, d, 0.0f, camera_view().v_166e60.z.cell());
     vec3_set_length(camera_view().axis.ref(), camera_view().axis.ref(), 1.0f);
     vec3_sub(camera_view().v_166e80.ref(), hero_view().pos.ref(), camera_view().v_166e70.ref());
     camera_view().f_166eb0 = vec3_length(camera_view().v_166e80.ref());
@@ -731,7 +745,7 @@ void camera_track() {
     const float across = vec3_length(camera_view().v_166e90.ref());
     camera_view().f_166eb4 = across;
     vec3_scale(camera_view().v_166e90.ref(), camera_view().v_166e90.ref(), fpu_div(1.0f, across));
-    hero_view().pos.copy_to_ee(camera_view().v_166e70.ee_addr());
+    camera_view().v_166e70.set(hero_view().pos.value());
     if (hero_view().word_2284 == 0x50 && hero_view().state != 0x11) {
         camera_view().hero_smoothed.x = hero_view().pos.x;
         camera_view().hero_smoothed.y = hero_view().pos.y;
@@ -739,7 +753,7 @@ void camera_track() {
         const float x = hero_view().pos.x, y = hero_view().pos.y;
         camera_view().hero_smoothed.x = x;
         camera_view().hero_smoothed.y = y;
-        camera_view().hero_smoothed.z = camera_spring(camera_view().hero_smoothed.z, hero_view().pos.z, u2f(0x3bf5c28fu), u2f(0x3e333333u), 0.0f, camera_view().f_166e20.ee_addr());
+        camera_view().hero_smoothed.z = camera_spring_cell(camera_view().hero_smoothed.z, hero_view().pos.z, u2f(0x3bf5c28fu), u2f(0x3e333333u), 0.0f, camera_view().f_166e20.cell());
         camera_view().hero_smoothed.w = hero_view().pos.z;
     }
     for (uint32_t i = 0; i < 4; ++i) camera_view().hero_headings[i].set_as<uint32_t>(camera_view().hero_headings[i + 1].as<uint32_t>());
@@ -930,10 +944,10 @@ void camera_init() {
     camera_view().previous = 0;
     camera_view().transition_mode = 0;
     vec3_set_length(camera_view().axis.ref(), V(hero_view().moby + 0xe0), 1.0f);
-    camera_view().facing.copy_from_ee(camera_view().axis.ee_addr());
-    camera_view().v_166e50.copy_from_ee(camera_view().axis.ee_addr());
+    camera_view().facing.copy_from(camera_view().axis);
+    camera_view().v_166e50.copy_from(camera_view().axis);
     vec_clear(camera_view().v_166e60.ref());
-    hero_view().pos.copy_to_ee(camera_view().v_166e70.ee_addr());
+    camera_view().v_166e70.set(hero_view().pos.value());
     const float z = hero_view().pos.z, g = hero_view().rot.z;
     camera_view().f_166ee8 = z;
     camera_view().hero_headings[0] = g;

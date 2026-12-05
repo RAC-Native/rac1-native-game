@@ -37,6 +37,7 @@
 
 #include <exception>
 #include <game/camera/cameras.h>
+#include <game/camera/cameras_state.h>
 
 namespace rac1 {
 
@@ -434,6 +435,13 @@ void cam0_set_height(float h, float rate) {
     camera_follow_work_at(o - 0x130).f_16e = 1;
     camera_follow_work_at(o - 0x130).f_17c = h;
 }
+// orig: (host) the last frame's copy of the active camera's work block (sub_001eb128's), named by the record copy's
+// +0x70 (`pw`): true when `pw` names it and the native storage owns it (its fields are then read through the view;
+// otherwise at the EE address `pw` holds, as the original)
+static bool snapshot_work_owned(uint32_t pw) {
+    return cameras_state_native() && pw == camera_view().snapshot_work.ee_key();
+}
+
 // orig: 0x002e84f0 — the look height +0xf4 (relative to the last frame's when `rel`), rate +0xf8.
 void cam0_set_look_height(int32_t rel, float h, float rate) {
     const uint32_t cam = camera_view().active;
@@ -441,7 +449,12 @@ void cam0_set_look_height(int32_t rel, float h, float rate) {
     const uint32_t t = work(cam) + 0x40;
     camera_follow_work_at(t - 0x40).f_11a = 1;
     camera_follow_work_at(t - 0x40).look_height_rate = rate;
-    camera_follow_work_at(t - 0x40).look_height = rel != 0 ? lwc1(camera_view().f_168fc0 + 0xf0) + h : h;
+    if (rel == 0) {
+        camera_follow_work_at(t - 0x40).look_height = h;
+        return;
+    }
+    const uint32_t pw = camera_view().f_168fc0;
+    camera_follow_work_at(t - 0x40).look_height = (snapshot_work_owned(pw) ? static_cast<float>(camera_view().snapshot_work.height) : lwc1(pw + 0xf0)) + h;
 }
 // orig: 0x002e8568 — the mode flag +0x10.
 void cam0_set_mode(int32_t m) {
@@ -1962,17 +1975,18 @@ void cam0_frame_end(uint32_t cam) {
     camera_follow_work_at(s - 0x1a8).flags = 0;
     camera_follow_work_at(s - 0x1a8).scripted_pitch.set_as<uint32_t>(0);
     const uint32_t pw = camera_view().f_168fc0, pt = pw + 0x40, poff = pw + 0x130;
-    swc1(off + 0x2c, camera_spring(lwc1(off + 0x2c), lh(off + 0x3c) != 0 ? lwc1(off + 0x40) : lwc1(poff + 0x2c), lwc1(off + 0x48),
+    const bool snap = snapshot_work_owned(pw);  // (the last frame's copy: through the view when the storage owns it)
+    swc1(off + 0x2c, camera_spring(lwc1(off + 0x2c), lh(off + 0x3c) != 0 ? lwc1(off + 0x40) : snap ? static_cast<float>(camera_view().snapshot_work.distance) : lwc1(poff + 0x2c), lwc1(off + 0x48),
                                    lwc1(OV(0x00161d04)), camera_follow_work_at(s - 0x1a8).scripted_yaw, w + 0x174));
-    swc1(off + 0x30, camera_spring(lwc1(off + 0x30), lh(off + 0x3e) != 0 ? lwc1(off + 0x4c) : lwc1(poff + 0x30), lwc1(off + 0x54),
+    swc1(off + 0x30, camera_spring(lwc1(off + 0x30), lh(off + 0x3e) != 0 ? lwc1(off + 0x4c) : snap ? static_cast<float>(camera_view().snapshot_work.distance_up) : lwc1(poff + 0x30), lwc1(off + 0x54),
                                    lwc1(OV(0x00161d08)), 0.0f, off + 0x50));
-    camera_follow_work_at(t - 0x40).height = camera_spring(camera_follow_work_at(t - 0x40).height, camera_follow_work_at(t - 0x40).f_11a != 0 ? camera_follow_work_at(t - 0x40).look_height : lwc1(pt + 0xb0), camera_follow_work_at(t - 0x40).look_height_rate, 0.2f, 0.0f, camera_follow_work_at(t - 0x40).f_fc.ee_addr());
+    camera_follow_work_at(t - 0x40).height = camera_spring(camera_follow_work_at(t - 0x40).height, camera_follow_work_at(t - 0x40).f_11a != 0 ? camera_follow_work_at(t - 0x40).look_height : snap ? static_cast<float>(camera_view().snapshot_work.height) : lwc1(pt + 0xb0), camera_follow_work_at(t - 0x40).look_height_rate, 0.2f, 0.0f, camera_follow_work_at(t - 0x40).f_fc.ee_addr());
     camera_follow_work_at(off - 0x130).f_16c = 0;
     camera_follow_work_at(off - 0x130).f_16e = 0;
     camera_follow_work_at(off - 0x130).f_170.set_as<uint32_t>(0);
     camera_follow_work_at(off - 0x130).f_17c.set_as<uint32_t>(0);
     const float g = lwc1(OV(0x00161ca0));
-    camera_follow_work_at(off - 0x130).f_188 = lwc1(poff + 0x2c);
+    camera_follow_work_at(off - 0x130).f_188 = snap ? static_cast<float>(camera_view().snapshot_work.distance) : lwc1(poff + 0x2c);
     camera_follow_work_at(t - 0x40).f_11a = 0;
     camera_follow_work_at(t - 0x40).look_height.set_as<uint32_t>(0);
     camera_follow_work_at(work(cam)).mode = 1;

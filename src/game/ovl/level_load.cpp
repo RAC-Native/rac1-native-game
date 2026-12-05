@@ -20,6 +20,7 @@
 #include <game/port_stubs.h>
 #include <runtime/kernel/disc.h>
 #include <game/camera/cameras.h>
+#include <game/camera/cameras_state.h>
 
 namespace rac1 {
 
@@ -105,7 +106,10 @@ uint32_t gameplay_load(int32_t level) {
         const HeroEeWrite w(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
         mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
     }
-    mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
+    {
+        const CamerasEeWrite w(camera_view().view_matrices[0].r0.ee_addr(), 0x3a0);  // (the clear covers the fixed words the storage owns: cameras_state.h)
+        mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
+    }
     mem_fill32(OV(0x0018eb40), 0, 0x180);
     libc_srand(0x4d2);
     const float sc = lwc1(0x0015ed60);

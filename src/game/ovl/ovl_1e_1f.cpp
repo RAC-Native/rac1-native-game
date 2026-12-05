@@ -57,9 +57,9 @@ void sub_001f93e0(uint32_t a, uint32_t b) {
 // orig: 0x001eb128 — copy the hero moby (*(gp+0x200), 0xa0 bytes) to 0x168f50 and its
 // 0x280-byte block 0x169110 to 0x169610, then point the copy's +0x70 at the latter.
 void sub_001eb128() {
-    mem_copy128(camera_view().snapshot.ee_addr(), camera_view().active, 0xa0);
-    mem_copy128(camera_view().snapshot_work.ee_addr(), camera_view().work.ee_addr(), 0x280);
-    camera_view().snapshot.work = camera_view().snapshot_work.ee_addr();
+    camera_view().snapshot.copy_from_ee(camera_view().active);
+    camera_view().snapshot_work.copy_from(camera_view().work);
+    camera_view().snapshot.work = camera_view().snapshot_work.ee_key();
 }
 
 // orig: 0x001ed630 — yaw/pitch/distance from b to a: out = {yaw, pitch, dist}.

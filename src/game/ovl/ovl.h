@@ -308,6 +308,8 @@ void moby_seq_relocate(uint32_t cls, uint32_t i);  // orig: 0x00240658
 int32_t camera_type_call(uint32_t fn, uint32_t cam, uint32_t other);       // orig: (helper) jalr to a camera type function
 void camera_callback_call(uint32_t fn);                                      // orig: (helper) jalr to a queued camera callback
 float camera_spring(float cur, float target, float k, float d, float max, uint32_t vel);  // orig: 0x001eb240
+class F32Cell;  // (ovl_common.h)
+float camera_spring_cell(float cur, float target, float k, float d, float max, F32Cell vel);  // orig: 0x001eb240 (cell form)
 void camera_callbacks_run();                                                 // orig: 0x001eb188
 void camera_marker_update(uint32_t cam);                                     // orig: 0x001eb468
 void camera_type_init(uint32_t cam);                                         // orig: 0x001eb4c8

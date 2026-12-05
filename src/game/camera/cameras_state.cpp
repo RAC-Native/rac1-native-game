@@ -40,8 +40,31 @@ struct Span {
 // The words the object owns: the blocks the view alone reads and writes (cameras.h's cam_detail::kStored).
 constexpr Span kOwned[] = {
     {0x169890, 0x169890, 0x169950},  // the 48 cameras' live flags (a word each)
+    {0x166e00, 0x166e04, 0x166fd0},  // the previous camera .. v_166fc0 (the hero's smoothed position, offsets and headings,
+                                     // the springs' velocities f_166e20 / v_166e60, the transition's words)
+    {0x166e00, 0x167010, 0x167014},  // the follow camera's hook
+    {0x166e00, 0x167018, 0x16701c},  // the frame count
+    {0x168f50, 0x168f50, 0x168ff0},  // the per-frame copy of the active camera's record (its +0x70: the word 0x168fc0)
+    {0x169610, 0x169610, 0x169890},  // the per-frame copy of the active camera's work block
 };
 constexpr uint32_t kSpans = sizeof kOwned / sizeof kOwned[0];
+
+// the spans are the words the view sends to the storage (cameras.h's cam_detail::stored()): each owned word stored, and
+// the words stored() names in each block owned
+template <uint32_t B>
+constexpr bool spans_match(uint32_t lo, uint32_t hi) {
+    for (uint32_t v = lo; v < hi; v += 4) {
+        bool in = false;
+        for (const Span& s : kOwned) in = in || (v >= s.lo && v < s.hi);
+        if (in != cam_detail::stored<B>(v - B, 4)) return false;
+    }
+    return true;
+}
+static_assert(spans_match<0x169890>(0x169890, 0x169950));
+static_assert(spans_match<0x166e00>(0x166e00, 0x167150));
+static_assert(spans_match<0x168f50>(0x168f50, 0x168ff0));
+static_assert(spans_match<0x168fc0>(0x168fc0, 0x168fc4));
+static_assert(spans_match<0x169610>(0x169610, 0x169890));
 
 struct alignas(64) Bytes {
     uint8_t b[kSize];
@@ -167,9 +190,11 @@ uint32_t cameras_state_lend(uint32_t base, uint32_t off, uint32_t n) {
     using namespace cameras_state_detail;
     const uint32_t v = base + off;
     if (g_imported && v >= kLo && v < kHi) {
-        const uint32_t end = n <= kHi - v ? v + n : kHi;
-        lend_words((v - kLo) / 4, (end - kLo + 3) / 4);
-        ++g_lends;
+        const uint32_t end = n <= kHi - v ? v + n : kHi, w0 = (v - kLo) / 4, w1 = (end - kLo + 3) / 4;
+        bool any = false;
+        for (uint32_t w = w0; w < w1; ++w) any = any || owned(w);
+        lend_words(w0, w1);
+        if (any) ++g_lends;  // (a lend counts when owned words are among the bytes)
     }
     return ovl_xlate_data(base) + off;
 }

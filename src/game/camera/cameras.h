@@ -23,12 +23,19 @@
 //   camera_view().live[i]                  an element of an array, i at run time (no bounds check, as the original's)
 //   .as<U>() / .set_as<U>(v)               the same bytes read / written as U (the original's other load / store)
 //   .ee_addr()                             a field's or block's EE address, for a callee that takes one
+//   .ee_addr(n)                            a scalar's EE address for a callee that reads or writes `n` bytes from it
+//   x.copy_from(y)                         vector (block) y's bytes copied into vector (block) x (no EE address handed
+//                                          out); a block's .copy_from_ee(src): the bytes at EE `src` copied in
+//   .ee_key()                              a block's EE address as a key, without a lend: for a pointer word that
+//                                          names the block (its readers go through the view)
+//   x.set(v)                               a vector value's 16 bytes written into vector x at once
 //   .ref() / .cell() / .value()            a scalar's host reference / float cell, a vector's 16 bytes as a value, for a
 //                                          callee that takes those (no EE address handed out)
 // Storage: RAC1_CAMERAS=ee (the default) keeps every field in EE memory; native keeps the words of the blocks
-// cam_detail::kStored names (the live flags) in a host object (cameras_state.h): their EE bytes are then an image, made
-// current where something outside the view reads EE memory, and a field whose EE address is handed out is lent to EE
-// memory until the game frame ends.
+// cam_detail::kStored names (the live flags; the fixed words from 0x166e00 that cam_detail::stored() names; the
+// per-frame copy of the active camera's record and work block) in a host object (cameras_state.h): their EE bytes are
+// then an image, made current where something outside the view reads EE memory, and a field whose EE address is handed
+// out is lent to EE memory until the game frame ends.
 // Bridges, for what the game hands on by its EE address: camera_at(ee) (a camera record), camera_follow_work_at(ee) /
 // camera_look_work_at(ee) and camera_<type>_work_at(ee) for the other types (a work block: a camera's +0x70).
 // A field object is not copied: `auto x = camera_view().active` does not compile (a copy would read later); read into a
@@ -1043,13 +1050,34 @@ uint8_t* cameras_state_at(uint32_t base, uint32_t off, uint32_t n);
 uint32_t cameras_state_lend(uint32_t base, uint32_t off, uint32_t n);
 
 namespace cam_detail {
-// the blocks (Veldin's address B of a view's fields) whose words the native storage may own: the cameras' live flags
+// the blocks (Veldin's address B of a view's fields) whose words the native storage may own: the cameras' live flags,
+// the fixed words from 0x166e00 (those stored<B>() names), the per-frame copy of the active camera's record (0x168f50;
+// its +0x70 is also the word 0x168fc0) and of its work block (0x169610)
 template <uint32_t B>
-inline constexpr bool kStored = B == 0x169890u;
+inline constexpr bool kStored = B == 0x169890u || B == 0x166e00u || B == 0x168f50u || B == 0x168fc0u || B == 0x169610u;
 // the field at `off` of block B lives in the host object's storage now (native, a block kStored names)
 template <uint32_t B>
 [[gnu::always_inline]] inline bool native() {
     if constexpr (kStored<B>) return __builtin_expect(g_cameras_native, false);
+    else return false;
+}
+// some of the `n` bytes at `off` of block B lie in the words the native storage may own: every live flag, every word of
+// the per-frame copies (the record's 0xa0 bytes, the work block's 0x280); of the fixed words from 0x166e00 all but the
+// active camera's pointer (+0x0), `rows` (the drawing passes read it) and the words +0x214 / +0x21c (the drawing passes
+// and the sound read them)
+template <uint32_t B>
+[[gnu::always_inline]] constexpr bool stored(uint32_t off, uint32_t n) {
+    if constexpr (B == 0x169890u || B == 0x168fc0u) return true;
+    else if constexpr (B == 0x168f50u) return off < 0xa0;
+    else if constexpr (B == 0x169610u) return off < 0x280;
+    else if constexpr (B == 0x166e00u)
+        return (off < 0x1d0 && off + n > 0x4) || (off < 0x214 && off + n > 0x210) || (off < 0x21c && off + n > 0x218);
+    else return false;
+}
+// the `n` bytes at `off` of block B go through the host object's storage now (native, words stored() names among them)
+template <uint32_t B>
+[[gnu::always_inline]] inline bool native(uint32_t off, uint32_t n) {
+    if constexpr (kStored<B>) return __builtin_expect(g_cameras_native, false) && stored<B>(off, n);
     else return false;
 }
 // the EE address of the field at `off`: B 0, `off` is the address; else Veldin's address B translated, plus `off`
@@ -1085,7 +1113,7 @@ template <typename T>
 // A read of the field at `off` of block B as T (load's; native: from cameras_state_at's bytes).
 template <typename T, uint32_t B>
 [[gnu::always_inline]] inline T read(uint32_t off) {
-    if (native<B>()) {
+    if (native<B>(off, sizeof(T))) {
         T v;
         std::memcpy(&v, cameras_state_at(B, off, sizeof(T)), sizeof(T));
         return v;
@@ -1095,7 +1123,7 @@ template <typename T, uint32_t B>
 // A write of the field at `off` of block B (store's; native: its bytes as T into cameras_state_at's).
 template <typename T, uint32_t B>
 [[gnu::always_inline]] inline void write(uint32_t off, Stored<T> v) {
-    if (native<B>()) {
+    if (native<B>(off, sizeof(T))) {
         const T t = static_cast<T>(v);
         std::memcpy(cameras_state_at(B, off, sizeof(T)), &t, sizeof(T));
         return;
@@ -1105,13 +1133,13 @@ template <typename T, uint32_t B>
 // The EE address of `n` bytes at `off` of block B, for a callee that takes one (native: lent first).
 template <uint32_t B>
 [[gnu::always_inline]] inline uint32_t addr(uint32_t off, uint32_t n) {
-    if (native<B>()) return cameras_state_lend(B, off, n);
+    if (native<B>(off, n)) return cameras_state_lend(B, off, n);
     return at<B>(off);
 }
 // The host bytes of `n` bytes at `off` of block B (V() / M()'s in EE memory; native: cameras_state_at's).
 template <uint32_t B>
 [[gnu::always_inline]] inline uint8_t* host(uint32_t off, uint32_t n) {
-    if (native<B>()) return cameras_state_at(B, off, n);
+    if (native<B>(off, n)) return cameras_state_at(B, off, n);
     return static_cast<uint8_t*>(ee_ram_ptr(at<B>(off)));
 }
 }  // namespace cam_detail
@@ -1147,13 +1175,16 @@ public:
     }
     // the field's EE address, for a callee that takes one (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, sizeof(T)); }
+    // the EE address of `n` bytes from the field on, for a callee that reads or writes a block from it (native: the owned
+    // words among them lent until the game frame ends)
+    [[gnu::always_inline]] uint32_t ee_addr(uint32_t n) const { return cam_detail::addr<B>(off_, n); }
     // the field as a host reference, for a callee that takes one: the EE memory's bytes (ee), the object's (native)
     [[gnu::always_inline]] T& ref() const { return *reinterpret_cast<T*>(cam_detail::host<B>(off_, sizeof(T))); }
     // a 4-byte field as a float cell (ovl_common.h), for a callee that reads and writes it as an EE word: the field's EE
     // address (ee), the object's bytes (native)
     [[gnu::always_inline]] F32Cell cell() const {
         static_assert(sizeof(T) == 4);
-        if (cam_detail::native<B>()) return F32Cell::host(cameras_state_at(B, off_, 4));
+        if (cam_detail::native<B>(off_, 4)) return F32Cell::host(cameras_state_at(B, off_, 4));
         return F32Cell::ee(cam_detail::at<B>(off_));
     }
 
@@ -1171,20 +1202,39 @@ public:
     CamScalar<float, B> x, y, z, w;
     // the vector's host reference (V()), valid for the expression or call that uses it
     [[gnu::always_inline]] Vec4& ref() const {
-        if (cam_detail::native<B>()) return *reinterpret_cast<Vec4*>(cameras_state_at(B, off_, sizeof(Vec4)));
+        if (cam_detail::native<B>(off_, 16)) return *reinterpret_cast<Vec4*>(cameras_state_at(B, off_, sizeof(Vec4)));
         return V(cam_detail::at<B>(off_));
     }
     // the 16 bytes at EE `src` copied in (lq_sq)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
-        if (cam_detail::native<B>()) {
+        if (cam_detail::native<B>(off_, 16)) {
             std::memcpy(cameras_state_at(B, off_, 16), ee_ram_ptr(src & ~15u), 16);
             return;
         }
         lq_sq(cam_detail::at<B>(off_), src);
     }
+    // another vector field's 16 bytes copied in (lq_sq: the EE addresses of both in ee; native: the bytes where each
+    // lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CamVec4<B2>& src) const {
+        if (cam_detail::native<B>(off_, 16) || cam_detail::native<B2>(src.off_, 16)) {
+            std::memmove(cam_detail::host<B>(off_, 16), cam_detail::host<B2>(src.off_, 16), 16);
+            return;
+        }
+        lq_sq(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_));
+    }
+    // a vector's 16 bytes written at once (sq_v: lq_sq's 16-byte write), for a value read at once elsewhere (another
+    // view's value())
+    [[gnu::always_inline]] void set(const Vec4& v) const {
+        if (cam_detail::native<B>(off_, 16)) {
+            std::memcpy(cameras_state_at(B, off_, 16), &v, 16);
+            return;
+        }
+        sq_v(cam_detail::at<B>(off_), v);
+    }
     // the vector's 16 bytes copied to EE `dst & ~15` (lq_sq)
     [[gnu::always_inline]] void copy_to_ee(uint32_t dst) const {
-        if (cam_detail::native<B>()) {
+        if (cam_detail::native<B>(off_, 16)) {
             std::memcpy(ee_ram_ptr(dst & ~15u), cameras_state_at(B, off_, 16), 16);
             return;
         }
@@ -1192,7 +1242,7 @@ public:
     }
     // the vector's 16 bytes read at once (lq_v), for a callee that takes the vector as a value
     [[gnu::always_inline]] Vec4 value() const {
-        if (cam_detail::native<B>()) {
+        if (cam_detail::native<B>(off_, 16)) {
             Vec4 v;
             std::memcpy(&v, cameras_state_at(B, off_, 16), 16);
             return v;
@@ -1201,7 +1251,7 @@ public:
     }
     // lanes `lane` and `lane + 1` written as one doubleword (sd: the original's 64-bit store of both)
     [[gnu::always_inline]] void set_dword(uint32_t lane, uint64_t v) const {
-        if (cam_detail::native<B>()) {
+        if (cam_detail::native<B>(off_ + lane * 4, 8)) {
             std::memcpy(cameras_state_at(B, off_ + lane * 4, 8), &v, 8);
             return;
         }
@@ -1211,6 +1261,8 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 16); }
 
 private:
+    template <uint32_t>
+    friend class CamVec4;
     uint32_t off_;
 };
 
@@ -1226,7 +1278,7 @@ public:
     [[gnu::always_inline]] CamVec4<B> row(uint32_t i) const { return CamVec4<B>(off_ + i * 0x10); }
     // the matrix's host reference (M()), valid for the expression or call that uses it
     [[gnu::always_inline]] Mat4& ref() const {
-        if (cam_detail::native<B>()) return *reinterpret_cast<Mat4*>(cameras_state_at(B, off_, sizeof(Mat4)));
+        if (cam_detail::native<B>(off_, 64)) return *reinterpret_cast<Mat4*>(cameras_state_at(B, off_, sizeof(Mat4)));
         return M(cam_detail::at<B>(off_));
     }
     // the matrix's EE address, for a callee that takes one (native: its words lent until the game frame ends)
@@ -1311,8 +1363,31 @@ public:
     CamScalar<int16_t, B> active;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0xa0); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0xa0 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0xa0)) {
+            std::memcpy(cam_detail::host<B>(off_, 0xa0), ee_ram_ptr(src), 0xa0);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0xa0);
+    }
+    // another block's 0xa0 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0xa0) || cam_detail::native<B2>(src.off_, 0xa0)) {
+            std::memmove(cam_detail::host<B>(off_, 0xa0), cam_detail::host<B2>(src.off_, 0xa0), 0xa0);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0xa0);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraView;
     uint32_t off_;
 };
 
@@ -1528,8 +1603,31 @@ public:
     CamScalar<int16_t, B> f_268;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraFollowWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraFollowWorkView;
     uint32_t off_;
 };
 
@@ -1557,8 +1655,31 @@ public:
     CamScalar<float, B> lean_speed;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraLookWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraLookWorkView;
     uint32_t off_;
 };
 
@@ -1618,8 +1739,31 @@ public:
     CamScalar<float, B> f_128;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraScriptedWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraScriptedWorkView;
     uint32_t off_;
 };
 
@@ -1697,8 +1841,31 @@ public:
     CamScalar<uint32_t, B> f_f0;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraOrbitWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraOrbitWorkView;
     uint32_t off_;
 };
 
@@ -1760,8 +1927,31 @@ public:
     CamScalar<uint32_t, B> ridden_moby;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraRideWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraRideWorkView;
     uint32_t off_;
 };
 
@@ -1879,8 +2069,31 @@ public:
     CamVec4<B> next_point;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraRaceWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraRaceWorkView;
     uint32_t off_;
 };
 
@@ -1958,8 +2171,31 @@ public:
     CamScalar<uint32_t, B> f_160;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraPathWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraPathWorkView;
     uint32_t off_;
 };
 
@@ -2005,8 +2241,31 @@ public:
     CamScalar<float, B> start_fov;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraFlyWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraFlyWorkView;
     uint32_t off_;
 };
 
@@ -2052,8 +2311,31 @@ public:
     CamScalar<float, B> start_fov;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraFlyAlongWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraFlyAlongWorkView;
     uint32_t off_;
 };
 
@@ -2079,8 +2361,31 @@ public:
     CamScalar<float, B> ease;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraRailWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraRailWorkView;
     uint32_t off_;
 };
 
@@ -2106,8 +2411,31 @@ public:
     CamScalar<uint32_t, B> f_80;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraFixedWorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraFixedWorkView;
     uint32_t off_;
 };
 
@@ -2161,8 +2489,31 @@ public:
     CamScalar<float, B> f_124;
     // the EE address of the block (native: its words lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
+    // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
+    // through the view)
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
+    [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
+        if (cam_detail::native<B>(off_, 0x280)) {
+            std::memcpy(cam_detail::host<B>(off_, 0x280), ee_ram_ptr(src), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), src, 0x280);
+    }
+    // another block's 0x280 bytes copied into this one (mem_copy128 on their EE addresses in ee; native: the bytes
+    // where each lives, no EE address handed out)
+    template <uint32_t B2>
+    [[gnu::always_inline]] void copy_from(const CameraType14WorkView<B2>& src) const {
+        if (cam_detail::native<B>(off_, 0x280) || cam_detail::native<B2>(src.off_, 0x280)) {
+            std::memmove(cam_detail::host<B>(off_, 0x280), cam_detail::host<B2>(src.off_, 0x280), 0x280);
+            return;
+        }
+        mem_copy128(cam_detail::at<B>(off_), cam_detail::at<B2>(src.off_), 0x280);
+    }
 
 private:
+    template <uint32_t>
+    friend class CameraType14WorkView;
     uint32_t off_;
 };
 

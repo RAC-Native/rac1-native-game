@@ -5,6 +5,7 @@
 
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
+#include <game/camera/cameras_state.h>
 #include <game/boot/title.h>
 #include <game/enhance/corrected_texts.h>
 
@@ -58,7 +59,10 @@ uint32_t title_instances(uint32_t p) {
         const HeroEeWrite w(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
         mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
     }
-    mem_fill32(FR(0x00186f40), 0, 0x3a0);
+    {
+        const CamerasEeWrite w(FR(0x00186f40), 0x3a0);  // (the cameras' fixed words: their object takes the clear, cameras_state.h)
+        mem_fill32(FR(0x00186f40), 0, 0x3a0);
+    }
     mem_fill32(FR(0x001aaa40), 0, 0x180);
     const float sc = lwc1(0x0015ed60);
     if (lw(0x0015ed80) != 0) {

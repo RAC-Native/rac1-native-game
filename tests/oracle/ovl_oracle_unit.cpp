@@ -3,6 +3,7 @@
 
 #include "ovl_oracle.h"
 
+#include <game/camera/cameras_state.h>
 #include <game/ovl/ovl_reloc.h>
 #include <runtime/kernel/disc.h>
 
@@ -6552,9 +6553,15 @@ void batches_unit() {
     check("camera_trans_begin", 0x001ebea0, N * 3, Ret::None, [camsysenv] { camsysenv(); return Args{{CAMS + 0xa0 * u(ri(0, 47))}, {}}; },
           [](A a) { camera_trans_begin(a.i[0]); return uint64_t{0}; });
     check("camera_blend", 0x001ec0f8, N * 2, Ret::Int32, [camsysenv] { camsysenv(); return Args{{CAMS + 0xa0 * u(ri(0, 47)), OV(0x00166f00)}, {}}; },
-          [](A a) { return ri32(camera_blend(a.i[0], a.i[1])); });
+          [](A a) {
+              const CamerasEeWrite w(a.i[1], 0x60);  // (the case hands the cameras' owned words by EE address: cameras_state.h)
+              return ri32(camera_blend(a.i[0], a.i[1]));
+          });
     check("camera_orbit", 0x001ec2d8, N * 3, Ret::Int32, [camsysenv] { camsysenv(); return Args{{CAMS + 0xa0 * u(ri(0, 47)), OV(0x00166f60)}, {}}; },
-          [](A a) { return ri32(camera_orbit(a.i[0], a.i[1])); }, OV(0x00166fec), OV(0x00166ffc));  // w of the crossed rows: a stale VU0 lane (vf3.w)
+          [](A a) {
+              const CamerasEeWrite w(a.i[1], 0x70);  // (the case hands the cameras' owned words by EE address: cameras_state.h)
+              return ri32(camera_orbit(a.i[0], a.i[1]));
+          }, OV(0x00166fec), OV(0x00166ffc));  // w of the crossed rows: a stale VU0 lane (vf3.w)
     check("camera_trans_step", 0x001ec8b0, N * 2, Ret::None, [camsysenv] { camsysenv(); return Args{{CAMS + 0xa0 * u(ri(0, 47))}, {}}; },
           [](A a) { camera_trans_step(a.i[0]); return uint64_t{0}; }, OV(0x00166fec), OV(0x00166ffc));
     check("camera_fog", 0x001ee6b8, N * 2, Ret::None, [] {
