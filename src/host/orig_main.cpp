@@ -105,6 +105,7 @@
 #include <game/sound/sound_state.h>
 #include <game/hero/inventory_state.h>
 #include <game/hero/hero_state.h>
+#include <game/camera/cameras.h>
 #include <game/camera/cameras_state.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/cached_tables.h>
@@ -2259,7 +2260,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 200 && frame < 240) rx = 1.0f;
             if (frame >= 260 && frame < 300) ry = -1.0f;
             if (frame >= 190 && frame < 360 && frame % 10 == 0) {
-                const uint32_t c = lwu(OV(0x00166e00));
+                const uint32_t c = rac1::camera_view().active;
                 std::printf("[stick] frame %llu opt_x %d opt_y %d heading %.3f pitch %.3f\n", static_cast<unsigned long long>(frame), lw(0x0015ede0), lw(0x0015eddc),
                             lwc1(OV(0x00166dd8)), std::atan2(lwc1(c + 8), std::hypot(lwc1(c), lwc1(c + 4))));
             }

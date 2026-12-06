@@ -325,6 +325,10 @@ void camera_trans_start_from_end();                                          // 
 void camera_trans_begin(uint32_t old);                                       // orig: 0x001ebea0
 int32_t camera_blend(uint32_t cam, uint32_t t);                              // orig: 0x001ec0f8
 int32_t camera_orbit(uint32_t cam, uint32_t t);                              // orig: 0x001ec2d8
+// orig: 0x001ec0f8 (view form: the transition's words from 0x166f00, where the cameras' storage keeps them)
+int32_t camera_blend_view(uint32_t cam);
+// orig: 0x001ec2d8 (view form: the transition's words from 0x166f60, where the cameras' storage keeps them)
+int32_t camera_orbit_view(uint32_t cam);
 void camera_trans_step(uint32_t cam);                                        // orig: 0x001ec8b0
 void camera_shake(uint32_t s, int32_t axis);                                 // orig: 0x001ec960
 void camera_track();                                                         // orig: 0x001eca70

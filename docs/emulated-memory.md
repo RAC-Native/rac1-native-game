@@ -88,8 +88,8 @@ the work block's layout depends on the active camera's type (one layout per type
 `CameraScriptedWork`, `CameraOrbitWork`, `CameraRideWork`, `CameraRaceWork`, `CameraPathWork`, `CameraFlyWork`,
 `CameraFlyAlongWork`, `CameraRailWork`, `CameraFixedWork`, `CameraType14Work`; `camera_<type>_work_at(ee)` for a block named
 by its EE address). `0x167014` (the hero under water) lies among the fixed words but is not camera
-state. With `RAC1_CAMERAS=native` the live flags, the fixed words only the view reads and writes (`0x166e04..0x16701c`
-but the rows `0x166fd0..0x167010` and `0x167014`) and the per-frame copy of the active camera's record and work block
+state. With `RAC1_CAMERAS=native` the live flags, the fixed words only the view reads and writes (`0x166e00..0x16701c`,
+the active camera's pointer among them, but the rows `0x166fd0..0x167010` and `0x167014`) and the per-frame copy of the active camera's record and work block
 (`0x168f50..0x168ff0`, `0x169610..0x169890`, made by value copies through the view; the record's `+0x70` names the
 block's copy by a key, its readers go through the view) live in a host object (`src/game/camera/cameras_state.h`) and
 their EE bytes are its image, at the overlay's place: written by a flush where something reads EE memory (the RAM hash, the debug

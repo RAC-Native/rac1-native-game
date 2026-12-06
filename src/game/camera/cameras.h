@@ -31,6 +31,8 @@
 //   x.set(v)                               a vector value's 16 bytes written into vector x at once
 //   .ref() / .cell() / .value()            a scalar's host reference / float cell, a vector's 16 bytes as a value, for a
 //                                          callee that takes those (no EE address handed out)
+//   .bytes(n)                              the host bytes of `n` bytes from a scalar on, for a callee that reads or
+//                                          writes a block in place (no EE address handed out)
 // Storage: RAC1_CAMERAS=ee (the default) keeps every field in EE memory; native keeps the words of the blocks
 // cam_detail::kStored names (the live flags; the fixed words from 0x166e00 that cam_detail::stored() names; the
 // per-frame copy of the active camera's record and work block) in a host object (cameras_state.h): their EE bytes are
@@ -1062,8 +1064,8 @@ template <uint32_t B>
     else return false;
 }
 // some of the `n` bytes at `off` of block B lie in the words the native storage may own: every live flag, every word of
-// the per-frame copies (the record's 0xa0 bytes, the work block's 0x280); of the fixed words from 0x166e00 all but the
-// active camera's pointer (+0x0), `rows` (the drawing passes read it) and the words +0x214 / +0x21c (the drawing passes
+// the per-frame copies (the record's 0xa0 bytes, the work block's 0x280); of the fixed words from 0x166e00 all but
+// `rows` (the drawing passes read it) and the words +0x214 / +0x21c (the drawing passes
 // and the sound read them)
 template <uint32_t B>
 [[gnu::always_inline]] constexpr bool stored(uint32_t off, uint32_t n) {
@@ -1071,7 +1073,7 @@ template <uint32_t B>
     else if constexpr (B == 0x168f50u) return off < 0xa0;
     else if constexpr (B == 0x169610u) return off < 0x280;
     else if constexpr (B == 0x166e00u)
-        return (off < 0x1d0 && off + n > 0x4) || (off < 0x214 && off + n > 0x210) || (off < 0x21c && off + n > 0x218);
+        return off < 0x1d0 || (off < 0x214 && off + n > 0x210) || (off < 0x21c && off + n > 0x218);
     else return false;
 }
 // the `n` bytes at `off` of block B go through the host object's storage now (native, words stored() names among them)
@@ -1180,6 +1182,9 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr(uint32_t n) const { return cam_detail::addr<B>(off_, n); }
     // the field as a host reference, for a callee that takes one: the EE memory's bytes (ee), the object's (native)
     [[gnu::always_inline]] T& ref() const { return *reinterpret_cast<T*>(cam_detail::host<B>(off_, sizeof(T))); }
+    // the host bytes of `n` bytes from the field on, for a callee that reads or writes a block from it in place of its EE
+    // address: the EE memory's bytes (ee), the object's (native; no EE address handed out)
+    [[gnu::always_inline]] uint8_t* bytes(uint32_t n) const { return cam_detail::host<B>(off_, n); }
     // a 4-byte field as a float cell (ovl_common.h), for a callee that reads and writes it as an EE word: the field's EE
     // address (ee), the object's bytes (native)
     [[gnu::always_inline]] F32Cell cell() const {

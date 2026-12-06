@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <game/camera/cameras.h>
+#include <game/camera/cameras_state.h>
 
 namespace rac1 {
 
@@ -485,13 +486,49 @@ void camera_angles(uint32_t out, const Vec4& a, const Vec4& b, const Vec4& x, co
     camera_angles_v(static_cast<float*>(ee_ram_ptr(out)), a, b, x, y, z);
 }
 
+// The transition's words (camera_blend's 0x60 bytes from 0x166f00, camera_orbit's 0x70 from 0x166f60) as the bodies
+// below read and write them: at an EE address through the EE accessors (TransEe), or as host bytes where the cameras'
+// storage keeps them (TransHost).
+namespace {
+struct TransEe {
+    uint32_t a;
+    float f(uint32_t o) const { return lwc1(a + o); }
+    void set_f(uint32_t o, float v) const { swc1(a + o, v); }
+    int32_t i(uint32_t o) const { return lw(a + o); }
+    int32_t& i_ref(uint32_t o) const { return ref32(a + o); }
+    Vec4& v(uint32_t o) const { return V(a + o); }
+    // the view's position from the vector at +o (lq_sq)
+    void to_position(uint32_t o) const { camera_view().position.copy_from_ee(a + o); }
+    // the quaternion of the rows at EE `m` into the vector at +o
+    void quat_from(uint32_t o, uint32_t m) const { mat_to_quat_at(a + o, m); }
+};
+struct TransHost {
+    uint8_t* p;
+    float f(uint32_t o) const {
+        float v;
+        std::memcpy(&v, p + o, 4);
+        return v;
+    }
+    void set_f(uint32_t o, float v) const { std::memcpy(p + o, &v, 4); }
+    int32_t i(uint32_t o) const {
+        int32_t v;
+        std::memcpy(&v, p + o, 4);
+        return v;
+    }
+    int32_t& i_ref(uint32_t o) const { return *reinterpret_cast<int32_t*>(p + o); }
+    Vec4& v(uint32_t o) const { return *reinterpret_cast<Vec4*>(p + o); }
+    void to_position(uint32_t o) const { camera_view().position.set(v(o)); }
+    void quat_from(uint32_t o, uint32_t m) const { mat_to_quat_at_v(v(o), m); }
+};
+}  // namespace
+
 // orig: 0x001ebd10 — the hero-relative angles of the transition end (0x166fb0) into 0x166f60.
 void camera_trans_hero_angles() {
     Vec4 r0, r1, r2;
     hero_rows(r0, r1, r2);
     camera_view().v_166f80.ref() = r0;
     camera_view().v_166f90.ref() = r2;
-    camera_angles(camera_view().f_166f60.ee_addr(12), camera_view().v_166fb0.ref(), hero_view().pos.ref(), r0, r1, r2);
+    camera_angles_v(reinterpret_cast<float*>(camera_view().f_166f60.bytes(12)), camera_view().v_166fb0.ref(), hero_view().pos.ref(), r0, r1, r2);
     camera_view().v_166fa0.copy_from(camera_view().v_166fc0);
 }
 
@@ -516,16 +553,16 @@ void camera_trans_begin(uint32_t old) {
         const int32_t kind = camera_view().transition_kind;
         if (kind == 0) {
             camera_view().v_166f40.copy_from_ee(camera_at(old).position.ee_addr());
-            mat_to_quat_at(camera_view().v_166f50.ee_addr(), old);
+            mat_to_quat_at_v(camera_view().v_166f50.ref(), old);
         } else if (kind == 2) {
             camera_view().v_166fb0.copy_from_ee(camera_at(old).position.ee_addr());
-            mat_to_quat_at(camera_view().v_166fc0.ee_addr(), old);
+            mat_to_quat_at_v(camera_view().v_166fc0.ref(), old);
             camera_trans_hero_angles();
         } else {
             Vec4 r0, r1, r2;
             hero_rows(r0, r1, r2);
-            camera_angles(camera_view().f_166f60.ee_addr(12), camera_at(old).position.ref(), camera_view().active_camera().position.ref(), r0, r1, r2);
-            mat_to_quat_at(camera_view().v_166fa0.ee_addr(), old);
+            camera_angles_v(reinterpret_cast<float*>(camera_view().f_166f60.bytes(12)), camera_at(old).position.ref(), camera_view().active_camera().position.ref(), r0, r1, r2);
+            mat_to_quat_at_v(camera_view().v_166fa0.ref(), old);
             camera_view().v_166fc0.copy_from(camera_view().v_166fa0);
         }
     } else {
@@ -559,17 +596,18 @@ void camera_trans_begin(uint32_t old) {
     camera_view().f_166f70 = fpu_div(1.0f, int_to_float(frames));
 }
 
-// orig: 0x001ec0f8 — one frame of the position / rotation blend (kind 0): returns 1 once both
-// parameters reached 1.
-int32_t camera_blend(uint32_t cam, uint32_t t) {
-    if (lwc1(t + 0xc) == 1.0f && lwc1(t) == 1.0f) return 1;
-    const float k = cos_ease(0.0f, 1.0f, lwc1(t + 0xc));
-    vec3_add(V(t + 0x30), hero_view().vec_140.ref(), V(t + 0x30));
+namespace {
+// camera_blend's body over the transition's words `t` (TransEe: at an EE address; TransHost: host bytes)
+template <typename Win>
+[[gnu::always_inline]] inline int32_t camera_blend_body(uint32_t cam, const Win& t) {
+    if (t.f(0xc) == 1.0f && t.f(0) == 1.0f) return 1;
+    const float k = cos_ease(0.0f, 1.0f, t.f(0xc));
+    vec3_add(t.v(0x30), hero_view().vec_140.ref(), t.v(0x30));
     for (uint32_t o = 0; o < 0xc; o += 4) {
-        const float a = lwc1(t + 0x30 + o);
-        swc1(t + 0x40 + o, a + (lwc1(cam + 0x30 + o) - a) * k);
+        const float a = t.f(0x30 + o);
+        t.set_f(0x40 + o, a + (lwc1(cam + 0x30 + o) - a) * k);
     }
-    if (lw(OV(0x0016c06c)) == 0) camera_view().position.copy_from_ee(t + 0x40);
+    if (lw(OV(0x0016c06c)) == 0) t.to_position(0x40);
     Vec4 q;
     Mat4 m;
     {
@@ -578,32 +616,42 @@ int32_t camera_blend(uint32_t cam, uint32_t t) {
         mat_to_quat(q, c);
         mat3_copy(camera_at(cam).matrix.ref(), c);
     }
-    quat_nlerp(V(t + 0x50), V(t + 0x20), q, cos_ease(0.0f, 1.0f, lwc1(t)));
-    quat_to_mat4(V(t + 0x50), m);
+    quat_nlerp(t.v(0x50), t.v(0x20), q, cos_ease(0.0f, 1.0f, t.f(0)));
+    quat_to_mat4(t.v(0x50), m);
     if (lw(OV(0x0016c06c)) == 0) mat3_copy(camera_view().rows.ref(), m);
-    float c = lwc1(t + 0xc) + lwc1(t + 0x10) * lwc1(0x0015ed60);
-    swc1(t + 0xc, c);
-    if (1.0f < c) swc1(t + 0xc, 1.0f);
-    c = lwc1(t) + lwc1(t + 4) * lwc1(0x0015ed60);
-    swc1(t, c);
-    if (1.0f < c) swc1(t, 1.0f);
+    float c = t.f(0xc) + t.f(0x10) * lwc1(0x0015ed60);
+    t.set_f(0xc, c);
+    if (1.0f < c) t.set_f(0xc, 1.0f);
+    c = t.f(0) + t.f(4) * lwc1(0x0015ed60);
+    t.set_f(0, c);
+    if (1.0f < c) t.set_f(0, 1.0f);
     return 0;
 }
+}  // namespace
 
-// orig: 0x001ec2d8 — one frame of the orbiting transition (kinds 1 / 2): yaw, pitch and
-// distance around the target ease toward the new camera's, the view rows turn with them.
-// Returns 1 when the frame count +0xc ran out.
-int32_t camera_orbit(uint32_t cam, uint32_t t) {
-    const int32_t n = lw(t + 0xc);
+// orig: 0x001ec0f8 — one frame of the position / rotation blend (kind 0): returns 1 once both
+// parameters reached 1.
+int32_t camera_blend(uint32_t cam, uint32_t t) { return camera_blend_body(cam, TransEe{t}); }
+// orig: 0x001ec0f8 (view form: the window 0x166f00 through the view, where the cameras' storage keeps it)
+int32_t camera_blend_view(uint32_t cam) {
+    if (cameras_state_native()) return camera_blend_body(cam, TransHost{camera_view().f_166f00.bytes(0x60)});
+    return camera_blend(cam, camera_view().f_166f00.ee_addr(0x60));
+}
+
+namespace {
+// camera_orbit's body over the transition's words `t` (TransEe / TransHost)
+template <typename Win>
+[[gnu::always_inline]] inline int32_t camera_orbit_body(uint32_t cam, const Win& t) {
+    const int32_t n = t.i(0xc);
     if (n <= 0) return 1;
-    const float e = cos_ease(1.0f, static_cast<float>(lw(t + 0x14)), static_cast<float>(n) * lwc1(t + 0x10));
+    const float e = cos_ease(1.0f, static_cast<float>(t.i(0x14)), static_cast<float>(n) * t.f(0x10));
     const float k = fpu_div(1.0f, e);
     alignas(16) float ang[4];
     Vec4 centre, r0, r2, r1;
     if (camera_view().transition_state == 2) {
         centre = hero_view().pos.ref();
-        r0 = V(t + 0x20);
-        r2 = V(t + 0x30);
+        r0 = t.v(0x20);
+        r2 = t.v(0x30);
         vec3_cross_ba(r1, r0, r2);
         camera_angles_v(ang, camera_at(cam).position.ref(), centre, r0, r1, r2);
     } else {
@@ -614,22 +662,22 @@ int32_t camera_orbit(uint32_t cam, uint32_t t) {
         ang[1] = 0.0f;
         ang[2] = 0.0f;
     }
-    const float dyaw = angle_sub(ang[0], lwc1(t));
-    swc1(t, angle_add(lwc1(t), dyaw * k));
-    swc1(t + 4, angle_add(lwc1(t + 4), angle_sub(ang[1], lwc1(t + 4)) * k));
-    const float d = lwc1(t + 8);
-    swc1(t + 8, d + (ang[2] - d) * k);
+    const float dyaw = angle_sub(ang[0], t.f(0));
+    t.set_f(0, angle_add(t.f(0), dyaw * k));
+    t.set_f(4, angle_add(t.f(4), angle_sub(ang[1], t.f(4)) * k));
+    const float d = t.f(8);
+    t.set_f(8, d + (ang[2] - d) * k);
     Vec4 off, side;
-    vec3_set_length(off, r0, lwc1(t + 8));
-    vec_rotate_axis(off, off, r2, lwc1(t));
+    vec3_set_length(off, r0, t.f(8));
+    vec_rotate_axis(off, off, r2, t.f(0));
     vec3_cross_ba(side, off, r2);
     vec3_set_length(side, side, 1.0f);
-    vec_rotate_axis(off, off, side, lwc1(t + 4));
-    vec3_add(V(t + 0x50), centre, off);
-    if (lw(OV(0x0016c06c)) == 0) camera_view().position.copy_from_ee(t + 0x50);
+    vec_rotate_axis(off, off, side, t.f(4));
+    vec3_add(t.v(0x50), centre, off);
+    if (lw(OV(0x0016c06c)) == 0) t.to_position(0x50);
     // the current rotation's rows; how far the new camera's x row is turned about row 2
     Mat4 m;
-    quat_to_mat3(V(t + 0x40), m);
+    quat_to_mat3(t.v(0x40), m);
     Vec4 proj, rest;
     vec3_scale(proj, m.r[2], vec3_dot(m.r[2], camera_at(cam).rows[0].ref()));
     vec3_sub(rest, camera_at(cam).rows[0].ref(), proj);
@@ -667,16 +715,27 @@ int32_t camera_orbit(uint32_t cam, uint32_t t) {
     vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r0.ref(), hero_view().up.ref());
     vec3_set_length(camera_view().rows.r1.ref(), camera_view().rows.r1.ref(), -1.0f);
     vec3_cross_ba(camera_view().rows.r2.ref(), camera_view().rows.r1.ref(), camera_view().rows.r0.ref());
-    mat_to_quat_at(t + 0x60, camera_view().rows.r0.ee_addr());
-    mat_to_quat_at(t + 0x40, camera_view().rows.r0.ee_addr());
-    timer_tick_i32(ref32(t + 0xc));
+    t.quat_from(0x60, camera_view().rows.r0.ee_addr());
+    t.quat_from(0x40, camera_view().rows.r0.ee_addr());
+    timer_tick_i32(t.i_ref(0xc));
     return 0;
+}
+}  // namespace
+
+// orig: 0x001ec2d8 — one frame of the orbiting transition (kinds 1 / 2): yaw, pitch and
+// distance around the target ease toward the new camera's, the view rows turn with them.
+// Returns 1 when the frame count +0xc ran out.
+int32_t camera_orbit(uint32_t cam, uint32_t t) { return camera_orbit_body(cam, TransEe{t}); }
+// orig: 0x001ec2d8 (view form: the window 0x166f60 through the view, where the cameras' storage keeps it)
+int32_t camera_orbit_view(uint32_t cam) {
+    if (cameras_state_native()) return camera_orbit_body(cam, TransHost{camera_view().f_166f60.bytes(0x70)});
+    return camera_orbit(cam, camera_view().f_166f60.ee_addr(0x70));
 }
 
 // orig: 0x001ec8b0 — run the transition (blend or orbit); when it ends the view takes the
 // camera's rows and position and the transition mode returns to 0.
 void camera_trans_step(uint32_t cam) {
-    const int32_t done = camera_view().transition_state == 0 ? camera_blend(cam, camera_view().f_166f00.ee_addr(0x60)) : camera_orbit(cam, camera_view().f_166f60.ee_addr(0x70));
+    const int32_t done = camera_view().transition_state == 0 ? camera_blend_view(cam) : camera_orbit_view(cam);
     if (done == 0) return;
     if (lw(OV(0x0016c06c)) == 0) {
         camera_view().rows.r0.copy_from_ee(cam);

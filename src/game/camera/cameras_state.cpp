@@ -40,7 +40,7 @@ struct Span {
 // The words the object owns: the blocks the view alone reads and writes (cameras.h's cam_detail::kStored).
 constexpr Span kOwned[] = {
     {0x169890, 0x169890, 0x169950},  // the 48 cameras' live flags (a word each)
-    {0x166e00, 0x166e04, 0x166fd0},  // the previous camera .. v_166fc0 (the hero's smoothed position, offsets and headings,
+    {0x166e00, 0x166e00, 0x166fd0},  // the active and the previous camera .. v_166fc0 (the hero's smoothed position, offsets and headings,
                                      // the springs' velocities f_166e20 / v_166e60, the transition's words)
     {0x166e00, 0x167010, 0x167014},  // the follow camera's hook
     {0x166e00, 0x167018, 0x16701c},  // the frame count
