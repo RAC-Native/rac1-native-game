@@ -159,6 +159,21 @@ it takes the `.bak` (the save before), else a `.tmp` that reads whole, with a li
 (damaged): its `.bak` is taken, with a line; with none (or none readable) the slot is empty, with a line. The damaged
 file stays as it is until the slot is saved again.
 
+**A store that fails.** A save that cannot be written (the saves folder not writable or a file standing in its place, a
+`save<N>.r1s.tmp` that is a folder, a `save<N>.r1s.bak` that is a folder with something in it) is not stored: one line,
+`[saves] save N not stored: <path>: <why>`, the game's own error for a save that failed (0x2c, the one the Save page and the
+planet change's save show), no crash. The file before is never touched until the new one is whole, so it stays as it was
+(a folder that was in the way of a `.tmp` or `.bak` stays too), and the slot keeps the save it had in memory. Once the cause
+is gone the next save into the slot works; a `.bak` is then made from the file that was there. With the saves folder
+itself unusable, the card folder's older saves are shown (their import is refused with a line) and nothing is written. A
+marker (`save<N>.used`) that cannot be written does not fail a store: the slot has no marker until its next store, so a
+card folder's older save of that slot could be imported again if the slot is deleted meanwhile.
+
+**A card folder with a slot's files missing.** The game makes all five `save<N>.bin` when it makes its directory, so a
+missing one comes only from a hand-edited folder. In the r1s form the slot is empty and nothing else changes. In the card
+form the game's read of that slot's summary fails (its error 0x16) and its card machine checks the card again; the other
+slots' lists and loads are as in the r1s form.
+
 **New Game** writes the disc's default save into its slot like any save, so it becomes a `.r1s`. A slot with no `.r1s`
 shows as empty.
 

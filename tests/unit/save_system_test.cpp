@@ -501,6 +501,242 @@ void card_part(const fs::path& dir, const fs::path& tmp) {
     fs::remove_all(saves, ec);
 }
 
+// What the level mods' owner and the quick rings' owner do with a save's items, as plain functions (the real owners are the
+// game's code): a level item of a mod that is not on is kept as read and put again with its "made on it" word cleared; the rings'
+// item is kept as read. A save made of such items goes through both forms and is made again.
+namespace {
+struct Carry {
+    std::vector<std::vector<uint8_t>> levels;  // the level mods' items read, in order
+    std::vector<uint8_t> rings;
+};
+void carry_read(const ss::ItemList& items, Carry& c) {
+    c = Carry{};
+    for (const ss::ItemList::Entry& e : items.entries) {
+        if (e.item.id == 0x200) c.levels.push_back(e.item.bytes);
+        else if (e.item.id == 0x400) c.rings = e.item.bytes;
+    }
+}
+ss::ItemList carry_write(const Carry& c) {
+    ss::ItemList out;
+    for (std::vector<uint8_t> raw : c.levels) {
+        if (raw.size() >= 8) std::fill(raw.begin() + 4, raw.begin() + 8, uint8_t{0});
+        out.put(ss::ItemChunk::LevelMods, 0x200, raw);
+    }
+    if (!c.rings.empty()) out.put(ss::ItemChunk::QuickRings, 0x400, c.rings);
+    return out;
+}
+// a level mod's item as level_slots writes it: version 1, on, from, the level.id, the records
+std::vector<uint8_t> level_item(const std::string& id, uint32_t on, int32_t from, const std::vector<uint8_t>& records) {
+    std::vector<uint8_t> it;
+    for (uint32_t v : {1u, on, static_cast<uint32_t>(from), static_cast<uint32_t>(id.size())}) {
+        const std::vector<uint8_t> w = word(v);
+        it.insert(it.end(), w.begin(), w.end());
+    }
+    it.insert(it.end(), id.begin(), id.end());
+    const std::vector<uint8_t> n = word(static_cast<uint32_t>(records.size()));
+    it.insert(it.end(), n.begin(), n.end());
+    it.insert(it.end(), records.begin(), records.end());
+    return it;
+}
+}  // namespace
+
+void carry_part(const fs::path& tmp) {
+    std::printf("level items of a mod that is not installed, and the quick rings, through both forms\n");
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    const fs::path saves = tmp / "saves";
+    // a save made on a mod's level (two level mods' items, the first one "on", and the rings' item)
+    const std::vector<uint8_t> ring_item = {1, 2, 3, 0, 5, 0, 7, 0, 9, 0, 11, 12, 0, 0, 15, 0, 0, 18};
+    ss::ItemList made;
+    made.put(ss::ItemChunk::Settings, 1, std::vector<uint8_t>{2});
+    made.put(ss::ItemChunk::LevelMods, 0x200, level_item("ghost-mod", 1, 4, pattern(40, 5)));
+    made.put(ss::ItemChunk::LevelMods, 0x200, level_item("other-mod", 0, -1, pattern(9, 6)));
+    made.put(ss::ItemChunk::QuickRings, 0x400, ring_item);
+    ss::SlotFiles f = files_of(synthetic(31, false));
+    f.pc = true;
+    f.pc_bytes = made.pc_bytes();
+
+    // the card form: the bytes of the .pc as they are; the owners read them (the two level items and the rings), write them again:
+    // the same items but for the "made on it" word of the first, and the order of the card form's .pc (put order)
+    ss::ItemList card_items;
+    CHECK(ss::ItemList::from_pc(f.pc_bytes, card_items));
+    Carry c;
+    carry_read(card_items, c);
+    CHECK(c.levels.size() == 2 && c.rings == ring_item);
+    const ss::ItemList again = carry_write(c);
+    CHECK(again.chunk(ss::ItemChunk::LevelMods).size() == 2 && again.chunk(ss::ItemChunk::QuickRings).size() == 1);
+    CHECK(again.chunk(ss::ItemChunk::QuickRings)[0].bytes == ring_item);
+    std::vector<uint8_t> first_cleared = made.chunk(ss::ItemChunk::LevelMods)[0].bytes;
+    std::fill(first_cleared.begin() + 4, first_cleared.begin() + 8, uint8_t{0});
+    CHECK(again.chunk(ss::ItemChunk::LevelMods)[0].bytes == first_cleared);
+    CHECK(again.chunk(ss::ItemChunk::LevelMods)[1].bytes == made.chunk(ss::ItemChunk::LevelMods)[1].bytes);  // (not on: unchanged)
+
+    // the r1s form: stored, shown again (the slot's items read), the owners' read and write, stored in another slot: the chunks
+    // LMOD and QRNG hold the same items
+    CHECK(ss::slot_store(saves, kNtsc, 1, f));
+    ss::Slots card{}, shown{};
+    ss::card_slots(saves, kNtsc, tmp / "nocard", card, shown);
+    ss::ItemList slot_items;
+    CHECK(shown[1].pc && ss::ItemList::from_pc(shown[1].pc_bytes, slot_items));
+    CHECK(slot_items.chunk(ss::ItemChunk::LevelMods).size() == 2 && slot_items.chunk(ss::ItemChunk::QuickRings).size() == 1);
+    Carry c2;
+    carry_read(slot_items, c2);
+    CHECK(c2.levels == c.levels && c2.rings == c.rings);
+    ss::SlotFiles g = files_of(synthetic(32, false));
+    g.pc = true;
+    g.pc_bytes = carry_write(c2).pc_bytes();
+    CHECK(ss::slot_store(saves, kNtsc, 2, g));
+    ss::Slots shown2{};
+    ss::card_slots(saves, kNtsc, tmp / "nocard", card, shown2);
+    ss::ItemList slot2_items;
+    CHECK(shown2[2].pc && ss::ItemList::from_pc(shown2[2].pc_bytes, slot2_items));
+    CHECK(slot2_items.chunk(ss::ItemChunk::LevelMods).size() == 2 && slot2_items.chunk(ss::ItemChunk::LevelMods)[0].bytes == first_cleared);
+    CHECK(slot2_items.chunk(ss::ItemChunk::LevelMods)[1].bytes == made.chunk(ss::ItemChunk::LevelMods)[1].bytes);
+    CHECK(slot2_items.chunk(ss::ItemChunk::QuickRings)[0].bytes == ring_item);
+    // (an item of a newer version, its bytes unknown: kept as they are in both forms)
+    ss::ItemList newer;
+    newer.put(ss::ItemChunk::LevelMods, 0x200, std::vector<uint8_t>{9, 0, 0, 0, 1, 0, 0, 0, 0xde, 0xad});
+    ss::SlotFiles h = files_of(synthetic(33, false));
+    h.pc = true;
+    h.pc_bytes = newer.pc_bytes();
+    CHECK(ss::slot_store(saves, kNtsc, 3, h));
+    ss::Slots shown3{};
+    ss::card_slots(saves, kNtsc, tmp / "nocard", card, shown3);
+    ss::ItemList slot3_items;
+    CHECK(shown3[3].pc && ss::ItemList::from_pc(shown3[3].pc_bytes, slot3_items) && slot3_items.chunk(ss::ItemChunk::LevelMods).size() == 1);
+    CHECK(slot3_items.chunk(ss::ItemChunk::LevelMods)[0].bytes == newer.chunk(ss::ItemChunk::LevelMods)[0].bytes);
+    fs::remove_all(tmp, ec);
+}
+
+// A store that fails: what is left on the disk, the slot's file as it was, the next store working once the folder is back
+void failure_part(const fs::path& tmp) {
+    std::printf("stores that fail\n");
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    ss::SlotFiles f = files_of(synthetic(41, true)), g = files_of(synthetic(42, true));
+    auto names = [](const fs::path& dir) {
+        std::vector<std::string> v;
+        std::error_code e;
+        for (const auto& it : fs::directory_iterator(dir, e)) v.push_back(it.path().filename().string());
+        std::sort(v.begin(), v.end());
+        return v;
+    };
+
+    // a file in the saves folder's place: nothing stored, nothing made, the file left as it is; the slots read show nothing
+    const fs::path blocked = tmp / "blocked" / "saves";
+    write_host(blocked, {1, 2, 3});
+    CHECK(!ss::slot_store(blocked, kNtsc, 1, f));
+    CHECK(fs::is_regular_file(blocked) && read_host(blocked) == std::vector<uint8_t>({1, 2, 3}) && !ss::slot_marked(blocked, 1));
+    ss::Slots card{}, shown{};
+    const ss::LoadReport rep = ss::card_slots(blocked, kNtsc, tmp / "nocard", card, shown);
+    CHECK(rep.from_r1s == 0 && rep.imported == 0 && !shown[1].bin);
+    // the folder back (the file taken away): the next store works, with its marker, and no .tmp / .bak is left
+    fs::remove(blocked, ec);
+    CHECK(ss::slot_store(blocked, kNtsc, 1, f));
+    CHECK(names(blocked) == std::vector<std::string>({"save1.r1s", "save1.used"}));
+
+    // a store over a file already there, failing at its first step (the .tmp's name is a folder): the file and the folder stay, the
+    // file's bytes as they were; once the folder is gone the next store works and keeps the one before as .bak
+    const fs::path saves = tmp / "saves";
+    CHECK(ss::slot_store(saves, kNtsc, 2, f));
+    const std::vector<uint8_t> before = read_host(ss::slot_path(saves, 2));
+    fs::path tmpname = ss::slot_path(saves, 2);
+    tmpname += ".tmp";
+    fs::create_directories(tmpname / "inside");
+    CHECK(!ss::slot_store(saves, kNtsc, 2, g));
+    CHECK(read_host(ss::slot_path(saves, 2)) == before && fs::is_directory(tmpname));
+    CHECK(names(saves) == std::vector<std::string>({"save2.r1s", "save2.r1s.tmp", "save2.used"}));
+    fs::remove_all(tmpname, ec);
+    CHECK(ss::slot_store(saves, kNtsc, 2, g));
+    fs::path bakname = ss::slot_path(saves, 2);
+    bakname += ".bak";
+    CHECK(read_host(bakname) == before && read_host(ss::slot_path(saves, 2)) != before);
+    CHECK(names(saves) == std::vector<std::string>({"save2.r1s", "save2.r1s.bak", "save2.used"}));
+
+    // the file before cannot be kept as .bak (its name is a folder with something in it): the new file is not put in place, its
+    // .tmp is removed, the file stays as it was
+    const std::vector<uint8_t> now = read_host(ss::slot_path(saves, 2));
+    fs::remove(bakname, ec);
+    fs::create_directories(bakname / "inside");
+    write_host(bakname / "inside" / "x", {7});
+    CHECK(!ss::slot_store(saves, kNtsc, 2, f));
+    CHECK(read_host(ss::slot_path(saves, 2)) == now && fs::is_directory(bakname));
+    CHECK(names(saves) == std::vector<std::string>({"save2.r1s", "save2.r1s.bak", "save2.used"}));
+    fs::remove_all(bakname, ec);
+    CHECK(ss::slot_store(saves, kNtsc, 2, f) && read_host(bakname) == now);
+
+    // a folder that cannot be written (permissions): skipped where the folder stays writable (the account is not restricted, or
+    // the platform has no such permissions)
+    const fs::path ro = tmp / "ro";
+    CHECK(ss::slot_store(ro, kNtsc, 3, f));
+    const std::vector<uint8_t> ro_before = read_host(ss::slot_path(ro, 3));
+    fs::permissions(ro, fs::perms::owner_read | fs::perms::owner_exec, fs::perm_options::replace, ec);
+    bool writable = false;
+    {
+        std::ofstream probe(ro / "probe");
+        writable = static_cast<bool>(probe);
+    }
+    if (writable) {
+        fs::remove(ro / "probe", ec);
+        std::printf("  (the folder stays writable here: the permission case skipped)\n");
+    } else {
+        CHECK(!ss::slot_store(ro, kNtsc, 3, g));
+        CHECK(read_host(ss::slot_path(ro, 3)) == ro_before);
+        CHECK(names(ro) == std::vector<std::string>({"save3.r1s", "save3.used"}));
+        fs::permissions(ro, fs::perms::owner_all, fs::perm_options::replace, ec);
+        CHECK(ss::slot_store(ro, kNtsc, 3, g) && read_host(ss::slot_path(ro, 3)) != ro_before);
+    }
+    fs::permissions(ro, fs::perms::owner_all, fs::perm_options::replace, ec);
+
+    // a marker that cannot be written (its .tmp's name is a folder): the store itself succeeds (the file is the save), the slot has
+    // no marker, so a card folder's older save of that slot could still be imported at the next start (written down as it is)
+    const fs::path mk = tmp / "marker";
+    fs::path mtmp = ss::slot_marker_path(mk, 4);
+    mtmp += ".tmp";
+    fs::create_directories(mtmp);
+    CHECK(ss::slot_store(mk, kNtsc, 4, f) && fs::exists(ss::slot_path(mk, 4)) && !ss::slot_marked(mk, 4));
+
+    // a slot's file cut short, with its .bak: the .bak's save is shown (a line said), the cut file left; with no .bak the slot is empty
+    // (the .tmp, .bak and file cases are in marker_part)
+    fs::remove_all(tmp, ec);
+}
+
+// A game directory that has some of the slot files only (a card copy with a slot's files taken away): the slots there are shown, the
+// one missing is empty, nothing refused or written
+void missing_part(const fs::path& tmp) {
+    std::printf("a game directory with a slot's files missing\n");
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    ss::Slots c{}, out{};
+    c[0] = files_of(synthetic(51, true));
+    c[1] = files_of(synthetic(52, false));
+    c[2] = files_of(synthetic(53, true));
+    c[3] = files_of(synthetic(54, false));  // (slot 4's files missing)
+    const ss::LoadReport rep = ss::card_slots(tmp / "saves", kNtsc, tmp / "card", c, out);
+    CHECK(rep.imported == 4 && rep.refused == 0 && rep.unreadable == 0);
+    CHECK(out[0].bin && out[1].bin && out[2].bin && out[3].bin && !out[4].bin && !out[4].pc);
+    CHECK(ss::slot_summary(out[4]).level == -1 && !ss::slot_marked(tmp / "saves", 4));
+    // (slot 1's file missing but its .pc there: no save in the slot, the .pc not shown)
+    ss::Slots d{}, out2{};
+    d[1].pc = true;
+    d[1].pc_bytes = ss::ItemList{}.pc_bytes();
+    ss::card_slots(tmp / "saves2", kNtsc, tmp / "card", d, out2);
+    CHECK(!out2[1].bin && !out2[1].pc);
+    fs::remove_all(tmp, ec);
+}
+
+// No owner added: a save has no items and a load reads none (the order of this part before any owner is added)
+void no_owner_part() {
+    std::printf("no owner of the port's items added\n");
+    CHECK(ss::item_owner_count() == 0);
+    CHECK(ss::items_make().entries.empty());
+    ss::ItemList l;
+    l.put(ss::ItemChunk::Settings, 1, std::vector<uint8_t>{1});
+    const std::vector<uint8_t> pc = l.pc_bytes();
+    CHECK(ss::items_apply(&pc) == ss::Applied::Ok);
+    CHECK(ss::items_apply(nullptr) == ss::Applied::None);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -514,9 +750,13 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    no_owner_part();
     synthetic_part(tmp / "synthetic");
     marker_part(tmp / "marker");
     items_part(tmp / "items");
+    carry_part(tmp / "carry");
+    failure_part(tmp / "failure");
+    missing_part(tmp / "missing");
     if (!card.empty()) card_part(card, tmp);
     else std::printf("the card folder: none given, skipped\n");
     std::printf("save_system_test: %d checks, %d failed\n", g_checks, g_failed);
