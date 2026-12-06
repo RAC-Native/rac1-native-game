@@ -3,6 +3,56 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
+## Unreleased
+
+### Graphics
+- **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an
+  external one. Automatic (the default) is the best one that works, as before. The choice is kept by name and UUID and takes
+  effect at the next start; if that GPU is not there (an unplugged external one) the game starts on Automatic and the log says
+  why. The row is greyed with the OpenGL renderer. `RAC1_GPU=<number|name part>` chooses for one run, and the log lists the
+  devices (`[gpu] Vulkan devices: ...`). The row shows a short name ("RTX 4070 Ti", "Radeon 890M"; the full name is in its
+  help line and the saved file).
+- **Leaving the Display page after changing the GPU or the Renderer row asks to restart**: a popup, "Restart Now / Later" (not while stepping the values, and not when the row is set back); Restart Now closes the game and
+  starts it again with the same arguments (the pause menu's says that progress since the last save is lost). The debug
+  menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
+
+### Fixes
+- **Water Reflections Medium: no more bright, flickering patches on the far sea** (#176), Pokitaru's most of all. The planar
+  view's sky keeps the last sky layer's alpha (0 over the haze above the horizon, partial between the clouds), so the water took
+  the reflected sky there as nothing and added it over the cube map: an over-bright band with a hard edge that changed with the
+  clouds and the camera. Whatever the planar view drew now counts as there (as Low's sky faces already did). Graphics: Original
+  and the RT values are unchanged.
+- **The hoverboard turns fully with the keyboard** (#186). The board steers toward the stick's direction, so A / D with W
+  held asked for half the turn of a stick pushed to the side, and W with the Right arrow did not turn at all. On the board a
+  held side key (A / D or the Left / Right arrows) now steers as the stick pushed fully to that side and W / Up is let go
+  while it is held (W does not speed the board); S with a side key keeps the sharper turn. A gamepad is unchanged.
+- **PAL discs: Ratchet moves left and right again while hanging from a ledge** (#130, #168), on Aridia's construction site
+  and the other levels where it failed. The PAL setup left the shimmy's speed tables (and a few other values: the boss
+  bar, the race HUD's words) at the NTSC addresses on 13 levels, so the game read a speed of 0. The PAL maps now place them
+  by their bytes; NTSC-U is unchanged. Run the setup again to pick it up.
+- **An item that cannot be held is no longer equipped from the Quick Select, which crashed the game** (#178). A pack (the
+  Heli-Pack, say) in a Quick Select place made the hero load a weapon class it does not have when it was equipped. With the Advanced settings on, a place
+  now holds only a held item (a weapon or a gadget such as the Swingshot): any other item shows an empty place and is never
+  equipped, and the places of a save that already hold one are emptied once a level is running (`[quick rings] ... emptied` in
+  the log, with the Advanced settings on). The Quick Select Rings' new-item rule is the game's: only a held item goes to a free place. Nothing changes for
+  a save without such an item.
+- **The main menu's Exit button keeps its text and closes the game after a visit to Options > Language** (#187, #137).
+  The Language page's texts ran past their memory block into the Exit button's and page's, so the button lost its text and
+  choosing it left the menu stuck (Alt+F4 was the only way out). The texts now fit their block. Any disc and language.
+
+- **The setup checks the free disk space before it writes, and says when the disk is full** (#189). A disk that filled
+  up during the setup made a step fail with a generic error ("Generating the moby models and textures failed") and could
+  leave a half-made install behind. The setup now adds up what its steps still have to write (about 7.5 GB for a first
+  setup; a run again needs only what changed) and stops at once with how much is free, how much is needed and where; a
+  disk that fills up anyway is reported as "The disk is full", and a step that did not finish is never recorded as made,
+  so the next setup makes it again (its record was kept before, when a re-run of a step with some files gone failed).
+
+### Fixes (Windows)
+- **The setup stops at once in a folder with accents in its path** (#185), with a clear message to move the game to a
+  plain path such as `C:\Games\rac1-native`. The build tools live in the game's folder and CMake could not read their
+  certificates from such a path: the build failed after the tools' download with "error adding trust anchors from
+  file".
+
 ## 0.8.3
 
 A hotfix for Windows.

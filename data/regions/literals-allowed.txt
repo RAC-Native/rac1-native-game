@@ -52,3 +52,8 @@ SCES-50916-2.00.txt  14  00161a60  class 211's light radius: the disc's word at 
 # two-word proof reads a word that is not that word's place
 SCES-50916-2.00.txt  15  00161a04  class 221's wait top: the word matches at 0x161a84; the next word is on the next line (+0x84)
 SCES-50916-2.00.txt  15  00161a0c  class 233's bob height: the word matches at 0x161a90; the next word is on the next line
+# The level literals (L<n>_ADDR) the runtime takes past the end of a run: class 1111's camera place (shared_class1111.cpp),
+# a bss word right after the Vendor's block, which the 1.02 build shortened by one word: the block's last run's
+# displacement (+0x7c) takes it on, and no other address lands there
+SCES-50916-2.00.txt  11  00162840  class 1111's last camera place: bss after the Vendor's block (+0x7c, its last run's)
+SCES-50916-2.00.txt  16  00162240  class 1111's last camera place: bss after the Vendor's block (+0x7c, its last run's)
