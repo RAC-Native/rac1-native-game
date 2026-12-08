@@ -655,4 +655,22 @@ const GpuImage& dummy_depth_cube_array() { return g_dummy_dcube; }
 
 void register_shutdown_callback(void (*fn)()) { mtl::register_shutdown_callback(fn); }
 
+// What Metal does not have here, as a Vulkan device without it answers: no ray queries (the Water Reflections' RT values
+// stay off), no fragment shading rate, no GPU frame timing (-1: none measured), no present feedback.
+bool rt_enabled() { return false; }
+bool has_shading_rate() { return false; }
+uint32_t as_scratch_alignment() { return 256u; }
+VkDeviceAddress buffer_address(VkBuffer) { return 0; }
+void set_frame_timing(bool) {}
+double last_frame_gpu_ms(uint64_t* frame) {
+    if (frame != nullptr) *frame = 0;
+    return -1.0;
+}
+double last_fence_wait_ms() { return 0.0; }
+void set_force_fifo(bool) {}
+bool present_feedback_supported() { return false; }
+void set_present_feedback(bool) {}
+void poll_presents() {}
+void take_present_times(std::vector<std::chrono::steady_clock::time_point>&) {}
+
 }  // namespace rac1::vk

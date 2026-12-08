@@ -37,6 +37,10 @@ SPIRV_CROSS = "spirv-cross"
 VERTEX_BUFFER_BASE = 30
 VERTEX_BUFFER_MAX = 4
 
+# Shaders the Metal renderer never uses: Water Reflections' ray-traced variants (made only when mrp_rt_supported(), which
+# vk::rt_enabled() keeps false on Metal; their 64 sampled textures are past Metal's 16 samplers a stage and did not compile)
+VULKAN_ONLY = {"kMrpVu7FsRt", "kMrpVu7FsRtHalf", "kMrpVu7FsRtUp"}
+
 WORLD_TEXS_GL = "layout(set = 0, binding = 4) uniform sampler2DArray uTexs[16];"
 WORLD_TEXS_MTL = "layout(set = 2, binding = 0) uniform sampler2DArray uTexs[16];"
 
@@ -289,6 +293,8 @@ def main():
     ]
     with tempfile.TemporaryDirectory() as td:
         for name, stage, src in vk.SHADERS:
+            if name in VULKAN_ONLY:
+                continue
             msrc = metal_source(name, stage, src)
             msl, pre = translate(name, stage, msrc, td)
             res, push = resources(pre)
@@ -318,12 +324,14 @@ def main():
             used = [i for (_, _, k, i) in entries if k == "buffer"] + ([push_idx] if push_idx >= 0 else []) + ([argbuf] if argbuf >= 0 else [])
             if used and max(used) >= VERTEX_BUFFER_BASE - VERTEX_BUFFER_MAX + 1:
                 raise SystemExit(f"gen_metal_shaders: {name} uses buffer {max(used)}, which a vertex buffer may take")
-            # every resource of the GLSL that is used must have been found
+            # every resource of the GLSL that is used must have been found (a block's struct alone is not a use:
+            # SPIRV-Cross keeps the struct of a block the shader never reads, without an argument for it)
             found = {(s, b) for s, b, k, i in entries}
+            body = re.sub(r"^\s*struct\s+\w+\s*$", "", msl, flags=re.M)
             for s, b, kind, ident in res:
                 if s == 2:
                     continue
-                if (s, b) not in found and re.search(rf"\b{ident}\b", msl):
+                if (s, b) not in found and re.search(rf"\b{ident}\b", body):
                     raise SystemExit(f"gen_metal_shaders: {name}: {ident} (set {s}, binding {b}) not found in the MSL signature")
             text = f"// {name} ({stage}): made by tools/gen_metal_shaders.py from tools/gen_vk_shaders.py - do not edit.\n" + msl
             if ")rac1src" in text:
@@ -336,7 +344,7 @@ def main():
     sources.append("")
     write_if_changed(os.path.join(out_dir, "mtl_shader_table.inc"), "\n".join(table))
     write_if_changed(os.path.join(out_dir, "mtl_shader_sources.inc"), "\n".join(sources))
-    print(f"[metal] {len(vk.SHADERS)} shaders made with {os.path.basename(GLSLC)} and {os.path.basename(SPIRV_CROSS)}")
+    print(f"[metal] {len(vk.SHADERS) - len(VULKAN_ONLY)} shaders made with {os.path.basename(GLSLC)} and {os.path.basename(SPIRV_CROSS)}")
 
 
 if __name__ == "__main__":
