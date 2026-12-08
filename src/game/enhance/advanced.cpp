@@ -10,6 +10,9 @@
 // The block ADV (EE RAM 0xf0000..0xf2000) is in the PS2 kernel's first megabyte: the port's
 // kernel is the host's, so nothing of the game or the runtime lives there. Its second half (0xf1000..) is the Bug Fixes
 // page's (bug_fixes.cpp).
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
@@ -27,6 +30,7 @@
 #include <game/ovl/ovl_reloc.h>
 
 #include <game/lib/libmc.h>
+#include <game/save/save_system.h>
 
 #include <platform/platform.h>
 
@@ -36,6 +40,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -136,7 +141,7 @@ static_assert(6 * T_COUNT * STRING_SIZE <= 0x3000, "the Advanced page's texts fi
 
 // The page's rows: the name in the settings file, the id in the saves' files (never reused),
 // the byte, the name's text, the values' texts (the byte's value is the index; value 0 is the
-// default: the original's behaviour, or for a console compromise removed ("faithful
+// default unless the row's `def` says another: the original's behaviour, or for a console compromise removed ("faithful
 // to the game's code, not to the PS2's limits") the port's - Fades: 0 fast, 1 the original's),
 // whether the row is kept with the saves, and whether it is global: a setting of the whole game, not of a playthrough,
 // shown on the main menu's Advanced page (the others, a playthrough's settings, on the pause menu's)
@@ -148,6 +153,7 @@ struct Row {
     int32_t values[4];
     bool in_saves = true;
     bool global = false;
+    uint8_t def = 0;  // the value where no preferences file names the row (the 1.02 rows: 1, on)
 };
 constexpr Row SETTINGS_ROWS[] = {
     {"quick_select_pause", 1, QS_PAUSE, T_QUICK_SELECT, {T_NORMAL, T_PAUSE, -1, -1}},
@@ -162,9 +168,11 @@ constexpr Row SETTINGS_ROWS[] = {
     {"cut_content", 12, CUT_CONTENT, T_CUT_CONTENT, {T_OFF, T_ON, -1, -1}, false, true},  // (global: the main menu's page)
     {"corrected_texts", 13, CORRECTED_TEXTS, T_CORRECTED_TEXTS, {T_OFF, T_ON, -1, -1}, false, true},  // (shown with a data disc
                                                                                                        // that gives the texts)
-    {"fixes_102", 14, FIXES102, T_FIXES102, {T_OFF, T_ON, -1, -1}, false, true},  // (global)
-    {"gameplay_102", 15, GAMEPLAY102, T_GAMEPLAY102, {T_OFF, T_ON, -1, -1}, false, true},  // (global)
+    {"fixes_1_02", 14, FIXES102, T_FIXES102, {T_OFF, T_ON, -1, -1}, false, true, 1},  // (global; on unless turned off)
+    {"gameplay_1_02", 15, GAMEPLAY102, T_GAMEPLAY102, {T_OFF, T_ON, -1, -1}, false, true, 1},  // (global; on unless turned off)
 };
+// (the keys "fixes_102" and "gameplay_102" were these two rows while they were off by default: a settings file that has
+// them loads, the values ignored, so the rows start on for everyone)
 // (ids 7 and 8, keys "ship" and "clank": the ship selector and Clank's movement, removed; a settings file or a save
 // that has them loads, the values ignored. Id 11, key "voice_step": the Voice row, now on the Language page
 // (language.cpp), never written with the saves. Ids 32..56: the Display and Graphics pages' settings and the mode, written
@@ -289,6 +297,8 @@ void settings_load() {
     if (g_loaded) return;
     g_loaded = true;
     if (g_advanced_disabled) return;  // (every setting 0: off)
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.def != 0) sb(r.byte, r.def);  // (the rows whose default is not 0; the file's value over it)
     if (!prefs_read(prefs_path()) && std::getenv("RAC1_ADVANCED_FILE") == nullptr) prefs_read("advanced_options.txt");
     if (lbu(CONTROLS) != 0 && lbu(MOVEMENT) == 0) sb(MOVEMENT, 1);  // (Aiming = Modern needs the strafe)
     if (fades_env() >= 0) sb(FADES, static_cast<uint32_t>(fades_env()));  // (the switch over the preferences, not saved unless changed)
@@ -335,69 +345,58 @@ std::string save_file_path(int32_t n) {
     return dir + "/save" + std::to_string(n) + ".pc";
 }
 
-// orig: (none) — enhancement: the settings as a save file's bytes
-std::vector<uint8_t> save_file_make() {
-    std::vector<uint8_t> d = {'R', '1', 'P', 'C'};
-    auto u16 = [&d](uint32_t v) {
-        d.push_back(static_cast<uint8_t>(v));
-        d.push_back(static_cast<uint8_t>(v >> 8));
-    };
-    u16(SAVE_VERSION);
-    u16(0);  // (the count, below)
-    uint32_t count = 0;
+// orig: (none) — enhancement: the settings' items put into a save's item list (the settings' owner of the save system's
+// items: the other owners' come after, save_system.h)
+void settings_items_put(save_system::ItemList& out) {
     for (const Row& r : SETTINGS_ROWS) {
         if (!r.in_saves) continue;
-        u16(r.id);
-        u16(1);
-        d.push_back(lbu(r.byte));
-        ++count;
+        const uint8_t v = lbu(r.byte);
+        out.put(save_system::ItemChunk::Settings, r.id, std::span<const uint8_t>(&v, 1));
     }
     // the mode (37; the ids 32..56 around it were the Display and Graphics pages' settings, the machine's now: not written)
     if (g_game_mode != GAME_MODE_NONE) {
-        u16(MODE_ITEM);
-        u16(1);
-        d.push_back(static_cast<uint8_t>(g_game_mode));
-        ++count;
+        const uint8_t v = static_cast<uint8_t>(g_game_mode);
+        out.put(save_system::ItemChunk::Settings, MODE_ITEM, std::span<const uint8_t>(&v, 1));
     }
-    count += level_slots_pc_items(d);  // the level mods' progress (src/host/level_slots.h): only when there is some
-    count += mod_code_pc_items(d);     // the mods' code's own (src/host/mod_code.h): only when there is some
-    count += quick_rings_pc_items(d);  // quick select rings 2 and 3 (src/host/quick_rings.h): only when there is some
-    d[6] = static_cast<uint8_t>(count);
-    d[7] = static_cast<uint8_t>(count >> 8);
-    return d;
 }
 
-// orig: (none) — enhancement: a save file's settings applied; false when it is not one
-bool save_file_apply(const std::vector<uint8_t>& d) {
-    if (d.size() < 8 || d[0] != 'R' || d[1] != '1' || d[2] != 'P' || d[3] != 'C') return false;
-    auto u16 = [&d](size_t at) { return static_cast<uint32_t>(d[at] | (d[at + 1] << 8)); };
-    const uint32_t count = u16(6);
-    size_t at = 8;
-    g_game_mode = GAME_MODE_NONE;  // (a save of before the mode: none known)
-    for (uint32_t i = 0; i < count && at + 4 <= d.size(); ++i) {
-        const uint32_t id = u16(at), size = u16(at + 2);
-        at += 4;
-        if (at + size > d.size()) break;
-        if (level_slots_pc_item(id, d.data() + at, size) || mod_code_pc_item(id, d.data() + at, size) ||  // the mods' (level_slots.h, mod_code.h)
-            quick_rings_pc_item(id, d.data() + at, size)) {  // quick select rings 2 and 3 (quick_rings.h)
-            at += size;
-            continue;
-        }
-        for (const Row& r : SETTINGS_ROWS)
-            if (r.in_saves && r.id == id && size >= 1 && d[at] < row_values(r)) sb(r.byte, d[at]);
-        // the mode: an older save's Experimental (3: Modern plus Graphics Enhanced, High) is Modern, its gameplay rows
-        // are Modern's; the Display and Graphics items (32..56) are the machine's settings now: never applied
-        if (id == MODE_ITEM && size >= 1 && d[at] >= GAME_MODE_ORIGINAL && d[at] <= 3) g_game_mode = d[at] == 3 ? GAME_MODE_MODERN : d[at];
-        at += size;
-    }
+// orig: (none) — enhancement: the settings as a save file's bytes (every owner's items: save_system.h)
+std::vector<uint8_t> save_file_make() { return save_system::items_make().pc_bytes(); }
+
+// orig: (none) — enhancement: a settings item of a save applied (true for every item of the settings' chunk: a row it does
+// not know is left)
+bool settings_item_read(uint32_t id, const uint8_t* p, uint32_t size) {
+    if (save_system::item_chunk(static_cast<uint16_t>(id)) != save_system::ItemChunk::Settings) return false;
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.in_saves && r.id == id && size >= 1 && p[0] < row_values(r)) sb(r.byte, p[0]);
+    // the mode: an older save's Experimental (3: Modern plus Graphics Enhanced, High) is Modern, its gameplay rows
+    // are Modern's; the Display and Graphics items (32..56) are the machine's settings now: never applied
+    if (id == MODE_ITEM && size >= 1 && p[0] >= GAME_MODE_ORIGINAL && p[0] <= 3) g_game_mode = p[0] == 3 ? static_cast<uint32_t>(GAME_MODE_MODERN) : static_cast<uint32_t>(p[0]);
     return true;
 }
+
+// orig: (none) — enhancement: a save file's items applied, every owner's (null: the slot has no file, an older save)
+save_system::Applied save_file_apply(const std::vector<uint8_t>* d) { return save_system::items_apply(d); }
+
 
 // orig: (none) — enhancement: n bytes (a multiple of 4) copied in EE RAM
 void ee_copy(uint32_t dst, uint32_t src, uint32_t n) {
     for (uint32_t i = 0; i < n; i += 4) sw(dst + i, lwu(src + i));
 }
 }  // namespace
+
+// orig: (none) — enhancement (advanced.h): this owner added to the save system's list
+void advanced_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "settings";
+    o.order = 0;
+    o.write = settings_items_put;
+    o.reset = [](bool items) {
+        if (items) g_game_mode = GAME_MODE_NONE;  // (a save of before the mode: none known)
+    };
+    o.read = settings_item_read;
+    save_system::item_owner_add(o);
+}
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_load() { settings_load(); }
@@ -646,7 +645,7 @@ bool advanced_picture_take(uint32_t buf) {
 // orig: (none) — enhancement (advanced.h)
 void advanced_save_written(int32_t slot) {
     settings_load();
-    if (mc_card_file_write(save_file_path(slot), save_file_make()))
+    if (save_system::items_write(slot, save_file_make()))  // (save<N>.pc, or the slot's .r1s: save_system.h)
         std::printf("[advanced] settings saved with save %d (%s)\n", slot, save_file_path(slot).c_str());
 }
 
@@ -654,17 +653,11 @@ void advanced_save_written(int32_t slot) {
 void advanced_save_loaded(int32_t slot) {
     settings_load();
     language_game_state_read();  // (the Subtitles choice over the save's)
-    level_slots_pc_reset();      // (the level mods' items of the save before: gone)
-    mod_code_pc_reset();
-    quick_rings_pc_reset();      // (rings 2 and 3 of the save before: gone; a save without them has them empty)
+    // (each owner's state of the save before is dropped, the items read, then each owner told: level_slots.cpp, mod_code.cpp,
+    // quick_rings.cpp, session_runtime.cpp)
     std::vector<uint8_t> d;
-    if (!mc_card_file_read(save_file_path(slot), d)) {  // an older save: the settings kept
-        if (g_mod_code_any) mod_code_save_loaded();  // (the plugins: no bytes of theirs)
-        return;
-    }
-    if (save_file_apply(d)) {
-        level_slots_save_loaded();  // (a save made on a level mod's level: back there, or the planet prompt)
-        if (g_mod_code_any) mod_code_save_loaded();  // (the plugins with no bytes in it: theirs reset)
+    const bool have = save_system::items_read(slot, d);
+    if (save_file_apply(have ? &d : nullptr) == save_system::Applied::Ok) {
         if (lbu(CONTROLS) != 0 && lbu(MOVEMENT) == 0) sb(MOVEMENT, 1);  // (Aiming = Modern needs the strafe)
         std::printf("[advanced] settings loaded with save %d (mode %s)\n", slot,
                     g_game_mode == GAME_MODE_ORIGINAL ? "Original" : g_game_mode == GAME_MODE_MODERN ? "Modern" : "unknown");
@@ -673,7 +666,7 @@ void advanced_save_loaded(int32_t slot) {
 
 // orig: (none) — enhancement (src/host/level_slots.h)
 bool advanced_save_file_read(int32_t slot, std::vector<uint8_t>& out) {
-    return mc_card_file_read(save_file_path(slot), out);
+    return save_system::items_read(slot, out);
 }
 
 namespace {
@@ -786,8 +779,6 @@ void advanced_set_original_fades(bool on) {
 
 namespace {
 constexpr uint32_t PAD = 0x0013c940;
-constexpr uint32_t HERO = 0x0013f350;          // the player block (g::PLAYER)
-constexpr OvConst<0x00166dd8u> CAMERA_YAW{};  // the camera's heading (0x166dc0 +0x18)
 constexpr float AIM_SPEED = 1.0f;              // the move speed while aiming, of the stick's (0.7 felt slow)
 constexpr float LEG_TWIST_SIGN = 1.0f;         // the turn's sense in the joints' space (see advanced_pose_hook)
 constexpr float AIM_SNAP = 0.6f;               // within this of the aim (radians) Ratchet is put on it
@@ -809,7 +800,7 @@ float mouse_yaw(float dx) { return lbu(0x0015edb4) != 0 ? dx : -dx; }
 // orig: (none) — enhancement: R&C 3's stick tilt (UYA 0x4ea9a8): the mean of the stick's square and
 // round lengths, at most 1 (R&C1 0x211830: the round length) — full sooner on the diagonals
 float rac3_tilt() {
-    const float x = lwc1(HERO + 0x1d20), y = lwc1(HERO + 0x1d24);
+    const float x = hero_view().stick_move.x, y = hero_view().stick_move.y;
     const float sq = abs_f(x) < abs_f(y) ? abs_f(y) : abs_f(x);
     const float t = (sq + sqrt_f(x * x + y * y)) * 0.5f;
     return t < 1.0f ? t : 1.0f;
@@ -834,7 +825,7 @@ bool aim_state(int32_t st) {
 // point). There the hero's frame is the surface's: his heading +0x98 is in it and "horizontal" is along it, so the modern
 // controls' rules made for the world's up (the aim's heading and pitch held on the camera's, R&C 3's run speed, turn and
 // stop on the world's x / y) are not applied: the original's own rules hold there
-bool on_magnet() { return lbu(HERO + 0x20b3) != 0 || lh(HERO + 0x308) != 0; }
+bool on_magnet() { return hero_view().move_mode != 0 || hero_view().half_308 != 0; }
 }  // namespace
 
 // orig: (none) — enhancement (advanced.h)
@@ -846,11 +837,11 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
     if (lbu(MOVEMENT) == 0 || lw(OV(0x0015f5c4)) != 0) return held;
     // as Ratchet, Clank and Giant Clank (the hero's form +0x20a4: 1 / 2; #129: their stand and walk are aim_state's too,
     // L1 keeps their first-person view 1, R2 is Giant Clank's missiles); not in the Hologuise (3), whose states have no strafe
-    if (2 < lbu(HERO + 0x20a4)) return held;
+    if (2 < hero_view().form) return held;
     // on the hoverboard (its states 0x6b..0x6f: Rilgar's and Kalebo III's own code) L2 and R2 stay the game's: they are two
     // of the board's four tricks (its trick code reads R1, L2, R2 and L1 of the pad: L5:0x253850), and the skill point
     // "Tricky" (the Twisty McMarx, 0x13d40f) needs all four in one jump (#28); the board has no strafe or aim
-    const int32_t st = lw(HERO + 0x2084);
+    const int32_t st = hero_view().state;
     if (0x6b <= st && st <= 0x6f) return held;
     if (modern_aim()) {                     // Aiming = Modern: L2 aims (strafing), R2 fires
         g_aim_button = (held & 0x1u) != 0;
@@ -863,7 +854,7 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
 
 // orig: (none) — enhancement (advanced.h)
 bool advanced_strafing() {
-    const int32_t st = lw(HERO + 0x2084);
+    const int32_t st = hero_view().state;
     // (with the modern aim also the gloves' standing throw 0x23: the aim held through it, so the
     // gloves' camera aim and its pitch are those of the reticle when the throw leaves the hand)
     // (not on a magnetic surface, #136: there L2 does nothing, as the original's crouch walk turn does not either)
@@ -884,11 +875,11 @@ float advanced_turn_target(float target, float& k, float& d, float& vmax) {
     k = t * 0.06f;
     d = t * 0.45f;
     vmax = lwc1(0x0015ed6c) * 14.0f;
-    const float aim = g_aim_was ? g_aim_yaw : lwc1(CAMERA_YAW);
+    const float aim = g_aim_was ? g_aim_yaw : camera_view().angles.z;
     // close to the aim: held on it (a spring trails a turning aim); else the spring turns him
-    if (abs_f(angle_sub(aim, lwc1(HERO + 0x98))) < AIM_SNAP) {
-        swc1(HERO + 0x98, aim);
-        swc1(HERO + 0x184, 0.0f);
+    if (abs_f(angle_sub(aim, hero_view().rot.z)) < AIM_SNAP) {
+        hero_view().rot.z = aim;
+        hero_view().yaw_vel = 0.0f;
     }
     return aim;
 }
@@ -899,24 +890,24 @@ void advanced_move_speed() {
         // R&C 3 (UYA 0x4eadd0): the run's speed proportional to
         // the stick, 6.17 u/s at full tilt (R&C1: the table's two steps, 0.9 / 5.7); state 0x73 as
         // R&C1's (x0.8, at least 2.5); not in state 0x3f
-        const int32_t st = lw(HERO + 0x2084);
-        if (st != 0x3f && 0.0f < lwc1(HERO + 0x190)) {
+        const int32_t st = hero_view().state;
+        if (st != 0x3f && 0.0f < hero_view().target_speed) {
             const float fs = lwc1(0x0015ed6c);
             float v = 6.17f * fs * rac3_tilt();
             if (st == 0x73) {
                 v = v * 0.8f;
                 if (v < fs * 2.5f) v = fs * 2.5f;
             }
-            swc1(HERO + 0x190, v);
+            hero_view().target_speed = v;
         }
     }
-    if (advanced_strafing()) swc1(HERO + 0x190, lwc1(HERO + 0x190) * AIM_SPEED);
+    if (advanced_strafing()) hero_view().target_speed = hero_view().target_speed * AIM_SPEED;
 }
 
 // orig: (none) — enhancement (advanced.h)
 float advanced_strafe_accel(float up) {
-    if (lbu(HERO + 0x20a4) == 0 || lbu(HERO + 0x20a4) > 2 || !advanced_strafing()) return up;
-    const int32_t st = lw(HERO + 0x2084);
+    if (hero_view().form == 0 || hero_view().form > 2 || !advanced_strafing()) return up;
+    const int32_t st = hero_view().state;
     if (st != 0x44 && st != 0x50 && st != 0x5b) return up;
     return lwc1(0x0015ed70) * 7.5f;  // (the walks' own step, fs70 x 7.5 x their turn cut: wade_update, clank_walk_update)
 }
@@ -925,12 +916,11 @@ float advanced_strafe_accel(float up) {
 void advanced_aim_before_hero() {
     g_aim_turned = false;
     // a strafe flip ends with the state 0xb: any later 0xb (R1's crouch flip) is the original's
-    if (lw(HERO + 0x2084) != 0xb) g_strafe_flip = false;
+    if (hero_view().state != 0xb) g_strafe_flip = false;
     backpedal_restore();
 }
 
 namespace {
-constexpr OvConst<0x00166e00u> ACTIVE_CAMERA{};  // the active camera object (rows +0..+0x2f, position +0x30)
 constexpr float AIM_TURN_RATE = 0.045f;          // radians a frame at full right stick (about 2.7 rad/s)
 float g_saved_rx = 0.0f;                         // the right stick's x, kept from the camera while aiming
 float g_saved_ry = 0.0f;                         // and its y
@@ -980,11 +970,11 @@ void advanced_aim_before_camera() {
     // the strafe holds the heading (the right stick's x turns it); the modern aim also the pitch
     const bool aim = advanced_strafing(), pitch_aim = aim && modern_aim();
     if (aim && !g_aim_was) {
-        g_aim_yaw = lwc1(CAMERA_YAW);
+        g_aim_yaw = camera_view().angles.z;
         g_release = 0;
     }
     if (pitch_aim && !g_pitch_was) {
-        const uint32_t cam = lwu(ACTIVE_CAMERA);
+        const uint32_t cam = camera_view().active;
         g_aim_pitch = cam != 0 ? camera_pitch(cam) : 0.0f;
         g_pitch_release = 0;
     }
@@ -1041,7 +1031,7 @@ void aim_shoulder(uint32_t cam, bool aiming) {
     if (g_shoulder < target) g_shoulder = g_shoulder + SHOULDER_RATE < target ? g_shoulder + SHOULDER_RATE : target;
     else g_shoulder = target < g_shoulder - SHOULDER_RATE ? g_shoulder - SHOULDER_RATE : target;
     const float w = g_shoulder * g_shoulder * (3.0f - 2.0f * g_shoulder);  // smoothstep
-    const Vec4 pivot = Vec4{lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8) + AIM_PIVOT_HEIGHT, 0.0f};
+    const Vec4 pivot = Vec4{hero_view().pos.x, hero_view().pos.y, hero_view().pos.z + AIM_PIVOT_HEIGHT, 0.0f};
     Vec4 pos = V(cam + 0x30);
     const float side = shoulder_side();
     if (0.0f < w) {
@@ -1059,8 +1049,8 @@ void aim_shoulder(uint32_t cam, bool aiming) {
     // the view ends beside the head, not in it, and is raised when very close
     const float h = g_aim_yaw;
     const Vec4 from = Vec4{pivot.x + sin_vu(h) * side * w, pivot.y - cos_vu(h) * side * w, pivot.z, 0.0f};
-    if (segment_collide_v(from, pos, 0x94, lwu(HERO + 0x2080), nullptr) != 0) {
-        const Vec4 hit = V(OV(0x00173e60));
+    if (segment_collide_v(from, pos, 0x94, hero_view().moby, nullptr) != 0) {
+        const Vec4 hit = coll_hit_point();
         Vec4 d;
         vec3_sub(d, from, hit);
         const float len = vec3_length(d);
@@ -1075,10 +1065,10 @@ void aim_shoulder(uint32_t cam, bool aiming) {
         const float near = vec3_length(r);
         if (near < 1.2f) pos.z = pos.z + (1.2f - near) * 0.6f;
     }
-    lq_sq(OV(0x00166dc0), cam + 0x30);
-    swc1(OV(0x00166dc0), pos.x);
-    swc1(OV(0x00166dc4), pos.y);
-    swc1(OV(0x00166dc8), pos.z);
+    camera_view().position.copy_from_ee(cam + 0x30);
+    camera_view().position.x = pos.x;
+    camera_view().position.y = pos.y;
+    camera_view().position.z = pos.z;
 }
 
 // orig: (none) — enhancement: while aiming the camera held on the aim's pitch, turned about the point
@@ -1093,7 +1083,7 @@ void aim_pitch_hold(uint32_t cam, bool aiming) {
     }
     const float d = (g_aim_pitch - camera_pitch(cam)) * weight;
     if (abs_f(d) < 1e-5f) return;
-    camera_pitch_turn(cam, d * AIM_PITCH_SIGN, lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8) + AIM_PIVOT_HEIGHT);
+    camera_pitch_turn(cam, d * AIM_PITCH_SIGN, hero_view().pos.x, hero_view().pos.y, hero_view().pos.z + AIM_PIVOT_HEIGHT);
 }
 }  // namespace
 
@@ -1108,8 +1098,8 @@ void advanced_aim_after_camera() {
     const bool aiming = g_aim_was && advanced_strafing();  // the heading held (strafe or aim)
     const bool modern = aiming && g_pitch_was;              // the pitch and the shoulder view too
     if (!aiming && g_release <= 0 && g_pitch_release <= 0 && g_shoulder <= 0.0f) return;
-    const uint32_t cam = lwu(ACTIVE_CAMERA);
-    if (cam == 0 || lh(cam + 0x86) != 0 || lw(OV(0x0016c06c)) != 0) {  // the follow camera only
+    const uint32_t cam = camera_view().active;
+    if (cam == 0 || camera_at(cam).type != 0 || lw(OV(0x0016c06c)) != 0) {  // the follow camera only
         g_release = 0;
         g_pitch_release = 0;
         g_shoulder = 0.0f;
@@ -1127,7 +1117,7 @@ void advanced_aim_after_camera() {
             g_release -= abs_f(g_saved_rx) < STICK_TURN ? 1 : 4;
             if (g_release < 0) g_release = 0;
         }
-        float d = angle_sub(g_aim_yaw, lwc1(CAMERA_YAW));
+        float d = angle_sub(g_aim_yaw, camera_view().angles.z);
         if (!aiming && abs_f(d) < 0.005f) g_release = 0;  // caught up
         if (!first) d = d * weight;
         if (1e-5f <= abs_f(d)) {
@@ -1135,11 +1125,11 @@ void advanced_aim_after_camera() {
             // position (not the follow camera's own points and offset while aiming: turning those
             // every frame drew it in to the hero, 6.7 to 0.9 in 240 frames of strafing)
             const float c = cos_vu(d), sn = sin_vu(d);
-            const float px = lwc1(0x0013f3d0), py = lwc1(0x0013f3d4);
+            const float px = hero_view().pos.x, py = hero_view().pos.y;
             for (uint32_t r = 0; r < 0x30; r += 0x10) turn_vec(cam + r, c, sn);
-            turn_point(cam + 0x30, px, py, c, sn);
+            turn_point(camera_at(cam).position.ee_addr(), px, py, c, sn);
             if (first) {
-                const uint32_t w = lwu(cam + 0x70);  // the points 0x2e46b8 carries with the hero, the offset +0x130
+                const uint32_t w = camera_at(cam).work;  // the points 0x2e46b8 carries with the hero, the offset +0x130
                 if (w != 0) {
                     for (const uint32_t o : {0x0u, 0x40u, 0xa0u, 0xd0u}) turn_point(w + o, px, py, c, sn);
                     turn_vec(w + 0x130, c, sn);
@@ -1151,15 +1141,15 @@ void advanced_aim_after_camera() {
     // the view the renderer reads, as camera_update makes it from the active camera (its position
     // moved over the shoulder / out of the walls)
     aim_shoulder(cam, modern && lbu(CONTROLS) != 2);  // (Modern, No Zoom: the view stays at the follow distance, #70)
-    lq_sq(OV(0x00166fd0), cam);
-    lq_sq(OV(0x00166fe0), cam + 0x10);
-    lq_sq(OV(0x00166ff0), cam + 0x20);
+    camera_view().rows.r0.copy_from_ee(cam);
+    camera_view().rows.r1.copy_from_ee(camera_at(cam).rows[1].ee_addr());
+    camera_view().rows.r2.copy_from_ee(camera_at(cam).rows[2].ee_addr());
     Mat4 m;
-    mat3_copy_affine(m, M(OV(0x00166fd0)));
-    mat_to_euler_r(m, V(OV(0x00166dd0)));
+    mat3_copy_affine(m, camera_view().rows.ref());
+    mat_to_euler_r(m, camera_view().angles.ref());
     // the Mirrored Levels cheat (0x15edb4): the view's side row the cross product, as camera_update leaves it (copying the
     // camera's rows undid the mirror while aiming: the level drawn unmirrored with the controls still swapped, issue #95)
-    if (lbu(0x0015edb4) != 0) vec3_cross_ba(V(OV(0x00166fe0)), V(OV(0x00166ff0)), V(OV(0x00166fd0)));
+    if (lbu(0x0015edb4) != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -1168,15 +1158,15 @@ void advanced_aim_after_hero() {
     backpedal_show();
     // the reticle at the screen's centre while aiming (the Blaster, item 0xf, draws its own: its
     // first-person reticle, blaster.cpp), for every item in hand but the wrench (8)
-    if (advanced_aiming() && lbu(HERO + 0x20a4) == 0) {  // (not as Clank: no weapon of his aims at it)
-        const uint32_t item = lwu(HERO + 0x10b8), m = lwu(HERO + 0x2080);
-        if (item != 0xf && item != 8 && m != 0 && lbu(HERO + 0x20ac) == 0) cam_effect_add(m, 0xff0f0fffu, nullptr, 0x26, -1, 1.0f, 0.0f, 90.0f);
+    if (advanced_aiming() && hero_view().form == 0) {  // (not as Clank: no weapon of his aims at it)
+        const uint32_t item = hero_view().slots[0].item.as<uint32_t>(), m = hero_view().moby;
+        if (item != 0xf && item != 8 && m != 0 && hero_view().byte_20ac == 0) cam_effect_add(m, 0xff0f0fffu, nullptr, 0x26, -1, 1.0f, 0.0f, 90.0f);
     }
     if (!advanced_strafing() || g_aim_turned) return;
     // standing still: no state turned the hero this frame, turn him to the camera here
     float k = 0.0f, d = 0.0f, vmax = 0.0f;
     const float target = advanced_turn_target(0.0f, k, d, vmax);
-    swc1(HERO + 0x188, spring_angle(HERO + 0x98, HERO + 0x184, 0, target, k, d, vmax));
+    hero_view().turn_rate = spring_angle_cell(hero_view().rot.z.ref(), hero_view().yaw_vel.cell(), 0, target, k, d, vmax);
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -1189,16 +1179,16 @@ namespace {
 Vec4 aim_shot(const Vec4& from, float speed) {
     // the camera's forward (the view matrix 0x166c80 transposed, as the blaster's first-person aim)
     Mat4 t;
-    mat3_transpose(t, M(OV(0x00166c80)));
+    mat3_transpose(t, camera_view().view_matrices[0].ref());
     Vec4 f = Vec4{0.0f, 0.0f, 1.0f, 0.0f};
     mat4_transform(f, f, t);
     vec3_set_length(f, f, 1.0f);
-    const Vec4 eye = V(OV(0x00166dc0));
+    const Vec4 eye = camera_view().position.ref();
     Vec4 aim;
     vec3_scale(aim, f, AIM_DISTANCE);
     vec3_add(aim, aim, eye);
-    if (segment_collide_v(eye, aim, 0, lwu(HERO + 0x2080), nullptr) != 0 && lwu(OV(0x00173e40) + 0x18) != lwu(HERO + 0x2080)) {
-        const Vec4 hit = V(OV(0x00173e60));
+    if (segment_collide_v(eye, aim, 0, hero_view().moby, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
+        const Vec4 hit = coll_hit_point();
         Vec4 to;
         vec3_sub(to, hit, eye);
         if (2.0f < vec3_length(to)) aim = hit;  // (a hit right at the camera: ignored)
@@ -1229,7 +1219,7 @@ void advanced_aim_shot_hand(uint32_t hand, uint32_t dir) {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_aim_frame_hand(uint32_t hand, uint32_t rows) {
-    if (!advanced_aiming() || lh(HERO + 0x22c8) == 1) return;  // (leaning on a wall: the hand's own frame, as the original)
+    if (!advanced_aiming() || hero_view().leaning == 1) return;  // (leaning on a wall: the hand's own frame, as the original)
     Vec4 from;
     moby_chain_point_v(hand, 0, from);
     const Vec4 f = aim_shot(from, 1.0f);  // forward (row 0), the side (row 1) level, up (row 2) square to both
@@ -1297,16 +1287,16 @@ void item_cycle(int32_t dir) {
         return;
     }
     if (lwu(e + 0x14) != 0) return;  // (another element in the slot)
-    const int32_t st = lw(HERO + 0x2084);
-    const uint32_t mode = lbu(HERO + 0x20a4);
-    if (!aim_state(st) || lbu(HERO + 0x10ac) == 2 || lw(OV(0x0015f594)) != 0 || (mode != 0 && mode != 3)) return;
-    if (!(lbu(HERO + 0x20ac) == 0 || lbu(HERO + 0x20a4) == 1 || lh(HERO + 0x1b2) != 0)) return;
-    if (!(lbu(HERO + 0x20a7) == 0 || lbu(HERO + 0x20a4) == 1 || lh(HERO + 0x1b2) != 0)) return;
+    const int32_t st = hero_view().state;
+    const uint32_t mode = hero_view().form;
+    if (!aim_state(st) || hero_view().slots[0].byte_3c == 2 || lw(OV(0x0015f594)) != 0 || (mode != 0 && mode != 3)) return;
+    if (!(hero_view().byte_20ac == 0 || hero_view().form == 1 || hero_view().half_1b2 != 0)) return;
+    if (!(hero_view().byte_20a7 == 0 || hero_view().form == 1 || hero_view().half_1b2 != 0)) return;
     // the ring closed: its eight items, the quick-select list 0x141ea0 (what quick_select_start puts in the slots); with
     // three rings, the ring it opens on (src/host/quick_rings.h)
     const int ring = quick_rings_shown();
     constexpr int32_t n = 8;
-    const uint32_t now = lwu(HERO + 0x10b8);
+    const uint32_t now = hero_view().slots[0].item.as<uint32_t>();
     int32_t base = dir > 0 ? -1 : n;
     for (int32_t i = 0; i < n; ++i)
         if (quick_rings_item(ring, i) == now) base = i;
@@ -1314,13 +1304,12 @@ void item_cycle(int32_t dir) {
         const int32_t t = ((base + dir * k) % n + n) % n;
         const uint32_t item = quick_rings_item(ring, t);
         if (item == 0 || item == now || !mod_code_weapon_allowed(item)) continue;
-        if (item == 0x18) sb(HERO + 0x1ff5, 1);
-        else sw(HERO + 0x20b8, item);
+        if (item == 0x18) hero_view().byte_1ff5 = 1;
+        else hero_view().slot_requests[0] = item;
         const uint32_t row = item * 0x18 + OV(0x001c40b0);
         if (lhu(row + 8) != 0) {
-            const uint32_t a = item * 4 + 0x0013d428;
             const int32_t max = static_cast<int32_t>(lhu(row + 0xe));
-            if (max < lw(a)) sw(a, static_cast<uint32_t>(max));
+            if (max < inventory_view().ammo[item]) inventory_view().ammo[item] = static_cast<uint32_t>(max);
         }
         return;
     }
@@ -1353,14 +1342,14 @@ bool advanced_mouse_direct() {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_mouse_camera(uint32_t cam, float& b) {
-    if (g_advanced_disabled || cam != lwu(ACTIVE_CAMERA)) return;
+    if (g_advanced_disabled || cam != camera_view().active) return;
     g_follow_ran = true;
-    const uint32_t w = lwu(cam + 0x70), s = w + 0x1a8;
+    const uint32_t w = camera_at(cam).work, s = w + 0x1a8;
     const float dx = g_host_in.look_x, dy = g_host_in.look_y;
     g_host_in.look_x = g_host_in.look_y = 0.0f;  // (once)
     if (dx != 0.0f) {  // (the offset turned by +a turns the view's heading by +a: cam0_turn)
         Vec4& off = V(w + 0x130);
-        vec_rotate_axis(off, off, V(OV(0x00166e30)), mouse_yaw(dx));
+        vec_rotate_axis(off, off, camera_view().axis.ref(), mouse_yaw(dx));
     }
     if ((lw(s + 0x10) & 2) != 0 || CAM_PITCH_DEAD < abs_f(b)) {  // a scripted pitch, or the stick's: theirs
         g_mouse_pitch_on = false;
@@ -1397,8 +1386,8 @@ void advanced_rac3_along_stick() {
     // UYA: the hero moves along the stick (not the facing) while slower than 1.7 u/s, until the
     // turn left is under 5° (R&C1: under 0.3 u/s with the stick past 0.85, until 3°)
     const float fs = lwc1(0x0015ed6c);
-    if (lwc1(HERO + 0x164) < fs * 1.7f) sh(HERO + 0x3b8, 1);
-    if (abs_f(lwc1(HERO + 0x188)) < 0.0873f || lbu(HERO + 0x20a8) != 0) sh(HERO + 0x3b8, 0);
+    if (hero_view().float_164 < fs * 1.7f) hero_view().half_3b8 = 1;
+    if (abs_f(hero_view().turn_rate) < 0.0873f || hero_view().holds != 0) hero_view().half_3b8 = 0;
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -1407,9 +1396,9 @@ float advanced_rac3_run_turn() {
     // 0.008 / 0.15 / 0.1658), no acceleration while turning more than 45° with the stick under
     // 0.9, the target cut at a low stick
     const float t = lwc1(0x0015ed64), fs60 = lwc1(0x0015ed6c) * 60.0f;
-    const float stick = lwc1(HERO + 0x229c), turn = abs_f(lwc1(HERO + 0x188));
-    const bool quick = lh(HERO + 0x3be) != 0;
-    if (lw(HERO + 0x2088) == 1 && !quick) {
+    const float stick = hero_view().stick_tilt, turn = abs_f(hero_view().turn_rate);
+    const bool quick = hero_view().half_3be != 0;
+    if (hero_view().word_2088 == 1 && !quick) {
         sub_00211e30(0, t * 0.037f, t * 0.13f, fs60 * 0.2036f);
     } else if (quick) {
         sub_00211e30(0, t * 0.035f, t * 0.27f, fs60 * 0.1949f);
@@ -1422,7 +1411,7 @@ float advanced_rac3_run_turn() {
     if (stick < 0.75f && 0.611f < turn) {
         float c = 1.0f - 0.4f * turn;
         if (c < 0.0f) c = 0.0f;
-        swc1(HERO + 0x190, lwc1(HERO + 0x190) * c);
+        hero_view().target_speed = hero_view().target_speed * c;
     }
     return stick < 0.9f && 0.785f < turn ? 0.0f : 1.0f;
 }
@@ -1432,15 +1421,15 @@ void advanced_rac3_stop() {
     // UYA: the stick let go while running: straight to standing, the speed and the drift vector
     // capped to 1.5 u/s (R&C1: 25 frames more running, or the skid state 3 at speed)
     const float cap = lwc1(0x0015ed6c) * 1.5f;
-    if (cap < lwc1(HERO + 0x194)) swc1(HERO + 0x194, cap);
+    if (cap < hero_view().speed) hero_view().speed = cap;
     // the drift vector +0x150 and the velocity +0xe0 (0x13f430, horizontal): without the latter the
     // hero still slid 26 frames
-    for (const uint32_t v : {0x150u, 0xe0u, 0x100u, 0x110u, 0x130u}) {
-        const float dx = lwc1(HERO + v), dy = lwc1(HERO + v + 4);
+    for (const uint32_t v : {offsetof(Hero, push_vel), offsetof(Hero, move_vel), offsetof(Hero, vel), offsetof(Hero, vec_110), offsetof(Hero, move_vel_kept)}) {
+        const float dx = hero_view().field_at<float>(v), dy = hero_view().field_at<float>(v + 4);
         const float len = sqrt_f(dx * dx + dy * dy);
         if (cap < len) {
-            swc1(HERO + v, dx * cap / len);
-            swc1(HERO + v + 4, dy * cap / len);
+            hero_view().field_at<float>(v) = dx * cap / len;
+            hero_view().field_at<float>(v + 4) = dy * cap / len;
         }
     }
 }
@@ -1451,22 +1440,22 @@ void advanced_rac3_jump() {
     // UYA (0x4ed860 and the jump 7 / 9 entry): take-off 1 frame after the press (R&C1 5), height
     // 1.42 rising to 2.70 while held over 17 frames (R&C1 1.47 / 2.62 / 15; jump 9 1.0 / 2.7), air
     // speed 6.17 (R&C1 5.7)
-    const int32_t st = lw(HERO + 0x2084);
+    const int32_t st = hero_view().state;
     if (st == 0xe) {  // the double jump: air speed 4.75 (R&C1 3.5; UYA)
-        swc1(HERO + 0x424, lwc1(0x0015ed6c) * 4.75f);
+        hero_view().float_424 = lwc1(0x0015ed6c) * 4.75f;
         return;
     }
     if (st == 0xb) {  // the flips (R1 + flick + cross): take-off after 1 frame (R&C1 5; UYA)
-        sw(HERO + 0x420, static_cast<uint32_t>(frame_scale_i(1)));
+        hero_view().word_420 = static_cast<uint32_t>(frame_scale_i(1));
         return;
     }
     if (st != 7 && st != 9) return;
-    swc1(HERO + 0x430, 1.42f);
-    swc1(HERO + 0x488, 1.42f);
-    swc1(HERO + 0x48c, 2.70f);
-    sw(HERO + 0x420, static_cast<uint32_t>(frame_scale_i(1)));
-    sh(HERO + 0x498, static_cast<uint32_t>(frame_scale_i(17)));
-    swc1(HERO + 0x424, lwc1(0x0015ed6c) * 6.17f);
+    hero_view().float_430 = 1.42f;
+    hero_view().float_488 = 1.42f;
+    hero_view().float_48c = 2.70f;
+    hero_view().word_420 = static_cast<uint32_t>(frame_scale_i(1));
+    hero_view().half_498 = static_cast<uint32_t>(frame_scale_i(17));
+    hero_view().float_424 = lwc1(0x0015ed6c) * 6.17f;
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -1520,13 +1509,13 @@ void combo_table_sync() {
 
 // orig: (none) — enhancement (advanced.h)
 bool advanced_rac3_swing_exit(uint32_t step) {
-    if (!advanced_rac3_movement() || lw(HERO + 0xa9c) != 0) return false;
-    const int32_t st = lw(HERO + 0x2084);
+    if (!advanced_rac3_movement() || hero_view().word_a9c != 0) return false;
+    const int32_t st = hero_view().state;
     if (st != 0x13 && st != 0x15) return false;
     // UYA 0x503b68 (cases 0x13 / 0x15): late in the animation (time > 34; for the throw
     // two frames after the wrench leaves) with the stick past 0.9, or past the row's end with it
     // past 0.8, run instead of standing; the wrench comes back to the hand by itself
-    const float t = lwc1(HERO + 0xaa8), tilt = lwc1(HERO + 0x229c);
+    const float t = hero_view().anim_pos, tilt = hero_view().stick_tilt;
     const bool late = 34.0f < t && 0.9f < tilt;
     const bool ended = static_cast<float>(lw(step + 0x18)) < t && 0.8f < tilt;
     if (!late && !ended) return false;
@@ -1540,7 +1529,7 @@ int32_t advanced_rac3_swing_jump_back(int32_t back) {
     // throw. R&C1's row 3 has +0xc = 83, so with its jump-cancel lowered to 35 (combo_table_sync)
     // the computed look-back stays negative until time 83 and no jump press would count. (UYA's 8 is
     // a plain count of its 60 Hz frames: here frame-scaled, as R&C1's own look-backs - 7 at 50 Hz)
-    if (!advanced_rac3_movement() || lw(HERO + 0x2084) != 0x15) return back;
+    if (!advanced_rac3_movement() || hero_view().state != 0x15) return back;
     return frame_scale_i(8);
 }
 
@@ -1552,7 +1541,7 @@ bool advanced_rac3_wrench_out() {
     // set, its crouch (0x503b68 case 4) throws only with it clear, and its throw start 0x4f1a08
     // does nothing while it is set. R&C1's flag: +0x10aa
     // (set by hero_hold_moby_start, cleared by the wrench moby when it is back in the hand).
-    return advanced_rac3_movement() && lbu(HERO + 0x10aa) != 0;
+    return advanced_rac3_movement() && hero_view().slots[0].byte_3a != 0;
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -1560,30 +1549,30 @@ bool advanced_strafe_flip() {
     // UYA: while strafing, cross with the stick past 0.9 and not forward (quadrant 2 of
     // hero_stick_quadrant 0x221df8: 3 back, 1 right, 0 left) is the flip 0xb, its animation by the
     // quadrant (0x1c left, 0x1d right, 0x1f back). With the modern aim, whatever the movement.
-    return advanced_strafing() && 0.9f < lwc1(HERO + 0x229c) && hero_stick_quadrant() != 2;
+    return advanced_strafing() && 0.9f < hero_view().stick_tilt && hero_stick_quadrant() != 2;
 }
 
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_strafe_flip_entered() {
-    if (lw(HERO + 0x2084) != 0xb) return;
+    if (hero_view().state != 0xb) return;
     // UYA's strafe flip (its jump entry 0x4fc518 and the
     // velocity 0x4ede80): along the stick's heading (+0x438, set by the entry) only, the run's
     // speed not kept sideways (+0x454 = 0, +0x43c on the same heading), starting at 5 u/s (R&C1 0)
     // and taking off 1 frame after the press (R&C1 5); hero_horizontal_velocity then approaches
     // advanced_strafe_flip_speed at 47 / 3600 (R&C1 4.2 at 8 / 3600). About 5.2 units of ground
     // (R&C1's flip ~3.2)
-    swc1(HERO + 0x43c, lwc1(HERO + 0x438));
-    sw(HERO + 0x454, 0);
+    hero_view().float_43c = hero_view().float_438;
+    hero_view().float_454.set_as<uint32_t>(0);
     if (!advanced_rac3_movement()) return;
-    swc1(HERO + 0x458, lwc1(0x0015ed6c) * 5.0f);
-    sw(HERO + 0x420, static_cast<uint32_t>(frame_scale_i(1)));
+    hero_view().float_458 = lwc1(0x0015ed6c) * 5.0f;
+    hero_view().word_420 = static_cast<uint32_t>(frame_scale_i(1));
     g_strafe_flip = true;
 }
 
 // orig: (none) — enhancement (advanced.h)
 bool advanced_strafe_flip_active() {
-    if (g_strafe_flip && (lw(HERO + 0x2084) != 0xb || !advanced_rac3_movement())) g_strafe_flip = false;
+    if (g_strafe_flip && (hero_view().state != 0xb || !advanced_rac3_movement())) g_strafe_flip = false;
     return g_strafe_flip;
 }
 
@@ -1618,9 +1607,9 @@ struct ForwardFrame {      // the run's real frames, kept while the reverse ones
 void legs_update() {
     float target = 0.0f;
     bool back = false;
-    const int32_t st = lw(HERO + 0x2084);
-    if (advanced_strafing() && (st == 2 || st == 0x73) && lwc1(0x0015ed6c) * 0.5f < lwc1(HERO + 0x164)) {
-        const float d = angle_sub(lwc1(HERO + 0x180), lwc1(HERO + 0x98));  // the movement from the facing
+    const int32_t st = hero_view().state;
+    if (advanced_strafing() && (st == 2 || st == 0x73) && lwc1(0x0015ed6c) * 0.5f < hero_view().float_164) {
+        const float d = angle_sub(hero_view().target_yaw, hero_view().rot.z);  // the movement from the facing
         const float ad = abs_f(d);
         if (2.0f < ad) {
             back = true;
@@ -1638,7 +1627,7 @@ void legs_update() {
 // orig: (none) — enhancement: the run's frames shown backwards (after the hero's update; the real
 // ones put back before the next, so the game's own stepping 0x232670 goes on forward)
 void backpedal_show() {
-    const uint32_t m = lwu(HERO + 0x2080);
+    const uint32_t m = hero_view().moby;
     if (!g_backpedal || m == 0 || lbu(m + 0x52) != lbu(m + 0x53)) return;
     const uint32_t n = lbu(m + 0x7e);  // the clip's frame count
     if (n < 2) return;
@@ -1656,7 +1645,7 @@ void backpedal_show() {
 void backpedal_restore() {
     if (!g_forward.saved) return;
     g_forward.saved = false;
-    if (lwu(HERO + 0x2080) != g_forward.moby) return;
+    if (hero_view().moby != g_forward.moby) return;
     const uint32_t m = g_forward.moby;
     if (lbu(m + 0x53) != g_forward.clip || lbu(m + 0x50) != g_forward.shown0 || lbu(m + 0x51) != g_forward.shown1) return;
     sb(g_forward.moby + 0x50, g_forward.f0);

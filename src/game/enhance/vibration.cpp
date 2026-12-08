@@ -1,4 +1,6 @@
 // Controller vibration (see vibration.h). Not a port: everything here is new, reading the game's state only.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/enhance/vibration.h>
 
 #include <game/ovl/ovl_common.h>
@@ -9,12 +11,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
-constexpr uint32_t HERO = 0x0013f350;   // the player block (g::PLAYER)
-constexpr uint32_t SLOTS = 0x0013e5c0;  // the sound slots (30, 0x70 each: +4 state, +8 sound, +0x18 moby, +0x20 position)
 constexpr int kSlots = 30;
 constexpr float kFrameMs = 1000.0f / 60.0f;  // a gameplay frame (the game's 60)
 
@@ -84,7 +86,7 @@ bool log_on() {
 // orig: (none) — enhancement: the camera's view of a point: its pan, -1 (left) .. 1 (right); centred within a unit of the
 // camera (as the game's sound_pan 0x28c9e8 scales its pan down there)
 float pan_of(const Vec& p) {
-    const Vec cam = vec_at(OV(0x00166dc0)), fwd = vec_at(OV(0x00166fd0)), left = vec_at(OV(0x00166fe0));
+    const Vec cam = vec_at(camera_view().position.ee_addr()), fwd = vec_at(camera_view().rows.r0.ee_addr()), left = vec_at(camera_view().rows.r1.ee_addr());
     const Vec d{p.x - cam.x, p.y - cam.y, p.z - cam.z};
     const float f = d.x * fwd.x + d.y * fwd.y + d.z * fwd.z, l = d.x * left.x + d.y * left.y + d.z * left.z;
     const float h = std::sqrt(f * f + l * l);
@@ -93,7 +95,7 @@ float pan_of(const Vec& p) {
 }
 
 // orig: (none) — enhancement: the hero's position
-Vec hero_pos() { return vec_at(HERO + 0x80); }
+Vec hero_pos() { return vec_at(hero_view().pos.ee_addr()); }
 
 // orig: (none) — enhancement: a moby pointer that can be read (in EE RAM, past the kernel's first megabyte)
 bool moby_ok(uint32_t m) { return m >= 0x00100000u && m < 0x01fff000u && (m & 0xf) == 0; }
@@ -184,11 +186,11 @@ void shot_pulse(Weight w) {
 // orig: (none) — enhancement: the sound slots read: which are playing, since when, how fast their moby moves
 void slots_read(bool valid) {
     for (int i = 0; i < kSlots; ++i) {
-        const uint32_t e = SLOTS + static_cast<uint32_t>(i) * 0x70;
+        const SoundSlotView& e = sound_view().slots[i];
         SlotSeen& s = g_vibe.slots[i];
-        const uint32_t st = lbu(e + 4), sound = lwu(e + 8), moby = lwu(e + 0x18);
+        const uint32_t st = e.state, sound = e.def, moby = e.moby;
         const bool active = st != 0 && st != 4 && st != 6 && sound != 0;  // (7 to start, 1 started, 2 playing; 4 / 6 stopping)
-        const Vec pos = vec_at(e + 0x20);
+        const Vec pos = Vec{e.pos.x, e.pos.y, e.pos.z};
         const bool same = valid && s.active && active && s.sound == sound && s.moby == moby;
         s.speed = same ? dist(pos, s.pos) : 0.0f;
         s.age = same ? s.age + 1 : 0;
@@ -202,7 +204,7 @@ void slots_read(bool valid) {
 // orig: (none) — enhancement: the sound an explosion started (a slot new this frame) nearest the distance from the camera
 // its shake says (0.4 - 0.0175 x the distance; 0.05 from 20 units on): false when none fits
 bool explosion_source(float shake, Vec& pos, float& d) {
-    const Vec cam = vec_at(OV(0x00166dc0));  // (the blasts measure their shake from the camera)
+    const Vec cam = vec_at(camera_view().position.ee_addr());  // (the blasts measure their shake from the camera)
     const float want = shake > 0.05f ? (0.4f - shake) / 0.0175f : 20.0f;
     float best = 1e9f;
     for (const SlotSeen& s : g_vibe.slots) {
@@ -220,13 +222,13 @@ bool explosion_source(float shake, Vec& pos, float& d) {
 
 // orig: (none) — enhancement: the events of this gameplay frame against the last one's
 void events(Seen& s) {
-    const int32_t nanotech = lw(HERO + 0x22a8), hits = lw(0x0015eea8), st = lw(HERO + 0x2084), bolts = lw(0x0015ed98);
-    const int32_t shake_frames = lw(OV(0x00166de8));
-    const uint32_t item = lwu(HERO + 0x10b8), level = lwu(0x0015ed84);
-    const int32_t ammo = item < 0x40 ? lw(0x0013d428 + item * 4) : 0;
-    const bool lost = lbu(HERO + 0x20b1) != 0, wrench_hit = lw(HERO + 0xa64) != 0;
-    const float z = lwc1(HERO + 0x88);
-    const bool ship = lbu(HERO + 0x20a4) == 2;
+    const int32_t nanotech = hero_view().health, hits = lw(0x0015eea8), st = hero_view().state, bolts = lw(0x0015ed98);
+    const int32_t shake_frames = camera_view().shake.z.as<int32_t>();
+    const uint32_t item = hero_view().slots[0].item.as<uint32_t>(), level = lwu(0x0015ed84);
+    const int32_t ammo = item < 0x40 ? inventory_view().ammo[item] : 0;
+    const bool lost = hero_view().respawn != 0, wrench_hit = hero_view().swing_hit != 0;
+    const float z = hero_view().pos.z;
+    const bool ship = hero_view().form == 2;
     const bool valid = s.valid && s.level == level;
     slots_read(valid);
     if (valid) {
@@ -237,8 +239,8 @@ void events(Seen& s) {
             const float k = std::min(1.0f, 0.75f + 0.25f * static_cast<float>(lost_n - 1));  // (1 nanotech 0.75, 2 or more 1)
             const float low = shield ? 0.55f : 0.8f * k, high = shield ? 0.4f : 0.55f * k;
             const float ms = shield ? 150.0f : std::min(250.0f, 170.0f + 40.0f * static_cast<float>(lost_n - 1));
-            const uint32_t att = lwu(HERO + 0x2280);
-            if (moby_ok(att) && att != lwu(HERO + 0x2080)) {
+            const uint32_t att = hero_view().attacker;
+            if (moby_ok(att) && att != hero_view().moby) {
                 const Vec p = vec_at(att + 0x10);
                 pulse(shield ? "hit (shield)" : "hit", low, high, ms, 0.5f, true, pan_of(p), dist(p, hero_pos()));
             } else {
@@ -255,7 +257,7 @@ void events(Seen& s) {
         }
         // explosions nearby (a new shake: its frames set again), from the blast's sound
         if (shake_frames > s.shake_frames) {
-            const float shake = lwc1(OV(0x00166de0));
+            const float shake = camera_view().shake.x;
             const float k = std::clamp(shake / 0.4f, 0.15f, 1.0f);
             Vec p;
             float d = 0.0f;
@@ -302,10 +304,10 @@ void add_source(VibeOut& o, float low, float high, float a, bool positional, flo
 // orig: (none) — enhancement: the sources that last (the ship's hum, the thrown wrench, the nearest moving sound)
 void sources(VibeOut& o) {
     Vibe& v = g_vibe;
-    if (lbu(HERO + 0x20a4) == 2) add_source(o, 0.12f, 0.04f, 0.12f, false, 0.0f);  // the ship flying: a low hum
+    if (hero_view().form == 2) add_source(o, 0.12f, 0.04f, 0.12f, false, 0.0f);  // the ship flying: a low hum
     const Vec hero = hero_pos();
-    const uint32_t wrench = lwu(HERO + 0x1090), hero_moby = lwu(HERO + 0x2080);
-    if (lbu(HERO + 0x10aa) != 0 && moby_ok(wrench)) {  // the thrown wrench: a light whir from its side
+    const uint32_t wrench = hero_view().slots[0].moby, hero_moby = hero_view().moby;
+    if (hero_view().slots[0].byte_3a != 0 && moby_ok(wrench)) {  // the thrown wrench: a light whir from its side
         const Vec p = vec_at(wrench + 0x10);
         if (dist(p, hero) > 1.0f) add_source(o, 0.0f, 0.1f, 0.14f, true, pan_of(p));
     }
@@ -337,11 +339,11 @@ void sources(VibeOut& o) {
 void triggers(VibeOut& o, bool modern) {
     const Shot& s = g_vibe.shot;
     o.dualsense = true;
-    const int32_t hp = lw(HERO + 0x22a8), most = lbu(HERO + 0x20a4) == 1 ? 4 : lw(0x0015eda0);  // (as hero_health_max: Clank's 4)
+    const int32_t hp = hero_view().health, most = hero_view().form == 1 ? 4 : lw(0x0015eda0);  // (as hero_health_max: Clank's 4)
     o.health = most > 0 ? std::clamp(static_cast<float>(hp) / static_cast<float>(most), 0.0f, 1.0f) : -1.0f;
-    if (!modern || lbu(HERO + 0x20a4) != 0) return;  // (the triggers fire and aim only with the modern controls, on foot)
+    if (!modern || hero_view().form != 0) return;  // (the triggers fire and aim only with the modern controls, on foot)
     o.l2 = VibeTrigger{1, 0x40, 0x50, 0};  // the aim: a soft resistance from a quarter of the travel
-    switch (weight(lwu(HERO + 0x10b8))) {
+    switch (weight(hero_view().slots[0].item.as<uint32_t>())) {
         case W_LIGHT:  // a light resistance, a weapon's rattle while firing
             o.r2 = s.fired < 8 ? VibeTrigger{3, 30, 0xa0, 0x30} : VibeTrigger{1, 0x30, 0x40, 0};
             return;
@@ -406,8 +408,8 @@ void vibration_frame(uint32_t level, uint32_t trig, bool modern_aim) {
     }
     {  // the shots, for the triggers' feedback
         Shot& s = v.shot;
-        const uint32_t item = lwu(HERO + 0x10b8);
-        const int32_t ammo = item < 0x40 ? lw(0x0013d428 + item * 4) : 0;
+        const uint32_t item = hero_view().slots[0].item.as<uint32_t>();
+        const int32_t ammo = item < 0x40 ? inventory_view().ammo[item] : 0;
         if (s.fired < 1000) ++s.fired;
         if (s.valid && item == s.item && ammo < s.ammo) s.fired = 0;
         s.valid = true;

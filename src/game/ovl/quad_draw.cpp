@@ -2,10 +2,12 @@
 #include <game/ovl/quad_draw.h>
 
 #include <game/ovl/ovl_reloc.h>
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
+#include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/render/mrp_fx.h>
 #include <game/ovl/vu0_macro.h>
@@ -365,14 +367,26 @@ void tri_clip_draw(uint32_t& t8, uint32_t& t8_other, const Vf& corner) {
 }
 }  // namespace
 
-// orig: 0x001fd228
-void quad_draw(uint32_t desc, uint32_t matrix) {
+namespace {
+template <bool kShape>
+void quad_draw_body(uint32_t desc, uint32_t matrix) {
     const MrpFxScope fx(kMrpFxQuad, desc, matrix);  // (host: its packets drawn by the MRP, mrp_fx.h)
     Vf q[4] = {lqc2(desc), lqc2(desc + 0x10), lqc2(desc + 0x20), lqc2(desc + 0x30)};
     const Vf cam = lqc2(OV(0x00166dc0));
     const Vf vf30 = lqc2(OV(0x00160be0));
     if (matrix != 0) {
-        const Vf m[4] = {lqc2(matrix), lqc2(matrix + 0x10), lqc2(matrix + 0x20), lqc2(matrix + 0x30)};
+        // (kShape, the shape form: the matrix's four rows through the level data's read API, lqc2's addresses)
+        const auto row = [](uint32_t a) {
+            if constexpr (kShape) {
+                const Vec4 r = lvd::shape_row(a);
+                Vf v;
+                std::memcpy(&v, &r, 16);
+                return v;
+            } else {
+                return lqc2(a);
+            }
+        };
+        const Vf m[4] = {row(matrix), row(matrix + 0x10), row(matrix + 0x20), row(matrix + 0x30)};
         for (Vf& p : q) p = transform(m, p.v[0], p.v[1], p.v[2], p.v[3]);
     }
     for (Vf& p : q)
@@ -491,6 +505,14 @@ void quad_draw(uint32_t desc, uint32_t matrix) {
     for (uint32_t k = 0; k < 4; ++k)
         sd(at + 0x60 + 0x18 * k, static_cast<uint64_t>(lwu(desc + 0x40 + 4 * k)) | (static_cast<uint64_t>(f2u(qs[k])) << 32));
 }
+}  // namespace
+
+// orig: 0x001fd228
+void quad_draw(uint32_t desc, uint32_t matrix) { quad_draw_body<false>(desc, matrix); }
+
+// `matrix` a shape's (or a volume's) matrix
+// orig: 0x001fd228
+void quad_draw_shape(uint32_t desc, uint32_t matrix) { quad_draw_body<true>(desc, matrix); }
 
 // orig: 0x001f9660
 void decals_draw() {

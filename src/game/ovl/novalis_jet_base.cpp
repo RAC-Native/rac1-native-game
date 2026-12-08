@@ -1,6 +1,8 @@
 // Novalis's own moby classes, part 2e: the aircraft base (the jets, the ship, their wingmen). Header
-// novalis_mobys2.h. Addresses are Novalis's (`orig: L1:`); Novalis-only data is
-// L1_ADDR, the globals the engine shares with Veldin are the level's own (OV), the base ELF's are bare.
+// novalis_mobys2.h. Addresses are Novalis's (`orig: L1:`); the base, its bank and its smoke particle are also the code of
+// Kerwan's class 845 and of Eudora's and Oltanis's copies (`orig: L3: L4: L14:`), one port for every level: the globals
+// the engine shares with Veldin are the level's own (OV), the levels' own words come from per-level tables, the base
+// ELF's are bare.
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -8,21 +10,49 @@
 #include <game/ovl/weapons.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/variants_l14.h>
+#include <game/ovl/variants_l3.h>
+#include <game/ovl/variants_l4.h>
 #include <game/port_stubs.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
+#include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
-// The bank of an aircraft: its +0x130 / +0x134 (the sideways and up sway scale, both 0: none) times the up / side
-// axes of its rotation (from its angles), added to `out`.
-// orig: L1:0x002f5040
-void jet_banking_l1(uint32_t m, uint32_t out) {
+namespace {
+
+// The level's own word that holds every aircraft (set: the base returns at once; a word of the level's small data)
+uint32_t jets_held_word() {
+    if (on_level(KERWAN)) return L3_ADDR(0x0016136cu);
+    if (on_level(EUDORA)) return L4_ADDR(0x00161958u);
+    if (on_level(OLTANIS)) return L14_ADDR(0x00161b94u);
+    return L1_ADDR(0x00161b00u);
+}
+
+// The level's own copy of the base (the address it leaves in 0x160770 on the levels with the hits)
+uint32_t jet_update_base_addr() {
+    if (on_level(KERWAN)) return L3_ADDR(0x00293c78u);
+    if (on_level(EUDORA)) return L4_ADDR(0x002cb8b8u);
+    if (on_level(OLTANIS)) return L14_ADDR(0x002e81a0u);
+    return L1_ADDR(0x002f5168u);
+}
+
+}  // namespace
+
+// The bank of an aircraft: its pvar pair at `sway` (the sideways and up sway scale, both 0: none) times the up / side
+// axes of its rotation (from its angles), added to `out`. The aircraft's pair is +0x130 / +0x134 (jet_banking_l1);
+// Kerwan's class 75 has a second build of the function with its pair at +0x140 / +0x144.
+// orig: L3:0x0029c8a8 (`sway` 0x140; the copies of jet_banking_l1 below: 0x130)
+void jet_banking(uint32_t m, uint32_t out, uint32_t sway) {
     const uint32_t buf = ee_stack_alloc(0x100);
     const uint32_t pv = lwu(m + 0x78);
     const float f20 = u2f(0x3f800000u);
     sd(buf, 0);
     sd(buf + 8, 0);
     swc1(buf, f20);
-    if (lwc1(pv + 0x130) == 0.0f && lwc1(pv + 0x134) == 0.0f) {
+    if (lwc1(pv + sway) == 0.0f && lwc1(pv + sway + 4u) == 0.0f) {
         ee_stack_free(0x100);
         return;
     }
@@ -33,16 +63,22 @@ void jet_banking_l1(uint32_t m, uint32_t out) {
     swc1(buf + 0x48, lwc1(buf + 0x48) - f20);
     vec3_cross_ba(V(s1), V(s2), V(buf + 0x40));
     vec3_cross_ba(V(s3), V(s2), V(s1));
-    vec3_scale(V(s1), V(s1), lwc1(pv + 0x130));
-    vec3_scale(V(s3), V(s3), lwc1(pv + 0x134));
+    vec3_scale(V(s1), V(s1), lwc1(pv + sway));
+    vec3_scale(V(s3), V(s3), lwc1(pv + sway + 4u));
     vec3_add(V(out), V(out), V(s1));
     vec3_add(V(out), V(out), V(s3));
     ee_stack_free(0x100);
 }
 
+// The aircraft's bank (its pair +0x130 / +0x134).
+// (Shared: the same code on Kerwan, Eudora and Oltanis.)
+// orig: L1:0x002f5040 L3:0x00293b50 L4:0x002cb790 L14:0x002e8078
+void jet_banking_l1(uint32_t m, uint32_t out) { jet_banking(m, out, 0x130u); }
+
 // A smoke particle (kind 0xa, alloc_particle) at `pos` with the velocity `vel` (the vector at +0x20): the colour
 // (0.425, 0.425, 0.225, 1), a random size 60900..90000 (+0xc), its life frame_scale(0x57) frames.
-// orig: L1:0x0027f660
+// (Shared: the same code on Kerwan, Eudora and Oltanis.)
+// orig: L1:0x0027f660 L3:0x00258a30 L4:0x0025d0e8 L14:0x002723e0
 void smoke_particle_l1(uint32_t pos, uint32_t vel) {
     const uint32_t s1 = alloc_particle(0xa);
     if (s1 == 0) return;
@@ -104,7 +140,9 @@ uint32_t jet_debris_spawn_l1(uint32_t m, uint32_t dir, float scale) {
 //    state 1: the flight along the Hermite spline of the path (speed pvar +0xfc, +0x124 / +0x128 the wobble, the
 //    heading / bank / pitch turned damped toward the motion unless off the screen), the wingmen, the smoke, and in
 //    levels 3 / 9 the hits (the explosion 0x273310); state 2: back to 0, sound stopped; state 3: waits its timer.
-// orig: L1:0x002f5168
+// (Shared: the same code is Kerwan's class 845 and Eudora's and Oltanis's aircraft; each level's own word that holds them
+// and its own address, the level's other own callees are the shared ports of novalis_path.cpp / novalis_mobys.cpp.)
+// orig: L1:0x002f5168 L3:0x00293c78 L4:0x002cb8b8 L14:0x002e81a0
 void jet_update_base_l1(uint32_t m) {
     const uint32_t buf = ee_stack_alloc(0xc0);
     const uint32_t pv = lwu(m + 0x78);
@@ -123,7 +161,7 @@ void jet_update_base_l1(uint32_t m) {
         done();
         return;
     }
-    if (lw(L1_ADDR(0x00161b00)) != 0) {
+    if (lw(jets_held_word()) != 0) {
         done();
         return;
     }
@@ -185,14 +223,16 @@ void jet_update_base_l1(uint32_t m) {
     {
         const int32_t k = static_cast<int16_t>(static_cast<uint32_t>(lhu(m + 0xa6) - 0x33u) & 0xffffu);
         if (static_cast<uint32_t>(k) < 0x18u) {
-            const bool tick = (k == 0 || k == 8 || k == 22);
-            const bool tick2 = (k == 12 || k == 16);
+            // (the class's row of the jump table L1:0x20b410 / L3:0x1e2550 / L4:0x1dc2c0 / L14:0x1fc8b0: rows 0, 9 and 23
+            // the engine's tick (0x...23c into the function), rows 13 and 17 the call (+0x29c), the others none)
+            const bool tick = (k == 0 || k == 9 || k == 23);
+            const bool tick2 = (k == 13 || k == 17);
             if (tick) {
                 bool roll = true;
                 if (lh(pv + 0x138) != -1) {
                     if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x138))) == 0) {
                         roll = false;
-                    } else if (vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < u2f(0x41f00000u)) {
+                    } else if (vec3_distance(V(m + 0x10), camera_view().position.ref()) < u2f(0x41f00000u)) {
                         moby_sound_start(1, 0, m);
                     }
                 }
@@ -224,9 +264,9 @@ void jet_update_base_l1(uint32_t m) {
     if (st == 0) {
         const int32_t pn = lw(s2 + 0x14);
         if (pn != -1) {
-            const uint32_t path = lwu(OV(0x001b04b0) + (static_cast<uint32_t>(pn) << 2));
-            const float d = vec3_distance(V(path + 0x10), V(path + (static_cast<uint32_t>(lw(path)) << 4)));
-            if (d < u2f(0x3f000000u)) sw(path, static_cast<uint32_t>(lw(path) - 1));
+            const uint32_t path = lvd::path(pn);
+            const float d = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + (static_cast<uint32_t>(lvd::path_n(path)) << 4)));
+            if (d < u2f(0x3f000000u)) lvd::set_path_count(path, static_cast<uint32_t>(lvd::path_n(path) - 1));
         } else {
             debug_printf_stub();
         }
@@ -258,16 +298,16 @@ void jet_update_base_l1(uint32_t m) {
                 sw(s2, static_cast<uint32_t>(a0));
                 if (static_cast<int8_t>(lbu(s2 + 4)) < 0) {
                     if (a0 == 0) sw(s2, 0);
-                } else if (a0 == lw(lwu(s2 + 0x10)) - 1) {
+                } else if (a0 == lvd::path_n(lwu(s2 + 0x10)) - 1) {
                     sw(s2, 0);
                 }
                 a1 = lw(s2);
             }
             const uint32_t v0 = lwu(s2 + 0x10);
-            const float d = vec3_distance(V(pos), V(v0 + (static_cast<uint32_t>(a1) << 4) + 0x10));
+            const float d = vec3_distance(V(pos), lvd::path_row(v0 + (static_cast<uint32_t>(a1) << 4) + 0x10));
             swc1(s2 + 0xc, d);
             const uint32_t v1 = lwu(s2 + 0x10) + (lwu(s2) << 4);
-            const float f1 = lwc1(v1 + 0x14), f0 = lwc1(v1 + 0x10);
+            const float f1 = lvd::path_f32(v1 + 0x14), f0 = lvd::path_f32(v1 + 0x10);
             const float f12 = f0 - lwc1(m + 0x10), f13 = f1 - lwc1(m + 0x14);
             swc1(s2 + 0x18, atan2_f(f12, f13));
             sb(s2 + 5, 2);
@@ -276,12 +316,12 @@ void jet_update_base_l1(uint32_t m) {
         }
         {
             const uint32_t s0 = pv + 0xa0;
-            lq_sq(pv + 0xe0, lwu(s2 + 0x10) + (lwu(s2) << 4) + 0x10);
+            lvd::path_copy_row(pv + 0xe0, lwu(s2 + 0x10) + (lwu(s2) << 4) + 0x10);
             swc1(pv + 0xf0, u2f(0x3f800000u));
             path_spline_tangent_l1(s0, s2, 0, lwc1(pv + 0xf4), lwc1(pv + 0xf8));
             const uint32_t v1 = lwu(s2) << 4, a1b = lwu(s2 + 0x10);
-            lq_sq(pv + 0xb0, v1 + a1b + 0x10);
-            lq_sq(pv + 0xc0, v1 + a1b + 0x10);
+            lvd::path_copy_row(pv + 0xb0, v1 + a1b + 0x10);
+            lvd::path_copy_row(pv + 0xc0, v1 + a1b + 0x10);
             sw(m + 0x40, 0);
             const float len = vec2_length(V(s0));
             const float pitch = atan2_f(len, lwc1(pv + 0xa8));
@@ -379,7 +419,7 @@ void jet_update_base_l1(uint32_t m) {
         path_spline_tangent_l1(s1, s2, 1, lwc1(pv + 0xf4), lwc1(pv + 0xf8));
         lq_sq(pv + 0xb0, pv + 0xc0);
         const int32_t nx = path_index_wrap_l1(s2, s0 + 1);
-        lq_sq(pv + 0xc0, lwu(s2 + 0x10) + (static_cast<uint32_t>(nx) << 4) + 0x10);
+        lvd::path_copy_row(pv + 0xc0, lwu(s2 + 0x10) + (static_cast<uint32_t>(nx) << 4) + 0x10);
     }
     const uint32_t s0 = pv + 0xd0, s7 = pv + 0xb0, s6 = pv + 0xc0, s5 = pv + 0x90;
     const float sinv = sin_vu(lwc1(pv + 0x12c));
@@ -522,7 +562,7 @@ void jet_update_base_l1(uint32_t m) {
         done();
         return;
     }
-    sw(OV(0x00160770), L1_ADDR(0x002f5168));
+    sw(OV(0x00160770), jet_update_base_addr());
     sb(m + 0xa4, 0xff);
     if (lh(pv + 0x13a) == 0) {
         done();

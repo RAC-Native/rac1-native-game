@@ -1,6 +1,7 @@
 // The "Advanced" options: settings of this PC version that the original does not have. Each one is off by default, so the
 // game plays as the original unless
-// the player turns it on. They are shown as a page of Options (Options > Advanced), built from the original's own
+// the player turns it on; the two rows of the game's own later build (1.02 Fixes, 1.02 Gameplay: fixes102.h) are on by
+// default and can be turned off. They are shown as a page of Options (Options > Advanced), built from the original's own
 // widgets: the page, its title and its settings widget are copies of the Camera page's, kept in a block of EE RAM the
 // game never uses. Two kinds of rows: a playthrough's settings (the gameplay rows: the pause menu's page; New Game's
 // Original / Modern sets them; kept with the saves, save<N>.pc next to the game's save<N>.bin, which stays untouched)
@@ -48,6 +49,8 @@ void advanced_save_written(int32_t slot);
 // orig: (none) — enhancement: the game loaded save<slot>.bin: the settings of its save<slot>.pc
 // applied (none: an older save, the settings kept as they are)
 void advanced_save_loaded(int32_t slot);
+// orig: (none) — enhancement: the settings added to the save system's owners of items (save_system::item_owners_init calls it)
+void advanced_items_owner_add();
 
 // orig: (none) — enhancement: the settings widget (0x27ef00) changed the byte `byte`: the settings
 // that go together kept so (Aiming = Modern needs Movement = RAC 3)

@@ -3,6 +3,9 @@
 // pages and widgets are game data (0x1b2588. in the overlay); see pause_menu.h Callees not ported are TODO_PORT (the other
 // pages' functions,
 // the frame capture, the planet map / ship screens).
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
 #include <game/enhance/graphics.h>
@@ -24,6 +27,7 @@
 #include <game/ovl/veldin_mobys.h>
 #include <game/port_stubs.h>
 #include <runtime/ee/ee_thread.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -87,7 +91,7 @@ void menu_open(int32_t state) {
     }
     if (lw(0x00141660) == 0x24) sw(0x00141660, 0);
     const int32_t level = lw(0x0015ed84);
-    sw(MS + 0x134, (level == 0xd || lbu(0x0014161b) != 0) ? 1u : 0u);
+    sw(MS + 0x134, (level == 0xd || hero_view().byte_22cb != 0) ? 1u : 0u);
     sw(MS + 0x138, (level == 0 || level == 0xe) ? 1u : 0u);
     sw(MS + 0xd8, (lw(0x0015eea0) != 0 || lw(0x0015ee20) != 0 || lw(MS + 0xf8) != 0) ? 1u : 0u);
     sw(MS + 0xdc, state == 0x23 ? 1u : 0u);
@@ -111,17 +115,16 @@ void menu_open(int32_t state) {
 // The menu camera: at (256, 256, 64), no rotation (0x166c80 +0x140, the rows +0x350..).
 // orig: 0x00276128
 void menu_camera_set() {
-    constexpr OvConst<0x00166c80u> C{};
-    swc1(C + 0x144, 256.0f);
-    swc1(C + 0x148, 64.0f);
-    swc1(C + 0x140, 256.0f);
-    sd(C + 0x350, 0); sd(C + 0x358, 0);
-    sd(C + 0x360, 0); sd(C + 0x368, 0);
-    sd(C + 0x370, 0); sd(C + 0x378, 0);
-    swc1(C + 0x37c, 1.0f);
-    swc1(C + 0x350, 1.0f);
-    swc1(C + 0x364, 1.0f);
-    swc1(C + 0x378, 1.0f);
+    camera_view().position.y = 256.0f;
+    camera_view().position.z = 64.0f;
+    camera_view().position.x = 256.0f;
+    camera_view().rows.r0.set_dword(0, 0); camera_view().rows.r0.set_dword(2, 0);
+    camera_view().rows.r1.set_dword(0, 0); camera_view().rows.r1.set_dword(2, 0);
+    camera_view().rows.r2.set_dword(0, 0); camera_view().rows.r2.set_dword(2, 0);
+    camera_view().rows.r2.w = 1.0f;
+    camera_view().rows.r0.x = 1.0f;
+    camera_view().rows.r1.y = 1.0f;
+    camera_view().rows.r2.z = 1.0f;
 }
 
 // The menu's VRAM buffers (0x1c'a1b8: 5 records of address, kind): one or two (hi-res)
@@ -262,7 +265,7 @@ void hud_tex_unrelocate(int32_t set) {
 // buffers, HUD textures and camera, the menu mobys spawned with their page animations.
 // orig: 0x00276368
 void menu_page_start() {
-    sw(OV(0x00173e50), lwu(OV(0x00173e50)) | 0x80000000u);
+    coll_set_query_counter(coll_query_counter() | 0x80000000u);
     sw(MS + 0x124, 0);
     sw(MS + 0xd0, 0);
     const int32_t st = lw(MS);
@@ -316,8 +319,8 @@ void menu_page_start() {
     lq_sq(OV(0x00180240), OV(0x00160290));
     sd(OV(0x00180270), 0); sd(OV(0x00180278), 0);
     sd(OV(0x00180260), 0); sd(OV(0x00180268), 0);
-    lq_sq(MS + 0x40, OV(0x00166dc0));
-    lq_sq(MS + 0x50, OV(0x00166dd0));
+    lq_sq(MS + 0x40, camera_view().position.ee_addr());
+    lq_sq(MS + 0x50, camera_view().angles.ee_addr());
     constexpr OvConst<0x0016ca40u> R{};
     swc1(MS + 0xe8, lwc1(R + 0xb0));
     swc1(R + 0xb0, u2f(0x3f2147ae));
@@ -392,9 +395,9 @@ void menu_page_start() {
         if (m == 0) continue;
         sh(m + 0x34, lhu(m + 0x34) & 0xfffdu);
         sw(m + 0x74, OVF(0x002df638));
-        swc1(m + 0x10, lwc1(OV(0x00166c80) + 0x140));
-        swc1(m + 0x14, lwc1(OV(0x00166c80) + 0x144));
-        swc1(m + 0x18, lwc1(OV(0x00166c80) + 0x148));
+        swc1(m + 0x10, camera_view().position.x);
+        swc1(m + 0x14, camera_view().position.y);
+        swc1(m + 0x18, camera_view().position.z);
         sw(m + 0x40, 0);
         sw(m + 0x44, 0);
         sw(m + 0x48, 0);
@@ -416,7 +419,7 @@ void menu_close() {
     }
     for (uint32_t k = 0; k < 4; ++k) {
         const uint32_t cur = lwu(0x00141660 + k * 4), saved = lwu(MS + 0x30 + k * 4);
-        if (cur != saved) sw(0x00141408 + k * 4, saved != 0 ? saved : 0x26u);
+        if (cur != saved) hero_view().slot_requests[k] = saved != 0 ? saved : 0x26u;
     }
     constexpr OvConst<0x0017e4d8u> H{};
     sw(0x0015ee78, lwu(MS + 0x18));
@@ -436,7 +439,7 @@ void menu_close() {
     for (uint32_t i = lwu(MS + 0xcc); static_cast<int32_t>(i) < static_cast<int32_t>(lbu(lwu(OV(0x00197300)) + 0xc)); ++i) sw(lwu(OV(0x00197300)) + i * 4 + 0x48, 0);
     sb(lwu(OV(0x00197300)) + 0xc, lbu(MS + 0xcc));
     sw(OV(0x0015f5d8), 1);
-    sw(OV(0x00173e50), lwu(OV(0x00173e50)) & 0x7fffffffu);
+    coll_set_query_counter(coll_query_counter() & 0x7fffffffu);
     TODO_PORT(0x002a08c8, "DMA: packet kick")();
     dma_wait(1);
 }
@@ -485,8 +488,8 @@ void cheat_code_input() {
     }
     if (code == -1) return;
     if (code < 0x25) {
-        sb(0x0013d4e8 + static_cast<uint32_t>(code), 1);
-        sb(0x0013d4c0 + static_cast<uint32_t>(code), 1);
+        inventory_view().given[static_cast<uint32_t>(code)] = 1;
+        inventory_view().owned[static_cast<uint32_t>(code)] = 1;
     } else if (static_cast<uint32_t>(code - 0x25) < 0x12u) {
         level_mark_visited(code - 0x24);
     } else if (static_cast<uint32_t>(code - 0x37) < 6u) {
@@ -503,7 +506,7 @@ void cheat_code_input() {
 // The focus-in of the save entries: their action 3 (a page) unless 0x1413f4 is 1 (0).
 // orig: 0x0027ba18
 int32_t menu_save_entry_focus(uint32_t w) {
-    sh(lwu(w + 0x34) + 2, lbu(0x001413f4) == 1 ? 0u : 3u);
+    sh(lwu(w + 0x34) + 2, hero_view().form == 1 ? 0u : 3u);
     return 0;
 }
 
@@ -652,8 +655,8 @@ void menu_update() {
         if (lh(0x001516d8) != 0) return;
         sw(OV(0x0015f578), 0x1e000);
         sub_002a07c8();
-        lq_sq(OV(0x00166dc0), MS + 0x40);
-        lq_sq(OV(0x00166dd0), MS + 0x50);
+        camera_view().position.copy_from_ee(MS + 0x40);
+        camera_view().angles.copy_from_ee(MS + 0x50);
         swc1(OV(0x0016caf0), lwc1(MS + 0xe8));
         moby_lists_swap(0);
         if (lwu(MS + 0x140) != 0) {

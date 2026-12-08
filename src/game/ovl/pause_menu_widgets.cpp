@@ -2,6 +2,7 @@
 // text), the picture
 // panel (an image read from the disc into one of the menu's buffers, unpacked and drawn),
 // the menu's buffers (0x1ba1b8) and the image upload.
+#include <game/hero/inventory.h>
 #include <game/enhance/advanced.h>
 #include <host/level_slots.h>
 #include <game/lib/libc.h>
@@ -196,8 +197,9 @@ int32_t menu_label_draw(uint32_t w) {
         const uint32_t fw = focused();
         item = lw(fw + 0x3c);
         const uint32_t e = lwu(fw + 0x48) + static_cast<uint32_t>(item * 10);
-        const uint32_t base = lh(e + 4) != 0 ? 0x0013d388u : 0x0013d4c0u;
-        if (lbu(static_cast<uint32_t>(lh(e + 6)) + base) == 0) item = -1;
+        const bool other = lh(e + 4) != 0;
+        const uint32_t it = static_cast<uint32_t>(lh(e + 6));
+        if ((other ? lbu(it + 0x0013d388u) : inventory_view().owned[it]) == 0) item = -1;
     } else if ((fl & 0x1000) != 0) {
         const uint32_t fw = focused();
         item = lw(fw + 0x40);
@@ -208,7 +210,7 @@ int32_t menu_label_draw(uint32_t w) {
         const uint32_t fw = focused();
         const int32_t v = lh(lwu(fw + 0x48) + static_cast<uint32_t>(lw(fw + 0x3c) * 10) + 6);
         item = v;
-        sub = lbu(0x0013e520 + static_cast<uint32_t>(v)) != 0 ? 1 : 0;
+        sub = inventory_view().gold[static_cast<uint32_t>(v)] != 0 ? 1 : 0;
     }
     bool same;
     if (lw(w + 0x44) == -1) {
@@ -252,7 +254,7 @@ int32_t menu_label_draw(uint32_t w) {
     } else if (lwu(w + 0x34) != 0) {
         s = sub_00203ad8(static_cast<int32_t>(entry_text()));
     }
-    if ((lwu(w + 0x30) & 0x11e4) == 0 && lbu(0x0013d4c0 + static_cast<uint32_t>(item)) == 0) s = OV(0x00160338);
+    if ((lwu(w + 0x30) & 0x11e4) == 0 && inventory_view().owned[static_cast<uint32_t>(item)] == 0) s = OV(0x00160338);
     const uint32_t buf = ee_stack_alloc(0x80);  // the frame: the formatted text +0, the box +0x40, its template +0x60
     if ((lwu(w + 0x30) & 0x200) != 0) {
         const uint32_t t = lwu(lwu(w + 0x34) + ((static_cast<uint32_t>(lw(w + 0x38) * item)) & ~3u));
@@ -677,7 +679,7 @@ int32_t menu_picture_draw(uint32_t w) {
         const uint32_t which = st < 4 ? 0u : 1u;
         const int32_t img = lw(w + 0x50 + which * 4);
         const uint32_t e = lwu(focused() + 0x48) + static_cast<uint32_t>(img * 10);
-        if (lh(e + 4) == 0 && lbu(static_cast<uint32_t>(lh(e + 6)) + 0x0013d4c0) == 0) return 1;
+        if (lh(e + 4) == 0 && inventory_view().owned[static_cast<uint32_t>(lh(e + 6))] == 0) return 1;
         if (lh(e + 4) == 1 && lbu(static_cast<uint32_t>(lh(e + 6)) + 0x0013d388) == 0) return 1;
     }
     texture_block_begin(0);

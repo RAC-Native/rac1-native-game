@@ -6,6 +6,9 @@
 // flags (1 starts by itself, 4 plays the next scene straight away, 8 the condition's cost paid)),
 // and per level index a state 0x13d5b0 + i * 0x10 (+0xc: talked to once). The Veldin ship moby
 // (class 834) opens the first visit with its script's scene 4.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
 #include <game/enhance/fixes102.h>
 #include <game/ovl/veldin_mobys.h>
@@ -20,7 +23,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;    // the hero
 constexpr OvConst<0x00179100u> TK{};   // the talk state
 constexpr uint32_t SPR = 0x70000000;  // the scratchpad
 }  // namespace
@@ -31,8 +33,18 @@ constexpr uint32_t SPR = 0x70000000;  // the scratchpad
 int32_t talker_index(uint32_t m) {
     const uint32_t lvl = lwu(0x0015ed84);
     if (!(lvl < 0x13)) return 0;
-    const int32_t hi = lw(OV(0x001c44b8) + (lvl + 1) * 4);
-    for (int32_t i = lw(OV(0x001c44b8) + lvl * 4); i < hi; ++i) {
+    // the level's range: the level cache's table (cached_tables.h); else the game's memory
+    int32_t hi = 0, lo = 0;
+    if (tables::talker_first(lvl + 1, hi, tables::Reader::TalkerIndex) && tables::talker_first(lvl, lo, tables::Reader::TalkerIndex)) {
+        if (tables::check_on()) {
+            tables::compare(tables::Reader::TalkerIndex, "level's talkers' end", lvl, static_cast<uint32_t>(hi), lwu(OV(0x001c44b8) + (lvl + 1) * 4));
+            tables::compare(tables::Reader::TalkerIndex, "level's first talker", lvl, static_cast<uint32_t>(lo), lwu(OV(0x001c44b8) + lvl * 4));
+        }
+    } else {
+        hi = lw(OV(0x001c44b8) + (lvl + 1) * 4);
+        lo = lw(OV(0x001c44b8) + lvl * 4);
+    }
+    for (int32_t i = lo; i < hi; ++i) {
         if (lwu(OV(0x001791b8) + static_cast<uint32_t>(i) * 4) == m) return i;
     }
     return -1;
@@ -70,8 +82,8 @@ int32_t talk_init(uint32_t m, uint32_t t) {
 // record ran.
 // orig: 0x00266448
 int32_t talk_update(uint32_t m, uint32_t t) {
-    if (lw(P + 0x2084) == 0x1d) return 0;
-    if (lw(P + 0x22a8) == 0) return 0;
+    if (hero_view().state == 0x1d) return 0;
+    if (hero_view().health == 0) return 0;
     int32_t mode = lw(OV(0x0015f5c4));
     if (lbu(t + 9) == 0) {
         talk_init(m, t);
@@ -81,7 +93,7 @@ int32_t talk_update(uint32_t m, uint32_t t) {
     if (t == 0) return 0;
     if (lh(t + 0x36) == -1) return 0;
     if (lbu(t + 8) == 0xff) return 0;
-    const float d = vec3_distance(V(m + 0x10), V(P + 0x80));
+    const float d = vec3_distance(V(m + 0x10), hero_view().pos.ref());
     const float reach = lwc1(t + 0xc);
     if (reach + reach < d) return 0;
     // (1.02 Fixes, fix 11: the 1.02 build, 0x267290, calls talk_step only for a record that waits for the button, +8
@@ -89,10 +101,10 @@ int32_t talk_update(uint32_t m, uint32_t t) {
     const bool step_late = fixes102_on(11);
     if (!step_late) talk_step(m, t, 0);
     if (lbu(t + 8) == 0) {
-        const float a = atan2_f(lwc1(P + 0x80) - lwc1(m + 0x10), lwc1(P + 0x84) - lwc1(m + 0x14));
+        const float a = atan2_f(hero_view().pos.x - lwc1(m + 0x10), hero_view().pos.y - lwc1(m + 0x14));
         if (lwc1(t + 0xc) < angle_dist(a, lwc1(m + 0x48))) return 0;
-        const float b = atan2_f(lwc1(m + 0x10) - lwc1(P + 0x80), lwc1(m + 0x14) - lwc1(P + 0x84));
-        if (u2f(0x3fc8f5c3u) < angle_dist(b, lwc1(P + 0x98))) return 0;
+        const float b = atan2_f(lwc1(m + 0x10) - hero_view().pos.x, lwc1(m + 0x14) - hero_view().pos.y);
+        if (u2f(0x3fc8f5c3u) < angle_dist(b, hero_view().rot.z)) return 0;
         if (step_late) talk_step(m, t, 0);
     }
     if (lw(OV(0x0015f5cc)) < lw(TK + 0x10)) return 0;
@@ -222,11 +234,11 @@ void talk_step(uint32_t m, uint32_t t, int32_t next) {
                 break;
             }
             case 1:  // the item owned
-                holds = lbu(0x0013d4c0 + static_cast<uint32_t>(arg)) != 0 ? 1 : 0;
+                holds = inventory_view().owned[static_cast<uint32_t>(arg)] != 0 ? 1 : 0;
                 break;
             case 2:  // the item owned, not upgraded
-                if (lbu(0x0013d4c0 + static_cast<uint32_t>(arg)) == 0) holds = 0;
-                else holds = lbu(0x0013d4e8 + static_cast<uint32_t>(arg)) == 0 ? 1 : 0;
+                if (inventory_view().owned[static_cast<uint32_t>(arg)] == 0) holds = 0;
+                else holds = inventory_view().given[static_cast<uint32_t>(arg)] == 0 ? 1 : 0;
                 break;
             case 3:  // the item of 0x13d388 owned
                 holds = lbu(0x0013d388 + static_cast<uint32_t>(arg)) != 0 ? 1 : 0;
@@ -280,7 +292,7 @@ void veldin_ship_update(uint32_t m) {
     }
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
-        sh(0x00141628, 1);
+        hero_view().half_22d8 = 1;
         talk_init(m, pv + 0x20);
         if (lbu(0x0013d390) != 0) {
             sh(pv + 0x56, 1);
@@ -296,7 +308,7 @@ void veldin_ship_update(uint32_t m) {
     }
     if (st == 1) {
         if (lh(pv + 0x56) != 0) {
-            if (point_in_box(P + 0x80, lw(pv + 0x60)) == 0) swc1(pv + 0x2c, 3.0f);
+            if (point_in_box_ref(hero_view().pos, lw(pv + 0x60)) == 0) swc1(pv + 0x2c, 3.0f);
             else swc1(pv + 0x2c, 16.0f);
         }
         if (talk_update(m, pv + 0x20) != 0) {

@@ -1,6 +1,7 @@
 // Ported overlay code: draw callbacks of the weapons' mobys (queued by their updates with
 // draw_callback_add / sub_001f93e0, called with the moby), drawing textured quads through the quad
 // drawer 0x1fd228: the Taunter's rings and the Mine Glove's aim marker.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
@@ -41,7 +42,7 @@ void taunter_rings_draw(uint32_t m) {
         vec3_scale(V(sp + 0xf0), V(sp + 0xe0), lwc1(s0));
         vec3_add(V(sp + 0xc0), V(OV(0x001614e0)), V(sp + 0xf0));
         V(sp + 0x90) = V(sp + 0xe0);
-        vec3_scale(V(sp + 0xb0), V(0x0013f5e0), -1.0f);
+        vec3_scale(V(sp + 0xb0), hero_view().up.ref(), -1.0f);
         vec3_cross_ba(V(sp + 0xa0), V(sp + 0x90), V(sp + 0xb0));
         vec3_set_length(V(sp + 0xa0), V(sp + 0xa0), 1.0f);
         vec3_cross_ba(V(sp + 0xb0), V(sp + 0xa0), V(sp + 0x90));
@@ -327,7 +328,7 @@ void walloper_glow(uint32_t m) {
     sw(sp + 0x44, s0);
     vec3_sub(V(sp + 0xf0), V(OV(0x00166dc0)), V(sp + 0xc0));
     vec3_set_length(V(sp + 0x90), V(sp + 0xf0), 1.0f);
-    vec3_cross_ba(V(sp + 0xa0), V(sp + 0x90), V(0x0013f5e0));
+    vec3_cross_ba(V(sp + 0xa0), V(sp + 0x90), hero_view().up.ref());
     vec3_set_length(V(sp + 0xa0), V(sp + 0xa0), -1.0f);
     vec3_cross_ba(V(sp + 0xb0), V(sp + 0xa0), V(sp + 0x90));
     vec3_scale(V(sp + 0xf0), V(sp + 0x90), u2f(0x3e4ccccdu));

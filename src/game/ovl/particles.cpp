@@ -3,6 +3,8 @@
 // frames left, +0xc the size, +0x10 the position, +0x20.. the type's own fields) is walked once
 // a frame and each live particle handed to its type's function (table 0x1b1e80, filled by
 // 0x268900).
+#include <game/hero/hero.h>
+#include <game/collision/collision.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
@@ -219,11 +221,11 @@ void dir_unpack(Vec4& d, uint32_t packed) {
 // A kind 2 particle (a streak) at `pos`, from direction `a` to `b` (packed by 0x261480, their w
 // scaled to +0x36 / +0x38), colours `c0` / `c1`, `n` frames, +0x32 `h32`, +0x34 `h34`; texture
 // `tex` (-1: 0x1b20dc's, else table 0x1b2080, bit 16: additive).
-// orig: 0x002690b8
-uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex) {
+// orig: 0x002690b8 (value form: `pos` read where the original reads it, after the particle's allocation)
+uint32_t spawn_particle_02_v(const Vec4& pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex) {
     const uint32_t p = alloc_particle(2);
     if (p == 0) return 0;
-    V(p + 0x10) = V(pos);
+    V(p + 0x10) = pos;
     sw(p + 4, c0);
     const int32_t s = float_to_int(4.0f);
     sw(p + 0xc, 0);
@@ -251,16 +253,20 @@ uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, ui
     sh(q + 0x12, h32);
     return p;
 }
+// orig: 0x002690b8 (EE-address form)
+uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex) {
+    return spawn_particle_02_v(V(pos), a, b, c0, c1, n, h32, h34, tex);
+}
 
 // A kind 0xf particle (a spark, moved by type 0xf) at `pos` moving `vel`: colours `c0` / `c1`,
 // `n` frames (none without), +0x3a `h3a`, texture `tex` (-1: 0x1b20bc's), blend `blend` (-1:
 // additive 0x48), size `size`.
-// orig: 0x0026bb70
-uint32_t spawn_particle_0f(uint32_t pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h3a, int32_t tex, int32_t blend, float size) {
+// orig: 0x0026bb70 (value form: `pos` read where the original reads it, after the particle's allocation)
+uint32_t spawn_particle_0f_v(const Vec4& pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h3a, int32_t tex, int32_t blend, float size) {
     if (n == 0) return 0;
     const uint32_t p = alloc_particle(0xf);
     if (p == 0) return 0;
-    V(p + 0x10) = V(pos);
+    V(p + 0x10) = pos;
     sw(p + 4, c0);
     const int32_t s = float_to_int(4.0f);
     sb(p + 9, static_cast<uint32_t>(s - 0x60));
@@ -279,6 +285,10 @@ uint32_t spawn_particle_0f(uint32_t pos, uint32_t vel, uint32_t c0, uint32_t c1,
     V(q) = V(vel);
     return p;
 }
+// orig: 0x0026bb70 (EE-address form)
+uint32_t spawn_particle_0f(uint32_t pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h3a, int32_t tex, int32_t blend, float size) {
+    return spawn_particle_0f_v(V(pos), vel, c0, c1, n, h3a, tex, blend, size);
+}
 
 // A kind 0x40 particle (smoke) at `pos` moving `vel`: `n` frames, colour `color`, +0x38 `w38`,
 // additive with `add`; size `size` (* 210000), +0x30 / +0x34 `a` / `b`; drawn further back (+9)
@@ -289,7 +299,7 @@ uint32_t spawn_particle_40(uint32_t pos, uint32_t vel, uint32_t n, uint32_t colo
     if (p == 0) return 0;
     const uint32_t q = p + 0x20;
     V(p + 0x10) = V(pos);
-    if (vec2_distance(V(0x0013f3d0), V(pos)) < 80.0f) sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x30));
+    if (vec2_distance(hero_view().pos.ref(), V(pos)) < 80.0f) sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x30));
     else sb(p + 9, static_cast<uint32_t>(float_to_int(1.0f) + 0x20));
     sb(p + 3, add != 0 ? 0x48u : 0x44u);
     sb(p + 1, 0);
@@ -529,10 +539,10 @@ void particle_22_update(uint32_t p) {
 // size `size` (* 210000), 4 frames, spreading 0.0015 .. 0.0025 a frame in a random direction,
 // +0x30 `z`.
 // orig: 0x002741a0
-uint32_t spawn_particle_42(uint32_t pos, int32_t colour, float size, float z) {
+uint32_t spawn_particle_42_v(const Vec4& pos, int32_t colour, float size, float z) {
     const uint32_t p = alloc_particle(0x42);
     if (p == 0) return 0;
-    V(p + 0x10) = V(pos);
+    V(p + 0x10) = pos;
     uint32_t c = static_cast<uint32_t>(colour);
     if (colour == -1) c = (static_cast<uint32_t>(rand_mod(6) + 0x14) << 24) | 0x808080u;
     sw(p + 4, c);
@@ -553,6 +563,8 @@ uint32_t spawn_particle_42(uint32_t pos, int32_t colour, float size, float z) {
     swc1(q + 4, sin_vu(a) * r);
     return p;
 }
+// orig: 0x002741a0 (EE-address form)
+uint32_t spawn_particle_42(uint32_t pos, int32_t colour, float size, float z) { return spawn_particle_42_v(V(pos), colour, size, z); }
 
 // A kind 0x10 particle (steam) at `pos` moving `vel`: none without frames, and only one in 3 / 2
 // / never when the frame load 0x15f5d0 is over 0.9 / 0.95 / 1.0; colours `c0` / `c1`, `n`
@@ -605,14 +617,14 @@ void particle_23_update(uint32_t p) {
     } else if (mode == 1) {
         Vec4 to;
         if (hits(to)) {
-            if (sub_001f35d8() == 0) spawn_particle_2d(OV(0x00173e60), 0, 0xffffffffu, 0.2f, u2f(0x45a41000u));
+            if (sub_001f35d8() == 0) spawn_particle_2d_v(coll_hit_point(), 0, 0xffffffffu, 0.2f, u2f(0x45a41000u));
             free_particle(p);
             return;
         }
         V(p + 0x10) = to;
     } else if (mode == 3) {
         vec3_add(V(p + 0x10), V(p + 0x10), V(q));
-        const float w = lwc1(0x0013f640);
+        const float w = hero_view().water_z;
         if (lwc1(p + 0x18) < w) {
             swc1(p + 0x18, w);
             spawn_particle_2d(p + 0x10, 0, 0xffffffffu, 0.2f, u2f(0x45a41000u));
@@ -623,8 +635,8 @@ void particle_23_update(uint32_t p) {
         Vec4 to;
         if (hits(to)) {
             if (sub_001f35d8() != 0) {
-                swc1(OV(0x00173e68), lwc1(OV(0x00173e68)) + u2f(0x3d4ccccdu));
-                spawn_particle_42(OV(0x00173e60), -1, 0.25f, u2f(0x4544e000u));
+                coll_hit_set_point_z(coll_hit_point().z + u2f(0x3d4ccccdu));
+                spawn_particle_42_v(coll_hit_point(), -1, 0.25f, u2f(0x4544e000u));
             }
             free_particle(p);
             return;
@@ -851,8 +863,8 @@ void particle_2e_update(uint32_t p) {
     swc1(q + 0x14, spin);
     swc1(q + 0x10, turn);
     sb(p + 8, static_cast<uint32_t>(float_to_int(turn)));
-    if (lwu(q + 0x18) != 0 && abs_f(lwc1(p + 0x18) - lwc1(lwu(q + 0x18))) < u2f(0x3e4ccccdu))
-        swc1(p + 0x18, lwc1(lwu(q + 0x18)) + u2f(0x3ca3d70au));
+    if (lwu(q + 0x18) != 0 && abs_f(lwc1(p + 0x18) - HeroView::at<float>(lwu(q + 0x18))) < u2f(0x3e4ccccdu))  // (a hero field's
+        swc1(p + 0x18, HeroView::at<float>(lwu(q + 0x18)) + u2f(0x3ca3d70au));                                        // address: the view)
     alpha_countdown(p, 1);
 }
 
@@ -880,7 +892,7 @@ void particle_29_update(uint32_t p) {
 // orig: 0x00273088
 void particle_3b_update(uint32_t p) {
     const uint32_t q = p + 0x20;
-    if (lw(q + 0x10) == 1) vec3_add(V(p + 0x10), V(0x0013f3d0), V(q));
+    if (lw(q + 0x10) == 1) vec3_add(V(p + 0x10), hero_view().pos.ref(), V(q));
     if (timer_tick_i16(h16(p + 0xa)) != 0) free_particle(p);
 }
 
@@ -963,7 +975,8 @@ void particle_2d_update(uint32_t p) {
     const float z = lwc1(p + 0x18);
     swc1(p + 0xc, lwc1(p + 0xc) + lwc1(q + 0x10));
     sb(p + 8, lbu(p + 8) + 1u);
-    if (lwu(q + 0x14) != 0 && abs_f(z - lwc1(lwu(q + 0x14))) < u2f(0x3e4ccccdu)) swc1(p + 0x18, lwc1(lwu(q + 0x14)) + u2f(0x3ca3d70au));
+    if (lwu(q + 0x14) != 0 && abs_f(z - HeroView::at<float>(lwu(q + 0x14))) < u2f(0x3e4ccccdu))  // (a hero field's address: the view)
+        swc1(p + 0x18, HeroView::at<float>(lwu(q + 0x14)) + u2f(0x3ca3d70au));
     alpha_countdown(p, 4);
 }
 
@@ -971,15 +984,15 @@ void particle_2d_update(uint32_t p) {
 // the level or when its frames end; its alpha fades by a frame's share.
 // orig: 0x00273298
 void particle_3c_update(uint32_t p) {
-    const uint32_t q = p + 0x20, H = 0x0013f3d0;
+    const uint32_t q = p + 0x20;
     if (lw(q + 0x1c) == 1) {
-        swc1(p + 0x10, lwc1(H) + lwc1(q + 0x10));
-        swc1(p + 0x14, lwc1(H + 4) + lwc1(q + 0x14));
-        swc1(p + 0x18, lwc1(H + 8) + lwc1(q + 0x18));
+        swc1(p + 0x10, hero_view().pos.x + lwc1(q + 0x10));
+        swc1(p + 0x14, hero_view().pos.y + lwc1(q + 0x14));
+        swc1(p + 0x18, hero_view().pos.z + lwc1(q + 0x18));
         vec3_add(V(p + 0x10), V(p + 0x10), V(q));
-        swc1(q + 0x10, lwc1(p + 0x10) - lwc1(H));
-        swc1(q + 0x14, lwc1(p + 0x14) - lwc1(H + 4));
-        swc1(q + 0x18, lwc1(p + 0x18) - lwc1(H + 8));
+        swc1(q + 0x10, lwc1(p + 0x10) - hero_view().pos.x);
+        swc1(q + 0x14, lwc1(p + 0x14) - hero_view().pos.y);
+        swc1(q + 0x18, lwc1(p + 0x18) - hero_view().pos.z);
     } else {
         vec3_add(V(p + 0x10), V(p + 0x10), V(q));
     }
@@ -1120,8 +1133,8 @@ void particle_19_update(uint32_t p) {
     Vec4 to;
     vec3_add(to, V(p + 0x10), V(q));
     const bool still = lwc1(q) == 0.0f && lwc1(q + 4) == 0.0f && lwc1(q + 8) == 0.0f;
-    if (!still && segment_collide_v(V(p + 0x10), to, 2, lwu(0x001413d0), nullptr) != 0) {
-        V(p + 0x10) = V(OV(0x00173e60));
+    if (!still && segment_collide_v(V(p + 0x10), to, 2, hero_view().moby, nullptr) != 0) {
+        V(p + 0x10) = coll_hit_point();
         vec_clear(V(q));
         swc1(p + 0xc, lwc1(p + 0xc) + lwc1(p + 0xc));
     } else if (!still) {

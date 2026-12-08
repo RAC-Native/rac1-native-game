@@ -1,5 +1,8 @@
 // The class-749 enemy of Veldin (update 0x2d4610) and the helpers its chain needs.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <cmath>
+#include <game/collision/collision.h>
 #include <game/ovl/ovl_reloc.h>
 #include <cstring>
 
@@ -11,6 +14,10 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
+#include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -131,13 +138,12 @@ int32_t path_crossed_v(uint32_t path, const Vec4& a, const Vec4& b) {
     vec_clear(f.r[2]);
     f.r[2].z = 1.0f;
     f.r[3] = Vec4{};  // (not read: rows 0..2 only)
-    const uint32_t tbl = OV(0x001b04b0) + path * 4;
     Vec4 p0;
-    vec3_sub(p0, V(lwu(tbl) + 0x10), a);
+    vec3_sub(p0, lvd::path_row(lvd::path(path) + 0x10), a);
     mat3_transform(p0, p0, f);
-    for (int32_t i = 1; i < lw(lwu(tbl)); ++i) {
+    for (int32_t i = 1; i < lvd::path_n(lvd::path(path)); ++i) {
         Vec4 p1;
-        vec3_sub(p1, V(lwu(tbl) + 0x10 + static_cast<uint32_t>(i) * 0x10), a);
+        vec3_sub(p1, lvd::path_row(lvd::path(path) + 0x10 + static_cast<uint32_t>(i) * 0x10), a);
         mat3_transform(p1, p1, f);
         if (!(p0.w == 0.0f && p1.w == 0.0f) && p1.y * p0.y < 0.0f) {
             const float x = fpu_div(p0.x - p1.x, p0.y - p1.y) * -p1.y + p1.x;
@@ -157,15 +163,14 @@ int32_t path_crossed(uint32_t path, uint32_t a, uint32_t b) { return path_crosse
 int32_t path_push_out_2d_v(uint32_t path, const Vec4& pos, Vec4& out, float r) {
     int32_t hit = 0;
     Vec4 p = pos;
-    const uint32_t tbl = OV(0x001b04b0) + path * 4;
-    for (int32_t i = 0; i < lw(lwu(tbl)) - 1; ++i) {
-        const uint32_t pts = lwu(tbl);
+    for (int32_t i = 0; i < lvd::path_n(lvd::path(path)) - 1; ++i) {
+        const uint32_t pts = lvd::path(path);
         const uint32_t o = static_cast<uint32_t>(i) * 0x10;
-        if (lwc1(pts + o + 0x1c) == 0.0f && lwc1(pts + o + 0x2c) == 0.0f) continue;
+        if (lvd::path_f32(pts + o + 0x1c) == 0.0f && lvd::path_f32(pts + o + 0x2c) == 0.0f) continue;
         Vec4 rel, seg, dir, cr, t, proj;
-        vec3_sub(rel, p, V(pts + o + 0x10));
+        vec3_sub(rel, p, lvd::path_row(pts + o + 0x10));
         rel.z = 0.0f;
-        vec3_sub(seg, V(lwu(tbl) + o + 0x20), V(lwu(tbl) + o + 0x10));
+        vec3_sub(seg, lvd::path_row(lvd::path(path) + o + 0x20), lvd::path_row(lvd::path(path) + o + 0x10));
         seg.z = 0.0f;
         vec3_set_length(dir, seg, 1.0f);
         vec3_cross_ba(cr, rel, dir);
@@ -176,14 +181,14 @@ int32_t path_push_out_2d_v(uint32_t path, const Vec4& pos, Vec4& out, float r) {
             if (!(vec3_length(rel) < r)) continue;
             vec3_set_length(t, rel, r);
             hit = 1;
-            vec3_add(p, t, V(lwu(tbl) + o + 0x10));
+            vec3_add(p, t, lvd::path_row(lvd::path(path) + o + 0x10));
         } else {
             vec3_set_length(proj, dir, along);
             hit = 1;
             vec3_sub(t, rel, proj);
             vec3_set_length(t, t, r);
             vec3_add(t, t, proj);
-            vec3_add(p, t, V(lwu(tbl) + o + 0x10));
+            vec3_add(p, t, lvd::path_row(lvd::path(path) + o + 0x10));
         }
         p.z = pos.z;
     }
@@ -212,7 +217,7 @@ uint32_t walker_move_v(uint32_t m, Vec4& d, uint32_t flags, float up, float r, f
         vec3_add(b, ahead, pos);
         b.z = b.z + up;
         if (segment_collide_v(a, b, f, m, nullptr) != 0) {
-            vec3_sub(pos, V(OV(0x00173e60)), ahead);
+            vec3_sub(pos, coll_hit_point(), ahead);
             res = 1;
             pos.z = pos.z - up;
         }
@@ -221,7 +226,7 @@ uint32_t walker_move_v(uint32_t m, Vec4& d, uint32_t flags, float up, float r, f
         a = pos;
         a.z = a.z + up;
         if (sphere_collide_v(a, r, f | 4u, m) == 0) break;
-        pos = V(OV(0x00173e70));
+        pos = coll_hit_pushed();
         res |= 1;
         pos.z = pos.z - up;
     }
@@ -230,10 +235,10 @@ uint32_t walker_move_v(uint32_t m, Vec4& d, uint32_t flags, float up, float r, f
     b = pos;
     a.z = a.z + up;
     b.z = floor - u2f(0x3d4ccccdu);
-    if (segment_collide_v(a, b, f | 2u, m, nullptr) != 0 && 0 < lw(OV(0x00173e5c))) {
+    if (segment_collide_v(a, b, f | 2u, m, nullptr) != 0 && 0 < coll_hit_flags_signed()) {
         res |= 2;
-        if (0.5f < atan2_f(lwc1(OV(0x00173e88)), vec2_length(V(OV(0x00173e80))))) res |= 4;
-        const float h = lwc1(OV(0x00173e68));
+        if (0.5f < atan2_f(coll_hit_normal().z, vec2_length(coll_hit_normal()))) res |= 4;
+        const float h = coll_hit_point().z;
         if (floor < h) pos.z = pos.z + (h - floor) * u2f(0x3e99999au);
     }
     vec3_sub(d, pos, old);
@@ -251,12 +256,14 @@ uint32_t walker_move_fx(uint32_t m, uint32_t d, int32_t r, uint32_t flags, float
 // Hits (0x259a88) each moby of the n at `list` but `skip`, pushed away from pos (speed, z, w
 // 5627.95): from moby m, b, bytes a / c, m's class, strength f.
 // orig: 0x0025a9f8
-void moby_list_hit_v(uint32_t m, const Vec4& pos, uint32_t list, int32_t n, uint32_t skip, uint32_t b, uint32_t a, uint32_t c, float f, float speed, float z) {
+// (the loop's body for the list's two forms: `entry(i)` gives the list's word i, read at each of the original's lw)
+template <typename Entry>
+void moby_list_hit_each(uint32_t m, const Vec4& pos, const Entry& entry, int32_t n, uint32_t skip, uint32_t b, uint32_t a, uint32_t c, float f, float speed, float z) {
     const Vec4 p = pos;
     if (n <= 0) return;
     alignas(16) uint8_t rec[0x24] = {};
-    for (; n != 0; --n, list += 4) {
-        const uint32_t t = lwu(list);
+    for (uint32_t i = 0; n != 0; --n, ++i) {
+        const uint32_t t = entry(i);
         if (t == skip) continue;
         const uint16_t cls = lhu(m + 0xa6);
         std::memcpy(rec + 0x10, &m, 4);
@@ -274,8 +281,16 @@ void moby_list_hit_v(uint32_t m, const Vec4& pos, uint32_t list, int32_t n, uint
         std::memcpy(rec + 4, &y, 4);
         std::memcpy(rec + 8, &z, 4);
         std::memcpy(rec + 0xc, &w, 4);
-        moby_hit_record_v(lwu(list), rec);
+        moby_hit_record_v(entry(i), rec);
     }
+}
+// orig: 0x0025a9f8 (the list at `list`: its EE words)
+void moby_list_hit_v(uint32_t m, const Vec4& pos, uint32_t list, int32_t n, uint32_t skip, uint32_t b, uint32_t a, uint32_t c, float f, float speed, float z) {
+    moby_list_hit_each(m, pos, [list](uint32_t i) { return lwu(list + i * 4u); }, n, skip, b, a, c, f, speed, z);
+}
+// orig: 0x0025a9f8 (the list the last mobys_in_sphere left, 0x177f00: its entries from collision.h's coll_hit_list_at)
+void moby_list_hit_coll(uint32_t m, const Vec4& pos, int32_t n, uint32_t skip, uint32_t b, uint32_t a, uint32_t c, float f, float speed, float z) {
+    moby_list_hit_each(m, pos, [](uint32_t i) { return coll_hit_list_at(static_cast<int>(i)); }, n, skip, b, a, c, f, speed, z);
 }
 // orig: 0x0025a9f8 (EE-address form)
 void moby_list_hit(uint32_t m, uint32_t pos, uint32_t list, int32_t n, uint32_t skip, uint32_t b, uint32_t a, uint32_t c, float f, float speed, float z) {
@@ -332,9 +347,9 @@ void moby_33e_wake(uint32_t m) {
     sw(m + 0x90, 0x80208020u);
     moby_sound_start(0, 0, m);
     if (lw(pv) == -1) return;
-    for (int32_t i = 0; i < lw(lwu(OV(0x001b04b0) + static_cast<uint32_t>(lw(pv)) * 4)); ++i) {
-        const uint32_t e = lwu(OV(0x001b04b0) + static_cast<uint32_t>(lw(pv)) * 4) + static_cast<uint32_t>(i) * 0x10;
-        if (lwc1(e + 0x1c) == lwc1(pv + 4)) sw(e + 0x1c, 0);
+    for (int32_t i = 0; i < lvd::path_n(lvd::path(lw(pv))); ++i) {
+        const uint32_t e = lvd::path(lw(pv)) + static_cast<uint32_t>(i) * 0x10;
+        if (lvd::path_f32(e + 0x1c) == lwc1(pv + 4)) lvd::set_path_word(e + 0x1c, 0);
     }
 }
 
@@ -411,13 +426,13 @@ uint32_t fx_4a8_spawn(uint32_t v, uint32_t pos, uint32_t vel, uint32_t life, uin
 // speed +0x1f8 (0x25b970 from `cur` to the distance, at least 0) and the step (0x258830, flags
 // 0x10, falling by 10 a second plus pvars +0x270, the drop kept in +0x270 up to 4 a frame).
 // Returns the distance, or 37 when the step left it airborne (+0x70 bit 2 clear).
-// orig: 0x002d54c8
-float e749_chase(uint32_t m, uint32_t target, float cur) {
+// orig: 0x002d54c8 (the target by value: a path's point read through the level data's read API)
+float e749_chase_v(uint32_t m, const Vec4& target, float cur) {
     const uint32_t pv = lwu(m + 0x78);
     float pos = cur;
-    float yaw = atan2_f(lwc1(target) - lwc1(m + 0x10), lwc1(target + 4) - lwc1(m + 0x14));
+    float yaw = atan2_f(target.x - lwc1(m + 0x10), target.y - lwc1(m + 0x14));
     const float z0 = lwc1(m + 0x18);
-    const float dist = vec3_distance(V(m + 0x10), V(target));
+    const float dist = vec3_distance(V(m + 0x10), target);
     if (2.0f < dist) yaw = angle_add(yaw, lwc1(pv + 0x1fc));
     if (lbu(m + 0x52) != lbu(m + 0x53)) return dist;
     const float tau2 = u2f(0x41490fdbu);
@@ -440,6 +455,8 @@ float e749_chase(uint32_t m, uint32_t target, float cur) {
     if ((lbu(m + 0x70) & 2u) != 0) return dist;
     return u2f(0x42140000u);
 }
+// orig: 0x002d54c8 (EE-address form)
+float e749_chase(uint32_t m, uint32_t target, float cur) { return e749_chase_v(m, V(target), cur); }
 
 // The class-749 enemy's hits and targets each frame: drawn unless 0x15f5c4 is 2; a hit
 // (0x25a420 mask 0x330000, reaction 0x25a478) with damage takes it from its health (pvars +0x20),
@@ -497,11 +514,11 @@ void e749_hit_update(uint32_t m) {
     sb(m + 0xa4, 0xff);
     color_pulse_update(m, pv + 0x60);
     const bool far = lbu(m + 0x20) == 3;
-    const uint32_t path = lwu(OV(0x001b04b0) + static_cast<uint32_t>(lw(pv + (far ? 0x1e4 : 0x1e0))) * 4);
-    target_select(m, pv + 0x180, 0, 0, path + 0x10, lw(path), far ? 64.0f : 24.0f);
+    const uint32_t path = lvd::path(lw(pv + (far ? 0x1e4 : 0x1e0)));
+    target_select(m, pv + 0x180, 0, 0, path + 0x10, lvd::path_n(path), far ? 64.0f : 24.0f);
     if (lw(pv + 0x1c0) == 0) {
-        sw(pv + 0x1c0, lwu(0x0013f350 + 0x2080));
-        lq_sq(pv + 0x180, 0x0013f350 + 0x80);
+        sw(pv + 0x1c0, hero_view().moby);
+        hero_view().pos.copy_to_ee(pv + 0x180);
     }
     timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x276)));
     if (lw(pv + 0x38) != 0) sh(pv + 0x276, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 240.0f)))));
@@ -526,15 +543,14 @@ void class_hook_retire(uint32_t m) { moby_retire(m); }
 // and the blast effect 0x1ea0b0.
 // orig: 0x002dbf28
 void explosion_burst(uint32_t m) {
-    constexpr uint32_t B = 0x0013e520;  // (+9: the blast flag)
     const uint32_t pos = m + 0x10;
     Vec4 up{}, rise{}, cam;
     rise.z = lwc1(0x0015ed6c) + lwc1(0x0015ed6c);
     up.z = 1.0f;
-    const float k = int_to_float(lbu(B + 9)) + 1.0f;
-    const int32_t div = lbu(B + 9) == 0 ? 2 : 1;
+    const float k = int_to_float(inventory_view().gold[0x9]) + 1.0f;
+    const int32_t div = inventory_view().gold[0x9] == 0 ? 2 : 1;
     vec3_scale(rise, rise, k);
-    vec3_sub(cam, V(OV(0x00166dc0)), V(pos));
+    vec3_sub(cam, camera_view().position.ref(), V(pos));
     const float dist = vec3_length(cam);
     Vec4 v, t;
     auto fling = [&](float lo, float hi) {  // sideways in the plane, a random rise, times k lo..hi
@@ -553,13 +569,13 @@ void explosion_burst(uint32_t m) {
         fling(u2f(0x40600000u), u2f(0x40d00000u));
         const int32_t a = frame_scale_i(0x3c);
         const int32_t life = rand_range(a, frame_scale_i(0x78));
-        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 0, lbu(B + 9));
+        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 0, inventory_view().gold[0x9]);
     }
     for (int32_t i = 0; i < ee_div(4, div); ++i) {
         fling(u2f(0x40d00000u), 10.0f);
         const int32_t a = frame_scale_i(0x3c);
         const int32_t life = rand_range(a, frame_scale_i(0x5a));
-        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, lbu(B + 9));
+        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, inventory_view().gold[0x9]);
     }
     {
         Vec4 r{};
@@ -575,7 +591,7 @@ void explosion_burst(uint32_t m) {
         vec3_clamp_length_vu(v, v, lwc1(0x0015ed6c) * 10.0f);
         const int32_t a = frame_scale_i(0x3c);
         const int32_t life = rand_range(a, frame_scale_i(0x5a));
-        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, lbu(B + 9));
+        debris_7a_spawn_v(V(pos), v, static_cast<uint32_t>(life), 1, inventory_view().gold[0x9]);
     }
     int32_t bursts = 4;
     if (dist < 6.0f) bursts = float_to_int(dist) + 1;
@@ -587,8 +603,8 @@ void explosion_burst(uint32_t m) {
         const float slow = near * ft;
         speed = speed * ft - slow;
         // (the original copies the two 6-colour tables to the stack first)
-        const uint32_t c0 = color_swap_channels(lwu(OV(0x001ea100) + static_cast<uint32_t>(rand_mod(6)) * 4), lbu(B + 9));
-        const uint32_t c1 = color_swap_channels(lwu(OV(0x001ea118) + static_cast<uint32_t>(rand_mod(6)) * 4), lbu(B + 9));
+        const uint32_t c0 = color_swap_channels(lwu(OV(0x001ea100) + static_cast<uint32_t>(rand_mod(6)) * 4), inventory_view().gold[0x9]);
+        const uint32_t c1 = color_swap_channels(lwu(OV(0x001ea118) + static_cast<uint32_t>(rand_mod(6)) * 4), inventory_view().gold[0x9]);
         const float size = k * u2f(0x48c35000u);
         const int32_t a = frame_scale_i(0xf);
         const int32_t count = rand_range(a, frame_scale_i(0x14));
@@ -598,7 +614,7 @@ void explosion_burst(uint32_t m) {
     }
     auto smoke = [&](uint32_t r, uint32_t g, uint32_t b, uint32_t alpha, float scale, int32_t frames) {
         uint32_t x = r, y = g, z = b;
-        swap3_by_mask(x, y, z, lbu(B + 9));
+        swap3_by_mask(x, y, z, inventory_view().gold[0x9]);
         const float sc = k * scale;
         const int32_t life = frame_scale_i(frames);
         fx_4a8_spawn_v(m, V(pos), rise, static_cast<uint32_t>(life), x & 0xffu, y & 0xffu, z & 0xffu, alpha, sc);
@@ -611,15 +627,14 @@ void explosion_burst(uint32_t m) {
     smoke(0x7f, 0x3f, 0, 0x30, 4.0f, 0x14);
     smoke(0x60, 0x10, 0, 0x40, u2f(0x40600000u), 0x1b);
     smoke(0x20, 0, 0, 0x20, 3.0f, 0x1d);
-    constexpr OvConst<0x00166c80u> C{};
-    if (dist < 20.0f) swc1(C + 0x160, u2f(0x3ecccccdu) - dist * u2f(0x3c8f5c29u));
-    else swc1(C + 0x160, u2f(0x3d4cccd0u));
-    sw(C + 0x168, static_cast<uint32_t>(frame_scale_i(0x19)));
+    if (dist < 20.0f) camera_view().shake.x = u2f(0x3ecccccdu) - dist * u2f(0x3c8f5c29u);
+    else camera_view().shake.x = u2f(0x3d4cccd0u);
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
     effect_spawn(OV(0x001ea0b0), pos, 0, 0);  // (the original passes a stack copy of the 0x50-byte table)
-    if (lbu(B + 9) == 0) return;
+    if (inventory_view().gold[0x9] == 0) return;
     const int32_t n = mobys_in_sphere(pos, 3.0f, 0x10, m, 0);
     const Vec4 at = V(m + 0x10);
-    moby_list_hit_v(m, at, OV(0x00177f00), n, 0, 0x00830000u, 2, 1, 2.0f, 1.0f, 1.0f);
+    moby_list_hit_coll(m, at, n, 0, 0x00830000u, 2, 1, 2.0f, 1.0f, 1.0f);
 }
 
 // Moby m blown up (0x2dbf28 when `burst`) and reset for its class's hook +0x14 (else retired):
@@ -644,6 +659,30 @@ void explode_and_reset(uint32_t m, uint32_t r, uint32_t burst) {
     else moby_retire(m);
 }
 
+// The class's hook +0xc (class +0x2c table) on moby m, its result dropped: carry_update's call (`jalr` with a0 = m) when the
+// record's countdown runs out. Through the same ports as the Suck Cannon's calls of it: a registered moby function (the
+// chicken's 0x2caf10, Novalis's), the played level's own hooks (carry_hooks_levels.cpp: the chickens' copies, Eudora's class
+// 340, Veldin finale's class 749 ...), Veldin's class-749 hook on Veldin (the other levels' copies set their own states).
+// Until #145 only the registered ones ran: on Veldin, Eudora and Veldin's finale the enemies of classes 749 / 340, and on
+// most levels the chickens, stayed in their carried state when the countdown ran out (batch 530).
+// orig: (helper) the call inlined in carry_update
+void carry_hook_c(uint32_t m) {
+    const uint32_t fn = lwu(lwu(lwu(m + 0x24) + 0x2c) + 0xc);
+    if (fn == 0) return;
+    if (ovl_moby_fn_ported(fn)) {
+        ovl_call_moby_fn(fn, m);
+        return;
+    }
+    if (int32_t r = 0; class_hook_call_level(fn, m, 0, 0, 0.0f, r)) return;
+    uint32_t vf = ovl_code_to_veldin(fn);
+    if (vf == NOT_ADDR(0x002d57d0) && ovl_reloc_level() != 0) vf = 0;  // (as in class_hook_4)
+    switch (vf) {
+        case 0x002d57d0: e749_hookc(m, 0, 0, 0.0f); return;
+        case 0x002db860: hook_default_c(m); return;
+        default: ovl_call_moby_fn(fn, m); return;  // (TODO_PORT)
+    }
+}
+
 // A carried / thrown moby m (its record r from the class hook +0x10, `p` its other state), by
 // r +0x68: 1 turning to face r +0 (then 2), 2 rising while r +0x6c counts to 1, 3 held by the
 // moby r +0x60 (pulled to its chain point 0, scaled by distance; close enough it is handed over
@@ -659,7 +698,6 @@ int32_t carry_update(uint32_t m, uint32_t p) {
     if (s == 0xfe) return 0;
     if (s == 0xfd) return 0;
     const uint32_t r = class_hook_10(m);
-    const uint32_t P = 0x0013f350, HIT = OV(0x00173e40);
     if (r != 0) {
         V(r + 0x30) = V(m + 0x10);
         const int32_t st = static_cast<int16_t>(lhu(r + 0x68) - 1u);
@@ -718,22 +756,22 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                 if (most < pull) swc1(r + 0x98, most);
                 if (d < lwc1(r + 0x98) * 70.0f) moby_anim_set(lwu(r + 0x60), 4, 0, frame_scale_i(2));
                 if (d < 3.0f) {
-                    sb(0x001403fc, 2);
+                    hero_view().slots[0].byte_3c = 2;
                     sw(m + 0x94, 0);
                 }
                 if (d < lwc1(r + 0x98)) {  // handed over
-                    sw(P + 0x207c, lwu(P + 0x207c) - 1u);
-                    sw(P + 0x2078, lwu(P + 0x2078) + 1u);
+                    hero_view().word_207c = hero_view().word_207c - 1u;
+                    hero_view().word_2078 = hero_view().word_2078.as<uint32_t>() + 1u;
                     const uint32_t at_ee = ee_stack_alloc(0x10);  // (the vector `at` is in the original's frame, a1 = sp)
                     V(at_ee) = at;
                     class_hook_4(m, at_ee);
                     ee_stack_free(0x10);
-                    const uint32_t o = lwu(P + 0x2050 + static_cast<uint32_t>(lh(r + 0x6a)) * 4);
+                    const uint32_t o = hero_view().suck_slots[static_cast<uint32_t>(lh(r + 0x6a))];
                     sh(o + 0x34, lhu(o + 0x34) & 0xefffu);
                     break;
                 }
                 Mat4 cam;
-                mat3_transpose(cam, M(0x0013f990));
+                mat3_transpose(cam, hero_view().mat_640.ref());
                 Vec4 rel;
                 vec3_sub(rel, V(m + 0x10), at);
                 mat4_transform(rel, rel, cam);
@@ -752,7 +790,7 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                     off.x = abs_f(rel.y) < 2.0f ? abs_f(rel.y) : 2.0f;
                 }
                 off.z = 0.0f;
-                mat3_transform(off, off, M(0x0013f990));
+                mat3_transform(off, off, hero_view().mat_640.ref());
                 off.z = 0.0f;
                 vec3_add(at, at, off);
                 debug_stub_1f6c28();  // (given the chain point before and after the offset)
@@ -847,10 +885,10 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                 uint32_t hit = static_cast<uint32_t>(mobys_in_sphere_v(V(m + 0x10), lwc1(r + 0x80), 1, m, rec));
                 hit |= static_cast<uint32_t>(sphere_collide_v(V(m + 0x10), lwc1(r + 0x80), 0, m));
                 if (hit != 0) {
-                    V(m + 0x10) = V(OV(0x00173e70));
-                    vec3_sub(V(r + 0x50), V(OV(0x00173e60)), V(m + 0x10));
+                    V(m + 0x10) = coll_hit_pushed();
+                    vec3_sub(V(r + 0x50), coll_hit_point(), V(m + 0x10));
                 }
-                if (lwu(HIT + 0x18) != 0 && lh(lwu(HIT + 0x18) + 0xa6) == 0) hit = 0;
+                if (coll_hit_moby() != 0 && lh(coll_hit_moby() + 0xa6) == 0) hit = 0;
                 if (lh(r + 0x68) == 6) {  // tumbling about the contact
                     const uint32_t cls = lwu(m + 0x24);
                     sh(m + 0x34, lhu(m + 0x34) & 0x7fffu);
@@ -879,28 +917,30 @@ int32_t carry_update(uint32_t m, uint32_t p) {
                 }
                 if (hit != 0) {
                     int32_t kind = 0;
-                    const uint32_t o = lwu(HIT + 0x18);
+                    const uint32_t o = coll_hit_moby();
                     if (o != 0 && lwu(o + 0x24) != 0) kind = lh(lwu(o + 0x24) + 0x46);
-                    vec3_set_length(V(HIT + 0x40), V(HIT + 0x40), 1.0f);
+                    Vec4 nrm = coll_hit_normal();
+                    vec3_set_length(nrm, nrm, 1.0f);
+                    coll_hit_set_normal(nrm);
                     const uint32_t set = lbu(lwu(r + 0x70) + 6);
                     if (lbu(m + 0x53) != set) moby_anim_set(m, set, 0, frame_scale_i(0x14));
                     sw(m + 0x98, lwu(r + 0x88));
                     sh(r + 0x68, 6);
-                    if (u2f(0x3f5f66f3u) < atan2_f(lwc1(HIT + 0x48), vec2_length(V(HIT + 0x40)))) {  // a wall
+                    if (u2f(0x3f5f66f3u) < atan2_f(coll_hit_normal().z, vec2_length(coll_hit_normal()))) {  // a wall
                         if (lh(r + 0x9e) >= 0) moby_sound_start(lh(r + 0x9e), 0, m);
                         explode_and_reset(m, r, 1);
                         return 0;
                     }
-                    if (lbu(0x0013e529) != 0 && !(kind < 5)) {
+                    if (inventory_view().gold[0x9] != 0 && !(kind < 5)) {
                         if (lh(r + 0x9e) >= 0) moby_sound_start(lh(r + 0x9e), 0, m);
                         explode_and_reset(m, r, 1);
                     }
                     Vec4 n{};
-                    n.z = lwc1(HIT + 0x48);
+                    n.z = coll_hit_normal().z;
                     vec3_reflect(vel, vel, n);
                 }
                 const bool expired = timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(r + 0x94))) != 0;
-                if (expired || 60.0f < vec2_distance(V(m + 0x10), V(P + 0x80)) || vec3_length(vel) < lwc1(0x0015ed60) * u2f(0x3c23d70au)) {
+                if (expired || 60.0f < vec2_distance(V(m + 0x10), hero_view().pos.ref()) || vec3_length(vel) < lwc1(0x0015ed60) * u2f(0x3c23d70au)) {
                     explode_and_reset(m, r, 1);
                     return 0;
                 }
@@ -940,10 +980,7 @@ int32_t carry_update(uint32_t m, uint32_t p) {
     }
     if ((lhu(m + 0x34) & 4u) != 0) moby_update_transform_kept(m);
     if (lh(r + 0x68) < 4) {
-        if (lwc1(r + 0xc) <= 0.0f) {
-            const uint32_t fn = lwu(lwu(lwu(m + 0x24) + 0x2c) + 0xc);
-            if (fn != 0) ovl_call_moby_fn(fn, m);
-        }
+        if (lwc1(r + 0xc) <= 0.0f) carry_hook_c(m);
         swc1(r + 0xc, lwc1(r + 0xc) - 1.0f);
     }
     return 0;
@@ -974,7 +1011,7 @@ void e749_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     e749_hit_update(m);
     const uint32_t tgt = lwu(pv + 0x1c0);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 26.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 26.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }
@@ -986,7 +1023,7 @@ void e749_update(uint32_t m) {
         if (lbu(m + 0x53) == set) return;
         anim(set, 0, frame_scale_i(frames));
     };
-    const auto path_tbl = [](uint32_t idx) { return lwu(OV(0x001b04b0) + idx * 4); };
+    const auto path_tbl = [](uint32_t idx) { return lvd::path(idx); };
     const uint32_t st = lbu(m + 0x20);
     switch (st < 13 ? st : 13) {
         case 0: {  // set up
@@ -1013,8 +1050,8 @@ void e749_update(uint32_t m) {
             }
             if (lw(pv + 0x1e4) >= 0) {
                 const uint32_t path = path_tbl(static_cast<uint32_t>(patrol));
-                V(pv + 0x1d0) = V(path + static_cast<uint32_t>(lw(path)) * 16);
-                V(m + 0x10) = V(path + 0x10);
+                V(pv + 0x1d0) = lvd::path_row(path + static_cast<uint32_t>(lvd::path_s32(path)) * 16);
+                V(m + 0x10) = lvd::path_row(path + 0x10);
                 sb(m + 0x20, 3);
                 break;
             }
@@ -1040,7 +1077,7 @@ void e749_update(uint32_t m) {
         }
         case 2: {  // to the patrol point
             const uint32_t at = path_tbl(static_cast<uint32_t>(lw(pv + 0x1e8))) + static_cast<uint32_t>(lh(pv + 0x274)) * 16 + 0x10;
-            if (!(e749_chase(m, at, 0.5f) < 1.0f)) break;
+            if (!(e749_chase_v(m, lvd::path_row(at), 0.5f) < 1.0f)) break;
             go(1, 2, 0xa);
             break;
         }
@@ -1051,8 +1088,8 @@ void e749_update(uint32_t m) {
         case 4: {  // along the patrol path
             const uint32_t path = path_tbl(static_cast<uint32_t>(lw(pv + 0x1e8)));
             const uint32_t at = path + static_cast<uint32_t>(lh(pv + 0x274)) * 16 + 0x10;
-            if (e749_chase(m, at, 0.5f) < 1.0f) {
-                if (lh(pv + 0x274) < lw(path) - 1) {
+            if (e749_chase_v(m, lvd::path_row(at), 0.5f) < 1.0f) {
+                if (lh(pv + 0x274) < lvd::path_s32(path) - 1) {
                     sh(pv + 0x274, lhu(pv + 0x274) + 1u);
                     break;
                 }

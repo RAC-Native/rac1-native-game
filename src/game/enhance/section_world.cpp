@@ -2,7 +2,9 @@
 #include <game/enhance/section_world.h>
 
 #include <formats/scene_wad.h>
+#include <game/collision/collision.h>
 #include <game/enhance/session.h>
+#include <io/asset_paths.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -120,8 +122,9 @@ constexpr int32_t kTfragBatch = 96;    // (tfrag entries lit a step)
 
 // orig: (host) see section_world.h
 bool world_read(int level, bool pal, bool coll, bool sky, WorldBytes& out, std::string& err) {
-    char dir[64];
-    std::snprintf(dir, sizeof dir, "assets/disc/levels/level%02d/", level);
+    char rel[64];
+    std::snprintf(rel, sizeof rel, "disc/levels/level%02d/", level);
+    const std::string dir = io::asset_path(rel);
     std::vector<uint8_t> wad, packed;
     if (!read_all(std::string(dir) + "data.wad", wad) || wad.size() < 0x58) {
         err = std::string(dir) + "data.wad cannot be read";
@@ -663,7 +666,7 @@ void world_probe_frame(uint64_t frame) {
         }
     if (list != nullptr) std::fclose(list);
     std::printf("[probe] frame %llu, the collision %08x: %d points, %d hit the floor, their heights' sum %.3f, hash %016llx\n", static_cast<unsigned long long>(frame),
-                lwu(OV(0x00173e40)), n, hits, sum, static_cast<unsigned long long>(h));
+                coll_tree(), n, hits, sum, static_cast<unsigned long long>(h));
 }
 
 namespace {

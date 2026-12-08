@@ -1,5 +1,9 @@
 // Ported overlay code: the gameplay data loader of the level setup (0x241940).
+#include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
+#include <game/collision/collision.h>
 #include <game/enhance/corrected_texts.h>
+#include <game/bridge/guard.h>
 #include <game/enhance/fixes102.h>
 #include <game/ovl/world_lighting.h>
 #include <host/level_slots.h>
@@ -8,12 +12,15 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
 #include <game/enhance/session.h>
+#include <game/level/level_registry.h>
 #include <game/enhance/sections.h>
 #include <array>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/disc.h>
+#include <game/camera/cameras.h>
+#include <game/camera/cameras_state.h>
 
 namespace rac1 {
 
@@ -80,6 +87,7 @@ int32_t disc_read_wait(uint32_t dst, uint32_t lba, uint32_t n) {
 // and returns the end.
 // orig: 0x00241940
 uint32_t gameplay_load(int32_t level) {
+    const SprScope spr_scope(SprScopeId::GameplayLoad);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
     level_slots_level_start(lw(0x0015ed84));  // enhancement: a level mod's level records in or out (src/host/level_slots.h)
     mod_code_level_load();                     // enhancement: the mods' code: loaded, the level before ended (src/host/mod_code.h)
     const uint32_t H = lwu(OV(0x00173e04));
@@ -94,8 +102,14 @@ uint32_t gameplay_load(int32_t level) {
     }
     // 0x118a80 (sceGsSyncPath) before and after: the GS, no memory effect
     wad_decompress(lwu(0x0015ee50), H);
-    mem_fill32(0x0013f350, 0, 0x2310);
-    mem_fill32(OV(0x00166c80), 0, 0x3a0);
+    {
+        const HeroEeWrite w(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
+        mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
+    }
+    {
+        const CamerasEeWrite w(camera_view().view_matrices[0].r0.ee_addr(), 0x3a0);  // (the clear covers the fixed words the storage owns: cameras_state.h)
+        mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
+    }
     mem_fill32(OV(0x0018eb40), 0, 0x180);
     libc_srand(0x4d2);
     const float sc = lwc1(0x0015ed60);
@@ -104,11 +118,11 @@ uint32_t gameplay_load(int32_t level) {
     } else if (!(sc == 1.0f)) {
         frame_rate_set(0);
     }
-    sw(OV(0x00173e48), OV(0x00173ec0));
-    sw(OV(0x00173e44), OV(0x00173f00));
-    sw(OV(0x00173e54), 0);
-    sw(OV(0x00173e4c), 0);
-    sw(OV(0x00173e50), 0);
+    coll_set_joint_cache_keys(OV(0x00173ec0));
+    coll_set_joint_cache_buffers(OV(0x00173f00));
+    coll_set_contact_next(0);
+    coll_set_joint_cache_next(0);
+    coll_set_query_counter(0);
     mem_clear128(OV(0x0019b7e0), 0x10000);
     mem_clear128(OV(0x001ab7e0), 0x60);
     // the level's settings
@@ -816,6 +830,9 @@ uint32_t gameplay_load(int32_t level) {
         for (int32_t k = lw(OV(0x00160f50)); k > 0; --k, a += 0x40) sh(a, 0x7f80);
         sw(OV(0x0016c074), 0);
     }
+    // (stage 5) the native level registry from the file just laid out (src/game/level/level_registry.h): built here, once the
+    // level data is in place and before the level start's first readers (the hero's and the camera's set-up and first update)
+    lvd::registry_level_loaded(H);
     sub_001f83d0();
     hero_init();
     hero_level_reset();
@@ -829,7 +846,7 @@ uint32_t gameplay_load(int32_t level) {
     sh(OV(0x001b0830), 0);
     sw(OV(0x0015f5cc), 0);
     sw(OV(0x0015f63c), 0);
-    if (shipm != 0) sd(shipm + 0x38, ld(lwu(0x0013f350 + 0x2080) + 0x38));
+    if (shipm != 0) sd(shipm + 0x38, ld(hero_view().moby + 0x38));
     const int32_t lv = lw(0x0015ed84);
     const bool alt = (lv < 9) ? (!(lv < 5) || lv == 2) : lv == 10;
     sw(OV(0x0015f318), alt ? OV(0x0016c7b0u) : OV(0x0016c780u));

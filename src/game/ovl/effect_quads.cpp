@@ -1,9 +1,12 @@
 // Ported overlay code: quad-drawing callbacks (see effect_quads.h).
+#include <game/hero/hero.h>
 #include <game/ovl/effect_quads.h>
 
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/quad_draw.h>
 
@@ -61,7 +64,7 @@ void wrench_trail_draw(uint32_t m) {
     if (pv == 0) return;
     const float t0 = lwc1(pv + 0x70);
     if (t0 == 0.0f) return;
-    const uint32_t hero = lwu(0x001413d0);
+    const uint32_t hero = hero_view().moby;
     if (t0 == 1.0f) {
         const uint32_t a = lbu(hero + 0x52);
         if (a != lbu(hero + 0x53) || a == 0xff) {
@@ -235,7 +238,7 @@ void smoke_wisps_draw(uint32_t m) {
     const uint32_t q = sp + 0xa0;
     const uint32_t alpha24 = static_cast<uint32_t>(lbu(pv + 0x5c)) << 24;
     const uint32_t rgb = (static_cast<uint32_t>(lbu(pv + 0x5f)) << 16) | (static_cast<uint32_t>(lbu(pv + 0x5e)) << 8) | lbu(pv + 0x5d);
-    const uint32_t vent = lwu(OV(0x001600ec)) + (lwu(pv + 4) << 7);
+    const uint32_t vent = lvd::box(lvd::BOXES, lw(pv + 4));
     const int32_t end = lh(pv) + lh(pv + 2) + lh(pv + 0x40);
     lq_sq(sp, m + 0x10);
     sd(sp + 0x10, 0);
@@ -279,7 +282,7 @@ void smoke_wisps_draw(uint32_t m) {
         const uint32_t basis = lbu(OV(0x001d2860) + u) == 0 ? sp + 0x20 : sp + 0x60;
         swc1(hp, h);
         if (h <= -8.0f) swc1(hp, fpu_add(h, 8.0f));
-        mat4_transform(V(basis + 0x30), V(OV(0x001cb7e0) + (u << 4)), M(vent));
+        mat4_transform(V(basis + 0x30), V(OV(0x001cb7e0) + (u << 4)), lvd::shape_mat(vent));
         const float fy = lwc1(OV(0x001d02e0) + 4 * u), fz = lwc1(OV(0x001d15a0) + 4 * u);
         if (lbu(OV(0x001d2d10) + u) != 0) {  // rising: two quads
             sd(q + 0x88, 0x8000000044ull);
@@ -325,7 +328,7 @@ void smoke_wisps_draw(uint32_t m) {
     const uint64_t tex1 = effect_tex0(lw(pv + 0x58) + 0x28);
     sd(q + 0x78, tex1);
     sd(q + 0x88, 0x8000000044ull);
-    lq_sq(sp + 0x50, vent + 0x30);
+    lvd::shape_copy_row(sp + 0x50, vent + 0x30);
     swc1(sp + 0x58, fpu_sub(lwc1(sp + 0x58), lwc1(pv + 0x50)));
     if (lh(pv + 0x42) == 0) {
         for (uint32_t j = 0; j < 6; ++j) {

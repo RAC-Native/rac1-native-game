@@ -1,4 +1,6 @@
 // Ported overlay code: the overlay's start-up tables (0x23d028 and its callees).
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/libc.h>
@@ -94,19 +96,17 @@ void quick_select_add_level_item(int32_t l) {
 // quick-select slot when it is a level gadget, and, by its kind (0x179ac0 rows), the current
 // weapon / gadget slots (with `equip`) or the first free item slot 0x141ea0.
 void item_give(int32_t id, int32_t equip) {
-    const uint32_t owned = 0x0013d4c0 + static_cast<uint32_t>(id), seen = 0x0013d4e8 + static_cast<uint32_t>(id);
-    const uint32_t msg = OV(0x001b0340) + static_cast<uint32_t>(lbu(owned) == 0 ? id : id + 0x25) * 4;
-    sb(seen, 1);
+    const uint32_t msg = OV(0x001b0340) + static_cast<uint32_t>(inventory_view().owned[id] == 0 ? id : id + 0x25) * 4;
+    inventory_view().given[id] = 1;
     if (lw(msg) != -1) sub_00263d40(lw(msg), frame_scale_i(0x12c));
-    if (lbu(owned) != 0) return;
-    sb(seen, 1);
-    sb(owned, 1);
+    if (inventory_view().owned[id] != 0) return;
+    inventory_view().given[id] = 1;
+    inventory_view().owned[id] = 1;
     const uint32_t row = OV(0x001c40b0) + static_cast<uint32_t>(id) * 0x18;
     if (lhu(row + 8) != 0) {
-        const uint32_t a = 0x0013d428 + static_cast<uint32_t>(id) * 4;
         int32_t v = lhu(row + 0x12);
-        if (v < lw(a)) v = lw(a);
-        sw(a, static_cast<uint32_t>(v));
+        if (v < inventory_view().ammo[id]) v = inventory_view().ammo[id];
+        inventory_view().ammo[id] = static_cast<uint32_t>(v);
     }
     for (int32_t i = 0; i < 0x14; ++i) {
         if (id == 0) continue;
@@ -124,14 +124,14 @@ void item_give(int32_t id, int32_t equip) {
     const uint32_t kind = OV(0x00179ac0) + static_cast<uint32_t>(id) * 0x4c + 8;
     if (equip != 0) {
         const int32_t k = lw(kind);
-        if (k == 0) sw(0x00141408, static_cast<uint32_t>(id));
-        else if (k == 3) sw(0x00141414, static_cast<uint32_t>(id));
-        else if (k == 2) sw(0x00141410, static_cast<uint32_t>(id));
+        if (k == 0) hero_view().slot_requests[0] = static_cast<uint32_t>(id);
+        else if (k == 3) hero_view().slot_requests[3] = static_cast<uint32_t>(id);
+        else if (k == 2) hero_view().slot_requests[2] = static_cast<uint32_t>(id);
     }
     if (lw(kind) != 0) return;
     for (uint32_t i = 0; i < 8; ++i) {
-        if (lw(0x00141ea0 + i * 4) == 0) {
-            sw(0x00141ea0 + i * 4, static_cast<uint32_t>(id));
+        if (inventory_view().ring[i].as<int32_t>() == 0) {
+            inventory_view().ring[i] = static_cast<uint32_t>(id);
             return;
         }
     }
@@ -145,18 +145,18 @@ void inventory_level_start() {
     constexpr uint32_t Q = 0x0015edd0;
     if (!(lw(0x0015ed84) < 0x13)) {
         for (uint32_t i = 0; i < 0x25; ++i) {
-            sb(0x0013d4c0 + i, 1);
-            sb(0x0013d4e8 + i, 1);
+            inventory_view().owned[i] = 1;
+            inventory_view().given[i] = 1;
         }
-        sw(0x00141ea0, 0xf);
-        sw(0x00141ebc, 0x13);
+        inventory_view().ring[0] = 0xf;
+        inventory_view().ring[7] = 0x13;
         static constexpr uint8_t qs[12] = {0x4a, 0x50, 0x4f, 0x54, 0x51, 0x4e, 0x4b, 0x52, 0x4d, 0x59, 0x58, 0x53};
         for (uint32_t i = 0; i < 12; ++i) sb(Q + i, qs[i]);
         static constexpr uint32_t slots[6] = {0xc, 0xd, 0xb, 0x11, 0xa, 0x10};
-        for (uint32_t i = 0; i < 6; ++i) sw(0x00141ea4 + i * 4, slots[i]);
+        for (uint32_t i = 0; i < 6; ++i) inventory_view().ring[i + 1] = slots[i];
         return;
     }
-    if (lbu(0x0013d4ca) == 0) {
+    if (inventory_view().owned[0xa] == 0) {
         item_give(10, 1);
         sb(Q, 0x4a);
         sw(0x00141660, 10);

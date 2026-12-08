@@ -1,4 +1,5 @@
 // See session_runtime.h.
+#include <game/hero/hero.h>
 #include <game/enhance/session_runtime.h>
 
 #include <game/enhance/class_profiles.h>
@@ -12,6 +13,7 @@
 #include <game/ovl/cutscene.h>
 #include <game/ovl/memory_card.h>
 #include <game/ovl/save_menus.h>
+#include <game/save/save_system.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -28,6 +30,8 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -35,7 +39,6 @@ bool g_session_rt = false;
 
 namespace {
 
-constexpr uint32_t P = 0x0013f350u;          // the player block (the hero's state)
 constexpr uint32_t LEVEL = 0x0015ed84u;      // the game's level number (a level mod's: its base's)
 constexpr uint32_t GRID_OUT = 0x80807f7fu;   // a moby's grid rectangle outside the grid (moby_retire's, moby_init's)
 constexpr uint32_t PC_ITEM = 0x201;          // our item in save<N>.pc (the level mods' items are 0x200, the plugins' 0x300)
@@ -503,12 +506,12 @@ void session_rt_loaded() {
 void session_respawn() {
     ++g_rt.respawns;
     hero_modes_respawn_begin();  // (in Clank's or Giant Clank's form: Ratchet's own moby the hero's again first: hero_modes.h)
-    weapons_reset(lwu(P + 0x2080));  // (the weapons' mobys and the hero's layers: before his state is cleared, which forgets them)
+    weapons_reset(hero_view().moby);  // (the weapons' mobys and the hero's layers: before his state is cleared, which forgets them)
     // (sections: the checkpoint's section made the current one first, at once, no fade: sections.h)
     sections_respawn_prepare(g_rt.cur.section);
     // the hero: his moby as the arrival placed it, at the checkpoint, then as gameplay_load's end starts him (the player block
     // cleared, dropped onto the floor there, the camera behind him)
-    uint32_t hm = lwu(P + 0x2080);
+    uint32_t hm = hero_view().moby;
     if (g_rt.hero_ok) {
         if (hm == 0) hm = g_rt.hero.moby;
         Placed h = g_rt.hero;
@@ -523,12 +526,12 @@ void session_respawn() {
     sub_001f83d0();
     hero_init();
     hero_level_reset();
-    mem_fill32(OV(0x00166c80), 0, 0x3a0);
+    mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
     camera_init();
     camera_update();
     sub_00266d48();
     sub_001fb028();
-    if (const uint32_t ship = lwu(0x0013e030); ship != 0 && lwu(P + 0x2080) != 0) sd(ship + 0x38, ld(lwu(P + 0x2080) + 0x38));
+    if (const uint32_t ship = lwu(0x0013e030); ship != 0 && hero_view().moby != 0) sd(ship + 0x38, ld(hero_view().moby + 0x38));
     // the placed objects, by the policy (the current section's: main's here, another's in sections.cpp)
     size_t back = 0, kept_dead = 0;
     const int32_t policy = sections_respawn_policy(g_rt.policy);
@@ -562,13 +565,13 @@ void session_rt_moby_spawned(uint32_t moby, uint32_t by) {
     g_kids.erase(moby);  // (its slot used again)
     if (by == 0 || by == moby) return;
     const auto it = g_kids.find(by);
-    if (by == lwu(P + 0x2080) || (it != g_kids.end() && kid_valid(by, it->second))) g_kids[moby] = Kid{lwu(moby + 0x24), static_cast<uint16_t>(lhu(moby + 0xa6))};
+    if (by == hero_view().moby || (it != g_kids.end() && kid_valid(by, it->second))) g_kids[moby] = Kid{lwu(moby + 0x24), static_cast<uint16_t>(lhu(moby + 0xa6))};
 }
 
 // orig: (host) see session_runtime.h
 uint32_t session_rt_hero_frame_begin() {
     const uint32_t was = g_spawn_updating;
-    if (const uint32_t hm = lwu(P + 0x2080); hm != 0) g_spawn_updating = hm;
+    if (const uint32_t hm = hero_view().moby; hm != 0) g_spawn_updating = hm;
     return was;
 }
 
@@ -582,7 +585,7 @@ void session_rt_frame(uint64_t frame) {
     sections_frame(frame);  // (the sections' streaming, portals, fades: sections.h)
     if (!g_rt.place_pending) return;
     // a loaded save: once the arrival is over (the landing's scene done: game mode 0 for a few frames, the hero standing)
-    if (lw(OV(0x0015f5c4)) != 0 || lwu(P + 0x2080) == 0 || lbu(P + 0x20b1) != 0) {
+    if (lw(OV(0x0015f5c4)) != 0 || hero_view().moby == 0 || hero_view().respawn != 0) {
         g_rt.place_frames = 0;
         return;
     }
@@ -671,14 +674,13 @@ void session_rt_test_frame(uint64_t frame) {
         // (the Load page's end, save_menus.cpp's load_slots_update: the volumes from the save's settings, the level left)
         const int32_t fx = lw(0x0015edf0);
         sw(S + 0xf4, 1);
-        constexpr uint32_t T = 0x0013e550;
-        sw(T + 0x4c, lwu(0x0015edec));
+        sound_view().group_volume[1] = lwu(0x0015edec);
         const int32_t fx8 = fx * 8 / 10, fx7 = (fx * 8 - fx) / 10;
-        sw(T + 0x48, static_cast<uint32_t>(fx8));
-        sw(T + 0x50, static_cast<uint32_t>(fx8));
-        sw(T + 0x54, static_cast<uint32_t>(fx7));
-        sw(T + 0x5c, static_cast<uint32_t>(fx));
-        sw(T + 0x58, static_cast<uint32_t>(fx7));
+        sound_view().group_volume[0] = static_cast<uint32_t>(fx8);
+        sound_view().group_volume[2] = static_cast<uint32_t>(fx8);
+        sound_view().group_volume[3] = static_cast<uint32_t>(fx7);
+        sound_view().group_volume[5] = static_cast<uint32_t>(fx);
+        sound_view().group_volume[4] = static_cast<uint32_t>(fx7);
         level_exit_to(lw(LEVEL));
         sh(0x0013e05a, 0);
         std::printf("[session] load test: loaded, the level left for level %d\n", lw(LEVEL));
@@ -741,6 +743,13 @@ uint32_t session_respawns() { return g_session_rt ? g_rt.respawns : 0; }
 
 // orig: (host) see session_runtime.h
 uint32_t session_rt_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    session_rt_items_put(l);
+    return l.append_items(d);
+}
+
+// orig: (host) see session_runtime.h
+void session_rt_items_put(save_system::ItemList& out) {
     std::vector<uint8_t> item;
     if (g_session_rt && g_rt.loaded) {
         u32_put(item, PC_VERSION);
@@ -783,13 +792,8 @@ uint32_t session_rt_pc_items(std::vector<uint8_t>& d) {
     } else if (g_loaded.valid && mods_level_by_id(g_loaded.id) == nullptr) {
         item = g_loaded.raw;  // (a session whose mod is off or missing: written back as it was read)
     }
-    if (item.empty() || item.size() > 0xffff) return 0;
-    d.push_back(static_cast<uint8_t>(PC_ITEM));
-    d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-    d.push_back(static_cast<uint8_t>(item.size()));
-    d.push_back(static_cast<uint8_t>(item.size() >> 8));
-    d.insert(d.end(), item.begin(), item.end());
-    return 1;
+    if (item.empty()) return;
+    out.put(save_system::ItemChunk::Sessions, static_cast<uint16_t>(PC_ITEM), item);  // (over 0xffff bytes: none put)
 }
 
 // orig: (host) see session_runtime.h

@@ -1,13 +1,16 @@
 // The nanotech (health) orbs a nanotech crate (0x1f5) leaves: class 806, update 0x2d89f0. Eight
 // orbits of glow particles (directions 0x1e3ca0, axes 0x1e3d20 shared by all, spun by the first
 // one *(0x15f63c)) that fly to the hero and heal him (health 0x1415f8).
+#include <game/hero/hero.h>
 #include <cmath>
 
+#include <game/collision/collision.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -41,7 +44,7 @@ void nanotech_orbs_spin() {
 int32_t nanotech_sees_hero(uint32_t m) {
     Vec4 a = V(m + 0x10);
     a.z = a.z + 0.5f;
-    Vec4 b = V(lwu(0x001413d0) + 0x10);
+    Vec4 b = V(hero_view().moby + 0x10);
     b.z = b.z + 0.5f;
     return segment_collide_v(a, b, 0x12, 0, nullptr) == 0 ? 1 : 0;
 }
@@ -58,16 +61,16 @@ void nanotech_ground(uint32_t m) {
     Vec4 b = a;
     b.z = b.z - 1.5f;
     const bool hit = segment_collide_v(a, b, 2, m, nullptr) != 0;
-    const float g = hit ? lwc1(OV(0x00173e68)) : b.z;
+    const float g = hit ? coll_hit_point().z : b.z;
     if (hit) {
-        const uint32_t h = lwu(OV(0x00173e58));
+        const uint32_t h = coll_hit_moby();
         if (h != 0) {
             if (moby_in_range_class_500(h) != 0) {
                 swc1(pv + 0x10, lwc1(h + 0x10));
                 swc1(m + 0x10, lwc1(h + 0x10));
                 swc1(pv + 0x14, lwc1(h + 0x14));
                 swc1(m + 0x14, lwc1(h + 0x14));
-                const float z = lwc1(OV(0x00173e68));
+                const float z = coll_hit_point().z;
                 swc1(m + 0x18, z);
                 swc1(pv + 0x18, z + 0.5f);
             } else if (lh(pv + 0xa) != 0) {
@@ -110,11 +113,11 @@ void nanotech_ground(uint32_t m) {
 // orig: 0x002d8418
 void nanotech_glints(uint32_t m) {
     Vec4 d;
-    vec3_sub(d, V(OV(0x00166dc0)), V(m + 0x10));
+    vec3_sub(d, camera_view().position.ref(), V(m + 0x10));
     const float dt = lwc1(0x0015ed6c);
     const float r = rand_range_f(lwc1(OV(0x00166c00u - 0x51a0)) * dt, lwc1(OV(0x00166c00u - 0x519c)) * dt);
     Vec4 v;
-    vec3_scale(v, V(0x0013f5e0), r);
+    vec3_scale(v, hero_view().up.ref(), r);
     Vec4 vel;
     vec_rotate_axis(vel, v, d, rand_angle());
     uint32_t life = lbu(OV(0x00166c00u - 0x5198));
@@ -174,14 +177,14 @@ int32_t nanotech_trail(uint32_t m) {
 namespace {
 // the hero's health cap: 4 in the special mode P+0x20a4 1, else *(0x15eda0)
 // orig: (helper) repeated in 0x002d89f0
-int32_t hero_health_max() { return lbu(0x0013f350 + 0x20a4) == 1 ? 4 : lw(0x0015eda0); }
+int32_t hero_health_max() { return hero_view().form == 1 ? 4 : lw(0x0015eda0); }
 
 // where the orbs fly: the hero less *(gp-0x51ac) along his +0x290 axis
 // orig: (helper) repeated in 0x002d89f0
 Vec4 nanotech_target() {
     Vec4 t;
-    vec3_scale(t, V(0x0013f5e0), -lwc1(OV(0x00166c00u - 0x51ac)));
-    vec3_add(t, V(0x0013f3d0), t);
+    vec3_scale(t, hero_view().up.ref(), -lwc1(OV(0x00166c00u - 0x51ac)));
+    vec3_add(t, hero_view().pos.ref(), t);
     return t;
 }
 }  // namespace
@@ -197,7 +200,6 @@ Vec4 nanotech_target() {
 // 1); when the flight ends the orbs are freed and the cluster removed (the first one waits in 4).
 // orig: 0x002d89f0
 void nanotech_update(uint32_t m) {
-    constexpr uint32_t P = 0x0013f350;
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t st = lbu(m + 0x20);
     const float pi = u2f(0x40490fdbu), half_pi = u2f(0x3fc90fdbu);
@@ -210,12 +212,12 @@ void nanotech_update(uint32_t m) {
     if (st == 3) {
         if (master() == m) nanotech_orbs_spin();
         if (lh(pv + 0x56) != 0) {
-            vec3_scale(V(m + 0x10), V(0x0013f5e0), -lwc1(OV(0x00166c00u - 0x51ac)));
-            vec3_add(V(m + 0x10), V(0x0013f3d0), V(m + 0x10));
+            vec3_scale(V(m + 0x10), hero_view().up.ref(), -lwc1(OV(0x00166c00u - 0x51ac)));
+            vec3_add(V(m + 0x10), hero_view().pos.ref(), V(m + 0x10));
             swc1(m + 0x4c, u2f(0x3f060a92u));
             if (nanotech_trail(m) != 0 && rand_mod(5) == 0) nanotech_glints(m);
         }
-        if (lw(P + 0x22a8) == hero_health_max() && lw(P + 0x1c0) != 0 && lbu(0x0015edb6) != 0) {
+        if (hero_view().health == hero_health_max() && hero_view().word_1c0 != 0 && lbu(0x0015edb6) != 0) {
             const int32_t t = frame_scale_i(lw(OV(0x00166c00u - 0x51c0)));
             if (lh(pv + 0x54) < t) {
                 sh(pv + 0x54, static_cast<uint32_t>(t));
@@ -262,8 +264,8 @@ void nanotech_update(uint32_t m) {
             if (arrived != 0) {
                 if (lh(pv + 0x56) == 0) {
                     const int32_t cap = hero_health_max();
-                    const int32_t h = lw(P + 0x22a8);
-                    if (h != 0) sw(P + 0x22a8, static_cast<uint32_t>(cap < h + 1 ? cap : h + 1));
+                    const int32_t h = hero_view().health;
+                    if (h != 0) hero_view().health = static_cast<uint32_t>(cap < h + 1 ? cap : h + 1);
                     const uint32_t mp = lwu(master() + 0x78);
                     const int32_t c = lw(mp + 0x7c) - 1;
                     sw(mp + 0x7c, static_cast<uint32_t>(c));
@@ -374,19 +376,19 @@ void nanotech_update(uint32_t m) {
     }
     const int32_t cap = hero_health_max();
     const uint32_t ms = master();
-    if (lbu(m + 0x20) != 1 && ms != 0 && lwu(ms + 0x78) != 0 && lw(P + 0x22a8) != 0) {
+    if (lbu(m + 0x20) != 1 && ms != 0 && lwu(ms + 0x78) != 0 && hero_view().health != 0) {
         const uint32_t mp = lwu(ms + 0x78);
-        const bool wants = lw(P + 0x22a8) + lw(mp + 0x7c) < cap || (lbu(0x0015edb6) != 0 && lw(P + 0x1c0) == 0);
-        if (wants && vec3_distance(V(m + 0x10), V(P + 0x80)) < 10.0f && nanotech_sees_hero(m) != 0) {
+        const bool wants = hero_view().health + lw(mp + 0x7c) < cap || (lbu(0x0015edb6) != 0 && hero_view().word_1c0 == 0);
+        if (wants && vec3_distance(V(m + 0x10), hero_view().pos.ref()) < 10.0f && nanotech_sees_hero(m) != 0) {
             sb(m + 0x20, 3);
             sw(mp + 0x7c, lwu(mp + 0x7c) + 1u);
-            if (lbu(0x0015edb6) != 0) sw(P + 0x1c0, static_cast<uint32_t>(frame_scale_i(600)));
+            if (lbu(0x0015edb6) != 0) hero_view().word_1c0 = static_cast<uint32_t>(frame_scale_i(600));
             sh(pv + 0x54, static_cast<uint32_t>(frame_scale_i(lw(OV(0x00166c00u - 0x51c4)))));
             Vec4 t;
-            vec3_scale(t, V(P + 0x290), -lwc1(OV(0x00166c00u - 0x51ac)));
-            vec3_add(t, V(P + 0x80), t);
+            vec3_scale(t, hero_view().up.ref(), -lwc1(OV(0x00166c00u - 0x51ac)));
+            vec3_add(t, hero_view().pos.ref(), t);
             Vec4 side;
-            vec3_scale(side, V(P + 0x290), -lwc1(OV(0x00166c00u - 0x51b0)));
+            vec3_scale(side, hero_view().up.ref(), -lwc1(OV(0x00166c00u - 0x51b0)));
             Vec4 d;
             vec3_sub(d, t, V(m + 0x10));
             d.z = d.z - 0.5f;
@@ -425,7 +427,7 @@ void nanotech_update(uint32_t m) {
     at.w = 1.0f;
     if (point_on_screen_v(at, 64.0f) < 0) return;
     sub_001f93e0(OVF(0x002d9810), m);
-    const int32_t life = frame_scale_i(10.0f < vec2_distance(V(m + 0x10), V(OV(0x00166dc0))) ? 5 : 0x28);
+    const int32_t life = frame_scale_i(10.0f < vec2_distance(V(m + 0x10), camera_view().position.ref()) ? 5 : 0x28);
     for (uint32_t i = 0; i < 8; ++i) {
         Vec4 pos;
         nanotech_orb_pos_v(m, pos, static_cast<int32_t>(i));

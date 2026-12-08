@@ -1,6 +1,8 @@
 // Veldin's remaining moby callbacks: the class-1545 update, the class-1440 muzzle
 // flash's billboard, the ship's update and the ships' canopy reflection, with their helpers.
 // Header veldin_mobys.h.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/veldin_mobys.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -14,6 +16,8 @@
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/bootstrap.h>
+#include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -164,7 +168,7 @@ void e1440_flash_draw(uint32_t m) {
     swc1(mat + 0x3c, 1.0f);
     vec3_sub(V(mat), V(OV(0x00166dc0)), V(mat + 0x30));
     vec3_set_length(V(mat), V(mat), 1.0f);
-    vec3_cross_ba(V(mat + 0x10), V(mat), V(0x0013f5e0));
+    vec3_cross_ba(V(mat + 0x10), V(mat), hero_view().up.ref());
     vec3_set_length(V(mat + 0x10), V(mat + 0x10), -1.0f);
     vec3_cross_ba(V(mat + 0x20), V(mat + 0x10), V(mat));
     sd(f + 0x78, effect_tex0(0xb));
@@ -209,7 +213,7 @@ int32_t hud_message_release(int32_t who) {
 // *(0x15ee88) / *(0x15ee78) (a debug trap past 4 MB of VRAM).
 // orig: 0x002995d0
 void movie_start(uint32_t sector, uint32_t size, uint32_t arg) {
-    sb(0x0013e5bb, lbu(0x0013e5bb) | 8u);
+    sound_view().reverb_changes = sound_view().reverb_changes | 8u;
     FlushCache(0);
     sound_stop_all();
     music_stop_all();
@@ -267,11 +271,11 @@ void movie_play(int32_t n) {
         size = lwu(e + 0x180c);
         sector = lwu(e + 0x1808);
     }
-    if (lw(0x001415f8) == 0) {
+    if (hero_view().health == 0) {
         hero_lost();
         return;
     }
-    if (lbu(0x00141401) != 0) return;
+    if (hero_view().respawn != 0) return;
     movie_start(sector, size, lwu(0x0015ed88));
 }
 
@@ -291,7 +295,7 @@ void ship_update(uint32_t m) {
     if (lbu(m + 0x20) == 0x2a) {
         if (lw(OV(0x0015f5c4)) == 2) return;
         constexpr uint32_t F = 0x0013d388;
-        if (lbu(F + 0x48) == 0 && lbu(0x0013d4dc) != 0) {
+        if (lbu(F + 0x48) == 0 && inventory_view().owned[0x1c] != 0) {
             cutscene_start(4);
             sb(F + 0x48, 1);
             return;
@@ -330,26 +334,26 @@ void ship_update(uint32_t m) {
         }
         sw(m + 0x90, col);
         draw_callback_add(OVF(0x002935b8), m);
-        if (vec2_distance(V(m + 0x10), V(OV(0x00166dc0))) < 32.0f) sub_001f93e0(OVF(0x0028e670), m);
+        if (vec2_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) sub_001f93e0(OVF(0x0028e670), m);
     }
     const uint32_t hatch = OV(0x001bd880) + static_cast<uint32_t>(lh(0x0013e056)) * 0x10;
     if (lh(pv + 0xc) != 0) {
         Vec4 at;
         mat3_transform(at, V(hatch), M(m + 0xc0));
         vec3_add(at, at, V(m + 0x10));
-        if (u2f(0x40833333u) < vec3_distance(at, V(0x0013f3d0))) sh(pv + 0xc, 0);
-    } else if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 6.0f) {
+        if (u2f(0x40833333u) < vec3_distance(at, hero_view().pos.ref())) sh(pv + 0xc, 0);
+    } else if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 6.0f) {
         Vec4 at;
         mat3_transform(at, V(hatch), M(m + 0xc0));
         vec3_add(at, at, V(m + 0x10));
-        if (vec3_distance(at, V(0x0013f3d0)) < 4.0f) sh(pv + 0xc, 1);
+        if (vec3_distance(at, hero_view().pos.ref()) < 4.0f) sh(pv + 0xc, 1);
     }
     if ((lhu(m + 0x34) & 1u) != 0) sh(pv + 0xc, 0);
     if (lh(pv + 0xc) == 0) return;
     const bool shown = hud_message_request(2, TXT(0x53e4)) != 0;
     if ((lw(0x0013cae4) & 0x10) == 0) return;
     if (!shown) return;
-    if (lw(0x0015ed84) == 10 && lbu(0x001413f4) == 1) {
+    if (lw(0x0015ed84) == 10 && hero_view().form == 1) {
         sb(m + 0x20, 0x2a);
         sh(m + 0x34, lhu(m + 0x34) | 0x41u);
         cutscene_start(9);

@@ -1,6 +1,10 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
+#include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
+#include <game/hero/inventory.h>
 #include <cmath>
+#include <game/collision/collision.h>
 #include <game/ovl/debris_piece.h>
 #include <game/ovl/fx1471.h>
 #include <game/ovl/ovl_reloc.h>
@@ -15,6 +19,11 @@
 #include <game/ovl/ovl_common.h>
 #include <game/lib/libc.h>
 #include <game/port_stubs.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
+#include <game/level/level_write.h>
+#include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -32,7 +41,7 @@ void draw_callback_add(uint32_t fn, uint32_t arg) {
 // Class 607 (at the hero): animation 6 over 10 frames while the hero's state 0x1413d4 is 8.
 // orig: 0x002d37d0
 void moby_607_update(uint32_t m) {
-    if (lw(0x001413d4) == 8 && lbu(m + 0x53) != 6) moby_anim_set(m, 6, 0, frame_scale_i(10));
+    if (hero_view().state == 8 && lbu(m + 0x53) != 6) moby_anim_set(m, 6, 0, frame_scale_i(10));
 }
 
 // Class 530: started (state 1, +0xbc = 1, pvars +0x40 = 0); in mode 2 it is hidden (flag 1,
@@ -63,8 +72,8 @@ void moby_530_update(uint32_t m) {
 // and moving faster than twice the frame time 0x15ed6c; back to 0 once it looped.
 // orig: 0x002e3ca8
 void moby_plant_update(uint32_t m) {
-    if (vec3_distance(V(0x0013f3d0), V(m + 0x10)) < 1.0f) {
-        const float speed = vec3_length(V(0x0013f450));
+    if (vec3_distance(hero_view().pos.ref(), V(m + 0x10)) < 1.0f) {
+        const float speed = vec3_length(hero_view().vel.ref());
         if (lwc1(0x0015ed6c) + lwc1(0x0015ed6c) < speed && lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(6));
     }
     if ((lbu(m + 0x70) & 2u) != 0 && lbu(m + 0x53) == 1) moby_anim_set(m, 0, 0, frame_scale_i(6));
@@ -147,7 +156,7 @@ void moby_809_update(uint32_t m) {
 void path_point(float t, uint32_t path, int32_t loop, uint32_t pos, uint32_t rot, uint32_t flags) {
     bool clamp = false;
     int32_t i = float_to_int(t);
-    const int32_t n = lw(path);
+    const int32_t n = lvd::path_n(path);
     if (loop == 0 && !(i < n - 2)) {
         i = n - 2;
         clamp = true;
@@ -159,8 +168,8 @@ void path_point(float t, uint32_t path, int32_t loop, uint32_t pos, uint32_t rot
         i1 = ee_rem(i1, n);
         i2 = ee_rem(i2, n);
     }
-    const Vec4 p0 = V(path + 0x10 + static_cast<uint32_t>(i) * 0x10);
-    const Vec4 p1 = V(path + 0x10 + static_cast<uint32_t>(i1) * 0x10);
+    const Vec4 p0 = lvd::path_row(path + 0x10 + static_cast<uint32_t>(i) * 0x10);
+    const Vec4 p1 = lvd::path_row(path + 0x10 + static_cast<uint32_t>(i1) * 0x10);
     vec3_lerp(V(pos), p0, p1, frac);
     if ((flags & 1u) != 0) return;
     Vec4 d;
@@ -172,7 +181,7 @@ void path_point(float t, uint32_t path, int32_t loop, uint32_t pos, uint32_t rot
     if (clamp) {
         roll1 = 0.0f;
     } else {
-        const Vec4 p2 = V(path + 0x10 + static_cast<uint32_t>(i2) * 0x10);
+        const Vec4 p2 = lvd::path_row(path + 0x10 + static_cast<uint32_t>(i2) * 0x10);
         vec3_sub(d, p2, p1);
         yaw2 = atan2_f(d.x, d.y);
         pitch = atan2_f(vec2_length(d), d.z);
@@ -193,19 +202,19 @@ void path_point(float t, uint32_t path, int32_t loop, uint32_t pos, uint32_t rot
 void moby_1564_update(uint32_t m) {
     const uint32_t p = lwu(m + 0x78);
     const int32_t which = lw(p + 0x60);
-    const uint32_t path = lwu(OV(0x001b04b0) + static_cast<uint32_t>(which) * 4);
+    const uint32_t path = lvd::path(which);
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
         if (which == -1) {
             moby_retire(m);
             return;
         }
-        const float d1 = vec3_distance(V(path + 0x10), V(path + 0x20));
-        const float d2 = vec3_distance(V(path + 0x10), V(path + lwu(path) * 0x10));
+        const float d1 = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20));
+        const float d2 = vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + lvd::path_u32(path) * 0x10));
         float sp = lwc1(OV(0x00161c98)) * lwc1(0x0015ed6c);
         swc1(p + 0x74, fpu_div(sp, d1));
         sw(p + 0x70, abs_f(d1 - d2) < u2f(0x3dcccccdu) ? 1u : 0u);
-        swc1(p + 0x6c, lwc1(p + 0x68) * static_cast<float>(lw(path)));
+        swc1(p + 0x6c, lwc1(p + 0x68) * static_cast<float>(lvd::path_n(path)));
         sb(m + 0x20, 1);
         sb(m + 0x30, 0xff);
         swc1(m + 0x2c, lwc1(m + 0x2c) * lwc1(OV(0x00161c9c)));
@@ -218,7 +227,7 @@ void moby_1564_update(uint32_t m) {
     swc1(m + 0x18, lwc1(m + 0x18) + lwc1(p + 0x64));
     float t = lwc1(p + 0x6c) + lwc1(p + 0x74);
     swc1(p + 0x6c, t);
-    const float n = static_cast<float>(lw(path));
+    const float n = static_cast<float>(lvd::path_n(path));
     if (n < t) swc1(p + 0x6c, t - n);
     if ((lbu(m + 0x70) & 2u) == 0) return;
     if (!(z0 < lwc1(m + 0x18)) && rand_mod(3) == 0) {
@@ -239,12 +248,11 @@ void moby_1413_update(uint32_t m) {
         sb(m + 0x30, 0xff);
         sb(m + 0x20, 1);
     }
-    constexpr uint32_t HERO = 0x0013f3d0;
     if (lhu(0x00141980) == 0) sub_00203908(3, 3);
-    if (lhu(0x00141d08) == 0 && point_in_box(HERO, lw(p + 0x10)) != 0) sub_00203908(0x4e2a, 0x74);
-    if (lhu(0x001419b0) == 0 && point_in_box(HERO, lw(p)) != 0 && lhu(0x00141850) == 0) sub_00203908(5, 9);
-    if (lhu(0x001419a8) == 0 && lhu(0x00141848) == 0 && point_in_box(HERO, lw(p + 4)) != 0) sub_00203908(4, 8);
-    if (lhu(0x00141968) == 0 && point_in_box(HERO, lw(p + 8)) != 0) sub_00203908(0, 0);
+    if (lhu(0x00141d08) == 0 && point_in_box_ref(hero_view().pos, lw(p + 0x10)) != 0) sub_00203908(0x4e2a, 0x74);
+    if (lhu(0x001419b0) == 0 && point_in_box_ref(hero_view().pos, lw(p)) != 0 && lhu(0x00141850) == 0) sub_00203908(5, 9);
+    if (lhu(0x001419a8) == 0 && lhu(0x00141848) == 0 && point_in_box_ref(hero_view().pos, lw(p + 4)) != 0) sub_00203908(4, 8);
+    if (lhu(0x00141968) == 0 && point_in_box_ref(hero_view().pos, lw(p + 8)) != 0) sub_00203908(0, 0);
     if (lhu(0x00141970) != 0 || lhu(0x00141978) != 0) return;
     for (uint32_t k = 0; k < 4; ++k) {
         const int32_t id = lw(p + 0x14 + k * 4);
@@ -254,7 +262,7 @@ void moby_1413_update(uint32_t m) {
             const uint32_t st = lbu(o + 0x20);
             if (st != 0xfe && st != 0xfd) continue;
         }
-        if (lw(0x001415f8) < 4) {
+        if (hero_view().health < 4) {
             sub_00203908(1, 1);
         } else {
             sub_00203908(2, 2);
@@ -471,10 +479,9 @@ int32_t moby_hit_react_r(uint32_t m, uint32_t hit, uint32_t hs, uint32_t mask, i
         weap = lhu(hit + 0x2a);
         swc1(hit + 0x1c, applied);
         if (weap == 0x47) {  // the wrench: away from the hero
-            constexpr uint32_t P = 0x0013f350;
             Vec4 away{};
-            away.x = cos_vu(atan2_f(lwc1(m + 0x10) - lwc1(P + 0x80), lwc1(m + 0x14) - lwc1(P + 0x84)));
-            away.y = sin_vu(atan2_f(lwc1(m + 0x10) - lwc1(P + 0x80), lwc1(m + 0x14) - lwc1(P + 0x84)));
+            away.x = cos_vu(atan2_f(lwc1(m + 0x10) - hero_view().pos.x, lwc1(m + 0x14) - hero_view().pos.y));
+            away.y = sin_vu(atan2_f(lwc1(m + 0x10) - hero_view().pos.x, lwc1(m + 0x14) - hero_view().pos.y));
             away.z = 1.0f;
             vec3_set_length(away, away, vec3_length(V(push)) * u2f(0x3f333333u));
             vec3_scale(V(push), V(push), u2f(0x3e99999au));
@@ -542,7 +549,7 @@ int32_t moby_hit_react_r(uint32_t m, uint32_t hit, uint32_t hs, uint32_t mask, i
             case 0: t = 0x25; break;
             case 1: t = 0xf; break;
             case 4: t = 0x3c; break;
-            case 7: t = lbu(0x0013e533) != 0 ? 0x2d : 0x3c; break;
+            case 7: t = inventory_view().gold[0x13] != 0 ? 0x2d : 0x3c; break;
             case 11: t = 0x3c; break;
             default: break;
         }
@@ -612,15 +619,15 @@ int32_t path_crossing_v(int32_t path, const Vec4& from, const Vec4& to, Vec4& ou
     basis.r[1].y = -basis.r[0].x;
     vec_clear(basis.r[2]);
     basis.r[2].z = 1.0f;
-    const uint32_t pts = lwu(OV(0x001b04b0) + static_cast<uint32_t>(path) * 4);
+    const uint32_t pts = lvd::path(path);
     Vec4 p;
-    vec3_sub(p, V(pts + 0x10), from);
+    vec3_sub(p, lvd::path_row(pts + 0x10), from);
     mat3_transform(p, p, basis);
     float best = 1.0f;
     int32_t found = 0;
-    for (int32_t i = 1; i < lw(lwu(OV(0x001b04b0) + static_cast<uint32_t>(path) * 4)); ++i) {
+    for (int32_t i = 1; i < lvd::path_n(lvd::path(path)); ++i) {
         Vec4 q;
-        vec3_sub(q, V(lwu(OV(0x001b04b0) + static_cast<uint32_t>(path) * 4) + 0x10 + static_cast<uint32_t>(i) * 0x10), from);
+        vec3_sub(q, lvd::path_row(lvd::path(path) + 0x10 + static_cast<uint32_t>(i) * 0x10), from);
         mat3_transform(q, q, basis);
         if ((p.w != 0.0f || q.w != 0.0f) && q.y * p.y < 0.0f) {
             float t = fpu_div(p.x - q.x, p.y - q.y);
@@ -682,9 +689,9 @@ int32_t crate_ammo_kind_r(uint32_t m, int32_t& kind) {
         pick = ((lw(0x0014c190 + static_cast<uint32_t>(word) * 4 + lwu(0x0015ed84) * 0x100) >> (b & 0x1f)) & 1) != 0;
     }
     if (pick) {
-        auto owned = [](uint32_t i) { return lbu(0x0013d4c0 + (lbu(0x0015edd0 + i) & 0x3fu)) != 0; };
+        auto owned = [](uint32_t i) { return inventory_view().owned[(lbu(0x0015edd0 + i) & 0x3fu)] != 0; };
         auto maxammo = [](uint32_t i) { return lhu(OV(0x001c40b0) + (lbu(0x0015edd0 + i) & 0x3fu) * 0x18 + 0xe); };
-        auto ammo = [](uint32_t i) { return lw(0x0013d428 + (lbu(0x0015edd0 + i) & 0x3fu) * 4); };
+        auto ammo = [](uint32_t i) { return inventory_view().ammo[(lbu(0x0015edd0 + i) & 0x3fu)]; };
         int32_t with_max = 0, own = 0, short_of = 0;
         if (lbu(0x0015edd0) != 0xff) {
             for (uint32_t i = 0;;) {
@@ -844,7 +851,7 @@ uint32_t bolt_spawn_v(uint32_t src, const Vec4& pos, const Vec4& dir, uint32_t f
     if ((flags & 2u) != 0) {
         float yaw = 0.0f;
         if ((flags & 0x10u) != 0) yaw = rand_range_f(-30.0f, 30.0f) * u2f(0x3c8efa35u);
-        bolt_fly_to(m, lwu(0x001413d0), yaw, 0.0f);
+        bolt_fly_to(m, hero_view().moby, yaw, 0.0f);
     }
     moby_update_transform(m);
     return m;
@@ -1002,11 +1009,11 @@ void bolts_drop(uint32_t m, int32_t lo, int32_t hi, uint32_t flags, int32_t path
         vec3_set_length(side, side, 0.5f);
         vec3_add(pos, pos, side);
         if (!(path < 0)) {  // keep the bolt's flight inside the wall path
-            const uint32_t pts = lwu(OV(0x001b04b0) + static_cast<uint32_t>(path) * 4);
+            const uint32_t pts = lvd::path(path);
             const float half_g = lwc1(0x0015ed70) * u2f(0x412ccccdu) * -0.5f;
             float r_hi = 0.0f, r_lo = 0.0f;
             float t = 120.0f;
-            const int32_t roots = solve_quadratic(&r_hi, &r_lo, half_g, vel.z - half_g, pos.z - lwc1(pts + 0x18));
+            const int32_t roots = solve_quadratic(&r_hi, &r_lo, half_g, vel.z - half_g, pos.z - lvd::path_f32(pts + 0x18));
             if (1.0f <= static_cast<float>(roots) && 0.0f < r_hi && r_hi < t) t = r_hi;
             Vec4 end;
             vec3_scale(end, vel, t);
@@ -1070,8 +1077,8 @@ void moby_drop_bolts(uint32_t m, uint32_t flags, int32_t path) {
         debug_printf_stub();
     }
     uint32_t f = (flags & 0x100u) != 0 ? 5u : 1u;
-    if (lbu(0x00141402) != 0 || (flags & 0x200u) != 0) f |= 2u;
-    if (lw(0x001413d4) == 0x10 && vec3_distance(V(0x0013f3d0), V(m + 0x10)) < 4.0f) f |= 2u;
+    if (hero_view().byte_20b2 != 0 || (flags & 0x200u) != 0) f |= 2u;
+    if (hero_view().state == 0x10 && vec3_distance(hero_view().pos.ref(), V(m + 0x10)) < 4.0f) f |= 2u;
     const int32_t bolts = lw(OV(0x0015ffbc));
     if ((flags & 0x400u) != 0) f |= 0x10u;
     if (bolts < 100 || (flags & 0x800u) != 0) f |= 8u;
@@ -1139,9 +1146,9 @@ void crate_break_drops(uint32_t m) {
             swc1(q + 0x18, vz);
             if (lw(pv + 0xc0) < 0) continue;
             const float g = lwc1(0x0015ed70) * u2f(0x412ccccdu) * -0.5f;
-            const uint32_t pts = lwu(OV(0x001b04b0) + lwu(pv + 0xc0) * 4);
+            const uint32_t pts = lvd::path(lwu(pv + 0xc0));
             float r_hi, r_lo;
-            const int32_t roots = solve_quadratic(&r_hi, &r_lo, g, vz - g, lwc1(pk + 0x18) - lwc1(pts + 0x18));
+            const int32_t roots = solve_quadratic(&r_hi, &r_lo, g, vz - g, lwc1(pk + 0x18) - lvd::path_f32(pts + 0x18));
             float t = 120.0f;
             if (1.0f <= static_cast<float>(roots) && 0.0f < r_hi && r_hi < 120.0f) t = r_hi;
             Vec4 to, hit, back;
@@ -1221,7 +1228,7 @@ void crate_shatter(uint32_t m, uint32_t fx, uint32_t src) {
         big = 1; small = 0;
     }
     const float step = u2f(0x3fc8f5c3u);
-    float yaw = atan2_f(lwc1(OV(0x00166dc0)) - lwc1(m + 0x10), lwc1(OV(0x00166dc4)) - lwc1(m + 0x14));
+    float yaw = atan2_f(camera_view().position.x - lwc1(m + 0x10), camera_view().position.y - lwc1(m + 0x14));
     yaw = angle_sub(yaw, lwc1(m + 0x48)) + u2f(0x40490fdau);
     yaw = angle_wrap(static_cast<float>(float_to_int(fpu_div(yaw, step))) * step);
     Vec4 ang;
@@ -1265,7 +1272,7 @@ void crate_shatter(uint32_t m, uint32_t fx, uint32_t src) {
     sh(m + 0x34, lhu(m + 0x34) | 1u);
     sb(m + 0xbc, static_cast<uint32_t>(frame_scale_i(0xf)));
     if (fx == 0) return;
-    if (lw(0x001413dc) == 0x16) {
+    if (hero_view().substate == 0x16) {
         sb(pv + 0xca, static_cast<uint32_t>(frame_scale_i(5)));
     } else {
         sb(pv + 0xca, 1);
@@ -1274,7 +1281,7 @@ void crate_shatter(uint32_t m, uint32_t fx, uint32_t src) {
     vec3_set_length(at, V(m + 0xe0), 0.5f);
     vec3_add(at, at, V(m + 0x10));
     Vec4 d;
-    vec3_sub(d, V(m + 0x10), V(OV(0x00166dc0)));
+    vec3_sub(d, V(m + 0x10), camera_view().position.ref());
     Vec4 still;
     vec_clear(still);
     const float dist = vec3_length(d);
@@ -1327,10 +1334,10 @@ void crate_stack_update(uint32_t m) {
         if ((lwu(p + 0xac) & 2u) != 0) return;
         sw(p + 0xb4, lwu(OV(0x0015f5cc)));
         if (lbu(s + 0x20) == 0) continue;
-        vec3_sub(rel, V(0x0013f3d0), V(s + 0x10));
+        vec3_sub(rel, hero_view().pos.ref(), V(s + 0x10));
         mat3_transform(rel, rel, M(s + 0xc0));
         if (abs_f(rel.x) < u2f(0x3f0ccccdu) && abs_f(rel.y) < u2f(0x3f0ccccdu) && rel.z < 0.0f &&
-            -(lwc1(0x0013f570) + lwc1(0x0013f584)) < rel.z && (lbu(s + 0x20) == 1 || lbu(s + 0x20) == 5)) {
+            -(hero_view().float_220 + hero_view().radius) < rel.z && (lbu(s + 0x20) == 1 || lbu(s + 0x20) == 5)) {
             crate_shatter(s, lh(s + 0xa6) == 0x1f9 ? 1u : 0u, 0);
             crate_break_drops(s);
         }
@@ -1377,7 +1384,7 @@ void crate_stack_update(uint32_t m) {
             start.z = start.z + lwc1(p + 0xb0) * 0.75f;
             end.z = end.z + lwc1(p + 0x48);
             hit = segment_collide_v(start, end, 2, 0, nullptr) != 0;
-            ground = V(OV(0x00173e60));
+            ground = coll_hit_point();
         } else {
             ground = V(below + 0x10);
             ground.z = ground.z + 1.0f;
@@ -1464,8 +1471,7 @@ void crate_update(uint32_t m) {
     }
     case 1: {
         if (lh(m + 0xa6) == 0x1f9) {
-            constexpr uint32_t P = 0x0013f350;
-            if (lwu(P + 0x240) == m || lwu(P + 0x23c) == m || (lwu(P + 0x2fc) == m && lh(P + 0x30e) == 0) || lwu(P + 0x4f8) == m || killed) {
+            if (hero_view().word_240.as<uint32_t>() == m || hero_view().word_23c.as<uint32_t>() == m || (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) || hero_view().word_4f8.as<uint32_t>() == m || killed) {
                 sb(m + 0xbc, 0);
                 sb(m + 0x20, 5);
                 break;
@@ -1536,7 +1542,7 @@ void crate_update(uint32_t m) {
             const float r = fpu_div(int_to_float(lbu(pv + 0xca)), frame_scale_f(20.0f));
             mobys_in_sphere_v(at, r + r, 0x10, m, rec);
             rec[5] = 0x30000;
-            mobys_in_sphere_v(at, r * 3.0f, 0x10, lwu(0x001413d0), rec);
+            mobys_in_sphere_v(at, r * 3.0f, 0x10, hero_view().moby, rec);
             sb(pv + 0xca, lbu(pv + 0xca) + 1u);
             break;
         }
@@ -1575,7 +1581,7 @@ void crate_update(uint32_t m) {
         } else {
             sd(m + 0x38, ld(pv + 0xb8));
         }
-        if (lbu(m + 0xbc) == 1 || lw(0x001413dc) == 0x16) {
+        if (lbu(m + 0xbc) == 1 || hero_view().substate == 0x16) {
             sd(m + 0x38, ld(pv + 0xb8));
             crate_shatter(m, 1, 0);
             crate_break_drops(m);
@@ -1604,10 +1610,10 @@ void crate_update(uint32_t m) {
         if (level == 0x12) {
             int32_t own = 0, low = 0;
             for (uint32_t i = 0; i < 0x25; ++i) {
-                if (lbu(0x0013d4c0 + i) == 0) continue;
+                if (inventory_view().owned[i] == 0) continue;
                 ++own;
                 const uint32_t mx = lhu(OV(0x001c40b0) + i * 0x18 + 0xe);
-                if (mx != 0 && static_cast<float>(lw(0x0013d428 + i * 4)) < static_cast<float>(static_cast<int32_t>(mx)) * u2f(0x3f4ccccdu)) ++low;
+                if (mx != 0 && static_cast<float>(inventory_view().ammo[i]) < static_cast<float>(static_cast<int32_t>(mx)) * u2f(0x3f4ccccdu)) ++low;
             }
             if (low < 3 && !(own < 3)) go = false;
             if (own < 3 && low != own) go = false;
@@ -1771,7 +1777,6 @@ void bolt_spin_place(uint32_t m, uint32_t out_pos, uint32_t out_ang) {
 // orig: 0x002a5dd8
 void bolt_update(uint32_t m) {
     const uint32_t p = lwu(m + 0x78);
-    constexpr uint32_t P = 0x0013f350;
     if (lw(OV(0x0015f5c4)) == 2) {
         sb(m + 0x31, 0);
         sh(m + 0x34, lhu(m + 0x34) | 1u);
@@ -1780,17 +1785,17 @@ void bolt_update(uint32_t m) {
         sh(m + 0x34, lhu(m + 0x34) & 0xfffeu);
     }
     auto ground_frame = [m, p] {  // the frame of the ground hit 0x173e40 (normal +0x40)
-        V(p) = V(OV(0x00173e60));
+        V(p) = coll_hit_point();
         vec_clear(V(p + 0x10));
-        swc1(p + 0x18, atan2_f(lwc1(OV(0x00173e80)), lwc1(OV(0x00173e84))));
-        const float l = vec2_length(V(OV(0x00173e80)));
-        swc1(p + 0x14, atan2_f(lwc1(OV(0x00173e88)), l));
+        swc1(p + 0x18, atan2_f(coll_hit_normal().x, coll_hit_normal().y));
+        const float l = vec2_length(coll_hit_normal());
+        swc1(p + 0x14, atan2_f(coll_hit_normal().z, l));
     };
     auto ride = [m, p] {  // lying on a moby that carries things
-        const uint32_t on = lwu(OV(0x00173e58));
+        const uint32_t on = coll_hit_moby();
         if (on != 0 && moby_pvar_word2(on) != 0) {
-            sw(p + 0x5c, lwu(OV(0x00173e58)));
-            sub_00260668(m, lwu(OV(0x00173e58)), p, p + 0x10, p, p + 0x10);
+            sw(p + 0x5c, coll_hit_moby());
+            sub_00260668(m, coll_hit_moby(), p, p + 0x10, p, p + 0x10);
         }
     };
     switch (lbu(m + 0x20)) {
@@ -1842,26 +1847,26 @@ void bolt_update(uint32_t m) {
         case 0xe: case 0xf: r = u2f(0x3e6b851fu); break;
         default: r = 0.25f; break;
         }
-        if (lwc1(m + 0x18) < lwc1(p + 0x68) - 2.0f && lwc1(m + 0x18) < lwc1(P + 0x88) - 2.0f) {
+        if (lwc1(m + 0x18) < lwc1(p + 0x68) - 2.0f && lwc1(m + 0x18) < hero_view().pos.z - 2.0f) {
             const float yaw = rand_range_f(-15.0f, 15.0f) * u2f(0x3c8efa35u);
-            bolt_fly_to(m, lwu(P + 0x2080), yaw, 0.0f);
+            bolt_fly_to(m, hero_view().moby, yaw, 0.0f);
             return;
         }
         if (sphere_collide(m + 0x10, r, 0x22, m) == 0) return;
         ground_frame();
         Vec4 n;
-        vec3_sub(n, V(m + 0x10), V(OV(0x00173e60)));
+        vec3_sub(n, V(m + 0x10), coll_hit_point());
         vec3_reflect(V(p + 0x20), V(p + 0x20), n);
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < lwc1(P + 0x2288) && abs_f(lwc1(m + 0x18) - lwc1(P + 0x88)) < lwc1(P + 0x228c)) {
-            if (lw(P + 0x22a8) == 0) return;
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < hero_view().float_2288 && abs_f(lwc1(m + 0x18) - hero_view().pos.z) < hero_view().float_228c) {
+            if (hero_view().health == 0) return;
             const float sp = rand_range_f(3.0f, 7.0f);
             vec3_set_length(V(p + 0x20), V(p + 0x20), sp * lwc1(0x0015ed6c));
-            bolt_fly_to(m, lwu(P + 0x2080), 0.0f, 0.0f);
+            bolt_fly_to(m, hero_view().moby, 0.0f, 0.0f);
             return;
         }
         const float flat = u2f(0x3f490fdbu);
         if (!(atan2_f(n.z, vec2_length(n)) < flat)) return;
-        if (!(atan2_f(lwc1(OV(0x00173e88)), vec2_length(V(OV(0x00173e80)))) < flat)) return;
+        if (!(atan2_f(coll_hit_normal().z, vec2_length(coll_hit_normal())) < flat)) return;
         sb(m + 0x20, 2);
         const uint32_t t2 = static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(30.0f, 40.0f))));
         sb(p + 0x56, t2);
@@ -1901,9 +1906,9 @@ void bolt_update(uint32_t m) {
         return;
     }
     case 3: {
-        const float d = vec2_distance(V(m + 0x10), V(0x0013f3d0));
-        if (d < lwc1(P + 0x2288) && abs_f(lwc1(m + 0x18) - lwc1(P + 0x88)) < lwc1(P + 0x228c)) {
-            bolt_fly_to(m, lwu(P + 0x2080), 0.0f, 0.0f);
+        const float d = vec2_distance(V(m + 0x10), hero_view().pos.ref());
+        if (d < hero_view().float_2288 && abs_f(lwc1(m + 0x18) - hero_view().pos.z) < hero_view().float_228c) {
+            bolt_fly_to(m, hero_view().moby, 0.0f, 0.0f);
             return;
         }
         if (lwu(OV(0x0015ffdc)) < m && lw(OV(0x0015ffbc)) < 200 && 48.0f < d && lbu(m + 0x31) == 0) {
@@ -1950,13 +1955,13 @@ void bolt_update(uint32_t m) {
         bool in_front = false;
         Vec4 a, b;
         if (lh(lwu(p + 0x60) + 0xa6) == 0) {
-            vec3_sub(a, V(m + 0x10), V(0x0013f5f0));
-            mat4_transform(a, a, M(0x0013f390));
+            vec3_sub(a, V(m + 0x10), hero_view().ground_point.ref());
+            mat4_transform(a, a, hero_view().move_matrix.ref());
             if (a.z < 0.0f) in_front = true;
         }
         const float dt = lwc1(0x0015ed6c);
         if (in_front) {
-            vec3_set_length(a, V(0x0013f370), dt * 7.0f);
+            vec3_set_length(a, hero_view().matrix.r2.ref(), dt * 7.0f);
             vec3_sub(b, a, V(p + 0x20));
             vec3_clamp_length_v(b, lwc1(0x0015ed70) * 50.0f);
             vec3_add(V(p + 0x20), V(p + 0x20), b);
@@ -1968,9 +1973,9 @@ void bolt_update(uint32_t m) {
             }
             approach_f(p + 0x64, lwc1(0x0015ed6c) * 48.0f, lwc1(0x0015ed70) * 16.0f);
             const float lag = lwc1(0x0015ed6c) * 8.0f;
-            const float hs = lwc1(P + 0x160);
+            const float hs = hero_view().float_160;
             if (lag < hs) {
-                vec3_set_length(b, V(P + 0x100), (hs - lag) * 0.5f);
+                vec3_set_length(b, hero_view().vel.ref(), (hs - lag) * 0.5f);
                 vec3_add(V(m + 0x10), V(m + 0x10), b);
             }
         }
@@ -1979,10 +1984,10 @@ void bolt_update(uint32_t m) {
         mat3_mul(M(m + 0xc0), t, M(m + 0xc0));
         vec3_add(V(m + 0x10), V(m + 0x10), V(p + 0x20));
         Vec4 to;
-        vec3_sub(to, V(0x0013f420), V(m + 0x10));
+        vec3_sub(to, hero_view().centre.ref(), V(m + 0x10));
         if (lwc1(p + 0x64) < vec3_length(to)) {
             if (!(lwc1(p + 0x4c) == 0.0f && lwc1(p + 0x48) == 0.0f)) {
-                mat3_transform(to, to, M(0x0013f390));
+                mat3_transform(to, to, hero_view().move_matrix.ref());
                 Vec4 ang;
                 vec_clear(ang);
                 ang.y = lwc1(p + 0x48);
@@ -1990,7 +1995,7 @@ void bolt_update(uint32_t m) {
                 Mat4 r;
                 euler_to_mat3_vu(r, ang);
                 mat3_transform(to, to, r);
-                mat3_transform(to, to, M(0x0013f350));
+                mat3_transform(to, to, hero_view().matrix.ref());
             }
             vec3_set_length(to, to, lwc1(p + 0x64));
             vec3_add(V(m + 0x10), V(m + 0x10), to);
@@ -2026,14 +2031,14 @@ void hud_message_show(int32_t id, uint32_t value, int32_t frames) {
 // cap). Returns the excess (0 when it all fit).
 // orig: 0x00233e40
 int32_t ammo_add(uint32_t w, int32_t n) {
-    const uint32_t a = 0x0013d428 + w * 4, rec = OV(0x001c40b0) + w * 0x18;
-    const int32_t v = lw(a) + n;
-    sw(a, static_cast<uint32_t>(v));
+    const uint32_t rec = OV(0x001c40b0) + w * 0x18;
+    const int32_t v = inventory_view().ammo[w] + n;
+    inventory_view().ammo[w] = static_cast<uint32_t>(v);
     const uint32_t mx = lhu(rec + 0xe);
     if (mx == 0) return 0;
     const int32_t over = v - static_cast<int32_t>(mx);
     if (!(0 < over)) return 0;
-    sw(a, mx);
+    inventory_view().ammo[w] = mx;
     return over;
 }
 
@@ -2045,18 +2050,17 @@ int32_t ammo_add(uint32_t w, int32_t n) {
 int32_t pickup_collect(uint32_t m) {
     const uint32_t p = lwu(m + 0x78);
     if (lbu(m + 0x20) == 2) return 0;
-    const int32_t before = lw(0x0013d428 + lwu(p + 8) * 4);
+    const int32_t before = inventory_view().ammo[lwu(p + 8)];
     const float excess = static_cast<float>(ammo_add(lwu(p + 8), lw(p)));
     const uint32_t w = lwu(p + 8);
-    const int32_t now = lw(0x0013d428 + w * 4);
+    const int32_t now = inventory_view().ammo[w];
     if (!(before < now)) return 0;
     const int32_t got = now - before;
     const uint32_t rec = OV(0x00179ac0) + w * 0x4c;
     hud_message_show(got == 1 ? lh(rec + 0x36) : lh(rec + 0x34), static_cast<uint32_t>(got), -1);
     if (excess < static_cast<float>(lw(p))) {
         const uint32_t w2 = lwu(p + 8);
-        const uint32_t t = 0x0013de08 + w2 * 4;
-        sw(t, static_cast<uint32_t>(lw(t) + (lw(0x0013d428 + w2 * 4) - before)));
+        inventory_view().ammo_gained[w2] = static_cast<uint32_t>(inventory_view().ammo_gained[w2] + (inventory_view().ammo[w2] - before));
         sb(m + 0x20, 2);
         swc1(m + 0x2c, lwc1(m + 0x2c) * (lwc1(0x0015ed60) * u2f(0x3e4cccd0u) + 1.0f));
         vec_clear(V(p + 0x10));
@@ -2091,7 +2095,7 @@ void wrench_pull_pickups(uint32_t m) {
         if (lw(c + 0x24) != 0 && lh(lwu(c + 0x24) + 0x46) == 0x13) {
             if (!(vec3_distance(V(c + 0x10), V(m + 0x10)) < u2f(0x402ccccdu))) continue;
             const float yaw = rand_range_f(-30.0f, 30.0f) * u2f(0x3c8efa35u);
-            if (bolt_fly_to(c, lwu(0x0013f350 + 0x2080), yaw, 0.0f) != 0) return;
+            if (bolt_fly_to(c, hero_view().moby, yaw, 0.0f) != 0) return;
             continue;
         }
         if (moby_is_pickup(c) == 0) continue;
@@ -2106,7 +2110,7 @@ void wrench_pull_pickups(uint32_t m) {
 // orig: 0x002a8028
 void wrench_hit_burst(uint32_t m) {
     Vec4 dir;  // the view vector, then (x, y, z only) each spark's direction
-    vec3_sub(dir, V(OV(0x00166dc0)), V(OV(0x00173e60)));
+    vec3_sub(dir, camera_view().position.ref(), coll_hit_point());
     const float pi = u2f(0x40490fdbu);
     const float pitch = -atan2_f(vec2_length(dir), dir.z);
     // (the original also takes atan2_f(dir.x, dir.y) here and drops it)
@@ -2116,13 +2120,13 @@ void wrench_hit_burst(uint32_t m) {
         const float a = angle_add(rand_range_signed_f(0.0f, pi), pitch);
         vec_from_spherical_v(dir, u2f(0x3e4ccccdu), a, b);
         vec3_scale(at, dir, rand_range_f(1.0f, 3.0f));
-        vec3_add(at, at, V(OV(0x00173e60)));
+        vec3_add(at, at, coll_hit_point());
         spawn_particle_13_v(at, dir);
     }
     for (int32_t i = 8; i >= -1; --i) {
-        at.x = lwc1(OV(0x00173e60)) + rand_range_signed_f(0.0f, 0.1f);
-        at.y = lwc1(OV(0x00173e64)) + rand_range_signed_f(0.0f, 0.1f);
-        at.z = lwc1(OV(0x00173e68)) + rand_range_signed_f(0.0f, 0.1f);
+        at.x = coll_hit_point().x + rand_range_signed_f(0.0f, 0.1f);
+        at.y = coll_hit_point().y + rand_range_signed_f(0.0f, 0.1f);
+        at.z = coll_hit_point().z + rand_range_signed_f(0.0f, 0.1f);
         const float b = angle_add(rand_range_signed_f(0.0f, pi), pitch);
         const float a = angle_add(rand_range_signed_f(0.0f, pi), pitch);
         vec_from_spherical_v(dir, u2f(0x3d4ccccdu), a, b);
@@ -2130,13 +2134,18 @@ void wrench_hit_burst(uint32_t m) {
         const int32_t n = rand_range(lo, frame_scale_i(0x14));
         spawn_particle_15_v(at, dir, 0x4f007fffu, 0x1fffffffu, static_cast<uint32_t>(n), 1, 20000.0f);
     }
-    if (lh(lwu(m + 0x78) + 0x78) == 0x2b) spark_pairs(OV(0x00173e60), 10);
+    if (lh(lwu(m + 0x78) + 0x78) == 0x2b) {
+        // (the sparks jitter the point they are handed: the hit point, as the original's spark_pairs moves it in place)
+        Vec4 at = coll_hit_point();
+        spark_pairs_v(at, 10);
+        coll_hit_set_point(at);
+    }
 }
 
 // Whether the moby hit last (0x173e58) is "soft" (its pvar record +9 == 1).
 // orig: 0x002a7d90
 int32_t hit_moby_soft() {
-    const uint32_t h = lwu(OV(0x00173e58));
+    const uint32_t h = coll_hit_moby();
     const uint32_t r = h != 0 ? moby_pvar_word0(h) : 0u;
     if (r == 0) return 0;
     return lbu(r + 9) == 1 ? 1 : 0;
@@ -2145,7 +2154,7 @@ int32_t hit_moby_soft() {
 // Whether the moby hit last (0x173e58) has flag 2 in its pvar record +0x1e.
 // orig: 0x002a7de0
 int32_t hit_moby_flag2() {
-    const uint32_t r = moby_pvar_word0(lwu(OV(0x00173e58)));
+    const uint32_t r = moby_pvar_word0(coll_hit_moby());
     if (r == 0) return 0;
     return (lhu(r + 0x1e) & 2u) != 0 ? 1 : 0;
 }
@@ -2195,7 +2204,7 @@ int32_t swept_collide(const Vec4& a0, const Vec4& a1, const Vec4& b0, const Vec4
 // orig: 0x002a8418
 void throw_turn_scale_v(Vec4& v) {
     const float lim = u2f(0x3fea927fu);
-    float d = angle_dist(lwc1(0x0013f3e8), atan2_f(v.x, v.y));
+    float d = angle_dist(hero_view().rot.z, atan2_f(v.x, v.y));
     if (lim < d) d = lim;
     const float len = vec3_length(v);
     const float k = fpu_div(lim - d, lim) * u2f(0x3e99999au) + u2f(0x3f333333u);
@@ -2209,9 +2218,8 @@ void throw_turn_scale(uint32_t v) { throw_turn_scale_v(V(v)); }
 // 0xb over 7 frames; in the state 0x3b sub-state with 0x13f4e8 == 1, set 1 over 17 frames.
 // orig: 0x002a7c70
 void wrench_follow_anim(uint32_t m) {
-    constexpr uint32_t P = 0x0013f350;
-    if (lw(P + 0x2084) == 0x3b) {
-        const uint32_t h = lwu(P + 0x2080);
+    if (hero_view().state == 0x3b) {
+        const uint32_t h = hero_view().moby;
         const uint32_t a = lbu(h + 0x53);
         uint32_t set = 0xb;
         if (a == 0x40) set = 0x13;
@@ -2219,11 +2227,11 @@ void wrench_follow_anim(uint32_t m) {
         if (set - 0x12u < 2u) {
             sb(m + 0x53, set);
             sb(m + 0x52, set);
-            swc1(m + 0x54, lwc1(lwu(P + 0x2080) + 0x54));
-            sb(m + 0x50, lbu(lwu(P + 0x2080) + 0x50));
-            const uint32_t f51 = lbu(lwu(P + 0x2080) + 0x51);
+            swc1(m + 0x54, lwc1(hero_view().moby + 0x54));
+            sb(m + 0x50, lbu(hero_view().moby + 0x50));
+            const uint32_t f51 = lbu(hero_view().moby + 0x51);
             sb(m + 0x51, f51);
-            const uint32_t h2 = lwu(P + 0x2080);
+            const uint32_t h2 = hero_view().moby;
             if (lbu(h2 + 0x52) != lbu(h2 + 0x53)) sb(m + 0x50, f51);
             sub_0024ebc0(m);
             return;
@@ -2231,7 +2239,7 @@ void wrench_follow_anim(uint32_t m) {
         moby_anim_set(m, set, 0, frame_scale_i(7));
         return;
     }
-    if (lw(P + 0x2090) == 0x3b && lw(P + 0x198) == 1) moby_anim_set(m, 1, 0, frame_scale_i(0x11));
+    if (hero_view().prev_state == 0x3b && hero_view().state_frames == 1) moby_anim_set(m, 1, 0, frame_scale_i(0x11));
 }
 
 namespace {
@@ -2239,13 +2247,12 @@ namespace {
 // forgotten.
 // orig: (helper) repeated in 0x002a84c8
 void wrench_sound_stop() {
-    constexpr uint32_t P = 0x0013f350;
-    const int32_t ch = lw(P + 0x221c);
+    const int32_t ch = hero_view().held_slots[1];
     if (ch != -1) {
-        const uint32_t c = 0x0013e550 + static_cast<uint32_t>(ch) * 0x70;
-        if (lwu(c + 0x88) == lwu(P + 0x2080) && lbu(c + 0x74) != 0) sub_0028d918(ch);
+        const SoundSlotView& c = sound_view().slots[ch];
+        if (c.moby == hero_view().moby && c.state != 0) sub_0028d918(ch);
     }
-    sw(P + 0x221c, 0xffffffffu);
+    hero_view().held_slots[1] = 0xffffffffu;
 }
 }  // namespace
 
@@ -2262,22 +2269,22 @@ void wrench_sound_stop() {
 void wrench_update(uint32_t m) {
     constexpr uint32_t P = 0x0013f350;
     const uint32_t p = lwu(m + 0x78);
-    sb(P + 0x10ac, 0);
-    if (lw(P + 0x10b4) == 3) return;
+    hero_view().slots[0].byte_3c = 0;
+    if (hero_view().slots[0].state == 3) return;
     const uint32_t state = lbu(m + 0x20);
     const float dt = lwc1(0x0015ed6c);
     if (state == 0) {
-        sw(m + 0xb8, lwu(P + 0x2080));
-        const uint32_t hs0 = lwu(P + 0x2084);
+        sw(m + 0xb8, hero_view().moby);
+        const uint32_t hs0 = hero_view().state.as<uint32_t>();
         if (hs0 == 1) {
             if ((lwu(0x0013cae0) & 0xau) != 0) cam_effect_add(m, 0xff917267u, nullptr, 0x25, -1, 1.0f, 0.0f, 90.0f);
             sh(p + 0x7e, 0);
             Vec4 aim;
-            vec_from_spherical_v(aim, 10.0f, lwc1(OV(0x00166dd8)), -lwc1(OV(0x00166dd4)));
-            vec3_add(aim, aim, V(OV(0x00166dc0)));
-            if (segment_collide_v(V(OV(0x00166dc0)), aim, 4, lwu(P + 0x2080), nullptr) != 0) {
+            vec_from_spherical_v(aim, 10.0f, camera_view().angles.z, -camera_view().angles.y);
+            vec3_add(aim, aim, camera_view().position.ref());
+            if (segment_collide_v(camera_view().position.ref(), aim, 4, hero_view().moby, nullptr) != 0) {
                 sh(p + 0x7e, hs0);
-                V(p + 0x50) = V(OV(0x00173e60));
+                V(p + 0x50) = coll_hit_point();
             }
         }
         draw_callback_add(OVF(0x002a7780), m);
@@ -2289,7 +2296,7 @@ void wrench_update(uint32_t m) {
                 return;
             }
             const bool side = ((a - 0xfu) & 0xffu) < 2u;
-            if (lbu(P + 0x20ae) != 0) {
+            if (hero_view().item_hidden != 0) {
                 if (!side) {
                     moby_anim_set(m, 0xf, 0, frame_scale_i(4));
                     return;
@@ -2303,26 +2310,26 @@ void wrench_update(uint32_t m) {
                 return;
             }
         }
-        if ((lbu(m + 0x70) & 2u) != 0 && lw(P + 0x2084) != 0x3b && lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(5));
+        if ((lbu(m + 0x70) & 2u) != 0 && hero_view().state != 0x3b && lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(5));
         wrench_follow_anim(m);
-        const uint32_t hs1 = lwu(P + 0x2084);
+        const uint32_t hs1 = hero_view().state.as<uint32_t>();
         if (!(hs1 == 0x13 || hs1 == 0x21 || hs1 == 0x2b || hs1 == 0x70 || hs1 == 0x14)) {
             const uint32_t a2 = lbu(m + 0x53);
             if (!(a2 < 3) && a2 < 6) moby_anim_set(m, 1, 0, frame_scale_i(4));
         }
-        const uint32_t hm = lwu(P + 0x2080);
+        const uint32_t hm = hero_view().moby;
         if (lbu(hm + 0x53) != lbu(hm + 0x52) || !(static_cast<int32_t>(lbu(hm + 0x51)) - static_cast<int32_t>(lbu(hm + 0x50)) < 3)) sh(p + 0x74, lhu(p + 0x74) + 1u);
-        swc1(m + 0x58, lwc1(P + 0xa90));
-        const uint32_t combo = OV(0x0017bc28) + lwu(P + 0xa60) * 0x2c;
-        if (lw(P + 0x208c) != 6 && lw(P + 0x2084) != 0x2b) return;
+        swc1(m + 0x58, hero_view().anim_speed);
+        const uint32_t combo = OV(0x0017bc28) + hero_view().word_a60.as<uint32_t>() * 0x2c;
+        if (hero_view().substate != 6 && hero_view().state != 0x2b) return;
         bool live = false;  // inside the combo's active frames
         bool hard = false;
-        if (lw(P + 0xa9c) == 0) {
-            const float t = lwc1(P + 0xaa8);
+        if (hero_view().word_a9c == 0) {
+            const float t = hero_view().anim_pos;
             live = !(t < static_cast<float>(lw(combo + 0x1c))) && !(static_cast<float>(lw(combo + 0x20)) < t);
         }
         if (lh(p + 0x7c) != lh(p + 0x74)) {
-            const uint32_t h = lwu(P + 0x2080);
+            const uint32_t h = hero_view().moby;
             const uint32_t an = lbu(h + 0x52);
             if (an == lbu(h + 0x53)) {
                 bool reset = false;
@@ -2336,39 +2343,39 @@ void wrench_update(uint32_t m) {
                     reset = true;
                     from = 23.0f;
                 }
-                if (reset && from <= lwc1(P + 0xaa8)) {
+                if (reset && from <= hero_view().anim_pos) {
                     swc1(p + 0x70, 1.0f);
                     sh(p + 0x7c, lhu(p + 0x74));
                 }
             }
         }
         float turn = 0.0f;
-        float yaw = lwc1(P + 0x98);
-        V(P + 0xa20) = V(P + 0xa00);
-        V(P + 0xa10) = V(P + 0x9f0);
-        moby_chain_point(m, 1, P + 0xa00);
-        moby_chain_point(lwu(P + 0x2080), 0, P + 0x9f0);
-        const uint32_t hs2 = lwu(P + 0x2084);
+        float yaw = hero_view().rot.z;
+        hero_view().vec_a20.ref() = hero_view().vec_a00.ref();
+        hero_view().vec_a10.ref() = hero_view().vec_9f0.ref();
+        moby_chain_point_v(m, 1, hero_view().vec_a00.ref());
+        moby_chain_point_v(hero_view().moby, 0, hero_view().vec_9f0.ref());
+        const uint32_t hs2 = hero_view().state.as<uint32_t>();
         if (hs2 == 0x13 || hs2 == 0x70 || hs2 == 0x2b) {
-            yaw = atan2_f(lwc1(P + 0xa00) - lwc1(P + 0x80), lwc1(P + 0xa04) - lwc1(P + 0x84));
-            const float q = lw(OV(0x0017bc28) + lwu(P + 0xa60) * 0x2c + 4) == 1 ? u2f(0xbfc90fdbu) : u2f(0x3fc90fdbu);
+            yaw = atan2_f(hero_view().vec_a00.x - hero_view().pos.x, hero_view().vec_a00.y - hero_view().pos.y);
+            const float q = lw(OV(0x0017bc28) + hero_view().word_a60.as<uint32_t>() * 0x2c + 4) == 1 ? u2f(0xbfc90fdbu) : u2f(0x3fc90fdbu);
             yaw = angle_add(yaw, q);
         }
         Vec4 arm;
-        vec3_sub(arm, V(P + 0xa00), V(P + 0x9f0));
+        vec3_sub(arm, hero_view().vec_a00.ref(), hero_view().vec_9f0.ref());
         vec3_set_length(arm, arm, vec3_length(arm) + u2f(0x3e2e147bu));
-        if (lw(P + 0x208c) != 0xf && lw(P + 0x2084) != 0x70 && lw(P + 0x2084) != 0x14) {
-            turn = angle_dist(lwc1(P + 0x98), atan2_f(lwc1(P + 0xa00) - lwc1(P + 0x80), lwc1(P + 0xa04) - lwc1(P + 0x84)));
+        if (hero_view().substate != 0xf && hero_view().state != 0x70 && hero_view().state != 0x14) {
+            turn = angle_dist(hero_view().rot.z, atan2_f(hero_view().vec_a00.x - hero_view().pos.x, hero_view().vec_a00.y - hero_view().pos.y));
             if (u2f(0x3fc90fdbu) < turn) live = false;
             throw_turn_scale_v(arm);
         }
-        vec3_add(V(P + 0xa00), V(P + 0x9f0), arm);
-        const uint32_t hs_now = lwu(P + 0x2084);
-        if (hs_now != 0x2b && hs_now != 0x70 && turn < u2f(0x3f9c61aau) && frame_scale_i(10) < lw(P + 0x198)) {
-            Vec4 a0 = V(0x0013f3d0);
+        vec3_add(hero_view().vec_a00.ref(), hero_view().vec_9f0.ref(), arm);
+        const uint32_t hs_now = hero_view().state.as<uint32_t>();
+        if (hs_now != 0x2b && hs_now != 0x70 && turn < u2f(0x3f9c61aau) && frame_scale_i(10) < hero_view().state_frames) {
+            Vec4 a0 = hero_view().pos.ref();
             a0.z = a0.z + 0.5f;
-            const float dir = atan2_f(lwc1(P + 0xa00) - lwc1(P + 0x80), lwc1(P + 0xa04) - lwc1(P + 0x84));
-            Vec4 a1 = V(0x0013f3d0);
+            const float dir = atan2_f(hero_view().vec_a00.x - hero_view().pos.x, hero_view().vec_a00.y - hero_view().pos.y);
+            Vec4 a1 = hero_view().pos.ref();
             a1.z = a1.z + 0.5f;
             Vec4 reach;
             reach.x = cos_vu(dir) * u2f(0x3fb33333u);
@@ -2377,26 +2384,26 @@ void wrench_update(uint32_t m) {
             reach.w = 0.0f;  // (an unset stack word in the original)
             throw_turn_scale_v(reach);
             vec3_add(a1, a1, reach);
-            if (lw(P + 0xa64) == 0 && segment_collide_v(a0, a1, 2, 0, nullptr) != 0 && sub_001f35d8() != 0) {
-                const uint32_t h = lwu(OV(0x00173e58));
+            if (hero_view().swing_hit == 0 && segment_collide_v(a0, a1, 2, 0, nullptr) != 0 && sub_001f35d8() != 0) {
+                const uint32_t h = coll_hit_moby();
                 if (h == 0 || moby_not_crate_or_1f6(h) != 0) {
-                    sw(P + 0xa64, 1);
+                    hero_view().swing_hit = 1;
                     moby_sound_start(2, 0, m);
                     wrench_hit_burst(m);
-                    if (lw(OV(0x00173e58)) != 0) {
+                    if (static_cast<int32_t>(coll_hit_moby()) != 0) {
                         Vec4 d;
                         d.x = cos_vu(yaw);
                         d.y = sin_vu(yaw);
                         d.z = 0.0f;
                         d.w = 0.0f;  // (an unset stack word in the original)
-                        sub_00259bc8_v(lwu(OV(0x00173e58)), m, 0x10000, OV(0x00173e60), d, 1.0f);
+                        sub_00259bc8_vv(coll_hit_moby(), m, 0x10000, coll_hit_point(), d, 1.0f);
                     }
                 }
             }
         }
-        if (lw(P + 0x2084) == 0x14 && sub_00211870(27.0f) != 0) {
+        if (hero_view().state == 0x14 && sub_00211870(27.0f) != 0) {
             moby_sound_start(2, 0, m);
-            Vec4 a0 = V(P + 0xa00);
+            Vec4 a0 = hero_view().vec_a00.ref();
             Vec4 a1 = a0;
             sub_002336e8_v(a0, a0, u2f(0x3f333333u));
             sub_002336e8_v(a1, a1, u2f(0xbf666666u));
@@ -2405,7 +2412,7 @@ void wrench_update(uint32_t m) {
         if (live) {
             float reach = 1.0f;
             int32_t strength = 1;
-            if (lw(P + 0x2084) == 0x14) {
+            if (hero_view().state == 0x14) {
                 reach = u2f(0x3fc66666u);
                 strength = 2;
             }
@@ -2426,15 +2433,15 @@ void wrench_update(uint32_t m) {
             rec[6] = 0x100u | (static_cast<uint32_t>(lhu(m + 0xa6)) << 16);
             rec[7] = f2u(static_cast<float>(strength));
             rec[8] = 1;
-            if (swept_collide(V(P + 0x9f0), V(P + 0xa00), V(P + 0xa10), V(P + 0xa20), lwu(P + 0x2080), rec, 5) != 0) {
-                const uint32_t h = lwu(OV(0x00173e58));
+            if (swept_collide(hero_view().vec_9f0.ref(), hero_view().vec_a00.ref(), hero_view().vec_a10.ref(), hero_view().vec_a20.ref(), hero_view().moby, rec, 5) != 0) {
+                const uint32_t h = coll_hit_moby();
                 if (h != 0) {
                     if (hit_moby_flag2() != 0) {
                         hard = true;
-                    } else if (lw(P + 0xa64) == 0) {
-                        const uint32_t h2 = lwu(OV(0x00173e58));
+                    } else if (hero_view().swing_hit == 0) {
+                        const uint32_t h2 = coll_hit_moby();
                         if (!(h2 != 0 && lw(h2 + 0x24) != 0 && lh(lwu(h2 + 0x24) + 0x46) == 0x14)) {
-                            sw(P + 0xa64, 1);
+                            hero_view().swing_hit = 1;
                             moby_sound_start(hit_moby_soft(), 0, m);
                             wrench_hit_burst(m);
                         }
@@ -2442,19 +2449,19 @@ void wrench_update(uint32_t m) {
                 }
             }
             Vec4 tip, at;
-            vec3_sub(tip, V(P + 0xa00), V(P + 0x9f0));
+            vec3_sub(tip, hero_view().vec_a00.ref(), hero_view().vec_9f0.ref());
             vec3_set_length(tip, tip, vec3_length(tip) - u2f(0x3dae147bu));
-            vec3_add(at, tip, V(P + 0x9f0));
+            vec3_add(at, tip, hero_view().vec_9f0.ref());
             float r = u2f(0x3eb33333u);
-            if (lw(P + 0x208c) == 0xf) r = u2f(0x3f333333u);
-            if (lw(P + 0x2084) == 0x14) r = u2f(0x3ef0a3d7u);
-            if (mobys_in_sphere_v(at, r, 0, lwu(P + 0x2080), rec) != 0) {
-                const uint32_t h = lwu(OV(0x00177f00));
+            if (hero_view().substate == 0xf) r = u2f(0x3f333333u);
+            if (hero_view().state == 0x14) r = u2f(0x3ef0a3d7u);
+            if (mobys_in_sphere_v(at, r, 0, hero_view().moby, rec) != 0) {
+                const uint32_t h = coll_hit_list_at(0);
                 if (!(h != 0 && lw(h + 0x24) != 0 && lh(lwu(h + 0x24) + 0x46) == 0x12)) {
                     if (hit_moby_flag2() != 0) {
                         hard = true;
-                    } else if (lw(P + 0xa64) == 0) {
-                        sw(P + 0xa64, 1);
+                    } else if (hero_view().swing_hit == 0) {
+                        hero_view().swing_hit = 1;
                         moby_sound_start(hit_moby_soft(), 0, m);
                         wrench_hit_burst(m);
                     }
@@ -2463,28 +2470,28 @@ void wrench_update(uint32_t m) {
         }
         if (!hard) return;
         hero_set_state(0x21, 1);
-        const uint32_t h = lwu(OV(0x00173e58));
+        const uint32_t h = coll_hit_moby();
         if (h != 0) {
-            swc1(P + 0xa68, atan2_f(lwc1(P + 0x80) - lwc1(h + 0x10), lwc1(P + 0x84) - lwc1(h + 0x14)));
+            hero_view().hop_heading = atan2_f(hero_view().pos.x - lwc1(h + 0x10), hero_view().pos.y - lwc1(h + 0x14));
         } else {
-            swc1(P + 0xa68, angle_add(lwc1(P + 0x98), u2f(0x40490fdbu)));
+            hero_view().hop_heading = angle_add(hero_view().rot.z, u2f(0x40490fdbu));
         }
         return;
     }
     if (!(state < 0xc) || state < 0xa) return;
     // thrown
     trail_update(0x00140b00, 0);
-    sw(m + 0xb8, lwu(P + 0x2080));
-    sb(P + 0x10ac, 2);
-    if (state == 0xa && lw(P + 0x221c) == -1) sw(P + 0x221c, static_cast<uint32_t>(moby_sound_start(0xe, 4, lwu(P + 0x2080))));
+    sw(m + 0xb8, hero_view().moby);
+    hero_view().slots[0].byte_3c = 2;
+    if (state == 0xa && hero_view().held_slots[1] == -1) hero_view().held_slots[1] = static_cast<uint32_t>(moby_sound_start(0xe, 4, hero_view().moby));
     moby_rotate_by(m, 0.0f, 0.0f, lwc1(0x0015ed6c) * u2f(0x41c37a14u));
-    if (lw(P + 0xa64) != 0) {
+    if (hero_view().swing_hit != 0) {
         int32_t t = lw(p + 0x6c);
         const int32_t r = timer_tick_i32(t);
         sw(p + 0x6c, static_cast<uint32_t>(t));
-        if (r != 0) sw(P + 0xa64, 0);
+        if (r != 0) hero_view().swing_hit = 0;
     }
-    if (lbu(P + 0x20b3) == 0) {
+    if (hero_view().move_mode == 0) {
         const float fl = floor_probe(0.5f, m + 0x10, 0);
         if (lwc1(m + 0x18) - fl < u2f(0x3f4ccccdu)) {
             const float target = fl + u2f(0x3f0ccccdu);
@@ -2498,7 +2505,7 @@ void wrench_update(uint32_t m) {
     const Vec4 before = V(m + 0x10);
     Vec4 step;
     if (lbu(m + 0x20) == 0xa) {
-        vec3_scale(step, V(P + 0x140), u2f(0x3f333333u));
+        vec3_scale(step, hero_view().vec_140.ref(), u2f(0x3f333333u));
         vec3_add(V(m + 0x10), V(m + 0x10), step);
         vec3_set_length(step, V(p + 0x40), lwc1(p + 0x60));
         vec3_add(V(m + 0x10), V(m + 0x10), step);
@@ -2509,7 +2516,7 @@ void wrench_update(uint32_t m) {
     } else {
         wrench_pull_pickups(m);
         bool home = false;
-        vec3_sub(step, V(P + 0x1070), V(m + 0x10));
+        vec3_sub(step, hero_view().slots[0].pos.ref(), V(m + 0x10));
         const float acc = lwc1(p + 0x64) + lwc1(0x0015ed70) * u2f(0x3f666666u);
         const float spd = lwc1(p + 0x60) + acc;
         swc1(p + 0x64, acc);
@@ -2522,29 +2529,29 @@ void wrench_update(uint32_t m) {
         }
         vec3_set_length(step, step, lwc1(p + 0x60));
         vec3_add(V(m + 0x10), V(m + 0x10), step);
-        if (fpu_div(dist, lwc1(p + 0x60)) < static_cast<float>(frame_scale_i(4)) && lw(P + 0xab0) != -1) {
+        if (fpu_div(dist, lwc1(p + 0x60)) < static_cast<float>(frame_scale_i(4)) && hero_view().word_ab0 != -1) {
             sub_00232640(2);
-            sw(P + 0xab4, 0x1a);
+            hero_view().anim_set = 0x1a;
             wrench_sound_stop();
         }
         if (home) {
             hero_sound_start(5, 0);
             wrench_sound_stop();
             retire_children(P + 0x17b0);
-            sb(P + 0x10aa, 0);
+            hero_view().slots[0].byte_3a = 0;
             sb(m + 0x20, 0);
         }
     }
     bool touched = false;
     if (segment_collide_v(before, V(m + 0x10), 2, 0, nullptr) != 0 && sub_001f35d8() != 0) {
-        const uint32_t h = lwu(OV(0x00173e58));
-        if (h == 0 || moby_in_range_class_500(h) == 0) touched = lw(OV(0x00173e5c)) != 0;
+        const uint32_t h = coll_hit_moby();
+        if (h == 0 || moby_in_range_class_500(h) == 0) touched = coll_hit_flags_signed() != 0;
     }
     if (touched || lh(p + 0x76) != 0) {
         sh(p + 0x76, 0);
-        if (lw(P + 0xa64) == 0) {
+        if (hero_view().swing_hit == 0) {
             sw(p + 0x6c, static_cast<uint32_t>(frame_scale_i(0x1e)));
-            sw(P + 0xa64, 1);
+            hero_view().swing_hit = 1;
             moby_sound_start(2, 0, m);
         }
         if (lbu(m + 0x20) == 0xa) {
@@ -2563,26 +2570,29 @@ void wrench_update(uint32_t m) {
     std::memcpy(rec, &rv, 16);
     rec[4] = m;
     rec[5] = 0x10000;
-    rec[6] = 0x100u | ((lhu(P + 0xa7c) + 1u) << 16);
+    {
+        const HeroEeRead r(P + 0xa7c, 2);  // (the raw read goes past the view: hero_state.h)
+        rec[6] = 0x100u | ((lhu(P + 0xa7c) + 1u) << 16);
+    }
     rec[7] = f2u(1.0f);
     rec[8] = 1;
     Vec4 tip;
     moby_chain_point_v(m, 1, tip);
-    if (mobys_in_sphere_v(tip, u2f(0x3ecccccdu), 0, lwu(P + 0x2080), rec) == 0) {
+    if (mobys_in_sphere_v(tip, u2f(0x3ecccccdu), 0, hero_view().moby, rec) == 0) {
         moby_chain_point_v(m, 0, tip);
-        if (mobys_in_sphere_v(tip, u2f(0x3ecccccdu), 0, lwu(P + 0x2080), rec) == 0) return;
+        if (mobys_in_sphere_v(tip, u2f(0x3ecccccdu), 0, hero_view().moby, rec) == 0) return;
     }
-    if (lw(P + 0xa64) != 0) return;
-    const uint32_t h = lwu(OV(0x00173e58));
+    if (hero_view().swing_hit != 0) return;
+    const uint32_t h = coll_hit_moby();
     if (h == 0) return;
     if (lw(h + 0x24) != 0 && lh(lwu(h + 0x24) + 0x46) == 0x14) return;
     const uint32_t r = moby_pvar_word0(h);
     if (r != 0 && !(lh(r + 0x1c) < 2) && lh(r + 0x14) == static_cast<int32_t>(rec[6] >> 16)) return;
     Vec4 mid;
-    vec4_lerp_v(mid, tip, V(lwu(OV(0x00173e58)) + 0x10), 0.5f);
+    vec4_lerp_v(mid, tip, V(coll_hit_moby() + 0x10), 0.5f);
     spark_pairs_v(mid, 5);
     sw(p + 0x6c, static_cast<uint32_t>(frame_scale_i(0x1e)));
-    sw(P + 0xa64, 1);
+    hero_view().swing_hit = 1;
     moby_sound_start(hit_moby_soft(), 0, m);
 }
 
@@ -2592,33 +2602,32 @@ void wrench_update(uint32_t m) {
 // within 3/4 pi of the hero's facing, or the hero is still (speed P+0x164 under 0.1 dt).
 // orig: 0x002a4e48
 void moby_1007_update(uint32_t m) {
-    const uint32_t C = OV(0x00166c80), P = 0x0013f350;
-    const uint32_t cam = lwu(C + 0x180);
+    const uint32_t cam = camera_view().active;
     if (cam == 0) {
         swc1(m + 0x10, 5.0f);
         swc1(m + 0x18, 5.0f);
         swc1(m + 0x14, 5.0f);
         return;
     }
-    V(m + 0x10) = V(cam + 0x30);
+    V(m + 0x10) = camera_at(cam).position.ref();
     Vec4 d, t;
-    vec3_sub(d, V(m + 0x10), V(0x0013f3d0));
-    float k = vec3_dot(d, V(lwu(P + 0x2080) + 0xe0));
-    vec3_scale(t, V(lwu(P + 0x2080) + 0xe0), k);
+    vec3_sub(d, V(m + 0x10), hero_view().pos.ref());
+    float k = vec3_dot(d, V(hero_view().moby + 0xe0));
+    vec3_scale(t, V(hero_view().moby + 0xe0), k);
     vec3_sub(d, d, t);
     if (!(abs_f(k) < 2.5f)) return;
-    if (vec3_length(d) < 0.1f || angle_dist(lwc1(P + 0x98), lwc1(C + 0x158)) < u2f(0x4016cbe4u) || lwc1(P + 0x164) < lwc1(0x0015ed6c) * 0.1f) {
+    if (vec3_length(d) < 0.1f || angle_dist(hero_view().rot.z, camera_view().angles.z) < u2f(0x4016cbe4u) || hero_view().float_164 < lwc1(0x0015ed6c) * 0.1f) {
         swc1(m + 0x10, 15.0f);
         swc1(m + 0x18, 15.0f);
         swc1(m + 0x14, 15.0f);
         return;
     }
-    k = vec3_dot(V(m + 0x10), V(lwu(P + 0x2080) + 0xe0));
-    vec3_scale(t, V(lwu(P + 0x2080) + 0xe0), k);
+    k = vec3_dot(V(m + 0x10), V(hero_view().moby + 0xe0));
+    vec3_scale(t, V(hero_view().moby + 0xe0), k);
     vec3_sub(d, V(m + 0x10), t);
-    k = vec3_dot(V(0x0013f3d0), V(lwu(P + 0x2080) + 0xe0));
-    if (lw(P + 0x208c) == 0x11) return;
-    vec3_scale(t, V(lwu(P + 0x2080) + 0xe0), k);
+    k = vec3_dot(hero_view().pos.ref(), V(hero_view().moby + 0xe0));
+    if (hero_view().substate == 0x11) return;
+    vec3_scale(t, V(hero_view().moby + 0xe0), k);
     vec3_add(V(m + 0x10), d, t);
 }
 
@@ -2683,8 +2692,8 @@ void moby_floor_band(uint32_t m) {
     Vec4 up = V(m + 0x10);
     up.z = up.z + 0.5f;
     if (segment_collide_v(up, down, 0x22, 0, nullptr) != 0) {
-        swc1(m + 0x84, lwc1(OV(0x00173e68)) - u2f(0x3e4ccccdu));
-        swc1(m + 0x88, lwc1(OV(0x00173e68)) + u2f(0x3e4ccccdu));
+        swc1(m + 0x84, coll_hit_point().z - u2f(0x3e4ccccdu));
+        swc1(m + 0x88, coll_hit_point().z + u2f(0x3e4ccccdu));
     } else {
         sw(m + 0x88, 0);
         sw(m + 0x84, 0);
@@ -2938,7 +2947,7 @@ void moby_hit_sparks(uint32_t m, const Vec4& vel, uint32_t mask) {
         v.z = v.z + lwc1(0x0015ed6c) * u2f(0x3f666666u);
         const int32_t life = frame_scale_i(rand_range(0x14, 0x23));
         const int32_t fade = rand_range(0x28, 0x3c);
-        if (lbu(0x0013e530) != 0) {
+        if (inventory_view().gold[0x10] != 0) {
             spawn_particle_4_v(pts[i], v, 0x7000ffa0u, 0xff00u, static_cast<uint32_t>(life), 0x1e, static_cast<uint32_t>(fade), 1);
         } else {
             spawn_particle_4_v(pts[i], v, 0x7000a0ffu, 0xffu, static_cast<uint32_t>(life), 0x1e, static_cast<uint32_t>(fade), 1);
@@ -3035,9 +3044,9 @@ uint32_t enemy_physics(uint32_t m, uint32_t p) {
     vec3_add(probe, to, V(p));
     const int32_t n = mobys_in_sphere_v(probe, int_to_float(lw(p + 0x20)) * u2f(0x3a8ccccdu), 0x10, m, nullptr);
     for (int32_t i = 0; i < n; ++i) {
-        const uint32_t h = lwu(OV(0x00177f00) + static_cast<uint32_t>(i) * 4);
+        const uint32_t h = coll_hit_list_at(i);
         if (moby_in_range_class_500(h) != 0) {
-            sub_00259bc8_v(lwu(OV(0x00177f00) + static_cast<uint32_t>(i) * 4), m, 0x10000, m + 0x10, V(p), 1.0f);
+            sub_00259bc8_v(coll_hit_list_at(i), m, 0x10000, m + 0x10, V(p), 1.0f);
         } else if ((lwu(p + 0x24) & 0x20u) != 0 && lh(p + 0x3e) == 2) {
             r |= 0x100;
         }
@@ -3045,18 +3054,18 @@ uint32_t enemy_physics(uint32_t m, uint32_t p) {
     const float k = u2f(0x3a800000u);
     if (static_cast<float>(lw(p + 0x20)) * k < vec3_length(V(p))) {
         segment_collide_v(from, to, 0x24, m, nullptr);
-        to = V(OV(0x00173e60));
+        to = coll_hit_point();
     }
     if (sphere_collide_v(to, int_to_float(lw(p + 0x20)) * k, 0x24, m) != 0) {
         r |= 2;
-        V(m + 0x10) = V(OV(0x00173e70));
+        V(m + 0x10) = coll_hit_pushed();
         swc1(m + 0x18, lwc1(m + 0x18) - lwc1(p + 0x28));
         Vec4 nrm, push;
-        vec3_set_length(nrm, V(OV(0x00173e80)), 1.0f);
+        vec3_set_length(nrm, coll_hit_normal(), 1.0f);
         if (u2f(0x3f34fdf4u) <= nrm.z) {
             const float d = vec3_dot(V(p), nrm);
             if (d < 0.0f) {
-                if (lw(OV(0x00173e58)) == 0 || 0 < lw(OV(0x00173e5c))) {
+                if (static_cast<int32_t>(coll_hit_moby()) == 0 || 0 < coll_hit_flags_signed()) {
                     r |= 1;
                     sh(p + 0x3e, 2);
                 }
@@ -3101,8 +3110,8 @@ uint32_t color_swap_channels(uint32_t col, uint32_t mask) {
 // Spawns an effect moby (class 0x27f) at `pos` from the effect description `def` (its
 // direction: `dir`, or def +0; colours +0x10..+0x1f and sizes +0x20..+0x30, draw distance
 // +0x3c, the rest copied into its pvars), with `arg` at pvars +0x20; placed and hero-lit.
-// orig: 0x002d3838
-uint32_t effect_spawn(uint32_t def, uint32_t pos, uint32_t arg, uint32_t dir) {
+// orig: 0x002d3838 (value form: `pos` the quadword the original's lq reads, read where it reads it, after the spawn)
+uint32_t effect_spawn_v(uint32_t def, const Vec4& pos, uint32_t arg, uint32_t dir) {
     const uint32_t m = moby_spawn(0x27f);
     if (m == 0) return 0;
     sb(m + 0x30, 0xff);
@@ -3111,7 +3120,7 @@ uint32_t effect_spawn(uint32_t def, uint32_t pos, uint32_t arg, uint32_t dir) {
     const uint32_t p = lwu(m + 0x78);
     sb(m + 0x20, 0);
     sb(m + 0xbc, 0);
-    lq_sq(m + 0x10, pos);
+    ee_write<Vec4>((m + 0x10) & ~15u, pos);
     lq_sq(p, dir != 0 ? dir : def);
     sw(p + 0x20, arg);
     sh(m + 0x32, lbu(def + 0x3c));
@@ -3135,6 +3144,8 @@ uint32_t effect_spawn(uint32_t def, uint32_t pos, uint32_t arg, uint32_t dir) {
     moby_copy_hero_color(m);
     return m;
 }
+// orig: 0x002d3838 (EE-address form: the quadword at pos & ~15, as the original's lq)
+uint32_t effect_spawn(uint32_t def, uint32_t pos, uint32_t arg, uint32_t dir) { return effect_spawn_v(def, V(pos & ~15u), arg, dir); }
 
 // An enemy's death burst at `pos`: three sparks (colour pairs from 0x1e9030 / 0x1e9048 with
 // red and green swapped) of size `scale`, two orange shards off `src` (if any), and the blast
@@ -3254,16 +3265,19 @@ int32_t walker_step_v(uint32_t m, Vec4& from, Vec4& to, uint32_t flags, float up
     lift.z = up;
     vec3_add(a, from, lift);
     vec3_add(b, a, ahead);
-    if (ok != 0 && segment_collide_v(a, b, f2 | 0x24u, m, nullptr) != 0 && 0 < lw(OV(0x00173e5c))) {
-        const uint32_t n = OV(0x00173e80);
-        if (slope <= atan2_f(lwc1(n + 8), vec2_length(V(n)))) {
-            sw(n + 8, 0);
-            vec3_normalize_vu(V(n), V(n));
-            const float k = (-d.x * lwc1(n)) - d.y * lwc1(n + 4);
+    if (ok != 0 && segment_collide_v(a, b, f2 | 0x24u, m, nullptr) != 0 && 0 < coll_hit_flags_signed()) {
+        if (slope <= atan2_f(coll_hit_normal().z, vec2_length(coll_hit_normal()))) {
+            coll_hit_clear_normal_z();
+            Vec4 n = coll_hit_normal();
+            vec3_normalize_vu(n, n);
+            coll_hit_set_normal(n);
+            const float k = (-d.x * coll_hit_normal().x) - d.y * coll_hit_normal().y;
             if (0.0f < k) {
-                vec3_scale(V(n), V(n), k);
+                n = coll_hit_normal();
+                vec3_scale(n, n, k);
+                coll_hit_set_normal(n);
                 ok = 0;
-                vec3_add(d, d, V(n));
+                vec3_add(d, d, coll_hit_normal());
             }
         }
         vec3_add(to, from, d);
@@ -3274,9 +3288,9 @@ int32_t walker_step_v(uint32_t m, Vec4& from, Vec4& to, uint32_t flags, float up
             Vec4 c = to;
             c.z = c.z + h;
             if (sphere_collide_v(c, r, 0x24, m) == 0) break;
-            const float ang = atan2_f(vec2_distance(to, V(OV(0x00173e60))), lwc1(OV(0x00173e68)) - to.z);
-            if (lw(OV(0x00173e58)) != 0 || slope < ang) {
-                to = V(OV(0x00173e70));
+            const float ang = atan2_f(vec2_distance(to, coll_hit_point()), coll_hit_point().z - to.z);
+            if (static_cast<int32_t>(coll_hit_moby()) != 0 || slope < ang) {
+                to = coll_hit_pushed();
                 ok = 0;
                 to.z = to.z - h;
             }
@@ -3322,10 +3336,10 @@ void wander_update(uint32_t m, uint32_t r, float up, float step) {
         sh(r + 0x28, 1);
         return;
     }
-    const float near = vec2_distance(V(m + 0x10), V(0x0013f3d0));
+    const float near = vec2_distance(V(m + 0x10), hero_view().pos.ref());
     if (near < lwc1(r + 0x20)) {
         const float k = fpu_div(near, lwc1(r + 0x20));
-        const float away = atan2_f(lwc1(m + 0x10) - lwc1(0x0013f3d0), lwc1(m + 0x14) - lwc1(0x0013f3d4));
+        const float away = atan2_f(lwc1(m + 0x10) - hero_view().pos.x, lwc1(m + 0x14) - hero_view().pos.y);
         swc1(r + 0x24, angle_lerp(lwc1(r + 0x24), away, k));
     }
 }
@@ -3390,10 +3404,10 @@ void chunk_update(uint32_t m) {
     sh(p + 0xe, static_cast<uint16_t>(t));
     if (due == 0 || lh(p + 0xc) == 0) return;
     if (sphere_collide_v(V(m + 0x10), lwc1(p + 8), 2, 0) == 0) return;
-    if (!(vec3_dot(V(p + 0x10), V(OV(0x00173e80))) < 0.0f)) return;
-    V(m + 0x10) = V(OV(0x00173e70));
+    if (!(vec3_dot(V(p + 0x10), coll_hit_normal()) < 0.0f)) return;
+    V(m + 0x10) = coll_hit_pushed();
     sh(p + 0xc, lhu(p + 0xc) - 1u);
-    vec3_reflect(V(p + 0x10), V(p + 0x10), V(OV(0x00173e80)));
+    vec3_reflect(V(p + 0x10), V(p + 0x10), coll_hit_normal());
     vec3_scale(V(p + 0x10), V(p + 0x10), 0.75f);
     swc1(p + 0x20, 0.0f);
     const float deg = u2f(0x3c8efa35u);
@@ -3526,7 +3540,6 @@ int32_t crate_ray_down(uint32_t m, float above, uint32_t ignore) {
 // stack the platform ride and the path state (the paths 0x1b04b0[pvars +0xc0]) are handed up.
 // orig: 0x002cfcb8
 void crate_settle(uint32_t m0) {
-    constexpr OvConst<0x00173e40u> HIT{};
     uint32_t p = lwu(m0 + 0x78);
     const uint32_t grp = lbu(m0 + 0x21);
     sw(p + 0xac, lwu(p + 0xac) | 4u);
@@ -3537,9 +3550,9 @@ void crate_settle(uint32_t m0) {
             sw(p + 0xa4, 0);
             return;
         }
-        const uint32_t hit = lwu(HIT + 0x18);
+        const uint32_t hit = coll_hit_moby();
         if (hit == 0) {
-            swc1(m + 0x18, lwc1(HIT + 0x28));
+            swc1(m + 0x18, coll_hit_point().z);
             sw(p + 0xa4, 0);
             return;
         }
@@ -3561,8 +3574,8 @@ void crate_settle(uint32_t m0) {
         if (moby_in_range_class_500(m) != 0 && crate_settle_start(m, p)) {
             if (crate_ray_down(m, 0.5f, 0) == 0) {
                 sw(p + 0xa4, 0);
-            } else if (const uint32_t hit = lwu(HIT + 0x18); hit == 0) {
-                swc1(m + 0x18, lwc1(HIT + 0x28));
+            } else if (const uint32_t hit = coll_hit_moby(); hit == 0) {
+                swc1(m + 0x18, coll_hit_point().z);
                 sw(p + 0xa4, 0);
             } else if (moby_in_range_class_500(hit) == 0 && lhu(hit + 0xa6) - 0x128u >= 2u) {
                 sw(p + 0xa4, 0);
@@ -3575,13 +3588,13 @@ void crate_settle(uint32_t m0) {
             } else if (moby_in_range_class_500(hit) == 0) {
                 sw(p + 0xcc, 0);
                 sw(p + 0xa4, 0);
-                swc1(m + 0x18, lwc1(HIT + 0x28));
+                swc1(m + 0x18, coll_hit_point().z);
             } else {  // on another crate of the group
-                sw(p + 0xa4, lwu(HIT + 0x18));
-                const uint32_t below = lwu(HIT + 0x18);
+                sw(p + 0xa4, coll_hit_moby());
+                const uint32_t below = coll_hit_moby();
                 lq_sq(m + 0x10, below + 0x10);
                 vec3_add(V(m + 0x10), V(m + 0x10), V(below + 0xe0));
-                const uint32_t bp = lwu(lwu(HIT + 0x18) + 0x78);
+                const uint32_t bp = lwu(coll_hit_moby() + 0x78);
                 if (moby_in_range_class_500(m) != 0) {
                     sw(bp + 0xa0, m);
                 } else {
@@ -3599,13 +3612,13 @@ void crate_settle(uint32_t m0) {
         if (moby_in_range_class_500(m2) != 0 && lwu(p + 0xa4) == 0) {
             const float up = lwc1(p + 0xb0) * 0.5f;
             if (crate_ray_down(m2, up, c40) != 0) {
-                const uint32_t hit = lwu(HIT + 0x18);
+                const uint32_t hit = coll_hit_moby();
                 if (hit != 0 && moby_pvar_word2(hit) != 0) {
                     if (c40 != 0) sh(c40 + 0x36, 0x7f80);
-                    sub_00260668(0, lwu(HIT + 0x18), m2 + 0x10, m2 + 0x40, p + 0xd0, p + 0xe0);
+                    sub_00260668(0, coll_hit_moby(), m2 + 0x10, m2 + 0x40, p + 0xd0, p + 0xe0);
                     sw(p + 0xf4, 0);
                     sw(p + 0xac, lwu(p + 0xac) | 8u);
-                    sw(p + 0xf0, lwu(HIT + 0x18));
+                    sw(p + 0xf0, coll_hit_moby());
                 }
             }
             c40 = m2;
@@ -3628,21 +3641,21 @@ void crate_settle(uint32_t m0) {
                 if ((lh(p + 0xc6) != 0 || lh(cur + 0xa6) == 0x1f5) && lwu(p + 0xa0) != 0) {
                     const int32_t idx = lw(p + 0xc0);
                     if (idx != -1) {
-                        const uint32_t path = lwu(OV(0x001b04b0) + static_cast<uint32_t>(idx) * 4);
-                        const int32_t n = lw(path);
-                        const uint32_t st = lwu(path + 0x1c);
+                        const uint32_t path = lvd::path(idx);
+                        const int32_t n = lvd::path_n(path);
+                        const uint32_t st = lvd::path_u32(path + 0x1c);
                         if (n == 0 || st == 1 || st == 3 || st == 0x111) {
                             sw(p + 0xc0, 0xffffffffu);
                         } else if (st - 0x11u < 0x100u) {
                             if (static_cast<int32_t>(st - 0x10u) < n) {
-                                sw(path + 0x1c, st + 1);
+                                lvd::set_path_word(path + 0x1c, st + 1);
                             } else {
                                 sw(p + 0xc0, 0xffffffffu);
                             }
                         } else {
-                            sw(path + 0x1c, 0x11);
-                            for (int32_t k = 0; k < lw(lwu(OV(0x001b04b0) + lwu(p + 0xc0) * 4)); ++k)
-                                sw(lwu(OV(0x001b04b0) + lwu(p + 0xc0) * 4) + static_cast<uint32_t>(k) * 0x10 + 0x1c, 0);
+                            lvd::set_path_word(path + 0x1c, 0x11);
+                            for (int32_t k = 0; k < lvd::path_n(lvd::path(lwu(p + 0xc0))); ++k)
+                                lvd::set_path_word(lvd::path(lwu(p + 0xc0)) + static_cast<uint32_t>(k) * 0x10 + 0x1c, 0);
                         }
                     }
                 }

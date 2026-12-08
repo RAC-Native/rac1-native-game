@@ -2,6 +2,8 @@
 // another one): their start 0x28e9c8, their frame 0x290590 and drawing 0x291d00, the take-off
 // from the ship 0x28ecd8 and the planet chosen on the ship's map 0x28ed58.
 
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/arrival.h>
 #include <host/level_slots.h>
 #include <game/enhance/fixes102.h>
@@ -9,10 +11,14 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/level_change.h>
 #include <game/lib/libvu0.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
+#include <game/level/level_write.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -81,7 +87,7 @@ void ship_sequence_start(int32_t step) {
     sw(OV(0x001611cc), base);
     sw(OV(0x0015f400), 0);
     hero_set_state(0x64, 2);
-    sb(0x001413f5, 1);
+    hero_view().byte_20a5 = 1;
     sub_00232fe8();
     const uint32_t ship = lwu(G);
     sh(ship + 0x34, lhu(ship + 0x34) | 1u);
@@ -92,7 +98,7 @@ void ship_sequence_start(int32_t step) {
         const int32_t v = lh(G + 0x26);
         int32_t scene = v + 1;
         snd = v + 6;
-        if (level == 0xa && v == 1 && lbu(0x0013d4c6) == 0) {
+        if (level == 0xa && v == 1 && inventory_view().owned[0x6] == 0) {
             scene = 0;
             snd = 0xb;
         } else if (level == 0xe && lh(G + 0x26) == 2) {
@@ -105,7 +111,7 @@ void ship_sequence_start(int32_t step) {
         const int32_t opt = lh(G + 0x2c);
         snd = opt != 0 ? v : v + 3;
         int32_t scene = v + 5;
-        if (level == 0xa && v == 1 && lbu(0x0013d4c6) == 0) {
+        if (level == 0xa && v == 1 && inventory_view().owned[0x6] == 0) {
             snd = opt != 0 ? 9 : 0xa;
             scene = 4;
         } else if (level == 0xe && lh(G + 0x26) == 2) {
@@ -212,7 +218,7 @@ void ship_sequence_update() {
             sw(OV(0x0015f5c4), 0);
             music_volumes_default();
             sw(OV(0x0015f5d8), 1);
-            sb(0x001413f5, 0);
+            hero_view().byte_20a5 = 0;
             sub_002330d0();
             if (lh(G + 0x2c) != 0) hero_ship_floor_fix();
             else hero_place(G + 0x60, G + 0x70, 0, 1);
@@ -229,28 +235,26 @@ void ship_sequence_update() {
         const uint32_t s1 = fr + 0x10;
         swc1(OV(0x0016caf0), lwc1(s1 + 0xc));
         projection_setup();
-        constexpr OvConst<0x00166dc0u> CAM{};
-        lq_sq(CAM, fr);
-        mat3_transform(V(CAM), V(CAM), M(lwu(G) + 0xc0));
-        vec3_add(V(CAM), V(CAM), V(lwu(G) + 0x10));
+        camera_view().position.copy_from_ee(fr);
+        mat3_transform(camera_view().position.ref(), camera_view().position.ref(), M(lwu(G) + 0xc0));
+        vec3_add(camera_view().position.ref(), camera_view().position.ref(), V(lwu(G) + 0x10));
         f20 = angle_add(lwc1(s1 + 8), lwc1(lwu(G) + 0x48));
         Mat4 r;
         vu0_unit_matrix(r);
         vu0_rot_matrix_x(r, r, lwc1(fr + 0x10));
         vu0_rot_matrix_y(r, r, lwc1(s1 + 4));
         vu0_rot_matrix_z(r, r, f20);
-        const uint32_t V0 = CAM - 0x140;
         const uint8_t cross = lbu(0x0015edb4);
-        swc1(V0 + 0x378, r.r[1].z);
-        swc1(V0 + 0x350, -r.r[2].x);
-        swc1(V0 + 0x360, -r.r[0].x);
-        swc1(V0 + 0x370, r.r[1].x);
-        swc1(V0 + 0x354, -r.r[2].y);
-        swc1(V0 + 0x364, -r.r[0].y);
-        swc1(V0 + 0x374, r.r[1].y);
-        swc1(V0 + 0x358, -r.r[2].z);
-        swc1(V0 + 0x368, -r.r[0].z);
-        if (cross != 0) vec3_cross_ba(V(CAM + 0x220), V(CAM + 0x230), V(CAM + 0x210));
+        camera_view().rows.r2.z = r.r[1].z;
+        camera_view().rows.r0.x = -r.r[2].x;
+        camera_view().rows.r1.x = -r.r[0].x;
+        camera_view().rows.r2.x = r.r[1].x;
+        camera_view().rows.r0.y = -r.r[2].y;
+        camera_view().rows.r1.y = -r.r[0].y;
+        camera_view().rows.r2.y = r.r[1].y;
+        camera_view().rows.r0.z = -r.r[2].z;
+        camera_view().rows.r1.z = -r.r[0].z;
+        if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
         // the scene's mobys
         const float f21 = u2f(0x3dc90fdbu);
         f20 = 80.0f;
@@ -276,12 +280,12 @@ void ship_sequence_update() {
             const int32_t cls = lh(m + 0xa6);
             if (cls == 0) {  // the hero: his shadow
                 if (lw(G + 0x20) == 0) {
-                    if (lw(0x0015ed84) == 0xa && lbu(0x0013d4c6) == 0) sb(m + 0x7f, 0);
+                    if (lw(0x0015ed84) == 0xa && inventory_view().owned[0x6] == 0) sb(m + 0x7f, 0);
                     else sb(m + 0x7f, frame_scale_i(0x3e) < lw(SC + 0x34) ? 0u : 0x18u);
                 } else if (!(frame_scale_i(0x168) < lw(SC + 0x34))) {
                     sb(m + 0x7f, 0);
                 } else {
-                    sb(m + 0x7f, lw(0x0015ed84) != 0xa || lbu(0x0013d4c6) != 0 ? 0x18u : 0u);
+                    sb(m + 0x7f, lw(0x0015ed84) != 0xa || inventory_view().owned[0x6] != 0 ? 0x18u : 0u);
                 }
             } else if (cls == 10) {  // Clank: his shadow
                 if (lw(G + 0x20) == 0) sb(m + 0x7f, frame_scale_i(0x15e) < lw(SC + 0x34) ? 0u : 0x18u);
@@ -292,7 +296,7 @@ void ship_sequence_update() {
             if (lh(m + 0xa6) == 0) {
                 hero_ship_update(m);
                 const int32_t lv = lw(0x0015ed84);
-                if ((lv == 0xa && lbu(0x0013d4c6) != 0) || lv == 0xd) {
+                if ((lv == 0xa && inventory_view().owned[0x6] != 0) || lv == 0xd) {
                     if (lw(G + 8) == 0) {  // the backpack
                         const uint32_t b = moby_spawn(0x509);
                         sw(G + 8, b);
@@ -414,72 +418,71 @@ void ship_sequence_update() {
                     sb(lwu(slot) + 0x72, 0xff);
                     sw(lwu(slot) + 0x94, 0);
                     sh(lwu(slot) + 0x34, lhu(lwu(slot) + 0x34) | 6u);
-                    sd(lwu(slot) + 0x38, ld(lwu(0x0013f350 + 0x2080) + 0x38));
+                    sd(lwu(slot) + 0x38, ld(hero_view().moby + 0x38));
                 }
             }
-            camera_scripted_set(OV(0x00166dc0), OV(0x00166dd0), 1, 0, 0);
+            camera_scripted_set(camera_view().position.ee_addr(), camera_view().angles.ee_addr(), 1, 0, 0);
             const int32_t pi = lw(G + 0x30);
             sw(G + 0x48, 0);
             sw(G + 0x4c, 0);
             if (pi >= 0) {
-                const uint32_t path = lwu(OV(0x001b04b0) + static_cast<uint32_t>(pi) * 4);
+                const uint32_t path = lvd::path(pi);
                 float f21 = lwc1(G + 0x48);
-                swc1(path + 0x1c, f21);
-                for (int32_t k = 1; k < lw(path) - 1;) {  // the turn at each point
+                lvd::set_path_f32(path + 0x1c, f21);
+                for (int32_t k = 1; k < lvd::path_n(path) - 1;) {  // the turn at each point
                     const uint32_t p0 = path + static_cast<uint32_t>(k) * 0x10;
                     const uint32_t pm = path + static_cast<uint32_t>(k - 1) * 0x10;
-                    const float a = atan2_f(lwc1(p0 + 0x10) - lwc1(pm + 0x10), lwc1(p0 + 0x14) - lwc1(pm + 0x14));
+                    const float a = atan2_f(lvd::path_f32(p0 + 0x10) - lvd::path_f32(pm + 0x10), lvd::path_f32(p0 + 0x14) - lvd::path_f32(pm + 0x14));
                     ++k;
                     const uint32_t pn = path + static_cast<uint32_t>(k) * 0x10;
-                    const float b = atan2_f(lwc1(pn + 0x10) - lwc1(p0 + 0x10), lwc1(pn + 0x14) - lwc1(p0 + 0x14));
+                    const float b = atan2_f(lvd::path_f32(pn + 0x10) - lvd::path_f32(p0 + 0x10), lvd::path_f32(pn + 0x14) - lvd::path_f32(p0 + 0x14));
                     const float d = angle_sub(b, a);
-                    swc1(p0 + 0x1c, d);
-                    if (f21 < abs_f(d)) f21 = abs_f(lwc1(p0 + 0x1c));
+                    lvd::set_path_f32(p0 + 0x1c, d);
+                    if (f21 < abs_f(d)) f21 = abs_f(lvd::path_f32(p0 + 0x1c));
                 }
                 {  // the last point: the turn back to the first
-                    const int32_t n = lw(path);
+                    const int32_t n = lvd::path_n(path);
                     const uint32_t pa = path + static_cast<uint32_t>(n - 2) * 0x10, pb = path + static_cast<uint32_t>(n - 1) * 0x10;
-                    const float a = atan2_f(lwc1(pb + 0x10) - lwc1(pa + 0x10), lwc1(pb + 0x14) - lwc1(pa + 0x14));
-                    const uint32_t pl = path + static_cast<uint32_t>(lw(path) - 1) * 0x10;
-                    const float b = atan2_f(lwc1(path + 0x10) - lwc1(pl + 0x10), lwc1(path + 0x14) - lwc1(pl + 0x14));
+                    const float a = atan2_f(lvd::path_f32(pb + 0x10) - lvd::path_f32(pa + 0x10), lvd::path_f32(pb + 0x14) - lvd::path_f32(pa + 0x14));
+                    const uint32_t pl = path + static_cast<uint32_t>(lvd::path_n(path) - 1) * 0x10;
+                    const float b = atan2_f(lvd::path_f32(path + 0x10) - lvd::path_f32(pl + 0x10), lvd::path_f32(path + 0x14) - lvd::path_f32(pl + 0x14));
                     const float d = angle_sub(b, a);
-                    swc1(path + static_cast<uint32_t>(lw(path) - 1) * 0x10 + 0x1c, d);
+                    lvd::set_path_f32(path + static_cast<uint32_t>(lvd::path_n(path) - 1) * 0x10 + 0x1c, d);
                 }
                 const float scale = fpu_div(u2f(0x3eb2b8c2u), f21);
-                for (int32_t k = 0; k < lw(path); ++k) {
+                for (int32_t k = 0; k < lvd::path_n(path); ++k) {
                     const uint32_t p = path + static_cast<uint32_t>(k) * 0x10;
-                    swc1(p + 0x1c, lwc1(p + 0x1c) * scale);
+                    lvd::set_path_f32(p + 0x1c, lvd::path_f32(p + 0x1c) * scale);
                 }
-                swc1(G + 0x44, vec3_distance(V(path + 0x10), V(path + 0x20)));
+                swc1(G + 0x44, vec3_distance(lvd::path_row(path + 0x10), lvd::path_row(path + 0x20)));
                 const uint32_t ship2 = lwu(G);
                 sw(G + 0x3c, 0);
                 sw(G + 0x40, 0);
                 sw(G + 0x50, 0);
                 sw(G + 0x54, 0);
                 lq_sq(G + 0x80, ship2 + 0x10);
-                lq_sq(G + 0x90, path + 0x10);
+                lvd::path_copy_row(G + 0x90, path + 0x10);
                 lq_sq(G + 0xa0, ship2 + 0x40);
-                const float h = vec2_distance(V(path + 0x20), V(path + 0x10));
-                swc1(G + 0xb4, atan2_f(h, lwc1(path + 0x18) - lwc1(path + 0x28)));
-                swc1(G + 0xb8, atan2_f(lwc1(path + 0x20) - lwc1(path + 0x10), lwc1(path + 0x24) - lwc1(path + 0x14)));
+                const float h = vec2_distance(lvd::path_row(path + 0x20), lvd::path_row(path + 0x10));
+                swc1(G + 0xb4, atan2_f(h, lvd::path_f32(path + 0x18) - lvd::path_f32(path + 0x28)));
+                swc1(G + 0xb8, atan2_f(lvd::path_f32(path + 0x20) - lvd::path_f32(path + 0x10), lvd::path_f32(path + 0x24) - lvd::path_f32(path + 0x14)));
             }
         }
         if (lw(G + 0x34) >= 0 && lw(G + 0x38) >= 0) {  // the camera between two level cameras
             const float f13 = lwc1(0x0015ed70) * u2f(0x3f2a7efau);
             seek_1d(G + 0x48, G + 0x4c, 1.0f, f13, f13, lwc1(0x0015ed6c) * 0.5f);
             const uint32_t sp = ee_stack_alloc(0x20);
-            const uint32_t cams = lwu(OV(0x001600ec));
-            vec3_lerp(V(sp), V(cams + static_cast<uint32_t>(lw(G + 0x34)) * 0x80 + 0x30), V(cams + static_cast<uint32_t>(lw(G + 0x38)) * 0x80 + 0x30), lwc1(G + 0x48));
+            vec3_lerp(V(sp), lvd::shape_row(lvd::box(lvd::BOXES, lw(G + 0x34)) + 0x30), lvd::shape_row(lvd::box(lvd::BOXES, lw(G + 0x38)) + 0x30), lwc1(G + 0x48));
             vec_clear(V(sp + 0x10));
-            auto cam = [](uint32_t k) { return lwu(OV(0x001600ec)) + static_cast<uint32_t>(lw(G + k)) * 0x80; };
-            float d = angle_sub(lwc1(cam(0x38) + 0x74), lwc1(cam(0x34) + 0x74));
+            auto cam = [](uint32_t k) { return lvd::box(lvd::BOXES, lw(G + k)); };
+            float d = angle_sub(lvd::shape_f32(cam(0x38) + 0x74), lvd::shape_f32(cam(0x34) + 0x74));
             float f = d * lwc1(G + 0x48);
             swc1(sp + 0x14, f);
-            swc1(sp + 0x14, angle_add(lwc1(cam(0x34) + 0x74), f));
-            d = angle_sub(lwc1(cam(0x38) + 0x78), lwc1(cam(0x34) + 0x78));
+            swc1(sp + 0x14, angle_add(lvd::shape_f32(cam(0x34) + 0x74), f));
+            d = angle_sub(lvd::shape_f32(cam(0x38) + 0x78), lvd::shape_f32(cam(0x34) + 0x78));
             f = d * lwc1(G + 0x48);
             swc1(sp + 0x18, f);
-            swc1(sp + 0x18, angle_add(lwc1(cam(0x34) + 0x78), f));
+            swc1(sp + 0x18, angle_add(lvd::shape_f32(cam(0x34) + 0x78), f));
             uid5_set_pvar_80(sp);
             uid5_set_pvar_90(sp + 0x10);
             ee_stack_free(0x20);
@@ -508,13 +511,13 @@ void ship_sequence_update() {
                 }
                 if (f20 < 1.0f) ship_thrusters(lwu(G), lwc1(0x0015ed6c) * -3.75f);
             } else {  // along the path
-                const uint32_t path = lwu(OV(0x001b04b0) + static_cast<uint32_t>(lw(G + 0x30)) * 4);
+                const uint32_t path = lvd::path(lw(G + 0x30));
                 const float sp0 = lwc1(G + 0x40) + u2f(0x3f4ccccdu);
                 swc1(G + 0x40, sp0);
                 if (100.0f < sp0) swc1(G + 0x40, 100.0f);
                 // (1.02 Fixes, fix 17: circle too, the 1.02 build's mask 0x70)
                 if ((lwu(0x0013cae4) & (fixes102_on(17) ? 0x70u : 0x50u)) != 0 && lwc1(OV(0x0015f3fc)) < 0.0625f) swc1(OV(0x0015f3fc), 0.0625f);
-                if (int_to_float(lw(path) - 6) < lwc1(G + 0x3c) && lwc1(OV(0x0015f3fc)) < 0.0625f) swc1(OV(0x0015f3fc), 0.0625f);
+                if (int_to_float(lvd::path_n(path) - 6) < lwc1(G + 0x3c) && lwc1(OV(0x0015f3fc)) < 0.0625f) swc1(OV(0x0015f3fc), 0.0625f);
                 if (lh(G + 0x26) < 2) {
                     sb(lwu(G) + 0xbc, 0x32);
                     sh(lwu(G) + 0xb2, 0xa);
@@ -522,7 +525,7 @@ void ship_sequence_update() {
                 }
                 const float t = lwc1(G + 0x3c) + fpu_div(lwc1(G + 0x40) * lwc1(0x0015ed6c), lwc1(G + 0x44));
                 swc1(G + 0x3c, t);
-                if (int_to_float(lw(path) - 1) < t || 1.0f <= lwc1(OV(0x0015f3fc))) {  // the end: the next level
+                if (int_to_float(lvd::path_n(path) - 1) < t || 1.0f <= lwc1(OV(0x0015f3fc))) {  // the end: the next level
                     sw(OV(0x0015f5d8), 1);
                     sw(OV(0x0015f570), 1);
                 } else {
@@ -637,8 +640,7 @@ void planet_travel(int32_t planet) {
 // dialog stopped, a sound frame, 0x2039a0, the take-off (step 0); 0x13e05c = 0.
 // orig: 0x0028ecd8
 void ship_takeoff_start() {
-    constexpr uint32_t P = 0x0013f350;
-    if (!(0 < lw(P + 0x22a8))) sw(P + 0x22a8, 1);
+    if (!(0 < hero_view().health)) hero_view().health = 1;
     sw(OV(0x0015f5d8), 1);
     sub_00265828(0);
     dialog_slot_stop();

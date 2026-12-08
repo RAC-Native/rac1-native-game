@@ -1,6 +1,8 @@
 // Ported overlay code: the glows (see glows.h).
+#include <game/hero/hero.h>
 #include <game/ovl/glows.h>
 
+#include <game/enhance/fixes102.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
@@ -12,7 +14,7 @@ namespace rac1 {
 // The frame as the original lays it out (descriptor at +0, the basis rows d / right / up /
 // point at +0xa0..+0xd0, z axis at +0x90), so the vector helpers see the same lanes.
 // orig: 0x00263618
-void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) {
+void glow_draw_v(const Vec4& point, uint32_t rgba, float size, float toward) {
     const uint32_t sp = ee_stack_alloc(0xf0);
     sd(sp + 0x90, 0);
     sd(sp + 0x98, 0);
@@ -32,7 +34,7 @@ void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) {
     swc1(sp + 0x68, 1.0f);
     swc1(sp + 0x6c, 1.0f);
     const uint32_t d = sp + 0xa0, right = sp + 0xb0, up = sp + 0xc0, at = sp + 0xd0, push = sp + 0xe0;
-    lq_sq(at, point);
+    sq_v(at, point);
     vec3_sub(V(d), V(OV(0x00166dc0)), V(at));
     vec3_set_length(V(d), V(d), 1.0f);
     vec3_cross_ba(V(right), V(d), V(sp + 0x90));
@@ -48,19 +50,20 @@ void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) {
     quad_draw(sp, 0);
     ee_stack_free(0xf0);
 }
+// orig: 0x00263618 (EE-address form: the point's 16 bytes read at once, as the original's lq, then the value form)
+void glow_draw(uint32_t point, uint32_t rgba, float size, float toward) { glow_draw_v(lq_v(point), rgba, size, toward); }
 
 namespace {
 // orig: (helper) repeated in 0x00207d40 — the glows of the *(0x13f350 + 0x1eb0) points at +0x1dd0
 // (colour +0x1e50, size +0x1e70, pull +0x1e90 by point)
 void hero_point_glows() {
-    constexpr uint32_t P = 0x0013f350;
-    if (lh(P + 0x1eb0) <= 0) return;
+    if (hero_view().queue_count <= 0) return;
     int32_t i = 0;
     do {
         const uint32_t k = static_cast<uint32_t>(i);
         ++i;
-        glow_draw(P + 0x1dd0 + 0x10 * k, lwu(P + 0x1e50 + 4 * k), lwc1(P + 0x1e70 + 4 * k), lwc1(P + 0x1e90 + 4 * k));
-    } while (i < lh(P + 0x1eb0));
+        glow_draw_v(hero_view().queue_vec[k].value(), hero_view().queue_word[k], hero_view().queue_a[k], hero_view().queue_b[k]);
+    } while (i < hero_view().queue_count);
 }
 }  // namespace
 
@@ -70,48 +73,49 @@ void hero_point_glows() {
 // +0x22fc) at the frame rate, its point sinking.
 // orig: 0x00207d40
 void hero_glows_draw(uint32_t) {
-    constexpr uint32_t P = 0x0013f350;
     const int32_t mode = lw(OV(0x0015f5c4));
     if (mode == 2 || mode == 6) {
         hero_point_glows();
         return;
     }
-    const uint32_t item = lbu(P + 0x20a4);
+    const uint32_t item = hero_view().form;
     if (item == 3) {
-        const uint32_t c = lwu(P + 0x22e4);
-        for (uint32_t k = 0; k < 3; ++k) glow_draw(P + 0x1d50 + 0x10 * k, c, u2f(0x3e4ccccdu), u2f(0x3da3d70au));
+        const uint32_t c = hero_view().glow_colour.as<uint32_t>();
+        for (uint32_t k = 0; k < 3; ++k) glow_draw_v(hero_view().glow_points[k].value(), c, u2f(0x3e4ccccdu), u2f(0x3da3d70au));
         return;
     }
     if (item == 0) {
         bool small = false;
-        if (sub_0020d498(3) == 3) small = lh(P + 0x22d8) == 0;
-        else if (sub_0020d498(3) == 2) small = lh(P + 0x22d8) == 0;
+        if (sub_0020d498(3) == 3) small = hero_view().half_22d8 == 0;
+        else if (sub_0020d498(3) == 2) small = hero_view().half_22d8 == 0;
         if (small) {
             const float k = u2f(0x3c75c28fu);
-            swc1(P + 0x1d88, fpu_add(lwc1(P + 0x1d88), k));
-            glow_draw(P + 0x1d80, 0x280000c0u, u2f(0x3d6978d5u), u2f(0x3da3d70au));
-            swc1(P + 0x1d88, fpu_sub(lwc1(P + 0x1d88), k));
+            hero_view().vec_1d80.z = fpu_add(hero_view().vec_1d80.z, k);
+            glow_draw_v(hero_view().vec_1d80.value(), 0x280000c0u, u2f(0x3d6978d5u), u2f(0x3da3d70au));
+            hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, k);
         }
         hero_point_glows();
         return;
     }
     if (item == 2) {
         const float k = u2f(0x3d8f5c29u);
-        swc1(P + 0x1d88, fpu_sub(lwc1(P + 0x1d88), k));
-        glow_draw(P + 0x1d80, 0x300000c0u, 0.25f, u2f(0x3da3d70au));
-        swc1(P + 0x1d88, fpu_add(lwc1(P + 0x1d88), k));
+        hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, k);
+        glow_draw_v(hero_view().vec_1d80.value(), 0x300000c0u, 0.25f, u2f(0x3da3d70au));
+        hero_view().vec_1d80.z = fpu_add(hero_view().vec_1d80.z, k);
         return;
     }
     if (item != 1) return;
-    float target = lh(P + 0x22fc) != 0 ? u2f(0x3dcfdf3cu) : u2f(0x3d8f5c29u);
+    float target = hero_view().half_22fc != 0 ? u2f(0x3dcfdf3cu) : u2f(0x3d8f5c29u);
+    // (1.02 Fixes, fix 29: the 1.02 build, 2.00 0x0020857c / 0x00208590, makes the glow a seventh smaller: 0.06, 0.087)
+    if (fixes102_on(29)) target = hero_view().half_22fc != 0 ? u2f(0x3db22d0eu) : u2f(0x3d75c28fu);
     if (lbu(0x0015edb3) != 0) {
-        swc1(P + 0x1d88, fpu_sub(lwc1(P + 0x1d88), u2f(0x3c23d70au)));
+        hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, u2f(0x3c23d70au));
         target = fpu_mul(target, u2f(0x3fd9999au));
     } else {
-        swc1(P + 0x1d88, fpu_sub(lwc1(P + 0x1d88), u2f(0x3ca3d70au)));
+        hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, u2f(0x3ca3d70au));
     }
-    approach_f(0x0014097c, target, fpu_mul(lwc1(0x0015ed60), u2f(0x3b449ba6u)));
-    glow_draw(0x001410d0, lwu(P + 0x2300), lwc1(0x0014097c), u2f(0x3da3d70au));
+    approach_f_v(hero_view().float_162c.ref(), target, fpu_mul(lwc1(0x0015ed60), u2f(0x3b449ba6u)));
+    glow_draw_v(hero_view().vec_1d80.value(), hero_view().word_2300, hero_view().float_162c, u2f(0x3da3d70au));
 }
 
 // orig: 0x002df3d8

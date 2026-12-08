@@ -1,15 +1,19 @@
 // See sections.h.
+#include <game/hero/hero.h>
 #include <game/enhance/sections.h>
 
 #include <formats/host_meshes.h>
 #include <formats/scene_wad.h>
+#include <game/collision/collision.h>
 #include <game/enhance/context.h>
+#include <io/asset_paths.h>
 #include <game/enhance/hero_modes.h>
 #include <game/enhance/leveldata.h>
 #include <game/enhance/section_world.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
 #include <game/enhance/setpieces.h>
+#include <game/level/level_registry.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl.h>
@@ -46,7 +50,6 @@ bool g_section_equiv = [] {
 
 namespace {
 
-constexpr uint32_t P = 0x0013f350u;         // the player block
 constexpr uint32_t LEVEL = 0x0015ed84u;     // the game's level number (the base's)
 constexpr uint32_t GRID_OUT = 0x80807f7fu;  // a moby's grid rectangle outside the grid
 constexpr OvConst<0x0016ca40u> S{};         // the level's settings (the background's words at +0x23c)
@@ -66,6 +69,12 @@ double budget_ms() {
         return v > 0.0 ? v : 2.0;
     }();
     return b;
+}
+
+// deterministic section streaming for headless behaviour trace verification (RAC1_SECTION_SYNC=1)
+bool section_sync() {
+    static const bool s = std::getenv("RAC1_SECTION_SYNC") != nullptr && std::atoi(std::getenv("RAC1_SECTION_SYNC")) != 0;
+    return s;
 }
 
 struct Entry {
@@ -938,7 +947,7 @@ void reset_section(Section& s, const char* why) {
 }
 
 void hero_pos(float p[3]) {
-    const uint32_t hm = lwu(P + 0x2080);
+    const uint32_t hm = hero_view().moby;
     for (uint32_t k = 0; k < 3; ++k) p[k] = hm != 0 ? lwc1(hm + 0x10 + 4 * k) : 0.0f;
 }
 
@@ -964,7 +973,7 @@ void hero_mode_frame() {
         g_mode_pending = false;
         return;
     }
-    if (lw(OV(0x0015f5c4)) != 0 || lwu(P + 0x2080) == 0 || lbu(P + 0x20b1) != 0 || g_pend.on) return;  // (not playing yet: a fade, a scene)
+    if (lw(OV(0x0015f5c4)) != 0 || hero_view().moby == 0 || hero_view().respawn != 0 || g_pend.on) return;  // (not playing yet: a fade, a scene)
     g_mode_pending = false;
     const int32_t mode = mode_of(s.hero_mode);
     if (hero_mode_now() == mode) return;
@@ -972,7 +981,7 @@ void hero_mode_frame() {
     const int32_t id = session_import_id(level, hero_mode_class(mode));
     float p[3];
     hero_pos(p);
-    const float yaw = lwc1(lwu(P + 0x2080) + 0x48);
+    const float yaw = lwc1(hero_view().moby + 0x48);
     if (s.hero_obj != 0 && static_cast<int8_t>(lbu(s.hero_obj + 0x20)) >= 0) moby_retire(s.hero_obj);
     s.hero_obj = id >= 0 ? session_import_spawn(static_cast<uint32_t>(id), p, yaw) : 0;
     if (s.hero_obj == 0) {
@@ -1010,7 +1019,7 @@ void apply_state(int idx) {
         rows_put(world ? s.world : -1);           // (stage 10: its level's state, the session's own outside)
     }
     const bool own_coll = idx != 0 && s.coll_tree != 0;
-    sw(OV(0x00173e40), own_coll ? s.coll_tree : g_main.coll_tree);
+    coll_set_tree(own_coll ? s.coll_tree : g_main.coll_tree);
     sw(OV(0x0015f618), own_coll ? s.coll_list : g_main.coll_list);
     sw(OV(0x0016051c), idx != 0 && s.sky != 0 ? s.sky : g_main.sky);
     for (uint32_t k = 0; k < 3; ++k) {
@@ -1024,6 +1033,9 @@ void apply_state(int idx) {
     // (stage 7) its grind rails the game's (the hero's rail search reads the current section's): none when it has none
     sw(OV(0x0015f70c), idx != 0 ? s.rails : g_main.rails);
     sw(OV(0x0015f710), idx != 0 ? static_cast<uint32_t>(s.rail_count) : g_main.rail_count);
+    // (stage 5) the same words into the current native registry's tables
+    lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_RAILS, idx != 0 ? s.rails : g_main.rails);
+    lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_RAIL_COUNT, idx != 0 ? static_cast<uint32_t>(s.rail_count) : g_main.rail_count);
     // (a world's) the same table its level's own code sees (its sites read its registry's rails: a rail camera's test of the rail
     // Ratchet grinds, Batalia's type 3, compared another copy's points and let go of him every other frame)
     if (g_worlds && world) ld_rails_put(ld_world_key(s.world), s.rails, static_cast<uint32_t>(s.rail_count));
@@ -1258,7 +1270,8 @@ void commit_frame() {
         if (g_secs[i].st == St::Committing) which = static_cast<int>(i);
     for (size_t i = 1; i < g_secs.size() && which < 0; ++i) {
         Section& s = g_secs[i];
-        if (s.st != St::Loading || s.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
+        if (s.st != St::Loading) continue;
+        if (!section_sync() && s.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
         s.b = s.fut.get();
         if (s.req_frame == 0) s.req_frame = g_frame;  // (asked at the arrival, before the session's first frame)
         if (!s.b.err.empty()) {
@@ -1276,7 +1289,7 @@ void commit_frame() {
     if (which < 0) return;
     Section& s = g_secs[static_cast<size_t>(which)];
     const double t0 = now_ms();
-    while (now_ms() - t0 < budget_ms())
+    while (section_sync() || now_ms() - t0 < budget_ms())
         if (!commit_step(s, which)) break;
     const double dt = now_ms() - t0;
     ++s.commit_frames;
@@ -1556,7 +1569,7 @@ void sections_arrival() {
         ld_engine_restore();
         world_renderer_level(-1);
     }
-    g_main.coll_tree = lwu(OV(0x00173e40));
+    g_main.coll_tree = coll_tree();
     g_main.coll_list = lwu(OV(0x0015f618));
     g_main.sky = lwu(OV(0x0016051c));
     for (uint32_t k = 0; k < 3; ++k) {
@@ -1659,7 +1672,7 @@ void sections_frame(uint64_t frame) {
         return;
     }
     // the portals of the current section: Ratchet stepping into one's box
-    if (lw(OV(0x0015f5c4)) != 0 || lwu(P + 0x2080) == 0) return;  // (in play only)
+    if (lw(OV(0x0015f5c4)) != 0 || hero_view().moby == 0) return;  // (in play only)
     float hp[3];
     hero_pos(hp);
     Section& c = g_secs[static_cast<size_t>(g_cur)];
@@ -1951,12 +1964,13 @@ void section_equiv_native([[maybe_unused]] uint32_t H) {
     const uint32_t n = (hi - lo) >> 8;
     // the level's gameplay file from the disc, decompressed into the heap (the native load's own copy at H has its pvar table
     // rewritten by pvar_move)
-    char path[96];
-    std::snprintf(path, sizeof path, "assets/disc/levels/level%02d/%s", level, lw(0x0015ed80) != 0 ? "gameplay_pal.bin" : "gameplay_ntsc.bin");
+    char rel[64];
+    std::snprintf(rel, sizeof rel, "disc/levels/level%02d/%s", level, lw(0x0015ed80) != 0 ? "gameplay_pal.bin" : "gameplay_ntsc.bin");
+    const std::string path = io::asset_path(rel);
     std::vector<uint8_t> packed, gp;
     if (!session_memory_on() || !read_all(path, packed) ||
         !decompress_wad(std::span<const std::byte>(reinterpret_cast<const std::byte*>(packed.data()), packed.size()), gp)) {
-        std::printf("[section] equivalence level %d: cannot run (%s; a session's memory: RAC1_SESSION_MEM=1)\n", level, path);
+        std::printf("[section] equivalence level %d: cannot run (%s; a session's memory: RAC1_SESSION_MEM=1)\n", level, path.c_str());
         return;
     }
     const uint32_t H2 = session_heap_alloc(static_cast<uint32_t>(gp.size()) + 0x10, "section equivalence");
@@ -1997,13 +2011,13 @@ void section_equiv_native([[maybe_unused]] uint32_t H) {
     mem_fill32(lo, 0, static_cast<int32_t>(n << 8));
     // (the moby queries' stamp counter, which the mobys' ground probes count up and leave in +0x9c: as gameplay_load set it
     // before its mobys, 0; at the end it is the native load's again)
-    const uint32_t stamp = lwu(OV(0x00173e50));
-    sw(OV(0x00173e50), 0);
+    const uint32_t stamp = coll_query_counter();
+    coll_set_query_counter(0);
     SpawnOpts o;
     o.test = true;
     o.owner = "section equivalence";
     const SpawnResult r = section_spawn_placements(H2, o);
-    const bool stamp_same = lwu(OV(0x00173e50)) == stamp;
+    const bool stamp_same = coll_query_counter() == stamp;
     // the self-offset and shared-data words of each table index (rebased, not compared as they are)
     std::map<int32_t, std::set<uint32_t>> self_w, shared_w;
     if (lw(H2 + 0x5c) != 0)

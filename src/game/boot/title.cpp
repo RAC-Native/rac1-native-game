@@ -27,6 +27,7 @@
 #include <game/render/render_toggles.h>
 
 #include <game/ovl/ovl_reloc.h>
+#include <game/sound/sound_slots.h>
 namespace rac1 {
 
 int32_t g_title_attract = 0;
@@ -36,7 +37,6 @@ namespace {
 constexpr uint32_t TOC = 0x00137b80;
 constexpr FrConst<0x0018cb20u> SCENE{};   // the scene (cutscene) state (the overlays' 0x16c860)
 constexpr FrConst<0x0015f604u> MODE{};    // the game mode (the overlays' 0x15f5c4)
-constexpr uint32_t SLOTS = 0x0013e550;   // the sound slots (0x70 each)
 }  // namespace
 
 // Whether the sound slot `handle` still plays the title's sound `snd` (its id +0x7e is the sound
@@ -44,9 +44,9 @@ constexpr uint32_t SLOTS = 0x0013e550;   // the sound slots (0x70 each)
 // orig: front:0x001eb740
 int32_t title_sound_alive(int32_t handle, int32_t snd) {
     if (handle < 0) return 0;
-    const uint32_t r = static_cast<uint32_t>(handle) * 0x70 + SLOTS;
-    if (lh(r + 0x7e) != snd + lw(FR(0x0015f5b4))) return 0;
-    if (static_cast<uint32_t>(lbu(r + 0x74) - 1) < 2) return 1;
+    const SoundSlotView& r = sound_view().slots[handle];
+    if (r.index != snd + lw(FR(0x0015f5b4))) return 0;
+    if (static_cast<uint32_t>(r.state - 1) < 2) return 1;
     return 0;
 }
 
@@ -58,9 +58,9 @@ int32_t title_sound_play(int32_t idx, uint32_t a1, uint32_t a2) {
     if (!(s0 < lw(FR(0x0015f630)))) return -1;
     const int32_t slot = sound_start(lwu(FR(0x0015f634)) + static_cast<uint32_t>(s0) * 32, a1, a2, 0, 0x400);
     if (slot >= 0) {
-        const uint32_t r = static_cast<uint32_t>(slot) * 0x70 + SLOTS;
-        sh(r + 0x7e, static_cast<uint32_t>(s0));
-        sw(r + 0x88, a2);
+        const SoundSlotView& r = sound_view().slots[slot];
+        r.index = static_cast<uint32_t>(s0);
+        r.moby = a2;
     }
     return slot;
 }
@@ -134,9 +134,9 @@ void title_camera() {
 // 0x47 / 0x4e of the next primitives. (The levels' 0x23d968 with the boot module's variant.)
 // orig: front:0x001e9ab8
 void title_sky() {
-    ovl_28b680_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);       // (front: 0x22b4c8)
-    front_sky_shells_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);  // (front: 0x22ae70)
-    ovl_28b710_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);       // (front: 0x22b558)
+    ovl_28b680_tr();        // (front: 0x22b4c8)
+    front_sky_shells_tr();  // (front: 0x22ae70)
+    ovl_28b710_tr();        // (front: 0x22b558)
     sub_002a0ba8(0x47, 0x5360b);
     // (or a1, v0, a1: the sign-extended arithmetic shift of the word, ORed with 0x01000000)
     sub_002a0ba8(0x4e, 0x01000000ull | static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(lw(0x0015ee88)) >> 13)));

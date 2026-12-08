@@ -5,12 +5,14 @@
 //
 // To add a fix: a number in bug_fixes.h, a row in FIXES (its preferences key, its name and help texts), its test
 // bug_fix_on(n) where the game should change, and its section in docs/advanced.md "Bug Fixes".
+#include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include <game/enhance/bug_fixes.h>
 
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
-#include <game/ovl/rilgar_mobys.h>
+#include <game/ovl/sound_emitter.h>
 
 #include <cmath>
 #include <cstdio>
@@ -243,24 +245,23 @@ bool bug_fixes_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
 // orig: (none) — enhancement (bug_fixes.h)
 void bug_fixes_race_quit() {
     if (lw(0x0015ed84) != 5 || !bug_fix_on(BUG_FIX_RACE_MUSIC)) return;  // (Rilgar's race alone changes the music)
-    ril_28f5c8_l5(0, 8, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    music_track_request(0, 8);  // (Rilgar's L5:0x0028f5c8)
     std::printf("[bug-fixes] race quit: the level's music back (track 0 over 8)\n");
 }
 
 // orig: (none) — enhancement (bug_fixes.h)
 void bug_fixes_faucet_ride() {
-    constexpr uint32_t P = 0x0013f350u;  // the hero (g::PLAYER)
-    const int32_t st = lw(P + 0x2084);
+    const int32_t st = hero_view().state;
     if (st < 0x38 || st > 0x3a) return;
-    const uint32_t m = lwu(P + 0x2fc);  // the moby he stands on: the faucet while he rides it
+    const uint32_t m = hero_view().word_2fc.as<uint32_t>();  // the moby he stands on: the faucet while he rides it
     if (m == 0 || lh(m + 0xa6) != 0x155 || !bug_fix_on(BUG_FIX_FAUCET_RIDE)) return;
     // on each axis: on the origin, or close to it on the side away from zero, the hero is put one step short of it on
     // the side toward zero (the ride's pull, rounded toward zero, stops there)
     for (uint32_t k = 0; k < 2; ++k) {
-        const float o = lwc1(m + 0x10 + k * 4), p = lwc1(P + 0x80 + k * 4);
+        const float o = lwc1(m + 0x10 + k * 4), p = hero_view().pos[k];
         if (o == 0.0f || !(std::fabs(p) >= std::fabs(o)) || std::signbit(p) != std::signbit(o) || std::fabs(p - o) > 0.01f)
             continue;
-        swc1(P + 0x80 + k * 4, std::nextafter(o, 0.0f));
+        hero_view().pos[k] = std::nextafter(o, 0.0f);
     }
 }
 

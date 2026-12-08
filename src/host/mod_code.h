@@ -1,4 +1,4 @@
-// (Here, not in src/game: the generated code is fingerprinted by src/game's headers; the code is src/game/enhance/mod_code.cpp.)
+// (Here, not in src/game: the code is src/game/enhance/mod_code.cpp.)
 // The mods' code (docs/custom-levels.md, "Code"): the native plugins of the mods on whose code is loaded
 // (runtime/kernel/mods.h, ModInfo::code_on), loaded at the first level's load, called through the C interface of
 // sdk/rac1_mod.h. Every hook here does nothing when no plugin is loaded (no mod with code on: the original, byte for byte).
@@ -75,6 +75,8 @@ uint32_t mod_code_pc_items(std::vector<uint8_t>& d);
 bool mod_code_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 void mod_code_pc_reset();
 void mod_code_save_loaded();
+// orig: (none) — enhancement: the plugins' items added to the save system's owners (save_system::item_owners_init)
+void mod_code_items_owner_add();
 
 // orig: (none) — enhancement: level.txt's path `name` of the current level mod (its level.sdk): its points, x y z each; false none
 bool mod_code_path_points(const std::string& name, std::vector<float>& xyz);

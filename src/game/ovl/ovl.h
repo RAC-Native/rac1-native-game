@@ -163,6 +163,7 @@ void sub_00233b20_v(Vec4& dst, const Vec4& src, float z);  // orig: 0x00233b20
 void sub_00233b20(uint32_t dst, uint32_t src, float z);  // orig: 0x00233b20
 void sub_00233ba0_v(Vec4& dst, const Vec4& src, float len);  // orig: 0x00233ba0
 void sub_00233ba0(uint32_t dst, uint32_t src, float len);  // orig: 0x00233ba0
+float sub_00233d30_v(const Vec4& v);                     // orig: 0x00233d30
 float sub_00233d30(uint32_t v);                          // orig: 0x00233d30
 int32_t sub_00233db8(int32_t idx, int32_t amount);       // orig: 0x00233db8
 void sub_00235988(uint32_t obj, uint32_t key);
@@ -297,6 +298,7 @@ int32_t path_closest_point_v(uint32_t path, const Vec4& p, Vec4& out, int32_t* i
 int32_t path_closest_point(uint32_t path, uint32_t p, uint32_t out, int32_t* idx, float* dist, int32_t loop, float range, float step, float h);  // orig: 0x0025df68
 void spawn_particle_1c_v(const Vec4& pos, const Mat4* mat, float speed);  // orig: 0x0026de90
 void spawn_particle_1c(uint32_t pos, uint32_t mat, float speed);  // orig: 0x0026de90
+float surface_height_at(const Vec4& pos, Vec4* n);      // orig: 0x00259e58
 float surface_height_v(uint32_t pos, Vec4* n);           // orig: 0x00259e58
 float surface_height(uint32_t pos, uint32_t n);          // orig: 0x00259e58
 void moby_class_relocate(uint32_t cls, uint32_t tex, uint32_t remap, uint32_t idx);  // orig: 0x002406b0
@@ -306,6 +308,8 @@ void moby_seq_relocate(uint32_t cls, uint32_t i);  // orig: 0x00240658
 int32_t camera_type_call(uint32_t fn, uint32_t cam, uint32_t other);       // orig: (helper) jalr to a camera type function
 void camera_callback_call(uint32_t fn);                                      // orig: (helper) jalr to a queued camera callback
 float camera_spring(float cur, float target, float k, float d, float max, uint32_t vel);  // orig: 0x001eb240
+class F32Cell;  // (ovl_common.h)
+float camera_spring_cell(float cur, float target, float k, float d, float max, F32Cell vel);  // orig: 0x001eb240 (cell form)
 void camera_callbacks_run();                                                 // orig: 0x001eb188
 void camera_marker_update(uint32_t cam);                                     // orig: 0x001eb468
 void camera_type_init(uint32_t cam);                                         // orig: 0x001eb4c8
@@ -321,6 +325,10 @@ void camera_trans_start_from_end();                                          // 
 void camera_trans_begin(uint32_t old);                                       // orig: 0x001ebea0
 int32_t camera_blend(uint32_t cam, uint32_t t);                              // orig: 0x001ec0f8
 int32_t camera_orbit(uint32_t cam, uint32_t t);                              // orig: 0x001ec2d8
+// orig: 0x001ec0f8 (view form: the transition's words from 0x166f00, where the cameras' storage keeps them)
+int32_t camera_blend_view(uint32_t cam);
+// orig: 0x001ec2d8 (view form: the transition's words from 0x166f60, where the cameras' storage keeps them)
+int32_t camera_orbit_view(uint32_t cam);
 void camera_trans_step(uint32_t cam);                                        // orig: 0x001ec8b0
 void camera_shake(uint32_t s, int32_t axis);                                 // orig: 0x001ec960
 void camera_track();                                                         // orig: 0x001eca70
@@ -394,6 +402,9 @@ void cam_look_init(uint32_t cam);                                              /
 void cam_look_exit(uint32_t cam);                                              // orig: 0x002ea810
 void wind_update();                                                           // orig: 0x002a4890
 void cam0_turn_point(uint32_t pos, float speed, float limit);                // orig: 0x002e8970
+// on a shape's (or a volume's) row `pos`: its one read of the point (cam0_turn_toward_point's V(pos), not reached when
+// the camera is busy) through the level data's read API (lvd::shape_row) where the address form reads it
+void cam0_turn_point_shape(uint32_t pos, float speed, float limit);          // orig: 0x002e8970
 void cam0_nop_d(uint32_t);                                                   // orig: 0x002e8378
 void cam0_hook_call(uint32_t fn);                                            // orig: (helper) jalr to *(0x167010)
 void cam0_modes(uint32_t cam);                                               // orig: 0x002e6000
@@ -564,11 +575,21 @@ void sub_0024eed8(uint32_t m, int32_t idx, uint32_t pos, float a, float b);  // 
 void moby_set_anim(uint32_t m, uint32_t set, int32_t frame);  // orig: 0x002577c8
 int32_t solve_quadratic(float* r_hi, float* r_lo, float a, float b, float c);  // orig: 0x002595a0
 float spring_step(uint32_t p, float t, float k, float d, float vmax);  // orig: 0x0025b798
+class F32Cell;  // (ovl_common.h)
+float spring_step_cell(F32Cell p, float t, float k, float d, float vmax);  // orig: 0x0025b798 (cell form)
 float turn_towards(uint32_t ang, int32_t dir, float target, float step);  // orig: 0x0025bc00
 int32_t point_in_box(uint32_t pos, int32_t idx);         // orig: 0x0025f960
+int32_t point_in_box_v(const Vec4& pos, int32_t idx);    // orig: 0x0025f960 (host form)
+// orig: (helper) point_in_box_v on a field whose view gives its host reference (ref(): the hero's view), the reference
+// taken only when there is a box (idx not -1), where the EE-address form reads the point
+template <typename F>
+[[gnu::always_inline]] inline int32_t point_in_box_ref(const F& field, int32_t idx) {
+    return idx == -1 ? 0 : point_in_box_v(field.ref(), idx);
+}
 void sub_0024a7e8(float* x, float* y, int32_t idx, float sx, float sy);  // orig: 0x0024a7e8
 float moby_anim_time(uint32_t m);                        // orig: 0x0024edc8
 float spring_to_v(float& p, uint32_t v, float target, float k, float d, float vmax);  // orig: 0x0025b8c0
+float spring_to_cell(float& p, F32Cell v, float target, float k, float d, float vmax);  // orig: 0x0025b8c0 (cell form)
 float spring_to(uint32_t p, uint32_t v, float target, float k, float d, float vmax);  // orig: 0x0025b8c0
 void sub_0025d238_v(const Vec4& src, Vec4& dst);         // orig: 0x0025d238
 void sub_0025d238(uint32_t src, uint32_t dst);           // orig: 0x0025d238
@@ -615,6 +636,7 @@ void moby_update_sound(uint32_t m);                      // orig: 0x0024ec80
 int32_t path_advance_v(uint32_t path, Vec4& out, int32_t* idx, float* frac, int32_t loop, float step); // orig: 0x0025d808
 int32_t path_advance(uint32_t path, uint32_t out, int32_t* idx, float* frac, int32_t loop, float step);  // orig: 0x0025d808
 float spring_angle_v(float& ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax);  // orig: 0x0025bc98
+float spring_angle_cell(float& ang, F32Cell vel, int32_t dir, float target, float k, float d, float vmax);  // orig: 0x0025bc98 (cell form)
 float spring_angle(uint32_t ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax);  // orig: 0x0025bc98
 float closest_point_on_segment_xy_v(Vec4& out, const Vec4& p, uint32_t a, uint32_t b); // orig: 0x0025db00
 float closest_point_on_segment_xy(uint32_t out, uint32_t p, uint32_t a, uint32_t b);  // orig: 0x0025db00
@@ -624,6 +646,7 @@ float closest_point_on_segment(uint32_t out, uint32_t p, uint32_t a, uint32_t b,
 uint32_t moby_update_light(uint32_t m);                  // orig: 0x00257024
 int32_t sub_00256de0(uint32_t pos, float* t, int32_t* idx);  // orig: 0x00256de0
 void sub_00259bc8(uint32_t moby, uint32_t a, uint32_t b, uint32_t pos, uint32_t dir, float strength);  // orig: 0x00259bc8
+void sub_00259bc8_vv(uint32_t moby, uint32_t a, uint32_t b, const Vec4& pos, const Vec4& dir, float strength);  // orig: 0x00259bc8
 void sub_00259bc8_v(uint32_t moby, uint32_t a, uint32_t b, uint32_t pos, const Vec4& dir, float strength);  // orig: 0x00259bc8
 void mat_to_euler_r(const Mat4& m, Vec4& out);           // orig: 0x0025d330
 void mat_to_euler_v(const Mat4& m, uint32_t out);        // orig: 0x0025d330
@@ -652,6 +675,7 @@ void sub_00262cf0(uint32_t dst, uint32_t base, float r, float a, float b);  // o
 void sub_00263d40(int32_t v, int32_t frames);            // orig: 0x00263d40
 int32_t pad_buttons_together(uint32_t mask_a, uint32_t mask_b, int32_t back, int32_t max_gap);  // orig: 0x00266e00
 void sub_00262b80(uint32_t dst, uint32_t a, uint32_t b, float r, float da, float db);  // orig: 0x00262b80
+void dma_cnt_vif(uint32_t vif);                          // orig: 0x002a0b60
 void sub_002a0ba8(uint32_t reg, uint64_t d);             // orig: 0x002a0ba8
 uint32_t alloc_particle(uint32_t kind);                  // orig: 0x002678b8
 void free_particle(uint32_t p);                                   // orig: 0x00267a08
@@ -678,10 +702,9 @@ uint32_t spawn_moby_5f3(uint32_t unused, uint32_t pos);  // orig: 0x002a9aa0
 uint32_t spawn_moby_a7(uint32_t v);                      // orig: 0x002b4138
 void place_moby_5f3(uint32_t unused, uint32_t pos);      // orig: 0x002a9b80
 void place_moby_5f3_v(uint32_t unused, const Vec4& pos);  // orig: 0x002a9b80
-void spawn_particle_4_v(const Vec4& pos, const Vec4& vel, uint32_t colour, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
-                        int32_t additive);  // orig: 0x00269958
-void spawn_particle_4(uint32_t pos, uint32_t vel, uint32_t colour, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
-                      int32_t additive);                 // orig: 0x00269958
+// (one line each: the levels' generated code was glued to the port from its declaration until stage 4)
+void spawn_particle_4_v(const Vec4& pos, const Vec4& vel, uint32_t colour, uint32_t a, uint32_t b, uint32_t c, uint32_t d, int32_t additive);  // orig: 0x00269958
+void spawn_particle_4(uint32_t pos, uint32_t vel, uint32_t colour, uint32_t a, uint32_t b, uint32_t c, uint32_t d, int32_t additive);  // orig: 0x00269958
 void spawn_particle_23_v(const Vec4& pos, const Vec4& vel, int32_t kind, uint32_t a);  // orig: 0x0026f548
 void spawn_particle_23(uint32_t pos, uint32_t vel, int32_t kind, uint32_t a);  // orig: 0x0026f548
 uint32_t spawn_particle_22_v(const Vec4& pos, const Vec4& vel, float scale, float h);  // orig: 0x0026f080
@@ -700,11 +723,11 @@ void attach_frame_set_v(uint32_t out, const Vec4& pos, const Vec4& base_ang, con
 void attach_frame_set(uint32_t out, uint32_t pos, uint32_t base_ang, uint32_t ang);  // orig: 0x00260738
 int32_t sub_002604f0_v(uint32_t obj, uint32_t moby, Vec4& pos, Vec4& ang, Vec4& out_pos, Vec4& out_ang);  // orig: 0x002604f0
 int32_t sub_002604f0(uint32_t obj, uint32_t moby, uint32_t pos, uint32_t ang, uint32_t out_pos, uint32_t out_ang);  // orig: 0x002604f0
-uint32_t spawn_particle_35_v(const Vec4& pos, uint32_t a, uint32_t colour, int32_t mode, uint32_t b, const Vec4& vec, float s0,
-                             float s1, float c);  // orig: 0x00272060
-uint32_t spawn_particle_35(uint32_t pos, uint32_t a, uint32_t colour, int32_t mode, uint32_t b, uint32_t vec, float s0,
-                           float s1, float c);  // orig: 0x00272060
+// (one line each: the levels' generated code was glued to the port from its declaration until stage 4)
+uint32_t spawn_particle_35_v(const Vec4& pos, uint32_t a, uint32_t colour, int32_t mode, uint32_t b, const Vec4& vec, float s0, float s1, float c);  // orig: 0x00272060
+uint32_t spawn_particle_35(uint32_t pos, uint32_t a, uint32_t colour, int32_t mode, uint32_t b, uint32_t vec, float s0, float s1, float c);  // orig: 0x00272060
 int32_t sphere_mesh_collide(uint32_t pos, float radius);  // orig: 0x001f3170
+int32_t sphere_mesh_collide_v(float x, float y, float z, float radius);  // orig: 0x001f3170 (host form: the centre as values)
 int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore, const uint32_t* rec);  // orig: 0x001f2868
 int32_t mobys_in_sphere(uint32_t pos, float radius, uint32_t flags, uint32_t ignore, uint32_t rec);  // orig: 0x001f2868
 int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore);  // orig: 0x001f0d60
@@ -725,6 +748,12 @@ uint32_t pad_button_history(uint32_t mask, int32_t back, int32_t* ago);  // orig
 // ---- 0x002exxxx -------------------------------------------------------------
 void uid5_set_pvar_80(uint32_t src);                     // orig: 0x002ea9d8
 void uid5_set_pvar_90(uint32_t src);                     // orig: 0x002eaa30
+// their value forms (the quadword by value, stored where lq_sq stores it) and their shape forms (`src` a shape's or a
+// volume's row: read at the call through the level data's read API, lvd::shape_row at lq_sq's aligned address)
+void uid5_set_pvar_80_v(const Vec4& v);                  // orig: 0x002ea9d8
+void uid5_set_pvar_90_v(const Vec4& v);                  // orig: 0x002eaa30
+void uid5_set_pvar_80_shape(uint32_t src);               // orig: 0x002ea9d8
+void uid5_set_pvar_90_shape(uint32_t src);               // orig: 0x002eaa30
 
 
 // overlay entry and main loop (overlay_entry.cpp)
@@ -824,6 +853,7 @@ uint32_t enemy_physics(uint32_t m, uint32_t p);                               //
 void swap3_by_mask(uint32_t& a, uint32_t& b, uint32_t& c, uint32_t mask);    // orig: 0x0025c088
 uint32_t color_swap_channels(uint32_t col, uint32_t mask);                    // orig: 0x0025c0e8
 uint32_t effect_spawn(uint32_t def, uint32_t pos, uint32_t arg, uint32_t dir);  // orig: 0x002d3838
+uint32_t effect_spawn_v(uint32_t def, const Vec4& pos, uint32_t arg, uint32_t dir);  // orig: 0x002d3838
 void enemy_death_burst(uint32_t src, uint32_t pos, float scale, float size);  // orig: 0x0025f3e8
 float angle_lerp(float a, float b, float t);                                  // orig: 0x0025b750
 float round_decimals(int32_t n, float v);                                     // orig: 0x00261858
@@ -848,6 +878,8 @@ void e1440_flash(uint32_t m);                                                 //
 int32_t fx1471_claim(uint32_t v, uint32_t a, uint32_t b);                     // orig: 0x002e1f28
 void joint_node_spring(uint32_t m, uint32_t node, uint32_t idx, float k, float d);  // orig: 0x002628d8
 int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n);                 // orig: 0x00259740
+// the same with the point by value (a shape's centre read through the level data's read API)
+int32_t point_in_polygon_v(const Vec4& p, uint32_t v, int32_t n);  // orig: 0x00259740
 void vec_yaw_marked_v(const Vec4& v, float& yaw, float& a, float& b);       // orig: 0x0025ab48
 void vec_yaw_marked(uint32_t v, uint32_t yaw, uint32_t a, uint32_t b);        // orig: 0x0025ab48
 void moby_anim_set_flags(uint32_t m, uint32_t set, uint32_t frame, int32_t frames, uint32_t flags);  // orig: 0x002579c8
@@ -863,6 +895,9 @@ uint32_t debris_spawn_v(uint32_t src, uint32_t cls, const Vec4& pos, const Vec4&
 uint32_t debris_spawn(uint32_t src, uint32_t cls, uint32_t pos, uint32_t ang, int32_t life, uint32_t flags, uint32_t vel, uint32_t spin, uint32_t size, float grav);  // orig: 0x00263fd8
 void debris_burst(uint32_t m, int32_t cls0, int32_t n0, int32_t cls1, int32_t nrand, int32_t n1, uint32_t stay);  // orig: 0x00263e30
 void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float size);  // orig: 0x0025f090
+// the same with `pos` by value and `pos_q` the quadword at `pos & ~15` that the blast effect takes (a shape's centre read
+// through the level data's read API)
+void explosion_burst_v(uint32_t src, const Vec4& pos, int32_t snd, float scale, float size, const Vec4& pos_q);  // orig: 0x0025f090
 void e1440_hits_and_target(uint32_t m);                                       // orig: 0x002e1678
 void e1440_update(uint32_t m);                                                // orig: 0x002e0b88
 // smoke_vent.cpp
@@ -939,6 +974,7 @@ uint32_t hud_alloc(int32_t n);                                               // 
 void hud_request_flags(int32_t serial, uint32_t f);                          // orig: 0x002359f8
 void hud_init();                                                             // orig: 0x00234e98
 void hud_weapon_element();                                                   // orig: 0x0023adb8
+void hud_weapon_element_release();                                           // orig: 0x0023af30
 int32_t hud_update(int32_t run);                                             // orig: 0x0023ac78
 void hud_tex_upload(uint32_t src, int32_t dbp, int32_t psm, int32_t wl, int32_t hl, int32_t immediate);// orig: 0x0023c7b0
 void hud_tex_relocate(int32_t set, uint32_t base);                           // orig: 0x002351b0
@@ -1035,6 +1071,7 @@ void particle_3c_update(uint32_t p);                                         // 
 void particle_10_update(uint32_t p);                                         // orig: 0x0026c088
 void particle_17_update(uint32_t p);                                         // orig: 0x0026d1b0
 void particle_19_update(uint32_t p);                                         // orig: 0x0026d700
+uint32_t spawn_particle_42_v(const Vec4& pos, int32_t colour, float size, float z);  // orig: 0x002741a0
 uint32_t spawn_particle_42(uint32_t pos, int32_t colour, float size, float z);  // orig: 0x002741a0
 uint32_t spawn_particle_10(uint32_t pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h, float size);  // orig: 0x0026bed0
 int32_t bomb_trace(uint32_t pv, uint32_t m, int32_t mode);                    // orig: 0x002ad410
@@ -1050,7 +1087,9 @@ void level_lights_update();                                                   //
 void dir_pack(uint32_t v, uint32_t out);                                     // orig: 0x00261480
 void dir_unpack(Vec4& d, uint32_t packed);                                   // orig: 0x002615a8
 uint32_t spawn_particle_02(uint32_t pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex);  // orig: 0x002690b8
+uint32_t spawn_particle_02_v(const Vec4& pos, uint32_t a, uint32_t b, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h32, uint32_t h34, int32_t tex);  // orig: 0x002690b8
 uint32_t spawn_particle_0f(uint32_t pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h3a, int32_t tex, int32_t blend, float size);  // orig: 0x0026bb70
+uint32_t spawn_particle_0f_v(const Vec4& pos, uint32_t vel, uint32_t c0, uint32_t c1, uint32_t n, uint32_t h3a, int32_t tex, int32_t blend, float size);  // orig: 0x0026bb70
 uint32_t spawn_particle_40(uint32_t pos, uint32_t vel, uint32_t n, uint32_t color, uint32_t w38, uint32_t add, float size, float a, float b);  // orig: 0x002738e8
 int32_t sound_play_indexed(int32_t idx, uint32_t flags, uint32_t moby);      // orig: 0x0028dd40
 void packet_scissor(int32_t x0, int32_t x1, int32_t y0, int32_t y1);         // orig: 0x002a0c68

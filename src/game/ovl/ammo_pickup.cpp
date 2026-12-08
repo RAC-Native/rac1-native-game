@@ -3,8 +3,11 @@
 // height +0x28) and the moby bounding-sphere gap 0x250430 it measures the hero with. Before this
 // port the update was a TODO_PORT stub: the pickups hung where they were spawned and only the
 // wrench (wrench_pull_pickups) could take them.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <cmath>
 
+#include <game/collision/collision.h>
 #include <game/ovl/ammo_pickup.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
@@ -62,7 +65,7 @@ void ammo_pickup_update(uint32_t m) {
             Vec4 probe = V(m + 0x10);
             probe.z = probe.z + 0.5f;
             if (sphere_collide_v(probe, u2f(0x3ecccccdu), 2, 0) != 0) {
-                lq_sq(m + 0x10, OV(0x00173e70));
+                coll_vec_store(m + 0x10, coll_hit_pushed());
                 swc1(m + 0x18, lwc1(m + 0x18) - 0.5f);
             }
         }
@@ -76,7 +79,7 @@ void ammo_pickup_update(uint32_t m) {
         from.z = from.z + u2f(0x3dcccccdu);
         if (segment_collide_v(from, to, 2, 0, nullptr) != 0) {
             vec_clear(vel);
-            lq_sq(m + 0x10, OV(0x00173e60));
+            coll_vec_store(m + 0x10, coll_hit_point());
         } else {
             V(m + 0x10) = to;
         }
@@ -92,22 +95,21 @@ void ammo_pickup_update(uint32_t m) {
         sb(m + 0x23, static_cast<uint32_t>(float_to_int(b)));
         if (0 < lw(p + 0x20)) return;
         if (vec3_length(V(p + 0x10)) != 0.0f) return;
-        const uint32_t P = 0x0013f350;
         bool take = true;
-        if (lwc1(P + 0x228c) < abs_f(lwc1(m + 0x18) - lwc1(P + 0x88))) {
+        if (hero_view().float_228c < abs_f(lwc1(m + 0x18) - hero_view().pos.z)) {
             take = false;
-        } else if (lwc1(P + 0x2288) < vec2_distance(V(m + 0x10), V(P + 0x80))) {
+        } else if (hero_view().float_2288 < vec2_distance(V(m + 0x10), hero_view().pos.ref())) {
             take = false;
         }
         const uint32_t w = lwu(p + 8);
-        const int32_t before = lw(0x0013d428 + w * 4);
+        const int32_t before = inventory_view().ammo[w];
         if (!(before < static_cast<int32_t>(lhu(OV(0x001c40b0) + w * 0x18 + 0xe)))) take = false;
         if (lwc1(m + 0x18) < lwc1(p + 0x28) - 2.0f) take = true;
-        if (lw(P + 0x22a8) == 0) take = false;
+        if (hero_view().health == 0) take = false;
         if (!take) {
             const uint32_t br = lbu(m + 0x23);
             if (br < 0xff) sb(m + 0x23, br + 1);
-            if (moby_sphere_gap(m, lwu(P + 0x2080)) <= u2f(0xbe4ccccdu)) {
+            if (moby_sphere_gap(m, hero_view().moby) <= u2f(0xbe4ccccdu)) {
                 sb(m + 0x20, 3);
                 sh(p + 6, static_cast<uint32_t>(frame_scale_i(0x3c)));
             }
@@ -115,15 +117,14 @@ void ammo_pickup_update(uint32_t m) {
         }
         ammo_add(w, lw(p));
         const uint32_t w1 = lwu(p + 8);
-        const int32_t now = lw(0x0013d428 + w1 * 4);
+        const int32_t now = inventory_view().ammo[w1];
         if (before < now) {
             const int32_t got = now - before;
             const uint32_t rec = OV(0x00179ac0) + w1 * 0x4c;
             hud_message_show(got == 1 ? lh(rec + 0x36) : lh(rec + 0x34), static_cast<uint32_t>(got), -1);
         }
         const uint32_t w2 = lwu(p + 8);
-        const uint32_t gain = 0x0013de08 + w2 * 4;
-        sw(gain, static_cast<uint32_t>(lw(gain) + (lw(0x0013d428 + w2 * 4) - before)));
+        inventory_view().ammo_gained[w2] = static_cast<uint32_t>(inventory_view().ammo_gained[w2] + (inventory_view().ammo[w2] - before));
         sb(m + 0x20, 2);
         swc1(m + 0x2c, lwc1(m + 0x2c) * (lwc1(0x0015ed60) * u2f(0x3e4cccd0u) + 1.0f));
         vec_clear(V(p + 0x10));
@@ -141,15 +142,14 @@ void ammo_pickup_update(uint32_t m) {
         swc1(m + 0x18, lwc1(m + 0x18) + lwc1(p + 0x24));
         float speed = vec3_length(V(p + 0x10));
         approach_f_v(speed, lwc1(0x0015ed6c) * 64.0f, lwc1(0x0015ed70) * k);
-        const uint32_t hero = 0x0013f420;
-        vec3_sub(V(p + 0x10), V(hero), V(m + 0x10));
+        vec3_sub(V(p + 0x10), hero_view().centre.ref(), V(m + 0x10));
         if (lwc1(m + 0x2c) == 0.0f || vec3_length(V(p + 0x10)) < speed) {
             moby_retire(m);
             return;
         }
         vec3_set_length(V(p + 0x10), V(p + 0x10), speed);
         vec3_add(V(m + 0x10), V(m + 0x10), V(p + 0x10));
-        float near = vec3_distance(V(m + 0x10), V(hero));
+        float near = vec3_distance(V(m + 0x10), hero_view().centre.ref());
         const float span = static_cast<float>(frame_scale_i(0x1e)) * speed + u2f(0x3c23d70au);
         near = fpu_div(near, span);
         if (1.0f < near) {
@@ -170,9 +170,9 @@ void ammo_pickup_update(uint32_t m) {
         const float target = static_cast<float>(float_to_int(c * 5.0f + 5.0f) + 10);
         approach_f_v(b, target, static_cast<float>(0x80 / frame_scale_i(0x1e)));
         sb(m + 0x23, static_cast<uint32_t>(float_to_int(b)));
-        if (!(0.0f <= moby_sphere_gap(m, lwu(0x001413d0)))) {
+        if (!(0.0f <= moby_sphere_gap(m, hero_view().moby))) {
             const uint32_t w = lwu(p + 8);
-            if (!(lw(0x0013d428 + w * 4) < static_cast<int32_t>(lhu(OV(0x001c40b0) + w * 0x18 + 0xe)))) return;
+            if (!(inventory_view().ammo[w] < static_cast<int32_t>(lhu(OV(0x001c40b0) + w * 0x18 + 0xe)))) return;
         }
         sb(m + 0x20, 1);
         return;

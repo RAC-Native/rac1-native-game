@@ -1,4 +1,4 @@
-// (Here, not in src/game: the generated code is fingerprinted by src/game's headers; the code is src/game/enhance/quick_rings.cpp.)
+// (Here, not in src/game: the code is src/game/enhance/quick_rings.cpp.)
 // Three quick select rings (an enhancement, Advanced > Quick Select Rings: 1 / 3, 1 by default; New Game > Modern turns it
 // to 3), as the later games of the series have them. Ring 1 is the game's own (0x141ea0[8], in the game's save as before);
 // rings 2 and 3 are ours, eight items each, kept in save<N>.pc (advanced.cpp, item 0x400) next to the game's save.
@@ -74,6 +74,8 @@ uint32_t quick_rings_pc_items(std::vector<uint8_t>& d);
 bool quick_rings_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 void quick_rings_pc_reset();
 void quick_rings_new_game();
+// orig: (none) — enhancement: the rings' item added to the save system's owners (save_system::item_owners_init)
+void quick_rings_items_owner_add();
 // orig: (none) — enhancement: the challenge mode's new game (challenge_game_image 0x284950): the rings kept over the default
 // save read (before / after new_game_state), the items no longer owned dropped as the game drops ring 1's
 void quick_rings_challenge_keep();

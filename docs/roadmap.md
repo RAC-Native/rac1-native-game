@@ -124,7 +124,7 @@ What comes next. The next big goal is **1.0, fully native code** ([#145](https:/
 no translated code generated from the player's disc and no emulated PS2 memory, a game engine written for today's hardware,
 with a typed mod SDK instead of `api->ram` and the moby offsets (mods made before 1.0 will very likely break and need updating).
 It is a long job done in stages beside the 0.x releases, which go on meanwhile with fixes, graphics, audio and
-enhancements. Besides it, in no fixed order:
+enhancements; [The emulated memory](emulated-memory.md) says what is native so far and which stage moves the rest. Besides it, in no fixed order:
 
 - **Playtesting and polishing** the planets after Orxon, and the fixes that come from it.
 - **ARM64 and Android:** the port is in progress on the `port/android` branch, not on `main` yet

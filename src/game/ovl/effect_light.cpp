@@ -10,6 +10,7 @@
 #include <game/port_stubs.h>
 
 #include <cmath>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -353,7 +354,7 @@ void level_lights_update() {
     swc1(L + 0x348, u2f(0x3f4ccccdu));
     swc1(L + 0x340, u2f(0x3f4ccccdu));
     swc1(L + 0x344, u2f(0x3f4ccccdu));
-    const float a = angle_add(lwc1(OV(0x00166dd8)), u2f(0xbf4ccccdu));
+    const float a = angle_add(camera_view().angles.z, u2f(0xbf4ccccdu));
     swc1(L + 0x350, cos_vu(a) * u2f(0x3f5db22du));
     swc1(L + 0x354, sin_vu(a) * u2f(0x3f5db22du));
     swc1(L + 0x358, -0.5f);

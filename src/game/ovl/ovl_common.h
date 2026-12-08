@@ -132,9 +132,53 @@ RAC1_HOT_INLINE float vuc(float f) {
 // Views of EE RAM as the math library's vector / matrix types.
 RAC1_HOT_INLINE Vec4& V(uint32_t a) { return *static_cast<Vec4*>(ee_ram_ptr(a)); }
 RAC1_HOT_INLINE Mat4& M(uint32_t a) { return *static_cast<Mat4*>(ee_ram_ptr(a)); }
+// orig: (helper) a float word a callee reads and writes, reached either through its EE address (lwc1 / swc1 / sw there,
+// the original's loads and stores) or through a host pointer to its four bytes (a field kept in a host object)
+class F32Cell {
+public:
+    RAC1_HOT_INLINE static F32Cell ee(uint32_t a) { return F32Cell(a, nullptr); }
+    RAC1_HOT_INLINE static F32Cell host(void* p) { return F32Cell(0, static_cast<uint8_t*>(p)); }
+    // the value (lwc1)
+    RAC1_HOT_INLINE float get() const {
+        if (host_ == nullptr) return lwc1(ee_);
+        float v;
+        std::memcpy(&v, host_, 4);
+        return v;
+    }
+    // the value written (swc1)
+    RAC1_HOT_INLINE void set(float v) const {
+        if (host_ == nullptr) swc1(ee_, v);
+        else std::memcpy(host_, &v, 4);
+    }
+    // a word written (sw)
+    RAC1_HOT_INLINE void set_word(uint32_t v) const {
+        if (host_ == nullptr) sw(ee_, v);
+        else std::memcpy(host_, &v, 4);
+    }
+
+private:
+    RAC1_HOT_INLINE F32Cell(uint32_t a, uint8_t* p) : ee_(a), host_(p) {}
+    uint32_t ee_;
+    uint8_t* host_;
+};
 RAC1_HOT_INLINE void lq_sq(uint32_t dst, uint32_t src) {  // 128-bit aligned copy
     struct Qw { uint64_t lo, hi; };
     ee_write<Qw>(dst & ~15u, ee_read<Qw>(src & ~15u));
+}
+// the 16 bytes at EE `src & ~15` read at once (lq_sq's read) as a vector value
+RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
+    struct Qw { uint64_t lo, hi; };
+    const Qw q = ee_read<Qw>(src & ~15u);
+    Vec4 v;
+    std::memcpy(&v, &q, 16);
+    return v;
+}
+// a vector value's 16 bytes written at EE `dst & ~15` at once (lq_sq's write)
+RAC1_HOT_INLINE void sq_v(uint32_t dst, const Vec4& v) {
+    struct Qw { uint64_t lo, hi; };
+    Qw q;
+    std::memcpy(&q, &v, 16);
+    ee_write<Qw>(dst & ~15u, q);
 }
 // orig: (helper) scratchpad DMA, normal mode, done synchronously: toSPR (ch9, 0x1000d400) copies
 // qwc quadwords from RAM madr to the scratchpad at sadr (wrapping in 16 KB); fromSPR (ch8) back.

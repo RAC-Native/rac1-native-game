@@ -133,10 +133,23 @@ add_library(rac1_formats STATIC
     src/formats/tie_packet.cpp
     src/formats/wad_encode.cpp
     src/formats/host_meshes.cpp
+    src/formats/level_cache.cpp
+    src/formats/overlay_tables.cpp
+    src/formats/save_r1s.cpp
 )
 target_link_libraries(rac1_formats PUBLIC rac1_io)
 target_include_directories(rac1_formats PUBLIC src)
 target_link_libraries(rac1_formats PUBLIC tinygltf_headers)
+
+# ---- src/formats/ps2_card/ : PS2 memory cards (raw card images with their ECC, product directories on the host, an
+#      emulator's folder cards) ----
+target_sources(rac1_formats PRIVATE
+    src/formats/ps2_card/ecc.cpp
+    src/formats/ps2_card/card.cpp
+    src/formats/ps2_card/card_image.cpp
+    src/formats/ps2_card/product_dir.cpp
+    src/formats/ps2_card/folder_card.cpp
+)
 
 # ---- src/profiler/ : the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*; openly invented tooling) ----
 add_library(rac1_profiler STATIC src/profiler/host_profiler.cpp)
@@ -197,6 +210,7 @@ add_library(rac1_runtime STATIC
     runtime/kernel/ee_memory.cpp
     runtime/kernel/disc.cpp
     runtime/kernel/mods.cpp
+    src/io/asset_paths.cpp  # (the run-time data's root: RAC1_ASSETS, assets.txt, assets/)
     runtime/kernel/bootstrap.cpp
     runtime/vu/vu_interpreter.cpp
     runtime/ee/ee_interpreter.cpp
@@ -313,10 +327,57 @@ if(RAC1_ORACLE)
     add_subdirectory(tests/oracle)
 endif()
 
+# ---- tests/unit/ : host unit tests of the project's own file formats (no disc, no generated code, well under a second) ----
+# Built with the developer's tests (on when the oracle is, RAC1_ORACLE); ./setup.sh never builds them. Run: ctest, or
+# ./build/tests/level_cache_test [a folder for its temporary files], ./build/tests/save_r1s_test [--tmp <folder>] [<card
+# folder>...] (the save folders' saves round-tripped too: give copies).
+option(RAC1_UNIT_TESTS "Build the host unit tests (tests/unit: build/tests/level_cache_test, save_r1s_test)" ${RAC1_ORACLE})
+if(RAC1_UNIT_TESTS)
+    enable_testing()
+    add_executable(level_cache_test tests/unit/level_cache_test.cpp)
+    target_link_libraries(level_cache_test PRIVATE rac1_formats)
+    set_target_properties(level_cache_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME level_cache_test COMMAND level_cache_test)
+    add_executable(save_r1s_test tests/unit/save_r1s_test.cpp)
+    target_link_libraries(save_r1s_test PRIVATE rac1_formats)
+    set_target_properties(save_r1s_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME save_r1s_test COMMAND save_r1s_test)
+endif()
+
 # ---- tests/rumble/ : the DualSense output report's layout and CRC (host code only, no pad: not built by default) ----
 #   cmake --build build --target dualsense_test && ./build/dualsense_test
 add_executable(dualsense_test EXCLUDE_FROM_ALL tests/rumble/dualsense_test.cpp src/host/dualsense.cpp)
 target_include_directories(dualsense_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+# ---- tests/unit/ps2_card_test.cpp : the PS2 memory card library's test (with the host unit tests, RAC1_UNIT_TESTS) ----
+#   ./build/tests/ps2_card_test [--card <a copy of a card image> --listing <its listing>] [--tmp <a folder for its temporary files>]
+if(RAC1_UNIT_TESTS)
+    add_executable(ps2_card_test tests/unit/ps2_card_test.cpp)
+    target_link_libraries(ps2_card_test PRIVATE rac1_formats)
+    set_target_properties(ps2_card_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME ps2_card_test COMMAND ps2_card_test)
+endif()
+
+# ---- tests/unit/save_cli_test.cpp : the save converter's command line (src/setup/save_cli.cpp, built in: it needs
+#      the formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
+#   ./build/tests/save_cli_test [--tmp <folder>] [--host <a copy of the card folder>] [--image <a copy of a card image>]
+if(RAC1_UNIT_TESTS)
+    add_executable(save_cli_test tests/unit/save_cli_test.cpp src/setup/save_cli.cpp)
+    target_link_libraries(save_cli_test PRIVATE rac1_formats)
+    set_target_properties(save_cli_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME save_cli_test COMMAND save_cli_test)
+endif()
+
+# ---- tests/unit/save_system_test.cpp : the save system's files (src/game/save/save_system.cpp, built in: it needs the
+#      formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
+#   ./build/tests/save_system_test [--tmp <folder>] [--card <a copy of the card folder's game directory>]
+if(RAC1_UNIT_TESTS)
+    add_executable(save_system_test tests/unit/save_system_test.cpp src/game/save/save_system.cpp)
+    target_include_directories(save_system_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(save_system_test PRIVATE rac1_formats)
+    set_target_properties(save_system_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME save_system_test COMMAND save_system_test)
+endif()
 
 # ---- tests/gpu/ : the GPU row's short names on real-world device strings (header only: not built by default) ----
 #   cmake --build build --target gpu_name_test && ./build/gpu_name_test
@@ -369,6 +430,7 @@ add_library(rac1_setup STATIC
     src/setup/level_music.cpp
     src/setup/level_pictures.cpp
     src/setup/mod_plugins.cpp
+    src/setup/save_cli.cpp
 )
 target_include_directories(rac1_setup PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(rac1_setup PUBLIC rac1_formats rac1_game rac1_runtime)
@@ -392,6 +454,7 @@ set(RAC1_HOST_SOURCES
     src/host/update_check.cpp
     src/host/progress.cpp
     src/host/vk_safety.cpp
+    src/host/behav_trace.cpp
     src/host/host_window.cpp
     src/host/host_gpu_watch.cpp
 )

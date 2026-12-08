@@ -1,6 +1,8 @@
 // orig: (host) The MRP moby renderer (see mrp_moby_renderer.h).
+#include <game/hero/hero.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/enhance/session.h>
+#include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
 #include <profiler/host_profiler.h>
 #include <jobs/job_pool.h>
@@ -50,7 +52,7 @@
 
 namespace rac1 {
 
-// (mrp_lighting.cpp's, declared here: the headers of src/game are the generated code's fingerprint) Lighting: Original - the modern
+// (mrp_lighting.cpp's, declared here) Lighting: Original - the modern
 // lighting without its sun, the drop shadows drawn -, and the occlusion's mobys' marking taken up again after them (OpenGL)
 extern int g_lighting_original;
 void mrp_lighting_ao_moby_restart();
@@ -59,8 +61,8 @@ int g_mrp_moby_projection = 0;
 bool g_mrp_moby_keep_scissor = false;
 int g_mrp_moby_mip = 0;
 int g_mrp_moby_fog = 1;
-// The debug menu's free hoverboard (src/_devtools/dev_hoverboard.cpp; declared there, not in a header: the generated code is
-// fingerprinted with the headers of src/game, and a debug tool must not ask for ./setup.sh again): another level's class
+// The debug menu's free hoverboard (src/_devtools/dev_hoverboard.cpp; declared there, not in a header): another level's class
+//
 // drawn on the hero's feet. `g_mrp_guest_class`: level * 10000 + o_class to load beside the level's own (-1 none; loaded at
 // the next frame, with its textures added to the level's); `g_mrp_guest_on`: drawn this frame; `g_mrp_guest_lift`: its
 // origin above the hero's along his up axis.
@@ -265,7 +267,7 @@ Stats g_st;
 
 std::string asset_root() {
     const char* r = std::getenv("RAC1_MRP_DIR");
-    return r != nullptr ? r : "assets/generated/mrp/moby";
+    return r != nullptr ? r : io::asset_path("generated/mrp/moby");
 }
 
 // the assets' level: the level 0x15ed84 names, or the boot module's title level while the boot runs
@@ -2016,7 +2018,7 @@ void moby_emissive_refresh() {
 void append_guest(Frame& F, const MrpFrame& f, const ViewInverse& vinv, const glm::dmat4& vp, bool turned, const glm::mat3& turn) {
     Level& L = g_level;
     if (L.guest == nullptr || F.menu || F.title) return;
-    const uint32_t hero = lwu(0x0013f350u + 0x2080u);
+    const uint32_t hero = hero_view().moby;
     const MrpMoby* h = nullptr;
     for (const MrpMoby& m : f.mobys)
         if (m.moby == hero && !m.rt && !m.other_view && m.part_count > 0 && m.scale > 0.0f) {

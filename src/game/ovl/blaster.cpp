@@ -8,6 +8,9 @@
 // (5 + upgrade bounces) and leaves a trail of 16 glows (type 0x48) behind its head glow, sparks
 // (type 0x1b) where it hits; 0x2cbcc0 ends it. The hand's pvars: +0 the fire timer, +4 the
 // lock-on timer, +0x10 the light slot, +0x14 the light's frames.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
@@ -15,13 +18,12 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 constexpr uint32_t PAD = 0x0013c940;
-constexpr OvConst<0x00173e40u> HIT{};  // the collision's result: +0x18 the moby, +0x20 the point, +0x40 the normal
 int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
 int32_t& w32ref(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }
 // orig: (helper) repeated in 0x002b49a8 / 0x002b46a8 / 0x002caf70 — a moby's aim point: its
@@ -43,7 +45,7 @@ void hit_sparks(uint32_t pos, uint32_t dir, uint32_t f) {
         swc1(a + 4, rand_range_f(-1.0f, 1.0f));
         swc1(a + 8, rand_range_f(-1.0f, 1.0f));
         V(b) = V(a);
-        vec3_reflect(V(a), V(dir), V(OV(0x00173e80)));
+        vec3_reflect(V(a), V(dir), coll_hit_normal());
         vec3_set_length(V(b), V(b), vec3_length(V(a)) * 0.5f);
         vec3_add(V(a), V(a), V(b));
         const float fs = lwc1(0x0015ed6c);
@@ -98,7 +100,7 @@ uint32_t spawn_particle_1a(uint32_t m, uint32_t color, uint32_t h, uint32_t join
     } else {
         const uint32_t f = ee_stack_alloc(0x20);  // the joint's point, its pull toward the camera
         moby_chain_point(lwu(p + 0x20), static_cast<uint32_t>(j), f);
-        vec3_sub(V(f + 0x10), V(OV(0x00166dc0)), V(f));
+        vec3_sub(V(f + 0x10), camera_view().position.ref(), V(f));
         vec3_set_length(V(f + 0x10), V(f + 0x10), u2f(0x3ecccccdu));
         vec3_add(V(p + 0x10), V(f), V(f + 0x10));
         ee_stack_free(0x20);
@@ -182,7 +184,7 @@ void particle_1a_update(uint32_t p) {
     }
     const uint32_t f = ee_stack_alloc(0x20);  // the joint's point, its pull toward the camera
     moby_chain_point(lwu(p + 0x20), static_cast<uint32_t>(j), f);
-    vec3_sub(V(f + 0x10), V(OV(0x00166dc0)), V(f));
+    vec3_sub(V(f + 0x10), camera_view().position.ref(), V(f));
     vec3_set_length(V(f + 0x10), V(f + 0x10), u2f(0x3ecccccdu));
     vec3_add(V(p + 0x10), V(f), V(f + 0x10));
     ee_stack_free(0x20);
@@ -327,7 +329,7 @@ void blaster_bolt_update(uint32_t o) {
     vec_from_spherical_v(V(step), lwc1(0x0015ed6c) * 40.0f, lwc1(o + 0x48), -lwc1(o + 0x44));
     V(old) = V(pos);
     vec3_add(V(pos), V(pos), V(step));
-    if (lwc1(o + 0x10) < 0.0f || lwc1(o + 0x14) < 0.0f || lwc1(o + 0x18) < 0.0f || 64.0f < vec2_distance(V(pos), V(OV(0x00166dc0)))) {
+    if (lwc1(o + 0x10) < 0.0f || lwc1(o + 0x14) < 0.0f || lwc1(o + 0x18) < 0.0f || 64.0f < vec2_distance(V(pos), camera_view().position.ref())) {
         finish(0);
         return;
     }
@@ -336,7 +338,7 @@ void blaster_bolt_update(uint32_t o) {
     swc1(rec + 0x1c, 0.25f);
     sw(rec + 0x10, o);
     sw(rec + 0x20, 1);
-    vec3_sub(V(rec), V(pos), V(0x0013f3d0));
+    vec3_sub(V(rec), V(pos), hero_view().pos.ref());
     vec2_set_length(V(rec), V(rec), 1.0f);
     sb(rec + 0x19, 1);
     swc1(rec + 0xc, u2f(0x45afdf66u));
@@ -352,27 +354,27 @@ void blaster_bolt_update(uint32_t o) {
             const int32_t left = lh(pv + 0x24);
             if (frame_scale_i(3) < left) sh(pv + 0x24, static_cast<uint32_t>(frame_scale_i(3)));
         } else {
-            V(pos) = V(HIT + 0x20);
+            V(pos) = coll_hit_point();
             hit_sparks(pos, step, tmp - 0x10);  // (the original's +0x60 / +0x50)
-            if (lbu(0x0013e52f) == 0) {
+            if (inventory_view().gold[0xf] == 0) {
                 finish(0);
                 return;
             }
             sw(pv + 0x28, lwu(pv + 0x28) + 1u);
             const uint32_t kind = static_cast<uint32_t>(sub_001f35d8());
             if (kind < 0xe && lwu(OV(0x001e9da0) + kind * 4) == OVF(0x002cb978u)) sw(pv + 0x28, 1000);  // (the jump table's stop surfaces)
-            if (static_cast<int32_t>(lbu(0x0013e52f) + 5u) < lw(pv + 0x28)) {
+            if (static_cast<int32_t>(inventory_view().gold[0xf] + 5u) < lw(pv + 0x28)) {
                 finish(1);
                 return;
             }
-            vec3_reflect(V(pt), V(step), V(OV(0x00173e80)));
+            vec3_reflect(V(pt), V(step), coll_hit_normal());
             swc1(o + 0x48, atan2_f(lwc1(pt), lwc1(pt + 4)));
             swc1(o + 0x44, -atan2_f(vec2_length(V(pt)), lwc1(pt + 8)));
             sw(pv + 0x10, 0);
             sw(pv + 0x14, 0);
-            vec3_set_length(V(tmp), V(OV(0x00173e80)), u2f(0x3d4ccccdu));
-            vec3_add(V(pos), V(OV(0x00173e60)), V(tmp));
-            const uint32_t h = lwu(0x001403e0);
+            vec3_set_length(V(tmp), coll_hit_normal(), u2f(0x3d4ccccdu));
+            vec3_add(V(pos), coll_hit_point(), V(tmp));
+            const uint32_t h = hero_view().slots[0].moby;
             if (h != 0 && lh(h + 0xa6) == 0xa8 && lbu(h + 0x20) != 0xfe && lbu(h + 0x20) != 0xfd) moby_sound_start(4, 0, h);
         }
     }
@@ -397,7 +399,7 @@ void blaster_bolt_update(uint32_t o) {
         vec3_scale(V(step), V(step), lwc1(OV(0x00166c00u - 0x537c)));
     }
     if (rand_mod(5) == 0) {  // a stray spark across the shot
-        vec3_cross_ba(V(tmp), V(step), V(OV(0x00166ff0)));
+        vec3_cross_ba(V(tmp), V(step), camera_view().rows.r2.ref());
         vec_rotate_axis(V(tmp), V(tmp), V(step), rand_range_signed_f(0.0f, u2f(0x40490fdbu)));
         const float l = vec3_length(V(tmp));
         if (l != 0.0f) {
@@ -444,29 +446,29 @@ uint32_t blaster_bolt_spawn(uint32_t from, uint32_t pos, uint32_t target, float 
     sw(pv + 0x14, 0);
     const int32_t life = frame_scale_i(0x23);
     sw(pv + 0x28, 0);
-    const uint32_t n = static_cast<uint32_t>(life) + lbu(0x0013e52f) * 10u;
+    const uint32_t n = static_cast<uint32_t>(life) + inventory_view().gold[0xf] * 10u;
     sh(pv + 0x26, n);
     sh(pv + 0x24, n);
     V(start) = V(from + 0x10);
     swc1(start + 8, lwc1(muzzle + 8));
     if (segment_collide(start, muzzle, 0, from, 0) != 0) {
         vec_from_spherical_v(V(step), lwc1(0x0015ed6c) * 40.0f, lwc1(o + 0x48), -lwc1(o + 0x44));
-        V(o + 0x10) = V(HIT + 0x20);
+        V(o + 0x10) = coll_hit_point();
         hit_sparks(o + 0x10, step, f + 0x40);
-        if (lbu(0x0013e52f) == 0) {
+        if (inventory_view().gold[0xf] == 0) {
             blaster_bolt_end(o, 0);
             moby_retire(o);
             ee_stack_free(0x60);
             return 0;
         }
         sw(pv + 0x28, lwu(pv + 0x28) + 1u);
-        if (static_cast<int32_t>(lbu(0x0013e52f) + 5u) < lw(pv + 0x28)) {
+        if (static_cast<int32_t>(inventory_view().gold[0xf] + 5u) < lw(pv + 0x28)) {
             blaster_bolt_end(o, 1);
             moby_retire(o);
             ee_stack_free(0x60);
             return 0;
         }
-        vec3_reflect(V(step), V(step), V(OV(0x00173e80)));
+        vec3_reflect(V(step), V(step), coll_hit_normal());
         swc1(o + 0x48, atan2_f(lwc1(step), lwc1(step + 4)));
         swc1(o + 0x44, -atan2_f(vec2_length(V(step)), lwc1(step + 8)));
         ee_stack_free(0x60);
@@ -514,7 +516,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
         const float off = angle_dist(lwc1(yaw), ty);
         const float d = vec3_distance(V(from), V(at));
         if (near < d) continue;
-        vec_from_spherical_v(V(line), d, lwc1(yaw), lwc1(pitch) + lwc1(P + 0x2e4) * 0.5f);
+        vec_from_spherical_v(V(line), d, lwc1(yaw), lwc1(pitch) + hero_view().move_pitch * 0.5f);
         vec3_add(V(line), V(line), V(from));
         float ang = asin_f(fpu_div(vec3_distance(V(line), V(at)), d + d));
         ang = ang + ang;
@@ -530,7 +532,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
             }
         }
         if (!(ang < u2f(0x3e20d97cu))) continue;
-        if (segment_collide(OV(0x00166dc0), at, 6, m, 0) != 0 || segment_collide(from, at, 6, m, 0) != 0) {
+        if (segment_collide(camera_view().position.ee_addr(), at, 6, m, 0) != 0 || segment_collide(from, at, 6, m, 0) != 0) {
             ee_stack_free(0x30);
             return best;
         }
@@ -560,14 +562,14 @@ void blaster_update(uint32_t m) {
     }
     timer_tick_i16(h16(pv + 4));
     timer_tick_i32(w32ref(pv));
-    if (lw(P + 0x2084) == 1) hero_set_state(0x1e, 1);
+    if (hero_view().state == 1) hero_set_state(0x1e, 1);
     if (lbu(m + 0x53) == 0 && lbu(m + 0x51) < 3) sw(pv, static_cast<uint32_t>(frame_scale_i(7)));
     // the aim: the camera's line in first person (and its target under the crosshair), else the
     // hero's facing from the muzzle
     const float fs0 = lwc1(0x0015ed6c);
-    const int32_t st = lw(P + 0x2084);
-    if (st == 0x1e && (lhu(lwu(P + 0x2080) + 0x34) & 1u) != 0) {
-        mat3_copy(M(v30), M(OV(0x00166c80)));
+    const int32_t st = hero_view().state;
+    if (st == 0x1e && (lhu(hero_view().moby + 0x34) & 1u) != 0) {
+        mat3_copy(M(v30), camera_view().view_matrices[0].ref());
         mat3_transpose(M(mat), M(v30));
         swc1(dir + 8, fs0 * 40.0f);
         mat4_transform(V(dir), V(dir), M(mat));
@@ -576,34 +578,34 @@ void blaster_update(uint32_t m) {
         swc1(muzzle + 8, lwc1(muzzle + 8) + 0.75f);
         swc1(muzzle, lwc1(muzzle) + u2f(0x3e19999au));
         mat4_transform(V(muzzle), V(muzzle), M(mat));
-        vec3_add(V(muzzle), V(muzzle), V(OV(0x00166dc0)));
-        if (lw(P + 0x2084) == st && (lhu(lwu(P + 0x2080) + 0x34) & 1u) != 0 && lbu(P + 0x20ac) == 0) {
+        vec3_add(V(muzzle), V(muzzle), camera_view().position.ref());
+        if (hero_view().state == st && (lhu(hero_view().moby + 0x34) & 1u) != 0 && hero_view().byte_20ac == 0) {
             cam_effect_add(m, 0xff0f0fffu, nullptr, 0x26, -1, 1.0f, 0.0f, 90.0f);
             vec3_set_length(V(hit), V(dir), 20.0f);
             vec3_add(V(hit + 0x10), V(hit), V(muzzle));
             V(hit) = V(hit + 0x10);
-            if (segment_collide(OV(0x00166dc0), hit, 0, m, 0) != 0) {
-                const uint32_t o = lwu(HIT + 0x18);
+            if (segment_collide(camera_view().position.ee_addr(), hit, 0, m, 0) != 0) {
+                const uint32_t o = coll_hit_moby();
                 if (o != 0 && (lhu(o + 0x34) & 0x1000u) != 0) target = o;
             }
         }
     } else {
         swc1(dir, fs0 * 40.0f);
-        mat3_transform(V(dir), V(dir), M(0x0013f990));
+        mat3_transform(V(dir), V(dir), hero_view().mat_640.ref());
         moby_chain_point(m, 0, muzzle);
         if (advanced_aiming()) {  // enhancement: the modern controls aim at the screen's centre, the reticle shown
             advanced_aim_direction(muzzle, dir, fs0 * 40.0f);
-            if (lbu(P + 0x20ac) == 0) cam_effect_add(m, 0xff0f0fffu, nullptr, 0x26, -1, 1.0f, 0.0f, 90.0f);
+            if (hero_view().byte_20ac == 0) cam_effect_add(m, 0xff0f0fffu, nullptr, 0x26, -1, 1.0f, 0.0f, 90.0f);
         }
     }
-    if (lw(P + 0x12b0) != 0) swc1(yaw_s, lwc1(P + 0x12bc));
+    if (hero_view().word_12b0.as<int32_t>() != 0) swc1(yaw_s, hero_view().float_12bc);
     else swc1(yaw_s, atan2_f(lwc1(dir), lwc1(dir + 4)));
     const float pt = -atan2_f(vec2_length(V(dir)), lwc1(dir + 8));
     float yaw_r = lwc1(yaw_s);
     float pitch_r = pt;
     swc1(pitch_s, pt);
-    if (lw(P + 0x2084) != 0x1e) {
-        if (lh(P + 0x22c8) == 1) {
+    if (hero_view().state != 0x1e) {
+        if (hero_view().leaning == 1) {
             swc1(yaw_s, lwc1(m + 0x48));
             yaw_r = lwc1(m + 0x48);
             swc1(pitch_s, lwc1(OV(0x0017acf4)));
@@ -613,7 +615,7 @@ void blaster_update(uint32_t m) {
     }
     if (target != 0 && lh(pv + 4) == 0 && sub_00233e98(-1) != 0) {  // the lock-on reticle
         const uint32_t w = moby_pvar_word0(target);
-        const float d = fpu_div(vec3_distance(V(OV(0x00166dc0)), V(target + 0x10)), 50.0f);
+        const float d = fpu_div(vec3_distance(camera_view().position.ref(), V(target + 0x10)), 50.0f);
         V(v30) = V(target + 0x10);
         const float up = w != 0 ? lwc1(w + 0x10) : 0.5f;
         const float k = u2f(0x3f666666u) - d * u2f(0x3f266666u);
@@ -622,10 +624,10 @@ void blaster_update(uint32_t m) {
     }
     // the shot
     bool fired_or_skipped = true;
-    if (lbu(P + 0x20a8) != 0 && lw(P + 0x2084) != 0x72 && lw(OV(0x0015f5c4)) != 2 &&
-        frame_scale_i(5 - static_cast<int32_t>(lbu(0x0013e52f))) < lw(P + 0x1bc) && lw(pv) == 0) {
+    if (hero_view().holds != 0 && hero_view().state != 0x72 && lw(OV(0x0015f5c4)) != 2 &&
+        frame_scale_i(5 - static_cast<int32_t>(inventory_view().gold[0xf])) < hero_view().item_frames.as<int32_t>() && lw(pv) == 0) {
         fired_or_skipped = false;
-        if (sub_00233db8(-1, 1) != 0 && lbu(P + 0x20ac) == 0) {
+        if (sub_00233db8(-1, 1) != 0 && hero_view().byte_20ac == 0) {
             sw(pv, static_cast<uint32_t>(frame_scale_i(6)));
             if (target != 0) {
                 const float r = lwc1(0x0015ed6c) * 40.0f;
@@ -633,7 +635,7 @@ void blaster_update(uint32_t m) {
                 const float ty = atan2_f(vec2_distance(V(muzzle), V(aim)), lwc1(aim + 8) - lwc1(muzzle + 8));
                 const float want = -ty;
                 swc1(pitch_s, want);
-                pitch_r = pitch_r - lwc1(P + 0x2e4) * 0.5f;
+                pitch_r = pitch_r - hero_view().move_pitch * 0.5f;
                 const float ten = u2f(0x3e32b8c2u);
                 if (angle_dist(pitch_r, want) < ten) {
                     pitch_r = lwc1(pitch_s);
@@ -647,8 +649,8 @@ void blaster_update(uint32_t m) {
                 swc1(yaw_s, atan2_f(lwc1(aim) - lwc1(v30), lwc1(aim + 4) - lwc1(v30 + 4)));
                 const float tp = atan2_f(vec2_distance(V(v30), V(aim)), lwc1(aim + 8) - lwc1(v30 + 8));
                 swc1(pitch_s, -tp);
-            } else if (lw(P + 0x2084) != 0x1e) {
-                const float lean = lwc1(P + 0x2e4) * 0.5f;
+            } else if (hero_view().state != 0x1e) {
+                const float lean = hero_view().move_pitch * 0.5f;
                 swc1(pitch_s, lwc1(pitch_s) - lean);
                 pitch_r = pitch_r - lean;
             }
@@ -657,8 +659,8 @@ void blaster_update(uint32_t m) {
             swc1(v40 + 0xc, 0.25f);
             sw(v40, m);
             sw(v40 + 0x10, 1);
-            swc1(v30, cos_vu(atan2_f(lwc1(P + 0x670), lwc1(P + 0x674))));
-            const float sn = sin_vu(atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
+            swc1(v30, cos_vu(atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y)));
+            const float sn = sin_vu(atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
             swc1(v30 + 4, sn);
             swc1(v30 + 0xc, u2f(0x45afdf66u));
             sb(v40 + 9, 1);
@@ -666,8 +668,8 @@ void blaster_update(uint32_t m) {
             swc1(v30 + 8, 1.0f);
             sb(v40 + 8, 1);
             sub_00233660(mat, u2f(0x3f333333u), u2f(0xbe19999au), 0.5f);
-            mobys_in_sphere(mat, u2f(0x3ed70a3du), 5, lwu(P + 0x2080), v30);
-            blaster_bolt_spawn(lwu(P + 0x2080), muzzle, target, lwc1(yaw_s), lwc1(pitch_s), yaw_r, pitch_r);
+            mobys_in_sphere(mat, u2f(0x3ed70a3du), 5, hero_view().moby, v30);
+            blaster_bolt_spawn(hero_view().moby, muzzle, target, lwc1(yaw_s), lwc1(pitch_s), yaw_r, pitch_r);
             sw(pv + 0x14, static_cast<uint32_t>(frame_scale_i(0xf)));
             for (int32_t k = 4; k >= 0;) {  // muzzle sparks along the shot
                 V(v40) = Vec4{0.0f, 0.0f, 0.0f, 0.0f};
@@ -701,20 +703,20 @@ void blaster_update(uint32_t m) {
     (void)fired_or_skipped;
     // the hand put away / the fire let go
     bool release;
-    if ((lw(PAD + 0x1a0) & lw(P + 0x10a0)) != 0 && sub_00233e98(-1) != 0) release = false;
-    else if (frame_scale_i(9) < lw(P + 0x1bc)) release = true;
-    else release = lbu(P + 0x20a8) != 0 ? false : true;
-    if (!release) release = lw(P + 0x2084) == 0x72 || lw(OV(0x0015f5c4)) == 2;
+    if ((lw(PAD + 0x1a0) & hero_view().slots[0].button.as<int32_t>()) != 0 && sub_00233e98(-1) != 0) release = false;
+    else if (frame_scale_i(9) < hero_view().item_frames.as<int32_t>()) release = true;
+    else release = hero_view().holds != 0 ? false : true;
+    if (!release) release = hero_view().state == 0x72 || lw(OV(0x0015f5c4)) == 2;
     if (release) {
         const uint32_t s53 = lbu(m + 0x53);
         if (s53 != 0 || (lbu(m + 0x70) & 2u) != 0) {
-            if (lw(P + 0x2084) == 0x72 || lw(OV(0x0015f5c4)) == 2) {
+            if (hero_view().state == 0x72 || lw(OV(0x0015f5c4)) == 2) {
                 moby_set_anim(m, 1, 0);
                 moby_anim_advance(m);
             } else if (s53 != 1) {
                 moby_anim_set(m, 1, 0, frame_scale_i(7));
             }
-        } else if (lw(P + 0x2084) == 0x72 || lw(OV(0x0015f5c4)) == 2) {
+        } else if (hero_view().state == 0x72 || lw(OV(0x0015f5c4)) == 2) {
             moby_set_anim(m, 1, 0);
             moby_anim_advance(m);
         }
@@ -731,10 +733,10 @@ void blaster_update(uint32_t m) {
         const float r = level();
         const float g = level();
         const float b = level();
-        swc1(v30, lwc1(P + 0x80) + (cos_vu(atan2_f(lwc1(P + 0x670), lwc1(P + 0x674))) * 2.0f));
-        const float sn = sin_vu(atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)));
-        swc1(v30 + 4, lwc1(P + 0x84) + (sn + sn));
-        swc1(v30 + 8, lwc1(P + 0x88) + 1.0f);
+        swc1(v30, hero_view().pos.x + (cos_vu(atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y)) * 2.0f));
+        const float sn = sin_vu(atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y));
+        swc1(v30 + 4, hero_view().pos.y + (sn + sn));
+        swc1(v30 + 8, hero_view().pos.z + 1.0f);
         if (lw(pv + 0x10) == -1) {
             sw(pv + 0x10, static_cast<uint32_t>(light_add(v30, 6.0f, 0.0f, r, g, b)));
         } else {

@@ -1,6 +1,9 @@
 // See setpieces.h. Not a port: the open engine's stage 7 (rails, items for the visit, the set-piece kit), on the game's own rail
 // code (find_rail_v 0x20cd08, hero_rail_land_check 0x20cf58, grind_rail_update 0x217970) and camera (camera_update 0x1ed0a8:
 // the view the renderer reads, 0x166dc0 / 0x166dd0 / 0x166fd0).
+#include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
+#include <game/hero/inventory.h>
 #include <game/enhance/setpieces.h>
 
 #include <game/enhance/sections.h>
@@ -9,6 +12,9 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
+#include <game/level/level_write.h>
 #include <host/level_slots.h>
 #include <runtime/kernel/ee_memory.h>
 
@@ -25,9 +31,6 @@ namespace rac1 {
 namespace {
 
 constexpr uint32_t P = 0x0013f350;          // the player block
-constexpr uint32_t STATE = 0x001413d4;      // his state (P + 0x2084)
-constexpr uint32_t OWNED = 0x0013d4c0;      // the items owned, a byte each
-constexpr uint32_t RAIL_TABLE = 0x0015f70c, RAIL_COUNT = 0x0015f710;
 constexpr uint32_t CAM_POS = 0x00166dc0, CAM_ANGLES = 0x00166dd0, CAM_ROWS = 0x00166fd0;
 constexpr int kHazards = 64;
 constexpr float kPi = 3.14159265f;
@@ -99,9 +102,9 @@ Rail* rail_of(int32_t h) { return h >= 1 && static_cast<size_t>(h) <= g_sp.rails
 // the rail's record in the game's table (its section the current one), 0 when it is not there
 uint32_t rail_entry(const Rail& r) {
     if (r.section != current_section()) return 0;
-    const uint32_t t = lwu(OV(RAIL_TABLE));
+    const uint32_t t = lvd::rail(0);  // (the table's pointer word)
     const int32_t at = r.index + sections_rail_first(r.section);  // (stage 10: a world's section has its level's rails first)
-    if (t == 0 || at >= lw(OV(RAIL_COUNT))) return 0;
+    if (t == 0 || at >= lvd::rail_count()) return 0;
     return t + static_cast<uint32_t>(at) * 0x20;
 }
 
@@ -111,9 +114,9 @@ void rail_apply(Rail& r) {
     const float v = lwc1(e + 0xc);
     if (!r.enabled && v >= 0.0f) {
         r.radius = v;
-        swc1(e + 0xc, -1.0f);  // (find_rail_v: a rail whose reach is less than the distance is skipped)
+        lvd::set_rail_reach(e, -1.0f);  // (find_rail_v: a rail whose reach is less than the distance is skipped)
     } else if (r.enabled && v < 0.0f) {
-        swc1(e + 0xc, r.radius);
+        lvd::set_rail_reach(e, r.radius);
     }
 }
 
@@ -146,35 +149,34 @@ void point_at(const Rail& r, float d, float out[3], float dir[3]) {
 }
 
 bool grinding() {
-    const uint32_t st = lwu(STATE);
+    const uint32_t st = hero_view().state.as<uint32_t>();
     return (st >= 0x28 && st <= 0x2b) || st == 0x42;
 }
 
 // the rail (handle) Ratchet is on now, 0 none
 int hero_rail_now() {
     if (g_sp.rails.empty() || !grinding()) return 0;
-    const uint32_t path = lwu(P + 0x560);
+    const uint32_t path = hero_view().word_560.as<uint32_t>();
     for (size_t i = 0; i < g_sp.rails.size(); ++i) {
         const uint32_t e = rail_entry(g_sp.rails[i]);
-        if (e != 0 && lwu(e + 0x10) == path) return static_cast<int>(i + 1);
+        if (e != 0 && lvd::rail_spine(e) == path) return static_cast<int>(i + 1);
     }
     return 0;
 }
 
 float hero_distance(const Rail& r) {
-    const int32_t i = std::clamp(lw(P + 0x564), 0, static_cast<int32_t>(r.pts.size()) - 1);
-    return std::min(r.length, r.cum[static_cast<size_t>(i)] + lwc1(P + 0x568));
+    const int32_t i = std::clamp(static_cast<int32_t>(hero_view().word_564), 0, static_cast<int32_t>(r.pts.size()) - 1);
+    return std::min(r.length, r.cum[static_cast<size_t>(i)] + hero_view().float_568);
 }
 
 void give(int id) {
-    const uint32_t a = OWNED + static_cast<uint32_t>(id);
-    if (lbu(a) != 0) return;
-    sb(a, 1);
+    if (inventory_view().owned[id] != 0) return;
+    inventory_view().owned[id] = 1;
     g_sp.given.push_back(id);
 }
 
 void take_back_all() {
-    for (int id : g_sp.given) sb(OWNED + static_cast<uint32_t>(id), 0);
+    for (int id : g_sp.given) inventory_view().owned[static_cast<uint32_t>(id)] = 0;
     if (!g_sp.given.empty()) std::printf("[setpiece] %zu items of the visit taken back\n", g_sp.given.size());
     g_sp.given.clear();
 }
@@ -249,7 +251,7 @@ bool cam_pose(Cam& c, float pos[3], float& yaw, float& pitch) {
         return true;
     }
     case RAC1_CAMERA_FOLLOW: {
-        uint32_t f = m != 0 ? m : lwu(P + 0x2080);
+        uint32_t f = m != 0 ? m : hero_view().moby;
         if (f == 0) return false;
         float at[3];
         moby_pos(f, at);
@@ -339,14 +341,14 @@ void setpieces_section(int index) {
 // orig: (host) see setpieces.h
 void setpieces_save_begin() {
     if (g_sp.given.empty()) return;
-    for (int id : g_sp.given) sb(OWNED + static_cast<uint32_t>(id), 0);
+    for (int id : g_sp.given) inventory_view().owned[static_cast<uint32_t>(id)] = 0;
     g_sp.saving = true;
 }
 
 // orig: (host) see setpieces.h
 void setpieces_save_end() {
     if (!g_sp.saving) return;
-    for (int id : g_sp.given) sb(OWNED + static_cast<uint32_t>(id), 1);
+    for (int id : g_sp.given) inventory_view().owned[static_cast<uint32_t>(id)] = 1;
     g_sp.saving = false;
     if (trace()) std::printf("[setpiece] a save written without the %zu items of the visit\n", g_sp.given.size());
 }
@@ -358,7 +360,7 @@ void setpieces_frame() {
     if (!g_sp.rails.empty()) {
         const int now = hero_rail_now();
         if (g_sp.attach_rail != 0) {  // hero_rail_attach: until he is on it (or a few frames)
-            if (now == g_sp.attach_rail && g_sp.attach_dir < 0) sw(P + 0x578, 0xffffffffu);  // (riding back: the grind's step direction)
+            if (now == g_sp.attach_rail && g_sp.attach_dir < 0) hero_view().rail_step = 0xffffffffu;  // (riding back: the grind's step direction)
             if (now == g_sp.attach_rail || ++g_sp.attach_frames > 10) {
                 if (now != g_sp.attach_rail) std::fprintf(stderr, "[setpiece] hero_rail_attach: Ratchet did not take the rail %s\n", g_sp.rails[static_cast<size_t>(g_sp.attach_rail) - 1].name.c_str());
                 g_sp.attach_rail = 0;
@@ -379,17 +381,17 @@ void setpieces_frame() {
             Rail& r = g_sp.rails[static_cast<size_t>(now) - 1];
             if (!g_sp.ended && !r.loop) {
                 const float d = hero_distance(r);
-                const int32_t dir = lw(P + 0x578);
+                const int32_t dir = hero_view().rail_step;
                 if ((dir >= 0 && d >= r.length - 1.0f) || (dir < 0 && d <= 1.0f)) {
                     g_sp.ended = true;
                     event(now, RAC1_RAIL_END);
                 }
             }
-            if (r.speed != 1.0f && lw(P + 0x570) == 0) swc1(P + 0x574, lwc1(P + 0x574) * r.speed);  // (the next frame's step)
+            if (r.speed != 1.0f && hero_view().word_570 == 0) hero_view().rail_speed = hero_view().rail_speed * r.speed;  // (the next frame's step)
         }
     }
     // the hazards
-    const uint32_t hm = lwu(P + 0x2080);
+    const uint32_t hm = hero_view().moby;
     if (hm != 0 && g_host.hero_damage != nullptr) {
         float hp[3];
         moby_pos(hm, hp);
@@ -416,10 +418,10 @@ void setpieces_frame() {
                 for (int l = 0; l < 3; ++l) in = in && hp[l] >= h.lo[l] + o[l] && hp[l] <= h.hi[l] + o[l];
             }
             if (!in) continue;
-            const int32_t before = lw(0x001415f8);  // (his health: the game's grace time keeps most calls from hurting)
+            const int32_t before = hero_view().health;  // (his health: the game's grace time keeps most calls from hurting)
             g_host.hero_damage(h.damage, 0);
-            if (trace() && lw(0x001415f8) != before)
-                std::printf("[setpiece] frame %llu: a hazard hurt Ratchet: health %d -> %d\n", static_cast<unsigned long long>(g_sp.frames), before, lw(0x001415f8));
+            if (trace() && hero_view().health != before)
+                std::printf("[setpiece] frame %llu: a hazard hurt Ratchet: health %d -> %d\n", static_cast<unsigned long long>(g_sp.frames), before, static_cast<int32_t>(hero_view().health));
         }
     }
     // the fade
@@ -497,12 +499,12 @@ int sp_hero_rail(rac1_rail_info* out) {
     if (!grinding()) return 0;
     rac1_rail_info v{};
     v.size = sizeof v;
-    v.state = lw(STATE);
+    v.state = hero_view().state;
     v.rail = hero_rail_now();
-    v.segment = lw(P + 0x564);
-    v.speed = lwc1(P + 0x574);
-    v.direction = lw(P + 0x578) < 0 ? -1 : 1;
-    for (uint32_t l = 0; l < 3; ++l) v.pos[l] = lwc1(P + 0x500 + 4 * l);
+    v.segment = hero_view().word_564;
+    v.speed = hero_view().rail_speed;
+    v.direction = hero_view().rail_step < 0 ? -1 : 1;
+    for (uint32_t l = 0; l < 3; ++l) v.pos[l] = hero_view().vec_500[l];
     if (const Rail* r = rail_of(v.rail); r != nullptr) {
         v.distance = hero_distance(*r);
         v.length = r->length;
@@ -535,7 +537,7 @@ int sp_rail_enable(int32_t rail, int on) {
 // orig: (host) see setpieces.h
 int sp_hero_rail_attach(int32_t rail, float distance, int32_t direction) {
     Rail* r = rail_of(rail);
-    if (r == nullptr || rail_entry(*r) == 0 || lbu(OWNED + 0x1d) == 0 || lwu(P + 0x2080) == 0 || g_host.hero_place == nullptr || !std::isfinite(distance)) return 0;
+    if (r == nullptr || rail_entry(*r) == 0 || inventory_view().owned[0x1d] == 0 || hero_view().moby == 0 || g_host.hero_place == nullptr || !std::isfinite(distance)) return 0;
     if (!r->enabled) {
         r->enabled = true;
         rail_apply(*r);
@@ -566,15 +568,14 @@ int sp_rail_speed(int32_t rail, float scale) {
 // orig: (host) see setpieces.h
 int sp_item_visit(int32_t item, int on) {
     if (item < 1 || item >= 0x25 || !g_sp.mod_level) return 0;
-    const uint32_t a = OWNED + static_cast<uint32_t>(item);
     const auto it = std::find(g_sp.given.begin(), g_sp.given.end(), item);
     if (on != 0) {
-        if (lbu(a) != 0) return it != g_sp.given.end() ? 1 : 0;
+        if (inventory_view().owned[item] != 0) return it != g_sp.given.end() ? 1 : 0;
         give(item);
         return 1;
     }
     if (it == g_sp.given.end()) return 0;
-    sb(a, 0);
+    inventory_view().owned[item] = 0;
     g_sp.given.erase(it);
     return 1;
 }

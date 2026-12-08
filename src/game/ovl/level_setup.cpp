@@ -1,11 +1,17 @@
 // Ported overlay code: the level setup (0x244110) and the loaders it calls.
+#include <game/hero/hero.h>
+#include <game/collision/collision.h>
+#include <game/collision/collision_scene.h>
 #include <game/ovl/ovl_common.h>
+#include <game/bridge/guard.h>
+#include <game/ovl/cached_tables.h>
 #include <game/enhance/pool.h>
 #include <game/enhance/session.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/libgraph.h>
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 #include <cstdlib>
 
@@ -132,18 +138,34 @@ void class_update_fn_set(int32_t cls) {
         if (hdr != 0) sw(hdr + 0x2c, sword);
         return;
     }
-    uint32_t k = 0;
-    int32_t c = lw(OV(0x001ea300));
-    if (c != -1 && c != cls) {
-        uint32_t row = OV(0x001ea30c);
-        for (;;) {
-            c = lw(row);
-            ++k;
-            if (c == -1 || c == cls) break;
-            row += 0xc;
+    // (the row's index in the game memory's table)
+    auto memory_row = [cls] {
+        uint32_t k = 0;
+        int32_t c = lw(OV(0x001ea300));
+        if (c != -1 && c != cls) {
+            uint32_t row = OV(0x001ea30c);
+            for (;;) {
+                c = lw(row);
+                ++k;
+                if (c == -1 || c == cls) break;
+                row += 0xc;
+            }
         }
+        return k;
+    };
+    // the level cache's table (cached_tables.h); else the game's memory
+    if (tables::ClassRow r; tables::class_row(cls, r)) {
+        if (tables::check_on()) {
+            const uint32_t k = memory_row(), row = OV(0x001ea300) + k * 0xc;
+            tables::compare(tables::Reader::ClassUpdateFnSet, "class's row", static_cast<uint32_t>(cls), r.k, k);
+            tables::compare(tables::Reader::ClassUpdateFnSet, "class's function", static_cast<uint32_t>(cls), r.fn, lwu(row + 4));
+            tables::compare(tables::Reader::ClassUpdateFnSet, "class's +0x2c word", static_cast<uint32_t>(cls), r.word, lwu(row + 8));
+        }
+        sw(OV(0x00197680) + idx * 4, r.fn);
+        if (hdr != 0) sw(lwu(OV(0x00197300) + idx * 4) + 0x2c, r.word);
+        return;
     }
-    const uint32_t row = OV(0x001ea300) + k * 0xc;
+    const uint32_t row = OV(0x001ea300) + memory_row() * 0xc;
     sw(OV(0x00197680) + idx * 4, lwu(row + 4));
     if (hdr != 0) sw(lwu(OV(0x00197300) + idx * 4) + 0x2c, lwu(row + 8));
 }
@@ -169,10 +191,12 @@ void moby_class_register(uint32_t hdr, uint32_t tex, uint32_t remap, uint32_t cl
 }
 
 // The collision block: the tree (+0 offset) to 0x173e40; the list at +4 (count, then 16-byte
-// records whose +0x1c word is relocated) to 0x15f618.
+// records whose +0x1c word is relocated) to 0x15f618. (The collision scene's kept parts are dropped first: a new level's
+// data, collision_scene.h.)
 // orig: 0x00241728
 void level_collision_set(uint32_t p) {
-    if (lw(p) != 0) sw(OV(0x00173e40), p + lwu(p));
+    coll_scene_level_changed();
+    if (lw(p) != 0) coll_set_tree(p + lwu(p));
     if (lw(p + 4) == 0) return;
     const uint32_t l = p + lwu(p + 4);
     sw(OV(0x0015f618), l);
@@ -220,24 +244,25 @@ void checkpoint_mobys_restore() { moby_data_restore(OV(0x001bb280)); }
 // matrix, the first camera, the saved moby data. Without one, the level state is cleared.
 // orig: 0x00285008
 void checkpoint_restore() {
-    const uint32_t C = OV(0x001bb230), P = 0x0013f350, HUD = 0x0013e550;
+    const uint32_t C = OV(0x001bb230);
+    const SoundView sv = sound_view();
     if (lw(C) == 0) {
         mem_fill32(OV(0x001ba5d0), 0, 0xc60);
         return;
     }
     mem_copy(OV(0x001ba5d0), C, 0xc60);
-    lq_sq(0x0013f3d0, C + 0x10);
-    lq_sq(0x0013f3e0, C + 0x20);
-    sw(lwu(P + 0x2080) + 0x38, lwu(C + 0x30));
-    sw(lwu(P + 0x2080) + 0x3c, lwu(C + 0x34));
-    sw(lwu(P + 0x2080) + 0x80, lwu(C + 0x38));
+    hero_view().pos.copy_from_ee(C + 0x10);
+    hero_view().rot.copy_from_ee(C + 0x20);
+    sw(hero_view().moby + 0x38, lwu(C + 0x30));
+    sw(hero_view().moby + 0x3c, lwu(C + 0x34));
+    sw(hero_view().moby + 0x80, lwu(C + 0x38));
     const int32_t vehicle = lw(C + 0x44);
-    sb(HUD + 0x6b, lbu(HUD + 0x6b) | 7u);
+    sv.reverb_changes = sv.reverb_changes | 7u;
     sh(0x00151708, lhu(C + 0xc54));
-    sw(HUD + 0x64, lwu(C + 0x3c));
-    sb(HUD + 0x68, lbu(C + 0x40));
-    sb(HUD + 0x69, lbu(C + 0x41));
-    sb(HUD + 0x6a, lbu(C + 0x42));
+    sv.reverb_depth = lwu(C + 0x3c);
+    sv.reverb_type = lbu(C + 0x40);
+    sv.reverb_delay = lbu(C + 0x41);
+    sv.reverb_feedback = lbu(C + 0x42);
     if (vehicle != 0 && vehicle != 3) {
         int32_t cls = 0;
         if (vehicle == 1) cls = 0x57;
@@ -253,8 +278,8 @@ void checkpoint_restore() {
             }
         }
     }
-    moby_update_transform(lwu(P + 0x2080));
-    euler_to_mat3_vu(*static_cast<Mat4*>(ee_ram_ptr(lwu(P + 0x2080) + 0xc0)), V(P + 0x90));
+    moby_update_transform(hero_view().moby);
+    euler_to_mat3_vu(*static_cast<Mat4*>(ee_ram_ptr(hero_view().moby + 0xc0)), hero_view().rot.ref());
     camera_select_first();
     checkpoint_mobys_restore();
 }
@@ -529,18 +554,37 @@ void moby_lod_set(uint32_t p, uint32_t tex) {
 void sub_00241788(uint32_t, int32_t) {}
 
 // Decompress a "WAD" block (LZ with the magic "WAD" at +0, the compressed size at +3, data from
-// +0x10) to `dst`; returns the bytes written. The input is streamed through the scratchpad by
-// DMA in 0x2000-byte halves (0x70000000 / 0x70002000), a 0x11 code with distance 0 marking the
-// end of each half. A bad magic or an invalid code traps (teq) in the original.
+// +0x10) to `dst`; returns the bytes written. The input is streamed in 0x2000-byte halves
+// (0x70000000 / 0x70002000), a 0x11 code with distance 0 marking the end of each half. A bad
+// magic or an invalid code traps (teq) in the original.
+// The original streams the input by DMA into the scratchpad and reads it back from there. Here
+// the same DMA schedule (the two first halves, then a half each time the reader crosses one,
+// 0x200 quadwords from the same source addresses) fills `img`, a host image of the scratchpad's
+// 16 KB, and the decompressor reads the image (`in` keeps the scratchpad's addresses; an address
+// past the scratchpad's end reads EE memory as before). At every exit after the first transfer
+// the image is copied to 0x70000000 .. 0x70004000 once, so that the scratchpad holds what the
+// original leaves there: posing, skinning and the drawing passes' copy-outs read those words
+// after the call. The copy goes when those readers stop reading what it leaves (stages 7 / 8).
 // orig: 0x0024d8d0
 int32_t wad_decompress(uint32_t src, uint32_t dst) {
+    const SprScope spr_scope(SprScopeId::WadDecompress);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
     if ((lhu(src) ^ 0x4157u) != (lbu(src + 2) ^ 0x44u)) std::abort();  // teq: trap
     uint32_t size = static_cast<uint32_t>(lbu(src + 3)) | static_cast<uint32_t>(lbu(src + 4)) << 8 | static_cast<uint32_t>(lbu(src + 5)) << 16 |
                     static_cast<uint32_t>(lbu(src + 6)) << 24;
     uint32_t madr = src + 0x10, half = 0;
-    auto dma = [&] {
-        spr_dma_to(half, madr, 0x200);
+    struct Qw { uint64_t lo, hi; };
+    Qw img[0x400];  // the scratchpad's image, quadword by quadword (both halves written by the first two transfers)
+    auto dma = [&] {  // spr_dma_to(half, madr, 0x200) into the image: 0x200 quadwords, even past the block's end
+        for (uint32_t q = 0; q < 0x200u; ++q) img[((half + q * 16) & 0x3ff0u) >> 4] = ee_read<Qw>((madr + q * 16) & ~15u);
         half ^= 0x2000;
+    };
+    auto spr_leave = [&img] {  // the image copied to the scratchpad: what the original's transfers leave there
+        for (uint32_t q = 0; q < 0x400u; ++q) ee_write<Qw>(0x70000000u + q * 16, img[q]);
+    };
+    const uint8_t* const img_bytes = reinterpret_cast<const uint8_t*>(img);
+    auto inb = [img_bytes](uint32_t a) {  // a byte of the input at its scratchpad address
+        const uint32_t o = a - 0x70000000u;
+        return o < 0x4000u ? static_cast<uint32_t>(img_bytes[o]) : static_cast<uint32_t>(lbu(a));
     };
     dma();
     madr += 0x2000;
@@ -549,7 +593,7 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
     uint32_t in = 0x70000000u, end = 0x80000000u, out = dst;
     size -= 0x10;
     if (!(0x1fffu < size)) end = in + size;
-    auto rd = [&in] { return static_cast<uint32_t>(lbu(in++)); };
+    auto rd = [&in, &inb] { return inb(in++); };
     auto put = [&out](uint32_t v) { sb(out++, v); };
     auto copy_match = [&](uint32_t from, int32_t n) {
         sb(out, lbu(from));
@@ -565,7 +609,7 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
     uint32_t v = 0;
     for (;;) {
         if (st == St::First) {
-            const int32_t lit = static_cast<int32_t>(lbu(in)) - 0x11;
+            const int32_t lit = static_cast<int32_t>(inb(in)) - 0x11;
             if (0 < lit) {
                 ++in;
                 for (int32_t c = lit; c > 0; --c) put(rd());
@@ -577,17 +621,17 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
         }
         if (st == St::Top) {  // 0x24d988: a literal run may follow
             const bool more = in < end;
-            v = lbu(in);
+            v = inb(in);
             ++in;
             if (!more) break;
             if (v < 0x10) {
                 if (v == 0) {
-                    v = lbu(in) + 0xf;
+                    v = inb(in) + 0xf;
                     ++in;
                 }
-                put(lbu(in));
-                put(lbu(in + 1));
-                put(lbu(in + 2));
+                put(inb(in));
+                put(inb(in + 1));
+                put(inb(in + 2));
                 in += 3;
                 int32_t c = static_cast<int32_t>(v);
                 do {
@@ -599,7 +643,7 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
             }
         } else {  // 0x24d9f8
             const bool more = in < end;
-            v = lbu(in);
+            v = inb(in);
             ++in;
             if (!more) break;
         }
@@ -608,26 +652,26 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
         int32_t n;
         bool copy = true;
         if (0x40 <= v) {
-            from = out - 1 - ((v >> 2) & 7) - lbu(in) * 8u;
+            from = out - 1 - ((v >> 2) & 7) - inb(in) * 8u;
             ++in;
             n = static_cast<int32_t>(v >> 5) - 1;
         } else if (0x20 <= v) {
             n = static_cast<int32_t>(v & 0x1f);
             if (n == 0) {
-                n = static_cast<int32_t>(lbu(in)) + 0x1f;
+                n = static_cast<int32_t>(inb(in)) + 0x1f;
                 ++in;
             }
-            const uint32_t d = (static_cast<uint32_t>(lbu(in)) >> 2) + lbu(in + 1) * 64u;
+            const uint32_t d = (static_cast<uint32_t>(inb(in)) >> 2) + inb(in + 1) * 64u;
             in += 2;
             from = out - 1 - d;
         } else if (0x10 <= v) {
             from = out - ((v & 8) << 11);
             n = static_cast<int32_t>(v & 7);
             if (n == 0) {
-                n = static_cast<int32_t>(lbu(in)) + 7;
+                n = static_cast<int32_t>(inb(in)) + 7;
                 ++in;
             }
-            const uint32_t d = (static_cast<uint32_t>(lbu(in)) >> 2) + lbu(in + 1) * 64u;
+            const uint32_t d = (static_cast<uint32_t>(inb(in)) >> 2) + inb(in + 1) * 64u;
             in += 2;
             from -= d;
             if (from == out) {
@@ -645,22 +689,24 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
                 from -= 0x4000;
             }
         } else {
+            spr_leave();
             std::abort();  // teq: trap
         }
         if (copy) copy_match(from, n);
         // 0x24db60: up to 3 literals after a match (low bits of its last byte)
-        const uint32_t k = lbu(in - 2) & 3u;
+        const uint32_t k = inb(in - 2) & 3u;
         if (k == 0) {
             st = St::Top;
             continue;
         }
-        sb(out, lbu(in));
-        sb(out + 1, lbu(in + 1));
-        sb(out + 2, lbu(in + 2));
+        sb(out, inb(in));
+        sb(out + 1, inb(in + 1));
+        sb(out + 2, inb(in + 2));
         out += k;
         in += k;
         st = St::Next;
     }
+    spr_leave();
     return static_cast<int32_t>(out - dst);
 }
 
@@ -765,7 +811,15 @@ void sub_001fb028() { sw(OV(0x0015f45c), 1); }
 void level_slot_set(uint32_t v, int32_t i) {
     const int32_t lv = lw(0x0015ed84);
     if (!(lv < 0x13)) return;
-    const int32_t first = lw(OV(0x001c44b8) + static_cast<uint32_t>(lv) * 4);
+    // the level cache's table (cached_tables.h); else the game's memory
+    int32_t first = 0;
+    if (tables::talker_first(static_cast<uint32_t>(lv), first, tables::Reader::LevelSlotSet)) {  // (a negative level: outside)
+        if (tables::check_on())
+            tables::compare(tables::Reader::LevelSlotSet, "level's first talker", static_cast<uint32_t>(lv), static_cast<uint32_t>(first),
+                            lwu(OV(0x001c44b8) + static_cast<uint32_t>(lv) * 4));
+    } else {
+        first = lw(OV(0x001c44b8) + static_cast<uint32_t>(lv) * 4);
+    }
     sw(OV(0x001791b8) + static_cast<uint32_t>(i + first) * 4, v);
 }
 
@@ -780,6 +834,18 @@ void sub_00266d48() {
 // 0x1ea980 (8-byte rows: id, function; -1 ends it).
 // orig: 0x0028df58
 void sub_0028df58(uint32_t p) {
+    // the level cache's table (cached_tables.h); else the game's memory
+    if (tables::HandlerRow h; tables::handler_row(p, h)) {
+        if (tables::check_on()) {
+            uint32_t k = 0;  // (the game memory's row: the search below)
+            for (int32_t c = lw(OV(0x001ea980)), id = c != -1 ? lh(p) : 0; c != -1 && c != id; c = lw(OV(0x001ea980) + k * 8)) ++k;
+            tables::compare(tables::Reader::HandlerSet, "record's row", lhu(p), h.k, k);
+            tables::compare(tables::Reader::HandlerSet, "record's function", lhu(p), h.fn, lwu(OV(0x001ea980) + k * 8 + 4));
+        }
+        sh(p + 2, h.k);
+        sw(p + 4, h.fn);
+        return;
+    }
     uint32_t k = 0;
     int32_t c = lw(OV(0x001ea980));
     if (c != -1) {
@@ -837,16 +903,15 @@ void ship_init(uint32_t m) {
 // +0x22cb, the state 0 (0x232628, hero_set_state(0, 1)).
 // orig: 0x00204f80
 void hero_level_reset() {
-    constexpr uint32_t P = 0x0013f350;
-    sw(P + 0x234, 0x3ee66666u);
-    swc1(P + 0xa94, 1.0f);
-    sw(P + 0x228, 0x3f4ccccdu);
-    sw(P + 0x22c, 0x3f333333u);
+    hero_view().radius.set_as<uint32_t>(0x3ee66666u);
+    hero_view().anim_rate = 1.0f;
+    hero_view().float_228.set_as<uint32_t>(0x3f4ccccdu);
+    hero_view().float_22c.set_as<uint32_t>(0x3f333333u);
     sw(0x00141668, 0);
-    sw(P + 0x220, 0x3f4ccccdu);
-    sw(P + 0x224, 0x3f333333u);
-    sb(P + 0x22cb, 0);
-    sw(P + 0x2084, 0);
+    hero_view().float_220.set_as<uint32_t>(0x3f4ccccdu);
+    hero_view().float_224.set_as<uint32_t>(0x3f333333u);
+    hero_view().byte_22cb = 0;
+    hero_view().state = 0;
     sub_00232628();
     hero_set_state(0, 1);
 }
@@ -932,6 +997,7 @@ void gs_ram_upload(uint32_t data, int32_t n, uint32_t list) {
 // 0x160564 / 0x160568 = 1, 0x16056c = 0. Returns the end of the copy.
 // orig: 0x0023fa00
 uint32_t armor_load(uint32_t dst, uint32_t core) {
+    const SprScope spr_scope(SprScopeId::ArmorLoad);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
     const int32_t armor = lh(0x0013e056);
     mem_copy128(dst, lwu(0x0015ee54), lw(0x00137b80 + static_cast<uint32_t>(armor + 1) * 8 + 0x12cc) << 11);
     const uint32_t w0 = lwu(dst), s3 = lwu(dst + 4), w8 = lwu(dst + 8), s7 = lwu(dst + 0xc);

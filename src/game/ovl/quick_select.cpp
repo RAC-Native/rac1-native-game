@@ -4,6 +4,8 @@
 // triangle is let go. Its pages 0x15fac0 (the current 0x15f72c) of 0x1c-byte slots at
 // 0x17dac0 (+0 the icon's animation, +8 / +0xc / +0x10 / +0x14 the d-pad neighbours, +0x18 the
 // item); the slot shown +0x74, the stick's hold timer +0x78.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
@@ -19,7 +21,6 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t PAD = 0x0013c940;
-constexpr uint32_t P = 0x0013f350;
 // orig: (helper) repeated in 0x00237ba0 / 0x002382a0 — the current page's slot `i`
 uint32_t qs_slot(int32_t i) {
     return static_cast<uint32_t>(i) * 0x1c + lwu(lwu(OV(0x0015fac0)) + lwu(OV(0x0015f72c)) * 4);
@@ -81,7 +82,7 @@ void quick_select_start(uint32_t e) {
     sw(e + 0x70, 0);
     sw(OV(0x0015f72c), 0);
     for (uint32_t i = 0; i < 8; ++i) {
-        uint32_t item = lwu(0x00141ea0 + i * 4);
+        uint32_t item = inventory_view().ring[i];
         if (!mod_code_weapon_allowed(item)) item = 0;  // (enhancement: a plugin's weapon_allow, the slot shown empty)
         sw(OV(0x0017dac0) + i * 0x1c + 0x18, item);
         sw(OV(0x0017dac0) + i * 0x1c, lhu(item * 0x4c + OV(0x00179ac0) + 0x38));
@@ -100,7 +101,7 @@ void quick_select_update(uint32_t e) {
     quick_rings_update(e);  // (enhancement: L1 / L2 / R1 / R2 show another ring, src/host/quick_rings.h)
     sw(e + 0x7c, static_cast<uint32_t>(frame_scale_i(0xb4)));
     sw(e + 0x6c, 0x18);
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(0x00141622))) != 0) sw(PAD + 0x1cc, 2);
+    if (timer_tick_i16(hero_view().half_22d2.ref()) != 0) sw(PAD + 0x1cc, 2);
     float sx = lwc1(PAD + 0x148), sy = lwc1(PAD + 0x14c);
     const float len = sqrt_f(sx * sx + sy * sy);
     if (!(len == 0.0f)) {
@@ -181,20 +182,19 @@ void quick_select_update(uint32_t e) {
         if (s >= 0) {
             const uint32_t item = lwu(qs_slot(s) + 0x18);
             if (item != 0 && quick_rings_equip_ok(item)) {  // (enhancement, #178: never an item that cannot be held)
-                if (lwu(P + 0x10b8) != item) {
+                if (hero_view().slots[0].item.as<uint32_t>() != item) {
                     const uint32_t c = lhu(0x001418e8);
                     if (!(0xfffe < c)) sh(0x001418e8, c + 1);
                 }
                 const int32_t q = ee_div(frame_scale_i(lw(0x0015eea4)), 0x258);
                 if (static_cast<int32_t>(lhu(0x001418ea)) < q) sh(0x001418ea, static_cast<uint32_t>(ee_div(frame_scale_i(lw(0x0015eea4)), 0x258)));
                 sw(0x001418ec, lwu(0x001418ec) | (1u << (lwu(0x0015ed84) & 31)) | 0x80000000u);
-                if (item == 0x18) sb(P + 0x1ff5, 1);
-                else sw(P + 0x20b8, item);
+                if (item == 0x18) hero_view().byte_1ff5 = 1;
+                else hero_view().slot_requests[0] = item;
                 const uint32_t row = item * 0x18 + OV(0x001c40b0);
                 if (lhu(row + 8) != 0) {
-                    const uint32_t a = item * 4 + 0x0013d428;
                     const int32_t max = static_cast<int32_t>(lhu(row + 0xe));
-                    if (max < lw(a)) sw(a, static_cast<uint32_t>(max));
+                    if (max < inventory_view().ammo[item]) inventory_view().ammo[item] = static_cast<uint32_t>(max);
                 }
             }
         }
@@ -250,7 +250,7 @@ int32_t quick_select_draw(uint32_t e) {
         if (lw(qs_slot(i)) != 0) {
             const int32_t ia = quick_rings_icon_alpha(i == lw(e + 0x74) ? alpha : float_to_int(static_cast<float>(alpha) * lwc1(OV(0x0015f7c0))));  // (enhancement: faded in after a ring switch)
             const uint32_t item = lwu(qs_slot(i) + 0x18);
-            const int32_t f = hud_frame(lwu(qs_slot(i)), lbu(0x0013e520 + item) != 0 ? 4 : 0);
+            const int32_t f = hud_frame(lwu(qs_slot(i)), inventory_view().gold[item] != 0 ? 4 : 0);
             hud_sprite_at(e, f, sx, sy, 1, static_cast<uint64_t>(static_cast<int64_t>(ia)));
         }
     }
@@ -262,7 +262,7 @@ int32_t quick_select_draw(uint32_t e) {
     const uint32_t row = item * 0x18 + OV(0x001c40b0);
     const uint32_t buf = ee_stack_alloc(0x50);
     if (lhu(row + 8) != 0) {
-        const int32_t ammo = lw(0x0013d428 + item * 4);
+        const int32_t ammo = inventory_view().ammo[item];
         const std::vector<uint64_t> args = {static_cast<uint64_t>(static_cast<int64_t>(ammo)), static_cast<uint64_t>(lhu(row + 0xe))};
         libc_sprintf(buf, OV(0x0015f7c8), args);
         const uint64_t col = ammo != 0 ? rgba_lerp(lwu(OV(0x0015f7a8)), lwu(OV(0x0015f7ac)), k) : rgba_lerp(lwu(OV(0x0015f7a0)), lwu(OV(0x0015f7a4)), k);
@@ -273,7 +273,7 @@ int32_t quick_select_draw(uint32_t e) {
     const uint64_t col = rgba_lerp(lwu(OV(0x0015f790)), lwu(OV(0x0015f794)), k);
     const uint32_t it = lwu(qs_slot(sel) + 0x18);
     const uint32_t ir = it * 0x4c + OV(0x00179ac0);
-    const uint32_t name = sub_00203ad8(lbu(0x0013e520 + it) != 0 ? lh(ir + 0x48) : lh(ir + 0x46));
+    const uint32_t name = sub_00203ad8(inventory_view().gold[it] != 0 ? lh(ir + 0x48) : lh(ir + 0x46));
     if (name == 0 || libc_strlen(name) == 0) return lw(e + 0x58);
     const int32_t n = libc_strlen(name);
     int32_t split = 0;

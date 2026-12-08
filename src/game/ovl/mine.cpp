@@ -5,6 +5,9 @@
 // normal, +0x30 the hand moby, +0x34 / +0x36 the arc's frames left / flag, +0x40..0x4c the
 // armed spin / target, +0x50 in water, +0x54 the thing it hit, +0x58 the fuse, +0x5c its stamp
 // (-1: the glove's eighth-oldest mine, to go), +0x60..0x70 roll / tilt, +0x74 the frame it landed.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/enemy_749.h>
@@ -12,11 +15,12 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 // orig: (helper) a function's stack frame in the EE stack (its slots addressed as in the original)
 struct StackFrame {
     uint32_t n, base;
@@ -32,22 +36,22 @@ struct StackFrame {
 // the aim marker's draw callback 0x2a9c50 registered; 1 when a point was found.
 // orig: 0x002aa2a8
 int32_t mine_predict(uint32_t pv, uint32_t mine, int32_t mode) {
-    if (lw(P + 0x2084) == 0x72) return 0;
+    if (hero_view().state == 0x72) return 0;
     if (lw(OV(0x0015f5c4)) != 0) return 0;
     StackFrame fr(0xe0);
     const uint32_t sp = fr.base;
     V(sp + 0x20) = V(mine + 0x10);
     int32_t life;
     if (lbu(mine + 0x20) == 0) {
-        const float x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu);
-        const float y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu);
+        const float x = cos_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu);
+        const float y = sin_vu(angle_add(u2f(0xbeb953dfu), atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu);
         swc1(sp, x);
         sw(sp + 8, 0);
         swc1(sp + 4, y);
-        vec3_add(V(sp), V(sp), V(P + 0x80));
+        vec3_add(V(sp), V(sp), hero_view().pos.ref());
         swc1(sp + 8, lwc1(sp + 8) + u2f(0x3efb4cc2u));
         V(sp + 0x10) = V(pv);
-        if (lwu(P + 0x2fc) != 0 && moby_pvar_word2(lwu(P + 0x2fc)) != 0 && mode != 0) vec3_add(V(sp + 0x10), V(sp + 0x10), V(P + 0x100));
+        if (hero_view().word_2fc.as<uint32_t>() != 0 && moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) != 0 && mode != 0) vec3_add(V(sp + 0x10), V(sp + 0x10), hero_view().vel.ref());
         life = frame_scale_i(0x78);
     } else {
         const uint32_t hpv = lwu(lwu(pv + 0x30) + 0x78);
@@ -58,10 +62,10 @@ int32_t mine_predict(uint32_t pv, uint32_t mine, int32_t mode) {
     }
     sw(sp + 0x40, static_cast<uint32_t>(life));
     const float z0 = lwc1(sp + 8);
-    V(sp + 0x30) = V(lwu(P + 0x2080) + 0x10);
+    V(sp + 0x30) = V(hero_view().moby + 0x10);
     swc1(sp + 0x38, z0);
-    if (segment_collide(sp + 0x30, sp, 0x10, lwu(P + 0x2080), 0) != 0) {
-        if (sub_001f35d8() != 0 && lw(OV(0x00173e40) + 0x1c) > 0) V(pv + 0x10) = V(OV(0x00173e60));
+    if (segment_collide(sp + 0x30, sp, 0x10, hero_view().moby, 0) != 0) {
+        if (sub_001f35d8() != 0 && coll_hit_flags_signed() > 0) V(pv + 0x10) = coll_hit_point();
     }
     for (;;) {
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(sp + 0x40))) != 0) break;
@@ -75,27 +79,27 @@ int32_t mine_predict(uint32_t pv, uint32_t mine, int32_t mode) {
         }
         if (segment_collide(sp + 0x20, sp, 0x12, mine, 0) == 0) continue;
         if (sub_001f35d8() == 0 && 0.0f < lwc1(sp + 0x18)) continue;
-        if (lw(OV(0x00173e40) + 0x1c) > 0) {
-            V(pv + 0x10) = V(OV(0x00173e60));
+        if (coll_hit_flags_signed() > 0) {
+            V(pv + 0x10) = coll_hit_point();
             break;
         }
     }
     if (lw(sp + 0x40) == 0) return 0;
     if (mode == 0) {
-        const uint32_t hit = lwu(OV(0x00173e58));
+        const uint32_t hit = coll_hit_moby();
         if (hit == 0) return 0;
         if (moby_pvar_word2(hit) == 0) return 0;
     }
     bool call = true;
     if (mode == 2) {
-        const uint32_t hit = lwu(OV(0x00173e58));
+        const uint32_t hit = coll_hit_moby();
         if (hit != 0 && moby_pvar_word2(hit) != 0) call = false;
     }
     if (call) sub_001f93e0(OVF(0x002a9c50), mine);
-    V(pv + 0x20) = V(OV(0x00173e80));
-    vec3_sub(V(sp + 0x20), V(pv + 0x10), V(OV(0x00166dc0)));
+    V(pv + 0x20) = coll_hit_normal();
+    vec3_sub(V(sp + 0x20), V(pv + 0x10), camera_view().position.ref());
     vec3_scale(V(sp + 0x20), V(sp + 0x20), u2f(0x3f733333u));
-    vec3_add(V(pv + 0x10), V(sp + 0x20), V(OV(0x00166dc0)));
+    vec3_add(V(pv + 0x10), V(sp + 0x20), camera_view().position.ref());
     return 1;
 }
 
@@ -132,16 +136,16 @@ void mine_update(uint32_t m) {
     pv = lwu(m + 0x78);
     {
         uint32_t fl = lhu(m + 0x34);
-        if ((lbu(P + 0x20a5) != 0 || lbu(P + 0x20af) != 0) && lbu(m + 0x20) == 0) fl |= 0x41;
+        if ((hero_view().byte_20a5 != 0 || hero_view().byte_20af != 0) && lbu(m + 0x20) == 0) fl |= 0x41;
         else fl &= 0xffbe;
         sh(m + 0x34, fl);
     }
     {
-        const uint32_t item = lwu(P + 0x1090);
+        const uint32_t item = hero_view().slots[0].moby;
         if (!(item != 0 && lh(item + 0xa6) == 0xbe)) {
             if (lbu(m + 0x20) == 0) goto L_retire;
         }
-        if (lbu(P + 0x20a4) != 0) {
+        if (hero_view().form != 0) {
             if (lbu(m + 0x20) == 0) goto L_retire;
         }
     }
@@ -149,7 +153,7 @@ void mine_update(uint32_t m) {
         const uint32_t hand = lwu(pv + 0x30);
         if (hand != 0 && lbu(hand + 0x20) != 0xfe && lbu(hand + 0x20) != 0xfd && lh(hand + 0xa6) == 0xbe && lh(pv + 0x36) == 0) {
             if (0.0f < vec3_length(V(pv))) {
-                if (lwu(P + 0x2fc) == 0 || moby_pvar_word2(lwu(P + 0x2fc)) == 0) {
+                if (hero_view().word_2fc.as<uint32_t>() == 0 || moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) == 0) {
                     (void)mine_predict(pv, m, 1);
                 } else if (mine_predict(pv, m, 0) == 0) {
                     (void)mine_predict(pv, m, 2);
@@ -159,7 +163,7 @@ void mine_update(uint32_t m) {
     }
     if (lbu(m + 0x20) == 0) {
         // the mine in the hand: its matrix the hand's chain point turned by pi
-        const uint32_t item = lwu(P + 0x1090);
+        const uint32_t item = hero_view().slots[0].moby;
         if (item == 0) goto L_retire;
         if (lh(item + 0xa6) != 0xbe) goto L_retire;
         Vec4 ang{};
@@ -230,7 +234,7 @@ void mine_update(uint32_t m) {
         swc1(pv + 8, lwc1(0x0015ed6c) * u2f(0xbfc00000u));
         swc1(sp + 0x120, lwc1(m + 0x10));
         swc1(sp + 0x124, lwc1(m + 0x14));
-        swc1(sp + 0x128, lwc1(OV(0x00173e68)));
+        swc1(sp + 0x128, coll_hit_point().z);
         const uint32_t r307 = spawn_moby_307(sp + 0x120, 2.0f);
         if (r307 != 0) sb(r307 + 0x23, 0x70);
         f20 = 0.0f;
@@ -255,49 +259,53 @@ L_aacd4:
     if (lh(pv + 0x50) != 0) goto L_aacec;
     if (sub_001f35d8() == 0) goto L_ab7e4;
 L_aacec:
-    hitm = lwu(OV(0x00173e58));
+    hitm = coll_hit_moby();
     if (hitm == 0) goto L_aaed0;
     if (moby_in_range_class_500(hitm) == 0) {
-        if ((lhu(lwu(OV(0x00173e58)) + 0x34) & 0x5000) == 0) goto L_aad88;
+        if ((lhu(coll_hit_moby() + 0x34) & 0x5000) == 0) goto L_aad88;
     }
-    hitm = lwu(OV(0x00173e58));
+    hitm = coll_hit_moby();
     if (lh(hitm + 0xa6) == lh(m + 0xa6)) goto L_aad88;
-    if (hitm == lwu(P + 0x2080)) goto L_aad88;
+    if (hitm == hero_view().moby) goto L_aad88;
     if (hitm == lwu(pv + 0x30)) goto L_aad88;
     sb(m + 0xbc, 1);
     if (lbu(m + 0x20) == 1) goto L_ab7e4;
-    V(pos) = V(OV(0x00173e60));
+    V(pos) = coll_hit_point();
     swc1(m + 0x18, floor_probe_v(0.5f, V(pos), 0));
     goto L_ab7e4;
 L_aad88:
-    hitm = lwu(OV(0x00173e58));
+    hitm = coll_hit_moby();
     if (hitm == 0) goto L_aaed4;
     if (lh(hitm + 0xa6) != lh(m + 0xa6)) goto L_aaeb8;
     // a mine against a mine: pushed apart
-    vec3_sub(V(OV(0x00173e80)), V(pos), V(hitm + 0x10));
+    {
+        Vec4 n = coll_hit_normal();
+        vec3_sub(n, V(pos), V(hitm + 0x10));
+        coll_hit_set_normal(n);
+    }
     if (lwc1(pv + 8) < lwc1(0x0015ed6c) * u2f(0xc11ccccdu)) {
         sb(m + 0xbc, 1);
-        V(pos) = V(OV(0x00173e60));
-        vec3_reflect(V(sp + 0xc0), V(pv), V(OV(0x00173e80)));
+        V(pos) = coll_hit_point();
+        vec3_reflect(V(sp + 0xc0), V(pv), coll_hit_normal());
         vec3_set_length(V(sp + 0xc0), V(sp + 0xc0), lwc1(0x0015ed6c) + lwc1(0x0015ed6c));
-        vec3_set_length(V(sp + 0xe0), V(OV(0x00173e80)), 1.0f);
+        vec3_set_length(V(sp + 0xe0), coll_hit_normal(), 1.0f);
         goto L_ab7e8;
     }
-    V(pos) = V(OV(0x00173e60));
-    vec3_set_length(V(sp + 0x120), V(OV(0x00173e80)), lwc1(0x0015ed70) * u2f(0x411b3333u));
+    V(pos) = coll_hit_point();
+    vec3_set_length(V(sp + 0x120), coll_hit_normal(), lwc1(0x0015ed70) * u2f(0x411b3333u));
     vec3_add(V(pos), V(pos), V(sp + 0x120));
-    vec3_reflect(V(pv), V(pv), V(OV(0x00173e80)));
+    vec3_reflect(V(pv), V(pv), coll_hit_normal());
     vec3_scale(V(pv), V(pv), u2f(0x3ecccccdu));
-    vec3_set_length(V(sp + 0x120), V(OV(0x00173e80)), 1.0f);
+    vec3_set_length(V(sp + 0x120), coll_hit_normal(), 1.0f);
     (void)vec3_dot(V(sp + 0x120), V(sp + 0xe0));
-    V(sp + 0x130) = V(OV(0x00173e80));
+    V(sp + 0x130) = coll_hit_normal();
     goto L_ab198;
 L_aaeb8:
-    if (hitm == lwu(P + 0x2080)) goto L_aaed4;
+    if (hitm == hero_view().moby) goto L_aaed4;
     if (hitm != lwu(pv + 0x30)) goto L_aaee4;
 L_aaed0:
 L_aaed4:
-    if (lw(OV(0x00173e5c)) <= 0) goto L_ab7e8;
+    if (coll_hit_flags_signed() <= 0) goto L_ab7e8;
 L_aaee4:
     if (lh(pv + 0x50) != 0) goto L_aaf24;
     if (sub_001f35d8() == 0) goto L_aaf20;
@@ -305,19 +313,19 @@ L_aaee4:
 L_aaf20:
 L_aaf24:
     sb(m + 0xbc, 1);
-    V(pos) = V(OV(0x00173e60));
-    vec3_reflect(V(sp + 0xc0), V(pv), V(OV(0x00173e80)));
+    V(pos) = coll_hit_point();
+    vec3_reflect(V(sp + 0xc0), V(pv), coll_hit_normal());
     vec3_set_length(V(sp + 0xc0), V(sp + 0xc0), lwc1(0x0015ed6c) + lwc1(0x0015ed6c));
-    vec3_set_length(V(sp + 0xe0), V(OV(0x00173e80)), 1.0f);
+    vec3_set_length(V(sp + 0xe0), coll_hit_normal(), 1.0f);
     goto L_ab7e8;
 L_aaf88:
-    if (lwu(OV(0x00173e58)) != 0) s6 = moby_pvar_word2(lwu(OV(0x00173e58)));
-    V(pos) = V(OV(0x00173e60));
-    vec3_set_length(V(sp + 0x120), V(OV(0x00173e80)), lwc1(0x0015ed70) * u2f(0x411b3333u));
+    if (coll_hit_moby() != 0) s6 = moby_pvar_word2(coll_hit_moby());
+    V(pos) = coll_hit_point();
+    vec3_set_length(V(sp + 0x120), coll_hit_normal(), lwc1(0x0015ed70) * u2f(0x411b3333u));
     f20 = 0.0f;
     vec3_add(V(pos), V(pos), V(sp + 0x120));
     V(sp + 0x150) = V(pv);
-    vec3_reflect(V(pv), V(pv), V(OV(0x00173e80)));
+    vec3_reflect(V(pv), V(pv), coll_hit_normal());
     vec3_scale(V(pv), V(pv), u2f(0x3f19999au));
     swc1(pv + 8, lwc1(pv + 8) * 0.5f);
     if (lwc1(pv + 0x6c) == f20) {
@@ -327,7 +335,7 @@ L_aaf88:
         swc1(pv + 0x70, t);
         sw(pv + 0x74, lwu(OV(0x0015f5cc)));
     }
-    vec3_set_length(V(sp + 0x120), V(OV(0x00173e80)), 1.0f);
+    vec3_set_length(V(sp + 0x120), coll_hit_normal(), 1.0f);
     if (vec3_dot(V(sp + 0x120), V(sp + 0xe0)) > u2f(0x3f34fdf4u) && lwc1(sp + 0x158) < 0.0f) {
         const float fl = floor_probe_v(0.5f, V(pos), 0);
         if (lwc1(m + 0x18) < fl) swc1(m + 0x18, fl);
@@ -338,11 +346,11 @@ L_aaf88:
             vec_clear(V(pv));
             sb(m + 0x20, lbu(m + 0x20) | 4);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
-            const uint32_t hm = lwu(OV(0x00173e58));
+            const uint32_t hm = coll_hit_moby();
             if (hm != 0 && s6 != 0) sw(pv + 0x4c, hm);
         }
     }
-    V(sp + 0x130) = V(OV(0x00173e80));
+    V(sp + 0x130) = coll_hit_normal();
 L_ab198:
     // tilt toward the surface: the normal (sp130) in the mine's frame (yaw m+0x48)
     do {
@@ -374,8 +382,8 @@ L_ab268:
             if (st == 0xfe || st == 0xfd) {
                 sb(m + 0xbc, 1);
                 sw(pv + 0x4c, 0);
-            } else if (lwu(OV(0x00173e58)) != 0) {
-                s6 = moby_pvar_word2(lwu(OV(0x00173e58)));
+            } else if (coll_hit_moby() != 0) {
+                s6 = moby_pvar_word2(coll_hit_moby());
                 if (s6 == 0) goto L_ab2f0;
                 (void)sub_00260400(m, lwu(pv + 0x4c), pos, m + 0x40, pos, m + 0x40);
             }
@@ -383,8 +391,8 @@ L_ab268:
         L_ab2f0:
             sb(m + 0x20, 1);
             if (lw(pv + 0x68) != -1) {
-                const uint32_t e = 0x0013e550u + static_cast<uint32_t>(lw(pv + 0x68)) * 0x70u;
-                if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(lw(pv + 0x68));
+                const SoundSlotView& e = sound_view().slots[lw(pv + 0x68)];
+                if (e.moby == m && e.state != 0) sub_0028d918(lw(pv + 0x68));
             }
             sw(pv + 8, 0);
             sw(pv + 0x68, 0xffffffffu);
@@ -397,15 +405,15 @@ L_ab268:
         if (lwc1(m + 0x18) - f3 < lwc1(0x0015ed70) * u2f(0x42200000u)) {
             swc1(m + 0x18, f3);
             sh(pv + 0x34, 0);
-            if (lwu(OV(0x00173e58)) == 0) goto L_ab42c;
-            if (moby_pvar_word2(lwu(OV(0x00173e58))) == 0) goto L_ab42c;
-            sw(pv + 0x4c, lwu(OV(0x00173e58)));
+            if (coll_hit_moby() == 0) goto L_ab42c;
+            if (moby_pvar_word2(coll_hit_moby()) == 0) goto L_ab42c;
+            sw(pv + 0x4c, coll_hit_moby());
             goto L_ab428;
         }
         sb(m + 0x20, 1);
         if (lw(pv + 0x68) != -1) {
-            const uint32_t e = 0x0013e550u + static_cast<uint32_t>(lw(pv + 0x68)) * 0x70u;
-            if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(lw(pv + 0x68));
+            const SoundSlotView& e = sound_view().slots[lw(pv + 0x68)];
+            if (e.moby == m && e.state != 0) sub_0028d918(lw(pv + 0x68));
         }
         sw(pv + 8, 0);
         sw(pv + 0x68, 0xffffffffu);
@@ -431,8 +439,8 @@ L_ab42c:
             if ((lbu(m + 0x20) & 0x10) != 0) {
                 sb(m + 0x20, 1);
                 if (lw(pv + 0x68) != -1) {
-                    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(lw(pv + 0x68)) * 0x70u;
-                    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(lw(pv + 0x68));
+                    const SoundSlotView& e = sound_view().slots[lw(pv + 0x68)];
+                    if (e.moby == m && e.state != 0) sub_0028d918(lw(pv + 0x68));
                 }
                 sw(pv + 8, 0);
                 sw(pv + 0x54, 0);
@@ -479,7 +487,7 @@ L_ab42c:
         V(sp + 0x170) = V(pos);
         swc1(sp + 0x178, lwc1(sp + 0x178) + u2f(0x3eb33333u));
         if (mobys_in_sphere(sp + 0x170, u2f(0x3eb33333u), 0x10, m, sp + 0x140) != 0) {
-            const uint32_t hm = lwu(OV(0x00173e58));
+            const uint32_t hm = coll_hit_moby();
             if (hm != 0) {
                 const int32_t c = lh(hm + 0xa6);
                 if (c != 0x363 && c != 0x4a && c != 0x458 && c != 0x365 && c != 0x367) sb(m + 0xbc, 1);
@@ -488,7 +496,7 @@ L_ab42c:
         V(sp + 0x170) = V(pos);
         swc1(sp + 0x178, lwc1(sp + 0x178) + u2f(0x3e800000u));
         if (sphere_collide(sp + 0x170, u2f(0x3e800000u), 0, m) != 0) {
-            vec3_sub(V(sp + 0x180), V(OV(0x00173e70)), V(sp + 0x170));
+            vec3_sub(V(sp + 0x180), coll_hit_pushed(), V(sp + 0x170));
             vec3_add(V(pos), V(pos), V(sp + 0x180));
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x58))) != 0) sb(m + 0xbc, 1);
@@ -523,8 +531,8 @@ L_ab7e8:
         sb(m + 0xbc, 1);
         goto L_abba0;
     }
-    if (vec2_distance(V(lwu(P + 0x2080) + 0x10), V(pos)) < u2f(0x3f400000u)) {
-        const float d = abs_f(lwc1(m + 0x18) - lwc1(P + 0x88));
+    if (vec2_distance(V(hero_view().moby + 0x10), V(pos)) < u2f(0x3f400000u)) {
+        const float d = abs_f(lwc1(m + 0x18) - hero_view().pos.z);
         if (d < u2f(0x3e800000u)) {
             if ((lbu(m + 0x20) & 0x10) != 0) {
                 sb(m + 0xbc, 1);
@@ -533,19 +541,19 @@ L_ab7e8:
         }
     }
     // 2ab8e0
-    if (vec3_distance(V(lwu(P + 0x2080) + 0x10), V(pos)) < u2f(0x3f400000u)) {
+    if (vec3_distance(V(hero_view().moby + 0x10), V(pos)) < u2f(0x3f400000u)) {
         // the hero is on it: it is pushed out of him (a walker step)
-        vec3_sub(V(sp + 0x140), V(pos), V(lwu(P + 0x2080) + 0x10));
+        vec3_sub(V(sp + 0x140), V(pos), V(hero_view().moby + 0x10));
         V(sp + 0x120) = V(sp + 0x140);
         vec3_set_length(V(sp + 0x120), V(sp + 0x120), u2f(0x3f400000u));
-        vec3_add(V(sp + 0x140), V(lwu(P + 0x2080) + 0x10), V(sp + 0x120));
+        vec3_add(V(sp + 0x140), V(hero_view().moby + 0x10), V(sp + 0x120));
         V(sp + 0x130) = V(sp + 0x140);
         (void)walker_step(m, pos, sp + 0x130, 0, u2f(0x3ecccccdu), u2f(0x3e800000u), u2f(0x3e800000u), u2f(0x3f060a92u));
         goto L_abba4;
     }
     // 2ab990: the targets list: the nearest one in reach arms the mine
     s6 = 0;
-    f21 = (int_to_float(lbu(0x0013e531)) + 1.0f) * u2f(0x40800000u);
+    f21 = (int_to_float(inventory_view().gold[0x11]) + 1.0f) * u2f(0x40800000u);
     if (lwu(pv + 0x78) != 0) f21 = f21 * u2f(0x40400000u);
     s7 = 0;
     s1 = lwu(OV(0x001aba00));
@@ -650,12 +658,12 @@ L_abbf8:
     } while (false);
     if (lbu(m + 0xbc) == 0) goto L_ac8ac;
     // ---- the blast
-    f27 = vec2_distance(V(pos), V(OV(0x00166dc0)));
+    f27 = vec2_distance(V(pos), camera_view().position.ref());
     if (lh(pv + 0x50) == 0) {
-        const float radius = (int_to_float(lbu(0x0013e531)) * 0.5f + 1.0f);
+        const float radius = (int_to_float(inventory_view().gold[0x11]) * 0.5f + 1.0f);
         const int32_t n = mobys_in_sphere(pos, radius + radius, 0x10, m, 0);
         V(sp + 0x120) = V(m + 0x10);
-        moby_list_hit_v(m, V(sp + 0x120), OV(0x00177f00), n, 0, 0x810000u, 4, 1, 3.0f, 0.25f, 1.5f);
+        moby_list_hit_coll(m, V(sp + 0x120), n, 0, 0x810000u, 4, 1, 3.0f, 0.25f, 1.5f);
     }
     {
         const float fl = floor_probe_20_v(V(pos));
@@ -663,12 +671,12 @@ L_abbf8:
             if (fl + 2.0f < lwc1(m + 0x18)) {
                 // an air burst
                 vec_clear(V(sp + 0x120));
-                explosion_effect(m, sp + 0x120, 0, 3, 3, 5, 2, 0, 1, -1, lbu(0x0013e531), 0.0f, 0.0f, 2.0f, 1.0f, 4.0f, 1.0f, 7.0f);
+                explosion_effect(m, sp + 0x120, 0, 3, 3, 5, 2, 0, 1, -1, inventory_view().gold[0x11], 0.0f, 0.0f, 2.0f, 1.0f, 4.0f, 1.0f, 7.0f);
                 goto L_ac79c;
             }
             // a ground burst: the dust / smoke / fire sprays
             {
-                f22 = int_to_float(lbu(0x0013e531)) * 0.5f + 1.0f;
+                f22 = int_to_float(inventory_view().gold[0x11]) * 0.5f + 1.0f;
                 const int32_t cnt = float_to_int(f27 * u2f(0x41700000u));
                 if (cnt <= 0) goto L_ac798;
                 int32_t s8 = cnt;
@@ -708,7 +716,7 @@ L_abbf8:
                     } while (false);
                     switch (kind) {
                     case 0: {
-                        const uint32_t c0 = color_swap_channels(0x1f101820u, lbu(0x0013e531));
+                        const uint32_t c0 = color_swap_channels(0x1f101820u, inventory_view().gold[0x11]);
                         const float sz = rand_range_f(u2f(0x48435000u), u2f(0x48927c00u)) * f22;
                         const int32_t a = frame_scale_i(0xb4);
                         const int32_t b = frame_scale_i(0xf0);
@@ -717,8 +725,8 @@ L_abbf8:
                         break;
                     }
                     case 1: {
-                        const uint32_t c0 = color_swap_channels(0x3f081020u, lbu(0x0013e531));
-                        const uint32_t c1 = color_swap_channels(0x0f081020u, lbu(0x0013e531));
+                        const uint32_t c0 = color_swap_channels(0x3f081020u, inventory_view().gold[0x11]);
+                        const uint32_t c1 = color_swap_channels(0x0f081020u, inventory_view().gold[0x11]);
                         const float sz = rand_range_f(u2f(0x47435000u), u2f(0x47c35000u)) * f22;
                         const int32_t a = frame_scale_i(0xb4);
                         (void)spawn_particle_10(s4, sp + 0x130, c0, c1, static_cast<uint32_t>(a), 1u, sz);
@@ -727,8 +735,8 @@ L_abbf8:
                     case 2: {
                         const int32_t rr = rand_mod(0x64);
                         const uint32_t sel = 0x27 < rr ? 0x2f486078u : 0x5ff8f8f8u;
-                        const uint32_t c0 = color_swap_channels(sel, lbu(0x0013e531));
-                        const uint32_t c1 = color_swap_channels(0x0f000020u, lbu(0x0013e531));
+                        const uint32_t c0 = color_swap_channels(sel, inventory_view().gold[0x11]);
+                        const uint32_t c1 = color_swap_channels(0x0f000020u, inventory_view().gold[0x11]);
                         const float sz = f22 * u2f(0x48127c00u);
                         const int32_t a = frame_scale_i(0x1e);
                         const int32_t b = frame_scale_i(0x2d);
@@ -739,8 +747,8 @@ L_abbf8:
                     case 3: {
                         uint32_t s2 = rgba_lerp_ovl(0x7f000000u, 0x7f182030u, rand_range_f(u2f(0x3e800000u), f23));
                         uint32_t s1c = rgba_lerp_ovl(0u, 0x005f5f5fu, rand_range_f(0.5f, f23));
-                        s2 = color_swap_channels(s2, lbu(0x0013e531));
-                        s1c = color_swap_channels(s1c, lbu(0x0013e531));
+                        s2 = color_swap_channels(s2, inventory_view().gold[0x11]);
+                        s1c = color_swap_channels(s1c, inventory_view().gold[0x11]);
                         const float r3 = rand_range_f(0.0f, f23) * lwc1(0x0015ed6c);
                         const float yaw2 = rand_angle();
                         vec_from_spherical_v(V(sp + 0x130), r3, f21, yaw2);
@@ -831,8 +839,8 @@ L_abbf8:
             V(sp + 0x130) = V(m + 0x10);
             swc1(sp + 0x138, f22);
             swc1(sp + 0x148, rr2);
-            const uint32_t c0 = color_swap_channels(s1c, lbu(0x0013e531));
-            const uint32_t c1 = color_swap_channels(s2c, lbu(0x0013e531));
+            const uint32_t c0 = color_swap_channels(s1c, inventory_view().gold[0x11]);
+            const uint32_t c1 = color_swap_channels(s2c, inventory_view().gold[0x11]);
             const float sz = rand_range_f(u2f(0x46f61801u), u2f(0x474d1400u));
             const int32_t a = frame_scale_i(0x5a);
             const int32_t b = frame_scale_i(0x96);
@@ -847,13 +855,13 @@ L_ac798:
 L_ac79c:
     sb(m + 0xbc, 0);
 L_ac7a0:
-    if (lbu(0x0013e531) != 0) (void)moby_sound_start(3, 0, m);
+    if (inventory_view().gold[0x11] != 0) (void)moby_sound_start(3, 0, m);
     else (void)moby_sound_start(2, 0, m);
-    if (f27 < u2f(0x41a00000u)) swc1(OV(0x00166de0), u2f(0x3ecccccdu) - f27 * u2f(0x3c8f5c29u));
-    else swc1(OV(0x00166de0), u2f(0x3d4cccd0u));
-    sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x19)));
-    (void)vec3_distance(V(pos), V(P + 0x80));
-    if (lbu(0x0013e531) != 0) (void)effect_spawn(sp + 0x70, pos, 0, 0);
+    if (f27 < u2f(0x41a00000u)) camera_view().shake.x = u2f(0x3ecccccdu) - f27 * u2f(0x3c8f5c29u);
+    else camera_view().shake.x = u2f(0x3d4cccd0u);
+    camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x19)));
+    (void)vec3_distance(V(pos), hero_view().pos.ref());
+    if (inventory_view().gold[0x11] != 0) (void)effect_spawn(sp + 0x70, pos, 0, 0);
     else (void)effect_spawn(sp + 0x20, pos, 0, 0);
     moby_list_remove(m, OV(0x001b07b0));
 L_retire:

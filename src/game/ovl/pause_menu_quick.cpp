@@ -1,5 +1,6 @@
 // Ported overlay code: the Quick Select page's ring and the Items page's statistics panel (see
 // pause_menu_pages.h).
+#include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/level_slots.h>
@@ -9,14 +10,13 @@
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};   // the menu's state
 constexpr uint32_t PAD = 0x0013c940;  // pad 1
-constexpr OvConst<0x00166dc0u> CAM{};  // the camera's position
-constexpr uint32_t QS = 0x00141ea0;   // the quick select's 8 items
 // orig: (helper) repeated in 0x0027a3e8 / 0x0027a610: the C remainder by 8 the original computes
 // with a shift (x - ((x < 0 ? x + 7 : x) >> 3 << 3))
 int32_t rem8(int32_t x) { return x - (((x < 0 ? x + 7 : x) >> 3) << 3); }
@@ -79,7 +79,7 @@ int32_t menu_quick_update(uint32_t w) {
     if ((lwu(PAD + 0x1c4) & 4) != 0) sw(w + 0x50, static_cast<uint32_t>(rem8(lw(w + 0x50) + 7)));
     if (lw(w + 0x50) != old) moby_sound_start(1, 0x11, lwu(w + 0x14));
     if (item == 0) return 0;
-    if (lbu(0x0013d4c0 + static_cast<uint32_t>(item)) == 0) return 0;
+    if (inventory_view().owned[static_cast<uint32_t>(item)] == 0) return 0;
     if ((lwu(PAD + 0x1c4) & 0x40) == 0) return 0;
     constexpr uint32_t S = 0x00141848;
     const uint32_t uses = lhu(S + 0xa8);
@@ -120,7 +120,7 @@ int32_t menu_quick_focus_in(uint32_t w) {
 // orig: 0x0027a6a8
 int32_t menu_quick_focus_out(uint32_t w) {
     if (quick_rings_menu_focus_out(w)) return 0;  // (enhancement: ring 2 or 3 edited, src/host/quick_rings.h)
-    for (uint32_t i = 0; i < 8; ++i) sw(QS + i * 4, lwu(w + 0x30 + i * 4));
+    for (uint32_t i = 0; i < 8; ++i) inventory_view().ring[i] = lwu(w + 0x30 + i * 4);
     return 0;
 }
 
@@ -149,7 +149,7 @@ int32_t menu_quick_draw(uint32_t w) {
             gs_flat_rect(px - 0xf, py - 0xf, px + 0xf, py + 0xf, 0x40404040ull, 0);
             continue;
         }
-        const int32_t f = hud_frame(lhu(OV(0x00179ac0) + static_cast<uint32_t>(item * 0x4c) + 0x38), lbu(0x0013e520 + static_cast<uint32_t>(item)) != 0 ? 4 : 0);
+        const int32_t f = hud_frame(lhu(OV(0x00179ac0) + static_cast<uint32_t>(item * 0x4c) + 0x38), inventory_view().gold[static_cast<uint32_t>(item)] != 0 ? 4 : 0);
         hud_sprite(f, cvt_w_s(x) - 0x11, cvt_w_s(y) - 0x11, 0x20, 0x20, 0x80);
     }
     hud_sprite(hud_frame(0xe99e, 0), 8, 0x27, 0x20, -0x20, 0x80);
@@ -175,11 +175,11 @@ int32_t menu_stats_focus_in(uint32_t w) {
     sw(w + 0x44, m);
     sh(m + 0x34, 0);
     const uint32_t d = lwu(m + 0x78);
-    swc1(m + 0x10, fpu_add(lwc1(CAM), 8.0f));
-    swc1(m + 0x14, fpu_add(lwc1(CAM + 4), 0.5f));
+    swc1(m + 0x10, fpu_add(camera_view().position.x, 8.0f));
+    swc1(m + 0x14, fpu_add(camera_view().position.y, 0.5f));
     swc1(m + 0x44, u2f(0xbff33333));
     sw(m + 0x74, OVF(0x0027cd68));
-    swc1(m + 0x18, fpu_sub(lwc1(CAM + 8), u2f(0x3dcccccd)));
+    swc1(m + 0x18, fpu_sub(camera_view().position.z, u2f(0x3dcccccd)));
     sw(d, w);
     return 0;
 }

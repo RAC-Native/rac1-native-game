@@ -1,10 +1,12 @@
 // Ported overlay code: the screen-space effects (see screen_effects.h).
+#include <game/hero/hero.h>
 #include <game/ovl/screen_effects.h>
 
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -17,11 +19,11 @@ uint64_t sx64(int32_t v) { return static_cast<uint64_t>(static_cast<int64_t>(v))
 void screen_project(uint32_t out, uint32_t in) {
     Mat4 t;
     mat4_identity(t);
-    t.r[3].x = fpu_mul(-lwc1(OV(0x00166dc0)), 1024.0f);
-    t.r[3].y = fpu_mul(-lwc1(OV(0x00166dc4)), 1024.0f);
-    t.r[3].z = fpu_mul(-lwc1(OV(0x00166dc8)), 1024.0f);
+    t.r[3].x = fpu_mul(-camera_view().position.x, 1024.0f);
+    t.r[3].y = fpu_mul(-camera_view().position.y, 1024.0f);
+    t.r[3].z = fpu_mul(-camera_view().position.z, 1024.0f);
     Mat4 m;
-    mat4_mul(m, M(OV(0x00166cc0)), t);
+    mat4_mul(m, camera_view().view_matrices[1].ref(), t);
     Vec4 p;
     vec3_scale(p, V(in), 1024.0f);
     p.w = 1.0f;
@@ -127,7 +129,7 @@ void screen_effect_draw(uint32_t e, float x, float y) {
 // orig: 0x001ee040
 void screen_effects_draw() {
     constexpr OvConst<0x00169040u> L{};
-    if (lw(0x001413d4) == 0x72) sw(L + 0xc0, 0);
+    if (hero_view().state == 0x72) sw(L + 0xc0, 0);
     if (lw(L + 0xc0) == 0) return;
     const float cx = int_to_float(lw(0x0013e508)), cy = int_to_float(lw(0x0013e50c));
     const uint32_t sp = ee_stack_alloc(0x20);

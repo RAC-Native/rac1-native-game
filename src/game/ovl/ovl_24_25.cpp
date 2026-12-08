@@ -1,14 +1,20 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/collision/collision.h>
 #include <game/enhance/sections.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <runtime/kernel/bootstrap.h>
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -134,7 +140,7 @@ void sub_00259888(float f, uint32_t dst, int32_t a, int32_t b, uint32_t src) {
 uint32_t sub_0025a420(uint32_t moby, uint32_t mask, int32_t clear) {
     const uint32_t idx = lbu(moby + 0xa4);
     if (idx == 0xff) return 0;
-    const uint32_t e = OV(0x00178100) + (idx << 6);
+    const uint32_t e = coll_contact(idx);
     const uint32_t owner = lwu(e + 0x34);
     if (owner != moby) return 0;
     if ((lwu(e + 0x24) & mask) != 0) return e;
@@ -154,7 +160,7 @@ uint32_t moby_pvar_word0(uint32_t moby) {
 }
 
 // orig: 0x0025d1b8
-void moby_copy_hero_color(uint32_t moby) { sd(moby + 0x38, ld(lwu(g::HERO_MOBY) + 0x38)); }
+void moby_copy_hero_color(uint32_t moby) { sd(moby + 0x38, ld(hero_view().moby + 0x38)); }
 
 // orig: 0x0025e3b8 — moby pointer inside [*(gp-0x6c28), *(gp-0x6c20)] and class 500..540.
 int32_t moby_in_range_class_500(uint32_t moby) {
@@ -242,13 +248,13 @@ float approach_f(uint32_t p, float target, float step) {
 // step goes towards.
 int32_t step_index(uint32_t count, int32_t cur, int32_t delta, int32_t wrap) {
     if (wrap != 0) {
-        const int32_t n = lw(count);
+        const int32_t n = lvd::path_n(count);
         const int32_t v = static_cast<int32_t>(static_cast<uint32_t>(cur) + static_cast<uint32_t>(delta) + static_cast<uint32_t>(n));
         return n == 0 ? v : (n == -1 ? 0 : v % n);
     }
     const int32_t v = static_cast<int32_t>(static_cast<uint32_t>(cur) + static_cast<uint32_t>(delta));
     if (delta < 0) return -1 < v ? v : 0;
-    const int32_t last = lw(count) - 1;
+    const int32_t last = lvd::path_n(count) - 1;
     return last < v ? last : v;
 }
 
@@ -372,7 +378,7 @@ float floor_probe_v(float up, const Vec4& pos, uint32_t flags) {
     Vec4 hi = pos;
     hi.z = hi.z + up;
     if (segment_collide_v(hi, lo, flags | 2, 0, nullptr) == 0) return 0.0f;
-    return lwc1(OV(0x00173e68));
+    return coll_hit_point().z;
 }
 // orig: 0x00259698 (EE-address form)
 float floor_probe(float up, uint32_t pos, uint32_t flags) { return floor_probe_v(up, V(pos), flags); }
@@ -516,13 +522,13 @@ uint32_t sub_0024f028(uint32_t moby, uint32_t idx) {
 // under gravity g: -((a.z - b.z) + g t^2 / 2) / t (0 when t is 0); *t_out = t when given.
 float sub_0025abf0(uint32_t a, uint32_t b, float* t_out, float speed, float g) {
     Vec4 d;
-    vec3_sub(d, V(b), V(a));
+    vec3_sub(d, lvd::path_row(b), V(a));
     const float t = fpu_div(vec2_length(d), speed);
     if (t_out != nullptr) *t_out = t;
     if (t == 0.0f) return 0.0f;
     // (the EE FPU's mul / add / sub: a divide by speed 0 gives t = FLT_MAX, and t * t clamps, it does not overflow to Inf)
     const float k = fpu_mul(fpu_mul(g, fpu_mul(t, t)), 0.5f);
-    const float r = -fpu_add(fpu_sub(lwc1(a + 8), lwc1(b + 8)), k);
+    const float r = -fpu_add(fpu_sub(lwc1(a + 8), lvd::path_f32(b + 8)), k);
     return fpu_div(r, t);
 }
 
@@ -613,22 +619,24 @@ int32_t solve_quadratic(float* r_hi, float* r_lo, float a, float b, float c) {
 
 // orig: 0x0025b798 — damped spring: *p += k t - d *p, clamped to +-vmax (if vmax > 0) and to
 // +-|t|. Returns +|t| when clamped to it from above, -|t| otherwise.
-float spring_step(uint32_t p, float t, float k, float d, float vmax) {
-    float v = lwc1(p) + (k * t - d * lwc1(p));
-    swc1(p, v);
+float spring_step_cell(F32Cell p, float t, float k, float d, float vmax) {
+    float v = p.get() + (k * t - d * p.get());
+    p.set(v);
     if (0.0f < vmax) {
-        if (vmax < v) swc1(p, vmax);
-        else if (v < -vmax) swc1(p, -vmax);
+        if (vmax < v) p.set(vmax);
+        else if (v < -vmax) p.set(-vmax);
     }
-    if (abs_f(t) < lwc1(p)) {
+    if (abs_f(t) < p.get()) {
         const float r = abs_f(t);
-        swc1(p, r);
+        p.set(r);
         return r;
     }
     const float lo = -abs_f(t);
-    if (lwc1(p) < lo) swc1(p, -abs_f(t));
+    if (p.get() < lo) p.set(-abs_f(t));
     return lo;
 }
+// orig: 0x0025b798 (EE-address form)
+float spring_step(uint32_t p, float t, float k, float d, float vmax) { return spring_step_cell(F32Cell::ee(p), t, k, d, vmax); }
 
 // orig: 0x0025bc00 — turn *ang towards target by at most `step` (direction rule of
 // sub_0025bb38); returns the remaining difference.
@@ -643,18 +651,23 @@ float turn_towards(uint32_t ang, int32_t dir, float target, float step) {
 
 // orig: 0x0025f960 — is pos inside the unit box `idx` (-1: none) of the table *(0x1600ec)
 // (128-byte entries: centre +0x30, inverse axes +0x40)?
-int32_t point_in_box(uint32_t pos, int32_t idx) {
+int32_t point_in_box_v(const Vec4& pos, int32_t idx) {
     if (idx == -1) return 0;
-    const uint32_t box = lwu(OV(0x001600ec)) + static_cast<uint32_t>(idx << 7);
+    const uint32_t box = lvd::box(lvd::BOXES, idx);
     Vec4 d;
-    vec3_sub(d, V(pos), V(box + 0x30));
+    vec3_sub(d, pos, lvd::shape_row(box + 0x30));
     d.w = 0.0f;
     Vec4 l;
-    mat3_transform(l, d, M(box + 0x40));
+    mat3_transform(l, d, lvd::shape_mat(box + 0x40));
     if (!(-1.0f <= l.x) || !(l.x <= 1.0f)) return 0;
     if (!(-1.0f <= l.y) || !(l.y <= 1.0f)) return 0;
     if (!(-1.0f <= l.z) || !(l.z <= 1.0f)) return 0;
     return 1;
+}
+// orig: 0x0025f960 (EE-address form; the point read only when there is a box)
+int32_t point_in_box(uint32_t pos, int32_t idx) {
+    if (idx == -1) return 0;
+    return point_in_box_v(V(pos), idx);
 }
 
 // orig: 0x0024a7e8 — screen position (1/512 units) for HUD slot idx (>= 100: alternate
@@ -696,18 +709,20 @@ float moby_anim_time(uint32_t m) {
 
 // orig: 0x0025b8c0 — spring p towards target with velocity *v (spring_step); snaps when
 // within vmax/100. Returns the remaining distance (0 after a snap).
-float spring_to_v(float& p, uint32_t v, float target, float k, float d, float vmax) {
-    spring_step(v, target - p, k, d, vmax);
-    const float n = p + lwc1(v);
+float spring_to_cell(float& p, F32Cell v, float target, float k, float d, float vmax) {
+    spring_step_cell(v, target - p, k, d, vmax);
+    const float n = p + v.get();
     const float rest = target - n;
     p = n;
     if (abs_f(rest) < vmax * u2f(0x3c23d70au)) {
         p = target;
-        sw(v, 0);
-        return lwc1(v);
+        v.set_word(0);
+        return v.get();
     }
     return rest;
 }
+// orig: 0x0025b8c0 (the velocity by its EE address)
+float spring_to_v(float& p, uint32_t v, float target, float k, float d, float vmax) { return spring_to_cell(p, F32Cell::ee(v), target, k, d, vmax); }
 // orig: 0x0025b8c0 (EE-address form)
 float spring_to(uint32_t p, uint32_t v, float target, float k, float d, float vmax) {
     return spring_to_v(*static_cast<float*>(ee_ram_ptr(p)), v, target, k, d, vmax);
@@ -885,25 +900,28 @@ int32_t sub_00256de0(uint32_t pos, float* t, int32_t* idx) {
 // orig: 0x00259bc8 L13:0x00265c30 — record an event for moby in the 64-entry ring 0x178100 (next index
 // *(0x173e54)), unless its current entry is stronger than `strength`. (Gemlik's build, its own ring and counter: the same
 // instructions, proved by batch 410.)
-void sub_00259bc8_v(uint32_t moby, uint32_t a, uint32_t b, uint32_t pos, const Vec4& dir, float strength) {
-    const uint32_t RING = OV(0x00178100), NEXT = OV(0x00173e54);
-    const uint32_t s = lwu(NEXT);
+void sub_00259bc8_vv(uint32_t moby, uint32_t a, uint32_t b, const Vec4& pos, const Vec4& dir, float strength) {
+    const uint32_t s = coll_contact_next();
     const uint32_t cur = lbu(moby + 0xa4);
     if (cur != 0xff) {
-        const uint32_t e = RING + (cur << 6);
+        const uint32_t e = coll_contact(cur);
         if (lwu(e + 0x34) == moby && strength < lwc1(e + 0x2c)) return;
     }
-    const uint32_t e = RING + (s << 6);
+    const uint32_t e = coll_contact(s);
     sw(e + 0x20, a);
     sw(e + 0x24, b);
     swc1(e + 0x2c, strength);
     sw(e + 0x34, moby);
     sw(e + 0x38, 0);
     sw(e + 0x30, u2f(0x38d1b717u) < vec3_length(dir) ? 1u : 0u);
-    lq_sq(e, pos);
+    ee_write<Vec4>(e & ~15u, pos);  // (the original's lq / sq of pos)
     V(e + 0x10) = dir;
     sb(moby + 0xa4, s);
-    sw(NEXT, (s + 1) & 0x3f);
+    coll_set_contact_next((s + 1) & 0x3f);
+}
+// orig: 0x00259bc8 (EE-address form of pos: its quadword at pos & ~15, read where the original's lq reads it)
+void sub_00259bc8_v(uint32_t moby, uint32_t a, uint32_t b, uint32_t pos, const Vec4& dir, float strength) {
+    sub_00259bc8_vv(moby, a, b, V(pos & ~15u), dir, strength);
 }
 // orig: 0x00259bc8 (EE-address form)
 void sub_00259bc8(uint32_t moby, uint32_t a, uint32_t b, uint32_t pos, uint32_t dir, float strength) {
@@ -996,23 +1014,27 @@ void sub_0024f440(uint32_t m, uint32_t set, uint32_t frame, uint32_t dst) {
 // orig: 0x0025bc98 — spring an angle `ang` towards target with angular velocity *vel
 // (spring_step) along the direction rule of sub_0025bb38 (dir 2: pick the side from the
 // signs); snaps when within vmax/100. Returns the remaining difference (0 after a snap).
-float spring_angle_v(float& ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax) {
+float spring_angle_cell(float& ang, F32Cell vel, int32_t dir, float target, float k, float d, float vmax) {
     if (dir == 2) {
         dir = 0;
         const float a = ang;
         if ((0.0f < target && a < 0.0f) || (target < 0.0f && 0.0f < a)) dir = target < 0.0f ? -1 : 1;
     }
     const float diff = sub_0025bb38(dir, target, ang);
-    spring_step(vel, diff, k, d, vmax);
-    const float n = angle_add(ang, lwc1(vel));
+    spring_step_cell(vel, diff, k, d, vmax);
+    const float n = angle_add(ang, vel.get());
     ang = n;
     const float rest = sub_0025bb38(dir, target, n);
     if (abs_f(rest) < vmax * u2f(0x3c23d70au)) {
         ang = target;
-        sw(vel, 0);
-        return lwc1(vel);
+        vel.set_word(0);
+        return vel.get();
     }
     return rest;
+}
+// orig: 0x0025bc98 (the velocity by its EE address)
+float spring_angle_v(float& ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax) {
+    return spring_angle_cell(ang, F32Cell::ee(vel), dir, target, k, d, vmax);
 }
 // orig: 0x0025bc98 (EE-address form)
 float spring_angle(uint32_t ang, uint32_t vel, int32_t dir, float target, float k, float d, float vmax) {
@@ -1259,8 +1281,8 @@ int32_t path_advance_v(uint32_t path, Vec4& out, int32_t* idx, float* frac, int3
         step = -step;
         dir = -1;
     }
-    auto seg_len = [path](int32_t i) { return lwc1(path + static_cast<uint32_t>(i << 4) + 0x1c); };
-    int32_t n = lw(path);
+    auto seg_len = [path](int32_t i) { return lvd::path_f32(path + static_cast<uint32_t>(i << 4) + 0x1c); };
+    int32_t n = lvd::path_n(path);
     int32_t i = *idx;
     while (!(step == 0.0f) && (i != n - 1 || loop != 0)) {
         float f2;
@@ -1277,7 +1299,7 @@ int32_t path_advance_v(uint32_t path, Vec4& out, int32_t* idx, float* frac, int3
             step = 0.0f;
         } else {
             int32_t ni = i + dir;
-            const int32_t cnt = lw(path);
+            const int32_t cnt = lvd::path_n(path);
             if (!(ni < cnt) || ni < 0) ni = ee_rem(ni + cnt, cnt);
             if (dir == 1) {
                 const float rest = seg_len(*idx) - f2;
@@ -1288,24 +1310,24 @@ int32_t path_advance_v(uint32_t path, Vec4& out, int32_t* idx, float* frac, int3
                 step = step - f2;
                 *frac = seg_len(ni);
             }
-            if (dir == 1 ? *idx == lw(path) - 1 : *idx == 0) ended = 1;
+            if (dir == 1 ? *idx == lvd::path_n(path) - 1 : *idx == 0) ended = 1;
             *idx = ni;
         }
-        n = lw(path);
+        n = lvd::path_n(path);
         i = *idx;
     }
-    out = V(path + static_cast<uint32_t>(i << 4) + 0x10);
+    out = lvd::path_row(path + static_cast<uint32_t>(i << 4) + 0x10);
     if (i == n - 1 && loop == 0) {
         if (dir != -1) return 1;
         *idx = 0;
-        out = V(path + 0x10);
+        out = lvd::path_row(path + 0x10);
         *frac = 0.0f;
         return 1;
     }
     int32_t next = i + 1;
     if (!(next < n)) next = ee_rem(next, n);
     Vec4 d;
-    vec3_sub(d, V(path + static_cast<uint32_t>(next << 4) + 0x10), V(path + static_cast<uint32_t>(i << 4) + 0x10));
+    vec3_sub(d, lvd::path_row(path + static_cast<uint32_t>(next << 4) + 0x10), lvd::path_row(path + static_cast<uint32_t>(i << 4) + 0x10));
     vec3_set_length(d, d, *frac);
     vec3_add(out, out, d);
     return ended;
@@ -1362,12 +1384,12 @@ float closest_point_on_segment(uint32_t out, uint32_t p, uint32_t a, uint32_t b,
 void moby_update_sound(uint32_t m) {
     const uint32_t s = lbu(m + 0x7d);
     if (s != 0xff) {
-        const uint32_t e = 0x0013e550 + s * 0x70u;
-        if (lwu(e + 0x88) != m) {
+        const SoundSlotView& e = sound_view().slots[s];
+        if (e.moby != m) {
             sb(m + 0x7d, 0xff);
             return;
         }
-        if (lh(e + 0x7e) == static_cast<int32_t>(lbu(m + 0x7c))) return;
+        if (e.index == static_cast<int32_t>(lbu(m + 0x7c))) return;
         sub_0028d918(static_cast<int32_t>(s));
         sb(m + 0x7d, 0xff);
         return;
@@ -1766,7 +1788,7 @@ void item_class_load(uint32_t cls, int32_t buf) {
     }
     for (uint32_t item = 0; item < 0x25; ++item) {
         if (lwu(OV(0x00179ac0) + item * 0x4c + 0x10) != cls) continue;
-        if (lbu(0x0013e520 + item) == 0) return;
+        if (inventory_view().gold[item] == 0) return;
         const uint32_t c = lwu(slot);
         if (lbu(c + 6) == 0) return;
         const uint32_t sub = lwu(c) + lbu(c + 7) * 16u;
@@ -1779,21 +1801,24 @@ void item_class_load(uint32_t cls, int32_t buf) {
 
 // orig: 0x00259e58 — water/floor height under pos: the region height grid if any region covers
 // it, else the level's flat water disc (height 0x1612e8, centre 0x1612e0, radius 0x1612ec, within
-// 0.5 of pos.z), else pos.z; *n gets the surface normal (up when not from the grid). n may be null.
-float surface_height_v(uint32_t pos, Vec4* n) {
+// 0.5 of pos.z), else pos.z; *n gets the surface normal (up when not from the grid). n may be null. pos is read at each of
+// the original's loads (the address form hands its EE words).
+float surface_height_at(const Vec4& pos, Vec4* n) {
     if (lw(OV(0x001612d8)) != 0) {
-        float h = lwc1(pos + 8);
-        if (region_height_sample_v(&h, n, lwc1(pos + 0), lwc1(pos + 4), lwc1(pos + 8)) != 0) return h;
+        float h = pos.z;
+        if (region_height_sample_v(&h, n, pos.x, pos.y, pos.z) != 0) return h;
     }
-    bool disc = lw(OV(0x001612dc)) != 0 && abs_f(lwc1(pos + 8) - lwc1(OV(0x001612e8))) < 0.5f;
-    if (disc) disc = vec2_distance(V(pos), V(OV(0x001612e0))) < lwc1(OV(0x001612ec));
+    bool disc = lw(OV(0x001612dc)) != 0 && abs_f(pos.z - lwc1(OV(0x001612e8))) < 0.5f;
+    if (disc) disc = vec2_distance(pos, V(OV(0x001612e0))) < lwc1(OV(0x001612ec));
     if (disc) {
         if (n != nullptr) vec_set_unit_z(*n);
         return lwc1(OV(0x001612e8));
     }
     if (n != nullptr) vec_set_unit_z(*n);
-    return lwc1(pos + 8);
+    return pos.z;
 }
+// orig: 0x00259e58 (EE-address form of pos)
+float surface_height_v(uint32_t pos, Vec4* n) { return surface_height_at(V(pos), n); }
 // orig: 0x00259e58 — EE-address wrapper (n = 0: no normal)
 float surface_height(uint32_t pos, uint32_t n) { return surface_height_v(pos, n != 0 ? &V(n) : nullptr); }
 
@@ -1804,12 +1829,12 @@ float surface_height(uint32_t pos, uint32_t n) { return surface_height_v(pos, n 
 int32_t path_closest_point_v(uint32_t path, const Vec4& p, Vec4& out, int32_t* idx, float* dist, int32_t loop, float range, float step, float h) {
     int32_t cur = 0;
     float frac = 0.0f;
-    Vec4 walk = V(path + 0x10);
+    Vec4 walk = lvd::path_row(path + 0x10);
     Vec4 pp = p;
     float best_frac = 0.0f;
     int32_t best = 0;
     float best_d = sub_0025da70_v(walk, pp, h);
-    if (lw(path) == 0) {
+    if (lvd::path_n(path) == 0) {
         vec_clear(out);
         return 0;
     }
@@ -1837,34 +1862,34 @@ int32_t path_closest_point_v(uint32_t path, const Vec4& p, Vec4& out, int32_t* i
     best_d = u2f(0x4e6e6b28u);
     for (;;) {
         const Vec4 q = p;
-        const Vec4 v = V(path + 0x10 + static_cast<uint32_t>(cur) * 16);
+        const Vec4 v = lvd::path_row(path + 0x10 + static_cast<uint32_t>(cur) * 16);
         const float d = sub_0025da70_v(v, q, h);
         if (d < best_d) {
             best = cur;
             best_d = d;
         }
         if (cur == to) break;
-        cur = ee_rem(cur + 1, lw(path));
+        cur = ee_rem(cur + 1, lvd::path_n(path));
     }
     best_d = u2f(0x4e6e6b28u);
-    int32_t n = lw(path);
+    int32_t n = lvd::path_n(path);
     if (best > 0 || loop != 0) {
         const int32_t prev = ee_rem(best + n - 1, n);
-        best_d = closest_point_on_segment_v(out, p, path + 0x10 + static_cast<uint32_t>(prev) * 16, path + 0x10 + static_cast<uint32_t>(best) * 16, h);
+        best_d = closest_point_on_segment_r(out, p, lvd::path_row(path + 0x10 + static_cast<uint32_t>(prev) * 16), lvd::path_row(path + 0x10 + static_cast<uint32_t>(best) * 16), h);
         *idx = prev;
-        const Vec4 a = V(path + 0x10 + static_cast<uint32_t>(prev) * 16);
+        const Vec4 a = lvd::path_row(path + 0x10 + static_cast<uint32_t>(prev) * 16);
         const Vec4 o = out;
         *dist = sub_0025da70_v(a, o, 0.0f);
-        n = lw(path);
+        n = lvd::path_n(path);
     }
     if (!(best < n - 1) && loop == 0) return 1;
     const int32_t next = ee_rem(best + 1, n);
     Vec4 c;
-    const float d = closest_point_on_segment_v(c, p, path + 0x10 + static_cast<uint32_t>(best) * 16, path + 0x10 + static_cast<uint32_t>(next) * 16, h);
+    const float d = closest_point_on_segment_r(c, p, lvd::path_row(path + 0x10 + static_cast<uint32_t>(best) * 16), lvd::path_row(path + 0x10 + static_cast<uint32_t>(next) * 16), h);
     if (!(d < best_d)) return 1;
     out = c;
     *idx = best;
-    const Vec4 a = V(path + 0x10 + static_cast<uint32_t>(best) * 16);
+    const Vec4 a = lvd::path_row(path + 0x10 + static_cast<uint32_t>(best) * 16);
     const Vec4 o = out;
     *dist = sub_0025da70_v(a, o, 0.0f);
     return 1;
@@ -1990,8 +2015,8 @@ void moby_update_transform_kept(uint32_t m) { moby_transform_core(m, true); }
 namespace {
 // "in a vehicle/turret" test shared by the map conditions (sub-states 0x11/0x12 or +0x12e4 == 1)
 static bool hero_riding() {
-    if (static_cast<uint32_t>(lw(g::PLAYER + 0x208c) - 0x11) < 2u) return true;
-    return lbu(g::PLAYER + 0x12e4) == 1;
+    if (static_cast<uint32_t>(hero_view().substate - 0x11) < 2u) return true;
+    return hero_view().byte_12e4 == 1;
 }
 static int32_t flag_set(uint32_t a) { return lbu(a) != 0 ? 1 : 0; }
 }  // namespace
@@ -2011,14 +2036,14 @@ namespace {
 static int32_t mc_248bf0(int32_t x, int32_t y, float, float, float) { return map_side(x, y, 0xd3, 0xdb, 0x129, 0xf9); }
 // orig: 0x00248c48
 static int32_t mc_248c48(int32_t, int32_t y, float, float, float z) {
-    const bool sub10 = lw(g::PLAYER + 0x208c) == 0x10;
+    const bool sub10 = hero_view().substate == 0x10;
     const bool ride = hero_riding();
     if (y < 0xc8) return (39.5f <= z && z <= 42.5f && !ride) ? 1 : 0;
     return (87.0f <= z && !sub10) ? 1 : 0;
 }
 // orig: 0x00248d08
 static int32_t mc_248d08(int32_t x, int32_t, float, float, float z) {
-    const bool sub10 = lw(0x001413dc) == 0x10;
+    const bool sub10 = hero_view().substate == 0x10;
     if (x < 0x100) return flag_set(0x0013d396);
     return (58.0f <= z && z <= 86.0f && !sub10) ? 1 : 0;
 }
@@ -2125,7 +2150,7 @@ static int32_t mc_249630(int32_t x, int32_t y, float, float, float z) {
 // orig: 0x002496f8
 static int32_t mc_2496f8(int32_t, int32_t y, float, float, float) {
     if (y < 0x101) return flag_set(0x0013d3bd);
-    return lw(0x001413dc) == 0xf ? 1 : 0;
+    return hero_view().substate == 0xf ? 1 : 0;
 }
 // orig: 0x00249728
 static int32_t mc_249728(int32_t x, int32_t, float, float, float z) { return x < 0xe0 ? (47.75f <= z ? 1 : 0) : (z < 29.0f ? 1 : 0); }
@@ -2264,7 +2289,7 @@ void map_reveal(uint32_t pos) {
     if (!(-1 < level)) level = 0;
     if (!(level < 0x13)) level = 0;
     const bool ride = hero_riding();
-    const int32_t sub = lw(g::PLAYER + 0x208c);
+    const int32_t sub = hero_view().substate;
     const bool sub_f = sub == 0xf, sub_10 = sub == 0x10;
     int32_t allowed[16];
     for (uint32_t r = 0; r < 16; ++r) {
@@ -2273,7 +2298,7 @@ void map_reveal(uint32_t pos) {
         const uint32_t R = OV(0x00182ba0) + static_cast<uint32_t>(level) * 256 + r * 16;
         const float lo = lwc1(R + 0), hi = lwc1(R + 4);
         if (!(lo == hi)) {
-            const float hz = lwc1(lw(g::PLAYER + 0x2080) + 0x18);
+            const float hz = lwc1(hero_view().moby.as<int32_t>() + 0x18);
             if (hz < lo || hi < hz) {
                 allowed[r] = 0;
                 continue;
@@ -2289,7 +2314,7 @@ void map_reveal(uint32_t pos) {
         else if ((f & 8) != 0 && sub_10) ok = false;
         else if ((f & 0x10) != 0 && !sub_f) ok = false;
         else if ((f & 0x20) != 0 && sub_f) ok = false;
-        else if ((f & 0x40) != 0 && lh(g::PLAYER + 0x308) == 0) ok = false;
+        else if ((f & 0x40) != 0 && hero_view().half_308 == 0) ok = false;
         else if ((f & 0x80) != 0 && lw(OV(0x001844a8) + static_cast<uint32_t>(idx) * 4) == 0) ok = false;
         for (uint32_t b = 0; ok && b < 8; ++b) {
             if ((f & (0x100u << b)) == 0) continue;
@@ -2708,7 +2733,9 @@ uint32_t moby_pose_matrices(uint32_t m, int32_t n, int32_t out, uint32_t t8, uin
     uint32_t a3 = 0;  // what the key loops leave in $a3 (a later key halfword; 0x1f2868 stores it)
     auto sx16 = [](uint32_t a) { return static_cast<uint32_t>(static_cast<int32_t>(lh(a))); };
     constexpr uint32_t S = 0x70000000u;
-    // the caller's $t8 / $t9 are spilled here (lq/sq; their upper 96 bits taken as 0)
+    // the caller's $t8 / $t9 are spilled here (lq/sq; their upper 96 bits taken as 0: in the original the caller's MMI
+    // leftovers, e.g. 0x400 at 0x70003718 in one of batch 180's cases; read back only by this function's own restore, and the
+    // world cull's list at SPR 0x3700 is written before it is read: a harmless difference, #145)
     sd(S + 0x3700, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(t8))));
     sd(S + 0x3708, 0);
     sd(S + 0x3710, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(t9))));
@@ -3753,15 +3780,15 @@ int32_t moby_coll_flag8(uint32_t m) {
 // orig: 0x00259a88 — record a hit on moby m in the 64-entry ring at 0x178100 (next slot
 // *(0x173e54)), unless the moby's current record is newer (+0x1c below its +0x2c).
 void moby_hit_record_v(uint32_t m, const uint8_t* rec) {
-    const int32_t slot = lw(OV(0x00173e54));
+    const int32_t slot = static_cast<int32_t>(coll_contact_next());
     const uint32_t cur = lbu(m + 0xa4);
     float strength;
     std::memcpy(&strength, rec + 0x1c, 4);
     if (cur != 0xff) {
-        const uint32_t e = OV(0x00178100) + cur * 0x40;
+        const uint32_t e = coll_contact(cur);
         if (lwu(e + 0x34) == m && strength < lwc1(e + 0x2c)) return;
     }
-    const uint32_t e = OV(0x00178100) + static_cast<uint32_t>(slot) * 0x40;
+    const uint32_t e = coll_contact(slot);
     vec_clear(V(e));
     std::memcpy(ee_ram_ptr(e + 0x10), rec, 16);
     uint32_t w;
@@ -3780,7 +3807,7 @@ void moby_hit_record_v(uint32_t m, const uint8_t* rec) {
     sw(e + 0x30, w);
     sw(e + 0x34, m);
     sb(m + 0xa4, static_cast<uint32_t>(slot));
-    sw(OV(0x00173e54), static_cast<uint32_t>((slot + 1) & 0x3f));
+    coll_set_contact_next(static_cast<uint32_t>((slot + 1) & 0x3f));
 }
 // orig: 0x00259a88 (EE-address form)
 void moby_hit_record(uint32_t m, uint32_t rec) { moby_hit_record_v(m, static_cast<const uint8_t*>(ee_ram_ptr(rec))); }

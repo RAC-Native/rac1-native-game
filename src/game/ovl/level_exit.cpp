@@ -5,6 +5,8 @@
 // its callees. The function's loops (the loading screen's frames, the load's wait) run one pass a
 // host frame: level_exit_start / level_exit_frame / level_exit_finish.
 
+#include <game/hero/hero.h>
+#include <game/collision/collision.h>
 #include <game/ovl/memory_card.h>
 #include <host/level_slots.h>
 #include <game/ovl/ovl_reloc.h>
@@ -24,10 +26,12 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 #include <functional>
 #include <memory>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -245,7 +249,7 @@ void loading_screen_setup() {
     sh(G + 0x24, 0xffff);
     sw(G + 0x20, 4);
     swc1(OV(0x0015f3fc), 1.0f);
-    sw(0x001413d0, 0);
+    hero_view().moby = 0;
     sw(OV(0x001611cc), 0x00100000);
     sw(OV(0x0015f5d8), 0);
     sw(OV(0x0015f400), 0);
@@ -383,13 +387,13 @@ void loading_screen_setup() {
 // flag +0xc.
 // orig: 0x0028e540
 uint32_t flight_camera() {
-    const uint32_t SC = OV(0x0016c860), CAM = OV(0x00166dc0);
+    const uint32_t SC = OV(0x0016c860), CAM = camera_view().position.ee_addr();
     const uint32_t fr = lwu(SC + 0x54) + (lwu(SC + 0x38) << 5);
     const uint32_t s1 = fr + 0x10;
     const uint32_t flag = lbu(fr + 0xc);
     swc1(OV(0x0016caf0), lwc1(s1 + 0xc));
     projection_setup();
-    lq_sq(CAM, fr);
+    camera_view().position.copy_from_ee(fr);
     Mat4 r;
     vu0_unit_matrix(r);
     vu0_rot_matrix_x(r, r, lwc1(fr + 0x10));
@@ -406,7 +410,7 @@ uint32_t flight_camera() {
     swc1(V0 + 0x374, r.r[1].y);
     swc1(V0 + 0x358, -r.r[2].z);
     swc1(V0 + 0x368, -r.r[0].z);
-    if (cross != 0) vec3_cross_ba(V(CAM + 0x220), V(CAM + 0x230), V(CAM + 0x210));
+    if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
     return flag;
 }
 
@@ -434,7 +438,7 @@ void flight_sequence_update() {
         const int32_t lv = lw(0x0015ed84);
         if ((lv != 0 || level_slots_planet_arrival()) && !(lv == 1 && lbu(0x0013dd43) == 0)) {  // (enhancement: the same)
             snd_hold();
-            snd_play_sound(lwu(0x0015ed5c), lwu(G + 0x58), 0x400, 0, 0, 0, 0, 0x0013e5c0);
+            snd_play_sound(lwu(0x0015ed5c), lwu(G + 0x58), 0x400, 0, 0, 0, 0, sound_view().slots[0].ee_addr());  // (no reply: the slot's address only as the command's data)
             snd_release();
             snd_flush();
         }
@@ -658,7 +662,7 @@ void exit_to_loading_screen() {
 LevelExit level_exit_start() {
     int32_t lang = lw(0x0015ed88) - 1;
     if (!(-1 < lang)) lang = 0;
-    sw(OV(0x00173e50), lwu(OV(0x00173e50)) | 0x80000000u);
+    coll_set_query_counter(coll_query_counter() | 0x80000000u);
     sw(OV(0x0015f5c4), 6);
     sh(0x0013e056, 0);
     if (lbu(0x0013dd48) != 0 || !(lw(OV(0x0015f5c0)) < 8)) sh(0x0013e056, 1);
