@@ -688,13 +688,64 @@ void failure_part(const fs::path& tmp) {
     }
     fs::permissions(ro, fs::perms::owner_all, fs::perm_options::replace, ec);
 
-    // a marker that cannot be written (its .tmp's name is a folder): the store itself succeeds (the file is the save), the slot has
-    // no marker, so a card folder's older save of that slot could still be imported at the next start (written down as it is)
+    // a marker that cannot be written fails the store, before the file is touched. A slot that holds a save but has no marker (the
+    // marker taken away here): the marker's .tmp is a folder, so the marker cannot be made: not stored, the file as it was, loadable
+    // as before, nothing made but what stood there; the obstacle taken away: the next store works and makes the marker
     const fs::path mk = tmp / "marker";
+    CHECK(ss::slot_store(mk, kNtsc, 4, f));
+    const std::vector<uint8_t> mk_before = read_host(ss::slot_path(mk, 4));
+    fs::remove(ss::slot_marker_path(mk, 4), ec);
+    ss::Slots mk_shown{}, mk_after{};
+    const ss::LoadReport mk_rep = ss::card_slots(mk, kNtsc, tmp / "nocard", card, mk_shown);
+    CHECK(mk_rep.from_r1s == 1 && mk_shown[4].bin && mk_shown[4].bin_bytes == f.bin_bytes);
     fs::path mtmp = ss::slot_marker_path(mk, 4);
     mtmp += ".tmp";
-    fs::create_directories(mtmp);
-    CHECK(ss::slot_store(mk, kNtsc, 4, f) && fs::exists(ss::slot_path(mk, 4)) && !ss::slot_marked(mk, 4));
+    fs::create_directories(mtmp / "inside");
+    CHECK(!ss::slot_store(mk, kNtsc, 4, g));
+    CHECK(read_host(ss::slot_path(mk, 4)) == mk_before && fs::is_directory(mtmp) && !ss::slot_marked(mk, 4));
+    CHECK(names(mk) == std::vector<std::string>({"save4.r1s", "save4.used.tmp"}));
+    const ss::LoadReport mk_rep2 = ss::card_slots(mk, kNtsc, tmp / "nocard", card, mk_after);
+    CHECK(mk_rep2.from_r1s == 1 && mk_after[4].bin && mk_after[4].bin_bytes == mk_shown[4].bin_bytes);
+    // the marker made, then the file failing (its .tmp's name is a folder): the marker made by that store is taken away again, so the
+    // slot does not look used when it was not
+    fs::remove_all(mtmp, ec);
+    fs::path ftmp = ss::slot_path(mk, 4);
+    ftmp += ".tmp";
+    fs::create_directories(ftmp / "inside");
+    CHECK(!ss::slot_store(mk, kNtsc, 4, g));
+    CHECK(read_host(ss::slot_path(mk, 4)) == mk_before && !ss::slot_marked(mk, 4));
+    CHECK(names(mk) == std::vector<std::string>({"save4.r1s", "save4.r1s.tmp"}));
+    fs::remove_all(ftmp, ec);
+    CHECK(ss::slot_store(mk, kNtsc, 4, g) && ss::slot_marked(mk, 4) && read_host(ss::slot_path(mk, 4)) != mk_before);
+    CHECK(names(mk) == std::vector<std::string>({"save4.r1s", "save4.r1s.bak", "save4.used"}));
+    // a marker already there needs no write: with its .tmp's name a folder the store still works
+    fs::create_directories(mtmp / "inside");
+    CHECK(ss::slot_store(mk, kNtsc, 4, f));
+    CHECK(names(mk) == std::vector<std::string>({"save4.r1s", "save4.r1s.bak", "save4.used", "save4.used.tmp"}));
+    // a slot with no save and a marker whose own name is a folder: not stored, nothing made, the folder left; once it is gone the
+    // next store works and leaves the file and the marker only
+    const fs::path mk2 = tmp / "marker2";
+    const fs::path m3 = ss::slot_marker_path(mk2, 3);
+    fs::create_directories(m3 / "inside");
+    CHECK(!ss::slot_store(mk2, kNtsc, 3, f));
+    CHECK(fs::is_directory(m3) && !fs::exists(ss::slot_path(mk2, 3)));
+    CHECK(names(mk2) == std::vector<std::string>({"save3.used"}));
+    ss::Slots mk2_shown{};
+    const ss::LoadReport mk2_rep = ss::card_slots(mk2, kNtsc, tmp / "nocard", card, mk2_shown);
+    CHECK(mk2_rep.from_r1s == 0 && mk2_rep.imported == 0 && !mk2_shown[3].bin);
+    fs::remove_all(m3, ec);
+    CHECK(ss::slot_store(mk2, kNtsc, 3, f));
+    CHECK(names(mk2) == std::vector<std::string>({"save3.r1s", "save3.used"}));
+    // the same with the marker's .tmp a folder on a slot with no save and no marker
+    const fs::path mk3 = tmp / "marker3";
+    fs::path m2tmp = ss::slot_marker_path(mk3, 2);
+    m2tmp += ".tmp";
+    fs::create_directories(m2tmp / "inside");
+    CHECK(!ss::slot_store(mk3, kNtsc, 2, f));
+    CHECK(names(mk3) == std::vector<std::string>({"save2.used.tmp"}) && !ss::slot_marked(mk3, 2));
+    fs::remove_all(m2tmp, ec);
+    CHECK(ss::slot_store(mk3, kNtsc, 2, f));
+    CHECK(names(mk3) == std::vector<std::string>({"save2.r1s", "save2.used"}));
 
     // a slot's file cut short, with its .bak: the .bak's save is shown (a line said), the cut file left; with no .bak the slot is empty
     // (the .tmp, .bak and file cases are in marker_part)

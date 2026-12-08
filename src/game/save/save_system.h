@@ -91,7 +91,8 @@ LoadReport card_slots(const std::filesystem::path& saves, const std::string& gam
 // (kept as the game wrote them, the records' padding bytes too), the items from `files.pc_bytes` (none without a .pc), the
 // summary from the records, the chunks this build does not know carried over from the file before. `files.bin` false: the
 // slot's save deleted (its .r1s, .bak and .tmp removed). False, with a log line, when the bytes are not a save the game
-// writes (the file before stays) or the file cannot be written.
+// writes (the file before stays), or the slot's marker cannot be written (the marker is made first, the file before stays), or the
+// file cannot be written (a marker made by this store is then taken away again).
 bool slot_store(const std::filesystem::path& saves, const std::string& game_dir, int slot, const SlotFiles& files);
 
 // A slot's marker: <saves>/save<N>.used, a one-line text file made the first time the slot holds a save of this folder
@@ -99,8 +100,8 @@ bool slot_store(const std::filesystem::path& saves, const std::string& game_dir,
 // Deleting a slot (slot_store with `files.bin` false) keeps it.
 std::filesystem::path slot_marker_path(const std::filesystem::path& saves, int slot);
 bool slot_marked(const std::filesystem::path& saves, int slot);
-// The marker made when missing (its text `why`), written to a .tmp and renamed (never over an existing file); false when
-// it cannot be written
+// The marker made when missing (its text `why`), written to a .tmp and renamed (never over an existing file); a marker that is
+// a regular file already needs no write; false when it cannot be written
 bool slot_mark(const std::filesystem::path& saves, int slot, const std::string& why);
 
 // What the save menus' slot list shows of a slot (the save block's slot record: level, bolts, challenge, time, clock, bad)

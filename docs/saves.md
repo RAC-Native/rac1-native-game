@@ -161,13 +161,18 @@ file stays as it is until the slot is saved again.
 
 **A store that fails.** A save that cannot be written (the saves folder not writable or a file standing in its place, a
 `save<N>.r1s.tmp` that is a folder, a `save<N>.r1s.bak` that is a folder with something in it) is not stored: one line,
-`[saves] save N not stored: <path>: <why>`, the game's own error for a save that failed (0x2c, the one the Save page and the
+`[saves] save N not stored: <path>: <why>` (or the marker's line below, when the marker is the first step that cannot be done), the game's own error for a save that failed (0x2c, the one the Save page and the
 planet change's save show), no crash. The file before is never touched until the new one is whole, so it stays as it was
 (a folder that was in the way of a `.tmp` or `.bak` stays too), and the slot keeps the save it had in memory. Once the cause
 is gone the next save into the slot works; a `.bak` is then made from the file that was there. With the saves folder
-itself unusable, the card folder's older saves are shown (their import is refused with a line) and nothing is written. A
-marker (`save<N>.used`) that cannot be written does not fail a store: the slot has no marker until its next store, so a
-card folder's older save of that slot could be imported again if the slot is deleted meanwhile.
+itself unusable, the card folder's older saves are shown (their import is refused with a line) and nothing is written.
+A store makes sure of the slot's marker (`save<N>.used`) before it touches the file: a marker that is a regular file
+already needs no write; a missing one is written to `save<N>.used.tmp` and renamed. A marker that cannot be written (its
+`.tmp` or its own name is a folder, the saves folder cannot be written) fails the store like any other: one line,
+`[saves] save N not stored (<path> kept as it was): its marker <path> cannot be written`, the same error as above, the
+file before untouched and still the save of the slot. A marker that this store made, followed by a file that cannot be
+written, is taken away again, so a failed store never makes a slot look used when it was not before (a marker that was
+there stays).
 
 **A card folder with a slot's files missing.** The game makes all five `save<N>.bin` when it makes its directory, so a
 missing one comes only from a hand-edited folder. In the r1s form the slot is empty and nothing else changes. In the card

@@ -271,13 +271,24 @@ bool slot_store(const fs::path& saves, const std::string& game_dir, int slot, co
     r1s::Save before;
     if (r1s::read_file(p, before)) s.extra = std::move(before.extra);  // (the chunks this build does not know)
     r1s::summary_update(s);
+    // The order of a store: the marker first (an existing one needs no write, only a look), then the file (its .tmp, the file before
+    // kept as .bak, the .tmp renamed into place). A marker that cannot be written fails the store before the file is touched, so the
+    // slot keeps the save it had. A marker this store made is taken away again when the file then fails to be written: the slot
+    // does not look used when it was not before.
+    const fs::path marker = slot_marker_path(saves, slot);
+    const bool had_marker = fs::is_regular_file(marker, ec);
+    if (!had_marker && !slot_mark(saves, slot, "saved")) {
+        std::printf("[saves] save %d not stored (%s kept as it was): its marker %s cannot be written\n", slot, text(p).c_str(),
+                    text(marker).c_str());
+        return false;
+    }
     r = r1s::write_file(p, s);
     if (!r) {
+        if (!had_marker) fs::remove(marker, ec);
         std::printf("[saves] save %d not stored: %s\n", slot, r.why.c_str());
         return false;
     }
     std::printf("[saves] save %d stored in %s\n", slot, text(p).c_str());
-    slot_mark(saves, slot, "saved");
     return true;
 }
 
@@ -294,7 +305,7 @@ bool slot_marked(const fs::path& saves, int slot) {
 bool slot_mark(const fs::path& saves, int slot, const std::string& why) {
     const fs::path m = slot_marker_path(saves, slot);
     std::error_code ec;
-    if (fs::exists(m, ec)) return true;
+    if (fs::is_regular_file(m, ec)) return true;
     fs::create_directories(saves, ec);
     fs::path tmp = m;
     tmp += ".tmp";
