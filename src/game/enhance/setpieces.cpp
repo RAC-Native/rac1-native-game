@@ -1,6 +1,7 @@
 // See setpieces.h. Not a port: the open engine's stage 7 (rails, items for the visit, the set-piece kit), on the game's own rail
 // code (find_rail_v 0x20cd08, hero_rail_land_check 0x20cf58, grind_rail_update 0x217970) and camera (camera_update 0x1ed0a8:
 // the view the renderer reads, 0x166dc0 / 0x166dd0 / 0x166fd0).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
@@ -31,7 +32,7 @@ namespace rac1 {
 namespace {
 
 constexpr uint32_t P = 0x0013f350;          // the player block
-constexpr uint32_t CAM_POS = 0x00166dc0, CAM_ANGLES = 0x00166dd0, CAM_ROWS = 0x00166fd0;
+constexpr uint32_t CAM_POS = 0x00166dc0, CAM_ANGLES = 0x00166dd0;
 constexpr int kHazards = 64;
 constexpr float kPi = 3.14159265f;
 
@@ -189,8 +190,12 @@ void cam_write(const float pos[3], float yaw, float pitch_up) {
     const Vec4 ang{0.0f, pitch, yaw, 0.0f};
     Mat4 m;
     euler_to_mat4_vu(m, ang);
-    for (uint32_t r = 0; r < 3; ++r)
-        for (uint32_t l = 0; l < 4; ++l) swc1(OV(CAM_ROWS) + r * 0x10 + 4 * l, (&m.r[r].x)[l]);
+    for (uint32_t r = 0; r < 3; ++r) {
+        camera_view().rows.row(r).x = m.r[r].x;
+        camera_view().rows.row(r).y = m.r[r].y;
+        camera_view().rows.row(r).z = m.r[r].z;
+        camera_view().rows.row(r).w = m.r[r].w;
+    }
     swc1(OV(CAM_ANGLES), 0.0f);
     swc1(OV(CAM_ANGLES) + 4, pitch);
     swc1(OV(CAM_ANGLES) + 8, yaw);

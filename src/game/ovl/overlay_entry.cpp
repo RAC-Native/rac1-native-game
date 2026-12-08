@@ -166,9 +166,9 @@ void render_view_setup() {
     const MrpLodSetupScope shadow_patch(true);  // (host: inside a widened shadow run, the game's own rows A, mrp_lod.h)
     Vec4 r0{}, r1{}, r2{};
     if (lw(OV(0x0016c06c)) == 0) {
-        r0 = V(OV(0x00166fd0));
-        r1 = V(OV(0x00166fe0));
-        r2 = V(OV(0x00166ff0));
+        r0 = camera_view().rows.r0.ref();
+        r1 = camera_view().rows.r1.ref();
+        r2 = camera_view().rows.r2.ref();
     } else {
         TODO_PORT(0x00125218, "debug view rows (libvu0 unit / rotate x y z)")(lwc1(OV(0x00166dd0)), lwc1(OV(0x00166dd4)), lwc1(OV(0x00166dd8)));
     }
@@ -566,7 +566,7 @@ void render_frame() {
     if ((flags() & 0x40) != 0) {
         if (lw(EN + 0x44) != 0) {
             sub_002a0ba8(0x42, 0x8000000044ull);
-            if (lw(OV(0x00167014)) != 0) sub_001fa050(lbu(OV(0x00161200)), lbu(OV(0x00161201)), lbu(OV(0x00161202)), lbu(OV(0x00161203)));
+            if (camera_view().underwater != 0) sub_001fa050(lbu(OV(0x00161200)), lbu(OV(0x00161201)), lbu(OV(0x00161202)), lbu(OV(0x00161203)));
             if (0.0f < lwc1(OV(0x0015f3fc))) {
                 if (1.0f < lwc1(OV(0x0015f3fc))) swc1(OV(0x0015f3fc), 1.0f);
                 sub_001fa050(0, 0, 0, float_to_int(lwc1(OV(0x0015f3fc)) * 128.0f));

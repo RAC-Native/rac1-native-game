@@ -5,6 +5,7 @@
 //
 // The GS packets go into the frame's packet buffer (its cursor 0x1611c0, CUR below) word for word as the original writes
 // them: the oracle compares all of the EE memory.
+#include <game/camera/cameras.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
 
@@ -814,26 +815,25 @@ void picture_frame() {
     sh(lwu(VS + VENDOR) + 0x34, lhu(lwu(VS + VENDOR) + 0x34) & 0xfffeu);
     swc1(lwu(VS + VENDOR) + 0x2c, std::bit_cast<float>(0x3e115055u));
     // the camera's rows kept at 0x165f80 (the closing puts them back); opened by the PDA the screens' own camera
-    const uint32_t r0 = OV(0x00166fd0), r1 = OV(0x00166fe0), r2 = OV(0x00166ff0);
     if (lw(VS + PDA) != 0) {
         lq_sq(VS + CAM_TARGET, OV(0x00166dd0));
-        lq_sq(OV(0x00165f80), r0);
-        lq_sq(OV(0x00165fa0), r2);
-        lq_sq(OV(0x00165f90), r1);
-        for (const uint32_t r : {r0, r1, r2}) {
-            sd(r, 0);
-            sd(r + 8, 0);
+        camera_view().rows.r0.copy_to_ee(OV(0x00165f80));
+        camera_view().rows.r2.copy_to_ee(OV(0x00165fa0));
+        camera_view().rows.r1.copy_to_ee(OV(0x00165f90));
+        for (uint32_t r = 0; r < 3; ++r) {
+            camera_view().rows.row(r).set_dword(0, 0);
+            camera_view().rows.row(r).set_dword(2, 0);
         }
-        swc1(OV(0x00166ffc), 1.0f);
-        swc1(r0, 1.0f);
-        swc1(OV(0x00166fe4), 1.0f);
-        swc1(OV(0x00166c80) + 0x378, 1.0f);
+        camera_view().rows.r2.w = 1.0f;
+        camera_view().rows.r0.x = 1.0f;
+        camera_view().rows.r1.y = 1.0f;
+        camera_view().rows.r2.z = 1.0f;
         render_view_setup();
     } else {
-        lq_sq(OV(0x00165f80), r0);
-        lq_sq(OV(0x00165fa0), r2);
-        lq_sq(OV(0x00165f90), r1);
-        vec3_cross_ba(V(r1), V(r0), V(r2));
+        camera_view().rows.r0.copy_to_ee(OV(0x00165f80));
+        camera_view().rows.r2.copy_to_ee(OV(0x00165fa0));
+        camera_view().rows.r1.copy_to_ee(OV(0x00165f90));
+        vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r0.ref(), camera_view().rows.r2.ref());
     }
     const uint32_t mobys = lwu(VS + SCENE_B) + 0x100;
     sw(VS + MOBYS, mobys);

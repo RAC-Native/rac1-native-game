@@ -2,6 +2,7 @@
 // image, see front_image.h) ported at its own addresses (`// orig: front:0x...`); the engine code
 // it shares with the levels is the ports' (src/game/ovl) relocated onto the boot module. The
 // addresses below are the boot module's.
+#include <game/camera/cameras.h>
 #include <game/enhance/mods_menu.h>
 #include <game/boot/title.h>
 
@@ -115,16 +116,15 @@ void title_camera() {
     vu0_rot_matrix_x(M(m), M(m), lwc1(k + 0x10));
     vu0_rot_matrix_y(M(m), M(m), lwc1(k + 0x14));
     vu0_rot_matrix_z(M(m), M(m), lwc1(k + 0x18));
-    const uint32_t C = FR(0x00186f40u);
-    swc1(C + 0x350, -lwc1(m + 0x20));
-    swc1(C + 0x378, lwc1(m + 0x18));
-    swc1(C + 0x360, -lwc1(m + 0x0));
-    swc1(C + 0x370, lwc1(m + 0x10));
-    swc1(C + 0x354, -lwc1(m + 0x24));
-    swc1(C + 0x364, -lwc1(m + 0x4));
-    swc1(C + 0x374, lwc1(m + 0x14));
-    swc1(C + 0x358, -lwc1(m + 0x28));
-    swc1(C + 0x368, -lwc1(m + 0x8));
+    camera_view().rows.r0.x = -lwc1(m + 0x20);
+    camera_view().rows.r2.z = lwc1(m + 0x18);
+    camera_view().rows.r1.x = -lwc1(m + 0x0);
+    camera_view().rows.r2.x = lwc1(m + 0x10);
+    camera_view().rows.r0.y = -lwc1(m + 0x24);
+    camera_view().rows.r1.y = -lwc1(m + 0x4);
+    camera_view().rows.r2.y = lwc1(m + 0x14);
+    camera_view().rows.r0.z = -lwc1(m + 0x28);
+    camera_view().rows.r1.z = -lwc1(m + 0x8);
     ee_stack_free(0x40);
 }
 

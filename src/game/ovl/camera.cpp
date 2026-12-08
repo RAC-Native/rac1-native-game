@@ -490,6 +490,14 @@ void camera_angles(uint32_t out, const Vec4& a, const Vec4& b, const Vec4& x, co
 // below read and write them: at an EE address through the EE accessors (TransEe), or as host bytes where the cameras'
 // storage keeps them (TransHost).
 namespace {
+// the quaternion of the view's rows into q, the rows by their host reference (mat_to_quat_at_v's body on them)
+void quat_of_rows(Vec4& q) {
+    Mat4& m = camera_view().rows.ref();
+    Mat4 t;
+    mat3_copy_affine(t, m);
+    mat_to_quat(q, t);
+    mat3_copy(m, t);
+}
 struct TransEe {
     uint32_t a;
     float f(uint32_t o) const { return lwc1(a + o); }
@@ -499,8 +507,12 @@ struct TransEe {
     Vec4& v(uint32_t o) const { return V(a + o); }
     // the view's position from the vector at +o (lq_sq)
     void to_position(uint32_t o) const { camera_view().position.copy_from_ee(a + o); }
-    // the quaternion of the rows at EE `m` into the vector at +o
-    void quat_from(uint32_t o, uint32_t m) const { mat_to_quat_at(a + o, m); }
+    // the quaternion of the view's rows into the vector at +o (their EE address handed on; where the cameras' storage keeps
+    // the rows, their host reference)
+    void quat_from_rows(uint32_t o) const {
+        if (cameras_state_native()) quat_of_rows(V(a + o));
+        else mat_to_quat_at(a + o, camera_view().rows.r0.ee_addr());
+    }
 };
 struct TransHost {
     uint8_t* p;
@@ -518,7 +530,7 @@ struct TransHost {
     int32_t& i_ref(uint32_t o) const { return *reinterpret_cast<int32_t*>(p + o); }
     Vec4& v(uint32_t o) const { return *reinterpret_cast<Vec4*>(p + o); }
     void to_position(uint32_t o) const { camera_view().position.set(v(o)); }
-    void quat_from(uint32_t o, uint32_t m) const { mat_to_quat_at_v(v(o), m); }
+    void quat_from_rows(uint32_t o) const { quat_of_rows(v(o)); }
 };
 }  // namespace
 
@@ -715,8 +727,8 @@ template <typename Win>
     vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r0.ref(), hero_view().up.ref());
     vec3_set_length(camera_view().rows.r1.ref(), camera_view().rows.r1.ref(), -1.0f);
     vec3_cross_ba(camera_view().rows.r2.ref(), camera_view().rows.r1.ref(), camera_view().rows.r0.ref());
-    t.quat_from(0x60, camera_view().rows.r0.ee_addr());
-    t.quat_from(0x40, camera_view().rows.r0.ee_addr());
+    t.quat_from_rows(0x60);
+    t.quat_from_rows(0x40);
     timer_tick_i32(t.i_ref(0xc));
     return 0;
 }
@@ -840,7 +852,7 @@ void camera_track() {
 void camera_ground_check() {
     const uint32_t cam = camera_view().active;
     if (camera_at(cam).type == 6 || lw(OV(0x0015f5c4)) != 0) {
-        sw(OV(0x00167014), 0);
+        camera_view().underwater = 0;
         return;
     }
     alignas(16) Vec4 a = camera_view().position.ref(), b = camera_view().position.ref();
@@ -850,7 +862,7 @@ void camera_ground_check() {
         if (segment_collide_v(a, b, 0x12, 0, nullptr) == 0) return;
         if (sub_001f35d8() == 0) {
             const float h = surface_height_at(coll_hit_point(), nullptr);
-            sw(OV(0x00167014), camera_view().position.z < h + u2f(0x3d23d70au) ? 1u : 0u);
+            camera_view().underwater = camera_view().position.z < h + u2f(0x3d23d70au) ? 1u : 0u;
             return;
         }
         a = coll_hit_point();
@@ -994,7 +1006,7 @@ void camera_select_first() {
 void camera_init() {
     camera_view().frames = 0;
     swc1(OV(0x0015ef40), 0.75f);
-    sw(OV(0x00167014), 0);
+    camera_view().underwater = 0;
     sw(OV(0x0015ef4c), 0);
     for (uint32_t i = 0; i < 48; ++i) {
         camera_view().cameras[i].active = 0;

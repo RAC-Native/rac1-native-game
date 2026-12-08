@@ -212,7 +212,7 @@ void emitter_camera_bed_update(uint32_t em) {
     const int32_t slot = lw(prm + 4);
     sound_view().slots[slot].pos = V(camera());  // (also for no slot, -1: the original writes the state block below the table)
     const bool playing = sound_view().slots[slot].emitter == em && sound_view().slots[slot].state != 0;
-    if (lw(camera() + 0x254) != 0) {
+    if (camera_view().underwater != 0) {
         if (!playing) sw(prm + 4, static_cast<uint32_t>(level_sound_play(lw(prm), 0x15, em, 0x400)));
     } else if (playing) {
         sub_0028d918(slot);

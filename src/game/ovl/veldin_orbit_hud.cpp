@@ -131,7 +131,7 @@ uint32_t vo_2eace8_l17(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t ro
             int32_t dy = static_cast<int32_t>(lwu(sp + 0x74) - lwu(pv + 0xe4));
             if (!(-1 < dx)) dx = static_cast<int32_t>(0u - static_cast<uint32_t>(dx));
             if (!(-1 < dy)) dy = static_cast<int32_t>(0u - static_cast<uint32_t>(dy));
-            lq_sq(sp + 0x0, camera_view().rows.r1.ee_addr());
+            camera_view().rows.r1.copy_to_ee(sp + 0x0);
             vec3_scale(V(sp + 0x0), camera_view().rows.r1.ref(), fpu_div(lwc1(m + 0xc), 1280.0f));
             vec3_add(V(sp + 0x0), V(sp + 0x0), V(m + 0x10));
             hud_screen_point(sp + 0x0, sp + 0x78, sp + 0x7c, 0);

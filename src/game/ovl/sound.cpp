@@ -119,7 +119,7 @@ int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) {
 // 989snd; the music streams (0x265aa8); the batch released, sent and held again.
 // orig: 0x0028cc08
 int32_t sound_frame() {
-    const int32_t under = lw(OV(0x00167014));  // the hero under water: muffled
+    const int32_t under = camera_view().underwater;  // the hero under water: muffled
     float surface = 0.0f;
     if (under != 0) surface = hero_view().water_z;
     snd_flush();

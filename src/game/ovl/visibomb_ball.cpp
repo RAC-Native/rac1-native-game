@@ -365,7 +365,7 @@ void visibomb_ball_2b5b20(uint32_t p0, uint32_t p1) {
     visibomb_ball_2b57f0(p0, 1u);
     visibomb_ball_203b78();
     moby_retire(p0);
-    sw(OV(0x00167014u), 0u);
+    camera_view().underwater = 0u;
 }
 
 // orig: 0x002b5ba0

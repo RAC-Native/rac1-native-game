@@ -207,12 +207,12 @@ void class1111_draw(uint32_t m) {
     sw(ax + 4, 0);
     sw(ax + 8, 0);
     swc1(ax + 0xc, 1.0f);
-    mat3_transform(V(ax), V(ax), M(OV(0x00166fd0)));
+    mat3_transform(V(ax), V(ax), camera_view().rows.ref());
     sw(ay, 0);
     swc1(ay + 4, 1.0f);
     sw(ay + 8, 0);
     swc1(ay + 0xc, 1.0f);
-    mat3_transform(V(ay), V(ay), M(OV(0x00166fd0)));
+    mat3_transform(V(ay), V(ay), camera_view().rows.ref());
     sw(ax + 8, 0);
     vec3_set_length(V(ax), V(ax), 1.0f);
     sw(ay + 8, 0);

@@ -387,7 +387,7 @@ void loading_screen_setup() {
 // flag +0xc.
 // orig: 0x0028e540
 uint32_t flight_camera() {
-    const uint32_t SC = OV(0x0016c860), CAM = camera_view().position.ee_addr();
+    const uint32_t SC = OV(0x0016c860);
     const uint32_t fr = lwu(SC + 0x54) + (lwu(SC + 0x38) << 5);
     const uint32_t s1 = fr + 0x10;
     const uint32_t flag = lbu(fr + 0xc);
@@ -399,17 +399,16 @@ uint32_t flight_camera() {
     vu0_rot_matrix_x(r, r, lwc1(fr + 0x10));
     vu0_rot_matrix_y(r, r, lwc1(s1 + 4));
     vu0_rot_matrix_z(r, r, lwc1(s1 + 8));
-    const uint32_t V0 = CAM - 0x140;
     const uint8_t cross = lbu(0x0015edb4);
-    swc1(V0 + 0x378, r.r[1].z);
-    swc1(V0 + 0x350, -r.r[2].x);
-    swc1(V0 + 0x360, -r.r[0].x);
-    swc1(V0 + 0x370, r.r[1].x);
-    swc1(V0 + 0x354, -r.r[2].y);
-    swc1(V0 + 0x364, -r.r[0].y);
-    swc1(V0 + 0x374, r.r[1].y);
-    swc1(V0 + 0x358, -r.r[2].z);
-    swc1(V0 + 0x368, -r.r[0].z);
+    camera_view().rows.r2.z = r.r[1].z;
+    camera_view().rows.r0.x = -r.r[2].x;
+    camera_view().rows.r1.x = -r.r[0].x;
+    camera_view().rows.r2.x = r.r[1].x;
+    camera_view().rows.r0.y = -r.r[2].y;
+    camera_view().rows.r1.y = -r.r[0].y;
+    camera_view().rows.r2.y = r.r[1].y;
+    camera_view().rows.r0.z = -r.r[2].z;
+    camera_view().rows.r1.z = -r.r[0].z;
     if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
     return flag;
 }

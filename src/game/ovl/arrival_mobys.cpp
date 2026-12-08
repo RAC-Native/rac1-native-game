@@ -452,7 +452,7 @@ void hero_place_body(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) {
     if (state != -1) hero_set_state(static_cast<uint32_t>(state), 1);
     const uint32_t hm = hero_view().moby;
     hero_anim_set(lbu(hm + 0x53), lbu(hm + 0x51));
-    sw(OV(0x00167014), hero_view().substate == 0x11 ? 1u : 0u);
+    camera_view().underwater = hero_view().substate == 0x11 ? 1u : 0u;
     hero_ground_update();
     if (cam != 0) camera_select_first();
     moby_light_zone_pick(hero_view().moby);

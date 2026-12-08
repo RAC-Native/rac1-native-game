@@ -4,6 +4,7 @@
 #include <game/collision/collision_scene.h>
 #include <game/ovl/ovl_common.h>
 #include <game/bridge/guard.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/cached_tables.h>
 #include <game/enhance/pool.h>
 #include <game/enhance/session.h>
@@ -744,7 +745,7 @@ void frame_rate_set(int32_t pal) {
 // orig: 0x001f7170
 void fog_setup() {
     constexpr OvConst<0x0016ca40u> S{};
-    if (lw(OV(0x00167014)) != 0) {
+    if (camera_view().underwater != 0) {
         sw(S + 0x230, lbu(OV(0x00161204)));
         sw(S + 0x22c, lwu(OV(0x00161214)));
         sw(S + 0x234, lbu(OV(0x00161205)));

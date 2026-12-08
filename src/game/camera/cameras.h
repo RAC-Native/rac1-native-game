@@ -45,8 +45,7 @@
 //
 // Names: from the comments of camera.cpp, camera_follow.cpp, camera_look.cpp and camera_mods.cpp, and for the other
 // types' work blocks of camera_types.cpp, shared_race_camera.h, shared_cam19.cpp, oltanis_cameras.cpp, kerwan_camera.cpp
-// and arrival_mobys.cpp (each field's comment below); a field named by its offset (`f_` a scalar, `v_` a vector) has a role nobody has described yet. 0x167014
-// (the hero under water, read by the sound) lies among the fixed words but is not camera state: it has no field.
+// and arrival_mobys.cpp (each field's comment below); a field named by its offset (`f_` a scalar, `v_` a vector) has a role nobody has described yet.
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -978,7 +977,7 @@ struct CameraGlobals {
     Vec4 v_166fc0;  // +0x340
     Mat4 rows;  // +0x350 rows 0x166fd0..0x167000
     uint32_t follow_hook;  // +0x390 the follow-camera hook 0x167010
-    uint8_t pad_394[0x4];
+    int32_t underwater;  // +0x394 the hero under water 0x167014 (the view under the water's surface: the sound muffled, the fog's and the screen's water colours)
     int32_t frames;  // +0x398 the frame f%u 0x167018; camera_switch clears it
     uint8_t pad_39c[0x134];
 };
@@ -1037,6 +1036,7 @@ static_assert(offsetof(CameraGlobals, v_166fb0) == 0x330);
 static_assert(offsetof(CameraGlobals, v_166fc0) == 0x340);
 static_assert(offsetof(CameraGlobals, rows) == 0x350);
 static_assert(offsetof(CameraGlobals, follow_hook) == 0x390);
+static_assert(offsetof(CameraGlobals, underwater) == 0x394);
 static_assert(offsetof(CameraGlobals, frames) == 0x398);
 
 // The view's implementation: the fields live in EE memory (RAC1_CAMERAS=ee, the default), or the words of the blocks
@@ -1064,16 +1064,15 @@ template <uint32_t B>
     else return false;
 }
 // some of the `n` bytes at `off` of block B lie in the words the native storage may own: every live flag, every word of
-// the per-frame copies (the record's 0xa0 bytes, the work block's 0x280); of the fixed words from 0x166e00 all but
-// `rows` (the drawing passes read it) and the words +0x214 / +0x21c (the drawing passes
-// and the sound read them)
+// the per-frame copies (the record's 0xa0 bytes, the work block's 0x280); the fixed words from 0x166e00 up to 0x167020
+// (`rows` and the words after it among them)
 template <uint32_t B>
-[[gnu::always_inline]] constexpr bool stored(uint32_t off, uint32_t n) {
+[[gnu::always_inline]] constexpr bool stored(uint32_t off, [[maybe_unused]] uint32_t n) {
     if constexpr (B == 0x169890u || B == 0x168fc0u) return true;
     else if constexpr (B == 0x168f50u) return off < 0xa0;
     else if constexpr (B == 0x169610u) return off < 0x280;
     else if constexpr (B == 0x166e00u)
-        return off < 0x1d0 || (off < 0x214 && off + n > 0x210) || (off < 0x21c && off + n > 0x218);
+        return off < 0x220;
     else return false;
 }
 // the `n` bytes at `off` of block B go through the host object's storage now (native, words stored() names among them)
@@ -2578,6 +2577,8 @@ struct CameraSystemView {
     static constexpr CamVec4<0x166e00> v_166fc0{0x1c0};
     static constexpr CamMat4<0x166e00> rows{0x1d0};
     static constexpr CamScalar<uint32_t, 0x166e00> follow_hook{0x210};
+    static constexpr CamScalar<int32_t, 0x166e00> underwater{0x214};
+    static constexpr CamScalar<uint8_t, 0x166e00> underwater_byte{0x214};
     static constexpr CamScalar<int32_t, 0x166e00> frames{0x218};
     static constexpr CamScalar<uint32_t, 0x168fc0> f_168fc0{0x0};
     static constexpr CamArray<CamScalar<uint32_t, 0x168ff0>, 4> callbacks{0x0};

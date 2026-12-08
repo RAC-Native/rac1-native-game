@@ -2,6 +2,7 @@
 // checks it runs before the per-state part.
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/ovl/hero_l1.h>
@@ -74,7 +75,7 @@ int32_t hero_water_air() {
             }
         }
         if (hero_view().water_z + u2f(0x3ecccccdu) < hero_view().pos.z) {
-            sw(OV(0x00167014), 0);
+            camera_view().underwater = 0;
             hero_set_state(6, 1);
             return 1;
         }

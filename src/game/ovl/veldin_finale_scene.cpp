@@ -374,7 +374,7 @@ void vf_class1563_update_l18(uint32_t m) {
     const uint32_t at = sp + 0x20, arm = sp + 0x30, vel = sp + 0x40;
     mat3_transform(V(at), V(L18_ADDR(0x001624e0)), camera_view().rows.ref());
     vec3_add(V(at), V(at), camera_view().position.ref());
-    lq_sq(arm, camera_view().rows.r1.ee_addr());
+    camera_view().rows.r1.copy_to_ee(arm);
     for (int32_t k = 0; k < 32; ++k) {
         vec_rotate_axis(V(vel), V(arm), camera_view().rows.r0.ref(), fpu_mul(int_to_float(k), 0.19634954631328583f));
         vec3_set_length(V(vel), V(vel), fpu_mul(lwc1(L18_ADDR(0x001624f0)), lwc1(0x0015ed60)));

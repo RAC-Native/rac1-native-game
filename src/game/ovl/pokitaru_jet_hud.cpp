@@ -72,7 +72,7 @@ float pok_311a88_l11(uint32_t jet, uint32_t target) {
     int32_t dy = lw(sp + 0x14) - lw(pv + 0xe4);
     if (dx < 0) dx = -dx;
     if (dy < 0) dy = -dy;
-    lq_sq(sp + 0x0, camera_view().rows.r1.ee_addr());
+    camera_view().rows.r1.copy_to_ee(sp + 0x0);
     vec3_scale(V(sp + 0x0), camera_view().rows.r1.ref(), fpu_div(lwc1(target + 0xc), 1280.0f));
     vec3_add(V(sp + 0x0), V(sp + 0x0), V(target + 0x10));
     hud_screen_point(sp + 0x0, sp + 0x18, sp + 0x1c, 0);

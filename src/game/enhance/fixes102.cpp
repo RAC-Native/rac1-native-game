@@ -4,6 +4,7 @@
 #include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/math/vecmath.h>
@@ -130,8 +131,8 @@ bool fixes102_cutscene_refused() {
 // +0x46..+0x49 are in use)
 void fixes102_cutscene_start() {
     if (!fixes102_on(15)) return;
-    sw(FIX_UNDERWATER, lbu(OV(0x00167014)));
-    sw(OV(0x00167014), 0);
+    sw(FIX_UNDERWATER, camera_view().underwater_byte);
+    camera_view().underwater = 0;
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's cutscene_end 0x299edc: after the fade, its copy of
@@ -139,7 +140,7 @@ void fixes102_cutscene_start() {
 void fixes102_cutscene_end() {
     if (!fixes102_on(15)) return;
     draw_lists_reset();
-    sw(OV(0x00167014), lw(FIX_UNDERWATER));
+    camera_view().underwater = lw(FIX_UNDERWATER);
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's L2:0x2d68d0 (PAL disc 2.00): the shark's place, 0.333

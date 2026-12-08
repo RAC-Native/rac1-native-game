@@ -86,7 +86,8 @@ bool log_on() {
 // orig: (none) — enhancement: the camera's view of a point: its pan, -1 (left) .. 1 (right); centred within a unit of the
 // camera (as the game's sound_pan 0x28c9e8 scales its pan down there)
 float pan_of(const Vec& p) {
-    const Vec cam = vec_at(camera_view().position.ee_addr()), fwd = vec_at(camera_view().rows.r0.ee_addr()), left = vec_at(camera_view().rows.r1.ee_addr());
+    const Vec cam{camera_view().position.x, camera_view().position.y, camera_view().position.z};
+    const Vec fwd{camera_view().rows.r0.x, camera_view().rows.r0.y, camera_view().rows.r0.z}, left{camera_view().rows.r1.x, camera_view().rows.r1.y, camera_view().rows.r1.z};
     const Vec d{p.x - cam.x, p.y - cam.y, p.z - cam.z};
     const float f = d.x * fwd.x + d.y * fwd.y + d.z * fwd.z, l = d.x * left.x + d.y * left.y + d.z * left.z;
     const float h = std::sqrt(f * f + l * l);
