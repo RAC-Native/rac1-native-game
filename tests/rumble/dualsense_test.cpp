@@ -96,6 +96,73 @@ int main() {
               !ds::is_dualsense("78696e70757401000000000000000000") && !ds::is_dualsense(""),
           "is_dualsense: the DualSense and the Edge (USB, Bluetooth), not a DualShock 4 or an XInput pad");
 
+    // the Bluetooth input reports (#191)
+    auto sign = [](uint8_t* r) {  // (an input report's CRC)
+        const uint8_t seed = 0xa1;
+        const uint32_t c = ds::crc32(ds::crc32(0, &seed, 1), r, 74);
+        for (int i = 0; i < 4; ++i) r[74 + i] = static_cast<uint8_t>(c >> (8 * i));
+    };
+    auto only = [](const ds::Input& in, uint32_t mask) {  // the buttons held are exactly the mask's (by GLFW's numbers)
+        for (int i = 0; i < 15; ++i)
+            if (in.buttons[i] != ((mask >> i & 1) != 0)) return false;
+        return true;
+    };
+    auto near_to = [](float a, float v) { return a > v - 0.01f && a < v + 0.01f; };
+    uint8_t full[78] = {0x31, 0x01, 0x00, 0xff, 0x80, 0x80, 0x00, 0xff, 0x77, 0x28};  // left stick left and down, R2, cross, no hat
+    sign(full);
+    ds::Input in;
+    check(ds::decode_bt(full, sizeof full, in) == 0x31 && only(in, 1u << 0), "0x31: cross alone is GLFW's a");
+    check(near_to(in.axes[0], -1) && near_to(in.axes[1], 1) && near_to(in.axes[2], 0) && near_to(in.axes[3], 0) && near_to(in.axes[4], -1) &&
+              near_to(in.axes[5], 1),
+          "0x31: the sticks (down positive) and the triggers (rest -1)");
+    const struct {
+        int byte;
+        uint8_t v;
+        int button;
+    } one[] = {{9, 0x28, 0}, {9, 0x48, 1}, {9, 0x18, 2}, {9, 0x88, 3}, {10, 0x01, 4}, {10, 0x02, 5}, {10, 0x10, 6}, {10, 0x20, 7}, {11, 0x01, 8},
+               {10, 0x40, 9}, {10, 0x80, 10}, {9, 0x00, 11}, {9, 0x02, 12}, {9, 0x04, 13}, {9, 0x06, 14}};
+    bool each = true, each_simple = true;
+    for (const auto& o : one) {
+        uint8_t r[78] = {0x31, 0, 128, 128, 128, 128, 0, 0, 0, 8};
+        r[o.byte] = o.v;
+        sign(r);
+        each = each && ds::decode_bt(r, sizeof r, in) == 0x31 && only(in, 1u << o.button);
+        uint8_t q[10] = {0x01, 128, 128, 128, 128, 8};
+        q[o.byte - 4] = o.v;
+        each_simple = each_simple && ds::decode_bt(q, sizeof q, in) == 0x01 && only(in, 1u << o.button);
+    }
+    check(each, "0x31: each button is its own GLFW button");
+    check(each_simple, "0x01: each button is its own GLFW button");
+    const uint32_t kHats[9] = {1u << 11, 3u << 11, 1u << 12, 3u << 12, 1u << 13, 3u << 13, 1u << 14, 1u << 14 | 1u << 11, 0};
+    bool hats = true;
+    for (int h = 0; h < 9; ++h) {
+        const uint8_t q[10] = {0x01, 128, 128, 128, 128, static_cast<uint8_t>(h)};
+        hats = hats && ds::decode_bt(q, sizeof q, in) == 0x01 && only(in, kHats[h]);
+    }
+    check(hats, "the hat's eight directions and none");
+    uint8_t wide[78] = {0x01, 0x00, 0x80, 0x80, 0xff, 0x28, 0x00, 0xfc, 0xff, 0x00};  // (as Windows gives it: 78 bytes; [7] a counter)
+    check(ds::decode_bt(wide, sizeof wide, in) == 0x01 && only(in, 1u << 0) && near_to(in.axes[0], -1) && near_to(in.axes[3], 1) &&
+              near_to(in.axes[4], 1) && near_to(in.axes[5], -1),
+          "0x01 padded to 78 bytes: the sticks, the triggers, the counter's bits no button");
+    uint8_t bad[78];
+    std::memcpy(bad, full, sizeof bad);
+    bad[9] ^= 0x10;
+    ds::Input kept = in;
+    check(ds::decode_bt(bad, sizeof bad, in) == 0 && ds::decode_bt(full, 77, in) == 0 && ds::decode_bt(wide, 9, in) == 0 && ds::decode_bt(wide, 0, in) == 0 &&
+              std::memcmp(&kept, &in, sizeof in) == 0,
+          "a damaged or short report: refused, the state kept");
+    ds::BtInput bt;
+    check(!bt.state(0, in), "no report yet: GLFW's state");
+    bt.feed(wide, sizeof wide, 10);
+    check(!bt.state(20, in), "the simple mode: GLFW's state");
+    bt.feed(bad, sizeof bad, 15);
+    check(!bt.state(20, in), "a damaged 0x31: still GLFW's state");
+    bt.feed(full, sizeof full, 30);
+    check(bt.state(40, in) && only(in, 1u << 0), "from the first 0x31 on: the reports' state");
+    check(bt.state(30 + ds::BtInput::kSilentMs + 1, in) && only(in, 0) && near_to(in.axes[0], 0) && near_to(in.axes[5], -1), "silent in the full mode: nothing held");
+    bt.feed(full, sizeof full, 2000);
+    check(bt.state(2000, in) && only(in, 1u << 0), "heard again: its state again");
+
     std::printf("%s\n", g_failed == 0 ? "all passed" : "FAILED");
     return g_failed == 0 ? 0 : 1;
 }
