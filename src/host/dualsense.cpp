@@ -168,6 +168,57 @@ void lightbar_neutral(uint8_t& r, uint8_t& g, uint8_t& b) {
     b = g_dev.neutral[2];
 }
 
+// orig: (host) (dualsense.h)
+int decode_bt(const uint8_t* p, size_t n, Input& out) {
+    const uint8_t *sticks, *buttons;
+    uint8_t l2, r2;
+    if (n >= kBtSize && p[0] == 0x31) {
+        const uint8_t seed = 0xa1;  // (the Bluetooth HID header of an input report)
+        const uint32_t c = crc32(crc32(0, &seed, 1), p, kBtSize - 4);
+        const uint32_t got = p[74] | (static_cast<uint32_t>(p[75]) << 8) | (static_cast<uint32_t>(p[76]) << 16) | (static_cast<uint32_t>(p[77]) << 24);
+        if (c != got) return 0;
+        sticks = p + 2;
+        l2 = p[6];
+        r2 = p[7];
+        buttons = p + 9;
+    } else if (n >= 10 && p[0] == 0x01) {
+        sticks = p + 1;
+        buttons = p + 5;
+        l2 = p[8];
+        r2 = p[9];
+    } else {
+        return 0;
+    }
+    auto axis = [](uint8_t v) { return static_cast<float>(v) / 127.5f - 1.0f; };
+    for (int i = 0; i < 4; ++i) out.axes[i] = axis(sticks[i]);
+    out.axes[4] = axis(l2);
+    out.axes[5] = axis(r2);
+    const uint8_t b0 = buttons[0], b1 = buttons[1], b2 = buttons[2], hat = b0 & 0xf;
+    const bool held[15] = {
+        (b0 & 0x20) != 0, (b0 & 0x40) != 0, (b0 & 0x10) != 0, (b0 & 0x80) != 0,  // cross, circle, square, triangle: a b x y
+        (b1 & 0x01) != 0, (b1 & 0x02) != 0, (b1 & 0x10) != 0, (b1 & 0x20) != 0,  // L1 R1 Create Options
+        (b2 & 0x01) != 0, (b1 & 0x40) != 0, (b1 & 0x80) != 0,                    // PS L3 R3
+        hat == 7 || hat == 0 || hat == 1, hat >= 1 && hat <= 3, hat >= 3 && hat <= 5, hat >= 5 && hat <= 7,  // up right down left
+    };
+    std::memcpy(out.buttons, held, sizeof held);
+    return p[0];
+}
+
+// orig: (host) (dualsense.h)
+int BtInput::feed(const uint8_t* p, size_t n, uint64_t ms) {
+    const int id = decode_bt(p, n, in_);
+    if (id != 0) last_ = ms;
+    if (id == 0x31) full_ = true;
+    return id;
+}
+
+// orig: (host) (dualsense.h)
+bool BtInput::state(uint64_t ms, Input& out) const {
+    if (!full_) return false;
+    out = ms - last_ > kSilentMs ? Input{} : in_;
+    return true;
+}
+
 #if defined(__linux__)
 namespace {
 // orig: (host) a sysfs file's first line
@@ -349,7 +400,184 @@ const Hid& hid() {
     }();
     return h;
 }
+
+// orig: (host) the first HID device with the vendor and product of `ids` and a DualSense's output report that `want`
+// (its capabilities, whether it is on Bluetooth) takes, opened for overlapped reads and writes; none: INVALID_HANDLE_VALUE
+template <typename Want>
+HANDLE find_device(const Ids& ids, HidpCaps& caps, Want want) {
+    const Hid& h = hid();
+    if (!h.ok) return INVALID_HANDLE_VALUE;
+    GUID hid_guid;
+    h.get_guid(&hid_guid);
+    HDEVINFO set = h.devs(&hid_guid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    if (set == INVALID_HANDLE_VALUE) return INVALID_HANDLE_VALUE;
+    HANDLE found = INVALID_HANDLE_VALUE;
+    SP_DEVICE_INTERFACE_DATA itf{};
+    itf.cbSize = sizeof itf;
+    for (DWORD i = 0; found == INVALID_HANDLE_VALUE && h.enum_if(set, nullptr, &hid_guid, i, &itf); ++i) {
+        DWORD size = 0;
+        h.detail(set, &itf, nullptr, 0, &size, nullptr);
+        if (size == 0) continue;
+        std::vector<uint8_t> mem(size);
+        auto* det = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(mem.data());
+        det->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+        if (!h.detail(set, &itf, det, size, nullptr, nullptr)) continue;
+        HANDLE dev = CreateFileW(det->DevicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                 FILE_FLAG_OVERLAPPED, nullptr);
+        if (dev == INVALID_HANDLE_VALUE) continue;
+        HiddAttributes a{};
+        a.Size = sizeof a;
+        void* pp = nullptr;
+        bool match = h.attributes(dev, &a) && a.VendorID == ids.vendor && a.ProductID == ids.product && h.preparsed(dev, &pp);
+        if (match) {
+            match = h.caps(pp, &caps) >= 0 && caps.OutputReportByteLength >= 48;  // (HIDP_STATUS_SUCCESS is positive)
+            h.free_preparsed(pp);
+        }
+        // (USB: 48 bytes, the Edge 64; Bluetooth: its biggest report's, past 64)
+        if (match && want(caps, caps.OutputReportByteLength > 64)) found = dev;
+        else CloseHandle(dev);
+    }
+    h.destroy(set);
+    return found;
+}
+
+// The pad's input over Bluetooth (dualsense.h): a handle of its own, so that its reads and the output's writes share nothing
+struct Reader {
+    std::string guid;               // the pad looked for
+    Ids ids;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    OVERLAPPED ov{};
+    bool pending = false;           // a read not finished yet (ov and buf are the system's until then)
+    std::vector<uint8_t> buf;
+    BtInput in;
+    int last_id = -1;               // the last report's id (the log)
+    bool was_full = false;          // lost while in the full mode: GLFW's state is not to be trusted until it is found again
+    int tries = 0;                  // the openings left
+    uint64_t next_try = 0;          // (GetTickCount64)
+} g_in;
+constexpr int kTries = 5;
+constexpr uint64_t kRetryMs = 2000;
+bool g_bt_written = false;          // an output report was sent to the Bluetooth pad (the log)
+
+// orig: (host) RAC1_DUALSENSE_BT=0: a Bluetooth DualSense is left to DirectInput, read and written by nothing here
+bool bt_off() {
+    static const bool off = [] { const char* e = std::getenv("RAC1_DUALSENSE_BT"); return e != nullptr && e[0] == '0'; }();
+    return off;
+}
+
+// orig: (host) the reader's handle closed, its read stopped first
+void reader_close() {
+    if (g_in.h != INVALID_HANDLE_VALUE) {
+        if (g_in.pending) {
+            DWORD got = 0;
+            CancelIoEx(g_in.h, &g_in.ov);
+            GetOverlappedResult(g_in.h, &g_in.ov, &got, TRUE);
+        }
+        CloseHandle(g_in.h);
+    }
+    if (g_in.ov.hEvent != nullptr) CloseHandle(g_in.ov.hEvent);
+    g_in.h = INVALID_HANDLE_VALUE;
+    g_in.ov = OVERLAPPED{};
+    g_in.pending = false;
+}
+
+// orig: (host) the reader's device looked for and opened (nothing is asked of the pad: it stays in the mode it is in)
+void reader_open() {
+    --g_in.tries;
+    HidpCaps caps{};
+    bool usb = false;
+    HANDLE dev = find_device(g_in.ids, caps, [&usb](const HidpCaps&, bool bt) {
+        usb |= !bt;
+        return bt;
+    });
+    if (dev == INVALID_HANDLE_VALUE) {
+        if (usb) {  // (GLFW's state and the output reports, as ever)
+            g_in.tries = 0;
+            g_in.was_full = false;
+        } else if (g_in.tries == 0) {
+            g_in.was_full = false;
+            std::printf("[controls] DualSense: its HID device could not be opened; the pad is read through DirectInput\n");
+            std::fflush(stdout);
+        }
+        return;
+    }
+    g_in.h = dev;
+    g_in.buf.assign(caps.InputReportByteLength > kBtSize ? caps.InputReportByteLength : kBtSize, 0);
+    g_in.ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_in.in = BtInput{};
+    g_in.last_id = -1;
+    g_in.was_full = false;
+    g_in.tries = kTries;
+    g_bt_written = false;
+    std::printf("[controls] DualSense over Bluetooth: its HID device opened (input reports of %u bytes)\n", caps.InputReportByteLength);
+    std::fflush(stdout);
+}
+
+// orig: (host) every report that has come read, without waiting; false when the device is lost
+bool reader_drain(uint64_t now) {
+    for (int i = 0; i < 256; ++i) {
+        if (!g_in.pending) {
+            ResetEvent(g_in.ov.hEvent);
+            if (!ReadFile(g_in.h, g_in.buf.data(), static_cast<DWORD>(g_in.buf.size()), nullptr, &g_in.ov) && GetLastError() != ERROR_IO_PENDING)
+                return false;
+            g_in.pending = true;
+        }
+        DWORD got = 0;
+        if (!GetOverlappedResult(g_in.h, &g_in.ov, &got, FALSE)) {
+            if (GetLastError() == ERROR_IO_INCOMPLETE) return true;
+            g_in.pending = false;
+            return false;
+        }
+        g_in.pending = false;
+        const bool was = g_in.in.full();
+        const int id = g_in.in.feed(g_in.buf.data(), got, now);
+        if (id == g_in.last_id) continue;
+        static int logged = 0;  // (damaged reports could come and go)
+        if (logged++ < 20) {
+            std::printf("[controls] DualSense over Bluetooth: input report 0x%02x, %lu bytes%s (%s the game's first own request to the pad)%s\n", g_in.buf[0],
+                        static_cast<unsigned long>(got), id == 0 ? ", not understood" : "", g_bt_written ? "after" : "before",
+                        !was && g_in.in.full() ? ": the pad is read from it now, not through DirectInput" : "");
+            std::fflush(stdout);
+        }
+        g_in.last_id = id;
+    }
+    return true;
+}
 }  // namespace
+
+// orig: (host) (dualsense.h)
+bool input_poll(const std::string& guid, Input& out) {
+    if (guid != g_in.guid) {
+        reader_close();
+        g_in = Reader{};
+        g_in.guid = guid;
+        if (!bt_off() && guid_ids(guid, g_in.ids) && g_in.ids.vendor == kSony) g_in.tries = kTries;
+    }
+    const uint64_t now = GetTickCount64();
+    if (g_in.h == INVALID_HANDLE_VALUE && g_in.tries > 0 && now >= g_in.next_try) {
+        g_in.next_try = now + kRetryMs;
+        reader_open();
+    }
+    if (g_in.h != INVALID_HANDLE_VALUE && !reader_drain(now)) {
+        std::printf("[controls] DualSense over Bluetooth: lost (error %lu)\n", static_cast<unsigned long>(GetLastError()));
+        std::fflush(stdout);
+        g_in.was_full = g_in.in.full();
+        reader_close();
+        g_in.in = BtInput{};
+        g_in.next_try = now + kRetryMs;
+    }
+    if (g_in.h == INVALID_HANDLE_VALUE) {
+        if (g_in.was_full) out = Input{};
+        return g_in.was_full;
+    }
+    return g_in.in.state(now, out);
+}
+
+// orig: (host) (dualsense.h)
+void input_close() {
+    reader_close();
+    g_in = Reader{};
+}
 
 // orig: (host) (dualsense.h)
 bool open(const std::string& guid) {
@@ -363,47 +591,27 @@ bool open(const std::string& guid) {
         return g_dev.fake != nullptr;
     }
     Ids ids;
-    const Hid& h = hid();
-    if (!guid_ids(guid, ids) || !h.ok) return false;
-    GUID hid_guid;
-    h.get_guid(&hid_guid);
-    HDEVINFO set = h.devs(&hid_guid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-    if (set == INVALID_HANDLE_VALUE) return false;
-    SP_DEVICE_INTERFACE_DATA itf{};
-    itf.cbSize = sizeof itf;
-    for (DWORD i = 0; g_dev.h == INVALID_HANDLE_VALUE && h.enum_if(set, nullptr, &hid_guid, i, &itf); ++i) {
-        DWORD size = 0;
-        h.detail(set, &itf, nullptr, 0, &size, nullptr);
-        if (size == 0) continue;
-        std::vector<uint8_t> mem(size);
-        auto* det = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(mem.data());
-        det->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-        if (!h.detail(set, &itf, det, size, nullptr, nullptr)) continue;
-        HANDLE dev = CreateFileW(det->DevicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                 FILE_FLAG_OVERLAPPED, nullptr);
-        if (dev == INVALID_HANDLE_VALUE) continue;
-        HiddAttributes a{};
-        a.Size = sizeof a;
-        HidpCaps caps{};
-        void* pp = nullptr;
-        bool match = h.attributes(dev, &a) && a.VendorID == ids.vendor && a.ProductID == ids.product && h.preparsed(dev, &pp);
-        if (match) {
-            match = h.caps(pp, &caps) >= 0 && caps.OutputReportByteLength >= 48;  // (HIDP_STATUS_SUCCESS is positive)
-            h.free_preparsed(pp);
-        }
-        if (!match) {
-            CloseHandle(dev);
-            continue;
-        }
-        g_dev.h = dev;
+    if (!guid_ids(guid, ids)) return false;
+    HidpCaps caps{};
+    bool bt_skipped = false;  // (a Bluetooth pad whose input is not read here: an output report would silence it, dualsense.h)
+    g_dev.h = find_device(ids, caps, [&](const HidpCaps&, bool bt) {
+        const bool skip = bt && (g_in.h == INVALID_HANDLE_VALUE || g_in.guid != guid);
+        bt_skipped |= skip;
+        return !skip;
+    });
+    if (g_dev.h != INVALID_HANDLE_VALUE) {
         g_dev.out_len = caps.OutputReportByteLength;
-        g_dev.bt = caps.OutputReportByteLength > 64;  // (USB: 48 bytes; Bluetooth: its biggest report's, past 64)
+        g_dev.bt = caps.OutputReportByteLength > 64;
         g_dev.ov.hEvent = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+        if (g_dev.bt) g_bt_written = true;  // (the feature report read below may be enough to change the pad's mode)
         std::vector<uint8_t> fbuf(caps.FeatureReportByteLength > 64 ? caps.FeatureReportByteLength : 64, 0);
         fbuf[0] = 0x20;
-        firmware(fbuf.data(), h.feature(dev, fbuf.data(), static_cast<ULONG>(fbuf.size())) ? fbuf.size() : 0, ids.product);
+        firmware(fbuf.data(), hid().feature(g_dev.h, fbuf.data(), static_cast<ULONG>(fbuf.size())) ? fbuf.size() : 0, ids.product);
+    } else if (bt_skipped) {
+        std::printf("[rumble] DualSense over Bluetooth: no output reports (its input is left to DirectInput); no vibration\n");
+        std::fflush(stdout);
+        return false;
     }
-    h.destroy(set);
     if (g_dev.h == INVALID_HANDLE_VALUE) {
         std::printf("[rumble] DualSense: no HID device opened; XInput instead (no adaptive triggers)\n");
         std::fflush(stdout);
@@ -486,6 +694,13 @@ bool open(const std::string&) { return false; }
 bool write(const State&) { return false; }
 // orig: (host) (dualsense.h)
 void close() {}
+#endif
+
+#if !defined(_WIN32)
+// orig: (host) (dualsense.h): Windows only
+bool input_poll(const std::string&, Input&) { return false; }
+// orig: (host) (dualsense.h)
+void input_close() {}
 #endif
 
 }  // namespace rac1::dualsense

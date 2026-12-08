@@ -318,6 +318,12 @@ endif()
 add_executable(dualsense_test EXCLUDE_FROM_ALL tests/rumble/dualsense_test.cpp src/host/dualsense.cpp)
 target_include_directories(dualsense_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
+# ---- tests/host/ : the Controls page's rebinding (host code only, no window: not built by default) ----
+#   cmake --build build --target remapper_test && ./build/remapper_test
+add_executable(remapper_test EXCLUDE_FROM_ALL tests/host/remapper_test.cpp src/host/host_input.cpp)
+target_include_directories(remapper_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(remapper_test PRIVATE glfw)
+
 # ---- tests/gpu/ : the GPU row's short names on real-world device strings (header only: not built by default) ----
 #   cmake --build build --target gpu_name_test && ./build/gpu_name_test
 add_executable(gpu_name_test EXCLUDE_FROM_ALL tests/gpu/gpu_name_test.cpp)
