@@ -94,9 +94,13 @@ set(RAC_GAME_MODULES pad platform io audio vk_safety)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
 set(RAC_KNOB_COROUTINE 1)           # (the coroutine: the hand-written switch, coroutine_*.S; Windows: the fiber resumed from any thread)
 set(RAC_KNOB_WIN32_THREAD_LIST 1)   # (Windows: the profiler's thread list a snapshot kept, taken again at most every 5 s)
-# (the coroutine's .S files, in the engine's platform: the language enabled here, where the program that links them is)
+# (the coroutine's .S files, in the engine's platform: the language enabled here, where the program that links them is.
+# RAC1_UCONTEXT=ON compiles only the ucontext switch, to compare: the engine's RAC_PLATFORM_FORCE_UCONTEXT; at run time
+# RAC1_COROUTINE=ucontext picks it on Linux without a rebuild)
 if(NOT WIN32)
     enable_language(ASM)
+    option(RAC1_UCONTEXT "The coroutine switches with ucontext, not the hand-written switch (to compare)" OFF)
+    set(RAC_PLATFORM_FORCE_UCONTEXT ${RAC1_UCONTEXT} CACHE BOOL "set from RAC1_UCONTEXT (CMakeLists.txt)" FORCE)
 endif()
 # (local engine work: -DRAC_ENGINE_DIR=<a rac-engine checkout> instead of the submodule)
 set(RAC_ENGINE_DIR "" CACHE PATH "a rac-engine checkout to build instead of the submodule engine/ (local engine work only)")
@@ -119,23 +123,15 @@ add_subdirectory(third_party/989snd)
 # downloaded at configure time: GLFW, GLM, Dear ImGui, TinyGLTF, miniaudio
 include(cmake/dependencies.cmake)
 
-# ---- src/platform/ : the operating system's calls, behind one interface (Linux: POSIX; Windows: Win32) ----
-if(WIN32)
-    add_library(rac1_platform STATIC src/platform/platform_win32.cpp)
-    target_link_libraries(rac1_platform PUBLIC winmm psapi)  # (timeBeginPeriod: the system timer's period; GetProcessMemoryInfo)
-else()
-    # The coroutine's context switch: by hand on x86-64 and AArch64 (each .S assembles to nothing on other
-    # architectures), ucontext elsewhere (src/platform/ctx_switch.h). RAC1_UCONTEXT=ON compiles only the ucontext
-    # switch (to compare; at run time RAC1_COROUTINE=ucontext picks it on Linux without a rebuild).
-    enable_language(ASM)
-    add_library(rac1_platform STATIC src/platform/platform_posix.cpp
-        src/platform/coroutine_x86_64.S src/platform/coroutine_aarch64.S)
-    option(RAC1_UCONTEXT "The coroutine switches with ucontext, not the hand-written switch (to compare)" OFF)
-    if(RAC1_UCONTEXT)
-        target_compile_definitions(rac1_platform PRIVATE RAC1_CTX_FORCE_UCONTEXT)
-    endif()
-endif()
-target_include_directories(rac1_platform PUBLIC src)
+# ---- the operating system's calls, behind one interface (Linux, macOS: POSIX; Windows: Win32): the engine's rac::platform
+# (engine/src/rac/platform; the coroutine's hand-written switch with RAC_KNOB_COROUTINE 1). rac1_platform keeps the name for
+# the targets that link it: src/ on their include path (src/platform/platform.h forwards to the engine's header by its place
+# in the submodule) and the engine's library at the link only ($<LINK_ONLY:>), so the engine's include path never reaches
+# the game's units (rac1_game, rac1_runtime and the others keep their flags). The GPU row's src/platform/gpu_select.h and the
+# Windows manifest (src/platform/win32/) stay here. ----
+add_library(rac1_platform INTERFACE)
+target_include_directories(rac1_platform INTERFACE src)
+target_link_libraries(rac1_platform INTERFACE $<LINK_ONLY:rac::platform>)
 
 # ---- src/formats/ : the game's file formats (our own decoders) ----
 add_library(rac1_io INTERFACE)
@@ -503,6 +499,7 @@ else()
 endif()
 target_link_libraries(rac1-native PRIVATE rac1_runtime rac1_game rac1_setup miniaudio_headers)
 target_link_libraries(rac1-native PRIVATE rac::pad)  # (the engine's: the gamepad's rumble and a DualSense's report; src/host/rumble.h, dualsense.h forward)
+target_link_libraries(rac1-native PRIVATE rac::platform)  # (the engine's: the operating system; src/platform/platform.h forwards)
 foreach(t rac1_runtime rac1_game rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)
     if(TARGET ${t})
         add_dependencies(${t} rac1_vk_shaders)
