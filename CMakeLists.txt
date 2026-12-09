@@ -134,9 +134,11 @@ target_include_directories(rac1_platform INTERFACE src)
 target_link_libraries(rac1_platform INTERFACE $<LINK_ONLY:rac::platform>)
 
 # ---- src/formats/ : the game's file formats (our own decoders) ----
+# (rac1_io: files and bytes, the engine's header-only rac::io - src/io/byte_reader.h, mapped_file.h forward to it by its place
+# in the submodule, as platform.h does - and RAC1's own src/io/asset_paths.*, compiled in rac1_runtime)
 add_library(rac1_io INTERFACE)
 target_include_directories(rac1_io INTERFACE src)
-target_link_libraries(rac1_io INTERFACE rac1_platform)
+target_link_libraries(rac1_io INTERFACE rac1_platform $<LINK_ONLY:rac::io>)
 
 add_library(rac1_formats STATIC
     src/formats/scene_wad.cpp
