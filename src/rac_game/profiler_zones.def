@@ -1,0 +1,165 @@
+// src/rac_game/profiler_zones.def — R&C1's stages, workers, parts and options for the engine's frame profiler (rac::prof,
+// engine/src/rac/profiler/host_profiler.h). X-macro lines and options only: their format is in engine/src/rac/profiler/zones.def,
+// the one file that includes this one. The engine finds it by CMakeLists.txt's RAC_GAME_PROFILER_ZONES, the game's code by src/
+// on its include path. The CSV's columns and the summary's rows follow the order here. (From native/1.0 c49b96ba's
+// src/profiler/host_profiler.{h,cpp}.)
+
+// the options: the profiler as the game's own was
+#define RAC_PROF_EVENTS 0
+#define RAC_PROF_QUERIES 256
+#define RAC_PROF_PARTS 1
+#define RAC_PROF_FRAME_ACCOUNT 1
+#define RAC_PROF_JOB_TRACKS 1
+#define RAC_PROF_BOUND_LARGEST 1
+#define RAC_PROF_HEAPS_FIRST 1
+#define RAC_PROF_ACQUIRE 1
+
+// The stages of a host frame, in the order they usually run. A zone inside another (the GS 2D inside the effects) counts in its
+// own stage only: each stage's time is its "self" time, so the stages add up to the frame.
+// the window's events, the input, the debug menu's poll, the settings applied (the loop's top)
+RAC_PROF_STAGE(kEvents, "Events & input", false, false, false, 120, 120, 120)
+// the game frames' host side: the pad, the MRP's per-frame captures, the RAM hash ...
+RAC_PROF_STAGE(kGameFrames, "Game frames (host side)", false, false, false, 95, 140, 200)
+// the game's own update: the EE code on its coroutine (what its sub-stages below leave: the frame's set-up, the
+RAC_PROF_STAGE(kGameCode, "Game code (EE update, other)", false, false, true, 60, 110, 230)
+// other game modes, the frame's end)
+// the game code's sub-stages (StageInfo::game; zones inside the EE coroutine, nested in kGameCode): where the game's own
+// update goes. The game logic (0x297f78's passes), the rendering preparation done by game code (0x1f85b8's passes: the
+// packets, the VU0 work), and the host's re-runs of game passes for the renderer (the LOD slider's / widened view's)
+// the gameplay frame's own work and its passes without a sub-stage (sound, lights, HUD, menus' checks)
+RAC_PROF_STAGE(kGameLogic, "Game: logic (other)", false, false, true, 70, 90, 200)
+// the mobys' updates (0x2648e0), the sound emitters, the wind
+RAC_PROF_STAGE(kGameMobyUpdates, "Game: moby updates", false, false, true, 90, 130, 255)
+// the hero's frame (0x2070d0)
+RAC_PROF_STAGE(kGameHero, "Game: hero", false, false, true, 40, 80, 180)
+// the particles' update (0x267c08), the spin timers
+RAC_PROF_STAGE(kGameParticles, "Game: particles update", false, false, true, 120, 160, 255)
+// the camera (0x1ed0a8)
+RAC_PROF_STAGE(kGameCamera, "Game: camera", false, false, true, 50, 60, 150)
+// the frame's drawing (0x1f85b8) without a sub-stage: the view, the zones, the static packets, the drop shadows
+RAC_PROF_STAGE(kGameRender, "Game: render prep (other)", false, false, true, 30, 140, 200)
+// the world passes: sky, tfrag, tie, shrub (visibility, LOD, the VU1 chains)
+RAC_PROF_STAGE(kGameWorldPasses, "Game: world passes", false, false, true, 40, 170, 220)
+// the moby pass (0x250038): the draw loop, the mobys' packets, the textures
+RAC_PROF_STAGE(kGameMobyPass, "Game: moby pass (draw loop)", false, false, true, 20, 120, 170)
+// the mobys' joints and skinning (0x251490's VU0 work), in the real pass and the re-run
+RAC_PROF_STAGE(kGameMobyJoints, "Game: moby joints / skinning (VU0)", false, false, true, 80, 200, 240)
+// the 3D effects' drawing (particles, glows ...) and the draw lists
+RAC_PROF_STAGE(kGameEffects, "Game: effects draw, draw lists", false, false, true, 30, 100, 140)
+// the world passes' lighting and ends after the DMA waits, the moby texture slots
+RAC_PROF_STAGE(kGameWorldEnd, "Game: world lighting / pass ends", false, false, true, 100, 180, 210)
+// host: the moby pass re-run for the LOD slider / the widened view (journaled, the memory put back)
+RAC_PROF_STAGE(kGameLodMobys, "Host: LOD / wide view moby re-run", false, false, true, 140, 100, 240)
+// host: the world passes', effects' and draw lists' re-runs for the LOD slider / the widened view
+RAC_PROF_STAGE(kGameLodOther, "Host: LOD / wide view other re-runs", false, false, true, 170, 140, 250)
+// the IOP's mirror and the audio queue stepped (main thread)
+RAC_PROF_STAGE(kAudioStep, "Audio step (IOP mirror)", false, false, false, 150, 110, 220)
+// the main thread waiting for the game thread's update (its drawing done first, runtime/ee/game_thread.h)
+RAC_PROF_STAGE(kGameThreadWait, "Wait: game thread", true, false, false, 120, 170, 230)
+// the game thread waiting for the main thread's drawing (the GS's local memory, a GL call asked)
+RAC_PROF_STAGE(kGameDrawWait, "Game thread: wait for the draw", true, false, false, 100, 100, 160)
+// the frame's preparation: the view, what the draw reads of the game's state
+RAC_PROF_STAGE(kPrepare, "Prepare", false, false, false, 70, 180, 190)
+// the frame's chain captured (its reading started on the chain worker), the MRP world's scene started
+RAC_PROF_STAGE(kChainCapture, "Chain capture / scene start", false, true, false, 40, 150, 160)
+// waiting for the MRP world's worker to capture the scene's inputs
+RAC_PROF_STAGE(kSceneCaptureWait, "Wait: scene capture", true, false, false, 200, 200, 90)
+// the MRP mobys' draw lists
+RAC_PROF_STAGE(kMobyLists, "Moby draw lists", false, true, false, 110, 200, 170)
+// the draw's own work: the clears, the state, what is not in a stage below
+RAC_PROF_STAGE(kDraw, "Draw (other)", false, false, false, 160, 160, 160)
+// waiting for the MRP world's scene build (worker thread)
+RAC_PROF_STAGE(kSceneWait, "Wait: MRP scene build", true, false, false, 230, 210, 60)
+// the modern lighting's sun cascades (and the frame's shadow set-up)
+RAC_PROF_STAGE(kShadowCascades, "Shadows: sun cascades", false, true, false, 140, 90, 60)
+// the point lights' shadow cubes
+RAC_PROF_STAGE(kPointCubes, "Shadows: point cubes", false, true, false, 190, 120, 70)
+// the MRP world: ties, tfrags, shrubs, sky
+RAC_PROF_STAGE(kWorld, "World (ties, tfrags, shrubs, sky)", false, true, false, 80, 190, 80)
+// the legacy / GLB moby drawer
+RAC_PROF_STAGE(kMobysLegacy, "Mobys (legacy drawer)", false, true, false, 100, 120, 60)
+// waiting for the chain worker (the MRP's reading of the frame's chain, mrp_chain.h; the GS replica's run of it on the faithful path)
+RAC_PROF_STAGE(kChainJoinWait, "Wait: chain worker", true, false, false, 240, 170, 40)
+// the MRP mobys
+RAC_PROF_STAGE(kMobys, "Mobys (MRP)", false, true, false, 60, 220, 140)
+// the ambient occlusion (and the sun's cover probe)
+RAC_PROF_STAGE(kAo, "Ambient occlusion", false, true, false, 200, 80, 160)
+// the sun's rays
+RAC_PROF_STAGE(kSunRays, "Sun rays", false, true, false, 250, 230, 120)
+// the ambient particles (our own: dust, embers, rain, snow ...)
+RAC_PROF_STAGE(kParticles, "Ambient particles", false, true, false, 170, 220, 250)
+// Options > Graphics > Water Reflections: the planar view, the cube map (mrp_reflect.h)
+RAC_PROF_STAGE(kWaterRefl, "Water reflections", false, true, false, 60, 150, 230)
+// Water Reflections High (RT): the frame's mobys skinned for the trace, their structures built / refitted (mrp_rt.h)
+RAC_PROF_STAGE(kRtMobys, "Ray tracing: mobys", false, true, false, 20, 70, 170)
+// Water Reflections (RT): the ray tracing's top level written and built (mrp_rt.h)
+RAC_PROF_STAGE(kRtBuild, "Ray tracing: top level", false, true, false, 30, 90, 200)
+// Water Reflections (RT): the half-resolution trace of the seas' reflection (inside the seas' stage)
+RAC_PROF_STAGE(kRtTrace, "Ray tracing: half-res trace", false, true, false, 60, 120, 230)
+// Options > Graphics > Grass: the grass shells over the tfrags
+RAC_PROF_STAGE(kGrass, "Grass shells", false, true, false, 120, 200, 60)
+// the render scale's buffer put on the window
+RAC_PROF_STAGE(kScaleResolve, "Render scale resolve", false, true, false, 130, 130, 200)
+// the MRP's 3D effects (particles ...), before and after the mobys
+RAC_PROF_STAGE(kEffects, "Effects (MRP fx)", false, true, false, 240, 110, 60)
+// program 7's surfaces (the seas, lava, sand) inside the effects: their water's reflection
+RAC_PROF_STAGE(kSeas, "Seas (program 7 surfaces)", false, true, false, 40, 200, 220)
+// the 2D: the HUD, text, menus, fades (mrp_2d.h; the GS replica's drawing on the faithful path)
+RAC_PROF_STAGE(kGs2d, "2D, HUD", false, true, false, 80, 120, 250)
+// the frame kept (the pause menu's background, the screen fades')
+RAC_PROF_STAGE(kFrameCapture, "Frame capture", false, true, false, 170, 140, 120)
+// the debug menu (ImGui) and this profiler's own view
+RAC_PROF_STAGE(kDebugMenu, "Debug menu / profiler view", false, true, false, 200, 200, 200)
+// the profiler's own work: the GPU's results read back, the threads and memory sampled
+RAC_PROF_STAGE(kProfiler, "Profiler (readback, sampling)", false, false, false, 255, 0, 255)
+// testing: screenshots
+RAC_PROF_STAGE(kScreenshots, "Screenshots", false, true, false, 110, 110, 110)
+// the frame cap's wait
+RAC_PROF_STAGE(kPacing, "Wait: frame cap", true, false, false, 70, 70, 70)
+// the swap (the present: the v-sync's wait, the driver's queue full)
+RAC_PROF_STAGE(kPresent, "Present (swap, v-sync)", true, true, false, 230, 60, 60)
+// Vulkan: the frame begun (its fence waited for, its pools reset, the clears); inside the draw
+RAC_PROF_STAGE(kFrameBegin, "Frame begin (Vulkan)", false, false, false, 150, 150, 110)
+// Vulkan: the wait for the swapchain's next image (vkAcquireNextImageKHR: a full FIFO queue blocks here)
+RAC_PROF_STAGE(kAcquire, "Wait: swapchain image", true, false, false, 210, 90, 90)
+// Surface Detail: the frame's colour and depth copied for the materials' reflections (mrp_lighting_material_capture)
+RAC_PROF_STAGE(kMatCapture, "Materials: frame capture", false, true, false, 190, 150, 90)
+
+// The worker threads. (kWorkerChain: the thread reading the frame's chain, the MRP's chain reader or, on the faithful path, the GS
+// replica's; kWorkerJobs: the job pool's workers, their times summed; kWorkerGame: the game thread's jobs, the update beside the
+// drawing)
+RAC_PROF_WORKER(kWorkerChain, "Chain worker")
+RAC_PROF_WORKER(kWorkerScene, "MRP scene worker")
+RAC_PROF_WORKER(kWorkerJobs, "Job workers (summed)")
+RAC_PROF_WORKER(kWorkerGame, "Game thread")
+
+// The workers' parts: where the chain reader's and the scene worker's time goes (docs/performance.md)
+// the chain reader: the texture uploads written into the GS memory model (LocalMemory::transfer_data)
+RAC_PROF_PART(kPartChainUploads, "Chain worker: texture uploads")
+// the chain reader: the VU1 programs run (program 7, the set-up programs, the particle program ...)
+RAC_PROF_PART(kPartChainVu1, "Chain worker: VU1 programs")
+// the scene worker: the host's decisions (the resident colours, static_frame_build, the casters, tfrag_decide)
+RAC_PROF_PART(kPartSceneDecide, "Scene worker: host decisions")
+// the scene worker: the world chain's capture (scene_capture) or the direct inputs' (RAC1_PERF_DIRECT_WORLD)
+RAC_PROF_PART(kPartSceneCapture, "Scene worker: capture")
+// the scene worker: the walk of the captured chain (scene_build) or the direct build
+RAC_PROF_PART(kPartSceneWalk, "Scene worker: walk / direct build")
+// the scene worker: build_triangles
+RAC_PROF_PART(kPartSceneTris, "Scene worker: triangles")
+
+// The frame's preparation: the Prepare stage with the stages its zone holds
+RAC_PROF_PREPARE(kPrepare)
+RAC_PROF_PREPARE(kChainCapture)
+RAC_PROF_PREPARE(kSceneCaptureWait)
+RAC_PROF_PREPARE(kMobyLists)
+
+// The bottlenecks: the main thread's wait for a worker
+RAC_PROF_BOUND(SceneWorker, kSceneWait, kWorkerScene,
+               "Bound by the MRP scene worker: the main thread waits %.2f ms a frame for its scene build (%.2f ms busy)")
+RAC_PROF_BOUND_WAIT(SceneWorker, kSceneCaptureWait)
+RAC_PROF_BOUND(ChainWorker, kChainJoinWait, kWorkerChain,
+               "Bound by the chain worker: the main thread waits %.2f ms a frame for it (%.2f ms busy)")
+
+// A Chrome trace's tracks, from track 2 on
+RAC_PROF_TRACK("Chain worker")
+RAC_PROF_TRACK("MRP scene worker")

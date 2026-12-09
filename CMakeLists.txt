@@ -77,8 +77,20 @@ if(WIN32)
     endif()
 endif()
 
+find_package(OpenGL REQUIRED)
+
+# ---- third-party libraries (THIRD_PARTY_NOTICES.md) ----
+# kept in third_party/: glad (a generated loader), 989snd (OpenGOAL's, adapted), gamecontrollerdb (data), stb_vorbis
+# (the level composer's Ogg Vorbis decoder)
+add_subdirectory(third_party/glad EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/stb_vorbis EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/989snd)
+# downloaded at configure time: GLFW, GLM, Dear ImGui, TinyGLTF, miniaudio
+include(cmake/dependencies.cmake)
+
 # ---- engine/ : rac-engine, the engine the native ports share (a git submodule, pinned; its docs/DESIGN.md). It is added
-# after the compile options above, so its targets get them (it adds none of its own). Its modules are linked PRIVATE by the
+# after the compile options and the third-party targets above (the profiler draws on glad's and glfw's), so its targets get
+# those options (it adds none of its own). Its modules are linked PRIVATE by the
 # program and the tests only, never by the game's units (rac1_game, rac1_runtime: their flags stay as they were; the
 # forwarding headers at the old paths reach the engine's headers by their place in the submodule). RAC1's description: ----
 set(RAC_GAME_ID 1)
@@ -90,10 +102,14 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs)
+# (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
+set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
 set(RAC_KNOB_COROUTINE 1)           # (the coroutine: the hand-written switch, coroutine_*.S; Windows: the fiber resumed from any thread)
 set(RAC_KNOB_WIN32_THREAD_LIST 1)   # (Windows: the profiler's thread list a snapshot kept, taken again at most every 5 s)
+set(RAC_KNOB_JOBS_ONE_CALLER 1)     # (the job pool: two threads calling parallel_for at once run one after the other)
+set(RAC_KNOB_JOBS_PLACED 0)         # (the job pool: the workers never placed on cores)
 # (the coroutine's .S files, in the engine's platform: the language enabled here, where the program that links them is.
 # RAC1_UCONTEXT=ON compiles only the ucontext switch, to compare: the engine's RAC_PLATFORM_FORCE_UCONTEXT; at run time
 # RAC1_COROUTINE=ucontext picks it on Linux without a rebuild)
@@ -111,17 +127,6 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/CMakeLists.txt)
 else()
     message(FATAL_ERROR "engine/ (the submodule rac-engine) is empty: git submodule update --init (./setup.sh does it)")
 endif()
-
-find_package(OpenGL REQUIRED)
-
-# ---- third-party libraries (THIRD_PARTY_NOTICES.md) ----
-# kept in third_party/: glad (a generated loader), 989snd (OpenGOAL's, adapted), gamecontrollerdb (data), stb_vorbis
-# (the level composer's Ogg Vorbis decoder)
-add_subdirectory(third_party/glad EXCLUDE_FROM_ALL)
-add_subdirectory(third_party/stb_vorbis EXCLUDE_FROM_ALL)
-add_subdirectory(third_party/989snd)
-# downloaded at configure time: GLFW, GLM, Dear ImGui, TinyGLTF, miniaudio
-include(cmake/dependencies.cmake)
 
 # ---- the operating system's calls, behind one interface (Linux, macOS: POSIX; Windows: Win32): the engine's rac::platform
 # (engine/src/rac/platform; the coroutine's hand-written switch with RAC_KNOB_COROUTINE 1). rac1_platform keeps the name for
@@ -180,15 +185,19 @@ target_sources(rac1_formats PRIVATE
     src/formats/ps2_card/folder_card.cpp
 )
 
-# ---- src/profiler/ : the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*; openly invented tooling) ----
-add_library(rac1_profiler STATIC src/profiler/host_profiler.cpp)
-target_include_directories(rac1_profiler PUBLIC src)
-target_link_libraries(rac1_profiler PUBLIC rac1_platform glad glfw)
+# ---- the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*; openly invented tooling): the engine's
+# rac::profiler (engine/src/rac/profiler; R&C1's zones src/rac_game/profiler_zones.def). rac1_profiler keeps the name for the
+# targets that link it: src/profiler/host_profiler.h forwards, and the engine's header reads the zones by <rac/profiler/...>,
+# so these targets get the engine's src/ on their include path (their only new flag; src/profiler/perf_switch.h stays). ----
+add_library(rac1_profiler INTERFACE)
+target_include_directories(rac1_profiler INTERFACE src)
+target_link_libraries(rac1_profiler INTERFACE rac1_platform rac::profiler glad glfw)
 
-# ---- src/jobs/ : the host's job pool (the renderer's scene building spread over the cores; deterministic; openly invented tooling) ----
-add_library(rac1_jobs STATIC src/jobs/job_pool.cpp)
-target_include_directories(rac1_jobs PUBLIC src)
-target_link_libraries(rac1_jobs PUBLIC rac1_profiler)
+# ---- the host's job pool (the renderer's scene building spread over the cores; deterministic; openly invented tooling): the
+# engine's rac::jobs (RAC_KNOB_JOBS_ONE_CALLER 1, RAC_KNOB_JOBS_PLACED 0); src/jobs/job_pool.h forwards ----
+add_library(rac1_jobs INTERFACE)
+target_include_directories(rac1_jobs INTERFACE src)
+target_link_libraries(rac1_jobs INTERFACE rac1_profiler rac::jobs)
 
 # ---- the Vulkan renderer's shaders (docs/vulkan.md): GLSL in tools/gen_vk_shaders.py, compiled to SPIR-V here, at build
 # time, by glslc (shaderc, the Vulkan SDK) or glslangValidator, with Python (as the setup). RAC1_VULKAN: AUTO (a bare cmake)
