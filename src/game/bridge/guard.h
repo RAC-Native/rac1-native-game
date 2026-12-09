@@ -17,6 +17,9 @@
 // again whenever the translation changes), or absolute (the scratchpad, the base ELF's data), or derived from the tables'
 // pointers (the paths' points, the volume records ...): guard.cpp's header comment has the file's syntax.
 //
+// The core is the engine's (rac/verify/guard.h, RAC_KNOB_GUARD_FULL 1); guard.cpp has RAC1's part: the sets, the derived tables, the
+// memory accessors, the spr mode.
+//
 // Not seen (said in docs/env-vars.md): accesses through a host pointer taken once (V(), M(), ee_get_ram_base() + a, the
 // scratchpad's direct users world_cull_hand.h and moby_draw_hand.cpp) count once where the pointer is taken, or not at all;
 // plugins' inline reads of api->ram; the EE interpreter (the oracle's original), which reaches memory through its own
@@ -24,23 +27,26 @@
 #ifndef RAC1_GAME_BRIDGE_GUARD_H
 #define RAC1_GAME_BRIDGE_GUARD_H
 
+#include <rac/verify/guard.h>
+
 #include <cstdint>
 
 namespace rac1 {
 
-// orig: (host) the kind of an access the guard sees: a read (ee_read), a write (ee_write), or a host pointer (ee_ram_ptr: V(),
-// M(), a buffer; read or written through it)
-enum class BridgeAccess : uint8_t { Read = 1, Write = 2, Pointer = 3 };
+// orig: (host) see the engine's rac/verify/guard.h
+using BridgeAccess = ::rac::verify::GuardAccess;
 
 // orig: (host) RAC1_BRIDGE_GUARD read and the guard set up (once, from init_memory): true when it is on
 bool bridge_guard_init();
 // orig: (host) the guard is on
-bool bridge_guard_on();
+inline bool bridge_guard_on() { return ::rac::verify::guard_on(); }
 // orig: (host) an access of `size` bytes (0: through a pointer) at the resolved address `addr` (RAM below the RAM's size, the
 // mirrors folded; the scratchpad at 0x70000000), by the code that called ee_ram_ptr_slow from `caller` (its return address;
 // `cfa`: ee_ram_ptr_slow's own call frame address, __builtin_dwarf_cfa(), for the walk past the memory accessors). Called by
 // ee_ram_ptr_slow only, and only while the guard is on.
-void bridge_guard_access(uint32_t addr, uint32_t size, BridgeAccess kind, const void* caller, const void* cfa);
+inline void bridge_guard_access(uint32_t addr, uint32_t size, BridgeAccess kind, const void* caller, const void* cfa) {
+    ::rac::verify::guard_access(addr, size, kind, caller, cfa);
+}
 
 // ---- the scratchpad's data flow (RAC1_BRIDGE_GUARD=spr: guard.cpp, tools/bridge/spr_census.py) ----
 // The functions whose scratchpad use stage 5 moves to host memory, each marked by one SprScope at its entry: a scratchpad word
@@ -77,22 +83,16 @@ public:
 // orig: (host) while one is alive on a thread, that thread's accesses to guarded ranges are not trapped and are counted
 // apart (the census's lower-case kinds): the bridge's mirror writers, which keep the EE bytes of a migrated object for the
 // readers left, run inside one. Nests.
-class BridgeScope {
-public:
-    BridgeScope();
-    ~BridgeScope();
-    BridgeScope(const BridgeScope&) = delete;
-    BridgeScope& operator=(const BridgeScope&) = delete;
-};
+using ::rac::verify::BridgeScope;
 
 // orig: (host) an object's words lent to EE memory for now (a native object that hands out a field's EE address keeps that
 // field in EE memory until it takes it back): `fn(addr, size)` answers whether every byte of an access at the resolved
 // address `addr` (`size` 0: through a pointer, its first byte) lies in words the object reads and writes in EE memory at
 // this moment. The trap lets such an access pass (it stops on a word the object owns while it owns it); the census counts
 // every access as before. Up to four, each registered once (before the host's other threads start).
-using BridgeLentFn = bool (*)(uint32_t addr, uint32_t size);
+using BridgeLentFn = ::rac::verify::GuardLentFn;
 // orig: (host) see BridgeLentFn
-void bridge_guard_lent(BridgeLentFn fn);
+inline void bridge_guard_lent(BridgeLentFn fn) { ::rac::verify::guard_lent(fn); }
 
 }  // namespace rac1
 

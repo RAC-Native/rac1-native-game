@@ -102,7 +102,7 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify)
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
@@ -114,6 +114,8 @@ set(RAC_KNOB_VK_RAY_TRACING 1)      # (Vulkan: ray queries turned on when the de
 set(RAC_KNOB_VK_GPU_CHOICE 1)       # (Vulkan: the GPU row, Options > Display > GPU, RAC1_GPU)
 set(RAC_KNOB_VK_PERF 0)             # (Vulkan: none of rac3-native-game's extra device features; its frame switches off unless set to 1)
 set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")  # (the log's line when the GPU is lost)
+set(RAC_KNOB_GUARD_FULL 1)          # (the bridge guard: the engine's core with what RAC1's has beyond it, and RAC1's log lines)
+set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each frame, RAC1's log lines)
 # (macOS: the Vulkan API is the Metal renderer's, compiled in the engine's rac::vk in place of its vk_context.cpp; what it
 # needs is added to rac_vk with the Metal renderer below)
 set(RAC_GAME_VK_APPLE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mtl/vk_on_metal.mm)
@@ -283,8 +285,9 @@ add_library(rac1_runtime STATIC
     runtime/level/level_loader.cpp
 )
 target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${RAC1_VK_SHADERS_DIR})
-# (rac::vk: the engine's Vulkan device context, runtime/vk/vk_context.h forwards; its header on the runtime's and its users' path)
-target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
+# (rac::vk: the engine's Vulkan device context, runtime/vk/vk_context.h forwards; rac::verify: the behaviour trace's writer and
+# the bridge guard's core, src/host/behav_trace.cpp and src/game/bridge/guard.cpp have RAC1's parts; their headers on the path)
+target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
 
 # ---- the Metal renderer (macOS; docs/metal.md): its shaders are MSL made from the Vulkan renderer's GLSL at build time by
 # tools/gen_metal_shaders.py (glslc, then SPIRV-Cross: brew install shaderc spirv-cross), embedded as text and compiled
