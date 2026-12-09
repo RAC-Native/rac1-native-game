@@ -77,6 +77,37 @@ if(WIN32)
     endif()
 endif()
 
+# ---- engine/ : rac-engine, the engine the native ports share (a git submodule, pinned; its docs/DESIGN.md). It is added
+# after the compile options above, so its targets get them (it adds none of its own). Its modules are linked PRIVATE by the
+# program and the tests only, never by the game's units (rac1_game, rac1_runtime: their flags stay as they were; the
+# forwarding headers at the old paths reach the engine's headers by their place in the submodule). RAC1's description: ----
+set(RAC_GAME_ID 1)
+set(RAC_GAME_NAME rac1)
+set(RAC_GAME_APP_NAME rac1-native)  # (the settings' and data's folders: ~/.config/rac1-native, ~/.local/share/rac1-native)
+set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its RAC1_ name: RAC_ENV("DUALSENSE_OUT"))
+set(RAC_GAME_NAMESPACE rac1)
+set(RAC_GAME_ENGINE_API 0)
+set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
+set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
+# (the modules taken from the engine so far; the rest of the description comes with each later module)
+set(RAC_GAME_MODULES pad platform io audio vk_safety)
+# (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
+set(RAC_KNOB_COROUTINE 1)           # (the coroutine: the hand-written switch, coroutine_*.S; Windows: the fiber resumed from any thread)
+set(RAC_KNOB_WIN32_THREAD_LIST 1)   # (Windows: the profiler's thread list a snapshot kept, taken again at most every 5 s)
+# (the coroutine's .S files, in the engine's platform: the language enabled here, where the program that links them is)
+if(NOT WIN32)
+    enable_language(ASM)
+endif()
+# (local engine work: -DRAC_ENGINE_DIR=<a rac-engine checkout> instead of the submodule)
+set(RAC_ENGINE_DIR "" CACHE PATH "a rac-engine checkout to build instead of the submodule engine/ (local engine work only)")
+if(RAC_ENGINE_DIR)
+    add_subdirectory(${RAC_ENGINE_DIR} engine)
+elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/CMakeLists.txt)
+    add_subdirectory(engine)
+else()
+    message(FATAL_ERROR "engine/ (the submodule rac-engine) is empty: git submodule update --init (./setup.sh does it)")
+endif()
+
 find_package(OpenGL REQUIRED)
 
 # ---- third-party libraries (THIRD_PARTY_NOTICES.md) ----
@@ -346,8 +377,10 @@ endif()
 
 # ---- tests/rumble/ : the DualSense output report's layout and CRC (host code only, no pad: not built by default) ----
 #   cmake --build build --target dualsense_test && ./build/dualsense_test
-add_executable(dualsense_test EXCLUDE_FROM_ALL tests/rumble/dualsense_test.cpp src/host/dualsense.cpp)
+#   (the report's code is the engine's rac::pad: src/host/dualsense.h forwards to it)
+add_executable(dualsense_test EXCLUDE_FROM_ALL tests/rumble/dualsense_test.cpp)
 target_include_directories(dualsense_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(dualsense_test PRIVATE rac::pad)
 
 # ---- tests/unit/ps2_card_test.cpp : the PS2 memory card library's test (with the host unit tests, RAC1_UNIT_TESTS) ----
 #   ./build/tests/ps2_card_test [--card <a copy of a card image> --listing <its listing>] [--tmp <a folder for its temporary files>]
@@ -446,8 +479,6 @@ set(RAC1_HOST_SOURCES
     src/host/audio_out.cpp
     src/host/sample_prof.cpp
     src/host/host_input.cpp
-    src/host/rumble.cpp
-    src/host/dualsense.cpp
     src/host/host_language.cpp
     src/host/sim_script.cpp
     src/host/sim_autopilot.cpp
@@ -471,6 +502,7 @@ else()
     add_executable(rac1-native ${RAC1_HOST_SOURCES})
 endif()
 target_link_libraries(rac1-native PRIVATE rac1_runtime rac1_game rac1_setup miniaudio_headers)
+target_link_libraries(rac1-native PRIVATE rac::pad)  # (the engine's: the gamepad's rumble and a DualSense's report; src/host/rumble.h, dualsense.h forward)
 foreach(t rac1_runtime rac1_game rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)
     if(TARGET ${t})
         add_dependencies(${t} rac1_vk_shaders)
