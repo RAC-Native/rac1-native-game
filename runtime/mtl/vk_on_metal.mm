@@ -1,5 +1,6 @@
-// The Vulkan renderer's code on Metal (macOS; docs/metal.md). Built on Apple in place of runtime/vk/vk_context.cpp: the same
-// rac1::vk API (runtime/vk/vk_context.h), and the Vulkan commands the rendering modules record themselves (vkCmdDraw,
+// The Vulkan renderer's code on Metal (macOS; docs/metal.md). Built on Apple in the engine's rac::vk in place of its
+// vk_context.cpp (CMakeLists.txt's RAC_GAME_VK_APPLE_SOURCES): the same API (engine/src/rac/vk/vk_context.h, which
+// runtime/vk/vk_context.h forwards to; rac3-native-game's additions there are not made here: RAC1 calls none of them), and the Vulkan commands the rendering modules record themselves (vkCmdDraw,
 // vkCmdBindDescriptorSets, vkUpdateDescriptorSets...: volk's function pointers, set here), done by the Metal renderer
 // (runtime/mtl/mtl_context.h). The modules' Vulkan branches run unchanged; nothing of Vulkan runs.
 //
@@ -26,7 +27,11 @@
 #include <unordered_map>
 #include <vector>
 
-namespace rac1::vk {
+namespace rac::vk {
+
+// (RAC1's names this file uses: the Metal renderer's and the generated shaders')
+namespace mtl = ::rac1::mtl;
+namespace shaders = ::rac1::vk::shaders;
 
 namespace {
 
@@ -349,12 +354,15 @@ RenderTarget vk_target(const mtl::GpuImage& c, const mtl::GpuImage& d) {
 
 }  // namespace
 
-// ==== the rac1::vk API ====
+// ==== the vk API (rac::vk; RAC1's code calls it as rac1::vk) ====
 
 // orig: (host) — the tfrag compute shader's doubles: on Metal 64-bit integers, bit for bit (tools/gen_metal_shaders.py)
 bool has_float64() { return true; }
 // orig: (host) — only Intel Gen9 and older are flagged on Vulkan (issue #113); Apple GPUs run the doubles as 64-bit integers
 bool float64_slow() { return false; }
+
+// (the Metal build always has its shaders: tools/gen_vk_shaders.py's kAvailable is true there; declared by the engine's header)
+bool init_no_shaders() { return false; }
 
 bool init(GLFWwindow* window, bool vsync, bool headless) {
     if (mtl::is_active()) return true;
@@ -655,4 +663,4 @@ const GpuImage& dummy_depth_cube_array() { return g_dummy_dcube; }
 
 void register_shutdown_callback(void (*fn)()) { mtl::register_shutdown_callback(fn); }
 
-}  // namespace rac1::vk
+}  // namespace rac::vk

@@ -164,6 +164,7 @@
 #include <runtime/gs/gs_emu.h>
 #include <runtime/gs/static_geom_cache.h>
 #include <runtime/vk/vk_context.h>
+#include <runtime/vk/vk_shaders.h>
 #include <runtime/iop/snd989_iop.h>
 #include <game/enhance/voice_language.h>
 #include <runtime/iop/snd989_stream.h>
@@ -2704,7 +2705,9 @@ int main(int argc, char** argv) {
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
         if (vk_by_row) rac1::vk_safety::starting();
         rac1::vk::set_gpu_choice(rac1::graphics_gpu_name(), rac1::graphics_gpu_uuid());  // (Options > Display > GPU; RAC1_GPU in vk::init)
-        if (window != nullptr && rac1::vk::init(window, vsync0, headless)) {
+        // (a build without the Vulkan shaders: init_no_shaders notes init's failure, kNoShaders)
+        if (window != nullptr && (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
+                                                                 : rac1::vk::init_no_shaders())) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
             if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");

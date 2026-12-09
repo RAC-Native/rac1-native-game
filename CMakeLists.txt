@@ -102,7 +102,7 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk)
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
@@ -110,6 +110,13 @@ set(RAC_KNOB_COROUTINE 1)           # (the coroutine: the hand-written switch, c
 set(RAC_KNOB_WIN32_THREAD_LIST 1)   # (Windows: the profiler's thread list a snapshot kept, taken again at most every 5 s)
 set(RAC_KNOB_JOBS_ONE_CALLER 1)     # (the job pool: two threads calling parallel_for at once run one after the other)
 set(RAC_KNOB_JOBS_PLACED 0)         # (the job pool: the workers never placed on cores)
+set(RAC_KNOB_VK_RAY_TRACING 1)      # (Vulkan: ray queries turned on when the device has them, unless RAC1_RT=0: Water Reflections' RT values)
+set(RAC_KNOB_VK_GPU_CHOICE 1)       # (Vulkan: the GPU row, Options > Display > GPU, RAC1_GPU)
+set(RAC_KNOB_VK_PERF 0)             # (Vulkan: none of rac3-native-game's extra device features; its frame switches off unless set to 1)
+set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")  # (the log's line when the GPU is lost)
+# (macOS: the Vulkan API is the Metal renderer's, compiled in the engine's rac::vk in place of its vk_context.cpp; what it
+# needs is added to rac_vk with the Metal renderer below)
+set(RAC_GAME_VK_APPLE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mtl/vk_on_metal.mm)
 # (the coroutine's .S files, in the engine's platform: the language enabled here, where the program that links them is.
 # RAC1_UCONTEXT=ON compiles only the ucontext switch, to compare: the engine's RAC_PLATFORM_FORCE_UCONTEXT; at run time
 # RAC1_COROUTINE=ucontext picks it on Linux without a rebuild)
@@ -271,13 +278,13 @@ add_library(rac1_runtime STATIC
     runtime/iop/iop_ram.cpp
     runtime/iop/stash_iop.cpp
     runtime/ipu/movie_hw.cpp
-    $<$<NOT:$<PLATFORM_ID:Darwin>>:runtime/vk/vk_context.cpp>
     ${RAC1_VK_SHADERS_CPP}
     # file I/O (hardware-adjacent, no game decisions)
     runtime/level/level_loader.cpp
 )
 target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${RAC1_VK_SHADERS_DIR})
-target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
+# (rac::vk: the engine's Vulkan device context, runtime/vk/vk_context.h forwards; its header on the runtime's and its users' path)
+target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
 
 # ---- the Metal renderer (macOS; docs/metal.md): its shaders are MSL made from the Vulkan renderer's GLSL at build time by
 # tools/gen_metal_shaders.py (glslc, then SPIRV-Cross: brew install shaderc spirv-cross), embedded as text and compiled
@@ -298,10 +305,19 @@ if(APPLE)
                 ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc
         COMMENT "Metal shaders (tools/gen_metal_shaders.py)"
         VERBATIM)
-    # (on macOS the Vulkan renderer's code runs on Metal: runtime/mtl/vk_on_metal.mm in place of runtime/vk/vk_context.cpp)
-    target_sources(rac1_runtime PRIVATE runtime/mtl/mtl_context.mm runtime/mtl/vk_on_metal.mm ${RAC1_MTL_SHADERS_INC}
+    # (on macOS the Vulkan renderer's code runs on Metal: runtime/mtl/vk_on_metal.mm, compiled in the engine's rac_vk in place
+    # of its vk_context.cpp (RAC_GAME_VK_APPLE_SOURCES above), with what it reads: RAC1's headers, the generated shaders' arrays
+    # and the Metal shaders' tables)
+    target_sources(rac1_runtime PRIVATE runtime/mtl/mtl_context.mm ${RAC1_MTL_SHADERS_INC}
         ${RAC1_MTL_SHADERS_DIR}/mtl_shader_table.inc)
-    set_source_files_properties(runtime/mtl/mtl_context.mm runtime/mtl/vk_on_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_source_files_properties(runtime/mtl/mtl_context.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/runtime/mtl/vk_on_metal.mm TARGET_DIRECTORY rac_vk PROPERTIES
+        COMPILE_OPTIONS "-fobjc-arc")
+    target_include_directories(rac_vk PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${RAC1_VK_SHADERS_DIR} ${RAC1_MTL_SHADERS_DIR})
+    target_compile_definitions(rac_vk PRIVATE RAC1_HAVE_METAL=1)
+    target_link_libraries(rac_vk PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
+    add_custom_target(rac1_mtl_shaders DEPENDS ${RAC1_MTL_SHADERS_INC} ${RAC1_MTL_SHADERS_DIR}/mtl_shader_table.inc)
+    add_dependencies(rac_vk rac1_vk_shaders rac1_mtl_shaders)
     target_include_directories(rac1_runtime PUBLIC ${RAC1_MTL_SHADERS_DIR})
     target_compile_definitions(rac1_runtime PUBLIC RAC1_HAVE_METAL=1)
     target_link_libraries(rac1_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
