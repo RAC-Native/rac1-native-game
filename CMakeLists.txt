@@ -482,7 +482,6 @@ set(RAC1_HOST_SOURCES
     src/host/sim_autopilot.cpp
     src/host/update_check.cpp
     src/host/progress.cpp
-    src/host/vk_safety.cpp
     src/host/behav_trace.cpp
     src/host/host_window.cpp
     src/host/host_gpu_watch.cpp
@@ -503,6 +502,7 @@ target_link_libraries(rac1-native PRIVATE rac1_runtime rac1_game rac1_setup mini
 target_link_libraries(rac1-native PRIVATE rac::pad)  # (the engine's: the gamepad's rumble and a DualSense's report; src/host/rumble.h, dualsense.h forward)
 target_link_libraries(rac1-native PRIVATE rac::platform)  # (the engine's: the operating system; src/platform/platform.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::audio)  # (the engine's: the high-precision mix's limiter; src/host/audio_limiter.h forwards)
+target_link_libraries(rac1-native PRIVATE rac::vk_safety)  # (the engine's: the Vulkan renderer's safety net, without its device context; src/host/vk_safety.h forwards)
 foreach(t rac1_runtime rac1_game rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)
     if(TARGET ${t})
         add_dependencies(${t} rac1_vk_shaders)
