@@ -208,6 +208,26 @@ void clip_plane(VUState& s, int c, bool neg, int16_t ret, uint32_t both, uint32_
 
 
 // orig: 0x0010e818 (the program; shadows_vu1 runs it with the exact or the fast lane rules)
+#if defined(__WIIU__)
+// (host, the Wii U: shadows_vu1_host_request) the ADC flags 0xe leaves in a batch of n vertices at XTOP x: vertex k > 0 disabled when
+// FCAND 0x02fbef finds a side's bit in the CLIP of k, k - 1 or k - 2, each CLIP of the vertex's clip-space position made as the
+// program makes it (xform with vf22..vf25, the same lane rules); vertex 0 never. The CLIPs run as the program's (k = 1 reads the flags
+// the last start left, k = n the vertex past the batch), so the clip flags end as the program's. c[k]: each vertex's own six bits.
+void strip_flags_e(VUState& s, uint32_t x, uint32_t n, uint8_t* out, uint8_t* c) {
+    const VUVector acc0 = s.acc;
+    for (uint32_t k = 0; k <= n; ++k) {
+        VUVector v;
+        lq(s, v, static_cast<int32_t>(x + 3 + 3 * k));
+        xform(s, v, 22);
+        clipw(s, v);
+        c[k] = static_cast<uint8_t>(s.clipflag & 63u);
+        if (k == 0) out[0] = 1;
+        else if (k < n) out[k] = fcand(s, 0x02fbef) != 0 ? 0 : 1;
+    }
+    s.acc = acc0;
+}
+#endif
+
 void program(VUState& s, uint32_t start, const std::function<void(uint32_t)>& kick) {
     auto& vf = s.vf;
     auto& vi = s.vi;

@@ -8,6 +8,9 @@
 #include <runtime/gs/gs_memory.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/vu/vu1.h>
+#if defined(__WIIU__)
+#include <game/ovl/shadows_vu1.h>
+#endif
 #include <platform/core_timeline.h>
 #include <platform/pinned_thread.h>
 
@@ -318,12 +321,21 @@ public:
     // vu1::StartObserver (this thread's program starts): program 7's batch in a vu7 range kept as the program finds it
     void before(vu1::Vu1& vu, uint32_t start, uint64_t hash) override;
     void after(vu1::Vu1&, uint32_t, uint64_t) override {
+#if defined(__WIIU__)
+        if (vu7_req_set_) vu7_host_after();
+#endif
         vu7_drop_ = false;
         if (vu1_t0_ >= 0.0) rac1::prof::detail::part_add(rac1::prof::kPartChainVu1, rac1::prof::detail::part_now() - vu1_t0_);
         vu1_t0_ = -1.0;
     }
 
 private:
+#if defined(__WIIU__)
+    // (RAC1_WIIU_VU7_HOST, shadows_vu1.h) the kept batch's request to program 7's port, taken back after its start
+    Vu7HostRequest vu7_req_;
+    bool vu7_req_set_ = false;
+    void vu7_host_after();
+#endif
     const MrpChainInput* in_ = nullptr;
     double vu1_t0_ = -1.0;  // (the profiler's part: the program's start time)
     vu1::Vu1 vu_;
@@ -869,7 +881,56 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     p.vu_start = start;
     frame.vu7_batches.push_back(std::move(b));
     vu7_drop_ = true;
+#if defined(__WIIU__)
+    // (RAC1_WIIU_VU7_HOST: 0 off - the default until checked on the console -, 1 the flags on the host and the program on the last
+    // three vertices, 2 both and compared: shadows_vu1.h)
+    static const int host_mode = [] {
+        const char* e = std::getenv("RAC1_WIIU_VU7_HOST");
+        return e != nullptr ? std::atoi(e) : 0;
+    }();
+    if (host_mode != 0) {
+        vu7_req_.mode = host_mode;
+        vu7_req_.done = vu7_req_.replaced = false;
+        vu7_req_.flags.clear();
+        shadows_vu1_host_request(&vu7_req_);
+        vu7_req_set_ = true;
+    }
+#endif
 }
+
+#if defined(__WIIU__)
+// orig: (host) the request's outcome: mode 1, the host's flags become the batch's (the program ran on its last three vertices, whose
+// own flags are compared with the host's last two); mode 2, the host's against the whole program's. A line every 2,000 batches.
+void Reader::vu7_host_after() {
+    vu7_req_set_ = false;
+    shadows_vu1_host_request(nullptr);
+    static uint64_t batches = 0, taken = 0, replaced = 0, sized = 0, first_diff = 0, diff = 0, diff_flags = 0;
+    ++batches;
+    if (vu7_req_.done && !frame.vu7_batches.empty()) {
+        ++taken;
+        std::vector<uint8_t>& kicked = frame.vu7_batches.back().kicked;
+        const std::vector<uint8_t>& h = vu7_req_.flags;
+        if (vu7_req_.replaced) {
+            ++replaced;
+            if (kicked.size() != 3 || h.size() < 3) ++sized;
+            else if (kicked[1] != h[h.size() - 2] || kicked[2] != h[h.size() - 1]) ++diff, diff_flags += (kicked[1] != h[h.size() - 2]) + (kicked[2] != h[h.size() - 1]);
+            kicked.assign(h.begin(), h.end());
+        } else if (kicked.size() != h.size()) {
+            ++sized;
+        } else {
+            if (h.size() > 1 && kicked[1] != h[1]) ++first_diff;
+            uint64_t d = 0;
+            for (size_t k = 2; k < h.size(); ++k) d += kicked[k] != h[k];
+            if (d != 0) ++diff, diff_flags += d;
+        }
+    }
+    if (batches % 2000 == 0)
+        std::printf("[vu7-host] mode %d: %llu batches, %llu taken, %llu replaced; %llu of another size, %llu with kicked[1] apart, %llu differing "
+                    "(%llu flags)\n", vu7_req_.mode, static_cast<unsigned long long>(batches), static_cast<unsigned long long>(taken),
+                    static_cast<unsigned long long>(replaced), static_cast<unsigned long long>(sized), static_cast<unsigned long long>(first_diff),
+                    static_cast<unsigned long long>(diff), static_cast<unsigned long long>(diff_flags));
+}
+#endif
 
 // (2026-10-31) testing (RAC1_MRP_CHAIN_HASH=<file>): a line per reading - its number and a hash of everything it made: the primitives
 // (type, GS state, vertices field by field, textures' ids and sizes, mip levels, marks), program 7's batches (state, matrices, kicked
