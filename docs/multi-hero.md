@@ -105,7 +105,8 @@ triggers them, both machines run them, player 2's hero is parked during a cutsce
 | **M4** | The game's rules for two: deaths (soft reset per player), enemies targeting the nearest player, pickups to whoever touches them, cutscenes and level exits | playing a planet through together |
 | **M5** | Local split screen (two views in one window); then the native refactor of section 6 | — |
 
-M0 is in this branch now. The order after it follows what each milestone needs: M1 needs M0's list, M2 needs M1, M3 and M4
+M0 is done (section 9: its run and the swap list it gave). M1 is built, not yet run (`src/_devtools/dev_multi_hero.h`,
+section 10). The order after it follows what each milestone needs: M1 needs M0's list, M2 needs M1, M3 and M4
 are independent of each other.
 
 ## 5. Saves
@@ -166,3 +167,68 @@ turns and jumps; the level changes take it to other planets:
       RAC1_SIM_INPUT=shipwalk RAC1_HERO_FOOTPRINT=footprint.txt RAC1_RAMHASH=fp.bin ./build/rac1-native
 
 and the same without `RAC1_HERO_FOOTPRINT` (`RAC1_RAMHASH=ref.bin`): the two hash files must be the same.
+
+## 9. M0's run and the swap list v1
+
+The run (2026-12-10, `b675011`, the recipe above, the user's PC): RAC1_RAMHASH identical with and without the probe. The
+calls by game mode: the moby updates 3,581 (3,580 in play), the hero 5,893 (3,580 in play, 413 in cutscenes, 1,900 in the
+ship's mode 6), the camera 3,586, the HUD 3,581. What each stage changed, merged by region (Veldin's addresses for the
+overlay):
+
+| Stage | Region | Bytes changed | How often |
+|---|---|---|---|
+| hero | the hero block, in places from +0x0 to +0x22c5 | 2,142 of 0x2310 | every call: +0x198 .. +0x1a5, +0x300, +0xaaa, +0xac0 .. +0xcf9 (the posed joints), +0x10b0, +0x11a0, +0x1628 .. +0x162b, +0x21a8 .. +0x21b1 |
+| hero | moby 0's record | +0x00 .. +0xff | +0x40 .. +0xaa every call |
+| hero | overlay 0x15f424 .. 0x15f42c, 0x173e50 .. 0x173e53, 0x196cc0 .. 0x196f28 | about 0x290 | every call |
+| hero | overlay 0x17a680 .. 0x17b38c, a table of 0xb0-byte entries | about 0x500 | up to 2,700 calls |
+| hero | overlay 0x184220 .. 0x18429a | 122 | 676 calls |
+| hero | overlay 0x186d40 .. 0x187580, 0x18ecc6 .. 0x18fe00 | about 4 KB | up to 238 calls (effects: left shared) |
+| hero | main 0x12f4d8 (newlib's random seed) | 4 | 4,684 calls (the world's: left shared) |
+| hero | main 0x13e5c0 .. 0x13e980 | about 500 | at most 8 calls (the ship's: left shared, mode 6 only) |
+| hero | a level's own data | 17 KB on level 3, 2 KB on Veldin | (the heaps, other mobys' pvars: left shared) |
+| camera | overlay 0x166dc0 .. 0x167020 (the view, the fixed words) | 0x260 | 0x167018 every call |
+| camera | overlay 0x167290 .. 0x167300, 0x169110 .. 0x169341, 0x173e4c .. 0x173e52 | about 0x2d0 | most calls |
+| camera | overlay 0x173ec0 .. 0x173fc0 and 0x174708 + n * 0x800 (7 cameras' blocks, 0x48 each) | 0x300 | 190 calls (a camera change) |
+| HUD | overlay 0x15fab8, a table of 0x38-byte entries 0x17dc58 .. 0x17e379 | about 0x60 | 190 calls at most |
+| mobys | (every moby; their pvars in a level's data) | | |
+
+The pad was not seen (it is written at the mode's start, outside the four stages) and nothing was counted under the mobys
+the hero block links (outside the moby array, or unchanged). The report itself had two faults, fixed after the run: a
+hero-block label carried each byte's offset, so no two bytes merged and the 4,000-line cap cut each stage short (the
+levels' data, sorted last, mostly); and the place column printed a level's data as "link". The figures above are from
+the ranges that were printed.
+
+**The swap list v1** (`src/_devtools/dev_multi_hero.cpp`, kList), each a range exchanged whole: pad 1 (0x350 bytes), the
+hero block, the inventory's four pieces, and the overlay's ranges above that the hero and the camera change every call or
+most calls (the 0xb0-byte table, 0x184220, the cameras' words and blocks). Left shared, and why: the random seed (one world:
+a second hero's draws come from the same sequence, which stays deterministic), the effects' buffers (two heroes' effects in
+one pool), the ship's words (mode 6, where player 2 waits), the levels' own data (the other mobys' and the heaps'). The HUD
+stays player 1's until M2. Moby 0 is not in the list: its record is exchanged with player 2's moby's.
+
+## 10. M1: player 2 as a context
+
+`src/_devtools/dev_multi_hero.h`, `RAC1_MULTIHERO=2` with the debug tools. In play (game mode 0), once per gameplay frame
+after player 1's camera (`frame_extra_heroes`, `frame_stages.h`): player 2's context is exchanged in (the swap list, then
+moby 0's record with player 2's moby's), player 2's packet is read into the pad (`pad_read_packet`), `hero_frame_update`
+and `camera_update` run, and the exchange is made again. Player 2 is placed when a level's play starts (a free moby slot
+filled from moby 0's record, its own pvars a copy of moby 0's; the hero block a copy of player 1's, 1.5 units aside; the
+inventory a copy of player 1's the first time, then kept).
+
+Player 2's pad: `RAC1_MULTIHERO_P2=idle` (none, the default), `mirror` (player 1's packet) or `pad[:<n>]` (a gamepad; the
+host's pad 1 leaves that joystick out, `host_input::g_pad_reserved`, so the keyboard drives player 1).
+
+Expected limits of this first form (what the next milestones fix): the screen and the HUD are player 1's; the enemies
+target player 1; the weapon's and the other linked mobys are shared; the modern controls' look and aim are player 1's;
+moby 0's record is exchanged as a whole, so anything that keeps the address of moby 0 sees player 2 during its update
+(intended), and anything that keeps player 2's moby's address sees player 1 then.
+
+Runs to make (the user's PC):
+
+    # a: the switch off, the reference hash: must equal a run of the commit before
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=4000 RAC1_SIM_INPUT=shipwalk RAC1_RAMHASH=ref.bin ./build/rac1-native
+    # b: player 2 mirroring player 1: two heroes walking side by side; [multihero] lines
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=4000 RAC1_SIM_INPUT=shipwalk RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror \
+      RAC1_RAMHASH=mh1.bin ./build/rac1-native
+    # c: b again: mh2.bin must equal mh1.bin (determinism)
+    # d: in a window, the keyboard for player 1 and a gamepad for player 2
+    RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=pad ./build/rac1-native --debug-tools

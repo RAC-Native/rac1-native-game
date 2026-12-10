@@ -35,6 +35,8 @@ void debug_view_6() {}
 
 // (host) the testing hook around four updates (frame_stages.h); null unless a dev tool sets it
 FrameStageHook g_frame_stage_hook = nullptr;
+// (host) the extra heroes' hook (frame_stages.h); null unless a dev tool sets it
+ExtraHeroesHook g_extra_heroes_hook = nullptr;
 
 namespace {
 constexpr OvConst<0x0016c058u> C{};      // the frame's control block (+8 enable bits, +0x14 cutscene, +0x18 debug view)
@@ -192,6 +194,7 @@ void gameplay_frame() {
         if (lw(C + 0x14) == 2) TODO_PORT(0x001f4490, "cutscene camera target")();
     }
     advanced_aim_after_camera();
+    frame_extra_heroes();  // (host: testing, two heroes, frame_stages.h; nothing unless set)
     if (g_mod_code_any) mod_code_camera();  // enhancement: the mods' code
     prof_mark(OV(0x00161028), 8);
     sound_frame();

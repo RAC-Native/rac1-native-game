@@ -34,7 +34,7 @@ enum Tag : uint32_t {
 };
 constexpr uint32_t kHero = 0x0013f350u, kHeroEnd = 0x00141660u;
 constexpr std::array<uint32_t, 5> kLinks = {0x964, 0x994, 0x15f0, 0x1620, 0x2080};  // (hero_state.h's five moby links)
-constexpr uint32_t kPad = 0x0013c940u, kPadEnd = 0x0013cc00u;  // (pad 1: input.md; the end a bound, not a known size)
+constexpr uint32_t kPad = 0x0013c940u, kPadEnd = 0x0013cc90u;  // (pad 1: pad_build.cpp's fields reach +0x348)
 constexpr uint32_t kOverlayLo = 0x0015ef00u, kOverlayHi = 0x001ea300u;  // (the overlay's data sections, Veldin's)
 constexpr uint32_t kCamLo = 0x00166dc0u, kCamHi = 0x00167020u;  // (the view and the cameras' fixed words, Veldin's)
 constexpr uint32_t kStackLo = 0x01f00000u, kStackHi = 0x02000000u;
@@ -158,8 +158,9 @@ std::string label(uint64_t key) {
     const uint32_t tag = static_cast<uint32_t>(key >> 32), a = static_cast<uint32_t>(key);
     char b[96];
     if (tag == kMain) {
-        if (a >= kHero && a < kHeroEnd) std::snprintf(b, sizeof b, "hero block +0x%x", a - kHero);
-        else if (a >= kPad && a < kPadEnd) std::snprintf(b, sizeof b, "pad 1 +0x%x", a - kPad);
+        // (no offset in the label: a range is merged while its label stays the same; its first offset is printed apart)
+        if (a >= kHero && a < kHeroEnd) std::snprintf(b, sizeof b, "hero block");
+        else if (a >= kPad && a < kPadEnd) std::snprintf(b, sizeof b, "pad 1");
         else if ((a >= 0x13d428 && a < 0x13d50c) || (a >= 0x13dd70 && a < 0x13df34) || (a >= 0x13e520 && a < 0x13e548) ||
                  (a >= 0x141ea0 && a < 0x141ec0))
             std::snprintf(b, sizeof b, "inventory");
@@ -204,11 +205,19 @@ void report(unsigned long long game_frame) {
         size_t lines = 0;
         auto flush = [&] {
             if (!have) return;
-            if (lines++ < 4000) {
+            if (lines++ < 20000) {
                 const uint32_t tag = static_cast<uint32_t>(lo >> 32);
-                const char* place = tag == kMain ? "main" : tag == kOverlay ? "ov" : tag == kMoby0 ? "moby0" : tag >= kLink ? "link" : "lv";
-                std::fprintf(f, "%s:0x%08x..0x%08x %6llu %7u  %s\n", place, static_cast<uint32_t>(lo),
-                             static_cast<uint32_t>(prev) + 1, static_cast<unsigned long long>(prev + 1 - lo), most, lab.c_str());
+                const char* place = tag == kMain        ? "main"
+                                    : tag == kOverlay   ? "ov"
+                                    : tag == kMoby0     ? "moby0"
+                                    : (tag & 0xff) == kLevel ? "lv"
+                                                        : "link";
+                const uint32_t a = static_cast<uint32_t>(lo);
+                char off[24] = "";
+                if (tag == kMain && a >= kHero && a < kHeroEnd) std::snprintf(off, sizeof off, " +0x%x", a - kHero);
+                else if (tag == kMain && a >= kPad && a < kPadEnd) std::snprintf(off, sizeof off, " +0x%x", a - kPad);
+                std::fprintf(f, "%s:0x%08x..0x%08x %6llu %7u  %s%s\n", place, a, static_cast<uint32_t>(prev) + 1,
+                             static_cast<unsigned long long>(prev + 1 - lo), most, lab.c_str(), off);
             }
             have = false;
         };
@@ -230,7 +239,7 @@ void report(unsigned long long game_frame) {
             }
         }
         flush();
-        if (lines > 4000) std::fprintf(f, "(%zu more ranges not printed)\n", lines - 4000);
+        if (lines > 20000) std::fprintf(f, "(%zu more ranges not printed)\n", lines - 20000);
     }
     if (f != stderr) std::fclose(f);
     std::fprintf(stderr, "[hero-footprint] frame %llu: report written (%s)\n", game_frame, g.path.c_str());

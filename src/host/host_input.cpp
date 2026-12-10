@@ -17,6 +17,9 @@
 
 namespace rac1::host_input {
 
+// (testing: see host_input.h) the joystick pad 1 leaves out; -1 none
+int g_pad_reserved = -1;
+
 namespace {
 
 // orig: (host) the PS2 pad's controls; the actions are the ones the RE notes name (

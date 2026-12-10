@@ -196,6 +196,7 @@
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
 #include <_devtools/dev_hero_footprint.h>
+#include <_devtools/dev_multi_hero.h>
 #include <_devtools/dev_rollback_probe.h>
 #if defined(RAC1_NET_LOBBY)
 #include <_devtools/dev_net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
@@ -1877,6 +1878,7 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     int n = 0;
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (g_input_ready) joystick_check(j);  // (a pad connected while the game runs)
+        if (j == hi::g_pad_reserved) continue;  // (testing: a second hero's own pad, host_input.h; -1 by default)
         GLFWgamepadstate s;
         if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &s)) continue;
         Pad& p = pads[n++];
@@ -3531,6 +3533,7 @@ int main(int argc, char** argv) {
     #ifdef RAC1_DEVTOOLS
                     dt::dev_rollback_probe(game_frame);  // (testing: RAC1_ROLLBACK_PROBE, off unless set)
                     dt::dev_hero_footprint(game_frame);  // (testing: RAC1_HERO_FOOTPRINT, off unless set)
+                    dt::dev_multi_hero(game_frame);  // (testing: RAC1_MULTIHERO=2, off unless set)
     #endif
                     behav_trace_frame(game_frame);
                     ++game_frame;

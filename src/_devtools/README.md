@@ -10,7 +10,8 @@ support development:
 - The free hoverboard on every level (`dev_hoverboard.cpp`, the Player tab's Hoverboard anywhere)
 - Testing, off by default: the Online tab (`dev_net_lobby.cpp`, below), the rollback probe (`dev_rollback_probe.cpp`,
   `RAC1_ROLLBACK_PROBE`) and the hero footprint probe (`dev_hero_footprint.cpp`, `RAC1_HERO_FOOTPRINT`: which bytes each
-  stage of the gameplay frame changes, for two heroes in one world, `docs/multi-hero.md`)
+  stage of the gameplay frame changes, for two heroes in one world, `docs/multi-hero.md`), and the second hero itself
+  (`dev_multi_hero.cpp`, `RAC1_MULTIHERO=2`, `RAC1_MULTIHERO_P2`)
 
 ## The Online tab (testing)
 

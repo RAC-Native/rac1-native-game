@@ -1,0 +1,255 @@
+// src/_devtools/dev_multi_hero.cpp - see dev_multi_hero.h. Host code, no game function.
+#include "dev_multi_hero.h"
+
+#include <GLFW/glfw3.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <game/camera/cameras_state.h>
+#include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
+#include <game/hero/inventory_state.h>
+#include <game/input/pad_build.h>
+#include <game/level/level_registry.h>
+#include <game/ovl/frame_stages.h>
+#include <game/ovl/ovl.h>
+#include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
+#include <host/host_input.h>
+
+namespace rac1::devtools {
+
+namespace {
+
+// ---- the swap list v1 (docs/multi-hero.md section 9; each range from the M0 footprint run of 2026-12-10, b675011)
+struct Range {
+    uint32_t lo, size;
+    bool overlay;  // an address of Veldin's overlay (translated to the level's), else a fixed address
+    const char* what;
+};
+constexpr uint32_t kPad = 0x0013c940u, kPadSize = 0x350;  // pad 1 (pad_build.cpp: fields up to +0x348)
+constexpr uint32_t kHero = 0x0013f350u, kHeroSize = 0x2310;
+constexpr uint32_t kHeroPosX = kHero + 0x80;  // (hero.h: pos, +0x80)
+constexpr uint32_t kMobySize = 0x100;
+const Range kList[] = {
+    {kPad, kPadSize, false, "pad 1 (its state, history)"},
+    {kHero, kHeroSize, false, "the hero block"},
+    {0x0013d428u, 0x13d50c - 0x13d428, false, "inventory 1"},
+    {0x0013dd70u, 0x13df34 - 0x13dd70, false, "inventory 2"},
+    {0x0013e520u, 0x13e548 - 0x13e520, false, "inventory 3"},
+    {0x00141ea0u, 0x141ec0 - 0x141ea0, false, "inventory 4"},
+    {0x0015f424u, 0x8, true, "hero: written each call"},
+    {0x00166dc0u, 0x167020 - 0x166dc0, true, "cameras: the view and the fixed words"},
+    {0x00167290u, 0x167300 - 0x167290, true, "camera: written most calls"},
+    {0x00169110u, 0x169348 - 0x169110, true, "camera: written most calls"},
+    {0x00173e4cu, 0x8, true, "hero and camera: written each call"},
+    {0x00173ec0u, 0x100, true, "camera: the active camera's record"},
+    {0x00174708u, 0x48, true, "camera block 0"},
+    {0x00174f08u, 0x48, true, "camera block 1"},
+    {0x00175708u, 0x48, true, "camera block 2"},
+    {0x00175f08u, 0x48, true, "camera block 3"},
+    {0x00176708u, 0x48, true, "camera block 4"},
+    {0x00176f08u, 0x48, true, "camera block 5"},
+    {0x00177708u, 0x48, true, "camera block 6"},
+    {0x0017a680u, 0x17b390 - 0x17a680, true, "hero: a table it writes (0xb0 stride)"},
+    {0x00184220u, 0x80, true, "hero: written often"},
+    {0x00196cc0u, 0x196f28 - 0x196cc0, true, "hero: written each call"},
+};
+constexpr size_t kCount = sizeof kList / sizeof kList[0];
+
+enum class Source { kIdle, kMirror, kPad };
+
+struct State {
+    int on = -1;  // -1 not read yet
+    Source source = Source::kIdle;
+    int joystick = -1;            // kPad: the GLFW joystick (-1: the second gamepad present)
+    uint32_t at[kCount] = {};     // each range's EE address on this level (0: not translatable, left out)
+    std::vector<uint8_t> ctx[kCount];  // player 2's bytes of each range
+    bool inventory_kept = false;  // player 2's inventory made (kept across levels)
+    uint64_t loads = ~0ull;       // the level loads when player 2 was placed (lvd::registry_loads)
+    uint32_t moby = 0;            // player 2's moby (0: none on this level)
+    uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+    unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
+} g;
+
+// the bytes of `n` at EE `a` exchanged with `buf` (through the accessors: the journals see the writes)
+void exchange(uint32_t a, std::vector<uint8_t>& buf) {
+    for (uint32_t i = 0; i < buf.size(); ++i) {
+        const uint8_t v = lbu(a + i);
+        sb(a + i, buf[i]);
+        buf[i] = v;
+    }
+}
+void copy_in(uint32_t a, std::vector<uint8_t>& buf, uint32_t n) {
+    buf.resize(n);
+    for (uint32_t i = 0; i < n; ++i) buf[i] = lbu(a + i);
+}
+void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
+    for (uint32_t i = 0; i < kMobySize; i += 4) {
+        const uint32_t x = lwu(a + i);
+        sw(a + i, lwu(b + i));
+        sw(b + i, x);
+    }
+}
+
+// each range's address on this level: a fixed one as it is, an overlay one translated (whole, or left out)
+void translate() {
+    const bool identity = ovl_reloc_identity();
+    for (size_t i = 0; i < kCount; ++i) {
+        const Range& r = kList[i];
+        if (!r.overlay || identity) {
+            g.at[i] = r.lo;
+            continue;
+        }
+        const uint32_t a = ovl_xlate_data(r.lo), b = ovl_xlate_data(r.lo + r.size - 1);
+        g.at[i] = a != 0 && b == a + r.size - 1 ? a : 0;
+        if (g.at[i] == 0) std::fprintf(stderr, "[multihero] range 0x%08x (%s) not whole on this level: left out\n", r.lo, r.what);
+    }
+}
+
+// player 2 placed on this level: its moby (a copy of moby 0 in a free slot, its own pvars), its context (player 1's bytes;
+// the inventory only the first time), 1.5 units aside
+bool place() {
+    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    if (m0 == 0) return false;
+    const uint32_t m = moby_spawn(0);
+    if (m == 0) {
+        ++g.refused;
+        return false;
+    }
+    const uint32_t pv = lwu(m + 0x78), pv0 = lwu(m0 + 0x78);
+    for (uint32_t i = 0; i < kMobySize; i += 4) sw(m + i, lwu(m0 + i));
+    sw(m + 0x78, pv);  // (its own pvars, a copy of moby 0's)
+    if (pv != 0 && pv0 != 0)
+        for (uint32_t i = 0; i < 0x80; i += 4) sw(pv + i, lwu(pv0 + i));
+    g.moby = m;
+    translate();
+    for (size_t i = 0; i < kCount; ++i) {
+        const bool inventory = std::strncmp(kList[i].what, "inventory", 9) == 0;
+        if (inventory && g.inventory_kept) continue;
+        if (g.at[i] == 0) {
+            g.ctx[i].clear();
+            continue;
+        }
+        copy_in(g.at[i], g.ctx[i], kList[i].size);
+    }
+    g.inventory_kept = true;
+    // 1.5 units aside on x: in the context's hero block (its pos), the moby follows at its first update
+    float x;
+    std::memcpy(&x, g.ctx[1].data() + (kHeroPosX - kHero), 4);
+    x += 1.5f;
+    std::memcpy(g.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
+    ++g.placed;
+    std::fprintf(stderr, "[multihero] player 2 placed: moby 0x%08x (moby 0 0x%08x), level %d\n", m, m0, lw(0x0015ed84));
+    return true;
+}
+
+void read_packet() {
+    switch (g.source) {
+        case Source::kIdle: break;
+        case Source::kMirror: std::memcpy(g.packet, g_host_pad_packet, 6); break;
+        case Source::kPad: {
+            int j = g.joystick;
+            if (j < 0) {  // the second gamepad present
+                int n = 0;
+                for (int k = GLFW_JOYSTICK_1; k <= GLFW_JOYSTICK_LAST && j < 0; ++k)
+                    if (glfwJoystickIsGamepad(k) && n++ == 1) j = k;
+            }
+            host_input::g_pad_reserved = j;
+            GLFWgamepadstate s;
+            const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+            if (j < 0 || !glfwGetGamepadState(j, &s)) {
+                std::memcpy(g.packet, idle, 6);
+                break;
+            }
+            // GLFW's buttons as the DualShock's bits (docs/input.md's table)
+            static constexpr uint16_t kBit[15] = {0x0040, 0x0020, 0x0080, 0x0010, 0x0004, 0x0008, 0x0100, 0x0800, 0,
+                                                  0x0200, 0x0400, 0x1000, 0x2000, 0x4000, 0x8000};
+            uint16_t held = 0;
+            for (int b = 0; b < 15; ++b)
+                if (s.buttons[b] == GLFW_PRESS) held |= kBit[b];
+            if (s.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] > 0.0f) held |= 0x0001;
+            if (s.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.0f) held |= 0x0002;
+            auto axis = [](float v) {
+                const float m = (v + 1.0f) * 127.5f;
+                return static_cast<uint8_t>(m < 0.0f ? 0 : m > 255.0f ? 255 : m);
+            };
+            const uint16_t low = static_cast<uint16_t>(~held);
+            g.packet[0] = static_cast<uint8_t>(low >> 8);
+            g.packet[1] = static_cast<uint8_t>(low & 0xff);
+            g.packet[2] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_X]);
+            g.packet[3] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]);
+            g.packet[4] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_X]);
+            g.packet[5] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_Y]);
+            break;
+        }
+    }
+}
+
+// player 2's context in place (or back out): the ranges, then the two mobys' records
+void swap_player2() {
+    for (size_t i = 0; i < kCount; ++i)
+        if (g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
+    moby_exchange(lwu(OV(0x0015ffd8)), g.moby);
+}
+
+bool g_inside = false;
+
+// frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame
+void extra_heroes() {
+    if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)
+    if (const uint64_t loads = lvd::registry_loads(); loads != g.loads) {  // a level loaded: player 2 placed again
+        g.moby = 0;
+        if (hero_view().health <= 0) return;  // (not before the hero lives on the level)
+        g.loads = loads;
+        if (!place()) return;
+    }
+    if (g.moby == 0) {
+        ++g.skipped;
+        return;
+    }
+    g_inside = true;
+    read_packet();
+    swap_player2();
+    pad_read_packet(kPad, g.packet, 6);  // (player 2's pad state, from its packet)
+    hero_frame_update();
+    camera_update();
+    swap_player2();
+    g_inside = false;
+    ++g.runs;
+}
+
+}  // namespace
+
+void dev_multi_hero(unsigned long long game_frame) {
+    if (g.on < 0) {
+        const char* e = std::getenv("RAC1_MULTIHERO");
+        g.on = e != nullptr && std::atoi(e) == 2;
+        if (!g.on) return;
+        if (hero_state_native() || inventory_state_native() || cameras_state_native()) {
+            std::fprintf(stderr, "[multihero] refused: RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native are on (the exchange is on EE memory)\n");
+            g.on = 0;
+            return;
+        }
+        const char* p = std::getenv("RAC1_MULTIHERO_P2");
+        const std::string src = p != nullptr ? p : "idle";
+        if (src == "mirror") g.source = Source::kMirror;
+        else if (src.rfind("pad", 0) == 0) {
+            g.source = Source::kPad;
+            if (src.size() > 4 && src[3] == ':') g.joystick = std::atoi(src.c_str() + 4);
+        } else if (src != "idle") std::fprintf(stderr, "[multihero] unknown RAC1_MULTIHERO_P2 '%s': idle\n", src.c_str());
+        g_extra_heroes_hook = extra_heroes;
+        std::fprintf(stderr, "[multihero] on: player 2 from %s\n", src.c_str());
+    }
+    if (g.on == 0) return;
+    if (game_frame % 600 == 0)
+        std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu frames, waited %llu, placed %llu times, spawn refused %llu\n",
+                     game_frame, g.runs, g.skipped, g.placed, g.refused);
+}
+
+}  // namespace rac1::devtools

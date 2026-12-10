@@ -22,6 +22,14 @@ extern FrameStageHook g_frame_stage_hook;
 [[gnu::always_inline]] inline void frame_stage(FrameStage stage, bool after) {
     if (__builtin_expect(g_frame_stage_hook != nullptr, false)) g_frame_stage_hook(stage, after);
 }
+// orig: (host) the gameplay frame's extra heroes (docs/multi-hero.md M1): called once in gameplay_frame after the camera's
+// update, to run the other players' heroes and cameras (src/_devtools/dev_multi_hero.h); null unless a dev tool sets it
+using ExtraHeroesHook = void (*)();
+extern ExtraHeroesHook g_extra_heroes_hook;
+// orig: (host) the extra heroes' hook called, if set
+[[gnu::always_inline]] inline void frame_extra_heroes() {
+    if (__builtin_expect(g_extra_heroes_hook != nullptr, false)) g_extra_heroes_hook();
+}
 // orig: (host) the hook called before a stage and after it (at the scope's end: every return of the function)
 class FrameStageScope {
 public:
