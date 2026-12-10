@@ -1,5 +1,6 @@
 // src/_devtools/dev_net_play.cpp - rac1 over the network (dev_net_play.h). Host code, no game function.
 #include "dev_net_play.h"
+#include "dev_multi_hero.h"
 
 #include <imgui.h>
 
@@ -102,10 +103,21 @@ void make_record(uint8_t* r) {
     put16(r + 13, quantise(in.aim_y));
 }
 
-// the record the game plays: slot 0's, or every slot's together (co-pilot)
+// the record the game plays: slot 0's, or every slot's together (co-pilot); with two heroes slot 0's for player 1 and
+// slot 1's for player 2 (its buttons and sticks: the PC actions, look and aim, are player 1's only for now)
 void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
     uint8_t r[kRecord] = {};
-    const size_t n = driver == NetDriver::kHost ? std::min<size_t>(slots, 1) : slots;
+    const size_t n = driver == NetDriver::kCopilot ? slots : std::min<size_t>(slots, 1);
+    if (driver == NetDriver::kHeroes) {
+        uint8_t p2[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+        if (slots > 1) {
+            const uint8_t* x = all.data() + kRecord;
+            p2[0] = static_cast<uint8_t>(~x[0]);
+            p2[1] = static_cast<uint8_t>(~x[1]);
+            for (int i = 0; i < 4; ++i) p2[2 + i] = static_cast<uint8_t>(x[2 + i] ^ 0x7f);
+        }
+        dev_multi_hero_net_packet(p2);
+    }
     int32_t look[4] = {};
     for (size_t s = 0; s < n; ++s) {
         const uint8_t* x = all.data() + s * kRecord;
@@ -365,6 +377,10 @@ void net_play_start(Session& session, NetDriver driver) {
         if (p.member != kHostMember && p.local_index == 0) ++guests;
     g.guests = guests;
     g.phase = session.is_host() ? (guests == 0 ? Phase::kPlaying : Phase::kHostWait) : Phase::kGuestSend;
+    if (driver == NetDriver::kHeroes) {  // (player 2 on before the first played frame, on every machine)
+        const std::vector<uint8_t>& mine = g.lockstep->local_slots();
+        dev_multi_hero_net(!mine.empty() && mine[0] == 1 ? 2 : 1);
+    }
     dev_settings().game_thread = false;  // (the game frames on the main thread while online: dev_net_play.h)
     dev_settings().speed = 1.0f;
 }
@@ -436,7 +452,9 @@ void net_play_draw() {
     ImGui::Separator();
     ImGui::Text("Online play: %s", phase_name(g.phase));
     if (!g.message.empty()) ImGui::TextWrapped("%s", g.message.c_str());
-    ImGui::Text("Driver: %s", g.driver == NetDriver::kHost ? "the host's pad" : "co-pilot (every pad)");
+    ImGui::Text("Driver: %s", g.driver == NetDriver::kHost      ? "the host's pad"
+                              : g.driver == NetDriver::kCopilot ? "co-pilot (every pad)"
+                                                                : "two heroes (the host player 1, the guest player 2)");
     ImGui::Text("State transfer: %llu pages", static_cast<unsigned long long>(g.pages_moved));
     if (g.lockstep) {
         ImGui::Text("Tick %u, frames %llu, held %llu", g.lockstep->tick(), static_cast<unsigned long long>(g.frames),

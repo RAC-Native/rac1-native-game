@@ -42,7 +42,7 @@ struct Page {
     char address[128] = {};
     int max_players = 4;
     bool lan = true, use_relay = true, pause = true, ready = false;
-    int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot (dev_net_play.h)
+    int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (dev_net_play.h)
     std::string last_event;
 };
 
@@ -119,7 +119,7 @@ void dev_net_lobby_frame() {
     if (p.lobby->state() == LobbyState::kRunning && p.lobby->session()) {
         if (!net_play_active()) {
             const std::vector<uint8_t> gs = p.lobby->game_settings();
-            net_play_start(*p.lobby->session(), !gs.empty() && gs[0] == 1 ? NetDriver::kCopilot : NetDriver::kHost);
+            net_play_start(*p.lobby->session(), gs.empty() ? NetDriver::kHost : net_driver_of(gs[0]));
         }
         net_play_pump();
     } else if (net_play_active()) {
@@ -157,7 +157,8 @@ void auto_read() {
     }
     if (const char* a = std::getenv("RAC1_NET_AUTO_AT")) g_auto.at = std::strtoull(a, nullptr, 10);
     if (const char* n = std::getenv("RAC1_NET_AUTO_PLAYERS")) g_auto.players = static_cast<size_t>(std::max(1, std::atoi(n)));
-    if (const char* d = std::getenv("RAC1_NET_AUTO_DRIVER")) g_auto.driver = std::strcmp(d, "copilot") == 0 ? 1 : 0;
+    if (const char* d = std::getenv("RAC1_NET_AUTO_DRIVER"))
+        g_auto.driver = std::strcmp(d, "copilot") == 0 ? 1 : std::strcmp(d, "heroes") == 0 ? 2 : 0;
 }
 }  // namespace
 
@@ -227,8 +228,9 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
         default: break;
     }
     if (l.state() == LobbyState::kRunning && l.session()) {
-        net_play_start(*l.session(), g_auto.driver == 1 || (!l.game_settings().empty() && l.game_settings()[0] == 1)
-                                         ? NetDriver::kCopilot : NetDriver::kHost);
+        // (the host's driver its own; a guest's the host's setting)
+        net_play_start(*l.session(), g_auto.driver != 0 ? net_driver_of(static_cast<uint8_t>(g_auto.driver))
+                                     : l.game_settings().empty() ? NetDriver::kHost : net_driver_of(l.game_settings()[0]));
         g_auto.started = true;
         return true;  // (the play's own hook holds the frame from here: the state transfer first)
     }
@@ -262,7 +264,7 @@ void tab_online() {
             ImGui::SameLine();
             ImGui::Checkbox("With a code (relay)", &p.use_relay);
             ImGui::Checkbox("Host can pause", &p.pause);
-            ImGui::Combo("Driver", &p.driver, "The host's pad\0Co-pilot (every pad)\0");
+            ImGui::Combo("Driver", &p.driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0");
             if (ImGui::Button("Host")) {
                 p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay));  // (the relay field may have changed)
                 HostOptions o;
@@ -341,10 +343,10 @@ void tab_online() {
         const std::vector<uint8_t> gs = l.game_settings();
         int driver = !gs.empty() && gs[0] == 1 ? 1 : 0;
         if (l.is_host() && st != LobbyState::kRunning) {
-            if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0"))
+            if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0"))
                 l.set_game_settings({static_cast<uint8_t>(driver)});
         } else {
-            ImGui::Text("Driver: %s", driver == 1 ? "co-pilot (every pad)" : "the host's pad");
+            ImGui::Text("Driver: %s", driver == 1 ? "co-pilot (every pad)" : driver == 2 ? "two heroes" : "the host's pad");
         }
     }
     ImGui::Separator();

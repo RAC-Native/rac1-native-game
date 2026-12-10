@@ -25,7 +25,7 @@ void tab_online();
 //                                        so RAC1_GOTO can bring both runs to the same level first; from it the game frames
 //                                        hold until the session starts
 //   RAC1_NET_AUTO_PLAYERS=<n>            the host starts once n players are in and ready (default 2)
-//   RAC1_NET_AUTO_DRIVER=host|copilot    the lobby's Driver (default host)
+//   RAC1_NET_AUTO_DRIVER=host|copilot|heroes  the lobby's Driver (default host; heroes: two heroes, dev_multi_hero.h)
 // Every machine marks itself ready at once. `[net]` lines on stdout: the lobby's steps, the play's phases, the state
 // transfer, then every 600 game frames the tick, the frames held and the desyncs. With RAC1_RAMHASH on both runs,
 // tools/net/ramhash_diff.py compares them frame by frame from the start.

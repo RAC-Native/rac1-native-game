@@ -30,7 +30,11 @@ class Session;
 
 namespace rac1::devtools {
 
-enum class NetDriver : uint8_t { kHost = 0, kCopilot = 1 };
+// who steers: the host's pad, every pad together (co-pilot), or two heroes (the host's pad player 1, the guest's player 2:
+// docs/multi-hero.md, dev_multi_hero.h). The lobby's game setting byte 0 carries it.
+enum class NetDriver : uint8_t { kHost = 0, kCopilot = 1, kHeroes = 2 };
+// the lobby's setting byte as a driver (an unknown value: the host's pad)
+inline NetDriver net_driver_of(uint8_t v) { return v == 1 ? NetDriver::kCopilot : v == 2 ? NetDriver::kHeroes : NetDriver::kHost; }
 
 // the lobby started: play over `session` (owned by the lobby, alive until net_play_stop)
 void net_play_start(rac::net::Session& session, NetDriver driver);

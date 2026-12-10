@@ -19,10 +19,23 @@
 //   mirror              player 1's packet (both heroes move together)
 //   pad[:<n>]           a gamepad, GLFW joystick n (default: the second gamepad present); the host's pad 1 leaves it out
 //                       (host_input.h g_pad_reserved), so the keyboard or another pad drives player 1
-// Not yet (docs/multi-hero.md M2-M4): drawing player 2's view, the HUD of player 2, its own weapon mobys (the links are shared), enemies targeting
+// RAC1_MULTIHERO_VIEW=2 draws player 2's view: its cameras' ranges exchanged in around the drawing (render_frame,
+// frame_stages.h's Render stage). The moby updates count player 2's camera as a second place (g_extra_view_centre), so the
+// mobys near player 2 live too.
+// Not yet (docs/multi-hero.md M2-M4): the HUD of player 2, its own weapon mobys (the links are shared), enemies targeting
 // player 2, deaths, the modern controls' look and aim for player 2, the network.
 // Refused with RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native (the exchange is on EE memory).
+#include <cstdint>
+
 namespace rac1::devtools {
 // once per game frame, after it: reads the switches at the first call, prints the "[multihero]" lines
 void dev_multi_hero(unsigned long long game_frame);
+// the network's two heroes (dev_net_play.h, the Driver "two heroes"): player 2 on, driven by dev_multi_hero_net_packet;
+// `local_player` (1 the host, 2 the guest) the view this machine draws. Call before the first played frame, on every
+// machine, so that player 2 is placed at the same frame everywhere.
+void dev_multi_hero_net(int local_player);
+// player 2's packet for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
+void dev_multi_hero_net_packet(const uint8_t packet[6]);
+// player 2 is on
+bool dev_multi_hero_on();
 }  // namespace rac1::devtools

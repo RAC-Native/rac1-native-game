@@ -37,6 +37,9 @@ void debug_view_6() {}
 FrameStageHook g_frame_stage_hook = nullptr;
 // (host) the extra heroes' hook (frame_stages.h); null unless a dev tool sets it
 ExtraHeroesHook g_extra_heroes_hook = nullptr;
+// (host) the extra view centres (frame_stages.h); none unless a dev tool sets them
+int g_extra_view_centres = 0;
+float g_extra_view_centre[kExtraViewCentresMax][3] = {};
 
 namespace {
 constexpr OvConst<0x0016c058u> C{};      // the frame's control block (+8 enable bits, +0x14 cutscene, +0x18 debug view)

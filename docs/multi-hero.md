@@ -105,8 +105,8 @@ triggers them, both machines run them, player 2's hero is parked during a cutsce
 | **M4** | The game's rules for two: deaths (soft reset per player), enemies targeting the nearest player, pickups to whoever touches them, cutscenes and level exits | playing a planet through together |
 | **M5** | Local split screen (two views in one window); then the native refactor of section 6 | — |
 
-M0 is done (section 9: its run and the swap list it gave). M1 is built, not yet run (`src/_devtools/dev_multi_hero.h`,
-section 10). The order after it follows what each milestone needs: M1 needs M0's list, M2 needs M1, M3 and M4
+M0 is done (section 9: its run and the swap list it gave). M1 runs and is deterministic (section 10). M2's first part is
+built, not yet run (section 11). The order after it follows what each milestone needs: M1 needs M0's list, M2 needs M1, M3 and M4
 are independent of each other.
 
 ## 5. Saves
@@ -240,3 +240,37 @@ level with a level setup, `overlay_frame_end`; the log lines now name the frame,
 tell); its run count passed the game frames (3,627 at frame 3,600: a game frame that ran long runs a second gameplay frame,
 `overlay_frame_end`); (c) the same run twice: identical RAM hashes, so the two heroes are deterministic. The windowed try
 with a gamepad is with the user.
+
+## 11. M2, first part: each player's view, the mobys near player 2, two heroes over the network
+
+**Player 2's view.** `render_frame` (called by `render_frame_gate`) is the fifth testing stage (`FrameStage::Render`). With
+`RAC1_MULTIHERO_VIEW=2` the cameras' ranges of the swap list are exchanged in around it, so the drawing uses player 2's
+camera, and back after; the simulation runs as before. The HUD is still player 1's (it is built in `hud_update`, inside the
+simulation: the next part).
+
+**The mobys near player 2.** The moby updates only update the mobys within their draw distance of the camera
+(`moby_visible_queue`, 0x250768: the place 0x166dc0). With player 1's camera alone, the enemies and platforms near player 2
+froze when player 1 was far. `g_extra_view_centre` (`frame_stages.h`) adds places the same test accepts; after player 2's
+update the tool sets player 2's camera place there. The place is part of the simulated state (player 2's context), so every
+machine computes the same set. With no extra place (single player) the test is the original's.
+
+**Over the network.** The lobby's Driver has a third value, "two heroes" (`NetDriver::kHeroes`, setting byte 2;
+`RAC1_NET_AUTO_DRIVER=heroes`): slot 0's record drives player 1 (with the PC actions), slot 1's buttons and sticks drive
+player 2 (`dev_multi_hero_net_packet`); each machine turns player 2 on before the first played frame
+(`dev_multi_hero_net`) and draws its own player's view (the host player 1, the guest player 2).
+
+**The desync check and the views.** The check hashes the whole 32 MB. The drawing writes EE memory (its packets, and
+whatever else `render_frame` keeps), and two machines drawing different views write different bytes, so the check may
+report a desync that is only the drawing. Two local runs tell: the same run with `RAC1_MULTIHERO_VIEW=1` and `=2` (equal
+RAM hashes: the drawing's writes do not depend on the view), and the footprint probe's Render stage, which lists what the
+drawing changes. What the drawing writes that the simulation never reads then leaves the hash (a sim-only hash), and anything it writes that the simulation reads is a real divergence to fix.
+
+Runs to make (the user's PC):
+
+    # e: the switch off: the reference hash unchanged (the moby test and the Render stage are built in)
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=4000 RAC1_SIM_INPUT=shipwalk RAC1_RAMHASH=ref.bin ./build/rac1-native
+    # f, g: two heroes, view 1 and view 2: do the hashes differ (the drawing's writes depend on the view)?
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=4000 RAC1_SIM_INPUT=shipwalk RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror \
+      RAC1_MULTIHERO_VIEW=1 RAC1_RAMHASH=v1.bin ./build/rac1-native          (and VIEW=2 into v2.bin; ramhash_diff.py v1.bin v2.bin)
+    # h: f with RAC1_HERO_FOOTPRINT=render.txt and VIEW=2: the Render stage's section
+    # i: the scripted network run with RAC1_NET_AUTO_DRIVER=heroes on the host (README's recipe): desyncs, [multihero] lines

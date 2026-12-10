@@ -33,6 +33,20 @@ void queue_add(uint32_t m, uint32_t& ids) {
         sw(tail + 0x28, m);
     }
 }
+// (host: testing, docs/multi-hero.md M2) moby `m` within its draw distance `fd` of one of the extra view centres
+// (frame_stages.h); false with none, the original's test alone
+bool extra_view_near(uint32_t m, float fd) {
+    for (int i = 0; i < g_extra_view_centres; ++i) {
+        const float dx = lwc1(m + 0x10) - g_extra_view_centre[i][0], dy = lwc1(m + 0x14) - g_extra_view_centre[i][1],
+                    dz = lwc1(m + 0x18) - g_extra_view_centre[i][2];
+        float acc = fd * fd;
+        acc = acc - dx * dx;
+        acc = acc - dy * dy;
+        acc = acc - dz * dz;
+        if (!std::signbit(acc)) return true;
+    }
+    return false;
+}
 }  // namespace
 
 // The frame's visible mobys, chained by class: the moby list *(0x15ffd8) to the state 0xff is
@@ -69,7 +83,7 @@ uint32_t moby_visible_queue() {
             acc = acc - dx * dx;
             acc = acc - dy * dy;
             acc = acc - dz * dz;
-            if (std::signbit(acc)) continue;
+            if (std::signbit(acc) && !extra_view_near(m, fd)) continue;  // (host: the other heroes' cameras, frame_stages.h)
         }
         const int8_t group = static_cast<int8_t>(lbu(m + 0x21));
         sb(SPR + 0xc80 + static_cast<uint32_t>(static_cast<int32_t>(group)), 1);

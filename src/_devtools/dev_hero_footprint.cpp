@@ -42,7 +42,8 @@ constexpr uint32_t kSpr = 0x70000000u;
 constexpr uint32_t kMobySize = 0x100;
 constexpr uint32_t kChunk = 4096;
 constexpr const char* kStageName[kFrameStageCount] = {"mobys (moby_updates)", "hero (hero_frame_update)",
-                                                       "camera (camera_update)", "hud (hud_update)"};
+                                                       "camera (camera_update)", "hud (hud_update)",
+                                                       "render (render_frame)"};
 
 struct Stage {
     std::map<uint64_t, std::vector<uint32_t>> chunks;  // (key / 4096) -> each byte's count

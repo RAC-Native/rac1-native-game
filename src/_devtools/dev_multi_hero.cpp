@@ -62,7 +62,8 @@ const Range kList[] = {
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 
-enum class Source { kIdle, kMirror, kPad };
+enum class Source { kIdle, kMirror, kPad, kNet };
+constexpr uint32_t kCamView = 0x00166dc0u;  // (the camera's place, the first words of the view range: moby_visible_queue)
 
 struct State {
     int on = -1;  // -1 not read yet
@@ -74,6 +75,9 @@ struct State {
     uint64_t loads = ~0ull;       // the level loads when player 2 was placed (lvd::registry_loads)
     uint32_t moby = 0;            // player 2's moby (0: none on this level)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+    int view = 1;                     // the player whose camera is drawn (RAC1_MULTIHERO_VIEW, or the network's local player)
+    FrameStageHook next_hook = nullptr;  // (the stage hook set before this one: the footprint probe's, called on)
+    unsigned long long views = 0;
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
 } g;
@@ -155,7 +159,8 @@ bool place() {
 
 void read_packet() {
     switch (g.source) {
-        case Source::kIdle: break;
+        case Source::kIdle:
+        case Source::kNet: break;  // (kNet: dev_multi_hero_net_packet set it before the frame)
         case Source::kMirror: std::memcpy(g.packet, g_host_pad_packet, 6); break;
         case Source::kPad: {
             int j = g.joystick;
@@ -209,6 +214,7 @@ void extra_heroes() {
     if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)
     if (const uint64_t loads = lvd::registry_loads(); loads != g.loads) {  // a level loaded: player 2 placed again
         g.moby = 0;
+        g_extra_view_centres = 0;  // (player 2's camera: none until it is placed again)
         if (hero_view().health <= 0) return;  // (not before the hero lives on the level)
         g.loads = loads;
         if (!place()) return;
@@ -226,6 +232,45 @@ void extra_heroes() {
     swap_player2();
     g_inside = false;
     ++g.runs;
+    // player 2's camera as a place the moby updates count too (frame_stages.h): the mobys near player 2 are updated even
+    // when player 1's camera is far (the same on every machine: the place is in player 2's context, simulated everywhere)
+    for (size_t i = 0; i < kCount; ++i) {
+        if (kList[i].lo != kCamView || g.ctx[i].size() < 12) continue;
+        std::memcpy(g_extra_view_centre[0], g.ctx[i].data(), 12);
+        g_extra_view_centres = 1;
+    }
+}
+
+// the drawing (frame_stages.h, Render): with player 2's view, its cameras' ranges exchanged in for it and back after (the
+// HUD is drawn in the HUD's update: still player 1's). The hook set before this one runs inside the exchange.
+void stage_hook(FrameStage stage, bool after) {
+    const bool view2 = stage == FrameStage::Render && g.view == 2 && g.moby != 0 && !g_inside;
+    auto cameras = [] {
+        for (size_t i = 0; i < kCount; ++i)
+            if (std::strncmp(kList[i].what, "camera", 6) == 0 && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
+    };
+    if (view2 && !after) {
+        cameras();
+        ++g.views;
+    }
+    if (g.next_hook != nullptr) g.next_hook(stage, after);
+    if (view2 && after) cameras();
+}
+
+void turn_on(Source source, const char* how) {
+    if (hero_state_native() || inventory_state_native() || cameras_state_native()) {
+        std::fprintf(stderr, "[multihero] refused: RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native are on (the exchange is on EE memory)\n");
+        g.on = 0;
+        return;
+    }
+    g.on = 1;
+    g.source = source;
+    g_extra_heroes_hook = extra_heroes;
+    if (g_frame_stage_hook != stage_hook) {
+        g.next_hook = g_frame_stage_hook;
+        g_frame_stage_hook = stage_hook;
+    }
+    std::fprintf(stderr, "[multihero] on: player 2 from %s, player %d's view drawn\n", how, g.view);
 }
 
 }  // namespace
@@ -233,22 +278,20 @@ void extra_heroes() {
 void dev_multi_hero(unsigned long long game_frame) {
     if (g.on < 0) {
         const char* e = std::getenv("RAC1_MULTIHERO");
-        g.on = e != nullptr && std::atoi(e) == 2;
-        if (!g.on) return;
-        if (hero_state_native() || inventory_state_native() || cameras_state_native()) {
-            std::fprintf(stderr, "[multihero] refused: RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native are on (the exchange is on EE memory)\n");
-            g.on = 0;
-            return;
+        if (e == nullptr || std::atoi(e) != 2) {
+            if (g.on < 0) g.on = 0;  // (the network may still turn it on: dev_multi_hero_net)
+        } else {
+            if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::atoi(v) == 2 ? 2 : 1;
+            const char* p = std::getenv("RAC1_MULTIHERO_P2");
+            const std::string src = p != nullptr ? p : "idle";
+            Source s = Source::kIdle;
+            if (src == "mirror") s = Source::kMirror;
+            else if (src.rfind("pad", 0) == 0) {
+                s = Source::kPad;
+                if (src.size() > 4 && src[3] == ':') g.joystick = std::atoi(src.c_str() + 4);
+            } else if (src != "idle") std::fprintf(stderr, "[multihero] unknown RAC1_MULTIHERO_P2 '%s': idle\n", src.c_str());
+            turn_on(s, src.c_str());
         }
-        const char* p = std::getenv("RAC1_MULTIHERO_P2");
-        const std::string src = p != nullptr ? p : "idle";
-        if (src == "mirror") g.source = Source::kMirror;
-        else if (src.rfind("pad", 0) == 0) {
-            g.source = Source::kPad;
-            if (src.size() > 4 && src[3] == ':') g.joystick = std::atoi(src.c_str() + 4);
-        } else if (src != "idle") std::fprintf(stderr, "[multihero] unknown RAC1_MULTIHERO_P2 '%s': idle\n", src.c_str());
-        g_extra_heroes_hook = extra_heroes;
-        std::fprintf(stderr, "[multihero] on: player 2 from %s\n", src.c_str());
     }
     if (g.on == 0) return;
     g.game_frame = game_frame;
@@ -263,10 +306,22 @@ void dev_multi_hero(unsigned long long game_frame) {
             respawn = g.ctx[1][0x20b1];
         }
         std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
-                             "refused %llu; player 2 health %d state 0x%x respawn %u; player 1 health %d\n",
+                             "refused %llu; player 2 health %d state 0x%x respawn %u; player 1 health %d; player 2's view "
+                             "drawn %llu times\n",
                      game_frame, g.runs, g.skipped, g.placed, g.refused, health, state, respawn,
-                     static_cast<int32_t>(hero_view().health));
+                     static_cast<int32_t>(hero_view().health), g.views);
     }
 }
+
+void dev_multi_hero_net(int local_player) {
+    g.view = local_player == 2 ? 2 : 1;
+    if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
+    else g.source = Source::kNet;
+    std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view\n", g.view);
+}
+
+void dev_multi_hero_net_packet(const uint8_t packet[6]) { std::memcpy(g.packet, packet, 6); }
+
+bool dev_multi_hero_on() { return g.on == 1; }
 
 }  // namespace rac1::devtools

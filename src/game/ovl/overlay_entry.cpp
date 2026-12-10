@@ -5,6 +5,7 @@
 // The zone grid *(0x15f600) (zone_grid_cell, zones_from_camera) is read from its host copy with RAC1_LD_GRIDS=native
 // (src/game/level/level_grids.h); the masks' EE addresses and the visible masks 0x173d00 .. are as before.
 #include <game/hero/hero.h>
+#include <game/ovl/frame_stages.h>
 #include <host/mod_code.h>
 #include <game/enhance/session_runtime.h>
 #include <game/level/level_cache_load.h>
@@ -646,6 +647,7 @@ void render_frame_gate() {
     if (lw(OV(0x0015f5d8)) != 0 || hero_view().respawn != 0) return;
     sw(OV(0x0015f3f4), 0x100ff);
     if (lw(OV(0x0015f5c4)) == 3) sw(OV(0x0015f3f4), 0x7f);
+    const FrameStageScope stage_scope(FrameStage::Render);  // (host: the testing hook, frame_stages.h; nothing unless set)
     render_frame();
 }
 
