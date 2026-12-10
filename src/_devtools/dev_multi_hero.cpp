@@ -123,22 +123,66 @@ void translate() {
     }
 }
 
+// The hero block's words that name mobys the hero owns (hero.h): the seven slots' moby, second moby and glow moby
+// (+0x1070 + k * 0x50: +0x20, +0x24, +0x2c), the five links, the Suck Cannon's ten.
+std::vector<uint32_t> owned_word_offsets() {
+    std::vector<uint32_t> o;
+    for (uint32_t k = 0; k < 7; ++k)
+        for (uint32_t f : {0x20u, 0x24u, 0x2cu}) o.push_back(0x1070 + k * 0x50 + f);
+    for (uint32_t l : {0x964u, 0x994u, 0x15f0u, 0x1620u, 0x2080u}) o.push_back(l);
+    for (uint32_t k = 0; k < 10; ++k) o.push_back(0x2050 + k * 4);
+    return o;
+}
+
+bool is_moby(uint32_t a, uint32_t first, uint32_t end) {
+    return a >= first && a < end && (a - first) % kMobySize == 0;
+}
+
+// a free moby slot that no moby word of `reserved` names (moby_spawn takes the first free one; a free slot a hero still
+// names is the one his own respawn of that item expects: M2's network run placed player 2 there, and player 1's slot 3
+// then chained player 2's moby, a cycle): those are marked busy for the call (+0x20 below 0xfe) and given back
+uint32_t spawn_avoiding(uint32_t cls, const std::vector<uint32_t>& reserved, uint32_t first, uint32_t end) {
+    std::vector<std::pair<uint32_t, uint8_t>> marked;
+    for (uint32_t a : reserved) {
+        if (!is_moby(a, first, end)) continue;
+        const uint8_t st = lbu(a + 0x20);
+        if (st >= 0xfe) {
+            marked.emplace_back(a, st);
+            sb(a + 0x20, 0xfd);
+        }
+    }
+    const uint32_t m = moby_spawn(cls);
+    for (auto it = marked.rbegin(); it != marked.rend(); ++it) sb(it->first + 0x20, it->second);
+    return m;
+}
+
+// `m` made a copy of moby `src`'s record, with its own pvars (a copy of `src`'s)
+void moby_copy(uint32_t m, uint32_t src) {
+    const uint32_t pv = lwu(m + 0x78), pv_src = lwu(src + 0x78);
+    for (uint32_t i = 0; i < kMobySize; i += 4) sw(m + i, lwu(src + i));
+    sw(m + 0x78, pv);
+    if (pv != 0 && pv_src != 0)
+        for (uint32_t i = 0; i < 0x80; i += 4) sw(pv + i, lwu(pv_src + i));
+}
+
 // player 2 placed on this level: its moby (a copy of moby 0 in a free slot, its own pvars), its context (player 1's bytes;
-// the inventory only the first time), 1.5 units aside
+// the inventory only the first time), 1.5 units aside; the mobys player 1's hero block names (its items in the slots, the
+// links) copied too, so that player 2 owns its own (each copy's words and player 2's hero block that name an original
+// name its copy)
 bool place() {
-    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     if (m0 == 0) return false;
-    const uint32_t m = moby_spawn(0);
+    const std::vector<uint32_t> offs = owned_word_offsets();
+    std::vector<uint32_t> reserved;
+    for (uint32_t o : offs) reserved.push_back(lwu(kHero + o));
+    const uint32_t m = spawn_avoiding(0, reserved, m0, end);
     if (m == 0) {
         ++g.refused;
         return false;
     }
-    const uint32_t pv = lwu(m + 0x78), pv0 = lwu(m0 + 0x78);
-    for (uint32_t i = 0; i < kMobySize; i += 4) sw(m + i, lwu(m0 + i));
-    sw(m + 0x78, pv);  // (its own pvars, a copy of moby 0's)
-    if (pv != 0 && pv0 != 0)
-        for (uint32_t i = 0; i < 0x80; i += 4) sw(pv + i, lwu(pv0 + i));
+    moby_copy(m, m0);
     g.moby = m;
+    reserved.push_back(m);
     translate();
     for (size_t i = 0; i < kCount; ++i) {
         const bool inventory = std::strncmp(kList[i].what, "inventory", 9) == 0;
@@ -150,6 +194,39 @@ bool place() {
         copy_in(g.at[i], g.ctx[i], kList[i].size);
     }
     g.inventory_kept = true;
+    // player 2's own items: each live moby the hero block names (not moby 0: the exchange gives player 2 its place there)
+    std::vector<std::pair<uint32_t, uint32_t>> copies;  // (original, copy)
+    for (uint32_t o : offs) {
+        const uint32_t a = lwu(kHero + o);
+        if (a == m0 || !is_moby(a, m0, end) || lbu(a + 0x20) >= 0xfe) continue;
+        bool seen = false;
+        for (const auto& c : copies) seen = seen || c.first == a;
+        if (seen) continue;
+        const uint32_t c = spawn_avoiding(lh(a + 0xa6), reserved, m0, end);
+        if (c == 0) {
+            ++g.refused;
+            continue;
+        }
+        moby_copy(c, a);
+        reserved.push_back(c);
+        copies.emplace_back(a, c);
+    }
+    auto remap = [&](uint32_t v) {
+        for (const auto& c : copies)
+            if (c.first == v) return c.second;
+        return v;
+    };
+    for (const auto& c : copies)  // (a copy's words naming an original: its copy)
+        for (uint32_t i = 0; i < kMobySize; i += 4) {
+            const uint32_t v = lwu(c.second + i);
+            if (const uint32_t r = remap(v); r != v) sw(c.second + i, r);
+        }
+    for (uint32_t o : offs) {  // (player 2's hero block names its copies)
+        uint32_t v;
+        std::memcpy(&v, g.ctx[1].data() + o, 4);
+        v = remap(v);
+        std::memcpy(g.ctx[1].data() + o, &v, 4);
+    }
     // 1.5 units aside on x: in the context's hero block (its pos), the moby follows at its first update
     float x;
     std::memcpy(&x, g.ctx[1].data() + (kHeroPosX - kHero), 4);
@@ -158,8 +235,9 @@ bool place() {
     ++g.placed;
     // (a placing after the first on a level follows a level load: a level change, or player 1's death, whose restart is a
     // level setup: overlay_frame_end)
-    std::fprintf(stderr, "[multihero] game frame %llu: player 2 placed: moby 0x%08x (moby 0 0x%08x), level %d, level loads %llu\n",
-                 g.game_frame, m, m0, lw(0x0015ed84), static_cast<unsigned long long>(g.loads));
+    std::fprintf(stderr, "[multihero] game frame %llu: player 2 placed: moby 0x%08x (moby 0 0x%08x), %zu items copied, level %d, "
+                         "level loads %llu\n",
+                 g.game_frame, m, m0, copies.size(), lw(0x0015ed84), static_cast<unsigned long long>(g.loads));
     return true;
 }
 

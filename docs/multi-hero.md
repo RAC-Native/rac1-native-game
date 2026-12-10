@@ -305,3 +305,14 @@ What follows:
 
 Runs to make next (the user's PC): f and g again with `RAC1_MULTIHERO_ISOLATE=1` (their `[multihero]` lines' sim hash
 must be the same at each report), h again (the Render stage's moby offsets), and i again (no hang, no desync).
+
+**The reruns (940e9e5):** (f, g) with isolate the sim hash matched at every report while the views differed, so the
+drawing no longer feeds the simulation; (h) the drawing writes the other mobys' +0x31 (149,467 bytes), +0x20 (3) and
++0xbc (2), and no pvars; (i) over the network the sim hashes matched (no desync) until player 2 was placed after a level
+reload on Novalis, and both machines hung again, this time in **player 1's** update: player 1's slot 3 second moby
+(+0x1070 + 3 * 0x50 + 0x24) named player 2's moby. Player 2's moby had been spawned into the first free slot, a slot
+player 1's hero block still named (an item moby the hero keeps and respawns in place). The fix (`place`): player 2's
+moby, and copies of player 1's live item mobys (the seven slots' three moby words, the five links, the Suck Cannon's ten),
+are spawned into free slots none of those words name (they are marked busy for the spawn and given back); player 2's hero
+block, and each copy's own words, name the copies. So each hero owns its items. A dead item moby player 1 names is not
+copied: both heroes still name it (open).
