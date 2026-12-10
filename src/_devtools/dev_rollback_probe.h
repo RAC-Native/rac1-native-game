@@ -10,7 +10,8 @@
 // unchanged (its RAC1_RAMHASH is the same as without the probe).
 // The probe itself is slow (it hashes the whole state every frame to check itself): a headless run's speed is not the game's.
 // Prints `[rollback-probe]` every 600 game frames: pages changed per frame, the costs (finding the changed pages, saving
-// them, loading <depth> frames back, a full copy of the state for comparison), and the checks.
+// them, loading <depth> frames back, a full copy of the state for comparison), and the checks. The design these numbers size:
+// docs/rollback-state.md.
 namespace rac1::devtools {
 // once per game frame, after it (the headless loop and the windowed one)
 void dev_rollback_probe(unsigned long long game_frame);

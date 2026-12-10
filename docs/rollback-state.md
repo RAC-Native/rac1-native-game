@@ -1,0 +1,149 @@
+# rac1's state for rollback: an incremental save on the EE memory journal (design, 2026-12-10)
+
+Status: **a design, no code yet.** It is for online play's rollback (rac-engine `docs/online.md` 9.16, phase N6). It says
+how rac1 implements the engine's `RollbackGame` interface:
+
+- `save`: the whole simulation state, kept for a few frames;
+- `load`: back to one of them, exactly;
+- `step`: one game frame from every player's input record;
+- `hash`: RAC1_RAMHASH's.
+
+`save` and `load` must cost a small part of a frame. A rollback of 8 frames does one `load` and then 8 `step`s and 8 `save`s
+within one 16.7 ms frame. The numbers that size it come from `RAC1_ROLLBACK_PROBE`
+(`src/_devtools/dev_rollback_probe.h`). Section 6 lists what the probe must confirm.
+
+## 1. What the state is
+
+`dev_snap_test` and the probe take EE RAM (the game's 32 MB) and the scratchpad (16 KB). Rollback needs everything the next
+frame reads:
+
+| Part | Where | Size | How it is saved |
+|---|---|---|---|
+| EE RAM, the game's 32 MB | `g_ram_block` | 32 MB, a few hundred pages change a frame (the probe measures how many) | the pages written since the last save (section 2) |
+| the scratchpad | `g_scratchpad_buffer` | 16 KB | whole, every save (a 16 KB copy is cheap) |
+| the host modules' copies of game state | `collision_state.h`, `sound_state.h`, `inventory_state.h`, `hero_state.h`, `cameras_state.h` (each only in its `native` mode) | small | each module gets a save and a load of its own (section 3) |
+| the modelled hardware the game reads | the EE timers, the VSync count, the IOP / SIF requests in flight, the SPU's voice state the game polls | small | the same registry as the host modules (section 3) |
+| host-only RAM above 32 MB | the renderer's shadow packets (`ee_journal_unsaved`) | | not state: never saved |
+
+Rendering, sound output, rumble and the window are presentation (section 5), so they are not saved.
+
+## 2. Finding the changed pages: the journal, with a layer per frame
+
+Comparing every page with a shadow copy costs about as much as copying all 32 MB: 3 to 5 ms in the cloud container (the
+probe measures it on real machines). So the changed pages must be **marked as they are written**. rac1 already does this
+in its EE memory journal (`runtime/kernel/ee_memory.h`):
+
+- From `ee_journal_begin`, the first access through `ee_ram_ptr` to each 4 KB page (and the page after it) saves that page.
+- The inline fast path stays fast for a page already saved: a one-byte check in `g_jseen`.
+- `ee_journal_restore` puts the saved pages back; `ee_journal_commit` keeps the writes and reports them.
+
+That is already an undo log for one stretch of code. The design makes a frame one such stretch:
+
+1. **A frame layer.** `g_jseen` gets a bit per layer:
+   - bit 0: the frame layer (the rollback save);
+   - bit 1: the shadow layer (the renderer's journals: `mrp_lod`, `world_cull_fast`, `render_view`, which run inside a game
+     frame on the game thread today).
+
+   The inline check `(g_jseen[p] & g_jseen[p + 1]) != 0` becomes `((g_jseen[p] & g_jseen[p + 1]) & g_jmask) == g_jmask`,
+   where `g_jmask` holds the layers that are on. A shadow journal begun inside a frame saves and restores its own pages, as
+   today. The frame layer keeps the page as it was at the frame's start: the first touch saves it to the frame's undo
+   record, whichever layer saw it first.
+2. **The save is the frame's end.** The frame's undo record (the pages as they were before the frame) goes into a ring of the
+   last `max_prediction + 1` frames. The frame layer's bits clear, and the next frame starts a new record. No copy is needed
+   at the end of the frame: the pages were copied at their first touch.
+3. **The load** writes the undo records back, newest first, down to the frame wanted. The probe's `load_back_and_forward`
+   does exactly this. The frames after it are then gone: the resimulation writes new ones.
+4. **Reads mark pages too.** `ee_ram_ptr` cannot tell a read from a write. Pages only read get saved as well. That costs a
+   4 KB copy each but no correctness, and `ee_read` (`ee_ram_ptr_read`) does not mark. The probe's "pages changed" is the
+   lower bound and the journal's count the upper; if the gap is large, the hot read paths move to `ee_read`.
+5. **Writes the journal cannot see.** These are host code that writes through a pointer taken before the journal begins
+   (`ee_get_ram_base()`, 29 places today). Most only read:
+   - the renderer's verification copies;
+   - `level_grids`, `collision_scene`;
+   - the bridge guard.
+
+   Others write only while a level loads:
+   - `session.cpp`, `leveldata.cpp`, `context.cpp` (custom levels and enhancements);
+   - `level_registry`.
+
+   A level load is a **barrier**: rollback history is dropped and starts again after it, and nobody predicts across a load.
+   Two things remain:
+   - **mods**: `mod_code.cpp`'s `g_api.ram` gives mods a raw pointer. The mod API gets a write call that marks (or mods'
+     writes go through `ee_ram_ptr`), and a mod that keeps a raw pointer is "not rollback-safe" in its manifest.
+   - **the probe as a check**: with `RAC1_ROLLBACK_PROBE=verify`, every frame compares the journal's pages with the
+     probe's memcmp result and reports any page changed but not journaled, with its address. It is slow, but it finds a
+     missed writer in one run.
+
+**The other option, OS page protection.** The pages are made read-only after a save, and the first write faults and marks
+the page:
+- Linux and macOS: `mprotect` plus a signal handler;
+- Windows: `VirtualProtect` plus a vectored handler, or `MEM_WRITE_WATCH` and `GetWriteWatch`.
+
+It sees every writer, host pointers included. Its costs:
+- a fault per page per frame (microseconds each);
+- clashes with the bridge guard's and `EE_BT`'s handlers;
+- system calls that write into EE RAM (`fread` straight into it) fail with `EFAULT` instead of faulting, so loads go
+  through a buffer.
+
+It stays the fallback if the probe shows the journal's frame layer costs too much: the inline path does one more AND per
+access. It is not the first choice.
+
+## 3. The host modules: a state registry
+
+Each module that holds game state outside EE RAM registers three callbacks in a small registry (`runtime/kernel/sim_state.h`,
+new):
+
+- `flush`: write its copy into the EE image (it exists today for RAC1_RAMHASH);
+- `save(buffer)`;
+- `load(buffer)`.
+
+A module's state is small next to a page, so it is copied whole at every save. The hash keeps hashing the EE image after
+the flushes, as now, so goldens do not change. A module with no `load` makes rollback refuse to start and say which
+module it is. That way a native module added later cannot desync silently.
+
+The same registry carries the modelled hardware that the game's next frame reads: the timers, the VSync count, the
+SIF / IOP requests in flight, and the SPU voice state polled by the sound code. Section 6 asks the probe's run to list
+which of these change frame to frame.
+
+## 4. The cost, the frame budget
+
+With *d* the pages written per frame:
+- a save costs the frame layer's copies at first touch (*d* × about 0.5 µs on a desktop), plus the scratchpad and the
+  modules (under 0.1 ms);
+- a load of *k* frames costs about *k* × *d* page copies;
+- the 8-frame rollback costs that load plus 8 game frames' sim time. The sim time is the real limit, since rac1's update is
+  several ms. The performance work (stage D, native functions) is what makes 8 resimulated frames fit; until then the
+  prediction window is smaller (`max_prediction` 2 to 4) or play is lockstep.
+
+## 5. Step without presenting
+
+A resimulated frame must not present anything: no GS / VU1 output, no new sound, no rumble, no particles. rac1's headless
+mode already runs frames without a window, but sound requests and particles are made during the frame. So `step` runs the
+frame with a "resimulating" flag:
+- sound and rumble requests are recorded, not played. After the rollback, only those that differ from what was played are
+  played or stopped;
+- the renderer skips the frame;
+- particles are host-side presentation state (`mrp_particles`): they are not in the state and are not rewound, so they may
+  drift visually for a frame after a correction (acceptable, like other games' rollback).
+
+This is item 4 of rac-engine's online.md section 4 (sim and presentation separate), made concrete for rac1.
+
+## 6. What the probe's run must answer
+
+1. Pages written per frame in ordinary play, in a level load and in a cutscene. Of these, how many are only read (journal
+   count versus memcmp count).
+2. Whether any page changes without going through `ee_ram_ptr` (the `verify` mode above, once it exists).
+3. The cost of finding versus copying, to confirm that marking is needed on the target machines too.
+4. The cost of a load of 8 frames, against one game frame's update time (the probe gives the first; the `[pace]` lines give
+   the second).
+
+## 7. Steps, in order
+
+1. The probe's numbers (asked of the user's machine, 2026-12-10).
+2. The frame layer in the journal and the `verify` mode, behind `RAC1_ROLLBACK_PROBE`. Every RAM hash must stay the same with
+   it off (the inline check's change is the only thing that touches every access) and with it on.
+3. The state registry with the five modules' save and load; the barrier at level loads.
+4. `RollbackGame` for rac1 over them, on a branch that pins an engine with `rac::net` (the `net` branch). It is tested with
+   two local instances in one process before any network: the second runs 8 frames behind with predicted input, and its
+   rolled-back hashes must equal the first's.
+5. The resimulating flag for sound, rumble and the renderer.
