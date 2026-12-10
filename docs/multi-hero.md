@@ -581,3 +581,34 @@ Runs asked: (p) the scripted network run with `RAC1_NET_AUTO_DRIVER=heroes` on t
 `RAC1_MULTIHERO_NET_VIEW=own RAC1_MULTIHERO_HUD=own` on the guest, the guest on its own save as in (o): 0 desync (with
 section 17's sound reset); (q) the same windowed, each window following its own player. If (p) parts, the
 `[multihero] parts` lines give the first part, and the drawing's path is in host state, not in EE memory.
+
+## 19. Runs of section 18: the sound fix holds, the own view still leaks, a join that hangs
+
+The runs of `deea02c` (`pq_report.txt`):
+
+- (p0) The sound reset alone: no desync, every part equal.
+- (ph) `HUD=own` alone: no desync, every part equal.
+- (pv) and (p), `NET_VIEW=own`: the machines part one frame after player 2 is placed. The first difference is only in
+  the moby records; the seed differs from the next frames on.
+- (q) Each window follows its own player, but the simulations drift apart.
+- A new hang: a join during the level's start froze both machines in `cutscene_start`. It waits for its dialog stream
+  (0x15172a == 3), which the sound reset had stopped.
+
+**The leak: the drawn view.** `render_view_setup` writes the view block in `render_frame`, and the block stays in EE
+memory after the frame: the view and projection matrices at 0x166c80..0x166dc0, the rows and the camera at
+0x16ccc0..0x16cd00. The simulation reads it. `point_on_screen` (0x2002e0) tests points against the last drawn view,
+and about forty callers use it (effects, enemies, pickups: nanotech, smoke vents, weapon effects, `moby_classes`). It
+reads through a host pointer (`V()`), which the guard counts at most once, so the taint missed it.
+
+With one drawing per machine, the machine showing player 2 left player 2's view there. The fix: after player 2's
+drawing, that block is set back to player 1's. `render_view_setup` runs under player 1's camera, giving the same bytes
+player 1's drawing leaves on the other machines. Player 2's block is kept and exchanged in with the cameras only for
+the host's picture (`frame_view_swap`).
+
+"On screen" in the game's logic thus means on player 1's screen, on every machine. Whether something two players see
+should count for either player is an M4 rule (section 5's table).
+
+**The hang: the join waits for a quiet frame.** The host sends the state only at a frame in play (game mode 0) with
+the dialog stream idle: 0x151720 0 and 0x1516ec -1, the test `gemlik_qwark.cpp` makes. Until then it plays on alone,
+since the guests' hashes are compared with its pages when it serves. The sound reset then stops nothing the game waits
+for. Music and ambience are stopped and started again by the game.

@@ -21,6 +21,7 @@
 
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
+#include <game/ovl/ovl_reloc.h>
 #include <host/sim_state.h>
 #include <rac/net/lockstep.h>
 #include <runtime/kernel/ee_memory.h>
@@ -161,6 +162,7 @@ struct Play {
     uint32_t expect_pages = 0;
     uint64_t expect_hash = 0;
     std::vector<uint8_t> sound_table;  // the host's sound table (kMsgDone's tail: snd989_iop_net_reset)
+    bool waited_quiet = false;         // the host played on, waiting for a quiet frame to send the state
     uint64_t pages_moved = 0;
     // play
     int64_t last_tick = -1;        // the last tick played
@@ -181,6 +183,7 @@ void reset_locked() {
     g.expect_pages = 0;
     g.expect_hash = 0;
     g.sound_table.clear();
+    g.waited_quiet = false;
     g.pages_moved = 0;
     g.last_tick = g.hashed_tick = -1;
     g.stalls = g.frames = g.desyncs = 0;
@@ -261,6 +264,12 @@ void guest_send_hashes() {
     }
     if (!g.session->send_block(kHostMember, kMsgHashes, body.data(), body.size())) fail("could not send the state's hashes");
     else g.phase = Phase::kGuestWait;
+}
+
+// a frame the state may go over at (the sound driver's reset then stops nothing the game waits for): in play (game mode
+// 0), the dialog stream idle (gemlik_qwark.cpp's test: 0x151720 0, 0x1516ec -1; its state 0x15172a not playing)
+bool transfer_quiet() {
+    return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
 }
 
 // the host, at a frame boundary, once every guest asked: the pages each lacks
@@ -437,7 +446,18 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         case Phase::kGuestSend: guest_send_hashes(); return false;
         case Phase::kGuestApply: guest_apply(); return false;
         case Phase::kHostWait:
-            if (g.requests.size() >= g.guests) host_serve();
+            if (g.requests.size() >= g.guests) {
+                // (the state goes over only at a quiet frame: in play, no dialog stream started or playing. The sound
+                // driver's reset at the transfer stops every stream; a cutscene waiting for its dialog stream, 0x15172a
+                // == 3 in cutscene_start, would then wait for ever. Until then the host plays on alone: the guests'
+                // hashes are compared with the pages as they are when it serves)
+                if (!transfer_quiet()) {
+                    if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the state";
+                    g.waited_quiet = true;
+                    return true;
+                }
+                host_serve();
+            }
             if (g.phase != Phase::kPlaying) return false;
             break;
         case Phase::kPlaying: break;

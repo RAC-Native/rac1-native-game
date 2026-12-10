@@ -496,6 +496,30 @@ void cameras_exchange() {
 // camera ranges dropped (the same on every machine, whichever view it draws), with the seed and the moby records
 // (isolate)
 bool one_view_in = false;
+// The view block the drawing computes (render_view_setup: the view and projection matrices 0x166c80..0x166dc0, the rows
+// and the camera 0x16ccc0..0x16cd00) stays in EE memory after the frame, and the simulation reads it: point_on_screen
+// (about forty callers: effects, enemies, pickups) tests points against the last drawn view. So after player 2's drawing
+// the block is player 1's again (render_view_setup under player 1's camera: the bytes player 1's drawing leaves on the
+// other machines), and player 2's is kept for the host's picture (view_block, exchanged in with the cameras)
+constexpr uint32_t kViewBlocks[2][2] = {{0x00166c80u, 0x00166dc0u}, {0x0016ccc0u, 0x0016cd00u}};
+std::vector<uint8_t> g_view_block;  // player 2's block while player 1's is in place (and the other way round)
+void view_block_exchange() {
+    size_t at = 0;
+    for (const auto& b : kViewBlocks) at += b[1] - b[0];
+    if (g_view_block.size() != at) return;
+    at = 0;
+    for (const auto& b : kViewBlocks)
+        for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; ++a, ++at) {
+            const uint8_t v = lbu(a);
+            if (v != g_view_block[at]) sb(a, g_view_block[at]);
+            g_view_block[at] = v;
+        }
+}
+void view_block_take() {  // (player 2's block, as its drawing left it)
+    g_view_block.clear();
+    for (const auto& b : kViewBlocks)
+        for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; ++a) g_view_block.push_back(static_cast<uint8_t>(lbu(a)));
+}
 void one_view(bool in) {
     if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in) return;
     one_view_in = in;
@@ -515,7 +539,11 @@ void cameras_keep(bool restore) {
         }
     }
 }
-void view_swap_hook(bool in) { one_view(in); }
+void view_swap_hook(bool in) {  // (the host's picture: player 2's cameras and view block in place for it)
+    if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in || g_view_block.empty()) return;
+    one_view(in);
+    view_block_exchange();
+}
 
 void second_drawing() {
     if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on: no second view)
@@ -589,7 +617,12 @@ void stage_hook(FrameStage stage, bool after) {
     if (g.next_hook != nullptr) g.next_hook(stage, after);
     if (one && after) {
         cameras_keep(true);
+        const bool was_in = one_view_in;
         one_view(false);
+        if (was_in) {  // (player 2's view block kept for the picture; player 1's computed in its place, as elsewhere)
+            view_block_take();
+            render_view_setup();
+        }
     }
     if (iso && after) isolate_restore();
     if (stage == FrameStage::Render && after && g.view == 2 && !g.one_drawing && g.moby != 0 && !g_inside && !g_second)
