@@ -10,7 +10,7 @@
 #include <atomic>
 #include <cstdlib>
 
-namespace rac1::platform {
+namespace rac::platform {  // (the engine's platform namespace: rac1::platform names it, src/platform/platform.h)
 
 template <class T, int N = 8>
 class PerThread {
@@ -34,5 +34,9 @@ private:
     Entry e_[N];
 };
 
-}  // namespace rac1::platform
+}  // namespace rac::platform
+
+namespace rac1 {
+namespace platform = ::rac::platform;
+}  // namespace rac1
 #endif

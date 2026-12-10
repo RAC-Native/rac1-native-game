@@ -13,6 +13,9 @@ namespace rac1 {
 
 namespace {
 bool env_native() {
+#if defined(__WIIU__)
+    return false;  // (the native storage's byte views are not audited for big endian yet: ports/wiiu/ENGINE_PLAN.md)
+#endif
     const char* v = std::getenv("RAC1_HERO");
     return v != nullptr && std::strcmp(v, "native") == 0;
 }

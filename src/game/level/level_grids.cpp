@@ -3,6 +3,7 @@
 #include <game/level/level_grids.h>
 
 #include <game/math/vecmath.h>
+#include <platform/per_thread.h>
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
@@ -330,8 +331,18 @@ struct Current {
     uint64_t gen = 0;
     std::shared_ptr<const S> s;
 };
+#if defined(__WIIU__)  // (no thread_local on the Wii U: src/platform/per_thread.h)
+platform::PerThread<Current<ZoneGridCopy>, 8> t_zone_per_thread;
+#define t_zone (t_zone_per_thread.get())
+#else
 thread_local Current<ZoneGridCopy> t_zone;
+#endif
+#if defined(__WIIU__)  // (no thread_local on the Wii U: src/platform/per_thread.h)
+platform::PerThread<Current<CamGridCopy>, 8> t_cam_per_thread;
+#define t_cam (t_cam_per_thread.get())
+#else
 thread_local Current<CamGridCopy> t_cam;
+#endif
 
 template <class S>
 void trace_parse(const S& s, uint32_t ptr, const char* what, double ms);

@@ -20,6 +20,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <platform/platform.h>
+#include <platform/per_thread.h>
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
@@ -410,7 +411,12 @@ struct SprStack {
     int depth = 0;
     int lost = 0;  // (deeper than kMaxScopeDepth: not tracked)
 };
+#if defined(__WIIU__)  // (no thread_local on the Wii U: src/platform/per_thread.h)
+platform::PerThread<SprStack, 8> t_spr_per_thread;
+#define t_spr (t_spr_per_thread.get())
+#else
 thread_local SprStack t_spr;
+#endif
 
 uint32_t spr_word(uint32_t w) {
     uint32_t v;

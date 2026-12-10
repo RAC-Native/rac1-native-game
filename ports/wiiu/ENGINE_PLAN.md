@@ -6,6 +6,8 @@ The Wii U is never realigned to `main`: it follows `native/1.0` and the engine.
 
 ## Where it stands (2026-12-10)
 
+Commits so far: merge 9af29c76, build be262637, this plan, then the native-state and thread_local guards.
+
 - The console build compiles and links: `build-wiiu/rac1_wiiu.rpx` (16.6 MB; the ELF 503 MB with debug info).
 - Nothing has run on the console yet. The first run is the next step that needs it (Veldin and Novalis with
   `ports/wiiu/tools/bench.sh`, compared with STATO_LAVORI.md's last numbers: Veldin 29.3 ms, Novalis 42.9 ms).
@@ -42,13 +44,17 @@ New platform calls, real on the Wii U and no-ops elsewhere: `keep_in_memory`, `r
 
 ### 1. First run on the console (needs the Wii U on)
 Boot to Veldin, then Novalis; compare frame times with port/wiiu. Expected first problems:
-- **Native state views.** native/1.0 keeps hero, camera, sound and inventory state in native storages, chosen by env vars
-  (default `ee`). On the Wii U only the `ee` mode is safe until the native storages' raw byte views are audited for big
-  endian (25 sites cast an EE address to a byte pointer: `hero_state.cpp`, `cameras_state.cpp`, `sound_state.cpp`,
-  `inventory_state.cpp` `image()`, ...). Plan: force `ee` on `__WIIU__` first, then audit and switch them one by one.
-- **thread_local.** elf2rpl takes no TLS, so the build defines `thread_local` away. Native added four files with it
-  (`collision/collide_segment.cpp`, `collision/collision_scene.cpp`, `level/level_grids.cpp`, `bridge/guard.cpp`). Any of
-  them used from more than one thread must become `platform::PerThread<T>` (as `mesh_cache` already is).
+- **Native state views** (done, 2026-12-10). native/1.0 can keep hero, camera, sound and inventory state in native
+  storages (`RAC1_HERO=native` and the like; default `ee`). Their raw byte views are not audited for big endian (25 sites
+  cast an EE address to a byte pointer: `hero_state.cpp`, `cameras_state.cpp`, `sound_state.cpp`, `inventory_state.cpp`
+  `image()`, ...), so on the Wii U `env_native()` answers false and the `ee` mode is the only one. To lift it: audit those
+  sites, then drop the guard one storage at a time.
+- **thread_local** (done, 2026-12-10). elf2rpl takes no TLS, so the build defines `thread_local` away. The per-thread
+  values native added (`collision_scene.cpp` t_tree / t_mesh, `level_grids.cpp` t_zone / t_cam, `bridge/guard.cpp` t_spr)
+  are `PerThread<T, 8>` on the Wii U, as `mesh_cache` is. `PerThread` never frees an entry: a thread started per level
+  that reaches them would use one up each time (it aborts at the ninth). The worker threads are long-lived today; check
+  this again if a loader thread is added (section 4). `per_thread.h` now lives in `rac::platform` (with the
+  `rac1::platform` alias), the namespace the engine's platform module uses.
 
 ### 2. Memory
 - About 490 MB of MEM2 is free on Kerwan, and wut's sbrk never refuses: an over-commit shows as a crash, not a failure.
@@ -59,12 +65,14 @@ Boot to Veldin, then Novalis; compare frame times with port/wiiu. Expected first
   it. That is the largest Wii U win, and why this port waits for that chain instead of optimizing the swizzle.
 
 ### 3. Saves
-native/1.0's stage 6 writes `save<N>.r1s` per slot with a `.bak` and two renames. On the Wii U:
-- the saves dir must be the title's save storage (`/vol/save/<user>`, mounted with `SAVEInit`/`SAVEOpen`), not `data/` on
-  the SD card, so the system's data management sees it;
-- `write_file_replace` already removes before renaming there (FAT has no atomic replace): the `.bak` keeps the old save
-  if the console loses power between the two steps;
-- the save must be flushed (`SAVEFlushQuota`) after each write.
+The saves go where the PC puts them, under `data/` in the game's folder on the SD card (`fs:/vol/external01/rac1-native`):
+the card form by default, `save<N>.r1s` per slot with `RAC1_SAVE_FORMAT=r1s` (native/1.0's stage 6).
+- `write_file_replace` already removes before renaming there (FAT has no atomic replace). Stage 6's `.bak` keeps the
+  previous save if the console loses power between the two steps, so the r1s form is the safer one on the console.
+- `/vol/save` (the system's save storage) is open only to an installed title with a save quota in its metadata. A
+  homebrew `.rpx` / `.wuhb` launched from the SD card has none. Moving the saves there waits on whether the game is ever
+  installed as a channel. The SD card also keeps them easy to copy to and from the PC.
+- To do: make r1s the default on the console once a console run has saved and loaded both forms.
 
 ### 4. Loading from the SD card
 The SD driver serves one request at a time and slows sharply on many small reads. port/wiiu worked around it with up to

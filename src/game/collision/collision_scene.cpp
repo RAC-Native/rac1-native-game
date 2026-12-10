@@ -2,6 +2,7 @@
 // list from EE memory, the kept parts, the switch and the check mode.
 #include <game/collision/collision_scene.h>
 
+#include <platform/per_thread.h>
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
@@ -281,8 +282,18 @@ struct Current {
     uint64_t gen = 0;
     std::shared_ptr<const S> s;
 };
+#if defined(__WIIU__)  // (no thread_local on the Wii U: src/platform/per_thread.h)
+platform::PerThread<Current<CollTreeScene>, 8> t_tree_per_thread;
+#define t_tree (t_tree_per_thread.get())
+#else
 thread_local Current<CollTreeScene> t_tree;
+#endif
+#if defined(__WIIU__)  // (no thread_local on the Wii U: src/platform/per_thread.h)
+platform::PerThread<Current<CollMeshScene>, 8> t_mesh_per_thread;
+#define t_mesh (t_mesh_per_thread.get())
+#else
 thread_local Current<CollMeshScene> t_mesh;
+#endif
 
 template <class S>
 std::shared_ptr<const S> parse_timed(uint32_t ptr, const char* what) {
