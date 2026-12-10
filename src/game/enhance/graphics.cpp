@@ -1400,10 +1400,18 @@ uint32_t graphics_text(int32_t id) {
         else if (k == RT_HELP_NOW) s = what + " " + rt[gs_.rp_pause ? 5 : 6];
         else s = what + " " + rt[gs_.rp_pause ? 5 : 7];  // (Later's help, the one shown first: the pause menu's warning too)
         const uint32_t at = R_STRINGS + R_OFFSETS[k];
+#if defined(RAC1_EE_WORDS_BE)
+        // (a big-endian host keeps native words: the text's bytes put at their places, as strncpy pads them with zeros)
+        const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
+        std::string text(size, '\0');
+        std::strncpy(text.data(), s.c_str(), size - 1);
+        ee_copy_in(at, text.data(), size);
+#else
         char* p = static_cast<char*>(ee_ram_ptr(at));
         const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
         std::strncpy(p, s.c_str(), size - 1);
         p[size - 1] = 0;
+#endif
         return at;
     }
     if (id >= VALUE_FIRST && id < VALUE_FIRST + PAGE_COUNT * VISIBLE) {  // a shown row's value

@@ -23,6 +23,12 @@ namespace {
 // a reader the bridge guard's census looks for), little-endian as the EE stores them (collision_scene.cpp's rules).
 bool ram_ok(uint32_t a, uint64_t n) { return a >= 0x1000u && static_cast<uint64_t>(a) + n <= ee_ram_size(); }
 const uint8_t* ram(uint32_t a) { return ee_get_ram_base() + a; }
+#if defined(RAC1_EE_WORDS_BE)
+// (a big-endian host keeps EE memory as native words, a byte at a ^ 3 and a halfword at a ^ 2: ee_memory.h; the accessors
+// find them there)
+uint32_t rd16(uint32_t a) { return ee_read<uint16_t>(a); }
+uint32_t rd32(uint32_t a) { return ee_read<uint32_t>(a); }
+#else
 uint32_t rd16(uint32_t a) {
     const uint8_t* p = ram(a);
     return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8;
@@ -31,6 +37,7 @@ uint32_t rd32(uint32_t a) {
     const uint8_t* p = ram(a);
     return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16 | static_cast<uint32_t>(p[3]) << 24;
 }
+#endif
 
 std::pair<uint32_t, uint32_t> extent(const std::vector<std::pair<uint32_t, uint32_t>>& src) {
     uint32_t lo = 0xffffffffu, hi = 0;
@@ -502,6 +509,20 @@ void ld_grids_level_started() {
     g_gen.fetch_add(1, std::memory_order_acq_rel);
 }
 
+// a quadword of the masks' copy as the two doublewords mem_copy128 moves (the copy holds EE memory's bytes as they are:
+// on a big-endian host its native words, the low word of each doubleword first)
+[[gnu::always_inline]] static inline void mask_dwords(const uint8_t* q, uint64_t& lo, uint64_t& hi) {
+#if defined(RAC1_EE_WORDS_BE)
+    uint32_t w[4];
+    std::memcpy(w, q, 16);
+    lo = static_cast<uint64_t>(w[1]) << 32 | w[0];
+    hi = static_cast<uint64_t>(w[3]) << 32 | w[2];
+#else
+    std::memcpy(&lo, q, 8);
+    std::memcpy(&hi, q + 8, 8);
+#endif
+}
+
 void ld_grids_mask_copy(uint32_t g, uint32_t dst, uint32_t src) {
     std::shared_ptr<const ZoneGridCopy> keep;
     const uint8_t* m = zone_mask(g, src, keep);
@@ -511,8 +532,7 @@ void ld_grids_mask_copy(uint32_t g, uint32_t dst, uint32_t src) {
     }
     for (uint32_t k = 0; k < 0x80; k += 16) {  // (mem_copy128's stores: each quadword to (dst + k) & ~15)
         uint64_t lo, hi;
-        std::memcpy(&lo, m + k, 8);
-        std::memcpy(&hi, m + k + 8, 8);
+        mask_dwords(m + k, lo, hi);
         ee_write<uint64_t>((dst + k) & ~15u, lo);
         ee_write<uint64_t>(((dst + k) & ~15u) + 8, hi);
     }
@@ -527,8 +547,7 @@ void ld_grids_mask_or(uint32_t g, uint32_t dst, uint32_t a, uint32_t b) {
     }
     for (uint32_t k = 0; k < 0x80; k += 16) {  // (mem_or128's: a's quadword read, ored with b's, stored to (dst + k) & ~15)
         uint64_t lo, hi;
-        std::memcpy(&lo, m + k, 8);
-        std::memcpy(&hi, m + k + 8, 8);
+        mask_dwords(m + k, lo, hi);
         lo = ee_read<uint64_t>((a + k) & ~15u) | lo;
         hi = ee_read<uint64_t>(((a + k) & ~15u) + 8) | hi;
         ee_write<uint64_t>((dst + k) & ~15u, lo);

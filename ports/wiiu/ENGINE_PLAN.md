@@ -56,6 +56,33 @@ Boot to Veldin, then Novalis; compare frame times with port/wiiu. Expected first
   this again if a loader thread is added (section 4). `per_thread.h` now lives in `rac::platform` (with the
   `rac1::platform` alias), the namespace the engine's platform module uses.
 
+- **Byte order of native's new readers** (done, 2026-12-10). On the Wii U, EE memory holds native 32-bit words: a byte
+  sits at `a ^ 3`, a halfword at `a ^ 2`. native/1.0 added readers that walk the raw RAM as PS2 bytes. Four of them run
+  in the default setup, and each now reads through the EE accessors or `ee_copy_out` on a big-endian host:
+  - `collision_scene.cpp`: `rd16` and `rd32`, plus the mesh's triangle count byte. Without this, every collision tree
+    and mesh would parse wrong.
+  - `level_grids.cpp`: `rd16` and `rd32`, plus the zone masks' doublewords in `ld_grids_mask_copy` and `_or`, whose two
+    words would swap.
+  - `level_registry.cpp`: the gameplay file and the grids' bytes, now copied out in PS2 order before parsing.
+  - `enhance/graphics.cpp`: the in-game menu's strings, written with `ee_copy_in`.
+
+  What stays raw is safe. Whole-word `memcpy` (the camera blocks, the emitters' words) and hashes compared against the
+  same layout behave the same on both hosts. The remaining byte views sit behind the native-state guard, or belong to
+  the PC-only bridge guard.
+- **Engine thread-locals.** `rac::profiler` already uses OS-thread flags on the Wii U. `rac::verify`'s guard is
+  `RAC1_BRIDGE_GUARD`-only (off by default). Its `t_scope` count races between threads but is read only while the guard
+  is on, so the guard is not to be used on the console.
+- **The PC identity check.** Every unit this branch changed after the merge (9af29c76) was compiled on the PC (x86-64,
+  the native-merge build's flags), 117 units, and their stripped objects compared. 112 are byte-identical. One differs
+  only in a local symbol's number (`CSWTCH`). Four (`veldin_particles_1`, `veldin_particles_2`, `umbris_snagglebeast`,
+  `camera_follow`) differ in layout only: functions emitted in another order, one operand order swapped. That is GCC
+  laying out the same code differently after the `ee_ref` sweep, not a change in what the code does. The merge itself
+  brought port/wiiu's edits to shared code, which this check does not cover. A PC build from this branch needs a
+  regeneration first (`./setup.sh`). The codegen fingerprint covers `src/game/*.h`, and `hero.h`, `cameras.h` and
+  `ovl_common.h` changed.
+- **Speed, later.** `PerThread::get()` scans up to eight entries on each mention of `t_tree` / `t_mesh` / `t_zone`. If a
+  profile shows it, take one reference per function.
+
 ### 2. Memory
 - About 490 MB of MEM2 is free on Kerwan, and wut's sbrk never refuses: an over-commit shows as a crash, not a failure.
   Use `memory_left()` (already logged per section) to give each level a budget, and fail early with a message.
@@ -69,9 +96,11 @@ The saves go where the PC puts them, under `data/` in the game's folder on the S
 the card form by default, `save<N>.r1s` per slot with `RAC1_SAVE_FORMAT=r1s` (native/1.0's stage 6).
 - `write_file_replace` already removes before renaming there (FAT has no atomic replace). Stage 6's `.bak` keeps the
   previous save if the console loses power between the two steps, so the r1s form is the safer one on the console.
-- `/vol/save` (the system's save storage) is open only to an installed title with a save quota in its metadata. A
-  homebrew `.rpx` / `.wuhb` launched from the SD card has none. Moving the saves there waits on whether the game is ever
-  installed as a channel. The SD card also keeps them easy to copy to and from the PC.
+- `/vol/save` (the system's save storage): open question. Aroma's RPX loader redirects a homebrew `.wuhb`'s `/vol/save`
+  to a folder on the SD card (Aroma beta-23 notes: `RL_GetPathOfSaveRedirection`), so a `.wuhb` build could use the
+  standard save path and still keep the files on the card. To check on the console which path the launched build gets
+  and whether the system's data management lists it. Until then the saves stay in `data/`, which also keeps them easy
+  to copy to and from the PC.
 - To do: make r1s the default on the console once a console run has saved and loaded both forms.
 
 ### 4. Loading from the SD card

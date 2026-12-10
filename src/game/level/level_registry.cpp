@@ -109,8 +109,13 @@ void copy_zone_grid(uint32_t g, ZoneGrid& out) {
         end = std::max(end, masks + (static_cast<uint32_t>(top) + 1) * 0x80);
     }
     // (EE memory is a byte image, as the file it came from: the bytes copied as they are)
+#if defined(RAC1_EE_WORDS_BE)
+    out.bytes.resize(end - g);  // (a big-endian host keeps native words: the bytes put back in the PS2's order)
+    ee_copy_out(out.bytes.data(), g, end - g);
+#else
     const uint8_t* src = ee_get_ram_base() + g;
     out.bytes.assign(src, src + (end - g));
+#endif
 }
 
 // ---- the comparison ----
@@ -885,7 +890,14 @@ void registry_level_loaded(uint32_t gameplay) {
     const uint32_t ram = ee_ram_size();
     if (gameplay == 0 || gameplay >= ram) return;
     // (the file the load has just unpacked: the bytes it lays out, read in place; a byte image, as on the disc)
+#if defined(RAC1_EE_WORDS_BE)
+    // (a big-endian host keeps native words: a copy in the PS2's byte order, freed once parsed)
+    std::vector<uint8_t> file_bytes(ram - gameplay);
+    ee_copy_out(file_bytes.data(), gameplay, file_bytes.size());
+    const std::span<const uint8_t> file(file_bytes);
+#else
     const std::span<const uint8_t> file(ee_get_ram_base() + gameplay, ram - gameplay);
+#endif
     auto r = std::make_unique<LevelRegistry>();
     std::string error;
     if (!registry_parse(file, lw(0x0015ed84), *r, &error)) {

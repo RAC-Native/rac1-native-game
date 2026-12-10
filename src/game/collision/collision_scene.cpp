@@ -22,6 +22,13 @@ namespace {
 // a reader the bridge guard's census looks for), little-endian as the EE stores them.
 bool ram_ok(uint32_t a, uint64_t n) { return a >= 0x1000u && static_cast<uint64_t>(a) + n <= ee_ram_size(); }
 const uint8_t* ram(uint32_t a) { return ee_get_ram_base() + a; }
+#if defined(RAC1_EE_WORDS_BE)
+// (a big-endian host keeps EE memory as native words, a byte at a ^ 3 and a halfword at a ^ 2: ee_memory.h; the accessors
+// find them there)
+uint8_t rd8(uint32_t a) { return ee_read<uint8_t>(a); }
+uint32_t rd16(uint32_t a) { return ee_read<uint16_t>(a); }
+uint32_t rd32(uint32_t a) { return ee_read<uint32_t>(a); }
+#else
 uint32_t rd16(uint32_t a) {
     const uint8_t* p = ram(a);
     return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8;
@@ -30,6 +37,7 @@ uint32_t rd32(uint32_t a) {
     const uint8_t* p = ram(a);
     return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16 | static_cast<uint32_t>(p[3]) << 24;
 }
+#endif
 
 // the lowest address and the end of the ranges
 std::pair<uint32_t, uint32_t> extent(const std::vector<std::pair<uint32_t, uint32_t>>& src) {
@@ -204,7 +212,11 @@ std::shared_ptr<const CollMeshScene> CollMeshScene::parse(uint32_t list) {
         const uint32_t e = list + 0x10 + static_cast<uint32_t>(i) * 0x10;
         Chunk c{};
         for (uint32_t k = 0; k < 4; ++k) c.s[k] = static_cast<uint16_t>(rd16(e + k * 2));
+#if defined(RAC1_EE_WORDS_BE)
+        c.ntri = rd8(e + 8);
+#else
         c.ntri = ram(e + 8)[0];
+#endif
         c.nv = static_cast<int32_t>(rd16(e + 0xa));
         const uint32_t vp = rd32(e + 0xc);
         const uint32_t nr = vertex_reads(c.nv);
