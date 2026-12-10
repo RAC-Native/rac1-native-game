@@ -127,3 +127,29 @@ four handles per file, 512 KB pieces, `hdr.pack` kept in memory and `files.pack`
 ### 5. Engine side (asked through the coordinator)
 - fold `wiiu/platform` into engine-1.0 once the console run confirms it;
 - a big-endian layout knob for the a5-ee-memory chain, so the native storages need no Wii U special case.
+
+## Moving to the A5 chain (trial done 2026-12-10, local)
+
+rac-engine's A5 chain moves the PS2 runtime (`runtime/{kernel,ee,vu,iop,sif}`) into `rac::ps2`, and
+`RAC_KNOB_EE_WORDS_BE` (a5-forms 90e7ffe) carries port/wiiu's byte-order layer there. The trial:
+
+- **Engine:** `wiiu/platform-a5` = integ/a5-modding a2c3f2f + `wiiu/platform` (the CafeOS backend, merged clean) +
+  82d710b. That commit adds the PS2 runtime parts the knob did not bring: the PowerPC FPSCR rounding mode in
+  `ps2_fpu.h` (with `host_fpu_modes` and `NearestScope`; the raw forms stay off there, as in port/wiiu), the
+  generic-vector SSE2 shim in `vu_simd_shim.h` and its use in `vu_native_fast.h`, and the GIF tag's word order in
+  `vu_xgkick.cpp` under the knob.
+- **Game:** `wiiu/engine-a5` (local, not pushed) = `wiiu/engine` merged with RAC1's `wip-engine` (b7d53777: A5, rac::content).
+  - The runtime files take the engine's forwarders, so the Wii U's own copies in `runtime/` are gone.
+  - The forwarder `runtime/kernel/ee_memory.h` maps the port's names (`RAC1_EE_WORDS_BE`, `RAC1_EE_WORDS_ONLY`) onto the
+    engine's and declares `Vec4` words-only.
+  - The Wii U CMake list takes the PS2 description (the groups, the knobs, `RAC_KNOB_EE_WORDS_BE 1`, the accessors out of
+    line) and links `rac::ps2` and `rac::content`.
+  - `mrp_world_renderer.cpp`'s Wii U path reads the camera from the native view (stage 6 C2f made `SceneAddrs::camera`
+    an array).
+- **Result:** `build-wiiu-a5/rac1_wiiu.rpx` links (16.6 MB). On the PC, a unit that includes the forwarder and nothing
+  else of the port (`ovl/camera.cpp`) compiles to the same object as `wip-engine`'s.
+- **Not pushed:** `wip-engine` itself is local only. When RAC1 publishes its A5 branch, `wiiu/engine-a5` follows it.
+  Then the game's code can switch to the engine's names (`RAC_PS2_EE_WORDS_BE`, `RAC_PS2_EE_WORDS_ONLY`) and drop the
+  aliases.
+- **The first console run** should be made on this build if RAC1's A5 branch is the one going forward, since it is the
+  one that will stay.
