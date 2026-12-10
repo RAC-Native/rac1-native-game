@@ -22,6 +22,8 @@
 // RAC1_MULTIHERO_VIEW=2 draws player 2's view: its cameras' ranges exchanged in around the drawing (render_frame,
 // frame_stages.h's Render stage). The moby updates count player 2's camera as a second place (g_extra_view_centre), so the
 // mobys near player 2 live too.
+// RAC1_MULTIHERO_ISOLATE=1 puts back, after the drawing, the words it writes that the simulation reads (the random seed, the
+// mobys' +0x31): on by itself over the network; locally, to compare runs with different views by the "sim hash" printed.
 // Not yet (docs/multi-hero.md M2-M4): the HUD of player 2, its own weapon mobys (the links are shared), enemies targeting
 // player 2, deaths, the modern controls' look and aim for player 2, the network.
 // Refused with RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native (the exchange is on EE memory).
@@ -38,4 +40,8 @@ void dev_multi_hero_net(int local_player);
 void dev_multi_hero_net_packet(const uint8_t packet[6]);
 // player 2 is on
 bool dev_multi_hero_on();
+// the desync check's hash while two heroes play over the network (dev_net_play): the simulation's state only, without what
+// the drawing writes (each machine draws its own view): the swap list's fixed ranges, player 2's context, the random seed,
+// the moby records and the spawned mobys' pvars. Blind to the overlay's and the levels' other data (docs/multi-hero.md 12).
+uint64_t dev_multi_hero_sim_hash();
 }  // namespace rac1::devtools

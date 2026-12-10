@@ -420,7 +420,9 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     // the frame before's checksum, once (the state after tick last_tick)
     if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
         g.hashed_tick = g.last_tick;
-        if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) ls.report_checksum(static_cast<uint32_t>(g.last_tick), state_hash());
+        if (ls.checksum_due(static_cast<uint32_t>(g.last_tick)))  // (two heroes: the simulation's hash, each machine draws its own view)
+            ls.report_checksum(static_cast<uint32_t>(g.last_tick),
+                               g.driver == NetDriver::kHeroes ? dev_multi_hero_sim_hash() : state_hash());
     }
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);  // (this machine's other local players: idle; one pad here)

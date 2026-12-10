@@ -105,8 +105,8 @@ triggers them, both machines run them, player 2's hero is parked during a cutsce
 | **M4** | The game's rules for two: deaths (soft reset per player), enemies targeting the nearest player, pickups to whoever touches them, cutscenes and level exits | playing a planet through together |
 | **M5** | Local split screen (two views in one window); then the native refactor of section 6 | — |
 
-M0 is done (section 9: its run and the swap list it gave). M1 runs and is deterministic (section 10). M2's first part is
-built, not yet run (section 11). The order after it follows what each milestone needs: M1 needs M0's list, M2 needs M1, M3 and M4
+M0 is done (section 9: its run and the swap list it gave). M1 runs and is deterministic (section 10). M2's first part ran
+(section 12: the drawing feeds the simulation; a hang over the network, fixed); its fixes are not yet run. The order after it follows what each milestone needs: M1 needs M0's list, M2 needs M1, M3 and M4
 are independent of each other.
 
 ## 5. Saves
@@ -274,3 +274,34 @@ Runs to make (the user's PC):
       RAC1_MULTIHERO_VIEW=1 RAC1_RAMHASH=v1.bin ./build/rac1-native          (and VIEW=2 into v2.bin; ramhash_diff.py v1.bin v2.bin)
     # h: f with RAC1_HERO_FOOTPRINT=render.txt and VIEW=2: the Render stage's section
     # i: the scripted network run with RAC1_NET_AUTO_DRIVER=heroes on the host (README's recipe): desyncs, [multihero] lines
+
+## 12. M2's runs: the drawing feeds the simulation
+
+The runs (2026-12-10, `49aaf20`, the user's PC): (e) the switch off: the reference hash unchanged. (f, g) two heroes drawn
+from player 1's and from player 2's view: 3,978 of 3,999 frames differ from frame 21 (the overlay's pages 0x15f000,
+0x160000, 0x16c000, 0x1bc000 .. 0x1bd000, 0x1e0000 and the level's 0x4b4000 .. 0x4c1000 most often). (h) the probe on
+changes nothing; its Render stage (3,578 calls, play only): about 1.2 MB of a level's data (the packets), 10.7 KB of the
+overlay, 24 KB of other mobys' records, and two words that matter: **newlib's random seed** (`*0x12f76c + 0x58`, every
+call: `render_frame` draws random numbers) and **moby 0's +0x31** (the flag `moby_visible_queue` reads: update whatever
+the distance). (i) over the network with two heroes: no desync and the same RAM for 1,868 frames, then both machines hung
+at the first frame after player 2 was placed on Novalis: `moby_pose_matrices_masked` looped on player 2's moby's +0x64 list
+(the pose overrides), which had become cyclic.
+
+What follows:
+
+- **The hang.** The pose-override nodes linked from the hero moby's +0x64 are entries of the hero's effect table, 31 of
+  0xb0 bytes from 0x17a680 (`hero_update.cpp` resets them); the swap list held only the part M0 saw written
+  (to 0x17b390), so the two heroes' lists crossed in the rest. The whole table is now in the list.
+- **The drawing's writes the simulation reads.** Different views draw different random numbers, so the two machines'
+  random sequences part, and with them the simulation. With isolate on (by itself over the network, or
+  `RAC1_MULTIHERO_ISOLATE=1`) the seed and every moby's +0x31 are saved before the drawing and put back after it, on every
+  machine: the simulation sees no drawing. (Single player is unchanged: nothing of this runs.)
+- **The desync check's hash.** The whole 32 MB cannot match across different views (the packets). With two heroes over the
+  network the check uses `dev_multi_hero_sim_hash`: the swap list's fixed ranges, player 2's context, the random seed, every
+  moby's record and the spawned mobys' pvars. Its blind spots: the overlay's data and the rest of a level's. If the drawing
+  writes other words of the moby records (24 KB in the run: their offsets are now in the probe's report), they must leave
+  the hash or be put back too.
+- The probe now counts the other mobys' bytes and the pvars' by offset in each stage's header.
+
+Runs to make next (the user's PC): f and g again with `RAC1_MULTIHERO_ISOLATE=1` (their `[multihero]` lines' sim hash
+must be the same at each report), h again (the Render stage's moby offsets), and i again (no hang, no desync).

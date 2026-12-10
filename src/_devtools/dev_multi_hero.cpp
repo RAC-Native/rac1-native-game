@@ -21,6 +21,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/host_input.h>
+#include <runtime/kernel/ee_memory.h>
 
 namespace rac1::devtools {
 
@@ -56,7 +57,9 @@ const Range kList[] = {
     {0x00176708u, 0x48, true, "camera block 4"},
     {0x00176f08u, 0x48, true, "camera block 5"},
     {0x00177708u, 0x48, true, "camera block 6"},
-    {0x0017a680u, 0x17b390 - 0x17a680, true, "hero: a table it writes (0xb0 stride)"},
+    // (the hero's effect table, 31 entries of 0xb0 (hero_update.cpp's reset): its entries are the pose-override nodes linked
+    // from the hero moby's +0x64; the whole table, or the two heroes' lists cross: M2's network run hung in a cyclic list)
+    {0x0017a680u, 31 * 0xb0, true, "hero: the effect / pose-override table"},
     {0x00184220u, 0x80, true, "hero: written often"},
     {0x00196cc0u, 0x196f28 - 0x196cc0, true, "hero: written each call"},
 };
@@ -78,6 +81,9 @@ struct State {
     int view = 1;                     // the player whose camera is drawn (RAC1_MULTIHERO_VIEW, or the network's local player)
     FrameStageHook next_hook = nullptr;  // (the stage hook set before this one: the footprint probe's, called on)
     unsigned long long views = 0;
+    bool isolate = false;             // the drawing's writes the simulation reads put back after it (the network's two heroes)
+    uint32_t seed_at = 0, seed = 0;   // (the random seed before the drawing)
+    std::vector<uint8_t> flag31;      // (each moby's +0x31 before the drawing)
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
 } g;
@@ -241,6 +247,23 @@ void extra_heroes() {
     }
 }
 
+// The drawing writes words the simulation reads (the M2 footprint's Render stage): newlib's random seed (render_frame draws
+// random numbers every call) and the mobys' +0x31 (the "update whatever the distance" flag moby_visible_queue reads). Two
+// machines drawing different views would then simulate differently. With isolate on (the network's two heroes) they are
+// saved before the drawing and put back after it, on every machine: the simulation sees no drawing.
+void isolate_save() {
+    g.seed_at = lwu(0x0012f76cu) + 0x58;  // (_impure_ptr's rand seed: libc.cpp)
+    g.seed = lwu(g.seed_at);
+    const uint32_t first = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    g.flag31.clear();
+    for (uint32_t m = first; first != 0 && m < end; m += kMobySize) g.flag31.push_back(lbu(m + 0x31));
+}
+void isolate_restore() {
+    sw(g.seed_at, g.seed);
+    const uint32_t first = lwu(OV(0x0015ffd8));
+    for (size_t i = 0; i < g.flag31.size(); ++i) sb(first + static_cast<uint32_t>(i) * kMobySize + 0x31, g.flag31[i]);
+}
+
 // the drawing (frame_stages.h, Render): with player 2's view, its cameras' ranges exchanged in for it and back after (the
 // HUD is drawn in the HUD's update: still player 1's). The hook set before this one runs inside the exchange.
 void stage_hook(FrameStage stage, bool after) {
@@ -249,12 +272,15 @@ void stage_hook(FrameStage stage, bool after) {
         for (size_t i = 0; i < kCount; ++i)
             if (std::strncmp(kList[i].what, "camera", 6) == 0 && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
     };
+    const bool iso = stage == FrameStage::Render && g.isolate && !g_inside;
+    if (iso && !after) isolate_save();
     if (view2 && !after) {
         cameras();
         ++g.views;
     }
     if (g.next_hook != nullptr) g.next_hook(stage, after);
     if (view2 && after) cameras();
+    if (iso && after) isolate_restore();
 }
 
 void turn_on(Source source, const char* how) {
@@ -282,6 +308,7 @@ void dev_multi_hero(unsigned long long game_frame) {
             if (g.on < 0) g.on = 0;  // (the network may still turn it on: dev_multi_hero_net)
         } else {
             if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::atoi(v) == 2 ? 2 : 1;
+            if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
             const char* p = std::getenv("RAC1_MULTIHERO_P2");
             const std::string src = p != nullptr ? p : "idle";
             Source s = Source::kIdle;
@@ -307,14 +334,16 @@ void dev_multi_hero(unsigned long long game_frame) {
         }
         std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
                              "refused %llu; player 2 health %d state 0x%x respawn %u; player 1 health %d; player 2's view "
-                             "drawn %llu times\n",
+                             "drawn %llu times; sim hash %016llx\n",
                      game_frame, g.runs, g.skipped, g.placed, g.refused, health, state, respawn,
-                     static_cast<int32_t>(hero_view().health), g.views);
+                     static_cast<int32_t>(hero_view().health), g.views,
+                     static_cast<unsigned long long>(dev_multi_hero_sim_hash()));
     }
 }
 
 void dev_multi_hero_net(int local_player) {
     g.view = local_player == 2 ? 2 : 1;
+    g.isolate = true;
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
     else g.source = Source::kNet;
     std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view\n", g.view);
@@ -323,5 +352,36 @@ void dev_multi_hero_net(int local_player) {
 void dev_multi_hero_net_packet(const uint8_t packet[6]) { std::memcpy(g.packet, packet, 6); }
 
 bool dev_multi_hero_on() { return g.on == 1; }
+
+uint64_t dev_multi_hero_sim_hash() {
+    uint64_t h = 0xcbf29ce484222325ull;
+    auto byte = [&](uint8_t b) { h = (h ^ b) * 1099511628211ull; };
+    auto range = [&](uint32_t a, uint32_t n) {
+        const uint8_t* p = ee_get_ram_base();  // (read in place: the hash must not touch the journals)
+        for (uint32_t i = 0; i < n; ++i) byte(p[(a + i) & 0x01ffffffu]);
+    };
+    auto word = [&](uint32_t a) {
+        const uint8_t* p = ee_get_ram_base() + (a & 0x01ffffffu);
+        for (int i = 0; i < 4; ++i) byte(p[i]);
+    };
+    auto rd = [](uint32_t a) {
+        uint32_t v;
+        std::memcpy(&v, ee_get_ram_base() + (a & 0x01ffffffu), 4);
+        return v;
+    };
+    // player 1 in place: the swap list's fixed ranges (the overlay's hold drawing words too: left out) and player 2's
+    // context whole
+    for (size_t i = 0; i < kCount; ++i) {
+        if (!kList[i].overlay) range(kList[i].lo, kList[i].size);
+        for (uint8_t b : g.ctx[i]) byte(b);
+    }
+    word(rd(0x0012f76cu) + 0x58);  // (the random seed)
+    // every moby's record but the drawing's words (+0x31 put back by isolate; the rest of the record the drawing leaves),
+    // and the spawned mobys' pvars
+    const uint32_t first = rd(OV(0x0015ffd8)), end = rd(OV(0x0015ffe0)), spawned = rd(OV(0x0015ffdc)), pv = rd(OV(0x0015ffe8));
+    if (first != 0 && end > first && end - first < 0x01000000u) range(first, end - first);
+    if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u) range(pv, (end - spawned) / kMobySize * 0x80);
+    return h;
+}
 
 }  // namespace rac1::devtools

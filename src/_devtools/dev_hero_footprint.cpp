@@ -49,7 +49,9 @@ struct Stage {
     std::map<uint64_t, std::vector<uint32_t>> chunks;  // (key / 4096) -> each byte's count
     uint64_t calls = 0, skipped = 0, runs = 0;
     uint64_t other_moby = 0, stack = 0, spr = 0;  // bytes changed, summed over the calls
-    std::map<int32_t, uint64_t> by_mode;  // calls by game mode (0x15f5c4: 0 gameplay, 2 cutscene, 5 Vendor, 6 ship...)
+    std::map<int32_t, uint64_t> by_mode;
+    uint64_t moby_off[0x100] = {};  // the other mobys' bytes changed, by offset in their record
+    uint64_t pvars_off[0x80] = {};  // the spawned mobys' pvars bytes changed, by offset (0x15ffe8's table, 0x80 each)  // calls by game mode (0x15f5c4: 0 gameplay, 2 cutscene, 5 Vendor, 6 ship...)
     int depth = 0;  // (calls of this stage open now: one inside another is part of the outer's)
 };
 
@@ -95,6 +97,9 @@ void commit(FrameStage which) {
     ++s.by_mode[lw(OV(0x0015f5c4))];
     s.runs += g.runs.size();
     const uint32_t first = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));  // (the moby array: lighting.md)
+    // (the pvars of the spawned mobys: 0x80 each from *0x15ffe8, by index from *0x15ffdc: moby_spawn)
+    const uint32_t pv_lo = lwu(OV(0x0015ffe8)), spawned = lwu(OV(0x0015ffdc));
+    const uint32_t pv_hi = spawned != 0 && end > spawned ? pv_lo + (end - spawned) / kMobySize * 0x80 : pv_lo;
     std::array<uint32_t, kLinks.size()> link{};
     for (size_t i = 0; i < kLinks.size(); ++i) link[i] = lwu(kHero + kLinks[i]);
     const uint32_t level = static_cast<uint32_t>(lw(0x0015ed84)) & 0xff;
@@ -113,8 +118,10 @@ void commit(FrameStage which) {
             const int m = moby_of(a, first, end, link);
             if (m == -1) {
                 ++s.other_moby;
+                ++s.moby_off[(a - first) % kMobySize];
                 continue;
             }
+            if (pv_lo != 0 && a >= pv_lo && a < pv_hi) ++s.pvars_off[(a - pv_lo) % 0x80];
             uint64_t key;
             if (m >= 0) {
                 const uint32_t base = m == 0 ? first : link[m - 1];
@@ -195,7 +202,13 @@ void report(unsigned long long game_frame) {
                      kStageName[i], static_cast<unsigned long long>(s.calls), static_cast<unsigned long long>(s.skipped),
                      static_cast<unsigned long long>(s.runs), static_cast<unsigned long long>(s.other_moby),
                      static_cast<unsigned long long>(s.stack), static_cast<unsigned long long>(s.spr));
-        std::fprintf(f, "calls by game mode:");
+        std::fprintf(f, "other mobys' bytes by offset (offset: bytes):");
+        for (uint32_t o = 0; o < 0x100; ++o)
+            if (s.moby_off[o]) std::fprintf(f, " +0x%02x: %llu", o, static_cast<unsigned long long>(s.moby_off[o]));
+        std::fprintf(f, "\npvars bytes by offset (also in the ranges below):");
+        for (uint32_t o = 0; o < 0x80; ++o)
+            if (s.pvars_off[o]) std::fprintf(f, " +0x%02x: %llu", o, static_cast<unsigned long long>(s.pvars_off[o]));
+        std::fprintf(f, "\ncalls by game mode:");
         for (const auto& [mode, n] : s.by_mode) std::fprintf(f, " %d: %llu", mode, static_cast<unsigned long long>(n));
         std::fprintf(f, "\n");
         // the ranges: bytes with a count, merged while adjacent and under one label

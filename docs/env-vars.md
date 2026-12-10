@@ -6,7 +6,7 @@ total, in three groups.
 | Group | Count | Who it is for |
 |---|---|---|
 | [Player](#player-variables) | 27 | Settings a player may want to change: files, window, audio, the ISO |
-| [Debugging](#debugging-variables) | 368 | Developers: profilers, overlays, switching a renderer or an optimisation on or off to compare |
+| [Debugging](#debugging-variables) | 369 | Developers: profilers, overlays, switching a renderer or an optimisation on or off to compare |
 | [Automated testing](#automated-testing-variables) | 111 | Scripted and headless runs: frame counts, screenshots, simulated input, self-checks |
 
 The oracle (`build/tests/ovl_oracle`) reads variables of its own (`ORACLE_*`, `RAC1_ORACLE_DUMPS`): see
@@ -541,6 +541,7 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_MULTIHERO` | `2`; unset = off | Testing, with the debug tools: a second Ratchet in the same world ([Two heroes](multi-hero.md), M1). In play, player 2's context (the hero block, the pad, the inventory, the cameras' words: the swap list) is exchanged in after player 1's camera, player 2's hero and camera updated, and exchanged out; player 2 starts as a copy of player 1, 1.5 units aside, on each level. The screen and the HUD stay player 1's. Refused with the native hero, inventory or cameras (`src/_devtools/dev_multi_hero.h`). |
 | `RAC1_MULTIHERO_P2` | `idle`, `mirror` or `pad[:<n>]`; default `idle` | With RAC1_MULTIHERO=2, player 2's pad: none, player 1's packet, or a gamepad (GLFW joystick n, by default the second gamepad present), which pad 1 then leaves out. |
 | `RAC1_MULTIHERO_VIEW` | `1` or `2`; default `1` | With RAC1_MULTIHERO=2, whose view is drawn: player 2's camera exchanged in around the drawing. The HUD stays player 1's. Over the network each machine draws its own player's (set by the Driver "two heroes"). |
+| `RAC1_MULTIHERO_ISOLATE` | number, 0 = off; default off (on by itself over the network's two heroes) | With RAC1_MULTIHERO=2: after the drawing, the words it writes that the simulation reads (the random seed, the mobys' +0x31) put back, so that runs drawing different views simulate the same; the `[multihero]` lines' sim hash compares them. |
 | `RAC1_SECTION_EQUIV` | number, 0 = off; default off | The sections' equivalence test: with a session's memory (`RAC1_SESSION_MEM=1`), each level's gameplay file read again from the disc and placed by `section_spawn_placements` into the moby slots the native load used, every moby record and pvar block compared with the native load's (`[section] equivalence level N: ... ok`) ([The open engine](open-engine.md#sections-stage-6)). |
 | `RAC1_SECTION_DRAW_ALL` | number, 0 = off; default off | A session's sections: every section's meshes drawn, not the current one's only (to compare pictures). |
 | `RAC1_SESSION_TWIN` | `<level>:<class>@<frame>`; unset = off | The twin run ([The open engine](open-engine.md)): on its own level, the class's live moby nearest the hero taken at that frame (when the hero stands) and written to RAC1_TWIN_FILE; on another level, the class imported and spawned from that file in a session. Both runs log it to RAC1_TWIN_LOG for tools/twin_compare.py. |
