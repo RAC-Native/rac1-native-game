@@ -509,3 +509,8 @@ paths are cut; if not, the host-pointer readers are next.
   first frame. Next step: dumps of both machines at that frame (`RAC1_RAMDUMP`), and the bytes compared.
 - `RAC1_MULTIHERO_HUD` and `RAC1_MULTIHERO_PLAYER_FILE` were read only with `RAC1_MULTIHERO=2` set, so a network guest
   ignored them (no `own` HUD, no file written). Fixed: they are now read on their own.
+
+**Which words the small readers read.** The census names the readers but not the words. `RAC1_BRIDGE_TAINT=2` prints
+each marked word's first read outside the drawing with its call stack, and `tools/bridge/taint_symbolize.py` groups the
+words by the reading function. Recipe: section 15's run with `RAC1_BRIDGE_TAINT=2 2> taint.log`, then
+`tools/bridge/taint_symbolize.py taint.log --binary build/rac1-native > taint_reads.txt`.
