@@ -1,6 +1,6 @@
 # rac1's state for rollback: an incremental save on the EE memory journal (design, 2026-12-10)
 
-Status: **a design, no code yet.** It is for online play's rollback (rac-engine `docs/online.md` 9.16, phase N6). It says
+Status: **a design, no code yet** (the probe's numbers are in, section 4.1). It is for online play's rollback (rac-engine `docs/online.md` 9.16, phase N6). It says
 how rac1 implements the engine's `RollbackGame` interface:
 
 - `save`: the whole simulation state, kept for a few frames;
@@ -10,7 +10,7 @@ how rac1 implements the engine's `RollbackGame` interface:
 
 `save` and `load` must cost a small part of a frame. A rollback of 8 frames does one `load` and then 8 `step`s and 8 `save`s
 within one 16.7 ms frame. The numbers that size it come from `RAC1_ROLLBACK_PROBE`
-(`src/_devtools/dev_rollback_probe.h`). Section 6 lists what the probe must confirm.
+(`src/_devtools/dev_rollback_probe.h`). Section 6 lists what the probe must confirm; section 4.1 has its first run.
 
 ## 1. What the state is
 
@@ -115,6 +115,37 @@ With *d* the pages written per frame:
   several ms. The performance work (stage D, native functions) is what makes 8 resimulated frames fit; until then the
   prediction window is smaller (`max_prediction` 2 to 4) or play is lockstep.
 
+### 4.1 The probe's first run (2026-12-10)
+
+`RAC1_ROLLBACK_PROBE=8`, the probe's commit `7fdf5f1`, a RelWithDebInfo build on the user's PC, 2,400 game frames of
+play. The machine was busy with another job, so the times are pessimistic; the page counts are exact. Averages per frame,
+with the maximum in brackets, at each 600-frame report:
+
+| Frame | Pages changed (of 8,196) | Find them (memcmp) | Save them | Load 8 back | Full copy |
+|---|---|---|---|---|---|
+| 600 | 121 (293) | 5,309 µs | 406 µs (109,668) | 734 µs (2,235) | 8,135 µs |
+| 1,200 | 134 (308) | 5,795 µs | 355 µs | 817 µs | 7,231 µs |
+| 1,800 | 143 (310) | 5,809 µs | 346 µs | 801 µs | 5,897 µs |
+| 2,400 | 147 (310) | 5,466 µs | 314 µs | 786 µs | 5,878 µs |
+
+Every load and every restore of the present matched its hash (0 bad).
+
+What it settles:
+- **d is small**: about 140 pages a frame (560 KB, under 2% of the state), at most about 310 (4%).
+- **Finding by comparison is too slow**: about 5.5 ms, a third of a 16.7 ms frame, close to a full copy. The journal's
+  marking (section 2) is needed, as expected: it makes the find free (the first write marks the page).
+- **Copying is cheap**: a save of the changed pages is about 0.35 ms (about 2.5 µs a page on the busy machine) and a load
+  of 8 frames about 0.8 ms (2.2 ms at worst). The save's maximum, 110 ms, is the probe's first frame, which copies the
+  whole state once.
+- **The state is complete for what the probe covered**: EE RAM, the scratchpad and the five modules flushed as for
+  RAC1_RAMHASH. No load diverged in 2,400 frames.
+
+So an 8-frame rollback's state work is about 0.8 ms of load plus 8 saves of about 0.35 ms: about 3.6 ms, before the
+journal's marking removes the find. The limit stays the 8 resimulated frames' sim time (above).
+
+Not answered yet (section 6): level loads and cutscenes reported apart (the run's frames were mixed), and the pages that
+change without the journal seeing them (it needs the `verify` mode). A rerun on a quiet machine can refine the times.
+
 ## 5. Step without presenting
 
 A resimulated frame must not present anything: no GS / VU1 output, no new sound, no rumble, no particles. rac1's headless
@@ -139,7 +170,7 @@ This is item 4 of rac-engine's online.md section 4 (sim and presentation separat
 
 ## 7. Steps, in order
 
-1. The probe's numbers (asked of the user's machine, 2026-12-10).
+1. The probe's numbers: done, section 4.1 (2026-12-10).
 2. The frame layer in the journal and the `verify` mode, behind `RAC1_ROLLBACK_PROBE`. Every RAM hash must stay the same with
    it off (the inline check's change is the only thing that touches every access) and with it on.
 3. The state registry with the five modules' save and load; the barrier at level loads.
