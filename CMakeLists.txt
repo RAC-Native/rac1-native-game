@@ -102,7 +102,7 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2)
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
@@ -116,6 +116,23 @@ set(RAC_KNOB_VK_PERF 0)             # (Vulkan: none of rac3-native-game's extra 
 set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")  # (the log's line when the GPU is lost)
 set(RAC_KNOB_GUARD_FULL 1)          # (the bridge guard: the engine's core with what RAC1's has beyond it, and RAC1's log lines)
 set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each frame, RAC1's log lines)
+# (the PS2 runtime, rac::ps2, stage A5: the EE's memory, the interpreters, VU0, the SIF; runtime/{kernel,ee,vu,iop,sif}'s
+# headers forward to <rac/ps2/...>)
+set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
+set(RAC_KNOB_EE_SESSION 1)          # (the custom-level session RAM, the bridge guard's scratchpad switch, ee_journal_unsaved)
+if(RAC1_INLINE_HELPERS)             # (the accessors: 2 forced inline, 1 declared inline, 0 as they were; RAC1_INLINE_HELPERS /
+    set(RAC_KNOB_EE_ACCESSORS 2)    # RAC1_ACCESSORS_INLINE choose, as before)
+elseif(RAC1_ACCESSORS_INLINE)
+    set(RAC_KNOB_EE_ACCESSORS 1)
+else()
+    set(RAC_KNOB_EE_ACCESSORS 0)
+endif()
+set(RAC_KNOB_FPU_ARM_FZ 1)          # (the FPU: the FZ bit on AArch64)
+set(RAC_KNOB_FPU_RAW 1)             # (the FPU helpers' raw forms switched by the environment)
+set(RAC_KNOB_EE_INTERP 1)           # (RAC1's R5900 interpreter, the oracle's)
+set(RAC_KNOB_VU_INTERP 1)           # (RAC1's VU interpreter)
+set(RAC_KNOB_VU0_INTERLOCK 0)       # (VU0: no vif0_send / run_to_mbit of its own)
+set(RAC_KNOB_SIF_FULL 0)            # (the SIF: RAC1's form, no end function called back, no state save / restore)
 # (macOS: the Vulkan API is the Metal renderer's, compiled in the engine's rac::vk in place of its vk_context.cpp; what it
 # needs is added to rac_vk with the Metal renderer below)
 set(RAC_GAME_VK_APPLE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/runtime/mtl/vk_on_metal.mm)
@@ -254,18 +271,11 @@ endif()
 
 add_library(rac1_runtime STATIC
     runtime/kernel/ee_copy.cpp
-    runtime/kernel/ee_memory.cpp
     runtime/kernel/disc.cpp
     runtime/kernel/mods.cpp
     src/io/asset_paths.cpp  # (the run-time data's root: RAC1_ASSETS, assets.txt, assets/)
     runtime/kernel/bootstrap.cpp
-    runtime/vu/vu_interpreter.cpp
-    runtime/ee/ee_interpreter.cpp
-    runtime/ee/ee_thread.cpp
     runtime/ee/game_thread.cpp
-    runtime/ee/ee_timer.cpp
-    runtime/vu/vu_xgkick.cpp
-    runtime/vu/vu0.cpp
     runtime/vu/vu1.cpp
     runtime/gs/gs_blend.cpp
     runtime/gs/gs_memory.cpp
@@ -274,10 +284,8 @@ add_library(rac1_runtime STATIC
     runtime/gs/gs_renderer.cpp
     runtime/gs/static_geom_cache.cpp
     src/game/render/texture_decode.cpp
-    runtime/sif/sif_rpc.cpp
     runtime/iop/snd989_iop.cpp
     runtime/iop/snd989_stream.cpp
-    runtime/iop/iop_ram.cpp
     runtime/iop/stash_iop.cpp
     runtime/ipu/movie_hw.cpp
     ${RAC1_VK_SHADERS_CPP}
@@ -287,7 +295,7 @@ add_library(rac1_runtime STATIC
 target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${RAC1_VK_SHADERS_DIR})
 # (rac::vk: the engine's Vulkan device context, runtime/vk/vk_context.h forwards; rac::verify: the behaviour trace's writer and
 # the bridge guard's core, src/host/behav_trace.cpp and src/game/bridge/guard.cpp have RAC1's parts; their headers on the path)
-target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
+target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify rac::ps2 glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
 
 # ---- the Metal renderer (macOS; docs/metal.md): its shaders are MSL made from the Vulkan renderer's GLSL at build time by
 # tools/gen_metal_shaders.py (glslc, then SPIRV-Cross: brew install shaderc spirv-cross), embedded as text and compiled
