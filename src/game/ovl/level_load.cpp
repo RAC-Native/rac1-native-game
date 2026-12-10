@@ -19,6 +19,9 @@
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/disc.h>
+#if defined(__WIIU__)
+#include <rac/platform/platform.h>  // (memory_left, keep_in_memory: the engine's Wii U backend)
+#endif
 #include <game/camera/cameras.h>
 #include <game/camera/cameras_state.h>
 
@@ -833,6 +836,25 @@ uint32_t gameplay_load(int32_t level) {
     // (stage 5) the native level registry from the file just laid out (src/game/level/level_registry.h): built here, once the
     // level data is in place and before the level start's first readers (the hero's and the camera's set-up and first update)
     lvd::registry_level_loaded(H);
+#if defined(__WIIU__)
+    // (the console's memory floor, ENGINE_PLAN.md section 2: wut's sbrk never refuses, so running out is a crash, not an
+    // error. With the level laid out, below the floor (RAC1_WIIU_MEM_FLOOR_MB, default 96) the files kept in memory are
+    // dropped - they are read from the card again when asked - and the level's figure logged either way)
+    {
+        static const std::uint64_t floor_mb = [] {
+            const char* e = std::getenv("RAC1_WIIU_MEM_FLOOR_MB");
+            return static_cast<std::uint64_t>(e != nullptr && *e != 0 ? std::atoi(e) : 96);
+        }();
+        const std::uint64_t left = rac::platform::memory_left();
+        std::printf("[wiiu-mem] level %d laid out: %llu MB left (floor %llu MB)\n", lw(0x0015ed84), static_cast<unsigned long long>(left >> 20),
+                    static_cast<unsigned long long>(floor_mb));
+        if (left < (floor_mb << 20)) {
+            for (int g = 0; g < 4; ++g) rac::platform::keep_in_memory(g, {});
+            std::printf("[wiiu-mem] below the floor: the files kept in memory dropped, %llu MB left\n",
+                        static_cast<unsigned long long>(rac::platform::memory_left() >> 20));
+        }
+    }
+#endif
     sub_001f83d0();
     hero_init();
     hero_level_reset();

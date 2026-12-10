@@ -3,6 +3,8 @@
 // RAC1_NO_GRAPHICS always on), its output in rac1-native/run.log (stderr in run.err.log), the game's data beside it (rac1-native/assets/: the
 // disc image, the boot executable and the level maps the setup made on the PC from the player's own disc). Then back
 // to the Wii U Menu.
+#include <nn/act.h>
+#include <nn/save.h>
 #include <coreinit/debug.h>
 #include <coreinit/foreground.h>
 #include <coreinit/thread.h>
@@ -344,6 +346,31 @@ bool argv_has(int argc, char** argv, const char* flag) {
     return false;
 }
 
+// (opt-in, untested on the console: ENGINE_PLAN.md section 3) RAC1_WIIU_SAVES=vol: the saves in the system's save storage,
+// fs:/vol/save/<the user's persistent id>, instead of data/saves on the SD card. Aroma redirects a homebrew .wuhb's /vol/save
+// to a folder of the SD card, so the files stay on the card either way; the system's data management is what it may add.
+// RAC1_SAVES_DIR, when set, wins. Nothing changes without the setting.
+void use_system_saves() {
+    const char* v = std::getenv("RAC1_WIIU_SAVES");
+    if (v == nullptr || std::strcmp(v, "vol") != 0) return;
+    if (const char* d = std::getenv("RAC1_SAVES_DIR"); d != nullptr && *d != 0) return;
+    if (SAVEInit() != SAVE_STATUS_OK) {
+        OSReport("rac1-wiiu: SAVEInit failed: the saves stay on the SD card\n");
+        return;
+    }
+    nn::act::Initialize();
+    const uint8_t slot = nn::act::GetSlotNo();
+    const uint32_t id = nn::act::GetPersistentId();
+    if (SAVEInitSaveDir(slot) != SAVE_STATUS_OK || id == 0) {
+        OSReport("rac1-wiiu: no save directory for account slot %u: the saves stay on the SD card\n", static_cast<unsigned>(slot));
+        return;
+    }
+    char dir[64];
+    std::snprintf(dir, sizeof dir, "fs:/vol/save/%08x", static_cast<unsigned>(id));
+    setenv("RAC1_SAVES_DIR", dir, 1);
+    OSReport("rac1-wiiu: saves in %s\n", dir);
+}
+
 int main(int argc, char** argv_in) {
     OSReport("rac1-wiiu: main\n");
     WHBProcInit();
@@ -355,6 +382,7 @@ int main(int argc, char** argv_in) {
     const bool no_cfg = argv_has(argc, argv_in, "--no-cfg") || embedded_has_no_cfg();
     const int settings = read_settings(!no_cfg);
     const int from_args = embedded_settings() + argv_settings(argc, argv_in);
+    use_system_saves();
     {  // ((2026-10-28) the widescreen: RAC1_WIIU_WIDE=0 the game's 4:3 frame, 1 (the default) 16:9 - the 3D drawn and culled 4/3 wider,
        // render_view.h g_view_draw_widen -; RAC1_WIIU_WIDE_MOBYS=0 the mobys' culling kept 4:3 (the moby pass's frustum not widened); the
        // debug menu's Game page changes both)

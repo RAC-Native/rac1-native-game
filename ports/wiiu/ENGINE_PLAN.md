@@ -84,6 +84,11 @@ Boot to Veldin, then Novalis; compare frame times with port/wiiu. Expected first
   profile shows it, take one reference per function.
 
 ### 2. Memory
+- **The level's floor** (done, 2026-12-10, untested on the console). Once a level is laid out (`level_load.cpp`, after the
+  registry), the Wii U logs `[wiiu-mem] level N laid out: X MB left`. Below `RAC1_WIIU_MEM_FLOOR_MB` (default 96) it drops
+  the files kept in memory (`keep_in_memory(g, {})` for the four groups), which are read from the card again on demand.
+  The default is a guess. The first console run's figures per level set it, and the preload's own reserve (192 MB in
+  `platform_wiiu.cpp`) should follow the same figures.
 - About 490 MB of MEM2 is free on Kerwan, and wut's sbrk never refuses: an over-commit shows as a crash, not a failure.
   Use `memory_left()` (already logged per section) to give each level a budget, and fail early with a message.
 - The level's section heap (native's stage 5–7) replaces the port's ad hoc buffers: check each one is freed at level
@@ -101,11 +106,19 @@ the card form by default, `save<N>.r1s` per slot with `RAC1_SAVE_FORMAT=r1s` (na
   standard save path and still keep the files on the card. To check on the console which path the launched build gets
   and whether the system's data management lists it. Until then the saves stay in `data/`, which also keeps them easy
   to copy to and from the PC.
+- **Opt-in system saves** (done, 2026-12-10, untested on the console). `RAC1_WIIU_SAVES=vol` (in `run.cfg`) calls
+  `SAVEInit` / `SAVEInitSaveDir` for the current account and points `RAC1_SAVES_DIR` at `fs:/vol/save/<persistent id>`. If
+  any step fails, the saves stay in `data/saves`. Still open: whether the `fs:` devoptab reaches `/vol/save` in a
+  homebrew launch, and a `SAVEFlushQuota` after each write if the system storage is used.
 - To do: make r1s the default on the console once a console run has saved and loaded both forms.
 
 ### 4. Loading from the SD card
 The SD driver serves one request at a time and slows sharply on many small reads. port/wiiu worked around it with up to
 four handles per file, 512 KB pieces, `hdr.pack` kept in memory and `files.pack` read whole per folder. Next:
+- **Not started, on purpose: the loader thread.** Today the game thread reads the level in 512 KB pieces under the card
+  lock, between the sound's stream reads. A loader thread that reads ahead is only worth its risk with the first console
+  run's load timings (how much of a level start is the card, how much is parsing). Without them it would change load
+  behaviour blind. The design once those figures are in:
 - move the level's reads onto one loader thread that reads big sequential pieces ahead of use (the sound stream is the
   only other reader), instead of reads from the game thread;
 - order `files.pack` by first use (a log of the reads of one level start gives the order), so a level loads in one pass;
