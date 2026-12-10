@@ -5686,6 +5686,38 @@ int program_index(uint64_t hash) {
 
 // orig: (host) see mrp_world_renderer.h
 // orig: (host) see mrp_world_renderer.h
+#if defined(__WIIU__)
+// (the Wii U: no g_world_mrp - the GX2 backend draws the world; the read on an OS thread pinned to core 0, where the chain
+// reader and the world's preparation worker run, at priority 28: below the game thread's 25 and the streams' I/O thread's 24,
+// so the music's reads and the game's steps go first; 1 MB of stack, as the main thread's for the VU1 images. One at a time:
+// a new one waits for the last to end. RAC1_WIIU_PREFETCH=0: none, the world read at the level's first frame as before)
+namespace {
+PinnedThread g_wiiu_pf_thread;
+}  // namespace
+void mrp_world_prefetch(int level) {
+    if (level < 0 || level >= 19) return;
+    if (const char* e = std::getenv("RAC1_WIIU_PREFETCH"); e != nullptr && std::strcmp(e, "0") == 0) return;
+    std::lock_guard<std::mutex> lk(g_pf_mu);
+    if (g_pf.count(level) != 0) return;
+    if (g_wiiu_pf_thread.joinable()) g_wiiu_pf_thread.join();
+    auto pr = std::make_shared<std::promise<std::shared_ptr<Prefetched>>>();
+    std::shared_future<std::shared_ptr<Prefetched>> f = pr->get_future().share();
+    const bool started = g_wiiu_pf_thread.start(0, 28, "rac1 world prefetch", [pr, level] {
+        const auto t0 = std::chrono::steady_clock::now();
+        auto p = std::make_shared<Prefetched>();
+        p->world = std::make_unique<World>();
+        const std::string root = asset_root();
+        p->ok = load_world(root, level, *p->world);
+        for (int k = 0; k < 3 && p->ok; ++k)
+            mrp::read_textures(root + "/" + level_dir_name(level) + "/textures_" + kTexNames[k] + ".mrpt", p->tex[k]);
+        if (std::getenv("RAC1_LOAD_PROF") != nullptr)
+            std::printf("[load] world prefetch of level %d: %s in %.0f ms (core 0)\n", level, p->ok ? "read" : "failed",
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        pr->set_value(std::move(p));
+    }, 1u << 20);
+    if (started) g_pf[level] = f;
+}
+#else
 void mrp_world_prefetch(int level) {
     if (!g_world_mrp || level < 0 || level >= 19) return;
     std::lock_guard<std::mutex> lk(g_pf_mu);
@@ -5700,6 +5732,7 @@ void mrp_world_prefetch(int level) {
                       return p;
                   }).share();
 }
+#endif
 
 bool mrp_world_ready() {
 #if defined(__WIIU__)

@@ -1723,7 +1723,9 @@ void level_prefetch(int level) {
         for (uint32_t o : {0x08u, 0x10u, 0x18u}) disc_will_need(word(o), word(o + 4));  // (0x13a4e8 the data, 0x13a4f0 / 0x13a4f8 the gameplay NTSC / PAL)
     }).detach();
 #else
-    (void)level;
+    // (the Wii U: the modern renderer's world asset alone, read and derived on a core-0 thread while the loading screen or the
+    // movies play - mrp_world_prefetch; the disc's files are left to the game's own reads, which the SD serves)
+    mrp_world_prefetch(level);
 #endif
 }
 
