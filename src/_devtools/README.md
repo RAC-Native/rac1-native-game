@@ -8,6 +8,32 @@ support development:
   retire them), Camera (free camera), Rendering (wireframe and shading views, the renderers' switches), Lights,
   Sun and Textures (the editors below), Display, Audio, Levels (level select), Engine and Profiler
 - The free hoverboard on every level (`dev_hoverboard.cpp`, the Player tab's Hoverboard anywhere)
+- Testing, off by default: the Online tab (`dev_net_lobby.cpp`, below) and the rollback probe (`dev_rollback_probe.cpp`,
+  `RAC1_ROLLBACK_PROBE`)
+
+## The Online tab (testing)
+
+A bare page over rac-engine's `rac::net::LobbyModel` (rac-engine `docs/online-ui.md`), to try hosting, joining, the LAN
+list and the lobby between two PCs before any game menu exists. Nothing of the game travels yet: once the host starts,
+both machines show "running" and keep the session alive; rac1 driving the engine's Lockstep or Rollback comes later.
+
+Only in a build made for it, because the engine module it needs (`net`) is on rac-engine's branch `net`, not in the
+submodule's `engine-1.0`:
+
+    git clone -b net https://github.com/RAC-Native/rac-engine ../rac-engine-net
+    cmake -B build-net -DRAC1_NET_LOBBY=ON -DRAC_ENGINE_DIR=$PWD/../rac-engine-net   (the other options as usual)
+
+(the submodule `engine/` must be checked out too, as `./setup.sh` does: rac1's forwarding headers reach the engine's
+headers through it.)
+
+Then on both PCs: `--debug-tools`, F1 (or R3), the Online tab.
+- **LAN**: one PC presses Host (UDP port 47100 open in its firewall); the other sees it under "On the LAN" and joins.
+  Or Join address with the host's IP.
+- **With a code**: run a relay somewhere both reach (`rac-net-server --relay`, rac-engine `tools/net_server`, UDP port
+  47110), put its address in the Relay field (or `RAC1_NET_RELAY`) on the host, Host, and give the code shown
+  (`K7QM-2XA@relay-address`) to the other PC, which types it in Code. Hole punching makes the path direct when the NATs
+  allow it (the Path column).
+- In the lobby: Ready, Add a local player (a second player on this machine), Host can pause, Kick, Start, Leave.
 
 ## Policy
 

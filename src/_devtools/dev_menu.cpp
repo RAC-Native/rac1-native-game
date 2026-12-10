@@ -10,6 +10,9 @@
 #include <game/hero/inventory.h>
 #include <io/asset_paths.h>
 #include "dev_profiler.h"
+#if defined(RAC1_NET_LOBBY)
+#include "dev_net_lobby.h"  // (testing: the Online tab, -DRAC1_NET_LOBBY=ON)
+#endif
 
 #include <game/collision/collision_state.h>
 #include <game/sound/sound_state.h>
@@ -2607,6 +2610,9 @@ static void snap_pending_apply() {
 
 void dev_menu_poll(GLFWwindow* window) {
     if (!g_menu) return;  // (no menu, no moving Ratchet by hand without the debug tools)
+#if defined(RAC1_NET_LOBBY)
+    dev_net_lobby_frame();  // (the lobby's session lives with the menu closed too)
+#endif
     bool down = glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS;
     GLFWgamepadstate s;
     if (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &s))
@@ -2810,6 +2816,9 @@ void dev_menu_draw(double update_ms, double frame_ms) {
                 if (tab("Levels")) { tab_levels(); ImGui::EndTabItem(); }
                 if (tab("Engine")) { tab_engine(); ImGui::EndTabItem(); }
                 if (tab("Profiler")) { tab_profiler(); ImGui::EndTabItem(); }
+#if defined(RAC1_NET_LOBBY)
+                if (tab("Online")) { tab_online(); ImGui::EndTabItem(); }  // (testing: dev_net_lobby.h)
+#endif
                 ImGui::EndTabBar();
             }
         }

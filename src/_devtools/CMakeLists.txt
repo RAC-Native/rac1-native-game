@@ -18,3 +18,9 @@ target_include_directories(rac1_devtools PUBLIC
     ${CMAKE_SOURCE_DIR}/src
 )
 target_link_libraries(rac1_devtools PUBLIC rac1_runtime rac1_game glfw imgui)
+# (testing: the Online tab over the engine's rac::net, dev_net_lobby.h; RAC1_NET_LOBBY in the top CMakeLists.txt)
+if(RAC1_NET_LOBBY)
+    target_sources(rac1_devtools PRIVATE dev_net_lobby.cpp)
+    target_link_libraries(rac1_devtools PRIVATE rac::net)
+    target_compile_definitions(rac1_devtools PRIVATE RAC1_NET_LOBBY=1)
+endif()

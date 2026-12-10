@@ -103,6 +103,12 @@ set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the go
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
 set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify)
+# (testing: the debug menu's Online tab, src/_devtools/dev_net_lobby.h, over the engine's net module; that module is on
+# rac-engine's branch `net` only, so it needs -DRAC_ENGINE_DIR=<that checkout>. Off: the build is as without it)
+option(RAC1_NET_LOBBY "testing: the debug menu's Online tab (needs -DRAC_ENGINE_DIR at rac-engine's branch net)" OFF)
+if(RAC1_NET_LOBBY)
+    list(APPEND RAC_GAME_MODULES net)
+endif()
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
@@ -135,6 +141,9 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/CMakeLists.txt)
     add_subdirectory(engine)
 else()
     message(FATAL_ERROR "engine/ (the submodule rac-engine) is empty: git submodule update --init (./setup.sh does it)")
+endif()
+if(RAC1_NET_LOBBY AND NOT TARGET rac::net)
+    message(FATAL_ERROR "RAC1_NET_LOBBY needs an engine with the module net: -DRAC_ENGINE_DIR=<rac-engine checkout of branch net>")
 endif()
 
 # ---- the operating system's calls, behind one interface (Linux, macOS: POSIX; Windows: Win32): the engine's rac::platform

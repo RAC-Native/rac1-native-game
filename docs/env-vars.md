@@ -6,7 +6,7 @@ total, in three groups.
 | Group | Count | Who it is for |
 |---|---|---|
 | [Player](#player-variables) | 27 | Settings a player may want to change: files, window, audio, the ISO |
-| [Debugging](#debugging-variables) | 358 | Developers: profilers, overlays, switching a renderer or an optimisation on or off to compare |
+| [Debugging](#debugging-variables) | 360 | Developers: profilers, overlays, switching a renderer or an optimisation on or off to compare |
 | [Automated testing](#automated-testing-variables) | 111 | Scripted and headless runs: frame counts, screenshots, simulated input, self-checks |
 
 The oracle (`build/tests/ovl_oracle`) reads variables of its own (`ORACLE_*`, `RAC1_ORACLE_DUMPS`): see
@@ -265,6 +265,8 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_MRP_WIDEN_SIDES` | 0 = off; default on | Switches off the widening of the VU1 shadow-mesh program's side test (it drops a clipped triangle lying wholly past 4 / 3 of the 4:3 frame's half width: Aridia's sand sea near the camera at the far sides of a 32:9 view) in a widened view, to compare. |
 | `RAC1_MRP_WIDEN_TERMS` | 0 = off; default on | Switches off the widening of the other frustum tests the draw lists' callbacks make in a widened view (the point test 0x2002e0 that the water, lava and sand-sea grids cull their cells with, the quad drawer's reject of quads past the sides), as before, to compare. |
 | `RAC1_MUSIC_TRACE` | set (any value) = on; default off | Prints the music streams' state (sequence step, tracks, music and dialogue slots) each frame it changes. |
+| `RAC1_NET_RELAY` | `host[:port]` (default port 47110); default none | Testing, only in a build with `-DRAC1_NET_LOBBY=ON` (and `-DRAC_ENGINE_DIR` at rac-engine's branch `net`): the relay the debug menu's Online tab uses for session codes, prefilled in its Relay field. No project relay exists yet; `rac-net-server --relay` (rac-engine `tools/net_server`) runs one (`src/_devtools/dev_net_lobby.h`). |
+| `RAC1_NET_NAME` | a name, up to 32 bytes; default the OS user's | Testing, with the Online tab above: the player's name prefilled in the tab. |
 | `RAC1_OVERSCAN` | 0 = full frame, 1 = the TV's area, or `left,right,top,bottom` in pixels; unset = the full frame | Cuts the frame's 2D to a TV's area (the overscan crop), to compare. The game always shows the full frame. |
 | `RAC1_OWN_OVERLAY` | 0 = run every level on Veldin's overlay image; anything else or unset = each level on its own overlay | For comparison, makes every level run on the first level's overlay instead of its own. |
 | `RAC1_PACE_GAME` | 0 = off; default on | While the game runs, the host frames are presented on a 1/60 s slot (60 Hz times the debug menu's speed factor) whatever the frame cap above it, Unlimited included: there is no new picture to show in between. Setting 0 paces at the cap as set (Unlimited: no slot, each present at the end of its frame's work); for timing comparisons. |
