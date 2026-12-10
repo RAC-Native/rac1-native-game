@@ -11,6 +11,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <thread>
+#include <algorithm>
 
 #include <rac/net/lobby.h>
 
@@ -123,6 +125,115 @@ void dev_net_lobby_frame() {
     } else if (net_play_active()) {
         net_play_stop();
     }
+}
+
+namespace {
+struct Auto {
+    int mode = -1;  // -1 not read; 0 off; 1 host; 2 join
+    uint16_t port = kDefaultHostPort;
+    std::string address;
+    unsigned long long at = 300;
+    size_t players = 2;
+    uint8_t driver = 0;
+    bool opened = false, started = false, failed = false;
+    LobbyState logged = LobbyState::kIdle;
+};
+Auto g_auto;
+
+void auto_read() {
+    g_auto.mode = 0;
+    const char* e = std::getenv("RAC1_NET_AUTO");
+    if (e == nullptr || *e == 0) return;
+    const std::string v = e;
+    if (v.rfind("host", 0) == 0) {
+        g_auto.mode = 1;
+        if (v.size() > 5 && v[4] == ':') g_auto.port = static_cast<uint16_t>(std::atoi(v.c_str() + 5));
+    } else if (v.rfind("join:", 0) == 0) {
+        g_auto.mode = 2;
+        g_auto.address = v.substr(5);
+    } else {
+        std::printf("[net] RAC1_NET_AUTO=%s: not host[:port] nor join:<address>[:port]; off\n", e);
+        return;
+    }
+    if (const char* a = std::getenv("RAC1_NET_AUTO_AT")) g_auto.at = std::strtoull(a, nullptr, 10);
+    if (const char* n = std::getenv("RAC1_NET_AUTO_PLAYERS")) g_auto.players = static_cast<size_t>(std::max(1, std::atoi(n)));
+    if (const char* d = std::getenv("RAC1_NET_AUTO_DRIVER")) g_auto.driver = std::strcmp(d, "copilot") == 0 ? 1 : 0;
+}
+}  // namespace
+
+bool dev_net_auto_frame(unsigned long long game_frame) {
+    if (g_auto.mode < 0) auto_read();
+    if (g_auto.mode == 0 || g_auto.started || g_auto.failed || game_frame < g_auto.at) return true;
+    Page& p = page();
+    if (!g_auto.opened) {
+        g_auto.opened = true;
+        const std::string name = g_auto.mode == 1 ? "host" : "guest";
+        std::snprintf(p.name, sizeof p.name, "%s", name.c_str());
+        LobbyConfig c = lobby_config("");
+        c.host_port = g_auto.port;
+        p.lobby = std::make_unique<LobbyModel>(c);
+        if (g_auto.mode == 1) {
+            HostOptions o;
+            o.local_names = {name};
+            o.name = "rac1 auto";
+            o.max_players = static_cast<uint8_t>(std::max<size_t>(g_auto.players, 2));
+            o.relay = false;
+            o.game_settings = {g_auto.driver};
+            p.lobby->host(o, now_us());
+        } else {
+            std::string err;
+            const Address at = UdpTransport::resolve(g_auto.address, kDefaultHostPort, &err);
+            if (at.family == Address::Family::kNone) {
+                std::printf("[net] cannot resolve %s: %s; offline\n", g_auto.address.c_str(), err.c_str());
+                g_auto.failed = true;
+                return true;
+            }
+            p.lobby->join_address(at, {name}, now_us());
+        }
+        std::printf("[net] game frame %llu: %s\n", game_frame, g_auto.mode == 1 ? "hosting" : "joining");
+    }
+    LobbyModel& l = *p.lobby;
+    l.update(now_us());
+    SessionEvent e;
+    while (l.poll(e)) {
+    }
+    if (l.state() != g_auto.logged) {
+        g_auto.logged = l.state();
+        std::printf("[net] lobby: %s\n", state_name(l.state()));
+        std::fflush(stdout);
+    }
+    switch (l.state()) {
+        case LobbyState::kEnded:
+            std::printf("[net] lobby ended: %s %s; offline\n", why_name(l.end().why), l.end().detail.c_str());
+            std::fflush(stdout);
+            g_auto.failed = true;
+            return true;
+        case LobbyState::kHosting:
+        case LobbyState::kLobby: {
+            if (!p.ready) {
+                p.ready = true;
+                l.set_ready(true);
+            }
+            if (l.is_host()) {
+                size_t ready = 0;
+                for (const LobbyRow& r : l.rows()) ready += r.ready ? 1 : 0;
+                if (l.rows().size() >= g_auto.players && ready == l.rows().size() && l.start(now_us())) {
+                    std::printf("[net] game frame %llu: started with %zu players\n", game_frame, l.rows().size());
+                    std::fflush(stdout);
+                }
+            }
+            break;
+        }
+        default: break;
+    }
+    if (l.state() == LobbyState::kRunning && l.session()) {
+        net_play_start(*l.session(), g_auto.driver == 1 || (!l.game_settings().empty() && l.game_settings()[0] == 1)
+                                         ? NetDriver::kCopilot : NetDriver::kHost);
+        g_auto.started = true;
+        return true;  // (the play's own hook holds the frame from here: the state transfer first)
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (a headless run holds here: the frames wait for the lobby)
+    return false;
 }
 
 void tab_online() {

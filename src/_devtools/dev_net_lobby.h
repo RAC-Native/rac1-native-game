@@ -17,4 +17,18 @@ namespace rac1::devtools {
 void dev_net_lobby_frame();
 // the tab's contents (inside the debug menu's window)
 void tab_online();
+
+// testing: the scripted lobby, for two headless runs on one machine (no window, no menu). Off unless RAC1_NET_AUTO is set.
+//   RAC1_NET_AUTO=host[:<port>]          host on the LAN at <port> (default 47100), no relay
+//   RAC1_NET_AUTO=join:<address>[:port]  join that host (e.g. join:127.0.0.1)
+//   RAC1_NET_AUTO_AT=<game frame>        the game frame the lobby opens at (default 300): the game runs offline before it,
+//                                        so RAC1_GOTO can bring both runs to the same level first; from it the game frames
+//                                        hold until the session starts
+//   RAC1_NET_AUTO_PLAYERS=<n>            the host starts once n players are in and ready (default 2)
+//   RAC1_NET_AUTO_DRIVER=host|copilot    the lobby's Driver (default host)
+// Every machine marks itself ready at once. `[net]` lines on stdout: the lobby's steps, the play's phases, the state
+// transfer, then every 600 game frames the tick, the frames held and the desyncs. With RAC1_RAMHASH on both runs,
+// tools/net/ramhash_diff.py compares them frame by frame from the start.
+// Called by dev_net_game_frame before each game frame: false holds the frame (the lobby not started yet).
+bool dev_net_auto_frame(unsigned long long game_frame);
 }  // namespace rac1::devtools

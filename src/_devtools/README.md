@@ -40,6 +40,20 @@ Then on both PCs: `--debug-tools`, F1 (or R3), the Online tab.
 - Then close the debug menu and play. While online the game's update runs on the main thread (its own thread turned off)
   at speed 1; the lockstep's delay is 3 frames (50 ms).
 
+**Scripted, unattended** (two headless runs on one machine; `RAC1_NET_AUTO`, `dev_net_lobby.h`): both runs go to the
+same level, the lobby opens at a game frame, the host starts when both are ready, then the host's scripted input drives
+both games. `[net]` lines report each step; the RAM hashes are compared afterwards:
+
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=3000 RAC1_GOTO=1@100 RAC1_SIM_INPUT=forward \
+      RAC1_NET_AUTO=host RAC1_NET_AUTO_AT=400 RAC1_RAMHASH=host.bin ./build-net/rac1-native > host.log &
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=3000 RAC1_GOTO=1@100 \
+      RAC1_NET_AUTO=join:127.0.0.1 RAC1_NET_AUTO_AT=400 RAC1_RAMHASH=guest.bin ./build-net/rac1-native > guest.log
+    tools/net/ramhash_diff.py host.bin guest.bin --from 400
+
+From frame 400 on, the two files should be the same frame by frame (both runs hold at 400 until the start, then play the
+same frames); a difference names the first frame and the pages. Known risk in a window (not headless): while frames are
+held, the sound's IOP mirror may run game frames alone (`audio_out_alone_total`), which would differ between machines.
+
 ## Policy
 
 - **Openly invented**: there is no `// orig:` requirement here. This code is *not* a port; do not

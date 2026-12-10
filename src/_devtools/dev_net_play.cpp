@@ -12,6 +12,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <cstdio>
 #include <vector>
 
 #include <game/enhance/advanced.h>
@@ -21,6 +23,7 @@
 #include <runtime/kernel/ee_memory.h>
 
 #include "dev_menu.h"
+#include "dev_net_lobby.h"
 
 namespace rac1::devtools {
 
@@ -213,6 +216,8 @@ void pump_locked() {
     while (g.lockstep->poll_desync(tick, member)) {
         ++g.desyncs;
         g.last_desync = "tick " + std::to_string(tick) + ", member " + std::to_string(member);
+        std::printf("[net] out of sync: %s\n", g.last_desync.c_str());
+        std::fflush(stdout);
     }
 }
 
@@ -316,6 +321,18 @@ void guest_apply() {
     g.phase = Phase::kPlaying;
 }
 
+const char* phase_name(Phase p);
+
+// a `[net]` line when the phase changes (the scripted runs' log, dev_net_lobby.h RAC1_NET_AUTO)
+Phase g_logged = Phase::kOff;
+void log_phase(unsigned long long game_frame) {
+    if (g.phase == g_logged) return;
+    g_logged = g.phase;
+    std::printf("[net] game frame %llu: %s%s%s (pages moved %llu)\n", game_frame, phase_name(g.phase), g.message.empty() ? "" : ": ",
+                g.message.c_str(), static_cast<unsigned long long>(g.pages_moved));
+    std::fflush(stdout);
+}
+
 const char* phase_name(Phase p) {
     switch (p) {
         case Phase::kOff: return "off";
@@ -365,10 +382,14 @@ void net_play_pump() {
 }
 
 bool dev_net_game_frame(unsigned long long game_frame) {
-    (void)game_frame;
+    if (!dev_net_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return true;  // (offline)
+    if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
+        log_phase(game_frame);
+        return true;  // (offline)
+    }
     pump_locked();
+    log_phase(game_frame);
     switch (g.phase) {
         case Phase::kGuestSend: guest_send_hashes(); return false;
         case Phase::kGuestApply: guest_apply(); return false;
@@ -394,11 +415,18 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     const uint32_t tick = ls.tick();
     if (!ls.advance(all)) {
         ++g.stalls;
+        std::this_thread::sleep_for(std::chrono::microseconds(500));  // (a headless run waits here for the others' records)
         return false;
     }
     apply_records(all, ls.slot_count(), g.driver);
     g.last_tick = tick;
     ++g.frames;
+    if (g.frames % 600 == 0) {
+        std::printf("[net] game frame %llu: tick %u, frames %llu, held %llu, desyncs %llu%s%s\n", game_frame, tick,
+                    static_cast<unsigned long long>(g.frames), static_cast<unsigned long long>(g.stalls),
+                    static_cast<unsigned long long>(g.desyncs), g.desyncs ? ", last " : "", g.last_desync.c_str());
+        std::fflush(stdout);
+    }
     return true;
 }
 
