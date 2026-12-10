@@ -1,5 +1,6 @@
 // Ported overlay code: the per-frame moby update pass (0x2648e0 / 0x264848) and the visible
 // queue it walks (0x250768).
+#include <game/ovl/frame_stages.h>
 #include <game/debug_hooks.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/mod_code.h>
@@ -132,6 +133,7 @@ void moby_update_visible() {
 // to skip).
 // orig: 0x002648e0
 void moby_updates() {
+    const FrameStageScope stage_scope(FrameStage::Mobys);  // (host: the testing hook, frame_stages.h; nothing unless set)
     if ((ld(0x0013cae0) & 0x800000007ull) == 0x800000007ull) TODO_PORT(0x002648e0, "moby update profile (VU0 memory, RCNT0)")();
     moby_update_visible();
 }

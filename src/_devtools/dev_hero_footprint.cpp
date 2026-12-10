@@ -48,13 +48,15 @@ struct Stage {
     std::map<uint64_t, std::vector<uint32_t>> chunks;  // (key / 4096) -> each byte's count
     uint64_t calls = 0, skipped = 0, runs = 0;
     uint64_t other_moby = 0, stack = 0, spr = 0;  // bytes changed, summed over the calls
+    std::map<int32_t, uint64_t> by_mode;  // calls by game mode (0x15f5c4: 0 gameplay, 2 cutscene, 5 Vendor, 6 ship...)
+    int depth = 0;  // (calls of this stage open now: one inside another is part of the outer's)
 };
 
 struct State {
     int on = -1;  // -1 not read yet
     std::string path;
     Stage st[kFrameStageCount];
-    bool open[kFrameStageCount] = {};
+    int opener = -1, opener_depth = 0;  // (the stage that began the journal, at which depth)
     int16_t link_class[kLinks.size() + 1] = {};  // (the last class seen at moby 0 and each link)
     std::vector<EeByteRun> runs;
     unsigned long long frames = 0;
@@ -89,6 +91,7 @@ void commit(FrameStage which) {
     g.runs.clear();
     ee_journal_commit(g.runs);
     ++s.calls;
+    ++s.by_mode[lw(OV(0x0015f5c4))];
     s.runs += g.runs.size();
     const uint32_t first = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));  // (the moby array: lighting.md)
     std::array<uint32_t, kLinks.size()> link{};
@@ -132,18 +135,23 @@ void commit(FrameStage which) {
 
 void hook(FrameStage which, bool after) {
     const int i = static_cast<int>(which);
+    Stage& s = g.st[i];
     if (!after) {
-        if (ee_journal_active()) {  // (the oracle's journal, or another stage's left open: not this one)
-            ++g.st[i].skipped;
+        ++s.depth;
+        if (ee_journal_active()) {  // (the oracle's journal, or a stage that calls this one: counted in the outer stage)
+            ++s.skipped;
             return;
         }
         ee_journal_begin();
-        g.open[i] = true;
+        g.opener = i;
+        g.opener_depth = s.depth;
         return;
     }
-    if (!g.open[i]) return;
-    g.open[i] = false;
-    commit(which);
+    if (g.opener == i && g.opener_depth == s.depth) {
+        g.opener = -1;
+        commit(which);
+    }
+    --s.depth;
 }
 
 std::string label(uint64_t key) {
@@ -185,6 +193,9 @@ void report(unsigned long long game_frame) {
                      kStageName[i], static_cast<unsigned long long>(s.calls), static_cast<unsigned long long>(s.skipped),
                      static_cast<unsigned long long>(s.runs), static_cast<unsigned long long>(s.other_moby),
                      static_cast<unsigned long long>(s.stack), static_cast<unsigned long long>(s.spr));
+        std::fprintf(f, "calls by game mode:");
+        for (const auto& [mode, n] : s.by_mode) std::fprintf(f, " %d: %llu", mode, static_cast<unsigned long long>(n));
+        std::fprintf(f, "\n");
         // the ranges: bytes with a count, merged while adjacent and under one label
         uint64_t lo = 0, prev = 0;
         uint32_t most = 0;

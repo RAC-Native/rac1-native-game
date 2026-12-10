@@ -6,6 +6,7 @@
 // type table 0x1ea880 +0x8c (0x14 each: id, then the accept / init / update / exit functions),
 // the active flag +0x8e. The active camera *(0x166e00), the previous one *(0x166e04); the view
 // the renderer reads: position 0x166dc0, Euler angles 0x166dd0, rows 0x166fd0..0x167000.
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/ovl/cached_tables.h>
@@ -914,6 +915,7 @@ void camera_timer_tick() {
 // its type update, the transition, the view rows and angles, the shakes, the ground check
 // and the fog region.
 void camera_update() {
+    const FrameStageScope stage_scope(FrameStage::Camera);  // (host: the testing hook, frame_stages.h; nothing unless set)
     if (lw(OV(0x0015f5c4)) == 5) {
         if (lw(OV(0x001ca500)) != 0) return;
         camera_view().transition_mode = 0;

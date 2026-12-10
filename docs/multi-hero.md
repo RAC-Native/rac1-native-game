@@ -98,7 +98,7 @@ triggers them, both machines run them, player 2's hero is parked during a cutsce
 
 | | What | Proof |
 |---|---|---|
-| **M0** | The footprint probe: `RAC1_HERO_FOOTPRINT=<file>` (debug tools) journals each stage of the gameplay frame (moby updates, hero, camera, HUD) and writes every byte range each stage changed, how many frames, and the region it is in | the report over a run that visits several planets and hero modes (Clank, the board, the ship); the run's RAM hash unchanged |
+| **M0** | The footprint probe: `RAC1_HERO_FOOTPRINT=<file>` (debug tools) journals four updates of a frame (moby updates, hero, camera, HUD) and writes every byte range each stage changed, how many frames, and the region it is in | the report over a run that visits several planets and hero modes (Clank, the board, the ship); the run's RAM hash unchanged |
 | **M1** | Player 2 as a context, locally: `RAC1_MULTIHERO=2` (debug tools) spawns player 2's moby next to Ratchet, runs `hero_frame_update` and `camera_update` twice with the swap, player 2 on the second controller; the screen still shows player 1 | player 2 runs, jumps and shoots; a two-process lockstep run with both heroes shows no desync; a run with the switch off has the reference RAM hash |
 | **M2** | Each machine's own screen: the draw uses the local player's camera and HUD (the view swapped in for the drawing only, nothing simulated changes) | two machines over the net, each player full screen, no desync |
 | **M3** | Each player's own save and items: at the join the guest sends their save's inventory and stats (a block, as the state transfer does); when the game saves, each machine writes its own player's part into its own card | a guest joins with their own weapons and leaves with what they earned |
@@ -143,9 +143,11 @@ and it is what rollback needs too (smaller, per-player state to save).
 
 ## 8. M0: the footprint probe
 
-`src/_devtools/dev_hero_footprint.cpp`, with `RAC1_HERO_FOOTPRINT=<path>` (`-` for stderr) and the debug tools. The gameplay
-frame calls a hook around four of its stages (`src/game/ovl/frame_stages.h`: moby updates, hero, camera, HUD; a null pointer
-unless the probe sets it). Around each stage the probe begins the EE memory journal (`ee_journal_begin`) and commits it
+`src/_devtools/dev_hero_footprint.cpp`, with `RAC1_HERO_FOOTPRINT=<path>` (`-` for stderr) and the debug tools. Four updates
+call a hook at their start and end (`src/game/ovl/frame_stages.h`: `moby_updates`, `hero_frame_update`, `camera_update`,
+`hud_update`; a null pointer unless the probe sets it). The hook is in the functions themselves, not in the gameplay frame:
+the hero is also updated by a cutscene's frame (`cutscene_update`, game mode 2), the arrival and the Vendor, and the report
+counts each stage's calls by game mode. Around each stage the probe begins the EE memory journal (`ee_journal_begin`) and commits it
 (`ee_journal_commit`): the byte runs that changed. It counts, per stage and per byte, the frames that changed it, and every
 600 game frames rewrites the report: each stage's merged ranges with their size, the most frames any of their bytes changed,
 and the region (the hero block and its field offset, the pad, the inventory's pieces, the cameras' fixed words, moby 0, the
@@ -155,9 +157,12 @@ Limits: the journal sees only what changed (a write of the same value is not see
 writes through the accessors on the game frames' thread, and only EE memory (run with the native modules off, their
 default). It sees no reads: the read side of the footprint (open question 1) needs the ported code.
 
-A run that covers the hero's modes:
+A run that reaches play: `RAC1_SIM_INPUT=forward` never presses Start, so a headless run stays in a level's arrival
+cutscene (game mode 2: the first run, 2026-12-10, called the gameplay frame twice in 1,500 frames, and its hooks were then
+only at the gameplay frame's call sites). `shipwalk` skips every cutscene with Start and, from game frame 2340, walks,
+turns and jumps; the level changes take it to other planets:
 
-    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=6000 RAC1_GOTO=1@100,3@1200,5@2400,8@3600,13@4800 \
-      RAC1_SIM_INPUT=forward RAC1_HERO_FOOTPRINT=footprint.txt RAC1_RAMHASH=fp.bin ./build/rac1-native
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=8000 RAC1_GOTO=3@3600,5@4800,8@6000 \
+      RAC1_SIM_INPUT=shipwalk RAC1_HERO_FOOTPRINT=footprint.txt RAC1_RAMHASH=fp.bin ./build/rac1-native
 
 and the same without `RAC1_HERO_FOOTPRINT` (`RAC1_RAMHASH=ref.bin`): the two hash files must be the same.
