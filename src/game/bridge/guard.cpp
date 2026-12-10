@@ -154,6 +154,11 @@ const char* const kSetCamera =
     "cam_live_rest 0x1698c0 0x169950\n"; // the cameras' live flags past the first 12 (the game keeps 48)
 const char* const kSetEmitters =
     "emitter_records@ emitters\n";      // the level's sound emitter records
+// (stage 7's census, the native track: the moby array, 0x100 bytes a moby, from the first moby 0x15ffd8 to the last
+// 0x15ffe0 as the level set them up; its pointers' words themselves are moby_ptrs)
+const char* const kSetMobys =
+    "moby_ptrs 0x15ffd8 0x15ffe4\n"      // the first moby, the first free one, the last
+    "mobys@ mobys\n";
 
 std::string builtin_set(const std::string& name) {
     if (name == "coll") return kSetColl;
@@ -170,16 +175,17 @@ std::string builtin_set(const std::string& name) {
     if (name == "view") return kSetView;
     if (name == "camera") return kSetCamera;
     if (name == "emitters") return kSetEmitters;
+    if (name == "mobys") return kSetMobys;
     if (name == "stage6") return std::string(kSetSave) + kSetItems + kSetSound + kSetPlayer + kSetPlayerLinks + kSetView + kSetCamera;
     return {};
 }
 
-enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones, Emitters };
+enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones, Emitters, Mobys };
 
 Derive derive_kind(const std::string& table) {
     static const std::pair<const char*, Derive> kinds[] = {{"paths", Derive::Paths}, {"volumes", Derive::Volumes}, {"rails", Derive::Rails},
                                                            {"cameras", Derive::Cameras}, {"zones", Derive::Zones},
-                                                           {"emitters", Derive::Emitters}};
+                                                           {"emitters", Derive::Emitters}, {"mobys", Derive::Mobys}};
     for (const auto& [k, d] : kinds)
         if (table == k) return d;
     return Derive::None;
@@ -239,6 +245,12 @@ void derive(const std::string& table_name, std::vector<rv::GuardRange>& out, std
         src(0x13f2e0, 0x13f2e8);
         add_records(out, ovl_xlate_data(0x13f2e4), ovl_xlate_data(0x13f2e0), 0x90);
         break;
+    case Derive::Mobys: {  // the moby array: the first 0x15ffd8 to the last 0x15ffe0, both included (0x100 bytes each)
+        src(0x15ffd8, 0x15ffe4);
+        const uint32_t first = ee_word(ovl_xlate_data(0x15ffd8)), last = ee_word(ovl_xlate_data(0x15ffe0));
+        if (first != 0 && last >= first && last - first < (4u << 20) && last + 0x100u <= ee_game_ram_end()) out.push_back({first, last + 0x100u});
+        break;
+    }
     case Derive::Zones: {
         src(0x15f600, 0x15f608);
         // the grid (overlay_entry.cpp zone_grid_cell): +0 the masks' offset, +4 the first z, +6 the z count, +8 the z rows'
