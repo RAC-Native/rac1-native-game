@@ -642,7 +642,62 @@ bool bridge_guard_init() {
     extra.derive = &derive;
     extra.accessors = &collect_accessors;
     extra.mode = &kSprMode;
-    return rv::guard_init(game, extra);
+    const bool on = rv::guard_init(game, extra);
+    if (const char* t = std::getenv("RAC1_BRIDGE_TAINT"); on && t != nullptr && std::atoi(t) != 0) {
+        g_bridge_taint = true;
+        std::fprintf(stderr, "[bridge] taint: only reads outside render_frame of bytes it wrote last are seen\n");
+    }
+    return on;
+}
+
+// ---- the drawing's taint (guard.h) ----
+bool g_bridge_taint = false;
+bool g_bridge_drawing = false;
+
+namespace {
+std::vector<uint64_t> g_taint_ram;          // one bit per byte of RAM (grown with it)
+uint64_t g_taint_spr[0x4000 / 64] = {};     // the scratchpad's
+// the marks of [addr, addr + n): set (`set` 1), cleared (0), or tested (-1: true if any is set)
+bool taint_bits(uint32_t addr, uint32_t n, int set) {
+    uint64_t* bits;
+    uint32_t off;
+    if (addr - 0x70000000u < 0x4000u) {
+        bits = g_taint_spr;
+        off = addr - 0x70000000u;
+        n = std::min<uint32_t>(n, 0x4000u - off);
+    } else {
+        const uint32_t ram = ee_ram_size();
+        if (addr >= ram) return false;
+        if (g_taint_ram.size() * 64 < ram) g_taint_ram.resize((ram + 63) / 64, 0);
+        bits = g_taint_ram.data();
+        off = addr;
+        n = std::min<uint32_t>(n, ram - off);
+    }
+    for (uint32_t i = off; i < off + n; ++i) {
+        const uint64_t m = 1ull << (i & 63);
+        if (set < 0) {
+            if (bits[i >> 6] & m) return true;
+        } else if (set) {
+            bits[i >> 6] |= m;
+        } else {
+            bits[i >> 6] &= ~m;
+        }
+    }
+    return false;
+}
+}  // namespace
+
+bool bridge_taint_pass(uint32_t addr, uint32_t size, BridgeAccess kind) {
+    const uint32_t n = size == 0 ? 16u : size;  // (a pointer taken: its first 16 bytes)
+    if (g_bridge_drawing) {
+        if (kind == BridgeAccess::Write) taint_bits(addr, n, 1);
+        return false;
+    }
+    if (kind == BridgeAccess::Write) {
+        taint_bits(addr, n, 0);
+        return false;
+    }
+    return taint_bits(addr, n, -1);
 }
 
 }  // namespace rac1

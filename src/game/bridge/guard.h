@@ -44,7 +44,21 @@ inline bool bridge_guard_on() { return ::rac::verify::guard_on(); }
 // mirrors folded; the scratchpad at 0x70000000), by the code that called ee_ram_ptr_slow from `caller` (its return address;
 // `cfa`: ee_ram_ptr_slow's own call frame address, __builtin_dwarf_cfa(), for the walk past the memory accessors). Called by
 // ee_ram_ptr_slow only, and only while the guard is on.
+// ---- the drawing's taint (RAC1_BRIDGE_TAINT=1 with the guard: docs/multi-hero.md section 15) ----
+// The question it answers: which code outside the drawing reads bytes the drawing wrote last (a path from what is drawn
+// into the simulation, which keeps two machines drawing different views apart). Each byte in the guard's ranges carries a
+// mark: a write while render_frame runs sets it, a write outside clears it; the guard then sees only the reads outside
+// render_frame of marked bytes (reads, and pointers taken, of 16 bytes), so the census counts those and nothing else (and
+// the trap stops at the first). Not seen: the drawing's writes through a host pointer (they mark nothing).
+// orig: (host) RAC1_BRIDGE_TAINT read by bridge_guard_init: the guard's accesses go through bridge_taint_pass
+extern bool g_bridge_taint;
+// orig: (host) true while render_frame runs (render_frame_gate, overlay_entry.cpp; set only while the taint is on)
+extern bool g_bridge_drawing;
+// orig: (host) the taint's bookkeeping of one access; true: the guard sees it (a read outside the drawing of a marked byte)
+bool bridge_taint_pass(uint32_t addr, uint32_t size, BridgeAccess kind);
+
 inline void bridge_guard_access(uint32_t addr, uint32_t size, BridgeAccess kind, const void* caller, const void* cfa) {
+    if (__builtin_expect(g_bridge_taint, false) && !bridge_taint_pass(addr, size, kind)) return;
     ::rac::verify::guard_access(addr, size, kind, caller, cfa);
 }
 

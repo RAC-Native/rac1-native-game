@@ -434,3 +434,38 @@ Runs asked (the user's PC):
     #     RAC1_MULTIHERO_PLAYER_FILE=p2.r1pp on the guest, the guest loading a different save: 0 desync, player 2 starts
     #     with the guest's weapons and bolts ("[multihero] player 2 will start from the guest's own part" on both), the
     #     guest's p2.r1pp written at the end
+
+## 15. The census of the drawing's readers, and its sharper second form
+
+The census of step 1 (section 13; run on `443bcca`, Novalis, 5,300 frames, 11,892 ranges from the footprint's Render
+stage; 520 million accesses) counts every access to the bytes the drawing writes, by function. Almost all of it is the
+drawing itself: the packet builders, the posing for the drawing (`pose`, `moby_pose_matrices`, `moby_joints`), the sky,
+the shadows, the modern renderer's captures (`mrpw::scene_capture`), Novalis's strips and water. The rows that are not the
+drawing:
+
+| Reader | Range | What it most likely is |
+|---|---|---|
+| `libc_rand` (R and W 925k) | the base data | newlib's seed, shared by the drawing and the simulation (known since section 12) |
+| `bolt_update`, `smoke_vent_update`, `wisp_init_*`, `spin_timers_update`, `zones_from_camera`, `moby_anim_lerp_slots_validate`, `sparkle_add` | the overlay's data | updates reading or writing words the drawing writes (the view's matrices, `render_view_setup`, and the drawing's per-moby words); a read here is a path if the word read was last written by the drawing |
+| `moby_visible_queue`, `moby_chain_point_v`, `moby_chain_world_one_v`, `moby_pose_blend`, `moby_pose_capture` | the scratchpad and the overlay | the moby updates' posing and attachment points: the joints the drawing poses for the visible mobys only (the view decides which), read by the attachments in the next update |
+| `collide_detail::l3`, `closest_on_segment`, `capsule_collide_v`, `lerp_vertex` | the scratchpad | the collision routines' scratch: a path only if they read scratchpad words before writing them |
+| `gameplay_load`, `level_setup_body`, `wad_decompress`, `armor_load`, `hero_init`, `tie_class_register`, ... | everywhere | the level's load (one frame, under the load barrier): not a path between frames |
+
+The census cannot tell the two cases apart that matter: a function that reads a byte the drawing wrote last (a path)
+and one that writes the byte first and then reads its own value (no path; the scratchpad's users, all of them). So the
+second form, `RAC1_BRIDGE_TAINT=1` (`src/game/bridge/guard.{h,cpp}`): each byte in the guard's ranges is marked when the
+drawing (`render_frame`, set in `render_frame_gate`) writes it and unmarked when anything else writes it; the guard then
+sees only the reads outside the drawing of marked bytes. Its census is the list of paths, with nothing else in it. It
+changes nothing in the game's memory (host words only), and off it is one test in the guard's slow path.
+
+Recipe (the user's PC, the same ranges file as run B):
+
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=5000 RAC1_SIM_INPUT=shipwalk RAC1_GOTO=1@2600 RAC1_MULTIHERO=2 \
+      RAC1_MULTIHERO_P2=mirror RAC1_BRIDGE_GUARD=census:taint_census.bin RAC1_BRIDGE_RANGES=render_ranges.txt \
+      RAC1_BRIDGE_TAINT=1 ./build/rac1-native
+    tools/bridge/guard_report.py census taint_census.bin --binary build/rac1-native
+
+Each row is then a reader to cut (section 13, step 2). The expected ones: `libc_rand` (fix: the drawing gets its own
+seed, swapped in around `render_frame`), the moby updates reading joints the drawing posed (fix: the simulation poses
+what it reads itself, for every moby an attachment reads, whatever is visible), the words the view setup writes (fix: the
+simulation's copy of the camera's matrices, from the camera update instead of the drawing).
