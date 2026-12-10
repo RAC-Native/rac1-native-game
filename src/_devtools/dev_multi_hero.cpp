@@ -580,21 +580,22 @@ void turn_on(Source source, const char* how) {
 
 void dev_multi_hero(unsigned long long game_frame) {
     if (g.on < 0) {
+        // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
+        if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
+        if (const char* v = std::getenv("RAC1_MULTIHERO_HUD")) {
+            g.hud_own = std::strcmp(v, "own") == 0;
+            g.hud_player = std::atoi(v) == 2 ? 2 : 1;
+        }
+        if (const char* v = std::getenv("RAC1_MULTIHERO_PLAYER_FILE"); v != nullptr && *v != 0) {
+            g.part_file = v;
+            if (file_read(g.part_file, g.part_in))
+                std::fprintf(stderr, "[multihero] player 2 starts from %s (%zu bytes)\n", v, g.part_in.size());
+        }
         const char* e = std::getenv("RAC1_MULTIHERO");
         if (e == nullptr || std::atoi(e) != 2) {
             if (g.on < 0) g.on = 0;  // (the network may still turn it on: dev_multi_hero_net)
         } else {
             if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::atoi(v) == 2 ? 2 : 1;
-            if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
-            if (const char* v = std::getenv("RAC1_MULTIHERO_HUD")) {
-                g.hud_own = std::strcmp(v, "own") == 0;
-                g.hud_player = std::atoi(v) == 2 ? 2 : 1;
-            }
-            if (const char* v = std::getenv("RAC1_MULTIHERO_PLAYER_FILE"); v != nullptr && *v != 0) {
-                g.part_file = v;
-                if (file_read(g.part_file, g.part_in))
-                    std::fprintf(stderr, "[multihero] player 2 starts from %s (%zu bytes)\n", v, g.part_in.size());
-            }
             const char* p = std::getenv("RAC1_MULTIHERO_P2");
             const std::string src = p != nullptr ? p : "idle";
             Source s = Source::kIdle;

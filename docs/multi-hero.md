@@ -469,3 +469,43 @@ Each row is then a reader to cut (section 13, step 2). The expected ones: `libc_
 seed, swapped in around `render_frame`), the moby updates reading joints the drawing posed (fix: the simulation poses
 what it reads itself, for every moby an attachment reads, whatever is visible), the words the view setup writes (fix: the
 simulation's copy of the camera's matrices, from the camera update instead of the drawing).
+
+## 16. The taint census's result, and M3's first runs
+
+**The taint census** (`6e8c757`, the same run as section 15's census; 4.5 million reads of bytes the drawing wrote last,
+outside `render_frame`). Most of what is left is still drawing, done outside `render_frame`:
+
+- The modern renderer's captures and its world worker (`capture`, `mrpw::scene_capture`, `scan_world`, `gif_ad`,
+  `parts_noted`, `copy_at`).
+- `view_matrix_live`, the host view's matrix from 0x166c80.
+- The display and its packets (`packet_call_display`, `packet_call_151b60`, the `world_*_end` calls).
+- The packet cursor 0x1611c0's users: `sub_002a0ba8`, `sub_00201040`, `sub_002a0858`, `sub_00200fd8`, `sub_001fa050`,
+  `screen_fade`.
+- The HUD's and the text's sprites: `card_sprite`, `card_frame`, `glyph_sprite`.
+
+These read what was drawn in order to draw more. They are a path only into the drawing's own state, which the sim hash
+should leave out. The rest:
+
+| Reader | Reads | Reading |
+|---|---|---|
+| `libc_rand` (2,585) | the seed | the shared random sequence: a real path (the drawing's own seed cuts it) |
+| `moby_pose_matrices_masked`, `pos_rec`, `key_q`, `pose_blend_list`, `moby_pose_matrices`, `moby_pose_blend`, `moby_pose_capture`, `moby_visible_queue` | the scratchpad | the original's four-at-a-time loops read past what was DMAed (a joint count not a multiple of 4, `pose_blend_list`'s dummy entry 0x70001e00) and write the garbage to joint slots past the class's count, which nothing in the simulation reads; this makes the scratchpad differ, but it is not a path (to be confirmed by leaving the scratchpad out of the sim hash) |
+| `bolt_update` (R 32, P 31), `spin_timers_update` (419), `zones_from_camera`'s lambda (180), `sparkle_add` (7, P 6) | the overlay's data | real paths, small; each read next |
+
+Not seen by the taint: the moby records read through host pointers (`M()`), which section 12's runs point at (the mobys'
++0x20 / +0x31 / +0xbc). The next local check is the same pair of runs as (f) and (g) (views 1 and 2), with the
+drawing's own seed, without the scratchpad and the packet buffers in the sim hash. If the hashes are then equal, the
+paths are cut; if not, the host-pointer readers are next.
+
+**M3's runs** (`cb56662`):
+
+- (m) Switch off: the reference hash is unchanged. Player 2 starts from the part file locally.
+- (n) The part file was written and applied (the bolts kept to the end of the run). The save step failed because
+  `RAC1_SESSION_SAVE_AT` needs the session memory (`RAC1_SESSION_MEM=1`) for the save's image. The rerun needs it.
+- (o) Over the network, with the guest on its own save: both machines took the guest's part, but the machines part from
+  the first played frame. The RAM hash differs at the transfer's frame itself on 3 pages (0x137000, 0x13e000, 0x151000),
+  although the state hash checked after the transfer was the host's. So something the guest keeps outside EE memory,
+  most likely from its own save (the session load's last steps, or the port's save items), writes those pages in the
+  first frame. Next step: dumps of both machines at that frame (`RAC1_RAMDUMP`), and the bytes compared.
+- `RAC1_MULTIHERO_HUD` and `RAC1_MULTIHERO_PLAYER_FILE` were read only with `RAC1_MULTIHERO=2` set, so a network guest
+  ignored them (no `own` HUD, no file written). Fixed: they are now read on their own.
