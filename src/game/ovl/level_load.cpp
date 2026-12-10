@@ -104,7 +104,11 @@ uint32_t gameplay_load(int32_t level) {
         sw(0x0015ee50, s8);
     }
     // 0x118a80 (sceGsSyncPath) before and after: the GS, no memory effect
+#if defined(RAC1_EE_WORDS_BE)
+    lvd::registry_gameplay_bytes(static_cast<uint32_t>(wad_decompress(lwu(0x0015ee50), H)));  // (the registry's copy: level_registry.h)
+#else
     wad_decompress(lwu(0x0015ee50), H);
+#endif
     {
         const HeroEeWrite w(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
         mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);

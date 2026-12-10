@@ -153,3 +153,25 @@ rac-engine's A5 chain moves the PS2 runtime (`runtime/{kernel,ee,vu,iop,sif}`) i
   aliases.
 - **The first console run** should be made on this build if RAC1's A5 branch is the one going forward, since it is the
   one that will stay.
+
+## First console run (2026-12-10, A5 build)
+
+Runs with `ports/wiiu/tools/bench.sh` (explore input, 600 / 900 frames); logs in `rac1-scratch/wiiu-engine/bench`.
+
+| | Veldin | Novalis |
+|---|---|---|
+| crash / hang | none | none |
+| hero and camera at frames 60-900 | same as the m081 runs | same as `sweep/n2_lv1` |
+| host frame | 21.5 ms | 30.1 ms |
+| GPU busy | 21.6 ms | 27.1 ms |
+| memory left after the layout | 526 MB | 511 MB |
+| mobys' pack from the SD | 10.7 MB in 0.61 s | 17.9 MB in 1.01 s |
+| world: asset / textures | 1.37 / 0.28 s | 2.69 / 0.45 s |
+
+- **Fixed:** the native registry took 1.15 s a level, because on a big-endian host it copied all of EE memory above the
+  gameplay file into PS2 byte order. Now `gameplay_load` passes it the unpacked file's size (`wad_decompress`'s result).
+  Novalis: 1148 ms becomes 27 ms, with the same positions. The PC objects are unchanged.
+- **The SD:** about 17.5 MB/s for the packs. The world asset, about 2.7 s on Novalis, is the next load cost to
+  split into reading and parsing before deciding on the loader thread.
+- The watchdog lines in the logs are its periodic samples (`RAC1_WIIU_WATCHDOG=10`), not hangs.
+

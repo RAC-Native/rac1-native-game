@@ -871,6 +871,14 @@ bool registry_parse(std::span<const uint8_t> file, int level, LevelRegistry& out
     return true;
 }
 
+#if defined(RAC1_EE_WORDS_BE)
+namespace {
+uint32_t g_gameplay_bytes = 0;
+}  // namespace
+// orig: (host) see level_registry.h
+void registry_gameplay_bytes(uint32_t n) { g_gameplay_bytes = n; }
+#endif
+
 // orig: (host) see level_registry.h
 void registry_level_loaded(uint32_t gameplay) {
     read_env();
@@ -891,8 +899,11 @@ void registry_level_loaded(uint32_t gameplay) {
     if (gameplay == 0 || gameplay >= ram) return;
     // (the file the load has just unpacked: the bytes it lays out, read in place; a byte image, as on the disc)
 #if defined(RAC1_EE_WORDS_BE)
-    // (a big-endian host keeps native words: a copy in the PS2's byte order, freed once parsed)
-    std::vector<uint8_t> file_bytes(ram - gameplay);
+    // (a big-endian host keeps native words: a copy in the PS2's byte order, freed once parsed; the file's own size when
+    // gameplay_load gave it, else all of EE memory above it)
+    const uint32_t n_copy = g_gameplay_bytes != 0 && g_gameplay_bytes < ram - gameplay ? g_gameplay_bytes : ram - gameplay;
+    g_gameplay_bytes = 0;
+    std::vector<uint8_t> file_bytes(n_copy);
     ee_copy_out(file_bytes.data(), gameplay, file_bytes.size());
     const std::span<const uint8_t> file(file_bytes);
 #else
