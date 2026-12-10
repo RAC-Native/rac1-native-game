@@ -55,6 +55,12 @@ From frame 400 on, the two files should be the same frame by frame (both runs ho
 same frames); a difference names the first frame and the pages. Known risk in a window (not headless): while frames are
 held, the sound's IOP mirror may run game frames alone (`audio_out_alone_total`), which would differ between machines.
 
+First run (2026-12-10, `a83d467` with rac-engine `net` at `6bec1ae`, the user's PC): both runs exited 0;
+`ramhash_diff.py --from 400` found the 2,599 frames identical, no desync, 4 pages moved by the state transfer (the host
+held frames 649 to 1,527 waiting, the guest 817 to 1,565). The co-pilot run (`RAC1_NET_AUTO_DRIVER=copilot`, the guest's
+input steering too) was identical as well; the guest ended on its timeout after the host quit, as expected. Two windows
+by hand: no desync in the first 30 s.
+
 ## Policy
 
 - **Openly invented**: there is no `// orig:` requirement here. This code is *not* a port; do not

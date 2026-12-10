@@ -161,6 +161,15 @@ first level load; after the loads 318, then 621 and 933 misses in total (376 dis
 pages that did not change (read through `ee_ram_ptr`). So the barrier must cover the frames of a level load, and the
 probe now reports when, after a load, each miss happens (below).
 
+**The barrier's run (2026-12-10, `7c6bb32`, verify mode)**: the same reference run; RAC1_RAMHASH identical with and
+without the probe, no bad load, no bad restore, no RAM resize. Every miss is in **frame 0 after a level load** (318, 621
+and 933 in total at the three reports, none at one frame or more after a load, none before the first load): scattered
+pages of the base's data (`0x0016e000 .. 0x001e3000`, about 47 pages) and long runs of the level's (`0x001e6000 ..
+0x0032f000`, 329 pages; at frame 1,200 `0x0020e000 .. 0x002f4000` and `0x002f5000 .. 0x0031e000`). So the load writes its
+data through pointers the journal does not see, and only in the frame that loads. The barrier as built covers it: the
+epoch changes in that frame, the history is dropped, and the oldest state a rollback can load is the end of the load frame,
+which needs no record of that frame. Rule: **no rollback reaches into or across a load frame**; nothing more to journal.
+
 Not answered yet (section 6): level loads and cutscenes reported apart (the run's frames were mixed), and the pages that
 change without the journal seeing them (it needs the `verify` mode). A rerun on a quiet machine can refine the times.
 
@@ -199,7 +208,8 @@ This is item 4 of rac-engine's online.md section 4 (sim and presentation separat
 3. The state registry with the five modules' save and load; the barrier at level loads. **Built** (2026-12-10, testing):
    `src/host/sim_state.h` (section 3); `sim_state::epoch()` counts level loads (`lvd::registry_loads()`) and RAM resizes,
    and the probe drops its history when it changes. Verify mode reports the misses by frames since the last load (0, 1, 2,
-   3, 4 to 7, 8 and more) and as runs of pages, to size how long the barrier must hold; a run is pending.
+   3, 4 to 7, 8 and more) and as runs of pages, to size how long the barrier must hold. The PC run (section 4.1): every
+   miss is in the load frame itself, so the barrier at the epoch change is enough.
 4. `RollbackGame` for rac1 over them, on a branch that pins an engine with `rac::net` (the `net` branch). It is tested with
    two local instances in one process before any network: the second runs 8 frames behind with predicted input, and its
    rolled-back hashes must equal the first's.
