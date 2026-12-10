@@ -44,6 +44,8 @@ RAC_PROF_STAGE(kGameWorldPasses, "Game: world passes", false, false, true, 40, 1
 RAC_PROF_STAGE(kGameMobyPass, "Game: moby pass (draw loop)", false, false, true, 20, 120, 170)
 // the mobys' joints and skinning (0x251490's VU0 work), in the real pass and the re-run
 RAC_PROF_STAGE(kGameMobyJoints, "Game: moby joints / skinning (VU0)", false, false, true, 80, 200, 240)
+// the mobys' drop shadows (0x24fc38: their points, poses and volumes, the VU0 program, the packets)
+RAC_PROF_STAGE(kGameMobyShadows, "Game: moby drop shadows", false, false, true, 50, 160, 200)
 // the 3D effects' drawing (particles, glows ...) and the draw lists
 RAC_PROF_STAGE(kGameEffects, "Game: effects draw, draw lists", false, false, true, 30, 100, 140)
 // the world passes' lighting and ends after the DMA waits, the moby texture slots

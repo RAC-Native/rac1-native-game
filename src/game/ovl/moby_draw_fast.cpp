@@ -48,7 +48,8 @@ struct ObsCall {
 std::vector<ObsCall> g_calls[2];
 MobyDrawObserver g_real = nullptr;
 template <int K>
-void record(uint32_t moby, uint32_t cb, uint32_t ce, uint32_t ring, uint32_t spr_rec, uint32_t qwords, uint32_t far_lod, uint32_t deferred) {
+void record(uint32_t moby, uint32_t cb, uint32_t ce, uint32_t ring, uint32_t spr_rec, uint32_t qwords, uint32_t far_lod, uint32_t deferred, const MobyDrawPart* parts,
+            uint32_t nparts) {
     ObsCall c{{moby, cb, ce, ring, spr_rec, qwords, far_lod, deferred}, {}, g_moby_draw_mscal, g_moby_draw_parts, g_moby_draw_lod};
     const uint32_t n = qwords * 16;
     if (n != 0 && spr_rec >= SPR_BASE && spr_rec - SPR_BASE <= SPR_SIZE - n) {
@@ -56,11 +57,12 @@ void record(uint32_t moby, uint32_t cb, uint32_t ce, uint32_t ring, uint32_t spr
         c.rec.assign(p, p + n);
     }
     g_calls[K].push_back(std::move(c));
-    if (K == 1 && g_real != nullptr) g_real(moby, cb, ce, ring, spr_rec, qwords, far_lod, deferred);  // (the transliteration's: the MRP's)
+    if (K == 1 && g_real != nullptr) g_real(moby, cb, ce, ring, spr_rec, qwords, far_lod, deferred, parts, nparts);  // (the transliteration's: the MRP's)
 }
 
 }  // namespace
 
+#if !defined(__WIIU__)  // (the Wii U: moby_draw.cpp's own entry, its fast loop)
 // orig: 0x002559c0 -- see moby_draw_hand.h
 uint32_t moby_draw_loop(uint32_t first, uint32_t ring, int32_t count, uint32_t defer) {
     const int m = draw_mode();
@@ -96,5 +98,7 @@ uint32_t moby_draw_loop(uint32_t first, uint32_t ring, int32_t count, uint32_t d
     }
     return r_tr;
 }
+
+#endif
 
 }  // namespace rac1

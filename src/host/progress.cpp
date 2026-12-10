@@ -96,6 +96,10 @@ void write_file(const std::string& path, const std::string& text) {
     if (f == nullptr) return;
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
     if (std::fclose(f) != 0 || !ok) return;
+#if defined(__WIIU__)  // (the SD's FAT: no rename over a file)
+    std::filesystem::remove(path, ec);
+    ec.clear();
+#endif
     std::filesystem::rename(tmp, path, ec);
 }
 

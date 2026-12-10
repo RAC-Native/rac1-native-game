@@ -1,5 +1,6 @@
 // orig: (host) The MRP world's terrain on the GPU (see mrp_tfrag_gpu.h).
 #include <game/render/mrp_tfrag_gpu.h>
+#include "mrp_world_wiiu.inc"
 #include <profiler/host_profiler.h>
 #include <profiler/perf_switch.h>
 #include <game/render/mrp_world_static.h>
@@ -7,8 +8,11 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vu0_macro.h>
+#include <game/math/vecmath.h>
 #include <game/render/mrp_world_assets.h>
+#include <game/render/render_view.h>
 #include <runtime/kernel/ee_memory.h>
+#include "io/host_endian.h"
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 
@@ -22,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <set>
 #include <unordered_map>
 
@@ -254,8 +259,7 @@ bool tfrag_level_build(TfragLevel& L, const World& w) {
         bool same = true;
         for (uint32_t o = 0; o < 0x40 && same; o += 4) {
             if (o == 0x10 || o == 0x30 || o == 0x34) continue;  // (the data pointer; the lighting's dirty byte / point-light nibbles)
-            uint32_t h;
-            std::memcpy(&h, te.header.data() + o, 4);
+            const uint32_t h = le32(te.header.data() + o);  // (the file's bytes: little-endian)
             const uint32_t mask = o == 0x38 ? 0xffffu : 0xffffffffu;  // (+0x3a / +0x3b: the zone's mask and cell, set at the load)
             same = (ru(e.ee + o) & mask) == (h & mask);
         }
@@ -263,8 +267,7 @@ bool tfrag_level_build(TfragLevel& L, const World& w) {
         if (!same && L.mismatched < 3) {
             std::printf("[mrpw tfrag] entry %u at %08x differs from the asset's:", te.index, e.ee);
             for (uint32_t o = 0; o < 0x40; o += 4) {
-                uint32_t h;
-                std::memcpy(&h, te.header.data() + o, 4);
+                const uint32_t h = le32(te.header.data() + o);
                 if (o != 0x10 && ru(e.ee + o) != h) std::printf(" +%02x %08x/%08x", o, ru(e.ee + o), h);
             }
             std::printf("\n");
@@ -352,11 +355,13 @@ namespace {
 
 // The program's memory as the GPU program keeps it: the image (image-relative qwords), the constants 0x290..0x29d.
 struct Mem {
-    std::vector<std::array<uint32_t, 4>> q;
+    std::array<std::array<uint32_t, 4>, 0x290> q{};
+    uint32_t nq = 0;
+    float v[4][4]{};
     std::array<std::array<uint32_t, 4>, 14> k{};
     std::array<uint32_t, 4> zero{};
     std::array<uint32_t, 4>& at(uint32_t a) {
-        if (a < q.size()) return q[a];
+        if (a < nq) return q[a];
         zero = {};
         return zero;
     }
@@ -380,13 +385,13 @@ V4 itof0(Mem& m, uint32_t a) {
 void st(Mem& m, uint32_t a, const V4& v) {
     for (int l = 0; l < 4; ++l) m.at(a)[static_cast<size_t>(l)] = u_of(v.v[l]);
 }
-V4 xform(Mem& m, const V4& p) {
+V4 xform(const Mem& m, const V4& p) {
     V4 o;
     for (int l = 0; l < 4; ++l) {
-        float a = m.f(8, l);
-        a = a + m.f(5, l) * p.v[0];
-        a = a + m.f(6, l) * p.v[1];
-        o.v[l] = a + m.f(7, l) * p.v[2];
+        float a = m.v[3][l];
+        a = a + m.v[0][l] * p.v[0];
+        a = a + m.v[1][l] * p.v[1];
+        o.v[l] = a + m.v[2][l] * p.v[2];
     }
     return o;
 }
@@ -452,28 +457,30 @@ void run_step(Mem& m, const TfragStep& s) {
     }
 }
 
+struct ExecScratch {
+    Mem m;
+    std::vector<V4> P;
+    std::vector<uint8_t> f6;
+};
+ExecScratch g_exec_scratch[2];
+
 }  // namespace
 
-// orig: (host) see mrp_tfrag_gpu.h (the steps in their order; the emission per sent vertex as world_mrp.cpp tf_emit)
-bool tfrag_exec_cpu(const TfragEntryGpu& e, const TfragPlan& p, int lod, const uint32_t* colours, const float view[16], const uint32_t consts[4 * 14],
-                    std::vector<TfragCpuVertex>& out, std::vector<uint8_t>* adc_out) {
+// orig: (host) see mrp_world_wiiu.inc
+bool tfrag_exec_cpu_fast(const TfragEntryGpu& e, const TfragPlan& p, int lod, const uint32_t* colours, const float view[16], const uint32_t consts[4 * 14],
+                         std::vector<TfragCpuVertex>& out, std::vector<uint8_t>* adc_out, bool need_xyz, int slot) {
     out.clear();
     const std::vector<uint8_t>& img = e.image[static_cast<size_t>(lod)];
-    // (host) the image's copy and the vertices' positions / flags in vectors kept by the thread, not allocated at each call
-    // (RAC1_PERF_TFRAG_ALLOC=0: allocated each time)
-    static const bool keep = std::getenv("RAC1_PERF_TFRAG_ALLOC") == nullptr || std::atoi(std::getenv("RAC1_PERF_TFRAG_ALLOC")) != 0;
-    thread_local Mem kept_m;
-    thread_local std::vector<V4> kept_p;
-    thread_local std::vector<uint8_t> kept_f6;
-    Mem own_m;
-    std::vector<V4> own_p;
-    std::vector<uint8_t> own_f6;
-    Mem& m = keep ? kept_m : own_m;
-    m.k = {};
-    m.q.resize(img.size() / 16);
-    std::memcpy(m.q.data(), img.data(), m.q.size() * 16);
+    ExecScratch& sc = g_exec_scratch[slot & 1];
+    Mem& m = sc.m;
+    m.nq = static_cast<uint32_t>(std::min<size_t>(img.size() / 16, m.q.size()));
+    std::memcpy(m.q.data(), img.data(), static_cast<size_t>(m.nq) * 16);
     for (uint32_t r = 0; r < 4; ++r)
-        for (int l = 0; l < 4; ++l) m.at(5 + r)[static_cast<size_t>(l)] = u_of(view[4 * r + static_cast<uint32_t>(l)]);
+        for (int l = 0; l < 4; ++l) {
+            const float vf = view[4 * r + static_cast<uint32_t>(l)];
+            m.v[r][l] = vf;
+            m.at(5 + r)[static_cast<size_t>(l)] = u_of(vf);
+        }
     for (uint32_t c = 0; c < 14; ++c)
         for (int l = 0; l < 4; ++l) m.k[c][static_cast<size_t>(l)] = consts[4 * c + static_cast<uint32_t>(l)];
     const uint32_t ca = e.colour_addr[static_cast<size_t>(lod)], cn = e.colour_count[static_cast<size_t>(lod)];
@@ -496,14 +503,15 @@ bool tfrag_exec_cpu(const TfragEntryGpu& e, const TfragPlan& p, int lod, const u
         c6[l] = m.kf(0x296, l);
     }
     const size_t nv = p.verts.size();
-    std::vector<V4>& P = keep ? kept_p : own_p;
-    std::vector<uint8_t>& f6 = keep ? kept_f6 : own_f6;
-    P.assign(nv, V4{});
-    f6.assign(nv, 0);
+    std::vector<V4>& P = sc.P;
+    std::vector<uint8_t>& f6 = sc.f6;
+    P.resize(nv);
+    const bool guard = form == 1 || form == 3;
+    if (guard) f6.resize(nv);
     for (size_t j = 0; j < nv; ++j) {  // phase 1: the positions and the guard band's flags
         const uint32_t rec = m.u16(p.verts[j].via, 3);
         P[j] = form <= 1 ? ld(m, rec) : xform(m, itof0(m, rec));
-        if (form == 1 || form == 3) {
+        if (guard) {
             V4 g;
             for (int l = 0; l < 4; ++l) g.v[l] = P[j].v[l] * c6[l];
             const float w = std::fabs(g.v[3]);
@@ -517,7 +525,7 @@ bool tfrag_exec_cpu(const TfragEntryGpu& e, const TfragPlan& p, int lod, const u
             f6[j] = f;
         }
     }
-    if (adc_out != nullptr) adc_out->assign(nv, 0);
+    if (adc_out != nullptr) adc_out->resize(nv);
     out.resize(nv);
     for (size_t j = 0; j < nv; ++j) {  // phase 2: the vertex
         const TfragPlanVertex& pv = p.verts[j];
@@ -527,18 +535,23 @@ bool tfrag_exec_cpu(const TfragEntryGpu& e, const TfragPlan& p, int lod, const u
         o.hp = {Pj.v[0], Pj.v[1], Pj.v[2], Pj.v[3]};
         float stq[3] = {m.f(via, 0) - stoff, m.f(via, 1) - stoff, (1.0f + stoff) - stoff};
         bool adc = false;
-        if ((form == 1 || form == 3) && !bform) {
+        if (guard && !bform) {
             uint32_t h = pv.counts ? f6[j] : 0;
             if (pv.pos >= 1 && p.verts[j - 1].counts) h |= f6[j - 1];
             if (pv.pos >= 2 && p.verts[j - 2].counts) h |= f6[j - 2];
             adc = h != 0;
         }
         const float q = c0[0] / Pj.v[3];
-        for (int l = 0; l < 3; ++l) {
-            Pj.v[l] = Pj.v[l] * q;
-            stq[l] = stq[l] * q;
+        if (need_xyz) {
+            for (int l = 0; l < 3; ++l) {
+                Pj.v[l] = Pj.v[l] * q;
+                stq[l] = stq[l] * q;
+            }
+            for (int l = 0; l < 4; ++l) Pj.v[l] = Pj.v[l] + c5[l];
+        } else {
+            for (int l = 0; l < 3; ++l) stq[l] = stq[l] * q;
+            Pj.v[3] = Pj.v[3] + c5[3];
         }
-        for (int l = 0; l < 4; ++l) Pj.v[l] = Pj.v[l] + c5[l];
         if (form == 3) {
             Pj.v[3] = fmin_(Pj.v[3], c0[2]);
             Pj.v[3] = fmax_(Pj.v[3], c0[1]);
@@ -555,10 +568,21 @@ bool tfrag_exec_cpu(const TfragEntryGpu& e, const TfragPlan& p, int lod, const u
         } else {
             o.rgba = m.at(rec + 1);
         }
-        for (int l = 0; l < 4; ++l) o.xyzf[static_cast<size_t>(l)] = static_cast<uint32_t>(ftoi(Pj.v[l] * 16.0f));
+        if (need_xyz) {
+            for (int l = 0; l < 4; ++l) o.xyzf[static_cast<size_t>(l)] = static_cast<uint32_t>(ftoi(Pj.v[l] * 16.0f));
+        } else {
+            o.xyzf[3] = static_cast<uint32_t>(ftoi(Pj.v[3] * 16.0f));
+        }
     }
     return true;
 }
+
+// orig: (host) see mrp_tfrag_gpu.h (the steps in their order; the emission per sent vertex as world_mrp.cpp tf_emit)
+bool tfrag_exec_cpu(const TfragEntryGpu& e, const TfragPlan& p, int lod, const uint32_t* colours, const float view[16], const uint32_t consts[4 * 14],
+                    std::vector<TfragCpuVertex>& out, std::vector<uint8_t>* adc_out) {
+    return tfrag_exec_cpu_fast(e, p, lod, colours, view, consts, out, adc_out, true, 0);
+}
+
 
 // orig: (host) see mrp_tfrag_gpu.h
 uint32_t tfrag_selfcheck(const TfragEntryGpu& e, const TfragPlan& p, int lod, uint32_t code, bool b, const uint32_t* colours, const float view[16],
@@ -646,16 +670,51 @@ void tfrag_note_pass(bool handle, float scale, float widen) {
     S.dist = ru(OV(0x00160f80u));
     for (uint32_t k = 0; k < 0x80; ++k) S.zone[k] = static_cast<uint8_t>(rb(OV(0x00173d00u) + k));
     S.enabled = static_cast<int32_t>(ru(OV(0x00169ff0u) + 0x10)) != 0;
+    {  // the pass's view (0x294240's stack: mat4_identity, vec3_scale(camera, -1024), w 1, mat4_mul by 0x166cc0)
+        Mat4 m;
+        mat4_identity(m);
+        vec3_scale(m.r[3], *static_cast<const Vec4*>(ee_ram_ptr(OV(0x00166dc0u))), -1024.0f);
+        m.r[3].w = 1.0f;
+        mat4_mul(m, *static_cast<const Mat4*>(ee_ram_ptr(OV(0x00166cc0u))), m);
+        for (int r = 0; r < 4; ++r) {
+            S.view[static_cast<size_t>(4 * r)] = m.r[r].x;
+            S.view[static_cast<size_t>(4 * r + 1)] = m.r[r].y;
+            S.view[static_cast<size_t>(4 * r + 2)] = m.r[r].z;
+            S.view[static_cast<size_t>(4 * r + 3)] = m.r[r].w;
+        }
+    }
     S.valid = true;
 }
 
 // orig: (host) see mrp_tfrag_gpu.h
 const TfragSnapshot& tfrag_snapshot() { return g_tsnap; }
 
+// orig: (host) see mrp_tfrag_gpu.h
+void tfrag_snapshot_widen(float w) {
+    TfragSnapshot& S = g_tsnap;
+    const float wy = render_view_cull_widen_y();
+    if (!S.valid || !(w > 1.0f || wy > 1.0f)) return;
+    if (w > 1.0f) {
+        S.widen = w;
+        S.c24[0] = S.c24[0] * w;
+        S.c26[0] = std::sqrt(1.0f + S.c24[0] * S.c24[0]);
+        for (auto& row : S.clip) row[0] = row[0] / w;
+    }
+    if (wy > 1.0f) {
+        S.c24[1] = S.c24[1] * wy;
+        S.c26[1] = std::sqrt(1.0f + S.c24[1] * S.c24[1]);
+        for (auto& row : S.clip) row[1] = row[1] / wy;
+    }
+}
+
 // orig: (host) see mrp_tfrag_gpu.h: 0x294368's per-entry work, in its order and with its VU0 macro operations (vu0_macro.h lanes: the
 // VU float rules), the chain's order kept: the entries in the table's order with their LOD code, then those its box test sends to the
 // clipping program (code 2; the list holds 127, the next ones are not drawn)
-void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::vector<std::pair<uint32_t, uint8_t>>& out) {
+void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::vector<std::pair<uint32_t, uint8_t>>& out) { tfrag_decide_at(L, S, check, out, nullptr); }
+
+// orig: (host) see mrp_world_wiiu.inc
+void tfrag_decide_at(const TfragLevel& L, const TfragSnapshot& S, bool check, std::vector<std::pair<uint32_t, uint8_t>>& out, const EePages* pages) {
+    const EeRead mr{pages};
     using namespace vu0m;
     out.clear();
     if (!L.ok || !S.valid || !S.enabled || L.count == 0) return;
@@ -687,7 +746,7 @@ void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::
     std::vector<uint32_t> clip_list;
     for (uint32_t k = 0; k < L.count; ++k) {
         const uint32_t e = L.table + 0x40 * k;
-        const float sph[4] = {rf(e), rf(e + 4), rf(e + 8), rf(e + 12)};
+        const float sph[4] = {mr.f(e), mr.f(e + 4), mr.f(e + 8), mr.f(e + 12)};
         float v2[3];
         for (int l = 0; l < 3; ++l) v2[l] = sub(sph[l], c28[l]);
         const float r = sph[3];
@@ -698,7 +757,7 @@ void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::
             a = madd(a, S.rot[1][static_cast<size_t>(l)], v2[1]);
             rv[l] = madd(a, S.rot[2][static_cast<size_t>(l)], v2[2]);
         }
-        const uint32_t cell = rb(e + 0x3b), mask = rb(e + 0x3a);
+        const uint32_t cell = mr.b(e + 0x3b), mask = mr.b(e + 0x3a);
         if (cell >= 0x80 || (mask & S.zone[cell]) == 0) continue;
         const float v8x = mul(S.c26[0], r), v8y = mul(S.c26[1], r);
         const float v1x = add(v3x, rv[2]), v1y = add(v3y, rv[2]);
@@ -718,12 +777,12 @@ void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::
         if (across) {
             // the box test (L_294978): the 8 corners (s16 at data + *(u16)(e + 0x38), x 64) through the clip matrix, VCLIPW unscaled (all
             // outside one plane: culled) and scaled by vf22.xy (any outside: the clipping program)
-            const uint32_t data = ru(e + 0x10);
-            const uint32_t at = rh(e + 0x38) + data;
+            const uint32_t data = mr.u(e + 0x10);
+            const uint32_t at = mr.h(e + 0x38) + data;
             uint32_t and_u = 0x3f, or_s = 0;
             for (uint32_t c = 0; c < 8; ++c) {
                 float cp[3];
-                for (uint32_t l = 0; l < 3; ++l) cp[l] = static_cast<float>(static_cast<int32_t>(static_cast<int16_t>(rh(at + 8 * c + 2 * l))) * 64);
+                for (uint32_t l = 0; l < 3; ++l) cp[l] = static_cast<float>(static_cast<int32_t>(static_cast<int16_t>(mr.h(at + 8 * c + 2 * l))) * 64);
                 Vf p;
                 for (int l = 0; l < 4; ++l) {
                     float a = mul(m18[0][l], cp[0]);
@@ -748,7 +807,7 @@ void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::
         }
         uint8_t code;
         auto le0 = [](int32_t a, int32_t b) { return static_cast<int32_t>(static_cast<uint32_t>(a) - static_cast<uint32_t>(b)) <= 0; };  // (sub; blez)
-        if (rb(e + 0x27) != 0 || le0(band[0], zm)) code = 0x06;
+        if (mr.b(e + 0x27) != 0 || le0(band[0], zm)) code = 0x06;
         else if (le0(band[0], zp)) code = 0x08;
         else if (le0(band[1], zm)) code = 0x0a;
         else if (le0(band[1], zp)) code = 0x0e;
@@ -1747,4 +1806,66 @@ void tfrag_gpu_readback(const TfragGpuFrame& f, uint32_t vertex_bytes, std::vect
     glBindBuffer(kSsbo, 0);
 }
 
+// ---- the Wii U's world preparation on its worker (mrp_world_wiiu.inc) ----------------------------------------------------------
+
+// orig: (host) see mrp_world_wiiu.inc: the table (0x40 bytes an entry) and each entry's box (8 corners of 3 halfwords at its data +
+// *(u16)(entry + 0x38))
+void tfrag_pages_note(const TfragLevel& L, EePages& pg) {
+    if (!L.ok || L.table == 0) return;
+    pg.note(L.table, 0x40 * L.count);
+    for (uint32_t k = 0; k < L.count; ++k) {
+        const uint32_t e = L.table + 0x40 * k;
+        const uint32_t data = ru(e + 0x10);
+        if (data != 0) pg.note(rh(e + 0x38) + data, 0x40);
+    }
+}
+
+namespace {
+// (the Wii U port) the tfrag entries relit since the last update (the EE table's indices); `over` past 4096 notes
+std::vector<uint32_t> g_ttouch;
+bool g_ttouch_over = false;
+}  // namespace
+
+// orig: (host) see mrp_world_wiiu.inc
+void tfrag_colours_touch(uint32_t index) {
+    if (g_ttouch_over) return;
+    if (g_ttouch.size() >= 4096) {
+        g_ttouch_over = true;
+        return;
+    }
+    if (g_ttouch.empty() || g_ttouch.back() != index) g_ttouch.push_back(index);
+}
+
+// orig: (host) see mrp_world_wiiu.inc: the noted entries in their colours' order (tfrag_colours_update's dirty ranges merge in it)
+void tfrag_colours_update_touched(TfragColours& c, const TfragLevel& L, bool drop) {
+    const bool none = g_ttouch.empty() && !g_ttouch_over;
+    if (drop || none) {
+    } else if (g_ttouch_over || c.level != &L || c.mirror.size() != L.colour_words) {
+        tfrag_colours_update(c, L);
+    } else {
+        std::vector<const TfragEntryGpu*> es;
+        for (uint32_t k : g_ttouch)
+            if (k < L.by_ee.size() && L.by_ee[k] >= 0) es.push_back(&L.entries[static_cast<size_t>(L.by_ee[k])]);
+        std::sort(es.begin(), es.end(), [](const TfragEntryGpu* a, const TfragEntryGpu* b) { return a->colour_slot < b->colour_slot; });
+        es.erase(std::unique(es.begin(), es.end()), es.end());
+        ++c.updates;
+        for (const TfragEntryGpu* e : es) {
+            if (!e->ok || e->colour_n == 0) continue;
+            const void* p = ee_ram_ptr_read(e->colour_ee);
+            if (p == nullptr) continue;
+            uint32_t* m = c.mirror.data() + e->colour_slot;
+            if (std::memcmp(m, p, 4 * e->colour_n) == 0) continue;
+            std::memcpy(m, p, 4 * e->colour_n);
+            ++c.entries_changed;
+            if (!c.dirty.empty() && c.dirty.back().first + c.dirty.back().second == e->colour_slot) c.dirty.back().second += e->colour_n;
+            else c.dirty.push_back({e->colour_slot, e->colour_n});
+            c.dirty_words.insert(c.dirty_words.end(), m, m + e->colour_n);
+        }
+    }
+    g_ttouch.clear();
+    g_ttouch_over = false;
+}
+
 }  // namespace rac1::mrpw
+
+#include "mrp_tfrag_gpu_vs.inc"

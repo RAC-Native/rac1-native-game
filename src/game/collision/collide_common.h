@@ -19,11 +19,17 @@ namespace rac1 {
 namespace collide_detail {
 
 // VU0 macro-mode lane arithmetic as the interpreter models it (operands and results clamped)
-[[maybe_unused]] static float qadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
-[[maybe_unused]] static float qsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
-[[maybe_unused]] static float qmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
-[[maybe_unused]] static float qmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
-[[maybe_unused]] static float qmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
+// (the Wii U: the five forced inline - its game step, port/wiiu 2026-11; elsewhere as before)
+#if defined(__WIIU__)
+#define RAC1_COLL_QOP RAC1_HOT_INLINE
+#else
+#define RAC1_COLL_QOP [[maybe_unused]] static
+#endif
+RAC1_COLL_QOP float qadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
+RAC1_COLL_QOP float qsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
+RAC1_COLL_QOP float qmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
+RAC1_COLL_QOP float qmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
+RAC1_COLL_QOP float qmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
 [[maybe_unused]] static uint32_t fbits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 [[maybe_unused]] static float qdiv(float s, float t) {
     const float a = vuc(s), b = vuc(t);

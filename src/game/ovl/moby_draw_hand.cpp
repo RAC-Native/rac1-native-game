@@ -677,7 +677,7 @@ L_256668: {
     t8 &= 0x2c00;
     n >>= 4;
     spr_dma_from(t9, t8, n);
-    if (g_moby_draw_observer != nullptr) g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u);  // (host)
+    if (g_moby_draw_observer != nullptr) g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u, nullptr, 0u);  // (host)
     t9 += n << 4;
     t8 += SPR;
 }

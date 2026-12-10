@@ -1,9 +1,11 @@
 // orig: (host) The MRP moby renderer (see mrp_moby_renderer.h).
 #include <game/hero/hero.h>
 #include <game/render/mrp_moby_renderer.h>
+#include "mrp_moby_backend.inc"
 #include <game/enhance/session.h>
 #include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
+#include <game/render/vec_room.h>
 #include <profiler/host_profiler.h>
 #include <jobs/job_pool.h>
 
@@ -19,10 +21,13 @@
 #include <game/render/mrp_world_assets.h>
 #include <game/render/render_toggles.h>
 #include <game/render/render_view.h>
+#include <runtime/kernel/load_prof.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
+#include <runtime/kernel/ee_memory.h>
+#include "io/host_endian.h"
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 
@@ -117,28 +122,12 @@ void draw_ids_reserve(size_t n) {
 
 // ---- the GPU data of a class -----------------------------------------------------------------
 
-// One GPU vertex: a VU1 slot of a packet as the kick program sends it (its position, colour, UV are
-// the slot's: the asset's kick ops never mix slots but for STQ's second Q factor, kept as q2).
-// The slot's skinning record: bind position, normal angles, vertex colour, the VU0 matrix it is
-// skinned with as <= 3 weighted joints (n 1: the joint's matrix itself; 2 / 3: the VU0 blend
-// M[j0] w0 + M[j1] w1 (+ M[j2] w2), in that order).
-struct GpuVertex {
-    int16_t pos[3];
-    uint16_t normal;  // the angle bytes n0 | n1 << 8
-    uint8_t joint[3];
-    uint8_t n;
-    uint8_t weight[3];
-    uint8_t flags;  // 1: STQ x the Q of the q2 slot
-    uint8_t rgba[4];
-    int16_t uv[2];
-    int16_t q2pos[3];
-    int16_t pad0;
-    uint8_t q2joint[3];
-    uint8_t q2n;
-    uint8_t q2weight[3];
-    uint8_t pad1;
-};
-static_assert(sizeof(GpuVertex) == 40);
+// the GPU vertex, the frame's parts, draw commands and batches: mrp_moby_backend.inc (the backends' boundary)
+using mrpm::Batch;
+using mrpm::DrawCmd;
+using mrpm::GpuVertex;
+using mrpm::Key;
+using mrpm::PartGpu;
 
 // a slot's skinning record resolved through the VU0 matrix memory
 struct SlotRec {
@@ -197,6 +186,7 @@ struct Level {
     bool gl_loaded = false;
     bool vk_loaded = false;
     bool missing = false;  // (the level's assets not there: not looked for again every frame)
+    std::vector<std::shared_ptr<const texture_mods::Image>> rep;  // (the mods' replacements of `textures`, texture_mods.h; none: nullptr)
     std::vector<mrp::Texture> textures;
     std::vector<int> tex_bucket, tex_layer;
     std::vector<Bucket> buckets;
@@ -233,6 +223,7 @@ struct Level {
     vk::GpuBuffer vk_ibo{};
 };
 Level g_level;
+uint64_t g_level_loads = 0;  // (load_level's count: the backends' LevelView::loads)
 
 // ---- statistics (reported at the end) ----
 struct Stats {
@@ -698,6 +689,24 @@ bool import_incremental(Level& L) {
     return true;
 }
 
+// orig: (host) the texels of one layer's mip level of a texture array (level l: max(1, w >> l) x max(1, h >> l)): the palette (its
+// CSM1 order) applied, RGBA bytes in memory order on any host (Texture::palette's); a level the texture lacks: transparent black
+void bucket_texels(const Level& L, const Bucket& b, size_t layer, uint32_t l, std::vector<uint32_t>& px) {
+    auto csm1 = [](uint32_t i) { return ((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i; };
+    const mrp::Texture& t = L.textures[static_cast<size_t>(b.textures[layer])];
+    const uint32_t w = std::max(1u, b.w >> l), h = std::max(1u, b.h >> l);
+    px.assign(static_cast<size_t>(w) * h, 0u);
+    if (const size_t i = static_cast<size_t>(b.textures[layer]); i < L.rep.size() && L.rep[i] != nullptr) {  // (a mod's replacement)
+        const texture_mods::Image& r = *L.rep[i];
+        if (l < r.mips.size() && r.mips[l].size() == px.size()) px = r.mips[l];
+        return;
+    }
+    uint32_t pal[256];
+    for (uint32_t i = 0; i < 256; ++i) pal[i] = t.palette[csm1(i)];
+    if (l < t.mips.size() && t.mips[l].size() >= static_cast<size_t>(w) * h)
+        for (size_t k = 0; k < px.size(); ++k) px[k] = pal[t.mips[l][k]];
+}
+
 // orig: (host) the level's moby textures (textures.mrpt) decoded to RGBA (palette[CSM1 index], the GS's
 // 0..0x80 alpha kept) into one texture array per size, every mip
 void load_textures(Level& L) {
@@ -719,9 +728,9 @@ void load_textures(Level& L) {
             t.index = static_cast<uint32_t>(L.textures.size());
             if (s < raw.size() && !raw[s].mips.empty() && raw[s].mips[0].size() >= 0x430) {
                 const std::vector<uint8_t>& b = raw[s].mips[0];
-                std::memcpy(&t.width, &b[0x18], 4);
-                std::memcpy(&t.height, &b[0x1c], 4);
-                std::memcpy(t.palette.data(), &b[0x30], 0x400);
+                t.width = le32(&b[0x18]);  // (the armor file's bytes: little-endian)
+                t.height = le32(&b[0x1c]);
+                std::memcpy(t.palette.data(), &b[0x30], 0x400);  // (RGBA bytes, as Texture::palette holds them on any host)
                 size_t at = 0x430;
                 uint32_t w = t.width, h = t.height;
                 while (w > 0 && h > 0 && w <= 1024 && h <= 1024 && at + static_cast<size_t>(w) * h <= b.size()) {
@@ -750,7 +759,8 @@ void upload_buckets(Level& L, size_t first) {
     std::vector<uint32_t> px;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
-    std::vector<std::shared_ptr<const texture_mods::Image>> rep(L.textures.size());
+    auto& rep = L.rep;  // (kept: bucket_texels reads them)
+    rep.assign(L.textures.size(), nullptr);
     if (texture_mods::on())
         for (size_t i = first; i < L.textures.size(); ++i) {
             const mrp::Texture& t = L.textures[i];
@@ -783,6 +793,9 @@ void upload_buckets(Level& L, size_t first) {
         while ((b.w >> maxl) > 0 && (b.h >> maxl) > 0 && maxl < b.levels) ++maxl;
         b.levels = std::max(1u, std::min(b.levels, maxl));
         const uint32_t layers = static_cast<uint32_t>(b.textures.size());
+#if defined(__WIIU__)
+        continue;  // (the Wii U: the GX2 backend makes its texture arrays from the level's data, mrpm::bucket_texels)
+#endif
         if (vk::is_active()) {
             vk::create_image(b.w, b.h, VK_FORMAT_R8G8B8A8_UNORM,
                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
@@ -798,17 +811,9 @@ void upload_buckets(Level& L, size_t first) {
             glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(b.levels) - 1);
         }
         for (size_t layer = 0; layer < b.textures.size(); ++layer) {
-            const mrp::Texture& t = L.textures[static_cast<size_t>(b.textures[layer])];
-            const texture_mods::Image* r = rep[static_cast<size_t>(b.textures[layer])].get();
-            uint32_t pal[256];
-            for (uint32_t i = 0; i < 256; ++i) pal[i] = t.palette[csm1(i)];
             for (uint32_t l = 0; l < b.levels; ++l) {
                 const uint32_t w = std::max(1u, b.w >> l), h = std::max(1u, b.h >> l);
-                px.assign(static_cast<size_t>(w) * h, 0u);
-                if (r != nullptr) {
-                    if (l < r->mips.size() && r->mips[l].size() == px.size()) px = r->mips[l];
-                } else if (l < t.mips.size() && t.mips[l].size() >= static_cast<size_t>(w) * h)
-                    for (size_t k = 0; k < px.size(); ++k) px[k] = pal[t.mips[l][k]];
+                bucket_texels(L, b, layer, l, px);
                 if (vk::is_active()) {
                     vk::upload_image_2d(b.vk_tex, px.data(), px.size() * 4, 0, 0, static_cast<int>(w), static_cast<int>(h), 0, static_cast<uint32_t>(layer), l);
                 } else {
@@ -818,7 +823,9 @@ void upload_buckets(Level& L, size_t first) {
             }
         }
     }
+#if !defined(__WIIU__)  // (the Wii U: no GL - glad's functions never loaded, a call jumps to 0)
     if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+#endif
 }
 
 void free_level(Level& L) {
@@ -838,25 +845,43 @@ void free_level(Level& L) {
 }
 
 // orig: (host) the level's assets: every class file (by o_class), the armor, the textures
+// (the Wii U's bring-up: each step's first time on the log, flushed - where a first frame stops)
+#if defined(__WIIU__)
+#define MRP_WIIU_ONCE(s)                                              \
+    do {                                                              \
+        static bool done_ = false;                                    \
+        if (!done_) {                                                 \
+            done_ = true;                                             \
+            std::fprintf(stderr, "[wiiu-trace] mrp mobys: %s\n", s); \
+            std::fflush(stderr);                                      \
+        }                                                             \
+    } while (0)
+#else
+#define MRP_WIIU_ONCE(s) (void)0
+#endif
+
 void load_level(int id) {
     free_level(g_level);
     Level& L = g_level;
     L.id = id;
     const std::string dir = asset_root() + "/" + mrpw::level_dir_name(id);
-    if (!std::filesystem::is_directory(dir)) {
+    std::error_code ec;  // (no exceptions: the Wii U's file system answers some calls with errors)
+    if (!std::filesystem::is_directory(dir, ec)) {
         std::fprintf(stderr, "[mrp] no MRP moby assets for level %d (%s): run setup.sh\n", id, dir.c_str());
         L.missing = true;
         return;
     }
     const double t0 = now_ms();
-    for (const auto& de : std::filesystem::directory_iterator(dir)) {
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::filesystem::directory_entry& de = *it;
         if (de.path().extension() != ".mrpm") continue;
         auto c = std::make_unique<mrp::MobyClass>();
         if (mrp::read_class(de.path().string(), *c)) L.files[c->o_class] = std::move(c);
     }
     const std::string ad = asset_root() + "/armor";
-    if (std::filesystem::is_directory(ad))
-        for (const auto& de : std::filesystem::directory_iterator(ad)) {
+    if (std::filesystem::is_directory(ad, ec))
+        for (std::filesystem::directory_iterator it(ad, ec), end; !ec && it != end; it.increment(ec)) {
+            const std::filesystem::directory_entry& de = *it;
             if (de.path().extension() != ".mrpm") continue;
             auto c = std::make_unique<mrp::MobyClass>();
             if (mrp::read_class(de.path().string(), *c) && !c->packets.empty()) {
@@ -873,10 +898,23 @@ void load_level(int id) {
         if (mrp::read_class(path, *c) && !c->packets.empty()) L.guest = std::move(c);
         else std::fprintf(stderr, "[mrp] no guest class %s\n", path.c_str());
     }
+    MRP_WIIU_ONCE("classes read");
+#if defined(__WIIU__)  // (RAC1_LOAD_PROF: the load's parts)
+    const double t_cls = now_ms();
+#endif
     load_textures(L);
+    MRP_WIIU_ONCE("textures read");
+#if defined(__WIIU__)
+    if (std::getenv("RAC1_LOAD_PROF") != nullptr)
+        std::printf("[load] mrp mobys: %zu classes read %.0f ms, textures %.0f ms\n", L.files.size(), t_cls - t0, now_ms() - t_cls);
+#endif
+    ++g_level_loads;
     if (vk::is_active()) {
         L.vk_loaded = true;
     } else {
+#if defined(__WIIU__)
+        L.gl_loaded = true;  // (the Wii U: no GL; the GX2 backend makes its buffers and textures from the level's data)
+#else
         glGenVertexArrays(1, &L.vao);
         glGenBuffers(1, &L.vbo);
         rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.vbo, "MRP mobys: meshes");
@@ -901,10 +939,12 @@ void load_level(int id) {
         glEnableVertexAttribArray(8);
         glBindVertexArray(0);
         L.gl_loaded = true;
+#endif
     }
     L.loaded = true;
     std::printf("[mrp] level %d: %zu moby classes, %zu armor classes, %zu textures in %zu arrays (%.0f ms)\n", id, L.files.size(), L.armor.size(), L.textures.size(),
                 L.buckets.size(), now_ms() - t0);
+    if (load_prof_on()) std::printf("[load] %s: %u MB in use\n", "the mobys' level assets", host_mem_mb());
 }
 
 // orig: (host) the class header in EE memory -> its asset: the level's loaded classes (0x197300: headers
@@ -1681,39 +1721,6 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
 
 // ---- per-frame state ---------------------------------------------------------------------------
 
-struct PartGpu {
-    float clip[16];
-    float rows[16];
-    float light[32];
-    float sub[4];
-    int32_t info[4];
-};
-static_assert(sizeof(PartGpu) == 4 * (16 + 16 + 32 + 4 + 4));
-
-struct DrawCmd {  // DrawElementsIndirectCommand
-    uint32_t count, instances, first_index;
-    int32_t base_vertex;
-    uint32_t base_instance;
-};
-
-// the GL state of a run of draws
-struct Key {
-    int bucket = -1;
-    uint32_t sampler = 0;
-    uint64_t prim = 0, test = 0, alpha = 0, zbuf = 0;
-    bool deferred = false;  // the draw loop's second pass (the mobys whose drop shadow is seen): drawn after the shadows
-    bool caster_only = false;  // a moby outside the view (the casters' cache): drawn into the shadow maps only
-    uint32_t rt = 0;  // a moby drawn into a render target (MrpMoby::rt): its address; drawn there by mrp_moby_draw_target only
-    // the boot's title main menu's boxes (MrpMoby::other_view, Frame::title_menu): drawn in the game's own 4:3 projection (mode 1)
-    // over the scene's mobys in the world's, cut at the 4:3 frame; never casters
-    bool own_view = false;
-    bool operator==(const Key&) const = default;
-};
-struct Batch {
-    Key key;
-    uint32_t first = 0, count = 0;  // into the frame's draw commands
-};
-
 struct Frame {
     bool active = false;
     bool title = false, menu = false, title_menu = false;
@@ -1891,7 +1898,11 @@ void mrp_world_view_proj(float out[16]) { std::memcpy(out, glm::value_ptr(world_
 
 // orig: (host) see mrp_moby_renderer.h
 bool mrp_moby_ready() {
+#if defined(__WIIU__)
+    return g_moby_renderer == MobyRenderer::kMrp && mrp_moby_gx2_ready() && g_level.loaded && g_level.id == moby_level_id();
+#else
     return g_moby_renderer == MobyRenderer::kMrp && (vk::is_active() ? g_vk_moby.inited : g_prog != 0) && g_level.loaded && g_level.id == moby_level_id();
+#endif
 }
 
 // orig: (host) see mrp_moby_renderer.h
@@ -1904,12 +1915,17 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
     g_frame.active = false;
     g_prog_marks.clear();
     if (g_moby_renderer != MobyRenderer::kMrp || title) return;
+#if defined(__WIIU__)
+    if (!mrp_moby_gx2_ready()) return;  // (the Wii U: the GX2 backend's shaders, ports/wiiu/game/mrp_moby_gx2.cpp)
+#else
     if (vk::is_active()) {
         if (!init_vk()) return;
     } else {
         if (!init_gl()) return;
     }
+#endif
     const int id = moby_level_id();
+    MRP_WIIU_ONCE("begin_frame");
     const int guest = g_mrp_guest_class.load();  // (the free hoverboard's class asked for after the level's load: loaded again with it)
     const bool guest_new = guest >= 0 && guest != g_level.guest_key && guest / 10000 != id;
     const bool imports_new = g_imports_gen.load() != g_level.imports_gen;  // (the import list changed: a session's classes)
@@ -1957,7 +1973,7 @@ std::vector<ClassGpu*> g_frame_classes;     // the frame's mobys' classes (class
 
 // orig: (host) one part's PartPre (no state of its own: any thread)
 void part_pre(const MrpFrame& f, const MrpMoby& m, const ClassGpu* cg, const MrpPart& part, const ViewInverse& vinv, const glm::dmat4& vp, bool turned,
-              const glm::mat3& turn, PartPre& out) {
+              const glm::mat3& turn, PartPre& out, bool extras = true) {
     glm::dmat4 W(1.0);
     out.rows_ok = world_of_rows(vinv, part.model_to_view, W);
     if (!out.rows_ok) {  // (a singular view: the moby's own transform, 0x2559c0's inputs)
@@ -1979,6 +1995,7 @@ void part_pre(const MrpFrame& f, const MrpMoby& m, const ClassGpu* cg, const Mrp
         out.light[4] = static_cast<float>(t.y);
         out.light[8] = static_cast<float>(t.z);
     }
+    if (!extras) return;  // ((2026-11-09) the Wii U without the modern lighting: its position and radius read by nothing)
     out.pos = glm::vec3(W[3]) / static_cast<float>(W[3].w != 0.0 ? W[3].w : 1.0);
     out.rad = part_radius(cg, W);
 }
@@ -2120,6 +2137,8 @@ void build_frame() {
     F.rt_views.clear();
     const MrpFrame& f = mrp_scene_draw();
     for (uint32_t i = 0; i < 0x200; ++i) F.normals[i] = lwc1(OV(0x00166080) + 4 * i);  // the normal table (the overlay's 0x166080: 256 x 2 floats)
+    F.joints_all.clear();
+    vec_room_zeroed(F.joints_all, f.joints.size());  // (the Wii U: the frame's poses - ~0.6 MB on Kerwan - into zeroed cache lines, vec_room.h)
     F.joints_all.assign(f.joints.begin(), f.joints.end());
     F.mode = F.menu ? 1 : g_mrp_moby_projection;
     F.fog_min = f.proj[0].x;
@@ -2174,6 +2193,14 @@ void build_frame() {
         g_part_pre_first[f.mobys.size()] = slots;
         if (g_part_pre.size() < slots) g_part_pre.resize(slots);
     }
+    // ((2026-11-09) the Wii U without the modern lighting: the parts' positions, radii, world matrices, owners, mobys, references and
+    // the light editor's frames - read by the modern lighting's casters, the PC's ray tracing, its light editor and its checks alone -
+    // not made: ~3 ms of Kerwan's mobys' prepare, which the game's update waits for)
+#if defined(__WIIU__)
+    const bool extras = g_modern_shadows != 0;
+#else
+    const bool extras = true;
+#endif
     jobs::parallel_for(f.mobys.size(), 8, [&](size_t b, size_t e) {
         for (size_t mi = b; mi < e; ++mi) {
             const MrpMoby& m = f.mobys[mi];
@@ -2183,7 +2210,7 @@ void build_frame() {
             for (uint32_t k = 0; k < nparts; ++k) {
                 const uint32_t pk = m.first_packet + k;
                 if (pk >= cg->packets.size() || cg->asset->packets[pk].lod == 2) continue;
-                part_pre(f, m, cg, f.parts[m.part_first + k], vinv, vp, turned, turn, g_part_pre[g_part_pre_first[mi] + k]);
+                part_pre(f, m, cg, f.parts[m.part_first + k], vinv, vp, turned, turn, g_part_pre[g_part_pre_first[mi] + k], extras);
             }
         }
     });
@@ -2264,7 +2291,7 @@ void build_frame() {
         }
         // the sub-mesh colour (0x255870 over the chain, the record's +0xbc alpha: mrp_scene_asset)
         float sub[4] = {static_cast<float>(lbu(m.moby + 0x90)), static_cast<float>(lbu(m.moby + 0x91)), static_cast<float>(lbu(m.moby + 0x92)),
-                        static_cast<float>(f.records[m.record_first + 0xbc])};
+                        static_cast<float>(f.records[m.record_first + ee_byte_addr(0xbc)])};  // (the record holds host-order words: its PS2 byte +0xbc)
         const uint32_t nparts = std::min(m.part_count, m.packet_count);
         static const uint32_t trace_moby = std::getenv("RAC1_MRP_TRACE_MOBY") != nullptr ? static_cast<uint32_t>(std::strtoul(std::getenv("RAC1_MRP_TRACE_MOBY"), nullptr, 0)) : 0;  // (testing)
         if (trace_moby == 1 && m.part_count > 0 && f.parts[m.part_first].has_gs_state) {  // (testing: every moby's own GS registers)
@@ -2321,14 +2348,17 @@ void build_frame() {
             P.info[2] = tint ? 1 : 0;
             P.info[3] = part.mscal == 0x00a ? 1 : 0;  // the clipping program: the fog per vertex
             const uint32_t part_index = static_cast<uint32_t>(F.parts.size());
+            vec_room_zeroed(F.parts, 1);
             F.parts.push_back(P);
+            if (extras) {
             F.part_pos.push_back(pre.pos);
             F.part_rad.push_back(pre.rad);
             F.part_own.push_back(own_view ? 1 : 0);
             F.part_w.push_back(glm::mat4(W));
             F.part_moby.push_back(m.moby);
             F.refs.push_back({mi, cg, pk, part_index, tint, test, alpha});
-            if (!own_view && !m.rt && (F.xf.empty() || F.xf.back().moby != m.moby)) {  // (the moby's first part: its frame for the light editor)
+            }
+            if (extras && !own_view && !m.rt && (F.xf.empty() || F.xf.back().moby != m.moby)) {  // (the moby's first part: its frame for the light editor)
                 Frame::MobyXf x;
                 x.moby = m.moby;
                 x.class_id = m.class_id;
@@ -2376,6 +2406,7 @@ void build_frame() {
                 uint32_t slot = 0;  // (an emissive surface's or a material's slot: the command's fourth word)
                 if (emis && pi.local >= 0)
                     if (const auto es = g_memis.slot.find(emis_key(m.class_id, pi.local)); es != g_memis.slot.end()) slot = es->second;
+                vec_room_zeroed(F.cmds, 4);
                 F.cmds.insert(F.cmds.end(), {part_index, word, pi.layer, slot});
                 Key key;
                 key.bucket = pi.bucket;
@@ -2396,6 +2427,7 @@ void build_frame() {
                     F.batches.push_back(Batch{key, static_cast<uint32_t>(F.draws.size()), 0});
                     b = &F.batches.back();
                 }
+                vec_room_zeroed(F.draws, 1);
                 F.draws.push_back(DrawCmd{run.count, 1, run.first_index, 0, ci});
                 ++b->count;
                 ++g_st.draws;
@@ -3349,10 +3381,12 @@ void prepare_frame(const gs::Viewport* vp) {
     const double t0 = now_ms();
     build_frame();
     extrap_note_build();
+#if !defined(__WIIU__)  // (the Wii U: the GX2 backend reads the frame at its draw, mrpm::frame_view)
     if (!vk::is_active()) {
         upload_frame();
         if (g_env_check) shader_check(vp);
     }
+#endif
     ++g_st.frames;
     g_st.prof_build_ms += now_ms() - t0;
 }
@@ -3361,7 +3395,10 @@ void prepare_frame(const gs::Viewport* vp) {
 
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_prepare(const gs::Viewport* vp) {
-    if (g_frame.active) prepare_frame(vp);
+    if (!g_frame.active) return;
+    MRP_WIIU_ONCE("prepare");
+    prepare_frame(vp);
+    MRP_WIIU_ONCE("prepared");
 }
 
 // orig: (host) see mrp_moby_renderer.h
@@ -3415,6 +3452,9 @@ void mrp_moby_extrap_apply() {
 
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
+#if defined(__WIIU__)
+    return;  // (the Wii U: mrp_moby_gx2_draw, ports/wiiu/game/mrp_moby_gx2.h)
+#endif
     if (!g_frame.active) return;
     prepare_frame(vp);
     const double t0 = now_ms();
@@ -3440,6 +3480,9 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
 
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_draw_target(uint32_t moby, uint64_t xyoffset, uint64_t zbuf, int w, int h) {
+#if defined(__WIIU__)
+    return;  // (the Wii U: the render targets' mobys not drawn yet)
+#endif
     if (!g_frame.active || moby == 0) return;
     prepare_frame(nullptr);
     const auto it = g_frame.rt_views.find(moby);
@@ -3469,6 +3512,9 @@ void mrp_moby_draw_reflect() {
 
 // orig: (host) see mrp_lighting.h
 void mrp_moby_draw_casters(const float* light_vp, const float* sphere, const float* within) {
+#if defined(__WIIU__)
+    return;  // (the Wii U: no modern lighting)
+#endif
     if (!g_frame.active || !g_frame.built) return;
     draw_casters(light_vp, sphere, within);
 }
@@ -4254,6 +4300,69 @@ uint32_t mrp_moby_class_local_textures(int o_class) {
     return bits;
 }
 
+// ---- the backends' accessors (mrp_moby_backend.inc) ---------------------------------------------------------------------
+
+namespace mrpm {
+
+// orig: (host) see mrp_moby_backend.inc
+bool frame_view(FrameView& out) {
+    const Frame& F = g_frame;
+    if (!F.active || !F.built) return false;
+    out.serial = g_st.frames;
+    out.mode = F.mode;
+    out.menu = F.menu;
+    out.title_menu = F.title_menu;
+    out.parts = &F.parts;
+    out.cmds = &F.cmds;
+    out.draws = &F.draws;
+    out.batches = &F.batches;
+    out.joints = &F.joints_all;
+    out.normals = F.normals;
+    out.proj = F.proj;
+    std::memcpy(out.offset, F.offset, sizeof out.offset);
+    out.fog_min = F.fog_min;
+    out.env_xyoff = F.env_xyoff;
+    return true;
+}
+
+// orig: (host) see mrp_moby_backend.inc
+bool level_view(LevelView& out) {
+    const Level& L = g_level;
+    if (!L.loaded) return false;
+    out.id = L.id;
+    out.loads = g_level_loads;
+    out.table_hash = L.table_hash;
+    out.verts = &L.verts;
+    out.indices = &L.indices;
+    out.buckets = L.buckets.size();
+    return true;
+}
+
+// orig: (host) see mrp_moby_backend.inc
+BucketInfo bucket_info(size_t bucket) {
+    BucketInfo r;
+    if (bucket >= g_level.buckets.size()) return r;
+    const Bucket& b = g_level.buckets[bucket];
+    r.w = b.w;
+    r.h = b.h;
+    r.levels = b.levels;
+    r.layers = static_cast<uint32_t>(b.textures.size());
+    return r;
+}
+
+// orig: (host) see mrp_moby_backend.inc
+void bucket_texels(size_t bucket, uint32_t layer, uint32_t level, std::vector<uint32_t>& px) {
+    px.clear();
+    if (bucket >= g_level.buckets.size() || layer >= g_level.buckets[bucket].textures.size()) return;
+    rac1::bucket_texels(g_level, g_level.buckets[bucket], layer, level, px);
+}
+
+}  // namespace mrpm
+
+#if defined(__WIIU__)
+// orig: (host) see mrp_moby_renderer.h (the Wii U: no ray tracing)
+bool mrp_moby_rt_frame(MrpMobyRtFrame&) { return false; }
+#else
 // orig: (host) see mrp_moby_renderer.h
 bool mrp_moby_rt_frame(MrpMobyRtFrame& out) {
     Frame& F = g_frame;
@@ -4313,5 +4422,6 @@ bool mrp_moby_rt_frame(MrpMobyRtFrame& out) {
     for (const Bucket& b : L.buckets) out.buckets.push_back(reinterpret_cast<uint64_t>(b.vk_tex.view != VK_NULL_HANDLE ? b.vk_tex.view : vk::white_texture_array().view));
     return !out.runs.empty();
 }
+#endif
 
 }  // namespace rac1

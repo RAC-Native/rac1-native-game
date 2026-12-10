@@ -29,6 +29,85 @@ inline const bool g_on = [] {
 }();
 // orig: (helper) the flagged form wanted: the switch off, or the destination vf0 (an op kept for its flags)
 [[gnu::always_inline]] inline bool flagged(const Vf& d) { return !g_on || &d == vu0m::vf(); }
+}  // namespace detail
+
+#if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
+// (the Wii U, 2026-11-01: no SSE - vu0_regs.h's ops run on the SSE2 shim, every operand and result clamped with integer masks
+// through memory, ~150 instructions an op; here a lane is clamped by vuc, an op a few instructions a lane: the same values)
+namespace detail {
+// orig: (helper) vuc (ovl_common.h's: its bits, the console's fastest - RAC1_VUC_FPU its FPU-decided form)
+[[gnu::always_inline]] inline float fvuc(float x) { return vuc(x); }
+enum Op { kAdd, kSub, kMul, kMadd, kMsub };
+// orig: (helper) the op on the masked lanes of `d`: `bv` the second operand's lanes or `bs` a broadcast (not yet clamped), `c` ACC
+// (kMadd / kMsub: the product not clamped before the sum); the lanes computed from the operands first, then written
+template <int O, bool Bc>
+[[gnu::noinline]] inline void op(Vf& d, const Vf& a, const Vf* bv, float bs, int m) {
+    const Vf& c = vu0m::acc();
+    const float b0 = Bc ? fvuc(bs) : 0.0f;
+    float r[4];
+    for (int i = 0; i < 4; ++i) {
+        if ((m >> i & 1) == 0) continue;
+        const float x = fvuc(a.v[i]), y = Bc ? b0 : fvuc(bv->v[i]);
+        if constexpr (O == kAdd) r[i] = fvuc(x + y);
+        else if constexpr (O == kSub) r[i] = fvuc(x - y);
+        else if constexpr (O == kMul) r[i] = fvuc(x * y);
+        else if constexpr (O == kMadd) r[i] = fvuc(fvuc(c.v[i]) + x * y);
+        else r[i] = fvuc(fvuc(c.v[i]) - x * y);
+    }
+    for (int i = 0; i < 4; ++i)
+        if ((m >> i & 1) != 0) d.v[i] = r[i];
+}
+}  // namespace detail
+
+// orig: (helper) VADD / VSUB / VMUL and their broadcast forms, VMADD / VMSUB (broadcast, vector), the ACC forms: vu0_regs.h's
+// without the flags (to vf0, or switched off: vu0_regs.h's own)
+#define RAC1_NF_V(fn, O)                                                                     \
+    inline void fn(Vf& d, Vf& a, Vf& b, int m) {                                             \
+        if (detail::flagged(d)) return vu0m::fn(d, a, b, m);                                 \
+        detail::op<detail::O, false>(d, a, &b, 0.0f, m);                                     \
+    }
+#define RAC1_NF_BC(fn, O)                                                                    \
+    inline void fn(Vf& d, Vf& a, float b, int m) {                                           \
+        if (detail::flagged(d)) return vu0m::fn(d, a, b, m);                                 \
+        detail::op<detail::O, true>(d, a, nullptr, b, m);                                    \
+    }
+#define RAC1_NF_ABC(fn, O)                                                                   \
+    inline void fn(Vf& a, float b, int m) {                                                  \
+        if (!detail::g_on) return vu0m::fn(a, b, m);                                         \
+        detail::op<detail::O, true>(vu0m::acc(), a, nullptr, b, m);                          \
+    }
+#define RAC1_NF_AV(fn, O)                                                                    \
+    inline void fn(Vf& a, Vf& b, int m) {                                                    \
+        if (!detail::g_on) return vu0m::fn(a, b, m);                                         \
+        detail::op<detail::O, false>(vu0m::acc(), a, &b, 0.0f, m);                           \
+    }
+RAC1_NF_V(add, kAdd)
+RAC1_NF_V(sub, kSub)
+RAC1_NF_V(mul, kMul)
+RAC1_NF_BC(addbc, kAdd)
+RAC1_NF_BC(subbc, kSub)
+RAC1_NF_BC(mulbc, kMul)
+RAC1_NF_BC(maddbc, kMadd)
+RAC1_NF_BC(msubbc, kMsub)
+RAC1_NF_V(maddv, kMadd)
+RAC1_NF_V(msubv, kMsub)
+RAC1_NF_ABC(addabc, kAdd)
+RAC1_NF_ABC(subabc, kSub)
+RAC1_NF_ABC(mulabc, kMul)
+RAC1_NF_ABC(maddabc, kMadd)
+RAC1_NF_ABC(msubabc, kMsub)
+RAC1_NF_AV(addav, kAdd)
+RAC1_NF_AV(subav, kSub)
+RAC1_NF_AV(mulav, kMul)
+RAC1_NF_AV(maddav, kMadd)
+RAC1_NF_AV(msubav, kMsub)
+#undef RAC1_NF_V
+#undef RAC1_NF_BC
+#undef RAC1_NF_ABC
+#undef RAC1_NF_AV
+
+#else
+namespace detail {
 // orig: (helper) an op's lanes (vu0_regs.h's raw::value: the raw form, or the operands clamped, the op, the result clamped) into
 // the masked lanes of `d`; x, y and c (ACC, for VMADD / VMSUB) the operands' lanes as the registers hold them
 template <int K>
@@ -148,6 +227,8 @@ RAC1_HOT_INLINE void msubav(Vf& a, Vf& b, int m) {
     if (!detail::g_on) return RAC1_NF_FLAGGED(msubav)(a, b, m);
     detail::put<vu0m::raw::kMsub>(acc(), ld4(a), ld4(b), ld4(acc()), m);
 }
+
+#endif  // __WIIU__
 
 }  // namespace rac1::vu0nf
 

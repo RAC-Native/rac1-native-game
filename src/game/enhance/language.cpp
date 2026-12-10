@@ -118,9 +118,8 @@ const char* value_text(uint32_t row) {
 // orig: (none) — enhancement: the string of text `i` (I_...) written and its address returned
 uint32_t string_put(int32_t i, const char* s) {
     const uint32_t at = STRINGS + static_cast<uint32_t>(i) * STRING_SIZE;
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, s, STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_zero(at, STRING_SIZE);  // (the PS2's bytes: a big-endian host's words hold them swizzled)
+    ee_copy_in(at, s, std::min<size_t>(std::strlen(s), STRING_SIZE - 1));
     return at;
 }
 

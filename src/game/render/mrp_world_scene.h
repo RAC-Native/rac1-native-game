@@ -30,19 +30,49 @@
 
 namespace rac1::mrpw {
 
-// A GIF packet a world program kicks, as the CPU reference makes it (Kicked::hp: the positions before the projection).
-struct ScenePacket {
+// What the CPU reference keeps of a packet (the GPU path's packets have none): the kicked packet and the program's screen formula
+// as linear in hp (for a vertex behind the camera): X w = hp.x k scale.x + offset.x hp.w, k = 1 or (scr_k) the vertex's STQ q x hp.w
+// (tfrag: C0.x; shrub B: h; tie B: q)
+struct PacketCpu {
     Kicked k;
+    float scr_scale[3] = {1, 1, 1}, scr_off[3] = {0, 0, 0};
+    uint8_t scr_k = 0;
+};
+// ((2026-11-02) a ScenePacket's PacketCpu held apart, made at its first write - a value as a member was: copied whole -: the GPU path's
+// packets, thousands a frame, 148 -> ~70 bytes on the Wii U, ~1.2 MB less made and read a frame in a wide view)
+class PacketCpuBox {
+public:
+    PacketCpuBox() = default;
+    PacketCpuBox(const PacketCpuBox& o) : p_(o.p_ ? std::make_unique<PacketCpu>(*o.p_) : nullptr) {}
+    PacketCpuBox(PacketCpuBox&&) noexcept = default;
+    PacketCpuBox& operator=(const PacketCpuBox& o) {
+        if (this != &o) p_ = o.p_ ? std::make_unique<PacketCpu>(*o.p_) : nullptr;
+        return *this;
+    }
+    PacketCpuBox& operator=(PacketCpuBox&&) noexcept = default;
+    PacketCpu& get() {
+        if (!p_) p_ = std::make_unique<PacketCpu>();
+        return *p_;
+    }
+    const PacketCpu& view() const { return p_ ? *p_ : empty(); }
+    bool has() const { return p_ != nullptr; }
+private:
+    static const PacketCpu& empty() {
+        static const PacketCpu e;
+        return e;
+    }
+    std::unique_ptr<PacketCpu> p_;
+};
+
+// A GIF packet a world program kicks, as the CPU reference makes it (Kicked::hp: the positions before the projection; cpu.view()).
+struct ScenePacket {
+    PacketCpuBox cpu;
     Program prog = Program::None;
     uint16_t start = 0;
     uint32_t seq = 0;    // the draw start it belongs to (in the frame's order)
     int32_t view = -1;   // SceneFrame::views: the matrix from hp to the world (homogeneous)
     int32_t table = 0;   // the texture table its CLAMP's texture index names: 0 tfrag, 1 tie, 2 shrub
     bool state = false;  // a tie A alpha-test state packet (A+D only)
-    // the program's screen formula as linear in hp (for a vertex behind the camera): X w = hp.x k scale.x + offset.x hp.w, k = 1
-    // or (scr_k) the vertex's STQ q x hp.w (tfrag: C0.x; shrub B: h; tie B: q)
-    float scr_scale[3] = {1, 1, 1}, scr_off[3] = {0, 0, 0};
-    uint8_t scr_k = 0;
     // the GPU path (tie A; shrub A but the packets whose colours read the output buffers): `k` left empty (unless the check asked
     // for the kicks), the asset packet, the instance (SceneFrame::insts), its texture prims' A+D qwords as VU1 memory holds them
     // (SceneFrame::tex: 5 per tie slot, 4 per shrub prim)
@@ -377,6 +407,23 @@ struct SceneInput {
     uint32_t host_sections = 0xffffffffu;  // (a session's current sections: their static host meshes drawn, host_meshes_sections)
 };
 
+#if defined(__WIIU__)
+// The Wii U (MRP-lite, its scene from the static frame): a level mod's host meshes (src/formats/host_meshes.h) as the walker's scene
+// has them (emit_host_meshes). Their inputs read from EE memory and the host on the game's thread (scene_host_meshes_capture: the tie
+// pass's fog, the level's objects' models, the current sections), the packets made from them anywhere (scene_host_meshes: those bound
+// to the world index `index`, appended to `f` in the view of `a` and `camera`)
+struct HostMeshIn {
+    float fog[4] = {};
+    std::vector<HostMeshInstance> dyn;
+    uint32_t sections = 0xffffffffu;
+    bool any = false;  // (host meshes bound when captured)
+    uint32_t colour_base = 0;  // (their colours in the resident table from here: 64 words an instance, static ones then the objects')
+};
+void scene_host_meshes_capture(HostMeshIn& in);
+// the 64 colour words of host mesh instance `i` (the static ones, then the objects') as the resident table holds them (R in the low byte)
+void scene_host_mesh_colours(const HostMeshIn& in, const void* index, std::vector<uint32_t>& words);
+void scene_host_meshes(const void* index, const std::array<float, 16>& a, const std::array<float, 3>& camera, const HostMeshIn& in, SceneFrame& f);
+#endif
 // orig: (host) the frame's world scene, in two steps: the capture of the chain [chain_start, chain_end) (after the update, while the
 // game's state does not change; the frame's shadow chains copied into the input), then the build from it (any thread): the chain
 // walked to the end of its last world range, the world's packets in `out` (the sky's range: its DIRECT GIF streams and the
@@ -391,6 +438,19 @@ struct SceneAddrs {
 SceneAddrs scene_addrs();
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, const SceneAddrs& ad);
 bool scene_build(const WorldIndex& idx, const SceneInput& in, SceneFrame& out, bool reset, bool kicks);
+// orig: (host) the frame's scene without the walker (the Wii U's MRP-lite: the world VU1 programs are not in its build): the host's
+// ties / shrubs of `sf` as the GPU path's packets (as the walk emits them at its passes' ends, emit_static), in the view of the
+// projection A `a` (0x166d00) and the camera; the walker's VU state those packets take - the tie A alpha-test state packet, the shrub
+// A fog constants - read from the overlay's copies the passes' constants UNPACK (game thread: EE memory). Before them the host's tfrag
+// draws `tdraws` (tfrag_decide's (entry, code) of level `tl`; null: none), as the walk emits them at the tfrag range's end
+// (emit_tfrag_host), in the view and constants tfrag_pass_vu reads. The frame's GS registers before the world passes
+// (SceneFrame::regs) are not made (none). No sky, far variants, casters. false: no level
+bool scene_from_static(const StaticFrame& sf, const StaticLevel& sl, const std::array<float, 16>& a, const std::array<float, 3>& camera, const TfragLevel* tl,
+                       const std::vector<std::pair<uint32_t, uint8_t>>* tdraws, SceneFrame& out);
+// orig: (host) the view and the constants the frame's tfrag pass gives VU1 through its chain - what the walker's VU1 memory holds at
+// the end of the tfrag range: 5..8 (R0, R1, R2, T) and 0x290..0x29d -, read from where the chain takes them (game thread, after the
+// update: EE memory). false: not found (no tfrag pass this frame)
+bool tfrag_pass_vu(std::array<float, 16>& view, std::array<uint32_t, 4 * 14>& consts);
 // orig: (host) the build's EE reads the capture did not have (0: the walk and the capture agree)
 uint64_t scene_capture_misses();
 

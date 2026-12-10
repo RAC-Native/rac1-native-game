@@ -62,16 +62,21 @@ bool movie_player_loop_frame() {
         ++p.frame;
         const double fps = movie_hw_fps() > 0.0 ? movie_hw_fps() : 30.0;
         const auto want = static_cast<uint64_t>(static_cast<double>(p.frame) * fps / 60.0) + 1;
+        bool decoded = false;
         while (p.shown < want) {
-            if (!movie_hw_next_picture(p.picture)) {
+            if (!movie_hw_next_picture(p.picture, p.shown + 1 >= want)) {
                 p.stopping = true;
                 break;
             }
             ++p.shown;
+            decoded = true;
         }
-        if (!p.picture.empty()) {
+        if (decoded && !p.picture.empty()) {
             const double at = static_cast<double>(p.shown - 1) / fps;  // (the picture's time in the movie)
-            movie_hw_show(movie_subtitles_picture(p.picture, movie_hw_width(), movie_hw_height(), at), movie_hw_width(), movie_hw_height());
+            const std::vector<uint8_t>& shown = movie_subtitles_picture(p.picture, movie_hw_width(), movie_hw_height(), at);
+            // (the picture itself, no subtitle on it: handed over, not copied)
+            if (&shown == &p.picture) movie_hw_show_swap(p.picture, movie_hw_width(), movie_hw_height());
+            else movie_hw_show(shown, movie_hw_width(), movie_hw_height());
         }
         if (!p.stopping) return false;
     }

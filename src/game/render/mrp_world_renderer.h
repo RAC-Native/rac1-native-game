@@ -48,6 +48,35 @@ bool mrp_world_static_lod();
 // orig: (host) true when the MRP draws the tfrags on the GPU (mrp_tfrag_gpu.h) and makes the tfrag pass's decisions itself
 // at LOD > 0 / widened, so its shadow run is not needed (the world projection, RAC1_MRPW_TFRAG_GPU on, not the testing modes)
 bool mrp_world_tfrag_lod();
+#if defined(__WIIU__)
+// orig: (host) the Wii U's frame (ports/wiiu/MRP_LITE.md phases 3 and 4; the walker's VU1 programs are not in its build): per host
+// frame, after the game's frames ran and before the next update, on the game's thread: the level's assets (re)loaded when the level
+// changed, the frame's ties / shrubs made by the host (mrp_world_static.h) and its tfrags decided by the host (mrp_tfrag_gpu.h
+// tfrag_decide) into the scene (mrpw::scene_from_static), its draw lists built and the tfrags' vertices / triangles made by the CPU
+// (the compute program's output, tfrag_frame_cpu), for ports/wiiu/game/mrp_world_gx2.cpp (`active`: as mrp_world_begin_frame's). No
+// sky, shadows yet.
+void mrp_world_wiiu_prepare(bool active);
+// orig: (host) the Wii U: the preparation's second half (on its worker core) waited for - before the frame's world is read
+void mrp_world_wiiu_join();
+// orig: (host) ((2026-11-09) the Wii U, RAC1_WIIU_EE_ON_HEAD) the prepare's EE reads, made by the first half's thread, waited for -
+// before anything may write EE memory (the game's update); at once when there are none pending
+void mrp_world_wiiu_wait_ee();
+// (the Wii U: the preparation's second half on its worker - RAC1_WIIU_WORLD_ASYNC, the GamePad's debug menu flips it live)
+extern bool g_wiiu_world_async;
+// ((2026-10-28) the Wii U: the second half reads no EE memory - the sky's textures resolved by the first half -, as it may run beside
+// the game thread's update; set by orig_main.cpp with the game thread's switch, off: as before)
+extern bool g_wiiu_sky_at_prepare;
+// orig: (host) the Wii U: the frame's chain read (its reader joined, ports/wiiu/game/wiiu_gfx.cpp): its GS registers at the first world
+// pass kept for the next frame's preparation, which then does not wait for the reader (RAC1_WIIU_REGS_LAST=0: it waits, as before)
+void mrp_world_wiiu_chain_joined();
+// ((2026-11-02) the Wii U) called at the end of the preparation's second half, on the core that ran it, once the frame is readable
+// (frame_view): the backend's CPU work on the frame done there while its data is in that core's cache (mrp_world_gx2.cpp: the merged
+// draws' plan). nullptr: none
+extern void (*g_wiiu_tail_hook)();
+// ((2026-11-04) RAC1_WIIU_HEAD_CORE=3, auto) the host frame's game thread measured by orig_main.cpp at its join: the main thread's wait
+// for it (`wait_ms`: the game thread the frame's longest) and the game thread's idle time before the join (`idle_ms`: the drawing's)
+void mrp_world_wiiu_game_timing(double wait_ms, double idle_ms);
+#endif
 // orig: (host) per host frame, before the world is drawn: the level's assets (re)loaded when the level changed, the frame's
 // scene built from the chain [chain_start, chain_end) (`active`: a frame whose world is drawn: not the title, a level exit,
 // a movie, the full-screen menu), in two halves: _async starts the scene's build (on a worker thread, RAC1_MRPW_THREAD=0 not),

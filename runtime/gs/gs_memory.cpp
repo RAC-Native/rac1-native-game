@@ -2,6 +2,7 @@
 // tables as OpenGOAL's common/texture/texture_conversion.h has them: Copyright (c) the OpenGOAL team, ISC license,
 // third_party/989snd/LICENSE).
 #include <runtime/gs/gs_memory.h>
+#include <runtime/kernel/ee_memory.h>
 
 #include <profiler/perf_switch.h>
 
@@ -62,10 +63,27 @@ const uint16_t PIX4[16][32] = {
     {385, 393, 417, 425, 449, 457, 481, 489, 387, 395, 419, 427, 451, 459, 483, 491, 389, 397, 421, 429, 453, 461, 485, 493, 391, 399, 423, 431, 455, 463, 487, 495},
     {401, 409, 433, 441, 465, 473, 497, 505, 403, 411, 435, 443, 467, 475, 499, 507, 405, 413, 437, 445, 469, 477, 501, 509, 407, 415, 439, 447, 471, 479, 503, 511}};
 
+// (EE memory is host-native 32-bit words, ee_memory.h: the PS2's byte i of a word-aligned block at i ^ EE_BYTE_SWIZZLE, its
+// halfword at i ^ EE_HALF_SWIZZLE - the same on a little-endian host; an EE word is read as it is)
 uint32_t r32(const uint8_t* p) {
     uint32_t v;
     std::memcpy(&v, p, 4);
     return v;
+}
+uint8_t byte_at(const uint8_t* p, uint32_t i) { return p[i ^ EE_BYTE_SWIZZLE]; }
+uint16_t half_at(const uint8_t* p, uint32_t i) {
+    uint16_t v;
+    std::memcpy(&v, p + (i ^ EE_HALF_SWIZZLE), 2);
+    return v;
+}
+// (the GS's local memory, vram_, holds the PS2's bytes - its 16-bit, 8-bit and 4-bit pixels are read and written as bytes -:
+// a 32-bit pixel is its four bytes little-endian, whatever the host's order)
+uint32_t vram_r32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24); }
+void vram_w32(uint8_t* p, uint32_t v) {
+    p[0] = static_cast<uint8_t>(v);
+    p[1] = static_cast<uint8_t>(v >> 8);
+    p[2] = static_cast<uint8_t>(v >> 16);
+    p[3] = static_cast<uint8_t>(v >> 24);
 }
 
 enum Psm : uint32_t { CT32 = 0, CT24 = 1, CT16 = 2, CT16S = 0xa, T8 = 0x13, T4 = 0x14, T8H = 0x1b, T4HL = 0x24, T4HH = 0x2c };
@@ -104,64 +122,48 @@ uint32_t LocalMemory::addr32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) {
     return (bp * 256 + page * 8192 + in_page[((y & 31) << 6) | (x & 63)]) & (VRAM - 1);
 }
 uint32_t LocalMemory::addr16(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, bool s) {
-    // (the in-page offsets of a 64 x 64 page as a table, as addr32's: CT16 / CT16S)
-    static const std::array<uint16_t, 64 * 64> in_page[2] = {[] {
+    static const std::array<uint16_t, 64 * 64> in_page0 = [] {
         std::array<uint16_t, 64 * 64> t{};
         for (uint32_t py = 0; py < 64; ++py)
-            for (uint32_t px = 0; px < 64; ++px) t[py * 64 + px] = static_cast<uint16_t>((BLOCK16[py / 8][px / 16] * 128 + PIX16[py % 8][px % 16]) * 2);
+            for (uint32_t px = 0; px < 64; ++px)
+                t[py * 64 + px] = static_cast<uint16_t>((BLOCK16[py / 8][px / 16] * 128 + PIX16[py % 8][px % 16]) * 2);
         return t;
-    }(), [] {
+    }();
+    static const std::array<uint16_t, 64 * 64> in_page1 = [] {
         std::array<uint16_t, 64 * 64> t{};
         for (uint32_t py = 0; py < 64; ++py)
-            for (uint32_t px = 0; px < 64; ++px) t[py * 64 + px] = static_cast<uint16_t>((BLOCK16S[py / 8][px / 16] * 128 + PIX16[py % 8][px % 16]) * 2);
+            for (uint32_t px = 0; px < 64; ++px)
+                t[py * 64 + px] = static_cast<uint16_t>((BLOCK16S[py / 8][px / 16] * 128 + PIX16[py % 8][px % 16]) * 2);
         return t;
-    }()};
+    }();
     const uint32_t ppr = std::max(1u, bw);
-    if (perf_gs()) {
-        const uint32_t page = (x >> 6) + (y >> 6) * ppr;
-        return (bp * 256 + page * 8192 + in_page[s ? 1 : 0][((y & 63) << 6) | (x & 63)]) & (VRAM - 1);
-    }
-    const uint32_t page = x / 64 + (y / 64) * ppr;
-    const uint32_t px = x % 64, py = y % 64;
-    const uint32_t block = s ? BLOCK16S[py / 8][px / 16] : BLOCK16[py / 8][px / 16];
-    const uint32_t pix = PIX16[py % 8][px % 16];
-    return ((bp * 128 + page * 4096 + block * 128 + pix) * 2) & (VRAM - 1);
+    const uint32_t page = (x >> 6) + (y >> 6) * ppr;
+    const uint32_t idx = ((y & 63) << 6) | (x & 63);
+    return (bp * 256 + page * 8192 + (s ? in_page1[idx] : in_page0[idx])) & (VRAM - 1);
 }
 uint32_t LocalMemory::addr8(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) {
-    static const std::array<uint16_t, 128 * 64> in_page = [] {  // (a 128 x 64 page)
+    static const std::array<uint16_t, 128 * 64> in_page = [] {
         std::array<uint16_t, 128 * 64> t{};
         for (uint32_t py = 0; py < 64; ++py)
-            for (uint32_t px = 0; px < 128; ++px) t[py * 128 + px] = static_cast<uint16_t>(BLOCK32[py / 16][px / 16] * 256 + PIX8[py % 16][px % 16]);
+            for (uint32_t px = 0; px < 128; ++px)
+                t[py * 128 + px] = static_cast<uint16_t>(BLOCK32[py / 16][px / 16] * 256 + PIX8[py % 16][px % 16]);
         return t;
     }();
-    const uint32_t ppr = std::max(1u, bw / 2);
-    if (perf_gs()) {
-        const uint32_t page = (x >> 7) + (y >> 6) * ppr;
-        return (bp * 256 + page * 8192 + in_page[((y & 63) << 7) | (x & 127)]) & (VRAM - 1);
-    }
-    const uint32_t page = x / 128 + (y / 64) * ppr;
-    const uint32_t px = x % 128, py = y % 64;
-    const uint32_t block = BLOCK32[py / 16][px / 16];
-    const uint32_t pix = PIX8[py % 16][px % 16];
-    return (bp * 256 + page * 8192 + block * 256 + pix) & (VRAM - 1);
+    const uint32_t ppr = std::max(1u, bw >> 1);
+    const uint32_t page = (x >> 7) + (y >> 6) * ppr;
+    return (bp * 256 + page * 8192 + in_page[((y & 63) << 7) | (x & 127)]) & (VRAM - 1);
 }
 uint32_t LocalMemory::addr4(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) {
-    static const std::array<uint16_t, 128 * 128> in_page = [] {  // (a 128 x 128 page, in half bytes)
+    static const std::array<uint16_t, 128 * 128> in_page = [] {
         std::array<uint16_t, 128 * 128> t{};
         for (uint32_t py = 0; py < 128; ++py)
-            for (uint32_t px = 0; px < 128; ++px) t[py * 128 + px] = static_cast<uint16_t>(BLOCK16[py / 16][px / 32] * 512 + PIX4[py % 16][px % 32]);
+            for (uint32_t px = 0; px < 128; ++px)
+                t[py * 128 + px] = static_cast<uint16_t>(BLOCK16[py / 16][px / 32] * 512 + PIX4[py % 16][px % 32]);
         return t;
     }();
-    const uint32_t ppr = std::max(1u, bw / 2);
-    if (perf_gs()) {
-        const uint32_t page = (x >> 7) + (y >> 7) * ppr;
-        return (bp * 512 + page * 16384 + in_page[((y & 127) << 7) | (x & 127)]) & (VRAM * 2 - 1);
-    }
-    const uint32_t page = x / 128 + (y / 128) * ppr;
-    const uint32_t px = x % 128, py = y % 128;
-    const uint32_t block = BLOCK16[py / 16][px / 32];
-    const uint32_t pix = PIX4[py % 16][px % 32];
-    return (bp * 512 + page * 16384 + block * 512 + pix) & (VRAM * 2 - 1);
+    const uint32_t ppr = std::max(1u, bw >> 1);
+    const uint32_t page = (x >> 7) + (y >> 7) * ppr;
+    return (bp * 512 + page * 16384 + in_page[((y & 127) << 7) | (x & 127)]) & (VRAM * 2 - 1);
 }
 
 uint32_t LocalMemory::read_pixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) const {
@@ -173,8 +175,8 @@ uint32_t LocalMemory::read_pixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_
         }
     };
     switch (psm) {
-    case CT32: { const uint32_t a = addr32(bp, bw, x, y); note(a, 4); return r32(&vram_[a]); }
-    case CT24: { const uint32_t a = addr32(bp, bw, x, y); note(a, 4); return r32(&vram_[a]) & 0xffffff; }
+    case CT32: { const uint32_t a = addr32(bp, bw, x, y); note(a, 4); return vram_r32(&vram_[a]); }
+    case CT24: { const uint32_t a = addr32(bp, bw, x, y); note(a, 4); return vram_r32(&vram_[a]) & 0xffffff; }
     case CT16:
     case CT16S: {
         const uint32_t a = addr16(bp, bw, x, y, psm == CT16S);
@@ -190,7 +192,7 @@ uint32_t LocalMemory::read_pixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_
     case T8H: { const uint32_t a = addr32(bp, bw, x, y) + 3; note(a, 1); return vram_[a]; }
     case T4HL: { const uint32_t a = addr32(bp, bw, x, y) + 3; note(a, 1); return vram_[a] & 0xf; }
     case T4HH: { const uint32_t a = addr32(bp, bw, x, y) + 3; note(a, 1); return vram_[a] >> 4; }
-    default: { const uint32_t a = addr32(bp, bw, x, y); note(a, 4); return r32(&vram_[a]); }
+    default: { const uint32_t a = addr32(bp, bw, x, y); note(a, 4); return vram_r32(&vram_[a]); }
     }
 }
 
@@ -227,68 +229,64 @@ bool LocalMemory::snap_stale(const TexSnap& s) const {
 // snapshots of textures stay valid; a change is kept for undo_restore while undo_begin's scope lasts.) Returns the changed bytes'
 // address and count (count 0: unchanged), for the caller to note.
 inline uint32_t LocalMemory::store(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, uint32_t v, uint32_t& n_out) {
+    n_out = 0;
     if (psm == CT32) {
         const uint32_t a0 = addr32(bp, bw, x, y);
-        const uint32_t old = r32(&vram_[a0]);
-        n_out = 0;
-        if (old != v) {
-            std::memcpy(&vram_[a0], &v, 4);
-            if (vundo_on_) vundo_.push_back({a0, 4, old});
+        if (vram_r32(&vram_[a0]) != v) {
+            uint32_t raw;  // (the bytes as they were, for the undo's put-back)
+            std::memcpy(&raw, &vram_[a0], 4);
+            vram_w32(&vram_[a0], v);
+            if (vundo_on_) vundo_.push_back({a0, 4, raw});
             n_out = 4;
         }
         return a0;
     }
-    if (perf_gs()) {  // (the address made once, the bytes written here: write_pixel_raw made it a second time)
-        if (psm == T8) {
-            const uint32_t a0 = addr8(bp, bw, x, y);
-            const uint8_t old = vram_[a0], b = static_cast<uint8_t>(v & 0xff);
-            n_out = 0;
-            if (old != b) {
-                vram_[a0] = b;
-                if (vundo_on_) vundo_.push_back({a0, 1, old});
-                n_out = 1;
-            }
-            return a0;
+    if (psm == T8) {
+        const uint32_t a0 = addr8(bp, bw, x, y);
+        const uint8_t b = static_cast<uint8_t>(v & 0xff);
+        if (vram_[a0] != b) {
+            if (vundo_on_) vundo_.push_back({a0, 1, vram_[a0]});
+            vram_[a0] = b;
+            n_out = 1;
         }
-        if (psm == T4) {
-            const uint32_t a = addr4(bp, bw, x, y), a0 = a >> 1;
-            const uint8_t old = vram_[a0];
-            const uint8_t b = (a & 1) ? static_cast<uint8_t>((old & 0x0f) | ((v & 0xf) << 4)) : static_cast<uint8_t>((old & 0xf0) | (v & 0xf));
-            n_out = 0;
-            if (old != b) {
-                vram_[a0] = b;
-                if (vundo_on_) vundo_.push_back({a0, 1, old});
-                n_out = 1;
-            }
-            return a0;
+        return a0;
+    }
+    if (psm == T4) {
+        const uint32_t a = addr4(bp, bw, x, y);
+        const uint32_t a0 = a >> 1;
+        const uint8_t old_b = vram_[a0];
+        const uint8_t new_b = (a & 1) ? static_cast<uint8_t>((old_b & 0x0f) | ((v & 0xf) << 4)) : static_cast<uint8_t>((old_b & 0xf0) | (v & 0xf));
+        if (old_b != new_b) {
+            if (vundo_on_) vundo_.push_back({a0, 1, old_b});
+            vram_[a0] = new_b;
+            n_out = 1;
         }
-        if (psm == CT16 || psm == CT16S) {
-            const uint32_t a0 = addr16(bp, bw, x, y, psm == CT16S);
-            const uint32_t old = vram_[a0] | (static_cast<uint32_t>(vram_[a0 + 1]) << 8);
-            const uint8_t b0 = static_cast<uint8_t>(v & 0xff), b1 = static_cast<uint8_t>((v >> 8) & 0xff);
-            n_out = 0;
-            if (vram_[a0] != b0 || vram_[a0 + 1] != b1) {
-                vram_[a0] = b0;
-                vram_[a0 + 1] = b1;
-                if (vundo_on_) vundo_.push_back({a0, 2, old});
-                n_out = 2;
+        return a0;
+    }
+    if (psm == CT16 || psm == CT16S) {
+        const uint32_t a0 = addr16(bp, bw, x, y, psm == CT16S);
+        const uint8_t b0 = static_cast<uint8_t>(v & 0xff), b1 = static_cast<uint8_t>((v >> 8) & 0xff);
+        if (vram_[a0] != b0 || vram_[a0 + 1] != b1) {
+            if (vundo_on_) {
+                uint32_t w = 0;
+                std::memcpy(&w, &vram_[a0], 2);
+                vundo_.push_back({a0, 2, w});
             }
-            return a0;
+            vram_[a0] = b0;
+            vram_[a0 + 1] = b1;
+            n_out = 2;
         }
+        return a0;
     }
     uint32_t a0 = 0, n0 = 0;
     switch (psm) {
     case CT24: a0 = addr32(bp, bw, x, y); n0 = 3; break;
-    case CT16: case CT16S: a0 = addr16(bp, bw, x, y, psm == CT16S); n0 = 2; break;
-    case T8: a0 = addr8(bp, bw, x, y); n0 = 1; break;
-    case T4: a0 = addr4(bp, bw, x, y) >> 1; n0 = 1; break;
     case T8H: case T4HL: case T4HH: a0 = addr32(bp, bw, x, y) + 3; n0 = 1; break;
     default: break;
     }
     uint8_t before[4] = {0, 0, 0, 0};
     if (n0 != 0) std::memcpy(before, &vram_[a0], n0);
     write_pixel_raw(psm, bp, bw, x, y, v);
-    n_out = 0;
     if (n0 != 0 && std::memcmp(before, &vram_[a0], n0) != 0) {
         if (vundo_on_) {
             uint32_t w = 0;
@@ -312,8 +310,8 @@ void LocalMemory::write_ct32_rect(uint32_t bp, uint32_t bw, uint32_t w, uint32_t
         const uint32_t* row = px + static_cast<size_t>(y) * w;
         for (uint32_t x = 0; x < w; ++x) {
             const uint32_t a = addr32(bp, bw, x, y);
-            if (r32(&vram_[a]) != row[x]) {
-                std::memcpy(&vram_[a], &row[x], 4);
+            if (vram_r32(&vram_[a]) != row[x]) {
+                vram_w32(&vram_[a], row[x]);
                 if (a < lo) lo = a;
                 if (a + 4 > hi) hi = a + 4;
             }
@@ -330,7 +328,7 @@ void LocalMemory::write_pixel_raw(uint32_t psm, uint32_t bp, uint32_t bw, uint32
     switch (psm) {
     case CT32: {
         const uint32_t a = addr32(bp, bw, x, y);
-        std::memcpy(&vram_[a], &v, 4);
+        vram_w32(&vram_[a], v);
         break;
     }
     case CT24: {
@@ -434,7 +432,36 @@ std::pair<uint64_t, uint64_t> LocalMemory::texture_key(uint64_t tex0, uint64_t t
 }
 
 std::shared_ptr<const TexImage> LocalMemory::texture_at_kick(uint64_t tex0, uint64_t texa) {
-    TexSnap& s = tex_snaps_[texture_key(tex0, texa)];
+    // (the snapshots' images bounded: the game uploads textures at addresses that keep changing, so the keys keep growing - over
+    // minutes of play hundreds of MB, the Wii U's memory gone. Past the budget they are dropped, all at once: the images this
+    // frame's primitives hold stay alive with them, the others are decoded again when met - the same pixels)
+    constexpr size_t kSnapBudget = size_t{64} << 20;
+    if (tex_snap_bytes_ > kSnapBudget) {
+        tex_snaps_.clear();
+        tex_snap_bytes_ = 0;
+        memo_img_.reset();
+    }
+    const std::pair<uint64_t, uint64_t> key = texture_key(tex0, texa);
+    // (the last answer: its snapshot was at this generation - the lookup below would return it at once, `s.gen == gen_`)
+    static const bool memo_on = [] {  // (RAC1_GS_TEX_MEMO=0: testing, the lookup every time)
+        const char* e = std::getenv("RAC1_GS_TEX_MEMO");
+        return e == nullptr || std::atoi(e) != 0;
+    }();
+    if (memo_on && memo_img_ != nullptr && memo_gen_ == gen_ && memo_key_ == key) {
+        ++memo_hits_;
+        return memo_img_;
+    }
+    TexSnap& s = tex_snaps_[key];
+    struct Memo {  // (every answer below is a snapshot at this generation: kept as the last one)
+        LocalMemory& m;
+        const TexSnap& s;
+        const std::pair<uint64_t, uint64_t>& key;
+        ~Memo() {
+            m.memo_key_ = key;
+            m.memo_gen_ = s.gen;
+            m.memo_img_ = s.img;
+        }
+    } memo{*this, s, key};
     if (s.img != nullptr) {
         if (s.gen == gen_) return s.img;
         if (!snap_stale(s)) {  // the memory it read is as it was: the same image
@@ -450,49 +477,73 @@ std::shared_ptr<const TexImage> LocalMemory::texture_at_kick(uint64_t tex0, uint
         rd_lo_[k] = 0xffffffffu;
         rd_hi_[k] = 0;
     }
-    const uint32_t psm = field(tex0, 20, 6);
-    const bool eight = psm == T8 || psm == T8H, four = psm == T4 || psm == T4HL || psm == T4HH;
-    if (perf_gs() && (eight || four)) {
-        // (an indexed texture: its CLUT decoded once - every entry, as texel reads one: its bytes noted as read - then the indices
-        // looked up; the texels' bytes noted as one range, as read_pixel notes them one by one)
-        const uint32_t tbp = field(tex0, 0, 14), tbw = field(tex0, 14, 6);
+    const uint32_t tbp = field(tex0, 0, 14), tbw = field(tex0, 14, 6), psm = field(tex0, 20, 6);
+    const uint32_t cbp = field(tex0, 37, 14), cpsm = field(tex0, 51, 4);
+    const uint32_t ta0 = field(texa, 0, 8), aem = field(texa, 15, 1), ta1 = field(texa, 32, 8);
+    auto c16 = [&](uint32_t v) {
+        const uint32_t r = (v & 0x1f) << 3, g = ((v >> 5) & 0x1f) << 3, b = ((v >> 10) & 0x1f) << 3;
+        uint32_t a = (v & 0x8000) ? ta1 : ta0;
+        if (aem && (v & 0x7fff) == 0 && !(v & 0x8000)) a = 0;
+        return r | (g << 8) | (b << 16) | (a << 24);
+    };
+    const bool eight = psm == T8 || psm == T8H;
+    const bool four = psm == T4 || psm == T4HL || psm == T4HH;
+    if (eight || four) {
         uint32_t clut[256];
         rd_track_ = true;
+        rd_slot_ = 1;
         const uint32_t nclut = eight ? 256u : 16u;
-        for (uint32_t raw = 0; raw < nclut; ++raw) clut[raw] = texel_clut(tex0, texa, raw);
+        for (uint32_t raw = 0; raw < nclut; ++raw) {
+            uint32_t cx, cy;
+            if (eight) {
+                const uint32_t j = (raw & 0xe7u) | ((raw & 0x08u) << 1) | ((raw & 0x10u) >> 1);
+                cx = j & 0xfu;
+                cy = j >> 4;
+            } else {
+                cx = raw & 7u;
+                cy = raw >> 3;
+            }
+            clut[raw] = cpsm == CT32 ? read_pixel(CT32, cbp, 1, cx, cy) : c16(read_pixel(cpsm == CT16S ? CT16S : CT16, cbp, 1, cx, cy));
+        }
         rd_track_ = false;
-        uint32_t lo = 0xffffffffu, hi = 0;
-        for (int y = 0; y < h; ++y) {
-            uint32_t* row = dec_.data() + static_cast<size_t>(y) * w;
-            const uint32_t uy = static_cast<uint32_t>(y);
-            if (psm == T8) {
+        rd_slot_ = 0;
+        uint32_t lo0 = 0xffffffffu, hi0 = 0;
+        if (psm == T8) {
+            for (int y = 0; y < h; ++y) {
+                uint32_t* row = dec_.data() + static_cast<size_t>(y) * w;
                 for (int x = 0; x < w; ++x) {
-                    const uint32_t a = addr8(tbp, tbw, static_cast<uint32_t>(x), uy);
-                    lo = std::min(lo, a);
-                    hi = std::max(hi, a + 1);
+                    const uint32_t a = addr8(tbp, tbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+                    lo0 = std::min(lo0, a);
+                    hi0 = std::max(hi0, a + 1);
                     row[x] = clut[vram_[a]];
                 }
-            } else if (psm == T4) {
+            }
+        } else if (psm == T4) {
+            for (int y = 0; y < h; ++y) {
+                uint32_t* row = dec_.data() + static_cast<size_t>(y) * w;
                 for (int x = 0; x < w; ++x) {
-                    const uint32_t a = addr4(tbp, tbw, static_cast<uint32_t>(x), uy);
-                    lo = std::min(lo, a >> 1);
-                    hi = std::max(hi, (a >> 1) + 1);
-                    row[x] = clut[(vram_[a >> 1] >> ((a & 1) * 4)) & 0xf];
+                    const uint32_t nib = addr4(tbp, tbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+                    const uint32_t a = nib >> 1;
+                    lo0 = std::min(lo0, a);
+                    hi0 = std::max(hi0, a + 1);
+                    row[x] = clut[(vram_[a] >> ((nib & 1u) * 4u)) & 0xfu];
                 }
-            } else {  // (T8H, T4HL, T4HH: the index in a 32-bit pixel's top byte)
-                const uint32_t shift = psm == T4HH ? 4u : 0u, mask = psm == T8H ? 0xffu : 0xfu;
+            }
+        } else {
+            const uint32_t shift = psm == T4HH ? 4u : 0u;
+            const uint32_t mask = psm == T8H ? 0xffu : 0xfu;
+            for (int y = 0; y < h; ++y) {
+                uint32_t* row = dec_.data() + static_cast<size_t>(y) * w;
                 for (int x = 0; x < w; ++x) {
-                    const uint32_t a = addr32(tbp, tbw, static_cast<uint32_t>(x), uy) + 3;
-                    lo = std::min(lo, a);
-                    hi = std::max(hi, a + 1);
+                    const uint32_t a = addr32(tbp, tbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y)) + 3;
+                    lo0 = std::min(lo0, a);
+                    hi0 = std::max(hi0, a + 1);
                     row[x] = clut[(vram_[a] >> shift) & mask];
                 }
             }
         }
-        if (w > 0 && h > 0) {
-            rd_lo_[0] = lo;
-            rd_hi_[0] = hi;
-        }
+        rd_lo_[0] = lo0;
+        rd_hi_[0] = hi0;
     } else {
         rd_track_ = true;
         for (int y = 0; y < h; ++y)
@@ -510,31 +561,27 @@ std::shared_ptr<const TexImage> LocalMemory::texture_at_kick(uint64_t tex0, uint
     // does not read: the title's menus' textures, every frame - and the same pixels decoded: the image kept, its id with it, so that
     // the drawers' GPU textures made from it are kept too)
     if (s.img != nullptr && s.img->w == w && s.img->h == h && s.img->px == dec_) return s.img;
-    // (the last images of this key kept: an effect's or the HUD's textures taking turns at one address - several a frame - keep their
-    // images, and their ids with them, instead of a new image and a new GPU texture each time; small textures only)
-    const bool ring = perf_gs() && dec_.size() <= TexSnap::kRingPixels;
-    uint64_t hsh = 14695981039346656037ull;
-    if (ring) {
-        const size_t step = std::max<size_t>(1, dec_.size() / 256);
-        for (size_t i = 0; i < dec_.size(); i += step) hsh = (hsh ^ dec_[i]) * 1099511628211ull;
-        hsh ^= dec_.size();
-        for (size_t i = 0; i < TexSnap::kRing; ++i)
-            if (s.ring[i] != nullptr && s.ring_hash[i] == hsh && s.ring[i]->w == w && s.ring[i]->h == h && s.ring[i]->px == dec_) {
-                s.img = s.ring[i];
-                return s.img;
-            }
+    uint64_t h64 = 14695981039346656037ull;
+    const size_t npx = dec_.size();
+    const size_t step = std::max<size_t>(1, npx / 256);
+    for (size_t i = 0; i < npx; i += step) h64 = (h64 ^ dec_[i]) * 1099511628211ull;
+    h64 ^= static_cast<uint64_t>(npx);
+    for (size_t i = 0; i < TexSnap::kRing; ++i) {
+        if (s.ring[i] != nullptr && s.ring_hash[i] == h64 && s.ring[i]->w == w && s.ring[i]->h == h && s.ring[i]->px == dec_) {
+            s.img = s.ring[i];
+            return s.img;
+        }
     }
     auto img = std::make_shared<TexImage>();
     img->id = ++tex_ids_;
     img->w = w;
     img->h = h;
     img->px = dec_;
+    const uint32_t slot = s.ring_next++ % TexSnap::kRing;
+    if (s.ring[slot] == nullptr) tex_snap_bytes_ += img->px.size() * 4;
+    s.ring[slot] = img;
+    s.ring_hash[slot] = h64;
     s.img = img;
-    if (ring) {
-        const uint32_t slot = s.ring_next++ % TexSnap::kRing;
-        s.ring[slot] = img;
-        s.ring_hash[slot] = hsh;
-    }
     return img;
 }
 
@@ -620,11 +667,11 @@ void LocalMemory::transfer_data(uint64_t bb, uint64_t pos, uint64_t rg, const ui
         if (++xx_ == w) { xx_ = 0; ++xy_; }
     };
     if (dpsm == CT32) { for (uint32_t i = 0; i + 4 <= n; i += 4) put(r32(p + i)); }
-    else if (dpsm == CT16 || dpsm == CT16S) { for (uint32_t i = 0; i + 2 <= n; i += 2) put(p[i] | (p[i + 1] << 8)); }
-    else if (dpsm == T8 || dpsm == T8H) { for (uint32_t i = 0; i < n; ++i) put(p[i]); }
-    else if (dpsm == T4 || dpsm == T4HL || dpsm == T4HH) { for (uint32_t i = 0; i < n; ++i) { put(p[i] & 0xf); put(p[i] >> 4); } }
+    else if (dpsm == CT16 || dpsm == CT16S) { for (uint32_t i = 0; i + 2 <= n; i += 2) put(half_at(p, i)); }
+    else if (dpsm == T8 || dpsm == T8H) { for (uint32_t i = 0; i < n; ++i) put(byte_at(p, i)); }
+    else if (dpsm == T4 || dpsm == T4HL || dpsm == T4HH) { for (uint32_t i = 0; i < n; ++i) { put(byte_at(p, i) & 0xf); put(byte_at(p, i) >> 4); } }
     else if (dpsm == CT24) {
-        xpend_.insert(xpend_.end(), p, p + n);
+        for (uint32_t i = 0; i < n; ++i) xpend_.push_back(byte_at(p, i));
         size_t i = 0;
         for (; i + 3 <= xpend_.size(); i += 3) put(xpend_[i] | (xpend_[i + 1] << 8) | (xpend_[i + 2] << 16));
         xpend_.erase(xpend_.begin(), xpend_.begin() + static_cast<long>(i));
@@ -708,7 +755,7 @@ std::shared_ptr<const TexImage> LocalMemory::picture_ct32(uint32_t bp, uint32_t 
     img->px.resize(static_cast<size_t>(w) * h);
     for (uint32_t y = 0; y < h; ++y) {
         uint32_t* row = img->px.data() + static_cast<size_t>(y) * w;
-        for (uint32_t x = 0; x < w; ++x) row[x] = r32(&vram_[addr32(bp, bw, x, y)]);
+        for (uint32_t x = 0; x < w; ++x) row[x] = vram_r32(&vram_[addr32(bp, bw, x, y)]);
     }
     wr_open_ = false;
     pic_seq_ = wr_seq_;
@@ -723,6 +770,8 @@ std::shared_ptr<const TexImage> LocalMemory::picture_ct32(uint32_t bp, uint32_t 
 size_t LocalMemory::clear_caches() {
     const size_t n = tex_snaps_.size();
     tex_snaps_.clear();
+    memo_img_.reset();
+    tex_snap_bytes_ = 0;
     pic_.reset();
     pic_bp_ = ~0u;
     return n;

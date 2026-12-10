@@ -34,6 +34,12 @@ void snd989_iop_render(int16_t* out, int frames, int16_t* multi = nullptr, int c
 // volume summed without the SPU2's 16-bit clamps (Synth::Tick); nothing the game reads changes (only those outputs).
 // The host's setting, read by the audio thread and the game's thread (audio_out.cpp, orig_main.cpp).
 extern std::atomic<bool> g_snd989_hp;
+// RAC1_IOP_STATE_ONLY=1 (the Wii U's default; off on the PC): while the mirror plays the sound (and RAC1_IOP_VERIFY does
+// not compare its mix with the game's), the game's IOP needs no output. True then: the caller advances it with
+// snd989_iop_tick_state instead of snd989_iop_render - its handlers, voices' positions, loop / end flags and envelopes as
+// the render leaves them (everything the game reads back), no sample mixed (snd::Player::TickState).
+bool snd989_iop_state_only();
+void snd989_iop_tick_state(int frames);
 // The movie's samples (as movie_hw_audio_add) added to a 5.1 / 7.1 output's front left / right.
 void snd989_movie_add_multi(int16_t* multi, int channels, const int16_t* movie, int movie_frames, float gl, float gr);
 

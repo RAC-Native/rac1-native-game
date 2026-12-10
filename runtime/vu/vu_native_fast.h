@@ -9,13 +9,12 @@
 
 #include <runtime/vu/vu_native.h>
 
-// The fast port uses SSE2 integer / float ops on x86; on ARM NEON the same call
-// sites map to NEON twins, keeping the x86 path byte-identical
-// (runtime/vu/vu_simd_shim.h).
-#if defined(__ARM_NEON) || defined(__aarch64__)
-#include <runtime/vu/vu_simd_shim.h>
-#else
+// The ops below run on four lanes at once with SSE2 integer / float ops on x86; elsewhere (ARM NEON, the Wii U's PowerPC) the
+// same call sites map to runtime/vu/vu_simd_shim.h's twins, keeping the x86 path byte-identical.
+#if defined(__SSE2__) || defined(__x86_64__)
 #include <emmintrin.h>
+#else
+#include <runtime/vu/vu_simd_shim.h>
 #endif
 
 namespace rac1::vun {

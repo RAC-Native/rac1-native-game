@@ -83,6 +83,39 @@ struct VuT {
 
     // --- the FMAC ops (vu0_nf.h's, on the copy)
     // d = a op b / d = a op b.bc, the masked lanes
+#if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
+    // (the Wii U: no SSE - the shim's ops through memory - so the lanes one by one, the same rules: each operand and the result
+    // clamped by vuc, a VMADD's product not clamped before the sum; an op into vf0 the shim's, for its flags)
+    [[gnu::always_inline]] void add(int d, int a, int b, int m) { d == 0 ? put(d, vu0m::vadd4(op(a), op(b)), m) : fm<kAdd, false>(vf[d], vf[a], &vf[b], 0.0f, m); }
+    [[gnu::always_inline]] void sub(int d, int a, int b, int m) { d == 0 ? put(d, vu0m::vsub4(op(a), op(b)), m) : fm<kSub, false>(vf[d], vf[a], &vf[b], 0.0f, m); }
+    [[gnu::always_inline]] void mul(int d, int a, int b, int m) { d == 0 ? put(d, vu0m::vmul4(op(a), op(b)), m) : fm<kMul, false>(vf[d], vf[a], &vf[b], 0.0f, m); }
+    [[gnu::always_inline]] void addbc(int d, int a, float b, int m) { d == 0 ? put(d, vu0m::vadd4(op(a), vu0m::bc4(b)), m) : fm<kAdd, true>(vf[d], vf[a], nullptr, b, m); }
+    [[gnu::always_inline]] void subbc(int d, int a, float b, int m) { d == 0 ? sub0bc(a, b, m) : fm<kSub, true>(vf[d], vf[a], nullptr, b, m); }
+    [[gnu::always_inline]] void mulbc(int d, int a, float b, int m) { d == 0 ? put(d, vu0m::vmul4(op(a), vu0m::bc4(b)), m) : fm<kMul, true>(vf[d], vf[a], nullptr, b, m); }
+    // ((2026-11-09) the Wii U: VSUBbc into vf0 - the tfrag lighting's point light range test, every vertex - with the lanes one by one:
+    // cop4's clamp is vuc's, _mm_sub_ps the lanes' float subtraction, fin_lanes the flag word fin_m's movemask makes; the shim's
+    // SSE through memory was 2.4% of Blarg's game thread)
+    void sub0bc(int a, float b, int m) {
+        const float y = vuc(b);
+        uint32_t raw[4], out[4];
+        for (int i = 0; i < 4; ++i) raw[i] = f2u(vuc(vf[a].v[i]) - y);
+        sync();
+        const uint32_t x = vu0m::fin_lanes(raw, out, m);
+        mac = x;
+        const uint32_t st = vu0m::status_bits(x);
+        status = (status & 0xfc0) | st | (st << 6);
+        vf[0].v[0] = 0.0f, vf[0].v[1] = 0.0f, vf[0].v[2] = 0.0f, vf[0].v[3] = 1.0f;
+    }
+    // d = ACC + a b.bc
+    [[gnu::always_inline]] void maddbc(int d, int a, float b, int m) {
+        d == 0 ? put(d, vu0m::vadd4(opacc(), vu0m::vmul4(op(a), vu0m::bc4(b))), m) : fm<kMadd, true>(vf[d], vf[a], nullptr, b, m);
+    }
+    // ACC = a op b.bc / ACC + a b.bc
+    [[gnu::always_inline]] void addabc(int a, float b, int m) { fm<kAdd, true>(acc, vf[a], nullptr, b, m); }
+    [[gnu::always_inline]] void mulabc(int a, float b, int m) { fm<kMul, true>(acc, vf[a], nullptr, b, m); }
+    [[gnu::always_inline]] void maddabc(int a, float b, int m) { fm<kMadd, true>(acc, vf[a], nullptr, b, m); }
+    [[gnu::always_inline]] void addav(int a, int b, int m) { fm<kAdd, false>(acc, vf[a], &vf[b], 0.0f, m); }
+#else
     [[gnu::always_inline]] void add(int d, int a, int b, int m) { fin<raw::kAdd>(d, ld(a), ld(b), raw::none(), m); }
     [[gnu::always_inline]] void sub(int d, int a, int b, int m) { fin<raw::kSub>(d, ld(a), ld(b), raw::none(), m); }
     [[gnu::always_inline]] void mul(int d, int a, int b, int m) { fin<raw::kMul>(d, ld(a), ld(b), raw::none(), m); }
@@ -96,6 +129,7 @@ struct VuT {
     [[gnu::always_inline]] void mulabc(int a, float b, int m) { finacc<raw::kMul>(ld(a), raw::bcr(b), raw::none(), m); }
     [[gnu::always_inline]] void maddabc(int a, float b, int m) { finacc<raw::kMadd>(ld(a), raw::bcr(b), ldacc(), m); }
     [[gnu::always_inline]] void addav(int a, int b, int m) { finacc<raw::kAdd>(ld(a), ld(b), raw::none(), m); }
+#endif
     // a row-vector transform as the routines write it: ACC = r0 p.x, + r1 p.y, + r2 p.z, then d = ACC + r3 w (all four lanes)
     [[gnu::always_inline]] void transform(int d, int r0, int r1, int r2, int r3, int p, float w) {
         const Vf s = vf[p];
@@ -189,6 +223,28 @@ struct VuT {
     [[gnu::always_inline]] float lane(int r, int i) const { return vf[r].v[i]; }
 
 private:
+#if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
+    enum { kAdd, kSub, kMul, kMadd };
+    // orig: (host) the op on the masked lanes of `d`: `bv` the second operand's lanes or `bs` a broadcast; kMadd: ACC + the product
+    // (ACC read before `d` is written: d may be ACC)
+    template <int O, bool Bc>
+    [[gnu::always_inline]] void fm(Vf& d, const Vf& a, const Vf* bv, float bs, int m) {
+        const float y0 = Bc ? vuc(bs) : 0.0f;
+        float r[4];
+        for (int i = 0; i < 4; ++i) {
+            if ((m >> i & 1) == 0) continue;
+            const float x = vuc(a.v[i]), y = Bc ? y0 : vuc(bv->v[i]);
+            if constexpr (O == kAdd) r[i] = vuc(x + y);
+            else if constexpr (O == kSub) r[i] = vuc(x - y);
+            else if constexpr (O == kMul) r[i] = vuc(x * y);
+            else r[i] = vuc(vuc(acc.v[i]) + x * y);
+        }
+        for (int i = 0; i < 4; ++i)
+            if ((m >> i & 1) != 0) d.v[i] = r[i];
+    }
+#endif
+    [[gnu::always_inline]] __m128i op(int a) const { return vu0m::cop4(vu0m::ld4(vf[a])); }
+    [[gnu::always_inline]] __m128i opacc() const { return vu0m::cop4(vu0m::ld4(acc)); }
     [[gnu::always_inline]] __m128i ld(int a) const { return vu0m::ld4(vf[a]); }
     [[gnu::always_inline]] __m128i ldacc() const { return vu0m::ld4(acc); }
     // one FMAC op on the lanes x, y (c: ACC's) as the copy holds them, into the lanes `m` of vf[d] (finacc: of ACC). The raw

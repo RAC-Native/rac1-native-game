@@ -8,6 +8,7 @@
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_moby_renderer.h>
+#include <game/render/mrp_world_backend.inc>
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_world_renderer.h>
@@ -25,10 +26,15 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#if defined(__WIIU__)
+#include <coreinit/cache.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <map>
 #include <mutex>
+#include <new>
 #include <set>
 #include <chrono>
 #include <cmath>
@@ -964,7 +970,11 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
     F.vu7 = false;
     bool any = !g_real.list.empty() || !g_real.lists.empty();
     for (int k : subs) any = any || (k >= 0 && k < kMrpLodSlots && (!g_shadow[k].list.empty() || !g_shadow[k].lists.empty()));
+#if defined(__WIIU__)
+    if (!g_mrp_fx || !active || !any) return false;
+#else
     if (!g_mrp_fx || !g_world_mrp || !active || !any) return false;
+#endif
     if (g_mrp_seas && (g_kinds_mask >> kMrpFxVu7 & 1u) != 0) {  // (VU1 program 7's batches in the draw lists' callbacks)
         // (the tag: the moby class, and above it the list's effect textures' blocks, F.fx_maps' index + 1)
         F.fx_maps.clear();
@@ -1334,6 +1344,7 @@ uint32_t tex_average(const gs::TexImage& t, bool alpha) {
 // the host's map of the GS's Z onto the depth buffer (render_gs_depth: window depth = a + b Z), for the surfaces' depth
 bool g_v7_depth = false;
 double g_v7_da = 0.0, g_v7_db = 0.0;
+void wiiu_vu7_check(const MrpChainFrame& gs);
 bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
     const auto& bs = gs.vu7_batches;
     if (p.fx_id >= bs.size()) return false;
@@ -2229,6 +2240,8 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         }
         g_p7.cur = FxSurfacePick{};
     }
+    static const bool wiiu_check = std::getenv("RAC1_MRP_FX_WIIU_CHECK") != nullptr;  // (testing: see wiiu_vu7_check)
+    if (wiiu_check && from == 0 && g_pass == 0) wiiu_vu7_check(gs);
     g_v.clear();
     g_batches.clear();
     g_steps.clear();
@@ -2782,6 +2795,399 @@ void mrp_fx_report() {
                             static_cast<unsigned long long>(I.calls), static_cast<unsigned long long>(I.bytes), static_cast<unsigned long long>(I.uncovered),
                             I.uncovered != 0 ? " (the GS replica draws these)" : "");
     }
+}
+
+namespace {
+uint64_t g_wiiu_fx_serial = 0;
+// ((2026-10-31) RAC1_WIIU_FX_DIRECT, on by default on the Wii U: the GPU reads the effects' vertices where the prepare writes them - no copy
+// into the geometry ring at the draw -: two vectors, 64-byte aligned (GX2's attribute buffers), the prepare writing the one the frame before
+// last drew (the main thread waited for that frame's GPU work before this frame's prepare) and flushing it from the data cache on the core
+// that wrote it - the effects' worker, RAC1_WIIU_FX_WORKER)
+template <class T>
+struct FxVertAlloc {
+    using value_type = T;
+    FxVertAlloc() = default;
+    template <class U>
+    FxVertAlloc(const FxVertAlloc<U>&) noexcept {}
+    T* allocate(size_t n) { return static_cast<T*>(::operator new(n * sizeof(T), std::align_val_t{64})); }
+    void deallocate(T* p, size_t) noexcept { ::operator delete(p, std::align_val_t{64}); }
+    template <class U>
+    bool operator==(const FxVertAlloc<U>&) const noexcept { return true; }
+    template <class U>
+    bool operator!=(const FxVertAlloc<U>&) const noexcept { return false; }
+};
+using FxVerts = std::vector<mrpwb::GpuV, FxVertAlloc<mrpwb::GpuV>>;
+// ((2026-11-01) RAC1_WIIU_FRAMES_IN_FLIGHT=2, wiiu_gfx.cpp: the main thread waits only for the frame before last - three vectors, the
+// prepare writing the one the frame two before drew)
+FxVerts g_wiiu_fx_vb[3];
+int g_wiiu_fx_cur = 0;
+int wiiu_fx_vectors() {
+#if defined(__WIIU__)
+    static const int n = std::getenv("RAC1_WIIU_FRAMES_IN_FLIGHT") != nullptr && std::atoi(std::getenv("RAC1_WIIU_FRAMES_IN_FLIGHT")) >= 2 ? 3 : 2;
+    return n;
+#else
+    return 2;
+#endif
+}
+bool wiiu_fx_direct_on() {
+#if defined(__WIIU__)
+    static const bool on = std::getenv("RAC1_WIIU_FX_DIRECT") == nullptr || std::atoi(std::getenv("RAC1_WIIU_FX_DIRECT")) != 0;
+    return on;
+#else
+    return false;
+#endif
+}
+std::vector<MrpFxWiiuBatch> g_wiiu_fx_batches;
+
+void wiiu_fx_state(const gs::DrawState& st, const std::shared_ptr<const gs::TexImage>& tex, MrpFxWiiuBatch& b, uint32_t& word, uint32_t& dflags) {
+    const bool tme = field(st.prim, 4, 1) != 0 && tex != nullptr;
+    const bool iip = field(st.prim, 3, 1) != 0;
+    const bool fge = field(st.prim, 5, 1) != 0;
+    const uint32_t atst = static_cast<uint32_t>(field(st.test, 1, 3));
+    const uint32_t aref = static_cast<uint32_t>(field(st.test, 4, 8));
+    const uint32_t afail = static_cast<uint32_t>(field(st.test, 12, 2));
+    const bool ate = field(st.test, 0, 1) != 0 && atst != 1 && !(atst == 5 && aref == 0);
+    const uint32_t ztst = static_cast<uint32_t>(field(st.test, 17, 2));
+    const bool ztest = field(st.test, 16, 1) != 0 && ztst != 1;
+    const bool zwrite = ztest && field(st.zbuf, 32, 1) == 0;
+    const uint32_t pass2 = (ate && zwrite) ? afail : 0u;
+    const uint32_t wms = static_cast<uint32_t>(field(st.clamp, 0, 2));
+    const uint32_t wmt = static_cast<uint32_t>(field(st.clamp, 2, 2));
+    const uint32_t mmag = static_cast<uint32_t>(field(st.tex1, 5, 1));
+    const uint32_t mmin = static_cast<uint32_t>(field(st.tex1, 6, 3));
+    const uint32_t sampler = (mmag != 0 ? 1u : 0u) | (mmin != 0 ? 2u : 0u) | ((wms & 1u) == 0 ? 4u : 0u) | ((wmt & 1u) == 0 ? 8u : 0u);
+    word = tme ? ((static_cast<uint32_t>(field(st.tex0, 35, 2)) << 1) | (static_cast<uint32_t>(field(st.tex0, 34, 1)) << 3)) : 1u;
+    dflags = (tme ? 1u : 0u) | (iip ? 2u : 0u) | (fge ? 4u : 0u) | ((ate ? (pass2 != 0 ? 2u : 1u) : 0u) << 3) | (atst << 4) | (aref << 8);
+    b.prim = st.prim;
+    b.test = st.test;
+    b.alpha = st.alpha;
+    b.zbuf = st.zbuf;
+    b.fogcol = static_cast<uint32_t>(st.fogcol & 0xffffff);
+    b.pass2 = pass2;
+    b.sampler = sampler;
+    b.ztst = ztst;
+    b.ztest = ztest;
+    b.zwrite = zwrite;
+    b.ate = ate;
+    b.fge = fge;
+    b.tex = tme ? tex : nullptr;
+}
+
+bool wiiu_fx_same_batch(const MrpFxWiiuBatch& a, const MrpFxWiiuBatch& b) {
+    const bool ab = (a.prim & (1ull << 6)) != 0, bb = (b.prim & (1ull << 6)) != 0;
+    if (ab != bb) return false;
+    if (ab && (a.alpha & 0xff000000ffull) != (b.alpha & 0xff000000ffull)) return false;
+    return a.ztest == b.ztest && a.ztst == b.ztst && a.zwrite == b.zwrite && a.ate == b.ate && a.fge == b.fge && a.pass2 == b.pass2 &&
+           a.sampler == b.sampler && (!a.fge || a.fogcol == b.fogcol) &&
+           ((a.tex == nullptr && b.tex == nullptr) || (a.tex != nullptr && b.tex != nullptr && a.tex->id == b.tex->id));
+}
+
+void wiiu_fx_append_batch(const MrpFxWiiuBatch& cur, uint32_t first, uint32_t count) {
+    if (count == 0) return;
+    if (!g_wiiu_fx_batches.empty() && wiiu_fx_same_batch(g_wiiu_fx_batches.back(), cur) &&
+        g_wiiu_fx_batches.back().first + g_wiiu_fx_batches.back().count == first) {
+        g_wiiu_fx_batches.back().count += count;
+        return;
+    }
+    MrpFxWiiuBatch b = cur;
+    b.first = first;
+    b.count = count;
+    g_wiiu_fx_batches.push_back(std::move(b));
+}
+}  // namespace
+
+void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
+    if (wiiu_fx_direct_on()) g_wiiu_fx_cur = (g_wiiu_fx_cur + 1) % wiiu_fx_vectors();  // (the frame before last's vectors: RAC1_WIIU_FX_DIRECT)
+    FxVerts& g_wiiu_fx_verts = g_wiiu_fx_vb[g_wiiu_fx_cur];
+    struct Flush {  // (RAC1_WIIU_FX_DIRECT: the vertices out of this core's data cache for the GPU, at every return)
+        const FxVerts& v;
+        ~Flush() {
+#if defined(__WIIU__)
+            if (wiiu_fx_direct_on() && !v.empty()) DCFlushRange(const_cast<mrpwb::GpuV*>(v.data()), static_cast<uint32_t>(v.size() * sizeof(mrpwb::GpuV)));
+#endif
+        }
+    } flush{g_wiiu_fx_verts};
+    g_wiiu_fx_verts.clear();
+    g_wiiu_fx_batches.clear();
+    ++g_wiiu_fx_serial;
+    if (!g_render_fx || !gs.fx_external || (g_frame.notes.empty() && gs.vu7_batches.empty())) return;
+    float vpm[16];
+    if (vpm_opt != nullptr) std::memcpy(vpm, vpm_opt, sizeof(vpm));
+    else mrp_world_view_proj(vpm);
+    const double vpw0 = vpm[3], vpw1 = vpm[7], vpw2 = vpm[11], vpw3 = vpm[15];
+    const auto& prims = gs.prims;
+    if (g_wiiu_fx_verts.capacity() < prims.size() * 4) g_wiiu_fx_verts.reserve(prims.size() * 4);
+    static std::vector<std::array<uint32_t, 3>> tris;
+    static std::vector<uint8_t> how, flags, behind;
+    static std::vector<float> v_fog;
+    static std::vector<std::array<float, 3>> v_wp;
+    for (size_t pi = 0; pi < prims.size(); ++pi) {
+        const gs::Primitive& p = prims[pi];
+        if (p.fx == 0 || p.sub == 2) continue;
+        if (p.fx == kMrpFxVu7) {
+            if (p.type != 9 || p.fx_id >= gs.vu7_batches.size()) continue;
+            const gs::Vu7Batch& b = gs.vu7_batches[p.fx_id];
+            const int type = static_cast<int>(field(b.st.prim, 0, 3));
+            if (type != 3 && type != 4 && type != 5) continue;
+            glm::dmat4 Me;
+            for (int c = 0; c < 4; ++c) {
+                Me[c] = glm::dvec4(b.m[4 * c], b.m[4 * c + 1], b.m[4 * c + 2], b.m[4 * c + 3]);
+                for (int r = 0; r < 3; ++r) Me[c][r] *= static_cast<double>(b.k);
+            }
+            const glm::dmat4& Ge = g_frame.vu7_ge;
+            auto wsize = [](const glm::dmat4& A) { return std::max({std::fabs(A[0][3]), std::fabs(A[1][3]), std::fabs(A[2][3]), std::fabs(A[3][3]), 1e-30}); };
+            const double sm = wsize(Me), sg = wsize(Ge);
+            bool same = std::isfinite(sm) && b.k != 0.0f;
+            for (int r = 0; r < 4 && same; ++r) {
+                const double row = std::max({std::fabs(Ge[0][r]), std::fabs(Ge[1][r]), std::fabs(Ge[2][r]), std::fabs(Ge[3][r])}) / sg;
+                for (int c = 0; c < 4 && same; ++c)
+                    if (std::fabs(Me[c][r] / sm - Ge[c][r] / sg) > 1e-5 * std::max(row, 1e-12)) same = false;
+            }
+            tris.clear();
+            if (type == 3) {
+                for (uint32_t i = 0; i + 2 < b.n; i += 3) tris.push_back({i, i + 1, i + 2});
+            } else {
+                for (uint32_t i = 0; i + 2 < b.n; ++i)
+                    tris.push_back(type == 4 ? std::array<uint32_t, 3>{i, i + 1, i + 2} : std::array<uint32_t, 3>{0, i + 1, i + 2});
+            }
+            enum : uint8_t { kNone = 0, kStrip = 1, kFan = 2 };
+            how.assign(tris.size(), kStrip);
+            const auto& vin = gs.vu7_verts;
+            bool any_fan = false, any_strip = false;
+            {
+                flags.resize(b.n);
+                behind.resize(b.n);
+                v_fog.resize(b.n);
+                v_wp.resize(b.n);
+                const glm::dmat4 U = same ? glm::dmat4(1.0) : (g_frame.vu7_geinv * Me);
+                const float* const bm = b.m;
+                const float* const bc = b.clip;
+                for (uint32_t i = 0; i < b.n; ++i) {
+                    const gs::Vu7Vertex& s = vin[b.first + i];
+                    const float px = s.xyz[0], py = s.xyz[1], pz = s.xyz[2];
+                    const float cx = bc[0] * px + bc[4] * py + bc[8] * pz + bc[12];
+                    const float cy = bc[1] * px + bc[5] * py + bc[9] * pz + bc[13];
+                    const float cz = bc[2] * px + bc[6] * py + bc[10] * pz + bc[14];
+                    const float cw = bc[3] * px + bc[7] * py + bc[11] * pz + bc[15];
+                    const float aw = std::fabs(cw);
+                    flags[i] = static_cast<uint8_t>((cx > aw ? 1 : 0) | (cx < -aw ? 2 : 0) | (cy > aw ? 4 : 0) | (cy < -aw ? 8 : 0) | (cz < -aw ? 16 : 0));
+                    const float hx = bm[0] * px + bm[4] * py + bm[8] * pz + bm[12];
+                    const float hy = bm[1] * px + bm[5] * py + bm[9] * pz + bm[13];
+                    const float hz = bm[2] * px + bm[6] * py + bm[10] * pz + bm[14];
+                    const float hw = bm[3] * px + bm[7] * py + bm[11] * pz + bm[15];
+                    const double q = static_cast<double>(b.k) / static_cast<double>(hw);
+                    const double X = static_cast<double>(hx) * q + b.off[0], Y = static_cast<double>(hy) * q + b.off[1], Z = static_cast<double>(hz) * q + b.off[2];
+                    behind[i] = !(q > 0.0) || !(X >= 0.0 && X < 4096.0 && Y >= 0.0 && Y < 4096.0) || !(Z >= 0.0 && Z < 16777216.0) ? 1 : 0;
+                    const float fw = std::min(std::max(hw + b.off[3], b.fog[0]), b.fog[1]);
+                    v_fog[i] = std::isfinite(fw) ? static_cast<float>(static_cast<uint32_t>(std::max(fw, 0.0f)) & 0xffu) : 255.0f;
+                    if (same) {
+                        v_wp[i] = {px, py, pz};
+                    } else {
+                        const glm::dvec4 uh = U * glm::dvec4(px, py, pz, 1.0);
+                        if (std::fabs(uh.w) > 1e-30) {
+                            const double inv_w = 1.0 / uh.w;
+                            v_wp[i] = {static_cast<float>(uh.x * inv_w), static_cast<float>(uh.y * inv_w), static_cast<float>(uh.z * inv_w)};
+                        } else {
+                            v_wp[i] = {px, py, pz};
+                        }
+                    }
+                }
+                const bool clip_path = b.start == 0xe;
+                const bool have = b.kicked.size() == b.n && type == 4;
+                for (size_t t = 0; t < tris.size(); ++t) {
+                    const auto& T = tris[t];
+                    const bool any_out = (flags[T[0]] | flags[T[1]] | flags[T[2]]) != 0;
+                    const bool all_one = (flags[T[0]] & flags[T[1]] & flags[T[2]]) != 0;
+                    const bool whole = have ? b.kicked[T[2]] != 0 : !(clip_path && any_out);
+                    if (whole) how[t] = (behind[T[0]] | behind[T[1]] | behind[T[2]]) != 0 ? kNone : kStrip;
+                    else how[t] = all_one || !clip_path ? kNone : kFan;
+                    if (how[t] == kStrip) any_strip = true;
+                    else if (how[t] == kFan) any_fan = true;
+                }
+            }
+            auto emit_vu7 = [&](const gs::DrawState& st, const std::shared_ptr<const gs::TexImage>& tex, uint8_t want) {
+                const bool tme = field(st.prim, 4, 1) != 0;
+                if (tme && tex == nullptr) return;
+                const bool fst = field(st.prim, 8, 1) != 0;
+                const float inv_tw = tex != nullptr && tex->w > 0 ? 1.0f / static_cast<float>(tex->w) : 1.0f;
+                const float inv_th = tex != nullptr && tex->h > 0 ? 1.0f / static_cast<float>(tex->h) : 1.0f;
+                MrpFxWiiuBatch wb;
+                uint32_t word = 1u, dflags = 0u;
+                wiiu_fx_state(st, tex, wb, word, dflags);
+                const uint32_t first = static_cast<uint32_t>(g_wiiu_fx_verts.size());
+                for (size_t t = 0; t < tris.size(); ++t) {
+                    if (how[t] != want) continue;
+                    for (uint32_t i : tris[t]) {
+                        const gs::Vu7Vertex& s = vin[b.first + i];
+                        const auto& w = v_wp[i];
+                        mrpwb::GpuV gv{};
+                        gv.wp[0] = w[0];
+                        gv.wp[1] = w[1];
+                        gv.wp[2] = w[2];
+                        gv.wp[3] = 1.0f;
+                        if (fst) {
+                            gv.stq[0] = s.st[0] * inv_tw;
+                            gv.stq[1] = s.st[1] * inv_th;
+                            gv.stq[2] = 1.0f;
+                        } else {
+                            gv.stq[0] = s.st[0];
+                            gv.stq[1] = s.st[1];
+                            gv.stq[2] = s.st[2] != 0.0f ? s.st[2] : 1.0f;
+                        }
+                        gv.lodq = 1.0f;
+                        for (int l = 0; l < 4; ++l) gv.rgba[l] = s.rgba[l];
+                        gv.fog = v_fog[i];
+                        gv.word = word;
+                        gv.layer = 0;
+                        gv.state[0] = dflags;
+                        gv.state[1] = wb.fogcol;
+                        g_wiiu_fx_verts.push_back(gv);
+                    }
+                }
+                const uint32_t count = static_cast<uint32_t>(g_wiiu_fx_verts.size()) - first;
+                wiiu_fx_append_batch(wb, first, count);
+            };
+            if (b.start == 0xe && any_fan) emit_vu7(b.st_fan, b.tex_fan, kFan);
+            if (any_strip) emit_vu7(b.st, b.tex, kStrip);
+            continue;
+        }
+        if ((p.type != 3 && p.type != 6) || p.fx_id >= g_frame.notes.size()) continue;
+        const FrameNote& fn = g_frame.notes[p.fx_id];
+        const View& V = g_frame.views[fn.view];
+        const gs::DrawState& st = p.st;
+        const bool tme = field(st.prim, 4, 1) != 0, fst = field(st.prim, 8, 1) != 0;
+        if (tme && p.tex == nullptr) continue;
+        const double inv_tw = tme && p.tex->w > 0 ? 1.0 / static_cast<double>(p.tex->w) : 1.0;
+        const double inv_th = tme && p.tex->h > 0 ? 1.0 / static_cast<double>(p.tex->h) : 1.0;
+        MrpFxWiiuBatch wb;
+        uint32_t word = 1u, dflags = 0u;
+        wiiu_fx_state(st, p.tex, wb, word, dflags);
+        const double ox = static_cast<double>(field(st.xyoffset, 0, 16)) / 16.0, oy = static_cast<double>(field(st.xyoffset, 32, 16)) / 16.0;
+        auto mk_from_wp = [&](const glm::dvec4& wp, double X, double Y, uint32_t z, float s, float t, float q, const gs::Vertex& col) {
+            mrpwb::GpuV gv{};
+            gv.wp[0] = static_cast<float>(wp[0]);
+            gv.wp[1] = static_cast<float>(wp[1]);
+            gv.wp[2] = static_cast<float>(wp[2]);
+            gv.wp[3] = 1.0f;
+            gv.vu[0] = static_cast<float>(X);
+            gv.vu[1] = static_cast<float>(Y);
+            gv.vu[2] = static_cast<float>(z);
+            gv.vu[3] = 1.0f;
+            double w = vpw0 * wp[0] + vpw1 * wp[1] + vpw2 * wp[2] + vpw3;
+            if (!(w > 1e-9)) w = 1e-9;
+            if (fst) {
+                gv.stq[0] = static_cast<float>(static_cast<double>(s) * inv_tw * w);
+                gv.stq[1] = static_cast<float>(static_cast<double>(t) * inv_th * w);
+                gv.stq[2] = static_cast<float>(w);
+            } else {
+                gv.stq[0] = static_cast<float>(static_cast<double>(s) * w);
+                gv.stq[1] = static_cast<float>(static_cast<double>(t) * w);
+                gv.stq[2] = static_cast<float>(static_cast<double>(q != 0.0f ? q : 1.0f) * w);
+            }
+            gv.lodq = 1.0f;
+            gv.rgba[0] = col.r;
+            gv.rgba[1] = col.g;
+            gv.rgba[2] = col.b;
+            gv.rgba[3] = col.a;
+            gv.fog = static_cast<float>(col.fog);
+            gv.word = word;
+            gv.layer = 0;
+            gv.state[0] = dflags;
+            gv.state[1] = wb.fogcol;
+            return gv;
+        };
+        auto st_of = [fst](const gs::Vertex& a) { return fst ? std::array<float, 2>{a.u, a.v} : std::array<float, 2>{a.s, a.t}; };
+        const uint32_t first = static_cast<uint32_t>(g_wiiu_fx_verts.size());
+        if (p.type == 6) {
+            const gs::Vertex &a = p.v[0], &b = p.v[1];
+            const auto sa = st_of(a), sb = st_of(b);
+            const float qa = a.q != 0.0f ? a.q : 1.0f;
+            const float as = fst ? sa[0] : sa[0] / qa * b.q, at_ = fst ? sa[1] : sa[1] / qa * b.q;
+            const double X0 = static_cast<double>(a.x) + ox, X1 = static_cast<double>(b.x) + ox;
+            const double Y0 = static_cast<double>(a.y) + oy, Y1 = static_cast<double>(b.y) + oy;
+            const double dz = (static_cast<double>(b.z) - V.off.z) / V.zscale;
+            const glm::dvec4 hz = V.inv[2] * dz + V.inv[3] * V.k;
+            const glm::dvec4 hx0 = V.inv[0] * (X0 - V.off.x) + hz, hx1 = V.inv[0] * (X1 - V.off.x) + hz;
+            const glm::dvec4 hy0 = V.inv[1] * (Y0 - V.off.y), hy1 = V.inv[1] * (Y1 - V.off.y);
+            auto wp_of_h = [&](const glm::dvec4& h) {
+                if (!(std::fabs(h.w) > 1e-30)) return glm::dvec4(V.base, 1.0);
+                return glm::dvec4(glm::dvec3(h) / h.w + V.base, 1.0);
+            };
+            const mrpwb::GpuV c0 = mk_from_wp(wp_of_h(hx0 + hy0), X0, Y0, b.z, as, at_, b.q, b),
+                              c1 = mk_from_wp(wp_of_h(hx1 + hy0), X1, Y0, b.z, sb[0], at_, b.q, b),
+                              c2 = mk_from_wp(wp_of_h(hx0 + hy1), X0, Y1, b.z, as, sb[1], b.q, b),
+                              c3 = mk_from_wp(wp_of_h(hx1 + hy1), X1, Y1, b.z, sb[0], sb[1], b.q, b);
+            g_wiiu_fx_verts.insert(g_wiiu_fx_verts.end(), {c0, c1, c2, c1, c3, c2});
+        } else {
+            for (int i = 0; i < 3; ++i) {
+                const gs::Vertex& pv = p.v[static_cast<size_t>(i)];
+                const auto s2 = st_of(pv);
+                const double X = static_cast<double>(pv.x) + ox, Y = static_cast<double>(pv.y) + oy;
+                g_wiiu_fx_verts.push_back(mk_from_wp(world_of(V, X, Y, static_cast<double>(pv.z)), X, Y, pv.z, s2[0], s2[1], pv.q, pv));
+            }
+        }
+        const uint32_t count = static_cast<uint32_t>(g_wiiu_fx_verts.size()) - first;
+        wiiu_fx_append_batch(wb, first, count);
+    }
+}
+
+namespace {
+// (2026-10-31) testing (RAC1_MRP_FX_WIIU_CHECK=1, the PC): the Wii U's program 7 surfaces (mrp_fx_wiiu_prepare's batches path, the Wii U's
+// default since RAC1_WIIU_SEAS_BATCH) against the PC's own (build_vu7) on the same frame: the same triangles in the same order, their
+// world points, S / T / Q, colours and fog. Run at the first mrp_fx_draw of a frame; the counts every 300 frames ("[mrp-fx] wiiu check").
+// orig: (host)
+void wiiu_vu7_check(const MrpChainFrame& gs) {
+    static uint64_t frames = 0, verts = 0, count_bad = 0, rgba_bad = 0, fog_bad = 0, wp_bad = 0, stq_bad = 0;
+    static double wp_max = 0.0, stq_max = 0.0;
+    std::vector<V7> keep = std::move(g_v7);
+    std::vector<Batch> keep_b = std::move(g_b7);
+    g_v7.clear();
+    g_b7.clear();
+    for (const gs::Primitive& p : gs.prims)
+        if (p.fx == kMrpFxVu7 && p.type == 9 && p.sub != 2) {
+            if (g_b7.empty()) g_b7.push_back(Batch{});
+            build_vu7(gs, p);
+        }
+    std::vector<V7> pc = std::move(g_v7);
+    g_v7 = std::move(keep);
+    g_b7 = std::move(keep_b);
+    mrp_fx_wiiu_prepare(gs, nullptr);
+    std::vector<const mrpwb::GpuV*> wu;  // (its program 7 vertices: no GS position - vu w 0 - the kicks' have w 1)
+    for (const mrpwb::GpuV& v : g_wiiu_fx_vb[g_wiiu_fx_cur])
+        if (v.vu[3] == 0.0f) wu.push_back(&v);
+    ++frames;
+    if (wu.size() != pc.size()) ++count_bad;
+    for (size_t i = 0; i < std::min(wu.size(), pc.size()); ++i) {
+        const mrpwb::GpuV& a = *wu[i];
+        const V7& b = pc[i];
+        ++verts;
+        for (int l = 0; l < 3; ++l) {
+            const double d = std::fabs(static_cast<double>(a.wp[l]) - b.wp[l]) / std::max(1.0, std::fabs(static_cast<double>(b.wp[l])));
+            wp_max = std::max(wp_max, d);
+            if (d > 1e-5) ++wp_bad;
+            const double e = std::fabs(static_cast<double>(a.stq[l]) - b.stq[l]) / std::max(1.0, std::fabs(static_cast<double>(b.stq[l])));
+            stq_max = std::max(stq_max, e);
+            if (e > 1e-5) ++stq_bad;
+        }
+        if (std::memcmp(a.rgba, b.rgba, 4) != 0) ++rgba_bad;
+        if (std::fabs(a.fog - b.fogw) > 1.0f) ++fog_bad;
+    }
+    if (frames % 300 == 0 || (count_bad != 0 && count_bad < 4 && wu.size() != pc.size()))
+        std::printf("[mrp-fx] wiiu check: %llu frames, %llu program 7 vertices compared; frames whose counts differ %llu (this one: Wii U %zu, PC %zu); world points "
+                    "differing %llu (largest %.2g, relative), S / T / Q %llu (%.2g), colours %llu, fog by more than 1 %llu\n",
+                    static_cast<unsigned long long>(frames), static_cast<unsigned long long>(verts), static_cast<unsigned long long>(count_bad), wu.size(), pc.size(),
+                    static_cast<unsigned long long>(wp_bad), wp_max, static_cast<unsigned long long>(stq_bad), stq_max, static_cast<unsigned long long>(rgba_bad),
+                    static_cast<unsigned long long>(fog_bad));
+}
+}  // namespace
+
+bool mrp_fx_wiiu_view(MrpFxWiiuView& out) {
+    out.serial = g_wiiu_fx_serial;
+    const FxVerts& g_wiiu_fx_verts = g_wiiu_fx_vb[g_wiiu_fx_cur];
+    out.verts = g_wiiu_fx_verts.data();
+    out.nverts = g_wiiu_fx_verts.size();
+    out.batches = &g_wiiu_fx_batches;
+    return !g_wiiu_fx_verts.empty() && !g_wiiu_fx_batches.empty();
 }
 
 }  // namespace rac1

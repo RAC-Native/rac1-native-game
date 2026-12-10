@@ -22,6 +22,11 @@ class Voice {
   // truncations and clamps (the interpolation, the envelope and the volumes multiplied exactly); the voice's state and its
   // s16 output are the same with or without it
   s16Output Run(float* hp = nullptr);
+  // rac1 (host): `n` samples of Run's state alone, no sample made (the game's IOP while the host's mirror plays the sound,
+  // RAC1_IOP_STATE_ONLY): the decode position, the block headers' loop / end flags and the envelope as Run leaves them
+  // (the volumes' ramps not run: only the samples read them); false when the voice is found dead before one of them
+  // (Synth::Tick then drops it at that sample)
+  bool RunState(int n);
 
   void KeyOn();
 
@@ -146,6 +151,7 @@ class Voice {
   s16 mLastSample{0};
 
   void DecodeSamples();
+  void DecodeState();  // rac1: DecodeSamples' positions and flags alone
   void UpdateBlockHeader();
   s16 StepNoise();
 

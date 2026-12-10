@@ -43,6 +43,8 @@ void nov_water_uv_scroll_l1(uint32_t tile);                  // orig: L1:0x002b8
 void nov_water_cell_packet_l1(uint32_t mscal, int32_t cell); // orig: L1:0x00262388 (L5:0x00277338 L7:0x00275af8 L11:0x00273720 L12:0x00266560 L13:0x002595f0)
 void nov_water_cell_l1(uint32_t tile, int32_t cell, int32_t clip);  // orig: L1:0x002b8cb0 (L5:0x002cd678 L7:0x002cbbe8 L11:0x002c7e20 L12:0x002bb7b0 L13:0x002af5d0)
 void nov_water_draw_l1(uint32_t tiles, int32_t n);           // orig: L1:0x002b91c8 (L5:0x002cdb90 L7:0x002cc100 L11:0x002c8338 L12:0x002bbcc8 L13:0x002afae8)
+// orig: L1:0x00261df8 (the host form, novalis_water_fast.cpp; RAC1_NWG_FAST, the Wii U's default) - false when not taken
+bool nov_water_grid_light_fast(uint32_t tile);
 
 // orig: (none) — registers the draw callbacks for the indirect calls (ovl_call_moby_fn)
 void novalis_water_fns_register();

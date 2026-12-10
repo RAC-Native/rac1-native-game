@@ -46,10 +46,10 @@ struct Spr {
         std::memcpy(&v, base + off(a), 4);
         return v;
     }
-    Qw q(uint32_t a) const {
-        Qw v{};
-        std::memcpy(&v, base + (off(a) & ~15u), 16);
-        return v;
+    Qw q(uint32_t a) const {  // (a doubleword's low word first, at the lower address, on any host)
+        uint32_t w[4];
+        std::memcpy(w, base + (off(a) & ~15u), 16);
+        return Qw{w[0] | static_cast<uint64_t>(w[1]) << 32, w[2] | static_cast<uint64_t>(w[3]) << 32};
     }
     void set8(uint32_t a, uint32_t v) const { base[boff(a)] = static_cast<uint8_t>(v); }
     void set16(uint32_t a, uint32_t v) const {
@@ -57,8 +57,14 @@ struct Spr {
         std::memcpy(base + hoff(a), &h, 2);
     }
     void set32(uint32_t a, uint32_t v) const { std::memcpy(base + off(a), &v, 4); }
-    void set64(uint32_t a, uint64_t v) const { std::memcpy(base + (off(a) & ~7u), &v, 8); }
-    void setq(uint32_t a, const Qw& v) const { std::memcpy(base + (off(a) & ~15u), &v, 16); }
+    void set64(uint32_t a, uint64_t v) const {
+        const uint32_t w[2] = {static_cast<uint32_t>(v), static_cast<uint32_t>(v >> 32)};
+        std::memcpy(base + (off(a) & ~7u), w, 8);
+    }
+    void setq(uint32_t a, const Qw& v) const {
+        const uint32_t w[4] = {static_cast<uint32_t>(v.lo), static_cast<uint32_t>(v.lo >> 32), static_cast<uint32_t>(v.hi), static_cast<uint32_t>(v.hi >> 32)};
+        std::memcpy(base + (off(a) & ~15u), w, 16);
+    }
     // a VF register's four lanes (LQC2 / SQC2)
     template <class V>
     void load_vf(V& u, int r, uint32_t a) const {
@@ -70,8 +76,14 @@ struct Spr {
 };
 
 // orig: (host) a quadword of EE RAM (LQ / SQ) and a VF register from / to RAM (LQC2 / SQC2)
-inline Qw ram_q(uint32_t a) { return ee_read<Qw>(a & ~15u); }
-inline void ram_setq(uint32_t a, const Qw& v) { ee_write<Qw>(a & ~15u, v); }
+// (as its words: EE memory's layout on any host, a doubleword's low word first)
+inline Qw ram_q(uint32_t a) {
+    const EeQuad q = ee_read<EeQuad>(a & ~15u);
+    return Qw{q.w[0] | static_cast<uint64_t>(q.w[1]) << 32, q.w[2] | static_cast<uint64_t>(q.w[3]) << 32};
+}
+inline void ram_setq(uint32_t a, const Qw& v) {
+    ee_write<EeQuad>(a & ~15u, EeQuad{{static_cast<uint32_t>(v.lo), static_cast<uint32_t>(v.lo >> 32), static_cast<uint32_t>(v.hi), static_cast<uint32_t>(v.hi >> 32)}});
+}
 template <class V>
 inline void ram_load_vf(V& u, int r, uint32_t a) {
     const Qw v = ram_q(a);
@@ -79,9 +91,9 @@ inline void ram_load_vf(V& u, int r, uint32_t a) {
 }
 template <class V>
 inline void ram_store_vf(const V& u, int r, uint32_t a) {
-    Qw v{};
-    std::memcpy(&v, &u.vf[r], 16);
-    ram_setq(a, v);
+    uint32_t w[4];  // (its lanes as words: a memcpy into the two doublewords pairs them up the wrong way round on a big-endian host)
+    std::memcpy(w, &u.vf[r], 16);
+    ram_setq(a, Qw{w[0] | static_cast<uint64_t>(w[1]) << 32, w[2] | static_cast<uint64_t>(w[3]) << 32});
 }
 
 // orig: (helper) the scratchpad DMA channels' kicks as the culls write them: the address, count and scratchpad address

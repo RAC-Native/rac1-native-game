@@ -1,5 +1,6 @@
 // See leveldata.h.
 #include <game/enhance/leveldata.h>
+#include "io/host_endian.h"
 
 #include <game/enhance/class_profiles.h>
 #include <game/enhance/context.h>
@@ -32,6 +33,7 @@ namespace {
 int32_t rd32(const std::vector<uint8_t>& g, size_t o) {
     int32_t v = 0;
     if (o + 4 <= g.size()) std::memcpy(&v, g.data() + o, 4);
+    le_fix_elements(v);  // (the file's: little-endian, whatever the host's order)
     return v;
 }
 
@@ -84,7 +86,7 @@ uint32_t lay_out(const std::vector<uint8_t>& g, uint32_t r, int32_t* own_paths) 
     auto H = [&](uint32_t f) { return static_cast<uint32_t>(rd32(g, f)); };
     uint32_t at = R_DATA;
     auto put = [&](uint32_t off, const uint8_t* src, uint32_t n) {
-        if (r != 0) std::memcpy(ee_get_ram_base() + r + off, src, n);
+        if (r != 0) ee_bytes_to_words(ee_get_ram_base(), r + off, src, n);  // (the file's bytes: the PS2's order, ee_memory.h)
     };
     auto w32 = [&](uint32_t off, uint32_t v) {
         if (r != 0) sw(r + off, v);
@@ -205,7 +207,7 @@ bool ld_registry_make(int level) {
     if (const uint32_t p = static_cast<uint32_t>(rd32(g, 0x4c)); p != 0 && p + 0x10 <= g.size()) {
         const uint32_t size = static_cast<uint32_t>(rd32(g, p));
         if (size != 0 && p + 0x10 + size <= g.size() && (R->shared = session_heap_alloc(size, owner(level))) != 0)
-            std::memcpy(ee_get_ram_base() + R->shared, g.data() + p + 0x10, size);
+            ee_bytes_to_words(ee_get_ram_base(), R->shared, g.data() + p + 0x10, size);
     }
     if (!base_world)
         for (const Obj& o : OBJS) ctx_view(level, o.veldin, o.size, R->block + o.off);
@@ -357,6 +359,7 @@ bool ld_level_path(int level, int32_t index, std::vector<float>& xyz) {
         for (uint32_t c = 0; c < 3; ++c) {
             float f = 0;
             std::memcpy(&f, g.data() + a + 0x10 + 0x10 * static_cast<uint32_t>(k) + 4 * c, 4);
+            le_fix_elements(f);
             xyz.push_back(f);
         }
     return !xyz.empty();
@@ -580,7 +583,7 @@ bool ld_placement(int level, int32_t uid, int32_t cls, LdPlacement& out) {
                             if (rd32(g, r) == pi) {
                                 const uint32_t o = static_cast<uint32_t>(rd32(g, r + 4));
                                 int32_t v = -1;
-                                if (o + 4 <= out.pvars.size()) std::memcpy(&v, out.pvars.data() + o, 4);
+                                if (o + 4 <= out.pvars.size()) std::memcpy(&v, out.pvars.data() + o, 4), le_fix_elements(v);
                                 out.links.push_back({o, v});
                             }
                     if (const uint32_t a = static_cast<uint32_t>(rd32(g, 0x5c)); a != 0)

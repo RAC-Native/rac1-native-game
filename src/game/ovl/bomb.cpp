@@ -17,7 +17,7 @@
 namespace rac1 {
 
 namespace {
-int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
+int16_t& h16(uint32_t a) { return ee_ref<int16_t>(a); }
 }  // namespace
 
 // Where the bomb `m` (pvars `pv`) lands: from the glove (in the hand) or where it is, the arc

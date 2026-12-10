@@ -1,3 +1,6 @@
+#if defined(__WIIU__)
+#include "platform/per_thread.h"
+#endif
 #include "util.h"
 
 namespace snd {
@@ -166,6 +169,22 @@ struct RandState {
     }
 };
 RandState g_game_rand;                       // (the game's 989snd: the main thread's, the game thread's)
+#if defined(__WIIU__)  // (no thread-local storage there: per OS thread all the same, platform/per_thread.h)
+struct RandSlot {
+  RandState* use = nullptr;  // (null: the thread's own, own)
+  RandState own;
+};
+rac1::platform::PerThread<RandSlot> t_slots;
+}  // namespace
+
+int Rand() {
+  RandSlot& t = t_slots.get();
+  RandState& st = t.use != nullptr ? *t.use : t.own;
+  return static_cast<int>(st.Next() >> 1);
+}
+
+void RandUseGame() { t_slots.get().use = &g_game_rand; }
+#else
 thread_local RandState* t_rand = nullptr;    // (null: the thread's own, t_own_rand)
 }  // namespace
 
@@ -176,5 +195,6 @@ int Rand() {
 }
 
 void RandUseGame() { t_rand = &g_game_rand; }
+#endif
 
 }  // namespace snd

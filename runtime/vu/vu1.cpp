@@ -1,6 +1,7 @@
 // VU1 behind VIF1 (see vu1.h). Hardware layer: no game logic; the programs are the game's own
 // (uploaded by MPG from its packets) or their registered ports.
 #include <runtime/vu/vu1.h>
+#include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
 #include <atomic>
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <vector>
@@ -49,17 +51,18 @@ void unpack_plain_t(Vu1& vu, uint32_t addr, uint32_t num, uint32_t wl, uint32_t 
             row += cl;
         }
         uint8_t* out = &vu.st.mem[(dest & 0x3ff) << 4];
-        const uint8_t* p = d + static_cast<size_t>(n) * (VN + 1) * EBYTES;
+        const size_t at = static_cast<size_t>(n) * (VN + 1) * EBYTES;  // (from d: d is EE memory, word-aligned)
         uint32_t e[4];
         for (uint32_t k = 0; k <= VN; ++k) {
             if constexpr (EBYTES == 4) {
-                std::memcpy(&e[k], p + 4 * k, 4);
+                std::memcpy(&e[k], d + at + 4 * k, 4);
             } else if constexpr (EBYTES == 2) {
                 uint16_t h;
-                std::memcpy(&h, p + 2 * k, 2);
+                std::memcpy(&h, d + ee_half_addr(static_cast<uint32_t>(at + 2 * k)), 2);
                 e[k] = USN ? h : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(h)));
             } else {
-                e[k] = USN ? p[k] : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(p[k])));
+                const uint8_t b = d[ee_byte_addr(static_cast<uint32_t>(at + k))];
+                e[k] = USN ? b : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(b)));
             }
         }
         uint32_t val[4];
@@ -109,10 +112,10 @@ void unpack(Vu1& vu, uint32_t code, const uint8_t* d) {
         if (ebits == 32) v = r32(d + byte);
         else if (ebits == 16) {
             uint16_t h;
-            std::memcpy(&h, d + byte, 2);
+            std::memcpy(&h, d + ee_half_addr(byte), 2);  // (d is EE memory: a halfword's, a byte's place in its word)
             v = usn ? h : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(h)));
         } else {
-            const uint8_t b = d[byte];
+            const uint8_t b = d[ee_byte_addr(byte)];
             v = usn ? b : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(b)));
         }
         bitpos += ebits;
@@ -133,7 +136,7 @@ void unpack(Vu1& vu, uint32_t code, const uint8_t* d) {
         if (has_data) {
             if (v45) {
                 uint16_t h;
-                std::memcpy(&h, d + (bitpos >> 3), 2);
+                std::memcpy(&h, d + ee_half_addr(static_cast<uint32_t>(bitpos >> 3)), 2);
                 bitpos += 16;
                 val[0] = (h & 0x1fu) << 3;
                 val[1] = ((h >> 5) & 0x1fu) << 3;
@@ -257,6 +260,7 @@ struct SeenRing {
     SeenImage img[kSeen];
     unsigned next = 0;
 };
+LookupStats g_lookup_stats;  // (the Wii U's chain reader's report: mrp_chain.cpp)
 // orig: (host) whether port `r` (registry index `index`) is the code in its range of the micro memory `micro`: an image of the range
 // seen before gives its answer, else it is hashed (and kept)
 bool port_matches(const Registered& r, size_t index, const uint64_t* micro) {
@@ -266,13 +270,21 @@ bool port_matches(const Registered& r, size_t index, const uint64_t* micro) {
     const uint64_t* w = micro + r.addr;
     const size_t bytes = static_cast<size_t>(r.n) * 8;
     for (const SeenImage& im : ring.img)
-        if (im.words.size() == r.n && std::memcmp(im.words.data(), w, bytes) == 0) return im.match;
+        if (im.words.size() == r.n && std::memcmp(im.words.data(), w, bytes) == 0) {
+            ++g_lookup_stats.reused;
+            return im.match;
+        }
+    ++g_lookup_stats.hashed;
+    g_lookup_stats.hashed_bytes += bytes;
     SeenImage& im = ring.img[ring.next++ % kSeen];
     im.words.assign(w, w + r.n);
     im.match = code_hash(w, r.n) == r.hash;
     return im.match;
 }
 }  // namespace
+
+// orig: (host) see vu1.h
+LookupStats lookup_stats() { return g_lookup_stats; }
 
 void fallback_report() {
     if (std::getenv("RAC1_VU_FALLBACK") == nullptr) return;
@@ -293,14 +305,29 @@ Vu1& vu1_global() {
     return vu;
 }
 
+// (fnv1a64 over each word's bytes from the lowest. (2026-11-09) In two 32-bit halves, the bytes taken at fixed shifts: the same value,
+// fewer instructions a byte on a 32-bit host - the Wii U's chain reader hashed ~170 KB a frame this way, ~1.5 ms of core 0. The prime
+// 2^40 + 0x1b3: h x prime = h x 0x1b3 + (the low half << 8) in the high half)
 uint64_t code_hash(const uint64_t* words, uint32_t n) {
-    uint64_t h = 0xcbf29ce484222325ull;
-    for (uint32_t i = 0; i < n; ++i)
-        for (int b = 0; b < 8; ++b) {
-            h ^= (words[i] >> (8 * b)) & 0xff;
-            h *= 0x100000001b3ull;
-        }
-    return h;
+    uint32_t hi = 0xcbf29ce4u, lo = 0x84222325u;
+    auto step = [&hi, &lo](uint32_t byte) {
+        lo ^= byte;
+        const uint64_t t = static_cast<uint64_t>(lo) * 0x1b3u;
+        hi = hi * 0x1b3u + static_cast<uint32_t>(t >> 32) + (lo << 8);
+        lo = static_cast<uint32_t>(t);
+    };
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint32_t a = static_cast<uint32_t>(words[i]), b = static_cast<uint32_t>(words[i] >> 32);
+        step(a & 0xffu);
+        step((a >> 8) & 0xffu);
+        step((a >> 16) & 0xffu);
+        step(a >> 24);
+        step(b & 0xffu);
+        step((b >> 8) & 0xffu);
+        step((b >> 16) & 0xffu);
+        step(b >> 24);
+    }
+    return static_cast<uint64_t>(hi) << 32 | lo;
 }
 
 void register_program(uint32_t addr, uint32_t n, uint64_t hash, ProgramFn fn, const char* name) {
@@ -327,8 +354,9 @@ uint32_t vif_data_bytes(const Vu1& vu, uint32_t code) {
 uint32_t gif_packet_qwc(const VUState& st, uint32_t addr) {
     uint32_t total = 0;
     for (int guard = 0; guard < 1024; ++guard) {
-        uint64_t tag;
-        std::memcpy(&tag, &st.mem[((addr + total) & 0x3ff) << 4], 8);
+        uint32_t w[2];  // (VU memory: host-order 32-bit words, the doubleword's low one first on any host)
+        std::memcpy(w, &st.mem[((addr + total) & 0x3ff) << 4], 8);
+        const uint64_t tag = (static_cast<uint64_t>(w[1]) << 32) | w[0];
         const uint32_t nloop = tag & 0x7fff, flg = (tag >> 58) & 3;
         const uint32_t nreg = ((tag >> 60) & 0xf) == 0 ? 16 : (tag >> 60) & 0xf;
         const uint32_t body = flg == 0 ? nloop * nreg : flg == 1 ? (nloop * nreg + 1) / 2 : nloop;
@@ -358,6 +386,60 @@ void flip_buffers(Vu1& vu, uint32_t start) {
     vu.tops = (vu.base + (vu.dbf ? vu.ofst : 0)) & 0x3ff;
     vu.st.xtop = vu.top;
 }
+
+namespace {
+// (host, 2026-10-31) testing (RAC1_VU1_PORT_CHECK=1: the particles' and program 7's ports, =2 every port): a port's start run on the VU
+// interpreter as well, from a copy of the same state (the uploaded microcode), its kicked packets and its data memory after it compared
+// with the port's (what the ports were proved on; the registers apart: the ports keep no MAC / status flags). Totals at the exit.
+bool port_check_on() {
+    static const bool on = std::getenv("RAC1_VU1_PORT_CHECK") != nullptr;
+    return on;
+}
+struct PortCheckTotals {
+    uint64_t starts = 0, bad = 0, kicks = 0, qwords = 0, vf_diff = 0;
+    void print() const {
+        std::printf("[vu1-port-check] %llu starts run on the interpreter too: %llu kicks, %llu qwords kicked, %llu starts whose kicks or data memory differ; "
+                    "vf registers differing after %llu starts (not compared: informative)\n",
+                    static_cast<unsigned long long>(starts), static_cast<unsigned long long>(kicks), static_cast<unsigned long long>(qwords),
+                    static_cast<unsigned long long>(bad), static_cast<unsigned long long>(vf_diff));
+    }
+};
+template <class Kick>
+void port_check(Vu1& vu, uint32_t start, const Registered& port, const Kick& kick_at) {
+    static PortCheckTotals tot;
+    static const int level = std::atoi(std::getenv("RAC1_VU1_PORT_CHECK"));
+    const bool mine = port.hash == 0x901435981696d0d3ull || port.hash == 0x3dc739c28ad6ece5ull;
+    if (!(mine || level >= 2)) {
+        port.fn(vu.st, start, kick_at);
+        return;
+    }
+    auto grab = [](const VUState& st, uint32_t addr, std::vector<std::vector<uint8_t>>& out) {
+        const uint32_t qwc = gif_packet_qwc(st, addr);
+        std::vector<uint8_t> b(static_cast<size_t>(qwc) * 16);
+        for (uint32_t q = 0; q < qwc; ++q) std::memcpy(&b[q * 16], &st.mem[((addr + q) & 0x3ff) << 4], 16);
+        out.push_back(std::move(b));
+    };
+    std::unique_ptr<Vu1> ref(new Vu1(vu));
+    std::vector<std::vector<uint8_t>> want, got;
+    run_interpreter(*ref, start, [&](uint32_t addr) { grab(ref->st, addr, want); });
+    port.fn(vu.st, start, [&](uint32_t addr) {
+        grab(vu.st, addr, got);
+        kick_at(addr);
+    });
+    ++tot.starts;
+    tot.kicks += got.size();
+    for (const auto& k : got) tot.qwords += k.size() / 16;
+    if (std::memcmp(ref->st.vf.data(), vu.st.vf.data(), sizeof(VUVector) * 32) != 0) ++tot.vf_diff;
+    if (tot.starts % 5000 == 0) tot.print();  // (the totals so far: the process may end without its destructors)
+    if (want == got && ref->st.mem == vu.st.mem) return;
+    ++tot.bad;
+    tot.print();
+    static int shown = 0;
+    if (shown++ < 8)
+        std::printf("[vu1-port-check] %s start %03x: the port's %s differ from the interpreter's (%zu / %zu kicks)\n", port.name, start,
+                    want != got ? "kicks" : "data memory", got.size(), want.size());
+}
+}  // namespace
 
 void start_program(Vu1& vu, uint32_t start, const KickSink& kick) {
     flip_buffers(vu, start);
@@ -405,8 +487,8 @@ void start_program(Vu1& vu, uint32_t start, const KickSink& kick) {
             uint64_t gen = 0;
             const Registered* port = nullptr;
         };
-        thread_local Memo memo[32];
-        thread_local unsigned next = 0;
+        static thread_local Memo memo[32];  // (static: the Wii U build defines thread_local away)
+        static thread_local unsigned next = 0;
         const Registered* found = nullptr;
         bool hit = false;
         const bool cached = lookup_cache_on();
@@ -419,10 +501,15 @@ void start_program(Vu1& vu, uint32_t start, const KickSink& kick) {
                 break;
             }
         if (!hit) {
+            ++g_lookup_stats.misses;
             const auto& reg = registry();
             for (size_t i = 0; i < reg.size(); ++i) {
                 const Registered& r = reg[i];
                 if (!(start >= r.addr && start < r.addr + r.n && r.addr + r.n <= vu.micro.size())) continue;
+                if (!cached) {
+                    ++g_lookup_stats.hashed;
+                    g_lookup_stats.hashed_bytes += static_cast<uint64_t>(r.n) * 8;
+                }
                 if (cached ? port_matches(r, i, vu.micro.data()) : code_hash(vu.micro.data() + r.addr, r.n) == r.hash) {
                     found = &r;
                     break;
@@ -442,7 +529,8 @@ void start_program(Vu1& vu, uint32_t start, const KickSink& kick) {
             } observed{g_start_observer, vu, start, found->hash};
             if (observed.o != nullptr) observed.o->before(vu, start, found->hash);
             if (g_start_hook && g_start_hook(vu, start, found->hash, found->fn, kick_at)) return;
-            found->fn(vu.st, start, kick_at);
+            if (__builtin_expect(port_check_on(), 0)) port_check(vu, start, *found, kick_at);
+            else found->fn(vu.st, start, kick_at);
             if (trace_on()) std::fprintf(stderr, "[VU1] ran %s start %03x: vi11 %d vi13 %d\n", found->name, start, vu.st.vi[11], vu.st.vi[13]);
             return;
         }
@@ -515,7 +603,8 @@ bool vif1_command(Vu1& vu, uint32_t code, const uint8_t* data, const KickSink& k
             }
         }
         if (trace_on()) std::fprintf(stderr, "[VU1] MPG at %03x n %u hash %016llx\n", imm, n, static_cast<unsigned long long>(code_hash(reinterpret_cast<const uint64_t*>(data), n)));
-        for (uint32_t i = 0; i < n; ++i) std::memcpy(&vu.micro[(imm + i) & 0x7ff], data + 8 * i, 8);
+        for (uint32_t i = 0; i < n; ++i)  // (an instruction's low word first, as EE memory holds it on any host)
+            vu.micro[(imm + i) & 0x7ff] = r32(data + 8 * i) | static_cast<uint64_t>(r32(data + 8 * i + 4)) << 32;
         ++g_micro_gen;
         return true;
     }

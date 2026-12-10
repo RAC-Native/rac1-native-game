@@ -1,4 +1,7 @@
 // The proof of the MRP world assets: see mrp_world_check.h. Host code (testing).
+#if defined(__WIIU__)
+#include <platform/per_thread.h>
+#endif
 #include <game/render/mrp_world_check.h>
 
 #include <game/ovl/world_vu1.h>
@@ -227,8 +230,18 @@ Program program_of(const uint64_t* micro) {
         Program prog = Program::None;
     };
     constexpr unsigned kSeen = 8;
-    thread_local Seen seen[kSeen];
-    thread_local unsigned next = 0;
+    struct Ring {
+        Seen seen[kSeen];
+        unsigned next = 0;
+    };
+#if defined(__WIIU__)  // (no TLS there: thread_local is defined away - a ring per thread, as vecmath's caches)
+    static platform::PerThread<Ring, 4> rings;
+    Ring& ring = rings.get();
+#else
+    thread_local Ring ring;
+#endif
+    Seen (&seen)[kSeen] = ring.seen;
+    unsigned& next = ring.next;
     for (const Seen& s : seen)
         if (s.words.size() == span && std::memcmp(s.words.data(), micro, static_cast<size_t>(span) * 8) == 0) return s.prog;
     Seen& s = seen[next++ % kSeen];

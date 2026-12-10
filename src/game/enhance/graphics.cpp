@@ -409,6 +409,21 @@ struct Row {
     int32_t name, help;
 };
 // The Display page (0): the renderer, the window, the picture, the view, the detail
+#if defined(__WIIU__)
+constexpr Row DISPLAY_ROWS[] = {
+    {S_SCALE, T_SCALE, H_SCALE},
+    {S_ASPECT, T_ASPECT, H_ASPECT},
+    {S_FIT, T_FIT, H_FIT},
+    {S_HUD, T_HUD, H_HUD},
+    {S_FOV, T_FOV, H_FOV},
+    {S_LOD, T_LOD, H_LOD},
+    {S_MIPS, T_MIPS, H_MIPS},
+};
+// The Graphics page (1) on the Wii U: the switch alone (the enhancements are the PC renderers')
+constexpr Row GRAPHICS_ROWS[] = {
+    {S_GFX, T_GRAPHICS, H_GFX},
+};
+#else
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
     {S_DISPLAY, T_DISPLAY, H_DISPLAY},       {S_MONITOR, T_MONITOR, H_MONITOR},                {S_WINDOW, T_WINDOW_SIZE, H_WINDOW_SIZE},          {S_VSYNC, T_VSYNC, H_VSYNC},
@@ -427,6 +442,7 @@ constexpr Row GRAPHICS_ROWS[] = {
     {S_GRASS, T_GRASS, H_GRASS},
     {S_PARTICLES, T_PARTICLES, H_PARTICLES},
 };
+#endif
 enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
 // A page's EE blocks and rows
 struct PageDef {
@@ -526,9 +542,15 @@ uint32_t value_count(Setting s) {
         case S_SEC_LIGHTS: return 3;
         case S_SHADOW_DIST: return 4;  // Off, the game's (its point lights per pixel), all (the automatic emitters too)
         case S_WINDOW: return SIZE_COUNT + 1;  // (the last: the current size, when not in the list)
+#if defined(__WIIU__)
+        case S_SCALE: return 3;   // 50, 75, 100
+        case S_ASPECT: return 2;  // 4:3 (the original), 16:9
+        case S_HUD: return 2;     // 4:3 (the original), 16:9
+#else
         case S_SCALE: return sizeof(SCALES) / sizeof(int);
         case S_ASPECT: return 3;
         case S_HUD: return 5;  // 4:3 (the original), 16:9, 21:9, 32:9, the view's width
+#endif
         case S_LOD: return sizeof(LODS) / sizeof(int);
         case S_SHADOW_STR: return sizeof(SHADOW_STRS) / sizeof(int);
         case S_SUN_RAYS: return 4;  // Off, Low, Medium, High (quality; the same look)
@@ -661,11 +683,19 @@ void apply() {
     if (!g_advanced_disabled) {  // (the tests: the renderer's own defaults and switches, RAC1_VIEW_MODE / RAC1_MRP_LOD)
         g_view_mode = v[S_ASPECT] == 2 ? 2 : (v[S_FIT] == 0 ? 1 : 0);
         g_view_frame_aspect = v[S_ASPECT] == 1 ? 16.0f / 9.0f : 4.0f / 3.0f;
+#if defined(__WIIU__)
+        g_view_draw_widen = v[S_ASPECT] == 0 ? 1.0f : 4.0f / 3.0f;
+        g_view_fov_scale = static_cast<float>(FOVS[v[S_FOV]]) / 100.0f;
+        if (std::getenv("RAC1_HUD") == nullptr) g_hud_aspect = HUD_ASPECTS[std::min(v[S_HUD], 1)];
+        if (std::getenv("RAC1_MRP_LOD") == nullptr) g_mrp_lod = LODS[v[S_LOD]];
+        mips_apply();
+#else
         g_view_fov_scale = static_cast<float>(FOVS[v[S_FOV]]) / 100.0f;
         if (std::getenv("RAC1_HUD") == nullptr) g_hud_aspect = HUD_ASPECTS[v[S_HUD]];
         g_mrp_lod = LODS[v[S_LOD]];
         additions_apply(v, v[S_GFX] != 0, true);  // (the Graphics page: through the switch)
         mips_apply();
+#endif
     }
     GraphicsDisplay d;
     // (the Renderer row: read by the host once, when it makes its window - a change takes effect at the next start;
@@ -1286,11 +1316,22 @@ void graphics_load() {
     if (gs_.loaded) return;
     gs_.loaded = true;
     if (!g_advanced_disabled) {
+#if defined(__WIIU__)
+        if (const char* w = std::getenv("RAC1_WIIU_WIDE"); w == nullptr || std::atoi(w) != 0) gs_.value[S_ASPECT] = 1;
+        gs_.value[S_HUD] = gs_.value[S_ASPECT];
+        if (const char* e = std::getenv("RAC1_WIIU_3D_SCALE"); e != nullptr && e[0] != 0)
+            gs_.value[S_SCALE] = std::min(2, nearest(SCALES, static_cast<int>(std::atof(e) * 100.0f + 0.5f)));
+#endif
         if (!prefs_read(prefs_path())) {
             prefs_migrate();
             gs_.renderer_auto = true;  // (a fresh file: `renderer auto`; State()'s S_RENDERER stays 0, the EE byte)
             gs_.dirty = true;
         }
+#if defined(__WIIU__)
+        gs_.value[S_SCALE] = std::min(gs_.value[S_SCALE], 2);
+        gs_.value[S_ASPECT] = std::min(gs_.value[S_ASPECT], 1);
+        gs_.value[S_HUD] = std::min(gs_.value[S_HUD], 1);
+#endif
     }
     gs_.gpu_start_name = gs_.gpu_name;
     gs_.gpu_start_uuid = gs_.gpu_uuid;
@@ -1386,9 +1427,8 @@ uint32_t graphics_text(int32_t id) {
         slot = string_slot(k);
     }
     const uint32_t at = STRINGS + static_cast<uint32_t>(slot) * STRING_SIZE;
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, s.c_str(), STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_zero(at, STRING_SIZE);  // (the PS2's bytes: a big-endian host's words hold them swizzled)
+    ee_copy_in(at, s.c_str(), std::min<size_t>(s.size(), STRING_SIZE - 1));
     return at;
 }
 
@@ -1782,7 +1822,9 @@ void graphics_main_menu_install() {
         sw(ROOT_ENTRY + 4, POP_PAGE);
         sw(ROOT_NEW_GAME + 0x34, ROOT_ENTRY);
     }
+#if !defined(__WIIU__)
     update_menu_main_install();
+#endif
     exit_menu_install();  // (the main menu's Exit, below Updates)
     exit_menu_page_slot(POP_PAGE);
     exit_menu_page_slot(POP2_PAGE);
@@ -1817,6 +1859,11 @@ void graphics_new_game_choice(uint32_t w) {
     if (w != POP2_LIST) return;
     // the first window's choice (its list keeps its selection), then the second's
     const uint32_t mode = lw(POP_LIST + 0x40) == 1 ? GAME_MODE_MODERN : GAME_MODE_ORIGINAL;
+#if defined(__WIIU__)
+    // (the Wii U: the mode also sets the picture's shape, as before the two windows - Original 4:3 and its HUD, Modern 16:9)
+    gs_.value[S_ASPECT] = gs_.value[S_HUD] = mode == GAME_MODE_MODERN ? 1 : 0;
+    changed();
+#endif
     const int32_t preset = lw(POP2_LIST + 0x40);  // 0 Current, 1 Original, 2..4 Low, Medium, High
     // the Graphics page alone: Current leaves it as it is, Original is Graphics Original (the rows under it kept), Low /
     // Medium / High Graphics Enhanced at that preset. The Display page is never touched

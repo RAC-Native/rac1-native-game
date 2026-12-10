@@ -52,7 +52,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#else
+#elif !defined(__WIIU__)
 #include <dlfcn.h>
 #endif
 
@@ -62,6 +62,18 @@
 #include <game/hero/inventory_state.h>
 #include <game/hero/hero_state.h>
 #include <game/camera/cameras_state.h>
+
+#if defined(__WIIU__)
+// (the Wii U: no dynamic libraries - each mod's plugin built into the game, its two entry points renamed per mod: the build's
+// table, mod_plugins_wiiu.cpp, ports/wiiu/game/CMakeLists.txt. lib_open's "library" is its entry, found by the mod's folder)
+struct Rac1WiiuPlugin {
+    const char* folder;
+    unsigned (*abi)(void);
+    int (*main)(const rac1_api*, rac1_mod*);
+};
+extern const Rac1WiiuPlugin g_rac1_wiiu_plugins[];
+extern const size_t g_rac1_wiiu_plugin_count;
+#endif
 
 // (stage 7) ABI 7's room filled with its 16 services: the services after it where they were (ABI 8's path_find first)
 static_assert(offsetof(rac1_api, path_find) == offsetof(rac1_api, rail_find) + 16 * sizeof(void (*)(void)), "ABI 7's room is 16 entries");
@@ -1682,6 +1694,13 @@ void* lib_open(const std::string& path, std::string& err) {
     HMODULE h = LoadLibraryW(w.c_str());
     if (h == nullptr) err = "LoadLibrary failed (" + std::to_string(GetLastError()) + ")";
     return reinterpret_cast<void*>(h);
+#elif defined(__WIIU__)
+    // (the mod's folder: the one above its build's plugin/ folder)
+    const std::string folder = std::filesystem::path(path).parent_path().parent_path().filename().string();
+    for (size_t i = 0; i < g_rac1_wiiu_plugin_count; ++i)
+        if (folder == g_rac1_wiiu_plugins[i].folder) return const_cast<Rac1WiiuPlugin*>(&g_rac1_wiiu_plugins[i]);
+    err = "not built into this Wii U build (its plugin is built in from the mod's sources: ports/wiiu/game/CMakeLists.txt)";
+    return nullptr;
 #else
     void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (h == nullptr) err = dlerror();
@@ -1692,6 +1711,11 @@ void* lib_open(const std::string& path, std::string& err) {
 void* lib_sym(void* lib, const char* name) {
 #if defined(_WIN32)
     return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(lib), name));
+#elif defined(__WIIU__)
+    const Rac1WiiuPlugin* p = static_cast<const Rac1WiiuPlugin*>(lib);
+    if (std::strcmp(name, "rac1_mod_abi") == 0) return reinterpret_cast<void*>(p->abi);
+    if (std::strcmp(name, "rac1_mod_main") == 0) return reinterpret_cast<void*>(p->main);
+    return nullptr;
 #else
     return dlsym(lib, name);
 #endif
@@ -1700,6 +1724,8 @@ void* lib_sym(void* lib, const char* name) {
 void lib_close(void* lib) {
 #if defined(_WIN32)
     FreeLibrary(reinterpret_cast<HMODULE>(lib));
+#elif defined(__WIIU__)
+    (void)lib;
 #else
     dlclose(lib);
 #endif
@@ -2024,7 +2050,7 @@ void sdk_level_load(int slot) {
                              b.size() < 0x10 ? "not read" : "the meshes' room of 8 KB is full");
                 continue;
             }
-            std::memcpy(ee_ram_ptr_write(at, static_cast<uint32_t>(b.size())), b.data(), b.size());
+            ee_copy_in(at, b.data(), b.size());  // (the file's bytes: the PS2's order, ee_memory.h)
             s.classes[ci].coll = at;
             at += static_cast<uint32_t>((b.size() + 15) & ~size_t{15});
             std::printf("[sdk] class \"%s\": its collision mesh %s at %08x (%zu bytes, %d triangles)\n", s.classes[ci].name.c_str(), file.c_str(), s.classes[ci].coll,

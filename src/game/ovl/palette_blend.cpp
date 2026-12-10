@@ -19,6 +19,31 @@ bool enabled() {
     }();
     return on;
 }
+// RAC1_PALETTE_BLEND_DIRECT (default 1; 0 for A/B): the texels read and written through one host pointer each, without the
+// clamps, when they cannot change anything (direct_ok)
+bool direct_on() {
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_PALETTE_BLEND_DIRECT");
+        return e == nullptr || std::atoi(e) != 0;
+    }();
+    return on;
+}
+// a product the sum and the conversion can take as it is: 0, or 2^-40 <= |x| < 2^30 (two of them: a sum below 2^31, never a
+// denormal - both multiples of 2^-63 -, so the VU clamp is the identity and VFTOI0 the C conversion)
+bool safe(float x) {
+    const uint32_t e = (f2u(x) >> 23) & 0xffu;
+    return (f2u(x) & 0x7fffffffu) == 0 || (e >= 127 - 40 && e < 127 + 30);
+}
+// the three streams in RAM (the PS2's 32 MB), word aligned, the texels written not over the indices (the loop reads a group's
+// indices before writing it: an overlap would need that order)
+bool direct_ok(uint32_t a0, uint32_t a1, uint32_t a3, uint32_t groups) {
+    constexpr uint32_t kTop = 0x02000000u;
+    const uint32_t nw = groups * 16, ni = groups * 4;
+    if (((a0 | a1 | a3) & 3u) != 0 || groups > (kTop >> 4)) return false;
+    if (a0 == 0 || a1 == 0 || a3 == 0 || a0 > kTop - nw || a1 > kTop - ni || a3 > kTop - ni) return false;
+    const auto apart = [](uint32_t x, uint32_t nx, uint32_t y, uint32_t ny) { return x + nx <= y || y + ny <= x; };
+    return apart(a0, nw, a1, ni) && apart(a0, nw, a3, ni);
+}
 }  // namespace
 
 // orig: (host) see palette_blend.h

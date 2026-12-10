@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <io/host_endian.h>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -104,8 +105,8 @@ std::vector<std::array<uint32_t, 2>> boot_data_sections() {
     std::ifstream f(disc_boot_elf_path(), std::ios::binary);
     std::vector<uint8_t> elf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     if (elf.size() < 0x34) return out;
-    auto u16 = [&elf](size_t o) { uint16_t v; std::memcpy(&v, &elf[o], 2); return v; };
-    auto u32 = [&elf](size_t o) { uint32_t v; std::memcpy(&v, &elf[o], 4); return v; };
+    auto u16 = [&elf](size_t o) { uint16_t v; std::memcpy(&v, &elf[o], 2); le_fix_field(v); return v; };  // (the ELF's little-endian fields)
+    auto u32 = [&elf](size_t o) { uint32_t v; std::memcpy(&v, &elf[o], 4); le_fix_field(v); return v; };
     const uint32_t shoff = u32(0x20), shnum = u16(0x30), shstrndx = u16(0x32);
     if (shoff + shnum * 40u > elf.size() || shstrndx >= shnum) return out;
     const uint32_t stroff = u32(shoff + shstrndx * 40u + 16);
