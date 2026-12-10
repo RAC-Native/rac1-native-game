@@ -236,3 +236,30 @@ Next on the reader: program 0xe (~3.7 ms, 34 runs): proposal (a) of 2026-10-31, 
 The next console session adds: 7. the same Novalis run (`RAC1_LEVEL=1 RAC1_FRAMES=900`) on Kerwan and Kalebo, against
 PERFORMANCE.md's numbers.
 
+## Program 7's kept batches without the whole program (2026-12-10, built, not run yet: `RAC1_WIIU_VU7_HOST`, default 0)
+
+Proposal (a) of 2026-10-31, reworked so that the GS state stays the program's own. For a batch the reader keeps (the MRP draws it from
+its input), the reader needs from program 7 only the strip's ADC flags and the GS state its kicks leave. Read off the port
+(`shadows_vu1_body.inc`):
+- 0xe disables vertex k > 0 when FCAND 0x02fbef finds a side bit in the CLIP of vertex k, k - 1 or k - 2. Each CLIP is of the vertex's
+  clip-space position: xform with vf22..vf25, the same lane rules. Vertex 0 is never disabled. ADC is bit 15 of w x 16, and only
+  0xe's +2048 can set it while the fog's clamp vf7 stays within [0, 2048).
+- 0xc never disables a vertex, under the same fog condition.
+
+`RAC1_WIIU_VU7_HOST=1`:
+- the flags are made on the host, with 0xe's clip pass alone (no screen transform, no divisions, no clipper);
+- the program then runs on the batch's last three vertices alone. Their tag goes over vertex n - 4's XYZ, which is put back
+  afterwards, and the clip flags are set to what the whole run would have there. So the strip's last kick, the GS registers and the
+  clip flags it leaves are the whole run's.
+- One difference remains: the data memory past the batch keeps the input there instead of the program's output. A later batch's
+  CLIP of its one-past vertex reads it, which only changes that batch's kicked[1], a flag no drawing reads (2026-10-31).
+
+`=2` makes the flags on the host, runs the whole program as before, and compares the two. Every 2,000 batches it prints a
+`[vu7-host]` line: batches, taken, of another size, kicked[1] apart, differing at k >= 2. Under `__WIIU__` only: the PC objects of
+`shadows_vu1.cpp` and `mrp_chain.cpp` are identical.
+
+The next console session adds:
+8. Novalis, `RAC1_LEVEL=1 RAC1_FRAMES=900 RAC1_WIIU_VU7_HOST=2`: expect 0 differing and 0 of another size.
+9. Then `=1` against `=0`: the `[core0]` line's 0xe / 0xc ms, the chain join, the frame. Then a look at Novalis's water and
+   Rilgar's sea. If both hold, make 1 the default.
+

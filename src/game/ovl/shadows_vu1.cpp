@@ -21,6 +21,9 @@
 
 #include <game/ovl/ovl_common.h>
 #include <runtime/vu/vu1.h>
+#if defined(__WIIU__)
+#include <platform/per_thread.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -155,8 +158,62 @@ void cpw(VUVector& d, const VUVector& s) { d.f[3] = s.f[3]; }
 
 }  // namespace
 
+#if defined(__WIIU__)
+namespace {
+platform::PerThread<Vu7HostRequest*> g_vu7_req;
+// (host) the request's start, 0xc / 0xe with the fast rules (shadows_vu1.h); true: the program ran on the last three vertices
+bool host_start(VUState& s, uint32_t start, const std::function<void(uint32_t)>& kick) {
+    Vu7HostRequest*& slot = g_vu7_req.get();
+    Vu7HostRequest* r = slot;
+    slot = nullptr;
+    if (r == nullptr || r->mode == 0) return false;
+    const uint32_t x = s.xtop & 0x3ffu;
+    uint32_t lo[2];
+    std::memcpy(lo, &s.mem[x << 4], 8);
+    const uint32_t n = lo[0] & 0x7fffu;  // (the tag's NLOOP, its low word on either host: EE memory's words are native)
+    // the fog's clamp [vf7.x, vf7.y] within [0, 2048): ADC is bit 15 of the vertex's w x 16, set by the 2048 0xe adds alone
+    const float fmin = s.vf[7].f[0], fmax = s.vf[7].f[1];
+    if (n < 4 || n > 0x150 || !(fmin >= 0.0f && fmax >= 0.0f && fmin < 2048.0f && fmax < 2048.0f)) return false;
+    r->done = true;
+    r->flags.assign(n, 1);
+    uint8_t c[0x151];
+    const uint32_t clip0 = s.clipflag;
+    if (start == 0xe) fast::strip_flags_e(s, x, n, r->flags.data(), c);
+    if (r->mode != 1) {
+        s.clipflag = clip0;  // (check: the program runs from the state it would have had)
+        return false;
+    }
+    // the last three vertices as a batch of their own, its tag over vertex n - 4's XYZ (put back after): the same strip ends, its
+    // kicks the GS state of the whole batch's, the clip flags it reads the ones the whole run would have there
+    const uint32_t x2 = (x + 3 * (n - 3)) & 0x3ffu;
+    uint8_t saved[16];
+    std::memcpy(saved, &s.mem[x2 << 4], 16);
+    std::memcpy(&s.mem[x2 << 4], &s.mem[x << 4], 16);
+    uint32_t t0;
+    std::memcpy(&t0, &s.mem[x2 << 4], 4);
+    t0 = (t0 & ~0x7fffu) | 3u;
+    std::memcpy(&s.mem[x2 << 4], &t0, 4);
+    if (start == 0xe) s.clipflag = c[n - 4];
+    else s.clipflag = clip0;
+    const uint32_t xtop0 = s.xtop;
+    s.xtop = x2;
+    fast::program(s, start, kick);
+    s.xtop = xtop0;
+    std::memcpy(&s.mem[x2 << 4], saved, 16);
+    r->replaced = true;
+    return true;
+}
+}  // namespace
+
+// orig: (host) see shadows_vu1.h
+void shadows_vu1_host_request(Vu7HostRequest* r) { g_vu7_req.get() = r; }
+#endif
+
 // orig: 0x0010e818 (exact or fast: RAC1_VU1_FAST, vu1_fast.inc)
 void shadows_vu1(VUState& s, uint32_t start, const std::function<void(uint32_t)>& kick) {
+#if defined(__WIIU__)
+    if ((start == 0xc || start == 0xe) && vu1_fast_mode() == 1 && host_start(s, start, kick)) return;
+#endif
     switch (vu1_fast_mode()) {
     case 0: exact::program(s, start, kick); return;
     case 2: vu1_fast_check("shadows (program 7)", s, start, kick, exact::program, fast::program); return;

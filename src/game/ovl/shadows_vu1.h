@@ -11,6 +11,9 @@
 
 #include <cstdint>
 #include <functional>
+#if defined(__WIIU__)
+#include <vector>
+#endif
 
 namespace rac1 {
 
@@ -18,6 +21,23 @@ namespace rac1 {
 void shadows_vu1(VUState& vu, uint32_t start, const std::function<void(uint32_t)>& kick);
 // Registers it with the VU1 backend (by the hash of its code: runtime/vu/vu1.h).
 void shadows_vu1_register();
+
+#if defined(__WIIU__)
+// (host, the Wii U's chain reader; RAC1_WIIU_VU7_HOST) A batch the reader keeps (the MRP draws it from its input) needs from the
+// program only its strip's ADC flags and the GS state its kicks leave. With a request set on the calling thread, the thread's
+// next start at 0xc / 0xe (the fast rules on):
+// - mode 1: the flags made on the host (0xe: each vertex's clip-space position and CLIP, the FCAND of its triangle; 0xc: none
+//   disabled), and the program run on the batch's last three vertices alone, for the GS state and the registers it leaves;
+// - mode 2 (check): the flags made on the host and the whole program run as before, the reader comparing the two.
+// `done` says the request was taken, `replaced` that the program ran on the last three vertices only (the reader then takes
+// `flags` as the batch's). Not taken (the fog's range past what the flags assume, fewer than four vertices): the program runs.
+struct Vu7HostRequest {
+    int mode = 0;
+    std::vector<uint8_t> flags;
+    bool done = false, replaced = false;
+};
+void shadows_vu1_host_request(Vu7HostRequest* r);
+#endif
 
 }  // namespace rac1
 
