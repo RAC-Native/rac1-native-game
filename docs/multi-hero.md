@@ -669,3 +669,41 @@ On every machine, the view block is computed afresh after the drawing (`render_v
 the same function on the same bytes). The other ranges that differ in the dumps (the overlay's packet words
 0x160000..0x1611c2, the regions 0x19a4ac, 0x1ac688, 0x1bce6e, 0x1c4520, 0x1fe704) are the next check: whatever still
 differs once the isolation is symmetric, and still parts the sim hash, is a path to cut.
+
+## 22. The drawing's collision queries
+
+The runs of `e0c98c0` (`e0_report.txt`): (p0) is clean through tick 1199, and the +0x31 difference of section 21 is gone.
+The own view (pv, pw, px) still parts, but later: at tick 720 (pv, pw) and tick 540 (px). The moby array is the same
+on both machines at ticks 0, 1, 60 and 600.
+
+- pw, tick 700: one record differs (moby 0x284, class 695), in the low bytes of the floats at +0x08 and +0x18.
+- px, tick 610: 29 records differ, almost all at +0x9c by 1 or 2. One record (0x245, class 577) differs in its floats
+  at +0x00..+0x1c.
+
++0x9c is the collision query stamp. Each query (segment, sphere, capsule, sphere-mesh, mobys-in-sphere) increments the
+query counter at block 0x173e40 +0x10, stores it in each moby it tests, and skips a moby whose stamp already equals it.
+The drawing runs collision queries of its own (the shadows' floor probes and the attachments' probes), so a machine
+that draws another view moves the counter by a different amount. The stamps then differ by the count of those queries.
+The queries also leave a moby posed in the posed-joint cache (block +0x04 its eight 0x800-byte buffers, +0x08 its key
+ring, +0x0c its next slot). A query in the simulation then finds that moby cached, or finds another one pushed out,
+and positions taken from the cached joints differ in their low bits: the class 695 and 577 floats. The contact ring
+0x178100 with its index (+0x14) and the hit and hit list (native state, `collision_state.h`) are changed in the same
+way.
+
+The isolation now covers the collision too (`dev_multi_hero.cpp`, `coll_ranges`). Before the drawing it saves:
+
+- the native state `g_coll_state`;
+- the block head (+0x00..+0x17);
+- the hit list's EE words 0x177f00 (0x200 bytes);
+- the contact ring (64 × 64 bytes);
+- the joint cache's buffers and its key ring.
+
+After the drawing, each changed byte is put back and the native state is assigned again. The bytes put back are
+counted per range in the `[multihero]` line, after the moby and pvar offsets.
+
+The sim hash has a new part, `coll`: the head, the contact ring, the key ring and the native hit and list. A drawing
+query that still leaks shows in that part at its first frame, before the moby stamps diverge.
+
+The other words that differed (0x13d298, 0x15ee75, 0x15f410, 0x19a4ac, the regions 0x1bd.., 0x1c7.. and the float
+lists at 0x1fe7xx) are checked again in the reruns. Once the counter is the same, any that still differ are the next
+paths to cut. 0x15ed40 and 0x15ed50 (the host cycle counters) differ by nature and are ignored.

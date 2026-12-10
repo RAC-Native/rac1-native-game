@@ -9,9 +9,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <game/camera/cameras_state.h>
+#include <game/collision/collision_state.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory_state.h>
@@ -97,6 +99,9 @@ struct State {
     std::vector<uint8_t> mobys, pvars;  // (the moby records and the spawned pvars before the drawing)
     uint32_t mobys_at = 0, pvars_at = 0;
     uint64_t put_back_moby[kMobySize] = {}, put_back_pvars[0x80] = {};  // (bytes the drawing changed, put back, by offset)
+    CollState coll_state{};           // (the collision's native state before the drawing)
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> coll;  // (the collision's EE ranges before the drawing: coll_ranges)
+    uint64_t put_back_coll[5] = {};   // (bytes the drawing changed in each of coll_ranges' ranges, put back)
     unsigned long long since_place = 0, logged_at = 0;  // (player 2's gameplay frames since it was placed: the parts' lines)
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
@@ -438,7 +443,36 @@ void extra_heroes() {
 // the seed, every moby record and the spawned mobys' pvars are saved before the drawing and each byte the drawing changed
 // is put back after it, on every machine: the simulation sees no drawing. The bytes put back are counted by offset.
 const uint8_t* ram() { return ee_get_ram_base(); }
+// The collision queries the drawing runs (the shadows' and the attachments' probes: docs/multi-hero.md 22) change the
+// collision's own state, which the simulation's queries then read: the query counter (block +0x10, the stamp a query
+// leaves in a moby's +0x9c and compares to skip a moby it already tested), the posed-joint cache (block +0x04 its eight
+// 0x800-byte buffers, +0x08 its key ring, +0x0c its next slot: a moby posed by the drawing is found cached, or pushes
+// another one out), the contact ring and its next index (+0x14), and the hit and hit list (native: g_coll_state). The
+// EE ranges, each read in place (0 size when its pointer is not set):
+struct CollRange {
+    uint32_t at, size;
+};
+void coll_ranges(CollRange out[5]) {
+    const uint32_t block = ovl_xlate_data(0x00173e40u);
+    const uint32_t bufs = lwu(block + 0x04), ring = lwu(block + 0x08);
+    out[0] = {block, 0x18};                                     // the head: tree, cache words, counter, ring index
+    out[1] = {ovl_xlate_data(0x00177f00u), 0x200};              // the hit list's EE words (a list past 0x80 runs on into the ring)
+    out[2] = {ovl_xlate_data(0x00178100u), 64 * 64};            // the contact ring
+    out[3] = {bufs, bufs != 0 ? 8u * 0x800u : 0u};              // the posed-joint cache's buffers
+    out[4] = {ring, ring != 0 ? 8u * 8u : 0u};                  // its key ring
+}
 void isolate_save() {
+    g.coll_state = g_coll_state;
+    CollRange cr[5];
+    coll_ranges(cr);
+    g.coll.clear();
+    for (const CollRange& r : cr) {
+        if (r.size == 0 || (r.at & 0x01ffffffu) + r.size > 0x02000000u) {
+            g.coll.push_back({0, {}});
+            continue;
+        }
+        g.coll.push_back({r.at, std::vector<uint8_t>(ram() + (r.at & 0x01ffffffu), ram() + (r.at & 0x01ffffffu) + r.size)});
+    }
     g.seed_at = lwu(0x0012f76cu) + 0x58;  // (_impure_ptr's rand seed: libc.cpp)
     g.seed = lwu(g.seed_at);
     const uint32_t first = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0)), spawned = lwu(OV(0x0015ffdc)), pv = lwu(OV(0x0015ffe8));
@@ -467,6 +501,18 @@ void isolate_restore() {
     };
     if (g.mobys_at != 0) put_back(g.mobys_at, g.mobys, g.put_back_moby, kMobySize);
     if (g.pvars_at != 0) put_back(g.pvars_at, g.pvars, g.put_back_pvars, 0x80);
+    for (size_t k = 0; k < g.coll.size() && k < 5; ++k) {
+        const uint32_t at = g.coll[k].first;
+        const std::vector<uint8_t>& was = g.coll[k].second;
+        if (at == 0) continue;
+        const uint8_t* now = ram() + (at & 0x01ffffffu);
+        for (size_t i = 0; i < was.size(); ++i) {
+            if (now[i] == was[i]) continue;
+            sb(at + static_cast<uint32_t>(i), was[i]);
+            ++g.put_back_coll[k];
+        }
+    }
+    g_coll_state = g.coll_state;  // (the native hit and list: the EE words past +0x18 are only a flush's copy)
 }
 
 // Player 2's view (docs/multi-hero.md 12). The drawing feeds the simulation (the random seed, the moby records, the
@@ -713,7 +759,10 @@ void dev_multi_hero(unsigned long long game_frame) {
             std::fprintf(stderr, "; pvars");
             for (uint32_t o = 0; o < 0x80; ++o)
                 if (g.put_back_pvars[o]) std::fprintf(stderr, " +0x%02x:%llu", o, static_cast<unsigned long long>(g.put_back_pvars[o]));
-            std::fprintf(stderr, "\n");
+            std::fprintf(stderr, "; collision head %llu, hit list %llu, contact ring %llu, joint cache %llu, its keys %llu\n",
+                         static_cast<unsigned long long>(g.put_back_coll[0]), static_cast<unsigned long long>(g.put_back_coll[1]),
+                         static_cast<unsigned long long>(g.put_back_coll[2]), static_cast<unsigned long long>(g.put_back_coll[3]),
+                         static_cast<unsigned long long>(g.put_back_coll[4]));
         }
     }
 }
@@ -785,6 +834,17 @@ Parts sim_parts(uint32_t moby_groups) {
             add(moby_groups == 0 ? "mobys" : "mobys " + std::to_string(k) + "+" + std::to_string(n));
             feed(ram() + ((first + k * kMobySize) & 0x01ffffffu), static_cast<size_t>(n) * kMobySize);
         }
+    }
+    // the collision's own state (coll_ranges, the joint cache's buffers left out: they follow its keys) and the native hit
+    // and list: a drawing's query that leaks shows here at once, before the moby stamps it changes part the moby records
+    add("coll");
+    {
+        CollRange cr[5];
+        coll_ranges(cr);
+        for (int k : {0, 2, 4})
+            if (cr[k].size != 0) feed(ram() + (cr[k].at & 0x01ffffffu), cr[k].size);
+        feed(reinterpret_cast<const uint8_t*>(&g_coll_state.hit), sizeof g_coll_state.hit);
+        feed(reinterpret_cast<const uint8_t*>(g_coll_state.list), sizeof g_coll_state.list);
     }
     add("pvars");
     if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u)
