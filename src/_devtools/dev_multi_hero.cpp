@@ -528,7 +528,11 @@ void dev_multi_hero(unsigned long long game_frame) {
 }
 
 void dev_multi_hero_net(int local_player) {
-    g.view = local_player == 2 ? 2 : 1;
+    // each machine its own player's view only with RAC1_MULTIHERO_NET_VIEW=own (testing): the second drawing it needs
+    // still parts the machines and hangs the modern renderer's world worker (docs/multi-hero.md 13); by default every
+    // machine shows player 1's view
+    const char* nv = std::getenv("RAC1_MULTIHERO_NET_VIEW");
+    g.view = nv != nullptr && std::strcmp(nv, "own") == 0 && local_player == 2 ? 2 : 1;
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
     else g.source = Source::kNet;
     std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view\n", g.view);

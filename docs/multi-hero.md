@@ -342,3 +342,44 @@ the packets are kicked to the display (`frame_after_display`, in `overlay_frame`
 the second drawing changed that nothing changed since is put back, the scratchpad too: the simulation never sees it.
 Isolate is off by default now (`RAC1_MULTIHERO_ISOLATE=1` keeps it for tests). Costs: a second drawing on the machines
 that show player 2; open: the modern renderer may collect both drawings in one frame (a windowed check).
+
+## 13. Where M2 stands: the drawing feeds the simulation
+
+The runs of `7c4aaa6` (2026-12-10): (e) the switch off: the reference unchanged; (k) view 1: fine; view 2: a hang at
+player 2's first frame, on Veldin too: the modern renderer's world scene worker (asynchronous, `mrp_world_renderer.cpp`)
+spun in the particles' VU1 program while the main thread waited for it: it reads EE memory after the game frame, while
+the second drawing's packets and their undo changed under it, or the second drawing in one frame chained the particles'
+packets twice; (i) over the network: no hang (headless), but the machines part from player 2's first frame (the logged
+hashes are taken before the undo, so they see the second drawing too).
+
+So drawing a second view inside the same EE memory collides with the renderer's own pipelining, and the simplest
+determinism (every machine draws only its own view) fails because the drawing writes what the simulation reads. The
+known paths: newlib's random seed (render_frame draws random numbers), the mobys' +0x31 and +0x20, and, from the Novalis
+runs, more (most likely the posed joints the drawing writes and the attachments read, and the scratchpad).
+
+What is done meanwhile: over the network every machine shows player 1's view (the guest steers player 2 but sees player
+1's camera) unless `RAC1_MULTIHERO_NET_VIEW=own` (testing); locally `RAC1_MULTIHERO_VIEW=2` stays as it is (testing; it
+hangs with the modern renderer's worker).
+
+The plan, in order:
+
+1. **Find every reader.** The footprint report's Render stage becomes a bridge guard ranges file
+   (`tools/bridge/footprint_ranges.py`); the same deterministic run with `RAC1_BRIDGE_GUARD=census` counts, per calling
+   function, the reads of the bytes the drawing changed; `tools/bridge/guard_report.py` names them. A reader outside the
+   drawing's own code is a path from the drawing into the simulation.
+2. **Cut each path** at its reader, so that the simulation computes what it needs itself (its own random sequence, the
+   joints it reads posed by the simulation, the flag kept apart): the simulation then no longer depends on what was drawn,
+   and each machine draws only its own view, once. This is the right fix and also what rollback needs (a resimulated frame
+   must not depend on a drawing).
+3. Then the HUD per player (M2's second part).
+
+Recipe for step 1 (the user's PC; the same build; Novalis, where the views part):
+
+    # the drawing's bytes on Novalis (view 1: the drawing every machine makes)
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=5000 RAC1_SIM_INPUT=shipwalk RAC1_GOTO=1@2600 RAC1_MULTIHERO=2 \
+      RAC1_MULTIHERO_P2=mirror RAC1_HERO_FOOTPRINT=fp_novalis.txt ./build/rac1-native
+    tools/bridge/footprint_ranges.py fp_novalis.txt --level 1 > render_ranges.txt
+    # the same run, counted
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=5000 RAC1_SIM_INPUT=shipwalk RAC1_GOTO=1@2600 RAC1_MULTIHERO=2 \
+      RAC1_MULTIHERO_P2=mirror RAC1_BRIDGE_GUARD=census:render_census.bin RAC1_BRIDGE_RANGES=render_ranges.txt ./build/rac1-native
+    tools/bridge/guard_report.py census render_census.bin --binary build/rac1-native
