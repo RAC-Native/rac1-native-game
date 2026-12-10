@@ -1,6 +1,7 @@
 # rac1's state for rollback: an incremental save on the EE memory journal (design, 2026-12-10)
 
-Status: **a design, no code yet** (the probe's numbers are in, section 4.1). It is for online play's rollback (rac-engine `docs/online.md` 9.16, phase N6). It says
+Status: **a design; its first part is built for testing** (the probe's numbers are in, section 4.1; the frame layer and
+the verify mode of section 2 are in, behind `RAC1_ROLLBACK_PROBE=<depth>,journal|verify`, section 7). It is for online play's rollback (rac-engine `docs/online.md` 9.16, phase N6). It says
 how rac1 implements the engine's `RollbackGame` interface:
 
 - `save`: the whole simulation state, kept for a few frames;
@@ -172,7 +173,12 @@ This is item 4 of rac-engine's online.md section 4 (sim and presentation separat
 
 1. The probe's numbers: done, section 4.1 (2026-12-10).
 2. The frame layer in the journal and the `verify` mode, behind `RAC1_ROLLBACK_PROBE`. Every RAM hash must stay the same with
-   it off (the inline check's change is the only thing that touches every access) and with it on.
+   it off and with it on. **Built** (2026-12-10, testing): `ee_frame_journal_start / cut / stop` in `runtime/kernel/ee_journal.h`,
+   the probe's `journal` and `verify` modes, `tests/unit/ee_frame_journal_test.cpp`. Unlike item 1 of section 2 it needs no
+   bit per layer, so the inline accessors are unchanged: the frame layer has its own page table, and while the renderer's
+   journal is on too the inline check reads that journal's table, which is then also the AND of both (the slow path saves a
+   page into both at its first access). Accesses from another thread than the game frames' are counted, not saved. The hash
+   runs on the user's PC are pending.
 3. The state registry with the five modules' save and load; the barrier at level loads.
 4. `RollbackGame` for rac1 over them, on a branch that pins an engine with `rac::net` (the `net` branch). It is tested with
    two local instances in one process before any network: the second runs 8 frames behind with predicted input, and its

@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <map>
+#include <string>
 #include <vector>
 
 #include <game/camera/cameras_state.h>
@@ -15,6 +17,7 @@
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory_state.h>
 #include <game/sound/sound_state.h>
+#include <runtime/kernel/ee_journal.h>
 #include <runtime/kernel/ee_memory.h>
 
 namespace rac1::devtools {
@@ -29,10 +32,13 @@ constexpr uint32_t kPages = kRamPages + kSprPages;
 using Clock = std::chrono::steady_clock;
 double us_since(Clock::time_point t) { return std::chrono::duration<double, std::micro>(Clock::now() - t).count(); }
 
+// (through the bases, not ee_ram_ptr: the frame layer must not see the probe's own reads)
 uint8_t* page(uint32_t p) {
-    if (p < kRamPages) return static_cast<uint8_t*>(ee_ram_ptr(0x100000u)) - 0x100000 + static_cast<size_t>(p) * kPage;
-    return static_cast<uint8_t*>(ee_ram_ptr(0x70000000u)) + static_cast<size_t>(p - kRamPages) * kPage;
+    if (p < kRamPages) return ee_get_ram_base() + static_cast<size_t>(p) * kPage;
+    return ee_get_scratchpad_base() + static_cast<size_t>(p - kRamPages) * kPage;
 }
+// a RAM page of the frame layer's (any page of the RAM, the host's areas above 32 MB too)
+uint8_t* ram_page(uint32_t p) { return ee_get_ram_base() + static_cast<size_t>(p) * kPage; }
 
 uint64_t hash_page(const uint8_t* p) {  // (RAC1_RAMHASH's)
     uint64_t a = 0xcbf29ce484222325ull;
@@ -52,8 +58,9 @@ uint64_t state_hash() {
 }
 
 struct Undo {                         // one frame: the pages it changed, as they were before it
-    std::vector<uint32_t> pages;
+    std::vector<uint32_t> pages;      // compare mode: of page()'s numbering; journal mode: RAM pages (ram_page), spr below
     std::vector<uint8_t> before;      // pages.size() * kPage
+    std::vector<uint8_t> spr_before;  // journal mode: the scratchpad before the frame
     uint64_t hash_before = 0;         // the state's hash before the frame (checked when loading back to it)
 };
 
@@ -68,8 +75,17 @@ struct Stat {
     double avg() const { return n ? sum / static_cast<double>(n) : 0; }
 };
 
+enum class Mode { kCompare, kJournal, kVerify };
+
 struct Probe {
     int depth = -1;  // -1: not read yet; 0: off
+    Mode mode = Mode::kCompare;
+    // journal / verify
+    Stat journaled, above32, cut_us;
+    uint64_t foreign = 0, barriers = 0;
+    // verify: pages changed (by comparison) that the frame layer did not save, and pages it saved that did not change
+    uint64_t missed = 0, unchanged = 0;
+    std::map<uint32_t, uint64_t> missed_pages;  // page -> frames
     std::vector<uint8_t> shadow;  // the state as of the last save
     std::deque<Undo> undo;        // newest last
     uint64_t hash_now = 0;
@@ -90,30 +106,119 @@ void flush_host_state() {  // (the host-side copies of the state written back to
 // <depth> frames back, checked, then the present again, checked
 void load_back_and_forward() {
     // the present of every page the undo records touch (to put it back after)
+    const bool jm = g.mode != Mode::kCompare;
+    uint8_t* (*at)(uint32_t) = jm ? ram_page : page;
     std::vector<uint32_t> touched;
     for (const Undo& u : g.undo) touched.insert(touched.end(), u.pages.begin(), u.pages.end());
     std::sort(touched.begin(), touched.end());
     touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
     std::vector<uint8_t> present(touched.size() * kPage);
-    for (size_t i = 0; i < touched.size(); ++i) std::memcpy(present.data() + i * kPage, page(touched[i]), kPage);
+    for (size_t i = 0; i < touched.size(); ++i) std::memcpy(present.data() + i * kPage, at(touched[i]), kPage);
+    std::vector<uint8_t> spr_present(page(kRamPages), page(kRamPages) + kSprPages * kPage);
     const auto t_load = Clock::now();
-    for (auto it = g.undo.rbegin(); it != g.undo.rend(); ++it)
-        for (size_t i = 0; i < it->pages.size(); ++i) std::memcpy(page(it->pages[i]), it->before.data() + i * kPage, kPage);
+    for (auto it = g.undo.rbegin(); it != g.undo.rend(); ++it) {
+        for (size_t i = 0; i < it->pages.size(); ++i) std::memcpy(at(it->pages[i]), it->before.data() + i * kPage, kPage);
+        if (jm) std::memcpy(page(kRamPages), it->spr_before.data(), kSprPages * kPage);
+    }
     g.load_us.add(us_since(t_load));
     ++g.loads;
     if (state_hash() != g.undo.front().hash_before) ++g.bad_loads;
-    for (size_t i = 0; i < touched.size(); ++i) std::memcpy(page(touched[i]), present.data() + i * kPage, kPage);
+    for (size_t i = 0; i < touched.size(); ++i) std::memcpy(at(touched[i]), present.data() + i * kPage, kPage);
+    std::memcpy(page(kRamPages), spr_present.data(), spr_present.size());
     if (state_hash() != g.hash_now) ++g.bad_restores;
 }
 
 void report(unsigned long long frame) {
-    std::printf("[rollback-probe] frame %llu, depth %d: pages changed a frame %.0f avg, %.0f max (of %u); find %.0f us avg; "
-                "save %.0f us avg, %.0f max; load %d back %.0f us avg, %.0f max; full copy %.0f us; loads %llu, bad %llu, "
-                "bad restores %llu\n",
-                frame, g.depth, g.dirty.avg(), g.dirty.max, kPages, g.diff_us.avg(), g.save_us.avg(), g.save_us.max, g.depth,
-                g.load_us.avg(), g.load_us.max, g.full_us.avg(), static_cast<unsigned long long>(g.loads),
-                static_cast<unsigned long long>(g.bad_loads), static_cast<unsigned long long>(g.bad_restores));
+    if (g.mode != Mode::kCompare) {
+        std::printf("[rollback-probe] frame %llu, depth %d, %s: load %d back %.0f us avg, %.0f max; loads %llu, bad %llu, bad "
+                    "restores %llu%s",
+                    frame, g.depth, g.mode == Mode::kVerify ? "verify" : "journal", g.depth, g.load_us.avg(), g.load_us.max,
+                    static_cast<unsigned long long>(g.loads), static_cast<unsigned long long>(g.bad_loads),
+                    static_cast<unsigned long long>(g.bad_restores), g.mode == Mode::kVerify ? "" : "\n");
+        if (g.mode == Mode::kVerify) std::printf("; pages changed a frame %.0f avg, %.0f max (of %u)\n", g.dirty.avg(), g.dirty.max, kPages);
+    } else {
+        std::printf("[rollback-probe] frame %llu, depth %d: pages changed a frame %.0f avg, %.0f max (of %u); find %.0f us avg; "
+                    "save %.0f us avg, %.0f max; load %d back %.0f us avg, %.0f max; full copy %.0f us; loads %llu, bad %llu, "
+                    "bad restores %llu\n",
+                    frame, g.depth, g.dirty.avg(), g.dirty.max, kPages, g.diff_us.avg(), g.save_us.avg(), g.save_us.max, g.depth,
+                    g.load_us.avg(), g.load_us.max, g.full_us.avg(), static_cast<unsigned long long>(g.loads),
+                    static_cast<unsigned long long>(g.bad_loads), static_cast<unsigned long long>(g.bad_restores));
+    }
+    if (g.mode != Mode::kCompare) {
+        std::printf("[rollback-probe] frame layer: pages saved a frame %.0f avg, %.0f max (above 32 MB %.0f avg); cut %.0f us avg; "
+                    "other threads' accesses %llu; barriers %llu\n",
+                    g.journaled.avg(), g.journaled.max, g.above32.avg(), g.cut_us.avg(), static_cast<unsigned long long>(g.foreign),
+                    static_cast<unsigned long long>(g.barriers));
+    }
+    if (g.mode == Mode::kVerify) {
+        std::printf("[rollback-probe] verify: pages changed but not saved %llu (%zu pages), saved but unchanged %llu\n",
+                    static_cast<unsigned long long>(g.missed), g.missed_pages.size(), static_cast<unsigned long long>(g.unchanged));
+        std::vector<std::pair<uint64_t, uint32_t>> top;
+        for (const auto& [pg, n] : g.missed_pages) top.push_back({n, pg});
+        std::sort(top.rbegin(), top.rend());
+        for (size_t i = 0; i < top.size() && i < 16; ++i)
+            std::printf("[rollback-probe]   missed page 0x%08x (%s) in %llu frames\n", top[i].second * 4096u,
+                        top[i].second < kRamPages ? "RAM" : "scratchpad", static_cast<unsigned long long>(top[i].first));
+    }
     std::fflush(stdout);
+}
+
+Mode parse_mode(const char* e) {
+    const char* comma = std::strchr(e, ',');
+    if (!comma) return Mode::kCompare;
+    const std::string m(comma + 1);
+    if (m == "journal") return Mode::kJournal;
+    if (m == "verify") return Mode::kVerify;
+    std::fprintf(stderr, "[rollback-probe] unknown mode '%s' (compare, journal, verify): compare\n", m.c_str());
+    return Mode::kCompare;
+}
+
+// journal and verify: the frame's undo record from the frame layer (and, verify, the comparison beside it)
+void journal_frame(unsigned long long game_frame) {
+    if (ee_frame_journal_barriers() != g.barriers) {  // (the RAM resized: the history no longer applies)
+        g.barriers = ee_frame_journal_barriers();
+        g.undo.clear();
+    }
+    EeFrameRecord rec;
+    const auto t0 = Clock::now();
+    if (!ee_frame_journal_cut(rec)) return;
+    g.cut_us.add(us_since(t0));
+    Undo u;
+    u.hash_before = g.hash_now;
+    u.pages = std::move(rec.pages);
+    u.before = std::move(rec.before);
+    u.spr_before = std::move(rec.spr_before);
+    g.foreign += rec.foreign;
+    g.journaled.add(static_cast<double>(u.pages.size()));
+    g.above32.add(static_cast<double>(std::count_if(u.pages.begin(), u.pages.end(), [](uint32_t p) { return p >= kRamPages; })));
+    if (g.mode == Mode::kVerify) {
+        // the comparison: every page of the 32 MB and the scratchpad that differs from the shadow
+        std::vector<uint8_t> saved(kRamPages, 0);
+        for (uint32_t p : u.pages)
+            if (p < kRamPages) saved[p] = 1;
+        uint64_t changed = 0;
+        for (uint32_t p = 0; p < kPages; ++p) {
+            uint8_t* sh = g.shadow.data() + static_cast<size_t>(p) * kPage;
+            const bool diff = std::memcmp(page(p), sh, kPage) != 0;
+            if (diff) {
+                ++changed;
+                std::memcpy(sh, page(p), kPage);
+            }
+            if (p >= kRamPages) continue;  // (the scratchpad: saved whole every frame)
+            if (diff && !saved[p]) {
+                ++g.missed;
+                ++g.missed_pages[p];
+            }
+            if (!diff && saved[p]) ++g.unchanged;
+        }
+        g.dirty.add(static_cast<double>(changed));
+    }
+    g.undo.push_back(std::move(u));
+    while (g.undo.size() > static_cast<size_t>(g.depth)) g.undo.pop_front();
+    g.hash_now = state_hash();
+    ++g.frames;
+    if (g.frames % 60 == 0 && g.undo.size() == static_cast<size_t>(g.depth)) load_back_and_forward();
+    if (g.frames % 600 == 0) report(game_frame);
 }
 
 }  // namespace
@@ -122,10 +227,25 @@ void dev_rollback_probe(unsigned long long game_frame) {
     if (g.depth < 0) {
         const char* e = std::getenv("RAC1_ROLLBACK_PROBE");
         g.depth = e ? std::clamp(std::atoi(e), 0, 16) : 0;
+        if (e) g.mode = parse_mode(e);
     }
     if (g.depth == 0 || game_frame == g.last_frame) return;
     g.last_frame = game_frame;
     flush_host_state();
+    if (g.mode != Mode::kCompare) {
+        if (!ee_frame_journal_on()) {  // the first frame: the frame layer starts (and, verify, the shadow copy)
+            if (g.mode == Mode::kVerify) {
+                g.shadow.resize(static_cast<size_t>(kPages) * kPage);
+                for (uint32_t p = 0; p < kPages; ++p) std::memcpy(g.shadow.data() + static_cast<size_t>(p) * kPage, page(p), kPage);
+            }
+            g.hash_now = state_hash();
+            g.barriers = ee_frame_journal_barriers();
+            ee_frame_journal_start();
+            return;
+        }
+        journal_frame(game_frame);
+        return;
+    }
     if (g.shadow.empty()) {  // the first frame: the shadow copy and the hash
         g.shadow.resize(static_cast<size_t>(kPages) * kPage);
         for (uint32_t p = 0; p < kPages; ++p) std::memcpy(g.shadow.data() + static_cast<size_t>(p) * kPage, page(p), kPage);

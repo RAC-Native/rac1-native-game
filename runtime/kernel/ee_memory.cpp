@@ -10,6 +10,8 @@
 #include <vector>
 #include <stdexcept>
 #include <string>
+#include <atomic>
+#include <thread>
 #include <fstream>
 #include <iostream>
 
@@ -166,8 +168,42 @@ std::vector<u8> g_journal_seen;    // per page: saved
 std::vector<u32> g_journal_pages;  // the pages saved, in order
 std::vector<u8> g_journal_data;    // their bytes (JPAGE each, in g_journal_pages' order)
 std::vector<u8> g_journal_spr;
+
+// The frame layer (ee_journal.h ee_frame_journal_start; docs/rollback-state.md section 2): a second journal, on for whole game
+// frames, under the one above. Its own page table; while the one above is on too, the inline check reads that one's table,
+// which is then also the AND of both (every page that one saves, the slow path saves here too), so the inline code is unchanged.
+bool g_frame_on = false;
+std::vector<u8> g_frame_seen;      // per page: saved this frame (one more entry, always set, past the last page)
+EeFrameRecord g_frame;             // this frame's record so far
+std::thread::id g_frame_thread;    // the game frames' thread (the one that last cut): other threads' accesses are counted, not saved
+std::atomic<u64> g_frame_foreign{0};
+u64 g_frame_barriers = 0;
+void frame_seen_reset() {
+    g_frame_seen.assign(RAM_SIZE / JPAGE + 1, 0);
+    g_frame_seen.back() = 1;
+}
+void frame_touch(u32 phys, u32 size) {
+    const u32 last = size != 0 ? (phys + size - 1) / JPAGE : phys / JPAGE + 1;
+    for (u32 p = phys / JPAGE, e = std::min<u32>(last + 1, RAM_SIZE / JPAGE); p < e; ++p) {
+        if (g_frame_seen[p] != 0) continue;
+        if (std::this_thread::get_id() != g_frame_thread) {
+            g_frame_foreign.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        g_frame_seen[p] = 1;
+        g_frame.pages.push_back(p);
+        const u8* src = g_ram_block + static_cast<size_t>(p) * JPAGE;
+        g_frame.before.insert(g_frame.before.end(), src, src + JPAGE);
+    }
+}
+// the inline check's table: the journal's while it is on (then the AND of both), else the frame layer's, else none
+void jseen_update() {
+    ee_detail::g_jseen = g_journal_on ? g_journal_seen.data() : g_frame_on ? g_frame_seen.data() : nullptr;
+}
 // (`size` != 0: the pages of [phys, phys + size) only; 0: the page and the next one)
 void journal_touch(u32 phys, u32 size) {
+    if (g_frame_on) frame_touch(phys, size);
+    if (!g_journal_on) return;
     const u32 last = size != 0 ? (phys + size - 1) / JPAGE : phys / JPAGE + 1;
     for (u32 p = phys / JPAGE, e = std::min<u32>(last + 1, RAM_SIZE / JPAGE); p < e; ++p) {
         if (g_journal_seen[p] != 0) continue;
@@ -193,6 +229,8 @@ void ee_journal_unsaved(u32 lo, u32 hi) {
     g_unsaved_hi = std::min<u32>(hi / JPAGE, RAM_SIZE / JPAGE);
     if (!g_journal_seen.empty())
         for (u32 p = 0; p < RAM_SIZE / JPAGE; ++p) g_journal_seen[p] = p >= g_unsaved_lo && p < g_unsaved_hi ? 1 : 0;
+    if (g_frame_on)  // (the frame layer: those pages never saved; the others keep this frame's marks)
+        for (u32 p = g_unsaved_lo; p < g_unsaved_hi; ++p) g_frame_seen[p] = 1;
 }
 
 void ee_journal_begin() {
@@ -207,14 +245,14 @@ void ee_journal_begin() {
     g_journal_spr = g_scratchpad_buffer;
     g_journal_on = true;
     fast_path_off(FAST_OFF_JOURNAL, true);
-    ee_detail::g_jseen = g_journal_seen.data();
+    jseen_update();
 }
 
 size_t ee_journal_restore() {
     if (!g_journal_on) return 0;
     g_journal_on = false;
-    ee_detail::g_jseen = nullptr;
-    fast_path_off(FAST_OFF_JOURNAL, false);
+    jseen_update();
+    fast_path_off(FAST_OFF_JOURNAL, g_frame_on);
     for (size_t i = 0; i < g_journal_pages.size(); ++i) {
         const u32 p = g_journal_pages[i];
         std::memcpy(g_ram_block + static_cast<size_t>(p) * JPAGE, g_journal_data.data() + i * JPAGE, JPAGE);
@@ -253,8 +291,8 @@ void byte_runs(const u8* a, const u8* b, size_t n, u32 base, std::vector<EeByteR
 size_t ee_journal_commit(std::vector<EeByteRun>& out) {
     if (!g_journal_on) return 0;
     g_journal_on = false;
-    ee_detail::g_jseen = nullptr;
-    fast_path_off(FAST_OFF_JOURNAL, false);
+    jseen_update();
+    fast_path_off(FAST_OFF_JOURNAL, g_frame_on);
     const size_t n0 = out.size();
     for (size_t i = 0; i < g_journal_pages.size(); ++i) {
         const u32 p = g_journal_pages[i];
@@ -268,6 +306,47 @@ size_t ee_journal_commit(std::vector<EeByteRun>& out) {
 
 bool ee_journal_active() { return g_journal_on; }
 
+// orig: (host) see ee_journal.h
+void ee_frame_journal_start() {
+    if (g_frame_on || RAM_SIZE == 0 || g_journal_on) return;
+    frame_seen_reset();
+    for (u32 p = g_unsaved_lo; p < g_unsaved_hi; ++p) g_frame_seen[p] = 1;
+    g_frame = {};
+    g_frame.spr_before = g_scratchpad_buffer;
+    g_frame_thread = std::this_thread::get_id();
+    g_frame_foreign.store(0, std::memory_order_relaxed);
+    g_frame_on = true;
+    fast_path_off(FAST_OFF_JOURNAL, true);
+    jseen_update();
+}
+
+// orig: (host) see ee_journal.h
+bool ee_frame_journal_cut(EeFrameRecord& out) {
+    if (!g_frame_on || g_journal_on) return false;
+    out = std::move(g_frame);
+    out.foreign = g_frame_foreign.exchange(0, std::memory_order_relaxed);
+    g_frame_thread = std::this_thread::get_id();  // (the game frames may move between the main thread and the game thread)
+    frame_seen_reset();  // (16 KB: cheaper to clear whole than to track the host-only range's changes)
+    for (u32 p = g_unsaved_lo; p < g_unsaved_hi; ++p) g_frame_seen[p] = 1;
+    jseen_update();      // (assign may have moved the table)
+    g_frame = {};
+    g_frame.spr_before = g_scratchpad_buffer;
+    return true;
+}
+
+// orig: (host) see ee_journal.h
+void ee_frame_journal_stop() {
+    if (!g_frame_on || g_journal_on) return;
+    g_frame_on = false;
+    g_frame = {};
+    g_frame_seen.clear();
+    jseen_update();
+    fast_path_off(FAST_OFF_JOURNAL, false);
+}
+
+bool ee_frame_journal_on() { return g_frame_on; }
+u64 ee_frame_journal_barriers() { return g_frame_barriers; }
+
 // (out of line: the bridge guard's caller is its return address, and its frame the start of the walk to the caller)
 [[gnu::noinline]] void* ee_ram_ptr_slow(u32 vaddr, bool journal, u32 size) {
     if (vaddr == 0 && !g_ee_null_is_ram) {
@@ -276,7 +355,7 @@ bool ee_journal_active() { return g_journal_on; }
     
     // RAM region
     if (vaddr < RAM_SIZE) {
-        if (g_journal_on && journal) journal_touch(vaddr, size);
+        if ((g_journal_on || g_frame_on) && journal) journal_touch(vaddr, size);
         if (__builtin_expect(g_guard_on, 0)) guard_access(vaddr, journal, size, __builtin_return_address(0), __builtin_dwarf_cfa());
         return g_ram_block + vaddr;
     }
@@ -297,7 +376,7 @@ bool ee_journal_active() { return g_journal_on; }
     if ((vaddr >> 28) != 0x7) {
         const u32 phys = ee_mirror_phys(vaddr);
         if (phys != 0xffffffffu) {
-            if (g_journal_on && journal) journal_touch(phys, size);
+            if ((g_journal_on || g_frame_on) && journal) journal_touch(phys, size);
             if (__builtin_expect(g_guard_on, 0)) guard_access(phys, journal, size, __builtin_return_address(0), __builtin_dwarf_cfa());
             return g_ram_block + phys;
         }
@@ -359,6 +438,15 @@ bool ee_session_memory(u32 bytes) {
         g_journal_seen.back() = 1;
         for (u32 p = g_unsaved_lo; p < g_unsaved_hi; ++p) g_journal_seen[p] = 1;
     }
+    if (g_frame_on) {  // (a barrier: this frame's record is dropped, the history before it no longer applies)
+        frame_seen_reset();
+        for (u32 p = g_unsaved_lo; p < g_unsaved_hi; ++p) g_frame_seen[p] = 1;
+        g_frame.pages.clear();
+        g_frame.before.clear();
+        g_frame.spr_before = g_scratchpad_buffer;
+        ++g_frame_barriers;
+    }
+    jseen_update();
     fast_path_update();
     return true;
 }

@@ -410,6 +410,15 @@ if(RAC1_UNIT_TESTS)
     add_test(NAME save_r1s_test COMMAND save_r1s_test)
 endif()
 
+# ---- tests/unit/ee_frame_journal_test.cpp : the EE memory journal's frame layer (runtime/kernel/ee_journal.h, the rollback
+#      probe's: docs/rollback-state.md section 2), with the host unit tests (RAC1_UNIT_TESTS) ----
+if(RAC1_UNIT_TESTS)
+    add_executable(ee_frame_journal_test tests/unit/ee_frame_journal_test.cpp)
+    target_link_libraries(ee_frame_journal_test PRIVATE rac1_runtime)
+    set_target_properties(ee_frame_journal_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME ee_frame_journal_test COMMAND ee_frame_journal_test)
+endif()
+
 # ---- tests/rumble/ : the DualSense output report's layout and CRC (host code only, no pad: not built by default) ----
 #   cmake --build build --target dualsense_test && ./build/dualsense_test
 #   (the report's code is the engine's rac::pad: src/host/dualsense.h forwards to it)
