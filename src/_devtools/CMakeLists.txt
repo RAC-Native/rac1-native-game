@@ -11,6 +11,7 @@ add_library(rac1_devtools STATIC
     dev_hoverboard.cpp
     dev_profiler.cpp
     dev_unlocks.cpp
+    dev_rollback_probe.cpp
 )
 target_include_directories(rac1_devtools PUBLIC
     ${CMAKE_SOURCE_DIR}

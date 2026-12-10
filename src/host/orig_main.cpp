@@ -195,6 +195,7 @@
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
+#include <_devtools/dev_rollback_probe.h>
 #include <_devtools/dev_unlocks.h>
 #endif
 
@@ -3518,6 +3519,9 @@ int main(int argc, char** argv) {
                     cameras_state_frame_end();  // (and the cameras': cameras_state.h; RAC1_CAMERAS=native only)
                     // (a game frame's RAM, also with "Original fades": the hashes of a run compare to another's game frame by game frame)
                     if (ramhash != nullptr) ram_hash_frame(ramhash, game_frame);
+    #ifdef RAC1_DEVTOOLS
+                    dt::dev_rollback_probe(game_frame);  // (testing: RAC1_ROLLBACK_PROBE, off unless set)
+    #endif
                     behav_trace_frame(game_frame);
                     ++game_frame;
                 }
