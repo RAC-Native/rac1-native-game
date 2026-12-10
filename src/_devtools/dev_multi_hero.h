@@ -25,10 +25,16 @@
 // (frame_stages.h frame_after_display). The moby updates count player 2's camera as a second place
 // (g_extra_view_centre), so the mobys near player 2 live too.
 // RAC1_MULTIHERO_ISOLATE=1 (testing, off by default): the seed and the moby records put back after player 1's drawing.
-// Not yet (docs/multi-hero.md M2-M4): the HUD of player 2, its own weapon mobys (the links are shared), enemies targeting
-// player 2, deaths, the modern controls' look and aim for player 2, the network.
+// RAC1_MULTIHERO_HUD=2 draws player 2's HUD (its hero, inventory and bolts exchanged in around hud_update); over the
+// network =own (testing) has each machine draw its own player's (the HUD's own counters may then differ: multi-hero.md 14).
+// RAC1_MULTIHERO_PLAYER_FILE=<file>: player 2 starts from that player part if it exists, and its part is written there
+// every 600 frames (M3).
+// Not yet (docs/multi-hero.md M2-M4): its own weapon mobys (the links are shared), enemies targeting
+// player 2, deaths, the modern controls' look and aim for player 2.
 // Refused with RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native (the exchange is on EE memory).
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace rac1::devtools {
 // once per game frame, after it: reads the switches at the first call, prints the "[multihero]" lines
@@ -48,4 +54,17 @@ uint64_t dev_multi_hero_sim_hash();
 // the sim hash's parts printed ("[multihero] parts" line: each swap range of player 1 and 2, the seed, the mobys in 32
 // groups, the pvars), so that two machines' logs show which part parted first
 void dev_multi_hero_log_parts(const char* why, unsigned long long frame);
+
+// ---- the player part (docs/multi-hero.md M3): what a player brings into another's game and takes home ----
+// (an `R1PP` file or message: the inventory's four pieces, the bolts, the health's most)
+// this machine's own player's part, from the bytes in place (a guest calls it before the state transfer: its own game)
+std::vector<uint8_t> dev_multi_hero_own_part();
+// player 2 starts from `part` (the network: on every machine, before the first played frame)
+void dev_multi_hero_set_part(const std::vector<uint8_t>& part);
+// where player 2's part is written (every 600 frames and on dev_multi_hero_save_part)
+void dev_multi_hero_set_part_file(const std::string& path);
+void dev_multi_hero_save_part();
+// RAC1_PLAYER_PART_APPLY=<file>: once in play, the part written over this machine's own player (the earnings taken home:
+// the game's next save keeps them). Called once per game frame (dev tools); nothing when unset.
+void dev_player_part_apply(unsigned long long game_frame);
 }  // namespace rac1::devtools

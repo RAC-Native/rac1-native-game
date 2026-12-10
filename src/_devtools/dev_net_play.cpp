@@ -246,6 +246,13 @@ void guest_send_hashes() {
         const uint64_t h = hash_page(page_ptr(p));
         std::memcpy(body.data() + 8 + static_cast<size_t>(p) * 8, &h, 8);
     }
+    if (g.driver == NetDriver::kHeroes) {
+        // (M3: the guest brings its own player part, its game's weapons, ammo, bolts and health, after the hashes; the
+        // host and the guest both give it to player 2, who is placed after the transfer: docs/multi-hero.md 14)
+        const std::vector<uint8_t> part = dev_multi_hero_own_part();
+        dev_multi_hero_set_part(part);
+        body.insert(body.end(), part.begin(), part.end());
+    }
     if (!g.session->send_block(kHostMember, kMsgHashes, body.data(), body.size())) fail("could not send the state's hashes");
     else g.phase = Phase::kGuestWait;
 }
@@ -273,10 +280,14 @@ void host_serve() {
                         std::to_string(level) + " (or its transfer failed)";
             if (g.guests > 0) --g.guests;
         };
-        if (their_level != level || their_n != n || req.size() != 8 + static_cast<size_t>(n) * 8) {
+        const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
+        const bool tail_ok = g.driver == NetDriver::kHeroes ? req.size() >= hashes_end : req.size() == hashes_end;
+        if (their_level != level || their_n != n || !tail_ok) {
             refuse();
             continue;
         }
+        if (g.driver == NetDriver::kHeroes && req.size() > hashes_end)  // (the guest's player part: docs/multi-hero.md 14)
+            dev_multi_hero_set_part(std::vector<uint8_t>(req.begin() + static_cast<std::ptrdiff_t>(hashes_end), req.end()));
         std::vector<uint32_t> differ;
         for (uint32_t p = 0; p < n; ++p) {
             uint64_t h;
@@ -388,6 +399,7 @@ void net_play_start(Session& session, NetDriver driver) {
 
 void net_play_stop() {
     std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) dev_multi_hero_save_part();  // (what the guest takes home)
     reset_locked();
 }
 

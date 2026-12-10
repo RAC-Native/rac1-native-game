@@ -3534,6 +3534,7 @@ int main(int argc, char** argv) {
                     dt::dev_rollback_probe(game_frame);  // (testing: RAC1_ROLLBACK_PROBE, off unless set)
                     dt::dev_hero_footprint(game_frame);  // (testing: RAC1_HERO_FOOTPRINT, off unless set)
                     dt::dev_multi_hero(game_frame);  // (testing: RAC1_MULTIHERO=2, off unless set)
+                    dt::dev_player_part_apply(game_frame);  // (testing: RAC1_PLAYER_PART_APPLY=<file>, off unless set)
     #endif
                     behav_trace_frame(game_frame);
                     ++game_frame;

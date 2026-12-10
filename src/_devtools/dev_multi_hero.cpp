@@ -34,6 +34,7 @@ struct Range {
     uint32_t lo, size;
     bool overlay;  // an address of Veldin's overlay (translated to the level's), else a fixed address
     const char* what;
+    uint8_t part = 0;  // the player part's section (docs/multi-hero.md M3: what a player brings and takes home), 0 none
 };
 constexpr uint32_t kPad = 0x0013c940u, kPadSize = 0x350;  // pad 1 (pad_build.cpp: fields up to +0x348)
 constexpr uint32_t kHero = 0x0013f350u, kHeroSize = 0x2310;
@@ -42,10 +43,12 @@ constexpr uint32_t kMobySize = 0x100;
 const Range kList[] = {
     {kPad, kPadSize, false, "pad 1 (its state, history)"},
     {kHero, kHeroSize, false, "the hero block"},
-    {0x0013d428u, 0x13d50c - 0x13d428, false, "inventory 1"},
-    {0x0013dd70u, 0x13df34 - 0x13dd70, false, "inventory 2"},
-    {0x0013e520u, 0x13e548 - 0x13e520, false, "inventory 3"},
-    {0x00141ea0u, 0x141ec0 - 0x141ea0, false, "inventory 4"},
+    {0x0013d428u, 0x13d50c - 0x13d428, false, "inventory 1", 1},
+    {0x0013dd70u, 0x13df34 - 0x13dd70, false, "inventory 2", 2},
+    {0x0013e520u, 0x13e548 - 0x13e520, false, "inventory 3", 3},
+    {0x00141ea0u, 0x141ec0 - 0x141ea0, false, "inventory 4", 4},
+    {0x0015ed98u, 4, false, "player: the bolts", 5},                              // (sdk.md's table)
+    {0x0015eda0u, 4, false, "player: the health's most (nanotech; hero init's)", 6},  // (hero_update.cpp: health from it)
     {0x0015f424u, 0x8, true, "hero: written each call"},
     {0x00166dc0u, 0x167020 - 0x166dc0, true, "cameras: the view and the fixed words"},
     {0x00167290u, 0x167300 - 0x167290, true, "camera: written most calls"},
@@ -76,7 +79,11 @@ struct State {
     int joystick = -1;            // kPad: the GLFW joystick (-1: the second gamepad present)
     uint32_t at[kCount] = {};     // each range's EE address on this level (0: not translatable, left out)
     std::vector<uint8_t> ctx[kCount];  // player 2's bytes of each range
-    bool inventory_kept = false;  // player 2's inventory made (kept across levels)
+    bool inventory_kept = false;  // player 2's player part made (kept across levels)
+    std::vector<uint8_t> part_in;  // the player part player 2 starts from (the guest's, or RAC1_MULTIHERO_PLAYER_FILE's)
+    std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE: read at the start, player 2's part written back
+    int hud_player = 1;            // whose HUD is drawn (RAC1_MULTIHERO_HUD, or the network's local player)
+    bool hud_own = false;          // RAC1_MULTIHERO_HUD=own: over the network each machine its own player's HUD
     uint64_t loads = ~0ull;       // the level loads when player 2 was placed (lvd::registry_loads)
     uint32_t moby = 0;            // player 2's moby (0: none on this level)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
@@ -126,6 +133,95 @@ void translate() {
         g.at[i] = a != 0 && b == a + r.size - 1 ? a : 0;
         if (g.at[i] == 0) std::fprintf(stderr, "[multihero] range 0x%08x (%s) not whole on this level: left out\n", r.lo, r.what);
     }
+}
+
+// ---- the player part (docs/multi-hero.md M3): what a player brings into another's game and takes home ----
+// A small file and message of its own, `R1PP` v1: the magic, u16 version, u16 section count, then per section u16 id,
+// u32 size and the bytes. Sections: 1 .. 4 the inventory's four pieces, 5 the bolts, 6 the health's most. A reader skips
+// the sections it does not know and keeps its own value for one it lacks; the save files are not touched.
+constexpr char kPartMagic[4] = {'R', '1', 'P', 'P'};
+constexpr uint16_t kPartVersion = 1;
+
+// the part of the bytes `get(i)` gives for each range of the list with a part section
+template <typename Get>
+std::vector<uint8_t> part_make(Get get) {
+    std::vector<uint8_t> out(kPartMagic, kPartMagic + 4);
+    auto put = [&](const void* p, size_t n) { out.insert(out.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
+    uint16_t count = 0;
+    for (size_t i = 0; i < kCount; ++i) count += kList[i].part != 0 ? 1 : 0;
+    put(&kPartVersion, 2);
+    put(&count, 2);
+    for (size_t i = 0; i < kCount; ++i) {
+        if (kList[i].part == 0) continue;
+        const uint16_t id = kList[i].part;
+        const uint32_t n = kList[i].size;
+        put(&id, 2);
+        put(&n, 4);
+        const std::vector<uint8_t> b = get(i);
+        put(b.data(), n);
+    }
+    return out;
+}
+// each known section of `part` handed to `set(i, bytes)`; false: not a part
+template <typename Set>
+bool part_read(const std::vector<uint8_t>& part, Set set) {
+    if (part.size() < 8 || std::memcmp(part.data(), kPartMagic, 4) != 0) return false;
+    uint16_t count;
+    std::memcpy(&count, part.data() + 6, 2);
+    size_t at = 8;
+    for (uint16_t s = 0; s < count && at + 6 <= part.size(); ++s) {
+        uint16_t id;
+        uint32_t n;
+        std::memcpy(&id, part.data() + at, 2);
+        std::memcpy(&n, part.data() + at + 2, 4);
+        at += 6;
+        if (at + n > part.size()) return false;
+        for (size_t i = 0; i < kCount; ++i)
+            if (kList[i].part == id && kList[i].size == n) set(i, part.data() + at);
+        at += n;
+    }
+    return true;
+}
+// this machine's own player's part (the bytes in place: player 1's, or a guest's own game before the state transfer)
+std::vector<uint8_t> part_of_own() {
+    return part_make([](size_t i) {
+        std::vector<uint8_t> b(kList[i].size);
+        for (uint32_t k = 0; k < kList[i].size; ++k) b[k] = lbu(kList[i].lo + k);
+        return b;
+    });
+}
+// player 2's part (its context)
+std::vector<uint8_t> part_of_p2() {
+    return part_make([](size_t i) {
+        std::vector<uint8_t> b = g.ctx[i];
+        b.resize(kList[i].size);
+        return b;
+    });
+}
+void part_into_ctx(const std::vector<uint8_t>& part) {
+    part_read(part, [](size_t i, const uint8_t* b) { g.ctx[i].assign(b, b + kList[i].size); });
+}
+bool file_read(const std::string& path, std::vector<uint8_t>& out) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) return false;
+    out.clear();
+    uint8_t buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) out.insert(out.end(), buf, buf + n);
+    std::fclose(f);
+    return true;
+}
+bool file_write(const std::string& path, const std::vector<uint8_t>& data) {  // (through a temporary file renamed over it)
+    const std::string tmp = path + ".tmp";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (f == nullptr) return false;
+    const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (std::fclose(f) != 0 || !ok) return false;
+    std::remove(path.c_str());
+    return std::rename(tmp.c_str(), path.c_str()) == 0;
+}
+void part_save_p2() {
+    if (g.part_file.empty() || !g.inventory_kept) return;
+    if (!file_write(g.part_file, part_of_p2())) std::fprintf(stderr, "[multihero] cannot write %s\n", g.part_file.c_str());
 }
 
 // The hero block's words that name mobys the hero owns (hero.h): the seven slots' moby, second moby and glow moby
@@ -190,14 +286,15 @@ bool place() {
     reserved.push_back(m);
     translate();
     for (size_t i = 0; i < kCount; ++i) {
-        const bool inventory = std::strncmp(kList[i].what, "inventory", 9) == 0;
-        if (inventory && g.inventory_kept) continue;
+        // (the player part: kept across levels once made; the first time from the given part, else player 1's copy)
+        if (kList[i].part != 0 && g.inventory_kept) continue;
         if (g.at[i] == 0) {
             g.ctx[i].clear();
             continue;
         }
         copy_in(g.at[i], g.ctx[i], kList[i].size);
     }
+    if (!g.inventory_kept && !g.part_in.empty()) part_into_ctx(g.part_in);
     g.inventory_kept = true;
     // player 2's own items: each live moby the hero block names (not moby 0: the exchange gives player 2 its place there)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (original, copy)
@@ -442,12 +539,24 @@ void after_display() {
     }
 }
 
+// player 2's part exchanged in or out (the HUD of player 2: hud_update reads the hero, the inventory, the bolts)
+void part_exchange() {
+    for (size_t i = 0; i < kCount; ++i)
+        if ((kList[i].part != 0 || kList[i].lo == kHero) && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
+}
+
 void stage_hook(FrameStage stage, bool after) {
+    // the HUD of player 2 (RAC1_MULTIHERO_HUD=2, or the guest over the network): its hero, inventory and bolts in place
+    // around hud_update, which writes only the HUD's own words (M0's footprint: 0x15fab8 and its element table), so the
+    // simulation is the same whichever HUD a machine shows
+    const bool hud2 = stage == FrameStage::Hud && g.hud_player == 2 && g.moby != 0 && !g_inside;
+    if (hud2 && !after) part_exchange();
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     if (iso && !after) isolate_save();
     if (g.next_hook != nullptr) g.next_hook(stage, after);
     if (iso && after) isolate_restore();
     if (stage == FrameStage::Render && after && g.view == 2 && g.moby != 0 && !g_inside && !g_second) second_drawing();
+    if (hud2 && after) part_exchange();
 }
 
 void turn_on(Source source, const char* how) {
@@ -477,6 +586,15 @@ void dev_multi_hero(unsigned long long game_frame) {
         } else {
             if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::atoi(v) == 2 ? 2 : 1;
             if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
+            if (const char* v = std::getenv("RAC1_MULTIHERO_HUD")) {
+                g.hud_own = std::strcmp(v, "own") == 0;
+                g.hud_player = std::atoi(v) == 2 ? 2 : 1;
+            }
+            if (const char* v = std::getenv("RAC1_MULTIHERO_PLAYER_FILE"); v != nullptr && *v != 0) {
+                g.part_file = v;
+                if (file_read(g.part_file, g.part_in))
+                    std::fprintf(stderr, "[multihero] player 2 starts from %s (%zu bytes)\n", v, g.part_in.size());
+            }
             const char* p = std::getenv("RAC1_MULTIHERO_P2");
             const std::string src = p != nullptr ? p : "idle";
             Source s = Source::kIdle;
@@ -500,6 +618,7 @@ void dev_multi_hero(unsigned long long game_frame) {
         dev_multi_hero_log_parts(why, game_frame);
     }
     if (game_frame % 600 == 0) {
+        part_save_p2();  // (RAC1_MULTIHERO_PLAYER_FILE: player 2's part, what it takes home)
         // (player 2's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran long,
         // overlay_frame_end, so the runs can pass the game frames)
         int32_t health = 0, state = 0;
@@ -531,6 +650,10 @@ void dev_multi_hero_net(int local_player) {
     // each machine its own player's view only with RAC1_MULTIHERO_NET_VIEW=own (testing): the second drawing it needs
     // still parts the machines and hangs the modern renderer's world worker (docs/multi-hero.md 13); by default every
     // machine shows player 1's view
+    // each machine its own player's HUD only with RAC1_MULTIHERO_HUD=own (testing): hud_update keeps its own counters
+    // (0x15fab8, the table at 0x17dc58: docs/multi-hero.md 9), which would then differ between the machines; whether the
+    // simulation reads them is the census's question (section 13), so by default every machine shows player 1's HUD
+    g.hud_player = g.hud_own && local_player == 2 ? 2 : 1;
     const char* nv = std::getenv("RAC1_MULTIHERO_NET_VIEW");
     g.view = nv != nullptr && std::strcmp(nv, "own") == 0 && local_player == 2 ? 2 : 1;
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
@@ -604,6 +727,43 @@ void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
     std::fprintf(stderr, "[multihero] parts (%s, frame %llu):", why, frame);
     for (size_t i = 0; i < p.names.size(); ++i) std::fprintf(stderr, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
     std::fprintf(stderr, "\n");
+}
+
+std::vector<uint8_t> dev_multi_hero_own_part() { return part_of_own(); }
+
+void dev_multi_hero_set_part(const std::vector<uint8_t>& part) {
+    g.part_in = part;
+    std::fprintf(stderr, "[multihero] player 2 will start from the guest's own part (%zu bytes)\n", part.size());
+}
+
+void dev_multi_hero_set_part_file(const std::string& path) {
+    g.part_file = path;
+}
+
+void dev_multi_hero_save_part() { part_save_p2(); }
+
+void dev_player_part_apply(unsigned long long game_frame) {
+    static int state = -1;  // -1 not read, 0 nothing to do, 1 waiting for play
+    static std::string path;
+    if (state < 0) {
+        const char* v = std::getenv("RAC1_PLAYER_PART_APPLY");
+        state = v != nullptr && *v != 0 ? 1 : 0;
+        if (state) path = v;
+    }
+    if (state != 1 || lw(OV(0x0015f5c4)) != 0 || hero_view().health <= 0) return;  // (in play, the hero alive)
+    state = 0;
+    std::vector<uint8_t> part;
+    if (!file_read(path, part)) {
+        std::fprintf(stderr, "[player-part] cannot read %s\n", path.c_str());
+        return;
+    }
+    size_t n = 0;
+    const bool ok = part_read(part, [&n](size_t i, const uint8_t* b) {
+        for (uint32_t k = 0; k < kList[i].size; ++k) sb(kList[i].lo + k, b[k]);
+        ++n;
+    });
+    std::fprintf(stderr, "[player-part] game frame %llu: %s %s (%zu sections): the next save keeps it\n", game_frame,
+                 ok ? "applied" : "not a player part:", path.c_str(), n);
 }
 
 }  // namespace rac1::devtools

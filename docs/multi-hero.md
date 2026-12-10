@@ -383,3 +383,54 @@ Recipe for step 1 (the user's PC; the same build; Novalis, where the views part)
     RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=5000 RAC1_SIM_INPUT=shipwalk RAC1_GOTO=1@2600 RAC1_MULTIHERO=2 \
       RAC1_MULTIHERO_P2=mirror RAC1_BRIDGE_GUARD=census:render_census.bin RAC1_BRIDGE_RANGES=render_ranges.txt ./build/rac1-native
     tools/bridge/guard_report.py census render_census.bin --binary build/rac1-native
+
+The run of `443bcca` (2026-12-10): (i) over the network, every machine showing player 1's view: all parts equal on the
+40 logged frames of player 2, the sim hashes equal (600 `47a6bfa74ba8a2b0` ... 2400 `ded7c9a9f17ccba9`), no desync, the
+RAM hash equal over 2,599 frames; windowed on Vulkan, 75 s, player 2 ran 1,333 frames, no desync, no hang. So two heroes
+over the network work as long as every machine draws the same view; step 1's census is running.
+
+## 14. M3: each player's own part; M2's HUD per player
+
+**The player part** (format R1PP v1, `src/_devtools/dev_multi_hero.cpp`): what belongs to a player and goes home with
+them: the four pieces of the inventory (sections 1-4: the weapons, their ammo, the gadgets and items), the bolts
+(0x15ed98, section 5) and the health's most (0x15eda0, section 6). Layout: `"R1PP"`, u16 version, u16 section count,
+then per section u16 id, u32 size, the bytes (little endian). A reader skips the sections it does not know and keeps
+its own value for one it lacks or whose size differs, so the format can grow without breaking older peers. World
+progress (gold bolts, planets, the story) is not in it: it stays the host's.
+
+**Flow.**
+
+- Player 2's part ranges are kept across levels once made (they are no longer copied from player 1 at each level).
+  The first placement takes them from the given part, if any, else from player 1's copy as before.
+- Locally `RAC1_MULTIHERO_PLAYER_FILE=<file>`: player 2 starts from that file if it exists, and its part is written
+  there (through a temporary file) every 600 frames.
+- Over the network (Driver "two heroes"): the guest appends its own game's part (its bytes in place before the state
+  transfer: its loaded save's weapons, bolts, health) to the hashes it sends; the guest and the host both give it to
+  player 2, who is placed after the transfer, at the same frame on both. The guest writes player 2's part to
+  `RAC1_MULTIHERO_PLAYER_FILE` every 600 frames and when the network game stops.
+- Taking it home: `RAC1_PLAYER_PART_APPLY=<file>` writes a part over the own player once in play (the hero alive); the
+  game's next save keeps it on the guest's own card. The save files are never written by these tools.
+
+Limits now: the guest's part is taken once, at the join (a guest that joins with the multi hero already placed keeps
+the place it had); with more guests only the last one's part is used (player 2 is one); pickups go to whoever's
+context is in place when the pickup runs (M4).
+
+**The HUD per player**: `RAC1_MULTIHERO_HUD=2` exchanges player 2's part and hero block in around `hud_update`, so the
+HUD shows player 2's health, weapons and bolts with player 1's view. It needs no second drawing. Over the network
+`RAC1_MULTIHERO_HUD=own` (testing) has the guest draw player 2's HUD; it is not the default because `hud_update` keeps its
+own counters (0x15fab8 and the table at 0x17dc58, section 9), which would then differ between the machines. Whether the
+simulation reads them is a question for the census (section 13); if nothing does, they leave the sim hash and `own`
+becomes the default.
+
+Runs asked (the user's PC):
+
+    # (m) local HUD of player 2: the HUD shows player 2's numbers; RAMHASH with RAC1_MULTIHERO unset = reference
+    RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror RAC1_MULTIHERO_HUD=2 ./build/rac1-native
+    # (n) round trip: player 2 writes p2.r1pp; a second run starts player 2 from it; then the part applied to player 1
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=3000 RAC1_SIM_INPUT=shipwalk RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror \
+      RAC1_MULTIHERO_PLAYER_FILE=p2.r1pp ./build/rac1-native
+    RAC1_PLAYER_PART_APPLY=p2.r1pp ./build/rac1-native   # then save, reload: the bolts and weapons kept
+    # (o) the scripted network run (README's recipe) with RAC1_NET_AUTO_DRIVER=heroes on the host and
+    #     RAC1_MULTIHERO_PLAYER_FILE=p2.r1pp on the guest, the guest loading a different save: 0 desync, player 2 starts
+    #     with the guest's weapons and bolts ("[multihero] player 2 will start from the guest's own part" on both), the
+    #     guest's p2.r1pp written at the end
