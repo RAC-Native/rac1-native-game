@@ -175,3 +175,41 @@ Runs with `ports/wiiu/tools/bench.sh` (explore input, 600 / 900 frames); logs in
   split into reading and parsing before deciding on the loader thread.
 - The watchdog lines in the logs are its periodic samples (`RAC1_WIIU_WATCHDOG=10`), not hangs.
 
+
+## The world's load and the loader thread (2026-12-10, console)
+
+`RAC1_LOAD_PROF=1` now splits Novalis's world asset (14.7 MB):
+
+| step | before | now |
+|---|---|---|
+| read from the SD | 1705 ms (a byte at a time, `istreambuf_iterator`) | 832 ms (`fread`, 512 KB pieces: the SD's ~17.5 MB/s) |
+| parse | 278 ms | 278 ms |
+| VU1 images (`derive_images`) | 667 ms | 667 ms |
+| textures | 442 ms | 442 ms |
+
+**The loader thread:** PC's `level_prefetch` already reads the next level's world on a worker from the level exit's start. On
+the Wii U it now does the world part on a `PinnedThread` pinned to core 0, at priority 28, below the game thread (25) and the
+streams' I/O thread (24), with a 1 MB stack. The disc's files stay with the game's own reads: they are smaller, and the SD serves
+one reader best. Going from Veldin to Novalis (`RAC1_GOTO=1@120`), the prefetch takes 2.1 s during the cards and movies. At the
+level's first frame the world asset then takes 0 ms instead of 1781 and the textures 42 ms instead of 442. The positions are the
+same. `RAC1_WIIU_PREFETCH=0` turns it off. Still on the main thread at the first frame: index 148 ms and templates 238 ms.
+
+**Next, offline:**
+- the VU1 images are deterministic: they could be made at setup and stored in the asset, or spread over cores;
+- the index and the templates (~0.4 s) could also move to the prefetch, if they read nothing of the game's state;
+- Novalis's frame (30-49 ms) is CPU-bound, not GPU-bound. The GPU's ties/shrubs passes wait on the CP: a gap of 21 ms plus 8 ms,
+  against 8.9 ms of "world's worker join" and 10.7 ms of "chain join". The world's preparation worker on core 0 is the next hot
+  spot.
+
+## The next console session's tests
+
+Each one is `ports/wiiu/tools/bench.sh <tag> ...` with `BUILD=$PWD/build-wiiu-a5 BENCH_DIR=../rac1-scratch/wiiu-engine/bench`,
+about 1 to 2 minutes each:
+
+1. `RAC1_LEVEL=0 RAC1_GOTO=1@120 RAC1_FRAMES=1200 RAC1_LOAD_PROF=1`: the prefetch, against `RAC1_WIIU_PREFETCH=0`.
+2. Several level changes in a row (`RAC1_GOTO=1@120,2@900,3@1700`): memory after each (`[wiiu-mem]`, the default heap's line)
+   and the kept worlds.
+3. A real level exit with a loading-screen flight (not a story movie): the prefetch must still end before the first frame.
+4. Saves: `RAC1_WIIU_SAVES=vol`, save and load from the menu (needs Daino's pad), then the file under `/vol/save`.
+5. Novalis's frame with the worker's split (`RAC1_WIIU_TIMING=1`) after the next round of CPU work.
+6. Daino's own run from the launcher (`rac1-native`), with `rac1-native-prev` as the fallback.
