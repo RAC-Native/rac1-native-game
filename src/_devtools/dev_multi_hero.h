@@ -44,4 +44,7 @@ bool dev_multi_hero_on();
 // the drawing writes (each machine draws its own view): the swap list's fixed ranges, player 2's context, the random seed,
 // the moby records and the spawned mobys' pvars. Blind to the overlay's and the levels' other data (docs/multi-hero.md 12).
 uint64_t dev_multi_hero_sim_hash();
+// the sim hash's parts printed ("[multihero] parts" line: each swap range of player 1 and 2, the seed, the mobys in 32
+// groups, the pvars), so that two machines' logs show which part parted first
+void dev_multi_hero_log_parts(const char* why, unsigned long long frame);
 }  // namespace rac1::devtools

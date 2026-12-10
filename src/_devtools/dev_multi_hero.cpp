@@ -3,6 +3,7 @@
 
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -83,7 +84,10 @@ struct State {
     unsigned long long views = 0;
     bool isolate = false;             // the drawing's writes the simulation reads put back after it (the network's two heroes)
     uint32_t seed_at = 0, seed = 0;   // (the random seed before the drawing)
-    std::vector<uint8_t> flag31;      // (each moby's +0x31 before the drawing)
+    std::vector<uint8_t> mobys, pvars;  // (the moby records and the spawned pvars before the drawing)
+    uint32_t mobys_at = 0, pvars_at = 0;
+    uint64_t put_back_moby[kMobySize] = {}, put_back_pvars[0x80] = {};  // (bytes the drawing changed, put back, by offset)
+    unsigned long long since_place = 0, logged_at = 0;  // (player 2's gameplay frames since it was placed: the parts' lines)
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
 } g;
@@ -233,6 +237,7 @@ bool place() {
     x += 1.5f;
     std::memcpy(g.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
     ++g.placed;
+    g.since_place = 0;
     // (a placing after the first on a level follows a level load: a level change, or player 1's death, whose restart is a
     // level setup: overlay_frame_end)
     std::fprintf(stderr, "[multihero] game frame %llu: player 2 placed: moby 0x%08x (moby 0 0x%08x), %zu items copied, level %d, "
@@ -316,6 +321,7 @@ void extra_heroes() {
     swap_player2();
     g_inside = false;
     ++g.runs;
+    ++g.since_place;
     // player 2's camera as a place the moby updates count too (frame_stages.h): the mobys near player 2 are updated even
     // when player 1's camera is far (the same on every machine: the place is in player 2's context, simulated everywhere)
     for (size_t i = 0; i < kCount; ++i) {
@@ -326,20 +332,41 @@ void extra_heroes() {
 }
 
 // The drawing writes words the simulation reads (the M2 footprint's Render stage): newlib's random seed (render_frame draws
-// random numbers every call) and the mobys' +0x31 (the "update whatever the distance" flag moby_visible_queue reads). Two
-// machines drawing different views would then simulate differently. With isolate on (the network's two heroes) they are
-// saved before the drawing and put back after it, on every machine: the simulation sees no drawing.
+// random numbers every call) and words of the moby records (+0x31, the "update whatever the distance" flag
+// moby_visible_queue reads; +0x20, the state; +0xbc). Two machines drawing different views would then simulate
+// differently (the network run of d604d08 parted at player 2's first frame). With isolate on (the network's two heroes)
+// the seed, every moby record and the spawned mobys' pvars are saved before the drawing and each byte the drawing changed
+// is put back after it, on every machine: the simulation sees no drawing. The bytes put back are counted by offset.
+const uint8_t* ram() { return ee_get_ram_base(); }
 void isolate_save() {
     g.seed_at = lwu(0x0012f76cu) + 0x58;  // (_impure_ptr's rand seed: libc.cpp)
     g.seed = lwu(g.seed_at);
-    const uint32_t first = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
-    g.flag31.clear();
-    for (uint32_t m = first; first != 0 && m < end; m += kMobySize) g.flag31.push_back(lbu(m + 0x31));
+    const uint32_t first = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0)), spawned = lwu(OV(0x0015ffdc)), pv = lwu(OV(0x0015ffe8));
+    g.mobys.clear();
+    g.pvars.clear();
+    g.mobys_at = g.pvars_at = 0;
+    if (first != 0 && end > first && end - first < 0x01000000u) {  // (read in place: only the writes back go through the accessors)
+        g.mobys_at = first;
+        g.mobys.assign(ram() + (first & 0x01ffffffu), ram() + (first & 0x01ffffffu) + (end - first));
+    }
+    if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u) {
+        g.pvars_at = pv;
+        const uint32_t n = (end - spawned) / kMobySize * 0x80;
+        g.pvars.assign(ram() + (pv & 0x01ffffffu), ram() + (pv & 0x01ffffffu) + n);
+    }
 }
 void isolate_restore() {
     sw(g.seed_at, g.seed);
-    const uint32_t first = lwu(OV(0x0015ffd8));
-    for (size_t i = 0; i < g.flag31.size(); ++i) sb(first + static_cast<uint32_t>(i) * kMobySize + 0x31, g.flag31[i]);
+    auto put_back = [](uint32_t at, const std::vector<uint8_t>& was, uint64_t* by_off, uint32_t stride) {
+        const uint8_t* now = ram() + (at & 0x01ffffffu);
+        for (size_t i = 0; i < was.size(); ++i) {
+            if (now[i] == was[i]) continue;
+            sb(at + static_cast<uint32_t>(i), was[i]);
+            ++by_off[i % stride];
+        }
+    };
+    if (g.mobys_at != 0) put_back(g.mobys_at, g.mobys, g.put_back_moby, kMobySize);
+    if (g.pvars_at != 0) put_back(g.pvars_at, g.pvars, g.put_back_pvars, 0x80);
 }
 
 // the drawing (frame_stages.h, Render): with player 2's view, its cameras' ranges exchanged in for it and back after (the
@@ -400,6 +427,15 @@ void dev_multi_hero(unsigned long long game_frame) {
     }
     if (g.on == 0) return;
     g.game_frame = game_frame;
+    // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game
+    // frame numbers): its first 30 frames, then every 60 to 600 (to find what parts first, run against run)
+    if (g.moby != 0 && g.since_place != 0 && g.since_place != g.logged_at &&
+        (g.since_place <= 30 || (g.since_place <= 600 && g.since_place % 60 == 0))) {
+        g.logged_at = g.since_place;
+        char why[48];
+        std::snprintf(why, sizeof why, "player 2 frame %llu", g.since_place);
+        dev_multi_hero_log_parts(why, game_frame);
+    }
     if (game_frame % 600 == 0) {
         // (player 2's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran long,
         // overlay_frame_end, so the runs can pass the game frames)
@@ -416,6 +452,15 @@ void dev_multi_hero(unsigned long long game_frame) {
                      game_frame, g.runs, g.skipped, g.placed, g.refused, health, state, respawn,
                      static_cast<int32_t>(hero_view().health), g.views,
                      static_cast<unsigned long long>(dev_multi_hero_sim_hash()));
+        if (g.isolate) {
+            std::fprintf(stderr, "[multihero] the drawing's writes put back, by offset: mobys");
+            for (uint32_t o = 0; o < kMobySize; ++o)
+                if (g.put_back_moby[o]) std::fprintf(stderr, " +0x%02x:%llu", o, static_cast<unsigned long long>(g.put_back_moby[o]));
+            std::fprintf(stderr, "; pvars");
+            for (uint32_t o = 0; o < 0x80; ++o)
+                if (g.put_back_pvars[o]) std::fprintf(stderr, " +0x%02x:%llu", o, static_cast<unsigned long long>(g.put_back_pvars[o]));
+            std::fprintf(stderr, "\n");
+        }
     }
 }
 
@@ -431,35 +476,68 @@ void dev_multi_hero_net_packet(const uint8_t packet[6]) { std::memcpy(g.packet, 
 
 bool dev_multi_hero_on() { return g.on == 1; }
 
-uint64_t dev_multi_hero_sim_hash() {
-    uint64_t h = 0xcbf29ce484222325ull;
-    auto byte = [&](uint8_t b) { h = (h ^ b) * 1099511628211ull; };
-    auto range = [&](uint32_t a, uint32_t n) {
-        const uint8_t* p = ee_get_ram_base();  // (read in place: the hash must not touch the journals)
-        for (uint32_t i = 0; i < n; ++i) byte(p[(a + i) & 0x01ffffffu]);
+namespace {
+// the sim hash's parts (dev_multi_hero_sim_hash): each part's hash, in the order of `names`
+struct Parts {
+    std::vector<std::string> names;
+    std::vector<uint64_t> hash;
+};
+Parts sim_parts(uint32_t moby_groups) {
+    Parts p;
+    auto add = [&](const std::string& name) {
+        p.names.push_back(name);
+        p.hash.push_back(0xcbf29ce484222325ull);
     };
-    auto word = [&](uint32_t a) {
-        const uint8_t* p = ee_get_ram_base() + (a & 0x01ffffffu);
-        for (int i = 0; i < 4; ++i) byte(p[i]);
+    auto feed = [&](const uint8_t* b, size_t n) {
+        uint64_t& h = p.hash.back();
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
     };
     auto rd = [](uint32_t a) {
         uint32_t v;
-        std::memcpy(&v, ee_get_ram_base() + (a & 0x01ffffffu), 4);
+        std::memcpy(&v, ram() + (a & 0x01ffffffu), 4);
         return v;
     };
-    // player 1 in place: the swap list's fixed ranges (the overlay's hold drawing words too: left out) and player 2's
-    // context whole
     for (size_t i = 0; i < kCount; ++i) {
-        if (!kList[i].overlay) range(kList[i].lo, kList[i].size);
-        for (uint8_t b : g.ctx[i]) byte(b);
+        char n[48];
+        if (!kList[i].overlay) {
+            std::snprintf(n, sizeof n, "p1:%06x", kList[i].lo);
+            add(n);
+            feed(ram() + kList[i].lo, kList[i].size);
+        }
+        std::snprintf(n, sizeof n, "p2:%06x", kList[i].lo);
+        add(n);
+        feed(g.ctx[i].data(), g.ctx[i].size());
     }
-    word(rd(0x0012f76cu) + 0x58);  // (the random seed)
-    // every moby's record but the drawing's words (+0x31 put back by isolate; the rest of the record the drawing leaves),
-    // and the spawned mobys' pvars
+    add("seed");
+    feed(ram() + ((rd(0x0012f76cu) + 0x58) & 0x01ffffffu), 4);
     const uint32_t first = rd(OV(0x0015ffd8)), end = rd(OV(0x0015ffe0)), spawned = rd(OV(0x0015ffdc)), pv = rd(OV(0x0015ffe8));
-    if (first != 0 && end > first && end - first < 0x01000000u) range(first, end - first);
-    if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u) range(pv, (end - spawned) / kMobySize * 0x80);
+    if (first != 0 && end > first && end - first < 0x01000000u) {
+        const uint32_t count = (end - first) / kMobySize, per = moby_groups == 0 ? count : (count + moby_groups - 1) / moby_groups;
+        for (uint32_t k = 0; k < count; k += per) {
+            const uint32_t n = std::min(per, count - k);
+            add(moby_groups == 0 ? "mobys" : "mobys " + std::to_string(k) + "+" + std::to_string(n));
+            feed(ram() + ((first + k * kMobySize) & 0x01ffffffu), static_cast<size_t>(n) * kMobySize);
+        }
+    }
+    add("pvars");
+    if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u)
+        feed(ram() + (pv & 0x01ffffffu), (end - spawned) / kMobySize * 0x80);
+    return p;
+}
+}  // namespace
+
+uint64_t dev_multi_hero_sim_hash() {
+    const Parts p = sim_parts(0);
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint64_t x : p.hash) h = (h ^ x) * 1099511628211ull;
     return h;
+}
+
+void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
+    const Parts p = sim_parts(32);
+    std::fprintf(stderr, "[multihero] parts (%s, frame %llu):", why, frame);
+    for (size_t i = 0; i < p.names.size(); ++i) std::fprintf(stderr, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
+    std::fprintf(stderr, "\n");
 }
 
 }  // namespace rac1::devtools

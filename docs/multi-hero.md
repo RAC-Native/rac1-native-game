@@ -316,3 +316,14 @@ moby, and copies of player 1's live item mobys (the seven slots' three moby word
 are spawned into free slots none of those words name (they are marked busy for the spawn and given back); player 2's hero
 block, and each copy's own words, name the copies. So each hero owns its items. A dead item moby player 1 names is not
 copied: both heroes still name it (open).
+
+**The reruns (d604d08):** (j) locally, player 2 placed on Novalis after a level change: no hang, four items copied each
+time. (i) over the network: no hang, but the sim hashes part from player 2's first frame on Novalis (equal to frame
+1,800, different at 2,400; the RAM from frame 2,268), with and without isolate, while locally two views keep the same sim
+hash. What differs between the machines is the view (the host draws player 1's, the guest player 2's), so the drawing
+still writes something the simulation reads on Novalis that the Veldin runs did not show. Two changes (`d604d08`'s
+successor): isolate now saves every moby record and the spawned pvars before the drawing and puts back each byte the
+drawing changed (counted by offset in the 600-frame lines), not only +0x31; and the `[multihero] parts` lines print the
+sim hash in parts (each swap range of each player, the seed, the mobys in 32 groups, the pvars) for player 2's first 30
+frames and every 60 to 600, and at each desync, keyed by player 2's frames since its placing, so the two machines' logs
+show which part parts first.

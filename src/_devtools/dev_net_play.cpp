@@ -229,6 +229,7 @@ void pump_locked() {
         ++g.desyncs;
         g.last_desync = "tick " + std::to_string(tick) + ", member " + std::to_string(member);
         std::printf("[net] out of sync: %s\n", g.last_desync.c_str());
+        if (g.driver == NetDriver::kHeroes) dev_multi_hero_log_parts("out of sync", tick);
         std::fflush(stdout);
     }
 }
