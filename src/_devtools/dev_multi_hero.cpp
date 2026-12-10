@@ -75,6 +75,7 @@ struct State {
     uint32_t moby = 0;            // player 2's moby (0: none on this level)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
+    unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
 } g;
 
 // the bytes of `n` at EE `a` exchanged with `buf` (through the accessors: the journals see the writes)
@@ -145,7 +146,10 @@ bool place() {
     x += 1.5f;
     std::memcpy(g.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
     ++g.placed;
-    std::fprintf(stderr, "[multihero] player 2 placed: moby 0x%08x (moby 0 0x%08x), level %d\n", m, m0, lw(0x0015ed84));
+    // (a placing after the first on a level follows a level load: a level change, or player 1's death, whose restart is a
+    // level setup: overlay_frame_end)
+    std::fprintf(stderr, "[multihero] game frame %llu: player 2 placed: moby 0x%08x (moby 0 0x%08x), level %d, level loads %llu\n",
+                 g.game_frame, m, m0, lw(0x0015ed84), static_cast<unsigned long long>(g.loads));
     return true;
 }
 
@@ -247,9 +251,22 @@ void dev_multi_hero(unsigned long long game_frame) {
         std::fprintf(stderr, "[multihero] on: player 2 from %s\n", src.c_str());
     }
     if (g.on == 0) return;
-    if (game_frame % 600 == 0)
-        std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu frames, waited %llu, placed %llu times, spawn refused %llu\n",
-                     game_frame, g.runs, g.skipped, g.placed, g.refused);
+    g.game_frame = game_frame;
+    if (game_frame % 600 == 0) {
+        // (player 2's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran long,
+        // overlay_frame_end, so the runs can pass the game frames)
+        int32_t health = 0, state = 0;
+        uint8_t respawn = 0;
+        if (g.ctx[1].size() == kHeroSize) {
+            std::memcpy(&health, g.ctx[1].data() + 0x22a8, 4);
+            std::memcpy(&state, g.ctx[1].data() + 0x2084, 4);
+            respawn = g.ctx[1][0x20b1];
+        }
+        std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
+                             "refused %llu; player 2 health %d state 0x%x respawn %u; player 1 health %d\n",
+                     game_frame, g.runs, g.skipped, g.placed, g.refused, health, state, respawn,
+                     static_cast<int32_t>(hero_view().health));
+    }
 }
 
 }  // namespace rac1::devtools

@@ -232,3 +232,11 @@ Runs to make (the user's PC):
     # c: b again: mh2.bin must equal mh1.bin (determinism)
     # d: in a window, the keyboard for player 1 and a gamepad for player 2
     RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=pad ./build/rac1-native --debug-tools
+
+**The first runs (2026-12-10, `3954480`, the user's PC):** (a) the switch off: the RAM hash identical to the run built from
+`b675011`; (b) player 2 mirroring: no crash, player 2 placed on Veldin and run every gameplay frame (none waited, no spawn
+refused); placed again twice between frames 2,400 and 3,600, on the same level (level loads: player 1's deaths restart the
+level with a level setup, `overlay_frame_end`; the log lines now name the frame, the loads and both players' health to
+tell); its run count passed the game frames (3,627 at frame 3,600: a game frame that ran long runs a second gameplay frame,
+`overlay_frame_end`); (c) the same run twice: identical RAM hashes, so the two heroes are deterministic. The windowed try
+with a gamepad is with the user.
