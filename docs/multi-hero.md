@@ -752,3 +752,36 @@ What this costs or changes:
 The sim hash has a new part, `particles` (the pool up to its highest slot and the busy map 0x1b1880), so a particle
 difference shows at its first frame. The 600-frame `[multihero]` line now also reports the drawings kept apart and the
 pages and bytes put back.
+
+## 24. Runs of section 23: in sync, but the picture is broken while pipelined; a join that timed out
+
+The runs of `e5398a2` (`e5_report.txt`):
+
+- Headless, (p0) and (pv1-3): 0 desyncs through tick 1199. The drawing kept apart puts back about 250 pages (some 250 KB)
+  per drawing, refused 0, dropped 0. So the own view is in sync once the simulation never sees a drawing.
+- Windowed, `heroes-own` with the drawing kept apart: in sync, no hang, the frame rate about the same (guest 50.8-58.5
+  pictures a second). But both pictures are garbled (stray triangles, a fan of spikes, no Ratchet).
+- Windowed with `RAC1_MULTIHERO_DRAW_APART=0`: the right pictures, each window following its own Ratchet, but 10
+  desyncs by tick 599.
+- Once, a windowed plain `heroes` join failed. The guest sent its hashes at frame 2200, then its session ended with
+  "timeout" at frame 2268, while the host still showed "waiting for the guests' state". The second try worked.
+
+**The picture.** The host draws a frame pipelined: prepare takes what the picture needs, and the frame is drawn in the
+next host frame, after (with the game thread: during) the next update. That drawing reads most of EE memory live
+(`ee_copy.h` copies only the lighting's and the particles' ranges), relying on the game's double-buffered packets
+staying in place until then. With the drawing kept apart, its pages hold the simulation's bytes again as soon as the
+view swap ends after prepare, so the pipelined drawing read stale packets and poses.
+
+Now, while the drawing is kept apart, the host draws every frame at once, inside the view swap
+(`g_frame_draw_at_once`, `frame_stages.h`; `orig_main.cpp`'s `pipelined_ok`). The game thread's overlap needs a
+pipelined frame, so it is off too. This costs some frame rate (no update beside the drawing), to be measured. If it
+matters, the drawing's pages can be handed to the pipelined drawing as a copy instead (`ee_copy`).
+
+**The join.** Each peer drops the other after 5 s without hearing from it (`rac::net` `EndpointConfig::timeout_us`).
+So one of the two machines did not pump the network for 5 s around the transfer. The logs don't say which, or why
+(the windowed first try: perhaps a long first-time stall such as shader compiling). New `[net]` lines say it next
+time:
+
+- "the network was not pumped for N ms (phase ...)" for any gap over 1 s;
+- "the state's hashes sent to the host (N bytes)" on the guest, and "member M's state hashes received" on the host;
+- "member M left (reason)", and "the session ended for this machine (reason) in phase ...".

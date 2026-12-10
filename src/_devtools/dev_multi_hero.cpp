@@ -884,6 +884,9 @@ void dev_multi_hero_net(int local_player) {
     g.isolate = true;
     const char* ap = std::getenv("RAC1_MULTIHERO_DRAW_APART");
     g.apart = ap == nullptr || std::atoi(ap) != 0;
+    // (the picture drawn inside the view swap, never pipelined: the drawing's bytes are in EE memory only between the
+    // swaps, and a pipelined frame is drawn after the next update from live memory: section 24)
+    g_frame_draw_at_once = g.apart;
     g_view_swap_hook = view_swap_hook;
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
     else g.source = Source::kNet;

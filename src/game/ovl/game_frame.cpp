@@ -40,6 +40,7 @@ ExtraHeroesHook g_extra_heroes_hook = nullptr;
 // (host) the after-display hook (frame_stages.h); null unless a dev tool sets it
 AfterDisplayHook g_after_display_hook = nullptr;
 ViewSwapHook g_view_swap_hook = nullptr;
+bool g_frame_draw_at_once = false;
 // (host) the extra view centres (frame_stages.h); none unless a dev tool sets them
 int g_extra_view_centres = 0;
 float g_extra_view_centre[kExtraViewCentresMax][3] = {};

@@ -202,11 +202,16 @@ void fail(const std::string& why) {
     g.message = why;
 }
 
+const char* phase_name(Phase p);
+
 void on_event(const SessionEvent& e) {
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
             if (e.type == kMsgHashes && g.session->is_host()) {
                 g.requests[e.member] = e.data;
+                std::printf("[net] game frame %llu: member %u's state hashes received (%zu bytes)\n", g.game_frame,
+                            static_cast<unsigned>(e.member), e.data.size());
+                std::fflush(stdout);
             } else if (e.type == kMsgPages && !g.session->is_host()) {
                 g.blocks.push_back(e.data);
             } else if (e.type == kMsgDone && !g.session->is_host() && e.data.size() >= 12) {
@@ -228,12 +233,18 @@ void on_event(const SessionEvent& e) {
             break;
         case SessionEvent::Kind::kMemberLeft:
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
+            std::printf("[net] game frame %llu: member %u left (%s)\n", g.game_frame, static_cast<unsigned>(e.member),
+                        reason_name(e.reason));
+            std::fflush(stdout);
             if (g.session->is_host() && g.phase == Phase::kHostWait && g.guests > 0) --g.guests;
             break;
         case SessionEvent::Kind::kEnded:
             g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
                             ? std::string("the host removed this machine at the start: every machine must be on the host's level")
                             : std::string("the session ended: ") + reason_name(e.reason) + "; the game goes on offline";
+            std::printf("[net] game frame %llu: the session ended for this machine (%s) in phase '%s'\n", g.game_frame,
+                        reason_name(e.reason), phase_name(g.phase));
+            std::fflush(stdout);
             g.phase = Phase::kEnded;
             break;
         default: break;
@@ -242,7 +253,17 @@ void on_event(const SessionEvent& e) {
 
 void pump_locked() {
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
-    g.lockstep->update(now_us());
+    // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
+    // for 5 s is dropped by its peers; a gap over 1 s is logged with the phase it fell in)
+    static uint64_t last_pump = 0;
+    const uint64_t t = now_us();
+    if (last_pump != 0 && t - last_pump > 1'000'000) {
+        std::printf("[net] game frame %llu: the network was not pumped for %llu ms (phase '%s')\n", g.game_frame,
+                    static_cast<unsigned long long>((t - last_pump) / 1000), phase_name(g.phase));
+        std::fflush(stdout);
+    }
+    last_pump = t;
+    g.lockstep->update(t);
     SessionEvent e;
     while (g.lockstep->poll(e)) on_event(e);
     uint32_t tick = 0;
@@ -276,7 +297,11 @@ void guest_send_hashes() {
         body.insert(body.end(), part.begin(), part.end());
     }
     if (!g.session->send_block(kHostMember, kMsgHashes, body.data(), body.size())) fail("could not send the state's hashes");
-    else g.phase = Phase::kGuestWait;
+    else {
+        g.phase = Phase::kGuestWait;
+        std::printf("[net] game frame %llu: the state's hashes sent to the host (%zu bytes)\n", g.game_frame, body.size());
+        std::fflush(stdout);
+    }
 }
 
 // a frame the state may go over at (the sound driver's reset then stops nothing the game waits for): in play (game mode

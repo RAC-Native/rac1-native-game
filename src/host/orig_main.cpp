@@ -4821,7 +4821,9 @@ int main(int argc, char** argv) {
             }
         }
         static FrameDraw cur;
-        const bool pipelined_ok = pipeline && !(max_frames != 0 && frame >= max_frames);  // (a run's last frame drawn at once)
+        // (a run's last frame drawn at once; testing: so is every frame of the network's two heroes keeping their drawing
+        // apart, frame_stages.h g_frame_draw_at_once)
+        const bool pipelined_ok = pipeline && !rac1::g_frame_draw_at_once && !(max_frames != 0 && frame >= max_frames);
         // the boot's title: its world passes' view in EE memory while the host prepares and draws the frame (the menu's
         // draw set its own after them), the game's bytes back after (mrp_title_view.h); a title frame is never pipelined
         const bool title_view = boot_active() && mrp_title_view_swap_in();

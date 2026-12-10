@@ -47,6 +47,10 @@ extern ViewSwapHook g_view_swap_hook;
 [[gnu::always_inline]] inline void frame_view_swap(bool in) {
     if (__builtin_expect(g_view_swap_hook != nullptr, false)) g_view_swap_hook(in);
 }
+// orig: (host) the host draws each frame at once, inside its prepare's view swap (no pipelined frame drawn after the next
+// update from live memory): set by a dev tool whose drawing's bytes are in EE memory only between the swaps (the network's
+// two heroes keeping the drawing apart, docs/multi-hero.md 24); false unless a dev tool sets it
+extern bool g_frame_draw_at_once;
 // orig: (host) more places the moby updates count as the camera's (docs/multi-hero.md M2): a moby within its draw distance
 // of the camera 0x166dc0 or of any of these is updated (moby_visible_queue). Set by a dev tool (the other heroes' cameras);
 // with none (the default) the test is the original's.
