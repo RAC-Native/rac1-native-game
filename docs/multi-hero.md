@@ -646,3 +646,26 @@ What changed (`dev_net_play.cpp`, `dev_multi_hero.cpp`):
 The own view still parts. The next candidate is the joints the drawing poses: the original game poses only the mobys
 it draws, and attachments (a weapon's muzzle, a hand) read those joints in the next update. Two views pose two
 different sets. The dumps by tick will say which bytes differ first.
+
+## 21. The dumps by tick: the isolation was on one machine only
+
+The runs of `2c2496b` (`pv_report.txt`):
+
+- (p0), the windowed `heroes` and the control (c0) are clean. Both machines place player 2 at the same tick.
+- In c0's dumps two bytes differ at every tick: 0x15ed41 and 0x15ed51. These are the main loop's cycle counters
+  (`overlay_frame` adds `host_rcnt1()` to 0x15ed40), which are host time and not part of the simulation.
+- The "session ended: timeout" lines are the host process ending at `RAC1_FRAMES` before the guest.
+- The join during the load (`AT=400`) now starts normally. Its desyncs come from `NET_VIEW=own` on its guest.
+- (pv) differs at tick 0. In the moby array, 28 bytes differ, all at record offset +0x31: 0 on the host, 1 on the
+  guest.
+
+The cause: the isolation of section 18 (the seed, the moby records, the camera ranges put back after the drawing) was
+turned on only by `NET_VIEW=own`, so only on the guest. The host kept its drawing's +0x31 flags (`moby_draw.cpp`), and
+the guest put them back. Section 18 meant the same isolation on every machine, but a machine does not know which view
+the others show.
+
+Now the isolation and the one-drawing path are always on in a network two-heroes game, whichever view a machine draws.
+On every machine, the view block is computed afresh after the drawing (`render_view_setup` under player 1's camera:
+the same function on the same bytes). The other ranges that differ in the dumps (the overlay's packet words
+0x160000..0x1611c2, the regions 0x19a4ac, 0x1ac688, 0x1bce6e, 0x1c4520, 0x1fe704) are the next check: whatever still
+differs once the isolation is symmetric, and still parts the sim hash, is a path to cut.

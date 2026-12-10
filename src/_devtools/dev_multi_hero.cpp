@@ -619,10 +619,10 @@ void stage_hook(FrameStage stage, bool after) {
         cameras_keep(true);
         const bool was_in = one_view_in;
         one_view(false);
-        if (was_in) {  // (player 2's view block kept for the picture; player 1's computed in its place, as elsewhere)
-            view_block_take();
-            render_view_setup();
-        }
+        if (was_in) view_block_take();  // (player 2's view block kept for the picture)
+        // (player 1's block computed afresh on every machine, whichever view it drew: the same function on the same
+        // bytes, so the block the simulation reads is the same everywhere)
+        if (g.moby != 0) render_view_setup();
     }
     if (iso && after) isolate_restore();
     if (stage == FrameStage::Render && after && g.view == 2 && !g.one_drawing && g.moby != 0 && !g_inside && !g_second)
@@ -728,12 +728,11 @@ void dev_multi_hero_net(int local_player) {
     g.hud_player = g.hud_own && local_player == 2 ? 2 : 1;
     const char* nv = std::getenv("RAC1_MULTIHERO_NET_VIEW");
     g.view = nv != nullptr && std::strcmp(nv, "own") == 0 && local_player == 2 ? 2 : 1;
-    // (own: one drawing per machine, on every machine the same isolation of what the drawing writes, whichever view)
-    if (nv != nullptr && std::strcmp(nv, "own") == 0) {
-        g.one_drawing = true;
-        g.isolate = true;
-        g_view_swap_hook = view_swap_hook;
-    }
+    // (one drawing per machine, and on every machine the same isolation of what the drawing writes, whichever view it
+    // draws: a machine does not know which view the others show, so the isolation is always on over the network)
+    g.one_drawing = true;
+    g.isolate = true;
+    g_view_swap_hook = view_swap_hook;
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
     else g.source = Source::kNet;
     std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view (%s), player %d's HUD\n",
