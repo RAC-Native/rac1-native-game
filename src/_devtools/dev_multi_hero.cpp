@@ -22,6 +22,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/host_input.h>
+#include <runtime/kernel/ee_journal.h>
 #include <runtime/kernel/ee_memory.h>
 
 namespace rac1::devtools {
@@ -369,23 +370,84 @@ void isolate_restore() {
     if (g.pvars_at != 0) put_back(g.pvars_at, g.pvars, g.put_back_pvars, 0x80);
 }
 
-// the drawing (frame_stages.h, Render): with player 2's view, its cameras' ranges exchanged in for it and back after (the
-// HUD is drawn in the HUD's update: still player 1's). The hook set before this one runs inside the exchange.
-void stage_hook(FrameStage stage, bool after) {
-    const bool view2 = stage == FrameStage::Render && g.view == 2 && g.moby != 0 && !g_inside;
-    auto cameras = [] {
-        for (size_t i = 0; i < kCount; ++i)
-            if (std::strncmp(kList[i].what, "camera", 6) == 0 && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
-    };
-    const bool iso = stage == FrameStage::Render && g.isolate && !g_inside;
-    if (iso && !after) isolate_save();
-    if (view2 && !after) {
-        cameras();
-        ++g.views;
+// Player 2's view (docs/multi-hero.md 12). The drawing feeds the simulation (the random seed, the moby records, the
+// posed joints the attachments read: M2's runs parted on Novalis whatever was put back), so every machine draws player
+// 1's view first, as single player does: the same simulation everywhere. A machine that shows player 2 then draws again
+// with player 2's cameras exchanged in, under the EE memory journal's frame layer (ee_journal.h: each page saved at its
+// first access; the classic journal stays free for the drawing's own uses); its packets are the ones displayed. At the
+// next pass, once they are kicked to the display (frame_after_display), every byte that second drawing changed and that
+// nothing changed since is put back: the simulation never sees it. The modern renderer may see both drawings in one frame
+// (open).
+struct Undo {
+    std::vector<uint32_t> pages;
+    std::vector<uint8_t> before, after;  // (each page as it was before the second drawing, and after it)
+    std::vector<uint8_t> spr_before, spr_after;
+    bool pending = false;
+} g_undo;
+bool g_second = false;
+unsigned long long g_undone_bytes = 0, g_second_refused = 0;
+
+void cameras_exchange() {
+    for (size_t i = 0; i < kCount; ++i)
+        if (std::strncmp(kList[i].what, "camera", 6) == 0 && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
+}
+
+void second_drawing() {
+    if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on: no second view)
+        ++g_second_refused;
+        return;
     }
+    cameras_exchange();
+    ee_frame_journal_start();
+    g_second = true;
+    render_frame();
+    g_second = false;
+    EeFrameRecord rec;
+    const bool ok = ee_frame_journal_cut(rec);
+    ee_frame_journal_stop();
+    cameras_exchange();
+    if (!ok) return;
+    g_undo.pages = std::move(rec.pages);
+    g_undo.before = std::move(rec.before);
+    g_undo.after.resize(g_undo.pages.size() * 4096);
+    for (size_t i = 0; i < g_undo.pages.size(); ++i)
+        std::memcpy(g_undo.after.data() + i * 4096, ram() + static_cast<size_t>(g_undo.pages[i]) * 4096, 4096);
+    g_undo.spr_before = std::move(rec.spr_before);
+    const uint8_t* spr = ee_get_scratchpad_base();
+    g_undo.spr_after.assign(spr, spr + g_undo.spr_before.size());
+    g_undo.pending = true;
+    ++g.views;
+}
+
+// the second drawing's bytes put back (those nothing changed since), after its packets went to the display
+void after_display() {
+    if (!g_undo.pending) return;
+    g_undo.pending = false;
+    const uint8_t* now = ram();
+    for (size_t i = 0; i < g_undo.pages.size(); ++i) {
+        const uint32_t base = g_undo.pages[i] * 4096;
+        const uint8_t* b = g_undo.before.data() + i * 4096;
+        const uint8_t* a = g_undo.after.data() + i * 4096;
+        for (uint32_t k = 0; k < 4096; ++k) {
+            if (b[k] == a[k] || now[base + k] != a[k]) continue;
+            sb(base + k, b[k]);
+            ++g_undone_bytes;
+        }
+    }
+    const uint8_t* spr_now = ee_get_scratchpad_base();
+    for (size_t k = 0; k < g_undo.spr_before.size(); ++k) {
+        if (g_undo.spr_before[k] == g_undo.spr_after[k] || spr_now[k] != g_undo.spr_after[k]) continue;
+        sb(0x70000000u + static_cast<uint32_t>(k), g_undo.spr_before[k]);
+        ++g_undone_bytes;
+    }
+}
+
+void stage_hook(FrameStage stage, bool after) {
+    const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
+    if (iso && !after) isolate_save();
     if (g.next_hook != nullptr) g.next_hook(stage, after);
-    if (view2 && after) cameras();
     if (iso && after) isolate_restore();
+    if (stage == FrameStage::Render && after && g.view == 2 && g.moby != 0 && !g_inside && !g_second) second_drawing();
 }
 
 void turn_on(Source source, const char* how) {
@@ -397,6 +459,7 @@ void turn_on(Source source, const char* how) {
     g.on = 1;
     g.source = source;
     g_extra_heroes_hook = extra_heroes;
+    g_after_display_hook = after_display;
     if (g_frame_stage_hook != stage_hook) {
         g.next_hook = g_frame_stage_hook;
         g_frame_stage_hook = stage_hook;
@@ -448,9 +511,9 @@ void dev_multi_hero(unsigned long long game_frame) {
         }
         std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
                              "refused %llu; player 2 health %d state 0x%x respawn %u; player 1 health %d; player 2's view "
-                             "drawn %llu times; sim hash %016llx\n",
+                             "drawn %llu times (second drawing refused %llu, bytes undone %llu); sim hash %016llx\n",
                      game_frame, g.runs, g.skipped, g.placed, g.refused, health, state, respawn,
-                     static_cast<int32_t>(hero_view().health), g.views,
+                     static_cast<int32_t>(hero_view().health), g.views, g_second_refused, g_undone_bytes,
                      static_cast<unsigned long long>(dev_multi_hero_sim_hash()));
         if (g.isolate) {
             std::fprintf(stderr, "[multihero] the drawing's writes put back, by offset: mobys");
@@ -466,7 +529,6 @@ void dev_multi_hero(unsigned long long game_frame) {
 
 void dev_multi_hero_net(int local_player) {
     g.view = local_player == 2 ? 2 : 1;
-    g.isolate = true;
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
     else g.source = Source::kNet;
     std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view\n", g.view);

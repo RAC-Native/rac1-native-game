@@ -31,6 +31,14 @@ extern ExtraHeroesHook g_extra_heroes_hook;
 [[gnu::always_inline]] inline void frame_extra_heroes() {
     if (__builtin_expect(g_extra_heroes_hook != nullptr, false)) g_extra_heroes_hook();
 }
+// orig: (host) called in the main loop's pass after the last frame's packets are kicked to the display (overlay_frame,
+// packet_call_display) and before this frame's update: the drawing of the last frame is consumed (docs/multi-hero.md M2:
+// a second view's drawing is undone here); null unless a dev tool sets it
+using AfterDisplayHook = void (*)();
+extern AfterDisplayHook g_after_display_hook;
+[[gnu::always_inline]] inline void frame_after_display() {
+    if (__builtin_expect(g_after_display_hook != nullptr, false)) g_after_display_hook();
+}
 // orig: (host) more places the moby updates count as the camera's (docs/multi-hero.md M2): a moby within its draw distance
 // of the camera 0x166dc0 or of any of these is updated (moby_visible_queue). Set by a dev tool (the other heroes' cameras);
 // with none (the default) the test is the original's.

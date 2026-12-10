@@ -327,3 +327,18 @@ drawing changed (counted by offset in the 600-frame lines), not only +0x31; and 
 sim hash in parts (each swap range of each player, the seed, the mobys in 32 groups, the pvars) for player 2's first 30
 frames and every 60 to 600, and at each desync, keyed by player 2's frames since its placing, so the two machines' logs
 show which part parts first.
+
+**The reruns (d80b4d7):** it is the view, not the network: locally on Novalis, views 1 and 2 with isolate part at player
+2's second frame, in the mobys 592 .. 628 first, then 259 .. 295, then the seed and the heroes, while the bytes put back
+were only +0x20 and +0x31. So the drawing feeds the simulation through more than the moby records: most likely the posed
+joints (the drawing poses the mobys it draws; attachments and the hero's items read those joints in the simulation) and
+the scratchpad. Putting back words one by one cannot cover that.
+
+**The change (after `d80b4d7`):** every machine draws player 1's view, as single player does, so the simulation sees the
+same drawing everywhere. A machine that shows player 2 draws a second time, player 2's cameras exchanged in, under the EE
+journal's frame layer (`ee_frame_journal_start` / `cut`: each page saved at its first access; the classic journal stays
+free for the drawing's own begin / restore pairs); that drawing's packets are the ones displayed. At the next pass, after
+the packets are kicked to the display (`frame_after_display`, in `overlay_frame` after `packet_call_display`), each byte
+the second drawing changed that nothing changed since is put back, the scratchpad too: the simulation never sees it.
+Isolate is off by default now (`RAC1_MULTIHERO_ISOLATE=1` keeps it for tests). Costs: a second drawing on the machines
+that show player 2; open: the modern renderer may collect both drawings in one frame (a windowed check).

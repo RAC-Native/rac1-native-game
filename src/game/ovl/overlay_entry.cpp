@@ -761,6 +761,7 @@ bool overlay_frame() {
     packet_call_151b60();
     packet_call_display();
     snd_flush();
+    frame_after_display();  // (host: testing, two heroes' views, frame_stages.h; nothing unless set)
     const int32_t mode = lw(OV(0x0015f5c4));
     switch (mode) {
         case 0:

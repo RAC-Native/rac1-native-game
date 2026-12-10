@@ -19,11 +19,12 @@
 //   mirror              player 1's packet (both heroes move together)
 //   pad[:<n>]           a gamepad, GLFW joystick n (default: the second gamepad present); the host's pad 1 leaves it out
 //                       (host_input.h g_pad_reserved), so the keyboard or another pad drives player 1
-// RAC1_MULTIHERO_VIEW=2 draws player 2's view: its cameras' ranges exchanged in around the drawing (render_frame,
-// frame_stages.h's Render stage). The moby updates count player 2's camera as a second place (g_extra_view_centre), so the
-// mobys near player 2 live too.
-// RAC1_MULTIHERO_ISOLATE=1 puts back, after the drawing, the words it writes that the simulation reads (the random seed, the
-// mobys' +0x31): on by itself over the network; locally, to compare runs with different views by the "sim hash" printed.
+// RAC1_MULTIHERO_VIEW=2 shows player 2's view: player 1's view is drawn first on every machine (the drawing feeds the
+// simulation: it must be the same everywhere), then a second drawing with player 2's cameras exchanged in, under the
+// frame layer of the EE journal; its packets are displayed, and its bytes are put back after the display
+// (frame_stages.h frame_after_display). The moby updates count player 2's camera as a second place
+// (g_extra_view_centre), so the mobys near player 2 live too.
+// RAC1_MULTIHERO_ISOLATE=1 (testing, off by default): the seed and the moby records put back after player 1's drawing.
 // Not yet (docs/multi-hero.md M2-M4): the HUD of player 2, its own weapon mobys (the links are shared), enemies targeting
 // player 2, deaths, the modern controls' look and aim for player 2, the network.
 // Refused with RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native (the exchange is on EE memory).
