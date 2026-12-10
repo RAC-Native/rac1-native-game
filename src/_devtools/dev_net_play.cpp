@@ -1,0 +1,420 @@
+// src/_devtools/dev_net_play.cpp - rac1 over the network (dev_net_play.h). Host code, no game function.
+#include "dev_net_play.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <game/enhance/advanced.h>
+#include <game/ovl/ovl.h>  // (g_host_pad_packet)
+#include <host/sim_state.h>
+#include <rac/net/lockstep.h>
+#include <runtime/kernel/ee_memory.h>
+
+#include "dev_menu.h"
+
+namespace rac1::devtools {
+
+namespace {
+
+using namespace rac::net;
+
+constexpr size_t kRecord = 15;  // online-n0.md: the 6-byte packet, a flags byte, four int16
+constexpr size_t kPage = 4096;
+constexpr uint32_t kGamePages = 8192;  // the game's 32 MB (what the desync hash covers, as RAC1_RAMHASH)
+constexpr uint32_t kSprPages = 4;
+constexpr uint32_t kPagesPerBlock = 4000;  // (16 MiB a block at most)
+constexpr uint32_t kLevelWord = 0x0015ed84u;
+
+enum : uint32_t {
+    kMsgHashes = kFirstGameMessageType,  // guest -> host (a block): u32 level, u32 page count, u64 per page (RAM, then the scratchpad)
+    kMsgPages,                           // host -> guest (a block): u32 n, n x (u32 page, 4096 bytes)
+    kMsgDone,                            // host -> guest: u32 pages sent, u64 the state's hash after them
+    kMsgRefuse,                          // host -> guest: u32 the host's level (not the guest's)
+};
+
+enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded };
+
+uint64_t now_us() {
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+uint32_t ram_pages() { return ee_ram_size() / kPage; }
+uint8_t* page_ptr(uint32_t p) {  // RAM pages, then the scratchpad's four
+    const uint32_t n = ram_pages();
+    return p < n ? ee_get_ram_base() + static_cast<size_t>(p) * kPage : ee_get_scratchpad_base() + static_cast<size_t>(p - n) * kPage;
+}
+
+uint64_t hash_page(const uint8_t* p) {  // (the rollback probe's, RAC1_RAMHASH's)
+    uint64_t a = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < kPage; i += 8) {
+        uint64_t w;
+        std::memcpy(&w, p + i, 8);
+        a = (a ^ w) * 0x100000001b3ull;
+        a ^= a >> 29;
+    }
+    return a;
+}
+
+// the game's 32 MB and the scratchpad, after the modules' flush: the desync check's hash
+uint64_t state_hash() {
+    sim_state::flush();
+    uint64_t h = 1469598103934665603ull;
+    for (uint32_t p = 0; p < kGamePages; ++p) h = (h ^ hash_page(ee_get_ram_base() + static_cast<size_t>(p) * kPage)) * 1099511628211ull;
+    for (uint32_t p = 0; p < kSprPages; ++p) h = (h ^ hash_page(ee_get_scratchpad_base() + static_cast<size_t>(p) * kPage)) * 1099511628211ull;
+    return h;
+}
+
+int16_t quantise(float rad) { return static_cast<int16_t>(std::clamp(std::lround(rad * 4096.0f), -32768L, 32767L)); }
+float unquantise(int16_t q) { return static_cast<float>(q) / 4096.0f; }
+
+void put16(uint8_t* p, int16_t v) {
+    const uint16_t u = static_cast<uint16_t>(v);
+    p[0] = static_cast<uint8_t>(u);
+    p[1] = static_cast<uint8_t>(u >> 8);
+}
+int16_t get16(const uint8_t* p) { return static_cast<int16_t>(static_cast<uint16_t>(p[0] | (p[1] << 8))); }
+
+// this machine's record: the packet as the game would read it now, the PC actions and the mouse
+void make_record(uint8_t* r) {
+    std::memset(r, 0, kRecord);
+    r[0] = static_cast<uint8_t>(~g_host_pad_packet[0]);  // (pressed bits: an idle pad is zero)
+    r[1] = static_cast<uint8_t>(~g_host_pad_packet[1]);
+    for (int i = 0; i < 4; ++i) r[2 + i] = static_cast<uint8_t>(g_host_pad_packet[2 + i] ^ 0x7f);  // (the centre is zero)
+    const AdvancedHostInput in = advanced_host_input_now();
+    r[6] = static_cast<uint8_t>((in.next_item ? 1 : 0) | (in.prev_item ? 2 : 0));
+    put16(r + 7, quantise(in.look_x));
+    put16(r + 9, quantise(in.look_y));
+    put16(r + 11, quantise(in.aim_x));
+    put16(r + 13, quantise(in.aim_y));
+}
+
+// the record the game plays: slot 0's, or every slot's together (co-pilot)
+void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
+    uint8_t r[kRecord] = {};
+    const size_t n = driver == NetDriver::kHost ? std::min<size_t>(slots, 1) : slots;
+    int32_t look[4] = {};
+    for (size_t s = 0; s < n; ++s) {
+        const uint8_t* x = all.data() + s * kRecord;
+        r[0] |= x[0];
+        r[1] |= x[1];
+        r[6] |= x[6];
+        for (int i = 0; i < 4; ++i) {  // each stick axis: the one pushed furthest (a record's stick is its signed distance from 0x7f)
+            if (std::abs(static_cast<int8_t>(x[2 + i])) > std::abs(static_cast<int8_t>(r[2 + i]))) r[2 + i] = x[2 + i];
+            look[i] += get16(x + 7 + 2 * i);
+        }
+    }
+    g_host_pad_packet[0] = static_cast<uint8_t>(~r[0]);
+    g_host_pad_packet[1] = static_cast<uint8_t>(~r[1]);
+    for (int i = 0; i < 4; ++i) g_host_pad_packet[2 + i] = static_cast<uint8_t>(r[2 + i] ^ 0x7f);
+    AdvancedHostInput in;
+    in.next_item = (r[6] & 1) != 0;
+    in.prev_item = (r[6] & 2) != 0;
+    auto clamp16 = [](int32_t v) { return static_cast<int16_t>(std::clamp<int32_t>(v, -32768, 32767)); };
+    in.look_x = unquantise(clamp16(look[0]));
+    in.look_y = unquantise(clamp16(look[1]));
+    in.aim_x = unquantise(clamp16(look[2]));
+    in.aim_y = unquantise(clamp16(look[3]));
+    advanced_host_input(in);
+}
+
+struct Play {
+    std::mutex mutex;
+    Phase phase = Phase::kOff;
+    Session* session = nullptr;
+    std::unique_ptr<Lockstep> lockstep;
+    NetDriver driver = NetDriver::kHost;
+    std::string message;
+    // the host: the guests' page hashes, by member
+    std::map<uint8_t, std::vector<uint8_t>> requests;
+    size_t guests = 0;
+    // the guest: the pages received, applied at a frame boundary
+    std::deque<std::vector<uint8_t>> blocks;
+    uint32_t expect_pages = 0;
+    uint64_t expect_hash = 0;
+    uint64_t pages_moved = 0;
+    // play
+    int64_t last_tick = -1;        // the last tick played
+    int64_t hashed_tick = -1;      // its checksum reported
+    uint64_t stalls = 0, frames = 0, desyncs = 0;
+    std::string last_desync;
+};
+Play g;
+
+void reset_locked() {
+    g.phase = Phase::kOff;
+    g.session = nullptr;
+    g.lockstep.reset();
+    g.message.clear();
+    g.requests.clear();
+    g.guests = 0;
+    g.blocks.clear();
+    g.expect_pages = 0;
+    g.expect_hash = 0;
+    g.pages_moved = 0;
+    g.last_tick = g.hashed_tick = -1;
+    g.stalls = g.frames = g.desyncs = 0;
+    g.last_desync.clear();
+}
+
+void fail(const std::string& why) {
+    g.phase = Phase::kFailed;
+    g.message = why;
+}
+
+void on_event(const SessionEvent& e) {
+    switch (e.kind) {
+        case SessionEvent::Kind::kMessage:
+            if (e.type == kMsgHashes && g.session->is_host()) {
+                g.requests[e.member] = e.data;
+            } else if (e.type == kMsgPages && !g.session->is_host()) {
+                g.blocks.push_back(e.data);
+            } else if (e.type == kMsgDone && !g.session->is_host() && e.data.size() >= 12) {
+                std::memcpy(&g.expect_pages, e.data.data(), 4);
+                std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
+                g.phase = Phase::kGuestApply;
+            } else if (e.type == kMsgRefuse && !g.session->is_host() && e.data.size() >= 4) {
+                uint32_t level = 0;
+                std::memcpy(&level, e.data.data(), 4);
+                fail("the host is on level " + std::to_string(level) + ": go there first (Levels tab), then start again");
+            }
+            break;
+        case SessionEvent::Kind::kMemberLeft:
+            g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
+            if (g.session->is_host() && g.phase == Phase::kHostWait && g.guests > 0) --g.guests;
+            break;
+        case SessionEvent::Kind::kEnded:
+            g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
+                            ? std::string("the host removed this machine at the start: every machine must be on the host's level")
+                            : std::string("the session ended: ") + reason_name(e.reason) + "; the game goes on offline";
+            g.phase = Phase::kEnded;
+            break;
+        default: break;
+    }
+}
+
+void pump_locked() {
+    if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
+    g.lockstep->update(now_us());
+    SessionEvent e;
+    while (g.lockstep->poll(e)) on_event(e);
+    uint32_t tick = 0;
+    uint8_t member = 0;
+    while (g.lockstep->poll_desync(tick, member)) {
+        ++g.desyncs;
+        g.last_desync = "tick " + std::to_string(tick) + ", member " + std::to_string(member);
+    }
+}
+
+// the guest, at a frame boundary: its pages' hashes to the host
+void guest_send_hashes() {
+    sim_state::flush();
+    const uint32_t n = ram_pages() + kSprPages;
+    std::vector<uint8_t> body(8 + static_cast<size_t>(n) * 8);
+    const uint32_t level = ee_read<uint32_t>(kLevelWord);
+    std::memcpy(body.data(), &level, 4);
+    std::memcpy(body.data() + 4, &n, 4);
+    for (uint32_t p = 0; p < n; ++p) {
+        const uint64_t h = hash_page(page_ptr(p));
+        std::memcpy(body.data() + 8 + static_cast<size_t>(p) * 8, &h, 8);
+    }
+    if (!g.session->send_block(kHostMember, kMsgHashes, body.data(), body.size())) fail("could not send the state's hashes");
+    else g.phase = Phase::kGuestWait;
+}
+
+// the host, at a frame boundary, once every guest asked: the pages each lacks
+void host_serve() {
+    sim_state::flush();
+    const uint32_t level = ee_read<uint32_t>(kLevelWord);
+    const uint32_t n = ram_pages() + kSprPages;
+    const uint64_t hash = state_hash();
+    for (const auto& [member, req] : g.requests) {
+        uint32_t their_level = 0, their_n = 0;
+        if (req.size() >= 8) {
+            std::memcpy(&their_level, req.data(), 4);
+            std::memcpy(&their_n, req.data() + 4, 4);
+        }
+        // (not the same level, or the transfer could not be sent: that guest is removed, and told why when it can be: the
+        // kick closes the connection at once, so the refusal may not arrive; its tab then says it was removed)
+        auto refuse = [&, m = member, tl = their_level] {
+            uint8_t body[4];
+            std::memcpy(body, &level, 4);
+            g.session->send(m, Channel::kReliable, kMsgRefuse, body, sizeof body);
+            g.session->kick(m);
+            g.message = "member " + std::to_string(m) + " removed: on level " + std::to_string(tl) + ", this game on " +
+                        std::to_string(level) + " (or its transfer failed)";
+            if (g.guests > 0) --g.guests;
+        };
+        if (their_level != level || their_n != n || req.size() != 8 + static_cast<size_t>(n) * 8) {
+            refuse();
+            continue;
+        }
+        std::vector<uint32_t> differ;
+        for (uint32_t p = 0; p < n; ++p) {
+            uint64_t h;
+            std::memcpy(&h, req.data() + 8 + static_cast<size_t>(p) * 8, 8);
+            if (h != hash_page(page_ptr(p))) differ.push_back(p);
+        }
+        bool ok = true;
+        for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
+            const uint32_t k = static_cast<uint32_t>(std::min<size_t>(kPagesPerBlock, differ.size() - at));
+            std::vector<uint8_t> body(4 + static_cast<size_t>(k) * (4 + kPage));
+            std::memcpy(body.data(), &k, 4);
+            uint8_t* w = body.data() + 4;
+            for (uint32_t i = 0; i < k; ++i, w += 4 + kPage) {
+                std::memcpy(w, &differ[at + i], 4);
+                std::memcpy(w + 4, page_ptr(differ[at + i]), kPage);
+            }
+            ok = g.session->send_block(member, kMsgPages, body.data(), body.size());
+        }
+        if (!ok) {
+            refuse();
+            continue;
+        }
+        uint8_t done[12];
+        const uint32_t sent = static_cast<uint32_t>(differ.size());
+        std::memcpy(done, &sent, 4);
+        std::memcpy(done + 4, &hash, 8);
+        g.session->send(member, Channel::kReliable, kMsgDone, done, sizeof done);
+        g.pages_moved += sent;
+    }
+    g.requests.clear();
+    g.phase = Phase::kPlaying;
+}
+
+// the guest, at a frame boundary: the host's pages written, the modules' state taken from them, checked
+void guest_apply() {
+    uint32_t applied = 0;
+    const uint32_t n = ram_pages() + kSprPages;
+    for (const std::vector<uint8_t>& b : g.blocks) {
+        if (b.size() < 4) continue;
+        uint32_t k = 0;
+        std::memcpy(&k, b.data(), 4);
+        const uint8_t* r = b.data() + 4;
+        for (uint32_t i = 0; i < k && r + 4 + kPage <= b.data() + b.size(); ++i, r += 4 + kPage) {
+            uint32_t p = 0;
+            std::memcpy(&p, r, 4);
+            if (p < n) std::memcpy(page_ptr(p), r + 4, kPage);
+            ++applied;
+        }
+    }
+    g.blocks.clear();
+    sim_state::import();
+    g.pages_moved = applied;
+    if (applied != g.expect_pages) return fail("the state transfer is incomplete");
+    if (state_hash() != g.expect_hash) return fail("the state after the transfer is not the host's (a module's state missing?)");
+    g.phase = Phase::kPlaying;
+}
+
+const char* phase_name(Phase p) {
+    switch (p) {
+        case Phase::kOff: return "off";
+        case Phase::kHostWait: return "waiting for the guests' state";
+        case Phase::kGuestSend: return "sending the state's hashes";
+        case Phase::kGuestWait: return "receiving the host's state";
+        case Phase::kGuestApply: return "applying the host's state";
+        case Phase::kPlaying: return "playing";
+        case Phase::kFailed: return "failed";
+        case Phase::kEnded: return "ended";
+    }
+    return "?";
+}
+
+}  // namespace
+
+void net_play_start(Session& session, NetDriver driver) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    reset_locked();
+    g.session = &session;
+    g.driver = driver;
+    LockstepConfig c;
+    c.input_size = kRecord;
+    c.delay = 3;
+    c.checksum_interval = 60;
+    g.lockstep = std::make_unique<Lockstep>(session, c);
+    if (!g.lockstep->valid()) return fail("lockstep: " + g.lockstep->error());
+    size_t guests = 0;
+    for (const SessionPlayer& p : session.roster().players)
+        if (p.member != kHostMember && p.local_index == 0) ++guests;
+    g.guests = guests;
+    g.phase = session.is_host() ? (guests == 0 ? Phase::kPlaying : Phase::kHostWait) : Phase::kGuestSend;
+    dev_settings().game_thread = false;  // (the game frames on the main thread while online: dev_net_play.h)
+    dev_settings().speed = 1.0f;
+}
+
+void net_play_stop() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    reset_locked();
+}
+
+bool net_play_active() { return g.phase != Phase::kOff; }
+
+void net_play_pump() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    pump_locked();
+}
+
+bool dev_net_game_frame(unsigned long long game_frame) {
+    (void)game_frame;
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return true;  // (offline)
+    pump_locked();
+    switch (g.phase) {
+        case Phase::kGuestSend: guest_send_hashes(); return false;
+        case Phase::kGuestApply: guest_apply(); return false;
+        case Phase::kHostWait:
+            if (g.requests.size() >= g.guests) host_serve();
+            if (g.phase != Phase::kPlaying) return false;
+            break;
+        case Phase::kPlaying: break;
+        default: return false;
+    }
+    Lockstep& ls = *g.lockstep;
+    // the frame before's checksum, once (the state after tick last_tick)
+    if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
+        g.hashed_tick = g.last_tick;
+        if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) ls.report_checksum(static_cast<uint32_t>(g.last_tick), state_hash());
+    }
+    if (ls.needs_input()) {
+        std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);  // (this machine's other local players: idle; one pad here)
+        if (!mine.empty()) make_record(mine.data());
+        ls.submit(mine.data());
+    }
+    std::vector<uint8_t> all;
+    const uint32_t tick = ls.tick();
+    if (!ls.advance(all)) {
+        ++g.stalls;
+        return false;
+    }
+    apply_records(all, ls.slot_count(), g.driver);
+    g.last_tick = tick;
+    ++g.frames;
+    return true;
+}
+
+void net_play_draw() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.phase == Phase::kOff) return;
+    ImGui::Separator();
+    ImGui::Text("Online play: %s", phase_name(g.phase));
+    if (!g.message.empty()) ImGui::TextWrapped("%s", g.message.c_str());
+    ImGui::Text("Driver: %s", g.driver == NetDriver::kHost ? "the host's pad" : "co-pilot (every pad)");
+    ImGui::Text("State transfer: %llu pages", static_cast<unsigned long long>(g.pages_moved));
+    if (g.lockstep) {
+        ImGui::Text("Tick %u, frames %llu, held %llu", g.lockstep->tick(), static_cast<unsigned long long>(g.frames),
+                    static_cast<unsigned long long>(g.stalls));
+    }
+    if (g.desyncs) ImGui::TextColored(ImVec4(1, 0.4f, 0.3f, 1), "Out of sync %llu times, last: %s", static_cast<unsigned long long>(g.desyncs), g.last_desync.c_str());
+}
+
+}  // namespace rac1::devtools

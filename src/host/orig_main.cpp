@@ -196,6 +196,9 @@
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
 #include <_devtools/dev_rollback_probe.h>
+#if defined(RAC1_NET_LOBBY)
+#include <_devtools/dev_net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
+#endif
 #include <_devtools/dev_unlocks.h>
 #endif
 
@@ -3400,6 +3403,11 @@ int main(int argc, char** argv) {
                     static const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
                     std::memcpy(g_host_pad_packet, idle, 6);
                 }
+    #endif
+    #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                // (testing: online play, dev_net_play.h: the frame held until every player's record for it is here; the
+                // packet then every machine's same)
+                if (!dt::dev_net_game_frame(game_frame)) break;
     #endif
                 const auto t0 = std::chrono::steady_clock::now();
                 {

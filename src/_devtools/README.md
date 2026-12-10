@@ -14,8 +14,11 @@ support development:
 ## The Online tab (testing)
 
 A bare page over rac-engine's `rac::net::LobbyModel` (rac-engine `docs/online-ui.md`), to try hosting, joining, the LAN
-list and the lobby between two PCs before any game menu exists. Nothing of the game travels yet: once the host starts,
-both machines show "running" and keep the session alive; rac1 driving the engine's Lockstep or Rollback comes later.
+list and the lobby between two PCs before any game menu exists, and then the game itself in lockstep (`dev_net_play.h`):
+every machine runs the whole game and only the pad records travel. rac1 has one hero: the lobby's Driver says whether the
+host's pad steers it or every pad together (co-pilot). Before the start, put every machine on the same level (the Levels
+tab); at the start the host sends the guest its state (the pages that differ), then both play. The tab shows the tick, the
+frames held waiting for a record, and any desync the host found (a state hash every 60 frames).
 
 Only in a build made for it, because the engine module it needs (`net`) is on rac-engine's branch `net`, not in the
 submodule's `engine-1.0`:
@@ -33,7 +36,9 @@ Then on both PCs: `--debug-tools`, F1 (or R3), the Online tab.
   47110), put its address in the Relay field (or `RAC1_NET_RELAY`) on the host, Host, and give the code shown
   (`K7QM-2XA@relay-address`) to the other PC, which types it in Code. Hole punching makes the path direct when the NATs
   allow it (the Path column).
-- In the lobby: Ready, Add a local player (a second player on this machine), Host can pause, Kick, Start, Leave.
+- In the lobby: Ready, Add a local player (a second player on this machine), Host can pause, Driver, Kick, Start, Leave.
+- Then close the debug menu and play. While online the game's update runs on the main thread (its own thread turned off)
+  at speed 1; the lockstep's delay is 3 frames (50 ms).
 
 ## Policy
 

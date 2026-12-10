@@ -176,6 +176,9 @@ struct AdvancedHostInput {
 };
 // orig: (none) — enhancement: the host's input of the game frame about to run (pad_packet)
 void advanced_host_input(const AdvancedHostInput& in);
+// orig: (none) — enhancement: the host's input as advanced_host_input last set it (testing: online play's record, which
+// sends it to the other machines and sets every machine's from the same record: src/_devtools/dev_net_play.h)
+AdvancedHostInput advanced_host_input_now();
 // orig: (none) — enhancement: whether the game takes the Direct mouse now: the follow camera ran the last game frame,
 // in gameplay (else the host gives the mouse as the stick: the first-person view, the menus, other cameras)
 bool advanced_mouse_direct();

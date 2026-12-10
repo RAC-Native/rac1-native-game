@@ -1,5 +1,6 @@
 // src/_devtools/dev_net_lobby.cpp - the debug menu's Online tab (dev_net_lobby.h): rac::net::LobbyModel drawn with ImGui.
 #include "dev_net_lobby.h"
+#include "dev_net_play.h"
 
 #include <imgui.h>
 
@@ -39,6 +40,7 @@ struct Page {
     char address[128] = {};
     int max_players = 4;
     bool lan = true, use_relay = true, pause = true, ready = false;
+    int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot (dev_net_play.h)
     std::string last_event;
 };
 
@@ -46,8 +48,8 @@ LobbyConfig lobby_config(const char* relay) {
     LobbyConfig c;
     c.hello.game_id = 1;
     c.hello.build = "rac1-devtools-lobby";
-    // only this page's peers join each other: nothing of the game travels yet
-    c.hello.capabilities = {{"rac1.devlobby", 1, true}};
+    // (only this page's peers join each other; the game's frames go through Lockstep: dev_net_play.h)
+    c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}};
     c.default_relay = relay;
     return c;
 }
@@ -72,7 +74,7 @@ const char* state_name(LobbyState s) {
         case LobbyState::kFinding: return "asking the relay for the code";
         case LobbyState::kConnecting: return "connecting";
         case LobbyState::kLobby: return "in the lobby";
-        case LobbyState::kRunning: return "running (the game is not driven yet)";
+        case LobbyState::kRunning: return "running";
         case LobbyState::kEnded: return "ended";
     }
     return "?";
@@ -111,14 +113,15 @@ void dev_net_lobby_frame() {
             default: break;
         }
     }
-    // once running the game drives the session; nothing does yet, so keep it alive here
+    // once running the game drives the session: dev_net_play.h (its Lockstep pumps it)
     if (p.lobby->state() == LobbyState::kRunning && p.lobby->session()) {
-        Session& s = *p.lobby->session();
-        s.update(now_us());
-        while (s.poll(e)) {
-            if (e.kind == SessionEvent::Kind::kMemberLeft) p.last_event = "member " + std::to_string(e.member) + " left";
-            if (e.kind == SessionEvent::Kind::kEnded) p.last_event = std::string("session ended: ") + reason_name(e.reason);
+        if (!net_play_active()) {
+            const std::vector<uint8_t> gs = p.lobby->game_settings();
+            net_play_start(*p.lobby->session(), !gs.empty() && gs[0] == 1 ? NetDriver::kCopilot : NetDriver::kHost);
         }
+        net_play_pump();
+    } else if (net_play_active()) {
+        net_play_stop();
     }
 }
 
@@ -126,8 +129,8 @@ void tab_online() {
     Page& p = page();
     LobbyModel& l = *p.lobby;
     const LobbyState st = l.state();
-    ImGui::TextWrapped("Testing page for online play (rac-engine LobbyModel). Nothing of the game travels yet: this tries "
-                       "hosting, codes, the LAN list and the lobby between two PCs.");
+    ImGui::TextWrapped("Testing page for online play (rac-engine LobbyModel): hosting, codes, the LAN list and the lobby "
+                       "between two PCs; once started, the game itself in lockstep (every machine on the host's level first).");
     ImGui::Text("State: %s", state_name(st));
     if (st == LobbyState::kEnded) {
         ImGui::Text("Why: %s %s %s", why_name(l.end().why), l.end().reason != Reason::kNone ? reason_name(l.end().reason) : "",
@@ -148,6 +151,7 @@ void tab_online() {
             ImGui::SameLine();
             ImGui::Checkbox("With a code (relay)", &p.use_relay);
             ImGui::Checkbox("Host can pause", &p.pause);
+            ImGui::Combo("Driver", &p.driver, "The host's pad\0Co-pilot (every pad)\0");
             if (ImGui::Button("Host")) {
                 p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay));  // (the relay field may have changed)
                 HostOptions o;
@@ -157,6 +161,8 @@ void tab_online() {
                 o.lan = p.lan;
                 o.relay = p.use_relay && p.relay[0] != 0;
                 o.host_can_pause = p.pause;
+                o.game_settings = {static_cast<uint8_t>(p.driver)};
+                net_play_stop();
                 p.lobby->host(o, now_us());
                 p.ready = false;
                 return;
@@ -166,6 +172,7 @@ void tab_online() {
             ImGui::InputText("Code", p.code, sizeof p.code);
             ImGui::SameLine();
             if (ImGui::Button("Join code")) {
+                net_play_stop();
                 p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay));
                 p.lobby->join_code(p.code, {p.name}, now_us());
                 p.ready = false;
@@ -219,6 +226,16 @@ void tab_online() {
         ImGui::SameLine();
         if (ImGui::Checkbox("##pause", &pause)) l.set_host_can_pause(pause);
     }
+    {
+        const std::vector<uint8_t> gs = l.game_settings();
+        int driver = !gs.empty() && gs[0] == 1 ? 1 : 0;
+        if (l.is_host() && st != LobbyState::kRunning) {
+            if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0"))
+                l.set_game_settings({static_cast<uint8_t>(driver)});
+        } else {
+            ImGui::Text("Driver: %s", driver == 1 ? "co-pilot (every pad)" : "the host's pad");
+        }
+    }
     ImGui::Separator();
     if (ImGui::BeginTable("rows", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
         ImGui::TableSetupColumn("Slot");
@@ -248,7 +265,11 @@ void tab_online() {
         ImGui::EndTable();
     }
     if (st == LobbyState::kRunning) {
-        if (ImGui::Button("Leave")) l.leave(now_us());
+        net_play_draw();
+        if (ImGui::Button("Leave")) {
+            net_play_stop();
+            l.leave(now_us());
+        }
         return;
     }
 
@@ -279,7 +300,10 @@ void tab_online() {
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Leave")) l.leave(now_us());
+    if (ImGui::Button("Leave")) {
+        net_play_stop();
+        l.leave(now_us());
+    }
 }
 
 }  // namespace rac1::devtools

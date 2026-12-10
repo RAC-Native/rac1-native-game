@@ -1332,6 +1332,9 @@ void advanced_host_input(const AdvancedHostInput& in) {
 }
 
 // orig: (none) — enhancement (advanced.h)
+AdvancedHostInput advanced_host_input_now() { return g_host_in; }
+
+// orig: (none) — enhancement (advanced.h)
 bool advanced_mouse_direct() {
     if (g_advanced_disabled) return false;
     const bool ran = g_follow_ran;

@@ -7,8 +7,8 @@
 // -DRAC_ENGINE_DIR=<checkout>): the submodule's engine-1.0 has none. A default build has neither this file's code nor the
 // module, so it is unchanged.
 //
-// What it does not do yet: drive the game. Once the host starts, both machines show "running" and keep the session alive;
-// rac1 driving rac::net::Lockstep / Rollback comes later (rac-engine docs/online.md 9.16, docs/rollback-state.md).
+// Once the host starts, the game itself is played over the session in lockstep: dev_net_play.h. Rollback comes later
+// (rac-engine docs/online.md 9.16, docs/rollback-state.md).
 //
 // RAC1_NET_RELAY=<host[:port]>: the relay used for codes (no project relay exists yet; `rac-net-server --relay` runs one).
 // RAC1_NET_NAME=<name>: the player's name (default the OS user's).

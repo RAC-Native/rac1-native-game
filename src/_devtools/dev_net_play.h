@@ -1,0 +1,47 @@
+#pragma once
+// src/_devtools/dev_net_play.h - testing: rac1 played over the network from the Online tab's lobby (dev_net_lobby.h), with
+// rac-engine's rac::net::Lockstep. Openly invented (ADR 0003); only with -DRAC1_NET_LOBBY=ON.
+//
+// rac1 has one hero. Every machine runs the whole game; only the players' pad records travel, and every machine plays each
+// game frame with the same records, so the games stay the same (rac-engine docs/online.md 9.11). Who steers the hero is
+// the lobby's choice ("Driver"): the host's pad (slot 0) alone, or every player's together (co-pilot: buttons pressed by
+// anyone, each stick the one pushed furthest, the PC actions and the mouse summed). A second hero is game work, later
+// (online-n0.md's table).
+//
+// The start: every machine must be on the same level. The game frames hold; the guest sends the hashes of its EE memory's
+// pages, the host sends the pages that differ (with the native modules' state flushed into them: src/host/sim_state.h), the
+// guest writes them and imports the modules' state; then both play from the same state. Sounds already playing and the
+// renderer's caches are the host's own, as with the debug menu's Load state.
+//
+// The record (online-n0.md, 15 bytes): the pad's 6-byte packet (buttons as pressed bits, the sticks less 0x7f, so all
+// zero is an idle pad: Lockstep's zero records before the first inputs and for a player who left), a flags byte (bit 0
+// next item, bit 1 previous item), then look x, look y, aim x, aim y as int16 in 1/4096 rad. While online the game reads
+// the quantised values on every machine, the local one included.
+//
+// Every 60 game frames each machine hashes its state (the game's 32 MB and the scratchpad); the host compares them and a
+// mismatch shows in the tab (the tick and the machine). While online the game frames run on the main thread (the debug
+// menu's "Game update on its own thread" is turned off) and the game's speed is 1. Close the debug menu while playing:
+// with "pause when open" it holds the frames on this machine, and so on every machine.
+#include <cstdint>
+
+namespace rac::net {
+class Session;
+}
+
+namespace rac1::devtools {
+
+enum class NetDriver : uint8_t { kHost = 0, kCopilot = 1 };
+
+// the lobby started: play over `session` (owned by the lobby, alive until net_play_stop)
+void net_play_start(rac::net::Session& session, NetDriver driver);
+void net_play_stop();
+bool net_play_active();
+// once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)
+void net_play_pump();
+// before each game frame, after its pad packet is made (orig_main.cpp): false holds the frame (the state transfer, or a
+// record not here yet); true: the packet and the PC actions are now every machine's same record for this frame
+bool dev_net_game_frame(unsigned long long game_frame);
+// the tab's lines
+void net_play_draw();
+
+}  // namespace rac1::devtools
