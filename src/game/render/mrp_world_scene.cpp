@@ -1,5 +1,8 @@
 // The MRP world's scene: see mrp_world_scene.h. Host code.
 #include <game/render/mrp_world_scene.h>
+#if defined(__WIIU__)
+#include <platform/per_thread.h>
+#endif
 #include "io/host_endian.h"
 #include "mrp_world_sky.inc"
 #include "mrp_world_wiiu.inc"
@@ -1468,7 +1471,12 @@ void emit_tfrag_cpu(Build& b, const VUState& st) {
         b.f.views.push_back(v);
     }
     const float one[3] = {1, 1, 1}, c5[3] = {f32(vm, 0x295, 0), f32(vm, 0x295, 1), f32(vm, 0x295, 2)};
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<std::vector<uint8_t>> mem_per_thread;
+    std::vector<uint8_t>& mem = mem_per_thread.get();
+#else
     thread_local std::vector<uint8_t> mem;
+#endif
     std::vector<Kicked> ks;
     for (const auto& [k, code] : *b.in.tfrag_host) {
         if (k >= L.by_ee.size() || L.by_ee[k] < 0) continue;
@@ -2722,7 +2730,14 @@ bool scene_compare(const SceneFrame& w0, const SceneFrame& d0, bool chained) {
     // (testing, RAC1_PERF_DIRECT_WORLD_CMP=tfrag: the tfrag packets alone, in order, their `seq` and the registers left out - the CPU tfrag
     // fallback's proof at the game's 4:3 Original, =4, where the host's ties / shrubs are not the walker's)
     static const bool only_tfrag = std::getenv("RAC1_PERF_DIRECT_WORLD_CMP") != nullptr && std::string(std::getenv("RAC1_PERF_DIRECT_WORLD_CMP")) == "tfrag";
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<SceneFrame> fw_per_thread;
+    SceneFrame& fw = fw_per_thread.get();
+    static platform::PerThread<SceneFrame> fd_per_thread;
+    SceneFrame& fd = fd_per_thread.get();
+#else
     thread_local SceneFrame fw, fd;
+#endif
     auto tfrags = [](const SceneFrame& src, SceneFrame& dst) {
         dst = src;
         dst.packets.clear();

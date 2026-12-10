@@ -1,5 +1,8 @@
 // orig: (host) The MRP's particles (see mrp_fx.h).
 #include <game/render/mrp_fx.h>
+#if defined(__WIIU__)
+#include <platform/per_thread.h>
+#endif
 #include <game/render/mrp_particles.h>
 #include <profiler/host_profiler.h>
 
@@ -1311,7 +1314,12 @@ void vu7_emissive_refresh() {
 // what shows, its opaque texels, the light crests, counting more than its see-through ones. Else the plain mean (a texture with no
 // alpha, weighted by its alpha of 0, was black: Rilgar's harbour, Daino's playtest of 2026-11-02). Kept per decoded texture
 uint32_t tex_average(const gs::TexImage& t, bool alpha) {
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<std::unordered_map<uint64_t, uint32_t>> cache_per_thread;
+    std::unordered_map<uint64_t, uint32_t>& cache = cache_per_thread.get();
+#else
     thread_local std::unordered_map<uint64_t, uint32_t> cache;
+#endif
     const uint64_t key = t.id << 1 | (alpha ? 1u : 0u);
     if (auto it = cache.find(key); it != cache.end()) return it->second;
     if (cache.size() > 256) cache.clear();
@@ -1475,7 +1483,12 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         double cw = 0, Z = 0;  // the clip w, the GS depth's Z
         float wp[3] = {};
     };
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<std::vector<Pre>> pre_per_thread;
+    std::vector<Pre>& pre = pre_per_thread.get();
+#else
     thread_local std::vector<Pre> pre;
+#endif
     auto vert_pre = [&](uint32_t i, Pre& o) {
         const gs::Vu7Vertex& s = vin[b.first + i];
         const glm::dvec4 pt(s.xyz[0], s.xyz[1], s.xyz[2], 1.0);
@@ -1504,7 +1517,12 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
     // its still points (vert). The picture only: the game's sea, its collision and Ratchet's swimming keep the game's heights (Ratchet
     // bobs a little against the still water)
     bool still = false, still_flat = false;
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<std::vector<float>> still_z_per_thread;
+    std::vector<float>& still_z = still_z_per_thread.get();
+#else
     thread_local std::vector<float> still_z;
+#endif
     if (pre_on && b.n > 0 && strip.still) {
         const uint32_t cls = b.tag & 0xffffu;
         const float z0 = pre[0].wp[2];
@@ -1584,7 +1602,12 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         g_v7.push_back(v);
     };
     // (host) the batch's lists in vectors kept by the thread (RAC1_PERF_VU7), not allocated for each batch
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<std::vector<std::array<uint32_t, 3>>> tris_per_thread;
+    std::vector<std::array<uint32_t, 3>>& tris = tris_per_thread.get();
+#else
     thread_local std::vector<std::array<uint32_t, 3>> tris;
+#endif
     tris.clear();
     if (type == 3) {
         for (uint32_t i = 0; i + 2 < b.n; i += 3) tris.push_back({i, i + 1, i + 2});
@@ -1640,7 +1663,12 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         mrp_reflect_note_water(still_flat ? still_z[0] : static_cast<float>(zsum / std::max<uint32_t>(b.n, 1u)), static_cast<float>(area), still_flat, box);
     }
     enum : uint8_t { kNone = 0, kStrip = 1, kFan = 2 };
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<std::vector<uint8_t>> how_per_thread;
+    std::vector<uint8_t>& how = how_per_thread.get();
+#else
     thread_local std::vector<uint8_t> how;
+#endif
     how.assign(tris.size(), kStrip);
     // A clipped triangle reaching behind the eye or past the GS's Z range has no GS depth there (Q of the wrong sign: its Z is
     // nonsense). Drawn whole for the GPU to clip, with the depth clamp (which turns the near plane's clipping off), it came out in
@@ -1648,10 +1676,24 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
     // the water, the near sea white with the original lighting, dark with the modern one, the posts under it gone, every few frames.
     // Such a triangle is cut at the view's near plane here (emit) and drawn with the view's own depth (in front of the eye the two
     // depths are the same map)
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+    static platform::PerThread<std::vector<uint8_t>> gs_z_per_thread;
+    std::vector<uint8_t>& gs_z = gs_z_per_thread.get();
+#else
     thread_local std::vector<uint8_t> gs_z;
+#endif
     gs_z.assign(tris.size(), 1);
     {
+#if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
+        static platform::PerThread<std::vector<uint8_t>> flags_per_thread;
+        std::vector<uint8_t>& flags = flags_per_thread.get();
+        static platform::PerThread<std::vector<uint8_t>> behind_per_thread;
+        std::vector<uint8_t>& behind = behind_per_thread.get();
+        static platform::PerThread<std::vector<uint8_t>> zbad_per_thread;
+        std::vector<uint8_t>& zbad = zbad_per_thread.get();
+#else
         thread_local std::vector<uint8_t> flags, behind, zbad;
+#endif
         flags.assign(b.n, 0);
         behind.assign(b.n, 0);
         zbad.assign(b.n, 0);
