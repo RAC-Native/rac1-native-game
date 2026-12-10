@@ -18,11 +18,14 @@
 // Along the way: the relight list (SPR 0x3000, halfword indices, entries with lights: byte +0x35 or halfword +0x36 != 0xffff) and
 // the near entries' texture / data pairs (SPR 0x3400 and 0x3780, the latter copied to 0x1c5000 at the end).
 // orig: (host)
+#include <game/camera/cameras.h>
 #include <game/ovl/world_cull.h>
 #include <game/ovl/world_cull_hand.h>
 #include <game/ovl/world_chained.h>
 
 #include <game/ovl/ovl.h>
+
+#include <bit>
 
 namespace rac1::world_hand {
 
@@ -165,7 +168,7 @@ void Pass::setup() {
     // the view: the camera position x 1024, its rotation, the clip matrix translated to the camera, the frustum's widths
     const uint32_t view = OV(0x00166c80u);
     u.set_words(1, 0x44800000u, 0, 0, 0);  // (1024.0)
-    ram_load_vf(u, CAM_POS, view + 0x140);
+    load_vf_q(u, CAM_POS, std::bit_cast<Qw>(camera_view().position.value()));
     ram_load_vf(u, VIEW0, view + 0x0);
     ram_load_vf(u, VIEW1, view + 0x10);
     ram_load_vf(u, VIEW2, view + 0x20);

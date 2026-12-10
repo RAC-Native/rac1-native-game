@@ -1,6 +1,7 @@
 // Class 28's draw callbacks: one port of the copies Oltanis and Quartu carry (the same code relinked). Each level keeps its
 // own words (the glows' sizes and colour, two corner templates: per level below); the rest is the engine's (OV: the camera
 // 0x166dc0) or the base ELF's (bare: the view's up axis 0x13f5e0). Header shared_class28_draw.h.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class28_draw.h>
 
@@ -33,7 +34,7 @@ void quad_regs(uint32_t regs, uint64_t clamp) {
 
 // the frame at `frame` whose first axis points from `pos` (its row 3) at the camera, the view's up axis making the other two
 void face_camera(uint32_t frame, uint32_t pos) {
-    vec3_sub(V(frame), V(OV(0x00166dc0)), V(pos));
+    vec3_sub(V(frame), camera_view().position.ref(), V(pos));
     vec3_set_length(V(frame), V(frame), 1.0f);
     vec3_cross_ba(V(frame + 0x10), V(frame), hero_view().up.ref());
     vec3_set_length(V(frame + 0x10), V(frame + 0x10), -1.0f);
@@ -105,7 +106,7 @@ void class28_draw_spot(uint32_t m) {
     quad_regs(regs, 0);
     sub_002a0ba8(0x4a, 0);
     sub_002a0ba8(0x47, 0x51001);
-    vec3_sub(V(to_eye), V(OV(0x00166dc0)), V(pos));
+    vec3_sub(V(to_eye), camera_view().position.ref(), V(pos));
     const float distance = vec3_length(V(to_eye));
     if (0.0f < distance) {
         float reach = lwc1(w + 0x50);

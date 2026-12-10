@@ -5,6 +5,7 @@
 //
 // The pvars: +0x64 the angle off the hero's bearing it creeps along, +0x68 the timer, +0x6c a word holding the frame its
 // group's glow was last queued (none: every frame).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class77.h>
 
@@ -134,15 +135,14 @@ void class77_draw(uint32_t m) {
         swc1(uvs + k * 8, lwc1(uv + k * 8));
         swc1(uvs + k * 8 + 4, lwc1(uv + k * 8 + 4));
     }
-    const uint32_t cam = OV(0x00166c80);
     uint32_t e = lwu(OV(0x001ab840) + (lbu(m + 0x21) << 2));
     for (;; e += 2) {  // (the group's moby indices, the last with bit 15 set)
         const uint32_t member = lwu(OV(0x0015ffd8)) + ((lhu(e) & 0x7fffu) << 8);
         if (lbu(member + 0x20) != 1) {
             vec_clear(V(angles));
-            swc1(angles + 8, atan2_f(fpu_sub(lwc1(cam + 0x140), lwc1(member + 0x10)), fpu_sub(lwc1(cam + 0x144), lwc1(member + 0x14))));
-            const float flat = vec2_distance(V(member + 0x10), V(cam + 0x140));
-            swc1(angles + 4, -atan2_f(flat, fpu_sub(lwc1(cam + 0x148), lwc1(member + 0x18))));
+            swc1(angles + 8, atan2_f(fpu_sub(camera_view().position.x, lwc1(member + 0x10)), fpu_sub(camera_view().position.y, lwc1(member + 0x14))));
+            const float flat = vec2_distance(V(member + 0x10), camera_view().position.ref());
+            swc1(angles + 4, -atan2_f(flat, fpu_sub(camera_view().position.z, lwc1(member + 0x18))));
             euler_to_mat4_vu(M(frame), V(angles));
             lq_sq(frame + 0x30, member + 0x10);
             const float z = fpu_add(lwc1(frame + 0x38), lwc1(tune + 0x10));

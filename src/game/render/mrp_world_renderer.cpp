@@ -7211,7 +7211,7 @@ bool wiiu_prepare_reads(bool sky_fresh) {
         }
         const SceneAddrs ad = scene_addrs();
         for (uint32_t k = 0; k < 16; ++k) in.a[k] = lwc1(ad.a + 4 * k);
-        for (uint32_t k = 0; k < 3; ++k) in.cam[k] = lwc1(ad.camera + 4 * k);
+        for (uint32_t k = 0; k < 3; ++k) in.cam[k] = ad.camera[k];
         scene_static_consts(in.k);
         scene_host_meshes_capture(in.host);
         wiiu_host_colours(in.host);
@@ -7313,7 +7313,7 @@ void mrp_world_wiiu_prepare(bool active) {
     std::array<float, 16> a{};
     std::array<float, 3> cam{};
     for (uint32_t k = 0; k < 16; ++k) a[k] = lwc1(ad.a + 4 * k);
-    for (uint32_t k = 0; k < 3; ++k) cam[k] = lwc1(ad.camera + 4 * k);
+    for (uint32_t k = 0; k < 3; ++k) cam[k] = ad.camera[k];
     if (!scene_from_static(g_sframe, g_slevel, a, cam, tfrag ? &g_tlevel : nullptr, tfrag ? &g_tdecide : nullptr, F.scene)) return;
     {
         static HostMeshIn host;

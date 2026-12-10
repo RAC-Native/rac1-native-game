@@ -3,6 +3,7 @@
 // (the Gadgebots of class 857 spawn both). Class 302's draw reads the level's own mesh (one block of tables, per level below) and
 // its drawing words (the level's own small data, per level below); the camera 0x166dc0 and the frame counter 0x15f5cc are
 // the engine's (OV). Header shared_class302.h.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class302.h>
 
@@ -46,7 +47,6 @@ void class302_draw(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x1d0);
     const uint32_t quad = sp, colours = sp + 0x40, uvs = sp + 0x50, regs = sp + 0x70, matrix = sp + 0x90;
     const uint32_t view = sp + 0xd0, centre = sp + 0xe0, normal = sp + 0xf0, reflect = sp + 0x100, near_flag = sp + 0x110;
-    const uint32_t cam = OV(0x00166dc0);
     lq_sq(matrix, m + 0xc0);
     lq_sq(matrix + 0x10, m + 0xd0);
     lq_sq(matrix + 0x20, m + 0xe0);
@@ -55,13 +55,13 @@ void class302_draw(uint32_t m) {
     swc1(matrix + 0x3c, 1.0f);
     swc1(matrix + 0x30, lwc1(m + 0x10));
     sw(near_flag, 0);
-    if (abs_f(fpu_sub(lwc1(cam), lwc1(m + 0x10))) < 16.0f && abs_f(fpu_sub(lwc1(cam + 4), lwc1(m + 0x14))) < 16.0f) sw(near_flag, 1);
+    if (abs_f(fpu_sub(camera_view().position.x, lwc1(m + 0x10))) < 16.0f && abs_f(fpu_sub(camera_view().position.y, lwc1(m + 0x14))) < 16.0f) sw(near_flag, 1);
     const uint32_t world = mesh(0x12a0), mapped = mesh(0x10d0);
     if (lw(near_flag) != 0) {
         for (int32_t i = 0; i < POINTS; ++i) {
             const uint32_t o = static_cast<uint32_t>(i) << 4;
             mat4_transform(V(world + o), V(mesh(0) + o), M(matrix));
-            vec3_sub(V(view), V(world + o), V(cam));
+            vec3_sub(V(view), V(world + o), camera_view().position.ref());
             vec3_set_length(V(view), V(view), 1.0f);
             mat4_transform(V(normal), V(mesh(0xaa0) + o), M(matrix));
             vec3_set_length(V(normal), V(normal), lwc1(words(0x1c)));
@@ -95,7 +95,7 @@ void class302_draw(uint32_t m) {
     for (int32_t q = 0; q < QUADS; ++q) {
         const uint32_t o = static_cast<uint32_t>(q) << 4;
         mat4_transform(V(centre), V(mesh(0xe30) + o), M(matrix));
-        vec3_sub(V(view), V(centre), V(cam));
+        vec3_sub(V(view), V(centre), camera_view().position.ref());
         vec3_set_length(V(view), V(view), 1.0f);
         mat3_transform(V(centre), V(mesh(0x800) + o), M(matrix));
         if (0.0f < vec3_dot(V(view), V(centre))) continue;

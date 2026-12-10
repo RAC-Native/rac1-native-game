@@ -9,6 +9,7 @@
 // sound 4 playing (the slot pvars +0x1e) and, while it plays, counts as shown. Level 16 only: `orig: L16:`, level data
 // L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class1667, the P16.6 checks).
 #include <game/level/level_data.h>
+#include <game/camera/cameras.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/kalebo_mobys.h>
@@ -43,7 +44,7 @@ void kal_flock_trail_l16(uint32_t m, uint32_t was) {
     if (lbu(m + 0x31) == 0) return;
     if ((lwu(L16_ADDR(0x0015f5cc)) & 1u) != ((m >> 8) & 1u)) return;
     const uint32_t pos = m + 0x10;
-    if (!(vec3_distance(V(pos), V(L16_ADDR(0x001671c0))) < 75.0f)) return;  // (the camera)
+    if (!(vec3_distance(V(pos), camera_view().position.ref()) < 75.0f)) return;  // (the camera)
     const float moved = vec3_distance(V(pos), V(from));
     vec3_scale(V(push), V(m + 0xc0), fpu_mul(lwc1(L16_ADDR(0x00161ea0)), moved));
     const float speed = fpu_mul(lwc1(L16_ADDR(0x00161ea4)), dt());

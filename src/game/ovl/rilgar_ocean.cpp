@@ -60,7 +60,7 @@ void ril_class879_draw_l5(uint32_t m) {
     for (uint32_t i = 0; i < 8; ++i) {
         const int32_t box = lw(boxes + i * 4);
         if (box == -1) continue;
-        if (point_in_box(L5_ADDR(0x001671c0u), box) != 0) return;  // the camera in one of the boxes: no sea
+        if (point_in_box_v(camera_view().position.ref(), box) != 0) return;  // the camera in one of the boxes: no sea
     }
     ocean_draw_one(L5_ADDR(0x00211b20u));
 }

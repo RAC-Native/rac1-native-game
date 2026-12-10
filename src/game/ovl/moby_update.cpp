@@ -1,5 +1,6 @@
 // Ported overlay code: the per-frame moby update pass (0x2648e0 / 0x264848) and the visible
 // queue it walks (0x250768).
+#include <game/camera/cameras.h>
 #include <game/debug_hooks.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/mod_code.h>
@@ -46,7 +47,7 @@ uint32_t moby_visible_queue() {
     for (uint32_t a = SPR; a < SPR + 0x700; a += 4) sw(a, 0);
     for (uint32_t a = SPR + 0x800; a < SPR + 0xc00; a += 4) sw(a, 0);
     for (uint32_t a = SPR + 0xc80; a < SPR + 0xd00; a += 4) sw(a, 0);
-    const float cx = lwc1(OV(0x00166dc0)), cy = lwc1(OV(0x00166dc4)), cz = lwc1(OV(0x00166dc8));
+    const float cx = camera_view().position.x, cy = camera_view().position.y, cz = camera_view().position.z;
     uint32_t ids = SPR + 0x800;
     const uint32_t base = lwu(OV(0x0015ffd8));
     uint32_t idx = 0xffffffffu;

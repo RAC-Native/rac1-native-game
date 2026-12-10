@@ -2,6 +2,7 @@
 // the Vendor (class 11, 0x2a57a8), the Infobot (class 750, 0x2d5de8, with helpers 0x2d5988 and 0x2d6cd0),
 // and the Thruster-Pack jets (class 167, update 0x2b4198, particle emitter 0x2b3c50, draw callback 0x2b3628).
 // Declarations in shared_classes_tr.h.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_classes_tr.h>
 
@@ -274,7 +275,7 @@ void infobot_glow_particles(uint32_t m) {
 
     lq_sq(sp, pos);
     swc1(sp + 8, fpu_add(lwc1(sp + 8), u2f(0x3eaa7efau)));
-    vec3_sub(V(sp + 0x10), V(OV(0x00166dc0)), V(pos));
+    vec3_sub(V(sp + 0x10), camera_view().position.ref(), V(pos));
     vec3_set_length(V(sp + 0x10), V(sp + 0x10), u2f(0xbe99999au));
     vec3_set_length(V(sp + 0x20), V(sp + 0x10), u2f(0x3dcccccd));
     vec3_add(V(sp + 0x10), V(sp + 0x10), V(pos));
@@ -868,7 +869,7 @@ void class167_draw_tr(uint32_t m) {
     sd(d + 0x78, effect_tex0(0xb));
     vec3_scale(V(cam_m + 0x30), V(basis + 0x20), u2f(0xbe051eb8u));
     vec3_add(V(cam_m + 0x30), V(cam_m + 0x30), V(basis + 0x30));
-    vec3_sub(V(cam_m + 0x00), V(OV(0x00166dc0)), V(cam_m + 0x30));
+    vec3_sub(V(cam_m + 0x00), camera_view().position.ref(), V(cam_m + 0x30));
     vec3_set_length(V(cam_m + 0x00), V(cam_m + 0x00), 1.0f);
     vec3_cross_ba(V(cam_m + 0x10), V(cam_m + 0x00), hero_view().up.ref());
     vec3_set_length(V(cam_m + 0x10), V(cam_m + 0x10), -1.0f);

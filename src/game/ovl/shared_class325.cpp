@@ -5,6 +5,7 @@
 // 0x15ed64, the view's up axis 0x13f5e0). Header shared_class325.h.
 //
 // The pvars: +0 the velocity, +0x10 .. +0x18 the spin, +0x20 the fuse, +0x24 the moby that fired it (not hit by its nose).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class325.h>
 
@@ -126,7 +127,7 @@ void class325_draw(uint32_t m) {
     vec3_scale(V(off_z), V(m + 0xe0), lwc1(offsets + 8));
     vec3_add(V(off_x), V(off_x), V(off_z));
     vec3_add(V(centre), V(off_x), V(m + 0x10));
-    vec3_sub(V(frame), V(OV(0x00166dc0)), V(centre));
+    vec3_sub(V(frame), camera_view().position.ref(), V(centre));
     vec3_set_length(V(frame), V(frame), 1.0f);
     vec3_cross_ba(V(frame + 0x10), V(frame), hero_view().up.ref());
     vec3_set_length(V(frame + 0x10), V(frame + 0x10), -1.0f);

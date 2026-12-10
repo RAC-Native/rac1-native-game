@@ -6,6 +6,7 @@
 
 #include <game/boot/boot_start.h>
 #include <game/boot/title.h>
+#include <game/camera/cameras.h>
 #include <game/lib/movie_player.h>
 #include <game/lib/snd989.h>
 #include <game/math/vecmath.h>
@@ -298,7 +299,8 @@ bool boot_frame() {
                     const uint32_t m = lwu(S + 0x178 + static_cast<uint32_t>(i) * 4);
                     std::printf("[title]  moby %08x class %d state %d fn %08x pos %.2f %.2f %.2f flags %04x scale %.3f\n", m, lh(m + 0xa6), lbu(m + 0x20), lwu(m + 0x74), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18), lhu(m + 0x34), lwc1(m + 0x2c));
                 }
-                std::printf("[title] camera %.2f %.2f %.2f\n", lwc1(FR(0x00187080)), lwc1(FR(0x00187084)), lwc1(FR(0x00187088)));
+                std::printf("[title] camera %.2f %.2f %.2f\n", static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y),
+                            static_cast<float>(camera_view().position.z));
             }
             const int32_t r = title_loop_frame();
             if (r == 1) {

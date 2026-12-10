@@ -166,7 +166,7 @@ void e1440_flash_draw(uint32_t m) {
     const uint32_t mat = f + 0x90;
     lq_sq(mat + 0x30, lwu(m + 0x78) + 0x1c0);
     swc1(mat + 0x3c, 1.0f);
-    vec3_sub(V(mat), V(OV(0x00166dc0)), V(mat + 0x30));
+    vec3_sub(V(mat), camera_view().position.ref(), V(mat + 0x30));
     vec3_set_length(V(mat), V(mat), 1.0f);
     vec3_cross_ba(V(mat + 0x10), V(mat), hero_view().up.ref());
     vec3_set_length(V(mat + 0x10), V(mat + 0x10), -1.0f);
@@ -397,7 +397,7 @@ void ship_canopy_draw(uint32_t m) {
     bool live = false;
     if (lw(OV(0x0015f5c4)) != 0) {
         live = true;
-    } else if (abs_f(lwc1(OV(0x00166dc0)) - lwc1(m + 0x10)) < 16.0f && abs_f(lwc1(OV(0x00166dc4)) - lwc1(m + 0x14)) < 16.0f) {
+    } else if (abs_f(camera_view().position.x - lwc1(m + 0x10)) < 16.0f && abs_f(camera_view().position.y - lwc1(m + 0x14)) < 16.0f) {
         live = true;
     }
     if (lw(OV(0x0015f5c4)) == 6 && lw(0x0013e050) == 4) live = false;
@@ -413,7 +413,7 @@ void ship_canopy_draw(uint32_t m) {
             const uint32_t o = static_cast<uint32_t>(i);
             mat4_transform(V(XF + o * 0x10), V(v), w);
             Vec4 view, n, r;
-            vec3_sub(view, V(XF + o * 0x10), V(OV(0x00166dc0)));
+            vec3_sub(view, V(XF + o * 0x10), camera_view().position.ref());
             vec3_set_length(view, view, 1.0f);
             mat4_transform(n, V(normals), w);
             vec3_set_length(n, n, u2f(0x3dcccccdu));

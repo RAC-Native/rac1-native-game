@@ -1,5 +1,6 @@
 // Ported overlay code: the Swingshot (item 0x0c, hand class 0xd0, update 0x2c6158), grapple spawn (0x2c6f88),
 // and rope draw callback (0x2c5dc8).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/swingshot.h>
 #include <game/ovl/swingshot_rope_tr.h>
@@ -428,7 +429,7 @@ void swingshot_rope_draw_tr(uint32_t m) {
             V(desc + 0x30u) = cur;
 
             Vec4 to_cam{}, side{};
-            vec3_sub(to_cam, V(OV(0x00166dc0u)), cur);
+            vec3_sub(to_cam, camera_view().position.ref(), cur);
             vec3_cross_ba(side, to_cam, dir);
             vec3_set_length(side, side, u2f(0x3d4ccccdu));
             vec3_add(V(desc + 0x10u), V(desc + 0x10u), side);

@@ -1,4 +1,5 @@
 // Ported overlay code: quad-drawing callbacks (see effect_quads.h).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/effect_quads.h>
 
@@ -166,14 +167,14 @@ void mirror_mesh_draw(uint32_t m) {
     sd(sp + 0x70, 0);
     for (uint32_t k = 0; k < 4; ++k) sw(sp + 0x40 + 4 * k, rgba);
     bool near = false;
-    if (abs_f(fpu_sub(lwc1(OV(0x00166dc0)), lwc1(m + 0x10))) < 16.0f && abs_f(fpu_sub(lwc1(OV(0x00166dc4)), lwc1(m + 0x14))) < 16.0f) near = true;
+    if (abs_f(fpu_sub(camera_view().position.x, lwc1(m + 0x10))) < 16.0f && abs_f(fpu_sub(camera_view().position.y, lwc1(m + 0x14))) < 16.0f) near = true;
     if (near || lbu(m + 0x20) == 1) {
         sb(m + 0xbc, 1);
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x40)));
         const float ease = fpu_div(int_to_float(lw(pv + 0x40)), int_to_float(frame_scale_i(0x3c)));
         for (uint32_t i = 0; i < 0x66; ++i) {
             mat4_transform(V(OUTV + 0x10 * i), V(VTX + 0x10 * i), M(pv));
-            vec3_sub(V(view), V(OUTV + 0x10 * i), V(OV(0x00166dc0)));
+            vec3_sub(V(view), V(OUTV + 0x10 * i), camera_view().position.ref());
             vec3_set_length(V(view), V(view), 1.0f);
             mat4_transform(V(nrm), V(NRM + 0x10 * i), M(pv));
             vec3_set_length(V(nrm), V(nrm), u2f(0x3dcccccdu));
@@ -245,7 +246,7 @@ void smoke_wisps_draw(uint32_t m) {
     sd(sp + 0x18, 0);
     swc1(sp + 0xc, 1.0f);
     swc1(sp + 0x18, 1.0f);
-    vec3_sub(V(sp + 0x20), V(OV(0x00166dc0)), V(sp));
+    vec3_sub(V(sp + 0x20), camera_view().position.ref(), V(sp));
     vec3_set_length(V(sp + 0x20), V(sp + 0x20), 1.0f);
     vec3_cross_ba(V(sp + 0x30), V(sp + 0x20), V(sp + 0x10));
     vec3_set_length(V(sp + 0x30), V(sp + 0x30), 1.0f);

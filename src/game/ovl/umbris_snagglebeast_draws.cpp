@@ -3,6 +3,7 @@
 // (0x3131b0 + 0x312e70), the suction vortex mesh (0x317910) and the unused shockwave ring drawer (0x30dcf0) — hand-ported
 // from Umbris's own overlay. Header umbris_part2.h, registered in umbris_part2.cpp.
 #include <game/collision/collision.h>
+#include <game/camera/cameras.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -65,7 +66,7 @@ void umb_class1106_draw_a_l7(uint32_t m) {
     }
 
     vec3_sub(V(beam_dir), V(origin), V(end_pt));
-    vec3_cross_ba(V(side), V(L7_ADDR(0x00167050)), V(beam_dir));
+    vec3_cross_ba(V(side), camera_view().rows.r0.ref(), V(beam_dir));
     vec3_set_length(V(side), V(side), 0.25f);
     vec3_add(V(end_off), V(side), V(end_pt));
 

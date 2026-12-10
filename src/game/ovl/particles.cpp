@@ -3,6 +3,7 @@
 // frames left, +0xc the size, +0x10 the position, +0x20.. the type's own fields) is walked once
 // a frame and each live particle handed to its type's function (table 0x1b1e80, filled by
 // 0x268900).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/lib/libc.h>
@@ -407,7 +408,7 @@ void particle_0b_update(uint32_t p) {
             const float r1 = fpu_div(nb - root, aa);
             const float r2 = fpu_div(nb + root, aa);
             swc1(p + 0xc, r1 < r2 ? r2 : r1);
-            const float dist = vec3_distance(V(p + 0x10), V(OV(0x00166dc0)));
+            const float dist = vec3_distance(V(p + 0x10), camera_view().position.ref());
             if (dist < 10.0f) swc1(p + 0xc, lwc1(p + 0xc) * (dist * u2f(0x3d99999au) + 0.25f));
         }
         uint32_t c;
@@ -525,7 +526,7 @@ void particle_22_update(uint32_t p) {
     swc1(q, v.x);
     swc1(q + 4, v.y);
     swc1(q + 0x14, angle_add(lwc1(q + 0x14), lwc1(q + 0x18)));
-    const float a = angle_add(lwc1(OV(0x00166dd8)), u2f(0x3fc90fdbu));
+    const float a = angle_add(camera_view().angles.z, u2f(0x3fc90fdbu));
     const float w = sin_vu(lwc1(q + 0x14)) * lwc1(q + 0x1c);
     Vec4 s;
     s.x = cos_vu(a) * w;
@@ -1027,7 +1028,7 @@ void particle_10_update(uint32_t p) {
     const uint32_t c = rgba_lerp_ovl(lwu(q + 0x14), lwu(q + 0x10), t);
     int32_t a = static_cast<int32_t>(c) >> 24;
     sw(p + 4, c);
-    const float dist = vec3_distance(V(p + 0x10), V(OV(0x00166dc0)));
+    const float dist = vec3_distance(V(p + 0x10), camera_view().position.ref());
     if (lh(p + 0xa) < frame_scale_i(6)) a = a * lh(p + 0xa) / frame_scale_i(6);
     if (dist < 4.0f) {
         free_particle(p);

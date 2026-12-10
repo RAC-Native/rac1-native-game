@@ -1,6 +1,7 @@
 // Ported overlay code: draw callbacks of the weapons' mobys (queued by their updates with
 // draw_callback_add / sub_001f93e0, called with the moby), drawing textured quads through the quad
 // drawer 0x1fd228: the Taunter's rings and the Mine Glove's aim marker.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
@@ -151,7 +152,6 @@ void mine_marker_draw(uint32_t m) {
 void walloper_ribbon(uint32_t seg, int32_t a1, int32_t a2, int32_t n, float w1, float w2, float w3) {
     const uint32_t sp = ee_stack_alloc(0x2b0);
     sw(sp + 0x1c0, static_cast<uint32_t>(n));
-    const uint32_t cam = OV(0x00166dc0);
     const uint64_t texa = effect_tex0(lw(OV(0x001616b0)));
     const uint32_t colA = lwu(OV(0x00161680)) | (static_cast<uint32_t>(a1) << 24);
     const uint64_t texb = effect_tex0(lw(OV(0x001616b4)));
@@ -192,7 +192,7 @@ void walloper_ribbon(uint32_t seg, int32_t a1, int32_t a2, int32_t n, float w1, 
     swc1(sp + 0x64, 0.0f);
     swc1(sp + 0x68, 1.0f);
     swc1(sp + 0x6c, 1.0f);
-    vec3_sub(V(sp + 0x140), V(seg), V(cam));
+    vec3_sub(V(sp + 0x140), V(seg), camera_view().position.ref());
     vec3_sub(V(sp + 0x150), V(seg + 0x10), V(seg));
     vec3_cross_ba(V(sp + 0x120), V(sp + 0x150), V(sp + 0x140));
     float f0 = vec3_length(V(sp + 0x120));
@@ -206,7 +206,7 @@ void walloper_ribbon(uint32_t seg, int32_t a1, int32_t a2, int32_t n, float w1, 
     if (s5 < last) {
         uint32_t s0 = seg + 0x10, s1 = seg + 0x20;
         do {
-            vec3_sub(V(sp + 0x140), V(s0), V(cam));
+            vec3_sub(V(sp + 0x140), V(s0), camera_view().position.ref());
             vec3_sub(V(sp + 0x150), V(s1), V(s0));
             vec3_cross_ba(V(sp + 0x120), V(sp + 0x150), V(sp + 0x140));
             float f1 = vec3_length(V(sp + 0x120));
@@ -244,8 +244,8 @@ void walloper_ribbon(uint32_t seg, int32_t a1, int32_t a2, int32_t n, float w1, 
         uint32_t pk1 = seg + 0x10;
         s5 = 0;
         do {
-            vec3_sub(V(sp + 0x180), V(pk), V(cam));
-            vec3_sub(V(sp + 0x190), V(pk1), V(cam));
+            vec3_sub(V(sp + 0x180), V(pk), camera_view().position.ref());
+            vec3_sub(V(sp + 0x190), V(pk1), camera_view().position.ref());
             const float f20 = vec3_length(V(sp + 0x180));
             const float fl = vec3_length(V(sp + 0x190));
             if (fl < f20) {
@@ -255,13 +255,13 @@ void walloper_ribbon(uint32_t seg, int32_t a1, int32_t a2, int32_t n, float w1, 
                 if (f20 == fz) V(sp + 0x180) = V(sp + 0x190);
                 else vec3_scale(V(sp + 0x180), V(sp + 0x180), fpu_div(fl, f20));
             }
-            vec3_add(V(sp + 0x160), V(cam), V(sp + 0x180));
-            vec3_add(V(sp + 0x170), V(cam), V(sp + 0x190));
+            vec3_add(V(sp + 0x160), camera_view().position.ref(), V(sp + 0x180));
+            vec3_add(V(sp + 0x170), camera_view().position.ref(), V(sp + 0x190));
             vec3_sub(V(sp + 0x150), V(sp + 0x170), V(sp + 0x160));
             vec3_scale(V(sp + 0x1b0), V(sp + 0x150), w3);
             vec3_sub(V(sp + 0x160), V(sp + 0x160), V(sp + 0x1b0));
             vec3_add(V(sp + 0x170), V(sp + 0x170), V(sp + 0x1b0));
-            vec3_sub(V(sp + 0x1a0), V(cam), V(sp + 0x160));
+            vec3_sub(V(sp + 0x1a0), camera_view().position.ref(), V(sp + 0x160));
             vec3_cross_ba(V(sp + 0x120), V(sp + 0x1a0), V(sp + 0x150));
             float f1 = vec3_length(V(sp + 0x120));
             float f12;
@@ -326,7 +326,7 @@ void walloper_glow(uint32_t m) {
     sw(sp + 0x4c, s0);
     sw(sp + 0x48, s0);
     sw(sp + 0x44, s0);
-    vec3_sub(V(sp + 0xf0), V(OV(0x00166dc0)), V(sp + 0xc0));
+    vec3_sub(V(sp + 0xf0), camera_view().position.ref(), V(sp + 0xc0));
     vec3_set_length(V(sp + 0x90), V(sp + 0xf0), 1.0f);
     vec3_cross_ba(V(sp + 0xa0), V(sp + 0x90), hero_view().up.ref());
     vec3_set_length(V(sp + 0xa0), V(sp + 0xa0), -1.0f);

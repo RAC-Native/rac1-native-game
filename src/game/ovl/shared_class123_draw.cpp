@@ -5,6 +5,7 @@
 // The pvars: +0x10 the beam's far end.
 #include <game/ovl/shared_class123_draw.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -29,15 +30,15 @@ void class123_draw(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0x1a0);
     const uint32_t half = sp, side_near = sp + 0x10, quad = sp + 0x20, regs = sp + 0x90;
     const uint32_t side_far = sp + 0xb0, along = sp + 0xc0, start = sp + 0xd0, corner = sp + 0xe0;
-    const uint32_t far = pv + 0x10, cam = OV(0x00166dc0);
+    const uint32_t far = pv + 0x10;
     vec3_sub(V(side_near), V(far), V(m + 0x10));
     lq_sq(half, side_near);
     vec3_set_length(V(half), V(half), 0.5f);
     lq_sq(start, m + 0x10);
     vec3_add_inplace(V(start), V(half));
     vec3_sub(V(along), V(start), V(far));
-    vec3_sub(V(side_near), V(start), V(cam));
-    vec3_sub(V(side_far), V(far), V(cam));
+    vec3_sub(V(side_near), V(start), camera_view().position.ref());
+    vec3_sub(V(side_far), V(far), camera_view().position.ref());
     vec3_cross_ba(V(side_near), V(side_near), V(along));
     vec3_set_length(V(side_near), V(side_near), 0.1f);
     vec3_cross_ba(V(side_far), V(side_far), V(along));

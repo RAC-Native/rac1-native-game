@@ -861,10 +861,12 @@ int32_t sprite_cache_get(uint32_t key) {
 // orig: 0x00256de0 — first of the spheres 0x17ecc0 (count *(0x15fbc4) + 1, w = radius^2,
 // xy distance) containing pos whose box (matrix 0x17eec0 + 0x80*i) also contains it:
 // *t = (local x + 1) / 2, *idx = i, returns 1. VU0 macro code, VU float rules.
-int32_t sub_00256de0(uint32_t pos, float* t, int32_t* idx) {
+int32_t sub_00256de0(uint32_t pos, float* t, int32_t* idx) { return sub_00256de0_v(V(pos), t, idx); }
+// orig: (host) sub_00256de0 of the position `pos` given by value
+int32_t sub_00256de0_v(const Vec4& pos, float* t, int32_t* idx) {
     const uint32_t S = OV(0x0017ecc0), MATS = OV(0x0017eec0);
     const uint32_t end = (lwu(OV(0x0015fbc4)) << 4) + S;
-    Vec4 p = V(pos);
+    Vec4 p = pos;
     p.w = 1.0f;
     int32_t i = -1;
     for (uint32_t s = S;; s += 0x10) {

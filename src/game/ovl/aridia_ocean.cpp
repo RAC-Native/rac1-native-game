@@ -158,8 +158,6 @@ void ari_ocean_vu7_setup_l2(uint32_t rec) {
 
     projection_setup();
     render_view_setup();
-
-    const uint32_t cam = OV(0x00166dc0);
     Mat4 scale_m{};
     mat4_scale_diag(scale_m, 1024.0f);
     vec3_scale(scale_m.r[3], camera_view().position.ref(), -1024.0f);
@@ -176,8 +174,8 @@ void ari_ocean_vu7_setup_l2(uint32_t rec) {
     sw(s0 + 0x14, 0);
     sw(s0 + 0x18, 0);
     sw(s0 + 0x1c, 0x6c0c43a4u);
-    mat4_mul(M(s0 + 0x20), M(cam - 0x100u), scale_m);
-    mat4_mul(M(s0 + 0x60), M(cam - 0x80u), scale_m);
+    mat4_mul(M(s0 + 0x20), camera_view().view_matrices[1].ref(), scale_m);
+    mat4_mul(M(s0 + 0x60), camera_view().view_matrices[3].ref(), scale_m);
     sw(s0 + 0xa0, 0x8000u);
     sw(s0 + 0xa4, 0x303ec000u);
     sw(s0 + 0xa8, 0x412u);
@@ -560,7 +558,7 @@ void ari_glow_quad_l2(uint32_t pos, uint32_t rgba, float size, float fade) {
     const Vec4 up{0.0f, 0.0f, 1.0f, 1.0f};
     Mat4 basis{};
     basis.r[3] = V(pos);
-    vec3_sub(basis.r[0], V(L2_ADDR(0x001673c0u)), basis.r[3]);
+    vec3_sub(basis.r[0], camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], basis.r[0], 1.0f);
     vec3_cross_ba(basis.r[1], basis.r[0], up);
     vec3_set_length(basis.r[1], basis.r[1], 1.0f);

@@ -34,6 +34,8 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <bit>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <game/camera/cameras.h>
@@ -306,7 +308,7 @@ void camera_callbacks_run() {
 // orig: 0x001eb468 — the camera marker moby (0x166ed4): spawned for the type-0 camera, retired otherwise.
 void camera_marker_update(uint32_t cam) {
     if (camera_at(cam).type == 0) {
-        if (camera_view().f_166ed4 == 0) camera_view().f_166ed4 = camera_marker_spawn(camera_view().position.ee_addr());
+        if (camera_view().f_166ed4 == 0) camera_view().f_166ed4 = camera_marker_spawn_v(camera_view().position.value());
     } else if (camera_view().f_166ed4 != 0) {
         moby_retire(camera_view().f_166ed4.as<uint32_t>());
         camera_view().f_166ed4 = 0;
@@ -761,26 +763,30 @@ void camera_trans_step(uint32_t cam) {
 
 // orig: 0x001ec960 — one camera shake (amplitude +0, offset +4, frames left +8, of +0xc):
 // a decaying cosine along the view's z row (axis 0) or x row (axis 1) added to 0x166dc0.
-void camera_shake(uint32_t s, int32_t axis) {
+void camera_shake(uint32_t s, int32_t axis) { camera_shake_at(static_cast<uint8_t*>(ee_ram_ptr(s)), axis); }
+// orig: (host) camera_shake on the 16 bytes at `s` in place: the view's shakes (cameras.h's shake, f_166df0) wherever they live
+void camera_shake_at(uint8_t* s, int32_t axis) {
+    const auto rd = [s](uint32_t o) { int32_t v; std::memcpy(&v, s + o, 4); return v; };
+    const auto wr = [s](uint32_t o, int32_t v) { std::memcpy(s + o, &v, 4); };
     const uint32_t cam = camera_view().active;
     if (cam != 0 && camera_at(cam).type == 6) {
-        sw(s + 0xc, 0);
-        sw(s + 8, 0);
+        wr(0xc, 0);
+        wr(8, 0);
         return;
     }
-    const int32_t left = lw(s + 8);
+    const int32_t left = rd(8);
     if (left == 0) {
-        sw(s + 0xc, 0);
+        wr(0xc, 0);
         return;
     }
-    if (lw(s + 0xc) < left) sw(s + 0xc, static_cast<uint32_t>(left));
-    timer_tick_i32(ref32(s + 8));
-    float f = int_to_float(lw(s + 8));
-    f = fpu_div(f, int_to_float(lw(s + 0xc)));
-    const float a = int_to_float(lw(s + 8));
+    if (rd(0xc) < left) wr(0xc, left);
+    timer_tick_i32(*reinterpret_cast<int32_t*>(s + 8));
+    float f = int_to_float(rd(8));
+    f = fpu_div(f, int_to_float(rd(0xc)));
+    const float a = int_to_float(rd(8));
     const float c = cos_vu(angle_wrap(a + a));
-    const float off = ((lwc1(s) * c) * f) * f;
-    swc1(s + 4, off);
+    const float off = ((std::bit_cast<float>(rd(0)) * c) * f) * f;
+    wr(4, std::bit_cast<int32_t>(off));
     Vec4 v;
     vec3_set_length(v, axis == 0 ? camera_view().rows.r2.ref() : camera_view().rows.r0.ref(), off);
     vec3_add(camera_view().position.ref(), camera_view().position.ref(), v);
@@ -942,10 +948,10 @@ void camera_update() {
         mat3_copy_affine(m, camera_view().rows.ref());
         mat_to_euler_r(m, camera_view().angles.ref());
     }
-    camera_shake(camera_view().shake.ee_addr(), 0);
-    camera_shake(camera_view().f_166df0.ee_addr(), 1);
+    camera_shake_at(camera_view().shake.x.bytes(16), 0);
+    camera_shake_at(camera_view().f_166df0.bytes(16), 1);
     camera_ground_check();
-    camera_fog(camera_view().position.ee_addr());
+    camera_fog_v(camera_view().position.value());
     if (lbu(0x0015edb4) != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
 }
 
@@ -1065,10 +1071,12 @@ void camera_init() {
 
 // orig: 0x001ee6b8 — the fog of the fog region around pos (0x17eec0, 0x80 each; flag 2): the
 // colour 0x15f444.. and the near / far values 0x15f448.. blended by the region's weight.
-void camera_fog(uint32_t pos) {
+void camera_fog(uint32_t pos) { camera_fog_v(V(pos)); }
+// orig: (host) camera_fog of the position `pos` (the view's, read at once)
+void camera_fog_v(const Vec4& pos) {
     float t;
     int32_t idx;
-    if (sub_00256de0(pos, &t, &idx) == 0) return;
+    if (sub_00256de0_v(pos, &t, &idx) == 0) return;
     const uint32_t r = OV(0x0017eec0) + static_cast<uint32_t>(idx) * 0x80;
     if ((lw(r + 0x50) & 2) == 0) return;
     const int32_t a = float_to_int(t * 255.0f);

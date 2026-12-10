@@ -112,8 +112,8 @@ void draw_1062(const Mesh& g) {
     const uint32_t w = L6_ADDR(0x00161f7c);
     const uint32_t sp = ee_stack_alloc(0x1d0);
     const uint32_t da = sp, db = sp + 0x90, mat = sp + 0x120, dir = sp + 0x160, centre = sp + 0x170;
-    const float drift_v = fpu_mul(lwc1(w + 0x28), lwc1(OV(0x00166dd4)));
-    const float drift_u = fpu_mul(lwc1(w + 0x24), lwc1(OV(0x00166dd8)));
+    const float drift_v = fpu_mul(lwc1(w + 0x28), camera_view().angles.y);
+    const float drift_u = fpu_mul(lwc1(w + 0x24), camera_view().angles.z);
     sd(da + 0x78, effect_tex0(lw(w + 0x14)));
     const uint64_t tex_b = effect_tex0(0x2a);
     const uint64_t blend = blend_of(w, w + 0x10);

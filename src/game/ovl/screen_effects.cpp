@@ -160,7 +160,7 @@ void lens_flare_draw() {
     }
     if (lwc1(S + 8) <= 0.0f) return;
     const uint32_t mob = lwu(S);
-    const float dist = vec3_distance(V(OV(0x00166dc0)), V(mob + 0x10));
+    const float dist = vec3_distance(camera_view().position.ref(), V(mob + 0x10));
     const float cx = int_to_float(lw(0x0013e508)), cy = int_to_float(lw(0x0013e50c));
     const uint32_t sp = ee_stack_alloc(0x20);
     screen_project(sp, mob + 0x10);

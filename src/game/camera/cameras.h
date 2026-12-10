@@ -34,7 +34,8 @@
 //   .bytes(n)                              the host bytes of `n` bytes from a scalar on, for a callee that reads or
 //                                          writes a block in place (no EE address handed out)
 // Storage: RAC1_CAMERAS=ee (the default) keeps every field in EE memory; native keeps the words of the blocks
-// cam_detail::kStored names (the live flags; the fixed words from 0x166e00 that cam_detail::stored() names; the
+// cam_detail::kStored names (the live flags; the view's position, angles and shake 0x166dc0..0x166e00 and the fixed words
+// from 0x166e00 that cam_detail::stored() names; the
 // per-frame copy of the active camera's record and work block) in a host object (cameras_state.h): their EE bytes are
 // then an image, made current where something outside the view reads EE memory, and a field whose EE address is handed
 // out is lent to EE memory until the game frame ends.
@@ -1053,10 +1054,11 @@ uint32_t cameras_state_lend(uint32_t base, uint32_t off, uint32_t n);
 
 namespace cam_detail {
 // the blocks (Veldin's address B of a view's fields) whose words the native storage may own: the cameras' live flags,
-// the fixed words from 0x166e00 (those stored<B>() names), the per-frame copy of the active camera's record (0x168f50;
+// the view's position, angles and shake (0x166dc0), the fixed words from 0x166e00 (those stored<B>() names), the per-frame copy of the active camera's record (0x168f50;
 // its +0x70 is also the word 0x168fc0) and of its work block (0x169610)
 template <uint32_t B>
-inline constexpr bool kStored = B == 0x169890u || B == 0x166e00u || B == 0x168f50u || B == 0x168fc0u || B == 0x169610u;
+inline constexpr bool kStored =
+    B == 0x169890u || B == 0x166dc0u || B == 0x166e00u || B == 0x168f50u || B == 0x168fc0u || B == 0x169610u;
 // the field at `off` of block B lives in the host object's storage now (native, a block kStored names)
 template <uint32_t B>
 [[gnu::always_inline]] inline bool native() {
@@ -1064,13 +1066,14 @@ template <uint32_t B>
     else return false;
 }
 // some of the `n` bytes at `off` of block B lie in the words the native storage may own: every live flag, every word of
-// the per-frame copies (the record's 0xa0 bytes, the work block's 0x280); the fixed words from 0x166e00 up to 0x167020
+// the per-frame copies (the record's 0xa0 bytes, the work block's 0x280); the view's 0x40 bytes from 0x166dc0; the fixed words from 0x166e00 up to 0x167020
 // (`rows` and the words after it among them)
 template <uint32_t B>
 [[gnu::always_inline]] constexpr bool stored(uint32_t off, [[maybe_unused]] uint32_t n) {
     if constexpr (B == 0x169890u || B == 0x168fc0u) return true;
     else if constexpr (B == 0x168f50u) return off < 0xa0;
     else if constexpr (B == 0x169610u) return off < 0x280;
+    else if constexpr (B == 0x166dc0u) return off < 0x40;
     else if constexpr (B == 0x166e00u)
         return off < 0x220;
     else return false;

@@ -1,6 +1,7 @@
 // Class 655's glows: one port of the copies Quartu and Drek's fleet carry (the same code relinked). Each level keeps its own
 // words (the two glows' colours and sizes, the corners and their texture coordinates: per level below); the camera is the
 // engine's (OV 0x166dc0), the view's up axis the base ELF's (0x13f5e0). Header shared_class655_glows.h.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class655_glows.h>
 
@@ -29,17 +30,16 @@ namespace {
 void glows_at(uint32_t point, uint32_t w, uint32_t tmpl) {
     const uint32_t sp = ee_stack_alloc(0x180);
     const uint32_t quad = sp, colours = sp + 0x40, uvs = sp + 0x50, regs = sp + 0x70, frame = sp + 0x90, at = sp + 0xc0;
-    const uint32_t cam = OV(0x00166dc0);
     const uint64_t tex0 = effect_tex0(0xb);
     sd(regs + 0x10, 0x0000ff9000000260ull);
     sd(regs + 8, tex0);
     sd(regs + 0x18, 0x8000000048ull);
     sd(regs, 0);
-    vec3_sub(V(at), V(cam), V(point));
+    vec3_sub(V(at), camera_view().position.ref(), V(point));
     vec3_set_length(V(at), V(at), u2f(0x3e99999au));  // (0.3)
     vec3_add(V(at), V(at), V(point));
     swc1(at + 0xc, 1.0f);
-    vec3_sub(V(frame), V(cam), V(at));
+    vec3_sub(V(frame), camera_view().position.ref(), V(at));
     vec3_set_length(V(frame), V(frame), 1.0f);
     vec3_cross_ba(V(frame + 0x10), V(frame), hero_view().up.ref());
     vec3_set_length(V(frame + 0x10), V(frame + 0x10), -1.0f);

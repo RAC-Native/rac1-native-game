@@ -79,7 +79,6 @@ void wrap_01(uint32_t addr) {
 }
 
 void clip_corners_4(const Vec4 corners[4], uint32_t& inner_codes, uint32_t& outer_codes) {
-    const uint32_t cam = OV(0x00166dc0);
     inner_codes = 0;
     outer_codes = 0;
     for (int i = 0; i < 4; ++i) {
@@ -89,8 +88,8 @@ void clip_corners_4(const Vec4 corners[4], uint32_t& inner_codes, uint32_t& oute
         vec3_sub(rel, corners[i], camera_view().position.ref());
         vec3_scale(p_in, rel, 1024.0f);
         vec3_scale(p_out, rel, 1024.0f);
-        mat4_transform(p_in, p_in, M(cam - 0x80u));
-        mat4_transform(p_out, p_out, M(cam - 0x40u));
+        mat4_transform(p_in, p_in, camera_view().view_matrices[3].ref());
+        mat4_transform(p_out, p_out, camera_view().view_matrices[4].ref());
         inner_codes = (inner_codes << 8) | static_cast<uint32_t>(clip_outcode(p_in));
         outer_codes = (outer_codes << 8) | static_cast<uint32_t>(clip_outcode(p_out));
     }
@@ -112,7 +111,6 @@ void nov_strips_vu7_setup_l1() { shadows_vu1_setup(); }
 // (Shared: the same code on Rilgar, Umbris, Pokitaru, Hoven and Gemlik; every address the engine's.)
 // orig: L1:0x002b8f98 L5:0x002cd960 L7:0x002cbed0 L11:0x002c8108 L12:0x002bba98 L13:0x002af8b8
 void nov_water_vu7_setup_l1() {
-    const uint32_t s1 = OV(0x00166dc0);  // camera position
     Mat4 scale_m{};
     mat4_scale_diag(scale_m, 1024.0f);
     vec3_scale(scale_m.r[3], camera_view().position.ref(), -1024.0f);
@@ -131,8 +129,8 @@ void nov_water_vu7_setup_l1() {
     sw(s0 + 0x14, 0);
     sw(s0 + 0x18, 0);
     sw(s0 + 0x1c, 0x6c0c43a4u);  // UNPACK V4-32, 12 quadwords to 0x3a4
-    mat4_mul(M(s0 + 0x20), M(s1 - 0x100), scale_m);
-    mat4_mul(M(s0 + 0x60), M(s1 - 0x80), scale_m);
+    mat4_mul(M(s0 + 0x20), camera_view().view_matrices[1].ref(), scale_m);
+    mat4_mul(M(s0 + 0x60), camera_view().view_matrices[3].ref(), scale_m);
     const uint32_t v1 = OV(0x0016ca40);
     sw(s0 + 0xa8, 0x412);
     sw(s0 + 0xa0, 0x8000);

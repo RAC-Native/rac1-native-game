@@ -5,6 +5,7 @@
 // lists of the visible entries / those to relight and the frame packet's chain of the world (VIF / GIF packets).
 #include <game/ovl/world_cull.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/ovl.h>
@@ -212,9 +213,9 @@ void world_tfrag_pass() {
     prof_mark_end(OV(0x00160f30u), 1);
     const uint32_t sp = ee_stack_alloc(0x70);
     mat4_identity(M(sp));
-    vec3_scale(V(sp + 0x30), V(OV(0x00166dc0u)), -1024.0f);
+    vec3_scale(V(sp + 0x30), camera_view().position.ref(), -1024.0f);
     swc1(sp + 0x3c, 1.0f);
-    mat4_mul(M(sp), M(OV(0x00166dc0u) - 0x100), M(sp));
+    mat4_mul(M(sp), camera_view().view_matrices[1].ref(), M(sp));
     packet_vif_unpack(5, sp, 4);
     packet_vif_unpack(0x14d, sp, 4);
     ee_stack_free(0x70);

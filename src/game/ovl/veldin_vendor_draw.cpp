@@ -2,6 +2,7 @@
 // the four camera-facing hologram frame quads (effect texture 0x18, scrolling along 0x161394, corners and UVs at
 // 0x1d7360..0x1d749c), the rising hologram pulse quad (effect texture 0x1b, phase 0x161398), and the four corner
 // glows on the Vendor's base. Declarations in shared_fx_tr.h.
+#include <game/camera/cameras.h>
 #include <game/ovl/shared_fx_tr.h>
 
 #include <game/math/vecmath.h>
@@ -27,7 +28,7 @@ void vendor_draw_tr(uint32_t m) {
 
     sw(euler + 0, 0);
     sw(euler + 4, 0);
-    swc1(euler + 8, lwc1(OV(0x00166dd8)));
+    swc1(euler + 8, camera_view().angles.z);
     euler_to_mat3_vu(M(rot), V(euler));
 
     const float scroll_next = fpu_add(lwc1(OV(0x00161394)), u2f(0x3c23d70au));
@@ -88,7 +89,7 @@ void vendor_draw_tr(uint32_t m) {
 
     swc1(euler + 0, 0.0f);
     swc1(euler + 4, 0.0f);
-    swc1(euler + 8, lwc1(OV(0x00166dd8)));
+    swc1(euler + 8, camera_view().angles.z);
     euler_to_mat3_vu(M(rot), V(euler));
     for (uint32_t c = 0; c < 4; ++c) {
         mat3_transform(V(t + c * 0x10), V(ring + c * 0x10), M(rot));
