@@ -297,7 +297,7 @@ void class1224_draw(uint32_t m) {
     euler_to_mat4_vu(M(matrix), lvd::shape_row(volume(pv) + 0x70));
     mat3_transpose(M(inverse), M(matrix));
     lvd::shape_copy_row(matrix + 0x30, volume(pv) + 0x30);
-    vec3_sub(V(eye), V(OV(0x00166dc0)), lvd::shape_row(volume(pv) + 0x30));
+    vec3_sub(V(eye), camera_view().position.ref(), lvd::shape_row(volume(pv) + 0x30));
     mat3_transform(V(eye), V(eye), M(inverse));
     // the quad's GS words (as class 1135's ring: the texture's TEX0, the CLAMP-like word, the blend from four selectors,
     // loaded sign-extended and shifted as doublewords)

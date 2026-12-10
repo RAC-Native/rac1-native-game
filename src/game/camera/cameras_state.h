@@ -1,7 +1,8 @@
 #ifndef RAC1_GAME_CAMERA_CAMERAS_STATE_H
 #define RAC1_GAME_CAMERA_CAMERAS_STATE_H
 // The cameras' storage (cameras.h is their view): RAC1_CAMERAS=native keeps the words listed in cameras_state.cpp's kOwned
-// (the cameras' live flags; the fixed words 0x166e00..0x167020 that only the view reads and writes, the active camera's
+// (the cameras' live flags; the view's position, angles and shake 0x166dc0..0x166e00 and the fixed words 0x166e00..0x167020
+// that only the view reads and writes, the active camera's
 // pointer and the camera's rows among them; the per-frame copy of the
 // active camera's record and work block) in a host object, ee (the default) in EE memory, in the level overlay's copy of
 // the cameras' objects. In native the EE bytes of the owned words are only an image of the object:
@@ -16,8 +17,8 @@
 //   - lent: when the view hands out an owned field's EE address (ee_addr()), its words are written to the image and the
 //     view reads and writes them in EE memory until the game frame ends (cameras_state_frame_end()), when they are taken
 //     back into the object.
-// Every other word of the cameras (the records, the work blocks, the view matrices, the position, the angles and the shake
-// the drawing passes read) stays in EE memory in both modes.
+// Every other word of the cameras (the records, the work blocks, the view matrices the drawing passes read) stays in EE memory
+// in both modes.
 // RAC1_CAMERAS_EE=<veldin lo>-<veldin hi>,... (hex) keeps owned words in EE memory (testing).
 // Every flush, import, pull, lend and return runs inside a BridgeScope (the guard counts it apart). In ee each is a no-op.
 // With the bridge guard's trap (RAC1_BRIDGE_GUARD=trap) on the owned words, an access to a word lent now passes

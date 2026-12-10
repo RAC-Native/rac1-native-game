@@ -1,5 +1,6 @@
 // See mod_code.h and sdk/rac1_mod.h. Not a port: the host's plugin loader and the services of its C interface, written on
 // top of the game's own functions.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <host/mod_code.h>
@@ -494,7 +495,9 @@ void api_hud_text(int32_t x, int32_t y, uint32_t abgr, const char* text) {
 }
 
 void api_camera_position(float out[3]) {
-    for (int i = 0; i < 3; ++i) out[i] = lwc1(OV(0x00166dc0) + 4 * static_cast<uint32_t>(i));
+    out[0] = camera_view().position.x;
+    out[1] = camera_view().position.y;
+    out[2] = camera_view().position.z;
 }
 
 // (ABI 4) the pad as read this frame, before input_hold kept it from the game (mod_code_pad_read)

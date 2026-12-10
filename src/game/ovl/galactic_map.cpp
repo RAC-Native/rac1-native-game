@@ -8,6 +8,7 @@
 //   page 0x1b63f8 (0x10): two labels, the planet's info (0x27a108 / 0x27d2d0 / 0x27a068), its map, its model (0x27cbc0),
 //     the command line (0x27f5b0 / 0x278e10).
 #include <game/ovl/galactic_map.h>
+#include <game/camera/cameras.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/galactic_map_tr.h>
@@ -220,9 +221,9 @@ void galaxy_view_draw(uint32_t x0, uint32_t x1, uint32_t y0, uint32_t y1) {
 // orig: 0x0027cbc0
 uint32_t galmap_planet_draw_base(uint32_t w) {
     const uint32_t m = lwu(w + 0x44u);
-    sw(m + 0x10u, f2u(fpu_add(u2f(lwu(OV(0x00166dc0u))), 8.0f)));
-    sw(m + 0x14u, f2u(fpu_add(u2f(lwu(OV(0x00166dc4u))), u2f(lwu(OV(0x00160364u))))));
-    sw(m + 0x18u, f2u(fpu_sub(u2f(lwu(OV(0x00166dc8u))), u2f(0x3dcccccdu))));
+    sw(m + 0x10u, f2u(fpu_add(u2f(camera_view().position.x.as<uint32_t>()), 8.0f)));
+    sw(m + 0x14u, f2u(fpu_add(u2f(camera_view().position.y.as<uint32_t>()), u2f(lwu(OV(0x00160364u))))));
+    sw(m + 0x18u, f2u(fpu_sub(u2f(camera_view().position.z.as<uint32_t>()), u2f(0x3dcccccdu))));
     if (const uint32_t m_draw = lwu(w + 0x44u); m_draw != 0) {
         moby_draw_list(m_draw, 1);
     }

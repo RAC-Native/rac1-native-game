@@ -1,4 +1,5 @@
 // Ported overlay code: the glows (see glows.h).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/glows.h>
 
@@ -35,7 +36,7 @@ void glow_draw_v(const Vec4& point, uint32_t rgba, float size, float toward) {
     swc1(sp + 0x6c, 1.0f);
     const uint32_t d = sp + 0xa0, right = sp + 0xb0, up = sp + 0xc0, at = sp + 0xd0, push = sp + 0xe0;
     sq_v(at, point);
-    vec3_sub(V(d), V(OV(0x00166dc0)), V(at));
+    vec3_sub(V(d), camera_view().position.ref(), V(at));
     vec3_set_length(V(d), V(d), 1.0f);
     vec3_cross_ba(V(right), V(d), V(sp + 0x90));
     vec3_set_length(V(right), V(right), 1.0f);

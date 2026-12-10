@@ -4,6 +4,7 @@
 // L6_ADDR. The level's own copies of two engine functions they call are the engine's ports: 0x217ab8 (mat4_scale_diag)
 // and 0x214428 (shadows_vu1_setup, 0x1fc740 relinked).
 #include <game/math/vecmath.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/blarg_part2.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/ovl.h>
@@ -229,8 +230,8 @@ void blg_class1035_draw_l6(uint32_t m) {
 void blg_class1062_draw_a_l6(uint32_t) {
     const uint32_t sp = ee_stack_alloc(0x250);
     const uint32_t moved = sp, plain = sp + 0x90, ident = sp + 0x120;
-    const float du = fpu_mul(lwc1(L6_ADDR(0x00161fa0)), lwc1(L6_ADDR(0x00167558)));
-    const float dv = fpu_mul(lwc1(L6_ADDR(0x00161fa4)), lwc1(L6_ADDR(0x00167554)));
+    const float du = fpu_mul(lwc1(L6_ADDR(0x00161fa0)), camera_view().angles.z);
+    const float dv = fpu_mul(lwc1(L6_ADDR(0x00161fa4)), camera_view().angles.y);
     // the two quads' descriptors: four points +0, four colours +0x40, four coordinates +0x50, the GS registers +0x70
     // (TEX1 0, TEX0, CLAMP, ALPHA)
     sd(moved + 0x78, effect_tex0(lw(L6_ADDR(0x00161f90))));

@@ -110,7 +110,7 @@ void title_camera() {
     const uint32_t k = lwu(SCENE + 0x54) + static_cast<uint32_t>(lw(SCENE + 0x38)) * 0x20;
     swc1(FR(0x0018cdb0), u2f(0x3f2147aeu));
     projection_setup();
-    lq_sq(FR(0x00187080), k);
+    camera_view().position.copy_from_ee(k);
     const uint32_t m = ee_stack_alloc(0x40);
     vu0_unit_matrix(M(m));
     vu0_rot_matrix_x(M(m), M(m), lwc1(k + 0x10));

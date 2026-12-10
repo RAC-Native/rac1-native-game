@@ -170,7 +170,7 @@ void render_view_setup() {
         r1 = camera_view().rows.r1.ref();
         r2 = camera_view().rows.r2.ref();
     } else {
-        TODO_PORT(0x00125218, "debug view rows (libvu0 unit / rotate x y z)")(lwc1(OV(0x00166dd0)), lwc1(OV(0x00166dd4)), lwc1(OV(0x00166dd8)));
+        TODO_PORT(0x00125218, "debug view rows (libvu0 unit / rotate x y z)")(camera_view().angles.x, camera_view().angles.y, camera_view().angles.z);
     }
     const uint32_t m = OV(0x00166c80);
     swc1(m, -r1.x);
@@ -208,7 +208,7 @@ void render_view_setup() {
     lq_sq(OV(0x0016ccc0), m);
     lq_sq(OV(0x0016ccd0), m + 0x10);
     lq_sq(OV(0x0016cce0), m + 0x20);
-    vec3_scale(V(OV(0x0016ccf0)), V(OV(0x00166dc0)), 1024.0f);
+    vec3_scale(V(OV(0x0016ccf0)), camera_view().position.ref(), 1024.0f);
     swc1(OV(0x0016ccfc), 1024.0f);
 }
 

@@ -121,8 +121,6 @@ void behav_trace_frame(uint64_t game_frame) {
 
     const uint32_t active_cam = camera_view().active;
     const int32_t cam_type = valid_ram_range(active_cam, 0x90u) ? static_cast<int32_t>(camera_at(active_cam).type) : -1;
-    const uint32_t cam_pos_addr = OV(0x00166dc0u);
-    const uint32_t cam_rot_addr = OV(0x00166dd0u);
     float cam_pos[3] = {camera_view().position.x, camera_view().position.y, camera_view().position.z};
     float cam_rot[3] = {camera_view().angles.x, camera_view().angles.y, camera_view().angles.z};
     const float cam_fov = lwc1(OV(0x0016caf0u));

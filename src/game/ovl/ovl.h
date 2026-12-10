@@ -331,6 +331,7 @@ int32_t camera_blend_view(uint32_t cam);
 int32_t camera_orbit_view(uint32_t cam);
 void camera_trans_step(uint32_t cam);                                        // orig: 0x001ec8b0
 void camera_shake(uint32_t s, int32_t axis);                                 // orig: 0x001ec960
+void camera_shake_at(uint8_t* s, int32_t axis);  // orig: (host) camera_shake on the shake's 16 bytes in place (no EE address)
 void camera_track();                                                         // orig: 0x001eca70
 void camera_ground_check();                                                  // orig: 0x001ecdf0
 void camera_masks();                                                         // orig: 0x001ecf40
@@ -343,6 +344,7 @@ extern uint32_t g_camera_types_table;
 void camera_select_first();                                                  // orig: 0x001ed280
 void camera_init();                                                          // orig: 0x001ed358
 void camera_fog(uint32_t pos);                                               // orig: 0x001ee6b8
+void camera_fog_v(const Vec4& pos);  // orig: (host) camera_fog of a position given by value
 float cos_ease(float a, float b, float t);                                   // orig: 0x00257e58
 void mat_to_quat(Vec4& q, const Mat4& m);                                    // orig: 0x0025cef0
 void mat_to_quat_at_v(Vec4& q, uint32_t m);                                  // orig: 0x0025d168
@@ -351,6 +353,7 @@ void quat_axis_angle(Vec4& q, const Vec4& axis, float angle);                // 
 void quat_rotate(Vec4& d, const Vec4& v, const Vec4& q);                     // orig: 0x0025fb78
 void vec_rotate_axis(Vec4& d, const Vec4& v, const Vec4& axis, float angle); // orig: 0x0025fc08
 uint32_t camera_marker_spawn(uint32_t pos);                                  // orig: 0x002a4de0
+uint32_t camera_marker_spawn_v(const Vec4& pos);  // orig: (host) camera_marker_spawn of a position given by value
 
 // the follow camera, type 0 (camera_follow.cpp)
 void cam0_nop_a(uint32_t);                                                   // orig: 0x002e4160
@@ -645,6 +648,7 @@ float closest_point_on_segment_v(Vec4& out, const Vec4& p, uint32_t a, uint32_t 
 float closest_point_on_segment(uint32_t out, uint32_t p, uint32_t a, uint32_t b, float h);  // orig: 0x0025dcd8
 uint32_t moby_update_light(uint32_t m);                  // orig: 0x00257024
 int32_t sub_00256de0(uint32_t pos, float* t, int32_t* idx);  // orig: 0x00256de0
+int32_t sub_00256de0_v(const Vec4& pos, float* t, int32_t* idx);  // orig: (host) sub_00256de0 of a position given by value
 void sub_00259bc8(uint32_t moby, uint32_t a, uint32_t b, uint32_t pos, uint32_t dir, float strength);  // orig: 0x00259bc8
 void sub_00259bc8_vv(uint32_t moby, uint32_t a, uint32_t b, const Vec4& pos, const Vec4& dir, float strength);  // orig: 0x00259bc8
 void sub_00259bc8_v(uint32_t moby, uint32_t a, uint32_t b, uint32_t pos, const Vec4& dir, float strength);  // orig: 0x00259bc8

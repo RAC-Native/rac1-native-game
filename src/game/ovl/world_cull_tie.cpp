@@ -25,6 +25,7 @@
 // all 128): the instance test's pminw keeps the minimum of its upper words, a class's vf17 starts with v1's, the sway's sines
 // take a0's. They are kept here as such (`hi` below), so the VU0 registers come out as the routine leaves them.
 // orig: (host)
+#include <game/camera/cameras.h>
 #include <game/ovl/world_cull.h>
 #include <game/ovl/world_cull_hand.h>
 #include <game/ovl/world_chained.h>
@@ -33,6 +34,8 @@
 #include <game/ovl/ovl_reloc.h>
 
 #include <algorithm>
+
+#include <bit>
 
 namespace rac1::world_hand {
 
@@ -171,7 +174,7 @@ void Pass::setup() {
 
     const uint32_t view = OV(0x00166c80u);
     u.set_words(1, 0x44800000u, 0, lo32(wind0.hi), hi32(wind0.hi));  // (1024.0; v0's upper half: the wind's first quadword)
-    ram_load_vf(u, CAM, view + 0x140);
+    load_vf_q(u, CAM, std::bit_cast<Qw>(camera_view().position.value()));
     ram_load_vf(u, VIEW0, view + 0x0);
     ram_load_vf(u, VIEW1, view + 0x10);
     ram_load_vf(u, VIEW2, view + 0x20);

@@ -54,7 +54,7 @@ void class1511_draw(uint32_t m) {
     swc1(d + 0x6c, 1.0f);
     vec3_scale(V(along), V(m + 0xe0), lwc1(w));
     vec3_add(V(centre), V(m + 0x10), V(along));
-    vec3_sub(V(ax), V(OV(0x00166dc0)), V(centre));
+    vec3_sub(V(ax), camera_view().position.ref(), V(centre));
     vec3_set_length(V(ax), V(ax), 1.0f);
     vec3_cross_ba(V(ay), V(ax), V(up));
     vec3_set_length(V(ay), V(ay), 1.0f);

@@ -9,7 +9,9 @@
 // buffers, 0x3000 the deferred mobys (0x10 each), 0x3300 the shadow table (0x1aeb80), 0x3400 the
 // sub-mesh records (to 0x1ac200), 0x3800 the visibility masks (0x173d00), 0x3a00 per-group
 // nearest depths, 0x3e80 / 0x3f00 / 0x3f40 the chain templates.
+#include <bit>
 #include <game/ovl/moby_draw.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/moby_draw_hand.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -96,7 +98,7 @@ uint32_t moby_draw_loop_tr(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32
     v[1].v[2] = u2f(static_cast<uint32_t>(tmpl.hi));
     v[1].v[3] = u2f(static_cast<uint32_t>(tmpl.hi >> 32));
     uint32_t s5_hi = SPR + 0x3000;  // the deferred mobys' end
-    v[24] = vu0m::lqc2(OV(0x00166dc0));
+    v[24] = std::bit_cast<vu0m::Vf>(camera_view().position.value());
     v[25] = vu0m::lqc2(OV(0x00166c80));
     v[26] = vu0m::lqc2(OV(0x00166c90));
     v[27] = vu0m::lqc2(OV(0x00166ca0));

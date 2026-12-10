@@ -171,7 +171,7 @@ void beam_glow(uint32_t m) {
     lq_sq(along, dir);
     lq_sq(mat + 0x30, pos);
     swc1(mat + 0x3c, 1.0f);
-    vec3_sub(V(to_cam), V(L14_ADDR(0x001674c0)), V(mat + 0x30));
+    vec3_sub(V(to_cam), camera_view().position.ref(), V(mat + 0x30));
     swc1(ang + 8, atan2_f(lwc1(to_cam), lwc1(to_cam + 4)));
     const float pitch = -atan2_f(vec2_length(V(to_cam)), lwc1(to_cam + 8));
     sw(ang, 0);
@@ -225,7 +225,7 @@ uint32_t farthest_undrawn(uint32_t group) {
         bool drawn = false;
         for (uint32_t i = 0; i < 20 && !drawn; ++i) drawn = lh(mob + 0xb2) == lw(L14_ADDR(0x001d8680) + i * 4);
         if (!drawn) {
-            const float d = vec2_distance(V(L14_ADDR(0x001674c0)), V(mob + 0x10));
+            const float d = vec2_distance(camera_view().position.ref(), V(mob + 0x10));
             if (best_d < d) {
                 best_d = d;
                 best = mob;

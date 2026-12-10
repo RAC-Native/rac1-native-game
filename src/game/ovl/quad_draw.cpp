@@ -1,10 +1,12 @@
 // Ported overlay code: the quad drawer (see quad_draw.h).
+#include <bit>
 #include <game/ovl/quad_draw.h>
 
-#include <game/ovl/ovl_reloc.h>
-#include <cstring>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <game/camera/cameras.h>
+#include <game/ovl/ovl_reloc.h>
 #include <utility>
 
 #include <game/level/level_read.h>
@@ -372,7 +374,7 @@ template <bool kShape>
 void quad_draw_body(uint32_t desc, uint32_t matrix) {
     const MrpFxScope fx(kMrpFxQuad, desc, matrix);  // (host: its packets drawn by the MRP, mrp_fx.h)
     Vf q[4] = {lqc2(desc), lqc2(desc + 0x10), lqc2(desc + 0x20), lqc2(desc + 0x30)};
-    const Vf cam = lqc2(OV(0x00166dc0));
+    const Vf cam = std::bit_cast<Vf>(camera_view().position.value());
     const Vf vf30 = lqc2(OV(0x00160be0));
     if (matrix != 0) {
         // (kShape, the shape form: the matrix's four rows through the level data's read API, lqc2's addresses)

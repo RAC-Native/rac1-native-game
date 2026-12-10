@@ -1,6 +1,7 @@
 // Veldin's particle updates, part 1 of 2 (formerly particle_types_tr.cpp, unit veldin_particles):
 // types 0x03, 0x09, 0x0a, 0x0e, 0x14 (with helper local_offset_coord, 0x25c230), 0x18, 0x1d, 0x1e, 0x1f,
 // 0x24, 0x25, and 0x26. Declarations in particle_types_tr.h.
+#include <game/camera/cameras.h>
 #include <game/ovl/particle_types_tr.h>
 
 #include <game/collision/collision.h>
@@ -66,11 +67,11 @@ void particle_03_update(uint32_t p) {
         vec3_add(V(p + 0x10), V(p + 0x10), V(q));
     }
 
-    const float dist = vec3_distance(V(p + 0x10), V(OV(0x00166dc0)));
+    const float dist = vec3_distance(V(p + 0x10), camera_view().position.ref());
     const float bearing = atan2_f(
-        fpu_sub(lwc1(p + 0x10), lwc1(OV(0x00166dc0))),
-        fpu_sub(lwc1(p + 0x14), lwc1(OV(0x00166dc4))));
-    const float rel = angle_sub(bearing, lwc1(OV(0x00166dd8)));
+        fpu_sub(lwc1(p + 0x10), camera_view().position.x),
+        fpu_sub(lwc1(p + 0x14), camera_view().position.y));
+    const float rel = angle_sub(bearing, camera_view().angles.z);
     const float cone = u2f(0x3f860a92u);
 
     if (cone < abs_f(rel)) {
@@ -82,12 +83,12 @@ void particle_03_update(uint32_t p) {
             return;
         }
         const float off_x = 0.0f < rel ? u2f(0xbf860a92u) : cone;
-        const float rx = fpu_mul(cos_vu(angle_add(lwc1(OV(0x00166dd8)), off_x)), dist);
+        const float rx = fpu_mul(cos_vu(angle_add(camera_view().angles.z, off_x)), dist);
         const float off_y = 0.0f < rel ? u2f(0xbf860a92u) : cone;
-        const float ry = fpu_mul(sin_vu(angle_add(lwc1(OV(0x00166dd8)), off_y)), dist);
-        const float rz = fpu_sub(lwc1(p + 0x18), lwc1(OV(0x00166dc8)));
+        const float ry = fpu_mul(sin_vu(angle_add(camera_view().angles.z, off_y)), dist);
+        const float rz = fpu_sub(lwc1(p + 0x18), camera_view().position.z);
         const Vec4 off{rx, ry, rz, 0.0f};
-        vec3_add(V(p + 0x10), off, V(OV(0x00166dc0)));
+        vec3_add(V(p + 0x10), off, camera_view().position.ref());
 
         Vec4 top = V(p + 0x10);
         top.z = fpu_add(top.z, 32.0f);
@@ -215,7 +216,7 @@ void particle_0e_update(uint32_t p) {
     if (lw(q + 4) == 0) {
         V(p + 0x10) = V(lwu(q + 8) + 0x10);
         Vec4 to_cam{};
-        vec3_sub(to_cam, V(OV(0x00166dc0)), V(p + 0x10));
+        vec3_sub(to_cam, camera_view().position.ref(), V(p + 0x10));
         vec3_set_length(to_cam, to_cam, u2f(0x3c23d70au));
         vec3_add(V(p + 0x10), V(p + 0x10), to_cam);
         return;
@@ -389,7 +390,7 @@ void particle_1d_update(uint32_t p) {
     if (chain != -1) {
         Vec4 pt{}, to_cam{};
         moby_chain_point_v(lwu(q), static_cast<uint32_t>(chain), pt);
-        vec3_sub(to_cam, V(OV(0x00166dc0)), pt);
+        vec3_sub(to_cam, camera_view().position.ref(), pt);
         vec3_set_length(to_cam, to_cam, lwc1(q + 0x14));
         vec3_add(V(p + 0x10), pt, to_cam);
     }
@@ -466,13 +467,12 @@ void particle_1e_update(uint32_t p) {
             sh(q + 0x1c, 1);
         }
 
-        const uint32_t cam = OV(0x00166dc0);
         const uint32_t vp = OV(0x00166d40);
-        vec3_sub(V(sp + 0x20), V(lwu(q + 0x10) + 0x10), V(cam));
+        vec3_sub(V(sp + 0x20), V(lwu(q + 0x10) + 0x10), camera_view().position.ref());
         mat4_transform(V(sp + 0x20), V(sp + 0x20), M(vp));
         vec3_scale(V(sp + 0x20), V(sp + 0x20), fpu_div(1.0f, lwc1(sp + 0x2c)));
 
-        vec3_sub(V(sp + 0x30), V(sp), V(cam));
+        vec3_sub(V(sp + 0x30), V(sp), camera_view().position.ref());
         mat4_transform(V(sp + 0x30), V(sp + 0x30), M(vp));
         vec3_scale(V(sp + 0x30), V(sp + 0x30), fpu_div(1.0f, lwc1(sp + 0x3c)));
 
@@ -545,7 +545,7 @@ void particle_1f_update(uint32_t p) {
 void particle_24_update(uint32_t p) {
     const uint32_t q = p + 0x20;
     Vec4 to_cam{};
-    vec3_sub(to_cam, V(OV(0x00166dc0)), V(p + 0x30));
+    vec3_sub(to_cam, camera_view().position.ref(), V(p + 0x30));
     if (1.0f < vec3_length(to_cam)) {
         vec3_set_length(to_cam, to_cam, 0.25f);
     } else {
@@ -592,7 +592,7 @@ void particle_25_update(uint32_t p) {
     }
 
     Vec4 to_cam{};
-    vec3_sub(to_cam, V(OV(0x00166dc0)), V(q));
+    vec3_sub(to_cam, camera_view().position.ref(), V(q));
     if (5.0f < vec3_length(to_cam)) {
         vec3_set_length(to_cam, to_cam, 1.25f);
     } else {

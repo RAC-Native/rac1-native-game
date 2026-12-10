@@ -2,6 +2,7 @@
 // units veldin_particles and veldin_particles4): types 0x07, 0x27, 0x2a (with spawner 0x270758),
 // 0x30, 0x32, 0x33, 0x36, 0x3a, 0x3d, 0x41, 0x43, 0x47, 0x49, 0x4b, 0x4c, 0x4f, and the alpha-step
 // helper 0x259430. Declarations in particle_types_tr.h and particle_types4_tr.h.
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/particle_types_tr.h>
 #include <game/ovl/particle_types4_tr.h>
@@ -70,7 +71,7 @@ void particle_27_update(uint32_t p) {
 
     Vec4 off{};
     const uint32_t owner_pos = lwu(q + 4) + 0x10;
-    vec3_sub(off, V(owner_pos), V(OV(0x00166dc0)));
+    vec3_sub(off, V(owner_pos), camera_view().position.ref());
     vec3_set_length(off, off, lwc1(OV(0x00160208)));
     vec3_add(V(p + 0x10), V(owner_pos), off);
 
@@ -510,7 +511,7 @@ void particle_3d_update(uint32_t p) {
     Vec4 pt{};
     moby_chain_point_v(lwu(q), lh(q + 0xe), pt);
     Vec4 to_cam{};
-    vec3_sub(to_cam, V(OV(0x00166dc0)), pt);
+    vec3_sub(to_cam, camera_view().position.ref(), pt);
     vec3_set_length(to_cam, to_cam, lwc1(q + 0x14));
     vec3_add(V(p + 0x10), pt, to_cam);
 }

@@ -5,6 +5,7 @@
 // +0x50, the GS registers +0x70.
 #include <game/ovl/shared_class252.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -140,7 +141,7 @@ void class252_draw_glow(uint32_t m) {
         swc1(uvs + k * 8 + 4, (k & 1) != 0 ? 1.0f : 0.0f);
     }
     lq_sq(centre, pv + 0x220);
-    vec3_sub(V(frame), V(OV(0x00166dc0)), V(centre));
+    vec3_sub(V(frame), camera_view().position.ref(), V(centre));
     vec3_set_length(V(frame), V(frame), 1.0f);
     vec3_cross_ba(V(side), V(frame), V(up));
     vec3_set_length(V(side), V(side), 1.0f);

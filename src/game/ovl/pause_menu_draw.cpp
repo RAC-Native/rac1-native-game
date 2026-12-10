@@ -4,6 +4,7 @@
 // its memory, 0x2010b0) then copied to the screen as a sprite; the menu mobys' panels (2D) over
 // them. The menu mobys themselves are 3D (the VU moby draw 0x24ff08 / 0x24ff88: TODO_PORT,
 // the host draws mobys). See pause_menu.h
+#include <game/camera/cameras.h>
 #include <game/lib/libgraph.h>
 #include <game/enhance/mods_menu.h>
 #include <game/ovl/ovl_reloc.h>
@@ -173,8 +174,8 @@ void spr_moby_load() { mem_copy128(0x70003a00, OV(0x00196f80), 0x380); }
 // orig: 0x00299f40
 void menu_box_project(uint32_t p0, uint32_t p1, uint32_t w, uint32_t h, uint32_t x, uint32_t y) {
     Vec4 a = V(p0), b = V(p1);
-    vec3_sub(a, a, V(OV(0x00166dc0)));
-    vec3_sub(b, b, V(OV(0x00166dc0)));
+    vec3_sub(a, a, camera_view().position.ref());
+    vec3_sub(b, b, camera_view().position.ref());
     vec3_scale(a, a, 1024.0f);
     vec3_scale(b, b, 1024.0f);
     b.w = 1.0f;

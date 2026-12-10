@@ -7,6 +7,7 @@
 // rates.
 #include <game/ovl/shared_class823.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -77,7 +78,7 @@ void class823_draw(uint32_t m) {
     swc1(angles + 4, fpu_add(fpu_mul(sin_vu(lwc1(pv + 0x48)), kSway), kSway));
     euler_to_mat4_vu(M(mat), V(angles));
     const uint32_t ax = mat, ay = mat + 0x10, az = mat + 0x20;
-    vec3_sub(V(ay), V(OV(0x00166dc0)), V(joint));
+    vec3_sub(V(ay), camera_view().position.ref(), V(joint));
     vec3_set_length(V(ay), V(ay), 1.0f);
     vec3_cross_ba(V(ax), V(ay), V(az));
     vec3_cross_ba(V(ay), V(az), V(ax));

@@ -136,7 +136,7 @@ int32_t nanotech_trail(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     int32_t busy = 0;
     Vec4 at;
-    vec3_sub(at, V(OV(0x00166dc0)), V(m + 0x10));
+    vec3_sub(at, camera_view().position.ref(), V(m + 0x10));
     vec3_set_length(at, at, u2f(0xbe99999au));
     Vec4 step;
     vec3_set_length(step, at, u2f(0x3dcccccdu));

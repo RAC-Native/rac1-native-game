@@ -189,8 +189,8 @@ void text_right(int32_t x, int32_t y, uint64_t colour, uint32_t s, int32_t n) {
 // orig: 0x0029a148
 Box box_project(const Vec4& p0, const Vec4& p1) {
     Vec4 a = p0, b = p1;
-    vec3_sub(a, a, V(OV(0x00166dc0)));
-    vec3_sub(b, b, V(OV(0x00166dc0)));
+    vec3_sub(a, a, camera_view().position.ref());
+    vec3_sub(b, b, camera_view().position.ref());
     vec3_scale(a, a, 1024.0f);
     vec3_scale(b, b, 1024.0f);
     b.w = 1.0f;
@@ -816,7 +816,7 @@ void picture_frame() {
     swc1(lwu(VS + VENDOR) + 0x2c, std::bit_cast<float>(0x3e115055u));
     // the camera's rows kept at 0x165f80 (the closing puts them back); opened by the PDA the screens' own camera
     if (lw(VS + PDA) != 0) {
-        lq_sq(VS + CAM_TARGET, OV(0x00166dd0));
+        camera_view().angles.copy_to_ee(VS + CAM_TARGET);
         camera_view().rows.r0.copy_to_ee(OV(0x00165f80));
         camera_view().rows.r2.copy_to_ee(OV(0x00165fa0));
         camera_view().rows.r1.copy_to_ee(OV(0x00165f90));

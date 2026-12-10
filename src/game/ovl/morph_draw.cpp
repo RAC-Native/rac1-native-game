@@ -1,5 +1,6 @@
 // Ported overlay code: the Morph-o-Ray's beam draw callback (0x2bdc50), helix ribbons (0x2be078),
 // travelling rings (0x2be650), and muzzle glow (0x2be890).
+#include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/morph_draw.h>
@@ -84,7 +85,7 @@ void morph_2bdc50_update(uint32_t m) {
             vec3_sub(e1, V(desc + 0x00u), V(desc + 0x10u));
             vec3_sub(e2, V(desc + 0x20u), V(desc + 0x10u));
             vec3_cross_ba(nrm, e2, e1);
-            vec3_sub(view, V(desc + 0x10u), V(OV(0x00166dc0u)));
+            vec3_sub(view, V(desc + 0x10u), camera_view().position.ref());
             const float dot = vec3_dot(nrm, view);
             const float step14 = lwc1(OV(0x00161714u));
 
@@ -138,7 +139,6 @@ void morph_draw_2be078(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
     (void)pf12;
     const uint32_t desc = ee_stack_alloc(0x120);
     const uint32_t desc2 = desc + 0x90u;
-    const uint32_t cam = OV(0x00166dc0u);
 
     const uint64_t tex_a = effect_tex0(lw(OV(0x001617a4u)));
     const uint32_t col_a = lwu(OV(0x00161780u)) | (p1 << 24);
@@ -184,7 +184,7 @@ void morph_draw_2be078(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
     swc1(desc + 0x6cu, 1.0f);
 
     Vec4 view{}, seg{}, side{};
-    vec3_sub(view, V(p0), V(cam));
+    vec3_sub(view, V(p0), camera_view().position.ref());
     vec3_sub(seg, V(p0 + 0x10u), V(p0));
     vec3_cross_ba(side, seg, view);
     float side_len = vec3_length(side);
@@ -201,7 +201,7 @@ void morph_draw_2be078(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
         uint32_t cur = p0 + 0x10u;
         uint32_t nxt = p0 + 0x20u;
         for (int32_t s5 = 1; s5 < last; ++s5, cur += 0x10u, nxt += 0x10u) {
-            vec3_sub(view, V(cur), V(cam));
+            vec3_sub(view, V(cur), camera_view().position.ref());
             vec3_sub(seg, V(nxt), V(cur));
             vec3_cross_ba(side, seg, view);
             float sl = vec3_length(side);
@@ -236,8 +236,8 @@ void morph_draw_2be078(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
         uint32_t pk1 = p0 + 0x10u;
         for (int32_t s5 = 0; s5 < last; ++s5, pk0 += 0x10u, pk1 += 0x10u) {
             Vec4 v0{}, v1{};
-            vec3_sub(v0, V(pk0), V(cam));
-            vec3_sub(v1, V(pk1), V(cam));
+            vec3_sub(v0, V(pk0), camera_view().position.ref());
+            vec3_sub(v1, V(pk1), camera_view().position.ref());
             const float l0 = vec3_length(v0);
             const float l1 = vec3_length(v1);
             if (l1 < l0) {
@@ -255,13 +255,13 @@ void morph_draw_2be078(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint3
             }
 
             Vec4 q0{}, q1{}, push{}, to_cam{}, wide{};
-            vec3_add(q0, V(cam), v0);
-            vec3_add(q1, V(cam), v1);
+            vec3_add(q0, camera_view().position.ref(), v0);
+            vec3_add(q1, camera_view().position.ref(), v1);
             vec3_sub(seg, q1, q0);
             vec3_scale(push, seg, pf14);
             vec3_sub(q0, q0, push);
             vec3_add(q1, q1, push);
-            vec3_sub(to_cam, V(cam), q0);
+            vec3_sub(to_cam, camera_view().position.ref(), q0);
             vec3_cross_ba(side, to_cam, seg);
             float sl = vec3_length(side);
             float scale_w2;
@@ -373,7 +373,7 @@ void morph_draw_2be890(uint32_t p0) {
 
     Mat4 basis{};
     vec3_add(basis.r[3], V(OV(0x001dbf60u)), off);
-    vec3_sub(off, V(OV(0x00166dc0u)), basis.r[3]);
+    vec3_sub(off, camera_view().position.ref(), basis.r[3]);
     vec3_set_length(basis.r[0], off, 1.0f);
     vec3_cross_ba(basis.r[1], basis.r[0], hero_view().up.ref());
     vec3_set_length(basis.r[1], basis.r[1], -1.0f);

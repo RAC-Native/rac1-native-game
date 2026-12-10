@@ -9,6 +9,7 @@
 // +0x20, four sizes +0x30, the crystal +0x40. Class 1040's pvars: a pointer +0 (to its +0x20), its sound channel +0x60.
 #include <game/ovl/shared_class1038.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -68,7 +69,7 @@ void class1038_glow(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0xe0);
     const uint32_t at = sp, step = sp + 0x10, spark = sp + 0x20, fall = sp + 0x30;
     const uint32_t pv = lwu(m + 0x78);
-    vec3_sub(V(at), V(OV(0x00166dc0)), V(lwu(pv + 0x40) + 0x10));
+    vec3_sub(V(at), camera_view().position.ref(), V(lwu(pv + 0x40) + 0x10));
     vec3_set_length(V(at), V(at), u2f(0xbe99999au));
     vec3_set_length(V(step), V(at), u2f(0x3dcccccdu));
     vec3_add(V(at), V(at), V(lwu(pv + 0x40) + 0x10));

@@ -6,10 +6,12 @@
 // reached the VU0 registers through the shared register file and every byte through an out-of-line accessor call: those calls
 // were most of the loop's time. Switch and check mode: moby_draw_fast.cpp (RAC1_PERF_MOBY_DRAW).
 // orig: (host)
+#include <bit>
 #include <game/ovl/moby_draw_hand.h>
 
-#include <game/ovl/moby_draw.h>
+#include <game/camera/cameras.h>
 #include <game/enhance/packet_rings.h>
+#include <game/ovl/moby_draw.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vu0_local.h>
@@ -151,7 +153,7 @@ uint32_t draw_loop(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t a3_in
     U.vf[1].v[2] = u2f(static_cast<uint32_t>(tmpl.hi));
     U.vf[1].v[3] = u2f(static_cast<uint32_t>(tmpl.hi >> 32));
     uint32_t s5_hi = SPR + 0x3000;  // the deferred mobys' end
-    U.vf[24] = lqc2(OV(0x00166dc0));
+    U.vf[24] = std::bit_cast<Vf>(camera_view().position.value());
     U.vf[25] = lqc2(OV(0x00166c80));
     U.vf[26] = lqc2(OV(0x00166c90));
     U.vf[27] = lqc2(OV(0x00166ca0));

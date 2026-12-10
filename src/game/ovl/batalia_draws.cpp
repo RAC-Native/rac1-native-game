@@ -252,7 +252,7 @@ void bat_class452_draw_l8(uint32_t m) {
     vec3_add(V(at), V(at), V(tmp));
     vec3_set_length(V(tmp), V(m + 0xc0), lwc1(L8_ADDR(0x00161c60)));
     vec3_add(V(at), V(at), V(tmp));
-    vec3_sub(V(at), V(at), V(L8_ADDR(0x001675c0)));
+    vec3_sub(V(at), V(at), camera_view().position.ref());
     float dist = vec3_length(V(at));
     swc1(at + 0xc, 1.0f);
     vec3_scale(V(at), V(at), 1024.0f);

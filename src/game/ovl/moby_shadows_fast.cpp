@@ -7,6 +7,8 @@
 //   2  both, compared at every call (world_cull_hand.h's hand_check); the game goes on with the transliteration's results.
 // orig: (host)
 #include <game/ovl/moby_shadows.h>
+#include <game/camera/cameras_state.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/moby_shadows_hand.h>
 #include <game/ovl/world_cull_hand.h>
 
@@ -35,13 +37,20 @@ world_hand::HandCheck g_checks[6] = {{"[drop-shadows]", "RAC1_DROP_SHADOWS_FAST"
 
 template <class H, class T>
 void run(int which, H hand, T tr) {
+    // the transliteration reads the view's position by its EE address (view + 0x140): with RAC1_CAMERAS=native its words
+    // are lent to EE memory for the frame first (cameras.h), the hand-written routines read them through the view
+    const auto tr_lent = [&tr] {
+        if (cameras_state_native()) (void)camera_view().position.ee_addr();
+        tr();
+    };
     const int m = shadows_mode();
-    if (m == 0) return tr();
+    if (m == 0) return tr_lent();
     if (m == 1 || ee_journal_active()) {
-        if (!hand()) tr();
+        if (!hand()) tr_lent();
         return;
     }
-    if (!vu0l::usable()) return tr();
+    if (!vu0l::usable()) return tr_lent();
+    if (cameras_state_native()) (void)camera_view().position.ee_addr();  // (before both runs: the same RAM for each)
     world_hand::hand_check(g_checks[which], hand, tr);
 }
 

@@ -3,6 +3,7 @@
 // frame of the glow's animation cycling through 255 and its colour pulsing between two blues. Level 16 only: `orig: L16:`,
 // level data L16_ADDR, base ELF bare. Registered in kalebo_mobys.cpp; checked by batch 250 (class470, beacon_*).
 #include <game/math/vecmath.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/kalebo_mobys.h>
 #include <game/ovl/kalebo_own.h>
 #include <game/ovl/ovl.h>
@@ -41,7 +42,7 @@ void beacon_glows(uint32_t m) {
     const float lift = u2f(0x3dcccccdu);  // 0.1
     swc1(m + 0x18, fpu_add(lwc1(m + 0x18), lift));
     Vec4 at;
-    vec3_sub(at, V(L16_ADDR(0x001671c0)), V(m + 0x10));
+    vec3_sub(at, camera_view().position.ref(), V(m + 0x10));
     vec3_set_length(at, at, u2f(0xbe99999au));  // -0.3
     Vec4 step;
     vec3_set_length(step, at, lift);

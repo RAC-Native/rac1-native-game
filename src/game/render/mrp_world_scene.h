@@ -383,10 +383,12 @@ struct SceneInput {
 // particle program's kicks for its sprites, run on the private VU1) (the assets in `idx`; `reset`: the private VU1 started again,
 // e.g. a new level; `kicks`: the GPU path's packets get their CPU reference kicks as well, for the check)
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in);
-// orig: (host) the overlay addresses the capture reads (translated on the game's thread: OV sites are not for other threads), and the
+// orig: (host) the overlay addresses the capture reads (translated on the game's thread: OV sites are not for other threads) and the
+// camera's position (read there through the cameras' view), and the
 // capture from them (any thread, while the game's state does not change; the passes' notes and shadow chains are not touched meanwhile)
 struct SceneAddrs {
-    uint32_t a = 0, a_clip = 0, camera = 0, sky_asset = 0;
+    uint32_t a = 0, a_clip = 0, sky_asset = 0;
+    std::array<float, 3> camera{};  // the camera's position 0x166dc0, read on the game's thread (the cameras' view: cameras.h)
 };
 SceneAddrs scene_addrs();
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, const SceneAddrs& ad);

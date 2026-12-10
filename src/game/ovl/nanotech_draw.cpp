@@ -5,6 +5,7 @@
 // bounds' texture coordinates wrapped by 0x200260. Header nanotech_draw.h.
 #include <game/ovl/nanotech_draw.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -130,7 +131,7 @@ void nanotech_orbs_draw(uint32_t m) {
     swc1(f + 0xcc, 1.0f);
     swc1(f + 0xc8, cz + lwc1(pv));
     vec3_add(V(f + 0xc0), V(f + 0xc0), V(OV(0x00161af0)));
-    vec3_sub(V(f + 0xe0), V(OV(0x00166dc0)), V(f + 0xc0));
+    vec3_sub(V(f + 0xe0), camera_view().position.ref(), V(f + 0xc0));
     vec3_set_length(V(mat), V(f + 0xe0), 1.0f);
     vec3_cross_ba(V(f + 0xa0), V(mat), V(lwu(pv + 0xc) + 0xe0));
     vec3_set_length(V(f + 0xa0), V(f + 0xa0), 1.0f);
@@ -201,7 +202,7 @@ void nanotech_orbs_draw(uint32_t m) {
             for (uint32_t k = 0; k < 4; ++k) {
                 const uint32_t v = OV(0x001e3b80) + (static_cast<uint32_t>(static_cast<int32_t>(lh(idx + k * 2))) << 4);
                 mat4_transform(V(f + k * 0x10), V(v), M(mat));
-                vec3_sub(V(f + 0xd0), V(f + k * 0x10), V(OV(0x00166dc0)));
+                vec3_sub(V(f + 0xd0), V(f + k * 0x10), camera_view().position.ref());
                 swc1(f + 0xd4, lwc1(f + 0xd8));
                 vec2_set_length(V(f + 0xd0), V(f + 0xd0), lwc1(G<0x5118>()));
                 float s = lwc1(f + 0xd0) * 0.5f + 0.5f;

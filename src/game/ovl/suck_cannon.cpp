@@ -1138,7 +1138,7 @@ void suck_beam_draw(uint32_t m) {
             vec3_sub(edge1, V(desc + 0x00), V(desc + 0x10));
             vec3_sub(edge2, V(desc + 0x20), V(desc + 0x10));
             vec3_cross_ba(normal, edge2, edge1);
-            vec3_sub(to_cam, V(desc + 0x10), V(OV(0x00166dc0u)));
+            vec3_sub(to_cam, V(desc + 0x10), camera_view().position.ref());
 
             if (0.0f <= vec3_dot(normal, to_cam)) {
                 u_cur = fpu_add(u_cur, du_step);

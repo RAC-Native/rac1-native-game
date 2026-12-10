@@ -14,12 +14,14 @@
 // +0x1c the radius; one with a zero +0x10 doubleword is off.
 #include <game/ovl/shadows.h>
 
-#include <game/ovl/ovl_reloc.h>
-#include <game/ovl/ovl_common.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/ee_regs.h>
+#include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vu0_regs.h>
 #include <game/render/mrp_fx.h>
 
+#include <bit>
 #include <cstdio>
 
 namespace rac1 {
@@ -172,7 +174,7 @@ void shadows_prepare(uint32_t s6) {
         sw(rec + 0x14, 0);
         if (on >= 0) {
             // the view depth: (rows 0x166c80..0x166ca0) . (position - camera), w 1
-            const Vr p = ldq(rec), c = ldq(cam + 0x140);
+            const Vr p = ldq(rec), c = std::bit_cast<Vr>(camera_view().position.value());
             float d[3];
             for (int k = 0; k < 3; ++k) d[k] = vuc(fl(p.u[k]) - fl(c.u[k]));
             const Vr r0 = ldq(cam), r1 = ldq(cam + 0x10), r2 = ldq(cam + 0x20);
@@ -226,7 +228,7 @@ void shadows_prepare(uint32_t s6) {
 void shadows_vu1_setup() {
     Mat4 m;
     mat4_scale_diag(m, 1024.0f);
-    vec3_scale(m.r[3], V(OV(0x00166dc0)), -1024.0f);
+    vec3_scale(m.r[3], camera_view().position.ref(), -1024.0f);
     m.r[3].w = 1.0f;
     if (lw(OV(0x0015f5e0)) != 7) {
         packet_ref(0x0010e810, lhu(0x0010e800));  // the VU1 program

@@ -1,6 +1,8 @@
 // The MRP world's scene: see mrp_world_scene.h. Host code.
 #include <game/render/mrp_world_scene.h>
 
+#include <game/camera/cameras.h>
+
 #include <formats/host_meshes.h>
 
 #include <game/ovl/ovl_common.h>
@@ -2193,7 +2195,10 @@ void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in) {
 }
 
 // orig: (host) see mrp_world_scene.h
-SceneAddrs scene_addrs() { return SceneAddrs{OV(0x00166d00u), OV(0x00166d40u), OV(0x00166dc0u), OV(0x0016051cu)}; }
+SceneAddrs scene_addrs() {
+    return SceneAddrs{OV(0x00166d00u), OV(0x00166d40u), OV(0x0016051cu),
+                      {camera_view().position.x, camera_view().position.y, camera_view().position.z}};
+}
 
 // orig: (host) see mrp_world_scene.h
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, const SceneAddrs& ad) {
@@ -2219,7 +2224,7 @@ void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, con
         in.a[k] = lwc1(ad.a + 4 * k);
         in.a_clip[k] = lwc1(ad.a_clip + 4 * k);
     }
-    for (uint32_t k = 0; k < 3; ++k) in.camera[k] = lwc1(ad.camera + 4 * k);
+    in.camera = ad.camera;
     if (host_meshes_bound_any()) {  // (a level mod's host meshes: the tie pass's fog, 0x16cc60, for their draws)
         float fog[4];
         for (uint32_t k = 0; k < 4; ++k) fog[k] = lwc1(OV(0x0016cc60u) + 4 * k);

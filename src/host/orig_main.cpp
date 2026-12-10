@@ -2267,7 +2267,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 190 && frame < 360 && frame % 10 == 0) {
                 const uint32_t c = rac1::camera_view().active;
                 std::printf("[stick] frame %llu opt_x %d opt_y %d heading %.3f pitch %.3f\n", static_cast<unsigned long long>(frame), lw(0x0015ede0), lw(0x0015eddc),
-                            lwc1(OV(0x00166dd8)), std::atan2(lwc1(c + 8), std::hypot(lwc1(c), lwc1(c + 4))));
+                            static_cast<float>(camera_view().angles.z), std::atan2(lwc1(c + 8), std::hypot(lwc1(c), lwc1(c + 4))));
             }
         }
         if (std::strcmp(sim, "aimwrench") == 0) {  // testing: "aimfire", then square (the wrench) at 420 and 460;
@@ -2314,7 +2314,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if ((frame >= 260 && frame < 264) || (frame >= 340 && frame < 344)) held |= 0x0040;
             if (frame >= 250 && frame < 400 && frame % 5 == 0)
                 std::printf("[aimjump] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
-                            static_cast<float>(hero_view().rot.z), lwc1(OV(0x00166dd8)), lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), lwc1(hero_view().moby + 0x18));
+                            static_cast<float>(hero_view().rot.z), static_cast<float>(camera_view().angles.z), lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), lwc1(hero_view().moby + 0x18));
         }
         if (std::strcmp(sim, "aimstrafe") == 0) {  // testing: Start at 120, L2 held 200..500 with the stick right
             // (200..330), back (330..430), the right stick turning (430..480), R2 at 300; the hero's / camera's heading logged
@@ -2326,10 +2326,10 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 300 && frame < 304) held |= 0x0002;
             if (frame % 10 == 0 || (frame >= 496 && frame < 530))
                 std::printf("[aim] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f speed %.2f cam-hero dist %.2f dz %.2f\n",
-                            static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state), static_cast<float>(hero_view().rot.z), lwc1(OV(0x00166dd8)),
+                            static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state), static_cast<float>(hero_view().rot.z), static_cast<float>(camera_view().angles.z),
                             lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), static_cast<float>(hero_view().target_speed),
-                            std::hypot(lwc1(OV(0x00166dc0)) - hero_view().pos.x, lwc1(OV(0x00166dc4)) - hero_view().pos.y),
-                            lwc1(OV(0x00166dc8)) - hero_view().pos.z);
+                            std::hypot(static_cast<float>(camera_view().position.x) - hero_view().pos.x, static_cast<float>(camera_view().position.y) - hero_view().pos.y),
+                            static_cast<float>(camera_view().position.z) - hero_view().pos.z);
         }
         if (std::strcmp(sim, "strafecam") == 0 || std::strcmp(sim, "strafecam0") == 0) {  // testing (RAC1_ADVANCED=1, Movement
             // Strafing or RAC 3): Start at 120, L2 held 200..250 with the stick right, then the right stick right 255..340 (the
@@ -2339,7 +2339,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (sim[9] == 0 && frame >= 255 && frame < 340) rx = 1.0f;
             if (frame >= 240 && frame < 380)
                 std::printf("[strafecam] frame %llu state %d facing %.3f camera %.3f strafing %d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
-                            static_cast<float>(hero_view().rot.z), lwc1(OV(0x00166dd8)), advanced_strafing() ? 1 : 0);
+                            static_cast<float>(hero_view().rot.z), static_cast<float>(camera_view().angles.z), advanced_strafing() ? 1 : 0);
         }
         if (std::strcmp(sim, "qshold") == 0) {  // Start at 120 (the arrival scene skipped), the quick select held 200..360
             // with the stick up, the frame counters logged (Advanced > pause in the quick select: they stop)
@@ -3560,7 +3560,7 @@ int main(int argc, char** argv) {
                     const uint32_t hero = lwu(OV(0x0015ffd8));
                     std::printf("[orig] frame %llu mode %d update %.2f ms hero %.2f %.2f %.2f camera %.2f %.2f %.2f state %d bolts %d hp %d\n",
                                 static_cast<unsigned long long>(frame), lw(OV(0x0015f5c4)), update_ms / 60.0, hero ? lwc1(hero + 0x10) : 0.0f,
-                                hero ? lwc1(hero + 0x14) : 0.0f, hero ? lwc1(hero + 0x18) : 0.0f, lwc1(OV(0x00166dc0)), lwc1(OV(0x00166dc4)), lwc1(OV(0x00166dc8)),
+                                hero ? lwc1(hero + 0x14) : 0.0f, hero ? lwc1(hero + 0x18) : 0.0f, static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z),
                                 static_cast<int32_t>(hero_view().state), lw(0x0015ed98), static_cast<int32_t>(hero_view().health));
                     update_shown = update_ms / 60.0;
                     update_ms = 0.0;

@@ -40,6 +40,7 @@ struct Span {
 // The words the object owns: the blocks the view alone reads and writes (cameras.h's cam_detail::kStored).
 constexpr Span kOwned[] = {
     {0x169890, 0x169890, 0x169950},  // the 48 cameras' live flags (a word each)
+    {0x166dc0, 0x166dc0, 0x166e00},  // the view's position, Euler angles and shake, the shake's words 0x166df0 / 0x166df8
     {0x166e00, 0x166e00, 0x167020},  // the active and the previous camera .. v_166fc0 (the hero's smoothed position, offsets and headings,
                                      // the springs' velocities f_166e20 / v_166e60, the transition's words), the camera's
                                      // rows, the follow camera's hook, the hero under water, the frame count, the word 0x16701c
@@ -60,6 +61,7 @@ constexpr bool spans_match(uint32_t lo, uint32_t hi) {
     return true;
 }
 static_assert(spans_match<0x169890>(0x169890, 0x169950));
+static_assert(spans_match<0x166dc0>(0x166dc0, 0x166e00));
 static_assert(spans_match<0x166e00>(0x166e00, 0x167150));
 static_assert(spans_match<0x168f50>(0x168f50, 0x168ff0));
 static_assert(spans_match<0x168fc0>(0x168fc0, 0x168fc4));

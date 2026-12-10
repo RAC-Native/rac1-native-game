@@ -1612,5 +1612,15 @@ uint32_t camera_marker_spawn(uint32_t pos) {
     moby_update_transform(m);
     return m;
 }
+// orig: (host) camera_marker_spawn at the position `pos` given by value (the view's, read before the spawn)
+uint32_t camera_marker_spawn_v(const Vec4& pos) {
+    const uint32_t m = moby_spawn(0x3ef);
+    if (m == 0) return 0;
+    sh(m + 0x34, lhu(m + 0x34) | 0x41u);
+    sb(m + 0x30, 0xff);
+    sq_v(m + 0x10, pos);
+    moby_update_transform(m);
+    return m;
+}
 
 }  // namespace rac1

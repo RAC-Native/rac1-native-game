@@ -10,6 +10,7 @@
 // registers +0x70.
 #include <game/ovl/shared_class655_draw.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -47,7 +48,6 @@ float inverse_or_zero(float len) { return len == 0.0f ? len : fpu_div(1.0f, len)
 // orig: L15:0x002d8878 L17:0x002d6ef0 L18:0x002ebb60
 void class655_strip(uint32_t points, uint32_t alpha0, uint32_t alpha1, int32_t count, float width, float stretch) {
     const uint32_t rec = record();
-    const uint32_t cam = OV(0x00166dc0);
     const uint32_t sp = ee_stack_alloc(0x2a0);
     const uint32_t q1 = sp, q2 = sp + 0x90;  // (the two quads' descriptors)
     const uint32_t to = sp + 0x140, along = sp + 0x150, side = sp + 0x120, off = sp + 0x130;
@@ -86,7 +86,7 @@ void class655_strip(uint32_t points, uint32_t alpha0, uint32_t alpha1, int32_t c
     swc1(q1 + 0x64, zero);
     swc1(q1 + 0x6c, 1.0f);
     // the facing strip: each point's edge across the line and the view (the level's width), a quad from the last edge
-    vec3_sub(V(to), V(points), V(cam));
+    vec3_sub(V(to), V(points), camera_view().position.ref());
     vec3_sub(V(along), V(points + 0x10), V(points));
     vec3_cross_ba(V(side), V(along), V(to));
     vec3_scale(V(side), V(side), fpu_mul(lwc1(rec + 0x10), inverse_or_zero(vec3_length(V(side)))));
@@ -95,7 +95,7 @@ void class655_strip(uint32_t points, uint32_t alpha0, uint32_t alpha1, int32_t c
     const int32_t legs = count - 1;
     for (int32_t i = 1; i < legs; ++i) {
         const uint32_t p = points + static_cast<uint32_t>(i) * 0x10;
-        vec3_sub(V(to), V(p), V(cam));
+        vec3_sub(V(to), V(p), camera_view().position.ref());
         vec3_sub(V(along), V(p + 0x10), V(p));
         vec3_cross_ba(V(side), V(along), V(to));
         const float len = vec3_length(V(side));
@@ -120,8 +120,8 @@ void class655_strip(uint32_t points, uint32_t alpha0, uint32_t alpha1, int32_t c
     // across the leg as seen from the camera
     for (int32_t i = 0; i < legs; ++i) {
         const uint32_t pa = points + static_cast<uint32_t>(i) * 0x10, pb = pa + 0x10;
-        vec3_sub(V(d1), V(pa), V(cam));
-        vec3_sub(V(d2), V(pb), V(cam));
+        vec3_sub(V(d1), V(pa), camera_view().position.ref());
+        vec3_sub(V(d2), V(pb), camera_view().position.ref());
         const float l1 = vec3_length(V(d1)), l2 = vec3_length(V(d2));
         if (l2 < l1) {
             if (l2 == 0.0f) lq_sq(d2, d1);
@@ -130,13 +130,13 @@ void class655_strip(uint32_t points, uint32_t alpha0, uint32_t alpha1, int32_t c
             if (l1 == 0.0f) lq_sq(d1, d2);
             else vec3_scale(V(d1), V(d1), fpu_div(l2, l1));
         }
-        vec3_add(V(e1), V(cam), V(d1));
-        vec3_add(V(e2), V(cam), V(d2));
+        vec3_add(V(e1), camera_view().position.ref(), V(d1));
+        vec3_add(V(e2), camera_view().position.ref(), V(d2));
         vec3_sub(V(along), V(e2), V(e1));
         vec3_scale(V(ext), V(along), stretch);
         vec3_sub(V(e1), V(e1), V(ext));
         vec3_add(V(e2), V(e2), V(ext));
-        vec3_sub(V(back), V(cam), V(e1));
+        vec3_sub(V(back), camera_view().position.ref(), V(e1));
         vec3_cross_ba(V(side), V(back), V(along));
         const float len = vec3_length(V(side));
         vec3_scale(V(off), V(side), len == 0.0f ? fpu_mul(width, len) : fpu_mul(width, fpu_div(1.0f, len)));

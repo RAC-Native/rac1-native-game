@@ -32,7 +32,6 @@ namespace rac1 {
 namespace {
 
 constexpr uint32_t P = 0x0013f350;          // the player block
-constexpr uint32_t CAM_POS = 0x00166dc0, CAM_ANGLES = 0x00166dd0;
 constexpr int kHazards = 64;
 constexpr float kPi = 3.14159265f;
 
@@ -186,7 +185,9 @@ void take_back_all() {
 // the game's pitch is down positive, ours up positive)
 void cam_write(const float pos[3], float yaw, float pitch_up) {
     const float pitch = -pitch_up;
-    for (uint32_t l = 0; l < 3; ++l) swc1(OV(CAM_POS) + 4 * l, pos[l]);
+    camera_view().position.x = pos[0];
+    camera_view().position.y = pos[1];
+    camera_view().position.z = pos[2];
     const Vec4 ang{0.0f, pitch, yaw, 0.0f};
     Mat4 m;
     euler_to_mat4_vu(m, ang);
@@ -196,9 +197,9 @@ void cam_write(const float pos[3], float yaw, float pitch_up) {
         camera_view().rows.row(r).z = m.r[r].z;
         camera_view().rows.row(r).w = m.r[r].w;
     }
-    swc1(OV(CAM_ANGLES), 0.0f);
-    swc1(OV(CAM_ANGLES) + 4, pitch);
-    swc1(OV(CAM_ANGLES) + 8, yaw);
+    camera_view().angles.x = 0.0f;
+    camera_view().angles.y = pitch;
+    camera_view().angles.z = yaw;
 }
 
 void look_angles(const float from[3], const float to[3], float& yaw, float& pitch) {
@@ -458,9 +459,8 @@ void setpieces_camera() {
             c.releasing = false;
             return;
         }
-        float gp[3];
-        for (uint32_t l = 0; l < 3; ++l) gp[l] = lwc1(OV(CAM_POS) + 4 * l);
-        const float gpitch = -lwc1(OV(CAM_ANGLES) + 4), gyaw = lwc1(OV(CAM_ANGLES) + 8);
+        const float gp[3] = {camera_view().position.x, camera_view().position.y, camera_view().position.z};
+        const float gpitch = -camera_view().angles.y, gyaw = camera_view().angles.z;
         const float t = static_cast<float>(c.k) / static_cast<float>(c.blend);
         for (int l = 0; l < 3; ++l) pos[l] = c.last_pos[l] + (gp[l] - c.last_pos[l]) * t;
         cam_write(pos, sp_angle_lerp(c.last_yaw, gyaw, t), sp_angle_lerp(c.last_pitch, gpitch, t));
@@ -615,9 +615,11 @@ int sp_camera_set(const rac1_camera* cam) {
         }
     }
     // blended from the view now (the game's, or the plugin's camera before)
-    for (uint32_t l = 0; l < 3; ++l) c.from_pos[l] = lwc1(OV(CAM_POS) + 4 * l);
-    c.from_pitch = -lwc1(OV(CAM_ANGLES) + 4);
-    c.from_yaw = lwc1(OV(CAM_ANGLES) + 8);
+    c.from_pos[0] = camera_view().position.x;
+    c.from_pos[1] = camera_view().position.y;
+    c.from_pos[2] = camera_view().position.z;
+    c.from_pitch = -camera_view().angles.y;
+    c.from_yaw = camera_view().angles.z;
     c.blend = std::clamp(c.c.blend, 0, 600);
     c.k = 0;
     c.on = true;

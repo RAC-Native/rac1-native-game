@@ -5,6 +5,7 @@
 // class's tuning at 0x16144c .. 0x16146c, the glow's 0x160200 .. 0x160208, the camera's position 0x1675c0), the base
 // ELF's are bare.
 #include <game/hero/hero.h>
+#include <game/camera/cameras.h>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/batalia_own.h>
@@ -37,7 +38,7 @@ uint32_t bolt_prize_glow_l8(uint32_t m) {
         return 0;
     }
     const uint32_t off = sp;
-    vec3_sub(V(off), V(m + 0x10), V(L8_ADDR(0x001675c0)));
+    vec3_sub(V(off), V(m + 0x10), camera_view().position.ref());
     vec3_set_length(V(off), V(off), lwc1(L8_ADDR(0x00160208)));
     vec3_add(V(p + 0x10), V(m + 0x10), V(off));
     sw(p + 0x4, lwu(L8_ADDR(0x00160204)));
