@@ -707,3 +707,48 @@ query that still leaks shows in that part at its first frame, before the moby st
 The other words that differed (0x13d298, 0x15ee75, 0x15f410, 0x19a4ac, the regions 0x1bd.., 0x1c7.. and the float
 lists at 0x1fe7xx) are checked again in the reruns. Once the counter is the same, any that still differ are the next
 paths to cut. 0x15ed40 and 0x15ed50 (the host cycle counters) differ by nature and are ignored.
+
+## 23. The drawing kept apart from the simulation
+
+The runs of `ebf4e30` (`ebf_report.txt`): (p0) is clean; the own view still parts, first at tick 660 or 720. The
+collision isolation of section 22 put back nothing (all its counts 0), so the drawing's queries were not the leak. At
+tick 600 and 660 the moby array is the same on both machines; at 720 three fresh records differ (0x3b9 class 71, 0x3ba
+class 607, 0x3bb class 601: their positions), and almost every part of the sim hash differs.
+
+The 16-byte lines that differ at 660 but not at 600 show what the drawing leaves behind:
+
+- the particle pool (`*0x16016c`, 0x40-byte records): byte +1 bit 0x20, "drawn last frame" (`particles_draw.cpp` sets it
+  for each particle it draws and clears it for the others), set on the particles each machine's view shows;
+- lists the drawing fills at 0x1bce30, 0x1c5970, 0x1c6f80 and 0x1c7580;
+- packet words inside the level's data (0x6cc2e0, 0x712f90, 0x7b6970, 0x1a6f910, 0x1a8d930..), whose first halfword
+  differs;
+- flags at +0xe of records at 0x1733d10 / 0x18ac1d0, and words at 0x1a6ae30 / 0x1a70df0.
+
+Each of these is one more path like the seed, the moby flags and the view block, and the list keeps growing because
+each machine draws a different view. Cutting them one by one does not converge. So the network's two heroes now keep the
+whole drawing apart (`RAC1_MULTIHERO_DRAW_APART`, default on there):
+
+1. At the Render stage, before `render_frame`, the EE memory journal's frame layer starts (`ee_journal.h`: each page
+   saved at its first access, the scratchpad whole).
+2. Right after the drawing (and after section 18-22's own put-backs), the journal is cut. Every page the drawing
+   changed is put back as it was before it, and so is the scratchpad. The drawing's version of those pages is kept.
+   Player 1's view block is computed again over the restored bytes (`render_view_setup`, section 19), since the
+   simulation reads it.
+3. The rest of the frame (its end: the frame counter, the autosave tick, the restart after a death) and the next frame's
+   simulation see no drawing at all, the same on every machine whatever it drew.
+4. For the host's picture (`frame_view_swap` around prepare / draw) the drawing's bytes are exchanged in, then player
+   2's cameras and view block as before; after it they are exchanged out again. A pipelined frame draws from the copy
+   prepare takes (`ee_copy`).
+
+What this costs or changes:
+
+- The journal saves each page the drawing touches (reads too), so the drawing is slower; how much is to be measured.
+- The drawing starts every frame from the simulation's memory. State it keeps for itself from frame to frame (the
+  particles' "drawn last frame" flags, any counters it advances) is lost each frame. The picture can differ from single
+  player's there (to be looked at in the windowed run). If it matters, the drawing's own bytes can be carried from
+  drawing to drawing where the simulation did not change them.
+- It is a fix for the network only; single player and the local two heroes are unchanged.
+
+The sim hash has a new part, `particles` (the pool up to its highest slot and the busy map 0x1b1880), so a particle
+difference shows at its first frame. The 600-frame `[multihero]` line now also reports the drawings kept apart and the
+pages and bytes put back.

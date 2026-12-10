@@ -86,6 +86,7 @@ struct State {
     std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE: read at the start, player 2's part written back
     int hud_player = 1;            // whose HUD is drawn (RAC1_MULTIHERO_HUD, or the network's local player)
     bool hud_own = false;          // RAC1_MULTIHERO_HUD=own: over the network each machine its own player's HUD
+    bool apart = false;            // the drawing kept apart from the simulation (the network's two heroes: section 23)
     uint64_t loads = ~0ull;       // the level loads when player 2 was placed (lvd::registry_loads)
     uint32_t moby = 0;            // player 2's moby (0: none on this level)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
@@ -585,7 +586,14 @@ void cameras_keep(bool restore) {
         }
     }
 }
-void view_swap_hook(bool in) {  // (the host's picture: player 2's cameras and view block in place for it)
+void view_swap_one(bool in);
+void apart_exchange(bool in);
+void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, then player 2's cameras and view block)
+    if (in) apart_exchange(true);
+    view_swap_one(in);
+    if (!in) apart_exchange(false);
+}
+void view_swap_one(bool in) {
     if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in || g_view_block.empty()) return;
     one_view(in);
     view_block_exchange();
@@ -641,6 +649,88 @@ void after_display() {
     }
 }
 
+// The drawing kept apart (docs/multi-hero.md 23). Putting back what the drawing writes, path by path (the seed, the moby
+// records, the view block, the collision state), still left paths (e2 runs: the particles' "drawn" flags, lists the
+// drawing fills, packet words in the level's data), and each machine draws its own view. So, over the network, the whole
+// drawing runs under the EE memory journal's frame layer (ee_journal.h: each page saved at its first access, the
+// scratchpad whole) and, right after it, every page it changed is put back as it was before it: the rest of the frame (the
+// frame's end, the next frame's simulation) sees no drawing at all, the same on every machine whatever it drew. The
+// drawing's bytes are kept and exchanged in only for the host's picture (prepare / draw, frame_view_swap), then out again.
+// The drawing then starts each frame from the simulation's memory (a state it keeps for itself from frame to frame, the
+// particles' "drawn last frame" flags say, is lost: the picture may differ from single player's there; open).
+struct Apart {
+    bool on = false;                   // (the journal runs for this drawing)
+    uint64_t barriers = 0;             // (ee_frame_journal_barriers at the start: a RAM resize inside drops the record)
+    std::vector<uint32_t> pages;       // the pages the drawing changed
+    std::vector<uint8_t> before, after, sim;  // (each: before the drawing, after it; the simulation's while exchanged in)
+    bool have = false, in = false;
+    unsigned long long frames = 0, pages_put = 0, bytes_put = 0, refused = 0, dropped = 0;
+} g_apart;
+
+void apart_begin() {
+    if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on)
+        ++g_apart.refused;
+        return;
+    }
+    g_apart.barriers = ee_frame_journal_barriers();
+    ee_frame_journal_start();
+    g_apart.on = true;
+}
+void apart_end() {
+    if (!g_apart.on) return;
+    g_apart.on = false;
+    EeFrameRecord rec;
+    const bool ok = ee_frame_journal_cut(rec);
+    ee_frame_journal_stop();
+    g_apart.have = false;
+    g_apart.pages.clear();
+    g_apart.before.clear();
+    g_apart.after.clear();
+    if (!ok || ee_frame_journal_barriers() != g_apart.barriers || rec.before.size() != rec.pages.size() * 4096) {
+        ++g_apart.dropped;
+        return;
+    }
+    uint8_t* const mem = ee_get_ram_base();
+    const uint64_t size = ee_ram_size();
+    for (size_t i = 0; i < rec.pages.size(); ++i) {
+        const uint64_t base = static_cast<uint64_t>(rec.pages[i]) * 4096;
+        if (base + 4096 > size) continue;
+        const uint8_t* b = rec.before.data() + i * 4096;
+        if (std::memcmp(mem + base, b, 4096) == 0) continue;
+        for (uint32_t k = 0; k < 4096; ++k) g_apart.bytes_put += mem[base + k] != b[k];
+        g_apart.pages.push_back(rec.pages[i]);
+        g_apart.before.insert(g_apart.before.end(), b, b + 4096);
+        g_apart.after.insert(g_apart.after.end(), mem + base, mem + base + 4096);
+        std::memcpy(mem + base, b, 4096);
+    }
+    if (!rec.spr_before.empty()) std::memcpy(ee_get_scratchpad_base(), rec.spr_before.data(), rec.spr_before.size());
+    g_apart.pages_put += g_apart.pages.size();
+    g_apart.have = !g_apart.pages.empty();
+    ++g_apart.frames;
+}
+// the drawing's bytes in place for the host's picture (in), the simulation's back (out)
+void apart_exchange(bool in) {
+    if (!g_apart.have || in == g_apart.in) return;
+    g_apart.in = in;
+    uint8_t* const mem = ee_get_ram_base();
+    if (in) g_apart.sim.resize(g_apart.pages.size() * 4096);
+    for (size_t i = 0; i < g_apart.pages.size(); ++i) {
+        uint8_t* m = mem + static_cast<uint64_t>(g_apart.pages[i]) * 4096;
+        const uint8_t* b = g_apart.before.data() + i * 4096;
+        const uint8_t* a = g_apart.after.data() + i * 4096;
+        uint8_t* sv = g_apart.sim.data() + i * 4096;
+        for (uint32_t k = 0; k < 4096; ++k) {
+            if (a[k] == b[k]) continue;
+            if (in) {
+                sv[k] = m[k];
+                m[k] = a[k];
+            } else {
+                m[k] = sv[k];
+            }
+        }
+    }
+}
+
 // player 2's part exchanged in or out (the HUD of player 2: hud_update reads the hero, the inventory, the bolts)
 void part_exchange() {
     for (size_t i = 0; i < kCount; ++i)
@@ -655,6 +745,8 @@ void stage_hook(FrameStage stage, bool after) {
     if (hud2 && !after) part_exchange();
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
+    const bool apart = stage == FrameStage::Render && g.apart && !g_inside && !g_second;
+    if (apart && !after) apart_begin();
     if (iso && !after) isolate_save();
     if (one && !after) {
         one_view(true);  // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes)
@@ -671,6 +763,11 @@ void stage_hook(FrameStage stage, bool after) {
         if (g.moby != 0) render_view_setup();
     }
     if (iso && after) isolate_restore();
+    if (apart && after) {
+        apart_end();
+        // (the view block the simulation reads, player 1's, computed again over the bytes put back: section 19)
+        if (g.moby != 0) render_view_setup();
+    }
     if (stage == FrameStage::Render && after && g.view == 2 && !g.one_drawing && g.moby != 0 && !g_inside && !g_second)
         second_drawing();
     if (hud2 && after) part_exchange();
@@ -759,6 +856,10 @@ void dev_multi_hero(unsigned long long game_frame) {
             std::fprintf(stderr, "; pvars");
             for (uint32_t o = 0; o < 0x80; ++o)
                 if (g.put_back_pvars[o]) std::fprintf(stderr, " +0x%02x:%llu", o, static_cast<unsigned long long>(g.put_back_pvars[o]));
+            std::fprintf(stderr, "[multihero] the drawing kept apart: %s, %llu drawings, %llu pages and %llu bytes put back, "
+                                 "refused %llu, dropped %llu\n", g.apart ? "on" : "off", g_apart.frames, g_apart.pages_put,
+                         g_apart.bytes_put, g_apart.refused, g_apart.dropped);
+            std::fprintf(stderr, "[multihero] (isolate)");
             std::fprintf(stderr, "; collision head %llu, hit list %llu, contact ring %llu, joint cache %llu, its keys %llu\n",
                          static_cast<unsigned long long>(g.put_back_coll[0]), static_cast<unsigned long long>(g.put_back_coll[1]),
                          static_cast<unsigned long long>(g.put_back_coll[2]), static_cast<unsigned long long>(g.put_back_coll[3]),
@@ -781,6 +882,8 @@ void dev_multi_hero_net(int local_player) {
     // draws: a machine does not know which view the others show, so the isolation is always on over the network)
     g.one_drawing = true;
     g.isolate = true;
+    const char* ap = std::getenv("RAC1_MULTIHERO_DRAW_APART");
+    g.apart = ap == nullptr || std::atoi(ap) != 0;
     g_view_swap_hook = view_swap_hook;
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
     else g.source = Source::kNet;
@@ -845,6 +948,15 @@ Parts sim_parts(uint32_t moby_groups) {
             if (cr[k].size != 0) feed(ram() + (cr[k].at & 0x01ffffffu), cr[k].size);
         feed(reinterpret_cast<const uint8_t*>(&g_coll_state.hit), sizeof g_coll_state.hit);
         feed(reinterpret_cast<const uint8_t*>(g_coll_state.list), sizeof g_coll_state.list);
+    }
+    // the particles (pool *0x16016c, 0x40-byte records up to the highest slot *0x160174; the busy map 0x1b1880): the
+    // drawing marks each particle it draws (+1 bit 0x20, particles_draw.cpp), so a drawing that leaks shows here first
+    add("particles");
+    {
+        const uint32_t base = rd(OV(0x0016016c));
+        const int32_t high = static_cast<int32_t>(rd(OV(0x00160174)));
+        if (base != 0 && high >= 0 && high < 0x800) feed(ram() + (base & 0x01ffffffu), static_cast<size_t>(high + 1) * 0x40);
+        feed(ram() + (OV(0x001b1880) & 0x01ffffffu), 0x200);
     }
     add("pvars");
     if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u)
