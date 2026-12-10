@@ -2,6 +2,9 @@
 // (uploaded by MPG from its packets) or their registered ports.
 #include <runtime/vu/vu1.h>
 #include <runtime/kernel/ee_memory.h>
+#if defined(__WIIU__)
+#include <platform/per_thread.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -264,7 +267,14 @@ LookupStats g_lookup_stats;  // (the Wii U's chain reader's report: mrp_chain.cp
 // orig: (host) whether port `r` (registry index `index`) is the code in its range of the micro memory `micro`: an image of the range
 // seen before gives its answer, else it is hashed (and kept)
 bool port_matches(const Registered& r, size_t index, const uint64_t* micro) {
+#if defined(__WIIU__)
+    // (the Wii U defines thread_local away: a bare one here was a local of each call - the ring empty at every lookup, every
+    // range hashed again, ~420 KB a frame on Novalis' chain reader, "images compared 0". One ring per OS thread instead)
+    static platform::PerThread<std::vector<SeenRing>> seen_per_thread;
+    std::vector<SeenRing>& seen = seen_per_thread.get();
+#else
     thread_local std::vector<SeenRing> seen;  // (per thread, as the start memo: the replica's VU1 and the scene walker's)
+#endif
     if (seen.size() < registry().size()) seen.resize(registry().size());
     SeenRing& ring = seen[index];
     const uint64_t* w = micro + r.addr;
