@@ -12,11 +12,7 @@
 #include <string>
 #include <vector>
 
-#include <game/camera/cameras_state.h>
-#include <game/collision/collision_state.h>
-#include <game/hero/hero_state.h>
-#include <game/hero/inventory_state.h>
-#include <game/sound/sound_state.h>
+#include <host/sim_state.h>
 #include <runtime/kernel/ee_journal.h>
 #include <runtime/kernel/ee_memory.h>
 
@@ -86,6 +82,9 @@ struct Probe {
     // verify: pages changed (by comparison) that the frame layer did not save, and pages it saved that did not change
     uint64_t missed = 0, unchanged = 0;
     std::map<uint32_t, uint64_t> missed_pages;  // page -> frames
+    uint64_t missed_since[6] = {};              // misses by frames since the last barrier: 0, 1, 2, 3, 4 .. 7, 8 and more
+    // the barrier (sim_state::epoch: a level load, a RAM resize): history dropped
+    uint64_t epoch = 0, epochs = 0, since = 0;
     std::vector<uint8_t> shadow;  // the state as of the last save
     std::deque<Undo> undo;        // newest last
     uint64_t hash_now = 0;
@@ -95,13 +94,6 @@ struct Probe {
 };
 Probe g;
 
-void flush_host_state() {  // (the host-side copies of the state written back to the EE image, as RAC1_RAMHASH does)
-    coll_state_ee_sync();
-    sound_state_flush();
-    inventory_state_flush();
-    hero_state_flush();
-    cameras_state_flush();
-}
 
 // <depth> frames back, checked, then the present again, checked
 void load_back_and_forward() {
@@ -146,19 +138,30 @@ void report(unsigned long long frame) {
     }
     if (g.mode != Mode::kCompare) {
         std::printf("[rollback-probe] frame layer: pages saved a frame %.0f avg, %.0f max (above 32 MB %.0f avg); cut %.0f us avg; "
-                    "other threads' accesses %llu; barriers %llu\n",
+                    "other threads' accesses %llu; RAM resizes %llu; level loads seen %llu\n",
                     g.journaled.avg(), g.journaled.max, g.above32.avg(), g.cut_us.avg(), static_cast<unsigned long long>(g.foreign),
-                    static_cast<unsigned long long>(g.barriers));
+                    static_cast<unsigned long long>(g.barriers), static_cast<unsigned long long>(g.epochs));
     }
     if (g.mode == Mode::kVerify) {
         std::printf("[rollback-probe] verify: pages changed but not saved %llu (%zu pages), saved but unchanged %llu\n",
                     static_cast<unsigned long long>(g.missed), g.missed_pages.size(), static_cast<unsigned long long>(g.unchanged));
-        std::vector<std::pair<uint64_t, uint32_t>> top;
-        for (const auto& [pg, n] : g.missed_pages) top.push_back({n, pg});
-        std::sort(top.rbegin(), top.rend());
-        for (size_t i = 0; i < top.size() && i < 16; ++i)
-            std::printf("[rollback-probe]   missed page 0x%08x (%s) in %llu frames\n", top[i].second * 4096u,
-                        top[i].second < kRamPages ? "RAM" : "scratchpad", static_cast<unsigned long long>(top[i].first));
+        std::printf("[rollback-probe]   missed by frames since a level load: 0: %llu, 1: %llu, 2: %llu, 3: %llu, 4-7: %llu, 8+: %llu\n",
+                    static_cast<unsigned long long>(g.missed_since[0]), static_cast<unsigned long long>(g.missed_since[1]),
+                    static_cast<unsigned long long>(g.missed_since[2]), static_cast<unsigned long long>(g.missed_since[3]),
+                    static_cast<unsigned long long>(g.missed_since[4]), static_cast<unsigned long long>(g.missed_since[5]));
+        // the missed pages as runs of consecutive pages (the first 32 runs)
+        int runs = 0;
+        for (auto it = g.missed_pages.begin(); it != g.missed_pages.end() && runs < 32; ++runs) {
+            const uint32_t first = it->first;
+            uint32_t last = first;
+            uint64_t most = it->second;
+            for (++it; it != g.missed_pages.end() && it->first == last + 1; ++it) {
+                last = it->first;
+                most = std::max(most, it->second);
+            }
+            std::printf("[rollback-probe]   missed 0x%08x .. 0x%08x (%u pages, up to %llu frames)\n", first * 4096u,
+                        (last + 1) * 4096u, last - first + 1, static_cast<unsigned long long>(most));
+        }
     }
     std::fflush(stdout);
 }
@@ -208,6 +211,7 @@ void journal_frame(unsigned long long game_frame) {
             if (diff && !saved[p]) {
                 ++g.missed;
                 ++g.missed_pages[p];
+                ++g.missed_since[g.since < 4 ? g.since : g.since < 8 ? 4 : 5];
             }
             if (!diff && saved[p]) ++g.unchanged;
         }
@@ -231,7 +235,17 @@ void dev_rollback_probe(unsigned long long game_frame) {
     }
     if (g.depth == 0 || game_frame == g.last_frame) return;
     g.last_frame = game_frame;
-    flush_host_state();
+    sim_state::flush();  // (the native modules' host copies written to EE first, as for RAC1_RAMHASH)
+    // the barrier: a level load (or a RAM resize) since the last frame drops the history (sim_state.h); the frame that
+    // carried it is frame 0 after it
+    if (const uint64_t e = sim_state::epoch(); e != g.epoch) {
+        if (g.frames != 0 || g.epoch != 0) ++g.epochs;
+        g.epoch = e;
+        g.since = 0;
+        g.undo.clear();
+    } else {
+        ++g.since;
+    }
     if (g.mode != Mode::kCompare) {
         if (!ee_frame_journal_on()) {  // the first frame: the frame layer starts (and, verify, the shadow copy)
             if (g.mode == Mode::kVerify) {

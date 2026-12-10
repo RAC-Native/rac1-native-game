@@ -529,6 +529,7 @@ set(RAC1_HOST_SOURCES
     src/host/update_check.cpp
     src/host/progress.cpp
     src/host/behav_trace.cpp
+    src/host/sim_state.cpp
     src/host/host_window.cpp
     src/host/host_gpu_watch.cpp
 )

@@ -102,6 +102,13 @@ A module's state is small next to a page, so it is copied whole at every save. T
 the flushes, as now, so goldens do not change. A module with no `load` makes rollback refuse to start and say which
 module it is. That way a native module added later cannot desync silently.
 
+**Built (2026-12-10), a simpler form**: `src/host/sim_state.h` lists the five modules with the two calls they already have,
+`flush` (the host copy written to its EE words) and `import` (taken back from them). A save is then `sim_state::flush()`
+followed by the journal's record of the frame, which saw the flush's writes; a load writes the pages back and calls
+`sim_state::import()`, which also takes the level registry's records again from EE. The modules' state rides in EE memory,
+so no separate buffers are needed while every module has a flush and an import. The debug menu's state snapshot and the
+probe use the list. Not in it yet: the modelled hardware below.
+
 The same registry carries the modelled hardware that the game's next frame reads: the timers, the VSync count, the
 SIF / IOP requests in flight, and the SPU voice state polled by the sound code. Section 6 asks the probe's run to list
 which of these change frame to frame.
@@ -144,6 +151,16 @@ What it settles:
 So an 8-frame rollback's state work is about 0.8 ms of load plus 8 saves of about 0.35 ms: about 3.6 ms, before the
 journal's marking removes the find. The limit stays the 8 resimulated frames' sim time (above).
 
+**The frame layer's run (2026-12-10, `979ccc2`, a quiet machine)**: the reference headless run (`RAC1_FRAMES=3000`,
+`RAC1_GOTO=1@100,3@800,5@1500,8@2200`, `RAC1_SIM_INPUT=forward`: four level loads), three times. RAC1_RAMHASH was
+identical without the probe, with `8,journal` and with `8,verify` (196,702,208 bytes each). `ee_frame_journal_test`
+passed. Journal mode: 66 to 116 pages saved a frame on average (9,073 at most, a level load), the cut 5 to 8 µs, loading 8
+frames back 132 to 364 µs on average, no access from another thread, no bad load. Verify mode: no page missed before the
+first level load; after the loads 318, then 621 and 933 misses in total (376 distinct pages), all RAM, in 64 KB runs such as
+`0x0030e000 .. 0x0031e000` and `0x002e1000 .. 0x002f1000`, each missed for one to three frames; the journal saved many
+pages that did not change (read through `ee_ram_ptr`). So the barrier must cover the frames of a level load, and the
+probe now reports when, after a load, each miss happens (below).
+
 Not answered yet (section 6): level loads and cutscenes reported apart (the run's frames were mixed), and the pages that
 change without the journal seeing them (it needs the `verify` mode). A rerun on a quiet machine can refine the times.
 
@@ -179,7 +196,10 @@ This is item 4 of rac-engine's online.md section 4 (sim and presentation separat
    journal is on too the inline check reads that journal's table, which is then also the AND of both (the slow path saves a
    page into both at its first access). Accesses from another thread than the game frames' are counted, not saved. The hash
    runs on the user's PC are pending.
-3. The state registry with the five modules' save and load; the barrier at level loads.
+3. The state registry with the five modules' save and load; the barrier at level loads. **Built** (2026-12-10, testing):
+   `src/host/sim_state.h` (section 3); `sim_state::epoch()` counts level loads (`lvd::registry_loads()`) and RAM resizes,
+   and the probe drops its history when it changes. Verify mode reports the misses by frames since the last load (0, 1, 2,
+   3, 4 to 7, 8 and more) and as runs of pages, to size how long the barrier must hold; a run is pending.
 4. `RollbackGame` for rac1 over them, on a branch that pins an engine with `rac::net` (the `net` branch). It is tested with
    two local instances in one process before any network: the second runs 8 frames behind with predicted input, and its
    rolled-back hashes must equal the first's.
