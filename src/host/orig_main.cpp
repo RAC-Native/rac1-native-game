@@ -43,6 +43,7 @@
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <runtime/ee/ps2_fpu.h>
@@ -4825,6 +4826,7 @@ int main(int argc, char** argv) {
         // draw set its own after them), the game's bytes back after (mrp_title_view.h); a title frame is never pipelined
         const bool title_view = boot_active() && mrp_title_view_swap_in();
         const auto prep_t0 = std::chrono::steady_clock::now();
+        rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
         prepare(cur, pipelined_ok);
         if (g_frame_extrap && overlap) {  // (the frame extrapolation's budget: the prepare that follows the carried pictures)
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prep_t0).count();
@@ -4849,6 +4851,7 @@ int main(int argc, char** argv) {
         }
         if (title_view) mrp_world_drop_frame();  // (a pending scene's capture done before the bytes go back: none when drawn)
         mrp_title_view_swap_out();
+        rac1::frame_view_swap(false);
         if (max_frames != 0 && frame >= max_frames) {
             if (g_overlapped != 0) std::printf("[game-thread] %llu host frames ran their game frames on the game thread beside the drawing\n", static_cast<unsigned long long>(g_overlapped));
             rac1::game_thread::report();

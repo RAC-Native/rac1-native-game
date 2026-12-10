@@ -39,6 +39,14 @@ extern AfterDisplayHook g_after_display_hook;
 [[gnu::always_inline]] inline void frame_after_display() {
     if (__builtin_expect(g_after_display_hook != nullptr, false)) g_after_display_hook();
 }
+// orig: (host) called by the host's main loop around its own reading of the frame's EE memory for the picture (prepare
+// and draw, orig_main.cpp; `in` true before, false after): a machine that shows another player's view puts that view's
+// words in place for it, as around render_frame (docs/multi-hero.md section 18); null unless a dev tool sets it
+using ViewSwapHook = void (*)(bool in);
+extern ViewSwapHook g_view_swap_hook;
+[[gnu::always_inline]] inline void frame_view_swap(bool in) {
+    if (__builtin_expect(g_view_swap_hook != nullptr, false)) g_view_swap_hook(in);
+}
 // orig: (host) more places the moby updates count as the camera's (docs/multi-hero.md M2): a moby within its draw distance
 // of the camera 0x166dc0 or of any of these is updated (moby_visible_queue). Set by a dev tool (the other heroes' cameras);
 // with none (the default) the test is the original's.

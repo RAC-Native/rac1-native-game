@@ -91,6 +91,8 @@ struct State {
     FrameStageHook next_hook = nullptr;  // (the stage hook set before this one: the footprint probe's, called on)
     unsigned long long views = 0;
     bool isolate = false;             // the drawing's writes the simulation reads put back after it (the network's two heroes)
+    bool one_drawing = false;         // view 2 drawn instead of player 1's, not after it (the network's own view: section 18)
+    std::vector<std::vector<uint8_t>> cam_kept;  // (one drawing: the camera ranges' bytes before the drawing, put back after)
     uint32_t seed_at = 0, seed = 0;   // (the random seed before the drawing)
     std::vector<uint8_t> mobys, pvars;  // (the moby records and the spawned pvars before the drawing)
     uint32_t mobys_at = 0, pvars_at = 0;
@@ -489,6 +491,32 @@ void cameras_exchange() {
         if (std::strncmp(kList[i].what, "camera", 6) == 0 && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
 }
 
+// one drawing per machine (the network's own view, docs/multi-hero.md section 18): player 2's cameras in place for the
+// drawing (render_frame) and for the host's picture (prepare / draw, frame_view_swap); the drawing's writes into the
+// camera ranges dropped (the same on every machine, whichever view it draws), with the seed and the moby records
+// (isolate)
+bool one_view_in = false;
+void one_view(bool in) {
+    if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in) return;
+    one_view_in = in;
+    cameras_exchange();
+}
+void cameras_keep(bool restore) {
+    for (size_t i = 0; i < kCount; ++i) {
+        if (std::strncmp(kList[i].what, "camera", 6) != 0 || g.at[i] == 0) continue;
+        if (g.cam_kept.size() < kCount) g.cam_kept.resize(kCount);
+        std::vector<uint8_t>& k = g.cam_kept[i];
+        if (!restore) {
+            k.resize(kList[i].size);
+            for (uint32_t b = 0; b < kList[i].size; ++b) k[b] = lbu(g.at[i] + b);
+        } else if (k.size() == kList[i].size) {
+            for (uint32_t b = 0; b < kList[i].size; ++b)
+                if (lbu(g.at[i] + b) != k[b]) sb(g.at[i] + b, k[b]);
+        }
+    }
+}
+void view_swap_hook(bool in) { one_view(in); }
+
 void second_drawing() {
     if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on: no second view)
         ++g_second_refused;
@@ -552,10 +580,20 @@ void stage_hook(FrameStage stage, bool after) {
     const bool hud2 = stage == FrameStage::Hud && g.hud_player == 2 && g.moby != 0 && !g_inside;
     if (hud2 && !after) part_exchange();
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
+    const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
     if (iso && !after) isolate_save();
+    if (one && !after) {
+        one_view(true);  // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes)
+        cameras_keep(false);
+    }
     if (g.next_hook != nullptr) g.next_hook(stage, after);
+    if (one && after) {
+        cameras_keep(true);
+        one_view(false);
+    }
     if (iso && after) isolate_restore();
-    if (stage == FrameStage::Render && after && g.view == 2 && g.moby != 0 && !g_inside && !g_second) second_drawing();
+    if (stage == FrameStage::Render && after && g.view == 2 && !g.one_drawing && g.moby != 0 && !g_inside && !g_second)
+        second_drawing();
     if (hud2 && after) part_exchange();
 }
 
@@ -657,9 +695,16 @@ void dev_multi_hero_net(int local_player) {
     g.hud_player = g.hud_own && local_player == 2 ? 2 : 1;
     const char* nv = std::getenv("RAC1_MULTIHERO_NET_VIEW");
     g.view = nv != nullptr && std::strcmp(nv, "own") == 0 && local_player == 2 ? 2 : 1;
+    // (own: one drawing per machine, on every machine the same isolation of what the drawing writes, whichever view)
+    if (nv != nullptr && std::strcmp(nv, "own") == 0) {
+        g.one_drawing = true;
+        g.isolate = true;
+        g_view_swap_hook = view_swap_hook;
+    }
     if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
     else g.source = Source::kNet;
-    std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view\n", g.view);
+    std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view (%s), player %d's HUD\n",
+                 g.view, g.one_drawing ? "one drawing" : "player 1's drawing", g.hud_player);
 }
 
 void dev_multi_hero_net_packet(const uint8_t packet[6]) { std::memcpy(g.packet, packet, 6); }

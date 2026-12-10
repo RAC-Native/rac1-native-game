@@ -558,3 +558,26 @@ memory after `render_frame`, on the main thread and on the worker's. Two changes
 So the drawing's path into the simulation goes through no EE word the guard sees, apart from the seed
 (`RAC1_MULTIHERO_ISOLATE` restores it). What is left are host-side states that the drawing changes. The next step tests
 one drawing per machine directly.
+
+## 18. One drawing per machine: each player's own camera
+
+The user saw both windows follow player 1 (the default since section 13). Sections 15 to 17 found no EE word that the
+simulation reads from the drawing, apart from the seed and the moby records' flags that `RAC1_MULTIHERO_ISOLATE`
+already puts back. So `RAC1_MULTIHERO_NET_VIEW=own` now draws once per machine instead of twice:
+
+- On the machine of player 2, player 2's cameras are exchanged in around `render_frame` (the Render stage) and around
+  the host's own reading of the frame for the picture (`prepare` / `draw` in the main loop: the new hook
+  `frame_view_swap`, `frame_stages.h`, placed like the title's view swap). The machine of player 1 draws as before.
+- On every machine, whichever view it draws, the same isolation: the seed and the moby records put back after the
+  drawing (isolate on), and the camera ranges' bytes as they were before the drawing (its writes into them dropped).
+  The simulation then never depends on which view was drawn, as far as EE memory goes.
+- No second drawing, no journal: the hang of section 13 (the modern renderer's worker and a second drawing) cannot
+  occur.
+
+The log line `[multihero] the network drives player 2; this machine draws player N's view (one drawing), player M's HUD`
+says what each machine does.
+
+Runs asked: (p) the scripted network run with `RAC1_NET_AUTO_DRIVER=heroes` on the host and
+`RAC1_MULTIHERO_NET_VIEW=own RAC1_MULTIHERO_HUD=own` on the guest, the guest on its own save as in (o): 0 desync (with
+section 17's sound reset); (q) the same windowed, each window following its own player. If (p) parts, the
+`[multihero] parts` lines give the first part, and the drawing's path is in host state, not in EE memory.
