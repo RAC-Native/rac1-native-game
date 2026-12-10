@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/arrival.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/pause_menu.h>
 #include <game/port_stubs.h>
@@ -31,6 +32,9 @@ void debug_view_4() {}
 void debug_view_5() {}
 // orig: 0x001f6c18 — debug view 6 (empty in this build).
 void debug_view_6() {}
+
+// (host) the testing hook around the frame's stages (frame_stages.h); null unless a dev tool sets it
+FrameStageHook g_frame_stage_hook = nullptr;
 
 namespace {
 constexpr OvConst<0x0016c058u> C{};      // the frame's control block (+8 enable bits, +0x14 cutscene, +0x18 debug view)
@@ -159,7 +163,9 @@ void gameplay_frame() {
     if (on(2)) {
         RAC1_PROF_ZONE(kGameMobyUpdates);
         moby_free_slots_count();
+        frame_stage(FrameStage::Mobys, false);  // (host: the testing hook, frame_stages.h; nothing unless set)
         moby_updates();
+        frame_stage(FrameStage::Mobys, true);
         sound_emitters_update();
         wind_update();
     }
@@ -169,7 +175,9 @@ void gameplay_frame() {
     if (on(1)) {
         RAC1_PROF_ZONE(kGameHero);
         bug_fixes_faucet_ride();  // enhancement: Bug Fixes, fix 2 (the faucet's ride kept off its origin)
+        frame_stage(FrameStage::Hero, false);  // (host: the testing hook)
         hero_frame_update();
+        frame_stage(FrameStage::Hero, true);
     }
     if (on(1)) advanced_aim_after_hero();
     prof_mark(OV(0x00161008), 7);
@@ -182,7 +190,9 @@ void gameplay_frame() {
     advanced_aim_before_camera();  // enhancement: the modern controls' aim
     if (on(8)) {
         RAC1_PROF_ZONE(kGameCamera);
+        frame_stage(FrameStage::Camera, false);  // (host: the testing hook)
         camera_update();
+        frame_stage(FrameStage::Camera, true);
     } else if (lw(C + 0x14) != 0 && !g_world_paused) {
         TODO_PORT(0x001f3aa0, "cutscene camera")();
         if (lw(C + 0x14) == 2) TODO_PORT(0x001f4490, "cutscene camera target")();
@@ -194,7 +204,9 @@ void gameplay_frame() {
     prof_mark(OV(0x00161038), 6);
     level_lights_update();
     shadow_direction_update();
+    frame_stage(FrameStage::Hud, false);  // (host: the testing hook)
     hud_update(1);
+    frame_stage(FrameStage::Hud, true);
     help_update();
     if (on(2)) frame_counters_advance();
     const int32_t dv = lw(C + 0x18);

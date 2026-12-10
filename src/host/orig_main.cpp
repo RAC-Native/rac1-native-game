@@ -195,6 +195,7 @@
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
+#include <_devtools/dev_hero_footprint.h>
 #include <_devtools/dev_rollback_probe.h>
 #if defined(RAC1_NET_LOBBY)
 #include <_devtools/dev_net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
@@ -3529,6 +3530,7 @@ int main(int argc, char** argv) {
                     if (ramhash != nullptr) ram_hash_frame(ramhash, game_frame);
     #ifdef RAC1_DEVTOOLS
                     dt::dev_rollback_probe(game_frame);  // (testing: RAC1_ROLLBACK_PROBE, off unless set)
+                    dt::dev_hero_footprint(game_frame);  // (testing: RAC1_HERO_FOOTPRINT, off unless set)
     #endif
                     behav_trace_frame(game_frame);
                     ++game_frame;

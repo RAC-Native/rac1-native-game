@@ -12,6 +12,7 @@ add_library(rac1_devtools STATIC
     dev_profiler.cpp
     dev_unlocks.cpp
     dev_rollback_probe.cpp
+    dev_hero_footprint.cpp
 )
 target_include_directories(rac1_devtools PUBLIC
     ${CMAKE_SOURCE_DIR}

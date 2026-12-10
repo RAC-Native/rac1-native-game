@@ -8,8 +8,9 @@ support development:
   retire them), Camera (free camera), Rendering (wireframe and shading views, the renderers' switches), Lights,
   Sun and Textures (the editors below), Display, Audio, Levels (level select), Engine and Profiler
 - The free hoverboard on every level (`dev_hoverboard.cpp`, the Player tab's Hoverboard anywhere)
-- Testing, off by default: the Online tab (`dev_net_lobby.cpp`, below) and the rollback probe (`dev_rollback_probe.cpp`,
-  `RAC1_ROLLBACK_PROBE`)
+- Testing, off by default: the Online tab (`dev_net_lobby.cpp`, below), the rollback probe (`dev_rollback_probe.cpp`,
+  `RAC1_ROLLBACK_PROBE`) and the hero footprint probe (`dev_hero_footprint.cpp`, `RAC1_HERO_FOOTPRINT`: which bytes each
+  stage of the gameplay frame changes, for two heroes in one world, `docs/multi-hero.md`)
 
 ## The Online tab (testing)
 
