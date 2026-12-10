@@ -7,6 +7,11 @@
 
 #include <algorithm>
 #include <cstring>
+#if defined(__WIIU__)
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#endif
 
 namespace rac1::mrpw {
 
@@ -168,7 +173,15 @@ static void tie_textures_from_remap(World& w) {
 bool load_world(const std::string& dir, int level, World& w) {
     if (!read_world(dir + "/" + level_dir_name(level) + "/world.mrpw", w)) return false;
     tie_textures_from_remap(w);
+#if defined(__WIIU__)  // (RAC1_LOAD_PROF: the VU1 images' time, "[load] world images")
+    const auto t0 = std::chrono::steady_clock::now();
     derive_images(w);
+    if (std::getenv("RAC1_LOAD_PROF") != nullptr)
+        std::printf("[load] world images: %zu shrub, %zu tie classes, %zu tfrags in %.0f ms\n", w.shrubs.size(), w.ties.size(), w.tfrags.size(),
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+#else
+    derive_images(w);
+#endif
     return true;
 }
 

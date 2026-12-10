@@ -5,6 +5,12 @@
 #include "io/host_endian.h"
 
 #include <cmath>
+#if defined(__WIIU__)
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#endif
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -189,6 +195,46 @@ bool write_world(const std::string& path, const World& w0) {
     return static_cast<bool>(f);
 }
 
+#if defined(__WIIU__)
+// (the Wii U: the file read whole with fread in 512 KB pieces, not a byte at a time through an istreambuf_iterator, which goes
+// through newlib's and the SD's layers per byte; RAC1_WIIU_WORLD_READ=stream keeps the old read to compare. RAC1_LOAD_PROF=1:
+// the read and the parse timed apart, "[load] world.mrpw")
+bool read_world(const std::string& path, World& w) {
+    using clk = std::chrono::steady_clock;
+    const auto t0 = clk::now();
+    R a;
+    const char* mode = std::getenv("RAC1_WIIU_WORLD_READ");
+    const bool stream = mode != nullptr && std::strcmp(mode, "stream") == 0;
+    if (stream) {
+        std::ifstream f(path, std::ios::binary);
+        if (!f) return false;
+        a.b.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    } else {
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (f == nullptr) return false;
+        std::fseek(f, 0, SEEK_END);
+        const long size = std::ftell(f);
+        std::fseek(f, 0, SEEK_SET);
+        a.b.resize(size > 0 ? static_cast<std::size_t>(size) : 0);
+        std::size_t at = 0;
+        while (at < a.b.size()) {
+            const std::size_t got = std::fread(a.b.data() + at, 1, std::min<std::size_t>(512 * 1024, a.b.size() - at), f);
+            if (got == 0) break;
+            at += got;
+        }
+        std::fclose(f);
+        if (at != a.b.size()) return false;
+    }
+    const auto t1 = clk::now();
+    io(a, w);
+    if (std::getenv("RAC1_LOAD_PROF") != nullptr) {
+        const auto ms = [](clk::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        std::printf("[load] world.mrpw: %zu KB read in %.0f ms (%s), parsed in %.0f ms\n", a.b.size() >> 10, ms(t1 - t0), stream ? "stream" : "fread",
+                    ms(clk::now() - t1));
+    }
+    return a.ok;
+}
+#else
 bool read_world(const std::string& path, World& w) {
     R a;
     std::ifstream f(path, std::ios::binary);
@@ -197,6 +243,7 @@ bool read_world(const std::string& path, World& w) {
     io(a, w);
     return a.ok;
 }
+#endif
 
 // ---- the CPU reference ----
 
