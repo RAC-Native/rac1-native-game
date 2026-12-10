@@ -159,7 +159,7 @@ void olt_class30_update_l14(uint32_t m) {
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
             sh(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34) | 0x1000u));
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x74))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x74)) != 0) {
             sh(pv + 0x76, static_cast<uint16_t>(frame_scale_i(lw(L14_ADDR(0x00161534)))));
             sb(m + 0x20, 3);
             sh(pv + 0x74, static_cast<uint16_t>(frame_scale_i(60)));
@@ -178,7 +178,7 @@ void olt_class30_update_l14(uint32_t m) {
             moby_set_anim(m, 3, 0);
             sh(pv + 0x74, static_cast<uint16_t>(frame_scale_i(120)));
             sh(pv + 0x9c, static_cast<uint16_t>(frame_scale_i(20)));
-        } else if (lbu(pv + 0x8a) == 0 && timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x76))) != 0) {
+        } else if (lbu(pv + 0x8a) == 0 && timer_tick_i16(ee_ref<int16_t>(pv + 0x76)) != 0) {
             sb(pv + 0x8b, 1);
         }
         break;
@@ -194,7 +194,7 @@ void olt_class30_update_l14(uint32_t m) {
         vec3_add(aim, aim, lvd::shape_row(box + 0x30));
         swc1(m + 0x48, atan2_f(fpu_sub(aim.x, lwc1(m + 0x10)), fpu_sub(aim.y, lwc1(m + 0x14))));
 
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x9c)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x9c));
         if (ee_rem(lw(OV(0x0015f5cc)), lw(L14_ADDR(0x00161530))) == 0) {
             const int32_t barrel = rand_mod(3);
             Vec4 muzzle{};
@@ -225,7 +225,7 @@ void olt_class30_update_l14(uint32_t m) {
         const int32_t sel = target_select_any(m, tgt_addr, 34.0f);
         const bool lost = (sel == 2 || point_in_box(tgt_addr, lw(pv + 0x90)) == 0);
         ee_stack_free(0x50);
-        if (lost && timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x74))) != 0 &&
+        if (lost && timer_tick_i16(ee_ref<int16_t>(pv + 0x74)) != 0 &&
             (lbu(m + 0x70) & 2) != 0 && lbu(m + 0x52) == 3) {
             sh(pv + 0x76, static_cast<uint16_t>(frame_scale_i(lw(L14_ADDR(0x00161534)))));
             sb(m + 0x20, 3);
@@ -248,7 +248,7 @@ void olt_class30_update_l14(uint32_t m) {
         if (lh(pv + 0x74) < frame_scale_i(lw(L14_ADDR(0x0016150c)) >> 1)) {
             sw(m + 0x94, 0);
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x74))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x74)) != 0) {
             sb(m + 0x20, 1);
             swc1(m + 0x48, lwc1(pv + 0x84));
             sh(pv + 0x88, 0);

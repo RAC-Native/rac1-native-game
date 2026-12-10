@@ -65,7 +65,7 @@ void olt_class1193_update_l14(uint32_t m) {
         vec3_add(V(next), V(m + 0x10), V(vel));
         swc1(pv + 0x18, fpu_sub(lwc1(pv + 0x18), lwc1(pv + 0x1c)));
         if (lbu(m + 0x20) == 1 && lwc1(pv + 0x18) < 0.0f) sb(m + 0x20, 0);
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x28)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x28));
         if (lh(pv + 0x28) != 0) {  // three puffs of smoke along this frame's way
             for (int32_t k = 0; k < 3; ++k) {
                 lq_sq(sp + 0x40, m + 0x10);

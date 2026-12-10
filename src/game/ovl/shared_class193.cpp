@@ -120,7 +120,7 @@ void class193_update(uint32_t m) {
             sw(result, static_cast<uint32_t>(st));
             swc1(damage, d);
         }
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x26)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x26));
         if (lh(pv + 0x26) < frame_scale_i(0x2d) && hit != 0) {
             if (lhu(lwu(hit + 0x20) + 0xa6) - 0xb0u < 2u) swc1(hit + 0x2c, lh(pv + 0x26) != 0 ? 0.0f : 1.0f);
             call_group(m);
@@ -198,7 +198,7 @@ void class193_update(uint32_t m) {
         if (lw(pv + 0x38) != 0) sh(pv + 0x214, static_cast<uint32_t>(frame_scale_i(0xf0)));
         sw(pv + 0x38, 0);
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x208)));
-        swc1(pv + 0x1fc, timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x214))) == 0 ? 20.0f : 12.0f);
+        swc1(pv + 0x1fc, timer_tick_i16(ee_ref<int16_t>(pv + 0x214)) == 0 ? 20.0f : 12.0f);
         found = target_select_any(m, target, lwc1(pv + 0x1fc));
     }
     lq_sq(start, pos);

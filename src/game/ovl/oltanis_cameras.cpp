@@ -255,7 +255,7 @@ void olt_cam_type20_update_l14(uint32_t cam) {
         camera_fly_along_work_at(st).leg = static_cast<uint32_t>(leg);
         camera_fly_along_work_at(st).leg_fraction = frac;
     }
-    if (camera_fly_along_work_at(st).timer != 0 && timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_fly_along_work_at(st).timer.ee_addr()))) != 0) ended = 1;
+    if (camera_fly_along_work_at(st).timer != 0 && timer_tick_i16(ee_ref<int16_t>(camera_fly_along_work_at(st).timer.ee_addr())) != 0) ended = 1;
     if (lbu(d + 0x39) != 0) ended = 1;
     if (ended != 0) {  // the end: the field of view back, the camera given back, the group on the rail, 10 ahead of the hero
         set_view_angle(fpu_mul(camera_fly_along_work_at(st).start_fov, 0.5f));

@@ -674,8 +674,8 @@ void cam0_modes(uint32_t cam) {
     float r = sum * 5.0f;
     if (1.0f < r) r = 1.0f;
     r = 1.0f - r;
-    int16_t& slow = *static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(w3).f_12.ee_addr()));
-    int16_t& rest = *static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(w3).f_14.ee_addr()));
+    int16_t& slow = ee_ref<int16_t>(camera_follow_work_at(w3).f_12.ee_addr());
+    int16_t& rest = ee_ref<int16_t>(camera_follow_work_at(w3).f_14.ee_addr());
     if (r < lwc1(OV(0x00161d84))) camera_follow_work_at(w3).f_12 = static_cast<uint32_t>(frame_scale_i(0x20));
     if (camera_follow_work_at(w3).f_12 != 0) {
         if (timer_tick_i16(slow) != 0) camera_follow_work_at(w3).f_14 = static_cast<uint32_t>(frame_scale_i(0x2d));
@@ -858,7 +858,7 @@ void cam0_target_kind(uint32_t cam) {
         return;
     }
     if (camera_follow_work_at(t - 0x40).f_104 == 0xa) {
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(t - 0x40).f_114.ee_addr()))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(camera_follow_work_at(t - 0x40).f_114.ee_addr())) != 0) {
             set(camera_follow_work_at(t - 0x40).f_104, 0);
             blend_fs(OV(0x00161d54));
             return;
@@ -955,7 +955,7 @@ void cam0_target_offset(uint32_t cam, Vec4& out) {
         out = camera_follow_work_at(t - 0x40).v_50.ref();
         vec3_scale(a, f, vec3_dot(hero, f));
         vec3_sub(camera_follow_work_at(t - 0x40).target.ref(), hero, a);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(t - 0x40).f_114.ee_addr()))) == 0) return;
+        if (timer_tick_i16(ee_ref<int16_t>(camera_follow_work_at(t - 0x40).f_114.ee_addr())) == 0) return;
         const uint32_t k = camera_follow_work_at(t - 0x40).f_104;
         if (k == 9) {
             camera_follow_work_at(t - 0x40).f_104 = 0xa;
@@ -1018,7 +1018,7 @@ int32_t cam0_look_point(uint32_t cam, const Vec4& add, Vec4& out, uint32_t kind)
 // rates blended from the previous kind's (0x161d30 / 0x161d34) to the new (0x161d28 / 0x161d2c).
 void cam0_look_update(uint32_t cam, const Vec4& add) {
     const uint32_t t = work(cam) + 0x40;
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(work(cam)).f_106.ee_addr()))) != 0) camera_follow_work_at(t - 0x40).f_105 = camera_follow_work_at(t - 0x40).f_104;
+    if (timer_tick_i16(ee_ref<int16_t>(camera_follow_work_at(work(cam)).f_106.ee_addr())) != 0) camera_follow_work_at(t - 0x40).f_105 = camera_follow_work_at(t - 0x40).f_104;
     const float b = static_cast<float>(camera_follow_work_at(t - 0x40).f_106) * camera_follow_work_at(t - 0x40).f_108;
     alignas(16) Vec4 p;
     cam0_look_point(cam, add, p, camera_follow_work_at(t - 0x40).f_104);
@@ -1058,7 +1058,7 @@ void cam0_target_update(uint32_t cam) {
     vec3_add(camera_follow_work_at(t - 0x40).target.ref(), camera_follow_work_at(t - 0x40).target.ref(), camera_follow_work_at(w).v_50.ref());
     vec3_add(camera_follow_work_at(w).v_a0.ref(), across, f);
     vec3_scale(up, camera_view().axis.ref(), camera_follow_work_at(t - 0x40).height);
-    int16_t& n = *static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(t - 0x40).f_118.ee_addr()));
+    int16_t& n = ee_ref<int16_t>(camera_follow_work_at(t - 0x40).f_118.ee_addr());
     if (camera_follow_work_at(t - 0x40).flag_116 != 0) {
         const int16_t v = static_cast<int16_t>(camera_follow_work_at(t - 0x40).f_118.as<uint16_t>() + 1);
         camera_follow_work_at(t - 0x40).f_118 = static_cast<uint16_t>(v);
@@ -1528,7 +1528,7 @@ void cam0_collide(uint32_t cam) {
         camera_follow_work_at(col - 0x1d0).pull_in = len - lwc1(OV(0x00161cd0));
         camera_follow_work_at(col - 0x1d0).f_204 = static_cast<uint32_t>(frame_scale_i(0x7d0));
     }
-    int16_t& timer = *static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(col - 0x1d0).f_204.ee_addr()));
+    int16_t& timer = ee_ref<int16_t>(camera_follow_work_at(col - 0x1d0).f_204.ee_addr());
     bool ease = false;
     if (camera_follow_work_at(col - 0x1d0).f_20a != 0) {
         ease = true;
@@ -1895,7 +1895,7 @@ void cam0_aim(uint32_t cam) {
     if (camera_follow_work_at(t - 0x40).f_104 == 0xb) {
         vec3_sub(camera_at(cam).rows[0].ref(), hero_view().pos.ref(), camera_at(cam).position.ref());
         vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(tm - 0x20).blend.ee_addr())));
+        timer_tick_i16(ee_ref<int16_t>(camera_follow_work_at(tm - 0x20).blend.ee_addr()));
     } else {
         alignas(16) Vec4 a, look, here, d, b, c;
         vec3_scale(a, up, vec3_dot(camera_follow_work_at(w).v_80.ref(), up));
@@ -1941,7 +1941,7 @@ void cam0_aim(uint32_t cam) {
         }
     }
     if (camera_follow_work_at(tm - 0x20).blend != 0) {
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_follow_work_at(tm - 0x20).blend.ee_addr())));
+        timer_tick_i16(ee_ref<int16_t>(camera_follow_work_at(tm - 0x20).blend.ee_addr()));
         const float f = fpu_div(int_to_float(camera_follow_work_at(tm - 0x20).blend), int_to_float(frame_scale_i(lw(OV(0x00161d24)))));
         vec3_lerp(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), camera_at(cam).v_40.ref(), f);
         vec3_set_length(camera_at(cam).rows[0].ref(), camera_at(cam).rows[0].ref(), 1.0f);

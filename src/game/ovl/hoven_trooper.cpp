@@ -70,7 +70,7 @@ void trooper_hits(uint32_t m) {
         sh(pv + 0x240, static_cast<uint32_t>(frame_scale_i(0xf0)));
     }
     if (lbu(m + 0x20) != 0) {
-        const int32_t expired = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x240)));
+        const int32_t expired = timer_tick_i16(ee_ref<int16_t>(pv + 0x240));
         swc1(pv + 0x230, expired != 0 ? lwc1(pv + 0x28c) : 20.0f);
     }
     if (lwu(pv + 0x274) != 0 && lbu(m + 0x20) != 2) {

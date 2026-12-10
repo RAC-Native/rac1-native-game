@@ -313,7 +313,7 @@ void eud_class340_update_l4(uint32_t m) {
     sb(m + 0xa4, 0xff);
     if (lw(pv + 0x38) != 0) sh(pv + 0x136, static_cast<uint32_t>(frame_scale_i(0xf0)));
     sw(pv + 0x38, 0);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x136)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x136));
 
     // ---- sawing (its animation 7, frames 15 .. 44): its four saw joints (L4:0x161890) hurt the hero; hit, the
     // target holds the action timer at most a second
@@ -337,7 +337,7 @@ void eud_class340_update_l4(uint32_t m) {
         ee_stack_free(0x1a0);
         return;
     }
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x146)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x146));
 
     // ---- the states
     // A target in sight (and, unless alerted, inside its area): the first time the alert animation 6; within 2, the
@@ -587,7 +587,7 @@ void eud_class340_update_l4(uint32_t m) {
             set = 0;
         }
         if (!walk(kStepRadius)) set = 0;
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x144))) != 0 && set != lbu(m + 0x53)) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x144)) != 0 && set != lbu(m + 0x53)) {
             anim_to(m, set, 0xa);
             sh(pv + 0x144, static_cast<uint32_t>(frame_scale_i(0xf)));
         }

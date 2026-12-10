@@ -28,7 +28,7 @@ inline uint32_t moby_at(int32_t i) { return lwu(OV(0x0015ffd8)) + (static_cast<u
 
 // the timers (1 idle, 0 running, 2 expired)
 inline int32_t tick32(uint32_t a) { return timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(a))); }
-inline int32_t tick16(uint32_t a) { return timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(a))); }
+inline int32_t tick16(uint32_t a) { return timer_tick_i16(ee_ref<int16_t>(a)); }
 
 // the moby's byte of the level's row of the "gone for good" table (0x14c050 + the level x 16, at its +0xb0): 0xff gone
 inline uint32_t gone_byte(uint32_t m) { return lbu(0x0014c050 + (level_number() << 4) + lbu(m + 0xb0)); }

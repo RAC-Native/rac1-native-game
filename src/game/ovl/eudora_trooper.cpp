@@ -107,8 +107,8 @@ void eud_class427_update_l4(uint32_t m) {
     // ---- the hit (the weapons' mask 0x210000), ignored while +0xf0 runs
     const uint32_t hit = sub_0025a420(m, NOT_ADDR(0x210000), 0);
     int32_t reaction = moby_hit_react(m, hit, pv + 0x20, 0, hit_state, hit_dmg, 0, 4);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xf0)));
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xf2)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0xf0));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0xf2));
     if (hit != 0 && lbu(m + 0x20) < 11 && lh(pv + 0xf0) == 0) {
         swc1(hit_scale, 1.0f);
         const uint32_t src = lwu(hit + 0x20);

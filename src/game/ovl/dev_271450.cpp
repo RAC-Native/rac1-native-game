@@ -22,7 +22,7 @@ void dev_271450_1ff318(uint32_t p0, uint32_t p1, float pf12) {
 // and damping, and steps rotation and size.
 // orig: 0x00271450
 void devastator_271450_update(uint32_t m) {
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(m + 0xa))) != 0) {
+    if (timer_tick_i16(ee_ref<int16_t>(m + 0xa)) != 0) {
         free_particle(m);
         return;
     }

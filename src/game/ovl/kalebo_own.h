@@ -14,7 +14,7 @@ namespace rac1::kalebo {
 
 // orig: (host) the frame timers of the EE word / halfword at `a` (timer_tick_i32 / _i16: 1 idle, 0 running, 2 expired)
 inline int32_t tick32(uint32_t a) { return timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(a))); }
-inline int32_t tick16(uint32_t a) { return timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(a))); }
+inline int32_t tick16(uint32_t a) { return timer_tick_i16(ee_ref<int16_t>(a)); }
 
 // orig: (host) an EE stack frame of the original's size, for locals whose EE address the original passes to a callee
 struct Frame {

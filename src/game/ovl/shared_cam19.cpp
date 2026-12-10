@@ -234,7 +234,7 @@ void cam_type19_update(uint32_t cam) {
     }
     bool done = ended != 0;
     if (camera_fly_work_at(blk - 0x40).timer != 0) {
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(camera_fly_work_at(blk - 0x40).timer.ee_addr()))) != 0) done = true;
+        if (timer_tick_i16(ee_ref<int16_t>(camera_fly_work_at(blk - 0x40).timer.ee_addr())) != 0) done = true;
         else if (lw(d + 0x40) != 0 && camera_fly_work_at(blk - 0x40).timer < frame_scale_i(float_to_int(20.0f))) done = true;
     }
     if (lbu(d + 0x39) != 0) done = true;

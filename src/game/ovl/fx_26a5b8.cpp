@@ -11,7 +11,7 @@ namespace rac1 {
 // orig: 0x0026a5b8
 void fx_26a5b8_update(uint32_t m) {
     vec3_add(V(m + 0x10), V(m + 0x10), V(m + 0x20));
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(m + 0xa))) != 0) {
+    if (timer_tick_i16(ee_ref<int16_t>(m + 0xa)) != 0) {
         free_particle(m);
         return;
     }

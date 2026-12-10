@@ -202,18 +202,18 @@ void dropship_turrets_update(uint32_t m) {
         if (90.0f < hdist || 7.0f < hdz) sw(L12_ADDR(0x00161f34), 0);
 
         if ((lw(L12_ADDR(0x00161f00)) != 0 || near_alert) && 0.0f < lwc1(tpv + 0x80)) {
-            timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(tpv + 0x98)));
-            timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(tpv + 0x9c)));
+            timer_tick_i16(ee_ref<int16_t>(tpv + 0x98));
+            timer_tick_i16(ee_ref<int16_t>(tpv + 0x9c));
             if (lh(tpv + 0x98) == 0) {
                 if (angle_dist(lwc1(pv + static_cast<uint32_t>(attach_idx * 0x30) + 0x18), goal_yaw) < u2f(0x3d8efa35u)) {
                     sh(tpv + 0x9e, static_cast<uint32_t>(frame_scale_i(0x14)));
                 }
-                if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(tpv + 0x9e))) == 0) {
+                if (timer_tick_i16(ee_ref<int16_t>(tpv + 0x9e)) == 0) {
                     if (countdown_u8(tpv + 0x92) == 0 && countdown_u8(tpv + 0x93) != 0) {
                         moby_sound_start(0, 0, tur);
                         sb(tpv + 0x93, static_cast<uint8_t>(frame_scale_i(9)));
                     }
-                    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(tpv + 0x9c))) != 0) {
+                    if (timer_tick_i16(ee_ref<int16_t>(tpv + 0x9c)) != 0) {
                         moby_chain_point_v(tur, lh(tpv + 0x9a) + 1, V(sp + 0x0));
                         sh(tpv + 0x9a, lh(tpv + 0x9a) < 1 ? 1u : 0u);
                         const float shot_yaw = angle_add(lwc1(tur + 0x48), u2f(0x3fc90fdbu));

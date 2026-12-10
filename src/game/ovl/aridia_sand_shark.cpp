@@ -240,12 +240,12 @@ void shark_frame_l2(uint32_t m) {
     }
     bool rearm = true;
     if (lw(pv + 0x38) == 0) {
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x25c))) != 0) rearm = false;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x25c)) != 0) rearm = false;
         else rearm = vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 10.0f;
     }
     if (rearm) sh(pv + 0x25e, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 240.0f)))));
     sw(pv + 0x38, 0);
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x25e))) != 0) swc1(pv + 0x250, lwc1(pv + 0x24c));
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x25e)) != 0) swc1(pv + 0x250, lwc1(pv + 0x24c));
     else swc1(pv + 0x250, fpu_add(lwc1(pv + 0x24c), 5.0f));
 
     // ---- the hit

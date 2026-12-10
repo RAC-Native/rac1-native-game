@@ -314,7 +314,7 @@ void chicken_update(uint32_t m) {
         return done();
     }
 
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x64))) != 0) {  // a cluck
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x64)) != 0) {  // a cluck
         moby_sound_start(rand_mod(100) < 75 ? 0 : 1, 0, m);
         sh(pv + 0x64, static_cast<uint32_t>(rand_range(frame_scale_i(0x78), frame_scale_i(0x12c))));
     }
@@ -328,7 +328,7 @@ void chicken_update(uint32_t m) {
     switch (lbu(m + 0x20)) {
     case 1: {  // (0x002c9fa4) idle: pecking, now and then a step
         if ((lbu(m + 0x70) & 2) != 0) moby_anim_set(m, rand_mod(2) == 0 ? 1u : 0u, 0, frame_scale_i(5));
-        const bool ticked = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x66))) != 0;
+        const bool ticked = timer_tick_i16(ee_ref<int16_t>(pv + 0x66)) != 0;
         if (ticked && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < near) {
             heading_step(m, step, V(home), lwc1(FRAME_SCALE), size);
             blocked = chicken_step(m, home, step, size, fall);
@@ -348,7 +348,7 @@ void chicken_update(uint32_t m) {
     case 2: {  // (0x002ca21c) turning away from the hero
         turn_away(m, pv, away);
         chicken_step(m, home, home, size, fall);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x66))) != 0 &&
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x66)) != 0 &&
             vec2_distance(V(m + 0x10), hero_view().pos.ref()) < near) {
             heading_step(m, step, V(home), lwc1(FRAME_SCALE), size);
             const float floor = floor_probe_v(0.5f, V(step), 0);
@@ -386,7 +386,7 @@ void chicken_update(uint32_t m) {
         break;
     }
     case 4: {  // (0x002ca6c0) fleeing
-        const bool ticked = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x66))) != 0;
+        const bool ticked = timer_tick_i16(ee_ref<int16_t>(pv + 0x66)) != 0;
         if (ticked && fpu_mul(size, 4.0f) < vec2_distance(V(m + 0x10), hero_view().pos.ref())) {  // far: back to running
             turn_away(m, pv, away);
             heading_step(m, step, V(home), lwc1(FRAME_SCALE), size);

@@ -444,7 +444,7 @@ void tesla_2b94d0(uint32_t p0) {
         const uint32_t timer_addr = OV(0x00161658u) + h_off;
         const uint32_t arc_base = OV(0x001dba20u) + static_cast<uint32_t>(arc * 0x50);
 
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(timer_addr))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(timer_addr)) != 0) {
             sh(timer_addr, static_cast<uint32_t>(frame_scale_i(lh(OV(0x00161668u) + h_off))));
             sh(OV(0x00161660u) + h_off, 0);
 
@@ -564,9 +564,9 @@ void tesla_update(uint32_t m) {
                 sh(pv + 0x44, 0);
                 sh(pv + 0x46, 0);
             } else {
-                if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x3c))) != 0) {
-                    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x44)));
-                    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x46)));
+                if (timer_tick_i16(ee_ref<int16_t>(pv + 0x3c)) != 0) {
+                    timer_tick_i16(ee_ref<int16_t>(pv + 0x44));
+                    timer_tick_i16(ee_ref<int16_t>(pv + 0x46));
                     sub_00233db8(-1, 1);
                     sh(pv + 0x3c, static_cast<uint32_t>(frame_scale_i(10)));
                 }

@@ -243,7 +243,7 @@ void class1023_frame(uint32_t m) {
         sh(pv + 0x1d8, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(180.0f, 240.0f)))));
         sw(pv + 0x38, 0);
     }
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1d8)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x1d8));
     float sight = lwc1(pv + 0x1e4);
     if (lh(pv + 0x1d8) != 0) sight = fpu_add(sight, 6.0f);
     swc1(pv + 0x1dc, sight);

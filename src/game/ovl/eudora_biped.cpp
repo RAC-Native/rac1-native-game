@@ -101,7 +101,7 @@ void eud_class217_update_l4(uint32_t m) {
     lq_sq(sp + 0x70, pos);
     lq_sq(mark, target);
     near_camera(32.0f, 0x1a);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x404)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x404));
 
     // ---- the hit (the weapons' mask 0x210000)
     auto twitch = [&] {
@@ -204,7 +204,7 @@ void eud_class217_update_l4(uint32_t m) {
         ee_stack_free(0x1f0);
         return;
     }
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x402)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x402));
 
     // ---- the states
     // (the two strict comparisons of the original: they differ at the sight's edge)

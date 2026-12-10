@@ -466,7 +466,7 @@ void ril_class623_update_l5(uint32_t m) {
         const float accel = fpu_mul(dt2(), u2f(0x41490fdbu));  // (4 pi)
         yaw_seek(m + 0x48, pv + 0x290, heading_to(tgt), accel, accel, fpu_mul(dt(), u2f(0x41c90fdbu)));
         if ((lbu(m + 0x70) & 2) != 0 && lbu(m + 0x53) == 2) moby_anim_set(m, 7, 0, frame_scale_i(5));
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x2d0))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x2d0)) == 0) break;
         sb(m + 0x20, 8);
         sh(pv + 0x2d0, 0);
         anim_to(3, frame_scale_i(1));

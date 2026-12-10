@@ -94,7 +94,7 @@ void fly(uint32_t m, uint32_t pv, uint32_t from, uint32_t ahead, uint32_t apart)
             vec3_add(V(pos), V(pos), V(apart));
         }
     }
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x18))) != 0) sb(m + 0x20, 2);
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x18)) != 0) sb(m + 0x20, 2);
     swc1(m + 0x40, angle_wrap_mod(lwc1(pv)));
     swc1(m + 0x44, angle_wrap_mod(lwc1(pv + 4)));
     sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));

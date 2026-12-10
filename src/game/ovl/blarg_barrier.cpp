@@ -135,7 +135,7 @@ void blg_class1035_update_l6(uint32_t m) {
         sh(m + 0x34, lhu(m + 0x34) | 0x4000u);
         break;
     case 1: {
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x16)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x16));
         if (sub_0028d8c0(m, lw(pv + 0x10)) == 0) sw(pv + 0x10, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         barrier_bolts_l6(m);
         if (vec3_distance(V(pos), camera_view().position.ref()) < 48.0f) {  // (the camera's position)

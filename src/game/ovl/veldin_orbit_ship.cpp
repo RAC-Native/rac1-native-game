@@ -648,7 +648,7 @@ void vo_class1379_update_l17(uint32_t m) {
     case 7: {  // (0x002eda2c): the loss's countdown, then the hero lost
         hud_message_force(6, 0);
         sw(L17_ADDR(0x0015f608), 2);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x62))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x62)) == 0) break;
         visibomb_ball_203b78();
         sw(hero_view().moby + 0x98, 0);
         hero_lost();

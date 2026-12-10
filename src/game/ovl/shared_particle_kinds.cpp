@@ -32,7 +32,7 @@ void beam_particle_update(uint32_t p) {
             return;
         }
     }
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(p + 0xa))) != 0) {
+    if (timer_tick_i16(ee_ref<int16_t>(p + 0xa)) != 0) {
         free_particle(p);
         return;
     }

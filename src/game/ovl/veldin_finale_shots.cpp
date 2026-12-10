@@ -121,7 +121,7 @@ void vf_class41_update_l18(uint32_t m) {
     sh(rec + 0x1a, lhu(m + 0xa6));
     const uint32_t r = rec;
     if (segment_collide_v(V(pos), V(next), 0, lwu(pv + 0x14), static_cast<const uint32_t*>(ee_ram_ptr(r))) != 0 ||
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x10))) != 0) {
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x10)) != 0) {
         explosion_effect(m, pv, pos, 10, 6, 4, 0, 0, 0, -1, 0, 1.5f, 1.0f, 1.0f, 0.5f, 9.0f, 0.5f, 0.0f);
         moby_retire(m);
         return;

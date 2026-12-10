@@ -64,7 +64,7 @@ void class610_motes_update(uint32_t m) {
     for (int32_t k = 0; k < 48; ++k) {
         const uint32_t h = pv + (static_cast<uint32_t>(k) << 1);
         const uint32_t p = pv + 0x20u + (static_cast<uint32_t>(k) << 4);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(h + 0x320))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(h + 0x320)) != 0) {
             if (inside == 0 || k < 24) class610_mote_respawn(m, k, dir);
             continue;
         }
@@ -131,7 +131,7 @@ void olt_class610_update_l14(uint32_t m) {
         if (blown && hero_view().swinging == 0) blown = hero_view().half_30c.as<int16_t>() != 0;
         if (blown) blown = point_in_box_ref(hero_view().pos, lw(pv + 0x0)) != 0;
         if (blown) {
-            timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x50a)));
+            timer_tick_i16(ee_ref<int16_t>(pv + 0x50a));
             const float faded = fpu_mul(int_to_float(lh(pv + 0x50a)), lwc1(pv + 0x50c));
             sh(pv + 0xe, 1);
             const float force = fpu_mul(fpu_sub(1.0f, faded), fpu_mul(lwc1(pv + 0x8), lwc1(0x0015ed6cu)));
@@ -144,7 +144,7 @@ void olt_class610_update_l14(uint32_t m) {
     }
     // out of it: the last push dies away
     if (lh(pv + 0xe) == 0 || lh(pv + 0xc) == 0) return;
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xc))) != 0) {
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0xc)) != 0) {
         sh(pv + 0xe, 0);
         const int32_t fade = frame_scale_i(lh(pv + 0x508));
         sh(pv + 0x50a, static_cast<uint16_t>(fade));

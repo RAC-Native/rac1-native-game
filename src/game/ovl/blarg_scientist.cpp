@@ -109,7 +109,7 @@ void blg_class1105_update_l6(uint32_t m) {
         if (lbu(pv + 0x8) == 1 && point_in_box_ref(hero_view().pos, lw(pv + 0x168)) != 0) swc1(pv + 0xc, 16.0f);
         else swc1(pv + 0xc, 3.7f);
         if (group_walkers_down_l6(lw(pv + 0x170)) != 0 &&
-            timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x174))) != 0 && talk_update(m, pv) != 0) {
+            timer_tick_i16(ee_ref<int16_t>(pv + 0x174)) != 0 && talk_update(m, pv) != 0) {
             sb(m + 0x20, 2);
             if (lh(pv + 0x176) != 0) step_forward();
             // (the hero's walk-to: Ratchet put 2.2 in front of him when the scene ends; L6:0x272670, the shared port: batch 501)

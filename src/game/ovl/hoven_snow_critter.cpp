@@ -417,7 +417,7 @@ void hov_class238_update_l12(uint32_t m) {
             if (vec3_length(V(sp)) < lwc1(pv + 0x2ac) && abs_f(fpu_sub(lwc1(m + 0x18), lwc1(tgt + 0x18))) < 8.0f && rand_mod(0x13) == 0) {
                 tell_group(m, 1);
                 wake = true;
-            } else if ((lbu(m + 0xbc) & 1) != 0 && timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x2c8))) != 0) {
+            } else if ((lbu(m + 0xbc) & 1) != 0 && timer_tick_i16(ee_ref<int16_t>(pv + 0x2c8)) != 0) {
                 wake = true;
             } else if (lbu(m + 0xbc) == 7) {
                 wake = true;

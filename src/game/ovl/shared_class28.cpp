@@ -566,7 +566,7 @@ void class28_update(uint32_t m) {
         }
         case 1: {  // (L14:0x002b1b90) asleep: called (by its moby, while in range, its group settled) it wakes
             if (lw(pv + 0x114) == 2) return Exit::Done;
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x248))) == 0) return Exit::Done;
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x248)) == 0) return Exit::Done;
             if (class28_call(lwu(pv + 0x264)) == 0) return Exit::Done;
             if (class28_group_settled(m) == 0) return Exit::Done;
             sh(pv + 0x248, static_cast<uint32_t>(frame_scale_i(lw(t + 0x48))));
@@ -614,7 +614,7 @@ void class28_update(uint32_t m) {
                 fx1471_release(m);
                 return Exit::Turn;
             }
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x260))) == 0) return Exit::Turn;
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x260)) == 0) return Exit::Turn;
             if (class28_group_firing(lbu(m + 0x21)) >= 2) return Exit::Turn;
             if (fx1471_claim(m, 1, 0) == 0) return Exit::Turn;
             if (rand_mod(4) != 0) return Exit::Turn;
@@ -673,7 +673,7 @@ void class28_update(uint32_t m) {
             if (segment_collide_v(V(from), V(to), 0, m, static_cast<const uint32_t*>(ee_ram_ptr(rec))) != 0)
                 coll_vec_store(to, coll_hit_point());
             fx1471_set(m, frame, to);
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x262))) != 0) {
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x262)) != 0) {
                 anim(m, 6, 0xa);
                 sb(m + 0x20, 7);
                 fx1471_release(m);
@@ -743,7 +743,7 @@ void class28_update(uint32_t m) {
         case 13:  // (L14:0x002b1db4) waiting on its path, turned toward the target, until in range and its timer out
             seek(m + 0x48, pv + 0x23c, yaw_to(m, target));
             if (lw(pv + 0x114) == 2) return Exit::Turn;
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x248))) == 0) return Exit::Turn;
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x248)) == 0) return Exit::Turn;
             sb(m + 0x20, 3);
             anim(m, 3, 0xa);
             swc1(m + 0x58, 1.0f);

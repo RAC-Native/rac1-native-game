@@ -3,6 +3,7 @@
 
 #include <runtime/kernel/ee_types.h>
 #include <runtime/kernel/hot_inline.h>
+#include <runtime/kernel/vu0.h>
 #include <cstring>
 #include <stdexcept>
 #include <type_traits>
@@ -146,6 +147,7 @@ struct alignas(8) EeQuad {
     u32 w[4];
 };
 RAC1_EE_WORDS_ONLY(EeQuad);
+RAC1_EE_WORDS_ONLY(Vec4);  // (a VF register's four floats: laid out as EE memory)
 
 namespace ee_detail {
 // the host address of the access: a byte's or a halfword's moved within its word

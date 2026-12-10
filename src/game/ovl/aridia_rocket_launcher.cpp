@@ -83,7 +83,7 @@ void rocket_launcher_update_l2(uint32_t m) {
     launcher_sound_l2(m);
     switch (lbu(m + 0x20)) {
     case 0:
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 8))) == 0) return;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 8)) == 0) return;
         swc1(pv + 4, rand_range_f(0.0f, u2f(0x40490fd0u)));
         sb(m + 0x20, 1);
         moby_sound_start(4, 0, m);

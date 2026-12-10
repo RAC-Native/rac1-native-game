@@ -573,7 +573,11 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
     uint32_t size = static_cast<uint32_t>(lbu(src + 3)) | static_cast<uint32_t>(lbu(src + 4)) << 8 | static_cast<uint32_t>(lbu(src + 5)) << 16 |
                     static_cast<uint32_t>(lbu(src + 6)) << 24;
     uint32_t madr = src + 0x10, half = 0;
+#if defined(RAC1_EE_WORDS_BE)
+    using Qw = EeQuad;  // (copied as EE memory's words: img_bytes below reads the bytes at their swizzled offsets)
+#else
     struct Qw { uint64_t lo, hi; };
+#endif
     Qw img[0x400];  // the scratchpad's image, quadword by quadword (both halves written by the first two transfers)
     auto dma = [&] {  // spr_dma_to(half, madr, 0x200) into the image: 0x200 quadwords, even past the block's end
         for (uint32_t q = 0; q < 0x200u; ++q) img[((half + q * 16) & 0x3ff0u) >> 4] = ee_read<Qw>((madr + q * 16) & ~15u);
@@ -585,7 +589,7 @@ int32_t wad_decompress(uint32_t src, uint32_t dst) {
     const uint8_t* const img_bytes = reinterpret_cast<const uint8_t*>(img);
     auto inb = [img_bytes](uint32_t a) {  // a byte of the input at its scratchpad address
         const uint32_t o = a - 0x70000000u;
-        return o < 0x4000u ? static_cast<uint32_t>(img_bytes[o]) : static_cast<uint32_t>(lbu(a));
+        return o < 0x4000u ? static_cast<uint32_t>(img_bytes[ee_byte_addr(o)]) : static_cast<uint32_t>(lbu(a));
     };
     dma();
     madr += 0x2000;

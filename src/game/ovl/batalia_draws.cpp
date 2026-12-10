@@ -625,7 +625,7 @@ void bat_class671_draw_l8(uint32_t m) {
             }
         }
 
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x122))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x122)) != 0) {
             sh(pv + 0x122, static_cast<uint32_t>(frame_scale_i(lbu(pv + 0x121))));
             for (uint32_t i = 0; i < lbu(pv + 0x120); ++i) {
                 const uint32_t c_a = (static_cast<uint32_t>(lbu(pv + 0x117)) << 24) |

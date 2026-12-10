@@ -58,7 +58,7 @@ void qua_class221_update_l15(uint32_t m) {
         break;
     }
     case 1: {  // (0x002c2a7c)
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x80))) == 0) return;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x80)) == 0) return;
         if (!(vec3_distance(camera_view().position.ref(), V(m + 0x10)) < 42.0f)) return;
 
         const uint8_t grp = lbu(m + 0x21);
@@ -139,7 +139,7 @@ void qua_class221_update_l15(uint32_t m) {
             const uint32_t col = lwu(L15_ADDR(0x001619ecu));
             spawn_particle_15_v(pos, vel, col, col, life, 1, 40000.0f);
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x80))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x80)) != 0) {
             const uint32_t anim = static_cast<uint32_t>((static_cast<int32_t>(lh(pv + 0x82)) << 1) + 3);
             moby_anim_set(m, anim, 0, frame_scale_i(6));
             sb(m + 0x20, 5);

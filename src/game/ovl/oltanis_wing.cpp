@@ -45,7 +45,7 @@ bool wing_outside_level(const Vec4& p) {
 // orig: L14:0x002bac78
 void olt_class81_update_l14(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x10))) != 0) {
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x10)) != 0) {
         wing_retire(m);
         return;
     }

@@ -119,7 +119,7 @@ void umb_class1041_update_l7(uint32_t m) {
         }
     } else if (st == 2) {
         next_rest = true;
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xb8))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0xb8)) != 0) {
             sh(pv + 0xb8, static_cast<uint32_t>(frame_scale_i(7)));
             // fires when shown, or the camera within 40 (within 90 every other volley)
             bool fire = lbu(m + 0x31) != 0;

@@ -198,7 +198,11 @@ RAC1_HOT_INLINE void lq_sq(uint32_t dst, uint32_t src) {  // 128-bit aligned cop
 }
 // the 16 bytes at EE `src & ~15` read at once (lq_sq's read) as a vector value
 RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
+#if defined(RAC1_EE_WORDS_BE)  // (a big-endian host: the quadword's four words as they lie, EE memory's layout - a vector's floats)
+    using Qw = EeQuad;
+#else
     struct Qw { uint64_t lo, hi; };
+#endif
     const Qw q = ee_read<Qw>(src & ~15u);
     Vec4 v;
     std::memcpy(&v, &q, 16);
@@ -206,7 +210,11 @@ RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
 }
 // a vector value's 16 bytes written at EE `dst & ~15` at once (lq_sq's write)
 RAC1_HOT_INLINE void sq_v(uint32_t dst, const Vec4& v) {
+#if defined(RAC1_EE_WORDS_BE)  // (as lq_v)
+    using Qw = EeQuad;
+#else
     struct Qw { uint64_t lo, hi; };
+#endif
     Qw q;
     std::memcpy(&q, &v, 16);
     ee_write<Qw>(dst & ~15u, q);

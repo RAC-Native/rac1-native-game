@@ -242,7 +242,7 @@ void birdbot_update_l1(uint32_t m) {
         sw(hit_state, static_cast<uint32_t>(st));
         swc1(hit_dmg, dmg);
     }
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x26)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x26));
     if (hit != 0 && lh(pv + 0x26) == 0) {
         const uint32_t src = lwu(hit + 0x20);
         const uint32_t from = (src == 0 || src == hero_view().slots[0].moby) ? hero_view().pos.ee_addr() : src + 0x10;
@@ -309,7 +309,7 @@ void birdbot_update_l1(uint32_t m) {
     sb(m + 0xa4, 0xff);
     if (lw(pv + 0x38) != 0) sh(pv + 0x1e2, static_cast<uint32_t>(frame_scale_i(0x258)));
     sw(pv + 0x38, 0);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1e2)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x1e2));
 
     // ---- the pieces the states share
     auto path_point = [&](uint32_t fol, int32_t i) { return lwu(fol + 0x10) + static_cast<uint32_t>(i) * 16 + 0x10; };
@@ -500,7 +500,7 @@ void birdbot_update_l1(uint32_t m) {
                 vec3_set_length(V(vb), V(vel), fpu_mul(dt_sq(), 5.0f));
                 vec3_add(V(vel), V(vel), V(vb));
             }
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1ec))) == 0) swc1(pv + 0x1d8, vz);
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x1ec)) == 0) swc1(pv + 0x1d8, vz);
             vec3_add(V(pos), V(pos), V(vel));
             arrived = vec3_distance(V(pos), lvd::shape_row(cam_point())) < fpu_mul(dt(), 10.0f);
         } else {

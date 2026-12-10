@@ -358,7 +358,7 @@ void hov_class1267_update_l12(uint32_t m) {
         if (lwc1(pv + 0x74) < min_p) swc1(pv + 0x74, min_p);
         quat_from_axis_angle(V(pv + 0x10), 1, -lwc1(pv + 0x74));
         if ((lbu(m + 0x70) & 2u) != 0) moby_anim_set(m, 5, 0, 1);
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x70)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x70));
 
         if ((lwu(0x0013cae0) & 0xa0u) != 0 && lh(pv + 0x70) == 0) {
             moby_anim_set(m, (lwu(pv + 0x80) ^ 1u) != 0 ? 3u : 4u, 0, 1);
@@ -420,7 +420,7 @@ void hov_class1267_update_l12(uint32_t m) {
         break;
     case 7: {  // (0x00304010)
         draw_callback_add(L12_ADDR(0x00304d98), m);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xae))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0xae)) != 0) {
             const float r = rand_range_f(lwc1(L12_ADDR(0x00161e60)), lwc1(L12_ADDR(0x00161e64)));
             const float half_sixth = u2f(0x3f060a92u);
             const float yaw = angle_add(camera_view().angles.z, rand_range_signed_f(0.0f, half_sixth));
@@ -437,7 +437,7 @@ void hov_class1267_update_l12(uint32_t m) {
                              u2f(0x3f333333u), 0.0f);
             sh(pv + 0xae, static_cast<uint32_t>(frame_scale_i(rand_range(5, 0xd))));
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xac))) != 0) hero_lost();
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0xac)) != 0) hero_lost();
         break;
     }
     case 8:  // (0x00304198)

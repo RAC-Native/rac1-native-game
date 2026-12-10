@@ -66,7 +66,7 @@ void nov_2fac80_l1() {
 void nov_class730_update_l1(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     nov_2fac80_l1();
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 8)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 8));
     auto open_anim = [m] {
         if (lbu(m + 0x53) != 2) moby_anim_set(m, 2, 0, frame_scale_i(20));
     };

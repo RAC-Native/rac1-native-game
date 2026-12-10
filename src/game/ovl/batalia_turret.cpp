@@ -107,7 +107,7 @@ void bat_class440_update_l8(uint32_t m) {
 
     lq_sq(seat, pos);
     swc1(seat + 8, fpu_add(lwc1(seat + 8), 0.4f));
-    const int32_t ready = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x42)));
+    const int32_t ready = timer_tick_i16(ee_ref<int16_t>(pv + 0x42));
     const uint32_t ride = lbu(m + 0xbc);
 
     if (ready != 0 && ride == 1) {
@@ -251,7 +251,7 @@ void bat_class440_update_l8(uint32_t m) {
             if (lock != 0) sw(pv + 0xa0, lock - 1u);
         }
 
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x40)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x40));
         if ((lwu(0x0013cae0) & 0x20u) != 0 && lh(pv + 0x40) == 0) {
             const bool left = lh(pv + 0x54) == 1;
             const uint32_t shot_vel = sp + 0x30, muzzle = sp + 0x40, spark_vel = sp + 0x50, rnd = sp + 0x60;
@@ -287,7 +287,7 @@ void bat_class440_update_l8(uint32_t m) {
             spawn_particle_1b(muzzle, shot_vel, 0x2f4f7f7fu, static_cast<uint32_t>(flash_life), 500000.0f);
         }
 
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x52))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x52)) != 0) {
             camera_flag_88();
             mat3_transform(V(sp + 0x30), V(L8_ADDR(0x00161b50)), M(m + 0xc0));
             vec3_add(V(sp + 0x30), V(sp + 0x30), V(pos));
@@ -296,7 +296,7 @@ void bat_class440_update_l8(uint32_t m) {
         }
         draw_callback_add(L8_ADDR(0x002deee0), m);
 
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x5c))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x5c)) != 0) {
             bool clear = true;
             for (uint32_t i = 0; i < 8; ++i) {
                 const uint32_t shot = lwu(pv + 0x60 + i * 4);

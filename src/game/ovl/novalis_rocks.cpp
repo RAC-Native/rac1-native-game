@@ -36,7 +36,7 @@ struct Frame {
 
 float dt() { return lwc1(0x0015ed6c); }     // the frame's time scale
 float dt_sq() { return lwc1(0x0015ed70); }  // (its square)
-int32_t tick16(uint32_t a) { return timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(a))); }  // 1 idle, 0 running, 2 expired
+int32_t tick16(uint32_t a) { return timer_tick_i16(ee_ref<int16_t>(a)); }  // 1 idle, 0 running, 2 expired
 int32_t tick32(uint32_t a) { return timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(a))); }
 
 // the moby's story flag (its index +0xb2): the level's byte (Novalis's 0x1bb6b0 + index + 0x454), or the bit of the

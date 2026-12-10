@@ -19,7 +19,7 @@ namespace rac1 {
 // orig: L3:0x002bae48 L16:0x002c3be8
 void class235_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xe))) != 0) {
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0xe)) != 0) {
         moby_retire(m);
         return;
     }

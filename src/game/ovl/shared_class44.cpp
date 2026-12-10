@@ -160,9 +160,9 @@ void class44_update(uint32_t m) {
         sb(m + 0x7f, 0x16);
     }
     if (hero_view().state.as<uint32_t>() == HERO_DEAD) sh(pv + 0x156, 0);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x154)));
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x156)));
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x19c)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x154));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x156));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0x19c));
     if (lh(pv + 0x156) != 0 && lw(pv + 0x128) != -1) {  // alerted: its alarm kept up while it is
         const uint32_t alarm = moby_at(lw(pv + 0x128));
         if (lwu(lwu(alarm + 0x78) + 8) != 0) class408_raise(alarm, 0xb4);
@@ -173,7 +173,7 @@ void class44_update(uint32_t m) {
     // the ally to look at, found now and then (calling, or one time in 150 frames' worth)
     auto look_for_ally = [m, pv](bool& turned) {
         turned = false;
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x196))) == 0) return;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x196)) == 0) return;
         const uint32_t ally = class44_find_ally(m);
         sw(pv + 0x190, ally);
         if (ally == 0) return;

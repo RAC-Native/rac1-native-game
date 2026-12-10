@@ -520,7 +520,7 @@ void olt_class31_update_l14(uint32_t m) {
             class31_prepare_retreat(m);
             break;
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x102))) != 0 && lbu(m + 0x53) != 2) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x102)) != 0 && lbu(m + 0x53) != 2) {
             sb(m + 0x20, 5);
             sh(pv + 0x102, static_cast<uint16_t>(frame_scale_i(lw(L14_ADDR(0x0016155c)))));
             swc1(pv + 0x104, 0.0f);
@@ -544,7 +544,7 @@ void olt_class31_update_l14(uint32_t m) {
             sh(pv + 0x102, static_cast<uint16_t>(frame_scale_i(lw(L14_ADDR(0x00161560)))));
             break;
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x102))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x102)) != 0) {
             swc1(pv + 0x104, cur_yaw);
             sb(m + 0x20, 6);
             moby_set_anim(m, 1, 0);

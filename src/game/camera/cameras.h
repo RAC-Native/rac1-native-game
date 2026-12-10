@@ -1180,7 +1180,12 @@ public:
     // words among them lent until the game frame ends)
     [[gnu::always_inline]] uint32_t ee_addr(uint32_t n) const { return cam_detail::addr<B>(off_, n); }
     // the field as a host reference, for a callee that takes one: the EE memory's bytes (ee), the object's (native)
-    [[gnu::always_inline]] T& ref() const { return *reinterpret_cast<T*>(cam_detail::host<B>(off_, sizeof(T))); }
+    [[gnu::always_inline]] T& ref() const {
+        // (in EE memory, a byte or a halfword at its swizzled place on a big-endian host, ee_ref; the same address elsewhere)
+        if constexpr (sizeof(T) < 4)
+            if (!cam_detail::native<B>(off_, sizeof(T))) return ee_ref<T>(cam_detail::at<B>(off_));
+        return *reinterpret_cast<T*>(cam_detail::host<B>(off_, sizeof(T)));
+    }
     // the host bytes of `n` bytes from the field on, for a callee that reads or writes a block from it in place of its EE
     // address: the EE memory's bytes (ee), the object's (native; no EE address handed out)
     [[gnu::always_inline]] uint8_t* bytes(uint32_t n) const { return cam_detail::host<B>(off_, n); }

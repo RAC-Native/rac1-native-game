@@ -475,7 +475,7 @@ void decoy_object_update(uint32_t m) {
 
         decoy_obj_2c40a0(m);
         (void)timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(dpv + 0x5c)));
-        (void)timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(dpv + 0x6c)));
+        (void)timer_tick_i16(ee_ref<int16_t>(dpv + 0x6c));
 
         if (hit != 0) {
             const uint32_t attacker = lwu(hit + 0x20);
@@ -580,7 +580,7 @@ void decoy_object_update(uint32_t m) {
         if (cur_s < max_s) {
             swc1(m + 0x2c, fpu_add(cur_s, fpu_mul(lwc1(0x0015ed60u), u2f(0x3ca3d70au))));
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(dpv + 0x44))) == 0) return;
+        if (timer_tick_i16(ee_ref<int16_t>(dpv + 0x44)) == 0) return;
 
         if (lbu(m + 0x53) != 0) {
             moby_anim_set(m, 0, 0, frame_scale_i(0x3c));
@@ -599,7 +599,7 @@ void decoy_object_update(uint32_t m) {
         if ((lbu(m + 0x70) & 2u) != 0) {
             swc1(m + 0x58, 0.0f);
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(dpv + 0x44))) != 0 || (lbu(m + 0x70) & 2u) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(dpv + 0x44)) != 0 || (lbu(m + 0x70) & 2u) != 0) {
             sb(m + 0x20, 6);
         }
         return;

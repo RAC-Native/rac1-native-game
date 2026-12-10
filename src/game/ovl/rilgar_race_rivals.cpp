@@ -339,7 +339,7 @@ void ril_class717_update_l5(uint32_t m) {
             sw(pv + 0x26c, 0);
         }
         swc1(pv + 0x208, fpu_add(lwc1(pv + 0x208), lwc1(pv + 0x24c)));
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x25a))) != 0) {  // racing: its speed by its place
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x25a)) != 0) {  // racing: its speed by its place
             float target = floor < lwc1(pv + 0x208) ? fpu_mul(dt(), 19.0f) : lwc1(pv + 0x238);
             if (hero_view().race_frames.as<int32_t>() < frame_scale_i(0x2bc)) target = fpu_add(target, fpu_mul(dt(), 3.0f));  // (the first 700 frames)
             const int32_t place = hero_view().racer_places[lwu(pv + 0x250)];

@@ -93,7 +93,7 @@ void eud_class466_update_l4(uint32_t m) {
 
     // ---- the stops at its boxes (not the Transport Ship, class 484)
     if (lh(m + 0xa6) != 0x1e4) {
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x14a)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x14a));
         auto box = [&] { return lvd::box(lvd::BOXES, static_cast<int32_t>(lbu(pv + 0x148))); };
         auto turn_to = [&](float heading) {
             yaw_turn_damped(m, pv + 0x7c, heading, fpu_mul(dt_sq(), u2f(0x3f860a92u)), fpu_mul(dt_sq(), kPi), fpu_mul(dt(), kPi));

@@ -55,7 +55,7 @@ uint32_t candidates() {
 }
 
 // a pvar timer word ticked (timer_tick_i16 / _i32 on EE memory)
-int32_t tick16(uint32_t a) { return timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(a))); }
+int32_t tick16(uint32_t a) { return timer_tick_i16(ee_ref<int16_t>(a)); }
 int32_t tick32(uint32_t a) { return timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(a))); }
 
 // the yaw from the moby to `to` (a moby)

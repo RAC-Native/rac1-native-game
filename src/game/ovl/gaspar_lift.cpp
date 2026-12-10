@@ -81,7 +81,7 @@ void gas_class1150_update_l9(uint32_t m) {
     }
     const uint32_t pos = m + 0x10;
     const Vec4 old = V(pos);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xba)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0xba));
     if (lbu(m + 0x20) == 0) {  // set up at its first end
         const uint32_t first = lbu(pv + 0xa0);
         sb(pv + 0x28, 4);

@@ -116,7 +116,7 @@ void class886_update(uint32_t m) {
     case 7: {
         const uint32_t idx = lbu(m + 0xb0);
         if (idx != 0xff && !collected(idx)) checkpoint_mark_collected(idx);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xc))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0xc)) == 0) break;
         sh(pv + 0xc, static_cast<uint32_t>(frame_scale_i(0x14)));
         const int32_t step = lh(pv + 0xe);
         if (step == 1) {

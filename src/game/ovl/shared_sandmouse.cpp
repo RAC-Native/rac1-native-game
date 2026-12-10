@@ -116,7 +116,7 @@ void class1633_update(uint32_t m) {
         sb(rec + 0x19, 1);
         sh(rec + 0x1a, lhu(m + 0xa6));
         sb(rec + 0x18, 1);
-        leave = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x14))) != 0;
+        leave = timer_tick_i16(ee_ref<int16_t>(pv + 0x14)) != 0;
     }
     if (leave) {
         moby_retire(m);
@@ -383,7 +383,7 @@ uint32_t sandmouse_find_target(uint32_t m, uint32_t from, uint32_t angles, float
 
 // orig: L1:0x0030d5f0 L2:0x002f0638 L3:0x002e1020 L4:0x002e6080 L5:0x0031deb8 L6:0x0030a538 L8:0x0030a2d8 L11:0x0031beb0 L12:0x00309da0 L14:0x00309338
 void sandmouse_shoot(uint32_t m, uint32_t pv) {
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x54))) == 0) return;
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x54)) == 0) return;
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t from = sp, at = sp + 0x10, ahead = sp + 0x20;
     const uint32_t t = sandmouse_tunings();
@@ -690,7 +690,7 @@ void sandmouse_update(uint32_t m) {
         }
         case 6: {  // (L2:0x002f1be4) burrowing back: dust, spinning, fading; at the end at home (7)
             stop_sound(m, pv);
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x52))) != 0) {
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x52)) != 0) {
                 sb(m + 0x23, 0x80);
                 lq_sq(m + 0x10, pv + 0x30);
                 lq_sq(pv, pv + 0x30);

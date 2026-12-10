@@ -26,7 +26,7 @@ namespace {
 uint32_t level_moby(int32_t index) { return lwu(L14_ADDR(0x0015ffd8)) + (static_cast<uint32_t>(index) << 8); }
 
 // the ease of the speed by the timer +0x20c: from `from` toward `to` (the original's two forms)
-void ease_tick(uint32_t pv) { timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x20c))); }
+void ease_tick(uint32_t pv) { timer_tick_i16(ee_ref<int16_t>(pv + 0x20c)); }
 float ease_t(uint32_t pv) { return fpu_mul(int_to_float(lh(pv + 0x20c)), lwc1(pv + 0x210)); }
 
 }  // namespace

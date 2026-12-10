@@ -315,7 +315,7 @@ void vo_class1382_update_l17(uint32_t m) {
         if (fpu_mul(dt(), u2f(0x3db2b8c2u)) < abs_f(lwc1(pv + 0x1dc))) anim_to(lwc1(pv + 0x1dc) < 0.0f ? 4 : 5);  // (5 degrees)
         else anim_to(3);
         swc1(m + 0x58, u2f(0x3fd9999au));  // (1.7)
-        if (lbu(pv + 0x1e4) == 2 && (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1e2))) != 0 || hero_view().form != 3)) {
+        if (lbu(pv + 0x1e4) == 2 && (timer_tick_i16(ee_ref<int16_t>(pv + 0x1e2)) != 0 || hero_view().form != 3)) {
             if (rand_mod(3) == 0) anim_to(2);
             else guard();
             break;

@@ -599,7 +599,7 @@ void morph_update(uint32_t m) {
         ready = false;
     }
 
-    (void)timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1cu)));
+    (void)timer_tick_i16(ee_ref<int16_t>(pv + 0x1cu));
     const uint32_t move_state = hero_view().substate.as<uint32_t>();
     const bool allowed_state = (move_state < 2u || move_state == 0xcu || move_state == 4u || move_state == 5u);
     const bool firing = allowed_state && ((lwu(PAD_HELD) & hero_view().slots[0].button) != 0u) && !mode_is_3 && ready;

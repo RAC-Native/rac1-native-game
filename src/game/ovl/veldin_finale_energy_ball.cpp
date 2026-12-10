@@ -299,7 +299,7 @@ void vf_ball_arc_l18(uint32_t m) {
         }
         const uint32_t timer = branch_timer(j);
         const uint32_t p0 = branch(j);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(timer))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(timer)) != 0) {
             sh(timer, static_cast<uint32_t>(frame_scale_i(lh(branch_length(j)))));
             sh(branch_fade(j), 0);
             const float pitch = rand_range_signed_f(u2f(0x3f060a92u), u2f(0x3f860a92u));

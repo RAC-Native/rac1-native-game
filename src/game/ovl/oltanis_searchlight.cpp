@@ -227,7 +227,7 @@ void class8_hover_sway(uint32_t m) {
     sub_00262b80(m, pv + 0x1a8, pv + 0x1ac, lwc1(L14_ADDR(0x001613b0)), lwc1(L14_ADDR(0x001613b4)),
                  lwc1(L14_ADDR(0x001613b8)));
     if (lbu(m + 0x20) == 1) {
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1b4))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x1b4)) != 0) {
             sh(pv + 0x1b4, static_cast<uint16_t>(frame_scale_i(lw(L14_ADDR(0x001613bc)))));
             float delta = lwc1(L14_ADDR(0x001613c0));
             if (rand_mod(2) != 0) delta = -delta;
@@ -578,7 +578,7 @@ void olt_class8_update_l14(uint32_t m) {
                 class8_body_follow_spot(m);
 
                 const bool tgt_dead = (static_cast<int8_t>(lbu(lwu(pv + 0x18c) + 0x20)) < 0);
-                if (tgt_dead || timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1f2))) != 0) {
+                if (tgt_dead || timer_tick_i16(ee_ref<int16_t>(pv + 0x1f2)) != 0) {
                     swc1(pv + 0x8c, 0.0f);
                     sw(pv + 0x80, 0);
                     sh(pv + 0x208, 0);
@@ -754,7 +754,7 @@ void olt_class8_update_l14(uint32_t m) {
             moby_retire(m);
             return;
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1f0))) != 0 ||
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x1f0)) != 0 ||
             sphere_collide(m + 0x10, 0.5f, 0, m) != 0) {
             explosion_effect(m, pv + 0x40, m + 0x10, 5, 2, 4, 1, 1, 5, -1, 0, 2.0f, 1.0f, 2.0f, 1.0f, 9.0f, 1.0f, 15.0f);
             moby_retire(m);

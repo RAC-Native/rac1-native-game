@@ -112,7 +112,7 @@ void gas_class1201_update_l9(uint32_t m) {
     swc1(seat + 8, fpu_add(lwc1(seat + 8), 0.4f));
     if (!(lbu(m + 0x20) < 4)) {
         bool mount = false;
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x42))) != 0 && lbu(m + 0xbc) == 1 && !hero_busy() &&
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x42)) != 0 && lbu(m + 0xbc) == 1 && !hero_busy() &&
             hero_view().state != 0x3d)
             mount = true;
         if (mount) {  // the hero seated
@@ -250,7 +250,7 @@ void gas_class1201_update_l9(uint32_t m) {
                 barrel(m, pv, sp, 2, 3);
             }
             // the camera at its gun once its delay ran out
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x52))) != 0) {
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x52)) != 0) {
                 moby_update_transform(m);
                 sh(m + 0x34, lhu(m + 0x34) | 4);
                 camera_flag_88();

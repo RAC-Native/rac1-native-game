@@ -142,7 +142,7 @@ void umb_class1126_update_l7(uint32_t m) {
                 }
             }
             swc1(m + 0x48, angle_wrap_mod(fpu_add(lwc1(pv + 0x80), lwc1(pv + 0x88))));
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x7c))) == 0) return;
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x7c)) == 0) return;
 
             if (lbu(m + 0xbc) == 0) {
                 if (lw(pv + 0x98) == 0 || (lhu(pv + 0x9c) & 1u) != 0) {
@@ -161,11 +161,11 @@ void umb_class1126_update_l7(uint32_t m) {
                 }
                 if (lw(pv + 0x98) == 0) {
                     sh(pv + 0x9c, lhu(pv + 0x9c) ^ 1u);
-                } else if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x9c))) != 0) {
+                } else if (timer_tick_i16(ee_ref<int16_t>(pv + 0x9c)) != 0) {
                     sb(m + 0xbc, 1);
                     sh(pv + 0x9c, lhu(pv + 0x98));
                 }
-            } else if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x9c))) != 0) {
+            } else if (timer_tick_i16(ee_ref<int16_t>(pv + 0x9c)) != 0) {
                 sb(m + 0xbc, 0);
                 sh(pv + 0x9c, lhu(pv + 0x94));
             }
@@ -189,7 +189,7 @@ void umb_class1126_update_l7(uint32_t m) {
                 moby_anim_set(m, 4, 0, 1);
             }
             swc1(m + 0x48, angle_add(lwc1(m + 0x48), fpu_mul(lwc1(0x0015ed6c), four_pi)));
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x7c))) != 0) {
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x7c)) != 0) {
                 sh(pv + 0x7c, static_cast<uint32_t>(frame_scale_i(0xb4)));
                 sb(m + 0x20, 3);
             }
@@ -214,7 +214,7 @@ void umb_class1126_update_l7(uint32_t m) {
             } else {
                 swc1(m + 0x48, angle_wrap_mod(fpu_add(lwc1(pv + 0x80), lwc1(pv + 0x88))));
             }
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x7c))) != 0) {
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x7c)) != 0) {
                 moby_sound_start(2, 0, m);
                 if (lbu(m + 0x53) != 3) moby_anim_set(m, 3, 0, 5);
                 sb(m + 0x20, 4);

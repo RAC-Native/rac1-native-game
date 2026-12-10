@@ -682,7 +682,7 @@ void gml_class69_update_l13(uint32_t m) {
     }
     case 7: {  // (0x002bbdbc): the loss's countdown, then the hero lost (no help message or dialogue running)
         sw(L13_ADDR(0x0015f608), 2);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x62))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x62)) == 0) break;
         if (lw(0x00151720) != 0 || lw(0x001516ec) != -1) break;
         hero_lost();
         hydro_2eac18(0);

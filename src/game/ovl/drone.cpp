@@ -265,7 +265,7 @@ void drone_update(uint32_t m) {
             int32_t kind = 0;
             if (by != 0 && lwu(by + 0x24) != 0) kind = lh(lwu(by + 0x24) + 0x46);
             if (kind >= 5 && kind < 9) {
-                if (by == 0 || lh(by + 0xa6) != 0x4d6 || timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x56))) != 0)
+                if (by == 0 || lh(by + 0xa6) != 0x4d6 || timer_tick_i16(ee_ref<int16_t>(pv + 0x56)) != 0)
                     sb(m + 0x20, 4);
             }
         }

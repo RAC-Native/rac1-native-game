@@ -217,7 +217,7 @@ void kerwan_class578_update_l3(uint32_t m) {
         const uint32_t goal_off = (static_cast<uint32_t>(lw(fol)) << 4) + 0x10;
         doomlet_259028_v(m, pv + 0xd0, lvd::path_row(path() + goal_off), pv + 0x40);
         swc1(m + 0x58, lwc1(L3_ADDR(0x0016191c)));
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x156)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x156));
         if (vec3_distance(V(m + 0x10), lvd::path_row(path() + goal_off)) < 1.0f) {
             bool advance = true;
             if (lh(pv + 0x156) == 0) {
@@ -236,7 +236,7 @@ void kerwan_class578_update_l3(uint32_t m) {
             }
             if (advance) sw(fol, static_cast<uint32_t>(step()));
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x154))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x154)) == 0) break;
         // the spread: five mines across its side axis (+0xd0), thrown back (+0xc0) and out, each a bit up
         sh(pv + 0x154, static_cast<uint32_t>(frame_scale_i(lw(L3_ADDR(0x00161918)))));
         const uint32_t at = sp + 0x70, vel = sp + 0x80, back = sp + 0x90;

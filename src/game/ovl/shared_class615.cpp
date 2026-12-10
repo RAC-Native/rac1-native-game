@@ -526,7 +526,7 @@ void class615_update(uint32_t m) {
                     }
                 } else if (unlit == SLOTS) {
                     // solved: the timer runs out to the next state
-                    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x10))) != 0) sb(m + 0x20, 3);
+                    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x10)) != 0) sb(m + 0x20, 3);
                 } else if ((ld(PAD + 0x1c0) & 0x0000a00000000000ull) != 0) {
                     // the stick turns the active ring
                     sh(pv + 0x11e, lhu(pv + 0x11e) | 1);

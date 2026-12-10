@@ -163,7 +163,7 @@ void trooper_hits_l3(uint32_t m) {
         sh(pv + 0x252, static_cast<uint32_t>(frame_scale_i(0xf0)));
     }
     const float sight = lwc1(pv + 0x26c);
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x252))) == 0) swc1(pv + 0x270, fpu_add(sight, 5.0f));
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x252)) == 0) swc1(pv + 0x270, fpu_add(sight, 5.0f));
     else swc1(pv + 0x270, sight);
     int32_t state = 0;
     float damage = 0.0f;
@@ -540,7 +540,7 @@ void kerwan_class574_update_l3(uint32_t m) {
         }
         if (strike_if_close()) break;
         if (!(dist < lwc1(pv + 0x270)) || !(abs_f(fpu_sub(lwc1(T + 8), lwc1(m + 0x18))) < 10.0f)) break;
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x250))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x250)) == 0) break;
         if (!(angle_dist(lwc1(m + 0x48), heading_to(m, lwc1(T), lwc1(T + 4))) < kQuarterPi)) break;
         if (lbu(m + 0x31) == 0) break;  // (the original skips the aim when it is not always drawn)
         sb(m + 0x20, 4);
@@ -608,7 +608,7 @@ void kerwan_class574_update_l3(uint32_t m) {
             }
             if (turn_check()) break;
             if (dist < lwc1(pv + 0x270) && abs_f(fpu_sub(lwc1(T + 8), lwc1(m + 0x18))) < 10.0f &&
-                timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x250))) != 0 &&
+                timer_tick_i16(ee_ref<int16_t>(pv + 0x250)) != 0 &&
                 angle_dist(lwc1(m + 0x48), heading_to(m, lwc1(T), lwc1(T + 4))) < u2f(0x3db2b8c2u) && lbu(m + 0x31) != 0)
                 break;  // (aimed and ready: the original goes straight to the frame's end)
             strike_if_close();

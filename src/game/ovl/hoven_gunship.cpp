@@ -362,7 +362,7 @@ void hov_class326_update_l12(uint32_t m) {
                                            fpu_mul(lwc1(0x0015ed6c), u2f(0x3f490fdbu))));
             vec_clear(V(pv + 0x70));
             gunship_tilt(m);
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x8c))) != 0) {
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x8c)) != 0) {
                 sh(pv + 0xbc, lhu(pv + 0xbc) + 1u);
                 const uint32_t muzzle = sp + 0x70, aim = sp + 0x90, vel = sp + 0x80, pvel = sp + 0xa0;
                 moby_chain_point_v(m, lwu(pv + 0xb8), V(muzzle));
@@ -440,7 +440,7 @@ void hov_class326_update_l12(uint32_t m) {
         break;
     }
     case 5: {  // (0x002eaad0)
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x8e))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x8e)) != 0) {
             sb(m + 0x20, lbu(m + 0xbc));
         } else {
             const float next_sp = fpu_sub(lwc1(pv + 0x94), fpu_mul(lwc1(0x0015ed70), 4.0f));

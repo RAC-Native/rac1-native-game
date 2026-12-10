@@ -60,7 +60,7 @@ void lift_setup(uint32_t m, uint32_t pv, uint32_t path) {
 void lift_update(uint32_t m, uint32_t pv, uint32_t path, uint32_t at_end) {
     const uint32_t pos = m + 0x10;
     const Vec4 old = V(pos);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xba)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0xba));
     if (lbu(m + 0x20) == 0) {
         lift_setup(m, pv, path);
         if (at_end == 3) {  // (class 1474: shown, its class's draw distance)

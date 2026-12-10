@@ -258,7 +258,7 @@ void umb_class1080_update_l7(uint32_t m) {
             shake(m, lh(pv + 0xa0), 0.0f, 0.0f, false);
             const float sink = u2f(0x3b03126fu);  // (0.002)
             swc1(m + 0x18, fpu_sub(lwc1(m + 0x18), fpu_mul(lwc1(0x0015ed60), sink)));
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xa0))) == 0) break;
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0xa0)) == 0) break;
             swc1(pv + 0xa4, fpu_mul(lwc1(0x0015ed60), sink));
             sb(m + 0x20, 3);
             break;

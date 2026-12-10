@@ -127,7 +127,7 @@ void class455_update(uint32_t m) {
     const float hero_dist = vec2_distance(V(pos), hero_view().pos.ref());
     const bool within_outer = hero_dist < lwc1(pv + 0x9c);
     const bool within_inner = hero_dist < lwc1(pv + 0x90);
-    const bool timer_out = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x88))) != 0;
+    const bool timer_out = timer_tick_i16(ee_ref<int16_t>(pv + 0x88)) != 0;
     bool room = lbu(pv + 0x86) < lbu(pv + 0x87);
     bool in_box = false;
     if (lw(pv + 0xd0) != -1) in_box = point_in_box_ref(hero_view().pos, lw(pv + 0xd0)) != 0;
@@ -467,7 +467,7 @@ void class545_update(uint32_t m) {
             vec3_scale(V(push), V(push), fpu_mul(fpu_sub(u2f(0x3fe66666u), d), fpu_add(fpu_mul(frame_scale(), -0.5f), 1.0f)));
             vec3_add(V(pos), V(pos), V(push));
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x14))) != 0) sb(m + 0x20, 2);
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x14)) != 0) sb(m + 0x20, 2);
         swc1(m + 0x40, angle_wrap_mod(lwc1(pv)));
         swc1(m + 0x44, angle_wrap_mod(lwc1(pv + 4)));
         const float frame = frame_scale();

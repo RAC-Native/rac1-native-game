@@ -255,7 +255,7 @@ void olt_class1417_update_l14(uint32_t m) {
         break;
     }
     case 3: {  // (0x00307344) gone; after the level's delay back at the path's start, with its colour
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x8c))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x8c)) == 0) break;
         const uint32_t path = lvd::path(lw(pv + 0x78));
         moby_set_color_hi(m, lbu(pv + 0x64), lbu(pv + 0x65), lbu(pv + 0x66));
         sh(m + 0x34, lhu(m + 0x34) & 0xffbeu);

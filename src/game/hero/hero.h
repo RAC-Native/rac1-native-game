@@ -1534,7 +1534,9 @@ public:
     // object's (native)
     [[gnu::always_inline]] T& ref() const {
         if (__builtin_expect(g_hero_native, false)) return *reinterpret_cast<T*>(hero_state_at(off_, sizeof(T)));
-        return *static_cast<T*>(ee_ram_ptr(hero_detail::ee_base() + off_));
+        // (a byte or a halfword at its swizzled place on a big-endian host, ee_ref; the same address elsewhere)
+        if constexpr (sizeof(T) <= 4) return ee_ref<T>(hero_detail::ee_base() + off_);
+        else return *static_cast<T*>(ee_ram_ptr(hero_detail::ee_base() + off_));
     }
     // a 4-byte field as a float cell (ovl_common.h), for a callee that reads and writes it as an EE word: the field's EE
     // address (ee), the object's bytes (native)

@@ -4,6 +4,7 @@
 #   /opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -S ports/wiiu/game -B build-wiiu
 #   cmake --build build-wiiu -j 3
 #
+# The engine (engine/, rac-engine) is added below with RAC1's description, as the PC build adds it.
 # It needs a PC build first (RAC1_PC_BUILD, default build/): the generated sources (assets/generated/src, made by
 # ./setup.sh from the player's disc), the dependencies CMake downloaded there, the Vulkan shaders' and the version's
 # generated files. Nothing of the game is in the .rpx's sources: the generated code is compiled in, as on the PC.
@@ -34,8 +35,9 @@ function(rac1_sources_of file target out)
 endfunction()
 
 rac1_sources_of(${ROOT}/CMakeLists.txt rac1_runtime RUNTIME_SRC)
-list(APPEND RUNTIME_SRC ${ROOT}/runtime/vk/vk_context.cpp)  # (listed there in a generator expression, not Darwin's: read as none above)
 rac1_sources_of(${ROOT}/CMakeLists.txt rac1_formats FORMATS_SRC)
+file(GLOB PS2_CARD_SRC ${ROOT}/src/formats/ps2_card/*.cpp)  # (target_sources in the root list: the PS2 memory cards, for save import)
+list(APPEND FORMATS_SRC ${PS2_CARD_SRC})
 rac1_sources_of(${ROOT}/CMakeLists.txt rac1_setup SETUP_SRC)
 rac1_sources_of(${ROOT}/src/game/CMakeLists.txt rac1_game GAME_SRC)
 list(FILTER GAME_SRC EXCLUDE REGEX "/moby_draw_hand\\.cpp$")  # (main's faster moby draw loop: the Wii U has its own, moby_draw.cpp's fast loop)
@@ -54,17 +56,15 @@ set(HOST_SRC
     ${ROOT}/src/host/orig_main.cpp
     ${ROOT}/src/host/sample_prof.cpp
     ${ROOT}/src/host/host_input.cpp
-    ${ROOT}/src/host/rumble.cpp
-    ${ROOT}/src/host/dualsense.cpp
     ${ROOT}/src/host/host_language.cpp
     ${ROOT}/src/host/sim_script.cpp
     ${ROOT}/src/host/sim_autopilot.cpp
     ${ROOT}/src/host/update_check.cpp
     ${ROOT}/src/host/progress.cpp
-    ${ROOT}/src/host/vk_safety.cpp
-    ${ROOT}/src/profiler/host_profiler.cpp
-    ${ROOT}/src/jobs/job_pool.cpp
-    ${ROOT}/src/platform/coroutine_ppc.S
+    ${ROOT}/src/host/behav_trace.cpp
+    ${ROOT}/src/game/bridge/guard.cpp
+    ${ROOT}/src/host/host_window.cpp
+    ${ROOT}/src/host/host_gpu_watch.cpp
     ${ROOT}/third_party/glad/src/glad.c
     ${ROOT}/third_party/stb_vorbis/stb_vorbis.c
     ${DEPS}/imgui-src/imgui.cpp
@@ -73,7 +73,6 @@ set(HOST_SRC
     ${DEPS}/imgui-src/imgui_widgets.cpp
     ${DEPS}/imgui-src/misc/cpp/imgui_stdlib.cpp
     ${RAC1_PC_BUILD}/generated_vk/vk_shaders.cpp
-    platform_wiiu.cpp
     wiiu_stubs.cpp
     wiiu_main.cpp
     wiiu_sampler.cpp
@@ -89,6 +88,53 @@ set(HOST_SRC
     wiiu_usb.cpp
 )
 
+# ---- rac-engine (engine/, the submodule; -DRAC_ENGINE_DIR=<a checkout> for local engine work), with RAC1's description as
+# the PC build's (the project's CMakeLists.txt) and the Wii U's own backends: the engine's platform_wiiu.cpp and
+# coroutine_ppc.S (CMAKE_SYSTEM_NAME CafeOS), the GamePad's motor in its pad, the FPSCR in its job pool. Its targets take the
+# compile options set here (the engine adds none of its own). The game's third-party targets it links are header-only
+# stand-ins here (glad's, Dear ImGui's and miniaudio's sources are compiled into the program, as before). ----
+add_compile_options(-O2 -frounding-math -ffp-contract=off -fno-strict-aliasing -w)
+# elf2rpl takes no thread-local storage (its TPREL relocations): the few thread_local variables become ordinary ones
+# (see the note at the program's options below)
+add_compile_definitions(thread_local=)
+add_library(glad INTERFACE)
+target_include_directories(glad INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/compat ${ROOT}/third_party/glad/include)
+add_library(glfw INTERFACE)
+target_include_directories(glfw INTERFACE ${DEPS}/glfw-src/include)
+target_compile_definitions(glfw INTERFACE GLFW_INCLUDE_NONE)
+add_library(volk INTERFACE)
+target_include_directories(volk INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/compat ${DEPS}/volk-src ${DEPS}/vulkan_headers-src/include)
+target_compile_definitions(volk INTERFACE VK_NO_PROTOTYPES)
+add_library(imgui INTERFACE)
+target_include_directories(imgui INTERFACE ${DEPS}/imgui-src ${DEPS}/imgui-src/backends)
+target_compile_definitions(imgui INTERFACE IMGUI_IMPL_OPENGL_LOADER_GLAD=1 IMGUI_IMPL_VULKAN_USE_VOLK=1)
+set(RAC_GAME_ID 1)
+set(RAC_GAME_NAME rac1)
+set(RAC_GAME_APP_NAME rac1-native)
+set(RAC_GAME_ENV_PREFIX RAC1_)
+set(RAC_GAME_NAMESPACE rac1)
+set(RAC_GAME_ENGINE_API 0)
+set(RAC_GAME_TRACE_ID 0)
+set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify)
+set(RAC_GAME_PROFILER_ZONES ${ROOT}/src/rac_game/profiler_zones.def)
+set(RAC_KNOB_COROUTINE 1)
+set(RAC_KNOB_WIN32_THREAD_LIST 1)
+set(RAC_KNOB_JOBS_ONE_CALLER 1)
+set(RAC_KNOB_JOBS_PLACED 0)
+set(RAC_KNOB_VK_RAY_TRACING 1)
+set(RAC_KNOB_VK_GPU_CHOICE 1)
+set(RAC_KNOB_VK_PERF 0)
+set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")
+set(RAC_KNOB_GUARD_FULL 1)
+set(RAC_KNOB_TRACE_FLUSH 0)
+set(RAC_ENGINE_DIR "" CACHE PATH "a rac-engine checkout to build instead of the submodule engine/ (local engine work only)")
+if(RAC_ENGINE_DIR)
+    add_subdirectory(${RAC_ENGINE_DIR} engine)
+else()
+    add_subdirectory(${ROOT}/engine engine)
+endif()
+
 add_executable(rac1_wiiu ${HOST_SRC} ${RUNTIME_SRC} ${FORMATS_SRC} ${SETUP_SRC} ${GAME_SRC} ${GEN_SRC} ${SND989_SRC})
 list(FILTER RUNTIME_SRC EXCLUDE REGEX "^$")
 target_include_directories(rac1_wiiu PRIVATE
@@ -102,19 +148,19 @@ target_compile_definitions(rac1_wiiu PRIVATE VK_NO_PROTOTYPES IMGUI_IMPL_OPENGL_
     GLFW_INCLUDE_NONE)
 target_compile_features(rac1_wiiu PRIVATE cxx_std_20)
 # the float rules of the PC build (docs/decisions.md 11): no a * b + c fused (GCC fuses fmadds on PowerPC by default)
-target_compile_options(rac1_wiiu PRIVATE -O2 -frounding-math -ffp-contract=off -fno-strict-aliasing -w)
+# (-O2 -frounding-math -ffp-contract=off -fno-strict-aliasing -w: the directory's options above, the engine's too)
 # elf2rpl takes no thread-local storage (its TPREL relocations): the few thread_local variables become ordinary ones.
 # Right while the game's work stays on one thread, as without graphics (the renderers' workers, the users of most of
 # them, never start); a build with workers needs them made per thread another way. One inside a function must be written
 # `static thread_local` (the same in C++): a bare one would become a local of each call (989snd's Rand once did).
-target_compile_definitions(rac1_wiiu PRIVATE thread_local=)
+# (thread_local=: the directory's definition above)
 target_compile_definitions(rac1_wiiu PRIVATE STB_VORBIS_NO_PUSHDATA_API STB_VORBIS_NO_STDIO)  # (as third_party/stb_vorbis/CMakeLists.txt's)
 set_source_files_properties(${ROOT}/src/host/orig_main.cpp PROPERTIES COMPILE_DEFINITIONS "main=rac1_orig_main")
 set_source_files_properties(${GEN_SRC} PROPERTIES COMPILE_OPTIONS "-g0")
 # (wiiu_usb.cpp: the USB storage through Aroma's Mocha)
 target_include_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/include)
 target_link_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/lib)
-target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha)
+target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha rac::pad rac::platform rac::io rac::audio rac::vk_safety rac::profiler rac::jobs rac::vk rac::verify)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=abort -Wl,--wrap=__cxa_throw)  # (wiiu_main.cpp: the stack on the log first)
 # The code must stay under 32 MB: a PowerPC bl reaches +-32 MB, and past it the linker puts a branch island right
 # after the call in the .init section, which __do_global_ctors_aux then returns into and runs again (the static
@@ -149,8 +195,7 @@ foreach(_d ${_rac1_mod_dirs})
     add_library(rac1_mod_${_id} OBJECT ${_src})
     target_include_directories(rac1_mod_${_id} PRIVATE ${ROOT}/sdk)
     target_compile_definitions(rac1_mod_${_id} PRIVATE rac1_mod_abi=rac1_mod_abi__${_id} rac1_mod_main=rac1_mod_main__${_id})
-    target_compile_options(rac1_mod_${_id} PRIVATE -O2 -frounding-math -ffp-contract=off -fno-strict-aliasing -w)
-    target_sources(rac1_wiiu PRIVATE $<TARGET_OBJECTS:rac1_mod_${_id}>)
+        target_sources(rac1_wiiu PRIVATE $<TARGET_OBJECTS:rac1_mod_${_id}>)
     string(APPEND _rac1_mod_decls "extern \"C\" unsigned rac1_mod_abi__${_id}(void);\nextern \"C\" int rac1_mod_main__${_id}(const rac1_api*, rac1_mod*);\n")
     string(APPEND _rac1_mod_rows "    {\"${_folder}\", rac1_mod_abi__${_id}, rac1_mod_main__${_id}},\n")
     message(STATUS "rac1: the mod ${_folder}'s plugin built in (${_d}/plugin)")

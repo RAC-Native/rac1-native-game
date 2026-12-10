@@ -247,7 +247,7 @@ void traffic_horn_l3(uint32_t m) {
         lo = lh(pv + 0x14c);
         hi = lo + lh(pv + 0x14e);
     } else {
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x148))) == 0) return;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x148)) == 0) return;
         const float d = vec3_distance(V(m + 0x10), V(camera_pos()));
         if (15.0f < d && d < 90.0f) moby_sound_start(0, 0, m);
         lo = frame_scale_i(0x898);
@@ -310,7 +310,7 @@ void traffic_hit_l3(uint32_t m, uint32_t move, uint32_t off_screen) {
     sw(OV(0x00160770), L3_ADDR(0x0029dba8u));
     sb(m + 0xa4, 0xff);
     if (lh(pv + 0x14a) != 0) {
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x14a))) != 0 && off_screen != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x14a)) != 0 && off_screen != 0) {
             sh(m + 0x34, (lhu(m + 0x34) & 0xffbeu) | 0x1000u);
             sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
         } else {
@@ -481,7 +481,7 @@ void kerwan_class75_update_l3(uint32_t m) {
         sound_release(m, pv + 0x150);
         break;
     case 3:
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x12c))) != 0) sb(m + 0x20, 1);
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x12c)) != 0) sb(m + 0x20, 1);
         break;
     default:
         break;

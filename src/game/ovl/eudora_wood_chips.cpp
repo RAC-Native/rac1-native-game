@@ -44,7 +44,7 @@ void eud_class1516_update_l4(uint32_t m) {
             sb(m + 0x20, 1);
             break;
         }
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xe))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0xe)) == 0) break;
         if (lh(pv + 0xc) == 0) break;
         if (sphere_collide(pos, lwc1(pv + 8), 2, 0) == 0) break;
         if (!(vec3_dot(V(vel), coll_hit_normal()) < 0.0f)) break;

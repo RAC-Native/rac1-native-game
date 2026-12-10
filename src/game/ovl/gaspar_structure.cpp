@@ -169,7 +169,7 @@ void gas_class1182_update_l9(uint32_t m) {
             if (lbu(m + 0x20) == 2) {
                 if (lh(m + 0xa6) == static_cast<int32_t>(kBase))
                     swc1(m + 0x40, angle_add(lwc1(m + 0x40), fpu_mul(fpu_mul(lwc1(L9_ADDR(0x001613bc)), kDegree), dt())));
-                if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x2a))) != 0) sb(m + 0x20, 3);
+                if (timer_tick_i16(ee_ref<int16_t>(pv + 0x2a)) != 0) sb(m + 0x20, 3);
                 break;
             }
             if (lbu(m + 0xbc) != 1) break;
@@ -184,7 +184,7 @@ void gas_class1182_update_l9(uint32_t m) {
             break;
         }
         case 3: {  // (0x2c2ab0) the burst
-            timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x2a)));
+            timer_tick_i16(ee_ref<int16_t>(pv + 0x2a));
             sb(0x0013d3c0, 1);
             if (lw(pv + 0x68) != -1) sb(0x0013d388 + lwu(pv + 0x68) + 0x39, 1);
             moby_drop_bolts(m, 0x200, -1);

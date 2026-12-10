@@ -41,9 +41,7 @@
 #include <sstream>
 
 #if defined(__WIIU__)
-namespace rac1::platform {
-std::uint64_t wiiu_memory_left();  // (ports/wiiu/game/platform_wiiu.cpp)
-}
+#include <rac/platform/platform.h>  // (memory_left: the engine's Wii U backend)
 #endif
 
 namespace rac1 {
@@ -1347,7 +1345,7 @@ void commit_frame() {
                     static_cast<double>(s.b.coll.size()) / 1048576.0, static_cast<double>(s.b.sky.size()) / 1048576.0, static_cast<double>(s.b.gp.size()) / 1048576.0,
                     session_heap_used() >> 10);
 #if defined(__WIIU__)
-        std::printf("[section] %s: the app's memory left %llu MB\n", s.name.c_str(), static_cast<unsigned long long>(platform::wiiu_memory_left() >> 20));
+        std::printf("[section] %s: the app's memory left %llu MB\n", s.name.c_str(), static_cast<unsigned long long>(rac::platform::memory_left() >> 20));
 #endif
         std::printf("[section] %s: the world's steps' longest calls (ms): copy %.2f, registrations %.2f, tie instances %.2f, their lighting %.2f, shrub "
                     "instances %.2f, their lighting %.2f, tfrag lighting %.2f, masks %.2f\n",

@@ -19,7 +19,7 @@ inline float step60() { return lwc1(0x0015ed60); }  // the frame's step (1.0 at 
 constexpr uint32_t HERO = 0x0013f350;  // the hero (+0x80 his position, +0x15f0 the ship he flies: a moby or 0)
 
 inline int32_t tick32(uint32_t a) { return timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(a))); }
-inline int32_t tick16(uint32_t a) { return timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(a))); }
+inline int32_t tick16(uint32_t a) { return timer_tick_i16(ee_ref<int16_t>(a)); }
 
 // an EE stack frame of the original's size (its locals are passed to the callees by address, at the original's offsets)
 struct Frame {

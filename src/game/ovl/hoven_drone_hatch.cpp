@@ -197,7 +197,7 @@ void drone_hatch_target(uint32_t m) {
     }
     sw(pv + 0x38, 0);
 
-    const int32_t expired = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xfe)));
+    const int32_t expired = timer_tick_i16(ee_ref<int16_t>(pv + 0xfe));
     const float base_r = lwc1(pv + 0xf4);
     swc1(pv + 0xf8, expired != 0 ? base_r : fpu_add(base_r, 5.0f));
 
@@ -252,7 +252,7 @@ void hov_class1281_update_l12(uint32_t m) {
         }
         break;
     case 3:  // (0x0030799c)
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xfc))) != 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0xfc)) != 0) {
             const int32_t cur = lw(pv + 0xf0);
             if (lw(slots + static_cast<uint32_t>(cur << 2)) != -1) {
                 drone_hatch_spawn(m);

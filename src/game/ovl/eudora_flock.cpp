@@ -244,7 +244,7 @@ void flock_steer_l4(uint32_t members, int32_t count, uint32_t m, uint32_t pv, ui
         swc1(pv + 8, fpu_div(lwc1(pv + 8), lwc1(pv + 0x48)));
     }
     // the wander, picked again every 45 .. 90 frames
-    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x44))) != 0) {
+    if (timer_tick_i16(ee_ref<int16_t>(pv + 0x44)) != 0) {
         sh(pv + 0x44, static_cast<uint32_t>(float_to_int(rand_range_f(45.0f, 90.0f))));
         swc1(pv + 0x30, fpu_sub(rand_range_f(0.0f, lwc1(pv + 0x40)), fpu_mul(lwc1(pv + 0x40), 0.5f)));
         swc1(pv + 0x34, fpu_sub(rand_range_f(0.0f, lwc1(pv + 0x40)), fpu_mul(lwc1(pv + 0x40), 0.5f)));

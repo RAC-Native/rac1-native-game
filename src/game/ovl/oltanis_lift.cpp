@@ -109,7 +109,7 @@ void olt_class903_update_l14(uint32_t m) {
     }
 
     const Vec4 prev_pos = V(m + 0x10);
-    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xba)));
+    timer_tick_i16(ee_ref<int16_t>(pv + 0xba));
 
     if (lbu(m + 0x20) == 0) {
         const uint8_t start_end = lbu(pv + 0xa0);

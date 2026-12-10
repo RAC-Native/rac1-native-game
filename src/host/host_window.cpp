@@ -84,7 +84,7 @@ std::atomic<HWND> g_hwnd{nullptr};
 #endif
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__WIIU__)  // (the Wii U: wiiu_main.cpp's own crash handling, no POSIX signals)
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 // orig: (host) a crash on Linux and macOS (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT): the signal, the faulting address and the
 // stack's frames to the log (stderr: game.log when the launcher started the game), then the signal's default action again, so
@@ -132,7 +132,7 @@ void host_fatal_handlers_install() {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     std::signal(SIGABRT, on_abort);
     SetUnhandledExceptionFilter(on_crash);
-#elif !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#elif !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) && !defined(__WIIU__)
     // (Linux, macOS: the crash's reason and frames in the log, on a stack of its own; not under a sanitizer, whose reports are better)
     static char alt_stack[64 * 1024];
     stack_t ss{};

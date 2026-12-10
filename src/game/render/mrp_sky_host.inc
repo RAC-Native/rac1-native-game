@@ -111,8 +111,8 @@ void variant_veldin(HostOps& o, uint32_t asset, bool st, uint32_t& flips) {
     op_shell(o, asset, 0, flips);
     op_shell(o, asset, 1, flips);
     if (st) {
-        if (lh(asset + 8) == 0) ovl_288ec0_tr(0xf4, 0xc, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        ovl_289108_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        if (lh(asset + 8) == 0) ovl_288ec0_tr(0xf4, 0xc);
+        ovl_289108_tr();
     }
     HostOp stars;
     stars.kind = 1;
@@ -237,8 +237,8 @@ void variant_28a620(HostOps& o, uint32_t asset, bool st, uint32_t& flips) {
 // (0x289108; both with libc_rand: the game's state), their data (0x28bd58: the op, made by sky_host_stream), ALPHA_1 0x8000000044
 void stars(HostOps& o, uint32_t asset, bool st, uint32_t a, uint32_t b) {
     if (st) {
-        if (lh(asset + 8) == 0) ovl_288ec0_tr(a, b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        ovl_289108_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        if (lh(asset + 8) == 0) ovl_288ec0_tr(a, b);
+        ovl_289108_tr();
     }
     HostOp op;
     op.kind = 1;
@@ -465,7 +465,7 @@ void stars_run() {
     const uint32_t e = lwu(asset + 0x10);
     for (int32_t k = 0; k < lh(asset + 0xc); ++k) sd(e + 16 * static_cast<uint32_t>(k), 0);  // (0x28b680's: the stars' TEX0s given now)
     const uint32_t first = lwu(OV(0x001611c0u));
-    ovl_28bd58_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    ovl_28bd58_tr();
     const uint32_t end = lwu(OV(0x001611c0u));
     g_stars_ok = end > first ? sky_capture_copy(first, end, scene_addrs(), g_stars) : false;
     if (end <= first) {

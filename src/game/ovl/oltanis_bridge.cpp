@@ -130,7 +130,7 @@ void olt_class1395_update_l14(uint32_t m) {
     }
     case 2: {  // (0x00305f04) a piece tipping down (from upright to flat), then the next; after the first the lid
         const uint32_t piece = lwu(pv + 4 + (static_cast<uint32_t>(lh(pv + 0x22)) << 2));
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x20)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x20));
         swc1(piece + 0x44, angle_lerp(u2f(0x3fc90fdbu), 0.0f, fpu_mul(int_to_float(lh(pv + 0x20)), lwc1(pv + 0x24))));  // (pi / 2)
         if (lh(pv + 0x20) != 0) return;
         sh(pv + 0x20, static_cast<uint32_t>(frame_scale_i(lw(L14_ADDR(0x00162204)))));
@@ -149,7 +149,7 @@ void olt_class1395_update_l14(uint32_t m) {
     case 3: {  // (0x00305fd4) the lid turning down with its sound, the pieces laid along it; at the end they are let go
         const uint32_t lid = lwu(pv);
         if (sub_0028d8c0(m, lw(pv + 0x40)) == 0) sw(pv + 0x40, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x20)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x20));
         swc1(lid + 0x44, lerp_f(fpu_mul(lwc1(L14_ADDR(0x00162200)), u2f(0x3c8efa35u)), 0.0f,  // (degrees)
                                 fpu_mul(int_to_float(lh(pv + 0x20)), lwc1(pv + 0x24))));
         for (int32_t k = 0; k < 6; ++k) {

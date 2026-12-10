@@ -284,7 +284,7 @@ void bat_class462_update_l8(uint32_t m) {
         if (vec3_distance(V(pos), V(goal)) < 0.5f) sw(rec, static_cast<uint32_t>(next));
         step_to(m, goal, step);
         gunship_pieces_follow_l8(m);
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x13a))) == 0) break;
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x13a)) == 0) break;
         // a shot at random
         sh(pv + 0x13a, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(300.0f, 600.0f)))));
         moby_chain_point_v(lwu(pv + 0xa0), 1, V(muzzle));

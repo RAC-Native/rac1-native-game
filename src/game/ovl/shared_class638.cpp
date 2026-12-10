@@ -420,7 +420,7 @@ void class638_update(uint32_t m) {
         break;
     }
     case 1: {  // (L16:0x002d2fdc)
-        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x2dc))) == 0) {
+        if (timer_tick_i16(ee_ref<int16_t>(pv + 0x2dc)) == 0) {
             vec3_set_length(V(tmp), V(m + 0xc0), fpu_mul(static_cast<float>(lh(pv + 0x2dc)), 0.1f));
             vec3_add(V(tmp), V(tmp), V(m + 0x10));
             class638_seek(m, tmp);
@@ -433,9 +433,9 @@ void class638_update(uint32_t m) {
         break;
     }
     case 2: {  // (L16:0x002d30f4)
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x2dc)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x2dc));
         if (lw(pv + 0x114) == 2) {  // (no target: along its path)
-            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x302))) == 0) break;
+            if (timer_tick_i16(ee_ref<int16_t>(pv + 0x302)) == 0) break;
             if (lw(pv + 0x120) < 0) break;
             sh(pv + 0x300, static_cast<uint32_t>(other_point(pv)));
             sb(m + 0x20, 3);
@@ -458,7 +458,7 @@ void class638_update(uint32_t m) {
     }
     case 3: {  // (L16:0x002d3214)
         const float d = class638_seek(m, path_point(lw(pv + 0x120), lh(pv + 0x300)));
-        if (d < 0.01f || timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x302))) != 0) {
+        if (d < 0.01f || timer_tick_i16(ee_ref<int16_t>(pv + 0x302)) != 0) {
             sb(m + 0x20, 2);
             anim_to(m, 0, 10);
             sh(pv + 0x302, static_cast<uint32_t>(rand_frames(180.0f, 360.0f)));
@@ -493,7 +493,7 @@ void class638_update(uint32_t m) {
     }
     case 7: {  // (L16:0x002d3520)
         const float d = class638_seek(m, path_point(lw(pv + 0x120), lh(pv + 0x300)));
-        timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x2dc)));
+        timer_tick_i16(ee_ref<int16_t>(pv + 0x2dc));
         if (d < 0.01f || lh(pv + 0x2dc) == 0) {
             sb(m + 0x20, 4);
             anim_to(m, 2, 0x1e);
