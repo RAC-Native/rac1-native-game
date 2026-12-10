@@ -4,6 +4,15 @@
 #include <io/asset_paths.h>
 #include <platform/platform.h>
 
+// The mods' files are looked up by the engine's content file system (engine/src/rac/content: the mounts in load order, the
+// disc files' size rule, the conflicts' log lines; docs/modding.md of the engine, step M1). Reached by its place in the
+// submodule, as platform.h is: rac1_runtime's flags stay what they were (rac::content linked as $<LINK_ONLY:...>).
+#if __has_include(<rac/content/content_fs.h>)
+#include <rac/content/content_fs.h>
+#else
+#include "../../engine/src/rac/content/content_fs.h"
+#endif
+
 #include <json.hpp>  // (nlohmann::json, bundled with TinyGLTF)
 
 #include <algorithm>
@@ -85,21 +94,19 @@ std::vector<std::pair<std::string, std::filesystem::path>> files_under(const std
     return out;
 }
 
-// The disc files the mods on give: the layout's path -> the winner's file and the others' (for the size check)
-struct DiscEntry {
-    std::vector<std::pair<const ModInfo*, std::filesystem::path>> by_order;  // the load order: the first wins
-};
-std::map<std::string, DiscEntry>* g_disc = nullptr;
-
-// orig: (none) — enhancement: the mods' disc files indexed (once)
-std::map<std::string, DiscEntry>& disc_index() {
-    if (g_disc != nullptr) return *g_disc;
-    g_disc = new std::map<std::string, DiscEntry>();
-    for (const ModInfo& m : g_mods) {
-        if (!m.active) continue;
-        for (auto& [rel, path] : files_under(m.dir / "disc")) (*g_disc)[rel].by_order.emplace_back(&m, path);
-    }
-    return *g_disc;
+// orig: (none) — enhancement: the mods on, mounted in the engine's content file system (once, at the first lookup: the mods
+// on are known by then, mods_start has run): disc/ under the size rule, a use said as "disc file <path> from <mod>"
+rac::content::ContentFs& content() {
+    static rac::content::ContentFs* fs = nullptr;
+    if (fs != nullptr) return *fs;
+    fs = new rac::content::ContentFs();
+    fs->set_log([](rac::content::LogLevel lv, const std::string& line) {
+        std::fprintf(lv == rac::content::LogLevel::kWarn ? stderr : stdout, "%s\n", line.c_str());
+    });
+    fs->set_policy("disc", rac::content::Policy::kSameSize, "disc file");
+    for (const ModInfo& m : g_mods)
+        if (m.active) fs->add_mount({m.folder, m.dir, m.priority});
+    return *fs;
 }
 }  // namespace
 
@@ -355,45 +362,15 @@ bool mods_restart_pending() {
 std::filesystem::path mods_disc_file(const std::string& rel, uint64_t size) {
     std::scoped_lock lock(g_lock);
     if (!mods_on()) return {};
-    const auto& index = disc_index();
-    const auto it = index.find(rel);
-    if (it == index.end()) return {};
-    std::filesystem::path chosen;
-    const ModInfo* winner = nullptr;
-    for (const auto& [m, path] : it->second.by_order) {
-        std::error_code ec;
-        const uint64_t have = std::filesystem::file_size(path, ec);
-        if (ec || have != size) {
-            std::fprintf(stderr, "[mods] %s: %s's file is %llu bytes, the disc's %llu: not used (a mod's disc file keeps the original's size)\n",
-                         rel.c_str(), m->folder.c_str(), static_cast<unsigned long long>(ec ? 0 : have), static_cast<unsigned long long>(size));
-            continue;
-        }
-        if (winner == nullptr) {
-            winner = m;
-            chosen = path;
-        } else {
-            std::fprintf(stderr, "[mods] conflict: %s from %s (priority %d) over %s (priority %d)\n", rel.c_str(), winner->folder.c_str(), winner->priority,
-                         m->folder.c_str(), m->priority);
-        }
-    }
-    if (winner != nullptr) std::printf("[mods] disc file %s from %s\n", rel.c_str(), winner->folder.c_str());
-    return chosen;
+    const rac::content::Resolved r = content().resolve("disc", rel, size);
+    return r.from != nullptr ? r.path : std::filesystem::path();
 }
 
 // orig: (none) — enhancement (mods.h)
 std::vector<std::pair<std::string, std::filesystem::path>> mods_files(const char* sub) {
     std::vector<std::pair<std::string, std::filesystem::path>> out;
-    std::map<std::string, const ModInfo*> winner;
-    for (const ModInfo* m : mods_active())
-        for (auto& [rel, path] : files_under(m->dir / sub)) {
-            const auto [it, fresh] = winner.emplace(rel, m);
-            if (!fresh) {
-                std::fprintf(stderr, "[mods] conflict: %s/%s from %s (priority %d) over %s (priority %d)\n", sub, rel.c_str(), it->second->folder.c_str(),
-                             it->second->priority, m->folder.c_str(), m->priority);
-                continue;
-            }
-            out.emplace_back(rel, path);
-        }
+    if (!mods_on()) return out;  // (no mod on: nothing mounted, and the mounts are made only once the mods on are known)
+    for (auto& [rel, r] : content().list(sub)) out.emplace_back(rel, r.path);
     return out;
 }
 

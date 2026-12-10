@@ -102,7 +102,7 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content)
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
@@ -296,6 +296,8 @@ target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURC
 # (rac::vk: the engine's Vulkan device context, runtime/vk/vk_context.h forwards; rac::verify: the behaviour trace's writer and
 # the bridge guard's core, src/host/behav_trace.cpp and src/game/bridge/guard.cpp have RAC1's parts; their headers on the path)
 target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify rac::ps2 glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
+# (rac::content: the mods' file lookup, runtime/kernel/mods.cpp; link only, rac1_runtime's flags unchanged)
+target_link_libraries(rac1_runtime PRIVATE $<LINK_ONLY:rac::content>)
 
 # ---- the Metal renderer (macOS; docs/metal.md): its shaders are MSL made from the Vulkan renderer's GLSL at build time by
 # tools/gen_metal_shaders.py (glslc, then SPIRV-Cross: brew install shaderc spirv-cross), embedded as text and compiled
