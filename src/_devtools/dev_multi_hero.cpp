@@ -678,8 +678,8 @@ void dev_multi_hero(unsigned long long game_frame) {
             turn_on(s, src.c_str());
         }
     }
+    g.game_frame = game_frame;  // (also while off: the network may turn player 2 on, and its lines name the frame)
     if (g.on == 0) return;
-    g.game_frame = game_frame;
     // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game
     // frame numbers): its first 30 frames, then every 60 to 600 (to find what parts first, run against run)
     if (g.moby != 0 && g.since_place != 0 && g.since_place != g.logged_at &&

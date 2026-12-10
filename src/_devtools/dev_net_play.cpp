@@ -41,6 +41,7 @@ constexpr uint32_t kGamePages = 8192;  // the game's 32 MB (what the desync hash
 constexpr uint32_t kSprPages = 4;
 constexpr uint32_t kPagesPerBlock = 4000;  // (16 MiB a block at most)
 constexpr uint32_t kLevelWord = 0x0015ed84u;
+constexpr int kMaxRetries = 120;  // (a guest on another level asked again at most this often, every half second)
 
 enum : uint32_t {
     kMsgHashes = kFirstGameMessageType,  // guest -> host (a block): u32 level, u32 page count, u64 per page (RAM, then the scratchpad)
@@ -48,6 +49,7 @@ enum : uint32_t {
     kMsgDone,                            // host -> guest: u32 pages sent, u64 the state's hash after them, then the host's
                                          // sound table (snd989_iop_net_table; older guests read the first 12 bytes only)
     kMsgRefuse,                          // host -> guest: u32 the host's level (not the guest's)
+    kMsgRetry,                           // host -> guest: u32 the host's level: not the guest's yet, ask again later
 };
 
 enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded };
@@ -163,6 +165,9 @@ struct Play {
     uint64_t expect_hash = 0;
     std::vector<uint8_t> sound_table;  // the host's sound table (kMsgDone's tail: snd989_iop_net_reset)
     bool waited_quiet = false;         // the host played on, waiting for a quiet frame to send the state
+    unsigned long long game_frame = 0;  // this machine's game frame now (dev_net_game_frame's)
+    unsigned long long send_after = 0;  // the guest: no hashes sent before this game frame (after a retry)
+    std::map<uint32_t, int> retries;    // the host: each guest's asks to try again
     uint64_t pages_moved = 0;
     // play
     int64_t last_tick = -1;        // the last tick played
@@ -184,6 +189,8 @@ void reset_locked() {
     g.expect_hash = 0;
     g.sound_table.clear();
     g.waited_quiet = false;
+    g.send_after = 0;
+    g.retries.clear();
     g.pages_moved = 0;
     g.last_tick = g.hashed_tick = -1;
     g.stalls = g.frames = g.desyncs = 0;
@@ -207,6 +214,12 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
                 g.sound_table.assign(e.data.begin() + 12, e.data.end());
                 g.phase = Phase::kGuestApply;
+            } else if (e.type == kMsgRetry && !g.session->is_host() && e.data.size() >= 4) {
+                uint32_t level = 0;
+                std::memcpy(&level, e.data.data(), 4);
+                g.message = "the host is on level " + std::to_string(level) + ": asking again once this machine is there";
+                g.phase = Phase::kGuestSend;
+                g.send_after = g.game_frame + 30;  // (half a second of play alone before the next ask)
             } else if (e.type == kMsgRefuse && !g.session->is_host() && e.data.size() >= 4) {
                 uint32_t level = 0;
                 std::memcpy(&level, e.data.data(), 4);
@@ -268,8 +281,54 @@ void guest_send_hashes() {
 
 // a frame the state may go over at (the sound driver's reset then stops nothing the game waits for): in play (game mode
 // 0), the dialog stream idle (gemlik_qwark.cpp's test: 0x151720 0, 0x1516ec -1; its state 0x15172a not playing)
+// testing: RAC1_NET_DUMP_TICKS=<tick>[,<tick>...]:<prefix> writes EE RAM and the scratchpad as they are after each of
+// those ticks to <prefix><tick>.bin (the same moment on every machine, whatever its game frame numbers: compare a host's
+// file with a guest's with cmp -l)
+void dump_at_tick(uint32_t tick) {
+    static bool read = false;
+    static std::vector<uint32_t> ticks;
+    static std::string prefix;
+    if (!read) {
+        read = true;
+        if (const char* e = std::getenv("RAC1_NET_DUMP_TICKS"); e != nullptr && std::strchr(e, ':') != nullptr) {
+            const std::string v = e;
+            const size_t c = v.find(':');
+            prefix = v.substr(c + 1);
+            for (size_t at = 0; at < c;) {
+                ticks.push_back(static_cast<uint32_t>(std::strtoul(v.c_str() + at, nullptr, 10)));
+                const size_t comma = v.find(',', at);
+                if (comma == std::string::npos || comma > c) break;
+                at = comma + 1;
+            }
+        }
+    }
+    if (std::find(ticks.begin(), ticks.end(), tick) == ticks.end()) return;
+    sim_state::flush();
+    const std::string path = prefix + std::to_string(tick) + ".bin";
+    if (FILE* f = std::fopen(path.c_str(), "wb")) {
+        std::fwrite(ee_get_ram_base(), 1, ee_ram_size(), f);
+        std::fwrite(ee_get_scratchpad_base(), 1, static_cast<size_t>(kSprPages) * kPage, f);
+        std::fclose(f);
+        std::printf("[net] after tick %u (game frame %llu): EE memory written to %s\n", tick, g.game_frame, path.c_str());
+    }
+}
+
 bool transfer_quiet() {
     return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
+}
+
+// every machine, at the frame boundary the game starts together (the transfer done): tick 0 is the next frame here.
+// Two heroes turn player 2 on now, not at the start: the host may play on alone before the transfer (waiting for its
+// guests or a quiet frame), and player 2's context is not in the transferred state, so both machines place it at the
+// same tick from the same memory
+void enter_playing() {
+    g.phase = Phase::kPlaying;
+    std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
+    std::fflush(stdout);
+    if (g.driver == NetDriver::kHeroes) {
+        const std::vector<uint8_t>& mine = g.lockstep->local_slots();
+        dev_multi_hero_net(!mine.empty() && mine[0] == 1 ? 2 : 1);
+    }
 }
 
 // the host, at a frame boundary, once every guest asked: the pages each lacks
@@ -281,6 +340,7 @@ void host_serve() {
     // (the game's IOP's banks: every machine's IOP reset to the same state at this frame, after the transfer below; the
     // IOP's history is not in EE memory, and a guest that came here by another path would read other answers from it)
     const std::vector<uint8_t> sound = snd989_iop_net_table();
+    std::vector<uint32_t> retry;  // (the guests asked to ask again: their requests dropped, the host waits for them)
     for (const auto& [member, req] : g.requests) {
         uint32_t their_level = 0, their_n = 0;
         if (req.size() >= 8) {
@@ -300,6 +360,16 @@ void host_serve() {
         };
         const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
         const bool tail_ok = g.driver == NetDriver::kHeroes ? req.size() >= hashes_end : req.size() == hashes_end;
+        if (their_level != level && g.retries[member] < kMaxRetries) {
+            // (another level: the guest may still be on its way here, a load or a GOTO behind; it asks again later,
+            // playing on alone, up to kMaxRetries times (about a minute) before it is refused)
+            ++g.retries[member];
+            uint8_t body[4];
+            std::memcpy(body, &level, 4);
+            g.session->send(member, Channel::kReliable, kMsgRetry, body, sizeof body);
+            retry.push_back(member);
+            continue;
+        }
         if (their_level != level || their_n != n || !tail_ok) {
             refuse();
             continue;
@@ -336,9 +406,16 @@ void host_serve() {
         g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
         g.pages_moved += sent;
     }
+    if (!retry.empty()) {  // (not now: every guest's state goes over at the same frame; the others' requests kept)
+        for (uint32_t m : retry) g.requests.erase(m);
+        return;
+    }
+    const bool served = g.guests > 0;  // (each guest refused lowered the count: none left, nothing went over)
     g.requests.clear();
-    if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) return fail("the sound's reset: " + why);
-    g.phase = Phase::kPlaying;
+    if (served) {  // (no guest: this machine's sound stays as it is)
+        if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) return fail("the sound's reset: " + why);
+    }
+    enter_playing();
 }
 
 // the guest, at a frame boundary: the host's pages written, the modules' state taken from them, checked
@@ -365,7 +442,7 @@ void guest_apply() {
     if (!g.sound_table.empty()) {  // (an older host sends none: the IOPs then stay as they were)
         if (const std::string why = snd989_iop_net_reset(g.sound_table); !why.empty()) return fail("the sound's reset: " + why);
     }
-    g.phase = Phase::kPlaying;
+    enter_playing();
 }
 
 const char* phase_name(Phase p);
@@ -411,11 +488,8 @@ void net_play_start(Session& session, NetDriver driver) {
     for (const SessionPlayer& p : session.roster().players)
         if (p.member != kHostMember && p.local_index == 0) ++guests;
     g.guests = guests;
-    g.phase = session.is_host() ? (guests == 0 ? Phase::kPlaying : Phase::kHostWait) : Phase::kGuestSend;
-    if (driver == NetDriver::kHeroes) {  // (player 2 on before the first played frame, on every machine)
-        const std::vector<uint8_t>& mine = g.lockstep->local_slots();
-        dev_multi_hero_net(!mine.empty() && mine[0] == 1 ? 2 : 1);
-    }
+    g.phase = session.is_host() ? Phase::kHostWait : Phase::kGuestSend;
+    if (session.is_host() && guests == 0) enter_playing();  // (alone: no transfer)
     dev_settings().game_thread = false;  // (the game frames on the main thread while online: dev_net_play.h)
     dev_settings().speed = 1.0f;
 }
@@ -442,8 +516,18 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     }
     pump_locked();
     log_phase(game_frame);
+    g.game_frame = game_frame;
     switch (g.phase) {
-        case Phase::kGuestSend: guest_send_hashes(); return false;
+        case Phase::kGuestSend:
+            // (the guest too sends its pages' hashes only at a quiet frame, in play: a guest still loading the level, or
+            // in a cutscene, plays on alone until then; the host compares levels at that point)
+            if (!transfer_quiet() || game_frame < g.send_after) {
+                if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the hashes";
+                g.waited_quiet = true;
+                return true;
+            }
+            guest_send_hashes();
+            return false;
         case Phase::kGuestApply: guest_apply(); return false;
         case Phase::kHostWait:
             if (g.requests.size() >= g.guests) {
@@ -457,6 +541,8 @@ bool dev_net_game_frame(unsigned long long game_frame) {
                     return true;
                 }
                 host_serve();
+            } else {
+                return true;  // (the guests not all asked yet: the host plays on alone; it serves the pages as they are then)
             }
             if (g.phase != Phase::kPlaying) return false;
             break;
@@ -467,6 +553,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     // the frame before's checksum, once (the state after tick last_tick)
     if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
         g.hashed_tick = g.last_tick;
+        dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick)))  // (two heroes: the simulation's hash, each machine draws its own view)
             ls.report_checksum(static_cast<uint32_t>(g.last_tick),
                                g.driver == NetDriver::kHeroes ? dev_multi_hero_sim_hash() : state_hash());

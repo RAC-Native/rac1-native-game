@@ -612,3 +612,37 @@ should count for either player is an M4 rule (section 5's table).
 the dialog stream idle: 0x151720 0 and 0x1516ec -1, the test `gemlik_qwark.cpp` makes. Until then it plays on alone,
 since the guests' hashes are compared with its pages when it serves. The sound reset then stops nothing the game waits
 for. Music and ambience are stopped and started again by the game.
+
+## 20. Runs of section 19, and the join made one moment
+
+The runs of `123ca33` (`pq2_report.txt`):
+
+- (p0) and the windowed `heroes` are clean.
+- (p), (pv) and the windowed `heroes-own` still part.
+- The quiet-frame wait put a problem in sight: the host played on alone 67 frames before serving, and player 2 was
+  turned on at the session's start, so the host placed player 2 alone while it waited. The guest placed its own copy
+  at its first played frame (logged as "game frame 0": the multi hero's frame counter was set only while it was on).
+  The machines' game frame numbers differ from then on (host 2269, guest 2200 at the same tick), so no RAM hash frame
+  pairs.
+- A join during the level load (`AT=400`) still hung. The guest, on the other level, was removed. The host, with no
+  guest left, still reset its sound driver, which stopped the stream its cutscene waits for.
+
+What changed (`dev_net_play.cpp`, `dev_multi_hero.cpp`):
+
+- **One moment for every machine.** Player 2 is turned on when the game starts together (`enter_playing`: the host
+  after serving, the guest after applying), so both place it at the same tick. Each machine logs
+  `[net] tick 0 is this machine's game frame N`, the offset that pairs their frame numbers.
+- **Dumps by tick.** `RAC1_NET_DUMP_TICKS=<tick>[,<tick>...]:<prefix>` writes EE RAM and the scratchpad, as they are
+  after each of those ticks, to `<prefix><tick>.bin` on each machine. That is the same moment on every machine; compare
+  them with `cmp -l`.
+- **Both sides wait for a quiet frame.** The guest sends its hashes only at a quiet frame too (in play, the dialog
+  stream idle), playing on alone until then. While its guests have not all asked, the host plays on alone instead of
+  holding its frames.
+- **Another level: ask again.** A guest on another level is told to ask again later (`kMsgRetry`, new message type)
+  instead of being removed. It plays on alone for half a second and asks again, at most 120 times (about a minute)
+  before it is refused. When any guest is told to retry, no guest's state goes over that frame.
+- **No guest, no reset.** With no guest left (each refused), the host does not reset its sound driver.
+
+The own view still parts. The next candidate is the joints the drawing poses: the original game poses only the mobys
+it draws, and attachments (a weapon's muzzle, a hand) read those joints in the next update. Two views pose two
+different sets. The dumps by tick will say which bytes differ first.
