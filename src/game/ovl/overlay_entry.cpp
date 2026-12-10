@@ -649,9 +649,9 @@ void render_frame_gate() {
     sw(OV(0x0015f3f4), 0x100ff);
     if (lw(OV(0x0015f5c4)) == 3) sw(OV(0x0015f3f4), 0x7f);
     const FrameStageScope stage_scope(FrameStage::Render);  // (host: the testing hook, frame_stages.h; nothing unless set)
-    if (__builtin_expect(g_bridge_taint, false)) g_bridge_drawing = true;  // (host: RAC1_BRIDGE_TAINT, bridge/guard.h)
+    if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(true);  // (host: RAC1_BRIDGE_TAINT, bridge/guard.h)
     render_frame();
-    g_bridge_drawing = false;
+    if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(false);
 }
 
 // The game's start on the level: the overlay's globals cleared, the start-up tables, the level

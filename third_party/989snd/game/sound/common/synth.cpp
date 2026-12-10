@@ -448,6 +448,12 @@ s16Output Synth::Tick(s16* multi, int channels, float* hp, float* hpMulti) {
   return out;
 }
 
+void Synth::DropVoices() {
+  mVoices.clear();
+  mSlots.fill({});
+  mAllocTime = 0;
+}
+
 void Synth::AddVoice(std::shared_ptr<Voice> voice) {
   if (voice->Slot() >= 0) {
     mSlots[voice->Slot()] = voice;

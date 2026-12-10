@@ -32,9 +32,12 @@ def main():
         sys.exit("rac1_bridge_guard_anchor not in the binary's symbols")
     reads = []  # (word, [offsets])
     for line in open(a.log, errors="replace"):
-        m = re.match(r"\[taint\] read (0x[0-9a-f]+):(.*)", line.strip())
+        # (tolerant: a line another thread's output cut into is skipped, or read up to the first word that is not a number)
+        m = re.search(r"\[taint\] read (0x[0-9a-f]+):((?: [+-]\d+)*)", line)
         if m:
-            reads.append((int(m.group(1), 16), [int(x) for x in m.group(2).split()]))
+            offs = [int(x) for x in m.group(2).split()]
+            if offs:
+                reads.append((int(m.group(1), 16), offs))
     addrs = sorted({anchor + o - 1 for _, offs in reads for o in offs})  # (-1: inside the call, not after it)
     names = {}
     if addrs:

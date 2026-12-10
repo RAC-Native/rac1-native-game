@@ -177,4 +177,6 @@ int Rand() {
 
 void RandUseGame() { t_rand = &g_game_rand; }
 
+void RandResetGame() { g_game_rand = RandState(); }
+
 }  // namespace snd

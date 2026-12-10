@@ -81,6 +81,9 @@ class Player {
   void AutoReverb(s16 depth, s32 delta_time, s32 channel_flags);
   s32 GetTick() { return mTick; };
   void StopAllSounds();
+  // rac1 (host, network play): the state the game reads from the driver made the same on every machine, the banks kept:
+  // every sound and voice dropped, the handles from 1 again, the clocks back to their start (snd989_iop_net_reset)
+  void NetReset();
   int ActiveSounds() { std::scoped_lock lock(mTickLock); return static_cast<int>(mHandlers.size()); }  // rac1: a debug count
   s32 GetSoundUserData(BankHandle block_handle,
                        char* block_name,

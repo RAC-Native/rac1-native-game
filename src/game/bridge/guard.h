@@ -54,6 +54,9 @@ inline bool bridge_guard_on() { return ::rac::verify::guard_on(); }
 extern bool g_bridge_taint;
 // orig: (host) true while render_frame runs (render_frame_gate, overlay_entry.cpp; set only while the taint is on)
 extern bool g_bridge_drawing;
+// orig: (host) render_frame begins (true) / ends: g_bridge_drawing set, and the calling thread taken as the game's (the
+// accesses of other threads, the modern renderer's workers reading the frame's EE memory, are drawing: not counted)
+void bridge_taint_drawing(bool on);
 // orig: (host) the taint's bookkeeping of one access; true: the guard sees it (a read outside the drawing of a marked byte)
 bool bridge_taint_pass(uint32_t addr, uint32_t size, BridgeAccess kind);
 

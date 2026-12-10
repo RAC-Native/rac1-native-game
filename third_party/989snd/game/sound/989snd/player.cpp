@@ -343,6 +343,16 @@ void Player::StopAllSounds() {
   }
 }
 
+void Player::NetReset() {
+  std::scoped_lock lock(mTickLock);
+  mHandlers.clear();
+  mSynth.DropVoices();
+  mHandleAllocator = IdAllocator{};
+  mTick = 0;
+  mHTick = 200;
+  mSTick = 48000;
+}
+
 s32 Player::GetSoundUserData(BankHandle block_handle,
                              char* block_name,
                              s32 sound_id,

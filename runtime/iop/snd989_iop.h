@@ -47,6 +47,17 @@ extern bool g_snd989_trace;
 extern void (*g_snd989_bank_filter)(std::vector<uint8_t>& bank);
 int snd989_iop_active_sounds();
 
+// Host, network play (src/_devtools/dev_net_play.cpp): what the game reads from its IOP (a play's handle, a sound still
+// playing, a stream's status) depends on the IOP's whole history, which the state transfer does not carry; two machines
+// that came to the same EE memory by different paths (a guest that loaded its own save) then read different answers.
+// - snd989_iop_net_table: the game's IOP's banks (handle, its bytes' hash) and its next bank handle, from the host.
+// - snd989_iop_net_reset: on every machine at the same frame (the host after the transfer, the guest after applying it):
+//   the banks of the table taken under its handles (found by their bytes; the others unloaded), every sound, voice and
+//   stream stopped, the handles and the clocks from their start, the driver's random numbers from srand(1); the mirror
+//   the same by its record. Empty when done, else why not (a bank of the host's not loaded here).
+std::vector<uint8_t> snd989_iop_net_table();
+std::string snd989_iop_net_reset(const std::vector<uint8_t>& table);
+
 // Host: a place in 5.1 / 7.1 that the game's pan does not give (src/game/ovl/sound.cpp's sound_frame): 1 positional at
 // `pan` degrees (a world sound the game plays with pan 0: the stereo mix keeps pan 0), 2 diffuse (an ambience bed at the
 // listener), 0 none. Given to both copies (the game's IOP, the RAC1_AUDIO_DUMP's, directly; the mirror by its record);

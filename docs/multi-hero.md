@@ -514,3 +514,47 @@ paths are cut; if not, the host-pointer readers are next.
 each marked word's first read outside the drawing with its call stack, and `tools/bridge/taint_symbolize.py` groups the
 words by the reading function. Recipe: section 15's run with `RAC1_BRIDGE_TAINT=2 2> taint.log`, then
 `tools/bridge/taint_symbolize.py taint.log --binary build/rac1-native > taint_reads.txt`.
+
+## 17. The guest's own save: the sound driver's state
+
+Run (o) again on `8645627` (`o_report.txt`): the guest loaded slot 3 (`RAC1_SESSION_LOAD_AT=200:3`), the host went to
+Novalis directly. After the transfer, the machines' dumps at frame 2200 differ in 31 bytes, all of them written by the
+sound driver (the IOP) into EE memory:
+
+- the 989snd command replies, 0x137280 onward (`snd989.cpp`'s REPLIES);
+- the dialog stream's state, 0x151720..0x15172c (`gemlik_qwark.cpp`, `blarg_countdown.cpp`).
+
+The IOP's state is outside EE memory: the banks it loaded, the sounds playing, its handle counter, its clocks, its
+random numbers. The transfer does not carry it. Two machines that came to the same EE memory by different paths (here
+the guest's save load, a level entered twice) get different answers from their IOPs to the same commands, and the game
+reads them.
+
+The fix (`snd989_iop_net_table` / `snd989_iop_net_reset`, `runtime/iop/snd989_iop.h`):
+
+- The host sends its IOP's bank table with the transfer's end (`kMsgDone`'s tail): each bank's handle and the hash of
+  its bytes, and the next handle.
+- Each machine then resets its IOP at the same frame, the host after the transfer and the guest after applying it.
+  Each bank of the table is taken under the host's handle, found among this machine's banks by its bytes; this
+  machine's other banks are unloaded. Every sound, voice and stream is stopped, the handles and clocks start again, and
+  the driver's random numbers start from srand(1). The host's mirror (what is heard) gets the same reset through its
+  record.
+- A bank the host has and the guest has not is refused, with a message.
+- The rac1 additions to OpenGOAL's 989snd (`third_party/989snd`, marked "rac1") are `Player::NetReset`,
+  `Synth::DropVoices` and `RandResetGame`.
+
+What the players notice: the sounds playing at the join stop, both machines at once. The game then starts its own
+again (music and ambience, through its usual commands).
+
+This holds for every driver, not only two heroes: any network game whose guest came by another path needed it.
+
+**The taint, again** (`80e35d7`, `taint_reads.txt`): no function of the simulation is among the readers. All the
+readers left are the modern renderer's (`mrp_chain_start`, `scene_capture`, its scene worker), reading the frame's EE
+memory after `render_frame`, on the main thread and on the worker's. Two changes for this:
+
+- The taint now counts only the game frames' thread (the one `render_frame_gate` runs on).
+- Each `[taint]` line is one write, so other threads' lines are not cut into it. `taint_symbolize.py` skips a line
+  that is cut anyway.
+
+So the drawing's path into the simulation goes through no EE word the guard sees, apart from the seed
+(`RAC1_MULTIHERO_ISOLATE` restores it). What is left are host-side states that the drawing changes. The next step tests
+one drawing per machine directly.

@@ -36,6 +36,8 @@ class Synth {
   // limits the sum at its end). Only these outputs differ: every voice's state, the s16 mix and what the driver answers
   // are the same with or without them.
   void AddVoice(std::shared_ptr<Voice> voice);
+  // rac1 (host, network play): every voice dropped and the allocation's clock back to its start (Player::NetReset)
+  void DropVoices();
   // rac1: the IRX's voice allocation (0x14d60) for the cores: the lowest free voice of the group's range (0x4e
   // snd_SetGroupVoiceRange, 0x0d snd_SetMixerMode), when none the one it would steal (the lowest priority, the
   // oldest); the voice's core from it. Nothing is stolen here (the host has no voice limit).

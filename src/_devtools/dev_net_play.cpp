@@ -2,6 +2,8 @@
 #include "dev_net_play.h"
 #include "dev_multi_hero.h"
 
+#include <runtime/iop/snd989_iop.h>
+
 #include <imgui.h>
 
 #include <algorithm>
@@ -42,7 +44,8 @@ constexpr uint32_t kLevelWord = 0x0015ed84u;
 enum : uint32_t {
     kMsgHashes = kFirstGameMessageType,  // guest -> host (a block): u32 level, u32 page count, u64 per page (RAM, then the scratchpad)
     kMsgPages,                           // host -> guest (a block): u32 n, n x (u32 page, 4096 bytes)
-    kMsgDone,                            // host -> guest: u32 pages sent, u64 the state's hash after them
+    kMsgDone,                            // host -> guest: u32 pages sent, u64 the state's hash after them, then the host's
+                                         // sound table (snd989_iop_net_table; older guests read the first 12 bytes only)
     kMsgRefuse,                          // host -> guest: u32 the host's level (not the guest's)
 };
 
@@ -157,6 +160,7 @@ struct Play {
     std::deque<std::vector<uint8_t>> blocks;
     uint32_t expect_pages = 0;
     uint64_t expect_hash = 0;
+    std::vector<uint8_t> sound_table;  // the host's sound table (kMsgDone's tail: snd989_iop_net_reset)
     uint64_t pages_moved = 0;
     // play
     int64_t last_tick = -1;        // the last tick played
@@ -176,6 +180,7 @@ void reset_locked() {
     g.blocks.clear();
     g.expect_pages = 0;
     g.expect_hash = 0;
+    g.sound_table.clear();
     g.pages_moved = 0;
     g.last_tick = g.hashed_tick = -1;
     g.stalls = g.frames = g.desyncs = 0;
@@ -197,6 +202,7 @@ void on_event(const SessionEvent& e) {
             } else if (e.type == kMsgDone && !g.session->is_host() && e.data.size() >= 12) {
                 std::memcpy(&g.expect_pages, e.data.data(), 4);
                 std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
+                g.sound_table.assign(e.data.begin() + 12, e.data.end());
                 g.phase = Phase::kGuestApply;
             } else if (e.type == kMsgRefuse && !g.session->is_host() && e.data.size() >= 4) {
                 uint32_t level = 0;
@@ -263,6 +269,9 @@ void host_serve() {
     const uint32_t level = ee_read<uint32_t>(kLevelWord);
     const uint32_t n = ram_pages() + kSprPages;
     const uint64_t hash = state_hash();
+    // (the game's IOP's banks: every machine's IOP reset to the same state at this frame, after the transfer below; the
+    // IOP's history is not in EE memory, and a guest that came here by another path would read other answers from it)
+    const std::vector<uint8_t> sound = snd989_iop_net_table();
     for (const auto& [member, req] : g.requests) {
         uint32_t their_level = 0, their_n = 0;
         if (req.size() >= 8) {
@@ -310,14 +319,16 @@ void host_serve() {
             refuse();
             continue;
         }
-        uint8_t done[12];
+        std::vector<uint8_t> done(12);
         const uint32_t sent = static_cast<uint32_t>(differ.size());
-        std::memcpy(done, &sent, 4);
-        std::memcpy(done + 4, &hash, 8);
-        g.session->send(member, Channel::kReliable, kMsgDone, done, sizeof done);
+        std::memcpy(done.data(), &sent, 4);
+        std::memcpy(done.data() + 4, &hash, 8);
+        done.insert(done.end(), sound.begin(), sound.end());
+        g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
         g.pages_moved += sent;
     }
     g.requests.clear();
+    if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) return fail("the sound's reset: " + why);
     g.phase = Phase::kPlaying;
 }
 
@@ -342,6 +353,9 @@ void guest_apply() {
     g.pages_moved = applied;
     if (applied != g.expect_pages) return fail("the state transfer is incomplete");
     if (state_hash() != g.expect_hash) return fail("the state after the transfer is not the host's (a module's state missing?)");
+    if (!g.sound_table.empty()) {  // (an older host sends none: the IOPs then stay as they were)
+        if (const std::string why = snd989_iop_net_reset(g.sound_table); !why.empty()) return fail("the sound's reset: " + why);
+    }
     g.phase = Phase::kPlaying;
 }
 
