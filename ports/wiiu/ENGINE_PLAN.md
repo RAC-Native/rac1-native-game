@@ -213,3 +213,26 @@ about 1 to 2 minutes each:
 4. Saves: `RAC1_WIIU_SAVES=vol`, save and load from the menu (needs Daino's pad), then the file under `/vol/save`.
 5. Novalis's frame with the worker's split (`RAC1_WIIU_TIMING=1`) after the next round of CPU work.
 6. Daino's own run from the launcher (`rac1-native`), with `rac1-native-prev` as the fallback.
+
+## Novalis's chain reader: the VU1 ports' lookup ring (2026-12-10, console)
+
+The Wii U defines `thread_local` away, so a bare one inside a function becomes a local of each call (the CMake list warns about
+this). `vu1.cpp`'s `port_matches` had one, so its ring of seen images was always empty. PERFORMANCE.md's "images compared 0"
+(2026-10-31, 2026-11-09) was this bug, not patched immediates. The ring is now a `PerThread` on the Wii U. Novalis, 900 frames:
+
+| | before | now |
+|---|---|---|
+| bytes hashed a cycle | 419 KB | 0 (53 images compared) |
+| the reader's VU1 programs | 10.6 ms | ~4 ms (0xe 3.7, 0xc 1.0, 0x0 0.8) |
+| chain join (main thread) | 9.9 ms | 6.5 ms |
+| host frame | 30.1 ms | 28.7 ms |
+
+The other bare ones are off the Wii U's hot path: `mrp_fx.cpp`'s `build_vu7` and `tex_average` (the PC's program-7 path),
+`mrp_world_scene.cpp`'s CPU tfrag fallback and scene compare, `mrp_world_check.cpp` (testing), `palette_blend.cpp` (arrays, no
+cost) and the engine's `ee_exec_alu_interp` (not called by RAC1). They are slow on the Wii U, not wrong.
+
+Next on the reader: program 0xe (~3.7 ms, 34 runs): proposal (a) of 2026-10-31, the kept batches' ADC flags computed on the host.
+
+The next console session adds: 7. the same Novalis run (`RAC1_LEVEL=1 RAC1_FRAMES=900`) on Kerwan and Kalebo, against
+PERFORMANCE.md's numbers.
+
