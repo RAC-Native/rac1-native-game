@@ -491,3 +491,20 @@ now (with Vulkan one view, player 1's). Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:lo
   Needs rac1 built against an engine with pad_lights (`__has_include`): without it, no lights.
 - Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:device:<player>:<kb|auto|pad<j>|listen>`; the log line
   "[multihero] player n's device: ...".
+
+### G6: the ImGui pages into the game's menus, first part (built)
+
+Daino wants every multiplayer page to look like the game's own. First the two used most:
+
+- **Join** (main menu: Multiplayer > Online > Join) is now a page of the game's: the games found on the local network
+  (joinable ones: same protocol, not full; "name  players/max"), then the recent games (code or address, from
+  `mp_prefs`), at most five, then **Code or address...**, which opens the old page for typing (a native text entry is
+  later work). Choosing a game joins it and shows the old page for the join's progress. The list is made again while
+  shown when the games change (the local network is looked at from the page's first showing). Hooks `join_games`,
+  `join_pick` (mp_page.cpp); log "[mp] main menu: Join <game> chosen".
+- **Controllers** (pause menu: Options > Multiplayer > Controllers, only while players share the screen): "Player n:
+  <device>" for players 2..4; Cross makes that player take the next device pressed (G3b's listening; the entry shows
+  "Press a button..."), the page stays. Player 1 keeps the rest. Hooks `local_players`, `device`, `device_listen`.
+- Layout: lists now hold up to 6 entries (EE block 0xdb000: pages 0..0xe00, button 0xe00, lists 0xe80 + 0x100 each,
+  texts 0xa0 each after them); texts with ids I_DYN.. are made at each showing (`g_dyn`).
+- Next: the lobby (code shown, players, remove, close / leave) and the room pause / Vendor pages in the same style.

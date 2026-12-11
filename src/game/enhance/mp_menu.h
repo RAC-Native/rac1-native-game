@@ -27,6 +27,17 @@ struct MpMenuHooks {
     // the main menu's Multiplayer > Local (G3): `players` (2..4) on this machine, the split `layout` (0 side by side,
     // 1 top and bottom, 2 a 2x2 grid), from the next New Game or Load Game
     void (*local_setup)(int32_t players, int32_t layout) = nullptr;
+    // the main menu's Join page (G6): the games to join, at most `max`: each one's name in `names` (64 bytes each), its
+    // kind in `kinds` (0 a recent game, 1 one on the local network); their count (the local network looked at from the
+    // first call). join_pick: the i-th of the last list joined
+    int32_t (*join_games)(char (*names)[64], int32_t* kinds, int32_t max) = nullptr;
+    void (*join_pick)(int32_t i) = nullptr;
+    // the pause menu's Controllers page (G6, G3b): the players on this computer (0 when Local is not on); player n's
+    // (2..) device: -1 listening for a press, 1 the next free gamepad, 2 the keyboard and mouse, 3 + j gamepad j (its
+    // name in `pad`, `size` bytes); and its listening for the next press
+    int32_t (*local_players)() = nullptr;
+    int32_t (*device)(int32_t player, char* pad, int32_t size) = nullptr;
+    void (*device_listen)(int32_t player) = nullptr;
 };
 
 // set once by the multiplayer code at start (mp_page.cpp)

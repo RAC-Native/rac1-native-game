@@ -297,6 +297,64 @@ void script_step(unsigned long long frames) {
 
 bool page_open() { return g_open; }
 namespace {
+// ---- G6: the main menu's Join page (src/game/enhance/mp_menu.cpp): the games to join, the local network's first ----
+// (the game's font: plain ASCII, anything else a '?')
+void ascii_copy(char* out, size_t size, const std::string& in) {
+    size_t n = 0;
+    for (size_t i = 0; i < in.size() && n + 1 < size; ++i) {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        if (c >= 0x80 && (c & 0xc0) == 0x80) continue;  // (a UTF-8 character's tail)
+        out[n++] = c >= 0x20 && c < 0x7f ? static_cast<char>(c) : '?';
+    }
+    out[n] = 0;
+}
+struct JoinGame {
+    bool lan;
+    std::string what;  // (the LAN game's address, or the recent code / address)
+    bool code;
+};
+std::vector<JoinGame> g_join_games;  // (the last list given to the page)
+int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
+    Lobby& p = lobby();
+    static bool browsing = false;
+    if (!browsing) {
+        p.lobby->browse_lan(true);
+        browsing = true;
+    }
+    if (!g_prefs_read) prefs_read();
+    g_join_games.clear();
+    for (const LanServer& g : p.lobby->lan()) {
+        if (static_cast<int32_t>(g_join_games.size()) >= max) break;
+        if (!g.compatible || g.full()) continue;
+        const std::string name = g.info.empty() ? g.address.to_string() : std::string(g.info.begin(), g.info.end());
+        char line[64];
+        std::snprintf(line, sizeof line, "%s  %u/%u", name.c_str(), g.players, g.max_players);
+        ascii_copy(names[g_join_games.size()], 64, line);
+        kinds[g_join_games.size()] = 1;
+        g_join_games.push_back({true, g.address.to_string(), false});
+    }
+    for (const Recent& r : g_recent) {
+        if (static_cast<int32_t>(g_join_games.size()) >= max) break;
+        bool listed = false;  // (a recent address already on the local network's list)
+        for (const JoinGame& j : g_join_games) listed = listed || (j.lan && !r.code && j.what == r.what);
+        if (listed) continue;
+        ascii_copy(names[g_join_games.size()], 64, r.what);
+        kinds[g_join_games.size()] = 0;
+        g_join_games.push_back({false, r.what, r.code});
+    }
+    return static_cast<int32_t>(g_join_games.size());
+}
+void join_pick(int32_t i) {
+    if (i < 0 || static_cast<size_t>(i) >= g_join_games.size()) return;
+    const JoinGame j = g_join_games[static_cast<size_t>(i)];
+    if (j.code) do_join_code(j.what.c_str());
+    else {
+        do_join(j.what.c_str());
+        if (j.lan) recent_add(false, j.what);
+    }
+    g_open = true;  // (the page shows the join's progress)
+}
+
 // ---- G4: the pause menu's Multiplayer page (src/game/enhance/mp_menu.cpp) ----
 // its state, read by the menu at the game thread; its choice applied at the next page_pad
 std::atomic<int32_t> g_menu_choice{-1};
@@ -323,6 +381,19 @@ const bool g_menu_hooks_set = [] {
         g_local_players = players;
         g_local_layout = layout;
     };
+    h.join_games = join_games;
+    h.join_pick = join_pick;
+    h.local_players = [] { return static_cast<int32_t>(players_local_count()); };
+    h.device = [](int32_t player, char* pad, int32_t size) -> int32_t {  // (G6: the Controllers page)
+        if (players_device_listening() == player) return -1;
+        const int d = players_device(player);
+        if (d >= 3 && size > 0) {
+            const char* name = glfwGetGamepadName(d - 3);
+            ascii_copy(pad, static_cast<size_t>(size), name != nullptr ? name : "?");
+        }
+        return d >= 1 ? d : 1;
+    };
+    h.device_listen = [](int32_t player) { players_device_listen(player); };
     mp_menu_set_hooks(h);
     return true;
 }();

@@ -25,6 +25,7 @@
 #include <game/ovl/ovl_reloc.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace rac1 {
@@ -38,22 +39,23 @@ namespace {
 MpMenuHooks g_hooks;
 
 // the pages
-enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_COUNT };
+enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_COUNT };
 constexpr uint32_t MPM = 0x000db000u;
 constexpr uint32_t PAGE_SIZE = 0x200;          // a page: +0 the page, +0x90 title, +0xe0 list, +0x130 help label, +0x180 picture
-constexpr uint32_t LISTS = MPM + 0xc00;        // each page's entries (+0), helps (+0x40), pictures (+0x58), 0x80 each
-constexpr uint32_t STRINGS = MPM + 0x1000;     // the texts, made at each lookup
-constexpr uint32_t STRING_SIZE = 0x100;
+constexpr uint32_t LISTS = MPM + 0xe80;        // each page's entries (+0), helps (+0x60), pictures (+0x80), 0x100 each
+constexpr uint32_t LIST_SIZE = 0x100;
+constexpr uint32_t STRINGS = LISTS + P_COUNT * LIST_SIZE;  // the texts, made at each lookup
+constexpr uint32_t STRING_SIZE = 0xa0;
 constexpr uint32_t page_at(uint32_t k) { return MPM + k * PAGE_SIZE; }
 constexpr uint32_t list_of(uint32_t k) { return page_at(k) + 0xe0; }
-constexpr uint32_t entries_of(uint32_t k) { return LISTS + k * 0x80; }
-constexpr uint32_t helps_of(uint32_t k) { return entries_of(k) + 0x40; }
-constexpr uint32_t pictures_of(uint32_t k) { return entries_of(k) + 0x58; }
-constexpr uint32_t MAX_ENTRIES = 3;
-constexpr uint32_t BUTTON = MPM + 0xa00;        // G1: the root page's Multiplayer button (a copy of Options')
-constexpr uint32_t BUTTON_ENTRY = MPM + 0xa60;  // its one-entry list (0x18)
-static_assert(page_at(P_COUNT) <= BUTTON && BUTTON_ENTRY + 0x18 <= LISTS && page_at(P_COUNT) <= LISTS && LISTS + P_COUNT * 0x80 <= STRINGS, "the pages and lists do not overlap");
-static_assert((MAX_ENTRIES + 1) * 0xc <= 0x40 && 0x40 + (MAX_ENTRIES + 1) * 4 <= 0x58 && 0x58 + MAX_ENTRIES * 8 <= 0x80, "a list's blocks fit");
+constexpr uint32_t entries_of(uint32_t k) { return LISTS + k * LIST_SIZE; }
+constexpr uint32_t helps_of(uint32_t k) { return entries_of(k) + 0x60; }
+constexpr uint32_t pictures_of(uint32_t k) { return entries_of(k) + 0x80; }
+constexpr uint32_t MAX_ENTRIES = 6;
+constexpr uint32_t BUTTON = MPM + 0xe00;        // G1: the root page's Multiplayer button (a copy of Options')
+constexpr uint32_t BUTTON_ENTRY = MPM + 0xe60;  // its one-entry list (0x18)
+static_assert(page_at(P_COUNT) <= BUTTON && BUTTON_ENTRY + 0x18 <= LISTS, "the pages, the button and the lists do not overlap");
+static_assert((MAX_ENTRIES + 1) * 0xc <= 0x60 && 0x60 + (MAX_ENTRIES + 1) * 4 <= 0x80 && 0x80 + MAX_ENTRIES * 8 <= LIST_SIZE, "a list's blocks fit");
 
 constexpr OvConst<0x001b4950u> OPTIONS_PAGE{};  // (the pause menu's; the boot module holds a copy: the main menu's windows)
 constexpr OvConst<0x001b4af8u> OPTIONS_LIST{};
@@ -69,12 +71,16 @@ enum : int32_t {
     I_HOST_TOGETHER, I_HOST_FREE, I_JOIN, I_HELP_HOST_TOGETHER, I_HELP_HOST_FREE, I_HELP_JOIN,
     I_PLAYERS_2, I_PLAYERS_3, I_PLAYERS_4, I_HELP_PLAYERS,
     I_SPLIT, I_SIDE, I_STACKED, I_GRID, I_HELP_SIDE, I_HELP_STACKED, I_HELP_GRID,
-    I_COUNT
+    I_TYPED, I_HELP_TYPED, I_HELP_RECENT, I_HELP_LAN, I_CONTROLLERS, I_HELP_CONTROLLERS, I_HELP_ASSIGN, I_PLAYER_N,
+    I_DEV_KEYBOARD, I_DEV_AUTO, I_DEV_PRESS,
+    I_STATIC_COUNT,
+    I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
+    I_COUNT = I_DYN + static_cast<int32_t>(MAX_ENTRIES)
 };
-static_assert(STRINGS + I_COUNT * STRING_SIZE <= MPM + 0x4000, "the texts end where the block does");
+static_assert(STRINGS + static_cast<uint32_t>(I_COUNT) * STRING_SIZE <= MPM + 0x4000, "the texts end where the block does");
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
 // per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
-constexpr const char* TEXTS[5][I_COUNT] = {
+constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
     {"Multiplayer", "Open this game to friends, or close it", "Multiplayer", "Off", "Open: together", "Open: free", "Leave",
      "Nobody can join. Players already here go on alone.",
      "Friends join this game: one world, everything shared but health.",
@@ -89,7 +95,11 @@ constexpr const char* TEXTS[5][I_COUNT] = {
      "2 players", "3 players", "4 players", "Players on this computer, each with a controller or the keyboard.",
      "Split screen", "Side by side", "Top and bottom", "Grid",
      "The screen split left and right: for wide screens.", "The screen split top and bottom: for tall screens.",
-     "Four parts, two by two."},
+     "Four parts, two by two.",
+     "Code or address...", "Type a game's code or a host's address.", "A game you joined before.",
+     "A game on your local network.", "Controllers", "Choose the device each player on this computer plays with.",
+     "Choose, then press any button on the player's controller, or a key for the keyboard.", "Player %d: %s",
+     "Keyboard and mouse", "Next free controller", "Press a button..."},
     {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Ouvert : ensemble", "Ouvert : libre",
      "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
@@ -104,7 +114,11 @@ constexpr const char* TEXTS[5][I_COUNT] = {
      "2 joueurs", "3 joueurs", "4 joueurs", "Joueurs sur cet ordinateur, chacun avec une manette ou le clavier.",
      "Ecran partage", "Cote a cote", "Haut et bas", "Grille",
      "L'ecran partage a gauche et a droite : pour les ecrans larges.",
-     "L'ecran partage en haut et en bas : pour les ecrans hauts.", "Quatre parties, deux par deux."},
+     "L'ecran partage en haut et en bas : pour les ecrans hauts.", "Quatre parties, deux par deux.",
+     "Code ou adresse...", "Tapez le code d'une partie ou l'adresse d'un hote.", "Une partie deja rejointe.",
+     "Une partie sur votre reseau local.", "Manettes", "Choisissez l'appareil de chaque joueur sur cet ordinateur.",
+     "Choisissez, puis appuyez sur un bouton de la manette du joueur, ou une touche pour le clavier.", "Joueur %d : %s",
+     "Clavier et souris", "Manette libre suivante", "Appuyez sur un bouton..."},
     {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Offen: zusammen", "Offen: frei",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
@@ -119,7 +133,11 @@ constexpr const char* TEXTS[5][I_COUNT] = {
      "2 Spieler", "3 Spieler", "4 Spieler", "Spieler an diesem Computer, jeder mit Controller oder Tastatur.",
      "Geteilter Bildschirm", "Nebeneinander", "Oben und unten", "Raster",
      "Der Bildschirm links und rechts geteilt: fuer breite Bildschirme.",
-     "Der Bildschirm oben und unten geteilt: fuer hohe Bildschirme.", "Vier Teile, zwei mal zwei."},
+     "Der Bildschirm oben und unten geteilt: fuer hohe Bildschirme.", "Vier Teile, zwei mal zwei.",
+     "Code oder Adresse...", "Den Code eines Spiels oder die Adresse eines Hosts eingeben.", "Ein Spiel, dem du schon beigetreten bist.",
+     "Ein Spiel in deinem lokalen Netz.", "Controller", "Waehle das Geraet jedes Spielers an diesem Computer.",
+     "Waehlen, dann eine Taste am Controller des Spielers druecken, oder eine Taste der Tastatur.", "Spieler %d: %s",
+     "Tastatur und Maus", "Naechster freier Controller", "Eine Taste druecken..."},
     {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Abierta: juntos", "Abierta: libre",
      "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
@@ -134,7 +152,11 @@ constexpr const char* TEXTS[5][I_COUNT] = {
      "2 jugadores", "3 jugadores", "4 jugadores", "Jugadores en este ordenador, cada uno con un mando o el teclado.",
      "Pantalla dividida", "Lado a lado", "Arriba y abajo", "Cuadricula",
      "La pantalla dividida a izquierda y derecha: para pantallas anchas.",
-     "La pantalla dividida arriba y abajo: para pantallas altas.", "Cuatro partes, dos por dos."},
+     "La pantalla dividida arriba y abajo: para pantallas altas.", "Cuatro partes, dos por dos.",
+     "Codigo o direccion...", "Escribe el codigo de una partida o la direccion de un anfitrion.", "Una partida a la que ya te uniste.",
+     "Una partida en tu red local.", "Mandos", "Elige el dispositivo de cada jugador en este ordenador.",
+     "Elige y pulsa un boton del mando del jugador, o una tecla para el teclado.", "Jugador %d: %s",
+     "Teclado y raton", "Siguiente mando libre", "Pulsa un boton..."},
     {"Multigiocatore", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Aperta: insieme",
      "Aperta: libera", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
@@ -149,7 +171,11 @@ constexpr const char* TEXTS[5][I_COUNT] = {
      "2 giocatori", "3 giocatori", "4 giocatori", "Giocatori su questo computer, ognuno con un controller o la tastiera.",
      "Schermo diviso", "Affiancati", "Sopra e sotto", "Griglia",
      "Lo schermo diviso a sinistra e a destra: per schermi larghi.",
-     "Lo schermo diviso sopra e sotto: per schermi verticali.", "Quattro parti, due per due."},
+     "Lo schermo diviso sopra e sotto: per schermi verticali.", "Quattro parti, due per due.",
+     "Codice o indirizzo...", "Scrivi il codice di una partita o l'indirizzo di un host.", "Una partita in cui sei gia entrato.",
+     "Una partita sulla tua rete locale.", "Controller", "Scegli il dispositivo di ogni giocatore su questo computer.",
+     "Scegli, poi premi un tasto sul controller del giocatore, o un tasto per la tastiera.", "Giocatore %d: %s",
+     "Tastiera e mouse", "Prossimo controller libero", "Premi un tasto..."},
 };
 
 struct Entry {
@@ -175,6 +201,16 @@ bool g_button = false;  // the button is on the root page
 float g_lift[14] = {};  // each slot's move up at its root place (world units)
 int32_t g_shown = -1;   // the pause page's entries: the state they were made for (-1 none yet)
 int32_t g_players = 2;  // Local: the players chosen (its split chosen next)
+char g_dyn[MAX_ENTRIES][64] = {};  // G6: the texts of the entries made at each showing (I_DYN..)
+int32_t g_dyn_count = 0;
+uint32_t g_dyn_sum[P_COUNT] = {};  // (each dynamic page's entries as last made: made again when they change)
+int32_t g_join_kinds[MAX_ENTRIES] = {};
+uint32_t dyn_sum() {
+    uint32_t h = 2166136261u + static_cast<uint32_t>(g_dyn_count);
+    for (int32_t i = 0; i < g_dyn_count; ++i)
+        for (const char* c = g_dyn[i]; *c != 0; ++c) h = (h ^ static_cast<uint8_t>(*c)) * 16777619u;
+    return h;
+}
 
 // orig: (none) — enhancement: n bytes (a multiple of 4) copied in EE RAM
 void ee_copy(uint32_t dst, uint32_t src, uint32_t n) {
@@ -241,14 +277,57 @@ bool page_build(uint32_t k, int32_t title_text, uint32_t parent) {
 // state selected
 void pause_entries(MpMenuState st) {
     const uint32_t back = OPTIONS_PAGE;
+    // (G6: Controllers last, while players on this computer share the screen)
+    const bool local = g_built[P_CONTROLLERS] && g_hooks.local_players != nullptr && g_hooks.local_players() >= 2;
+    const Entry pads = {I_CONTROLLERS, I_HELP_CONTROLLERS, page_at(P_CONTROLLERS)};
     if (st == MpMenuState::kGuest) {
-        const Entry e[] = {{I_LEAVE, I_HELP_LEAVE, back}};
-        entries_make(P_PAUSE, e, 1, 0);
+        const Entry e[] = {{I_LEAVE, I_HELP_LEAVE, back}, pads};
+        entries_make(P_PAUSE, e, local ? 2 : 1, 0);
     } else {
-        const Entry e[] = {{I_OFF, I_HELP_OFF, back}, {I_TOGETHER, I_HELP_TOGETHER, back}, {I_FREE, I_HELP_FREE, back}};
-        entries_make(P_PAUSE, e, 3, static_cast<int32_t>(st));
+        const Entry e[] = {{I_OFF, I_HELP_OFF, back}, {I_TOGETHER, I_HELP_TOGETHER, back}, {I_FREE, I_HELP_FREE, back}, pads};
+        entries_make(P_PAUSE, e, local ? 4 : 3, static_cast<int32_t>(st));
     }
-    g_shown = static_cast<int32_t>(st);
+    g_shown = static_cast<int32_t>(st) + (local ? 0x10 : 0);
+}
+
+// orig: (none) — enhancement: G6, the Join page's entries: the games to join (recent, the local network's), then "Code or
+// address..." (the Multiplayer page, to type it); made again when the games change (`force`: at once)
+void join_entries(bool force) {
+    char names[MAX_ENTRIES][64] = {};
+    int32_t n = g_hooks.join_games != nullptr ? g_hooks.join_games(names, g_join_kinds, static_cast<int32_t>(MAX_ENTRIES) - 1) : 0;
+    if (n < 0) n = 0;
+    g_dyn_count = n;
+    for (int32_t i = 0; i < n; ++i) std::memcpy(g_dyn[i], names[i], sizeof g_dyn[i]);
+    const uint32_t sum = dyn_sum();
+    if (!force && sum == g_dyn_sum[P_JOIN]) return;
+    g_dyn_sum[P_JOIN] = sum;
+    Entry e[MAX_ENTRIES];
+    uint32_t c = 0;
+    for (int32_t i = 0; i < n; ++i) e[c++] = {I_DYN + i, g_join_kinds[i] == 1 ? I_HELP_LAN : I_HELP_RECENT, ROOT_PAGE};
+    e[c++] = {I_TYPED, I_HELP_TYPED, ROOT_PAGE};
+    const int32_t sel = force ? 0 : lw(list_of(P_JOIN) + 0x40);
+    entries_make(P_JOIN, e, c, sel < static_cast<int32_t>(c) ? sel : static_cast<int32_t>(c) - 1);
+}
+// orig: (none) — enhancement: G6, the Controllers page's entries: "Player n: <device>" for players 2.. (cross: that player
+// takes the next device pressed; the page stays)
+void controllers_entries(bool force) {
+    const int32_t players = g_hooks.local_players != nullptr ? g_hooks.local_players() : 0;
+    g_dyn_count = 0;
+    for (int32_t n = 2; n <= players && g_dyn_count < static_cast<int32_t>(MAX_ENTRIES); ++n) {
+        char pad[48] = {};
+        const int32_t d = g_hooks.device != nullptr ? g_hooks.device(n, pad, sizeof pad) : 1;
+        // (formatted at the text's lookup, in the language then: "n\x1f" and the device, a text of ours "\x1e<id>" or a name)
+        if (d >= 3) std::snprintf(g_dyn[g_dyn_count], sizeof g_dyn[0], "%d\x1f%s", n, pad);
+        else std::snprintf(g_dyn[g_dyn_count], sizeof g_dyn[0], "%d\x1f\x1e%d", n, d == 2 ? I_DEV_KEYBOARD : d < 0 ? I_DEV_PRESS : I_DEV_AUTO);
+        ++g_dyn_count;
+    }
+    const uint32_t sum = dyn_sum();
+    if (!force && sum == g_dyn_sum[P_CONTROLLERS]) return;
+    g_dyn_sum[P_CONTROLLERS] = sum;
+    Entry e[MAX_ENTRIES];
+    for (int32_t i = 0; i < g_dyn_count; ++i) e[i] = {I_DYN + i, I_HELP_ASSIGN, 0};  // (target 0: the page stays)
+    const int32_t sel = force ? 0 : lw(list_of(P_CONTROLLERS) + 0x40);
+    entries_make(P_CONTROLLERS, e, static_cast<uint32_t>(g_dyn_count), sel < g_dyn_count ? sel : 0);
 }
 
 // orig: (none) — enhancement: the page whose list is `w`, P_COUNT for none of ours
@@ -366,6 +445,7 @@ bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != 
 // parent `parent` (the Options page); its address, 0 when there is none (no multiplayer, the enhancements off)
 uint32_t mp_menu_pause_install(uint32_t parent) {
     if (g_advanced_disabled || !mp_menu_available() || !page_build(P_PAUSE, I_TITLE, parent)) return 0;
+    if (g_hooks.local_players != nullptr && page_build(P_CONTROLLERS, I_CONTROLLERS, page_at(P_PAUSE))) controllers_entries(true);
     pause_entries(g_hooks.state());
     static bool logged = false;
     if (!logged) std::printf("[mp] pause menu: the Multiplayer page built\n");
@@ -381,16 +461,25 @@ uint32_t mp_menu_main_install() {
     if (!page_build(P_MAIN, I_TITLE, root) || !page_build(P_ONLINE, I_ONLINE, page_at(P_MAIN)) ||
         !page_build(P_PLAYERS, I_LOCAL, page_at(P_MAIN)) || !page_build(P_SPLIT, I_SPLIT, page_at(P_PLAYERS)))
         return 0;
+    const bool join_page = g_hooks.join_games != nullptr && g_hooks.join_pick != nullptr && page_build(P_JOIN, I_JOIN, page_at(P_ONLINE));
     const Entry m[] = {{I_ONLINE, I_HELP_ONLINE, page_at(P_ONLINE)}, {I_LOCAL, I_HELP_LOCAL, page_at(P_PLAYERS)}};
     entries_make(P_MAIN, m, g_hooks.local_setup != nullptr ? 2 : 1, 0);
-    const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, root}, {I_HOST_FREE, I_HELP_HOST_FREE, root}, {I_JOIN, I_HELP_JOIN, root}};
+    const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, root}, {I_HOST_FREE, I_HELP_HOST_FREE, root},
+                       {I_JOIN, I_HELP_JOIN, join_page ? page_at(P_JOIN) : root}};
+    if (join_page) {
+        g_dyn_count = 0;  // (its games looked for once it is opened)
+        const Entry j[] = {{I_TYPED, I_HELP_TYPED, root}};
+        entries_make(P_JOIN, j, 1, 0);
+        g_dyn_sum[P_JOIN] = 0;
+    }
     entries_make(P_ONLINE, o, 3, 0);
     // (two players choose their split; three or four are the grid: back to the main menu)
     const Entry pl[] = {{I_PLAYERS_2, I_HELP_PLAYERS, page_at(P_SPLIT)}, {I_PLAYERS_3, I_HELP_PLAYERS, root}, {I_PLAYERS_4, I_HELP_PLAYERS, root}};
     entries_make(P_PLAYERS, pl, 3, 0);
     const Entry sp[] = {{I_SIDE, I_HELP_SIDE, root}, {I_STACKED, I_HELP_STACKED, root}, {I_GRID, I_HELP_GRID, root}};
     entries_make(P_SPLIT, sp, 3, 0);
-    for (uint32_t k = P_MAIN; k <= P_SPLIT; ++k) {
+    for (uint32_t k = P_MAIN; k <= P_JOIN; ++k) {
+        if (!g_built[k]) continue;
         sw(page_at(k) + 5 * 4, 0x13);  // (slot 5: the root page's Updates button, held as the root leaves it: window_build)
         exit_menu_page_slot(page_at(k));
     }
@@ -415,9 +504,14 @@ int32_t mp_menu_entry_help() { return TEXT_FIRST + I_ENTRY_HELP; }
 // orig: (none) — enhancement: the list `w`'s update starts (menu_button_update): the pause page's entries made again when
 // the state changed (a guest joined, the game closed) while it is shown
 void mp_menu_list_frame(uint32_t w) {
-    if (page_of_list(w) != P_PAUSE || !mp_menu_available()) return;
+    const uint32_t k = page_of_list(w);
+    if (k == P_COUNT || !mp_menu_available()) return;
+    if (k == P_JOIN) join_entries(false);
+    if (k == P_CONTROLLERS) controllers_entries(false);
+    if (k != P_PAUSE) return;
     const MpMenuState st = g_hooks.state();
-    if (static_cast<int32_t>(st) != g_shown) pause_entries(st);
+    const bool local = g_built[P_CONTROLLERS] && g_hooks.local_players != nullptr && g_hooks.local_players() >= 2;
+    if (static_cast<int32_t>(st) + (local ? 0x10 : 0) != g_shown) pause_entries(st);
 }
 
 // orig: (none) — enhancement: the list `w` runs its entry's action 3 (menu_button_update): ours acts (then the entry's
@@ -428,7 +522,9 @@ bool mp_menu_choice(uint32_t w) {
     const int32_t sel = lw(w + 0x40);
     switch (k) {
         case P_PAUSE: {
-            const int32_t choice = g_shown == static_cast<int32_t>(MpMenuState::kGuest) ? 3 : sel;
+            const bool guest = (g_shown & 0xf) == static_cast<int32_t>(MpMenuState::kGuest);
+            if ((guest && sel == 1) || (!guest && sel == 3)) break;  // (G6: Controllers, a page)
+            const int32_t choice = guest ? 3 : sel;
             static constexpr const char* NAMES[] = {"Off", "Open: together", "Open: free", "Leave"};
             std::printf("[mp] pause menu: Multiplayer %s chosen\n", NAMES[choice >= 0 && choice <= 3 ? choice : 0]);
             g_hooks.choose(choice);
@@ -439,9 +535,26 @@ bool mp_menu_choice(uint32_t w) {
             if (sel <= 1) {
                 std::printf("[mp] main menu: Host %s chosen (opened once the game plays)\n", sel == 1 ? "free" : "together");
                 if (g_hooks.title_host != nullptr) g_hooks.title_host(sel == 1);
-            } else {
+            } else if (!g_built[P_JOIN]) {
                 std::printf("[mp] main menu: Join chosen\n");
                 if (g_hooks.title_join != nullptr) g_hooks.title_join();
+            } else {
+                join_entries(true);  // (the Join page: its games now)
+            }
+            break;
+        case P_JOIN:
+            if (sel >= 0 && sel < g_dyn_count) {
+                std::printf("[mp] main menu: Join %s chosen\n", g_dyn[sel]);
+                g_hooks.join_pick(sel);
+            } else {
+                std::printf("[mp] main menu: Join with a code or an address chosen\n");
+                if (g_hooks.title_join != nullptr) g_hooks.title_join();
+            }
+            break;
+        case P_CONTROLLERS:
+            if (sel >= 0 && sel < g_dyn_count && g_hooks.device_listen != nullptr) {
+                std::printf("[mp] pause menu: player %d's controller to choose\n", sel + 2);
+                g_hooks.device_listen(sel + 2);
             }
             break;
         case P_PLAYERS:
@@ -474,6 +587,20 @@ uint32_t mp_menu_text(int32_t id) {
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
     char* p = static_cast<char*>(ee_ram_ptr(STRINGS + k * STRING_SIZE));
+    if (static_cast<int32_t>(k) >= I_DYN) {  // (G6: an entry made at the showing; a player's "n\x1fdevice" formatted)
+        const char* d = g_dyn[k - static_cast<uint32_t>(I_DYN)];
+        const char* sep = std::strchr(d, '\x1f');
+        if (sep != nullptr) {
+            const char* dev = sep + 1;
+            if (*dev == '\x1e') {
+                const int32_t i = std::atoi(dev + 1);
+                dev = i >= 0 && i < I_STATIC_COUNT ? t[i] : "";
+            }
+            std::snprintf(p, STRING_SIZE, t[I_PLAYER_N], std::atoi(d), dev);
+        }
+        else std::snprintf(p, STRING_SIZE, "%s", d);
+        return STRINGS + k * STRING_SIZE;
+    }
     std::strncpy(p, t[k], STRING_SIZE - 1);
     p[STRING_SIZE - 1] = 0;
     return STRINGS + k * STRING_SIZE;

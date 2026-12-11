@@ -3140,7 +3140,13 @@ int players_local_count() { return g.on == 1 && rac1::g_split_views >= 2 ? stati
 void players_device_set(int player, int device) {
     if (player >= 2 && player <= kMaxPlayers && device >= 1) g_device_want[player].store(device);
 }
-void players_device_listen(int player) { g_device_listen.store(player >= 2 && player <= kMaxPlayers ? player : 0); }
+void players_device_listen(int player) {
+    // (a press newly made after this: what is held now, such as the Cross that chose it, is not one)
+    g_keys_were = true;
+    g_pads_were = ~0u;
+    g_listen_frames = 0;
+    g_device_listen.store(player >= 2 && player <= kMaxPlayers ? player : 0);
+}
 int players_device_listening() { return g_device_listen.load(); }
 int players_device(int player) { return player >= 2 && player <= kMaxPlayers ? g_device_shown[player].load() : 0; }
 
