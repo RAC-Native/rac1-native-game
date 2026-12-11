@@ -3343,6 +3343,37 @@ void players_go_alone(int keep) {
     std::fprintf(stderr, "[multihero] game frame %llu: off, this machine plays alone\n", g.game_frame);
 }
 
+void players_run_as(int number, const std::function<void()>& f) {
+    Player* p = number == 1 || number == g.upd_player ? nullptr : player(number);
+    if (p == nullptr || p->ctx[1].size() != kHeroSize || p->moby == 0) {
+        if (number == 1 || number == g.upd_player) f();  // (in place already; a player without a context: nothing)
+        return;
+    }
+    swap_player(*p);
+    f();
+    swap_player(*p);
+}
+
+bool players_hero_at_vendor(int number) {
+    int32_t state = 0, sub = 0;
+    uint32_t ship = 0;
+    const Player* p = number == 1 || number == g.upd_player ? nullptr : player(number);
+    if (p == nullptr) {
+        if (number != 1 && number != g.upd_player) return false;
+        state = lw(kHero + 0x2084);
+        sub = lw(kHero + 0x208c);
+        ship = lwu(kHero + 0x15f0);
+    } else {
+        if (p->ctx[1].size() != kHeroSize) return false;
+        std::memcpy(&state, p->ctx[1].data() + 0x2084, 4);
+        std::memcpy(&sub, p->ctx[1].data() + 0x208c, 4);
+        std::memcpy(&ship, p->ctx[1].data() + 0x15f0, 4);
+    }
+    if (sub != 9 || state != 0x32 || ship == 0) return false;
+    const int16_t cls = static_cast<int16_t>(lh(ship + 0xa6));
+    return cls == 0x45 || cls == 0x563 || cls == 0x4da;
+}
+
 int players_boarder() { return g.on == 1 && lw(OV(0x0015f630)) != 0 ? (g.boarder != 0 ? g.boarder : 1) : 0; }
 
 int players_menu_player() { return g.menu_player != 0 ? g.menu_player : 1; }

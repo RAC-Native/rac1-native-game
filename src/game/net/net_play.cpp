@@ -37,6 +37,7 @@
 #include <rac/net/presence.h>
 #include <rac/net/progress.h>
 #include <game/net/progress_map.h>
+#include <game/net/free_vendor.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 
@@ -55,6 +56,8 @@ AutoFrameHook g_auto_frame = nullptr;
 namespace {
 
 using namespace rac::net;
+
+int member_player(uint32_t member);  // (below)
 
 constexpr size_t kRecord = 15;  // online-n0.md: the 6-byte packet, a flags byte, four int16
 constexpr size_t kPage = 4096;
@@ -88,7 +91,10 @@ enum : uint32_t {
                                          // newcomer's part): what every machine does at that tick (docs/multi-hero-n.md 14)
     kMsgApply,                           // a room's host -> its members (free mode, F4d): u8 seq, u16 kind, u32 id, u64 value: a
                                          // progress event from elsewhere, applied at the tick whose room-host record first
-                                         // carries seq (record byte 6 bits 2..6; docs/multiplayer-modes.md 14.6)
+                                         // carries seq (record byte 6 bits 2..6; docs/multiplayer-modes.md 14.6). Kind
+                                         // 0x100 and up: a player's action (F5b, kVendorAction), not a progress byte
+    kMsgAction,                          // a room's member -> its host (free mode, F5b): u16 kind, u32 id, u64 value: an action
+                                         // to number as the events (kMsgApply) and run at its tick on every machine
 };
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
@@ -243,6 +249,7 @@ struct Play {
     uint8_t seq_applied = 0;             // every machine's: the last number applied
     bool seq_known = false;              // the room's first records seen (a newcomer takes the number they carry)
     std::vector<uint8_t> held_all;       // the records of a tick held for an event not arrived yet
+    std::vector<ProgressEvent> actions;  // F5b, the room's host: the members' actions to number (before the progress events)
     uint32_t held_tick = 0;
     int32_t room_level = -1;             // the level the arrival rule looked at last, and since when it is there quiet
     unsigned long long room_level_since = 0;
@@ -345,6 +352,7 @@ void reset_locked() {
     g.seq_given = g.seq_applied = 0;
     g.seq_known = false;
     g.held_all.clear();
+    g.actions.clear();
     g.room_level = -1;
     g.room_level_since = 0;
     g.room_end_why.clear();
@@ -473,6 +481,13 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&ev.id, e.data.data() + 3, 4);
                 std::memcpy(&ev.value, e.data.data() + 7, 8);
                 if (seq >= 1 && seq <= 31) g.room_events[seq] = ev;
+            } else if (e.type == kMsgAction && g.room != 0 && lead() && e.data.size() >= 14 &&
+                       std::find(g.room_members.begin(), g.room_members.end(), e.member) != g.room_members.end()) {
+                ProgressEvent ev;
+                std::memcpy(&ev.kind, e.data.data(), 2);
+                std::memcpy(&ev.id, e.data.data() + 2, 4);
+                std::memcpy(&ev.value, e.data.data() + 6, 8);
+                if (ev.kind >= 0x100 && static_cast<int>(ev.id >> 16) == member_player(e.member)) g.actions.push_back(ev);  // (its own player's only)
             } else if (e.type == kMsgClock && !lead() && from_lead(e) && e.data.size() >= 8) {
                 std::memcpy(&g.clock_base, e.data.data(), 8);
             } else if (e.type == kMsgRetry && !lead() && from_lead(e) && e.data.size() >= 4) {
@@ -1343,6 +1358,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in) {
         g.presence = std::make_unique<Presence>(session);
         if (!g.presence->valid()) return fail("presence: " + g.presence->error());
         progress_map_reset();
+        progress_map_set_replace(!session.is_host());  // (F3e: the host's campaign replaces a joining guest's, Daino 12-11)
         g.free_mode = true;
         advanced_world_pause_off(true);  // (F5: nothing pauses the world in free mode, the quick select's pause neither)
         g.phase = Phase::kFree;
@@ -1512,6 +1528,7 @@ void room_end_now(unsigned long long game_frame) {
     g.seq_given = g.seq_applied = 0;
     g.seq_known = false;
     g.held_all.clear();
+    g.actions.clear();
     g.room_end_why.clear();
     g_lead_slot = 0;
     g.driver = NetDriver::kFree;
@@ -1593,7 +1610,15 @@ void room_send_event(uint8_t member, uint8_t seq, const ProgressEvent& ev) {
 void room_give_events() {
     if (g.room == 0 || !lead() || !g.progress || g.phase != Phase::kPlaying) return;
     ProgressEvent ev;
-    while ((g.seq_given + 31 - g.seq_applied) % 31 < 24 && g.progress->poll(ev)) {
+    auto take = [&](ProgressEvent& out) {  // (the members' actions first, then the progress from elsewhere)
+        if (!g.actions.empty()) {
+            out = g.actions.front();
+            g.actions.erase(g.actions.begin());
+            return true;
+        }
+        return g.progress->poll(out);
+    };
+    while ((g.seq_given + 31 - g.seq_applied) % 31 < 24 && take(ev)) {
         g.seq_given = seq_next(g.seq_given);
         g.room_events[g.seq_given] = ev;
         for (uint8_t m : g.room_members)
@@ -1625,7 +1650,13 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         auto it = g.room_events.find(s);
         if (it == g.room_events.end()) return false;
         if (!apply) continue;
-        progress_map_apply(it->second.kind, it->second.id, it->second.value, game_frame, "from another room, at the room's tick");
+        const ProgressEvent& x = it->second;
+        if (x.kind == kVendorAction) {
+            free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
+                            static_cast<int32_t>(x.value), game_frame);
+        } else if (x.kind < 0x100) {
+            progress_map_apply(x.kind, x.id, x.value, game_frame, "from another room, at the room's tick");
+        }
         g.room_events.erase(it);
         g.seq_applied = s;
     }
@@ -1852,6 +1883,24 @@ bool net_game_frame(unsigned long long game_frame) {
         std::fflush(stdout);
     }
     return true;
+}
+
+bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.room == 0 || !g.session || g.phase != Phase::kPlaying) return false;
+    ProgressEvent ev;
+    ev.kind = kind;
+    ev.id = id;
+    ev.value = value;
+    if (lead()) {
+        g.actions.push_back(ev);
+        return true;
+    }
+    uint8_t b[14];
+    std::memcpy(b, &kind, 2);
+    std::memcpy(b + 2, &id, 4);
+    std::memcpy(b + 6, &value, 8);
+    return g.session->send(g.room_host, Channel::kReliable, kMsgAction, b, sizeof b);
 }
 
 NetPlayStatus net_play_status() {

@@ -79,3 +79,7 @@ RAC1_MP_TXT(kRoomPausedHelp, "The world goes on: your friends keep playing, and 
 RAC1_MP_TXT(kResume, "Resume", "Reprendre", "Weiter", "Continuar", "Riprendi")
 RAC1_MP_TXT(kMultiplayerPage, "Multiplayer", "Multijoueur", "Mehrspieler", "Multijugador", "Multigiocatore")
 RAC1_MP_TXT(kInRoom, "Playing together here", "Partie commune ici", "Hier gemeinsam unterwegs", "Jugando juntos aquí", "Qui si gioca insieme")
+RAC1_MP_TXT(kVendor, "VENDOR", "VENDEUR", "HÄNDLER", "VENDEDOR", "VENDITORE")
+RAC1_MP_TXT(kBolts, "Bolts: %d", "Boulons : %d", "Bolzen: %d", "Tornillos: %d", "Bulloni: %d")
+RAC1_MP_TXT(kBuyWeapon, "Buy (%d)", "Acheter (%d)", "Kaufen (%d)", "Comprar (%d)", "Compra (%d)")
+RAC1_MP_TXT(kBuyAmmo, "+%d ammo (%d)", "+%d munitions (%d)", "+%d Munition (%d)", "+%d munición (%d)", "+%d munizioni (%d)")

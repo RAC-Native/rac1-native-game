@@ -383,7 +383,9 @@ probe shows it never clears a bit: F3a.
 
 - A guest's own campaign: today the host's wins at a join (12.2 F3e). Should a guest who joins keep what it had (the
   union of both campaigns) instead? The union is what Progress does naturally; the choice is only whether F3e clears.
+  **Answered (Daino, 2026-12-11): the host's campaign replaces the guest's** (built: 15.5).
 - The skill points and the cheats: shared like the rest of progress, or each player's own trophies?
+  **Answered (Daino, 2026-12-11): shared** (kinds 4 and 5, as built).
 
 ### 12.4 Built: F3b-F3d, first form (rac1, with rac-engine f7da9d0 or later)
 
@@ -673,4 +675,55 @@ playing, Start again closes it.
 - A purchase is an action at a tick: the machine sends it to the room's host, which numbers it as F4d's events
   (kMsgApply's numbers shared) and every machine runs the purchase at that tick in the buyer's context (players.cpp: the
   buyer's context in place, the game's own purchase code, the context back). Alone: at once.
+
+### 15.4 Built: F5b, the Vendor in a room (rac1)
+
+- `src/game/net/free_vendor.{h,cpp}`: `free_vendor_list(player)` builds what the Vendor sells as `item_list_build`
+  does (the planet's list 0x15edd0: a weapon not owned, or the ammo of an owned one; then every owned item with rounds
+  sold), with the prices (0x1c40b0: the weapon's price, the second one once 0x13d4e3 is set; a round's price; the most
+  ammo) and the name in the game's language, read in the player's own context (`players_run_as`). `free_vendor_buy`
+  makes the purchase as `purchase_buy` does (a weapon: its price, `item_give` equipped, the drone device's flag; ammo:
+  clamped to the most, `ammo_add`, the ammo bought counted, the rounds got paid), nothing when the bolts fall short; no
+  remark, sound or sign (the original Vendor's screens are not open).
+- A purchase is a room action: `net_play_room_action(kVendorAction = 0x100, player << 16 | item << 8 | ammo, count)`.
+  A member sends it to the room's host (`kMsgAction`; the host takes only the sender's own player's), which numbers it
+  with F4d's events (actions first) and every machine runs it at that tick in the buyer's context.
+- `mp_page`: in a room, Start with this machine's hero at a Vendor (`players_hero_at_vendor`: sub-state 9, state 0x32,
+  its +0x15f0 moby of class 0x45 / 0x563 / 0x4da) opens the Vendor page instead of the pause page; the hero idle while
+  open. The page: the bolts, each row's name and Buy (weapon, its price) or "+n ammo (price)" (as many rounds as fit and
+  the bolts pay), Back. Texts in five languages (kVendor, kBolts, kBuyWeapon, kBuyAmmo). Script actions `vendor-open`,
+  `vendor-close`, `buy:<item>:w`, `buy:<item>:a<count>`.
+- Logs: `[mp] the room's Vendor page opened (...)`, `[mp] game frame N: Vendor purchase asked: ...`, and on every machine
+  `[free] game frame N: player P's Vendor purchase: item I, weapon|ammo xC: the weapon|ammo|nothing`.
+
+Runs: (f5b1) the f4b pair, the guest with `RAC1_MP_PAGE_SCRIPT=2000:vendor-open,2010:buy:<item>:a10,2100:vendor-close`
+(an owned weapon's id, e.g. 0x10 = 16 for the Blaster if owned): both machines log the purchase at the same frame
+relative to their ticks, the guest's ammo and bolts change, 0 desync; (f5b2) windowed: at a Vendor in a room, Start opens
+the page, a purchase, the other player keeps fighting.
+
+### 15.5 Built (section 12): F3e, the host's campaign replaces a joining guest's (Daino, 2026-12-11)
+
+- `progress_map_set_replace(true)` on a guest at a free start: its first look, once Progress has the session's state,
+  writes each watched byte to the session's value: its own bits the session has not are cleared (the planet it stands
+  on stays visited), the session's are set as the game sets them; nothing it had is recorded. The session's host records
+  its own as before. `RAC1_PROGRESS_JOIN=union` keeps the first form (the union).
+- Log: `[free] game frame N: this machine took the session's campaign (K bytes changed)`.
+- Run f3f: f3e's pair with a guest slot that has a gold bolt the host has not: after the join the guest's byte is 0
+  and the host's bytes are the guest's; with `RAC1_PROGRESS_JOIN=union` the first form's result.
+
+## 16. A later mode: independent (Daino, 2026-12-11)
+
+Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see
+each other: in the lobby and the directory (who is on which planet), and in the world when they happen to be on the same
+planet (optional: rooms as F4).
+
+- Cost on top of free mode: small. It is free mode with Progress off: no `rac::net::Progress` (or one with no kinds),
+  `progress_map` not run, F3e's replace off. The directory (Presence), the arrival rule and rooms stay as they are.
+- In a room each machine still plays one world (lockstep): what differs is only that the world is the room host's at
+  the join (its progress on that planet, its doors, its gold bolts) while each player keeps their own player part
+  (as the heroes already do, M3). Leaving the room, the machine's own world comes back from its own save of that
+  planet: the room's changes to the world are not taken home (or, simpler, rooms off in this mode: players see each
+  other only in the directory). To decide when it is built.
+- The lobby gains a third choice (Together / Free / Independent), the setting byte 0 a new driver value; a guest of an
+  older build refuses it by the Hello's requirements.
 

@@ -37,6 +37,7 @@
 // Refused with RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native (the exchange is on EE memory).
 #include <cstdint>
 #include <string>
+#include <functional>
 #include <vector>
 
 namespace rac1::mp {
@@ -118,6 +119,12 @@ int players_menu_player();
 // F4c: the player that asked the ship's boarding this frame (0x15f630 set: the player whose context the asking moby update
 // ran with), 0 when none; docs/multiplayer-modes.md 14.5
 int players_boarder();
+// F5b (docs/multiplayer-modes.md 15.3): `f` run with player `number`'s context in place (1: player 1's, as it is), at a
+// frame boundary; the context put back after. The simulation's bytes only: the same on every machine that runs it alike
+void players_run_as(int number, const std::function<void()>& f);
+// F5b: player `number`'s hero stands at a Vendor (the test of game_frame.cpp: sub-state 9, state 0x32, its +0x15f0 moby
+// a Vendor's class 0x45 / 0x563 / 0x4da), read from its context (player 1's from memory)
+bool players_hero_at_vendor(int number);
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);
 // where player 2's part is written (every 600 frames and on players_save_part)

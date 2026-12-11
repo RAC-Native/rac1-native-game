@@ -4,6 +4,7 @@
 #include "net_play.h"
 #include "mp_texts.h"
 #include "players.h"
+#include "free_vendor.h"
 
 #include <imgui.h>
 #include <platform/platform.h>
@@ -13,6 +14,7 @@
 #include <cfloat>
 #include <iterator>
 #include <cstdio>
+#include <mutex>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -33,6 +35,23 @@ bool g_select_was = false;  // (Select held at the last frame: an edge opens or 
 // stands idle while it is open
 bool g_room_pause = false;
 bool g_start_was = false;
+// F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
+// thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
+bool g_vendor_open = false;
+std::mutex g_vendor_mutex;
+VendorList g_vendor_list;
+struct VendorAsk {
+    bool on = false;
+    int32_t item = 0;
+    bool ammo = false;
+    int32_t count = 0;
+} g_vendor_ask;
+void vendor_set(bool on, const char* why) {
+    if (g_vendor_open == on) return;
+    g_vendor_open = on;
+    std::printf("[mp] the room's Vendor page %s (%s)\n", on ? "opened" : "closed", why);
+    std::fflush(stdout);
+}
 void room_pause_set(bool on, const char* why) {
     if (g_room_pause == on) return;
     g_room_pause = on;
@@ -232,6 +251,13 @@ void script_step(unsigned long long frames) {
         else if (pr.action == "close") g_open = false;
         else if (pr.action == "room-pause") room_pause_set(true, "script");
         else if (pr.action == "room-resume") room_pause_set(false, "script");
+        else if (pr.action == "vendor-open") vendor_set(true, "script");
+        else if (pr.action == "vendor-close") vendor_set(false, "script");
+        else if (pr.action.rfind("buy:", 0) == 0) {  // (buy:<item>:w | buy:<item>:a<count>)
+            const char* c = std::strchr(pr.action.c_str() + 4, ':');
+            std::lock_guard<std::mutex> lock(g_vendor_mutex);
+            g_vendor_ask = {true, std::atoi(pr.action.c_str() + 4), c != nullptr && c[1] == 'a', c != nullptr && c[1] == 'a' ? std::atoi(c + 2) : 1};
+        }
         else if (pr.action == "host") lobby().open_free = false, do_open();
         else if (pr.action == "host-free") lobby().open_free = true, do_open();
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
@@ -279,14 +305,33 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const NetPlayStatus ps = net_play_status();
         const bool in_room = ps.free_mode && ps.room != 0;
         if (in_room && game_mode == 0) {
-            if (start && !g_start_was) room_pause_set(!g_room_pause, "Start");
+            if (start && !g_start_was) {
+                if (g_vendor_open) vendor_set(false, "Start");
+                else if (!g_room_pause && ps.my_player != 0 && players_hero_at_vendor(ps.my_player)) vendor_set(true, "Start at a Vendor");
+                else room_pause_set(!g_room_pause, "Start");
+            }
             packet[0] |= 0x09;
         } else if (!in_room) {
             room_pause_set(false, "not in a room");
+            vendor_set(false, "not in a room");
         }
         g_start_was = start;
+        if (g_vendor_open && ps.my_player != 0) {  // (F5b: the list now, and a purchase asked: to the room's tick)
+            VendorList v = free_vendor_list(ps.my_player);
+            std::lock_guard<std::mutex> lock(g_vendor_mutex);
+            g_vendor_list = std::move(v);
+            if (g_vendor_ask.on) {
+                g_vendor_ask.on = false;
+                const uint32_t id = static_cast<uint32_t>(ps.my_player) << 16 | static_cast<uint32_t>(g_vendor_ask.item & 0xff) << 8 |
+                                    (g_vendor_ask.ammo ? 1u : 0u);
+                const bool sent = net_play_room_action(kVendorAction, id, static_cast<uint64_t>(g_vendor_ask.count));
+                std::printf("[mp] game frame %llu: Vendor purchase asked: item %d %s x%d%s\n", game_frame, g_vendor_ask.item,
+                            g_vendor_ask.ammo ? "ammo" : "weapon", g_vendor_ask.count, sent ? "" : " (not sent: not in a room)");
+                std::fflush(stdout);
+            }
+        }
     }
-    if (g_open || g_room_pause) {  // (the game sees an idle pad while the page is open)
+    if (g_open || g_room_pause || g_vendor_open) {  // (the game sees an idle pad while the page is open)
         packet[0] = packet[1] = 0xff;
         packet[2] = packet[3] = packet[4] = packet[5] = 0x7f;
     }
@@ -388,6 +433,61 @@ void page_draw() {
     banners_draw();
     paused_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
+    if (g_vendor_open && !g_open) {  // F5b: the room's Vendor page
+        VendorList v;
+        {
+            std::lock_guard<std::mutex> lock(g_vendor_mutex);
+            v = g_vendor_list;
+        }
+        const ImGuiIO& io = ImGui::GetIO();
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(std::min(560.0f, io.DisplaySize.x - 40), 0), ImGuiCond_Always);
+        style_push();
+        ImGui::SetNextWindowFocus();
+        ImGui::Begin("Vendor##room_vendor", nullptr,
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::SetWindowFontScale(1.4f);
+        ImGui::TextUnformatted(txt(Txt::kVendor));
+        ImGui::SetWindowFontScale(1.15f);
+        ImGui::Separator();
+        ImGui::Text(txt(Txt::kBolts), v.bolts);
+        ImGui::Spacing();
+        for (const VendorRow& r : v.rows) {
+            const std::string name = r.label.empty() ? ("#" + std::to_string(r.item)) : r.label;
+            ImGui::PushID(r.item * 2 + (r.ammo ? 1 : 0));
+            if (r.ammo) {
+                const int32_t room = std::max(0, r.most - r.have);
+                const int32_t can = r.price > 0 ? std::min(room, v.bolts / r.price) : room;
+                ImGui::Text("%s  %d/%d", name.c_str(), r.have, r.most);
+                ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.62f);
+                char b[96];
+                std::snprintf(b, sizeof b, txt(Txt::kBuyAmmo), can, r.price * can);
+                ImGui::BeginDisabled(can <= 0);
+                if (ImGui::SmallButton(b)) {
+                    std::lock_guard<std::mutex> lock(g_vendor_mutex);
+                    g_vendor_ask = {true, r.item, true, can};
+                }
+                ImGui::EndDisabled();
+            } else {
+                ImGui::Text("%s", name.c_str());
+                ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.62f);
+                char b[96];
+                std::snprintf(b, sizeof b, txt(Txt::kBuyWeapon), r.price);
+                ImGui::BeginDisabled(v.bolts < r.price);
+                if (ImGui::SmallButton(b)) {
+                    std::lock_guard<std::mutex> lock(g_vendor_mutex);
+                    g_vendor_ask = {true, r.item, false, 1};
+                }
+                ImGui::EndDisabled();
+            }
+            ImGui::PopID();
+        }
+        ImGui::Spacing();
+        if (ImGui::Button((std::string(txt(Txt::kBack)) + "##vback").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+            vendor_set(false, "Back");
+        ImGui::End();
+        style_pop();
+    }
     if (g_room_pause && !g_open) {  // F5a: the room's pause page
         const NetPlayStatus ps = net_play_status();
         const ImGuiIO& io = ImGui::GetIO();

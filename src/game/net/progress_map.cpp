@@ -108,7 +108,22 @@ void set_byte(uint16_t kind, uint32_t id, uint8_t value) {
     }
 }
 
+// a byte written to exactly `value` (F3e's replace: bits cleared too); planets and items through their own stores
+void put_byte(uint16_t kind, uint32_t id, uint8_t value) {
+    switch (kind) {
+        case kGoldBolts: sb(kGoldBoltsAt + id, value); break;
+        case kVisited: sb(kVisitedAt + id, value); break;
+        case kItems: inventory_view().owned[static_cast<int>(id)] = value; break;
+        case kGoodies: sb(kGoodiesAt + id, value); break;
+        case kSkill: sb(kSkillAt + id, value); break;
+        case kCheats: sb(kCheatsAt + id, value); break;
+        default: break;
+    }
+}
+
 struct State {
+    bool replace = false;   // F3e: this machine's first look takes the session's campaign (a guest)
+    bool replaced = false;  //   done
     std::vector<uint8_t> shadow;  // by watched(): the bytes as last seen (0 until the first look)
     ProgressMapStats stats;
     bool poke_read = false;
@@ -139,6 +154,13 @@ std::vector<Merge> progress_kinds() { return std::vector<Merge>(kKinds, Merge::k
 void progress_map_reset() {
     g.shadow.assign(watched().size(), 0);
     g.stats = {};
+    g.replaced = false;
+}
+
+void progress_map_set_replace(bool replace) {
+    const char* v = std::getenv("RAC1_PROGRESS_JOIN");
+    g.replace = replace && !(v != nullptr && std::strcmp(v, "union") == 0);
+    g.replaced = false;
 }
 
 ProgressMapStats progress_map_stats() { return g.stats; }
@@ -163,6 +185,27 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
     if (g.shadow.size() != watched().size()) progress_map_reset();
     if (!in_play()) return;
     const auto& w = watched();
+    if (g.replace && !g.replaced) {  // (F3e: a guest takes the session's campaign once Progress has it; nothing recorded first)
+        if (!progress.synced()) return;
+        g.replaced = true;
+        uint32_t changed = 0;
+        for (size_t i = 0; i < w.size(); ++i) {
+            const auto want = static_cast<uint8_t>(progress.value(w[i].kind, w[i].id));
+            const uint8_t now = read_byte(w[i].kind, w[i].id);
+            if (now != want) {
+                // (its own bits out; but the planet it stands on stays visited: the ship's map and the level's own state need it)
+                const bool here = w[i].kind == kVisited && static_cast<int32_t>(w[i].id) == lw(0x0015ed84);
+                if ((now & ~want) != 0 && !here) put_byte(w[i].kind, w[i].id, static_cast<uint8_t>(now & want));
+                if ((want & ~read_byte(w[i].kind, w[i].id)) != 0) set_byte(w[i].kind, w[i].id, want);   // (the session's in, as the game sets them)
+                ++changed;
+            }
+            g.shadow[i] = read_byte(w[i].kind, w[i].id);
+        }
+        ProgressEvent drop;
+        while (apply && progress.poll(drop)) {}  // (what the state already held, polled: applied above)
+        std::fprintf(stderr, "[free] game frame %llu: this machine took the session's campaign (%u bytes changed)\n", game_frame,
+                     changed);
+    }
     // others' events: applied, and the shadow taken from the bytes after (so they are not sent back)
     // (`apply` false: in a room, where every machine must change its world at the same tick: the polled events wait in
     // Progress until this machine is alone again, or until F4d carries them at a tick)

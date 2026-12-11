@@ -23,6 +23,11 @@ std::vector<rac::net::Merge> progress_kinds();
 // a new play: no byte seen yet (the first frame records every byte already set: this machine's campaign joins the
 // session's, the union; docs/multiplayer-modes.md 12.2 F3e)
 void progress_map_reset();
+// F3e (Daino, 2026-12-11: the host's campaign replaces a joining guest's): set on a guest at a free start. Its first look,
+// once Progress has the session's state, writes every watched byte to the session's value (its own bits the session has
+// not are cleared) and records nothing it had; the session's host records its own as before. RAC1_PROGRESS_JOIN=union:
+// the first form (every machine's first look records what it has: the union of the campaigns)
+void progress_map_set_replace(bool replace);
 // before a game frame, in play (not on the title, not while a level loads): the events polled applied, then each byte
 // that grew since the last look recorded, then the testing poke (RAC1_PROGRESS_POKE=frame:kind:id:value: the byte set as
 // the game would set it, so that the next look records it)

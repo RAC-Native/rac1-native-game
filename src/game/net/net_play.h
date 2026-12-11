@@ -104,5 +104,9 @@ struct NetPlayStatus {
     std::vector<Where> where;
 };
 NetPlayStatus net_play_status();
+// free mode, in a room (docs/multiplayer-modes.md 15.4, F5b): an action of this machine's player (kind 0x100 and up:
+// free_vendor.h's kVendorAction) sent to the room's host, which numbers it with the progress events: every machine runs it
+// at the same tick. false: not in a room playing
+bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value);
 
 }  // namespace rac1::mp
