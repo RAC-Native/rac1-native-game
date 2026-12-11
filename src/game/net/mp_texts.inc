@@ -62,3 +62,5 @@ RAC1_MP_TXT(kEndRelayUnreachable, "The relay could not be reached.", "Impossible
 RAC1_MP_TXT(kEndNoSuchCode, "No game has that code (ended, or mistyped).", "Aucune partie n'a ce code (terminée ou mal saisi).", "Kein Spiel hat diesen Code (beendet oder vertippt).", "Ninguna partida tiene ese código (terminada o mal escrito).", "Nessuna partita ha quel codice (terminata o scritto male).")
 RAC1_MP_TXT(kEndCannotOpen, "The game could not be opened (is the port in use?).", "Impossible d'ouvrir la partie (port déjà utilisé ?).", "Das Spiel konnte nicht geöffnet werden (Port belegt?).", "No se ha podido abrir la partida (¿puerto en uso?).", "Impossibile aprire la partita (porta già in uso?).")
 RAC1_MP_TXT(kEndOther, "The connection ended.", "La connexion s'est terminée.", "Die Verbindung wurde beendet.", "La conexión ha terminado.", "La connessione è terminata.")
+RAC1_MP_TXT(kBannerJoined, "%s joined", "%s a rejoint la partie", "%s ist beigetreten", "%s se ha unido", "%s è entrato")
+RAC1_MP_TXT(kBannerLeft, "%s left", "%s a quitté la partie", "%s hat das Spiel verlassen", "%s se ha ido", "%s è uscito")

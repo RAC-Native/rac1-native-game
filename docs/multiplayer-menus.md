@@ -317,10 +317,14 @@ started, closed by the host, another version, connection lost, not reachable, no
 relay set, the relay not reachable, no game with that code, the port in use. The engine's detail stays under it in
 grey (for a report). Leaving yourself says nothing.
 
-Not yet (U6's second part): the in-play banners ("Clank joined", "Clank left", "Paused by the host"), which need the
-banner itself (a host-drawn line over the HUD, the overlay's style), and the `[net]` messages of `net_play.cpp` (the
+In-play banners: "<name> joined" / "<name> left" at the top of the screen for 4 s (the page's look, fading out),
+from the lobby's rows compared at each draw while a game is open or joined (not at this machine's own join or leave);
+each logged `[mp] banner: ...`. Drawn with the page (windowed, `--debug-tools` for now).
+
+Not yet: "Paused by the host" (with the host's pause, online-ui.md), and the `[net]` messages of `net_play.cpp` (the
 waits and the trip to the host's planet), which the page shows as they are, in English.
 
 Run requested: (u6a) windowed, `--debug-tools`, `RAC1_MP_LANGUAGE=it` (and `de`): the page on the title and in the
-pause menu in that language, no missing glyph (accents); Daino looks by hand. (u6b) a join with a wrong code
+pause menu in that language, no missing glyph (accents); a guest joining and leaving shows both banners; Daino looks
+by hand. (u6b) a join with a wrong code
 (`RAC1_MP_PAGE_SCRIPT=300:open,400:code:ZZZZ-ZZZ`): the page says the code's failure in the language.

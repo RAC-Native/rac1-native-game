@@ -10,6 +10,8 @@
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 
 #include <algorithm>
+#include <cfloat>
+#include <iterator>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -265,8 +267,76 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     }
 }
 
+namespace {
+
+// U6: the in-play banners, "<name> joined" / "<name> left": the lobby's rows compared from draw to draw while a game
+// is open or joined (not at this machine's own join or leave), each shown 4 s at the top of the screen in the page's look
+struct Banner {
+    std::string text;
+    double until = 0;
+};
+std::vector<Banner> g_banners;
+std::vector<std::string> g_known;  // the rows' names last seen (empty: none yet, the next rows are taken without banners)
+bool g_known_valid = false;
+
+void banners_step(const LobbyModel& l) {
+    const LobbyState st = l.state();
+    const bool in = st == LobbyState::kHosting || st == LobbyState::kLobby || st == LobbyState::kRunning;
+    if (!in) {
+        g_known.clear();
+        g_known_valid = false;
+        return;
+    }
+    std::vector<std::string> now;
+    for (const LobbyRow& r : l.rows())
+        if (!r.local) now.push_back(r.name);
+    std::sort(now.begin(), now.end());
+    if (g_known_valid && now != g_known) {
+        const double t = ImGui::GetTime();
+        auto add = [&](Txt id, const std::string& name) {
+            char b[128];
+            std::snprintf(b, sizeof b, txt(id), name.c_str());
+            g_banners.push_back({b, t + 4.0});
+            std::printf("[mp] banner: %s\n", b);
+            std::fflush(stdout);
+        };
+        std::vector<std::string> came, went;
+        std::set_difference(now.begin(), now.end(), g_known.begin(), g_known.end(), std::back_inserter(came));
+        std::set_difference(g_known.begin(), g_known.end(), now.begin(), now.end(), std::back_inserter(went));
+        for (const std::string& n : came) add(Txt::kBannerJoined, n);
+        for (const std::string& n : went) add(Txt::kBannerLeft, n);
+    }
+    g_known = std::move(now);
+    g_known_valid = true;
+}
+
+void banners_draw() {
+    const double t = ImGui::GetTime();
+    g_banners.erase(std::remove_if(g_banners.begin(), g_banners.end(), [t](const Banner& b) { return b.until <= t; }), g_banners.end());
+    if (g_banners.empty()) return;
+    ImDrawList* d = ImGui::GetForegroundDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    const float scale = 1.3f, pad = 12.0f;
+    float y = io.DisplaySize.y * 0.08f;
+    for (const Banner& b : g_banners) {
+        ImFont* f = ImGui::GetFont();
+        const float size = ImGui::GetFontSize() * scale;
+        const ImVec2 ts = f->CalcTextSizeA(size, FLT_MAX, 0.0f, b.text.c_str());
+        const float alpha = static_cast<float>(std::min(1.0, (b.until - t) / 0.5));  // (fades out in its last half second)
+        const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, y), z(io.DisplaySize.x * 0.5f + ts.x * 0.5f + pad, y + ts.y + pad);
+        d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.10f, 0.82f * alpha)), 8.0f);
+        d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.55f, 0.65f, 0.80f, 0.60f * alpha)), 8.0f);
+        d->AddText(f, size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.80f, 0.82f, 0.86f, alpha)), b.text.c_str());
+        y = z.y + 6.0f;
+    }
+}
+
+}  // namespace
+
 void page_draw() {
     prefs_read();
+    banners_step(*lobby().lobby);
+    banners_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
     if (!g_open) return;
     Lobby& p = lobby();
