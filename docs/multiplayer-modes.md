@@ -276,8 +276,19 @@ Changed after them:
   the animation layers (0x186d40..0x18ecc0, as kList) are kept, and put back each frame of its countdown after the
   updates, before the flag is cleared; the revive or the restart ends it. `RAC1_MULTIHERO_DOWN_HOLD=0` turns it off.
 - A player is marked down only while another lives (the last one down is the restart's).
-- The split HUD with `RAC1_MULTIHERO_SHARED=0` shows no HUD in player 2's half either: not S1's; bisect against f7ba4a8
-  (where 12.18 of multi-hero-n.md confirmed it) requested.
+- The split HUD with `RAC1_MULTIHERO_SHARED=0` shows no HUD in player 2's half either: not S1's (cause found below).
+
+Runs of fb88729 (PC): s2b3 right (player 1 lies still from 1787 to 2387, then stands beside player 2 and plays on;
+the camera held still meanwhile), s2b3n 0 desyncs, s2c3 right. S2's first form is done; its HUD line comes with the
+overlay.
+
+The split HUD: player 2's L3 never reached its half because the game reads the HUD button in gameplay_frame from pad 1
+only (game_frame.cpp: `pressed(0x200)` asks the bolts' and the other elements, held 0xb4 frames), before the mobys,
+and hud_update reads no button: 1d86020's pad exchange around a view's hud_update gave it nothing to read. It was never
+seen before because the earlier runs pressed L3 for player 1 only. Now each extra player's view makes the same
+requests when its pad's pressed word has 0x200 (`split_hud_button`, with its pad and part in place, inside the view's
+journal). The own HUD over the network without split (`RAC1_MULTIHERO_HUD=own`) has the same gap: left for the overlay's
+HUD work.
 
 ### F0's first results (rac1 18ba6fa; runs f0 and f0b, headless, Veldin, Novalis, Aridia)
 

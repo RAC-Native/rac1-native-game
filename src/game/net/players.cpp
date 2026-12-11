@@ -39,6 +39,7 @@
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory_state.h>
 #include <game/input/pad_build.h>
+#include <game/math/vecmath.h>
 #include <game/level/level_registry.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/level_change.h>
@@ -1756,6 +1757,19 @@ void split_hud_lay(Player& p) {
         for (uint32_t a = ovl_xlate_data(r[0]), e = a + (r[1] - r[0]); a < e; ++a, ++at)
             if (lbu(a) != p.hud[at]) sb(a, p.hud[at]);
 }
+// the HUD button (L3, pad bit 0x200 pressed) for an extra player's view: the game reads it in gameplay_frame from pad 1
+// only, before the mobys (game_frame.cpp: the bolts' and the other elements' requests, held 0xb4 frames), so another
+// player's press never reached its view's elements, and hud_update itself reads no button (the split HUD runs of 202f713
+// and 1fcc3e5: player 2's L3 showed nothing in its half). The same requests here, with its pad and part in place, inside
+// its view's journal (multiplayer-modes.md 11)
+void split_hud_button() {
+    const int32_t hs = hero_view().state;
+    if ((lwu(kPad + 0x1a4) & 0x200u) == 0 || hs == 0x1d || hs == 0x32) return;
+    const int32_t k = camera_request_7535();
+    sub_00235e18(static_cast<uint32_t>(k), frame_scale_i(0xb4));
+    const int32_t k2 = camera_request(2, 0x754e, OVF(0x00239cc8), OVF(0x00239d00), OVF(0x00239df8), 0x0015ed98, 0x0098967f);
+    sub_00235e18(static_cast<uint32_t>(k2), frame_scale_i(0xb4));
+}
 void split_hud_keep(Player& p) {
     p.hud.clear();
     for (const auto& r : kSplitHud)
@@ -1826,6 +1840,7 @@ bool split_view_hook(int v, bool begin) {
             split_hud_lay(*p);
             part_exchange(*p);
             pad_exchange();
+            if (number != 1) split_hud_button();
             g_split_hud_in = true;  // (the stage hook's own HUD exchange, RAC1_MULTIHERO_HUD, left out)
             hud_update(1);
             g_split_hud_in = false;
