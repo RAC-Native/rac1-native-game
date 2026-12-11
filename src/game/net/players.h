@@ -65,6 +65,10 @@ void players_local_packet(int local_index, uint8_t packet[6]);
 // after players_net: this machine's local players (game player numbers, its first first); two or more are shown
 // in split screen (docs/multi-hero-n.md 13.2, N6 L2; RAC1_MULTIHERO_SPLIT=0: one view)
 void players_net_split(const std::vector<int>& players);
+// the main menu's Local (docs/multiplayer-menus.md 6, G3): `players` (2..4) on this machine from now on, in split screen
+// (`layout`: 0 side by side, 1 top and bottom, 2 a 2x2 grid; three or four players always the grid), players 2..n each
+// from the n-th gamepad present (G3b: chosen per player)
+void players_local(int players, int layout);
 // drop-in (docs/multi-hero-n.md 14): the extra players' state the simulation reads outside EE memory, between two game
 // frames (the host's, for a machine joining at that frame), and its taking on the newcomer (false: not understood)
 std::vector<uint8_t> players_net_state();

@@ -3017,6 +3017,29 @@ void players_local_packet(int local_index, uint8_t packet[6]) {
     std::memcpy(packet, p.packet, 6);
 }
 
+void players_local(int players, int layout) {
+    players = std::max(2, std::min(players, kMaxPlayers));
+    players_up_to(players);
+    if (static_cast<int>(g.ex.size()) > players - 1) g.ex.resize(static_cast<size_t>(players - 1));
+    rac1::g_split_layout = players > 2 ? 2 : std::max(0, std::min(layout, 2));
+    rac1::g_split_views = players;
+    rac1::g_split_view_hook = split_view_hook;
+    rac1::g_frame_draw_at_once = true;  // (no pipelined frame: every view drawn at once)
+    g.isolate = true;
+    if (g_host_frames) g_host_frames(false);  // (the views' drawings on the main thread, after the game frame)
+    g_split_hud = true;
+    g.view = 1;
+    g.hud_player = 1;
+    for (Player& p : g.ex) {
+        p.source = Source::kPad;
+        p.joystick = -1;  // (the n-th gamepad present: player 2 the second; G3b chooses)
+    }
+    if (g.on != 1) turn_on("the main menu's Local");
+    static constexpr const char* kLayouts[] = {"side by side", "top and bottom", "grid"};
+    std::fprintf(stderr, "[multihero] the main menu's Local: %d players on this machine, split %s\n", players,
+                 kLayouts[rac1::g_split_layout]);
+}
+
 void players_net_split(const std::vector<int>& players) {
     // N6 L2 (docs/multi-hero-n.md 13.2): a machine with two or more local players shows them in split screen, view 1 its
     // first (the machine's own view, as N3), view v its v-th; RAC1_MULTIHERO_SPLIT=0 keeps one view. Every machine draws

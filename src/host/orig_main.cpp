@@ -1143,8 +1143,9 @@ struct SplitCompose {
     // prepare's split_half): copied as they are; three or four are whole frames, scaled to half
     void take(int v, int views, int src_w, int src_h) {
         int sx0 = 0, sy0 = 0, sx1 = src_w, sy1 = src_h, dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
-        if (views == 2) {
-            dy0 = v == 1 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
+        if (views == 2 && rac1::g_split_layout == 0) {  // (side by side, G3: view 1 on the left)
+            dx0 = v == 1 ? 0 : w - w / 2, dx1 = dx0 + w / 2;
+        } else if (views == 2 && rac1::g_split_layout == 1) {
         } else {
             const int col = (v - 1) % 2, row = (v - 1) / 2;
             dx0 = col * (w / 2), dx1 = dx0 + w / 2;
@@ -3785,8 +3786,10 @@ int main(int argc, char** argv) {
                 lw(OV(0x0015f5c4)) == 0 && g_mode_at_update != 3 && !boot_active() && !exiting && !ee_thread_suspended() &&
                 !vendor_picture_frame()) {
                 int mw1 = 0, mh1 = 0;
-                if (movie_hw_shown(mw1, mh1) == nullptr) {
-                    fd.h /= 2;
+                if (movie_hw_shown(mw1, mh1) == nullptr && rac1::g_split_layout != 2) {
+                    // (top and bottom: the window's width, half its height; side by side, G3: half its width, its height)
+                    if (rac1::g_split_layout == 0) fd.w /= 2;
+                    else fd.h /= 2;
                     fd.split_half = true;
                 }
             }
@@ -4998,7 +5001,7 @@ int main(int argc, char** argv) {
             // (local split screen, testing: the frame's own view, then the others, composed: SplitCompose)
             const bool split = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && !rac1::vk::is_active() &&
                                !cur.menu_mode && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
-                               !cur.vendor_pic && (std::min(rac1::g_split_views, 4) != 2 || cur.split_half);
+                               !cur.vendor_pic && (std::min(rac1::g_split_views, 4) != 2 || rac1::g_split_layout == 2 || cur.split_half);
             g_split_overlay_off = split;
             if (split) {
                 static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");

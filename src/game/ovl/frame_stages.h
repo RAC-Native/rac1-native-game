@@ -96,6 +96,9 @@ extern bool g_frame_draw_at_once;
 using SplitViewHook = bool (*)(int view, bool begin);
 extern SplitViewHook g_split_view_hook;
 extern int g_split_views;
+// orig: (host) the split's layout (docs/multiplayer-menus.md 6, G3): 0 side by side (two views: left and right, the default for
+// wide screens), 1 top and bottom (two views), 2 a 2x2 grid (three or four views always)
+extern int g_split_layout;
 // orig: (host) more places the moby updates count as the camera's (docs/multi-hero.md M2): a moby within its draw distance
 // of the camera 0x166dc0 or of any of these is updated (moby_visible_queue). Set by a dev tool (the other heroes' cameras);
 // with none (the default) the test is the original's.

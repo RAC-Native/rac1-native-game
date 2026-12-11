@@ -275,6 +275,10 @@ void script_step(unsigned long long frames) {
         else if (pr.action == "lan-on") lobby().lobby->browse_lan(true);
         else if (pr.action.rfind("save:", 0) == 0) do_choose_save(std::atoi(pr.action.c_str() + 5));
         else if (pr.action == "leave") do_close_or_leave();
+        else if (pr.action.rfind("local:", 0) == 0) {  // (G3: local:<players>[:<layout>], at once: a frame in play)
+            const char* c = std::strchr(pr.action.c_str() + 6, ':');
+            players_local(std::atoi(pr.action.c_str() + 6), c != nullptr ? std::atoi(c + 1) : 0);
+        }
         else if (pr.action.rfind("join:", 0) == 0) do_join(pr.action.c_str() + 5);
         else if (pr.action.rfind("kick:", 0) == 0) do_kick(static_cast<uint8_t>(std::atoi(pr.action.c_str() + 5)));
     }
@@ -287,6 +291,7 @@ namespace {
 // ---- G4: the pause menu's Multiplayer page (src/game/enhance/mp_menu.cpp) ----
 // its state, read by the menu at the game thread; its choice applied at the next page_pad
 std::atomic<int32_t> g_menu_choice{-1};
+int32_t g_local_players = 0, g_local_layout = 0;  // (G3: the main menu's Local, waiting for the first frame in play)
 bool g_menu_reopen = false;  // (a change of mode while open: closed this frame, opened again at the next)
 MpMenuState menu_state() {
     Lobby& p = lobby();
@@ -305,6 +310,10 @@ const bool g_menu_hooks_set = [] {
         host_on_play(true);
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
+    h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
+        g_local_players = players;
+        g_local_layout = layout;
+    };
     mp_menu_set_hooks(h);
     return true;
 }();
@@ -397,6 +406,10 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
                 std::fflush(stdout);
             }
         }
+    }
+    if (g_local_players >= 2 && game_mode == 0 && !boot_active()) {  // (G3: the main menu's Local: now in play)
+        players_local(g_local_players, g_local_layout);
+        g_local_players = 0;
     }
     if (g_host_on_play && game_mode == 0 && !boot_active()) {  // (the title's Host: now in play)
         g_host_on_play = false;

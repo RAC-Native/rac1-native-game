@@ -10,7 +10,8 @@
 //     Multiplayer: Online / Local
 //       Online: Host: together / Host: free (back to the main menu: New Game or Load Game, and the game opens to friends at
 //               its first frame in play) / Join (the Multiplayer page on the title: recent, LAN, code, address)
-//       Local:  2 / 3 / 4 players, then Split screen: Side by side / Top and bottom / Grid (back to the main menu)
+//       Local:  2 / 3 / 4 players (two: then Split screen: Side by side / Top and bottom / Grid; three or four: the grid),
+//               back to the main menu: New Game or Load Game, the players on from the first frame in play
 //
 // Only with the multiplayer code built in (RAC1_NET_LOBBY: its hooks set) and the enhancements on.
 //
@@ -357,8 +358,8 @@ uint32_t mp_menu_main_install() {
     entries_make(P_MAIN, m, g_hooks.local_setup != nullptr ? 2 : 1, 0);
     const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, root}, {I_HOST_FREE, I_HELP_HOST_FREE, root}, {I_JOIN, I_HELP_JOIN, root}};
     entries_make(P_ONLINE, o, 3, 0);
-    const Entry pl[] = {{I_PLAYERS_2, I_HELP_PLAYERS, page_at(P_SPLIT)}, {I_PLAYERS_3, I_HELP_PLAYERS, page_at(P_SPLIT)},
-                        {I_PLAYERS_4, I_HELP_PLAYERS, page_at(P_SPLIT)}};
+    // (two players choose their split; three or four are the grid: back to the main menu)
+    const Entry pl[] = {{I_PLAYERS_2, I_HELP_PLAYERS, page_at(P_SPLIT)}, {I_PLAYERS_3, I_HELP_PLAYERS, root}, {I_PLAYERS_4, I_HELP_PLAYERS, root}};
     entries_make(P_PLAYERS, pl, 3, 0);
     const Entry sp[] = {{I_SIDE, I_HELP_SIDE, root}, {I_STACKED, I_HELP_STACKED, root}, {I_GRID, I_HELP_GRID, root}};
     entries_make(P_SPLIT, sp, 3, 0);
@@ -416,7 +417,13 @@ bool mp_menu_choice(uint32_t w) {
                 if (g_hooks.title_join != nullptr) g_hooks.title_join();
             }
             break;
-        case P_PLAYERS: g_players = 2 + (sel >= 0 && sel <= 2 ? sel : 0); break;
+        case P_PLAYERS:
+            g_players = 2 + (sel >= 0 && sel <= 2 ? sel : 0);
+            if (g_players > 2) {
+                std::printf("[mp] main menu: Local, %d players (grid) chosen\n", g_players);
+                if (g_hooks.local_setup != nullptr) g_hooks.local_setup(g_players, 2);
+            }
+            break;
         case P_SPLIT:
             std::printf("[mp] main menu: Local, %d players, split %d chosen\n", g_players, sel);
             if (g_hooks.local_setup != nullptr) g_hooks.local_setup(g_players, sel);

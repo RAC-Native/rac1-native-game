@@ -458,3 +458,14 @@ frame (the root's rows) to their last (its places); the root comes back by playi
   lift is whole at an animation's first frame and nothing at its last, in between in proportion, so the boxes still
   travel to the other pages' places without a jump. World height per screen unit: 0.70 / 49.5 (the rows' bounds).
 - Built only with the multiplayer code; without it the main menu is as before.
+
+### G3: Local from the main menu (built, first part)
+
+Multiplayer > **Local** (now shown): 2 / 3 / 4 players; two players then choose **Side by side** (left and right: each
+view drawn at half the window's width and its full height), **Top and bottom** (as the testing split before) or
+**Grid**; three or four players are always the 2x2 grid. Back to the main menu: New Game or Load Game, and from the
+first frame in play the players are on (`players_local`: players 2..n each from the n-th gamepad present, player 1 the
+keyboard and the first gamepad, as `RAC1_MULTIHERO_P<n>=pad`; the split as `RAC1_MULTIHERO_SPLIT`, with
+`g_split_layout` choosing the parts: `SplitCompose::take`, the prepare's half-size view). The split is OpenGL only for
+now (with Vulkan one view, player 1's). Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:local:<players>[:<layout>]`.
+Next (G3b): each player picks a device on the fly, and DualSense / DualShock 4 lightbars in the players' colours.
