@@ -290,6 +290,11 @@ requests when its pad's pressed word has 0x200 (`split_hud_button`, with its pad
 journal). The own HUD over the network without split (`RAC1_MULTIHERO_HUD=own`) has the same gap: left for the overlay's
 HUD work.
 
+The rerun on a68656f showed no HUD in either half, but its press never fired: `P2_PRESS` counts player 2's frames since
+its placing (placed at game frame 2007, so 3100 fell past the run's end). `RAC1_MULTIHERO_P<n>_PRESS` now takes
+`g<n>` for a game frame, and logs each press (`buttons 0x0200 pressed`) and each view's L3 requests (`player 2's L3
+asked its view's HUD elements`).
+
 ### F0's first results (rac1 18ba6fa; runs f0 and f0b, headless, Veldin, Novalis, Aridia)
 
 The game list has 47 items, the level list 11 (each in 20 level copies). What changed, and the first reading:

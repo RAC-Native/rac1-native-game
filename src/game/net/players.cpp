@@ -70,6 +70,7 @@ constexpr uint32_t kPad = 0x0013c940u, kPadSize = 0x350;  // pad 1 (pad_build.cp
 constexpr uint32_t kHero = 0x0013f350u, kHeroSize = 0x2310;
 constexpr uint32_t kHeroPosX = kHero + 0x80;  // (hero.h: pos, +0x80)
 constexpr uint32_t kMobySize = 0x100;
+constexpr unsigned long long kPressByGame = 1ull << 63;  // (Player::presses: the frame is a game frame, P<n>_PRESS=g<n>:btn)
 constexpr uint32_t kAnim = 0x00186d40u, kAnimSize = 0x0018ecc0u - kAnim;  // (the animation layers' keys and pool, as kList)
 const Range kList[] = {
     {kPad, kPadSize, false, "pad 1 (its state, history)"},
@@ -643,11 +644,18 @@ void read_packet(Player& p) {
             break;
         }
     }
-    for (const auto& [f, held] : p.presses)  // (testing: the buttons held two frames at each; active low)
-        if (p.pad_frames == f || p.pad_frames == f + 1) {
+    for (const auto& [at, held] : p.presses) {  // (testing: the buttons held two frames at each; active low)
+        // (kPressByGame: a game frame, "g<n>"; else the player's frames since placed)
+        const bool by_game = (at & kPressByGame) != 0;
+        const unsigned long long f = at & ~kPressByGame, now = by_game ? g.game_frame : p.pad_frames;
+        if (now == f || now == f + 1) {
             p.packet[0] = static_cast<uint8_t>(p.packet[0] & ~(held >> 8));
             p.packet[1] = static_cast<uint8_t>(p.packet[1] & ~(held & 0xff));
+            if (now == f)
+                std::fprintf(stderr, "[multihero] game frame %llu: player %d frame %llu: buttons 0x%04x pressed (RAC1_MULTIHERO_P%d_PRESS)\n",
+                             g.game_frame, p.number, p.pad_frames, held, p.number);
         }
+    }
 }
 
 // an extra player's context in place (or back out): the ranges, then the two mobys' records. Its own inverse: player 1
@@ -1769,6 +1777,8 @@ void split_hud_button() {
     sub_00235e18(static_cast<uint32_t>(k), frame_scale_i(0xb4));
     const int32_t k2 = camera_request(2, 0x754e, OVF(0x00239cc8), OVF(0x00239d00), OVF(0x00239df8), 0x0015ed98, 0x0098967f);
     sub_00235e18(static_cast<uint32_t>(k2), frame_scale_i(0xb4));
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d's L3 asked its view's HUD elements (split)\n", g.game_frame,
+                 g.view);
 }
 void split_hud_keep(Player& p) {
     p.hud.clear();
@@ -2723,7 +2733,7 @@ void players_frame(unsigned long long game_frame) {
                 } else if (src != "idle") std::fprintf(stderr, "[multihero] unknown %s '%s': idle\n", var.c_str(), src.c_str());
                 how += (how.empty() ? "" : ", ") + std::string("player ") + std::to_string(p.number) + " from " + src;
                 // RAC1_MULTIHERO_P<n>_START=<f>[,<f>...] (testing): Start held at those frames of the player's (since placed);
-                // RAC1_MULTIHERO_P<n>_PRESS=<f>:<button>[,...]: any button (st sel l3 r3 up down left right l1 r1 l2 r2 tri o x sq)
+                // RAC1_MULTIHERO_P<n>_PRESS=[g]<f>:<button>[,...] (g: a game frame): any button (st sel l3 r3 up down left right l1 r1 l2 r2 tri o x sq)
                 if (const char* st = std::getenv((var + "_START").c_str()))
                     for (const char* q = st; *q != 0;) {
                         char* e;
@@ -2747,7 +2757,9 @@ void players_frame(unsigned long long game_frame) {
                         if (colon != std::string::npos)
                             for (const auto& [name, bit] : kNames)
                                 if (item.compare(colon + 1, std::string::npos, name) == 0) held = bit;
-                        if (held != 0) p.presses.emplace_back(std::strtoull(item.c_str(), nullptr, 10), held);
+                        const bool by_game = !item.empty() && item[0] == 'g';  // (g<n>: at game frame n)
+                        const unsigned long long f = std::strtoull(item.c_str() + (by_game ? 1 : 0), nullptr, 10);
+                        if (held != 0) p.presses.emplace_back(by_game ? (f | kPressByGame) : f, held);
                         else std::fprintf(stderr, "[multihero] %s_PRESS: '%s' not understood\n", var.c_str(), item.c_str());
                         a = b + 1;
                     }
