@@ -118,6 +118,8 @@ struct Player {
     uint32_t moby = 0;            // its moby (0: none on this level)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and this player's copies: place)
     bool scene_seen = false;      // a scene (mode 2 / 6) since its last play frame (section 37)
+    bool start_down = false;      // its Start held in its last packet (the menus, multi-hero-n.md 12.19)
+    std::vector<unsigned long long> start_at;  // testing, RAC1_MULTIHERO_P<n>_START: its frames (since placed) with Start held
     // the network (docs/multi-hero-n.md 11): its machine's records carry a presence bit; seen once, then absent: its
     // machine left (the host's zeros from the tick it chose, the same on every machine). Gone, its mobys are retired at
     // the next play frame and it is not placed again
@@ -134,6 +136,9 @@ struct State {
     uint32_t at[kCount] = {};     // each range's EE address on this level (0: not translatable, left out)
     std::vector<Player> ex;       // the extra players (players 2..), in number order
     int hud_player = 1;            // whose HUD is drawn (RAC1_MULTIHERO_HUD, or the network's local player)
+    int menu_player = 0;           // the extra player whose Start opened the menu, which drives it (0: none; 12.19)
+    int menu_wait = 0;             // frames left for the menu to open after that Start
+    bool menu_open = false;        // the menu (game mode 3) seen open since
     bool hud_own = false;          // RAC1_MULTIHERO_HUD=own: over the network each machine its own player's HUD
     bool apart = false;            // the drawing kept apart from the simulation (the network's two heroes: section 23)
     bool apart_check = false;      // RAC1_MULTIHERO_DRAW_APART=check: who touches the pages put back, outside the game frame (section 25)
@@ -546,6 +551,8 @@ void read_packet(Player& p) {
             break;
         }
     }
+    for (unsigned long long f : p.start_at)  // (testing: Start held two frames at each)
+        if (p.since_place == f || p.since_place == f + 1) p.packet[0] = static_cast<uint8_t>(p.packet[0] & ~0x08u);
 }
 
 // an extra player's context in place (or back out): the ranges, then the two mobys' records. Its own inverse: player 1
@@ -2243,6 +2250,15 @@ void dev_multi_hero(unsigned long long game_frame) {
                     if (src.size() > 4 && src[3] == ':') p.joystick = std::atoi(src.c_str() + 4);
                 } else if (src != "idle") std::fprintf(stderr, "[multihero] unknown %s '%s': idle\n", var.c_str(), src.c_str());
                 how += (how.empty() ? "" : ", ") + std::string("player ") + std::to_string(p.number) + " from " + src;
+                // RAC1_MULTIHERO_P<n>_START=<f>[,<f>...] (testing): Start held at those frames of the player's (since placed)
+                if (const char* st = std::getenv((var + "_START").c_str()))
+                    for (const char* q = st; *q != 0;) {
+                        char* e;
+                        const unsigned long long f = std::strtoull(q, &e, 10);
+                        if (e == q) break;
+                        p.start_at.push_back(f);
+                        q = *e == ',' ? e + 1 : e;
+                    }
             }
             turn_on(how.c_str());
         }
@@ -2485,6 +2501,46 @@ void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
                  lwu(OV(0x0016016c)), lw(OV(0x00160174)), lw(OV(0x0015f5c4)), lw(0x0015ed84));
     for (size_t i = 0; i < p.names.size(); ++i) std::fprintf(stderr, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
     std::fprintf(stderr, "\n");
+}
+
+// S4, the menus (docs/multi-hero-n.md 12.19). The game reads its pause menu's buttons from pad 1 only, and Start in play
+// from pad 1 only: an extra player's Start did nothing. Now, in play (game mode 0), an extra player's Start (pressed in this
+// packet, not in its last) is given to pad 1, and from then on pad 1 reads that player's packet: the game opens its pause
+// menu and that player drives it, whatever player 1 presses meanwhile. Once the menu has been open and the game is back
+// in play, pad 1 is player 1's again (if the menu does not open within 30 frames: given up). From the packets only (the
+// network's records on every machine): the same everywhere. The Vendor (opened by a hero standing at it) is left (open)
+void dev_multi_hero_pad(uint8_t packet[6]) {
+    if (g.on != 1) return;
+    const int32_t mode = lw(OV(0x0015f5c4));
+    if (g.menu_player == 0 && mode == 0) {
+        for (Player& p : g.ex) {
+            const bool down = (p.packet[0] & 0x08) == 0;  // (Start, active low)
+            const bool pressed = down && !p.start_down;
+            p.start_down = down;
+            if (pressed && p.moby != 0 && g.menu_player == 0) {
+                g.menu_player = p.number;
+                g.menu_wait = 30;
+                g.menu_open = false;
+                std::fprintf(stderr, "[multihero] game frame %llu: player %d's Start: the pause menu is that player's\n", g.game_frame, p.number);
+            }
+        }
+    } else {
+        for (Player& p : g.ex) p.start_down = (p.packet[0] & 0x08) == 0;
+    }
+    if (g.menu_player == 0) return;
+    Player* const mp = player(g.menu_player);
+    if (mp == nullptr) {
+        g.menu_player = 0;
+        return;
+    }
+    if (mode != 0) g.menu_open = true;
+    if (mode == 0 && (g.menu_open || --g.menu_wait < 0)) {  // (back in play, or never opened)
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d's menu %s: pad 1 is player 1's again\n", g.game_frame, g.menu_player,
+                     g.menu_open ? "closed" : "did not open");
+        g.menu_player = 0;
+        return;
+    }
+    std::memcpy(packet, mp->packet, 6);
 }
 
 std::vector<uint8_t> dev_multi_hero_own_part() { return part_of_own(); }

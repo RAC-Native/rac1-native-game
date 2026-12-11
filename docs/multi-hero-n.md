@@ -632,3 +632,41 @@ reference's shots at the same frames tell: if player 1's HUD shows the orbs ther
 
 Runs requested: (h1) on this build (as fee4546) with shots at 1100 and 1200, and the reference (no split,
 `RAC1_MULTIHERO_ISOLATE=1`, same KILL and EXTRA) with shots at 1100 and 1200.
+
+The runs (f7ba4a8): the reference shows the same orbs at 1100 and 1200, so they are player 1's own, and the split HUD
+is right. S2 is done. S3 (three and four views, 12.11 and 12.13) is closed too: four views run at 56-59 fps, the
+cost is the CPU's (the world stage waits on the scene worker), and half scale gains nothing.
+
+### 12.19 S4: an extra player's Start opens the pause menu, which that player drives
+
+The game reads Start in play, and its pause menu's buttons, from pad 1 only: player 2's (3's, 4's) Start did nothing.
+`dev_multi_hero_pad` (dev_multi_hero.cpp), called by the host before each game frame once that frame's packets are
+known (after `dev_net_game_frame`, so over the network it sees the same records on every machine), now does this:
+
+- In play (game mode 0, `0x15f5c4`) with no menu player, an extra player's Start pressed (down in its packet, up in its
+  last; Start is `packet[0]` bit `0x08`, active low), with its hero placed, makes it the menu player and logs
+  `[multihero] game frame N: player P's Start: the pause menu is that player's`.
+- From then on pad 1's packet (`g_host_pad_packet`, the bytes the game reads) is that player's: the game sees Start,
+  opens its pause menu, and that player moves in it, whatever player 1 presses meanwhile.
+- Once the menu has been open (mode not 0) and the game is back in play, pad 1 is player 1's again
+  (`... player P's menu closed: pad 1 is player 1's again`); if the menu has not opened within 30 frames, the same, with
+  `did not open`.
+
+Player 1's own Start is untouched (the menu is then player 1's, as before). A menu the game opens itself is left as it
+is. The menu is the game's one full-window menu: in split screen it covers the whole window, as it does now when player
+1 opens it. In the frame or two between the Start and the menu opening, player 1's hero reads the menu player's
+packet; that is the press of Start, nothing else. The Vendor (opened by a hero standing at it, mode 5) is not yet
+another player's: open.
+
+Off (no extra heroes), the call returns at once: single player is unchanged.
+
+For testing, `RAC1_MULTIHERO_P<n>_START=<f>[,<f>...]`: that player's Start held for two frames at each of its frames
+(counted from when it was placed), over its pad source. Two values open and close the menu.
+
+Runs requested (shipwalk, player 2 placed about frame 780):
+
+- (s4) `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_P2_START=300,360 RAC1_MULTIHERO_SPLIT=2`, aspect 2,
+  windowed, with shots at about game frames 1085, 1110 and 1150: the two log lines, the pause menu in the window between
+  them, play again after.
+- (s4n) the same headless with RAC1_RAMHASH, against the same without SPLIT and with `RAC1_MULTIHERO_ISOLATE=1`: equal
+  (the menu switch is in both).

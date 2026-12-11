@@ -3480,6 +3480,9 @@ int main(int argc, char** argv) {
                 // packet then every machine's same)
                 if (!dt::dev_net_game_frame(game_frame)) break;
     #endif
+    #ifdef RAC1_DEVTOOLS
+                dt::dev_multi_hero_pad(g_host_pad_packet);  // (testing: extra heroes, the menus of another player, multi-hero-n.md 12.19)
+    #endif
                 const auto t0 = std::chrono::steady_clock::now();
                 {
                     RAC1_PROF_ZONE(kAudioStep);

@@ -51,6 +51,10 @@ void dev_multi_hero_net_packet(int player, const uint8_t packet[6]);
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
 // its machine left: its hero is retired at the next play frame, on every machine
 void dev_multi_hero_net_present(int player, bool present);
+// before each game frame, once its packets are known (after dev_net_game_frame): player 1's packet `packet` (the 6 bytes
+// the game reads into pad 1) given to another player's menu (docs/multi-hero-n.md 12.19, S4): an extra player's Start in
+// play opens the pause menu, which that player then drives until it is closed. Nothing unless extra heroes are on
+void dev_multi_hero_pad(uint8_t packet[6]);
 // player 2 is on
 bool dev_multi_hero_on();
 // before each game frame (dev_net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
