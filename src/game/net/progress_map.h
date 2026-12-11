@@ -30,6 +30,7 @@ void progress_map_frame(rac::net::Progress& progress, unsigned long long game_fr
 // counters for the status and the log
 struct ProgressMapStats {
     uint64_t recorded = 0, applied = 0;
+    uint64_t reapplied = 0;  // bytes that lost the campaign's bits (a save loaded) given them back
 };
 ProgressMapStats progress_map_stats();
 

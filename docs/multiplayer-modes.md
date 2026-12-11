@@ -419,6 +419,17 @@ Runs requested (headless, two processes, `RAC1_NET_AUTO_DRIVER=free`):
 Run requested: (f3d) as f3a (host on Novalis, guest `RAC1_GOTO=2@600`): both print the directory with the host on
 level 1 and the guest on level -1 during its load, then 2; a third machine joining (drop-in) sees both at once.
 
+### 12.6 Built: the campaign kept over a save load
+
+f3a found that a slot loaded (`RAC1_SESSION_LOAD_AT`) put the slot's own older bytes back (a gold bolt got online gone
+again), and nothing sent it again: the shadow followed the byte down. Now each look compares a byte that changed with the
+merged state: missing bits are given back as an event from another machine is applied (`[free] ... re-applied kind K id
+I value V (the byte had B: a save loaded)`), once per change (a give the game refuses is not retried every frame). The
+Online tab's counts are unchanged; `ProgressMapStats::reapplied` counts them.
+
+Run requested: (f3e) f3a, then on the guest `RAC1_SESSION_LOAD_AT` of a slot without that gold bolt after it was
+applied: the re-applied line, and 0x14bec4 = 1 again.
+
 ## 13. The Advanced settings in a session (2026-12-11)
 
 ### 13.1 Why

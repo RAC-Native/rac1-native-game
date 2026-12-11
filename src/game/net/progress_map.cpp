@@ -164,9 +164,20 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame) {
     }
     // this machine's growth since the last look
     for (size_t i = 0; i < w.size(); ++i) {
-        const uint8_t now = read_byte(w[i].kind, w[i].id);
+        uint8_t now = read_byte(w[i].kind, w[i].id);
+        // a byte without some of the campaign's bits (a save loaded: the slot's own older progress; a level's load that
+        // wrote its rows) gets them back, as an event from another machine would give them (multiplayer-modes.md 12.6). Only
+        // when the byte changed since the last look: one try (a give the game refuses here is not tried each frame)
+        const auto merged = static_cast<uint8_t>(progress.value(w[i].kind, w[i].id));
+        if (progress.synced() && now != g.shadow[i] && (now & merged) != merged) {
+            set_byte(w[i].kind, w[i].id, merged);
+            ++g.stats.reapplied;
+            std::fprintf(stderr, "[free] game frame %llu: re-applied kind %u id %u value %u (the byte had %u: a save loaded)\n",
+                         game_frame, w[i].kind, w[i].id, merged, now);
+            now = read_byte(w[i].kind, w[i].id);
+        }
         const uint8_t grown = static_cast<uint8_t>(now & ~g.shadow[i]);
-        g.shadow[i] = now;  // (a byte that lost bits, a load of an older save: no event; it grows again from there)
+        g.shadow[i] = now;
         if (grown == 0) continue;
         if (progress.record(w[i].kind, w[i].id, now)) {
             ++g.stats.recorded;
