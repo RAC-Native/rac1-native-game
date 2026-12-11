@@ -346,6 +346,7 @@ void mp_menu_page_back(uint32_t cur, uint32_t to, uint32_t mobys) {
 // forward, which would play the root's sets from their first frame to their last, the boxes' places off the screen
 // (PC run g1d on ae69aac: every row gone, the page still taking input). The root is entered by playing its sets back
 // to their first frame instead, as the game does coming back to it
+bool mp_menu_is_page(uint32_t page);
 void mp_menu_page_forward(uint32_t cur, uint32_t to, uint32_t mobys) {
     if (to != static_cast<uint32_t>(ROOT_PAGE) || !mp_menu_is_page(cur)) return;
     for (uint32_t i = 0; i < 0xe; ++i) {
