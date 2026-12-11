@@ -105,14 +105,17 @@ void gold_bolt_live(uint32_t id) {
     }
 }
 
-// the byte set as the game's own code sets it (an event from another machine, or the testing poke)
-void set_byte(uint16_t kind, uint32_t id, uint8_t value) {
+// the byte set as the game's own code sets it (an event from another machine, or the testing poke). `live`: the world
+// follows (F6); not for the poke, which stands for this machine's own game setting it (its bolt taken here, through its
+// scene), and which in a room is this machine's alone until the room applies the event at its tick (run f6b2 on
+// 361100c: the poking guest retired the bolt 22 ticks before the room did, out of sync)
+void set_byte(uint16_t kind, uint32_t id, uint8_t value, bool live = true) {
     const uint8_t now = read_byte(kind, id), want = static_cast<uint8_t>(now | value);
     if (want == now) return;
     switch (kind) {
         case kGoldBolts:
             sb(kGoldBoltsAt + id, want);
-            gold_bolt_live(id);
+            if (live) gold_bolt_live(id);
             break;
         case kVisited:
             quietly(-1, [&] { level_mark_visited(static_cast<int32_t>(id)); });
@@ -162,7 +165,10 @@ bool in_play() { return !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015
 void progress_map_apply(uint16_t kind, uint32_t id, uint64_t value, unsigned long long game_frame, const char* why) {
     if (!known(kind, id)) return;
     if (g.shadow.size() != watched().size()) progress_map_reset();
-    set_byte(kind, id, static_cast<uint8_t>(value));
+    set_byte(kind, id, static_cast<uint8_t>(value), false);
+    // (F6 here, once, also when the byte was set already when the byte was set already: a room's own poke set it on one machine only, and the world follows at
+    // the room's tick on every machine alike; a bolt already gone is not found again)
+    if (kind == kGoldBolts && value != 0) gold_bolt_live(id);
     ++g.stats.applied;
     std::fprintf(stderr, "[free] game frame %llu: applied kind %u id %u value %llu (%s)\n", game_frame, kind, id,
                  static_cast<unsigned long long>(value), why);
@@ -266,7 +272,7 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
     if (g.poke_value != 0 && game_frame >= g.poke_at) {
         std::fprintf(stderr, "[free] game frame %llu: poke kind %u id %u value %u (RAC1_PROGRESS_POKE)\n", game_frame, g.poke_kind,
                      g.poke_id, g.poke_value);
-        set_byte(g.poke_kind, g.poke_id, g.poke_value);
+        set_byte(g.poke_kind, g.poke_id, g.poke_value, false);
         g.poke_value = 0;  // (once; the next look records it)
     }
 }

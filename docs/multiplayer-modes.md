@@ -781,6 +781,12 @@ Runs: (f6a) the free pair with `RAC1_FREE_ROOMS=0`, both on Novalis (`RAC1_GOTO=
 0 crashes; the same with ids 5-7 if 4 logs no moby; (f6b) the same with rooms on (a room forms): the event applied at
 the room's tick, the gone line on both, 0 desyncs; (f6c) single player's hash as before.
 
+Run f6b2 on 361100c (the poke inside a room, guest frame 3000): the poking guest retired its bolt at its poke (room
+tick 670), the room applied the event at 692 on the host: out of sync from 720. The poke stands for this machine's own
+game taking the bolt, so it no longer moves the world (`set_byte(..., live = false)`); `progress_map_apply` retires
+the bolt once, also when the byte was set already, so in a room every machine does it at the room's tick. The room's
+apply line now reads "a progress event, at the room's tick" (it was "from another room", also for the room's own).
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

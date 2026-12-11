@@ -1786,7 +1786,7 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
                             static_cast<int32_t>(x.value), game_frame);
         } else if (x.kind < 0x100) {
-            progress_map_apply(x.kind, x.id, x.value, game_frame, "from another room, at the room's tick");
+            progress_map_apply(x.kind, x.id, x.value, game_frame, "a progress event, at the room's tick");
         }
         g.room_events.erase(it);
         g.seq_applied = s;
