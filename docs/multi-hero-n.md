@@ -502,3 +502,26 @@ Two changes for four views (host, orig_main.cpp):
 
 Runs requested: (m) `SPLIT=4` again with `RAC1_FRAME_PROF=2` (fps, late frames, the profiler's stages: if it is still
 late, whether the CPU or the GPU), and (m') the same with `RAC1_MULTIHERO_SPLIT_SCALE=100` as the comparison.
+
+### 12.12 S2, first part: each view's own HUD
+
+Until now every view showed player 1's HUD: the HUD's elements are updated once a frame (`hud_update`, in the
+update) and drawn by every `render_frame` (`hud_draw`, from render_frame_overlay). Now each extra view updates them
+for its own player before its drawing, inside the view's journal (12.10), so it is put back with the rest:
+
+1. the view's player's HUD words from its last view are laid in. These are the words M0's footprint found
+   `hud_update` writes (multi-hero.md 9): the elements' private words 0x15fab0..0x15fac0, the 13 elements
+   0x17dc50..0x17e3a0 (0x90 each), the HUD block 0x17e4d8..0x17e504. On its first view on a level (a level load
+   since: the elements' functions are the level's overlay's), it starts from player 1's;
+2. `hud_update(1)` runs with that player's part exchanged in (hero, inventory, bolts), as `RAC1_MULTIHERO_HUD` does
+   around the frame's own `hud_update` (the stage hook's exchange is left out meanwhile);
+3. the view is drawn (`hud_draw` draws its elements), and the words are kept for the player's next view.
+
+So each player's HUD keeps its own fades and counters from frame to frame (the bolts counter rolls to its own bolts,
+the health element shows its own health when it changes), and the simulation still sees only player 1's.
+`RAC1_MULTIHERO_SPLIT_HUD=0` shows player 1's HUD everywhere, as before. The aspect per view (two views show the middle
+half of a full frame's rows, the 3D cut, not widened) is the second part of S2, open.
+
+Runs requested: (s2) `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_SPLIT=2` with shots where player 1 picks
+up bolts (the bottom HUD must not follow), and with `RAC1_MULTIHERO_KILL=2:<n>` (player 2's health in the bottom HUD
+only); (s2m) `SPLIT=4` a shot; (n) the sim hashes still equal the isolated reference.

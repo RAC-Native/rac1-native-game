@@ -113,6 +113,8 @@ struct Player {
     std::vector<uint8_t> part_in;  // the player part it starts from (a guest's, or RAC1_MULTIHERO_PLAYER_FILE's)
     std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE (player 2): read at the start, the part written back
     uint64_t loads = ~0ull;       // the level loads when it was placed (lvd::registry_loads)
+    std::vector<uint8_t> hud;     // split screen: its view's HUD words (kSplitHud), as its last view's hud_update left them
+    uint64_t hud_loads = ~0ull;   // (the level loads they are from: a new level's HUD starts from player 1's)
     uint32_t moby = 0;            // its moby (0: none on this level)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and this player's copies: place)
     bool scene_seen = false;      // a scene (mode 2 / 6) since its last play frame (section 37)
@@ -1292,6 +1294,27 @@ uint32_t g_split_packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};
 // mode 2), the frame after a split frame, with the seed and the particles spawned different. With the put-back the
 // simulation sees only the frame's own drawing, player 1's, as in single player, whatever the views drew
 Undo g_split_undo;
+// Each view's own HUD (docs/multi-hero-n.md 12.12, S2): the HUD's words (M0's footprint, multi-hero.md 9: the elements'
+// private words 0x15fab0.., the 13 elements 0x17dc50.. of 0x90, the HUD block 0x17e4d8..0x17e504) are the view's
+// player's: its own from its last view laid in, then hud_update with its part in place (as RAC1_MULTIHERO_HUD does
+// around the frame's hud_update), the drawing (hud_draw draws the elements), its words kept for its next view. All inside
+// the view's journal: put back with the rest. RAC1_MULTIHERO_SPLIT_HUD=0: every view shows player 1's HUD (12.5)
+void part_exchange(Player& p);
+constexpr uint32_t kSplitHud[][2] = {{0x0015fab0u, 0x0015fac0u}, {0x0017dc50u, 0x0017e3a0u}, {0x0017e4d8u, 0x0017e504u}};
+bool g_split_hud = true, g_split_hud_in = false;
+void split_hud_lay(Player& p) {
+    if (p.hud.empty() || p.hud_loads != lvd::registry_loads()) return;  // (its first view on this level: player 1's words)
+    size_t at = 0;
+    for (const auto& r : kSplitHud)
+        for (uint32_t a = ovl_xlate_data(r[0]), e = a + (r[1] - r[0]); a < e; ++a, ++at)
+            if (lbu(a) != p.hud[at]) sb(a, p.hud[at]);
+}
+void split_hud_keep(Player& p) {
+    p.hud.clear();
+    for (const auto& r : kSplitHud)
+        for (uint32_t a = ovl_xlate_data(r[0]), e = a + (r[1] - r[0]); a < e; ++a) p.hud.push_back(static_cast<uint8_t>(lbu(a)));
+    p.hud_loads = lvd::registry_loads();
+}
 unsigned long long g_split_undone = 0, g_split_unjournaled = 0;
 void split_undo_put_back() {
     if (!g_split_undo.pending) return;
@@ -1339,7 +1362,17 @@ bool split_view_hook(int v, bool begin) {
         const bool journal = !ee_frame_journal_on() && !ee_journal_active();
         if (journal) ee_frame_journal_start();
         else ++g_split_unjournaled;
+        const bool hud = g_split_hud && journal;  // (the HUD's words changed only where the journal puts them back)
+        if (hud) {
+            split_hud_lay(*p);
+            part_exchange(*p);
+            g_split_hud_in = true;  // (the stage hook's own HUD exchange, RAC1_MULTIHERO_HUD, left out)
+            hud_update(1);
+            g_split_hud_in = false;
+            part_exchange(*p);
+        }
         render_frame();
+        if (hud) split_hud_keep(*p);
         if (journal) {
             const CostScope cs(g_cost.split_keep);
             EeFrameRecord rec;
@@ -2055,7 +2088,7 @@ void stage_hook_body(FrameStage stage, bool after) {
     // around hud_update, which writes only the HUD's own words (M0's footprint: 0x15fab8 and its element table), so the
     // simulation is the same whichever HUD a machine shows
     Player* const hud_p = player(g.hud_player);
-    const bool hud2 = stage == FrameStage::Hud && hud_p != nullptr && hud_p->moby != 0 && !g_inside;
+    const bool hud2 = stage == FrameStage::Hud && hud_p != nullptr && hud_p->moby != 0 && !g_inside && !g_split_hud_in;
     if (hud2 && !after) part_exchange(*hud_p);
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
@@ -2180,6 +2213,7 @@ void dev_multi_hero(unsigned long long game_frame) {
                 rac1::g_frame_draw_at_once = true;  // (no pipelined frame: every view drawn at once)
                 if (std::getenv("RAC1_MULTIHERO_ISOLATE") == nullptr) g.isolate = true;
                 dev_settings().game_thread = false;  // (the views' drawings run on the main thread, after the game frame)
+                if (const char* sh = std::getenv("RAC1_MULTIHERO_SPLIT_HUD")) g_split_hud = std::atoi(sh) != 0;
                 g.view = 1;
             }
             const char* sd = std::getenv("RAC1_MULTIHERO_SECOND");
