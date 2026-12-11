@@ -680,66 +680,63 @@ void after_display() {
 // drawing's bytes are kept and exchanged in only for the host's picture (prepare / draw, frame_view_swap), then out again.
 // The drawing then starts each frame from the simulation's memory (a state it keeps for itself from frame to frame, the
 // particles' "drawn last frame" flags say, is lost: the picture may differ from single player's there; open).
+struct ShadowPage {
+    uint32_t page = 0;
+    std::vector<uint8_t> draw, sim;  // (4 KB each: the drawing's bytes, and the simulation's as they were put back)
+};
 struct Apart {
-    bool on = false;                   // (the journal runs for this drawing)
+    bool on = false;                   // (the tracking runs for this drawing)
+    bool by_journal = false;           // (this drawing tracked by the EE journal's frame layer, not by page protection)
     uint64_t barriers = 0;             // (ee_frame_journal_barriers at the start: a RAM resize inside drops the record)
-    std::vector<uint32_t> pages;       // the pages the drawing changed
-    std::vector<uint8_t> before, after, sim;  // (each: before the drawing, after it; the simulation's while exchanged in)
-    std::vector<uint8_t> spr_after, spr_sim;  // (the scratchpad as the drawing left it; the simulation's while exchanged in)
-    bool have = false, in = false;
-    bool journal_only = false;         // (RAC1_MULTIHERO_DRAW_APART=journal: the journal runs, nothing is put back: section 26)
-    unsigned long long frames = 0, pages_put = 0, bytes_put = 0, refused = 0, dropped = 0;
+    // the drawing's shadow (section 27): its own bytes, page by page, carried from drawing to drawing
+    std::vector<ShadowPage> shadow;
+    std::vector<int32_t> shadow_at;    // page -> index in shadow, -1 none
+    // the shadow's bytes laid over the simulation's for this drawing: page index in shadow, offset, the simulation's byte
+    struct Laid {
+        uint32_t idx;
+        uint16_t k;
+        uint8_t sim;
+    };
+    std::vector<Laid> laid;
+    std::vector<uint8_t> sim_saved;    // (the simulation's bytes while the picture has the drawing's in: shadow order)
+    std::vector<uint8_t> spr_before, spr_after, spr_sim;  // (the scratchpad: before the drawing, after it, the sim's in the picture)
+    bool in = false;
+    bool journal_only = false;         // (RAC1_MULTIHERO_DRAW_APART=journal: tracked, nothing put back: section 26)
+    unsigned long long frames = 0, pages_put = 0, bytes_put = 0, refused = 0, dropped = 0, foreign = 0, laid_bytes = 0;
 } g_apart;
 
-void apart_begin() {
-    if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on)
-        ++g_apart.refused;
-        return;
+ShadowPage* shadow_of(uint32_t page, bool make) {
+    if (g_apart.shadow_at.size() <= page) g_apart.shadow_at.resize(static_cast<size_t>(page) + 1, -1);
+    int32_t& at = g_apart.shadow_at[page];
+    if (at < 0) {
+        if (!make) return nullptr;
+        at = static_cast<int32_t>(g_apart.shadow.size());
+        g_apart.shadow.push_back({page, std::vector<uint8_t>(4096), std::vector<uint8_t>(4096)});
     }
-    g_apart.barriers = ee_frame_journal_barriers();
-    ee_frame_journal_start();
-    g_apart.on = true;
+    return &g_apart.shadow[static_cast<size_t>(at)];
 }
-void apart_end() {
-    if (!g_apart.on) return;
-    g_apart.on = false;
-    EeFrameRecord rec;
-    const bool ok = ee_frame_journal_cut(rec);
-    ee_frame_journal_stop();
-    g_apart.have = false;
-    g_apart.pages.clear();
-    g_apart.before.clear();
-    g_apart.after.clear();
-    if (!ok || ee_frame_journal_barriers() != g_apart.barriers || rec.before.size() != rec.pages.size() * 4096) {
-        ++g_apart.dropped;
-        return;
-    }
-    if (g_apart.journal_only) {  // (diagnostic: the journal's own effect on the drawing, nothing put back)
-        ++g_apart.frames;
-        return;
-    }
-    uint8_t* const mem = ee_get_ram_base();
-    const uint64_t size = ee_ram_size();
-    for (size_t i = 0; i < rec.pages.size(); ++i) {
-        const uint64_t base = static_cast<uint64_t>(rec.pages[i]) * 4096;
-        if (base + 4096 > size) continue;
-        const uint8_t* b = rec.before.data() + i * 4096;
-        if (std::memcmp(mem + base, b, 4096) == 0) continue;
-        for (uint32_t k = 0; k < 4096; ++k) g_apart.bytes_put += mem[base + k] != b[k];
-        g_apart.pages.push_back(rec.pages[i]);
-        g_apart.before.insert(g_apart.before.end(), b, b + 4096);
-        g_apart.after.insert(g_apart.after.end(), mem + base, mem + base + 4096);
-        std::memcpy(mem + base, b, 4096);
-    }
-    if (!rec.spr_before.empty()) {  // (the scratchpad: the drawing's kept for the picture too, section 26)
-        uint8_t* spr = ee_get_scratchpad_base();
-        g_apart.spr_after.assign(spr, spr + rec.spr_before.size());
-        std::memcpy(spr, rec.spr_before.data(), rec.spr_before.size());
-    }
-    g_apart.pages_put += g_apart.pages.size();
-    g_apart.have = !g_apart.pages.empty();
-    ++g_apart.frames;
-}
+
+// The page tracker (Linux x86-64; section 27): the EE RAM block write-protected for the drawing; the first write to a page
+// faults, the handler copies the page as it was into a pool set aside beforehand, opens the page and returns. Only the
+// game thread's writes are the drawing's; a page another thread writes meanwhile is noted foreign (left as it is: not
+// put back). Cheaper than the journal (which saves every page the drawing reads too, on the accessors' slow path), and it
+// sees writes through any pointer.
+#ifdef RAC1_APART_CHECK
+constexpr uint32_t kPoolPages = 4096;  // (16 MB set aside: a drawing writes some 250 pages)
+struct Track {
+    std::atomic<bool> active{false};
+    uint8_t* base = nullptr;
+    uint64_t size = 0;
+    long game_tid = 0;
+    std::vector<uint8_t> state;   // per page: 0 protected, 1 saved, 2 foreign (written by another thread)
+    std::vector<uint8_t> pool;    // the saved pages' bytes
+    std::vector<uint32_t> pages;  // the saved pages, in pool order
+    std::atomic<uint32_t> used{0};
+    std::atomic<bool> overflow{false};
+    std::atomic<uint64_t> foreign{0};
+} g_track;
+#endif
+
 // The check (RAC1_MULTIHERO_DRAW_APART=check, Linux x86-64; docs/multi-hero.md 25): from the end of the picture's view
 // swap to the start of the next game frame, the pages put back are protected (PROT_NONE). Any access to one meanwhile
 // (a renderer's thread, the host's main loop after prepare / draw) faults: the handler notes the page, the thread, the
@@ -763,7 +760,33 @@ struct sigaction g_check_prev {};
 bool g_check_installed = false;
 
 void check_on_signal(int sig, siginfo_t* info, void* ctx) {
-    const uintptr_t a = reinterpret_cast<uintptr_t>(info->si_addr), base = reinterpret_cast<uintptr_t>(g_check_mem);
+    const uintptr_t a = reinterpret_cast<uintptr_t>(info->si_addr);
+    // the page tracker's write faults
+    if (g_track.active.load(std::memory_order_acquire)) {
+        const uintptr_t tb = reinterpret_cast<uintptr_t>(g_track.base);
+        if (a >= tb && a < tb + g_track.size) {
+            const uint32_t page = static_cast<uint32_t>((a - tb) >> 12);
+            uint8_t* p = g_track.base + static_cast<uint64_t>(page) * 4096;
+            if (g_track.state[page] == 0) {
+                if (static_cast<long>(syscall(SYS_gettid)) == g_track.game_tid) {
+                    const uint32_t n = g_track.used.fetch_add(1);
+                    if (n < kPoolPages) {
+                        std::memcpy(g_track.pool.data() + static_cast<size_t>(n) * 4096, p, 4096);
+                        g_track.pages[n] = page;
+                    } else {
+                        g_track.overflow.store(true);
+                    }
+                    g_track.state[page] = 1;
+                } else {
+                    g_track.state[page] = 2;
+                    g_track.foreign.fetch_add(1);
+                }
+            }
+            mprotect(p, 4096, PROT_READ | PROT_WRITE);
+            return;
+        }
+    }
+    const uintptr_t base = reinterpret_cast<uintptr_t>(g_check_mem);
     if (g_check_mem != nullptr && a >= base && a < base + g_check_size) {
         const uint32_t page = static_cast<uint32_t>((a - base) >> 12);
         const ucontext_t* uc = static_cast<const ucontext_t*>(ctx);
@@ -784,6 +807,17 @@ void check_on_signal(int sig, siginfo_t* info, void* ctx) {
     raise(sig);
 }
 
+void handler_install() {
+    if (g_check_installed) return;
+    g_check_installed = true;
+    g_check_main_tid = static_cast<long>(syscall(SYS_gettid));
+    struct sigaction sa {};
+    sa.sa_sigaction = check_on_signal;
+    sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, &g_check_prev);
+}
+
 void check_open_all() {
     for (uint32_t p : g_check_pages) mprotect(g_check_mem + static_cast<uint64_t>(p) * 4096, 4096, PROT_READ | PROT_WRITE);
     g_check_pages.clear();
@@ -793,22 +827,15 @@ void check_protect() {
     if (!g.apart_check) return;
     uint8_t* mem = ee_get_ram_base();
     if ((reinterpret_cast<uintptr_t>(mem) & 4095) != 0) return;  // (the RAM block not page-aligned: no check)
-    if (!g_check_installed) {
-        g_check_installed = true;
-        g_check_main_tid = static_cast<long>(syscall(SYS_gettid));
-        struct sigaction sa {};
-        sa.sa_sigaction = check_on_signal;
-        sa.sa_flags = SA_SIGINFO | SA_NODEFER;
-        sigemptyset(&sa.sa_mask);
-        sigaction(SIGSEGV, &sa, &g_check_prev);
+    if (!g_check_installed)
         std::fprintf(stderr, "[multihero] apart check on: the pages put back are protected from the picture's end to the next game frame\n");
-    }
+    handler_install();
     g_check_mem = mem;
     g_check_size = ee_ram_size();
     check_open_all();
-    for (uint32_t p : g_apart.pages) {
-        if (static_cast<uint64_t>(p + 1) * 4096 > g_check_size) continue;
-        if (mprotect(mem + static_cast<uint64_t>(p) * 4096, 4096, PROT_NONE) == 0) g_check_pages.push_back(p);
+    for (const ShadowPage& s : g_apart.shadow) {
+        if (static_cast<uint64_t>(s.page + 1) * 4096 > g_check_size) continue;
+        if (mprotect(mem + static_cast<uint64_t>(s.page) * 4096, 4096, PROT_NONE) == 0) g_check_pages.push_back(s.page);
     }
 }
 
@@ -839,17 +866,189 @@ void check_frame_begin() {
                      static_cast<unsigned long>(off), sym, g.game_frame, total);
     }
 }
+
+bool track_begin() {
+    uint8_t* mem = ee_get_ram_base();
+    const uint64_t size = ee_ram_size();
+    if ((reinterpret_cast<uintptr_t>(mem) & 4095) != 0 || (size & 4095) != 0) return false;
+    handler_install();
+    check_open_all();
+    if (g_track.pool.empty()) {
+        g_track.pool.resize(static_cast<size_t>(kPoolPages) * 4096);
+        g_track.pages.resize(kPoolPages);
+    }
+    g_track.base = mem;
+    g_track.size = size;
+    g_track.state.assign(size / 4096, 0);
+    g_track.used.store(0);
+    g_track.overflow.store(false);
+    g_track.foreign.store(0);
+    g_track.game_tid = static_cast<long>(syscall(SYS_gettid));
+    g_track.active.store(true, std::memory_order_release);
+    if (mprotect(mem, size, PROT_READ) != 0) {
+        g_track.active.store(false);
+        return false;
+    }
+    return true;
+}
+// the pages the drawing wrote with their bytes before it (false: the pool ran out, or the RAM changed meanwhile)
+bool track_end(std::vector<uint32_t>& pages, std::vector<uint8_t>& before) {
+    mprotect(g_track.base, g_track.size, PROT_READ | PROT_WRITE);
+    g_track.active.store(false, std::memory_order_release);
+    g_apart.foreign += g_track.foreign.load();
+    if (g_track.overflow.load() || ee_get_ram_base() != g_track.base || ee_ram_size() != g_track.size) return false;
+    const uint32_t n = g_track.used.load();
+    pages.assign(g_track.pages.begin(), g_track.pages.begin() + n);
+    before.assign(g_track.pool.begin(), g_track.pool.begin() + static_cast<size_t>(n) * 4096);
+    // (a page another thread also wrote: its bytes left as they are, the drawing's and the other thread's alike)
+    size_t w = 0;
+    for (size_t i = 0; i < pages.size(); ++i) {
+        if (g_track.state[pages[i]] == 2) continue;
+        if (w != i) {
+            pages[w] = pages[i];
+            std::memcpy(before.data() + w * 4096, before.data() + i * 4096, 4096);
+        }
+        ++w;
+    }
+    pages.resize(w);
+    before.resize(w * 4096);
+    return true;
+}
 #else
 void check_protect() {}
 void check_frame_begin() {}
 #endif
 
-// the drawing's bytes in place for the host's picture (in), the simulation's back (out)
+// the shadow laid over the simulation's bytes before a drawing: each byte the drawing left whose simulation's byte is
+// still the one put back (a byte the simulation changed since is the simulation's, and leaves the shadow)
+void shadow_lay() {
+    g_apart.laid.clear();
+    uint8_t* const mem = ee_get_ram_base();
+    const uint64_t size = ee_ram_size();
+    for (size_t i = 0; i < g_apart.shadow.size(); ++i) {
+        ShadowPage& s = g_apart.shadow[i];
+        if (static_cast<uint64_t>(s.page + 1) * 4096 > size) continue;
+        uint8_t* m = mem + static_cast<uint64_t>(s.page) * 4096;
+        for (uint32_t k = 0; k < 4096; ++k) {
+            if (s.draw[k] == s.sim[k]) continue;
+            if (m[k] != s.sim[k]) {
+                s.draw[k] = s.sim[k] = m[k];
+                continue;
+            }
+            g_apart.laid.push_back({static_cast<uint32_t>(i), static_cast<uint16_t>(k), m[k]});
+            m[k] = s.draw[k];
+        }
+    }
+    g_apart.laid_bytes += g_apart.laid.size();
+}
+
+void apart_begin() {
+    if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on)
+        ++g_apart.refused;
+        return;
+    }
+    if (!g_apart.journal_only) shadow_lay();
+    const uint8_t* spr = ee_get_scratchpad_base();
+    g_apart.spr_before.assign(spr, spr + 0x4000);
+    g_apart.by_journal = true;
+#ifdef RAC1_APART_CHECK
+    static const bool use_journal = [] {
+        const char* e = std::getenv("RAC1_MULTIHERO_APART_TRACK");
+        return e != nullptr && std::strcmp(e, "journal") == 0;
+    }();
+    if (!use_journal && track_begin()) g_apart.by_journal = false;
+#endif
+    if (g_apart.by_journal) {
+        g_apart.barriers = ee_frame_journal_barriers();
+        ee_frame_journal_start();
+    }
+    g_apart.on = true;
+}
+void apart_end() {
+    if (!g_apart.on) return;
+    g_apart.on = false;
+    std::vector<uint32_t> pages;
+    std::vector<uint8_t> before;
+    bool ok = false;
+    if (g_apart.by_journal) {
+        EeFrameRecord rec;
+        ok = ee_frame_journal_cut(rec);
+        ee_frame_journal_stop();
+        ok = ok && ee_frame_journal_barriers() == g_apart.barriers && rec.before.size() == rec.pages.size() * 4096;
+        pages = std::move(rec.pages);
+        before = std::move(rec.before);
+    } else {
+#ifdef RAC1_APART_CHECK
+        ok = track_end(pages, before);
+#endif
+    }
+    uint8_t* const mem = ee_get_ram_base();
+    const uint64_t size = ee_ram_size();
+    auto unlay_rest = [&](const std::vector<uint8_t>& done) {  // (the laid bytes of pages the drawing did not write: back to the sim's)
+        for (const Apart::Laid& l : g_apart.laid) {
+            const ShadowPage& s = g_apart.shadow[l.idx];
+            if (s.page < done.size() && done[s.page]) continue;
+            if (static_cast<uint64_t>(s.page + 1) * 4096 <= size) mem[static_cast<uint64_t>(s.page) * 4096 + l.k] = l.sim;
+        }
+        g_apart.laid.clear();
+    };
+    if (!ok) {
+        ++g_apart.dropped;
+        unlay_rest({});
+        return;
+    }
+    if (g_apart.journal_only) {  // (diagnostic: the tracking's own effect on the drawing, nothing put back)
+        ++g_apart.frames;
+        return;
+    }
+    // each page the drawing wrote: the simulation's version is the page before the drawing with the laid bytes back to the
+    // simulation's; the drawing's version (the page now) becomes the page's shadow
+    std::vector<uint8_t> done(size / 4096, 0);
+    std::vector<uint8_t> sim(4096);
+    std::vector<std::vector<std::pair<uint16_t, uint8_t>>> laid_of;  // (by page: its laid bytes)
+    std::vector<int32_t> laid_at;
+    for (const Apart::Laid& l : g_apart.laid) {
+        const uint32_t page = g_apart.shadow[l.idx].page;
+        if (laid_at.size() <= page) laid_at.resize(static_cast<size_t>(page) + 1, -1);
+        if (laid_at[page] < 0) {
+            laid_at[page] = static_cast<int32_t>(laid_of.size());
+            laid_of.emplace_back();
+        }
+        laid_of[static_cast<size_t>(laid_at[page])].push_back({l.k, l.sim});
+    }
+    for (size_t i = 0; i < pages.size(); ++i) {
+        const uint32_t page = pages[i];
+        const uint64_t base = static_cast<uint64_t>(page) * 4096;
+        if (base + 4096 > size || done[page]) continue;
+        done[page] = 1;
+        std::memcpy(sim.data(), before.data() + i * 4096, 4096);
+        if (page < laid_at.size() && laid_at[page] >= 0)
+            for (const auto& [k, v] : laid_of[static_cast<size_t>(laid_at[page])]) sim[k] = v;
+        uint8_t* m = mem + base;
+        if (std::memcmp(m, sim.data(), 4096) == 0) {
+            if (ShadowPage* s = shadow_of(page, false)) s->draw = s->sim = sim;
+            continue;
+        }
+        for (uint32_t k = 0; k < 4096; ++k) g_apart.bytes_put += m[k] != sim[k];
+        ShadowPage* s = shadow_of(page, true);
+        s->draw.assign(m, m + 4096);
+        s->sim = sim;
+        std::memcpy(m, sim.data(), 4096);
+        ++g_apart.pages_put;
+    }
+    unlay_rest(done);
+    uint8_t* spr = ee_get_scratchpad_base();
+    g_apart.spr_after.assign(spr, spr + g_apart.spr_before.size());
+    std::memcpy(spr, g_apart.spr_before.data(), g_apart.spr_before.size());
+    ++g_apart.frames;
+}
+
+// the drawing's bytes (the shadow) in place for the host's picture (in), the simulation's back (out)
 void apart_exchange(bool in) {
 #ifdef RAC1_APART_CHECK
     if (in) check_open_all();  // (a host frame with no game frame: the same picture again)
 #endif
-    if (!g_apart.have || in == g_apart.in) return;
+    if (g_apart.shadow.empty() || in == g_apart.in) return;
     g_apart.in = in;
     if (!g_apart.spr_after.empty()) {
         uint8_t* spr = ee_get_scratchpad_base();
@@ -862,17 +1061,18 @@ void apart_exchange(bool in) {
         }
     }
     uint8_t* const mem = ee_get_ram_base();
-    if (in) g_apart.sim.resize(g_apart.pages.size() * 4096);
-    for (size_t i = 0; i < g_apart.pages.size(); ++i) {
-        uint8_t* m = mem + static_cast<uint64_t>(g_apart.pages[i]) * 4096;
-        const uint8_t* b = g_apart.before.data() + i * 4096;
-        const uint8_t* a = g_apart.after.data() + i * 4096;
-        uint8_t* sv = g_apart.sim.data() + i * 4096;
+    const uint64_t size = ee_ram_size();
+    if (in) g_apart.sim_saved.resize(g_apart.shadow.size() * 4096);
+    for (size_t i = 0; i < g_apart.shadow.size(); ++i) {
+        const ShadowPage& s = g_apart.shadow[i];
+        if (static_cast<uint64_t>(s.page + 1) * 4096 > size) continue;
+        uint8_t* m = mem + static_cast<uint64_t>(s.page) * 4096;
+        uint8_t* sv = g_apart.sim_saved.data() + i * 4096;
         for (uint32_t k = 0; k < 4096; ++k) {
-            if (a[k] == b[k]) continue;
+            if (s.draw[k] == s.sim[k]) continue;
             if (in) {
                 sv[k] = m[k];
-                m[k] = a[k];
+                m[k] = s.draw[k];
             } else {
                 m[k] = sv[k];
             }
@@ -1005,14 +1205,15 @@ void dev_multi_hero(unsigned long long game_frame) {
             std::fprintf(stderr, "; pvars");
             for (uint32_t o = 0; o < 0x80; ++o)
                 if (g.put_back_pvars[o]) std::fprintf(stderr, " +0x%02x:%llu", o, static_cast<unsigned long long>(g.put_back_pvars[o]));
-            std::fprintf(stderr, "[multihero] the drawing kept apart: %s, %llu drawings, %llu pages and %llu bytes put back, "
-                                 "refused %llu, dropped %llu\n", g.apart ? "on" : "off", g_apart.frames, g_apart.pages_put,
-                         g_apart.bytes_put, g_apart.refused, g_apart.dropped);
-            std::fprintf(stderr, "[multihero] (isolate)");
             std::fprintf(stderr, "; collision head %llu, hit list %llu, contact ring %llu, joint cache %llu, its keys %llu\n",
                          static_cast<unsigned long long>(g.put_back_coll[0]), static_cast<unsigned long long>(g.put_back_coll[1]),
                          static_cast<unsigned long long>(g.put_back_coll[2]), static_cast<unsigned long long>(g.put_back_coll[3]),
                          static_cast<unsigned long long>(g.put_back_coll[4]));
+            std::fprintf(stderr, "[multihero] the drawing kept apart: %s (%s), %llu drawings, %llu pages and %llu bytes put back, "
+                                 "%llu shadow bytes laid, %zu shadow pages, refused %llu, dropped %llu, foreign pages %llu\n",
+                         g.apart ? "on" : "off", g_apart.by_journal ? "journal" : "page protection", g_apart.frames,
+                         g_apart.pages_put, g_apart.bytes_put, g_apart.laid_bytes, g_apart.shadow.size(), g_apart.refused,
+                         g_apart.dropped, g_apart.foreign);
         }
     }
 }

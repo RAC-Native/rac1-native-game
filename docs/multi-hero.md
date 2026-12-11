@@ -835,3 +835,47 @@ lacks something the drawing made. Two candidates in our own code:
 For the PC thread's other guess (the journal changing what the drawing sees): `RAC1_MULTIHERO_DRAW_APART=journal` runs the
 journal around the drawing but puts nothing back. If that picture is right, the journal is innocent. That run will
 desync, as with the drawing not kept apart.
+
+## 27. The drawing's shadow, and page protection instead of the journal
+
+The runs of `dea6c1d` (`dea6_report.txt`; the PC was under other load, about 10):
+
+- (a) Drawing kept apart: in sync, but the picture is still broken (the fan of spikes, slabs, no Ratchet). Frame rate:
+  host 28-36, guest 24-27, then down to about 10.
+- (b) `DRAW_APART=journal` (tracked, nothing put back): the picture is right, each window with its own Ratchet. It
+  desyncs, as expected. Frame rate: host 29-39, guest 12-15.
+- (c) Headless pv1: 0 desyncs.
+
+So the journal does not spoil the picture; putting back does. Nothing reads the pages put back after the picture (section
+26), so the drawing itself must need its own bytes from one frame to the next: state it carries across frames (ring and
+buffer cursors, posed-joint buffers it fills on one frame and reads on the next, upload state). Started every frame from
+the simulation's bytes, it rewinds that state.
+
+**The drawing's shadow.** Each machine now keeps the drawing's own bytes, page by page, from drawing to drawing (`Apart::
+shadow`: for each page the drawing changed, its bytes and the simulation's as they were put back).
+
+1. Before a drawing, the shadow is laid over the simulation's memory, byte by byte, wherever the simulation's byte is
+   still the one put back. A byte the simulation changed since keeps the simulation's value and leaves the shadow.
+2. The drawing runs on that.
+3. After it, each page it wrote is put back to the simulation's version: the page as it was before the drawing, with the
+   laid bytes returned to the simulation's. The page as the drawing left it becomes its new shadow. Laid bytes on pages
+   the drawing did not write go back to the simulation's too.
+4. The picture's view swap exchanges the whole shadow in (and the drawing's scratchpad), then out.
+
+The simulation still never sees a drawing byte, and the drawing sees what it would have in single player, except where
+the simulation itself changed a byte since.
+
+**The frame rate.** The journal saves every page the drawing reads as well as writes, on the accessors' slow path. On
+Linux x86-64 the pages are now tracked by protection instead (`RAC1_MULTIHERO_APART_TRACK=journal` keeps the journal).
+For the drawing, the whole EE RAM block is made read-only. The first write to a page faults, and the handler copies the
+page into a pool set aside beforehand (4,096 pages), opens it and returns. This also sees writes through any pointer. A
+page another thread writes meanwhile is noted as foreign and left as it is. A standalone test of the same mechanism: 250
+written pages in about 2.6 ms, including protecting and opening the 64 MB twice.
+
+What remains for the frame rate: frames are still drawn at once (section 24: no pipelining, no game-thread overlap).
+That comes back once the picture is right. A pipelined frame then needs the shadow in place while it is drawn. Since
+the shadow covers only some 250 pages, it can go into the copy that frame's drawing reads (`ee_copy`) instead of the
+live memory.
+
+The 600-frame line now reads: "the drawing kept apart: on (page protection | journal), N drawings, P pages and B bytes
+put back, L shadow bytes laid, S shadow pages, refused, dropped, foreign pages F".
