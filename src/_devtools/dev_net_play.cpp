@@ -1185,8 +1185,11 @@ bool dev_net_game_frame(unsigned long long game_frame) {
                 k.iop = snd989_iop_describe();
                 while (g.kept.size() > 4) g.kept.erase(g.kept.begin());
             }
-            if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))
+            if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick))) {
                 std::fprintf(stderr, "[net] tick %lld: reported %016llx\n", static_cast<long long>(g.last_tick), static_cast<unsigned long long>(h));
+                // (the game's IOP at each checksum tick of the window: where it starts to part, 14.21)
+                std::fprintf(stderr, "[net] tick %lld: game IOP: %s\n", static_cast<long long>(g.last_tick), snd989_iop_describe().c_str());
+            }
         }
     }
     if (ls.needs_input()) {

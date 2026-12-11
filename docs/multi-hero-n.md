@@ -1278,3 +1278,22 @@ voices, its allocation clock and the voices' slots (`Player::NetDescribe`, `Synt
 README). With `RAC1_NET_DUMP_ON_DESYNC` the same text, kept at the last 4 checksum ticks, is printed at an out-of-sync
 tick: `[net] tick N: game IOP: tick .. h.. handlers h:id ... voices .. alloc .. slots ..`. If `iop` parts before
 `sound`, the first such tick and the two lines show whether the clocks, the handlers or the voices part first.
+
+### 14.21 Runs of 984fdb4: one voice allocation more on the host; the streams next
+
+x4 (A leaves at 900, B joins at 878) parted at 1860, ~980 ticks after the join, only in `iop` (every part equal from
+900 to 1800). The two IOP lines at 1860 had the same clock, handlers, live voices and their slots; only the synth's
+allocation clock differed: host 146, B 145. Between 1800 and 1860 the host's IOP allocated one voice more, and the
+live set is the same after: a voice allocated and gone in the window on one machine only.
+
+Voices are allocated by the sound handlers (`vagvoice.cpp`, from the game's play commands, the same on both) and by
+the VAG streams (`snd989_stream.cpp`: music and dialog, one voice a channel, from the same `Synth::AllocVoice`).
+The streams are not cleared at the join: since 7647ecb the net reset stops the handlers' voices but keeps the stream
+system up (a reset of it hung the scene dialog), so each machine's streams stay as they were before the join, and
+their parts end (and the next one starts, a new voice) when each machine's own data runs out. About 980 ticks (16 s)
+after the join fits a music part's end.
+
+`snd989_iop_describe()` now adds each stream (`streams h:g<group>:<part lsn>:c<cursor>:h<half>:p<played>:k<copied>`, `e`
+its end written, `p` paused; `snd989_stream_net_describe`), so the `iop` part covers them too. With `RAC1_NET_PARTS`,
+each checksum tick of the window also prints `[net] tick N: game IOP: ...` on stderr, so the first tick where the
+two machines' IOP lines differ, and which field, can be read without a desync.

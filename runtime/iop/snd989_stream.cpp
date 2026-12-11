@@ -559,6 +559,20 @@ void snd989_stream_stop_all(Snd989Streams* io) {
 }
 
 // (testing) the streams playing, as text: "group:sector[p]" per live stream (p: paused), in slot order
+std::string snd989_stream_net_describe(Snd989Streams* io) {
+    Use use(io);
+    std::string out;
+    char b[128];
+    for (const Stream& s : st().streams) {
+        if (s.handle == 0) continue;
+        std::snprintf(b, sizeof b, " %x:g%d:%x:c%x:h%d:p%llx:k%llx%s%s", s.handle, s.group, s.part.lsn, s.cursor, s.half,
+                      static_cast<unsigned long long>(s.played), static_cast<unsigned long long>(s.copied), s.data_end ? "e" : "",
+                      (s.paused || s.group_paused) ? "p" : "");
+        out += b;
+    }
+    return out;
+}
+
 std::string snd989_stream_describe(Snd989Streams* io) {
     Use use(io);
     std::string out;

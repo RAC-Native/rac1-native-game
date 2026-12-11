@@ -42,6 +42,9 @@ void snd989_stream_reset(Snd989Streams* io);
 void snd989_stream_stop_all(Snd989Streams* io);
 // (testing) the live streams as text, "group:sector" each ("p" when paused), in slot order
 std::string snd989_stream_describe(Snd989Streams* io);
+// orig: (host) testing, net play: each stream's handle, group, part, cursor, half and bytes played / copied, its end and
+// pause (rac1 docs/multi-hero-n.md 14.21)
+std::string snd989_stream_net_describe(Snd989Streams* io);
 
 }  // namespace rac1
 

@@ -598,7 +598,10 @@ int snd989_iop_active_sounds() {
 std::string snd989_iop_describe() {
     Iop& io = game();
     std::scoped_lock lock(io.render_lock);
-    return io.player ? io.player->NetDescribe() : std::string("none");
+    std::string d = io.player ? io.player->NetDescribe() : std::string("none");
+    d += " streams";  // (the VAG streams: their voices are the synth's too, 14.21)
+    if (io.streams != nullptr) d += snd989_stream_net_describe(io.streams);
+    return d;
 }
 
 // ---- the mirror ----
