@@ -607,7 +607,9 @@ void cameras_keep(bool restore) {
 void view_swap_one(bool in);
 void apart_exchange(bool in);
 void check_protect();
+void leak_view_swap();
 void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, then player 2's cameras and view block)
+    if (in) leak_view_swap();  // (RAC1_MULTIHERO_LEAK_FIND: the picture's reads are not the simulation's)
     if (in) apart_exchange(true);
     view_swap_one(in);
     if (!in) {
@@ -759,6 +761,30 @@ long g_check_main_tid = 0;
 struct sigaction g_check_prev {};
 bool g_check_installed = false;
 
+// The leak finder (RAC1_MULTIHERO_LEAK_FIND=1, Linux x86-64; docs/multi-hero.md 28): which code outside the drawing
+// touches the bytes the drawing changed. The drawing's written pages are found by the page tracker; the pages whose bytes
+// it changed are then protected (PROT_NONE) whenever code other than the drawing runs on the game's memory: from the
+// drawing's end to the picture's view swap, and from the next game frame's start to the next drawing. The first access to
+// such a page in each stretch faults: the handler notes address, instruction, thread and kind, opens the page and returns.
+// A note whose bytes (16 from its address) include one the drawing changed names a path from the drawing into the
+// simulation (or, written, an overwrite); each instruction is logged once with its counts.
+constexpr int kLeakNotes = 8192;
+struct LeakNote {
+    uint32_t addr;
+    uint32_t write;
+    long tid;
+    uintptr_t pc;
+};
+LeakNote g_leak_notes[kLeakNotes];
+std::atomic<int> g_leak_count{0};
+std::atomic<bool> g_leak_armed{false};
+uint8_t* g_leak_base = nullptr;
+uint64_t g_leak_size = 0;
+std::vector<uint8_t> g_leak_state;      // per page: 1 protected now
+std::vector<uint32_t> g_leak_pages;     // the pages the last drawing changed
+std::vector<int32_t> g_leak_mask_at;    // page -> index in g_leak_masks, -1
+std::vector<std::vector<uint8_t>> g_leak_masks;  // (4096 bytes each: 1 where the drawing changed the byte)
+
 void check_on_signal(int sig, siginfo_t* info, void* ctx) {
     const uintptr_t a = reinterpret_cast<uintptr_t>(info->si_addr);
     // the page tracker's write faults
@@ -784,6 +810,22 @@ void check_on_signal(int sig, siginfo_t* info, void* ctx) {
             }
             mprotect(p, 4096, PROT_READ | PROT_WRITE);
             return;
+        }
+    }
+    if (g_leak_armed.load(std::memory_order_acquire)) {
+        const uintptr_t lb = reinterpret_cast<uintptr_t>(g_leak_base);
+        if (a >= lb && a < lb + g_leak_size) {
+            const uint32_t page = static_cast<uint32_t>((a - lb) >> 12);
+            if (page < g_leak_state.size() && g_leak_state[page] != 0) {
+                const ucontext_t* uc = static_cast<const ucontext_t*>(ctx);
+                const int n = g_leak_count.fetch_add(1);
+                if (n < kLeakNotes)
+                    g_leak_notes[n] = {static_cast<uint32_t>(a - lb), static_cast<uint32_t>((uc->uc_mcontext.gregs[REG_ERR] >> 1) & 1),
+                                       static_cast<long>(syscall(SYS_gettid)), static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP])};
+                g_leak_state[page] = 0;
+                mprotect(g_leak_base + static_cast<uint64_t>(page) * 4096, 4096, PROT_READ | PROT_WRITE);
+                return;
+            }
         }
     }
     const uintptr_t base = reinterpret_cast<uintptr_t>(g_check_mem);
@@ -914,9 +956,110 @@ bool track_end(std::vector<uint32_t>& pages, std::vector<uint8_t>& before) {
     before.resize(w * 4096);
     return true;
 }
+// (the leak finder's stretches: armed = the changed pages protected; disarmed = all open, the notes read)
+void leak_arm() {
+    if (g_leak_pages.empty() || g_leak_armed.load()) return;
+    g_leak_state.assign(g_leak_size / 4096, 0);
+    for (uint32_t p : g_leak_pages)
+        if (mprotect(g_leak_base + static_cast<uint64_t>(p) * 4096, 4096, PROT_NONE) == 0) g_leak_state[p] = 1;
+    g_leak_armed.store(true, std::memory_order_release);
+}
+void leak_disarm() {
+    if (!g_leak_armed.load()) return;
+    for (uint32_t p : g_leak_pages)
+        if (p < g_leak_state.size() && g_leak_state[p] != 0) mprotect(g_leak_base + static_cast<uint64_t>(p) * 4096, 4096, PROT_READ | PROT_WRITE);
+    g_leak_armed.store(false, std::memory_order_release);
+    const int n = std::min(g_leak_count.exchange(0), kLeakNotes);
+    struct Seen {
+        uintptr_t pc;
+        uint32_t write;
+        unsigned long long hits, changed;
+    };
+    static std::vector<Seen> seen;
+    for (int i = 0; i < n; ++i) {
+        const LeakNote& c = g_leak_notes[i];
+        bool changed = false;
+        for (uint32_t b = 0; b < 16 && !changed; ++b) {
+            const uint32_t a = c.addr + b, page = a >> 12;
+            if (page < g_leak_mask_at.size() && g_leak_mask_at[page] >= 0)
+                changed = g_leak_masks[static_cast<size_t>(g_leak_mask_at[page])][a & 4095] != 0;
+        }
+        Seen* f = nullptr;
+        for (Seen& x : seen)
+            if (x.pc == c.pc && x.write == c.write) f = &x;
+        if (f == nullptr) {
+            if (seen.size() >= 4096) continue;
+            seen.push_back({c.pc, c.write, 0, 0});
+            f = &seen.back();
+        }
+        ++f->hits;
+        if (!changed) continue;
+        if (f->changed++ != 0) continue;
+        Dl_info di{};
+        uintptr_t off = c.pc;
+        const char* obj = "?";
+        const char* sym = "?";
+        if (dladdr(reinterpret_cast<void*>(c.pc), &di) != 0) {
+            off = c.pc - reinterpret_cast<uintptr_t>(di.dli_fbase);
+            if (di.dli_fname != nullptr) obj = di.dli_fname;
+            if (di.dli_sname != nullptr) sym = di.dli_sname;
+        }
+        std::fprintf(stderr, "[multihero] leak: 0x%07x %s by thread %ld%s at %s+0x%lx (%s): a byte the drawing changed (game frame %llu)\n",
+                     c.addr, c.write ? "written" : "read", c.tid, c.tid == g_check_main_tid ? " (main)" : "", obj,
+                     static_cast<unsigned long>(off), sym, g.game_frame);
+    }
+}
+// after the drawing: the pages it wrote (page tracker) and the bytes it changed in them
+void leak_drawn(const std::vector<uint32_t>& pages, const std::vector<uint8_t>& before) {
+    g_leak_pages.clear();
+    g_leak_masks.clear();
+    std::fill(g_leak_mask_at.begin(), g_leak_mask_at.end(), -1);
+    const uint8_t* mem = g_leak_base;
+    for (size_t i = 0; i < pages.size(); ++i) {
+        const uint8_t* b = before.data() + i * 4096;
+        const uint8_t* m = mem + static_cast<uint64_t>(pages[i]) * 4096;
+        if (std::memcmp(b, m, 4096) == 0) continue;
+        std::vector<uint8_t> mask(4096);
+        for (uint32_t k = 0; k < 4096; ++k) mask[k] = b[k] != m[k];
+        if (g_leak_mask_at.size() <= pages[i]) g_leak_mask_at.resize(static_cast<size_t>(pages[i]) + 1, -1);
+        g_leak_mask_at[pages[i]] = static_cast<int32_t>(g_leak_masks.size());
+        g_leak_masks.push_back(std::move(mask));
+        g_leak_pages.push_back(pages[i]);
+    }
+}
+bool g_leak_on = false;
+bool g_leak_tracking = false;
+void leak_render(bool after) {
+    if (!after) {
+        leak_disarm();
+        g_leak_tracking = track_begin();
+        if (g_leak_tracking) {
+            g_leak_base = g_track.base;
+            g_leak_size = g_track.size;
+        }
+        return;
+    }
+    if (!g_leak_tracking) return;
+    g_leak_tracking = false;
+    std::vector<uint32_t> pages;
+    std::vector<uint8_t> before;
+    if (track_end(pages, before)) leak_drawn(pages, before);
+    else g_leak_pages.clear();
+    leak_arm();
+}
+void leak_frame_begin() {
+    if (g_leak_on) leak_arm();
+}
+void leak_view_swap() {
+    if (g_leak_on) leak_disarm();
+}
 #else
 void check_protect() {}
 void check_frame_begin() {}
+bool g_leak_on = false;
+void leak_render(bool) {}
+void leak_frame_begin() {}
+void leak_view_swap() {}
 #endif
 
 // the shadow laid over the simulation's bytes before a drawing: each byte the drawing left whose simulation's byte is
@@ -1096,6 +1239,8 @@ void stage_hook(FrameStage stage, bool after) {
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
     const bool apart = stage == FrameStage::Render && g.apart && !g_inside && !g_second;
     if (apart && !after) apart_begin();
+    const bool leak = stage == FrameStage::Render && g_leak_on && !g.apart && !g_inside && !g_second;
+    if (leak && !after) leak_render(false);
     if (iso && !after) isolate_save();
     if (one && !after) {
         one_view(true);  // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes)
@@ -1112,6 +1257,7 @@ void stage_hook(FrameStage stage, bool after) {
         if (g.moby != 0) render_view_setup();
     }
     if (iso && after) isolate_restore();
+    if (leak && after) leak_render(true);  // (after the isolation's put-backs: they are the drawing's, not a leak)
     if (apart && after) {
         apart_end();
         // (the view block the simulation reads, player 1's, computed again over the bytes put back: section 19)
@@ -1233,7 +1379,10 @@ void dev_multi_hero_net(int local_player) {
     g.one_drawing = true;
     g.isolate = true;
     const char* ap = std::getenv("RAC1_MULTIHERO_DRAW_APART");
-    g.apart = ap == nullptr || std::atoi(ap) != 0 || std::strcmp(ap, "check") == 0 || std::strcmp(ap, "journal") == 0;
+    // (off by default since d9ea858's runs: its picture hangs the renderer and crashes headless; section 28)
+    g.apart = ap != nullptr && (std::atoi(ap) != 0 || std::strcmp(ap, "check") == 0 || std::strcmp(ap, "journal") == 0);
+    const char* lf = std::getenv("RAC1_MULTIHERO_LEAK_FIND");
+    g_leak_on = lf != nullptr && std::atoi(lf) != 0 && !g.apart;
     g.apart_check = ap != nullptr && std::strcmp(ap, "check") == 0;
     g_apart.journal_only = ap != nullptr && std::strcmp(ap, "journal") == 0;
     // (the picture drawn inside the view swap, never pipelined: the drawing's bytes are in EE memory only between the
@@ -1248,7 +1397,10 @@ void dev_multi_hero_net(int local_player) {
 
 void dev_multi_hero_net_packet(const uint8_t packet[6]) { std::memcpy(g.packet, packet, 6); }
 
-void dev_multi_hero_frame_begin() { check_frame_begin(); }
+void dev_multi_hero_frame_begin() {
+    check_frame_begin();
+    leak_frame_begin();
+}
 
 bool dev_multi_hero_on() { return g.on == 1; }
 

@@ -879,3 +879,44 @@ live memory.
 
 The 600-frame line now reads: "the drawing kept apart: on (page protection | journal), N drawings, P pages and B bytes
 put back, L shadow bytes laid, S shadow pages, refused, dropped, foreign pages F".
+
+## 28. The shadow fails; the drawing kept apart is now off by default; a leak finder
+
+The runs of `d9ea858` (`d9_report.txt`; PC load 9-17):
+
+- Windowed `heroes-own`, defaults: the guest hangs 30-60 frames after the join, 3 runs out of 3. The modern renderer's
+  chain worker spins in `particles_vu1` (its loop never meets its end: an inconsistent particle count in the VU1 data),
+  and the main thread waits for it in `mrp_chain_join`. The same with `RAC1_MULTIHERO_APART_TRACK=journal`, so the cause
+  is the shadow, not the tracker.
+- Headless p0 and pv1: all four processes crash right after the join, in `mrpw::scene_capture` (a read past the end of
+  EE memory at a 2 MB-aligned address: a chain with a wild address). p0 crashes too, so it is not the own view alone.
+- The host's line: 83 drawings, 19,617 pages put back, 91 MB of shadow bytes laid (some 1.1 MB per drawing, more than a
+  drawing writes), 556 shadow pages.
+
+Why the shadow is wrong: it decides "the simulation did not touch this byte" by comparing values (the byte is still the
+one put back). A byte the simulation rewrote with the same value, or a byte two frames old on a double-buffered page,
+is then taken as the drawing's. The drawing resumes from inconsistent cursors, counts and chains. Getting this right
+needs to know, byte by byte, who wrote last between two drawings. The page tracker sees only pages.
+
+So the drawing kept apart is now **off by default** in the network's two heroes (`RAC1_MULTIHERO_DRAW_APART=1` turns it
+back on, testing only). The default is again section 18-22's isolation, whose picture is right and whose remaining
+drift is the specific paths not cut yet. The page tracker is put to another use, finding exactly those paths:
+
+**The leak finder** (`RAC1_MULTIHERO_LEAK_FIND=1`, Linux x86-64, with the drawing not kept apart).
+
+1. The page tracker finds the pages each drawing writes. The bytes it changed in them are kept as masks, after the
+   isolation's own put-backs, which therefore don't count.
+2. Those pages are protected whenever code other than the drawing runs: from the drawing's end to the picture's view
+   swap, and from the next game frame's start to the next drawing. Headless, there is no picture, so they stay
+   protected through the whole simulation.
+3. The first access to each such page in each stretch faults. If the 16 bytes from the faulting address include one the
+   drawing changed, that is a path from the drawing into the simulation (or, when written, an overwrite). It is logged
+   once per instruction:
+
+       [multihero] leak: 0x01f30501 read by thread T (main) at <exe>+0xOFF (sym): a byte the drawing changed (game frame N)
+
+   `addr2line -f -C -e build/rac1-native 0xOFF` names it.
+
+The finder sees the first access to a page in each stretch only, so a run of a few thousand frames is needed to see the
+readers that come later on a page. Unlike the taint census (section 16) it sees host pointers (`V()`, `M()`, raw
+pointers) as well as the accessors.
