@@ -110,6 +110,8 @@ struct EditEntity {
     float pos[3] = {};       // where it is (a trigger: its low corner; a path: its first point)
     float hi[3] = {};        // a trigger's high corner
     bool box = false;
+    float sphere[4] = {};    // what a pick's ray meets (centre, radius; 0: none): a moby's or an object's bounding sphere (the
+                             // moby's words +0x00..+0x0c in 1/1024 units, as the game's collision test reads them), a path's first point's
     int32_t section = 0;     // (an object) the section it is in (0 main's)
     int32_t uid = -1;        // (a moby) its uid
     int32_t state = 0;       // (a moby) its state (signed: < 0 not in play)

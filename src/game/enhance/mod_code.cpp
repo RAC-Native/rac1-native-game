@@ -2637,6 +2637,7 @@ void mod_code_edit_entities(std::vector<EditEntity>& out) {
             if (o.placed >= 0 && param_of(g_sdk.placed[static_cast<size_t>(o.placed)].params, "name", name)) e.key = name;
             e.cls = o.cls >= 0 && static_cast<size_t>(o.cls) < g_sdk.classes.size() ? g_sdk.classes[static_cast<size_t>(o.cls)].name : "?";
             for (uint32_t k = 0; k < 3; ++k) e.pos[k] = rd_f(o.moby + 0x10 + 4 * k);
+            for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = rd_f(o.moby + 4 * k) / 1024.0f;  // (in 1/1024 units)
             e.section = o.section;
             e.placed = o.placed;
             out.push_back(std::move(e));
@@ -2654,7 +2655,8 @@ void mod_code_edit_entities(std::vector<EditEntity>& out) {
             EditEntity e;
             e.kind = "path";
             e.key = pa.name;
-            for (int k = 0; k < 3; ++k) e.pos[k] = pa.pts[0][static_cast<size_t>(k)];
+            for (int k = 0; k < 3; ++k) e.pos[k] = e.sphere[k] = pa.pts[0][static_cast<size_t>(k)];
+            e.sphere[3] = 0.5f;
             out.push_back(std::move(e));
         }
     }
@@ -2675,6 +2677,7 @@ void mod_code_edit_entities(std::vector<EditEntity>& out) {
         e.cls = std::to_string(lh(m + 0xa6));
         e.state = static_cast<int8_t>(lbu(m + 0x20));
         for (uint32_t k = 0; k < 3; ++k) e.pos[k] = lwc1(m + 0x10 + 4 * k);
+        for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = lwc1(m + 4 * k) / 1024.0f;  // (in 1/1024 units)
         out.push_back(std::move(e));
     }
 }

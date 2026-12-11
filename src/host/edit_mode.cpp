@@ -16,11 +16,13 @@
 #include <json.hpp>  // (nlohmann::json, bundled with TinyGLTF)
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace rac1::edit_mode {
@@ -43,6 +45,72 @@ constexpr auto kHeadlessAlone = std::chrono::seconds(120);
 std::chrono::steady_clock::time_point g_alone_since = std::chrono::steady_clock::now();
 
 using nlohmann::json;
+
+// The edit view (docs/editor.md, E2): the editor's camera, owned here. It moves nothing of the game's and draws nothing
+// yet (drawing it is E3): `pick` makes its ray from it, so a pick asks about any place of the level, seen or not.
+struct EditView {
+    bool set = false;
+    float pos[3] = {};
+    float yaw = 0.0f, pitch = 0.0f;  // degrees: yaw about +z from +x, pitch up from the horizon
+    float fov = 60.0f;               // the vertical field of view, degrees
+    float aspect = 16.0f / 9.0f;     // the picture's width over its height
+} g_view;
+
+struct Ray {
+    double o[3], d[3];  // (d of length 1)
+};
+
+// The ray through (x, y) of the edit view: x from -1 (left) to 1 (right), y from -1 (bottom) to 1 (top)
+Ray view_ray(double x, double y) {
+    const double kDeg = 3.14159265358979323846 / 180.0;
+    const double cy = std::cos(g_view.yaw * kDeg), sy = std::sin(g_view.yaw * kDeg);
+    const double cp = std::cos(g_view.pitch * kDeg), sp = std::sin(g_view.pitch * kDeg);
+    const double f[3] = {cp * cy, cp * sy, sp};           // forward
+    const double r[3] = {sy, -cy, 0.0};                   // right (forward x up, z up)
+    const double u[3] = {-sp * cy, -sp * sy, cp};         // up (right x forward)
+    const double t = std::tan(g_view.fov * 0.5 * kDeg);
+    Ray ray;
+    double n = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        ray.o[k] = g_view.pos[k];
+        ray.d[k] = f[k] + x * t * g_view.aspect * r[k] + y * t * u[k];
+        n += ray.d[k] * ray.d[k];
+    }
+    n = std::sqrt(n);
+    for (double& v : ray.d) v /= n;
+    return ray;
+}
+
+// Where the ray enters a sphere (its distance along the ray), < 0 none; -2 the origin inside it (a large object round the
+// camera: taken only when the ray meets nothing from outside)
+double hit_sphere(const Ray& r, const float s[4]) {
+    if (!(s[3] > 0.0f)) return -1.0;
+    double oc[3], b = 0.0, c = 0.0;
+    for (int k = 0; k < 3; ++k) oc[k] = r.o[k] - s[k], b += oc[k] * r.d[k], c += oc[k] * oc[k];
+    c -= static_cast<double>(s[3]) * s[3];
+    if (c <= 0.0) return -2.0;
+    const double disc = b * b - c;
+    if (disc < 0.0 || b > 0.0) return -1.0;
+    return -b - std::sqrt(disc);
+}
+
+// Where the ray enters a box lo..hi (the slabs), < 0 none
+double hit_box(const Ray& r, const float lo[3], const float hi[3]) {
+    double t0 = 0.0, t1 = 1e30;
+    for (int k = 0; k < 3; ++k) {
+        const double a = std::fmin(lo[k], hi[k]), b = std::fmax(lo[k], hi[k]);
+        if (std::fabs(r.d[k]) < 1e-12) {
+            if (r.o[k] < a || r.o[k] > b) return -1.0;
+            continue;
+        }
+        double ta = (a - r.o[k]) / r.d[k], tb = (b - r.o[k]) / r.d[k];
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::fmax(t0, ta);
+        t1 = std::fmin(t1, tb);
+        if (t0 > t1) return -1.0;
+    }
+    return t0;
+}
 
 json level_json() {
     json j;
@@ -70,6 +138,7 @@ std::string answer(const std::string& line, uint64_t frame) {
         a.update(level_json());
         a["paused"] = g_clock.paused() && g_clock.pending() == 0;
         a["kinds"] = json::array({"hero", "object", "trigger", "path", "moby"});
+        a["pick"] = "camera {pos, yaw, pitch, fov, aspect}, then pick {x, y} in -1..1";
     } else if (cmd == "pause") {
         g_clock.pause();
         g_until_level = false;
@@ -97,18 +166,80 @@ std::string answer(const std::string& line, uint64_t frame) {
         json list = json::array();
         {
             float hp[3] = {hero_view().pos.x, hero_view().pos.y, hero_view().pos.z};
-            list.push_back({{"kind", "hero"}, {"id", "hero"}, {"pos", pos_json(hp)}});
+            list.push_back({{"kind", "hero"}, {"id", "hero"}, {"pos", pos_json(hp)}, {"sphere", json::array({hp[0], hp[1], hp[2] + 0.7f, 1.0f})}});
         }
         std::vector<EditEntity> es;
         mod_code_edit_entities(es);
         for (const EditEntity& e : es) {
             json j{{"kind", e.kind}, {"id", e.key}, {"class", e.cls}, {"pos", pos_json(e.pos)}};
             if (e.box) j["hi"] = pos_json(e.hi);
+            if (e.sphere[3] > 0.0f) j["sphere"] = json::array({e.sphere[0], e.sphere[1], e.sphere[2], e.sphere[3]});
             if (std::strcmp(e.kind, "object") == 0) j["section"] = e.section, j["placed"] = e.placed;
             if (std::strcmp(e.kind, "moby") == 0) j["uid"] = e.uid, j["state"] = e.state;
             list.push_back(std::move(j));
         }
         a["entities"] = std::move(list);
+    } else if (cmd == "camera") {
+        // {"pos": [x, y, z], "yaw": deg, "pitch": deg[, "fov": deg][, "aspect": w / h]}: the edit view
+        if (!q.contains("pos") || !q["pos"].is_array() || q["pos"].size() != 3) return err("camera: pos [x, y, z], yaw, pitch");
+        for (int k = 0; k < 3; ++k) g_view.pos[k] = q["pos"][static_cast<size_t>(k)].get<float>();
+        g_view.yaw = q.value("yaw", 0.0f);
+        g_view.pitch = q.value("pitch", 0.0f);
+        g_view.fov = q.value("fov", 60.0f);
+        g_view.aspect = q.value("aspect", 16.0f / 9.0f);
+        if (!(g_view.fov > 1.0f && g_view.fov < 179.0f) || !(g_view.aspect > 0.0f)) return err("camera: fov 1..179, aspect > 0");
+        g_view.set = true;
+    } else if (cmd == "pick") {
+        // {"x": -1..1, "y": -1..1}: the nearest entity the edit view's ray through that point meets (a moby's or an object's
+        // bounding sphere, a trigger's box, a path's first point, the hero), its distance along the ray and the point
+        if (!g_view.set) return err("pick: set the edit view first (camera)");
+        if (!g_clock.paused() || g_clock.pending() != 0) return err("pause first: the game's memory is read while it is held");
+        const Ray ray = view_ray(q.value("x", 0.0), q.value("y", 0.0));
+        std::vector<EditEntity> es;
+        mod_code_edit_entities(es);
+        EditEntity hero;
+        hero.kind = "hero";
+        hero.key = "hero";
+        hero.sphere[0] = hero_view().pos.x, hero.sphere[1] = hero_view().pos.y, hero.sphere[2] = hero_view().pos.z + 0.7f;
+        hero.sphere[3] = 1.0f;
+        es.push_back(hero);
+        // Of the shapes the ray meets, the one the cursor is most on: its centre's distance from the ray over its size (a
+        // small crate under the cursor rather than the large mesh whose sphere holds it), the nearest along the ray between
+        // equals. Spheres round the camera only when it meets nothing from outside.
+        double best = 1e30, best_score = 1e30, around_r = 1e30;
+        const EditEntity* got = nullptr;
+        const EditEntity* around = nullptr;  // (the smallest sphere round the camera)
+        for (const EditEntity& e : es) {
+            if (std::strcmp(e.kind, "moby") == 0 && e.state < 0) continue;  // (not in play)
+            const double t = e.box ? hit_box(ray, e.pos, e.hi) : hit_sphere(ray, e.sphere);
+            if (t == -2.0 && e.sphere[3] < around_r) around_r = e.sphere[3], around = &e;
+            if (t < 0.0) continue;
+            double c[3], size = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                c[k] = e.box ? (e.pos[k] + e.hi[k]) * 0.5 : e.sphere[k];
+                if (e.box) size += (e.hi[k] - e.pos[k]) * (e.hi[k] - e.pos[k]) * 0.25;
+            }
+            size = e.box ? std::sqrt(size) : e.sphere[3];
+            double along = 0.0, off = 0.0;
+            for (int k = 0; k < 3; ++k) along += (c[k] - ray.o[k]) * ray.d[k];
+            for (int k = 0; k < 3; ++k) {
+                const double v = c[k] - ray.o[k] - along * ray.d[k];
+                off += v * v;
+            }
+            const double score = std::sqrt(off) / std::fmax(size, 1e-3);
+            if (score < best_score - 1e-6 || (score <= best_score + 1e-6 && t < best)) best = t, best_score = score, got = &e;
+        }
+        if (got == nullptr && around != nullptr) got = around, best = 0.0, best_score = 0.0;
+        a["ray"] = {{"from", json::array({ray.o[0], ray.o[1], ray.o[2]})}, {"dir", json::array({ray.d[0], ray.d[1], ray.d[2]})}};
+        if (got == nullptr) {
+            a["id"] = nullptr;
+        } else {
+            a["id"] = got->key;
+            a["kind"] = got->kind;
+            a["t"] = best;
+            a["score"] = best_score;
+            a["point"] = json::array({ray.o[0] + best * ray.d[0], ray.o[1] + best * ray.d[1], ray.o[2] + best * ray.d[2]});
+        }
     } else if (cmd == "quit") {
         g_quit = true;
     } else {
