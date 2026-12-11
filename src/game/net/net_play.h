@@ -61,6 +61,9 @@ bool net_play_travelling();
 bool net_play_travel_done();
 // once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)
 void net_play_pump();
+// the process ends (orig_main.cpp, before its std::_Exit, which runs no atexit handler): the session left, its members
+// told at once (else they time out 5 s later); a line says so. Safe to call twice
+void net_play_at_exit();
 // before each game frame, after its pad packet is made (orig_main.cpp): false holds the frame (the state transfer, or a
 // record not here yet); true: the packet and the PC actions are now every machine's same record for this frame
 bool net_game_frame(unsigned long long game_frame);

@@ -630,7 +630,9 @@ session's host, alone on the ship, logged nothing more. 7f85fa8 already keeps th
 thread when the game does not; the likely rest is the scripted host itself ending at its `RAC1_FRAMES` (the old g4 case:
 a process that exits goes silent, its guests time out 5 s later). Since then (net_play.cpp):
 
-- At exit a machine leaves the session (`[net] left the session on the way out`), so its members see it close at once.
+- At exit a machine leaves the session (`[net] left the session on the way out`), so its members see it close at once
+  (`net_play_at_exit`, called by orig_main.cpp before its `std::_Exit`, which runs no atexit handler: a531952's atexit
+  form never ran, f4c3 rerun).
 - Every machine notes, from the keepalive thread, each peer silent for a second (`[net] game frame N, phase P: peer K
   silent for T ms (... this machine sent it S since, ... game last pumped G ms ago ...)`) and `heard again after`.
   Both ends' lines tell which side went quiet, and whether the game still pumped.

@@ -1425,7 +1425,14 @@ void keepalive_start() {
     if (g_keepalive.joinable()) return;
     g_keepalive_stop.store(false);
     g_keepalive = std::thread(keepalive_loop);
-    std::atexit([] {
+    std::atexit(net_play_at_exit);
+}
+
+void net_play_at_exit() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    {
         g_keepalive_stop.store(true);
         if (g_keepalive.joinable()) g_keepalive.join();
         // (whether a machine left the session by ending its run: the scripted runs' host may exit before a slow guest joins)
@@ -1434,13 +1441,14 @@ void keepalive_start() {
                     lock.owns_lock() ? "" : " (the network lock held)");
         // (the session left on the way out, its members told at once: a scripted run's host that ends at RAC1_FRAMES
         // otherwise goes silent, and its guests time out 5 s later, "heard 500x ms ago", which reads as a network fault:
-        // runs f4c3/f4d on 7f85fa8. The lobby's session, a function static made before this handler, is still alive)
+        // runs f4c3/f4d on 7f85fa8. The lobby's session, a function static, is still alive: orig_main calls this before its
+        // std::_Exit, which runs no atexit handler (run f4c3 on a531952: the guests' exits were not announced))
         if (lock.owns_lock() && g.session != nullptr && g.phase != Phase::kOff) {
             g.session->leave(now_us());
             std::printf("[net] left the session on the way out (its members told)\n");
         }
         std::fflush(stdout);
-    });
+    }
 }
 
 void net_play_start(Session& session, NetDriver driver, bool drop_in) {

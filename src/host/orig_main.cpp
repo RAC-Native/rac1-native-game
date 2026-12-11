@@ -5251,6 +5251,9 @@ int main(int argc, char** argv) {
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();
     rac1::progress::finish();  // (the launcher's progress.json: the time played since its last write)
+#if defined(RAC1_NET_LOBBY)
+    rac1::mp::net_play_at_exit();  // (the network session left, its members told: std::_Exit below runs no atexit handler)
+#endif
     rac1::platform::process_end();  // (std::_Exit runs no atexit handler)
     if (g_restart_after_exit) {  // the GPU / Renderer rows' Restart now: the same program, arguments, environment and folder (a test's trigger dropped)
         rac1::platform::unset_environment("RAC1_RESTART_TEST");
