@@ -4924,6 +4924,7 @@ int main(int argc, char** argv) {
                     g_split.take(v, views);
                     rac1::g_split_view_hook(v, false);
                 }
+                rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
                 g_split.put();
                 g_split_overlay_off = false;
 #ifdef RAC1_DEVTOOLS

@@ -363,3 +363,38 @@ would have. The other buffer, overwritten by the view, held the frame before's c
 since pipelining is off while split.
 
 Rerun requested: (l), (m), and (n) as the comparison (the sim hashes at 600, 1200 and 1800 equal to the no-split run's).
+
+### 12.7 Runs of 3ff9cdf: views take turns in the two buffers; the comparison needs the isolation
+
+`parts_split.txt`. (l) `SPLIT=2` drew both halves right at 60 fps, each following its player (drawing 1.831 ms,
+undone 0.388 ms). (m) `SPLIT=4` hung at about game frame 22 in particles_vu1. Two more runs narrowed it:
+(m1) three heroes with `SPLIT=3` hung at about frame 24 (particles_vu1 called from `scene_build_run`, the MRP world's
+build, mrp_world_scene.cpp), and (m2) four heroes with `SPLIT=2` ran at 59.1 fps. So the hang follows the number of
+views, not of heroes.
+
+**The hang.** 3ff9cdf put the frame's packet words back after every view. Each extra view therefore flipped from
+the frame's own state into the same buffer: views 2, 3 and 4 were all built in the buffer the frame did not use,
+one right after the other, inside one host frame. With two views that buffer is used once per frame (then by the
+next frame, a whole game frame later), and it ran. Now the views flip one after the other from the frame's state:
+view 2 goes to the other buffer, view 3 to the frame's buffer (its chain is already drawn), view 4 to the other again.
+The frame's packet words are kept at its first view and put back once, after its last: the host calls the hook with
+`(0, false)` when the frame's views are done (frame_stages.h). The next frame then flips as it would have without
+split. This is the likeliest cause, not a proven one: the chain log (`RAC1_CHAIN_LOG=1`) of the rerun shows which
+buffer each view used.
+
+**The comparison (n).** The no-split run was not a fair reference. `RAC1_MULTIHERO_SPLIT` turns the isolation on
+(the drawing's writes the simulation reads are put back, the random seed among them), and a run without split and
+with view 1 has it off: there the drawing's `rand` calls move the seed the simulation then uses. So the two runs part
+at once; the first parts line (frame 21, P2 frame 1) already had the seed, both hero blocks and the moby groups
+different, as expected from a seed that moved apart twenty frames before. The reference must have the isolation on:
+`RAC1_MULTIHERO_ISOLATE=1` with `SPLIT` unset. Then the extra views add drawings the simulation must not see; equal
+hashes prove it.
+
+Reruns requested:
+
+| | Run | Proof |
+|---|---|---|
+| l | `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_SPLIT=2` | as before: two halves, 60 fps (the change must not break it) |
+| m | `RAC1_MULTIHERO=4`, P2..P4 `walk`, `SPLIT=4`, `RAC1_CHAIN_LOG=1` | four quarters, no hang; fps and the costs line |
+| m1 | `RAC1_MULTIHERO=3`, P2, P3 `walk`, `SPLIT=3` | three parts (the fourth dark), no hang |
+| n | the sim hashes of (l) against `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_ISOLATE=1` (no split) | equal at 600, 1200, 1800 |

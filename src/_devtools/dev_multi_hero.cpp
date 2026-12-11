@@ -1273,14 +1273,24 @@ void view_swap_one(bool in) {
 // packet (sub_002a0858) and puts its first tags (sub_00201040, packet_call_151b60, packet_call_display) before the
 // drawing. Without that, 128d803's views appended to the frame's own chain, already drawn: the host walked both
 // together (the MRP world worker's particles hung, as the old second drawing did) and with four views the chain ran past
-// its buffer (a crash in texture_block_begin), docs/multi-hero-n.md 12.6. The frame's packet words are put back after
-// the view, so the next frame flips as it would have: the other buffer, overwritten here, held the frame before's chain,
-// already shown (pipelining is off while split)
+// its buffer (a crash in texture_block_begin), docs/multi-hero-n.md 12.6. The views flip one after the other, from the
+// frame's buffer on (view 2 in the other buffer, view 3 in the frame's, view 4 in the other again): 3ff9cdf put the
+// frame's words back after each view, so views 3 and 4 were built in the buffer view 2 had just used, and with three or
+// more views the MRP world's build hung in particles_vu1 (12.7; two views, one extra buffer use a frame, ran). The frame's
+// packet words are put back once, after the last view (the host's (0, false)), so the next frame flips as it would have:
+// the buffers the views overwrote held chains already shown (pipelining is off while split)
 int g_split_saved_view = 1;
 bool g_split_saved_one = false;
+bool g_split_packet_kept = false;  // (the frame's packet words kept at its first view, put back after its last)
 constexpr uint32_t kPacketWords[] = {0x001611c0u, 0x001611c4u, 0x001611d0u, 0x0015f5f8u, 0x00166c00u - 0x7604};
 uint32_t g_split_packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};
 bool split_view_hook(int v, bool begin) {
+    if (v == 0) {  // (the frame's views done)
+        if (g_split_packet_kept)
+            for (size_t i = 0; i < sizeof kPacketWords / sizeof kPacketWords[0]; ++i) sw(ovl_xlate_data(kPacketWords[i]), g_split_packet[i]);
+        g_split_packet_kept = false;
+        return true;
+    }
     if (begin) {
         Player* p = player(v);
         if (p == nullptr || p->moby == 0 || g_inside || lw(OV(0x0015f5c4)) != 0) return false;
@@ -1288,7 +1298,9 @@ bool split_view_hook(int v, bool begin) {
         g_split_saved_one = g.one_drawing;
         g.view = v;
         g.one_drawing = true;
-        for (size_t i = 0; i < sizeof kPacketWords / sizeof kPacketWords[0]; ++i) g_split_packet[i] = lwu(ovl_xlate_data(kPacketWords[i]));
+        if (!g_split_packet_kept)
+            for (size_t i = 0; i < sizeof kPacketWords / sizeof kPacketWords[0]; ++i) g_split_packet[i] = lwu(ovl_xlate_data(kPacketWords[i]));
+        g_split_packet_kept = true;
         sub_002a0858();
         sub_00201040();
         packet_call_151b60();
@@ -1298,7 +1310,6 @@ bool split_view_hook(int v, bool begin) {
         return true;
     }
     view_swap_one(false);
-    for (size_t i = 0; i < sizeof kPacketWords / sizeof kPacketWords[0]; ++i) sw(ovl_xlate_data(kPacketWords[i]), g_split_packet[i]);
     g.view = g_split_saved_view;
     g.one_drawing = g_split_saved_one;
     return true;

@@ -67,7 +67,8 @@ extern bool g_frame_draw_at_once;
 // original's). After the host drew view 1 (the frame's own drawing), for each view v of 2..g_split_views it calls the hook
 // with (v, true) - the game draws view v (render_frame under that player's cameras, isolated from the simulation) and
 // puts that view's words in place for the picture; false: no such view now (the host leaves its part dark) - then
-// prepares and draws it, then calls (v, false). The host composes the views in the window. Set by a dev tool; else none
+// prepares and draws it, then calls (v, false). After the last view it calls (0, false): every view of the frame done.
+// The host composes the views in the window. Set by a dev tool; else none
 using SplitViewHook = bool (*)(int view, bool begin);
 extern SplitViewHook g_split_view_hook;
 extern int g_split_views;
