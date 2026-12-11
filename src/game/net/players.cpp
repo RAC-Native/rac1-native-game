@@ -214,6 +214,8 @@ struct State {
     // M4's nearest player (docs/multi-hero.md 36): RAC1_MULTIHERO_TARGET=nearest (default) | p1 (every moby with player 1)
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates (a number)
+    int boarder = 0;                         // F4c: the player whose context was in place when the ship's boarding was asked
+    bool board_was = false;                  //   (0x15f630 set during the moby pass; docs/multiplayer-modes.md 14.5)
     unsigned long long target_swaps = 0;     // (context changes in the pass)
     int told_lost = 0;                    // (deaths_check's line: which players were lost when last told)
     int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
@@ -1059,8 +1061,19 @@ void query_charge(uint32_t next) {
     if (g_query_on) g_query_moby = next;
 }
 
+// F4c (docs/multiplayer-modes.md 14.5): the ship's boarding (0x15f630, read at the next frame's start, game_frame.cpp) is
+// asked by a moby's update; the hook runs before each update and at the pass's end, so the context in place then is the
+// one the previous update ran with: its player is the boarder. Simulation bytes only: the same on every machine
+void board_note() {
+    const bool f = lw(OV(0x0015f630)) != 0;
+    if (f && !g.board_was) g.boarder = g.upd_player;
+    if (!f) g.boarder = 0;
+    g.board_was = f;
+}
+
 void moby_update_hook(uint32_t m) {
     query_charge(m);
+    if (g.on == 1) board_note();
     vendor_end_check();
     if (m == 0) {  // (the pass's end: player 1's context back; a Vendor opened in another's context: that one stays)
         const CostScope cost(g_cost.mobys);
@@ -1274,6 +1287,7 @@ void extra_heroes() {
         any = true;
     }
     if (!any) return;
+    board_note();  // (F4c: a boarding asked in player 1's own hero frame, after the moby pass: player 1's)
     Player& first = g.ex.front();  // (the testing switches count player 2's frames)
     if (g.goto_level >= 0 && first.moby != 0 && first.since_place == g.goto_at) {  // (testing: a level change on every machine at the same frame, 40)
         const int32_t level = g.goto_level;
@@ -1300,6 +1314,10 @@ void extra_heroes() {
         hero_frame_update();
         camera_update();
         g_frame_player = 0;
+        if (lw(OV(0x0015f630)) != 0 && !g.board_was) {  // (F4c: a boarding asked in this player's hero frame)
+            g.boarder = p.number;
+            g.board_was = true;
+        }
         if (g.vendor_at_on && p.number == 2 && p.since_place == g.vendor_at) {  // (testing: its PDA's Vendor, 12.22)
             g.vendor_at_on = false;
             std::fprintf(stderr, "[multihero] game frame %llu: player 2's PDA Vendor (RAC1_MULTIHERO_VENDOR_AT)\n", g.game_frame);
@@ -3324,6 +3342,8 @@ void players_go_alone(int keep) {
     g_frame_draw_at_once = false;
     std::fprintf(stderr, "[multihero] game frame %llu: off, this machine plays alone\n", g.game_frame);
 }
+
+int players_boarder() { return g.on == 1 && lw(OV(0x0015f630)) != 0 ? (g.boarder != 0 ? g.boarder : 1) : 0; }
 
 int players_menu_player() { return g.menu_player != 0 ? g.menu_player : 1; }
 

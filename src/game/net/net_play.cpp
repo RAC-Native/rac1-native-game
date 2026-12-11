@@ -232,6 +232,7 @@ struct Play {
     uint8_t room = 0;                    // the room's id (its level + 1), 0 none
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
     std::vector<uint8_t> room_members;   // the room host's: its members (itself first)
+    std::map<int, unsigned long long> boarded;  // F4c: heroes gone to the ship, by the game frame (its zeros a few ticks on)
     int32_t room_level = -1;             // the level the arrival rule looked at last, and since when it is there quiet
     unsigned long long room_level_since = 0;
     std::string room_end_why;            // a room's end asked (in an event): done at the next frame boundary (room_end_now)
@@ -328,6 +329,7 @@ void reset_locked() {
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
+    g.boarded.clear();
     g.room_level = -1;
     g.room_level_since = 0;
     g.room_end_why.clear();
@@ -1480,6 +1482,7 @@ void room_end_now(unsigned long long game_frame) {
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
+    g.boarded.clear();
     g.room_end_why.clear();
     g_lead_slot = 0;
     g.driver = NetDriver::kFree;
@@ -1497,6 +1500,49 @@ void room_end_now(unsigned long long game_frame) {
         g.advanced_taken = false;
     }
     g.room_level = -1;  // (the arrival rule looks again from scratch)
+}
+
+// a hero's member (the member whose first local player has its slot), kNoMember when none
+uint8_t member_of_hero(int hero) {
+    const uint8_t slot = slot_of_hero(hero);
+    for (const SessionPlayer& p : g.session->roster().players)
+        if (p.slot == slot && p.local_index == 0) return p.member;
+    return kNoMember;
+}
+
+// F4c, at a frame boundary in a room: hero `who` asked the ship's boarding in the tick before (players_boarder; the flag
+// already cleared on every machine, so the room's world never boards). Its own machine leaves the room and boards alone
+// (the flag set again for its next frame, its hero player 1 there); the room's host leaving ends the room for everyone
+// (the others form it again by the arrival rule); any other member's hero leaves at the zeros the room host's dismiss
+// gives it. True when this machine left the room (the frame runs alone)
+bool room_board(int who, unsigned long long game_frame) {
+    const int mine = my_player();
+    const uint8_t member = member_of_hero(who);
+    if (who == mine) {
+        std::printf("[free] game frame %llu: hero %d boards the ship: this machine leaves room %u for another planet\n", game_frame,
+                    who, static_cast<unsigned>(g.room));
+        std::fflush(stdout);
+        g.room_end_why = "this machine boarded the ship";
+        room_end_now(game_frame);
+        ee_write<int32_t>(ovl_xlate_data(0x0015f630u), 1);  // (its boarding, alone now: game_frame.cpp's ship_takeoff_start)
+        return true;
+    }
+    if (member == g.room_host) {
+        g.room_end_why = "the room's host left on the ship";
+        room_end_now(game_frame);
+        return true;
+    }
+    if (auto it = g.boarded.find(who); it != g.boarded.end() && game_frame < it->second + 600) return false;  // (told already)
+    g.boarded[who] = game_frame;
+    bool dismissed = false;
+    if (lead() && member != kNoMember) {
+        dismissed = g.lockstep->dismiss(member);
+        g.room_members.erase(std::remove(g.room_members.begin(), g.room_members.end(), member), g.room_members.end());
+    }
+    std::printf("[free] game frame %llu: hero %d (member %u) left room %u on the ship%s\n", game_frame, who, static_cast<unsigned>(member),
+                static_cast<unsigned>(g.room), dismissed ? ": dismissed" : "");
+    std::fflush(stdout);
+    return false;
 }
 
 // free mode, alone, each frame: the arrival rule (14.1). On a planet in play for 60 frames, with the directory naming
@@ -1648,6 +1694,20 @@ bool net_game_frame(unsigned long long game_frame) {
                 // (the game's IOP at each checksum tick of the window: where it starts to part, 14.21)
                 std::fprintf(stderr, "[net] tick %lld: game IOP: %s\n", static_cast<long long>(g.last_tick), snd989_iop_describe().c_str());
             }
+        }
+    }
+    // F4c: the ship's boarding asked in a room (docs/multiplayer-modes.md 14.5), seen after the tick's hash on every
+    // machine alike: nobody's world boards; the boarder's machine leaves and boards alone
+    if (g.room != 0 && g.driver == NetDriver::kHeroes) {
+        int who = players_boarder();
+        // (testing: RAC1_FREE_BOARD_AT=<hero>@<tick> on every machine of the room: that hero boards at that tick, as if it
+        // had asked at the ship)
+        if (static const char* b = std::getenv("RAC1_FREE_BOARD_AT"); b != nullptr && std::strchr(b, '@') != nullptr &&
+                                                                       ls.tick() == std::strtoul(std::strchr(b, '@') + 1, nullptr, 10))
+            who = std::atoi(b);
+        if (who != 0) {
+            ee_write<int32_t>(ovl_xlate_data(0x0015f630u), 0);
+            if (room_board(who, game_frame)) return true;
         }
     }
     if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)

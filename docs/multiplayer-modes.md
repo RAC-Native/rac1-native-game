@@ -582,3 +582,29 @@ Run f4b (two headless machines, free mode): host `RAC1_NET_AUTO=host RAC1_NET_AU
 `RAC1_NET_AUTO=join:127.0.0.1 RAC1_GOTO=<host's level>`; expected: `room 1 formed` on the host, `joining member 0's
 room 1` on the guest, the heroes' join, two heroes on both, 0 desync to the end. A second run with
 `RAC1_FREE_ROOMS=0`: both alone as in F3.
+
+### 14.5 Built: F4c, leaving on the ship (rac1)
+
+- The trip starts at the ship's boarding: a moby update (the ship's) sets 0x15f630, and the next frame's start
+  (game_frame.cpp) runs `ship_takeoff_start`. With the heroes on, `players.cpp` notes whose context was in place when the
+  flag came (`board_note`: in the moby pass, in player 1's hero frame, or in an extra player's frame): `players_boarder()`.
+- In a room, at the frame boundary after that tick (after the tick's hash, so every machine hashes the same moment),
+  every machine clears the flag: the room's world never boards. Then (`room_board`):
+  - the boarder's own machine leaves the room (`room_end_now`: its hero becomes player 1, the others retired, its
+    Lockstep dropped) and sets the flag again: it boards alone at its next frame;
+  - the room's host boarding ends the room for everyone (each keeps its own hero, as F4b's end), and the ones left on
+    the planet form a new room by the arrival rule (60 quiet frames, the lowest member hosts);
+  - any other member's hero: the room host `dismiss`es its member (its records zeros from the tick it chooses, the
+    presence bit off: the hero leaves at the same tick everywhere, N4's leaving) and drops it from its member list, so it
+    can be admitted again when it comes back.
+- Not covered: other level changes inside a room (the story's own exits, the debug menu's GOTO) still move the whole
+  room, as before.
+- Testing: `RAC1_FREE_BOARD_AT=<hero>@<tick>` on every machine of the room: that hero boards at that tick, as if it had
+  asked at the ship.
+- Logs: `[free] game frame N: hero H boards the ship: this machine leaves room R for another planet`, `hero H (member M)
+  left room R on the ship[: dismissed]`, F4b's `room R left (the room's host left on the ship)`.
+
+Runs: (f4c1) f4b's two machines plus `RAC1_FREE_BOARD_AT=2@1500` on both: the guest leaves and its ship takes off, the
+host plays on with one hero, 0 desync until the guest left; (f4c2) the same with `1@1500`: the host boards, the guest
+plays on alone (`room 1 left`); (f4c3) three machines on one planet, `1@1500`: the two guests form room 2 or 3 after about
+60 frames and play on together.

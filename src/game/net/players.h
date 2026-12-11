@@ -115,6 +115,9 @@ void players_set_own_part(const std::vector<uint8_t>& part);
 void players_go_alone(int keep);
 // whose Start opened the pause menu or the Vendor now: an extra player's number, else 1 (player 1's, the original's own)
 int players_menu_player();
+// F4c: the player that asked the ship's boarding this frame (0x15f630 set: the player whose context the asking moby update
+// ran with), 0 when none; docs/multiplayer-modes.md 14.5
+int players_boarder();
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);
 // where player 2's part is written (every 600 frames and on players_save_part)
