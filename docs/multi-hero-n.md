@@ -849,3 +849,28 @@ Runs requested (headless, the recipe of 10's (g), `GOTO=2@600`):
 - (l2) the same with the guest bringing the second local player instead (`RAC1_NET_AUTO_LOCAL=2 RAC1_MULTIHERO_L2=walk`
   on the guest): players 2 and 3 the guest's.
 - (l3) two processes, four players, two local on each.
+
+Runs of fb80487/eb7d029: (l1), (l2), (l3) reached tick 2399 with 0 desyncs on both machines, every player placed on
+levels 1 and 2, the 600-frame lines equal on host and guest. (l1) player 2 (the host's second) walks. (l2) the guest's
+slots are 1 and 2, so its first local player is player 2 (its pad, idle there) and its second player 3, which walks:
+right, though the log line named the machine's own count ("local player 2"); it now says "local player number 2 ...
+its game player is its slot's". (l3) players 2 and 4 walk, each machine's second. Open: a guest's second local player
+starts from the host's default part, not from the guest's save (each machine sends one part, its first player's).
+
+### 13.2 L2: a machine's local players in split screen
+
+A machine with two or more local players shows them in split screen (`dev_multi_hero_net_split`, from `dev_net_play`
+at the start of play with the machine's local slots): view 1 its first local player (the machine's own view, as N3's
+`RAC1_MULTIHERO_NET_VIEW=own`, now on), view v its v-th (`g.split_list`; the split hook draws that player's cameras),
+each view its player's HUD. The host's split screen is S1-S3's (12): extra views journaled and put back whole,
+every machine isolated already, so the simulation is the same whatever a machine shows. `RAC1_MULTIHERO_SPLIT=0` keeps
+one view.
+
+Runs requested:
+
+- (l4) windowed, two processes: host `RAC1_NET_AUTO_LOCAL=2 RAC1_MULTIHERO_L2=walk`, one guest, three players, aspect 2,
+  `GOTO=2@600`, shots at a few frames after the guest joins: the host's window split in two (player 1 above, player 2
+  walking below, each its HUD), the guest's whole on player 3. 0 desyncs; fps of both.
+- (l5) the same with the guest bringing two (`RAC1_NET_AUTO_LOCAL=2 RAC1_MULTIHERO_L2=walk` on the guest): the
+  guest's window split, players 2 and 3.
+- (l6) headless (l3) again: still 0 desyncs (the split's drawings put back).

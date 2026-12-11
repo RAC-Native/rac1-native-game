@@ -146,6 +146,7 @@ struct State {
     bool menu_open = false;        // the menu (game mode 3) seen open since
     int vendor_player = 0;         // the extra player whose context is in place for the Vendor or scene it started (0: none; 12.22, 12.24)
     bool moment_scene = false;     // that moment a scene (game mode 2 or 6), not the Vendor (5)
+    std::vector<int> split_list;   // the split views' players, view v's at v - 1 (empty: view v is player v; N6, 13.2)
     unsigned long long vendor_at = 0;  // testing: RAC1_MULTIHERO_VENDOR_AT=<n>, the PDA's Vendor opened at player 2's n-th frame
     bool vendor_at_on = false;
     bool hud_own = false;          // RAC1_MULTIHERO_HUD=own: over the network each machine its own player's HUD
@@ -1452,11 +1453,13 @@ bool split_view_hook(int v, bool begin) {
         return true;
     }
     if (begin) {
-        Player* p = player(v);
+        // (view v's player: v, or over the network this machine's v-th local player, multi-hero-n.md 13.2)
+        const int number = v - 1 < static_cast<int>(g.split_list.size()) ? g.split_list[static_cast<size_t>(v - 1)] : v;
+        Player* p = player(number);
         if (p == nullptr || p->moby == 0 || g_inside || lw(OV(0x0015f5c4)) != 0) return false;
         g_split_saved_view = g.view;
         g_split_saved_one = g.one_drawing;
-        g.view = v;
+        g.view = number;
         g.one_drawing = true;
         if (!g_split_packet_kept)
             for (size_t i = 0; i < sizeof kPacketWords / sizeof kPacketWords[0]; ++i) g_split_packet[i] = lwu(ovl_xlate_data(kPacketWords[i]));
@@ -2550,13 +2553,36 @@ void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]) {
         else if (src.rfind("pad", 0) == 0) {
             if (src.size() > 4 && src[3] == ':') p.joystick = std::atoi(src.c_str() + 4);
         } else std::fprintf(stderr, "[multihero] unknown %s '%s': pad\n", var.c_str(), src.c_str());
-        std::fprintf(stderr, "[multihero] this machine's local player %d (local index %d) from %s\n", p.number, p.number - 1, src.c_str());
+        std::fprintf(stderr, "[multihero] this machine's local player number %d (local index %d; its game player is its slot's) from %s\n",
+                     p.number, p.number - 1, src.c_str());
         g_locals.push_back(std::move(p));
     }
     Player& p = g_locals[static_cast<size_t>(local_index - 1)];
     ++p.pad_frames;
     read_packet(p);
     std::memcpy(packet, p.packet, 6);
+}
+
+void dev_multi_hero_net_split(const std::vector<int>& players) {
+    // N6 L2 (docs/multi-hero-n.md 13.2): a machine with two or more local players shows them in split screen, view 1 its
+    // first (the machine's own view, as N3), view v its v-th; RAC1_MULTIHERO_SPLIT=0 keeps one view. Every machine draws
+    // isolated already (dev_multi_hero_net), and the extra views are journaled and put back whole (12.10): the simulation is
+    // the same whatever a machine shows
+    const char* sp = std::getenv("RAC1_MULTIHERO_SPLIT");
+    if (players.size() < 2 || (sp != nullptr && std::atoi(sp) == 0)) return;
+    g.split_list = players;
+    if (g.split_list.size() > 4) g.split_list.resize(4);
+    g.view = g.split_list[0];
+    g.hud_player = g.split_list[0];  // (each view its own player's HUD: view 1's here, the others' in the split hook)
+    rac1::g_split_views = static_cast<int>(g.split_list.size());
+    rac1::g_split_view_hook = split_view_hook;
+    rac1::g_frame_draw_at_once = true;
+    dev_settings().game_thread = false;
+    g_split_hud = true;
+    if (const char* sh = std::getenv("RAC1_MULTIHERO_SPLIT_HUD")) g_split_hud = std::atoi(sh) != 0;
+    std::string list;
+    for (int n : g.split_list) list += (list.empty() ? "" : ", ") + std::to_string(n);
+    std::fprintf(stderr, "[multihero] this machine's %zu local players in split screen: players %s\n", g.split_list.size(), list.c_str());
 }
 
 void dev_multi_hero_net_packet(int player, const uint8_t packet[6]) {

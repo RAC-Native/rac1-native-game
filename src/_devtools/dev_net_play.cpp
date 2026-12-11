@@ -480,6 +480,10 @@ void enter_playing() {
     std::fflush(stdout);
     if (g.driver == NetDriver::kHeroes) {
         dev_multi_hero_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes));
+        std::vector<int> mine;  // (this machine's local players, N6: two or more in split screen)
+        for (uint8_t slot : g.lockstep->local_slots())
+            if (slot + 1 <= kMaxHeroes) mine.push_back(slot + 1);
+        dev_multi_hero_net_split(mine);
     }
 }
 

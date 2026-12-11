@@ -53,6 +53,9 @@ void dev_multi_hero_net_packet(int player, const uint8_t packet[6]);
 // source RAC1_MULTIHERO_L<local_index + 1> (idle, mirror, walk, pad[:<n>]; default pad, the (local_index + 1)-th
 // gamepad present, left out of pad 1), for its record (docs/multi-hero-n.md 13, N6)
 void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]);
+// after dev_multi_hero_net: this machine's local players (game player numbers, its first first); two or more are shown
+// in split screen (docs/multi-hero-n.md 13.2, N6 L2; RAC1_MULTIHERO_SPLIT=0: one view)
+void dev_multi_hero_net_split(const std::vector<int>& players);
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
 // its machine left: its hero is retired at the next play frame, on every machine
 void dev_multi_hero_net_present(int player, bool present);
