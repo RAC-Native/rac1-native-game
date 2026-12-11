@@ -116,6 +116,8 @@ struct State {
     uint32_t parts_at = 0;            // (the particle pool, and each live particle's flags byte +1 before the drawing)
     std::vector<uint8_t> part_flags;
     uint64_t put_back_parts = 0;
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> cuts;  // (the leak cuts' ranges before the drawing: kLeakCuts)
+    uint64_t put_back_cuts[8] = {};   // (bytes the drawing changed in each, put back)
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> coll;  // (the collision's EE ranges before the drawing: coll_ranges)
     uint64_t put_back_coll[5] = {};   // (bytes the drawing changed in each of coll_ranges' ranges, put back)
     unsigned long long since_place = 0, logged_at = 0;  // (player 2's gameplay frames since it was placed: the parts' lines)
@@ -477,8 +479,38 @@ void coll_ranges(CollRange out[5]) {
     out[3] = {bufs, bufs != 0 ? 8u * 0x800u : 0u};              // the posed-joint cache's buffers
     out[4] = {ring, ring != 0 ? 8u * 8u : 0u};                  // its key ring
 }
+// The leak finder's paths (docs/multi-hero.md 30): bytes the drawing changes that the simulation then reads, each put
+// back after the drawing like the moby records. Veldin's addresses (translated on each level) unless `base`.
+struct LeakCut {
+    uint32_t at, size;
+    bool base;  // (an address of the base program's: not translated)
+    const char* what;
+};
+constexpr LeakCut kLeakCuts[] = {
+    {0x0016ea40u, 0x200, false, "sparkles"},        // 16 slots: sparkles_draw clears a slot off screen (mem_fill32);
+                                                    // spin_timers_update / sparkle_add / bolt_update read them
+    {0x00161218u, 0x10, false, "water words"},     // current / previous / shown block, phase (nov_water_grid_update)
+    {0x0015f63cu, 4, false, "nanotech master"},    // nanotech_update
+    {0x0015f404u, 4, false, "scene flag"},         // low_detail, hud
+    {0x00196cc0u, 0x40, false, "register table"},  // sub_0024f698's 16 slots
+    {0x001410c0u, 0x20, true, "hero +0x1d70"},      // hero_slot_mobys_update (vec_1d80), the context swap
+};
+constexpr size_t kLeakCutCount = sizeof kLeakCuts / sizeof kLeakCuts[0];
+static_assert(kLeakCutCount <= 8);
+
 void isolate_save() {
     g.coll_state = g_coll_state;
+    g.cuts.clear();
+    if (!g.apart) {
+        for (const LeakCut& c : kLeakCuts) {
+            const uint32_t at = c.base ? c.at : ovl_xlate_data(c.at);
+            if ((at & 0x01ffffffu) + c.size > 0x02000000u) {
+                g.cuts.push_back({0, {}});
+                continue;
+            }
+            g.cuts.push_back({at, std::vector<uint8_t>(ram() + (at & 0x01ffffffu), ram() + (at & 0x01ffffffu) + c.size)});
+        }
+    }
     // the particles' flags (+1: bit 0x20 "drawn last frame", particles_draw.cpp): the leak finder's runs (section 29) saw
     // particles_update read them after the drawing, and the sim hash's particle part differ from the first tick
     g.parts_at = 0;
@@ -552,6 +584,17 @@ void isolate_restore() {
             if (now[i] == was[i]) continue;
             sb(at + static_cast<uint32_t>(i), was[i]);
             ++g.put_back_coll[k];
+        }
+    }
+    for (size_t k = 0; k < g.cuts.size() && k < kLeakCutCount; ++k) {
+        const uint32_t at = g.cuts[k].first;
+        const std::vector<uint8_t>& was = g.cuts[k].second;
+        if (at == 0) continue;
+        const uint8_t* now = ram() + (at & 0x01ffffffu);
+        for (size_t i = 0; i < was.size(); ++i) {
+            if (now[i] == was[i]) continue;
+            sb(at + static_cast<uint32_t>(i), was[i]);
+            ++g.put_back_cuts[k];
         }
     }
     g_coll_state = g.coll_state;  // (the native hit and list: the EE words past +0x18 are only a flush's copy)
@@ -1038,7 +1081,7 @@ void leak_disarm() {
     struct Seen {
         uintptr_t pc, ret;
         uint32_t write;
-        unsigned long long hits, changed;
+        unsigned long long hits, changed, near;
     };
     static std::vector<Seen> seen;
     static uintptr_t exe_base = 0;  // (an instruction outside the executable, a library's memcpy: told apart by its caller too)
@@ -1051,23 +1094,27 @@ void leak_disarm() {
         Dl_info own{};
         const bool in_exe = dladdr(reinterpret_cast<void*>(c.pc), &own) != 0 && reinterpret_cast<uintptr_t>(own.dli_fbase) == exe_base;
         const uintptr_t key_ret = in_exe ? 0 : c.ret;
-        bool changed = false;
-        for (uint32_t b = 0; b < 16 && !changed; ++b) {
+        // (which of the 16 bytes from the address the drawing changed: one of the first 4, the access's own bytes for every
+        // accessor up to a word, is "at"; only further ones, a neighbour's bytes or a quadword's, "near")
+        uint32_t mask = 0;
+        for (uint32_t b = 0; b < 16; ++b) {
             const uint32_t a = c.addr + b, page = a >> 12;
-            if (page < g_leak_mask_at.size() && g_leak_mask_at[page] >= 0)
-                changed = g_leak_masks[static_cast<size_t>(g_leak_mask_at[page])][a & 4095] != 0;
+            if (page < g_leak_mask_at.size() && g_leak_mask_at[page] >= 0 &&
+                g_leak_masks[static_cast<size_t>(g_leak_mask_at[page])][a & 4095] != 0)
+                mask |= 1u << b;
         }
+        const bool at = (mask & 0xfu) != 0;
         Seen* f = nullptr;
         for (Seen& x : seen)
             if (x.pc == c.pc && x.ret == key_ret && x.write == c.write) f = &x;
         if (f == nullptr) {
             if (seen.size() >= 4096) continue;
-            seen.push_back({c.pc, key_ret, c.write, 0, 0});
+            seen.push_back({c.pc, key_ret, c.write, 0, 0, 0});
             f = &seen.back();
         }
         ++f->hits;
-        if (!changed) continue;
-        if (f->changed++ != 0) continue;
+        if (mask == 0) continue;
+        if (at ? f->changed++ != 0 : (f->changed != 0 || f->near++ != 0)) continue;
         Dl_info di{};
         uintptr_t off = c.pc;
         const char* obj = "?";
@@ -1084,10 +1131,12 @@ void leak_disarm() {
             roff = c.ret - reinterpret_cast<uintptr_t>(dr.dli_fbase);
             if (dr.dli_fname != nullptr) robj = dr.dli_fname;
         }
-        std::fprintf(stderr, "[multihero] leak: 0x%07x %s by thread %ld%s at %s+0x%lx (%s), stack top %s+0x%lx: a byte the drawing "
-                             "changed (game frame %llu)\n",
-                     c.addr, c.write ? "written" : "read", c.tid, c.tid == g_check_main_tid ? " (main)" : "", obj,
-                     static_cast<unsigned long>(off), sym, robj, static_cast<unsigned long>(roff), g.game_frame);
+        const uint32_t veldin = ovl_data_to_veldin(c.addr);  // (0: the level's own data, or outside the overlay)
+        std::fprintf(stderr, "[multihero] leak: 0x%07x (Veldin 0x%07x) %s by thread %ld%s at %s+0x%lx (%s), stack top %s+0x%lx: "
+                             "%s byte the drawing changed (changed mask 0x%04x from the address; game frame %llu)\n",
+                     c.addr, veldin, c.write ? "written" : "read", c.tid, c.tid == g_check_main_tid ? " (main)" : "", obj,
+                     static_cast<unsigned long>(off), sym, robj, static_cast<unsigned long>(roff), at ? "at a" : "near a", mask,
+                     g.game_frame);
     }
 }
 // after the drawing: the pages it wrote (page tracker) and the bytes it changed in them
@@ -1433,6 +1482,8 @@ void dev_multi_hero(unsigned long long game_frame) {
             for (uint32_t o = 0; o < 0x80; ++o)
                 if (g.put_back_pvars[o]) std::fprintf(stderr, " +0x%02x:%llu", o, static_cast<unsigned long long>(g.put_back_pvars[o]));
             std::fprintf(stderr, "; particle flags %llu", static_cast<unsigned long long>(g.put_back_parts));
+            for (size_t k = 0; k < kLeakCutCount; ++k)
+                std::fprintf(stderr, "; %s %llu", kLeakCuts[k].what, static_cast<unsigned long long>(g.put_back_cuts[k]));
             std::fprintf(stderr, "; collision head %llu, hit list %llu, contact ring %llu, joint cache %llu, its keys %llu\n",
                          static_cast<unsigned long long>(g.put_back_coll[0]), static_cast<unsigned long long>(g.put_back_coll[1]),
                          static_cast<unsigned long long>(g.put_back_coll[2]), static_cast<unsigned long long>(g.put_back_coll[3]),

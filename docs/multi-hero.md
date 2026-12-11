@@ -952,3 +952,50 @@ frames, so a main thread blocked in the window's present, a long stall, or a fra
 session. A keepalive thread now updates the Lockstep (sends, acknowledgements, keepalives; its game events stay queued
 for the game) every 20 ms while the game has not pumped for 100 ms, under the same lock (`dev_net_play.cpp`). When the game
 pumps again after more than 1 s, its line says how many times the thread pumped meanwhile.
+
+## 30. The finder's second run: the paths cut; a sharper finder; the join watched from inside
+
+The run of `e95da9d`: headless pv1 without the finder parts from tick 660 (29 desyncs; particle flags put back: host
+402904, guest 740345, so the cut of section 29 works). With the finder about 68 instructions were logged. Read against
+the sources:
+
+| Reader (or writer) | Bytes (Veldin) | Reading |
+|---|---|---|
+| `sparkles_draw` (sparkles_draw.cpp) clears a slot whose sparkle is off screen (`mem_fill32`); `spin_timers_update`, `sparkle_add`, `bolt_update` then read and fill the slots | the 16 slots 0x16ea40, 0x20 each | **a real path**: which slots are free depends on the view drawn. Cut |
+| `nov_water_grid_update_l1`, guest only | the water's words 0x161218..0x161227 | the drawing writes its texture cache 0x161228..0x161234, within the finder's 16 bytes. Probably not a path; put back anyway (counted) |
+| `region_find`, `region_height_splash`, `nov_water_grid_step/wave` | each water tile's live mask +0x1e | `nov_water_uv_scroll_l1` (drawing) writes the tile's +0x20..+0x34 and the finder looked 16 bytes on. Not a path; not cut |
+| `nanotech_update` | the nanotech master 0x15f63c | next to words the drawing may write; put back (counted) |
+| `low_detail`, `hud_update` | the scene flag 0x15f404 | the same; put back (counted) |
+| `sub_0024f698` | its 16-slot table 0x196cc0 | put back (counted) |
+| `hero_slot_mobys_update`, the context swap | the hero block 0x1410c0..0x1410df (+0x1d70..+0x1d8f) | put back (counted) |
+| `point_on_screen_v` | the view rows 0x16cd00.. | `render_view_setup` after the drawing (section 19). Not a path |
+| `parts_noted`, `sim_parts`, packet code at the join | the packet cursor 0x1611c0 and the renderer's parts | drawing-side or the hash's own reads. Not paths |
+
+**The cuts** (`kLeakCuts` in `dev_multi_hero.cpp`). Each range is saved before the drawing and each byte the drawing
+changed is put back after it, as for the moby records, on every machine. The `[multihero]` line counts the bytes put
+back per range ("sparkles N; water words N; ..."). A range whose count stays 0 over a run was not written by the drawing
+and can be dropped later. Off in "drawing kept apart" mode (section 23), which puts back every page itself.
+
+**A sharper finder.** A note now gives the Veldin address too (`ovl_data_to_veldin`; 0 for the level's own data) and a
+mask of which of the 16 bytes from the address the drawing changed. "at a byte" means one of the first four (the access's
+own bytes, for any accessor up to a word). "near a byte" means only further ones (a neighbour's bytes, or a quadword's):
+most of the water readers above were these. Each instruction is logged once "at" and, if it never was, once "near".
+
+**The join that times out** (windowed, 2 of 4 on `e95da9d`). The guest sent its 131 KB of hashes and then heard nothing
+from the host for 5 s; the host logged neither the hashes nor the guest leaving, and no pump gap. The engine's block
+path was read for a cause: the pieces (about 130 of 1012 bytes) go in order on the reliable channel, at most 256 in
+flight, reassembled in order on the other side; acknowledgements cover 33 packets each, so a burst larger than the
+receiver's socket buffer is resent over a few round trips, but nothing there loses a block for good. The guest's
+"timeout" means the host itself went silent: it stopped sending even keepalives. Three things fit: the host's game
+thread held the network lock (then the keepalive thread cannot pump either), the host stopped running, or the host's
+scripted run ended before the slower windowed guest got there. The keepalive thread now says which, on stderr, without
+waiting for the game:
+
+- "the network lock has been held by the game for N ms": once a second while it cannot take the lock;
+- "the game has not pumped the network for N ms": once a second while it pumps in the game's place;
+- once a second while a join is under way (any phase but playing), each peer's link: round trip, reliable messages
+  pending and resent, packets sent / received / acknowledged / lost / duplicate;
+- at exit, "the process exits at game frame N in phase X".
+
+If the host's log shows the lock held, a `gdb -p <host pid> -batch -ex "thread apply all bt"` during the hang names the
+holder.

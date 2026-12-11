@@ -511,15 +511,57 @@ const char* phase_name(Phase p) {
 // sends, acks and keepalives; its game events stay queued for the game's own pump), under the same lock.
 std::thread g_keepalive;
 std::atomic<bool> g_keepalive_stop{false};
+// (docs/multi-hero.md 30: the windowed join that timed out with nothing logged on the host. The keepalive thread also
+// reports, on stderr and without waiting for the game: the network lock held by the game for over a second; the game not
+// pumping for over a second; and, once a second while a join is under way, each peer's link (round trip, reliable
+// messages pending and resent, packets sent / received / lost, how long since it was heard))
+void join_link_report(uint64_t t) {
+    Endpoint& ep = g.session->endpoint();
+    for (PeerId id : ep.peers()) {
+        const PeerStats* st = ep.stats(id);
+        if (st == nullptr) continue;
+        std::fprintf(stderr, "[net] game frame %llu, phase '%s': peer %u: rtt %llu us, reliable pending %zu, resent %llu, "
+                             "packets sent %llu received %llu acked %llu lost %llu duplicate %llu, unknown messages %llu\n",
+                     g.game_frame, phase_name(g.phase), static_cast<unsigned>(id), static_cast<unsigned long long>(st->rtt_us),
+                     st->reliable_pending, static_cast<unsigned long long>(st->messages_resent),
+                     static_cast<unsigned long long>(st->packets_sent), static_cast<unsigned long long>(st->packets_received),
+                     static_cast<unsigned long long>(st->packets_acked), static_cast<unsigned long long>(st->packets_lost),
+                     static_cast<unsigned long long>(st->packets_duplicate), static_cast<unsigned long long>(st->messages_unknown));
+    }
+    (void)t;
+}
 void keepalive_loop() {
+    uint64_t lock_wait_from = 0, lock_logged = 0, pump_logged = 0, link_logged = 0;
     while (!g_keepalive_stop.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        std::lock_guard<std::mutex> lock(g.mutex);
+        std::unique_lock<std::mutex> lock(g.mutex, std::try_to_lock);
+        uint64_t t = now_us();
+        if (!lock.owns_lock()) {
+            if (lock_wait_from == 0) lock_wait_from = t;
+            if (t - lock_wait_from > 1'000'000 && t - lock_logged > 1'000'000) {
+                std::fprintf(stderr, "[net] the network lock has been held by the game for %llu ms (game frame %llu)\n",
+                             static_cast<unsigned long long>((t - lock_wait_from) / 1000), g.game_frame);
+                lock_logged = t;
+            }
+            continue;
+        }
+        lock_wait_from = 0;
         if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) continue;
-        const uint64_t t = now_us();
+        const bool joining = g.phase != Phase::kPlaying;
+        if (joining && g.session != nullptr && t - link_logged > 1'000'000) {
+            join_link_report(t);
+            link_logged = t;
+        }
         if (g.last_pump_us == 0 || t - g.last_pump_us < 100'000) continue;
         g.lockstep->update(t);
         ++g.kept_alive;
+        t = now_us();
+        if (t - g.last_pump_us > 1'000'000 && t - pump_logged > 1'000'000) {
+            std::fprintf(stderr, "[net] the game has not pumped the network for %llu ms (game frame %llu, phase '%s'; kept "
+                                 "alive %llu times)\n", static_cast<unsigned long long>((t - g.last_pump_us) / 1000),
+                         g.game_frame, phase_name(g.phase), static_cast<unsigned long long>(g.kept_alive));
+            pump_logged = t;
+        }
     }
 }
 void keepalive_start() {
@@ -529,6 +571,10 @@ void keepalive_start() {
     std::atexit([] {
         g_keepalive_stop.store(true);
         if (g_keepalive.joinable()) g_keepalive.join();
+        // (whether a machine left the session by ending its run: the scripted runs' host may exit before a slow guest joins)
+        std::unique_lock<std::mutex> lock(g.mutex, std::try_to_lock);
+        std::fprintf(stderr, "[net] the process exits at game frame %llu in phase '%s'%s\n", g.game_frame, phase_name(g.phase),
+                     lock.owns_lock() ? "" : " (the network lock held)");
     });
 }
 
