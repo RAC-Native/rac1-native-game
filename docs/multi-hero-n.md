@@ -1116,3 +1116,29 @@ misses them. `RAC1_NET_RING=ov:0x173e50` keeps the counter after every tick (the
 and mode). When a tick is named out of sync, each machine that is told prints the 120 ticks up to it in one
 `[net] ring` line. The coll part was equal at the check 60 ticks before, so the host's and B's lines contain the first
 tick where the counter differs.
+
+### 14.12 Runs of eda10ee: the counter is a tick early, not one query more; the pictures' queries
+
+Run m2 (A leaves at 900, B joins at 1003 into the freed slot) parted at 1980. The ring line shows the counter equal from
+1861 to 1974, then:
+- at 1975, B is one ahead (host 0x30432, B 0x30433);
+- at 1976..1978 the two are equal again;
+- at 1979, B is one ahead again;
+- at 1980 they are equal.
+
+So no machine ran a query more in total: one query fell on one side of a tick boundary on B and on the other side on the
+host. The mobys the next ticks' queries tested keep stamps one apart (+0x9c). Nothing else of them differs.
+
+A query that moves between ticks is one that runs outside the game frame, at a time set by how the machine's host
+frames fall. The host's pictures run game code there (the pipelined frame's draw, then this frame's prepare and draw).
+The two machines run different numbers of game frames per host frame (a held frame, a catch-up of two), so such a
+query lands before one machine's next tick and after the other's. render_frame's isolation does not cover it.
+
+Now, over the network, the host's main loop calls a picture hook (`frame_stages.h g_picture_hook`) around each picture.
+Two heroes' hook keeps the collision's state at the picture's start (the block head with the counter, the hit list, the
+contact ring, the joint cache and its keys, and the native hit state) and puts it back at the end. It logs the first 20
+times a picture changed it: `[multihero] game frame N: the picture changed the collision's state (counter a -> b): put
+back`. Single player sets no hook.
+
+If those lines show up and the partings stop, this was the cause. If no line ever shows up, the query comes from
+somewhere else.

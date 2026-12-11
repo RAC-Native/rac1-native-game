@@ -47,6 +47,14 @@ extern ViewSwapHook g_view_swap_hook;
 [[gnu::always_inline]] inline void frame_view_swap(bool in) {
     if (__builtin_expect(g_view_swap_hook != nullptr, false)) g_view_swap_hook(in);
 }
+// orig: (host) called by the host's main loop around each of its pictures (the pipelined frame's draw, and the prepare and
+// draw of this frame; `begin` true before, false after): whatever the picture changed of the simulation's state put back
+// (testing, drop-in: the collision's query counter, multi-hero-n.md 14.12); null unless a dev tool sets it
+using PictureHook = void (*)(bool begin, int which);
+extern PictureHook g_picture_hook;
+[[gnu::always_inline]] inline void frame_picture(bool begin, int which) {
+    if (__builtin_expect(g_picture_hook != nullptr, false)) g_picture_hook(begin, which);
+}
 // orig: (host) the moby updates' per-moby hook (docs/multi-hero.md 36): called in moby_update_visible before each visible
 // moby's class update with its record, and once after the pass with 0 (the two heroes' nearest player: the moby updated
 // with the context of the player nearest to it in place); null unless a dev tool sets it

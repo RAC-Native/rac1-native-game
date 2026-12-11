@@ -4918,11 +4918,13 @@ int main(int argc, char** argv) {
             if (pend.level != lw(0x0015ed84) || (exiting && !pend.exiting)) {  // (the level changed or left meanwhile: its picture dropped)
                 mrp_world_drop_frame();
             } else {
+                rac1::frame_picture(true, 0);  // (testing: two heroes over the network, the picture's writes to the simulation put back)
                 g_draw_from_snapshot = true;
                 rac1::ee_copy_use(true);
                 draw(pend);
                 rac1::ee_copy_use(false);
                 g_draw_from_snapshot = false;
+                rac1::frame_picture(false, 0);
                 presented = true;
             }
         }
@@ -4934,6 +4936,7 @@ int main(int argc, char** argv) {
         // draw set its own after them), the game's bytes back after (mrp_title_view.h); a title frame is never pipelined
         const bool title_view = boot_active() && mrp_title_view_swap_in();
         const auto prep_t0 = std::chrono::steady_clock::now();
+        rac1::frame_picture(true, 1);
         rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
         prepare(cur, pipelined_ok);
         if (g_frame_extrap && overlap) {  // (the frame extrapolation's budget: the prepare that follows the carried pictures)
@@ -5035,6 +5038,7 @@ int main(int argc, char** argv) {
         if (title_view) mrp_world_drop_frame();  // (a pending scene's capture done before the bytes go back: none when drawn)
         mrp_title_view_swap_out();
         rac1::frame_view_swap(false);
+        rac1::frame_picture(false, 1);
         if (max_frames != 0 && frame >= max_frames) {
             if (g_overlapped != 0) std::printf("[game-thread] %llu host frames ran their game frames on the game thread beside the drawing\n", static_cast<unsigned long long>(g_overlapped));
             rac1::game_thread::report();

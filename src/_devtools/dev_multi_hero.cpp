@@ -1333,6 +1333,51 @@ void view_swap_one(bool in);
 void apart_exchange(bool in);
 void check_protect();
 void leak_view_swap();
+// The host's pictures (frame_stages.h g_picture_hook): the pipelined frame's draw and this frame's prepare and draw run
+// game code outside the game frame. A collision query there moves the query counter (and the stamps of the mobys it tests)
+// between two game frames; when that lands before or after a tick's queries depends on how this machine's host frames fall,
+// so two machines' stamps part by one (the drop-in runs of eda10ee, docs/multi-hero-n.md 14.12). Over the network the
+// collision's state is kept at each picture's start and put back at its end
+struct PictureKeep {
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> ranges;
+    CollState state{};
+    bool on = false;
+};
+PictureKeep g_picture_keep;
+unsigned long long g_picture_coll_put = 0;
+void picture_hook(bool begin, int which) {
+    PictureKeep& k = g_picture_keep;
+    if (begin) {
+        CollRange cr[5];
+        coll_ranges(cr);
+        k.ranges.clear();
+        for (const CollRange& r : cr)
+            if (r.size != 0) k.ranges.emplace_back(r.at, std::vector<uint8_t>(ram() + (r.at & 0x01ffffffu), ram() + (r.at & 0x01ffffffu) + r.size));
+        k.state = g_coll_state;
+        k.on = true;
+        return;
+    }
+    if (!k.on) return;
+    k.on = false;
+    bool changed = std::memcmp(&k.state, &g_coll_state, sizeof k.state) != 0;
+    uint32_t counter_before = 0, counter_after = 0;
+    for (auto& [at, bytes] : k.ranges) {
+        uint8_t* live = ee_get_ram_base() + (at & 0x01ffffffu);
+        if (at == ovl_xlate_data(0x00173e40u) && bytes.size() >= 0x14) {
+            std::memcpy(&counter_before, bytes.data() + 0x10, 4);
+            std::memcpy(&counter_after, live + 0x10, 4);
+        }
+        if (std::memcmp(live, bytes.data(), bytes.size()) != 0) {
+            changed = true;
+            std::memcpy(live, bytes.data(), bytes.size());
+        }
+    }
+    g_coll_state = k.state;
+    if (changed && ++g_picture_coll_put <= 20)
+        std::fprintf(stderr, "[multihero] game frame %llu: the %s changed the collision's state (counter %08x -> %08x): put back (%llu)\n",
+                     g.game_frame, which == 0 ? "pipelined frame's draw" : "picture", counter_before, counter_after, g_picture_coll_put);
+}
+
 void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, then player 2's cameras and view block)
     if (in) leak_view_swap();  // (RAC1_MULTIHERO_LEAK_FIND: the picture's reads are not the simulation's)
     if (in) apart_exchange(true);
@@ -2539,6 +2584,7 @@ void dev_multi_hero_net(int local_player, int players) {
     // swaps, and a pipelined frame is drawn after the next update from live memory: section 24)
     g_frame_draw_at_once = g.apart;
     g_view_swap_hook = view_swap_hook;
+    g_picture_hook = picture_hook;  // (the pictures' collision queries kept out of the simulation, multi-hero-n.md 14.12)
     for (Player& p : g.ex) p.source = Source::kNet;
     if (g.on != 1) turn_on("the network (the guest's record)");
     std::fprintf(stderr, "[multihero] the network drives players 2..%d; this machine is player %d, draws player %d's view (%s), "

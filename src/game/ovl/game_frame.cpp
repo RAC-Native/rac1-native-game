@@ -40,6 +40,7 @@ ExtraHeroesHook g_extra_heroes_hook = nullptr;
 // (host) the after-display hook (frame_stages.h); null unless a dev tool sets it
 AfterDisplayHook g_after_display_hook = nullptr;
 ViewSwapHook g_view_swap_hook = nullptr;
+PictureHook g_picture_hook = nullptr;
 // (host) the moby updates' per-moby hook (frame_stages.h); null unless a dev tool sets it
 MobyUpdateHook g_moby_update_hook = nullptr;
 // (host) the level load's clearing of the spawned pvars (frame_stages.h); false unless the network's play sets it
