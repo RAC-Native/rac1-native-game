@@ -547,6 +547,17 @@ void snd989_stream_reset(Snd989Streams* io) {
     st().up = false;
 }
 
+// The network's reset (snd989_iop_net_reset, Player::NetReset): every stream stopped and freed, the system left up with
+// as many free slots of the same buffer size (command 0x2a's), its status word kept. snd989_stream_reset (the IOP's stop)
+// takes the system down: a reset machine then answered no stream play (stream_play returns 0 while not up), and the
+// network's two heroes hung in the first scene's dialog line (docs/multi-hero.md 39)
+void snd989_stream_stop_all(Snd989Streams* io) {
+    Use use(io);
+    const size_t n = st().streams.size();
+    for (Stream& s : st().streams) stream_free(s, "net reset");
+    st().streams.assign(n, Stream{});
+}
+
 // (testing) the streams playing, as text: "group:sector[p]" per live stream (p: paused), in slot order
 std::string snd989_stream_describe(Snd989Streams* io) {
     Use use(io);

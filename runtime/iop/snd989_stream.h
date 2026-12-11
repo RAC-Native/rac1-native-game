@@ -38,6 +38,8 @@ void snd989_movie_gain(float& left, float& right);
 // Called after each command batch (every frame), with the render lock held.
 void snd989_stream_update(Snd989Streams* io);
 void snd989_stream_reset(Snd989Streams* io);
+// every stream stopped, the system kept up (the network's IOP reset)
+void snd989_stream_stop_all(Snd989Streams* io);
 // (testing) the live streams as text, "group:sector" each ("p" when paused), in slot order
 std::string snd989_stream_describe(Snd989Streams* io);
 

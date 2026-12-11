@@ -86,7 +86,11 @@ const Range kList[] = {
     // nodes; docs/multi-hero.md 35) and could take 2 x 5 of 6 nodes: each player its own pool)
     {0x00186d40u, 0x18ecc0 - 0x186d40, true, "hero: the animation layers' keys and their pool"},
     {0x00184220u, 0x80, true, "hero: written often"},
-    {0x00196cc0u, 0x196f28 - 0x196cc0, true, "hero: written each call"},
+    // (0x196cc0..0x196e00 left out: sub_0024f698's 16-slot table of the mobys holding a captured pose (the owner's address)
+    // and each slot's word at 0x196d00, the poses at 0x18ecc0 + slot * 0x800 not swapped. Every moby takes those slots,
+    // the hero too: swapped with the hero's context, player 2 handed out slots player 1's table had given an enemy, and
+    // the two captures shared a pose buffer: the peckbot crash of docs/multi-hero.md 39. Shared, as the poses are)
+    {0x00196e00u, 0x196f28 - 0x196e00, true, "hero: written each call"},
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 

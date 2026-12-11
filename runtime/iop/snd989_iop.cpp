@@ -239,7 +239,7 @@ void mirror_apply(Op& op) {
         for (const auto& [h, b] : m.banks) m.player->UnloadBank(b);
         m.banks = std::move(banks);
         m.player->StopAllSounds();
-        if (m.streams != nullptr) snd989_stream_reset(m.streams);
+        if (m.streams != nullptr) snd989_stream_stop_all(m.streams);
         m.handles.clear();
         break;
     }
@@ -548,7 +548,7 @@ std::string snd989_iop_net_reset(const std::vector<uint8_t>& table) {
         io.bank_hash = std::move(hashes);
         io.next_bank = next;
         io.player->NetReset();
-        if (io.streams != nullptr) snd989_stream_reset(io.streams);
+        if (io.streams != nullptr) snd989_stream_stop_all(io.streams);  // (kept up: docs/multi-hero.md 39)
     }
     snd::RandResetGame();
     {

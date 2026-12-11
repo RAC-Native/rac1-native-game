@@ -1212,3 +1212,32 @@ The PC runs (`r5f_report.txt`):
   the same frame. Which scene numbers a level has is the level's table; 0 and 1 are the first to try.
 - **A level change over the network** (`RAC1_GOTO` changes only the host's level) is not there yet: it needs the level
   change sent as a lockstep event. Noted for the next network step.
+
+## 39. The runs of 7a03f07: the scene over the network, the peckbot crash
+
+**Scenes, local**: `RAC1_MULTIHERO_SCENE_AT=1@300` works. Headless, scene 1 started at game frame 2567, and "after a
+scene player 2 put beside player 1" printed at 3406. Windowed, player 2 was not seen in the scene, and the two stood
+side by side after it.
+
+**Scenes, network: both machines hung** in the scene's first dialog line. The host's stack was `snd_command_bytes`
+(waiting for room in the batch) <- `snd_stream_play` <- `dialog_start` <- `sound_frame` <- `cutscene_start`. The cause
+is the network's IOP reset (section 17). It stopped the streams with `snd989_stream_reset`, the IOP's shutdown, which
+also takes the stream system down (`up` false, no slots). On a reset machine no stream played again: no music, no
+dialog line. A scene waits for its line, so it never ended. The reset now calls `snd989_stream_stop_all`: every
+stream is stopped and freed, and the system stays up with the same number of slots, the same buffer size and the same
+status word. This affects every network game (the music after the join too), not only the test trigger.
+
+**The peckbot crash is older than M4** (20585a3 crashed the same way). gdb gave `moby_anim_set(peckbot, 5, 0, 3)` with
+a capture <- `moby_pose_capture(m, slot | 0x300)` <- `pose_blend_list`, which read a float as a joint record pointer.
+A capture takes a slot of `sub_0024f698`'s 16-slot table (0x196cc0, the owner's address; each slot's word at
+0x196d00) and writes the pose to 0x18ecc0 + slot * 0x800. Every moby takes these slots, the hero too. The table was
+inside the swap list's last range (0x196cc0..0x196f28, "hero: written each call" in the footprint), so each player had
+its own copy of it, but the pose buffers were shared. Player 2's hero took a slot its copy called free while player
+1's copy had given it to a peckbot, and the hero's capture overwrote the peckbot's pose. With `TARGET=nearest`,
+enemies near player 2 took their slots in player 2's copy, which made the clash rarer but did not remove it. The range
+now starts at 0x196e00: the table and the slot words are shared, as the poses are. The two heroes register under the
+same address (moby 0's, where the hero in place lives), so they share one slot. At worst that blends one hero's
+transition from the other's captured pose (the same class, so no crash).
+
+Reruns requested: net pv1 with `SCENE_AT=1@300` (no hang, 0 desync, the dialog heard on both machines, music after
+the join); `P2=mirror TARGET=p1` and the default on Novalis to frame 4200; windowed heroes-own sanity.
