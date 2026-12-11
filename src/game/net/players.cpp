@@ -3563,23 +3563,41 @@ bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why)
     save_r1s::Save s;
     if (!slot_save(slot, s, why)) return false;
     const std::vector<save_items::Item> items = save_items::items(save_items::List::Game);
-    int found = 0;
+    int found = 0, sections = 0;
+    auto hex32 = [](uint32_t v) {
+        char t[12];
+        std::snprintf(t, sizeof t, "%x", v);
+        return std::string(t);
+    };
+    std::string skipped;  // (run u5d on 038e4d0: "4 of its sections"; which ones and why, each named)
     out = part_make([&](size_t i) {
         const uint32_t lo = kList[i].lo, n = kList[i].size;
+        ++sections;
         std::vector<uint8_t> b(n);
         for (uint32_t k = 0; k < n; ++k) b[k] = lbu(lo + k);  // (the bytes in place, unless the save has the section)
+        std::string miss = "no item of the game's save list holds 0x" + hex32(lo) + "+" + std::to_string(n);
         for (const save_items::Item& it : items) {
             if (it.addr > lo || lo + n > it.addr + it.size) continue;
+            miss = "the save has no record of item " + std::to_string(it.id) + " (0x" + hex32(it.addr) + "+" + std::to_string(it.size) + ")";
             for (const save_r1s::Record& r : s.career)
-                if (r.id == it.id && r.bytes.size() >= lo - it.addr + n) {
-                    std::memcpy(b.data(), r.bytes.data() + (lo - it.addr), n);
-                    ++found;
+                if (r.id == it.id) {
+                    if (r.bytes.size() >= lo - it.addr + n) {
+                        std::memcpy(b.data(), r.bytes.data() + (lo - it.addr), n);
+                        ++found;
+                        miss.clear();
+                    } else {
+                        miss = "item " + std::to_string(it.id) + "'s record is " + std::to_string(r.bytes.size()) + " bytes, short of " +
+                               std::to_string(lo - it.addr + n);
+                    }
+                    break;
                 }
             break;
         }
+        if (!miss.empty()) skipped += std::string("; ") + kList[i].what + ": " + miss + " (the bytes in place kept)";
         return b;
     });
-    std::fprintf(stderr, "[multihero] slot %d's player part: %d of its sections from the save\n", slot, found);
+    std::fprintf(stderr, "[multihero] slot %d's player part: %d of its %d sections from the save (game list: %zu items)%s\n", slot,
+                 found, sections, items.size(), skipped.c_str());
     if (found == 0) {
         why = "slot " + std::to_string(slot) + ": the save has none of the player part's records";
         return false;
