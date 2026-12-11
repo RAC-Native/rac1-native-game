@@ -162,6 +162,16 @@ void auto_read() {
 }
 }  // namespace
 
+// testing: RAC1_NET_AUTO_LOCAL=<k> (1..4) local players on this machine (heroes: docs/multi-hero-n.md 13), named
+// "<name>", "<name>2", ...
+std::vector<std::string> auto_names(const std::string& name) {
+    int k = 1;
+    if (const char* v = std::getenv("RAC1_NET_AUTO_LOCAL")) k = std::max(1, std::min(4, std::atoi(v)));
+    std::vector<std::string> names{name};
+    for (int i = 2; i <= k; ++i) names.push_back(name + std::to_string(i));
+    return names;
+}
+
 bool dev_net_auto_frame(unsigned long long game_frame) {
     if (g_auto.mode < 0) auto_read();
     if (g_auto.mode == 0 || g_auto.started || g_auto.failed || game_frame < g_auto.at) return true;
@@ -175,7 +185,7 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
         p.lobby = std::make_unique<LobbyModel>(c);
         if (g_auto.mode == 1) {
             HostOptions o;
-            o.local_names = {name};
+            o.local_names = auto_names(name);
             o.name = "rac1 auto";
             o.max_players = static_cast<uint8_t>(std::max<size_t>(g_auto.players, 2));
             o.relay = false;
@@ -189,7 +199,7 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
                 g_auto.failed = true;
                 return true;
             }
-            p.lobby->join_address(at, {name}, now_us());
+            p.lobby->join_address(at, auto_names(name), now_us());
         }
         std::printf("[net] game frame %llu: %s\n", game_frame, g_auto.mode == 1 ? "hosting" : "joining");
     }

@@ -49,6 +49,10 @@ void dev_multi_hero(unsigned long long game_frame);
 void dev_multi_hero_net(int local_player, int players = 2);
 // player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
 void dev_multi_hero_net_packet(int player, const uint8_t packet[6]);
+// this machine's local player `local_index` (1..3; 0 is the host's own pad) over the network: its packet now, from its
+// source RAC1_MULTIHERO_L<local_index + 1> (idle, mirror, walk, pad[:<n>]; default pad, the (local_index + 1)-th
+// gamepad present, left out of pad 1), for its record (docs/multi-hero-n.md 13, N6)
+void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]);
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
 // its machine left: its hero is retired at the next play frame, on every machine
 void dev_multi_hero_net_present(int player, bool present);

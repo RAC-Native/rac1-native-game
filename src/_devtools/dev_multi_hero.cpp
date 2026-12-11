@@ -515,6 +515,17 @@ bool place(Player& p) {
     return true;
 }
 
+// this machine's other local players over the network (docs/multi-hero-n.md 13, N6): local index i (1..3) as a Player
+// numbered i + 1 for its source (RAC1_MULTIHERO_L<i+1>: idle, mirror, walk, pad[:<n>]; by default pad, the (i+1)-th
+// gamepad present), read only for its record
+std::vector<Player> g_locals;
+void pads_reserved_update() {
+    uint32_t mask = 0;
+    for (const std::vector<Player>* list : {&g.ex, &g_locals})
+        for (const Player& q : *list)
+            if (q.source == Source::kPad && q.reserved >= 0) mask |= 1u << q.reserved;
+    host_input::g_pads_reserved = mask;
+}
 void read_packet(Player& p) {
     switch (p.source) {
         case Source::kIdle:
@@ -535,10 +546,7 @@ void read_packet(Player& p) {
             }
             // (player 1's pad leaves every extra player's own out, multi-hero-n.md 12.25)
             p.reserved = j;
-            uint32_t mask = 0;
-            for (const Player& q : g.ex)
-                if (q.source == Source::kPad && q.reserved >= 0) mask |= 1u << q.reserved;
-            host_input::g_pads_reserved = mask;
+            pads_reserved_update();
             GLFWgamepadstate s;
             const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
             if (j < 0 || !glfwGetGamepadState(j, &s)) {
@@ -2525,6 +2533,30 @@ void dev_multi_hero_net(int local_player, int players) {
     std::fprintf(stderr, "[multihero] the network drives players 2..%d; this machine is player %d, draws player %d's view (%s), "
                          "player %d's HUD\n",
                  players, local_player, g.view, g.one_drawing ? "one drawing" : "player 1's drawing", g.hud_player);
+}
+
+void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]) {
+    if (local_index < 1 || local_index >= kMaxPlayers) return;
+    while (static_cast<int>(g_locals.size()) < local_index) {
+        Player p;
+        p.number = static_cast<int>(g_locals.size()) + 2;
+        const std::string var = "RAC1_MULTIHERO_L" + std::to_string(p.number);
+        const char* v = std::getenv(var.c_str());
+        const std::string src = v != nullptr ? v : "pad";
+        p.source = Source::kPad;
+        if (src == "idle") p.source = Source::kIdle;
+        else if (src == "mirror") p.source = Source::kMirror;
+        else if (src == "walk") p.source = Source::kWalk;
+        else if (src.rfind("pad", 0) == 0) {
+            if (src.size() > 4 && src[3] == ':') p.joystick = std::atoi(src.c_str() + 4);
+        } else std::fprintf(stderr, "[multihero] unknown %s '%s': pad\n", var.c_str(), src.c_str());
+        std::fprintf(stderr, "[multihero] this machine's local player %d (local index %d) from %s\n", p.number, p.number - 1, src.c_str());
+        g_locals.push_back(std::move(p));
+    }
+    Player& p = g_locals[static_cast<size_t>(local_index - 1)];
+    ++p.pad_frames;
+    read_packet(p);
+    std::memcpy(packet, p.packet, 6);
 }
 
 void dev_multi_hero_net_packet(int player, const uint8_t packet[6]) {

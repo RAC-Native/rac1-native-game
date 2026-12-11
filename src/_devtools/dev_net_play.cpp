@@ -127,6 +127,15 @@ void make_record(uint8_t* r, bool heroes) {
     put16(r + 13, quantise(in.aim_y));
 }
 
+// a local player's record from its packet (heroes): its buttons and sticks, the presence bit; no PC actions, look or aim
+void make_record_of_packet(uint8_t* r, const uint8_t pk[6]) {
+    std::memset(r, 0, kRecord);
+    r[0] = static_cast<uint8_t>(~pk[0]);
+    r[1] = static_cast<uint8_t>(~pk[1]);
+    for (int i = 0; i < 4; ++i) r[2 + i] = static_cast<uint8_t>(pk[2 + i] ^ 0x7f);
+    r[6] = 0x80;
+}
+
 // the record the game plays: slot 0's, or every slot's together (co-pilot); with heroes slot 0's for player 1 and slot
 // s's for player s + 1, up to player 4 (its buttons and sticks: the PC actions, look and aim, are player 1's only for now)
 void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
@@ -826,8 +835,15 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         }
     }
     if (ls.needs_input()) {
-        std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);  // (this machine's other local players: idle; one pad here)
+        std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty()) make_record(mine.data(), g.driver == NetDriver::kHeroes);
+        // (heroes: this machine's other local players, each from its own source, docs/multi-hero-n.md 13; other drivers:
+        // one pad here, the others idle)
+        for (size_t i = 1; i < mine.size() / kRecord && g.driver == NetDriver::kHeroes; ++i) {
+            uint8_t pk[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+            dev_multi_hero_local_packet(static_cast<int>(i), pk);
+            make_record_of_packet(mine.data() + i * kRecord, pk);
+        }
         ls.submit(mine.data());
     }
     std::vector<uint8_t> all;

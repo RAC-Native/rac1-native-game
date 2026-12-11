@@ -819,3 +819,33 @@ take the second, third and fourth gamepads present and player 1 the first. No ex
 unchanged.
 
 Check requested when four (or three) gamepads are at hand: each moves its own hero, player 1's never moves another's.
+
+## 13. N6: several local players on one machine over the network
+
+N3 gives the network one player per machine: a machine submits a record for each of its local players (the engine's
+Session has had local players since engine.session 2, and Lockstep a slot per local player), but rac1 filled only the
+first from its pad and left the others zero, so a second local player was never present (12.25's pad mask aside). N6
+lets a machine bring up to four players: its own on pad 1, the others on their gamepads, and in L2 its local players
+in split screen.
+
+### 13.1 L1: the local players' records
+
+- `dev_net_play` (heroes): local index 0's record from the host's pad as before; each other local index `i` from
+  `dev_multi_hero_local_packet(i)`, which reads the source `RAC1_MULTIHERO_L<i+1>` (`idle`, `mirror`, `walk`,
+  `pad[:<n>]`; default `pad`, the (i+1)-th gamepad present) through the same `read_packet` as the local extra players,
+  into a record with the presence bit (`make_record_of_packet`; no PC actions, look or aim). The local players' gamepads
+  join the mask of 12.25, so pad 1 leaves them out.
+- Every machine then plays every slot's record as before (`apply_records`: slot s is player s + 1), so nothing changes
+  in the simulation's side: a local player of a guest is a player like any other.
+- Testing: `RAC1_NET_AUTO_LOCAL=<k>` (1..4) gives the scripted lobby k local players on this machine (names `host`,
+  `host2`, ...); `RAC1_NET_AUTO_PLAYERS` still counts all players.
+- Each machine still shows one view, its first local player's (L2: the others in split screen).
+
+Runs requested (headless, the recipe of 10's (g), `GOTO=2@600`):
+
+- (l1) two processes, three players: host `RAC1_NET_AUTO_PLAYERS=3 RAC1_NET_AUTO_LOCAL=2 RAC1_MULTIHERO_L2=walk`, one
+  guest. 0 desyncs to 2399; on both machines player 2 (the host's second) placed and walking (its 600-frame lines),
+  player 3 the guest's.
+- (l2) the same with the guest bringing the second local player instead (`RAC1_NET_AUTO_LOCAL=2 RAC1_MULTIHERO_L2=walk`
+  on the guest): players 2 and 3 the guest's.
+- (l3) two processes, four players, two local on each.
