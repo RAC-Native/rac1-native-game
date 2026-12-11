@@ -39,6 +39,17 @@ void net_play_draw() {
     if (st.driver == NetDriver::kFree)
         ImGui::Text("Progress: %llu sent, %llu applied", static_cast<unsigned long long>(st.progress_recorded),
                     static_cast<unsigned long long>(st.progress_applied));
+    if (st.driver == NetDriver::kFree && !st.where.empty()) {  // (where everyone is: the session's presence directory)
+        static const char* const kLevel[19] = {"Veldin", "Novalis", "Aridia", "Kerwan", "Eudora", "Rilgar", "Nebula G34",
+                                               "Umbris", "Batalia", "Gaspar", "Orxon", "Pokitaru", "Hoven", "Gemlik Base",
+                                               "Oltanis", "Quartu", "Kalebo III", "Drek's Fleet", "Veldin (Drek)"};
+        ImGui::Text("Where everyone is:");
+        for (const NetPlayStatus::Where& w : st.where) {
+            const char* level = w.level < 0 ? "loading / title" : w.level < 19 ? kLevel[w.level] : "?";
+            const char* mode = w.mode == 0 ? "playing" : w.mode == 2 || w.mode == 6 ? "in a scene" : w.mode == 5 ? "at a vendor" : "in a menu";
+            ImGui::BulletText("%s%s: %s, %s", w.name.c_str(), w.me ? " (you)" : "", level, w.level < 0 ? "" : mode);
+        }
+    }
     ImGui::Text("State transfer: %llu pages", static_cast<unsigned long long>(st.pages_moved));
     if (st.playing)
         ImGui::Text("Tick %u, frames %llu, held %llu", st.tick, static_cast<unsigned long long>(st.frames),

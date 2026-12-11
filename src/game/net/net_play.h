@@ -24,6 +24,7 @@
 // with "pause when open" it holds the frames on this machine, and so on every machine.
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace rac::net {
 class Session;
@@ -75,6 +76,14 @@ struct NetPlayStatus {
     uint64_t frames = 0, stalls = 0, desyncs = 0;
     std::string last_desync;
     uint64_t progress_recorded = 0, progress_applied = 0;  // free: this machine's events sent, others' applied
+    // free: where everyone is (the session's presence directory, docs/multiplayer-modes.md 12.5), one row per member
+    struct Where {
+        std::string name;    // its players' names
+        int32_t level = -1;  // -1: none (the title, a load)
+        uint32_t mode = 0;   // its game mode (0 playing, 2 a scene, 5 the Vendor ...)
+        bool me = false;
+    };
+    std::vector<Where> where;
 };
 NetPlayStatus net_play_status();
 

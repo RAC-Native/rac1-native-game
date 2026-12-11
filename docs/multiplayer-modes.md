@@ -406,6 +406,19 @@ Runs requested (headless, two processes, `RAC1_NET_AUTO_DRIVER=free`):
 - (f3c) single player unchanged (no lobby): RAC1_RAMHASH equal to the previous build.
 
 
+### 12.5 Built: where everyone is (rac1, with rac-engine 7ed3da1 or later)
+
+- Free mode makes a `rac::net::Presence` beside its Progress (online.md 9.21, "Built (presence)"); the lobby's Hello
+  requires `engine.presence` too (every lobby: an older engine or game cannot join).
+- Each free game frame this machine sets its entry: room 0 (rooms come with F4), its level (0x15ed84; -1 on the title or
+  while a level loads), its game mode (0x15f5c4: 0 playing, 2 / 6 a scene, 5 the Vendor, others a menu). Only changes
+  are sent.
+- A line `[free] game frame N: where everyone is (version V): member M level L mode S; ...` each time the directory
+  changes; the Online tab lists every member's players with their planet and what they are doing.
+
+Run requested: (f3d) as f3a (host on Novalis, guest `RAC1_GOTO=2@600`): both print the directory with the host on
+level 1 and the guest on level -1 during its load, then 2; a third machine joining (drop-in) sees both at once.
+
 ## 13. The Advanced settings in a session (2026-12-11)
 
 ### 13.1 Why

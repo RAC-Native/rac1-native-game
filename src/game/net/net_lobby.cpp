@@ -44,9 +44,9 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     c.hello.game_id = 1;
     c.hello.build = "rac1-devtools-lobby";
     // (only this page's peers join each other; the game's frames go through Lockstep: net_play.h; free mode's progress
-    // through Progress, docs/multiplayer-modes.md 12)
+    // through Progress and where everyone is through Presence, docs/multiplayer-modes.md 12)
     c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
-                            {"progress:rac1-1", 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
+                            {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
     c.default_relay = relay;
     c.drop_in = drop_in;
     return c;

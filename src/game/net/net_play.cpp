@@ -34,6 +34,7 @@
 #include <host/sim_state.h>
 #include <game/sound/sound_state.h>
 #include <rac/net/lockstep.h>
+#include <rac/net/presence.h>
 #include <rac/net/progress.h>
 #include <game/net/progress_map.h>
 #include <runtime/kernel/ee_memory.h>
@@ -211,6 +212,8 @@ struct Play {
     Session* session = nullptr;
     std::unique_ptr<Lockstep> lockstep;
     std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
+    std::unique_ptr<Presence> presence;  // free: where everyone is (multiplayer-modes.md 12.5)
+    uint32_t presence_logged = 0;        // (the directory's version last logged)
     bool advanced_taken = false;         // a guest: the host's Advanced settings taken (advanced_net_begin) until the end
     NetDriver driver = NetDriver::kHost;
     std::string message;
@@ -295,6 +298,8 @@ void reset_locked() {
     g.session = nullptr;
     g.lockstep.reset();
     g.progress.reset();
+    g.presence.reset();
+    g.presence_logged = 0;
     if (g.advanced_taken) advanced_net_end();
     g.advanced_taken = false;
     g.message.clear();
@@ -554,8 +559,9 @@ void pump_locked() {
         g.session->update(now_us());
         SessionEvent e;
         while (g.session->poll(e))
-            if (!g.progress->on_event(e)) on_event(e);
+            if (!g.progress->on_event(e) && !(g.presence && g.presence->on_event(e))) on_event(e);
         g.progress->update(now_us());
+        if (g.presence) g.presence->update(now_us());
         return;
     }
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
@@ -1209,6 +1215,8 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in) {
     if (driver == NetDriver::kFree) {  // (docs/multiplayer-modes.md 12: no lockstep, no transfer; this machine plays on)
         g.progress = std::make_unique<Progress>(session, ProgressConfig{progress_kinds()});
         if (!g.progress->valid()) return fail("progress: " + g.progress->error());
+        g.presence = std::make_unique<Presence>(session);
+        if (!g.presence->valid()) return fail("presence: " + g.presence->error());
         progress_map_reset();
         g.phase = Phase::kFree;
         return;
@@ -1254,6 +1262,20 @@ void net_play_pump() {
     pump_locked();
 }
 
+// free: this machine's entry in the session's directory (its level, its game mode; a load: level -1), and a line when the
+// directory changed (docs/multiplayer-modes.md 12.5)
+void presence_frame(unsigned long long game_frame) {
+    if (!g.presence) return;
+    const bool loading = boot_active() || ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;  // (the title, a level loading: progress_map.cpp's in_play)
+    g.presence->set(0, loading ? -1 : ee_read<int32_t>(kLevelWord),
+                    static_cast<uint8_t>(std::min<uint32_t>(ee_read<uint32_t>(ovl_xlate_data(0x0015f5c4u)), 0xff)));
+    if (g.presence->version() == g.presence_logged) return;
+    g.presence_logged = g.presence->version();
+    std::fprintf(stderr, "[free] game frame %llu: where everyone is (version %u):", game_frame, g.presence_logged);
+    for (const PresenceEntry& x : g.presence->table()) std::fprintf(stderr, " member %u level %d mode %u;", x.member, x.level, x.state);
+    std::fprintf(stderr, "\n");
+}
+
 bool net_game_frame(unsigned long long game_frame) {
     players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
@@ -1274,6 +1296,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     if (g.phase == Phase::kFree) {  // (free: never held; the progress seen and applied before the frame)
         progress_map_frame(*g.progress, game_frame);
+        presence_frame(game_frame);
         return true;
     }
     switch (g.phase) {
@@ -1428,6 +1451,17 @@ NetPlayStatus net_play_status() {
     st.last_desync = g.last_desync;
     st.progress_recorded = progress_map_stats().recorded;
     st.progress_applied = progress_map_stats().applied;
+    if (g.presence && g.session) {
+        for (const PresenceEntry& x : g.presence->table()) {
+            NetPlayStatus::Where w;
+            for (const SessionPlayer* p : g.session->roster().of_member(x.member)) w.name += (w.name.empty() ? "" : ", ") + p->name;
+            if (w.name.empty()) w.name = "member " + std::to_string(x.member);
+            w.level = x.level;
+            w.mode = x.state;
+            w.me = x.member == g.session->member();
+            st.where.push_back(std::move(w));
+        }
+    }
     return st;
 }
 
