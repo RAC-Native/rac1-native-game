@@ -108,6 +108,7 @@ struct Player {
     int number = 2;               // the player's number (2..kMaxPlayers)
     Source source = Source::kIdle;
     int joystick = -1;            // kPad: the GLFW joystick (-1: the n-th gamepad present, n = number - 1)
+    int reserved = -1;            // kPad: the joystick it read last (left out of player 1's pad; -1 none)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
     std::vector<uint8_t> ctx[kCount];  // the player's bytes of each range (while another is in place)
     bool inventory_kept = false;  // the player part made (kept across levels)
@@ -532,7 +533,12 @@ void read_packet(Player& p) {
                 for (int k = GLFW_JOYSTICK_1; k <= GLFW_JOYSTICK_LAST && j < 0; ++k)
                     if (glfwJoystickIsGamepad(k) && n++ == p.number - 1) j = k;
             }
-            if (p.number == 2) host_input::g_pad_reserved = j;  // (player 1's pad leaves player 2's out; open: 3 and 4)
+            // (player 1's pad leaves every extra player's own out, multi-hero-n.md 12.25)
+            p.reserved = j;
+            uint32_t mask = 0;
+            for (const Player& q : g.ex)
+                if (q.source == Source::kPad && q.reserved >= 0) mask |= 1u << q.reserved;
+            host_input::g_pads_reserved = mask;
             GLFWgamepadstate s;
             const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
             if (j < 0 || !glfwGetGamepadState(j, &s)) {

@@ -1942,7 +1942,7 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     int n = 0;
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (g_input_ready) joystick_check(j);  // (a pad connected while the game runs)
-        if (j == hi::g_pad_reserved) continue;  // (testing: a second hero's own pad, host_input.h; -1 by default)
+        if ((hi::g_pads_reserved >> j) & 1u) continue;  // (testing: the extra heroes' own pads, host_input.h; none by default)
         GLFWgamepadstate s;
         if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &s)) continue;
         Pad& p = pads[n++];

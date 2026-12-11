@@ -19,9 +19,9 @@
 
 namespace rac1::host_input {
 
-// (testing: a second hero's own gamepad, src/_devtools/dev_multi_hero.h) the GLFW joystick the host's pad 1 leaves out:
-// -1 (the default) none
-extern int g_pad_reserved;
+// (testing: the extra heroes' own gamepads, src/_devtools/dev_multi_hero.h) the GLFW joysticks the host's pad 1 leaves
+// out, one bit each (bit j: joystick j); 0 (the default) none
+extern uint32_t g_pads_reserved;
 
 // The PS2 pad's controls: its 16 buttons, then the two sticks' half axes; then two actions of the PC version that
 // are no PS2 control (#61, #117): the next / previous weapon (the quick select's items in turn, or its ring's

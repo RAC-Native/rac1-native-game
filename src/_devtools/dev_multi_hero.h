@@ -20,7 +20,8 @@
 //   idle (the default)  no input: player 2 stands
 //   mirror              player 1's packet (both heroes move together)
 //   pad[:<n>]           a gamepad, GLFW joystick n (default: the second gamepad present); the host's pad 1 leaves it out
-//                       (host_input.h g_pad_reserved), so the keyboard or another pad drives player 1
+//                       (host_input.h g_pads_reserved; players 3 and 4 the same with _P3/_P4: the third, fourth),
+//                       so the keyboard or another pad drives player 1
 // RAC1_MULTIHERO_VIEW=2 shows player 2's view: player 1's view is drawn first on every machine (the drawing feeds the
 // simulation: it must be the same everywhere), then a second drawing with player 2's cameras exchanged in, under the
 // frame layer of the EE journal; its packets are displayed, and its bytes are put back after the display

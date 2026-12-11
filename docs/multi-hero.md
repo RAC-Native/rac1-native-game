@@ -215,7 +215,7 @@ filled from moby 0's record, its own pvars a copy of moby 0's; the hero block a 
 inventory a copy of player 1's the first time, then kept).
 
 Player 2's pad: `RAC1_MULTIHERO_P2=idle` (none, the default), `mirror` (player 1's packet) or `pad[:<n>]` (a gamepad; the
-host's pad 1 leaves that joystick out, `host_input::g_pad_reserved`, so the keyboard drives player 1).
+host's pad 1 leaves that joystick out, `host_input::g_pad_reserved`, so the keyboard drives player 1; since multi-hero-n.md 12.25 a mask, `g_pads_reserved`, one bit per extra player's pad).
 
 Expected limits of this first form (what the next milestones fix): the screen and the HUD are player 1's; the enemies
 target player 1; the weapon's and the other linked mobys are shared; the modern controls' look and aim are player 1's;

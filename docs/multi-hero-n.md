@@ -120,8 +120,8 @@ round of runs on Daino's PC; the two-hero hashes are N1's proof.
 - `host_layout::MULTIHERO_FX_PLAYERS` = 3: players 3 and 4 lay at 0x02390000 and 0x023a0000.
 - Switches: `RAC1_MULTIHERO=2|3|4`, `RAC1_MULTIHERO_P3/P4`, and `VIEW`, `HUD`, `KILL` taking 1..4. The network still
   makes player 2 alone (N3).
-- Open: `host_input::g_pad_reserved` holds one joystick, player 2's. With pads for players 3 and 4, player 1's pad
-  could take theirs when it has no pad of its own. Use the keyboard for player 1 in these runs.
+- Open (closed in 12.25): `host_input::g_pad_reserved` holds one joystick, player 2's. With pads for players 3 and 4,
+  player 1's pad could take theirs when it has no pad of its own. Use the keyboard for player 1 in these runs.
 
 Runs requested (PC):
 
@@ -804,3 +804,18 @@ in player 2's context and played to the run's end (scene frame 479 at 1650, play
 working: pad 1 is the scene's hero's, and `walk` presses no buttons, so shipwalk's Start presses (player 1's packet),
 which skip the scenes in (c2) and (c3), no longer reach the game; the scene plays whole. Rerun (c1) with
 `RAC1_MULTIHERO_P2_PRESS=320:st,340:st,360:st,380:st` (player 2 skips it).
+
+The (c1) rerun with player 2's Start presses passed: `1113: player 2's scene ended: player 1's context back (player 1
+put beside it)`, the two Ratchets side by side on Novalis after it. (A later press of the test's list opened the pause
+menu for player 2, as 12.19 makes it.) Scenes started by another player are done.
+
+### 12.25 Local gamepads for players 3 and 4
+
+`host_input::g_pad_reserved` held one joystick, player 2's (8): with gamepads for players 3 and 4, player 1's pad (the
+host's, which takes the first active gamepad) could take theirs. It is now a mask, `g_pads_reserved`, one bit per
+joystick: every extra player on `pad[:<n>]` leaves the joystick it read last out of player 1's pad. With four
+gamepads and `RAC1_MULTIHERO=4 RAC1_MULTIHERO_P2=pad RAC1_MULTIHERO_P3=pad RAC1_MULTIHERO_P4=pad`, players 2, 3 and 4
+take the second, third and fourth gamepads present and player 1 the first. No extra heroes: the mask is 0, single player
+unchanged.
+
+Check requested when four (or three) gamepads are at hand: each moves its own hero, player 1's never moves another's.
