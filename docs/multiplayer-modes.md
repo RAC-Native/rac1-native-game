@@ -509,6 +509,20 @@ built: rooms (online.md 9.21 F2: a Lockstep over some members, `room`, `room_hos
 the presence directory (12.5), and blocks between guests through the session's host (engine.session 3, for a room
 host that is a guest).
 
+### 13.5 Run a3b-a3d: the down hero lost again every frame (fixed)
+
+a3b/a3d (3b95163): player 1 enters 0x68 in Aridia's sand, sinks 1.2 under the sand's height and is lost (`lost_timer`);
+the countdown (S2) holds it down, its hero block put back each frame as it lay. The held block is still in 0x68 under the
+sand, so the state's test fired again every frame: `hero_lost` counted the death and faded the screen each frame (1026
+fades by 3270; the level's and the game's death counters climbing, update time doubled), until the countdown put it
+back beside player 2 (3357). a3c (TARGET=p1) the same: not the moby context. Its second fall at 3520 is play: put back
+1.5 units beside an idle player 2 at the sand's edge.
+
+Fix (`frame_stages.h` HeroLostHook, set while the heroes are on): `hero_lost` asks the players' code first. A hero already
+down (the countdown marked it) gets only its respawn flag (2): no count, no fade. A hero lost while another player lives
+is counted and flagged but not faded (1): the screen is the living player's too. The fade comes when every player is down
+(the level restarts: deaths_countdown, deaths_check's "no living player" line). Single player: no hook, the original's.
+
 ### 14.1 The rules
 
 - **One room per planet**: room id = the hosting member + 1 (1 .. 255; 0 is "no room"). No allocation, no clash: a member

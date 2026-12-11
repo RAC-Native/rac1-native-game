@@ -881,6 +881,7 @@ void deaths_check() {
     }
     if (lost != 0 && g.told_lost != lost) {
         g.told_lost = lost;
+        screen_fade(frame_scale_i(0x10));  // (the death's fade, held back while another lived: hero_lost_hook)
         std::string who, health;
         for (int n = 1; n <= kMaxPlayers; ++n) {
             if (lost & (1 << (n - 1))) who += (who.empty() ? "" : ", ") + std::to_string(n);
@@ -936,6 +937,7 @@ void deaths_countdown() {
         g.p1_hold.on = false;
         if (!g.all_down_told) {
             g.all_down_told = true;
+            screen_fade(frame_scale_i(0x10));  // (the death's fade, held back while another lived: hero_lost_hook)
             std::fprintf(stderr, "[multihero] game frame %llu: every player down: the level restarts\n", g.game_frame);
         }
         if (p1_down && flag1 == 0) sb(kRespawn, g.p1_flag != 0 ? g.p1_flag : 1);
@@ -2758,6 +2760,25 @@ void stage_hook_body(FrameStage stage, bool after) {
     if (hud2 && after) part_exchange(*hud_p);
 }
 
+// the hero lost with several heroes (frame_stages.h HeroLostHook, docs/multiplayer-modes.md 13.5). Run a3 (3b95163):
+// player 1 lost in Aridia's sand (0x68: under the sand by 1.2) was held down by the countdown, its hero block put back
+// as it lay each frame, so the state's lost test fired again every frame: hero_lost counted and faded each frame (1026
+// fades), the screen dark and the update time doubled until the countdown put it back. Now a hero already down is only
+// flagged (2), and a hero lost while another lives is not faded (1): the screen is the living one's too. The fade comes
+// when every player is down (the level's restart, deaths_countdown / deaths_check)
+int hero_lost_hook() {
+    if (g.on != 1 || !g.soft_death) return 0;
+    const int who = g_frame_player != 0 ? g_frame_player : 1;
+    if (g.countdown != 0 && who >= 1 && who <= kMaxPlayers && g.down_at[who] != 0) return 2;
+    if (who == 1) {
+        for (const Player& p : g.ex)
+            if (p.moby != 0 && !ctx_lost(p) && ctx_health(p) > 0) return 1;
+        return 0;
+    }
+    // (an extra player's frame: player 1's hero block is in that player's slot meanwhile, swap_player)
+    const Player* p = player(who);
+    return p != nullptr && !ctx_lost(*p) && ctx_health(*p) > 0 ? 1 : 0;
+}
 void turn_on(const char* how) {
     if (hero_state_native() || inventory_state_native() || cameras_state_native()) {
         std::fprintf(stderr, "[multihero] refused: RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native are on (the exchange is on EE memory)\n");
@@ -2768,6 +2789,7 @@ void turn_on(const char* how) {
     g_extra_heroes_hook = extra_heroes;
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
+    g_hero_lost_hook = hero_lost_hook;
     if (g_frame_stage_hook != stage_hook) {
         g.next_hook = g_frame_stage_hook;
         g_frame_stage_hook = stage_hook;
@@ -3472,6 +3494,7 @@ void players_go_alone(int keep) {
     g_extra_heroes_hook = nullptr;
     g_after_display_hook = nullptr;
     g_moby_update_hook = nullptr;
+    g_hero_lost_hook = nullptr;
     if (g_frame_stage_hook == stage_hook) g_frame_stage_hook = g.next_hook;
     g_view_swap_hook = nullptr;
     g_picture_hook = nullptr;

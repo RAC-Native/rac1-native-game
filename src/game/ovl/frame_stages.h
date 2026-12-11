@@ -76,6 +76,12 @@ struct SoundQueriesScope {
 // with the context of the player nearest to it in place); null unless a dev tool sets it
 using MobyUpdateHook = void (*)(uint32_t moby);
 extern MobyUpdateHook g_moby_update_hook;
+// orig: (host) the hero lost (hero_lost) with several heroes (docs/multiplayer-modes.md 13.5): 0 the original's (counted,
+// the screen faded, the respawn flag), 1 counted and flagged but no fade (another player lives: the screen stays theirs
+// too; the players' code fades it if every player ends down), 2 only the flag (the hero already down: held as it lay, its
+// state's lost test firing again each frame must not count or fade again); null: always 0
+using HeroLostHook = int (*)();
+extern HeroLostHook g_hero_lost_hook;
 [[gnu::always_inline]] inline void frame_moby_update(uint32_t moby) {
     if (__builtin_expect(g_moby_update_hook != nullptr, false)) g_moby_update_hook(moby);
 }

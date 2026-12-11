@@ -8,6 +8,7 @@
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/screen_fade.h>
 #include <game/ovl/vendor_tr.h>
 #include <game/port_stubs.h>
@@ -354,6 +355,12 @@ unsigned long long g_hero_lost_calls = 0;
 
 void hero_lost() {
     ++g_hero_lost_calls;  // (host only, testing)
+    // (enhancement: several heroes, frame_stages.h: a hero already down only flagged; another living, no fade)
+    const int multi = g_hero_lost_hook != nullptr ? g_hero_lost_hook() : 0;
+    if (multi == 2) {
+        hero_view().respawn = 1;
+        return;
+    }
     const uint32_t lvl = lwu(0x0015ed84);
     sw(0x0013dfd8 + lvl * 4, lwu(0x0013dfd8 + lvl * 4) + 1);
     sw(0x0015eeac, lwu(0x0015eeac) + 1);
@@ -367,7 +374,7 @@ void hero_lost() {
         sw(per, lwu(per) + 1);
         sw(0x0014ee90 + kind * 4, lwu(0x0014ee90 + kind * 4) + 1);
     }
-    screen_fade(frame_scale_i(0x10));
+    if (multi == 0) screen_fade(frame_scale_i(0x10));
     hero_view().respawn = 1;
 }
 
