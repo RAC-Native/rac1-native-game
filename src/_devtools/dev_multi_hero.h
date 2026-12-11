@@ -47,6 +47,8 @@ void dev_multi_hero_net(int local_player);
 void dev_multi_hero_net_packet(const uint8_t packet[6]);
 // player 2 is on
 bool dev_multi_hero_on();
+// before each game frame (dev_net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
+void dev_multi_hero_frame_begin();
 // the desync check's hash while two heroes play over the network (dev_net_play): the simulation's state only, without what
 // the drawing writes (each machine draws its own view): the swap list's fixed ranges, player 2's context, the random seed,
 // the moby records and the spawned mobys' pvars. Blind to the overlay's and the levels' other data (docs/multi-hero.md 12).

@@ -785,3 +785,31 @@ time:
 - "the network was not pumped for N ms (phase ...)" for any gap over 1 s;
 - "the state's hashes sent to the host (N bytes)" on the guest, and "member M's state hashes received" on the host;
 - "member M left (reason)", and "the session ended for this machine (reason) in phase ...".
+
+## 25. Runs of section 24, and a check for who reads the pages put back
+
+The runs of `a6003bb` (`a6_report.txt`): in sync everywhere (windowed 0 desyncs at ticks 599 and 1199, headless p0 and
+pv1 0), refused and dropped 0, no "not pumped" lines and no failed join. But the windowed picture is still wrong with the
+drawing kept apart: the guest shows the fan of spikes; the host is black with a band of noise at frame 2600, and at 3400
+and 3800 the scenery is right but Ratchet is missing. Drawing at once did not fix it, and it cost frame rate (host 43-59
+pictures a second over 10 s windows, guest 37-60, up to 204 late pictures, against 51-60 before).
+
+So something that makes the picture still sees the simulation's bytes in the pages put back. The candidates are a
+renderer's thread reading after the swap (the chain worker, the world worker, the moby renderer's posed joints), or the
+main loop's own reads after `draw`. Instead of guessing, a check now names it:
+
+`RAC1_MULTIHERO_DRAW_APART=check` (Linux x86-64; otherwise the same as on). From the end of the picture's view swap to the
+start of the next game frame (`dev_net_game_frame` calls `dev_multi_hero_frame_begin`), the pages put back are protected
+(`mprotect`, `PROT_NONE`). Any access to one in that window faults. The handler notes the page, the thread, the
+instruction and whether it was a write, then opens the page and returns, so the access completes as usual. The next
+game frame opens every page and logs each instruction once:
+
+    [multihero] apart check: page 0x01f30000 read by thread 12345 (main) at /path/rac1-native+0x1234567 (symbol) (game frame N, M so far)
+
+The offset goes to `addr2line -f -C -e build/rac1-native 0x1234567` (the executable is position-independent; `dladdr`'s
+base is subtracted). Accesses inside the game frame (the simulation's own reads of its pages) are not seen, because the
+pages are open by then.
+
+The fix depends on what the check finds: either hand that reader the drawing's bytes (the swap held open until it has
+read, or a copy such as `ee_copy`'s), or move the read inside the swap. Pipelining can come back once the readers are
+known, which also recovers the frame rate.

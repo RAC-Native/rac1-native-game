@@ -12,6 +12,17 @@
 #include <utility>
 #include <vector>
 
+#if defined(__linux__) && defined(__x86_64__)
+#include <atomic>
+#include <csignal>
+#include <dlfcn.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
+#include <unistd.h>
+#define RAC1_APART_CHECK 1
+#endif
+
 #include <game/camera/cameras_state.h>
 #include <game/collision/collision_state.h>
 #include <game/hero/hero.h>
@@ -87,6 +98,7 @@ struct State {
     int hud_player = 1;            // whose HUD is drawn (RAC1_MULTIHERO_HUD, or the network's local player)
     bool hud_own = false;          // RAC1_MULTIHERO_HUD=own: over the network each machine its own player's HUD
     bool apart = false;            // the drawing kept apart from the simulation (the network's two heroes: section 23)
+    bool apart_check = false;      // RAC1_MULTIHERO_DRAW_APART=check: who touches the pages put back, outside the game frame (section 25)
     uint64_t loads = ~0ull;       // the level loads when player 2 was placed (lvd::registry_loads)
     uint32_t moby = 0;            // player 2's moby (0: none on this level)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
@@ -588,10 +600,14 @@ void cameras_keep(bool restore) {
 }
 void view_swap_one(bool in);
 void apart_exchange(bool in);
+void check_protect();
 void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, then player 2's cameras and view block)
     if (in) apart_exchange(true);
     view_swap_one(in);
-    if (!in) apart_exchange(false);
+    if (!in) {
+        apart_exchange(false);
+        check_protect();  // (RAC1_MULTIHERO_DRAW_APART=check)
+    }
 }
 void view_swap_one(bool in) {
     if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in || g_view_block.empty()) return;
@@ -708,8 +724,115 @@ void apart_end() {
     g_apart.have = !g_apart.pages.empty();
     ++g_apart.frames;
 }
+// The check (RAC1_MULTIHERO_DRAW_APART=check, Linux x86-64; docs/multi-hero.md 25): from the end of the picture's view
+// swap to the start of the next game frame, the pages put back are protected (PROT_NONE). Any access to one meanwhile
+// (a renderer's thread, the host's main loop after prepare / draw) faults: the handler notes the page, the thread, the
+// instruction and whether it wrote, opens the page again and returns, so the access completes. The next game frame
+// opens them all and logs what was noted (each instruction once).
+#ifdef RAC1_APART_CHECK
+constexpr int kCheckNotes = 256;
+struct CheckNote {
+    uint32_t page;
+    uint32_t write;
+    long tid;
+    uintptr_t pc;
+};
+CheckNote g_check_notes[kCheckNotes];
+std::atomic<int> g_check_count{0};
+std::vector<uint32_t> g_check_pages;  // (protected now)
+uint8_t* g_check_mem = nullptr;
+uint64_t g_check_size = 0;
+long g_check_main_tid = 0;
+struct sigaction g_check_prev {};
+bool g_check_installed = false;
+
+void check_on_signal(int sig, siginfo_t* info, void* ctx) {
+    const uintptr_t a = reinterpret_cast<uintptr_t>(info->si_addr), base = reinterpret_cast<uintptr_t>(g_check_mem);
+    if (g_check_mem != nullptr && a >= base && a < base + g_check_size) {
+        const uint32_t page = static_cast<uint32_t>((a - base) >> 12);
+        const ucontext_t* uc = static_cast<const ucontext_t*>(ctx);
+        const int n = g_check_count.fetch_add(1);
+        if (n < kCheckNotes)
+            g_check_notes[n] = {page, static_cast<uint32_t>((uc->uc_mcontext.gregs[REG_ERR] >> 1) & 1),
+                                static_cast<long>(syscall(SYS_gettid)), static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP])};
+        mprotect(g_check_mem + static_cast<uint64_t>(page) * 4096, 4096, PROT_READ | PROT_WRITE);
+        return;
+    }
+    // (not ours: the handler before, or the default)
+    if (g_check_prev.sa_flags & SA_SIGINFO) {
+        if (g_check_prev.sa_sigaction != nullptr) return g_check_prev.sa_sigaction(sig, info, ctx);
+    } else if (g_check_prev.sa_handler != SIG_DFL && g_check_prev.sa_handler != SIG_IGN && g_check_prev.sa_handler != nullptr) {
+        return g_check_prev.sa_handler(sig);
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+void check_open_all() {
+    for (uint32_t p : g_check_pages) mprotect(g_check_mem + static_cast<uint64_t>(p) * 4096, 4096, PROT_READ | PROT_WRITE);
+    g_check_pages.clear();
+}
+
+void check_protect() {
+    if (!g.apart_check) return;
+    uint8_t* mem = ee_get_ram_base();
+    if ((reinterpret_cast<uintptr_t>(mem) & 4095) != 0) return;  // (the RAM block not page-aligned: no check)
+    if (!g_check_installed) {
+        g_check_installed = true;
+        g_check_main_tid = static_cast<long>(syscall(SYS_gettid));
+        struct sigaction sa {};
+        sa.sa_sigaction = check_on_signal;
+        sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGSEGV, &sa, &g_check_prev);
+        std::fprintf(stderr, "[multihero] apart check on: the pages put back are protected from the picture's end to the next game frame\n");
+    }
+    g_check_mem = mem;
+    g_check_size = ee_ram_size();
+    check_open_all();
+    for (uint32_t p : g_apart.pages) {
+        if (static_cast<uint64_t>(p + 1) * 4096 > g_check_size) continue;
+        if (mprotect(mem + static_cast<uint64_t>(p) * 4096, 4096, PROT_NONE) == 0) g_check_pages.push_back(p);
+    }
+}
+
+// the next game frame: every page open again, the notes logged (each instruction and kind once per run)
+void check_frame_begin() {
+    if (!g.apart_check) return;
+    check_open_all();
+    const int n = std::min(g_check_count.exchange(0), kCheckNotes);
+    static std::vector<std::pair<uintptr_t, uint32_t>> seen;
+    static unsigned long long total = 0;
+    total += static_cast<unsigned long long>(n);
+    for (int i = 0; i < n; ++i) {
+        const CheckNote& c = g_check_notes[i];
+        const std::pair<uintptr_t, uint32_t> key{c.pc, c.write};
+        if (std::find(seen.begin(), seen.end(), key) != seen.end() || seen.size() >= 512) continue;
+        seen.push_back(key);
+        Dl_info di{};
+        uintptr_t off = c.pc;
+        const char* obj = "?";
+        const char* sym = "?";
+        if (dladdr(reinterpret_cast<void*>(c.pc), &di) != 0) {
+            off = c.pc - reinterpret_cast<uintptr_t>(di.dli_fbase);
+            if (di.dli_fname != nullptr) obj = di.dli_fname;
+            if (di.dli_sname != nullptr) sym = di.dli_sname;
+        }
+        std::fprintf(stderr, "[multihero] apart check: page 0x%07x %s by thread %ld%s at %s+0x%lx (%s) (game frame %llu, %llu so far)\n",
+                     c.page * 4096u, c.write ? "written" : "read", c.tid, c.tid == g_check_main_tid ? " (main)" : "", obj,
+                     static_cast<unsigned long>(off), sym, g.game_frame, total);
+    }
+}
+#else
+void check_protect() {}
+void check_frame_begin() {}
+#endif
+
 // the drawing's bytes in place for the host's picture (in), the simulation's back (out)
 void apart_exchange(bool in) {
+#ifdef RAC1_APART_CHECK
+    if (in) check_open_all();  // (a host frame with no game frame: the same picture again)
+#endif
     if (!g_apart.have || in == g_apart.in) return;
     g_apart.in = in;
     uint8_t* const mem = ee_get_ram_base();
@@ -883,7 +1006,8 @@ void dev_multi_hero_net(int local_player) {
     g.one_drawing = true;
     g.isolate = true;
     const char* ap = std::getenv("RAC1_MULTIHERO_DRAW_APART");
-    g.apart = ap == nullptr || std::atoi(ap) != 0;
+    g.apart = ap == nullptr || std::atoi(ap) != 0 || std::strcmp(ap, "check") == 0;
+    g.apart_check = ap != nullptr && std::strcmp(ap, "check") == 0;
     // (the picture drawn inside the view swap, never pipelined: the drawing's bytes are in EE memory only between the
     // swaps, and a pipelined frame is drawn after the next update from live memory: section 24)
     g_frame_draw_at_once = g.apart;
@@ -895,6 +1019,8 @@ void dev_multi_hero_net(int local_player) {
 }
 
 void dev_multi_hero_net_packet(const uint8_t packet[6]) { std::memcpy(g.packet, packet, 6); }
+
+void dev_multi_hero_frame_begin() { check_frame_begin(); }
 
 bool dev_multi_hero_on() { return g.on == 1; }
 

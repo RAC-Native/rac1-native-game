@@ -533,6 +533,7 @@ void net_play_pump() {
 }
 
 bool dev_net_game_frame(unsigned long long game_frame) {
+    dev_multi_hero_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     if (!dev_net_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
