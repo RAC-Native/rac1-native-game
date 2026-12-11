@@ -192,3 +192,40 @@ Two additions:
 
 Recheck requested: windowed `RAC1_MULTIHERO=3 RAC1_MULTIHERO_P3=walk RAC1_MULTIHERO_VIEW=3`. The camera should follow
 player 3 away from player 1.
+
+## 11. N4, first half: a player leaves during play
+
+The PC runs of ce22679 (three and four headless processes, the two-machine regression) gave 0 desyncs, and each
+machine was the right player. The windowed check with three machines waits for disk space on the PC.
+
+**Leaving.** When a guest leaves, the engine's Lockstep has the host fill that slot with zeros from a tick the host
+chooses, the same on every machine (lockstep.cpp, `gone_from`). Until now those zeros just made the hero stand idle
+for the rest of the game. Now:
+
+- With heroes, each machine's record sets bit 0x80 of byte 6, the presence bit (`make_record`). The other drivers read
+  only bits 0 and 1 of that byte, and player 1's PC actions are unchanged.
+- `apply_records` passes each extra player's bit to `dev_multi_hero_net_present`. A player that was present once and
+  is then absent is **gone**. The first ticks below the input delay are zeros everywhere, so a player is never gone
+  before it has been seen. A guest of an older build never sets the bit, so it is never gone.
+- At the next play frame (`extra_heroes`, player 1 in place), a gone player's moby and live item copies are retired
+  (`moby_retire`, as the game retires a moby), and it is not placed again on later levels. It drops out of the nearest
+  player, the deaths, the parking and the view centres because its moby is 0. Its context stays, so the hash parts keep
+  their layout.
+- Fixed with it: `deaths_check` skipped a lost player only by its flag. An extra player with no moby (gone, or not yet
+  placed after a load) would have been put back with `moby_copy(0, ...)`. With three or more players that could
+  happen; with two it could not, as `extra_heroes` returned before. Players with no moby are now skipped.
+
+Testing: `RAC1_NET_LEAVE_AT=<tick>` has a guest leave the session after that tick and end its run at once.
+
+**Joining a running game** is the second half and needs the engine. `Session` refuses a join once the roster is
+running (close reason "running"), and Lockstep's slot count is fixed at the start. It needs a slot added at a tick the
+host chooses, and the new guest's state transfer while the others wait at a quiet frame (the join's transfer
+already works that way). That belongs in rac-engine's net branch (online.md), with its own design, after the engine PR
+#1 is merged.
+
+Runs requested (when the PC has room):
+
+| | Run | Proof |
+|---|---|---|
+| j | three processes as (g), the second guest with `RAC1_NET_LEAVE_AT=900` | host and first guest: "player 3's machine left" then "player 3 gone: moby ... retired" at the same tick and game state; 0 desyncs through 2399 |
+| k | the same with `GOTO=2@600` and leave at 1500 (during level 2) | player 3 not placed again; 0 desyncs |

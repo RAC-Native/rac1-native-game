@@ -111,13 +111,16 @@ void put16(uint8_t* p, int16_t v) {
 int16_t get16(const uint8_t* p) { return static_cast<int16_t>(static_cast<uint16_t>(p[0] | (p[1] << 8))); }
 
 // this machine's record: the packet as the game would read it now, the PC actions and the mouse
-void make_record(uint8_t* r) {
+void make_record(uint8_t* r, bool heroes) {
     std::memset(r, 0, kRecord);
     r[0] = static_cast<uint8_t>(~g_host_pad_packet[0]);  // (pressed bits: an idle pad is zero)
     r[1] = static_cast<uint8_t>(~g_host_pad_packet[1]);
     for (int i = 0; i < 4; ++i) r[2 + i] = static_cast<uint8_t>(g_host_pad_packet[2 + i] ^ 0x7f);  // (the centre is zero)
     const AdvancedHostInput in = advanced_host_input_now();
     r[6] = static_cast<uint8_t>((in.next_item ? 1 : 0) | (in.prev_item ? 2 : 0));
+    // (heroes: the presence bit. A machine that left gets the host's zeros from the tick it chose: its hero leaves at
+    // that tick on every machine, docs/multi-hero-n.md 11. Other drivers read bits 0 and 1 only)
+    if (heroes) r[6] |= 0x80;
     put16(r + 7, quantise(in.look_x));
     put16(r + 9, quantise(in.look_y));
     put16(r + 11, quantise(in.aim_x));
@@ -137,6 +140,7 @@ void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driv
                 pk[0] = static_cast<uint8_t>(~x[0]);
                 pk[1] = static_cast<uint8_t>(~x[1]);
                 for (int i = 0; i < 4; ++i) pk[2 + i] = static_cast<uint8_t>(x[2 + i] ^ 0x7f);
+                dev_multi_hero_net_present(player, (x[6] & 0x80) != 0);
             }
             dev_multi_hero_net_packet(player, pk);
         }
@@ -804,6 +808,16 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         g.hashed_tick = g.last_tick;
         dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
         watch_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_WATCH)
+        // testing: RAC1_NET_LEAVE_AT=<tick> has a guest leave the session after that tick and end its run (the others
+        // play on: their hero for it leaves, docs/multi-hero-n.md 11)
+        if (static const char* leave = std::getenv("RAC1_NET_LEAVE_AT");
+            leave != nullptr && !g.session->is_host() && static_cast<uint32_t>(g.last_tick) == std::strtoul(leave, nullptr, 10)) {
+            std::printf("[net] after tick %lld: this guest leaves the session (RAC1_NET_LEAVE_AT)\n", static_cast<long long>(g.last_tick));
+            std::fflush(stdout);
+            g.session->leave(now_us());
+            std::fflush(stderr);
+            std::_Exit(0);  // (at once: the session's goodbye sent, nothing of this machine's game matters to the others)
+        }
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) {  // (two heroes: the simulation's hash, each machine draws its own view)
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))  // (testing: RAC1_NET_PARTS)
                 dev_multi_hero_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
@@ -813,7 +827,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     }
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);  // (this machine's other local players: idle; one pad here)
-        if (!mine.empty()) make_record(mine.data());
+        if (!mine.empty()) make_record(mine.data(), g.driver == NetDriver::kHeroes);
         ls.submit(mine.data());
     }
     std::vector<uint8_t> all;

@@ -115,6 +115,10 @@ struct Player {
     uint32_t moby = 0;            // its moby (0: none on this level)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and this player's copies: place)
     bool scene_seen = false;      // a scene (mode 2 / 6) since its last play frame (section 37)
+    // the network (docs/multi-hero-n.md 11): its machine's records carry a presence bit; seen once, then absent: its
+    // machine left (the host's zeros from the tick it chose, the same on every machine). Gone, its mobys are retired at
+    // the next play frame and it is not placed again
+    bool seen = false, gone = false;
     unsigned long long since_place = 0, logged_at = 0, counted_at = 0;  // (its gameplay frames since it was placed)
     unsigned long long unplaced_frames = 0;  // (game frames since a level load with it not placed yet)
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0, scene_moves = 0;
@@ -621,11 +625,11 @@ void deaths_check() {
     const bool p1_lost = hero_view().respawn != 0;
     int lost = p1_lost ? 1 : 0;  // (a bit by player number - 1)
     for (const Player& p : g.ex)
-        if (ctx_lost(p)) lost |= 1 << (p.number - 1);
+        if (ctx_lost(p) && p.moby != 0) lost |= 1 << (p.number - 1);
     if (lost == 0) g.told_lost = 0;
     if (!p1_lost && hero_view().health > 0) {
         for (Player& p : g.ex) {
-            if (!ctx_lost(p)) continue;
+            if (!ctx_lost(p) || p.moby == 0) continue;  // (not placed, or gone: no moby to put back)
             revive_ctx_from_place(p, false);
             lost &= ~(1 << (p.number - 1));
             ++g.deaths[p.number];
@@ -888,6 +892,20 @@ void fx_shadow_end() {
     g_fx.on = false;
 }
 
+// a gone player's moby and its live item copies retired (moby_retire, as the game retires a moby), at a play frame with
+// player 1 in place: the same frame on every machine
+void retire(Player& p) {
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    size_t items = 0;
+    for (const auto& c : p.copies)
+        if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) moby_retire(c.second), ++items;
+    if (is_moby(p.moby, m0, end) && lbu(p.moby + 0x20) < 0xfe) moby_retire(p.moby);
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d gone: moby 0x%08x and %zu item copies retired\n", g.game_frame,
+                 p.number, p.moby, items);
+    p.moby = 0;
+    p.copies.clear();
+}
+
 // frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame, each extra player in number order
 // (placed after a level load, then its frame: its packet, its hero and camera with its context in place), then the deaths'
 // check over all of them
@@ -897,6 +915,10 @@ void extra_heroes() {
     const uint64_t loads = lvd::registry_loads();
     bool any = false;
     for (Player& p : g.ex) {
+        if (p.gone) {  // (its machine left: its moby and item copies retired, once; never placed again)
+            if (p.moby != 0) retire(p);
+            continue;
+        }
         if (loads != p.loads) {  // a level loaded: the player placed again
             p.moby = 0;
             g_extra_view_centres = 0;  // (the extra players' cameras: none until they are placed again)
@@ -2185,6 +2207,18 @@ void dev_multi_hero_net(int local_player, int players) {
 
 void dev_multi_hero_net_packet(int player, const uint8_t packet[6]) {
     if (Player* p = player_of(player)) std::memcpy(p->packet, packet, 6);
+}
+
+void dev_multi_hero_net_present(int player, bool present) {
+    Player* p = player_of(player);
+    if (p == nullptr || p->gone) return;
+    if (present) {
+        p->seen = true;
+    } else if (p->seen) {
+        p->gone = true;
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d's machine left: its hero leaves at the next play frame\n",
+                     g.game_frame, player);
+    }
 }
 
 void dev_multi_hero_frame_begin() {
