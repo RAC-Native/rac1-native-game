@@ -285,7 +285,9 @@ static void menu_probe(uint32_t page) {
         std::printf("[menu]  slot %2u in use %u set 0x%02x moby 0x%x", i, lwu(SLOTS + i * 4), lwu(page + i * 4), m);
         if (m != 0) {
             const uint32_t d = lwu(m + 0x78);
-            std::printf(" at %.3f %.3f %.3f box %d %d %d x %d", rf(m + 0x10), rf(m + 0x14), rf(m + 0x18), lw(d + 0x50), lw(d + 0x54), lw(d + 0x58), lw(d + 0x5c));
+            std::printf(" at %.3f %.3f %.3f box %d %d %d x %d bounds %.3f %.3f %.3f .. %.3f %.3f %.3f", rf(m + 0x10), rf(m + 0x14),
+                        rf(m + 0x18), lw(d + 0x50), lw(d + 0x54), lw(d + 0x58), lw(d + 0x5c), rf(d), rf(d + 4), rf(d + 8), rf(d + 0x30),
+                        rf(d + 0x34), rf(d + 0x38));
         }
         if (w != 0)
             std::printf(" widget 0x%x update 0x%x draw 0x%x up 0x%x down 0x%x entry 0x%x text 0x%x action %u", w, lwu(w + 8), lwu(w + 4),

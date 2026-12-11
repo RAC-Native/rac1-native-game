@@ -392,7 +392,7 @@ Online window, G4 the pause entry, G3 the Local window (players, split, devices,
 ### G0: the main menu probe (built)
 
 `RAC1_MENU_PROBE=1` (testing): `title_menu_draw` prints each main menu page once it has settled (30 frames on it):
-per slot its animation set, the menu moby's place, the box on the screen (x, y, w x h), the button's widget, update and
+per slot its animation set, the menu moby's place, the box on the screen (x, y, w x h) and its world bounds, the button's widget, update and
 draw code, up / down links, entry text id and action; once, the menu moby class's animations and their frame counts.
 These give the rows' screen positions (the Updates row 0x13, Exit's 0x14, whether a row below exists) for G1's new row
 and the column's centring. Reads only.
