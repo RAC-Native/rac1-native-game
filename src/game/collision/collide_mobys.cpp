@@ -81,6 +81,9 @@ static bool moby_prims_hit(uint32_t m, uint32_t col, uint32_t flags, uint32_t s0
 // The original's cell list (0x70003800) and vertices (0x70002000) are not kept: the cells are walked directly, the vertices
 // are on the stack (4 KB) (stage 5, task C2a); the joint positions moby_pose_matrices leaves at 0x70000000 are still read
 // from there.
+// orig: (host) see ovl.h
+CollQueryHook g_coll_query_hook = nullptr;
+
 // orig: 0x001f2868
 int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore, const uint32_t* rec) {
     const SprScope spr_scope(SprScopeId::MobysInSphere);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
@@ -90,6 +93,7 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
     if (q0 < 0) return 0;
     const uint32_t query = static_cast<uint32_t>(q0 + 1);
     sw(OUTB + 0x10, query);
+    if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook();
     const L3 p0 = L3{pos.x, pos.y, pos.z};
     const float r0 = radius;
     const L3 lo = L3{qsub(p0.x, r0), qsub(p0.y, r0), qsub(p0.z, r0)};

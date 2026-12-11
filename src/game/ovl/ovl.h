@@ -729,6 +729,10 @@ uint32_t spawn_particle_35(uint32_t pos, uint32_t a, uint32_t colour, int32_t mo
 int32_t sphere_mesh_collide(uint32_t pos, float radius);  // orig: 0x001f3170
 int32_t sphere_mesh_collide_v(float x, float y, float z, float radius);  // orig: 0x001f3170 (host form: the centre as values)
 int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore, const uint32_t* rec);  // orig: 0x001f2868
+// orig: (host) called by mobys_in_sphere_v after it took a query number (the counter 0x173e50): testing, which code runs the
+// queries (rac1 docs/multi-hero-n.md 14.15); null unless a dev tool sets it
+using CollQueryHook = void (*)();
+extern CollQueryHook g_coll_query_hook;
 int32_t mobys_in_sphere(uint32_t pos, float radius, uint32_t flags, uint32_t ignore, uint32_t rec);  // orig: 0x001f2868
 int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore);  // orig: 0x001f0d60
 int32_t sphere_collide(uint32_t pos, float radius, uint32_t flags, uint32_t ignore);  // orig: 0x001f0d60

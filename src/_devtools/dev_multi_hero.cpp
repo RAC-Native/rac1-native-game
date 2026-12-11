@@ -1,5 +1,11 @@
 // src/_devtools/dev_multi_hero.cpp - see dev_multi_hero.h. Host code, no game function.
 #include "dev_multi_hero.h"
+
+#if defined(__linux__) || defined(__APPLE__)
+#include <dlfcn.h>
+#include <execinfo.h>
+#define RAC1_QUERY_BACKTRACE 1
+#endif
 #include "dev_menu.h"
 
 #include <GLFW/glfw3.h>
@@ -831,6 +837,41 @@ struct QueryTick {
 QueryTick g_queries[256];
 uint32_t g_query_tick = ~0u, g_query_moby = 0, g_query_at = 0;
 bool g_query_on = false;
+// the queries' callers (g_coll_query_hook): by tick, each (call chain of 3 frames as offsets in their module, the player
+// whose frame or context runs) with its count
+struct QuerySite {
+    uintptr_t f[3];
+    int player;
+    uint32_t count;
+};
+struct QuerySites {
+    uint32_t tick = ~0u;
+    std::vector<QuerySite> sites;
+};
+QuerySites g_sites[128];
+int g_frame_player = 0;  // (the extra player whose frame runs, extra_heroes; 0 none)
+void coll_query_hook() {
+    if (g_query_tick == ~0u) return;
+    QuerySite q{{0, 0, 0}, g_frame_player != 0 ? g_frame_player : -g.upd_player, 1};
+#ifdef RAC1_QUERY_BACKTRACE
+    void* bt[5];
+    const int n = backtrace(bt, 5);
+    for (int i = 2; i < n && i < 5; ++i) {
+        Dl_info di;
+        q.f[i - 2] = dladdr(bt[i], &di) != 0 ? reinterpret_cast<uintptr_t>(bt[i]) - reinterpret_cast<uintptr_t>(di.dli_fbase)
+                                             : reinterpret_cast<uintptr_t>(bt[i]);
+    }
+#endif
+    QuerySites& t = g_sites[g_query_tick % 128];
+    if (t.tick != g_query_tick) t.tick = g_query_tick, t.sites.clear();
+    for (QuerySite& x : t.sites)
+        if (x.player == q.player && x.f[0] == q.f[0] && x.f[1] == q.f[1] && x.f[2] == q.f[2]) {
+            ++x.count;
+            return;
+        }
+    t.sites.push_back(q);
+}
+
 void query_charge(uint32_t next) {
     if (!g_query_on || g_query_tick == ~0u) return;
     const uint32_t ctr = lwu(ovl_xlate_data(0x00173e40u) + 0x10);
@@ -1080,9 +1121,11 @@ void extra_heroes() {
         if (p.moby == 0) continue;
         read_packet(p);
         swap_player(p);
+        g_frame_player = p.number;  // (testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         hero_frame_update();
         camera_update();
+        g_frame_player = 0;
         if (g.vendor_at_on && p.number == 2 && p.since_place == g.vendor_at) {  // (testing: its PDA's Vendor, 12.22)
             g.vendor_at_on = false;
             std::fprintf(stderr, "[multihero] game frame %llu: player 2's PDA Vendor (RAC1_MULTIHERO_VENDOR_AT)\n", g.game_frame);
@@ -2760,6 +2803,7 @@ Parts sim_parts(uint32_t moby_groups) {
 }  // namespace
 
 void dev_multi_hero_query_tick(uint32_t tick) {
+    g_coll_query_hook = coll_query_hook;
     g_query_on = true;
     g_query_tick = tick;
     g_query_moby = 0;
@@ -2773,6 +2817,19 @@ void dev_multi_hero_print_queries(uint32_t from, uint32_t to) {
         if (q.tick != t) continue;
         std::printf(" |%u", t);
         for (auto [i, n] : q.mobys) std::printf(" %u:%u/c%u", i, n, static_cast<unsigned>(lhu(m0 + i * kMobySize + 0xa6)));
+    }
+    std::printf("\n");
+    // (the callers: player p's frame "p<n>", else the context in place "c<n>"; the chain's offsets for addr2line -e <binary>)
+    std::printf("[multihero] queries by caller (count@player:frames) ticks %u..%u:", from, to);
+    for (uint32_t t = from; t <= to; ++t) {
+        const QuerySites& q = g_sites[t % 128];
+        if (q.tick != t) continue;
+        uint32_t total = 0;
+        for (const QuerySite& x : q.sites) total += x.count;
+        std::printf(" |%u (%u)", t, total);
+        for (const QuerySite& x : q.sites)
+            std::printf(" %u@%c%d:%lx,%lx,%lx", x.count, x.player > 0 ? 'p' : 'c', x.player > 0 ? x.player : -x.player,
+                        static_cast<unsigned long>(x.f[0]), static_cast<unsigned long>(x.f[1]), static_cast<unsigned long>(x.f[2]));
     }
     std::printf("\n");
 }

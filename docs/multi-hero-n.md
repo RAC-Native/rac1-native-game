@@ -1168,3 +1168,22 @@ With `RAC1_NET_RING`, the moby pass now charges each collision query to the moby
 each moby's start, via the moby update hook), for the last 256 ticks. The ring's print is followed by `[multihero]
 queries by moby (index:count/class) ticks a..b`, covering the 80 ticks up to the out-of-sync tick. The host's and B's
 lines name the first moby whose count differs, and its class.
+
+### 14.15 Runs of 7985d78: not a moby; the queries by their callers
+
+p1 parted again at 2274. In the moby lines, all 92 moby entries on the host and B are equal, so the query that runs on
+another tick is not charged to any moby in the moby pass. The counts themselves were huge on some ticks: the counter
+0x173e50 is in the player context's range 0x173e4c (8 bytes, kList), so every player keeps its own copy, swapped in
+by `swap_player` and by the lazy context changes of the moby pass. A difference of the counter across a context change
+is meaningless, and the moby charge measured exactly that. Only the totals per tick (the ring) are right.
+
+The query is then outside the moby pass: the hero's or the camera's update, an extra player's frame, or the
+multi-hero code itself. `mobys_in_sphere_v` (collide_mobys.cpp, the only place that increments the counter) now calls
+`g_coll_query_hook` (ovl.h) after it takes a query number; null unless a dev tool sets it, so the single player is
+unchanged. `dev_multi_hero_query_tick` sets it while `RAC1_NET_RING` is on. Every query is charged to its call chain
+(3 frames above the hook, as offsets in their module, via `backtrace` + `dladdr`; Linux and macOS only) and to the
+player: `p<n>` while extra player n's frame runs (`hero_frame_update`/`camera_update` in the extra heroes loop),
+otherwise `c<n>`, the context in place. After the moby lines the ring's print adds `[multihero] queries by caller
+(count@player:frames) ticks a..b:` with `|tick (total) count@p<n>:f0,f1,f2 ...` per tick. The first tick whose
+entries differ between host and B names the chain; `addr2line -f -C -e <binary> f0 f1 f2` names the functions (the
+binary that printed the line, as offsets are its own).
