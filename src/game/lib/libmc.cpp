@@ -1,6 +1,7 @@
 // libmc's host stand-ins: a virtual memory card (see libmc.h).
 #include <game/lib/libmc.h>
 
+#include <game/lib/libcdvd.h>
 #include <game/save/save_system.h>
 #include <runtime/kernel/ee_memory.h>
 
@@ -59,6 +60,12 @@ struct Pending {
 
 Card g_card;
 Pending g_mc;
+// the network's card (mc_net_*): the card this machine had, put back at the session's end
+Card g_net_saved;
+bool g_net_mounted = false;
+
+// orig: (host) the time a file is stamped with: the console clock's (the network's, the same on every machine) when fixed
+std::time_t card_now() { return g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr); }
 Card g_snap_card;           // testing: a copy of the card, put back before the port's run
 Pending g_snap_mc;
 uint32_t g_trace = 0;       // testing: an EE word holding a hash of the calls made (0: none)
@@ -247,7 +254,7 @@ int32_t do_open(int32_t port, int32_t slot, const std::string& name, int32_t mod
         Entry e;
         e.dir = true;
         e.order = g_card.next_order++;
-        e.created = e.modified = std::time(nullptr);
+        e.created = e.modified = card_now();
         g_card.entries[p] = e;
         host_mkdir(p);
         return 0;
@@ -256,7 +263,7 @@ int32_t do_open(int32_t port, int32_t slot, const std::string& name, int32_t mod
         if ((mode & 0x200) == 0) return NOT_FOUND;
         Entry e;
         e.order = g_card.next_order++;
-        e.created = e.modified = std::time(nullptr);
+        e.created = e.modified = card_now();
         it = g_card.entries.emplace(p, e).first;
         host_write(p);
     } else if (it->second.dir) {
@@ -365,7 +372,7 @@ int32_t mc_write(int32_t fd, uint32_t buf, int32_t size) {
         trace(0x60, h);
     }
     f->pos += n;
-    e.modified = std::time(nullptr);
+    e.modified = card_now();
     host_write(f->path);
     return post(6, static_cast<int32_t>(n));
 }
@@ -568,9 +575,9 @@ bool mc_card_file_write(const std::string& path, const std::vector<uint8_t>& dat
     if (e.dir) return false;
     if (e.order == 0) {
         e.order = g_card.next_order++;
-        e.created = std::time(nullptr);
+        e.created = card_now();
     }
-    e.modified = std::time(nullptr);
+    e.modified = card_now();
     e.data = data;
     host_write(p);
     return true;
@@ -592,6 +599,130 @@ void mc_set_pending(bool on, int32_t cmd, int32_t result) {
     g_mc.on = on;
     g_mc.cmd = cmd;
     g_mc.result = result;
+}
+
+// ---- the network's card (docs/multi-hero.md 41) ----
+// A game's card calls answer from the card's contents, and their answers are the simulation's (the save block 0x13d290:
+// the card's state, the last call's result). Over the network every machine must hold the same card: the host's, sent at
+// the join. A guest holds it in memory only (its own card, and its own saves, untouched; put back at the end).
+
+namespace {
+void put_u32(std::vector<uint8_t>& o, uint32_t v) { for (int i = 0; i < 4; ++i) o.push_back(static_cast<uint8_t>(v >> (8 * i))); }
+void put_u64(std::vector<uint8_t>& o, uint64_t v) { put_u32(o, static_cast<uint32_t>(v)), put_u32(o, static_cast<uint32_t>(v >> 32)); }
+void put_str(std::vector<uint8_t>& o, const std::string& s) {
+    put_u32(o, static_cast<uint32_t>(s.size()));
+    o.insert(o.end(), s.begin(), s.end());
+}
+struct Reader {
+    const std::vector<uint8_t>& b;
+    size_t at = 0;
+    bool ok = true;
+    uint32_t u32() {
+        if (at + 4 > b.size()) return ok = false, 0u;
+        uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) v |= static_cast<uint32_t>(b[at + i]) << (8 * i);
+        at += 4;
+        return v;
+    }
+    uint64_t u64() {
+        const uint64_t lo = u32();
+        return lo | (static_cast<uint64_t>(u32()) << 32);
+    }
+    std::string str() {
+        const uint32_t n = u32();
+        if (!ok || at + n > b.size()) return ok = false, std::string();
+        std::string s(b.begin() + static_cast<long>(at), b.begin() + static_cast<long>(at + n));
+        at += n;
+        return s;
+    }
+};
+constexpr uint32_t kNetCardMagic = 0x31434e52u;  // "RNC1"
+}  // namespace
+
+// orig: (host)
+std::vector<uint8_t> mc_net_image() {
+    std::vector<uint8_t> o;
+    put_u32(o, kNetCardMagic);
+    put_u32(o, (g_card.present ? 1u : 0u) | (g_card.seen ? 2u : 0u) | (g_card.formatted ? 4u : 0u));
+    put_str(o, g_card.cwd);
+    put_u64(o, g_card.next_order);
+    put_u32(o, static_cast<uint32_t>(g_card.entries.size()));
+    for (const auto& [path, e] : g_card.entries) {
+        put_str(o, path);
+        put_u32(o, e.dir ? 1u : 0u);
+        put_u64(o, e.order);
+        put_u64(o, static_cast<uint64_t>(e.created));
+        put_u64(o, static_cast<uint64_t>(e.modified));
+        put_u32(o, static_cast<uint32_t>(e.data.size()));
+        o.insert(o.end(), e.data.begin(), e.data.end());
+    }
+    for (const OpenFile& f : g_card.fds) {
+        put_u32(o, f.used ? 1u : 0u);
+        put_str(o, f.path);
+        put_u32(o, f.pos);
+        put_u32(o, static_cast<uint32_t>(f.mode));
+    }
+    put_u32(o, static_cast<uint32_t>(g_card.listing.size()));
+    for (const std::string& l : g_card.listing) put_str(o, l);
+    put_u64(o, g_card.listed);
+    put_u32(o, g_mc.on ? 1u : 0u);
+    put_u32(o, static_cast<uint32_t>(g_mc.cmd));
+    put_u32(o, static_cast<uint32_t>(g_mc.result));
+    return o;
+}
+
+// orig: (host)
+bool mc_net_mount(const std::vector<uint8_t>& image) {
+    Reader r{image};
+    if (r.u32() != kNetCardMagic) return false;
+    Card c;
+    const uint32_t flags = r.u32();
+    c.present = (flags & 1) != 0, c.seen = (flags & 2) != 0, c.formatted = (flags & 4) != 0;
+    c.cwd = r.str();
+    c.next_order = r.u64();
+    const uint32_t n = r.u32();
+    for (uint32_t i = 0; i < n && r.ok; ++i) {
+        const std::string path = r.str();
+        Entry e;
+        e.dir = r.u32() != 0;
+        e.order = r.u64();
+        e.created = static_cast<std::time_t>(r.u64());
+        e.modified = static_cast<std::time_t>(r.u64());
+        const uint32_t size = r.u32();
+        if (!r.ok || r.at + size > image.size()) return false;
+        e.data.assign(image.begin() + static_cast<long>(r.at), image.begin() + static_cast<long>(r.at + size));
+        r.at += size;
+        c.entries[path] = std::move(e);
+    }
+    for (OpenFile& f : c.fds) {
+        f.used = r.u32() != 0;
+        f.path = r.str();
+        f.pos = r.u32();
+        f.mode = static_cast<int32_t>(r.u32());
+    }
+    const uint32_t nl = r.u32();
+    for (uint32_t i = 0; i < nl && r.ok; ++i) c.listing.push_back(r.str());
+    c.listed = static_cast<size_t>(r.u64());
+    Pending p;
+    p.on = r.u32() != 0;
+    p.cmd = static_cast<int32_t>(r.u32());
+    p.result = static_cast<int32_t>(r.u32());
+    if (!r.ok) return false;
+    c.host.clear();  // (in memory only: nothing written to this machine's card folder)
+    if (!g_net_mounted) g_net_saved = g_card;
+    g_net_mounted = true;
+    g_card = std::move(c);
+    g_mc = p;
+    return true;
+}
+
+// orig: (host)
+void mc_net_unmount() {
+    if (!g_net_mounted) return;
+    g_card = std::move(g_net_saved);
+    g_net_saved = Card{};
+    g_mc = Pending{};
+    g_net_mounted = false;
 }
 
 }  // namespace rac1

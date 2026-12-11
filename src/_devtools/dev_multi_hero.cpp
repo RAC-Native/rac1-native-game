@@ -142,7 +142,8 @@ struct State {
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates
     unsigned long long target_swaps = 0, target_p2 = 0;  // (context changes in the pass; mobys updated with player 2's)
-    unsigned long long counted_at = 0;    // (the counters' line, by player 2's frames: comparable between machines)
+    unsigned long long counted_at = 0;
+    unsigned long long unplaced_frames = 0;  // (game frames since a level load with player 2 not placed yet)    // (the counters' line, by player 2's frames: comparable between machines)
     int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
     unsigned long long goto_at = 0;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
@@ -1793,6 +1794,16 @@ void dev_multi_hero(unsigned long long game_frame) {
     g.game_frame = game_frame;  // (also while off: the network may turn player 2 on, and its lines name the frame)
     if (g.on == 0) return;
     if (g.moby != 0 && scene_mode()) g.scene_seen = true;
+    // (after a level load player 2 waits to be placed again: if that takes long, why; the network's run of 530a591 placed
+    // it on no machine after a change to level 2, section 41)
+    if (g.placed != 0 && lvd::registry_loads() != g.loads) {
+        if (++g.unplaced_frames == 600)
+            std::fprintf(stderr, "[multihero] game frame %llu: player 2 not placed for 600 frames after a load: game mode %d, "
+                                 "player 1 health %d, spawns refused %llu\n",
+                         game_frame, lw(OV(0x0015f5c4)), static_cast<int32_t>(hero_view().health), g.refused);
+    } else {
+        g.unplaced_frames = 0;
+    }
     // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game
     // frame numbers): its first 30 frames, then every 60 to 600 (to find what parts first, run against run)
     // the M4 counters by player 2's frames since its placing (the same frames on every machine: comparable over the network)

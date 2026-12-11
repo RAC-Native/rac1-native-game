@@ -1269,3 +1269,33 @@ after it says whether the machines still agree.
 Runs requested: net pv1 (both machines) with `RAC1_MULTIHERO_GOTO=1@600` (Veldin to Novalis): no hang; 0 desyncs after
 the load; player 2 placed again on both; the counters equal. The same locally (`RAC1_MULTIHERO=2 P2=mirror`), for the
 placement.
+
+## 41. The memory card over the network
+
+The 530a591 runs (`r53_report.txt`). `GOTO=1@600` is clean on both machines, but pv1 starts on level 1, so that run only
+reloaded the level. `GOTO=2@600`, a real change, is clean locally. Over the network both machines changed level, but
+they parted from tick 1260, and player 2 was placed on level 2 on neither machine. The tick dumps at 1260 (after the
+load) differ in a few places:
+- **0x13d298..0x13d2a0 and 0x13d34c**: the save block 0x13d290 (memory_card_ops.cpp). Host 0 0 0 and -10 ("no card",
+  mc_sync's result at +0xbc); guest 2, 0x1c78, 1 and 0. The level change saves (level_exit.cpp), and each machine's
+  virtual card answered from its own contents: the host had no card, the guest had one. A card call's answer is the
+  simulation's.
+- **0x5386b0..0x53a7ff** (8 KB): probably the save being built, which only the machine with a card wrote.
+- **0x167280..0x1673ae**: camera floats just past the swapped 0x167290..0x167300; possibly a consequence of the above.
+  To be checked after this fix.
+
+Now **every machine holds the host's card** while playing. At the join the host sends its card (`kMsgCard`, a block
+before `kMsgDone`: its files with their order and times, the open files, the listing, any pending command;
+`mc_net_image`). The guest holds it in memory only (`mc_net_mount`: nothing is written to its own card folder) and
+gets its own card back when the session ends (`mc_net_unmount`). So the guest's real saves are untouched: until now a
+guest's level-change save would have written the host's world over a slot of its own card. Files written during play
+are stamped with the console clock (`card_now`: the network's clock of section 40, the same everywhere). This is
+for the card form (`RAC1_SAVE_FORMAT` unset or `card`, the default). The r1s form's slots (save_system) are not sent
+yet.
+
+For player 2 not being placed after the load: if 600 frames pass after a load with player 2 not placed again, one
+line now gives the game mode, player 1's health and the refused spawns.
+
+Runs requested: net pv1 with `RAC1_MULTIHERO_GOTO=2@600` (no desync after the load, "player 2 placed" on both
+machines; otherwise the new line, and tick dumps at the first two checks after the load); local mirror GOTO=2 again
+(the second placing at 4730).

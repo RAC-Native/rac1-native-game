@@ -26,6 +26,7 @@
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/libcdvd.h>
+#include <game/lib/libmc.h>
 #include <host/sim_state.h>
 #include <rac/net/lockstep.h>
 #include <runtime/kernel/ee_memory.h>
@@ -56,6 +57,8 @@ enum : uint32_t {
     kMsgRetry,                           // host -> guest: u32 the host's level: not the guest's yet, ask again later
     kMsgClock,                           // host -> guest, before kMsgDone: u64 the console clock at tick 0 (Unix seconds;
                                          // docs/multi-hero.md 40). An older guest ignores it, an older host sends none
+    kMsgCard,                            // host -> guest (a block), before kMsgDone: the host's memory card (mc_net_image;
+                                         // docs/multi-hero.md 41), held in memory by the guest while playing
 };
 
 enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded };
@@ -186,6 +189,8 @@ struct Play {
     // the host's clock at tick 0, plus the ticks / 60 (docs/multi-hero.md 40); 0 none (an older host). The fixed clock
     // this machine had before (a headless run's, RAC1_CLOCK), put back at the end
     uint64_t clock_base = 0;
+    std::vector<uint8_t> card;   // the guest: the host's card, mounted at the apply (kMsgCard)
+    bool card_mounted = false;
     std::time_t clock_before = 0;
     bool clock_taken = false;
 };
@@ -214,6 +219,9 @@ void reset_locked() {
     if (g.clock_taken) g_host_clock_fixed = g.clock_before, g_host_clock_utc = false;
     g.clock_taken = false;
     g.clock_base = 0;
+    g.card.clear();
+    if (g.card_mounted) mc_net_unmount();  // (the guest's own card back)
+    g.card_mounted = false;
 }
 
 void fail(const std::string& why) {
@@ -238,6 +246,8 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
                 g.sound_table.assign(e.data.begin() + 12, e.data.end());
                 g.phase = Phase::kGuestApply;
+            } else if (e.type == kMsgCard && !g.session->is_host()) {
+                g.card = e.data;
             } else if (e.type == kMsgClock && !g.session->is_host() && e.data.size() >= 8) {
                 std::memcpy(&g.clock_base, e.data.data(), 8);
             } else if (e.type == kMsgRetry && !g.session->is_host() && e.data.size() >= 4) {
@@ -389,6 +399,8 @@ void host_serve() {
     const std::vector<uint8_t> sound = snd989_iop_net_table();
     // (the console clock at tick 0: this machine's, or its fixed one in a headless run)
     g.clock_base = static_cast<uint64_t>(g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr));
+    // (the memory card: its contents answer the game's card calls, whose results are the simulation's)
+    const std::vector<uint8_t> card = mc_net_image();
     std::vector<uint32_t> retry;  // (the guests asked to ask again: their requests dropped, the host waits for them)
     for (const auto& [member, req] : g.requests) {
         uint32_t their_level = 0, their_n = 0;
@@ -447,6 +459,10 @@ void host_serve() {
             refuse();
             continue;
         }
+        if (!g.session->send_block(member, kMsgCard, card.data(), card.size())) {
+            refuse();
+            continue;
+        }
         {
             uint8_t clock[8];
             std::memcpy(clock, &g.clock_base, 8);
@@ -493,6 +509,12 @@ void guest_apply() {
     g.pages_moved = applied;
     if (applied != g.expect_pages) return fail("the state transfer is incomplete");
     if (state_hash() != g.expect_hash) return fail("the state after the transfer is not the host's (a module's state missing?)");
+    if (!g.card.empty()) {  // (an older host sends none: this machine's card stays, and may answer otherwise)
+        if (!mc_net_mount(g.card)) return fail("the host's memory card could not be read");
+        g.card_mounted = true;
+        std::printf("[net] the host's memory card held here while playing (%zu bytes)\n", g.card.size());
+        g.card.clear();
+    }
     if (!g.sound_table.empty()) {  // (an older host sends none: the IOPs then stay as they were)
         if (const std::string why = snd989_iop_net_reset(g.sound_table); !why.empty()) return fail("the sound's reset: " + why);
     }
