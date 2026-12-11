@@ -1348,3 +1348,24 @@ bounds, or a level's pit) sets the lost flag through `hero_lost` without touchin
 walk the same moves 1.5 units apart, so they fell together, and the restart is the rule.
 
 Rerun requested: net pv1 `GOTO=2@600`, guest on own view.
+
+## 44. 77ec360: back to the scene-only parting; what is left
+
+The 77ec360 run (`r77_report.txt`): with the guest on own view, net `GOTO=2@600` is back to the 4c38d3d result. It is
+out of sync only during the arrival scene (ticks 1260..1920) and in sync again from 1980. Player 2 is placed on both
+machines and the counters are equal. Windowed heroes-own is clean at 59 / 58 fps. The same three ranges differ:
+- 0x5386b0..0x53a7ff (Novalis' physical addresses): on the host, regular 16-byte packet or vertex records; on the
+  guest, other bytes.
+- 0x167280..0x1673ae: a 4x4 matrix with slightly different rows (Novalis' scripted camera record: novalis_scenes.cpp
+  names "the current camera 0x167280" for the moby with uid 5).
+- 0x15ed40 / 0x15ed50: host timing (section 42).
+
+Player 2 is placed only when the arrival is over (mode 0, `extra_heroes`), so during the arrival every machine draws
+player 1's view. The parting therefore comes from bytes the guest's own-view frames on level 1 left behind, which the
+arrival's scripted camera starts from: the matrix's rows differ slightly, as a smoothed camera's would. The arrival's
+camera may lerp from the camera words the last drawing left, and the moby pass's packets come from that camera. When
+the scene ends and the play camera takes over, the bytes are rewritten and the machines agree again.
+
+Which words those are is the leak finder's question (section 28): `RAC1_MULTIHERO_LEAK_FIND=1` on the guest over the
+level change logs the code that reads bytes the drawing changed. Once named, each gets the same treatment as
+`kLeakCuts` (put back after the drawing, on every machine).
