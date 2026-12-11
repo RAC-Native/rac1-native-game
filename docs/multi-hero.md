@@ -1052,3 +1052,23 @@ count; over the network only when both machines placed player 2 at the same tick
    2 swapped in, crediting player 2's context.
 3. Cutscenes and level exits: the host's player triggers them; player 2 is parked (hidden, not updated) during mode 2
    and follows to the next planet (placed again after the load, already done).
+
+## 33. Player 2's bone nodes in the drawing
+
+The run of `a2fa978` (`m4_report.txt`): player 1 lost and put back beside player 2 runs on (1,334 frames, no reload).
+Player 2 lost and put back crashed about 150 frames later, locally and over the network alike (the machines in sync to
+the end): "Pointer resolution out of bounds" in the pose (`moby_joints.cpp:1181`, the blend channels' joint words), from
+`moby_skin_all` in `render_frame`.
+
+The cause is older than M4. The hero's 31 bone nodes (0x17a680, 0xb0 each; `hero_init` clears them) are the blend
+channels and the additive layers the hero moby's +0x60 / +0x64 chain through; the moby draw puts those two words in
+each pose job (job +8, +0xc), and the pose reads the nodes while the frame is drawn. The table is in the swap list, so
+player 2's moby chains through player 2's own table, but the frame is drawn with player 1's table in place: player 2
+was posed from player 1's nodes. With `P2=mirror` both heroes made the same moves from the same start, the two tables
+agreed and nothing showed; put back beside player 1 at another moment, player 2's chain named nodes player 1 had freed.
+
+Now, around the drawing (the Render stage, after the isolation's save and undone before its put-back), player 2's table
+from its context is laid in the host area above the game's 32 MB (`host_layout::MULTIHERO_FX`, 0x02380000, 8 KB), each
+word of it and of player 2's moby record that names a node of the table moved by the same distance, and the moby's
+words put back after the drawing. The simulation never sees it (the area is above the sim hash's 32 MB, the moby's
+words are back before the frame goes on). The picture of player 2 now shows its own blends (its arms, its aim).

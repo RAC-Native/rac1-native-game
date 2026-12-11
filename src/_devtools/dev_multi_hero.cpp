@@ -36,6 +36,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <host/host_input.h>
 #include <runtime/kernel/ee_journal.h>
+#include <runtime/level/host_layout.h>
 #include <runtime/kernel/ee_memory.h>
 
 namespace rac1::devtools {
@@ -485,6 +486,51 @@ void deaths_check() {
         std::fprintf(stderr, "[multihero] game frame %llu: player 1 lost: put back beside player 2 (%llu times)\n", g.game_frame,
                      g.deaths[1]);
     }
+}
+
+// Player 2's bone nodes for the drawing (docs/multi-hero.md 33). The hero's 31 bone nodes (0x17a680, 0xb0 each) are the
+// blend channels and additive layers its moby's +0x60 / +0x64 chain through: the pose (moby_joints_pose) reads them while
+// the frame is drawn, with player 1's table in place. Player 2's moby chains through player 2's own table (in its
+// context): drawn against player 1's, a node player 1 freed or never used gives the pose garbage (M4's first run: player 2
+// put back beside player 1, its chain now its own, crashed the pose 150 frames later at "0x7faf0000"). So for the drawing
+// player 2's table is laid in the host area (host_layout::MULTIHERO_FX), each word of it and of player 2's moby record that
+// names a node of the table moved by the same distance, and player 2's moby's words put back after the drawing.
+struct FxShadow {
+    bool on = false;
+    std::vector<std::pair<uint32_t, uint32_t>> moby_words;  // (offset, the word before)
+} g_fx;
+size_t fx_index() {
+    for (size_t i = 0; i < kCount; ++i)
+        if (kList[i].lo == 0x0017a680u) return i;
+    return kCount;
+}
+void fx_shadow_begin() {
+    g_fx.on = false;
+    g_fx.moby_words.clear();
+    const size_t i = fx_index();
+    if (g.moby == 0 || i >= kCount || g.at[i] == 0 || g.ctx[i].size() != kList[i].size) return;
+    const uint32_t t = g.at[i], size = kList[i].size, s = host_layout::MULTIHERO_FX;
+    static_assert(31 * 0xb0 <= host_layout::MULTIHERO_FX_SIZE);
+    if (ee_ram_size() < s + size) return;
+    auto moved = [&](uint32_t v) { return v >= t && v < t + size ? v - t + s : v; };
+    for (uint32_t o = 0; o + 4 <= size; o += 4) {
+        uint32_t v;
+        std::memcpy(&v, g.ctx[i].data() + o, 4);
+        sw(s + o, moved(v));
+    }
+    for (uint32_t o = 0; o < kMobySize; o += 4) {
+        const uint32_t v = lwu(g.moby + o);
+        if (moved(v) == v) continue;
+        g_fx.moby_words.emplace_back(o, v);
+        sw(g.moby + o, moved(v));
+    }
+    g_fx.on = true;
+}
+void fx_shadow_end() {
+    if (!g_fx.on) return;
+    for (const auto& [o, v] : g_fx.moby_words) sw(g.moby + o, v);
+    g_fx.moby_words.clear();
+    g_fx.on = false;
 }
 
 // frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame
@@ -1444,6 +1490,9 @@ void stage_hook(FrameStage stage, bool after) {
     const bool leak = stage == FrameStage::Render && g_leak_on && !g.apart && !g_inside && !g_second;
     if (leak && !after) leak_render(false);
     if (iso && !after) isolate_save();
+    // (player 2's bone nodes for the drawing: after the isolation's save, put back before its put-back)
+    const bool fx = stage == FrameStage::Render && g.on == 1 && g.moby != 0 && !g_inside && !g_second;
+    if (fx && !after) fx_shadow_begin();
     if (one && !after) {
         one_view(true);  // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes)
         cameras_keep(false);
@@ -1458,6 +1507,7 @@ void stage_hook(FrameStage stage, bool after) {
         // bytes, so the block the simulation reads is the same everywhere)
         if (g.moby != 0) render_view_setup();
     }
+    if (fx && after) fx_shadow_end();
     if (iso && after) isolate_restore();
     if (leak && after) leak_render(true);  // (after the isolation's put-backs: they are the drawing's, not a leak)
     if (apart && after) {
