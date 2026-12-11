@@ -86,8 +86,8 @@ anyone waiting:
 - A machine that joins the session gets the log (or its merged state) before its first frame, like the card today.
 
 **What the player keeps.** Weapons, ammo, bolts, health and the player's own options stay theirs (the R1PP part,
-written to their own save at the end). Gadgets and items that unlock the story (the Swingshot, the Hydrodisplacer)
-are progress, so everyone has them once one player gets them; weapons bought are the player's. F0 sorts each item.
+written to their own save at the end). Gadgets (the Swingshot, the Hydrodisplacer...) are progress: once one player
+gets one, everyone has it (Daino, 2026-12-11). Weapons bought are the player's. F0 sorts each item.
 
 ## 6. Free mode: nothing pauses
 
@@ -117,21 +117,38 @@ In free mode, a scene belongs to the player who started it. The others keep play
   its voices play in the world, heard positionally from where the player stands. The camera stays theirs.
 - At the end, the world is as the scene leaves it, for everyone (a door opened, an enemy spawned): the world is shared.
 
+**Two scenes stay shared** (Daino, 2026-12-11): the start on Veldin, where the planet cannot be left yet and Ratchet
+meeting Clank is everyone's, and the finale. These are played as in synced mode for every player in the room.
+
 This needs the game mode, the camera and the HUD to become per player while the scene's actors stay world state.
 Today's player contexts already hold the camera; M4's scenes started in another player's context are the start. The
 second probe (F4) maps what mode 2 and 6 change: the scene's moby updates, the camera, input, HUD, the dialog stream,
 the music. Expected hard parts: scenes that move the hero (the scene's player teleported), scenes that load or change
 level, and the dialog stream heard positionally instead of full volume.
 
+## 7b. Free mode: the end of the game
+
+The finale ends the game for everyone (Daino, 2026-12-11):
+- The players on the finale's planet see the final scene together (a shared scene, above).
+- The others do not see the final scene. Every player then sees the credits, which can be loaded from anywhere.
+- After the credits, the New Game+ question (yes / no) is asked of the host (or of the player who finished the game).
+  The others see the same box with "<name> is choosing..." in place of the buttons, and follow the answer.
+
 ## 8. Synced mode: shared inventory, shared menus
 
 Synced is today's play with two changes:
 - **One inventory.** Weapons, ammo and bolts are shared: the player contexts stop swapping the inventory pieces and
   the bolts; each player keeps their own hero, position, health and camera. A pickup by anyone fills the one
-  inventory; a weapon bought by anyone is everyone's. (Health stays per hero, as each hero can die; to confirm.)
+  inventory; a weapon bought by anyone is everyone's. Health stays per hero (Daino, 2026-12-11).
 - **Menus for all.** The pause menu and the Vendor opened by any player are shown to everyone: the world holds, every
   view shows the menu, and the player who opened it drives it (S4 already lets them drive it; the other views showing
   it is the new part).
+
+**Deaths: a countdown** (synced only; Daino, 2026-12-11, as Deadlocked's Gladiator co-op). When a player dies, a
+countdown starts and is shown to everyone. If another player is still alive when it ends, the dead player comes back
+beside them (today's revive). If every player is dead before it ends, the level is soft reset: everyone starts again
+from the last checkpoint, as the original's death does with one hero. Free mode keeps today's rules (a dead player
+comes back beside another player in the room, or at the checkpoint when alone).
 
 ## 9. Milestones
 
@@ -139,24 +156,27 @@ Synced is today's play with two changes:
 |---|---|---|
 | F0 | probe: the progress map (save block and level records: which ranges are progress, player, world; each item sorted) | a table in this document from a PC run across three planets |
 | S1 | synced: one inventory and bolts (a switch on the contexts' swap list), menus shown to everyone | split screen and net: a pickup by P2 shows in P1's inventory; P2's pause shows in every view; 0 desyncs |
+| S2 | synced: the death countdown (revive beside a living player when it ends, the level's soft reset when everyone died) | local and net: P2 dies, P1 survives: P2 back after the countdown; both die: soft reset; 0 desyncs |
 | F1 | engine: progress events (rac-engine online.md 9.21: kinds, merge rules, the host's log, the join's snapshot) | engine tests: four machines, events at random, every machine's merged state equal |
 | F2 | engine: rooms (a lockstep over a subset of the session's members; several at once) | engine tests: two rooms, a member moving between them |
 | F3 | rac1 free mode: each machine on its own planet, progress events for gold bolts, planets, items applied at load | two PCs on two planets: a gold bolt got on one is in the other's save and menu |
 | F4 | rac1 rooms: same planet = today's lockstep by drop-in; travel = leave, load, join | two players meet on a planet, play, one leaves |
 | F5 | free mode menus: quick-select without pause, native pause and Vendor pages | in a room, one opens the Vendor and buys while the other fights; 0 desyncs |
 | F6 | live appliers (a gold bolt vanishing in the world when another player gets it), events at a tick in rooms | the bolt disappears in front of a player |
-| F7 | probe and build of in-world cutscenes (section 7) | the other player walks around while the scene plays, sees and hears it |
+| F7 | probe and build of in-world cutscenes (section 7), the Veldin start and the finale kept shared | the other player walks around while the scene plays, sees and hears it |
+| F8 | the end of the game for everyone (7b): the credits on every machine, New Game+ asked of the host, "is choosing" elsewhere | the finale on one planet, the other player elsewhere: both see the credits and the answer |
 
 Order: F0 and S1 first (small, and S1 finishes synced, which the split screen needs). Then F1-F4, the base of free
 mode. F5-F7 after. The menus (U4-U6) gain the mode choice when they are built: U4 can start in parallel with F0.
 
-## 10. Open questions
+## 10. Answered (Daino, 2026-12-11)
 
-- Synced: is health per hero (assumed) or shared too?
-- Free: are gadgets that open the story progress (shared, assumed) or the player's?
-- Free: when the players are all on different planets and one finishes the game's last boss, does the ending play for
-  everyone?
-- Free: the room's host leaving mid-room (section 4) costs a short hold for the others; acceptable?
+- Synced: health is per hero.
+- Free: gadgets count for everyone.
+- Free: the ending triggers for everyone (7b).
+- Free: a short hold when a room's host leaves is fine.
+- Shared scenes in free mode: only the Veldin start and the finale.
+- New: synced mode's death countdown (section 8, S2).
 
 ## 11. Built
 
