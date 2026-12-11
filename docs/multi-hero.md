@@ -1019,3 +1019,36 @@ and sent again in front of the missing ones. Fixed in rac-engine `claude/project
 `docs/online.md` 9.19): a cumulative acknowledgement (capability `engine.cumulative_ack`), an answer during a batch,
 gentler resends, 4 MiB socket buffers. A timeout now says how long the peer was silent; `dev_net_play` prints that detail
 with a member's leaving and the session's end. rac1 builds against that engine branch (`-DRAC_ENGINE_DIR`).
+
+## 32. M4, the rules for two: deaths first
+
+`ff225f8` + the engine's fix (rac-engine d955e15, section 31) are the stable build: windowed joins 5 of 5, both heroes'
+views at 60 fps, 0 desyncs, each window following its own player. M4 starts.
+
+**Deaths** (`deaths_check` in `dev_multi_hero.cpp`, after both heroes' frames). A hero is lost when its respawn flag
+(+0x20b1) is set: at the end of the death (hero_input.cpp), or when it leaves the map (hero_update.cpp). In the original
+`overlay_frame_end` then restarts the level, which with two heroes takes the living one back too, and player 2's flag,
+in its context, was read by nothing: player 2 stayed down for good. Now, while the other hero lives:
+
+- the lost hero's context becomes the living one's copy, as `place` makes player 2 at a level's start: every range but
+  the pad and the player part (inventory, bolts, the health's most stay its own); the item links in its hero block name
+  its own item mobys (`g.copies`, kept by `place`); its moby a copy of the living one's (so the effect table's nodes and
+  the moby's +0x64 list agree, the M2 hang's lesson); 1.5 units aside on x; its health its own most; the flag clear;
+- player 1 lost: the same with the roles exchanged (player 2 swapped in, player 1's context rebuilt from it, swapped
+  back), so `overlay_frame_end` finds the flag clear and the level does not restart;
+- both lost in the same frame: the original's restart (player 2 placed again after the load, as before).
+
+The death's own fade (`screen_fade`, a blocking black-out inside the frame) runs as before, on every machine alike. It
+all reads the simulation's bytes only, so the machines agree. `RAC1_MULTIHERO_DEATH=level` keeps the original rule.
+`RAC1_MULTIHERO_KILL=<player>:<n>` makes a player lost at player 2's n-th frame since it was placed, for testing (a local
+count; over the network only when both machines placed player 2 at the same tick, as `enter_playing` does).
+
+**Next, in order.**
+1. Enemies targeting the nearest living player: the classes read `hero_view()` during `moby_updates` with player 1 in
+   place. A first cut per class family: the enemies whose target is the hero's position words (pos +0x80, the moby 0
+   links) get, for their update, the nearest player's position swapped in (the footprint's read side names the readers).
+2. Pickups (bolts, ammo, nanotech) to whoever touches them: the pickup code tests the hero's distance; it runs once
+   per frame with player 1 in place, so player 2 picks up nothing today. A second pass of the pickup tests with player
+   2 swapped in, crediting player 2's context.
+3. Cutscenes and level exits: the host's player triggers them; player 2 is parked (hidden, not updated) during mode 2
+   and follows to the next planet (placed again after the load, already done).

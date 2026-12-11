@@ -122,6 +122,12 @@ struct State {
     uint64_t put_back_coll[5] = {};   // (bytes the drawing changed in each of coll_ranges' ranges, put back)
     unsigned long long since_place = 0, logged_at = 0;  // (player 2's gameplay frames since it was placed: the parts' lines)
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
+    // M4 (docs/multi-hero.md 32): a death puts the dead hero back beside the living one, no level restart
+    bool soft_death = true;           // RAC1_MULTIHERO_DEATH=level: the original's restart for player 1, player 2 stays down
+    std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and player 2's copies: place)
+    unsigned long long deaths[3] = {};  // (by player: put back beside the other)
+    int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
+    unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
 } g;
 
@@ -343,6 +349,7 @@ bool place() {
             if (c.first == v) return c.second;
         return v;
     };
+    g.copies = copies;
     for (const auto& c : copies)  // (a copy's words naming an original: its copy)
         for (uint32_t i = 0; i < kMobySize; i += 4) {
             const uint32_t v = lwu(c.second + i);
@@ -421,6 +428,65 @@ void swap_player2() {
 
 bool g_inside = false;
 
+// M4's deaths (docs/multi-hero.md 32). The original restarts the level when the hero is lost (+0x20b1 set by the death's
+// end, hero_input.cpp, or by leaving the map, hero_update.cpp): with two heroes that would take the living one back too.
+// Instead the lost hero (in player 2's context here) becomes the living one's copy (in place): every range but the pad
+// and the player part (inventory, bolts, the health's most), the item links its own mobys, its moby a copy of the living
+// one's (as place: the effect table's nodes and the moby's links agree), 1.5 units aside, its health its own most. From
+// the simulation's bytes only: the same on every machine.
+// `p1_dead`: player 1 lost, swapped out (player 2 in place): its item links name player 1's originals again
+void revive_ctx_from_place(bool p1_dead) {
+    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    for (size_t i = 0; i < kCount; ++i) {
+        if (kList[i].part != 0 || kList[i].lo == kPad || g.at[i] == 0 || g.ctx[i].empty()) continue;
+        copy_in(g.at[i], g.ctx[i], kList[i].size);
+    }
+    for (uint32_t o : owned_word_offsets()) {
+        uint32_t v;
+        std::memcpy(&v, g.ctx[1].data() + o, 4);
+        for (const auto& c : g.copies) {
+            if (v == (p1_dead ? c.second : c.first)) {
+                v = p1_dead ? c.first : c.second;
+                break;
+            }
+        }
+        std::memcpy(g.ctx[1].data() + o, &v, 4);
+    }
+    moby_copy(g.moby, m0);
+    float x;
+    std::memcpy(&x, g.ctx[1].data() + (kHeroPosX - kHero), 4);
+    x += 1.5f;
+    std::memcpy(g.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
+    for (size_t i = 0; i < kCount; ++i) {  // (the health: the lost one's own most)
+        if (kList[i].part != 6 || g.ctx[i].size() < 4) continue;
+        std::memcpy(g.ctx[1].data() + 0x22a8, g.ctx[i].data(), 4);
+    }
+    g.ctx[1][0x20b1] = 0;  // (the respawn flag: the living one's is clear)
+}
+// after both heroes' frames: a lost hero while the other lives
+void deaths_check() {
+    if (!g.soft_death) return;
+    const bool p1_lost = hero_view().respawn != 0;
+    const bool p2_lost = g.ctx[1].size() == kHeroSize && g.ctx[1][0x20b1] != 0;
+    int32_t p2_health = 0;
+    if (g.ctx[1].size() == kHeroSize) std::memcpy(&p2_health, g.ctx[1].data() + 0x22a8, 4);
+    if (p2_lost && !p1_lost && hero_view().health > 0) {
+        revive_ctx_from_place(false);
+        ++g.deaths[2];
+        std::fprintf(stderr, "[multihero] game frame %llu: player 2 lost: put back beside player 1 (%llu times)\n", g.game_frame,
+                     g.deaths[2]);
+    } else if (p1_lost && !p2_lost && p2_health > 0) {
+        // (player 1 lost, player 2 living: the same with the roles exchanged, so the level does not restart: overlay_frame_end
+        // reads player 1's flag, clear again)
+        swap_player2();
+        revive_ctx_from_place(true);
+        swap_player2();
+        ++g.deaths[1];
+        std::fprintf(stderr, "[multihero] game frame %llu: player 1 lost: put back beside player 2 (%llu times)\n", g.game_frame,
+                     g.deaths[1]);
+    }
+}
+
 // frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame
 void extra_heroes() {
     if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)
@@ -442,6 +508,12 @@ void extra_heroes() {
     hero_frame_update();
     camera_update();
     swap_player2();
+    if (g.kill_player != 0 && g.since_place + 1 == g.kill_at) {  // (testing: as the death's end or leaving the map does)
+        if (g.kill_player == 1) sb(kHero + 0x20b1, 1);
+        else if (g.ctx[1].size() == kHeroSize) g.ctx[1][0x20b1] = 1;
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d made lost (RAC1_MULTIHERO_KILL)\n", g.game_frame, g.kill_player);
+    }
+    deaths_check();
     g_inside = false;
     ++g.runs;
     ++g.since_place;
@@ -1421,6 +1493,11 @@ void dev_multi_hero(unsigned long long game_frame) {
     if (g.on < 0) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
+        if (const char* v = std::getenv("RAC1_MULTIHERO_DEATH")) g.soft_death = std::strcmp(v, "level") != 0;
+        if (const char* v = std::getenv("RAC1_MULTIHERO_KILL"); v != nullptr && std::strchr(v, ':') != nullptr) {
+            g.kill_player = std::atoi(v) == 2 ? 2 : 1;
+            g.kill_at = std::strtoull(std::strchr(v, ':') + 1, nullptr, 10);
+        }
         if (const char* v = std::getenv("RAC1_MULTIHERO_HUD")) {
             g.hud_own = std::strcmp(v, "own") == 0;
             g.hud_player = std::atoi(v) == 2 ? 2 : 1;
