@@ -308,6 +308,7 @@ void ascii_copy(char* out, size_t size, const std::string& in) {
     }
     out[n] = 0;
 }
+bool g_close_on_play = false;  // (a join from the game's Join page: this page closed once the game plays together)
 struct JoinGame {
     bool lan;
     std::string what;  // (the LAN game's address, or the recent code / address)
@@ -327,8 +328,9 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         if (!g.compatible || g.full()) continue;
         const std::string name = g.info.empty() ? g.address.to_string() : std::string(g.info.begin(), g.info.end());
+        // (the menu's box holds about 12 letters: the name's first 8, then the players)
         char line[64];
-        std::snprintf(line, sizeof line, "%s  %u/%u", name.c_str(), g.players, g.max_players);
+        std::snprintf(line, sizeof line, "%.8s %u/%u", name.c_str(), g.players, g.max_players);
         ascii_copy(names[g_join_games.size()], 64, line);
         kinds[g_join_games.size()] = 1;
         g_join_games.push_back({true, g.address.to_string(), false});
@@ -338,7 +340,14 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         bool listed = false;  // (a recent address already on the local network's list)
         for (const JoinGame& j : g_join_games) listed = listed || (j.lan && !r.code && j.what == r.what);
         if (listed) continue;
-        ascii_copy(names[g_join_games.size()], 64, r.what);
+        // (an address without its port, its last 12 letters: the box is narrow)
+        std::string shown = r.what;
+        if (!r.code) {
+            const size_t colon = shown.rfind(':');
+            if (colon != std::string::npos && shown.find(':') == colon) shown.resize(colon);
+            if (shown.size() > 12) shown = shown.substr(shown.size() - 12);
+        }
+        ascii_copy(names[g_join_games.size()], 64, shown);
         kinds[g_join_games.size()] = 0;
         g_join_games.push_back({false, r.what, r.code});
     }
@@ -352,7 +361,8 @@ void join_pick(int32_t i) {
         do_join(j.what.c_str());
         if (j.lan) recent_add(false, j.what);
     }
-    g_open = true;  // (the page shows the join's progress)
+    g_open = true;  // (the page shows the join's progress, closed once in play)
+    g_close_on_play = true;
 }
 
 // ---- G4: the pause menu's Multiplayer page (src/game/enhance/mp_menu.cpp) ----
@@ -505,6 +515,11 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         g_local_cross_was = cross;
     }
     menu_choice_apply();
+    if (g_close_on_play) {  // (G6: the join from the game's Join page done, or given up)
+        const NetPlayStatus ps = net_play_status();
+        if (ps.playing && ps.phase == "playing") g_open = false, g_close_on_play = false;
+        else if (ps.word == NetWord::kFailed || ps.word == NetWord::kSessionEnded) g_close_on_play = false;
+    }
     {  // (the save chosen on the title is for the join it was made for: dropped once back offline in a game, not while U2
        // travels to the host's planet)
         Lobby& p = lobby();

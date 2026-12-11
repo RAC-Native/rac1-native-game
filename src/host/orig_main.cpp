@@ -2230,8 +2230,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
         // RAC1_SIM_KB=<from>:<to>:<keys>[;...]: (G3b, the keyboard as another local player) the keys (letters and digits,
         // GLFW's codes; space ' ' as '_') held in the game frames from..to-1, made the keyboard player's packet when a
         // player has the keyboard (host_input g_keyboard_reserved), as pad_packet makes it from the real keys
-        if (hi::g_keyboard_reserved) {
-            static const char* sim_kb = std::getenv("RAC1_SIM_KB");
+        if (static const char* sim_kb_set = std::getenv("RAC1_SIM_KB"); sim_kb_set != nullptr) {
+            static const char* sim_kb = sim_kb_set;
             hi::HostState kb;
             for (const char* p = sim_kb; p != nullptr && *p != 0;) {
                 unsigned long long f0 = 0, f1 = 0;
@@ -2244,7 +2244,9 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
                 p = std::strchr(p, ';');
                 if (p != nullptr) ++p;
             }
-            hi::to_packet(hi::compute(g_bindings, kb, false), hi::g_keyboard_packet);
+            // (also a press for a player choosing its device, G6: the listen takes it)
+            hi::g_keys_any = std::any_of(kb.keys.begin(), kb.keys.end(), [](bool k) { return k; });
+            if (hi::g_keyboard_reserved) hi::to_packet(hi::compute(g_bindings, kb, false), hi::g_keyboard_packet);
         }
         static const char* sim_item = std::getenv("RAC1_SIM_ITEM");
         for (const char* p = sim_item; p != nullptr && *p != 0;) {

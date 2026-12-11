@@ -535,4 +535,10 @@ Daino wants every multiplayer page to look like the game's own. First the two us
   "Press a button..."), the page stays. Player 1 keeps the rest. Hooks `local_players`, `device`, `device_listen`.
 - Layout: lists now hold up to 6 entries (EE block 0xdb000: pages 0..0xe00, button 0xe00, lists 0xe80 + 0x100 each,
   texts 0xa0 each after them); texts with ids I_DYN.. are made at each showing (`g_dyn`).
+- PC runs on 3b95163: the list's box holds about 12 letters (centred, clipped at both edges beyond). Every entry is now
+  12 letters or fewer in all five languages: Together / Free became Co-op / Free ("Host co-op", "Host free"; the helps
+  keep the long words), players' devices "P2: Keyboard" / "P2: Auto" / "P2: Pad 1" / "P2: Press...", LAN games the
+  name's first 8 letters and the players, recent addresses without the port (their last 12 letters), "Code / IP".
+- A join from the Join page closes the old page once the game plays together (it stays open on a failure).
+- Testing the listen: `RAC1_SIM_KB` keys also count as a press for it.
 - Next: the lobby (code shown, players, remove, close / leave) and the room pause / Vendor pages in the same style.
