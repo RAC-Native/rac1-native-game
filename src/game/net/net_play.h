@@ -65,10 +65,26 @@ void net_play_pump();
 // record not here yet); true: the packet and the PC actions are now every machine's same record for this frame
 bool net_game_frame(unsigned long long game_frame);
 // what the Online tab shows (dev_net_lobby.cpp draws it)
+// what the play says to the player, as a kind and a number (the Multiplayer page words it in the player's language,
+// mp_texts.h; NetPlayStatus::message keeps the English line for the logs and the debug tools)
+enum class NetWord : uint8_t {
+    kNone = 0,
+    kGoingToHost,     // arg: the host's level; this machine travels there, then joins (U2)
+    kGoThereFirst,    // arg: the host's level; this machine cannot travel there by itself
+    kWaitingQuiet,    // waiting for a quiet moment (in play, no dialog) to join
+    kRemovedAtStart,  // the host removed this machine at the start (not on its level)
+    kSessionEnded,    // the session ended; the game goes on offline
+    kRemovedPlayer,   // the host: a joining player removed (arg: its level)
+    kFailed,          // joining failed (message: the detail)
+};
 struct NetPlayStatus {
     bool active = false;       // a play started (any phase but off)
     std::string phase;         // its phase's name
     std::string message;       // the last word for the player (a wait, a refusal, a failure)
+    NetWord word = NetWord::kNone;  // the same, for the page's own words (NetWord)
+    int32_t word_arg = 0;
+    int paused_by = 0;              // heroes: the player whose pause menu holds every machine now (1 player 1), 0 none
+    int my_player = 0;              // heroes: this machine's (first) player
     NetDriver driver = NetDriver::kHost;
     uint64_t pages_moved = 0;  // the state transfer's pages
     bool playing = false;      // the lockstep made (tick valid)

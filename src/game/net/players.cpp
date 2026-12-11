@@ -3261,6 +3261,8 @@ std::vector<uint8_t> players_own_part() { return g_own_part.empty() ? part_of_ow
 
 void players_set_own_part(const std::vector<uint8_t>& part) { g_own_part = part; }
 
+int players_menu_player() { return g.menu_player != 0 ? g.menu_player : 1; }
+
 bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why) {
     if (slot < 0 || slot >= save_system::kSlots) {
         why = "no such slot";

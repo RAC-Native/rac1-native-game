@@ -217,6 +217,8 @@ struct Play {
     bool advanced_taken = false;         // a guest: the host's Advanced settings taken (advanced_net_begin) until the end
     NetDriver driver = NetDriver::kHost;
     std::string message;
+    NetWord word = NetWord::kNone;  // (the message for the page: NetWord)
+    int32_t word_arg = 0;
     // the host: the guests' page hashes, by member
     std::map<uint8_t, std::vector<uint8_t>> requests;
     size_t guests = 0;
@@ -303,6 +305,7 @@ void reset_locked() {
     if (g.advanced_taken) advanced_net_end();
     g.advanced_taken = false;
     g.message.clear();
+    g.word = NetWord::kNone;
     g.requests.clear();
     g.guests = 0;
     g.blocks.clear();
@@ -335,9 +338,16 @@ void reset_locked() {
     g.kept.clear();
 }
 
+// the page's word for the message (NetWord)
+void say(NetWord w, int32_t arg = 0) {
+    g.word = w;
+    g.word_arg = arg;
+}
+
 void fail(const std::string& why) {
     g.phase = Phase::kFailed;
     g.message = why;
+    say(NetWord::kFailed);
 }
 
 const char* phase_name(Phase p);
@@ -392,6 +402,7 @@ void on_event(const SessionEvent& e) {
                 g.message = "the host is on level " + std::to_string(level) +
                             (travel_to(static_cast<int32_t>(level)) ? ": going there, then asking again"
                                                                     : ": asking again once this machine is there");
+                say(NetWord::kGoingToHost, static_cast<int32_t>(level));
                 g.phase = Phase::kGuestSend;
                 g.send_after = g.game_frame + 30;  // (half a second of play alone before the next ask)
             } else if (e.type == kMsgRefuse && !g.session->is_host() && e.data.size() >= 4) {
@@ -401,10 +412,12 @@ void on_event(const SessionEvent& e) {
                     g_travel.rejoin = true;
                     g.leave_now = true;
                     g.message = "the host's game is on level " + std::to_string(level) + ": going there, then joining again";
+                    say(NetWord::kGoingToHost, static_cast<int32_t>(level));
                     std::printf("[net] game frame %llu: refused, the host on level %u: going there, then joining again\n", g.game_frame, level);
                     std::fflush(stdout);
                 } else {
                     fail("the host is on level " + std::to_string(level) + ": go there first (Levels tab), then start again");
+                    say(NetWord::kGoThereFirst, static_cast<int32_t>(level));
                 }
             }
             break;
@@ -423,6 +436,8 @@ void on_event(const SessionEvent& e) {
             g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
                             ? std::string("the host removed this machine at the start: every machine must be on the host's level")
                             : std::string("the session ended: ") + reason_name(e.reason) + "; the game goes on offline";
+            say((g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked ? NetWord::kRemovedAtStart
+                                                                                                         : NetWord::kSessionEnded);
             std::printf("[net] game frame %llu: the session ended for this machine (%s%s%s) in phase '%s'\n", g.game_frame,
                         reason_name(e.reason), e.detail.empty() ? "" : ": ", e.detail.c_str(), phase_name(g.phase));
             std::fflush(stdout);
@@ -816,6 +831,7 @@ bool travel_to(int32_t level) {
 // same tick from the same memory
 void enter_playing() {
     g.phase = Phase::kPlaying;
+    say(NetWord::kNone);  // (the waits are over)
     // (a level load while playing clears the spawned mobys' pvars: what was there before differs between machines that
     // drew different views, docs/multi-hero.md 48)
     g_level_load_clear_spawn_pvars = true;
@@ -893,6 +909,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
         else g.session->kick(member);
         g.message = "member " + std::to_string(member) + " removed: on level " + std::to_string(their_level) + ", this game on " +
                     std::to_string(s.level) + " (or its transfer failed)";
+        say(NetWord::kRemovedPlayer, static_cast<int32_t>(their_level));
         return Served::kRefused;
     };
     const size_t hashes_end = 8 + static_cast<size_t>(s.n) * 8;
@@ -1303,7 +1320,7 @@ bool net_game_frame(unsigned long long game_frame) {
         case Phase::kGuestSend:
             // (U2: on its way to the host's level, the game alone until it is there and quiet)
             if (g_travel.level >= 0 && !travel_there()) {
-                if (!g.waited_quiet) g.message = "going to the host's level " + std::to_string(g_travel.level);
+                if (!g.waited_quiet) g.message = "going to the host's level " + std::to_string(g_travel.level), say(NetWord::kGoingToHost, g_travel.level);
                 g.waited_quiet = true;
                 return true;
             }
@@ -1318,7 +1335,7 @@ bool net_game_frame(unsigned long long game_frame) {
             // the transfer replaces its whole state, a cutscene or dialog included. o3 held the host ~780 frames on the
             // quiet wait, multiplayer-menus.md 5)
             if (!(g.drop_in ? ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 : transfer_quiet()) || game_frame < g.send_after) {
-                if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the hashes";
+                if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the hashes", say(NetWord::kWaitingQuiet);
                 g.waited_quiet = true;
                 return true;
             }
@@ -1333,7 +1350,7 @@ bool net_game_frame(unsigned long long game_frame) {
                 // == 3 in cutscene_start, would then wait for ever. Until then the host plays on alone: the guests'
                 // hashes are compared with the pages as they are when it serves)
                 if (!transfer_quiet()) {
-                    if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the state";
+                    if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the state", say(NetWord::kWaitingQuiet);
                     g.waited_quiet = true;
                     return true;
                 }
@@ -1441,6 +1458,12 @@ NetPlayStatus net_play_status() {
     st.active = g.phase != Phase::kOff;
     st.phase = phase_name(g.phase);
     st.message = g.message;
+    st.word = g.word;
+    st.word_arg = g.word_arg;
+    if (g.driver == NetDriver::kHeroes && g.phase == Phase::kPlaying) {
+        st.my_player = my_player();
+        if (!boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 3) st.paused_by = players_menu_player();
+    }
     st.driver = g.driver;
     st.pages_moved = g.pages_moved;
     st.playing = g.lockstep != nullptr;

@@ -107,6 +107,8 @@ std::vector<uint8_t> players_own_part();
 bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why);
 // the part this machine brings at its next join instead of the bytes in place (empty: the bytes in place again)
 void players_set_own_part(const std::vector<uint8_t>& part);
+// whose Start opened the pause menu or the Vendor now: an extra player's number, else 1 (player 1's, the original's own)
+int players_menu_player();
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);
 // where player 2's part is written (every 600 frames and on players_save_part)

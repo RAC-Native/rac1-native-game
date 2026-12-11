@@ -46,6 +46,13 @@ const char* txt(Txt id) {
     return kTable[i][txt_language()];
 }
 
+const char* txt_level(int32_t level) {
+    static const char* const kNames[19] = {"Veldin", "Novalis", "Aridia", "Kerwan", "Eudora", "Rilgar", "Nebula G34",
+                                           "Umbris", "Batalia", "Gaspar", "Orxon", "Pokitaru", "Hoven", "Gemlik",
+                                           "Oltanis", "Quartu", "Kalebo III", "Drek's Fleet", "Veldin"};
+    return level >= 0 && level < 19 ? kNames[level] : txt(Txt::kTitleScreen);
+}
+
 const char* txt_state(LobbyState s) {
     switch (s) {
         case LobbyState::kIdle: return txt(Txt::kNotConnected);

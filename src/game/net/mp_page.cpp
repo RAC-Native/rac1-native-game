@@ -331,12 +331,37 @@ void banners_draw() {
     }
 }
 
+// U6: "Paused by the host" / "Paused by player N": while another machine's player holds every machine in its pause menu
+// or Vendor (two heroes, synced: the menu is the world's), shown at the top of the screen, under the banners
+void paused_draw() {
+    const NetPlayStatus ps = net_play_status();
+    if (ps.paused_by == 0 || ps.paused_by == ps.my_player) return;
+    char b[128];
+    if (ps.paused_by == 1) std::snprintf(b, sizeof b, "%s", txt(Txt::kPausedByHost));
+    else std::snprintf(b, sizeof b, txt(Txt::kPausedByPlayer), ps.paused_by);
+    static bool logged = false;
+    if (!logged) {  // (once a run: the windowed check's proof)
+        logged = true;
+        std::printf("[mp] banner: %s\n", b);
+        std::fflush(stdout);
+    }
+    ImDrawList* d = ImGui::GetForegroundDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    const float size = ImGui::GetFontSize() * 1.3f, pad = 12.0f;
+    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
+    const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, io.DisplaySize.y * 0.02f), z(a.x + ts.x + 2 * pad, a.y + ts.y + pad);
+    d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.10f, 0.82f)), 8.0f);
+    d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.95f, 0.80f, 0.25f, 0.70f)), 8.0f);
+    d->AddText(ImGui::GetFont(), size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.95f, 0.90f, 0.75f, 1.0f)), b);
+}
+
 }  // namespace
 
 void page_draw() {
     prefs_read();
     banners_step(*lobby().lobby);
     banners_draw();
+    paused_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
     if (!g_open) return;
     Lobby& p = lobby();
@@ -359,7 +384,22 @@ void page_draw() {
         if (!l.end().detail.empty()) ImGui::TextDisabled("%s", l.end().detail.c_str());
     }
     const NetPlayStatus ps = net_play_status();
-    if (ps.active && !ps.message.empty()) ImGui::TextWrapped("%s", ps.message.c_str());
+    if (ps.active && ps.word != NetWord::kNone) {  // (the play's word in the player's language; the English line under it)
+        char b[256];
+        switch (ps.word) {
+            case NetWord::kGoingToHost: std::snprintf(b, sizeof b, txt(Txt::kWordGoingToHost), txt_level(ps.word_arg)); break;
+            case NetWord::kGoThereFirst: std::snprintf(b, sizeof b, txt(Txt::kWordGoThereFirst), txt_level(ps.word_arg)); break;
+            case NetWord::kWaitingQuiet: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordWaitingQuiet)); break;
+            case NetWord::kRemovedAtStart: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordRemovedAtStart)); break;
+            case NetWord::kSessionEnded: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordSessionEnded)); break;
+            case NetWord::kRemovedPlayer: std::snprintf(b, sizeof b, txt(Txt::kWordRemovedPlayer), txt_level(ps.word_arg)); break;
+            default: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordFailed)); break;
+        }
+        ImGui::TextWrapped("%s", b);
+        if (!ps.message.empty() && ps.word == NetWord::kFailed) ImGui::TextDisabled("%s", ps.message.c_str());
+    } else if (ps.active && !ps.message.empty()) {
+        ImGui::TextDisabled("%s", ps.message.c_str());
+    }
     if (ps.desyncs) ImGui::TextColored(ImVec4(1, 0.45f, 0.35f, 1), txt(Txt::kOutOfSync), static_cast<unsigned long long>(ps.desyncs));
     ImGui::Spacing();
 

@@ -22,6 +22,8 @@ const char* txt(Txt id);
 int txt_language();
 // a lobby state's line (Not connected, Connecting ...)
 const char* txt_state(rac::net::LobbyState s);
+// a level's name (the planets keep their names in every language); the title screen's, -1 or past the last
+const char* txt_level(int32_t level);
 // why a lobby ended, for the player (online-ui.md 3's messages); nullptr when it needs no word (this machine left)
 const char* txt_end(const rac::net::LobbyEnd& e);
 

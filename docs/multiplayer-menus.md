@@ -321,10 +321,20 @@ In-play banners: "<name> joined" / "<name> left" at the top of the screen for 4 
 from the lobby's rows compared at each draw while a game is open or joined (not at this machine's own join or leave);
 each logged `[mp] banner: ...`. Drawn with the page (windowed, `--debug-tools` for now).
 
-Not yet: "Paused by the host" (with the host's pause, online-ui.md), and the `[net]` messages of `net_play.cpp` (the
-waits and the trip to the host's planet), which the page shows as they are, in English.
+"Paused by the host" / "Paused by player N": in two heroes (synced), while another machine's player holds every
+machine in its pause menu (game mode 3; whose Start opened it: `players_menu_player`, the same on every machine), a
+line at the top of the screen with a gold border, logged once per run `[mp] banner: Paused by ...`. The Vendor (mode 5)
+is not marked yet.
+
+The play's own words: `net_play` now says each player-facing wait or end as a `NetWord` and a number (going to the
+host's planet, go there first, waiting for a quiet moment, removed at the start, the session ended, a joining player
+removed, joining failed), which the page words in the language with the planet's name; the English line stays in
+`NetPlayStatus::message` for the logs and the Online tab, and under a failure in grey.
 
 Run requested: (u6a) windowed, `--debug-tools`, `RAC1_MP_LANGUAGE=it` (and `de`): the page on the title and in the
 pause menu in that language, no missing glyph (accents); a guest joining and leaving shows both banners; Daino looks
 by hand. (u6b) a join with a wrong code
-(`RAC1_MP_PAGE_SCRIPT=300:open,400:code:ZZZZ-ZZZ`): the page says the code's failure in the language.
+(`RAC1_MP_PAGE_SCRIPT=300:open,400:code:ZZZZ-ZZZ`): the page says the code's failure in the language. (u6c) heroes
+net, windowed guest: the host opens its pause menu: the guest shows "Paused by the host" (`RAC1_MP_LANGUAGE=it`: "In
+pausa dall'host"); a guest started on the title says "La partita è su Novalis: ci si va, poi si entra..." while it
+travels.
