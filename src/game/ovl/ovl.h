@@ -184,6 +184,7 @@ int32_t hero_hurt(int32_t knock);                        // orig: 0x00210ce8
 int32_t hero_item_use();                                 // orig: 0x00227fa0
 void hero_input_update();                                // orig: 0x00229b70
 void hero_lost();                                        // orig: 0x00211250
+extern unsigned long long g_hero_lost_calls;            // (host, testing: hero_lost's calls; the two heroes' hold line, docs/multiplayer-modes.md 13.4)
 void hero_stat_use(uint32_t rec);                        // (inlined in 0x2223f8 / 0x217970)
 void hero_mode3_exit();                                   // orig: 0x0020b930
 void hero_mode_exit();                                    // orig: 0x00210b30

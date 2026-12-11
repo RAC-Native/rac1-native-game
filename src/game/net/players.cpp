@@ -49,6 +49,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/screen_fade.h>
 #include <game/ovl/vendor_tr.h>
 #include <host/host_input.h>
 #include <host/quick_rings.h>
@@ -2663,6 +2664,36 @@ void turn_on(const char* how) {
 
 }  // namespace
 
+// The hold line (docs/multiplayer-modes.md 13.4, run a3: player 1 held in state 0x68 on Aridia's sand with a second hero,
+// not alone): every 30 game frames while player 1 is in a sinking state (0x68 / 0x69 / 0x7b) or its respawn flag is set,
+// and once when it leaves them: what the sinking's rules read (the frames in the state against the lost timer's 170, the
+// bounces, the height +0x2f4, the velocities), the flag, whose context is in place, and how many times hero_lost and the
+// screen fade ran meanwhile (a fade each frame is the frame-time rise the run saw). Host lines only: no simulation byte.
+static void hold_line(unsigned long long game_frame) {
+    static bool was = false;
+    static unsigned long long lost0 = 0, fades0 = 0;
+    if (g.upd_player != 1) return;  // (another's context in place: its Vendor or scene; player 1's bytes are in a slot)
+    const uint32_t st = hero_view().state.as<uint32_t>();
+    const bool now = st == 0x68 || st == 0x69 || st == 0x7b || hero_view().respawn != 0;
+    if (!now && !was) return;
+    if (now && was && game_frame % 30 != 0) return;
+    if (!was) {
+        lost0 = g_hero_lost_calls;
+        fades0 = g_screen_fades;
+    }
+    std::fprintf(stderr, "[multihero] game frame %llu: player 1 hold: state 0x%x (prev 0x%x) for %d frames, bounces %d, z %.3f, "
+                         "sand height %.3f, vel z %.3f, move z %.3f, respawn %u, health %d, quicksand %u lava %u; hero_lost %llu, "
+                         "fades %llu since; deaths of player 1 %llu\n",
+                 game_frame, st, static_cast<uint32_t>(hero_view().prev_state.as<int32_t>()),
+                 static_cast<int32_t>(hero_view().state_frames), static_cast<int32_t>(hero_view().bounces),
+                 static_cast<float>(hero_view().pos.z), static_cast<float>(hero_view().float_2f4),
+                 static_cast<float>(hero_view().vel.z), static_cast<float>(hero_view().move_vel.z),
+                 static_cast<unsigned>(hero_view().respawn), static_cast<int32_t>(hero_view().health),
+                 static_cast<unsigned>(hero_view().quicksand), static_cast<unsigned>(hero_view().lava),
+                 g_hero_lost_calls - lost0, g_screen_fades - fades0, g.deaths[1]);
+    was = now;
+}
+
 void players_frame(unsigned long long game_frame) {
     if (g.on < 0) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
@@ -2788,6 +2819,7 @@ void players_frame(unsigned long long game_frame) {
     }
     g.game_frame = game_frame;  // (also while off: the network may turn player 2 on, and its lines name the frame)
     if (g.on == 0) return;
+    hold_line(game_frame);
     for (Player& p : g.ex) {
         if (p.moby != 0 && scene_mode()) p.scene_seen = true;
         // (after a level load the player waits to be placed again: if that takes long, why; the network's run of 530a591

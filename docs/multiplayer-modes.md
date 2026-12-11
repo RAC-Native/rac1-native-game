@@ -477,6 +477,28 @@ Runs requested:
   held in state 0x68; if it still is, the hero's state and position each 60 frames around it (the freeze line).
 - (a4) single player RAC1_RAMHASH equal to the previous build (headless).
 
+### 13.4 Run a3: still held (cc4bd19), the hold line
+
+a3 (windowed, Daino's options, `RAC1_MULTIHERO=2`, P2 idle, `RAC1_MULTIHERO_ISOLATE=1`, shipwalk, GOTO 2@600): player 1
+enters 0x68 on Aridia's sand near frame 2580 and is frozen from 2760 at 198.14 183.60 23.54 to 3240 (camera still,
+update time 6 -> 12 ms from 2820); player 2 health 4 state 0. Alone, with the same options, the hero passes 0x68 at the same
+spot and walks on. So the per-hero statics (13.3) were not the cause.
+
+Reading the rules: 0x68 lets the hero jump out (0x69) on a jump press after 15 + 25 * bounces frames, and after 170
+frames in the state (or 1.2 under the sand's height +0x2f4) the hero is lost (`lost_timer` -> `hero_lost`: a screen fade,
+the respawn flag). 2580 + 170 is about the frame the freeze starts, and a fade run each frame would explain the time
+rise; but a lost player 1 with player 2 alive is put back beside player 2 at once (`deaths_check`, M4), and nothing moved
+him. Not known yet which of the two failed: the line below says it.
+
+- The hold line (`players.cpp hold_line`, any run with the heroes on): every 30 game frames while player 1 is in 0x68 /
+  0x69 / 0x7b or has its respawn flag, and once when it leaves them: `[multihero] game frame N: player 1 hold: state ...
+  for F frames, bounces, z, sand height, vel z, move z, respawn, health, quicksand, lava; hero_lost K, fades J since;
+  deaths of player 1 D`. Host counters only (`g_hero_lost_calls`, `g_screen_fades`): no simulation byte changes.
+
+Runs requested: (a3b) a3 again on this build, the hold lines and every `[multihero]` line from 2400 to 3300; (a3c) the
+same with `RAC1_MULTIHERO_TARGET=p1` (the mobys updated with player 1's context only: the sand's own mobys, if any, then
+see only player 1, as alone).
+
 ## 14. F4: rooms on rac1 (design, 2026-12-11)
 
 Free mode (section 12) plays each machine alone. F4 lets two or more machines on the same planet play there together,

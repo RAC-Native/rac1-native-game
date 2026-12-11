@@ -350,7 +350,10 @@ int32_t hero_hurt(int32_t knock) {
 // and in total (0x15eeac), flag 0x15f5a4 when moby class 0x4d did it on level 15, count the
 // attacker's kind (+0xb0) per level and in total, fade the screen out over 16 frames
 // (0x1f9838, a render loop) and set the respawn flag +0x20b1.
+unsigned long long g_hero_lost_calls = 0;
+
 void hero_lost() {
+    ++g_hero_lost_calls;  // (host only, testing)
     const uint32_t lvl = lwu(0x0015ed84);
     sw(0x0013dfd8 + lvl * 4, lwu(0x0013dfd8 + lvl * 4) + 1);
     sw(0x0015eeac, lwu(0x0015eeac) + 1);
