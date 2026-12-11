@@ -82,6 +82,10 @@ extern MobyUpdateHook g_moby_update_hook;
 // state's lost test firing again each frame must not count or fade again); null: always 0
 using HeroLostHook = int (*)();
 extern HeroLostHook g_hero_lost_hook;
+// orig: (host) the finale's credits about to start (veldin_finale_boss.cpp, step 9, before credits_start_tr): free mode's
+// end of the game for everyone (docs/multiplayer-modes.md 7b, F8); null unless the network's play sets it
+using FinaleCreditsHook = void (*)();
+extern FinaleCreditsHook g_finale_credits_hook;
 [[gnu::always_inline]] inline void frame_moby_update(uint32_t moby) {
     if (__builtin_expect(g_moby_update_hook != nullptr, false)) g_moby_update_hook(moby);
 }

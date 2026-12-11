@@ -787,6 +787,36 @@ game taking the bolt, so it no longer moves the world (`set_byte(..., live = fal
 the bolt once, also when the byte was set already, so in a room every machine does it at the room's tick. The room's
 apply line now reads "a progress event, at the room's tick" (it was "from another room", also for the room's own).
 
+### 15.7 Built: F8, first part: the credits for everyone (rac1)
+
+Section 7b, its first two points. Not yet: the New Game+ question for everyone (the finisher answers its own, as the
+original; the others play on after their credits).
+
+- `g_finale_credits_hook` (frame_stages.h): called by the finale (veldin_finale_boss.cpp, step 9) just before its
+  `credits_start_tr`; null unless free mode (not independent) is on, so single player is unchanged.
+- The machine whose game ended tells every other one, once a session: a guest sends `kMsgEnding` (u8 its member) to the
+  host, and the host sends it to every guest. Each machine of the finale's room runs the finale itself; the first call
+  counts.
+- A machine that hears it (`ending_take`):
+  - Alone: starts the credits at its next frame in play (game mode 0, no load).
+  - In a room: its host adds a room action `kEndingAction` (0x101, id = the member), numbered with F4d's events, and
+    every machine of the room starts the credits at that tick. A room inside a scene or menu at that tick skips it.
+- After the credits each machine is back in its game (the original's credits exit to game mode 0).
+- Testing: `RAC1_FREE_ENDING_AT=<game frame>`: that machine's game ends there (the hook, then its credits).
+- Logs:
+  - `[free] game frame N: this machine's game ended (the finale's credits): every other machine told`
+  - `member M's game ended (the finale's credits)[: to the room's tick]`
+  - `member M's game ended: the credits[, at the room's tick]`
+
+Runs:
+- (f8a) The free pair, rooms off (`RAC1_FREE_ROOMS=0`), the guest with `RAC1_FREE_ENDING_AT=2000`: the guest's credits
+  at 2000, the host's lines and its credits at its next frame in play; both back in play after them.
+- (f8b) The same with the host as the finisher.
+- (f8c) Three machines: a and b in room 1 on one planet, c alone on another with `RAC1_FREE_ENDING_AT`: a and b start
+  the credits at the same room tick, 0 desyncs.
+- (f8d) Single player's hash as before.
+- (f8e) Daino, by hand: the real finale with a guest elsewhere.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

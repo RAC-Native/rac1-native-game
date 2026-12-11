@@ -29,6 +29,7 @@
 #include <game/boot/front_end.h>  // (boot_active, boot_skip_to: a guest on the title goes to the host's level)
 #include <game/lib/libcdvd.h>
 #include <game/ovl/cutscene.h>      // (level_exit_to)
+#include <game/ovl/credits_tr.h>    // (credits_start_tr: F8, the end of the game for everyone)
 #include <game/ovl/level_change.h>  // (level_change_request)
 #include <game/lib/libmc.h>
 #include <host/sim_state.h>
@@ -98,7 +99,12 @@ enum : uint32_t {
                                          // to number as the events (kMsgApply) and run at its tick on every machine
     kMsgMode,                            // host -> every guest (G4b): u8 1 free mode, 0 together: the host closes this session
                                          // to open its game again in that mode; the guests join again (mp_page)
+    kMsgEnding,                          // free mode (F8, docs/multiplayer-modes.md 7b): u8 the member whose game ended (the
+                                         // finale's credits): a guest's to the host, the host's to every guest; each machine
+                                         // not in that finale starts the credits (alone at its next frame in play, in a room
+                                         // at a tick: kEndingAction)
 };
+constexpr uint16_t kEndingAction = 0x101;  // (a room's action, F8: the credits started at the tick; id the member who finished)
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
 
@@ -243,6 +249,9 @@ struct Play {
     // heroes do (driver kHeroes while in the room), with a Lockstep over the room's members. 0: alone
     bool free_mode = false;              // the session is free mode (Progress and Presence stay while in a room)
     bool independent = false;            // free mode's independent form (16): no Progress, no rooms, the directory only
+    bool ending_seen = false;            // F8: the end of the game already told here (once a session)
+    bool ending_pending = false;         // F8, alone: the credits to start at the next frame in play
+    uint8_t ending_by = 0;               // F8: the member whose game ended
     uint8_t room = 0;                    // the room's id (its level + 1), 0 none
     int mode_notice = 0;                 // a guest: the host's kMsgMode came (1 together, 2 free), 0 none
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
@@ -350,6 +359,9 @@ void reset_locked() {
     g.presence_logged = 0;
     g.free_mode = false;
     g.independent = false;
+    g.ending_seen = g.ending_pending = false;
+    g.ending_by = 0;
+    g_finale_credits_hook = nullptr;
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
@@ -436,6 +448,39 @@ void take_parts_body(const std::vector<uint8_t>& d) {
     }
 }
 
+// F8 (docs/multiplayer-modes.md 7b): the end of the game told here, once a session. A machine in a room hands it to
+// the room's tick (its host numbers it as an action; the others wait for that); alone, the credits at the next frame in
+// play (net_game_frame). The machines of the finale's own room are in their credits already (their world's)
+void ending_take(uint8_t by) {
+    if (g.ending_seen) return;
+    g.ending_seen = true;
+    g.ending_by = by;
+    std::printf("[free] game frame %llu: member %u's game ended (the finale's credits)%s\n", g.game_frame, static_cast<unsigned>(by),
+                g.room != 0 ? (lead() ? ": to the room's tick" : ": the room's host gives the tick") : "");
+    std::fflush(stdout);
+    if (g.room != 0) {
+        if (lead()) g.actions.push_back(ProgressEvent{kEndingAction, by, 0});
+        return;
+    }
+    g.ending_pending = by != g.session->member();
+}
+// the finale's credits about to start on this machine (g_finale_credits_hook, on the game's thread in its frame): every
+// other machine told (a guest through the host). Each machine of the finale's room calls it: the first one counts
+void finale_credits_locked() {
+    if (!g.free_mode || g.independent || g.session == nullptr || g.ending_seen) return;
+    const uint8_t me = g.session->member();
+    g.ending_seen = true;
+    g.ending_by = me;
+    std::printf("[free] game frame %llu: this machine's game ended (the finale's credits): every other machine told\n", g.game_frame);
+    std::fflush(stdout);
+    if (g.session->is_host()) g.session->send(kAllMembers, Channel::kReliable, kMsgEnding, &me, 1);
+    else g.session->send(kHostMember, Channel::kReliable, kMsgEnding, &me, 1);
+}
+void finale_credits() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    finale_credits_locked();
+}
+
 void on_event(const SessionEvent& e) {
     // (free mode in a room: the session's progress and presence messages come through the room's Lockstep too)
     if (g.free_mode && g.progress && g.progress->on_event(e)) return;
@@ -469,6 +514,13 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
                 g.sound_table.assign(e.data.begin() + 12, e.data.end());
                 g.phase = Phase::kGuestApply;
+            } else if (e.type == kMsgEnding && g.free_mode && !e.data.empty()) {
+                // (the host: a guest's end passed on to every guest, once; every machine: its own credits, F8)
+                if (g.session->is_host() && !g.ending_seen) {
+                    const uint8_t by = e.data[0];
+                    g.session->send(kAllMembers, Channel::kReliable, kMsgEnding, &by, 1);
+                }
+                ending_take(e.data[0]);
             } else if (e.type == kMsgMode && !g.session->is_host() && !e.data.empty()) {
                 g.mode_notice = e.data[0] != 0 ? 2 : 1;
                 std::printf("[net] game frame %llu: the host opens its game again in %s mode: this machine joins again\n", g.game_frame,
@@ -1490,6 +1542,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
                     independent ? "each machine its own campaign, nothing shared, no rooms" : "progress shared, rooms on one planet");
         std::fflush(stdout);
         g.free_mode = true;
+        if (!independent) g_finale_credits_hook = finale_credits;  // (F8: this machine's finale ends the game for everyone)
         advanced_world_pause_off(true);  // (F5: nothing pauses the world in free mode, the quick select's pause neither)
         g.phase = Phase::kFree;
         return;
@@ -1782,7 +1835,15 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         if (it == g.room_events.end()) return false;
         if (!apply) continue;
         const ProgressEvent& x = it->second;
-        if (x.kind == kVendorAction) {
+        if (x.kind == kEndingAction) {
+            // (F8: every machine of the room at this tick; a room in the finale itself is in its credits already)
+            if (ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
+                std::printf("[free] game frame %llu: member %u's game ended: the credits, at the room's tick\n", game_frame,
+                            static_cast<unsigned>(x.id));
+                std::fflush(stdout);
+                credits_start_tr(0);
+            }
+        } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
                             static_cast<int32_t>(x.value), game_frame);
         } else if (x.kind < 0x100) {
@@ -1875,6 +1936,25 @@ bool net_game_frame(unsigned long long game_frame) {
         if (g.progress) progress_map_frame(*g.progress, game_frame, g.room == 0);
         room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
+    }
+    {  // (testing: RAC1_FREE_ENDING_AT=<game frame>: this machine's game ends there, as the finale's step 9 would: the hook,
+       // then its own credits; F8)
+        static const unsigned long long ending_at = [] {
+            const char* v = std::getenv("RAC1_FREE_ENDING_AT");
+            return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
+        }();
+        if (ending_at != 0 && game_frame == ending_at && g.free_mode && !g.ending_seen &&
+            ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
+            finale_credits_locked();
+            credits_start_tr(0);
+        }
+    }
+    if (g.phase == Phase::kFree && g.ending_pending && !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 &&
+        ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {  // (F8, alone: the credits at the first frame in play)
+        g.ending_pending = false;
+        std::printf("[free] game frame %llu: member %u's game ended: the credits\n", game_frame, static_cast<unsigned>(g.ending_by));
+        std::fflush(stdout);
+        credits_start_tr(0);
     }
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
         room_step(game_frame);
