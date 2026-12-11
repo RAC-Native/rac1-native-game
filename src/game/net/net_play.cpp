@@ -701,6 +701,8 @@ void ring_print(uint32_t tick) {
 
 void pump_locked() {
     if (g.phase == Phase::kFree && g.progress) {  // (free: the session's events, progress's own taken by it)
+        g.last_pump_us = now_us();  // (the keepalive thread pumps the session when the game does not: a load, run f4c3)
+        g.kept_alive = 0;
         g.session->update(now_us());
         SessionEvent e;
         while (g.session->poll(e))
@@ -1325,6 +1327,21 @@ void keepalive_loop() {
             continue;
         }
         lock_wait_from = 0;
+        // (free mode alone: no lockstep, but the session is still this machine's to keep alive: as the session's host it
+        // also passes on the rooms' traffic between its guests; run f4c3 on b765ca8: the host loading a planet went
+        // silent, its guests' room timed out, "heard 5005 ms ago")
+        if (g.phase == Phase::kFree && g.session && !g.lockstep) {
+            if (g.last_pump_us == 0 || t - g.last_pump_us < 100'000) continue;
+            g.session->update(t);
+            ++g.kept_alive;
+            if (t - g.last_pump_us > 1'000'000 && t - pump_logged > 1'000'000) {
+                std::fprintf(stderr, "[net] the game has not pumped the network for %llu ms (game frame %llu, phase 'free'; kept "
+                                     "alive %llu times)\n", static_cast<unsigned long long>((t - g.last_pump_us) / 1000), g.game_frame,
+                             static_cast<unsigned long long>(g.kept_alive));
+                pump_logged = t;
+            }
+            continue;
+        }
         if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) continue;
         const bool joining = g.phase != Phase::kPlaying;
         if (joining && g.session != nullptr && t - link_logged > 1'000'000) {
