@@ -616,3 +616,19 @@ The game's memory is untouched (host notes only), so single player's state is th
 Runs requested: h3 again (the counter back at 640x240 with the defaults), h1 with `SPLIT_HUD=1` (both halves, each its
 player's HUD: at 1004 the top only, after player 2's death the bottom's health), h5 (16:9 unchanged), and one 4:3
 640x480 run against an earlier shot of the same frame (unchanged).
+
+### 12.18 Runs of 497246a: the HUD words follow the context: worse; reverted
+
+(n) equal to the reference, but (h1) turned the HUD over: player 1's L3 counter showed in the bottom half (player 2's)
+and the health orbs still in the top. So what starts a HUD element is not only the hero's own code in its context: some
+of it runs while another player's context is in place (a moby updated in the nearest player's context reading the
+buttons, for one), and the words in place then are the wrong player's either way. 497246a is reverted: the HUD's words
+are player 1's in the simulation, and each view's `hud_update` (12.12) makes its player's elements from its player's
+state (the bolts' and health elements compare the hero's values with the ones they last showed, hud_elements.cpp).
+
+The orbs in the top half at 1100 and 1200 need not be player 2's: player 2's health was 4 before and after its soft
+death (nothing for its health element to show), and player 1, walking on Novalis, may have been hit. The unsplit
+reference's shots at the same frames tell: if player 1's HUD shows the orbs there too, they are its own.
+
+Runs requested: (h1) on this build (as fee4546) with shots at 1100 and 1200, and the reference (no split,
+`RAC1_MULTIHERO_ISOLATE=1`, same KILL and EXTRA) with shots at 1100 and 1200.
