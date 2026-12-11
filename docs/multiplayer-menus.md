@@ -541,4 +541,12 @@ Daino wants every multiplayer page to look like the game's own. First the two us
   name's first 8 letters and the players, recent addresses without the port (their last 12 letters), "Code / IP".
 - A join from the Join page closes the old page once the game plays together (it stays open on a failure).
 - Testing the listen: `RAC1_SIM_KB` keys also count as a press for it.
-- Next: the lobby (code shown, players, remove, close / leave) and the room pause / Vendor pages in the same style.
+- **Players** (pause menu: Options > Multiplayer > Players, while a game is open): four rows, always the same on every
+  machine (the menu may be the world's, G4b): "P1 name" .. "P4 name" in this machine's words, "-" for an empty slot. The
+  help shows the game's code to the host ("Code K7QM-2XA. Cross removes that player from the game."). The host's Cross on
+  a guest's row removes it (only where the Cross was this machine's in a shared menu); the host's own row and a guest's
+  Cross do nothing. Hooks `net_players`, `net_remove`. The pause Multiplayer page: Off / Co-op / Free (host) or Leave
+  (guest), then Players, then Controllers (Local); in a shared menu the three role rows and Players.
+- Not native yet: the free mode room's pause and Vendor pages. They show while the room plays on (no game pause, so the
+  game's menu code cannot draw them: mode 3 would pause the room's world); they stay ImGui pages for now. Typing a code
+  or an address also stays on the ImGui page.

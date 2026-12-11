@@ -422,6 +422,27 @@ const bool g_menu_hooks_set = [] {
     h.join_games = join_games;
     h.join_pick = join_pick;
     h.shared = menu_shared;
+    h.net_players = [](char (*rows)[64], char* code, int32_t size) {  // (G6: the pause menu's Players page)
+        LobbyModel& l = *lobby().lobby;
+        for (int i = 0; i < 4; ++i) rows[i][0] = 0;
+        for (const LobbyRow& r : l.rows()) {
+            if (r.slot >= 4) continue;
+            char line[64];
+            std::snprintf(line, sizeof line, "P%u %.9s", static_cast<unsigned>(r.slot + 1), r.name.c_str());  // (12 letters: the box)
+            ascii_copy(rows[r.slot], 64, line);
+        }
+        if (size > 0) ascii_copy(code, static_cast<size_t>(size), l.is_host() ? l.code() : std::string());
+    };
+    h.net_remove = [](int32_t slot) {
+        LobbyModel& l = *lobby().lobby;
+        const bool mine = g_local_cross_frame != 0 && g_page_frame - g_local_cross_frame <= 30;
+        if (!l.is_host() || (menu_shared() && !mine)) return;  // (the host's Cross only)
+        for (const LobbyRow& r : l.rows())
+            if (r.slot == slot && !r.host && !r.local && r.member != kNoMember) {
+                do_kick(r.member);
+                return;
+            }
+    };
     h.local_players = [] { return static_cast<int32_t>(players_local_count()); };
     h.device = [](int32_t player, char* pad, int32_t size) -> int32_t {  // (G6: the Controllers page)
         if (players_device_listening() == player) return -1;

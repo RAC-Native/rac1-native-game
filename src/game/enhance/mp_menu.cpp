@@ -39,10 +39,10 @@ namespace {
 MpMenuHooks g_hooks;
 
 // the pages
-enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_COUNT };
+enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_COUNT };
 constexpr uint32_t MPM = 0x000db000u;
 constexpr uint32_t PAGE_SIZE = 0x200;          // a page: +0 the page, +0x90 title, +0xe0 list, +0x130 help label, +0x180 picture
-constexpr uint32_t LISTS = MPM + 0xe80;        // each page's entries (+0), helps (+0x60), pictures (+0x80), 0x100 each
+constexpr uint32_t LISTS = MPM + P_COUNT * 0x200 + 0x80;  // each page's entries (+0), helps (+0x60), pictures (+0x80), 0x100 each
 constexpr uint32_t LIST_SIZE = 0x100;
 constexpr uint32_t STRINGS = LISTS + P_COUNT * LIST_SIZE;  // the texts, made at each lookup
 constexpr uint32_t STRING_SIZE = 0xa0;
@@ -52,8 +52,8 @@ constexpr uint32_t entries_of(uint32_t k) { return LISTS + k * LIST_SIZE; }
 constexpr uint32_t helps_of(uint32_t k) { return entries_of(k) + 0x60; }
 constexpr uint32_t pictures_of(uint32_t k) { return entries_of(k) + 0x80; }
 constexpr uint32_t MAX_ENTRIES = 6;
-constexpr uint32_t BUTTON = MPM + 0xe00;        // G1: the root page's Multiplayer button (a copy of Options')
-constexpr uint32_t BUTTON_ENTRY = MPM + 0xe60;  // its one-entry list (0x18)
+constexpr uint32_t BUTTON = MPM + P_COUNT * PAGE_SIZE;  // G1: the root page's Multiplayer button (a copy of Options')
+constexpr uint32_t BUTTON_ENTRY = BUTTON + 0x60;         // its one-entry list (0x18)
 static_assert(page_at(P_COUNT) <= BUTTON && BUTTON_ENTRY + 0x18 <= LISTS, "the pages, the button and the lists do not overlap");
 static_assert((MAX_ENTRIES + 1) * 0xc <= 0x60 && 0x60 + (MAX_ENTRIES + 1) * 4 <= 0x80 && 0x80 + MAX_ENTRIES * 8 <= LIST_SIZE, "a list's blocks fit");
 
@@ -73,9 +73,12 @@ enum : int32_t {
     I_SPLIT, I_SIDE, I_STACKED, I_GRID, I_HELP_SIDE, I_HELP_STACKED, I_HELP_GRID,
     I_TYPED, I_HELP_TYPED, I_HELP_RECENT, I_HELP_LAN, I_CONTROLLERS, I_HELP_CONTROLLERS, I_HELP_ASSIGN, I_PLAYER_N,
     I_DEV_KEYBOARD, I_DEV_AUTO, I_DEV_PRESS, I_KEEP_PLAYING, I_HOST_OPEN, I_HELP_KEEP, I_HELP_HOST_OPEN,
+    I_PLAYERS_NET, I_HELP_PLAYERS_NET, I_EMPTY_SLOT, I_HELP_REMOVE, I_CODE_FMT,
     I_STATIC_COUNT,
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
-    I_COUNT = I_DYN + static_cast<int32_t>(MAX_ENTRIES)
+    I_PDYN = I_DYN + static_cast<int32_t>(MAX_ENTRIES),  // (the Players page's rows, this machine's words: g_pdyn)
+    I_PHELP = I_PDYN + 4,                                   // (its help: the game's code, what Cross does)
+    I_COUNT = I_PHELP + 1
 };
 static_assert(STRINGS + static_cast<uint32_t>(I_COUNT) * STRING_SIZE <= MPM + 0x4000, "the texts end where the block does");
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
@@ -100,7 +103,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "A game on your local network.", "Controllers", "Choose the device each player on this computer plays with.",
      "Choose, then press any button on the player's controller, or a key for the keyboard.", "P%d: %s",
      "Keyboard", "Auto", "Press...",
-     "Keep playing", "Game open", "Back to the game.", "Only the host opens or closes the game to friends."},
+     "Keep playing", "Game open", "Back to the game.", "Only the host opens or closes the game to friends.",
+     "Players", "Who plays in this game, and the game's code.", "-", "Cross removes that player from the game.", "Code %s. "},
     {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Coop", "Libre",
      "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
@@ -120,7 +124,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Une partie sur votre reseau local.", "Manettes", "Choisissez l'appareil de chaque joueur sur cet ordinateur.",
      "Choisissez, puis appuyez sur un bouton de la manette du joueur, ou une touche pour le clavier.", "J%d: %s",
      "Clavier", "Auto", "Appuyez...",
-     "Continuer", "Ouverte", "Retour au jeu.", "Seul l'hote ouvre ou ferme la partie aux amis."},
+     "Continuer", "Ouverte", "Retour au jeu.", "Seul l'hote ouvre ou ferme la partie aux amis.",
+     "Joueurs", "Qui joue dans cette partie, et son code.", "-", "Croix retire ce joueur de la partie.", "Code %s. "},
     {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Frei",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
@@ -140,7 +145,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Ein Spiel in deinem lokalen Netz.", "Controller", "Waehle das Geraet jedes Spielers an diesem Computer.",
      "Waehlen, dann eine Taste am Controller des Spielers druecken, oder eine Taste der Tastatur.", "S%d: %s",
      "Tastatur", "Auto", "Druecken...",
-     "Weiter", "Spiel offen", "Zurueck zum Spiel.", "Nur der Host oeffnet oder schliesst das Spiel fuer Freunde."},
+     "Weiter", "Spiel offen", "Zurueck zum Spiel.", "Nur der Host oeffnet oder schliesst das Spiel fuer Freunde.",
+     "Spieler", "Wer in diesem Spiel spielt, und sein Code.", "-", "Kreuz entfernt diesen Spieler aus dem Spiel.", "Code %s. "},
     {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Coop", "Libre",
      "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
@@ -160,7 +166,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Una partida en tu red local.", "Mandos", "Elige el dispositivo de cada jugador en este ordenador.",
      "Elige y pulsa un boton del mando del jugador, o una tecla para el teclado.", "J%d: %s",
      "Teclado", "Auto", "Pulsa...",
-     "Seguir", "Abierta", "Volver al juego.", "Solo el anfitrion abre o cierra la partida a los amigos."},
+     "Seguir", "Abierta", "Volver al juego.", "Solo el anfitrion abre o cierra la partida a los amigos.",
+     "Jugadores", "Quien juega en esta partida, y su codigo.", "-", "Equis quita a ese jugador de la partida.", "Codigo %s. "},
     {"Multiplayer", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Coop",
      "Libera", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
@@ -180,7 +187,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Una partita sulla tua rete locale.", "Controller", "Scegli il dispositivo di ogni giocatore su questo computer.",
      "Scegli, poi premi un tasto sul controller del giocatore, o un tasto per la tastiera.", "G%d: %s",
      "Tastiera", "Auto", "Premi...",
-     "Continua", "Aperta", "Torna al gioco.", "Solo l'host apre o chiude la partita agli amici."},
+     "Continua", "Aperta", "Torna al gioco.", "Solo l'host apre o chiude la partita agli amici.",
+     "Giocatori", "Chi gioca in questa partita, e il suo codice.", "-", "Croce rimuove quel giocatore dalla partita.", "Codice %s. "},
 };
 
 struct Entry {
@@ -207,6 +215,7 @@ float g_lift[14] = {};  // each slot's move up at its root place (world units)
 int32_t g_shown = -1;   // the pause page's entries: the state they were made for (-1 none yet)
 int32_t g_players = 2;  // Local: the players chosen (its split chosen next)
 char g_dyn[MAX_ENTRIES][64] = {};  // G6: the texts of the entries made at each showing (I_DYN..)
+char g_pdyn[4][64] = {};           // the Players page's rows (I_PDYN..), this machine's words
 int32_t g_dyn_count = 0;
 uint32_t g_dyn_sum[P_COUNT] = {};  // (each dynamic page's entries as last made: made again when they change)
 int32_t g_join_kinds[MAX_ENTRIES] = {};
@@ -282,6 +291,9 @@ bool page_build(uint32_t k, int32_t title_text, uint32_t parent) {
 // state selected
 // (shared: the world's pause menu, together over the network) the rows' words for this machine's role, as dynamic texts:
 // the rows themselves (count, targets, selection) the same on every machine
+// (from EE memory, not from this machine's flags: a guest gets the host's pages with the game's state, built where it
+// never built them; the menus run in the shared simulation, so every machine must see the same pages: G4b)
+bool page_in_ee(uint32_t k) { return lwu(page_at(k) + 0x40) == list_of(k) && lwu(list_of(k) + 0x34) == entries_of(k); }
 constexpr int32_t SHARED_ROWS = 3;
 bool shared_pause() { return g_hooks.shared != nullptr && g_hooks.shared(); }
 void shared_texts(MpMenuState st) {
@@ -295,21 +307,29 @@ void pause_entries(MpMenuState st) {
     const uint32_t back = OPTIONS_PAGE;
     if (shared_pause()) {
         shared_texts(st);
-        const Entry e[] = {{I_DYN, I_DYN + SHARED_ROWS, back}, {I_DYN + 1, I_DYN + SHARED_ROWS + 1, back}, {I_DYN + 2, I_DYN + SHARED_ROWS + 2, back}};
-        entries_make(P_PAUSE, e, SHARED_ROWS, 0);
+        const Entry e[] = {{I_DYN, I_DYN + SHARED_ROWS, back}, {I_DYN + 1, I_DYN + SHARED_ROWS + 1, back}, {I_DYN + 2, I_DYN + SHARED_ROWS + 2, back},
+                           {I_PLAYERS_NET, I_HELP_PLAYERS_NET, page_at(P_NETPLAYERS)}};
+        entries_make(P_PAUSE, e, page_in_ee(P_NETPLAYERS) ? 4 : 3, 0);
         g_shown = 0x100 + static_cast<int32_t>(st);
         return;
     }
     // (G6: Controllers last, while players on this computer share the screen)
     const bool local = !shared_pause() && g_built[P_CONTROLLERS] && g_hooks.local_players != nullptr && g_hooks.local_players() >= 2;
     const Entry pads = {I_CONTROLLERS, I_HELP_CONTROLLERS, page_at(P_CONTROLLERS)};
+    const Entry people = {I_PLAYERS_NET, I_HELP_PLAYERS_NET, page_at(P_NETPLAYERS)};
+    const bool net = st != MpMenuState::kOff && page_in_ee(P_NETPLAYERS);  // (the Players page while a game is open)
+    Entry e[6];
+    uint32_t n = 0;
     if (st == MpMenuState::kGuest) {
-        const Entry e[] = {{I_LEAVE, I_HELP_LEAVE, back}, pads};
-        entries_make(P_PAUSE, e, local ? 2 : 1, 0);
+        e[n++] = {I_LEAVE, I_HELP_LEAVE, back};
     } else {
-        const Entry e[] = {{I_OFF, I_HELP_OFF, back}, {I_TOGETHER, I_HELP_TOGETHER, back}, {I_FREE, I_HELP_FREE, back}, pads};
-        entries_make(P_PAUSE, e, local ? 4 : 3, static_cast<int32_t>(st));
+        e[n++] = {I_OFF, I_HELP_OFF, back};
+        e[n++] = {I_TOGETHER, I_HELP_TOGETHER, back};
+        e[n++] = {I_FREE, I_HELP_FREE, back};
     }
+    if (net) e[n++] = people;
+    if (local) e[n++] = pads;
+    entries_make(P_PAUSE, e, n, st == MpMenuState::kGuest ? 0 : static_cast<int32_t>(st));
     g_shown = static_cast<int32_t>(st) + (local ? 0x10 : 0);
 }
 
@@ -354,9 +374,6 @@ void controllers_entries(bool force) {
 }
 
 // orig: (none) — enhancement: the page whose list is `w`, P_COUNT for none of ours
-// (from EE memory, not from this machine's flags: a guest gets the host's pages with the game's state, built where it
-// never built them; the menus run in the shared simulation, so every machine must see the same pages: G4b)
-bool page_in_ee(uint32_t k) { return lwu(page_at(k) + 0x40) == list_of(k) && lwu(list_of(k) + 0x34) == entries_of(k); }
 uint32_t page_of_list(uint32_t w) {
     for (uint32_t k = 0; k < P_COUNT; ++k)
         if (w == list_of(k) && page_in_ee(k)) return k;
@@ -472,6 +489,11 @@ bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != 
 uint32_t mp_menu_pause_install(uint32_t parent) {
     if (g_advanced_disabled || !mp_menu_available() || !page_build(P_PAUSE, I_TITLE, parent)) return 0;
     if (g_hooks.local_players != nullptr && page_build(P_CONTROLLERS, I_CONTROLLERS, page_at(P_PAUSE))) controllers_entries(true);
+    if (g_hooks.net_players != nullptr && page_build(P_NETPLAYERS, I_PLAYERS_NET, page_at(P_PAUSE))) {
+        // (four rows always, the same on every machine: the menu may be the world's, G4b; each machine's words in them)
+        const Entry e[] = {{I_PDYN, I_PHELP, 0}, {I_PDYN + 1, I_PHELP, 0}, {I_PDYN + 2, I_PHELP, 0}, {I_PDYN + 3, I_PHELP, 0}};
+        entries_make(P_NETPLAYERS, e, 4, 0);
+    }
     pause_entries(g_hooks.state());
     static bool logged = false;
     if (!logged) std::printf("[mp] pause menu: the Multiplayer page built\n");
@@ -591,6 +613,10 @@ bool mp_menu_choice(uint32_t w) {
                 if (g_hooks.title_join != nullptr) g_hooks.title_join();
             }
             break;
+        case P_NETPLAYERS:
+            std::printf("[mp] pause menu: Players row %d chosen\n", sel);
+            if (g_hooks.net_remove != nullptr) g_hooks.net_remove(sel);
+            break;
         case P_CONTROLLERS:
             if (sel >= 0 && sel < g_dyn_count && g_hooks.device_listen != nullptr) {
                 std::printf("[mp] pause menu: player %d's controller to choose\n", sel + 2);
@@ -631,6 +657,20 @@ uint32_t mp_menu_text(int32_t id) {
         static_cast<int32_t>(lhu(entries_of(P_PAUSE))) == TEXT_FIRST + I_DYN) {
         shared_texts(g_hooks.state());  // (the rows came with the host's state: this machine's words for them)
         g_shown = 0x100 + static_cast<int32_t>(g_hooks.state());
+    }
+    if (static_cast<int32_t>(k) >= I_PDYN && static_cast<int32_t>(k) <= I_PHELP) {  // (the Players page: this machine's words)
+        char code[32] = {};
+        if (g_hooks.net_players != nullptr) g_hooks.net_players(g_pdyn, code, sizeof code);
+        if (static_cast<int32_t>(k) == I_PHELP) {
+            char lead[48] = {};
+            if (code[0] != 0) std::snprintf(lead, sizeof lead, t[I_CODE_FMT], code);
+            const MpMenuState st = g_hooks.state();
+            std::snprintf(p, STRING_SIZE, "%s%s", lead, st == MpMenuState::kTogether || st == MpMenuState::kFree ? t[I_HELP_REMOVE] : t[I_HELP_PLAYERS_NET]);
+        } else {
+            const char* row = g_pdyn[k - static_cast<uint32_t>(I_PDYN)];
+            std::snprintf(p, STRING_SIZE, "%s", row[0] != 0 ? row : t[I_EMPTY_SLOT]);
+        }
+        return STRINGS + k * STRING_SIZE;
     }
     if (static_cast<int32_t>(k) >= I_DYN + SHARED_ROWS && static_cast<int32_t>(k) < I_DYN + 2 * SHARED_ROWS && g_shown >= 0x100) {
         // (shared pause rows' helps: the row's word's own help)

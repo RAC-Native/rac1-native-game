@@ -39,6 +39,11 @@ struct MpMenuHooks {
     // it. Its rows are then the same three everywhere (the sim runs them), each machine showing its own role's words;
     // `choose` gets the row and acts only where the Cross was this machine's
     bool (*shared)() = nullptr;
+    // the pause menu's Players page (G6): slots 1..4's rows ("P1 name", 12 letters at most; empty: no one) and the game's
+    // code ("" when none) in `code` (`size` bytes); and Cross on row `slot` (0..3): the host removes that slot's player
+    // (only where the Cross was this machine's, when the menu is the world's)
+    void (*net_players)(char (*rows)[64], char* code, int32_t size) = nullptr;
+    void (*net_remove)(int32_t slot) = nullptr;
     int32_t (*local_players)() = nullptr;
     int32_t (*device)(int32_t player, char* pad, int32_t size) = nullptr;
     void (*device_listen)(int32_t player) = nullptr;
