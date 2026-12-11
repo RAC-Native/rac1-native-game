@@ -21,6 +21,7 @@ namespace rac1 {
 uint32_t ee_t1_count();   // T1_COUNT read (16 bits)
 void ee_t1_reset();       // T1_COUNT = 0 written
 void ee_t1_vsync();       // a vsync passed: the counter + 0x2580
+void ee_t1_set(uint32_t v);  // (host) the counter set (16 bits): online play's machines alike at a state's frame boundary
 
 }  // namespace rac1
 

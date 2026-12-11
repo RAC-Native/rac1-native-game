@@ -40,6 +40,7 @@
 #include <game/net/free_vendor.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
+#include <runtime/ee/ee_timer.h>
 
 
 namespace rac1 {
@@ -976,6 +977,7 @@ void enter_playing() {
     g_level_load_clear_spawn_pvars = true;
     std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
     std::fflush(stdout);
+    if (!lead()) ee_t1_set(0x2580);  // (as the host at serving_now: the timer 1 alike from the state's frame boundary)
     if (g.driver == NetDriver::kHeroes) {
         players_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes), g.drop_in);
         std::vector<int> mine;  // (this machine's local players, N6: two or more in split screen)
@@ -1001,6 +1003,12 @@ struct Serving {
     std::vector<uint8_t> sound, card, parts, heroes;
 };
 Serving serving_now() {
+    // (the EE's timer 1 is the host program's, not EE memory: it counts the vsyncs since the main loop's last reset,
+    // and overlay_frame adds it to 0x15ed40 and makes the frame's length 0x15f5d4 of it. Not sent with the state, so
+    // the host and its guest set it alike at the state's frame boundary (enter_playing): run s3 control on c76c345
+    // parted at tick 0 in 0x15ed40, the guest's timer one blocking wait ahead). Set to one vsync (0x2580), what a frame
+    // boundary normally holds (the main loop's reset, then its own vsync), so the host's own frame is as it would be
+    ee_t1_set(0x2580);
     Serving s;
     sim_state::flush();
     s.level = ee_read<uint32_t>(kLevelWord);
