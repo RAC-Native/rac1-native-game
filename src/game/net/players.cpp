@@ -1371,13 +1371,25 @@ void retire(Player& p) {
 // player but the one in the hero slot (the scene's) runs its hero frame and its camera in its own context, as in play.
 // A scene started in an extra player's frame keeps that player in the slot (vendor_begin) and player 1 in its record:
 // that record is driven by player 1's own packet. From the records only: the same on every machine of the room
+// the placed players' moby positions, for the scene lines (F7: the f7 runs' proof that the others moved in the scene)
+std::string players_at() {
+    std::string out;
+    char b[96];
+    for (const Player& p : g.ex) {
+        if (p.moby == 0) continue;
+        std::snprintf(b, sizeof b, "%splayer %d's moby at %.2f %.2f %.2f", out.empty() ? "" : ", ", p.number, lwc1(p.moby + 0x10),
+                      lwc1(p.moby + 0x14), lwc1(p.moby + 0x18));
+        out += b;
+    }
+    return out;
+}
 void scene_heroes() {
     if (g_inside || !scene_live()) return;
     if (g.scene_from == 0) {
         g.scene_from = g.game_frame;
         g.scene_frames = 0;
-        std::fprintf(stderr, "[multihero] game frame %llu: a scene in the room (%s's): the other players play on\n", g.game_frame,
-                     g.vendor_player != 0 ? ("player " + std::to_string(g.vendor_player)).c_str() : "player 1");
+        std::fprintf(stderr, "[multihero] game frame %llu: a scene in the room (%s's): the other players play on; %s\n", g.game_frame,
+                     g.vendor_player != 0 ? ("player " + std::to_string(g.vendor_player)).c_str() : "player 1", players_at().c_str());
     }
     const CostScope cost(g_cost.p2);
     g_inside = true;
@@ -1412,8 +1424,8 @@ void scene_play_set(bool on) {
 void extra_heroes() {
     vendor_end_check();
     if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
-        std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run\n",
-                     g.game_frame, g.game_frame - g.scene_from, g.scene_frames);
+        std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run; %s\n",
+                     g.game_frame, g.game_frame - g.scene_from, g.scene_frames, players_at().c_str());
         g.scene_from = 0;
     }
     if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)
