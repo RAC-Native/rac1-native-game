@@ -895,3 +895,21 @@ headless is left: no picture is wanted there.
 
 Reruns requested on this build: (l5) (0 desyncs, the guest's window split on players 2 and 3), (l4) again, (l6) (0
 desyncs, no split).
+
+### 13.4 Runs of 6e70f8e: the guest's split passes; a networked split can hang the renderer
+
+(l5) passed: 0 desyncs on both machines, host 59.9 fps, the guest 59.7 fps split on players 2 and 3. (l4) (the host
+split on players 1 and 2) hung at game frame 2575 (about tick 370) after ten `[VU1] no port for the microprogram ...:
+skipped` lines; on 12ae110 the same run had reached tick 599, so it comes and goes. 12ae110's headless (l6) hung the
+same way (headless split is off since 13.3).
+
+What a networked machine has that a local one rarely has: host frames that run no game frame (the frame held until
+every player's record is in). The host prepares and draws a picture every host frame; with the split on it then also
+ran the extra views' hook again over the same game frame: its buffer flip and render_frame with no update between,
+the MRP's per-view begin again. Locally a host frame nearly always runs one game frame (two when late), so this path
+was hardly ever taken. Now the extra views are drawn once per game frame: a host frame with no new game frame redraws
+view 1 and keeps the other parts as composed (`SplitCompose::begin(..., clear=false)`). This is the likeliest cause, not a
+proven one: no run here can show it.
+
+Runs requested: (l4) three times (it hung once in two before), and (l6) headless. If (l4) still hangs, the VU1 lines'
+frame and the `[net]` stall lines around it, with `RAC1_STALL_LOG=50` on the host.

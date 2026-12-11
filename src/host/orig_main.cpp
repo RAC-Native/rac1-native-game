@@ -1110,8 +1110,10 @@ LazyShown g_lazy_shown;
 struct SplitCompose {
     GLuint tex = 0, fbo = 0;
     int w = 0, h = 0;
-    void begin(int win_w, int win_h) {
+    // `clear` false: the parts keep the last composed views (a host frame with no new game frame redraws view 1 alone)
+    void begin(int win_w, int win_h, bool clear = true) {
         if (tex == 0 || w != win_w || h != win_h) {
+            clear = true;
             if (tex == 0) glGenTextures(1, &tex), glGenFramebuffers(1, &fbo);
             glBindTexture(GL_TEXTURE_2D, tex);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, win_w, win_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -1124,6 +1126,7 @@ struct SplitCompose {
             w = win_w;
             h = win_h;
         }
+        if (!clear) return;
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glDisable(GL_SCISSOR_TEST);
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -4966,10 +4969,17 @@ int main(int argc, char** argv) {
                 const int views = std::min(rac1::g_split_views, 4);
                 int win_w = w, win_h = h;  // (the window's size: a view of two was drawn at its own, half the height)
                 glfwGetFramebufferSize(window, &win_w, &win_h);
-                g_split.begin(win_w, win_h);
+                // (the extra views only once per game frame: a host frame that ran no game frame, as the network's held
+                // frames give, redraws view 1 and keeps the other parts. Their drawing again over the same game frame
+                // flips the packet buffers and runs render_frame with no update between: the networked split's runs hung
+                // the renderer, VU1 fed garbage, multi-hero-n.md 13.4)
+                static uint64_t s_split_frame = ~0ull;
+                const bool fresh = game_frame != s_split_frame;
+                s_split_frame = game_frame;
+                g_split.begin(win_w, win_h, fresh);
                 g_split.take(1, views, cur.w, cur.h);
                 static FrameDraw split_fd;
-                for (int v = 2; v <= views; ++v) {
+                for (int v = 2; v <= views && fresh; ++v) {
                     // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
                     // and chained notes, the shadows' capture start empty and the moby scene is decoded after it. Without that the
                     // views' notes piled up on the frame's: from the third view on the world's notes named a buffer the view had
