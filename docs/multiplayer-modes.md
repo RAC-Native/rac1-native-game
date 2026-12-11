@@ -209,6 +209,13 @@ Runs requested:
 - (s1c) windowed net: the guest opens the pause menu (`RAC1_MULTIHERO_P2_START`-style press, or by hand): does the
   host's window show it too?
 
+Results (rac1 18ba6fa, engine fed0bd3): single player with the switch off identical to 98aa285 (shots and RAMHASH).
+(s1a) no crash; the pickups land in the one copy, but the 600-frame lines printed player 2's own (empty) section:
+fixed to print the one count (the HUD reads the one copy: the shared sections are never exchanged). (s1b) 0 desyncs to
+tick 2999. (s1c) the guest's pause menu shows on the host too (both machines in mode 3, 0 desyncs); behind the menu
+the host shows player 2's view (the menu runs with its opener's context in place, so the picture behind is drawn from
+its camera): to be made each machine's own later.
+
 ### F0: the progress map probe
 
 `RAC1_SAVE_MAP=<path>` (`src/_devtools/dev_save_map.{h,cpp}`): the save's two lists (`save_items.h`: the game's items,

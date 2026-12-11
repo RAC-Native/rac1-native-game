@@ -2721,7 +2721,8 @@ void players_frame(unsigned long long game_frame) {
             uint8_t respawn = 0;
             for (size_t i = 0; i < kCount; ++i)
                 if (kList[i].part == 5 && p.ctx[i].size() == 4) std::memcpy(&bolts, p.ctx[i].data(), 4);
-            if (g.upd_player == p.number) bolts = lw(0x0015ed98);  // (its context in place: its Vendor, 12.23)
+            if (g.upd_player == p.number || items_shared()) bolts = lw(0x0015ed98);  // (its context in place: its Vendor,
+                                                                                     // 12.23; or S1's one copy)
             if (p.ctx[1].size() == kHeroSize) {
                 std::memcpy(&state, p.ctx[1].data() + 0x2084, 4);
                 respawn = p.ctx[1][0x20b1];
@@ -2735,7 +2736,7 @@ void players_frame(unsigned long long game_frame) {
         int32_t health1 = static_cast<int32_t>(hero_view().health), bolts1 = lw(0x0015ed98);
         if (const Player* in = player(g.upd_player)) {  // (another's context in place: player 1's in its slot, 12.23)
             health1 = ctx_health(*in);
-            for (size_t i = 0; i < kCount; ++i)
+            for (size_t i = 0; i < kCount && !items_shared(); ++i)
                 if (kList[i].part == 5 && in->ctx[i].size() == 4) std::memcpy(&bolts1, in->ctx[i].data(), 4);
         }
         std::fprintf(stderr, "[multihero] frame %llu: player 1 health %d bolts %d; view %d drawn %llu times (second drawing refused "
