@@ -1363,3 +1363,29 @@ The fix: the block registers are each player's own (`VoiceManager::mBlockReg`), 
 puts each RAND_PLAY grain's last pick back to the bank's value (remembered at the load: `SFXBlock::NetRemember`), and
 the global excite (AME music) to 0. Headless single player has no mirror: its game IOP is unchanged (the registers
 were the same array there); windowed, the game's IOP no longer reads the mirror's register writes.
+
+### 14.26 Runs of 9147e08: drop-in clean
+
+From the PC (rac1 9147e08 + engine net fed0bd3):
+
+- **Single player unchanged**: headless Novalis shipwalk, 2600 frames, shots at 600/1200/1800/2400 and the full
+  RAMHASH byte-identical to 711e599.
+- **Headless drop-in, 8 of 8 with 0 desyncs**, no hang, every late guest to its run's end: b1-b6 with A leaving at
+  900 and B joining at 791 / 699 / 907 / 1078 / 939 / 964 (before and after the leave, into the freed slot or a fresh
+  one), b7 (941) and b8 (403) with nobody leaving.
+- **Windowed**, three 640x480 GL windows: A leaves at 500, B joins at 650 into the freed slot, its hero placed at
+  once; 0 desyncs, 59-60 fps on all three, no audio underrun; one 491 ms stall of the game thread at the join while the
+  host serves its state.
+
+The causes found on the way (14.3-14.25): the newcomer's range addresses (7358139), the particle program's VU1 state on
+a late walker (44afc53, 8f86fef), the sounds' occlusion queries moving the collision state by each machine's sound
+slots (7f7beed), the checksum of a tick taken after the next tick's join (37105f5), and 989snd state the IOP reset at
+the join left behind: RAND_PLAY's last picks in the banks and the block registers shared with the mirror (9147e08).
+
+The testing switches of 14.8-14.24 (`RAC1_NET_DUMP_ON_DESYNC`, `RAC1_MULTIHERO_PARTS_GROUPS`, `RAC1_NET_WATCH` `ov:`,
+`RAC1_NET_RING`, `RAC1_NET_IOP_TRACE`, the `sound`/`iop` parts) stay: all are off unless set, except the two hash
+parts, which only a net heroes game computes.
+
+Open: the windowed join stall (491 ms, the host serving its pages); a guest's second local player starting from the
+host's default part (13); the global excite reset to 0 at the join (AME music intensity until the game sets it again,
+not judged by ear).
