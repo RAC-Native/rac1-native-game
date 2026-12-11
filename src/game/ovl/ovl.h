@@ -956,7 +956,7 @@ void draw_list_d880();                                                       // 
 void draw_list_dc80();                                                       // orig: 0x001f94a8
 void draw_list_de80();                                                       // orig: 0x001f9520
 void draw_list_da80();                                                       // orig: 0x001f95e8
-void screen_bars();                                                          // orig: 0x001f9bd8
+void screen_bars(bool draw = true);                                          // orig: 0x001f9bd8 (draw false: host, the counter only)
 void dma_wait(uint32_t mask);                                                // orig: 0x002a09d8
 void hud_draw();                                                             // orig: 0x0023af48
 int32_t hud_frame(uint32_t key, int32_t i);                                  // orig: 0x0023b208

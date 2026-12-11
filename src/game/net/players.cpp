@@ -2806,10 +2806,12 @@ void stage_hook_body(FrameStage stage, bool after) {
         // 0: in a scene (2, 6), a menu or the Vendor every machine draws player 1's view, the scene's camera or the one
         // behind the menu: player 2's cameras hold no scene, docs/multi-hero.md 42 and 46)
         if (lw(OV(0x0015f5c4)) == 0 || (scene_live() && g.vendor_player == 0)) one_view(true);  // (F7: own view in another's scene)
+        g_draw_as_play = one_view_in && scene_live();  // (F7 part 2: its HUD as in play, no bars nor subtitles, 15.10)
         cameras_keep(false);
     }
     if (g.next_hook != nullptr) g.next_hook(stage, after);
     if (one && after) {
+        g_draw_as_play = false;
         cameras_keep(true);
         const bool was_in = one_view_in;
         if (was_in) ++g.views;  // (the shown extra player's view drawn: one drawing)

@@ -927,6 +927,27 @@ Runs:
 - (f7d) Single player's hash; synced mode (heroes, not free) scene run as before.
 - (f7e) Daino, windowed: the guest walks around while the host's scene plays.
 
+Runs of cba0440 / a4abe1e: f7a-f7d pass (`RAC1_MULTIHERO_SCENE_AT` on every machine: it is the simulation's). In f7a
+player 2 moved in the scene (159.50 186.01 39.92 to 153.06 194.45 33.30, the same on both machines), 838 other hero
+frames in the 838 frames of the scene, 0 desyncs.
+
+### 15.10 Built: F7, second part: the others' screens in a scene (rac1)
+
+A machine drawing its own player's view in another player's scene (15.9) drew it as mode 2 does: the scene's bars
+(letterbox), the subtitles, no HUD. Now (`g_draw_as_play`, frame_stages.h, set by the players' render stage around
+that drawing only):
+- the HUD is drawn as in play: `hud_draw` with the scene flag 0x15f404 cleared for the call; the HUD's elements and
+  state (0x17dc50..0x17e510) put back after it, so the simulation sees the bytes the other machines (no HUD drawn in
+  the scene) have;
+- no scene bars: `screen_bars(false)` keeps the bars' counter 0x15f408 as the original moves it, draws nothing;
+- no subtitles.
+Single player and the scene's own machine: the flag is false, the drawing as before.
+
+Runs:
+- (f7f) f7a again: 0 desyncs (the put-back keeps the HUD bytes alike).
+- (f7g) Daino, windowed: the guest's window shows its HUD and no bars while the host's scene plays; the host's shows
+  the scene as before.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

@@ -221,7 +221,7 @@ void draw_list_da80() { draw_list_run(OV(0x0015f428), OV(0x0016da80), OV(0x0016d
 // The screen's black bars (0x15f408 lines, growing by 0x15f404 up to 0x18): two sprites at the
 // top and the bottom of the screen area 0x13e510..0x13e51c (the GS packet 0x1608e0 / 0x1608f0).
 // orig: 0x001f9bd8
-void screen_bars() {
+void screen_bars(bool draw) {
     int32_t n;
     if (lw(OV(0x0015f404)) == 0) {
         n = lw(OV(0x0015f408)) - 1;
@@ -231,7 +231,7 @@ void screen_bars() {
         if (lw(OV(0x0015f408)) < 0x18) n = lw(OV(0x0015f408)) + 1;
     }
     sw(OV(0x0015f408), static_cast<uint32_t>(n));
-    if (n == 0) return;
+    if (n == 0 || !draw) return;  // (host: !draw, F7's view of a player at play: the counter only)
     const uint32_t p = lwu(CUR);
     sw(p, 0x10000007);
     sw(p + 4, 0);

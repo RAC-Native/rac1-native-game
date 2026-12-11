@@ -454,11 +454,24 @@ static void render_frame_overlay() {
     if ((flags() & 0x10000) != 0) render_pass_297e28();
     const uint32_t hud_at = lwu(OV(0x001611c0u));  // (host: the HUD part's chain range, render_view_keep_note)
     if ((flags() & 0x80) != 0 && lw(EN + 0x40) != 0) {
-        hud_draw();
+        if (g_draw_as_play) {  // (host, F7: a player at play in another's scene: its HUD as in play, no bars)
+            // (the HUD's elements 0x17dc50.. and its state 0x17e4d8..: put back after, so the simulation sees the bytes the
+            // scene's drawing leaves on the other machines, where the HUD is not drawn)
+            constexpr uint32_t kFrom = 0x0017dc50u, kTo = 0x0017e510u;
+            uint32_t kept[(kTo - kFrom) / 4];
+            for (uint32_t a = kFrom, i = 0; a < kTo; a += 4, ++i) kept[i] = lwu(ovl_xlate_data(a));
+            const uint32_t scene = lwu(OV(0x0015f404));
+            sw(OV(0x0015f404), 0);
+            hud_draw();
+            sw(OV(0x0015f404), scene);
+            for (uint32_t a = kFrom, i = 0; a < kTo; a += 4, ++i) sw(ovl_xlate_data(a), kept[i]);
+        } else {
+            hud_draw();
+        }
         help_draw();
-        screen_bars();
+        screen_bars(!g_draw_as_play);
     }
-    if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0) cutscene_subtitle_draw();
+    if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0 && !g_draw_as_play) cutscene_subtitle_draw();
     render_view_keep_note(hud_at, lwu(OV(0x001611c0u)));  // (host)
     prof_mark_end(OV(0x0015f3b8), 0xe);
     prof_mark(OV(0x0015f3b8), 0xe);

@@ -86,6 +86,10 @@ extern HeroLostHook g_hero_lost_hook;
 // end of the game for everyone (docs/multiplayer-modes.md 7b, F8); null unless the network's play sets it
 // orig: (host) a scene's frame (cutscene_update, after the scene's hero): free mode's scenes in the world
 // (docs/multiplayer-modes.md 7, F7): the other players' heroes and cameras go on; null unless the players' code sets it
+// orig: (host) this frame's drawing shows a player at play in another player's scene (F7, docs/multiplayer-modes.md
+// 15.10): render_frame draws the HUD as in play, and no scene bars nor subtitles (the bars' counter still kept as the
+// original's, the simulation's). False unless the players' code sets it around a drawing
+extern bool g_draw_as_play;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
 using FinaleCreditsHook = void (*)();
