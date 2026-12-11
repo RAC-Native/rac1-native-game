@@ -1029,3 +1029,16 @@ the guard, so single player is unchanged: no chunk is longer than its half.
 
 Reruns requested: e3 and the hanging join ticks (773..1099) on the late guest, and (d4)/(e1) again to check that the
 line never shows when no machine joins late.
+
+### 14.6 Runs of 44afc53: no hangs; the newcomer drops particle chunks for a while; one join-then-leave parts
+
+All four runs played to the end, and every late guest placed its player (a freed slot is player 2, a fresh one player
+3). f3a (join at 1106, freed slot) had 0 desyncs and no particle lines. f3b (827) and f1 (405) had 0 desyncs, but the
+late guest printed the guard's 8 lines right after its join. Some had vi15 equal to TOP and still a count of 2 (a
+chunk is at least 4 quadwords), so the half is not the only thing wrong. The guard's line now also lists the last 16
+starts (start, vi15 after the flip, TOP, count) to show what came before.
+
+f3c (B joins at 892, A leaves at 900) parted for member 2 from tick 1860, about 970 ticks after the join: 19 desyncs on
+the host and 24 on B up to 2940. At 1980 the differing parts were player 1's and player 3's contexts (pad 0x13c940,
+hero 0x13f350, cameras 0x166dc0.., 0x173e4c, 0x17a680, 0x184220). This is the only case with a join and a leave within
+ten ticks. A rerun with `RAC1_NET_PARTS=1740-2000` is under way.
