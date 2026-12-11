@@ -2797,6 +2797,39 @@ void dev_menu_draw(double update_ms, double frame_ms) {
     else ImGui_ImplOpenGL3_NewFrame();
 #endif
     ImGui_ImplGlfw_NewFrame();
+    {  // (every gamepad drives the pages, not only GLFW's first joystick as the backend reads: the multiplayer pages by
+       // pad alone, docs/multiplayer-menus.md 7. Buttons OR'ed, each axis the one pushed furthest; after the backend's
+       // events, so these win)
+        ImGuiIO& io = ImGui::GetIO();
+        bool b[15] = {};
+        float ax[6] = {0, 0, 0, 0, -1.0f, -1.0f};
+        bool any = false;
+        for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
+            GLFWgamepadstate st;
+            if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &st)) continue;
+            any = true;
+            for (int i = 0; i < 15; ++i) b[i] = b[i] || st.buttons[i] == GLFW_PRESS;
+            for (int i = 0; i < 6; ++i)
+                if (std::fabs(st.axes[i]) > std::fabs(ax[i]) || (i >= 4 && st.axes[i] > ax[i])) ax[i] = st.axes[i];
+        }
+        if (any) {
+            io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            const struct { ImGuiKey key; int button; } map[] = {
+                {ImGuiKey_GamepadFaceDown, GLFW_GAMEPAD_BUTTON_A}, {ImGuiKey_GamepadFaceRight, GLFW_GAMEPAD_BUTTON_B},
+                {ImGuiKey_GamepadFaceLeft, GLFW_GAMEPAD_BUTTON_X}, {ImGuiKey_GamepadFaceUp, GLFW_GAMEPAD_BUTTON_Y},
+                {ImGuiKey_GamepadDpadUp, GLFW_GAMEPAD_BUTTON_DPAD_UP}, {ImGuiKey_GamepadDpadDown, GLFW_GAMEPAD_BUTTON_DPAD_DOWN},
+                {ImGuiKey_GamepadDpadLeft, GLFW_GAMEPAD_BUTTON_DPAD_LEFT}, {ImGuiKey_GamepadDpadRight, GLFW_GAMEPAD_BUTTON_DPAD_RIGHT},
+                {ImGuiKey_GamepadL1, GLFW_GAMEPAD_BUTTON_LEFT_BUMPER}, {ImGuiKey_GamepadR1, GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER},
+                {ImGuiKey_GamepadStart, GLFW_GAMEPAD_BUTTON_START}, {ImGuiKey_GamepadBack, GLFW_GAMEPAD_BUTTON_BACK}};
+            for (const auto& m : map) io.AddKeyEvent(m.key, b[m.button]);
+            auto stick = [&](ImGuiKey neg, ImGuiKey pos, float v) {
+                io.AddKeyAnalogEvent(neg, v < -0.3f, v < -0.3f ? -v : 0.0f);
+                io.AddKeyAnalogEvent(pos, v > 0.3f, v > 0.3f ? v : 0.0f);
+            };
+            stick(ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight, ax[GLFW_GAMEPAD_AXIS_LEFT_X]);
+            stick(ImGuiKey_GamepadLStickUp, ImGuiKey_GamepadLStickDown, ax[GLFW_GAMEPAD_AXIS_LEFT_Y]);
+        }
+    }
     ImGui::NewFrame();
     if (g_menu && g_settings.show_stats) {
         ImGui::SetNextWindowPos(ImVec2(8, 8));

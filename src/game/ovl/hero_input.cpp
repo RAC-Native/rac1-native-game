@@ -354,13 +354,13 @@ int32_t hero_hurt(int32_t knock) {
 unsigned long long g_hero_lost_calls = 0;
 
 void hero_lost() {
-    ++g_hero_lost_calls;  // (host only, testing)
     // (enhancement: several heroes, frame_stages.h: a hero already down only flagged; another living, no fade)
     const int multi = g_hero_lost_hook != nullptr ? g_hero_lost_hook() : 0;
     if (multi == 2) {
         hero_view().respawn = 1;
         return;
     }
+    ++g_hero_lost_calls;  // (host only, testing: the losses counted, as the game's own counters below)
     const uint32_t lvl = lwu(0x0015ed84);
     sw(0x0013dfd8 + lvl * 4, lwu(0x0013dfd8 + lvl * 4) + 1);
     sw(0x0015eeac, lwu(0x0015eeac) + 1);

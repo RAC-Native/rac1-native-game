@@ -705,6 +705,19 @@ void page_draw() {
     banners_draw();
     paused_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
+    // (Circle, or Escape, backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
+    if (!ImGui::GetIO().WantTextInput &&
+        (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+        if (g_open) {
+            g_open = false;
+            std::printf("[mp] the Multiplayer page closed (Circle)\n");
+        } else if (g_vendor_open) {
+            vendor_set(false, "Circle");
+        } else if (g_room_pause) {
+            room_pause_set(false, "Circle");
+        }
+        std::fflush(stdout);
+    }
     if (g_vendor_open && !g_open) {  // F5b: the room's Vendor page
         VendorList v;
         {
