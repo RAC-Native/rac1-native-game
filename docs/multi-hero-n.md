@@ -1089,3 +1089,21 @@ Two switches narrow it:
 - `RAC1_NET_DUMP_ON_DESYNC=<prefix>` keeps the moby records at the last 4 checksum ticks. A tick named out of sync
   writes them to `<prefix><tick>.mobys` on each machine that is told. Two machines' files compared with `cmp -l` give
   the moby (offset / 0x100) and the byte.
+
+### 14.10 Runs of c8712f7: the collision's query counter, one query apart
+
+Runs i1a, i1b and i1c (a join, nobody leaves) had 0 desyncs. Runs i3a, i3b and i3c (B joins as player 3 a few ticks
+before A leaves at 900) parted in all three, first at 1860, 1980 and 2040. In the `.mobys` files every difference is
+one byte, off by exactly 1, and nearly all are at record +0x9c:
+- the hero (moby 0);
+- mobys of classes 459, 501 and 577;
+- one class 660 moby at +0x7d.
+
+The `coll` part differs with them. +0x9c is the stamp a collision query leaves in each moby it tests: the query
+counter, block 0x173e40 + 0x10 (section 22 of multi-hero.md). One machine ran one query more or fewer than the other,
+and every moby stamped after that carries the difference. The sign flips between runs.
+
+To find the tick: `RAC1_NET_WATCH=ov:0x173e50:4` (the counter, translated on each level) with
+`RAC1_NET_WATCH_FROM=<a few hundred ticks before the parting>`. The watch line now prints the first word, which is the
+counter itself. The first tick where the host's and B's values differ is the query that went astray. The game frame
+and mode on that line show what ran then.

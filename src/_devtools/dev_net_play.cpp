@@ -504,17 +504,26 @@ void dump_at_tick(uint32_t tick) {
 // in the two logs side by side (no dumps; at most 400 lines)
 void watch_at_tick(uint32_t tick) {
     static bool read = false;
-    static uint32_t at = 0, size = 0, lines = 0;
+    static uint32_t at = 0, size = 0, lines = 0, from = 0, lo = 0;
+    static bool ov = false;
     static uint64_t last = 0;
     if (!read) {
         read = true;
-        if (const char* e = std::getenv("RAC1_NET_WATCH"); e != nullptr && std::strchr(e, ':') != nullptr) {
-            at = static_cast<uint32_t>(std::strtoul(e, nullptr, 0)) & 0x01ffffffu;
+        // (`ov:<addr>:<size>`: an overlay address, translated on each level, multi-hero-n.md 14.10; RAC1_NET_WATCH_FROM=<tick>:
+        // nothing before that tick, so the 400 lines go to the window that matters)
+        if (const char* f = std::getenv("RAC1_NET_WATCH_FROM")) from = static_cast<uint32_t>(std::strtoul(f, nullptr, 10));
+        const char* e = std::getenv("RAC1_NET_WATCH");
+        if (e != nullptr && std::strncmp(e, "ov:", 3) == 0) ov = true, e += 3;
+        if (e != nullptr && std::strchr(e, ':') != nullptr) {
+            lo = static_cast<uint32_t>(std::strtoul(e, nullptr, 0)) & 0x01ffffffu;
+            at = lo;
             size = static_cast<uint32_t>(std::strtoul(std::strchr(e, ':') + 1, nullptr, 0));
             if (at + size > ee_ram_size()) size = 0;
         }
     }
-    if (size == 0 || lines >= 400) return;
+    if (size == 0 || lines >= 400 || tick < from) return;
+    if (ov) at = ovl_xlate_data(lo) & 0x01ffffffu;
+    if (at == 0 || at + size > ee_ram_size()) return;
     sim_state::flush();
     const uint8_t* b = ee_get_ram_base() + at;
     uint64_t h = 1469598103934665603ull;
@@ -523,8 +532,10 @@ void watch_at_tick(uint32_t tick) {
     last = h;
     ++lines;
     const auto rd = [](uint32_t a) { return ee_read<uint32_t>(ovl_xlate_data(a)); };
-    std::printf("[net] watch %06x+%x tick %u (game frame %llu): hash %016llx, mode %d, mobys %06x..%06x spawned %06x, pvars %06x\n",
-                at, size, tick, g.game_frame, static_cast<unsigned long long>(h), static_cast<int32_t>(rd(0x0015f5c4u)),
+    uint32_t v = 0;
+    std::memcpy(&v, b, std::min<uint32_t>(size, 4));
+    std::printf("[net] watch %06x+%x tick %u (game frame %llu): hash %016llx, first word %08x, mode %d, mobys %06x..%06x spawned %06x, pvars %06x\n",
+                at, size, tick, g.game_frame, static_cast<unsigned long long>(h), v, static_cast<int32_t>(rd(0x0015f5c4u)),
                 rd(0x0015ffd8u), rd(0x0015ffe0u), rd(0x0015ffdcu), rd(0x0015ffe8u));
 }
 
