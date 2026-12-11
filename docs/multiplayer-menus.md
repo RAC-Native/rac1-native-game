@@ -217,3 +217,17 @@ debug tools (compile only, no game data). Runs requested: single player RAMHASH 
 `RAC1_SIM_INPUT=shipwalk`), (o3) and (u2) again, 0 desyncs.
 
 See also [multiplayer-modes.md](multiplayer-modes.md): the two modes (synced, free) the menus will offer.
+
+### U4, first part: the lobby out of the debug tools
+
+The lobby the Online tab drove is now `src/game/net/net_lobby.{h,cpp}` (`rac1::mp::Lobby`, `lobby()`,
+`lobby_frame()`, `open_this_game`, `join_typed_address`, `join_typed_code`, and the settings and config helpers). The
+tab (`dev_net_lobby.cpp`) draws it and keeps only what is testing: the scripted lobby (`RAC1_NET_AUTO`), the button
+hooks (`RAC1_NET_UI_*`) and its ImGui page. Nothing else changed; the runs of U1-U3 cover it.
+
+**How the pages are drawn (to decide).** The game's own pages (Advanced, Mods, Exit) are copies of the original's
+widgets inside its pause and main menus. That fits a Multiplayer page in synced mode, where the pause menu holds the
+world for everyone anyway. Free mode needs pages that do not pause (multiplayer-modes.md 6: the pause menu, the Vendor,
+the quick-select). Those cannot live in the original's menus, which stop the world. Recommendation: one host-drawn
+overlay in the game's style (its font and boxes), used by the Multiplayer page in both modes and by free mode's pause
+and Vendor pages. The widget copies stay for the settings pages.
