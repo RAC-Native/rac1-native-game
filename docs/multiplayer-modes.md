@@ -8,7 +8,9 @@ is rac-engine `docs/online.md` 9.21. What exists today is in [multi-hero.md](mul
 
 Two modes. The engine is to offer both to every game.
 
-**Synced** (mainly local split screen, network kept). One world, every player in it, one level at a time. Everything is
+**Synced** (mainly local split screen, network kept). The guiding model is Deadlocked's co-op, brought to the other
+chapters (Daino, 2026-12-11). The structure differs: only RAC3 has missions that reuse parts of a level with other
+spawns; RAC1 and RAC2 follow the normal game's planets and story, played together. One world, every player in it, one level at a time. Everything is
 shared: progress, and also weapons, ammo and bolts. When one player opens the pause menu everyone sees the pause; when
 one opens the Vendor everyone sees the Vendor.
 
