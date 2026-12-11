@@ -4,6 +4,8 @@
 #include "net_play.h"
 #include "mp_texts.h"
 #include "players.h"
+
+#include <GLFW/glfw3.h>
 #include "free_vendor.h"
 
 #include <imgui.h>
@@ -278,6 +280,13 @@ void script_step(unsigned long long frames) {
         else if (pr.action.rfind("local:", 0) == 0) {  // (G3: local:<players>[:<layout>], at once: a frame in play)
             const char* c = std::strchr(pr.action.c_str() + 6, ':');
             players_local(std::atoi(pr.action.c_str() + 6), c != nullptr ? std::atoi(c + 1) : 0);
+        }
+        else if (pr.action.rfind("device:", 0) == 0) {  // (G3b: device:<player>:<kb|auto|pad<j>|listen>)
+            const int who = std::atoi(pr.action.c_str() + 7);
+            const char* c = std::strchr(pr.action.c_str() + 7, ':');
+            const std::string d = c != nullptr ? c + 1 : "";
+            if (d == "listen") players_device_listen(who);
+            else players_device_set(who, d == "kb" ? 2 : d.rfind("pad", 0) == 0 ? 3 + std::atoi(d.c_str() + 3) : 1);
         }
         else if (pr.action.rfind("join:", 0) == 0) do_join(pr.action.c_str() + 5);
         else if (pr.action.rfind("kick:", 0) == 0) do_kick(static_cast<uint8_t>(std::atoi(pr.action.c_str() + 5)));
@@ -765,6 +774,37 @@ void page_draw() {
         }
         ImGui::Spacing();
         if (ImGui::Button((std::string(txt(l.is_host() ? Txt::kClose : Txt::kLeave)) + "##leave").c_str(), ImVec2(w, 0))) do_close_or_leave();
+    }
+    if (const int local = players_local_count(); local >= 2) {  // (G3b: each local player's device, chosen by a press)
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextUnformatted(txt(Txt::kControllers));
+        ImGui::TextWrapped("%s", txt(Txt::kControllersHelp));
+        const bool kb_taken = [&] {
+            for (int n = 2; n <= local; ++n)
+                if (players_device(n) == 2) return true;
+            return false;
+        }();
+        ImGui::Text(txt(Txt::kPlayerN), 1);
+        ImGui::SameLine(w * 0.3f);
+        ImGui::TextDisabled("%s", txt(kb_taken ? Txt::kDevRestPads : Txt::kDevRest));
+        for (int n = 2; n <= local; ++n) {
+            ImGui::PushID(3000 + n);
+            ImGui::Text(txt(Txt::kPlayerN), n);
+            ImGui::SameLine(w * 0.3f);
+            const int d = players_device(n);
+            char name[128];
+            if (players_device_listening() == n) std::snprintf(name, sizeof name, "%s", txt(Txt::kPressDevice));
+            else if (d == 2) std::snprintf(name, sizeof name, "%s", txt(Txt::kDevKeyboard));
+            else if (d >= 3) {
+                const char* pn = glfwGetGamepadName(d - 3);
+                std::snprintf(name, sizeof name, txt(Txt::kDevPad), pn != nullptr ? pn : "?");
+            } else std::snprintf(name, sizeof name, "%s", txt(Txt::kDevAuto));
+            ImGui::TextUnformatted(name);
+            ImGui::SameLine(w - 90);
+            if (ImGui::SmallButton((std::string(txt(Txt::kAssign)) + "##assign").c_str())) players_device_listen(n);
+            ImGui::PopID();
+        }
     }
     ImGui::Spacing();
     if (ImGui::Button((std::string(txt(Txt::kBack)) + "##back").c_str(), ImVec2(w, 0))) g_open = false;

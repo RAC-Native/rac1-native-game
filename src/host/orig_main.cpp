@@ -2179,6 +2179,19 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     if (win != nullptr && !simulated && g_input_ready) {
         devices = pre >= 0 && static_cast<size_t>(pre) < g_pad_pre.size() ? g_pad_pre[static_cast<size_t>(pre)] : host_state(win, g_remap.active());
         have_devices = true;
+        hi::g_keys_any = std::any_of(devices.keys.begin(), devices.keys.end(), [](bool k) { return k; }) ||
+                         std::any_of(devices.mouse_buttons.begin(), devices.mouse_buttons.end(), [](bool k) { return k; });
+        if (hi::g_keyboard_reserved) {  // (G3b: the keyboard and mouse another local player's, their own packet; pad 1 the pads)
+            hi::HostState kb = devices;
+            kb.pad_present = false;
+            kb.pad_buttons = {};
+            kb.pad_axes = {0, 0, 0, 0, -1.0f, -1.0f};
+            hi::to_packet(hi::compute(g_bindings, kb, false), hi::g_keyboard_packet);
+            devices.keys = {};
+            devices.mouse_buttons = {};
+            devices.mouse_dx = devices.mouse_dy = 0.0f;
+            devices.wheel_up = devices.wheel_down = false;
+        }
         hi::PadOutput o = hi::compute(g_bindings, devices, direct);
         // (enhancement, #186: on the hoverboard a held side key steers as the stick pushed to that side)
         if (!rac1::g_advanced_disabled && rac1::hero_mode_now() == rac1::HERO_MODE_BOARD) hi::board_steer_keys(o);
@@ -2234,6 +2247,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
         out.r2 = rac1::rumble::Trigger{v.r2.kind, v.r2.a, v.r2.b, v.r2.c};
         out.l2 = rac1::rumble::Trigger{v.l2.kind, v.l2.a, v.l2.b, v.l2.c};
         out.health = v.health;
+        out.player = rac1::g_split_views >= 2 ? 1 : 0;  // (G3b: local split screen, player 1's pad in its colour)
         {
             std::lock_guard<std::mutex> lock(g_rumble_lock);
             g_rumble = out;

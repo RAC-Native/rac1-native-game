@@ -22,6 +22,12 @@ namespace rac1::host_input {
 // (testing: the extra heroes' own gamepads, src/_devtools/dev_multi_hero.h) the GLFW joysticks the host's pad 1 leaves
 // out, one bit each (bit j: joystick j); 0 (the default) none
 extern uint32_t g_pads_reserved;
+// (local multiplayer, docs/multiplayer-menus.md G3b) the keyboard and mouse another player's: left out of pad 1, their
+// packet (this game frame's, the bindings' with the mouse as a stick) in g_keyboard_packet; false (the default) pad 1's
+extern bool g_keyboard_reserved;
+extern uint8_t g_keyboard_packet[6];
+// (G3b, a device chosen by a press) a key or a mouse button held at this game frame's sampling, whoever's it is
+extern bool g_keys_any;
 
 // The PS2 pad's controls: its 16 buttons, then the two sticks' half axes; then two actions of the PC version that
 // are no PS2 control (#61, #117): the next / previous weapon (the quick select's items in turn, or its ring's

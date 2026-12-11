@@ -19,6 +19,9 @@ namespace rac1::host_input {
 
 // (testing: see host_input.h) the joysticks pad 1 leaves out, one bit each; 0 none
 uint32_t g_pads_reserved = 0;
+bool g_keyboard_reserved = false;
+uint8_t g_keyboard_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+bool g_keys_any = false;
 
 namespace {
 

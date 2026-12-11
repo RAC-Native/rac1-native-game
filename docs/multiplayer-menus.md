@@ -475,4 +475,19 @@ first frame in play the players are on (`players_local`: players 2..n each from 
 keyboard and the first gamepad, as `RAC1_MULTIHERO_P<n>=pad`; the split as `RAC1_MULTIHERO_SPLIT`, with
 `g_split_layout` choosing the parts: `SplitCompose::take`, the prepare's half-size view). The split is OpenGL only for
 now (with Vulkan one view, player 1's). Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:local:<players>[:<layout>]`.
-Next (G3b): each player picks a device on the fly, and DualSense / DualShock 4 lightbars in the players' colours.
+
+### G3b: a device per player, the pads in the players' colours (built)
+
+- **Choosing**: with Local on, the Multiplayer page (Select) shows **Controllers**: each player's device and an
+  **Assign** button; the player's next press (a gamepad button, or a key / mouse button for the keyboard) takes that
+  device (10 s, then given up). A device another player had is swapped with it. Player 1 keeps the rest: the keyboard
+  and mouse (unless a player took them) and every gamepad no other player has. Works while playing, at any time.
+- **The keyboard as a player** (`players.cpp` Source::kKeyboard): `pad_packet` (orig_main) splits the sampled devices
+  when `host_input::g_keyboard_reserved`: the keys, mouse buttons and mouse movement make their own packet
+  (`g_keyboard_packet`, the player's bindings, the mouse as the right stick) and are left out of player 1's.
+- **Lights** (engine `rac::pad_lights`, rac-engine cecc54c): each extra player's gamepad shows the player's colour
+  (1 blue, 2 red, 3 green, 4 pink) on a DualSense or DualShock 4 light bar, and the number on a DualSense's player
+  LEDs; a pad let go gets its own colour back. Player 1's pad is the rumble's (rumble Output.player = 1 in split screen).
+  Needs rac1 built against an engine with pad_lights (`__has_include`): without it, no lights.
+- Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:device:<player>:<kb|auto|pad<j>|listen>`; the log line
+  "[multihero] player n's device: ...".

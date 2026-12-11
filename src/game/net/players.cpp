@@ -8,8 +8,13 @@
 #endif
 
 #include <GLFW/glfw3.h>
+#if __has_include(<rac/pad/pad_lights.h>)
+#include <rac/pad/pad_lights.h>
+#define RAC1_PAD_LIGHTS 1
+#endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -119,7 +124,7 @@ const Range kList[] = {
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 
-enum class Source { kIdle, kMirror, kPad, kNet, kWalk };
+enum class Source { kIdle, kMirror, kPad, kNet, kWalk, kKeyboard };
 constexpr uint32_t kCamView = 0x00166dc0u;  // (the camera's place, the first words of the view range: moby_visible_queue)
 
 // An extra player (players 2..kMaxPlayers, docs/multi-hero-n.md): its context, its moby and item copies, its pad's
@@ -601,18 +606,109 @@ bool place(Player& p) {
 // numbered i + 1 for its source (RAC1_MULTIHERO_L<i+1>: idle, mirror, walk, pad[:<n>]; by default pad, the (i+1)-th
 // gamepad present), read only for its record
 std::vector<Player> g_locals;
+// G3b (docs/multiplayer-menus.md): each local player's device, chosen from the page (main thread) and taken at the
+// next packet's reading (game thread): 0 none asked, 1 the n-th gamepad present (the default), 2 the keyboard and
+// mouse, 3 + j GLFW joystick j. g_device_shown: what each player has now, for the page
+std::atomic<int> g_device_want[kMaxPlayers + 1] = {};
+std::atomic<int> g_device_shown[kMaxPlayers + 1] = {};
+std::atomic<int> g_device_listen{0};  // a player (2..) taking the next device pressed
+int g_listen_frames = 0;
+bool g_keys_were = true;
+uint32_t g_pads_were = ~0u;
+int g_lit[GLFW_JOYSTICK_LAST + 1] = {};  // the player each joystick shows (0 none)
 void pads_reserved_update() {
     uint32_t mask = 0;
+    bool keyboard = false;
+    int lit[GLFW_JOYSTICK_LAST + 1] = {};
     for (const std::vector<Player>* list : {&g.ex, &g_locals})
-        for (const Player& q : *list)
-            if (q.source == Source::kPad && q.reserved >= 0) mask |= 1u << q.reserved;
+        for (const Player& q : *list) {
+            if (q.source == Source::kPad && q.reserved >= 0) {
+                mask |= 1u << q.reserved;
+                if (q.reserved <= GLFW_JOYSTICK_LAST) lit[q.reserved] = q.number;
+            }
+            if (q.source == Source::kKeyboard) keyboard = true;
+        }
     host_input::g_pads_reserved = mask;
+    host_input::g_keyboard_reserved = keyboard;
+    // the players' pads lit in their colours (only in the local split screen; a pad let go given back)
+    if (rac1::g_split_views < 2) std::fill(std::begin(lit), std::end(lit), 0);
+    for (int j = 0; j <= GLFW_JOYSTICK_LAST; ++j) {
+        if (lit[j] == g_lit[j]) continue;
+        g_lit[j] = lit[j];
+#if RAC1_PAD_LIGHTS
+        const char* guid = glfwGetJoystickGUID(j);
+        if (guid == nullptr) continue;
+        int nth = 0;  // (the n-th present with that GUID, as the engine's device_open counts)
+        for (int k = 0; k < j; ++k) {
+            const char* o = glfwGetJoystickGUID(k);
+            if (o != nullptr && std::strcmp(o, guid) == 0) ++nth;
+        }
+        rac::pad_lights::set(guid, nth, lit[j]);
+#endif
+    }
+}
+int device_code(const Player& p) {
+    if (p.source == Source::kKeyboard) return 2;
+    if (p.source == Source::kPad) return p.joystick >= 0 ? 3 + p.joystick : 1;
+    return 0;
+}
+// (game thread, before the packets) a device asked from the page, or the next one pressed for a listening player
+void devices_step() {
+    if (g_device_listen.load() >= 2) {
+        // a press newly made: a key or mouse button, or a gamepad's button (not those held when listening began)
+        const bool keys = host_input::g_keys_any;
+        uint32_t pads = 0;
+        for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
+            GLFWgamepadstate st;
+            if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &st)) continue;
+            for (int b = 0; b < 15; ++b)
+                if (st.buttons[b] == GLFW_PRESS) pads |= 1u << j;
+        }
+        int code = 0;
+        if (g_listen_frames > 0) {
+            if (keys && !g_keys_were) code = 2;
+            for (int j = 0; j <= GLFW_JOYSTICK_LAST && code == 0; ++j)
+                if ((pads >> j & 1u) && !(g_pads_were >> j & 1u)) code = 3 + j;
+        }
+        g_keys_were = keys;
+        g_pads_were = pads;
+        const int who = g_device_listen.load();
+        if (code != 0) {
+            g_device_want[who].store(code);
+            g_device_listen.store(0);
+        } else if (++g_listen_frames > 600) {  // (10 s: given up)
+            std::fprintf(stderr, "[multihero] player %d: no device pressed in 10 s\n", who);
+            g_device_listen.store(0);
+        }
+        if (g_device_listen.load() == 0) g_listen_frames = 0;
+    }
+    for (Player& p : g.ex) {
+        const int want = g_device_want[p.number].exchange(0);
+        if (want == 0) continue;
+        // a device another player had: that player takes this one's old (a swap; player 1 keeps the rest)
+        const int old = device_code(p);
+        if (want >= 2)
+            for (Player& q : g.ex)
+                if (&q != &p && device_code(q) == want) {
+                    q.source = old == 2 ? Source::kKeyboard : Source::kPad;
+                    q.joystick = old >= 3 ? old - 3 : -1;
+                    q.reserved = -1;
+                }
+        p.source = want == 2 ? Source::kKeyboard : Source::kPad;
+        p.joystick = want >= 3 ? want - 3 : -1;
+        p.reserved = -1;
+        std::fprintf(stderr, "[multihero] player %d's device: %s\n", p.number,
+                     want == 2 ? "the keyboard and mouse" : want == 1 ? "the n-th gamepad" : ("joystick " + std::to_string(want - 3)).c_str());
+        pads_reserved_update();
+    }
+    for (const Player& p : g.ex) g_device_shown[p.number].store(device_code(p));
 }
 void read_packet(Player& p) {
     switch (p.source) {
         case Source::kIdle:
         case Source::kNet: break;  // (kNet: players_net_packet set it before the frame)
         case Source::kMirror: std::memcpy(p.packet, g_host_pad_packet, 6); break;
+        case Source::kKeyboard: std::memcpy(p.packet, host_input::g_keyboard_packet, 6); break;  // (G3b: pad_packet made it)
         case Source::kWalk: {  // (testing: the left stick held forward, turned a little per player number: the player walks
                                // away from player 1, so a view that follows it shows; no buttons)
             const uint8_t walk[6] = {0xff, 0xff, 0x7f, 0x7f, static_cast<uint8_t>(0x7f + 0x20 * (p.number - 2)), 0x00};
@@ -3040,6 +3136,14 @@ void players_local(int players, int layout) {
                  kLayouts[rac1::g_split_layout]);
 }
 
+int players_local_count() { return g.on == 1 && rac1::g_split_views >= 2 ? static_cast<int>(g.ex.size()) + 1 : 0; }
+void players_device_set(int player, int device) {
+    if (player >= 2 && player <= kMaxPlayers && device >= 1) g_device_want[player].store(device);
+}
+void players_device_listen(int player) { g_device_listen.store(player >= 2 && player <= kMaxPlayers ? player : 0); }
+int players_device_listening() { return g_device_listen.load(); }
+int players_device(int player) { return player >= 2 && player <= kMaxPlayers ? g_device_shown[player].load() : 0; }
+
 void players_net_split(const std::vector<int>& players) {
     // N6 L2 (docs/multi-hero-n.md 13.2): a machine with two or more local players shows them in split screen, view 1 its
     // first (the machine's own view, as N3), view v its v-th; RAC1_MULTIHERO_SPLIT=0 keeps one view. Every machine draws
@@ -3262,6 +3366,7 @@ void players_log_parts(const char* why, unsigned long long frame) {
 void players_pad(uint8_t packet[6]) {
     if (g.on != 1) return;
     vendor_end_check();
+    devices_step();  // (G3b: a device chosen for a local player, before its packet is read)
     const int32_t mode = lw(OV(0x0015f5c4));
     for (Player& p : g.ex)
         if (p.moby != 0) ++p.pad_frames;
