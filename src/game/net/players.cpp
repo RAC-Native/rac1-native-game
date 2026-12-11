@@ -3393,7 +3393,10 @@ void players_pad(uint8_t packet[6]) {
     }
     if (g.menu_player == 0) return;
     Player* const mp = player(g.menu_player);
-    if (mp == nullptr) {
+    if (mp == nullptr || mp->gone) {  // (its machine left with the menu open: player 1's pad drives it again, G4b)
+        if (mp != nullptr)
+            std::fprintf(stderr, "[multihero] game frame %llu: player %d left with its menu open: pad 1 is player 1's again\n",
+                         g.game_frame, g.menu_player);
         g.menu_player = 0;
         return;
     }
