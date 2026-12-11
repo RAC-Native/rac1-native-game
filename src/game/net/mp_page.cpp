@@ -39,6 +39,7 @@ bool g_select_was = false;  // (Select held at the last frame: an edge opens or 
 // stands idle while it is open
 bool g_room_pause = false;
 bool g_start_was = false;
+bool g_circle_was = false;
 // F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
 // thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
 bool g_vendor_open = false;
@@ -563,7 +564,17 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool start = (packet[0] & 0x08) == 0;
         const NetPlayStatus ps = net_play_status();
         const bool in_room = ps.free_mode && ps.room != 0;
+        // (Circle backs out of the room's page on top, read from this machine's pad as Start is: also with no window,
+        // where the ImGui page reads no pad, run g7 on b94fdd6)
+        const bool circle = (packet[1] & 0x20) == 0;
+        const bool circle_pressed = circle && !g_circle_was;
+        g_circle_was = circle;
         if (in_room && game_mode == 0) {
+            if (circle_pressed && (g_vendor_open || g_room_pause)) {
+                if (g_vendor_open) vendor_set(false, "Circle");
+                else room_pause_set(false, "Circle");
+                packet[1] |= 0x20;  // (the back press is the page's, not the hero's)
+            }
             if (start && !g_start_was) {
                 if (g_vendor_open) vendor_set(false, "Start");
                 else if (!g_room_pause && ps.my_player != 0 && players_hero_at_vendor(ps.my_player)) vendor_set(true, "Start at a Vendor");
