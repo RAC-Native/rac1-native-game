@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <map>
 #include <set>
 #include <thread>
 #include <utility>
@@ -75,6 +76,29 @@ uint64_t g_overlay_pictures = 0;          // (pictures the overlay was drawn ove
 float g_overlay_picture[2] = {0, 0};      // (their framebuffer's size)
 std::string g_shot_file;                  // (a screenshot asked for: its file, written with the next picture)
 bool g_held = false;                      // (held at the last host frame)
+
+// The live edits (E4): each entity previewed, where it was before its first preview (put back by `revert`; a `reload`
+// loads the level again, which puts everything back)
+struct Undo {
+    float pos[3];
+    float yaw;
+};
+std::map<std::string, Undo> g_undo;
+bool g_reload = false;          // (a reload asked for: the level's change at the next game frame)
+std::string g_reload_id;        // (its level: a level mod's level_id, or empty)
+int g_reload_level = -1;        // (or the game's level number)
+
+// The entity the editor names, as the game has it now; false when the level has none
+bool find_entity(const std::string& id, EditEntity& out) {
+    std::vector<EditEntity> es;
+    mod_code_edit_entities(es);
+    for (EditEntity& e : es)
+        if (e.key == id) {
+            out = std::move(e);
+            return true;
+        }
+    return false;
+}
 
 struct Ray {
     double o[3], d[3];  // (d of length 1)
@@ -201,6 +225,7 @@ std::string answer(const std::string& line, uint64_t frame) {
             if (e.sphere[3] > 0.0f) j["sphere"] = json::array({e.sphere[0], e.sphere[1], e.sphere[2], e.sphere[3]});
             if (std::strcmp(e.kind, "object") == 0) j["section"] = e.section, j["placed"] = e.placed;
             if (std::strcmp(e.kind, "moby") == 0) j["uid"] = e.uid, j["state"] = e.state;
+            if (e.moby != 0) j["yaw"] = e.yaw;
             list.push_back(std::move(j));
         }
         a["entities"] = std::move(list);
@@ -267,6 +292,54 @@ std::string answer(const std::string& line, uint64_t frame) {
             a["score"] = best_score;
             a["point"] = json::array({ray.o[0] + best * ray.d[0], ray.o[1] + best * ray.d[1], ray.o[2] + best * ray.d[2]});
         }
+    } else if (cmd == "preview") {
+        // {"id": ..., "pos": [x, y, z][, "yaw": radians]}: the entity moved in the game's memory only (a trigger: its low
+        // corner); undone by `revert` or a `reload`. A moby's or an object's through the plugins' journaled writes.
+        if (!g_clock.paused() || g_clock.pending() != 0) return err("pause first: a live edit is made while the game is held");
+        if (!q.contains("id") || !q["id"].is_string()) return err("preview: id");
+        EditEntity e;
+        if (!find_entity(q["id"].get<std::string>(), e)) return err("preview: no entity " + q["id"].get<std::string>());
+        if (e.moby == 0 && e.trigger < 0) return err(std::string("preview: a ") + e.kind + " is not moved live (at the cook)");
+        float pos[3] = {e.pos[0], e.pos[1], e.pos[2]};
+        if (q.contains("pos")) {
+            if (!q["pos"].is_array() || q["pos"].size() != 3) return err("preview: pos [x, y, z]");
+            for (int k = 0; k < 3; ++k) pos[k] = q["pos"][static_cast<size_t>(k)].get<float>();
+        }
+        const bool has_yaw = q.contains("yaw") && q["yaw"].is_number();
+        const float yaw = has_yaw ? q["yaw"].get<float>() : e.yaw;
+        if (g_undo.count(e.key) == 0) g_undo[e.key] = Undo{{e.pos[0], e.pos[1], e.pos[2]}, e.yaw};
+        if (!mod_code_edit_place(e, pos, has_yaw ? &yaw : nullptr)) return err("preview: it cannot be moved now");
+        find_entity(e.key, e);
+        a["id"] = e.key;
+        a["pos"] = pos_json(e.pos);
+        a["yaw"] = e.yaw;
+        a["previewed"] = g_undo.size();
+    } else if (cmd == "revert") {
+        // every live edit undone: each entity previewed back where it was before its first preview
+        if (!g_clock.paused() || g_clock.pending() != 0) return err("pause first: a live edit is made while the game is held");
+        json back = json::array(), gone = json::array();
+        for (const auto& [id, u] : g_undo) {
+            EditEntity e;
+            if (find_entity(id, e) && mod_code_edit_place(e, u.pos, e.moby != 0 ? &u.yaw : nullptr)) back.push_back(id);
+            else gone.push_back(id);
+        }
+        g_undo.clear();
+        a["reverted"] = std::move(back);
+        a["gone"] = std::move(gone);
+    } else if (cmd == "reload") {
+        // the level loaded again (the game's own level change to the same level: a level mod's from its build, as it is
+        // on the disk now), then held at the first frame after its start: level_loaded, then paused. The live edits gone.
+        if (lw(0x0015ed84) < 0) return err("reload: no level");
+        const json lv = level_json();
+        g_reload = true;
+        g_reload_id = lv["level_id"].get<std::string>();
+        g_reload_level = lv["level"].get<int32_t>();
+        g_undo.clear();
+        g_clock.play();
+        g_until_level = true;
+        g_until_id = g_reload_id.empty() ? std::to_string(g_reload_level) : g_reload_id;
+        a["level"] = g_reload_level;
+        a["level_id"] = g_reload_id;
     } else if (cmd == "select") {
         // {"ids": [...]}: the entities drawn selected (their outline and the move gizmo); ids the level has not: "unknown"
         if (!q.contains("ids") || !q["ids"].is_array()) return err("select: ids [...]");
@@ -385,6 +458,14 @@ void overlay_build(const float view_proj[16], const float rect[4], float w, floa
     g_overlay_last = out;
     ++g_overlay_pictures;
     g_overlay_picture[0] = w, g_overlay_picture[1] = h;
+}
+
+bool reload_wanted(std::string& level_id, int& level) {
+    if (!g_on || !g_reload) return false;
+    g_reload = false;
+    level_id = g_reload_id;
+    level = g_reload_level;
+    return true;
 }
 
 const char* shot_wanted() { return g_on && !g_shot_file.empty() ? g_shot_file.c_str() : nullptr; }

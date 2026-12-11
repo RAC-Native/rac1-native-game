@@ -3489,6 +3489,18 @@ int main(int argc, char** argv) {
                                     movie_hw_is_open() ? "open" : "closed", movie_hw_shown(mw, mh) != nullptr ? "shown" : "none");
                     }
                 }
+                {  // (the edit mode's reload: the game's level change to the level it is on, as RAC1_GOTO's)
+                    std::string rid;
+                    int rlevel = -1;
+                    if (edit && !exiting && !ee_thread_suspended() && !boot_active() && rac1::edit_mode::reload_wanted(rid, rlevel)) {
+                        if (!rid.empty()) rlevel = rac1::level_slots_choose_id(rid);
+                        if (rlevel >= 0) {
+                            level_change_request(0, rlevel);
+                            level_exit_to(rlevel);
+                        }
+                        std::printf("[edit] reload: the level change to %d (%s) at frame %llu\n", rlevel, rid.c_str(), static_cast<unsigned long long>(game_frame));
+                    }
+                }
                 // the game's frame on the EE thread's coroutine (ADR 0012): a vsync wait inside a blocking loop (the screen fade
                 // 0x1f9838) suspends it, this host frame shows that frame and the next one resumes it (the lambda not called again)
                 if (!ee_thread_suspended()) g_mode_at_update = boot_active() ? -100 : lw(OV(0x0015f5c4));

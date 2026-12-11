@@ -2638,6 +2638,8 @@ void mod_code_edit_entities(std::vector<EditEntity>& out) {
             e.cls = o.cls >= 0 && static_cast<size_t>(o.cls) < g_sdk.classes.size() ? g_sdk.classes[static_cast<size_t>(o.cls)].name : "?";
             for (uint32_t k = 0; k < 3; ++k) e.pos[k] = rd_f(o.moby + 0x10 + 4 * k);
             for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = rd_f(o.moby + 4 * k) / 1024.0f;  // (in 1/1024 units)
+            e.yaw = rd_f(o.moby + 0x48);
+            e.moby = o.moby;
             e.section = o.section;
             e.placed = o.placed;
             out.push_back(std::move(e));
@@ -2645,6 +2647,7 @@ void mod_code_edit_entities(std::vector<EditEntity>& out) {
         for (const SdkTrigger& t : g_sdk.triggers) {
             EditEntity e;
             e.kind = "trigger";
+            e.trigger = static_cast<int32_t>(&t - g_sdk.triggers.data());
             e.key = t.name;
             e.box = true;
             for (int k = 0; k < 3; ++k) e.pos[k] = t.lo[k], e.hi[k] = t.hi[k];
@@ -2679,8 +2682,28 @@ void mod_code_edit_entities(std::vector<EditEntity>& out) {
         e.state = static_cast<int8_t>(lbu(m + 0x20));
         for (uint32_t k = 0; k < 3; ++k) e.pos[k] = lwc1(m + 0x10 + 4 * k);
         for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = lwc1(m + 4 * k) / 1024.0f;  // (in 1/1024 units)
+        e.yaw = lwc1(m + 0x48);
+        e.moby = m;
         out.push_back(std::move(e));
     }
+}
+
+bool mod_code_edit_place(const EditEntity& e, const float pos[3], const float* yaw) {
+    if (e.trigger >= 0) {
+        if (!g_sdk.on || static_cast<size_t>(e.trigger) >= g_sdk.triggers.size()) return false;
+        SdkTrigger& t = g_sdk.triggers[static_cast<size_t>(e.trigger)];
+        for (int k = 0; k < 3; ++k) {
+            const float size = t.hi[k] - t.lo[k];
+            t.lo[k] = pos[k];
+            t.hi[k] = pos[k] + size;
+        }
+        return true;
+    }
+    if (e.moby == 0 || !is_moby(e.moby)) return false;
+    api_moby_set_pos(e.moby, pos, 7);
+    if (yaw != nullptr) api_moby_set_yaw(e.moby, *yaw);
+    api_moby_moved(e.moby);
+    return true;
 }
 
 }  // namespace rac1

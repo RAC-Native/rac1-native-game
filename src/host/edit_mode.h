@@ -11,6 +11,9 @@
 //   {"cmd":"pick","x":x,"y":y}               (held only) the entity under that point of the edit view
 //   {"cmd":"select","ids":[...]}             (held only) the entities drawn selected: an outline and the move gizmo
 //   {"cmd":"overlay"[,"on":b]}               the overlay drawn (or not) over the held picture; its segments last drawn
+//   {"cmd":"preview","id":..,"pos":[..][,"yaw":r]}  (held only) a live edit: moved in the game's memory only (E4)
+//   {"cmd":"revert"}                         (held only) every live edit undone
+//   {"cmd":"reload"}                         the level loaded again (its build as it is now), held after its start
 //   {"cmd":"shot","file":path}               the next picture drawn saved (a PPM): {"event":"shot",...} once written
 //   {"cmd":"quit"}                           the game ends
 // Each answer is one line of JSON ({"ok":true,...} or {"ok":false,"error":...}); the game also sends events:
@@ -20,6 +23,7 @@
 #define RAC1_HOST_EDIT_MODE_H
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace rac1::edit_mode {
@@ -53,6 +57,9 @@ bool overlay_wanted();
 // orig: (host) the overlay's lines for the picture drawn with `view_proj` (GL's, column-major), the 3D view filling
 // `rect` (x, y from the top left, width, height) of a `w` x `h` framebuffer; kept for the editor's `overlay`
 void overlay_build(const float view_proj[16], const float rect[4], float w, float h, std::vector<OverlayLine>& out);
+// orig: (host) a reload the editor asked for (once): the level to change to, as RAC1_GOTO's (a level mod's level_id, else
+// empty and the game's level number); the host makes the game's level change at its next game frame
+bool reload_wanted(std::string& level_id, int& level);
 // orig: (host) a screenshot the editor asked for (`shot`): its file, or nullptr; shot_done once written (its size)
 const char* shot_wanted();
 void shot_done(int w, int h);

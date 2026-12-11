@@ -118,9 +118,16 @@ struct EditEntity {
     int32_t state = 0;       // (a moby) its state (signed: < 0 not in play)
     int32_t placed = -1;     // (an object) its object line in level.sdk, -1 spawned
     std::vector<std::array<float, 3>> points;  // (a path) its points, in their order (the edit mode draws them)
+    float yaw = 0.0f;        // (a moby, an object) its yaw (radians, the moby's +0x48)
+    uint32_t moby = 0;       // (a moby, an object) the moby (an object's carrier): where a live edit writes
+    int32_t trigger = -1;    // (a trigger) its index among the level's triggers
 };
 // orig: (none) — enhancement: the level's objects, triggers and paths (a level mod's), and its mobys (any level's) now
 void mod_code_edit_entities(std::vector<EditEntity>& out);
+// orig: (none) — enhancement: the edit mode's live edit (E4): the entity put at `pos` (a trigger: its low corner, its
+// size kept), turned to `yaw` (radians; nullptr: kept) - a moby's or an object's through the plugins' journaled writes
+// (moby_set_pos, moby_set_yaw, moby_moved), a trigger's box in the level's list; false when it cannot be moved
+bool mod_code_edit_place(const EditEntity& e, const float pos[3], const float* yaw);
 // orig: (none) — enhancement: how many levels have started (the plugins' level_start) since the game began
 uint64_t mod_code_level_starts();
 
