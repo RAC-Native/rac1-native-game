@@ -434,3 +434,27 @@ view. That needs a frame with no chain right after a split frame; split is off o
 chain log shows such frames only around level starts.
 
 Reruns requested: (l), (m), (m1), (n) as in 12.7.
+
+### 12.9 Runs of a337a39: the hang is gone; the parting is between frames 600 and 781
+
+`ra33_report.txt`. (l) `SPLIT=2` 59.9 fps (drawing 1.372 ms). (m1) `SPLIT=3`: three parts, the fourth dark, each
+following its hero, 54.2 fps with 27 late frames (drawing 2.094 ms). (m) `SPLIT=4`: four right quarters, 49.7 fps
+with 73 late frames (extra players 0.236, context changes 0.287, prepared 0.196, drawing 2.343, undone 0.525 ms).
+So 12.8's first fix holds. The second did not explain (n): the sim hashes are still equal at 600 and different at
+1200 and 1800, and the first parts line that differs is still frame 781, player 2's first frame on the next level
+(p1/p2 hero blocks, p2:17a680, the seed, the new level's moby groups, particle count 563 against 543). The lines of
+section 9 stop at player 2's frame 600 on each level, so the parting is somewhere in 600..781, across the level change.
+
+Two things differ between the runs beyond the extra views: split turns the pipelined frames and the game thread off.
+Both are meant to leave the game's state word for word the same, but a level's exit and load run on real time
+(the files read ahead, the loading screen), so they are the first suspects.
+
+Testing: `RAC1_MULTIHERO_PARTS=<from>-<to>` prints the parts line every game frame of the range (now with the level).
+
+Runs requested:
+
+| | Run | Proof |
+|---|---|---|
+| n1 | (l) and the unsplit reference, both with `RAC1_MULTIHERO_PARTS=600-800` | the first frame and part that differ |
+| n2 | the unsplit reference again with `RAC1_PIPELINE=0 RAC1_GAME_THREAD=0` | equal to (l): the parting is the pipelining's / thread's, not the views' |
+| n3 | (l) twice | equal: split is deterministic |

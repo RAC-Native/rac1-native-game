@@ -165,6 +165,7 @@ struct State {
     unsigned long long goto_at = 0;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
     unsigned long long scene_at = 0;
+    unsigned long long parts_from = 0, parts_to = 0;  // RAC1_MULTIHERO_PARTS=<from>-<to>: the parts line every game frame of the range
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
     unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
@@ -2080,6 +2081,10 @@ void dev_multi_hero(unsigned long long game_frame) {
             g.goto_level = std::atoi(v);
             g.goto_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
         }
+        if (const char* v = std::getenv("RAC1_MULTIHERO_PARTS"); v != nullptr && std::strchr(v, '-') != nullptr) {
+            g.parts_from = std::strtoull(v, nullptr, 10);
+            g.parts_to = std::strtoull(std::strchr(v, '-') + 1, nullptr, 10);
+        }
         if (const char* v = std::getenv("RAC1_MULTIHERO_SCENE_AT"); v != nullptr && std::strchr(v, '@') != nullptr) {
             g.scene_at_id = std::atoi(v);
             g.scene_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
@@ -2184,6 +2189,9 @@ void dev_multi_hero(unsigned long long game_frame) {
         std::snprintf(why, sizeof why, "player 2 frame %llu", p.since_place);
         dev_multi_hero_log_parts(why, game_frame);
     }
+    // (testing: RAC1_MULTIHERO_PARTS=<from>-<to>, every game frame of the range, run against run: where a parting starts
+    // when it falls between the lines above, docs/multi-hero-n.md 12.9)
+    if (g.parts_to != 0 && game_frame >= g.parts_from && game_frame <= g.parts_to) dev_multi_hero_log_parts("frame", game_frame);
     if (game_frame % 600 == 0) {
         // (the costs of section 45 over the last 600 game frames, ms per frame)
         const double k = 1e-6 / 600.0;
@@ -2375,9 +2383,9 @@ uint64_t dev_multi_hero_sim_hash() {
 
 void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
     const Parts p = sim_parts(32);
-    std::fprintf(stderr, "[multihero] parts (%s, frame %llu; mobys %06x..%06x spawned %06x pvars %06x, particles %06x high %d, mode %d):",
+    std::fprintf(stderr, "[multihero] parts (%s, frame %llu; mobys %06x..%06x spawned %06x pvars %06x, particles %06x high %d, mode %d, level %d):",
                  why, frame, lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), lwu(OV(0x0015ffdc)), lwu(OV(0x0015ffe8)),
-                 lwu(OV(0x0016016c)), lw(OV(0x00160174)), lw(OV(0x0015f5c4)));
+                 lwu(OV(0x0016016c)), lw(OV(0x00160174)), lw(OV(0x0015f5c4)), lw(0x0015ed84));
     for (size_t i = 0; i < p.names.size(); ++i) std::fprintf(stderr, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
     std::fprintf(stderr, "\n");
 }
