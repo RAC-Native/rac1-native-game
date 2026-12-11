@@ -14,6 +14,7 @@
 #include <cfloat>
 #include <iterator>
 #include <cstdio>
+#include <atomic>
 #include <mutex>
 #include <cstdlib>
 #include <cstring>
@@ -38,6 +39,13 @@ bool g_start_was = false;
 // F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
 // thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
 bool g_vendor_open = false;
+// the title's Host: the game opened to friends at the first frame in play (game mode 0), with the mode chosen there
+bool g_host_on_play = false;
+void host_on_play(bool on) {
+    g_host_on_play = on;
+    std::printf("[mp] the Multiplayer page: Host %s\n", on ? "asked on the title: opened once the game plays" : "cancelled");
+    std::fflush(stdout);
+}
 std::mutex g_vendor_mutex;
 VendorList g_vendor_list;
 struct VendorAsk {
@@ -260,6 +268,7 @@ void script_step(unsigned long long frames) {
         }
         else if (pr.action == "host") lobby().open_free = false, do_open();
         else if (pr.action == "host-free") lobby().open_free = true, do_open();
+        else if (pr.action == "host-on-play") host_on_play(true);
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
         else if (pr.action.rfind("lan:", 0) == 0) do_join_lan(std::strtoul(pr.action.c_str() + 4, nullptr, 10));
         else if (pr.action == "lan-on") lobby().lobby->browse_lan(true);
@@ -273,6 +282,11 @@ void script_step(unsigned long long frames) {
 }  // namespace
 
 bool page_open() { return g_open; }
+namespace {
+std::atomic<bool> g_cursor_wanted{false}, g_session_on{false};
+}  // namespace
+bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed); }
+bool session_active() { return g_session_on.load(std::memory_order_relaxed); }
 
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode) {
     // (the lobby pumped here when nothing else does: a headless run has no debug menu to call lobby_frame each host frame;
@@ -330,6 +344,15 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
                 std::fflush(stdout);
             }
         }
+    }
+    if (g_host_on_play && game_mode == 0 && !boot_active()) {  // (the title's Host: now in play)
+        g_host_on_play = false;
+        do_open();
+    }
+    g_cursor_wanted.store(g_open || g_room_pause || g_vendor_open, std::memory_order_relaxed);
+    {
+        const LobbyState ls = lobby().lobby->state();
+        g_session_on.store(ls != LobbyState::kIdle && ls != LobbyState::kEnded, std::memory_order_relaxed);
     }
     if (g_open || g_room_pause || g_vendor_open) {  // (the game sees an idle pad while the page is open)
         packet[0] = packet[1] = 0xff;
@@ -557,6 +580,21 @@ void page_draw() {
     l.browse_lan(idle);  // (the LAN list while nothing is joined, U5)
     if (idle) {
         const bool title = boot_active();
+        if (title) {  // (on the title: hosting asked now, the game opened once play starts; the same-PC test, 2026-12-11)
+            int mode = p.open_free ? 1 : 0;
+            ImGui::RadioButton(txt(Txt::kTogether), &mode, 0);
+            ImGui::SameLine();
+            ImGui::RadioButton(txt(Txt::kFree), &mode, 1);
+            p.open_free = mode == 1;
+            if (!g_host_on_play) {
+                if (ImGui::Button((std::string(txt(Txt::kHostTitle)) + "##hosttitle").c_str(), ImVec2(w, 0))) host_on_play(true);
+                ImGui::TextWrapped("%s", txt(Txt::kHostTitleHelp));
+            } else {
+                ImGui::TextWrapped("%s", txt(Txt::kHostPending));
+                if (ImGui::SmallButton((std::string(txt(Txt::kBack)) + "##hostcancel").c_str())) host_on_play(false);
+            }
+            ImGui::Spacing();
+        }
         if (!title) {  // (opening needs a game running: the pause menu's page)
             int mode = p.open_free ? 1 : 0;
             ImGui::RadioButton(txt(Txt::kTogether), &mode, 0);

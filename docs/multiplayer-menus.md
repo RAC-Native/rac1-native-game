@@ -345,3 +345,24 @@ by hand. (u6b) a join with a wrong code
 net, windowed guest: the host opens its pause menu: the guest shows "Paused by the host" (`RAC1_MP_LANGUAGE=it`: "In
 pausa dall'host"); a guest started on the title says "La partita è su Novalis: ci si va, poi si entra..." while it
 travels.
+
+### Two windows on one PC (Daino's test, 2026-12-11)
+
+Daino tried two windows on one PC: the pages could not be clicked (the cursor stayed captured by the game), one
+controller drove both windows, and it was not clear how to host from the title. Fixed:
+
+- **The mouse**: while the Multiplayer page, the room's pause page or the Vendor page is open, the window lets the cursor
+  go (`page_wants_cursor`, as the debug menu does), so the page is clicked; the game sees an idle pad meanwhile.
+- **The controllers**: `RAC1_PADS=all | focus | none` per window. Unset: every gamepad as before, but only the focused
+  window reads them while a multiplayer lobby or game is on (`session_active`). The keyboard already went only to the
+  focused window.
+- **Hosting from the title**: the title's page (Select or F4) has Together / Free and **Host**: the game opens to friends
+  by itself at the first frame in play (after New Game or a load). Script action `host-on-play`.
+
+How to play two windows on one PC:
+1. Window 1: on the title press F4 (or Select), pick Together or Free, press **Host**, then start or load a game.
+   (In a game: Start, then Select in the pause menu, or F4: "Open to friends".)
+2. Window 2: F4 on the title or in a game, type `127.0.0.1` under "Join address", press Join. Together: a guest on
+   another planet travels to the host's by itself first.
+3. Click in a window to play in it; its controller follows the focused window.
+

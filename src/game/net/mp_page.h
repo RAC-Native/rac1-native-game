@@ -22,6 +22,12 @@ namespace rac1::mp {
 
 // the page shown
 bool page_open();
+// a page of this machine is open (the Multiplayer page, the room's pause or Vendor page): the host lets the mouse go so
+// the page can be clicked (orig_main.cpp: the cursor not captured while true)
+bool page_wants_cursor();
+// a multiplayer lobby or game is on here (the lobby neither idle nor ended): with two windows on one PC each reads only the
+// gamepads while focused (orig_main.cpp, RAC1_PADS). Updated at each game frame; any thread may read it
+bool session_active();
 // before each game frame, with the packet built for pad 1 (g_host_pad_packet) and the game mode (0x15f5c4): Select in the
 // pause menu opens or closes the page; while it is open the packet is made idle
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode);

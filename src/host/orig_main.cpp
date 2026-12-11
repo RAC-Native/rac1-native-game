@@ -1925,6 +1925,25 @@ struct PadSeen {
 };
 std::array<PadSeen, GLFW_JOYSTICK_LAST + 1> g_pads_seen;
 uint64_t g_pad_polls = 0;
+// Which gamepads this window reads (RAC1_PADS=all | focus | none): all (the default), or only while the window is
+// focused, or none. Unset: all, but focus while a multiplayer lobby or game is on here, so two windows on one PC do not
+// both follow one controller (docs/multiplayer-menus.md, the same-PC test)
+bool pads_read_now(GLFWwindow* win) {
+    static const int policy = [] {
+        const char* v = std::getenv("RAC1_PADS");
+        if (v == nullptr) return -1;
+        if (std::strcmp(v, "none") == 0) return 2;
+        if (std::strcmp(v, "focus") == 0) return 1;
+        return 0;
+    }();
+    int p = policy;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    if (p < 0) p = rac1::mp::session_active() ? 1 : 0;
+#endif
+    if (p == 2) return false;
+    if (p == 1) return win != nullptr && glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    return true;
+}
 hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     hi::HostState st;
     for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST; ++k) st.keys[k] = glfwGetKey(win, k) == GLFW_PRESS;
@@ -1945,8 +1964,10 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     };
     std::array<Pad, GLFW_JOYSTICK_LAST + 1> pads;
     int n = 0;
+    const bool pads_on = pads_read_now(win);
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (g_input_ready) joystick_check(j);  // (a pad connected while the game runs)
+        if (!pads_on) continue;  // (RAC1_PADS: not this window's now)
         if ((hi::g_pads_reserved >> j) & 1u) continue;  // (testing: the extra heroes' own pads, host_input.h; none by default)
         GLFWgamepadstate s;
         if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &s)) continue;
@@ -3340,6 +3361,9 @@ int main(int argc, char** argv) {
             bool cursor_free = false;  // (the debug menu has the cursor while it is open)
 #ifdef RAC1_DEVTOOLS
             cursor_free = g_debug_tools && dt::dev_settings().open;
+#endif
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            cursor_free = cursor_free || rac1::mp::page_wants_cursor();  // (the Multiplayer / pause / Vendor page: clickable)
 #endif
             host_input_poll(window, cursor_free);
             rac1::host_window_frame(window);  // (GLFW's fullscreen made it topmost again: an ordinary window, host_window.h)
