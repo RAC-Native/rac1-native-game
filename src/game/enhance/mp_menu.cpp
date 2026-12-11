@@ -42,7 +42,6 @@ static_assert(PPICTURE + 0x50 <= ENTRIES && ENTRIES + 4 * 0xc <= HELPS && HELPS 
 
 constexpr OvConst<0x001b4950u> OPTIONS_PAGE{};
 constexpr OvConst<0x001b4af8u> OPTIONS_LIST{};
-constexpr OvConst<0x001b4a30u> OPTIONS_PICTURE{};
 constexpr uint32_t LANGUAGE = 0x0015ed88u;
 constexpr uint32_t PICTURE_SECTOR = 0xadf00000u;  // (advanced.cpp's: our pictures; 0 the "PC+" placeholder)
 
