@@ -825,6 +825,18 @@ a scene and never fired. Since then: `RAC1_FREE_ENDING_AT` fires at the first fr
 F frames` is logged at their end (with "skipped: Start pressed?" under a second). Reruns with
 `RAC1_SIM_SKIP_UNTIL=2900` on both machines.
 
+Runs of 4f1efb1: the credits show on every machine and in the room at one tick (f8a-c), single player unchanged (f8d).
+Two notes from them:
+- `RAC1_SIM_SKIP_UNTIL` stops the skipping only from that frame, so `RAC1_FREE_ENDING_AT` must come after it (for
+  example 2900 and 3000); with 2900 and 2000 the credits at 2000 were still skipped at 2021. With shipwalk the
+  arrival scene is skipped too, so game mode 0 at 2000 is expected; the firing now logs both mode words
+  (`RAC1_FREE_ENDING_AT fired (game mode 0x15f5c4 M, 0x15f570 L)`).
+- The music under the credits is the machine's own level track. The original starts no music for them: neither
+  `credits_start_tr` nor the finale (step 9) nor the pause menu's Credits entry calls the music code, and the music's
+  sectors come only from the current level header's table (0x13a628). In the original the credits play over Veldin's
+  track, which is the finale's level; a machine on Novalis plays Novalis's track (stream 04000002), and a pause-menu
+  Credits there does the same. Kept as it is: playing Veldin's track elsewhere needs that level's header.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

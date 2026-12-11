@@ -1949,6 +1949,9 @@ bool net_game_frame(unsigned long long game_frame) {
         // (from that frame on, at the first frame in play: run f8a on 6e0fa12 fell in a scene at 2000 and never fired)
         if (ending_at != 0 && game_frame >= ending_at && g.free_mode && !g.ending_seen && !boot_active() &&
             ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
+            std::printf("[free] game frame %llu: RAC1_FREE_ENDING_AT fired (game mode 0x15f5c4 %d, 0x15f570 %d): the credits\n",
+                        game_frame, ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)), ee_read<int32_t>(ovl_xlate_data(0x0015f570u)));
+            std::fflush(stdout);
             finale_credits_locked();
             credits_start_tr(0);
             g.credits_from = game_frame;
