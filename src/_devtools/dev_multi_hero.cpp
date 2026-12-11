@@ -476,6 +476,12 @@ void coll_ranges(CollRange out[5]) {
 }
 void isolate_save() {
     g.coll_state = g_coll_state;
+    if (g.apart) {  // (the drawing kept apart puts back every EE byte itself, and keeps the drawing's for the picture:
+        g.coll.clear();  // only the native collision state is left to this; section 26)
+        g.mobys_at = g.pvars_at = 0;
+        g.seed_at = 0;
+        return;
+    }
     CollRange cr[5];
     coll_ranges(cr);
     g.coll.clear();
@@ -503,7 +509,7 @@ void isolate_save() {
     }
 }
 void isolate_restore() {
-    sw(g.seed_at, g.seed);
+    if (g.seed_at != 0) sw(g.seed_at, g.seed);
     auto put_back = [](uint32_t at, const std::vector<uint8_t>& was, uint64_t* by_off, uint32_t stride) {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
@@ -679,7 +685,9 @@ struct Apart {
     uint64_t barriers = 0;             // (ee_frame_journal_barriers at the start: a RAM resize inside drops the record)
     std::vector<uint32_t> pages;       // the pages the drawing changed
     std::vector<uint8_t> before, after, sim;  // (each: before the drawing, after it; the simulation's while exchanged in)
+    std::vector<uint8_t> spr_after, spr_sim;  // (the scratchpad as the drawing left it; the simulation's while exchanged in)
     bool have = false, in = false;
+    bool journal_only = false;         // (RAC1_MULTIHERO_DRAW_APART=journal: the journal runs, nothing is put back: section 26)
     unsigned long long frames = 0, pages_put = 0, bytes_put = 0, refused = 0, dropped = 0;
 } g_apart;
 
@@ -706,6 +714,10 @@ void apart_end() {
         ++g_apart.dropped;
         return;
     }
+    if (g_apart.journal_only) {  // (diagnostic: the journal's own effect on the drawing, nothing put back)
+        ++g_apart.frames;
+        return;
+    }
     uint8_t* const mem = ee_get_ram_base();
     const uint64_t size = ee_ram_size();
     for (size_t i = 0; i < rec.pages.size(); ++i) {
@@ -719,7 +731,11 @@ void apart_end() {
         g_apart.after.insert(g_apart.after.end(), mem + base, mem + base + 4096);
         std::memcpy(mem + base, b, 4096);
     }
-    if (!rec.spr_before.empty()) std::memcpy(ee_get_scratchpad_base(), rec.spr_before.data(), rec.spr_before.size());
+    if (!rec.spr_before.empty()) {  // (the scratchpad: the drawing's kept for the picture too, section 26)
+        uint8_t* spr = ee_get_scratchpad_base();
+        g_apart.spr_after.assign(spr, spr + rec.spr_before.size());
+        std::memcpy(spr, rec.spr_before.data(), rec.spr_before.size());
+    }
     g_apart.pages_put += g_apart.pages.size();
     g_apart.have = !g_apart.pages.empty();
     ++g_apart.frames;
@@ -835,6 +851,16 @@ void apart_exchange(bool in) {
 #endif
     if (!g_apart.have || in == g_apart.in) return;
     g_apart.in = in;
+    if (!g_apart.spr_after.empty()) {
+        uint8_t* spr = ee_get_scratchpad_base();
+        const size_t n = g_apart.spr_after.size();
+        if (in) {
+            g_apart.spr_sim.assign(spr, spr + n);
+            std::memcpy(spr, g_apart.spr_after.data(), n);
+        } else if (g_apart.spr_sim.size() == n) {
+            std::memcpy(spr, g_apart.spr_sim.data(), n);
+        }
+    }
     uint8_t* const mem = ee_get_ram_base();
     if (in) g_apart.sim.resize(g_apart.pages.size() * 4096);
     for (size_t i = 0; i < g_apart.pages.size(); ++i) {
@@ -1006,8 +1032,9 @@ void dev_multi_hero_net(int local_player) {
     g.one_drawing = true;
     g.isolate = true;
     const char* ap = std::getenv("RAC1_MULTIHERO_DRAW_APART");
-    g.apart = ap == nullptr || std::atoi(ap) != 0 || std::strcmp(ap, "check") == 0;
+    g.apart = ap == nullptr || std::atoi(ap) != 0 || std::strcmp(ap, "check") == 0 || std::strcmp(ap, "journal") == 0;
     g.apart_check = ap != nullptr && std::strcmp(ap, "check") == 0;
+    g_apart.journal_only = ap != nullptr && std::strcmp(ap, "journal") == 0;
     // (the picture drawn inside the view swap, never pipelined: the drawing's bytes are in EE memory only between the
     // swaps, and a pipelined frame is drawn after the next update from live memory: section 24)
     g_frame_draw_at_once = g.apart;

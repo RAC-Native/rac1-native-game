@@ -813,3 +813,25 @@ pages are open by then.
 The fix depends on what the check finds: either hand that reader the drawing's bytes (the swap held open until it has
 read, or a copy such as `ee_copy`'s), or move the read inside the swap. Pipelining can come back once the readers are
 known, which also recovers the frame rate.
+
+## 26. The check's result, and two bytes sets the picture lacked
+
+The check of `1a2f336` (`apart_check_report.txt`, windowed, 0 desyncs through tick 1799): after the picture's view swap
+only host-side readers touched the pages put back, all on the main thread and all reads: `advanced_mouse_direct`
+(0x15f000), `sim_autopilot` (0x141000, from `RAC1_SIM_INPUT` only), `dev_menu_poll` (0x15e000), and `hero_mode_now`
+(0x141000, guest). No renderer touched them, yet the picture was still broken. So the picture itself, inside the swap,
+lacks something the drawing made. Two candidates in our own code:
+
+- **The isolation's put-backs ran inside the journal.** Sections 18-22 put back the moby records, the pvars and the seed
+  before the journal was cut, so the drawing's version of those bytes (the version kept for the picture) was already the
+  simulation's. Without the drawing kept apart that was harmless: a moby's bytes pointing at last frame's buffers (posed
+  joints, packets) still found last frame's data in place. With the drawing kept apart, those buffers hold the
+  simulation's bytes, which are stale or garbage for the picture: no Ratchet, a fan of spikes. Now, with the drawing kept
+  apart, the isolation keeps only the native collision state (not in EE memory). Every EE byte is put back by the journal
+  alone, and the picture gets the drawing's moby bytes.
+- **The scratchpad** was put back after the drawing but never exchanged in for the picture. It is now kept like the
+  pages: the drawing's copy goes in at the swap and the simulation's comes back after it.
+
+For the PC thread's other guess (the journal changing what the drawing sees): `RAC1_MULTIHERO_DRAW_APART=journal` runs the
+journal around the drawing but puts nothing back. If that picture is right, the journal is innocent. That run will
+desync, as with the drawing not kept apart.
