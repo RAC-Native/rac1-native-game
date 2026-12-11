@@ -99,3 +99,36 @@ N1 must be its own commit, checked against the two-hero hashes before N2 starts.
 3. **Moving the record and the state sync into the engine** (rac-engine online.md, RAC3 online-mp.md step B): the
    pad record and the state transfer are rac1's today. They should move into the engine once N3 shows they hold for
    more than two machines, so RAC3 gets the tested form.
+
+## 8. N1 and N2 built (one commit)
+
+The refactor and the local three and four heroes are one commit. Both are checked by the same PC run, which saves a
+round of runs on Daino's PC; the two-hero hashes are N1's proof.
+
+- `State` keeps the extra players in `g.ex` (`struct Player`: number, pad source and packet, context, moby, item
+  copies, player part, counters). Every function that was about player 2 takes the player: `place`, `swap_player`,
+  `revive_ctx_from_place`, `after_scene`, `fx_lay` (lay area by number), `read_packet`, `part_of`, `part_save`.
+- `extra_heroes` places and runs each extra player in number order, then one `deaths_check` over all. The testing
+  switches GOTO and SCENE_AT count player 2's frames as before.
+- The moby pass: `nearest_player` takes the nearest living player of all, ties to the lower number;
+  `hero_alive_dist` reads player 1 from the slot of the player in place. `upd_switch` changes j to k through player 1.
+- Deaths: a lost extra player is put back beside player 1 when player 1 lives. A lost player 1 is put back beside the
+  first living extra player. Put back or placed, player n stands 1.5 x (n - 1) units aside on x, so player 2 is where
+  it was before.
+- The parking hides all extra players. The view, the HUD and the second drawing take the viewed player
+  (`viewed()`). The sim hash adds parts `p3:`, `p4:` after `p2:` for each range, so two players hash exactly as before.
+- `host_layout::MULTIHERO_FX_PLAYERS` = 3: players 3 and 4 lay at 0x02390000 and 0x023a0000.
+- Switches: `RAC1_MULTIHERO=2|3|4`, `RAC1_MULTIHERO_P3/P4`, and `VIEW`, `HUD`, `KILL` taking 1..4. The network still
+  makes player 2 alone (N3).
+- Open: `host_input::g_pad_reserved` holds one joystick, player 2's. With pads for players 3 and 4, player 1's pad
+  could take theirs when it has no pad of its own. Use the keyboard for player 1 in these runs.
+
+Runs requested (PC):
+
+| | Run | Proof |
+|---|---|---|
+| a | net pv1 `GOTO=2@600`, guest on own view (the 6344325 recipe) | 0 desyncs; the sim hashes in the `[multihero] frame` lines equal 6344325's at the same frames |
+| b | local `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror`, twice | the two runs identical, as before |
+| c | local `RAC1_MULTIHERO=3`, P2 and P3 `mirror`, twice | three heroes, no crash, the two runs' sim hashes identical |
+| d | local `RAC1_MULTIHERO=4`, all `mirror`, `KILL=3:300`, twice | player 3 put back beside player 1; runs identical; costs line |
+| e | windowed `RAC1_MULTIHERO=3 RAC1_MULTIHERO_VIEW=3` | player 3's view shown, the picture right |

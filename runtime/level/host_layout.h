@@ -18,10 +18,12 @@ inline constexpr std::uint32_t DEV_BOARD_SEQS = 0x02300000;
 // Cut Content's Kerwan citizens (src/game/enhance/cut_content.cpp): the idle of another level's class, one sequence for
 // each of the three Fred classes, 64 KB each
 inline constexpr std::uint32_t CUT_CONTENT_SEQS = 0x02340000;
-// the two heroes' testing tools (src/_devtools/dev_multi_hero.cpp): player 2's context (its hero block, bone nodes,
-// cameras, animation layers...) laid here for the drawing, its mobys' links pointed at it (docs/multi-hero.md 33-35), 64 KB
+// the extra heroes' testing tools (src/_devtools/dev_multi_hero.cpp): each extra player's context (its hero block, bone
+// nodes, cameras, animation layers...) laid here for the drawing, its mobys' links pointed at it (docs/multi-hero.md
+// 33-35), 64 KB each: player 2 at MULTIHERO_FX, players 3 and 4 after it (docs/multi-hero-n.md 3), up to 0x023b0000
 inline constexpr std::uint32_t MULTIHERO_FX = 0x02380000;
 inline constexpr std::uint32_t MULTIHERO_FX_SIZE = 0x00010000;
+inline constexpr std::uint32_t MULTIHERO_FX_PLAYERS = 3;
 inline constexpr std::uint32_t CORE = 0x024d4000;           // the level core (index + decompressed data)
 inline constexpr std::uint32_t LOADER_ANCHOR = 0x02440000;  // written to 0x1940cc by the host loader
 inline constexpr std::uint32_t CORE_TEMP = 0x024a4000;      // written to 0x1940d0 by the host loader

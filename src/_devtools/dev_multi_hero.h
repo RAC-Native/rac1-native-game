@@ -1,6 +1,8 @@
 #pragma once
 // src/_devtools/dev_multi_hero.h - testing, a second Ratchet in the same world (docs/multi-hero.md, M1). Openly invented,
 // off unless RAC1_MULTIHERO=2 is set (debug tools). Single player is unchanged without it: nothing here runs.
+// RAC1_MULTIHERO=3 or 4 (docs/multi-hero-n.md): players 3 and 4 the same way, each an extra context run after player 2
+// (RAC1_MULTIHERO_P3 / _P4 their pads; VIEW, HUD and KILL take 1..4). The network drives player 2 only for now.
 //
 // The game has one hero at fixed addresses. Player 2 is a context: a copy of every range of the swap list
 // (docs/multi-hero.md section 9: the hero block, pad 1, the inventory, the cameras' words and the overlay words the hero's

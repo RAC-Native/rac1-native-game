@@ -99,22 +99,37 @@ constexpr size_t kCount = sizeof kList / sizeof kList[0];
 enum class Source { kIdle, kMirror, kPad, kNet };
 constexpr uint32_t kCamView = 0x00166dc0u;  // (the camera's place, the first words of the view range: moby_visible_queue)
 
+// An extra player (players 2..kMaxPlayers, docs/multi-hero-n.md): its context, its moby and item copies, its pad's
+// source and its counters. Player 1 is the game's own hero, in place in EE memory between the extra players' frames.
+constexpr int kMaxPlayers = 4;
+struct Player {
+    int number = 2;               // the player's number (2..kMaxPlayers)
+    Source source = Source::kIdle;
+    int joystick = -1;            // kPad: the GLFW joystick (-1: the n-th gamepad present, n = number - 1)
+    uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+    std::vector<uint8_t> ctx[kCount];  // the player's bytes of each range (while another is in place)
+    bool inventory_kept = false;  // the player part made (kept across levels)
+    std::vector<uint8_t> part_in;  // the player part it starts from (a guest's, or RAC1_MULTIHERO_PLAYER_FILE's)
+    std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE (player 2): read at the start, the part written back
+    uint64_t loads = ~0ull;       // the level loads when it was placed (lvd::registry_loads)
+    uint32_t moby = 0;            // its moby (0: none on this level)
+    std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and this player's copies: place)
+    bool scene_seen = false;      // a scene (mode 2 / 6) since its last play frame (section 37)
+    unsigned long long since_place = 0, logged_at = 0, counted_at = 0;  // (its gameplay frames since it was placed)
+    unsigned long long unplaced_frames = 0;  // (game frames since a level load with it not placed yet)
+    unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0, scene_moves = 0;
+    unsigned long long target_count = 0;  // (mobys updated with its context: the nearest player)
+    bool placed_now() const { return moby != 0 && ctx[1].size() == kHeroSize; }
+};
+
 struct State {
     int on = -1;  // -1 not read yet
-    Source source = Source::kIdle;
-    int joystick = -1;            // kPad: the GLFW joystick (-1: the second gamepad present)
     uint32_t at[kCount] = {};     // each range's EE address on this level (0: not translatable, left out)
-    std::vector<uint8_t> ctx[kCount];  // player 2's bytes of each range
-    bool inventory_kept = false;  // player 2's player part made (kept across levels)
-    std::vector<uint8_t> part_in;  // the player part player 2 starts from (the guest's, or RAC1_MULTIHERO_PLAYER_FILE's)
-    std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE: read at the start, player 2's part written back
+    std::vector<Player> ex;       // the extra players (players 2..), in number order
     int hud_player = 1;            // whose HUD is drawn (RAC1_MULTIHERO_HUD, or the network's local player)
     bool hud_own = false;          // RAC1_MULTIHERO_HUD=own: over the network each machine its own player's HUD
     bool apart = false;            // the drawing kept apart from the simulation (the network's two heroes: section 23)
     bool apart_check = false;      // RAC1_MULTIHERO_DRAW_APART=check: who touches the pages put back, outside the game frame (section 25)
-    uint64_t loads = ~0ull;       // the level loads when player 2 was placed (lvd::registry_loads)
-    uint32_t moby = 0;            // player 2's moby (0: none on this level)
-    uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
     int view = 1;                     // the player whose camera is drawn (RAC1_MULTIHERO_VIEW, or the network's local player)
     FrameStageHook next_hook = nullptr;  // (the stage hook set before this one: the footprint probe's, called on)
     unsigned long long views = 0;
@@ -133,29 +148,42 @@ struct State {
     uint64_t put_back_cuts[8] = {};   // (bytes the drawing changed in each, put back)
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> coll;  // (the collision's EE ranges before the drawing: coll_ranges)
     uint64_t put_back_coll[5] = {};   // (bytes the drawing changed in each of coll_ranges' ranges, put back)
-    unsigned long long since_place = 0, logged_at = 0;  // (player 2's gameplay frames since it was placed: the parts' lines)
-    unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0;
     // M4 (docs/multi-hero.md 32): a death puts the dead hero back beside the living one, no level restart
     bool soft_death = true;           // RAC1_MULTIHERO_DEATH=level: the original's restart for player 1, player 2 stays down
-    std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and player 2's copies: place)
-    unsigned long long deaths[3] = {};  // (by player: put back beside the other)
+    unsigned long long deaths[kMaxPlayers + 1] = {};  // (by player number: put back beside another)
     // M4's nearest player (docs/multi-hero.md 36): RAC1_MULTIHERO_TARGET=nearest (default) | p1 (every moby with player 1)
     bool target_nearest = true;
-    int upd_player = 1;                      // whose context is in place during the moby updates
-    unsigned long long target_swaps = 0, target_p2 = 0;  // (context changes in the pass; mobys updated with player 2's)
+    int upd_player = 1;                      // whose context is in place during the moby updates (a number)
+    unsigned long long target_swaps = 0;     // (context changes in the pass)
     int told_lost = 0;                    // (deaths_check's line: which players were lost when last told)
-    unsigned long long counted_at = 0;
-    unsigned long long unplaced_frames = 0;  // (game frames since a level load with player 2 not placed yet)    // (the counters' line, by player 2's frames: comparable between machines)
     int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
     unsigned long long goto_at = 0;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
     unsigned long long scene_at = 0;
-    bool scene_seen = false;              // a scene (mode 2 / 6) since player 2's last play frame (section 37)
-    unsigned long long scene_moves = 0;
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
     unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
 } g;
+
+// the extra player numbered `number` (2..), or null
+Player* player(int number) {
+    const int i = number - 2;
+    return i >= 0 && i < static_cast<int>(g.ex.size()) ? &g.ex[static_cast<size_t>(i)] : nullptr;
+}
+// the extra players made up to player `last` (at least player 2), numbered in order
+void players_up_to(int last) {
+    last = std::max(2, std::min(last, kMaxPlayers));
+    while (static_cast<int>(g.ex.size()) < last - 1) {
+        g.ex.emplace_back();
+        g.ex.back().number = static_cast<int>(g.ex.size()) + 1;
+    }
+}
+// some extra player is placed on this level (has its moby)
+bool any_placed() {
+    for (const Player& p : g.ex)
+        if (p.moby != 0) return true;
+    return false;
+}
 
 // The two heroes' own costs (docs/multi-hero.md 45), summed in ns and printed every 600 game frames as ms per frame:
 // player 2's frame (extra_heroes: the swaps, its hero and camera, the deaths' check), the moby pass's context changes
@@ -290,16 +318,16 @@ std::vector<uint8_t> part_of_own() {
         return b;
     });
 }
-// player 2's part (its context)
-std::vector<uint8_t> part_of_p2() {
-    return part_make([](size_t i) {
-        std::vector<uint8_t> b = g.ctx[i];
+// an extra player's part (its context)
+std::vector<uint8_t> part_of(const Player& p) {
+    return part_make([&p](size_t i) {
+        std::vector<uint8_t> b = p.ctx[i];
         b.resize(kList[i].size);
         return b;
     });
 }
-void part_into_ctx(const std::vector<uint8_t>& part) {
-    part_read(part, [](size_t i, const uint8_t* b) { g.ctx[i].assign(b, b + kList[i].size); });
+void part_into_ctx(Player& p, const std::vector<uint8_t>& part) {
+    part_read(part, [&p](size_t i, const uint8_t* b) { p.ctx[i].assign(b, b + kList[i].size); });
 }
 bool file_read(const std::string& path, std::vector<uint8_t>& out) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -319,9 +347,12 @@ bool file_write(const std::string& path, const std::vector<uint8_t>& data) {  //
     std::remove(path.c_str());
     return std::rename(tmp.c_str(), path.c_str()) == 0;
 }
-void part_save_p2() {
-    if (g.part_file.empty() || !g.inventory_kept) return;
-    if (!file_write(g.part_file, part_of_p2())) std::fprintf(stderr, "[multihero] cannot write %s\n", g.part_file.c_str());
+void part_save(const Player& p) {
+    if (p.part_file.empty() || !p.inventory_kept) return;
+    if (!file_write(p.part_file, part_of(p))) std::fprintf(stderr, "[multihero] cannot write %s\n", p.part_file.c_str());
+}
+void part_save_all() {
+    for (const Player& p : g.ex) part_save(p);
 }
 
 // The hero block's words that name mobys the hero owns (hero.h): the seven slots' moby, second moby and glow moby
@@ -366,36 +397,45 @@ void moby_copy(uint32_t m, uint32_t src) {
         for (uint32_t i = 0; i < 0x80; i += 4) sw(pv + i, lwu(pv_src + i));
 }
 
-// player 2 placed on this level: its moby (a copy of moby 0 in a free slot, its own pvars), its context (player 1's bytes;
-// the inventory only the first time), 1.5 units aside; the mobys player 1's hero block names (its items in the slots, the
-// links) copied too, so that player 2 owns its own (each copy's words and player 2's hero block that name an original
-// name its copy)
-bool place() {
+// an extra player placed on this level: its moby (a copy of moby 0 in a free slot, its own pvars), its context (player
+// 1's bytes; the inventory only the first time), 1.5 units aside per player number; the mobys player 1's hero block names
+// (its items in the slots, the links) copied too, so that the player owns its own (each copy's words and its hero block
+// that name an original name its copy). The free slots that player 1's or another placed player's hero block names are
+// avoided (each one's own respawn of that item expects it)
+bool place(Player& p) {
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     if (m0 == 0) return false;
     const std::vector<uint32_t> offs = owned_word_offsets();
     std::vector<uint32_t> reserved;
     for (uint32_t o : offs) reserved.push_back(lwu(kHero + o));
+    for (const Player& q : g.ex) {
+        if (&q == &p || !q.placed_now()) continue;
+        for (uint32_t o : offs) {
+            uint32_t v;
+            std::memcpy(&v, q.ctx[1].data() + o, 4);
+            reserved.push_back(v);
+        }
+    }
     const uint32_t m = spawn_avoiding(0, reserved, m0, end);
     if (m == 0) {
-        ++g.refused;
+        ++p.refused;
         return false;
     }
     moby_copy(m, m0);
-    g.moby = m;
+    p.moby = m;
     reserved.push_back(m);
     translate();
     for (size_t i = 0; i < kCount; ++i) {
         // (the player part: kept across levels once made; the first time from the given part, else player 1's copy)
-        if (kList[i].part != 0 && g.inventory_kept) continue;
+        if (kList[i].part != 0 && p.inventory_kept) continue;
         if (g.at[i] == 0) {
-            g.ctx[i].clear();
+            p.ctx[i].clear();
             continue;
         }
-        copy_in(g.at[i], g.ctx[i], kList[i].size);
+        copy_in(g.at[i], p.ctx[i], kList[i].size);
     }
-    if (!g.inventory_kept && !g.part_in.empty()) part_into_ctx(g.part_in);
-    g.inventory_kept = true;
+    if (!p.inventory_kept && !p.part_in.empty()) part_into_ctx(p, p.part_in);
+    p.inventory_kept = true;
     // player 2's own items: each live moby the hero block names (not moby 0: the exchange gives player 2 its place there)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (original, copy)
     for (uint32_t o : offs) {
@@ -406,7 +446,7 @@ bool place() {
         if (seen) continue;
         const uint32_t c = spawn_avoiding(lh(a + 0xa6), reserved, m0, end);
         if (c == 0) {
-            ++g.refused;
+            ++p.refused;
             continue;
         }
         moby_copy(c, a);
@@ -418,9 +458,9 @@ bool place() {
             if (c.first == v) return c.second;
         return v;
     };
-    g.copies = copies;
-    // (the slots player 2 took: a crash in another moby's update can be checked against them)
-    std::fprintf(stderr, "[multihero] game frame %llu: player 2 placed: moby 0x%08x, item copies", g.game_frame, m);
+    p.copies = copies;
+    // (the slots the player took: a crash in another moby's update can be checked against them)
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d placed: moby 0x%08x, item copies", g.game_frame, p.number, m);
     for (const auto& c : copies) std::fprintf(stderr, " 0x%08x (of 0x%08x, class %d)", c.second, c.first, lh(c.first + 0xa6));
     std::fprintf(stderr, "\n");
     for (const auto& c : copies)  // (a copy's words naming an original: its copy)
@@ -428,44 +468,45 @@ bool place() {
             const uint32_t v = lwu(c.second + i);
             if (const uint32_t r = remap(v); r != v) sw(c.second + i, r);
         }
-    for (uint32_t o : offs) {  // (player 2's hero block names its copies)
+    for (uint32_t o : offs) {  // (the player's hero block names its copies)
         uint32_t v;
-        std::memcpy(&v, g.ctx[1].data() + o, 4);
+        std::memcpy(&v, p.ctx[1].data() + o, 4);
         v = remap(v);
-        std::memcpy(g.ctx[1].data() + o, &v, 4);
+        std::memcpy(p.ctx[1].data() + o, &v, 4);
     }
-    // 1.5 units aside on x: in the context's hero block (its pos), the moby follows at its first update
+    // 1.5 units aside on x per player number (player 2: 1.5): in the context's hero block (its pos), the moby follows at
+    // its first update
     float x;
-    std::memcpy(&x, g.ctx[1].data() + (kHeroPosX - kHero), 4);
-    x += 1.5f;
-    std::memcpy(g.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
-    ++g.placed;
-    g.since_place = 0;
+    std::memcpy(&x, p.ctx[1].data() + (kHeroPosX - kHero), 4);
+    x += 1.5f * static_cast<float>(p.number - 1);
+    std::memcpy(p.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
+    ++p.placed;
+    p.since_place = 0;
     // (a placing after the first on a level follows a level load: a level change, or player 1's death, whose restart is a
     // level setup: overlay_frame_end)
-    std::fprintf(stderr, "[multihero] game frame %llu: player 2 placed: moby 0x%08x (moby 0 0x%08x), %zu items copied, level %d, "
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d placed: moby 0x%08x (moby 0 0x%08x), %zu items copied, level %d, "
                          "level loads %llu\n",
-                 g.game_frame, m, m0, copies.size(), lw(0x0015ed84), static_cast<unsigned long long>(g.loads));
+                 g.game_frame, p.number, m, m0, copies.size(), lw(0x0015ed84), static_cast<unsigned long long>(p.loads));
     return true;
 }
 
-void read_packet() {
-    switch (g.source) {
+void read_packet(Player& p) {
+    switch (p.source) {
         case Source::kIdle:
         case Source::kNet: break;  // (kNet: dev_multi_hero_net_packet set it before the frame)
-        case Source::kMirror: std::memcpy(g.packet, g_host_pad_packet, 6); break;
+        case Source::kMirror: std::memcpy(p.packet, g_host_pad_packet, 6); break;
         case Source::kPad: {
-            int j = g.joystick;
-            if (j < 0) {  // the second gamepad present
+            int j = p.joystick;
+            if (j < 0) {  // the n-th gamepad present (player 2: the second)
                 int n = 0;
                 for (int k = GLFW_JOYSTICK_1; k <= GLFW_JOYSTICK_LAST && j < 0; ++k)
-                    if (glfwJoystickIsGamepad(k) && n++ == 1) j = k;
+                    if (glfwJoystickIsGamepad(k) && n++ == p.number - 1) j = k;
             }
-            host_input::g_pad_reserved = j;
+            if (p.number == 2) host_input::g_pad_reserved = j;  // (player 1's pad leaves player 2's out; open: 3 and 4)
             GLFWgamepadstate s;
             const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
             if (j < 0 || !glfwGetGamepadState(j, &s)) {
-                std::memcpy(g.packet, idle, 6);
+                std::memcpy(p.packet, idle, 6);
                 break;
             }
             // GLFW's buttons as the DualShock's bits (docs/input.md's table)
@@ -481,22 +522,23 @@ void read_packet() {
                 return static_cast<uint8_t>(m < 0.0f ? 0 : m > 255.0f ? 255 : m);
             };
             const uint16_t low = static_cast<uint16_t>(~held);
-            g.packet[0] = static_cast<uint8_t>(low >> 8);
-            g.packet[1] = static_cast<uint8_t>(low & 0xff);
-            g.packet[2] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_X]);
-            g.packet[3] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]);
-            g.packet[4] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_X]);
-            g.packet[5] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_Y]);
+            p.packet[0] = static_cast<uint8_t>(low >> 8);
+            p.packet[1] = static_cast<uint8_t>(low & 0xff);
+            p.packet[2] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_X]);
+            p.packet[3] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]);
+            p.packet[4] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_X]);
+            p.packet[5] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_Y]);
             break;
         }
     }
 }
 
-// player 2's context in place (or back out): the ranges, then the two mobys' records
-void swap_player2() {
+// an extra player's context in place (or back out): the ranges, then the two mobys' records. Its own inverse: player 1
+// is in place between two extra players' turns (player j to k: out with j, in with k)
+void swap_player(Player& p) {
     for (size_t i = 0; i < kCount; ++i)
-        if (g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
-    moby_exchange(lwu(OV(0x0015ffd8)), g.moby);
+        if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
+    moby_exchange(lwu(OV(0x0015ffd8)), p.moby);
 }
 
 bool g_inside = false;
@@ -507,30 +549,31 @@ bool g_inside = false;
 // and the player part (inventory, bolts, the health's most), the item links its own mobys, its moby a copy of the living
 // one's (as place: the effect table's nodes and the moby's links agree), 1.5 units aside, its health its own most. From
 // the simulation's bytes only: the same on every machine.
-// `p1_dead`: player 1 lost, swapped out (player 2 in place): its item links name player 1's originals again
-void revive_ctx_from_place(bool p1_dead) {
+// `p` the extra player whose context slot is revived: its own (p1_dead false: the lost one is p, player 1 in place), or
+// player 1's (p1_dead: player 1 lost, swapped out with p in place): its item links name player 1's originals again
+void revive_ctx_from_place(Player& p, bool p1_dead) {
     const uint32_t m0 = lwu(OV(0x0015ffd8));
     for (size_t i = 0; i < kCount; ++i) {
-        if (kList[i].part != 0 || kList[i].lo == kPad || g.at[i] == 0 || g.ctx[i].empty()) continue;
-        copy_in(g.at[i], g.ctx[i], kList[i].size);
+        if (kList[i].part != 0 || kList[i].lo == kPad || g.at[i] == 0 || p.ctx[i].empty()) continue;
+        copy_in(g.at[i], p.ctx[i], kList[i].size);
     }
     for (uint32_t o : owned_word_offsets()) {
         uint32_t v;
-        std::memcpy(&v, g.ctx[1].data() + o, 4);
-        for (const auto& c : g.copies) {
+        std::memcpy(&v, p.ctx[1].data() + o, 4);
+        for (const auto& c : p.copies) {
             if (v == (p1_dead ? c.second : c.first)) {
                 v = p1_dead ? c.first : c.second;
                 break;
             }
         }
-        std::memcpy(g.ctx[1].data() + o, &v, 4);
+        std::memcpy(p.ctx[1].data() + o, &v, 4);
     }
-    moby_copy(g.moby, m0);
+    moby_copy(p.moby, m0);
     // (the lost one's item mobys a copy of the living one's again, as place makes them: their +0x60 / +0x64 chains name the
     // bone nodes too, and the lost one's table is now the living one's. A pair whose original no longer holds that class
     // (the item changed meanwhile) is left as it is)
     const uint32_t end = lwu(OV(0x0015ffe0));
-    for (const auto& c : g.copies) {
+    for (const auto& c : p.copies) {
         const uint32_t alive = p1_dead ? c.second : c.first, lost = p1_dead ? c.first : c.second;
         if (!is_moby(alive, m0, end) || !is_moby(lost, m0, end) || lbu(alive + 0x20) >= 0xfe || lbu(lost + 0x20) >= 0xfe ||
             lh(alive + 0xa6) != lh(lost + 0xa6))
@@ -538,52 +581,78 @@ void revive_ctx_from_place(bool p1_dead) {
         moby_copy(lost, alive);
         for (uint32_t i = 0; i < kMobySize; i += 4) {
             const uint32_t v = lwu(lost + i);
-            for (const auto& d : g.copies)
+            for (const auto& d : p.copies)
                 if (v == (p1_dead ? d.second : d.first)) {
                     sw(lost + i, p1_dead ? d.first : d.second);
                     break;
                 }
         }
     }
+    // (1.5 units aside on x, per player number for an extra player put back beside player 1: three or four heroes do not
+    // stand in one place; player 2's is 1.5 either way)
     float x;
-    std::memcpy(&x, g.ctx[1].data() + (kHeroPosX - kHero), 4);
-    x += 1.5f;
-    std::memcpy(g.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
+    std::memcpy(&x, p.ctx[1].data() + (kHeroPosX - kHero), 4);
+    x += p1_dead ? 1.5f : 1.5f * static_cast<float>(p.number - 1);
+    std::memcpy(p.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
     for (size_t i = 0; i < kCount; ++i) {  // (the health: the lost one's own most)
-        if (kList[i].part != 6 || g.ctx[i].size() < 4) continue;
-        std::memcpy(g.ctx[1].data() + 0x22a8, g.ctx[i].data(), 4);
+        if (kList[i].part != 6 || p.ctx[i].size() < 4) continue;
+        std::memcpy(p.ctx[1].data() + 0x22a8, p.ctx[i].data(), 4);
     }
-    g.ctx[1][0x20b1] = 0;  // (the respawn flag: the living one's is clear)
+    p.ctx[1][0x20b1] = 0;  // (the respawn flag: the living one's is clear)
 }
-// after both heroes' frames: a lost hero while the other lives
+// after the extra players' frames: a lost hero while another lives. A lost extra player is put back beside player 1 when
+// player 1 lives; a lost player 1 beside the first living extra player (by number). Lost with no one to join: the
+// original's restart (player 1's flag), the extra players placed after it; told once a change
+int32_t ctx_health(const Player& p) {
+    int32_t h = 0;
+    if (p.ctx[1].size() == kHeroSize) std::memcpy(&h, p.ctx[1].data() + 0x22a8, 4);
+    return h;
+}
+bool ctx_lost(const Player& p) { return p.ctx[1].size() == kHeroSize && p.ctx[1][0x20b1] != 0; }
 void deaths_check() {
     if (!g.soft_death) return;
     const bool p1_lost = hero_view().respawn != 0;
-    const bool p2_lost = g.ctx[1].size() == kHeroSize && g.ctx[1][0x20b1] != 0;
-    if (!p1_lost && !p2_lost) g.told_lost = 0;
-    int32_t p2_health = 0;
-    if (g.ctx[1].size() == kHeroSize) std::memcpy(&p2_health, g.ctx[1].data() + 0x22a8, 4);
-    if (p2_lost && !p1_lost && hero_view().health > 0) {
-        revive_ctx_from_place(false);
-        ++g.deaths[2];
-        std::fprintf(stderr, "[multihero] game frame %llu: player 2 lost: put back beside player 1 (%llu times)\n", g.game_frame,
-                     g.deaths[2]);
-    } else if (p1_lost && !p2_lost && p2_health > 0) {
-        // (player 1 lost, player 2 living: the same with the roles exchanged, so the level does not restart: overlay_frame_end
-        // reads player 1's flag, clear again)
-        swap_player2();
-        revive_ctx_from_place(true);
-        swap_player2();
-        ++g.deaths[1];
-        std::fprintf(stderr, "[multihero] game frame %llu: player 1 lost: put back beside player 2 (%llu times)\n", g.game_frame,
-                     g.deaths[1]);
-    } else if ((p1_lost || p2_lost) && g.told_lost != (p1_lost ? 1 : 0) + (p2_lost ? 2 : 0)) {
-        // (both lost, or the other one dead: the original's restart, player 2 placed after it; told once a change)
-        g.told_lost = (p1_lost ? 1 : 0) + (p2_lost ? 2 : 0);
+    int lost = p1_lost ? 1 : 0;  // (a bit by player number - 1)
+    for (const Player& p : g.ex)
+        if (ctx_lost(p)) lost |= 1 << (p.number - 1);
+    if (lost == 0) g.told_lost = 0;
+    if (!p1_lost && hero_view().health > 0) {
+        for (Player& p : g.ex) {
+            if (!ctx_lost(p)) continue;
+            revive_ctx_from_place(p, false);
+            lost &= ~(1 << (p.number - 1));
+            ++g.deaths[p.number];
+            std::fprintf(stderr, "[multihero] game frame %llu: player %d lost: put back beside player 1 (%llu times)\n", g.game_frame,
+                         p.number, g.deaths[p.number]);
+        }
+    } else if (p1_lost) {
+        // (player 1 lost, an extra player living: the same with the roles exchanged, so the level does not restart:
+        // overlay_frame_end reads player 1's flag, clear again)
+        for (Player& q : g.ex) {
+            if (ctx_lost(q) || ctx_health(q) <= 0 || q.moby == 0) continue;
+            swap_player(q);
+            revive_ctx_from_place(q, true);
+            swap_player(q);
+            lost &= ~1;
+            ++g.deaths[1];
+            std::fprintf(stderr, "[multihero] game frame %llu: player 1 lost: put back beside player %d (%llu times)\n", g.game_frame,
+                         q.number, g.deaths[1]);
+            break;
+        }
+    }
+    if (lost != 0 && g.told_lost != lost) {
+        g.told_lost = lost;
+        std::string who, health;
+        for (int n = 1; n <= kMaxPlayers; ++n) {
+            if (lost & (1 << (n - 1))) who += (who.empty() ? "" : ", ") + std::to_string(n);
+            const Player* p = player(n);
+            if (n == 1 || p != nullptr)
+                health += (health.empty() ? "" : ", ") + std::string("player ") + std::to_string(n) + " " +
+                          std::to_string(n == 1 ? static_cast<int32_t>(hero_view().health) : ctx_health(*p));
+        }
         std::fprintf(stderr, "[multihero] game frame %llu: player %s lost with no living player to join: the level restarts "
-                             "(player 1 health %d, player 2 health %d)\n",
-                     g.game_frame, p1_lost && p2_lost ? "1 and 2" : p1_lost ? "1" : "2", static_cast<int32_t>(hero_view().health),
-                     p2_health);
+                             "(health: %s)\n",
+                     g.game_frame, who.c_str(), health.c_str());
     }
 }
 
@@ -596,9 +665,13 @@ void deaths_check() {
 // keeps the queue's links right) and player 1's items with player 1, player 2's item copies with player 2. The contexts
 // are exchanged only when the next moby wants the other one, and player 1's put back after the pass. From the
 // simulation's bytes only: the same on every machine.
-int hero_alive_dist(int player, uint32_t m, float* d2) {
-    // (the hero in place reads from EE memory, the other from player 2's context slot, which holds whichever is out)
-    const bool in_place = player == g.upd_player;
+// (with N players: each moby's update with the nearest living player's context, ties to the lower number; the hero
+// mobys and player 1's items with player 1, each player's item copies with it; a change from player j to k goes
+// through player 1: docs/multi-hero-n.md)
+int hero_alive_dist(int number, uint32_t m, float* d2) {
+    // (the hero in place reads from EE memory; player 1, when another is in place, from that player's context slot,
+    // which holds player 1's bytes then; any other from its own slot)
+    const bool in_place = number == g.upd_player;
     uint8_t respawn;
     int32_t health;
     float p[3];
@@ -607,9 +680,12 @@ int hero_alive_dist(int player, uint32_t m, float* d2) {
         health = lw(kHero + 0x22a8);
         for (int k = 0; k < 3; ++k) p[k] = u2f(lwu(kHeroPosX + 4u * k));
     } else {
-        respawn = g.ctx[1][0x20b1];
-        std::memcpy(&health, g.ctx[1].data() + 0x22a8, 4);
-        std::memcpy(p, g.ctx[1].data() + (kHeroPosX - kHero), 12);
+        const Player* slot = player(number == 1 ? g.upd_player : number);
+        if (slot == nullptr || !slot->placed_now()) return 0;
+        const std::vector<uint8_t>& h = slot->ctx[1];
+        respawn = h[0x20b1];
+        std::memcpy(&health, h.data() + 0x22a8, 4);
+        std::memcpy(p, h.data() + (kHeroPosX - kHero), 12);
     }
     if (respawn != 0 || health <= 0) return 0;
     const float dx = u2f(lwu(m + 0x10)) - p[0], dy = u2f(lwu(m + 0x14)) - p[1], dz = u2f(lwu(m + 0x18)) - p[2];
@@ -618,30 +694,47 @@ int hero_alive_dist(int player, uint32_t m, float* d2) {
 }
 int nearest_player(uint32_t m) {
     const uint32_t m0 = lwu(OV(0x0015ffd8));
-    if (m == m0 || m == g.moby) return 1;
-    for (const auto& c : g.copies) {
-        if (m == c.second) return 2;
-        if (m == c.first) return 1;
+    if (m == m0) return 1;
+    for (const Player& p : g.ex)
+        if (m == p.moby) return 1;
+    for (const Player& p : g.ex) {
+        if (!p.placed_now()) continue;
+        for (const auto& c : p.copies) {
+            if (m == c.second) return p.number;
+            if (m == c.first) return 1;
+        }
     }
-    float d1 = 0.0f, d2 = 0.0f;
-    const int a1 = hero_alive_dist(1, m, &d1), a2 = hero_alive_dist(2, m, &d2);
-    if (a2 && (!a1 || d2 < d1)) return 2;
-    return 1;
+    float best = 0.0f;
+    int want = hero_alive_dist(1, m, &best) ? 1 : 0;
+    for (const Player& p : g.ex) {
+        float d = 0.0f;
+        if (!p.placed_now() || !hero_alive_dist(p.number, m, &d)) continue;
+        if (want == 0 || d < best) want = p.number, best = d;
+    }
+    return want == 0 ? 1 : want;
+}
+// the context of player `want` in place for the moby pass (through player 1)
+void upd_switch(int want) {
+    if (want == g.upd_player) return;
+    if (Player* p = player(g.upd_player)) swap_player(*p);
+    if (Player* p = player(want)) swap_player(*p);
+    g.upd_player = want;
 }
 void moby_update_hook(uint32_t m) {
     if (m == 0) {  // (the pass's end: player 1's context back)
         const CostScope cost(g_cost.mobys);
-        if (g.upd_player == 2) swap_player2();
-        g.upd_player = 1;
+        upd_switch(1);
         return;
     }
-    if (g_inside || g.on != 1 || g.moby == 0 || g.ctx[1].size() != kHeroSize || lw(OV(0x0015f5c4)) != 0) return;
+    if (g_inside || g.on != 1 || lw(OV(0x0015f5c4)) != 0) return;
+    bool any = false;
+    for (const Player& p : g.ex) any = any || p.placed_now();
+    if (!any) return;
     const int want = nearest_player(m);
-    if (want == 2) ++g.target_p2;
+    if (Player* p = player(want)) ++p->target_count;
     if (want == g.upd_player) return;
     const CostScope cost(g_cost.mobys);
-    swap_player2();
-    g.upd_player = want;
+    upd_switch(want);
     ++g.target_swaps;
 }
 
@@ -665,32 +758,35 @@ void park_begin() {
         g_park.words.emplace_back(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34)));
         sh(m + 0x34, lhu(m + 0x34) | 1u);
     };
-    hide(g.moby);
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
-    for (const auto& c : g.copies)
-        if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) hide(c.second);
+    for (const Player& p : g.ex) {
+        if (p.moby == 0) continue;
+        hide(p.moby);
+        for (const auto& c : p.copies)
+            if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) hide(c.second);
+    }
 }
 void park_end() {
     for (auto it = g_park.words.rbegin(); it != g_park.words.rend(); ++it) sh(it->first, it->second);
     g_park.words.clear();
 }
-// at player 2's first play frame after a scene (extra_heroes, with player 1's context in place)
-void after_scene() {
+// at an extra player's first play frame after a scene (extra_heroes, with player 1's context in place)
+void after_scene(Player& p) {
     float far2 = 0.0f;
     for (int k = 0; k < 3; ++k) {
         float p2;
-        std::memcpy(&p2, g.ctx[1].data() + (kHeroPosX - kHero) + 4 * k, 4);
+        std::memcpy(&p2, p.ctx[1].data() + (kHeroPosX - kHero) + 4 * k, 4);
         const float d = p2 - u2f(lwu(kHeroPosX + 4u * k));
         far2 += d * d;
     }
     if (far2 <= 8.0f * 8.0f) return;
     int32_t health;
-    std::memcpy(&health, g.ctx[1].data() + 0x22a8, 4);
-    revive_ctx_from_place(false);
-    std::memcpy(g.ctx[1].data() + 0x22a8, &health, 4);
-    ++g.scene_moves;
-    std::fprintf(stderr, "[multihero] game frame %llu: after a scene player 2 put beside player 1 (%llu times)\n", g.game_frame,
-                 g.scene_moves);
+    std::memcpy(&health, p.ctx[1].data() + 0x22a8, 4);
+    revive_ctx_from_place(p, false);
+    std::memcpy(p.ctx[1].data() + 0x22a8, &health, 4);
+    ++p.scene_moves;
+    std::fprintf(stderr, "[multihero] game frame %llu: after a scene player %d put beside player 1 (%llu times)\n", g.game_frame,
+                 p.number, p.scene_moves);
 }
 
 // Player 2's bone nodes for the drawing (docs/multi-hero.md 33). The hero's 31 bone nodes (0x17a680, 0xb0 each) are the
@@ -708,19 +804,19 @@ struct FxShadow {
 // lists and their joint words also name player 2's other ranges (its hero block), and its item mobys chain through the
 // nodes as well. So every range of player 2's context is laid (in kList's order, 16-byte aligned), and each word of them
 // and of player 2's moby and its item copies that names a byte of a range is moved to the same byte of its copy
-void fx_shadow_begin() {
-    g_fx.on = false;
-    g_fx.moby_words.clear();
-    if (g.moby == 0) return;
+// (each extra player in its own area: player n at MULTIHERO_FX + (n - 2) * MULTIHERO_FX_SIZE, docs/multi-hero-n.md 3)
+bool fx_lay(const Player& p) {
+    if (p.moby == 0 || p.number - 2 >= static_cast<int>(host_layout::MULTIHERO_FX_PLAYERS)) return false;
+    const uint32_t area = host_layout::MULTIHERO_FX + static_cast<uint32_t>(p.number - 2) * host_layout::MULTIHERO_FX_SIZE;
     uint32_t at_shadow[kCount] = {};
-    uint32_t next = host_layout::MULTIHERO_FX;
+    uint32_t next = area;
     for (size_t i = 0; i < kCount; ++i) {
-        if (g.at[i] == 0 || g.ctx[i].size() != kList[i].size) continue;
-        if (next + kList[i].size > host_layout::MULTIHERO_FX + host_layout::MULTIHERO_FX_SIZE) return;
+        if (g.at[i] == 0 || p.ctx[i].size() != kList[i].size) continue;
+        if (next + kList[i].size > area + host_layout::MULTIHERO_FX_SIZE) return false;
         at_shadow[i] = next;
         next += (kList[i].size + 15u) & ~15u;
     }
-    if (ee_ram_size() < next) return;
+    if (ee_ram_size() < next) return false;
     uint32_t lo_all = 0xffffffffu, hi_all = 0;  // (most words are no address of the context: one test first)
     for (size_t i = 0; i < kCount; ++i)
         if (at_shadow[i] != 0) lo_all = std::min(lo_all, g.at[i]), hi_all = std::max(hi_all, g.at[i] + kList[i].size);
@@ -736,10 +832,10 @@ void fx_shadow_begin() {
         uint32_t o = 0;
         for (; o + 4 <= size; o += 4) {
             uint32_t v;
-            std::memcpy(&v, g.ctx[i].data() + o, 4);
+            std::memcpy(&v, p.ctx[i].data() + o, 4);
             sw(at_shadow[i] + o, moved(v));
         }
-        for (; o < size; ++o) sb(at_shadow[i] + o, g.ctx[i][o]);
+        for (; o < size; ++o) sb(at_shadow[i] + o, p.ctx[i][o]);
     }
     auto move_moby = [&](uint32_t m) {
         for (uint32_t o = 0; o < kMobySize; o += 4) {
@@ -749,28 +845,34 @@ void fx_shadow_begin() {
             sw(m + o, moved(v));
         }
     };
-    move_moby(g.moby);
+    move_moby(p.moby);
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
-    for (const auto& c : g.copies)
+    for (const auto& c : p.copies)
         if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) move_moby(c.second);
-    g_fx.on = true;
-    // A check for the next run: player 2's moby's animation layers (+0x60, next at +0x1c) should now name only laid
+    // A check for the next run: the player's moby's animation layers (+0x60, next at +0x1c) should now name only laid
     // nodes. A node outside the laid area is printed (the first 8), with its keys (+0x10). (+0x64 names a bone node,
     // whose +0x1c is no link: f88d2d6's check printed floats from it)
     static int s_told = 0;
     for (uint32_t head : {0x60u}) {
-        uint32_t n = lwu(g.moby + head);
+        uint32_t n = lwu(p.moby + head);
         for (int k = 0; n != 0 && k < 64 && s_told < 8; ++k) {
-            const bool laid = n >= host_layout::MULTIHERO_FX && n < next;
+            const bool laid = n >= area && n < next;
             if (!laid) {
-                std::fprintf(stderr, "[multihero] game frame %llu: player 2's moby +0x%x layer list names 0x%x (not laid; keys 0x%x)\n",
-                             g.game_frame, head, n, n + 0x20 <= ee_ram_size() ? lwu(n + 0x10) : 0u);
+                std::fprintf(stderr, "[multihero] game frame %llu: player %d's moby +0x%x layer list names 0x%x (not laid; keys 0x%x)\n",
+                             g.game_frame, p.number, head, n, n + 0x20 <= ee_ram_size() ? lwu(n + 0x10) : 0u);
                 ++s_told;
                 break;
             }
             n = lwu(n + 0x1c);
         }
     }
+    return true;
+}
+void fx_shadow_begin() {
+    g_fx.on = false;
+    g_fx.moby_words.clear();
+    for (const Player& p : g.ex)
+        if (fx_lay(p)) g_fx.on = true;
 }
 void fx_shadow_end() {
     if (!g_fx.on) return;
@@ -779,24 +881,33 @@ void fx_shadow_end() {
     g_fx.on = false;
 }
 
-// frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame
+// frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame, each extra player in number order
+// (placed after a level load, then its frame: its packet, its hero and camera with its context in place), then the deaths'
+// check over all of them
 void extra_heroes() {
     if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)
     const CostScope cost(g_cost.p2);
-    if (const uint64_t loads = lvd::registry_loads(); loads != g.loads) {  // a level loaded: player 2 placed again
-        g.moby = 0;
-        g_extra_view_centres = 0;  // (player 2's camera: none until it is placed again)
-        if (hero_view().health <= 0) return;  // (not before the hero lives on the level)
-        g.loads = loads;
-        if (!place()) return;
+    const uint64_t loads = lvd::registry_loads();
+    bool any = false;
+    for (Player& p : g.ex) {
+        if (loads != p.loads) {  // a level loaded: the player placed again
+            p.moby = 0;
+            g_extra_view_centres = 0;  // (the extra players' cameras: none until they are placed again)
+            if (hero_view().health <= 0) continue;  // (not before the hero lives on the level)
+            p.loads = loads;
+            if (!place(p)) continue;
+        }
+        if (p.moby == 0) {
+            ++p.skipped;
+            continue;
+        }
+        if (p.scene_seen && p.ctx[1].size() == kHeroSize) after_scene(p);
+        p.scene_seen = false;
+        any = true;
     }
-    if (g.moby == 0) {
-        ++g.skipped;
-        return;
-    }
-    if (g.scene_seen && g.ctx[1].size() == kHeroSize) after_scene();
-    g.scene_seen = false;
-    if (g.goto_level >= 0 && g.since_place == g.goto_at) {  // (testing: a level change on every machine at the same frame, 40)
+    if (!any) return;
+    Player& first = g.ex.front();  // (the testing switches count player 2's frames)
+    if (g.goto_level >= 0 && first.moby != 0 && first.since_place == g.goto_at) {  // (testing: a level change on every machine at the same frame, 40)
         const int32_t level = g.goto_level;
         g.goto_level = -1;  // (once)
         std::fprintf(stderr, "[multihero] game frame %llu: the level change to %d asked for (RAC1_MULTIHERO_GOTO)\n", g.game_frame, level);
@@ -804,36 +915,45 @@ void extra_heroes() {
         level_exit_to(level);
         return;
     }
-    if (g.scene_at_id >= 0 && g.since_place == g.scene_at) {  // (testing: a scene in play with player 2 placed, section 37)
+    if (g.scene_at_id >= 0 && first.moby != 0 && first.since_place == g.scene_at) {  // (testing: a scene in play with player 2 placed, section 37)
         std::fprintf(stderr, "[multihero] game frame %llu: scene %d started (RAC1_MULTIHERO_SCENE_AT)\n", g.game_frame, g.scene_at_id);
         const int32_t scene = g.scene_at_id;
         g.scene_at_id = -1;  // (once)
         cutscene_start(scene);
-        if (lw(OV(0x0015f5c4)) != 0) return;  // (the scene runs: player 2 waits for play)
+        if (lw(OV(0x0015f5c4)) != 0) return;  // (the scene runs: the extra players wait for play)
     }
     g_inside = true;
-    read_packet();
-    swap_player2();
-    pad_read_packet(kPad, g.packet, 6);  // (player 2's pad state, from its packet)
-    hero_frame_update();
-    camera_update();
-    swap_player2();
-    if (g.kill_player != 0 && g.since_place + 1 == g.kill_at) {  // (testing: as the death's end or leaving the map does)
+    for (Player& p : g.ex) {
+        if (p.moby == 0) continue;
+        read_packet(p);
+        swap_player(p);
+        pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
+        hero_frame_update();
+        camera_update();
+        swap_player(p);
+    }
+    if (const Player* k = player(g.kill_player == 1 ? 2 : g.kill_player);  // (testing: as the death's end or leaving the map does)
+        g.kill_player != 0 && k != nullptr && k->moby != 0 && k->since_place + 1 == g.kill_at) {
         if (g.kill_player == 1) sb(kHero + 0x20b1, 1);
-        else if (g.ctx[1].size() == kHeroSize) g.ctx[1][0x20b1] = 1;
+        else if (Player* q = player(g.kill_player); q->ctx[1].size() == kHeroSize) q->ctx[1][0x20b1] = 1;
         std::fprintf(stderr, "[multihero] game frame %llu: player %d made lost (RAC1_MULTIHERO_KILL)\n", g.game_frame, g.kill_player);
     }
     deaths_check();
     g_inside = false;
-    ++g.runs;
-    ++g.since_place;
-    // player 2's camera as a place the moby updates count too (frame_stages.h): the mobys near player 2 are updated even
-    // when player 1's camera is far (the same on every machine: the place is in player 2's context, simulated everywhere)
-    for (size_t i = 0; i < kCount; ++i) {
-        if (kList[i].lo != kCamView || g.ctx[i].size() < 12) continue;
-        std::memcpy(g_extra_view_centre[0], g.ctx[i].data(), 12);
-        g_extra_view_centres = 1;
+    // each extra player's camera as a place the moby updates count too (frame_stages.h): the mobys near it are updated
+    // even when player 1's camera is far (the same on every machine: the place is in its context, simulated everywhere)
+    int centres = 0;
+    for (Player& p : g.ex) {
+        if (p.moby == 0) continue;
+        ++p.runs;
+        ++p.since_place;
+        for (size_t i = 0; i < kCount; ++i) {
+            if (kList[i].lo != kCamView || p.ctx[i].size() < 12 || centres >= kExtraViewCentresMax) continue;
+            std::memcpy(g_extra_view_centre[centres], p.ctx[i].data(), 12);
+            ++centres;
+        }
     }
+    g_extra_view_centres = centres;
 }
 
 // The drawing writes words the simulation reads (the M2 footprint's Render stage): newlib's random seed (render_frame draws
@@ -999,9 +1119,14 @@ struct Undo {
 bool g_second = false;
 unsigned long long g_undone_bytes = 0, g_second_refused = 0;
 
-void cameras_exchange() {
+// the player whose view this machine draws, when it is an extra player placed on this level (else null)
+Player* viewed() {
+    Player* p = player(g.view);
+    return p != nullptr && p->moby != 0 ? p : nullptr;
+}
+void cameras_exchange(Player& p) {
     for (size_t i = 0; i < kCount; ++i)
-        if (std::strncmp(kList[i].what, "camera", 6) == 0 && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
+        if (std::strncmp(kList[i].what, "camera", 6) == 0 && g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
 }
 
 // one drawing per machine (the network's own view, docs/multi-hero.md section 18): player 2's cameras in place for the
@@ -1034,9 +1159,10 @@ void view_block_take() {  // (player 2's block, as its drawing left it)
         for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; ++a) g_view_block.push_back(static_cast<uint8_t>(lbu(a)));
 }
 void one_view(bool in) {
-    if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in) return;
+    Player* p = viewed();
+    if (!g.one_drawing || p == nullptr || g_inside || in == one_view_in) return;
     one_view_in = in;
-    cameras_exchange();
+    cameras_exchange(*p);
 }
 // the camera ranges' bytes kept in `kept` (restore false) or put back from it (restore true); the bytes put back counted
 uint32_t cameras_keep_in(std::vector<std::vector<uint8_t>>& kept, bool restore) {
@@ -1095,7 +1221,7 @@ void view_swap_one(bool in) {
         view_block_exchange();
         return;
     }
-    if (g_view_swapped || !g_view_block_ok || !g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || one_view_in ||
+    if (g_view_swapped || !g_view_block_ok || !g.one_drawing || viewed() == nullptr || g_inside || one_view_in ||
         g_view_block.empty())
         return;
     one_view(true);
@@ -1104,12 +1230,12 @@ void view_swap_one(bool in) {
     g_view_swapped = true;
 }
 
-void second_drawing() {
+void second_drawing(Player& p) {
     if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on: no second view)
         ++g_second_refused;
         return;
     }
-    cameras_exchange();
+    cameras_exchange(p);
     ee_frame_journal_start();
     g_second = true;
     render_frame();
@@ -1117,7 +1243,7 @@ void second_drawing() {
     EeFrameRecord rec;
     const bool ok = ee_frame_journal_cut(rec);
     ee_frame_journal_stop();
-    cameras_exchange();
+    cameras_exchange(p);
     if (!ok) return;
     g_undo.pages = std::move(rec.pages);
     g_undo.before = std::move(rec.before);
@@ -1768,10 +1894,10 @@ void apart_exchange(bool in) {
     }
 }
 
-// player 2's part exchanged in or out (the HUD of player 2: hud_update reads the hero, the inventory, the bolts)
-void part_exchange() {
+// an extra player's part exchanged in or out (its HUD: hud_update reads the hero, the inventory, the bolts)
+void part_exchange(Player& p) {
     for (size_t i = 0; i < kCount; ++i)
-        if ((kList[i].part != 0 || kList[i].lo == kHero) && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
+        if ((kList[i].part != 0 || kList[i].lo == kHero) && g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
 }
 
 void stage_hook_body(FrameStage stage, bool after);
@@ -1789,8 +1915,9 @@ void stage_hook_body(FrameStage stage, bool after) {
     // the HUD of player 2 (RAC1_MULTIHERO_HUD=2, or the guest over the network): its hero, inventory and bolts in place
     // around hud_update, which writes only the HUD's own words (M0's footprint: 0x15fab8 and its element table), so the
     // simulation is the same whichever HUD a machine shows
-    const bool hud2 = stage == FrameStage::Hud && g.hud_player == 2 && g.moby != 0 && !g_inside;
-    if (hud2 && !after) part_exchange();
+    Player* const hud_p = player(g.hud_player);
+    const bool hud2 = stage == FrameStage::Hud && hud_p != nullptr && hud_p->moby != 0 && !g_inside;
+    if (hud2 && !after) part_exchange(*hud_p);
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
     const bool apart = stage == FrameStage::Render && g.apart && !g_inside && !g_second;
@@ -1799,7 +1926,7 @@ void stage_hook_body(FrameStage stage, bool after) {
     if (leak && !after) leak_render(false);
     if (iso && !after) isolate_save();
     // (player 2's bone nodes for the drawing: after the isolation's save, put back before its put-back)
-    const bool fx = stage == FrameStage::Render && g.on == 1 && g.moby != 0 && !g_inside && !g_second;
+    const bool fx = stage == FrameStage::Render && g.on == 1 && any_placed() && !g_inside && !g_second;
     if (fx && !after) fx_shadow_begin();
     // (player 2 parked in the scenes: its moby and item copies not drawn, put back after the drawing; section 37)
     const bool park = fx && scene_mode();
@@ -1821,7 +1948,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         if (!g_view_swapped) g_view_block_ok = was_in;
         // (player 1's block computed afresh on every machine, whichever view it drew: the same function on the same
         // bytes, so the block the simulation reads is the same everywhere)
-        if (g.moby != 0) render_view_setup();
+        if (any_placed()) render_view_setup();
     }
     if (park && after) park_end();
     if (fx && after) fx_shadow_end();
@@ -1830,21 +1957,20 @@ void stage_hook_body(FrameStage stage, bool after) {
     if (apart && after) {
         apart_end();
         // (the view block the simulation reads, player 1's, computed again over the bytes put back: section 19)
-        if (g.moby != 0) render_view_setup();
+        if (any_placed()) render_view_setup();
     }
-    if (stage == FrameStage::Render && after && g.view == 2 && !g.one_drawing && g.moby != 0 && !g_inside && !g_second)
-        second_drawing();
-    if (hud2 && after) part_exchange();
+    if (stage == FrameStage::Render && after && !g.one_drawing && viewed() != nullptr && !g_inside && !g_second)
+        second_drawing(*viewed());
+    if (hud2 && after) part_exchange(*hud_p);
 }
 
-void turn_on(Source source, const char* how) {
+void turn_on(const char* how) {
     if (hero_state_native() || inventory_state_native() || cameras_state_native()) {
         std::fprintf(stderr, "[multihero] refused: RAC1_HERO / RAC1_INVENTORY / RAC1_CAMERAS native are on (the exchange is on EE memory)\n");
         g.on = 0;
         return;
     }
     g.on = 1;
-    g.source = source;
     g_extra_heroes_hook = extra_heroes;
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
@@ -1852,7 +1978,8 @@ void turn_on(Source source, const char* how) {
         g.next_hook = g_frame_stage_hook;
         g_frame_stage_hook = stage_hook;
     }
-    std::fprintf(stderr, "[multihero] on: player 2 from %s, player %d's view drawn\n", how, g.view);
+    std::fprintf(stderr, "[multihero] on: %zu extra player%s (%s), player %d's view drawn\n", g.ex.size(), g.ex.size() == 1 ? "" : "s",
+                 how, g.view);
 }
 
 }  // namespace
@@ -1871,96 +1998,112 @@ void dev_multi_hero(unsigned long long game_frame) {
             g.scene_at_id = std::atoi(v);
             g.scene_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
         }
+        // (the players: RAC1_MULTIHERO=<n>, 2..4; the network makes player 2 alone for now)
+        const char* e = std::getenv("RAC1_MULTIHERO");
+        const int count = e != nullptr ? std::atoi(e) : 0;
+        players_up_to(count >= 2 && count <= kMaxPlayers ? count : 2);
+        auto number = [](const char* v) {
+            const int n = std::atoi(v);
+            return n >= 1 && n <= kMaxPlayers ? n : 1;
+        };
         if (const char* v = std::getenv("RAC1_MULTIHERO_KILL"); v != nullptr && std::strchr(v, ':') != nullptr) {
-            g.kill_player = std::atoi(v) == 2 ? 2 : 1;
+            g.kill_player = number(v);
             g.kill_at = std::strtoull(std::strchr(v, ':') + 1, nullptr, 10);
         }
         if (const char* v = std::getenv("RAC1_MULTIHERO_HUD")) {
             g.hud_own = std::strcmp(v, "own") == 0;
-            g.hud_player = std::atoi(v) == 2 ? 2 : 1;
+            g.hud_player = number(v);
         }
         if (const char* v = std::getenv("RAC1_MULTIHERO_PLAYER_FILE"); v != nullptr && *v != 0) {
-            g.part_file = v;
-            if (file_read(g.part_file, g.part_in))
-                std::fprintf(stderr, "[multihero] player 2 starts from %s (%zu bytes)\n", v, g.part_in.size());
+            Player& p2 = g.ex.front();
+            p2.part_file = v;
+            if (file_read(p2.part_file, p2.part_in))
+                std::fprintf(stderr, "[multihero] player 2 starts from %s (%zu bytes)\n", v, p2.part_in.size());
         }
-        const char* e = std::getenv("RAC1_MULTIHERO");
-        if (e == nullptr || std::atoi(e) != 2) {
+        if (count < 2 || count > kMaxPlayers) {
             if (g.on < 0) g.on = 0;  // (the network may still turn it on: dev_multi_hero_net)
         } else {
-            if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::atoi(v) == 2 ? 2 : 1;
-            const char* p = std::getenv("RAC1_MULTIHERO_P2");
-            const std::string src = p != nullptr ? p : "idle";
-            Source s = Source::kIdle;
-            if (src == "mirror") s = Source::kMirror;
-            else if (src.rfind("pad", 0) == 0) {
-                s = Source::kPad;
-                if (src.size() > 4 && src[3] == ':') g.joystick = std::atoi(src.c_str() + 4);
-            } else if (src != "idle") std::fprintf(stderr, "[multihero] unknown RAC1_MULTIHERO_P2 '%s': idle\n", src.c_str());
-            turn_on(s, src.c_str());
+            if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::min(number(v), count);
+            std::string how;
+            for (Player& p : g.ex) {
+                // RAC1_MULTIHERO_P<n>: where player n's pad comes from (idle, mirror, pad[:<joystick>])
+                const std::string var = "RAC1_MULTIHERO_P" + std::to_string(p.number);
+                const char* v = std::getenv(var.c_str());
+                const std::string src = v != nullptr ? v : "idle";
+                p.source = Source::kIdle;
+                if (src == "mirror") p.source = Source::kMirror;
+                else if (src.rfind("pad", 0) == 0) {
+                    p.source = Source::kPad;
+                    if (src.size() > 4 && src[3] == ':') p.joystick = std::atoi(src.c_str() + 4);
+                } else if (src != "idle") std::fprintf(stderr, "[multihero] unknown %s '%s': idle\n", var.c_str(), src.c_str());
+                how += (how.empty() ? "" : ", ") + std::string("player ") + std::to_string(p.number) + " from " + src;
+            }
+            turn_on(how.c_str());
         }
     }
     g.game_frame = game_frame;  // (also while off: the network may turn player 2 on, and its lines name the frame)
     if (g.on == 0) return;
-    if (g.moby != 0 && scene_mode()) g.scene_seen = true;
-    // (after a level load player 2 waits to be placed again: if that takes long, why; the network's run of 530a591 placed
-    // it on no machine after a change to level 2, section 41)
-    if (g.placed != 0 && lvd::registry_loads() != g.loads) {
-        if (++g.unplaced_frames == 600)
-            std::fprintf(stderr, "[multihero] game frame %llu: player 2 not placed for 600 frames after a load: game mode %d, "
-                                 "player 1 health %d, spawns refused %llu\n",
-                         game_frame, lw(OV(0x0015f5c4)), static_cast<int32_t>(hero_view().health), g.refused);
-    } else {
-        g.unplaced_frames = 0;
+    for (Player& p : g.ex) {
+        if (p.moby != 0 && scene_mode()) p.scene_seen = true;
+        // (after a level load the player waits to be placed again: if that takes long, why; the network's run of 530a591
+        // placed it on no machine after a change to level 2, section 41)
+        if (p.placed != 0 && lvd::registry_loads() != p.loads) {
+            if (++p.unplaced_frames == 600)
+                std::fprintf(stderr, "[multihero] game frame %llu: player %d not placed for 600 frames after a load: game mode %d, "
+                                     "player 1 health %d, spawns refused %llu\n",
+                             game_frame, p.number, lw(OV(0x0015f5c4)), static_cast<int32_t>(hero_view().health), p.refused);
+        } else {
+            p.unplaced_frames = 0;
+        }
+        // the M4 counters by the player's frames since its placing (the same frames on every machine: comparable over the
+        // network)
+        if (p.moby != 0 && p.since_place != 0 && p.since_place % 600 == 0 && p.since_place != p.counted_at) {
+            p.counted_at = p.since_place;
+            int32_t bolts = 0;
+            for (size_t i = 0; i < kCount; ++i)
+                if (kList[i].part == 5 && p.ctx[i].size() == 4) std::memcpy(&bolts, p.ctx[i].data(), 4);
+            std::fprintf(stderr, "[multihero] player %d frame %llu: mobys updated with player %d %llu, context changes %llu; bolts "
+                                 "player %d %d, player 1 %d; health player %d %d, player 1 %d; after-scene moves %llu\n",
+                         p.number, p.since_place, p.number, p.target_count, g.target_swaps, p.number, bolts, lw(0x0015ed98), p.number,
+                         ctx_health(p), static_cast<int32_t>(hero_view().health), p.scene_moves);
+        }
     }
     // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game
     // frame numbers): its first 30 frames, then every 60 to 600 (to find what parts first, run against run)
-    // the M4 counters by player 2's frames since its placing (the same frames on every machine: comparable over the network)
-    if (g.moby != 0 && g.since_place != 0 && g.since_place % 600 == 0 && g.since_place != g.counted_at) {
-        g.counted_at = g.since_place;
-        int32_t bolts2 = 0;
-        for (size_t i = 0; i < kCount; ++i)
-            if (kList[i].part == 5 && g.ctx[i].size() == 4) std::memcpy(&bolts2, g.ctx[i].data(), 4);
-        int32_t health2 = 0;
-        if (g.ctx[1].size() == kHeroSize) std::memcpy(&health2, g.ctx[1].data() + 0x22a8, 4);
-        std::fprintf(stderr, "[multihero] player 2 frame %llu: mobys updated with player 2 %llu, context changes %llu; bolts "
-                             "player 2 %d, player 1 %d; health player 2 %d, player 1 %d; after-scene moves %llu\n",
-                     g.since_place, g.target_p2, g.target_swaps, bolts2, lw(0x0015ed98), health2,
-                     static_cast<int32_t>(hero_view().health), g.scene_moves);
-    }
-    if (g.moby != 0 && g.since_place != 0 && g.since_place != g.logged_at &&
-        (g.since_place <= 30 || (g.since_place <= 600 && g.since_place % 60 == 0))) {
-        g.logged_at = g.since_place;
+    if (Player& p = g.ex.front(); p.moby != 0 && p.since_place != 0 && p.since_place != p.logged_at &&
+                                  (p.since_place <= 30 || (p.since_place <= 600 && p.since_place % 60 == 0))) {
+        p.logged_at = p.since_place;
         char why[48];
-        std::snprintf(why, sizeof why, "player 2 frame %llu", g.since_place);
+        std::snprintf(why, sizeof why, "player 2 frame %llu", p.since_place);
         dev_multi_hero_log_parts(why, game_frame);
     }
     if (game_frame % 600 == 0) {
         // (the costs of section 45 over the last 600 game frames, ms per frame)
         const double k = 1e-6 / 600.0;
-        std::fprintf(stderr, "[multihero] frame %llu costs, ms per frame: player 2's frame %.3f, moby pass context changes %.3f, "
+        std::fprintf(stderr, "[multihero] frame %llu costs, ms per frame: the extra players' frames %.3f, moby pass context changes %.3f, "
                              "drawing prepared %.3f, drawing %.3f, drawing undone %.3f\n",
                      game_frame, g_cost.p2 * k, g_cost.mobys * k, g_cost.pre * k, g_cost.draw * k, g_cost.post * k);
         g_cost = Costs{};
-        part_save_p2();  // (RAC1_MULTIHERO_PLAYER_FILE: player 2's part, what it takes home)
-        // (player 2's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran long,
-        // overlay_frame_end, so the runs can pass the game frames)
-        int32_t health = 0, state = 0, bolts2 = 0;
-        uint8_t respawn = 0;
-        for (size_t i = 0; i < kCount; ++i)
-            if (kList[i].part == 5 && g.ctx[i].size() == 4) std::memcpy(&bolts2, g.ctx[i].data(), 4);
-        if (g.ctx[1].size() == kHeroSize) {
-            std::memcpy(&health, g.ctx[1].data() + 0x22a8, 4);
-            std::memcpy(&state, g.ctx[1].data() + 0x2084, 4);
-            respawn = g.ctx[1][0x20b1];
+        part_save_all();  // (RAC1_MULTIHERO_PLAYER_FILE: player 2's part, what it takes home)
+        // (an extra player's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran
+        // long, overlay_frame_end, so the runs can pass the game frames)
+        for (const Player& p : g.ex) {
+            int32_t state = 0, bolts = 0;
+            uint8_t respawn = 0;
+            for (size_t i = 0; i < kCount; ++i)
+                if (kList[i].part == 5 && p.ctx[i].size() == 4) std::memcpy(&bolts, p.ctx[i].data(), 4);
+            if (p.ctx[1].size() == kHeroSize) {
+                std::memcpy(&state, p.ctx[1].data() + 0x2084, 4);
+                respawn = p.ctx[1][0x20b1];
+            }
+            std::fprintf(stderr, "[multihero] frame %llu: player %d ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
+                                 "refused %llu; health %d state 0x%x respawn %u; mobys updated with it %llu; bolts %d\n",
+                         game_frame, p.number, p.runs, p.skipped, p.placed, p.refused, ctx_health(p), state, respawn, p.target_count, bolts);
         }
-        std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
-                             "refused %llu; player 2 health %d state 0x%x respawn %u; player 1 health %d; player 2's view "
-                             "drawn %llu times (second drawing refused %llu, bytes undone %llu); sim hash %016llx; mobys updated with "
-                             "player 2 %llu, context changes %llu; player 2 bolts %d, player 1 bolts %d\n",
-                     game_frame, g.runs, g.skipped, g.placed, g.refused, health, state, respawn,
-                     static_cast<int32_t>(hero_view().health), g.views, g_second_refused, g_undone_bytes,
-                     static_cast<unsigned long long>(dev_multi_hero_sim_hash()), g.target_p2, g.target_swaps, bolts2, lw(0x0015ed98));
+        std::fprintf(stderr, "[multihero] frame %llu: player 1 health %d bolts %d; view %d drawn %llu times (second drawing refused "
+                             "%llu, bytes undone %llu); sim hash %016llx; moby pass context changes %llu\n",
+                     game_frame, static_cast<int32_t>(hero_view().health), lw(0x0015ed98), g.view, g.views, g_second_refused,
+                     g_undone_bytes, static_cast<unsigned long long>(dev_multi_hero_sim_hash()), g.target_swaps);
         if (g.isolate) {
             std::fprintf(stderr, "[multihero] the drawing's writes put back, by offset: mobys");
             for (uint32_t o = 0; o < kMobySize; ++o)
@@ -2009,13 +2152,17 @@ void dev_multi_hero_net(int local_player) {
     // swaps, and a pipelined frame is drawn after the next update from live memory: section 24)
     g_frame_draw_at_once = g.apart;
     g_view_swap_hook = view_swap_hook;
-    if (g.on != 1) turn_on(Source::kNet, "the network (the guest's record)");
-    else g.source = Source::kNet;
+    players_up_to(2);  // (the network: players 1 and 2 for now, docs/multi-hero-n.md N3)
+    for (Player& p : g.ex) p.source = Source::kNet;
+    if (g.on != 1) turn_on("the network (the guest's record)");
     std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view (%s), player %d's HUD\n",
                  g.view, g.one_drawing ? "one drawing" : "player 1's drawing", g.hud_player);
 }
 
-void dev_multi_hero_net_packet(const uint8_t packet[6]) { std::memcpy(g.packet, packet, 6); }
+void dev_multi_hero_net_packet(const uint8_t packet[6]) {
+    players_up_to(2);
+    std::memcpy(g.ex.front().packet, packet, 6);
+}
 
 void dev_multi_hero_frame_begin() {
     check_frame_begin();
@@ -2052,9 +2199,11 @@ Parts sim_parts(uint32_t moby_groups) {
             add(n);
             feed(ram() + kList[i].lo, kList[i].size);
         }
-        std::snprintf(n, sizeof n, "p2:%06x", kList[i].lo);
-        add(n);
-        feed(g.ctx[i].data(), g.ctx[i].size());
+        for (const Player& q : g.ex) {  // (player 2's part keeps its name: two players hash as before)
+            std::snprintf(n, sizeof n, "p%d:%06x", q.number, kList[i].lo);
+            add(n);
+            feed(q.ctx[i].data(), q.ctx[i].size());
+        }
     }
     add("seed");
     feed(ram() + ((rd(0x0012f76cu) + 0x58) & 0x01ffffffu), 4);
@@ -2113,15 +2262,17 @@ void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
 std::vector<uint8_t> dev_multi_hero_own_part() { return part_of_own(); }
 
 void dev_multi_hero_set_part(const std::vector<uint8_t>& part) {
-    g.part_in = part;
+    players_up_to(2);
+    g.ex.front().part_in = part;
     std::fprintf(stderr, "[multihero] player 2 will start from the guest's own part (%zu bytes)\n", part.size());
 }
 
 void dev_multi_hero_set_part_file(const std::string& path) {
-    g.part_file = path;
+    players_up_to(2);
+    g.ex.front().part_file = path;
 }
 
-void dev_multi_hero_save_part() { part_save_p2(); }
+void dev_multi_hero_save_part() { part_save_all(); }
 
 void dev_player_part_apply(unsigned long long game_frame) {
     static int state = -1;  // -1 not read, 0 nothing to do, 1 waiting for play
