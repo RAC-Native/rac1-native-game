@@ -502,6 +502,13 @@ Open: free; guest: Leave / The host's game is open / Keep playing; texts only, n
 acted on only by the machine whose own pad pressed Cross in the last 30 frames (`page_pad` sees this machine's pad before
 the network's records): log "[mp] pause menu (shared): row n, this machine's Cross: acted on". No Controllers row there.
 
+PC run on 7f33fe8: the guest never knew the page as ours. The pages live in EE memory and the guest gets them with the
+host's state at its join, but "ours" was this machine's own flag (`g_built`, false where the page was never built), so
+the guest neither rebuilt the rows nor logged its Cross, and the host's rebuild was the host's alone: the worlds parted
+(pad 1's part at tick 4080). Now a page is ours when EE says so (`page_in_ee`: the page's list and the list's entries
+where ours are), and whether the shared rows are there is read from EE too (the first entry's text id), so every machine
+makes the same writes at the same frame. Each machine's words for the rows are made at its first lookup.
+
 ### G6: the ImGui pages into the game's menus, first part (built)
 
 Daino wants every multiplayer page to look like the game's own. First the two used most:

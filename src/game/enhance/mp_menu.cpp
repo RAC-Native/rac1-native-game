@@ -354,9 +354,12 @@ void controllers_entries(bool force) {
 }
 
 // orig: (none) — enhancement: the page whose list is `w`, P_COUNT for none of ours
+// (from EE memory, not from this machine's flags: a guest gets the host's pages with the game's state, built where it
+// never built them; the menus run in the shared simulation, so every machine must see the same pages: G4b)
+bool page_in_ee(uint32_t k) { return lwu(page_at(k) + 0x40) == list_of(k) && lwu(list_of(k) + 0x34) == entries_of(k); }
 uint32_t page_of_list(uint32_t w) {
     for (uint32_t k = 0; k < P_COUNT; ++k)
-        if (g_built[k] && w == list_of(k)) return k;
+        if (w == list_of(k) && page_in_ee(k)) return k;
     return P_COUNT;
 }
 // orig: (none) — enhancement: G1, the root page's Multiplayer button (slot 1, opening `first`, the Multiplayer page)
@@ -517,7 +520,7 @@ uint32_t mp_menu_main_install() {
 // orig: (none) — enhancement: whether `page` is one of ours (graphics_menu_back: leaving it, the parent's boxes)
 bool mp_menu_is_page(uint32_t page) {
     for (uint32_t k = 0; k < P_COUNT; ++k)
-        if (g_built[k] && page == page_at(k)) return true;
+        if (page == page_at(k) && page_in_ee(k)) return true;
     return false;
 }
 
@@ -535,7 +538,8 @@ void mp_menu_list_frame(uint32_t w) {
     if (k != P_PAUSE) return;
     const MpMenuState st = g_hooks.state();
     if (shared_pause()) {  // (the rows stay: only this machine's words follow its role)
-        if (g_shown < 0x100) pause_entries(st);
+        // (whether the rows are there yet: from EE, the same on every machine; this machine's words made if not yet)
+        if (static_cast<int32_t>(lhu(entries_of(P_PAUSE))) != TEXT_FIRST + I_DYN) pause_entries(st);
         else if (g_shown != 0x100 + static_cast<int32_t>(st)) shared_texts(st), g_shown = 0x100 + static_cast<int32_t>(st);
         return;
     }
@@ -551,7 +555,9 @@ bool mp_menu_choice(uint32_t w) {
     const int32_t sel = lw(w + 0x40);
     switch (k) {
         case P_PAUSE: {
-            if (g_shown >= 0x100) {  // (shared: the row; the multiplayer code acts where the Cross was this machine's)
+            if (static_cast<int32_t>(lhu(entries_of(P_PAUSE))) == TEXT_FIRST + I_DYN) {  // (shared rows, from EE: the row;
+                // the multiplayer code acts where the Cross was this machine's)
+                if (g_shown < 0x100) shared_texts(g_hooks.state()), g_shown = 0x100 + static_cast<int32_t>(g_hooks.state());
                 std::printf("[mp] pause menu (shared): row %d chosen\n", sel);
                 g_hooks.choose(0x100 + sel);
                 break;
@@ -621,6 +627,11 @@ uint32_t mp_menu_text(int32_t id) {
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
     char* p = static_cast<char*>(ee_ram_ptr(STRINGS + k * STRING_SIZE));
+    if (static_cast<int32_t>(k) >= I_DYN && static_cast<int32_t>(k) < I_DYN + 2 * SHARED_ROWS && g_shown < 0x100 && shared_pause() &&
+        static_cast<int32_t>(lhu(entries_of(P_PAUSE))) == TEXT_FIRST + I_DYN) {
+        shared_texts(g_hooks.state());  // (the rows came with the host's state: this machine's words for them)
+        g_shown = 0x100 + static_cast<int32_t>(g_hooks.state());
+    }
     if (static_cast<int32_t>(k) >= I_DYN + SHARED_ROWS && static_cast<int32_t>(k) < I_DYN + 2 * SHARED_ROWS && g_shown >= 0x100) {
         // (shared pause rows' helps: the row's word's own help)
         const int32_t row = static_cast<int32_t>(k) - I_DYN - SHARED_ROWS;
