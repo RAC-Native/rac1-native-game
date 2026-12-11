@@ -1389,3 +1389,5 @@ parts, which only a net heroes game computes.
 Open: the windowed join stall (491 ms, the host serving its pages); a guest's second local player starting from the
 host's default part (13); the global excite reset to 0 at the join (AME music intensity until the game sets it again,
 not judged by ear).
+
+Next: the menus a player uses instead of these switches, [multiplayer-menus.md](multiplayer-menus.md).
