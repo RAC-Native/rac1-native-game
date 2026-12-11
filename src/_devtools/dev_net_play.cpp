@@ -373,6 +373,48 @@ void on_event(const SessionEvent& e) {
     }
 }
 
+// testing: RAC1_NET_RING=[ov:]<addr> keeps one EE word after each tick (the last 4096 ticks, with the game frame and mode);
+// a tick named out of sync prints the 120 ticks up to it, on every machine told: two machines' lines side by side give the
+// tick the word first differed, whenever the parting comes (multi-hero-n.md 14.11)
+struct RingEntry {
+    uint32_t tick = 0, value = 0;
+    int32_t mode = 0;
+    unsigned long long frame = 0;
+};
+RingEntry g_ring[4096];
+bool ring_on(uint32_t& addr) {
+    static bool read = false, ov = false, on = false;
+    static uint32_t lo = 0;
+    if (!read) {
+        read = true;
+        const char* e = std::getenv("RAC1_NET_RING");
+        if (e != nullptr && std::strncmp(e, "ov:", 3) == 0) ov = true, e += 3;
+        if (e != nullptr && *e != 0) on = true, lo = static_cast<uint32_t>(std::strtoul(e, nullptr, 0)) & 0x01ffffffu;
+    }
+    if (!on) return false;
+    addr = ov ? ovl_xlate_data(lo) & 0x01ffffffu : lo;
+    return addr != 0 && addr + 4 <= ee_ram_size();
+}
+void ring_at_tick(uint32_t tick) {
+    uint32_t a = 0;
+    if (!ring_on(a)) return;
+    RingEntry& r = g_ring[tick % 4096];
+    r.tick = tick;
+    std::memcpy(&r.value, ee_get_ram_base() + a, 4);
+    r.mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
+    r.frame = g.game_frame;
+}
+void ring_print(uint32_t tick) {
+    uint32_t a = 0;
+    if (!ring_on(a)) return;
+    std::printf("[net] ring %06x up to tick %u:", a, tick);
+    for (uint32_t t = tick >= 119 ? tick - 119 : 0; t <= tick; ++t) {
+        const RingEntry& r = g_ring[t % 4096];
+        if (r.tick == t) std::printf(" %u:%08x/%llu/%d", t, r.value, r.frame, r.mode);
+    }
+    std::printf("\n");
+}
+
 void pump_locked() {
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
     // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
@@ -418,6 +460,7 @@ void pump_locked() {
             }
             k->second.bytes.clear();  // (once)
         }
+        ring_print(tick);
         const auto mine = g.reported.find(tick);
         std::printf("[net] out of sync: %s (this machine reported %016llx)\n", g.last_desync.c_str(),
                     mine == g.reported.end() ? 0ull : static_cast<unsigned long long>(mine->second));
@@ -1037,6 +1080,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         g.hashed_tick = g.last_tick;
         dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
         watch_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_WATCH)
+        ring_at_tick(static_cast<uint32_t>(g.last_tick));   // (testing: RAC1_NET_RING)
         // testing: RAC1_NET_LEAVE_AT=<tick> has a guest leave the session after that tick and end its run (the others
         // play on: their hero for it leaves, docs/multi-hero-n.md 11)
         if (static const char* leave = std::getenv("RAC1_NET_LEAVE_AT");

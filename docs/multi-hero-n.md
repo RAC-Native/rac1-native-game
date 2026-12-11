@@ -1107,3 +1107,12 @@ To find the tick: `RAC1_NET_WATCH=ov:0x173e50:4` (the counter, translated on eac
 `RAC1_NET_WATCH_FROM=<a few hundred ticks before the parting>`. The watch line now prints the first word, which is the
 counter itself. The first tick where the host's and B's values differ is the query that went astray. The game frame
 and mode on that line show what ran then.
+
+### 14.11 The counter's parting comes late and at any time: a ring, printed at the parting
+
+Of j3a, j3b and j3c (watching the counter from 1700), only j3c parted, and only at tick 3300, past the window. The
+counter was equal every tick from 1700 to 2099 in all three. Partings now range from 1680 to 3300, so a fixed window
+misses them. `RAC1_NET_RING=ov:0x173e50` keeps the counter after every tick (the last 4096 ticks, with the game frame
+and mode). When a tick is named out of sync, each machine that is told prints the 120 ticks up to it in one
+`[net] ring` line. The coll part was equal at the check 60 ticks before, so the host's and B's lines contain the first
+tick where the counter differs.
