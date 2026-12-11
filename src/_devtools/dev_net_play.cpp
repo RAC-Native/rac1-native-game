@@ -63,6 +63,11 @@ enum : uint32_t {
     kMsgParts,                           // host -> guest (a block), before kMsgDone, heroes only: the guests' player parts,
                                          // u8 count, then per part u8 player, u32 size, the part (docs/multi-hero-n.md 10).
                                          // Every machine starts each extra player from the same part. An older guest ignores it
+    kMsgHeroes,                          // host -> a newcomer (a block), drop-in, heroes only, before kMsgDone: the extra
+                                         // players' state outside EE memory at the join's tick (dev_multi_hero_net_state)
+    kMsgJoin,                            // host -> the other guests (a block), drop-in, before the join's tick is complete:
+                                         // u32 the tick, u32 the member, u32 n + n bytes of sound table, then a kMsgParts body (the
+                                         // newcomer's part): what every machine does at that tick (docs/multi-hero-n.md 14)
 };
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
@@ -214,6 +219,22 @@ struct Play {
     bool card_mounted = false;
     std::time_t clock_before = 0;
     bool clock_taken = false;
+    // drop-in (docs/multi-hero-n.md 14): a machine may join the running game. Each join (the engine's slot event) is
+    // done at its tick T on every machine before T is played: the host serves the newcomer its state as it is at T and
+    // tells the others (kMsgJoin); every machine then resets its sound driver to the host's table and turns the
+    // newcomer's players on
+    bool drop_in = false;
+    struct Join {
+        uint32_t tick = 0;
+        uint8_t member = 0;
+        std::vector<uint8_t> slots;
+        bool done = false;     // this machine did the join's work (or the newcomer left first)
+        bool left = false;     // the host: the newcomer left before it was served
+        bool waited = false;   // (its wait logged once)
+    };
+    std::deque<Join> joins;
+    std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> join_bodies;  // a guest: the host's kMsgJoin, by (tick, member)
+    std::vector<uint8_t> heroes_state;                       // a newcomer: kMsgHeroes, taken at enter_playing
 };
 Play g;
 
@@ -244,6 +265,10 @@ void reset_locked() {
     g.card.clear();
     if (g.card_mounted) mc_net_unmount();  // (the guest's own card back)
     g.card_mounted = false;
+    g.drop_in = false;
+    g.joins.clear();
+    g.join_bodies.clear();
+    g.heroes_state.clear();
 }
 
 void fail(const std::string& why) {
@@ -252,6 +277,22 @@ void fail(const std::string& why) {
 }
 
 const char* phase_name(Phase p);
+
+// a kMsgParts body: u8 count, then per part u8 player, u32 size, the part; each given to its player here
+void take_parts_body(const std::vector<uint8_t>& d) {
+    if (d.empty()) return;
+    size_t at = 1;
+    for (uint8_t k = 0; k < d[0] && at + 5 <= d.size(); ++k) {
+        const int player = d[at];
+        uint32_t size = 0;
+        std::memcpy(&size, d.data() + at + 1, 4);
+        at += 5;
+        if (at + size > d.size()) break;
+        dev_multi_hero_set_part(player, std::vector<uint8_t>(d.begin() + static_cast<std::ptrdiff_t>(at),
+                                                             d.begin() + static_cast<std::ptrdiff_t>(at + size)));
+        at += size;
+    }
+}
 
 void on_event(const SessionEvent& e) {
     switch (e.kind) {
@@ -271,18 +312,14 @@ void on_event(const SessionEvent& e) {
             } else if (e.type == kMsgCard && !g.session->is_host()) {
                 g.card = e.data;
             } else if (e.type == kMsgParts && !g.session->is_host() && !e.data.empty()) {
-                // (the guests' parts: each extra player starts from the same bytes on every machine)
-                size_t at = 1;
-                for (uint8_t k = 0; k < e.data[0] && at + 5 <= e.data.size(); ++k) {
-                    const int player = e.data[at];
-                    uint32_t size = 0;
-                    std::memcpy(&size, e.data.data() + at + 1, 4);
-                    at += 5;
-                    if (at + size > e.data.size()) break;
-                    dev_multi_hero_set_part(player, std::vector<uint8_t>(e.data.begin() + static_cast<std::ptrdiff_t>(at),
-                                                                         e.data.begin() + static_cast<std::ptrdiff_t>(at + size)));
-                    at += size;
-                }
+                take_parts_body(e.data);  // (the guests' parts: each extra player starts from the same bytes on every machine)
+            } else if (e.type == kMsgHeroes && !g.session->is_host()) {
+                g.heroes_state = e.data;
+            } else if (e.type == kMsgJoin && !g.session->is_host() && e.data.size() >= 12) {
+                uint32_t tick = 0, member = 0;
+                std::memcpy(&tick, e.data.data(), 4);
+                std::memcpy(&member, e.data.data() + 4, 4);
+                g.join_bodies[{tick, member}] = e.data;
             } else if (e.type == kMsgClock && !g.session->is_host() && e.data.size() >= 8) {
                 std::memcpy(&g.clock_base, e.data.data(), 8);
             } else if (e.type == kMsgRetry && !g.session->is_host() && e.data.size() >= 4) {
@@ -303,6 +340,9 @@ void on_event(const SessionEvent& e) {
                         reason_name(e.reason), e.detail.empty() ? "" : ": ", e.detail.c_str());
             std::fflush(stdout);
             if (g.session->is_host() && g.phase == Phase::kHostWait && g.guests > 0) --g.guests;
+            for (auto& j : g.joins)  // (a newcomer gone before its state went over: its join is let go, its slots idle)
+                if (j.member == e.member && !j.done) j.left = true;
+            g.requests.erase(e.member);
             break;
         case SessionEvent::Kind::kEnded:
             g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
@@ -333,6 +373,19 @@ void pump_locked() {
     g.lockstep->update(t);
     SessionEvent e;
     while (g.lockstep->poll(e)) on_event(e);
+    SlotEvent se;
+    while (g.lockstep->poll_slot_event(se)) {
+        // (this machine's own join: its state comes from the host, nothing to do at the tick)
+        if (se.member == g.session->member()) continue;
+        std::printf("[net] game frame %llu: member %u joins the running game at tick %u (%zu players)\n", g.game_frame,
+                    static_cast<unsigned>(se.member), se.tick, se.slots.size());
+        std::fflush(stdout);
+        Play::Join j;
+        j.tick = se.tick;
+        j.member = se.member;
+        j.slots = se.slots;
+        g.joins.push_back(std::move(j));
+    }
     uint32_t tick = 0;
     uint8_t member = 0;
     while (g.lockstep->poll_desync(tick, member)) {
@@ -484,112 +537,133 @@ void enter_playing() {
         for (uint8_t slot : g.lockstep->local_slots())
             if (slot + 1 <= kMaxHeroes) mine.push_back(slot + 1);
         dev_multi_hero_net_split(mine);
+        // (a newcomer, drop-in: the extra players as the host had them at the join's tick, docs/multi-hero-n.md 14)
+        if (!g.heroes_state.empty()) {
+            if (!dev_multi_hero_set_net_state(g.heroes_state)) return fail("the host's players' state is not understood");
+            g.heroes_state.clear();
+        }
     }
+    // (drop-in, a host that started alone: the console clock fixed from now too, for a machine joining later)
+    if (g.drop_in && g.session->is_host() && g.clock_base == 0)
+        g.clock_base = static_cast<uint64_t>(g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr));
+}
+
+// what the host sends a guest at a frame boundary (the start's transfer, or a newcomer's at its join's tick)
+struct Serving {
+    uint32_t level = 0;
+    uint32_t n = 0;          // pages: RAM, then the scratchpad
+    uint64_t hash = 0;       // the state's, after the modules' flush
+    std::vector<uint8_t> sound, card, parts, heroes;
+};
+Serving serving_now() {
+    Serving s;
+    sim_state::flush();
+    s.level = ee_read<uint32_t>(kLevelWord);
+    s.n = ram_pages() + kSprPages;
+    s.hash = state_hash();
+    // (the game's IOP's banks: every machine's IOP reset to the same state at this frame, after the transfer; the IOP's
+    // history is not in EE memory, and a guest that came here by another path would read other answers from it)
+    s.sound = snd989_iop_net_table();
+    // (the memory card: its contents answer the game's card calls, whose results are the simulation's)
+    s.card = mc_net_image();
+    s.parts.assign(1, 0);
+    return s;
+}
+// a guest's player part (its request's tail) given to `player` here and added to `parts` (a kMsgParts body)
+void take_part(const std::vector<uint8_t>& req, uint32_t n, int player, std::vector<uint8_t>& parts) {
+    const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
+    if (req.size() <= hashes_end || player < 2 || player > kMaxHeroes) return;
+    const std::vector<uint8_t> part(req.begin() + static_cast<std::ptrdiff_t>(hashes_end), req.end());
+    dev_multi_hero_set_part(player, part);
+    const uint32_t size = static_cast<uint32_t>(part.size());
+    parts.push_back(static_cast<uint8_t>(player));
+    parts.insert(parts.end(), reinterpret_cast<const uint8_t*>(&size), reinterpret_cast<const uint8_t*>(&size) + 4);
+    parts.insert(parts.end(), part.begin(), part.end());
+    ++parts[0];
+}
+enum class Served { kServed, kRetry, kRefused };
+// one guest's request answered: the pages it lacks, the card, the parts (heroes), the clock, kMsgDone. `retry`: another
+// level may be asked again later (the start); a newcomer is refused at once (the game is held for it meanwhile)
+Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Serving& s, bool retry) {
+    uint32_t their_level = 0, their_n = 0;
+    if (req.size() >= 8) {
+        std::memcpy(&their_level, req.data(), 4);
+        std::memcpy(&their_n, req.data() + 4, 4);
+    }
+    // (not the same level, or the transfer could not be sent: that guest is removed, and told why when it can be: the
+    // kick closes the connection at once, so the refusal may not arrive; its tab then says it was removed)
+    auto refuse = [&] {
+        uint8_t body[4];
+        std::memcpy(body, &s.level, 4);
+        g.session->send(member, Channel::kReliable, kMsgRefuse, body, sizeof body);
+        g.session->kick(member);
+        g.message = "member " + std::to_string(member) + " removed: on level " + std::to_string(their_level) + ", this game on " +
+                    std::to_string(s.level) + " (or its transfer failed)";
+        return Served::kRefused;
+    };
+    const size_t hashes_end = 8 + static_cast<size_t>(s.n) * 8;
+    const bool tail_ok = g.driver == NetDriver::kHeroes ? req.size() >= hashes_end : req.size() == hashes_end;
+    if (their_level != s.level && retry && g.retries[member] < kMaxRetries) {
+        // (another level: the guest may still be on its way here, a load or a GOTO behind; it asks again later, playing on
+        // alone, up to kMaxRetries times (about a minute) before it is refused)
+        ++g.retries[member];
+        uint8_t body[4];
+        std::memcpy(body, &s.level, 4);
+        g.session->send(member, Channel::kReliable, kMsgRetry, body, sizeof body);
+        return Served::kRetry;
+    }
+    if (their_level != s.level || their_n != s.n || !tail_ok) return refuse();
+    std::vector<uint32_t> differ;
+    for (uint32_t p = 0; p < s.n; ++p) {
+        uint64_t h;
+        std::memcpy(&h, req.data() + 8 + static_cast<size_t>(p) * 8, 8);
+        if (h != hash_page(page_ptr(p))) differ.push_back(p);
+    }
+    bool ok = true;
+    for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
+        const uint32_t k = static_cast<uint32_t>(std::min<size_t>(kPagesPerBlock, differ.size() - at));
+        std::vector<uint8_t> body(4 + static_cast<size_t>(k) * (4 + kPage));
+        std::memcpy(body.data(), &k, 4);
+        uint8_t* w = body.data() + 4;
+        for (uint32_t i = 0; i < k; ++i, w += 4 + kPage) {
+            std::memcpy(w, &differ[at + i], 4);
+            std::memcpy(w + 4, page_ptr(differ[at + i]), kPage);
+        }
+        ok = g.session->send_block(member, kMsgPages, body.data(), body.size());
+    }
+    if (!ok || !g.session->send_block(member, kMsgCard, s.card.data(), s.card.size()) ||
+        (g.driver == NetDriver::kHeroes && !g.session->send_block(member, kMsgParts, s.parts.data(), s.parts.size())) ||
+        (!s.heroes.empty() && !g.session->send_block(member, kMsgHeroes, s.heroes.data(), s.heroes.size())))
+        return refuse();
+    {
+        uint8_t clock[8];
+        std::memcpy(clock, &g.clock_base, 8);
+        g.session->send(member, Channel::kReliable, kMsgClock, clock, sizeof clock);
+    }
+    std::vector<uint8_t> done(12);
+    const uint32_t sent = static_cast<uint32_t>(differ.size());
+    std::memcpy(done.data(), &sent, 4);
+    std::memcpy(done.data() + 4, &s.hash, 8);
+    done.insert(done.end(), s.sound.begin(), s.sound.end());
+    g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
+    g.pages_moved += sent;
+    return Served::kServed;
 }
 
 // the host, at a frame boundary, once every guest asked: the pages each lacks
 void host_serve() {
-    sim_state::flush();
-    const uint32_t level = ee_read<uint32_t>(kLevelWord);
-    const uint32_t n = ram_pages() + kSprPages;
-    const uint64_t hash = state_hash();
-    // (the game's IOP's banks: every machine's IOP reset to the same state at this frame, after the transfer below; the
-    // IOP's history is not in EE memory, and a guest that came here by another path would read other answers from it)
-    const std::vector<uint8_t> sound = snd989_iop_net_table();
+    Serving s = serving_now();
     // (the console clock at tick 0: this machine's, or its fixed one in a headless run)
     g.clock_base = static_cast<uint64_t>(g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr));
-    // (the memory card: its contents answer the game's card calls, whose results are the simulation's)
-    const std::vector<uint8_t> card = mc_net_image();
     // (heroes: each guest's player part, from its request's tail, given to its player here and sent to every guest, so that
     // every machine starts each extra player from the same bytes: docs/multi-hero-n.md 10)
-    std::vector<uint8_t> parts(1, 0);
-    if (g.driver == NetDriver::kHeroes) {
-        const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
-        for (const auto& [member, req] : g.requests) {
-            const int player = member_player(member);
-            if (req.size() <= hashes_end || player < 2 || player > kMaxHeroes) continue;
-            const std::vector<uint8_t> part(req.begin() + static_cast<std::ptrdiff_t>(hashes_end), req.end());
-            dev_multi_hero_set_part(player, part);
-            const uint32_t size = static_cast<uint32_t>(part.size());
-            parts.push_back(static_cast<uint8_t>(player));
-            parts.insert(parts.end(), reinterpret_cast<const uint8_t*>(&size), reinterpret_cast<const uint8_t*>(&size) + 4);
-            parts.insert(parts.end(), part.begin(), part.end());
-            ++parts[0];
-        }
-    }
+    if (g.driver == NetDriver::kHeroes)
+        for (const auto& [member, req] : g.requests) take_part(req, s.n, member_player(member), s.parts);
     std::vector<uint32_t> retry;  // (the guests asked to ask again: their requests dropped, the host waits for them)
     for (const auto& [member, req] : g.requests) {
-        uint32_t their_level = 0, their_n = 0;
-        if (req.size() >= 8) {
-            std::memcpy(&their_level, req.data(), 4);
-            std::memcpy(&their_n, req.data() + 4, 4);
-        }
-        // (not the same level, or the transfer could not be sent: that guest is removed, and told why when it can be: the
-        // kick closes the connection at once, so the refusal may not arrive; its tab then says it was removed)
-        auto refuse = [&, m = member, tl = their_level] {
-            uint8_t body[4];
-            std::memcpy(body, &level, 4);
-            g.session->send(m, Channel::kReliable, kMsgRefuse, body, sizeof body);
-            g.session->kick(m);
-            g.message = "member " + std::to_string(m) + " removed: on level " + std::to_string(tl) + ", this game on " +
-                        std::to_string(level) + " (or its transfer failed)";
-            if (g.guests > 0) --g.guests;
-        };
-        const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
-        const bool tail_ok = g.driver == NetDriver::kHeroes ? req.size() >= hashes_end : req.size() == hashes_end;
-        if (their_level != level && g.retries[member] < kMaxRetries) {
-            // (another level: the guest may still be on its way here, a load or a GOTO behind; it asks again later,
-            // playing on alone, up to kMaxRetries times (about a minute) before it is refused)
-            ++g.retries[member];
-            uint8_t body[4];
-            std::memcpy(body, &level, 4);
-            g.session->send(member, Channel::kReliable, kMsgRetry, body, sizeof body);
-            retry.push_back(member);
-            continue;
-        }
-        if (their_level != level || their_n != n || !tail_ok) {
-            refuse();
-            continue;
-        }
-        std::vector<uint32_t> differ;
-        for (uint32_t p = 0; p < n; ++p) {
-            uint64_t h;
-            std::memcpy(&h, req.data() + 8 + static_cast<size_t>(p) * 8, 8);
-            if (h != hash_page(page_ptr(p))) differ.push_back(p);
-        }
-        bool ok = true;
-        for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
-            const uint32_t k = static_cast<uint32_t>(std::min<size_t>(kPagesPerBlock, differ.size() - at));
-            std::vector<uint8_t> body(4 + static_cast<size_t>(k) * (4 + kPage));
-            std::memcpy(body.data(), &k, 4);
-            uint8_t* w = body.data() + 4;
-            for (uint32_t i = 0; i < k; ++i, w += 4 + kPage) {
-                std::memcpy(w, &differ[at + i], 4);
-                std::memcpy(w + 4, page_ptr(differ[at + i]), kPage);
-            }
-            ok = g.session->send_block(member, kMsgPages, body.data(), body.size());
-        }
-        if (!ok) {
-            refuse();
-            continue;
-        }
-        if (!g.session->send_block(member, kMsgCard, card.data(), card.size()) ||
-            (g.driver == NetDriver::kHeroes && !g.session->send_block(member, kMsgParts, parts.data(), parts.size()))) {
-            refuse();
-            continue;
-        }
-        {
-            uint8_t clock[8];
-            std::memcpy(clock, &g.clock_base, 8);
-            g.session->send(member, Channel::kReliable, kMsgClock, clock, sizeof clock);
-        }
-        std::vector<uint8_t> done(12);
-        const uint32_t sent = static_cast<uint32_t>(differ.size());
-        std::memcpy(done.data(), &sent, 4);
-        std::memcpy(done.data() + 4, &hash, 8);
-        done.insert(done.end(), sound.begin(), sound.end());
-        g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
-        g.pages_moved += sent;
+        const Served r = serve_member(static_cast<uint8_t>(member), req, s, true);
+        if (r == Served::kRetry) retry.push_back(member);
+        if (r == Served::kRefused && g.guests > 0) --g.guests;
     }
     if (!retry.empty()) {  // (not now: every guest's state goes over at the same frame; the others' requests kept)
         for (uint32_t m : retry) g.requests.erase(m);
@@ -598,9 +672,100 @@ void host_serve() {
     const bool served = g.guests > 0;  // (each guest refused lowered the count: none left, nothing went over)
     g.requests.clear();
     if (served) {  // (no guest: this machine's sound stays as it is)
-        if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) return fail("the sound's reset: " + why);
+        if (const std::string why = snd989_iop_net_reset(s.sound); !why.empty()) return fail("the sound's reset: " + why);
     }
     enter_playing();
+}
+
+// drop-in, every machine, before the game frame of tick `tick`: each join at that tick done (docs/multi-hero-n.md 14).
+// The host serves the newcomer the state as it is now (the stream is held at the join's tick until then), tells the
+// other guests, and lets the stream go; a guest waits for the host's word. Every machine then resets its sound driver to
+// the host's table, and its newcomer's players start over (dev_multi_hero_net_rejoin). false: not yet (the frame held)
+bool joins_at(uint32_t tick) {
+    for (Play::Join& j : g.joins) {
+        if (j.done || j.tick != tick) continue;
+        if (g.session->is_host()) {
+            if (j.left) {  // (gone before its state went over: nothing to do, its slots idle)
+                j.done = true;
+                std::printf("[net] tick %u: member %u left before its join was served\n", tick, static_cast<unsigned>(j.member));
+                std::fflush(stdout);
+                continue;
+            }
+            auto req = g.requests.find(j.member);
+            if (req == g.requests.end()) {  // (its hashes not here yet: the game held at the tick meanwhile)
+                if (!j.waited) {
+                    j.waited = true;
+                    std::printf("[net] tick %u: held for member %u's state hashes\n", tick, static_cast<unsigned>(j.member));
+                    std::fflush(stdout);
+                }
+                return false;
+            }
+            Serving s = serving_now();
+            if (g.driver == NetDriver::kHeroes) {
+                for (uint8_t slot : j.slots) {
+                    if (slot + 1 > kMaxHeroes) continue;
+                    dev_multi_hero_net_rejoin(slot + 1);
+                    if (slot == j.slots.front()) take_part(req->second, s.n, slot + 1, s.parts);
+                }
+                s.heroes = dev_multi_hero_net_state();
+            }
+            const Served r = serve_member(j.member, req->second, s, false);
+            g.requests.erase(req);
+            std::printf("[net] tick %u: member %u %s (%llu pages)\n", tick, static_cast<unsigned>(j.member),
+                        r == Served::kServed ? "served its state" : "refused", static_cast<unsigned long long>(g.pages_moved));
+            std::fflush(stdout);
+            // (the other guests: the same tick's work, before the tick is complete)
+            std::vector<uint8_t> body(12);
+            const uint32_t member = j.member, size = static_cast<uint32_t>(s.sound.size());
+            std::memcpy(body.data(), &tick, 4);
+            std::memcpy(body.data() + 4, &member, 4);
+            std::memcpy(body.data() + 8, &size, 4);
+            body.insert(body.end(), s.sound.begin(), s.sound.end());
+            body.insert(body.end(), s.parts.begin(), s.parts.end());
+            for (const SessionPlayer& p : g.session->roster().players)
+                if (p.member != kHostMember && p.member != j.member && p.local_index == 0)
+                    g.session->send_block(p.member, kMsgJoin, body.data(), body.size());
+            if (const std::string why = snd989_iop_net_reset(s.sound); !why.empty()) {
+                fail("the sound's reset: " + why);
+                return false;
+            }
+            j.done = true;
+            continue;
+        }
+        auto b = g.join_bodies.find({tick, j.member});
+        if (b == g.join_bodies.end()) {
+            if (!j.waited) {
+                j.waited = true;
+                std::printf("[net] tick %u: held for the host's word on member %u's join\n", tick, static_cast<unsigned>(j.member));
+                std::fflush(stdout);
+            }
+            return false;
+        }
+        const std::vector<uint8_t>& d = b->second;
+        uint32_t size = 0;
+        std::memcpy(&size, d.data() + 8, 4);
+        if (12 + static_cast<size_t>(size) > d.size()) {
+            fail("the host's join message is short");
+            return false;
+        }
+        const std::vector<uint8_t> sound(d.begin() + 12, d.begin() + 12 + size);
+        if (g.driver == NetDriver::kHeroes) {
+            for (uint8_t slot : j.slots)
+                if (slot + 1 <= kMaxHeroes) dev_multi_hero_net_rejoin(slot + 1);
+            take_parts_body(std::vector<uint8_t>(d.begin() + 12 + size, d.end()));
+        }
+        if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) {
+            fail("the sound's reset: " + why);
+            return false;
+        }
+        g.join_bodies.erase(b);
+        j.done = true;
+        std::printf("[net] tick %u: member %u's join done here\n", tick, static_cast<unsigned>(j.member));
+        std::fflush(stdout);
+    }
+    // (the host: every join at this tick done, the stream goes on; the newcomers' records complete it from here)
+    if (g.session->is_host() && g.lockstep->holding()) g.lockstep->release();
+    return true;
 }
 
 // the guest, at a frame boundary: the host's pages written, the modules' state taken from them, checked
@@ -737,7 +902,7 @@ void keepalive_start() {
     });
 }
 
-void net_play_start(Session& session, NetDriver driver) {
+void net_play_start(Session& session, NetDriver driver, bool drop_in) {
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
@@ -747,6 +912,9 @@ void net_play_start(Session& session, NetDriver driver) {
     c.input_size = kRecord;
     c.delay = 3;
     c.checksum_interval = 60;
+    // (drop-in: every machine keeps the heroes' four slots from the start, a newcomer fills a free one, multi-hero-n.md 14)
+    g.drop_in = drop_in;
+    if (g.drop_in) c.capacity = kMaxHeroes;
     g.lockstep = std::make_unique<Lockstep>(session, c);
     if (!g.lockstep->valid()) return fail("lockstep: " + g.lockstep->error());
     size_t guests = 0;
@@ -816,6 +984,11 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         default: return false;
     }
     Lockstep& ls = *g.lockstep;
+    if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)
+        ++g.stalls;
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        return false;
+    }
     // the frame before's checksum, once (the state after tick last_tick)
     if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
         g.hashed_tick = g.last_tick;

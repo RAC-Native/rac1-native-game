@@ -56,6 +56,12 @@ void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]);
 // after dev_multi_hero_net: this machine's local players (game player numbers, its first first); two or more are shown
 // in split screen (docs/multi-hero-n.md 13.2, N6 L2; RAC1_MULTIHERO_SPLIT=0: one view)
 void dev_multi_hero_net_split(const std::vector<int>& players);
+// drop-in (docs/multi-hero-n.md 14): the extra players' state the simulation reads outside EE memory, between two game
+// frames (the host's, for a machine joining at that frame), and its taking on the newcomer (false: not understood)
+std::vector<uint8_t> dev_multi_hero_net_state();
+bool dev_multi_hero_set_net_state(const std::vector<uint8_t>& state);
+// every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
+void dev_multi_hero_net_rejoin(int number);
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
 // its machine left: its hero is retired at the next play frame, on every machine
 void dev_multi_hero_net_present(int player, bool present);

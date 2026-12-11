@@ -913,3 +913,65 @@ proven one: no run here can show it.
 
 Runs requested: (l4) three times (it hung once in two before), and (l6) headless. If (l4) still hangs, the VU1 lines'
 frame and the `[net]` stall lines around it, with `RAC1_STALL_LOG=50` on the host.
+
+## 14. N4, second half: a machine joins the running game (drop-in)
+
+The engine part is rac-engine's `online.md` 9.20 (branch `claude/project-thread-hm1caj`, a6f8ba3 and b941532): the
+capability `engine.drop_in`, `LockstepConfig::capacity` (the slots kept from the start, the same on every machine) and
+the join's tick T. When a member joins a running session, the host's Lockstep gives every machine a slot event (T, the
+member, its slots) and holds the stream at T (`holding()`) until the game calls `release()`. The newcomer's records
+are zeros before T and its own from T.
+
+### 14.1 The rac1 side
+
+`RAC1_NET_DROP_IN=1` on every machine turns it on. The lobby's sessions then offer `engine.drop_in`
+(`LobbyConfig::drop_in`), and the host's game settings get a byte 1 = 1 (`dev_net_lobby.cpp settings_of`). A host
+without it sends one byte, as before. With it every machine's Lockstep keeps four slots (`capacity = 4`) from the start,
+so `dev_multi_hero_net` makes four players. A player over the network is placed only once its records carry the
+presence bit (`Player::seen`): a free slot is no hero until someone takes it. The scripted host lobby allows four
+players when it is on.
+
+At the join's tick T, before T is played, every machine does the join's work (`dev_net_play.cpp joins_at`):
+
+- **Host.** It waits, held at T, for the newcomer's state hashes (`kMsgHashes`, sent at a quiet frame of the
+  newcomer's own game as at the start). Then it:
+  - turns the newcomer's players on again (`dev_multi_hero_net_rejoin`: a slot whose machine left starts over) and
+    gives the first of them the newcomer's part;
+  - takes the extra players' state that is not in EE memory (`dev_multi_hero_net_state`: each player's context,
+    part, item copies, placed or not, presence; the menu/Vendor/scene owner and the in-place player);
+  - serves the newcomer as a start's guest (`serve_member`: the pages that differ, the card, the parts, the new
+    `kMsgHeroes` block, the clock **as fixed at the start**, `kMsgDone` with the sound table);
+  - sends the other guests `kMsgJoin` (T, the member, the sound table, the newcomer's part);
+  - resets its own sound driver to the table and releases the stream.
+
+  A newcomer on another level is refused at once (no retries: the game is held meanwhile). A newcomer that leaves
+  before it was served lets the join go.
+- **The other guests.** They hold at T until the host's `kMsgJoin` for that tick and member is here. Then they turn
+  the newcomer's players on, take the part and reset the sound driver.
+- **The newcomer.** It applies the pages as a start's guest. At `enter_playing` it takes the host's players' state
+  (`dev_multi_hero_set_net_state`) after `dev_multi_hero_net`. Its Lockstep starts at T, so its clock (start clock +
+  tick / 60) matches.
+
+A host that started alone fixes its console clock at its start when drop-in is on, so that a newcomer reads the same
+clock.
+
+Limits of this first form:
+- A machine joining during the start's own transfer (before the start's guests play) is not handled.
+- A newcomer's second local player starts from the host's default part (as in 13.1).
+- The join's frame is whatever the host is in at T: a join in a scene's dialog may meet the sound driver's reset (the
+  start waits for a quiet frame; a held game cannot).
+
+The Online tab's "Driver" now shows "two heroes" too (it showed the host's pad for setting 2).
+
+### 14.2 Runs requested
+
+Headless, three processes, every one with `RAC1_NET_DROP_IN=1 RAC1_NET_AUTO_DRIVER=heroes`:
+
+- (d1) host `RAC1_NET_AUTO=host RAC1_NET_AUTO_PLAYERS=2`, guest A `join:127.0.0.1` (as in g), guest B
+  `join:127.0.0.1 RAC1_NET_AUTO_AT=<A's AT + 600>`. Proof: every machine logs `member 3 joins the running game at tick
+  T`; the host logs `member 3 served its state`, guest A `member 3's join done here`; 0 desyncs on all three to tick
+  2399; player 3 placed on every machine (its `[multihero]` placing line at the same tick).
+- (d2) the same with `GOTO=2@600` on the host, B joining after the level change.
+- (d3) (k)'s leave, then a join: guest A `RAC1_NET_LEAVE_AT=900`, guest B joining after it (B takes slot 1 again:
+  player 2 starts over from B's part).
+- (d4) reference: (g)'s run with `RAC1_NET_DROP_IN=1` and no late guest: 0 desyncs (four slots, two players).

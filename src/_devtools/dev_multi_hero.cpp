@@ -1017,6 +1017,9 @@ void extra_heroes() {
             if (p.moby != 0) retire(p);
             continue;
         }
+        // (over the network a player is placed once its records carry the presence bit: a slot kept free for a player who
+        // may drop in later is not a hero meanwhile, multi-hero-n.md 14)
+        if (p.source == Source::kNet && !p.seen) continue;
         if (loads != p.loads) {  // a level loaded: the player placed again
             p.moby = 0;
             g_extra_view_centres = 0;  // (the extra players' cameras: none until they are placed again)
@@ -2755,6 +2758,134 @@ void dev_multi_hero_set_part(int player, const std::vector<uint8_t>& part) {
     players_up_to(player);
     player_of(player)->part_in = part;
     std::fprintf(stderr, "[multihero] player %d will start from its machine's own part (%zu bytes)\n", player, part.size());
+}
+
+// drop-in (docs/multi-hero-n.md 14): what of the extra players the simulation reads and EE memory does not hold, as it is
+// between two game frames, for a machine joining at that frame. The level loads a player was placed at are this
+// machine's count: sent as "placed on the current level or not"
+namespace {
+void put_u64(std::vector<uint8_t>& b, uint64_t v) { b.insert(b.end(), reinterpret_cast<uint8_t*>(&v), reinterpret_cast<uint8_t*>(&v) + 8); }
+void put_bytes(std::vector<uint8_t>& b, const std::vector<uint8_t>& v) {
+    put_u64(b, v.size());
+    b.insert(b.end(), v.begin(), v.end());
+}
+struct Take {
+    const std::vector<uint8_t>& b;
+    size_t at = 0;
+    bool ok = true;
+    uint64_t u64() {
+        uint64_t v = 0;
+        if (at + 8 > b.size()) return ok = false, 0;
+        std::memcpy(&v, b.data() + at, 8);
+        at += 8;
+        return v;
+    }
+    std::vector<uint8_t> bytes() {
+        const uint64_t n = u64();
+        if (!ok || at + n > b.size()) return ok = false, std::vector<uint8_t>{};
+        std::vector<uint8_t> v(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + n));
+        at += n;
+        return v;
+    }
+};
+constexpr uint64_t kNetStateVersion = 1;
+}  // namespace
+
+std::vector<uint8_t> dev_multi_hero_net_state() {
+    std::vector<uint8_t> b;
+    const uint64_t loads = lvd::registry_loads();
+    put_u64(b, kNetStateVersion);
+    for (int64_t v : {int64_t(g.menu_player), int64_t(g.menu_wait), int64_t(g.menu_open), int64_t(g.vendor_player),
+                      int64_t(g.moment_scene), int64_t(g.upd_player), int64_t(g_extra_view_centres)})
+        put_u64(b, static_cast<uint64_t>(v));
+    std::vector<uint8_t> centres(sizeof g_extra_view_centre);
+    std::memcpy(centres.data(), g_extra_view_centre, centres.size());
+    put_bytes(b, centres);
+    put_u64(b, g.ex.size());
+    for (const Player& p : g.ex) {
+        put_u64(b, static_cast<uint64_t>(p.number));
+        put_bytes(b, std::vector<uint8_t>(p.packet, p.packet + 6));
+        for (size_t i = 0; i < kCount; ++i) put_bytes(b, p.ctx[i]);
+        put_bytes(b, p.part_in);
+        std::vector<uint8_t> copies;
+        for (const auto& c : p.copies) {
+            copies.insert(copies.end(), reinterpret_cast<const uint8_t*>(&c.first), reinterpret_cast<const uint8_t*>(&c.first) + 4);
+            copies.insert(copies.end(), reinterpret_cast<const uint8_t*>(&c.second), reinterpret_cast<const uint8_t*>(&c.second) + 4);
+        }
+        put_bytes(b, copies);
+        for (uint64_t v : {uint64_t(p.inventory_kept), uint64_t(p.loads == loads), uint64_t(p.moby), uint64_t(p.scene_seen),
+                           uint64_t(p.start_down), uint64_t(p.pad_frames), uint64_t(p.seen), uint64_t(p.gone), uint64_t(p.since_place),
+                           uint64_t(p.placed)})
+            put_u64(b, v);
+    }
+    return b;
+}
+
+bool dev_multi_hero_set_net_state(const std::vector<uint8_t>& b) {
+    Take t{b};
+    if (t.u64() != kNetStateVersion) return false;
+    int64_t v[7];
+    for (int64_t& x : v) x = static_cast<int64_t>(t.u64());
+    const std::vector<uint8_t> centres = t.bytes();
+    const uint64_t n = t.u64();
+    if (!t.ok || centres.size() != sizeof g_extra_view_centre || n > kMaxPlayers) return false;
+    g.menu_player = static_cast<int>(v[0]);
+    g.menu_wait = static_cast<int>(v[1]);
+    g.menu_open = v[2] != 0;
+    g.vendor_player = static_cast<int>(v[3]);
+    g.moment_scene = v[4] != 0;
+    g.upd_player = static_cast<int>(v[5]);
+    g_extra_view_centres = static_cast<int>(v[6]);
+    std::memcpy(g_extra_view_centre, centres.data(), centres.size());
+    const uint64_t loads = lvd::registry_loads();
+    for (uint64_t k = 0; k < n && t.ok; ++k) {
+        const int number = static_cast<int>(t.u64());
+        players_up_to(number);
+        Player* p = player(number);
+        if (p == nullptr) return false;
+        const std::vector<uint8_t> pk = t.bytes();
+        if (pk.size() == 6) std::memcpy(p->packet, pk.data(), 6);
+        for (size_t i = 0; i < kCount; ++i) p->ctx[i] = t.bytes();
+        p->part_in = t.bytes();
+        const std::vector<uint8_t> copies = t.bytes();
+        p->copies.clear();
+        for (size_t at = 0; at + 8 <= copies.size(); at += 8) {
+            uint32_t a, c;
+            std::memcpy(&a, copies.data() + at, 4);
+            std::memcpy(&c, copies.data() + at + 4, 4);
+            p->copies.emplace_back(a, c);
+        }
+        uint64_t f[10];
+        for (uint64_t& x : f) x = t.u64();
+        p->inventory_kept = f[0] != 0;
+        p->loads = f[1] != 0 ? loads : loads - 1;
+        p->moby = static_cast<uint32_t>(f[2]);
+        p->scene_seen = f[3] != 0;
+        p->start_down = f[4] != 0;
+        p->pad_frames = f[5];
+        p->seen = f[6] != 0;
+        p->gone = f[7] != 0;
+        p->since_place = f[8];
+        p->placed = f[9];
+    }
+    if (!t.ok) return false;
+    std::fprintf(stderr, "[multihero] the extra players' state taken from the host (%zu bytes, %llu players)\n", b.size(),
+                 static_cast<unsigned long long>(n));
+    return true;
+}
+
+void dev_multi_hero_net_rejoin(int number) {
+    Player* p = player(number);
+    if (p == nullptr) return;
+    if (p->gone) {  // (a slot whose machine left, taken by a newcomer: a new player there, from its own part)
+        p->gone = false;
+        p->moby = 0;
+        p->copies.clear();
+        p->inventory_kept = false;
+        p->loads = ~0ull;
+    }
+    p->seen = false;
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d joins the running game\n", g.game_frame, number);
 }
 
 void dev_multi_hero_set_part_file(const std::string& path) {

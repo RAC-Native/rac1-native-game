@@ -36,8 +36,10 @@ enum class NetDriver : uint8_t { kHost = 0, kCopilot = 1, kHeroes = 2 };
 // the lobby's setting byte as a driver (an unknown value: the host's pad)
 inline NetDriver net_driver_of(uint8_t v) { return v == 1 ? NetDriver::kCopilot : v == 2 ? NetDriver::kHeroes : NetDriver::kHost; }
 
-// the lobby started: play over `session` (owned by the lobby, alive until net_play_stop)
-void net_play_start(rac::net::Session& session, NetDriver driver);
+// the lobby started: play over `session` (owned by the lobby, alive until net_play_stop). `drop_in`: the host's lobby
+// setting byte 1 (its sessions made with LobbyConfig::drop_in): a machine may join the running game (docs/multi-hero-n.md
+// 14), every machine keeps four slots from the start
+void net_play_start(rac::net::Session& session, NetDriver driver, bool drop_in = false);
 void net_play_stop();
 bool net_play_active();
 // once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)

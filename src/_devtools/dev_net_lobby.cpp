@@ -46,6 +46,20 @@ struct Page {
     std::string last_event;
 };
 
+// testing: RAC1_NET_DROP_IN=1 on every machine: the sessions offer engine.drop_in, and a host's lobby sets its game
+// setting byte 1, so a machine may join the game once it runs (docs/multi-hero-n.md 14)
+bool drop_in_env() {
+    const char* v = std::getenv("RAC1_NET_DROP_IN");
+    return v != nullptr && std::strcmp(v, "0") != 0;
+}
+// the game settings: byte 0 the driver, byte 1 drop-in (only when on: a host without it sends one byte, as before)
+std::vector<uint8_t> settings_of(int driver) {
+    std::vector<uint8_t> s{static_cast<uint8_t>(driver)};
+    if (drop_in_env()) s.push_back(1);
+    return s;
+}
+bool drop_in_of(const std::vector<uint8_t>& gs) { return gs.size() >= 2 && gs[1] == 1; }
+
 LobbyConfig lobby_config(const char* relay) {
     LobbyConfig c;
     c.hello.game_id = 1;
@@ -53,6 +67,7 @@ LobbyConfig lobby_config(const char* relay) {
     // (only this page's peers join each other; the game's frames go through Lockstep: dev_net_play.h)
     c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}};
     c.default_relay = relay;
+    c.drop_in = drop_in_env();
     return c;
 }
 
@@ -119,7 +134,7 @@ void dev_net_lobby_frame() {
     if (p.lobby->state() == LobbyState::kRunning && p.lobby->session()) {
         if (!net_play_active()) {
             const std::vector<uint8_t> gs = p.lobby->game_settings();
-            net_play_start(*p.lobby->session(), gs.empty() ? NetDriver::kHost : net_driver_of(gs[0]));
+            net_play_start(*p.lobby->session(), gs.empty() ? NetDriver::kHost : net_driver_of(gs[0]), drop_in_of(gs));
         }
         net_play_pump();
     } else if (net_play_active()) {
@@ -187,9 +202,9 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
             HostOptions o;
             o.local_names = auto_names(name);
             o.name = "rac1 auto";
-            o.max_players = static_cast<uint8_t>(std::max<size_t>(g_auto.players, 2));
+            o.max_players = static_cast<uint8_t>(std::max<size_t>(g_auto.players, drop_in_env() ? 4 : 2));
             o.relay = false;
-            o.game_settings = {g_auto.driver};
+            o.game_settings = settings_of(g_auto.driver);
             p.lobby->host(o, now_us());
         } else {
             std::string err;
@@ -240,7 +255,8 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
     if (l.state() == LobbyState::kRunning && l.session()) {
         // (the host's driver its own; a guest's the host's setting)
         net_play_start(*l.session(), g_auto.driver != 0 ? net_driver_of(static_cast<uint8_t>(g_auto.driver))
-                                     : l.game_settings().empty() ? NetDriver::kHost : net_driver_of(l.game_settings()[0]));
+                                     : l.game_settings().empty() ? NetDriver::kHost : net_driver_of(l.game_settings()[0]),
+                       drop_in_of(l.game_settings()));
         g_auto.started = true;
         return true;  // (the play's own hook holds the frame from here: the state transfer first)
     }
@@ -284,7 +300,7 @@ void tab_online() {
                 o.lan = p.lan;
                 o.relay = p.use_relay && p.relay[0] != 0;
                 o.host_can_pause = p.pause;
-                o.game_settings = {static_cast<uint8_t>(p.driver)};
+                o.game_settings = settings_of(p.driver);
                 net_play_stop();
                 p.lobby->host(o, now_us());
                 p.ready = false;
@@ -351,10 +367,10 @@ void tab_online() {
     }
     {
         const std::vector<uint8_t> gs = l.game_settings();
-        int driver = !gs.empty() && gs[0] == 1 ? 1 : 0;
+        int driver = gs.empty() || gs[0] > 2 ? 0 : gs[0];  // (two heroes, 2, shown too)
         if (l.is_host() && st != LobbyState::kRunning) {
             if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0"))
-                l.set_game_settings({static_cast<uint8_t>(driver)});
+                l.set_game_settings(settings_of(driver));
         } else {
             ImGui::Text("Driver: %s", driver == 1 ? "co-pilot (every pad)" : driver == 2 ? "two heroes" : "the host's pad");
         }
