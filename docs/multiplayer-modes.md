@@ -22,6 +22,11 @@ one opens the Vendor everyone sees the Vendor.
 - A cutscene does not stop the others. A player who is near it sees it happen in the world from their normal game
   camera: the characters' animations, the sounds and the voices, as a spectator in third person.
 
+**Co-op for N players in the engine** (Daino, 2026-12-11): synced mode is played online as well as in split screen,
+and is built in the engine for N players from the start (rac-engine `docs/online.md` 9.22). Deadlocked's own co-op
+is adapted onto it later, keeping its original two-player experience and allowing more players. RAC1's players.cpp is
+the model's first user.
+
 ## 2. Where today's work stands
 
 Today's network play is one lockstep world: every machine runs the same game, only pad records travel, and every
