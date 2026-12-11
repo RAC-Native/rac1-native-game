@@ -476,3 +476,53 @@ Runs requested:
 - (a3) the windowed two-hero local run that froze (Daino's options, `RAC1_MULTIHERO=2`, P2 mirror or idle): player 1 not
   held in state 0x68; if it still is, the hero's state and position each 60 frames around it (the freeze line).
 - (a4) single player RAC1_RAMHASH equal to the previous build (headless).
+
+## 14. F4: rooms on rac1 (design, 2026-12-11)
+
+Free mode (section 12) plays each machine alone. F4 lets two or more machines on the same planet play there together,
+as the two heroes do (one world, lockstep, each its own hero), and part again when one travels. The engine's pieces are
+built: rooms (online.md 9.21 F2: a Lockstep over some members, `room`, `room_host`, `room_join`, `admit`, `dismiss`),
+the presence directory (12.5), and blocks between guests through the session's host (engine.session 3, for a room
+host that is a guest).
+
+### 14.1 The rules
+
+- **One room per planet**: room id = level + 1 (1 .. 20; 0 is "no room"). No allocation, no clash.
+- **Who hosts**: the member that was on the planet first. A member alone on a planet is a room of one without a
+  Lockstep (it plays as in F3). The presence entry says it: room 0 and alone, or the room's id; `info[0]` = 1 for the
+  room's host.
+- **Arriving**: a machine whose level load is done and quiet looks at the directory. Nobody on its planet: it stays
+  alone. Someone there: it asks that member (the room's host, or the one alone, which becomes the host and makes its
+  Lockstep with itself as `room_host`) to join: the heroes' drop-in path (the arriving guest's page hashes and its
+  player part to the room host, the room's state back as a block, `admit` at a tick, `release` after the transfer).
+  The arriving machine's own world on that planet is replaced by the room's (what it did there alone is in the
+  progress, which is shared anyway).
+- **Hero numbers**: hero 1 (the game's own Ratchet and pad 1) is the room host's player. The engine's slots are the
+  session's; the room host's slot and slot 0 trade places (`g_lead_slot`, F4a, built): every machine of the room maps
+  the same way.
+- **Leaving**: a machine that starts a trip (the ship's level change) leaves its room first: its own hero becomes its
+  hero 1 again (its context put in place of player 1's, the others dropped), its Lockstep ends, its presence says level
+  -1. The room host sees the move in the directory and calls `dismiss`: the hero is retired as N4's leaving player.
+- **The room host leaving**: the room ends for everyone (each machine keeps its own hero as hero 1, as a member leaving
+  does), and the ones still on the planet form it again by the arriving rule (the lowest member id hosts, the others
+  join): a short hold, the same code as an arrival.
+- **Progress inside a room**: every machine of a room sees the same growth (one world), so each records it (Progress
+  merges duplicates). Events from other rooms must change the world at the same tick on every machine of the room: the
+  room host applies what it polls through its own records (an "apply" item in its record tail at tick T), the room's
+  guests do not apply polled events themselves. F4d.
+- **Menus**: inside a room the pause menu and the Vendor hold the room (synced rules) until F5.
+
+### 14.2 Steps
+
+| step | what | proof |
+|---|---|---|
+| F4a | hero numbers from the lead slot (built: identity while the lead is slot 0) | the heroes runs unchanged (0 desync, same hashes) |
+| F4b | rooms formed and joined: free mode makes a room's Lockstep when two machines share a planet; the join's transfer by block through the session's host | two machines, guest `RAC1_GOTO` to the host's planet: they meet, both heroes on both screens, 0 desync |
+| F4c | leaving: own hero to hero 1, dismiss; the room host's leave and the room formed again | one travels away, both go on alone; then the host travels and the other two re-form |
+| F4d | progress at a tick inside a room | a third machine elsewhere gets a gold bolt: both machines of the room apply it at the same tick, 0 desync |
+
+### 14.3 Built: F4a (rac1)
+
+`net_play.cpp`: `g_lead_slot` (0 for now), `hero_of_slot` / `slot_of_hero`; the records, `my_player`, `member_player`,
+the split list and the drop-in's rejoins go through them. With the lead at slot 0 every mapping is the identity, so
+nothing changes: the heroes runs prove it (any of o3 / u2 / d1 again: 0 desync).

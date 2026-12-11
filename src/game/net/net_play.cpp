@@ -87,6 +87,15 @@ enum : uint32_t {
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
 
+// Heroes and slots (docs/multiplayer-modes.md 14, F4a): hero 1 (the game's own Ratchet, its pad 1, the original's player)
+// is the lead slot's player: the session's host (slot 0) in a session-wide game; in a room (free mode, F4) the room
+// host's. The lead slot and slot 0 trade places; every other slot s is hero s + 1. The same on every machine of a play.
+uint8_t g_lead_slot = 0;
+int hero_of_slot(uint8_t slot) { return slot == g_lead_slot ? 1 : slot == 0 ? g_lead_slot + 1 : slot + 1; }
+uint8_t slot_of_hero(int hero) {
+    return hero == 1 ? g_lead_slot : hero == g_lead_slot + 1 ? 0 : static_cast<uint8_t>(hero - 1);
+}
+
 enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded, kFree };
 
 uint64_t now_us() {
@@ -163,16 +172,17 @@ void make_record_of_packet(uint8_t* r, const uint8_t pk[6]) {
     r[6] = 0x80;
 }
 
-// the record the game plays: slot 0's, or every slot's together (co-pilot); with heroes slot 0's for player 1 and slot
-// s's for player s + 1, up to player 4 (its buttons and sticks: the PC actions, look and aim, are player 1's only for now)
+// the record the game plays: slot 0's, or every slot's together (co-pilot); with heroes each hero's slot's
+// (slot_of_hero: slot 0's for player 1 and slot s's for player s + 1 unless a room's lead slot trades places), up to
+// player 4 (its buttons and sticks: the PC actions, look and aim, are player 1's only for now)
 void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
     uint8_t r[kRecord] = {};
     const size_t n = driver == NetDriver::kCopilot ? slots : std::min<size_t>(slots, 1);
     if (driver == NetDriver::kHeroes) {
         for (int player = 2; player <= std::max<int>(2, std::min<int>(static_cast<int>(slots), kMaxHeroes)); ++player) {
             uint8_t pk[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
-            if (static_cast<size_t>(player) <= slots) {
-                const uint8_t* x = all.data() + static_cast<size_t>(player - 1) * kRecord;
+            if (slot_of_hero(player) < slots) {
+                const uint8_t* x = all.data() + static_cast<size_t>(slot_of_hero(player)) * kRecord;
                 pk[0] = static_cast<uint8_t>(~x[0]);
                 pk[1] = static_cast<uint8_t>(~x[1]);
                 for (int i = 0; i < 4; ++i) pk[2 + i] = static_cast<uint8_t>(x[2 + i] ^ 0x7f);
@@ -183,7 +193,8 @@ void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driv
     }
     int32_t look[4] = {};
     for (size_t s = 0; s < n; ++s) {
-        const uint8_t* x = all.data() + s * kRecord;
+        // (hero 1's record: the lead slot's, F4a; the others drive pad 1 only together, co-pilot)
+        const uint8_t* x = all.data() + (driver == NetDriver::kHeroes ? slot_of_hero(1) : s) * kRecord;
         r[0] |= x[0];
         r[1] |= x[1];
         r[6] |= x[6];
@@ -651,15 +662,15 @@ void pump_locked() {
 }
 
 // the guest, at a frame boundary: its pages' hashes to the host
-// this machine's player with heroes: its first slot + 1 (the host's slot 0: player 1)
+// this machine's player with heroes: its first slot's hero (the lead slot's: player 1, F4a)
 int my_player() {
     const std::vector<uint8_t>& mine = g.lockstep->local_slots();
-    return mine.empty() ? 1 : mine[0] + 1;
+    return mine.empty() ? 1 : hero_of_slot(mine[0]);
 }
-// a member's player (its first local player's slot + 1), 0 when it has none
+// a member's player (its first local player's slot's hero), 0 when it has none
 int member_player(uint32_t member) {
     for (const SessionPlayer& p : g.session->roster().players)
-        if (p.member == member && p.local_index == 0) return p.slot + 1;
+        if (p.member == member && p.local_index == 0) return hero_of_slot(p.slot);
     return 0;
 }
 
@@ -841,7 +852,7 @@ void enter_playing() {
         players_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes), g.drop_in);
         std::vector<int> mine;  // (this machine's local players, N6: two or more in split screen)
         for (uint8_t slot : g.lockstep->local_slots())
-            if (slot + 1 <= kMaxHeroes) mine.push_back(slot + 1);
+            if (hero_of_slot(slot) <= kMaxHeroes) mine.push_back(hero_of_slot(slot));
         players_net_split(mine);
         // (a newcomer, drop-in: the extra players as the host had them at the join's tick, docs/multi-hero-n.md 14)
         if (!g.heroes_state.empty()) {
@@ -1014,9 +1025,9 @@ bool joins_at(uint32_t tick) {
             Serving s = serving_now();
             if (g.driver == NetDriver::kHeroes) {
                 for (uint8_t slot : j.slots) {
-                    if (slot + 1 > kMaxHeroes) continue;
-                    players_net_rejoin(slot + 1);
-                    if (slot == j.slots.front()) take_part(req->second, s.n, slot + 1, s.parts);
+                    if (hero_of_slot(slot) > kMaxHeroes) continue;
+                    players_net_rejoin(hero_of_slot(slot));
+                    if (slot == j.slots.front()) take_part(req->second, s.n, hero_of_slot(slot), s.parts);
                 }
                 s.heroes = players_net_state();
             }
@@ -1062,7 +1073,7 @@ bool joins_at(uint32_t tick) {
         const std::vector<uint8_t> sound(d.begin() + 12, d.begin() + 12 + size);
         if (g.driver == NetDriver::kHeroes) {
             for (uint8_t slot : j.slots)
-                if (slot + 1 <= kMaxHeroes) players_net_rejoin(slot + 1);
+                if (hero_of_slot(slot) <= kMaxHeroes) players_net_rejoin(hero_of_slot(slot));
             take_parts_body(std::vector<uint8_t>(d.begin() + 12 + size, d.end()));
         }
         if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) {
