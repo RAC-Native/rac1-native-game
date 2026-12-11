@@ -481,3 +481,24 @@ The costs line is followed by a split line every 600 frames: the views' journal 
 put back, and the views not journaled (a journal already on; expected 0).
 
 Runs requested: (l), (m) for the cost and the picture, and (n) as in 12.7 (equal at 1200 and 1800 now).
+
+### 12.11 Runs of 2169065: the views no longer reach the simulation; four views' cost
+
+`r216_report.txt`. (n) `SPLIT=2` equals the isolated unsplit reference at 0, 600, 1200 and 1800 (185fb084e0ce07d2,
+be389cf53ad07eeb): the extra views are invisible to the simulation. (l) `SPLIT=2`: 60.0 fps, 0 late frames (drawing
+1.358 ms, undone 0.159 ms; the split put-back 0.437 ms a frame). (m) `SPLIT=4`: four right quarters, 56.5 fps with
+25 late frames (prepared 0.298, drawing 2.642 ms; the put-back 1.215 ms a frame).
+
+Two changes for four views (host, orig_main.cpp):
+
+- **The 3D at half scale.** With three or four views every frame is shown scaled to half in its quarter, so the MRP's
+  3D (world, sky, mobys) is now drawn at half the window's size for a split frame (`g_split_scale` times the options'
+  Render Resolution, through the render-scale buffer that option already uses): a quarter of the pixels, the same
+  picture once composed. Two views keep the full size (each shows the middle half of a full frame's rows). Testing:
+  `RAC1_MULTIHERO_SPLIT_SCALE=<percent>` (25..100) sets it.
+- **Shots.** With split the shown-picture counter skips frames when the host falls behind, and `RAC1_SHOTS` (an exact
+  match) missed them. On split frames a listed frame is now shot at the first composed picture at or after it, within
+  8 frames, once.
+
+Runs requested: (m) `SPLIT=4` again with `RAC1_FRAME_PROF=2` (fps, late frames, the profiler's stages: if it is still
+late, whether the CPU or the GPU), and (m') the same with `RAC1_MULTIHERO_SPLIT_SCALE=100` as the comparison.

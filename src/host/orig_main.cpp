@@ -1158,6 +1158,10 @@ struct SplitCompose {
 SplitCompose g_split;
 bool g_split_overlay_off = false;
 bool g_split_shadows_on = false;  // (the update's mrp_shadows_begin_frame argument: each split view's drawing starts the same)
+// the 3D's render scale while a split frame's views are drawn, times the options' (Render Resolution): with three or four
+// views each frame is shown scaled to half, so its 3D is drawn at half (a quarter of the pixels; the same picture once
+// composed). Two views keep 1 (each the middle half of a full frame's rows). Testing: RAC1_MULTIHERO_SPLIT_SCALE=<percent>
+float g_split_scale = 1.0f;
 
 // Options > Graphics > Render Resolution: the MRP's 3D (world, sky, mobys) drawn into a buffer of its own at a
 // fraction of the window's resolution (0.5 .. 2), then put on the window - its colour scaled (linear), its depth (nearest: the
@@ -4301,7 +4305,7 @@ int main(int argc, char** argv) {
                     wv.xscale = 1.0f / g_view_widen;
                     wv.xscale_3d = 1.0f;
                     // the render scale: the MRP's 3D (world, sky, mobys) into its own buffer, put on the window before the effects
-                    if (const float rs = rac1::graphics_render_scale(); rs != 1.0f && !g_render_wireframe) {
+                    if (const float rs = rac1::graphics_render_scale() * g_split_scale; rs != 1.0f && !g_render_wireframe) {
                         g_scaled_scene.begin(w, h, rs);
                         wv = g_scaled_scene.scaled(wv);
                         if (rac1::vk::is_active()) rac1::vk::set_viewport(wv.x, wv.y, wv.w, wv.h);
@@ -4912,6 +4916,10 @@ int main(int argc, char** argv) {
                                !cur.menu_mode && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
                                !cur.vendor_pic;
             g_split_overlay_off = split;
+            if (split) {
+                static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
+                g_split_scale = s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : std::min(rac1::g_split_views, 4) >= 3 ? 0.5f : 1.0f;
+            }
             draw(cur);
             presented = true;
             if (split) {
@@ -4943,6 +4951,7 @@ int main(int argc, char** argv) {
                 rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
                 g_split.put();
                 g_split_overlay_off = false;
+                g_split_scale = 1.0f;
 #ifdef RAC1_DEVTOOLS
                 if (!headless || menu_shot) {
                     RAC1_PROF_ZONE(kDebugMenu);
@@ -4955,7 +4964,11 @@ int main(int argc, char** argv) {
                         char* e;
                         const unsigned long f = std::strtoul(q, &e, 10);
                         if (e == q) break;
-                        if (f == cur.frame) {
+                        // (the first split frame shown at or after f, within 8: a host frame that ran behind shows no
+                        // picture for some frames, and an exact match missed the shot)
+                        static std::vector<unsigned long> s_taken;
+                        if (f <= cur.frame && cur.frame - f < 8 && std::find(s_taken.begin(), s_taken.end(), f) == s_taken.end()) {
+                            s_taken.push_back(f);
                             char fn[64];
                             std::snprintf(fn, sizeof fn, "shot_%lu.ppm", f);
                             save_ppm(fn, w, h);
