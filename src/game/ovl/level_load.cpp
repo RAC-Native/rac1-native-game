@@ -1,4 +1,5 @@
 // Ported overlay code: the gameplay data loader of the level setup (0x241940).
+#include <cstdio>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/collision/collision.h>
@@ -538,7 +539,12 @@ uint32_t gameplay_load(int32_t level) {
         s8 += all;
         sw(OV(0x0015ffe8), s8);
         // (host: the network's play, frame_stages.h: the spawned pvars cleared, the same bytes on every machine)
-        if (g_level_load_clear_spawn_pvars && n2 > 0) mem_fill32(s8, 0, static_cast<uint32_t>(n2) << 7);
+        if (g_level_load_clear_spawn_pvars && n2 > 0) {
+            mem_fill32(s8, 0, static_cast<uint32_t>(n2) << 7);
+            std::fprintf(stderr, "[level] load: mobys %08x..%08x (%u spawned, %d free), pvars %08x, cleared %08x..%08x\n",
+                         lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffd8)) + all - 0x100, spawned, n2, s8, s8,
+                         s8 + (static_cast<uint32_t>(n2) << 7));
+        }
         s8 = align64(s8 + (static_cast<uint32_t>(n2) << 7));
         sw(OV(0x0015ffe0), lwu(OV(0x0015ffd8)) + all - 0x100);
     }

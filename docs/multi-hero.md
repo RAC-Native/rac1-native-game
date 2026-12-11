@@ -1461,3 +1461,27 @@ play (sections 22..30), and the level-2 load overwrites them. The pvars were the
 simulation state over such bytes without clearing it first.
 
 Rerun requested: net pv1 `GOTO=2@600`, guest on own view: 0 desyncs through the arrival.
+
+## 49. dfe3178 did not end it: the exit layout, and logs instead of dumps
+
+The rerun of dfe3178: the arrival still parts from 1260, with 0x5386b0..0x53a7ff the only difference. So either the
+cleared range is not that range, or another layout is in force when the hash reads it.
+
+There is a second layout. `level_exit` (level_exit.cpp, the transition between two levels) puts its own moby list at
+`list` (the end of the loaded data): records list..list+0x4000 (cleared), the spawned pvars at list+0x4000 and the
+particle pool at list+0x6000, neither cleared. With *(0x15ffe0) = list+0x3f00 and *(0x15ffdc) = list, the hash's
+"pvars" part is 0x1f80 bytes from list+0x4000, over memory the last level used as it liked.
+
+This commit:
+
+- While a network game plays (`g_level_load_clear_spawn_pvars`), `level_exit` also clears list+0x4000..list+0x8000
+  (the pvars and the first 0x80 particle records; the pool is empty there, *(0x160174) = -1). Single player is unchanged.
+- Both loads print their layout on stderr when the flag is set: `[level] load: mobys a..b (n spawned, m free), pvars p,
+  cleared x..y` and `[level] exit layout: mobys .., pvars .., particles .., cleared x..y`. Compare them with 0x5386b0.
+- `RAC1_NET_WATCH=<addr>:<size>` (dev_net_play): after each tick in which those bytes changed (and every 600 ticks), one
+  line with the hash, the game mode and the moby layout (*(0x15ffd8), *(0x15ffe0), *(0x15ffdc), *(0x15ffe8)); at most 400
+  lines. The tick at which the range first parts, and which layout the game was in then, show side by side in the two
+  logs, with no dumps (the PC disk is short).
+
+Rerun requested: net pv1 `GOTO=2@600`, guest on own view, both machines with `RAC1_NET_WATCH=0x5386b0:0x2150`; the
+`[level]` and `[net] watch` lines of both logs.

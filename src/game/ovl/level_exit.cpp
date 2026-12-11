@@ -23,11 +23,13 @@
 #include <game/ovl/movies.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
 
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -331,6 +333,13 @@ void loading_screen_setup() {
     sw(OV(0x0015ffdc), lwu(OV(0x0015ffd8)));
     sb(lwu(OV(0x0015ffd8)) + 0x20, 0xff);
     sw(OV(0x0015ffe8), list + 0x4000);
+    // (host: the network's play, frame_stages.h: this layout's pvars and particle records cleared too, the same bytes on
+    // every machine whatever each one drew there before)
+    if (g_level_load_clear_spawn_pvars) {
+        mem_fill32(list + 0x4000, 0, 0x4000);
+        std::fprintf(stderr, "[level] exit layout: mobys %08x..%08x, pvars %08x, particles %08x, cleared %08x..%08x\n", list,
+                     list + 0x3f00, list + 0x4000, list + 0x6000, list + 0x4000, list + 0x8000);
+    }
     sw(OV(0x0016016c), list + 0x6000);
     sw(OV(0x00160174), 0xffffffffu);
     sw(OV(0x0015ffe0), lwu(OV(0x0015ffd8)) + 0x3f00);

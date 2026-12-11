@@ -372,6 +372,35 @@ void dump_at_tick(uint32_t tick) {
     }
 }
 
+// testing: RAC1_NET_WATCH=<addr>:<size> prints the hash of those EE bytes after each tick they changed in (and every 600
+// ticks), with the game mode and the moby layout, the same moment on every machine: the tick a range first parts shows
+// in the two logs side by side (no dumps; at most 400 lines)
+void watch_at_tick(uint32_t tick) {
+    static bool read = false;
+    static uint32_t at = 0, size = 0, lines = 0;
+    static uint64_t last = 0;
+    if (!read) {
+        read = true;
+        if (const char* e = std::getenv("RAC1_NET_WATCH"); e != nullptr && std::strchr(e, ':') != nullptr) {
+            at = static_cast<uint32_t>(std::strtoul(e, nullptr, 0)) & 0x01ffffffu;
+            size = static_cast<uint32_t>(std::strtoul(std::strchr(e, ':') + 1, nullptr, 0));
+            if (at + size > ee_ram_size()) size = 0;
+        }
+    }
+    if (size == 0 || lines >= 400) return;
+    sim_state::flush();
+    const uint8_t* b = ee_get_ram_base() + at;
+    uint64_t h = 1469598103934665603ull;
+    for (uint32_t i = 0; i < size; ++i) h = (h ^ b[i]) * 1099511628211ull;
+    if (h == last && tick % 600 != 0) return;
+    last = h;
+    ++lines;
+    const auto rd = [](uint32_t a) { return ee_read<uint32_t>(ovl_xlate_data(a)); };
+    std::printf("[net] watch %06x+%x tick %u (game frame %llu): hash %016llx, mode %d, mobys %06x..%06x spawned %06x, pvars %06x\n",
+                at, size, tick, g.game_frame, static_cast<unsigned long long>(h), static_cast<int32_t>(rd(0x0015f5c4u)),
+                rd(0x0015ffd8u), rd(0x0015ffe0u), rd(0x0015ffdcu), rd(0x0015ffe8u));
+}
+
 bool transfer_quiet() {
     return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
 }
@@ -710,6 +739,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
         g.hashed_tick = g.last_tick;
         dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
+        watch_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_WATCH)
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick)))  // (two heroes: the simulation's hash, each machine draws its own view)
             ls.report_checksum(static_cast<uint32_t>(g.last_tick),
                                g.driver == NetDriver::kHeroes ? dev_multi_hero_sim_hash() : state_hash());
