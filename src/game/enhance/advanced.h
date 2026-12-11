@@ -23,6 +23,12 @@ extern bool g_advanced_disabled;
 // orig: (none) — enhancement: the preferences read, once (for a setting read before the pages are made or a gameplay
 // frame ran: the Voice row's, voice_language.h); nothing while every enhancement is off
 void advanced_prefs_load();
+// orig: (none) — enhancement: online play (src/game/net, docs/multiplayer-modes.md 13): the host's Advanced settings are
+// the session's. Their bytes (0xf0000.., the Bug Fixes' 0xf1000..) are the game's memory, so the state transfer brings the
+// host's; a guest also takes the host's "every enhancement off" (a headless run's) and neither reads nor writes its own
+// preferences file until advanced_net_end, which puts its own switch back and reads its file again
+void advanced_net_begin(bool disabled);
+void advanced_net_end();
 // orig: (none) — enhancement: the preferences written now (a setting changed off the Advanced page's rows: the Language
 // page's); nothing before they are read or while every enhancement is off
 void advanced_prefs_save();
@@ -126,6 +132,12 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held);
 // Modern —, gameplay, the hero on the ground or jumping, not on a magnetic surface: #136): facing held, moving along the
 // stick
 bool advanced_strafing();
+// orig: (none) — enhancement: with two or more heroes (src/game/net/players.cpp), each hero's own controls state (the
+// aim, the strafe, the shoulder view, the legs, the mouse's pitch: host state kept across frames) exchanged with slot
+// `slot` (the player's number): its own inverse, called with the player's context going in and out
+// (docs/multiplayer-modes.md 13.3); advanced_hero_reset empties a slot (a player placed)
+void advanced_hero_swap(int slot);
+void advanced_hero_reset(int slot);
 // orig: (none) — enhancement: aiming now (strafing with Aiming = Modern, which needs RAC 3): the
 // shoulder view, the pitch, the reticle, the weapons along the camera
 bool advanced_aiming();

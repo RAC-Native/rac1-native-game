@@ -211,6 +211,7 @@ struct Play {
     Session* session = nullptr;
     std::unique_ptr<Lockstep> lockstep;
     std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
+    bool advanced_taken = false;         // a guest: the host's Advanced settings taken (advanced_net_begin) until the end
     NetDriver driver = NetDriver::kHost;
     std::string message;
     // the host: the guests' page hashes, by member
@@ -294,6 +295,8 @@ void reset_locked() {
     g.session = nullptr;
     g.lockstep.reset();
     g.progress.reset();
+    if (g.advanced_taken) advanced_net_end();
+    g.advanced_taken = false;
     g.message.clear();
     g.requests.clear();
     g.guests = 0;
@@ -1197,6 +1200,12 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in) {
     reset_locked();
     g.session = &session;
     g.driver = driver;
+    // (a guest: the host's Advanced settings are the session's, its "every enhancement off" too: lobby setting byte 2;
+    // the bytes come with the state transfer. A free game keeps its own: its world is its own, docs/multiplayer-modes.md 13)
+    if (!session.is_host() && driver != NetDriver::kFree && session.roster().settings.size() >= 3) {
+        advanced_net_begin(session.roster().settings[2] != 0);
+        g.advanced_taken = true;
+    }
     if (driver == NetDriver::kFree) {  // (docs/multiplayer-modes.md 12: no lockstep, no transfer; this machine plays on)
         g.progress = std::make_unique<Progress>(session, ProgressConfig{progress_kinds()});
         if (!g.progress->valid()) return fail("progress: " + g.progress->error());

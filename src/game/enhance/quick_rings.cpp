@@ -17,6 +17,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace rac1 {
 
@@ -355,6 +356,14 @@ void quick_rings_items_owner_add() {
     o.reset = [](bool) { quick_rings_pc_reset(); };
     o.read = quick_rings_pc_item;
     save_system::item_owner_add(o);
+}
+
+// orig: (none) — enhancement (quick_rings.h)
+void quick_rings_hero_swap(int slot) {
+    static uint32_t prev_raw[8] = {}, taken[8] = {};
+    if (slot < 0 || slot >= 8) return;
+    std::swap(g_prev_raw, prev_raw[slot]);
+    std::swap(g_taken, taken[slot]);
 }
 
 }  // namespace rac1

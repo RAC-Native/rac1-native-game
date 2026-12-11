@@ -2,6 +2,8 @@
 #include "net_lobby.h"
 #include "net_play.h"
 
+#include <game/enhance/advanced.h>
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -30,10 +32,9 @@ bool drop_in_env() {
     return v != nullptr && std::strcmp(v, "0") != 0;
 }
 // the game settings: byte 0 the driver, byte 1 drop-in (only when on: a host without it sends one byte, as before)
+// byte 2: the host's "every enhancement off" (a headless host's), the session's (advanced_net_begin, multiplayer-modes.md 13)
 std::vector<uint8_t> settings_of(int driver, bool drop_in) {
-    std::vector<uint8_t> s{static_cast<uint8_t>(driver)};
-    if (drop_in) s.push_back(1);
-    return s;
+    return {static_cast<uint8_t>(driver), static_cast<uint8_t>(drop_in ? 1 : 0), static_cast<uint8_t>(g_advanced_disabled ? 1 : 0)};
 }
 std::vector<uint8_t> settings_of(int driver) { return settings_of(driver, drop_in_env()); }
 bool drop_in_of(const std::vector<uint8_t>& gs) { return gs.size() >= 2 && gs[1] == 1; }

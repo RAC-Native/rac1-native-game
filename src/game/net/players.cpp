@@ -35,6 +35,7 @@
 #include <runtime/iop/snd989_iop.h>
 #include <game/sound/sound_state.h>
 #include <game/collision/collision_state.h>
+#include <game/enhance/advanced.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory_state.h>
@@ -49,6 +50,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vendor_tr.h>
 #include <host/host_input.h>
+#include <host/quick_rings.h>
 #include <runtime/kernel/ee_journal.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/kernel/ee_memory.h>
@@ -572,6 +574,7 @@ bool place(Player& p) {
     std::memcpy(p.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
     ++p.placed;
     p.since_place = 0;
+    advanced_hero_reset(p.number);  // (its controls' host state from nothing, as player 1's at a start: 13.3)
     p.pad_frames = 0;
     // (the parts lines after a placing: the first, and each on another level; not after a restart of the same level, S2's
     // runs: docs/multiplayer-modes.md 11)
@@ -666,6 +669,9 @@ void swap_player(Player& p) {
     for (size_t i = 0; i < kCount; ++i)
         if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
     moby_exchange(lwu(OV(0x0015ffd8)), p.moby);
+    // (the host state the enhancements keep across a hero's frames, each player's own: docs/multiplayer-modes.md 13.3)
+    advanced_hero_swap(p.number);
+    quick_rings_hero_swap(p.number);
 }
 
 bool g_inside = false;

@@ -405,3 +405,50 @@ Runs requested (headless, two processes, `RAC1_NET_AUTO_DRIVER=free`):
 - (f3b) the same with the poke on the guest (`2400:1:5:1`, a planet visited): the host applies it (level_mark_visited).
 - (f3c) single player unchanged (no lobby): RAC1_RAMHASH equal to the previous build.
 
+
+## 13. The Advanced settings in a session (2026-12-11)
+
+### 13.1 Why
+
+The Advanced page's gameplay rows (Movement = RAC 3, Controls = Modern, the 1.02 fixes, the quick select's pause and
+rings, the Bug Fixes) change the simulation. A headless run turns every enhancement off (`g_advanced_disabled`, the
+preferences file not read); a windowed one reads `~/.config/rac1-native/advanced_options.txt`. So a windowed host and a
+headless guest (or two players with different files) played two different games: the "P1 freeze" runs (w1 / w2) showed
+the difference between windowed and headless was the settings, not split screen.
+
+### 13.2 The rule: the host's settings are the session's
+
+- The settings' bytes live in the game's memory (0xf0000.., the Bug Fixes' 0xf1000..), so the state transfer already
+  brings the host's to every guest; what was missing was the switch outside memory and the file.
+- The lobby's game settings get byte 2: the host's "every enhancement off" (`settings_of`, net_lobby.cpp). A host now
+  always sends three bytes (byte 1 drop-in 0 / 1); a guest of an older build reads bytes 0 and 1 as before.
+- A synced guest (every driver but Free) calls `advanced_net_begin(byte 2)` at `net_play_start`: it takes the host's
+  switch, does not read its own preferences over the transferred bytes, and does not write them to its file (a row
+  changed in its menu while online is the session's only). `advanced_net_end` at the session's end puts back its own
+  switch and reads its own file again.
+- Free mode keeps each machine's own settings: each plays its own world (section 12).
+- Single player and the host: unchanged.
+
+### 13.3 Each hero's own controls state
+
+The modern controls and R&C 3's movement keep host state across frames (advanced.cpp: the aim's button, heading and
+pitch, the release's frames, the shoulder view, the strafe's flip, the legs' twist and the run's kept frames, the
+mouse's pitch; quick_rings.cpp: pad 1's last held buttons and the shoulder buttons kept from the game). With two or more
+heroes every player's frame ran on the same statics: player 2's frame left its aim and its flip to player 1's next frame
+and the other way round. That is the suspect for the windowed two-hero freeze (player 1 held in state 0x68, the sinking
+ground's bounce, at 198.14 183.60 23.54 on Novalis, with Daino's options: Movement 2, Controls 1).
+
+- `advanced_hero_swap(slot)` / `quick_rings_hero_swap(slot)`: the statics exchanged with the player's own slot; called
+  from `swap_player` (players.cpp), so they go in and out with the player's context, its own inverse as the rest.
+- `advanced_hero_reset(slot)` when a player is placed.
+- Left as this machine's player 1's: the PC's next / previous weapon keys (`items_frame`, once a gameplay frame) and the
+  mouse's look (taken once, by player 1's camera; over the net player 1's record carries it).
+- Not covered yet: hero_modes.cpp's hoverboard rule state (`g_board_*`), only on the race levels; to do if a two-hero
+  race shows it.
+
+Runs requested:
+- (a1) windowed host, headless guest, `RAC1_NET_AUTO_DRIVER=heroes`: 0 desync; the guest logs nothing about its file.
+- (a2) the reverse (headless host, windowed guest): 0 desync; the guest's preferences file unchanged after the run.
+- (a3) the windowed two-hero local run that froze (Daino's options, `RAC1_MULTIHERO=2`, P2 mirror or idle): player 1 not
+  held in state 0x68; if it still is, the hero's state and position each 60 frames around it (the freeze line).
+- (a4) single player RAC1_RAMHASH equal to the previous build (headless).

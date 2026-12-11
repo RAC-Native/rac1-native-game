@@ -49,7 +49,7 @@ void join_typed_code(Lobby& p);
 // the pieces the debug tools' tab and its scripted lobby also use
 uint64_t now_us();
 bool drop_in_env();                                               // RAC1_NET_DROP_IN set and not 0
-std::vector<uint8_t> settings_of(int driver, bool drop_in);      // the game settings: byte 0 the driver, byte 1 drop-in
+std::vector<uint8_t> settings_of(int driver, bool drop_in);      // the game settings: byte 0 the driver, byte 1 drop-in, byte 2 enhancements off
 std::vector<uint8_t> settings_of(int driver);                    // (drop-in from RAC1_NET_DROP_IN)
 bool drop_in_of(const std::vector<uint8_t>& gs);
 rac::net::LobbyConfig lobby_config(const char* relay, bool drop_in);

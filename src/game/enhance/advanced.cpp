@@ -39,6 +39,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 #include <game/camera/cameras.h>
 
@@ -305,8 +306,12 @@ void settings_load() {
     settings_mark_saved();
 }
 
+bool g_net = false;            // online as a guest: the host's settings, this machine's file left alone (advanced_net_begin)
+bool g_net_disabled_before = false;
+
 // orig: (none) — enhancement: the settings to the preferences file
 void settings_save() {
+    if (g_net) return;  // (the host's settings while online: not this machine's preferences)
     const std::filesystem::path path = prefs_path();
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
@@ -400,6 +405,24 @@ void advanced_items_owner_add() {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_load() { settings_load(); }
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_net_begin(bool disabled) {
+    if (g_net) return;
+    g_net = true;
+    g_net_disabled_before = g_advanced_disabled;
+    g_advanced_disabled = disabled;
+    g_loaded = true;  // (the bytes are the host's, from the state transfer: this machine's file not read over them)
+}
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_net_end() {
+    if (!g_net) return;
+    g_net = false;
+    g_advanced_disabled = g_net_disabled_before;
+    g_loaded = false;
+    settings_load();  // (this machine's own preferences again)
+}
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_save() {
@@ -1870,6 +1893,58 @@ bool advanced_settings_dpad(uint32_t w, uint32_t e) {
             return true;
         }
     return false;
+}
+
+// --- each hero's own controls state (multi-hero) -------------------------------------
+// The modern controls and R&C 3's movement keep host state across frames (the aim's button, heading and pitch, the
+// release's frames, the shoulder view, the strafe's flip, the legs' twist and the run's kept frames, the mouse's pitch).
+// It belongs to the hero whose frame ran: with two or more heroes each player's frame (src/game/net/players.cpp
+// swap_player) puts its own in place and back, as its context's EE bytes (docs/multiplayer-modes.md 13.3). The PC's
+// next / previous weapon keys (g_item_was) and the mouse's look input stay this machine's player 1's.
+
+namespace {
+struct HeroLocal {
+    bool aim_button = false, aim_turned = false, strafe_flip = false, aim_was = false, pitch_was = false;
+    float aim_yaw = 0.0f, saved_rx = 0.0f, saved_ry = 0.0f, aim_pitch = 0.0f, shoulder = 0.0f;
+    int32_t pitch_release = 0, release = 0;
+    bool follow_ran = false, mouse_pitch_on = false;
+    float mouse_pitch = 0.0f;
+    float leg_twist = 0.0f;
+    bool backpedal = false;
+    ForwardFrame forward{};
+};
+constexpr int kHeroSlots = 8;
+HeroLocal g_hero_local[kHeroSlots];
+}  // namespace
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_hero_swap(int slot) {
+    if (slot < 0 || slot >= kHeroSlots) return;
+    HeroLocal& s = g_hero_local[slot];
+    using std::swap;
+    swap(g_aim_button, s.aim_button);
+    swap(g_aim_turned, s.aim_turned);
+    swap(g_strafe_flip, s.strafe_flip);
+    swap(g_aim_was, s.aim_was);
+    swap(g_pitch_was, s.pitch_was);
+    swap(g_aim_yaw, s.aim_yaw);
+    swap(g_saved_rx, s.saved_rx);
+    swap(g_saved_ry, s.saved_ry);
+    swap(g_aim_pitch, s.aim_pitch);
+    swap(g_shoulder, s.shoulder);
+    swap(g_pitch_release, s.pitch_release);
+    swap(g_release, s.release);
+    swap(g_follow_ran, s.follow_ran);
+    swap(g_mouse_pitch_on, s.mouse_pitch_on);
+    swap(g_mouse_pitch, s.mouse_pitch);
+    swap(g_leg_twist, s.leg_twist);
+    swap(g_backpedal, s.backpedal);
+    swap(g_forward, s.forward);
+}
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_hero_reset(int slot) {
+    if (0 <= slot && slot < kHeroSlots) g_hero_local[slot] = HeroLocal{};
 }
 
 }  // namespace rac1
