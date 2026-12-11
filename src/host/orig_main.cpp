@@ -2536,6 +2536,9 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             }
         }
         if (std::strncmp(sim, "seq:", 4) == 0) sim_script(sim + 4, frame, held, lx, ly, rx, ry);  // (a timed script, sim_script.h)
+        // (testing: RAC1_SIM_EXTRA=<script>, a seq script's presses added over the input above, e.g. shipwalk with the HUD
+        // button or Start at chosen frames: "1000+4:l3;1400+2:st". Not with a seq input: sim_script parses one script a run)
+        if (static const char* s_extra = std::getenv("RAC1_SIM_EXTRA"); s_extra != nullptr && std::strncmp(sim, "seq:", 4) != 0) sim_script(s_extra, frame, held, lx, ly, rx, ry);
         sim_autopilot(frame, held, lx, ly);  // (RAC1_AUTOPILOT, sim_autopilot.h)
         if (std::strcmp(sim, "hud") == 0 && frame >= 30 && (frame % 120) < 4) held |= 0x0200;  // the HUD shown (L3)
         if (std::strcmp(sim, "throw") == 0 && frame >= 30 && (frame % 120) < 30) held |= (frame % 120) < 4 ? 0x0088 : 0x0008;  // throw the wrench (R1 + square)

@@ -557,3 +557,20 @@ setting of the debug menu's graphics options; no switch for it here.
 
 Runs requested: (s2) again on this build, shots of both halves with the HUD visible (bolts, health, weapon), and the
 pause menu opened once (its stored picture may be a half: it should still open); (l) fps; (n) the sim hashes as before.
+
+### 12.15 Runs of d4a55ff: two views at their size pass; a way to show the HUD and pause
+
+`rd4a_report.txt`, `s2f_grid.jpg`. (n) `SPLIT=2` with `RAC1_MULTIHERO_KILL=2:300` equals the isolated reference at 0,
+600, 1200 and 1800. (s2) 59.9 fps, 0 late frames, the put-back 0.488 ms a frame, every view journaled. (s2m) `SPLIT=4`
+54.4 fps with 25 late frames. With Options aspect 2 (fill) the halves are 640x240 and right; with aspect 0 (4:3) each
+half is pillarboxed to 320x240, as a 4:3 setting asks: the aspect option applies to each view as to the window. The kill
+counts player 2's frames (death at game frame 1079, placed beside player 1 at 1085).
+
+Two checks could not be made from a `shipwalk` run: no HUD element was shown in the shots (900..1500; the HUD shows
+only on events), and the pause menu could not be opened (Start lands in the arrival scene). `RAC1_SIM_EXTRA=<script>`
+now adds a `seq:` script's presses over the run's input: `L3` (the HUD button: every element shown for a while, in
+the view where it is pressed, so here player 1's) and `st` (Start) at chosen frames.
+
+Runs requested: (s2h) (s2) with `RAC1_SIM_EXTRA=1000+4:l3;1300+2:st;1360+2:st` and shots at 1004, 1010, 1080 (after
+player 2's death) and 1320 (the pause menu): the top HUD shown at 1004..1010 (player 1's L3), the bottom one not
+(player 2 pressed nothing), its health element after its death, and the pause menu drawn and left.
