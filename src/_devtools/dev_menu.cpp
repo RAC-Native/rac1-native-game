@@ -41,6 +41,9 @@
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_lod.h>
 #include <game/net/players.h>
+#if defined(RAC1_NET_LOBBY)
+#include <game/net/mp_page.h>
+#endif
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_shadows.h>
 #include <game/render/render_toggles.h>
@@ -2756,8 +2759,17 @@ void dev_menu_game_frame() {
             if (ammo_max(id) > 0 && inventory_view().owned[id] != 0) inventory_view().ammo[id] = static_cast<uint32_t>(ammo_max(id));
 }
 
+// (the Multiplayer page open: the ImGui frame drawn for it; mp_page.h)
+bool mp_page_wanted() {
+#if defined(RAC1_NET_LOBBY)
+    return rac1::mp::page_open();
+#else
+    return false;
+#endif
+}
+
 // orig: (host) see dev_menu.h
-bool dev_menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted()); }
+bool dev_menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted() || mp_page_wanted()); }
 
 void dev_menu_draw(double update_ms, double frame_ms) {
     g_user_light_selected = -1;  // (the Lights tab's selection pulses while the tab is shown)
@@ -2766,7 +2778,7 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         float unused[3];
         mrp_lighting_screen_point(-1.0f, -1.0f, unused);
     }
-    if (!g_menu || (!g_settings.open && !g_settings.show_stats && !profiler_overlay_wanted())) return;
+    if (!g_menu || (!g_settings.open && !g_settings.show_stats && !profiler_overlay_wanted() && !mp_page_wanted())) return;
 #if defined(__APPLE__)
     if (!g_imgui_vk) ImGui_ImplOpenGL3_NewFrame();  // (Metal's: in rac1::vk::render_imgui, at its pass)
 #else
@@ -2822,6 +2834,9 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         }
         ImGui::End();
     }
+#if defined(RAC1_NET_LOBBY)
+    rac1::mp::page_draw();  // (the Multiplayer page, mp_page.h)
+#endif
     ImGui::Render();
     if (g_imgui_vk) rac1::vk::render_imgui(ImGui::GetDrawData());
     else ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

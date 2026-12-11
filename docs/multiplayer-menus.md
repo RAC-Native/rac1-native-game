@@ -231,3 +231,31 @@ world for everyone anyway. Free mode needs pages that do not pause (multiplayer-
 the quick-select). Those cannot live in the original's menus, which stop the world. Recommendation: one host-drawn
 overlay in the game's style (its font and boxes), used by the Multiplayer page in both modes and by free mode's pause
 and Vendor pages. The widget copies stay for the settings pages.
+
+U3's runs (rac1 98aa285): single player shots at 600/1200/1800/2400 and the RAMHASH identical to 1682114; (o3) 0
+desyncs, own view and HUD, ~60 fps, host held 11 and 27 at the joins; (u2) 0 desyncs.
+
+### U4, second part: the Multiplayer page (first form)
+
+`src/game/net/mp_page.{h,cpp}`: the page as a host-drawn overlay (agreed 2026-12-11). In the pause menu (game mode 3)
+Select on pad 1 (or F4) opens it; Select, F4 or Back closes it. While it is open pad 1 reads idle for the game (the
+packet is made idle before the record, so over the network every machine sees the same idle record). It shows the
+lobby's state and the play's line, and:
+- not connected: **Open to friends** (`open_this_game`) and an address to join;
+- hosting: the code (with a relay) or the LAN port, the players (slot, name, ping), **Remove** for each guest (the
+  session's kick, also while running), **Close to friends** (the session ends; the guests go on offline);
+- a guest: the players and **Leave**.
+
+First form: Dear ImGui through the debug tools' frame (so `--debug-tools` for now), styled as a dark rounded box with
+grey text; the game's own font comes later. The game's world is never stopped by the page itself.
+
+Testing: `RAC1_MP_PAGE_SCRIPT=<game frame>:<action>,...` (headless too): `open`, `close`, `host`, `join:<address>`,
+`leave`, `kick:<member>`, each logged as `[mp] game frame N: RAC1_MP_PAGE_SCRIPT ...`; the page's own presses log
+`[mp] the Multiplayer page: ...`.
+
+Runs requested:
+- (p1) headless: host `RAC1_MP_PAGE_SCRIPT=600:host`, two guests `RAC1_MP_PAGE_SCRIPT=1500:join:127.0.0.1` and
+  `2400:join:127.0.0.1`, all `RAC1_NET_DROP_IN=1`; then the host `3300:kick:2`. Proof: both join (drop-in), 0
+  desyncs, the kicked guest goes on offline, the others play on.
+- (p2) windowed with `--debug-tools`: open the pause menu, press Select: the page shows; screenshot (the frame
+  shots are taken before the overlays, so a screen grab). Press Open to friends with the pad.

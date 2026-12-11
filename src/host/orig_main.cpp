@@ -202,6 +202,7 @@
 #include <_devtools/dev_rollback_probe.h>
 #if defined(RAC1_NET_LOBBY)
 #include <game/net/net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
+#include <game/net/mp_page.h>   // (the Multiplayer page)
 #endif
 #include <_devtools/dev_unlocks.h>
 #endif
@@ -3486,6 +3487,8 @@ int main(int argc, char** argv) {
                 }
     #endif
     #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                // (the Multiplayer page, mp_page.h: Select in the pause menu opens it; pad 1 idle while it is open)
+                if (!ee_thread_suspended()) rac1::mp::page_pad(game_frame, g_host_pad_packet, boot_active() ? -1 : lw(OV(0x0015f5c4)));
                 // (testing: online play, net_play.h: the frame held until every player's record for it is here; the
                 // packet then every machine's same)
                 if (!rac1::mp::net_game_frame(game_frame)) break;
