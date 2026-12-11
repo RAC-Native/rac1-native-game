@@ -433,7 +433,8 @@ pages: **Multiplayer** (Online; Local once G3 is built) > **Online** (Host: toge
 back to the main menu and the game opens to friends at its first frame in play, after New Game or Load Game (as the
 title page's Host). Join opens the Multiplayer page on the title (recent, LAN, code, address: typed text needs it).
 The Local pages (2 / 3 / 4 players, then Side by side / Top and bottom / Grid) are built too, shown once the
-multiplayer code gives `local_setup` (G3). EE block MPM is now 0xdb000..0xdf000 (five pages, their lists, 32 texts).
+multiplayer code gives `local_setup` (G3). EE block MPM is now 0xdb000..0xdf000 (five pages, their lists, 32 texts;
+0xda000..0xdf000 since the Online page's Independent entry, multiplayer-modes.md 16.1).
 
 ### Testing the player's window: RAC1_TESTING=1
 

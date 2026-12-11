@@ -160,7 +160,8 @@ void auto_read() {
     if (const char* a = std::getenv("RAC1_NET_AUTO_AT")) g_auto.at = std::strtoull(a, nullptr, 10);
     if (const char* n = std::getenv("RAC1_NET_AUTO_PLAYERS")) g_auto.players = static_cast<size_t>(std::max(1, std::atoi(n)));
     if (const char* d = std::getenv("RAC1_NET_AUTO_DRIVER"))
-        g_auto.driver = std::strcmp(d, "copilot") == 0 ? 1 : std::strcmp(d, "heroes") == 0 ? 2 : std::strcmp(d, "free") == 0 ? 3 : 0;
+        g_auto.driver = std::strcmp(d, "copilot") == 0 ? 1 : std::strcmp(d, "heroes") == 0 ? 2 : std::strcmp(d, "free") == 0 ? 3
+                       : std::strcmp(d, "independent") == 0 ? kIndependentDriver : 0;
 }
 }  // namespace
 
@@ -246,9 +247,9 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
     }
     if (l.state() == LobbyState::kRunning && l.session()) {
         // (the host's driver its own; a guest's the host's setting)
-        net_play_start(*l.session(), g_auto.driver != 0 ? net_driver_of(static_cast<uint8_t>(g_auto.driver))
+        net_play_start(*l.session(), g_auto.driver != 0 ? net_driver_of(static_cast<uint8_t>(g_auto.driver == kIndependentDriver ? 3 : g_auto.driver))
                                      : l.game_settings().empty() ? NetDriver::kHost : net_driver_of(l.game_settings()[0]),
-                       drop_in_of(l.game_settings()));
+                       drop_in_of(l.game_settings()), independent_of(l.game_settings()));
         g_auto.started = true;
         return true;  // (the play's own hook holds the frame from here: the state transfer first)
     }

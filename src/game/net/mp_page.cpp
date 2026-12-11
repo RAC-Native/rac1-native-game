@@ -96,7 +96,8 @@ void recent_add(bool code, const std::string& what);  // (U5, below)
 void do_open() {
     Lobby& p = lobby();
     open_this_game(p);
-    std::printf("[mp] the Multiplayer page: Open to friends (%s)\n", p.open_free ? "free: each their own game" : "together");
+    std::printf("[mp] the Multiplayer page: Open to friends (%s)\n",
+                !p.open_free ? "together" : p.open_independent ? "independent: nothing shared" : "free: each their own game");
     std::fflush(stdout);
 }
 void do_close_or_leave() {
@@ -272,8 +273,9 @@ void script_step(unsigned long long frames) {
             std::lock_guard<std::mutex> lock(g_vendor_mutex);
             g_vendor_ask = {true, std::atoi(pr.action.c_str() + 4), c != nullptr && c[1] == 'a', c != nullptr && c[1] == 'a' ? std::atoi(c + 2) : 1};
         }
-        else if (pr.action == "host") lobby().open_free = false, do_open();
-        else if (pr.action == "host-free") lobby().open_free = true, do_open();
+        else if (pr.action == "host") lobby().open_free = false, lobby().open_independent = false, do_open();
+        else if (pr.action == "host-free") lobby().open_free = true, lobby().open_independent = false, do_open();
+        else if (pr.action == "host-independent") lobby().open_free = true, lobby().open_independent = true, do_open();
         else if (pr.action == "host-on-play") host_on_play(true);
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
         else if (pr.action.rfind("lan:", 0) == 0) do_join_lan(std::strtoul(pr.action.c_str() + 4, nullptr, 10));
@@ -413,8 +415,9 @@ const bool g_menu_hooks_set = [] {
     MpMenuHooks h;
     h.state = menu_state;
     h.choose = menu_choose;
-    h.title_host = [](bool free_mode) {  // (G2: Multiplayer > Online > Host: as the title page's Host)
-        lobby().open_free = free_mode;
+    h.title_host = [](int32_t mode) {  // (G2: Multiplayer > Online > Host: as the title page's Host; 0 co-op, 1 free, 2 independent)
+        lobby().open_free = mode >= 1;
+        lobby().open_independent = mode == 2;
         host_on_play(true);
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
@@ -504,8 +507,9 @@ void menu_choice_apply() {
     if (st == MpMenuState::kGuest) return;  // (only the host opens: a guest's page offers no such entry)
     const bool free_mode = c == 2;
     if (st != MpMenuState::kOff) {
-        if ((st == MpMenuState::kFree) == free_mode) return;  // (already so)
+        if ((st == MpMenuState::kFree) == free_mode && !lobby().open_independent) return;  // (already so; independent -> free: a change)
         lobby().open_free = free_mode;
+        lobby().open_independent = false;  // (the pause menu offers co-op and free: independent from the Online page)
         if (net_play_mode_notice(free_mode)) {  // (guests told: they join again)
             std::printf("[mp] the Multiplayer page: the guests told of the change to %s mode\n", free_mode ? "free" : "together");
             std::fflush(stdout);
@@ -517,6 +521,7 @@ void menu_choice_apply() {
         return;
     }
     lobby().open_free = free_mode;
+    lobby().open_independent = false;
     do_open();
 }
 std::atomic<bool> g_cursor_wanted{false}, g_session_on{false};
@@ -866,11 +871,13 @@ void page_draw() {
     if (idle) {
         const bool title = boot_active();
         if (title) {  // (on the title: hosting asked now, the game opened once play starts; the same-PC test, 2026-12-11)
-            int mode = p.open_free ? 1 : 0;
+            int mode = p.open_free ? (p.open_independent ? 2 : 1) : 0;
             ImGui::RadioButton(txt(Txt::kTogether), &mode, 0);
             ImGui::SameLine();
             ImGui::RadioButton(txt(Txt::kFree), &mode, 1);
-            p.open_free = mode == 1;
+            ImGui::RadioButton(txt(Txt::kIndependent), &mode, 2);  // (multiplayer-modes.md 16)
+            p.open_free = mode >= 1;
+            p.open_independent = mode == 2;
             if (!g_host_on_play) {
                 if (ImGui::Button((std::string(txt(Txt::kHostTitle)) + "##hosttitle").c_str(), ImVec2(w, 0))) host_on_play(true);
                 ImGui::TextWrapped("%s", txt(Txt::kHostTitleHelp));
@@ -881,13 +888,17 @@ void page_draw() {
             ImGui::Spacing();
         }
         if (!title) {  // (opening needs a game running: the pause menu's page)
-            int mode = p.open_free ? 1 : 0;
+            int mode = p.open_free ? (p.open_independent ? 2 : 1) : 0;
             ImGui::RadioButton(txt(Txt::kTogether), &mode, 0);
             ImGui::SameLine();
             ImGui::RadioButton(txt(Txt::kFree), &mode, 1);
-            p.open_free = mode == 1;
+            ImGui::RadioButton(txt(Txt::kIndependent), &mode, 2);  // (multiplayer-modes.md 16)
+            p.open_free = mode >= 1;
+            p.open_independent = mode == 2;
             if (ImGui::Button((std::string(txt(Txt::kOpen)) + "##open").c_str(), ImVec2(w, 0))) do_open();
-            ImGui::TextWrapped("%s", txt(p.open_free ? Txt::kOpenFreeHelp : Txt::kOpenHelp));
+            ImGui::TextWrapped("%s", txt(p.open_independent && p.open_free ? Txt::kOpenIndependentHelp
+                                         : p.open_free                      ? Txt::kOpenFreeHelp
+                                                                            : Txt::kOpenHelp));
             ImGui::Spacing();
         }
         // join with a code (a relay's game) or an address

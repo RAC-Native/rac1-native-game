@@ -28,6 +28,7 @@ struct Lobby {
     bool open_now = false;  // "Open this game": the host starts alone at once, friends drop in (multiplayer-menus.md U1)
     bool open_free = false; // "Open to friends" in free mode (each their own game, progress shared: driver 3) instead of
                             // together (two heroes, driver 2) (multiplayer-menus.md U5)
+    bool open_independent = false;  // with open_free: the independent form, nothing shared (multiplayer-modes.md 16)
     int rejoin = 0;         // how this machine last joined (1 the address, 2 the code): joined again the same way once on
                             // the host's level, after a refusal for its level (multiplayer-menus.md U2)
     int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (net_play.h)
@@ -54,6 +55,9 @@ bool drop_in_env();                                               // RAC1_NET_DR
 std::vector<uint8_t> settings_of(int driver, bool drop_in);      // the game settings: byte 0 the driver, byte 1 drop-in, byte 2 enhancements off
 std::vector<uint8_t> settings_of(int driver);                    // (drop-in from RAC1_NET_DROP_IN)
 bool drop_in_of(const std::vector<uint8_t>& gs);
+// settings_of's `driver` for free mode's independent form (byte 0 3, byte 3 1: multiplayer-modes.md 16)
+constexpr int kIndependentDriver = 4;
+bool independent_of(const std::vector<uint8_t>& gs);
 rac::net::LobbyConfig lobby_config(const char* relay, bool drop_in);
 rac::net::LobbyConfig lobby_config(const char* relay);
 

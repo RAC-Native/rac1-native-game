@@ -50,7 +50,9 @@ inline NetDriver net_driver_of(uint8_t v) {
 // the lobby started: play over `session` (owned by the lobby, alive until net_play_stop). `drop_in`: the host's lobby
 // setting byte 1 (its sessions made with LobbyConfig::drop_in): a machine may join the running game (docs/multi-hero-n.md
 // 14), every machine keeps four slots from the start
-void net_play_start(rac::net::Session& session, NetDriver driver, bool drop_in = false);
+// `independent` (free only, the setting byte 3, docs/multiplayer-modes.md 16): each machine its own campaign, nothing
+// shared (no Progress, no rooms): the players see each other in the lobby and the directory only
+void net_play_start(rac::net::Session& session, NetDriver driver, bool drop_in = false, bool independent = false);
 void net_play_stop();
 bool net_play_active();
 // docs/multiplayer-menus.md U2: a guest whose host is on another level goes there by itself (RAC1_NET_TRAVEL=0: off, it
@@ -91,6 +93,7 @@ struct NetPlayStatus {
     int my_player = 0;              // heroes: this machine's (first) player
     NetDriver driver = NetDriver::kHost;
     bool free_mode = false;    // free mode (docs/multiplayer-modes.md 12)
+    bool independent = false;  // its independent form (16): nothing shared, no rooms
     uint8_t room = 0;          // free: this machine's room (14), 0 alone
     uint64_t pages_moved = 0;  // the state transfer's pages
     bool playing = false;      // the lockstep made (tick valid)

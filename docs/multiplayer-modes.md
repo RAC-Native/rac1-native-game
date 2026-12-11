@@ -757,3 +757,27 @@ planet (optional: rooms as F4).
 - The lobby gains a third choice (Together / Free / Independent), the setting byte 0 a new driver value; a guest of an
   older build refuses it by the Hello's requirements.
 
+### 16.1 Built: I1 (rac1)
+
+Chosen when built (2026-12-11): rooms off in this mode, and the mode carried by a new setting byte instead of a new
+driver value, so that nothing of anyone's campaign can cross:
+
+- Setting byte 3 = 1 with byte 0 = 3 (free): `settings_of(kIndependentDriver)`, `independent_of()` (net_lobby).
+  `net_play_start(..., independent)`: Presence only. No `Progress`, so `progress_map` is not run, nothing is recorded
+  or applied, and there is no F3e replace. `room_step` does nothing, so there are no rooms. The pause menu, the
+  Vendor, the quick select and the ship are each machine's own, as when alone in free mode (`advanced_world_pause_off`).
+- A guest of an older build reads byte 0 (free) only. It runs its own Progress, but the host runs none, so no event
+  reaches it and its campaign stays its own: it plays independent too, without knowing it (no refusal needed).
+- Menus: the Multiplayer page's mode radio has a third choice, Independent. On the main menu, Online offers
+  Host co-op / Host free / Independent / Join. The pause menu's host rows stay Off / Co-op / Free: choosing Free in
+  an independent game switches it to free (G4c's notice, the guests join again). Script action `host-independent`;
+  `RAC1_NET_AUTO_DRIVER=independent`. `NetPlayStatus::independent`.
+- mp_menu's EE block MPM grew to 0xda000..0xdf000 for the two new texts.
+- Logs: `[free] independent mode: each machine its own campaign, nothing shared, no rooms`.
+
+Runs: (i1) two machines, `RAC1_NET_AUTO_DRIVER=independent` on both, both on one planet, a gold-bolt poke on the
+guest (`RAC1_PROGRESS_POKE=1200:0:4:1`): the directory lines show both members, no room forms ("arrival" lines
+absent), the host's log has no event for the poke; (i2) the same with `RAC1_NET_AUTO_DRIVER=free` as the control
+(the poke reaches the host); (i3) single player's hash as before; (i4) windowed: Multiplayer > Online >
+Independent, New Game, a guest joins from the Join page.
+

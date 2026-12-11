@@ -241,6 +241,7 @@ struct Play {
     // free mode's rooms (docs/multiplayer-modes.md 14, F4b): two or more machines on one planet play it together as the
     // heroes do (driver kHeroes while in the room), with a Lockstep over the room's members. 0: alone
     bool free_mode = false;              // the session is free mode (Progress and Presence stay while in a room)
+    bool independent = false;            // free mode's independent form (16): no Progress, no rooms, the directory only
     uint8_t room = 0;                    // the room's id (its level + 1), 0 none
     int mode_notice = 0;                 // a guest: the host's kMsgMode came (1 together, 2 free), 0 none
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
@@ -347,6 +348,7 @@ void reset_locked() {
     g.presence.reset();
     g.presence_logged = 0;
     g.free_mode = false;
+    g.independent = false;
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
@@ -700,14 +702,14 @@ void ring_print(uint32_t tick) {
 }
 
 void pump_locked() {
-    if (g.phase == Phase::kFree && g.progress) {  // (free: the session's events, progress's own taken by it)
+    if (g.phase == Phase::kFree && !g.lockstep) {  // (free: the session's events, progress's own taken by it)
         g.last_pump_us = now_us();  // (the keepalive thread pumps the session when the game does not: a load, run f4c3)
         g.kept_alive = 0;
         g.session->update(now_us());
         SessionEvent e;
         while (g.session->poll(e))
-            if (!g.progress->on_event(e) && !(g.presence && g.presence->on_event(e))) on_event(e);
-        g.progress->update(now_us());
+            if (!(g.progress && g.progress->on_event(e)) && !(g.presence && g.presence->on_event(e))) on_event(e);
+        if (g.progress) g.progress->update(now_us());
         if (g.presence) g.presence->update(now_us());
         return;
     }
@@ -1451,7 +1453,7 @@ void net_play_at_exit() {
     }
 }
 
-void net_play_start(Session& session, NetDriver driver, bool drop_in) {
+void net_play_start(Session& session, NetDriver driver, bool drop_in, bool independent) {
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
@@ -1464,12 +1466,21 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in) {
         g.advanced_taken = true;
     }
     if (driver == NetDriver::kFree) {  // (docs/multiplayer-modes.md 12: no lockstep, no transfer; this machine plays on)
-        g.progress = std::make_unique<Progress>(session, ProgressConfig{progress_kinds()});
-        if (!g.progress->valid()) return fail("progress: " + g.progress->error());
+        // (independent, 16: each machine's campaign its own: no Progress, progress_map not run, no replace, no rooms)
+        g.independent = independent;
+        if (!independent) {
+            g.progress = std::make_unique<Progress>(session, ProgressConfig{progress_kinds()});
+            if (!g.progress->valid()) return fail("progress: " + g.progress->error());
+        }
         g.presence = std::make_unique<Presence>(session);
         if (!g.presence->valid()) return fail("presence: " + g.presence->error());
-        progress_map_reset();
-        progress_map_set_replace(!session.is_host());  // (F3e: the host's campaign replaces a joining guest's, Daino 12-11)
+        if (!independent) {
+            progress_map_reset();
+            progress_map_set_replace(!session.is_host());  // (F3e: the host's campaign replaces a joining guest's, Daino 12-11)
+        }
+        std::printf("[free] %s mode: %s\n", independent ? "independent" : "free",
+                    independent ? "each machine its own campaign, nothing shared, no rooms" : "progress shared, rooms on one planet");
+        std::fflush(stdout);
         g.free_mode = true;
         advanced_world_pause_off(true);  // (F5: nothing pauses the world in free mode, the quick select's pause neither)
         g.phase = Phase::kFree;
@@ -1787,7 +1798,7 @@ void arrival_why(unsigned long long game_frame, const std::string& why) {
     std::fflush(stdout);
 }
 void room_step(unsigned long long game_frame) {
-    if (!g.presence || g.room != 0 || g.lockstep) return;
+    if (!g.presence || g.room != 0 || g.lockstep || g.independent) return;  // (independent: no rooms, 16)
     if (std::getenv("RAC1_FREE_ROOMS") != nullptr && std::strcmp(std::getenv("RAC1_FREE_ROOMS"), "0") == 0) return;
     const int32_t busy = ee_read<int32_t>(ovl_xlate_data(0x0015f570u)), mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
     const bool in_play = !boot_active() && busy == 0 && mode == 0;
@@ -1852,7 +1863,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     room_end_now(game_frame);  // (F4b: a room's end asked in an event)
     if (g.free_mode) {  // (free: the progress seen before the frame; applied only alone: in a room at a tick, F4d)
-        progress_map_frame(*g.progress, game_frame, g.room == 0);
+        if (g.progress) progress_map_frame(*g.progress, game_frame, g.room == 0);
         room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
     }
@@ -2070,6 +2081,7 @@ NetPlayStatus net_play_status() {
     }
     st.driver = g.driver;
     st.free_mode = g.free_mode;
+    st.independent = g.independent;
     st.room = g.room;
     st.pages_moved = g.pages_moved;
     st.playing = g.lockstep != nullptr;
