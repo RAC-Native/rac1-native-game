@@ -440,3 +440,21 @@ multiplayer code gives `local_setup` (G3). EE block MPM is now 0xdb000..0xdf000 
 Without `--debug-tools` every testing variable is dropped at start-up, so a player's window could not be driven by the
 PC's runs. `RAC1_TESTING=1` keeps them (input scripts, shots, frame counts, `RAC1_MP_PAGE_SCRIPT`) without creating
 the debug menu (docs/env-vars.md).
+
+### G1: the main menu's Multiplayer button and the centred column (built)
+
+The probe (206be42, 1280x720 and 800x600 alike: the boxes are in the menu's 640 x 448 space) gave the root page:
+slots 2 New Game, 3 Load Game, 4 Options, 5 Updates, 7 Exit on the 7-frame sets 0x10..0x14, held at their first frame,
+rows 49.5 apart from y 144 (x 155, 203 x 35); slot 1 off the screen (set 0x01, the empty widget, also on the Options
+page); slots 0, 6, 8..13 the header and decorations. A page entered from the root plays its own sets from their first
+frame (the root's rows) to their last (its places); the root comes back by playing them back.
+
+- **The button**: slot 1 gets a copy of Options' button (`mp_menu.cpp` BUTTON, entry action 3 to the Multiplayer page,
+  text "Multiplayer" in five languages) on Load Game's set 0x11; up / down go Load Game, Multiplayer, Options. Leaving
+  the root forward, the page entered gets set 0x11 in slot 1 when it held it off the screen (0x01), so the button's box
+  leaves with the others (`mp_menu_page_leave`), as Exit's slot 7 does.
+- **The column**: each button's moby is raised (`mp_menu_title_frame`, before the mobys' update) so the six rows sit
+  49.5 apart in a column centred on the 448 high screen (from y 83 with six rows; computed from the rows present). The
+  lift is whole at an animation's first frame and nothing at its last, in between in proportion, so the boxes still
+  travel to the other pages' places without a jump. World height per screen unit: 0.70 / 49.5 (the rows' bounds).
+- Built only with the multiplayer code; without it the main menu is as before.

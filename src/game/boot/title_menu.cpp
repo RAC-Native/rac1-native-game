@@ -132,6 +132,9 @@ void title_menu_close() {
 }
 
 static void menu_probe_sweep();  // (testing: below)
+// (mp_menu.cpp's: the main menu's Multiplayer button, G1)
+void mp_menu_title_frame(uint32_t mobys, float base_z);
+void mp_menu_page_leave(uint32_t cur, uint32_t to);
 
 // The main menu's frame (mode 3): the closing countdown then back to the title (mode 0), the
 // start of a state, the memory card's screens asked (0x15eeb4 & 1), a page change (12 frames of
@@ -186,6 +189,7 @@ void title_menu_update() {
         const uint32_t cur = lwu(MS + 4), to = lwu(MS + 8);
         bool back = to == lwu(cur + 0x38);
         if (cur == to) back = !back;
+        if (!back) mp_menu_page_leave(cur, to);  // enhancement: the Multiplayer button's box leaves with the others (G1)
         for (uint32_t i = 0; i < 0xe; ++i) {
             const uint32_t w = widget_of(lwu(MS + 8), i);
             if (w != 0) sw(w + 0x14, lwu(MOBYS + i * 4));
@@ -227,6 +231,7 @@ void title_menu_update() {
         }
     }
     menu_probe_sweep();  // testing: RAC1_MENU_PROBE's animation sweep (reads only: the moby put back)
+    mp_menu_title_frame(MOBYS, lwc1(FR(0x00186f40u) + 0x148));  // enhancement: the column centred (G1; else nothing)
     moby_update_visible();
     if (lw(MS + 0xc) != 0) title_menu_close();
 }

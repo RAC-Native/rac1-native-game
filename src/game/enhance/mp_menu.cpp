@@ -28,8 +28,10 @@
 
 namespace rac1 {
 
-// (exit_menu.cpp's: the headers of src/game are the generated code's fingerprint)
+// (exit_menu.cpp's, update_notice.cpp's: the headers of src/game are the generated code's fingerprint)
 void exit_menu_page_slot(uint32_t page);
+uint32_t exit_menu_root_widget();
+uint32_t updates_root_widget();
 
 namespace {
 MpMenuHooks g_hooks;
@@ -47,7 +49,9 @@ constexpr uint32_t entries_of(uint32_t k) { return LISTS + k * 0x80; }
 constexpr uint32_t helps_of(uint32_t k) { return entries_of(k) + 0x40; }
 constexpr uint32_t pictures_of(uint32_t k) { return entries_of(k) + 0x58; }
 constexpr uint32_t MAX_ENTRIES = 3;
-static_assert(page_at(P_COUNT) <= LISTS && LISTS + P_COUNT * 0x80 <= STRINGS, "the pages and lists do not overlap");
+constexpr uint32_t BUTTON = MPM + 0xa00;        // G1: the root page's Multiplayer button (a copy of Options')
+constexpr uint32_t BUTTON_ENTRY = MPM + 0xa60;  // its one-entry list (0x18)
+static_assert(page_at(P_COUNT) <= BUTTON && BUTTON_ENTRY + 0x18 <= LISTS && page_at(P_COUNT) <= LISTS && LISTS + P_COUNT * 0x80 <= STRINGS, "the pages and lists do not overlap");
 static_assert((MAX_ENTRIES + 1) * 0xc <= 0x40 && 0x40 + (MAX_ENTRIES + 1) * 4 <= 0x58 && 0x58 + MAX_ENTRIES * 8 <= 0x80, "a list's blocks fit");
 
 constexpr OvConst<0x001b4950u> OPTIONS_PAGE{};  // (the pause menu's; the boot module holds a copy: the main menu's windows)
@@ -153,6 +157,21 @@ struct Entry {
 };
 
 bool g_built[P_COUNT] = {};
+
+// G1: the main menu's column (docs/multiplayer-menus.md 6, G1). The root page's buttons sit on rows given by their
+// animations' first frame (the 7-frame sets 0x10..0x14: New Game, Load Game, Options, Updates, Exit, 49.5 units of the
+// menu's 640 x 448 screen apart, y 144 + (set - 0x10) * 49.5; the RAC1_MENU_PROBE run of 206be42). The Multiplayer button
+// takes slot 1 (kept off the screen by every page the probe saw, its widget the empty one) with Load Game's set 0x11, and
+// each button of the column is moved, by its moby's height, to its row of a column centred on the screen: the whole move
+// at its animation's first frame (the root page), none at its last (the page the button leaves for), in between
+// proportionally, so the boxes still go from the column to the other pages' places smoothly
+constexpr uint32_t BUTTON_SLOT = 1;
+constexpr uint32_t BUTTON_SET = 0x11;
+constexpr uint32_t HIDDEN_SET = 0x01;  // (slot 1's set on the root and Options pages: off the screen)
+constexpr float ROW = 49.5f, ROW_TOP = 144.0f, BOX_H = 35.0f, SCREEN_H = 448.0f;
+constexpr float Z_PER_UNIT = 0.70f / 49.5f;  // (the rows' world heights: 0.69..0.71 apart)
+bool g_button = false;  // the button is on the root page
+float g_lift[14] = {};  // each slot's move up at its root place (world units)
 int32_t g_shown = -1;   // the pause page's entries: the state they were made for (-1 none yet)
 int32_t g_players = 2;  // Local: the players chosen (its split chosen next)
 
@@ -237,7 +256,80 @@ uint32_t page_of_list(uint32_t w) {
         if (g_built[k] && w == list_of(k)) return k;
     return P_COUNT;
 }
+// orig: (none) — enhancement: G1, the root page's Multiplayer button (slot 1, opening `first`, the Multiplayer page)
+// between Load Game and Options, and the column's moves (g_lift)
+void button_install(uint32_t first) {
+    const uint32_t root = ROOT_PAGE;
+    const uint32_t w_new = lwu(root + 0x44 + 2 * 4), w_load = lwu(root + 0x44 + 3 * 4), w_opt = lwu(root + 0x44 + 4 * 4);
+    const uint32_t w_slot = lwu(root + 0x44 + BUTTON_SLOT * 4);
+    if (w_new == 0 || w_load == 0 || w_opt == 0 || lwu(w_opt + 0x34) == 0) return;
+    // the slot must be the empty one the original gives it (no update, no drawing), or ours already
+    if (w_slot != BUTTON && (w_slot == 0 || lwu(w_slot) != 0 || lwu(w_slot + 4) != 0)) return;
+    if (w_slot != BUTTON && lwu(root + BUTTON_SLOT * 4) != HIDDEN_SET) return;
+    ee_copy(BUTTON, w_opt, 0x50);
+    ee_copy(BUTTON_ENTRY, lwu(w_opt + 0x34), 0x18);
+    sh(BUTTON_ENTRY, static_cast<uint32_t>(TEXT_FIRST + I_TITLE));
+    sh(BUTTON_ENTRY + 2, 3);  // action 3: the Multiplayer page
+    sw(BUTTON_ENTRY + 4, first);
+    sh(BUTTON_ENTRY + 0xa, 0);
+    sw(BUTTON + 0x34, BUTTON_ENTRY);
+    sw(BUTTON + 0x40, 0);
+    sw(BUTTON + 0x38, w_load);  // (up)
+    sw(BUTTON + 0x3c, w_opt);   // (down)
+    sw(w_load + 0x3c, BUTTON);
+    sw(w_opt + 0x38, BUTTON);
+    sw(root + BUTTON_SLOT * 4, BUTTON_SET);
+    sw(root + 0x44 + BUTTON_SLOT * 4, BUTTON);
+    // the column, top to bottom: each slot and the set its row comes from
+    struct Row { uint32_t slot, set; };
+    Row rows[6];
+    uint32_t n = 0;
+    rows[n++] = {2, lwu(root + 2 * 4)};
+    rows[n++] = {3, lwu(root + 3 * 4)};
+    rows[n++] = {BUTTON_SLOT, BUTTON_SET};
+    rows[n++] = {4, lwu(root + 4 * 4)};
+    if (lwu(root + 0x44 + 5 * 4) != 0 && lwu(root + 0x44 + 5 * 4) == updates_root_widget()) rows[n++] = {5, lwu(root + 5 * 4)};
+    if (exit_menu_root_widget() != 0 && lwu(root + 0x44 + 7 * 4) == exit_menu_root_widget()) rows[n++] = {7, lwu(root + 7 * 4)};
+    const float top = (SCREEN_H - ((static_cast<float>(n) - 1.0f) * ROW + BOX_H)) * 0.5f;
+    for (float& l : g_lift) l = 0.0f;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (rows[i].set < 0x10 || rows[i].set > 0x14) {  // (not one of the probed rows: the column left as it is)
+            for (float& l : g_lift) l = 0.0f;
+            std::printf("[mp] main menu: slot %u's set 0x%x is not a known row: the column not moved\n", rows[i].slot, rows[i].set);
+            break;
+        }
+        const float now = ROW_TOP + static_cast<float>(rows[i].set - 0x10) * ROW, want = top + static_cast<float>(i) * ROW;
+        g_lift[rows[i].slot] = (now - want) * Z_PER_UNIT;
+    }
+    if (!g_button) std::printf("[mp] main menu: the Multiplayer button added (%u rows, the column from y %.1f)\n", n, top);
+    g_button = true;
+}
 }  // namespace
+
+// orig: (none) — enhancement: G1, the main menu's frame, before its mobys' updates (title_menu_update): each button's moby
+// at its height (its slot's lift times how near its animation is to the first frame), from the menu's height `base_z`
+void mp_menu_title_frame(uint32_t mobys, float base_z) {
+    if (!g_button) return;
+    for (uint32_t i = 0; i < 14; ++i) {
+        const uint32_t m = lwu(mobys + i * 4);
+        if (m == 0) continue;
+        float lift = 0.0f;
+        if (g_lift[i] != 0.0f) {
+            const uint32_t seq = lwu(lwu(m + 0x24) + 0x48 + lbu(m + 0x52) * 4);
+            const int32_t n = seq != 0 ? lbu(seq + 0x10) : 1;
+            if (n > 1) lift = g_lift[i] * (1.0f - static_cast<float>(lbu(m + 0x50)) / static_cast<float>(n - 1));
+        }
+        swc1(m + 0x18, base_z + lift);
+    }
+}
+
+// orig: (none) — enhancement: G1, a page change of the main menu from `cur` to `to` (title_menu_update, before the mobys'
+// animations): leaving the root page, the Multiplayer button's box leaves with the others (the page's slot 1 off the
+// screen: Load Game's row's animation instead, as the Exit button's slot 7 does)
+void mp_menu_page_leave(uint32_t cur, uint32_t to) {
+    if (!g_button || cur != static_cast<uint32_t>(ROOT_PAGE) || to == 0 || to == cur) return;
+    if (lwu(to + BUTTON_SLOT * 4) == HIDDEN_SET) sw(to + BUTTON_SLOT * 4, BUTTON_SET);
+}
 
 void mp_menu_set_hooks(const MpMenuHooks& h) { g_hooks = h; }
 bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != nullptr; }
@@ -277,6 +369,7 @@ uint32_t mp_menu_main_install() {
     static bool logged = false;
     if (!logged) std::printf("[mp] main menu: the Multiplayer pages built\n");
     logged = true;
+    button_install(page_at(P_MAIN));
     return page_at(P_MAIN);
 }
 
