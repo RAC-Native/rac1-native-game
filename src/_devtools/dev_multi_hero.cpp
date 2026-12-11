@@ -113,6 +113,9 @@ struct State {
     uint32_t mobys_at = 0, pvars_at = 0;
     uint64_t put_back_moby[kMobySize] = {}, put_back_pvars[0x80] = {};  // (bytes the drawing changed, put back, by offset)
     CollState coll_state{};           // (the collision's native state before the drawing)
+    uint32_t parts_at = 0;            // (the particle pool, and each live particle's flags byte +1 before the drawing)
+    std::vector<uint8_t> part_flags;
+    uint64_t put_back_parts = 0;
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> coll;  // (the collision's EE ranges before the drawing: coll_ranges)
     uint64_t put_back_coll[5] = {};   // (bytes the drawing changed in each of coll_ranges' ranges, put back)
     unsigned long long since_place = 0, logged_at = 0;  // (player 2's gameplay frames since it was placed: the parts' lines)
@@ -476,6 +479,18 @@ void coll_ranges(CollRange out[5]) {
 }
 void isolate_save() {
     g.coll_state = g_coll_state;
+    // the particles' flags (+1: bit 0x20 "drawn last frame", particles_draw.cpp): the leak finder's runs (section 29) saw
+    // particles_update read them after the drawing, and the sim hash's particle part differ from the first tick
+    g.parts_at = 0;
+    g.part_flags.clear();
+    if (!g.apart) {
+        const uint32_t base = lwu(OV(0x0016016c));
+        const int32_t high = lw(OV(0x00160174));
+        if (base != 0 && high >= 0 && high < 0x800) {
+            g.parts_at = base;
+            for (int32_t i = 0; i <= high; ++i) g.part_flags.push_back(static_cast<uint8_t>(lbu(base + static_cast<uint32_t>(i) * 0x40 + 1)));
+        }
+    }
     if (g.apart) {  // (the drawing kept apart puts back every EE byte itself, and keeps the drawing's for the picture:
         g.coll.clear();  // only the native collision state is left to this; section 26)
         g.mobys_at = g.pvars_at = 0;
@@ -510,6 +525,14 @@ void isolate_save() {
 }
 void isolate_restore() {
     if (g.seed_at != 0) sw(g.seed_at, g.seed);
+    for (size_t i = 0; i < g.part_flags.size(); ++i) {
+        const uint32_t a = g.parts_at + static_cast<uint32_t>(i) * 0x40 + 1;
+        const uint32_t now = lbu(a), was = (now & ~0x20u) | (g.part_flags[i] & 0x20u);  // (bit 0x20 only: a particle the
+        if (now != was) {                                                                // drawing freed or took stays so)
+            sb(a, was);
+            ++g.put_back_parts;
+        }
+    }
     auto put_back = [](uint32_t at, const std::vector<uint8_t>& was, uint64_t* by_off, uint32_t stride) {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
@@ -769,11 +792,13 @@ bool g_check_installed = false;
 // A note whose bytes (16 from its address) include one the drawing changed names a path from the drawing into the
 // simulation (or, written, an overwrite); each instruction is logged once with its counts.
 constexpr int kLeakNotes = 8192;
+thread_local int64_t t_leak_pending = -1;  // (the page opened for one instruction on this thread: SIGTRAP closes it)
 struct LeakNote {
     uint32_t addr;
     uint32_t write;
     long tid;
     uintptr_t pc;
+    uintptr_t ret;  // (the word at the stack's top: a leaf's return address, e.g. memcpy's caller; a guess otherwise)
 };
 LeakNote g_leak_notes[kLeakNotes];
 std::atomic<int> g_leak_count{0};
@@ -817,13 +842,26 @@ void check_on_signal(int sig, siginfo_t* info, void* ctx) {
         if (a >= lb && a < lb + g_leak_size) {
             const uint32_t page = static_cast<uint32_t>((a - lb) >> 12);
             if (page < g_leak_state.size() && g_leak_state[page] != 0) {
-                const ucontext_t* uc = static_cast<const ucontext_t*>(ctx);
-                const int n = g_leak_count.fetch_add(1);
-                if (n < kLeakNotes)
-                    g_leak_notes[n] = {static_cast<uint32_t>(a - lb), static_cast<uint32_t>((uc->uc_mcontext.gregs[REG_ERR] >> 1) & 1),
-                                       static_cast<long>(syscall(SYS_gettid)), static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP])};
-                g_leak_state[page] = 0;
+                ucontext_t* uc = static_cast<ucontext_t*>(ctx);
+                const uint32_t addr = static_cast<uint32_t>(a - lb);
+                bool changed = false;  // (the 16 bytes from the address: one the drawing changed?)
+                for (uint32_t b = 0; b < 16 && !changed; ++b) {
+                    const uint32_t x = addr + b, pg = x >> 12;
+                    if (pg < g_leak_mask_at.size() && g_leak_mask_at[pg] >= 0)
+                        changed = g_leak_masks[static_cast<size_t>(g_leak_mask_at[pg])][x & 4095] != 0;
+                }
+                if (changed) {
+                    const int n = g_leak_count.fetch_add(1);
+                    if (n < kLeakNotes)
+                        g_leak_notes[n] = {addr, static_cast<uint32_t>((uc->uc_mcontext.gregs[REG_ERR] >> 1) & 1),
+                                           static_cast<long>(syscall(SYS_gettid)), static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]),
+                                           *reinterpret_cast<const uintptr_t*>(uc->uc_mcontext.gregs[REG_RSP])};
+                }
+                // (the page opened for this one instruction: the trap flag stops right after it, and SIGTRAP protects the
+                // page again, so every access is seen, not only each page's first)
                 mprotect(g_leak_base + static_cast<uint64_t>(page) * 4096, 4096, PROT_READ | PROT_WRITE);
+                t_leak_pending = static_cast<int64_t>(page);
+                uc->uc_mcontext.gregs[REG_EFL] |= 0x100;
                 return;
             }
         }
@@ -849,8 +887,35 @@ void check_on_signal(int sig, siginfo_t* info, void* ctx) {
     raise(sig);
 }
 
+struct sigaction g_trap_prev {};
+void leak_on_trap(int sig, siginfo_t* info, void* ctx) {
+    if (t_leak_pending >= 0) {
+        const int64_t page = t_leak_pending;
+        t_leak_pending = -1;
+        ucontext_t* uc = static_cast<ucontext_t*>(ctx);
+        uc->uc_mcontext.gregs[REG_EFL] &= ~0x100LL;
+        if (g_leak_armed.load(std::memory_order_acquire) && static_cast<size_t>(page) < g_leak_state.size() && g_leak_state[static_cast<size_t>(page)] != 0)
+            mprotect(g_leak_base + static_cast<uint64_t>(page) * 4096, 4096, PROT_NONE);
+        return;
+    }
+    if (g_trap_prev.sa_flags & SA_SIGINFO) {
+        if (g_trap_prev.sa_sigaction != nullptr) return g_trap_prev.sa_sigaction(sig, info, ctx);
+    } else if (g_trap_prev.sa_handler != SIG_DFL && g_trap_prev.sa_handler != SIG_IGN && g_trap_prev.sa_handler != nullptr) {
+        return g_trap_prev.sa_handler(sig);
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
 void handler_install() {
     if (g_check_installed) return;
+    {
+        struct sigaction st {};
+        st.sa_sigaction = leak_on_trap;
+        st.sa_flags = SA_SIGINFO | SA_NODEFER;
+        sigemptyset(&st.sa_mask);
+        sigaction(SIGTRAP, &st, &g_trap_prev);
+    }
     g_check_installed = true;
     g_check_main_tid = static_cast<long>(syscall(SYS_gettid));
     struct sigaction sa {};
@@ -971,13 +1036,21 @@ void leak_disarm() {
     g_leak_armed.store(false, std::memory_order_release);
     const int n = std::min(g_leak_count.exchange(0), kLeakNotes);
     struct Seen {
-        uintptr_t pc;
+        uintptr_t pc, ret;
         uint32_t write;
         unsigned long long hits, changed;
     };
     static std::vector<Seen> seen;
+    static uintptr_t exe_base = 0;  // (an instruction outside the executable, a library's memcpy: told apart by its caller too)
+    if (exe_base == 0) {
+        Dl_info self{};
+        if (dladdr(reinterpret_cast<void*>(&leak_disarm), &self) != 0) exe_base = reinterpret_cast<uintptr_t>(self.dli_fbase);
+    }
     for (int i = 0; i < n; ++i) {
         const LeakNote& c = g_leak_notes[i];
+        Dl_info own{};
+        const bool in_exe = dladdr(reinterpret_cast<void*>(c.pc), &own) != 0 && reinterpret_cast<uintptr_t>(own.dli_fbase) == exe_base;
+        const uintptr_t key_ret = in_exe ? 0 : c.ret;
         bool changed = false;
         for (uint32_t b = 0; b < 16 && !changed; ++b) {
             const uint32_t a = c.addr + b, page = a >> 12;
@@ -986,10 +1059,10 @@ void leak_disarm() {
         }
         Seen* f = nullptr;
         for (Seen& x : seen)
-            if (x.pc == c.pc && x.write == c.write) f = &x;
+            if (x.pc == c.pc && x.ret == key_ret && x.write == c.write) f = &x;
         if (f == nullptr) {
             if (seen.size() >= 4096) continue;
-            seen.push_back({c.pc, c.write, 0, 0});
+            seen.push_back({c.pc, key_ret, c.write, 0, 0});
             f = &seen.back();
         }
         ++f->hits;
@@ -1004,9 +1077,17 @@ void leak_disarm() {
             if (di.dli_fname != nullptr) obj = di.dli_fname;
             if (di.dli_sname != nullptr) sym = di.dli_sname;
         }
-        std::fprintf(stderr, "[multihero] leak: 0x%07x %s by thread %ld%s at %s+0x%lx (%s): a byte the drawing changed (game frame %llu)\n",
+        Dl_info dr{};
+        uintptr_t roff = c.ret;
+        const char* robj = "?";
+        if (dladdr(reinterpret_cast<void*>(c.ret), &dr) != 0) {
+            roff = c.ret - reinterpret_cast<uintptr_t>(dr.dli_fbase);
+            if (dr.dli_fname != nullptr) robj = dr.dli_fname;
+        }
+        std::fprintf(stderr, "[multihero] leak: 0x%07x %s by thread %ld%s at %s+0x%lx (%s), stack top %s+0x%lx: a byte the drawing "
+                             "changed (game frame %llu)\n",
                      c.addr, c.write ? "written" : "read", c.tid, c.tid == g_check_main_tid ? " (main)" : "", obj,
-                     static_cast<unsigned long>(off), sym, g.game_frame);
+                     static_cast<unsigned long>(off), sym, robj, static_cast<unsigned long>(roff), g.game_frame);
     }
 }
 // after the drawing: the pages it wrote (page tracker) and the bytes it changed in them
@@ -1351,6 +1432,7 @@ void dev_multi_hero(unsigned long long game_frame) {
             std::fprintf(stderr, "; pvars");
             for (uint32_t o = 0; o < 0x80; ++o)
                 if (g.put_back_pvars[o]) std::fprintf(stderr, " +0x%02x:%llu", o, static_cast<unsigned long long>(g.put_back_pvars[o]));
+            std::fprintf(stderr, "; particle flags %llu", static_cast<unsigned long long>(g.put_back_parts));
             std::fprintf(stderr, "; collision head %llu, hit list %llu, contact ring %llu, joint cache %llu, its keys %llu\n",
                          static_cast<unsigned long long>(g.put_back_coll[0]), static_cast<unsigned long long>(g.put_back_coll[1]),
                          static_cast<unsigned long long>(g.put_back_coll[2]), static_cast<unsigned long long>(g.put_back_coll[3]),

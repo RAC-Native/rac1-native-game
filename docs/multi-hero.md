@@ -920,3 +920,35 @@ drift is the specific paths not cut yet. The page tracker is put to another use,
 The finder sees the first access to a page in each stretch only, so a run of a few thousand frames is needed to see the
 readers that come later on a page. Unlike the taint census (section 16) it sees host pointers (`V()`, `M()`, raw
 pointers) as well as the accessors.
+
+## 29. The leak finder's first run; the particles' flag; every access seen; a keepalive thread
+
+The run of `0ddfdcf` (`leak_report.txt`): headless pv1 drifts (39 desyncs, the first at tick 60) with or without the
+finder, and nothing crashes. Each machine logged five readers of bytes the drawing changed, all on the main thread:
+
+| Reader | Byte | Reading |
+|---|---|---|
+| libc `memcpy` (no caller shown) | 0x4ba450 / 0x4b3290, at the join | the state transfer copying pages at the join (the sim hash's own pages); not a path |
+| `parts_noted` (mrp_scene.cpp:393) | 0x4c4258 / 0x4ca328, at the join | the modern renderer's moby parts; at the join frame only, to be confirmed by the next run |
+| `sim_parts` (this file) | the particle pool 0x1f30000 | the sim hash's `particles` part (section 23) reading the "drawn" flags: this is why pv1 now parts from tick 60 |
+| `particles_update` (particles.cpp:35) | the particle flags 0x1f32001 / 0x1f2fdc1 | the update reads the flags byte. It tests only the sign (free), but the byte is the drawing's |
+| `point_on_screen_v` (moby_classes.cpp:289) | 0x16d170 | Novalis' address of the view block's rows (0x16ccc0 on Veldin). `render_view_setup` writes it again after every drawing under player 1's camera (section 19), the same everywhere. The finder counts that as the drawing's change. Not a path |
+
+**Cut: the particles' "drawn" flag.** The isolation now saves each live particle's flags byte before the drawing and
+puts back bit 0x20 alone after it. Only that bit, so that a particle the drawing took or freed stays so. The count is in
+the `[multihero]` line ("particle flags N"). The sim hash's particle part should now agree.
+
+**The finder saw only each page's first access in a stretch.** After the first fault the page stayed open, so a page
+with one changed byte hid every later reader of it. Now the page is opened for one instruction only: the handler sets
+the trap flag, and the SIGTRAP after the instruction protects the page again. So every access to a page with a changed
+byte is seen. Only those touching a changed byte are noted, and each instruction is still logged once. A standalone
+test: 102 accesses, 102 faults, 102 traps. For an instruction outside the executable (libc's `memcpy`), the word at the
+stack's top is logged as "stack top" (a leaf's return address: its caller) and keeps callers apart. The finder is slow,
+for diagnosis only, and a kernel call that reads a protected page (a dump's `fwrite`) fails with EFAULT meanwhile.
+
+**The join that times out** (about one windowed run in three). A guest sent its hashes and heard nothing from the host
+for 5 s. In a good run the hashes arrived some 3 s after they were sent. The game pumps the network only from its own
+frames, so a main thread blocked in the window's present, a long stall, or a frame held by the game starves the
+session. A keepalive thread now updates the Lockstep (sends, acknowledgements, keepalives; its game events stay queued
+for the game) every 20 ms while the game has not pumped for 100 ms, under the same lock (`dev_net_play.cpp`). When the game
+pumps again after more than 1 s, its line says how many times the thread pumped meanwhile.

@@ -7,6 +7,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -174,6 +176,8 @@ struct Play {
     int64_t hashed_tick = -1;      // its checksum reported
     uint64_t stalls = 0, frames = 0, desyncs = 0;
     std::string last_desync;
+    uint64_t last_pump_us = 0;     // the game's last pump (pump_locked)
+    uint64_t kept_alive = 0;       // the keepalive thread's pumps since (keepalive_loop)
 };
 Play g;
 
@@ -195,6 +199,8 @@ void reset_locked() {
     g.last_tick = g.hashed_tick = -1;
     g.stalls = g.frames = g.desyncs = 0;
     g.last_desync.clear();
+    g.last_pump_us = 0;
+    g.kept_alive = 0;
 }
 
 void fail(const std::string& why) {
@@ -255,14 +261,15 @@ void pump_locked() {
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
     // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
     // for 5 s is dropped by its peers; a gap over 1 s is logged with the phase it fell in)
-    static uint64_t last_pump = 0;
     const uint64_t t = now_us();
-    if (last_pump != 0 && t - last_pump > 1'000'000) {
-        std::printf("[net] game frame %llu: the network was not pumped for %llu ms (phase '%s')\n", g.game_frame,
-                    static_cast<unsigned long long>((t - last_pump) / 1000), phase_name(g.phase));
+    if (g.last_pump_us != 0 && t - g.last_pump_us > 1'000'000) {
+        std::printf("[net] game frame %llu: the game did not pump the network for %llu ms (phase '%s'; the keepalive thread "
+                    "pumped %llu times meanwhile)\n", g.game_frame, static_cast<unsigned long long>((t - g.last_pump_us) / 1000),
+                    phase_name(g.phase), static_cast<unsigned long long>(g.kept_alive));
         std::fflush(stdout);
     }
-    last_pump = t;
+    g.last_pump_us = t;
+    g.kept_alive = 0;
     g.lockstep->update(t);
     SessionEvent e;
     while (g.lockstep->poll(e)) on_event(e);
@@ -498,7 +505,35 @@ const char* phase_name(Phase p) {
 
 }  // namespace
 
+// The keepalive thread (docs/multi-hero.md 29): a window whose present blocks (an occluded window on some compositors),
+// a long first-time stall (shaders), or a frame held by the game leaves the network unpumped; after 5 s the peers drop
+// each other ("timeout"). While the game has not pumped for 100 ms, this thread updates the Lockstep (the session's
+// sends, acks and keepalives; its game events stay queued for the game's own pump), under the same lock.
+std::thread g_keepalive;
+std::atomic<bool> g_keepalive_stop{false};
+void keepalive_loop() {
+    while (!g_keepalive_stop.load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::lock_guard<std::mutex> lock(g.mutex);
+        if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) continue;
+        const uint64_t t = now_us();
+        if (g.last_pump_us == 0 || t - g.last_pump_us < 100'000) continue;
+        g.lockstep->update(t);
+        ++g.kept_alive;
+    }
+}
+void keepalive_start() {
+    if (g_keepalive.joinable()) return;
+    g_keepalive_stop.store(false);
+    g_keepalive = std::thread(keepalive_loop);
+    std::atexit([] {
+        g_keepalive_stop.store(true);
+        if (g_keepalive.joinable()) g_keepalive.join();
+    });
+}
+
 void net_play_start(Session& session, NetDriver driver) {
+    keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
     g.session = &session;
