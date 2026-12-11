@@ -133,7 +133,7 @@ void title_menu_close() {
 
 static void menu_probe_sweep();  // (testing: below)
 // (mp_menu.cpp's: the main menu's Multiplayer button, G1)
-void mp_menu_title_frame(uint32_t mobys, float base_z);
+void mp_menu_title_frame(uint32_t mobys, float base_z, float root);
 void mp_menu_page_leave(uint32_t cur, uint32_t to);
 
 // The main menu's frame (mode 3): the closing countdown then back to the title (mode 0), the
@@ -231,7 +231,15 @@ void title_menu_update() {
         }
     }
     menu_probe_sweep();  // testing: RAC1_MENU_PROBE's animation sweep (reads only: the moby put back)
-    mp_menu_title_frame(MOBYS, lwc1(FR(0x00186f40u) + 0x148));  // enhancement: the column centred (G1; else nothing)
+    {  // enhancement: the column centred (G1; else nothing): how much the root page is shown, 0..1 over a page change's 12 frames
+        float root = lwu(MS + 4) == ROOT ? 1.0f : 0.0f;
+        if (lw(MS) == 1) {  // (a page change: MS+0x14 counts 12 frames down; MS+0xd0 the page left, MS+8 the page coming)
+            const float t = static_cast<float>(lw(MS + 0x14)) / 12.0f;
+            if (lwu(MS + 8) == ROOT) root = 1.0f - t;
+            else if (lwu(MS + 0xd0) == ROOT) root = t;
+        }
+        mp_menu_title_frame(MOBYS, lwc1(FR(0x00186f40u) + 0x148), root < 0.0f ? 0.0f : root > 1.0f ? 1.0f : root);
+    }
     moby_update_visible();
     if (lw(MS + 0xc) != 0) title_menu_close();
 }

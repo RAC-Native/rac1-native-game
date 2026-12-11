@@ -164,8 +164,8 @@ bool g_built[P_COUNT] = {};
 // menu's 640 x 448 screen apart, y 144 + (set - 0x10) * 49.5; the RAC1_MENU_PROBE run of 206be42). The Multiplayer button
 // takes slot 1 (kept off the screen by every page the probe saw, its widget the empty one) with Load Game's set 0x11, and
 // each button of the column is moved, by its moby's height, to its row of a column centred on the screen: the whole move
-// at its animation's first frame (the root page), none at its last (the page the button leaves for), in between
-// proportionally, so the boxes still go from the column to the other pages' places smoothly
+// on the root page, none on the others, in between over a page change's 12 frames, so the boxes still go from the column
+// to the other pages' places smoothly
 constexpr uint32_t BUTTON_SLOT = 1;
 constexpr uint32_t BUTTON_SET = 0x11;
 constexpr uint32_t HIDDEN_SET = 0x01;  // (slot 1's set on the root and Options pages: off the screen)
@@ -308,19 +308,14 @@ void button_install(uint32_t first) {
 }  // namespace
 
 // orig: (none) — enhancement: G1, the main menu's frame, before its mobys' updates (title_menu_update): each button's moby
-// at its height (its slot's lift times how near its animation is to the first frame), from the menu's height `base_z`
-void mp_menu_title_frame(uint32_t mobys, float base_z) {
+// at its height, from the menu's height `base_z`: its slot's lift times `root`, how much the root page is shown (1 on it,
+// 0 on the others, in between over a page change's 12 frames: title_menu.cpp)
+void mp_menu_title_frame(uint32_t mobys, float base_z, float root) {
     if (!g_button) return;
     for (uint32_t i = 0; i < 14; ++i) {
         const uint32_t m = lwu(mobys + i * 4);
         if (m == 0) continue;
-        float lift = 0.0f;
-        if (g_lift[i] != 0.0f) {
-            const uint32_t seq = lwu(lwu(m + 0x24) + 0x48 + lbu(m + 0x52) * 4);
-            const int32_t n = seq != 0 ? lbu(seq + 0x10) : 1;
-            if (n > 1) lift = g_lift[i] * (1.0f - static_cast<float>(lbu(m + 0x50)) / static_cast<float>(n - 1));
-        }
-        swc1(m + 0x18, base_z + lift);
+        swc1(m + 0x18, base_z + g_lift[i] * root);
     }
 }
 

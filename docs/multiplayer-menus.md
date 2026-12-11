@@ -455,7 +455,7 @@ frame (the root's rows) to their last (its places); the root comes back by playi
   leaves with the others (`mp_menu_page_leave`), as Exit's slot 7 does.
 - **The column**: each button's moby is raised (`mp_menu_title_frame`, before the mobys' update) so the six rows sit
   49.5 apart in a column centred on the 448 high screen (from y 83 with six rows; computed from the rows present). The
-  lift is whole at an animation's first frame and nothing at its last, in between in proportion, so the boxes still
+  lift is whole on the root page and nothing on the others, in between over a page change's 12 frames, so the boxes still
   travel to the other pages' places without a jump. World height per screen unit: 0.70 / 49.5 (the rows' bounds).
 - Built only with the multiplayer code; without it the main menu is as before.
 
