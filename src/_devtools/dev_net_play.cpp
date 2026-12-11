@@ -425,6 +425,7 @@ void ring_print(uint32_t tick) {
         else std::printf(" %u:%08x/%llu/%d", t, r.value, r.frame, r.mode);
     }
     std::printf("\n");
+    if (g.driver == NetDriver::kHeroes) dev_multi_hero_print_queries(tick >= 79 ? tick - 79 : 0, tick);
 }
 
 void pump_locked() {
@@ -1142,6 +1143,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     }
     apply_records(all, ls.slot_count(), g.driver);
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
+    if (uint32_t ra = 0; g.driver == NetDriver::kHeroes && ring_on(ra)) dev_multi_hero_query_tick(tick);
     if (g.clock_base != 0) {  // (the clock the game reads this tick: the same on every machine)
         if (!g.clock_taken) g.clock_before = g_host_clock_fixed, g.clock_taken = true, g_host_clock_utc = true;
         g_host_clock_fixed = static_cast<std::time_t>(g.clock_base + tick / 60);

@@ -822,7 +822,30 @@ void vendor_end_check() {
     g.moment_scene = false;
     upd_switch(1);
 }
+// testing (RAC1_NET_RING, multi-hero-n.md 14.14): the collision queries of each moby's update in the moby pass, by tick
+// (the last 256): the counter at each moby's start, its change charged to the moby before; printed with the ring
+struct QueryTick {
+    uint32_t tick = ~0u;
+    std::vector<std::pair<uint16_t, uint16_t>> mobys;  // (moby index, queries)
+};
+QueryTick g_queries[256];
+uint32_t g_query_tick = ~0u, g_query_moby = 0, g_query_at = 0;
+bool g_query_on = false;
+void query_charge(uint32_t next) {
+    if (!g_query_on || g_query_tick == ~0u) return;
+    const uint32_t ctr = lwu(ovl_xlate_data(0x00173e40u) + 0x10);
+    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    if (g_query_moby != 0 && ctr != g_query_at && g_query_moby >= m0) {
+        QueryTick& q = g_queries[g_query_tick % 256];
+        if (q.tick != g_query_tick) q.tick = g_query_tick, q.mobys.clear();
+        q.mobys.emplace_back(static_cast<uint16_t>((g_query_moby - m0) / kMobySize), static_cast<uint16_t>(ctr - g_query_at));
+    }
+    g_query_moby = next;
+    g_query_at = ctr;
+}
+
 void moby_update_hook(uint32_t m) {
+    query_charge(m);
     vendor_end_check();
     if (m == 0) {  // (the pass's end: player 1's context back; a Vendor opened in another's context: that one stays)
         const CostScope cost(g_cost.mobys);
@@ -2735,6 +2758,24 @@ Parts sim_parts(uint32_t moby_groups) {
     return p;
 }
 }  // namespace
+
+void dev_multi_hero_query_tick(uint32_t tick) {
+    g_query_on = true;
+    g_query_tick = tick;
+    g_query_moby = 0;
+}
+
+void dev_multi_hero_print_queries(uint32_t from, uint32_t to) {
+    std::printf("[multihero] queries by moby (index:count) ticks %u..%u:", from, to);
+    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    for (uint32_t t = from; t <= to; ++t) {
+        const QueryTick& q = g_queries[t % 256];
+        if (q.tick != t) continue;
+        std::printf(" |%u", t);
+        for (auto [i, n] : q.mobys) std::printf(" %u:%u/c%u", i, n, static_cast<unsigned>(lhu(m0 + i * kMobySize + 0xa6)));
+    }
+    std::printf("\n");
+}
 
 std::vector<uint8_t> dev_multi_hero_moby_bytes(uint32_t& first) {
     first = lwu(OV(0x0015ffd8));

@@ -1154,3 +1154,17 @@ Each ring entry now also holds the counter just before the tick's game frame, af
 print as `tick:start>end/frame/mode`. A tick whose start is not the last tick's end changed the counter between game
 frames, outside the simulation. Otherwise the game frame itself ran a different number of queries on the two
 machines.
+
+### 14.14 Runs of 68a67c7: the game frame itself runs a query on another tick; which moby
+
+o1 and o2 ran clean. o3 (A leaves at 900, B joins at 858) parted at 3240. On both machines every tick's start equals
+the last tick's end, so nothing between game frames moves the counter: the game frame itself ran one query more or
+fewer. From 3182 on, the per-tick counts alternate host/B 58/57, 56/57, 54/53, 56/57 ... and later by 2. That looks
+like a staggered update (every other frame) whose phase differs by a frame between the machines, keyed on something
+outside the transferred state or changed by the join and leave. The moby concerned only reaches it about 2300 ticks
+after the join.
+
+With `RAC1_NET_RING`, the moby pass now charges each collision query to the moby whose update ran it (the counter at
+each moby's start, via the moby update hook), for the last 256 ticks. The ring's print is followed by `[multihero]
+queries by moby (index:count/class) ticks a..b`, covering the 80 ticks up to the out-of-sync tick. The host's and B's
+lines name the first moby whose count differs, and its class.

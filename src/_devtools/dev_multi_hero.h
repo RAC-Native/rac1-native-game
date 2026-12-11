@@ -79,6 +79,10 @@ void dev_multi_hero_frame_begin();
 uint64_t dev_multi_hero_sim_hash();
 // the moby records as they are now (`first` their EE address; empty: none), for RAC1_NET_DUMP_ON_DESYNC
 std::vector<uint8_t> dev_multi_hero_moby_bytes(uint32_t& first);
+// testing (RAC1_NET_RING): the moby pass's collision queries charged to each moby's update, by tick (the next game frame is
+// tick `tick`), and their printing for ticks from..to (index:count/class)
+void dev_multi_hero_query_tick(uint32_t tick);
+void dev_multi_hero_print_queries(uint32_t from, uint32_t to);
 // the sim hash's parts printed ("[multihero] parts" line: each swap range of player 1 and 2, the seed, the mobys in 32
 // groups, the pvars), so that two machines' logs show which part parted first
 void dev_multi_hero_log_parts(const char* why, unsigned long long frame);
