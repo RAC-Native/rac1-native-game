@@ -695,3 +695,15 @@ Runs requested:
   the menu, then play again, with both log lines.
 - (s4h) the s4n command headless with `RAC1_MULTIHERO_P2=idle` and with `=mirror`, no START: does player 2 get placed on
   Novalis, and what do the not-placed lines say.
+
+### 12.21 Runs of 5e9b992: S4's pause menu passes; headless stays in a scene on Novalis
+
+(s4) windowed: player 2 placed at 780, `1081: player 2's Start: the pause menu is that player's`, then
+`1203: player 2's menu closed: pad 1 is player 1's again`; the shots show the menu at 1220 and play again at 1300. An
+extra player opens, drives and closes the pause menu. The layer-list lines at 758-765 (player 2's moby names layer nodes
+not laid) are the old level's moby in the frames of the level exit, before the load drops it: harmless, as before.
+
+(s4h) headless, player 2 idle and mirror alike: placed on Veldin at 20, never on Novalis; at 1357 the game is in mode 2
+on level 1 with a dialog open (`0x151720` = `0x04010002`, `0x1516ec` = -1). Player 2 is not on that level then, so the
+extra heroes take no part in it; the question is whether headless `shipwalk` alone reaches play on Novalis. The host's
+`[orig] frame N mode M ...` line (every 60 frames) answers it: requested for single player headless to frame 1400.
