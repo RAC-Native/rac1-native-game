@@ -42,6 +42,8 @@ struct Page {
     char address[128] = {};
     int max_players = 4;
     bool lan = true, use_relay = true, pause = true, ready = false;
+    bool drop_in = true;    // the sessions offer drop-in (a joiner may join a running game; RAC1_NET_DROP_IN=0: off)
+    bool open_now = false;  // "Open this game": the host starts alone at once, friends drop in (multiplayer-menus.md U1)
     int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (dev_net_play.h)
     std::string last_event;
 };
@@ -53,23 +55,25 @@ bool drop_in_env() {
     return v != nullptr && std::strcmp(v, "0") != 0;
 }
 // the game settings: byte 0 the driver, byte 1 drop-in (only when on: a host without it sends one byte, as before)
-std::vector<uint8_t> settings_of(int driver) {
+std::vector<uint8_t> settings_of(int driver, bool drop_in) {
     std::vector<uint8_t> s{static_cast<uint8_t>(driver)};
-    if (drop_in_env()) s.push_back(1);
+    if (drop_in) s.push_back(1);
     return s;
 }
+std::vector<uint8_t> settings_of(int driver) { return settings_of(driver, drop_in_env()); }
 bool drop_in_of(const std::vector<uint8_t>& gs) { return gs.size() >= 2 && gs[1] == 1; }
 
-LobbyConfig lobby_config(const char* relay) {
+LobbyConfig lobby_config(const char* relay, bool drop_in) {
     LobbyConfig c;
     c.hello.game_id = 1;
     c.hello.build = "rac1-devtools-lobby";
     // (only this page's peers join each other; the game's frames go through Lockstep: dev_net_play.h)
     c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}};
     c.default_relay = relay;
-    c.drop_in = drop_in_env();
+    c.drop_in = drop_in;
     return c;
 }
+LobbyConfig lobby_config(const char* relay) { return lobby_config(relay, drop_in_env()); }
 
 Page& page() {
     static Page p;
@@ -78,7 +82,9 @@ Page& page() {
         once = true;
         std::snprintf(p.name, sizeof p.name, "%s", env_or("RAC1_NET_NAME", env_or("USER", env_or("USERNAME", "Ratchet").c_str()).c_str()).c_str());
         std::snprintf(p.relay, sizeof p.relay, "%s", env_or("RAC1_NET_RELAY", "").c_str());
-        p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay));
+        const char* d = std::getenv("RAC1_NET_DROP_IN");
+        p.drop_in = d == nullptr || std::strcmp(d, "0") != 0;  // (the tab: on unless RAC1_NET_DROP_IN=0)
+        p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));
     }
     return p;
 }
@@ -122,6 +128,12 @@ std::string lan_name(const LanServer& s) {
 void dev_net_lobby_frame() {
     Page& p = page();
     p.lobby->update(now_us());
+    // "Open this game": once hosting, ready and started alone; friends then join the running game (drop-in)
+    if (p.open_now && p.lobby->state() == LobbyState::kHosting && p.lobby->is_host()) {
+        p.open_now = false;
+        p.lobby->set_ready(true);
+        if (!p.lobby->start(now_us())) p.last_event = "could not start alone";
+    }
     SessionEvent e;
     while (p.lobby->poll(e)) {
         switch (e.kind) {
@@ -291,8 +303,31 @@ void tab_online() {
             ImGui::Checkbox("With a code (relay)", &p.use_relay);
             ImGui::Checkbox("Host can pause", &p.pause);
             ImGui::Combo("Driver", &p.driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0");
+            if (ImGui::Checkbox("Drop-in (join a running game)", &p.drop_in)) {
+                p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));  // (idle: joins and the LAN list use it)
+                return;
+            }
+            // (docs/multiplayer-menus.md U1: the campaign's way, the host plays and opens its game; two heroes, drop-in)
+            if (ImGui::Button("Open this game")) {
+                p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, true));
+                HostOptions o;
+                o.local_names = {p.name};
+                o.name = p.game_name;
+                o.max_players = 4;
+                o.lan = p.lan;
+                o.relay = p.use_relay && p.relay[0] != 0;
+                o.host_can_pause = p.pause;
+                o.game_settings = settings_of(2, true);
+                net_play_stop();
+                p.lobby->host(o, now_us());
+                p.ready = false;
+                p.open_now = true;
+                return;
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("(start now with two heroes; friends join while it runs)");
             if (ImGui::Button("Host")) {
-                p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay));  // (the relay field may have changed)
+                p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));  // (the relay field may have changed)
                 HostOptions o;
                 o.local_names = {p.name};
                 o.name = p.game_name;
@@ -300,7 +335,7 @@ void tab_online() {
                 o.lan = p.lan;
                 o.relay = p.use_relay && p.relay[0] != 0;
                 o.host_can_pause = p.pause;
-                o.game_settings = settings_of(p.driver);
+                o.game_settings = settings_of(p.driver, p.drop_in);
                 net_play_stop();
                 p.lobby->host(o, now_us());
                 p.ready = false;
@@ -312,7 +347,7 @@ void tab_online() {
             ImGui::SameLine();
             if (ImGui::Button("Join code")) {
                 net_play_stop();
-                p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay));
+                p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));
                 p.lobby->join_code(p.code, {p.name}, now_us());
                 p.ready = false;
                 return;
@@ -322,8 +357,12 @@ void tab_online() {
             if (ImGui::Button("Join address")) {
                 std::string err;
                 const Address at = UdpTransport::resolve(p.address, kDefaultHostPort, &err);
-                if (at.family == Address::Family::kNone) p.last_event = err.empty() ? "cannot resolve" : err;
-                else l.join_address(at, {p.name}, now_us());
+                if (at.family == Address::Family::kNone) {
+                    p.last_event = err.empty() ? "cannot resolve" : err;
+                } else {
+                    p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));  // (drop-in as checked)
+                    p.lobby->join_address(at, {p.name}, now_us());
+                }
                 p.ready = false;
             }
             l.browse_lan(true);  // (the list fills while this tab is open)
@@ -370,7 +409,7 @@ void tab_online() {
         int driver = gs.empty() || gs[0] > 2 ? 0 : gs[0];  // (two heroes, 2, shown too)
         if (l.is_host() && st != LobbyState::kRunning) {
             if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0"))
-                l.set_game_settings(settings_of(driver));
+                l.set_game_settings(settings_of(driver, drop_in_of(gs)));
         } else {
             ImGui::Text("Driver: %s", driver == 1 ? "co-pilot (every pad)" : driver == 2 ? "two heroes" : "the host's pad");
         }

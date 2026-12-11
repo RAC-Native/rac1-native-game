@@ -102,3 +102,24 @@ U1 and U2 come first: they are what a player can do, tried with the Online tab a
 (U3) is done once the pages (U4, U5) need the code outside the debug tools.
 
 The launcher's shortcuts (`--join <code>`, `racnative://join/`) come after U5 (online-ui.md 6.4).
+
+## 5. Built
+
+### U1, open a running game (debug tools)
+
+The Online tab (`dev_net_lobby.cpp`) has:
+- **Open this game**: it hosts with two heroes and drop-in on, up to 4 players. Once the host is in its own lobby, it
+  marks itself ready and starts alone at once. The game goes on in lockstep with one player, and every friend who
+  joins later is a drop-in (multi-hero-n.md 14). This is the pause menu's "Open to friends" of section 2, before the page.
+- **Drop-in (join a running game)**: on by default in the tab (off with `RAC1_NET_DROP_IN=0`). It is the sessions'
+  offer: a host's games accept late joiners, and a joiner's session may join a running game. Changing it remakes the
+  idle lobby, so the joins and the LAN list use it.
+
+The scripted runs did this already: `RAC1_NET_AUTO=host RAC1_NET_AUTO_PLAYERS=1 RAC1_NET_DROP_IN=1` starts alone.
+
+Runs requested (headless, every machine `RAC1_NET_DROP_IN=1 RAC1_NET_AUTO_DRIVER=heroes`):
+- (o1) the host `RAC1_NET_AUTO=host RAC1_NET_AUTO_PLAYERS=1`; guest A `join:127.0.0.1` with
+  `RAC1_NET_AUTO_AT=<host's AT + 300>`; guest B with `<host's AT + 900>`. Proof: the host starts alone (`started with 1
+  players`), A and B each join the running game, 0 desyncs to 3000.
+- (o2) the same, A leaving (`RAC1_NET_LEAVE_AT`) before B joins: B takes the freed slot.
+- (o3) windowed: the Online tab's **Open this game** on one window, **Join address** 127.0.0.1 on a second, a while later.
