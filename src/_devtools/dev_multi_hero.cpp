@@ -1269,8 +1269,17 @@ void view_swap_one(bool in) {
 // isolation, its context laid, player 1's view block computed again after), then its cameras and view block put in place
 // for the host's prepare and draw, as the picture's swap does; false when that player has no moby or the game is not in
 // play (the host leaves its part dark). The end: the swap undone, the view setting back
+// Each view's render_frame gets a packet buffer of its own, as a frame does: the frame's start flips the double-buffered
+// packet (sub_002a0858) and puts its first tags (sub_00201040, packet_call_151b60, packet_call_display) before the
+// drawing. Without that, 128d803's views appended to the frame's own chain, already drawn: the host walked both
+// together (the MRP world worker's particles hung, as the old second drawing did) and with four views the chain ran past
+// its buffer (a crash in texture_block_begin), docs/multi-hero-n.md 12.6. The frame's packet words are put back after
+// the view, so the next frame flips as it would have: the other buffer, overwritten here, held the frame before's chain,
+// already shown (pipelining is off while split)
 int g_split_saved_view = 1;
 bool g_split_saved_one = false;
+constexpr uint32_t kPacketWords[] = {0x001611c0u, 0x001611c4u, 0x001611d0u, 0x0015f5f8u, 0x00166c00u - 0x7604};
+uint32_t g_split_packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};
 bool split_view_hook(int v, bool begin) {
     if (begin) {
         Player* p = player(v);
@@ -1279,11 +1288,17 @@ bool split_view_hook(int v, bool begin) {
         g_split_saved_one = g.one_drawing;
         g.view = v;
         g.one_drawing = true;
+        for (size_t i = 0; i < sizeof kPacketWords / sizeof kPacketWords[0]; ++i) g_split_packet[i] = lwu(ovl_xlate_data(kPacketWords[i]));
+        sub_002a0858();
+        sub_00201040();
+        packet_call_151b60();
+        packet_call_display();
         render_frame();
         view_swap_one(true);
         return true;
     }
     view_swap_one(false);
+    for (size_t i = 0; i < sizeof kPacketWords / sizeof kPacketWords[0]; ++i) sw(ovl_xlate_data(kPacketWords[i]), g_split_packet[i]);
     g.view = g_split_saved_view;
     g.one_drawing = g_split_saved_one;
     return true;

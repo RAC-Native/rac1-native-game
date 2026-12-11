@@ -343,3 +343,23 @@ In (k) the guest left during the level change. At level 2's first play frame (ti
 2's records. `retire` tests each address against the level's records before retiring it, so it wrote nothing; but
 the pointer was stale and the line wrong. Now a gone player whose moby is from an earlier level (its `loads` not the
 current) just drops it, with no retire and no line.
+
+### 12.6 Runs of 128d803: each view needs its own packet buffer
+
+`r128_report.txt`. (l) `SPLIT=2` hung at about game frame 23: the MRP world worker spun in particles_vu1, as the old
+second drawing did. (m) `SPLIT=4` crashed in `texture_block_begin` (render_frame_overlay) reading 0x10000000. (n), the
+same run without split, ran at 60 fps.
+
+One cause fits both. A frame's start (overlay_frame) flips the double-buffered packet (`sub_002a0858`) and puts its
+first tags (`sub_00201040`, `packet_call_151b60`, `packet_call_display`) before the mode's update draws. The extra
+views called `render_frame` without that. So each view's packets went on after the frame's own chain, which the host
+had already drawn. The host then walked both chains as one: the particles' VU1 program read the first chain's data
+over again, and the worker spun. With four views the chain ran past its buffer into the tables after it, hence the
+crash.
+
+Now `split_view_hook` starts each view as a frame does: it flips and puts the first tags. After the view is drawn it
+puts back the frame's packet words (0x1611c0, 0x1611c4, 0x1611d0, 0x15f5f8, 0x15f5fc), so the next frame flips as it
+would have. The other buffer, overwritten by the view, held the frame before's chain. That chain was already shown,
+since pipelining is off while split.
+
+Rerun requested: (l), (m), and (n) as the comparison (the sim hashes at 600, 1200 and 1800 equal to the no-split run's).
