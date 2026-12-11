@@ -1186,3 +1186,29 @@ the mode changes during them (or to make `cutscene_start` act on player 1 whiche
 
 Runs requested: a windowed play (or a sim-input recipe that reaches a Veldin cutscene) with two heroes: player 2 not
 seen in the scene, put beside player 1 after it; net pv1 through a scene: 0 desync.
+
+## 38. The runs of 8ab3994 / 5f93aa2, and testing aids
+
+The PC runs (`r5f_report.txt`):
+- **Nearest player (section 36) works.** Defaults clean everywhere. With `P2=idle`, 240,894 moby updates ran with player
+  2's context and there were 93,846 context changes. With `P2=mirror`, player 2 picked up 5 bolts and player 1 picked
+  up 11. Net pv1 had 0 desyncs, with the bolts equal on both machines (3 and 13). Windowed heroes-own ran at
+  59.1 / 55.7 fps.
+- **A crash with `P2=mirror RAC1_MULTIHERO_TARGET=p1`** at about frame 3480 on Novalis, on both builds: "Pointer
+  resolution out of bounds 0x3e774000" in `pose_blend_list` <- `moby_pose_capture` <- `moby_anim_set` <-
+  `peckbot_update_l1`. The capture works in the scratchpad from the peckbot's own animation frames (+0x68 / +0x6c): its
+  lists at 0x70003c00 are overrun by joint records (S + joint byte * 64) only when those frames are wrong, so the
+  peckbot's animation words were wrong. With `p1` the moby pass is the one of 20585a3, so the cause is older than
+  section 36. Asked for: the same run on 20585a3; at the throw, the peckbot's record (0x100 bytes, `moby_anim_set`'s
+  first argument), its class pointer's words and +0x68 / +0x6c; and the slots player 2 took (now printed at placing).
+- **The counters by player 2's frames.** The 600-frame line counts game frames, which differ between machines (68 apart
+  in pv1). A line every 600 of player 2's frames since its placing, the same frames everywhere, now prints:
+  `player 2 frame N: mobys updated with player 2 .., context changes ..; bolts player 2 .., player 1 ..; health ..;
+  after-scene moves ..`.
+- **The placing printed**: `player 2 placed: moby 0x.., item copies 0x.. (of 0x.., class n) ...`.
+- **A scene to test the parking** (section 37): Veldin's only scene is the arrival, before player 2 is placed, and a
+  level change places player 2 again. `RAC1_MULTIHERO_SCENE_AT=<scene>@<n>` starts the level's scene `<scene>` with
+  `cutscene_start` at player 2's n-th frame since placing, once, with player 1's context in place, on every machine at
+  the same frame. Which scene numbers a level has is the level's table; 0 and 1 are the first to try.
+- **A level change over the network** (`RAC1_GOTO` changes only the host's level) is not there yet: it needs the level
+  change sent as a lockstep event. Noted for the next network step.
