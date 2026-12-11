@@ -113,8 +113,13 @@ void lobby_frame() {
     g_lobby_pumped = true;
     Lobby& p = lobby();
     p.lobby->update(now_us());
-    // (U2: refused by a running game for its level, this machine went there: the same join again)
-    if (p.rejoin != 0 && (p.lobby->state() == LobbyState::kEnded || p.lobby->state() == LobbyState::kIdle) && net_play_travel_done()) {
+    // (U2: refused by a running game for its level, this machine went there: the same join again. The refusal ends the
+    // session inside the game's play (net_play leaves it while it drives the session), so the lobby may still say running
+    // with its session ended: run u5a, the Multiplayer page's LAN join never joined again)
+    const LobbyState ls = p.lobby->state();
+    const bool over = ls == LobbyState::kEnded || ls == LobbyState::kIdle ||
+                      (ls == LobbyState::kRunning && (p.lobby->session() == nullptr || p.lobby->session()->ended()));
+    if (p.rejoin != 0 && over && net_play_travel_done()) {
         net_play_stop();
         p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));
         p.ready = false;

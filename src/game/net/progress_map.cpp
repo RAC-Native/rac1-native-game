@@ -122,6 +122,18 @@ bool in_play() { return !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015
 
 }  // namespace
 
+void progress_map_apply(uint16_t kind, uint32_t id, uint64_t value, unsigned long long game_frame, const char* why) {
+    if (!known(kind, id)) return;
+    if (g.shadow.size() != watched().size()) progress_map_reset();
+    set_byte(kind, id, static_cast<uint8_t>(value));
+    ++g.stats.applied;
+    std::fprintf(stderr, "[free] game frame %llu: applied kind %u id %u value %llu (%s)\n", game_frame, kind, id,
+                 static_cast<unsigned long long>(value), why);
+    const auto& w = watched();
+    for (size_t i = 0; i < w.size(); ++i)
+        if (w[i].kind == kind && w[i].id == id) g.shadow[i] = read_byte(kind, id);
+}
+
 std::vector<Merge> progress_kinds() { return std::vector<Merge>(kKinds, Merge::kOr); }
 
 void progress_map_reset() {

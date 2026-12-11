@@ -608,3 +608,25 @@ Runs: (f4c1) f4b's two machines plus `RAC1_FREE_BOARD_AT=2@1500` on both: the gu
 host plays on with one hero, 0 desync until the guest left; (f4c2) the same with `1@1500`: the host boards, the guest
 plays on alone (`room 1 left`); (f4c3) three machines on one planet, `1@1500`: the two guests form room 2 or 3 after about
 60 frames and play on together.
+
+### 14.6 Built: F4d, progress inside a room (rac1)
+
+Inside a room every machine plays the same world, so an event from elsewhere must change it at the same tick everywhere.
+
+- Only the room's host polls the events (Progress) while in a room (`room_give_events`): each gets a number 1..31 (round),
+  goes to every member as `kMsgApply` (u8 number, u16 kind, u32 id, u64 value; reliable, relayed by the session's host
+  between guests), and the room host's records carry the last number given (record byte 6, bits 2..6; bits 0, 1 and 7
+  keep their meaning). At most 24 in flight; the rest wait in Progress.
+- Every machine (the room host too), after a tick's records: the events from its last applied number up to the one the
+  room host's record carries are applied in order (`room_seq_take` -> `progress_map_apply`, which also takes the byte's
+  look so it is not recorded back). An event not arrived yet holds that tick (its records kept, the frame not run) until
+  it has.
+- A member's first records in a room only take the number (what came before is in the state it received). A newly
+  admitted member is sent the events numbered and not applied yet.
+- The other members do not poll while in the room: their queue is applied when they are alone again (OR merges: an event
+  applied twice changes nothing).
+
+Run (f4d): f4b's two machines in one room plus a third machine elsewhere (another planet, alone) with
+`RAC1_PROGRESS_POKE=1800:0:4:1`: the room's two machines log `applied kind 0 id 4 value 1 (from another room, at the
+room's tick)` at the same game frame relative to their tick, 0 desync, 0x14bec4 = 1 on all three.
+

@@ -48,6 +48,7 @@ uint64_t host_vsyncs();  // (orig_main.cpp)
 namespace rac1::mp {
 
 void room_end(const char* why);  // (F4b, below: outside the unnamed namespace)
+void room_send_pending(uint8_t member);  // (F4d, below)
 
 AutoFrameHook g_auto_frame = nullptr;
 
@@ -85,6 +86,9 @@ enum : uint32_t {
     kMsgJoin,                            // host -> the other guests (a block), drop-in, before the join's tick is complete:
                                          // u32 the tick, u32 the member, u32 n + n bytes of sound table, then a kMsgParts body (the
                                          // newcomer's part): what every machine does at that tick (docs/multi-hero-n.md 14)
+    kMsgApply,                           // a room's host -> its members (free mode, F4d): u8 seq, u16 kind, u32 id, u64 value: a
+                                         // progress event from elsewhere, applied at the tick whose room-host record first
+                                         // carries seq (record byte 6 bits 2..6; docs/multiplayer-modes.md 14.6)
 };
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
@@ -233,6 +237,13 @@ struct Play {
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
     std::vector<uint8_t> room_members;   // the room host's: its members (itself first)
     std::map<int, unsigned long long> boarded;  // F4c: heroes gone to the ship, by the game frame (its zeros a few ticks on)
+    // F4d: a room's progress events, numbered 1..31 round (0 never: the first records' number is only taken)
+    std::map<uint8_t, ProgressEvent> room_events;  // by seq: known, not applied yet
+    uint8_t seq_given = 0;               // the room host's: the last number given to an event (its records carry it)
+    uint8_t seq_applied = 0;             // every machine's: the last number applied
+    bool seq_known = false;              // the room's first records seen (a newcomer takes the number they carry)
+    std::vector<uint8_t> held_all;       // the records of a tick held for an event not arrived yet
+    uint32_t held_tick = 0;
     int32_t room_level = -1;             // the level the arrival rule looked at last, and since when it is there quiet
     unsigned long long room_level_since = 0;
     std::string room_end_why;            // a room's end asked (in an event): done at the next frame boundary (room_end_now)
@@ -330,6 +341,10 @@ void reset_locked() {
     g.room_host = kNoMember;
     g.room_members.clear();
     g.boarded.clear();
+    g.room_events.clear();
+    g.seq_given = g.seq_applied = 0;
+    g.seq_known = false;
+    g.held_all.clear();
     g.room_level = -1;
     g.room_level_since = 0;
     g.room_end_why.clear();
@@ -423,6 +438,7 @@ void on_event(const SessionEvent& e) {
                         break;
                     }
                     g.room_members.push_back(e.member);
+                    room_send_pending(e.member);  // (F4d: the events numbered, not applied yet)
                     std::printf("[free] game frame %llu: member %u admitted to room %u\n", g.game_frame, static_cast<unsigned>(e.member),
                                 static_cast<unsigned>(g.room));
                     std::fflush(stdout);
@@ -449,6 +465,13 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&tick, e.data.data(), 4);
                 std::memcpy(&member, e.data.data() + 4, 4);
                 g.join_bodies[{tick, member}] = e.data;
+            } else if (e.type == kMsgApply && g.room != 0 && !lead() && from_lead(e) && e.data.size() >= 15) {
+                ProgressEvent ev;
+                const uint8_t seq = e.data[0];
+                std::memcpy(&ev.kind, e.data.data() + 1, 2);
+                std::memcpy(&ev.id, e.data.data() + 3, 4);
+                std::memcpy(&ev.value, e.data.data() + 7, 8);
+                if (seq >= 1 && seq <= 31) g.room_events[seq] = ev;
             } else if (e.type == kMsgClock && !lead() && from_lead(e) && e.data.size() >= 8) {
                 std::memcpy(&g.clock_base, e.data.data(), 8);
             } else if (e.type == kMsgRetry && !lead() && from_lead(e) && e.data.size() >= 4) {
@@ -1483,6 +1506,10 @@ void room_end_now(unsigned long long game_frame) {
     g.room_host = kNoMember;
     g.room_members.clear();
     g.boarded.clear();
+    g.room_events.clear();
+    g.seq_given = g.seq_applied = 0;
+    g.seq_known = false;
+    g.held_all.clear();
     g.room_end_why.clear();
     g_lead_slot = 0;
     g.driver = NetDriver::kFree;
@@ -1545,6 +1572,64 @@ bool room_board(int who, unsigned long long game_frame) {
     return false;
 }
 
+// ---- F4d: progress inside a room (docs/multiplayer-modes.md 14.6) ----
+
+uint8_t seq_next(uint8_t s) { return static_cast<uint8_t>(s % 31 + 1); }
+
+void room_send_event(uint8_t member, uint8_t seq, const ProgressEvent& ev) {
+    uint8_t b[15];
+    b[0] = seq;
+    std::memcpy(b + 1, &ev.kind, 2);
+    std::memcpy(b + 3, &ev.id, 4);
+    std::memcpy(b + 7, &ev.value, 8);
+    g.session->send(member, Channel::kReliable, kMsgApply, b, sizeof b);
+}
+
+// the room's host, before a frame in play: the events other machines made (polled from Progress) numbered and sent to the
+// room's members; its next records carry the last number, and every machine applies them at the tick those records make
+// (room_seq_take). At most 24 in flight (the number is 5 bits); the rest wait in Progress
+void room_give_events() {
+    if (g.room == 0 || !lead() || !g.progress || g.phase != Phase::kPlaying) return;
+    ProgressEvent ev;
+    while ((g.seq_given + 31 - g.seq_applied) % 31 < 24 && g.progress->poll(ev)) {
+        g.seq_given = seq_next(g.seq_given);
+        g.room_events[g.seq_given] = ev;
+        for (uint8_t m : g.room_members)
+            if (m != g.session->member()) room_send_event(m, g.seq_given, ev);
+    }
+}
+
+// a newly admitted member: the events numbered and not applied yet (later ones reach it as a member)
+void room_send_pending(uint8_t member) {
+    for (const auto& [seq, ev] : g.room_events) room_send_event(member, seq, ev);
+}
+
+// after a tick's records, on every machine of a room: the numbers the room host's record carries. `apply` false: only
+// whether every event up to it is known here (false: hold the tick until it arrives); true: applied, in order
+bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_frame, bool apply) {
+    if (g.room == 0 || !g.free_mode || g.driver != NetDriver::kHeroes) return true;
+    const size_t at = static_cast<size_t>(slot_of_hero(1)) * kRecord + 6;
+    if (at >= all.size()) return true;
+    const uint8_t seq = static_cast<uint8_t>((all[at] >> 2) & 31);
+    if (!g.seq_known) {  // (the room's first records here: what they carry is in the state already)
+        if (!apply) return true;
+        g.seq_known = true;
+        g.seq_applied = seq;
+        g.room_events.clear();
+        return true;
+    }
+    for (uint8_t s = g.seq_applied; s != seq;) {
+        s = seq_next(s);
+        auto it = g.room_events.find(s);
+        if (it == g.room_events.end()) return false;
+        if (!apply) continue;
+        progress_map_apply(it->second.kind, it->second.id, it->second.value, game_frame, "from another room, at the room's tick");
+        g.room_events.erase(it);
+        g.seq_applied = s;
+    }
+    return true;
+}
+
 // free mode, alone, each frame: the arrival rule (14.1). On a planet in play for 60 frames, with the directory naming
 // another member there: its room's host is joined; or, everyone there alone, the lowest member forms the room (the
 // others join it once the directory says so)
@@ -1598,6 +1683,7 @@ bool net_game_frame(unsigned long long game_frame) {
     room_end_now(game_frame);  // (F4b: a room's end asked in an event)
     if (g.free_mode) {  // (free: the progress seen before the frame; applied only alone: in a room at a tick, F4d)
         progress_map_frame(*g.progress, game_frame, g.room == 0);
+        room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
     }
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
@@ -1718,6 +1804,7 @@ bool net_game_frame(unsigned long long game_frame) {
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty()) make_record(mine.data(), g.driver == NetDriver::kHeroes);
+        if (!mine.empty() && g.room != 0 && lead()) mine[6] |= static_cast<uint8_t>(g.seq_given << 2);  // (F4d: the events' number)
         // (heroes: this machine's other local players, each from its own source, docs/multi-hero-n.md 13; other drivers:
         // one pad here, the others idle)
         for (size_t i = 1; i < mine.size() / kRecord && g.driver == NetDriver::kHeroes; ++i) {
@@ -1728,13 +1815,24 @@ bool net_game_frame(unsigned long long game_frame) {
         ls.submit(mine.data());
     }
     std::vector<uint8_t> all;
-    const uint32_t tick = ls.tick();
-    if (!ls.advance(all)) {
+    uint32_t tick = ls.tick();
+    if (!g.held_all.empty()) {  // (F4d: a tick held for an event: its records again)
+        all.swap(g.held_all);
+        tick = g.held_tick;
+    } else if (!ls.advance(all)) {
         ++g.stalls;
         std::this_thread::sleep_for(std::chrono::microseconds(500));  // (a headless run waits here for the others' records)
         return false;
     }
+    if (!room_seq_take(all, game_frame, false)) {  // (F4d: an event the tick applies has not arrived: held until it has)
+        g.held_all.swap(all);
+        g.held_tick = tick;
+        ++g.stalls;
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        return false;
+    }
     apply_records(all, ls.slot_count(), g.driver);
+    room_seq_take(all, game_frame, true);  // (F4d: the room's events at this tick, on every machine)
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
     vsyncs_check(tick);   // (testing: the game's IOP steps of each game frame, multi-hero-n.md 14.18)
     iop_trace_at(tick);   // (testing: RAC1_NET_IOP_TRACE, 14.23)

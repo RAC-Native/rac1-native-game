@@ -27,6 +27,9 @@ void progress_map_reset();
 // that grew since the last look recorded, then the testing poke (RAC1_PROGRESS_POKE=frame:kind:id:value: the byte set as
 // the game would set it, so that the next look records it)
 void progress_map_frame(rac::net::Progress& progress, unsigned long long game_frame, bool apply = true);
+// an event applied now, as the game's own code would set the byte (and the byte's last look taken after it, so it is not
+// recorded back): F4d, a room's event at its tick on every machine of the room. `why` names it in the log
+void progress_map_apply(uint16_t kind, uint32_t id, uint64_t value, unsigned long long game_frame, const char* why);
 // counters for the status and the log
 struct ProgressMapStats {
     uint64_t recorded = 0, applied = 0;

@@ -304,6 +304,13 @@ Runs requested:
 - (u5d) as u5a with the guest's `100:save:0` (a slot with weapons and bolts on the guest's card): the slot line says
   6 of 6 sections; once joined, player 2 has that save's bolts and weapons on both machines (the 600-frame counters line).
 
+Run u5a on cc4bd19 (host on Novalis, the guest's LAN join from level 0): refused for its level, the guest went to level 1
+and was quiet there, but never joined again. The refusal ends the session inside the play (net_play leaves it while it
+drives the session), so the LobbyModel still said running and `lobby_frame`'s rejoin waited for an ended or idle lobby
+for ever; the scripted path (dev_net_lobby) does not look at the lobby's state. Fixed in `net_lobby.cpp`: a running lobby
+whose session has ended counts as over. Rerun u5a as before: "joining again, on the host's level" after the quiet line,
+then the join and 0 desync.
+
 ### U6, first part: the page's texts in five languages (2026-12-11)
 
 `src/game/net/mp_texts.{h,cpp,inc}`: every text of the Multiplayer page (about 60) in English, French, German, Spanish
