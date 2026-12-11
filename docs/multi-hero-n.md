@@ -670,3 +670,28 @@ Runs requested (shipwalk, player 2 placed about frame 780):
   them, play again after.
 - (s4n) the same headless with RAC1_RAMHASH, against the same without SPLIT and with `RAC1_MULTIHERO_ISOLATE=1`: equal
   (the menu switch is in both).
+
+### 12.20 Runs of 559efa0: the menu opens, but player 2 cannot close it; headless, player 2 is not placed on Novalis
+
+(s4), windowed: `game frame 1081: player 2's Start: the pause menu is that player's`, and the menu filled the window
+from then to the run's end at 1600: no `menu closed` line. Two causes, both 559efa0's:
+
+- An extra player's packet is read only in its hero's frame (`extra_heroes`, play only). In the menu that frame does not
+  run, so the packet that pad 1 was given stayed the one from the frame of the Start: the player could not move in the
+  menu at all, with a gamepad either. Now `dev_multi_hero_pad` reads the menu player's packet itself while out of play.
+- The testing switch counted the player's gameplay frames (`since_place`), which stop in the menu: its second Start
+  (360) never came. It now counts every game frame since the player was placed (`Player::pad_frames`).
+
+Over the network the packet is the record's, set before every frame in any mode: unchanged.
+
+(s4n), headless: player 2 was placed on Veldin at 20, but not on Novalis after the load at about 760: at 1357
+`not placed for 600 frames after a load: game mode 2`. Windowed it was placed at 780. So headless the game stays in a
+scene (mode 2) on Novalis. The hashes were equal, but they did not test the menu. The line now repeats every 600 frames
+and names the level and the dialog words (`0x151720`, `0x1516ec`: a dialog or stream that never ends would show there).
+
+Runs requested:
+
+- (s4) again, `RAC1_MULTIHERO_P2_START=300,420` (game frames about 1080 and 1200), shots at about 1150, 1220 and 1300:
+  the menu, then play again, with both log lines.
+- (s4h) the s4n command headless with `RAC1_MULTIHERO_P2=idle` and with `=mirror`, no START: does player 2 get placed on
+  Novalis, and what do the not-placed lines say.

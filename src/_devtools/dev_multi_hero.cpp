@@ -118,7 +118,8 @@ struct Player {
     uint32_t moby = 0;            // its moby (0: none on this level)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and this player's copies: place)
     bool scene_seen = false;      // a scene (mode 2 / 6) since its last play frame (section 37)
-    bool start_down = false;      // its Start held in its last packet (the menus, multi-hero-n.md 12.19)
+    bool start_down = false;
+    unsigned long long pad_frames = 0;  // its game frames since placed, every mode (the menu's too: RAC1_MULTIHERO_P<n>_START)      // its Start held in its last packet (the menus, multi-hero-n.md 12.19)
     std::vector<unsigned long long> start_at;  // testing, RAC1_MULTIHERO_P<n>_START: its frames (since placed) with Start held
     // the network (docs/multi-hero-n.md 11): its machine's records carry a presence bit; seen once, then absent: its
     // machine left (the host's zeros from the tick it chose, the same on every machine). Gone, its mobys are retired at
@@ -496,6 +497,7 @@ bool place(Player& p) {
     std::memcpy(p.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
     ++p.placed;
     p.since_place = 0;
+    p.pad_frames = 0;
     // (a placing after the first on a level follows a level load: a level change, or player 1's death, whose restart is a
     // level setup: overlay_frame_end)
     std::fprintf(stderr, "[multihero] game frame %llu: player %d placed: moby 0x%08x (moby 0 0x%08x), %zu items copied, level %d, "
@@ -552,7 +554,7 @@ void read_packet(Player& p) {
         }
     }
     for (unsigned long long f : p.start_at)  // (testing: Start held two frames at each)
-        if (p.since_place == f || p.since_place == f + 1) p.packet[0] = static_cast<uint8_t>(p.packet[0] & ~0x08u);
+        if (p.pad_frames == f || p.pad_frames == f + 1) p.packet[0] = static_cast<uint8_t>(p.packet[0] & ~0x08u);
 }
 
 // an extra player's context in place (or back out): the ranges, then the two mobys' records. Its own inverse: player 1
@@ -2270,10 +2272,12 @@ void dev_multi_hero(unsigned long long game_frame) {
         // (after a level load the player waits to be placed again: if that takes long, why; the network's run of 530a591
         // placed it on no machine after a change to level 2, section 41)
         if (p.placed != 0 && lvd::registry_loads() != p.loads) {
-            if (++p.unplaced_frames == 600)
-                std::fprintf(stderr, "[multihero] game frame %llu: player %d not placed for 600 frames after a load: game mode %d, "
-                                     "player 1 health %d, spawns refused %llu\n",
-                             game_frame, p.number, lw(OV(0x0015f5c4)), static_cast<int32_t>(hero_view().health), p.refused);
+            if (++p.unplaced_frames % 600 == 0)  // (every 600 frames: what the game waits on; the headless s4n run, 12.20)
+                std::fprintf(stderr, "[multihero] game frame %llu: player %d not placed for %llu frames after a load: game mode %d, "
+                                     "level %d, player 1 health %d, spawns refused %llu, dialog 0x%08x 0x%08x\n",
+                             game_frame, p.number, static_cast<unsigned long long>(p.unplaced_frames), lw(OV(0x0015f5c4)),
+                             lw(0x0015ed84), static_cast<int32_t>(hero_view().health), p.refused, lw(OV(0x00151720)),
+                             lw(OV(0x001516ec)));
         } else {
             p.unplaced_frames = 0;
         }
@@ -2512,6 +2516,8 @@ void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
 void dev_multi_hero_pad(uint8_t packet[6]) {
     if (g.on != 1) return;
     const int32_t mode = lw(OV(0x0015f5c4));
+    for (Player& p : g.ex)
+        if (p.moby != 0) ++p.pad_frames;
     if (g.menu_player == 0 && mode == 0) {
         for (Player& p : g.ex) {
             const bool down = (p.packet[0] & 0x08) == 0;  // (Start, active low)
@@ -2533,7 +2539,10 @@ void dev_multi_hero_pad(uint8_t packet[6]) {
         g.menu_player = 0;
         return;
     }
-    if (mode != 0) g.menu_open = true;
+    if (mode != 0) {
+        g.menu_open = true;
+        read_packet(*mp);  // (out of play the extra heroes' frames do not run, nor their packets' reading: the menu's own, 12.20)
+    }
     if (mode == 0 && (g.menu_open || --g.menu_wait < 0)) {  // (back in play, or never opened)
         std::fprintf(stderr, "[multihero] game frame %llu: player %d's menu %s: pad 1 is player 1's again\n", g.game_frame, g.menu_player,
                      g.menu_open ? "closed" : "did not open");
