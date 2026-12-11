@@ -2671,7 +2671,7 @@ void dev_multi_hero(unsigned long long game_frame) {
     }
 }
 
-void dev_multi_hero_net(int local_player, int players) {
+void dev_multi_hero_net(int local_player, int players, bool own) {
     // (the session's players, exactly: a machine's own RAC1_MULTIHERO count must not add players the others lack)
     players = std::max(2, std::min(players, kMaxPlayers));
     players_up_to(players);
@@ -2683,9 +2683,15 @@ void dev_multi_hero_net(int local_player, int players) {
     // each machine its own player's HUD only with RAC1_MULTIHERO_HUD=own (testing): hud_update keeps its own counters
     // (0x15fab8, the table at 0x17dc58: docs/multi-hero.md 9), which would then differ between the machines; whether the
     // simulation reads them is the census's question (section 13), so by default every machine shows player 1's HUD
-    g.hud_player = g.hud_own ? local_player : 1;
+    // `own` (a drop-in game, the menus' way: docs/multiplayer-menus.md 5): both are each machine's own by default, as
+    // confirmed in N3's and drop-in's runs; the switches still choose (RAC1_MULTIHERO_NET_VIEW=1, RAC1_MULTIHERO_HUD=1:
+    // player 1's)
+    const char* hv = std::getenv("RAC1_MULTIHERO_HUD");
+    const bool hud_own = hv != nullptr ? g.hud_own || std::strcmp(hv, "own") == 0 : own;
+    g.hud_own = hud_own;
+    g.hud_player = hud_own ? local_player : 1;
     const char* nv = std::getenv("RAC1_MULTIHERO_NET_VIEW");
-    g.view = nv != nullptr && std::strcmp(nv, "own") == 0 ? local_player : 1;
+    g.view = (nv != nullptr ? std::strcmp(nv, "own") == 0 : own) ? local_player : 1;
     // (one drawing per machine, and on every machine the same isolation of what the drawing writes, whichever view it
     // draws: a machine does not know which view the others show, so the isolation is always on over the network)
     g.one_drawing = true;

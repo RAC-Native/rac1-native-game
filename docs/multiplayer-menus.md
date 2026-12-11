@@ -160,3 +160,24 @@ Runs requested (headless, `RAC1_NET_AUTO_DRIVER=heroes`):
   goes there, joins again, 0 desyncs; the host never held longer than a moment.
 - (u3) from the title: as (u2), the guest with `RAC1_BOOT=1` (the boot, no level asked) and AT 300. Proof: it skips to
   level 2 and joins, 0 desyncs.
+
+Results (rac1 adac8c6, engine fed0bd3):
+- (o3) windowed with the hooks: three windows, P2 joined at host tick 1163 and P3 at 1214, 0 desyncs, 59.9-60 fps,
+  no audio underruns. Two issues: the guests drew player 1's view and HUD (only `RAC1_MULTIHERO_NET_VIEW=own` gave
+  the own view), and the host was held ~780 frames at the first join while the newcomer waited for a quiet frame
+  (`waiting for a quiet frame ... to send the hashes`).
+- (u1) the guest went to level 2 by itself and joined there, 0 desyncs (to tick 1799, the run's cap).
+- (u2) refused at 900, travelled, joined again at host tick 1774, 0 desyncs, the host held 0/24/68 around the join.
+- (u3) from the title to level 2, joined at host tick 1220, 0 desyncs.
+
+Changes after them:
+- **Own view and HUD by default in a drop-in game** (the menus' way): `dev_multi_hero_net(..., own)`. Each machine
+  draws its own player's view and HUD, as confirmed in N3's and drop-in's runs. `RAC1_MULTIHERO_NET_VIEW` and
+  `RAC1_MULTIHERO_HUD` still choose when set (`1`: player 1's). A game without drop-in keeps player 1's by default.
+- **A drop-in newcomer sends its hashes without waiting for a quiet frame**, only for the end of a level load: the
+  running game is held for it from its join's tick, and the transfer replaces its whole state (a cutscene or dialog
+  included). The start's guests keep the quiet wait.
+- The `joining the host again` line shows the frame it is printed at.
+
+Reruns requested: (o3) again (expect each window its own view and HUD, the host held only briefly at each join) and
+(u2), (u3) (0 desyncs).

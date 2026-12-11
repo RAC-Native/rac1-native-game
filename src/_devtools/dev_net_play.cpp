@@ -278,6 +278,7 @@ struct Travel {
     bool asked = false;                 // its change asked (the boot's skip or the game's level change): the load under way
     uint32_t quiet = 0;                 // game frames in a row on that level, in play and quiet
     bool rejoin = false;                // a drop-in refusal: the lobby joins again once there (net_play_travel_done)
+    unsigned long long frame = 0;       // (the game frame of the last step: the log's)
 };
 Travel g_travel;
 bool travel_on() {
@@ -753,6 +754,7 @@ bool transfer_quiet() {
 // own level change (0x24d430 then 0x28eeb0, the Levels tab's), once. Then it counts the quiet frames there
 void travel_step(unsigned long long game_frame) {
     if (g_travel.level < 0 || ee_thread_suspended()) return;
+    g_travel.frame = game_frame;
     const int32_t level = g_travel.level;
     if (boot_active()) {
         if (!g_travel.asked) {
@@ -800,7 +802,7 @@ void enter_playing() {
     std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
     std::fflush(stdout);
     if (g.driver == NetDriver::kHeroes) {
-        dev_multi_hero_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes));
+        dev_multi_hero_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes), g.drop_in);
         std::vector<int> mine;  // (this machine's local players, N6: two or more in split screen)
         for (uint8_t slot : g.lockstep->local_slots())
             if (slot + 1 <= kMaxHeroes) mine.push_back(slot + 1);
@@ -1214,7 +1216,7 @@ bool net_play_travelling() { return g_travel.level >= 0 && g_travel.rejoin; }
 
 bool net_play_travel_done() {
     if (!g_travel.rejoin || !travel_there()) return false;
-    std::printf("[net] game frame %llu: joining the host again\n", g.game_frame);
+    std::printf("[net] game frame %llu: joining the host again\n", g_travel.frame);
     std::fflush(stdout);
     g_travel = Travel{};
     return true;
@@ -1258,7 +1260,10 @@ bool dev_net_game_frame(unsigned long long game_frame) {
                 guest_send_hashes();
                 return false;
             }
-            if (!transfer_quiet() || game_frame < g.send_after) {
+            // (a drop-in newcomer only waits out a level load: the running game is held for it from its join's tick, and
+            // the transfer replaces its whole state, a cutscene or dialog included. o3 held the host ~780 frames on the
+            // quiet wait, multiplayer-menus.md 5)
+            if (!(g.drop_in ? ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 : transfer_quiet()) || game_frame < g.send_after) {
                 if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the hashes";
                 g.waited_quiet = true;
                 return true;

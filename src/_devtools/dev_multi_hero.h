@@ -46,7 +46,9 @@ void dev_multi_hero(unsigned long long game_frame);
 // the host's, at most 4: docs/multi-hero-n.md N3), each driven by dev_multi_hero_net_packet;
 // `local_player` (1 the host, the guests 2..: its slot + 1) the view this machine draws. Call before the first played
 // frame, on every machine, so that the extra players are placed at the same frame everywhere.
-void dev_multi_hero_net(int local_player, int players = 2);
+// `own`: each machine draws its own player's view and HUD unless RAC1_MULTIHERO_NET_VIEW / RAC1_MULTIHERO_HUD say
+// otherwise (a drop-in game, docs/multiplayer-menus.md 5); false: player 1's unless they say "own"
+void dev_multi_hero_net(int local_player, int players = 2, bool own = false);
 // player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
 void dev_multi_hero_net_packet(int player, const uint8_t packet[6]);
 // this machine's local player `local_index` (1..3; 0 is the host's own pad) over the network: its packet now, from its
