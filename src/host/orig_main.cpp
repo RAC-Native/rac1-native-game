@@ -256,9 +256,16 @@ void debug_tools_gate_args(int argc, char** argv) {
         if (argv[i] != nullptr && std::strcmp(argv[i], "--debug-tools") == 0) g_debug_tools = true;
     g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr;
     if (g_test_switches) return;
+    // the setup mode (--setup / -s) keeps RAC1_MODS_DIR: a tool (the engine's editor, its cooker) composes a mods folder
+    // that is not the game's own; the game itself, in a window, still drops it (docs/mods.md)
+    bool setup = false;
+    for (int i = 1; argv != nullptr && i < argc; ++i)
+        if (argv[i] != nullptr && (std::strcmp(argv[i], "--setup") == 0 || std::strcmp(argv[i], "-s") == 0)) setup = true;
     std::vector<std::string> drop;
     for (const std::string& name : rac1::platform::environment_names("RAC1_"))
-        if (std::none_of(std::begin(PLAYER_ENV), std::end(PLAYER_ENV), [&name](const char* n) { return name == n; })) drop.push_back(name);
+        if (std::none_of(std::begin(PLAYER_ENV), std::end(PLAYER_ENV), [&name](const char* n) { return name == n; }) &&
+            !(setup && name == "RAC1_MODS_DIR"))
+            drop.push_back(name);
     for (const std::string& n : drop) {
         std::fprintf(stderr, "[orig] %s ignored: testing switches need --debug-tools (or RAC1_DEBUG_TOOLS=1)\n", n.c_str());
         rac1::platform::unset_environment(n.c_str());

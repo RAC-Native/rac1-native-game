@@ -325,7 +325,8 @@ What the code does today (`texture_mods.cpp`, `mods.cpp` and the renderers that 
 - **A headless run is the original.** The tests and the reference checks never look at the mods unless `RAC1_MODS=1`.
 - **`RAC1_MODS=0`** turns every mod off, and the Mods page is not there in that run.
 - **`RAC1_TEX_DUMP` and `RAC1_MODS_DIR` need the debug tools** (or a headless run): without them the game removes
-  them from its environment. `RAC1_MODS` and `RAC1_MODS_FILE` always work.
+  them from its environment. `RAC1_MODS` and `RAC1_MODS_FILE` always work, and so does `RAC1_MODS_DIR` for the setup
+  (`--setup --level-mod <folder>` composes the mod from that folder: what a level editor's cook does).
 - **The mods folder is relative** to the folder the game is started from.
 - **The font** has the plain ASCII letters only: a mod's name, author or description in other characters shows `?`.
 
