@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -156,17 +157,60 @@ struct State {
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
 } g;
 
+// The two heroes' own costs (docs/multi-hero.md 45), summed in ns and printed every 600 game frames as ms per frame:
+// player 2's frame (extra_heroes: the swaps, its hero and camera, the deaths' check), the moby pass's context changes
+// (moby_update_hook), the drawing's preparation and its undoing (the isolation, player 2's laid context, the parking,
+// the own view's cameras), and the drawing itself between them
+struct Costs {
+    uint64_t p2 = 0, mobys = 0, pre = 0, post = 0, draw = 0, frames = 0;
+    std::chrono::steady_clock::time_point draw_from{};
+} g_cost;
+struct CostScope {
+    uint64_t& into;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    explicit CostScope(uint64_t& i) : into(i) {}
+    ~CostScope() {
+        into += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+    }
+};
+
 // the bytes of `n` at EE `a` exchanged with `buf` (through the accessors: the journals see the writes)
+// (by the page: a pointer from the accessors for each piece within a 4 KB page, so a journal still saves the pages
+// written, then memcpy. The byte-by-byte loops before cost about 4 accessor calls a byte, and the moby pass's context
+// changes run this over some 85 KB each: docs/multi-hero.md 45)
 void exchange(uint32_t a, std::vector<uint8_t>& buf) {
-    for (uint32_t i = 0; i < buf.size(); ++i) {
-        const uint8_t v = lbu(a + i);
-        sb(a + i, buf[i]);
-        buf[i] = v;
+    uint8_t tmp[0x1000];
+    for (size_t i = 0; i < buf.size();) {
+        const uint32_t at = a + static_cast<uint32_t>(i);
+        const size_t n = std::min<size_t>(buf.size() - i, 0x1000u - (at & 0xfffu));
+        auto* p = static_cast<uint8_t*>(ee_ram_ptr_write(at, static_cast<uint32_t>(n)));
+        if (p == nullptr) {  // (not plain RAM: the accessors byte by byte)
+            for (size_t k = 0; k < n; ++k) {
+                const uint8_t v = lbu(at + static_cast<uint32_t>(k));
+                sb(at + static_cast<uint32_t>(k), buf[i + k]);
+                buf[i + k] = v;
+            }
+        } else {
+            std::memcpy(tmp, p, n);
+            std::memcpy(p, buf.data() + i, n);
+            std::memcpy(buf.data() + i, tmp, n);
+        }
+        i += n;
     }
 }
 void copy_in(uint32_t a, std::vector<uint8_t>& buf, uint32_t n) {
     buf.resize(n);
-    for (uint32_t i = 0; i < n; ++i) buf[i] = lbu(a + i);
+    for (size_t i = 0; i < n;) {
+        const uint32_t at = a + static_cast<uint32_t>(i);
+        const size_t k = std::min<size_t>(n - i, 0x1000u - (at & 0xfffu));
+        const auto* p = static_cast<const uint8_t*>(ee_ram_ptr_read(at));
+        if (p == nullptr) {
+            for (size_t j = 0; j < k; ++j) buf[i + j] = lbu(at + static_cast<uint32_t>(j));
+        } else {
+            std::memcpy(buf.data() + i, p, k);
+        }
+        i += k;
+    }
 }
 void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
     for (uint32_t i = 0; i < kMobySize; i += 4) {
@@ -586,6 +630,7 @@ int nearest_player(uint32_t m) {
 }
 void moby_update_hook(uint32_t m) {
     if (m == 0) {  // (the pass's end: player 1's context back)
+        const CostScope cost(g_cost.mobys);
         if (g.upd_player == 2) swap_player2();
         g.upd_player = 1;
         return;
@@ -594,6 +639,7 @@ void moby_update_hook(uint32_t m) {
     const int want = nearest_player(m);
     if (want == 2) ++g.target_p2;
     if (want == g.upd_player) return;
+    const CostScope cost(g_cost.mobys);
     swap_player2();
     g.upd_player = want;
     ++g.target_swaps;
@@ -675,7 +721,11 @@ void fx_shadow_begin() {
         next += (kList[i].size + 15u) & ~15u;
     }
     if (ee_ram_size() < next) return;
+    uint32_t lo_all = 0xffffffffu, hi_all = 0;  // (most words are no address of the context: one test first)
+    for (size_t i = 0; i < kCount; ++i)
+        if (at_shadow[i] != 0) lo_all = std::min(lo_all, g.at[i]), hi_all = std::max(hi_all, g.at[i] + kList[i].size);
     auto moved = [&](uint32_t v) {
+        if (v < lo_all || v >= hi_all) return v;
         for (size_t i = 0; i < kCount; ++i)
             if (at_shadow[i] != 0 && v >= g.at[i] && v < g.at[i] + kList[i].size) return v - g.at[i] + at_shadow[i];
         return v;
@@ -732,6 +782,7 @@ void fx_shadow_end() {
 // frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame
 void extra_heroes() {
     if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)
+    const CostScope cost(g_cost.p2);
     if (const uint64_t loads = lvd::registry_loads(); loads != g.loads) {  // a level loaded: player 2 placed again
         g.moby = 0;
         g_extra_view_centres = 0;  // (player 2's camera: none until it is placed again)
@@ -1705,7 +1756,18 @@ void part_exchange() {
         if ((kList[i].part != 0 || kList[i].lo == kHero) && g.at[i] != 0 && !g.ctx[i].empty()) exchange(g.at[i], g.ctx[i]);
 }
 
+void stage_hook_body(FrameStage stage, bool after);
 void stage_hook(FrameStage stage, bool after) {
+    if (stage != FrameStage::Render) return stage_hook_body(stage, after);
+    using clock = std::chrono::steady_clock;
+    const auto t0 = clock::now();
+    if (after) g_cost.draw += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(t0 - g_cost.draw_from).count());
+    stage_hook_body(stage, after);
+    const auto t1 = clock::now();
+    (after ? g_cost.post : g_cost.pre) += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
+    if (!after) g_cost.draw_from = t1;
+}
+void stage_hook_body(FrameStage stage, bool after) {
     // the HUD of player 2 (RAC1_MULTIHERO_HUD=2, or the guest over the network): its hero, inventory and bolts in place
     // around hud_update, which writes only the HUD's own words (M0's footprint: 0x15fab8 and its element table), so the
     // simulation is the same whichever HUD a machine shows
@@ -1856,6 +1918,12 @@ void dev_multi_hero(unsigned long long game_frame) {
         dev_multi_hero_log_parts(why, game_frame);
     }
     if (game_frame % 600 == 0) {
+        // (the costs of section 45 over the last 600 game frames, ms per frame)
+        const double k = 1e-6 / 600.0;
+        std::fprintf(stderr, "[multihero] frame %llu costs, ms per frame: player 2's frame %.3f, moby pass context changes %.3f, "
+                             "drawing prepared %.3f, drawing %.3f, drawing undone %.3f\n",
+                     game_frame, g_cost.p2 * k, g_cost.mobys * k, g_cost.pre * k, g_cost.draw * k, g_cost.post * k);
+        g_cost = Costs{};
         part_save_p2();  // (RAC1_MULTIHERO_PLAYER_FILE: player 2's part, what it takes home)
         // (player 2's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran long,
         // overlay_frame_end, so the runs can pass the game frames)

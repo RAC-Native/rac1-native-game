@@ -1369,3 +1369,27 @@ the scene ends and the play camera takes over, the bytes are rewritten and the m
 Which words those are is the leak finder's question (section 28): `RAC1_MULTIHERO_LEAK_FIND=1` on the guest over the
 level change logs the code that reads bytes the drawing changed. Once named, each gets the same treatment as
 `kLeakCuts` (put back after the drawing, on every machine).
+
+## 45. fps: what the two heroes cost, and the first cut
+
+On the PC, windowed heroes-own runs at 56..59 fps and the single-hero game at 60. What the two heroes add per frame:
+- player 2's frame: two swaps of its context, its hero and camera updates;
+- the moby pass's context changes (section 36: 94k over a 4200-frame idle run, about 22 a frame), each a swap;
+- around the drawing: the isolation's save and put-back (every moby record and pvars), the lay of player 2's
+  context with its words moved (section 34), the parking, the own view's cameras;
+- the drawing itself (the one per machine; with the second view off).
+
+A swap moves player 2's context, about 85 KB since section 35's animation layer pool. `exchange` and `copy_in` went
+byte by byte through the accessors (a read and a write accessor per byte, plus the buffer), roughly 4 million accessor
+calls a frame at 22 swaps. They now go a page piece at a time: one `ee_ram_ptr_write` / `ee_ram_ptr_read` per piece
+inside a 4 KB page, so a journal still saves the pages written, then `memcpy`. The lay of section 34 tests each word
+against one span first (the lowest to the highest range) before the per-range test, since most words are floats.
+
+To see the rest, the 600-frame line now has a costs line: `frame N costs, ms per frame: player 2's frame ..,
+moby pass context changes .., drawing prepared .., drawing .., drawing undone ..` (steady clock, the last 600 game
+frames).
+
+Runs requested: windowed heroes-own (fps, and the costs lines from both windows), and headless `P2=idle` (the costs).
+The numbers decide the next cut: a lighter swap for the moby pass (only the hero block, moby 0, the inventory, bolts and
+health, instead of every range), the isolation's moby save limited to the mobys the drawing can write, or pipelining
+back for the drawing.
