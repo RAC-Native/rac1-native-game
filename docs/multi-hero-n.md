@@ -229,3 +229,68 @@ Runs requested (when the PC has room):
 |---|---|---|
 | j | three processes as (g), the second guest with `RAC1_NET_LEAVE_AT=900` | host and first guest: "player 3's machine left" then "player 3 gone: moby ... retired" at the same tick and game state; 0 desyncs through 2399 |
 | k | the same with `GOTO=2@600` and leave at 1500 (during level 2) | player 3 not placed again; 0 desyncs |
+
+## 12. N5 design: local split screen for 2-4
+
+Status: design, 2026-12-11. Daino keeps local split screen next to the online play (rac-engine online.md 7), and the
+campaign split screen for RAC1-3 is a later extra there. This section says how rac1's heroes get it. Nothing here is
+built yet.
+
+### 12.1 What exists
+
+- **One drawing per view** works: the shown player's cameras are swapped in for `render_frame`, the drawing is isolated
+  from the simulation (seed, moby records, pvars, collision, particles' bit, leak cuts), the view block is recomputed
+  under player 1's camera after it, and the picture's swap puts the shown player's cameras in place for the host's
+  `prepare` / `draw` and back (sections 9-10 of multi-hero.md's 18-51; here 9). Local `VIEW=3` runs at 58 fps.
+- **The host draws one picture per host frame**: `prepare(cur)` reads the EE chain `render_frame` built (the chain
+  buffer *(0x1611b8 + (ci & 1) * 4) .. *(0x1611c0)), starts the MRP world's scene on its worker
+  (`mrp_world_begin_frame_async`), walks the chain on the GS replica; `draw(cur)` draws it into the window's view
+  rectangle (`fd.vx/vy/vw/vh`, `render_view_rect`, the world into `mrp_world_draw`'s viewport).
+- **What broke before**: the old second drawing (`render_frame` twice in one game frame, the second under the frame
+  journal) hung the MRP world worker in particles_vu1. The worker captures the scene's inputs from EE memory after
+  `_async` returns (`mrp_world_wait_captured`: "the game's state must not change before this returns"), and the second
+  `render_frame` rewrote the chain and the particles' VU1 data under it.
+
+### 12.2 The approach: N drawings, each prepared and drawn before the next
+
+Per game frame with k views (k = players shown, 2..4):
+
+1. The game's Render stage runs `render_frame` for view 1 with the isolation around it, as now.
+2. A new hook at the end of the Render stage (`frame_stages.h`, beside `g_view_swap_hook`) hands the frame to the host
+   **at once** for view 1: `prepare` (chain walk, scene capture, `mrp_world_finish_frame`, so nothing of the worker is
+   left pending) and `draw` into view 1's rectangle, the frame buffer not cleared or presented between views.
+3. Then view 2's cameras are swapped in and `render_frame` runs again, isolated the same way, and the host prepares and
+   draws it into view 2's rectangle. And so on to view k. Player 1's cameras and view block go back after the last one.
+4. The host presents once.
+
+So each chain is consumed before the next `render_frame` writes EE memory: the hang's cause cannot happen. Pipelining,
+the game thread beside the drawing and the frame extrapolation stay off while split (as `g_frame_draw_at_once` does
+now); they assume one picture per frame.
+
+### 12.3 The pieces
+
+- **Rectangles.** Two views: top and bottom halves (each 2:1 at 16:9), or left and right as an option. Three: two on
+  top and one below (or a fourth quarter showing the map later). Four: quarters, each 16:9. `render_view_rect` gets a
+  per-view sub-rectangle; `render_view_projection` gets each view's aspect, so the culling and the VU-drawn 3D match it
+  (the existing widening, `g_view_widen`, already rebuilds the game's projection for a wider aspect).
+- **HUD.** `hud_update` per view with that player's part exchanged in (the existing `part_exchange`, as
+  `RAC1_MULTIHERO_HUD=n`), its 2D drawn in the view's rectangle scaled. The HUD's own counters (0x15fab8, 0x17dc58) are
+  kept per player, so each view's HUD animates on its own.
+- **The GS replica and the MRP across views.** Texture uploads in a chain are the frame's own; a later view's chain
+  makes its own uploads, so the GS local memory each chain sees is what it would see alone, provided `memory_join` runs
+  between views. The MRP mobys and world take the viewport per draw. To check first: the particles' VU1 memory, the
+  shadow run's work area (0x03c00000..), the frame's GPU buffers reused within a frame (persistently mapped rings may
+  need one slice per view).
+- **Sound.** One listener: player 1's camera, as the game has one.
+- **Cost.** About 2 ms of `render_frame` per extra view on the game side (section 47 of multi-hero.md: 1.9-2.2 ms)
+  plus the host's prepare and draw per view. Four views should still fit a 60 fps frame on Daino's PC, but the host's
+  draw time per view must be measured: the first step adds a costs line per view.
+
+### 12.4 Milestones
+
+| | What | Proof |
+|---|---|---|
+| S1 | The host draws k pictures in one host frame from k `render_frame`s: the hook, the rectangles, `memory_join` between views; HUD player 1's only | `RAC1_MULTIHERO=2 RAC1_MULTIHERO_SPLIT=2` windowed: two views, no hang, the sim hash equal to a `VIEW=1` run's at the same frames (the drawings isolated) |
+| S2 | Each view's HUD, the aspect per view | the HUDs follow their players; screenshots |
+| S3 | Three and four views; costs per view | 4 views at 60 fps or the costs that say why not |
+| S4 | The menus: pause and the Vendor full screen for the player who opened them, the others' views frozen behind | — |
