@@ -142,6 +142,7 @@ struct State {
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates
     unsigned long long target_swaps = 0, target_p2 = 0;  // (context changes in the pass; mobys updated with player 2's)
+    int told_lost = 0;                    // (deaths_check's line: which players were lost when last told)
     unsigned long long counted_at = 0;
     unsigned long long unplaced_frames = 0;  // (game frames since a level load with player 2 not placed yet)    // (the counters' line, by player 2's frames: comparable between machines)
     int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
@@ -515,6 +516,7 @@ void deaths_check() {
     if (!g.soft_death) return;
     const bool p1_lost = hero_view().respawn != 0;
     const bool p2_lost = g.ctx[1].size() == kHeroSize && g.ctx[1][0x20b1] != 0;
+    if (!p1_lost && !p2_lost) g.told_lost = 0;
     int32_t p2_health = 0;
     if (g.ctx[1].size() == kHeroSize) std::memcpy(&p2_health, g.ctx[1].data() + 0x22a8, 4);
     if (p2_lost && !p1_lost && hero_view().health > 0) {
@@ -531,6 +533,13 @@ void deaths_check() {
         ++g.deaths[1];
         std::fprintf(stderr, "[multihero] game frame %llu: player 1 lost: put back beside player 2 (%llu times)\n", g.game_frame,
                      g.deaths[1]);
+    } else if ((p1_lost || p2_lost) && g.told_lost != (p1_lost ? 1 : 0) + (p2_lost ? 2 : 0)) {
+        // (both lost, or the other one dead: the original's restart, player 2 placed after it; told once a change)
+        g.told_lost = (p1_lost ? 1 : 0) + (p2_lost ? 2 : 0);
+        std::fprintf(stderr, "[multihero] game frame %llu: player %s lost with no living player to join: the level restarts "
+                             "(player 1 health %d, player 2 health %d)\n",
+                     g.game_frame, p1_lost && p2_lost ? "1 and 2" : p1_lost ? "1" : "2", static_cast<int32_t>(hero_view().health),
+                     p2_health);
     }
 }
 
@@ -975,6 +984,9 @@ void view_block_take() {  // (player 2's block, as its drawing left it)
 }
 void one_view(bool in) {
     if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in) return;
+    // (in a scene, game mode 2 or 6, every machine draws player 1's view, the scene's camera: player 2's own view drawn
+    // there left bytes the simulation reads (the run of 4c38d3d through an arrival scene, docs/multi-hero.md 42))
+    if (in && scene_mode()) return;
     one_view_in = in;
     cameras_exchange();
 }
@@ -1710,6 +1722,7 @@ void stage_hook(FrameStage stage, bool after) {
         const bool was_in = one_view_in;
         one_view(false);
         if (was_in) view_block_take();  // (player 2's view block kept for the picture)
+        else g_view_block.clear();      // (player 1's view drawn (a scene): the picture shows it as drawn)
         // (player 1's block computed afresh on every machine, whichever view it drew: the same function on the same
         // bytes, so the block the simulation reads is the same everywhere)
         if (g.moby != 0) render_view_setup();

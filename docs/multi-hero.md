@@ -1299,3 +1299,29 @@ line now gives the game mode, player 1's health and the refused spawns.
 Runs requested: net pv1 with `RAC1_MULTIHERO_GOTO=2@600` (no desync after the load, "player 2 placed" on both
 machines; otherwise the new line, and tick dumps at the first two checks after the load); local mirror GOTO=2 again
 (the second placing at 4730).
+
+## 42. The runs of 4c38d3d: the host's card works; scenes drawn in player 1's view
+
+`r4c_report.txt`:
+- **The card**: the guest printed "the host's memory card held here (304 bytes)", the save block no longer
+  differed, player 2 was placed on level 2 on both machines, and `GOTO=2@600` had 0 desyncs to tick 2399 with
+  player 1's view everywhere.
+- **Own view through the arrival scene**: with the guest on `NET_VIEW=own` the machines parted only during the mode 6
+  arrival (ticks 1260..1920) and agreed again from 1980. What differed: a buffer at 0x5386b0..0x53a7ff (8 KB), floats at
+  0x167280..0x1673ae, and the words 0x15ed40 / 0x15ed50. Those two are not pointers: they are the main loop's 64-bit
+  sum of its frames' T1 counts and the vsync callback's time (`vsync_callback.cpp`; their second byte looks like an
+  address). They are host timing, different on every machine whatever the view, which is why the comparisons ignore
+  them. The other two came from player 2's own view drawn during the scene: player 2's cameras hold no scene, and its
+  drawing left bytes the simulation reads.
+  Now **in a scene (game mode 2 or 6) every machine draws player 1's view**, which is the scene's camera: `one_view`
+  does not put player 2's cameras in, and the picture's view block is dropped for that frame, so the host shows the
+  drawing as it is. Both players watch the same scene, as they would side by side.
+- **Local mirror: player 1 put back at 4670, player 2 placed again at 4730.** Placed again means a level load: the
+  original's restart, which runs only when player 1's flag is still set at the frame's end. In mirror both heroes walk
+  the same moves 1.5 units apart, so the hazard that took player 1 most likely took player 2 a moment later, with no
+  living player to join. That is the intended rule (section 32: both lost, the level restarts), and player 2 is placed
+  after the restart. To be sure, `deaths_check` now prints when a lost player has no living one to join (`player 1
+  and 2 lost with no living player to join: the level restarts`, once per change).
+
+Runs requested: net pv1 `GOTO=2@600` with the guest on `NET_VIEW=own` (0 desyncs through the arrival); local mirror
+GOTO=2 (the new line near 4730).
