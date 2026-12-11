@@ -1683,33 +1683,59 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
 // free mode, alone, each frame: the arrival rule (14.1). On a planet in play for 60 frames, with the directory naming
 // another member there: its room's host is joined; or, everyone there alone, the lowest member forms the room (the
 // others join it once the directory says so)
+// (run f4c3 on d172eec: after a room's end two members alone on one level formed no new room; why the rule waits is
+// logged when it changes, "[free] arrival: ...")
+std::string g_arrival_why;
+void arrival_why(unsigned long long game_frame, const std::string& why) {
+    if (why == g_arrival_why) return;
+    g_arrival_why = why;
+    std::printf("[free] game frame %llu: arrival: %s\n", game_frame, why.c_str());
+    std::fflush(stdout);
+}
 void room_step(unsigned long long game_frame) {
     if (!g.presence || g.room != 0 || g.lockstep) return;
     if (std::getenv("RAC1_FREE_ROOMS") != nullptr && std::strcmp(std::getenv("RAC1_FREE_ROOMS"), "0") == 0) return;
-    const bool in_play = !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 &&
-                         ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0;
+    const int32_t busy = ee_read<int32_t>(ovl_xlate_data(0x0015f570u)), mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
+    const bool in_play = !boot_active() && busy == 0 && mode == 0;
     const int32_t level = ee_read<int32_t>(kLevelWord);
     if (!in_play || level != g.room_level) {
         g.room_level = in_play ? level : -1;
         g.room_level_since = game_frame;
+        if (!in_play) arrival_why(game_frame, "not in play (0x15f570 " + std::to_string(busy) + ", mode " + std::to_string(mode) + ")");
         return;
     }
     if (game_frame < g.room_level_since + 60) return;
     const uint8_t me = g.session->member();
     const PresenceEntry* mine = g.presence->find(me);
-    if (mine == nullptr || mine->level != level) return;  // (the directory has not seen this machine here yet)
+    if (mine == nullptr || mine->level != level) {  // (the directory has not seen this machine here yet)
+        arrival_why(game_frame, "the directory has this machine " + std::string(mine == nullptr ? "nowhere" : "on level " + std::to_string(mine->level)) +
+                                    ", not on level " + std::to_string(level));
+        return;
+    }
     uint8_t lowest = me;
     bool others = false;
+    std::string seen;
     for (const PresenceEntry& x : g.presence->table()) {
+        seen += " m" + std::to_string(x.member) + ":L" + std::to_string(x.level) + "/r" + std::to_string(x.room) +
+                (!x.info.empty() && x.info[0] == 1 ? "h" : "");
         if (x.member == me || x.level != level) continue;
         if (x.room != 0 && !x.info.empty() && x.info[0] == 1) {
             room_join(x.member, game_frame);
             return;
         }
+        // (only a member in play forms: one on the ship's planet menu, in a scene or a menu (its game mode, the entry's
+        // state) stays on the level's number but forms nothing; run f4c3: the host that boarded sat on the ship's menu on
+        // level 1, the lowest alone member, and the two guests waited for it)
+        if (x.state != 0) continue;
         others = true;
         if (x.room == 0) lowest = std::min(lowest, x.member);
     }
-    if (others && lowest == me) room_form(game_frame);
+    if (others && lowest == me) {
+        room_form(game_frame);
+        return;
+    }
+    arrival_why(game_frame, std::string(others ? "waiting for member " + std::to_string(lowest) + " to form" : "alone on level " + std::to_string(level)) +
+                                "; directory:" + seen);
 }
 
 bool net_game_frame(unsigned long long game_frame) {
