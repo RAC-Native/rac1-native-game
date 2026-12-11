@@ -92,6 +92,9 @@ void advanced_frame();
 // orig: (none) — enhancement: the world holds still this frame (no hero, mobys, particles,
 // camera): "pause in the quick select" is on and the quick select is open, triangle held
 bool advanced_world_paused();
+// free mode (docs/multiplayer-modes.md 6 and 15, F5): nothing pauses the world, so "pause in the quick select" is not
+// applied while on (every machine of a free session sets it alike: the rule is the same in a room's every world)
+void advanced_world_pause_off(bool off);
 
 // orig: (none) — enhancement: Options > Advanced > Buy All Ammo is On: the Vendor's ammo list has the "All Ammo" entry
 // first (vendor_buy_all.h)

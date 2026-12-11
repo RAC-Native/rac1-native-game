@@ -351,6 +351,7 @@ void reset_locked() {
     g_lead_slot = 0;
     if (g.advanced_taken) advanced_net_end();
     g.advanced_taken = false;
+    advanced_world_pause_off(false);  // (F5: free mode's rule off)
     g.message.clear();
     g.word = NetWord::kNone;
     g.requests.clear();
@@ -1343,6 +1344,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in) {
         if (!g.presence->valid()) return fail("presence: " + g.presence->error());
         progress_map_reset();
         g.free_mode = true;
+        advanced_world_pause_off(true);  // (F5: nothing pauses the world in free mode, the quick select's pause neither)
         g.phase = Phase::kFree;
         return;
     }
@@ -1865,6 +1867,8 @@ NetPlayStatus net_play_status() {
         if (!boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 3) st.paused_by = players_menu_player();
     }
     st.driver = g.driver;
+    st.free_mode = g.free_mode;
+    st.room = g.room;
     st.pages_moved = g.pages_moved;
     st.playing = g.lockstep != nullptr;
     if (g.lockstep) st.tick = g.lockstep->tick();

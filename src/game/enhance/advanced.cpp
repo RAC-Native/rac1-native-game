@@ -724,7 +724,13 @@ int quick_rings_count() {
 }
 
 // orig: (none) — enhancement (advanced.h)
+namespace {
+bool g_world_pause_off = false;  // (free mode, F5)
+}  // namespace
+void advanced_world_pause_off(bool off) { g_world_pause_off = off; }
+
 bool advanced_world_paused() {
+    if (g_world_pause_off) return false;
     if (lbu(QS_PAUSE) == 0) return false;
     if ((lwu(0x0013c940 + 0x1c0) & 0x10) == 0) return false;  // triangle held
     // the quick select (slot 3 of the HUD's elements, its update +0x14: 0x237ba0, or 0x238b80

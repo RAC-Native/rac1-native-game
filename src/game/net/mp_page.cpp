@@ -28,6 +28,17 @@ namespace {
 
 bool g_open = false;
 bool g_select_was = false;  // (Select held at the last frame: an edge opens or closes)
+// F5a (docs/multiplayer-modes.md 15): free mode's pause page in a room: the world is everyone's, so Start opens this
+// machine's own page instead of the game's pause menu (Start and Select never reach the room's world), and its hero
+// stands idle while it is open
+bool g_room_pause = false;
+bool g_start_was = false;
+void room_pause_set(bool on, const char* why) {
+    if (g_room_pause == on) return;
+    g_room_pause = on;
+    std::printf("[mp] the room's pause page %s (%s)\n", on ? "opened" : "closed", why);
+    std::fflush(stdout);
+}
 
 // the game's look: a dark box with rounded corners, grey text, a pale highlight
 void style_push() {
@@ -219,6 +230,8 @@ void script_step(unsigned long long frames) {
         std::fflush(stdout);
         if (pr.action == "open") g_open = true;
         else if (pr.action == "close") g_open = false;
+        else if (pr.action == "room-pause") room_pause_set(true, "script");
+        else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "host") lobby().open_free = false, do_open();
         else if (pr.action == "host-free") lobby().open_free = true, do_open();
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
@@ -261,7 +274,19 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         std::fflush(stdout);
     }
     g_select_was = select;
-    if (g_open) {  // (the game sees an idle pad while the page is open)
+    {  // F5a: in a room, Start is this machine's pause page; Start and Select (the map) never reach the room's world
+        const bool start = (packet[0] & 0x08) == 0;
+        const NetPlayStatus ps = net_play_status();
+        const bool in_room = ps.free_mode && ps.room != 0;
+        if (in_room && game_mode == 0) {
+            if (start && !g_start_was) room_pause_set(!g_room_pause, "Start");
+            packet[0] |= 0x09;
+        } else if (!in_room) {
+            room_pause_set(false, "not in a room");
+        }
+        g_start_was = start;
+    }
+    if (g_open || g_room_pause) {  // (the game sees an idle pad while the page is open)
         packet[0] = packet[1] = 0xff;
         packet[2] = packet[3] = packet[4] = packet[5] = 0x7f;
     }
@@ -363,6 +388,30 @@ void page_draw() {
     banners_draw();
     paused_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
+    if (g_room_pause && !g_open) {  // F5a: the room's pause page
+        const NetPlayStatus ps = net_play_status();
+        const ImGuiIO& io = ImGui::GetIO();
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(std::min(480.0f, io.DisplaySize.x - 40), 0), ImGuiCond_Always);
+        style_push();
+        ImGui::SetNextWindowFocus();
+        ImGui::Begin("Pause##room_pause", nullptr,
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::SetWindowFontScale(1.4f);
+        ImGui::TextUnformatted(txt(Txt::kRoomPaused));
+        ImGui::SetWindowFontScale(1.15f);
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", txt(Txt::kRoomPausedHelp));
+        ImGui::Spacing();
+        for (const NetPlayStatus::Where& w : ps.where)
+            ImGui::Text("%s%s  %s", w.me ? "> " : "  ", w.name.c_str(), w.level >= 0 ? txt_level(w.level) : "-");
+        ImGui::Spacing();
+        const float w = ImGui::GetContentRegionAvail().x;
+        if (ImGui::Button((std::string(txt(Txt::kResume)) + "##resume").c_str(), ImVec2(w, 0))) room_pause_set(false, "Resume");
+        if (ImGui::Button((std::string(txt(Txt::kMultiplayerPage)) + "##mp").c_str(), ImVec2(w, 0))) g_open = true;
+        ImGui::End();
+        style_pop();
+    }
     if (!g_open) return;
     Lobby& p = lobby();
     LobbyModel& l = *p.lobby;

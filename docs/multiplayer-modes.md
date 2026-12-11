@@ -630,3 +630,47 @@ Run (f4d): f4b's two machines in one room plus a third machine elsewhere (anothe
 `RAC1_PROGRESS_POKE=1800:0:4:1`: the room's two machines log `applied kind 0 id 4 value 1 (from another room, at the
 room's tick)` at the same game frame relative to their tick, 0 desync, 0x14bec4 = 1 on all three.
 
+## 15. F5: free mode's menus (design and first part, 2026-12-11)
+
+Free mode's rule (section 6): nothing pauses the world. In a room the world is every member's, so no player's menu may
+hold it; alone the world is only that player's.
+
+### 15.1 Choices
+
+- **Alone**: the original's menus as they are (pause, options, save, the map, the Vendor): the world is only this
+  machine's, and an arrival joins only at a quiet frame (game mode 0) anyway. Native pages for the original's options
+  and the map would be a lot of work for no gain here. (A difference from section 6's "the same rule alone".)
+- **In a room**: Start and Select never reach the world (each machine strips them from its own pad before its record
+  is made, so the room's world never opens the pause menu or the map). Start opens this machine's own pause page (F5a);
+  the Vendor gets a native page whose purchases reach every machine at one tick (F5b); saving in a room (F5c).
+- **The quick select**: the game's own wheel does not stop the world; the Advanced option "pause in the quick select"
+  is not applied in free mode (every machine of the session alike).
+- Other menus the world can open by itself (the card's screen 0x15eeb4, the tutorial page menu(5), the level 15
+  ship's menu(4)) still hold the room as in synced mode: rare, left for later.
+
+### 15.2 Built: F5a (rac1)
+
+- `advanced_world_pause_off(bool)` (advanced.h): set by net_play at a free start, cleared at the end.
+- `mp_page.cpp page_pad`: in a room in game mode 0, Start's edge opens or closes the room's pause page, and the packet's
+  Start and Select bits are released before the record is made; while the page is open the packet is idle (the hero
+  stands; the world, and everyone else, go on). Out of a room the page closes by itself.
+- The page (`page_draw`): "PAUSE", a line saying the world goes on, where everyone is (the directory), Resume, and the
+  Multiplayer page. Texts in the five languages (mp_texts.inc: kRoomPaused, kRoomPausedHelp, kResume,
+  kMultiplayerPage, kInRoom).
+- `NetPlayStatus` gains `free_mode` and `room`. Script actions `room-pause` / `room-resume` (RAC1_MP_PAGE_SCRIPT).
+- Logs: `[mp] the room's pause page opened (Start)` / `closed (Resume)`.
+
+Runs: (f5a1) the f4b pair, the guest with `RAC1_MP_PAGE_SCRIPT=2000:room-pause,2600:room-resume`: the page lines, the
+host's world never in game mode 3, 0 desync; (f5a2) windowed, Daino at the guest: Start opens the page, the host keeps
+playing, Start again closes it.
+
+### 15.3 Next: F5b, the Vendor in a room
+
+- At the Vendor (the hero in its box, the same test as game_frame.cpp's `vendor`), Start opens a native Vendor page on
+  that machine instead (the original's Vendor is game mode 5, the world's).
+- The page lists what the original's Vendor sells (its weapon table and prices, the ammo), from the player's own
+  inventory and bolts.
+- A purchase is an action at a tick: the machine sends it to the room's host, which numbers it as F4d's events
+  (kMsgApply's numbers shared) and every machine runs the purchase at that tick in the buyer's context (players.cpp: the
+  buyer's context in place, the game's own purchase code, the context back). Alone: at once.
+

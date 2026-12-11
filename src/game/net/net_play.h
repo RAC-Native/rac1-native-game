@@ -86,6 +86,8 @@ struct NetPlayStatus {
     int paused_by = 0;              // heroes: the player whose pause menu holds every machine now (1 player 1), 0 none
     int my_player = 0;              // heroes: this machine's (first) player
     NetDriver driver = NetDriver::kHost;
+    bool free_mode = false;    // free mode (docs/multiplayer-modes.md 12)
+    uint8_t room = 0;          // free: this machine's room (14), 0 alone
     uint64_t pages_moved = 0;  // the state transfer's pages
     bool playing = false;      // the lockstep made (tick valid)
     uint32_t tick = 0;
