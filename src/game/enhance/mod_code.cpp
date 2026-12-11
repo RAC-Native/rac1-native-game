@@ -2657,6 +2657,7 @@ void mod_code_edit_entities(std::vector<EditEntity>& out) {
             e.key = pa.name;
             for (int k = 0; k < 3; ++k) e.pos[k] = e.sphere[k] = pa.pts[0][static_cast<size_t>(k)];
             e.sphere[3] = 0.5f;
+            e.points = pa.pts;
             out.push_back(std::move(e));
         }
     }

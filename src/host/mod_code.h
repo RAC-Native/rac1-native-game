@@ -5,6 +5,7 @@
 #ifndef RAC1_HOST_MOD_CODE_H
 #define RAC1_HOST_MOD_CODE_H
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -116,6 +117,7 @@ struct EditEntity {
     int32_t uid = -1;        // (a moby) its uid
     int32_t state = 0;       // (a moby) its state (signed: < 0 not in play)
     int32_t placed = -1;     // (an object) its object line in level.sdk, -1 spawned
+    std::vector<std::array<float, 3>> points;  // (a path) its points, in their order (the edit mode draws them)
 };
 // orig: (none) — enhancement: the level's objects, triggers and paths (a level mod's), and its mobys (any level's) now
 void mod_code_edit_entities(std::vector<EditEntity>& out);

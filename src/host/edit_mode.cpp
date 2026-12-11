@@ -2,6 +2,8 @@
 #include "edit_mode.h"
 
 #include <game/hero/hero.h>
+#include <game/render/render_toggles.h>
+#include <game/render/render_view.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
 #include <runtime/kernel/ee_memory.h>
@@ -12,6 +14,11 @@
 #else
 #include "../../engine/src/rac/edit/edit_link.h"
 #endif
+#if __has_include(<rac/edit/edit_overlay.h>)
+#include <rac/edit/edit_overlay.h>
+#else
+#include "../../engine/src/rac/edit/edit_overlay.h"
+#endif
 
 #include <json.hpp>  // (nlohmann::json, bundled with TinyGLTF)
 
@@ -21,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <set>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -46,8 +54,10 @@ std::chrono::steady_clock::time_point g_alone_since = std::chrono::steady_clock:
 
 using nlohmann::json;
 
-// The edit view (docs/editor.md, E2): the editor's camera, owned here. It moves nothing of the game's and draws nothing
-// yet (drawing it is E3): `pick` makes its ray from it, so a pick asks about any place of the level, seen or not.
+// The edit view (docs/editor.md, E2, E3): the editor's camera, owned here. It moves nothing of the game's: `pick` makes
+// its ray from it, so a pick asks about any place of the level, seen or not, and while the game is held the picture is
+// drawn from it (the renderer's host view, g_view_debug, as the debug menu's free camera: 60 degrees high, the picture's
+// aspect); the game's own camera again once it plays.
 struct EditView {
     bool set = false;
     float pos[3] = {};
@@ -55,6 +65,16 @@ struct EditView {
     float fov = 60.0f;               // the vertical field of view, degrees
     float aspect = 16.0f / 9.0f;     // the picture's width over its height
 } g_view;
+bool g_drew_view = false;  // (the picture drawn from the edit view now: g_view_debug is ours to give back)
+
+// The overlay (E3): what is drawn over the held picture, the entities selected, a screenshot asked for
+bool g_overlay_on = true;
+std::set<std::string> g_selected;
+std::vector<OverlayLine> g_overlay_last;   // (the lines last drawn: the editor's `overlay` sends them)
+uint64_t g_overlay_pictures = 0;          // (pictures the overlay was drawn over)
+float g_overlay_picture[2] = {0, 0};      // (their framebuffer's size)
+std::string g_shot_file;                  // (a screenshot asked for: its file, written with the next picture)
+bool g_held = false;                      // (held at the last host frame)
 
 struct Ray {
     double o[3], d[3];  // (d of length 1)
@@ -173,6 +193,11 @@ std::string answer(const std::string& line, uint64_t frame) {
         for (const EditEntity& e : es) {
             json j{{"kind", e.kind}, {"id", e.key}, {"class", e.cls}, {"pos", pos_json(e.pos)}};
             if (e.box) j["hi"] = pos_json(e.hi);
+            if (!e.points.empty()) {
+                json pts = json::array();
+                for (const auto& p : e.points) pts.push_back(json::array({p[0], p[1], p[2]}));
+                j["points"] = std::move(pts);
+            }
             if (e.sphere[3] > 0.0f) j["sphere"] = json::array({e.sphere[0], e.sphere[1], e.sphere[2], e.sphere[3]});
             if (std::strcmp(e.kind, "object") == 0) j["section"] = e.section, j["placed"] = e.placed;
             if (std::strcmp(e.kind, "moby") == 0) j["uid"] = e.uid, j["state"] = e.state;
@@ -186,9 +211,11 @@ std::string answer(const std::string& line, uint64_t frame) {
         g_view.yaw = q.value("yaw", 0.0f);
         g_view.pitch = q.value("pitch", 0.0f);
         g_view.fov = q.value("fov", 60.0f);
-        g_view.aspect = q.value("aspect", 16.0f / 9.0f);
+        g_view.aspect = q.value("aspect", g_render_aspect > 0.0f ? g_render_aspect : 16.0f / 9.0f);
         if (!(g_view.fov > 1.0f && g_view.fov < 179.0f) || !(g_view.aspect > 0.0f)) return err("camera: fov 1..179, aspect > 0");
         g_view.set = true;
+        // (the picture's own view: a pick matches what is drawn when the edit view's fov and aspect are these)
+        a["picture"] = {{"fov", 60.0}, {"aspect", g_render_aspect}};
     } else if (cmd == "pick") {
         // {"x": -1..1, "y": -1..1}: the nearest entity the edit view's ray through that point meets (a moby's or an object's
         // bounding sphere, a trigger's box, a path's first point, the hero), its distance along the ray and the point
@@ -240,6 +267,45 @@ std::string answer(const std::string& line, uint64_t frame) {
             a["score"] = best_score;
             a["point"] = json::array({ray.o[0] + best * ray.d[0], ray.o[1] + best * ray.d[1], ray.o[2] + best * ray.d[2]});
         }
+    } else if (cmd == "select") {
+        // {"ids": [...]}: the entities drawn selected (their outline and the move gizmo); ids the level has not: "unknown"
+        if (!q.contains("ids") || !q["ids"].is_array()) return err("select: ids [...]");
+        if (!g_clock.paused() || g_clock.pending() != 0) return err("pause first: the game's memory is read while it is held");
+        std::vector<EditEntity> es;
+        mod_code_edit_entities(es);
+        std::set<std::string> known{"hero"};
+        for (const EditEntity& e : es) known.insert(e.key);
+        g_selected.clear();
+        json unknown = json::array();
+        for (const json& id : q["ids"]) {
+            if (!id.is_string()) return err("select: ids are strings");
+            if (known.count(id.get<std::string>()) != 0) g_selected.insert(id.get<std::string>());
+            else unknown.push_back(id);
+        }
+        a["selected"] = json(std::vector<std::string>(g_selected.begin(), g_selected.end()));
+        a["unknown"] = std::move(unknown);
+    } else if (cmd == "overlay") {
+        // [{"on": bool}]: the overlay drawn over the held picture or not; the answer: its lines last drawn, in the
+        // framebuffer's pixels (y down) as [x0, y0, x1, y1, width, colour 0xAABBGGRR]
+        if (q.contains("on")) {
+            if (!q["on"].is_boolean()) return err("overlay: on true or false");
+            g_overlay_on = q["on"].get<bool>();
+        }
+        a["on"] = g_overlay_on;
+#ifdef RAC1_DEVTOOLS
+        a["drawn"] = true;
+#else
+        a["drawn"] = false;  // (no ImGui in this build: nothing is drawn)
+#endif
+        a["pictures"] = g_overlay_pictures;
+        a["picture"] = json::array({g_overlay_picture[0], g_overlay_picture[1]});
+        json lines = json::array();
+        for (const OverlayLine& l : g_overlay_last) lines.push_back(json::array({l.x0, l.y0, l.x1, l.y1, l.width, l.rgba}));
+        a["lines"] = std::move(lines);
+    } else if (cmd == "shot") {
+        // {"file": path}: the next picture drawn saved there (a PPM); {"event": "shot", "file", "size"} once written
+        if (!q.contains("file") || !q["file"].is_string() || q["file"].get<std::string>().empty()) return err("shot: file");
+        g_shot_file = q["file"].get<std::string>();
     } else if (cmd == "quit") {
         g_quit = true;
     } else {
@@ -287,6 +353,47 @@ void level_started(int level) {
 }
 bool quit_asked() { return g_quit; }
 
+bool overlay_wanted() { return g_on && g_overlay_on && g_held; }
+
+void overlay_build(const float view_proj[16], const float rect[4], float w, float h, std::vector<OverlayLine>& out) {
+    out.clear();
+    if (!overlay_wanted()) return;
+    namespace col = rac::edit::colour;
+    rac::edit::Overlay o;
+    o.begin(view_proj, rect, w, h);
+    std::vector<EditEntity> es;
+    mod_code_edit_entities(es);
+    EditEntity hero;
+    hero.kind = "hero";
+    hero.key = "hero";
+    hero.pos[0] = hero_view().pos.x, hero.pos[1] = hero_view().pos.y, hero.pos[2] = hero_view().pos.z;
+    hero.sphere[0] = hero.pos[0], hero.sphere[1] = hero.pos[1], hero.sphere[2] = hero.pos[2] + 0.7f, hero.sphere[3] = 1.0f;
+    es.push_back(hero);
+    // the triggers' boxes and the paths always; the selection white, its gizmo at its place (a box's: its centre)
+    for (const EditEntity& e : es) {
+        const bool sel = g_selected.count(e.key) != 0;
+        if (e.box) o.box(e.pos, e.hi, sel ? col::kSelected : col::kTrigger, sel ? 3.0f : 2.0f);
+        else if (!e.points.empty()) o.path(e.points, sel ? col::kSelected : col::kPath, sel ? 3.0f : 2.0f);
+        if (!sel) continue;
+        if (!e.box && e.sphere[3] > 0.0f && e.points.empty()) o.sphere(e.sphere, e.sphere[3], col::kSelected, 2.0f);
+        float at[3];
+        for (int k = 0; k < 3; ++k) at[k] = e.box ? (e.pos[k] + e.hi[k]) * 0.5f : e.pos[k];
+        const float d = o.depth(at);
+        if (d > 0.0f) o.gizmo(at, d * 0.12f);  // (about the same size on the picture however far)
+    }
+    for (const rac::edit::Segment& s : o.segments()) out.push_back({s.x0, s.y0, s.x1, s.y1, s.rgba, s.width});
+    g_overlay_last = out;
+    ++g_overlay_pictures;
+    g_overlay_picture[0] = w, g_overlay_picture[1] = h;
+}
+
+const char* shot_wanted() { return g_on && !g_shot_file.empty() ? g_shot_file.c_str() : nullptr; }
+void shot_done(int w, int h) {
+    g_link.broadcast(json{{"event", "shot"}, {"file", g_shot_file}, {"size", json::array({w, h})}, {"frame", g_last_frame},
+                          {"overlay", overlay_wanted()}}.dump());
+    g_shot_file.clear();
+}
+
 int host_frame(int wanted, uint64_t frame) {
     const int ran = static_cast<int>(frame - g_last_frame);
     g_last_frame = frame;
@@ -324,6 +431,20 @@ int host_frame(int wanted, uint64_t frame) {
         g_quit = true;
     }
     const int steps = g_clock.steps(wanted, frame);
+    // held: the picture drawn from the edit view (once it is set); the game's own camera given back when it runs
+    g_held = steps == 0 && g_clock.paused();
+    if (g_held && g_view.set) {
+        const double kDeg = 3.14159265358979323846 / 180.0;
+        const double cy = std::cos(g_view.yaw * kDeg), sy = std::sin(g_view.yaw * kDeg);
+        const double cp = std::cos(g_view.pitch * kDeg), sp = std::sin(g_view.pitch * kDeg);
+        g_view_debug = true;
+        g_view_debug_eye = glm::vec3(g_view.pos[0], g_view.pos[1], g_view.pos[2]);
+        g_view_debug_at = g_view_debug_eye + glm::vec3(static_cast<float>(cp * cy), static_cast<float>(cp * sy), static_cast<float>(sp));
+        g_drew_view = true;
+    } else if (g_drew_view && !g_held) {
+        g_view_debug = false;
+        g_drew_view = false;
+    }
     if (steps == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (held: the host frame's loop does not spin)
     return steps;
 }

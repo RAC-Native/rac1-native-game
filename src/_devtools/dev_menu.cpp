@@ -51,6 +51,7 @@
 #include <runtime/kernel/mods.h>
 #include <runtime/vk/vk_context.h>
 #include <profiler/host_profiler.h>
+#include <host/edit_mode.h>
 #if defined(__APPLE__)
 #include <runtime/mtl/mtl_context.h>
 #endif
@@ -1108,6 +1109,26 @@ void interior_boxes(const std::vector<SunInterior>& B) {
                 if (proj(c[a], p0) && proj(c[b], p1)) dl->AddLine(p0, p1, col, 2.0f);
             }
     }
+}
+// the edit mode's overlay (host/edit_mode.h, the engine's docs/editor.md step E3) over the held picture: its lines made
+// with the world's view (the one the picture was drawn with), in the framebuffer's pixels, painted in ImGui's
+void edit_overlay() {
+    int vp[4];
+    if (!rac1::edit_mode::overlay_wanted() || !mrp_world_last_viewport(vp) || g_window == nullptr) return;
+    float m[16];
+    mrp_world_view_proj(m);
+    int fw = 0, fh = 0;
+    glfwGetFramebufferSize(g_window, &fw, &fh);
+    const float rs = graphics_render_scale() > 0.0f ? graphics_render_scale() : 1.0f;
+    // (the view's rectangle as lights_markers places it: the viewport at the render scale, its y from the bottom)
+    const float rect[4] = {static_cast<float>(vp[0]) / rs, static_cast<float>(fh) - static_cast<float>(vp[1] + vp[3]) / rs,
+                           static_cast<float>(vp[2]) / rs, static_cast<float>(vp[3]) / rs};
+    static std::vector<rac1::edit_mode::OverlayLine> lines;
+    rac1::edit_mode::overlay_build(m, rect, static_cast<float>(fw), static_cast<float>(fh), lines);
+    const ImGuiIO& io = ImGui::GetIO();
+    const float sx = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f, sy = io.DisplayFramebufferScale.y > 0.0f ? io.DisplayFramebufferScale.y : 1.0f;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    for (const rac1::edit_mode::OverlayLine& l : lines) dl->AddLine(ImVec2(l.x0 / sx, l.y0 / sy), ImVec2(l.x1 / sx, l.y1 / sy), l.rgba, l.width);
 }
 // the Particles tab's Solo: the line drawn alone (-1 none), the lines' switches before it (given back by particles_unsolo)
 int g_part_solo = -1, g_part_solo_level = -1;
@@ -2753,7 +2774,7 @@ void dev_menu_game_frame() {
 }
 
 // orig: (host) see dev_menu.h
-bool dev_menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted()); }
+bool dev_menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted() || rac1::edit_mode::overlay_wanted()); }
 
 void dev_menu_draw(double update_ms, double frame_ms) {
     g_user_light_selected = -1;  // (the Lights tab's selection pulses while the tab is shown)
@@ -2762,7 +2783,7 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         float unused[3];
         mrp_lighting_screen_point(-1.0f, -1.0f, unused);
     }
-    if (!g_menu || (!g_settings.open && !g_settings.show_stats && !profiler_overlay_wanted())) return;
+    if (!g_menu || (!g_settings.open && !g_settings.show_stats && !profiler_overlay_wanted() && !rac1::edit_mode::overlay_wanted())) return;
 #if defined(__APPLE__)
     if (!g_imgui_vk) ImGui_ImplOpenGL3_NewFrame();  // (Metal's: in rac1::vk::render_imgui, at its pass)
 #else
@@ -2782,6 +2803,7 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         ImGui::End();
     }
     profiler_overlay();
+    edit_overlay();  // (the edit mode's, over the picture: under the menu's windows)
     if (g_settings.open) {
         ImGui::SetNextWindowSize(ImVec2(720, 600), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowPos(ImVec2(40, 110), ImGuiCond_FirstUseEver);

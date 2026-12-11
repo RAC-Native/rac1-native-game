@@ -3093,7 +3093,8 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
     namespace dt = rac1::devtools;
     const bool menu_shot = std::getenv("RAC1_DEVMENU_SHOT") != nullptr;  // testing: the menu open in a headless screenshot
-    if (!headless || menu_shot) dt::dev_menu_init(window, g_debug_tools || menu_shot);  // (its saved settings always; the menu with the debug tools)
+    const bool menu_imgui = !headless || menu_shot || edit;  // (ImGui there: a window, the menu's screenshot, the edit mode's overlay)
+    if (menu_imgui) dt::dev_menu_init(window, g_debug_tools || menu_shot || edit);  // (its saved settings always; the menu with the debug tools or the edit mode)
     if (g_debug_tools) std::printf("[orig] debug tools on: F1 / R3 the debug menu, F2 / L3 moves Ratchet by hand\n");
     if (env_vsync >= 0 && !headless) {
         if (rac1::vk::is_active()) rac1::vk::set_vsync(env_vsync != 0);
@@ -3986,6 +3987,10 @@ int main(int argc, char** argv) {
                     q = *e == ',' ? e + 1 : e;
                 }
             }
+            if (const char* f = edit ? rac1::edit_mode::shot_wanted() : nullptr) {  // (the edit mode's `shot`: this picture)
+                save_ppm(f, w, h);
+                rac1::edit_mode::shot_done(w, h);
+            }
 #ifdef RAC1_DEVTOOLS
             devtools::unlocks_testing(frame);  // testing: RAC1_UNLOCKS=<frame>:<op>,.. (the debug menu's Unlocks tab)
 #endif
@@ -4460,7 +4465,7 @@ int main(int argc, char** argv) {
                 static const bool lazy_on = std::getenv("RAC1_LAZY_CAPTURE") == nullptr || std::atoi(std::getenv("RAC1_LAZY_CAPTURE")) != 0;
                 bool lazy = lazy_on && rac1::vk::is_active() && last_shown.valid() && last_shown.w == w && last_shown.h == h;
 #ifdef RAC1_DEVTOOLS
-                lazy = lazy && !((!headless || menu_shot) && dt::dev_menu_drawing());  // (drawn over the frame after this point)
+                lazy = lazy && !(menu_imgui && dt::dev_menu_drawing());  // (drawn over the frame after this point)
 #endif
                 if (lazy) {
                     g_lazy_shown.pending = true;
@@ -4488,7 +4493,7 @@ int main(int argc, char** argv) {
             }
             rac1::prof::end(prof_capture);
 #ifdef RAC1_DEVTOOLS
-            if (!headless || menu_shot) {
+            if (menu_imgui) {
                 RAC1_PROF_ZONE(kDebugMenu);
                 dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
             }
@@ -4953,7 +4958,7 @@ int main(int argc, char** argv) {
         std::printf("[prof] pacing: %llu frames late for their slot, %llu re-anchored\n", static_cast<unsigned long long>(pacer.late),
                     static_cast<unsigned long long>(pacer.resync));
 #ifdef RAC1_DEVTOOLS
-    if (!headless || menu_shot) dt::dev_menu_shutdown();
+    if (menu_imgui) dt::dev_menu_shutdown();
 #endif
     if (rac1::vk::is_active()) {
         g_lazy_shown.pending = false;

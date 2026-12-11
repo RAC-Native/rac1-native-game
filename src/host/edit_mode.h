@@ -7,6 +7,11 @@
 //                                            level's start)
 //   {"cmd":"step","n":<n>}                   n game frames, one a host frame, then held
 //   {"cmd":"entities"}                       (held only) what the level has placed, each with its kind, its id, its place
+//   {"cmd":"camera","pos":[x,y,z],"yaw":d,"pitch":d}  the edit view (E2); held, the picture is drawn from it (E3)
+//   {"cmd":"pick","x":x,"y":y}               (held only) the entity under that point of the edit view
+//   {"cmd":"select","ids":[...]}             (held only) the entities drawn selected: an outline and the move gizmo
+//   {"cmd":"overlay"[,"on":b]}               the overlay drawn (or not) over the held picture; its segments last drawn
+//   {"cmd":"shot","file":path}               the next picture drawn saved (a PPM): {"event":"shot",...} once written
 //   {"cmd":"quit"}                           the game ends
 // Each answer is one line of JSON ({"ok":true,...} or {"ok":false,"error":...}); the game also sends events:
 // {"event":"paused","frame":F} when a step or a play's until ends, {"event":"level_loaded",...} with the level's start.
@@ -15,6 +20,7 @@
 #define RAC1_HOST_EDIT_MODE_H
 
 #include <cstdint>
+#include <vector>
 
 namespace rac1::edit_mode {
 
@@ -33,6 +39,23 @@ int host_frame(int wanted, uint64_t frame);
 void level_started(int level);
 // orig: (host) the editor asked the game to end
 bool quit_asked();
+
+// One line of the overlay (E3) on the picture: its ends in the framebuffer's pixels (y down), its colour (IM_COL32's
+// 0xAABBGGRR), its width in pixels
+struct OverlayLine {
+    float x0, y0, x1, y1;
+    uint32_t rgba;
+    float width;
+};
+// orig: (host) the overlay is to be drawn over this picture (the edit mode on, held, the overlay on): the debug menu's
+// drawing then runs (its ImGui frame), and the frame's capture is not deferred past it
+bool overlay_wanted();
+// orig: (host) the overlay's lines for the picture drawn with `view_proj` (GL's, column-major), the 3D view filling
+// `rect` (x, y from the top left, width, height) of a `w` x `h` framebuffer; kept for the editor's `overlay`
+void overlay_build(const float view_proj[16], const float rect[4], float w, float h, std::vector<OverlayLine>& out);
+// orig: (host) a screenshot the editor asked for (`shot`): its file, or nullptr; shot_done once written (its size)
+const char* shot_wanted();
+void shot_done(int w, int h);
 
 }  // namespace rac1::edit_mode
 
