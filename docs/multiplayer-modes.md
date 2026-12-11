@@ -190,7 +190,7 @@ item's bytes are compared with the frame before. A change is one line: the frame
 (and level copy), the item id and size, and the first 12 bytes that changed (`+offset old>new`). It only reads; the
 RAMHASH must not change.
 
-Run requested (f0): windowed or headless across three planets (Veldin, Novalis, Aridia: `RAC1_GOTO=2@N1,3@N2`), with
+Run requested (f0): windowed or headless across three planets (Veldin, then levels 1 and 2: `RAC1_GOTO=1@N1,2@N2`), with
 some play on each (bolts, a gold bolt if reachable, a gadget or weapon bought). Send the file and a note of what was done
 at which frame. From it the table of section 3 is written item by item.
 
