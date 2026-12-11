@@ -30,6 +30,7 @@
 #include <game/lib/libcdvd.h>
 #include <game/ovl/cutscene.h>      // (level_exit_to)
 #include <game/ovl/credits_tr.h>    // (credits_start_tr: F8, the end of the game for everyone)
+#include <game/ovl/pause_menu.h>    // (menu_open: F8 part 2, the end menu)
 #include <game/ovl/level_change.h>  // (level_change_request)
 #include <game/lib/libmc.h>
 #include <host/sim_state.h>
@@ -103,8 +104,12 @@ enum : uint32_t {
                                          // finale's credits): a guest's to the host, the host's to every guest; each machine
                                          // not in that finale starts the credits (alone at its next frame in play, in a room
                                          // at a tick: kEndingAction)
+    kMsgEndChoice,                       // free mode (F8 part 2, docs/multiplayer-modes.md 15.8): u8 the member who answered,
+                                         // u8 the answer (1 Challenge Mode, 2 Timewarp): the end menu's answer, a guest's to the
+                                         // host, the host's (the first it hears) to every guest
 };
 constexpr uint16_t kEndingAction = 0x101;  // (a room's action, F8: the credits started at the tick; id the member who finished)
+constexpr uint16_t kEndChoiceAction = 0x102;  // (a room's action, F8 part 2: the answer followed at the tick; id the answer)
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
 
@@ -253,6 +258,17 @@ struct Play {
     bool ending_pending = false;         // F8, alone: the credits to start at the next frame in play
     uint8_t ending_by = 0;               // F8: the member whose game ended
     unsigned long long credits_from = 0; // F8: the game frame this machine's credits started (0 none): their end logged
+    bool credits_remote = false;         // F8: those credits are another machine's end (the end menu follows them here)
+    int end_choice = 0;                  // F8 part 2: the session's answer heard or made here (1 Challenge, 2 Timewarp), 0 none
+    uint8_t end_choice_by = 0;           //   its member
+    bool end_made_here = false;          //   this machine's own end menu made it
+    int end_forced = 0;                  //   the answer the end menu here follows (alone at once, in a room at the tick)
+    bool end_menu_ours = false;          //   the end menu here was opened for another player's answer (it waits)
+    bool end_following = false;          //   the end menu here acts on another player's answer (not sent again)
+    bool ending_test = false;            //   RAC1_FREE_ENDING_AT fired here: its own end menu after its credits (testing)
+    unsigned long long end_waiting_at = 0;  //   the last game frame that menu waited ("NAME is choosing...")
+    bool progress_hold = false;          //   Challenge: Progress begun again; the new game's own bytes not recorded until
+    bool progress_hold_load = false;     //   a load seen and the game in play again
     uint8_t room = 0;                    // the room's id (its level + 1), 0 none
     int mode_notice = 0;                 // a guest: the host's kMsgMode came (1 together, 2 free), 0 none
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
@@ -363,7 +379,15 @@ void reset_locked() {
     g.ending_seen = g.ending_pending = false;
     g.ending_by = 0;
     g.credits_from = 0;
+    g.credits_remote = false;
+    g.end_choice = g.end_forced = 0;
+    g.end_choice_by = 0;
+    g.end_made_here = g.end_menu_ours = g.end_following = g.ending_test = false;
+    g.end_waiting_at = 0;
+    g.progress_hold = g.progress_hold_load = false;
     g_finale_credits_hook = nullptr;
+    g_end_choice_hook = nullptr;
+    g_end_chosen_hook = nullptr;
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
@@ -483,6 +507,97 @@ void finale_credits() {
     finale_credits_locked();
 }
 
+// F8 part 2 (docs/multiplayer-modes.md 15.8): Challenge Mode begins the campaign again for everyone, so the session's
+// progress begins again too: a new Progress (empty; a guest's asks the host's again), the map's shadow cleared, and
+// nothing recorded until this machine has loaded its new game and is in play (its old bytes are not the new campaign's)
+void progress_restart_locked() {
+    if (!g.progress || g.session == nullptr) return;
+    g.progress = std::make_unique<Progress>(*g.session, ProgressConfig{progress_kinds()});
+    progress_map_reset();
+    progress_map_set_replace(false);
+    if (!g.progress_hold) {  // (the machine that answered holds from its answer: its load may be under way already)
+        g.progress_hold = true;
+        g.progress_hold_load = false;
+    }
+    std::printf("[free] game frame %llu: the session's progress begins again (Challenge Mode): held until the new game is in play\n",
+                g.game_frame);
+    std::fflush(stdout);
+}
+const char* end_choice_name(int c) { return c == 1 ? "Challenge Mode" : c == 2 ? "Timewarp" : "none"; }
+// the session's answer known here (the host: the first it hears; a guest: the host's). A machine that did not make it
+// follows it: alone at once, in a room at the tick (its host adds kEndChoiceAction)
+void end_choice_take(uint8_t by, int choice) {
+    if (g.end_choice != 0 && !(g.end_made_here && by == g.session->member())) return;
+    const bool first = g.end_choice == 0;
+    g.end_choice = choice;
+    g.end_choice_by = by;
+    std::printf("[free] game frame %llu: member %u answered the end menu: %s%s\n", g.game_frame, static_cast<unsigned>(by),
+                end_choice_name(choice), g.end_made_here ? " (this machine's answer)" : "");
+    std::fflush(stdout);
+    if (choice == 1) progress_restart_locked();
+    if (g.end_made_here || !first) return;
+    if (g.room != 0) {
+        if (lead()) g.actions.push_back(ProgressEvent{kEndChoiceAction, static_cast<uint32_t>(choice), by});
+        return;
+    }
+    g.end_forced = choice;
+}
+// this machine's end menu acted on an answer (g_end_chosen_hook, the game's thread): told to the host, which tells
+// everyone. A machine following another's answer acts through the same code: nothing sent again
+void end_chosen(int choice) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (!g.free_mode || g.independent || g.session == nullptr || g.end_choice != 0 || g.end_forced != 0 || g.end_following) return;
+    const uint8_t me = g.session->member();
+    g.end_made_here = true;
+    std::printf("[free] game frame %llu: this machine's end menu answered %s: every other machine told\n", g.game_frame,
+                end_choice_name(choice));
+    std::fflush(stdout);
+    const uint8_t b[2] = {me, static_cast<uint8_t>(choice)};
+    if (choice == 1 && g.progress && !g.progress_hold) {  // (its new game's load starts now: held from here)
+        g.progress_hold = true;
+        g.progress_hold_load = false;
+    }
+    if (g.session->is_host()) {
+        end_choice_take(me, choice);
+        g.session->send(kAllMembers, Channel::kReliable, kMsgEndChoice, b, 2);
+    } else {
+        g.session->send(kHostMember, Channel::kReliable, kMsgEndChoice, b, 2);  // (taken here when the host's word comes back)
+    }
+}
+// the end menu's pad word (g_end_choice_hook): a machine's own end menu as the original, until another's answer is
+// here; a menu opened for another's answer waits (no buttons) until then. Timewarp is that player's own save read
+// again: a machine following it leaves the menu and plays on (15.8)
+uint32_t end_choice_pad(uint32_t pressed) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.end_forced != 0) {
+        const int c = g.end_forced;
+        g.end_forced = 0;
+        g.end_menu_ours = false;
+        g.end_following = true;
+        std::printf("[free] game frame %llu: the end menu here follows member %u's answer: %s\n", g.game_frame,
+                    static_cast<unsigned>(g.end_choice_by), end_choice_name(c));
+        std::fflush(stdout);
+        return c == 1 ? 0x20u : kEndMenuClose;
+    }
+    if (g.end_menu_ours) {
+        g.end_waiting_at = g.game_frame;
+        return 0;
+    }
+    // (testing: RAC1_FREE_END_CHOICE=challenge|timewarp: this machine's own end menu answers so at its first frame)
+    static const int test_choice = [] {
+        const char* v = std::getenv("RAC1_FREE_END_CHOICE");
+        if (v == nullptr) return 0;
+        return std::strcmp(v, "challenge") == 0 ? 1 : std::strcmp(v, "timewarp") == 0 ? 2 : 0;
+    }();
+    if (test_choice != 0 && !g.end_made_here && g.end_choice == 0) {
+        std::printf("[free] game frame %llu: RAC1_FREE_END_CHOICE: the end menu here answers %s\n", g.game_frame,
+                    end_choice_name(test_choice));
+        std::fflush(stdout);
+        return test_choice == 1 ? 0x20u : 0x40u;
+    }
+    return pressed;
+}
+
 void on_event(const SessionEvent& e) {
     // (free mode in a room: the session's progress and presence messages come through the room's Lockstep too)
     if (g.free_mode && g.progress && g.progress->on_event(e)) return;
@@ -523,6 +638,17 @@ void on_event(const SessionEvent& e) {
                     g.session->send(kAllMembers, Channel::kReliable, kMsgEnding, &by, 1);
                 }
                 ending_take(e.data[0]);
+                if (!g.session->is_host() && e.member == kHostMember) g.ending_by = e.data[0];  // (the host's word: the one who chooses)
+            } else if (e.type == kMsgEndChoice && g.free_mode && e.data.size() >= 2 && (e.data[1] == 1 || e.data[1] == 2)) {
+                // (F8 part 2: the host takes the first answer it hears and tells every guest; a guest takes the host's)
+                if (g.session->is_host()) {
+                    if (g.end_choice == 0) {
+                        end_choice_take(e.data[0], e.data[1]);
+                        g.session->send(kAllMembers, Channel::kReliable, kMsgEndChoice, e.data.data(), 2);
+                    }
+                } else if (e.member == kHostMember) {
+                    end_choice_take(e.data[0], e.data[1]);
+                }
             } else if (e.type == kMsgMode && !g.session->is_host() && !e.data.empty()) {
                 g.mode_notice = e.data[0] != 0 ? 2 : 1;
                 std::printf("[net] game frame %llu: the host opens its game again in %s mode: this machine joins again\n", g.game_frame,
@@ -1544,7 +1670,11 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
                     independent ? "each machine its own campaign, nothing shared, no rooms" : "progress shared, rooms on one planet");
         std::fflush(stdout);
         g.free_mode = true;
-        if (!independent) g_finale_credits_hook = finale_credits;  // (F8: this machine's finale ends the game for everyone)
+        if (!independent) {
+            g_finale_credits_hook = finale_credits;  // (F8: this machine's finale ends the game for everyone)
+            g_end_choice_hook = end_choice_pad;      // (F8 part 2: the end menu's answer for everyone)
+            g_end_chosen_hook = end_chosen;
+        }
         advanced_world_pause_off(true);  // (F5: nothing pauses the world in free mode, the quick select's pause neither)
         g.phase = Phase::kFree;
         return;
@@ -1845,7 +1975,13 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
                 std::fflush(stdout);
                 credits_start_tr(0);
                 g.credits_from = game_frame;
+                g.credits_remote = true;
             }
+        } else if (x.kind == kEndChoiceAction) {
+            g.end_forced = static_cast<int>(x.id);  // (F8 part 2: the room follows the answer at this tick, every machine alike)
+            std::printf("[free] game frame %llu: member %u's answer %s, at the room's tick\n", game_frame, static_cast<unsigned>(x.value),
+                        end_choice_name(g.end_forced));
+            std::fflush(stdout);
         } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
                             static_cast<int32_t>(x.value), game_frame);
@@ -1936,7 +2072,16 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     room_end_now(game_frame);  // (F4b: a room's end asked in an event)
     if (g.free_mode) {  // (free: the progress seen before the frame; applied only alone: in a room at a tick, F4d)
-        if (g.progress) progress_map_frame(*g.progress, game_frame, g.room == 0);
+        if (g.progress_hold) {  // (F8 part 2: Challenge Mode's new game loaded and in play before its bytes count)
+            const bool loading = boot_active() || ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;
+            if (loading) g.progress_hold_load = true;
+            else if (g.progress_hold_load) {
+                g.progress_hold = false;
+                std::printf("[free] game frame %llu: the new game is in play: the session's progress recorded again\n", game_frame);
+                std::fflush(stdout);
+            }
+        }
+        if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0);
         room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
     }
@@ -1955,6 +2100,7 @@ bool net_game_frame(unsigned long long game_frame) {
             finale_credits_locked();
             credits_start_tr(0);
             g.credits_from = game_frame;
+            g.ending_test = true;
         }
     }
     // (F8: how long the credits ran, at their end: the original's Start skips them, pad 1's pressed word 0x13cae4 bit
@@ -1964,6 +2110,28 @@ bool net_game_frame(unsigned long long game_frame) {
                     game_frame - g.credits_from < 60 ? " (skipped: Start pressed?)" : "");
         std::fflush(stdout);
         g.credits_from = 0;
+        // (F8 part 2: another player's end: the end menu, waiting for their answer, unless that answer is Timewarp
+        // (theirs alone: this machine plays on). In a room every machine is here at the same frame: end_forced is
+        // set at a tick there, and credits_remote at the credits' tick)
+        if (g.ending_test && !g.credits_remote && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
+            g.ending_test = false;  // (testing: as the finale's step 0xb, this machine's own end menu)
+            menu_open(0x21);
+            std::printf("[free] game frame %llu: the end menu opened (RAC1_FREE_ENDING_AT: this machine's own)\n", game_frame);
+            std::fflush(stdout);
+        }
+        if (g.credits_remote) {
+            g.credits_remote = false;
+            if (g.end_forced == 2 || (g.room == 0 && g.end_choice == 2 && g.end_forced == 0)) {
+                g.end_forced = 0;
+                std::printf("[free] game frame %llu: member %u chose Timewarp: no end menu here, this machine plays on\n", game_frame,
+                            static_cast<unsigned>(g.end_choice_by));
+            } else if (ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
+                g.end_menu_ours = true;
+                menu_open(0x21);
+                std::printf("[free] game frame %llu: the end menu opened: member %u chooses\n", game_frame, static_cast<unsigned>(g.ending_by));
+            }
+            std::fflush(stdout);
+        }
     }
     if (g.phase == Phase::kFree && g.ending_pending && !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 &&
         ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {  // (F8, alone: the credits at the first frame in play)
@@ -1972,6 +2140,7 @@ bool net_game_frame(unsigned long long game_frame) {
         std::fflush(stdout);
         credits_start_tr(0);
         g.credits_from = game_frame;
+        g.credits_remote = true;
     }
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
         room_step(game_frame);
@@ -2184,6 +2353,11 @@ NetPlayStatus net_play_status() {
     if (g.driver == NetDriver::kHeroes && g.phase == Phase::kPlaying) {
         st.my_player = my_player();
         if (!boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 3) st.paused_by = players_menu_player();
+    }
+    if (g.end_menu_ours && g.end_waiting_at != 0 && g.game_frame <= g.end_waiting_at + 2 && g.session != nullptr) {
+        st.end_waiting = true;  // (F8 part 2: "NAME is choosing...")
+        for (const SessionPlayer& p : g.session->roster().players)
+            if (p.member == g.ending_by && p.local_index == 0) st.end_chooser = p.name;
     }
     st.driver = g.driver;
     st.free_mode = g.free_mode;

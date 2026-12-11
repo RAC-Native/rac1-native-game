@@ -725,6 +725,29 @@ void paused_draw() {
 
 // S3 (docs/multiplayer-modes.md 11): synced mode's death countdown shown to everyone, one line per player down, under
 // the other banners. Read from the players' state only (players_down_left): nothing of the game is changed
+// F8 part 2 (docs/multiplayer-modes.md 15.8): the end menu here waits for the player who finished the game
+void choosing_draw() {
+    const NetPlayStatus ps = net_play_status();
+    if (!ps.end_waiting) return;
+    char b[128];
+    if (!ps.end_chooser.empty()) std::snprintf(b, sizeof b, txt(Txt::kChoosingName), ps.end_chooser.c_str());
+    else std::snprintf(b, sizeof b, "%s", txt(Txt::kChoosingPlayer));
+    static bool logged = false;
+    if (!logged) {  // (once a run: the windowed check's proof)
+        logged = true;
+        std::printf("[mp] banner: %s\n", b);
+        std::fflush(stdout);
+    }
+    ImDrawList* d = ImGui::GetForegroundDrawList();
+    const ImGuiIO& io = ImGui::GetIO();
+    const float size = ImGui::GetFontSize() * 1.4f, pad = 12.0f;
+    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
+    const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, io.DisplaySize.y * 0.80f), z(a.x + ts.x + 2 * pad, a.y + ts.y + pad);
+    d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.12f, 0.85f)), 8.0f);
+    d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.45f, 0.65f, 1.0f, 0.75f)), 8.0f);
+    d->AddText(ImGui::GetFont(), size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.90f, 0.95f, 1.0f, 1.0f)), b);
+}
+
 void down_draw() {
     float y = ImGui::GetIO().DisplaySize.y * 0.08f;
     for (int p = 1; p <= 4; ++p) {
@@ -754,6 +777,7 @@ void page_draw() {
     banners_draw();
     paused_draw();
     down_draw();
+    choosing_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
     // (Circle, Triangle (the game's own back) or Escape backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
     if (!ImGui::GetIO().WantTextInput &&

@@ -93,6 +93,8 @@ struct NetPlayStatus {
     int32_t word_arg = 0;
     int paused_by = 0;              // heroes: the player whose pause menu holds every machine now (1 player 1), 0 none
     int my_player = 0;              // heroes: this machine's (first) player
+    bool end_waiting = false;       // free, F8 part 2: the end menu here waits for another player's answer
+    std::string end_chooser;        //   that player's name (empty: not known)
     NetDriver driver = NetDriver::kHost;
     bool free_mode = false;    // free mode (docs/multiplayer-modes.md 12)
     bool independent = false;  // its independent form (16): nothing shared, no rooms

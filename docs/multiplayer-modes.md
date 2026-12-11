@@ -789,8 +789,7 @@ apply line now reads "a progress event, at the room's tick" (it was "from anothe
 
 ### 15.7 Built: F8, first part: the credits for everyone (rac1)
 
-Section 7b, its first two points. Not yet: the New Game+ question for everyone (the finisher answers its own, as the
-original; the others play on after their credits).
+Section 7b, its first two points. The New Game+ question for everyone: 15.8.
 
 - `g_finale_credits_hook` (frame_stages.h): called by the finale (veldin_finale_boss.cpp, step 9) just before its
   `credits_start_tr`; null unless free mode (not independent) is on, so single player is unchanged.
@@ -836,6 +835,49 @@ Two notes from them:
   sectors come only from the current level header's table (0x13a628). In the original the credits play over Veldin's
   track, which is the finale's level; a machine on Novalis plays Novalis's track (stream 04000002), and a pause-menu
   Credits there does the same. Kept as it is: playing Veldin's track elsewhere needs that level's header.
+
+### 15.8 Built: F8, second part: the end menu's answer for everyone (rac1)
+
+Section 7b, its last point. The original's end menu (menu state 0x21, page 0x1b71f0, after the credits and movie
+0xb) asks: Circle "Challenge Mode" (a new game keeping the items, `challenge_game_image`, then Veldin) or Cross
+"Timewarp" (the save read again, back before Drek). In free mode:
+
+- **Who chooses**: the player whose game ended (`kMsgEnding`; the host's word is final, so every machine names the
+  same one). A machine in the finale's room shares its end menu through the room's lockstep: the room's own pad
+  word (as the shared pause, G4b).
+- **The others**: after their credits each opens the end menu itself (`menu_open(0x21)`), with its buttons off
+  (`g_end_choice_hook` gives the row a pad word of 0) and the banner "NAME is choosing..." (mp_page,
+  `kChoosingName`, 5 languages). In a room this happens at the same frame on every machine (the credits started at
+  a tick).
+- **The answer** (`g_end_chosen_hook`, called just before the original acts on it): a guest's goes to the host, the
+  host takes the first it hears and sends `kMsgEndChoice` (u8 member, u8 answer) to every guest. A machine that did
+  not answer follows: alone at once, in a room at a tick (`kEndChoiceAction` 0x102, numbered with F4d's events).
+  - Challenge Mode: every end menu acts as if Circle was pressed (each machine its own new game, keeping its own
+    items, all to Veldin; a room moves together). The session's progress begins again: each machine makes a new
+    `Progress` (a guest's asks the host's again), the map's shadow cleared, no join replace; nothing is recorded until
+    the machine has loaded its new game and is in play (otherwise the old campaign's bytes would come back by the
+    OR merge). The host resets before it tells the guests, so a guest's question finds the new one.
+  - Timewarp: the chooser's own save read again, as the original. The others have no such save of the moment
+    before Drek: they leave the end menu (or never open it) and play on. The session's progress stays.
+- A second machine that ends the game on its own later answers its own menu as the original if the session's
+  answer is not there yet; once it is, its menu follows it.
+- Single player: both hooks null, the row reads the pad as before.
+- Logs: `this machine's end menu answered A: every other machine told`, `member M answered the end menu: A`,
+  `the end menu opened: member M chooses`, `the end menu here follows member M's answer: A`, `member M chose
+  Timewarp: no end menu here, this machine plays on`, `the session's progress begins again (Challenge Mode)`,
+  `the new game is in play: the session's progress recorded again`, `[mp] banner: NAME is choosing...`.
+- Testing: `RAC1_FREE_ENDING_AT` now also opens that machine's own end menu after its credits;
+  `RAC1_FREE_END_CHOICE=challenge|timewarp` answers it.
+
+Runs:
+- (f8f) The free pair, rooms off, `RAC1_SIM_SKIP_UNTIL=2900` on both; the guest `RAC1_FREE_ENDING_AT=3000
+  RAC1_FREE_END_CHOICE=challenge`: the host's credits, its end menu waiting (the banner), then both on Veldin in a
+  new game; both print the progress lines.
+- (f8g) The same with `timewarp`: the guest reads its save again (or, without one, whatever the original does), the
+  host has no end menu or leaves it, plays on.
+- (f8h) Three machines, a and b in a room, c the chooser elsewhere with challenge: a and b follow at one tick,
+  0 desyncs, the room on Veldin.
+- (f8i) Single player's hash as before.
 
 ## 16. A later mode: independent (Daino, 2026-12-11)
 

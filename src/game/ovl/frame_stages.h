@@ -86,6 +86,17 @@ extern HeroLostHook g_hero_lost_hook;
 // end of the game for everyone (docs/multiplayer-modes.md 7b, F8); null unless the network's play sets it
 using FinaleCreditsHook = void (*)();
 extern FinaleCreditsHook g_finale_credits_hook;
+// orig: (host) the end menu's choice row (end_menu.cpp, 0x27fed8; docs/multiplayer-modes.md 15.8, F8 part 2): `pressed`
+// the pad's pressed word as the original reads it (0x13cae4); returns the word the row acts on: a machine waiting for
+// another player's answer gets 0 (its buttons do nothing) and, once the answer is there, that answer's button (0x20
+// Challenge Mode, 0x40 Timewarp), or kEndMenuClose to leave the menu without acting. Null: the pad's word, unchanged
+constexpr uint32_t kEndMenuClose = 0x80000000u;
+using EndChoiceHook = uint32_t (*)(uint32_t pressed);
+extern EndChoiceHook g_end_choice_hook;
+// orig: (host) the end menu's answer acted on (1 Challenge Mode: the new game made; 2 Timewarp: the save read), just
+// before the original acts on it; null unless the network's play sets it
+using EndChosenHook = void (*)(int choice);
+extern EndChosenHook g_end_chosen_hook;
 [[gnu::always_inline]] inline void frame_moby_update(uint32_t moby) {
     if (__builtin_expect(g_moby_update_hook != nullptr, false)) g_moby_update_hook(moby);
 }
