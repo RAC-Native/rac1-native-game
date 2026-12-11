@@ -96,7 +96,7 @@ const Range kList[] = {
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 
-enum class Source { kIdle, kMirror, kPad, kNet };
+enum class Source { kIdle, kMirror, kPad, kNet, kWalk };
 constexpr uint32_t kCamView = 0x00166dc0u;  // (the camera's place, the first words of the view range: moby_visible_queue)
 
 // An extra player (players 2..kMaxPlayers, docs/multi-hero-n.md): its context, its moby and item copies, its pad's
@@ -496,6 +496,12 @@ void read_packet(Player& p) {
         case Source::kIdle:
         case Source::kNet: break;  // (kNet: dev_multi_hero_net_packet set it before the frame)
         case Source::kMirror: std::memcpy(p.packet, g_host_pad_packet, 6); break;
+        case Source::kWalk: {  // (testing: the left stick held forward, turned a little per player number: the player walks
+                               // away from player 1, so a view that follows it shows; no buttons)
+            const uint8_t walk[6] = {0xff, 0xff, 0x7f, 0x7f, static_cast<uint8_t>(0x7f + 0x20 * (p.number - 2)), 0x00};
+            std::memcpy(p.packet, walk, 6);
+            break;
+        }
         case Source::kPad: {
             int j = p.joystick;
             if (j < 0) {  // the n-th gamepad present (player 2: the second)
@@ -1943,6 +1949,7 @@ void stage_hook_body(FrameStage stage, bool after) {
     if (one && after) {
         cameras_keep(true);
         const bool was_in = one_view_in;
+        if (was_in) ++g.views;  // (the shown extra player's view drawn: one drawing)
         one_view(false);
         if (was_in) view_block_take();  // (player 2's view block kept for the picture)
         // (player 1's view drawn (a scene): the picture shows it as drawn; the block is kept, not cleared, as a swap may be in)
@@ -2043,6 +2050,7 @@ void dev_multi_hero(unsigned long long game_frame) {
                 const std::string src = v != nullptr ? v : "idle";
                 p.source = Source::kIdle;
                 if (src == "mirror") p.source = Source::kMirror;
+                else if (src == "walk") p.source = Source::kWalk;
                 else if (src.rfind("pad", 0) == 0) {
                     p.source = Source::kPad;
                     if (src.size() > 4 && src[3] == ':') p.joystick = std::atoi(src.c_str() + 4);

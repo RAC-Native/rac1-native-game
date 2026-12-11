@@ -181,3 +181,14 @@ Runs requested (PC, headless, then windowed):
 | g | three processes: `RAC1_NET_AUTO=host`, `RAC1_NET_AUTO_PLAYERS=3`, `RAC1_NET_AUTO_DRIVER=heroes` and two `join:127.0.0.1`, guests on own view, `GOTO=2@600` | 0 desyncs on every machine through 2399; each guest's `[multihero]` line names its player (2, 3) |
 | h | four processes, the same | 0 desyncs; the costs line |
 | i | three windowed (host plus two guests on own view) | joins 3/3; each window follows its own player; fps |
+
+Runs of 4265beb (`r42_report.txt`): windowed `RAC1_MULTIHERO=3 VIEW=3` and `=2 VIEW=2` each ran 1750 frames at about
+58 fps, with the picture right. With mirror the heroes barely move, so the pictures do not show whose camera it is.
+Two additions:
+
+- `RAC1_MULTIHERO_P<n>=walk` (testing) holds the left stick forward, turned a little more for each player number, so
+  the player walks away from player 1.
+- The frame line's "view n drawn" count now counts the one drawing as well (it counted only the second drawing).
+
+Recheck requested: windowed `RAC1_MULTIHERO=3 RAC1_MULTIHERO_P3=walk RAC1_MULTIHERO_VIEW=3`. The camera should follow
+player 3 away from player 1.
