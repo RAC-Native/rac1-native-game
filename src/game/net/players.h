@@ -97,8 +97,16 @@ void players_log_parts(const char* why, unsigned long long frame);
 
 // ---- the player part (docs/multi-hero.md M3): what a player brings into another's game and takes home ----
 // (an `R1PP` file or message: the inventory's four pieces, the bolts, the health's most)
-// this machine's own player's part, from the bytes in place (a guest calls it before the state transfer: its own game)
+// this machine's own player's part, from the bytes in place (a guest calls it before the state transfer: its own game),
+// or the one players_set_own_part chose
 std::vector<uint8_t> players_own_part();
+// U5 (docs/multiplayer-menus.md, "Choose your save"): the part save slot `slot` (0 .. 4) holds, read from this machine's
+// saves (the card folder's save<N>.bin, or the r1s form's save<N>.r1s) without loading it: each section's bytes from the
+// game list's record that holds its addresses (save_items.h); a section no record holds keeps the bytes in place. False,
+// with `why`, when the slot has no readable save or no section was found
+bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why);
+// the part this machine brings at its next join instead of the bytes in place (empty: the bytes in place again)
+void players_set_own_part(const std::vector<uint8_t>& part);
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);
 // where player 2's part is written (every 600 frames and on players_save_part)

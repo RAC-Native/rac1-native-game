@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,6 +52,10 @@
 #include <game/ovl/vendor_tr.h>
 #include <host/host_input.h>
 #include <host/quick_rings.h>
+#include <formats/save_r1s.h>
+#include <game/lib/libmc.h>
+#include <game/save/save_items.h>
+#include <game/save/save_system.h>
 #include <runtime/kernel/ee_journal.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/kernel/ee_memory.h>
@@ -3221,7 +3226,72 @@ void players_pad(uint8_t packet[6]) {
     std::memcpy(packet, mp->packet, 6);
 }
 
-std::vector<uint8_t> players_own_part() { return part_of_own(); }
+namespace {
+std::vector<uint8_t> g_own_part;  // (U5: the save chosen on the Multiplayer page; empty: the bytes in place)
+
+// a slot's save as this machine keeps it (the save system's form): false with `why` when none can be read
+bool slot_save(int slot, save_r1s::Save& out, std::string& why) {
+    namespace fs = std::filesystem;
+    if (save_system::format() == save_system::Format::R1s) {
+        const save_r1s::Result r = save_r1s::read_file(save_system::slot_path(save_system::saves_dir(), slot), out);
+        if (!r) why = r.why;
+        return static_cast<bool>(r);
+    }
+    // (the card form: <card>/<the game's directory>/save<N>.bin; the directory named for the disc, e.g. BASCUS-97199RATCHET)
+    std::error_code ec;
+    const fs::path card = mc_default_card_dir();
+    for (const fs::directory_entry& d : fs::directory_iterator(card, ec)) {
+        std::string serial;
+        uint8_t region = 0;
+        if (!d.is_directory(ec) || !save_system::game_dir_disc(d.path().filename().string(), serial, region)) continue;
+        const fs::path f = d.path() / ("save" + std::to_string(slot) + ".bin");
+        std::vector<uint8_t> bytes;
+        if (!file_read(f.string(), bytes)) continue;
+        const save_r1s::Result r = save_r1s::decode_bin(bytes, out, f.string());
+        if (r) return true;
+        why = r.why;
+        return false;
+    }
+    why = "slot " + std::to_string(slot) + ": no save in " + card.string();
+    return false;
+}
+}  // namespace
+
+std::vector<uint8_t> players_own_part() { return g_own_part.empty() ? part_of_own() : g_own_part; }
+
+void players_set_own_part(const std::vector<uint8_t>& part) { g_own_part = part; }
+
+bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why) {
+    if (slot < 0 || slot >= save_system::kSlots) {
+        why = "no such slot";
+        return false;
+    }
+    save_r1s::Save s;
+    if (!slot_save(slot, s, why)) return false;
+    const std::vector<save_items::Item> items = save_items::items(save_items::List::Game);
+    int found = 0;
+    out = part_make([&](size_t i) {
+        const uint32_t lo = kList[i].lo, n = kList[i].size;
+        std::vector<uint8_t> b(n);
+        for (uint32_t k = 0; k < n; ++k) b[k] = lbu(lo + k);  // (the bytes in place, unless the save has the section)
+        for (const save_items::Item& it : items) {
+            if (it.addr > lo || lo + n > it.addr + it.size) continue;
+            for (const save_r1s::Record& r : s.career)
+                if (r.id == it.id && r.bytes.size() >= lo - it.addr + n) {
+                    std::memcpy(b.data(), r.bytes.data() + (lo - it.addr), n);
+                    ++found;
+                }
+            break;
+        }
+        return b;
+    });
+    std::fprintf(stderr, "[multihero] slot %d's player part: %d of its sections from the save\n", slot, found);
+    if (found == 0) {
+        why = "slot " + std::to_string(slot) + ": the save has none of the player part's records";
+        return false;
+    }
+    return true;
+}
 
 void players_set_part(int player, const std::vector<uint8_t>& part) {
     if (player < 2 || player > kMaxPlayers) return;

@@ -279,16 +279,21 @@ The same overlay page (`mp_page.cpp`) now opens on the title too (Select or F4 w
 - in the pause menu only (a game must run to be opened): **Together** or **Free (each their own game)**, then **Open to
   friends**. Free opens with driver 3 (multiplayer-modes.md 12), together with the two heroes as before.
 
-A guest joining from the title goes to the host's planet by itself (U2) and brings a new player; to bring a save's
-weapons and bolts, the player loads the save and joins from the pause menu's page (its own game's part, multi-hero.md
-M3). Choosing the save on the page itself (the Load Game page reused, section 2) is the next step: it needs the save's
-player part read from the card's image, without loading the game.
+A guest joining from the title goes to the host's planet by itself (U2). **Your player** (on the title): "A new player"
+(the default weapons, no bolts) or a save slot 1-5. A slot's player part (multi-hero.md M3: the inventory's four pieces,
+the bolts, the health's most) is read from this machine's saves without loading the game (`players_part_of_slot`: the
+card folder's `save<N>.bin` decoded, or the r1s form's `save<N>.r1s`; each section's bytes from the game list's record
+whose addresses hold it, `save_items.h`; a section no record holds keeps the default). The part is what the guest sends
+at its join (`players_set_own_part`), also through U2's trip to the host's planet; it is dropped once the guest is back
+offline in a game. A guest already in a game brings that game's part, as before. Not yet: writing the earnings back
+into the chosen slot at the leave (the save is the player's to make, from the pause menu, after the leave).
 
 The settings and the recent list: `<config>/multiplayer.txt` (`~/.config/rac1-native/` on Linux; `RAC1_MP_FILE`
 instead): `name`, `relay`, `recent code|address <what>` lines. `RAC1_NET_NAME` / `RAC1_NET_RELAY` still win.
 
 Testing, new `RAC1_MP_PAGE_SCRIPT` actions: `host-free` (open in free mode), `code:<code>` (join with a code),
-`lan-on` (browse the LAN now), `lan:<n>` (join the n-th LAN game listed).
+`lan-on` (browse the LAN now), `lan:<n>` (join the n-th LAN game listed), `save:<slot>` (0 .. 4, -1 a new player:
+the save brought; logs `[multihero] slot N's player part: K of its sections from the save`).
 
 Runs requested:
 - (u5a) headless: host `RAC1_MP_PAGE_SCRIPT=600:host`; guest started on the title with
@@ -296,3 +301,5 @@ Runs requested:
   LAN, goes to its planet, joins (0 desyncs); its file then holds `recent address ...`.
 - (u5b) as u5a with the host's `600:host-free`: both in free mode (`[free]` lines, the directory of 12.5).
 - (u5c) windowed with `--debug-tools`: on the title press Select: the page with the LAN list; Daino looks by hand.
+- (u5d) as u5a with the guest's `100:save:0` (a slot with weapons and bolts on the guest's card): the slot line says
+  6 of 6 sections; once joined, player 2 has that save's bolts and weapons on both machines (the 600-frame counters line).

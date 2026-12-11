@@ -2,6 +2,7 @@
 #include "mp_page.h"
 #include "net_lobby.h"
 #include "net_play.h"
+#include "players.h"
 
 #include <imgui.h>
 #include <platform/platform.h>
@@ -164,6 +165,31 @@ void do_join_lan(size_t n) {
     std::fflush(stdout);
 }
 
+// "Choose your save" (U5): the player part this machine brings at its join, -1 the new player's (the bytes in place)
+int g_save_slot = -1;
+std::string g_save_note;
+void do_choose_save(int slot) {
+    g_save_note.clear();
+    if (slot < 0) {
+        g_save_slot = -1;
+        players_set_own_part({});
+    } else {
+        std::vector<uint8_t> part;
+        std::string why;
+        if (players_part_of_slot(slot, part, why)) {
+            g_save_slot = slot;
+            players_set_own_part(part);
+        } else {
+            g_save_slot = -1;
+            players_set_own_part({});
+            g_save_note = why;
+        }
+    }
+    std::printf("[mp] the Multiplayer page: you bring %s%s%s\n", g_save_slot < 0 ? "a new player" : ("save slot " + std::to_string(g_save_slot + 1)).c_str(),
+                g_save_note.empty() ? "" : " - ", g_save_note.c_str());
+    std::fflush(stdout);
+}
+
 void do_kick(uint8_t member) {
     Lobby& p = lobby();
     const bool ok = p.lobby->kick(member);
@@ -208,6 +234,7 @@ void script_step(unsigned long long frames) {
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
         else if (pr.action.rfind("lan:", 0) == 0) do_join_lan(std::strtoul(pr.action.c_str() + 4, nullptr, 10));
         else if (pr.action == "lan-on") lobby().lobby->browse_lan(true);
+        else if (pr.action.rfind("save:", 0) == 0) do_choose_save(std::atoi(pr.action.c_str() + 5));
         else if (pr.action == "leave") do_close_or_leave();
         else if (pr.action.rfind("join:", 0) == 0) do_join(pr.action.c_str() + 5);
         else if (pr.action.rfind("kick:", 0) == 0) do_kick(static_cast<uint8_t>(std::atoi(pr.action.c_str() + 5)));
@@ -226,6 +253,16 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     g_lobby_pumped = false;
     prefs_read();
     script_step(game_frame);
+    {  // (the save chosen on the title is for the join it was made for: dropped once back offline in a game, not while U2
+       // travels to the host's planet)
+        Lobby& p = lobby();
+        const LobbyState st = p.lobby->state();
+        if (g_save_slot >= 0 && game_mode != -1 && p.rejoin == 0 && (st == LobbyState::kIdle || st == LobbyState::kEnded) &&
+            !net_play_active()) {
+            g_save_slot = -1;
+            players_set_own_part({});
+        }
+    }
     // (the packet's buttons are pressed-low: byte 0 bit 0 is Select)
     const bool select = (packet[0] & 0x01) == 0;
     if (select && !g_select_was && (game_mode == 3 || game_mode == -1 || g_open)) {  // (the pause menu, the title: U5)
@@ -335,9 +372,21 @@ void page_draw() {
                 ImGui::IsItemDeactivatedAfterEdit())
                 prefs_write();
         }
-        // what this machine's player brings (multi-hero.md M3): the game in place's weapons, ammo, bolts and health
-        ImGui::TextDisabled(title ? "You bring a new player. To bring a save's weapons and bolts, load it, then join from the pause menu (Select)."
-                                  : "You bring this game's weapons, ammo, bolts and health.");
+        // what this machine's player brings (multi-hero.md M3): weapons, ammo, bolts and health; on the title a save's,
+        // read from its slot without loading it ("Choose your save", U5); in a game, the game's own
+        if (title) {
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Your player");
+            static const char* const kChoices[] = {"A new player", "Save slot 1", "Save slot 2", "Save slot 3", "Save slot 4", "Save slot 5"};
+            int choice = g_save_slot + 1;
+            ImGui::SetNextItemWidth(w * 0.6f);
+            if (ImGui::Combo("##mp_save", &choice, kChoices, 6)) do_choose_save(choice - 1);
+            if (!g_save_note.empty()) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), "%s", g_save_note.c_str());
+            ImGui::TextDisabled(g_save_slot < 0 ? "Default weapons, no bolts." : "Its weapons, ammo, bolts and health come with you.");
+        } else {
+            ImGui::TextDisabled(g_save_slot < 0 ? "You bring this game's weapons, ammo, bolts and health."
+                                                : "You bring the save chosen on the title.");
+        }
     } else {
         if (l.is_host()) {
             const std::string code = l.code();
