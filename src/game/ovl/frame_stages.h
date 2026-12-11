@@ -47,6 +47,14 @@ extern ViewSwapHook g_view_swap_hook;
 [[gnu::always_inline]] inline void frame_view_swap(bool in) {
     if (__builtin_expect(g_view_swap_hook != nullptr, false)) g_view_swap_hook(in);
 }
+// orig: (host) the moby updates' per-moby hook (docs/multi-hero.md 36): called in moby_update_visible before each visible
+// moby's class update with its record, and once after the pass with 0 (the two heroes' nearest player: the moby updated
+// with the context of the player nearest to it in place); null unless a dev tool sets it
+using MobyUpdateHook = void (*)(uint32_t moby);
+extern MobyUpdateHook g_moby_update_hook;
+[[gnu::always_inline]] inline void frame_moby_update(uint32_t moby) {
+    if (__builtin_expect(g_moby_update_hook != nullptr, false)) g_moby_update_hook(moby);
+}
 // orig: (host) the host draws each frame at once, inside its prepare's view swap (no pipelined frame drawn after the next
 // update from live memory): set by a dev tool whose drawing's bytes are in EE memory only between the swaps (the network's
 // two heroes keeping the drawing apart, docs/multi-hero.md 24); false unless a dev tool sets it

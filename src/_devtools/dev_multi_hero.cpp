@@ -132,6 +132,10 @@ struct State {
     bool soft_death = true;           // RAC1_MULTIHERO_DEATH=level: the original's restart for player 1, player 2 stays down
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and player 2's copies: place)
     unsigned long long deaths[3] = {};  // (by player: put back beside the other)
+    // M4's nearest player (docs/multi-hero.md 36): RAC1_MULTIHERO_TARGET=nearest (default) | p1 (every moby with player 1)
+    bool target_nearest = true;
+    int upd_player = 1;                      // whose context is in place during the moby updates
+    unsigned long long target_swaps = 0, target_p2 = 0;  // (context changes in the pass; mobys updated with player 2's)
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
     unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
@@ -510,6 +514,62 @@ void deaths_check() {
         std::fprintf(stderr, "[multihero] game frame %llu: player 1 lost: put back beside player 2 (%llu times)\n", g.game_frame,
                      g.deaths[1]);
     }
+}
+
+// M4's nearest player (docs/multi-hero.md 36). The original's mobys know one hero: the enemies aim at and hit it, the bolts
+// and pickups fly to it and credit it, the crates and doors answer it, each reading the hero's block, moby 0 and the
+// inventory during its class update (moby_update_visible). With two heroes each moby's update now runs with the context of
+// the player nearest to it in place (its position +0x10 against each hero's +0x80; a lost or dead hero is never the
+// nearest; a tie is player 1's): an enemy near player 2 aims at player 2 and its hits take player 2's health, a bolt near
+// player 2 is player 2's. Fixed: the two hero mobys (their records exchanged with the contexts: only player 1's in place
+// keeps the queue's links right) and player 1's items with player 1, player 2's item copies with player 2. The contexts
+// are exchanged only when the next moby wants the other one, and player 1's put back after the pass. From the
+// simulation's bytes only: the same on every machine.
+int hero_alive_dist(int player, uint32_t m, float* d2) {
+    // (the hero in place reads from EE memory, the other from player 2's context slot, which holds whichever is out)
+    const bool in_place = player == g.upd_player;
+    uint8_t respawn;
+    int32_t health;
+    float p[3];
+    if (in_place) {
+        respawn = static_cast<uint8_t>(lbu(kHero + 0x20b1));
+        health = lw(kHero + 0x22a8);
+        for (int k = 0; k < 3; ++k) p[k] = u2f(lwu(kHeroPosX + 4u * k));
+    } else {
+        respawn = g.ctx[1][0x20b1];
+        std::memcpy(&health, g.ctx[1].data() + 0x22a8, 4);
+        std::memcpy(p, g.ctx[1].data() + (kHeroPosX - kHero), 12);
+    }
+    if (respawn != 0 || health <= 0) return 0;
+    const float dx = u2f(lwu(m + 0x10)) - p[0], dy = u2f(lwu(m + 0x14)) - p[1], dz = u2f(lwu(m + 0x18)) - p[2];
+    *d2 = dx * dx + dy * dy + dz * dz;
+    return 1;
+}
+int nearest_player(uint32_t m) {
+    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    if (m == m0 || m == g.moby) return 1;
+    for (const auto& c : g.copies) {
+        if (m == c.second) return 2;
+        if (m == c.first) return 1;
+    }
+    float d1 = 0.0f, d2 = 0.0f;
+    const int a1 = hero_alive_dist(1, m, &d1), a2 = hero_alive_dist(2, m, &d2);
+    if (a2 && (!a1 || d2 < d1)) return 2;
+    return 1;
+}
+void moby_update_hook(uint32_t m) {
+    if (m == 0) {  // (the pass's end: player 1's context back)
+        if (g.upd_player == 2) swap_player2();
+        g.upd_player = 1;
+        return;
+    }
+    if (g_inside || g.on != 1 || g.moby == 0 || g.ctx[1].size() != kHeroSize || lw(OV(0x0015f5c4)) != 0) return;
+    const int want = nearest_player(m);
+    if (want == 2) ++g.target_p2;
+    if (want == g.upd_player) return;
+    swap_player2();
+    g.upd_player = want;
+    ++g.target_swaps;
 }
 
 // Player 2's bone nodes for the drawing (docs/multi-hero.md 33). The hero's 31 bone nodes (0x17a680, 0xb0 each) are the
@@ -1591,6 +1651,7 @@ void turn_on(Source source, const char* how) {
     g.source = source;
     g_extra_heroes_hook = extra_heroes;
     g_after_display_hook = after_display;
+    if (g.target_nearest) g_moby_update_hook = moby_update_hook;
     if (g_frame_stage_hook != stage_hook) {
         g.next_hook = g_frame_stage_hook;
         g_frame_stage_hook = stage_hook;
@@ -1605,6 +1666,7 @@ void dev_multi_hero(unsigned long long game_frame) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_DEATH")) g.soft_death = std::strcmp(v, "level") != 0;
+        if (const char* v = std::getenv("RAC1_MULTIHERO_TARGET")) g.target_nearest = std::strcmp(v, "p1") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_KILL"); v != nullptr && std::strchr(v, ':') != nullptr) {
             g.kill_player = std::atoi(v) == 2 ? 2 : 1;
             g.kill_at = std::strtoull(std::strchr(v, ':') + 1, nullptr, 10);
@@ -1649,8 +1711,10 @@ void dev_multi_hero(unsigned long long game_frame) {
         part_save_p2();  // (RAC1_MULTIHERO_PLAYER_FILE: player 2's part, what it takes home)
         // (player 2's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran long,
         // overlay_frame_end, so the runs can pass the game frames)
-        int32_t health = 0, state = 0;
+        int32_t health = 0, state = 0, bolts2 = 0;
         uint8_t respawn = 0;
+        for (size_t i = 0; i < kCount; ++i)
+            if (kList[i].part == 5 && g.ctx[i].size() == 4) std::memcpy(&bolts2, g.ctx[i].data(), 4);
         if (g.ctx[1].size() == kHeroSize) {
             std::memcpy(&health, g.ctx[1].data() + 0x22a8, 4);
             std::memcpy(&state, g.ctx[1].data() + 0x2084, 4);
@@ -1658,10 +1722,11 @@ void dev_multi_hero(unsigned long long game_frame) {
         }
         std::fprintf(stderr, "[multihero] frame %llu: player 2 ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
                              "refused %llu; player 2 health %d state 0x%x respawn %u; player 1 health %d; player 2's view "
-                             "drawn %llu times (second drawing refused %llu, bytes undone %llu); sim hash %016llx\n",
+                             "drawn %llu times (second drawing refused %llu, bytes undone %llu); sim hash %016llx; mobys updated with "
+                             "player 2 %llu, context changes %llu; player 2 bolts %d, player 1 bolts %d\n",
                      game_frame, g.runs, g.skipped, g.placed, g.refused, health, state, respawn,
                      static_cast<int32_t>(hero_view().health), g.views, g_second_refused, g_undone_bytes,
-                     static_cast<unsigned long long>(dev_multi_hero_sim_hash()));
+                     static_cast<unsigned long long>(dev_multi_hero_sim_hash()), g.target_p2, g.target_swaps, bolts2, lw(0x0015ed98));
         if (g.isolate) {
             std::fprintf(stderr, "[multihero] the drawing's writes put back, by offset: mobys");
             for (uint32_t o = 0; o < kMobySize; ++o)

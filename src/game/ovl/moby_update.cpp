@@ -133,6 +133,7 @@ void moby_update_visible() {
         if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         if (g_debug_moby_frozen != nullptr && g_debug_moby_frozen(m)) continue;  // host debug menu (not in the original)
         if ((lhu(m + 0x34) & 0x40u) == 0) moby_anim_advance(m);
+        frame_moby_update(m);  // (host: the two heroes' testing hook, frame_stages.h; nothing unless set)
         // (enhancement: a level mod's placed object a plugin updates instead, src/host/mod_code.h; else as the original)
         if (g_mod_code_objects && mod_code_object_update(m)) {
         } else if (const uint32_t fn = lwu(m + 0x74); fn != 0) {
@@ -140,6 +141,7 @@ void moby_update_visible() {
         }
         if ((lhu(m + 0x34) & 4u) == 0) moby_update_transform(m);
     }
+    frame_moby_update(0);
 }
 
 // The moby updates of the frame; with L1 + L2 + R2 and R1 held (0x13cae0) the same pass is

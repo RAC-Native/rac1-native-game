@@ -1126,3 +1126,40 @@ the moby's +0x60). The check after laying now walks only +0x60 (+0x64 names a bo
 `0x3f800000` lines of the last run were floats) and prints `player 2's moby +0x60 layer list names 0x... (not laid ...)`.
 
 Single player is unchanged: the list is used only when the two heroes are on (`RAC1_MULTIHERO=2`).
+
+## 36. M4: each moby answers the nearest player
+
+The original's mobys know one hero. During its class update (`moby_update_visible`, the +0x74 function) an enemy reads
+the hero's block and moby 0 to aim, chase and hit; a bolt or a pickup reads the hero's position to fly to it and credits
+the bolts (0x15ed98), the ammo (inventory) or the health; crates and doors answer the hero near them. With player 1's
+context in place for the whole pass, player 2 was invisible to them: nothing aimed at it, nothing it walked over was its.
+
+Now (`RAC1_MULTIHERO_TARGET=nearest`, the default; `p1` the old rule) each moby's update runs with the context of the
+player nearest to it in place:
+- **Host hook** (`frame_stages.h`, `g_moby_update_hook`): `moby_update_visible` calls it with the moby's record before
+  its class update, and with 0 after the pass. Null unless the two heroes are on: single player unchanged.
+- **The choice** (`nearest_player`): the moby's position (+0x10) against each hero's (+0x80); a lost or dead hero
+  (+0x20b1 set, health <= 0) is never the nearest; a tie is player 1's. Fixed: the two hero mobys with player 1 (their
+  records are exchanged with the contexts; with player 1 in place the queue's links, +0x28, are the ones the pass
+  built), player 1's items with player 1, player 2's item copies with player 2.
+- **The exchange** (`swap_player2`) runs only when the next moby wants the other context, and player 1's is back after
+  the pass. Only in play (mode 0), never inside player 2's own frame.
+
+So an enemy near player 2 aims at player 2 and its hits take player 2's health (then M4's put-back, section 32, when
+player 2 is lost); a bolt or ammo near player 2 is player 2's (its player part, which it takes home, section 14). All
+from the simulation's bytes: the machines agree.
+
+The 600-frame line adds "mobys updated with player 2 N, context changes N; player 2 bolts N, player 1 bolts N". The cost
+is one exchange of player 2's context (about 45 KB each way) per change; the count says whether the queue's order makes it
+large (then a lighter exchange for the moby pass: the hero block, moby 0, inventory, bolts, health only).
+
+Known limits, next steps:
+- A moby that starts a cutscene or a level exit while updated with player 2 starts it with player 2's hero in place;
+  parking player 2 during cutscenes (next) has to cover that.
+- The camera ranges are exchanged too: a moby that tests "on screen" against the camera does so against player 2's
+  camera when player 2 is nearer, which is right for each machine's own view.
+
+Runs requested (Veldin, `RAC1_SIM_INPUT=shipwalk`, RAC1_FRAMES=4200): (a) `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=idle`,
+nearest vs `TARGET=p1` (player 2 stays where it was placed while player 1 walks: the counters, player 2's health and
+bolts); (b) the same with `P2=mirror`; (c) net pv1 (0 desync, the counters equal on both machines); (d) windowed
+heroes-own, fps with the counters.
