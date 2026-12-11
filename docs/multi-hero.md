@@ -1325,3 +1325,26 @@ machines; otherwise the new line, and tick dumps at the first two checks after t
 
 Runs requested: net pv1 `GOTO=2@600` with the guest on `NET_VIEW=own` (0 desyncs through the arrival); local mirror
 GOTO=2 (the new line near 4730).
+
+## 43. 8ccf47c made the own view worse: the picture's swap left half done
+
+The 8ccf47c run (`r8c_report.txt`): with the guest on own view, `GOTO=2@600` parted at tick 1260 and never came back
+(1.1 MB differed by 2040). On 4c38d3d it had come back at 1980. Section 42's change sat in `one_view`, which is shared
+by the drawing and by the host's picture (`view_swap_one`, around prepare and draw). When a scene began between the
+last own-view drawing and the picture of it, the picture's swap in exchanged player 2's view block but `one_view`
+refused the cameras. Its swap out then saw the cameras "not in" and returned early. Player 2's view block stayed in
+the simulation's memory for good (the view block feeds `point_on_screen` and its ~40 callers: section 19), and the
+machines parted for good.
+
+Now:
+- The scene rule is at the drawing's call only: in a scene `stage_hook` does not call `one_view(true)`; `one_view`
+  itself is as before.
+- The picture's swap keeps its own state (`g_view_swapped`). It swaps in only when the last drawing was player 2's view
+  (`g_view_block_ok`, set at the Render stage's end), and it always swaps out whatever it swapped in. The block is
+  never cleared while a swap may be in.
+
+The local mirror run: the line at 4729 says both players were lost with health 4. A fall (out of the map: hero_update's
+bounds, or a level's pit) sets the lost flag through `hero_lost` without touching the health. In mirror both heroes
+walk the same moves 1.5 units apart, so they fell together, and the restart is the rule.
+
+Rerun requested: net pv1 `GOTO=2@600`, guest on own view.

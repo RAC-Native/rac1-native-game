@@ -984,9 +984,6 @@ void view_block_take() {  // (player 2's block, as its drawing left it)
 }
 void one_view(bool in) {
     if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in) return;
-    // (in a scene, game mode 2 or 6, every machine draws player 1's view, the scene's camera: player 2's own view drawn
-    // there left bytes the simulation reads (the run of 4c38d3d through an arrival scene, docs/multi-hero.md 42))
-    if (in && scene_mode()) return;
     one_view_in = in;
     cameras_exchange();
 }
@@ -1017,10 +1014,25 @@ void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, the
         check_protect();  // (RAC1_MULTIHERO_DRAW_APART=check)
     }
 }
+// (the picture's swap: in only when the last drawing was player 2's view (g_view_block_ok); out whenever it went in, so
+// player 2's cameras and view block never stay in the simulation's memory. 8ccf47c let the in half run with the
+// cameras refused (a scene began between the drawing and the picture) and skipped the out half: player 2's view
+// block stayed in place for good, and the machines parted, docs/multi-hero.md 43)
+bool g_view_block_ok = false, g_view_swapped = false;
 void view_swap_one(bool in) {
-    if (!g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || in == one_view_in || g_view_block.empty()) return;
-    one_view(in);
+    if (!in) {
+        if (!g_view_swapped) return;
+        g_view_swapped = false;
+        one_view(false);
+        view_block_exchange();
+        return;
+    }
+    if (g_view_swapped || !g_view_block_ok || !g.one_drawing || g.view != 2 || g.moby == 0 || g_inside || one_view_in ||
+        g_view_block.empty())
+        return;
+    one_view(true);
     view_block_exchange();
+    g_view_swapped = true;
 }
 
 void second_drawing() {
@@ -1713,7 +1725,10 @@ void stage_hook(FrameStage stage, bool after) {
     const bool park = fx && scene_mode();
     if (park && !after) park_begin();
     if (one && !after) {
-        one_view(true);  // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes)
+        // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes. In a scene, game mode 2
+        // or 6, every machine draws player 1's view, the scene's camera: player 2's own view drawn there left bytes the
+        // simulation reads, the run of 4c38d3d through an arrival scene, docs/multi-hero.md 42)
+        if (!scene_mode()) one_view(true);
         cameras_keep(false);
     }
     if (g.next_hook != nullptr) g.next_hook(stage, after);
@@ -1722,7 +1737,8 @@ void stage_hook(FrameStage stage, bool after) {
         const bool was_in = one_view_in;
         one_view(false);
         if (was_in) view_block_take();  // (player 2's view block kept for the picture)
-        else g_view_block.clear();      // (player 1's view drawn (a scene): the picture shows it as drawn)
+        // (player 1's view drawn (a scene): the picture shows it as drawn; the block is kept, not cleared, as a swap may be in)
+        if (!g_view_swapped) g_view_block_ok = was_in;
         // (player 1's block computed afresh on every machine, whichever view it drew: the same function on the same
         // bytes, so the block the simulation reads is the same everywhere)
         if (g.moby != 0) render_view_setup();
