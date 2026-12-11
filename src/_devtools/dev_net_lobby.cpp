@@ -44,6 +44,8 @@ struct Page {
     bool lan = true, use_relay = true, pause = true, ready = false;
     bool drop_in = true;    // the sessions offer drop-in (a joiner may join a running game; RAC1_NET_DROP_IN=0: off)
     bool open_now = false;  // "Open this game": the host starts alone at once, friends drop in (multiplayer-menus.md U1)
+    int rejoin = 0;         // how this machine last joined (1 the address, 2 the code): joined again the same way once on
+                            // the host's level, after a refusal for its level (multiplayer-menus.md U2)
     int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (dev_net_play.h)
     std::string last_event;
 };
@@ -123,11 +125,88 @@ std::string lan_name(const LanServer& s) {
     return n.empty() ? s.address.to_string() : n;
 }
 
+// the Online tab's "Open this game" (U1): two heroes, drop-in, up to 4; started alone once hosting (dev_net_lobby_frame)
+void open_this_game(Page& p) {
+    p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, true));
+    HostOptions o;
+    o.local_names = {p.name};
+    o.name = p.game_name;
+    o.max_players = 4;
+    o.lan = p.lan;
+    o.relay = p.use_relay && p.relay[0] != 0;
+    o.host_can_pause = p.pause;
+    o.game_settings = settings_of(2, true);
+    net_play_stop();
+    p.lobby->host(o, now_us());
+    p.ready = false;
+    p.rejoin = 0;
+    p.open_now = true;
+}
+// the tab's "Join address": the address typed in p.address
+void join_typed_address(Page& p) {
+    std::string err;
+    const Address at = UdpTransport::resolve(p.address, kDefaultHostPort, &err);
+    if (at.family == Address::Family::kNone) {
+        p.last_event = err.empty() ? "cannot resolve" : err;
+    } else {
+        net_play_stop();
+        p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));  // (drop-in as checked)
+        p.lobby->join_address(at, {p.name}, now_us());
+        p.rejoin = 1;
+    }
+    p.ready = false;
+}
+
+// testing, windowed runs without clicks (Wayland: no input tools): the tab's buttons at a host frame, through the same
+// code. RAC1_NET_UI_OPEN_AT=<frame> presses "Open this game"; RAC1_NET_UI_JOIN_AT=<frame>:<address> types the address
+// and presses "Join address". <frame> counts this machine's host frames (dev_net_lobby_frame's calls)
+void ui_script(Page& p) {
+    static unsigned long long frames = 0;
+    static long long open_at = -2, join_at = -1;
+    static std::string join_address;
+    if (open_at == -2) {
+        open_at = -1;
+        if (const char* v = std::getenv("RAC1_NET_UI_OPEN_AT")) open_at = std::atoll(v);
+        if (const char* v = std::getenv("RAC1_NET_UI_JOIN_AT"); v != nullptr && std::strchr(v, ':') != nullptr) {
+            join_at = std::atoll(v);
+            join_address = std::strchr(v, ':') + 1;
+        }
+    }
+    ++frames;
+    if (open_at >= 0 && frames == static_cast<unsigned long long>(open_at)) {
+        std::printf("[net] host frame %llu: \"Open this game\" (RAC1_NET_UI_OPEN_AT)\n", frames);
+        std::fflush(stdout);
+        open_this_game(p);
+    }
+    if (join_at >= 0 && frames == static_cast<unsigned long long>(join_at)) {
+        std::printf("[net] host frame %llu: \"Join address\" %s (RAC1_NET_UI_JOIN_AT)\n", frames, join_address.c_str());
+        std::fflush(stdout);
+        std::snprintf(p.address, sizeof p.address, "%s", join_address.c_str());
+        join_typed_address(p);
+    }
+}
+
 }  // namespace
 
 void dev_net_lobby_frame() {
     Page& p = page();
+    ui_script(p);  // (testing: RAC1_NET_UI_OPEN_AT, RAC1_NET_UI_JOIN_AT)
     p.lobby->update(now_us());
+    // (U2: refused by a running game for its level, this machine went there: the same join again)
+    if (p.rejoin != 0 && (p.lobby->state() == LobbyState::kEnded || p.lobby->state() == LobbyState::kIdle) && net_play_travel_done()) {
+        net_play_stop();
+        p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));
+        p.ready = false;
+        p.last_event = "joining again, on the host's level";
+        if (p.rejoin == 2) {
+            p.lobby->join_code(p.code, {p.name}, now_us());
+        } else {
+            std::string err;
+            const Address at = UdpTransport::resolve(p.address, kDefaultHostPort, &err);
+            if (at.family == Address::Family::kNone) p.last_event = err.empty() ? "cannot resolve" : err;
+            else p.lobby->join_address(at, {p.name}, now_us());
+        }
+    }
     // "Open this game": once hosting, ready and started alone; friends then join the running game (drop-in)
     if (p.open_now && p.lobby->state() == LobbyState::kHosting && p.lobby->is_host()) {
         p.open_now = false;
@@ -201,6 +280,11 @@ std::vector<std::string> auto_names(const std::string& name) {
 
 bool dev_net_auto_frame(unsigned long long game_frame) {
     if (g_auto.mode < 0) auto_read();
+    if (g_auto.mode == 2 && g_auto.started && net_play_travel_done()) {  // (U2: refused for its level, now there: again)
+        net_play_stop();
+        g_auto.started = g_auto.opened = false;
+        g_auto.at = 0;
+    }
     if (g_auto.mode == 0 || g_auto.started || g_auto.failed || game_frame < g_auto.at) return true;
     Page& p = page();
     if (!g_auto.opened) {
@@ -309,19 +393,7 @@ void tab_online() {
             }
             // (docs/multiplayer-menus.md U1: the campaign's way, the host plays and opens its game; two heroes, drop-in)
             if (ImGui::Button("Open this game")) {
-                p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, true));
-                HostOptions o;
-                o.local_names = {p.name};
-                o.name = p.game_name;
-                o.max_players = 4;
-                o.lan = p.lan;
-                o.relay = p.use_relay && p.relay[0] != 0;
-                o.host_can_pause = p.pause;
-                o.game_settings = settings_of(2, true);
-                net_play_stop();
-                p.lobby->host(o, now_us());
-                p.ready = false;
-                p.open_now = true;
+                open_this_game(p);
                 return;
             }
             ImGui::SameLine();
@@ -339,6 +411,7 @@ void tab_online() {
                 net_play_stop();
                 p.lobby->host(o, now_us());
                 p.ready = false;
+                p.rejoin = 0;
                 return;
             }
         }
@@ -350,21 +423,12 @@ void tab_online() {
                 p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));
                 p.lobby->join_code(p.code, {p.name}, now_us());
                 p.ready = false;
+                p.rejoin = 2;
                 return;
             }
             ImGui::InputText("Address", p.address, sizeof p.address);
             ImGui::SameLine();
-            if (ImGui::Button("Join address")) {
-                std::string err;
-                const Address at = UdpTransport::resolve(p.address, kDefaultHostPort, &err);
-                if (at.family == Address::Family::kNone) {
-                    p.last_event = err.empty() ? "cannot resolve" : err;
-                } else {
-                    p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));  // (drop-in as checked)
-                    p.lobby->join_address(at, {p.name}, now_us());
-                }
-                p.ready = false;
-            }
+            if (ImGui::Button("Join address")) join_typed_address(p);
             l.browse_lan(true);  // (the list fills while this tab is open)
             ImGui::Text("On the LAN:");
             int i = 0;

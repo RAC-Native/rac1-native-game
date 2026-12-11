@@ -42,6 +42,12 @@ inline NetDriver net_driver_of(uint8_t v) { return v == 1 ? NetDriver::kCopilot 
 void net_play_start(rac::net::Session& session, NetDriver driver, bool drop_in = false);
 void net_play_stop();
 bool net_play_active();
+// docs/multiplayer-menus.md U2: a guest whose host is on another level goes there by itself (RAC1_NET_TRAVEL=0: off, it
+// is told to go there first). At the start the host asks it to try again and it asks once there; a drop-in newcomer is
+// refused (the running game is not held for its load): it leaves the session, goes there, and the lobby joins again.
+// travelling: on its way after such a refusal. travel_done: there and quiet, true once (the lobby then joins again)
+bool net_play_travelling();
+bool net_play_travel_done();
 // once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)
 void net_play_pump();
 // before each game frame, after its pad packet is made (orig_main.cpp): false holds the frame (the state transfer, or a

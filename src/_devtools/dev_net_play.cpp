@@ -27,12 +27,16 @@
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/frame_stages.h>
+#include <game/boot/front_end.h>  // (boot_active, boot_skip_to: a guest on the title goes to the host's level)
 #include <game/lib/libcdvd.h>
+#include <game/ovl/cutscene.h>      // (level_exit_to)
+#include <game/ovl/level_change.h>  // (level_change_request)
 #include <game/lib/libmc.h>
 #include <host/sim_state.h>
 #include <game/sound/sound_state.h>
 #include <rac/net/lockstep.h>
 #include <runtime/kernel/ee_memory.h>
+#include <runtime/ee/ee_thread.h>
 
 #include "dev_menu.h"
 #include "dev_net_lobby.h"
@@ -54,6 +58,9 @@ constexpr uint32_t kSprPages = 4;
 constexpr uint32_t kPagesPerBlock = 4000;  // (16 MiB a block at most)
 constexpr uint32_t kLevelWord = 0x0015ed84u;
 constexpr int kMaxRetries = 120;  // (a guest on another level asked again at most this often, every half second)
+constexpr uint64_t kRefusedGraceUs = 3'000'000;  // (a newcomer refused for its level leaves by itself; kicked after this)
+constexpr uint32_t kTravelQuietFrames = 60;      // (a guest gone to the host's level: quiet this long there before it asks)
+constexpr uint32_t kTitleLevel = 0xffffffffu;    // (the level a guest on the title screen names: in no game yet)
 
 enum : uint32_t {
     kMsgHashes = kFirstGameMessageType,  // guest -> host (a block): u32 level, u32 page count, u64 per page (RAM, then the scratchpad)
@@ -216,6 +223,9 @@ struct Play {
     unsigned long long game_frame = 0;  // this machine's game frame now (dev_net_game_frame's)
     unsigned long long send_after = 0;  // the guest: no hashes sent before this game frame (after a retry)
     std::map<uint32_t, int> retries;    // the host: each guest's asks to try again
+    std::map<uint8_t, uint64_t> refused_at;  // the host: newcomers refused for their level, left to go by themselves (kicked
+                                             // after kRefusedGraceUs if still there)
+    bool leave_now = false;             // a guest refused for its level: it leaves the session at the next frame (U2)
     uint64_t pages_moved = 0;
     // play
     int64_t last_tick = -1;        // the last tick played
@@ -259,6 +269,23 @@ struct Play {
 };
 Play g;
 
+// docs/multiplayer-menus.md U2: a guest whose host is on another level goes there by itself. The host's answer names its
+// level: kMsgRetry at the start (the guest asks again once there), kMsgRefuse for a drop-in newcomer (the running game
+// is not held for a load: the guest leaves, goes there, and the lobby joins again, dev_net_lobby.cpp). Kept apart from
+// Play: the session that was refused is gone by the time the guest is there. RAC1_NET_TRAVEL=0: off (told to go first)
+struct Travel {
+    int32_t level = -1;                 // the level to go to; -1 none
+    bool asked = false;                 // its change asked (the boot's skip or the game's level change): the load under way
+    uint32_t quiet = 0;                 // game frames in a row on that level, in play and quiet
+    bool rejoin = false;                // a drop-in refusal: the lobby joins again once there (net_play_travel_done)
+};
+Travel g_travel;
+bool travel_on() {
+    const char* v = std::getenv("RAC1_NET_TRAVEL");
+    return v == nullptr || std::strcmp(v, "0") != 0;
+}
+bool travel_to(int32_t level);  // (below, with transfer_quiet)
+
 void reset_locked() {
     g.phase = Phase::kOff;
     g.session = nullptr;
@@ -273,6 +300,8 @@ void reset_locked() {
     g.waited_quiet = false;
     g.send_after = 0;
     g.retries.clear();
+    g.refused_at.clear();
+    g.leave_now = false;
     g.pages_moved = 0;
     g.last_tick = g.hashed_tick = -1;
     g.stalls = g.frames = g.desyncs = 0;
@@ -348,13 +377,23 @@ void on_event(const SessionEvent& e) {
             } else if (e.type == kMsgRetry && !g.session->is_host() && e.data.size() >= 4) {
                 uint32_t level = 0;
                 std::memcpy(&level, e.data.data(), 4);
-                g.message = "the host is on level " + std::to_string(level) + ": asking again once this machine is there";
+                g.message = "the host is on level " + std::to_string(level) +
+                            (travel_to(static_cast<int32_t>(level)) ? ": going there, then asking again"
+                                                                    : ": asking again once this machine is there");
                 g.phase = Phase::kGuestSend;
                 g.send_after = g.game_frame + 30;  // (half a second of play alone before the next ask)
             } else if (e.type == kMsgRefuse && !g.session->is_host() && e.data.size() >= 4) {
                 uint32_t level = 0;
                 std::memcpy(&level, e.data.data(), 4);
-                fail("the host is on level " + std::to_string(level) + ": go there first (Levels tab), then start again");
+                if (travel_to(static_cast<int32_t>(level))) {  // (U2: this session left, the lobby joins again once there)
+                    g_travel.rejoin = true;
+                    g.leave_now = true;
+                    g.message = "the host's game is on level " + std::to_string(level) + ": going there, then joining again";
+                    std::printf("[net] game frame %llu: refused, the host on level %u: going there, then joining again\n", g.game_frame, level);
+                    std::fflush(stdout);
+                } else {
+                    fail("the host is on level " + std::to_string(level) + ": go there first (Levels tab), then start again");
+                }
             }
             break;
         case SessionEvent::Kind::kMemberLeft:
@@ -366,6 +405,7 @@ void on_event(const SessionEvent& e) {
             for (auto& j : g.joins)  // (a newcomer gone before its state went over: its join is let go, its slots idle)
                 if (j.member == e.member && !j.done) j.left = true;
             g.requests.erase(e.member);
+            g.refused_at.erase(e.member);
             break;
         case SessionEvent::Kind::kEnded:
             g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
@@ -515,6 +555,14 @@ void pump_locked() {
     }
     g.last_pump_us = t;
     g.kept_alive = 0;
+    for (auto r = g.refused_at.begin(); r != g.refused_at.end();) {  // (U2: a newcomer refused for its level, still here)
+        if (t - r->second < kRefusedGraceUs) {
+            ++r;
+            continue;
+        }
+        g.session->kick(r->first);
+        r = g.refused_at.erase(r);
+    }
     g.lockstep->update(t);
     SessionEvent e;
     while (g.lockstep->poll(e)) on_event(e);
@@ -583,7 +631,7 @@ void guest_send_hashes() {
     sim_state::flush();
     const uint32_t n = ram_pages() + kSprPages;
     std::vector<uint8_t> body(8 + static_cast<size_t>(n) * 8);
-    const uint32_t level = ee_read<uint32_t>(kLevelWord);
+    const uint32_t level = boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord);  // (the title: in no game, U2)
     std::memcpy(body.data(), &level, 4);
     std::memcpy(body.data() + 4, &n, 4);
     for (uint32_t p = 0; p < n; ++p) {
@@ -700,6 +748,46 @@ bool transfer_quiet() {
     return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
 }
 
+// U2, before each game frame (the place RAC1_GOTO asks its change, orig_main.cpp): toward the host's level. On the title
+// screen the boot's skip to it (the debug menu's); in play, once quiet (no cutscene, no dialog stream: mode 0), the game's
+// own level change (0x24d430 then 0x28eeb0, the Levels tab's), once. Then it counts the quiet frames there
+void travel_step(unsigned long long game_frame) {
+    if (g_travel.level < 0 || ee_thread_suspended()) return;
+    const int32_t level = g_travel.level;
+    if (boot_active()) {
+        if (!g_travel.asked) {
+            g_travel.asked = true;
+            boot_skip_to(level);
+            std::printf("[net] game frame %llu: from the title to the host's level %d\n", game_frame, level);
+            std::fflush(stdout);
+        }
+        return;
+    }
+    const bool left = ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;  // (the level left: its exit under way)
+    if (ee_read<int32_t>(kLevelWord) == level && !left) {
+        g_travel.quiet = transfer_quiet() ? g_travel.quiet + 1 : 0;
+        if (g_travel.quiet == kTravelQuietFrames) {
+            std::printf("[net] game frame %llu: on the host's level %d, quiet\n", game_frame, level);
+            std::fflush(stdout);
+        }
+        return;
+    }
+    g_travel.quiet = 0;
+    if (g_travel.asked || left || !transfer_quiet()) return;
+    g_travel.asked = true;
+    std::printf("[net] game frame %llu: going to the host's level %d (from %d)\n", game_frame, level, ee_read<int32_t>(kLevelWord));
+    std::fflush(stdout);
+    level_change_request(0, level);
+    level_exit_to(level);
+}
+bool travel_there() { return g_travel.level >= 0 && g_travel.quiet >= kTravelQuietFrames; }
+// a host's answer naming its level: go there (true), or not (travel off, or this machine there already)
+bool travel_to(int32_t level) {
+    if (!travel_on() || level < 0) return false;
+    if (g_travel.level != level) g_travel = Travel{level};
+    return true;
+}
+
 // every machine, at the frame boundary the game starts together (the transfer done): tick 0 is the next frame here.
 // Two heroes turn player 2 on now, not at the start: the host may play on alone before the transfer (waiting for its
 // guests or a quiet frame), and player 2's context is not in the transferred state, so both machines place it at the
@@ -772,11 +860,15 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     }
     // (not the same level, or the transfer could not be sent: that guest is removed, and told why when it can be: the
     // kick closes the connection at once, so the refusal may not arrive; its tab then says it was removed)
+    // (a newcomer refused only for its level, docs/multiplayer-menus.md U2: not kicked at once, so the refusal naming the
+    // level arrives; it leaves by itself to go there, and is kicked only if still here after kRefusedGraceUs)
+    const bool level_only = their_level != s.level && their_n == s.n && !retry;
     auto refuse = [&] {
         uint8_t body[4];
         std::memcpy(body, &s.level, 4);
         g.session->send(member, Channel::kReliable, kMsgRefuse, body, sizeof body);
-        g.session->kick(member);
+        if (level_only) g.refused_at[member] = now_us();
+        else g.session->kick(member);
         g.message = "member " + std::to_string(member) + " removed: on level " + std::to_string(their_level) + ", this game on " +
                     std::to_string(s.level) + " (or its transfer failed)";
         return Served::kRefused;
@@ -1118,6 +1210,16 @@ void net_play_stop() {
 
 bool net_play_active() { return g.phase != Phase::kOff; }
 
+bool net_play_travelling() { return g_travel.level >= 0 && g_travel.rejoin; }
+
+bool net_play_travel_done() {
+    if (!g_travel.rejoin || !travel_there()) return false;
+    std::printf("[net] game frame %llu: joining the host again\n", g.game_frame);
+    std::fflush(stdout);
+    g_travel = Travel{};
+    return true;
+}
+
 void net_play_pump() {
     std::lock_guard<std::mutex> lock(g.mutex);
     pump_locked();
@@ -1125,6 +1227,7 @@ void net_play_pump() {
 
 bool dev_net_game_frame(unsigned long long game_frame) {
     dev_multi_hero_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
+    travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
     if (!dev_net_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
@@ -1134,15 +1237,33 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     pump_locked();
     log_phase(game_frame);
     g.game_frame = game_frame;
+    if (g.leave_now) {  // (U2: refused for its level, this machine leaves; the lobby joins again once it is there)
+        g.leave_now = false;
+        g.session->leave(now_us());
+        g.phase = Phase::kEnded;
+        return true;
+    }
     switch (g.phase) {
         case Phase::kGuestSend:
+            // (U2: on its way to the host's level, the game alone until it is there and quiet)
+            if (g_travel.level >= 0 && !travel_there()) {
+                if (!g.waited_quiet) g.message = "going to the host's level " + std::to_string(g_travel.level);
+                g.waited_quiet = true;
+                return true;
+            }
             // (the guest too sends its pages' hashes only at a quiet frame, in play: a guest still loading the level, or
-            // in a cutscene, plays on alone until then; the host compares levels at that point)
+            // in a cutscene, plays on alone until then; the host compares levels at that point. On the title screen at
+            // once: it names no level, and the host's answer names its own, U2)
+            if (boot_active() && g_travel.level < 0) {
+                guest_send_hashes();
+                return false;
+            }
             if (!transfer_quiet() || game_frame < g.send_after) {
                 if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the hashes";
                 g.waited_quiet = true;
                 return true;
             }
+            g_travel = Travel{};  // (there: this ask is the one the host answers)
             guest_send_hashes();
             return false;
         case Phase::kGuestApply: guest_apply(); return false;

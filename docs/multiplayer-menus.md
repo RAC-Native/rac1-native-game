@@ -123,3 +123,40 @@ Runs requested (headless, every machine `RAC1_NET_DROP_IN=1 RAC1_NET_AUTO_DRIVER
   players`), A and B each join the running game, 0 desyncs to 3000.
 - (o2) the same, A leaving (`RAC1_NET_LEAVE_AT`) before B joins: B takes the freed slot.
 - (o3) windowed: the Online tab's **Open this game** on one window, **Join address** 127.0.0.1 on a second, a while later.
+
+Results (rac1 d967b1b, engine fed0bd3, headless): (o1) the host started with 1 player; A joined at game frame 1271,
+B at 1803 as player 3; 0 desyncs (host to tick 3599). (o2) A joined at 1216 and left at 1500, B joined at 1845 in the
+freed slot; 0 desyncs. (o3) could not be clicked on the PC (Wayland, no input tools): the buttons now have a test hook.
+
+**Test hook for windowed runs.** `RAC1_NET_UI_OPEN_AT=<host frame>` presses **Open this game**, and
+`RAC1_NET_UI_JOIN_AT=<host frame>:<address>` types the address and presses **Join address**. Both run the buttons'
+own code (`open_this_game`, `join_typed_address` in `dev_net_lobby.cpp`); the frame counts the host frames of that
+window. (o3) is then: window 1 `RAC1_NET_UI_OPEN_AT=600`, window 2 `RAC1_NET_UI_JOIN_AT=1500:127.0.0.1` (and a third
+with `2400:127.0.0.1`), both on the same level.
+
+### U2, a guest goes to the host's level by itself
+
+The host's answer already names its level. Now the guest goes there (`RAC1_NET_TRAVEL=0` turns this off, and the old
+"go there first" message is back):
+- **At the start** (`kMsgRetry`): the guest goes to that level and asks again once it has been there, in play and
+  quiet, for 60 game frames. Meanwhile its game plays alone and the host keeps waiting, as before (up to about a minute).
+- **A drop-in newcomer** (`kMsgRefuse`): the running game is not held for a level load. The host refuses the newcomer
+  but no longer kicks it at once, so the refusal (with the level) arrives; it kicks it only if it is still there after
+  3 seconds. The guest leaves the session, goes there, and its lobby joins again the same way (the Online tab: the same
+  address or code; `RAC1_NET_AUTO=join:`: the same address).
+- **From the title screen**: the guest names no level (`0xffffffff`) and sends at once. The host's answer then makes it
+  skip the boot to that level (the debug menu's skip, `boot_skip_to`). The game it plays is a new one; the transfer
+  brings the host's world anyway. Choosing a save first is U5's page.
+
+The level change is the game's own (`level_change_request` then `level_exit_to`, as the Levels tab and `RAC1_GOTO`),
+asked once, before a game frame, only in play and quiet (game mode 0, no dialog stream), so never inside a cutscene.
+`[net]` lines: `going to the host's level N (from M)`, `from the title to the host's level N`, `on the host's level N,
+quiet`, `refused, the host on level N: going there, then joining again`, `joining the host again`.
+
+Runs requested (headless, `RAC1_NET_AUTO_DRIVER=heroes`):
+- (u1) start: host `RAC1_NET_AUTO=host RAC1_GOTO=2@100` (on Novalis); guest `join:127.0.0.1` on Veldin, both
+  `RAC1_NET_AUTO_AT=600`. Proof: the guest goes to level 2, the transfer happens there, 0 desyncs to 3000.
+- (u2) drop-in: as (u1) with `RAC1_NET_DROP_IN=1` and host `RAC1_NET_AUTO_PLAYERS=1`; guest AT 900. Proof: refused,
+  goes there, joins again, 0 desyncs; the host never held longer than a moment.
+- (u3) from the title: as (u2), the guest with `RAC1_BOOT=1` (the boot, no level asked) and AT 300. Proof: it skips to
+  level 2 and joins, 0 desyncs.
