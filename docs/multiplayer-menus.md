@@ -509,6 +509,17 @@ the guest neither rebuilt the rows nor logged its Cross, and the host's rebuild 
 where ours are), and whether the shared rows are there is read from EE too (the first entry's text id), so every machine
 makes the same writes at the same frame. Each machine's words for the rows are made at its first lookup.
 
+### G4c: the host's change of mode carries its guests
+
+A host switching Together <-> Free closes its session and opens it again (the modes' sessions differ). PC run on b327de0:
+the guests were dropped with "the host closed the session". Now the host first sends every guest kMsgMode (net_play,
+reliable), closes 30 frames later and opens again at the next frame; a guest told so ends with the word "The host
+switched to ... mode: joining again..." and 3 s after its session ended joins the same game again (its newest recent
+game: the address or code it joined by). Logs: host "[mp] the Multiplayer page: the guests told of the change to <mode>
+mode"; guest "[net] ... the host opens its game again in <mode> mode", "[mp] the host changed its game's mode: joining
+<address> again". A relay code may change when the host opens again: then the guest's join by code fails (shown as
+usual) and the new code must be typed.
+
 ### G6: the ImGui pages into the game's menus, first part (built)
 
 Daino wants every multiplayer page to look like the game's own. First the two used most:

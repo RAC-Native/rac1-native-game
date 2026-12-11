@@ -95,6 +95,8 @@ enum : uint32_t {
                                          // 0x100 and up: a player's action (F5b, kVendorAction), not a progress byte
     kMsgAction,                          // a room's member -> its host (free mode, F5b): u16 kind, u32 id, u64 value: an action
                                          // to number as the events (kMsgApply) and run at its tick on every machine
+    kMsgMode,                            // host -> every guest (G4b): u8 1 free mode, 0 together: the host closes this session
+                                         // to open its game again in that mode; the guests join again (mp_page)
 };
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
@@ -240,6 +242,7 @@ struct Play {
     // heroes do (driver kHeroes while in the room), with a Lockstep over the room's members. 0: alone
     bool free_mode = false;              // the session is free mode (Progress and Presence stay while in a room)
     uint8_t room = 0;                    // the room's id (its level + 1), 0 none
+    int mode_notice = 0;                 // a guest: the host's kMsgMode came (1 together, 2 free), 0 none
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
     std::vector<uint8_t> room_members;   // the room host's: its members (itself first)
     std::map<int, unsigned long long> boarded;  // F4c: heroes gone to the ship, by the game frame (its zeros a few ticks on)
@@ -463,6 +466,11 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
                 g.sound_table.assign(e.data.begin() + 12, e.data.end());
                 g.phase = Phase::kGuestApply;
+            } else if (e.type == kMsgMode && !g.session->is_host() && !e.data.empty()) {
+                g.mode_notice = e.data[0] != 0 ? 2 : 1;
+                std::printf("[net] game frame %llu: the host opens its game again in %s mode: this machine joins again\n", g.game_frame,
+                            e.data[0] != 0 ? "free" : "together");
+                std::fflush(stdout);
             } else if (e.type == kMsgCard && !lead() && from_lead(e)) {
                 g.card = e.data;
             } else if (e.type == kMsgParts && !lead() && from_lead(e) && !e.data.empty()) {
@@ -546,6 +554,15 @@ void on_event(const SessionEvent& e) {
             g.refused_at.erase(e.member);
             break;
         case SessionEvent::Kind::kEnded:
+            if (g.mode_notice != 0) {  // (the host's change of mode, G4b: this machine joins its game again)
+                g.message = std::string("the host switched to ") + (g.mode_notice == 2 ? "free" : "together") + " mode; joining again";
+                say(NetWord::kModeChanged);
+                g.word_arg = g.mode_notice;
+                std::printf("[net] game frame %llu: the session ended for this machine (the host's change of mode)\n", g.game_frame);
+                std::fflush(stdout);
+                g.phase = Phase::kEnded;
+                break;
+            }
             g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
                             ? std::string("the host removed this machine at the start: every machine must be on the host's level")
                             : std::string("the session ended: ") + reason_name(e.reason) + "; the game goes on offline";
@@ -1883,6 +1900,13 @@ bool net_game_frame(unsigned long long game_frame) {
         std::fflush(stdout);
     }
     return true;
+}
+
+bool net_play_mode_notice(bool free_mode) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (!g.session || !g.session->is_host()) return false;
+    const uint8_t b = free_mode ? 1 : 0;
+    return g.session->send(kAllMembers, Channel::kReliable, kMsgMode, &b, 1);
 }
 
 bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {

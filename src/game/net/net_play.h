@@ -76,6 +76,7 @@ enum class NetWord : uint8_t {
     kSessionEnded,    // the session ended; the game goes on offline
     kRemovedPlayer,   // the host: a joining player removed (arg: its level)
     kFailed,          // joining failed (message: the detail)
+    kModeChanged,     // the host opens its game again in another mode (arg: 1 together, 2 free); this machine joins again
 };
 struct NetPlayStatus {
     bool active = false;       // a play started (any phase but off)
@@ -108,5 +109,8 @@ NetPlayStatus net_play_status();
 // free_vendor.h's kVendorAction) sent to the room's host, which numbers it with the progress events: every machine runs it
 // at the same tick. false: not in a room playing
 bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value);
+// the host (G4b): its guests told it closes the session to open its game again in the other mode (they join again,
+// mp_page); false when not hosting
+bool net_play_mode_notice(bool free_mode);
 
 }  // namespace rac1::mp

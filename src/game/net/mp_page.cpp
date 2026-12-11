@@ -428,11 +428,37 @@ const bool g_menu_hooks_set = [] {
 }();
 // orig: (none) — the choice made in the pause menu: off closes this game to friends, together / free open it (closed
 // first when open in the other mode), a guest's leave leaves
+// (G4b: a change of mode while guests play: they are told first (they join again), the session closed a little later so
+// the word reaches them, the game opened again at the frame after)
+int g_mode_close_in = 0;
+unsigned long long g_rejoin_at = 0;  // (a guest: the frame it joins the host again after its change of mode; 0 none)
+bool g_rejoin_seen = false;
 void menu_choice_apply() {
+    if (g_mode_close_in > 0 && --g_mode_close_in == 0) {
+        do_close_or_leave();
+        g_menu_reopen = true;
+        return;
+    }
     if (g_menu_reopen) {
         g_menu_reopen = false;
         do_open();
         return;
+    }
+    {  // (a guest told of the host's change of mode: once its session ended, the same game joined again, 3 s later)
+        const NetPlayStatus ps = net_play_status();
+        const bool told = ps.word == NetWord::kModeChanged;
+        if (told && !g_rejoin_seen) g_rejoin_at = g_page_frame + 180;
+        g_rejoin_seen = told;
+        if (g_rejoin_at != 0 && g_page_frame >= g_rejoin_at) {
+            g_rejoin_at = 0;
+            if (!g_recent.empty()) {
+                const Recent r = g_recent.front();
+                std::printf("[mp] the host changed its game's mode: joining %s again\n", r.what.c_str());
+                std::fflush(stdout);
+                if (r.code) do_join_code(r.what.c_str());
+                else do_join(r.what.c_str());
+            }
+        }
     }
     const int32_t c = g_menu_choice.exchange(-1, std::memory_order_relaxed);
     if (c < 0) return;
@@ -445,8 +471,14 @@ void menu_choice_apply() {
     const bool free_mode = c == 2;
     if (st != MpMenuState::kOff) {
         if ((st == MpMenuState::kFree) == free_mode) return;  // (already so)
-        do_close_or_leave();
         lobby().open_free = free_mode;
+        if (net_play_mode_notice(free_mode)) {  // (guests told: they join again)
+            std::printf("[mp] the Multiplayer page: the guests told of the change to %s mode\n", free_mode ? "free" : "together");
+            std::fflush(stdout);
+            g_mode_close_in = 30;
+            return;
+        }
+        do_close_or_leave();
         g_menu_reopen = true;
         return;
     }
@@ -746,6 +778,7 @@ void page_draw() {
             case NetWord::kRemovedAtStart: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordRemovedAtStart)); break;
             case NetWord::kSessionEnded: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordSessionEnded)); break;
             case NetWord::kRemovedPlayer: std::snprintf(b, sizeof b, txt(Txt::kWordRemovedPlayer), txt_level(ps.word_arg)); break;
+            case NetWord::kModeChanged: std::snprintf(b, sizeof b, "%s", txt(ps.word_arg == 2 ? Txt::kWordModeFree : Txt::kWordModeTogether)); break;
             default: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordFailed)); break;
         }
         ImGui::TextWrapped("%s", b);
