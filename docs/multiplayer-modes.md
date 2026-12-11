@@ -764,6 +764,23 @@ the page, a purchase, the other player keeps fighting.
 - Run f3f: f3e's pair with a guest slot that has a gold bolt the host has not: after the join the guest's byte is 0
   and the host's bytes are the guest's; with `RAC1_PROGRESS_JOIN=union` the first form's result.
 
+### 15.6 Built: F6, first applier: a gold bolt taken elsewhere leaves the world (rac1)
+
+Until now an event from another machine only set the progress byte: a gold bolt someone else took stayed in this
+world, spinning, until the next load (its update then finds it taken and retires it). Now `progress_map.cpp`'s
+`set_byte`, the one path every applied event takes (alone at a frame boundary, in a room at the room's tick, F3e's
+replace, the testing poke), also retires that bolt at once when it is on this level: class 1134, its index (pvar +0)
+the event's, still spinning (state 1; a bolt in its own scene here, state 2, is left to it). It is the same retire its
+own update does for a bolt found taken. Log: `[free] gold bolt I of level L taken elsewhere: gone from this world`.
+
+Other kinds need no world change today: planets and goodies show in menus, items and skill points are read when
+used. Later appliers (a weapon taken from a Vendor's list, a door opened by an item) come with the cases that need them.
+
+Runs: (f6a) the free pair with `RAC1_FREE_ROOMS=0`, both on Novalis (`RAC1_GOTO=1@100`), the guest with
+`RAC1_PROGRESS_POKE=1200:0:4:1` (Novalis's first bolt): the gone line on both machines (the guest's own world too),
+0 crashes; the same with ids 5-7 if 4 logs no moby; (f6b) the same with rooms on (a room forms): the event applied at
+the room's tick, the gone line on both, 0 desyncs; (f6c) single player's hash as before.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

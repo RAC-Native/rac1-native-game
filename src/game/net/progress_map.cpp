@@ -86,12 +86,34 @@ void quietly(int32_t msg, F&& give) {
     }
 }
 
+// F6 (docs/multiplayer-modes.md 9): a gold bolt taken elsewhere leaves this world at once, not at the next load. The
+// bolt (class 1134, shared_gold_bolt.cpp) on this level whose index (pvar +0) is the event's, still spinning (state 1:
+// not in its own scene here), retired as its update retires a bolt found taken (state 0). Only at a frame boundary
+// (every caller is), and alike on every machine of a room (its events at the room's tick, F4d)
+constexpr int16_t kGoldBoltClass = 1134;
+void gold_bolt_live(uint32_t id) {
+    if (boot_active() || id / 4 != lwu(0x0015ed84)) return;
+    const uint32_t first = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    if (first == 0 || end <= first) return;
+    for (uint32_t m = first; m < end; m += 0x100) {
+        if (lbu(m + 0x20) != 1 || lh(m + 0xa6) != kGoldBoltClass) continue;
+        const uint32_t pv = lwu(m + 0x78);
+        if (pv == 0 || lw(pv) != static_cast<int32_t>(id % 4)) continue;
+        moby_retire(m);
+        std::fprintf(stderr, "[free] gold bolt %u of level %u taken elsewhere: gone from this world (moby 0x%08x)\n", id % 4,
+                     id / 4, m);
+    }
+}
+
 // the byte set as the game's own code sets it (an event from another machine, or the testing poke)
 void set_byte(uint16_t kind, uint32_t id, uint8_t value) {
     const uint8_t now = read_byte(kind, id), want = static_cast<uint8_t>(now | value);
     if (want == now) return;
     switch (kind) {
-        case kGoldBolts: sb(kGoldBoltsAt + id, want); break;
+        case kGoldBolts:
+            sb(kGoldBoltsAt + id, want);
+            gold_bolt_live(id);
+            break;
         case kVisited:
             quietly(-1, [&] { level_mark_visited(static_cast<int32_t>(id)); });
             if (read_byte(kind, id) != want) sb(kVisitedAt + id, want);
