@@ -252,6 +252,7 @@ struct Play {
     bool ending_seen = false;            // F8: the end of the game already told here (once a session)
     bool ending_pending = false;         // F8, alone: the credits to start at the next frame in play
     uint8_t ending_by = 0;               // F8: the member whose game ended
+    unsigned long long credits_from = 0; // F8: the game frame this machine's credits started (0 none): their end logged
     uint8_t room = 0;                    // the room's id (its level + 1), 0 none
     int mode_notice = 0;                 // a guest: the host's kMsgMode came (1 together, 2 free), 0 none
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
@@ -361,6 +362,7 @@ void reset_locked() {
     g.independent = false;
     g.ending_seen = g.ending_pending = false;
     g.ending_by = 0;
+    g.credits_from = 0;
     g_finale_credits_hook = nullptr;
     g.room = 0;
     g.room_host = kNoMember;
@@ -1842,6 +1844,7 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
                             static_cast<unsigned>(x.id));
                 std::fflush(stdout);
                 credits_start_tr(0);
+                g.credits_from = game_frame;
             }
         } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
@@ -1943,11 +1946,21 @@ bool net_game_frame(unsigned long long game_frame) {
             const char* v = std::getenv("RAC1_FREE_ENDING_AT");
             return v != nullptr ? std::strtoull(v, nullptr, 10) : 0ull;
         }();
-        if (ending_at != 0 && game_frame == ending_at && g.free_mode && !g.ending_seen &&
-            ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
+        // (from that frame on, at the first frame in play: run f8a on 6e0fa12 fell in a scene at 2000 and never fired)
+        if (ending_at != 0 && game_frame >= ending_at && g.free_mode && !g.ending_seen && !boot_active() &&
+            ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
             finale_credits_locked();
             credits_start_tr(0);
+            g.credits_from = game_frame;
         }
+    }
+    // (F8: how long the credits ran, at their end: the original's Start skips them, pad 1's pressed word 0x13cae4 bit
+    // 0x800, so a scripted run pressing Start ends them at once: run f8a on 6e0fa12 saw no credits)
+    if (g.credits_from != 0 && game_frame > g.credits_from + 1 && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) != 7) {
+        std::printf("[free] game frame %llu: the credits ended after %llu frames%s\n", game_frame, game_frame - g.credits_from,
+                    game_frame - g.credits_from < 60 ? " (skipped: Start pressed?)" : "");
+        std::fflush(stdout);
+        g.credits_from = 0;
     }
     if (g.phase == Phase::kFree && g.ending_pending && !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 &&
         ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {  // (F8, alone: the credits at the first frame in play)
@@ -1955,6 +1968,7 @@ bool net_game_frame(unsigned long long game_frame) {
         std::printf("[free] game frame %llu: member %u's game ended: the credits\n", game_frame, static_cast<unsigned>(g.ending_by));
         std::fflush(stdout);
         credits_start_tr(0);
+        g.credits_from = game_frame;
     }
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
         room_step(game_frame);

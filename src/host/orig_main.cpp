@@ -2334,7 +2334,10 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
                 lx = 0.25f;
                 if ((frame - 2340) % 60 < 5) held |= 0x0040;
             }
-            if (all) {
+            // (RAC1_SIM_SKIP_UNTIL=<frame>: no more skipping from that frame: the free mode's credits watched, F8, run f8a on
+            // 6e0fa12, where shipwalk's Start ended them at once)
+            static const uint64_t skip_until = std::getenv("RAC1_SIM_SKIP_UNTIL") != nullptr ? std::strtoull(std::getenv("RAC1_SIM_SKIP_UNTIL"), nullptr, 10) : 0;
+            if (all && (skip_until == 0 || frame < skip_until)) {
                 if (md != 0 && md != 3 && frame % 20 == 0) held |= 0x0800;  // one frame a press, never in gameplay (the pause menu)
             } else if (md == 2 && frame < 1000 && frame % 20 < 4) {
                 held |= 0x0800;

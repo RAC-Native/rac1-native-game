@@ -817,6 +817,14 @@ Runs:
 - (f8d) Single player's hash as before.
 - (f8e) Daino, by hand: the real finale with a guest elsewhere.
 
+Runs of 6e0fa12: the events travelled (f8c: both room machines at the same tick, 0 desyncs), but no credits were seen.
+The scripted input `shipwalk` presses Start every 20 frames in any mode but 0 and 3, and the original's credits end on
+Start (pad 1's pressed word 0x13cae4, bit 0x800): they ended at their first frame. Also, `RAC1_FREE_ENDING_AT` fell in
+a scene and never fired. Since then: `RAC1_FREE_ENDING_AT` fires at the first frame in play from that frame;
+`RAC1_SIM_SKIP_UNTIL=<frame>` stops shipwalk's skipping from that frame; `[free] game frame N: the credits ended after
+F frames` is logged at their end (with "skipped: Start pressed?" under a second). Reruns with
+`RAC1_SIM_SKIP_UNTIL=2900` on both machines.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see
