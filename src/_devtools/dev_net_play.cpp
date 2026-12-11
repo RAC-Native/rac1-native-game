@@ -236,6 +236,7 @@ struct Play {
     std::deque<Join> joins;
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> join_bodies;  // a guest: the host's kMsgJoin, by (tick, member)
     std::vector<uint8_t> heroes_state;                       // a newcomer: kMsgHeroes, taken at enter_playing
+    std::map<uint32_t, uint64_t> reported;                   // the hashes reported, by tick (the last 64)
 };
 Play g;
 
@@ -270,6 +271,7 @@ void reset_locked() {
     g.joins.clear();
     g.join_bodies.clear();
     g.heroes_state.clear();
+    g.reported.clear();
 }
 
 void fail(const std::string& why) {
@@ -392,7 +394,9 @@ void pump_locked() {
     while (g.lockstep->poll_desync(tick, member)) {
         ++g.desyncs;
         g.last_desync = "tick " + std::to_string(tick) + ", member " + std::to_string(member);
-        std::printf("[net] out of sync: %s\n", g.last_desync.c_str());
+        const auto mine = g.reported.find(tick);
+        std::printf("[net] out of sync: %s (this machine reported %016llx)\n", g.last_desync.c_str(),
+                    mine == g.reported.end() ? 0ull : static_cast<unsigned long long>(mine->second));
         if (g.driver == NetDriver::kHeroes) dev_multi_hero_log_parts("out of sync", tick);
         std::fflush(stdout);
     }
@@ -1011,8 +1015,14 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) {  // (two heroes: the simulation's hash, each machine draws its own view)
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))  // (testing: RAC1_NET_PARTS)
                 dev_multi_hero_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
-            ls.report_checksum(static_cast<uint32_t>(g.last_tick),
-                               g.driver == NetDriver::kHeroes ? dev_multi_hero_sim_hash() : state_hash());
+            const uint64_t h = g.driver == NetDriver::kHeroes ? dev_multi_hero_sim_hash() : state_hash();
+            ls.report_checksum(static_cast<uint32_t>(g.last_tick), h);
+            // (the hashes this machine reported, the last 64: an out-of-sync line names this machine's own, so two machines'
+            // lines show whether the reported hashes differ where the parts did not, multi-hero-n.md 14.8)
+            g.reported[static_cast<uint32_t>(g.last_tick)] = h;
+            while (g.reported.size() > 64) g.reported.erase(g.reported.begin());
+            if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))
+                std::fprintf(stderr, "[net] tick %lld: reported %016llx\n", static_cast<long long>(g.last_tick), static_cast<unsigned long long>(h));
         }
     }
     if (ls.needs_input()) {

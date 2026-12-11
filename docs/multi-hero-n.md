@@ -1060,3 +1060,14 @@ guard of 14.5 stays.
 Open: why the newcomer's micro memory holds the particle program there (likely a program upload inside a range the
 walker reads dry, so its MPG never reaches the walker). A normal run of the game never meets a foreign start on this
 program: the gate's pictures should not change.
+
+### 14.8 The parting at tick 1980: the reported hashes logged
+
+The 1980 parting comes and goes: f3c, f3d and g3 had it, and g3d did not. In g3, every part was equal at every check up
+to 1980 (`RAC1_NET_PARTS=1740-1980`), yet the host named B out of sync at 1980. The parts and the reported hash are
+computed from the same bytes, one right after the other. So either the reported hashes do not differ and the report is
+wrong, or something the parts line does not show differs.
+
+Each machine now keeps the hashes it reported (the last 64). Its `[net] out of sync` line names its own, and with
+`RAC1_NET_PARTS` a `[net] tick N: reported <hash>` line follows each parts line. Comparing the two machines' lines
+shows which case it is.
