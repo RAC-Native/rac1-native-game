@@ -107,6 +107,12 @@ std::vector<uint8_t> players_own_part();
 bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why);
 // the part this machine brings at its next join instead of the bytes in place (empty: the bytes in place again)
 void players_set_own_part(const std::vector<uint8_t>& part);
+// free mode's rooms (docs/multiplayer-modes.md 14, F4b/F4c): this machine leaves a room and plays alone again, at a game
+// frame boundary with player 1 in place. `keep` is this machine's own hero: 1 (the room's host) keeps player 1; an extra
+// player's number takes player 1's place for good (its context and moby record exchanged in, as swap_player does, and
+// left there). Every other hero (the old player 1's among them) is retired, the extra players dropped and the hooks off:
+// the game is single player again, its own hero as the original's
+void players_go_alone(int keep);
 // whose Start opened the pause menu or the Vendor now: an extra player's number, else 1 (player 1's, the original's own)
 int players_menu_player();
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)

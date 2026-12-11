@@ -26,7 +26,7 @@ void progress_map_reset();
 // before a game frame, in play (not on the title, not while a level loads): the events polled applied, then each byte
 // that grew since the last look recorded, then the testing poke (RAC1_PROGRESS_POKE=frame:kind:id:value: the byte set as
 // the game would set it, so that the next look records it)
-void progress_map_frame(rac::net::Progress& progress, unsigned long long game_frame);
+void progress_map_frame(rac::net::Progress& progress, unsigned long long game_frame, bool apply = true);
 // counters for the status and the log
 struct ProgressMapStats {
     uint64_t recorded = 0, applied = 0;

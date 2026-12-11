@@ -487,7 +487,9 @@ host that is a guest).
 
 ### 14.1 The rules
 
-- **One room per planet**: room id = level + 1 (1 .. 20; 0 is "no room"). No allocation, no clash.
+- **One room per planet**: room id = the hosting member + 1 (1 .. 255; 0 is "no room"). No allocation, no clash: a member
+  hosts at most one room. (The first draft said level + 1; the member's id is used since F4b, so a room keeps its id
+  while its planet changes and two rooms never share one during a re-form.)
 - **Who hosts**: the member that was on the planet first. A member alone on a planet is a room of one without a
   Lockstep (it plays as in F3). The presence entry says it: room 0 and alone, or the room's id; `info[0]` = 1 for the
   room's host.
@@ -526,3 +528,35 @@ host that is a guest).
 `net_play.cpp`: `g_lead_slot` (0 for now), `hero_of_slot` / `slot_of_hero`; the records, `my_player`, `member_player`,
 the split list and the drop-in's rejoins go through them. With the lead at slot 0 every mapping is the identity, so
 nothing changes: the heroes runs prove it (any of o3 / u2 / d1 again: 0 desync).
+
+### 14.4 Built: F4b (rac1)
+
+Needs rac-engine b9308dd or later (engine.session 3: blocks between guests through the session's host, for a room
+host that is a guest; a joiner that would need it with an older host logs `needs blocks between guests` and stays
+alone).
+
+- `net_play.cpp`: free mode keeps `free_mode`; `room`, `room_host`, `room_members` describe this machine's room
+  (0 = alone). The heroes' code serves the room through `lead()` (the room's host, or the session's host outside rooms)
+  and `lead_member()`: the hashes go to the room host, the join, release and clock messages come from it, guest-side
+  messages are taken only from it (`from_lead`). A room host takes a `kMsgHashes` from a non-member as an arrival:
+  `admit` + the drop-in's serve.
+- Arrival rule (`room_step`, each frame while alone): on a planet in play (no load, mode 0) for 60 frames, with the
+  directory showing this machine there: a room host on the same level (`room` != 0, `info[0]` = 1) is joined
+  (`room_join`, which also takes the session's Advanced switch); else, others there alone, the lowest member id forms
+  the room (`room_form`: Lockstep with itself, heroes on, hero 1 its own), and the others join it a few frames later.
+  `RAC1_FREE_ROOMS=0` turns the rule off (free mode as F3).
+- Ending (`room_end` in an event, done at the next frame boundary by `room_end_now`): the room host left the session,
+  or it refused / asked a retry (another level). `players_go_alone(hero)` (players.cpp) puts this machine's hero in
+  player 1's place for good, retires the others, turns the heroes off; free mode goes on alone and the arrival rule
+  looks again from scratch.
+- Progress and presence keep running in a room (`progress_map_frame(..., apply = false)`: inside a room events from
+  elsewhere are recorded but not applied until F4d; the room's own growth is recorded by every member).
+- First form: a level change inside a room (the ship) moves the whole room, as the heroes do (synced); leaving on
+  travel is F4c.
+- Logs: `[free] game frame N: room R formed on level L, this machine its host`, `joining member M's room R on level L`,
+  `room R left (why): alone again, hero H this machine's`; the heroes' usual `[net]` join lines between them.
+
+Run f4b (two headless machines, free mode): host `RAC1_NET_AUTO=host RAC1_NET_AUTO_DRIVER=free`, guest
+`RAC1_NET_AUTO=join:127.0.0.1 RAC1_GOTO=<host's level>`; expected: `room 1 formed` on the host, `joining member 0's
+room 1` on the guest, the heroes' join, two heroes on both, 0 desync to the end. A second run with
+`RAC1_FREE_ROOMS=0`: both alone as in F3.

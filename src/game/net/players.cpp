@@ -3261,6 +3261,38 @@ std::vector<uint8_t> players_own_part() { return g_own_part.empty() ? part_of_ow
 
 void players_set_own_part(const std::vector<uint8_t>& part) { g_own_part = part; }
 
+void players_go_alone(int keep) {
+    if (g.on != 1) return;
+    if (Player* p = keep >= 2 ? player(keep) : nullptr; p != nullptr && p->moby != 0 && !p->gone) {
+        // (its context in place for good: the old player 1's is then in p's slots, its moby record in p's moby, and the
+        // hero block names p's item copies; the originals, now the old player 1's, are what is retired below)
+        swap_player(*p);
+        for (auto& c : p->copies) std::swap(c.first, c.second);
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d takes player 1's place (alone again)\n", g.game_frame, keep);
+    }
+    for (Player& p : g.ex)
+        if (p.moby != 0 && !p.gone) retire(p);
+    g.ex.clear();
+    g.on = 0;
+    g.view = 1;
+    g.hud_player = 1;
+    g.hud_own = false;
+    g.menu_player = 0;
+    g.split_list.clear();
+    g.one_drawing = false;
+    g.isolate = false;
+    g.apart = false;
+    g_extra_heroes_hook = nullptr;
+    g_after_display_hook = nullptr;
+    g_moby_update_hook = nullptr;
+    if (g_frame_stage_hook == stage_hook) g_frame_stage_hook = g.next_hook;
+    g_view_swap_hook = nullptr;
+    g_picture_hook = nullptr;
+    g_sound_queries_hook = nullptr;
+    g_frame_draw_at_once = false;
+    std::fprintf(stderr, "[multihero] game frame %llu: off, this machine plays alone\n", g.game_frame);
+}
+
 int players_menu_player() { return g.menu_player != 0 ? g.menu_player : 1; }
 
 bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why) {

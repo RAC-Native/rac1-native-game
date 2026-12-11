@@ -131,7 +131,7 @@ void progress_map_reset() {
 
 ProgressMapStats progress_map_stats() { return g.stats; }
 
-void progress_map_frame(Progress& progress, unsigned long long game_frame) {
+void progress_map_frame(Progress& progress, unsigned long long game_frame, bool apply) {
     if (!g.poke_read) {
         g.poke_read = true;
         // RAC1_PROGRESS_POKE=<frame>:<kind>:<id>:<value> (testing: a gold bolt without a hand: 1200:0:4:1)
@@ -152,8 +152,10 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame) {
     if (!in_play()) return;
     const auto& w = watched();
     // others' events: applied, and the shadow taken from the bytes after (so they are not sent back)
+    // (`apply` false: in a room, where every machine must change its world at the same tick: the polled events wait in
+    // Progress until this machine is alone again, or until F4d carries them at a tick)
     ProgressEvent ev;
-    while (progress.poll(ev)) {
+    while (apply && progress.poll(ev)) {
         if (!known(ev.kind, ev.id)) continue;
         set_byte(ev.kind, ev.id, static_cast<uint8_t>(ev.value));
         ++g.stats.applied;
@@ -169,7 +171,7 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame) {
         // wrote its rows) gets them back, as an event from another machine would give them (multiplayer-modes.md 12.6). Only
         // when the byte changed since the last look: one try (a give the game refuses here is not tried each frame)
         const auto merged = static_cast<uint8_t>(progress.value(w[i].kind, w[i].id));
-        if (progress.synced() && now != g.shadow[i] && (now & merged) != merged) {
+        if (apply && progress.synced() && now != g.shadow[i] && (now & merged) != merged) {
             set_byte(w[i].kind, w[i].id, merged);
             ++g.stats.reapplied;
             std::fprintf(stderr, "[free] game frame %llu: re-applied kind %u id %u value %u (the byte had %u: a save loaded)\n",
