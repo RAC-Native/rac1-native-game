@@ -1402,7 +1402,7 @@ void scene_heroes() {
     g_inside = false;
 }
 
-void players_scene_play(bool on) {
+void scene_play_set(bool on) {
     if (g.scene_play != on)
         std::fprintf(stderr, "[multihero] game frame %llu: scenes %s\n", g.game_frame,
                      on ? "in the world: the other players play on (F7)" : "hold every player again");
@@ -3222,6 +3222,8 @@ void players_local(int players, int layout) {
     std::fprintf(stderr, "[multihero] the main menu's Local: %d players on this machine, split %s\n", players,
                  kLayouts[rac1::g_split_layout]);
 }
+
+void players_scene_play(bool on) { scene_play_set(on); }  // (F7: the definition in the unnamed namespace)
 
 void players_synced_rules(bool on, const char* why) {
     // (the variables, when set, win: a run's own choice; S3, docs/multiplayer-modes.md 11. Off: the variables' again, so
