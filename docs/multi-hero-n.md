@@ -458,3 +458,26 @@ Runs requested:
 | n1 | (l) and the unsplit reference, both with `RAC1_MULTIHERO_PARTS=600-800` | the first frame and part that differ |
 | n2 | the unsplit reference again with `RAC1_PIPELINE=0 RAC1_GAME_THREAD=0` | equal to (l): the parting is the pipelining's / thread's, not the views' |
 | n3 | (l) twice | equal: split is deterministic |
+
+### 12.10 Runs of 741750a: the parting is at a scene's start; the extra views are now put back whole
+
+`first_diff.txt`. (n1) Every part was equal for frames 600..758. At frame 759, the first frame of a scene (mode 2;
+frame 758 was mode 0, the last split frame), the seed and two moby groups differed, every player range still equal,
+and the particle count was 65 against 43. (n2) The unsplit reference with `RAC1_PIPELINE=0 RAC1_GAME_THREAD=0` gave
+the same hashes as with them: neither matters. (n3) Split against itself: equal. So split is deterministic, and its
+extra drawing at frame 758 left something that frame 759's update read when the scene started (the simulation spent
+its random numbers differently and spawned other particles).
+
+The isolation (seed, moby records, pvars, collision, particle flags, the leak cuts) covers the paths the network
+found, where each machine draws once a frame. Split draws twice, and the second drawing runs after the frame's end;
+some path that only shows at a scene's start is not covered. Rather than find it, each extra view's drawing is now put
+back whole, as the old second drawing's undo did: its `render_frame` runs under the EE journal's frame layer, and at
+the view's end (after the picture's swap goes out) every byte it changed that nothing changed since, and the
+scratchpad's, is put back. The simulation then sees only the frame's own drawing, player 1's, as in single player.
+The views' own state from drawing to drawing (an effect's fade, say) starts each frame from player 1's drawing's; the
+isolation already rewound most of it (the moby records), so no change in the picture is expected.
+
+The costs line is followed by a split line every 600 frames: the views' journal and put-back in ms per frame, the bytes
+put back, and the views not journaled (a journal already on; expected 0).
+
+Runs requested: (l), (m) for the cost and the picture, and (n) as in 12.7 (equal at 1200 and 1800 now).

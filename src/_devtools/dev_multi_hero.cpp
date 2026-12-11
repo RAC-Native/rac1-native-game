@@ -197,7 +197,7 @@ bool any_placed() {
 // (moby_update_hook), the drawing's preparation and its undoing (the isolation, player 2's laid context, the parking,
 // the own view's cameras), and the drawing itself between them
 struct Costs {
-    uint64_t p2 = 0, mobys = 0, pre = 0, post = 0, draw = 0, frames = 0;
+    uint64_t p2 = 0, mobys = 0, pre = 0, post = 0, draw = 0, frames = 0, split_keep = 0;  // (split_keep: the split views' journal and put-back)
     std::chrono::steady_clock::time_point draw_from{};
 } g_cost;
 struct CostScope {
@@ -1285,6 +1285,36 @@ bool g_split_saved_one = false;
 bool g_split_packet_kept = false;  // (the frame's packet words kept at its first view, put back after its last)
 constexpr uint32_t kPacketWords[] = {0x001611c0u, 0x001611c4u, 0x001611d0u, 0x0015f5f8u, 0x00166c00u - 0x7604};
 uint32_t g_split_packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};
+// Each extra view's drawing is put back whole once its picture is drawn (docs/multi-hero-n.md 12.10): its render_frame
+// runs under the EE journal's frame layer and, at the view's end, every byte it changed that nothing changed since is
+// as it was before it (the scratchpad too), as the second drawing's undo does (after_display). The isolation covers
+// the paths the network found, but a split frame draws twice: a337a39's (n1) parted at a scene's start (frame 759,
+// mode 2), the frame after a split frame, with the seed and the particles spawned different. With the put-back the
+// simulation sees only the frame's own drawing, player 1's, as in single player, whatever the views drew
+Undo g_split_undo;
+unsigned long long g_split_undone = 0, g_split_unjournaled = 0;
+void split_undo_put_back() {
+    if (!g_split_undo.pending) return;
+    const CostScope cs(g_cost.split_keep);
+    g_split_undo.pending = false;
+    const uint8_t* now = ram();
+    for (size_t i = 0; i < g_split_undo.pages.size(); ++i) {
+        const uint32_t base = g_split_undo.pages[i] * 4096;
+        const uint8_t* b = g_split_undo.before.data() + i * 4096;
+        const uint8_t* a = g_split_undo.after.data() + i * 4096;
+        for (uint32_t k = 0; k < 4096; ++k) {
+            if (b[k] == a[k] || now[base + k] != a[k]) continue;
+            sb(base + k, b[k]);
+            ++g_split_undone;
+        }
+    }
+    const uint8_t* spr_now = ee_get_scratchpad_base();
+    for (size_t k = 0; k < g_split_undo.spr_before.size(); ++k) {
+        if (g_split_undo.spr_before[k] == g_split_undo.spr_after[k] || spr_now[k] != g_split_undo.spr_after[k]) continue;
+        sb(0x70000000u + static_cast<uint32_t>(k), g_split_undo.spr_before[k]);
+        ++g_split_undone;
+    }
+}
 bool split_view_hook(int v, bool begin) {
     if (v == 0) {  // (the frame's views done)
         if (g_split_packet_kept)
@@ -1306,11 +1336,34 @@ bool split_view_hook(int v, bool begin) {
         sub_00201040();
         packet_call_151b60();
         packet_call_display();
+        const bool journal = !ee_frame_journal_on() && !ee_journal_active();
+        if (journal) ee_frame_journal_start();
+        else ++g_split_unjournaled;
         render_frame();
+        if (journal) {
+            const CostScope cs(g_cost.split_keep);
+            EeFrameRecord rec;
+            const bool ok = ee_frame_journal_cut(rec);
+            ee_frame_journal_stop();
+            if (ok) {
+                g_split_undo.pages = std::move(rec.pages);
+                g_split_undo.before = std::move(rec.before);
+                g_split_undo.after.resize(g_split_undo.pages.size() * 4096);
+                for (size_t i = 0; i < g_split_undo.pages.size(); ++i)
+                    std::memcpy(g_split_undo.after.data() + i * 4096, ram() + static_cast<size_t>(g_split_undo.pages[i]) * 4096, 4096);
+                g_split_undo.spr_before = std::move(rec.spr_before);
+                const uint8_t* spr = ee_get_scratchpad_base();
+                g_split_undo.spr_after.assign(spr, spr + g_split_undo.spr_before.size());
+                g_split_undo.pending = true;
+            } else {
+                ++g_split_unjournaled;
+            }
+        }
         view_swap_one(true);
         return true;
     }
     view_swap_one(false);
+    split_undo_put_back();  // (after the swap's out half: the view's cameras and block back first)
     g.view = g_split_saved_view;
     g.one_drawing = g_split_saved_one;
     return true;
@@ -2198,6 +2251,9 @@ void dev_multi_hero(unsigned long long game_frame) {
         std::fprintf(stderr, "[multihero] frame %llu costs, ms per frame: the extra players' frames %.3f, moby pass context changes %.3f, "
                              "drawing prepared %.3f, drawing %.3f, drawing undone %.3f\n",
                      game_frame, g_cost.p2 * k, g_cost.mobys * k, g_cost.pre * k, g_cost.draw * k, g_cost.post * k);
+        if (rac1::g_split_views >= 2)
+            std::fprintf(stderr, "[multihero] frame %llu split: views' journal and put-back %.3f ms per frame, %llu bytes put back, %llu views not journaled\n",
+                         game_frame, g_cost.split_keep * k, g_split_undone, g_split_unjournaled);
         g_cost = Costs{};
         part_save_all();  // (RAC1_MULTIHERO_PLAYER_FILE: player 2's part, what it takes home)
         // (an extra player's runs count gameplay frames: one game frame can run two, the extra update of a frame that ran
