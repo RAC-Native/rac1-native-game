@@ -1103,9 +1103,9 @@ LazyShown g_lazy_shown;
 
 // Local split screen (docs/multi-hero-n.md 12, S1; testing, the extra heroes' RAC1_MULTIHERO_SPLIT): each view drawn as a
 // whole frame by the usual draw (a path that is proven), copied into its part of a picture of the window's size, the
-// picture put on the window once all views are in, then the debug menu over it. Two views: top and bottom, each the
-// middle half of its frame's rows (no squeeze: a wider, shorter view); three or four: quarters, each its frame scaled
-// to half. OpenGL only for now (Vulkan: one view). `g_split_overlay_off`: the views' draws leave out the debug menu
+// picture put on the window once all views are in, then the debug menu over it. Two views: top and bottom, each drawn
+// at its own size (the window's width, half its height: a 2:1 view, HUD whole); three or four: quarters, each its frame
+// scaled to half. OpenGL only for now (Vulkan: one view). `g_split_overlay_off`: the views' draws leave out the debug menu
 // and the screenshots (drawn once, over the composed picture)
 struct SplitCompose {
     GLuint tex = 0, fbo = 0;
@@ -1130,11 +1130,12 @@ struct SplitCompose {
         glClear(GL_COLOR_BUFFER_BIT);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
-    // the window's picture (the view just drawn) into view v's part (1-based) of `views` (bottom-left origin: view 1 on top)
-    void take(int v, int views) {
-        int sx0 = 0, sy0 = 0, sx1 = w, sy1 = h, dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
+    // the window's picture (the view just drawn, `src_w` x `src_h` at its bottom-left) into view v's part (1-based) of
+    // `views` (bottom-left origin: view 1 on top). Two views are drawn at their own size, half the window's height (the
+    // prepare's split_half): copied as they are; three or four are whole frames, scaled to half
+    void take(int v, int views, int src_w, int src_h) {
+        int sx0 = 0, sy0 = 0, sx1 = src_w, sy1 = src_h, dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
         if (views == 2) {
-            sy0 = h / 4, sy1 = h / 4 + h / 2;  // (the middle half of the rows)
             dy0 = v == 1 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
         } else {
             const int col = (v - 1) % 2, row = (v - 1) / 2;
@@ -3400,6 +3401,7 @@ int main(int argc, char** argv) {
         struct FrameDraw {
             int w = 0, h = 0, vx = 0, vy = 0, vw = 0, vh = 0;
             bool menu_mode = false, title = false, story = false, exiting = false;
+            bool split_half = false;  // (local split screen, two views: prepared at half the window's height, its own view's size)
             // the boot's title with its main menu (game mode 3, mrp_title_view.h): the menu's boxes (its mobys seen from the menu's
             // camera) drawn by the MRP as the full-screen menu's mobys are - the game's own 4:3 projection, cut at its 4:3 frame -, the
             // title scene's own mobys under them in the scene's widened view (mrp_moby_begin_frame)
@@ -3727,6 +3729,20 @@ int main(int argc, char** argv) {
             }
             glfwGetFramebufferSize(window, &fd.w, &fd.h);
             if (test_zero_fb(frame)) fd.w = fd.h = 0;  // (testing: RAC1_TEST_ZERO_FB with raw)
+            // (local split screen with two views, testing: a play frame is prepared and drawn at the view's own size, the
+            // window's width and half its height, so its projection and 2D are a 2:1 view's (the HUD whole, the 3D widened);
+            // the host composes the halves. The same tests as the split's own below, from the state the flags are made of;
+            // in a scene (game mode 2, 6) the frame is one, whole. multi-hero-n.md 12.14)
+            fd.split_half = false;
+            if (rac1::g_split_views == 2 && rac1::g_split_view_hook != nullptr && !rac1::vk::is_active() && fd.h >= 2 &&
+                lw(OV(0x0015f5c4)) == 0 && g_mode_at_update != 3 && !boot_active() && !exiting && !ee_thread_suspended() &&
+                !vendor_picture_frame()) {
+                int mw1 = 0, mh1 = 0;
+                if (movie_hw_shown(mw1, mh1) == nullptr) {
+                    fd.h /= 2;
+                    fd.split_half = true;
+                }
+            }
             w = fd.w;
             h = fd.h;
             fd.vx = 0, fd.vy = 0, fd.vw = fd.w, fd.vh = fd.h;
@@ -4914,7 +4930,7 @@ int main(int argc, char** argv) {
             // (local split screen, testing: the frame's own view, then the others, composed: SplitCompose)
             const bool split = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && !rac1::vk::is_active() &&
                                !cur.menu_mode && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
-                               !cur.vendor_pic;
+                               !cur.vendor_pic && (std::min(rac1::g_split_views, 4) != 2 || cur.split_half);
             g_split_overlay_off = split;
             if (split) {
                 static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
@@ -4924,8 +4940,10 @@ int main(int argc, char** argv) {
             presented = true;
             if (split) {
                 const int views = std::min(rac1::g_split_views, 4);
-                g_split.begin(w, h);
-                g_split.take(1, views);
+                int win_w = w, win_h = h;  // (the window's size: a view of two was drawn at its own, half the height)
+                glfwGetFramebufferSize(window, &win_w, &win_h);
+                g_split.begin(win_w, win_h);
+                g_split.take(1, views, cur.w, cur.h);
                 static FrameDraw split_fd;
                 for (int v = 2; v <= views; ++v) {
                     // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
@@ -4945,13 +4963,15 @@ int main(int argc, char** argv) {
                     if (!drawn) continue;  // (no such view now: its part stays dark)
                     prepare(split_fd, false);
                     draw(split_fd);
-                    g_split.take(v, views);
+                    g_split.take(v, views, split_fd.w, split_fd.h);
                     rac1::g_split_view_hook(v, false);
                 }
                 rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
                 g_split.put();
                 g_split_overlay_off = false;
                 g_split_scale = 1.0f;
+                w = win_w;  // (the debug menu and the shots over the composed picture: the window's size)
+                h = win_h;
 #ifdef RAC1_DEVTOOLS
                 if (!headless || menu_shot) {
                     RAC1_PROF_ZONE(kDebugMenu);

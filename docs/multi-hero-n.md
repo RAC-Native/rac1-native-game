@@ -539,3 +539,21 @@ So the half scale is off again by default (`RAC1_MULTIHERO_SPLIT_SCALE` stays fo
 views hold about 58-59 fps on that machine. What is left is the serial chain per view (the game's drawing, then the
 scene built and joined, then the draw); overlapping a view's scene with the next view's drawing would need the views'
 EE bytes kept apart for the worker and is not planned now.
+
+### 12.14 S2, second part: two views drawn at their own size
+
+Two views used to show the middle half of a full frame's rows: the same horizontal view, the 3D cut at the top and
+bottom, and with it the HUD, whose elements sit near the frame's edges (the bolts at the top, the weapon and health at
+the corners). Now a play frame with two views is prepared and drawn at the view's own size, the window's width and
+half its height (`FrameDraw::split_half`, set in the prepare from the same state the split's own tests read, and only
+in game mode 0). The game's projection is then widened for a 2:1 view, as for any wide window (`render_view_projection`:
+the same vertical view as a full frame, more to the sides), and the HUD is the wide HUD (its side elements at the
+view's sides, Options > Graphics > HUD). `SplitCompose::take` copies each view as drawn, with no cut. Three or four
+views are unchanged (whole frames, each scaled to half: their 4:3 quarter keeps the window's aspect). Frames that are
+not split (scenes, menus, the Vendor, fades, the level exit) are prepared and drawn whole as before.
+
+A wider alternative (keep the full frame's horizontal view and halve the vertical one, as the crop did) is the fov
+setting of the debug menu's graphics options; no switch for it here.
+
+Runs requested: (s2) again on this build, shots of both halves with the HUD visible (bolts, health, weapon), and the
+pause menu opened once (its stored picture may be a half: it should still open); (l) fps; (n) the sim hashes as before.
