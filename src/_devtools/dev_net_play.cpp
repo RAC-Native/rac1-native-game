@@ -378,6 +378,8 @@ void on_event(const SessionEvent& e) {
 // tick the word first differed, whenever the parting comes (multi-hero-n.md 14.11)
 struct RingEntry {
     uint32_t tick = 0, value = 0;
+    uint32_t start = 0;            // (the word just before the tick's game frame: a change between ticks shows as start != the
+    uint32_t start_tick = ~0u;     // last tick's value, multi-hero-n.md 14.13)
     int32_t mode = 0;
     unsigned long long frame = 0;
 };
@@ -404,13 +406,23 @@ void ring_at_tick(uint32_t tick) {
     r.mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
     r.frame = g.game_frame;
 }
+// just before tick `tick`'s game frame (after its records are applied)
+void ring_at_start(uint32_t tick) {
+    uint32_t a = 0;
+    if (!ring_on(a)) return;
+    RingEntry& r = g_ring[tick % 4096];
+    r.start_tick = tick;
+    std::memcpy(&r.start, ee_get_ram_base() + a, 4);
+}
 void ring_print(uint32_t tick) {
     uint32_t a = 0;
     if (!ring_on(a)) return;
     std::printf("[net] ring %06x up to tick %u:", a, tick);
     for (uint32_t t = tick >= 119 ? tick - 119 : 0; t <= tick; ++t) {
         const RingEntry& r = g_ring[t % 4096];
-        if (r.tick == t) std::printf(" %u:%08x/%llu/%d", t, r.value, r.frame, r.mode);
+        if (r.tick != t) continue;
+        if (r.start_tick == t) std::printf(" %u:%08x>%08x/%llu/%d", t, r.start, r.value, r.frame, r.mode);
+        else std::printf(" %u:%08x/%llu/%d", t, r.value, r.frame, r.mode);
     }
     std::printf("\n");
 }
@@ -1129,6 +1141,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         return false;
     }
     apply_records(all, ls.slot_count(), g.driver);
+    ring_at_start(tick);  // (testing: RAC1_NET_RING)
     if (g.clock_base != 0) {  // (the clock the game reads this tick: the same on every machine)
         if (!g.clock_taken) g.clock_before = g_host_clock_fixed, g.clock_taken = true, g_host_clock_utc = true;
         g_host_clock_fixed = static_cast<std::time_t>(g.clock_base + tick / 60);

@@ -1142,3 +1142,15 @@ back`. Single player sets no hook.
 
 If those lines show up and the partings stop, this was the cause. If no line ever shows up, the query comes from
 somewhere else.
+
+### 14.13 Runs of be7d56e: the pictures are not it; the ring now splits each tick
+
+The picture hook never fired, on any machine in any run, and the partings went on. n4 parted at 2100, n1 at 3180, n2,
+n3, n5 and the fresh-slot n6 did not part. In n4 the host's counter ran one ahead of B's for several ticks from 2060.
+In n1 it was one ahead at 3176 only. Either machine can be the early one. So a query's tick depends on the machine, but
+the query is not in the pictures. The picture hook stays: it costs a copy per picture and puts back nothing.
+
+Each ring entry now also holds the counter just before the tick's game frame, after its records are applied. Entries
+print as `tick:start>end/frame/mode`. A tick whose start is not the last tick's end changed the counter between game
+frames, outside the simulation. Otherwise the game frame itself ran a different number of queries on the two
+machines.
