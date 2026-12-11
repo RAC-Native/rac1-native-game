@@ -241,7 +241,7 @@ built yet.
 - **One drawing per view** works: the shown player's cameras are swapped in for `render_frame`, the drawing is isolated
   from the simulation (seed, moby records, pvars, collision, particles' bit, leak cuts), the view block is recomputed
   under player 1's camera after it, and the picture's swap puts the shown player's cameras in place for the host's
-  `prepare` / `draw` and back (sections 9-10 of multi-hero.md's 18-51; here 9). Local `VIEW=3` runs at 58 fps.
+  `prepare` / `draw` and back (multi-hero.md sections 18-51; here section 9). Local `VIEW=3` runs at 58 fps.
 - **The host draws one picture per host frame**: `prepare(cur)` reads the EE chain `render_frame` built (the chain
   buffer *(0x1611b8 + (ci & 1) * 4) .. *(0x1611c0)), starts the MRP world's scene on its worker
   (`mrp_world_begin_frame_async`), walks the chain on the GS replica; `draw(cur)` draws it into the window's view
@@ -274,8 +274,8 @@ now); they assume one picture per frame.
   per-view sub-rectangle; `render_view_projection` gets each view's aspect, so the culling and the VU-drawn 3D match it
   (the existing widening, `g_view_widen`, already rebuilds the game's projection for a wider aspect).
 - **HUD.** `hud_update` per view with that player's part exchanged in (the existing `part_exchange`, as
-  `RAC1_MULTIHERO_HUD=n`), its 2D drawn in the view's rectangle scaled. The HUD's own counters (0x15fab8, 0x17dc58) are
-  kept per player, so each view's HUD animates on its own.
+  `RAC1_MULTIHERO_HUD=n`), its 2D drawn in the view's rectangle scaled. The HUD's own counters (0x15fab8, 0x17dc58) would
+  be kept per player too, so that each view's HUD animates on its own.
 - **The GS replica and the MRP across views.** Texture uploads in a chain are the frame's own; a later view's chain
   makes its own uploads, so the GS local memory each chain sees is what it would see alone, provided `memory_join` runs
   between views. The MRP mobys and world take the viewport per draw. To check first: the particles' VU1 memory, the
