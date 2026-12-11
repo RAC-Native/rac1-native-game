@@ -992,3 +992,16 @@ From the PC test thread (d1/d3 on 2403044 + engine b941532):
   transfer goes through it too.
 
 Reruns requested: d1 and d3, with `RAC1_NET_PARTS=<T>-<T+120>` on all three machines.
+
+### 14.4 Runs of 7358139: the parting is gone; a late guest into a freed slot still hangs
+
+(e1), d1 on 7358139 with a fresh slot (B joining at tick 380): 0 desyncs on all three machines over 3000 ticks, and
+all 83 parts equal at 480, 540 and 600. (e3), d3 on 7358139 (A leaves at tick 900, B takes its slot at tick 1091):
+the host and A have 0 desyncs, but B hangs right after "the extra players' state taken from the host" and places no
+player. The earlier stack was the chain worker looping in `particles_vu1` while the main thread waits in
+`mrp_chain_join`.
+
+What a freed slot has that a fresh one lacks: the gone player's context (each range's bytes, its HUD words) stays in its
+`Player`, and went to B in the host's state. `dev_multi_hero_net_rejoin` now drops them for a gone player, so a freed
+slot is the same as a fresh one until `place()` makes its context. It does this on every machine at the same tick, so
+the sim hash still agrees. This is a likely cause, not a proven one: a gdb stack of the hang is on its way.

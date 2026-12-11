@@ -2886,6 +2886,12 @@ void dev_multi_hero_net_rejoin(int number) {
         p->copies.clear();
         p->inventory_kept = false;
         p->loads = ~0ull;
+        // (the gone player's bytes dropped: a freed slot is as a fresh one until place() makes its context; a late guest
+        // into a freed slot hung in the drawing with them, multi-hero-n.md 14.4)
+        for (std::vector<uint8_t>& c : p->ctx) c.clear();
+        p->hud.clear();
+        p->hud_loads = ~0ull;
+        p->since_place = 0;
     }
     p->seen = false;
     std::fprintf(stderr, "[multihero] game frame %llu: player %d joins the running game\n", g.game_frame, number);
