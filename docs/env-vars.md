@@ -17,6 +17,9 @@ The oracle (`build/tests/ovl_oracle`) reads variables of its own (`ORACLE_*`, `R
 - **Headless runs** (`RAC1_HEADLESS=1`): every variable is honoured. A headless run reads no controls file and
   ignores the physical pads.
 - **Windowed runs started with `--debug-tools`** (or `RAC1_DEBUG_TOOLS=1`): every variable is honoured.
+- **Windowed runs with `RAC1_TESTING=1`**: every variable is honoured, but the debug menu is not created: the window is a
+  player's (the game's own menus and the Multiplayer pages as without `--debug-tools`), still driven by the testing
+  variables (`RAC1_SIM_INPUT`, shots, frame counts, `RAC1_MP_PAGE_SCRIPT`...).
 - **Windowed runs without it** (the way a player runs the game): only the player variables below are kept. The others
   are removed from the environment at start-up, each with a message on stderr, before any other code sees them. A
   windowed test (for example `RAC1_SIM_INPUT` in a visible window) therefore needs `--debug-tools`.

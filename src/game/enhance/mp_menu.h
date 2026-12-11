@@ -20,6 +20,13 @@ struct MpMenuHooks {
     // the choice made in the page: 0 off (close to friends), 1 open together, 2 open free, 3 leave (a guest); applied by
     // the multiplayer code at its next game frame
     void (*choose)(int32_t choice) = nullptr;
+    // the main menu's Multiplayer > Online (G2): host (together or free: the game opened to friends at the first frame
+    // in play, after New Game or Load Game), or join (the Multiplayer page opened on the title: recent, LAN, code, address)
+    void (*title_host)(bool free_mode) = nullptr;
+    void (*title_join)() = nullptr;
+    // the main menu's Multiplayer > Local (G3): `players` (2..4) on this machine, the split `layout` (0 side by side,
+    // 1 top and bottom, 2 a 2x2 grid), from the next New Game or Load Game
+    void (*local_setup)(int32_t players, int32_t layout) = nullptr;
 };
 
 // set once by the multiplayer code at start (mp_page.cpp)

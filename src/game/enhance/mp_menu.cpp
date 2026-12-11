@@ -1,16 +1,21 @@
-// Multiplayer in the game's own menus (see mp_menu.h; docs/multiplayer-menus.md 6). G4: the pause menu's Options list gets a
-// "Multiplayer" entry (after Advanced) opening a page of ours: a copy of the Options page (title, help label, picture,
-// list), as New Game's windows are made (graphics.cpp window_build), whose list is
-//   - on the host's machine or alone: Off / Open: together / Open: free, the current one selected; cross on one gives the
-//     choice to the multiplayer code (MpMenuHooks::choose) and goes back to Options;
-//   - on a guest's: Leave alone (only the host opens or closes the game; a guest leaves and joins again).
-// The list's entries follow the state while the page is shown (mp_menu_list_frame, at the list's update).
+// Multiplayer in the game's own menus (see mp_menu.h; docs/multiplayer-menus.md 6). Pages of ours, each a copy of the Options
+// page (title, help label, picture, list), as New Game's windows are made (graphics.cpp window_build):
 //
-// Only with the multiplayer code built in (RAC1_NET_LOBBY: its hooks set) and the enhancements on; never in the main menu
-// (the boot module: G1 is its Multiplayer button).
+// - G4, the pause menu: its Options list gets "Multiplayer" (after Advanced), opening a page whose list is
+//     - on the host's machine or alone: Off / Open: together / Open: free, the current one selected;
+//     - on a guest's: Leave alone (only the host opens or closes the game; a guest leaves and joins again).
+//   Cross on one gives the choice to the multiplayer code (MpMenuHooks::choose) and goes back to Options. The entries
+//   follow the state while the page is shown (mp_menu_list_frame, at the list's update).
+// - G2 / G3, the main menu (the boot module): the Multiplayer button's pages (the button itself is G1's):
+//     Multiplayer: Online / Local
+//       Online: Host: together / Host: free (back to the main menu: New Game or Load Game, and the game opens to friends at
+//               its first frame in play) / Join (the Multiplayer page on the title: recent, LAN, code, address)
+//       Local:  2 / 3 / 4 players, then Split screen: Side by side / Top and bottom / Grid (back to the main menu)
 //
-// EE RAM block MPM (0xde000..0xdf000): below the level mods' block (0xdf000, leveldata.cpp), in the PS2 kernel's first
-// megabyte, where nothing of the game or the runtime lives (0x80000..0xdf000 is unused: docs/multiplayer-menus.md 6).
+// Only with the multiplayer code built in (RAC1_NET_LOBBY: its hooks set) and the enhancements on.
+//
+// EE RAM block MPM (0xdb000..0xdf000): below the level mods' block (0xdf000, leveldata.cpp), in the PS2 kernel's first
+// megabyte, where nothing of the game or the runtime lives (docs/multiplayer-menus.md 6).
 #include <game/enhance/mp_menu.h>
 
 #include <game/enhance/advanced.h>
@@ -23,66 +28,133 @@
 
 namespace rac1 {
 
+// (exit_menu.cpp's: the headers of src/game are the generated code's fingerprint)
+void exit_menu_page_slot(uint32_t page);
+
 namespace {
 MpMenuHooks g_hooks;
 
-constexpr uint32_t MPM = 0x000de000u;
-constexpr uint32_t PAGE = MPM;                // the page (a copy of Options')
-constexpr uint32_t PTITLE = PAGE + 0x90;      // its title (a copy of Options')
-constexpr uint32_t PLIST = PAGE + 0xe0;       // its list
-constexpr uint32_t PLABEL = PAGE + 0x130;     // its help label
-constexpr uint32_t PPICTURE = PAGE + 0x180;   // its picture
-constexpr uint32_t ENTRIES = MPM + 0x200;     // the list's entries (0xc each, ended by text 0): at most 3
-constexpr uint32_t HELPS = MPM + 0x240;       // the help label's texts, one per entry
-constexpr uint32_t PICTURES = MPM + 0x260;    // the picture's images (sector, count), one per entry
-constexpr uint32_t STRINGS = MPM + 0x400;     // the texts, made at each lookup
+// the pages
+enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_COUNT };
+constexpr uint32_t MPM = 0x000db000u;
+constexpr uint32_t PAGE_SIZE = 0x200;          // a page: +0 the page, +0x90 title, +0xe0 list, +0x130 help label, +0x180 picture
+constexpr uint32_t LISTS = MPM + 0xc00;        // each page's entries (+0), helps (+0x40), pictures (+0x58), 0x80 each
+constexpr uint32_t STRINGS = MPM + 0x1000;     // the texts, made at each lookup
 constexpr uint32_t STRING_SIZE = 0x100;
-static_assert(PPICTURE + 0x50 <= ENTRIES && ENTRIES + 4 * 0xc <= HELPS && HELPS + 4 * 4 <= PICTURES && PICTURES + 4 * 8 <= STRINGS,
-              "the page's blocks do not overlap");
+constexpr uint32_t page_at(uint32_t k) { return MPM + k * PAGE_SIZE; }
+constexpr uint32_t list_of(uint32_t k) { return page_at(k) + 0xe0; }
+constexpr uint32_t entries_of(uint32_t k) { return LISTS + k * 0x80; }
+constexpr uint32_t helps_of(uint32_t k) { return entries_of(k) + 0x40; }
+constexpr uint32_t pictures_of(uint32_t k) { return entries_of(k) + 0x58; }
+constexpr uint32_t MAX_ENTRIES = 3;
+static_assert(page_at(P_COUNT) <= LISTS && LISTS + P_COUNT * 0x80 <= STRINGS, "the pages and lists do not overlap");
+static_assert((MAX_ENTRIES + 1) * 0xc <= 0x40 && 0x40 + (MAX_ENTRIES + 1) * 4 <= 0x58 && 0x58 + MAX_ENTRIES * 8 <= 0x80, "a list's blocks fit");
 
-constexpr OvConst<0x001b4950u> OPTIONS_PAGE{};
+constexpr OvConst<0x001b4950u> OPTIONS_PAGE{};  // (the pause menu's; the boot module holds a copy: the main menu's windows)
 constexpr OvConst<0x001b4af8u> OPTIONS_LIST{};
+constexpr OvConst<0x001b86c8u> ROOT_PAGE{};     // the main menu's root page (the boot module's)
 constexpr uint32_t LANGUAGE = 0x0015ed88u;
 constexpr uint32_t PICTURE_SECTOR = 0xadf00000u;  // (advanced.cpp's: our pictures; 0 the "PC+" placeholder)
 
 // The texts: ids 0x7900.. (free: below the quick rings' 0x7a00)
 constexpr int32_t TEXT_FIRST = 0x7900;
 enum : int32_t {
-    I_ENTRY, I_ENTRY_HELP, I_TITLE, I_OFF, I_TOGETHER, I_FREE, I_LEAVE, I_HELP_OFF, I_HELP_TOGETHER, I_HELP_FREE, I_HELP_LEAVE, I_COUNT
+    I_ENTRY, I_ENTRY_HELP, I_TITLE, I_OFF, I_TOGETHER, I_FREE, I_LEAVE, I_HELP_OFF, I_HELP_TOGETHER, I_HELP_FREE, I_HELP_LEAVE,
+    I_ONLINE, I_LOCAL, I_HELP_ONLINE, I_HELP_LOCAL,
+    I_HOST_TOGETHER, I_HOST_FREE, I_JOIN, I_HELP_HOST_TOGETHER, I_HELP_HOST_FREE, I_HELP_JOIN,
+    I_PLAYERS_2, I_PLAYERS_3, I_PLAYERS_4, I_HELP_PLAYERS,
+    I_SPLIT, I_SIDE, I_STACKED, I_GRID, I_HELP_SIDE, I_HELP_STACKED, I_HELP_GRID,
+    I_COUNT
 };
-static_assert(STRINGS + I_COUNT * STRING_SIZE <= MPM + 0x1000, "the texts end where the block does");
+static_assert(STRINGS + I_COUNT * STRING_SIZE <= MPM + 0x4000, "the texts end where the block does");
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
 // per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
 constexpr const char* TEXTS[5][I_COUNT] = {
-    {"Multiplayer", "Open this game to friends, or close it", "Multiplayer", "Off", "Open: together", "Open: free",
-     "Leave", "Nobody can join. Players already here go on alone.",
+    {"Multiplayer", "Open this game to friends, or close it", "Multiplayer", "Off", "Open: together", "Open: free", "Leave",
+     "Nobody can join. Players already here go on alone.",
      "Friends join this game: one world, everything shared but health.",
      "Friends join with their own game: progress shared, each on any planet.",
-     "Leave the host's game and go on alone. Only the host opens or closes it."},
-    {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Ouvert : ensemble",
-     "Ouvert : libre", "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
+     "Leave the host's game and go on alone. Only the host opens or closes it.",
+     "Online", "Local", "Play with friends over the internet or the local network.",
+     "Play together on this computer, the screen split.",
+     "Host: together", "Host: free", "Join",
+     "Start or load a game: friends join it. One world, everything shared but health.",
+     "Start or load a game: friends join with their own. Progress shared, each on any planet.",
+     "Join a friend's game: recent games, the local network, a code or an address.",
+     "2 players", "3 players", "4 players", "Players on this computer, each with a controller or the keyboard.",
+     "Split screen", "Side by side", "Top and bottom", "Grid",
+     "The screen split left and right: for wide screens.", "The screen split top and bottom: for tall screens.",
+     "Four parts, two by two."},
+    {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Ouvert : ensemble", "Ouvert : libre",
+     "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
      "Les amis rejoignent avec leur partie : progression partagee, chacun sur sa planete.",
-     "Quitter la partie de l'hote et continuer seul. Seul l'hote l'ouvre ou la ferme."},
-    {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Offen: zusammen",
-     "Offen: frei", "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
+     "Quitter la partie de l'hote et continuer seul. Seul l'hote l'ouvre ou la ferme.",
+     "En ligne", "Local", "Jouer avec des amis sur internet ou le reseau local.",
+     "Jouer ensemble sur cet ordinateur, ecran partage.",
+     "Heberger : ensemble", "Heberger : libre", "Rejoindre",
+     "Commencez ou chargez une partie : les amis la rejoignent. Un seul monde, tout partage sauf la sante.",
+     "Commencez ou chargez une partie : les amis viennent avec la leur. Progression partagee.",
+     "Rejoindre la partie d'un ami : parties recentes, reseau local, code ou adresse.",
+     "2 joueurs", "3 joueurs", "4 joueurs", "Joueurs sur cet ordinateur, chacun avec une manette ou le clavier.",
+     "Ecran partage", "Cote a cote", "Haut et bas", "Grille",
+     "L'ecran partage a gauche et a droite : pour les ecrans larges.",
+     "L'ecran partage en haut et en bas : pour les ecrans hauts.", "Quatre parties, deux par deux."},
+    {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Offen: zusammen", "Offen: frei",
+     "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
      "Freunde treten mit ihrem Spiel bei: Fortschritt geteilt, jeder auf jedem Planeten.",
-     "Das Spiel des Hosts verlassen und allein weiterspielen. Nur der Host oeffnet oder schliesst es."},
-    {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Abierta: juntos",
-     "Abierta: libre", "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
+     "Das Spiel des Hosts verlassen und allein weiterspielen. Nur der Host oeffnet oder schliesst es.",
+     "Online", "Lokal", "Mit Freunden ueber das Internet oder das lokale Netz spielen.",
+     "Zusammen an diesem Computer spielen, der Bildschirm geteilt.",
+     "Hosten: zusammen", "Hosten: frei", "Beitreten",
+     "Ein Spiel beginnen oder laden: Freunde treten bei. Eine Welt, alles geteilt ausser Gesundheit.",
+     "Ein Spiel beginnen oder laden: Freunde kommen mit ihrem eigenen. Fortschritt geteilt.",
+     "Dem Spiel eines Freundes beitreten: letzte Spiele, lokales Netz, Code oder Adresse.",
+     "2 Spieler", "3 Spieler", "4 Spieler", "Spieler an diesem Computer, jeder mit Controller oder Tastatur.",
+     "Geteilter Bildschirm", "Nebeneinander", "Oben und unten", "Raster",
+     "Der Bildschirm links und rechts geteilt: fuer breite Bildschirme.",
+     "Der Bildschirm oben und unten geteilt: fuer hohe Bildschirme.", "Vier Teile, zwei mal zwei."},
+    {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Abierta: juntos", "Abierta: libre",
+     "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
      "Los amigos se unen con su partida: progreso compartido, cada uno en cualquier planeta.",
-     "Salir de la partida del anfitrion y seguir solo. Solo el anfitrion la abre o la cierra."},
+     "Salir de la partida del anfitrion y seguir solo. Solo el anfitrion la abre o la cierra.",
+     "En linea", "Local", "Jugar con amigos por internet o la red local.",
+     "Jugar juntos en este ordenador, con la pantalla dividida.",
+     "Anfitrion: juntos", "Anfitrion: libre", "Unirse",
+     "Empieza o carga una partida: los amigos se unen. Un mundo, todo compartido menos la salud.",
+     "Empieza o carga una partida: los amigos vienen con la suya. Progreso compartido.",
+     "Unirse a la partida de un amigo: recientes, red local, codigo o direccion.",
+     "2 jugadores", "3 jugadores", "4 jugadores", "Jugadores en este ordenador, cada uno con un mando o el teclado.",
+     "Pantalla dividida", "Lado a lado", "Arriba y abajo", "Cuadricula",
+     "La pantalla dividida a izquierda y derecha: para pantallas anchas.",
+     "La pantalla dividida arriba y abajo: para pantallas altas.", "Cuatro partes, dos por dos."},
     {"Multigiocatore", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Aperta: insieme",
      "Aperta: libera", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
      "Gli amici entrano con la loro partita: progressi condivisi, ognuno su qualsiasi pianeta.",
-     "Esci dalla partita dell'host e continua da solo. Solo l'host la apre o la chiude."},
+     "Esci dalla partita dell'host e continua da solo. Solo l'host la apre o la chiude.",
+     "Online", "Locale", "Gioca con gli amici su internet o sulla rete locale.",
+     "Giocate insieme su questo computer, a schermo diviso.",
+     "Ospita: insieme", "Ospita: libera", "Entra",
+     "Inizia o carica una partita: gli amici entrano. Un mondo, tutto condiviso tranne la salute.",
+     "Inizia o carica una partita: gli amici entrano con la loro. Progressi condivisi.",
+     "Entra nella partita di un amico: recenti, rete locale, codice o indirizzo.",
+     "2 giocatori", "3 giocatori", "4 giocatori", "Giocatori su questo computer, ognuno con un controller o la tastiera.",
+     "Schermo diviso", "Affiancati", "Sopra e sotto", "Griglia",
+     "Lo schermo diviso a sinistra e a destra: per schermi larghi.",
+     "Lo schermo diviso sopra e sotto: per schermi verticali.", "Quattro parti, due per due."},
 };
 
-bool g_built = false;
-int32_t g_shown = -1;  // the state the list's entries were made for (-1 none yet)
+struct Entry {
+    int32_t name, help;
+    uint32_t to;  // the page cross opens (action 3)
+};
+
+bool g_built[P_COUNT] = {};
+int32_t g_shown = -1;   // the pause page's entries: the state they were made for (-1 none yet)
+int32_t g_players = 2;  // Local: the players chosen (its split chosen next)
 
 // orig: (none) — enhancement: n bytes (a multiple of 4) copied in EE RAM
 void ee_copy(uint32_t dst, uint32_t src, uint32_t n) {
@@ -94,34 +166,76 @@ void slot_replace(uint32_t p, uint32_t from, uint32_t to) {
         if (lwu(p + 0x44 + i * 4) == from) sw(p + 0x44 + i * 4, to);
 }
 
-// orig: (none) — enhancement: the list's entries for state `st`: the host's three, or a guest's Leave; the current state
-// selected
-void entries_make(MpMenuState st) {
+// orig: (none) — enhancement: page k's list entries made (at most MAX_ENTRIES), `sel` selected
+void entries_make(uint32_t k, const Entry* e, uint32_t n, int32_t sel) {
+    if (n > MAX_ENTRIES) n = MAX_ENTRIES;
     const uint32_t tmpl = lwu(OPTIONS_LIST + 0x34);  // (an Options entry: its flags)
-    int32_t names[3], helps[3], n = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint32_t d = entries_of(k) + i * 0xc;
+        if (tmpl != 0) ee_copy(d, tmpl, 0xc);
+        sh(d, static_cast<uint32_t>(TEXT_FIRST + e[i].name));
+        sh(d + 2, 3);  // action 3: a page (mp_menu_choice acts first)
+        sw(d + 4, e[i].to);
+        sh(d + 8, 0);
+        sh(d + 0xa, 0);
+        sw(helps_of(k) + i * 4, static_cast<uint32_t>(TEXT_FIRST + e[i].help));
+        sw(pictures_of(k) + i * 8, PICTURE_SECTOR);
+        sw(pictures_of(k) + i * 8 + 4, 1);
+    }
+    for (uint32_t i = 0; i < 0xc; i += 4) sw(entries_of(k) + n * 0xc + i, 0);
+    sw(helps_of(k) + n * 4, 0);
+    sw(list_of(k) + 0x40, static_cast<uint32_t>(sel >= 0 && static_cast<uint32_t>(sel) < n ? sel : 0));
+}
+
+// orig: (none) — enhancement: page k built from the Options page (this module's: the pause menu's, or its boot module
+// copy), its title text `title_text`, its parent `parent`; false when the Options page is not there
+bool page_build(uint32_t k, int32_t title_text, uint32_t parent) {
+    g_built[k] = false;
+    const uint32_t opt = OPTIONS_PAGE, page = page_at(k);
+    const uint32_t title = lwu(opt + 0x44), label = lwu(opt + 0x48), picture = lwu(opt + 0x4c), list = lwu(opt + 0x50);
+    if (title == 0 || label == 0 || picture == 0 || list == 0) return false;
+    const uint32_t ptitle = page + 0x90, plist = page + 0xe0, plabel = page + 0x130, ppicture = page + 0x180;
+    ee_copy(page, opt, 0x84);
+    ee_copy(ptitle, title, 0x50);
+    ee_copy(plabel, label, 0x50);
+    ee_copy(ppicture, picture, 0x50);
+    ee_copy(plist, list, 0x50);
+    sw(ptitle + 0x34, static_cast<uint32_t>(TEXT_FIRST + title_text));
+    sw(plist + 0x34, entries_of(k));
+    sw(plist + 0x38, 0);
+    sw(plist + 0x3c, 0);
+    sw(plabel + 0x34, helps_of(k));
+    sw(ppicture + 0x30, pictures_of(k));
+    sw(page + 0x38, parent);
+    sw(page + 0x40, plist);
+    slot_replace(page, title, ptitle);
+    slot_replace(page, label, plabel);
+    slot_replace(page, picture, ppicture);
+    slot_replace(page, list, plist);
+    sw(page + 0x80, 0);
+    g_built[k] = true;
+    return true;
+}
+
+// orig: (none) — enhancement: the pause page's entries for state `st`: the host's three, or a guest's Leave; the current
+// state selected
+void pause_entries(MpMenuState st) {
+    const uint32_t back = OPTIONS_PAGE;
     if (st == MpMenuState::kGuest) {
-        names[n] = I_LEAVE, helps[n++] = I_HELP_LEAVE;
+        const Entry e[] = {{I_LEAVE, I_HELP_LEAVE, back}};
+        entries_make(P_PAUSE, e, 1, 0);
     } else {
-        names[n] = I_OFF, helps[n++] = I_HELP_OFF;
-        names[n] = I_TOGETHER, helps[n++] = I_HELP_TOGETHER;
-        names[n] = I_FREE, helps[n++] = I_HELP_FREE;
+        const Entry e[] = {{I_OFF, I_HELP_OFF, back}, {I_TOGETHER, I_HELP_TOGETHER, back}, {I_FREE, I_HELP_FREE, back}};
+        entries_make(P_PAUSE, e, 3, static_cast<int32_t>(st));
     }
-    for (int32_t i = 0; i < n; ++i) {
-        const uint32_t e = ENTRIES + static_cast<uint32_t>(i) * 0xc;
-        if (tmpl != 0) ee_copy(e, tmpl, 0xc);
-        sh(e, static_cast<uint32_t>(TEXT_FIRST + names[i]));
-        sh(e + 2, 3);  // action 3: a page, Options (mp_menu_choice acts first)
-        sw(e + 4, OPTIONS_PAGE);
-        sh(e + 8, 0);
-        sh(e + 0xa, 0);
-        sw(HELPS + static_cast<uint32_t>(i) * 4, static_cast<uint32_t>(TEXT_FIRST + helps[i]));
-        sw(PICTURES + static_cast<uint32_t>(i) * 8, PICTURE_SECTOR);
-        sw(PICTURES + static_cast<uint32_t>(i) * 8 + 4, 1);
-    }
-    for (uint32_t i = 0; i < 0xc; i += 4) sw(ENTRIES + static_cast<uint32_t>(n) * 0xc + i, 0);
-    sw(HELPS + static_cast<uint32_t>(n) * 4, 0);
-    sw(PLIST + 0x40, st == MpMenuState::kGuest ? 0u : static_cast<uint32_t>(st));
     g_shown = static_cast<int32_t>(st);
+}
+
+// orig: (none) — enhancement: the page whose list is `w`, P_COUNT for none of ours
+uint32_t page_of_list(uint32_t w) {
+    for (uint32_t k = 0; k < P_COUNT; ++k)
+        if (g_built[k] && w == list_of(k)) return k;
+    return P_COUNT;
 }
 }  // namespace
 
@@ -131,61 +245,92 @@ bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != 
 // orig: (none) — enhancement: the pause menu's Multiplayer page built (advanced_menu_install, the pause menu's alone), its
 // parent `parent` (the Options page); its address, 0 when there is none (no multiplayer, the enhancements off)
 uint32_t mp_menu_pause_install(uint32_t parent) {
-    g_built = false;
-    if (g_advanced_disabled || !mp_menu_available()) return 0;
-    const uint32_t opt = OPTIONS_PAGE;
-    const uint32_t title = lwu(opt + 0x44), label = lwu(opt + 0x48), picture = lwu(opt + 0x4c), list = lwu(opt + 0x50);
-    if (title == 0 || label == 0 || picture == 0 || list == 0) return 0;
-    ee_copy(PAGE, opt, 0x84);
-    ee_copy(PTITLE, title, 0x50);
-    ee_copy(PLABEL, label, 0x50);
-    ee_copy(PPICTURE, picture, 0x50);
-    ee_copy(PLIST, list, 0x50);
-    sw(PTITLE + 0x34, static_cast<uint32_t>(TEXT_FIRST + I_TITLE));
-    entries_make(g_hooks.state());
-    sw(PLIST + 0x34, ENTRIES);
-    sw(PLIST + 0x38, 0);
-    sw(PLIST + 0x3c, 0);
-    sw(PLABEL + 0x34, HELPS);
-    sw(PPICTURE + 0x30, PICTURES);
-    sw(PAGE + 0x38, parent);
-    sw(PAGE + 0x40, PLIST);
-    slot_replace(PAGE, title, PTITLE);
-    slot_replace(PAGE, label, PLABEL);
-    slot_replace(PAGE, picture, PPICTURE);
-    slot_replace(PAGE, list, PLIST);
-    sw(PAGE + 0x80, 0);
-    if (!g_built) std::printf("[mp] pause menu: the Multiplayer page built\n");
-    g_built = true;
-    return PAGE;
+    if (g_advanced_disabled || !mp_menu_available() || !page_build(P_PAUSE, I_TITLE, parent)) return 0;
+    pause_entries(g_hooks.state());
+    static bool logged = false;
+    if (!logged) std::printf("[mp] pause menu: the Multiplayer page built\n");
+    logged = true;
+    return page_at(P_PAUSE);
 }
 
-// orig: (none) — enhancement: the page's address once built (graphics_menu_back: leaving it, the parent's boxes), else 0
-uint32_t mp_menu_page() { return g_built ? PAGE : 0; }
+// orig: (none) — enhancement: the main menu's Multiplayer pages built (graphics_main_menu_install, the boot module): the
+// first page's address (the Multiplayer button opens it: G1), 0 when there is none
+uint32_t mp_menu_main_install() {
+    if (g_advanced_disabled || !mp_menu_available() || g_hooks.title_host == nullptr) return 0;
+    const uint32_t root = ROOT_PAGE;
+    if (!page_build(P_MAIN, I_TITLE, root) || !page_build(P_ONLINE, I_ONLINE, page_at(P_MAIN)) ||
+        !page_build(P_PLAYERS, I_LOCAL, page_at(P_MAIN)) || !page_build(P_SPLIT, I_SPLIT, page_at(P_PLAYERS)))
+        return 0;
+    const Entry m[] = {{I_ONLINE, I_HELP_ONLINE, page_at(P_ONLINE)}, {I_LOCAL, I_HELP_LOCAL, page_at(P_PLAYERS)}};
+    entries_make(P_MAIN, m, g_hooks.local_setup != nullptr ? 2 : 1, 0);
+    const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, root}, {I_HOST_FREE, I_HELP_HOST_FREE, root}, {I_JOIN, I_HELP_JOIN, root}};
+    entries_make(P_ONLINE, o, 3, 0);
+    const Entry pl[] = {{I_PLAYERS_2, I_HELP_PLAYERS, page_at(P_SPLIT)}, {I_PLAYERS_3, I_HELP_PLAYERS, page_at(P_SPLIT)},
+                        {I_PLAYERS_4, I_HELP_PLAYERS, page_at(P_SPLIT)}};
+    entries_make(P_PLAYERS, pl, 3, 0);
+    const Entry sp[] = {{I_SIDE, I_HELP_SIDE, root}, {I_STACKED, I_HELP_STACKED, root}, {I_GRID, I_HELP_GRID, root}};
+    entries_make(P_SPLIT, sp, 3, 0);
+    for (uint32_t k = P_MAIN; k <= P_SPLIT; ++k) {
+        sw(page_at(k) + 5 * 4, 0x13);  // (slot 5: the root page's Updates button, held as the root leaves it: window_build)
+        exit_menu_page_slot(page_at(k));
+    }
+    static bool logged = false;
+    if (!logged) std::printf("[mp] main menu: the Multiplayer pages built\n");
+    logged = true;
+    return page_at(P_MAIN);
+}
 
-// orig: (none) — enhancement: the Options list's entry (its text, help text), for advanced.cpp's list
+// orig: (none) — enhancement: whether `page` is one of ours (graphics_menu_back: leaving it, the parent's boxes)
+bool mp_menu_is_page(uint32_t page) {
+    for (uint32_t k = 0; k < P_COUNT; ++k)
+        if (g_built[k] && page == page_at(k)) return true;
+    return false;
+}
+
+// orig: (none) — enhancement: the pause menu's Options entry (its text, help text), for advanced.cpp's list
 int32_t mp_menu_entry_text() { return TEXT_FIRST + I_ENTRY; }
 int32_t mp_menu_entry_help() { return TEXT_FIRST + I_ENTRY_HELP; }
 
-// orig: (none) — enhancement: the list `w`'s update starts (menu_button_update): ours made again when the state changed
-// (a guest joined, the game closed) while it is shown
+// orig: (none) — enhancement: the list `w`'s update starts (menu_button_update): the pause page's entries made again when
+// the state changed (a guest joined, the game closed) while it is shown
 void mp_menu_list_frame(uint32_t w) {
-    if (!g_built || w != PLIST || !mp_menu_available()) return;
+    if (page_of_list(w) != P_PAUSE || !mp_menu_available()) return;
     const MpMenuState st = g_hooks.state();
-    if (static_cast<int32_t>(st) != g_shown) entries_make(st);
+    if (static_cast<int32_t>(st) != g_shown) pause_entries(st);
 }
 
-// orig: (none) — enhancement: the list `w` runs its entry's action 3 (menu_button_update): ours gives the choice to the
-// multiplayer code (then the entry's page, Options, is opened as for any action 3); true for our list
+// orig: (none) — enhancement: the list `w` runs its entry's action 3 (menu_button_update): ours acts (then the entry's
+// page is opened as for any action 3); true for our lists
 bool mp_menu_choice(uint32_t w) {
-    if (!g_built || w != PLIST || !mp_menu_available()) return false;
-    const int32_t sel = lw(PLIST + 0x40);
-    const int32_t choice = g_shown == static_cast<int32_t>(MpMenuState::kGuest) ? 3 : sel;
-    static constexpr const char* NAMES[] = {"Off", "Open: together", "Open: free", "Leave"};
-    std::printf("[mp] pause menu: Multiplayer %s chosen\n", NAMES[choice >= 0 && choice <= 3 ? choice : 0]);
+    const uint32_t k = page_of_list(w);
+    if (k == P_COUNT || !mp_menu_available()) return false;
+    const int32_t sel = lw(w + 0x40);
+    switch (k) {
+        case P_PAUSE: {
+            const int32_t choice = g_shown == static_cast<int32_t>(MpMenuState::kGuest) ? 3 : sel;
+            static constexpr const char* NAMES[] = {"Off", "Open: together", "Open: free", "Leave"};
+            std::printf("[mp] pause menu: Multiplayer %s chosen\n", NAMES[choice >= 0 && choice <= 3 ? choice : 0]);
+            g_hooks.choose(choice);
+            g_shown = -1;  // (made again at the next showing, from the state then)
+            break;
+        }
+        case P_ONLINE:
+            if (sel <= 1) {
+                std::printf("[mp] main menu: Host %s chosen (opened once the game plays)\n", sel == 1 ? "free" : "together");
+                if (g_hooks.title_host != nullptr) g_hooks.title_host(sel == 1);
+            } else {
+                std::printf("[mp] main menu: Join chosen\n");
+                if (g_hooks.title_join != nullptr) g_hooks.title_join();
+            }
+            break;
+        case P_PLAYERS: g_players = 2 + (sel >= 0 && sel <= 2 ? sel : 0); break;
+        case P_SPLIT:
+            std::printf("[mp] main menu: Local, %d players, split %d chosen\n", g_players, sel);
+            if (g_hooks.local_setup != nullptr) g_hooks.local_setup(g_players, sel);
+            break;
+        default: break;
+    }
     std::fflush(stdout);
-    g_hooks.choose(choice);
-    g_shown = -1;  // (made again at the next showing, from the state then)
     return true;
 }
 

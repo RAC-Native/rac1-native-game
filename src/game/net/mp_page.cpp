@@ -300,6 +300,11 @@ const bool g_menu_hooks_set = [] {
     MpMenuHooks h;
     h.state = menu_state;
     h.choose = menu_choose;
+    h.title_host = [](bool free_mode) {  // (G2: Multiplayer > Online > Host: as the title page's Host)
+        lobby().open_free = free_mode;
+        host_on_play(true);
+    };
+    h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     mp_menu_set_hooks(h);
     return true;
 }();

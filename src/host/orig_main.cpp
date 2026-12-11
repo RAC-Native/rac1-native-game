@@ -245,7 +245,7 @@ namespace {
 // variable but the player-facing ones below is removed from the environment before anything reads it (this runs before
 // the C++ static initialisers, which read some of them).
 bool g_debug_tools = false;   // the debug tools asked for
-bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, or the debug tools)
+bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, the debug tools, or RAC1_TESTING=1)
 constexpr const char* PLAYER_ENV[] = {
     "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
     "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
@@ -263,7 +263,10 @@ void debug_tools_gate_args(int argc, char** argv) {
     g_debug_tools = env != nullptr && std::atoi(env) != 0;
     for (int i = 1; argv != nullptr && i < argc; ++i)
         if (argv[i] != nullptr && std::strcmp(argv[i], "--debug-tools") == 0) g_debug_tools = true;
-    g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr;
+    // (RAC1_TESTING=1: the testing switches honoured without the debug menu, as a player's window has it: the PC's runs of
+    // the game's own menus, docs/multiplayer-menus.md 6)
+    const char* testing = std::getenv("RAC1_TESTING");
+    g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr || (testing != nullptr && std::atoi(testing) != 0);
     if (g_test_switches) return;
     std::vector<std::string> drop;
     for (const std::string& name : rac1::platform::environment_names("RAC1_"))

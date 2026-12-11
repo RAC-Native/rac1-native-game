@@ -423,3 +423,18 @@ The list follows the state while shown (`mp_menu_list_frame`, at `menu_button_up
 `mp_page.cpp`; the choice is applied at the next game frame (`menu_choice_apply` in `page_pad`). Without the multiplayer
 code, or with the enhancements off, nothing is added. The log says `[mp] pause menu: the Multiplayer page built` and
 `[mp] pause menu: Multiplayer <choice> chosen`.
+
+### G2: the main menu's Multiplayer pages (built; reached once G1's button is there)
+
+`mp_menu_main_install` (from `graphics_main_menu_install`) builds, from the boot module's copy of the Options page, the
+pages: **Multiplayer** (Online; Local once G3 is built) > **Online** (Host: together / Host: free / Join). Host goes
+back to the main menu and the game opens to friends at its first frame in play, after New Game or Load Game (as the
+title page's Host). Join opens the Multiplayer page on the title (recent, LAN, code, address: typed text needs it).
+The Local pages (2 / 3 / 4 players, then Side by side / Top and bottom / Grid) are built too, shown once the
+multiplayer code gives `local_setup` (G3). EE block MPM is now 0xdb000..0xdf000 (five pages, their lists, 32 texts).
+
+### Testing the player's window: RAC1_TESTING=1
+
+Without `--debug-tools` every testing variable is dropped at start-up, so a player's window could not be driven by the
+PC's runs. `RAC1_TESTING=1` keeps them (input scripts, shots, frame counts, `RAC1_MP_PAGE_SCRIPT`) without creating
+the debug menu (docs/env-vars.md).
