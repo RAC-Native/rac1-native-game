@@ -259,3 +259,10 @@ Runs requested:
   desyncs, the kicked guest goes on offline, the others play on.
 - (p2) windowed with `--debug-tools`: open the pause menu, press Select: the page shows; screenshot (the frame
   shots are taken before the overlays, so a screen grab). Press Open to friends with the pad.
+
+Results (rac1 4a717ef, engine fed0bd3): (p1) windowed: A joined at tick 1092, B at 1978, each its own view and HUD;
+B removed at 3300 went on offline; 0 desyncs. Headless the script's presses did nothing: the lobby was pumped only by
+the debug menu's frame. Fixed: when no `lobby_frame` ran since the last game frame, `page_pad` runs it (not with
+`RAC1_NET_AUTO`, which drives the same lobby its own way). (p2) windowed open / host / close / join in turn, each
+logged, A joined the running game, 0 desyncs, 59.9-60 fps; no screen grab possible on the PC (Daino looks by hand).
+

@@ -37,6 +37,8 @@ Lobby& lobby();
 // once per host frame, on the main thread: the lobby's update, the start alone of an opened game, the join again after a
 // refusal for the level, and the play over the network once running (net_play_start, net_play_pump)
 void lobby_frame();
+// (set by lobby_frame; a game frame with none, as headless where no debug menu calls it, pumps it itself: mp_page.cpp)
+extern bool g_lobby_pumped;
 // "Open this game": hosting with two heroes, drop-in, up to 4, started alone at once (friends join the running game)
 void open_this_game(Lobby& p);
 // "Join address": the address in p.address joined (drop-in as p.drop_in)

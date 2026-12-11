@@ -248,3 +248,25 @@ Runs requested (s2a-s2c, with `RAC1_MULTIHERO_COUNTDOWN=600`):
   plus KILL for player 2): the level restarts, both placed again.
 - Over the network (heroes, both machines the same switch): 0 desyncs through s2a's case.
 
+### F0's first results (rac1 18ba6fa; runs f0 and f0b, headless, Veldin, Novalis, Aridia)
+
+The game list has 47 items, the level list 11 (each in 20 level copies). What changed, and the first reading:
+
+| item | what changed | reading |
+|---|---|---|
+| game 1 | the bolts total | player (synced: shared) |
+| level[n] 4000 | bolts collected on planet n | player's count of a world event; free mode: per player |
+| game 3, game 1003 | +1 each frame | timers (play time): neither |
+| level[n] 3007 | on arrival +0 0>1, +2 a start value then +1 each 600 frames, +4 2 or 4, +7 0x80; level[8]'s +0 counts wrench presses | per-planet statistics: neither (or the player's) |
+| game 17 | +0 rises in play, +2 / +4 step at arrivals | statistics: to read |
+| game 14 | one byte per planet, set on arrival | planets visited: progress |
+| game 20, level[n] 3001, level[n] 3004 (00>ff) | set on arrival | visited / the planet's own flags: progress |
+| game 5 +f, game 12 +1 (ff>10) | on Novalis | to read |
+| level[0] 3002 (0x800 bytes) | filled 0xff at the start, ~77 bytes rewritten when Veldin is left | the level's map or a mask of what is done: world state saved per planet (progress) |
+| game 1004, level[0] 4001 | a Veldin event at frame 1224 | a story event: progress |
+| game 16 +1f 80>00, game 1005, level[2] 4002, level[2] 3005 | a scripted Aridia event (the same in both runs) | a story event: progress |
+| level[2] 3006 +e4..+fc | set on arrival | the planet's state: progress |
+| game 4, game 15 | written once at the start | the new game's settings |
+
+Still missing: a gold bolt and a purchase (Daino's hand-played run), to find the gold bolts' and the items' rows.
+

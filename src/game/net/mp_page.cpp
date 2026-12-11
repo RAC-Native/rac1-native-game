@@ -127,6 +127,11 @@ void script_step(unsigned long long frames) {
 bool page_open() { return g_open; }
 
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode) {
+    // (the lobby pumped here when nothing else does: a headless run has no debug menu to call lobby_frame each host frame;
+    // not with the scripted lobby, RAC1_NET_AUTO, which drives the same lobby its own way)
+    static const bool auto_lobby = std::getenv("RAC1_NET_AUTO") != nullptr;
+    if (!g_lobby_pumped && !auto_lobby) lobby_frame();
+    g_lobby_pumped = false;
     script_step(game_frame);
     // (the packet's buttons are pressed-low: byte 0 bit 0 is Select)
     const bool select = (packet[0] & 0x01) == 0;

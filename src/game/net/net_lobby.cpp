@@ -103,7 +103,10 @@ void join_typed_code(Lobby& p) {
     p.rejoin = 2;
 }
 
+bool g_lobby_pumped = false;  // (lobby_frame ran since the last game frame: page_pad's check, mp_page.cpp)
+
 void lobby_frame() {
+    g_lobby_pumped = true;
     Lobby& p = lobby();
     p.lobby->update(now_us());
     // (U2: refused by a running game for its level, this machine went there: the same join again)
