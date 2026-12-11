@@ -1311,6 +1311,63 @@ void join_link_report(uint64_t t) {
     }
     (void)t;
 }
+// (free mode's session timeouts, runs f4c3/f4d on 7f85fa8: members timed out "heard 500x ms ago" while the session's
+// host, alone after the ship's boarding, logged nothing. Every machine now notes, from this thread and so whatever the
+// game does, each peer that has sent nothing for a second, and when it is heard again, with what this machine itself
+// sent it meanwhile: the silent side shows in the logs of both ends)
+struct LinkWatch {
+    uint64_t received = 0, sent = 0;  // the counts when they last moved
+    uint64_t heard_at = 0;            // when packets_received last moved
+    uint64_t sent_at_silence = 0;     // packets_sent when the silence was first noted
+    uint64_t logged = 0;              // the last silence line
+    bool silent = false;
+};
+std::map<PeerId, LinkWatch> g_link_watch;
+void link_watch(uint64_t t) {
+    if (g.session == nullptr || g.phase == Phase::kOff) {
+        g_link_watch.clear();
+        return;
+    }
+    Endpoint& ep = g.session->endpoint();
+    const std::vector<PeerId> peers = ep.peers();
+    for (auto it = g_link_watch.begin(); it != g_link_watch.end();)
+        it = std::find(peers.begin(), peers.end(), it->first) == peers.end() ? g_link_watch.erase(it) : std::next(it);
+    for (PeerId id : peers) {
+        const PeerStats* st = ep.stats(id);
+        if (st == nullptr) continue;
+        auto [w, fresh] = g_link_watch.try_emplace(id);
+        LinkWatch& x = w->second;
+        if (fresh || st->packets_received != x.received) {
+            if (x.silent) {
+                std::printf("[net] game frame %llu, phase '%s': peer %u heard again after %llu ms (this machine sent it %llu "
+                            "packets meanwhile, reliable pending %zu)\n", g.game_frame, phase_name(g.phase), static_cast<unsigned>(id),
+                            static_cast<unsigned long long>((t - x.heard_at) / 1000),
+                            static_cast<unsigned long long>(st->packets_sent - x.sent_at_silence), st->reliable_pending);
+                std::fflush(stdout);
+            }
+            x.received = st->packets_received;
+            x.heard_at = t;
+            x.silent = false;
+            continue;
+        }
+        if (t - x.heard_at < 1'000'000) continue;
+        if (!x.silent) {
+            x.silent = true;
+            x.sent_at_silence = st->packets_sent;
+        }
+        if (t - x.logged < 1'000'000) continue;
+        x.logged = t;
+        std::printf("[net] game frame %llu, phase '%s'%s: peer %u silent for %llu ms (packets received %llu; this machine "
+                    "sent it %llu since, reliable pending %zu, resent %llu; game last pumped %llu ms ago, kept alive %llu)\n",
+                    g.game_frame, phase_name(g.phase), g.room != 0 ? " in a room" : "", static_cast<unsigned>(id),
+                    static_cast<unsigned long long>((t - x.heard_at) / 1000), static_cast<unsigned long long>(st->packets_received),
+                    static_cast<unsigned long long>(st->packets_sent - x.sent_at_silence), st->reliable_pending,
+                    static_cast<unsigned long long>(st->messages_resent),
+                    static_cast<unsigned long long>(g.last_pump_us != 0 && t > g.last_pump_us ? (t - g.last_pump_us) / 1000 : 0),
+                    static_cast<unsigned long long>(g.kept_alive));
+        std::fflush(stdout);
+    }
+}
 void keepalive_loop() {
     uint64_t lock_wait_from = 0, lock_logged = 0, pump_logged = 0, link_logged = 0;
     while (!g_keepalive_stop.load()) {
@@ -1320,13 +1377,15 @@ void keepalive_loop() {
         if (!lock.owns_lock()) {
             if (lock_wait_from == 0) lock_wait_from = t;
             if (t - lock_wait_from > 1'000'000 && t - lock_logged > 1'000'000) {
-                std::fprintf(stderr, "[net] the network lock has been held by the game for %llu ms (game frame %llu)\n",
+                std::printf("[net] the network lock has been held by the game for %llu ms (game frame %llu)\n",
                              static_cast<unsigned long long>((t - lock_wait_from) / 1000), g.game_frame);
                 lock_logged = t;
+                std::fflush(stdout);
             }
             continue;
         }
         lock_wait_from = 0;
+        link_watch(t);
         // (free mode alone: no lockstep, but the session is still this machine's to keep alive: as the session's host it
         // also passes on the rooms' traffic between its guests; run f4c3 on b765ca8: the host loading a planet went
         // silent, its guests' room timed out, "heard 5005 ms ago")
@@ -1335,10 +1394,11 @@ void keepalive_loop() {
             g.session->update(t);
             ++g.kept_alive;
             if (t - g.last_pump_us > 1'000'000 && t - pump_logged > 1'000'000) {
-                std::fprintf(stderr, "[net] the game has not pumped the network for %llu ms (game frame %llu, phase 'free'; kept "
+                std::printf("[net] the game has not pumped the network for %llu ms (game frame %llu, phase 'free'; kept "
                                      "alive %llu times)\n", static_cast<unsigned long long>((t - g.last_pump_us) / 1000), g.game_frame,
                              static_cast<unsigned long long>(g.kept_alive));
                 pump_logged = t;
+                std::fflush(stdout);
             }
             continue;
         }
@@ -1353,10 +1413,11 @@ void keepalive_loop() {
         ++g.kept_alive;
         t = now_us();
         if (t - g.last_pump_us > 1'000'000 && t - pump_logged > 1'000'000) {
-            std::fprintf(stderr, "[net] the game has not pumped the network for %llu ms (game frame %llu, phase '%s'; kept "
+            std::printf("[net] the game has not pumped the network for %llu ms (game frame %llu, phase '%s'; kept "
                                  "alive %llu times)\n", static_cast<unsigned long long>((t - g.last_pump_us) / 1000),
                          g.game_frame, phase_name(g.phase), static_cast<unsigned long long>(g.kept_alive));
             pump_logged = t;
+            std::fflush(stdout);
         }
     }
 }
@@ -1369,8 +1430,16 @@ void keepalive_start() {
         if (g_keepalive.joinable()) g_keepalive.join();
         // (whether a machine left the session by ending its run: the scripted runs' host may exit before a slow guest joins)
         std::unique_lock<std::mutex> lock(g.mutex, std::try_to_lock);
-        std::fprintf(stderr, "[net] the process exits at game frame %llu in phase '%s'%s\n", g.game_frame, phase_name(g.phase),
-                     lock.owns_lock() ? "" : " (the network lock held)");
+        std::printf("[net] the process exits at game frame %llu in phase '%s'%s\n", g.game_frame, phase_name(g.phase),
+                    lock.owns_lock() ? "" : " (the network lock held)");
+        // (the session left on the way out, its members told at once: a scripted run's host that ends at RAC1_FRAMES
+        // otherwise goes silent, and its guests time out 5 s later, "heard 500x ms ago", which reads as a network fault:
+        // runs f4c3/f4d on 7f85fa8. The lobby's session, a function static made before this handler, is still alive)
+        if (lock.owns_lock() && g.session != nullptr && g.phase != Phase::kOff) {
+            g.session->leave(now_us());
+            std::printf("[net] left the session on the way out (its members told)\n");
+        }
+        std::fflush(stdout);
     });
 }
 

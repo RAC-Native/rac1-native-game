@@ -625,6 +625,20 @@ host plays on with one hero, 0 desync until the guest left; (f4c2) the same with
 plays on alone (`room 1 left`); (f4c3) three machines on one planet, `1@1500`: the two guests form room 2 or 3 after about
 60 frames and play on together.
 
+f4c3 on b765ca8 and 7f85fa8: the two guests' room formed, then both timed out together ("heard 500x ms ago") while the
+session's host, alone on the ship, logged nothing more. 7f85fa8 already keeps the session pumped by the keepalive
+thread when the game does not; the likely rest is the scripted host itself ending at its `RAC1_FRAMES` (the old g4 case:
+a process that exits goes silent, its guests time out 5 s later). Since then (net_play.cpp):
+
+- At exit a machine leaves the session (`[net] left the session on the way out`), so its members see it close at once.
+- Every machine notes, from the keepalive thread, each peer silent for a second (`[net] game frame N, phase P: peer K
+  silent for T ms (... this machine sent it S since, ... game last pumped G ms ago ...)`) and `heard again after`.
+  Both ends' lines tell which side went quiet, and whether the game still pumped.
+- The keepalive thread's lines (game not pumped, lock held, the process exits) go to stdout with the rest.
+
+In free mode a session's guests rely on its host for everything (presence, progress, the relay between rooms'
+guests), so a scripted host should run longer than its guests.
+
 ### 14.6 Built: F4d, progress inside a room (rac1)
 
 Inside a room every machine plays the same world, so an event from elsewhere must change it at the same tick everywhere.
