@@ -797,3 +797,10 @@ Runs requested (windowed, shipwalk, `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk`):
   lines, player 2 the scene's Ratchet (player 1 not drawn), then play with player 1 beside player 2.
 - (c2) the same with `RAC1_MULTIHERO_SCENE_AT=1@300` (player 1's context, as before): unchanged from 38.
 - (c3) (c1) with `P2=mirror`, twice with RAC1_RAMHASH: equal but for the page 0x15e000.
+
+Runs of 5be7809: (c2) unchanged; (c3) (mirror) the scene ended at 1100, `player 2's scene ended: player 1's context back`
+(player 2 mirrors player 1, so not 8 units apart: no move), hashes equal but for 0x15e000. (c1) (walk) started at 1080
+in player 2's context and played to the run's end (scene frame 479 at 1650, player 1 not drawn). That is the design
+working: pad 1 is the scene's hero's, and `walk` presses no buttons, so shipwalk's Start presses (player 1's packet),
+which skip the scenes in (c2) and (c3), no longer reach the game; the scene plays whole. Rerun (c1) with
+`RAC1_MULTIHERO_P2_PRESS=320:st,340:st,360:st,380:st` (player 2 skips it).
