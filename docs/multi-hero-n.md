@@ -1200,3 +1200,23 @@ Each query is charged once, +1, to (kind, the moby whose update the moby pass ru
 The moby line is built from these: `|tick (total) index:count/class ... -:count`, where `-` is the queries outside
 the moby pass. The callers line is `|tick count@p<n>|c<n>/<m|s|c|g>/<moby|->:f0,f1,f2`. A moby that updates others
 inside its own update keeps their queries charged to itself; the call chain tells them apart.
+
+### 14.17 Runs of 47be838: the sounds' occlusion; kept out of a net game
+
+r2 parted at 2100, the counts first at 2074. Every moby's count was equal; only the queries outside the moby pass
+differed, all in one chain: a segment query from `sound_line_blocked_v` (sound.cpp), called by `sound_frame` for each
+playing sound slot (2074: host 2, B 3; 2075: host 7, B 6). Which slots play, and their occlusion ring phase, is the
+machine's own playback state (989snd's timing, reset at a join at slightly different moments), not the simulation's.
+Each such query takes a number from the counter, stamps the mobys it tests (+0x9c), sets the VU0 contact registers
+(`g_vu`) and maybe the hit, and the next sim query then sees another counter.
+
+`sound_frame` now opens a `SoundQueriesScope` (frame_stages.h, `g_sound_queries_hook`, null unless a dev tool sets
+it: single player unchanged). In a net game (`dev_multi_hero_net`) the hook keeps at sound_frame's start the collision
+ranges (head with the counter, hit list words, contact ring, posed-joint cache and its keys), `g_coll_state`, `g_vu`
+and every moby's +0x9c, and puts them back at its end. The occlusion still reads the simulation (its volumes are
+unchanged), and changes nothing of it. The first 3 put-backs log `[multihero] game frame N: the sounds' occlusion
+changed the collision's state: put back (n)`.
+
+Left as they are: the listener points 0x13f2e8 / 0x13f2f0 that `sound_frame` writes for state-7 slots (EE words; not
+seen parting so far). `g_vu` is not part of the join transfer either: if a newcomer parts at its first query, that is
+the next suspect.

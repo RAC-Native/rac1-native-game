@@ -55,6 +55,22 @@ extern PictureHook g_picture_hook;
 [[gnu::always_inline]] inline void frame_picture(bool begin, int which) {
     if (__builtin_expect(g_picture_hook != nullptr, false)) g_picture_hook(begin, which);
 }
+// orig: (host) called by sound_frame at its start (`begin` true) and end (false): its occlusion lines are collision
+// queries (sound_line_blocked_v, sound_listener_point), run for the sound slots playing, which is the machine's own
+// playback state; over the network whatever they change of the collision's state is put back (multi-hero-n.md 14.17);
+// null unless a dev tool sets it
+using SoundQueriesHook = void (*)(bool begin);
+extern SoundQueriesHook g_sound_queries_hook;
+struct SoundQueriesScope {
+    SoundQueriesScope() {
+        if (__builtin_expect(g_sound_queries_hook != nullptr, false)) g_sound_queries_hook(true);
+    }
+    ~SoundQueriesScope() {
+        if (__builtin_expect(g_sound_queries_hook != nullptr, false)) g_sound_queries_hook(false);
+    }
+    SoundQueriesScope(const SoundQueriesScope&) = delete;
+    SoundQueriesScope& operator=(const SoundQueriesScope&) = delete;
+};
 // orig: (host) the moby updates' per-moby hook (docs/multi-hero.md 36): called in moby_update_visible before each visible
 // moby's class update with its record, and once after the pass with 0 (the two heroes' nearest player: the moby updated
 // with the context of the player nearest to it in place); null unless a dev tool sets it

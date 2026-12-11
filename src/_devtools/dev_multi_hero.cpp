@@ -32,6 +32,7 @@
 #endif
 
 #include <game/camera/cameras_state.h>
+#include <game/collision/collide_common.h>
 #include <game/collision/collision_state.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -1437,6 +1438,61 @@ void picture_hook(bool begin, int which) {
                      g.game_frame, which == 0 ? "pipelined frame's draw" : "picture", counter_before, counter_after, g_picture_coll_put);
 }
 
+// The sounds' occlusion (frame_stages.h g_sound_queries_hook): sound_frame runs segment queries for the sound slots
+// playing, the machine's own playback state (a sound's start and end follow 989snd's timing, reset at a join at
+// slightly different moments). Each query takes a number from the counter and stamps the mobys it tests, sets the VU0
+// contact registers, maybe the hit: on two machines the next tick's queries then differ by one (the drop-in runs of
+// 47be838, multi-hero-n.md 14.16). Over the network all of it is kept at sound_frame's start and put back at its end,
+// so the occlusion reads the simulation and changes nothing of it
+struct SoundKeep {
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> ranges;
+    std::vector<uint32_t> stamps;  // (each moby's +0x9c, from the first record)
+    uint32_t m0 = 0;
+    CollState state{};
+    collide_detail::VuContact vu{};
+    bool on = false;
+};
+SoundKeep g_sound_keep;
+unsigned long long g_sound_coll_put = 0;
+void sound_queries_hook(bool begin) {
+    SoundKeep& k = g_sound_keep;
+    if (begin) {
+        CollRange cr[5];
+        coll_ranges(cr);
+        k.ranges.clear();
+        for (const CollRange& r : cr)
+            if (r.size != 0) k.ranges.emplace_back(r.at, std::vector<uint8_t>(ram() + (r.at & 0x01ffffffu), ram() + (r.at & 0x01ffffffu) + r.size));
+        k.m0 = lwu(OV(0x0015ffd8));
+        const uint32_t end = lwu(OV(0x0015ffe0));
+        k.stamps.clear();
+        if (k.m0 != 0 && end > k.m0 && end - k.m0 < 0x01000000u)
+            for (uint32_t m = k.m0; m < end; m += kMobySize) k.stamps.push_back(lwu(m + 0x9c));
+        k.state = g_coll_state;
+        k.vu = collide_detail::g_vu;
+        k.on = true;
+        return;
+    }
+    if (!k.on) return;
+    k.on = false;
+    bool changed = std::memcmp(&k.state, &g_coll_state, sizeof k.state) != 0 || std::memcmp(&k.vu, &collide_detail::g_vu, sizeof k.vu) != 0;
+    for (auto& [at, bytes] : k.ranges) {
+        uint8_t* live = ee_get_ram_base() + (at & 0x01ffffffu);
+        if (std::memcmp(live, bytes.data(), bytes.size()) != 0) {
+            changed = true;
+            std::memcpy(live, bytes.data(), bytes.size());
+        }
+    }
+    for (size_t i = 0; i < k.stamps.size(); ++i) {
+        const uint32_t m = k.m0 + static_cast<uint32_t>(i) * kMobySize;
+        if (lwu(m + 0x9c) != k.stamps[i]) changed = true, sw(m + 0x9c, k.stamps[i]);
+    }
+    g_coll_state = k.state;
+    collide_detail::g_vu = k.vu;
+    if (changed && ++g_sound_coll_put <= 3)
+        std::fprintf(stderr, "[multihero] game frame %llu: the sounds' occlusion changed the collision's state: put back (%llu)\n",
+                     g.game_frame, g_sound_coll_put);
+}
+
 void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, then player 2's cameras and view block)
     if (in) leak_view_swap();  // (RAC1_MULTIHERO_LEAK_FIND: the picture's reads are not the simulation's)
     if (in) apart_exchange(true);
@@ -2644,6 +2700,7 @@ void dev_multi_hero_net(int local_player, int players) {
     g_frame_draw_at_once = g.apart;
     g_view_swap_hook = view_swap_hook;
     g_picture_hook = picture_hook;  // (the pictures' collision queries kept out of the simulation, multi-hero-n.md 14.12)
+    g_sound_queries_hook = sound_queries_hook;  // (the sounds' occlusion kept out of the simulation, multi-hero-n.md 14.17)
     for (Player& p : g.ex) p.source = Source::kNet;
     if (g.on != 1) turn_on("the network (the guest's record)");
     std::fprintf(stderr, "[multihero] the network drives players 2..%d; this machine is player %d, draws player %d's view (%s), "

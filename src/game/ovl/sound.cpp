@@ -37,6 +37,7 @@
 #include <game/sound/sound_slots.h>
 #include <game/level/level_read.h>
 #include <game/camera/cameras.h>
+#include <game/ovl/frame_stages.h>
 
 namespace rac1 {
 
@@ -119,6 +120,7 @@ int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) {
 // 989snd; the music streams (0x265aa8); the batch released, sent and held again.
 // orig: 0x0028cc08
 int32_t sound_frame() {
+    const SoundQueriesScope queries_scope;  // (host: the occlusion's queries kept out of a net game's state, frame_stages.h)
     const int32_t under = camera_view().underwater;  // the hero under water: muffled
     float surface = 0.0f;
     if (under != 0) surface = hero_view().water_z;
