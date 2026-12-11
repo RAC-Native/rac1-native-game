@@ -8,12 +8,30 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace rac1::mp {
 
 using namespace rac::net;
 
 namespace {
+// (the default player name without USER: this computer's name, so two machines' players differ; ASCII, 15 letters)
+std::string host_name_or(const char* fallback) {
+    char h[256] = {};
+#if defined(_WIN32)
+    const char* c = std::getenv("COMPUTERNAME");
+    if (c != nullptr) std::snprintf(h, sizeof h, "%s", c);
+#else
+    if (gethostname(h, sizeof h - 1) != 0) h[0] = 0;
+#endif
+    std::string n;
+    for (const char* q = h; *q != 0 && n.size() < 15; ++q)
+        if (*q > 0x20 && *q < 0x7f && *q != '.') n += *q;
+        else if (*q == '.') break;
+    return n.empty() ? std::string(fallback) : n;
+}
 std::string env_or(const char* name, const char* fallback) {
     const char* v = std::getenv(name);
     return v && *v ? v : fallback;
@@ -58,7 +76,7 @@ Lobby& lobby() {
     static bool once = false;
     if (!once) {
         once = true;
-        std::snprintf(p.name, sizeof p.name, "%s", env_or("RAC1_NET_NAME", env_or("USER", env_or("USERNAME", "Ratchet").c_str()).c_str()).c_str());
+        std::snprintf(p.name, sizeof p.name, "%s", env_or("RAC1_NET_NAME", env_or("USER", env_or("USERNAME", host_name_or("Ratchet").c_str()).c_str()).c_str()).c_str());
         std::snprintf(p.relay, sizeof p.relay, "%s", env_or("RAC1_NET_RELAY", "").c_str());
         const char* d = std::getenv("RAC1_NET_DROP_IN");
         p.drop_in = d == nullptr || std::strcmp(d, "0") != 0;  // (the tab: on unless RAC1_NET_DROP_IN=0)

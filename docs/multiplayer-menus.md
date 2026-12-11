@@ -619,7 +619,9 @@ needed. In the menus, Together is shown as **Co-op**.
    2 red, 3 green, 4 pink).
 
 **During the game**
-- Any player's Start opens the pause menu for everyone in Co-op ("Paused by player N"); that player drives it.
+- Any player's Start opens the pause menu for everyone in Co-op ("Paused by player N"); that player drives it. If it stays
+  open more than 5 seconds, the host's Start takes it over (and closes it): a forgotten pause never locks the host out.
+- Player names: RAC1_NET_NAME, else the system's user name, else this computer's name (so two machines differ).
 - The host: pause > Options > Multiplayer > **Off** (close to friends), **Co-op** / **Free** (switch mode: friends are
   carried over and join again by themselves), **Players** (Cross on a player removes them).
 - A friend: pause > Options > Multiplayer > **Leave** (your game goes on alone).

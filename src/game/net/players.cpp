@@ -174,6 +174,8 @@ struct State {
     int menu_player = 0;           // the extra player whose Start opened the menu, which drives it (0: none; 12.19)
     int menu_wait = 0;             // frames left for the menu to open after that Start
     bool menu_open = false;        // the menu (game mode 3) seen open since
+    int menu_frames = 0;           // frames the extra player's menu has been open (the host's take-over: players_pad)
+    bool p1_start_was = false;     // player 1's Start held at the last frame (its packet: the record, the same everywhere)
     int vendor_player = 0;         // the extra player whose context is in place for the Vendor or scene it started (0: none; 12.22, 12.24)
     bool moment_scene = false;     // that moment a scene (game mode 2 or 6), not the Vendor (5)
     std::vector<int> split_list;   // the split views' players, view v's at v - 1 (empty: view v is player v; N6, 13.2)
@@ -3423,8 +3425,23 @@ void players_pad(uint8_t packet[6]) {
         return;
     }
     if (mode != 0) {
+        if (!g.menu_open) g.menu_frames = 0;
         g.menu_open = true;
+        ++g.menu_frames;
         read_packet(*mp);  // (out of play the extra heroes' frames do not run, nor their packets' reading: the menu's own, 12.20)
+        // (G4b: an extra player's pause left open locks everyone out: after 5 s player 1's Start takes the menu over, pad
+        // 1 player 1's again, so the host can close it. From the packets only: the same on every machine)
+        const bool p1_start = (packet[0] & 0x08) == 0;
+        const bool p1_pressed = p1_start && !g.p1_start_was;
+        g.p1_start_was = p1_start;
+        if (mode == 3 && p1_pressed && g.menu_frames > 300) {
+            std::fprintf(stderr, "[multihero] game frame %llu: player 1 takes over player %d's pause menu (open %d frames)\n", g.game_frame,
+                         g.menu_player, g.menu_frames);
+            g.menu_player = 0;
+            return;  // (this frame's pad 1 player 1's own: its Start closes the menu as the game's own Start does)
+        }
+    } else {
+        g.p1_start_was = (packet[0] & 0x08) == 0;
     }
     if (mode == 0 && (g.menu_open || --g.menu_wait < 0)) {  // (back in play, or never opened)
         std::fprintf(stderr, "[multihero] game frame %llu: player %d's menu %s: pad 1 is player 1's again\n", g.game_frame, g.menu_player,
