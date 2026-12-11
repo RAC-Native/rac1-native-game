@@ -295,6 +295,11 @@ its placing (placed at game frame 2007, so 3100 fell past the run's end). `RAC1_
 `g<n>` for a game frame, and logs each press (`buttons 0x0200 pressed`) and each view's L3 requests (`player 2's L3
 asked its view's HUD elements`).
 
+The f295be3 rerun: the press fired (game frame 3100) but the view never asked: the view read the pad's pressed word
+(+0x1a4), which is the last game frame's edge, and a game frame's drawing can come after the next frame's pad reading,
+where the held button is no longer an edge. The view now makes its own edge from the held word (+0x1a0) view to view
+(`Player::view_held`). The press line is printed once a game frame.
+
 ### F0's first results (rac1 18ba6fa; runs f0 and f0b, headless, Veldin, Novalis, Aridia)
 
 The game list has 47 items, the level list 11 (each in 20 level copies). What changed, and the first reading:

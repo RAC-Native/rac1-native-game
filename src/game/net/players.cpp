@@ -138,6 +138,8 @@ struct Player {
     // testing, RAC1_MULTIHERO_P<n>_START / _PRESS: (its frame since placed, the buttons held then: the packet's held word,
     // packet[0] the high byte)
     std::vector<std::pair<unsigned long long, uint16_t>> presses;
+    unsigned long long press_logged = ~0ull;  // (the game frame of the last press line: one a frame)
+    uint32_t view_held = 0;                   // split: its pad's held word at its last view (the HUD button's edge)
     // the network (docs/multi-hero-n.md 11): its machine's records carry a presence bit; seen once, then absent: its
     // machine left (the host's zeros from the tick it chose, the same on every machine). Gone, its mobys are retired at
     // the next play frame and it is not placed again
@@ -651,7 +653,7 @@ void read_packet(Player& p) {
         if (now == f || now == f + 1) {
             p.packet[0] = static_cast<uint8_t>(p.packet[0] & ~(held >> 8));
             p.packet[1] = static_cast<uint8_t>(p.packet[1] & ~(held & 0xff));
-            if (now == f)
+            if (now == f && p.press_logged != g.game_frame && (p.press_logged = g.game_frame, true))
                 std::fprintf(stderr, "[multihero] game frame %llu: player %d frame %llu: buttons 0x%04x pressed (RAC1_MULTIHERO_P%d_PRESS)\n",
                              g.game_frame, p.number, p.pad_frames, held, p.number);
         }
@@ -1770,9 +1772,14 @@ void split_hud_lay(Player& p) {
 // player's press never reached its view's elements, and hud_update itself reads no button (the split HUD runs of 202f713
 // and 1fcc3e5: player 2's L3 showed nothing in its half). The same requests here, with its pad and part in place, inside
 // its view's journal (multiplayer-modes.md 11)
-void split_hud_button() {
+void split_hud_button(Player& p) {
+    // (its own edge on the held word, view to view: the pad's pressed word +0x1a4 is the last game frame's, and the drawing of
+    // a game frame can come after the next frame's pad reading, where the press is no longer an edge: f295be3's rerun)
+    const uint32_t held = lwu(kPad + 0x1a0);
+    const bool pressed = (held & 0x200u) != 0 && (p.view_held & 0x200u) == 0;
+    p.view_held = held;
     const int32_t hs = hero_view().state;
-    if ((lwu(kPad + 0x1a4) & 0x200u) == 0 || hs == 0x1d || hs == 0x32) return;
+    if (!pressed || hs == 0x1d || hs == 0x32) return;
     const int32_t k = camera_request_7535();
     sub_00235e18(static_cast<uint32_t>(k), frame_scale_i(0xb4));
     const int32_t k2 = camera_request(2, 0x754e, OVF(0x00239cc8), OVF(0x00239d00), OVF(0x00239df8), 0x0015ed98, 0x0098967f);
@@ -1850,7 +1857,7 @@ bool split_view_hook(int v, bool begin) {
             split_hud_lay(*p);
             part_exchange(*p);
             pad_exchange();
-            if (number != 1) split_hud_button();
+            if (number != 1) split_hud_button(*p);
             g_split_hud_in = true;  // (the stage hook's own HUD exchange, RAC1_MULTIHERO_HUD, left out)
             hud_update(1);
             g_split_hud_in = false;
