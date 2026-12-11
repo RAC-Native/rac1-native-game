@@ -322,3 +322,64 @@ The game list has 47 items, the level list 11 (each in 20 level copies). What ch
 
 Still missing: a gold bolt and a purchase (Daino's hand-played run), to find the gold bolts' and the items' rows.
 
+## 12. F3: free mode on rac1, first form (design, 2026-12-11)
+
+F3's proof (section 9): two machines on two planets; a gold bolt got on one is in the other's memory, its pause menu
+and its next save. The engine's part is built (rac-engine online.md 9.21: `rac::net::Progress`, F1; rooms, F2). This is
+the game's part: which bytes are progress, how a change becomes an event, how an event is applied, and the session
+around it. Rooms (two machines on one planet) are F4; until then each machine plays its own planet alone.
+
+### 12.1 The progress map (kinds)
+
+The addresses are those the game's own code writes (`src/_devtools/dev_unlocks.cpp` lists them with the code that
+writes each). Every kind below only grows in the original, so its rule is OR (a byte or a bit once set stays set):
+
+| kind | bytes | id | rule | in free mode |
+|---|---|---|---|---|
+| 0 gold bolts | 0x14bec0[level * 4 + k] | level * 4 + k | OR | shared |
+| 1 planets visited | 0x13dd40[level], with the visit order 0x13d510 kept by the applier (level_mark_visited) | level | OR | shared |
+| 2 gadgets and items owned | 0x13d4c0[item], for the Gadgets and Items pages' ids (not the weapons) | item | OR | shared (Daino: gadgets for all) |
+| 3 goodies | 0x13d388[i] (Zoomerator, Raritanium, CodeBot, the nanotech) | i | OR | shared |
+| 4 skill points | 0x13d408[0..29] | point | OR | shared |
+| 5 cheats unlocked | 0x15edc0[n] | n | OR | shared |
+| 6 story and level flags | the F0 rows that only grow: game 16, 20, 1004, 1005; level[n] 3001, 3004, 3005, 3006, 4001, 4002 | (item, level, byte) | OR | shared |
+| 7 gold weapons | 0x13e520[item] | item | OR | the player's (a weapon is the player's); listed to keep it out |
+
+Not progress: the bolts, the weapons and their ammo, the health maximum (the player's part, R1PP); the timers and
+statistics (game 3, 1003, 17; level[n] 3007); level[0] 3002 (it was rewritten, not only grown: F0 saw it filled then 77
+bytes rewritten, so it is not OR-safe; it stays each machine's until it is read). A row is added to kind 6 only once a
+probe shows it never clears a bit: F3a.
+
+### 12.2 Steps
+
+- **F3a, the map checked.** `RAC1_SAVE_MAP` (dev_save_map) also reports, per item, any bit that went from 1 to 0 (a
+  row that is not OR-safe), and a hand-played run (Daino) takes a gold bolt, buys a gadget, gets a skill point and an
+  infobot, so the kinds above are seen changing. The table in 12.1 is corrected from it.
+- **F3b, the free session.** A net driver "free" (lobby Driver, `RAC1_NET_AUTO_DRIVER=free`): the session starts
+  with `engine.progress` required and no Lockstep; every machine plays its own game from its own save, no extra heroes,
+  no state transfer. Leaving and joining are the session's.
+- **F3c, the watcher** (`src/game/net/progress_map.{h,cpp}`): the kinds' bytes kept as a shadow; after each game frame
+  (in play and in menus, not during a load) each byte that differs from the shadow is recorded (`Progress::record(kind,
+  id, byte)`) and the shadow updated. Only growth is recorded: a byte that lost bits (a new game, a load of an older
+  save) is not an event.
+- **F3d, the appliers.** An event polled is OR'ed into the game's bytes at once (all kinds above are global state, not a
+  level's copy), the shadow updated first so the watcher does not send it back. Kind 1 goes through level_mark_visited
+  (the visit order, the ship's map); kind 2 through item_give_quiet (what the Unlocks tab uses: the item's "seen" byte
+  and its arrival message left out). Kind 6's level rows for the level being played are held until this machine leaves
+  it (its live state would write over them at the level's exit), then OR'ed into that level's copy. Live effects (the
+  gold bolt moby vanishing, a door opening) are F6.
+- **F3e, the join.** The host's campaign wins: a guest asks for the state (Progress does at its start), its own
+  progress bytes are cleared once (kinds 0-6), then every event is applied. Its player part (bolts, weapons, ammo,
+  health maximum) stays its own, as M3 does. When the guest saves, its save has the campaign's progress and its own
+  player part.
+- **Testing hook.** `RAC1_PROGRESS_POKE=frame:kind:id:value` sets a progress byte as the game's code would (no game data
+  in the cloud, and a gold bolt needs a hand), so the two-process headless run can prove F3: host on Novalis, guest sent
+  to Aridia (`RAC1_GOTO`), the host's poke of gold bolt (1, 0) at frame 1200; the guest's 0x14bec0[4] is 1 within a
+  second, and in its pause menu's gold bolt count.
+
+### 12.3 Open questions (for Daino, not blocking F3)
+
+- A guest's own campaign: today the host's wins at a join (12.2 F3e). Should a guest who joins keep what it had (the
+  union of both campaigns) instead? The union is what Progress does naturally; the choice is only whether F3e clears.
+- The skill points and the cheats: shared like the rest of progress, or each player's own trophies?
+
