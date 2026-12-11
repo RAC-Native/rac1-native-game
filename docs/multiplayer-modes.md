@@ -948,6 +948,12 @@ Runs:
 - (f7g) Daino, windowed: the guest's window shows its HUD and no bars while the host's scene plays; the host's shows
   the scene as before.
 
+Runs of 13949ce: f7f (headless) 0 desyncs, f7d identical. f7g (windowed, shipwalk on both): no bars nor subtitles on
+the guest, as meant, but no HUD either: the scene's start takes the HUD's elements away (they are built again in
+play), so `hud_draw` has none to draw; showing them needs the HUD's update run for that player in the scene (later).
+Also f7g split: the host's scene skipped after 29 frames (Start), the guest's ran on; under bisection (FREE_SCENES=0,
+shipwalk on one machine, tick dumps 1212..1230).
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see
