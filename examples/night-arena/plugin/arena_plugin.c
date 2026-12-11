@@ -41,9 +41,232 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ABI 20's typed services when the game has them, the raw reads and writes they name on an older game (ABI 19: the
+   released one), so the plugin loads on both (rac-engine docs/modding.md, section 13) */
+#if defined(RAC1_MOD_DECLARE_ABI_MIN)
+RAC1_MOD_DECLARE_ABI_MIN(19)
+#else
 RAC1_MOD_DECLARE_ABI()
+#endif
 
 static const rac1_api* api;
+
+/* ---- the game's memory: typed (ABI 20) or raw (older games). Each gives what the raw read gave, in its C type ---- */
+#if defined(RAC1_AXIS_ALL)
+#define TYPED (RAC1_API_HAS(api, level_path))
+#else
+#define TYPED 0
+#endif
+static void pos_of(uint32_t moby, float out[3]);
+static uint8_t m_state(uint32_t m) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return (uint8_t)api->moby_state(m);
+#endif
+    return rac1_lb(api, m + 0x20);
+}
+static void m_set_state(uint32_t m, uint32_t v) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) { api->moby_set_state(m, (int32_t)v); return; }
+#endif
+    api->sb(m + 0x20, v);
+}
+static uint16_t m_flags(uint32_t m) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return (uint16_t)api->moby_flags(m);
+#endif
+    return rac1_lh(api, m + 0x34);
+}
+static uint16_t m_class(uint32_t m) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return (uint16_t)api->moby_class(m);
+#endif
+    return rac1_lh(api, m + 0xa6);
+}
+static uint16_t m_uid(uint32_t m) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return (uint16_t)api->moby_uid(m);
+#endif
+    return rac1_lh(api, m + 0xb2);
+}
+static float m_yaw(uint32_t m) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->moby_yaw(m);
+#endif
+    return rac1_lwf(api, m + 0x48);
+}
+static void m_set_yaw(uint32_t m, float v) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) { api->moby_set_yaw(m, v); return; }
+#endif
+    api->swf(m + 0x48, v);
+}
+/* its position on the axes `axes` (1 x, 2 y, 4 z), written x, y, z */
+static void m_set_pos(uint32_t m, const float p[3], uint32_t axes) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) { api->moby_set_pos(m, p, axes); return; }
+#endif
+    for (uint32_t i = 0; i < 3; ++i)
+        if (axes & (1u << i)) api->swf(m + 0x10 + 4 * i, p[i]);
+}
+static int m_has_pvars(uint32_t m) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->moby_has_pvars(m);
+#endif
+    return rac1_lw(api, m + 0x78) != 0;
+}
+/* a word of its class's values (0 when it has none) */
+static uint32_t m_pvar(uint32_t m, uint32_t off) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->moby_pvar(m, off);
+#endif
+    const uint32_t pv = rac1_lw(api, m + 0x78);
+    return pv != 0 ? rac1_lw(api, pv + off) : 0;
+}
+static void m_set_pvar(uint32_t m, uint32_t off, uint32_t v) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) { api->moby_set_pvar(m, off, v); return; }
+#endif
+    const uint32_t pv = rac1_lw(api, m + 0x78);
+    if (pv != 0) api->sw(pv + off, v);
+}
+static void m_set_pvarf(uint32_t m, uint32_t off, float v) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) { api->moby_set_pvarf(m, off, v); return; }
+#endif
+    const uint32_t pv = rac1_lw(api, m + 0x78);
+    if (pv != 0) api->swf(pv + off, v);
+}
+static uint32_t hero_state_now(void) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->hero_state();
+#endif
+    return rac1_lw(api, 0x001413d4u);
+}
+static uint32_t hero_item_now(void) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->hero_item();
+#endif
+    return rac1_lw(api, 0x00140408u);
+}
+static void set_health(int32_t h) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) { api->hero_set_health(h); return; }
+#endif
+    api->sw(0x001415f8u, (uint32_t)h);
+}
+static int item_has(int32_t item) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->item_owned(item);
+#endif
+    return rac1_lb(api, 0x0013d4c0u + (uint32_t)item) != 0;
+}
+static void item_give(int32_t item) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) { api->item_set_owned(item, 1); return; }
+#endif
+    api->sb(0x0013d4c0u + (uint32_t)item, 1);
+}
+static int item_gold_has(int32_t item) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->item_gold(item);
+#endif
+    return rac1_lb(api, 0x0013e520u + (uint32_t)item) != 0;
+}
+static int32_t item_text(int32_t item, int gold) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->item_text_id(item, gold);
+#endif
+    return (int16_t)rac1_lh(api, api->ov(0x00179ac0u) + 0x4cu * (uint32_t)item + (gold ? 0x48 : 0x46));
+}
+static uint32_t language_now(void) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return (uint32_t)api->game_language();
+#endif
+    return rac1_lw(api, 0x0015ed88u);
+}
+static int32_t level_now(void) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->level_current();
+#endif
+    return (int32_t)rac1_lw(api, 0x0015ed84u);
+}
+/* the game's text `id`'s bytes (at most cap - 1, then a 0): their count, -1 none */
+static int32_t text_bytes_of(int32_t id, uint8_t* out, int32_t cap) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->text_find(id, out, cap);
+#endif
+    const uint32_t list = rac1_lw(api, api->ov(0x0015f660u));
+    const int32_t n = (int32_t)rac1_lw(api, api->ov(0x0017943cu));
+    uint32_t str = 0;
+    for (int32_t i = 0; i < n && list != 0 && str == 0; ++i)
+        if ((int32_t)rac1_lw(api, list + 16u * (uint32_t)i + 4) == id) str = rac1_lw(api, list + 16u * (uint32_t)i);
+    int32_t k = 0;
+    for (; str != 0 && k + 1 < cap; ++k) {
+        const uint8_t c = rac1_lb(api, str + (uint32_t)k);
+        if (c == 0) break;
+        out[k] = c;
+    }
+    out[k] = 0;
+    return str != 0 ? k : -1;
+}
+static int32_t texts_count(void) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->text_count();
+#endif
+    return (int32_t)rac1_lw(api, api->ov(0x0017943cu));
+}
+/* record i's id and bytes, as text_bytes_of */
+static int32_t text_bytes_at(int32_t i, int32_t* id, uint8_t* out, int32_t cap) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->text_at(i, id, out, cap);
+#endif
+    const uint32_t list = rac1_lw(api, api->ov(0x0015f660u));
+    const uint32_t str = rac1_lw(api, list + 16u * (uint32_t)i);
+    *id = (int32_t)rac1_lw(api, list + 16u * (uint32_t)i + 4);
+    int32_t k = 0;
+    for (; str != 0 && k + 1 < cap; ++k) {
+        const uint8_t c = rac1_lb(api, str + (uint32_t)k);
+        if (c == 0) break;
+        out[k] = c;
+    }
+    out[k] = 0;
+    return k;
+}
+static int32_t rails_count(void) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->grind_rail_count();
+#endif
+    return (int32_t)rac1_lw(api, api->ov(0x0015f710u));
+}
+/* the level's grind rail i: head (centre, reach), its loop word, its points (x y z w) */
+static int32_t rail_of(int32_t i, float head[4], int32_t* loop, float* pts, int32_t max) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->grind_rail(i, head, loop, pts, max);
+#endif
+    const uint32_t e = rac1_lw(api, api->ov(0x0015f70cu)) + 0x20u * (uint32_t)i, path = rac1_lw(api, e + 0x10);
+    const int32_t n = path ? (int32_t)rac1_lw(api, path) : 0;
+    for (int c = 0; c < 4; ++c) head[c] = rac1_lwf(api, e + 4u * (uint32_t)c);
+    *loop = (int32_t)rac1_lw(api, e + 0x14);
+    for (int32_t k = 0; k < n && k < max; ++k)
+        for (int c = 0; c < 4; ++c) pts[4 * k + c] = rac1_lwf(api, path + 0x10 + 16u * (uint32_t)k + 4u * (uint32_t)c);
+    return n;
+}
+static int32_t paths_count(void) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->level_path_count();
+#endif
+    return (int32_t)rac1_lw(api, api->ov(0x00160104u));
+}
+static int32_t path_of(int32_t i, float* pts, int32_t max) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) return api->level_path(i, pts, max);
+#endif
+    const uint32_t path = rac1_lw(api, api->ov(0x001b04b0u) + 4u * (uint32_t)i);
+    const int32_t n = path ? (int32_t)rac1_lw(api, path) : 0;
+    for (int32_t k = 0; k < n && k < max; ++k)
+        for (int c = 0; c < 4; ++c) pts[4 * k + c] = rac1_lwf(api, path + 0x10 + 16u * (uint32_t)k + 4u * (uint32_t)c);
+    return n;
+}
 
 /* ---- the game's (the same address on every level) ---- */
 #define HERO_STATE 0x001413d4u  /* the hero's state: the player block 0x0013f350 + 0x2084 (the tests' lines) */
@@ -633,15 +856,11 @@ static int lang_now(void);
 static const char* game_text(int32_t id, char* out, size_t cap) {
     out[0] = 0;
     const int german = lang_now() == L_DE;
-    const uint32_t list = rac1_lw(api, api->ov(TEXT_LIST));
-    const int32_t n = (int32_t)rac1_lw(api, api->ov(TEXT_COUNT));
-    uint32_t str = 0;
-    for (int32_t i = 0; i < n && list != 0 && str == 0; ++i)
-        if ((int32_t)rac1_lw(api, list + 16u * (uint32_t)i + 4) == id) str = rac1_lw(api, list + 16u * (uint32_t)i);
+    uint8_t bytes[97];
+    const int32_t nb = text_bytes_of(id, bytes, (int32_t)sizeof bytes);
     size_t k = 0;
-    for (uint32_t j = 0; str != 0 && j < 96; ++j) {
-        const uint8_t c = rac1_lb(api, str + j);
-        if (c == 0) break;
+    for (int32_t j = 0; j < nb; ++j) {
+        const uint8_t c = bytes[j];
         const char* add = NULL;
         char one[3] = {0, 0, 0};
         if (c == ' ' && k > 0 && out[k - 1] == '-') continue;
@@ -661,9 +880,8 @@ static const char* game_text(int32_t id, char* out, size_t cap) {
 
 /* an item's name as the game shows it (its gold version's when that is owned), "" when the level's texts have none */
 static const char* item_name(int32_t item, char* out, size_t cap) {
-    const uint32_t rec = api->ov(ITEM_TABLE) + 0x4cu * (uint32_t)item;
-    const int gold = item > 0 && item < 0x40 && rac1_lb(api, GOLD_ITEMS + (uint32_t)item) != 0;
-    return game_text((int16_t)rac1_lh(api, rec + (gold ? 0x48 : 0x46)), out, cap);
+    const int gold = item > 0 && item < 0x40 && item_gold_has(item);
+    return game_text(item_text(item, gold), out, cap);
 }
 
 static const char* tr(const char* it);
@@ -689,7 +907,7 @@ static const char* ch_title(int ch) {
 
 /* the game's text language as a column of TEXTS */
 static int lang_now(void) {
-    switch (rac1_lw(api, GAME_LANGUAGE)) {
+    switch (language_now()) {
     case 2: return L_FR;
     case 3: return L_DE;
     case 4: return L_ES;
@@ -733,6 +951,12 @@ static void texts_check(void) {
 }
 
 static void pos_of(uint32_t moby, float out[3]) {
+#if defined(RAC1_AXIS_ALL)
+    if (TYPED) {
+        api->moby_pos(moby, out);
+        return;
+    }
+#endif
     for (int i = 0; i < 3; ++i) out[i] = rac1_lwf(api, moby + 0x10 + 4 * (uint32_t)i);
 }
 
@@ -1081,13 +1305,13 @@ static void rail_stop(void);
 static uint32_t en_moby(const enemy* e) {
     if (e->h != 0) return api->base_moby(e->h);
     const int32_t c = KIND[e->kind].import ? api->import_class(KIND[e->kind].import) : -1;
-    if (e->m == 0 || c < 0 || (int32_t)rac1_lh(api, e->m + 0xa6) != c || (int8_t)rac1_lb(api, e->m + 0x20) < 0) return 0;
+    if (e->m == 0 || c < 0 || (int32_t)m_class(e->m) != c || (int8_t)m_state(e->m) < 0) return 0;
     return e->m;
 }
 
 static int sucked(const enemy* e, uint32_t m) {
-    if (e->kind == K_JET && rac1_lb(api, m + 0x20) == JET_CARRIED) return 0;  /* (a trooper still in its dropship) */
-    if ((rac1_lh(api, m + 0x34) & MOBY_HIDDEN) == 0) return 0;
+    if (e->kind == K_JET && m_state(m) == JET_CARRIED) return 0;  /* (a trooper still in its dropship) */
+    if ((m_flags(m) & MOBY_HIDDEN) == 0) return 0;
     float r[3], h[3];
     pos_of(m, r);
     pos_of(api->hero(), h);
@@ -1104,16 +1328,15 @@ static int in_main(void);
 static const int32_t DUMMY_WEAPON[3] = {863, 884, 876};
 
 static int dummy_weapon_class(uint32_t m) {
-    const int32_t c = (int16_t)rac1_lh(api, m + 0xa6);
+    const int32_t c = (int16_t)m_class(m);
     return c == DUMMY_WEAPON[0] || c == DUMMY_WEAPON[1] || c == DUMMY_WEAPON[2];
 }
 
 /* an enemy's moby taken away, a Gadgetron robot's weapon with it */
 static void enemy_remove(uint32_t m) {
     if (m == 0) return;
-    if ((int16_t)rac1_lh(api, m + 0xa6) == GADGETRON) {
-        const uint32_t pv = rac1_lw(api, m + 0x78);
-        const uint32_t w = pv != 0 ? rac1_lw(api, pv + 0x104) : 0;
+    if ((int16_t)m_class(m) == GADGETRON) {
+        const uint32_t w = m_pvar(m, 0x104);
         uint32_t near[64];
         float r[3];
         pos_of(m, r);
@@ -1143,11 +1366,11 @@ static void dummy_weapons_sweep(int now) {
             float p[3];
             pos_of(w[i], p);
             for (int32_t j = 0; j < nb && !held; ++j) {
-                const uint32_t pv = rac1_lw(api, bots[j] + 0x78);
+                const int pv = m_has_pvars(bots[j]);
                 float b[3];
                 pos_of(bots[j], b);
                 const float dx = b[0] - p[0], dy = b[1] - p[1], dz = b[2] - p[2];
-                held = (pv != 0 && rac1_lw(api, pv + 0x104) == w[i]) || dx * dx + dy * dy + dz * dz < 36.0f;
+                held = (pv && m_pvar(bots[j], 0x104) == w[i]) || dx * dx + dy * dy + dz * dz < 36.0f;
             }
             if (held) continue;
             int was = now;
@@ -1165,7 +1388,7 @@ static int enemies_alive(void) {
     for (int i = 0; i < s.nen;) {
         const enemy* e = &s.en[i];
         uint32_t m = en_moby(e);
-        if (m != 0 && e->kind == K_JET && e->ship != 0 && rac1_lb(api, m + 0x20) == JET_CARRIED && api->base_moby(e->ship) == 0) {
+        if (m != 0 && e->kind == K_JET && e->ship != 0 && m_state(m) == JET_CARRIED && api->base_moby(e->ship) == 0) {
             api->moby_remove(m);
             m = 0;
         }
@@ -1707,9 +1930,7 @@ static void guests_nudge(void) {
         if (dist3(r, h) < 40.0f || !guest_near(p)) continue;
         if (KIND[e->kind].moves == 1) p[2] += 3.0f;
         else p[2] += 0.5f;
-        api->swf(m + 0x10, p[0]);
-        api->swf(m + 0x14, p[1]);
-        api->swf(m + 0x18, p[2]);
+        m_set_pos(m, p, 7u);
         api->moby_moved(m);
     }
 }
@@ -1763,13 +1984,13 @@ static void hazards_place(const char* mix) {
         const int n = k == K_TURRET ? (int)(sizeof TURRET_SPOTS / sizeof TURRET_SPOTS[0]) : (int)(sizeof SPORE_SPOTS / sizeof SPORE_SPOTS[0]);
         int have = 0;
         for (int j = 0; j < nhaz; ++j)  /* (still in play: a turret destroyed leaves its spot free) */
-            if (haz_kind[j] == k && (int32_t)rac1_lh(api, haz_m[j] + 0xa6) == c && (int8_t)rac1_lb(api, haz_m[j] + 0x20) >= 0) ++have;
+            if (haz_kind[j] == k && (int32_t)m_class(haz_m[j]) == c && (int8_t)m_state(haz_m[j]) >= 0) ++have;
         const int want = 2 + s.wave / 2;
         for (int i = 0; i < n && have < want && nhaz < 16; ++i) {
             int used = 0;
             for (int j = 0; j < nhaz && !used; ++j)
-                used = haz_kind[j] == k && haz_spot[j] == i && (int32_t)rac1_lh(api, haz_m[j] + 0xa6) == c &&
-                       (int8_t)rac1_lb(api, haz_m[j] + 0x20) >= 0;
+                used = haz_kind[j] == k && haz_spot[j] == i && (int32_t)m_class(haz_m[j]) == c &&
+                       (int8_t)m_state(haz_m[j]) >= 0;
             if (used) continue;
             const float at[3] = {s.centre[0] + spots[i][0], s.centre[1] + spots[i][1], nav.floor_z + spots[i][2]};
             const uint32_t m = api->import_spawn(c, at, atan2f(s.centre[1] - at[1], s.centre[0] - at[0]));
@@ -1940,8 +2161,7 @@ static void walk_guard(enemy* e, uint32_t m, float r[3]) {
     const float sx[3] = {r[0], a[1], r[2]}, sy[3] = {a[0], r[1], r[2]};
     const float* to = fabsf(dx) > 0.001f && !walk_step_bad(m, a, sx) ? sx : fabsf(dy) > 0.001f && !walk_step_bad(m, a, sy) ? sy : a;
     r[0] = to[0], r[1] = to[1];
-    api->swf(m + 0x10, r[0]);
-    api->swf(m + 0x14, r[1]);
+    m_set_pos(m, r, 3u);
     api->moby_moved(m);
     ++walk_guarded;
 }
@@ -1951,13 +2171,13 @@ static int walk_rescued;  /* (the tests' count) */
 /* one shut in anyway (put there by a hit's throw, spawned there): onto the nearest node the open floor reaches, within
    6 cells */
 static void walk_rescue(uint32_t m, float r[3]) {
-    if ((int8_t)rac1_lb(api, m + 0x20) < 0 || !enemy_covered(m, r)) return;  /* (dying: left alone) */
+    if ((int8_t)m_state(m) < 0 || !enemy_covered(m, r)) return;  /* (dying: left alone) */
     if (s.test_log) {
         const int n = nav_node_at(r);
         char b[160];
-        snprintf(b, sizeof b, "rescue: class %d at %.2f %.2f %.2f (node %d, level %d, height %.2f), state %d", (int)(int16_t)rac1_lh(api, m + 0xa6),
+        snprintf(b, sizeof b, "rescue: class %d at %.2f %.2f %.2f (node %d, level %d, height %.2f), state %d", (int)(int16_t)m_class(m),
                  r[0] - s.centre[0], r[1] - s.centre[1], r[2] - nav.floor_z, n, n >= NAV_CELLS, n >= 0 ? nav.h[n] - nav.floor_z : -99.0f,
-                 (int)(int8_t)rac1_lb(api, m + 0x20));
+                 (int)(int8_t)m_state(m));
         api->log(b);
     }
     const int c0 = (int)floorf(r[0] - nav.ox), r0 = (int)floorf(r[1] - nav.oy);
@@ -1971,9 +2191,7 @@ static void walk_rescue(uint32_t m, float r[3]) {
                     const int n = l * NAV_CELLS + rr * NAV_W + c;
                     if (isnan(nav.h[n]) || !nav.open[n] || nav.link[n] == 0) continue;
                     r[0] = nav.ox + (float)c + 0.5f, r[1] = nav.oy + (float)rr + 0.5f, r[2] = nav.h[n];
-                    api->swf(m + 0x10, r[0]);
-                    api->swf(m + 0x14, r[1]);
-                    api->swf(m + 0x18, r[2]);
+                    m_set_pos(m, r, 7u);
                     api->moby_moved(m);
                     ++walk_rescued;
                     return;
@@ -1986,7 +2204,7 @@ static void fall_to(enemy* e, uint32_t m, float r[3], float g) {
     e->vz = fminf(e->vz + GRAVITY, 1.0f);
     r[2] -= e->vz;
     if (!isnan(g) && r[2] < g) r[2] = g;
-    api->swf(m + 0x18, r[2]);
+    m_set_pos(m, r, 4u);
     api->moby_moved(m);
     if (s.lava_ok && r[2] < s.lava_z + 0.3f) enemy_remove(m);  /* (enemies_alive counts it) */
 }
@@ -2016,7 +2234,7 @@ static void gadget_ground(enemy* e, uint32_t m, float r[3]) {
         e->vz = 0.0f;
         if (g - r[2] > 0.002f) {
             r[2] = g;
-            api->swf(m + 0x18, r[2]);
+            m_set_pos(m, r, 4u);
             api->moby_moved(m);
         }
         return;
@@ -2034,7 +2252,7 @@ static void enemies_follow(const float h[3]) {
         if (m == 0 || k->moves != 0) continue;  /* (the flyers: their own flight) */
         float r[3];
         pos_of(m, r);
-        if (k->import != NULL || rac1_lw(api, m + 0x78) == 0) {  /* (other planets': straight at him, their own code; the
+        if (k->import != NULL || !m_has_pvars(m)) {  /* (other planets': straight at him, their own code; the
                                                                      level's walls kept all the same) */
             if (e->has_prev) walk_guard(e, m, r);
             if (arena) walk_rescue(m, r);
@@ -2042,20 +2260,19 @@ static void enemies_follow(const float h[3]) {
             e->has_prev = 1;
             continue;
         }
-        const uint32_t st = rac1_lb(api, m + 0x20);
+        const uint32_t st = m_state(m);
         if ((s.clock + i) % 6 == 0) nav_steer(m, r, h, e->to, &e->direct);
         const int robot = e->kind == K_ROBOT, gadget = k->cls == 541;
         const int may = robot ? st == ROBOT_CHASE || st == ROBOT_IDLE || st == ROBOT_GIVEUP : gadget ? st != GADGET_HIT : 1;
         if (!e->direct && e->has_prev && may) {
-            if (robot && st != ROBOT_CHASE) api->sb(m + 0x20, ROBOT_CHASE);
+            if (robot && st != ROBOT_CHASE) m_set_state(m, ROBOT_CHASE);
             const float dx = e->to[0] - e->prev[0], dy = e->to[1] - e->prev[1];
             const float d = sqrtf(dx * dx + dy * dy);
             if (d > 0.05f) {
                 r[0] = e->prev[0] + dx / d * k->step;
                 r[1] = e->prev[1] + dy / d * k->step;
-                api->swf(m + 0x10, r[0]);
-                api->swf(m + 0x14, r[1]);
-                api->swf(m + 0x48, atan2f(dy, dx));
+                m_set_pos(m, r, 3u);
+                m_set_yaw(m, atan2f(dy, dx));
                 api->moby_moved(m);
             }
         }
@@ -2461,7 +2678,7 @@ static void escape_prepare(int ch) {
 
 /* his states on a rail: 0x28 grinding, 0x29 / 0x2a jumping, 0x2b attacking, 0x42 hopping off (hero_transitions) */
 static int on_rail(void) {
-    const uint32_t st = rac1_lw(api, HERO_STATE);
+    const uint32_t st = hero_state_now();
     return (st >= 0x28 && st <= 0x2b) || st == 0x42;
 }
 
@@ -2532,7 +2749,7 @@ static void rail_event(void* user, int32_t rail, const char* name, int32_t event
 
 /* Ratchet has the Grindscarponi (the rail challenges need them) */
 static int has_boots(void) {
-    return rac1_lb(api, GRIND_BOOTS) != 0;
+    return item_has(BOOTS_ITEM);
 }
 
 /* Ratchet put there by the plugin (not taken for a death) */
@@ -2605,14 +2822,14 @@ static void obstacle_blast(int i, const float at[3]) {
    it takes at its next update */
 static void kmine_blow(int i, uint32_t m, int how) {
     rails.obs[i].blow = how;
-    api->sb(m + 0x20, 1);
+    m_set_state(m, 1);
     api->hit_send(m, RAC1_HIT_PLAYER, 1.0f, api->hero());
 }
 
 /* riding past them: our mine under his feet hurts him (jump it); a rail mine breaks under his wrench's swing (bolts)
    or blows up on him when he comes too near without one (he jumps over it: his middle stays away) */
 static void obstacles_update(const float h[3]) {
-    const int swing = rac1_lw(api, HERO_STATE) == RAIL_ATTACK;
+    const int swing = hero_state_now() == RAIL_ATTACK;
     const float mid[3] = {h[0], h[1], h[2] + 0.9f};
     for (int i = 0; i < rails.nobs; ++i) {
         if (!rails.obs[i].alive) continue;
@@ -2633,12 +2850,12 @@ static void obstacles_update(const float h[3]) {
         float q[3];
         pos_of(m, q);
         const float d = dist3(mid, q);
-        const int st = (int8_t)rac1_lb(api, m + 0x20);
+        const int st = (int8_t)m_state(m);
         /* blown up by its own code (in its state 2, hidden): by a hit (his weapon or wrench from afar, the plugin's below)
            or on him. Gone for good, its explosion playing on (its own code would put it back once off screen; the next try
            takes it away); broken unless on him */
-        if (st == 2 || (rac1_lh(api, m + 0x34) & MOBY_HIDDEN) != 0) {
-            api->sb(m + 0x20, MINE_GONE);
+        if (st == 2 || (m_flags(m) & MOBY_HIDDEN) != 0) {
+            m_set_state(m, MINE_GONE);
             rails.obs[i].alive = 0;
             const int broken = rails.obs[i].blow != BLOW_TOUCH && (rails.obs[i].blow == BLOW_BROKEN || swing || d >= MINE_NEAR);
             if (broken) {
@@ -2671,9 +2888,9 @@ static void obstacles_update(const float h[3]) {
                 api->log(b);
             }
         } else if (d < MINE_NEAR) {
-            if (st == 1) api->sb(m + 0x20, MINE_HELD);  /* (near him: its own code off, the next lane safe) */
+            if (st == 1) m_set_state(m, MINE_HELD);  /* (near him: its own code off, the next lane safe) */
         } else if (st == MINE_HELD) {
-            api->sb(m + 0x20, 1);  /* (away from him: its own code again) */
+            m_set_state(m, 1);  /* (away from him: its own code again) */
         }
     }
 }
@@ -3183,7 +3400,7 @@ static void bump_start(void) {
         challenge_end(0, "nessuna tavola");
         return;
     }
-    const float yaw = rac1_lwf(api, api->hero() + 0x48);
+    const float yaw = m_yaw(api->hero());
     rails.board = api->base_spawn(BOARD_CLASS, h, yaw);
     const uint32_t bm = rails.board ? api->base_moby(rails.board) : 0;
     api->hero_build(16);  /* (Kalebo III's hero code rides it) */
@@ -3235,7 +3452,7 @@ static void kaiju_start(void) {
     float h[3];
     pos_of(api->hero(), h);
     const int32_t c = RAC1_API_HAS(api, import_load) ? api->import_load(GIANT_CLASS) : -1;
-    giant_m = c >= 0 ? api->import_spawn(c, h, rac1_lwf(api, api->hero() + 0x48)) : 0;
+    giant_m = c >= 0 ? api->import_spawn(c, h, m_yaw(api->hero())) : 0;
     const int on = giant_m != 0 && api->hero_build(15) && api->hero_mode(RAC1_HERO_GIANT_CLANK, giant_m);
     if (on && RAC1_API_HAS(api, hero_energy)) api->hero_energy(RAC1_GIANT_ENERGY_MAX);  /* (full) */
     toast(tr("Schiacciali coi piedi e coi pugni!"));
@@ -3250,8 +3467,8 @@ static void kaiju_update(void) {
     if (giant_m == 0) return;
     float g[3];
     pos_of(giant_m, g);
-    const float yaw = rac1_lwf(api, giant_m + 0x48), fx = cosf(yaw), fy = sinf(yaw);
-    const uint32_t st = rac1_lw(api, HERO_STATE);
+    const float yaw = m_yaw(giant_m), fx = cosf(yaw), fy = sinf(yaw);
+    const uint32_t st = hero_state_now();
     const int punching = st >= 0x5d && st <= 0x61;
     for (int i = 0; i < s.nen; ++i) {
         const uint32_t m = en_moby(&s.en[i]);
@@ -3280,7 +3497,7 @@ static void kaiju_end(void) {
                                                                                        in the lava lake, say - back in the arena) */
         hero_move(at, 1.5708f);
     }
-    if (giant_m != 0 && (int8_t)rac1_lb(api, giant_m + 0x20) >= 0) api->moby_remove(giant_m);
+    if (giant_m != 0 && (int8_t)m_state(giant_m) >= 0) api->moby_remove(giant_m);
     giant_m = 0;
     api->hero_build(RAC1_HERO_BUILD_GENERIC);
     if (RAC1_API_HAS(api, import_release)) api->import_release(GIANT_CLASS);
@@ -3419,7 +3636,7 @@ static void stage_update(const float h[3]) {
     ++rails.stage_t;
     if (strcmp(rails.stage_name[rails.stage], "kalebo") == 0 && rails.stage_t % RAIL_HEAL == 0 && api->health() > 0 &&
         (int)api->health() < rails.hp_in)
-        api->sw(0x001415f8u, api->health() + 1);
+        set_health(api->health() + 1);
     if (d != NULL && d->board) {
         if (rails.stage_step == 0) {  /* (down its rail: at its end, or off it, the board) */
             if (rails.rail_done || (!on_rail() && rails.stage_t > 90) || rails.stage_rail == 0) board_start(d, h);
@@ -3948,7 +4165,11 @@ static void level_start(void* user, const rac1_level_info* level) {
     if (hub != 0) pos_of(api->object_moby(hub), s.centre);
     const uint32_t lava = api->object_named("info_lava");
     s.lava_ok = lava != 0;
-    if (s.lava_ok) s.lava_z = rac1_lwf(api, api->object_moby(lava) + 0x18);
+    if (s.lava_ok) {
+        float lp[3];
+        pos_of(api->object_moby(lava), lp);
+        s.lava_z = lp[2];
+    }
     nav_reset();
     guests_loaded = 0;  /* (the level's load: the imports of the challenges' waves gone) */
     nhaz = 0;
@@ -4126,38 +4347,34 @@ static void dump_level(void) {
     char b[256];
     float h[3];
     pos_of(api->hero(), h);
-    snprintf(b, sizeof b, "dump: level %d, Ratchet at %.2f %.2f %.2f", (int)rac1_lw(api, 0x0015ed84u), h[0], h[1], h[2]);
+    snprintf(b, sizeof b, "dump: level %d, Ratchet at %.2f %.2f %.2f", (int)level_now(), h[0], h[1], h[2]);
     api->log(b);
-    const uint32_t rails_at = rac1_lw(api, api->ov(0x0015f70cu));
-    const int32_t nrails = (int32_t)rac1_lw(api, api->ov(0x0015f710u));
+    static float pts[4 * 2048];
+    const int32_t nrails = rails_count();
     for (int32_t i = 0; i < nrails && i < 64; ++i) {
-        const uint32_t e = rails_at + 0x20u * (uint32_t)i, path = rac1_lw(api, e + 0x10);
-        const int32_t n = path ? (int32_t)rac1_lw(api, path) : 0;
+        float head[4];
+        int32_t loop = 0;
+        const int32_t n = rail_of(i, head, &loop, pts, 2048);
         float len = 0.0f;
-        for (int32_t k = 0; k + 1 < n; ++k) len += rac1_lwf(api, path + 0x10 + 16u * (uint32_t)k + 12);
+        for (int32_t k = 0; k + 1 < n && k < 2048; ++k) len += pts[4 * k + 3];
         snprintf(b, sizeof b, "dump rail %d: centre %.1f %.1f %.1f reach %.1f, %d points, length %.1f, loop %d", (int)i,
-                 rac1_lwf(api, e), rac1_lwf(api, e + 4), rac1_lwf(api, e + 8), rac1_lwf(api, e + 12), (int)n, len,
-                 (int)rac1_lw(api, e + 0x14));
+                 head[0], head[1], head[2], head[3], (int)n, len, (int)loop);
         api->log(b);
-        for (int32_t k = 0; k < n; ++k) {
+        for (int32_t k = 0; k < n && k < 2048; ++k) {
             if (k % 4 != 0 && k != n - 1) continue;
-            const uint32_t p = path + 0x10 + 16u * (uint32_t)k;
-            snprintf(b, sizeof b, "dump rail %d pt %d: %.2f %.2f %.2f w %.2f", (int)i, (int)k, rac1_lwf(api, p), rac1_lwf(api, p + 4),
-                     rac1_lwf(api, p + 8), rac1_lwf(api, p + 12));
+            const float* p = pts + 4 * k;
+            snprintf(b, sizeof b, "dump rail %d pt %d: %.2f %.2f %.2f w %.2f", (int)i, (int)k, p[0], p[1], p[2], p[3]);
             api->log(b);
         }
     }
-    const uint32_t table = api->ov(0x001b04b0u);
-    const int32_t npaths = (int32_t)rac1_lw(api, api->ov(0x00160104u));
+    const int32_t npaths = paths_count();
     for (int32_t i = 0; i < npaths && i < 176; ++i) {
-        const uint32_t path = rac1_lw(api, table + 4u * (uint32_t)i);
-        const int32_t n = path ? (int32_t)rac1_lw(api, path) : 0;
+        const int32_t n = path_of(i, pts, 400);
         snprintf(b, sizeof b, "dump path %d: %d points", (int)i, (int)n);
         api->log(b);
         for (int32_t k = 0; k < n && k < 400; ++k) {
-            const uint32_t p = path + 0x10 + 16u * (uint32_t)k;
-            snprintf(b, sizeof b, "dump path %d pt %d: %.2f %.2f %.2f", (int)i, (int)k, rac1_lwf(api, p), rac1_lwf(api, p + 4),
-                     rac1_lwf(api, p + 8));
+            const float* p = pts + 4 * k;
+            snprintf(b, sizeof b, "dump path %d pt %d: %.2f %.2f %.2f", (int)i, (int)k, p[0], p[1], p[2]);
             api->log(b);
         }
     }
@@ -4180,8 +4397,8 @@ static void dump_level(void) {
     for (int32_t i = 0; i < nm; ++i) {
         float p[3];
         pos_of(m[i], p);
-        snprintf(b, sizeof b, "dump moby %d: class %d uid %d at %.2f %.2f %.2f state %d (%08x)", (int)i, (int)rac1_lh(api, m[i] + 0xa6),
-                 (int)(int16_t)rac1_lh(api, m[i] + 0xb2), p[0], p[1], p[2], (int)(int8_t)rac1_lb(api, m[i] + 0x20), (unsigned)m[i]);
+        snprintf(b, sizeof b, "dump moby %d: class %d uid %d at %.2f %.2f %.2f state %d (%08x)", (int)i, (int)m_class(m[i]),
+                 (int)(int16_t)m_uid(m[i]), p[0], p[1], p[2], (int)(int8_t)m_state(m[i]), (unsigned)m[i]);
         api->log(b);
     }
 }
@@ -4218,15 +4435,15 @@ static void test(void* user, const char* text, uint64_t frame) {
             snprintf(b, sizeof b, "item 0x%x: \"%s\"", (unsigned)item, item_name(item, name, sizeof name));
             api->log(b);
         }
-        const uint32_t list = rac1_lw(api, api->ov(0x0015f660u));
-        const int32_t n = (int32_t)rac1_lw(api, api->ov(0x0017943cu));
+        const int32_t n = texts_count();
         for (int32_t i = 0; i < n; ++i) {
-            const uint32_t str = rac1_lw(api, list + 16u * (uint32_t)i), id = rac1_lw(api, list + 16u * (uint32_t)i + 4);
+            int32_t id = 0;
+            uint8_t bytes[121];
+            const int32_t nb = text_bytes_at(i, &id, bytes, (int32_t)sizeof bytes);
             char b[200];
             int k = snprintf(b, sizeof b, "text 0x%x: ", (unsigned)id);
-            for (uint32_t j = 0; str != 0 && j < 120 && k < (int)sizeof b - 5; ++j) {
-                const uint8_t ch = rac1_lb(api, str + j);
-                if (ch == 0) break;
+            for (int32_t j = 0; j < nb && k < (int)sizeof b - 5; ++j) {
+                const uint8_t ch = bytes[j];
                 k += snprintf(b + k, sizeof b - (size_t)k, ch >= 0x20 && ch < 0x7f ? "%c" : "<%02x>", ch);
             }
             api->log(b);
@@ -4248,7 +4465,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             if (m) pos_of(m, q);
             snprintf(b, sizeof b, "zap test %llu: class %d, %d zones, ring 0x%x moby 0x%x at %.2f %.2f %.2f flags 0x%x, zone at %.2f %.2f %.2f",
                      (unsigned long long)frame, (int)zap.cls, zap.n, zap.n ? (unsigned)zap.obj[0] : 0, (unsigned)m, q[0], q[1], q[2],
-                     m ? (unsigned)rac1_lh(api, m + 0x34) : 0, zap.n ? zap.p[0][0] : 0, zap.n ? zap.p[0][1] : 0, zap.n ? zap.p[0][2] : 0);
+                     m ? (unsigned)m_flags(m) : 0, zap.n ? zap.p[0][0] : 0, zap.n ? zap.p[0][1] : 0, zap.n ? zap.p[0][2] : 0);
             api->log(b);
         }
         if ((frame == 700 || frame == 1000) && zap.n > 0) {
@@ -4269,25 +4486,25 @@ static void test(void* user, const char* text, uint64_t frame) {
         if (frame == 100) {
             const float at[3] = {s.centre[0], s.centre[1] - 20.0f, nav.floor_z + 0.5f};
             hero_move(at, 1.5708f);
-            api->sb(0x0013d4c0u + 0x09, 1);
+            item_give(0x09);
         }
-        if (frame >= 300 && frame < 2000 && frame % 10 == 0 && rac1_lw(api, HERO_ITEM) != 0x09) api->weapon_equip(0x09);
-        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) api->sw(0x001415f8u, 4);
+        if (frame >= 300 && frame < 2000 && frame % 10 == 0 && hero_item_now() != 0x09) api->weapon_equip(0x09);
+        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
         if (frame == 420) challenge_start(0);
         if (frame >= 600 && frame % 30 == 0) {
             float h[3];
             pos_of(api->hero(), h);
             char b[160];
             snprintf(b, sizeof b, "suck %llu: in hand 0x%x, killed %d felled %d, %d enemies, hero %.1f %.1f", (unsigned long long)frame,
-                     (unsigned)rac1_lw(api, HERO_ITEM), s.killed, s.felled, s.nen, h[0], h[1]);
+                     (unsigned)hero_item_now(), s.killed, s.felled, s.nen, h[0], h[1]);
             api->log(b);
             for (int i = 0; i < s.nen; ++i) {
                 const uint32_t m = en_moby(&s.en[i]);
                 float r[3] = {0, 0, 0};
                 if (m) pos_of(m, r);
                 snprintf(b, sizeof b, "  %c %d: moby 0x%x state %d class %d update 0x%x +0x34 0x%x +0x38 0x%x at %.1f %.1f %.1f (%.1f away)",
-                         KIND[s.en[i].kind].letter, i, (unsigned)m, m ? (int)(int8_t)rac1_lb(api, m + 0x20) : -99,
-                         m ? (int)(int16_t)rac1_lh(api, m + 0xa6) : 0, m ? (unsigned)rac1_lw(api, m + 0x74) : 0,
+                         KIND[s.en[i].kind].letter, i, (unsigned)m, m ? (int)(int8_t)m_state(m) : -99,
+                         m ? (int)(int16_t)m_class(m) : 0, m ? (unsigned)rac1_lw(api, m + 0x74) : 0,
                          m ? (unsigned)rac1_lw(api, m + 0x34) : 0, m ? (unsigned)rac1_lw(api, m + 0x38) : 0, r[0], r[1], r[2],
                          m ? dist3(r, h) : 0.0f);
                 api->log(b);
@@ -4311,7 +4528,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             memset(covered_seen, 0, sizeof covered_seen);
             covered_total = reached = 0;
         }
-        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) api->sw(0x001415f8u, 4);
+        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
         if (frame == 420 && ch >= 0 && ch < N_CHALLENGES) challenge_start(ch);
         if (frame > 420 && frame % 10 == 0) {
             int walkers = 0, covered = 0;
@@ -4336,7 +4553,7 @@ static void test(void* user, const char* text, uint64_t frame) {
                     snprintf(b, sizeof b, "hub test %llu: %c %d covered at %.2f %.2f %.2f (direct %d, to %.1f %.1f, state %d)",
                              (unsigned long long)frame, KIND[s.en[i].kind].letter, i, r[0] - s.centre[0], r[1] - s.centre[1],
                              r[2] - nav.floor_z, s.en[i].direct, s.en[i].to[0] - s.centre[0], s.en[i].to[1] - s.centre[1],
-                             (int)(int8_t)rac1_lb(api, m + 0x20));
+                             (int)(int8_t)m_state(m));
                     api->log(b);
                 }
             }
@@ -4348,7 +4565,7 @@ static void test(void* user, const char* text, uint64_t frame) {
                     pos_of(m, r);
                     char b[200];
                     snprintf(b, sizeof b, "hub test %llu: B %d at %.2f %.2f %.2f state %d, direct %d to %.1f %.1f, node %d", (unsigned long long)frame, i,
-                             r[0] - s.centre[0], r[1] - s.centre[1], r[2] - nav.floor_z, (int)(int8_t)rac1_lb(api, m + 0x20), s.en[i].direct,
+                             r[0] - s.centre[0], r[1] - s.centre[1], r[2] - nav.floor_z, (int)(int8_t)m_state(m), s.en[i].direct,
                              s.en[i].to[0] - s.centre[0], s.en[i].to[1] - s.centre[1], nav_node_at(r));
                     api->log(b);
                 }
@@ -4390,13 +4607,13 @@ static void test(void* user, const char* text, uint64_t frame) {
         if (frame == 100) {
             const float at[3] = {s.centre[0], s.centre[1] - 20.0f, nav.floor_z + 0.5f};
             hero_move(at, 1.5708f);
-            api->sb(0x0013d4c0u + (uint32_t)gun, 1);
+            item_give((uint32_t)gun);
             const float p[3] = {at[0], at[1] + 8.0f, nav.floor_z + 0.5f};
             mh = api->base_spawn(RAIL_MINE, p, 0.0f);
         }
-        if (frame >= 110 && frame < 1500 && frame % 10 == 0 && rac1_lw(api, HERO_ITEM) != (uint32_t)gun) api->weapon_equip(gun);
+        if (frame >= 110 && frame < 1500 && frame % 10 == 0 && hero_item_now() != (uint32_t)gun) api->weapon_equip(gun);
         const uint32_t m = mh ? api->base_moby(mh) : 0;
-        if (held && m != 0 && (int8_t)rac1_lb(api, m + 0x20) == 1) api->sb(m + 0x20, MINE_HELD);
+        if (held && m != 0 && (int8_t)m_state(m) == 1) m_set_state(m, MINE_HELD);
         rac1_hit hit = {sizeof hit};
         if (held && m != 0 && api->hit_take(m, RAC1_HIT_PLAYER, &hit)) {
             char b[120];
@@ -4413,8 +4630,8 @@ static void test(void* user, const char* text, uint64_t frame) {
             if (m != 0) pos_of(m, q);
             char b[160];
             snprintf(b, sizeof b, "mine %llu: moby %08x state %d flags %#x at %.2f %.2f %.2f, health %d, in hand %#x", (unsigned long long)frame, (unsigned)m,
-                     m ? (int)(int8_t)rac1_lb(api, m + 0x20) : -1, m ? (unsigned)rac1_lh(api, m + 0x34) : 0u, (double)q[0], (double)q[1], (double)q[2],
-                     (int)api->health(), (unsigned)rac1_lw(api, HERO_ITEM));
+                     m ? (int)(int8_t)m_state(m) : -1, m ? (unsigned)m_flags(m) : 0u, (double)q[0], (double)q[1], (double)q[2],
+                     (int)api->health(), (unsigned)hero_item_now());
             api->log(b);
         }
         return;
@@ -4425,7 +4642,7 @@ static void test(void* user, const char* text, uint64_t frame) {
            level.txt's rail <n>; where he is every second) */
         const char* sec = getenv("ARENA_SEC");
         const char* entry = getenv("ARENA_ENTRY");
-        if (frame == 100 && getenv("ARENA_BOOTS")) api->sb(GRIND_BOOTS, 1);
+        if (frame == 100 && getenv("ARENA_BOOTS")) item_give(BOOTS_ITEM);
         if (getenv("ARENA_BACK") && frame == (uint64_t)atoll(getenv("ARENA_BACK"))) {  /* (back to main) */
             char b[64];
             snprintf(b, sizeof b, "test: back to main: %d", api->section_enter("main", MAIN_ENTRY, 0));
@@ -4488,7 +4705,7 @@ static void test(void* user, const char* text, uint64_t frame) {
                 pos_of(api->hero(), h);
                 if (api->mobys_near(h, 200.0f, cls, &m, 1) == 1) api->hit_send(m, RAC1_HIT_PLAYER, 10.0f, api->hero());
                 char b[96];
-                snprintf(b, sizeof b, "test: hit on class %d (moby %08x), state %d", cls, (unsigned)m, m ? (int)(int8_t)rac1_lb(api, m + 0x20) : -9);
+                snprintf(b, sizeof b, "test: hit on class %d (moby %08x), state %d", cls, (unsigned)m, m ? (int)(int8_t)m_state(m) : -9);
                 api->log(b);
             }
             a = strchr(a, ';');
@@ -4530,7 +4747,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             float h[3];
             pos_of(api->hero(), h);
             const int32_t c = api->import_load("15:419");
-            const uint32_t m = c >= 0 ? api->import_spawn(c, h, rac1_lwf(api, api->hero() + 0x48)) : 0;
+            const uint32_t m = c >= 0 ? api->import_spawn(c, h, m_yaw(api->hero())) : 0;
             const int b = api->hero_build(15);
             const int on = m ? api->hero_mode(RAC1_HERO_GIANT_CLANK, m) : -1;
             char b2[96];
@@ -4542,9 +4759,9 @@ static void test(void* user, const char* text, uint64_t frame) {
             pos_of(api->hero(), h);
             const int b16 = api->hero_build(16);
             const int32_t c = api->import_class("16:439");
-            uint32_t m = c >= 0 ? api->import_spawn(c, h, rac1_lwf(api, api->hero() + 0x48)) : 0;
+            uint32_t m = c >= 0 ? api->import_spawn(c, h, m_yaw(api->hero())) : 0;
             if (m == 0) {  /* (the base's own class: level.txt's spawn 439 1) */
-                const uint32_t bh = api->base_spawn(439, h, rac1_lwf(api, api->hero() + 0x48));
+                const uint32_t bh = api->base_spawn(439, h, m_yaw(api->hero()));
                 m = bh ? api->base_moby(bh) : 0;
             }
             const int on = m ? api->hero_mode(RAC1_HERO_BOARD, m) : -1;
@@ -4571,7 +4788,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             const int g = api->hero_rail(&ri);
             char b[240];
             snprintf(b, sizeof b, "go %llu: hero %.2f %.2f %.2f state 0x%x health %d mode %d%s rail %d seg %d, camera %.2f %.2f %.2f",
-                     (unsigned long long)frame, h[0], h[1], h[2], (unsigned)rac1_lw(api, HERO_STATE), (int)api->health(),
+                     (unsigned long long)frame, h[0], h[1], h[2], (unsigned)hero_state_now(), (int)api->health(),
                      (int)api->hero_mode_now(), g ? " grinding" : "", g ? (int)ri.rail : -1, g ? (int)ri.segment : -1, cp[0], cp[1], cp[2]);
             api->log(b);
         }
@@ -4588,7 +4805,7 @@ static void test(void* user, const char* text, uint64_t frame) {
         int ch = -1;
         for (int i = 0; i < N_CHALLENGES; ++i)
             if (strcmp(CHALLENGES[i].name, want) == 0) ch = i;
-        if (frame == 100) api->sb(GRIND_BOOTS, 1);  /* (a test's game has no Grindscarponi) */
+        if (frame == 100) item_give(BOOTS_ITEM);  /* (a test's game has no Grindscarponi) */
         if (frame == 420 && ch >= 0) challenge_start(ch);
         /* (arena_fuga_twice: the challenge again 300 frames after its first end, back in the arena: what a try leaves behind
            must not stop the next one) */
@@ -4610,11 +4827,11 @@ static void test(void* user, const char* text, uint64_t frame) {
         }
         s.test_log = 1;
         static int32_t hp_was = -1;  /* (arena_course_nh: his health not kept up; each change logged) */
-        if (strstr(text, "_nh") == NULL && frame % 30 == 0 && api->health() > 0 && api->health() < 4) api->sw(0x001415f8u, 4);
+        if (strstr(text, "_nh") == NULL && frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
         if (api->health() != hp_was) {
             char b[96];
             snprintf(b, sizeof b, "test %llu: health %d (was %d), state 0x%x", (unsigned long long)frame, (int)api->health(), (int)hp_was,
-                     (unsigned)rac1_lw(api, HERO_STATE));
+                     (unsigned)hero_state_now());
             if (hp_was >= 0) api->log(b);
             hp_was = api->health();
         }
@@ -4653,7 +4870,7 @@ static void test(void* user, const char* text, uint64_t frame) {
         /* (arena_fuga: in Umbris, the boss to its last hit) */
         if (rails.phase == 5 && rails.sec_in && strcmp(rails.stage_name[rails.stage], "umbris") == 0 && boss_at == 0) boss_at = frame + 300;
         if (fuga_t && strstr(text, "die") != NULL && frame == boss_at) {  /* (arena_fuga_die: Ratchet dies in Umbris) */
-            api->sw(0x001415f8u, 1);
+            set_health(1);
             api->hero_damage(1, 0);
             api->log("test: Ratchet dies in Umbris");
         }
@@ -4663,12 +4880,12 @@ static void test(void* user, const char* text, uint64_t frame) {
             uint32_t m = 0;
             pos_of(api->hero(), h);
             const int32_t c = api->import_class("umbris.snagglebeast");
-            const uint32_t pv = c >= 0 && api->mobys_near(h, 200.0f, c, &m, 1) == 1 ? rac1_lw(api, m + 0x78) : 0;
-            if (pv != 0) {  /* (as the open engine's s10_kill: its state 14, its health 0.5, one hit pending) */
-                api->sb(m + 0x20, 14);
-                api->swf(pv + 0x20, 0.5f);
-                api->sw(pv + 0x164, 1);
-                api->sw(pv + 0x160, 5);
+            const int pv = c >= 0 && api->mobys_near(h, 200.0f, c, &m, 1) == 1 && m_has_pvars(m);
+            if (pv) {  /* (as the open engine's s10_kill: its state 14, its health 0.5, one hit pending) */
+                m_set_state(m, 14);
+                m_set_pvarf(m, 0x20, 0.5f);
+                m_set_pvar(m, 0x164, 1);
+                m_set_pvar(m, 0x160, 5);
             }
             char b[96];
             snprintf(b, sizeof b, "test: the Snagglebeast %08x taken to its last hit", (unsigned)m);
@@ -4698,7 +4915,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             for (int i = 0; i < rails.nobs; ++i) alive += rails.obs[i].alive;
             char b[240];
             snprintf(b, sizeof b, "test %llu: mode %d phase %d, hero %.2f %.2f %.2f, state 0x%x, rail %s at %.1f of %.1f, health %d, obstacles %d, rail mines %d/%d, falls %d, on %d, alive %d",
-                     (unsigned long long)frame, s.mode, rails.phase, h[0], h[1], h[2], (unsigned)rac1_lw(api, HERO_STATE), on,
+                     (unsigned long long)frame, s.mode, rails.phase, h[0], h[1], h[2], (unsigned)hero_state_now(), on,
                      on[0] == '-' ? 0.0f : ri.distance, on[0] == '-' ? 0.0f : ri.length, (int)api->health(), alive, rails.kmines_hit,
                      rails.kmines, rails.falls, rails.on, s.nen);
             api->log(b);
@@ -4729,12 +4946,12 @@ static void test(void* user, const char* text, uint64_t frame) {
         /* (the Glove of Doom's agents and a death in the session: given and in hand from 100, RAC1_SIM_INPUT=shoot; at 700
            his health to 1 and a hit: the soft reset; what is in play near him every second) */
         if (frame == 100) {
-            api->sb(0x0013d4c0u + 0x14, 1);
+            item_give(0x14);
             api->ammo_fill(0x14);
         }
-        if (frame >= 110 && frame % 10 == 0 && rac1_lw(api, HERO_ITEM) != 0x14) api->weapon_equip(0x14);
+        if (frame >= 110 && frame % 10 == 0 && hero_item_now() != 0x14) api->weapon_equip(0x14);
         if (frame == 700) {
-            api->sw(0x001415f8u, 1);
+            set_health(1);
             api->hero_damage(1, 0);
             api->log("test: Ratchet killed");
         }
@@ -4745,10 +4962,10 @@ static void test(void* user, const char* text, uint64_t frame) {
             pos_of(api->hero(), h);
             const int32_t n = api->mobys_near(h, 80.0f, -1, m, 64);
             char b[400];
-            int k = snprintf(b, sizeof b, "doom %llu: state 0x%x item 0x%x health %d, near:", (unsigned long long)frame, (unsigned)rac1_lw(api, HERO_STATE),
-                             (unsigned)rac1_lw(api, HERO_ITEM), (int)api->health());
+            int k = snprintf(b, sizeof b, "doom %llu: state 0x%x item 0x%x health %d, near:", (unsigned long long)frame, (unsigned)hero_state_now(),
+                             (unsigned)hero_item_now(), (int)api->health());
             for (int32_t i = 0; i < n && k < (int)sizeof b - 16; ++i)
-                k += snprintf(b + k, sizeof b - (size_t)k, " %d/%d", (int)rac1_lh(api, m[i] + 0xa6), (int)(int8_t)rac1_lb(api, m[i] + 0x20));
+                k += snprintf(b + k, sizeof b - (size_t)k, " %d/%d", (int)m_class(m[i]), (int)(int8_t)m_state(m[i]));
             api->log(b);
         }
         return;
@@ -4760,13 +4977,13 @@ static void test(void* user, const char* text, uint64_t frame) {
             api->hero_place(at, 1.5708f);
             static const int32_t GIVE[4] = {0x0a, 0x0b, 0x0f, 0x10};  /* (fewer than two owned in a test's game: four given) */
             if (api->weapons_owned(NULL, 0) < 2)
-                for (int i = 0; i < 4; ++i) api->sb(0x0013d4c0u + (uint32_t)GIVE[i], 1);
+                for (int i = 0; i < 4; ++i) item_give((uint32_t)GIVE[i]);
             char b[96];
             snprintf(b, sizeof b, "test: Ratchet south of the hub, %d weapons owned", (int)api->weapons_owned(NULL, 0));
             api->log(b);
         }
-        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) api->sw(0x001415f8u, 4);
-        if (frame == 100 && ch >= 0 && ch < N_CHALLENGES && CHALLENGES[ch].escape != NULL) api->sb(GRIND_BOOTS, 1);
+        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
+        if (frame == 100 && ch >= 0 && ch < N_CHALLENGES && CHALLENGES[ch].escape != NULL) item_give(BOOTS_ITEM);
         if (frame == 420 && ch >= 0 && ch < N_CHALLENGES) challenge_start(ch);
         if (strchr(text + 8, 'z') != NULL && s.mode == FIGHT && s.rule.obj == OBJ_ZONE && frame % 30 == 0) {
             const float at[3] = {zone.p[0], zone.p[1], nav.floor_z + 0.5f};  /* (arena_ch<N>z: Ratchet kept in the zone) */
@@ -4804,7 +5021,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             char b[200];
             snprintf(b, sizeof b, "test %llu: world %s, in %d, hero %.1f %.1f %.1f state 0x%x, its goal %.1f away, off its rail %d, health %d",
                      (unsigned long long)frame, rails.stage < rails.nstages ? rails.stage_name[rails.stage] : "-", rails.sec_in, h[0], h[1], h[2],
-                     (unsigned)rac1_lw(api, HERO_STATE), rails.has_goal ? dist3(h, rails.goal) : -1.0f, rails.off_rail, (int)api->health());
+                     (unsigned)hero_state_now(), rails.has_goal ? dist3(h, rails.goal) : -1.0f, rails.off_rail, (int)api->health());
             api->log(b);
         }
         if (kill && frame % (uint64_t)kill == 5 && s.mode == FIGHT && s.nen > 0) {
@@ -4825,7 +5042,7 @@ static void test(void* user, const char* text, uint64_t frame) {
                 const int32_t nw = api->mobys_near(c, 400.0f, WCLS[k], w, 64);
                 for (int32_t i = 0; i < nw; ++i) {
                     int own = 0;
-                    for (int32_t j = 0; j < nb && !own; ++j) own = rac1_lw(api, rac1_lw(api, bots[j] + 0x78) + 0x104) == w[i];
+                    for (int32_t j = 0; j < nb && !own; ++j) own = m_pvar(bots[j], 0x104) == w[i];
                     own ? ++held : ++loose;
                 }
             }
@@ -4846,7 +5063,7 @@ static void test(void* user, const char* text, uint64_t frame) {
                      (unsigned long long)frame, s.clock, e0[0], e0[1], s.mode, s.wave, rails.phase, s.spawned, s.killed, s.felled, s.nen, by[K_ROBOT], by[K_BOMBER], by[K_LAUNCHER], by[K_CLUB], by[K_FLAMER],
                      by[K_JET], by[K_GUNSHIP], by[K_GEMLIK], by[K_GASPAR], by[K_AMOEBOID], by[K_BLARG], by[K_TURRET], by[K_SPORE],
                      s.ships[0] && api->base_moby(s.ships[0]) ? 1 : 0, s.ships[1] && api->base_moby(s.ships[1]) ? 1 : 0,
-                     (unsigned)rac1_lw(api, HERO_ITEM), (unsigned)s.wpn, (int)api->health(), h[0], h[1], h[2]);
+                     (unsigned)hero_item_now(), (unsigned)s.wpn, (int)api->health(), h[0], h[1], h[2]);
             api->log(b);
         }
         if (frame % 240 == 0)
@@ -4858,7 +5075,7 @@ static void test(void* user, const char* text, uint64_t frame) {
                 pos_of(api->hero(), h);
                 char line[200];
                 snprintf(line, sizeof line, "  %c %d: at %.1f %.1f %.1f over %.1f (%.1f from Ratchet), state %d, %s", KIND[s.en[i].kind].letter, i, r[0], r[1], r[2], floor_under(m, r),
-                         sqrtf((r[0] - h[0]) * (r[0] - h[0]) + (r[1] - h[1]) * (r[1] - h[1]) + (r[2] - h[2]) * (r[2] - h[2])), (int)(int8_t)rac1_lb(api, m + 0x20),
+                         sqrtf((r[0] - h[0]) * (r[0] - h[0]) + (r[1] - h[1]) * (r[1] - h[1]) + (r[2] - h[2]) * (r[2] - h[2])), (int)(int8_t)m_state(m),
                          KIND[s.en[i].kind].moves ? "" : s.en[i].direct ? "direct" : "path");
                 api->log(line);
             }
@@ -4871,7 +5088,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             api->hero_place(at, 1.5708f);
         }
         if (frame == 420) challenge_start(4);  /* ("Pioggia di fuoco") */
-        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) api->sw(0x001415f8u, 4);
+        if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
         if (frame % 120 == 0) {
             char b[160];
             int full = 0;
@@ -4893,7 +5110,7 @@ static void test(void* user, const char* text, uint64_t frame) {
         char b[64];
         snprintf(b, sizeof b, "test %llu: Ratchet hurt (%d so far)", (unsigned long long)frame, ++hurts);
         api->log(b);
-        api->sw(0x001415f8u, 4);
+        set_health(4);
     }
     if (look) {  /* Ratchet 6 units south of the north-east vent, facing it, the flames kept burning (for a screenshot) */
         s.look = 1;
@@ -4909,7 +5126,7 @@ static void test(void* user, const char* text, uint64_t frame) {
         return;
     }
     if (menu) {  /* the menu opened at frame 200 and closed at 500 (with RAC1_SIM_INPUT=forward: he must not move in between) */
-        if (frame == 100) api->sb(GRIND_BOOTS, 1);  /* (the rail challenges in the list as for one who has them) */
+        if (frame == 100) item_give(BOOTS_ITEM);  /* (the rail challenges in the list as for one who has them) */
         if (frame == 200) {
             s.mode = MENU;
             s.t = 0;
@@ -4931,7 +5148,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             pos_of(api->hero(), h);
             char b[128];
             snprintf(b, sizeof b, "test %llu: mode %d, hero %.2f %.2f %.2f state 0x%x", (unsigned long long)frame, s.mode, h[0], h[1], h[2],
-                     (unsigned)rac1_lw(api, HERO_STATE));
+                     (unsigned)hero_state_now());
             api->log(b);
         }
         return;
@@ -4950,12 +5167,12 @@ static void test(void* user, const char* text, uint64_t frame) {
             pos_of(api->hero(), h);
             char b[128];
             snprintf(b, sizeof b, "test %llu: hero %.1f %.1f %.1f health %d state 0x%x", (unsigned long long)frame, h[0], h[1], h[2],
-                     (int)api->health(), (unsigned)rac1_lw(api, HERO_STATE));
+                     (int)api->health(), (unsigned)hero_state_now());
             api->log(b);
         }
         return;
     }
-    if (win && frame % 30 == 0 && api->health() > 0 && api->health() < 4) api->sw(0x001415f8u, 4);
+    if (win && frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
     if (win && frame % 90 == 45 && s.mode == FIGHT && s.nen > 0) {  /* (the waves' logic, whatever the aim) */
         const uint32_t m = en_moby(&s.en[0]);
         enemy_remove(m);
@@ -4992,8 +5209,8 @@ static void test(void* user, const char* text, uint64_t frame) {
             char line[160];
             const float g = floor_under(m, r);
             snprintf(line, sizeof line, "  %c %d: at %.1f %.1f %.1f over %.1f (%.1f from Ratchet), state %d, %s %.1f %.1f, yaw %.2f", KIND[e->kind].letter, i, r[0], r[1], r[2], g,
-                     sqrtf((r[0] - h[0]) * (r[0] - h[0]) + (r[1] - h[1]) * (r[1] - h[1]) + (r[2] - h[2]) * (r[2] - h[2])), (int)(int8_t)rac1_lb(api, m + 0x20),
-                     e->direct ? "direct, to" : "path, to", e->direct ? h[0] : e->to[0], e->direct ? h[1] : e->to[1], rac1_lwf(api, m + 0x48));
+                     sqrtf((r[0] - h[0]) * (r[0] - h[0]) + (r[1] - h[1]) * (r[1] - h[1]) + (r[2] - h[2]) * (r[2] - h[2])), (int)(int8_t)m_state(m),
+                     e->direct ? "direct, to" : "path, to", e->direct ? h[0] : e->to[0], e->direct ? h[1] : e->to[1], m_yaw(m));
             api->log(line);
         }
     if (frame == (tower ? 420u : 160u)) challenge_start(tower ? 1 : 0);  /* (the tower: "Manichini", every walker) */
@@ -5003,7 +5220,7 @@ static void test(void* user, const char* text, uint64_t frame) {
     char msg[160];
     snprintf(msg, sizeof msg, "test %llu: mode %d wave %d spawned %d killed %d alive %d room %d, hero %.1f %.1f %.1f health %d state 0x%x center %d",
              (unsigned long long)frame, s.mode, s.wave, s.spawned, s.killed, s.nen, (int)api->base_free(ROBOT), h[0], h[1], h[2],
-             (int)api->health(), (unsigned)rac1_lw(api, HERO_STATE), s.t_center >= 0 ? api->trigger_inside(s.t_center) : -1);
+             (int)api->health(), (unsigned)hero_state_now(), s.t_center >= 0 ? api->trigger_inside(s.t_center) : -1);
     api->log(msg);
 }
 
@@ -5083,8 +5300,10 @@ static void flame_remove(void* user, uint32_t obj) {
 static int hero_in(const flame* f) {
     const uint32_t hero = api->hero();
     if (hero == 0) return 0;
-    const float dx = rac1_lwf(api, hero + 0x10) - f->home[0], dy = rac1_lwf(api, hero + 0x14) - f->home[1];
-    const float dz = rac1_lwf(api, hero + 0x18) - f->home[2];
+    float hp[3];
+    pos_of(hero, hp);
+    const float dx = hp[0] - f->home[0], dy = hp[1] - f->home[1];
+    const float dz = hp[2] - f->home[2];
     return dx * dx + dy * dy < REACH * REACH && dz > -0.5f && dz < HEIGHT;
 }
 
