@@ -1187,6 +1187,10 @@ void enter_playing() {
     if (!lead()) ee_t1_set(0x2580);  // (as the host at serving_now: the timer 1 alike from the state's frame boundary)
     if (g.driver == NetDriver::kHeroes) {
         players_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes), g.drop_in);
+        if (g.free_mode && g.room != 0) {  // (F7: a scene in a room is its starter's; RAC1_FREE_SCENES=0 keeps them shared)
+            const char* v = std::getenv("RAC1_FREE_SCENES");
+            players_scene_play(!(v != nullptr && std::strcmp(v, "0") == 0));
+        }
         std::vector<int> mine;  // (this machine's local players, N6: two or more in split screen)
         for (uint8_t slot : g.lockstep->local_slots())
             if (hero_of_slot(slot) <= kMaxHeroes) mine.push_back(hero_of_slot(slot));
@@ -1862,6 +1866,7 @@ void room_end_now(unsigned long long game_frame) {
                 static_cast<unsigned>(g.room), g.room_end_why.c_str(), mine);
     std::fflush(stdout);
     if (g.phase == Phase::kPlaying) players_go_alone(mine);
+    players_scene_play(false);
     g.lockstep.reset();
     g.room = 0;
     g.room_host = kNoMember;

@@ -891,6 +891,42 @@ frame boundary (`the end menu answered in room R: the room ends first`), and eac
 (`alone now: the end menu acts on the answer met in the room`), as a machine outside a room does; the arrival rule
 forms the room again on Veldin. Timewarp followed in a room only closes the menu, so the room stays.
 
+### 15.9 Built: F7, first part: the others play on in a room's scene (rac1)
+
+Section 7. Alone a machine's scenes were already its own (its own world). In a room (one world in lockstep) a scene
+used to hold every player: game mode 2 runs `cutscene_update` in place of `gameplay_frame`, so the extra heroes did
+not run, were hidden (parked, multi-hero.md 37) and put beside player 1 after it. Now, in free mode's rooms:
+
+- `g_scene_heroes_hook` (frame_stages.h), called by `cutscene_update` after the scene's hero frame: every placed
+  player but the one in the hero slot runs its hero frame and camera in its own context, with its own packet
+  (`scene_heroes`, players.cpp), as `extra_heroes` does in play. A scene started in an extra player's frame keeps
+  that player in the slot (vendor_begin, 12.24) and player 1's context in that player's record: that record is driven
+  by player 1's own packet (kept by `players_pad` before pad 1 is given to the scene's player).
+- Not parked, not moved after the scene (`scene_mode()` false for a live scene).
+- Drawing: a machine whose player is an extra player draws its own view in a scene started by player 1 (or by the
+  world in player 1's context), as in play (`one_view`). In a scene started by an extra player every machine still
+  draws the scene's view (the slot), player 1's machine too.
+- Mode 6 (the ship's sequences) and the two shared scenes (Veldin's start, level 0; the finale, level 18) hold
+  everyone as before. Synced mode (Co-op, heroes outside free mode) unchanged. `RAC1_FREE_SCENES=0` keeps rooms'
+  scenes shared. Set on every machine of a room at its start (`players_scene_play`), off when it ends.
+- Enemies and other mobys follow the game's own rules for mode 2 (most hold while a scene plays): the world is the
+  scene's for everyone, only the heroes go on.
+- Logs: `[multihero] ... scenes in the world: the other players play on (F7)`, `a scene in the room (player N's):
+  the other players play on`, `the scene in the room ended after F frames: K other hero frames run`.
+
+Not yet (F7 next parts): the letterbox, subtitles and the missing HUD still show on the others' machines (the drawing
+is mode 2's); the dialog stream is heard at full volume everywhere, not from where each player stands; player 1's
+machine in another player's scene shows that scene.
+
+Runs:
+- (f7a) The free pair in a room on Novalis; the guest's player walks (`RAC1_MULTIHERO_P2=walk` or sim input), the
+  host starts a scene with `RAC1_MULTIHERO_SCENE_AT=<scene>@<n>`: the scene lines, other hero frames about the
+  scene's length, 0 desyncs; the guest's hero moved during the scene (its position before and after).
+- (f7b) The same with `:2` (the scene started in player 2's frame): 0 desyncs, player 1's hero moved.
+- (f7c) `RAC1_FREE_SCENES=0`: as before (parked, put beside after).
+- (f7d) Single player's hash; synced mode (heroes, not free) scene run as before.
+- (f7e) Daino, windowed: the guest walks around while the host's scene plays.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

@@ -176,6 +176,10 @@ struct State {
     bool menu_open = false;        // the menu (game mode 3) seen open since
     int menu_frames = 0;           // frames the extra player's menu has been open (the host's take-over: players_pad)
     bool p1_start_was = false;     // player 1's Start held at the last frame (its packet: the record, the same everywhere)
+    bool scene_play = false;       // F7: free mode's room: a scene is its starter's, the others play on (players_scene_play)
+    uint8_t p1_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};  // player 1's own packet this frame (pad 1 may be another's)
+    unsigned long long scene_frames = 0;  // F7: the hero frames run in scenes (all players), for the scene's end line
+    unsigned long long scene_from = 0;    // F7: the game frame the scene in play began (0 none)
     int vendor_player = 0;         // the extra player whose context is in place for the Vendor or scene it started (0: none; 12.22, 12.24)
     bool moment_scene = false;     // that moment a scene (game mode 2 or 6), not the Vendor (5)
     std::vector<int> split_list;   // the split views' players, view v's at v - 1 (empty: view v is player v; N6, 13.2)
@@ -1203,9 +1207,16 @@ void moby_update_hook(uint32_t m) {
 // simulation never sees it. A scene usually moves player 1: at the first play frame after one, player 2 more than 8
 // units away is put beside player 1 (as the put-back, section 32, keeping its own health). The scene is seen from the
 // game mode, the simulation's: every machine the same.
+// F7 (docs/multiplayer-modes.md 7, 15.9): in free mode's room a scene (game mode 2) is its starter's; the other heroes
+// play on in it (scene_heroes). Not the two shared scenes: Veldin's start (level 0) and the finale (Veldin 2, level 18)
+bool scene_live() {
+    if (!g.scene_play || lw(OV(0x0015f5c4)) != 2) return false;
+    const int32_t level = lw(0x0015ed84);
+    return level != 0 && level != 0x12;
+}
 bool scene_mode() {
     const int32_t mode = lw(OV(0x0015f5c4));
-    return mode == 2 || mode == 6;
+    return (mode == 2 || mode == 6) && !scene_live();
 }
 struct Parked {
     std::vector<std::pair<uint32_t, uint16_t>> words;  // (EE address of +0x34, the halfword before)
@@ -1356,8 +1367,55 @@ void retire(Player& p) {
 // frame_stages.h's extra heroes: after player 1's camera, in the gameplay frame, each extra player in number order
 // (placed after a level load, then its frame: its packet, its hero and camera with its context in place), then the deaths'
 // check over all of them
+// F7: a scene's frame in free mode's room (g_scene_heroes_hook, cutscene_update after the scene's hero): every placed
+// player but the one in the hero slot (the scene's) runs its hero frame and its camera in its own context, as in play.
+// A scene started in an extra player's frame keeps that player in the slot (vendor_begin) and player 1 in its record:
+// that record is driven by player 1's own packet. From the records only: the same on every machine of the room
+void scene_heroes() {
+    if (g_inside || !scene_live()) return;
+    if (g.scene_from == 0) {
+        g.scene_from = g.game_frame;
+        g.scene_frames = 0;
+        std::fprintf(stderr, "[multihero] game frame %llu: a scene in the room (%s's): the other players play on\n", g.game_frame,
+                     g.vendor_player != 0 ? ("player " + std::to_string(g.vendor_player)).c_str() : "player 1");
+    }
+    const CostScope cost(g_cost.p2);
+    g_inside = true;
+    for (Player& p : g.ex) {
+        if (p.moby == 0 || p.gone || p.ctx[1].size() != kHeroSize) continue;
+        uint8_t packet[6];
+        if (p.number == g.vendor_player) {
+            std::memcpy(packet, g.p1_packet, 6);
+        } else {
+            read_packet(p);
+            std::memcpy(packet, p.packet, 6);
+        }
+        swap_player(p);
+        g_frame_player = p.number == g.vendor_player ? 1 : p.number;
+        pad_read_packet(kPad, packet, 6);
+        hero_frame_update();
+        camera_update();
+        g_frame_player = 0;
+        swap_player(p);
+        ++g.scene_frames;
+    }
+    g_inside = false;
+}
+
+void players_scene_play(bool on) {
+    if (g.scene_play != on)
+        std::fprintf(stderr, "[multihero] game frame %llu: scenes %s\n", g.game_frame,
+                     on ? "in the world: the other players play on (F7)" : "hold every player again");
+    g.scene_play = on;
+}
+
 void extra_heroes() {
     vendor_end_check();
+    if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
+        std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run\n",
+                     g.game_frame, g.game_frame - g.scene_from, g.scene_frames);
+        g.scene_from = 0;
+    }
     if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)
     const CostScope cost(g_cost.p2);
     const uint64_t loads = lvd::registry_loads();
@@ -2735,7 +2793,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes. Only in play, game mode
         // 0: in a scene (2, 6), a menu or the Vendor every machine draws player 1's view, the scene's camera or the one
         // behind the menu: player 2's cameras hold no scene, docs/multi-hero.md 42 and 46)
-        if (lw(OV(0x0015f5c4)) == 0) one_view(true);
+        if (lw(OV(0x0015f5c4)) == 0 || (scene_live() && g.vendor_player == 0)) one_view(true);  // (F7: own view in another's scene)
         cameras_keep(false);
     }
     if (g.next_hook != nullptr) g.next_hook(stage, after);
@@ -2792,6 +2850,7 @@ void turn_on(const char* how) {
     }
     g.on = 1;
     g_extra_heroes_hook = extra_heroes;
+    g_scene_heroes_hook = scene_heroes;
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
     g_hero_lost_hook = hero_lost_hook;
@@ -3415,6 +3474,7 @@ void players_log_parts(const char* why, unsigned long long frame) {
 // network's records on every machine): the same everywhere. The Vendor (opened by a hero standing at it) is left (open)
 void players_pad(uint8_t packet[6]) {
     if (g.on != 1) return;
+    std::memcpy(g.p1_packet, packet, 6);  // (F7: player 1's own, for its hero when another player's scene holds pad 1)
     vendor_end_check();
     devices_step();  // (G3b: a device chosen for a local player, before its packet is read)
     const int32_t mode = lw(OV(0x0015f5c4));
@@ -3529,6 +3589,7 @@ void players_go_alone(int keep) {
     g.isolate = false;
     g.apart = false;
     g_extra_heroes_hook = nullptr;
+    g_scene_heroes_hook = nullptr;
     g_after_display_hook = nullptr;
     g_moby_update_hook = nullptr;
     g_hero_lost_hook = nullptr;

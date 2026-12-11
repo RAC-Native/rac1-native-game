@@ -7,6 +7,7 @@
 
 #include <game/hero/hero.h>
 #include <game/ovl/cutscene.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/region_core.h>
 #include <game/lib/libvu0.h>
@@ -195,6 +196,7 @@ void cutscene_update() {
     }
     prof_mark(OV(0x00160ff8), 3);
     if (update_on(1, 0x200)) hero_frame_update();
+    if (g_scene_heroes_hook != nullptr) g_scene_heroes_hook();  // (free mode: the other players play on, F7; null alone)
     prof_mark(OV(0x00161008), 7);
     if (update_on(4, 0x200)) particles_update();
     const float f20 = 0.0f;

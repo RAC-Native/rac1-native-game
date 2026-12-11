@@ -84,6 +84,10 @@ using HeroLostHook = int (*)();
 extern HeroLostHook g_hero_lost_hook;
 // orig: (host) the finale's credits about to start (veldin_finale_boss.cpp, step 9, before credits_start_tr): free mode's
 // end of the game for everyone (docs/multiplayer-modes.md 7b, F8); null unless the network's play sets it
+// orig: (host) a scene's frame (cutscene_update, after the scene's hero): free mode's scenes in the world
+// (docs/multiplayer-modes.md 7, F7): the other players' heroes and cameras go on; null unless the players' code sets it
+using SceneHeroesHook = void (*)();
+extern SceneHeroesHook g_scene_heroes_hook;
 using FinaleCreditsHook = void (*)();
 extern FinaleCreditsHook g_finale_credits_hook;
 // orig: (host) the end menu's choice row (end_menu.cpp, 0x27fed8; docs/multiplayer-modes.md 15.8, F8 part 2): `pressed`
