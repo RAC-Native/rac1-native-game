@@ -1,0 +1,101 @@
+# RAC1: three and four heroes (design)
+
+Status: design, 2026-12-11. It follows [Two heroes](multi-hero.md), whose M0..M4 are done. The network build with two
+heroes is rac1 6344325 + rac-engine d955e15: 0 desyncs over a planet change, each window on its own player, about 60
+fps. This document says how the same machinery grows from one extra hero to up to three (four players). The aim is a
+co-op session of 3-4 machines over the network, each with its own full screen, as Daino asked for online play ("more
+players than the originals later", rac-engine docs/online.md).
+
+## 1. What two heroes taught, and what carries over
+
+Every rule that made two heroes work is per extra player. None of them assumes there is exactly one:
+
+| Piece (two heroes) | Where | For N players |
+|---|---|---|
+| Player 2's context: the kList ranges (pad, hero block, inventories, bolts, cameras, effect table, animation layers' pool and keys) swapped around its hero and camera stages | `g.ctx[kCount]`, `swap_player2` | one context per extra player; the swap takes the player's index |
+| Player 2's moby: a copy of moby 0 in a free slot, its pvars, its item mobys copied (`g.copies`) | `place_player2`, `g.moby` | one moby and one set of item copies per player; slots chosen avoiding every other player's |
+| The drawing's lay: player 2's whole context laid at `host_layout::MULTIHERO_FX` (64 KB), its mobys' links pointed there | `fx_shadow_begin/end` | one 64 KB area per extra player; 0x02390000..0x02440000 is free (704 KB): players 3 and 4 at 0x02390000 and 0x023a0000 |
+| The moby pass with the nearest living player's context (`g_moby_update_hook`) | `nearest_player` | nearest of N; the lazy swap goes from any player to any other through player 1 (P1 in place between, as now) |
+| Soft deaths: a lost hero put back beside a living one | `deaths_check` | beside the nearest living player; all lost = the original's level restart |
+| Scenes: extra heroes and their copies hidden in modes 2 and 6, put beside player 1 after | `park_begin`, `after_scene` | all extra players |
+| The isolation of the drawing (seed, moby records, pvars, collision, particles' bit, leak cuts) | `isolate_save/restore` | unchanged: it is about the drawing, not the player |
+| One drawing per machine (own view): the local player's cameras in for the drawing and the picture, the view block recomputed under player 1's camera, the picture's camera bytes put back (section 51) | `one_view`, `view_swap_one` | the local player's index instead of "player 2" |
+| HUD per player, the player part (R1PP) at join, the card, the clock, the sound driver's reset | dev_net_play | per guest: each guest's part becomes its player's context |
+| The sim hash's parts | `sim_parts` | a "pK:" part per player and range |
+
+Player 1 stays the game's own hero, in the EE addresses, as in two-hero mode. The others are contexts swapped in for
+their frame. This keeps single player byte-identical when the feature is off. It also keeps the change small: the
+context machinery already exists, it only gets an index.
+
+## 2. Costs
+
+Two heroes cost about 0.8 ms per frame on Daino's PC (section 47: player 2's frame, the moby pass's swaps, the
+isolation). Of that, player 2's own frame and the moby pass's context changes grow with each player; the isolation
+does not. Expected: about 0.5 ms more per extra player, so about 1.8 ms for four players, inside the 16.6 ms frame.
+The costs line (every 600 frames) gets one figure per player so this is measured, not guessed.
+
+The moby pass's swap is the part to watch: with N players, a pass that alternates between targets could swap often.
+The pass keeps one context in place and changes only when the next moby's nearest player differs (as now), and a
+swap from player j to player k goes through player 1. If the counts show many changes, the pass can be sorted by
+player (two passes over the list, the updates' order kept within each), but that changes the order of updates and
+would need its own determinism check. It is not the first step.
+
+## 3. Mobys and memory
+
+- **Moby slots.** Each extra player takes one moby plus its item copies (a handful: the weapon, the wrench, Clank's
+  pack). Levels keep about 256 free slots (the `[level] load` line of 7ba5bb1: 742 spawned, 256 free on Novalis), so
+  three extra players take well under 10% of them.
+- **The contexts.** About 30 KB each (the kList ranges, mostly the animation layers' keys), in host memory, not EE.
+- **The lay areas.** 64 KB each in the host part of EE memory (above 0x02000000, never the game's): MULTIHERO_FX for
+  player 2 as now, then 0x02390000 (player 3) and 0x023a0000 (player 4). host_layout.h gets the two constants.
+
+## 4. Network
+
+- **Slots.** Lockstep already carries one record per slot (`slot_count`). The driver "heroes" takes the slot count
+  from the session's players: the host is player 1, each guest the next free player number in join order (rac-engine
+  N0: PlayerId, "view v is player v's"). Up to 4.
+- **Join.** The transfer is the same for each guest (pages, card, clock, sound table). A guest that joins a running
+  game of three is placed at the next quiet frame of the host (mode 0, dialog idle), as now; the other guests receive
+  the same join tick and place the new hero at the same frame.
+- **Leave.** A guest that leaves keeps its hero idle until the next quiet frame, then its moby and item copies are
+  freed and its context dropped, at the same tick on every machine (the host sends the tick). Its player part is
+  written back on its own machine only (as now at the end).
+- **Own view.** Each machine shows its local player. A machine showing player k swaps player k's cameras for the drawing
+  and the picture; the view block is recomputed under player 1's camera on every machine (section 18-19).
+- **Desync check.** The parts get one entry per player and range; `RAC1_NET_PARTS` works unchanged.
+- **The engine's reliable channel** (rac-engine PR #1) carries more pieces at once with three guests; the joins should
+  be tested with three windowed guests (the stall of section 31 appeared only windowed).
+
+## 5. Rules for more than two
+
+- **Targeting**: nearest living player (unchanged rule).
+- **Pickups**: whoever touches them (unchanged: the moby pass's context decides).
+- **Deaths**: put back beside the nearest living player; all lost at once: the original's level restart for everyone.
+- **Scenes**: all extra heroes hidden; after the scene each one more than 8 units from player 1 is put beside it, at
+  small offsets so they do not stand inside each other.
+- **Level change**: all follow player 1 (the host's world), as now.
+- **Difficulty**: unchanged for now. Scaling enemies' health by player count is an option for later, behind a lobby
+  setting, off by default.
+
+## 6. Milestones
+
+| | What | Proof |
+|---|---|---|
+| **N1** | The refactor with no change of behaviour: `State` holds an array of extra players (context, moby, copies, lay area, counters) instead of player 2's fields, every function takes the player's index; `RAC1_MULTIHERO=2` is the array's one entry | the two-hero runs give the same hashes as 6344325 (net pv1 GOTO=2@600, local mirror/idle), and single player still has the reference RAM hash |
+| **N2** | Local three and four: `RAC1_MULTIHERO=3|4`, `RAC1_MULTIHERO_P3/P4=idle|mirror|pad[:n]`, views 1..4 locally | local runs with three and four heroes, mirror mode, two runs identical; KILL and GOTO recipes per player |
+| **N3** | Network with three and four machines: the slot count from the session, own view per machine, the parts per player | three and four headless processes, 0 desync over GOTO; three windowed guests join 5/5 |
+| **N4** | Join and leave during play | a guest leaves and another joins in the same session, 0 desync, the leaver's part written back |
+| **N5** | Local split screen for 2-4 (two-hero M5, now for N) | — |
+
+N1 must be its own commit, checked against the two-hero hashes before N2 starts. Everything stays in the debug tools
+(`src/_devtools`) with the switch off by default, as two-hero mode does.
+
+## 7. Open questions
+
+1. **Player-specific HUD elements** that keep EE addresses (two-hero 7.5) were solved for two by swapping in the HUD's
+   player; with four, only the local player's HUD is drawn, so nothing changes.
+2. **Sound listener**: each machine's local player's camera (as two-hero); a local split screen will need one listener,
+   probably player 1's.
+3. **Moving the record and the state sync into the engine** (rac-engine online.md, RAC3 online-mp.md step B): the
+   pad record and the state transfer are rac1's today. They should move into the engine once N3 shows they hold for
+   more than two machines, so RAC3 gets the tested form.

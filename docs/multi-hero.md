@@ -1534,3 +1534,14 @@ again and no such line appears, the writer is elsewhere (the drawing's own put-b
 
 Rerun requested: net pv1 `GOTO=2@600`, guest on own view, `RAC1_NET_PARTS=1200-1980`: 0 desyncs, and any "picture
 changed" lines.
+
+Result (6344325 + rac-engine d955e15): net pv1 `GOTO=2@600` with the guest on own view gave 0 desyncs through tick 2399
+on both machines. The guest logged one drop, at game frame 3409: 241 bytes in mode 6, the level exit. Windowed
+heroes-own: 0 desyncs, 59.5/59.9 fps, the guest's window follows player 2. This is the network build (build-net-stable).
+
+## 52. M4 done; next, more than two heroes
+
+M4's rules hold over the network across a planet change: soft deaths, the nearest player's targeting, pickups,
+scenes, the level change. The design for three and four heroes is [multi-hero-n.md](multi-hero-n.md). It needs no new
+machinery. Each piece above becomes per extra player: N1 makes that refactor with no change of behaviour, N2 adds local
+runs, N3 the network, N4 join and leave.
