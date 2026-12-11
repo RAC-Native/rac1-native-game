@@ -69,6 +69,7 @@ constexpr uint32_t kPad = 0x0013c940u, kPadSize = 0x350;  // pad 1 (pad_build.cp
 constexpr uint32_t kHero = 0x0013f350u, kHeroSize = 0x2310;
 constexpr uint32_t kHeroPosX = kHero + 0x80;  // (hero.h: pos, +0x80)
 constexpr uint32_t kMobySize = 0x100;
+constexpr uint32_t kAnim = 0x00186d40u, kAnimSize = 0x0018ecc0u - kAnim;  // (the animation layers' keys and pool, as kList)
 const Range kList[] = {
     {kPad, kPadSize, false, "pad 1 (its state, history)"},
     {kHero, kHeroSize, false, "the hero block"},
@@ -191,7 +192,13 @@ struct State {
     unsigned long long down_at[kMaxPlayers + 1] = {};  // (the game frame each player went down; 0 not down)
     uint8_t p1_flag = 0;                               // (player 1's respawn flag held back while it is down)
     bool all_down_told = false;
-    bool restart_pending = false;  // (every player down: player 1's flag given back, waiting for the original's restart)
+    bool restart_pending = false;
+    struct P1Hold {
+        bool on = false;
+        uint32_t m0 = 0;
+        std::vector<uint8_t> hero, anim, moby;
+    } p1_hold;                     // (S2: player 1's hero as it lay when down, put back each frame of its countdown)
+    bool down_hold = true;         // (RAC1_MULTIHERO_DOWN_HOLD, default on)  // (every player down: player 1's flag given back, waiting for the original's restart)
     // M4's nearest player (docs/multi-hero.md 36): RAC1_MULTIHERO_TARGET=nearest (default) | p1 (every moby with player 1)
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates (a number)
@@ -283,6 +290,20 @@ void copy_in(uint32_t a, std::vector<uint8_t>& buf, uint32_t n) {
             std::memcpy(buf.data() + i, p, k);
         }
         i += k;
+    }
+}
+// `buf` written at EE `a` (the accessors' page pointers as exchange does: the journals see the writes)
+void copy_out(uint32_t a, const std::vector<uint8_t>& buf) {
+    for (size_t i = 0; i < buf.size();) {
+        const uint32_t at = a + static_cast<uint32_t>(i);
+        const size_t n = std::min<size_t>(buf.size() - i, 0x1000u - (at & 0xfffu));
+        auto* p = static_cast<uint8_t*>(ee_ram_ptr_write(at, static_cast<uint32_t>(n)));
+        if (p == nullptr) {
+            for (size_t k = 0; k < n; ++k) sb(at + static_cast<uint32_t>(k), buf[i + k]);
+        } else {
+            std::memcpy(p, buf.data() + i, n);
+        }
+        i += n;
     }
 }
 void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
@@ -770,6 +791,7 @@ void deaths_countdown() {
         g.all_down_told = false;
         g.p1_flag = 0;
         for (unsigned long long& d : g.down_at) d = 0;
+        g.p1_hold.on = false;
         std::fprintf(stderr, "[multihero] game frame %llu: the level restarted: every player's countdown cleared\n", g.game_frame);
         return;
     }
@@ -781,14 +803,16 @@ void deaths_countdown() {
         std::fprintf(stderr, "[multihero] game frame %llu: player %d down: back in %llu frames if another player lives\n", g.game_frame,
                      n, g.countdown);
     };
-    if (p1_down) mark(1);
     bool alive = !p1_down && hero_view().health > 0;
-    for (Player& p : g.ex) {
-        if (p.moby == 0) continue;
-        if (ctx_lost(p)) mark(p.number);
-        else if (ctx_health(p) > 0) alive = true;
+    for (const Player& p : g.ex)
+        if (p.moby != 0 && !ctx_lost(p) && ctx_health(p) > 0) alive = true;
+    if (alive) {  // (marked only while someone lives: the last one down is the restart's, not a countdown's)
+        if (p1_down) mark(1);
+        for (const Player& p : g.ex)
+            if (p.moby != 0 && ctx_lost(p)) mark(p.number);
     }
     if (!alive) {  // (everyone down: the original's restart, player 1's flag given back)
+        g.p1_hold.on = false;
         if (!g.all_down_told) {
             g.all_down_told = true;
             std::fprintf(stderr, "[multihero] game frame %llu: every player down: the level restarts\n", g.game_frame);
@@ -799,7 +823,26 @@ void deaths_countdown() {
     }
     g.all_down_told = false;
     if (p1_down) {
-        if (flag1 != 0) sb(kRespawn, 0);  // (held back: no restart while someone lives)
+        // (its hero held as it lay when its flag came, the death's end: the death state left to run with its flag cleared
+        // each frame stands it up and lays it down again, s2b2. Its hero block, moby record and animation layers put back
+        // each frame after the updates: simulation bytes, the same on every machine; RAC1_MULTIHERO_DOWN_HOLD=0 off)
+        auto& h = g.p1_hold;
+        if (g.down_hold && flag1 != 0 && !h.on) {
+            h.m0 = lwu(OV(0x0015ffd8));
+            copy_in(kHero, h.hero, kHeroSize);
+            copy_in(kAnim, h.anim, kAnimSize);
+            if (h.m0 != 0) copy_in(h.m0, h.moby, kMobySize);
+            h.on = true;
+        } else if (h.on && h.m0 == lwu(OV(0x0015ffd8))) {
+            copy_out(kHero, h.hero);
+            copy_out(kAnim, h.anim);
+            if (h.m0 != 0) {
+                const uint32_t pv = lwu(h.m0 + 0x78);
+                copy_out(h.m0, h.moby);
+                sw(h.m0 + 0x78, pv);
+            }
+        }
+        if (lbu(kRespawn) != 0) sb(kRespawn, 0);  // (held back: no restart while someone lives)
         if (g.game_frame - g.down_at[1] >= g.countdown) {
             for (Player& q : g.ex) {  // (put back beside a living player: roles exchanged, as deaths_check)
                 if (q.moby == 0 || ctx_lost(q) || ctx_health(q) <= 0) continue;
@@ -808,6 +851,7 @@ void deaths_countdown() {
                 swap_player(q);
                 ++g.deaths[1];
                 g.down_at[1] = 0;
+                g.p1_hold.on = false;
                 std::fprintf(stderr, "[multihero] game frame %llu: player 1 back beside player %d after the countdown (%llu times)\n",
                              g.game_frame, q.number, g.deaths[1]);
                 break;
@@ -2582,6 +2626,7 @@ void players_frame(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_DEATH")) g.soft_death = std::strcmp(v, "level") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_COUNTDOWN")) g.countdown = std::strtoull(v, nullptr, 10);
+        if (const char* v = std::getenv("RAC1_MULTIHERO_DOWN_HOLD")) g.down_hold = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_TARGET")) g.target_nearest = std::strcmp(v, "p1") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_GOTO"); v != nullptr && std::strchr(v, '@') != nullptr) {
             g.goto_level = std::atoi(v);

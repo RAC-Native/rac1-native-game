@@ -265,6 +265,20 @@ Changed after them:
 - The parts lines after a placing come after the first and after each one on another level, not after a restart of
   the same level.
 
+Runs of 1fcc3e5 (PC): s2a2 and s2c2 right (one "every player down", one "the level restarted", the KILL once);
+s2b2's countdown right (die 1679, down 1787, back beside player 2 at 2387, no restart, no fade), but player 1's hero
+did not stay down: its state stayed 0x3d (61) with health 0 while it stood up swinging, lay down and stood again (the
+death state's end, run again each frame with the flag cleared). One stray "player 1 down" line one frame before the
+restart (s2c2: player 1's own flag came with no one alive, and was marked before the all-down branch).
+
+Changed after them:
+- Player 1 held down: when its flag comes while someone lives, its hero block, its moby record (its pvars word kept) and
+  the animation layers (0x186d40..0x18ecc0, as kList) are kept, and put back each frame of its countdown after the
+  updates, before the flag is cleared; the revive or the restart ends it. `RAC1_MULTIHERO_DOWN_HOLD=0` turns it off.
+- A player is marked down only while another lives (the last one down is the restart's).
+- The split HUD with `RAC1_MULTIHERO_SHARED=0` shows no HUD in player 2's half either: not S1's; bisect against f7ba4a8
+  (where 12.18 of multi-hero-n.md confirmed it) requested.
+
 ### F0's first results (rac1 18ba6fa; runs f0 and f0b, headless, Veldin, Novalis, Aridia)
 
 The game list has 47 items, the level list 11 (each in 20 level copies). What changed, and the first reading:
