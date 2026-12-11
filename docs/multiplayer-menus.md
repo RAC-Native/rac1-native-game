@@ -457,6 +457,9 @@ frame (the root's rows) to their last (its places); the root comes back by playi
   (`mp_menu_page_back`, as Updates and Exit in `graphics_menu_back`). Without it, coming back from Load Game left the
   row empty (PC run on ae69aac: slot 1 held at 0x11's off-screen pose, box -153,124), because a page below the root's
   own children gives slot 1 its own set.
+- **Choices that end on the root** (Host, Join, Local): their entries open the root page forward, which plays the
+  root's sets to their last frame, every row off the screen (PC run g1d on ae69aac: rows gone, the page still taking
+  input). `mp_menu_page_forward` plays the root's sets back to their first frame instead, as a return does.
 - **The column**: each button's moby is raised (`mp_menu_title_frame`, before the mobys' update) so the six rows sit
   49.5 apart in a column centred on the 448 high screen (from y 83 with six rows; computed from the rows present). The
   lift is whole on the root page and nothing on the others, in between over a page change's 12 frames, so the boxes still

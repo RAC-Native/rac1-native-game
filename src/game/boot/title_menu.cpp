@@ -136,6 +136,7 @@ static void menu_probe_sweep();  // (testing: below)
 void mp_menu_title_frame(uint32_t mobys, float base_z, float root);
 void mp_menu_page_leave(uint32_t cur, uint32_t to);
 void mp_menu_page_back(uint32_t cur, uint32_t to, uint32_t mobys);
+void mp_menu_page_forward(uint32_t cur, uint32_t to, uint32_t mobys);
 
 // The main menu's frame (mode 3): the closing countdown then back to the title (mode 0), the
 // start of a state, the memory card's screens asked (0x15eeb4 & 1), a page change (12 frames of
@@ -205,6 +206,7 @@ void title_menu_update() {
         }
         if (back) graphics_menu_back(cur, to, MOBYS);  // enhancement: leaving our pages, the parent's boxes
         if (back) mp_menu_page_back(cur, to, MOBYS);   // enhancement: the Multiplayer button back in its row (G1)
+        if (!back) mp_menu_page_forward(cur, to, MOBYS);  // enhancement: our choices back on the root, its rows played in (G1)
         if (!back) graphics_menu_forward(cur, to, MOBYS);    // enhancement: New Game's second window, the boxes held
         const uint32_t shown = lwu(MS + 4);
         sw(MS, 1);

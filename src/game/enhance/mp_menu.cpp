@@ -341,6 +341,23 @@ void mp_menu_page_back(uint32_t cur, uint32_t to, uint32_t mobys) {
     swc1(m + 0x58, -1.0f);
 }
 
+// orig: (none) — enhancement: G1, a page change of the main menu forward from `cur` to `to` (title_menu_update, after the
+// mobys' animations are set to play forward): our pages' choices that end on the root page (Host, Join, Local) open it
+// forward, which would play the root's sets from their first frame to their last, the boxes' places off the screen
+// (PC run g1d on ae69aac: every row gone, the page still taking input). The root is entered by playing its sets back
+// to their first frame instead, as the game does coming back to it
+void mp_menu_page_forward(uint32_t cur, uint32_t to, uint32_t mobys) {
+    if (to != static_cast<uint32_t>(ROOT_PAGE) || !mp_menu_is_page(cur)) return;
+    for (uint32_t i = 0; i < 0xe; ++i) {
+        const uint32_t m = lwu(mobys + i * 4);
+        if (m == 0) continue;
+        const uint32_t set = lwu(ROOT_PAGE + i * 4);
+        const uint32_t seq = lwu(lwu(m + 0x24) + 0x48 + set * 4);
+        moby_set_anim(m, set, static_cast<int32_t>(lbu(seq + 0x10)) - 1);
+        swc1(m + 0x58, -1.0f);
+    }
+}
+
 void mp_menu_set_hooks(const MpMenuHooks& h) { g_hooks = h; }
 bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != nullptr; }
 
