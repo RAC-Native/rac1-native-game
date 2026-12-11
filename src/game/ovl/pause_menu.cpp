@@ -33,6 +33,9 @@ namespace rac1 {
 
 // (graphics.cpp's, declared here: the headers of src/game are the generated code's fingerprint) the GPU / Renderer rows' restart popup
 bool graphics_restart_choice(uint32_t w);
+// (mp_menu.cpp's) the pause menu's Multiplayer page: its list's entries and its choice (docs/multiplayer-menus.md 6, G4)
+void mp_menu_list_frame(uint32_t w);
+bool mp_menu_choice(uint32_t w);
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
@@ -517,6 +520,7 @@ int32_t menu_save_entry_focus(uint32_t w) {
 // selection or the widgets above / below.
 // orig: 0x00278840
 int32_t menu_button_update(uint32_t w) {
+    mp_menu_list_frame(w);  // enhancement: the Multiplayer page's entries follow the state (mp_menu.cpp; else nothing)
     const uint32_t page = lwu(MS + 4);
     const bool focused = lwu(page + 0x40) == w;
     if (lh(lwu(w + 0x34)) != 0) {
@@ -571,6 +575,7 @@ int32_t menu_button_update(uint32_t w) {
             case 3:
                 update_notice_choice(w);  // enhancement: the update notice's Skip Version
                 graphics_restart_choice(w);  // enhancement: the restart popup's Restart Now
+                mp_menu_choice(w);  // enhancement: the Multiplayer page's choice (mp_menu.cpp)
                 page_go();
                 break;
             case 4:

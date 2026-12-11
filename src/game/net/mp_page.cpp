@@ -9,6 +9,7 @@
 #include <imgui.h>
 #include <platform/platform.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
+#include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
 
 #include <algorithm>
 #include <cfloat>
@@ -283,6 +284,52 @@ void script_step(unsigned long long frames) {
 
 bool page_open() { return g_open; }
 namespace {
+// ---- G4: the pause menu's Multiplayer page (src/game/enhance/mp_menu.cpp) ----
+// its state, read by the menu at the game thread; its choice applied at the next page_pad
+std::atomic<int32_t> g_menu_choice{-1};
+bool g_menu_reopen = false;  // (a change of mode while open: closed this frame, opened again at the next)
+MpMenuState menu_state() {
+    Lobby& p = lobby();
+    const LobbyState st = p.lobby->state();
+    if (st == LobbyState::kIdle || st == LobbyState::kEnded) return MpMenuState::kOff;
+    if (!p.lobby->is_host()) return MpMenuState::kGuest;
+    return p.open_free ? MpMenuState::kFree : MpMenuState::kTogether;
+}
+void menu_choose(int32_t c) { g_menu_choice.store(c, std::memory_order_relaxed); }
+const bool g_menu_hooks_set = [] {
+    MpMenuHooks h;
+    h.state = menu_state;
+    h.choose = menu_choose;
+    mp_menu_set_hooks(h);
+    return true;
+}();
+// orig: (none) — the choice made in the pause menu: off closes this game to friends, together / free open it (closed
+// first when open in the other mode), a guest's leave leaves
+void menu_choice_apply() {
+    if (g_menu_reopen) {
+        g_menu_reopen = false;
+        do_open();
+        return;
+    }
+    const int32_t c = g_menu_choice.exchange(-1, std::memory_order_relaxed);
+    if (c < 0) return;
+    const MpMenuState st = menu_state();
+    if (c == 0 || c == 3) {
+        if (st != MpMenuState::kOff && (c == 3) == (st == MpMenuState::kGuest)) do_close_or_leave();
+        return;
+    }
+    if (st == MpMenuState::kGuest) return;  // (only the host opens: a guest's page offers no such entry)
+    const bool free_mode = c == 2;
+    if (st != MpMenuState::kOff) {
+        if ((st == MpMenuState::kFree) == free_mode) return;  // (already so)
+        do_close_or_leave();
+        lobby().open_free = free_mode;
+        g_menu_reopen = true;
+        return;
+    }
+    lobby().open_free = free_mode;
+    do_open();
+}
 std::atomic<bool> g_cursor_wanted{false}, g_session_on{false};
 }  // namespace
 bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed); }
@@ -296,6 +343,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     g_lobby_pumped = false;
     prefs_read();
     script_step(game_frame);
+    menu_choice_apply();
     {  // (the save chosen on the title is for the join it was made for: dropped once back offline in a game, not while U2
        // travels to the host's planet)
         Lobby& p = lobby();

@@ -1402,6 +1402,7 @@ uint32_t exit_menu_page();
 uint32_t exit_menu_root_widget();
 uint32_t exit_menu_slot();
 uint32_t exit_menu_set();
+uint32_t mp_menu_page();  // (mp_menu.cpp's)
 
 // orig: (none) — enhancement (graphics.h)
 void graphics_set_monitors(std::vector<std::string> names) {
@@ -1541,7 +1542,7 @@ void graphics_menu_back(uint32_t cur, uint32_t to, uint32_t mobys) {
         swc1(mx + 0x58, -1.0f);
     }
     if (cur != PAGE && cur != DPAGE && cur != RPAGE && cur != POP_PAGE && cur != POP2_PAGE && cur != advanced_page() && cur != controls_page() && cur != language_page() && cur != mods_page() && cur != bug_fixes_page() && cur != update_notice_page() && cur != updates_page() &&
-        cur != exit_menu_page()) return;
+        cur != exit_menu_page() && cur != mp_menu_page()) return;
     boxes_hold(to, mobys);
 }
 

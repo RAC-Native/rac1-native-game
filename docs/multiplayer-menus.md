@@ -405,3 +405,21 @@ page, the Vendor page and the joined / left banners drew nothing without it. Now
 overlay stay behind `--debug-tools` (`g_menu`). An ImGui frame is drawn only while a page is open, the room's pause or
 Vendor page is up, or a session is on (its banners); otherwise nothing changes. The lobby is pumped by
 `dev_menu_poll` without the debug menu too.
+
+### G4: the pause menu's Multiplayer entry (built)
+
+`src/game/enhance/mp_menu.{h,cpp}`. The pause menu's Options list gets **Multiplayer** after Advanced (the main menu's
+Options does not: G1 is its button). It opens a page of ours, a copy of the Options page (title, help label, picture,
+list) in EE block MPM (0xde000..0xdf000, unused low memory below the level mods' 0xdf000), texts 0x7900.. in five
+languages:
+
+- alone or hosting: **Off** / **Open: together** / **Open: free**, the current one selected. Cross gives the choice to the
+  multiplayer code and goes back to Options. Off closes the game to friends (they go on alone); together / free open it
+  (from the other mode: closed, then opened again in this one at the next frame).
+- a guest: **Leave** alone; only the host opens or closes the game.
+
+The list follows the state while shown (`mp_menu_list_frame`, at `menu_button_update`'s start); the choice is
+`mp_menu_choice` (action 3, as the restart popup's). The multiplayer code gives `MpMenuHooks` (state, choose) from
+`mp_page.cpp`; the choice is applied at the next game frame (`menu_choice_apply` in `page_pad`). Without the multiplayer
+code, or with the enhancements off, nothing is added. The log says `[mp] pause menu: the Multiplayer page built` and
+`[mp] pause menu: Multiplayer <choice> chosen`.

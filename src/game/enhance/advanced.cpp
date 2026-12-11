@@ -46,6 +46,11 @@
 namespace rac1 {
 
 uint32_t exit_menu_text(int32_t id);  // (exit_menu.cpp's: the headers of src/game are the generated code's fingerprint)
+// (mp_menu.cpp's: the pause menu's Multiplayer page, docs/multiplayer-menus.md 6, G4)
+uint32_t mp_menu_pause_install(uint32_t parent);
+int32_t mp_menu_entry_text();
+int32_t mp_menu_entry_help();
+uint32_t mp_menu_text(int32_t id);
 
 bool g_advanced_disabled = false;
 
@@ -469,6 +474,8 @@ void advanced_menu_install() {
     const uint32_t language = language_page_install(front ? static_cast<uint32_t>(MAIN_OPTIONS_PAGE) : static_cast<uint32_t>(OPTIONS_PAGE), front);
     if (front) mods_page_install(MAIN_OPTIONS_PAGE);  // (the main menu's alone; none without mods: mods_menu.h)
     if (front) bug_fixes_page_install(MAIN_OPTIONS_PAGE);  // (the main menu's alone: global settings, bug_fixes.h)
+    // the pause menu's Multiplayer page (G4: built with the multiplayer code alone; 0 without it)
+    const uint32_t multiplayer = front ? 0u : mp_menu_pause_install(OPTIONS_PAGE);
     sw(PAGE + 0x40, ROWS_WIDGET);
     for (uint32_t i = 0; i < 14; ++i) {
         const uint32_t slot = PAGE + 0x44 + i * 4;
@@ -553,6 +560,19 @@ void advanced_menu_install() {
                 sw(pic, PICTURE_SECTOR + PIC_PLACEHOLDER);  // our picture
                 sw(pic + 4, 1);
                 pic += 8;
+                if (multiplayer != 0 && n + 6 <= 16) {  // (Multiplayer, G4; the pictures' table holds 16)
+                    sh(d, static_cast<uint32_t>(mp_menu_entry_text()));
+                    sh(d + 2, 3);
+                    sw(d + 4, multiplayer);
+                    sh(d + 8, 0);
+                    sh(d + 0xa, 0);
+                    d += 0xc;
+                    sw(h, static_cast<uint32_t>(mp_menu_entry_help()));
+                    h += 4;
+                    sw(pic, PICTURE_SECTOR + PIC_PLACEHOLDER);
+                    sw(pic + 4, 1);
+                    pic += 8;
+                }
             }
             ee_copy(d, src + static_cast<uint32_t>(i) * 0xc, 0xc);
             sw(h, lwu(help_src + static_cast<uint32_t>(i) * 4));
@@ -578,6 +598,7 @@ uint32_t advanced_text(int32_t id) {
     if (const uint32_t s = mods_text(id)) return s;
     if (const uint32_t s = bug_fixes_text(id)) return s;
     if (const uint32_t s = exit_menu_text(id)) return s;
+    if (const uint32_t s = mp_menu_text(id)) return s;
     if (const uint32_t s = level_slots_text(id)) return s;
     if (const uint32_t s = quick_rings_text(id)) return s;
     if (id < TEXT_FIRST || id >= TEXT_FIRST + T_COUNT) return 0;
