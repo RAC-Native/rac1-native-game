@@ -1157,6 +1157,7 @@ struct SplitCompose {
 };
 SplitCompose g_split;
 bool g_split_overlay_off = false;
+bool g_split_shadows_on = false;  // (the update's mrp_shadows_begin_frame argument: each split view's drawing starts the same)
 
 // Options > Graphics > Render Resolution: the MRP's 3D (world, sky, mobys) drawn into a buffer of its own at a
 // fraction of the window's resolution (0.5 .. 2), then put on the window - its colour scaled (linear), its depth (nearest: the
@@ -3492,7 +3493,8 @@ int main(int argc, char** argv) {
                                       (lw(OV(0x0015f5c4)) != 5 || (lw(OV(0x001ca4c8)) == 0 && !ee_thread_suspended()));
                     g_moby_mrp_skip_verify = g_moby_mrp_skip && s_mrp_skip_mode == 2;
                     // the MRP's drop shadows: the shadow pass's data captured on a frame the MRP draws (whatever the skipping; the boot's title loop too)
-                    mrp_shadows_begin_frame(mrp_moby_ready() && (!boot_active() || boot_in_title()) && !exiting && movie_hw_shown(mw0, mh0) == nullptr);
+                    g_split_shadows_on = mrp_moby_ready() && (!boot_active() || boot_in_title()) && !exiting && movie_hw_shown(mw0, mh0) == nullptr;
+                    mrp_shadows_begin_frame(g_split_shadows_on);
                 }
     #ifdef RAC1_DEVTOOLS
                 if (die_at >= 0 && static_cast<long long>(game_frame) == die_at && !exiting && !ee_thread_suspended()) {
@@ -4918,7 +4920,21 @@ int main(int argc, char** argv) {
                 g_split.take(1, views);
                 static FrameDraw split_fd;
                 for (int v = 2; v <= views; ++v) {
-                    if (!rac1::g_split_view_hook(v, true)) continue;  // (no such view now: its part stays dark)
+                    // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
+                    // and chained notes, the shadows' capture start empty and the moby scene is decoded after it. Without that the
+                    // views' notes piled up on the frame's: from the third view on the world's notes named a buffer the view had
+                    // overwritten, the MRP world fell back to walking the chain and hung in particles_vu1, multi-hero-n.md 12.8)
+                    // (and the game's own projection back first, as before an update: the frame's prepare widened it in EE
+                    // memory, and the view's render_frame then computed player 1's view block (render_view_setup, which the
+                    // simulation reads) from the widened projection: the runs parted from the unsplit one, 12.8. The view's
+                    // prepare widens it again)
+                    render_view_projection_undo();
+                    mrp_shadows_begin_frame(g_split_shadows_on);
+                    mrp_scene_begin_frame();
+                    rac1::mrpw::scene_begin_update();
+                    const bool drawn = rac1::g_split_view_hook(v, true);
+                    mrp_scene_end_frame();
+                    if (!drawn) continue;  // (no such view now: its part stays dark)
                     prepare(split_fd, false);
                     draw(split_fd);
                     g_split.take(v, views);

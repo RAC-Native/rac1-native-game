@@ -398,3 +398,39 @@ Reruns requested:
 | m | `RAC1_MULTIHERO=4`, P2..P4 `walk`, `SPLIT=4`, `RAC1_CHAIN_LOG=1` | four quarters, no hang; fps and the costs line |
 | m1 | `RAC1_MULTIHERO=3`, P2, P3 `walk`, `SPLIT=3` | three parts (the fourth dark), no hang |
 | n | the sim hashes of (l) against `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_ISOLATE=1` (no split) | equal at 600, 1200, 1800 |
+
+### 12.8 Runs of be8374d: each view is an update for the MRP's notes, and draws under the game's own projection
+
+`rbe_report.txt`. (l) `SPLIT=2` ran at 59.9 fps (drawing 1.325 ms, undone 0.291 ms). The chain log of (m) shows the
+views now take turns in the two buffers (002f4000 / 004b4000, each chain's 0x1611c4 the one before's end), and
+(m) `SPLIT=4` still hung at about frame 26, (m1) `SPLIT=3` at about 31. So the buffers were not the cause.
+(n) against the unsplit run with the isolation: equal at 0 and 600, different at 1200; the parts lines are equal
+until frame 781, where p1:13f350, p2:13f350, p2:17a680, the seed and three moby groups part.
+
+**The hang.** The host starts each update by emptying the MRP's notes of it: the moby scene (`mrp_scene_begin_frame`,
+decoded after the update by `mrp_scene_end_frame`), the world passes' chain ranges and chained notes
+(`mrpw::scene_begin_update`) and the drop shadows' capture (`mrp_shadows_begin_frame`). The split views' drawings
+ran with none of that, so their notes piled up on the frame's. With two views the frame's pass ranges lay in the
+other buffer, outside the view's chain, and did no harm. From the third view on, the view's chain is in the frame's
+buffer, and the frame's world notes name places in it the view has overwritten. The chained world then refused its
+notes, the MRP world fell back to walking the whole chain (`scene_build_run` with chained false, the stack of 12.7),
+and that walk hung in particles_vu1. Now the host does those three steps around each view's hook as it does around
+an update.
+
+**The parting (n).** The frame's prepare widens the game's projection in EE memory (`render_view_projection`: the fov
+tangent 0x16caf0 and the matrices from `projection_setup`), journaled and put back before the next update
+(`render_view_projection_undo`). The split views' `render_frame` ran after that prepare, with the widened projection.
+Their Render stage hook computes player 1's view block again at the end (`render_view_setup`, section 19 of
+multi-hero.md), and that block, which the simulation reads through `point_on_screen`, was then the widened one. The
+next update's undo puts the projection back but not the block. So the simulation tested points against a wider screen
+than in the unsplit run; that changes something only near the screen's edges, which fits a parting after some 780
+equal frames. Now the host puts the game's projection back before each view (the view's own prepare widens it again
+for its picture), so the view draws as the frame's own drawing did, and the block it leaves is the unsplit run's.
+This also makes the views' game-projected 3D (the particles) match their pictures, which narrow it by the widening.
+
+Both are likely causes found by reading, not proven ones. A known gap stays: a frame that builds no chain of its own
+walks the chain before it (0x1611c4, MobySkipsMemo). With three or more views that chain's buffer may hold a later
+view. That needs a frame with no chain right after a split frame; split is off on fades, menus and scenes, and the
+chain log shows such frames only around level starts.
+
+Reruns requested: (l), (m), (m1), (n) as in 12.7.
