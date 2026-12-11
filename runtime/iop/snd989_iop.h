@@ -48,6 +48,10 @@ extern void (*g_snd989_bank_filter)(std::vector<uint8_t>& bank);
 int snd989_iop_active_sounds();
 // orig: (host) testing, net play: the game's IOP as text (its 989snd's clock, handlers, voices; multi-hero-n.md 14.20)
 std::string snd989_iop_describe();
+// orig: (host) testing, net play: the game's IOP traced (each command with its 6 words and reply " c<id>(..)=<r>", each
+// vsync " v", each handler that ended in it " d<handle>"), and the text so far taken (multi-hero-n.md 14.23)
+void snd989_iop_net_trace(bool on);
+std::string snd989_iop_net_trace_take();
 
 // Host, network play (src/_devtools/dev_net_play.cpp): what the game reads from its IOP (a play's handle, a sound still
 // playing, a stream's status) depends on the IOP's whole history, which the state transfer does not carry; two machines

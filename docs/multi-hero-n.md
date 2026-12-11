@@ -1310,3 +1310,18 @@ came before it. So the hash of 840 included the join of 841, done by different c
 serving) and on the other guests (`kMsgJoin`). The checksum now comes first: the hash of tick N is the state after
 tick N on every machine, before any join at N+1. Whatever the join itself leaves different shows at the next
 checksum tick (900 here; A left there without reporting it, so runs where the old guests stay show it).
+
+### 14.23 Runs of 8540b30: the streams are not it; the IOP's commands traced
+
+y5 (A leaves at 900, B joins at 811) parted at 3300, ~2490 ticks after the join, only in `iop`; every part and IOP
+line equal through 3240. At 3300 the same handlers and the same stream on both, but the host with one voice more
+alive (slot 1) and one allocation more (233 against 232). Between 3240 and 3300 several handles of sound 0xd6 ended
+and 0xb4 (sound 0x2c) started. The streams, the same on both, are not the cause.
+
+Either the IOP was given something else on one machine (a command, or its words), or the same commands met another
+state (a voice's release ending on another vsync). `RAC1_NET_IOP_TRACE=<from>-<to>` now traces the game's IOP
+(`snd989_iop_net_trace`, runtime/iop/snd989_iop.cpp): each command with 6 argument words and its reply
+(` c<id>(a0,..,a5)=<reply>`), each vsync (` v`), and after each vsync the handlers that ended in it (` d<handle>`,
+`Player::SetNetDoneLog`). At the start of each tick in the range it prints `[net] tick N iop: ...`, what the IOP was
+given and did in tick N's game frame and vsync. The first tick whose lines differ between two machines shows whether
+a command differs (then its sender is found from its id) or the same commands end handlers on other vsyncs.

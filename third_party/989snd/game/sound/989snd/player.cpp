@@ -33,6 +33,7 @@ void Player::Tick(s16Output* stream, int samples, s16* multi, int channels, floa
         bool done = it->second->Tick();
         if (done) {
           // fmt::print("erasing handler\n");
+          if (mNetDone != nullptr) mNetDone->push_back(it->first);  // rac1: SetNetDoneLog
           mHandleAllocator.FreeId(it->first);
           it = mHandlers.erase(it);
         } else {

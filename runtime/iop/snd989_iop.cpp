@@ -83,7 +83,22 @@ snd::BankHandle bank_of(Iop& io, uint32_t h) {
 }
 
 // orig: (host) the IRX's command dispatch 0x15d4, on the argument words copied from the EE
+// testing, net play (snd989_iop_net_trace): the game's IOP's commands (id, 6 words, reply), its vsyncs and the handlers
+// that ended, as text, taken by snd989_iop_net_trace_take (rac1 docs/multi-hero-n.md 14.23)
+bool g_net_trace = false;
+std::string g_net_trace_text;
+std::vector<u32> g_net_done;
+int32_t command_of(Iop& io, uint32_t id, const uint32_t* a);
 int32_t command(Iop& io, uint32_t id, const uint32_t* a) {
+    const int32_t r = command_of(io, id, a);
+    if (__builtin_expect(g_net_trace, false) && !io.mirror) {
+        char b[112];
+        std::snprintf(b, sizeof b, " c%x(%x,%x,%x,%x,%x,%x)=%x", id, a[0], a[1], a[2], a[3], a[4], a[5], static_cast<uint32_t>(r));
+        g_net_trace_text += b;
+    }
+    return r;
+}
+int32_t command_of(Iop& io, uint32_t id, const uint32_t* a) {
     snd::Player& p = *io.player;
     if (trace() && !io.mirror && id != 0x09 && id != 0x19 && id != 0x21 && id != 0x32)
         std::fprintf(stderr, "[989snd] cmd 0x%x %08x %08x %08x %08x\n", id, a[0], a[1], a[2], a[3]);
@@ -583,6 +598,30 @@ void snd989_iop_stop() {
 
 void snd989_iop_render(int16_t* out, int frames, int16_t* multi, int channels, float* hp, float* hp_multi) {
     render(game(), out, frames, multi, channels, hp, hp_multi);
+    if (__builtin_expect(g_net_trace, false)) {
+        g_net_trace_text += " v";
+        for (u32 h : g_net_done) {
+            char b[16];
+            std::snprintf(b, sizeof b, " d%x", h);
+            g_net_trace_text += b;
+        }
+        g_net_done.clear();
+    }
+}
+
+void snd989_iop_net_trace(bool on) {
+    Iop& io = game();
+    std::scoped_lock lock(io.render_lock);
+    g_net_trace = on;
+    if (io.player) io.player->SetNetDoneLog(on ? &g_net_done : nullptr);
+    g_net_trace_text.clear();
+    g_net_done.clear();
+}
+
+std::string snd989_iop_net_trace_take() {
+    std::string s;
+    s.swap(g_net_trace_text);
+    return s;
 }
 
 void snd989_movie_add_multi(int16_t* multi, int channels, const int16_t* movie, int movie_frames, float gl, float gr) {

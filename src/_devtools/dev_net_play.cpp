@@ -421,6 +421,29 @@ void ring_at_tick(uint32_t tick) {
 uint64_t g_vsyncs_last = 0;
 uint32_t g_vsyncs_tick = ~0u;
 unsigned long long g_vsyncs_odd = 0;
+// testing: RAC1_NET_IOP_TRACE=<from>-<to>: the game's IOP traced (snd989_iop_net_trace), printed at the start of each tick
+// in the range: "[net] tick N iop:" and what the IOP was given and did since the start of tick N-1 (its game frame and
+// vsync): two machines' lines are the same while their IOPs are (multi-hero-n.md 14.23)
+void iop_trace_at(uint32_t tick) {
+    static int on = -1;
+    static uint32_t from = 0, to = 0;
+    if (on < 0) {
+        const char* e = std::getenv("RAC1_NET_IOP_TRACE");
+        on = e != nullptr && std::strchr(e, '-') != nullptr ? 1 : 0;
+        if (on != 0) {
+            from = static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
+            to = static_cast<uint32_t>(std::strtoul(std::strchr(e, '-') + 1, nullptr, 10));
+        }
+    }
+    if (on == 0) return;
+    static bool tracing = false;
+    if (!tracing && tick + 1 >= from && tick <= to) snd989_iop_net_trace(true), tracing = true;
+    if (!tracing) return;
+    const std::string t = snd989_iop_net_trace_take();
+    if (tick >= from + 1 && tick <= to + 1) std::printf("[net] tick %u iop:%s\n", tick - 1, t.c_str());
+    if (tick > to) snd989_iop_net_trace(false), tracing = false, on = 0;
+}
+
 void vsyncs_check(uint32_t tick) {
     const uint64_t v = host_vsyncs();
     if (g_vsyncs_tick != ~0u && tick == g_vsyncs_tick + 1 && v - g_vsyncs_last != 1 && ++g_vsyncs_odd <= 20)
@@ -1215,6 +1238,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     apply_records(all, ls.slot_count(), g.driver);
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
     vsyncs_check(tick);   // (testing: the game's IOP steps of each game frame, multi-hero-n.md 14.18)
+    iop_trace_at(tick);   // (testing: RAC1_NET_IOP_TRACE, 14.23)
     if (uint32_t ra = 0; g.driver == NetDriver::kHeroes && ring_on(ra)) dev_multi_hero_query_tick(tick);
     if (g.clock_base != 0) {  // (the clock the game reads this tick: the same on every machine)
         if (!g.clock_taken) g.clock_before = g_host_clock_fixed, g.clock_taken = true, g_host_clock_utc = true;

@@ -45,7 +45,8 @@ Changes from upstream:
   are the same with or without them.
 - `common/synth.*`, `989snd/player.*`, (rac1, testing) net play's view of the game's IOP: `Synth::NetDescribe` (the live
   voices, the allocator's clock, the voices' slots) and `Player::NetDescribe` (the handlers' clock, each handle with its
-  sound id, the synth's), as text two machines compare (rac1 docs/multi-hero-n.md 14.20); nothing they play changes.
+  sound id, the synth's), as text two machines compare (rac1 docs/multi-hero-n.md 14.20) and `Player::SetNetDoneLog` (each handler
+  that ends, 14.23); nothing they play changes.
 - Not taken: `fakeplayer`, `sndplay` (a command-line player), `common/flava.h` (Jak 3).
 - Shims for what the code used from the rest of OpenGOAL: `common/util/Assert.h`,
   `common/log/log.h`, `fmt/format.h` (the few `fmt::format` / `fmt::print` calls),
