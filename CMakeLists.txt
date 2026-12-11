@@ -152,7 +152,7 @@ if(RAC1_MOVIES)
         message(STATUS "Movies: libavcodec not found (pkg-config): the game's movies are skipped")
     endif()
 endif()
-set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif vu1=rac1 iop=rac1 movie=rac1 gs_emu=rac1)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
+set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif vu1=rac1 iop=rac1 movie=rac1 gs_emu=rac1 disc=rac1)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
 set(RAC_KNOB_EE_SESSION 1)          # (the custom-level session RAM, the bridge guard's scratchpad switch, ee_journal_unsaved)
 if(RAC1_INLINE_HELPERS)             # (the accessors: 2 forced inline, 1 declared inline, 0 as they were; RAC1_INLINE_HELPERS /
     set(RAC_KNOB_EE_ACCESSORS 2)    # RAC1_ACCESSORS_INLINE choose, as before)
@@ -305,7 +305,6 @@ endif()
 
 add_library(rac1_runtime STATIC
     runtime/kernel/ee_copy.cpp
-    runtime/kernel/disc.cpp
     runtime/kernel/mods.cpp
     src/io/asset_paths.cpp  # (the run-time data's root: RAC1_ASSETS, assets.txt, assets/)
     runtime/kernel/bootstrap.cpp
