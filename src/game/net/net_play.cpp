@@ -1,11 +1,10 @@
-// src/_devtools/dev_net_play.cpp - rac1 over the network (dev_net_play.h). Host code, no game function.
-#include "dev_net_play.h"
-#include "dev_multi_hero.h"
+// src/game/net/net_play.cpp - rac1 over the network (net_play.h). Host code, no game function.
+#include <game/net/net_play.h>
+#include "players.h"
 
 #include <runtime/gs/gs_memory.h>
 #include <runtime/iop/snd989_iop.h>
 
-#include <imgui.h>
 
 #include <algorithm>
 #include <atomic>
@@ -38,14 +37,14 @@
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 
-#include "dev_menu.h"
-#include "dev_net_lobby.h"
 
 namespace rac1 {
 uint64_t host_vsyncs();  // (orig_main.cpp)
 }  // namespace rac1
 
-namespace rac1::devtools {
+namespace rac1::mp {
+
+AutoFrameHook g_auto_frame = nullptr;
 
 namespace {
 
@@ -77,7 +76,7 @@ enum : uint32_t {
                                          // u8 count, then per part u8 player, u32 size, the part (docs/multi-hero-n.md 10).
                                          // Every machine starts each extra player from the same part. An older guest ignores it
     kMsgHeroes,                          // host -> a newcomer (a block), drop-in, heroes only, before kMsgDone: the extra
-                                         // players' state outside EE memory at the join's tick (dev_multi_hero_net_state)
+                                         // players' state outside EE memory at the join's tick (players_net_state)
     kMsgJoin,                            // host -> the other guests (a block), drop-in, before the join's tick is complete:
                                          // u32 the tick, u32 the member, u32 n + n bytes of sound table, then a kMsgParts body (the
                                          // newcomer's part): what every machine does at that tick (docs/multi-hero-n.md 14)
@@ -174,9 +173,9 @@ void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driv
                 pk[0] = static_cast<uint8_t>(~x[0]);
                 pk[1] = static_cast<uint8_t>(~x[1]);
                 for (int i = 0; i < 4; ++i) pk[2 + i] = static_cast<uint8_t>(x[2 + i] ^ 0x7f);
-                dev_multi_hero_net_present(player, (x[6] & 0x80) != 0);
+                players_net_present(player, (x[6] & 0x80) != 0);
             }
-            dev_multi_hero_net_packet(player, pk);
+            players_net_packet(player, pk);
         }
     }
     int32_t look[4] = {};
@@ -220,7 +219,7 @@ struct Play {
     uint64_t expect_hash = 0;
     std::vector<uint8_t> sound_table;  // the host's sound table (kMsgDone's tail: snd989_iop_net_reset)
     bool waited_quiet = false;         // the host played on, waiting for a quiet frame to send the state
-    unsigned long long game_frame = 0;  // this machine's game frame now (dev_net_game_frame's)
+    unsigned long long game_frame = 0;  // this machine's game frame now (net_game_frame's)
     unsigned long long send_after = 0;  // the guest: no hashes sent before this game frame (after a retry)
     std::map<uint32_t, int> retries;    // the host: each guest's asks to try again
     std::map<uint8_t, uint64_t> refused_at;  // the host: newcomers refused for their level, left to go by themselves (kicked
@@ -341,7 +340,7 @@ void take_parts_body(const std::vector<uint8_t>& d) {
         std::memcpy(&size, d.data() + at + 1, 4);
         at += 5;
         if (at + size > d.size()) break;
-        dev_multi_hero_set_part(player, std::vector<uint8_t>(d.begin() + static_cast<std::ptrdiff_t>(at),
+        players_set_part(player, std::vector<uint8_t>(d.begin() + static_cast<std::ptrdiff_t>(at),
                                                              d.begin() + static_cast<std::ptrdiff_t>(at + size)));
         at += size;
     }
@@ -540,7 +539,7 @@ void ring_print(uint32_t tick) {
         else std::printf(" %u:%08x/%llu/%d", t, r.value, r.frame, r.mode);
     }
     std::printf("\n");
-    if (g.driver == NetDriver::kHeroes) dev_multi_hero_print_queries(tick >= 79 ? tick - 79 : 0, tick);
+    if (g.driver == NetDriver::kHeroes) players_print_queries(tick >= 79 ? tick - 79 : 0, tick);
 }
 
 void pump_locked() {
@@ -610,7 +609,7 @@ void pump_locked() {
         const auto mine = g.reported.find(tick);
         std::printf("[net] out of sync: %s (this machine reported %016llx)\n", g.last_desync.c_str(),
                     mine == g.reported.end() ? 0ull : static_cast<unsigned long long>(mine->second));
-        if (g.driver == NetDriver::kHeroes) dev_multi_hero_log_parts("out of sync", tick);
+        if (g.driver == NetDriver::kHeroes) players_log_parts("out of sync", tick);
         std::fflush(stdout);
     }
 }
@@ -642,8 +641,8 @@ void guest_send_hashes() {
     if (g.driver == NetDriver::kHeroes) {
         // (M3: the guest brings its own player part, its game's weapons, ammo, bolts and health, after the hashes; the
         // host and the guest both give it to player 2, who is placed after the transfer: docs/multi-hero.md 14)
-        const std::vector<uint8_t> part = dev_multi_hero_own_part();
-        dev_multi_hero_set_part(my_player(), part);
+        const std::vector<uint8_t> part = players_own_part();
+        players_set_part(my_player(), part);
         body.insert(body.end(), part.begin(), part.end());
     }
     if (!g.session->send_block(kHostMember, kMsgHashes, body.data(), body.size())) fail("could not send the state's hashes");
@@ -728,7 +727,7 @@ void watch_at_tick(uint32_t tick) {
                 rd(0x0015ffd8u), rd(0x0015ffe0u), rd(0x0015ffdcu), rd(0x0015ffe8u));
 }
 
-// testing: RAC1_NET_PARTS=<from>-<to> logs the two heroes' sim hash by part (dev_multi_hero_log_parts) at each checksum
+// testing: RAC1_NET_PARTS=<from>-<to> logs the two heroes' sim hash by part (players_log_parts) at each checksum
 // tick in that window, at the tick itself on every machine (the "out of sync" parts line comes when the other's hash
 // arrives, a different tick on each machine): the part that differs, side by side, including the parts no RAM dump
 // shows (player 2's context, kept outside EE memory while player 1 runs)
@@ -802,14 +801,14 @@ void enter_playing() {
     std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
     std::fflush(stdout);
     if (g.driver == NetDriver::kHeroes) {
-        dev_multi_hero_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes), g.drop_in);
+        players_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes), g.drop_in);
         std::vector<int> mine;  // (this machine's local players, N6: two or more in split screen)
         for (uint8_t slot : g.lockstep->local_slots())
             if (slot + 1 <= kMaxHeroes) mine.push_back(slot + 1);
-        dev_multi_hero_net_split(mine);
+        players_net_split(mine);
         // (a newcomer, drop-in: the extra players as the host had them at the join's tick, docs/multi-hero-n.md 14)
         if (!g.heroes_state.empty()) {
-            if (!dev_multi_hero_set_net_state(g.heroes_state)) return fail("the host's players' state is not understood");
+            if (!players_set_net_state(g.heroes_state)) return fail("the host's players' state is not understood");
             g.heroes_state.clear();
         }
     }
@@ -844,7 +843,7 @@ void take_part(const std::vector<uint8_t>& req, uint32_t n, int player, std::vec
     const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
     if (req.size() <= hashes_end || player < 2 || player > kMaxHeroes) return;
     const std::vector<uint8_t> part(req.begin() + static_cast<std::ptrdiff_t>(hashes_end), req.end());
-    dev_multi_hero_set_part(player, part);
+    players_set_part(player, part);
     const uint32_t size = static_cast<uint32_t>(part.size());
     parts.push_back(static_cast<uint8_t>(player));
     parts.insert(parts.end(), reinterpret_cast<const uint8_t*>(&size), reinterpret_cast<const uint8_t*>(&size) + 4);
@@ -954,7 +953,7 @@ void host_serve() {
 // drop-in, every machine, before the game frame of tick `tick`: each join at that tick done (docs/multi-hero-n.md 14).
 // The host serves the newcomer the state as it is now (the stream is held at the join's tick until then), tells the
 // other guests, and lets the stream go; a guest waits for the host's word. Every machine then resets its sound driver to
-// the host's table, and its newcomer's players start over (dev_multi_hero_net_rejoin). false: not yet (the frame held)
+// the host's table, and its newcomer's players start over (players_net_rejoin). false: not yet (the frame held)
 bool joins_at(uint32_t tick) {
     for (Play::Join& j : g.joins) {
         if (j.done || j.tick != tick) continue;
@@ -978,10 +977,10 @@ bool joins_at(uint32_t tick) {
             if (g.driver == NetDriver::kHeroes) {
                 for (uint8_t slot : j.slots) {
                     if (slot + 1 > kMaxHeroes) continue;
-                    dev_multi_hero_net_rejoin(slot + 1);
+                    players_net_rejoin(slot + 1);
                     if (slot == j.slots.front()) take_part(req->second, s.n, slot + 1, s.parts);
                 }
-                s.heroes = dev_multi_hero_net_state();
+                s.heroes = players_net_state();
             }
             const Served r = serve_member(j.member, req->second, s, false);
             g.requests.erase(req);
@@ -1025,7 +1024,7 @@ bool joins_at(uint32_t tick) {
         const std::vector<uint8_t> sound(d.begin() + 12, d.begin() + 12 + size);
         if (g.driver == NetDriver::kHeroes) {
             for (uint8_t slot : j.slots)
-                if (slot + 1 <= kMaxHeroes) dev_multi_hero_net_rejoin(slot + 1);
+                if (slot + 1 <= kMaxHeroes) players_net_rejoin(slot + 1);
             take_parts_body(std::vector<uint8_t>(d.begin() + 12 + size, d.end()));
         }
         if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) {
@@ -1200,13 +1199,12 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in) {
     g.guests = guests;
     g.phase = session.is_host() ? Phase::kHostWait : Phase::kGuestSend;
     if (session.is_host() && guests == 0) enter_playing();  // (alone: no transfer)
-    dev_settings().game_thread = false;  // (the game frames on the main thread while online: dev_net_play.h)
-    dev_settings().speed = 1.0f;
+    if (g_host_frames) g_host_frames(true);  // (the game frames on the main thread while online, at speed 1: net_play.h)
 }
 
 void net_play_stop() {
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) dev_multi_hero_save_part();  // (what the guest takes home)
+    if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) players_save_part();  // (what the guest takes home)
     reset_locked();
 }
 
@@ -1227,10 +1225,10 @@ void net_play_pump() {
     pump_locked();
 }
 
-bool dev_net_game_frame(unsigned long long game_frame) {
-    dev_multi_hero_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
+bool net_game_frame(unsigned long long game_frame) {
+    players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
-    if (!dev_net_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
+    if (g_auto_frame != nullptr && !g_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
         log_phase(game_frame);
@@ -1312,8 +1310,8 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         }
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) {  // (two heroes: the simulation's hash, each machine draws its own view)
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))  // (testing: RAC1_NET_PARTS)
-                dev_multi_hero_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
-            const uint64_t h = g.driver == NetDriver::kHeroes ? dev_multi_hero_sim_hash() : state_hash();
+                players_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
+            const uint64_t h = g.driver == NetDriver::kHeroes ? players_sim_hash() : state_hash();
             ls.report_checksum(static_cast<uint32_t>(g.last_tick), h);
             // (the hashes this machine reported, the last 64: an out-of-sync line names this machine's own, so two machines'
             // lines show whether the reported hashes differ where the parts did not, multi-hero-n.md 14.8)
@@ -1321,7 +1319,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
             while (g.reported.size() > 64) g.reported.erase(g.reported.begin());
             if (dump_on_desync() != nullptr && g.driver == NetDriver::kHeroes) {  // (testing: the moby records kept, the last 4)
                 Play::Kept& k = g.kept[static_cast<uint32_t>(g.last_tick)];
-                k.bytes = dev_multi_hero_moby_bytes(k.first);
+                k.bytes = players_moby_bytes(k.first);
                 sound_state_flush();  // (RAC1_SOUND_STATE=native: its host copy to the EE bytes first)
                 {
                     const auto* sb = static_cast<const uint8_t*>(ee_ram_ptr_read(0x0013e550u));
@@ -1349,7 +1347,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         // one pad here, the others idle)
         for (size_t i = 1; i < mine.size() / kRecord && g.driver == NetDriver::kHeroes; ++i) {
             uint8_t pk[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
-            dev_multi_hero_local_packet(static_cast<int>(i), pk);
+            players_local_packet(static_cast<int>(i), pk);
             make_record_of_packet(mine.data() + i * kRecord, pk);
         }
         ls.submit(mine.data());
@@ -1365,7 +1363,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
     vsyncs_check(tick);   // (testing: the game's IOP steps of each game frame, multi-hero-n.md 14.18)
     iop_trace_at(tick);   // (testing: RAC1_NET_IOP_TRACE, 14.23)
-    if (uint32_t ra = 0; g.driver == NetDriver::kHeroes && ring_on(ra)) dev_multi_hero_query_tick(tick);
+    if (uint32_t ra = 0; g.driver == NetDriver::kHeroes && ring_on(ra)) players_query_tick(tick);
     if (g.clock_base != 0) {  // (the clock the game reads this tick: the same on every machine)
         if (!g.clock_taken) g.clock_before = g_host_clock_fixed, g.clock_taken = true, g_host_clock_utc = true;
         g_host_clock_fixed = static_cast<std::time_t>(g.clock_base + tick / 60);
@@ -1381,21 +1379,21 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     return true;
 }
 
-void net_play_draw() {
+NetPlayStatus net_play_status() {
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (g.phase == Phase::kOff) return;
-    ImGui::Separator();
-    ImGui::Text("Online play: %s", phase_name(g.phase));
-    if (!g.message.empty()) ImGui::TextWrapped("%s", g.message.c_str());
-    ImGui::Text("Driver: %s", g.driver == NetDriver::kHost      ? "the host's pad"
-                              : g.driver == NetDriver::kCopilot ? "co-pilot (every pad)"
-                                                                : "two heroes (the host player 1, the guest player 2)");
-    ImGui::Text("State transfer: %llu pages", static_cast<unsigned long long>(g.pages_moved));
-    if (g.lockstep) {
-        ImGui::Text("Tick %u, frames %llu, held %llu", g.lockstep->tick(), static_cast<unsigned long long>(g.frames),
-                    static_cast<unsigned long long>(g.stalls));
-    }
-    if (g.desyncs) ImGui::TextColored(ImVec4(1, 0.4f, 0.3f, 1), "Out of sync %llu times, last: %s", static_cast<unsigned long long>(g.desyncs), g.last_desync.c_str());
+    NetPlayStatus st;
+    st.active = g.phase != Phase::kOff;
+    st.phase = phase_name(g.phase);
+    st.message = g.message;
+    st.driver = g.driver;
+    st.pages_moved = g.pages_moved;
+    st.playing = g.lockstep != nullptr;
+    if (g.lockstep) st.tick = g.lockstep->tick();
+    st.frames = g.frames;
+    st.stalls = g.stalls;
+    st.desyncs = g.desyncs;
+    st.last_desync = g.last_desync;
+    return st;
 }
 
-}  // namespace rac1::devtools
+}  // namespace rac1::mp

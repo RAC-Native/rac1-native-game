@@ -197,10 +197,10 @@
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
 #include <_devtools/dev_hero_footprint.h>
-#include <_devtools/dev_multi_hero.h>
+#include <game/net/players.h>
 #include <_devtools/dev_rollback_probe.h>
 #if defined(RAC1_NET_LOBBY)
-#include <_devtools/dev_net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
+#include <game/net/net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
 #endif
 #include <_devtools/dev_unlocks.h>
 #endif
@@ -3485,12 +3485,12 @@ int main(int argc, char** argv) {
                 }
     #endif
     #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
-                // (testing: online play, dev_net_play.h: the frame held until every player's record for it is here; the
+                // (testing: online play, net_play.h: the frame held until every player's record for it is here; the
                 // packet then every machine's same)
-                if (!dt::dev_net_game_frame(game_frame)) break;
+                if (!rac1::mp::net_game_frame(game_frame)) break;
     #endif
     #ifdef RAC1_DEVTOOLS
-                dt::dev_multi_hero_pad(g_host_pad_packet);  // (testing: extra heroes, the menus of another player, multi-hero-n.md 12.19)
+                rac1::mp::players_pad(g_host_pad_packet);  // (testing: extra heroes, the menus of another player, multi-hero-n.md 12.19)
     #endif
                 const auto t0 = std::chrono::steady_clock::now();
                 {
@@ -3614,8 +3614,8 @@ int main(int argc, char** argv) {
     #ifdef RAC1_DEVTOOLS
                     dt::dev_rollback_probe(game_frame);  // (testing: RAC1_ROLLBACK_PROBE, off unless set)
                     dt::dev_hero_footprint(game_frame);  // (testing: RAC1_HERO_FOOTPRINT, off unless set)
-                    dt::dev_multi_hero(game_frame);  // (testing: RAC1_MULTIHERO=2, off unless set)
-                    dt::dev_player_part_apply(game_frame);  // (testing: RAC1_PLAYER_PART_APPLY=<file>, off unless set)
+                    rac1::mp::players_frame(game_frame);  // (testing: RAC1_MULTIHERO=2, off unless set)
+                    rac1::mp::players_part_apply(game_frame);  // (testing: RAC1_PLAYER_PART_APPLY=<file>, off unless set)
     #endif
                     behav_trace_frame(game_frame);
                     ++game_frame;

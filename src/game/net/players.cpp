@@ -1,12 +1,11 @@
-// src/_devtools/dev_multi_hero.cpp - see dev_multi_hero.h. Host code, no game function.
-#include "dev_multi_hero.h"
+// src/game/net/players.cpp - see players.h. Host code, no game function.
+#include "players.h"
 
 #if defined(__linux__) || defined(__APPLE__)
 #include <dlfcn.h>
 #include <execinfo.h>
 #define RAC1_QUERY_BACKTRACE 1
 #endif
-#include "dev_menu.h"
 
 #include <GLFW/glfw3.h>
 
@@ -53,7 +52,9 @@
 #include <runtime/level/host_layout.h>
 #include <runtime/kernel/ee_memory.h>
 
-namespace rac1::devtools {
+namespace rac1::mp {
+
+HostFramesHook g_host_frames = nullptr;
 
 namespace {
 
@@ -195,7 +196,7 @@ struct State {
     unsigned long long parts_from = 0, parts_to = 0;  // RAC1_MULTIHERO_PARTS=<from>-<to>: the parts line every game frame of the range
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
     unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
-    unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
+    unsigned long long game_frame = 0;  // (the last game frame players_frame saw: for the log lines)
 } g;
 
 // the extra player numbered `number` (2..), or null
@@ -539,7 +540,7 @@ void pads_reserved_update() {
 void read_packet(Player& p) {
     switch (p.source) {
         case Source::kIdle:
-        case Source::kNet: break;  // (kNet: dev_multi_hero_net_packet set it before the frame)
+        case Source::kNet: break;  // (kNet: players_net_packet set it before the frame)
         case Source::kMirror: std::memcpy(p.packet, g_host_pad_packet, 6); break;
         case Source::kWalk: {  // (testing: the left stick held forward, turned a little per player number: the player walks
                                // away from player 1, so a view that follows it shows; no buttons)
@@ -798,7 +799,7 @@ void vendor_begin(int number) {
     g.vendor_player = number;
     g.moment_scene = mode != 5;
     g.upd_player = number;
-    g.menu_player = number;  // (pad 1 its packet until play again, dev_multi_hero_pad)
+    g.menu_player = number;  // (pad 1 its packet until play again, players_pad)
     g.menu_open = true;
     g.menu_wait = 0;
     std::fprintf(stderr, "[multihero] game frame %llu: player %d %s: its context in place until play again\n", g.game_frame, number,
@@ -2445,7 +2446,7 @@ void turn_on(const char* how) {
 
 }  // namespace
 
-void dev_multi_hero(unsigned long long game_frame) {
+void players_frame(unsigned long long game_frame) {
     if (g.on < 0) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
@@ -2491,7 +2492,7 @@ void dev_multi_hero(unsigned long long game_frame) {
                 std::fprintf(stderr, "[multihero] player 2 starts from %s (%zu bytes)\n", v, p2.part_in.size());
         }
         if (count < 2 || count > kMaxPlayers) {
-            if (g.on < 0) g.on = 0;  // (the network may still turn it on: dev_multi_hero_net)
+            if (g.on < 0) g.on = 0;  // (the network may still turn it on: players_net)
         } else {
             if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::min(number(v), count);
             // (an extra player's view locally as over the network: one drawing, with that player's cameras, isolated, and
@@ -2505,7 +2506,7 @@ void dev_multi_hero(unsigned long long game_frame) {
                 rac1::g_split_view_hook = split_view_hook;
                 rac1::g_frame_draw_at_once = true;  // (no pipelined frame: every view drawn at once)
                 if (std::getenv("RAC1_MULTIHERO_ISOLATE") == nullptr) g.isolate = true;
-                dev_settings().game_thread = false;  // (the views' drawings run on the main thread, after the game frame)
+                if (g_host_frames) g_host_frames(false);  // (the views' drawings run on the main thread, after the game frame)
                 if (const char* sh = std::getenv("RAC1_MULTIHERO_SPLIT_HUD")) g_split_hud = std::atoi(sh) != 0;
                 g.view = 1;
             }
@@ -2604,11 +2605,11 @@ void dev_multi_hero(unsigned long long game_frame) {
         p.logged_at = p.since_place;
         char why[48];
         std::snprintf(why, sizeof why, "player 2 frame %llu", p.since_place);
-        dev_multi_hero_log_parts(why, game_frame);
+        players_log_parts(why, game_frame);
     }
     // (testing: RAC1_MULTIHERO_PARTS=<from>-<to>, every game frame of the range, run against run: where a parting starts
     // when it falls between the lines above, docs/multi-hero-n.md 12.9)
-    if (g.parts_to != 0 && game_frame >= g.parts_from && game_frame <= g.parts_to) dev_multi_hero_log_parts("frame", game_frame);
+    if (g.parts_to != 0 && game_frame >= g.parts_from && game_frame <= g.parts_to) players_log_parts("frame", game_frame);
     if (game_frame % 600 == 0) {
         // (the costs of section 45 over the last 600 game frames, ms per frame)
         const double k = 1e-6 / 600.0;
@@ -2647,7 +2648,7 @@ void dev_multi_hero(unsigned long long game_frame) {
         std::fprintf(stderr, "[multihero] frame %llu: player 1 health %d bolts %d; view %d drawn %llu times (second drawing refused "
                              "%llu, bytes undone %llu); sim hash %016llx; moby pass context changes %llu\n",
                      game_frame, health1, bolts1, g.view, g.views, g_second_refused,
-                     g_undone_bytes, static_cast<unsigned long long>(dev_multi_hero_sim_hash()), g.target_swaps);
+                     g_undone_bytes, static_cast<unsigned long long>(players_sim_hash()), g.target_swaps);
         if (g.isolate) {
             std::fprintf(stderr, "[multihero] the drawing's writes put back, by offset: mobys");
             for (uint32_t o = 0; o < kMobySize; ++o)
@@ -2671,7 +2672,7 @@ void dev_multi_hero(unsigned long long game_frame) {
     }
 }
 
-void dev_multi_hero_net(int local_player, int players, bool own) {
+void players_net(int local_player, int players, bool own) {
     // (the session's players, exactly: a machine's own RAC1_MULTIHERO count must not add players the others lack)
     players = std::max(2, std::min(players, kMaxPlayers));
     players_up_to(players);
@@ -2716,7 +2717,7 @@ void dev_multi_hero_net(int local_player, int players, bool own) {
                  players, local_player, g.view, g.one_drawing ? "one drawing" : "player 1's drawing", g.hud_player);
 }
 
-void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]) {
+void players_local_packet(int local_index, uint8_t packet[6]) {
     if (local_index < 1 || local_index >= kMaxPlayers) return;
     while (static_cast<int>(g_locals.size()) < local_index) {
         Player p;
@@ -2741,10 +2742,10 @@ void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]) {
     std::memcpy(packet, p.packet, 6);
 }
 
-void dev_multi_hero_net_split(const std::vector<int>& players) {
+void players_net_split(const std::vector<int>& players) {
     // N6 L2 (docs/multi-hero-n.md 13.2): a machine with two or more local players shows them in split screen, view 1 its
     // first (the machine's own view, as N3), view v its v-th; RAC1_MULTIHERO_SPLIT=0 keeps one view. Every machine draws
-    // isolated already (dev_multi_hero_net), and the extra views are journaled and put back whole (12.10): the simulation is
+    // isolated already (players_net), and the extra views are journaled and put back whole (12.10): the simulation is
     // the same whatever a machine shows
     const char* sp = std::getenv("RAC1_MULTIHERO_SPLIT");
     // (headless: no window to show it; the l6 run of 12ae110 hung both machines with it, 13.3)
@@ -2756,7 +2757,7 @@ void dev_multi_hero_net_split(const std::vector<int>& players) {
     rac1::g_split_views = static_cast<int>(g.split_list.size());
     rac1::g_split_view_hook = split_view_hook;
     rac1::g_frame_draw_at_once = true;
-    dev_settings().game_thread = false;
+    if (g_host_frames) g_host_frames(false);
     g_split_hud = true;
     if (const char* sh = std::getenv("RAC1_MULTIHERO_SPLIT_HUD")) g_split_hud = std::atoi(sh) != 0;
     std::string list;
@@ -2764,11 +2765,11 @@ void dev_multi_hero_net_split(const std::vector<int>& players) {
     std::fprintf(stderr, "[multihero] this machine's %zu local players in split screen: players %s\n", g.split_list.size(), list.c_str());
 }
 
-void dev_multi_hero_net_packet(int player, const uint8_t packet[6]) {
+void players_net_packet(int player, const uint8_t packet[6]) {
     if (Player* p = player_of(player)) std::memcpy(p->packet, packet, 6);
 }
 
-void dev_multi_hero_net_present(int player, bool present) {
+void players_net_present(int player, bool present) {
     Player* p = player_of(player);
     if (p == nullptr || p->gone) return;
     if (present) {
@@ -2780,15 +2781,15 @@ void dev_multi_hero_net_present(int player, bool present) {
     }
 }
 
-void dev_multi_hero_frame_begin() {
+void players_frame_begin() {
     check_frame_begin();
     leak_frame_begin();
 }
 
-bool dev_multi_hero_on() { return g.on == 1; }
+bool players_on() { return g.on == 1; }
 
 namespace {
-// the sim hash's parts (dev_multi_hero_sim_hash): each part's hash, in the order of `names`
+// the sim hash's parts (players_sim_hash): each part's hash, in the order of `names`
 struct Parts {
     std::vector<std::string> names;
     std::vector<uint64_t> hash;
@@ -2870,14 +2871,14 @@ Parts sim_parts(uint32_t moby_groups) {
 }
 }  // namespace
 
-void dev_multi_hero_query_tick(uint32_t tick) {
+void players_query_tick(uint32_t tick) {
     g_coll_query_hook = coll_query_hook;
     g_query_on = true;
     g_query_tick = tick;
     g_query_moby = 0;
 }
 
-void dev_multi_hero_print_queries(uint32_t from, uint32_t to) {
+void players_print_queries(uint32_t from, uint32_t to) {
     // by moby: each tick's total, then (moby index:queries/class) in pass order, "-" for the queries outside the pass
     std::printf("[multihero] queries by moby (index:count/class) ticks %u..%u:", from, to);
     const uint32_t m0 = lwu(OV(0x0015ffd8));
@@ -2917,7 +2918,7 @@ void dev_multi_hero_print_queries(uint32_t from, uint32_t to) {
     std::printf("\n");
 }
 
-std::vector<uint8_t> dev_multi_hero_moby_bytes(uint32_t& first) {
+std::vector<uint8_t> players_moby_bytes(uint32_t& first) {
     first = lwu(OV(0x0015ffd8));
     const uint32_t end = lwu(OV(0x0015ffe0));
     if (first == 0 || end <= first || end - first >= 0x01000000u) return {};
@@ -2925,7 +2926,7 @@ std::vector<uint8_t> dev_multi_hero_moby_bytes(uint32_t& first) {
     return std::vector<uint8_t>(b, b + (end - first));
 }
 
-uint64_t dev_multi_hero_sim_hash() {
+uint64_t players_sim_hash() {
     const Parts p = sim_parts(0);
     uint64_t h = 0xcbf29ce484222325ull;
     for (uint64_t x : p.hash) h = (h ^ x) * 1099511628211ull;
@@ -2945,7 +2946,7 @@ uint32_t parts_groups() {
     return n;
 }
 
-void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
+void players_log_parts(const char* why, unsigned long long frame) {
     const Parts p = sim_parts(parts_groups());
     std::fprintf(stderr, "[multihero] parts (%s, frame %llu; mobys %06x..%06x spawned %06x pvars %06x, particles %06x high %d, mode %d, level %d):",
                  why, frame, lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), lwu(OV(0x0015ffdc)), lwu(OV(0x0015ffe8)),
@@ -2960,7 +2961,7 @@ void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
 // menu and that player drives it, whatever player 1 presses meanwhile. Once the menu has been open and the game is back
 // in play, pad 1 is player 1's again (if the menu does not open within 30 frames: given up). From the packets only (the
 // network's records on every machine): the same everywhere. The Vendor (opened by a hero standing at it) is left (open)
-void dev_multi_hero_pad(uint8_t packet[6]) {
+void players_pad(uint8_t packet[6]) {
     if (g.on != 1) return;
     vendor_end_check();
     const int32_t mode = lw(OV(0x0015f5c4));
@@ -3000,9 +3001,9 @@ void dev_multi_hero_pad(uint8_t packet[6]) {
     std::memcpy(packet, mp->packet, 6);
 }
 
-std::vector<uint8_t> dev_multi_hero_own_part() { return part_of_own(); }
+std::vector<uint8_t> players_own_part() { return part_of_own(); }
 
-void dev_multi_hero_set_part(int player, const std::vector<uint8_t>& part) {
+void players_set_part(int player, const std::vector<uint8_t>& part) {
     if (player < 2 || player > kMaxPlayers) return;
     players_up_to(player);
     player_of(player)->part_in = part;
@@ -3040,7 +3041,7 @@ struct Take {
 constexpr uint64_t kNetStateVersion = 1;
 }  // namespace
 
-std::vector<uint8_t> dev_multi_hero_net_state() {
+std::vector<uint8_t> players_net_state() {
     std::vector<uint8_t> b;
     const uint64_t loads = lvd::registry_loads();
     put_u64(b, kNetStateVersion);
@@ -3070,7 +3071,7 @@ std::vector<uint8_t> dev_multi_hero_net_state() {
     return b;
 }
 
-bool dev_multi_hero_set_net_state(const std::vector<uint8_t>& b) {
+bool players_set_net_state(const std::vector<uint8_t>& b) {
     Take t{b};
     if (t.u64() != kNetStateVersion) return false;
     int64_t v[7];
@@ -3126,7 +3127,7 @@ bool dev_multi_hero_set_net_state(const std::vector<uint8_t>& b) {
     return true;
 }
 
-void dev_multi_hero_net_rejoin(int number) {
+void players_net_rejoin(int number) {
     Player* p = player(number);
     if (p == nullptr) return;
     if (p->gone) {  // (a slot whose machine left, taken by a newcomer: a new player there, from its own part)
@@ -3146,14 +3147,14 @@ void dev_multi_hero_net_rejoin(int number) {
     std::fprintf(stderr, "[multihero] game frame %llu: player %d joins the running game\n", g.game_frame, number);
 }
 
-void dev_multi_hero_set_part_file(const std::string& path) {
+void players_set_part_file(const std::string& path) {
     players_up_to(2);
     g.ex.front().part_file = path;
 }
 
-void dev_multi_hero_save_part() { part_save_all(); }
+void players_save_part() { part_save_all(); }
 
-void dev_player_part_apply(unsigned long long game_frame) {
+void players_part_apply(unsigned long long game_frame) {
     static int state = -1;  // -1 not read, 0 nothing to do, 1 waiting for play
     static std::string path;
     if (state < 0) {
@@ -3177,4 +3178,4 @@ void dev_player_part_apply(unsigned long long game_frame) {
                  ok ? "applied" : "not a player part:", path.c_str(), n);
 }
 
-}  // namespace rac1::devtools
+}  // namespace rac1::mp

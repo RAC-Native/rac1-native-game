@@ -40,6 +40,7 @@
 #include <platform/gpu_select.h>
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_lod.h>
+#include <game/net/players.h>
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_shadows.h>
 #include <game/render/render_toggles.h>
@@ -2476,6 +2477,13 @@ void tab_engine() {
 }  // namespace
 
 DevSettings& dev_settings() { return g_settings; }
+
+// (the players' and the online play's ask, src/game/net/players.h: the game frames on the main thread, and online the
+// game's speed 1; set once at start)
+const bool g_host_frames_set = (rac1::mp::g_host_frames = [](bool speed_one) {
+    g_settings.game_thread = false;
+    if (speed_one) g_settings.speed = 1.0f;
+}, true);
 
 bool dev_boot_wanted() {
     int v = 1;

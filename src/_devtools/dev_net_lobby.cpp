@@ -1,6 +1,6 @@
 // src/_devtools/dev_net_lobby.cpp - the debug menu's Online tab (dev_net_lobby.h): rac::net::LobbyModel drawn with ImGui.
 #include "dev_net_lobby.h"
-#include "dev_net_play.h"
+#include <game/net/net_play.h>
 
 #include <imgui.h>
 
@@ -18,9 +18,30 @@
 
 namespace rac1::devtools {
 
+using namespace rac1::mp;  // (the play over the network: src/game/net/net_play.h)
+
 namespace {
 
 using namespace rac::net;
+
+// the play's lines under the lobby's (net_play_status)
+void net_play_draw() {
+    const NetPlayStatus st = net_play_status();
+    if (!st.active) return;
+    ImGui::Separator();
+    ImGui::Text("Online play: %s", st.phase.c_str());
+    if (!st.message.empty()) ImGui::TextWrapped("%s", st.message.c_str());
+    ImGui::Text("Driver: %s", st.driver == NetDriver::kHost      ? "the host's pad"
+                              : st.driver == NetDriver::kCopilot ? "co-pilot (every pad)"
+                                                                 : "two heroes (the host player 1, the guest player 2)");
+    ImGui::Text("State transfer: %llu pages", static_cast<unsigned long long>(st.pages_moved));
+    if (st.playing)
+        ImGui::Text("Tick %u, frames %llu, held %llu", st.tick, static_cast<unsigned long long>(st.frames),
+                    static_cast<unsigned long long>(st.stalls));
+    if (st.desyncs)
+        ImGui::TextColored(ImVec4(1, 0.4f, 0.3f, 1), "Out of sync %llu times, last: %s",
+                           static_cast<unsigned long long>(st.desyncs), st.last_desync.c_str());
+}
 
 uint64_t now_us() {
     using namespace std::chrono;
@@ -46,7 +67,7 @@ struct Page {
     bool open_now = false;  // "Open this game": the host starts alone at once, friends drop in (multiplayer-menus.md U1)
     int rejoin = 0;         // how this machine last joined (1 the address, 2 the code): joined again the same way once on
                             // the host's level, after a refusal for its level (multiplayer-menus.md U2)
-    int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (dev_net_play.h)
+    int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (net_play.h)
     std::string last_event;
 };
 
@@ -69,7 +90,7 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     LobbyConfig c;
     c.hello.game_id = 1;
     c.hello.build = "rac1-devtools-lobby";
-    // (only this page's peers join each other; the game's frames go through Lockstep: dev_net_play.h)
+    // (only this page's peers join each other; the game's frames go through Lockstep: net_play.h)
     c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}};
     c.default_relay = relay;
     c.drop_in = drop_in;
@@ -221,7 +242,7 @@ void dev_net_lobby_frame() {
             default: break;
         }
     }
-    // once running the game drives the session: dev_net_play.h (its Lockstep pumps it)
+    // once running the game drives the session: net_play.h (its Lockstep pumps it)
     if (p.lobby->state() == LobbyState::kRunning && p.lobby->session()) {
         if (!net_play_active()) {
             const std::vector<uint8_t> gs = p.lobby->game_settings();
@@ -547,5 +568,8 @@ void tab_online() {
         l.leave(now_us());
     }
 }
+
+// (the play's hook before each game frame: the scripted lobby, set once at start; net_play.h)
+const bool g_auto_hook_set = (rac1::mp::g_auto_frame = dev_net_auto_frame, true);
 
 }  // namespace rac1::devtools

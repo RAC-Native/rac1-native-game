@@ -1,5 +1,5 @@
 #pragma once
-// src/_devtools/dev_net_play.h - testing: rac1 played over the network from the Online tab's lobby (dev_net_lobby.h), with
+// src/game/net/net_play.h - testing: rac1 played over the network from the Online tab's lobby (dev_net_lobby.h), with
 // rac-engine's rac::net::Lockstep. Openly invented (ADR 0003); only with -DRAC1_NET_LOBBY=ON.
 //
 // rac1 has one hero. Every machine runs the whole game; only the players' pad records travel, and every machine plays each
@@ -23,15 +23,21 @@
 // menu's "Game update on its own thread" is turned off) and the game's speed is 1. Close the debug menu while playing:
 // with "pause when open" it holds the frames on this machine, and so on every machine.
 #include <cstdint>
+#include <string>
 
 namespace rac::net {
 class Session;
 }
 
-namespace rac1::devtools {
+namespace rac1::mp {
+
+// testing: before each game frame, the scripted lobby (RAC1_NET_AUTO, src/_devtools/dev_net_lobby.h): false holds the
+// frame (the lobby not started yet). Set by the debug tools; null: none
+using AutoFrameHook = bool (*)(unsigned long long game_frame);
+extern AutoFrameHook g_auto_frame;
 
 // who steers: the host's pad, every pad together (co-pilot), or two heroes (the host's pad player 1, the guest's player 2:
-// docs/multi-hero.md, dev_multi_hero.h). The lobby's game setting byte 0 carries it.
+// docs/multi-hero.md, players.h). The lobby's game setting byte 0 carries it.
 enum class NetDriver : uint8_t { kHost = 0, kCopilot = 1, kHeroes = 2 };
 // the lobby's setting byte as a driver (an unknown value: the host's pad)
 inline NetDriver net_driver_of(uint8_t v) { return v == 1 ? NetDriver::kCopilot : v == 2 ? NetDriver::kHeroes : NetDriver::kHost; }
@@ -52,8 +58,19 @@ bool net_play_travel_done();
 void net_play_pump();
 // before each game frame, after its pad packet is made (orig_main.cpp): false holds the frame (the state transfer, or a
 // record not here yet); true: the packet and the PC actions are now every machine's same record for this frame
-bool dev_net_game_frame(unsigned long long game_frame);
-// the tab's lines
-void net_play_draw();
+bool net_game_frame(unsigned long long game_frame);
+// what the Online tab shows (dev_net_lobby.cpp draws it)
+struct NetPlayStatus {
+    bool active = false;       // a play started (any phase but off)
+    std::string phase;         // its phase's name
+    std::string message;       // the last word for the player (a wait, a refusal, a failure)
+    NetDriver driver = NetDriver::kHost;
+    uint64_t pages_moved = 0;  // the state transfer's pages
+    bool playing = false;      // the lockstep made (tick valid)
+    uint32_t tick = 0;
+    uint64_t frames = 0, stalls = 0, desyncs = 0;
+    std::string last_desync;
+};
+NetPlayStatus net_play_status();
 
-}  // namespace rac1::devtools
+}  // namespace rac1::mp

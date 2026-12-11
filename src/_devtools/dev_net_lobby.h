@@ -7,7 +7,7 @@
 // -DRAC_ENGINE_DIR=<checkout>): the submodule's engine-1.0 has none. A default build has neither this file's code nor the
 // module, so it is unchanged.
 //
-// Once the host starts, the game itself is played over the session in lockstep: dev_net_play.h. Rollback comes later
+// Once the host starts, the game itself is played over the session in lockstep: net_play.h. Rollback comes later
 // (rac-engine docs/online.md 9.16, docs/rollback-state.md).
 //
 // RAC1_NET_RELAY=<host[:port]>: the relay used for codes (no project relay exists yet; `rac-net-server --relay` runs one).
@@ -25,10 +25,10 @@ void tab_online();
 //                                        so RAC1_GOTO can bring both runs to the same level first; from it the game frames
 //                                        hold until the session starts
 //   RAC1_NET_AUTO_PLAYERS=<n>            the host starts once n players are in and ready (default 2)
-//   RAC1_NET_AUTO_DRIVER=host|copilot|heroes  the lobby's Driver (default host; heroes: two heroes, dev_multi_hero.h)
+//   RAC1_NET_AUTO_DRIVER=host|copilot|heroes  the lobby's Driver (default host; heroes: two heroes, players.h)
 // Every machine marks itself ready at once. `[net]` lines on stdout: the lobby's steps, the play's phases, the state
 // transfer, then every 600 game frames the tick, the frames held and the desyncs. With RAC1_RAMHASH on both runs,
 // tools/net/ramhash_diff.py compares them frame by frame from the start.
-// Called by dev_net_game_frame before each game frame: false holds the frame (the lobby not started yet).
+// Called by net_game_frame before each game frame: false holds the frame (the lobby not started yet).
 bool dev_net_auto_frame(unsigned long long game_frame);
 }  // namespace rac1::devtools

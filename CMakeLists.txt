@@ -380,6 +380,10 @@ add_subdirectory(src/game)
 
 # ---- src/_devtools/ : the debug menu (host code, behind --debug-tools) ----
 option(RAC1_DEVTOOLS "Compile src/_devtools/ (the debug menu)" ON)
+# ---- src/game/net/ : the players and the play over the network (opt-in, with the debug tools for now: multiplayer-menus.md U3) ----
+if(RAC1_DEVTOOLS)
+    add_subdirectory(src/game/net)
+endif()
 add_subdirectory(src/_devtools)
 
 # ---- tests/oracle/ : the oracle, the ports proved against the original code (developers only: docs/oracle.md) ----
@@ -550,7 +554,7 @@ target_link_libraries(rac1-native PRIVATE rac::pad)  # (the engine's: the gamepa
 target_link_libraries(rac1-native PRIVATE rac::platform)  # (the engine's: the operating system; src/platform/platform.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::audio)  # (the engine's: the high-precision mix's limiter; src/host/audio_limiter.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::vk_safety)  # (the engine's: the Vulkan renderer's safety net, without its device context; src/host/vk_safety.h forwards)
-foreach(t rac1_runtime rac1_game rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)
+foreach(t rac1_runtime rac1_game rac1_mp rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)
     if(TARGET ${t})
         add_dependencies(${t} rac1_vk_shaders)
     endif()
@@ -572,7 +576,7 @@ target_include_directories(rac1-native PRIVATE "${CMAKE_BINARY_DIR}/version")
 if(RAC1_DEVTOOLS)
     target_link_libraries(rac1-native PRIVATE rac1_devtools)
     target_compile_definitions(rac1-native PRIVATE RAC1_DEVTOOLS=1)
-    if(RAC1_NET_LOBBY)  # (testing: the game frames' lockstep hook in orig_main.cpp, src/_devtools/dev_net_play.h)
+    if(RAC1_NET_LOBBY)  # (testing: the game frames' lockstep hook in orig_main.cpp, src/game/net/net_play.h)
         target_compile_definitions(rac1-native PRIVATE RAC1_NET_LOBBY=1)
     endif()
 endif()

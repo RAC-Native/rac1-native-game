@@ -1,5 +1,9 @@
 # RAC1: three and four heroes (design)
 
+> Since 2026-12-11 (multiplayer-menus.md 5, U3) the code named here lives in `src/game/net/`: `dev_multi_hero.*` is
+> `players.*`, `dev_net_play.*` is `net_play.*`, namespace `rac1::mp`. Functions `dev_multi_hero_<x>` are `players_<x>`,
+> `dev_multi_hero()` is `players_frame()`, `dev_net_game_frame` is `net_game_frame`. Older sections keep the old names.
+
 Status: design, 2026-12-11. It follows [Two heroes](multi-hero.md), whose M0..M4 are done. The network build with two
 heroes is rac1 6344325 + rac-engine d955e15: 0 desyncs over a planet change, each window on its own player, about 60
 fps. This document says how the same machinery grows from one extra hero to up to three (four players). The aim is a

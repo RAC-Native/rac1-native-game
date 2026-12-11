@@ -10,13 +10,14 @@ support development:
 - The free hoverboard on every level (`dev_hoverboard.cpp`, the Player tab's Hoverboard anywhere)
 - Testing, off by default: the Online tab (`dev_net_lobby.cpp`, below), the rollback probe (`dev_rollback_probe.cpp`,
   `RAC1_ROLLBACK_PROBE`) and the hero footprint probe (`dev_hero_footprint.cpp`, `RAC1_HERO_FOOTPRINT`: which bytes each
-  stage of the gameplay frame changes, for two heroes in one world, `docs/multi-hero.md`), and the second hero itself
-  (`dev_multi_hero.cpp`, `RAC1_MULTIHERO=2`, `RAC1_MULTIHERO_P2`)
+  stage of the gameplay frame changes, for two heroes in one world, `docs/multi-hero.md`). The extra heroes themselves
+  (`RAC1_MULTIHERO=2`) and the play over the network moved to `src/game/net/` (`players.*`, `net_play.*`;
+  `docs/multiplayer-menus.md` 5, U3); this folder keeps the tab and the scripted lobby over them
 
 ## The Online tab (testing)
 
 A bare page over rac-engine's `rac::net::LobbyModel` (rac-engine `docs/online-ui.md`), to try hosting, joining, the LAN
-list and the lobby between two PCs before any game menu exists, and then the game itself in lockstep (`dev_net_play.h`):
+list and the lobby between two PCs before any game menu exists, and then the game itself in lockstep (`src/game/net/net_play.h`):
 every machine runs the whole game and only the pad records travel. rac1 has one hero: the lobby's Driver says whether the
 host's pad steers it or every pad together (co-pilot). Before the start, put every machine on the same level (the Levels
 tab); at the start the host sends the guest its state (the pages that differ), then both play. The tab shows the tick, the

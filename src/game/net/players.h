@@ -1,5 +1,5 @@
 #pragma once
-// src/_devtools/dev_multi_hero.h - testing, a second Ratchet in the same world (docs/multi-hero.md, M1). Openly invented,
+// src/game/net/players.h - testing, a second Ratchet in the same world (docs/multi-hero.md, M1). Openly invented,
 // off unless RAC1_MULTIHERO=2 is set (debug tools). Single player is unchanged without it: nothing here runs.
 // RAC1_MULTIHERO=3 or 4 (docs/multi-hero-n.md): players 3 and 4 the same way, each an extra context run after player 2
 // (RAC1_MULTIHERO_P3 / _P4 their pads; VIEW, HUD and KILL take 1..4). The network drives player 2 only for now.
@@ -39,66 +39,72 @@
 #include <string>
 #include <vector>
 
-namespace rac1::devtools {
+namespace rac1::mp {
+
+// what this code asks of the host's settings (the debug menu's today; docs/multiplayer-menus.md 5, U3): the game frames
+// on the main thread ("Game update on its own thread" off), and with `speed_one` the game's speed 1. Online play and the
+// extra views' drawings need them. Set by the debug tools (dev_menu.cpp); null: nothing changed
+using HostFramesHook = void (*)(bool speed_one);
+extern HostFramesHook g_host_frames;
 // once per game frame, after it: reads the switches at the first call, prints the "[multihero]" lines
-void dev_multi_hero(unsigned long long game_frame);
-// the network's heroes (dev_net_play.h, the Driver "two heroes"): players 2..`players` on (one per session slot after
-// the host's, at most 4: docs/multi-hero-n.md N3), each driven by dev_multi_hero_net_packet;
+void players_frame(unsigned long long game_frame);
+// the network's heroes (net_play.h, the Driver "two heroes"): players 2..`players` on (one per session slot after
+// the host's, at most 4: docs/multi-hero-n.md N3), each driven by players_net_packet;
 // `local_player` (1 the host, the guests 2..: its slot + 1) the view this machine draws. Call before the first played
 // frame, on every machine, so that the extra players are placed at the same frame everywhere.
 // `own`: each machine draws its own player's view and HUD unless RAC1_MULTIHERO_NET_VIEW / RAC1_MULTIHERO_HUD say
 // otherwise (a drop-in game, docs/multiplayer-menus.md 5); false: player 1's unless they say "own"
-void dev_multi_hero_net(int local_player, int players = 2, bool own = false);
+void players_net(int local_player, int players = 2, bool own = false);
 // player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
-void dev_multi_hero_net_packet(int player, const uint8_t packet[6]);
+void players_net_packet(int player, const uint8_t packet[6]);
 // this machine's local player `local_index` (1..3; 0 is the host's own pad) over the network: its packet now, from its
 // source RAC1_MULTIHERO_L<local_index + 1> (idle, mirror, walk, pad[:<n>]; default pad, the (local_index + 1)-th
 // gamepad present, left out of pad 1), for its record (docs/multi-hero-n.md 13, N6)
-void dev_multi_hero_local_packet(int local_index, uint8_t packet[6]);
-// after dev_multi_hero_net: this machine's local players (game player numbers, its first first); two or more are shown
+void players_local_packet(int local_index, uint8_t packet[6]);
+// after players_net: this machine's local players (game player numbers, its first first); two or more are shown
 // in split screen (docs/multi-hero-n.md 13.2, N6 L2; RAC1_MULTIHERO_SPLIT=0: one view)
-void dev_multi_hero_net_split(const std::vector<int>& players);
+void players_net_split(const std::vector<int>& players);
 // drop-in (docs/multi-hero-n.md 14): the extra players' state the simulation reads outside EE memory, between two game
 // frames (the host's, for a machine joining at that frame), and its taking on the newcomer (false: not understood)
-std::vector<uint8_t> dev_multi_hero_net_state();
-bool dev_multi_hero_set_net_state(const std::vector<uint8_t>& state);
+std::vector<uint8_t> players_net_state();
+bool players_set_net_state(const std::vector<uint8_t>& state);
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
-void dev_multi_hero_net_rejoin(int number);
+void players_net_rejoin(int number);
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
 // its machine left: its hero is retired at the next play frame, on every machine
-void dev_multi_hero_net_present(int player, bool present);
-// before each game frame, once its packets are known (after dev_net_game_frame): player 1's packet `packet` (the 6 bytes
+void players_net_present(int player, bool present);
+// before each game frame, once its packets are known (after net_game_frame): player 1's packet `packet` (the 6 bytes
 // the game reads into pad 1) given to another player's menu (docs/multi-hero-n.md 12.19, S4): an extra player's Start in
 // play opens the pause menu, which that player then drives until it is closed. Nothing unless extra heroes are on
-void dev_multi_hero_pad(uint8_t packet[6]);
+void players_pad(uint8_t packet[6]);
 // player 2 is on
-bool dev_multi_hero_on();
-// before each game frame (dev_net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
-void dev_multi_hero_frame_begin();
-// the desync check's hash while two heroes play over the network (dev_net_play): the simulation's state only, without what
+bool players_on();
+// before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
+void players_frame_begin();
+// the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what
 // the drawing writes (each machine draws its own view): the swap list's fixed ranges, player 2's context, the random seed,
 // the moby records and the spawned mobys' pvars. Blind to the overlay's and the levels' other data (docs/multi-hero.md 12).
-uint64_t dev_multi_hero_sim_hash();
+uint64_t players_sim_hash();
 // the moby records as they are now (`first` their EE address; empty: none), for RAC1_NET_DUMP_ON_DESYNC
-std::vector<uint8_t> dev_multi_hero_moby_bytes(uint32_t& first);
+std::vector<uint8_t> players_moby_bytes(uint32_t& first);
 // testing (RAC1_NET_RING): the moby pass's collision queries charged to each moby's update, by tick (the next game frame is
 // tick `tick`), and their printing for ticks from..to (index:count/class)
-void dev_multi_hero_query_tick(uint32_t tick);
-void dev_multi_hero_print_queries(uint32_t from, uint32_t to);
+void players_query_tick(uint32_t tick);
+void players_print_queries(uint32_t from, uint32_t to);
 // the sim hash's parts printed ("[multihero] parts" line: each swap range of player 1 and 2, the seed, the mobys in 32
 // groups, the pvars), so that two machines' logs show which part parted first
-void dev_multi_hero_log_parts(const char* why, unsigned long long frame);
+void players_log_parts(const char* why, unsigned long long frame);
 
 // ---- the player part (docs/multi-hero.md M3): what a player brings into another's game and takes home ----
 // (an `R1PP` file or message: the inventory's four pieces, the bolts, the health's most)
 // this machine's own player's part, from the bytes in place (a guest calls it before the state transfer: its own game)
-std::vector<uint8_t> dev_multi_hero_own_part();
+std::vector<uint8_t> players_own_part();
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
-void dev_multi_hero_set_part(int player, const std::vector<uint8_t>& part);
-// where player 2's part is written (every 600 frames and on dev_multi_hero_save_part)
-void dev_multi_hero_set_part_file(const std::string& path);
-void dev_multi_hero_save_part();
+void players_set_part(int player, const std::vector<uint8_t>& part);
+// where player 2's part is written (every 600 frames and on players_save_part)
+void players_set_part_file(const std::string& path);
+void players_save_part();
 // RAC1_PLAYER_PART_APPLY=<file>: once in play, the part written over this machine's own player (the earnings taken home:
 // the game's next save keeps them). Called once per game frame (dev tools); nothing when unset.
-void dev_player_part_apply(unsigned long long game_frame);
-}  // namespace rac1::devtools
+void players_part_apply(unsigned long long game_frame);
+}  // namespace rac1::mp

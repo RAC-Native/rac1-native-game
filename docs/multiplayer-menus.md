@@ -181,3 +181,37 @@ Changes after them:
 
 Reruns requested: (o3) again (expect each window its own view and HUD, the host held only briefly at each join) and
 (u2), (u3) (0 desyncs).
+
+Rerun results (rac1 1682114): (o3) each window its own view and HUD, joins at host ticks 649 and 1411, the host held
+15 and 30 frames at the joins (780 before), 0 desyncs, 59.9-60 fps, no underruns. (u2) joined again at host tick 1801,
+0 desyncs. (u3) from the title, joined at 1296, 0 desyncs. The hooks count host frames, not game frames (by design: a
+held frame is a host frame without a game frame).
+
+### U3, the players and the play moved to `src/game/net/`
+
+The extra heroes and the play over the network are out of the debug tools, so the menus (U4, U5) can use them:
+
+| before | now |
+|---|---|
+| `src/_devtools/dev_multi_hero.{h,cpp}` | `src/game/net/players.{h,cpp}` |
+| `src/_devtools/dev_net_play.{h,cpp}` | `src/game/net/net_play.{h,cpp}` |
+| namespace `rac1::devtools` | namespace `rac1::mp` |
+| `dev_multi_hero_<x>()` | `players_<x>()` |
+| `dev_multi_hero()` | `players_frame()` |
+| `dev_player_part_apply()` | `players_part_apply()` |
+| `dev_net_game_frame()` | `net_game_frame()` |
+| `net_play_draw()` (ImGui) | `net_play_status()`; the tab draws it (`dev_net_lobby.cpp`) |
+
+The code is otherwise unchanged. What it asked of the debug tools is now two hooks the debug tools set at start:
+- `g_host_frames(speed_one)` (`players.h`): the game frames on the main thread, and online the speed 1. `dev_menu.cpp`
+  sets it (the menu's settings, as before).
+- `g_auto_frame(game_frame)` (`net_play.h`): the scripted lobby before each frame (`RAC1_NET_AUTO`).
+  `dev_net_lobby.cpp` sets it.
+
+Build: the library `rac1_mp` (`src/game/net/CMakeLists.txt`) is still opt-in, built with the debug tools as before
+(the hooks in `orig_main.cpp` stay under `RAC1_DEVTOOLS`), and `net_play.cpp` only with `RAC1_NET_LOBBY`. A build
+without the debug tools has none of it, as before. A switch of its own for the multiplayer comes with the pages.
+
+Checked in the cloud: builds with the net lobby on (engine `net`), with it off (the pinned engine), and without the
+debug tools (compile only, no game data). Runs requested: single player RAMHASH equal to 1682114 (with
+`RAC1_SIM_INPUT=shipwalk`), (o3) and (u2) again, 0 desyncs.

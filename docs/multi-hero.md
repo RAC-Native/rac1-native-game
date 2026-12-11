@@ -2,7 +2,11 @@
 
 Work in progress, for developers. Nothing here changes the game unless a testing switch turns it on.
 
-The online lockstep that exists now (`src/_devtools/dev_net_play.h`, rac-engine `docs/online.md`) keeps the same game in
+> Since 2026-12-11 (multiplayer-menus.md 5, U3) the code named here lives in `src/game/net/`: `dev_multi_hero.*` is
+> `players.*`, `dev_net_play.*` is `net_play.*`, namespace `rac1::mp`. Functions `dev_multi_hero_<x>` are `players_<x>`,
+> `dev_multi_hero()` is `players_frame()`, `dev_net_game_frame` is `net_game_frame`. Older sections keep the old names.
+
+The online lockstep that exists now (`src/game/net/net_play.h`, rac-engine `docs/online.md`) keeps the same game in
 step on several machines: one Ratchet, steered by the host's pad or by every pad together. This page designs the next step,
 asked for on 2026-12-10: **two Ratchets in one world**, each with its own life, weapons, ammo, bolts and save, each player
 seeing their own full screen over the net (and, later, sharing a screen locally). It is written before the code, as the
@@ -198,7 +202,7 @@ hero-block label carried each byte's offset, so no two bytes merged and the 4,00
 levels' data, sorted last, mostly); and the place column printed a level's data as "link". The figures above are from
 the ranges that were printed.
 
-**The swap list v1** (`src/_devtools/dev_multi_hero.cpp`, kList), each a range exchanged whole: pad 1 (0x350 bytes), the
+**The swap list v1** (`src/game/net/players.cpp`, kList), each a range exchanged whole: pad 1 (0x350 bytes), the
 hero block, the inventory's four pieces, and the overlay's ranges above that the hero and the camera change every call or
 most calls (the 0xb0-byte table, 0x184220, the cameras' words and blocks). Left shared, and why: the random seed (one world:
 a second hero's draws come from the same sequence, which stays deterministic), the effects' buffers (two heroes' effects in
@@ -207,7 +211,7 @@ stays player 1's until M2. Moby 0 is not in the list: its record is exchanged wi
 
 ## 10. M1: player 2 as a context
 
-`src/_devtools/dev_multi_hero.h`, `RAC1_MULTIHERO=2` with the debug tools. In play (game mode 0), once per gameplay frame
+`src/game/net/players.h`, `RAC1_MULTIHERO=2` with the debug tools. In play (game mode 0), once per gameplay frame
 after player 1's camera (`frame_extra_heroes`, `frame_stages.h`): player 2's context is exchanged in (the swap list, then
 moby 0's record with player 2's moby's), player 2's packet is read into the pad (`pad_read_packet`), `hero_frame_update`
 and `camera_update` run, and the exchange is made again. Player 2 is placed when a level's play starts (a free moby slot
@@ -391,7 +395,7 @@ over the network work as long as every machine draws the same view; step 1's cen
 
 ## 14. M3: each player's own part; M2's HUD per player
 
-**The player part** (format R1PP v1, `src/_devtools/dev_multi_hero.cpp`): what belongs to a player and goes home with
+**The player part** (format R1PP v1, `src/game/net/players.cpp`): what belongs to a player and goes home with
 them: the four pieces of the inventory (sections 1-4: the weapons, their ammo, the gadgets and items), the bolts
 (0x15ed98, section 5) and the health's most (0x15eda0, section 6). Layout: `"R1PP"`, u16 version, u16 section count,
 then per section u16 id, u32 size, the bytes (little endian). A reader skips the sections it does not know and keeps
