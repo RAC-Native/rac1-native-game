@@ -1364,11 +1364,18 @@ bool split_view_hook(int v, bool begin) {
         else ++g_split_unjournaled;
         const bool hud = g_split_hud && journal;  // (the HUD's words changed only where the journal puts them back)
         if (hud) {
+            // (its pad too: the HUD button, L3, shows that player's HUD only)
+            auto pad_exchange = [&] {
+                for (size_t i = 0; i < kCount; ++i)
+                    if (kList[i].lo == kPad && g.at[i] != 0 && !p->ctx[i].empty()) exchange(g.at[i], p->ctx[i]);
+            };
             split_hud_lay(*p);
             part_exchange(*p);
+            pad_exchange();
             g_split_hud_in = true;  // (the stage hook's own HUD exchange, RAC1_MULTIHERO_HUD, left out)
             hud_update(1);
             g_split_hud_in = false;
+            pad_exchange();
             part_exchange(*p);
         }
         render_frame();

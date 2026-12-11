@@ -514,7 +514,8 @@ for its own player before its drawing, inside the view's journal (12.10), so it 
    0x17dc50..0x17e3a0 (0x90 each), the HUD block 0x17e4d8..0x17e504. On its first view on a level (a level load
    since: the elements' functions are the level's overlay's), it starts from player 1's;
 2. `hud_update(1)` runs with that player's part exchanged in (hero, inventory, bolts), as `RAC1_MULTIHERO_HUD` does
-   around the frame's own `hud_update` (the stage hook's exchange is left out meanwhile);
+   around the frame's own `hud_update` (the stage hook's exchange is left out meanwhile), and its pad (5bf3f6a's
+   successor: the HUD button, L3, shows only the HUD of the player who pressed it);
 3. the view is drawn (`hud_draw` draws its elements), and the words are kept for the player's next view.
 
 So each player's HUD keeps its own fades and counters from frame to frame (the bolts counter rolls to its own bolts,
