@@ -79,6 +79,11 @@ const Range kList[] = {
     // (the hero's effect table, 31 entries of 0xb0 (hero_update.cpp's reset): its entries are the pose-override nodes linked
     // from the hero moby's +0x64; the whole table, or the two heroes' lists cross: M2's network run hung in a cyclic list)
     {0x0017a680u, 31 * 0xb0, true, "hero: the effect / pose-override table"},
+    // (the animation layers: the 6-node pool 0x18eb40 (0x40 each) the hero's moby's +0x60 list takes its blend channels
+    // from (ovl_24_25.cpp sub_0024f028), each node's keys at 0x186d40 + i * 0x1500; the hero block's +0xd00..+0xd10 name
+    // its nodes. Only the hero takes them. Shared, the two heroes' lists crossed after a put-back (both owned the same
+    // nodes; docs/multi-hero.md 35) and could take 2 x 5 of 6 nodes: each player its own pool)
+    {0x00186d40u, 0x18ecc0 - 0x186d40, true, "hero: the animation layers' keys and their pool"},
     {0x00184220u, 0x80, true, "hero: written often"},
     {0x00196cc0u, 0x196f28 - 0x196cc0, true, "hero: written each call"},
 };
@@ -564,16 +569,16 @@ void fx_shadow_begin() {
     for (const auto& c : g.copies)
         if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) move_moby(c.second);
     g_fx.on = true;
-    // A check for the next run: player 2's moby's two chains (+0x60 blend channels, +0x64 additive layers, next at
-    // +0x1c) should now name only laid nodes. A node outside the laid area is printed (the first 8), with its key list
-    // (+0x10): if the crash comes back, this names the path the laying missed.
+    // A check for the next run: player 2's moby's animation layers (+0x60, next at +0x1c) should now name only laid
+    // nodes. A node outside the laid area is printed (the first 8), with its keys (+0x10). (+0x64 names a bone node,
+    // whose +0x1c is no link: f88d2d6's check printed floats from it)
     static int s_told = 0;
-    for (uint32_t head : {0x60u, 0x64u}) {
+    for (uint32_t head : {0x60u}) {
         uint32_t n = lwu(g.moby + head);
         for (int k = 0; n != 0 && k < 64 && s_told < 8; ++k) {
             const bool laid = n >= host_layout::MULTIHERO_FX && n < next;
             if (!laid) {
-                std::fprintf(stderr, "[multihero] game frame %llu: player 2's moby +0x%x chain names 0x%x (not laid; keys 0x%x)\n",
+                std::fprintf(stderr, "[multihero] game frame %llu: player 2's moby +0x%x layer list names 0x%x (not laid; keys 0x%x)\n",
                              g.game_frame, head, n, n + 0x20 <= ee_ram_size() ? lwu(n + 0x10) : 0u);
                 ++s_told;
                 break;

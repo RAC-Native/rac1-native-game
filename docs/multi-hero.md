@@ -1099,3 +1099,30 @@ Now (dev_multi_hero.cpp):
 
 Runs requested: local `RAC1_MULTIHERO_KILL=2:600` and `1:600` (RAC1_FRAMES=4200), net pv1 with `KILL=2:600` on both
 machines, and a windowed heroes-own check that the picture is unchanged.
+
+## 35. Each player its own animation layers
+
+The run of `f88d2d6` (`f88_report.txt`) still crashed after player 2's put-back, and the pose job's words named the
+cause. The job at 0x5c3c50 (moby_draw.cpp: job +4 = moby +0x54, +8 = moby +0x60, +0xc = moby +0x64, +0x20 / +0x30 = the
+two animation records +0x68 / +0x6c plus 0x10) walks its +8 list, the moby's **animation layers**: nodes of a 6-node
+pool (0x18eb40 on Veldin, 0x40 each; `sub_0024f028` takes one and pushes it on the moby's +0x60, `sub_0024f0e8` clears it
+and unlinks it), each with its keys at 0x186d40 + i * 0x1500 (node +0x10). The hero is the only taker; its block names
+its nodes at +0xd00..+0xd10 (hero.h: `anim_layers`, `hand_layers`, `word_d10`).
+
+The pool was not in the swap list, so the two heroes shared it:
+- `place()` and the put-back copy player 1's moby (+0x60) and hero block (+0xd00..) to player 2: from then on both
+  heroes own the same nodes. The first to let one go clears it (0x40 bytes of zeros) and the pool gives it again to
+  whoever asks, while the other hero's list and words still name it: the lists cross and a node's keys are then another
+  layer's or nothing, and the pose reads a joint word from them (0x7faf0000, 0x7fdcfe71). With `P2=mirror` from the
+  start, player 1 held no layer at the moment of the copy; a put-back mid-move copies held layers.
+- Each hero takes up to 5 nodes: two can ask for more than 6, and the original then takes "node 6" past the pool's end
+  (its keys over the pool itself).
+
+The pool and its keys (0x186d40..0x18ecc0, 0x7f80 bytes, overlay addresses) are now a range of the swap list: each player
+has its own six nodes at the same addresses, the copies made by `place()` and the put-back are a consistent set (the
+moby's list, the hero block's words and the nodes all player 2's), and for the drawing they are laid with the rest of
+player 2's context (`MULTIHERO_FX` grown to 64 KB, 0x02380000..0x02390000; the nodes' links and keys pointers moved with
+the moby's +0x60). The check after laying now walks only +0x60 (+0x64 names a bone node whose +0x1c is no link: the
+`0x3f800000` lines of the last run were floats) and prints `player 2's moby +0x60 layer list names 0x... (not laid ...)`.
+
+Single player is unchanged: the list is used only when the two heroes are on (`RAC1_MULTIHERO=2`).
