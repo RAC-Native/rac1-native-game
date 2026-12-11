@@ -303,3 +303,24 @@ Runs requested:
 - (u5c) windowed with `--debug-tools`: on the title press Select: the page with the LAN list; Daino looks by hand.
 - (u5d) as u5a with the guest's `100:save:0` (a slot with weapons and bolts on the guest's card): the slot line says
   6 of 6 sections; once joined, player 2 has that save's bolts and weapons on both machines (the 600-frame counters line).
+
+### U6, first part: the page's texts in five languages (2026-12-11)
+
+`src/game/net/mp_texts.{h,cpp,inc}`: every text of the Multiplayer page (about 60) in English, French, German, Spanish
+and Italian, one line per text in `mp_texts.inc` (`RAC1_MP_TXT(id, en, fr, de, es, it)`; a text with `%` fields keeps
+them in the same order in every language: checked when the table was written). The language is the game's text
+language (0x15ed88, the Language page's), read at each draw; `RAC1_MP_LANGUAGE=en|fr|de|es|it` forces one (testing).
+The page's widgets keep their ids (`label##id`), so a language change keeps their state.
+
+A lobby that ended now says why in the player's words (online-ui.md 3): removed by the host, the game full, already
+started, closed by the host, another version, connection lost, not reachable, not a code, a code of a newer version, no
+relay set, the relay not reachable, no game with that code, the port in use. The engine's detail stays under it in
+grey (for a report). Leaving yourself says nothing.
+
+Not yet (U6's second part): the in-play banners ("Clank joined", "Clank left", "Paused by the host"), which need the
+banner itself (a host-drawn line over the HUD, the overlay's style), and the `[net]` messages of `net_play.cpp` (the
+waits and the trip to the host's planet), which the page shows as they are, in English.
+
+Run requested: (u6a) windowed, `--debug-tools`, `RAC1_MP_LANGUAGE=it` (and `de`): the page on the title and in the
+pause menu in that language, no missing glyph (accents); Daino looks by hand. (u6b) a join with a wrong code
+(`RAC1_MP_PAGE_SCRIPT=300:open,400:code:ZZZZ-ZZZ`): the page says the code's failure in the language.

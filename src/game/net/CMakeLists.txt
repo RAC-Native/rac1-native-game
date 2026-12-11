@@ -12,7 +12,7 @@ target_include_directories(rac1_mp PUBLIC
 )
 target_link_libraries(rac1_mp PUBLIC rac1_runtime rac1_game glfw)
 if(RAC1_NET_LOBBY)
-    target_sources(rac1_mp PRIVATE net_play.cpp net_lobby.cpp mp_page.cpp progress_map.cpp)
+    target_sources(rac1_mp PRIVATE net_play.cpp net_lobby.cpp mp_page.cpp mp_texts.cpp progress_map.cpp)
     target_link_libraries(rac1_mp PUBLIC imgui)
     target_link_libraries(rac1_mp PUBLIC rac::net)
     target_compile_definitions(rac1_mp PRIVATE RAC1_NET_LOBBY=1)

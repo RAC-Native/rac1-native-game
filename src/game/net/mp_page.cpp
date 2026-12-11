@@ -2,6 +2,7 @@
 #include "mp_page.h"
 #include "net_lobby.h"
 #include "net_play.h"
+#include "mp_texts.h"
 #include "players.h"
 
 #include <imgui.h>
@@ -45,19 +46,6 @@ void style_pop() {
     ImGui::PopStyleVar(4);
 }
 
-const char* state_text(LobbyState s) {
-    switch (s) {
-        case LobbyState::kIdle: return "Not connected";
-        case LobbyState::kOpening: return "Opening (asking the relay for a code)";
-        case LobbyState::kHosting: return "Open to friends";
-        case LobbyState::kFinding: return "Looking for the game";
-        case LobbyState::kConnecting: return "Connecting";
-        case LobbyState::kLobby: return "In the lobby";
-        case LobbyState::kRunning: return "Playing together";
-        case LobbyState::kEnded: return "Ended";
-    }
-    return "";
-}
 
 void recent_add(bool code, const std::string& what);  // (U5, below)
 
@@ -292,14 +280,17 @@ void page_draw() {
     ImGui::Begin("Multiplayer##mp_page", nullptr,
                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::SetWindowFontScale(1.4f);
-    ImGui::TextUnformatted("MULTIPLAYER");
+    ImGui::TextUnformatted(txt(Txt::kTitle));
     ImGui::SetWindowFontScale(1.15f);
     ImGui::Separator();
-    ImGui::Text("%s", state_text(st));
-    if (st == LobbyState::kEnded && !l.end().detail.empty()) ImGui::TextWrapped("%s", l.end().detail.c_str());
+    ImGui::Text("%s", txt_state(st));
+    if (st == LobbyState::kEnded) {  // (why, in the player's words; the engine's detail under it, for a report)
+        if (const char* why = txt_end(l.end())) ImGui::TextWrapped("%s", why);
+        if (!l.end().detail.empty()) ImGui::TextDisabled("%s", l.end().detail.c_str());
+    }
     const NetPlayStatus ps = net_play_status();
     if (ps.active && !ps.message.empty()) ImGui::TextWrapped("%s", ps.message.c_str());
-    if (ps.desyncs) ImGui::TextColored(ImVec4(1, 0.45f, 0.35f, 1), "Out of sync (%llu)", static_cast<unsigned long long>(ps.desyncs));
+    if (ps.desyncs) ImGui::TextColored(ImVec4(1, 0.45f, 0.35f, 1), txt(Txt::kOutOfSync), static_cast<unsigned long long>(ps.desyncs));
     ImGui::Spacing();
 
     const float w = ImGui::GetContentRegionAvail().x;
@@ -309,52 +300,51 @@ void page_draw() {
         const bool title = boot_active();
         if (!title) {  // (opening needs a game running: the pause menu's page)
             int mode = p.open_free ? 1 : 0;
-            ImGui::RadioButton("Together", &mode, 0);
+            ImGui::RadioButton(txt(Txt::kTogether), &mode, 0);
             ImGui::SameLine();
-            ImGui::RadioButton("Free (each their own game)", &mode, 1);
+            ImGui::RadioButton(txt(Txt::kFree), &mode, 1);
             p.open_free = mode == 1;
-            if (ImGui::Button("Open to friends", ImVec2(w, 0))) do_open();
-            ImGui::TextDisabled(p.open_free ? "Friends play their own planets; what anyone unlocks is unlocked for all."
-                                            : "Friends join your world while you play (up to 4 players).");
+            if (ImGui::Button((std::string(txt(Txt::kOpen)) + "##open").c_str(), ImVec2(w, 0))) do_open();
+            ImGui::TextWrapped("%s", txt(p.open_free ? Txt::kOpenFreeHelp : Txt::kOpenHelp));
             ImGui::Spacing();
         }
         // join with a code (a relay's game) or an address
-        ImGui::TextUnformatted("Join with code");
+        ImGui::TextUnformatted(txt(Txt::kJoinWithCode));
         ImGui::SetNextItemWidth(w * 0.65f);
         ImGui::InputTextWithHint("##mp_code", "K7QM-2XA", p.code, sizeof p.code, ImGuiInputTextFlags_CharsUppercase);
         ImGui::SameLine();
-        if (ImGui::Button("Join##code", ImVec2(-1, 0)) && p.code[0] != 0) do_join_code(p.code);
+        if (ImGui::Button((std::string(txt(Txt::kJoin)) + "##code").c_str(), ImVec2(-1, 0)) && p.code[0] != 0) do_join_code(p.code);
         ImGui::SetNextItemWidth(w * 0.65f);
-        ImGui::InputTextWithHint("##mp_address", "address[:port]", p.address, sizeof p.address);
+        ImGui::InputTextWithHint("##mp_address", txt(Txt::kAddressHint), p.address, sizeof p.address);
         ImGui::SameLine();
-        if (ImGui::Button("Join address", ImVec2(-1, 0)) && p.address[0] != 0) do_join(p.address);
+        if (ImGui::Button((std::string(txt(Txt::kJoinAddress)) + "##address").c_str(), ImVec2(-1, 0)) && p.address[0] != 0) do_join(p.address);
         // the LAN's games (LanBrowser): a running game is not greyed (drop-in joins it)
         ImGui::Spacing();
-        ImGui::TextUnformatted("LAN games");
+        ImGui::TextUnformatted(txt(Txt::kLanGames));
         const std::vector<LanServer>& lan = l.lan();
-        if (lan.empty()) ImGui::TextDisabled("Looking on the LAN...");
+        if (lan.empty()) ImGui::TextDisabled("%s", txt(Txt::kLanLooking));
         for (size_t i = 0; i < lan.size(); ++i) {
             const LanServer& g = lan[i];
             ImGui::PushID(static_cast<int>(1000 + i));
             const std::string name = g.info.empty() ? g.address.to_string() : std::string(g.info.begin(), g.info.end());
-            const char* why = !g.compatible ? "Another version" : g.full() ? "Full" : nullptr;
+            const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : g.full() ? txt(Txt::kFull) : nullptr;
             if (why) ImGui::TextDisabled("%s  %u / %u  (%s)", name.c_str(), g.players, g.max_players, why);
             else ImGui::Text("%s  %u / %u  %llu ms", name.c_str(), g.players, g.max_players, static_cast<unsigned long long>(g.rtt_us / 1000));
             if (!why) {
                 ImGui::SameLine(w - 60);
-                if (ImGui::SmallButton("Join")) do_join_lan(i);
+                if (ImGui::SmallButton((std::string(txt(Txt::kJoin)) + "##lan").c_str())) do_join_lan(i);
             }
             ImGui::PopID();
         }
         if (!g_recent.empty()) {
             ImGui::Spacing();
-            ImGui::TextUnformatted("Recent");
+            ImGui::TextUnformatted(txt(Txt::kRecent));
             for (size_t i = 0; i < g_recent.size(); ++i) {
                 ImGui::PushID(static_cast<int>(2000 + i));
                 const Recent r = g_recent[i];  // (a copy: joining reorders the list)
-                ImGui::Text("%s  %s", r.code ? "code" : "address", r.what.c_str());
+                ImGui::Text("%s  %s", txt(r.code ? Txt::kRecentCode : Txt::kRecentAddress), r.what.c_str());
                 ImGui::SameLine(w - 60);
-                if (ImGui::SmallButton("Join")) {
+                if (ImGui::SmallButton((std::string(txt(Txt::kJoin)) + "##recent").c_str())) {
                     if (r.code) do_join_code(r.what.c_str());
                     else do_join(r.what.c_str());
                 }
@@ -362,12 +352,12 @@ void page_draw() {
             }
         }
         ImGui::Spacing();
-        if (ImGui::CollapsingHeader("Settings")) {
+        if (ImGui::CollapsingHeader((std::string(txt(Txt::kSettings)) + "##settings").c_str())) {
             ImGui::SetNextItemWidth(w * 0.6f);
-            if (ImGui::InputText("Your name", p.name, sizeof p.name, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit())
+            if (ImGui::InputText((std::string(txt(Txt::kYourName)) + "##name").c_str(), p.name, sizeof p.name, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit())
                 prefs_write();
             ImGui::SetNextItemWidth(w * 0.6f);
-            if (ImGui::InputTextWithHint("Relay", "@host[:port] (empty: the project's)", p.relay, sizeof p.relay,
+            if (ImGui::InputTextWithHint((std::string(txt(Txt::kRelay)) + "##relay").c_str(), txt(Txt::kRelayHint), p.relay, sizeof p.relay,
                                          ImGuiInputTextFlags_EnterReturnsTrue) ||
                 ImGui::IsItemDeactivatedAfterEdit())
                 prefs_write();
@@ -376,45 +366,46 @@ void page_draw() {
         // read from its slot without loading it ("Choose your save", U5); in a game, the game's own
         if (title) {
             ImGui::Spacing();
-            ImGui::TextUnformatted("Your player");
-            static const char* const kChoices[] = {"A new player", "Save slot 1", "Save slot 2", "Save slot 3", "Save slot 4", "Save slot 5"};
+            ImGui::TextUnformatted(txt(Txt::kYourPlayer));
+            char slots[5][48];
+            const char* choices[6] = {txt(Txt::kNewPlayer), slots[0], slots[1], slots[2], slots[3], slots[4]};
+            for (int i = 0; i < 5; ++i) std::snprintf(slots[i], sizeof slots[i], txt(Txt::kSaveSlot), i + 1);
             int choice = g_save_slot + 1;
             ImGui::SetNextItemWidth(w * 0.6f);
-            if (ImGui::Combo("##mp_save", &choice, kChoices, 6)) do_choose_save(choice - 1);
+            if (ImGui::Combo("##mp_save", &choice, choices, 6)) do_choose_save(choice - 1);
             if (!g_save_note.empty()) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), "%s", g_save_note.c_str());
-            ImGui::TextDisabled(g_save_slot < 0 ? "Default weapons, no bolts." : "Its weapons, ammo, bolts and health come with you.");
+            ImGui::TextWrapped("%s", txt(g_save_slot < 0 ? Txt::kNewPlayerHelp : Txt::kSaveHelp));
         } else {
-            ImGui::TextDisabled(g_save_slot < 0 ? "You bring this game's weapons, ammo, bolts and health."
-                                                : "You bring the save chosen on the title.");
+            ImGui::TextWrapped("%s", txt(g_save_slot < 0 ? Txt::kBringGame : Txt::kBringTitleSave));
         }
     } else {
         if (l.is_host()) {
             const std::string code = l.code();
-            if (!code.empty()) ImGui::Text("Code: %s", code.c_str());
-            else if (p.lan) ImGui::Text("On the LAN (port %u)", static_cast<unsigned>(kDefaultHostPort));
-            if (!l.relay_problem().empty()) ImGui::TextDisabled("Relay: %s", l.relay_problem().c_str());
+            if (!code.empty()) ImGui::Text(txt(Txt::kCode), code.c_str());
+            else if (p.lan) ImGui::Text(txt(Txt::kOnLan), static_cast<unsigned>(kDefaultHostPort));
+            if (!l.relay_problem().empty()) ImGui::TextDisabled(txt(Txt::kRelayProblem), l.relay_problem().c_str());
         }
         ImGui::Spacing();
-        ImGui::TextUnformatted("Players");
+        ImGui::TextUnformatted(txt(Txt::kPlayers));
         for (const LobbyRow& r : l.rows()) {
             ImGui::PushID(r.member * 8 + r.slot);
-            ImGui::Text("P%u  %s%s%s", static_cast<unsigned>(r.slot + 1), r.name.c_str(), r.host ? "  (host)" : "", r.local ? "  (you)" : "");
+            ImGui::Text("P%u  %s%s%s", static_cast<unsigned>(r.slot + 1), r.name.c_str(), r.host ? txt(Txt::kHostMark) : "", r.local ? txt(Txt::kYouMark) : "");
             if (r.ping_ms) {
                 ImGui::SameLine();
                 ImGui::TextDisabled("%u ms", r.ping_ms);
             }
             if (l.is_host() && !r.local && !r.host) {
                 ImGui::SameLine(w - 90);
-                if (ImGui::SmallButton("Remove")) do_kick(r.member);
+                if (ImGui::SmallButton((std::string(txt(Txt::kRemove)) + "##remove").c_str())) do_kick(r.member);
             }
             ImGui::PopID();
         }
         ImGui::Spacing();
-        if (ImGui::Button(l.is_host() ? "Close to friends" : "Leave", ImVec2(w, 0))) do_close_or_leave();
+        if (ImGui::Button((std::string(txt(l.is_host() ? Txt::kClose : Txt::kLeave)) + "##leave").c_str(), ImVec2(w, 0))) do_close_or_leave();
     }
     ImGui::Spacing();
-    if (ImGui::Button("Back", ImVec2(w, 0))) g_open = false;
-    ImGui::TextDisabled("Select: close");
+    if (ImGui::Button((std::string(txt(Txt::kBack)) + "##back").c_str(), ImVec2(w, 0))) g_open = false;
+    ImGui::TextDisabled("%s", txt(Txt::kSelectClose));
     ImGui::End();
     style_pop();
 }
