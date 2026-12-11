@@ -954,6 +954,23 @@ play), so `hud_draw` has none to draw; showing them needs the HUD's update run f
 Also f7g split: the host's scene skipped after 29 frames (Start), the guest's ran on; under bisection (FREE_SCENES=0,
 shipwalk on one machine, tick dumps 1212..1230).
 
+### 15.11 Fix: a room's scene parted on its first frame, windowed (rac1)
+
+f7g's bisection on 13949ce: older than F7 (`RAC1_FREE_SCENES=0` parts too), windowed only, with or without the
+pipeline and the game thread; the hashes equal up to the scene's start, player 1's hero part (0x140978, its tint phase
++0x1628, moved once per hero frame) from the scene's first frame. The scene's start runs a fade (`screen_fade(6)`) and
+waits for the dialog stream inside the game frame: vsyncs pass inside the frame, each moving timer 1. The frame's end
+(overlay_frame_end) reads timer 1 for the load factor 0x15f5d0 and for the catch-up: a frame over a frame's time runs
+`gameplay_frame` / `cutscene_update` once more, not drawn. Where the count differs between machines (the windowed
+machines' fades and waits), one machine's hero is updated twice. Now in lockstep (`g_frame_end_t1_hook`, set at
+`enter_playing`, cleared alone) every machine takes 0 at the frame's end: the ideal PS2 whose frame took no time, as a
+frame without a wait already reads. The counts seen are logged (`the frame's end read timer 1 = 0x... in game mode M`,
+40 lines a run); `RAC1_NET_T1=live` keeps them (testing). Single player unchanged.
+
+Runs: (f7g) again windowed on the fix: 0 desyncs, the scene skipped at the same tick on both machines, the timer
+lines on both (do they differ?); (f7h) `RAC1_NET_T1=live`: the split again (the proof); (f7d) single player's hash;
+one older net run (p0 or s3a) for no change.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

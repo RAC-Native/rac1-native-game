@@ -830,13 +830,15 @@ static bool overlay_frame_end(int32_t mode) {
     prof_mark(OV(0x0015fcb8), 0x10);
     prof_mark_end(OV(0x0015fcb8), 0x10);
     dma_wait(1);
-    swc1(OV(0x0015f5d0), fpu_div(int_to_float(static_cast<int32_t>(host_rcnt1())), lw(0x0015ed80) != 0 ? 11520.0f : 9600.0f));
+    uint32_t t1 = host_rcnt1();  // (host: online in lockstep, the count every machine agrees on; frame_stages.h)
+    if (g_frame_end_t1_hook != nullptr) t1 = g_frame_end_t1_hook(t1, lw(OV(0x0015f5c4)));
+    swc1(OV(0x0015f5d0), fpu_div(int_to_float(static_cast<int32_t>(t1)), lw(0x0015ed80) != 0 ? 11520.0f : 9600.0f));
     if (lw(OV(0x0015f5c4)) == 0 && lw(OV(0x0016c070)) != 0) debug_hook_1f6d90();
     if (hero_view().respawn == 0) {
         const int32_t m = lw(OV(0x0015f5c4));
         if (m == 0 || m == 2) {
             const int32_t budget = lw(0x0015ed80) != 0 ? 0x2d00 : 0x2580;
-            if (budget < static_cast<int32_t>(host_rcnt1())) {
+            if (budget < static_cast<int32_t>(t1)) {
                 if (m == 0) {
                     pad_read_packet(0x0013c940, g_host_pad_packet, 6);
                     gameplay_frame();
