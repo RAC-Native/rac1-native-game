@@ -1145,7 +1145,8 @@ struct SplitCompose {
         int sx0 = 0, sy0 = 0, sx1 = src_w, sy1 = src_h, dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
         if (views == 2 && rac1::g_split_layout == 0) {  // (side by side, G3: view 1 on the left)
             dx0 = v == 1 ? 0 : w - w / 2, dx1 = dx0 + w / 2;
-        } else if (views == 2 && rac1::g_split_layout == 1) {
+        } else if (views == 2 && rac1::g_split_layout == 1) {  // (top and bottom: view 1 on top)
+            dy0 = v == 1 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
         } else {
             const int col = (v - 1) % 2, row = (v - 1) / 2;
             dx0 = col * (w / 2), dx1 = dx0 + w / 2;
