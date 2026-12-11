@@ -1457,6 +1457,11 @@ bool split_view_hook(int v, bool begin) {
         const int number = v - 1 < static_cast<int>(g.split_list.size()) ? g.split_list[static_cast<size_t>(v - 1)] : v;
         Player* p = player(number);
         if (p == nullptr || p->moby == 0 || g_inside || lw(OV(0x0015f5c4)) != 0) return false;
+        // (view 1's picture swap out first: the host puts it in before view 1's prepare and out only after the whole
+        // frame's drawing (frame_view_swap), so with view 1 another player's (over the network: the machine's own,
+        // 13.2) its cameras and view block were still in place here, and this view's drawing exchanged them with its
+        // own player's context: the l5 runs parted from tick 0. Its later out half then finds nothing in: a no-op)
+        view_swap_one(false);
         g_split_saved_view = g.view;
         g_split_saved_one = g.one_drawing;
         g.view = number;
@@ -2569,7 +2574,8 @@ void dev_multi_hero_net_split(const std::vector<int>& players) {
     // isolated already (dev_multi_hero_net), and the extra views are journaled and put back whole (12.10): the simulation is
     // the same whatever a machine shows
     const char* sp = std::getenv("RAC1_MULTIHERO_SPLIT");
-    if (players.size() < 2 || (sp != nullptr && std::atoi(sp) == 0)) return;
+    // (headless: no window to show it; the l6 run of 12ae110 hung both machines with it, 13.3)
+    if (players.size() < 2 || (sp != nullptr && std::atoi(sp) == 0) || std::getenv("RAC1_HEADLESS") != nullptr) return;
     g.split_list = players;
     if (g.split_list.size() > 4) g.split_list.resize(4);
     g.view = g.split_list[0];

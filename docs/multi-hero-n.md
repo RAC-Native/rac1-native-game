@@ -874,3 +874,24 @@ Runs requested:
 - (l5) the same with the guest bringing two (`RAC1_NET_AUTO_LOCAL=2 RAC1_MULTIHERO_L2=walk` on the guest): the
   guest's window split, players 2 and 3.
 - (l6) headless (l3) again: still 0 desyncs (the split's drawings put back).
+
+### 13.3 Runs of 12ae110: the guest's split parts the machines; headless split hangs
+
+(l4) host split (players 1 and 2), guest whole on player 3: 0 desyncs, host 54-56 fps, guest 59.5. The bottom half's
+missing HUD is the game's: its HUD shows only when something changes (bolts, health, L3). (l5) guest split (players 2
+and 3): desyncs from tick 0 in players 2's and 3's ranges. With `SPLIT=0` on the guest 0 desyncs; with the split HUD
+off or the HUD exchange off, still desyncs (player 1's pad and hero ranges too). (l6) headless, two local players on
+each machine: both machines hung just after the join, after a burst of `[VU1] no port for the microprogram`.
+
+The cause of (l5): the host puts view 1's picture swap in (`frame_view_swap(true)`) before view 1's prepare and takes it
+out only after the whole frame's drawing, split views included. Locally view 1 is player 1's, so the swap never goes
+in; over the network a machine's view 1 is its own player's, so during the split views that player's cameras and view
+block were still in place, and the split view's drawing then exchanged them with its own player's context (one_view
+finding `one_view_in` already set, then exchanging the wrong player's cameras back). Now the split hook takes view 1's
+swap out before its view (`view_swap_one(false)`); the host's out half later finds nothing in.
+
+(l6): headless has no window to show a split; the split is now left off headless (`RAC1_HEADLESS`). Why its views hung
+headless is left: no picture is wanted there.
+
+Reruns requested on this build: (l5) (0 desyncs, the guest's window split on players 2 and 3), (l4) again, (l6) (0
+desyncs, no split).
