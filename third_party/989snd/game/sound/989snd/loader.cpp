@@ -310,7 +310,27 @@ SFXBlock* SFXBlock::ReadBlock(std::span<u8> bank_data, std::span<u8> samples) {
     }
   }
 
+  block->NetRemember();  // rac1
   return block;
+}
+
+void SFXBlock::NetRemember() {
+  for (auto& sfx : Sounds)
+    for (auto& g : sfx.Grains)
+      if (g.Type == GrainType::RAND_PLAY && std::holds_alternative<ControlParams>(g.data))
+        g.mRandPlayLoaded = std::get<ControlParams>(g.data).param[2];
+}
+
+void SFXBlock::NetReset() {
+  for (auto& sfx : Sounds)
+    for (auto& g : sfx.Grains)
+      if (g.Type == GrainType::RAND_PLAY && std::holds_alternative<ControlParams>(g.data))
+        std::get<ControlParams>(g.data).param[2] = g.mRandPlayLoaded;
+}
+
+void Loader::NetReset() {
+  for (auto& b : mBanks)
+    if (auto* s = dynamic_cast<SFXBlock*>(b.get())) s->NetReset();
 }
 
 MusicBank* MusicBank::ReadBank(std::span<u8> bank_data,

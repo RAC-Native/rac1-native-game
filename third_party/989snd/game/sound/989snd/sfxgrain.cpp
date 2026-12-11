@@ -39,7 +39,7 @@ s32 Grain::snd_SFX_GRAIN_TYPE_TONE(BlockSoundHandler& handler) {
     } else if (vol == -5) {
       vol = Rand() % 0x7f;
     } else {
-      vol = g_block_reg.at(-vol - 6);
+      vol = handler.m_vm.mBlockReg.at(-vol - 6);
     }
   }
 
@@ -52,7 +52,7 @@ s32 Grain::snd_SFX_GRAIN_TYPE_TONE(BlockSoundHandler& handler) {
     } else if (pan == -5) {
       pan = Rand() % 360;
     } else {
-      pan = 360 * g_block_reg.at(-pan - 6) / 127;
+      pan = 360 * handler.m_vm.mBlockReg.at(-pan - 6) / 127;
     }
   }
 
@@ -131,7 +131,7 @@ s32 Grain::snd_SFX_GRAIN_TYPE_STARTCHILDSOUND(BlockSoundHandler& handler) {
     } else if (vol == -5) {
       vol = Rand() % 0x7f;
     } else {
-      vol = g_block_reg.at(-vol - 6);
+      vol = handler.m_vm.mBlockReg.at(-vol - 6);
     }
   }
 
@@ -144,7 +144,7 @@ s32 Grain::snd_SFX_GRAIN_TYPE_STARTCHILDSOUND(BlockSoundHandler& handler) {
     } else if (pan == -5) {
       pan = Rand() % 360;
     } else {
-      pan = 360 * std::min(std::abs(g_block_reg.at(-pan - 6)), 127) / 127;
+      pan = 360 * std::min(std::abs(handler.m_vm.mBlockReg.at(-pan - 6)), 127) / 127;
     }
   }
 
@@ -370,7 +370,7 @@ s32 Grain::snd_SFX_GRAIN_TYPE_SET_REGISTER(BlockSoundHandler& handler) {
   auto value = cp.param[1];
 
   if (reg < 0) {
-    g_block_reg.at(-reg - 1) = value;
+    handler.m_vm.mBlockReg.at(-reg - 1) = value;
   } else {
     handler.m_registers.at(reg) = value;
   }
@@ -387,7 +387,7 @@ s32 Grain::snd_SFX_GRAIN_TYPE_SET_REGISTER_RAND(BlockSoundHandler& handler) {
   s32 range = upper_bound - lower_bound + 1;
   s32 rnd = (Rand() % range) + lower_bound;
   if (reg < 0) {
-    g_block_reg.at(-reg - 1) = rnd;
+    handler.m_vm.mBlockReg.at(-reg - 1) = rnd;
   } else {
     handler.m_registers.at(reg) = rnd;
   }
@@ -400,8 +400,8 @@ s32 Grain::snd_SFX_GRAIN_TYPE_INC_REGISTER(BlockSoundHandler& handler) {
   auto reg = cp.param[0];
 
   if (reg < 0) {
-    s32 new_val = g_block_reg.at(-reg - 1) + 1;
-    g_block_reg.at(-reg - 1) = std::clamp<s32>(new_val, INT8_MIN, INT8_MAX);
+    s32 new_val = handler.m_vm.mBlockReg.at(-reg - 1) + 1;
+    handler.m_vm.mBlockReg.at(-reg - 1) = std::clamp<s32>(new_val, INT8_MIN, INT8_MAX);
 
   } else {
     s32 new_val = handler.m_registers.at(reg) + 1;
@@ -415,8 +415,8 @@ s32 Grain::snd_SFX_GRAIN_TYPE_DEC_REGISTER(BlockSoundHandler& handler) {
   auto reg = cp.param[0];
 
   if (reg < 0) {
-    s32 new_val = g_block_reg.at(-reg - 1) - 1;
-    g_block_reg.at(-reg - 1) = std::clamp<s32>(new_val, INT8_MIN, INT8_MAX);
+    s32 new_val = handler.m_vm.mBlockReg.at(-reg - 1) - 1;
+    handler.m_vm.mBlockReg.at(-reg - 1) = std::clamp<s32>(new_val, INT8_MIN, INT8_MAX);
 
   } else {
     s32 new_val = handler.m_registers.at(reg) - 1;
@@ -434,7 +434,7 @@ s32 Grain::snd_SFX_GRAIN_TYPE_TEST_REGISTER(BlockSoundHandler& handler) {
 
   s32 value;
   if (reg < 0) {
-    value = g_block_reg[-reg - 1];
+    value = handler.m_vm.mBlockReg[-reg - 1];
   } else {
     value = handler.m_registers.at(reg);
   }
@@ -545,8 +545,8 @@ s32 Grain::snd_SFX_GRAIN_TYPE_ADD_REGISTER(BlockSoundHandler& handler) {
   auto reg = cp.param[1];
 
   if (reg < 0) {
-    s32 new_val = g_block_reg.at(-reg - 1) + val;
-    g_block_reg.at(-reg - 1) = std::clamp<s32>(new_val, INT8_MIN, INT8_MAX);
+    s32 new_val = handler.m_vm.mBlockReg.at(-reg - 1) + val;
+    handler.m_vm.mBlockReg.at(-reg - 1) = std::clamp<s32>(new_val, INT8_MIN, INT8_MAX);
   } else {
     s32 new_val = handler.m_registers.at(reg) + val;
     handler.m_registers.at(reg) = std::clamp<s32>(new_val, INT8_MIN, INT8_MAX);
@@ -593,13 +593,13 @@ s32 Grain::snd_SFX_GRAIN_TYPE_COPY_REGISTER(BlockSoundHandler& handler) {
 
   s8 value = 0;
   if (src < 0) {
-    value = g_block_reg.at(-src - 1);
+    value = handler.m_vm.mBlockReg.at(-src - 1);
   } else {
     value = handler.m_registers.at(src);
   }
 
   if (dst < 0) {
-    g_block_reg.at(-dst - 1) = value;
+    handler.m_vm.mBlockReg.at(-dst - 1) = value;
   } else {
     handler.m_registers.at(dst) = value;
   }

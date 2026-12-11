@@ -1343,3 +1343,23 @@ none could be taken), the dead voices removed by the synth (` f<slot>`), the han
 generator's draws since the last vsync with the count of threads that ever drew from it (` r<n>/t<threads>`;
 `snd::RandGameDraws` / `RandGameThreads`, util.cpp). The first tick where these differ names the voice; `r` or `t`
 differing names the random numbers.
+
+### 14.25 Runs of 711e599: one random draw more; what the IOP reset left behind
+
+a1 (A leaves at 900, B joins at 886) parted at 1860. The IOP traces were the same through 1809, every command, reply,
+allocation, dead voice, handler end and draw count. At 1810, with the same commands and nothing allocated or ended,
+the host's IOP drew one random number more than B's (`r1` against `r0`, one thread on both). A draw with no command
+comes from a live handler's own tick: a grain (RAND_DELAY, RAND_PLAY, RAND_PB, SET_REGISTER_RAND) or an LFO of type
+RAND. With the same handlers made by the same commands since the reset, what differs is state the reset did not
+touch, kept by the host from before the join and fresh on B. Two such states in 989snd:
+- **RAND_PLAY's last pick** (`sfxgrain.cpp`, its params' [2]): written into the bank's grain as it plays and read the
+  next time (the pick after it skips it). The banks stay loaded across the reset, so each machine keeps its own
+  history: the same draw then picks another grain, and the grains after it draw on other ticks.
+- **The block registers** (`g_block_reg`, the grains' negative registers: SET_REGISTER, INC/DEC, TEST_REGISTER, the
+  tones' volume and pan): a global, never reset, and shared by the game's 989snd and the host's mirror on the audio
+  thread, each writing the other's (a race even in single player, windowed, where the mirror plays).
+
+The fix: the block registers are each player's own (`VoiceManager::mBlockReg`), and `Player::NetReset` clears them,
+puts each RAND_PLAY grain's last pick back to the bank's value (remembered at the load: `SFXBlock::NetRemember`), and
+the global excite (AME music) to 0. Headless single player has no mirror: its game IOP is unchanged (the registers
+were the same array there); windowed, the game's IOP no longer reads the mirror's register writes.

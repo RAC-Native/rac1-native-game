@@ -95,6 +95,9 @@ struct Grain {
   GrainType Type;
   s32 Delay;
   std::variant<Tone, RandDelayParams, ControlParams, LFOParams, PlaySoundParams, PluginParams> data;
+  // rac1: a RAND_PLAY grain's last pick (its params' [2], written as it plays) as the bank had it, put back by
+  // SFXBlock::NetReset (rac1 docs/multi-hero-n.md 14.25)
+  s16 mRandPlayLoaded{0};
   s32 operator()(BlockSoundHandler& handler) { return (this->*func[(u32)Type])(handler); }
 
  private:

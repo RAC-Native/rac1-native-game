@@ -365,6 +365,11 @@ void Player::NetReset() {
   std::scoped_lock lock(mTickLock);
   mHandlers.clear();
   mSynth.DropVoices();
+  // rac1: also the state the sounds leave behind them, each machine's own history until the reset: the block registers,
+  // the RAND_PLAY grains' last picks, the global excite (rac1 docs/multi-hero-n.md 14.25)
+  mVmanager.mBlockReg.fill(0);
+  mLoader.NetReset();
+  GlobalExcite = 0;
   mHandleAllocator = IdAllocator{};
   mTick = 0;
   mHTick = 200;

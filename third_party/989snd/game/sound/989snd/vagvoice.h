@@ -71,6 +71,11 @@ class VoiceManager {
   }
   s16 AdjustVolToGroup(s16 involume, int group);
 
+  // rac1: the block registers (the grains' negative registers), this player's own: they were one global shared by the
+  // game's 989snd and the host's mirror on the audio thread, each writing the other's (docs/decisions.md 13); cleared by
+  // Player::NetReset (rac1 docs/multi-hero-n.md 14.25)
+  std::array<s8, 32> mBlockReg{};
+
  private:
   Synth& mSynth;
 
