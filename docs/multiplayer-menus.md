@@ -366,3 +366,42 @@ How to play two windows on one PC:
    another planet travels to the host's by itself first.
 3. Click in a window to play in it; its controller follows the focused window.
 
+
+## 6. In the game's menus (G0-G5, Daino 2026-12-11)
+
+Daino, 2026-12-11: multiplayer belongs to the game's real menus, not to a debug page. Decided:
+
+- **Main menu**: a "Multiplayer" button between Load Game and Options. The column of buttons is centred vertically
+  again (it fits at low resolutions too). Both the host and the guest start there.
+- **Multiplayer** chooses **Local** (one machine, split screen) or **Online**.
+  - Online: Host together / Host free (then the game's own New Game or Load Game, and the game opens to friends at the
+    first frame in play), or Join (recent, LAN, a code or an address).
+  - Local: the number of players (2-4), the split: side by side (default, landscape screens), top and bottom (portrait
+    screens), or a 2x2 grid; then New Game or Load Game.
+  - Local, devices: each player picks a device on the fly (controller 1 for player 1, the keyboard for player 2,
+    controller 2 for player 3, any mix), and can change it while playing. A DualSense or DualShock 4 shows its player's
+    colour on the lightbar (player 1 blue, player 2 red, ...) and the player LEDs where the pad has them.
+- **Pause menu**: an entry for the host only: Multiplayer off / open together / open free, for the running game. A guest
+  has no entry: it leaves and joins again as now.
+- Drawn in the game's own menu look, texts in the five languages; no `--debug-tools` needed. A single player who never
+  opens Multiplayer plays the original game byte for byte (RAMHASH check).
+
+Steps: G0 the main menu's numbers (probe), G5 the pages without the debug tools, G1 the button and the centring, G2 the
+Online window, G4 the pause entry, G3 the Local window (players, split, devices, lightbars).
+
+### G0: the main menu probe (built)
+
+`RAC1_MENU_PROBE=1` (testing): `title_menu_draw` prints each main menu page once it has settled (30 frames on it):
+per slot its animation set, the menu moby's place, the box on the screen (x, y, w x h), the button's widget, update and
+draw code, up / down links, entry text id and action; once, the menu moby class's animations and their frame counts.
+These give the rows' screen positions (the Updates row 0x13, Exit's 0x14, whether a row below exists) for G1's new row
+and the column's centring. Reads only.
+
+### G5: the Multiplayer pages without the debug tools (built)
+
+ImGui's context used to exist only with `--debug-tools` (the debug menu's), so the Multiplayer page, the room's pause
+page, the Vendor page and the joined / left banners drew nothing without it. Now, built with the Multiplayer pages
+(`RAC1_NET_LOBBY`), `dev_menu_init` always creates the context (`g_overlay`); the debug menu, its stats and the profiler
+overlay stay behind `--debug-tools` (`g_menu`). An ImGui frame is drawn only while a page is open, the room's pause or
+Vendor page is up, or a session is on (its banners); otherwise nothing changes. The lobby is pumped by
+`dev_menu_poll` without the debug menu too.

@@ -113,6 +113,9 @@ DevSettings g_settings;
 GLFWwindow* g_window = nullptr;
 bool g_imgui_vk = false;  // (ImGui drawn by Vulkan)
 bool g_menu = false;  // the menu and the debug tools: only with --debug-tools / RAC1_DEBUG_TOOLS=1
+// ImGui's context is up: with the menu, or (built with the Multiplayer pages, RAC1_NET_LOBBY) always, for those pages
+// alone (G5, docs/multiplayer-menus.md: the game's Multiplayer pages need no --debug-tools; nothing drawn while none is open)
+bool g_overlay = false;
 bool g_prev_toggle = false;
 constexpr const char* DISPLAY_FILE = "devmenu_display.txt";
 
@@ -2521,7 +2524,12 @@ void dev_menu_init(GLFWwindow* window, bool with_menu) {
         std::fclose(f);
     }
     g_menu = with_menu;
-    if (!g_menu) return;  // (the display settings above only)
+#if defined(RAC1_NET_LOBBY)
+    g_overlay = true;  // (the Multiplayer pages, also without the debug menu)
+#else
+    g_overlay = g_menu;
+#endif
+    if (!g_overlay) return;  // (the display settings above only)
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -2570,8 +2578,9 @@ void dev_menu_shutdown() {
     if (g_cam.on) freecam_stop();
     g_move.on = false;
     if (g_window == nullptr) return;
-    if (!g_menu) { g_window = nullptr; return; }
+    if (!g_overlay) { g_window = nullptr; return; }
     g_menu = false;
+    g_overlay = false;
     tex_page_free();  // (the Textures tab's atlas)
     g_tex.level = -1;
     if (g_imgui_vk) {
@@ -2610,10 +2619,10 @@ static void snap_pending_apply() {
 }
 
 void dev_menu_poll(GLFWwindow* window) {
-    if (!g_menu) return;  // (no menu, no moving Ratchet by hand without the debug tools)
 #if defined(RAC1_NET_LOBBY)
-    dev_net_lobby_frame();  // (the lobby's session lives with the menu closed too)
+    if (g_overlay) dev_net_lobby_frame();  // (the lobby's session lives with the menu closed too, and without the debug menu)
 #endif
+    if (!g_menu) return;  // (no menu, no moving Ratchet by hand without the debug tools)
     bool down = glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS;
     GLFWgamepadstate s;
     if (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &s))
@@ -2762,14 +2771,16 @@ void dev_menu_game_frame() {
 // (the Multiplayer page open: the ImGui frame drawn for it; mp_page.h)
 bool mp_page_wanted() {
 #if defined(RAC1_NET_LOBBY)
-    return rac1::mp::page_open();
+    // (the page, the room's pause or Vendor page, or a session on: its banners, joined / left / paused, are drawn each frame)
+    return rac1::mp::page_open() || rac1::mp::page_wants_cursor() || rac1::mp::session_active();
 #else
     return false;
 #endif
 }
 
 // orig: (host) see dev_menu.h
-bool dev_menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted() || mp_page_wanted()); }
+static bool menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted()); }
+bool dev_menu_drawing() { return menu_drawing() || (g_overlay && mp_page_wanted()); }
 
 void dev_menu_draw(double update_ms, double frame_ms) {
     g_user_light_selected = -1;  // (the Lights tab's selection pulses while the tab is shown)
@@ -2778,7 +2789,7 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         float unused[3];
         mrp_lighting_screen_point(-1.0f, -1.0f, unused);
     }
-    if (!g_menu || (!g_settings.open && !g_settings.show_stats && !profiler_overlay_wanted() && !mp_page_wanted())) return;
+    if (!dev_menu_drawing()) return;
 #if defined(__APPLE__)
     if (!g_imgui_vk) ImGui_ImplOpenGL3_NewFrame();  // (Metal's: in rac1::vk::render_imgui, at its pass)
 #else
@@ -2787,7 +2798,7 @@ void dev_menu_draw(double update_ms, double frame_ms) {
 #endif
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
-    if (g_settings.show_stats) {
+    if (g_menu && g_settings.show_stats) {
         ImGui::SetNextWindowPos(ImVec2(8, 8));
         ImGui::SetNextWindowBgAlpha(0.5f);
         ImGui::Begin("stats", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs);
@@ -2797,8 +2808,8 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         ImGui::Text("nanotech %d/%d  bolts %d  sounds %d", hero_view().health.as<int32_t>(), r32(HEALTH_MAX), r32(BOLTS), snd989_iop_active_sounds());
         ImGui::End();
     }
-    profiler_overlay();
-    if (g_settings.open) {
+    if (g_menu) profiler_overlay();
+    if (g_menu && g_settings.open) {
         ImGui::SetNextWindowSize(ImVec2(720, 600), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowPos(ImVec2(40, 110), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowBgAlpha(0.85f);
