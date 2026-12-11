@@ -35,6 +35,10 @@ struct MpMenuHooks {
     // the pause menu's Controllers page (G6, G3b): the players on this computer (0 when Local is not on); player n's
     // (2..) device: -1 listening for a press, 1 the next free gamepad, 2 the keyboard and mouse, 3 + j gamepad j (its
     // name in `pad`, `size` bytes); and its listening for the next press
+    // (together over the network, G4) the pause menu is the world's: the same on every machine, driven by whoever opened
+    // it. Its rows are then the same three everywhere (the sim runs them), each machine showing its own role's words;
+    // `choose` gets the row and acts only where the Cross was this machine's
+    bool (*shared)() = nullptr;
     int32_t (*local_players)() = nullptr;
     int32_t (*device)(int32_t player, char* pad, int32_t size) = nullptr;
     void (*device_listen)(int32_t player) = nullptr;

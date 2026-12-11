@@ -2963,9 +2963,9 @@ void players_frame(unsigned long long game_frame) {
             }
             if (g.upd_player == p.number) std::swap(health, health1);
             std::fprintf(stderr, "[multihero] player %d frame %llu: mobys updated with player %d %llu, context changes %llu; bolts "
-                                 "player %d %d, player 1 %d; health player %d %d, player 1 %d; after-scene moves %llu\n",
+                                 "player %d %d, player 1 %d; health player %d %d, player 1 %d; after-scene moves %llu; at %.2f %.2f %.2f\n",
                          p.number, p.since_place, p.number, p.target_count, g.target_swaps, p.number, bolts, bolts1, p.number,
-                         health, health1, p.scene_moves);
+                         health, health1, p.scene_moves, lwc1(p.moby + 0x10), lwc1(p.moby + 0x14), lwc1(p.moby + 0x18));
         }
     }
     // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game

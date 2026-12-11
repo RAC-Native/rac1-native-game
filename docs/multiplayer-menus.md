@@ -492,6 +492,16 @@ now (with Vulkan one view, player 1's). Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:lo
 - Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:device:<player>:<kb|auto|pad<j>|listen>`; the log line
   "[multihero] player n's device: ...".
 
+### G4b: the shared pause menu (together over the network)
+
+In together the pause menu is the world's: it runs in the simulation on every machine alike, driven by whoever opened it.
+PC run g4 on 0de617a: rows chosen per machine (from each machine's idea of the opener) differed, the same Cross ran
+different menu code, and the worlds parted. Now (`shared` hook): the Multiplayer page has the same three rows on every
+machine (same targets, selection 0); each machine shows its own role's words in them (host: Off / Open: together /
+Open: free; guest: Leave / The host's game is open / Keep playing; texts only, not in the sim hash). A chosen row is
+acted on only by the machine whose own pad pressed Cross in the last 30 frames (`page_pad` sees this machine's pad before
+the network's records): log "[mp] pause menu (shared): row n, this machine's Cross: acted on". No Controllers row there.
+
 ### G6: the ImGui pages into the game's menus, first part (built)
 
 Daino wants every multiplayer page to look like the game's own. First the two used most:

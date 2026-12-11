@@ -72,7 +72,7 @@ enum : int32_t {
     I_PLAYERS_2, I_PLAYERS_3, I_PLAYERS_4, I_HELP_PLAYERS,
     I_SPLIT, I_SIDE, I_STACKED, I_GRID, I_HELP_SIDE, I_HELP_STACKED, I_HELP_GRID,
     I_TYPED, I_HELP_TYPED, I_HELP_RECENT, I_HELP_LAN, I_CONTROLLERS, I_HELP_CONTROLLERS, I_HELP_ASSIGN, I_PLAYER_N,
-    I_DEV_KEYBOARD, I_DEV_AUTO, I_DEV_PRESS,
+    I_DEV_KEYBOARD, I_DEV_AUTO, I_DEV_PRESS, I_KEEP_PLAYING, I_HOST_OPEN, I_HELP_KEEP, I_HELP_HOST_OPEN,
     I_STATIC_COUNT,
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
     I_COUNT = I_DYN + static_cast<int32_t>(MAX_ENTRIES)
@@ -99,7 +99,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Code or address...", "Type a game's code or a host's address.", "A game you joined before.",
      "A game on your local network.", "Controllers", "Choose the device each player on this computer plays with.",
      "Choose, then press any button on the player's controller, or a key for the keyboard.", "Player %d: %s",
-     "Keyboard and mouse", "Next free controller", "Press a button..."},
+     "Keyboard and mouse", "Next free controller", "Press a button...",
+     "Keep playing", "The host's game is open", "Back to the game.", "Only the host opens or closes the game to friends."},
     {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Ouvert : ensemble", "Ouvert : libre",
      "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
@@ -118,7 +119,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Code ou adresse...", "Tapez le code d'une partie ou l'adresse d'un hote.", "Une partie deja rejointe.",
      "Une partie sur votre reseau local.", "Manettes", "Choisissez l'appareil de chaque joueur sur cet ordinateur.",
      "Choisissez, puis appuyez sur un bouton de la manette du joueur, ou une touche pour le clavier.", "Joueur %d : %s",
-     "Clavier et souris", "Manette libre suivante", "Appuyez sur un bouton..."},
+     "Clavier et souris", "Manette libre suivante", "Appuyez sur un bouton...",
+     "Continuer", "La partie de l'hote est ouverte", "Retour au jeu.", "Seul l'hote ouvre ou ferme la partie aux amis."},
     {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Offen: zusammen", "Offen: frei",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
@@ -137,7 +139,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Code oder Adresse...", "Den Code eines Spiels oder die Adresse eines Hosts eingeben.", "Ein Spiel, dem du schon beigetreten bist.",
      "Ein Spiel in deinem lokalen Netz.", "Controller", "Waehle das Geraet jedes Spielers an diesem Computer.",
      "Waehlen, dann eine Taste am Controller des Spielers druecken, oder eine Taste der Tastatur.", "Spieler %d: %s",
-     "Tastatur und Maus", "Naechster freier Controller", "Eine Taste druecken..."},
+     "Tastatur und Maus", "Naechster freier Controller", "Eine Taste druecken...",
+     "Weiterspielen", "Das Spiel des Hosts ist offen", "Zurueck zum Spiel.", "Nur der Host oeffnet oder schliesst das Spiel fuer Freunde."},
     {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Abierta: juntos", "Abierta: libre",
      "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
@@ -156,7 +159,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Codigo o direccion...", "Escribe el codigo de una partida o la direccion de un anfitrion.", "Una partida a la que ya te uniste.",
      "Una partida en tu red local.", "Mandos", "Elige el dispositivo de cada jugador en este ordenador.",
      "Elige y pulsa un boton del mando del jugador, o una tecla para el teclado.", "Jugador %d: %s",
-     "Teclado y raton", "Siguiente mando libre", "Pulsa un boton..."},
+     "Teclado y raton", "Siguiente mando libre", "Pulsa un boton...",
+     "Seguir jugando", "La partida del anfitrion esta abierta", "Volver al juego.", "Solo el anfitrion abre o cierra la partida a los amigos."},
     {"Multigiocatore", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Aperta: insieme",
      "Aperta: libera", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
@@ -175,7 +179,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Codice o indirizzo...", "Scrivi il codice di una partita o l'indirizzo di un host.", "Una partita in cui sei gia entrato.",
      "Una partita sulla tua rete locale.", "Controller", "Scegli il dispositivo di ogni giocatore su questo computer.",
      "Scegli, poi premi un tasto sul controller del giocatore, o un tasto per la tastiera.", "Giocatore %d: %s",
-     "Tastiera e mouse", "Prossimo controller libero", "Premi un tasto..."},
+     "Tastiera e mouse", "Prossimo controller libero", "Premi un tasto...",
+     "Continua a giocare", "La partita dell'host e aperta", "Torna al gioco.", "Solo l'host apre o chiude la partita agli amici."},
 };
 
 struct Entry {
@@ -275,10 +280,28 @@ bool page_build(uint32_t k, int32_t title_text, uint32_t parent) {
 
 // orig: (none) — enhancement: the pause page's entries for state `st`: the host's three, or a guest's Leave; the current
 // state selected
+// (shared: the world's pause menu, together over the network) the rows' words for this machine's role, as dynamic texts:
+// the rows themselves (count, targets, selection) the same on every machine
+constexpr int32_t SHARED_ROWS = 3;
+bool shared_pause() { return g_hooks.shared != nullptr && g_hooks.shared(); }
+void shared_texts(MpMenuState st) {
+    static constexpr int32_t HOST[SHARED_ROWS] = {I_OFF, I_TOGETHER, I_FREE};
+    static constexpr int32_t GUEST[SHARED_ROWS] = {I_LEAVE, I_HOST_OPEN, I_KEEP_PLAYING};
+    for (int32_t i = 0; i < SHARED_ROWS; ++i)
+        std::snprintf(g_dyn[i], sizeof g_dyn[i], "\x1e%d", st == MpMenuState::kGuest ? GUEST[i] : HOST[i]);
+    g_dyn_count = SHARED_ROWS;
+}
 void pause_entries(MpMenuState st) {
     const uint32_t back = OPTIONS_PAGE;
+    if (shared_pause()) {
+        shared_texts(st);
+        const Entry e[] = {{I_DYN, I_DYN + SHARED_ROWS, back}, {I_DYN + 1, I_DYN + SHARED_ROWS + 1, back}, {I_DYN + 2, I_DYN + SHARED_ROWS + 2, back}};
+        entries_make(P_PAUSE, e, SHARED_ROWS, 0);
+        g_shown = 0x100 + static_cast<int32_t>(st);
+        return;
+    }
     // (G6: Controllers last, while players on this computer share the screen)
-    const bool local = g_built[P_CONTROLLERS] && g_hooks.local_players != nullptr && g_hooks.local_players() >= 2;
+    const bool local = !shared_pause() && g_built[P_CONTROLLERS] && g_hooks.local_players != nullptr && g_hooks.local_players() >= 2;
     const Entry pads = {I_CONTROLLERS, I_HELP_CONTROLLERS, page_at(P_CONTROLLERS)};
     if (st == MpMenuState::kGuest) {
         const Entry e[] = {{I_LEAVE, I_HELP_LEAVE, back}, pads};
@@ -457,6 +480,7 @@ uint32_t mp_menu_pause_install(uint32_t parent) {
 // first page's address (the Multiplayer button opens it: G1), 0 when there is none
 uint32_t mp_menu_main_install() {
     if (g_advanced_disabled || !mp_menu_available() || g_hooks.title_host == nullptr) return 0;
+    g_shown = -1;  // (the pause page's rows: made again at its next showing)
     const uint32_t root = ROOT_PAGE;
     if (!page_build(P_MAIN, I_TITLE, root) || !page_build(P_ONLINE, I_ONLINE, page_at(P_MAIN)) ||
         !page_build(P_PLAYERS, I_LOCAL, page_at(P_MAIN)) || !page_build(P_SPLIT, I_SPLIT, page_at(P_PLAYERS)))
@@ -510,6 +534,11 @@ void mp_menu_list_frame(uint32_t w) {
     if (k == P_CONTROLLERS) controllers_entries(false);
     if (k != P_PAUSE) return;
     const MpMenuState st = g_hooks.state();
+    if (shared_pause()) {  // (the rows stay: only this machine's words follow its role)
+        if (g_shown < 0x100) pause_entries(st);
+        else if (g_shown != 0x100 + static_cast<int32_t>(st)) shared_texts(st), g_shown = 0x100 + static_cast<int32_t>(st);
+        return;
+    }
     const bool local = g_built[P_CONTROLLERS] && g_hooks.local_players != nullptr && g_hooks.local_players() >= 2;
     if (static_cast<int32_t>(st) + (local ? 0x10 : 0) != g_shown) pause_entries(st);
 }
@@ -522,6 +551,11 @@ bool mp_menu_choice(uint32_t w) {
     const int32_t sel = lw(w + 0x40);
     switch (k) {
         case P_PAUSE: {
+            if (g_shown >= 0x100) {  // (shared: the row; the multiplayer code acts where the Cross was this machine's)
+                std::printf("[mp] pause menu (shared): row %d chosen\n", sel);
+                g_hooks.choose(0x100 + sel);
+                break;
+            }
             const bool guest = (g_shown & 0xf) == static_cast<int32_t>(MpMenuState::kGuest);
             if ((guest && sel == 1) || (!guest && sel == 3)) break;  // (G6: Controllers, a page)
             const int32_t choice = guest ? 3 : sel;
@@ -587,6 +621,22 @@ uint32_t mp_menu_text(int32_t id) {
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
     char* p = static_cast<char*>(ee_ram_ptr(STRINGS + k * STRING_SIZE));
+    if (static_cast<int32_t>(k) >= I_DYN + SHARED_ROWS && static_cast<int32_t>(k) < I_DYN + 2 * SHARED_ROWS && g_shown >= 0x100) {
+        // (shared pause rows' helps: the row's word's own help)
+        const int32_t row = static_cast<int32_t>(k) - I_DYN - SHARED_ROWS;
+        const int32_t word = std::atoi(g_dyn[row] + 1);
+        int32_t help = I_HELP_KEEP;
+        switch (word) {
+            case I_OFF: help = I_HELP_OFF; break;
+            case I_TOGETHER: help = I_HELP_TOGETHER; break;
+            case I_FREE: help = I_HELP_FREE; break;
+            case I_LEAVE: help = I_HELP_LEAVE; break;
+            case I_HOST_OPEN: help = I_HELP_HOST_OPEN; break;
+            default: break;
+        }
+        std::snprintf(p, STRING_SIZE, "%s", t[help]);
+        return STRINGS + k * STRING_SIZE;
+    }
     if (static_cast<int32_t>(k) >= I_DYN) {  // (G6: an entry made at the showing; a player's "n\x1fdevice" formatted)
         const char* d = g_dyn[k - static_cast<uint32_t>(I_DYN)];
         const char* sep = std::strchr(d, '\x1f');
@@ -598,7 +648,10 @@ uint32_t mp_menu_text(int32_t id) {
             }
             std::snprintf(p, STRING_SIZE, t[I_PLAYER_N], std::atoi(d), dev);
         }
-        else std::snprintf(p, STRING_SIZE, "%s", d);
+        else if (*d == '\x1e') {
+            const int32_t i = std::atoi(d + 1);
+            std::snprintf(p, STRING_SIZE, "%s", i >= 0 && i < I_STATIC_COUNT ? t[i] : "");
+        } else std::snprintf(p, STRING_SIZE, "%s", d);
         return STRINGS + k * STRING_SIZE;
     }
     std::strncpy(p, t[k], STRING_SIZE - 1);

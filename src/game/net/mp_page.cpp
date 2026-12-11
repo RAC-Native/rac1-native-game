@@ -368,9 +368,12 @@ int shared_menu_opener() {
     if (!ps.playing || ps.driver != NetDriver::kHeroes || ps.free_mode || ps.my_player == 0) return 0;
     return players_menu_player();
 }
+// (shared: this machine's own Cross, pressed on its own pad, at this game frame: the choice of a shared pause menu is
+// this machine's when its Cross came shortly before, the record's delay included)
+unsigned long long g_page_frame = 0, g_local_cross_frame = 0;
+bool g_local_cross_was = false;
+bool menu_shared() { return shared_menu_opener() != 0; }
 MpMenuState menu_state() {
-    if (const int opener = shared_menu_opener(); opener != 0)
-        return opener == 1 ? MpMenuState::kTogether : MpMenuState::kGuest;
     Lobby& p = lobby();
     const LobbyState st = p.lobby->state();
     if (st == LobbyState::kIdle || st == LobbyState::kEnded) return MpMenuState::kOff;
@@ -378,9 +381,17 @@ MpMenuState menu_state() {
     return p.open_free ? MpMenuState::kFree : MpMenuState::kTogether;
 }
 void menu_choose(int32_t c) {
-    if (const int opener = shared_menu_opener(); opener != 0 && opener != net_play_status().my_player) {
-        std::printf("[mp] pause menu: the choice is player %d's (this machine's player %d does nothing)\n", opener, net_play_status().my_player);
+    if (c >= 0x100) {  // (a shared pause menu's row: the action this machine's role gives it, if the Cross was its own)
+        const int32_t row = c - 0x100;
+        const bool mine = g_local_cross_frame != 0 && g_page_frame - g_local_cross_frame <= 30;
+        const MpMenuState st = menu_state();
+        int32_t act = -1;
+        if (st == MpMenuState::kGuest) act = row == 0 ? 3 : -1;
+        else act = row >= 0 && row <= 2 ? row : -1;
+        std::printf("[mp] pause menu (shared): row %d, %s's Cross: %s\n", row, mine ? "this machine" : "another machine",
+                    mine && act >= 0 ? "acted on" : "nothing here");
         std::fflush(stdout);
+        if (mine && act >= 0) g_menu_choice.store(act, std::memory_order_relaxed);
         return;
     }
     g_menu_choice.store(c, std::memory_order_relaxed);
@@ -400,6 +411,7 @@ const bool g_menu_hooks_set = [] {
     };
     h.join_games = join_games;
     h.join_pick = join_pick;
+    h.shared = menu_shared;
     h.local_players = [] { return static_cast<int32_t>(players_local_count()); };
     h.device = [](int32_t player, char* pad, int32_t size) -> int32_t {  // (G6: the Controllers page)
         if (players_device_listening() == player) return -1;
@@ -454,6 +466,12 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     g_lobby_pumped = false;
     prefs_read();
     script_step(game_frame);
+    {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
+        g_page_frame = game_frame;
+        const bool cross = (packet[1] & 0x40) == 0;  // (active low)
+        if (cross && !g_local_cross_was) g_local_cross_frame = game_frame;
+        g_local_cross_was = cross;
+    }
     menu_choice_apply();
     {  // (the save chosen on the title is for the join it was made for: dropped once back offline in a game, not while U2
        // travels to the host's planet)
