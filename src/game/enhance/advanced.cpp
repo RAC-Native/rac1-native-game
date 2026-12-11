@@ -418,6 +418,9 @@ void advanced_net_begin(bool disabled) {
     g_net_disabled_before = g_advanced_disabled;
     g_advanced_disabled = disabled;
     g_loaded = true;  // (the bytes are the host's, from the state transfer: this machine's file not read over them)
+    std::printf("[advanced] online as a guest: the host's settings (every enhancement %s; this machine's were %s), this machine's "
+                "file left alone\n", disabled ? "off" : "as the host has them", g_net_disabled_before ? "off" : "on");
+    std::fflush(stdout);
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -427,6 +430,8 @@ void advanced_net_end() {
     g_advanced_disabled = g_net_disabled_before;
     g_loaded = false;
     settings_load();  // (this machine's own preferences again)
+    std::printf("[advanced] offline again: this machine's own settings (every enhancement %s)\n", g_advanced_disabled ? "off" : "on");
+    std::fflush(stdout);
 }
 
 // orig: (none) — enhancement (advanced.h)
