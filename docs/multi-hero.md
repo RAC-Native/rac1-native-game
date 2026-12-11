@@ -1420,3 +1420,19 @@ Now:
 
 Rerun requested: net pv1 `GOTO=2@600`, guest on own view (0 desyncs through the arrival); local `SCENE_AT=1@300`
 windowed (player 2 hidden in the scene: the parking now has the scene's drawings too); windowed heroes-own sanity.
+
+## 47. The runs of 08697f8: fps settled; the arrival still parts with the own view
+
+`r08_report.txt`:
+- **fps**: windowed heroes-own at 59.5 / 59.9 fps, 0 desyncs. The costs line (ms per frame at frame 3000,
+  host / guest): player 2's frame 0.20 / 0.23, moby pass context changes 0.23 / 0.27, drawing prepared 0.13 / 0.15,
+  drawing 2.0 / 2.1, drawing undone 0.23 / 0.25. The two heroes add about 0.8 ms a frame. Pipelining the drawing back
+  (section 24's cut) is not worth its risk at these numbers. The fps item is closed unless play shows drops.
+- **Headless idle**: clean, bolts and health as in the earlier idle runs (7f2a75e's memcpy swaps change no result).
+- **Scene trigger, windowed**: clean, player 2 hidden.
+- **Net `GOTO=2@600`, guest on own view**: still out of sync at the 12 checks from 1260 to 1920, then in sync again.
+  Section 46's change did not touch it, so the scenes' unisolated drawings were not the carrier. The desync hash
+  covers only part of RAM (player 2's context, the seed, the moby records, the collision state, the particles), so
+  bytes outside it may already differ at the exit (tick 600) with no desync line, and feed the load or the arrival.
+  Next: full dumps at 540 / 600 / 660 / 1260 on both machines, to find the ranges that differ before the exit and
+  are outside the hash.
