@@ -266,6 +266,7 @@ struct Play {
     bool end_menu_ours = false;          //   the end menu here was opened for another player's answer (it waits)
     bool end_following = false;          //   the end menu here acts on another player's answer (not sent again)
     bool ending_test = false;            //   RAC1_FREE_ENDING_AT fired here: its own end menu after its credits (testing)
+    uint32_t end_deferred = 0;           //   an answer met in a room: the room ended first, acted on alone (f8h)
     unsigned long long end_waiting_at = 0;  //   the last game frame that menu waited ("NAME is choosing...")
     bool progress_hold = false;          //   Challenge: Progress begun again; the new game's own bytes not recorded until
     bool progress_hold_load = false;     //   a load seen and the game in play again
@@ -383,6 +384,7 @@ void reset_locked() {
     g.end_choice = g.end_forced = 0;
     g.end_choice_by = 0;
     g.end_made_here = g.end_menu_ours = g.end_following = g.ending_test = false;
+    g.end_deferred = 0;
     g.end_waiting_at = 0;
     g.progress_hold = g.progress_hold_load = false;
     g_finale_credits_hook = nullptr;
@@ -567,8 +569,33 @@ void end_chosen(int choice) {
 // the end menu's pad word (g_end_choice_hook): a machine's own end menu as the original, until another's answer is
 // here; a menu opened for another's answer waits (no buttons) until then. Timewarp is that player's own save read
 // again: a machine following it leaves the menu and plays on (15.8)
+uint32_t end_choice_pad_locked(uint32_t pressed);
 uint32_t end_choice_pad(uint32_t pressed) {
     std::lock_guard<std::mutex> lock(g.mutex);
+    // (f8h: Challenge Mode acted on inside a room crashed after the new game's load: the room's extra heroes and its
+    // lockstep went on over the new game. An answer met in a room (the room's pad, or another's answer at its tick: the
+    // same frame on every machine of the room) ends the room at the next frame boundary; each machine then acts on it
+    // alone, as a machine outside a room does)
+    if (g.end_deferred != 0 && g.room == 0) {
+        const uint32_t p = g.end_deferred;
+        g.end_deferred = 0;
+        std::printf("[free] game frame %llu: alone now: the end menu acts on the answer met in the room\n", g.game_frame);
+        std::fflush(stdout);
+        return p;
+    }
+    if (g.end_deferred != 0) return 0;
+    const uint32_t p = end_choice_pad_locked(pressed);
+    if (g.room != 0 && p != kEndMenuClose && (p & 0x60u) != 0) {
+        g.end_deferred = p;
+        if (g.room_end_why.empty()) g.room_end_why = "the end menu answered: each machine acts on it alone";
+        std::printf("[free] game frame %llu: the end menu answered in room %u: the room ends first\n", g.game_frame,
+                    static_cast<unsigned>(g.room));
+        std::fflush(stdout);
+        return 0;
+    }
+    return p;
+}
+uint32_t end_choice_pad_locked(uint32_t pressed) {
     if (g.end_forced != 0) {
         const int c = g.end_forced;
         g.end_forced = 0;

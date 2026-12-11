@@ -879,6 +879,18 @@ Runs:
   0 desyncs, the room on Veldin.
 - (f8i) Single player's hash as before.
 
+Runs of 405f544 (headless; the credits last 10467 frames): f8f and f8i pass. (f8g) the answer travels, nobody
+loads: as the original. Timewarp is not a level change: it reads the save blocks back from the menu's image
+(`save_blocks_read` of 0x1b9cf0+0xe0, whatever the game last saved or loaded into it; on the real finale the moment
+before Drek), then `level_change_request(0, -1)` is the autosave of that state, then the hero respawns on the same
+level. A guest ended by `RAC1_FREE_ENDING_AT` on Novalis has no such moment, so nothing visible changes; the real
+check is (f8e). (f8h) crashed after the new game's load in the room ("Pointer resolution out of bounds"), the room
+and its extra heroes still on over the new game. Since then an answer met in a room (the room's own pad, or another
+player's answer at the room's tick, the same frame on every machine of it) is held back: the room ends at the next
+frame boundary (`the end menu answered in room R: the room ends first`), and each machine then acts on it alone
+(`alone now: the end menu acts on the answer met in the room`), as a machine outside a room does; the arrival rule
+forms the room again on Veldin. Timewarp followed in a room only closes the menu, so the room stays.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see
