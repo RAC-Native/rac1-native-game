@@ -1071,3 +1071,21 @@ wrong, or something the parts line does not show differs.
 Each machine now keeps the hashes it reported (the last 64). Its `[net] out of sync` line names its own, and with
 `RAC1_NET_PARTS` a `[net] tick N: reported <hash>` line follows each parts line. Comparing the two machines' lines
 shows which case it is.
+
+### 14.9 Runs of f8cdfb4: the parting is in a few moby records and the collision
+
+The particle lines are gone: no "ran past its half" line anywhere, and "start ... skipped" lines (4, the cap) on the
+late guest only, in 4 of 5 runs. The single player picture check passed (shots and RAMHASH equal to a build without
+the guard).
+
+The partings still come and go, now also in a fresh-slot run (h1 parted at 1680 with the host the odd one, A and B
+equal). Comparing all 119 parts, only moby groups (0+37, 296+37, 518+37, 555+37, 592+37) and `coll` differ at the first
+parting; the players' contexts, the seed, the particles and the pvars stay equal. The timing (about 1680..2100,
+Novalis in the shipwalk) points at a moby of the level whose update reads something the join left different.
+
+Two switches narrow it:
+
+- `RAC1_MULTIHERO_PARTS_GROUPS=each` makes the parts lines one part per moby (named by index + 1), or `<n>` groups.
+- `RAC1_NET_DUMP_ON_DESYNC=<prefix>` keeps the moby records at the last 4 checksum ticks. A tick named out of sync
+  writes them to `<prefix><tick>.mobys` on each machine that is told. Two machines' files compared with `cmp -l` give
+  the moby (offset / 0x100) and the byte.

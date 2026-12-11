@@ -80,6 +80,13 @@ uint64_t now_us() {
     return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
 }
 
+// testing: RAC1_NET_DUMP_ON_DESYNC=<prefix>: the moby records at each of the last 4 checksum ticks kept; a tick named out of
+// sync writes them to <prefix><tick>.mobys (u32 the first record's EE address, then the records; multi-hero-n.md 14.9)
+const char* dump_on_desync() {
+    static const char* v = std::getenv("RAC1_NET_DUMP_ON_DESYNC");
+    return v != nullptr && *v != 0 ? v : nullptr;
+}
+
 uint32_t ram_pages() { return ee_ram_size() / kPage; }
 uint8_t* page_ptr(uint32_t p) {  // RAM pages, then the scratchpad's four
     const uint32_t n = ram_pages();
@@ -237,6 +244,11 @@ struct Play {
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> join_bodies;  // a guest: the host's kMsgJoin, by (tick, member)
     std::vector<uint8_t> heroes_state;                       // a newcomer: kMsgHeroes, taken at enter_playing
     std::map<uint32_t, uint64_t> reported;                   // the hashes reported, by tick (the last 64)
+    struct Kept {
+        uint32_t first = 0;
+        std::vector<uint8_t> bytes;
+    };
+    std::map<uint32_t, Kept> kept;  // testing, RAC1_NET_DUMP_ON_DESYNC: the moby records at the last checksum ticks
 };
 Play g;
 
@@ -272,6 +284,7 @@ void reset_locked() {
     g.join_bodies.clear();
     g.heroes_state.clear();
     g.reported.clear();
+    g.kept.clear();
 }
 
 void fail(const std::string& why) {
@@ -394,6 +407,17 @@ void pump_locked() {
     while (g.lockstep->poll_desync(tick, member)) {
         ++g.desyncs;
         g.last_desync = "tick " + std::to_string(tick) + ", member " + std::to_string(member);
+        if (auto k = g.kept.find(tick); k != g.kept.end() && dump_on_desync() != nullptr && !k->second.bytes.empty()) {
+            const std::string path = std::string(dump_on_desync()) + std::to_string(tick) + ".mobys";
+            if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                std::fwrite(&k->second.first, 4, 1, f);
+                std::fwrite(k->second.bytes.data(), 1, k->second.bytes.size(), f);
+                std::fclose(f);
+                std::printf("[net] tick %u: the moby records (from 0x%08x, %zu bytes) written to %s\n", tick, k->second.first,
+                            k->second.bytes.size(), path.c_str());
+            }
+            k->second.bytes.clear();  // (once)
+        }
         const auto mine = g.reported.find(tick);
         std::printf("[net] out of sync: %s (this machine reported %016llx)\n", g.last_desync.c_str(),
                     mine == g.reported.end() ? 0ull : static_cast<unsigned long long>(mine->second));
@@ -1021,6 +1045,11 @@ bool dev_net_game_frame(unsigned long long game_frame) {
             // lines show whether the reported hashes differ where the parts did not, multi-hero-n.md 14.8)
             g.reported[static_cast<uint32_t>(g.last_tick)] = h;
             while (g.reported.size() > 64) g.reported.erase(g.reported.begin());
+            if (dump_on_desync() != nullptr && g.driver == NetDriver::kHeroes) {  // (testing: the moby records kept, the last 4)
+                Play::Kept& k = g.kept[static_cast<uint32_t>(g.last_tick)];
+                k.bytes = dev_multi_hero_moby_bytes(k.first);
+                while (g.kept.size() > 4) g.kept.erase(g.kept.begin());
+            }
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))
                 std::fprintf(stderr, "[net] tick %lld: reported %016llx\n", static_cast<long long>(g.last_tick), static_cast<unsigned long long>(h));
         }

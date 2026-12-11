@@ -2655,7 +2655,8 @@ Parts sim_parts(uint32_t moby_groups) {
     feed(ram() + ((rd(0x0012f76cu) + 0x58) & 0x01ffffffu), 4);
     const uint32_t first = rd(OV(0x0015ffd8)), end = rd(OV(0x0015ffe0)), spawned = rd(OV(0x0015ffdc)), pv = rd(OV(0x0015ffe8));
     if (first != 0 && end > first && end - first < 0x01000000u) {
-        const uint32_t count = (end - first) / kMobySize, per = moby_groups == 0 ? count : (count + moby_groups - 1) / moby_groups;
+        const uint32_t count = (end - first) / kMobySize,
+                       per = moby_groups == 0 ? count : moby_groups >= count ? 1 : (count + moby_groups - 1) / moby_groups;
         for (uint32_t k = 0; k < count; k += per) {
             const uint32_t n = std::min(per, count - k);
             add(moby_groups == 0 ? "mobys" : "mobys " + std::to_string(k) + "+" + std::to_string(n));
@@ -2689,6 +2690,14 @@ Parts sim_parts(uint32_t moby_groups) {
 }
 }  // namespace
 
+std::vector<uint8_t> dev_multi_hero_moby_bytes(uint32_t& first) {
+    first = lwu(OV(0x0015ffd8));
+    const uint32_t end = lwu(OV(0x0015ffe0));
+    if (first == 0 || end <= first || end - first >= 0x01000000u) return {};
+    const uint8_t* b = ram() + (first & 0x01ffffffu);
+    return std::vector<uint8_t>(b, b + (end - first));
+}
+
 uint64_t dev_multi_hero_sim_hash() {
     const Parts p = sim_parts(0);
     uint64_t h = 0xcbf29ce484222325ull;
@@ -2696,8 +2705,21 @@ uint64_t dev_multi_hero_sim_hash() {
     return h;
 }
 
+// RAC1_MULTIHERO_PARTS_GROUPS=<n>: the parts line's moby records in n groups (default 32; `each`: one part a moby, the
+// part's name its index + 1), multi-hero-n.md 14.9
+uint32_t parts_groups() {
+    static const uint32_t n = [] {
+        const char* v = std::getenv("RAC1_MULTIHERO_PARTS_GROUPS");
+        if (v == nullptr) return 32u;
+        if (std::strcmp(v, "each") == 0) return 0xffffffffu;
+        const int k = std::atoi(v);
+        return k > 0 ? static_cast<uint32_t>(k) : 32u;
+    }();
+    return n;
+}
+
 void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
-    const Parts p = sim_parts(32);
+    const Parts p = sim_parts(parts_groups());
     std::fprintf(stderr, "[multihero] parts (%s, frame %llu; mobys %06x..%06x spawned %06x pvars %06x, particles %06x high %d, mode %d, level %d):",
                  why, frame, lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), lwu(OV(0x0015ffdc)), lwu(OV(0x0015ffe8)),
                  lwu(OV(0x0016016c)), lw(OV(0x00160174)), lw(OV(0x0015f5c4)), lw(0x0015ed84));
