@@ -691,6 +691,8 @@ void paused_draw() {
     if (ps.paused_by == 0 || ps.paused_by == ps.my_player) return;
     char b[128];
     if (ps.paused_by == 1) std::snprintf(b, sizeof b, "%s", txt(Txt::kPausedByHost));
+    else if (const std::string n = net_play_hero_name(ps.paused_by); !n.empty())  // (the player's name, g4f: "Paused by Guest")
+        std::snprintf(b, sizeof b, txt(Txt::kPausedByName), n.c_str());
     else std::snprintf(b, sizeof b, txt(Txt::kPausedByPlayer), ps.paused_by);
     static bool logged = false;
     if (!logged) {  // (once a run: the windowed check's proof)

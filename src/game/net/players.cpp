@@ -3569,35 +3569,49 @@ bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why)
         std::snprintf(t, sizeof t, "%x", v);
         return std::string(t);
     };
+    std::string values;   // (the bolts and the health's most taken)
     std::string skipped;  // (run u5d on 038e4d0: "4 of its sections"; which ones and why, each named)
     out = part_make([&](size_t i) {
         const uint32_t lo = kList[i].lo, n = kList[i].size;
         ++sections;
         std::vector<uint8_t> b(n);
         for (uint32_t k = 0; k < n; ++k) b[k] = lbu(lo + k);  // (the bytes in place, unless the save has the section)
-        std::string miss = "no item of the game's save list holds 0x" + hex32(lo) + "+" + std::to_string(n);
+        // (a section may span several of the save's items: inventory 1 is the ammo 0x13d428, the owned flags 0x13d4c0
+        // and the "given once" flags 0x13d4e8, each its own record; run u5d on d76574d: inventories 1 and 2 were kept
+        // from the bytes in place because no one item held them. Each item's overlap is taken from its record)
+        uint32_t from_save = 0;
+        std::string lacks;
         for (const save_items::Item& it : items) {
-            if (it.addr > lo || lo + n > it.addr + it.size) continue;
-            miss = "the save has no record of item " + std::to_string(it.id) + " (0x" + hex32(it.addr) + "+" + std::to_string(it.size) + ")";
+            const uint32_t a0 = std::max(lo, it.addr), a1 = std::min(lo + n, it.addr + it.size);
+            if (a0 >= a1) continue;
+            const save_r1s::Record* rec = nullptr;
             for (const save_r1s::Record& r : s.career)
                 if (r.id == it.id) {
-                    if (r.bytes.size() >= lo - it.addr + n) {
-                        std::memcpy(b.data(), r.bytes.data() + (lo - it.addr), n);
-                        ++found;
-                        miss.clear();
-                    } else {
-                        miss = "item " + std::to_string(it.id) + "'s record is " + std::to_string(r.bytes.size()) + " bytes, short of " +
-                               std::to_string(lo - it.addr + n);
-                    }
+                    rec = &r;
                     break;
                 }
-            break;
+            if (rec == nullptr || rec->bytes.size() < a1 - it.addr) {
+                lacks += " item " + std::to_string(it.id) + (rec == nullptr ? " (no record)" : " (record short)");
+                continue;
+            }
+            std::memcpy(b.data() + (a0 - lo), rec->bytes.data() + (a0 - it.addr), a1 - a0);
+            from_save += a1 - a0;
         }
-        if (!miss.empty()) skipped += std::string("; ") + kList[i].what + ": " + miss + " (the bytes in place kept)";
+        std::string miss;
+        if (from_save == n) ++found;
+        else
+            miss = std::to_string(from_save) + " of 0x" + hex32(lo) + "+" + std::to_string(n) + " bytes from the save" +
+                   (lacks.empty() ? std::string(" (the rest in no item of the game's save list)") : ";" + lacks);
+        if (!miss.empty()) skipped += std::string("; ") + kList[i].what + ": " + miss + " (the bytes in place kept for the rest)";
+        if (kList[i].part == 5 || kList[i].part == 6) {  // (the bolts and the health's most, as the part carries them)
+            int32_t v = 0;
+            std::memcpy(&v, b.data(), 4);
+            values += std::string(kList[i].part == 5 ? " bolts " : " health most ") + std::to_string(v);
+        }
         return b;
     });
-    std::fprintf(stderr, "[multihero] slot %d's player part: %d of its %d sections from the save (game list: %zu items)%s\n", slot,
-                 found, sections, items.size(), skipped.c_str());
+    std::fprintf(stderr, "[multihero] slot %d's player part: %d of its %d sections from the save (game list: %zu items;%s)%s\n", slot,
+                 found, sections, items.size(), values.c_str(), skipped.c_str());
     if (found == 0) {
         why = "slot " + std::to_string(slot) + ": the save has none of the player part's records";
         return false;

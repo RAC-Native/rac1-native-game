@@ -2047,6 +2047,15 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     return g.session->send(g.room_host, Channel::kReliable, kMsgAction, b, sizeof b);
 }
 
+std::string net_play_hero_name(int hero) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.session == nullptr || hero < 1) return {};
+    const uint8_t slot = slot_of_hero(hero);
+    for (const SessionPlayer& p : g.session->roster().players)
+        if (p.slot == slot) return p.name;
+    return {};
+}
+
 NetPlayStatus net_play_status() {
     std::lock_guard<std::mutex> lock(g.mutex);
     NetPlayStatus st;

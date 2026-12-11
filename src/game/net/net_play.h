@@ -108,6 +108,8 @@ struct NetPlayStatus {
     std::vector<Where> where;
 };
 NetPlayStatus net_play_status();
+// the name of hero `hero`'s player as the session's roster has it ("" offline or unknown): the banners' words
+std::string net_play_hero_name(int hero);
 // free mode, in a room (docs/multiplayer-modes.md 15.4, F5b): an action of this machine's player (kind 0x100 and up:
 // free_vendor.h's kVendorAction) sent to the room's host, which numbers it with the progress events: every machine runs it
 // at the same tick. false: not in a room playing
