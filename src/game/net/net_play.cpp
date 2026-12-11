@@ -390,7 +390,6 @@ void reset_locked() {
     g_finale_credits_hook = nullptr;
     g_end_choice_hook = nullptr;
     g_end_chosen_hook = nullptr;
-    g_frame_end_t1_hook = nullptr;
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
@@ -1177,29 +1176,18 @@ bool travel_to(int32_t level) {
 // Two heroes turn player 2 on now, not at the start: the host may play on alone before the transfer (waiting for its
 // guests or a quiet frame), and player 2's context is not in the transferred state, so both machines place it at the
 // same tick from the same memory
-// The frame's end reads timer 1 (g_frame_end_t1_hook, overlay_frame_end): the vsyncs passed inside the game frame (a fade,
-// a wait). Their count can differ between machines (f7g on 13949ce: the first frame of a scene parted, windowed only), and
-// with it the load factor 0x15f5d0 and the catch-up (a frame over a frame's time runs its update again, not drawn: one
-// machine's hero updated twice). In lockstep every machine takes 0, the ideal PS2 whose frame took no time
-// (docs/multiplayer-modes.md 15.11); the counts seen are logged. RAC1_NET_T1=live keeps the timer's own (testing)
-uint32_t frame_end_t1(uint32_t t1, int32_t mode) {
-    static const bool live = [] {
-        const char* v = std::getenv("RAC1_NET_T1");
-        return v != nullptr && std::strcmp(v, "live") == 0;
-    }();
-    static unsigned logged = 0;
-    if (t1 != 0 && logged < 40) {
-        ++logged;
-        std::printf("[net] game frame %llu: the frame's end read timer 1 = 0x%x in game mode %d (%s)\n", g.game_frame, t1, mode,
-                    live ? "kept: RAC1_NET_T1=live" : "taken as 0, every machine alike");
-        std::fflush(stdout);
-    }
-    return live ? t1 : 0u;
+// The game's own settings bytes of the session (net_lobby.cpp settings_of: driver, drop-in, Advanced off, independent,
+// synced): the roster carries them in the lobby's envelope (version 1, flags, then the game's), which
+// rac::net::LobbyModel::game_settings strips; the same rule here. Read raw, byte 2 was the envelope's game byte 0 (the
+// driver), so a guest took every enhancement off (f7g on 759d311: 1.02 fix 7 and the scene skip on the host only)
+std::vector<uint8_t> game_settings_of(const rac::net::Roster& r) {
+    const std::vector<uint8_t>& s = r.settings;
+    if (s.size() < 2 || s[0] != 1) return s;
+    return std::vector<uint8_t>(s.begin() + 2, s.end());
 }
 
 void enter_playing() {
     g.phase = Phase::kPlaying;
-    g_frame_end_t1_hook = frame_end_t1;
     say(NetWord::kNone);  // (the waits are over)
     // (a level load while playing clears the spawned mobys' pvars: what was there before differs between machines that
     // drew different views, docs/multi-hero.md 48)
@@ -1702,8 +1690,8 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     g.driver = driver;
     // (a guest: the host's Advanced settings are the session's, its "every enhancement off" too: lobby setting byte 2;
     // the bytes come with the state transfer. A free game keeps its own: its world is its own, docs/multiplayer-modes.md 13)
-    if (!session.is_host() && driver != NetDriver::kFree && session.roster().settings.size() >= 3) {
-        advanced_net_begin(session.roster().settings[2] != 0);
+    if (const std::vector<uint8_t> gs = game_settings_of(session.roster()); !session.is_host() && driver != NetDriver::kFree && gs.size() >= 3) {
+        advanced_net_begin(gs[2] != 0);
         g.advanced_taken = true;
     }
     if (driver == NetDriver::kFree) {  // (docs/multiplayer-modes.md 12: no lockstep, no transfer; this machine plays on)
@@ -1870,8 +1858,8 @@ void room_join(uint8_t host, unsigned long long game_frame) {
     g.waited_quiet = false;
     g.send_after = 0;
     // (the room's world is its host's: its Advanced settings too, while in it; the session's switch, lobby byte 2)
-    if (!g.advanced_taken && g.session->roster().settings.size() >= 3) {
-        advanced_net_begin(g.session->roster().settings[2] != 0);
+    if (const std::vector<uint8_t> gs = game_settings_of(g.session->roster()); !g.advanced_taken && gs.size() >= 3) {
+        advanced_net_begin(gs[2] != 0);
         g.advanced_taken = true;
     }
     std::printf("[free] game frame %llu: joining member %u's room %u on level %d\n", game_frame, static_cast<unsigned>(host),
@@ -1889,7 +1877,6 @@ void room_end_now(unsigned long long game_frame) {
     std::fflush(stdout);
     if (g.phase == Phase::kPlaying) players_go_alone(mine);
     players_scene_play(false);
-    g_frame_end_t1_hook = nullptr;  // (alone: the timer's own again)
     g.lockstep.reset();
     g.room = 0;
     g.room_host = kNoMember;

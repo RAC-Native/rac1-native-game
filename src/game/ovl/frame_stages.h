@@ -90,12 +90,6 @@ extern HeroLostHook g_hero_lost_hook;
 // 15.10): render_frame draws the HUD as in play, and no scene bars nor subtitles (the bars' counter still kept as the
 // original's, the simulation's). False unless the players' code sets it around a drawing
 extern bool g_draw_as_play;
-// orig: (host) the frame's end reads timer 1 (overlay_frame_end: the load factor 0x15f5d0, and the catch-up: a frame
-// that took more than a frame's time runs gameplay_frame / cutscene_update again, not drawn). `t1` the timer's count,
-// `mode` the game mode; returns the count the frame's end uses. Online in lockstep the count must be the same on every
-// machine (docs/multiplayer-modes.md 15.11); null: the timer's count
-using FrameEndT1Hook = uint32_t (*)(uint32_t t1, int32_t mode);
-extern FrameEndT1Hook g_frame_end_t1_hook;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
 using FinaleCreditsHook = void (*)();
