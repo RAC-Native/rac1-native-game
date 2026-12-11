@@ -93,7 +93,7 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
     if (q0 < 0) return 0;
     const uint32_t query = static_cast<uint32_t>(q0 + 1);
     sw(OUTB + 0x10, query);
-    if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook();
+    if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook(0);
     const L3 p0 = L3{pos.x, pos.y, pos.z};
     const float r0 = radius;
     const L3 lo = L3{qsub(p0.x, r0), qsub(p0.y, r0), qsub(p0.z, r0)};

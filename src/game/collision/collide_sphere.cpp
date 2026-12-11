@@ -32,6 +32,7 @@ int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t
     const L3 lo0 = L3{qsub(p0.x, radius), qsub(p0.y, radius), qsub(p0.z, radius)};
     const L3 hi0 = L3{qadd(p0.x, radius), qadd(p0.y, radius), qadd(p0.z, radius)};
     sw(OUTB + 0x10, query);
+    if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook(1);
     const L3 p = muls(p0, 1024.0f);
     const float r = qmul(radius, 1024.0f);
     float r2 = qmul(r, r);

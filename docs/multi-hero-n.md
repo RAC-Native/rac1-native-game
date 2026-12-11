@@ -1187,3 +1187,16 @@ otherwise `c<n>`, the context in place. After the moby lines the ring's print ad
 (count@player:frames) ticks a..b:` with `|tick (total) count@p<n>:f0,f1,f2 ...` per tick. The first tick whose
 entries differ between host and B names the chain; `addr2line -f -C -e <binary> f0 f1 f2` names the functions (the
 binary that printed the line, as offsets are its own).
+
+### 14.16 Runs of 0723374: four queries count, not one; every query charged once
+
+q1 parted at 2760 (first count difference at 2748, then every other tick). The callers line held only 3 queries a tick
+of about 59: `mobys_in_sphere_v` is not the only query that takes a number. `sphere_collide_v`, `capsule_collide_v` and
+`segment_collide_v` increment the counter too (14.15 was wrong there). The moby line's huge values came in pairs
+summing to 65536: differences of the counter across a context change (14.15).
+
+Now all four call `g_coll_query_hook(kind)` after taking their number (kind 0 mobys, 1 sphere, 2 capsule, 3 segment).
+Each query is charged once, +1, to (kind, the moby whose update the moby pass runs or none, the player, the call chain).
+The moby line is built from these: `|tick (total) index:count/class ... -:count`, where `-` is the queries outside
+the moby pass. The callers line is `|tick count@p<n>|c<n>/<m|s|c|g>/<moby|->:f0,f1,f2`. A moby that updates others
+inside its own update keeps their queries charged to itself; the call chain tells them apart.

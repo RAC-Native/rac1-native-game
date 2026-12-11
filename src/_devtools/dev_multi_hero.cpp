@@ -828,20 +828,17 @@ void vendor_end_check() {
     g.moment_scene = false;
     upd_switch(1);
 }
-// testing (RAC1_NET_RING, multi-hero-n.md 14.14): the collision queries of each moby's update in the moby pass, by tick
-// (the last 256): the counter at each moby's start, its change charged to the moby before; printed with the ring
-struct QueryTick {
-    uint32_t tick = ~0u;
-    std::vector<std::pair<uint16_t, uint16_t>> mobys;  // (moby index, queries)
-};
-QueryTick g_queries[256];
-uint32_t g_query_tick = ~0u, g_query_moby = 0, g_query_at = 0;
+// testing (RAC1_NET_RING, multi-hero-n.md 14.14-14.16): every collision query (g_coll_query_hook, +1 each) charged by
+// tick (the last 128) to (the query's kind, the moby whose update the moby pass runs or -1, the player whose frame or
+// context runs, the call chain of 3 frames as offsets in their module); printed with the ring. (The counter 0x173e50 is
+// in the player contexts, so differences of it across a context change mean nothing: 14.15.)
+uint32_t g_query_tick = ~0u, g_query_moby = 0;
 bool g_query_on = false;
-// the queries' callers (g_coll_query_hook): by tick, each (call chain of 3 frames as offsets in their module, the player
-// whose frame or context runs) with its count
 struct QuerySite {
     uintptr_t f[3];
     int player;
+    int kind;
+    int moby;  // (index, -1 outside the moby pass)
     uint32_t count;
 };
 struct QuerySites {
@@ -850,9 +847,11 @@ struct QuerySites {
 };
 QuerySites g_sites[128];
 int g_frame_player = 0;  // (the extra player whose frame runs, extra_heroes; 0 none)
-void coll_query_hook() {
+void coll_query_hook(int kind) {
     if (g_query_tick == ~0u) return;
-    QuerySite q{{0, 0, 0}, g_frame_player != 0 ? g_frame_player : -g.upd_player, 1};
+    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    const int moby = g_query_moby != 0 && g_query_moby >= m0 ? static_cast<int>((g_query_moby - m0) / kMobySize) : -1;
+    QuerySite q{{0, 0, 0}, g_frame_player != 0 ? g_frame_player : -g.upd_player, kind, moby, 1};
 #ifdef RAC1_QUERY_BACKTRACE
     void* bt[5];
     const int n = backtrace(bt, 5);
@@ -865,24 +864,18 @@ void coll_query_hook() {
     QuerySites& t = g_sites[g_query_tick % 128];
     if (t.tick != g_query_tick) t.tick = g_query_tick, t.sites.clear();
     for (QuerySite& x : t.sites)
-        if (x.player == q.player && x.f[0] == q.f[0] && x.f[1] == q.f[1] && x.f[2] == q.f[2]) {
+        if (x.player == q.player && x.kind == q.kind && x.moby == q.moby && x.f[0] == q.f[0] && x.f[1] == q.f[1] &&
+            x.f[2] == q.f[2]) {
             ++x.count;
             return;
         }
     t.sites.push_back(q);
 }
 
+// (the moby whose update runs next, 0 at the pass's end; a moby that updates others inside its own update is not seen:
+// their queries stay charged to it)
 void query_charge(uint32_t next) {
-    if (!g_query_on || g_query_tick == ~0u) return;
-    const uint32_t ctr = lwu(ovl_xlate_data(0x00173e40u) + 0x10);
-    const uint32_t m0 = lwu(OV(0x0015ffd8));
-    if (g_query_moby != 0 && ctr != g_query_at && g_query_moby >= m0) {
-        QueryTick& q = g_queries[g_query_tick % 256];
-        if (q.tick != g_query_tick) q.tick = g_query_tick, q.mobys.clear();
-        q.mobys.emplace_back(static_cast<uint16_t>((g_query_moby - m0) / kMobySize), static_cast<uint16_t>(ctr - g_query_at));
-    }
-    g_query_moby = next;
-    g_query_at = ctr;
+    if (g_query_on) g_query_moby = next;
 }
 
 void moby_update_hook(uint32_t m) {
@@ -2810,26 +2803,41 @@ void dev_multi_hero_query_tick(uint32_t tick) {
 }
 
 void dev_multi_hero_print_queries(uint32_t from, uint32_t to) {
-    std::printf("[multihero] queries by moby (index:count) ticks %u..%u:", from, to);
+    // by moby: each tick's total, then (moby index:queries/class) in pass order, "-" for the queries outside the pass
+    std::printf("[multihero] queries by moby (index:count/class) ticks %u..%u:", from, to);
     const uint32_t m0 = lwu(OV(0x0015ffd8));
-    for (uint32_t t = from; t <= to; ++t) {
-        const QueryTick& q = g_queries[t % 256];
-        if (q.tick != t) continue;
-        std::printf(" |%u", t);
-        for (auto [i, n] : q.mobys) std::printf(" %u:%u/c%u", i, n, static_cast<unsigned>(lhu(m0 + i * kMobySize + 0xa6)));
-    }
-    std::printf("\n");
-    // (the callers: player p's frame "p<n>", else the context in place "c<n>"; the chain's offsets for addr2line -e <binary>)
-    std::printf("[multihero] queries by caller (count@player:frames) ticks %u..%u:", from, to);
     for (uint32_t t = from; t <= to; ++t) {
         const QuerySites& q = g_sites[t % 128];
         if (q.tick != t) continue;
+        std::vector<std::pair<int, uint32_t>> by;
         uint32_t total = 0;
-        for (const QuerySite& x : q.sites) total += x.count;
+        for (const QuerySite& x : q.sites) {
+            total += x.count;
+            auto it = std::find_if(by.begin(), by.end(), [&](const auto& e) { return e.first == x.moby; });
+            if (it == by.end()) by.emplace_back(x.moby, x.count);
+            else it->second += x.count;
+        }
         std::printf(" |%u (%u)", t, total);
-        for (const QuerySite& x : q.sites)
-            std::printf(" %u@%c%d:%lx,%lx,%lx", x.count, x.player > 0 ? 'p' : 'c', x.player > 0 ? x.player : -x.player,
-                        static_cast<unsigned long>(x.f[0]), static_cast<unsigned long>(x.f[1]), static_cast<unsigned long>(x.f[2]));
+        for (auto [i, n] : by)
+            if (i < 0) std::printf(" -:%u", n);
+            else std::printf(" %d:%u/c%u", i, n, static_cast<unsigned>(lhu(m0 + static_cast<uint32_t>(i) * kMobySize + 0xa6)));
+    }
+    std::printf("\n");
+    // by caller: count@player(p<n> player n's frame, else c<n> the context in place)/kind(m mobys, s sphere, c capsule,
+    // g segment)/moby(- outside the pass):the chain's offsets for addr2line -e <binary>
+    std::printf("[multihero] queries by caller (count@player/kind/moby:frames) ticks %u..%u:", from, to);
+    for (uint32_t t = from; t <= to; ++t) {
+        const QuerySites& q = g_sites[t % 128];
+        if (q.tick != t) continue;
+        std::printf(" |%u", t);
+        for (const QuerySite& x : q.sites) {
+            std::printf(" %u@%c%d/%c/", x.count, x.player > 0 ? 'p' : 'c', x.player > 0 ? x.player : -x.player,
+                        "mscg"[x.kind & 3]);
+            if (x.moby < 0) std::printf("-");
+            else std::printf("%d", x.moby);
+            std::printf(":%lx,%lx,%lx", static_cast<unsigned long>(x.f[0]), static_cast<unsigned long>(x.f[1]),
+                        static_cast<unsigned long>(x.f[2]));
+        }
     }
     std::printf("\n");
 }

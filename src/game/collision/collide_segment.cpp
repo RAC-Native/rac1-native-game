@@ -70,6 +70,7 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     if (q0 < 0) return 0;
     const uint32_t query = static_cast<uint32_t>(q0 + 1);
     sw(OUTB + 0x10, query);
+    if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook(3);
     g_vu.v28 = is_f;
     if (neg(qsub(mn.x, 0.0f)) || neg(qsub(mn.y, 0.0f)) || neg(qsub(mn.z, 0.0f))) return 0;
     const uint32_t tree = lwu(OUTB);

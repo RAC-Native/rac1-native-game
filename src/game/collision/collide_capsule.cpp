@@ -27,6 +27,7 @@ int32_t capsule_collide_v(const Vec4& pos, float radius, float height, uint32_t 
     const L3 lo0 = L3{qsub(p0.x, radius), qsub(p0.y, radius), qsub(p0.z, radius)};
     hi0.z = qadd(hi0.z, height);
     sw(OUTB + 0x10, query);
+    if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook(2);
     const L3 p = muls(p0, 1024.0f);
     const float r = qmul(radius, 1024.0f), h = qmul(height, 1024.0f);
     float r2 = qmul(r, r);
