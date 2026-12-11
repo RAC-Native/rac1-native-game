@@ -1158,9 +1158,9 @@ struct SplitCompose {
 SplitCompose g_split;
 bool g_split_overlay_off = false;
 bool g_split_shadows_on = false;  // (the update's mrp_shadows_begin_frame argument: each split view's drawing starts the same)
-// the 3D's render scale while a split frame's views are drawn, times the options' (Render Resolution): with three or four
-// views each frame is shown scaled to half, so its 3D is drawn at half (a quarter of the pixels; the same picture once
-// composed). Two views keep 1 (each the middle half of a full frame's rows). Testing: RAC1_MULTIHERO_SPLIT_SCALE=<percent>
+// the 3D's render scale while a split frame's views are drawn, times the options' (Render Resolution). 1 by default: half
+// scale for three or four views (each shown at half) gained nothing, the views' cost being the CPU's (the MRP world's scene
+// per view, multi-hero-n.md 12.13). Testing: RAC1_MULTIHERO_SPLIT_SCALE=<percent>
 float g_split_scale = 1.0f;
 
 // Options > Graphics > Render Resolution: the MRP's 3D (world, sky, mobys) drawn into a buffer of its own at a
@@ -4918,7 +4918,7 @@ int main(int argc, char** argv) {
             g_split_overlay_off = split;
             if (split) {
                 static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
-                g_split_scale = s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : std::min(rac1::g_split_views, 4) >= 3 ? 0.5f : 1.0f;
+                g_split_scale = s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : 1.0f;
             }
             draw(cur);
             presented = true;

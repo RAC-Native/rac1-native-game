@@ -525,3 +525,17 @@ half of a full frame's rows, the 3D cut, not widened) is the second part of S2, 
 Runs requested: (s2) `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_SPLIT=2` with shots where player 1 picks
 up bolts (the bottom HUD must not follow), and with `RAC1_MULTIHERO_KILL=2:<n>` (player 2's health in the bottom HUD
 only); (s2m) `SPLIT=4` a shot; (n) the sim hashes still equal the isolated reference.
+
+### 12.13 Runs of 6be159f: four views cost CPU, not GPU
+
+`r6be_report.txt` (OpenGL, AMD 890M iGPU, 640x480, four heroes walking, `RAC1_FRAME_PROF=2`). Half scale: 53.3 then
+58.4 fps (53, then 8 late frames); full scale (`SPLIT_SCALE=100`): 56.1 then 59.1 fps (15, then 5 late). The GPU's
+time is 1.8 / 2.0 ms a frame either way. The host frame's wall time is 16.6 ms, of which the world stage is 11.8 ms
+but only 5.9 ms of the thread's CPU: the main thread waits there, on the MRP world's scene (about 1.2 ms per view,
+built on the worker and joined before each view's draw), and long frames (30-32 ms) carry two game frames. The
+views' journal and put-back cost 1.2 ms a frame. Shots now always fire and the quarters are right.
+
+So the half scale is off again by default (`RAC1_MULTIHERO_SPLIT_SCALE` stays for tests). After the first seconds four
+views hold about 58-59 fps on that machine. What is left is the serial chain per view (the game's drawing, then the
+scene built and joined, then the draw); overlapping a view's scene with the next view's drawing would need the views'
+EE bytes kept apart for the worker and is not planned now.
