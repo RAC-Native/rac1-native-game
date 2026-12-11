@@ -118,7 +118,7 @@ set(RAC_KNOB_GUARD_FULL 1)          # (the bridge guard: the engine's core with 
 set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each frame, RAC1's log lines)
 # (the PS2 runtime, rac::ps2, stage A5: the EE's memory, the interpreters, VU0, the SIF; runtime/{kernel,ee,vu,iop,sif}'s
 # headers forward to <rac/ps2/...>)
-set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
+set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif vu1=rac1)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
 set(RAC_KNOB_EE_SESSION 1)          # (the custom-level session RAM, the bridge guard's scratchpad switch, ee_journal_unsaved)
 if(RAC1_INLINE_HELPERS)             # (the accessors: 2 forced inline, 1 declared inline, 0 as they were; RAC1_INLINE_HELPERS /
     set(RAC_KNOB_EE_ACCESSORS 2)    # RAC1_ACCESSORS_INLINE choose, as before)
@@ -276,7 +276,6 @@ add_library(rac1_runtime STATIC
     src/io/asset_paths.cpp  # (the run-time data's root: RAC1_ASSETS, assets.txt, assets/)
     runtime/kernel/bootstrap.cpp
     runtime/ee/game_thread.cpp
-    runtime/vu/vu1.cpp
     runtime/gs/gs_blend.cpp
     runtime/gs/gs_memory.cpp
     runtime/gs/gs_emu.cpp
