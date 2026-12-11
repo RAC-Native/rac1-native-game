@@ -291,6 +291,112 @@ void api_swf(uint32_t a, float v) {
     swc1(a, v);
 }
 
+// (ABI 20) the typed reads and writes (sdk/rac1_mod.h; rac-engine docs/modding.md, section 13): each the read or the write a
+// plugin made through api->ram and api_sw / api_sb / api_swf at that place, nothing more (the same journaled writes, in the
+// same order); a read the game's memory does not hold gives 0
+uint32_t rd_w(uint32_t a) { return addr_ok(a, 4) ? lwu(a) : 0; }
+uint32_t rd_h(uint32_t a) { return addr_ok(a, 2) ? static_cast<uint32_t>(lhu(a)) : 0; }
+uint32_t rd_b(uint32_t a) { return addr_ok(a, 1) ? static_cast<uint32_t>(lbu(a)) : 0; }
+float rd_f(uint32_t a) { return addr_ok(a, 4) ? lwc1(a) : 0.0f; }
+constexpr uint32_t ITEMS_OWNED = 0x0013d4c0, ITEMS_GOLD = 0x0013e520, HERO_STATE_W = 0x001413d4, HERO_ITEM_W = 0x00140408,
+                   HEALTH_W = 0x001415f8, LANGUAGE_W = 0x0015ed88, LEVEL_W = 0x0015ed84;
+
+int32_t api_moby_pos(uint32_t m, float out[3]) {
+    if (!addr_ok(m + 0x10, 12)) return 0;
+    for (uint32_t i = 0; i < 3; ++i) out[i] = lwc1(m + 0x10 + 4 * i);
+    return 1;
+}
+void api_moby_set_pos(uint32_t m, const float p[3], uint32_t axes) {
+    for (uint32_t i = 0; i < 3; ++i)
+        if (axes & (1u << i)) api_swf(m + 0x10 + 4 * i, p[i]);
+}
+float api_moby_yaw(uint32_t m) { return rd_f(m + 0x48); }
+void api_moby_set_yaw(uint32_t m, float yaw) { api_swf(m + 0x48, yaw); }
+int32_t api_moby_state(uint32_t m) { return static_cast<int8_t>(rd_b(m + 0x20)); }
+void api_moby_set_state(uint32_t m, int32_t st) { api_sb(m + 0x20, static_cast<uint32_t>(st)); }
+uint32_t api_moby_flags(uint32_t m) { return rd_h(m + 0x34); }
+uint32_t api_moby_class(uint32_t m) { return rd_h(m + 0xa6); }
+uint32_t api_moby_uid(uint32_t m) { return rd_h(m + 0xb2); }
+int32_t api_moby_has_pvars(uint32_t m) { return rd_w(m + 0x78) != 0 ? 1 : 0; }
+uint32_t api_moby_pvar(uint32_t m, uint32_t off) {
+    const uint32_t pv = rd_w(m + 0x78);
+    return pv != 0 ? rd_w(pv + off) : 0;
+}
+float api_moby_pvarf(uint32_t m, uint32_t off) {
+    const uint32_t pv = rd_w(m + 0x78);
+    return pv != 0 ? rd_f(pv + off) : 0.0f;
+}
+void api_moby_set_pvar(uint32_t m, uint32_t off, uint32_t v) {
+    const uint32_t pv = rd_w(m + 0x78);
+    if (pv != 0) api_sw(pv + off, v);
+}
+void api_moby_set_pvarf(uint32_t m, uint32_t off, float v) {
+    const uint32_t pv = rd_w(m + 0x78);
+    if (pv != 0) api_swf(pv + off, v);
+}
+uint32_t api_hero_state() { return rd_w(HERO_STATE_W); }
+uint32_t api_hero_item() { return rd_w(HERO_ITEM_W); }
+void api_hero_set_health(int32_t h) { api_sw(HEALTH_W, static_cast<uint32_t>(h)); }
+int32_t api_item_owned(int32_t item) { return item >= 0 && item < 0x40 && rd_b(ITEMS_OWNED + static_cast<uint32_t>(item)) != 0 ? 1 : 0; }
+void api_item_set_owned(int32_t item, int32_t owned) {
+    if (item >= 0 && item < 0x40) api_sb(ITEMS_OWNED + static_cast<uint32_t>(item), owned != 0 ? 1u : 0u);
+}
+int32_t api_item_gold(int32_t item) { return item >= 0 && item < 0x40 && rd_b(ITEMS_GOLD + static_cast<uint32_t>(item)) != 0 ? 1 : 0; }
+int32_t api_item_text_id(int32_t item, int32_t gold) {
+    if (item < 0 || item >= 0x40) return -1;
+    return static_cast<int16_t>(rd_h(api_ov(0x00179ac0) + 0x4cu * static_cast<uint32_t>(item) + (gold ? 0x48u : 0x46u)));
+}
+int32_t api_game_language() { return static_cast<int32_t>(rd_w(LANGUAGE_W)); }
+int32_t api_text_count() { return static_cast<int32_t>(rd_w(api_ov(0x0017943c))); }
+int32_t text_bytes(uint32_t str, uint8_t* out, int32_t cap) {
+    int32_t k = 0;
+    if (out == nullptr || cap <= 0) return 0;
+    for (; str != 0 && k + 1 < cap; ++k) {
+        const uint8_t c = static_cast<uint8_t>(rd_b(str + static_cast<uint32_t>(k)));
+        if (c == 0) break;
+        out[k] = c;
+    }
+    out[k] = 0;
+    return k;
+}
+int32_t api_text_at(int32_t i, int32_t* id, uint8_t* out, int32_t cap) {
+    const uint32_t list = rd_w(api_ov(0x0015f660));
+    if (list == 0 || i < 0 || i >= api_text_count()) return -1;
+    if (id != nullptr) *id = static_cast<int32_t>(rd_w(list + 16u * static_cast<uint32_t>(i) + 4));
+    return text_bytes(rd_w(list + 16u * static_cast<uint32_t>(i)), out, cap);
+}
+int32_t api_text_find(int32_t id, uint8_t* out, int32_t cap) {
+    const uint32_t list = rd_w(api_ov(0x0015f660));
+    const int32_t n = api_text_count();
+    for (int32_t i = 0; list != 0 && i < n; ++i)
+        if (static_cast<int32_t>(rd_w(list + 16u * static_cast<uint32_t>(i) + 4)) == id) {
+            const uint32_t str = rd_w(list + 16u * static_cast<uint32_t>(i));
+            if (str != 0) return text_bytes(str, out, cap);
+        }
+    if (out != nullptr && cap > 0) out[0] = 0;
+    return -1;
+}
+int32_t api_level_current() { return static_cast<int32_t>(rd_w(LEVEL_W)); }
+int32_t api_grind_rail_count() { return static_cast<int32_t>(rd_w(api_ov(0x0015f710))); }
+int32_t points_of(uint32_t path, float* pts, int32_t max) {
+    const int32_t n = path != 0 ? static_cast<int32_t>(rd_w(path)) : 0;
+    for (int32_t k = 0; pts != nullptr && k < n && k < max; ++k)
+        for (uint32_t c = 0; c < 4; ++c) pts[4 * k + static_cast<int32_t>(c)] = rd_f(path + 0x10 + 16u * static_cast<uint32_t>(k) + 4 * c);
+    return n;
+}
+int32_t api_grind_rail(int32_t i, float head[4], int32_t* loop, float* pts, int32_t max) {
+    if (i < 0 || i >= api_grind_rail_count()) return -1;
+    const uint32_t e = rd_w(api_ov(0x0015f70c)) + 0x20u * static_cast<uint32_t>(i);
+    for (uint32_t c = 0; head != nullptr && c < 4; ++c) head[c] = rd_f(e + 4 * c);
+    if (loop != nullptr) *loop = static_cast<int32_t>(rd_w(e + 0x14));
+    return points_of(rd_w(e + 0x10), pts, max);
+}
+int32_t api_level_path_count() { return static_cast<int32_t>(rd_w(api_ov(0x00160104))); }
+int32_t api_level_path(int32_t i, float* pts, int32_t max) {
+    if (i < 0 || i >= api_level_path_count()) return -1;
+    return points_of(rd_w(api_ov(0x001b04b0) + 4u * static_cast<uint32_t>(i)), pts, max);
+}
+
 uint32_t api_ee_alloc(uint32_t size) {
     const uint32_t at = (g_heap + 15) & ~15u;
     if (size == 0 || size > HEAP_END - at) {
@@ -1855,6 +1961,36 @@ void load_all() {
     g_api.hero_energy = api_hero_energy;      // (ABI 18)
     g_api.music_track = api_music_track;      // (ABI 19)
     g_api.music_track_now = api_music_track_now;
+    g_api.moby_pos = api_moby_pos;  // (ABI 20: typed reads and writes)
+    g_api.moby_set_pos = api_moby_set_pos;
+    g_api.moby_yaw = api_moby_yaw;
+    g_api.moby_set_yaw = api_moby_set_yaw;
+    g_api.moby_state = api_moby_state;
+    g_api.moby_set_state = api_moby_set_state;
+    g_api.moby_flags = api_moby_flags;
+    g_api.moby_class = api_moby_class;
+    g_api.moby_uid = api_moby_uid;
+    g_api.moby_has_pvars = api_moby_has_pvars;
+    g_api.moby_pvar = api_moby_pvar;
+    g_api.moby_pvarf = api_moby_pvarf;
+    g_api.moby_set_pvar = api_moby_set_pvar;
+    g_api.moby_set_pvarf = api_moby_set_pvarf;
+    g_api.hero_state = api_hero_state;
+    g_api.hero_item = api_hero_item;
+    g_api.hero_set_health = api_hero_set_health;
+    g_api.item_owned = api_item_owned;
+    g_api.item_set_owned = api_item_set_owned;
+    g_api.item_gold = api_item_gold;
+    g_api.item_text_id = api_item_text_id;
+    g_api.game_language = api_game_language;
+    g_api.text_count = api_text_count;
+    g_api.text_at = api_text_at;
+    g_api.text_find = api_text_find;
+    g_api.level_current = api_level_current;
+    g_api.grind_rail_count = api_grind_rail_count;
+    g_api.grind_rail = api_grind_rail;
+    g_api.level_path_count = api_level_path_count;
+    g_api.level_path = api_level_path;
     {
         SetpiecesHost h;
         h.hero_damage = api_hero_damage;

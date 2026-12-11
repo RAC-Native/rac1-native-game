@@ -57,8 +57,11 @@ extern "C" {
    bosses: boss_set, boss_beaten; the boss callback); 14: the HUD's width (hud_width); 15: saving from a plugin (game_save,
    game_saving); 16: the hoverboard outside a race (board_rule, board_return, board_fall, board_touching); 17: a section put back
    as at its first entry (section_reset; level.txt's `fresh`); 18: Giant Clank's energy (hero_energy); 19: the mod's other music
-   (music_track, music_track_now; level.txt's music_track lines) (docs/sdk.md lists what each version added). */
-#define RAC1_MOD_ABI 19
+   (music_track, music_track_now; level.txt's music_track lines); 20: typed reads and writes of what plugins read through
+   api->ram (a moby's fields and its class's values, the hero's state and item, the items owned, the game's texts and
+   language, the level's grind rails and paths: moby_pos .. level_path; rac-engine docs/modding.md, section 13) (docs/sdk.md
+   lists what each version added). */
+#define RAC1_MOD_ABI 20
 
 #if defined(_WIN32)
 #define RAC1_MOD_EXPORT __declspec(dllexport)
@@ -157,6 +160,13 @@ typedef struct rac1_hazard {
     int32_t phase;      /* frames into its round at its start */
     uint32_t object;    /* the level object it moves with (its volume relative to the object's place), 0 none */
 } rac1_hazard;
+
+/* (ABI 20) moby_set_pos's axes, and moby_flags's bit for a moby not drawn */
+#define RAC1_AXIS_X 1u
+#define RAC1_AXIS_Y 2u
+#define RAC1_AXIS_Z 4u
+#define RAC1_AXIS_ALL 7u
+#define RAC1_MOBY_HIDDEN 0x1u
 
 /* (ABI 11) object_follow_path's modes */
 #define RAC1_PATH_ONCE 0      /* to its last point, then it stops */
@@ -694,6 +704,76 @@ typedef struct rac1_api {
     int32_t (*music_track)(const char* name, int32_t fade_frames);
     /* the music_track playing (as named in level.txt), NULL none */
     const char* (*music_track_now)(void);
+
+    /* ======== ABI 20 (test RAC1_API_HAS(api, moby_pos)) ======== */
+    /* -- typed reads and writes (rac-engine docs/modding.md, section 13): what a plugin read and wrote through api->ram and
+       sw / sb / swf at fixed places, named. Each does the same reads and the same writes, in the same order, as the raw
+       access it names (the writes journaled as sw's are); a game whose memory is laid out otherwise gives the same answers
+       from its own. An address the game's memory does not hold: reads give 0, writes do nothing. A moby is any address of
+       a moby (not checked to be a live one, as the raw access was not) -- */
+    /* a moby's position (+0x10 x y z) into `out`: 1, 0 a bad address */
+    int32_t (*moby_pos)(uint32_t moby, float out[3]);
+    /* a moby's position set on the axes in `axes` (RAC1_AXIS_*), written x, y, z in that order; nothing else changes
+       (call moby_moved for its matrix where the raw writes did) */
+    void (*moby_set_pos)(uint32_t moby, const float p[3], uint32_t axes);
+    /* its facing (+0x48, radians) */
+    float (*moby_yaw)(uint32_t moby);
+    void (*moby_set_yaw)(uint32_t moby, float yaw);
+    /* its state (+0x20, a signed byte: below 0 dying, as its class's code says) */
+    int32_t (*moby_state)(uint32_t moby);
+    void (*moby_set_state)(uint32_t moby, int32_t state);
+    /* its flags (+0x34, 16 bits: RAC1_MOBY_HIDDEN) */
+    uint32_t (*moby_flags)(uint32_t moby);
+    /* its class (+0xa6) and uid (+0xb2) as the 16 bits stored: (int16_t) gives -1 for 0xffff */
+    uint32_t (*moby_class)(uint32_t moby);
+    uint32_t (*moby_uid)(uint32_t moby);
+    /* 1 when it has its class's values (the pvars, +0x78), 0 none */
+    int32_t (*moby_has_pvars)(uint32_t moby);
+    /* the word / float at `off` of its class's values (0 when it has none); set: nothing when it has none */
+    uint32_t (*moby_pvar)(uint32_t moby, uint32_t off);
+    float (*moby_pvarf)(uint32_t moby, uint32_t off);
+    void (*moby_set_pvar)(uint32_t moby, uint32_t off, uint32_t v);
+    void (*moby_set_pvarf)(uint32_t moby, uint32_t off, float v);
+    /* -- the hero -- */
+    /* his state (the game's hero state number: 0x2b his swing on a rail, ...) */
+    uint32_t (*hero_state)(void);
+    /* the item in his hand (0 none) */
+    uint32_t (*hero_item)(void);
+    /* his health set (as the game stores it; health() reads it) */
+    void (*hero_set_health)(int32_t health);
+    /* -- the items -- */
+    /* 1 when item `item` (0 .. 0x3f) is owned, 0 not; set: owned (1) or not (0), as a plugin's raw byte write did (no HUD
+       message, no weapon given: weapon_allow / weapon_equip for those) */
+    int32_t (*item_owned)(int32_t item);
+    void (*item_set_owned)(int32_t item, int32_t owned);
+    /* 1 when its gold version is owned */
+    int32_t (*item_gold)(int32_t item);
+    /* the id of its name in the game's texts (its gold version's with `gold`), sign-extended; text_find reads it */
+    int32_t (*item_text_id)(int32_t item, int32_t gold);
+    /* -- the game's texts (the level's text table) -- */
+    /* the game's language: 1 English, 2 French, 3 German, 4 Spanish, 5 Italian (others: the game's own numbers) */
+    int32_t (*game_language)(void);
+    /* the records of the text table */
+    int32_t (*text_count)(void);
+    /* record `index`: its id into *id (may be NULL), its bytes as the game stores them (not ASCII: the game's accented
+       letters are 0x80..0xac) into out, at most cap - 1 of them, then a 0: their count; a record with no text 0; -1 no
+       such record */
+    int32_t (*text_at)(int32_t index, int32_t* id, uint8_t* out, int32_t cap);
+    /* the first record with id `id` and a text, as text_at: its count, -1 none */
+    int32_t (*text_find)(int32_t id, uint8_t* out, int32_t cap);
+    /* -- the level's data -- */
+    /* the game's level number now (0 .. 18; a level mod's: its base level's) */
+    int32_t (*level_current)(void);
+    /* the level's own grind rails (the game's, not level.txt's: rail_find for those) */
+    int32_t (*grind_rail_count)(void);
+    /* rail `index`: its centre and reach into head (x y z reach, may be NULL), its loop word into *loop (may be NULL), its
+       points as x y z w (w: the segment's length to the next) into pts, at most max_pts: the count of its points (0 none);
+       -1 no such rail */
+    int32_t (*grind_rail)(int32_t index, float head[4], int32_t* loop, float* pts, int32_t max_pts);
+    /* the level's paths (the game's own, as the base level's classes follow them) */
+    int32_t (*level_path_count)(void);
+    /* path `index`'s points as x y z w into pts, at most max_pts: their count (0 none); -1 no such path */
+    int32_t (*level_path)(int32_t index, float* pts, int32_t max_pts);
 } rac1_api;
 
 #define RAC1_API_HAS(api, field) ((api)->size >= offsetof(rac1_api, field) + sizeof((api)->field))
@@ -777,6 +857,10 @@ typedef struct rac1_mod {
 /* The ABI the plugin was built with (rac1_mod_abi): put RAC1_MOD_DECLARE_ABI() once in a source file */
 #define RAC1_MOD_DECLARE_ABI() \
     RAC1_MOD_EXPORT unsigned rac1_mod_abi(void) { return RAC1_MOD_ABI; }
+/* (ABI 20) instead of RAC1_MOD_DECLARE_ABI: the oldest ABI the plugin runs on, for a plugin that tests RAC1_API_HAS before
+   each newer service and does without it (a game of an older ABI loads it; rac1_mod is unchanged since ABI 13) */
+#define RAC1_MOD_DECLARE_ABI_MIN(n) \
+    RAC1_MOD_EXPORT unsigned rac1_mod_abi(void) { return (unsigned)(n); }
 
 #ifdef __cplusplus
 }
