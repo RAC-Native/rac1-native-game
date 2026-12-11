@@ -126,5 +126,16 @@ struct ProjNote {
     int8_t slot;
 };
 std::vector<ProjNote> render_view_proj_notes();
+// orig: (host) the chain range [first, end) of the effects block's HUD part (render_frame_overlay: hud_draw, help_draw, the screen bars,
+// the subtitles), in the real block or in the effects' shadow block (its slot). When the shadow stands in for the real block, the
+// drawing takes the HUD from the real block's chain and nothing of the shadow's HUD part: the shadow's chain, longer when its widened
+// tests let more through, references data the real run wrote over (the HUD lost in a 2:1 view, docs/multi-hero-n.md 12.16).
+// Writes nothing of the game's.
+void render_view_keep_note(uint32_t first, uint32_t end);
+struct KeepNote {
+    uint32_t first, last;  // (inclusive)
+    int8_t slot;
+};
+std::vector<KeepNote> render_view_keep_notes();
 
 }  // namespace rac1

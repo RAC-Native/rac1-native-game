@@ -574,3 +574,45 @@ the view where it is pressed, so here player 1's) and `st` (Start) at chosen fra
 Runs requested: (s2h) (s2) with `RAC1_SIM_EXTRA=1000+4:l3;1300+2:st;1360+2:st` and shots at 1004, 1010, 1080 (after
 player 2's death) and 1320 (the pause menu): the top HUD shown at 1004..1010 (player 1's L3), the bottom one not
 (player 2 pressed nothing), its health element after its death, and the pause menu drawn and left.
+
+### 12.16 The HUD lost in a 2:1 view: the effects shadow's HUD part (renderer fix, not split's)
+
+Runs on 8fcf1ae (`h123.jpg`, `h45.jpg`, `h67.jpg`, `h7_lod.txt`), all with Options aspect 2 (fill) and the 4:3 HUD
+(`hud 0`), the bolt counter shown by `RAC1_SIM_EXTRA=1000+4:l3`:
+
+| Run | Picture | HUD |
+|---|---|---|
+| h3 | no split, a 640x240 window | missing |
+| h2 | `SPLIT=4` (4:3 quarters) | in player 1's quarter |
+| h1 | `SPLIT=2`, `SPLIT_HUD=0` | in view 2 (the bottom), not in view 1 |
+| h4 | as h3, `RAC1_MRP_WIDEN_EFFECTS=0` | back |
+| h5 | 640x360 (16:9) | shown |
+| h6 | 16:9, `RAC1_MRP_EFFECTS_SKIP=0` (the shadow every frame) | shown |
+| h7 | as h3, `RAC1_MRP_EFFECTS_SELFTEST=1` (the shadow, nothing widened) | back; 304 of 304 shadow chains the real one byte for byte |
+
+h3's own lines: 306 shadow runs, 98 byte for byte, the shadow's chain 41359 bytes a frame against the real 39696
+(particles needed 205 times, the draw lists 306). So this is the modern renderer's, not split's: in a view wide
+enough that the widened effects block (`mrp_lod_effects_shadow`: render_frame_overlay run again as a shadow with the
+widened tests, its chain then standing in for the real block's in the chain reader) differs from the real one, the
+HUD drawn in that block (hud_draw, help_draw, the screen bars, the subtitles, at the block's end) is lost. View 2 of a
+split frame shows it because the shadow runs only for the frame's own drawing (`g_mrp_lod_frame_drawn`).
+
+The likely mechanism: the reader draws the substitute's 3D and the real range's 2D. The HUD's parts that are not plain
+2D (the bolt's turning model, drawn through the VU1) are taken from the substitute, whose chain points at data the
+shadow wrote and the real run then wrote over at different places once the shadow's chain is longer. Whatever the exact
+path, the HUD has nothing to gain from the widening, so the fix takes it from the real run:
+
+- `render_view_keep_note(first, end)` (render_view.h): render_frame_overlay notes the chain range of its HUD part, in
+  the real run and in the shadow (by the shadow's slot).
+- The host passes both as `MrpChainInput::keep` when the effects' shadow stands in for the real block (both notes
+  needed).
+- The chain reader (`Reader::keep_at`): inside a substitute's HUD part nothing is drawn (`sub_skip_`: no kick kept, no
+  program's kicks); the real range's HUD part, walked after the substitute, is read as if no substitute stood in for it
+  (not `sub_drop_`): its 2D and its effects' kicks drawn as in a frame without a shadow.
+
+The GS replica (the faithful path, `RAC1_MRP=0`) is unchanged: it does not take substitutes for the HUD's 2D anyway.
+The game's memory is untouched (host notes only), so single player's state is the same word for word.
+
+Runs requested: h3 again (the counter back at 640x240 with the defaults), h1 with `SPLIT_HUD=1` (both halves, each its
+player's HUD: at 1004 the top only, after player 2's death the bottom's health), h5 (16:9 unchanged), and one 4:3
+640x480 run against an earlier shot of the same frame (unchanged).

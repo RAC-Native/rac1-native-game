@@ -3931,6 +3931,24 @@ int main(int argc, char** argv) {
                         if (!effects_sub || !shadow.empty()) ci.proj = std::move(real);
                         ci.proj.insert(ci.proj.end(), shadow.begin(), shadow.end());
                     }
+                // the effects block's HUD part when the effects' shadow stands in for the real block (render_view_keep_note): the real
+                // range's drawn, the shadow's not. Both runs' notes needed (else as before). multi-hero-n.md 12.16
+                if (chain_runs && !prev_chain && !menu_mode && sub_of(kMrpLodSlotEffects) > 0)
+                    if (const auto notes = render_view_keep_notes(); !notes.empty()) {
+                        std::vector<MrpChainInput::Keep> real, shadow;
+                        for (const KeepNote& n : notes) {
+                            const int sub = sub_of(n.slot);
+                            if (sub == 0) real.push_back({n.first, n.last, 0});
+                            else if (sub > 0 && n.slot == kMrpLodSlotEffects) shadow.push_back({n.first, n.last, static_cast<uint8_t>(sub)});
+                        }
+                        if (!real.empty() && !shadow.empty()) {
+                            ci.keep = std::move(real);
+                            ci.keep.insert(ci.keep.end(), shadow.begin(), shadow.end());
+                            std::sort(ci.keep.begin(), ci.keep.end(), [](const MrpChainInput::Keep& a, const MrpChainInput::Keep& b) {
+                                return a.sub != b.sub ? a.sub < b.sub : a.first < b.first;
+                            });
+                        }
+                    }
                 {  // the frame: an IMAGE transfer into it a type-7 primitive, on the Vendor's screens' frames
                     const uint32_t fr = lwu(0x0013cf20);
                     if (fd.vendor_pic) {

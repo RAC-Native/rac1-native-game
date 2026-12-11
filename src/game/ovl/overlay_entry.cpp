@@ -452,12 +452,14 @@ static void render_frame_overlay() {
     prof_mark_end(OV(0x0015f3b0), 0xf);
     packet_ref_1c24f0();
     if ((flags() & 0x10000) != 0) render_pass_297e28();
+    const uint32_t hud_at = lwu(OV(0x001611c0u));  // (host: the HUD part's chain range, render_view_keep_note)
     if ((flags() & 0x80) != 0 && lw(EN + 0x40) != 0) {
         hud_draw();
         help_draw();
         screen_bars();
     }
     if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0) cutscene_subtitle_draw();
+    render_view_keep_note(hud_at, lwu(OV(0x001611c0u)));  // (host)
     prof_mark_end(OV(0x0015f3b8), 0xe);
     prof_mark(OV(0x0015f3b8), 0xe);
     texture_block_end();

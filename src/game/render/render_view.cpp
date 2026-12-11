@@ -256,6 +256,7 @@ namespace {
 std::vector<std::pair<uint32_t, uint32_t>> g_layers;  // render_view_layer_note's ranges (the tags' addresses, inclusive)
 std::vector<HudNote> g_hud_notes;                      // render_view_hud_note's ranges (inclusive)
 std::vector<ProjNote> g_proj_notes;                    // render_view_proj_note's ranges (inclusive)
+std::vector<KeepNote> g_keep_notes;                    // render_view_keep_note's ranges (inclusive)
 struct HudOpen {
     bool on = false;
     uint32_t at = 0;
@@ -314,10 +315,18 @@ void render_view_proj_note(uint32_t first, uint32_t end) {
 }
 std::vector<ProjNote> render_view_proj_notes() { return g_proj_notes; }
 
+// orig: (host) see render_view.h
+void render_view_keep_note(uint32_t first, uint32_t end) {
+    if (end <= first) return;
+    g_keep_notes.push_back({first, end - 1, static_cast<int8_t>(mrp_lod_shadow_slot())});
+}
+std::vector<KeepNote> render_view_keep_notes() { return g_keep_notes; }
+
 void render_view_layers_begin() {
     g_layers.clear();
     g_hud_notes.clear();
     g_proj_notes.clear();
+    g_keep_notes.clear();
     g_hud_open.on = false;
 }
 void render_view_layer_note(uint32_t first, uint32_t end) {
