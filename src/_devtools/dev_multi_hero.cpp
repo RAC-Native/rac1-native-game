@@ -454,6 +454,25 @@ void revive_ctx_from_place(bool p1_dead) {
         std::memcpy(g.ctx[1].data() + o, &v, 4);
     }
     moby_copy(g.moby, m0);
+    // (the lost one's item mobys a copy of the living one's again, as place makes them: their +0x60 / +0x64 chains name the
+    // bone nodes too, and the lost one's table is now the living one's. A pair whose original no longer holds that class
+    // (the item changed meanwhile) is left as it is)
+    const uint32_t end = lwu(OV(0x0015ffe0));
+    for (const auto& c : g.copies) {
+        const uint32_t alive = p1_dead ? c.second : c.first, lost = p1_dead ? c.first : c.second;
+        if (!is_moby(alive, m0, end) || !is_moby(lost, m0, end) || lbu(alive + 0x20) >= 0xfe || lbu(lost + 0x20) >= 0xfe ||
+            lh(alive + 0xa6) != lh(lost + 0xa6))
+            continue;
+        moby_copy(lost, alive);
+        for (uint32_t i = 0; i < kMobySize; i += 4) {
+            const uint32_t v = lwu(lost + i);
+            for (const auto& d : g.copies)
+                if (v == (p1_dead ? d.second : d.first)) {
+                    sw(lost + i, p1_dead ? d.first : d.second);
+                    break;
+                }
+        }
+    }
     float x;
     std::memcpy(&x, g.ctx[1].data() + (kHeroPosX - kHero), 4);
     x += 1.5f;
@@ -497,38 +516,75 @@ void deaths_check() {
 // names a node of the table moved by the same distance, and player 2's moby's words put back after the drawing.
 struct FxShadow {
     bool on = false;
-    std::vector<std::pair<uint32_t, uint32_t>> moby_words;  // (offset, the word before)
+    std::vector<std::pair<uint32_t, uint32_t>> moby_words;  // (EE address, the word before)
 } g_fx;
-size_t fx_index() {
-    for (size_t i = 0; i < kCount; ++i)
-        if (kList[i].lo == 0x0017a680u) return i;
-    return kCount;
-}
+// e229452 laid the bone table alone and moved player 2's moby's words: its run still crashed the same way. The nodes' key
+// lists and their joint words also name player 2's other ranges (its hero block), and its item mobys chain through the
+// nodes as well. So every range of player 2's context is laid (in kList's order, 16-byte aligned), and each word of them
+// and of player 2's moby and its item copies that names a byte of a range is moved to the same byte of its copy
 void fx_shadow_begin() {
     g_fx.on = false;
     g_fx.moby_words.clear();
-    const size_t i = fx_index();
-    if (g.moby == 0 || i >= kCount || g.at[i] == 0 || g.ctx[i].size() != kList[i].size) return;
-    const uint32_t t = g.at[i], size = kList[i].size, s = host_layout::MULTIHERO_FX;
-    static_assert(31 * 0xb0 <= host_layout::MULTIHERO_FX_SIZE);
-    if (ee_ram_size() < s + size) return;
-    auto moved = [&](uint32_t v) { return v >= t && v < t + size ? v - t + s : v; };
-    for (uint32_t o = 0; o + 4 <= size; o += 4) {
-        uint32_t v;
-        std::memcpy(&v, g.ctx[i].data() + o, 4);
-        sw(s + o, moved(v));
+    if (g.moby == 0) return;
+    uint32_t at_shadow[kCount] = {};
+    uint32_t next = host_layout::MULTIHERO_FX;
+    for (size_t i = 0; i < kCount; ++i) {
+        if (g.at[i] == 0 || g.ctx[i].size() != kList[i].size) continue;
+        if (next + kList[i].size > host_layout::MULTIHERO_FX + host_layout::MULTIHERO_FX_SIZE) return;
+        at_shadow[i] = next;
+        next += (kList[i].size + 15u) & ~15u;
     }
-    for (uint32_t o = 0; o < kMobySize; o += 4) {
-        const uint32_t v = lwu(g.moby + o);
-        if (moved(v) == v) continue;
-        g_fx.moby_words.emplace_back(o, v);
-        sw(g.moby + o, moved(v));
+    if (ee_ram_size() < next) return;
+    auto moved = [&](uint32_t v) {
+        for (size_t i = 0; i < kCount; ++i)
+            if (at_shadow[i] != 0 && v >= g.at[i] && v < g.at[i] + kList[i].size) return v - g.at[i] + at_shadow[i];
+        return v;
+    };
+    for (size_t i = 0; i < kCount; ++i) {
+        if (at_shadow[i] == 0) continue;
+        const uint32_t size = kList[i].size;
+        uint32_t o = 0;
+        for (; o + 4 <= size; o += 4) {
+            uint32_t v;
+            std::memcpy(&v, g.ctx[i].data() + o, 4);
+            sw(at_shadow[i] + o, moved(v));
+        }
+        for (; o < size; ++o) sb(at_shadow[i] + o, g.ctx[i][o]);
     }
+    auto move_moby = [&](uint32_t m) {
+        for (uint32_t o = 0; o < kMobySize; o += 4) {
+            const uint32_t v = lwu(m + o);
+            if (moved(v) == v) continue;
+            g_fx.moby_words.emplace_back(m + o, v);
+            sw(m + o, moved(v));
+        }
+    };
+    move_moby(g.moby);
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    for (const auto& c : g.copies)
+        if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) move_moby(c.second);
     g_fx.on = true;
+    // A check for the next run: player 2's moby's two chains (+0x60 blend channels, +0x64 additive layers, next at
+    // +0x1c) should now name only laid nodes. A node outside the laid area is printed (the first 8), with its key list
+    // (+0x10): if the crash comes back, this names the path the laying missed.
+    static int s_told = 0;
+    for (uint32_t head : {0x60u, 0x64u}) {
+        uint32_t n = lwu(g.moby + head);
+        for (int k = 0; n != 0 && k < 64 && s_told < 8; ++k) {
+            const bool laid = n >= host_layout::MULTIHERO_FX && n < next;
+            if (!laid) {
+                std::fprintf(stderr, "[multihero] game frame %llu: player 2's moby +0x%x chain names 0x%x (not laid; keys 0x%x)\n",
+                             g.game_frame, head, n, n + 0x20 <= ee_ram_size() ? lwu(n + 0x10) : 0u);
+                ++s_told;
+                break;
+            }
+            n = lwu(n + 0x1c);
+        }
+    }
 }
 void fx_shadow_end() {
     if (!g_fx.on) return;
-    for (const auto& [o, v] : g_fx.moby_words) sw(g.moby + o, v);
+    for (auto it = g_fx.moby_words.rbegin(); it != g_fx.moby_words.rend(); ++it) sw(it->first, it->second);
     g_fx.moby_words.clear();
     g_fx.on = false;
 }

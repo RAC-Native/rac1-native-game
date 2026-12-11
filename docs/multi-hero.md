@@ -1072,3 +1072,30 @@ from its context is laid in the host area above the game's 32 MB (`host_layout::
 word of it and of player 2's moby record that names a node of the table moved by the same distance, and the moby's
 words put back after the drawing. The simulation never sees it (the area is above the sim hash's 32 MB, the moby's
 words are back before the frame goes on). The picture of player 2 now shows its own blends (its arms, its aim).
+
+## 34. Player 2's whole context in the drawing, and its items put back too
+
+The run of `e229452` still crashed the same way once player 2 had been put back (local and network, both machines in
+sync to the crash at tick 599): the pose job of a moby at 0x5c3c50 read a joint word 0x7faf0000 from its key data
+(+0x2c). Laying the bone table alone was not enough, for two reasons:
+
+- the nodes' key lists and joint words name more than the table: they point into player 2's other ranges (its hero
+  block above all), which in the drawing were still player 1's;
+- player 2's item mobys (the weapon in its hand and the others `place()` copied, `g.copies`) chain through the nodes as
+  well, and on a revive they kept the chains of the lost moment: `revive_ctx_from_place` put player 2's context back
+  but not these mobys.
+
+Now (dev_multi_hero.cpp):
+- **Revive**: each item copy whose original is still live with the same class is copied from it again, and its words
+  that name originals are moved to the copies (the reverse when player 1 is the one put back).
+- **Drawing**: every range of player 2's context is laid, in kList's order and 16-byte aligned, in
+  `host_layout::MULTIHERO_FX` (now 32 KB, 0x02380000..0x02388000). Each word of the laid ranges, of player 2's moby and
+  of its live item copies that names a byte of a range is moved to the same byte of its copy; the mobys' words are put
+  back after the drawing, in reverse order. The simulation still sees none of it (above the 32 MB, mobys restored
+  before the frame goes on).
+- **Check**: after laying, player 2's moby's two chains (+0x60, +0x64; next at +0x1c) are walked; a node outside the
+  laid area is printed (`player 2's moby +0x.. chain names 0x... (not laid; keys 0x...)`, at most 8 lines). If the
+  crash comes back, those lines name what the laying still misses.
+
+Runs requested: local `RAC1_MULTIHERO_KILL=2:600` and `1:600` (RAC1_FRAMES=4200), net pv1 with `KILL=2:600` on both
+machines, and a windowed heroes-own check that the picture is unchanged.
