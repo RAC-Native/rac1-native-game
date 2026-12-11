@@ -118,7 +118,41 @@ set(RAC_KNOB_GUARD_FULL 1)          # (the bridge guard: the engine's core with 
 set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each frame, RAC1's log lines)
 # (the PS2 runtime, rac::ps2, stage A5: the EE's memory, the interpreters, VU0, the SIF; runtime/{kernel,ee,vu,iop,sif}'s
 # headers forward to <rac/ps2/...>)
-set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif vu1=rac1 iop=rac1)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
+# The movies' MPEG-2 pictures (the engine's ps2 group movie, its form rac1: engine docs/a5-gs-movie.md): FFmpeg's libavcodec
+# when pkg-config finds it (optional), the target ffmpeg_avcodec the engine links (RAC_KNOB_MOVIE_DECODER: 1 when it exists). Without it the game runs and its movies are skipped (logged).
+option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)
+if(RAC1_MOVIES)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
+        # (a Homebrew FFmpeg when the system has no development files for it)
+        if(NOT RAC1_AVCODEC_FOUND AND NOT CMAKE_CROSSCOMPILING AND EXISTS "/home/linuxbrew/.linuxbrew/lib/pkgconfig/libavcodec.pc")
+            set(ENV{PKG_CONFIG_PATH} "/home/linuxbrew/.linuxbrew/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+            pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
+        endif()
+    endif()
+    if(RAC1_AVCODEC_FOUND)
+        message(STATUS "Movies: libavcodec ${RAC1_AVCODEC_libavcodec_VERSION}")
+        add_library(ffmpeg_avcodec INTERFACE)
+        target_link_libraries(ffmpeg_avcodec INTERFACE PkgConfig::RAC1_AVCODEC)
+    elseif(APPLE)
+        # (macOS without pkg-config: Homebrew's FFmpeg found by its headers and libraries)
+        find_path(RAC1_AVCODEC_INCLUDE_DIR libavcodec/avcodec.h HINTS /opt/homebrew/include /usr/local/include)
+        find_library(RAC1_AVCODEC_LIBRARY avcodec HINTS /opt/homebrew/lib /usr/local/lib)
+        find_library(RAC1_AVUTIL_LIBRARY avutil HINTS /opt/homebrew/lib /usr/local/lib)
+        if(RAC1_AVCODEC_INCLUDE_DIR AND RAC1_AVCODEC_LIBRARY AND RAC1_AVUTIL_LIBRARY)
+            message(STATUS "Movies: libavcodec (${RAC1_AVCODEC_LIBRARY})")
+            add_library(ffmpeg_avcodec INTERFACE)
+            target_include_directories(ffmpeg_avcodec SYSTEM INTERFACE ${RAC1_AVCODEC_INCLUDE_DIR})
+            target_link_libraries(ffmpeg_avcodec INTERFACE ${RAC1_AVCODEC_LIBRARY} ${RAC1_AVUTIL_LIBRARY})
+        else()
+            message(STATUS "Movies: libavcodec not found (brew install ffmpeg): the game's movies are skipped")
+        endif()
+    else()
+        message(STATUS "Movies: libavcodec not found (pkg-config): the game's movies are skipped")
+    endif()
+endif()
+set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif vu1=rac1 iop=rac1 movie=rac1)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
 set(RAC_KNOB_EE_SESSION 1)          # (the custom-level session RAM, the bridge guard's scratchpad switch, ee_journal_unsaved)
 if(RAC1_INLINE_HELPERS)             # (the accessors: 2 forced inline, 1 declared inline, 0 as they were; RAC1_INLINE_HELPERS /
     set(RAC_KNOB_EE_ACCESSORS 2)    # RAC1_ACCESSORS_INLINE choose, as before)
@@ -284,7 +318,6 @@ add_library(rac1_runtime STATIC
     runtime/gs/static_geom_cache.cpp
     src/game/render/texture_decode.cpp
     runtime/iop/stash_iop.cpp
-    runtime/ipu/movie_hw.cpp
     ${RAC1_VK_SHADERS_CPP}
     # file I/O (hardware-adjacent, no game decisions)
     runtime/level/level_loader.cpp
@@ -333,40 +366,6 @@ if(APPLE)
     target_link_libraries(rac1_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 endif()
 
-# The movies' MPEG-2 pictures (runtime/ipu/movie_hw.cpp, the IPU's stand-in): FFmpeg's libavcodec
-# when pkg-config finds it (optional). Without it the game runs and its movies are skipped (logged).
-option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)
-if(RAC1_MOVIES)
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
-        # (a Homebrew FFmpeg when the system has no development files for it)
-        if(NOT RAC1_AVCODEC_FOUND AND NOT CMAKE_CROSSCOMPILING AND EXISTS "/home/linuxbrew/.linuxbrew/lib/pkgconfig/libavcodec.pc")
-            set(ENV{PKG_CONFIG_PATH} "/home/linuxbrew/.linuxbrew/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
-            pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
-        endif()
-    endif()
-    if(RAC1_AVCODEC_FOUND)
-        message(STATUS "Movies: libavcodec ${RAC1_AVCODEC_libavcodec_VERSION}")
-        target_link_libraries(rac1_runtime PUBLIC PkgConfig::RAC1_AVCODEC)
-        target_compile_definitions(rac1_runtime PRIVATE RAC1_HAVE_AVCODEC=1)
-    elseif(APPLE)
-        # (macOS without pkg-config: Homebrew's FFmpeg found by its headers and libraries)
-        find_path(RAC1_AVCODEC_INCLUDE_DIR libavcodec/avcodec.h HINTS /opt/homebrew/include /usr/local/include)
-        find_library(RAC1_AVCODEC_LIBRARY avcodec HINTS /opt/homebrew/lib /usr/local/lib)
-        find_library(RAC1_AVUTIL_LIBRARY avutil HINTS /opt/homebrew/lib /usr/local/lib)
-        if(RAC1_AVCODEC_INCLUDE_DIR AND RAC1_AVCODEC_LIBRARY AND RAC1_AVUTIL_LIBRARY)
-            message(STATUS "Movies: libavcodec (${RAC1_AVCODEC_LIBRARY})")
-            target_include_directories(rac1_runtime SYSTEM PRIVATE ${RAC1_AVCODEC_INCLUDE_DIR})
-            target_link_libraries(rac1_runtime PUBLIC ${RAC1_AVCODEC_LIBRARY} ${RAC1_AVUTIL_LIBRARY})
-            target_compile_definitions(rac1_runtime PRIVATE RAC1_HAVE_AVCODEC=1)
-        else()
-            message(STATUS "Movies: libavcodec not found (brew install ffmpeg): the game's movies are skipped")
-        endif()
-    else()
-        message(STATUS "Movies: libavcodec not found (pkg-config): the game's movies are skipped")
-    endif()
-endif()
 
 # Without the generated sources (they are made from the player's disc by ./setup.sh): everything that does
 # not need them is compiled, the game's hand-written code included, and nothing is linked. For a CI build
