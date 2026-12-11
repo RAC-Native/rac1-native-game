@@ -2361,10 +2361,15 @@ void dev_multi_hero(unsigned long long game_frame) {
             int32_t bolts = 0;
             for (size_t i = 0; i < kCount; ++i)
                 if (kList[i].part == 5 && p.ctx[i].size() == 4) std::memcpy(&bolts, p.ctx[i].data(), 4);
+            int32_t bolts1 = lw(0x0015ed98), health = ctx_health(p), health1 = static_cast<int32_t>(hero_view().health);
+            if (g.upd_player == p.number) {  // (its context in place, player 1's in its slot: its Vendor, 12.23)
+                std::swap(bolts, bolts1);
+                std::swap(health, health1);
+            }
             std::fprintf(stderr, "[multihero] player %d frame %llu: mobys updated with player %d %llu, context changes %llu; bolts "
                                  "player %d %d, player 1 %d; health player %d %d, player 1 %d; after-scene moves %llu\n",
-                         p.number, p.since_place, p.number, p.target_count, g.target_swaps, p.number, bolts, lw(0x0015ed98), p.number,
-                         ctx_health(p), static_cast<int32_t>(hero_view().health), p.scene_moves);
+                         p.number, p.since_place, p.number, p.target_count, g.target_swaps, p.number, bolts, bolts1, p.number,
+                         health, health1, p.scene_moves);
         }
     }
     // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game
@@ -2397,17 +2402,26 @@ void dev_multi_hero(unsigned long long game_frame) {
             uint8_t respawn = 0;
             for (size_t i = 0; i < kCount; ++i)
                 if (kList[i].part == 5 && p.ctx[i].size() == 4) std::memcpy(&bolts, p.ctx[i].data(), 4);
+            if (g.upd_player == p.number) bolts = lw(0x0015ed98);  // (its context in place: its Vendor, 12.23)
             if (p.ctx[1].size() == kHeroSize) {
                 std::memcpy(&state, p.ctx[1].data() + 0x2084, 4);
                 respawn = p.ctx[1][0x20b1];
             }
             std::fprintf(stderr, "[multihero] frame %llu: player %d ran %llu gameplay frames, waited %llu, placed %llu times, spawn "
                                  "refused %llu; health %d state 0x%x respawn %u; mobys updated with it %llu; bolts %d\n",
-                         game_frame, p.number, p.runs, p.skipped, p.placed, p.refused, ctx_health(p), state, respawn, p.target_count, bolts);
+                         game_frame, p.number, p.runs, p.skipped, p.placed, p.refused,
+                         g.upd_player == p.number ? static_cast<int32_t>(hero_view().health) : ctx_health(p), state, respawn,
+                         p.target_count, bolts);
+        }
+        int32_t health1 = static_cast<int32_t>(hero_view().health), bolts1 = lw(0x0015ed98);
+        if (const Player* in = player(g.upd_player)) {  // (another's context in place: player 1's in its slot, 12.23)
+            health1 = ctx_health(*in);
+            for (size_t i = 0; i < kCount; ++i)
+                if (kList[i].part == 5 && in->ctx[i].size() == 4) std::memcpy(&bolts1, in->ctx[i].data(), 4);
         }
         std::fprintf(stderr, "[multihero] frame %llu: player 1 health %d bolts %d; view %d drawn %llu times (second drawing refused "
                              "%llu, bytes undone %llu); sim hash %016llx; moby pass context changes %llu\n",
-                     game_frame, static_cast<int32_t>(hero_view().health), lw(0x0015ed98), g.view, g.views, g_second_refused,
+                     game_frame, health1, bolts1, g.view, g.views, g_second_refused,
                      g_undone_bytes, static_cast<unsigned long long>(dev_multi_hero_sim_hash()), g.target_swaps);
         if (g.isolate) {
             std::fprintf(stderr, "[multihero] the drawing's writes put back, by offset: mobys");

@@ -752,3 +752,19 @@ Runs requested (windowed, shipwalk, player 2 placed on Novalis at about 780, `RA
   shows its bolts.
 - (v2) the same with `RAC1_MULTIHERO_SPLIT=2`: the screens fill the window, then the split comes back.
 - (v3) the same, `RAC1_MULTIHERO_P2=mirror` instead of walk, twice with RAC1_RAMHASH: equal (deterministic).
+
+### 12.23 Runs of b431ecb: player 2's Vendor works; the test's close and the bolts line
+
+(v1) windowed: `980: player 2's PDA Vendor`, `980: player 2 opened the Vendor`. The screens show player 2's 2 bolts,
+the cursor moves (Right) to the Bomb Glove's ammo (25), and Cross answers "not enough bolts" with "Triangle: back". So
+the Vendor is player 2's: its bolts, its pad. The single Triangle at 420 only closed that message, so the screens
+stayed open to the run's end (no `closed` line); the next run presses Triangle twice. (v2) the same with split: the
+screens fill the window. (v3) two mirror runs differ only in the page 0x15e000 from frame 100, before player 2 exists:
+the host's cycle counters 0x15ed40/50 (47), not the simulation.
+
+The 600-frame lines read each extra player's bolts and health from its slot; with its context in place (its Vendor)
+the slot holds player 1's: player 2's line said bolts 0. The lines now read the bytes in place for the player whose
+context is (`g.upd_player`), and player 1's from that player's slot.
+
+Runs requested: (v1) and (v2) with `RAC1_MULTIHERO_P2_PRESS=330:right,360:x,420:tri,450:tri`, shots also at about
+1250 and 1300: the `closed` line, play again, and the split back in (v2).
