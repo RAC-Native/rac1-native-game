@@ -1163,3 +1163,26 @@ Runs requested (Veldin, `RAC1_SIM_INPUT=shipwalk`, RAC1_FRAMES=4200): (a) `RAC1_
 nearest vs `TARGET=p1` (player 2 stays where it was placed while player 1 walks: the counters, player 2's health and
 bolts); (b) the same with `P2=mirror`; (c) net pv1 (0 desync, the counters equal on both machines); (d) windowed
 heroes-own, fps with the counters.
+
+## 37. M4: player 2 parked in the scenes
+
+In the in-engine cutscenes (game mode 2) and the planets' arrival and departure scenes (mode 6) player 2 is not updated
+(`extra_heroes` runs in play only, mode 0), so it stood in the scene where it was, and after the scene, which usually
+moves player 1, it was left behind.
+
+Now:
+- **Not drawn during a scene.** Around the drawing (Render stage, inside the bone-node laying of section 33) player 2's
+  moby and its live item copies get +0x34 bit 0 (as `cutscene_start` hides the talking moby; `moby_draw` skips a moby
+  with +0x34 & 0x81), and their halfwords are put back right after the drawing: the simulation never sees the bit.
+- **Brought along after a scene.** `dev_multi_hero` notes a scene (mode 2 or 6) while player 2 is placed; at player 2's
+  next play frame, if it is more than 8 units from player 1, it is put beside player 1 like the put-back of section 32
+  (player 1's state, its own player part), keeping its own health. Printed: `after a scene player 2 put beside player 1
+  (N times)`. The mode is the simulation's, so every machine does it at the same frame.
+
+Still open: a scene started by a moby updated with player 2's context (section 36: a trigger volume player 2 walked
+into) starts with player 2's hero in place (`cutscene_start` sets the hero's state 0x64 on player 2's block), and
+player 1 then plays the scene in its own state. If runs show it, the fix is to give such updates back to player 1 when
+the mode changes during them (or to make `cutscene_start` act on player 1 whichever context is in place).
+
+Runs requested: a windowed play (or a sim-input recipe that reaches a Veldin cutscene) with two heroes: player 2 not
+seen in the scene, put beside player 1 after it; net pv1 through a scene: 0 desync.

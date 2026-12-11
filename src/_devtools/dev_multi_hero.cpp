@@ -136,6 +136,8 @@ struct State {
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates
     unsigned long long target_swaps = 0, target_p2 = 0;  // (context changes in the pass; mobys updated with player 2's)
+    bool scene_seen = false;              // a scene (mode 2 / 6) since player 2's last play frame (section 37)
+    unsigned long long scene_moves = 0;
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
     unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
     unsigned long long game_frame = 0;  // (the last game frame dev_multi_hero saw: for the log lines)
@@ -572,6 +574,54 @@ void moby_update_hook(uint32_t m) {
     ++g.target_swaps;
 }
 
+// M4's scenes (docs/multi-hero.md 37). In the in-engine cutscenes (game mode 2) and the planets' arrival and departure
+// scenes (mode 6) player 2 is not updated (extra_heroes runs in play only), and it stood in the scene where it was. Now it
+// is parked: its moby and its item copies are not drawn (+0x34 bit 0, as cutscene_start hides the talking moby; the
+// moby draw skips a moby with +0x34 & 0x81), the bit set only around the drawing and put back after it, so the
+// simulation never sees it. A scene usually moves player 1: at the first play frame after one, player 2 more than 8
+// units away is put beside player 1 (as the put-back, section 32, keeping its own health). The scene is seen from the
+// game mode, the simulation's: every machine the same.
+bool scene_mode() {
+    const int32_t mode = lw(OV(0x0015f5c4));
+    return mode == 2 || mode == 6;
+}
+struct Parked {
+    std::vector<std::pair<uint32_t, uint16_t>> words;  // (EE address of +0x34, the halfword before)
+} g_park;
+void park_begin() {
+    g_park.words.clear();
+    auto hide = [&](uint32_t m) {
+        g_park.words.emplace_back(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34)));
+        sh(m + 0x34, lhu(m + 0x34) | 1u);
+    };
+    hide(g.moby);
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    for (const auto& c : g.copies)
+        if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) hide(c.second);
+}
+void park_end() {
+    for (auto it = g_park.words.rbegin(); it != g_park.words.rend(); ++it) sh(it->first, it->second);
+    g_park.words.clear();
+}
+// at player 2's first play frame after a scene (extra_heroes, with player 1's context in place)
+void after_scene() {
+    float far2 = 0.0f;
+    for (int k = 0; k < 3; ++k) {
+        float p2;
+        std::memcpy(&p2, g.ctx[1].data() + (kHeroPosX - kHero) + 4 * k, 4);
+        const float d = p2 - u2f(lwu(kHeroPosX + 4u * k));
+        far2 += d * d;
+    }
+    if (far2 <= 8.0f * 8.0f) return;
+    int32_t health;
+    std::memcpy(&health, g.ctx[1].data() + 0x22a8, 4);
+    revive_ctx_from_place(false);
+    std::memcpy(g.ctx[1].data() + 0x22a8, &health, 4);
+    ++g.scene_moves;
+    std::fprintf(stderr, "[multihero] game frame %llu: after a scene player 2 put beside player 1 (%llu times)\n", g.game_frame,
+                 g.scene_moves);
+}
+
 // Player 2's bone nodes for the drawing (docs/multi-hero.md 33). The hero's 31 bone nodes (0x17a680, 0xb0 each) are the
 // blend channels and additive layers its moby's +0x60 / +0x64 chain through: the pose (moby_joints_pose) reads them while
 // the frame is drawn, with player 1's table in place. Player 2's moby chains through player 2's own table (in its
@@ -668,6 +718,8 @@ void extra_heroes() {
         ++g.skipped;
         return;
     }
+    if (g.scene_seen && g.ctx[1].size() == kHeroSize) after_scene();
+    g.scene_seen = false;
     g_inside = true;
     read_packet();
     swap_player2();
@@ -1614,6 +1666,9 @@ void stage_hook(FrameStage stage, bool after) {
     // (player 2's bone nodes for the drawing: after the isolation's save, put back before its put-back)
     const bool fx = stage == FrameStage::Render && g.on == 1 && g.moby != 0 && !g_inside && !g_second;
     if (fx && !after) fx_shadow_begin();
+    // (player 2 parked in the scenes: its moby and item copies not drawn, put back after the drawing; section 37)
+    const bool park = fx && scene_mode();
+    if (park && !after) park_begin();
     if (one && !after) {
         one_view(true);  // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes)
         cameras_keep(false);
@@ -1628,6 +1683,7 @@ void stage_hook(FrameStage stage, bool after) {
         // bytes, so the block the simulation reads is the same everywhere)
         if (g.moby != 0) render_view_setup();
     }
+    if (park && after) park_end();
     if (fx && after) fx_shadow_end();
     if (iso && after) isolate_restore();
     if (leak && after) leak_render(true);  // (after the isolation's put-backs: they are the drawing's, not a leak)
@@ -1698,6 +1754,7 @@ void dev_multi_hero(unsigned long long game_frame) {
     }
     g.game_frame = game_frame;  // (also while off: the network may turn player 2 on, and its lines name the frame)
     if (g.on == 0) return;
+    if (g.moby != 0 && scene_mode()) g.scene_seen = true;
     // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game
     // frame numbers): its first 30 frames, then every 60 to 600 (to find what parts first, run against run)
     if (g.moby != 0 && g.since_place != 0 && g.since_place != g.logged_at &&
