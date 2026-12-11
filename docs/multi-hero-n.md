@@ -1005,3 +1005,27 @@ What a freed slot has that a fresh one lacks: the gone player's context (each ra
 `Player`, and went to B in the host's state. `dev_multi_hero_net_rejoin` now drops them for a gone player, so a freed
 slot is the same as a fresh one until `place()` makes its context. It does this on every machine at the same tick, so
 the sim hash still agrees. This is a likely cause, not a proven one: a gdb stack of the hang is on its way.
+
+### 14.5 The late guest's hang: the particle program's half of the double buffer
+
+The PC thread's correction: the hang does not depend on the freed slot but on when the join happens. Joins at ticks 380,
+461 and 1366 ran; joins at 773, 839, 977, 1085, 1091 and 1099 hung. The stack, from gdb:
+
+- the chain worker is in `particles_vu1(start=14)`, called from `vu1::start_program`, called from `Reader::mscal`
+  (mrp_chain.cpp);
+- the main thread is in `mrp_chain_join`, from `gs::memory_join` in orig_main's drawing.
+
+The particle program (start 0x14) keeps its half of VU1's double buffer in vi15, outside EE memory. It flips vi15
+itself at each start and reads its chunk's count there. VIF1 unpacks each chunk to its own TOP, and that flips at each
+program start. The two must name the same half. The loop ends only when the input pointer meets the count's end
+exactly. If the program reads the other half, the count is not its chunk's and the loop never ends. A newcomer takes
+EE memory from another machine but keeps its own renderer state (the chain reader's VU1). By timing, the two halves
+were out of step after the join about half the time. Which flip goes astray has not been traced yet.
+
+The port now has a guard. A chunk is at most 0x80 quadwords (its output starts at +0x80). If the loop reads past them,
+the chunk is dropped, nothing is kicked, and vi15 is taken from TOP, so the next start flips to the right half again.
+One `[VU1] particles: the chunk at ... ran past its half` line is printed per case, up to 8. A normal run never meets
+the guard, so single player is unchanged: no chunk is longer than its half.
+
+Reruns requested: e3 and the hanging join ticks (773..1099) on the late guest, and (d4)/(e1) again to check that the
+line never shows when no machine joins late.
