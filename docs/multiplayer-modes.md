@@ -216,3 +216,23 @@ Run requested (f0): windowed or headless across three planets (Veldin, then leve
 some play on each (bolts, a gold bolt if reachable, a gadget or weapon bought). Send the file and a note of what was done
 at which frame. From it the table of section 3 is written item by item.
 
+### S2, first form: the death countdown (synced)
+
+`RAC1_MULTIHERO_COUNTDOWN=<game frames>` (`players.cpp`, `deaths_countdown`; 0, the default, keeps today's put back at
+once). A lost player stays down for that many game frames (`[multihero] game frame N: player P down: back in F frames
+if another player lives`). If a player is alive when it ends, the lost one is put back beside a living player (the
+same revive as before; player 1 beside an extra player with the roles exchanged). If every player is down first, the
+level restarts as the original's death does (`every player down: the level restarts`). Player 1's respawn flag (hero
++0x20b1, which overlay_frame_end reads to restart the level) is held back each frame while player 1 is down and someone
+lives, so its hero lies as its death left it. Only simulation bytes: the same on every machine. Not shown on screen yet
+(a countdown line on the HUD comes with the overlay).
+
+Runs requested (s2a-s2c, with `RAC1_MULTIHERO_COUNTDOWN=600`):
+- (s2a) local `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror RAC1_MULTIHERO_KILL=2:<n>`: player 2 down at n, back beside
+  player 1 600 frames later.
+- (s2b) the same with `RAC1_MULTIHERO_KILL=1:<n>`: player 1 down, no level restart, back beside player 2 after 600;
+  watch that its hero lying down does nothing odd meanwhile (the open question of this first form).
+- (s2c) both killed within the countdown (`RAC1_MULTIHERO_KILL` twice if it takes a list, or `RAC1_DIE_AT` for player 1
+  plus KILL for player 2): the level restarts, both placed again.
+- Over the network (heroes, both machines the same switch): 0 desyncs through s2a's case.
+

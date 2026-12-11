@@ -183,6 +183,12 @@ struct State {
     // M4 (docs/multi-hero.md 32): a death puts the dead hero back beside the living one, no level restart
     bool soft_death = true;           // RAC1_MULTIHERO_DEATH=level: the original's restart for player 1, player 2 stays down
     unsigned long long deaths[kMaxPlayers + 1] = {};  // (by player number: put back beside another)
+    // synced mode's death countdown (docs/multiplayer-modes.md 8, S2): RAC1_MULTIHERO_COUNTDOWN=<game frames>, 0 (default)
+    // today's put back at once
+    unsigned long long countdown = 0;
+    unsigned long long down_at[kMaxPlayers + 1] = {};  // (the game frame each player went down; 0 not down)
+    uint8_t p1_flag = 0;                               // (player 1's respawn flag held back while it is down)
+    bool all_down_told = false;
     // M4's nearest player (docs/multi-hero.md 36): RAC1_MULTIHERO_TARGET=nearest (default) | p1 (every moby with player 1)
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates (a number)
@@ -689,8 +695,10 @@ int32_t ctx_health(const Player& p) {
     return h;
 }
 bool ctx_lost(const Player& p) { return p.ctx[1].size() == kHeroSize && p.ctx[1][0x20b1] != 0; }
+void deaths_countdown();
 void deaths_check() {
     if (!g.soft_death) return;
+    if (g.countdown != 0) return deaths_countdown();
     const bool p1_lost = hero_view().respawn != 0;
     int lost = p1_lost ? 1 : 0;  // (a bit by player number - 1)
     for (const Player& p : g.ex)
@@ -733,6 +741,68 @@ void deaths_check() {
         std::fprintf(stderr, "[multihero] game frame %llu: player %s lost with no living player to join: the level restarts "
                              "(health: %s)\n",
                      g.game_frame, who.c_str(), health.c_str());
+    }
+}
+
+// S2, synced mode's death countdown (docs/multiplayer-modes.md 8; Deadlocked's co-op): a lost player stays down for
+// g.countdown game frames. If a player is still alive when it ends, the lost one is put back beside a living player
+// (as deaths_check does at once); if every player is down first, the level restarts as the original's death does
+// (player 1's respawn flag, read by overlay_frame_end). Player 1's flag is held back (cleared each frame) while it is down
+// and someone lives, so the level does not restart; its hero lies as the death left it. Simulation bytes only: the same
+// on every machine.
+void deaths_countdown() {
+    const uint32_t kRespawn = kHero + 0x20b1;
+    const uint8_t flag1 = static_cast<uint8_t>(lbu(kRespawn));
+    if (flag1 != 0) g.p1_flag = flag1;
+    const bool p1_down = flag1 != 0 || g.down_at[1] != 0;
+    auto mark = [](int n) {
+        if (g.down_at[n] != 0) return;
+        g.down_at[n] = g.game_frame;
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d down: back in %llu frames if another player lives\n", g.game_frame,
+                     n, g.countdown);
+    };
+    if (p1_down) mark(1);
+    bool alive = !p1_down && hero_view().health > 0;
+    for (Player& p : g.ex) {
+        if (p.moby == 0) continue;
+        if (ctx_lost(p)) mark(p.number);
+        else if (ctx_health(p) > 0) alive = true;
+    }
+    if (!alive) {  // (everyone down: the original's restart, player 1's flag given back)
+        if (!g.all_down_told) {
+            g.all_down_told = true;
+            std::fprintf(stderr, "[multihero] game frame %llu: every player down: the level restarts\n", g.game_frame);
+        }
+        if (p1_down && flag1 == 0) sb(kRespawn, g.p1_flag != 0 ? g.p1_flag : 1);
+        for (unsigned long long& d : g.down_at) d = 0;
+        return;
+    }
+    g.all_down_told = false;
+    if (p1_down) {
+        if (flag1 != 0) sb(kRespawn, 0);  // (held back: no restart while someone lives)
+        if (g.game_frame - g.down_at[1] >= g.countdown) {
+            for (Player& q : g.ex) {  // (put back beside a living player: roles exchanged, as deaths_check)
+                if (q.moby == 0 || ctx_lost(q) || ctx_health(q) <= 0) continue;
+                swap_player(q);
+                revive_ctx_from_place(q, true);
+                swap_player(q);
+                ++g.deaths[1];
+                g.down_at[1] = 0;
+                std::fprintf(stderr, "[multihero] game frame %llu: player 1 back beside player %d after the countdown (%llu times)\n",
+                             g.game_frame, q.number, g.deaths[1]);
+                break;
+            }
+        }
+    }
+    const bool p1_alive = g.down_at[1] == 0 && lbu(kRespawn) == 0 && hero_view().health > 0;
+    for (Player& p : g.ex) {
+        if (p.moby == 0 || !ctx_lost(p) || g.game_frame - g.down_at[p.number] < g.countdown) continue;
+        if (!p1_alive) continue;  // (beside player 1 only: revive_ctx_from_place's place; player 1 down too waits)
+        revive_ctx_from_place(p, false);
+        ++g.deaths[p.number];
+        g.down_at[p.number] = 0;
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d back beside player 1 after the countdown (%llu times)\n",
+                     g.game_frame, p.number, g.deaths[p.number]);
     }
 }
 
@@ -2471,6 +2541,7 @@ void players_frame(unsigned long long game_frame) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_DEATH")) g.soft_death = std::strcmp(v, "level") != 0;
+        if (const char* v = std::getenv("RAC1_MULTIHERO_COUNTDOWN")) g.countdown = std::strtoull(v, nullptr, 10);
         if (const char* v = std::getenv("RAC1_MULTIHERO_TARGET")) g.target_nearest = std::strcmp(v, "p1") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_GOTO"); v != nullptr && std::strchr(v, '@') != nullptr) {
             g.goto_level = std::atoi(v);
