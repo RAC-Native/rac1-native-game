@@ -42,6 +42,8 @@ AfterDisplayHook g_after_display_hook = nullptr;
 ViewSwapHook g_view_swap_hook = nullptr;
 // (host) the moby updates' per-moby hook (frame_stages.h); null unless a dev tool sets it
 MobyUpdateHook g_moby_update_hook = nullptr;
+// (host) the level load's clearing of the spawned pvars (frame_stages.h); false unless the network's play sets it
+bool g_level_load_clear_spawn_pvars = false;
 bool g_frame_draw_at_once = false;
 // (host) the extra view centres (frame_stages.h); none unless a dev tool sets them
 int g_extra_view_centres = 0;

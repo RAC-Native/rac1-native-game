@@ -1436,3 +1436,28 @@ windowed (player 2 hidden in the scene: the parking now has the scene's drawings
   bytes outside it may already differ at the exit (tick 600) with no desync line, and feed the load or the arrival.
   Next: full dumps at 540 / 600 / 660 / 1260 on both machines, to find the ranges that differ before the exit and
   are outside the hash.
+
+## 48. The arrival's parting: the spawned mobys' pvars a level load leaves as they were
+
+The dumps of 08697f8 (`r08_dumps.txt`): at tick 1260 the only range that differs is 0x5386b0..0x53a7ff (8 KB). It does
+not change on either machine from 540 to 1260, and it already differs before the level exit. Nothing writes it during
+the scene.
+
+On level 2 that range is the **spawned mobys' pvars**. `level_load` clears the moby records (`mem_fill32` over
+(n1 + n2) x 0x100), sets the spawned pvars' start (*(0x15ffe8)) and reserves n2 x 0x80 bytes after it, but does not
+clear them: they keep whatever the memory held on the last level. On level 1, with its own layout, that range was a
+drawing buffer, and each machine's buffer held its own view. The desync hash includes those pvars ("pvars" part), so
+the machines were reported out of sync from the first check after the load until the spawns had overwritten the slots
+(1980). A spawned moby that reads a pvar before writing it would part them for real.
+
+Now, while a network game plays, the load clears those pvars too (`g_level_load_clear_spawn_pvars`, set at
+`enter_playing`, cleared when the session ends; frame_stages.h). Every machine then has the same zeros. In single
+player the flag is false and the load is the original's.
+
+The ~1 MB that differs at ticks 540..660 outside the hash (0x320084.., 0x480084.., 0x460000.., 0x1fe700.., 0x1acc08..,
+0x16d201.., 0x15f410..0x161237, 0x1bce.., 0x1c4520..) is each machine's drawing: packets, texture chains, the view
+rows, the moby pass's lists, all built from its own view. The isolation keeps the simulation from reading them during
+play (sections 22..30), and the level-2 load overwrites them. The pvars were the one place where a load put
+simulation state over such bytes without clearing it first.
+
+Rerun requested: net pv1 `GOTO=2@600`, guest on own view: 0 desyncs through the arrival.

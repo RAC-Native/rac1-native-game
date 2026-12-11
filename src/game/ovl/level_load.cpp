@@ -9,6 +9,7 @@
 #include <host/level_slots.h>
 #include <host/mod_code.h>
 #include <game/ovl/moby_pass.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
 #include <game/enhance/session.h>
@@ -536,6 +537,8 @@ uint32_t gameplay_load(int32_t level) {
         const uint32_t all = (spawned + static_cast<uint32_t>(n2)) << 8;
         s8 += all;
         sw(OV(0x0015ffe8), s8);
+        // (host: the network's play, frame_stages.h: the spawned pvars cleared, the same bytes on every machine)
+        if (g_level_load_clear_spawn_pvars && n2 > 0) mem_fill32(s8, 0, static_cast<uint32_t>(n2) << 7);
         s8 = align64(s8 + (static_cast<uint32_t>(n2) << 7));
         sw(OV(0x0015ffe0), lwu(OV(0x0015ffd8)) + all - 0x100);
     }

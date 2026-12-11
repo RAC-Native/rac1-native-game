@@ -55,6 +55,10 @@ extern MobyUpdateHook g_moby_update_hook;
 [[gnu::always_inline]] inline void frame_moby_update(uint32_t moby) {
     if (__builtin_expect(g_moby_update_hook != nullptr, false)) g_moby_update_hook(moby);
 }
+// orig: (host) a level's load clears the spawned mobys' pvars (n2 x 0x80 at *(0x15ffe8)) as it clears their records: the
+// original leaves them as the memory was (the last level's bytes, a drawing's buffers there), which differ between
+// machines that drew different views; set by the network's play (docs/multi-hero.md 48), false otherwise
+extern bool g_level_load_clear_spawn_pvars;
 // orig: (host) the host draws each frame at once, inside its prepare's view swap (no pipelined frame drawn after the next
 // update from live memory): set by a dev tool whose drawing's bytes are in EE memory only between the swaps (the network's
 // two heroes keeping the drawing apart, docs/multi-hero.md 24); false unless a dev tool sets it

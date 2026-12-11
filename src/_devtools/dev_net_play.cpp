@@ -25,6 +25,7 @@
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/frame_stages.h>
 #include <game/lib/libcdvd.h>
 #include <game/lib/libmc.h>
 #include <host/sim_state.h>
@@ -219,6 +220,7 @@ void reset_locked() {
     if (g.clock_taken) g_host_clock_fixed = g.clock_before, g_host_clock_utc = false;
     g.clock_taken = false;
     g.clock_base = 0;
+    g_level_load_clear_spawn_pvars = false;
     g.card.clear();
     if (g.card_mounted) mc_net_unmount();  // (the guest's own card back)
     g.card_mounted = false;
@@ -380,6 +382,9 @@ bool transfer_quiet() {
 // same tick from the same memory
 void enter_playing() {
     g.phase = Phase::kPlaying;
+    // (a level load while playing clears the spawned mobys' pvars: what was there before differs between machines that
+    // drew different views, docs/multi-hero.md 48)
+    g_level_load_clear_spawn_pvars = true;
     std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
     std::fflush(stdout);
     if (g.driver == NetDriver::kHeroes) {
