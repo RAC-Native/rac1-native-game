@@ -239,8 +239,8 @@ void on_event(const SessionEvent& e) {
             break;
         case SessionEvent::Kind::kMemberLeft:
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
-            std::printf("[net] game frame %llu: member %u left (%s)\n", g.game_frame, static_cast<unsigned>(e.member),
-                        reason_name(e.reason));
+            std::printf("[net] game frame %llu: member %u left (%s%s%s)\n", g.game_frame, static_cast<unsigned>(e.member),
+                        reason_name(e.reason), e.detail.empty() ? "" : ": ", e.detail.c_str());
             std::fflush(stdout);
             if (g.session->is_host() && g.phase == Phase::kHostWait && g.guests > 0) --g.guests;
             break;
@@ -248,8 +248,8 @@ void on_event(const SessionEvent& e) {
             g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
                             ? std::string("the host removed this machine at the start: every machine must be on the host's level")
                             : std::string("the session ended: ") + reason_name(e.reason) + "; the game goes on offline";
-            std::printf("[net] game frame %llu: the session ended for this machine (%s) in phase '%s'\n", g.game_frame,
-                        reason_name(e.reason), phase_name(g.phase));
+            std::printf("[net] game frame %llu: the session ended for this machine (%s%s%s) in phase '%s'\n", g.game_frame,
+                        reason_name(e.reason), e.detail.empty() ? "" : ": ", e.detail.c_str(), phase_name(g.phase));
             std::fflush(stdout);
             g.phase = Phase::kEnded;
             break;

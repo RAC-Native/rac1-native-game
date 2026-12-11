@@ -999,3 +999,23 @@ waiting for the game:
 
 If the host's log shows the lock held, a `gdb -p <host pid> -batch -ex "thread apply all bt"` during the hang names the
 holder.
+
+## 31. The own view in sync headless; the join stall is the engine's
+
+The run of `ff225f8`: headless pv1 0 desyncs through tick 2399, with and without the finder; p0 0. The own view (each
+machine drawing its own player) now keeps the worlds equal. Put back per range over the run: sparkles 75,792, register
+table 110,704, hero +0x1d70 2,614, particle flags 588,394; water words, nanotech master and scene flag 0 (kept for now,
+free when nothing changes). The finder's remaining "at" lines are not paths: the packet cursor 0x1611c0 at the join frame
+(packet code), the view rows (render_view_setup, section 19), the modern renderer's `parts_noted`, and the water tile's
++0x1e read as a halfword while the bytes changed were +0x20..+0x23 (mask 0x003c: "at" counts the first four bytes, too
+wide for a halfword).
+
+Windowed joins failed 3 of 5, and the keepalive thread's lines (section 30) say why: no lock held, no pump gap, but
+the guest's 131 pieces were sent again for 18 s (2,700 packets a second) while the host received about 1,900 a second,
+acknowledged almost none and never completed the block; once (w5) it completed 5 s late, once (w1) the host dropped the
+guest by timeout two frames after the state started going over. The engine's reliable channel acknowledged packets, not
+messages, and only the last 33 a peer had seen; a burst past the socket buffer left received messages unacknowledged
+and sent again in front of the missing ones. Fixed in rac-engine `claude/project-thread-hm1caj` (d955e15, its
+`docs/online.md` 9.19): a cumulative acknowledgement (capability `engine.cumulative_ack`), an answer during a batch,
+gentler resends, 4 MiB socket buffers. A timeout now says how long the peer was silent; `dev_net_play` prints that detail
+with a member's leaving and the session's end. rac1 builds against that engine branch (`-DRAC_ENGINE_DIR`).
