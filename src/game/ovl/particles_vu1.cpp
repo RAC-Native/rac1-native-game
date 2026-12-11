@@ -139,6 +139,16 @@ void particles_vu1(VUState& s, uint32_t start, const std::function<void(uint32_t
         vi[8] = -2;
         return;
     }
+    if (start != 0x14) {
+        // (host) not one of the program's two entries: a start meant for another program at micro address 0 (a moby
+        // shadow's MSCAL 0xa, moby_draw.cpp) that found this one there. The chain walker's micro memory is its own: a
+        // machine that took another's EE memory mid-game can have this program loaded where the chain expects another
+        // (multi-hero-n.md 14.7). Running it as 0x14 read a chunk that is not there; nothing is done
+        static int told = 0;
+        if (told++ < 4)
+            std::fprintf(stderr, "[VU1] particles: start %03x is not this program's entry: skipped\n", static_cast<unsigned>(start));
+        return;
+    }
     // 0x014: the other half of the double buffer, its count and first particle
     vi[15] = static_cast<int16_t>(vi[15] + 0x200);
     vi[15] = static_cast<int16_t>(vi[15] & vi[14]);

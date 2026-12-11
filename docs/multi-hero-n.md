@@ -1042,3 +1042,21 @@ f3c (B joins at 892, A leaves at 900) parted for member 2 from tick 1860, about 
 the host and 24 on B up to 2940. At 1980 the differing parts were player 1's and player 3's contexts (pad 0x13c940,
 hero 0x13f350, cameras 0x166dc0.., 0x173e4c, 0x17a680, 0x184220). This is the only case with a join and a leave within
 ten ticks. A rerun with `RAC1_NET_PARTS=1740-2000` is under way.
+
+### 14.7 Runs of 93fe997: the particle lines come from another program's starts
+
+(g1), d1-like with B joining at tick 358 as player 3: 0 desyncs on all three machines over 3000 ticks, and no particle
+lines. (g3), A leaving at 900 and B joining at 937 into the freed slot: no hang, but it parts from tick 1980. f3d (B
+joins before A leaves) parts at 1980 too, so the order of the join and the leave is not the cause. All 83 parts are
+equal at every check up to 1980, so the differing bytes are outside the parts. Dumps at 1920 and 1980 are under way.
+
+Each of the late guest's particle lines lists, just before the bad count, a start at 0xa or 0xe. Neither is an entry of
+the particle program (0 the constants, 0x14 the chunks). 0xa is a moby shadow's MSCAL (`moby_draw.cpp`, for the moby
+program at micro address 0). The chain walker's micro memory is its own, outside EE memory. Here the newcomer's walker
+had the particle program at address 0 where the chain expected another program, and the port ran the shadow's start as
+0x14, over a chunk that is not there. The port now skips any start other than 0 and 0x14, printing the first 4. The
+guard of 14.5 stays.
+
+Open: why the newcomer's micro memory holds the particle program there (likely a program upload inside a range the
+walker reads dry, so its MPG never reaches the walker). A normal run of the game never meets a foreign start on this
+program: the gate's pictures should not change.
