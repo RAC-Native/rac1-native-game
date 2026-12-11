@@ -707,3 +707,48 @@ not laid) are the old level's moby in the frames of the level exit, before the l
 on level 1 with a dialog open (`0x151720` = `0x04010002`, `0x1516ec` = -1). Player 2 is not on that level then, so the
 extra heroes take no part in it; the question is whether headless `shipwalk` alone reaches play on Novalis. The host's
 `[orig] frame N mode M ...` line (every 60 frames) answers it: requested for single player headless to frame 1400.
+
+The single player check (coordinator, 5e9b992): headless `shipwalk` alone stays in mode 2 on Novalis from 780 to 1380,
+the hero frozen in state 100, and the multi-hero idle run matches it line for line; windowed the same build plays from
+900. A harness matter (headless, the landing scene never ends), not the extra heroes': checks past Veldin run windowed
+or with `RAC1_GOTO` / `RAC1_MULTIHERO_GOTO`.
+
+### 12.22 S4: the Vendor for the player who opened it
+
+A Vendor opens from inside a context. The Vendor moby's update (veldin_shared_classes.cpp) reads the hero, the
+hero's distance and pad 1's pressed word (`0x13cae4`, inside the pad range of the contexts) and calls
+`vendor_screen_start_tr`; since M4 (36) that update runs with the nearest player's context in place. The PDA opens one
+from the hero's own frame (hero_input.cpp), and an extra player's frame runs in its context. The screens' start then
+builds the item list from that context's inventory, holds that hero (state 0x64), and makes that context's camera
+the screens'. Before 12.22, the start ran in player 2's context but the Vendor's frames (game mode 5) ran in player 1's:
+player 1's inventory and bolts, player 1's pad, the screens' camera missing, and player 2 left held.
+
+Now the whole Vendor runs with the opener's context in place:
+
+- At the moby pass's end (`moby_update_hook(0)`), if the game is in mode 5 and an extra player's context is in place,
+  the Vendor is that player's: its context stays (`g.upd_player`), instead of player 1's coming back. The same after an
+  extra player's own frame in `extra_heroes` that left mode 5 (the PDA). Log:
+  `player P opened the Vendor: its context in place until play again`.
+- Pad 1 reads that player's packet, as for the pause menu (12.19-12.20).
+- Its bolts pay, its inventory gets the weapons and ammo, its hero is the one held, its camera shows the screens.
+- At the first hook back in play (mode 0: the pad hook, the moby pass, `extra_heroes`, the stage hook), player 1's
+  context comes back: `player P's Vendor closed: player 1's context back`. A weapon's demo scene from the Vendor (mode 2)
+  is still the Vendor's.
+- Between frames the context in place is then the opener's, with player 1's bytes in its slot, as within the moby pass.
+  The drawing's laying (34) works by player either way, the own view and split screen are mode 0 only, and the
+  network's HUD exchange (`RAC1_MULTIHERO_HUD`) is left out during another's Vendor (its HUD is already in place).
+
+All from the game mode and the contexts: the same on every machine.
+
+Testing switches: `RAC1_MULTIHERO_VENDOR_AT=<n>` opens the PDA's Vendor in player 2's frame `n` (its gameplay frames
+since placed). `RAC1_MULTIHERO_P<n>_PRESS=<f>:<button>[,...]` holds any button at its frames (as `_START`; names `st sel l3
+r3 up down left right l1 r1 l2 r2 tri o x sq`). The screens close with Triangle, and Cross buys.
+
+Runs requested (windowed, shipwalk, player 2 placed on Novalis at about 780, `RAC1_MULTIHERO_P2=walk`):
+
+- (v1) `RAC1_MULTIHERO=2 RAC1_MULTIHERO_VENDOR_AT=200 RAC1_MULTIHERO_P2_PRESS=330:right,360:x,420:tri`, shots at about
+  1000, 1120, 1150 and 1260. Expect the two Vendor lines, the screens (the PDA's) with player 2's bolts, the cursor moving
+  once, a buy if player 2 can afford one, then play again with player 1 free to move. Player 2's 600-frame line after
+  shows its bolts.
+- (v2) the same with `RAC1_MULTIHERO_SPLIT=2`: the screens fill the window, then the split comes back.
+- (v3) the same, `RAC1_MULTIHERO_P2=mirror` instead of walk, twice with RAC1_RAMHASH: equal (deterministic).
