@@ -9,8 +9,10 @@
 // submodule, as platform.h is: rac1_runtime's flags stay what they were (rac::content linked as $<LINK_ONLY:...>).
 #if __has_include(<rac/content/content_fs.h>)
 #include <rac/content/content_fs.h>
+#include <rac/content/cook.h>
 #else
 #include "../../engine/src/rac/content/content_fs.h"
+#include "../../engine/src/rac/content/cook.h"
 #endif
 
 #include <json.hpp>  // (nlohmann::json, bundled with TinyGLTF)
@@ -23,6 +25,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 
 namespace rac1 {
@@ -378,60 +381,53 @@ std::vector<std::pair<std::string, std::filesystem::path>> mods_files(const char
 std::filesystem::path mods_level_build_dir(const std::string& folder) { return std::filesystem::path(io::asset_path("generated/mods")) / folder; }
 
 // orig: (none) — enhancement (mods.h)
-// orig: (none) — enhancement: the stamp of `files` (their paths, sizes and bytes)
-static uint64_t files_stamp(std::vector<std::pair<std::string, std::filesystem::path>> files) {
-    uint64_t h = 1469598103934665603ull;  // (FNV-1a, 64 bits)
-    auto mix = [&h](const void* p, size_t n) {
-        const auto* b = static_cast<const uint8_t*>(p);
-        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
-    };
-    std::sort(files.begin(), files.end());
-    std::vector<char> buf(1 << 16);
-    for (const auto& [rel, path] : files) {
-        mix(rel.data(), rel.size() + 1);
-        std::ifstream f(path, std::ios::binary);
-        uint64_t n = 0;
-        while (f) {
-            f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-            const auto got = static_cast<size_t>(f.gcount());
-            mix(buf.data(), got);
-            n += got;
-        }
-        mix(&n, sizeof n);
+// orig: (none) — enhancement (mods.h): the stamps and the checks are the engine's cooker interface's (rac/content/cook.h,
+// engine docs/modding.md step M4: rac1's stamps and words, bit for bit); the records' JSON stays read here
+uint64_t mods_level_inputs_stamp(const std::filesystem::path& mod_dir) { return rac::content::inputs_stamp(mod_dir, {"level"}, {"mod.json"}); }
+
+// orig: (none) — enhancement (mods.h)
+uint64_t mods_plugin_inputs_stamp(const std::filesystem::path& mod_dir) { return rac::content::inputs_stamp(mod_dir, {"plugin"}, {}); }
+
+namespace {
+// a build's record (build.json, plugin.json) as the engine's check reads it: none, damaged, or its version and its stamp
+std::optional<rac::content::BuildRecord> build_record(const std::filesystem::path& file, const char* version_key) {
+    std::ifstream f(file, std::ios::binary);
+    if (!f) return std::nullopt;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
+    rac::content::BuildRecord r;
+    if (j.is_discarded() || !j.is_object()) {
+        r.damaged = true;
+        return r;
     }
-    return h;
+    if (version_key != nullptr) {
+        const auto v = j.find(version_key);
+        if (v != j.end() && v->is_number_integer()) r.version = v->get<int64_t>();
+    }
+    r.inputs = field(j, "inputs", "", 32);
+    return r;
 }
+}  // namespace
 
 // orig: (none) — enhancement (mods.h)
-uint64_t mods_level_inputs_stamp(const std::filesystem::path& mod_dir) {
-    std::vector<std::pair<std::string, std::filesystem::path>> files = files_under(mod_dir / "level");
-    for (auto& f : files) f.first = "level/" + f.first;
-    files.emplace_back("mod.json", mod_dir / "mod.json");
-    return files_stamp(std::move(files));
-}
-
-// orig: (none) — enhancement (mods.h)
-uint64_t mods_plugin_inputs_stamp(const std::filesystem::path& mod_dir) {
-    std::vector<std::pair<std::string, std::filesystem::path>> files = files_under(mod_dir / "plugin");
-    for (auto& f : files) f.first = "plugin/" + f.first;
-    return files_stamp(std::move(files));
+std::string mods_level_build_check(const ModInfo& m) {
+    const std::filesystem::path dir = mods_level_build_dir(m.folder);
+    return rac::content::build_check(dir, build_record(dir / "build.json", "composer"), kLevelComposerVersion,
+                                     mods_level_inputs_stamp(m.dir), {"data.wad", "gameplay.bin"});
 }
 
 // orig: (none) — enhancement (mods.h)
 std::string mods_plugin_build_check(const ModInfo& m) {
     const std::filesystem::path dir = mods_level_build_dir(m.folder) / "plugin";
-    std::ifstream f(dir / "plugin.json", std::ios::binary);
-    if (!f) return "needs setup (its code is not built: run the setup)";
-    std::stringstream ss;
-    ss << f.rdbuf();
-    const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return "needs setup (its plugin.json is damaged)";
-    char want[24];
-    std::snprintf(want, sizeof want, "%016llx", static_cast<unsigned long long>(mods_plugin_inputs_stamp(m.dir)));
-    if (field(j, "inputs", "", 32) != want) return "needs setup (its code changed since it was built)";
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(dir / kPluginFile, ec)) return std::string("needs setup (no ") + kPluginFile + " built)";
-    return "";
+    rac::content::BuildWords w;
+    w.record = "plugin.json";
+    w.versioned = false;
+    w.none = "needs setup (its code is not built: run the setup)";
+    w.damaged = "needs setup (its plugin.json is damaged)";
+    w.changed = "needs setup (its code changed since it was built)";
+    w.missing = "needs setup (no {file} built)";
+    return rac::content::build_check(dir, build_record(dir / "plugin.json", nullptr), 0, mods_plugin_inputs_stamp(m.dir), {kPluginFile}, w);
 }
 
 // orig: (none) — enhancement (mods.h)
@@ -446,27 +442,6 @@ std::vector<const ModInfo*> mods_code() {
     for (const ModInfo& m : g_mods)
         if (m.active && m.code_on) out.push_back(&m);
     return out;
-}
-
-// orig: (none) — enhancement (mods.h)
-std::string mods_level_build_check(const ModInfo& m) {
-    const std::filesystem::path dir = mods_level_build_dir(m.folder);
-    std::ifstream f(dir / "build.json", std::ios::binary);
-    if (!f) return "needs setup (no build in " + dir.generic_string() + ": run the setup)";
-    std::stringstream ss;
-    ss << f.rdbuf();
-    const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return "needs setup (its build.json is damaged)";
-    const auto v = j.find("composer");
-    if (v == j.end() || !v->is_number_integer() || v->get<int64_t>() != kLevelComposerVersion) return "needs setup (built by another version)";
-    char want[24];
-    std::snprintf(want, sizeof want, "%016llx", static_cast<unsigned long long>(mods_level_inputs_stamp(m.dir)));
-    if (field(j, "inputs", "", 32) != want) return "needs setup (the mod's files changed since its build)";
-    for (const char* file : {"data.wad", "gameplay.bin"}) {
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(dir / file, ec)) return std::string("needs setup (its build has no ") + file + ")";
-    }
-    return "";
 }
 
 // orig: (none) — enhancement (mods.h)

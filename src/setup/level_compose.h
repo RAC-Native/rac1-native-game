@@ -31,6 +31,9 @@ namespace rac1::setup {
 // on stderr) when it cannot be.
 bool compose_level_mod(const std::string& folder, bool force);
 
+// orig: (host) the composer itself: mods/<folder> composed into its build, always (the level cooker's cook, mod_cookers.h)
+bool compose_level_build(const std::string& folder);
+
 // orig: (host) every level mod in mods/ composed whose build is missing or old (`force`: all). False when one failed.
 bool compose_level_mods(bool force);
 

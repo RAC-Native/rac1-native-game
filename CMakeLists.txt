@@ -499,11 +499,13 @@ add_library(rac1_setup STATIC
     src/setup/level_music.cpp
     src/setup/level_pictures.cpp
     src/setup/mod_plugins.cpp
+    src/setup/mod_cookers.cpp
     src/setup/save_cli.cpp
 )
 target_include_directories(rac1_setup PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(rac1_setup PUBLIC rac1_formats rac1_game rac1_runtime)
-target_link_libraries(rac1_setup PRIVATE stb_vorbis)  # a level mod's .ogg music and sounds (level_music.cpp)
+target_link_libraries(rac1_setup PRIVATE stb_vorbis)
+target_link_libraries(rac1_setup PRIVATE $<LINK_ONLY:rac::content>)  # (M4: the cookers, src/setup/mod_cookers.cpp)  # a level mod's .ogg music and sounds (level_music.cpp)
 # the mods' plugins (src/setup/mod_plugins.cpp) are built with the tools the game was built with
 target_compile_definitions(rac1_setup PRIVATE RAC1_PLUGIN_CMAKE="${CMAKE_COMMAND}" RAC1_PLUGIN_GENERATOR="${CMAKE_GENERATOR}"
                                               RAC1_PLUGIN_CC="${CMAKE_C_COMPILER}" RAC1_PLUGIN_CXX="${CMAKE_CXX_COMPILER}"
