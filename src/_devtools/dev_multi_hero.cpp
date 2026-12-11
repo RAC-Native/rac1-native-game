@@ -550,10 +550,12 @@ void read_packet(Player& p) {
 
 // an extra player's context in place (or back out): the ranges, then the two mobys' records. Its own inverse: player 1
 // is in place between two extra players' turns (player j to k: out with j, in with k)
+void split_hud_swap(Player& p);
 void swap_player(Player& p) {
     for (size_t i = 0; i < kCount; ++i)
         if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
     moby_exchange(lwu(OV(0x0015ffd8)), p.moby);
+    split_hud_swap(p);  // (split screen: its HUD's words too, docs/multi-hero-n.md 12.17)
 }
 
 bool g_inside = false;
@@ -1308,6 +1310,22 @@ void split_hud_lay(Player& p) {
     for (const auto& r : kSplitHud)
         for (uint32_t a = ovl_xlate_data(r[0]), e = a + (r[1] - r[0]); a < e; ++a, ++at)
             if (lbu(a) != p.hud[at]) sb(a, p.hud[at]);
+}
+// (split screen with each view's HUD: the HUD's words are the player's while its context is in place - its frame, its mobys'
+// updates -, so what happens to it there (its health changing, a pickup) starts its own HUD's elements, not player 1's.
+// 1d86020's runs showed player 1's health in the top half after player 2's death (12.17). Its first time on a level the
+// words in place, player 1's, are taken as its own. A swap of the words in and out: player 1's are back as they were)
+void split_hud_keep(Player& p);
+void split_hud_swap(Player& p) {
+    if (!g_split_hud || rac1::g_split_views < 2) return;
+    if (p.hud.empty() || p.hud_loads != lvd::registry_loads()) split_hud_keep(p);
+    size_t at = 0;
+    for (const auto& r : kSplitHud)
+        for (uint32_t a = ovl_xlate_data(r[0]), e = a + (r[1] - r[0]); a < e; ++a, ++at) {
+            const uint8_t v = static_cast<uint8_t>(lbu(a));
+            if (v != p.hud[at]) sb(a, p.hud[at]);
+            p.hud[at] = v;
+        }
 }
 void split_hud_keep(Player& p) {
     p.hud.clear();

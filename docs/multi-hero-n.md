@@ -616,3 +616,20 @@ The game's memory is untouched (host notes only), so single player's state is th
 Runs requested: h3 again (the counter back at 640x240 with the defaults), h1 with `SPLIT_HUD=1` (both halves, each its
 player's HUD: at 1004 the top only, after player 2's death the bottom's health), h5 (16:9 unchanged), and one 4:3
 640x480 run against an earlier shot of the same frame (unchanged).
+
+### 12.17 Runs of fee4546: the HUD back in wide views; a player's HUD events go to its own HUD
+
+`fee_all.jpg`, `h1b.jpg`, `h8_vs_8fc.jpg`. (h3) the counter is back at 640x240; (h5) 16:9 unchanged; (h8) 4:3 pixel for
+pixel as 8fcf1ae. (h1) split, each view's HUD: at 1004 and 1010 the counter (player 1's L3) only in the top half, as
+meant. But after player 2's death (game frame 1079, a soft death: placed beside player 1, its health its own most, 4
+before and after) the top half showed 4 health orbs at 1100 and 1200, and the bottom half nothing.
+
+The HUD's words were player 1's whenever player 2's context was in place (its frame, the moby updates run in its
+context), so what the hero code starts there (a HUD element's request on a health change, a pickup) started player 1's
+elements. Now, with split and each view's HUD on, `swap_player` exchanges the HUD's words with the player's own (kept in
+`Player::hud`, the same the view lays in), so those events start the player's own elements, drawn in its view; on its
+first swap on a level the words in place, player 1's, are taken as its own. Without split nothing changes (single
+player, the network's heroes).
+
+Rerun requested: (h1) as before, plus (n) the sim hashes against the isolated reference with the same KILL (the
+exchange is only of the HUD's words; equal expected).
