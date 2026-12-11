@@ -1,6 +1,6 @@
 // Testing hooks around four updates of a game frame: the moby updates (moby_updates), the hero's (hero_frame_update), the
-// camera's (camera_update) and the HUD's (hud_update), and around the drawing of a play frame (render_frame, called by
-// render_frame_gate). Each function opens a FrameStageScope at its start, so the hook runs
+// camera's (camera_update) and the HUD's (hud_update), and around each drawing of a frame (render_frame, whoever calls it:
+// render_frame_gate in play, the scenes', the arrival's, the screens', the Vendor's). Each function opens a FrameStageScope at its start, so the hook runs
 // whoever calls it: the gameplay frame (game_frame.cpp), a cutscene's update (cutscene.cpp), the arrival (arrival.cpp), the
 // Vendor (vendor_update.cpp), a session. Nothing of the original's: the hook is a null pointer unless a dev tool sets it
 // (the hero footprint probe, src/_devtools/dev_hero_footprint.h; docs/multi-hero.md section 8), and a call with it null does

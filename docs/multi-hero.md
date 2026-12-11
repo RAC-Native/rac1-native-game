@@ -1393,3 +1393,30 @@ Runs requested: windowed heroes-own (fps, and the costs lines from both windows)
 The numbers decide the next cut: a lighter swap for the moby pass (only the hero block, moby 0, the inventory, bolts and
 health, instead of every range), the isolation's moby save limited to the mobys the drawing can write, or pipelining
 back for the drawing.
+
+## 46. The scenes' drawings were outside the isolation
+
+The leak finder over the level change (77ec360, guest own view; `leak_lvl2_77ec360.txt`) found two bursts of
+accesses. The first is at ticks 600..660: the level exit, `screen_fade`'s loop, the moby pass and texture uploads,
+`render_view_setup`, and a `memcpy` reading the view rows at 0x1670f8... The second is at 1209..1211, inside the
+arrival: projection and screen setup at 0x16d254.., the ocean, the shadows, `world_hand`, the nanotech orbs. Almost all
+of them are drawing code, and they run outside the stage the isolation covers.
+
+The reason: the hook's Render stage was opened in `render_frame_gate`, the play frame's drawing. The scenes and the
+arrival draw through `mode2_draw` and `ship_sequence_draw`, which call `render_frame` directly, as do the screens and
+the Vendor. Those drawings ran with no isolation, no laid context and no parking. In play, each machine's drawing state
+(packets, texture chains, the view rows) follows its own view, and the isolation keeps it out of the simulation.
+Through a scene, the unisolated drawing started from that state and wrote into bytes the simulation reads, so the
+machines parted until play resumed and the isolation took over again.
+
+Now:
+- **The Render stage is opened in `render_frame` itself**, so the hook covers every drawing of a frame, whoever calls
+  it. Single player: the hook is null, nothing changes. `second_drawing` (the local two views, off over the network)
+  calls `render_frame` from inside the hook; the hook's parts are all guarded by `g_second`, so it re-enters only the
+  footprint probe's hook.
+- **Player 2's own view is drawn only in play (game mode 0).** In scenes, menus and the Vendor every machine draws
+  player 1's view, the scene's camera or the one behind the menu. Section 42 tested modes 2 and 6 only; with the hook
+  now on the menus' and Vendor's drawings too, a P2 camera would have been drawn behind them.
+
+Rerun requested: net pv1 `GOTO=2@600`, guest on own view (0 desyncs through the arrival); local `SCENE_AT=1@300`
+windowed (player 2 hidden in the scene: the parking now has the scene's drawings too); windowed heroes-own sanity.

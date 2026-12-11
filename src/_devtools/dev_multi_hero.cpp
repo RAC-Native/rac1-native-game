@@ -1787,10 +1787,10 @@ void stage_hook_body(FrameStage stage, bool after) {
     const bool park = fx && scene_mode();
     if (park && !after) park_begin();
     if (one && !after) {
-        // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes. In a scene, game mode 2
-        // or 6, every machine draws player 1's view, the scene's camera: player 2's own view drawn there left bytes the
-        // simulation reads, the run of 4c38d3d through an arrival scene, docs/multi-hero.md 42)
-        if (!scene_mode()) one_view(true);
+        // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes. Only in play, game mode
+        // 0: in a scene (2, 6), a menu or the Vendor every machine draws player 1's view, the scene's camera or the one
+        // behind the menu: player 2's cameras hold no scene, docs/multi-hero.md 42 and 46)
+        if (lw(OV(0x0015f5c4)) == 0) one_view(true);
         cameras_keep(false);
     }
     if (g.next_hook != nullptr) g.next_hook(stage, after);

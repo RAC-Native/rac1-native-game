@@ -492,6 +492,10 @@ static void draw_list_block_run(int list) {
 // here), then the profiler marks of the DMA waits and the fog for the next frame.
 // orig: 0x001f85b8
 void render_frame() {
+    // (host: the testing hook, frame_stages.h; nothing unless set. Here, not in render_frame_gate: the scenes' drawings
+    // (mode2_draw, ship_sequence_draw), the arrival's, the screens' and the Vendor's call render_frame directly, and the two
+    // heroes' isolation of the drawing has to cover them too, docs/multi-hero.md 46)
+    const FrameStageScope stage_scope(FrameStage::Render);
     RAC1_PROF_ZONE(kGameRender);  // (host: the profiler's sub-stages of the game code, nothing of the game's)
     auto flags = [] { return lwu(OV(0x0015f3f4)); };
     constexpr OvConst<0x00169ff0u> EN{};  // the render enables (render_enables_init)
@@ -648,7 +652,6 @@ void render_frame_gate() {
     if (lw(OV(0x0015f5d8)) != 0 || hero_view().respawn != 0) return;
     sw(OV(0x0015f3f4), 0x100ff);
     if (lw(OV(0x0015f5c4)) == 3) sw(OV(0x0015f3f4), 0x7f);
-    const FrameStageScope stage_scope(FrameStage::Render);  // (host: the testing hook, frame_stages.h; nothing unless set)
     if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(true);  // (host: RAC1_BRIDGE_TAINT, bridge/guard.h)
     render_frame();
     if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(false);
