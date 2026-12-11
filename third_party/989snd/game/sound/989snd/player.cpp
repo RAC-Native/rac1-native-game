@@ -1,5 +1,6 @@
 // Copyright: 2021 - 2024, Ziemas
 // SPDX-License-Identifier: ISC
+#include <cstdio>
 #include "player.h"
 
 #include <fstream>
@@ -341,6 +342,22 @@ void Player::StopAllSounds() {
     mHandleAllocator.FreeId(it->first);
     it = mHandlers.erase(it);
   }
+}
+
+std::string Player::NetDescribe() {
+  std::scoped_lock lock(mTickLock);
+  std::string s = "tick " + std::to_string(mTick) + " h" + std::to_string(mHTick) + " handlers";
+  for (auto& [h, hd] : mHandlers) {
+    char b[48];
+    std::snprintf(b, sizeof b, " %x:%x", static_cast<unsigned>(h), static_cast<unsigned>(hd->SoundID()));
+    s += b;
+  }
+  u32 voices = 0, alloc = 0;
+  std::vector<s32> slots;
+  mSynth.NetDescribe(voices, alloc, slots);
+  s += " voices " + std::to_string(voices) + " alloc " + std::to_string(alloc) + " slots";
+  for (s32 v : slots) s += " " + std::to_string(v);
+  return s;
 }
 
 void Player::NetReset() {

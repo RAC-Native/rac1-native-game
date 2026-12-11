@@ -46,6 +46,8 @@ extern bool g_snd989_trace;
 // none. The EE's memory is not touched.
 extern void (*g_snd989_bank_filter)(std::vector<uint8_t>& bank);
 int snd989_iop_active_sounds();
+// orig: (host) testing, net play: the game's IOP as text (its 989snd's clock, handlers, voices; multi-hero-n.md 14.20)
+std::string snd989_iop_describe();
 
 // Host, network play (src/_devtools/dev_net_play.cpp): what the game reads from its IOP (a play's handle, a sound still
 // playing, a stream's status) depends on the IOP's whole history, which the state transfer does not carry; two machines

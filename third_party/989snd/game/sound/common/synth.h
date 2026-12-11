@@ -38,6 +38,9 @@ class Synth {
   void AddVoice(std::shared_ptr<Voice> voice);
   // rac1 (host, network play): every voice dropped and the allocation's clock back to its start (Player::NetReset)
   void DropVoices();
+  // rac1 (testing, net play): the voices' count, the allocator's clock and each voice's slot and liveness, for a
+  // digest that two machines' games compare (rac1 docs/multi-hero-n.md 14.20)
+  void NetDescribe(u32& voices, u32& alloc_time, std::vector<s32>& slots);
   // rac1: the IRX's voice allocation (0x14d60) for the cores: the lowest free voice of the group's range (0x4e
   // snd_SetGroupVoiceRange, 0x0d snd_SetMixerMode), when none the one it would steal (the lowest priority, the
   // oldest); the voice's core from it. Nothing is stolen here (the host has no voice limit).

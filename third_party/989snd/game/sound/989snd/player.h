@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "ame_handler.h"
@@ -84,6 +85,9 @@ class Player {
   // rac1 (host, network play): the state the game reads from the driver made the same on every machine, the banks kept:
   // every sound and voice dropped, the handles from 1 again, the clocks back to their start (snd989_iop_net_reset)
   void NetReset();
+  // rac1 (testing, net play): the handlers' clock and counters, each handler (handle, sound id), the synth's voices,
+  // as text (rac1 docs/multi-hero-n.md 14.20)
+  std::string NetDescribe();
   int ActiveSounds() { std::scoped_lock lock(mTickLock); return static_cast<int>(mHandlers.size()); }  // rac1: a debug count
   s32 GetSoundUserData(BankHandle block_handle,
                        char* block_name,

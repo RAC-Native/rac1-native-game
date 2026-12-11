@@ -2855,10 +2855,10 @@ Parts sim_parts(uint32_t moby_groups) {
     add("sound");
     sound_state_flush();  // (RAC1_SOUND_STATE=native: the host copy to its EE bytes first; nothing in ee)
     feed(ram() + 0x0013e550u, 0xd90);
-    add("iop");
+    add("iop");  // (its clock, handlers with their sound ids, voices: 14.20)
     {
-        const int32_t n = snd989_iop_active_sounds();
-        feed(reinterpret_cast<const uint8_t*>(&n), sizeof n);
+        const std::string d = snd989_iop_describe();
+        feed(reinterpret_cast<const uint8_t*>(d.data()), d.size());
     }
     return p;
 }

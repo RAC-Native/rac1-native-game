@@ -253,6 +253,7 @@ struct Play {
         uint32_t first = 0;
         std::vector<uint8_t> bytes;
         std::vector<uint8_t> sound;  // (the sound block 0x13e550, 0xd90 bytes: multi-hero-n.md 14.19)
+        std::string iop;             // (the game's IOP as text: 14.20)
     };
     std::map<uint32_t, Kept> kept;  // testing, RAC1_NET_DUMP_ON_DESYNC: the moby records at the last checksum ticks
 };
@@ -529,6 +530,7 @@ void pump_locked() {
                     std::fclose(f);
                 }
                 sound_block_print(tick, k->second.sound);
+                std::printf("[net] tick %u: game IOP: %s\n", tick, k->second.iop.c_str());
                 k->second.sound.clear();
             }
         }
@@ -1180,6 +1182,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
                     const auto* sb = static_cast<const uint8_t*>(ee_ram_ptr_read(0x0013e550u));
                     k.sound.assign(sb, sb + 0xd90);
                 }
+                k.iop = snd989_iop_describe();
                 while (g.kept.size() > 4) g.kept.erase(g.kept.begin());
             }
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))

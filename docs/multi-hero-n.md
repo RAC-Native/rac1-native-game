@@ -1259,3 +1259,22 @@ At an out-of-sync tick it is written to `<prefix><tick>.sound` (the 0xd90 bytes 
 field: `[net] tick N: sound block: ring .. busy .. groups .. reverb .. ignore .. cams ..` and then, for each slot not
 free, `|i:state/flags h<handle> d<def> s<sound> i<index> v<volume> pb<pitch bend> m<moby> e<emitter> r<ring index>
 b<blocked sum> p<pos> o<offset>` (words in hex). The host's and the newcomer's lines at the same tick name the field.
+
+### 14.20 Runs of 8b8f600: one sound in another slot; the game's IOP described
+
+w4 (A leaves at 900, B joins at 923) parted at 1980. The two sound blocks were the same but for one sound (handle
+0x32, sound 0xd6 of moby 627, class 660): in slot 8 on the host with slot 4 free, in slot 4 on B with slot 8 free. So
+the sound that held slot 4 ended on another game frame on the two machines (its end comes from the game's IOP:
+`snd_sound_is_playing`'s reply, and the slot's callback frees it), and a later start took the lowest free slot.
+
+The game's IOP is meant to be the same on every machine: it runs on the game's thread (sif_call_rpc answers at once),
+steps one vsync a game frame (no frame with another count, 14.18), takes the game's random numbers (util.cpp
+RandUseGame), and is reset on every machine at the join (5227353: Player::NetReset clears the handlers, the voices,
+the handle allocator and its clocks). Something there still differs: which, and since when, is the question.
+
+The sim hash's `iop` part now hashes `snd989_iop_describe()` (runtime/iop/snd989_iop.cpp): the 989snd player's clock
+(`mTick`, the 240 Hz handler tick, and its sample counter), each handler (handle and sound id), the synth's live
+voices, its allocation clock and the voices' slots (`Player::NetDescribe`, `Synth::NetDescribe`, third_party/989snd's
+README). With `RAC1_NET_DUMP_ON_DESYNC` the same text, kept at the last 4 checksum ticks, is printed at an out-of-sync
+tick: `[net] tick N: game IOP: tick .. h.. handlers h:id ... voices .. alloc .. slots ..`. If `iop` parts before
+`sound`, the first such tick and the two lines show whether the clocks, the handlers or the voices part first.

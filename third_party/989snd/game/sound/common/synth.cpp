@@ -454,6 +454,17 @@ void Synth::DropVoices() {
   mAllocTime = 0;
 }
 
+void Synth::NetDescribe(u32& voices, u32& alloc_time, std::vector<s32>& slots) {
+  voices = 0;
+  alloc_time = mAllocTime;
+  slots.clear();
+  for (auto& v : mVoices) {
+    if (v == nullptr || v->Dead()) continue;
+    ++voices;
+    slots.push_back(v->Slot());
+  }
+}
+
 void Synth::AddVoice(std::shared_ptr<Voice> voice) {
   if (voice->Slot() >= 0) {
     mSlots[voice->Slot()] = voice;

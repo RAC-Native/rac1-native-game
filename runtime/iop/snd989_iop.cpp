@@ -595,6 +595,12 @@ int snd989_iop_active_sounds() {
     return io.player ? io.player->ActiveSounds() : 0;
 }
 
+std::string snd989_iop_describe() {
+    Iop& io = game();
+    std::scoped_lock lock(io.render_lock);
+    return io.player ? io.player->NetDescribe() : std::string("none");
+}
+
 // ---- the mirror ----
 
 // orig: (host) ADR 0013
