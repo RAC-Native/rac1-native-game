@@ -975,3 +975,20 @@ Headless, three processes, every one with `RAC1_NET_DROP_IN=1 RAC1_NET_AUTO_DRIV
 - (d3) (k)'s leave, then a join: guest A `RAC1_NET_LEAVE_AT=900`, guest B joining after it (B takes slot 1 again:
   player 2 starts over from B's part).
 - (d4) reference: (g)'s run with `RAC1_NET_DROP_IN=1` and no late guest: 0 desyncs (four slots, two players).
+
+### 14.3 First runs of 2403044: a late guest parts at once; a late guest into a freed slot hangs
+
+From the PC test thread (d1/d3 on 2403044 + engine b941532):
+
+- **Late guests part at the first check after the join.** The differing parts are the extra players' contexts
+  (p2/p3 at 0x15f424, 0x173e4c, 0x13f350, 0x17a680, 0x196e00). The host and the start's guests always agree. Cause:
+  each range's address on the level (`g.at`, `translate()`) is made only by `place()`. A newcomer takes the players
+  that are already placed from the host's state and places none itself before their frames. So its `swap_player`
+  exchanged nothing, and every extra player's frame ran on player 1's bytes. `dev_multi_hero_set_net_state` now calls
+  `translate()`.
+- **A late guest into a freed slot hangs (3/3).** The renderer's chain worker loops in `particles_vu1` over a garbage
+  particle list while the main thread waits in `mrp_chain_join`. Likeliest cause: `guest_apply` writes the host's
+  pages while a chain walk still reads EE memory. `guest_apply` now calls `gs::memory_join()` first; the start's
+  transfer goes through it too.
+
+Reruns requested: d1 and d3, with `RAC1_NET_PARTS=<T>-<T+120>` on all three machines.

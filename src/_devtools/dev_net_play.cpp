@@ -2,6 +2,7 @@
 #include "dev_net_play.h"
 #include "dev_multi_hero.h"
 
+#include <runtime/gs/gs_memory.h>
 #include <runtime/iop/snd989_iop.h>
 
 #include <imgui.h>
@@ -770,6 +771,9 @@ bool joins_at(uint32_t tick) {
 
 // the guest, at a frame boundary: the host's pages written, the modules' state taken from them, checked
 void guest_apply() {
+    // (a chain walk still running on the renderer's worker reads EE memory: waited for before the pages change; a late
+    // guest's hung in particles_vu1 over a half-written particle list, multi-hero-n.md 14.3)
+    rac1::gs::memory_join();
     uint32_t applied = 0;
     const uint32_t n = ram_pages() + kSprPages;
     for (const std::vector<uint8_t>& b : g.blocks) {

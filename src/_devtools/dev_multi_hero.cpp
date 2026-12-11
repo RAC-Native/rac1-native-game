@@ -2838,6 +2838,9 @@ bool dev_multi_hero_set_net_state(const std::vector<uint8_t>& b) {
     g_extra_view_centres = static_cast<int>(v[6]);
     std::memcpy(g_extra_view_centre, centres.data(), centres.size());
     const uint64_t loads = lvd::registry_loads();
+    // (the ranges' addresses on this level: a machine that places no player itself before the others' frames would swap
+    // nothing, every extra player's frame then running on player 1's bytes; place() makes them on the host)
+    translate();
     for (uint64_t k = 0; k < n && t.ok; ++k) {
         const int number = static_cast<int>(t.u64());
         players_up_to(number);
