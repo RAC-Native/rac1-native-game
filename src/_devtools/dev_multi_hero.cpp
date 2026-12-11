@@ -2024,6 +2024,16 @@ void dev_multi_hero(unsigned long long game_frame) {
             if (g.on < 0) g.on = 0;  // (the network may still turn it on: dev_multi_hero_net)
         } else {
             if (const char* v = std::getenv("RAC1_MULTIHERO_VIEW")) g.view = std::min(number(v), count);
+            // (an extra player's view locally as over the network: one drawing, with that player's cameras, isolated, and
+            // the picture's swap. The second drawing of section 12 (player 1's view first, then the shown one under the
+            // frame journal) hangs the modern renderer's world worker in particles_vu1 (section 13; 27299a1's VIEW=3
+            // windowed run, docs/multi-hero-n.md 9): RAC1_MULTIHERO_SECOND=1 keeps it, for the old checks)
+            const char* sd = std::getenv("RAC1_MULTIHERO_SECOND");
+            if (g.view >= 2 && (sd == nullptr || std::atoi(sd) == 0)) {
+                g.one_drawing = true;
+                if (std::getenv("RAC1_MULTIHERO_ISOLATE") == nullptr) g.isolate = true;
+                g_view_swap_hook = view_swap_hook;
+            }
             std::string how;
             for (Player& p : g.ex) {
                 // RAC1_MULTIHERO_P<n>: where player n's pad comes from (idle, mirror, pad[:<joystick>])

@@ -132,3 +132,27 @@ Runs requested (PC):
 | c | local `RAC1_MULTIHERO=3`, P2 and P3 `mirror`, twice | three heroes, no crash, the two runs' sim hashes identical |
 | d | local `RAC1_MULTIHERO=4`, all `mirror`, `KILL=3:300`, twice | player 3 put back beside player 1; runs identical; costs line |
 | e | windowed `RAC1_MULTIHERO=3 RAC1_MULTIHERO_VIEW=3` | player 3's view shown, the picture right |
+
+## 9. Runs of 27299a1: two heroes unchanged, three and four run; a local extra view hangs
+
+Report `r27_report.txt`. Runs (a) to (d) pass:
+
+- Net pv1 has 0 desyncs, and its hashes match 6344325's line for line.
+- Local two heroes: the hashes equal 6344325's at all 7 frames. This is N1's proof.
+- Three heroes, run twice: identical.
+- Four heroes with `KILL=3:300`, run twice: identical. Player 3 was put back beside player 1 at 2566 and 4168.
+
+Costs at frame 3600 (four heroes): the extra players' frames 0.83 ms, the moby pass's context changes 0.62 ms, the drawing
+prepared 0.09 ms, the drawing 1.93 ms.
+
+Run (e), windowed `VIEW=3`, hangs at about game frame 22. The world worker spins in particles_vu1 (`vi[10] != vi[12]`),
+and the main thread waits for it in `SceneWorker::wait`. This is not about player 3. A local extra view used the
+**second drawing** (player 1's view, then the shown one under the frame journal), and the second drawing hangs the
+modern renderer's world worker (multi-hero.md 13, the 7c4aaa6 runs). The network has used one drawing per machine since
+then, and it is the tested path (windowed heroes-own at 60 fps).
+
+So a local `VIEW>=2` now takes the network's path: one drawing with the shown player's cameras, the isolation on
+(unless `RAC1_MULTIHERO_ISOLATE` says otherwise), and the picture's swap (`view_swap_hook`). `RAC1_MULTIHERO_SECOND=1`
+keeps the old second drawing for the old checks.
+
+Rerun requested: (e) windowed `RAC1_MULTIHERO=3 RAC1_MULTIHERO_VIEW=3`, and `VIEW=2` with two heroes.
