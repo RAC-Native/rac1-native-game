@@ -283,11 +283,31 @@ void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
     }
 }
 
+// synced mode's one inventory (docs/multiplayer-modes.md 8, S1): RAC1_MULTIHERO_SHARED=1 leaves the inventory's
+// ammo, owned and gold pieces (parts 1-3) and the bolts (part 5) out of the contexts, so every player uses the game's
+// one copy: a pickup by anyone fills it, a weapon bought by anyone is everyone's. Each player keeps its own hero (the
+// held weapon is in the hero block), health and quick-select ring (part 4). Over the network every machine must set
+// it alike (the lobby's mode setting comes with the menus)
+bool items_shared() {
+    static const bool shared = [] {
+        const char* v = std::getenv("RAC1_MULTIHERO_SHARED");
+        const bool on = v != nullptr && std::atoi(v) != 0;
+        if (on) std::fprintf(stderr, "[multihero] one inventory and bolts for every player (RAC1_MULTIHERO_SHARED)\n");
+        return on;
+    }();
+    return shared;
+}
+bool shared_part(uint8_t part) { return items_shared() && (part == 1 || part == 2 || part == 3 || part == 5); }
+
 // each range's address on this level: a fixed one as it is, an overlay one translated (whole, or left out)
 void translate() {
     const bool identity = ovl_reloc_identity();
     for (size_t i = 0; i < kCount; ++i) {
         const Range& r = kList[i];
+        if (shared_part(r.part)) {  // (S1: the one copy, never exchanged)
+            g.at[i] = 0;
+            continue;
+        }
         if (!r.overlay || identity) {
             g.at[i] = r.lo;
             continue;
@@ -2588,10 +2608,12 @@ void players_frame(unsigned long long game_frame) {
             for (size_t i = 0; i < kCount; ++i)
                 if (kList[i].part == 5 && p.ctx[i].size() == 4) std::memcpy(&bolts, p.ctx[i].data(), 4);
             int32_t bolts1 = lw(0x0015ed98), health = ctx_health(p), health1 = static_cast<int32_t>(hero_view().health);
-            if (g.upd_player == p.number) {  // (its context in place, player 1's in its slot: its Vendor, 12.23)
+            if (items_shared()) {  // (S1: the one copy, the game's)
+                bolts = lw(0x0015ed98);
+            } else if (g.upd_player == p.number) {  // (its context in place, player 1's in its slot: its Vendor, 12.23)
                 std::swap(bolts, bolts1);
-                std::swap(health, health1);
             }
+            if (g.upd_player == p.number) std::swap(health, health1);
             std::fprintf(stderr, "[multihero] player %d frame %llu: mobys updated with player %d %llu, context changes %llu; bolts "
                                  "player %d %d, player 1 %d; health player %d %d, player 1 %d; after-scene moves %llu\n",
                          p.number, p.since_place, p.number, p.target_count, g.target_swaps, p.number, bolts, bolts1, p.number,

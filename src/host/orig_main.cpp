@@ -197,6 +197,7 @@
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
 #include <_devtools/dev_hero_footprint.h>
+#include <_devtools/dev_save_map.h>
 #include <game/net/players.h>
 #include <_devtools/dev_rollback_probe.h>
 #if defined(RAC1_NET_LOBBY)
@@ -3614,6 +3615,7 @@ int main(int argc, char** argv) {
     #ifdef RAC1_DEVTOOLS
                     dt::dev_rollback_probe(game_frame);  // (testing: RAC1_ROLLBACK_PROBE, off unless set)
                     dt::dev_hero_footprint(game_frame);  // (testing: RAC1_HERO_FOOTPRINT, off unless set)
+                    dt::dev_save_map(game_frame);  // (testing: RAC1_SAVE_MAP, off unless set: multiplayer-modes.md F0)
                     rac1::mp::players_frame(game_frame);  // (testing: RAC1_MULTIHERO=2, off unless set)
                     rac1::mp::players_part_apply(game_frame);  // (testing: RAC1_PLAYER_PART_APPLY=<file>, off unless set)
     #endif

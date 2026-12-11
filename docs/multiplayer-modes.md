@@ -157,3 +157,40 @@ mode. F5-F7 after. The menus (U4-U6) gain the mode choice when they are built: U
 - Free: when the players are all on different planets and one finishes the game's last boss, does the ending play for
   everyone?
 - Free: the room's host leaving mid-room (section 4) costs a short hold for the others; acceptable?
+
+## 11. Built
+
+### S1, first half: one inventory and bolts (synced)
+
+`RAC1_MULTIHERO_SHARED=1` (`src/game/net/players.cpp`, `items_shared`): the contexts leave out the inventory's ammo,
+owned and gold pieces (player part sections 1-3) and the bolts (section 5). Every player then uses the game's one copy:
+a pickup by anyone fills it, ammo spent by anyone is spent, a weapon bought by anyone is everyone's. Each player keeps
+their own hero block (the held weapon is in it), health (section 6) and quick-select ring (section 4, the inventory's
+fourth piece). The 600-frame `[multihero]` line prints the one bolts count for each player. A guest's own part brings
+nothing of the shared sections; the host's inventory is the game's. Over the network every machine must set the switch
+alike for now; the lobby's mode setting comes with the menus (U4, U5).
+
+The second half, menus shown to everyone: today a pause menu or Vendor opened by any player (S4) is full screen and the
+world holds. In split screen every view is under it already. Over the network each machine draws its own view, and
+whether every window shows the menu is to be checked (run s1c).
+
+Runs requested:
+- (s1a) local, `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror RAC1_MULTIHERO_SHARED=1`, shipwalk with `RAC1_GOTO=2@600`:
+  the bolts line shows the same count for both players and it grows with either's pickups; no crash; single player
+  (switch off) RAMHASH unchanged.
+- (s1b) net headless, two machines both with `RAC1_MULTIHERO_SHARED=1`, `RAC1_NET_AUTO_DRIVER=heroes`: 0 desyncs.
+- (s1c) windowed net: the guest opens the pause menu (`RAC1_MULTIHERO_P2_START`-style press, or by hand): does the
+  host's window show it too?
+
+### F0: the progress map probe
+
+`RAC1_SAVE_MAP=<path>` (`src/_devtools/dev_save_map.{h,cpp}`): the save's two lists (`save_items.h`: the game's items,
+and each level's items in 20 copies) are read at the start and after each level load, and after each game frame every
+item's bytes are compared with the frame before. A change is one line: the frame, the level, the game mode, the list
+(and level copy), the item id and size, and the first 12 bytes that changed (`+offset old>new`). It only reads; the
+RAMHASH must not change.
+
+Run requested (f0): windowed or headless across three planets (Veldin, Novalis, Aridia: `RAC1_GOTO=2@N1,3@N2`), with
+some play on each (bolts, a gold bolt if reachable, a gadget or weapon bought). Send the file and a note of what was done
+at which frame. From it the table of section 3 is written item by item.
+
