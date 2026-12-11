@@ -38,9 +38,13 @@ extern AutoFrameHook g_auto_frame;
 
 // who steers: the host's pad, every pad together (co-pilot), or two heroes (the host's pad player 1, the guest's player 2:
 // docs/multi-hero.md, players.h). The lobby's game setting byte 0 carries it.
-enum class NetDriver : uint8_t { kHost = 0, kCopilot = 1, kHeroes = 2 };
+// free (docs/multiplayer-modes.md 12, F3): no lockstep; every machine plays its own game alone, the campaign's progress shared
+// by events (rac::net::Progress, progress_map.h)
+enum class NetDriver : uint8_t { kHost = 0, kCopilot = 1, kHeroes = 2, kFree = 3 };
 // the lobby's setting byte as a driver (an unknown value: the host's pad)
-inline NetDriver net_driver_of(uint8_t v) { return v == 1 ? NetDriver::kCopilot : v == 2 ? NetDriver::kHeroes : NetDriver::kHost; }
+inline NetDriver net_driver_of(uint8_t v) {
+    return v == 1 ? NetDriver::kCopilot : v == 2 ? NetDriver::kHeroes : v == 3 ? NetDriver::kFree : NetDriver::kHost;
+}
 
 // the lobby started: play over `session` (owned by the lobby, alive until net_play_stop). `drop_in`: the host's lobby
 // setting byte 1 (its sessions made with LobbyConfig::drop_in): a machine may join the running game (docs/multi-hero-n.md
@@ -70,6 +74,7 @@ struct NetPlayStatus {
     uint32_t tick = 0;
     uint64_t frames = 0, stalls = 0, desyncs = 0;
     std::string last_desync;
+    uint64_t progress_recorded = 0, progress_applied = 0;  // free: this machine's events sent, others' applied
 };
 NetPlayStatus net_play_status();
 

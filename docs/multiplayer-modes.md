@@ -339,7 +339,7 @@ writes each). Every kind below only grows in the original, so its rule is OR (a 
 | 0 gold bolts | 0x14bec0[level * 4 + k] | level * 4 + k | OR | shared |
 | 1 planets visited | 0x13dd40[level], with the visit order 0x13d510 kept by the applier (level_mark_visited) | level | OR | shared |
 | 2 gadgets and items owned | 0x13d4c0[item], for the Gadgets and Items pages' ids (not the weapons) | item | OR | shared (Daino: gadgets for all) |
-| 3 goodies | 0x13d388[i] (Zoomerator, Raritanium, CodeBot, the nanotech) | i | OR | shared |
+| 3 goodies | 0x13d388[i] (Zoomerator 0, Raritanium 1, CodeBot 2; the nanotech 4, 5 is the player's: its health maximum) | i | OR | shared |
 | 4 skill points | 0x13d408[0..29] | point | OR | shared |
 | 5 cheats unlocked | 0x15edc0[n] | n | OR | shared |
 | 6 story and level flags | the F0 rows that only grow: game 16, 20, 1004, 1005; level[n] 3001, 3004, 3005, 3006, 4001, 4002 | (item, level, byte) | OR | shared |
@@ -368,7 +368,9 @@ probe shows it never clears a bit: F3a.
   and its arrival message left out). Kind 6's level rows for the level being played are held until this machine leaves
   it (its live state would write over them at the level's exit), then OR'ed into that level's copy. Live effects (the
   gold bolt moby vanishing, a door opening) are F6.
-- **F3e, the join.** The host's campaign wins: a guest asks for the state (Progress does at its start), its own
+- **F3e, the join.** First form (built): the union. Each machine's first look records every progress byte it already
+  has, so the campaigns merge (what Progress does by itself). The option below waits for Daino's answer (12.3).
+  The other way, the host's campaign wins: a guest asks for the state (Progress does at its start), its own
   progress bytes are cleared once (kinds 0-6), then every event is applied. Its player part (bolts, weapons, ammo,
   health maximum) stays its own, as M3 does. When the guest saves, its save has the campaign's progress and its own
   player part.
@@ -382,4 +384,24 @@ probe shows it never clears a bit: F3a.
 - A guest's own campaign: today the host's wins at a join (12.2 F3e). Should a guest who joins keep what it had (the
   union of both campaigns) instead? The union is what Progress does naturally; the choice is only whether F3e clears.
 - The skill points and the cheats: shared like the rest of progress, or each player's own trophies?
+
+### 12.4 Built: F3b-F3d, first form (rac1, with rac-engine f7da9d0 or later)
+
+- `NetDriver::kFree` (lobby Driver "Free (own games)", setting byte 3; `RAC1_NET_AUTO_DRIVER=free`): `net_play_start`
+  makes a `rac::net::Progress` instead of a Lockstep, phase "free"; no state transfer, no held frame; the session is
+  pumped each frame (Progress takes its messages). The lobby's Hello requires `engine.progress` and `progress:rac1-1`.
+- `src/game/net/progress_map.{h,cpp}`: kinds 0-5 of 12.1 (kind 6 waits for F3a). Before each game frame in play (not on
+  the title, not while a level loads): the polled events applied (gold bolts, goodies, skill points, cheats by their
+  byte; planets through level_mark_visited; gadgets and items through item_give, the HUD message kept only where the
+  level's text has it), then each byte that grew since the last look recorded. Lines: `[free] game frame N: recorded
+  kind K id I value V`, `applied ... (from another machine)`. The Online tab shows the counts.
+- `RAC1_PROGRESS_POKE=frame:kind:id:value` sets a watched byte as the game would, once.
+
+Runs requested (headless, two processes, `RAC1_NET_AUTO_DRIVER=free`):
+- (f3a) host on the default start, guest with `RAC1_GOTO=2@600`; host `RAC1_PROGRESS_POKE=1500:0:4:1` (Novalis's
+  first gold bolt, level 1 * 4 + 0). Expect on the host `recorded kind 0 id 4`, on the guest `applied kind 0 id 4` a
+  moment later, and the guest's 0x14bec0+4 = 1 (RAC1_RAMHASH or a dump); both start with their own `recorded` lines
+  for Veldin's visit.
+- (f3b) the same with the poke on the guest (`2400:1:5:1`, a planet visited): the host applies it (level_mark_visited).
+- (f3c) single player unchanged (no lobby): RAC1_RAMHASH equal to the previous build.
 

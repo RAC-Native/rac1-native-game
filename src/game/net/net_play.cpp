@@ -34,6 +34,8 @@
 #include <host/sim_state.h>
 #include <game/sound/sound_state.h>
 #include <rac/net/lockstep.h>
+#include <rac/net/progress.h>
+#include <game/net/progress_map.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 
@@ -84,7 +86,7 @@ enum : uint32_t {
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
 
-enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded };
+enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded, kFree };
 
 uint64_t now_us() {
     using namespace std::chrono;
@@ -208,6 +210,7 @@ struct Play {
     Phase phase = Phase::kOff;
     Session* session = nullptr;
     std::unique_ptr<Lockstep> lockstep;
+    std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
     NetDriver driver = NetDriver::kHost;
     std::string message;
     // the host: the guests' page hashes, by member
@@ -290,6 +293,7 @@ void reset_locked() {
     g.phase = Phase::kOff;
     g.session = nullptr;
     g.lockstep.reset();
+    g.progress.reset();
     g.message.clear();
     g.requests.clear();
     g.guests = 0;
@@ -543,6 +547,14 @@ void ring_print(uint32_t tick) {
 }
 
 void pump_locked() {
+    if (g.phase == Phase::kFree && g.progress) {  // (free: the session's events, progress's own taken by it)
+        g.session->update(now_us());
+        SessionEvent e;
+        while (g.session->poll(e))
+            if (!g.progress->on_event(e)) on_event(e);
+        g.progress->update(now_us());
+        return;
+    }
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
     // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
     // for 5 s is dropped by its peers; a gap over 1 s is logged with the phase it fell in)
@@ -1099,6 +1111,7 @@ const char* phase_name(Phase p) {
         case Phase::kPlaying: return "playing";
         case Phase::kFailed: return "failed";
         case Phase::kEnded: return "ended";
+        case Phase::kFree: return "free (progress shared, each machine its own game)";
     }
     return "?";
 }
@@ -1184,6 +1197,13 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in) {
     reset_locked();
     g.session = &session;
     g.driver = driver;
+    if (driver == NetDriver::kFree) {  // (docs/multiplayer-modes.md 12: no lockstep, no transfer; this machine plays on)
+        g.progress = std::make_unique<Progress>(session, ProgressConfig{progress_kinds()});
+        if (!g.progress->valid()) return fail("progress: " + g.progress->error());
+        progress_map_reset();
+        g.phase = Phase::kFree;
+        return;
+    }
     LockstepConfig c;
     c.input_size = kRecord;
     c.delay = 3;
@@ -1241,6 +1261,10 @@ bool net_game_frame(unsigned long long game_frame) {
         g.leave_now = false;
         g.session->leave(now_us());
         g.phase = Phase::kEnded;
+        return true;
+    }
+    if (g.phase == Phase::kFree) {  // (free: never held; the progress seen and applied before the frame)
+        progress_map_frame(*g.progress, game_frame);
         return true;
     }
     switch (g.phase) {
@@ -1393,6 +1417,8 @@ NetPlayStatus net_play_status() {
     st.stalls = g.stalls;
     st.desyncs = g.desyncs;
     st.last_desync = g.last_desync;
+    st.progress_recorded = progress_map_stats().recorded;
+    st.progress_applied = progress_map_stats().applied;
     return st;
 }
 

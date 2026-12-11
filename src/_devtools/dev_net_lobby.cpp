@@ -34,7 +34,11 @@ void net_play_draw() {
     if (!st.message.empty()) ImGui::TextWrapped("%s", st.message.c_str());
     ImGui::Text("Driver: %s", st.driver == NetDriver::kHost      ? "the host's pad"
                               : st.driver == NetDriver::kCopilot ? "co-pilot (every pad)"
+                              : st.driver == NetDriver::kFree    ? "free (each machine its own game, progress shared)"
                                                                  : "two heroes (the host player 1, the guest player 2)");
+    if (st.driver == NetDriver::kFree)
+        ImGui::Text("Progress: %llu sent, %llu applied", static_cast<unsigned long long>(st.progress_recorded),
+                    static_cast<unsigned long long>(st.progress_applied));
     ImGui::Text("State transfer: %llu pages", static_cast<unsigned long long>(st.pages_moved));
     if (st.playing)
         ImGui::Text("Tick %u, frames %llu, held %llu", st.tick, static_cast<unsigned long long>(st.frames),
@@ -145,7 +149,7 @@ void auto_read() {
     if (const char* a = std::getenv("RAC1_NET_AUTO_AT")) g_auto.at = std::strtoull(a, nullptr, 10);
     if (const char* n = std::getenv("RAC1_NET_AUTO_PLAYERS")) g_auto.players = static_cast<size_t>(std::max(1, std::atoi(n)));
     if (const char* d = std::getenv("RAC1_NET_AUTO_DRIVER"))
-        g_auto.driver = std::strcmp(d, "copilot") == 0 ? 1 : std::strcmp(d, "heroes") == 0 ? 2 : 0;
+        g_auto.driver = std::strcmp(d, "copilot") == 0 ? 1 : std::strcmp(d, "heroes") == 0 ? 2 : std::strcmp(d, "free") == 0 ? 3 : 0;
 }
 }  // namespace
 
@@ -347,12 +351,15 @@ void tab_online() {
     }
     {
         const std::vector<uint8_t> gs = l.game_settings();
-        int driver = gs.empty() || gs[0] > 2 ? 0 : gs[0];  // (two heroes, 2, shown too)
+        int driver = gs.empty() || gs[0] > 3 ? 0 : gs[0];  // (two heroes, 2, and free, 3, shown too)
         if (l.is_host() && st != LobbyState::kRunning) {
-            if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0"))
+            if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0Free (own games)\0"))
                 l.set_game_settings(settings_of(driver, drop_in_of(gs)));
         } else {
-            ImGui::Text("Driver: %s", driver == 1 ? "co-pilot (every pad)" : driver == 2 ? "two heroes" : "the host's pad");
+            ImGui::Text("Driver: %s", driver == 1   ? "co-pilot (every pad)"
+                                      : driver == 2 ? "two heroes"
+                                      : driver == 3 ? "free (own games)"
+                                                    : "the host's pad");
         }
     }
     ImGui::Separator();
