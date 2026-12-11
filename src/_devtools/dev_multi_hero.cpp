@@ -31,6 +31,7 @@
 #include <game/input/pad_build.h>
 #include <game/level/level_registry.h>
 #include <game/ovl/cutscene.h>
+#include <game/ovl/level_change.h>
 #include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -142,6 +143,8 @@ struct State {
     int upd_player = 1;                      // whose context is in place during the moby updates
     unsigned long long target_swaps = 0, target_p2 = 0;  // (context changes in the pass; mobys updated with player 2's)
     unsigned long long counted_at = 0;    // (the counters' line, by player 2's frames: comparable between machines)
+    int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
+    unsigned long long goto_at = 0;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
     unsigned long long scene_at = 0;
     bool scene_seen = false;              // a scene (mode 2 / 6) since player 2's last play frame (section 37)
@@ -732,6 +735,14 @@ void extra_heroes() {
     }
     if (g.scene_seen && g.ctx[1].size() == kHeroSize) after_scene();
     g.scene_seen = false;
+    if (g.goto_level >= 0 && g.since_place == g.goto_at) {  // (testing: a level change on every machine at the same frame, 40)
+        const int32_t level = g.goto_level;
+        g.goto_level = -1;  // (once)
+        std::fprintf(stderr, "[multihero] game frame %llu: the level change to %d asked for (RAC1_MULTIHERO_GOTO)\n", g.game_frame, level);
+        level_change_request(0, level);  // (as RAC1_GOTO and the debug menu's Levels tab ask it)
+        level_exit_to(level);
+        return;
+    }
     if (g.scene_at_id >= 0 && g.since_place == g.scene_at) {  // (testing: a scene in play with player 2 placed, section 37)
         std::fprintf(stderr, "[multihero] game frame %llu: scene %d started (RAC1_MULTIHERO_SCENE_AT)\n", g.game_frame, g.scene_at_id);
         const int32_t scene = g.scene_at_id;
@@ -1742,6 +1753,10 @@ void dev_multi_hero(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_DEATH")) g.soft_death = std::strcmp(v, "level") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_TARGET")) g.target_nearest = std::strcmp(v, "p1") != 0;
+        if (const char* v = std::getenv("RAC1_MULTIHERO_GOTO"); v != nullptr && std::strchr(v, '@') != nullptr) {
+            g.goto_level = std::atoi(v);
+            g.goto_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
+        }
         if (const char* v = std::getenv("RAC1_MULTIHERO_SCENE_AT"); v != nullptr && std::strchr(v, '@') != nullptr) {
             g.scene_at_id = std::atoi(v);
             g.scene_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);

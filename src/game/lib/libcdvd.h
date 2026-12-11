@@ -16,6 +16,8 @@ int32_t cd_read_clock(uint32_t clock);                                     // or
 void clock_to_local(uint32_t clock);                                       // orig: (host) 0x0012d6d8
 // testing: a fixed time for the clock (0: the host's own clock)
 extern std::time_t g_host_clock_fixed;
+// the clock read as UTC (the network's play: every machine the same date and hour; docs/multi-hero.md 40), else local
+extern bool g_host_clock_utc;
 
 }  // namespace rac1
 

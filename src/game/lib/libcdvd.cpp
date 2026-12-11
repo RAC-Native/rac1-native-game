@@ -14,6 +14,7 @@
 namespace rac1 {
 
 std::time_t g_host_clock_fixed = 0;
+bool g_host_clock_utc = false;
 
 namespace {
 uint8_t bcd(int v) { return static_cast<uint8_t>(((v / 10) % 10) << 4 | (v % 10)); }  // orig: (helper) the clock's BCD bytes
@@ -47,7 +48,18 @@ int32_t cd_break() { return 1; }
 int32_t cd_read_clock(uint32_t clock) {
     const std::time_t now = g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr);
     std::tm t{};
-    platform::local_time(now, &t);
+    if (g_host_clock_utc) {  // (the network's clock: UTC, the same date and hour on machines in other time zones)
+        const int64_t secs = static_cast<int64_t>(now), days = secs >= 0 ? secs / 86400 : (secs - 86399) / 86400;
+        const int64_t sod = secs - days * 86400;
+        t.tm_hour = static_cast<int>(sod / 3600), t.tm_min = static_cast<int>(sod / 60 % 60), t.tm_sec = static_cast<int>(sod % 60);
+        // (days since 1970-01-01 to the civil date: H. Hinnant's days_from_civil, inverted)
+        const int64_t z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097, doe = z - era * 146097;
+        const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        const int64_t mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
+        t.tm_mday = static_cast<int>(d), t.tm_mon = static_cast<int>(m - 1), t.tm_year = static_cast<int>(yoe + era * 400 + (m <= 2) - 1900);
+    } else {
+        platform::local_time(now, &t);
+    }
     const uint8_t b[8] = {0, bcd(t.tm_sec), bcd(t.tm_min), bcd(t.tm_hour), 0, bcd(t.tm_mday), bcd(t.tm_mon + 1), bcd(t.tm_year % 100)};
     for (uint32_t i = 0; i < 8; ++i) ee_write<uint8_t>(clock + i, b[i]);
     return 1;

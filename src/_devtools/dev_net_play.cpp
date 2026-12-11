@@ -19,11 +19,13 @@
 #include <string>
 #include <thread>
 #include <cstdio>
+#include <ctime>
 #include <vector>
 
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
+#include <game/lib/libcdvd.h>
 #include <host/sim_state.h>
 #include <rac/net/lockstep.h>
 #include <runtime/kernel/ee_memory.h>
@@ -52,6 +54,8 @@ enum : uint32_t {
                                          // sound table (snd989_iop_net_table; older guests read the first 12 bytes only)
     kMsgRefuse,                          // host -> guest: u32 the host's level (not the guest's)
     kMsgRetry,                           // host -> guest: u32 the host's level: not the guest's yet, ask again later
+    kMsgClock,                           // host -> guest, before kMsgDone: u64 the console clock at tick 0 (Unix seconds;
+                                         // docs/multi-hero.md 40). An older guest ignores it, an older host sends none
 };
 
 enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded };
@@ -178,6 +182,12 @@ struct Play {
     std::string last_desync;
     uint64_t last_pump_us = 0;     // the game's last pump (pump_locked)
     uint64_t kept_alive = 0;       // the keepalive thread's pumps since (keepalive_loop)
+    // the console clock (cd_read_clock: the save's date, read at a level change) the same on every machine while playing:
+    // the host's clock at tick 0, plus the ticks / 60 (docs/multi-hero.md 40); 0 none (an older host). The fixed clock
+    // this machine had before (a headless run's, RAC1_CLOCK), put back at the end
+    uint64_t clock_base = 0;
+    std::time_t clock_before = 0;
+    bool clock_taken = false;
 };
 Play g;
 
@@ -201,6 +211,9 @@ void reset_locked() {
     g.last_desync.clear();
     g.last_pump_us = 0;
     g.kept_alive = 0;
+    if (g.clock_taken) g_host_clock_fixed = g.clock_before, g_host_clock_utc = false;
+    g.clock_taken = false;
+    g.clock_base = 0;
 }
 
 void fail(const std::string& why) {
@@ -225,6 +238,8 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
                 g.sound_table.assign(e.data.begin() + 12, e.data.end());
                 g.phase = Phase::kGuestApply;
+            } else if (e.type == kMsgClock && !g.session->is_host() && e.data.size() >= 8) {
+                std::memcpy(&g.clock_base, e.data.data(), 8);
             } else if (e.type == kMsgRetry && !g.session->is_host() && e.data.size() >= 4) {
                 uint32_t level = 0;
                 std::memcpy(&level, e.data.data(), 4);
@@ -372,6 +387,8 @@ void host_serve() {
     // (the game's IOP's banks: every machine's IOP reset to the same state at this frame, after the transfer below; the
     // IOP's history is not in EE memory, and a guest that came here by another path would read other answers from it)
     const std::vector<uint8_t> sound = snd989_iop_net_table();
+    // (the console clock at tick 0: this machine's, or its fixed one in a headless run)
+    g.clock_base = static_cast<uint64_t>(g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr));
     std::vector<uint32_t> retry;  // (the guests asked to ask again: their requests dropped, the host waits for them)
     for (const auto& [member, req] : g.requests) {
         uint32_t their_level = 0, their_n = 0;
@@ -429,6 +446,11 @@ void host_serve() {
         if (!ok) {
             refuse();
             continue;
+        }
+        {
+            uint8_t clock[8];
+            std::memcpy(clock, &g.clock_base, 8);
+            g.session->send(member, Channel::kReliable, kMsgClock, clock, sizeof clock);
         }
         std::vector<uint8_t> done(12);
         const uint32_t sent = static_cast<uint32_t>(differ.size());
@@ -678,6 +700,10 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         return false;
     }
     apply_records(all, ls.slot_count(), g.driver);
+    if (g.clock_base != 0) {  // (the clock the game reads this tick: the same on every machine)
+        if (!g.clock_taken) g.clock_before = g_host_clock_fixed, g.clock_taken = true, g_host_clock_utc = true;
+        g_host_clock_fixed = static_cast<std::time_t>(g.clock_base + tick / 60);
+    }
     g.last_tick = tick;
     ++g.frames;
     if (g.frames % 600 == 0) {

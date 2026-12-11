@@ -1241,3 +1241,31 @@ transition from the other's captured pose (the same class, so no crash).
 
 Reruns requested: net pv1 with `SCENE_AT=1@300` (no hang, 0 desync, the dialog heard on both machines, music after
 the join); `P2=mirror TARGET=p1` and the default on Novalis to frame 4200; windowed heroes-own sanity.
+
+## 40. A level change over the network
+
+The 7647ecb runs (`r76_report.txt`) were clean everywhere. Net pv1 with a scene: 0 desyncs, and the player 2 frame
+counters were identical on both machines at 600, 1200 and 1800. Music and the dialog stream played after the join, and
+the peckbot crash is gone.
+
+A level change is the simulation's own in real play: a ship's take-off, a level exit. Every machine takes it at the same
+tick. Two things kept a network game from crossing one, or from being tested across one:
+
+- **The console clock.** `cd_read_clock` (the save's date, read during a level change) reads the host's wall clock,
+  which differs between machines by seconds and by time zone. That is why headless runs fix it, and why `RAC1_CLOCK`
+  exists. Now the host sends its clock at tick 0 (`kMsgClock`, a new message after `kMsgRetry`, sent before
+  `kMsgDone`: an older guest ignores it, and an older host sends none). Each machine then reads the clock as that
+  value plus tick / 60, as UTC (`g_host_clock_utc`: a fixed civil-date conversion, with no OS time zone), so every
+  machine gets the same date and hour. The machine's own setting comes back when the session ends.
+- **A test trigger.** `RAC1_GOTO` counts this machine's game frames and only the host was given it.
+  `RAC1_MULTIHERO_GOTO=<level>@<n>` asks for the game's level change, as `RAC1_GOTO` does (`level_change_request`,
+  `level_exit_to`), at player 2's n-th frame since placing: on every machine at the same frame. After the load player 2
+  is placed again (section 31's `place` at the next play frame with the hero alive).
+
+What the load itself does to the lockstep is the open question. The load runs inside one game frame (the EE
+coroutine's vsync waits; 4.1 of rollback-state.md found the pages differing only in that frame), and the desync hash
+after it says whether the machines still agree.
+
+Runs requested: net pv1 (both machines) with `RAC1_MULTIHERO_GOTO=1@600` (Veldin to Novalis): no hang; 0 desyncs after
+the load; player 2 placed again on both; the counters equal. The same locally (`RAC1_MULTIHERO=2 P2=mirror`), for the
+placement.
