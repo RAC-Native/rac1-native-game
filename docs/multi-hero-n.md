@@ -127,8 +127,8 @@ Runs requested (PC):
 
 | | Run | Proof |
 |---|---|---|
-| a | net pv1 `GOTO=2@600`, guest on own view (the 6344325 recipe) | 0 desyncs; the sim hashes in the `[multihero] frame` lines equal 6344325's at the same frames |
-| b | local `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror`, twice | the two runs identical, as before |
+| a | net pv1 `GOTO=2@600`, guest on own view (the 6344325 recipe) | 0 desyncs (a net run's hashes cannot be compared with another run's: the host's clock at tick 0 differs) |
+| b | local `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=mirror`, once on 6344325 and once on this build | the sim hashes of the `[multihero] frame` lines equal at the same frames: N1's proof |
 | c | local `RAC1_MULTIHERO=3`, P2 and P3 `mirror`, twice | three heroes, no crash, the two runs' sim hashes identical |
 | d | local `RAC1_MULTIHERO=4`, all `mirror`, `KILL=3:300`, twice | player 3 put back beside player 1; runs identical; costs line |
 | e | windowed `RAC1_MULTIHERO=3 RAC1_MULTIHERO_VIEW=3` | player 3's view shown, the picture right |
