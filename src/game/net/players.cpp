@@ -141,6 +141,8 @@ struct Player {
     bool seen = false, gone = false;
     unsigned long long since_place = 0, logged_at = 0, counted_at = 0;  // (its gameplay frames since it was placed)
     unsigned long long unplaced_frames = 0;  // (game frames since a level load with it not placed yet)
+    int32_t placed_level = -1;  // (the level of its last placing)
+    bool log_parts = true;      // (the parts lines after this placing: not after a restart of the same level)
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0, scene_moves = 0;
     unsigned long long target_count = 0;  // (mobys updated with its context: the nearest player)
     bool placed_now() const { return moby != 0 && ctx[1].size() == kHeroSize; }
@@ -189,6 +191,7 @@ struct State {
     unsigned long long down_at[kMaxPlayers + 1] = {};  // (the game frame each player went down; 0 not down)
     uint8_t p1_flag = 0;                               // (player 1's respawn flag held back while it is down)
     bool all_down_told = false;
+    bool restart_pending = false;  // (every player down: player 1's flag given back, waiting for the original's restart)
     // M4's nearest player (docs/multi-hero.md 36): RAC1_MULTIHERO_TARGET=nearest (default) | p1 (every moby with player 1)
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates (a number)
@@ -202,6 +205,7 @@ struct State {
     unsigned long long parts_from = 0, parts_to = 0;  // RAC1_MULTIHERO_PARTS=<from>-<to>: the parts line every game frame of the range
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
     unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
+    bool kill_die = false;            // (":die": the game's own death, its animation first; else only the respawn flag)
     unsigned long long game_frame = 0;  // (the last game frame players_frame saw: for the log lines)
 } g;
 
@@ -544,6 +548,11 @@ bool place(Player& p) {
     ++p.placed;
     p.since_place = 0;
     p.pad_frames = 0;
+    // (the parts lines after a placing: the first, and each on another level; not after a restart of the same level, S2's
+    // runs: docs/multiplayer-modes.md 11)
+    const int32_t level = lw(0x0015ed84);
+    p.log_parts = p.placed == 1 || level != p.placed_level;
+    p.placed_level = level;
     // (a placing after the first on a level follows a level load: a level change, or player 1's death, whose restart is a
     // level setup: overlay_frame_end)
     std::fprintf(stderr, "[multihero] game frame %llu: player %d placed: moby 0x%08x (moby 0 0x%08x), %zu items copied, level %d, "
@@ -753,6 +762,17 @@ void deaths_check() {
 void deaths_countdown() {
     const uint32_t kRespawn = kHero + 0x20b1;
     const uint8_t flag1 = static_cast<uint8_t>(lbu(kRespawn));
+    if (g.restart_pending) {
+        // (every player was down: the flag is the game's until its restart clears it and gives player 1 back its health;
+        // nothing marked or told meanwhile, the extra players are placed after the restart)
+        if (flag1 != 0 || hero_view().health <= 0) return;
+        g.restart_pending = false;
+        g.all_down_told = false;
+        g.p1_flag = 0;
+        for (unsigned long long& d : g.down_at) d = 0;
+        std::fprintf(stderr, "[multihero] game frame %llu: the level restarted: every player's countdown cleared\n", g.game_frame);
+        return;
+    }
     if (flag1 != 0) g.p1_flag = flag1;
     const bool p1_down = flag1 != 0 || g.down_at[1] != 0;
     auto mark = [](int n) {
@@ -774,7 +794,7 @@ void deaths_countdown() {
             std::fprintf(stderr, "[multihero] game frame %llu: every player down: the level restarts\n", g.game_frame);
         }
         if (p1_down && flag1 == 0) sb(kRespawn, g.p1_flag != 0 ? g.p1_flag : 1);
-        for (unsigned long long& d : g.down_at) d = 0;
+        if (p1_down) g.restart_pending = true;  // (else player 1 is still dying: its own flag comes, the same branch then)
         return;
     }
     g.all_down_told = false;
@@ -1234,9 +1254,29 @@ void extra_heroes() {
     }
     if (const Player* k = player(g.kill_player == 1 ? 2 : g.kill_player);  // (testing: as the death's end or leaving the map does)
         g.kill_player != 0 && k != nullptr && k->moby != 0 && k->since_place + 1 == g.kill_at) {
-        if (g.kill_player == 1) sb(kHero + 0x20b1, 1);
-        else if (Player* q = player(g.kill_player); q->ctx[1].size() == kHeroSize) q->ctx[1][0x20b1] = 1;
-        std::fprintf(stderr, "[multihero] game frame %llu: player %d made lost (RAC1_MULTIHERO_KILL)\n", g.game_frame, g.kill_player);
+        const int who = g.kill_player;
+        g.kill_player = 0;  // (once: since_place starts again at a placing, the count would come round again)
+        if (g.kill_die) {
+            // (the game's own death, as the debug menu's Kill Ratchet (dev_kill_apply): health 0 and the death state;
+            // its animation ends in hero_lost, which sets the respawn flag. Another player's under its context in place)
+            Player* q = who == 1 ? nullptr : player(who);
+            if (q == nullptr || q->ctx[1].size() == kHeroSize) {
+                if (q != nullptr) swap_player(*q);
+                const uint32_t sub = static_cast<uint32_t>(lw(kHero + 0x208c));
+                const uint8_t form = static_cast<uint8_t>(lbu(kHero + 0x20a4));
+                if (lbu(kHero + 0x20b1) == 0) {
+                    sw(kHero + 0x22a8, 0);
+                    if (sub != 0x14 && form != 2) hero_set_state(form == 1 ? 0x47 : 0x3d, 1);
+                }
+                if (q != nullptr) swap_player(*q);
+            }
+        } else if (who == 1) {
+            sb(kHero + 0x20b1, 1);
+        } else if (Player* q = player(who); q->ctx[1].size() == kHeroSize) {
+            q->ctx[1][0x20b1] = 1;
+        }
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d made %s (RAC1_MULTIHERO_KILL)\n", g.game_frame, who,
+                     g.kill_die ? "die" : "lost");
     }
     deaths_check();
     g_inside = false;
@@ -2571,6 +2611,7 @@ void players_frame(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_KILL"); v != nullptr && std::strchr(v, ':') != nullptr) {
             g.kill_player = number(v);
             g.kill_at = std::strtoull(std::strchr(v, ':') + 1, nullptr, 10);
+            g.kill_die = std::strstr(v, ":die") != nullptr;  // (<player>:<n>:die, the game's own death; without, the flag only)
         }
         if (const char* v = std::getenv("RAC1_MULTIHERO_HUD")) {
             g.hud_own = std::strcmp(v, "own") == 0;
@@ -2693,7 +2734,7 @@ void players_frame(unsigned long long game_frame) {
     }
     // the sim hash's parts, keyed by player 2's frames since its placing (the same on every machine, whatever the game
     // frame numbers): its first 30 frames, then every 60 to 600 (to find what parts first, run against run)
-    if (Player& p = g.ex.front(); p.moby != 0 && p.since_place != 0 && p.since_place != p.logged_at &&
+    if (Player& p = g.ex.front(); p.moby != 0 && p.log_parts && p.since_place != 0 && p.since_place != p.logged_at &&
                                   (p.since_place <= 30 || (p.since_place <= 600 && p.since_place % 60 == 0))) {
         p.logged_at = p.since_place;
         char why[48];

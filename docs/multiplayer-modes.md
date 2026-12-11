@@ -248,6 +248,23 @@ Runs requested (s2a-s2c, with `RAC1_MULTIHERO_COUNTDOWN=600`):
   plus KILL for player 2): the level restarts, both placed again.
 - Over the network (heroes, both machines the same switch): 0 desyncs through s2a's case.
 
+Results of s2a-s2c on 202f713 (PC): s2a right (player 2 down, back beside player 1 after 600); s2n over the network 0
+desyncs. s2b: the countdown ran and the level did not restart, but player 1 never looked down: `RAC1_MULTIHERO_KILL`
+only set the respawn flag (the death's end), so its hero stood in state 0 with its health. s2c: the restart came, but
+"player 2 down" was told every frame until it (the all-down branch cleared the marks each frame, and they were made
+again), the parts lines came again after the restart's placing, and the KILL fired a second time (it counts the
+player's frames since its placing, which start again after the restart).
+
+Changed after them:
+- `RAC1_MULTIHERO_KILL=<player>:<n>:die` does the game's own death (as the debug menu's Kill Ratchet,
+  `dev_kill_apply`: health 0 and the death state 0x3d, Clank's 0x47; another player's under its context in place);
+  its animation ends in hero_lost, which sets the flag. Without `:die`, as before (the flag only). The KILL fires once.
+- Every player down: player 1's flag is given back once and the countdown waits for the original's restart (the flag
+  cleared by the game and player 1's health back) before it clears its marks (`the level restarted: every player's
+  countdown cleared`); nothing is marked or told meanwhile.
+- The parts lines after a placing come after the first and after each one on another level, not after a restart of
+  the same level.
+
 ### F0's first results (rac1 18ba6fa; runs f0 and f0b, headless, Veldin, Novalis, Aridia)
 
 The game list has 47 items, the level list 11 (each in 20 level copies). What changed, and the first reading:
