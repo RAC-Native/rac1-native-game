@@ -33,6 +33,8 @@
 
 #include <game/camera/cameras_state.h>
 #include <game/collision/collide_common.h>
+#include <runtime/iop/snd989_iop.h>
+#include <game/sound/sound_state.h>
 #include <game/collision/collision_state.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -2848,6 +2850,16 @@ Parts sim_parts(uint32_t moby_groups) {
     add("pvars");
     if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u)
         feed(ram() + (pv & 0x01ffffffu), (end - spawned) / kMobySize * 0x80);
+    // the sound block (the listener, the 30 slots: which sound each plays for which moby, its IOP handle, its state) and
+    // the game's IOP (its sounds playing): their replies reach the simulation (a moby's +0x7d slot), multi-hero-n.md 14.18
+    add("sound");
+    sound_state_flush();  // (RAC1_SOUND_STATE=native: the host copy to its EE bytes first; nothing in ee)
+    feed(ram() + 0x0013e550u, 0xd90);
+    add("iop");
+    {
+        const int32_t n = snd989_iop_active_sounds();
+        feed(reinterpret_cast<const uint8_t*>(&n), sizeof n);
+    }
     return p;
 }
 }  // namespace

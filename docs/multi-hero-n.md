@@ -1220,3 +1220,28 @@ changed the collision's state: put back (n)`.
 Left as they are: the listener points 0x13f2e8 / 0x13f2f0 that `sound_frame` writes for state-7 slots (EE words; not
 seen parting so far). `g_vu` is not part of the join transfer either: if a newcomer parts at its first query, that is
 the next suspect.
+
+### 14.18 Runs of 7f7beed: 4 of 7 clean; moby +0x7d is a sound slot, so the sounds themselves are next
+
+With the occlusion kept out, s1/s2/s3/s7 ran with 0 desyncs. s4, s5 (host against the newcomer) and s6 (B against
+the newcomer, freed slot) still part, each in only one part: the moby group holding the class 660 mobys (Novalis'
+jet fighters, 621/622/627), whose +0x7d already parted by 1-2 before. A moby's +0x7d is the sound slot of its looping
+sound (`moby_update_sound`, ovl_24_25.cpp, and the hero's at ovl_23.cpp): `moby_sound_start` takes a free slot of
+the sound block (EE 0x13e550, 0xd90 bytes: 30 slots), and a slot's state follows the game's IOP: a play with no voice
+free gets no handle (no slot), a sound's end reported by `snd_sound_is_playing` frees its slot. The occlusion's
+parting in 14.16 was likely the same thing seen earlier: it runs once per playing slot.
+
+The game's IOP (runtime/iop/snd989_iop.cpp) runs on the game's thread, one 800-sample step a vsync (`vsync_passed`,
+orig_main.cpp). The game's own replies are then the same on two machines only if (a) their IOPs agree after the join
+(every machine resets it at the join tick: 5227353) and (b) every game frame sees the same number of vsyncs. Neither
+the sound block nor the IOP was in the sim hash, so where they first part was not visible.
+
+Now:
+- the sim hash has two more parts: `sound` (the sound block's 0xd90 bytes, the host copy flushed first under
+  `RAC1_SOUND_STATE=native`) and `iop` (the game's IOP's count of sounds playing);
+- each game frame of a net game that saw a vsync count other than 1 logs `[net] tick N: k vsyncs in the game frame
+  before it (n)` (the first 20; `host_vsyncs()`, orig_main.cpp).
+
+If `sound`/`iop` part before the mobys, and the vsync lines show counts other than 1 on one machine around that tick,
+the fix is to step the game's IOP once per game frame in a net game, whatever the host's vsyncs. If they part right at
+the join, the IOP reset at the join leaves something behind.

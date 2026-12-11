@@ -2598,6 +2598,12 @@ void check_mrp_assets(bool moby, bool world) {
 
 }  // namespace
 
+namespace rac1 {
+// orig: (host) testing: the vsyncs passed so far (the game's IOP advances one 800-sample step at each: a net game's
+// machines need the same count in each game frame, docs/multi-hero-n.md 14.18)
+uint64_t host_vsyncs() { return g_vsyncs; }
+}  // namespace rac1
+
 // (the restart, rac1::platform::relaunch_self: main's arguments, and the loop's ask for it)
 static int g_argc = 0;
 static char** g_argv = nullptr;

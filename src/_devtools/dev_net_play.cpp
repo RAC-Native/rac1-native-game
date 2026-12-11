@@ -36,6 +36,10 @@
 #include "dev_menu.h"
 #include "dev_net_lobby.h"
 
+namespace rac1 {
+uint64_t host_vsyncs();  // (orig_main.cpp)
+}  // namespace rac1
+
 namespace rac1::devtools {
 
 namespace {
@@ -407,6 +411,22 @@ void ring_at_tick(uint32_t tick) {
     r.frame = g.game_frame;
 }
 // just before tick `tick`'s game frame (after its records are applied)
+// The game's IOP (989snd: the sounds still playing, the voices free) steps once a vsync, on the game's thread; its replies
+// reach the game (a sound's end frees its slot, a play without a free voice gets no handle, a moby's +0x7d). Two
+// machines' games stay the same only if each game frame sees the same number of vsyncs: each game frame of a net game
+// with another count is logged (the first 20; tick, vsyncs; the count of such frames at the session's end)
+uint64_t g_vsyncs_last = 0;
+uint32_t g_vsyncs_tick = ~0u;
+unsigned long long g_vsyncs_odd = 0;
+void vsyncs_check(uint32_t tick) {
+    const uint64_t v = host_vsyncs();
+    if (g_vsyncs_tick != ~0u && tick == g_vsyncs_tick + 1 && v - g_vsyncs_last != 1 && ++g_vsyncs_odd <= 20)
+        std::printf("[net] tick %u: %llu vsyncs in the game frame before it (%llu)\n", tick - 1,
+                    static_cast<unsigned long long>(v - g_vsyncs_last), g_vsyncs_odd);
+    g_vsyncs_last = v;
+    g_vsyncs_tick = tick;
+}
+
 void ring_at_start(uint32_t tick) {
     uint32_t a = 0;
     if (!ring_on(a)) return;
@@ -1143,6 +1163,7 @@ bool dev_net_game_frame(unsigned long long game_frame) {
     }
     apply_records(all, ls.slot_count(), g.driver);
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
+    vsyncs_check(tick);   // (testing: the game's IOP steps of each game frame, multi-hero-n.md 14.18)
     if (uint32_t ra = 0; g.driver == NetDriver::kHeroes && ring_on(ra)) dev_multi_hero_query_tick(tick);
     if (g.clock_base != 0) {  // (the clock the game reads this tick: the same on every machine)
         if (!g.clock_taken) g.clock_before = g_host_clock_fixed, g.clock_taken = true, g_host_clock_utc = true;
