@@ -768,3 +768,32 @@ context is (`g.upd_player`), and player 1's from that player's slot.
 
 Runs requested: (v1) and (v2) with `RAC1_MULTIHERO_P2_PRESS=330:right,360:x,420:tri,450:tri`, shots also at about
 1250 and 1300: the `closed` line, play again, and the split back in (v2).
+
+### 12.24 Runs of 655f6c5: the Vendor passes; a scene started by another player is that player's
+
+(v1) and (v2) passed: the Vendor opened at 980 with player 2's 2 bolts and pad, the buy refused for want of bolts,
+`1237: player 2's Vendor closed: player 1's context back`, play again at 1400, the split back in (v2). S4 is done for the
+pause menu and the Vendor.
+
+multi-hero.md 37 left open a scene started by a moby updated with player 2's context (a trigger volume player 2
+walked into): `cutscene_start` then holds player 2's hero and makes player 2's camera the scene's, and the scene ran
+in player 1's context. It is the Vendor's case, so it takes the Vendor's answer (12.22), now for game modes 2 and 6
+too:
+
+- At the moby pass's end, or after an extra player's own frame, in mode 2, 5 or 6 with an extra player's context in
+  place, that context stays for the whole moment: `player P started a scene: its context in place until play again`.
+  That player is the scene's hero; the others are parked as before (37, the parking works by player either way); pad 1
+  reads its packet, so its Start skips the scene.
+- Back in play: if player 1 (in the slot) is more than 8 units from the scene's hero, it is put beside it (the
+  death's put-back with the roles exchanged, 32; player 1 keeps its health), then player 1's context comes back:
+  `player P's scene ended: player 1's context back (player 1 put beside it)`. Player 3 and 4 follow at their next play
+  frame (after_scene, beside player 1).
+
+Testing: `RAC1_MULTIHERO_SCENE_AT=<scene>@<n>:2` starts the scene in player 2's own frame, its context in place.
+
+Runs requested (windowed, shipwalk, `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk`):
+
+- (c1) `RAC1_MULTIHERO_SCENE_AT=1@300:2`, shots during the scene (about game frame 1090, 1150) and after it: the two
+  lines, player 2 the scene's Ratchet (player 1 not drawn), then play with player 1 beside player 2.
+- (c2) the same with `RAC1_MULTIHERO_SCENE_AT=1@300` (player 1's context, as before): unchanged from 38.
+- (c3) (c1) with `P2=mirror`, twice with RAC1_RAMHASH: equal but for the page 0x15e000.

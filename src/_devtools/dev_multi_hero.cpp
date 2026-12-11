@@ -143,7 +143,8 @@ struct State {
     int menu_player = 0;           // the extra player whose Start opened the menu, which drives it (0: none; 12.19)
     int menu_wait = 0;             // frames left for the menu to open after that Start
     bool menu_open = false;        // the menu (game mode 3) seen open since
-    int vendor_player = 0;         // the extra player whose context is in place for the Vendor it opened (0: none; 12.22)
+    int vendor_player = 0;         // the extra player whose context is in place for the Vendor or scene it started (0: none; 12.22, 12.24)
+    bool moment_scene = false;     // that moment a scene (game mode 2 or 6), not the Vendor (5)
     unsigned long long vendor_at = 0;  // testing: RAC1_MULTIHERO_VENDOR_AT=<n>, the PDA's Vendor opened at player 2's n-th frame
     bool vendor_at_on = false;
     bool hud_own = false;          // RAC1_MULTIHERO_HUD=own: over the network each machine its own player's HUD
@@ -179,6 +180,7 @@ struct State {
     unsigned long long goto_at = 0;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
     unsigned long long scene_at = 0;
+    bool scene_at_p2 = false;             // (`...@<n>:2`: started in player 2's own frame, its context in place: 12.24)
     unsigned long long parts_from = 0, parts_to = 0;  // RAC1_MULTIHERO_PARTS=<from>-<to>: the parts line every game frame of the range
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
     unsigned long long kill_at = 0;   // (since it was placed; local runs: the count is this machine's)
@@ -760,28 +762,56 @@ void upd_switch(int want) {
 // gets the weapons, its pad (pad 1 reads its packet, as for the pause menu) moves the cursor. Between frames that
 // player's context stays in place (g.upd_player says whose is, as in the moby pass: player 1's bytes in its slot); at the
 // first hook back in play player 1's comes back. From the game mode and the contexts only: the same on every machine
+// The same for a scene (docs/multi-hero-n.md 12.24, multi-hero.md 37's open case): a trigger the nearest player walked
+// into, or a hero's own frame, starts it with that player's context in place, and `cutscene_start` holds that hero and
+// makes that camera the scene's. The scene (game mode 2 or 6) then runs in that context: that player is the scene's hero
+// (the others parked, 37), pad 1 its packet (Start skips). Back in play, player 1, if more than 8 units from it, is put
+// beside it (as after a scene, 37, roles exchanged: player 1 keeps its health), then player 1's context comes back; the
+// others follow at their next play frame (after_scene, beside player 1, now beside the scene's hero)
+bool moment_mode(int32_t mode) { return mode == 5 || mode == 2 || mode == 6; }
 void vendor_begin(int number) {
+    const int32_t mode = lw(OV(0x0015f5c4));
     g.vendor_player = number;
+    g.moment_scene = mode != 5;
     g.upd_player = number;
     g.menu_player = number;  // (pad 1 its packet until play again, dev_multi_hero_pad)
     g.menu_open = true;
     g.menu_wait = 0;
-    std::fprintf(stderr, "[multihero] game frame %llu: player %d opened the Vendor: its context in place until play again\n",
-                 g.game_frame, number);
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d %s: its context in place until play again\n", g.game_frame, number,
+                 g.moment_scene ? "started a scene" : "opened the Vendor");
 }
 void vendor_end_check() {
-    if (g.vendor_player == 0 || g_inside || lw(OV(0x0015f5c4)) == 5) return;
+    if (g.vendor_player == 0 || g_inside) return;
     if (lw(OV(0x0015f5c4)) != 0) return;  // (a weapon's demo scene from the Vendor: still the Vendor's; back to 5 after)
-    std::fprintf(stderr, "[multihero] game frame %llu: player %d's Vendor closed: player 1's context back\n", g.game_frame,
-                 g.vendor_player);
+    Player* const p = player(g.vendor_player);
+    bool moved = false;
+    if (g.moment_scene && p != nullptr && p->ctx[1].size() == kHeroSize) {  // (player 1, in the slot, beside the scene's hero)
+        float far2 = 0.0f;
+        for (int k = 0; k < 3; ++k) {
+            float a;
+            std::memcpy(&a, p->ctx[1].data() + (kHeroPosX - kHero) + 4 * k, 4);
+            const float d = a - u2f(lwu(kHeroPosX + 4u * k));
+            far2 += d * d;
+        }
+        if (far2 > 8.0f * 8.0f) {
+            int32_t health;
+            std::memcpy(&health, p->ctx[1].data() + 0x22a8, 4);
+            revive_ctx_from_place(*p, true);
+            std::memcpy(p->ctx[1].data() + 0x22a8, &health, 4);
+            moved = true;
+        }
+    }
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d's %s ended: player 1's context back%s\n", g.game_frame,
+                 g.vendor_player, g.moment_scene ? "scene" : "Vendor", moved ? " (player 1 put beside it)" : "");
     g.vendor_player = 0;
+    g.moment_scene = false;
     upd_switch(1);
 }
 void moby_update_hook(uint32_t m) {
     vendor_end_check();
     if (m == 0) {  // (the pass's end: player 1's context back; a Vendor opened in another's context: that one stays)
         const CostScope cost(g_cost.mobys);
-        if (g.vendor_player == 0 && g.upd_player != 1 && lw(OV(0x0015f5c4)) == 5) vendor_begin(g.upd_player);
+        if (g.vendor_player == 0 && g.upd_player != 1 && moment_mode(lw(OV(0x0015f5c4)))) vendor_begin(g.upd_player);
         upd_switch(g.vendor_player != 0 ? g.vendor_player : 1);
         return;
     }
@@ -997,7 +1027,7 @@ void extra_heroes() {
         level_exit_to(level);
         return;
     }
-    if (g.scene_at_id >= 0 && first.moby != 0 && first.since_place == g.scene_at) {  // (testing: a scene in play with player 2 placed, section 37)
+    if (g.scene_at_id >= 0 && !g.scene_at_p2 && first.moby != 0 && first.since_place == g.scene_at) {  // (testing: a scene in play with player 2 placed, section 37)
         std::fprintf(stderr, "[multihero] game frame %llu: scene %d started (RAC1_MULTIHERO_SCENE_AT)\n", g.game_frame, g.scene_at_id);
         const int32_t scene = g.scene_at_id;
         g.scene_at_id = -1;  // (once)
@@ -1017,7 +1047,14 @@ void extra_heroes() {
             std::fprintf(stderr, "[multihero] game frame %llu: player 2's PDA Vendor (RAC1_MULTIHERO_VENDOR_AT)\n", g.game_frame);
             vendor_screen_start_tr(0);
         }
-        if (lw(OV(0x0015f5c4)) == 5) {  // (its frame opened the Vendor: its context stays in place, 12.22)
+        if (g.scene_at_p2 && g.scene_at_id >= 0 && p.number == 2 && p.since_place == g.scene_at) {  // (testing, 12.24)
+            std::fprintf(stderr, "[multihero] game frame %llu: scene %d started in player 2's frame (RAC1_MULTIHERO_SCENE_AT)\n",
+                         g.game_frame, g.scene_at_id);
+            const int32_t scene = g.scene_at_id;
+            g.scene_at_id = -1;  // (once)
+            cutscene_start(scene);
+        }
+        if (moment_mode(lw(OV(0x0015f5c4)))) {  // (its frame opened the Vendor or started a scene: its context stays, 12.22, 12.24)
             vendor_begin(p.number);
             g_inside = false;
             return;
@@ -2242,6 +2279,7 @@ void dev_multi_hero(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_SCENE_AT"); v != nullptr && std::strchr(v, '@') != nullptr) {
             g.scene_at_id = std::atoi(v);
             g.scene_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
+            if (const char* c = std::strchr(v, ':')) g.scene_at_p2 = std::atoi(c + 1) == 2;
         }
         // (the players: RAC1_MULTIHERO=<n>, 2..4; the network makes player 2 alone for now)
         const char* e = std::getenv("RAC1_MULTIHERO");
