@@ -705,9 +705,10 @@ void page_draw() {
     banners_draw();
     paused_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
-    // (Circle, or Escape, backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
+    // (Circle, Triangle (the game's own back) or Escape backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
     if (!ImGui::GetIO().WantTextInput &&
-        (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+        (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false) ||
+         ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
         if (g_open) {
             g_open = false;
             std::printf("[mp] the Multiplayer page closed (Circle)\n");

@@ -550,3 +550,78 @@ Daino wants every multiplayer page to look like the game's own. First the two us
 - Not native yet: the free mode room's pause and Vendor pages. They show while the room plays on (no game pause, so the
   game's menu code cannot draw them: mode 3 would pause the room's world); they stay ImGui pages for now. Typing a code
   or an address also stays on the ImGui page.
+
+## 7. By pad alone
+
+Every multiplayer page works with a gamepad and no mouse (518359f and after):
+
+- **The game's pages** (main menu Multiplayer, Online, Join, Local, Split; pause Multiplayer, Players, Controllers) are
+  the game's own menus: D-pad / stick moves, Cross chooses, Triangle backs out, as everywhere in the game's menus.
+- **The ImGui pages** (the Multiplayer page for typing a code and the join's progress, the room's pause, the room's
+  Vendor): Select opens / closes the Multiplayer page (on the title and in the pause menu); D-pad / left stick moves,
+  Cross presses, Circle or Triangle backs out of the page on top (Escape on the keyboard), not while a text field is
+  being typed in. Every connected gamepad drives them (ImGui's GLFW backend reads only the first joystick: dev_menu feeds
+  the others, their buttons OR'ed).
+- Typing a code or an address needs a keyboard. By pad alone, join from the Join page's list: games on the local network
+  and the recent games (a game joined once by its code or address is listed there afterwards).
+
+## 8. Design: the room's pages drawn outside the game's pause
+
+The room's pause and Vendor pages (free mode, F5) stay ImGui for now: they show while the room's world plays on, and the
+game's menu code only runs in its own pause (game mode 3), which would pause the room's shared world on every machine. To
+draw them in the game's style without pausing (not built):
+
+1. **A host-side menu, not the game's menu code.** A small renderer of our own (`src/game/enhance/menu_draw.{h,cpp}`)
+   draws the game's menu look from the same assets: the button boxes (the menu's moby class 0x472 sets, posed by us on a
+   moby we own, not one of the 14 menu mobys), the game's font (the text renderer the HUD uses, already called outside the
+   menus), the title and help label styles. It runs after the game frame, in the 2D pass, from this machine's state only.
+2. **Never in the simulation.** Its state (page, selection, list) lives in host memory, not EE memory: the room's world,
+   hashed and compared every 60 ticks, never sees it. The pad: this machine's own packet, read before the records go out
+   (as `page_pad` does now), with Start / Select / Cross / Triangle taken from the record while the page is open (as the
+   room pause strips Start and Select today), so the hero stands still and the room plays on.
+3. **The Vendor**: the list from `free_vendor_list` (bolts, weapons, ammo), drawn as the game's Vendor rows (name,
+   price, owned / ammo count); a purchase stays a room action (kVendorAction through the room host, F5b) applied at its
+   tick on every machine.
+4. **The room's pause**: Resume, Multiplayer (the native Multiplayer rows of section 6 drawn by the same renderer:
+   Leave, Players), Options (the game's own, only when this machine is alone, out of a room).
+5. **Order**: the renderer with a static test page (a probe like RAC1_MENU_PROBE checks its boxes against the real
+   menu's), then the room pause, then the Vendor. A switch `RAC1_ROOM_PAGES=imgui` keeps today's pages.
+
+Risks: the moby we pose must not be one the simulation updates (its own record outside the level's list, drawn only by
+our pass); the HUD text renderer may hold state the game reads (the census tools, multi-hero.md 15, answer that before
+the first build).
+
+## 9. How to play multiplayer (from the game's menus)
+
+Build: rac1 on branch `claude/project-thread-hm1caj` with `-DRAC1_NET_LOBBY=ON` and rac-engine `net`. No debug tools
+needed. In the menus, Together is shown as **Co-op**.
+
+**Host a game (online or on your network)**
+1. Main menu > **Multiplayer** > **Online** > **Host co-op** (one world, everything shared but health) or **Host free**
+   (each player on any planet, progress shared).
+2. Start a **New Game** or **Load Game**. The game opens to friends as soon as you play.
+3. Your code: pause > **Options** > **Multiplayer** > **Players** (the help line shows it; on a local network no code is
+   needed, friends see your game in their list).
+
+**Join a friend's game**
+1. Main menu > **Multiplayer** > **Online** > **Join**.
+2. Pick the friend's game from the list (local network games, then your recent games), or **Code / IP** to type a code
+   or an address (keyboard).
+3. If you are not on the host's planet, your game travels there and joins by itself. In Co-op your hero appears beside
+   the host's.
+
+**Play on one computer (split screen)**
+1. Main menu > **Multiplayer** > **Local** > 2, 3 or 4 players; for 2 players choose **Side by side**, **Top/bottom** or
+   **Grid**. Then New Game or Load Game.
+2. Devices: player 1 has the keyboard and every controller nobody else has; players 2-4 take the next free controllers.
+   To change: pause > **Options** > **Multiplayer** > **Controllers**, Cross on a player, then press any button on that
+   player's controller (or a key, for the keyboard). DualSense / DualShock 4 light up in the player's colour (1 blue,
+   2 red, 3 green, 4 pink).
+
+**During the game**
+- Any player's Start opens the pause menu for everyone in Co-op ("Paused by player N"); that player drives it.
+- The host: pause > Options > Multiplayer > **Off** (close to friends), **Co-op** / **Free** (switch mode: friends are
+  carried over and join again by themselves), **Players** (Cross on a player removes them).
+- A friend: pause > Options > Multiplayer > **Leave** (your game goes on alone).
+- Select (in the pause menu) opens the Multiplayer page with the details (state, ping, the join's progress); Circle
+  closes it.
