@@ -1297,3 +1297,16 @@ after the join fits a music part's end.
 its end written, `p` paused; `snd989_stream_net_describe`), so the `iop` part covers them too. With `RAC1_NET_PARTS`,
 each checksum tick of the window also prints `[net] tick N: game IOP: ...` on stderr, so the first tick where the
 two machines' IOP lines differ, and which field, can be read without a desync.
+
+### 14.22 Runs of 8540b30: the IOP lines equal; a desync at the tick before a join
+
+y4 (A leaves at 900, B joins at 841, parts 600-3400): the game IOP lines equal on host and B at every checksum tick
+from 900 to 3360. One out-of-sync report: tick 840, member 1 (A), host and A with different hashes. (B's
+"reported 0000000000000000" in its line only says B reported none for 840: it was not playing yet.)
+
+The checksum of tick N is taken at the start of tick N+1's step, and that step began with the drop-in's `joins_at`:
+the host serving the newcomer and every machine applying the join (the IOP reset, the newcomer's player, the parts)
+came before it. So the hash of 840 included the join of 841, done by different code on the host (`joins_at`'s own
+serving) and on the other guests (`kMsgJoin`). The checksum now comes first: the hash of tick N is the state after
+tick N on every machine, before any join at N+1. Whatever the join itself leaves different shows at the next
+checksum tick (900 here; A left there without reporting it, so runs where the old guests stay show it).

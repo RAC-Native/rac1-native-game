@@ -1144,12 +1144,8 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         default: return false;
     }
     Lockstep& ls = *g.lockstep;
-    if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)
-        ++g.stalls;
-        std::this_thread::sleep_for(std::chrono::microseconds(500));
-        return false;
-    }
-    // the frame before's checksum, once (the state after tick last_tick)
+    // the frame before's checksum, once (the state after tick last_tick): before a join at this tick changes anything
+    // (its IOP reset, its players), so every machine hashes the same moment (multi-hero-n.md 14.22)
     if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
         g.hashed_tick = g.last_tick;
         dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
@@ -1191,6 +1187,11 @@ bool dev_net_game_frame(unsigned long long game_frame) {
                 std::fprintf(stderr, "[net] tick %lld: game IOP: %s\n", static_cast<long long>(g.last_tick), snd989_iop_describe().c_str());
             }
         }
+    }
+    if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)
+        ++g.stalls;
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        return false;
     }
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
