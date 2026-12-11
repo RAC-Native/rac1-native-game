@@ -2101,6 +2101,11 @@ bool net_game_frame(unsigned long long game_frame) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
         log_phase(game_frame);
+        if (g.advanced_taken) {  // (the session over, its host gone or this machine left: its own Advanced settings again, here
+                                 // at a frame boundary, on the game's thread; the 53366a1 runs kept the host's after it left)
+            advanced_net_end();
+            g.advanced_taken = false;
+        }
         return true;  // (offline)
     }
     pump_locked();
