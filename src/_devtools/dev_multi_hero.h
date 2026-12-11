@@ -41,12 +41,13 @@
 namespace rac1::devtools {
 // once per game frame, after it: reads the switches at the first call, prints the "[multihero]" lines
 void dev_multi_hero(unsigned long long game_frame);
-// the network's two heroes (dev_net_play.h, the Driver "two heroes"): player 2 on, driven by dev_multi_hero_net_packet;
-// `local_player` (1 the host, 2 the guest) the view this machine draws. Call before the first played frame, on every
-// machine, so that player 2 is placed at the same frame everywhere.
-void dev_multi_hero_net(int local_player);
-// player 2's packet for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
-void dev_multi_hero_net_packet(const uint8_t packet[6]);
+// the network's heroes (dev_net_play.h, the Driver "two heroes"): players 2..`players` on (one per session slot after
+// the host's, at most 4: docs/multi-hero-n.md N3), each driven by dev_multi_hero_net_packet;
+// `local_player` (1 the host, the guests 2..: its slot + 1) the view this machine draws. Call before the first played
+// frame, on every machine, so that the extra players are placed at the same frame everywhere.
+void dev_multi_hero_net(int local_player, int players = 2);
+// player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
+void dev_multi_hero_net_packet(int player, const uint8_t packet[6]);
 // player 2 is on
 bool dev_multi_hero_on();
 // before each game frame (dev_net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
@@ -63,8 +64,8 @@ void dev_multi_hero_log_parts(const char* why, unsigned long long frame);
 // (an `R1PP` file or message: the inventory's four pieces, the bolts, the health's most)
 // this machine's own player's part, from the bytes in place (a guest calls it before the state transfer: its own game)
 std::vector<uint8_t> dev_multi_hero_own_part();
-// player 2 starts from `part` (the network: on every machine, before the first played frame)
-void dev_multi_hero_set_part(const std::vector<uint8_t>& part);
+// player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
+void dev_multi_hero_set_part(int player, const std::vector<uint8_t>& part);
 // where player 2's part is written (every 600 frames and on dev_multi_hero_save_part)
 void dev_multi_hero_set_part_file(const std::string& path);
 void dev_multi_hero_save_part();

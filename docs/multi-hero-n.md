@@ -156,3 +156,28 @@ So a local `VIEW>=2` now takes the network's path: one drawing with the shown pl
 keeps the old second drawing for the old checks.
 
 Rerun requested: (e) windowed `RAC1_MULTIHERO=3 RAC1_MULTIHERO_VIEW=3`, and `VIEW=2` with two heroes.
+
+## 10. N3 built: three and four machines
+
+The Driver "heroes" now takes one extra player for each session slot after the host's, up to player 4.
+
+- **Players.** Slot s is player s + 1. `enter_playing` calls `dev_multi_hero_net(my_player, min(slots, 4))`. That
+  call sets the extra players to exactly the session's count: a machine's own `RAC1_MULTIHERO` cannot add players the
+  others lack. `apply_records` gives slot s's buttons and sticks to player s + 1. The PC actions, look and aim stay
+  player 1's, as before.
+- **Own view and HUD.** With `RAC1_MULTIHERO_NET_VIEW=own` and `RAC1_MULTIHERO_HUD=own`, each machine shows its own
+  player (its slot + 1).
+- **The player parts.** Each guest sends its own part after its page hashes, as before. The host gives each part to
+  that member's player (the roster's slot + 1) and sends all of them to every guest in a new block, `kMsgParts`,
+  before `kMsgDone`: u8 count, then per part u8 player, u32 size, the bytes. So every machine starts players 2..4 from
+  the same bytes. With two machines the bytes are the ones each side already had. An older guest ignores the block.
+- **Joining.** The host serves all guests at one quiet frame, as before: it waits until every guest asked (`g.guests`).
+
+Runs requested (PC, headless, then windowed):
+
+| | Run | Proof |
+|---|---|---|
+| f | net pv1 `GOTO=2@600` with two machines, guest on own view | 0 desyncs, as at 6344325 (the parts block changes nothing for two) |
+| g | three processes: `RAC1_NET_AUTO=host`, `RAC1_NET_AUTO_PLAYERS=3`, `RAC1_NET_AUTO_DRIVER=heroes` and two `join:127.0.0.1`, guests on own view, `GOTO=2@600` | 0 desyncs on every machine through 2399; each guest's `[multihero]` line names its player (2, 3) |
+| h | four processes, the same | 0 desyncs; the costs line |
+| i | three windowed (host plus two guests on own view) | joins 3/3; each window follows its own player; fps |

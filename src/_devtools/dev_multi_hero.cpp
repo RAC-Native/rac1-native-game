@@ -170,6 +170,7 @@ Player* player(int number) {
     const int i = number - 2;
     return i >= 0 && i < static_cast<int>(g.ex.size()) ? &g.ex[static_cast<size_t>(i)] : nullptr;
 }
+Player* player_of(int number) { return player(number); }  // (for callers with a parameter named player)
 // the extra players made up to player `last` (at least player 2), numbered in order
 void players_up_to(int last) {
     last = std::max(2, std::min(last, kMaxPlayers));
@@ -2137,16 +2138,21 @@ void dev_multi_hero(unsigned long long game_frame) {
     }
 }
 
-void dev_multi_hero_net(int local_player) {
+void dev_multi_hero_net(int local_player, int players) {
+    // (the session's players, exactly: a machine's own RAC1_MULTIHERO count must not add players the others lack)
+    players = std::max(2, std::min(players, kMaxPlayers));
+    players_up_to(players);
+    if (static_cast<int>(g.ex.size()) > players - 1) g.ex.resize(static_cast<size_t>(players - 1));
+    local_player = std::max(1, std::min(local_player, players));
     // each machine its own player's view only with RAC1_MULTIHERO_NET_VIEW=own (testing): the second drawing it needs
     // still parts the machines and hangs the modern renderer's world worker (docs/multi-hero.md 13); by default every
     // machine shows player 1's view
     // each machine its own player's HUD only with RAC1_MULTIHERO_HUD=own (testing): hud_update keeps its own counters
     // (0x15fab8, the table at 0x17dc58: docs/multi-hero.md 9), which would then differ between the machines; whether the
     // simulation reads them is the census's question (section 13), so by default every machine shows player 1's HUD
-    g.hud_player = g.hud_own && local_player == 2 ? 2 : 1;
+    g.hud_player = g.hud_own ? local_player : 1;
     const char* nv = std::getenv("RAC1_MULTIHERO_NET_VIEW");
-    g.view = nv != nullptr && std::strcmp(nv, "own") == 0 && local_player == 2 ? 2 : 1;
+    g.view = nv != nullptr && std::strcmp(nv, "own") == 0 ? local_player : 1;
     // (one drawing per machine, and on every machine the same isolation of what the drawing writes, whichever view it
     // draws: a machine does not know which view the others show, so the isolation is always on over the network)
     g.one_drawing = true;
@@ -2162,16 +2168,15 @@ void dev_multi_hero_net(int local_player) {
     // swaps, and a pipelined frame is drawn after the next update from live memory: section 24)
     g_frame_draw_at_once = g.apart;
     g_view_swap_hook = view_swap_hook;
-    players_up_to(2);  // (the network: players 1 and 2 for now, docs/multi-hero-n.md N3)
     for (Player& p : g.ex) p.source = Source::kNet;
     if (g.on != 1) turn_on("the network (the guest's record)");
-    std::fprintf(stderr, "[multihero] the network drives player 2; this machine draws player %d's view (%s), player %d's HUD\n",
-                 g.view, g.one_drawing ? "one drawing" : "player 1's drawing", g.hud_player);
+    std::fprintf(stderr, "[multihero] the network drives players 2..%d; this machine is player %d, draws player %d's view (%s), "
+                         "player %d's HUD\n",
+                 players, local_player, g.view, g.one_drawing ? "one drawing" : "player 1's drawing", g.hud_player);
 }
 
-void dev_multi_hero_net_packet(const uint8_t packet[6]) {
-    players_up_to(2);
-    std::memcpy(g.ex.front().packet, packet, 6);
+void dev_multi_hero_net_packet(int player, const uint8_t packet[6]) {
+    if (Player* p = player_of(player)) std::memcpy(p->packet, packet, 6);
 }
 
 void dev_multi_hero_frame_begin() {
@@ -2271,10 +2276,11 @@ void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
 
 std::vector<uint8_t> dev_multi_hero_own_part() { return part_of_own(); }
 
-void dev_multi_hero_set_part(const std::vector<uint8_t>& part) {
-    players_up_to(2);
-    g.ex.front().part_in = part;
-    std::fprintf(stderr, "[multihero] player 2 will start from the guest's own part (%zu bytes)\n", part.size());
+void dev_multi_hero_set_part(int player, const std::vector<uint8_t>& part) {
+    if (player < 2 || player > kMaxPlayers) return;
+    players_up_to(player);
+    player_of(player)->part_in = part;
+    std::fprintf(stderr, "[multihero] player %d will start from its machine's own part (%zu bytes)\n", player, part.size());
 }
 
 void dev_multi_hero_set_part_file(const std::string& path) {

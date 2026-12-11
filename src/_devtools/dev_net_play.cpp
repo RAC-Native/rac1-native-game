@@ -60,7 +60,12 @@ enum : uint32_t {
                                          // docs/multi-hero.md 40). An older guest ignores it, an older host sends none
     kMsgCard,                            // host -> guest (a block), before kMsgDone: the host's memory card (mc_net_image;
                                          // docs/multi-hero.md 41), held in memory by the guest while playing
+    kMsgParts,                           // host -> guest (a block), before kMsgDone, heroes only: the guests' player parts,
+                                         // u8 count, then per part u8 player, u32 size, the part (docs/multi-hero-n.md 10).
+                                         // Every machine starts each extra player from the same part. An older guest ignores it
 };
+
+constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
 
 enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded };
 
@@ -119,20 +124,22 @@ void make_record(uint8_t* r) {
     put16(r + 13, quantise(in.aim_y));
 }
 
-// the record the game plays: slot 0's, or every slot's together (co-pilot); with two heroes slot 0's for player 1 and
-// slot 1's for player 2 (its buttons and sticks: the PC actions, look and aim, are player 1's only for now)
+// the record the game plays: slot 0's, or every slot's together (co-pilot); with heroes slot 0's for player 1 and slot
+// s's for player s + 1, up to player 4 (its buttons and sticks: the PC actions, look and aim, are player 1's only for now)
 void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
     uint8_t r[kRecord] = {};
     const size_t n = driver == NetDriver::kCopilot ? slots : std::min<size_t>(slots, 1);
     if (driver == NetDriver::kHeroes) {
-        uint8_t p2[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
-        if (slots > 1) {
-            const uint8_t* x = all.data() + kRecord;
-            p2[0] = static_cast<uint8_t>(~x[0]);
-            p2[1] = static_cast<uint8_t>(~x[1]);
-            for (int i = 0; i < 4; ++i) p2[2 + i] = static_cast<uint8_t>(x[2 + i] ^ 0x7f);
+        for (int player = 2; player <= std::max<int>(2, std::min<int>(static_cast<int>(slots), kMaxHeroes)); ++player) {
+            uint8_t pk[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+            if (static_cast<size_t>(player) <= slots) {
+                const uint8_t* x = all.data() + static_cast<size_t>(player - 1) * kRecord;
+                pk[0] = static_cast<uint8_t>(~x[0]);
+                pk[1] = static_cast<uint8_t>(~x[1]);
+                for (int i = 0; i < 4; ++i) pk[2 + i] = static_cast<uint8_t>(x[2 + i] ^ 0x7f);
+            }
+            dev_multi_hero_net_packet(player, pk);
         }
-        dev_multi_hero_net_packet(p2);
     }
     int32_t look[4] = {};
     for (size_t s = 0; s < n; ++s) {
@@ -250,6 +257,19 @@ void on_event(const SessionEvent& e) {
                 g.phase = Phase::kGuestApply;
             } else if (e.type == kMsgCard && !g.session->is_host()) {
                 g.card = e.data;
+            } else if (e.type == kMsgParts && !g.session->is_host() && !e.data.empty()) {
+                // (the guests' parts: each extra player starts from the same bytes on every machine)
+                size_t at = 1;
+                for (uint8_t k = 0; k < e.data[0] && at + 5 <= e.data.size(); ++k) {
+                    const int player = e.data[at];
+                    uint32_t size = 0;
+                    std::memcpy(&size, e.data.data() + at + 1, 4);
+                    at += 5;
+                    if (at + size > e.data.size()) break;
+                    dev_multi_hero_set_part(player, std::vector<uint8_t>(e.data.begin() + static_cast<std::ptrdiff_t>(at),
+                                                                         e.data.begin() + static_cast<std::ptrdiff_t>(at + size)));
+                    at += size;
+                }
             } else if (e.type == kMsgClock && !g.session->is_host() && e.data.size() >= 8) {
                 std::memcpy(&g.clock_base, e.data.data(), 8);
             } else if (e.type == kMsgRetry && !g.session->is_host() && e.data.size() >= 4) {
@@ -312,6 +332,18 @@ void pump_locked() {
 }
 
 // the guest, at a frame boundary: its pages' hashes to the host
+// this machine's player with heroes: its first slot + 1 (the host's slot 0: player 1)
+int my_player() {
+    const std::vector<uint8_t>& mine = g.lockstep->local_slots();
+    return mine.empty() ? 1 : mine[0] + 1;
+}
+// a member's player (its first local player's slot + 1), 0 when it has none
+int member_player(uint32_t member) {
+    for (const SessionPlayer& p : g.session->roster().players)
+        if (p.member == member && p.local_index == 0) return p.slot + 1;
+    return 0;
+}
+
 void guest_send_hashes() {
     sim_state::flush();
     const uint32_t n = ram_pages() + kSprPages;
@@ -327,7 +359,7 @@ void guest_send_hashes() {
         // (M3: the guest brings its own player part, its game's weapons, ammo, bolts and health, after the hashes; the
         // host and the guest both give it to player 2, who is placed after the transfer: docs/multi-hero.md 14)
         const std::vector<uint8_t> part = dev_multi_hero_own_part();
-        dev_multi_hero_set_part(part);
+        dev_multi_hero_set_part(my_player(), part);
         body.insert(body.end(), part.begin(), part.end());
     }
     if (!g.session->send_block(kHostMember, kMsgHashes, body.data(), body.size())) fail("could not send the state's hashes");
@@ -434,8 +466,7 @@ void enter_playing() {
     std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
     std::fflush(stdout);
     if (g.driver == NetDriver::kHeroes) {
-        const std::vector<uint8_t>& mine = g.lockstep->local_slots();
-        dev_multi_hero_net(!mine.empty() && mine[0] == 1 ? 2 : 1);
+        dev_multi_hero_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes));
     }
 }
 
@@ -452,6 +483,23 @@ void host_serve() {
     g.clock_base = static_cast<uint64_t>(g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr));
     // (the memory card: its contents answer the game's card calls, whose results are the simulation's)
     const std::vector<uint8_t> card = mc_net_image();
+    // (heroes: each guest's player part, from its request's tail, given to its player here and sent to every guest, so that
+    // every machine starts each extra player from the same bytes: docs/multi-hero-n.md 10)
+    std::vector<uint8_t> parts(1, 0);
+    if (g.driver == NetDriver::kHeroes) {
+        const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
+        for (const auto& [member, req] : g.requests) {
+            const int player = member_player(member);
+            if (req.size() <= hashes_end || player < 2 || player > kMaxHeroes) continue;
+            const std::vector<uint8_t> part(req.begin() + static_cast<std::ptrdiff_t>(hashes_end), req.end());
+            dev_multi_hero_set_part(player, part);
+            const uint32_t size = static_cast<uint32_t>(part.size());
+            parts.push_back(static_cast<uint8_t>(player));
+            parts.insert(parts.end(), reinterpret_cast<const uint8_t*>(&size), reinterpret_cast<const uint8_t*>(&size) + 4);
+            parts.insert(parts.end(), part.begin(), part.end());
+            ++parts[0];
+        }
+    }
     std::vector<uint32_t> retry;  // (the guests asked to ask again: their requests dropped, the host waits for them)
     for (const auto& [member, req] : g.requests) {
         uint32_t their_level = 0, their_n = 0;
@@ -486,8 +534,6 @@ void host_serve() {
             refuse();
             continue;
         }
-        if (g.driver == NetDriver::kHeroes && req.size() > hashes_end)  // (the guest's player part: docs/multi-hero.md 14)
-            dev_multi_hero_set_part(std::vector<uint8_t>(req.begin() + static_cast<std::ptrdiff_t>(hashes_end), req.end()));
         std::vector<uint32_t> differ;
         for (uint32_t p = 0; p < n; ++p) {
             uint64_t h;
@@ -510,7 +556,8 @@ void host_serve() {
             refuse();
             continue;
         }
-        if (!g.session->send_block(member, kMsgCard, card.data(), card.size())) {
+        if (!g.session->send_block(member, kMsgCard, card.data(), card.size()) ||
+            (g.driver == NetDriver::kHeroes && !g.session->send_block(member, kMsgParts, parts.data(), parts.size()))) {
             refuse();
             continue;
         }
