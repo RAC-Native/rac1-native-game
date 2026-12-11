@@ -41,6 +41,12 @@ class Synth {
   // rac1 (testing, net play): the voices' count, the allocator's clock and each voice's slot and liveness, for a
   // digest that two machines' games compare (rac1 docs/multi-hero-n.md 14.20)
   void NetDescribe(u32& voices, u32& alloc_time, std::vector<s32>& slots);
+  // rac1 (testing, net play): each allocation (its slot, group, priority) and each voice removed as dead (its slot)
+  // appended to these, when set (rac1 docs/multi-hero-n.md 14.24)
+  void SetNetLogs(std::vector<u32>* alloc, std::vector<u32>* freed) {
+    mNetAlloc = alloc;
+    mNetFreed = freed;
+  }
   // rac1: the IRX's voice allocation (0x14d60) for the cores: the lowest free voice of the group's range (0x4e
   // snd_SetGroupVoiceRange, 0x0d snd_SetMixerMode), when none the one it would steal (the lowest priority, the
   // oldest); the voice's core from it. Nothing is stolen here (the host has no voice limit).
@@ -64,6 +70,8 @@ class Synth {
   std::array<std::pair<s8, s8>, 8> mGroupRange{};
   bool mCore0Reverb{false};
   u32 mAllocTime{0};
+  std::vector<u32>* mNetAlloc{nullptr};  // rac1: SetNetLogs
+  std::vector<u32>* mNetFreed{nullptr};
   bool mMono{false};  // the game's mono (0x0b): every voice on the front left / right
 
   VolumePair mVolume{};

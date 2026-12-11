@@ -87,7 +87,8 @@ snd::BankHandle bank_of(Iop& io, uint32_t h) {
 // that ended, as text, taken by snd989_iop_net_trace_take (rac1 docs/multi-hero-n.md 14.23)
 bool g_net_trace = false;
 std::string g_net_trace_text;
-std::vector<u32> g_net_done;
+std::vector<u32> g_net_done, g_net_alloc, g_net_freed;
+unsigned long long g_net_draws = 0;
 int32_t command_of(Iop& io, uint32_t id, const uint32_t* a);
 int32_t command(Iop& io, uint32_t id, const uint32_t* a) {
     const int32_t r = command_of(io, id, a);
@@ -599,13 +600,29 @@ void snd989_iop_stop() {
 void snd989_iop_render(int16_t* out, int frames, int16_t* multi, int channels, float* hp, float* hp_multi) {
     render(game(), out, frames, multi, channels, hp, hp_multi);
     if (__builtin_expect(g_net_trace, false)) {
+        // (the vsync, then since the one before: the voices allocated "a<slot>.<group>.<priority>" (slot ffff: none), the
+        // dead voices removed "f<slot>", the handlers ended "d<handle>", the game generator's draws "r<n>" and its threads)
+        char b[48];
         g_net_trace_text += " v";
+        for (u32 x : g_net_alloc) {
+            std::snprintf(b, sizeof b, " a%x.%x.%x", x >> 16, (x >> 8) & 0xff, x & 0xff);
+            g_net_trace_text += b;
+        }
+        for (u32 x : g_net_freed) {
+            std::snprintf(b, sizeof b, " f%x", x);
+            g_net_trace_text += b;
+        }
         for (u32 h : g_net_done) {
-            char b[16];
             std::snprintf(b, sizeof b, " d%x", h);
             g_net_trace_text += b;
         }
+        const unsigned long long draws = snd::RandGameDraws();
+        std::snprintf(b, sizeof b, " r%llu/t%d", draws - g_net_draws, snd::RandGameThreads());
+        g_net_trace_text += b;
+        g_net_draws = draws;
         g_net_done.clear();
+        g_net_alloc.clear();
+        g_net_freed.clear();
     }
 }
 
@@ -614,8 +631,12 @@ void snd989_iop_net_trace(bool on) {
     std::scoped_lock lock(io.render_lock);
     g_net_trace = on;
     if (io.player) io.player->SetNetDoneLog(on ? &g_net_done : nullptr);
+    if (io.player) io.player->SetNetVoiceLogs(on ? &g_net_alloc : nullptr, on ? &g_net_freed : nullptr);
     g_net_trace_text.clear();
     g_net_done.clear();
+    g_net_alloc.clear();
+    g_net_freed.clear();
+    g_net_draws = snd::RandGameDraws();
 }
 
 std::string snd989_iop_net_trace_take() {

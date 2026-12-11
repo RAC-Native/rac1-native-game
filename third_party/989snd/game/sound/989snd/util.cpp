@@ -1,3 +1,4 @@
+#include <atomic>
 #include "util.h"
 
 namespace snd {
@@ -169,14 +170,25 @@ RandState g_game_rand;                       // (the game's 989snd: the main thr
 thread_local RandState* t_rand = nullptr;    // (null: the thread's own, t_own_rand)
 }  // namespace
 
+std::atomic<unsigned long long> g_game_draws{0};
+std::atomic<int> g_game_threads{0};
+
 int Rand() {
   thread_local RandState t_own_rand;
   RandState& st = t_rand != nullptr ? *t_rand : t_own_rand;
+  if (t_rand == &g_game_rand) {  // rac1 (testing): RandGameDraws / RandGameThreads
+    thread_local bool t_drew = false;
+    if (!t_drew) t_drew = true, g_game_threads.fetch_add(1, std::memory_order_relaxed);
+    g_game_draws.fetch_add(1, std::memory_order_relaxed);
+  }
   return static_cast<int>(st.Next() >> 1);
 }
 
 void RandUseGame() { t_rand = &g_game_rand; }
 
 void RandResetGame() { g_game_rand = RandState(); }
+
+unsigned long long RandGameDraws() { return g_game_draws.load(std::memory_order_relaxed); }
+int RandGameThreads() { return g_game_threads.load(std::memory_order_relaxed); }
 
 }  // namespace snd

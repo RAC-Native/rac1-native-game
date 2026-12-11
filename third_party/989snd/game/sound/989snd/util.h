@@ -21,6 +21,9 @@ int Rand();
 void RandUseGame();
 // rac1 (host, network play): the game's generator back to its start (srand(1)), on every machine at once
 void RandResetGame();
+// rac1 (testing, net play): the game generator's draws so far, and the threads that drew from it (multi-hero-n.md 14.24)
+unsigned long long RandGameDraws();
+int RandGameThreads();
 
 u16 PS1Note2Pitch(s8 center_note, s8 center_fine, short note, short fine);
 u16 sceSdNote2Pitch(u16 center_note, u16 center_fine, u16 note, short fine);

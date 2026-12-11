@@ -265,6 +265,10 @@ s16Output Synth::Tick(s16* multi, int channels, float* hp, float* hpMulti) {
     mReverbOutLF = mReverbOutRF = 0;
   }
 
+  if (mNetFreed != nullptr) {  // rac1: SetNetLogs
+    for (auto& v : mVoices)
+      if (v->Dead()) mNetFreed->push_back(static_cast<u32>(static_cast<u8>(v->Slot())));
+  }
   mVoices.remove_if([](std::shared_ptr<Voice>& v) { return v->Dead(); });
   for (auto& v : mVoices) {
     float vf[2] = {0, 0};
@@ -500,9 +504,12 @@ void Synth::AllocVoice(Voice& voice, int group, int priority) {
     }
   }
   if (pick < 0) {
+    if (mNetAlloc != nullptr) mNetAlloc->push_back(0xffff0000u | static_cast<u32>(group) << 8 | static_cast<u8>(priority));
     return;
   }
   voice.SetSlot(static_cast<s8>(pick));  // (the slot taken by AddVoice)
+  if (mNetAlloc != nullptr)  // rac1: SetNetLogs
+    mNetAlloc->push_back(static_cast<u32>(pick) << 16 | static_cast<u32>(group) << 8 | static_cast<u8>(priority));
 }
 
 // orig: (host) the IRX's 0x14ad4

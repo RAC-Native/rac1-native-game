@@ -1325,3 +1325,21 @@ state (a voice's release ending on another vsync). `RAC1_NET_IOP_TRACE=<from>-<t
 `Player::SetNetDoneLog`). At the start of each tick in the range it prints `[net] tick N iop: ...`, what the IOP was
 given and did in tick N's game frame and vsync. The first tick whose lines differ between two machines shows whether
 a command differs (then its sender is found from its id) or the same commands end handlers on other vsyncs.
+
+### 14.24 Runs of 023fe72: same commands, one allocation more; the allocations traced
+
+t1 (B joins at 928, nobody leaves): 0 desyncs. t2 (A leaves at 900, B joins at 920 in the freed slot) parted in
+`iop` at 2220. The traces were the same on host and B for every tick from 920 to 2265 (every command, its words and
+reply, every vsync, every handler's end), the first difference at 2266 a consequence. Yet between 2160 and 2220 the
+host's synth made 18 allocations and B's 17, and one voice took slot 11 on the host against 10 on B.
+
+`Synth::AllocVoice` (the only place the allocation clock moves) is called by a handler's voice start (vagvoice.cpp:
+from a play command, or from the handler's own 240 Hz tick: a sound's later grains) and by the streams. Grains choose
+with `snd::Rand`, the game's generator (`RandUseGame`: the main thread's and the game thread's); a draw by another
+thread, or one more draw on one machine, changes a later choice.
+
+The trace now adds after each vsync: the voices allocated since the last (` a<slot>.<group>.<priority>`, slot ffff when
+none could be taken), the dead voices removed by the synth (` f<slot>`), the handlers ended (` d<handle>`) and the game
+generator's draws since the last vsync with the count of threads that ever drew from it (` r<n>/t<threads>`;
+`snd::RandGameDraws` / `RandGameThreads`, util.cpp). The first tick where these differ names the voice; `r` or `t`
+differing names the random numbers.

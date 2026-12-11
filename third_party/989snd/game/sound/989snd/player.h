@@ -90,6 +90,11 @@ class Player {
   std::string NetDescribe();
   // rac1 (testing, net play): each handler that ends is appended here (its handle), when set
   void SetNetDoneLog(std::vector<u32>* log) { std::scoped_lock lock(mTickLock); mNetDone = log; }
+  // rac1 (testing, net play): the synth's allocations and dead voices logged (Synth::SetNetLogs)
+  void SetNetVoiceLogs(std::vector<u32>* alloc, std::vector<u32>* freed) {
+    std::scoped_lock lock(mTickLock);
+    mSynth.SetNetLogs(alloc, freed);
+  }
   int ActiveSounds() { std::scoped_lock lock(mTickLock); return static_cast<int>(mHandlers.size()); }  // rac1: a debug count
   s32 GetSoundUserData(BankHandle block_handle,
                        char* block_name,
