@@ -91,11 +91,14 @@ message (online-ui.md 3) and goes back to the Multiplayer page.
 
 | step | what | proof |
 |---|---|---|
-| U1 | (3.1) the play and the players moved to `src/game/net/`, the debug tools on top; nothing else changes | the drop-in runs of 14.26 clean again; single player RAMHASH unchanged; a build without net byte-identical |
-| U2 | (3.3) open a running game: host alone, guests drop in; the Online tab gets "Open this game" | headless: a host opens at frame N, two guests join later, 0 desyncs |
-| U3 | (3.2) a guest from the main menu goes to the host's planet and joins | headless: a guest started on the title screen with `RAC1_NET_AUTO=join:` reaches the host's level and plays, 0 desyncs |
+| U1 | (3.3) open a running game: host alone, guests drop in; the Online tab gets "Open this game" | headless: a host opens at frame N, two guests join later, 0 desyncs |
+| U2 | (3.2) a guest from the main menu goes to the host's planet and joins | headless: a guest started on the title screen with `RAC1_NET_AUTO=join:` reaches the host's level and plays, 0 desyncs |
+| U3 | (3.1) the play and the players moved to `src/game/net/`, the debug tools on top; nothing else changes | the drop-in runs of 14.26 clean again; single player RAMHASH unchanged; a build without net byte-identical |
 | U4 | the pause menu's Multiplayer page (host and guest) | windowed: open, code shown, a friend joins, kick, close |
 | U5 | the main menu's Multiplayer pages (join with code, LAN games, settings, choose your save) | windowed: two PCs, join by code and from the LAN list |
 | U6 | texts in five languages, the banners, the messages | each message seen once (scripted failures) |
+
+U1 and U2 come first: they are what a player can do, tried with the Online tab and the scripted runs; the move
+(U3) is done once the pages (U4, U5) need the code outside the debug tools.
 
 The launcher's shortcuts (`--join <code>`, `racnative://join/`) come after U5 (online-ui.md 6.4).
