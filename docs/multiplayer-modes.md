@@ -1,0 +1,159 @@
+# RAC1: the two multiplayer modes, synced and free (design)
+
+Status: design, 2026-12-11. Nothing here is built yet. It follows Daino's direction of 2026-12-11. The engine's side
+is rac-engine `docs/online.md` 9.21. What exists today is in [multi-hero.md](multi-hero.md),
+[multi-hero-n.md](multi-hero-n.md) and [multiplayer-menus.md](multiplayer-menus.md).
+
+## 1. What Daino asked for
+
+Two modes. The engine is to offer both to every game.
+
+**Synced** (mainly local split screen, network kept). One world, every player in it, one level at a time. Everything is
+shared: progress, and also weapons, ammo and bolts. When one player opens the pause menu everyone sees the pause; when
+one opens the Vendor everyone sees the Vendor.
+
+**Free** (mainly online). Progress is shared, but nothing blocks anyone:
+- Players can be on different planets at the same time, each doing their own tasks. When one finishes something and
+  unlocks it (a gold bolt, a gadget, a planet), it is unlocked for everyone.
+- Nothing pauses the game: not the pause menu, not the Vendor, not the weapon quick-select (even when the settings ask
+  it to pause).
+- A cutscene does not stop the others. A player who is near it sees it happen in the world from their normal game
+  camera: the characters' animations, the sounds and the voices, as a spectator in third person.
+
+## 2. Where today's work stands
+
+Today's network play is one lockstep world: every machine runs the same game, only pad records travel, and every
+player is on the host's level (multi-hero.md 2). It already has:
+- up to four players, local and over the network, each a context swapped around the hero's stages;
+- each player's own part: weapons, ammo, bolts, health (M3: the R1PP part, the guest's own save);
+- drop-in and leaving (multi-hero-n.md 11, 14), a guest going to the host's level by itself (U2);
+- split screen up to four views, each view's HUD;
+- an extra player's pause menu and Vendor, full screen for them, the world held for everyone (S4);
+- scenes started in an extra player's context, the others hidden (M4, 12.24).
+
+This is close to **synced** already. It differs in one rule: today each player has their own weapons, ammo and bolts.
+Synced wants them shared.
+
+## 3. The state, split in three
+
+Every byte of the game's state belongs to one of three parts. The modes differ only in who owns each part and how it
+travels.
+
+| part | what it is in RAC1 | synced | free |
+|---|---|---|---|
+| **Progress** | the campaign: gold bolts, planets and their coordinates, gadgets and items got, infobots, story and level flags (what the level change writes into the save game, 0x24d430), skill points, unlocked options | one copy, in the world | one copy per machine, kept equal by merging events (section 5) |
+| **Player** | position and hero state; health; with free also weapons, ammo, bolts (the R1PP part) | the player's context; weapons, ammo and bolts shared (one inventory) | the player's own, in their own save |
+| **World** | the level being played: mobys, enemies, particles, the camera's scene, sound | one world, lockstep | one world per level that has players (a room, section 4) |
+
+The first probe (F0) writes this table down byte by byte: which EE ranges are progress. The save game's block
+(0x13d290, the one the host's card carries at a join) and the level-state records are the start.
+
+## 4. Free mode: rooms
+
+RAC1 has one EE memory, so a machine runs one level. Players on different planets therefore run different worlds,
+each on its own machine. Players on the same planet share that planet's world.
+
+**A room is the players on one level.** A room is today's synced play, with its lockstep, its drop-in and its leave:
+- A player who travels to a planet with nobody on it plays alone: a room of one, no lockstep, no waiting for anyone.
+- A player who arrives where others are joins their room by drop-in (the state at tick T, U2's travel first). The
+  room's host is its first player; if it leaves, the next takes over (a new room host means a new lockstep: the room
+  is formed again from the old host's last state, as a drop-in of everyone at one tick).
+- A player who leaves for another planet leaves the room (N4) and loads the new level alone.
+
+So free mode reuses all of today's lockstep for the players who share a planet, and needs no lockstep between planets.
+Between rooms only two things travel: progress (section 5) and presence (who is where, for the menus).
+
+**Local players in free mode.** Players on one machine share its one world. They are always in the same room. A
+machine's split screen therefore cannot show two planets; free mode is one planet per machine. That is fine for
+Daino's use (free mode is mainly online).
+
+## 5. Free mode: progress shared by events
+
+Progress only grows: a gold bolt once got stays got, a planet once open stays open. So it can be shared without
+anyone waiting:
+- Each machine watches its progress ranges (F0's map) after each game frame. A change is a **progress event**: (kind,
+  id, value), for example (gold bolt, planet 3 bolt 2, got).
+- Events go to the session's host, which keeps the campaign's log (it numbers them and stores them in its save) and
+  sends each to every machine.
+- Merging never conflicts. Each kind has a rule: a flag is OR, a counter is max, a set is union. Two players who get
+  the same thing at the same moment make one event in effect.
+- A machine applies an event:
+  - to the save game's bytes at once (what the next level load reads);
+  - to the level being played when the event is about it, by a per-kind applier (the gold bolt moby removed, the
+    planet's coordinates on the ship's list). Kinds without an applier take effect at the next load.
+- In a room, an event is applied at a tick every member agrees on (it rides in the room's lockstep stream as a world
+  record), so the room stays in sync.
+- A machine that joins the session gets the log (or its merged state) before its first frame, like the card today.
+
+**What the player keeps.** Weapons, ammo, bolts, health and the player's own options stay theirs (the R1PP part,
+written to their own save at the end). Gadgets and items that unlock the story (the Swingshot, the Hydrodisplacer)
+are progress, so everyone has them once one player gets them; weapons bought are the player's. F0 sorts each item.
+
+## 6. Free mode: nothing pauses
+
+In a room, the world runs for every member, so no player's menu may hold it. Alone, a player could pause their own
+world, but the rule is the same for simplicity and for when someone arrives.
+
+- **Weapon quick-select**: the wheel opens without slowing or stopping the world (the setting is ignored in free mode).
+  It reads the player's own inventory.
+- **Pause menu and Vendor**: the original menus stop the world (game mode 5). In free mode they are drawn as an overlay
+  for the player who opened them while the world runs. That player's hero stands idle (its records are zero while the
+  menu is open), and the menu's input is local. Two ways to build it:
+  - (a) run the original menu code in the player's context each frame while the world's frame runs too. It writes
+    the game's global menu words, so it must be isolated like the views' drawings.
+  - (b) native pages: a pause page (resume, options, leave) and a Vendor page over the game's own tables (the prices,
+    the purchase function writing the player's inventory). These are host-drawn like the Multiplayer pages.
+  The recommendation is (b): the menus' pages (U4) are native anyway, and (a) fights the original's single mode.
+- Saving from the pause menu writes the player's save (their part plus the shared progress).
+
+## 7. Free mode: cutscenes in the world
+
+Today a scene (game mode 2 or 6) stops gameplay for everyone in the world: input, camera and HUD all switch.
+
+In free mode, a scene belongs to the player who started it. The others keep playing in the same world:
+- **The scene's player**: the scene as now: its camera, letterbox, no control, the dialog. Their records are ignored
+  while it runs.
+- **Everyone else in the room**: game mode stays 0 for them. The scene's actors (mobys it animates), its sounds and
+  its voices play in the world, heard positionally from where the player stands. The camera stays theirs.
+- At the end, the world is as the scene leaves it, for everyone (a door opened, an enemy spawned): the world is shared.
+
+This needs the game mode, the camera and the HUD to become per player while the scene's actors stay world state.
+Today's player contexts already hold the camera; M4's scenes started in another player's context are the start. The
+second probe (F4) maps what mode 2 and 6 change: the scene's moby updates, the camera, input, HUD, the dialog stream,
+the music. Expected hard parts: scenes that move the hero (the scene's player teleported), scenes that load or change
+level, and the dialog stream heard positionally instead of full volume.
+
+## 8. Synced mode: shared inventory, shared menus
+
+Synced is today's play with two changes:
+- **One inventory.** Weapons, ammo and bolts are shared: the player contexts stop swapping the inventory pieces and
+  the bolts; each player keeps their own hero, position, health and camera. A pickup by anyone fills the one
+  inventory; a weapon bought by anyone is everyone's. (Health stays per hero, as each hero can die; to confirm.)
+- **Menus for all.** The pause menu and the Vendor opened by any player are shown to everyone: the world holds, every
+  view shows the menu, and the player who opened it drives it (S4 already lets them drive it; the other views showing
+  it is the new part).
+
+## 9. Milestones
+
+| step | what | proof |
+|---|---|---|
+| F0 | probe: the progress map (save block and level records: which ranges are progress, player, world; each item sorted) | a table in this document from a PC run across three planets |
+| S1 | synced: one inventory and bolts (a switch on the contexts' swap list), menus shown to everyone | split screen and net: a pickup by P2 shows in P1's inventory; P2's pause shows in every view; 0 desyncs |
+| F1 | engine: progress events (rac-engine online.md 9.21: kinds, merge rules, the host's log, the join's snapshot) | engine tests: four machines, events at random, every machine's merged state equal |
+| F2 | engine: rooms (a lockstep over a subset of the session's members; several at once) | engine tests: two rooms, a member moving between them |
+| F3 | rac1 free mode: each machine on its own planet, progress events for gold bolts, planets, items applied at load | two PCs on two planets: a gold bolt got on one is in the other's save and menu |
+| F4 | rac1 rooms: same planet = today's lockstep by drop-in; travel = leave, load, join | two players meet on a planet, play, one leaves |
+| F5 | free mode menus: quick-select without pause, native pause and Vendor pages | in a room, one opens the Vendor and buys while the other fights; 0 desyncs |
+| F6 | live appliers (a gold bolt vanishing in the world when another player gets it), events at a tick in rooms | the bolt disappears in front of a player |
+| F7 | probe and build of in-world cutscenes (section 7) | the other player walks around while the scene plays, sees and hears it |
+
+Order: F0 and S1 first (small, and S1 finishes synced, which the split screen needs). Then F1-F4, the base of free
+mode. F5-F7 after. The menus (U4-U6) gain the mode choice when they are built: U4 can start in parallel with F0.
+
+## 10. Open questions
+
+- Synced: is health per hero (assumed) or shared too?
+- Free: are gadgets that open the story progress (shared, assumed) or the player's?
+- Free: when the players are all on different planets and one finishes the game's last boss, does the ending play for
+  everyone?
+- Free: the room's host leaving mid-room (section 4) costs a short hold for the others; acceptable?

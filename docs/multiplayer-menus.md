@@ -215,3 +215,5 @@ without the debug tools has none of it, as before. A switch of its own for the m
 Checked in the cloud: builds with the net lobby on (engine `net`), with it off (the pinned engine), and without the
 debug tools (compile only, no game data). Runs requested: single player RAMHASH equal to 1682114 (with
 `RAC1_SIM_INPUT=shipwalk`), (o3) and (u2) again, 0 desyncs.
+
+See also [multiplayer-modes.md](multiplayer-modes.md): the two modes (synced, free) the menus will offer.
