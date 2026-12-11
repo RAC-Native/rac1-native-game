@@ -1038,20 +1038,24 @@ void one_view(bool in) {
     one_view_in = in;
     cameras_exchange();
 }
-void cameras_keep(bool restore) {
+// the camera ranges' bytes kept in `kept` (restore false) or put back from it (restore true); the bytes put back counted
+uint32_t cameras_keep_in(std::vector<std::vector<uint8_t>>& kept, bool restore) {
+    uint32_t changed = 0;
     for (size_t i = 0; i < kCount; ++i) {
         if (std::strncmp(kList[i].what, "camera", 6) != 0 || g.at[i] == 0) continue;
-        if (g.cam_kept.size() < kCount) g.cam_kept.resize(kCount);
-        std::vector<uint8_t>& k = g.cam_kept[i];
+        if (kept.size() < kCount) kept.resize(kCount);
+        std::vector<uint8_t>& k = kept[i];
         if (!restore) {
             k.resize(kList[i].size);
             for (uint32_t b = 0; b < kList[i].size; ++b) k[b] = lbu(g.at[i] + b);
         } else if (k.size() == kList[i].size) {
             for (uint32_t b = 0; b < kList[i].size; ++b)
-                if (lbu(g.at[i] + b) != k[b]) sb(g.at[i] + b, k[b]);
+                if (lbu(g.at[i] + b) != k[b]) sb(g.at[i] + b, k[b]), ++changed;
         }
     }
+    return changed;
 }
+void cameras_keep(bool restore) { cameras_keep_in(g.cam_kept, restore); }
 void view_swap_one(bool in);
 void apart_exchange(bool in);
 void check_protect();
@@ -1069,11 +1073,24 @@ void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, the
 // player 2's cameras and view block never stay in the simulation's memory. 8ccf47c let the in half run with the
 // cameras refused (a scene began between the drawing and the picture) and skipped the out half: player 2's view
 // block stayed in place for good, and the machines parted, docs/multi-hero.md 43)
+// The picture's swap also leaves player 2's context as it found it: its camera ranges are kept at the in half and put
+// back before the out half, so a write into them while the picture has them in place (whoever makes it) never reaches
+// player 2's context. The run of a3e7c7e parted on p2:166dc0 alone from the level exit to player 2's placing on the
+// next level: the guest, which shows player 2's view, froze player 2's camera range one step past the host's (each
+// machine otherwise stepping through the same values), docs/multi-hero.md 51. Writes dropped are told (the first 20).
 bool g_view_block_ok = false, g_view_swapped = false;
+std::vector<std::vector<uint8_t>> g_picture_cams;
+unsigned long long g_picture_dropped = 0, g_picture_drops = 0;
 void view_swap_one(bool in) {
     if (!in) {
         if (!g_view_swapped) return;
         g_view_swapped = false;
+        if (const uint32_t n = cameras_keep_in(g_picture_cams, true); n != 0) {
+            g_picture_dropped += n;
+            if (++g_picture_drops <= 20)
+                std::fprintf(stderr, "[multihero] game frame %llu: the picture changed %u bytes of player 2's cameras (mode %d): dropped\n",
+                             g.game_frame, n, static_cast<int32_t>(lw(OV(0x0015f5c4))));
+        }
         one_view(false);
         view_block_exchange();
         return;
@@ -1082,6 +1099,7 @@ void view_swap_one(bool in) {
         g_view_block.empty())
         return;
     one_view(true);
+    cameras_keep_in(g_picture_cams, false);
     view_block_exchange();
     g_view_swapped = true;
 }

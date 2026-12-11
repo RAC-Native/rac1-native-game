@@ -1509,3 +1509,28 @@ the particle pool and the game mode.
 
 Rerun requested: net pv1 `GOTO=2@600`, guest on own view, `RAC1_NET_PARTS=1200-1980` on both machines; the parts lines
 of both logs (14 lines each).
+
+## 51. The arrival's parting is player 2's camera range, frozen one step apart
+
+The parts run of a3e7c7e (`parts_a3e.txt`): exactly one part differs, `p2:166dc0` (player 2's "cameras: the view and
+the fixed words", 0x166dc0..0x167020), at every check from 1260 to 1920. Everything matches at 1200 and at 1980. Over
+the run, both machines step through the same 79 values of that part. The guest, which shows player 2's view, takes one
+value past the host's last one and freezes there. Player 2 is not updated in the scene (mode 6), so the range keeps that
+value until player 2 is placed on level 2 and its camera runs again.
+
+Player 2's camera ranges are in EE memory on a guest at two moments outside player 2's own frame. Both happen only
+where player 2's view is shown:
+
+- the drawing (one_view in the Render stage), where `cameras_keep` already puts the bytes back;
+- the host's picture (prepare / draw, `view_swap_one`). Here nothing was put back: any write into the camera ranges
+  while the picture had them in place went into player 2's context at the out half.
+
+In play, the next player-2 frame overwrites such a write, so it only shows when player 2 stops at a level exit.
+
+Now the picture's swap keeps the camera ranges at the in half and puts them back before the out half (`g_picture_cams`).
+Player 2's context leaves the picture as it entered. Each time bytes are dropped this way, the first 20 times print
+`[multihero] game frame N: the picture changed n bytes of player 2's cameras (mode m): dropped`. If the run parts
+again and no such line appears, the writer is elsewhere (the drawing's own put-back is the other place).
+
+Rerun requested: net pv1 `GOTO=2@600`, guest on own view, `RAC1_NET_PARTS=1200-1980`: 0 desyncs, and any "picture
+changed" lines.
