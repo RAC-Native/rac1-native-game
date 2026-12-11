@@ -45,6 +45,9 @@ MobyUpdateHook g_moby_update_hook = nullptr;
 // (host) the level load's clearing of the spawned pvars (frame_stages.h); false unless the network's play sets it
 bool g_level_load_clear_spawn_pvars = false;
 bool g_frame_draw_at_once = false;
+// (host) local split screen (frame_stages.h); one view unless a dev tool sets it
+SplitViewHook g_split_view_hook = nullptr;
+int g_split_views = 0;
 // (host) the extra view centres (frame_stages.h); none unless a dev tool sets them
 int g_extra_view_centres = 0;
 float g_extra_view_centre[kExtraViewCentresMax][3] = {};

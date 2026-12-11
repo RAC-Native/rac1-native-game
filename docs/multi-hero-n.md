@@ -294,3 +294,41 @@ now); they assume one picture per frame.
 | S2 | Each view's HUD, the aspect per view | the HUDs follow their players; screenshots |
 | S3 | Three and four views; costs per view | 4 views at 60 fps or the costs that say why not |
 | S4 | The menus: pause and the Vendor full screen for the player who opened them, the others' views frozen behind | — |
+
+### 12.5 S1 built
+
+`RAC1_MULTIHERO_SPLIT=<views>` (2..4, with `RAC1_MULTIHERO=<n>`, testing, OpenGL). This first form differs from 12.2
+in one way: the extra views are drawn **after the game frame**, from the host's loop, not from a hook inside the
+Render stage. The game frame's own `render_frame` (player 1's view) is prepared and drawn first, as in single player.
+So the frame is untouched until its picture is done, and each later `render_frame` starts after the last picture
+finished with EE memory.
+
+- **Host (orig_main.cpp).** When split is on and the frame is a play frame (not a menu, the title, a movie, a level
+  exit, a fade, a scene or the Vendor's picture), the host draws view 1 with `draw(cur)` as always, minus the debug
+  menu and the screenshots (`g_split_overlay_off`). Then, for each view v of 2..k:
+  - it calls `g_split_view_hook(v, true)`;
+  - it runs `prepare(split_fd, false)` and `draw(split_fd)`;
+  - it calls `g_split_view_hook(v, false)`.
+
+  `SplitCompose` copies the window after each view into that view's part of a window-sized texture. With two views,
+  the copy is the middle half of the rows into the top or bottom half (a wider view, no squeeze). With three or four,
+  each frame goes scaled to half into a quarter. The composed picture is then put on the window, with the debug menu
+  and `RAC1_SHOTS` drawn over it once. Vulkan stays one view for now.
+- **Game (dev_multi_hero.cpp `split_view_hook`).** For view v: g.view = v with one drawing, `render_frame()` (the
+  Render stage hook: the isolation, player v's cameras, its context laid, player 1's view block recomputed after),
+  then `view_swap_one(true)` puts player v's cameras and view block in place for the host's prepare and draw. The end
+  call undoes the swap and restores the view setting. It returns false outside play (mode != 0) or when player v
+  has no moby; the host then leaves that part dark.
+- While split, pipelining is off (`g_frame_draw_at_once`), the game thread is off, and the isolation is on.
+- The HUD in every view is player 1's (S2 adds each player's). The pause menu's stored picture is the last view's
+  (the host's `last_shown` capture in each draw).
+
+Single player is unchanged: the hook is null and `g_split_views` 0, so the host's condition is false.
+
+Runs requested (PC, windowed):
+
+| | Run | Proof |
+|---|---|---|
+| l | `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_SPLIT=2`, `RAC1_SHOTS` at a few frames | two views, top player 1 and bottom player 2 walking away; no hang; fps |
+| m | the same with `RAC1_MULTIHERO=4`, P2..P4 `walk`, `SPLIT=4` | four quarters; fps and the costs line |
+| n | isolation check: the `[multihero] frame` lines' sim hash of (l) against a `SPLIT` unset run with the same inputs | equal at the same frames |

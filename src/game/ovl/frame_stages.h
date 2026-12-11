@@ -63,6 +63,14 @@ extern bool g_level_load_clear_spawn_pvars;
 // update from live memory): set by a dev tool whose drawing's bytes are in EE memory only between the swaps (the network's
 // two heroes keeping the drawing apart, docs/multi-hero.md 24); false unless a dev tool sets it
 extern bool g_frame_draw_at_once;
+// orig: (host) local split screen (docs/multi-hero-n.md 12, S1): `g_split_views` views a frame (0 or 1: one, the
+// original's). After the host drew view 1 (the frame's own drawing), for each view v of 2..g_split_views it calls the hook
+// with (v, true) - the game draws view v (render_frame under that player's cameras, isolated from the simulation) and
+// puts that view's words in place for the picture; false: no such view now (the host leaves its part dark) - then
+// prepares and draws it, then calls (v, false). The host composes the views in the window. Set by a dev tool; else none
+using SplitViewHook = bool (*)(int view, bool begin);
+extern SplitViewHook g_split_view_hook;
+extern int g_split_views;
 // orig: (host) more places the moby updates count as the camera's (docs/multi-hero.md M2): a moby within its draw distance
 // of the camera 0x166dc0 or of any of these is updated (moby_visible_queue). Set by a dev tool (the other heroes' cameras);
 // with none (the default) the test is the original's.

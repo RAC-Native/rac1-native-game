@@ -1,5 +1,6 @@
 // src/_devtools/dev_multi_hero.cpp - see dev_multi_hero.h. Host code, no game function.
 #include "dev_multi_hero.h"
+#include "dev_menu.h"
 
 #include <GLFW/glfw3.h>
 
@@ -1259,6 +1260,31 @@ void view_swap_one(bool in) {
     g_view_swapped = true;
 }
 
+// Local split screen (docs/multi-hero-n.md 12, S1): the host's hook for each view after the frame's own (frame_stages.h
+// g_split_view_hook). `begin`: view v drawn as the one drawing draws a shown player (render_frame with its cameras, the
+// isolation, its context laid, player 1's view block computed again after), then its cameras and view block put in place
+// for the host's prepare and draw, as the picture's swap does; false when that player has no moby or the game is not in
+// play (the host leaves its part dark). The end: the swap undone, the view setting back
+int g_split_saved_view = 1;
+bool g_split_saved_one = false;
+bool split_view_hook(int v, bool begin) {
+    if (begin) {
+        Player* p = player(v);
+        if (p == nullptr || p->moby == 0 || g_inside || lw(OV(0x0015f5c4)) != 0) return false;
+        g_split_saved_view = g.view;
+        g_split_saved_one = g.one_drawing;
+        g.view = v;
+        g.one_drawing = true;
+        render_frame();
+        view_swap_one(true);
+        return true;
+    }
+    view_swap_one(false);
+    g.view = g_split_saved_view;
+    g.one_drawing = g_split_saved_one;
+    return true;
+}
+
 void second_drawing(Player& p) {
     if (ee_frame_journal_on() || ee_journal_active()) {  // (the rollback probe's layer, or a journal left on: no second view)
         ++g_second_refused;
@@ -2058,6 +2084,16 @@ void dev_multi_hero(unsigned long long game_frame) {
             // the picture's swap. The second drawing of section 12 (player 1's view first, then the shown one under the
             // frame journal) hangs the modern renderer's world worker in particles_vu1 (section 13; 27299a1's VIEW=3
             // windowed run, docs/multi-hero-n.md 9): RAC1_MULTIHERO_SECOND=1 keeps it, for the old checks)
+            // RAC1_MULTIHERO_SPLIT=<views> (2..4, testing): local split screen, players 1..views each in a part of the
+            // window (the host composes them: orig_main.cpp SplitCompose; OpenGL only), docs/multi-hero-n.md 12
+            if (const char* sp = std::getenv("RAC1_MULTIHERO_SPLIT"); sp != nullptr && std::atoi(sp) >= 2) {
+                rac1::g_split_views = std::min(std::atoi(sp), count);
+                rac1::g_split_view_hook = split_view_hook;
+                rac1::g_frame_draw_at_once = true;  // (no pipelined frame: every view drawn at once)
+                if (std::getenv("RAC1_MULTIHERO_ISOLATE") == nullptr) g.isolate = true;
+                dev_settings().game_thread = false;  // (the views' drawings run on the main thread, after the game frame)
+                g.view = 1;
+            }
             const char* sd = std::getenv("RAC1_MULTIHERO_SECOND");
             if (g.view >= 2 && (sd == nullptr || std::atoi(sd) == 0)) {
                 g.one_drawing = true;

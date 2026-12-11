@@ -1101,6 +1101,63 @@ struct LazyShown {
 };
 LazyShown g_lazy_shown;
 
+// Local split screen (docs/multi-hero-n.md 12, S1; testing, the extra heroes' RAC1_MULTIHERO_SPLIT): each view drawn as a
+// whole frame by the usual draw (a path that is proven), copied into its part of a picture of the window's size, the
+// picture put on the window once all views are in, then the debug menu over it. Two views: top and bottom, each the
+// middle half of its frame's rows (no squeeze: a wider, shorter view); three or four: quarters, each its frame scaled
+// to half. OpenGL only for now (Vulkan: one view). `g_split_overlay_off`: the views' draws leave out the debug menu
+// and the screenshots (drawn once, over the composed picture)
+struct SplitCompose {
+    GLuint tex = 0, fbo = 0;
+    int w = 0, h = 0;
+    void begin(int win_w, int win_h) {
+        if (tex == 0 || w != win_w || h != win_h) {
+            if (tex == 0) glGenTextures(1, &tex), glGenFramebuffers(1, &fbo);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, win_w, win_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            w = win_w;
+            h = win_h;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    // the window's picture (the view just drawn) into view v's part (1-based) of `views` (bottom-left origin: view 1 on top)
+    void take(int v, int views) {
+        int sx0 = 0, sy0 = 0, sx1 = w, sy1 = h, dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
+        if (views == 2) {
+            sy0 = h / 4, sy1 = h / 4 + h / 2;  // (the middle half of the rows)
+            dy0 = v == 1 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
+        } else {
+            const int col = (v - 1) % 2, row = (v - 1) / 2;
+            dx0 = col * (w / 2), dx1 = dx0 + w / 2;
+            dy0 = row == 0 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    void put() {  // the composed picture on the window
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+};
+SplitCompose g_split;
+bool g_split_overlay_off = false;
+
 // Options > Graphics > Render Resolution: the MRP's 3D (world, sky, mobys) drawn into a buffer of its own at a
 // fraction of the window's resolution (0.5 .. 2), then put on the window - its colour scaled (linear), its depth (nearest: the
 // GS replica's 3D effects are tested against it) - before the effects and the 2D (HUD, text, menus) are drawn at the window's
@@ -4484,13 +4541,13 @@ int main(int argc, char** argv) {
             }
             rac1::prof::end(prof_capture);
 #ifdef RAC1_DEVTOOLS
-            if (!headless || menu_shot) {
+            if ((!headless || menu_shot) && !g_split_overlay_off) {
                 RAC1_PROF_ZONE(kDebugMenu);
                 dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
             }
 #endif
             const uint64_t shown = fd.frame;  // (the game frame this picture is)
-        if (const char* shots = std::getenv("RAC1_SHOTS")) {  // testing: screenshots at the frames listed
+        if (const char* shots = std::getenv("RAC1_SHOTS"); shots != nullptr && !g_split_overlay_off) {  // testing: screenshots at the frames listed
                 RAC1_PROF_ZONE(kScreenshots);
                 for (const char* q = shots; *q != 0;) {
                     char* e;
@@ -4848,8 +4905,48 @@ int main(int argc, char** argv) {
                 RAC1_PROF_ZONE(kPresent);
                 presents.swap(window);
             }
+            // (local split screen, testing: the frame's own view, then the others, composed: SplitCompose)
+            const bool split = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && !rac1::vk::is_active() &&
+                               !cur.menu_mode && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
+                               !cur.vendor_pic;
+            g_split_overlay_off = split;
             draw(cur);
             presented = true;
+            if (split) {
+                const int views = std::min(rac1::g_split_views, 4);
+                g_split.begin(w, h);
+                g_split.take(1, views);
+                static FrameDraw split_fd;
+                for (int v = 2; v <= views; ++v) {
+                    if (!rac1::g_split_view_hook(v, true)) continue;  // (no such view now: its part stays dark)
+                    prepare(split_fd, false);
+                    draw(split_fd);
+                    g_split.take(v, views);
+                    rac1::g_split_view_hook(v, false);
+                }
+                g_split.put();
+                g_split_overlay_off = false;
+#ifdef RAC1_DEVTOOLS
+                if (!headless || menu_shot) {
+                    RAC1_PROF_ZONE(kDebugMenu);
+                    glViewport(0, 0, w, h);
+                    dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
+                }
+#endif
+                if (const char* shots = std::getenv("RAC1_SHOTS")) {  // (testing: the composed picture at the frames listed)
+                    for (const char* q = shots; *q != 0;) {
+                        char* e;
+                        const unsigned long f = std::strtoul(q, &e, 10);
+                        if (e == q) break;
+                        if (f == cur.frame) {
+                            char fn[64];
+                            std::snprintf(fn, sizeof fn, "shot_%lu.ppm", f);
+                            save_ppm(fn, w, h);
+                        }
+                        q = *e == ',' ? e + 1 : e;
+                    }
+                }
+            }
         }
         if (title_view) mrp_world_drop_frame();  // (a pending scene's capture done before the bytes go back: none when drawn)
         mrp_title_view_swap_out();
