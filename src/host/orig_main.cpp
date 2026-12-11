@@ -93,6 +93,7 @@
 #include <game/enhance/hero_modes.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
+#include <host/edit_mode.h>
 #include <host/host_window.h>
 #include <host/host_gpu_watch.h>
 #include <game/enhance/controls.h>
@@ -1638,6 +1639,7 @@ bool level_enter(bool files_read) {
         overlay_entry_start();
     }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
+    rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     return true;
 }
 
@@ -2586,6 +2588,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     const bool headless = std::getenv("RAC1_HEADLESS") != nullptr;
+    // the edit mode (edit_mode.h): --edit [port], the engine's editor's view; off, nothing of it runs
+    int edit_port = 0;
+    const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
+    if (edit && !rac1::edit_mode::start(edit_port)) return 1;
     // the game's own start (the boot module): by default in a window when no level is
     // asked for; RAC1_BOOT=0 / 1 decides
     bool boot = !headless && !level_asked;
@@ -2609,7 +2615,7 @@ int main(int argc, char** argv) {
     rac1::update_check::start(headless);
     rac1::progress::start(headless);  // (the launcher's progress.json: host/progress.h)
     if (const char* ck = std::getenv("RAC1_CLOCK")) g_host_clock_fixed = static_cast<std::time_t>(std::strtoll(ck, nullptr, 0));
-    const uint64_t max_frames = std::getenv("RAC1_FRAMES") ? std::strtoull(std::getenv("RAC1_FRAMES"), nullptr, 10) : (headless ? 300 : 0);
+    const uint64_t max_frames = std::getenv("RAC1_FRAMES") ? std::strtoull(std::getenv("RAC1_FRAMES"), nullptr, 10) : (headless && !edit ? 300 : 0);  // (an edit session ends when the editor says)
 
     // EE memory with the base ELF image; the level overlay's image (what the base ELF's loader
     // reads from the disc).
@@ -3071,6 +3077,7 @@ int main(int argc, char** argv) {
                 std::printf("[camera] %u type %d (id %d) trigger %u prio %u pos %.1f %.1f %.1f\n", i, lh(c + 0x8c), lh(c + 0x86), lwu(c + 0x74), lbu(c + 0x7c), lwc1(c + 0x30), lwc1(c + 0x34), lwc1(c + 0x38));
         }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
+    rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     if (std::getenv("RAC1_MUSIC_ON") != nullptr) {  // testing: the music's pause lifted at once (0x265860), as a menu
         music_volumes_default();                      // closing or the end of a landing (0x290960) does
         std::printf("[orig] RAC1_MUSIC_ON: the music unpaused (0x265860)\n");
@@ -3319,6 +3326,15 @@ int main(int argc, char** argv) {
                 steps = static_cast<int>(std::floor(game_time + 0.5));
                 game_time -= steps;
                 steps = std::min(steps, 8);
+            }
+        }
+        if (edit) {  // (the edit mode: the editor's requests answered, its clock decides this host frame's game frames)
+            steps = rac1::edit_mode::host_frame(steps, frame);
+            if (rac1::edit_mode::quit_asked()) running = false;
+            if (steps == 0) {  // (held: as the debug menu's pause, the frames still drawn)
+                host_paused = true;
+                iop_alone = false;
+                game_time = 0.0;
             }
         }
         audio_out_set_alone(iop_alone);

@@ -101,6 +101,25 @@ bool mod_code_music_track_on();
 // true (the music not changed); false when no track plays (the switch's own)
 bool mod_code_music_defer(const uint32_t w[15]);
 
+// orig: (none) — enhancement: the edit mode's view of the level (src/host/edit_mode.h; the engine's docs/editor.md, "The
+// in-game edit mode"): what the game has placed, as the editor names it
+struct EditEntity {
+    const char* kind = "";   // "object", "trigger", "path", "moby"
+    std::string key;         // the editor's id: an object's or a trigger's or a path's name, a moby's "moby:<uid>"
+    std::string cls;         // an object's class name, a moby's class number
+    float pos[3] = {};       // where it is (a trigger: its low corner; a path: its first point)
+    float hi[3] = {};        // a trigger's high corner
+    bool box = false;
+    int32_t section = 0;     // (an object) the section it is in (0 main's)
+    int32_t uid = -1;        // (a moby) its uid
+    int32_t state = 0;       // (a moby) its state (signed: < 0 not in play)
+    int32_t placed = -1;     // (an object) its object line in level.sdk, -1 spawned
+};
+// orig: (none) — enhancement: the level's objects, triggers and paths (a level mod's), and its mobys (any level's) now
+void mod_code_edit_entities(std::vector<EditEntity>& out);
+// orig: (none) — enhancement: how many levels have started (the plugins' level_start) since the game began
+uint64_t mod_code_level_starts();
+
 }  // namespace rac1
 
 #endif

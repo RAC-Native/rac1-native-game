@@ -216,6 +216,7 @@ std::vector<Plugin> g_plugins;
 Plugin* g_cur = nullptr;   // the plugin whose callback runs (its log's name, its files, its allocations)
 bool g_tried = false;
 bool g_in_hud = false;
+uint64_t g_level_starts = 0;  // (the edit mode: levels started, mod_code_level_starts)
 bool g_started = true;     // the current level's start given (false: at its next frame)
 int g_level_slot = -1;     // the level the plugins were last told of (its slot)
 uint32_t g_heap = HEAP;
@@ -2290,6 +2291,7 @@ void sdk_publish() {
 // the level the plugins see now
 void level_started() {
     g_started = true;
+    ++g_level_starts;
     const int slot = level_slot();
     g_level_slot = slot;
     const ModInfo* lm = slot >= kFirstLevelSlot ? mods_level_at_slot(slot) : nullptr;
@@ -2617,6 +2619,64 @@ void mod_code_items_owner_add() {
         if (g_mod_code_any) mod_code_save_loaded();  // (the plugins with no bytes in the save: theirs reset)
     };
     save_system::item_owner_add(o);
+}
+
+// orig: (none) — enhancement (mod_code.h)
+uint64_t mod_code_level_starts() { return g_level_starts; }
+
+// orig: (none) — enhancement (mod_code.h): read only, the game's memory as it is (the edit mode asks while the game is held)
+void mod_code_edit_entities(std::vector<EditEntity>& out) {
+    out.clear();
+    if (g_sdk.on) {
+        for (size_t i = 0; i < g_sdk.objs.size(); ++i) {
+            const Obj& o = g_sdk.objs[i];
+            if (!o.live) continue;
+            EditEntity e;
+            e.kind = "object";
+            std::string name;
+            if (o.placed >= 0 && param_of(g_sdk.placed[static_cast<size_t>(o.placed)].params, "name", name)) e.key = name;
+            e.cls = o.cls >= 0 && static_cast<size_t>(o.cls) < g_sdk.classes.size() ? g_sdk.classes[static_cast<size_t>(o.cls)].name : "?";
+            for (uint32_t k = 0; k < 3; ++k) e.pos[k] = rd_f(o.moby + 0x10 + 4 * k);
+            e.section = o.section;
+            e.placed = o.placed;
+            out.push_back(std::move(e));
+        }
+        for (const SdkTrigger& t : g_sdk.triggers) {
+            EditEntity e;
+            e.kind = "trigger";
+            e.key = t.name;
+            e.box = true;
+            for (int k = 0; k < 3; ++k) e.pos[k] = t.lo[k], e.hi[k] = t.hi[k];
+            out.push_back(std::move(e));
+        }
+        for (const SdkPath& pa : g_sdk.paths) {
+            if (pa.pts.empty()) continue;
+            EditEntity e;
+            e.kind = "path";
+            e.key = pa.name;
+            for (int k = 0; k < 3; ++k) e.pos[k] = pa.pts[0][static_cast<size_t>(k)];
+            out.push_back(std::move(e));
+        }
+    }
+    const uint32_t base = moby_base();
+    if (base == 0) return;
+    // (the level's mobys come first, in their records' order; a moby the game's code spawned carries no uid of its own
+    // (0, as the level's first record): the first moby with a uid takes "moby:<uid>", a later one "moby@<slot>")
+    std::vector<bool> uid_seen;
+    for (uint32_t m = base; addr_ok(m, 0x100) && lbu(m + 0x20) != 0xff && m < 0x01fe0000u; m += 0x100) {
+        if (obj_of_moby(m) >= 0) continue;  // (an object's carrier: listed as the object)
+        EditEntity e;
+        e.kind = "moby";
+        e.uid = lh(m + 0xb2);
+        const size_t u = static_cast<uint16_t>(e.uid);
+        if (u >= uid_seen.size()) uid_seen.resize(u + 1, false);
+        e.key = uid_seen[u] ? "moby@" + std::to_string((m - base) / 0x100) : "moby:" + std::to_string(e.uid);
+        uid_seen[u] = true;
+        e.cls = std::to_string(lh(m + 0xa6));
+        e.state = static_cast<int8_t>(lbu(m + 0x20));
+        for (uint32_t k = 0; k < 3; ++k) e.pos[k] = lwc1(m + 0x10 + 4 * k);
+        out.push_back(std::move(e));
+    }
 }
 
 }  // namespace rac1
