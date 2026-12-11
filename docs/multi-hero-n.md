@@ -332,3 +332,14 @@ Runs requested (PC, windowed):
 | l | `RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=walk RAC1_MULTIHERO_SPLIT=2`, `RAC1_SHOTS` at a few frames | two views, top player 1 and bottom player 2 walking away; no hang; fps |
 | m | the same with `RAC1_MULTIHERO=4`, P2..P4 `walk`, `SPLIT=4` | four quarters; fps and the costs line |
 | n | isolation check: the `[multihero] frame` lines' sim hash of (l) against a `SPLIT` unset run with the same inputs | equal at the same frames |
+
+### 11.1 Runs of 5c3f2bb (j, k)
+
+Both runs had 0 desyncs (`rjk_report.txt`). The leave landed at the same tick on the host and the remaining guest:
+901 in (j), 1501 in (k). The item copies were retired.
+
+In (k) the guest left during the level change. At level 2's first play frame (tick 1946) both machines logged
+"player 3 gone: moby 0x01ed6180 and 0 item copies retired". 0x01ed6180 was player 3's level-1 moby, outside level
+2's records. `retire` tests each address against the level's records before retiring it, so it wrote nothing; but
+the pointer was stale and the line wrong. Now a gone player whose moby is from an earlier level (its `loads` not the
+current) just drops it, with no retire and no line.

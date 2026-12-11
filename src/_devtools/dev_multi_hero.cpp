@@ -917,6 +917,10 @@ void extra_heroes() {
     bool any = false;
     for (Player& p : g.ex) {
         if (p.gone) {  // (its machine left: its moby and item copies retired, once; never placed again)
+            if (p.moby != 0 && loads != p.loads) {  // (a level loaded since: its mobys went with the old level)
+                p.moby = 0;
+                p.copies.clear();
+            }
             if (p.moby != 0) retire(p);
             continue;
         }
