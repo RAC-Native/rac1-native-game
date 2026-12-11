@@ -30,6 +30,7 @@
 #include <game/lib/libcdvd.h>
 #include <game/lib/libmc.h>
 #include <host/sim_state.h>
+#include <game/sound/sound_state.h>
 #include <rac/net/lockstep.h>
 #include <runtime/kernel/ee_memory.h>
 
@@ -251,6 +252,7 @@ struct Play {
     struct Kept {
         uint32_t first = 0;
         std::vector<uint8_t> bytes;
+        std::vector<uint8_t> sound;  // (the sound block 0x13e550, 0xd90 bytes: multi-hero-n.md 14.19)
     };
     std::map<uint32_t, Kept> kept;  // testing, RAC1_NET_DUMP_ON_DESYNC: the moby records at the last checksum ticks
 };
@@ -427,6 +429,34 @@ void vsyncs_check(uint32_t tick) {
     g_vsyncs_tick = tick;
 }
 
+// testing (RAC1_NET_DUMP_ON_DESYNC, multi-hero-n.md 14.19): the sound block at an out-of-sync tick, by field (sound_slots.h's
+// SoundState / SoundSlot), so two machines' lines show which field parts: the state words, then each slot not free
+// (i:state/flags handle def sound index volume pitch_bend moby emitter ring blocked-sum pos.xyz offset.xyz, words in hex)
+void sound_block_print(uint32_t tick, const std::vector<uint8_t>& b) {
+    if (b.size() < 0xd90) return;
+    auto w = [&](size_t o) {
+        uint32_t v;
+        std::memcpy(&v, b.data() + o, 4);
+        return v;
+    };
+    std::printf("[net] tick %u: sound block: ring %u busy %u groups", tick, w(0x40), w(0x44));
+    for (int i = 0; i < 6; ++i) std::printf(" %d", static_cast<int32_t>(w(0x48 + 4 * i)));
+    std::printf(" reverb %08x %08x %08x ignore %08x cams", w(0x60), w(0x64), w(0x68), w(0x6c));
+    for (size_t o = 0; o < 0x40; o += 4) std::printf(" %08x", w(o));
+    for (int i = 0; i < 30; ++i) {
+        const size_t o = 0x70 + static_cast<size_t>(i) * 0x70;
+        const uint8_t state = b[o + 4];
+        if (state == 0 && w(o) == 0) continue;
+        uint32_t sum = 0;
+        for (size_t k = 0; k < 0x24; ++k) sum += b[o + 0x44 + k];
+        std::printf(" |%d:%u/%02x h%08x d%08x s%04x i%d v%d pb%u m%08x e%08x r%u b%u p%08x,%08x,%08x o%08x,%08x,%08x", i, state,
+                    b[o + 5], w(o), w(o + 8), w(o + 0xc) & 0xffff, static_cast<int16_t>(w(o + 0xc) >> 16),
+                    static_cast<int32_t>(w(o + 0x10)), w(o + 0x14), w(o + 0x18), w(o + 0x1c), w(o + 0x40), sum, w(o + 0x20),
+                    w(o + 0x24), w(o + 0x28), w(o + 0x30), w(o + 0x34), w(o + 0x38));
+    }
+    std::printf("\n");
+}
+
 void ring_at_start(uint32_t tick) {
     uint32_t a = 0;
     if (!ring_on(a)) return;
@@ -492,6 +522,15 @@ void pump_locked() {
                             k->second.bytes.size(), path.c_str());
             }
             k->second.bytes.clear();  // (once)
+            if (!k->second.sound.empty()) {
+                const std::string sp = std::string(dump_on_desync()) + std::to_string(tick) + ".sound";
+                if (FILE* f = std::fopen(sp.c_str(), "wb")) {
+                    std::fwrite(k->second.sound.data(), 1, k->second.sound.size(), f);
+                    std::fclose(f);
+                }
+                sound_block_print(tick, k->second.sound);
+                k->second.sound.clear();
+            }
         }
         ring_print(tick);
         const auto mine = g.reported.find(tick);
@@ -1136,6 +1175,11 @@ bool dev_net_game_frame(unsigned long long game_frame) {
             if (dump_on_desync() != nullptr && g.driver == NetDriver::kHeroes) {  // (testing: the moby records kept, the last 4)
                 Play::Kept& k = g.kept[static_cast<uint32_t>(g.last_tick)];
                 k.bytes = dev_multi_hero_moby_bytes(k.first);
+                sound_state_flush();  // (RAC1_SOUND_STATE=native: its host copy to the EE bytes first)
+                {
+                    const auto* sb = static_cast<const uint8_t*>(ee_ram_ptr_read(0x0013e550u));
+                    k.sound.assign(sb, sb + 0xd90);
+                }
                 while (g.kept.size() > 4) g.kept.erase(g.kept.begin());
             }
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))

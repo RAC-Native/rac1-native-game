@@ -1245,3 +1245,17 @@ Now:
 If `sound`/`iop` part before the mobys, and the vsync lines show counts other than 1 on one machine around that tick,
 the fix is to step the game's IOP once per game frame in a net game, whatever the host's vsyncs. If they part right at
 the join, the IOP reset at the join leaves something behind.
+
+### 14.19 Runs of e9520da: the sound block parts first; dumped by field at the parting
+
+v4 (A leaves at 900, B joins at 872) parted at 1860, about 990 ticks after the join: of 1273 parts only `sound`;
+`iop` (the count of sounds playing) and every moby equal, no game frame with a vsync count other than 1. The moby
++0x7d of 7f7beed's runs (u2: moby 627, class 660, host 5 against B 8) follows later. So a field of the sound block
+parts while as many sounds play: a slot's handle (the IOP's own numbers), its state, which slot a start took, or a
+value the frame writes into a slot.
+
+With `RAC1_NET_DUMP_ON_DESYNC=<prefix>` the sound block is now kept with the moby records at the last 4 checksum ticks.
+At an out-of-sync tick it is written to `<prefix><tick>.sound` (the 0xd90 bytes as at EE 0x13e550), and printed by
+field: `[net] tick N: sound block: ring .. busy .. groups .. reverb .. ignore .. cams ..` and then, for each slot not
+free, `|i:state/flags h<handle> d<def> s<sound> i<index> v<volume> pb<pitch bend> m<moby> e<emitter> r<ring index>
+b<blocked sum> p<pos> o<offset>` (words in hex). The host's and the newcomer's lines at the same tick name the field.
