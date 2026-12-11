@@ -1485,3 +1485,27 @@ This commit:
 
 Rerun requested: net pv1 `GOTO=2@600`, guest on own view, both machines with `RAC1_NET_WATCH=0x5386b0:0x2150`; the
 `[level]` and `[net] watch` lines of both logs.
+
+## 50. 0x5386b0 is not in the hash: the parting is in what the dumps do not hold
+
+The watch run of 7ba5bb1 (`r7b_report.txt`) found that the host's P1-view drawing writes 0x5386b0..+0x2150 on level 1
+at ticks 96..120, and the guest's P2-view drawing never writes it. The range differs from tick 96 to the end. Yet the
+checks agree from 96 to 1200 and again after 1920. So the sim hash does not read that range: if it did, every check
+from 96 on would differ.
+
+No part of the hash points there either. The pvars of both layouts are at 0x8731c0 and 0x1d2ad80 (the `[level]` lines).
+The moby records are at 0x86f1c0 and 0x1cec780. The kList ranges and the collision's ranges are overlay addresses in
+0x13c..0x197xxx.
+
+So the dumps' one difference is a drawing buffer (each view its own, as expected). The bytes the checks of 1260..1920
+disagree on are **outside EE memory**: player 2's context (`g.ctx`, the "p2:" parts, held on the host side while
+player 1 runs) or the native collision state (the "coll" part). A RAM dump cannot show either. This fits the earlier
+suspect (section 44): the arrival camera reads own-view leftovers, and player 2's camera ranges are in its context.
+
+`RAC1_NET_PARTS=<from>-<to>` (dev_net_play) logs `[multihero] parts (tick, frame N; layout...)` at each checksum tick in
+the window, at that tick on every machine. The "out of sync" parts line comes when the other machine's hash arrives,
+which is a different tick on each machine, so it cannot be compared. The parts line now also prints the moby layout,
+the particle pool and the game mode.
+
+Rerun requested: net pv1 `GOTO=2@600`, guest on own view, `RAC1_NET_PARTS=1200-1980` on both machines; the parts lines
+of both logs (14 lines each).

@@ -401,6 +401,23 @@ void watch_at_tick(uint32_t tick) {
                 rd(0x0015ffd8u), rd(0x0015ffe0u), rd(0x0015ffdcu), rd(0x0015ffe8u));
 }
 
+// testing: RAC1_NET_PARTS=<from>-<to> logs the two heroes' sim hash by part (dev_multi_hero_log_parts) at each checksum
+// tick in that window, at the tick itself on every machine (the "out of sync" parts line comes when the other's hash
+// arrives, a different tick on each machine): the part that differs, side by side, including the parts no RAM dump
+// shows (player 2's context, kept outside EE memory while player 1 runs)
+bool parts_due(uint32_t tick) {
+    static bool read = false;
+    static uint32_t from = 1, to = 0;
+    if (!read) {
+        read = true;
+        if (const char* e = std::getenv("RAC1_NET_PARTS"); e != nullptr && std::strchr(e, '-') != nullptr) {
+            from = static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
+            to = static_cast<uint32_t>(std::strtoul(std::strchr(e, '-') + 1, nullptr, 10));
+        }
+    }
+    return tick >= from && tick <= to;
+}
+
 bool transfer_quiet() {
     return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
 }
@@ -740,9 +757,12 @@ bool dev_net_game_frame(unsigned long long game_frame) {
         g.hashed_tick = g.last_tick;
         dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
         watch_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_WATCH)
-        if (ls.checksum_due(static_cast<uint32_t>(g.last_tick)))  // (two heroes: the simulation's hash, each machine draws its own view)
+        if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) {  // (two heroes: the simulation's hash, each machine draws its own view)
+            if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))  // (testing: RAC1_NET_PARTS)
+                dev_multi_hero_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
             ls.report_checksum(static_cast<uint32_t>(g.last_tick),
                                g.driver == NetDriver::kHeroes ? dev_multi_hero_sim_hash() : state_hash());
+        }
     }
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);  // (this machine's other local players: idle; one pad here)

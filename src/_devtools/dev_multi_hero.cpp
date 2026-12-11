@@ -2085,7 +2085,9 @@ uint64_t dev_multi_hero_sim_hash() {
 
 void dev_multi_hero_log_parts(const char* why, unsigned long long frame) {
     const Parts p = sim_parts(32);
-    std::fprintf(stderr, "[multihero] parts (%s, frame %llu):", why, frame);
+    std::fprintf(stderr, "[multihero] parts (%s, frame %llu; mobys %06x..%06x spawned %06x pvars %06x, particles %06x high %d, mode %d):",
+                 why, frame, lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), lwu(OV(0x0015ffdc)), lwu(OV(0x0015ffe8)),
+                 lwu(OV(0x0016016c)), lw(OV(0x00160174)), lw(OV(0x0015f5c4)));
     for (size_t i = 0; i < p.names.size(); ++i) std::fprintf(stderr, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
     std::fprintf(stderr, "\n");
 }
