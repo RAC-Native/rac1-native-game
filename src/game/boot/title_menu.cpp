@@ -28,6 +28,7 @@ struct MenuProbe {
     uint32_t frames = 0;    // frames on it
     bool printed = false;   // printed for this page
     bool sets_printed = false;
+    bool sweep_done = false;  // every animation's first and last frame boxes printed (once)
 };
 MenuProbe g_probe;
 constexpr FrConst<0x001d5bf0u> MS{};     // the menu's block (the overlays' 0x1b9cf0)
@@ -130,6 +131,8 @@ void title_menu_close() {
     sw(MS + 0x14, 2);
 }
 
+static void menu_probe_sweep();  // (testing: below)
+
 // The main menu's frame (mode 3): the closing countdown then back to the title (mode 0), the
 // start of a state, the memory card's screens asked (0x15eeb4 & 1), a page change (12 frames of
 // the mobys' animations), the widgets' updates and the focus change, the mobys, the closing.
@@ -223,6 +226,7 @@ void title_menu_update() {
             if (lwu(g + 8) != 0) menu_widget_call(lwu(g + 8), g, 1);
         }
     }
+    menu_probe_sweep();  // testing: RAC1_MENU_PROBE's animation sweep (reads only: the moby put back)
     moby_update_visible();
     if (lw(MS + 0xc) != 0) title_menu_close();
 }
@@ -260,6 +264,40 @@ int32_t title_nop_focus(uint32_t) { return 0; }
 // one moby list call, each slot's moby), the camera, each widget's box from its moby, the widgets
 // drawn into textures and copied (flag 2 before the mobys' flush, the others after), the panels.
 // orig: front:0x002196b8
+// orig: (none) — testing: RAC1_MENU_PROBE's sweep, once the root page was printed: slot 2's moby posed at the first and
+// the last frame of each of its class's animations, its panel's box projected as title_menu_draw does, printed; the moby's
+// first 0x100 bytes and its corners block put back after (the frame's own update then poses it as before)
+static void menu_probe_sweep() {
+    if (!g_probe.printed || g_probe.sweep_done || g_probe.page != static_cast<uint32_t>(ROOT)) return;
+    g_probe.sweep_done = true;
+    const uint32_t m = lwu(MOBYS + 2 * 4);
+    if (m == 0) return;
+    const uint32_t d = lwu(m + 0x78), cls = lwu(m + 0x24);
+    uint32_t saved[0x40], saved_d[0x18];
+    for (uint32_t i = 0; i < 0x40; ++i) saved[i] = lwu(m + i * 4);
+    for (uint32_t i = 0; i < 0x18; ++i) saved_d[i] = lwu(d + i * 4);
+    const uint32_t box = ee_stack_alloc(0x60);
+    for (uint32_t set = 0; set < 0x30; ++set) {
+        const uint32_t seq = lwu(cls + 0x48 + set * 4);
+        if (seq == 0) continue;
+        const int32_t n = lbu(seq + 0x10);
+        std::printf("[menu] set 0x%02x frames %d:", set, n);
+        for (int32_t f : {0, n - 1}) {
+            moby_set_anim(m, set, f);
+            menu_moby_corners(m);
+            lq_sq(box, d);
+            lq_sq(box + 0x10, d + 0x30);
+            menu_box_project(box, box + 0x10, box + 0x20, box + 0x24, box + 0x28, box + 0x2c);
+            std::printf("  f%d box %d %d %d x %d", f, lw(box + 0x28) + 1, lw(box + 0x2c) + 1, lw(box + 0x20), lw(box + 0x24));
+        }
+        std::printf("\n");
+    }
+    ee_stack_free(0x60);
+    for (uint32_t i = 0; i < 0x40; ++i) sw(m + i * 4, saved[i]);
+    for (uint32_t i = 0; i < 0x18; ++i) sw(d + i * 4, saved_d[i]);
+    std::fflush(stdout);
+}
+
 // orig: (none) — testing: RAC1_MENU_PROBE's lines (above), at the boxes' placing of title_menu_draw
 static void menu_probe(uint32_t page) {
     static const bool on = [] {
