@@ -26,6 +26,8 @@ struct Lobby {
     bool lan = true, use_relay = true, pause = true, ready = false;
     bool drop_in = true;    // the sessions offer drop-in (a joiner may join a running game; RAC1_NET_DROP_IN=0: off)
     bool open_now = false;  // "Open this game": the host starts alone at once, friends drop in (multiplayer-menus.md U1)
+    bool open_free = false; // "Open to friends" in free mode (each their own game, progress shared: driver 3) instead of
+                            // together (two heroes, driver 2) (multiplayer-menus.md U5)
     int rejoin = 0;         // how this machine last joined (1 the address, 2 the code): joined again the same way once on
                             // the host's level, after a refusal for its level (multiplayer-menus.md U2)
     int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (net_play.h)

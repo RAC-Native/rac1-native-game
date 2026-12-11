@@ -4,11 +4,15 @@
 #include "net_play.h"
 
 #include <imgui.h>
+#include <platform/platform.h>
+#include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -54,10 +58,12 @@ const char* state_text(LobbyState s) {
     return "";
 }
 
+void recent_add(bool code, const std::string& what);  // (U5, below)
+
 void do_open() {
     Lobby& p = lobby();
     open_this_game(p);
-    std::printf("[mp] the Multiplayer page: Open to friends\n");
+    std::printf("[mp] the Multiplayer page: Open to friends (%s)\n", p.open_free ? "free: each their own game" : "together");
     std::fflush(stdout);
 }
 void do_close_or_leave() {
@@ -73,9 +79,91 @@ void do_join(const char* address) {
     Lobby& p = lobby();
     std::snprintf(p.address, sizeof p.address, "%s", address);
     join_typed_address(p);
+    recent_add(false, p.address);
     std::printf("[mp] the Multiplayer page: Join %s\n", address);
     std::fflush(stdout);
 }
+// ---- U5: this machine's multiplayer settings and its recent games (multiplayer-menus.md U5) ----
+// <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "recent code <code>",
+// "recent address <address>" (the last five joined, newest first). RAC1_NET_NAME / RAC1_NET_RELAY still win.
+struct Recent {
+    bool code = false;  // a code, else an address
+    std::string what;
+};
+std::vector<Recent> g_recent;
+bool g_prefs_read = false;
+
+std::filesystem::path prefs_file() {
+    if (const char* f = std::getenv("RAC1_MP_FILE")) return f;
+    if (const std::filesystem::path d = platform::config_dir(); !d.empty()) return d / "multiplayer.txt";
+    return "multiplayer.txt";
+}
+void prefs_write() {
+    const Lobby& p = lobby();
+    const std::filesystem::path f = prefs_file();
+    std::error_code ec;
+    if (f.has_parent_path()) std::filesystem::create_directories(f.parent_path(), ec);
+    std::ofstream o(f);
+    if (!o) return;
+    o << "# RAC1 multiplayer: the Multiplayer page's settings and recent games\n";
+    o << "name " << p.name << "\n";
+    if (p.relay[0] != 0) o << "relay " << p.relay << "\n";
+    for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
+}
+void prefs_read() {
+    if (g_prefs_read) return;
+    g_prefs_read = true;
+    Lobby& p = lobby();
+    std::ifstream in(prefs_file());
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const size_t sp = line.find(' ');
+        if (sp == std::string::npos) continue;
+        const std::string key = line.substr(0, sp), value = line.substr(sp + 1);
+        if (key == "name" && std::getenv("RAC1_NET_NAME") == nullptr && !value.empty()) std::snprintf(p.name, sizeof p.name, "%s", value.c_str());
+        else if (key == "relay" && std::getenv("RAC1_NET_RELAY") == nullptr) std::snprintf(p.relay, sizeof p.relay, "%s", value.c_str());
+        else if (key == "recent" && g_recent.size() < 5) {
+            const size_t sp2 = value.find(' ');
+            if (sp2 == std::string::npos) continue;
+            const std::string kind = value.substr(0, sp2), what = value.substr(sp2 + 1);
+            if ((kind == "code" || kind == "address") && !what.empty()) g_recent.push_back({kind == "code", what});
+        }
+    }
+}
+void recent_add(bool code, const std::string& what) {
+    if (what.empty()) return;
+    g_recent.erase(std::remove_if(g_recent.begin(), g_recent.end(), [&](const Recent& r) { return r.code == code && r.what == what; }),
+                   g_recent.end());
+    g_recent.insert(g_recent.begin(), {code, what});
+    if (g_recent.size() > 5) g_recent.resize(5);
+    prefs_write();
+}
+void do_join_code(const char* code) {
+    Lobby& p = lobby();
+    std::snprintf(p.code, sizeof p.code, "%s", code);
+    join_typed_code(p);
+    recent_add(true, p.code);
+    std::printf("[mp] the Multiplayer page: Join code %s\n", p.code);
+    std::fflush(stdout);
+}
+// the n-th game the LAN list shows (joined by its address: a refusal for the level joins it again the same way, U2)
+void do_join_lan(size_t n) {
+    Lobby& p = lobby();
+    const std::vector<LanServer>& lan = p.lobby->lan();
+    if (n >= lan.size() || !lan[n].compatible || lan[n].full()) {
+        std::printf("[mp] the Multiplayer page: no LAN game %zu to join (%zu listed)\n", n, lan.size());
+        std::fflush(stdout);
+        return;
+    }
+    const std::string at = lan[n].address.to_string();
+    std::snprintf(p.address, sizeof p.address, "%s", at.c_str());
+    join_typed_address(p);
+    recent_add(false, at);
+    std::printf("[mp] the Multiplayer page: Join the LAN game %s\n", at.c_str());
+    std::fflush(stdout);
+}
+
 void do_kick(uint8_t member) {
     Lobby& p = lobby();
     const bool ok = p.lobby->kick(member);
@@ -115,7 +203,11 @@ void script_step(unsigned long long frames) {
         std::fflush(stdout);
         if (pr.action == "open") g_open = true;
         else if (pr.action == "close") g_open = false;
-        else if (pr.action == "host") do_open();
+        else if (pr.action == "host") lobby().open_free = false, do_open();
+        else if (pr.action == "host-free") lobby().open_free = true, do_open();
+        else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
+        else if (pr.action.rfind("lan:", 0) == 0) do_join_lan(std::strtoul(pr.action.c_str() + 4, nullptr, 10));
+        else if (pr.action == "lan-on") lobby().lobby->browse_lan(true);
         else if (pr.action == "leave") do_close_or_leave();
         else if (pr.action.rfind("join:", 0) == 0) do_join(pr.action.c_str() + 5);
         else if (pr.action.rfind("kick:", 0) == 0) do_kick(static_cast<uint8_t>(std::atoi(pr.action.c_str() + 5)));
@@ -132,10 +224,11 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     static const bool auto_lobby = std::getenv("RAC1_NET_AUTO") != nullptr;
     if (!g_lobby_pumped && !auto_lobby) lobby_frame();
     g_lobby_pumped = false;
+    prefs_read();
     script_step(game_frame);
     // (the packet's buttons are pressed-low: byte 0 bit 0 is Select)
     const bool select = (packet[0] & 0x01) == 0;
-    if (select && !g_select_was && (game_mode == 3 || g_open)) {
+    if (select && !g_select_was && (game_mode == 3 || game_mode == -1 || g_open)) {  // (the pause menu, the title: U5)
         g_open = !g_open;
         std::printf("[mp] the Multiplayer page %s\n", g_open ? "opened" : "closed");
         std::fflush(stdout);
@@ -148,6 +241,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
 }
 
 void page_draw() {
+    prefs_read();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
     if (!g_open) return;
     Lobby& p = lobby();
@@ -172,14 +266,78 @@ void page_draw() {
     ImGui::Spacing();
 
     const float w = ImGui::GetContentRegionAvail().x;
-    if (st == LobbyState::kIdle || st == LobbyState::kEnded) {
-        if (ImGui::Button("Open to friends", ImVec2(w, 0))) do_open();
-        ImGui::TextDisabled("Friends join while you play (up to 4 players).");
-        ImGui::Spacing();
+    const bool idle = st == LobbyState::kIdle || st == LobbyState::kEnded;
+    l.browse_lan(idle);  // (the LAN list while nothing is joined, U5)
+    if (idle) {
+        const bool title = boot_active();
+        if (!title) {  // (opening needs a game running: the pause menu's page)
+            int mode = p.open_free ? 1 : 0;
+            ImGui::RadioButton("Together", &mode, 0);
+            ImGui::SameLine();
+            ImGui::RadioButton("Free (each their own game)", &mode, 1);
+            p.open_free = mode == 1;
+            if (ImGui::Button("Open to friends", ImVec2(w, 0))) do_open();
+            ImGui::TextDisabled(p.open_free ? "Friends play their own planets; what anyone unlocks is unlocked for all."
+                                            : "Friends join your world while you play (up to 4 players).");
+            ImGui::Spacing();
+        }
+        // join with a code (a relay's game) or an address
+        ImGui::TextUnformatted("Join with code");
         ImGui::SetNextItemWidth(w * 0.65f);
-        ImGui::InputText("##mp_address", p.address, sizeof p.address);
+        ImGui::InputTextWithHint("##mp_code", "K7QM-2XA", p.code, sizeof p.code, ImGuiInputTextFlags_CharsUppercase);
         ImGui::SameLine();
-        if (ImGui::Button("Join address", ImVec2(-1, 0))) do_join(p.address);
+        if (ImGui::Button("Join##code", ImVec2(-1, 0)) && p.code[0] != 0) do_join_code(p.code);
+        ImGui::SetNextItemWidth(w * 0.65f);
+        ImGui::InputTextWithHint("##mp_address", "address[:port]", p.address, sizeof p.address);
+        ImGui::SameLine();
+        if (ImGui::Button("Join address", ImVec2(-1, 0)) && p.address[0] != 0) do_join(p.address);
+        // the LAN's games (LanBrowser): a running game is not greyed (drop-in joins it)
+        ImGui::Spacing();
+        ImGui::TextUnformatted("LAN games");
+        const std::vector<LanServer>& lan = l.lan();
+        if (lan.empty()) ImGui::TextDisabled("Looking on the LAN...");
+        for (size_t i = 0; i < lan.size(); ++i) {
+            const LanServer& g = lan[i];
+            ImGui::PushID(static_cast<int>(1000 + i));
+            const std::string name = g.info.empty() ? g.address.to_string() : std::string(g.info.begin(), g.info.end());
+            const char* why = !g.compatible ? "Another version" : g.full() ? "Full" : nullptr;
+            if (why) ImGui::TextDisabled("%s  %u / %u  (%s)", name.c_str(), g.players, g.max_players, why);
+            else ImGui::Text("%s  %u / %u  %llu ms", name.c_str(), g.players, g.max_players, static_cast<unsigned long long>(g.rtt_us / 1000));
+            if (!why) {
+                ImGui::SameLine(w - 60);
+                if (ImGui::SmallButton("Join")) do_join_lan(i);
+            }
+            ImGui::PopID();
+        }
+        if (!g_recent.empty()) {
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Recent");
+            for (size_t i = 0; i < g_recent.size(); ++i) {
+                ImGui::PushID(static_cast<int>(2000 + i));
+                const Recent r = g_recent[i];  // (a copy: joining reorders the list)
+                ImGui::Text("%s  %s", r.code ? "code" : "address", r.what.c_str());
+                ImGui::SameLine(w - 60);
+                if (ImGui::SmallButton("Join")) {
+                    if (r.code) do_join_code(r.what.c_str());
+                    else do_join(r.what.c_str());
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::Spacing();
+        if (ImGui::CollapsingHeader("Settings")) {
+            ImGui::SetNextItemWidth(w * 0.6f);
+            if (ImGui::InputText("Your name", p.name, sizeof p.name, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit())
+                prefs_write();
+            ImGui::SetNextItemWidth(w * 0.6f);
+            if (ImGui::InputTextWithHint("Relay", "@host[:port] (empty: the project's)", p.relay, sizeof p.relay,
+                                         ImGuiInputTextFlags_EnterReturnsTrue) ||
+                ImGui::IsItemDeactivatedAfterEdit())
+                prefs_write();
+        }
+        // what this machine's player brings (multi-hero.md M3): the game in place's weapons, ammo, bolts and health
+        ImGui::TextDisabled(title ? "You bring a new player. To bring a save's weapons and bolts, load it, then join from the pause menu (Select)."
+                                  : "You bring this game's weapons, ammo, bolts and health.");
     } else {
         if (l.is_host()) {
             const std::string code = l.code();

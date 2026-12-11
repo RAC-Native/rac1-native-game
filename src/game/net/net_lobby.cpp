@@ -67,7 +67,8 @@ Lobby& lobby() {
     return p;
 }
 
-// "Open this game" (U1, the Online tab's button and the pause menu's page): two heroes, drop-in, up to 4; started alone once hosting (lobby_frame)
+// "Open this game" (U1, the Online tab's button and the pause menu's page): two heroes (or free mode: p.open_free, U5),
+// drop-in, up to 4; started alone once hosting (lobby_frame)
 void open_this_game(Lobby& p) {
     p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, true));
     HostOptions o;
@@ -77,7 +78,7 @@ void open_this_game(Lobby& p) {
     o.lan = p.lan;
     o.relay = p.use_relay && p.relay[0] != 0;
     o.host_can_pause = p.pause;
-    o.game_settings = settings_of(2, true);
+    o.game_settings = settings_of(p.open_free ? 3 : 2, true);  // (NetDriver::kFree / kHeroes)
     net_play_stop();
     p.lobby->host(o, now_us());
     p.ready = false;

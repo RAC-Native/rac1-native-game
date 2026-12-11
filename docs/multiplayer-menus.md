@@ -266,3 +266,33 @@ the debug menu's frame. Fixed: when no `lobby_frame` ran since the last game fra
 `RAC1_NET_AUTO`, which drives the same lobby its own way). (p2) windowed open / host / close / join in turn, each
 logged, A joined the running game, 0 desyncs, 59.9-60 fps; no screen grab possible on the PC (Daino looks by hand).
 
+
+### U5, first form: the Multiplayer page on the title, joining by code, LAN, recent (2026-12-11)
+
+The same overlay page (`mp_page.cpp`) now opens on the title too (Select or F4 while the boot shows its menu), and its
+"not connected" view is the main menu's Multiplayer page of section 2:
+- **Join with code** (typed, upper case) and **Join address**;
+- **LAN games**: the `LanBrowser` list (the lobby browses while nothing is joined), name, players `n / max`, ping; a game
+  of another version or full is greyed with its reason; a running game is not (drop-in joins it);
+- **Recent**: the last five codes and addresses joined, newest first;
+- **Settings**: the player's name and the relay (`@host[:port]`, empty: the project's);
+- in the pause menu only (a game must run to be opened): **Together** or **Free (each their own game)**, then **Open to
+  friends**. Free opens with driver 3 (multiplayer-modes.md 12), together with the two heroes as before.
+
+A guest joining from the title goes to the host's planet by itself (U2) and brings a new player; to bring a save's
+weapons and bolts, the player loads the save and joins from the pause menu's page (its own game's part, multi-hero.md
+M3). Choosing the save on the page itself (the Load Game page reused, section 2) is the next step: it needs the save's
+player part read from the card's image, without loading the game.
+
+The settings and the recent list: `<config>/multiplayer.txt` (`~/.config/rac1-native/` on Linux; `RAC1_MP_FILE`
+instead): `name`, `relay`, `recent code|address <what>` lines. `RAC1_NET_NAME` / `RAC1_NET_RELAY` still win.
+
+Testing, new `RAC1_MP_PAGE_SCRIPT` actions: `host-free` (open in free mode), `code:<code>` (join with a code),
+`lan-on` (browse the LAN now), `lan:<n>` (join the n-th LAN game listed).
+
+Runs requested:
+- (u5a) headless: host `RAC1_MP_PAGE_SCRIPT=600:host`; guest started on the title with
+  `RAC1_MP_PAGE_SCRIPT=200:lan-on,400:lan:0` (and `RAC1_MP_FILE=/tmp/mp_guest.txt`): the guest finds the host on the
+  LAN, goes to its planet, joins (0 desyncs); its file then holds `recent address ...`.
+- (u5b) as u5a with the host's `600:host-free`: both in free mode (`[free]` lines, the directory of 12.5).
+- (u5c) windowed with `--debug-tools`: on the title press Select: the page with the LAN list; Daino looks by hand.
