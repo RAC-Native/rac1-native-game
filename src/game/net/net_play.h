@@ -52,7 +52,9 @@ inline NetDriver net_driver_of(uint8_t v) {
 // 14), every machine keeps four slots from the start
 // `independent` (free only, the setting byte 3, docs/multiplayer-modes.md 16): each machine its own campaign, nothing
 // shared (no Progress, no rooms): the players see each other in the lobby and the directory only
-void net_play_start(rac::net::Session& session, NetDriver driver, bool drop_in = false, bool independent = false);
+// `synced` (heroes only, the setting byte 4): synced mode's rules (players_synced_rules: one inventory, the countdown)
+void net_play_start(rac::net::Session& session, NetDriver driver, bool drop_in = false, bool independent = false,
+                    bool synced = false);
 void net_play_stop();
 bool net_play_active();
 // docs/multiplayer-menus.md U2: a guest whose host is on another level goes there by itself (RAC1_NET_TRAVEL=0: off, it

@@ -340,14 +340,17 @@ void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
 // one copy: a pickup by anyone fills it, a weapon bought by anyone is everyone's. Each player keeps its own hero (the
 // held weapon is in the hero block), health and quick-select ring (part 4). Over the network every machine must set
 // it alike (the lobby's mode setting comes with the menus)
+// (S3: also set by players_synced_rules, from the menus' Co-op: local, or the session's setting byte 4; the variable
+// wins over it when set)
+constexpr unsigned long long kSyncedCountdown = 600;  // (10 s at 60 frames: S3's default, as S2's runs)
+int g_items_shared = -1;  // -1 not read yet
 bool items_shared() {
-    static const bool shared = [] {
+    if (g_items_shared < 0) {
         const char* v = std::getenv("RAC1_MULTIHERO_SHARED");
-        const bool on = v != nullptr && std::atoi(v) != 0;
-        if (on) std::fprintf(stderr, "[multihero] one inventory and bolts for every player (RAC1_MULTIHERO_SHARED)\n");
-        return on;
-    }();
-    return shared;
+        g_items_shared = v != nullptr && std::atoi(v) != 0 ? 1 : 0;
+        if (g_items_shared) std::fprintf(stderr, "[multihero] one inventory and bolts for every player (RAC1_MULTIHERO_SHARED)\n");
+    }
+    return g_items_shared != 0;
 }
 bool shared_part(uint8_t part) { return items_shared() && (part == 1 || part == 2 || part == 3 || part == 5); }
 
@@ -3155,9 +3158,26 @@ void players_local(int players, int layout) {
         p.joystick = -1;  // (the n-th gamepad present: player 2 the second; G3b chooses)
     }
     if (g.on != 1) turn_on("the main menu's Local");
+    players_synced_rules(true, "the main menu's Local");  // (S3: Local is synced mode: one inventory, the death countdown)
     static constexpr const char* kLayouts[] = {"side by side", "top and bottom", "grid"};
     std::fprintf(stderr, "[multihero] the main menu's Local: %d players on this machine, split %s\n", players,
                  kLayouts[rac1::g_split_layout]);
+}
+
+void players_synced_rules(bool on, const char* why) {
+    // (the variables, when set, win: a run's own choice; S3, docs/multiplayer-modes.md 11. Off: the variables' again, so
+    // a session after a Co-op one does not keep its rules)
+    if (std::getenv("RAC1_MULTIHERO_SHARED") == nullptr) g_items_shared = on ? 1 : 0;
+    if (const char* v = std::getenv("RAC1_MULTIHERO_COUNTDOWN"); v == nullptr) g.countdown = on ? kSyncedCountdown : 0;
+    if (!on && !items_shared() && g.countdown == 0) return;  // (nothing to tell)
+    std::fprintf(stderr, "[multihero] synced mode's rules (%s): one inventory and bolts %s, death countdown %llu frames\n", why,
+                 items_shared() ? "on" : "off", g.countdown);
+}
+
+int players_down_left(int player) {
+    if (player < 1 || player > kMaxPlayers || g.countdown == 0 || g.down_at[player] == 0) return -1;
+    const unsigned long long since = g.game_frame - g.down_at[player];
+    return since >= g.countdown ? 0 : static_cast<int>(g.countdown - since);
 }
 
 int players_local_count() { return g.on == 1 && rac1::g_split_views >= 2 ? static_cast<int>(g.ex.size()) + 1 : 0; }

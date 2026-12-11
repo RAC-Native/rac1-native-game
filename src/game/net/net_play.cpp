@@ -1453,7 +1453,7 @@ void net_play_at_exit() {
     }
 }
 
-void net_play_start(Session& session, NetDriver driver, bool drop_in, bool independent) {
+void net_play_start(Session& session, NetDriver driver, bool drop_in, bool independent, bool synced) {
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
@@ -1486,6 +1486,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
         g.phase = Phase::kFree;
         return;
     }
+    if (driver == NetDriver::kHeroes) players_synced_rules(synced, synced ? "the session's Co-op" : "a session without them");  // (S3: before any placing)
     LockstepConfig c;
     c.input_size = kRecord;
     c.delay = 3;

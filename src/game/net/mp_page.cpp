@@ -723,6 +723,29 @@ void paused_draw() {
     d->AddText(ImGui::GetFont(), size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.95f, 0.90f, 0.75f, 1.0f)), b);
 }
 
+// S3 (docs/multiplayer-modes.md 11): synced mode's death countdown shown to everyone, one line per player down, under
+// the other banners. Read from the players' state only (players_down_left): nothing of the game is changed
+void down_draw() {
+    float y = ImGui::GetIO().DisplaySize.y * 0.08f;
+    for (int p = 1; p <= 4; ++p) {
+        const int left = players_down_left(p);
+        if (left < 0) continue;
+        char b[128];
+        const int s = (left + 59) / 60;
+        if (const std::string n = net_play_hero_name(p); !n.empty()) std::snprintf(b, sizeof b, txt(Txt::kDownName), n.c_str(), s);
+        else std::snprintf(b, sizeof b, txt(Txt::kDownPlayer), p, s);
+        ImDrawList* d = ImGui::GetForegroundDrawList();
+        const ImGuiIO& io = ImGui::GetIO();
+        const float size = ImGui::GetFontSize() * 1.2f, pad = 10.0f;
+        const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
+        const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, y), z(a.x + ts.x + 2 * pad, a.y + ts.y + pad);
+        d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.10f, 0.03f, 0.03f, 0.82f)), 8.0f);
+        d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.95f, 0.35f, 0.25f, 0.70f)), 8.0f);
+        d->AddText(ImGui::GetFont(), size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(1.0f, 0.88f, 0.80f, 1.0f)), b);
+        y = z.y + 6.0f;
+    }
+}
+
 }  // namespace
 
 void page_draw() {
@@ -730,6 +753,7 @@ void page_draw() {
     banners_step(*lobby().lobby);
     banners_draw();
     paused_draw();
+    down_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
     // (Circle, Triangle (the game's own back) or Escape backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
     if (!ImGui::GetIO().WantTextInput &&

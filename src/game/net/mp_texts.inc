@@ -76,6 +76,8 @@ RAC1_MP_TXT(kWordFailed, "Joining failed.", "Échec de la connexion.", "Beitritt
 RAC1_MP_TXT(kPausedByHost, "Paused by the host", "Pause demandée par l'hôte", "Vom Host pausiert", "Pausa del anfitrión", "In pausa dall'host")
 RAC1_MP_TXT(kPausedByPlayer, "Paused by player %d", "Pause demandée par le joueur %d", "Von Spieler %d pausiert", "Pausa del jugador %d", "In pausa dal giocatore %d")
 RAC1_MP_TXT(kPausedByName, "Paused by %s", "Pause demandée par %s", "Von %s pausiert", "Pausa de %s", "In pausa da %s")
+RAC1_MP_TXT(kDownName, "%s is down: back in %d s", "%s est à terre : de retour dans %d s", "%s ist am Boden: zurück in %d s", "%s ha caído: vuelve en %d s", "%s è a terra: torna tra %d s")
+RAC1_MP_TXT(kDownPlayer, "Player %d is down: back in %d s", "Le joueur %d est à terre : de retour dans %d s", "Spieler %d ist am Boden: zurück in %d s", "El jugador %d ha caído: vuelve en %d s", "Il giocatore %d è a terra: torna tra %d s")
 RAC1_MP_TXT(kTitleScreen, "the title screen", "l'écran titre", "dem Titelbild", "la pantalla de título", "la schermata del titolo")
 RAC1_MP_TXT(kRoomPaused, "PAUSE", "PAUSE", "PAUSE", "PAUSA", "PAUSA")
 RAC1_MP_TXT(kRoomPausedHelp, "The world goes on: your friends keep playing, and your hero waits where it stands.", "Le monde continue : vos amis jouent toujours, et votre héros attend sur place.", "Die Welt läuft weiter: deine Freunde spielen weiter, dein Held wartet, wo er steht.", "El mundo sigue: tus amigos siguen jugando y tu héroe espera donde está.", "Il mondo va avanti: i tuoi amici continuano a giocare e il tuo eroe aspetta dov'è.")

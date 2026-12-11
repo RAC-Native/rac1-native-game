@@ -322,6 +322,29 @@ The game list has 47 items, the level list 11 (each in 20 level copies). What ch
 
 Still missing: a gold bolt and a purchase (Daino's hand-played run), to find the gold bolts' and the items' rows.
 
+### S3: synced mode's rules from the menus (2026-12-11)
+
+Until now S1 (one inventory) and S2 (the countdown) were switches for runs only, so the menus' Co-op played with
+neither. Now the menus' Co-op is synced mode, as Daino asked:
+
+- `players_synced_rules(on, why)` (players.cpp): one inventory and bolts on, the death countdown 600 frames (10 s).
+  `RAC1_MULTIHERO_SHARED` and `RAC1_MULTIHERO_COUNTDOWN`, when set, still win. Off puts the variables' values back,
+  so a later session does not keep the rules.
+- Over the network: setting byte 4 = 1 (`settings_of(driver, drop_in, synced)`, `synced_of`), given by "Open this
+  game" in Co-op (the pause menu, the main menu's Host co-op). `net_play_start(..., synced)` sets the rules on every
+  machine before any player is placed, so they agree. The scripted runs' heroes keep byte 4 at 0 (`RAC1_NET_SYNCED=1`
+  turns it on), so earlier runs are unchanged.
+- Locally: the main menu's Local turns the rules on.
+- On screen (mp_page `down_draw`): "NAME is down: back in N s" (or "Player N ..."), one line per player down, for
+  everyone, in 5 languages. It only reads `players_down_left`.
+- Log: `[multihero] synced mode's rules (why): one inventory and bolts on, death countdown 600 frames`.
+
+Runs: (s3a) net headless heroes with `RAC1_NET_SYNCED=1` on the host, `RAC1_MULTIHERO_KILL=2:<n>:die`: the rules line
+on both machines, player 2 back after 600 frames, one bolts count for both, 0 desyncs; (s3b) the same without
+`RAC1_NET_SYNCED`: no rules line, as before; (s3c) windowed, Daino: main menu > Multiplayer > Online > Host co-op, a
+guest joins, one player dies: the countdown line on both windows; Local 2 players: the same in split screen; (s3d)
+single player's hash as before.
+
 ## 12. F3: free mode on rac1, first form (design, 2026-12-11)
 
 F3's proof (section 9): two machines on two planets; a gold bolt got on one is in the other's memory, its pause menu

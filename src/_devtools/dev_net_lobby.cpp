@@ -249,7 +249,7 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
         // (the host's driver its own; a guest's the host's setting)
         net_play_start(*l.session(), g_auto.driver != 0 ? net_driver_of(static_cast<uint8_t>(g_auto.driver == kIndependentDriver ? 3 : g_auto.driver))
                                      : l.game_settings().empty() ? NetDriver::kHost : net_driver_of(l.game_settings()[0]),
-                       drop_in_of(l.game_settings()), independent_of(l.game_settings()));
+                       drop_in_of(l.game_settings()), independent_of(l.game_settings()), synced_of(l.game_settings()));
         g_auto.started = true;
         return true;  // (the play's own hook holds the frame from here: the state transfer first)
     }

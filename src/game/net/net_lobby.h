@@ -58,6 +58,8 @@ bool drop_in_of(const std::vector<uint8_t>& gs);
 // settings_of's `driver` for free mode's independent form (byte 0 3, byte 3 1: multiplayer-modes.md 16)
 constexpr int kIndependentDriver = 4;
 bool independent_of(const std::vector<uint8_t>& gs);
+std::vector<uint8_t> settings_of(int driver, bool drop_in, bool synced);  // (byte 4: synced mode's rules, S3)
+bool synced_of(const std::vector<uint8_t>& gs);
 rac::net::LobbyConfig lobby_config(const char* relay, bool drop_in);
 rac::net::LobbyConfig lobby_config(const char* relay);
 

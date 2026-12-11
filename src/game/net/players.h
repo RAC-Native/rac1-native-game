@@ -56,6 +56,12 @@ void players_frame(unsigned long long game_frame);
 // `own`: each machine draws its own player's view and HUD unless RAC1_MULTIHERO_NET_VIEW / RAC1_MULTIHERO_HUD say
 // otherwise (a drop-in game, docs/multiplayer-menus.md 5); false: player 1's unless they say "own"
 void players_net(int local_player, int players = 2, bool own = false);
+// synced mode's rules (docs/multiplayer-modes.md 11, S3): one inventory and bolts (S1) and the death countdown (S2, 600
+// frames), unless RAC1_MULTIHERO_SHARED / RAC1_MULTIHERO_COUNTDOWN say otherwise. Every machine of a session alike:
+// from the session's setting byte 4 (net_play_start), and the main menu's Local. Before the players are placed
+void players_synced_rules(bool on, const char* why);
+// a player down in the countdown: the game frames until it is back (0: at the next check), -1 not down or no countdown
+int players_down_left(int player);
 // player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
 void players_net_packet(int player, const uint8_t packet[6]);
 // this machine's local player `local_index` (1..3; 0 is the host's own pad) over the network: its packet now, from its
