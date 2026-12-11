@@ -327,6 +327,20 @@ void mp_menu_page_leave(uint32_t cur, uint32_t to) {
     if (lwu(to + BUTTON_SLOT * 4) == HIDDEN_SET) sw(to + BUTTON_SLOT * 4, BUTTON_SET);
 }
 
+// orig: (none) — enhancement: G1, a page change of the main menu back from `cur` to `to` (title_menu_update, after the
+// mobys' animations are set to play back): coming back to the root page, the Multiplayer button's moby plays its row's
+// animation back to its place whatever page it comes from (a page further down than the root's own children, such as
+// Load Game's, left it posed off the screen: as the Updates and Exit buttons, graphics_menu_back)
+void mp_menu_page_back(uint32_t cur, uint32_t to, uint32_t mobys) {
+    if (!g_button || cur == 0 || to != static_cast<uint32_t>(ROOT_PAGE)) return;
+    if (lwu(ROOT_PAGE + 0x44 + BUTTON_SLOT * 4) != BUTTON) return;
+    const uint32_t m = lwu(mobys + BUTTON_SLOT * 4);
+    if (m == 0) return;
+    const uint32_t seq = lwu(lwu(m + 0x24) + 0x48 + BUTTON_SET * 4);
+    moby_set_anim(m, BUTTON_SET, static_cast<int32_t>(lbu(seq + 0x10)) - 1);
+    swc1(m + 0x58, -1.0f);
+}
+
 void mp_menu_set_hooks(const MpMenuHooks& h) { g_hooks = h; }
 bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != nullptr; }
 

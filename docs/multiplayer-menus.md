@@ -453,6 +453,10 @@ frame (the root's rows) to their last (its places); the root comes back by playi
   text "Multiplayer" in five languages) on Load Game's set 0x11; up / down go Load Game, Multiplayer, Options. Leaving
   the root forward, the page entered gets set 0x11 in slot 1 when it held it off the screen (0x01), so the button's box
   leaves with the others (`mp_menu_page_leave`), as Exit's slot 7 does.
+- **Coming back**: back to the root from any page, the button's moby is set to set 0x11's last frame and played back
+  (`mp_menu_page_back`, as Updates and Exit in `graphics_menu_back`). Without it, coming back from Load Game left the
+  row empty (PC run on ae69aac: slot 1 held at 0x11's off-screen pose, box -153,124), because a page below the root's
+  own children gives slot 1 its own set.
 - **The column**: each button's moby is raised (`mp_menu_title_frame`, before the mobys' update) so the six rows sit
   49.5 apart in a column centred on the 448 high screen (from y 83 with six rows; computed from the rows present). The
   lift is whole on the root page and nothing on the others, in between over a page change's 12 frames, so the boxes still
