@@ -3598,8 +3598,8 @@ bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why)
             from_save += a1 - a0;
         }
         std::string miss;
-        if (from_save == n) ++found;
-        else
+        if (from_save == n || (from_save != 0 && lacks.empty())) ++found;  // (the rest in no item: no save holds it)
+        if (from_save != n)
             miss = std::to_string(from_save) + " of 0x" + hex32(lo) + "+" + std::to_string(n) + " bytes from the save" +
                    (lacks.empty() ? std::string(" (the rest in no item of the game's save list)") : ";" + lacks);
         if (!miss.empty()) skipped += std::string("; ") + kList[i].what + ": " + miss + " (the bytes in place kept for the rest)";
@@ -3623,7 +3623,13 @@ void players_set_part(int player, const std::vector<uint8_t>& part) {
     if (player < 2 || player > kMaxPlayers) return;
     players_up_to(player);
     player_of(player)->part_in = part;
-    std::fprintf(stderr, "[multihero] player %d will start from its machine's own part (%zu bytes)\n", player, part.size());
+    int32_t bolts = -1, most = -1;  // (what it carries: u5d's check that a save's part is the one given)
+    part_read(part, [&](size_t i, const uint8_t* b) {
+        if (kList[i].part == 5) std::memcpy(&bolts, b, 4);
+        if (kList[i].part == 6) std::memcpy(&most, b, 4);
+    });
+    std::fprintf(stderr, "[multihero] player %d will start from its machine's own part (%zu bytes; bolts %d, health most %d)\n", player,
+                 part.size(), bolts, most);
 }
 
 // drop-in (docs/multi-hero-n.md 14): what of the extra players the simulation reads and EE memory does not hold, as it is

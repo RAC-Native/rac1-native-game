@@ -199,9 +199,11 @@ void do_join_lan(size_t n) {
 
 // "Choose your save" (U5): the player part this machine brings at its join, -1 the new player's (the bytes in place)
 int g_save_slot = -1;
+bool g_save_joined = false;  // a game joined with that part (its drop waits for it)
 std::string g_save_note;
 void do_choose_save(int slot) {
     g_save_note.clear();
+    g_save_joined = false;
     if (slot < 0) {
         g_save_slot = -1;
         players_set_own_part({});
@@ -544,11 +546,17 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     }
     {  // (the save chosen on the title is for the join it was made for: dropped once back offline in a game, not while U2
        // travels to the host's planet)
+        // Only once that join was made: a scripted guest (RAC1_NET_AUTO) on its way to the host's planet is offline in a
+        // game before it joins, and lost its save there (run u5d on 5507ab7: player 2 a new player's, bolts 0, health 4)
         Lobby& p = lobby();
         const LobbyState st = p.lobby->state();
-        if (g_save_slot >= 0 && game_mode != -1 && p.rejoin == 0 && (st == LobbyState::kIdle || st == LobbyState::kEnded) &&
-            !net_play_active()) {
+        if (g_save_slot >= 0 && !g_save_joined && net_play_status().playing) g_save_joined = true;
+        if (g_save_slot >= 0 && g_save_joined && game_mode != -1 && p.rejoin == 0 &&
+            (st == LobbyState::kIdle || st == LobbyState::kEnded) && !net_play_active()) {
+            std::printf("[mp] game frame %llu: save slot %d's part dropped (its join done, offline again)\n", game_frame, g_save_slot + 1);
+            std::fflush(stdout);
             g_save_slot = -1;
+            g_save_joined = false;
             players_set_own_part({});
         }
     }
