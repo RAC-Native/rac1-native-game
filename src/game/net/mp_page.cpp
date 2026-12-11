@@ -360,14 +360,31 @@ void join_pick(int32_t i) {
 std::atomic<int32_t> g_menu_choice{-1};
 int32_t g_local_players = 0, g_local_layout = 0;  // (G3: the main menu's Local, waiting for the first frame in play)
 bool g_menu_reopen = false;  // (a change of mode while open: closed this frame, opened again at the next)
+// (together, docs/multiplayer-menus.md G4: the pause menu is the world's, on every machine alike, held by the player whose
+// Start opened it: its entries are that player's role's, the same everywhere, and only that player's machine acts on its
+// choice; 0 when the menu is this machine's own)
+int shared_menu_opener() {
+    const NetPlayStatus ps = net_play_status();
+    if (!ps.playing || ps.driver != NetDriver::kHeroes || ps.free_mode || ps.my_player == 0) return 0;
+    return players_menu_player();
+}
 MpMenuState menu_state() {
+    if (const int opener = shared_menu_opener(); opener != 0)
+        return opener == 1 ? MpMenuState::kTogether : MpMenuState::kGuest;
     Lobby& p = lobby();
     const LobbyState st = p.lobby->state();
     if (st == LobbyState::kIdle || st == LobbyState::kEnded) return MpMenuState::kOff;
     if (!p.lobby->is_host()) return MpMenuState::kGuest;
     return p.open_free ? MpMenuState::kFree : MpMenuState::kTogether;
 }
-void menu_choose(int32_t c) { g_menu_choice.store(c, std::memory_order_relaxed); }
+void menu_choose(int32_t c) {
+    if (const int opener = shared_menu_opener(); opener != 0 && opener != net_play_status().my_player) {
+        std::printf("[mp] pause menu: the choice is player %d's (this machine's player %d does nothing)\n", opener, net_play_status().my_player);
+        std::fflush(stdout);
+        return;
+    }
+    g_menu_choice.store(c, std::memory_order_relaxed);
+}
 const bool g_menu_hooks_set = [] {
     MpMenuHooks h;
     h.state = menu_state;

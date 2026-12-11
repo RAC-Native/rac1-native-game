@@ -49,6 +49,7 @@
 #include <runtime/ee/ps2_fpu.h>
 #include <io/asset_paths.h>
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <cmath>
 #include <glad/glad.h>
@@ -2225,6 +2226,25 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             }
             p = std::strchr(p, ';');
             if (p != nullptr) ++p;
+        }
+        // RAC1_SIM_KB=<from>:<to>:<keys>[;...]: (G3b, the keyboard as another local player) the keys (letters and digits,
+        // GLFW's codes; space ' ' as '_') held in the game frames from..to-1, made the keyboard player's packet when a
+        // player has the keyboard (host_input g_keyboard_reserved), as pad_packet makes it from the real keys
+        if (hi::g_keyboard_reserved) {
+            static const char* sim_kb = std::getenv("RAC1_SIM_KB");
+            hi::HostState kb;
+            for (const char* p = sim_kb; p != nullptr && *p != 0;) {
+                unsigned long long f0 = 0, f1 = 0;
+                char keys[32] = {};
+                if (std::sscanf(p, "%llu:%llu:%31[^;]", &f0, &f1, keys) == 3 && frame >= f0 && frame < f1)
+                    for (const char* k = keys; *k != 0; ++k) {
+                        const int c = *k == '_' ? GLFW_KEY_SPACE : std::toupper(static_cast<unsigned char>(*k));
+                        if (c >= 0 && c < static_cast<int>(kb.keys.size())) kb.keys[static_cast<size_t>(c)] = true;
+                    }
+                p = std::strchr(p, ';');
+                if (p != nullptr) ++p;
+            }
+            hi::to_packet(hi::compute(g_bindings, kb, false), hi::g_keyboard_packet);
         }
         static const char* sim_item = std::getenv("RAC1_SIM_ITEM");
         for (const char* p = sim_item; p != nullptr && *p != 0;) {
