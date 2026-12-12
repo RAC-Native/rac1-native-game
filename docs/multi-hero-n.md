@@ -1441,3 +1441,30 @@ and closed, every graphics row at 2 beside OpenGL's picture: the same views.
 
 The wheel with three rings (Quick Select Rings): player 2's switch was done but not drawn. The ring shown, its dots and
 its fade are host state (`quick_rings.cpp`), and the HUD's drawing had player 1's. `hud_draw_hook` now swaps them too.
+
+## 17. The extra players' effects (built, 12 December)
+
+Daino's test: the Thruster-Pack's fire and smoke missing for both players, the Tesla Claw's beam for player 2 only.
+
+- **The queues of draw callbacks** (0x15f424 and 0x15f428 count them) were in the swap list, from the M0 footprint. What a
+  moby queued while an extra player was in place went to a count of that player's, never drawn and never emptied: the
+  Tesla Claw's beam, the Swingshot, the Suck Cannon, the Walloper, and the level's own mobys near that player. They are
+  one queue a frame now, out of the list.
+- **Their drawing**: a callback queued by an extra player's own moby runs with that player's hero and effects in place
+  (`draw_callback_hook`), in every view; what it writes stays out of the context. The hero's glows are queued with moby
+  0's address by every player: `queue_own` gives them the player's moby.
+- **The Tesla Claw's beams** (0x161590, 0x1db5a0) are one set, begun again each frame by a claw that does not fire: each
+  player its own, so two can fire together.
+- **The Thruster-Pack's jets** (class 0xa7, two a pack) are named by no word of the hero, so an extra player had none, and
+  player 1's followed the nearest hero. Each is now its player's (the last word of its pvars). Their place was written by
+  their drawing only, which is put back with several heroes: the smoke came out at the world's origin. `class167_place`
+  puts them at the nozzles in the update.
+- **A crash found on the way**: after a level load an extra player kept the old level's moby until it was placed again,
+  which waits for play. During an arrival scene the drawing's laid words were written over the new level's mobys, and the
+  first split view after it drew from them (Kerwan: an exception in `effect_tex0`, the same on the build before this).
+  `drop_old_level` forgets the moby at the load.
+
+Testing: `RAC1_MULTIHERO_P<n>_EQUIP=<item>@<game frame>` asks for an item in that player's hand (or on its back).
+
+Runs (split, 2 players, headless, Vulkan): Veldin, player 2 firing the claw alone, then both at once; Kerwan, both with the
+Thruster-Pack, two high jumps each. The context's layout changed: machines on the network must run the same build.

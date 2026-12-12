@@ -676,6 +676,29 @@ void class167_emit_particles(uint32_t m) {
     ee_stack_free(0x40);
 }
 
+// orig: (host) the jet's place and axes as its draw callback leaves them (0x2b3628: m +0x10, +0xc0), from the pack's joints:
+// for several heroes, whose drawing's writes are put back, so that the update emits the smoke at the nozzle
+void class167_place(uint32_t m) {
+    const uint32_t pack = hero_view().slots[3].moby;
+    if (pack == 0 || lh(pack + 0xa6) != 0x260) return;
+    const uint32_t sp = ee_stack_alloc(0x40);
+    const uint32_t id_src = lwu(lwu(m + 0x78) + 4) != 0 ? OV(0x00161488) : OV(0x00161490);
+    for (uint32_t i = 0; i < 8; ++i) sb(sp + 0x20 + i, lbu(id_src + i));
+    moby_joint_positions(pack, 2, sp + 0x20, sp);
+    V(sp + 0x30) = Vec4{0.0f, 1.0f, 0.0f, 0.0f};
+    vec3_sub(V(m + 0xe0), V(sp), V(sp + 0x10));
+    vec3_set_length(V(m + 0xe0), V(m + 0xe0), 1.0f);
+    sw(m + 0xec, 0);
+    vec3_cross_ba(V(m + 0xc0), V(sp + 0x30), V(m + 0xe0));
+    vec3_set_length(V(m + 0xc0), V(m + 0xc0), 1.0f);
+    sw(m + 0xcc, 0);
+    vec3_cross_ba(V(m + 0xd0), V(m + 0xe0), V(m + 0xc0));
+    sw(m + 0xdc, 0);
+    lq_sq(m + 0x10, sp + 0x10);
+    swc1(m + 0x1c, 1.0f);
+    ee_stack_free(0x40);
+}
+
 // Class 167 (Thruster-Pack jet): 5-state machine (jump table 0x1e9a20) controlling jet ramp-up,
 // active burn, particle emission, and ramp-down.
 // orig: 0x002b4198

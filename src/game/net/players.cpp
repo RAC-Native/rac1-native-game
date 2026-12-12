@@ -72,6 +72,11 @@
 #include <runtime/level/host_layout.h>
 #include <runtime/kernel/ee_memory.h>
 
+namespace rac1 {
+extern void (*g_jet_spawn_hook)(uint32_t m);                       // ovl_26_2a.cpp
+extern void (*g_draw_callback_hook)(uint32_t arg, bool begin);  // render_passes.cpp
+void class167_place(uint32_t m);                                   // veldin_shared_classes.cpp
+}  // namespace rac1
 namespace rac1::mp {
 
 HostFramesHook g_host_frames = nullptr;
@@ -105,7 +110,9 @@ const Range kList[] = {
     {0x00141ea0u, 0x141ec0 - 0x141ea0, false, "inventory 4", 4},
     {0x0015ed98u, 4, false, "player: the bolts", 5},                              // (sdk.md's table)
     {0x0015eda0u, 4, false, "player: the health's most (nanotech; hero init's)", 6},  // (hero_update.cpp: health from it)
-    {0x0015f424u, 0x8, true, "hero: written each call"},
+    // (not 0x15f424 / 0x15f428, the counts of the frame's two lists of draw callbacks, though the hero's frame writes them:
+    // with a count of its own, what a moby queued while an extra player was in place was never drawn, and that count never
+    // emptied: the Tesla Claw's beam, the Swingshot's line, the level's glows near that player)
     {0x00166dc0u, 0x167020 - 0x166dc0, true, "cameras: the view and the fixed words"},
     // (the 48 camera records whole, the active camera's work block and the previous one's copy, and the look camera's
     // counters: with one copy, a player holding L1 never got the first-person view (the other player's camera frame put
@@ -154,6 +161,10 @@ const Range kList[] = {
     {0x0015f784u, 4, true, "hud: the quick select's side", 0, false},
     {0x0017dac0u, 0x17e3a0 - 0x17dac0, true, "hud: the quick select's slots and the elements", 0, false},
     {0x0017e4d8u, 8, true, "hud: the requests' serial and the hold", 0, false},
+    // (the Tesla Claw's beams: one set, begun again each frame by a claw that does not fire (tesla.cpp), so each player its
+    // own; drawn with its owner's in place, draw_callback_hook)
+    {0x00161590u, 0xf0, true, "effect: the Tesla Claw's words", 0, false},
+    {0x001db5a0u, 0x1dbb60 - 0x1db5a0, true, "effect: the Tesla Claw's beams", 0, false},
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 
@@ -175,6 +186,8 @@ struct Player {
     std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE (player 2): read at the start, the part written back
     uint64_t loads = ~0ull;       // the level loads when it was placed (lvd::registry_loads)
     uint32_t moby = 0;            // its moby (0: none on this level)
+    unsigned long long equip_at = 0;  // (testing)
+    int32_t equip_item = 0;
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and this player's copies: place)
     bool scene_seen = false;      // a scene (mode 2 / 6) since its last play frame (section 37)
     bool start_down = false;
@@ -291,6 +304,19 @@ bool any_placed() {
     for (const Player& p : g.ex)
         if (p.moby != 0) return true;
     return false;
+}
+
+// A level loaded since a player was placed: its moby and its items' went with the old level, and their addresses are other
+// mobys' now. They are dropped at once, not at the next placing: that waits for play, and an arrival scene comes before it
+// (the drawing's laid words were written over the new level's mobys there, and the first split view after Kerwan's drew
+// the old level's player 2: a crash)
+void drop_old_level() {
+    const uint64_t loads = lvd::registry_loads();
+    for (Player& p : g.ex)
+        if (p.moby != 0 && p.loads != loads) {
+            p.moby = 0;
+            p.copies.clear();
+        }
 }
 
 // The two heroes' own costs (docs/multi-hero.md 45), summed in ns and printed every 600 game frames as ms per frame:
@@ -549,6 +575,16 @@ void moby_copy(uint32_t m, uint32_t src) {
         for (uint32_t i = 0; i < 0x80; i += 4) sw(pv + i, lwu(pv_src + i));
 }
 
+// The Thruster-Pack's jets (class 0xa7, two a pack: spawn_moby_a7) are named by no word of the hero: the player they are
+// for is kept in their pvars' last word, unused by the class (none: player 1)
+constexpr uint32_t kJetOwner = 0x4a450000u;
+bool is_jet(uint32_t m) { return lh(m + 0xa6) == 0xa7 && lbu(m + 0x20) < 0xfe && lwu(m + 0x78) != 0; }
+int jet_owner(uint32_t m) {
+    const uint32_t v = lwu(lwu(m + 0x78) + 0x7c);
+    return (v & 0xffff0000u) == kJetOwner ? static_cast<int>(v & 0xffffu) : 1;
+}
+void jet_own(uint32_t m, int number) { sw(lwu(m + 0x78) + 0x7c, number == 1 ? 0u : kJetOwner | static_cast<uint32_t>(number)); }
+
 // an extra player placed on this level: its moby (a copy of moby 0 in a free slot, its own pvars), its context (player
 // 1's bytes; the inventory only the first time), 1.5 units aside per player number; the mobys player 1's hero block names
 // (its items in the slots, the links) copied too, so that the player owns its own (each copy's words and its hero block
@@ -648,6 +684,17 @@ bool place(Player& p) {
         return v;
     };
     p.copies = copies;
+    // (the Thruster-Pack's jets: player 1's, copied for this player's pack)
+    size_t jets = 0;
+    for (uint32_t a = m0; a < end && jets < 2; a += kMobySize) {
+        if (!is_jet(a) || jet_owner(a) != 1) continue;
+        const uint32_t c = spawn_avoiding(0xa7, reserved, m0, end);
+        if (c == 0) break;
+        moby_copy(c, a);
+        jet_own(c, p.number);
+        reserved.push_back(c);
+        ++jets;
+    }
     // (the slots the player took: a crash in another moby's update can be checked against them)
     std::fprintf(stderr, "[multihero] game frame %llu: player %d placed: moby 0x%08x, item copies", g.game_frame, p.number, m);
     for (const auto& c : copies) std::fprintf(stderr, " 0x%08x (of 0x%08x, class %d)", c.second, c.first, lh(c.first + 0xa6));
@@ -929,6 +976,15 @@ void swap_player(Player& p) {
     item_class_in_place();
 }
 
+// the entries player p's frame queued with moby 0 (its place there then: the hero's glows, sub_00207d00) given its moby
+void queue_own(const Player& p, const int32_t (&from)[2]) {
+    const uint32_t m0 = lwu(OV(0x0015ffd8));
+    const uint32_t counts[2] = {OV(0x0015f424u), OV(0x0015f428u)}, args[2] = {OV(0x0016d980u), OV(0x0016db80u)};
+    for (int l = 0; l < 2; ++l)
+        for (int32_t i = from[l]; i < lw(counts[l]); ++i)
+            if (lwu(args[l] + static_cast<uint32_t>(i) * 4) == m0) sw(args[l] + static_cast<uint32_t>(i) * 4, p.moby);
+}
+
 bool g_inside = false;
 
 // M4's deaths (docs/multi-hero.md 32). The original restarts the level when the hero is lost (+0x20b1 set by the death's
@@ -1201,6 +1257,10 @@ int nearest_player(uint32_t m) {
             if (m == c.first) return 1;
         }
     }
+    if (is_jet(m)) {
+        const Player* p = player(jet_owner(m));
+        return p != nullptr && p->placed_now() ? p->number : 1;
+    }
     float best = 0.0f;
     int want = hero_alive_dist(1, m, &best) ? 1 : 0;
     for (const Player& p : g.ex) {
@@ -1364,6 +1424,7 @@ void board_note() {
 
 void moby_update_hook(uint32_t m) {
     query_charge(m);
+    drop_old_level();
     if (g.on == 1) board_note();
     vendor_end_check();
     if (m == 0) {  // (the pass's end: player 1's context back; a Vendor opened in another's context: that one stays)
@@ -1378,11 +1439,14 @@ void moby_update_hook(uint32_t m) {
     if (!any) return;
     const int want = nearest_player(m);
     if (Player* p = player(want)) ++p->target_count;
-    if (want == g.upd_player) return;
-    const CostScope cost(g_cost.mobys);
-    upd_switch(want);
-    ++g.target_swaps;
+    if (want != g.upd_player) {
+        const CostScope cost(g_cost.mobys);
+        upd_switch(want);
+        ++g.target_swaps;
+    }
+    if (g.isolate && is_jet(m)) class167_place(m);  // (its drawing's place is put back)
 }
+void jet_spawn_hook(uint32_t m) { jet_own(m, g_frame_player != 0 ? g_frame_player : 1); }
 
 // M4's scenes (docs/multi-hero.md 37). In the in-engine cutscenes (game mode 2) and the planets' arrival and departure
 // scenes (mode 6) player 2 is not updated (extra_heroes runs in play only), and it stood in the scene where it was. Now it
@@ -1602,6 +1666,8 @@ void retire(Player& p) {
     size_t items = 0;
     for (const auto& c : p.copies)
         if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) moby_retire(c.second), ++items;
+    for (uint32_t a = m0; a < end; a += kMobySize)
+        if (is_jet(a) && jet_owner(a) == p.number) moby_retire(a);
     if (is_moby(p.moby, m0, end) && lbu(p.moby + 0x20) < 0xfe) moby_retire(p.moby);
     std::fprintf(stderr, "[multihero] game frame %llu: player %d gone: moby 0x%08x and %zu item copies retired\n", g.game_frame,
                  p.number, p.moby, items);
@@ -1647,6 +1713,7 @@ void scene_heroes() {
             read_packet(p);
             std::memcpy(packet, p.packet, 6);
         }
+        const int32_t queued[2] = {lw(OV(0x0015f424u)), lw(OV(0x0015f428u))};
         swap_player(p);
         g_frame_player = p.number == g.vendor_player ? 1 : p.number;
         pad_read_packet(kPad, packet, 6);
@@ -1654,6 +1721,7 @@ void scene_heroes() {
         camera_update();
         g_frame_player = 0;
         swap_player(p);
+        queue_own(p, queued);
         ++g.scene_frames;
     }
     g_inside = false;
@@ -1737,8 +1805,14 @@ void extra_heroes() {
     for (Player& p : g.ex) {
         if (p.moby == 0) continue;
         read_packet(p);
+        if (p.equip_at != 0 && g.game_frame == p.equip_at) {  // (testing: RAC1_MULTIHERO_P<n>_EQUIP)
+            const int32_t item = p.equip_item;
+            const uint32_t slot = lwu(OV(0x00179ac0) + static_cast<uint32_t>(item) * 0x4c + 8);  // (the item's)
+            if (slot < 7) std::memcpy(p.ctx[1].data() + offsetof(Hero, slot_requests) + slot * 4, &item, 4);
+        }
+        const int32_t queued[2] = {lw(OV(0x0015f424u)), lw(OV(0x0015f428u))};
         swap_player(p);
-        g_frame_player = p.number;  // (testing: the queries' callers, 14.15)
+        g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         hero_frame_update();
         camera_update();
@@ -1747,6 +1821,7 @@ void extra_heroes() {
             hud_update(1);
         }
         g_frame_player = 0;
+        queue_own(p, queued);
         if (lw(OV(0x0015f630)) != 0 && !g.board_was) {  // (F4c: a boarding asked in this player's hero frame)
             g.boarder = p.number;
             g.board_was = true;
@@ -2279,6 +2354,46 @@ void hud_draw_hook(bool begin) {
     }
     quick_rings_hero_swap(p->number);  // (its wheel's ring, dots and fade: host state, not in the ranges)
     if (!begin) g_hud_drawn = nullptr;
+}
+// A queued draw callback of an extra player's own moby (an item copy, a jet, or the player's moby for the hero's glows,
+// queue_own): drawn with that player's hero and effects in place, as it was updated, whatever the view. What the drawing
+// writes stays out of the context, as the HUD's
+Player* g_callback_p = nullptr;
+std::vector<std::vector<uint8_t>> g_callback_kept;
+void draw_callback_hook(uint32_t arg, bool begin) {
+    if (begin) {
+        g_callback_p = nullptr;
+        if (g.on != 1 || g_inside || g.vendor_player != 0 || g.upd_player != 1) return;
+        for (Player& p : g.ex) {
+            if (!p.placed_now()) continue;
+            bool own = arg == p.moby;
+            for (const auto& c : p.copies) own = own || arg == c.second;
+            const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+            own = own || (is_moby(arg, m0, end) && is_jet(arg) && jet_owner(arg) == p.number);
+            // (an item taken in hand since the placing: named by the hero block only)
+            for (uint32_t k = 0; k < 7 && !own; ++k)
+                for (uint32_t f : {0x20u, 0x24u, 0x2cu}) {
+                    uint32_t v;
+                    std::memcpy(&v, p.ctx[1].data() + 0x1070 + k * 0x50 + f, 4);
+                    own = own || (v != 0 && v == arg && v != m0);
+                }
+            if (own) {
+                g_callback_p = &p;
+                break;
+            }
+        }
+        g_callback_kept.resize(kCount);
+    }
+    Player* const p = g_callback_p;
+    if (p == nullptr) return;
+    for (size_t i = 0; i < kCount; ++i) {
+        const bool fx = std::strncmp(kList[i].what, "effect", 6) == 0;
+        if ((!fx && kList[i].lo != kHero) || g.at[i] == 0 || p->ctx[i].empty()) continue;
+        if (begin) g_callback_kept[i] = p->ctx[i];
+        exchange(g.at[i], p->ctx[i]);
+        if (!begin) p->ctx[i] = g_callback_kept[i];
+    }
+    if (!begin) g_callback_p = nullptr;
 }
 unsigned long long g_split_undone = 0, g_split_unjournaled = 0;
 void split_undo_put_back() {
@@ -3030,6 +3145,7 @@ void apart_exchange(bool in) {
 
 void stage_hook_body(FrameStage stage, bool after);
 void stage_hook(FrameStage stage, bool after) {
+    if (!after) drop_old_level();
     if (stage != FrameStage::Render) return stage_hook_body(stage, after);
     using clock = std::chrono::steady_clock;
     const auto t0 = clock::now();
@@ -3122,6 +3238,8 @@ void turn_on(const char* how) {
     g_extra_heroes_hook = extra_heroes;
     g_scene_heroes_hook = scene_heroes;
     g_hud_draw_hook = hud_draw_hook;
+    g_jet_spawn_hook = jet_spawn_hook;
+    g_draw_callback_hook = draw_callback_hook;
     g_menu_leave_hook = menu_leave_hook;
     ee_host_area_classes(true);  // (the extra players' items in hand)
     g_after_display_hook = after_display;
@@ -3264,6 +3382,10 @@ void players_frame(unsigned long long game_frame) {
                         p.presses.emplace_back(f, 0x0800);
                         q = *e == ',' ? e + 1 : e;
                     }
+                if (const char* eq = std::getenv((var + "_EQUIP").c_str())) {  // (testing: <item>@<game frame>, asked in hand)
+                    int item = 0;
+                    if (std::sscanf(eq, "%i@%llu", &item, &p.equip_at) == 2) p.equip_item = item;
+                }
                 if (const char* pr = std::getenv((var + "_PRESS").c_str())) {
                     static const std::pair<const char*, uint16_t> kNames[] = {
                         {"st", 0x0800}, {"sel", 0x0100}, {"l3", 0x0200}, {"r3", 0x0400}, {"up", 0x1000}, {"right", 0x2000},
@@ -3857,6 +3979,9 @@ void players_go_alone(int keep) {
         // hero block names p's item copies; the originals, now the old player 1's, are what is retired below)
         swap_player(*p);
         for (auto& c : p->copies) std::swap(c.first, c.second);
+        const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+        for (uint32_t a = m0; a < end; a += kMobySize)
+            if (is_jet(a) && (jet_owner(a) == 1 || jet_owner(a) == keep)) jet_own(a, jet_owner(a) == 1 ? keep : 1);
         std::fprintf(stderr, "[multihero] game frame %llu: player %d takes player 1's place (alone again)\n", g.game_frame, keep);
     }
     for (Player& p : g.ex)
@@ -3878,6 +4003,8 @@ void players_go_alone(int keep) {
     ee_host_area_classes(false);
     g_after_display_hook = nullptr;
     g_moby_update_hook = nullptr;
+    g_jet_spawn_hook = nullptr;
+    g_draw_callback_hook = nullptr;
     g_hero_lost_hook = nullptr;
     if (g_frame_stage_hook == stage_hook) g_frame_stage_hook = g.next_hook;
     g_view_swap_hook = nullptr;

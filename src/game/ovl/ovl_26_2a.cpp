@@ -1218,6 +1218,9 @@ uint32_t spawn_moby_5f3_v(uint32_t unused, const Vec4& pos) {
 // orig: 0x002a9aa0 (EE-address form)
 uint32_t spawn_moby_5f3(uint32_t unused, uint32_t pos) { return spawn_moby_5f3_v(unused, V(pos)); }
 
+// (host: the player the jets are spawned for, kept in their pvars; null with one hero: net/players.cpp)
+void (*g_jet_spawn_hook)(uint32_t m) = nullptr;
+
 // orig: 0x002b4138 — spawn moby 0xa7 carrying `v` in its pvars.
 uint32_t spawn_moby_a7(uint32_t v) {
     const uint32_t m = moby_spawn(0xa7);
@@ -1231,6 +1234,7 @@ uint32_t spawn_moby_a7(uint32_t v) {
     sh(m + 0x32, 0x7e);
     sb(m + 0x31, 0);
     sb(m + 0x20, 0);
+    if (g_jet_spawn_hook != nullptr) g_jet_spawn_hook(m);  // (host)
     return m;
 }
 
