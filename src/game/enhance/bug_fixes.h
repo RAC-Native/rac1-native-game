@@ -23,6 +23,10 @@
 //   faucet (0x2df9a0), so the faucet does nothing more until he steps on it again or the item is drawn again (oracle
 //   batch 330 shows the original code doing it). The fix keeps the hero one float step short of the origin on the side
 //   toward zero, where the pull stops (as it does coming from that side), before the hero's update.
+// - 3: a state forced on Ratchet in the Hologuise kept (#193). Taking the disguise off for a state it does not have
+//   (hero_set_state 0x2223f8: the mode 3 left, hero_mode3_exit) sets a state of its own over the one asked for, so Rilgar's
+//   hoverboard race, started in the Hologuise, has him off the board. The 1.02 build puts the state asked for back
+//   (0x222d60): its change, which 1.02 Gameplay's fix 13 made with the rest of its Hologuise changes, is this row's alone.
 #ifndef RAC1_GAME_ENHANCE_BUG_FIXES_H
 #define RAC1_GAME_ENHANCE_BUG_FIXES_H
 
@@ -31,7 +35,7 @@
 
 namespace rac1 {
 
-enum : int { BUG_FIX_RACE_MUSIC = 1, BUG_FIX_FAUCET_RIDE = 2 };
+enum : int { BUG_FIX_RACE_MUSIC = 1, BUG_FIX_FAUCET_RIDE = 2, BUG_FIX_HOLOGUISE_STATE = 3 };
 
 // orig: (none) — enhancement: fix `fix` on (its row, or RAC1_BUG_FIXES over it; never while every enhancement is off)
 bool bug_fix_on(int fix);
