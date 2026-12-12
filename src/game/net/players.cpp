@@ -2398,13 +2398,31 @@ bool g_split_hud = true;
 extern Player* g_one_view_p;
 Player* g_hud_drawn = nullptr;
 std::vector<std::vector<uint8_t>> g_hud_kept;
+bool g_hud_p1_kept = false;  // (player 1's HUD words kept for this drawing)
 void hud_draw_hook(bool begin) {
     if (begin) {
         g_hud_drawn = g_split_hud && one_view_in ? g_one_view_p : nullptr;
         g_hud_kept.resize(kCount);
     }
     Player* const p = g_hud_drawn;
-    if (p == nullptr) return;
+    if (p == nullptr) {
+        // (over the network, player 1's own drawn by the machines that show it and not by the others: what it writes dropped
+        // too, or player 1's HUD parts the machines; seen while the Vendor keeps those bytes in an extra player's record)
+        if (begin) g_hud_p1_kept = g.on == 1 && !g_inside && !g.ex.empty() && g.ex[0].source == Source::kNet && g.vendor_player == 0 &&
+                                   lw(OV(0x0015f5c4)) == 0;
+        if (!g_hud_p1_kept) return;
+        for (size_t i = 0; i < kCount; ++i) {
+            if (std::strncmp(kList[i].what, "hud", 3) != 0 || g.at[i] == 0) continue;
+            if (begin) {
+                g_hud_kept[i].assign(ram() + g.at[i], ram() + g.at[i] + kList[i].size);
+                continue;
+            }
+            for (uint32_t b = 0; b < kList[i].size; ++b)
+                if (lbu(g.at[i] + b) != g_hud_kept[i][b]) sb(g.at[i] + b, g_hud_kept[i][b]);
+        }
+        if (!begin) g_hud_p1_kept = false;
+        return;
+    }
     for (size_t i = 0; i < kCount; ++i) {
         const bool hud = std::strncmp(kList[i].what, "hud", 3) == 0;
         if ((!hud && kList[i].part == 0 && kList[i].lo != kHero) || g.at[i] == 0 || p->ctx[i].empty()) continue;

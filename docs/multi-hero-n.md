@@ -1576,4 +1576,19 @@ the shoulder and no reticle. Now `advanced_other_hero_frame` does, with this mac
 view (three and their count, 0x169040..0x169110) are each player's own, or one's reticle showed in the other's view. Runs: the
 Pyrocitor and the Blaster, each player aiming alone, the reticle in his view only; both aiming and firing. **This also changes the
 simulation of the extra heroes over the network** when the host's Aiming or Movement is not Original: every machine needs the same
-build, and no network run was made with it yet.
+build.
+
+Network runs (headless, two machines on one PC, each drawing its own player's view and HUD where said):
+
+| run | cda17731 | with the HUD change below |
+|---|---|---|
+| LAN, two heroes (2400 ticks) | 0 desyncs | 0 |
+| the relay, joined by code (2400 ticks) | 0 | 0 |
+| a scene of player 2's in a room (f7k's) | 0 | 0 |
+| LAN, the host's aim Modern, both aiming, strafing and firing, own views, player 2 at the Vendor | **5** | 0 |
+| the same with the original aim, the Vendor opened at player 2's frame 540 | **5** | 0 |
+
+The five were not the aim's: they last while player 2's Vendor is open, in the part "p2:17dac0". The Vendor keeps player 1's HUD
+words in player 2's record, the only time they are in the hash; drawing a HUD writes in them, and only the machine that shows
+player 1's HUD drew it. Over the network in play those writes are now dropped, as the other players' were (`hud_draw_hook`).
+Vendor runs whose HUD was not showing, or with player 1's view on both machines, never had it.
