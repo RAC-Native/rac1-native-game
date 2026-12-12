@@ -1013,6 +1013,17 @@ end line says "(in the world: player 1 stays where it is)". The extra players' o
 players' net state as bit 1 of the moment word (an older host sends 0: the old behaviour). Parked scenes, the shared
 scenes and single player are unchanged.
 
+### 15.15 The engine's pad record, page state and co-op slots (rac1 on rac-engine 9.23)
+
+The N0 record (`make_record`, `make_record_of_packet`, `apply_records`' decode and co-pilot merge), the page hash, the
+desync hash and the join transfer's hash list, blocks and apply, and the slot <-> hero table (`hero_of_slot`,
+`slot_of_hero`) are now rac-engine's `rac::net` pieces (`pad_record.h`, `state_sync.h`, `coop.h`; rac-engine
+`docs/online.md` 9.23, PR #6), moved from here unchanged; `net_play.cpp` calls them through two `StateSource`s (the
+transfer's: every RAM page then the scratchpad; the desync hash's: the first 32 MB then the scratchpad). The bytes on the
+wire and every hash are the same (the engine's tests check its code against this file's old code). The deaths' countdown
+keeps its own timer here until co-op step C2. Building with `-DRAC1_NET_LOBBY=ON` needs `RAC_ENGINE_DIR` at an engine
+checkout with PR #6.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

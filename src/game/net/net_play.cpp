@@ -35,9 +35,12 @@
 #include <game/lib/libmc.h>
 #include <host/sim_state.h>
 #include <game/sound/sound_state.h>
+#include <rac/net/coop.h>
 #include <rac/net/lockstep.h>
+#include <rac/net/pad_record.h>
 #include <rac/net/presence.h>
 #include <rac/net/progress.h>
+#include <rac/net/state_sync.h>
 #include <game/net/progress_map.h>
 #include <game/net/free_vendor.h>
 #include <runtime/kernel/ee_memory.h>
@@ -62,11 +65,11 @@ using namespace rac::net;
 
 int member_player(uint32_t member);  // (below)
 
-constexpr size_t kRecord = 15;  // online-n0.md: the 6-byte packet, a flags byte, four int16
-constexpr size_t kPage = 4096;
+constexpr size_t kRecord = kPadRecordSize;  // online-n0.md: the 6-byte packet, a flags byte, four int16 (the engine's, 9.23)
+constexpr size_t kPage = kStatePage;
 constexpr uint32_t kGamePages = 8192;  // the game's 32 MB (what the desync hash covers, as RAC1_RAMHASH)
 constexpr uint32_t kSprPages = 4;
-constexpr uint32_t kPagesPerBlock = 4000;  // (16 MiB a block at most)
+constexpr uint32_t kPagesPerBlock = kStatePagesPerBlock;  // (16 MiB a block at most)
 constexpr uint32_t kLevelWord = 0x0015ed84u;
 constexpr int kMaxRetries = 120;  // (a guest on another level asked again at most this often, every half second)
 constexpr uint64_t kRefusedGraceUs = 3'000'000;  // (a newcomer refused for its level leaves by itself; kicked after this)
@@ -116,11 +119,10 @@ constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to thr
 // Heroes and slots (docs/multiplayer-modes.md 14, F4a): hero 1 (the game's own Ratchet, its pad 1, the original's player)
 // is the lead slot's player: the session's host (slot 0) in a session-wide game; in a room (free mode, F4) the room
 // host's. The lead slot and slot 0 trade places; every other slot s is hero s + 1. The same on every machine of a play.
+// (the table is the engine's co-op model, rac::net::CoopSlots: online.md 9.23)
 uint8_t g_lead_slot = 0;
-int hero_of_slot(uint8_t slot) { return slot == g_lead_slot ? 1 : slot == 0 ? g_lead_slot + 1 : slot + 1; }
-uint8_t slot_of_hero(int hero) {
-    return hero == 1 ? g_lead_slot : hero == g_lead_slot + 1 ? 0 : static_cast<uint8_t>(hero - 1);
-}
+int hero_of_slot(uint8_t slot) { return CoopSlots{g_lead_slot}.player_of(slot); }
+uint8_t slot_of_hero(int hero) { return CoopSlots{g_lead_slot}.slot_of(hero); }
 
 enum class Phase { kOff, kHostWait, kGuestSend, kGuestWait, kGuestApply, kPlaying, kFailed, kEnded, kFree };
 
@@ -137,109 +139,80 @@ const char* dump_on_desync() {
 }
 
 uint32_t ram_pages() { return ee_ram_size() / kPage; }
-uint8_t* page_ptr(uint32_t p) {  // RAM pages, then the scratchpad's four
-    const uint32_t n = ram_pages();
-    return p < n ? ee_get_ram_base() + static_cast<size_t>(p) * kPage : ee_get_scratchpad_base() + static_cast<size_t>(p - n) * kPage;
-}
-
-uint64_t hash_page(const uint8_t* p) {  // (the rollback probe's, RAC1_RAMHASH's)
-    uint64_t a = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < kPage; i += 8) {
-        uint64_t w;
-        std::memcpy(&w, p + i, 8);
-        a = (a ^ w) * 0x100000001b3ull;
-        a ^= a >> 29;
-    }
-    return a;
+// the engine's page state (online.md 9.23) over this game's pages: the transfer's (every RAM page, then the scratchpad's
+// four) and the desync hash's (the game's 32 MB, then the scratchpad: as RAC1_RAMHASH), both with the modules' flush and
+// import (sim_state)
+StateSource state_source(bool for_hash) {
+    StateSource s;
+    const uint32_t ram = for_hash ? kGamePages : ram_pages();
+    s.pages = ram + kSprPages;
+    s.page = [ram](uint32_t p) {
+        return p < ram ? ee_get_ram_base() + static_cast<size_t>(p) * kPage : ee_get_scratchpad_base() + static_cast<size_t>(p - ram) * kPage;
+    };
+    s.flush = [] { sim_state::flush(); };
+    s.import = [] { sim_state::import(); };
+    return s;
 }
 
 // the game's 32 MB and the scratchpad, after the modules' flush: the desync check's hash
-uint64_t state_hash() {
-    sim_state::flush();
-    uint64_t h = 1469598103934665603ull;
-    for (uint32_t p = 0; p < kGamePages; ++p) h = (h ^ hash_page(ee_get_ram_base() + static_cast<size_t>(p) * kPage)) * 1099511628211ull;
-    for (uint32_t p = 0; p < kSprPages; ++p) h = (h ^ hash_page(ee_get_scratchpad_base() + static_cast<size_t>(p) * kPage)) * 1099511628211ull;
-    return h;
-}
-
-int16_t quantise(float rad) { return static_cast<int16_t>(std::clamp(std::lround(rad * 4096.0f), -32768L, 32767L)); }
-float unquantise(int16_t q) { return static_cast<float>(q) / 4096.0f; }
-
-void put16(uint8_t* p, int16_t v) {
-    const uint16_t u = static_cast<uint16_t>(v);
-    p[0] = static_cast<uint8_t>(u);
-    p[1] = static_cast<uint8_t>(u >> 8);
-}
-int16_t get16(const uint8_t* p) { return static_cast<int16_t>(static_cast<uint16_t>(p[0] | (p[1] << 8))); }
+uint64_t state_hash() { return rac::net::state_hash(state_source(true)); }
 
 // this machine's record: the packet as the game would read it now, the PC actions and the mouse
+// (the record is the engine's, rac::net::PadRecord: online.md 9.23)
 void make_record(uint8_t* r, bool heroes) {
-    std::memset(r, 0, kRecord);
-    r[0] = static_cast<uint8_t>(~g_host_pad_packet[0]);  // (pressed bits: an idle pad is zero)
-    r[1] = static_cast<uint8_t>(~g_host_pad_packet[1]);
-    for (int i = 0; i < 4; ++i) r[2 + i] = static_cast<uint8_t>(g_host_pad_packet[2 + i] ^ 0x7f);  // (the centre is zero)
+    PadRecord rec;
+    pad_record_from_packet(rec, g_host_pad_packet);  // (pressed bits, the centre zero: an idle pad is zero)
     const AdvancedHostInput in = advanced_host_input_now();
-    r[6] = static_cast<uint8_t>((in.next_item ? 1 : 0) | (in.prev_item ? 2 : 0));
+    rec.flags = static_cast<uint8_t>((in.next_item ? kPadRecordNext : 0) | (in.prev_item ? kPadRecordPrev : 0));
     // (heroes: the presence bit. A machine that left gets the host's zeros from the tick it chose: its hero leaves at
     // that tick on every machine, docs/multi-hero-n.md 11. Other drivers read bits 0 and 1 only)
-    if (heroes) r[6] |= 0x80;
-    put16(r + 7, quantise(in.look_x));
-    put16(r + 9, quantise(in.look_y));
-    put16(r + 11, quantise(in.aim_x));
-    put16(r + 13, quantise(in.aim_y));
+    if (heroes) rec.flags |= kPadRecordPresent;
+    rec.look[0] = pad_record_quantise(in.look_x);
+    rec.look[1] = pad_record_quantise(in.look_y);
+    rec.look[2] = pad_record_quantise(in.aim_x);
+    rec.look[3] = pad_record_quantise(in.aim_y);
+    pad_record_encode(rec, r);
 }
 
 // a local player's record from its packet (heroes): its buttons and sticks, the presence bit; no PC actions, look or aim
 void make_record_of_packet(uint8_t* r, const uint8_t pk[6]) {
-    std::memset(r, 0, kRecord);
-    r[0] = static_cast<uint8_t>(~pk[0]);
-    r[1] = static_cast<uint8_t>(~pk[1]);
-    for (int i = 0; i < 4; ++i) r[2 + i] = static_cast<uint8_t>(pk[2 + i] ^ 0x7f);
-    r[6] = 0x80;
+    PadRecord rec;
+    pad_record_from_packet(rec, pk);
+    rec.flags = kPadRecordPresent;
+    pad_record_encode(rec, r);
 }
 
 // the record the game plays: slot 0's, or every slot's together (co-pilot); with heroes each hero's slot's
 // (slot_of_hero: slot 0's for player 1 and slot s's for player s + 1 unless a room's lead slot trades places), up to
 // player 4 (its buttons and sticks: the PC actions, look and aim, are player 1's only for now)
 void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
-    uint8_t r[kRecord] = {};
     const size_t n = driver == NetDriver::kCopilot ? slots : std::min<size_t>(slots, 1);
     if (driver == NetDriver::kHeroes) {
         for (int player = 2; player <= std::max<int>(2, std::min<int>(static_cast<int>(slots), kMaxHeroes)); ++player) {
             uint8_t pk[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
             if (slot_of_hero(player) < slots) {
                 const uint8_t* x = all.data() + static_cast<size_t>(slot_of_hero(player)) * kRecord;
-                pk[0] = static_cast<uint8_t>(~x[0]);
-                pk[1] = static_cast<uint8_t>(~x[1]);
-                for (int i = 0; i < 4; ++i) pk[2 + i] = static_cast<uint8_t>(x[2 + i] ^ 0x7f);
-                players_net_present(player, (x[6] & 0x80) != 0);
+                pad_record_to_packet(pad_record_decode(x), pk);
+                players_net_present(player, pad_record_present(x));
             }
             players_net_packet(player, pk);
         }
     }
-    int32_t look[4] = {};
-    for (size_t s = 0; s < n; ++s) {
-        // (hero 1's record: the lead slot's, F4a; the others drive pad 1 only together, co-pilot)
-        const uint8_t* x = all.data() + (driver == NetDriver::kHeroes ? slot_of_hero(1) : s) * kRecord;
-        r[0] |= x[0];
-        r[1] |= x[1];
-        r[6] |= x[6];
-        for (int i = 0; i < 4; ++i) {  // each stick axis: the one pushed furthest (a record's stick is its signed distance from 0x7f)
-            if (std::abs(static_cast<int8_t>(x[2 + i])) > std::abs(static_cast<int8_t>(r[2 + i]))) r[2 + i] = x[2 + i];
-            look[i] += get16(x + 7 + 2 * i);
-        }
-    }
-    g_host_pad_packet[0] = static_cast<uint8_t>(~r[0]);
-    g_host_pad_packet[1] = static_cast<uint8_t>(~r[1]);
-    for (int i = 0; i < 4; ++i) g_host_pad_packet[2 + i] = static_cast<uint8_t>(r[2 + i] ^ 0x7f);
+    // (hero 1's record: the lead slot's, F4a; the others drive pad 1 only together, co-pilot: buttons OR'd, each stick
+    // axis the one pushed furthest, look and aim summed, PadRecordMerge)
+    PadRecordMerge merge;
+    for (size_t s = 0; s < n; ++s) merge.add(all.data() + (driver == NetDriver::kHeroes ? slot_of_hero(1) : s) * kRecord);
+    uint8_t r[kRecord];
+    merge.finish(r);
+    const PadRecord rec = pad_record_decode(r);
+    pad_record_to_packet(rec, g_host_pad_packet);
     AdvancedHostInput in;
-    in.next_item = (r[6] & 1) != 0;
-    in.prev_item = (r[6] & 2) != 0;
-    auto clamp16 = [](int32_t v) { return static_cast<int16_t>(std::clamp<int32_t>(v, -32768, 32767)); };
-    in.look_x = unquantise(clamp16(look[0]));
-    in.look_y = unquantise(clamp16(look[1]));
-    in.aim_x = unquantise(clamp16(look[2]));
-    in.aim_y = unquantise(clamp16(look[3]));
+    in.next_item = (rec.flags & kPadRecordNext) != 0;
+    in.prev_item = (rec.flags & kPadRecordPrev) != 0;
+    in.look_x = pad_record_unquantise(rec.look[0]);
+    in.look_y = pad_record_unquantise(rec.look[1]);
+    in.aim_x = pad_record_unquantise(rec.look[2]);
+    in.aim_y = pad_record_unquantise(rec.look[3]);
     advanced_host_input(in);
 }
 
@@ -1011,16 +984,10 @@ int member_player(uint32_t member) {
 }
 
 void guest_send_hashes() {
-    sim_state::flush();
-    const uint32_t n = ram_pages() + kSprPages;
-    std::vector<uint8_t> body(8 + static_cast<size_t>(n) * 8);
+    std::vector<uint8_t> body(4);
     const uint32_t level = boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord);  // (the title: in no game, U2)
     std::memcpy(body.data(), &level, 4);
-    std::memcpy(body.data() + 4, &n, 4);
-    for (uint32_t p = 0; p < n; ++p) {
-        const uint64_t h = hash_page(page_ptr(p));
-        std::memcpy(body.data() + 8 + static_cast<size_t>(p) * 8, &h, 8);
-    }
+    state_page_hashes(state_source(false), body);  // (flushed; u32 n, the pages' hashes: the engine's, 9.23)
     if (g.driver == NetDriver::kHeroes) {
         // (M3: the guest brings its own player part, its game's weapons, ammo, bolts and health, after the hashes; the
         // host and the guest both give it to player 2, who is placed after the transfer: docs/multi-hero.md 14)
@@ -1292,22 +1259,11 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
         return Served::kRetry;
     }
     if (their_level != s.level || their_n != s.n || !tail_ok) return refuse();
-    std::vector<uint32_t> differ;
-    for (uint32_t p = 0; p < s.n; ++p) {
-        uint64_t h;
-        std::memcpy(&h, req.data() + 8 + static_cast<size_t>(p) * 8, 8);
-        if (h != hash_page(page_ptr(p))) differ.push_back(p);
-    }
+    const StateSource src = state_source(false);  // (the engine's page state, 9.23)
+    const std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
     bool ok = true;
     for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
-        const uint32_t k = static_cast<uint32_t>(std::min<size_t>(kPagesPerBlock, differ.size() - at));
-        std::vector<uint8_t> body(4 + static_cast<size_t>(k) * (4 + kPage));
-        std::memcpy(body.data(), &k, 4);
-        uint8_t* w = body.data() + 4;
-        for (uint32_t i = 0; i < k; ++i, w += 4 + kPage) {
-            std::memcpy(w, &differ[at + i], 4);
-            std::memcpy(w + 4, page_ptr(differ[at + i]), kPage);
-        }
+        const std::vector<uint8_t> body = state_pages_block(src, differ, at, kPagesPerBlock);
         ok = g.session->send_block(member, kMsgPages, body.data(), body.size());
     }
     if (!ok || !g.session->send_block(member, kMsgCard, s.card.data(), s.card.size()) ||
@@ -1458,21 +1414,10 @@ void guest_apply() {
     // guest's hung in particles_vu1 over a half-written particle list, multi-hero-n.md 14.3)
     rac1::gs::memory_join();
     uint32_t applied = 0;
-    const uint32_t n = ram_pages() + kSprPages;
-    for (const std::vector<uint8_t>& b : g.blocks) {
-        if (b.size() < 4) continue;
-        uint32_t k = 0;
-        std::memcpy(&k, b.data(), 4);
-        const uint8_t* r = b.data() + 4;
-        for (uint32_t i = 0; i < k && r + 4 + kPage <= b.data() + b.size(); ++i, r += 4 + kPage) {
-            uint32_t p = 0;
-            std::memcpy(&p, r, 4);
-            if (p < n) std::memcpy(page_ptr(p), r + 4, kPage);
-            ++applied;
-        }
-    }
+    const StateSource src = state_source(false);  // (the engine's page state, 9.23)
+    for (const std::vector<uint8_t>& b : g.blocks) applied += state_pages_apply(src, b.data(), b.size());
     g.blocks.clear();
-    sim_state::import();
+    src.import();
     g.pages_moved = applied;
     if (applied != g.expect_pages) return fail("the state transfer is incomplete");
     if (state_hash() != g.expect_hash) return fail("the state after the transfer is not the host's (a module's state missing?)");
