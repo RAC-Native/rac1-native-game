@@ -1,11 +1,11 @@
 # Environment variables
 
-rac1-native reads a number of `RAC1_*` environment variables. This page lists all of them: 496 in
+rac1-native reads a number of `RAC1_*` environment variables. This page lists all of them: 497 in
 total, in three groups.
 
 | Group | Count | Who it is for |
 |---|---|---|
-| [Player](#player-variables) | 27 | Settings a player may want to change: files, window, audio, the ISO |
+| [Player](#player-variables) | 28 | Settings a player may want to change: files, window, audio, the ISO |
 | [Debugging](#debugging-variables) | 358 | Developers: profilers, overlays, switching a renderer or an optimisation on or off to compare |
 | [Automated testing](#automated-testing-variables) | 111 | Scripted and headless runs: frame counts, screenshots, simulated input, self-checks |
 
@@ -40,6 +40,7 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_AUDIO_PERIOD_MS` | integer milliseconds; default 10 | Length of one period of the audio device's buffer; raise it together with or instead of the period count if sound crackles. |
 | `RAC1_CONTROLS_FILE` | path; default $XDG_CONFIG_HOME/rac1-native/controls.txt, else ~/.config/rac1-native/controls.txt (%APPDATA%\rac1-native\controls.txt on Windows) | Overrides the location of the controls (key and pad bindings) file; in a headless run, setting it also makes control changes get saved there. |
 | `RAC1_DEBUG_TOOLS` | 1 = on; default off (same as the --debug-tools option) | Enables the developer tools (debug menu, hand-move Ratchet, and the other RAC1_* switches that a windowed run otherwise ignores). |
+| `RAC1_DUALSENSE_BT` | 0 = off; default on | Windows: 0 leaves a DualSense on Bluetooth to DirectInput: the game neither reads its HID device nor sends it anything (no vibration, no adaptive triggers over Bluetooth). Turn the pad off and on first, if it was in use (#191). See [Input](input.md#vibration-the-dualsenses-triggers-and-light-bar). |
 | `RAC1_FPS_CAP` | integer frames per second, 0 = unlimited; default from Options > Display (a headless run is not paced unless this is greater than 0) | Overrides the frame-rate cap of the display settings; in a headless run it paces the run to that rate. |
 | `RAC1_FULLSCREEN` | 0 or 1; default from Options > Display | Forces a fullscreen window (1) or a normal window (0) on the primary monitor at its own video mode, overriding the setting. |
 | `RAC1_WINDOW_NOT_TOPMOST` | 1 = on; default off | Windows: takes the fullscreen window out of the "always on top" band each frame and asks for the focus at the start (0.8.2's behaviour, off since 0.8.3: it broke the mouse on some systems, #175). |

@@ -187,6 +187,19 @@ reached, is in [Advanced options](advanced.md#vibration-10). In short:
   [rumble] DualSense: /dev/hidraw4: Permission denied (no udev rule gives this user the pad's hidraw node); the kernel's force feedback instead (no adaptive triggers)
   ```
 
+- **Windows, a DualSense over Bluetooth** (#191): what the game sends the pad turns it to its full input reports, which
+  DirectInput does not understand, until it is turned off. So the game reads the pad's HID device itself from then on (also
+  when another program had already changed it). The log (`build/game.log` when started from the launcher) says so:
+
+  ```
+  [controls] DualSense over Bluetooth: its HID device opened (input reports of 78 bytes)
+  [controls] DualSense over Bluetooth: input report 0x31, 78 bytes (after the game's first own request to the pad): the pad is read from it now, not through DirectInput
+  ```
+
+  In that mode the pad has the standard layout (a mapping of your own for it is not used). With two DualSenses connected
+  at once from the start, neither is read this way and nothing is sent over Bluetooth. `RAC1_DUALSENSE_BT=0` turns it
+  all off: no vibration over Bluetooth.
+
 - Other pads: the kernel's force feedback on Linux (`FF_RUMBLE` on the pad's event device), XInput on
   Windows. Their two motors are the low and the high frequencies, so every pulse is centred.
 

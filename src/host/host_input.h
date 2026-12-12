@@ -180,15 +180,21 @@ void reset_device(Bindings& b, Device d);
 
 // Whether anything is pressed on any device (the stick and trigger dead zones taken out)
 bool any_held(const HostState& s);
+// Whether anything is pressed on that device
+bool held_on(const HostState& s, Device d);
 
 // A rebinding in progress: the page asks for a row on a device, the host feeds it the devices once a game frame (the
 // game is given an idle pad meanwhile, and until everything is let go after it ends). The new input is the first one
 // pressed on that device after everything was let go: a button or key; for a group row on the pad a stick or the
 // D-pad (the whole group), on the keyboard / mouse four keys in turn (up, down, left, right) or a mouse movement (the
-// mouse as that stick). Nothing pressed for kTimeoutFrames: cancelled.
+// mouse as that stick). Nothing pressed for kTimeoutFrames: cancelled. An input that is never let go (a pad gone silent, a
+// stick that does not centre, a mouse button whose release never came; #191) holds nothing up for ever: after
+// kReleaseFrames only the device being rebound has to be let go, after kTimeoutFrames the rebinding is cancelled, and the
+// game gets its pad back kReleaseFrames after the end at the latest.
 class Remapper {
 public:
     static constexpr int kTimeoutFrames = 300;  // 5 s of game frames
+    static constexpr int kReleaseFrames = 120;  // 2 s: the wait for everything to be let go
     enum class Result : uint8_t { kNone, kDone, kCancelled };
     void begin(int row, Device d);
     void cancel();
@@ -204,6 +210,7 @@ public:
 
 private:
     int row_ = -1, step_ = 0, frames_ = 0;
+    int wait_ = 0;           // the frames waited for everything to be let go
     Device device_ = Device::kPad;
     bool armed_ = false;     // everything let go since the start (or the last step)
     bool releasing_ = false; // ended: the game's pad held idle until everything is let go

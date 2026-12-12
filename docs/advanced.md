@@ -238,7 +238,8 @@ is added for it:
   pad's `/dev/hidraw*` node, found by the bus, vendor and product of GLFW's GUID; Steam's and the
   systems' udev rules usually give the seated user access to it. Without access the log says why, and
   the kernel's force feedback below is used instead (rumble only, no triggers). Windows: the HID device
-  (SetupAPI, `hid.dll`), written with its own report length. `tests/rumble/dualsense_test.cpp` checks the
+  (SetupAPI, `hid.dll`), written with its own report length; over Bluetooth the game then reads the pad's input from
+  it too ([Input](input.md#vibration-the-dualsenses-triggers-and-light-bar)). `tests/rumble/dualsense_test.cpp` checks the
   layout and the CRC (`cmake --build build --target dualsense_test && ./build/dualsense_test`).
 - Linux, other pads: the kernel's force feedback (`FF_RUMBLE`) on the pad's event device, found among
   `/dev/input/event*` by the same bus / vendor / product / version numbers GLFW's GUID is made of. The
