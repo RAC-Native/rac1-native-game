@@ -364,6 +364,13 @@ void quick_rings_hero_swap(int slot) {
     if (slot < 0 || slot >= 8) return;
     std::swap(g_prev_raw, prev_raw[slot]);
     std::swap(g_taken, taken[slot]);
+    // (the wheel's own: each player opens, switches and closes its own)
+    static int current[8] = {}, sw_[8] = {}, fade[8] = {};
+    static bool closed[8] = {};
+    std::swap(g_current, current[slot]);
+    std::swap(g_switch, sw_[slot]);
+    std::swap(g_fade, fade[slot]);
+    std::swap(g_closed, closed[slot]);
 }
 
 }  // namespace rac1

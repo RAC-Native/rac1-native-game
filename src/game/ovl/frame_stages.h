@@ -128,6 +128,12 @@ extern int g_split_views;
 // orig: (host) the split's layout (docs/multiplayer-menus.md 6, G3): 0 side by side (two views: left and right, the default for
 // wide screens), 1 top and bottom (two views), 2 a 2x2 grid (three or four views always)
 extern int g_split_layout;
+// orig: (host) called before the HUD's drawing and after it (hud_draw): the multiplayer code puts the shown player's HUD in
+// place for it. None otherwise
+extern void (*g_hud_draw_hook)(bool begin);
+// orig: (host) the pause menu's choices that leave the running game (New Game, Load, a movie or scene replayed, Quit): false
+// refuses one (local split screen: player 1's only). None otherwise
+extern bool (*g_menu_leave_hook)();
 // orig: (host) more places the moby updates count as the camera's (docs/multi-hero.md M2): a moby within its draw distance
 // of the camera 0x166dc0 or of any of these is updated (moby_visible_queue). Set by a dev tool (the other heroes' cameras);
 // with none (the default) the test is the original's.

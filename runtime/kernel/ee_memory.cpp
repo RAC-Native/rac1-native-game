@@ -54,6 +54,7 @@ namespace {
 // by init_memory, before the host's other threads start; a journal turns its bit on and off around a shadow run.
 constexpr unsigned FAST_OFF_JOURNAL = 1u, FAST_OFF_GUARD = 2u;
 unsigned g_fast_off = 0;
+bool g_host_classes = false;  // (ee_host_area_classes)
 bool g_guard_on = false;  // (the slow path's one test: the bridge guard is on)
 // the inline path's view of the buffers, after each change of them. (Each word written only when it changes: a journal's begin and
 // end change g_fast_last alone, on the game's thread, while the host's other threads - the drawing beside the game thread, the
@@ -70,8 +71,8 @@ void fast_path_update() {
     set(ee_detail::g_fast_last, RAM_SIZE == 0 || g_fast_off != 0 ? 0u : RAM_SIZE - 1u);
     set(ee_detail::g_read_last, RAM_SIZE == 0 || guard ? 0u : RAM_SIZE - 1u);
     const bool session = RAM_SIZE > RAM_BASE_SIZE;
-    set(ee_detail::g_game_end, session ? RAM_SIZE : 0x02000000u);
-    set(ee_detail::g_mirror_mask, session ? RAM_SIZE - 1u : 0x01FFFFFFu);
+    set(ee_detail::g_game_end, session ? RAM_SIZE : g_host_classes ? RAM_BASE_SIZE : 0x02000000u);
+    set(ee_detail::g_mirror_mask, session ? RAM_SIZE - 1u : g_host_classes ? RAM_BASE_SIZE - 1u : 0x01FFFFFFu);
 }
 // `why`'s reason for the inline paths to be off set or cleared
 void fast_path_off(unsigned why, bool off) {
@@ -102,6 +103,10 @@ u32 ee_session_ram_max() {
 
 // orig: (host) see ee_memory.h
 u32 ee_ram_size() { return RAM_SIZE; }
+void ee_host_area_classes(bool on) {
+    g_host_classes = on;
+    fast_path_update();
+}
 
 void init_memory() {
     if (RAM_SIZE == 0) {
@@ -417,7 +422,7 @@ u8* ee_get_ram_base() {
 u32 ee_mirror_phys(u32 vaddr) {
     const u32 phys = vaddr & 0x1FFFFFFFu;
     if (RAM_SIZE == 0) return 0xffffffffu;
-    if (RAM_SIZE <= RAM_BASE_SIZE) return phys < 0x10000000u ? phys & 0x01FFFFFFu : 0xffffffffu;  // (the PS2's 32 MB)
+    if (RAM_SIZE <= RAM_BASE_SIZE) return phys < 0x10000000u ? phys & (g_host_classes ? RAM_BASE_SIZE - 1u : 0x01FFFFFFu) : 0xffffffffu;  // (the PS2's 32 MB)
     return phys < std::max<u32>(0x10000000u, RAM_SIZE) ? phys & (RAM_SIZE - 1u) : 0xffffffffu;
 }
 

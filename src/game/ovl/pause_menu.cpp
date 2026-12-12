@@ -3,6 +3,7 @@
 // pages and widgets are game data (0x1b2588. in the overlay); see pause_menu.h Callees not ported are TODO_PORT (the other
 // pages' functions,
 // the frame capture, the planet map / ship screens).
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -561,7 +562,9 @@ int32_t menu_button_update(uint32_t w) {
         const int32_t sel = lw(w + 0x40);
         const uint32_t items = lwu(w + 0x34);
         const uint32_t e = items + static_cast<uint32_t>(sel * 0xc);
-        const int32_t action = lh(e + 2);
+        int32_t action = lh(e + 2);
+        // (host: a choice that leaves the game, refused to the other players of a split screen: the dark entry's sound)
+        if (action >= 4 && action != 9 && g_menu_leave_hook != nullptr && !g_menu_leave_hook()) action = 2;
         auto page_go = [w] { sw(MS + 8, lwu(lwu(w + 0x34) + static_cast<uint32_t>(lw(w + 0x40) * 0xc) + 4)); };
         auto mode3 = [w](int32_t kind) {
             sw(MS + 0xc, static_cast<uint32_t>(kind));

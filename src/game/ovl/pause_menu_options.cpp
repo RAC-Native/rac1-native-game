@@ -2,6 +2,7 @@
 // stereo switch),
 // Camera (a list of settings, each a byte cycled through its texts), Subtitles and Help Desk
 // (on / off switches), Quit Game.
+#include <game/ovl/frame_stages.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/language.h>
 #include <game/ovl/memory_card.h>
@@ -420,6 +421,10 @@ int32_t menu_quit_update(uint32_t w) {
     }
     if (exit_menu_confirm(w)) return 0;  // enhancement: the main menu's Exit page (circle closes the game)
     if ((lwu(PAD + 0x1c4) & 0x20) != 0) {
+        if (g_menu_leave_hook != nullptr && !g_menu_leave_hook()) {  // (host: player 1's only in split screen, frame_stages.h)
+            moby_sound_start(2, 0x11, lwu(w + 0x14));
+            return 0;
+        }
         sw(0x0013d384, 0);
         sw(OV(0x0015f5c0), 0xffffffffu);
         sw(OV(0x0015f5d8), 1);

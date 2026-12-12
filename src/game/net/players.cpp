@@ -50,6 +50,8 @@
 #include <game/input/pad_build.h>
 #include <game/math/vecmath.h>
 #include <game/level/level_registry.h>
+#include <game/camera/cameras.h>
+#include <game/ovl/pause_menu.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/level_change.h>
 #include <game/ovl/frame_stages.h>
@@ -93,6 +95,7 @@ constexpr uint32_t kHeroPosX = kHero + 0x80;  // (hero.h: pos, +0x80)
 constexpr uint32_t kMobySize = 0x100;
 constexpr unsigned long long kPressByGame = 1ull << 63;  // (Player::presses: the frame is a game frame, P<n>_PRESS=g<n>:btn)
 constexpr uint32_t kAnim = 0x00186d40u, kAnimSize = 0x0018ecc0u - kAnim;  // (the animation layers' keys and pool, as kList)
+constexpr uint32_t kItemLoaded = 0x0016000cu, kItemBuffers = 0x00173e10u, kItemBufferSize = 0x18000u;
 const Range kList[] = {
     {kPad, kPadSize, false, "pad 1 (its state, history)"},
     {kHero, kHeroSize, false, "the hero block"},
@@ -134,6 +137,23 @@ const Range kList[] = {
     // the hero too: swapped with the hero's context, player 2 handed out slots player 1's table had given an enemy, and
     // the two captures shared a pose buffer: the peckbot crash of docs/multi-hero.md 39. Shared, as the poses are)
     {0x00196e00u, 0x196f28 - 0x196e00, true, "hero: written each call"},
+    // (the item worn in each slot, just past the hero block, and the last item / wrench / pack words: shared, an item one
+    // player took up became the other's too, with the wrong moby and animation layer for it)
+    {0x00141660u, 0x10, false, "the worn items", 0, false},
+    {0x0015ed8cu, 0xc, false, "the last item, the wrench and the pack", 0, false},
+    // (the class of the item in hand: the game keeps one at a time, loaded in turn in two buffers at *0x173e10
+    // (item_class_load). Shared, a player's new item was loaded over the one in the other's hand, and its moby drawn with
+    // another class's data: Daino's crash of 12/12 from the pause menu. Each player its own pair and its own two words)
+    {kItemLoaded, 8, true, "item class: the one loaded and its buffer", 0, false},
+    {kItemBuffers, 4, true, "item class: the buffers", 0, false},
+    // (the HUD's elements and the quick select: each player its own, updated in its own frame (extra_heroes), so its wheel
+    // reads its pad and gives its hero the item. Not the rest of 0x17e4d8..: the HUD's textures and allocator, shared)
+    {0x0015f968u, 0xc, true, "hud: the weapon element", 0, false},
+    {0x0015fa90u, 0x34, true, "hud: the quick select and the counters", 0, false},
+    {0x0015f72cu, 4, true, "hud: the quick select's page", 0, false},
+    {0x0015f784u, 4, true, "hud: the quick select's side", 0, false},
+    {0x0017dac0u, 0x17e3a0 - 0x17dac0, true, "hud: the quick select's slots and the elements", 0, false},
+    {0x0017e4d8u, 8, true, "hud: the requests' serial and the hold", 0, false},
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 
@@ -154,8 +174,6 @@ struct Player {
     std::vector<uint8_t> part_in;  // the player part it starts from (a guest's, or RAC1_MULTIHERO_PLAYER_FILE's)
     std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE (player 2): read at the start, the part written back
     uint64_t loads = ~0ull;       // the level loads when it was placed (lvd::registry_loads)
-    std::vector<uint8_t> hud;     // split screen: its view's HUD words (kSplitHud), as its last view's hud_update left them
-    uint64_t hud_loads = ~0ull;   // (the level loads they are from: a new level's HUD starts from player 1's)
     uint32_t moby = 0;            // its moby (0: none on this level)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (player 1's item mobys and this player's copies: place)
     bool scene_seen = false;      // a scene (mode 2 / 6) since its last play frame (section 37)
@@ -165,7 +183,6 @@ struct Player {
     // packet[0] the high byte)
     std::vector<std::pair<unsigned long long, uint16_t>> presses;
     unsigned long long press_logged = ~0ull;  // (the game frame of the last press line: one a frame)
-    uint32_t view_held = 0;                   // split: its pad's held word at its last view (the HUD button's edge)
     // the network (docs/multi-hero-n.md 11): its machine's records carry a presence bit; seen once, then absent: its
     // machine left (the host's zeros from the tick it chose, the same on every machine). Gone, its mobys are retired at
     // the next play frame and it is not placed again
@@ -537,6 +554,43 @@ void moby_copy(uint32_t m, uint32_t src) {
 // (its items in the slots, the links) copied too, so that the player owns its own (each copy's words and its hero block
 // that name an original name its copy). The free slots that player 1's or another placed player's hero block names are
 // avoided (each one's own respawn of that item expects it)
+size_t range_of(uint32_t lo) {
+    size_t i = 0;
+    while (i < kCount && kList[i].lo != lo) ++i;
+    return i;
+}
+// The record's item class loaded in its own buffers (`base`), after `mobys` (its item mobys) were copied from the ones of
+// the player in place: the one drawn from that player's buffer gets the class in its own, each of its words that names a
+// byte of the one moved to the same byte of the other. With none, nothing loaded: its next item is
+void item_class_own(Player& p, uint32_t base, const std::vector<uint32_t>& mobys) {
+    const size_t li = range_of(kItemLoaded), bi = range_of(kItemBuffers);
+    if (g.at[li] == 0 || g.at[bi] == 0) return;
+    const uint32_t loaded = lwu(g.at[li]), buffer = lwu(g.at[li] + 4), place = lwu(g.at[bi]);
+    uint32_t own[2] = {0xffffffffu, 0};
+    for (uint32_t m : mobys) {
+        const uint32_t from = lwu(m + 0x24), cls = static_cast<uint32_t>(lh(m + 0xa6));
+        if (from != place && from != place + kItemBufferSize) continue;
+        const uint32_t ci = lbu(OV(0x00197bc0) + cls);
+        const uint32_t entry = lwu(OV(0x00197300) + ci * 4), flags = lwu(OV(0x0019a280) + ci * 4);
+        sw(g.at[li], 0xffffffffu);
+        sw(g.at[bi], base);
+        item_class_load(cls, 0);
+        own[0] = lwu(g.at[li]);
+        own[1] = 0;
+        sw(OV(0x00197300) + ci * 4, entry);
+        sw(OV(0x0019a280) + ci * 4, flags);
+        for (uint32_t i = 0; i < kMobySize; i += 4)
+            if (const uint32_t v = lwu(m + i); v - from < kItemBufferSize) sw(m + i, v - from + base);
+        break;
+    }
+    sw(g.at[li], loaded);
+    sw(g.at[li] + 4, buffer);
+    sw(g.at[bi], place);
+    p.ctx[li].resize(8);
+    std::memcpy(p.ctx[li].data(), own, 8);
+    p.ctx[bi].resize(4);
+    std::memcpy(p.ctx[bi].data(), &base, 4);
+}
 bool place(Player& p) {
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     if (m0 == 0) return false;
@@ -609,6 +663,9 @@ bool place(Player& p) {
         v = remap(v);
         std::memcpy(p.ctx[1].data() + o, &v, 4);
     }
+    std::vector<uint32_t> items;
+    for (const auto& c : copies) items.push_back(c.second);
+    item_class_own(p, host_layout::MULTIHERO_ITEMS + static_cast<uint32_t>(p.number - 2) * host_layout::MULTIHERO_ITEMS_SIZE, items);
     // 1.5 units aside on x per player number (player 2: 1.5): in the context's hero block (its pos), the moby follows at
     // its first update
     float x;
@@ -851,6 +908,17 @@ void read_packet(Player& p) {
 
 // an extra player's context in place (or back out): the ranges, then the two mobys' records. Its own inverse: player 1
 // is in place between two extra players' turns (player j to k: out with j, in with k)
+// the item class of the player in place, its class table entry (0x197300, 0x19a280) pointing at that player's buffer: the
+// table is one, and names the last one loaded
+void item_class_in_place() {
+    const int32_t k = lw(OV(kItemLoaded));
+    if (k < 0 || k >= lw(OV(0x00160008))) return;
+    const uint32_t at = lwu(OV(kItemBuffers)) + lwu(OV(kItemLoaded) + 4) * kItemBufferSize;
+    const uint32_t ci = lbu(OV(0x00197bc0) + lwu(OV(0x001afbc0) + static_cast<uint32_t>(k) * 4));
+    if (lwu(OV(0x00197300) + ci * 4) == at) return;
+    sw(OV(0x00197300) + ci * 4, at);
+    sw(OV(0x0019a280) + ci * 4, lwu(at + 0x2c));
+}
 void swap_player(Player& p) {
     for (size_t i = 0; i < kCount; ++i)
         if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
@@ -858,6 +926,7 @@ void swap_player(Player& p) {
     // (the host state the enhancements keep across a hero's frames, each player's own: docs/multiplayer-modes.md 13.3)
     advanced_hero_swap(p.number);
     quick_rings_hero_swap(p.number);
+    item_class_in_place();
 }
 
 bool g_inside = false;
@@ -872,6 +941,9 @@ bool g_inside = false;
 // player 1's (p1_dead: player 1 lost, swapped out with p in place): its item links name player 1's originals again
 void revive_ctx_from_place(Player& p, bool p1_dead) {
     const uint32_t m0 = lwu(OV(0x0015ffd8));
+    const size_t buffers = range_of(kItemBuffers);
+    uint32_t base = 0;  // (the lost one's own item buffers, kept)
+    if (p.ctx[buffers].size() == 4) std::memcpy(&base, p.ctx[buffers].data(), 4);
     for (size_t i = 0; i < kCount; ++i) {
         if (kList[i].part != 0 || kList[i].lo == kPad || g.at[i] == 0 || p.ctx[i].empty()) continue;
         copy_in(g.at[i], p.ctx[i], kList[i].size);
@@ -906,6 +978,12 @@ void revive_ctx_from_place(Player& p, bool p1_dead) {
                     break;
                 }
         }
+    }
+    if (base != 0) {
+        std::vector<uint32_t> items;
+        for (const auto& c : p.copies)
+            if (const uint32_t m = p1_dead ? c.first : c.second; is_moby(m, m0, end) && lbu(m + 0x20) < 0xfe) items.push_back(m);
+        item_class_own(p, base, items);
     }
     // (1.5 units aside on x, per player number for an extra player put back beside player 1: three or four heroes do not
     // stand in one place; player 2's is 1.5 either way)
@@ -1166,6 +1244,34 @@ void vendor_begin(int number) {
     std::fprintf(stderr, "[multihero] game frame %llu: player %d %s: its context in place until play again\n", g.game_frame, number,
                  g.moment_scene ? "started a scene" : "opened the Vendor");
 }
+// the pause menu an extra player's Start opened: run as the Vendor, with that player's context in place until play again.
+// With player 1's, an item chosen in it went to player 1's hero (Daino's crash of 12/12). At the menu's first frame,
+// before it keeps the worn items and the camera it puts back at its close
+void menu_context_in(Player& p) {
+    if (g.vendor_player != 0 || g.upd_player != 1 || g_inside || !p.placed_now()) return;
+    upd_switch(p.number);
+    g.vendor_player = p.number;
+    g.moment_scene = false;
+    g.moment_live = false;
+    if (lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open does for player 1: the hoverboard)
+}
+// a choice in the pause menu that leaves the game (g_menu_leave_hook). In local split screen player 1's only (Daino,
+// 12/12). Over the network as before, with player 1's context back first: what is loaded goes in place
+bool menu_leave_hook() {
+    if (g.on != 1 || g.vendor_player == 0) return true;
+    if (players_local_count() >= 2) {
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d's choice leaves the game: player 1's only\n", g.game_frame, g.vendor_player);
+        return false;
+    }
+    g.vendor_player = 0;
+    upd_switch(1);
+    constexpr OvConst<0x001b9cf0u> MS{};  // (the menu's state: what it puts back, player 1's)
+    for (uint32_t k = 0; k < 4; ++k) sw(MS + 0x30 + k * 4, lwu(0x00141660 + k * 4));
+    camera_view().position.copy_to_ee(MS + 0x40);
+    camera_view().angles.copy_to_ee(MS + 0x50);
+    menu_camera_set();
+    return true;
+}
 void vendor_end_check() {
     if (g.vendor_player == 0 || g_inside) return;
     if (lw(OV(0x0015f5c4)) != 0) return;  // (a weapon's demo scene from the Vendor: still the Vendor's; back to 5 after)
@@ -1189,7 +1295,7 @@ void vendor_end_check() {
         }
     }
     std::fprintf(stderr, "[multihero] game frame %llu: player %d's %s ended: player 1's context back%s\n", g.game_frame,
-                 g.vendor_player, g.moment_scene ? "scene" : "Vendor",
+                 g.vendor_player, g.moment_scene ? "scene" : "menu or Vendor",
                  moved ? " (player 1 put beside it)" : g.moment_live ? " (in the world: player 1 stays where it is)" : "");
     g.vendor_player = 0;
     g.moment_scene = false;
@@ -1560,6 +1666,17 @@ void scene_play_set(bool on) {
     g.scene_play = on;
 }
 
+// the HUD button (L3, pad bit 0x200): the bolts' and the health's elements asked for 0xb4 frames, as gameplay_frame does
+// from player 1's pad
+void hud_button() {
+    const int32_t hs = hero_view().state;
+    if ((lwu(kPad + 0x1a4) & 0x200u) == 0 || hs == 0x1d || hs == 0x32) return;
+    const int32_t k = camera_request_7535();
+    sub_00235e18(static_cast<uint32_t>(k), frame_scale_i(0xb4));
+    const int32_t k2 = camera_request(2, 0x754e, OVF(0x00239cc8), OVF(0x00239d00), OVF(0x00239df8), 0x0015ed98, 0x0098967f);
+    sub_00235e18(static_cast<uint32_t>(k2), frame_scale_i(0xb4));
+}
+
 void extra_heroes() {
     vendor_end_check();
     if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
@@ -1625,6 +1742,10 @@ void extra_heroes() {
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         hero_frame_update();
         camera_update();
+        if (lw(OV(0x0015f5c4)) == 0) {  // (its HUD's frame, the quick select in it: as gameplay_frame's for player 1)
+            hud_button();
+            hud_update(1);
+        }
         g_frame_player = 0;
         if (lw(OV(0x0015f630)) != 0 && !g.board_was) {  // (F4c: a boarding asked in this player's hero frame)
             g.boarder = p.number;
@@ -2135,46 +2256,28 @@ uint32_t g_split_packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};
 // mode 2), the frame after a split frame, with the seed and the particles spawned different. With the put-back the
 // simulation sees only the frame's own drawing, player 1's, as in single player, whatever the views drew
 Undo g_split_undo;
-// Each view's own HUD (docs/multi-hero-n.md 12.12, S2): the HUD's words (M0's footprint, multi-hero.md 9: the elements'
-// private words 0x15fab0.., the 13 elements 0x17dc50.. of 0x90, the HUD block 0x17e4d8..0x17e504) are the view's
-// player's: its own from its last view laid in, then hud_update with its part in place (as RAC1_MULTIHERO_HUD does
-// around the frame's hud_update), the drawing (hud_draw draws the elements), its words kept for its next view. All inside
-// the view's journal: put back with the rest. RAC1_MULTIHERO_SPLIT_HUD=0: every view shows player 1's HUD (12.5)
-void part_exchange(Player& p);
-constexpr uint32_t kSplitHud[][2] = {{0x0015fab0u, 0x0015fac0u}, {0x0017dc50u, 0x0017e3a0u}, {0x0017e4d8u, 0x0017e504u}};
-bool g_split_hud = true, g_split_hud_in = false;
-void split_hud_lay(Player& p) {
-    if (p.hud.empty() || p.hud_loads != lvd::registry_loads()) return;  // (its first view on this level: player 1's words)
-    size_t at = 0;
-    for (const auto& r : kSplitHud)
-        for (uint32_t a = ovl_xlate_data(r[0]), e = a + (r[1] - r[0]); a < e; ++a, ++at)
-            if (lbu(a) != p.hud[at]) sb(a, p.hud[at]);
-}
-// the HUD button (L3, pad bit 0x200 pressed) for an extra player's view: the game reads it in gameplay_frame from pad 1
-// only, before the mobys (game_frame.cpp: the bolts' and the other elements' requests, held 0xb4 frames), so another
-// player's press never reached its view's elements, and hud_update itself reads no button (the split HUD runs of 202f713
-// and 1fcc3e5: player 2's L3 showed nothing in its half). The same requests here, with its pad and part in place, inside
-// its view's journal (multiplayer-modes.md 11)
-void split_hud_button(Player& p) {
-    // (its own edge on the held word, view to view: the pad's pressed word +0x1a4 is the last game frame's, and the drawing of
-    // a game frame can come after the next frame's pad reading, where the press is no longer an edge: f295be3's rerun)
-    const uint32_t held = lwu(kPad + 0x1a0);
-    const bool pressed = (held & 0x200u) != 0 && (p.view_held & 0x200u) == 0;
-    p.view_held = held;
-    const int32_t hs = hero_view().state;
-    if (!pressed || hs == 0x1d || hs == 0x32) return;
-    const int32_t k = camera_request_7535();
-    sub_00235e18(static_cast<uint32_t>(k), frame_scale_i(0xb4));
-    const int32_t k2 = camera_request(2, 0x754e, OVF(0x00239cc8), OVF(0x00239d00), OVF(0x00239df8), 0x0015ed98, 0x0098967f);
-    sub_00235e18(static_cast<uint32_t>(k2), frame_scale_i(0xb4));
-    std::fprintf(stderr, "[multihero] game frame %llu: player %d's L3 asked its view's HUD elements (split)\n", g.game_frame,
-                 g.view);
-}
-void split_hud_keep(Player& p) {
-    p.hud.clear();
-    for (const auto& r : kSplitHud)
-        for (uint32_t a = ovl_xlate_data(r[0]), e = a + (r[1] - r[0]); a < e; ++a) p.hud.push_back(static_cast<uint8_t>(lbu(a)));
-    p.hud_loads = lvd::registry_loads();
+// Each view's own HUD (docs/multi-hero-n.md 12.12, S2): the shown player's HUD words, part and hero block in place for
+// hud_draw alone, then back (hud_draw_hook). What the drawing writes in the HUD's words stays out of the player's context:
+// the simulation's bytes do not depend on the view. RAC1_MULTIHERO_SPLIT_HUD=0: every view shows player 1's HUD (12.5)
+bool g_split_hud = true;
+extern Player* g_one_view_p;
+Player* g_hud_drawn = nullptr;
+std::vector<std::vector<uint8_t>> g_hud_kept;
+void hud_draw_hook(bool begin) {
+    if (begin) {
+        g_hud_drawn = g_split_hud && one_view_in ? g_one_view_p : nullptr;
+        g_hud_kept.resize(kCount);
+    }
+    Player* const p = g_hud_drawn;
+    if (p == nullptr) return;
+    for (size_t i = 0; i < kCount; ++i) {
+        const bool hud = std::strncmp(kList[i].what, "hud", 3) == 0;
+        if ((!hud && kList[i].part == 0 && kList[i].lo != kHero) || g.at[i] == 0 || p->ctx[i].empty()) continue;
+        if (begin && hud) g_hud_kept[i] = p->ctx[i];
+        exchange(g.at[i], p->ctx[i]);
+        if (!begin && hud) p->ctx[i] = g_hud_kept[i];
+    }
+    if (!begin) g_hud_drawn = nullptr;
 }
 unsigned long long g_split_undone = 0, g_split_unjournaled = 0;
 void split_undo_put_back() {
@@ -2230,25 +2333,7 @@ bool split_view_hook(int v, bool begin) {
         const bool journal = !ee_frame_journal_on() && !ee_journal_active();
         if (journal) ee_frame_journal_start();
         else ++g_split_unjournaled;
-        const bool hud = g_split_hud && journal;  // (the HUD's words changed only where the journal puts them back)
-        if (hud) {
-            // (its pad too: the HUD button, L3, shows that player's HUD only)
-            auto pad_exchange = [&] {
-                for (size_t i = 0; i < kCount; ++i)
-                    if (kList[i].lo == kPad && g.at[i] != 0 && !p->ctx[i].empty()) exchange(g.at[i], p->ctx[i]);
-            };
-            split_hud_lay(*p);
-            part_exchange(*p);
-            pad_exchange();
-            if (number != 1) split_hud_button(*p);
-            g_split_hud_in = true;  // (the stage hook's own HUD exchange, RAC1_MULTIHERO_HUD, left out)
-            hud_update(1);
-            g_split_hud_in = false;
-            pad_exchange();
-            part_exchange(*p);
-        }
         render_frame();
-        if (hud) split_hud_keep(*p);
         if (journal) {
             const CostScope cs(g_cost.split_keep);
             EeFrameRecord rec;
@@ -2942,12 +3027,6 @@ void apart_exchange(bool in) {
     }
 }
 
-// an extra player's part exchanged in or out (its HUD: hud_update reads the hero, the inventory, the bolts)
-void part_exchange(Player& p) {
-    for (size_t i = 0; i < kCount; ++i)
-        if ((kList[i].part != 0 || kList[i].lo == kHero) && g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
-}
-
 void stage_hook_body(FrameStage stage, bool after);
 void stage_hook(FrameStage stage, bool after) {
     if (stage != FrameStage::Render) return stage_hook_body(stage, after);
@@ -2961,13 +3040,6 @@ void stage_hook(FrameStage stage, bool after) {
 }
 void stage_hook_body(FrameStage stage, bool after) {
     vendor_end_check();
-    // the HUD of player 2 (RAC1_MULTIHERO_HUD=2, or the guest over the network): its hero, inventory and bolts in place
-    // around hud_update, which writes only the HUD's own words (M0's footprint: 0x15fab8 and its element table), so the
-    // simulation is the same whichever HUD a machine shows
-    Player* const hud_p = player(g.hud_player);
-    const bool hud2 = stage == FrameStage::Hud && hud_p != nullptr && hud_p->moby != 0 && !g_inside && !g_split_hud_in &&
-                      g.vendor_player == 0;  // (in another's Vendor its context is in place: its HUD, 12.22)
-    if (hud2 && !after) part_exchange(*hud_p);
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
     const bool apart = stage == FrameStage::Render && g.apart && !g_inside && !g_second;
@@ -3018,7 +3090,6 @@ void stage_hook_body(FrameStage stage, bool after) {
     }
     if (stage == FrameStage::Render && after && !g.one_drawing && viewed() != nullptr && !g_inside && !g_second)
         second_drawing(*viewed());
-    if (hud2 && after) part_exchange(*hud_p);
 }
 
 // the hero lost with several heroes (frame_stages.h HeroLostHook, docs/multiplayer-modes.md 13.5). Run a3 (3b95163):
@@ -3049,6 +3120,9 @@ void turn_on(const char* how) {
     g.on = 1;
     g_extra_heroes_hook = extra_heroes;
     g_scene_heroes_hook = scene_heroes;
+    g_hud_draw_hook = hud_draw_hook;
+    g_menu_leave_hook = menu_leave_hook;
+    ee_host_area_classes(true);  // (the extra players' items in hand)
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
     g_hero_lost_hook = hero_lost_hook;
@@ -3713,6 +3787,7 @@ void players_pad(uint8_t packet[6]) {
     }
     if (mode != 0) {
         if (!g.menu_open) g.menu_frames = 0;
+        if (!g.menu_open && mode == 3) menu_context_in(*mp);
         g.menu_open = true;
         ++g.menu_frames;
         read_packet(*mp);  // (out of play the extra heroes' frames do not run, nor their packets' reading: the menu's own, 12.20)
@@ -3797,6 +3872,9 @@ void players_go_alone(int keep) {
     g.apart = false;
     g_extra_heroes_hook = nullptr;
     g_scene_heroes_hook = nullptr;
+    g_hud_draw_hook = nullptr;
+    g_menu_leave_hook = nullptr;
+    ee_host_area_classes(false);
     g_after_display_hook = nullptr;
     g_moby_update_hook = nullptr;
     g_hero_lost_hook = nullptr;
@@ -3948,7 +4026,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 2;  // (2: the cameras' records, work blocks and look counters in the contexts)
+constexpr uint64_t kNetStateVersion = 2;  // (2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state() {
@@ -4050,8 +4128,6 @@ void players_net_rejoin(int number) {
         // (the gone player's bytes dropped: a freed slot is as a fresh one until place() makes its context; a late guest
         // into a freed slot hung in the drawing with them, multi-hero-n.md 14.4)
         for (std::vector<uint8_t>& c : p->ctx) c.clear();
-        p->hud.clear();
-        p->hud_loads = ~0ull;
         p->since_place = 0;
     }
     p->seen = false;

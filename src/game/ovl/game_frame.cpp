@@ -56,6 +56,8 @@ bool g_frame_draw_at_once = false;
 // (host) local split screen (frame_stages.h); one view unless a dev tool sets it
 SplitViewHook g_split_view_hook = nullptr;
 int g_split_views = 0;
+void (*g_hud_draw_hook)(bool begin) = nullptr;
+bool (*g_menu_leave_hook)() = nullptr;
 int g_split_layout = 1;  // (testing's RAC1_MULTIHERO_SPLIT: top and bottom, as before G3)
 // (host) the extra view centres (frame_stages.h); none unless a dev tool sets them
 int g_extra_view_centres = 0;

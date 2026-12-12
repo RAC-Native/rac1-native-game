@@ -50,6 +50,9 @@ u32 ee_session_ram_max();
 // 0 back to the original's 64 MB (what was above dropped: zeros when grown again). Not while a journal is on; false when
 // refused
 bool ee_session_memory(u32 bytes);
+// orig: (host) classes of the game in the host's areas above 32 MB (the extra players' items in hand,
+// host_layout::MULTIHERO_ITEMS): ee_game_ram_end and the DMA addresses' mask reach the whole 64 MB while on
+void ee_host_area_classes(bool on);
 // orig: (host) the end of the game's memory for the host's sanity checks of the game's pointers (a class's packets, a
 // moby walk, a DMA source): the PS2's 32 MB, or the session's whole RAM while a session's memory is on
 RAC1_HOT_INLINE u32 ee_game_ram_end() { return ee_detail::g_game_end; }

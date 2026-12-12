@@ -1395,3 +1395,25 @@ host's default part (13); the global excite reset to 0 at the join (AME music in
 not judged by ear).
 
 Next: the menus a player uses instead of these switches, [multiplayer-menus.md](multiplayer-menus.md).
+
+## 15. Each player its own menu, quick select and item in hand
+
+Local split screen (Daino's runs of 12 December): player 2 could not choose a weapon from the quick select, and choosing one
+in the pause menu crashed. Three things were one for all the players:
+
+- **The context of the pause menu.** It ran in player 1's, so player 2's choice went to player 1's hero. It now runs in its
+  opener's from its first frame to play again, as the Vendor (`menu_context_in`). The choices that leave the game (New Game,
+  Load, a movie or a scene replayed, Quit) are player 1's only in local split screen (`g_menu_leave_hook`).
+- **The HUD's elements and the quick select.** `hud_update` ran once a frame, with player 1's pad. Their words are now in
+  each player's context, and each extra player's `hud_update` runs in its own frame (`extra_heroes`), so its choice is the
+  simulation's. `hud_draw_hook` puts the shown player's in place for `hud_draw` alone. The worn items (0x141660) and the
+  last item, wrench and pack words (0x15ed8c) are each player's too.
+- **The class of the item in hand.** The game keeps one loaded, in turn in two buffers at `*0x173e10` (`item_class_load`):
+  a player's new item was loaded over the one in the other's hand, whose moby was then posed with another class's data (the
+  crash, in `pose`). Each extra player has its own pair (`host_layout::MULTIHERO_ITEMS`), named by the same word, which is
+  in its context with the two words of the load (0x16000c). Copied item mobys get the class loaded in their own player's
+  buffers (`item_class_own`). The buffers are above 32 MB: `ee_host_area_classes` lets the DMA chains and the renderers
+  reach them without a session's memory.
+
+Runs (Veldin, OpenGL, without a session's memory): player 1 with the Bomb Glove and player 2 with the Pyrocitor, both firing;
+player 2 changing item three times from the menu and once from the quick select.

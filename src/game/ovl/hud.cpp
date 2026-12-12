@@ -401,6 +401,10 @@ void hud_message_box(int32_t x, int32_t y, uint64_t colour, uint32_t s) {
 // 0x15f648, 100 when none).
 // orig: 0x0023af48
 void hud_draw() {
+    struct HudDrawScope {  // (host: the shown player's HUD in place, frame_stages.h; nothing unless set)
+        HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
+        ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); }
+    } const hud_draw_scope;
     if (lw(H + 0x30) != 0 || lw(OV(0x0015f404)) != 0) {
         sw(H + 0x30, 0);
         return;
