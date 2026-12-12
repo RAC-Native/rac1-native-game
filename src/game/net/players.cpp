@@ -57,6 +57,8 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/screen_fade.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/vendor_tr.h>
 #include <host/host_input.h>
 #include <host/quick_rings.h>
@@ -80,7 +82,11 @@ struct Range {
     bool overlay;  // an address of Veldin's overlay (translated to the level's), else a fixed address
     const char* what;
     uint8_t part = 0;  // the player part's section (docs/multi-hero.md M3: what a player brings and takes home), 0 none
+    bool laid = true;  // laid for the drawing (fx_lay: the ranges the bone nodes and their keys may name)
 };
+// the level's look camera's counters (its data block's +0x20..+0x27: camera_look.cpp): no fixed address, found by translate()
+constexpr uint32_t kLookData = 0;
+constexpr uint32_t kCamRecords = 0x00167150u;  // (the 48 camera records, 0xa0 each)
 constexpr uint32_t kPad = 0x0013c940u, kPadSize = 0x350;  // pad 1 (pad_build.cpp: fields up to +0x348)
 constexpr uint32_t kHero = 0x0013f350u, kHeroSize = 0x2310;
 constexpr uint32_t kHeroPosX = kHero + 0x80;  // (hero.h: pos, +0x80)
@@ -98,8 +104,13 @@ const Range kList[] = {
     {0x0015eda0u, 4, false, "player: the health's most (nanotech; hero init's)", 6},  // (hero_update.cpp: health from it)
     {0x0015f424u, 0x8, true, "hero: written each call"},
     {0x00166dc0u, 0x167020 - 0x166dc0, true, "cameras: the view and the fixed words"},
-    {0x00167290u, 0x167300 - 0x167290, true, "camera: written most calls"},
-    {0x00169110u, 0x169348 - 0x169110, true, "camera: written most calls"},
+    // (the 48 camera records whole, the active camera's work block and the previous one's copy, and the look camera's
+    // counters: with one copy, a player holding L1 never got the first-person view (the other player's camera frame put
+    // its frame count back to 0) and the other's camera was turned back each frame; the follow camera's record named the
+    // wrong work block once the two players' active cameras differed)
+    {kCamRecords, 48 * 0xa0, true, "camera: the records", 0, false},
+    {0x00169110u, 2 * 0x280, true, "camera: the work blocks", 0, false},
+    {kLookData, 8, true, "camera: the look camera's counters", 0, false},
     {0x00173e4cu, 0x8, true, "hero and camera: written each call"},
     {0x00173ec0u, 0x100, true, "camera: the active camera's record"},
     {0x00174708u, 0x48, true, "camera block 0"},
@@ -368,6 +379,13 @@ void translate() {
         const Range& r = kList[i];
         if (shared_part(r.part)) {  // (S1: the one copy, never exchanged)
             g.at[i] = 0;
+            continue;
+        }
+        if (r.lo == kLookData) {
+            g.at[i] = 0;
+            for (int32_t c = 0; c < lvd::camera_count() && g.at[i] == 0; ++c)
+                if (const uint32_t e = lvd::camera(c); lvd::camera_u16(e + 0xc) == 4)
+                    if (const uint32_t d = lvd::camera_data_of(e); d != 0) g.at[i] = d + 0x20;
             continue;
         }
         if (!r.overlay || identity) {
@@ -717,7 +735,11 @@ void devices_step() {
 }
 void read_packet(Player& p) {
     switch (p.source) {
-        case Source::kIdle:
+        case Source::kIdle: {  // (each frame: the scripted presses below are laid on it, and stayed held for good)
+            const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+            std::memcpy(p.packet, idle, 6);
+            break;
+        }
         case Source::kNet: break;  // (kNet: players_net_packet set it before the frame)
         case Source::kMirror: std::memcpy(p.packet, g_host_pad_packet, 6); break;
         case Source::kKeyboard: std::memcpy(p.packet, host_input::g_keyboard_packet, 6); break;  // (G3b: pad_packet made it)
@@ -1247,6 +1269,59 @@ void park_end() {
     for (auto it = g_park.words.rbegin(); it != g_park.words.rend(); ++it) sh(it->first, it->second);
     g_park.words.clear();
 }
+// A player in the first-person view (L1) has its hero and items hidden (+0x34 bit 0: sub_00232fe8, each frame its +0x20a5
+// is set): right for its own view only. In every other player's view they are drawn: the bit cleared around that view's
+// drawing, as sub_002330d0 clears it, and put back after. Only for the look camera (type 4): what else sets +0x20a5
+// (ships, turrets, teleporters) hides the hero for everyone
+std::vector<std::pair<uint32_t, uint16_t>> g_aim_words;  // (EE address of +0x34, the halfword before)
+void aimers_show(int viewer) {
+    g_aim_words.clear();
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    size_t view_at = kCount, records_at = kCount;
+    for (size_t i = 0; i < kCount; ++i) {
+        if (kList[i].lo == kCamView) view_at = i;
+        if (kList[i].lo == kCamRecords) records_at = i;
+    }
+    if (view_at == kCount || records_at == kCount || g.at[view_at] == 0 || g.at[records_at] == 0) return;
+    for (int n = 1; n <= static_cast<int>(g.ex.size()) + 1; ++n) {
+        const Player* p = n == 1 ? nullptr : player(n);
+        if (n == viewer || (p != nullptr && (!p->placed_now() || p->gone))) continue;
+        // (a word of the player's range i: player 1's in place, another's in its context)
+        auto word = [&](size_t i, uint32_t o) -> uint32_t {
+            if (p == nullptr) return lwu(g.at[i] + o);
+            uint32_t v = 0;
+            if (o + 4 <= p->ctx[i].size()) std::memcpy(&v, p->ctx[i].data() + o, 4);
+            return v;
+        };
+        auto hero = [&](uint32_t o) { return word(1, o); };
+        auto byte = [&](uint32_t o) { return static_cast<uint8_t>(hero(o & ~3u) >> (8 * (o & 3u))); };
+        const uint32_t cam = word(view_at, 0x00166e00u - kCamView) - g.at[records_at];
+        if (byte(offsetof(Hero, byte_20a5)) == 0 || cam >= 48 * 0xa0 || (word(records_at, cam + 0x84) >> 16) != 4) continue;
+        auto show = [&](uint32_t m) {
+            if (m == m0 && p != nullptr) m = p->moby;  // (its context names its own moby by player 1's place)
+            if (!is_moby(m, m0, end) || lbu(m + 0x20) >= 0xfe || (lhu(m + 0x34) & 1u) == 0) return;
+            g_aim_words.emplace_back(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34)));
+            sh(m + 0x34, lhu(m + 0x34) & 0xfffeu);
+        };
+        show(hero(offsetof(Hero, rider_moby)));
+        const bool pack_hidden = (hero(offsetof(Hero, half_22d8) & ~3u) >> (8 * (offsetof(Hero, half_22d8) & 2u)) & 0xffffu) != 0;
+        for (uint32_t k = 0; k < 7; ++k) {
+            const uint32_t slot = offsetof(Hero, slots) + k * static_cast<uint32_t>(sizeof(HeroSlot));
+            if (k == 3 && pack_hidden) continue;
+            if (k == 0 && (byte(offsetof(Hero, byte_20af)) != 0 ||
+                           (byte(offsetof(Hero, item_hidden)) != 0 && hero(slot + offsetof(HeroSlot, item)) == 8)))
+                continue;
+            show(hero(slot + offsetof(HeroSlot, moby)));
+            show(hero(slot + offsetof(HeroSlot, moby_2)));
+            if (k == 3) show(hero(slot + offsetof(HeroSlot, word_2c)));
+        }
+        if (byte(offsetof(Hero, form)) == 1) show(hero(offsetof(Hero, word_1624)));
+    }
+}
+void aimers_put_back() {
+    for (auto it = g_aim_words.rbegin(); it != g_aim_words.rend(); ++it) sh(it->first, it->second);
+    g_aim_words.clear();
+}
 // at an extra player's first play frame after a scene (extra_heroes, with player 1's context in place)
 void after_scene(Player& p) {
     float far2 = 0.0f;
@@ -1288,7 +1363,7 @@ bool fx_lay(const Player& p) {
     uint32_t at_shadow[kCount] = {};
     uint32_t next = area;
     for (size_t i = 0; i < kCount; ++i) {
-        if (g.at[i] == 0 || p.ctx[i].size() != kList[i].size) continue;
+        if (!kList[i].laid || g.at[i] == 0 || p.ctx[i].size() != kList[i].size) continue;
         if (next + kList[i].size > area + host_layout::MULTIHERO_FX_SIZE) return false;
         at_shadow[i] = next;
         next += (kList[i].size + 15u) & ~15u;
@@ -2858,6 +2933,8 @@ void stage_hook_body(FrameStage stage, bool after) {
     // (player 2 parked in the scenes: its moby and item copies not drawn, put back after the drawing; section 37)
     const bool park = fx && scene_mode();
     if (park && !after) park_begin();
+    const bool aim = fx && !park && lw(OV(0x0015f5c4)) == 0;
+    if (aim && !after) aimers_show(g.one_drawing ? g.view : 1);
     if (one && !after) {
         // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes. Only in play, game mode
         // 0: in a scene (2, 6), a menu or the Vendor every machine draws player 1's view, the scene's camera or the one
@@ -2881,6 +2958,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         // bytes, so the block the simulation reads is the same everywhere)
         if (any_placed()) render_view_setup();
     }
+    if (fx && after) aimers_put_back();
     if (park && after) park_end();
     if (fx && after) fx_shadow_end();
     if (iso && after) isolate_restore();
@@ -3815,7 +3893,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 1;
+constexpr uint64_t kNetStateVersion = 2;  // (2: the cameras' records, work blocks and look counters in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state() {
