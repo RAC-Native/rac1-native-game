@@ -165,6 +165,22 @@ const Range kList[] = {
     // own; drawn with its owner's in place, draw_callback_hook)
     {0x00161590u, 0xf0, true, "effect: the Tesla Claw's words", 0, false},
     {0x001db5a0u, 0x1dbb60 - 0x1db5a0, true, "effect: the Tesla Claw's beams", 0, false},
+    // (the Suck Cannon's cone, the same: its words, its 10 rings of 20 points, its 200 dust particles)
+    {0x00161b40u, 0x48, true, "effect: the Suck Cannon's words", 0, false},
+    {0x001e5f30u, 0x1e6ca0 - 0x1e5f30, true, "effect: the Suck Cannon's cone", 0, false},
+    {0x001e4c80u, 200 * 0x18, true, "effect: the Suck Cannon's dust", 0, false},
+    // (what a view is drawn with besides its camera: the Visibomb's screen, the fog, the background's colour and the draw
+    // distances, changed while a Visibomb flies (visibomb_2b56d0) and by the fog's camera zones. Shared, one player's rocket
+    // turned every view green, and a second one launched meanwhile kept the green as the fog to put back)
+    {0x0015f30cu, 4, true, "camera's picture: the Visibomb's screen", 0, false},
+    {0x0015f444u, 0x14, true, "camera's picture: the fog", 0, false},
+    {0x00169ff8u, 4, true, "camera's picture: the sky's switch", 0, false},
+    {0x00160f80u, 4, true, "camera's picture: a draw distance", 0, false},
+    {0x00160fe0u, 4, true, "camera's picture: a draw distance", 0, false},
+    {0x001604a4u, 4, true, "camera's picture: a draw distance", 0, false},
+    {0x0015fff0u, 4, true, "camera's picture: a draw distance", 0, false},
+    {0x0016017cu, 4, true, "camera's picture: a draw distance", 0, false},
+    {0x00152078u, 4, false, "camera's picture: the background's colour", 0, false},
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 
@@ -627,6 +643,15 @@ void item_class_own(Player& p, uint32_t base, const std::vector<uint32_t>& mobys
     p.ctx[bi].resize(4);
     std::memcpy(p.ctx[bi].data(), &base, 4);
 }
+// the word of `p`'s kept camera block naming the camera's marker moby (0x166ed4: camera_marker_update spawns one for the
+// follow camera and retires it at a switch to another). One each: with player 1's copied, the first camera to switch
+// retired the other's, and that one, at its own switch, retired whatever had been spawned in the slot since (player 1's
+// Visibomb at its launch, after player 2's)
+uint8_t* camera_marker_word(Player& p) {
+    for (size_t i = 0; i < kCount; ++i)
+        if (kList[i].lo == 0x00166dc0u && p.ctx[i].size() >= 0x118) return p.ctx[i].data() + (0x166ed4 - 0x166dc0);
+    return nullptr;
+}
 bool place(Player& p) {
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     if (m0 == 0) return false;
@@ -661,6 +686,7 @@ bool place(Player& p) {
     }
     if (!p.inventory_kept && !p.part_in.empty()) part_into_ctx(p, p.part_in);
     p.inventory_kept = true;
+    if (uint8_t* w = camera_marker_word(p)) std::memset(w, 0, 4);  // (none yet: its camera spawns its own)
     // player 2's own items: each live moby the hero block names (not moby 0: the exchange gives player 2 its place there)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (original, copy)
     for (uint32_t o : offs) {
@@ -1261,6 +1287,17 @@ int nearest_player(uint32_t m) {
         const Player* p = player(jet_owner(m));
         return p != nullptr && p->placed_now() ? p->number : 1;
     }
+    if (lh(m + 0xa6) == 0xac) {  // (a Visibomb in flight: its hero steers it, and names it at +0x1fe0)
+        constexpr uint32_t kRocket = offsetof(Hero, word_1fe0);
+        if (lwu(kHero + kRocket) == m) return g.upd_player;
+        for (const Player& p : g.ex) {
+            uint32_t v;
+            if (!p.placed_now()) continue;
+            std::memcpy(&v, p.ctx[1].data() + kRocket, 4);
+            // (the slot of the player in place holds player 1's bytes)
+            if (v == m) return p.number == g.upd_player ? 1 : p.number;
+        }
+    }
     float best = 0.0f;
     int want = hero_alive_dist(1, m, &best) ? 1 : 0;
     for (const Player& p : g.ex) {
@@ -1669,6 +1706,12 @@ void retire(Player& p) {
     for (uint32_t a = m0; a < end; a += kMobySize)
         if (is_jet(a) && jet_owner(a) == p.number) moby_retire(a);
     if (is_moby(p.moby, m0, end) && lbu(p.moby + 0x20) < 0xfe) moby_retire(p.moby);
+    if (uint8_t* w = camera_marker_word(p)) {
+        uint32_t a;
+        std::memcpy(&a, w, 4);
+        if (is_moby(a, m0, end) && lbu(a + 0x20) < 0xfe) moby_retire(a);
+        std::memset(w, 0, 4);
+    }
     std::fprintf(stderr, "[multihero] game frame %llu: player %d gone: moby 0x%08x and %zu item copies retired\n", g.game_frame,
                  p.number, p.moby, items);
     p.moby = 0;

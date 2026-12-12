@@ -1468,3 +1468,22 @@ Testing: `RAC1_MULTIHERO_P<n>_EQUIP=<item>@<game frame>` asks for an item in tha
 
 Runs (split, 2 players, headless, Vulkan): Veldin, player 2 firing the claw alone, then both at once; Kerwan, both with the
 Thruster-Pack, two high jumps each. The context's layout changed: machines on the network must run the same build.
+
+## 18. The Suck Cannon and the Visibomb in two (built, 12 December)
+
+From the sweep of section 17's build, both players firing the same item.
+
+- **The Suck Cannon's cone** (its words at 0x161b40, its rings at 0x1e5f30, its dust at 0x1e4c80) was one for everybody, as
+  the Tesla Claw's beams were: now each player's.
+- **The Visibomb's rocket** followed the nearest hero. `nearest_player` gives it to the hero that names it (+0x1fe0).
+- **The Visibomb's green screen**, the fog, the background's colour and the draw distances are in the swap list as
+  "camera's picture": each view is drawn with its player's. With one copy, one rocket turned every view green, and a second
+  one launched meanwhile kept the green as the fog to put back. A level's object that changes the fog now changes it for the
+  player it runs with (the nearest), not for everybody.
+- **The camera's marker moby** (0x166ed4) was copied with player 1's camera block when a player was placed. The first
+  camera to switch retired the other's marker; the other, at its own switch, retired whatever had been spawned in that slot
+  since. With two Visibombs that was player 1's rocket. Each player's camera now spawns its own.
+
+Runs (split, 2 players, headless, Vulkan): Veldin, the Suck Cannon and the Visibomb each fired by player 1 alone, player 2
+alone, and both; both Visibombs, player 1's set off while player 2's flies; Kerwan, the Thruster-Pack again. Not run: the
+network (the context's layout changed again: the same build on every machine), the fog's objects with two players apart.
