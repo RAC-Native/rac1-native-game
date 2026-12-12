@@ -1,5 +1,6 @@
 // The collision module (moved from ovl_1e_1f.cpp unchanged): segment_collide 0x1efc70, the nearest hit of a segment with
 // the level's collision and the mobys, and its cache of the mobys' collision meshes (RAC1_PERF_COLL_MESH).
+#include <game/ovl/moby_fields.h>
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
@@ -301,14 +302,14 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
             const float ov = qmadd(qmadd(qsub(nq.x, rr), 1.0f, nq.y), 1.0f, nq.z);
             if (col == 0) continue;
             if (static_cast<int32_t>(fbits(ov)) > 0) continue;
-            const uint32_t prev = lwu(m + 0x9c);
-            sw(m + 0x9c, query);
+            const uint32_t prev = moby_query_stamp(m);
+            moby_set_query_stamp(m, query);
             if (prev == query) continue;
             const uint32_t nj = lhu(col + ((flags & 4) == 0 ? 2u : 0u));
             const uint32_t vbytes = lwu(col + 0xc);
             if (nj != 0) {
                 if (((flags & 2) == 0 ? 1u : 0u) == vbytes) continue;
-                const uint32_t key = lwu(m + 0xa8);
+                const uint32_t key = moby_pose_key(m);
                 const uint32_t ring = lwu(OUTB + 8);
                 const uint32_t bufs = lwu(OUTB + 4);
                 bool cached = false;

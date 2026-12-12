@@ -14,6 +14,7 @@
 // the lock's timer, +0xe0 / +0xe4 the crosshair, +0xe8 the blips of enemies counted, +0xec the target locked (for the missiles),
 // +0xf0 / +0xf4 the health bar's value and index, +0x104 the radar's textures' base, +0x114 the arrow's phase, +0x118 the frames
 // off target, +0x128 the target's class.
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/veldin_orbit_mobys.h>
@@ -210,7 +211,7 @@ uint32_t vo_2eace8_l17(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t ro
                 render_view_hud_end();  // (0x2eb4e4)
                 break;
         }
-        m = lwu(next_of + 0x28);
+        m = moby_next(next_of);
     }
     (void)best;
     // the arrow toward the nearest big ship when none was on screen: in the camera's turn (L17:0x1678d0, transposed) from the

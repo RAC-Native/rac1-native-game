@@ -1,5 +1,6 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
@@ -2089,7 +2090,7 @@ int32_t moby_is_pickup(uint32_t m) {
 // gone (state 0xfe / 0xfd) or one is taken.
 // orig: 0x002a82c0
 void wrench_pull_pickups(uint32_t m) {
-    for (uint32_t c = lwu(OV(0x0015ffe4)); c != 0; c = lwu(c + 0x28)) {
+    for (uint32_t c = lwu(OV(0x0015ffe4)); c != 0; c = moby_next(c)) {
         const uint32_t st = lbu(c + 0x20);
         if (st == 0xfe || st == 0xfd) return;
         if (lw(c + 0x24) != 0 && lh(lwu(c + 0x24) + 0x46) == 0x13) {
@@ -3519,7 +3520,7 @@ bool crate_settle_start(uint32_t m, uint32_t p) {
         return false;
     }
     sw(p + 0xac, lwu(p + 0xac) | 1u);
-    sh(p + 0xc4, lhu(m + 0xa8));
+    sh(p + 0xc4, moby_pose_count(m));
     swc1(p + 0xb0, 1.0f);
     return true;
 }

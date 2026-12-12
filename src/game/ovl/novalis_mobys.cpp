@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 1: what the player meets at the landing pad. Header
 // novalis_mobys.h. Addresses are Novalis's (`orig: L1:`); the
 // globals Novalis shares with Veldin are the level's own (OV), the base ELF's are bare.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/ovl/novalis_mobys.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -430,7 +431,7 @@ void help_controller_update_l1(uint32_t m) {
         if (lw(OV(0x0015f688)) == -1 && idle() && lhu(H + 0x200) != 0 && lhu(H + 0x208) == 0) sub_00203908(0x3ed, 0x41);
     }
     if (lhu(H + 0x210) < 2u && point_in_box_ref(hero_view().pos, lw(pv + 0x30)) != 0 && hero_view().prev_state == 0x3b && hero_view().state_frames == 0) {
-        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
             if (lh(o + 0xa6) != 0x118) continue;
             if (!(vec3_distance(V(o + 0x10), hero_view().pos.ref()) < 3.0f)) continue;
             if (lwc1(lwu(o + 0x78)) == 1.0f) continue;
@@ -458,7 +459,7 @@ void help_controller_update_l1(uint32_t m) {
         sh(H + 0x220, 0xffff);
     }
     // the class-0x326 mobys within 10 of the hero while nothing else is up
-    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
         if (lh(o + 0xa6) != 0x326) continue;
         if (!(vec3_distance(V(o + 0x10), hero_view().pos.ref()) < 10.0f)) continue;
         if (!idle()) continue;

@@ -1,5 +1,6 @@
 // Ported overlay code: the per-frame moby update pass (0x2648e0 / 0x264848) and the visible
 // queue it walks (0x250768).
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/debug_hooks.h>
 #include <game/ovl/ovl_reloc.h>
@@ -30,7 +31,7 @@ void queue_add(uint32_t m, uint32_t& ids) {
     if (tail == 0) {
         sw(slot, m);
     } else {
-        sw(tail + 0x28, m);
+        moby_set_next(tail, m);
     }
 }
 }  // namespace
@@ -101,10 +102,10 @@ uint32_t moby_visible_queue() {
         if (first == 0) {
             first = head;
         } else {
-            sw(last + 0x28, head);
+            moby_set_next(last, head);
         }
         last = tail;
-        sw(tail + 0x28, 0);
+        moby_set_next(tail, 0);
     }
     return first;
 }
@@ -115,7 +116,7 @@ uint32_t moby_visible_queue() {
 void moby_update_visible() {
     const uint32_t first = moby_visible_queue();
     sw(OV(0x0015ffe4), first);
-    for (uint32_t m = first; m != 0; m = lwu(m + 0x28)) {
+    for (uint32_t m = first; m != 0; m = moby_next(m)) {
         if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         if (g_debug_moby_frozen != nullptr && g_debug_moby_frozen(m)) continue;  // host debug menu (not in the original)
         if ((lhu(m + 0x34) & 0x40u) == 0) moby_anim_advance(m);

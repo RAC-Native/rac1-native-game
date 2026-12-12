@@ -9,6 +9,7 @@
 // +0xcc / +0xd0 the turn rates, +0xd4 the leg of the path it stops at, +0xd8 / +0x100 the two cameras of the ride (scripted
 // camera mobys), +0xdc the gap to the engine, +0xe0 eight class 574 mobys of the station, +0x104 the whistle's wait,
 // +0x108 the rolling sound's slot, +0x10c how long the hero has been below the track. The state is the moby's byte +0xbc.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -274,7 +275,7 @@ void train_hold_l3(uint32_t m) {
 void kerwan_class822_update_l3(uint32_t m) {
     const uint32_t sp = ee_stack_alloc(0xd0);
     const uint32_t pv = lwu(m + 0x78);
-    sw(pv + 0xb8, lhu(m + 0xa8));
+    sw(pv + 0xb8, moby_pose_count(m));
     if (lw(pv + 0xa4) == -1) {
         sh(pv + 0x3e, 0xd);
         sb(pv + 0x28, 4);

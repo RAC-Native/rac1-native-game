@@ -1,5 +1,6 @@
 // The collision module (moved from ovl_1e_1f.cpp unchanged): capsule_collide 0x1f19a0, the nearest contact of an upright
 // capsule with the level's collision and the mobys.
+#include <game/ovl/moby_fields.h>
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
@@ -206,7 +207,7 @@ int32_t capsule_collide_v(const Vec4& pos, float radius, float height, uint32_t 
                 const float above = qsub(qadd(c.z, sr), p.z);             // vf5.z: sphere top - capsule bottom
                 const float dx = qsub(c.x, p.x), dy = qsub(c.y, p.y);
                 const float ov = qmadd(qsub(qmul(dx, dx), qmul(sr, sr)), 1.0f, qmul(dy, dy));
-                if (lwu(m + 0x9c) == query) continue;
+                if (moby_query_stamp(m) == query) continue;
                 if (col == 0) continue;
                 if (static_cast<int32_t>(fbits(ov)) > 0) continue;
                 const int64_t up = static_cast<int64_t>((static_cast<uint64_t>(fbits(above)) << 32) | fbits(v5y));
@@ -214,10 +215,10 @@ int32_t capsule_collide_v(const Vec4& pos, float radius, float height, uint32_t 
                 if (!neg(below)) continue;
                 const uint32_t nj = lhu(col + ((flags & 4) == 0 ? 2u : 0u));
                 const uint32_t vbytes = lwu(col + 0xc);
-                sw(m + 0x9c, query);
+                moby_set_query_stamp(m, query);
                 if (nj != 0) {
                     if (((flags & 2) == 0 ? 1u : 0u) == vbytes) continue;
-                    const uint32_t key = lwu(m + 0xa8);
+                    const uint32_t key = moby_pose_key(m);
                     const uint32_t ring = lwu(OUTB + 8);
                     const uint32_t bufs = lwu(OUTB + 4);
                     bool cached = false;

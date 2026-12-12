@@ -1,4 +1,5 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <algorithm>
@@ -147,7 +148,7 @@ uint32_t auto_aim_target(uint32_t ignore, const Vec4& from, const Vec4& dir, flo
     uint32_t best = 0;
     *yaw = atan2_f(dir.x, dir.y);
     *pitch = -atan2_f(vec2_length(dir), dir.z);
-    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = lwu(m + 0x28)) {
+    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = moby_next(m)) {
         if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         Vec4 tgt = V(m + 0x10);
         const uint32_t pw = moby_pvar_word0(m);

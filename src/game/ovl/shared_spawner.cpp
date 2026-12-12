@@ -11,6 +11,7 @@
 // +0x90, the outer radius +0x9c, four boxes +0xa0, the trigger box +0xd0, the pods' gravity +0xdc and speed +0xe4, the
 // moby indices of its mobys +0xe8 (18; -1 none). A pod's pvars: its velocity +0, its Spawner +0x10, its timer +0x14,
 // the moby it brought +0x18, the flags +0x1c, the sound timer +0x20.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_spawner.h>
 
@@ -49,7 +50,7 @@ void count_one(uint32_t pv) { sb(pv + 0x86, lbu(pv + 0x86) + 1); }
 
 // +0x86 grows by every live pod on the level's moby list (*0x15ffe4, linked by +0x28)
 void count_live_pods(uint32_t pv) {
-    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28))
+    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o))
         if (lh(o + 0xa6) == static_cast<int32_t>(POD_CLASS) && !gone(o)) count_one(pv);
 }
 }  // namespace
@@ -458,7 +459,7 @@ void class545_update(uint32_t m) {
             vec3_add(V(pos), coll_hit_pushed(), V(ahead));
             bounce();
         }
-        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
             if (o == m || gone(o)) continue;
             vec3_sub(V(push), V(pos), V(o + 0x10));
             sw(push + 8, 0);

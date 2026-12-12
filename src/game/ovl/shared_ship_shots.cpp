@@ -6,6 +6,7 @@
 // The pvars: +0 the velocity, +0x10 the glow (class 1009: x 24 the moby's +0x23; it fades by 0.74 each time the timer runs
 // out, the shot gone under 0.02), +0x18 the timer, +0x1c the moby its line of flight ignores (its owner), +0x20 (1009) where
 // the target was last seen / (1017) the hit record's reach, +0x2c (1009) the target.
+#include <game/ovl/moby_fields.h>
 #include <game/ovl/shared_ship_shots.h>
 
 #include <game/collision/collision.h>
@@ -131,7 +132,7 @@ uint32_t class1009_target(uint32_t pos, uint32_t rot, float yaw_cone, float pitc
     const uint32_t aim = sp;
     uint32_t best = 0;
     float best_score = 10.0f;
-    for (uint32_t t = lwu(OV(0x0015ffe4)); t != 0; t = lwu(t + 0x28)) {
+    for (uint32_t t = lwu(OV(0x0015ffe4)); t != 0; t = moby_next(t)) {
         if ((lhu(t + 0x34) & 0x1000u) == 0) continue;
         const uint32_t cls = lwu(t + 0x24);
         if (cls == 0 || lh(cls + 0x46) != 5) continue;

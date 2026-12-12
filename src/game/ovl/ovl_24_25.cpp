@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -1147,7 +1148,7 @@ void moby_init(uint32_t m, uint32_t cls) {
     sd(m + 0x38, 0x0040404000000000ull);
     sh(m + 0x36, 0x7f80);
     sw(m + 0xac, static_cast<uint32_t>(rel));
-    sw(m + 0xa8, static_cast<uint32_t>(rel) << 16);
+    moby_set_pose_key(m, static_cast<uint32_t>(rel) << 16);
     sb(m + 0x7d, 0xff);
     sb(m + 0xa1, 0x7f);
     sb(m + 0xa3, 0x80);
@@ -1997,7 +1998,7 @@ static void moby_transform_core(uint32_t m, bool keep_rows) {
     const int32_t radius = vftoi0(o.w);
     const int32_t ix = vftoi0(w.x), iy = vftoi0(w.y);
     V(m + 0) = w;
-    sh(m + 0xa8, lhu(m + 0xa8) + 1);
+    moby_set_pose_count(m, moby_pose_count(m) + 1);
     if (lw(m + 0x94) == 0) return;
     auto cell = [](int32_t v) { return static_cast<uint32_t>(v >> 14) & 0xffu; };
     const int32_t x0 = static_cast<int32_t>(static_cast<uint32_t>(ix) - static_cast<uint32_t>(radius));

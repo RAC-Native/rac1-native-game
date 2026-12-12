@@ -10,6 +10,7 @@
 // The pvars: the work done +0 (0..1), the frames since it was last worked +0x14, the turn accumulated +0x18, the hero's
 // speed round it +0x1c, the camera record +0x20, the hero's fall +0x24, the camera's angles +0x28 / +0x2c, the turns for
 // the whole work +0x30, the checkpoint record +0x34 (-1 none), "done when released" +0x38, the pump's top +0x3c.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/ovl/shared_class280.h>
@@ -141,7 +142,7 @@ void class280_update(uint32_t m) {
                 sw(spring_word(), 0);
                 // nothing in the way: no moby (of the list 0x15ffe4, flag 0x1000) within 3.25 of it
                 bool blocked = false;
-                for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+                for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
                     if ((lhu(o + 0x34) & 0x1000) != 0 && vec2_distance(V(m + 0x10), V(o + 0x10)) < 3.25f) {
                         blocked = true;
                         break;

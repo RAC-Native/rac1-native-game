@@ -8,6 +8,7 @@
 // it in state 2 (a leap). Its saw's sound follows the animation (volume and pitch eased per animation set). Header
 // eudora_mobys.h; registered in eudora_mobys.cpp. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the
 // base ELF's are bare.
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
@@ -154,7 +155,7 @@ int32_t saw_may_attack_l4(uint32_t m) {
     target_select_any(m, target, sight_range(pv, alerted_now(pv)));
     const float dist = vec2_distance(V(pos), V(target));
     int32_t may = 1;
-    for (uint32_t other = lwu(L4_ADDR(0x0015ffe4)); other != 0; other = lwu(other + 0x28)) {  // (the live mobys)
+    for (uint32_t other = lwu(L4_ADDR(0x0015ffe4)); other != 0; other = moby_next(other)) {  // (the live mobys)
         if (other == m || lh(other + 0xa6) != 0x154) continue;
         if (vec2_distance(V(pos), V(other + 0x10)) < 3.0f || vec2_distance(V(other + 0x10), V(target)) < dist) {
             may = 0;
@@ -179,7 +180,7 @@ float saw_attack_point_l4(uint32_t m, uint32_t out) {
     vec_clear(V(out));
     float weight = 0.0f;
     bool alone = true;
-    for (uint32_t other = lwu(L4_ADDR(0x0015ffe4)); other != 0; other = lwu(other + 0x28)) {  // (the live mobys)
+    for (uint32_t other = lwu(L4_ADDR(0x0015ffe4)); other != 0; other = moby_next(other)) {  // (the live mobys)
         if (other == m || lh(other + 0xa6) != lh(m + 0xa6)) continue;
         if (vec2_distance(V(other + 0x10), V(pos)) < 3.0f) {
             vec3_sub(V(push), V(pos), V(other + 0x10));

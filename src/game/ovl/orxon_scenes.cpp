@@ -1,6 +1,7 @@
 // Orxon's own moby classes (level 10): the classes of the level's scenes and messages: 1326 (the vendor of the two
 // purchases that start a scene), 1344 (the help messages and the Gadgebot run's record) and 1555 (the scenes' smoke).
 // Header orxon_classes.h, registered in orxon_mobys.cpp; level 10's own addresses (`orig: L10:`).
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -123,7 +124,7 @@ void orx_class1344_update_l10(uint32_t m) {
             sub_00203908(0x2715, 0x5c);
     }
     bool restless = false;  // a Gadgebot not standing by
-    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28))
+    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o))
         if (lh(o + 0xa6) == 0x359 && (lbu(o + 0x20) ^ 1u) != 0) restless = true;
     if (!restless) return;
     if (lw(pv + 0x10) != -1 && vec2_distance(hero_view().pos.ref(), V(moby_at(lw(pv + 0x10)) + 0x10)) < 15.0f && lw(pv + 0x14) != -1 &&

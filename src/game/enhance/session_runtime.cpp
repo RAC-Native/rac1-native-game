@@ -1,4 +1,5 @@
 // See session_runtime.h.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/enhance/session_runtime.h>
 
@@ -197,13 +198,13 @@ bool stays_dead(const Placed& p) {
 void restore(const Placed& s, bool keep_anim) {
     const uint32_t m = s.moby;
     moby_grid_move(m, GRID_OUT);
-    const uint32_t chain = lwu(m + 0x28), anim = lwu(m + 0x60);
+    const uint32_t chain = moby_next(m), anim = lwu(m + 0x60);
     for (uint32_t i = 0; i < 0x100; i += 4) {
         uint32_t w;
         std::memcpy(&w, s.rec + i, 4);
         sw(m + i, w);
     }
-    sw(m + 0x28, chain);
+    moby_set_next(m, chain);
     sw(m + 0x60, keep_anim ? anim : 0u);
     sw(m + 0xa0, GRID_OUT);
     const uint32_t pv = lwu(m + 0x78);

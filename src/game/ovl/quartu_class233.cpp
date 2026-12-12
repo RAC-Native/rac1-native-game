@@ -12,6 +12,7 @@
 // +0x18c), the group +0x190, the zone polygon (a path index) +0x194, the target's ranges +0x198 (waiting) / +0x19c and the
 // one in use +0x1a0, the Giant-Clank-only flag +0x1a4, the flight height +0x1a8, the route path +0x1ac, the start box +0x1b0.
 // The original's order of calls and float operations is kept. Header quartu_mobys.h.
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
@@ -181,7 +182,7 @@ void qua_2c52b8_l15(uint32_t m, uint32_t out, uint32_t target) {
     bool nearest = true;
     float weight = 0.0f;
     vec_clear(V(out));
-    for (uint32_t mate = lwu(L15_ADDR(0x0015ffe4u)); mate != 0; mate = lwu(mate + 0x28)) {
+    for (uint32_t mate = lwu(L15_ADDR(0x0015ffe4u)); mate != 0; mate = moby_next(mate)) {
         if (mate == m || lh(mate + 0xa6) != lh(m + 0xa6)) continue;
         const uint8_t st = lbu(mate + 0x20);
         if (st == 1 || st == 0x40) continue;

@@ -1,4 +1,5 @@
 // Ported overlay code: the level setup (0x244110) and the loaders it calls.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/collision/collision_scene.h>
@@ -1073,12 +1074,12 @@ void moby_update_pass() {
         if (prev == 0) {
             sw(OV(0x0015ffe4), m);
         } else {
-            sw(prev + 0x28, m);
+            moby_set_next(prev, m);
         }
         prev = m;
     }
-    if (prev != 0) sw(prev + 0x28, 0);
-    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = lwu(m + 0x28)) {
+    if (prev != 0) moby_set_next(prev, 0);
+    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = moby_next(m)) {
         if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         if ((lhu(m + 0x34) & 0x40) == 0) moby_anim_advance(m);
         if (lwu(m + 0x74) != 0) ovl_call_moby_fn(lwu(m + 0x74), m);

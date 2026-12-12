@@ -1,4 +1,5 @@
 // Ported overlay code 0x00220000..0x0022ffff.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/ovl/ovl_common.h>
@@ -202,7 +203,7 @@ void hero_pick_target_323() {
     uint32_t best = 0;
     float best_score = u2f(0x4cbebc20u);
     hero_view().target_clear = 0;
-    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = lwu(m + 0x28)) {
+    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = moby_next(m)) {
         if (lh(m + 0xa6) != 0x323) continue;
         const uint32_t pv = lwu(m + 0x78);
         if (lw(pv) == 0) continue;
@@ -248,7 +249,7 @@ int32_t hero_pick_target_2f6() {
     uint32_t best = 0;
     float best_score = u2f(0x4cbebc20u);
     hero_view().hook_clear = 0;
-    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = lwu(m + 0x28)) {
+    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = moby_next(m)) {
         if (lh(m + 0xa6) != 0x2f6) continue;
         if ((lhu(m + 0x34) & 1) != 0) continue;
         const uint32_t pv = lwu(m + 0x78);

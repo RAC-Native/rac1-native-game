@@ -14,6 +14,7 @@
 // in scenes 0, 1, 2, 3 (before frame 0x24a) the draw L18:0x2f9a98, and at scene 3's frame 0x24a a ring of 32 particles
 // before the camera. Level 18 only: the addresses are the finale's (`orig: L18:`), its own data L18_ADDR, the base ELF's
 // bare. Registered in veldin_finale_mobys.cpp; the helpers' declarations in veldin_finale_own.h.
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/memory_card_ops.h>
@@ -48,7 +49,7 @@ bool in_scene() { return lw(L18_ADDR(0x0015f5c4)) == 2; }
 // the first moby of class 0x59b on the drawn mobys' chain (L18:0x15ffe4, linked by +0x28) kept in L18:0x162528 (not
 // changed when there is none)
 void find_scene_moby() {
-    for (uint32_t o = lwu(L18_ADDR(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+    for (uint32_t o = lwu(L18_ADDR(0x0015ffe4)); o != 0; o = moby_next(o)) {
         if (lh(o + 0xa6) == SCENE_MOBY_CLASS) {
             sw(L18_ADDR(0x00162528), o);
             return;

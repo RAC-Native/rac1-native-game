@@ -3,6 +3,7 @@
 // off the floor and the walls, a wander), while the flock itself circles its place or moves along a path ahead of its
 // nearest member. Addresses are Eudora's (`orig: L4:`); Eudora-only data is L4_ADDR, the base ELF's are bare.
 // Registered in eudora_mobys.cpp.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/ovl/eudora_flock.h>
 
@@ -334,7 +335,7 @@ void eud_class86_update_l4(uint32_t m) {
         sw(pv + 0x98, 0);
     } else if (lw(pv + 0xa8) == 0) {
         // the members on the level (the live mobys of class 85)
-        for (uint32_t o = lwu(L4_ADDR(0x0015ffe4)); o != 0; o = lwu(o + 0x28))
+        for (uint32_t o = lwu(L4_ADDR(0x0015ffe4)); o != 0; o = moby_next(o))
             if (static_cast<int8_t>(lbu(o + 0x20)) >= 0 && lh(o + 0xa6) == 0x55) sw(pv + 0xa8, lwu(pv + 0xa8) + 1);
         swc1(L4_ADDR(0x00166134), fpu_mul(int_to_float(lw(pv + 0xa8)), per_member));
     }

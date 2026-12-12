@@ -8,6 +8,7 @@
 //              and drops its bolts; set off itself (+0xbc 1) it hums (+0x7c), sets off +0x78 and bursts 10 frames later
 //   class 1181 a charge hung between two parts (+0x60 the one it hangs from, +0x64 the next; found at the set-up): it sways
 //              toward the first, falls when the next fell; set off it sets off +0x6c, drops and bursts 10 frames later
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/gaspar_mobys.h>
@@ -173,7 +174,7 @@ uint32_t gas_3041d0_l9(uint32_t m, uint32_t at, int32_t joint) {
     const Vec4 from = V(at);
     float best = u2f(0x4e6e6b28u);
     uint32_t found = 0;
-    for (uint32_t o = lwu(L9_ADDR(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+    for (uint32_t o = lwu(L9_ADDR(0x0015ffe4)); o != 0; o = moby_next(o)) {
         if (o == m) continue;
         if (lbu(o + 0x20) == 0xfe || lbu(o + 0x20) == 0xfd || !part(o)) continue;
         float d;

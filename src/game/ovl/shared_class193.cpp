@@ -9,6 +9,7 @@
 // record, +0x180 the walker record, +0x190 its speed, +0x198 the fall, +0x1d0 its home, +0x1f0 the yaw's rate, +0x1f4 /
 // +0x1f8 the side it veers to (radians, degrees), +0x1fc the sight range, +0x204 the speed, +0x208 / +0x210 / +0x214 /
 // +0x224 timers, +0x216 the reach about +0x218 (a moby), +0x21c the path home (-1 none), +0x228 hidden for the difficulty.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class193.h>
 
@@ -428,7 +429,7 @@ void class193_update(uint32_t m) {
                 swc1(dir + 4, fpu_mul(s, fpu_mul(lwc1(pv + 0x204), lwc1(0x0015ed6c))));
             }
             vec3_add(V(way), V(pos), V(dir));
-            for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+            for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
                 if (o == m || static_cast<int8_t>(lbu(o + 0x20)) < 0) continue;
                 const int32_t cls = lh(o + 0xa6);
                 if (cls != 0 && cls != 0xc1) continue;

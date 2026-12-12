@@ -6,6 +6,7 @@
 // The pvars: a piece's velocity +0 / spin +0x20 / +0x24, its fall +0x64, its timer +0x2a, its base +0x2c and its place on the
 // base +0x30; the base's two swings +0x40 .. +0x60, whether it builds its pieces +0x28, its pieces +0x6c .. (nine words),
 // its story byte +0x68 (-1 none). Gaspar's tuning in its data 0x161368 .. 0x1613d0.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ee_regs.h>
@@ -85,7 +86,7 @@ uint32_t gas_2c2500_l9(uint32_t m, uint32_t at, uint32_t cls) {
 uint32_t gas_2c2610_l9(uint32_t at, uint32_t cls, uint32_t out) {
     float best = 100000.0f;
     uint32_t found = 0;
-    for (uint32_t o = lwu(L9_ADDR(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+    for (uint32_t o = lwu(L9_ADDR(0x0015ffe4)); o != 0; o = moby_next(o)) {
         if (static_cast<uint32_t>(lh(o + 0xa6)) != cls) continue;
         const float d = vec3_distance(V(at), V(o + 0x10));
         if (d < best) {

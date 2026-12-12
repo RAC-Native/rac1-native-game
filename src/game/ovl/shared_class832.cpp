@@ -7,6 +7,7 @@
 //
 // The pvars: twenty zone records +0.. +0x13f (the polygon's path index +0 (-1 none), its floor +4 and ceiling +8, a box +0xc),
 // the frames out of them +0x140.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class832.h>
 
@@ -100,7 +101,7 @@ void class832_update(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     uint32_t bomb = 0;
     if (hero_view().state == 0x1d) {
-        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28))
+        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o))
             if (lh(o + 0xa6) == static_cast<int32_t>(BOMB_CLASS)) {
                 bomb = o;
                 break;
