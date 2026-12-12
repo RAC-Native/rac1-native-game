@@ -998,6 +998,21 @@ voices by distance (15.12, from the shown context's hero) follow it. Nothing in 
 Runs: (f7k) f7b again (`RAC1_MULTIHERO_SCENE_AT=...:2`, the scene player 2's), headless: 0 desyncs, the host's
 voices line; (f7l) Daino windowed: the host walks on while the guest's scene plays, its HUD and no bars.
 
+### 15.14 Fix: nobody pulled to the scene's hero at the end of an in-world scene (rac1)
+
+The f7k run (3ddcf8c, player 2's scene in a room) logged on both machines "player 2's scene ended: player 1's context
+back (player 1 put beside it)". `vendor_end_check` (players.cpp) puts player 1 beside the hero of a scene another player
+started when player 1 is more than 8 units away: right for M4's parked scenes (multi-hero.md 37), where everyone waits in
+the scene, but wrong for F7, where the others play on where they are. A host that walked away during a guest's scene
+jumped back to it at the scene's end, visibly since part 4 (15.13). Older than F7's later parts: cba0440's f7b has it.
+
+Now `vendor_begin` notes whether the scene plays in the world (`moment_live` = `scene_live()` at its start: a room with
+F7 on, game mode 2, not Veldin's start or the finale) and `vendor_end_check` skips the put-beside for such a scene; its
+end line says "(in the world: player 1 stays where it is)". The extra players' own put-back after a scene
+(`after_scene`) already ran only for parked scenes (`scene_mode()` leaves live ones out). The flag travels in the
+players' net state as bit 1 of the moment word (an older host sends 0: the old behaviour). Parked scenes, the shared
+scenes and single player are unchanged.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

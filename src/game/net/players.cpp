@@ -184,6 +184,7 @@ struct State {
     unsigned long long scene_from = 0;    // F7: the game frame the scene in play began (0 none)
     int vendor_player = 0;         // the extra player whose context is in place for the Vendor or scene it started (0: none; 12.22, 12.24)
     bool moment_scene = false;     // that moment a scene (game mode 2 or 6), not the Vendor (5)
+    bool moment_live = false;      // (F7: that scene played in the world, scene_live: nobody put beside its hero at its end)
     std::vector<int> split_list;   // the split views' players, view v's at v - 1 (empty: view v is player v; N6, 13.2)
     unsigned long long vendor_at = 0;  // testing: RAC1_MULTIHERO_VENDOR_AT=<n>, the PDA's Vendor opened at player 2's n-th frame
     bool vendor_at_on = false;
@@ -1082,10 +1083,12 @@ void upd_switch(int want) {
 // beside it (as after a scene, 37, roles exchanged: player 1 keeps its health), then player 1's context comes back; the
 // others follow at their next play frame (after_scene, beside player 1, now beside the scene's hero)
 bool moment_mode(int32_t mode) { return mode == 5 || mode == 2 || mode == 6; }
+bool scene_live();  // (below)
 void vendor_begin(int number) {
     const int32_t mode = lw(OV(0x0015f5c4));
     g.vendor_player = number;
     g.moment_scene = mode != 5;
+    g.moment_live = g.moment_scene && scene_live();
     g.upd_player = number;
     g.menu_player = number;  // (pad 1 its packet until play again, players_pad)
     g.menu_open = true;
@@ -1098,7 +1101,8 @@ void vendor_end_check() {
     if (lw(OV(0x0015f5c4)) != 0) return;  // (a weapon's demo scene from the Vendor: still the Vendor's; back to 5 after)
     Player* const p = player(g.vendor_player);
     bool moved = false;
-    if (g.moment_scene && p != nullptr && p->ctx[1].size() == kHeroSize) {  // (player 1, in the slot, beside the scene's hero)
+    // (F7, 15.14: a scene played in the world leaves everyone where they are, as the others played on through it)
+    if (g.moment_scene && !g.moment_live && p != nullptr && p->ctx[1].size() == kHeroSize) {  // (player 1 beside the scene's hero)
         float far2 = 0.0f;
         for (int k = 0; k < 3; ++k) {
             float a;
@@ -1115,9 +1119,11 @@ void vendor_end_check() {
         }
     }
     std::fprintf(stderr, "[multihero] game frame %llu: player %d's %s ended: player 1's context back%s\n", g.game_frame,
-                 g.vendor_player, g.moment_scene ? "scene" : "Vendor", moved ? " (player 1 put beside it)" : "");
+                 g.vendor_player, g.moment_scene ? "scene" : "Vendor",
+                 moved ? " (player 1 put beside it)" : g.moment_live ? " (in the world: player 1 stays where it is)" : "");
     g.vendor_player = 0;
     g.moment_scene = false;
+    g.moment_live = false;
     upd_switch(1);
 }
 // testing (RAC1_NET_RING, multi-hero-n.md 14.14-14.16): every collision query (g_coll_query_hook, +1 each) charged by
@@ -3809,7 +3815,7 @@ std::vector<uint8_t> players_net_state() {
     const uint64_t loads = lvd::registry_loads();
     put_u64(b, kNetStateVersion);
     for (int64_t v : {int64_t(g.menu_player), int64_t(g.menu_wait), int64_t(g.menu_open), int64_t(g.vendor_player),
-                      int64_t(g.moment_scene), int64_t(g.upd_player), int64_t(g_extra_view_centres)})
+                      int64_t(g.moment_scene) | (g.moment_live ? 2 : 0), int64_t(g.upd_player), int64_t(g_extra_view_centres)})
         put_u64(b, static_cast<uint64_t>(v));
     std::vector<uint8_t> centres(sizeof g_extra_view_centre);
     std::memcpy(centres.data(), g_extra_view_centre, centres.size());
@@ -3846,7 +3852,8 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     g.menu_wait = static_cast<int>(v[1]);
     g.menu_open = v[2] != 0;
     g.vendor_player = static_cast<int>(v[3]);
-    g.moment_scene = v[4] != 0;
+    g.moment_scene = (v[4] & 1) != 0;
+    g.moment_live = (v[4] & 2) != 0;  // (F7, 15.14: bit 1, older hosts send 0)
     g.upd_player = static_cast<int>(v[5]);
     g_extra_view_centres = static_cast<int>(v[6]);
     std::memcpy(g_extra_view_centre, centres.data(), centres.size());
