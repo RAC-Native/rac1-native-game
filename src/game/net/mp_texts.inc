@@ -99,8 +99,6 @@ RAC1_MP_TXT(kPressDevice, "Press a button...", "Appuyez sur un bouton...", "Drü
 RAC1_MP_TXT(kDevKeyboard, "Keyboard and mouse", "Clavier et souris", "Tastatur und Maus", "Teclado y ratón", "Tastiera e mouse")
 RAC1_MP_TXT(kDevAuto, "Next free controller", "Manette libre suivante", "Nächster freier Controller", "Siguiente mando libre", "Prossimo controller libero")
 RAC1_MP_TXT(kDevPad, "Controller: %s", "Manette : %s", "Controller: %s", "Mando: %s", "Controller: %s")
-RAC1_MP_TXT(kDevRest, "Keyboard and the other controllers", "Clavier et les autres manettes", "Tastatur und die übrigen Controller", "Teclado y los demás mandos", "Tastiera e gli altri controller")
-RAC1_MP_TXT(kDevRestPads, "The other controllers", "Les autres manettes", "Die übrigen Controller", "Los demás mandos", "Gli altri controller")
 RAC1_MP_TXT(kWordModeFree, "The host switched to free mode: joining again...", "L'hôte est passé en mode libre : reconnexion...", "Der Host hat in den freien Modus gewechselt: erneuter Beitritt...", "El anfitrión cambió al modo libre: uniéndose de nuevo...", "L'host è passato alla modalità libera: rientro in corso...")
 RAC1_MP_TXT(kWordModeTogether, "The host switched to together mode: joining again...", "L'hôte est passé en mode ensemble : reconnexion...", "Der Host hat in den Zusammen-Modus gewechselt: erneuter Beitritt...", "El anfitrión cambió al modo juntos: uniéndose de nuevo...", "L'host è passato alla modalità insieme: rientro in corso...")
 RAC1_MP_TXT(kChoosingName, "%s is choosing...", "%s choisit...", "%s wählt...", "%s está eligiendo...", "%s sta scegliendo...")

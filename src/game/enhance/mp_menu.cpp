@@ -352,12 +352,12 @@ void join_entries(bool force) {
     const int32_t sel = force ? 0 : lw(list_of(P_JOIN) + 0x40);
     entries_make(P_JOIN, e, c, sel < static_cast<int32_t>(c) ? sel : static_cast<int32_t>(c) - 1);
 }
-// orig: (none) — enhancement: G6, the Controllers page's entries: "Player n: <device>" for players 2.. (cross: that player
+// orig: (none) — enhancement: G6, the Controllers page's entries: "Player n: <device>" for players 1.. (cross: that player
 // takes the next device pressed; the page stays)
 void controllers_entries(bool force) {
     const int32_t players = g_hooks.local_players != nullptr ? g_hooks.local_players() : 0;
     g_dyn_count = 0;
-    for (int32_t n = 2; n <= players && g_dyn_count < static_cast<int32_t>(MAX_ENTRIES); ++n) {
+    for (int32_t n = 1; n <= players && g_dyn_count < static_cast<int32_t>(MAX_ENTRIES); ++n) {
         char pad[48] = {};
         const int32_t d = g_hooks.device != nullptr ? g_hooks.device(n, pad, sizeof pad) : 1;
         // (formatted at the text's lookup, in the language then: "n\x1f" and the device, a text of ours "\x1e<id>" or a name)
@@ -622,8 +622,8 @@ bool mp_menu_choice(uint32_t w) {
             break;
         case P_CONTROLLERS:
             if (sel >= 0 && sel < g_dyn_count && g_hooks.device_listen != nullptr) {
-                std::printf("[mp] pause menu: player %d's controller to choose\n", sel + 2);
-                g_hooks.device_listen(sel + 2);
+                std::printf("[mp] pause menu: player %d's controller to choose\n", sel + 1);
+                g_hooks.device_listen(sel + 1);
             }
             break;
         case P_PLAYERS:

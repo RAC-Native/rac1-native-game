@@ -10,6 +10,7 @@
 
 #include <imgui.h>
 #include <platform/platform.h>
+#include <game/ovl/frame_stages.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
 
@@ -423,6 +424,7 @@ const bool g_menu_hooks_set = [] {
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
         g_local_players = players;
+        players_local_chosen();
         g_local_layout = layout;
     };
     h.join_games = join_games;
@@ -769,6 +771,55 @@ void down_draw() {
     }
 }
 
+// a local player's device as the page and the labels name it
+void device_name(int player, char* out, size_t size) {
+    const int d = players_device(player);
+    if (players_device_listening() == player) std::snprintf(out, size, "%s", txt(Txt::kPressDevice));
+    else if (d == 2) std::snprintf(out, size, "%s", txt(Txt::kDevKeyboard));
+    else if (d >= 3) {
+        const char* pn = glfwGetGamepadName(d - 3);
+        std::snprintf(out, size, txt(Txt::kDevPad), pn != nullptr ? pn : "?");
+    } else std::snprintf(out, size, "%s", txt(Txt::kDevAuto));
+}
+// Local split screen: who plays with what, at the top of each player's own part of the screen, for 8 s from the first
+// split frame and again whenever a device changes
+void local_labels_draw() {
+    static int shown[5] = {};
+    static std::chrono::steady_clock::time_point until{};
+    const int local = players_local_count();
+    const auto now = std::chrono::steady_clock::now();
+    if (local < 2) {
+        std::fill(std::begin(shown), std::end(shown), 0);
+        return;
+    }
+    bool changed = false;
+    for (int n = 1; n <= local; ++n) {
+        const int d = players_device(n);
+        changed = changed || d != shown[n];
+        shown[n] = d;
+    }
+    if (changed) until = now + std::chrono::seconds(8);
+    if (now >= until) return;
+    const ImVec2 sz = ImGui::GetIO().DisplaySize;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float size = ImGui::GetFontSize() * 1.3f, pad = 10.0f;
+    for (int n = 1; n <= local; ++n) {
+        float x = 0.5f, y = 0.0f;  // (the part's middle and top, of the screen; as orig_main's SplitCompose::take)
+        if (local == 2 && rac1::g_split_layout == 0) x = n == 1 ? 0.25f : 0.75f;
+        else if (local == 2 && rac1::g_split_layout == 1) y = n == 1 ? 0.0f : 0.5f;
+        else x = (n - 1) % 2 == 0 ? 0.25f : 0.75f, y = n <= 2 ? 0.0f : 0.5f;
+        char who[64], dev[128], b[200];
+        std::snprintf(who, sizeof who, txt(Txt::kPlayerN), n);
+        device_name(n, dev, sizeof dev);
+        std::snprintf(b, sizeof b, "%s - %s", who, dev);
+        const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
+        const ImVec2 p(sz.x * x - ts.x * 0.5f - pad, sz.y * (y + 0.02f)), z(p.x + ts.x + 2 * pad, p.y + ts.y + pad);
+        dl->AddRectFilled(p, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.12f, 0.85f)), 8.0f);
+        dl->AddRect(p, z, ImGui::GetColorU32(ImVec4(0.45f, 0.65f, 1.0f, 0.75f)), 8.0f);
+        dl->AddText(ImGui::GetFont(), size, ImVec2(p.x + pad, p.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.90f, 0.95f, 1.0f, 1.0f)), b);
+    }
+}
+
 }  // namespace
 
 void page_draw() {
@@ -777,6 +828,7 @@ void page_draw() {
     banners_draw();
     paused_draw();
     down_draw();
+    local_labels_draw();
     choosing_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
     // (Circle, Triangle (the game's own back) or Escape backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
@@ -1049,26 +1101,12 @@ void page_draw() {
         ImGui::Separator();
         ImGui::TextUnformatted(txt(Txt::kControllers));
         ImGui::TextWrapped("%s", txt(Txt::kControllersHelp));
-        const bool kb_taken = [&] {
-            for (int n = 2; n <= local; ++n)
-                if (players_device(n) == 2) return true;
-            return false;
-        }();
-        ImGui::Text(txt(Txt::kPlayerN), 1);
-        ImGui::SameLine(w * 0.3f);
-        ImGui::TextDisabled("%s", txt(kb_taken ? Txt::kDevRestPads : Txt::kDevRest));
-        for (int n = 2; n <= local; ++n) {
+        for (int n = 1; n <= local; ++n) {
             ImGui::PushID(3000 + n);
             ImGui::Text(txt(Txt::kPlayerN), n);
             ImGui::SameLine(w * 0.3f);
-            const int d = players_device(n);
             char name[128];
-            if (players_device_listening() == n) std::snprintf(name, sizeof name, "%s", txt(Txt::kPressDevice));
-            else if (d == 2) std::snprintf(name, sizeof name, "%s", txt(Txt::kDevKeyboard));
-            else if (d >= 3) {
-                const char* pn = glfwGetGamepadName(d - 3);
-                std::snprintf(name, sizeof name, txt(Txt::kDevPad), pn != nullptr ? pn : "?");
-            } else std::snprintf(name, sizeof name, "%s", txt(Txt::kDevAuto));
+            device_name(n, name, sizeof name);
             ImGui::TextUnformatted(name);
             ImGui::SameLine(w - 90);
             if (ImGui::SmallButton((std::string(txt(Txt::kAssign)) + "##assign").c_str())) players_device_listen(n);

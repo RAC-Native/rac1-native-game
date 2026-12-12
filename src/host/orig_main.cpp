@@ -1991,7 +1991,10 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         }
         for (int a = 0; a < 6 && !seen.active; ++a) seen.active = std::fabs(p.axes[a] - seen.first[a]) > 0.3f;
         for (int b = 0; b < 15 && !seen.active; ++b) seen.active = p.buttons[b];
-        if (hi::pad_held(p.buttons, p.axes)) seen.last_held = g_pad_polls;
+        if (hi::pad_held(p.buttons, p.axes)) {
+            seen.last_held = g_pad_polls;
+            if (seen.active) hi::g_last_device = 3 + j;
+        }
     }
     int named = -1;  // (the pad last used; the first one when none has been)
     for (int i = 0; i < n; ++i) {
@@ -2183,6 +2186,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
         have_devices = true;
         hi::g_keys_any = std::any_of(devices.keys.begin(), devices.keys.end(), [](bool k) { return k; }) ||
                          std::any_of(devices.mouse_buttons.begin(), devices.mouse_buttons.end(), [](bool k) { return k; });
+        if (hi::g_keys_any) hi::g_last_device = 2;
         if (hi::g_keyboard_reserved) {  // (G3b: the keyboard and mouse another local player's, their own packet; pad 1 the pads)
             hi::HostState kb = devices;
             kb.pad_present = false;

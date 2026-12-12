@@ -78,12 +78,17 @@ void players_net_split(const std::vector<int>& players);
 // (`layout`: 0 side by side, 1 top and bottom, 2 a 2x2 grid; three or four players always the grid), players 2..n each
 // from the n-th gamepad present (G3b: chosen per player)
 void players_local(int players, int layout);
+// the main menu's Local chosen: the device that chose it is player 1's (players_local then gives the others the rest)
+void players_local_chosen();
 // G3b (docs/multiplayer-menus.md): the local players on now (0 when the main menu's Local is not on), and each extra
 // player's device (`player` 2..4): 1 the n-th gamepad present (the default), 2 the keyboard and mouse (left out of
 // player 1's then), 3 + j GLFW joystick j (left out of player 1's). Set from any thread, taken at the next frame; a device
 // another player had is swapped with it. players_device_listen: `player` takes the next device pressed (a key or mouse
 // button, or a gamepad button; 10 s, 0 stops). Each extra player's gamepad lit in its colour where it can (DualSense /
 // DualShock 4, rac::pad_lights)
+// Player 1 has a device too: the one that chose Local in the menu. Players 2..n get the other gamepads in order, then the
+// keyboard when player 1 plays with a gamepad; a player with none takes the first gamepad connected later. A gamepad
+// stays its player's whatever else is connected. Player 1 also keeps what nobody has (a fifth pad, the keyboard).
 int players_local_count();
 void players_device_set(int player, int device);
 void players_device_listen(int player);

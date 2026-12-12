@@ -22,6 +22,7 @@ uint32_t g_pads_reserved = 0;
 bool g_keyboard_reserved = false;
 uint8_t g_keyboard_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
 bool g_keys_any = false;
+int g_last_device = 0;
 
 namespace {
 

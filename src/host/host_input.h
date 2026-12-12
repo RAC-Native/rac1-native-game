@@ -28,6 +28,9 @@ extern bool g_keyboard_reserved;
 extern uint8_t g_keyboard_packet[6];
 // (G3b, a device chosen by a press) a key or a mouse button held at this game frame's sampling, whoever's it is
 extern bool g_keys_any;
+// (local multiplayer: who opens the game is player 1) the device last pressed on this window: 0 none yet, 2 the keyboard
+// or mouse, 3 + j GLFW joystick j (as players_device's)
+extern int g_last_device;
 
 // The PS2 pad's controls: its 16 buttons, then the two sticks' half axes; then two actions of the PC version that
 // are no PS2 control (#61, #117): the next / previous weapon (the quick select's items in turn, or its ring's

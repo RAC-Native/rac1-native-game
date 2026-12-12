@@ -641,7 +641,9 @@ std::vector<Player> g_locals;
 // mouse, 3 + j GLFW joystick j. g_device_shown: what each player has now, for the page
 std::atomic<int> g_device_want[kMaxPlayers + 1] = {};
 std::atomic<int> g_device_shown[kMaxPlayers + 1] = {};
-std::atomic<int> g_device_listen{0};  // a player (2..) taking the next device pressed
+int g_lead = 0;         // player 1's device in the local game (2 the keyboard and mouse, 3 + j joystick j; 0 no local game)
+int g_lead_chosen = 0;  // (the device that chose Local in the menu, until the game is in play)
+std::atomic<int> g_device_listen{0};  // a player (1..) taking the next device pressed
 int g_listen_frames = 0;
 bool g_keys_were = true;
 uint32_t g_pads_were = ~0u;
@@ -683,8 +685,38 @@ int device_code(const Player& p) {
     return 0;
 }
 // (game thread, before the packets) a device asked from the page, or the next one pressed for a listening player
+// the gamepads present, in joystick order
+std::vector<int> pads_present() {
+    std::vector<int> v;
+    for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j)
+        if (glfwJoystickIsGamepad(j)) v.push_back(j);
+    return v;
+}
+// the local players' devices at the game's start: player 1's `lead` (0 unknown: a gamepad when there is one for each
+// player, else the keyboard), then players 2..n (1: none free, the first connected later)
+std::vector<int> devices_deal(int players, int lead, const std::vector<int>& pads) {
+    if (lead < 2 || (lead >= 3 && std::find(pads.begin(), pads.end(), lead - 3) == pads.end()))
+        lead = static_cast<int>(pads.size()) >= players ? 3 + pads[0] : 2;
+    std::vector<int> out{lead};
+    for (int j : pads)
+        if (static_cast<int>(out.size()) < players && 3 + j != lead) out.push_back(3 + j);
+    if (static_cast<int>(out.size()) < players && lead >= 3) out.push_back(2);
+    while (static_cast<int>(out.size()) < players) out.push_back(1);
+    return out;
+}
+void device_give(Player& p, int code) {
+    p.source = code == 2 ? Source::kKeyboard : Source::kPad;
+    p.joystick = code >= 3 ? code - 3 : -1;
+    p.reserved = -1;
+}
+std::string device_words(int code) {
+    if (code == 2) return "the keyboard and mouse";
+    if (code < 3) return "the next gamepad connected";
+    const char* name = glfwGetGamepadName(code - 3);
+    return "joystick " + std::to_string(code - 3) + " (" + (name != nullptr ? name : "?") + ")";
+}
 void devices_step() {
-    if (g_device_listen.load() >= 2) {
+    if (g_device_listen.load() >= 1) {
         // a press newly made: a key or mouse button, or a gamepad's button (not those held when listening began)
         const bool keys = host_input::g_keys_any;
         uint32_t pads = 0;
@@ -712,10 +744,28 @@ void devices_step() {
         }
         if (g_device_listen.load() == 0) g_listen_frames = 0;
     }
+    if (const int want = g_device_want[1].exchange(0); want >= 2 && g_lead != 0 && want != g_lead) {
+        for (Player& q : g.ex)  // (another player's: that player takes player 1's old)
+            if (device_code(q) == want) device_give(q, g_lead);
+        g_lead = want;
+        std::fprintf(stderr, "[multihero] player 1's device: %s\n", device_words(want).c_str());
+        pads_reserved_update();
+    }
     for (Player& p : g.ex) {
-        const int want = g_device_want[p.number].exchange(0);
+        int want = g_device_want[p.number].exchange(0);
+        if (want == 0 && g_lead != 0 && p.source == Source::kPad && p.joystick < 0) {  // (none yet: a gamepad nobody has)
+            for (int j : pads_present()) {
+                bool had = g_lead == 3 + j;
+                for (const Player& q : g.ex) had = had || device_code(q) == 3 + j;
+                if (!had) {
+                    want = 3 + j;
+                    break;
+                }
+            }
+        }
         if (want == 0) continue;
-        // a device another player had: that player takes this one's old (a swap; player 1 keeps the rest)
+        // a device another player had: that player takes this one's old (a swap; player 1 too, and keeps the rest)
+        if (want >= 2 && want == g_lead) g_lead = device_code(p) >= 2 ? device_code(p) : 2;
         const int old = device_code(p);
         if (want >= 2)
             for (Player& q : g.ex)
@@ -724,13 +774,11 @@ void devices_step() {
                     q.joystick = old >= 3 ? old - 3 : -1;
                     q.reserved = -1;
                 }
-        p.source = want == 2 ? Source::kKeyboard : Source::kPad;
-        p.joystick = want >= 3 ? want - 3 : -1;
-        p.reserved = -1;
-        std::fprintf(stderr, "[multihero] player %d's device: %s\n", p.number,
-                     want == 2 ? "the keyboard and mouse" : want == 1 ? "the n-th gamepad" : ("joystick " + std::to_string(want - 3)).c_str());
+        device_give(p, want);
+        std::fprintf(stderr, "[multihero] player %d's device: %s\n", p.number, device_words(want).c_str());
         pads_reserved_update();
     }
+    g_device_shown[1].store(g_lead);
     for (const Player& p : g.ex) g_device_shown[p.number].store(device_code(p));
 }
 void read_packet(Player& p) {
@@ -3362,9 +3410,15 @@ void players_local(int players, int layout) {
     g_split_hud = true;
     g.view = 1;
     g.hud_player = 1;
+    const std::vector<int> dealt = devices_deal(players, g_lead_chosen, pads_present());
+    g_lead_chosen = 0;
+    g_lead = dealt[0];
+    g_device_shown[1].store(g_lead);
+    std::fprintf(stderr, "[multihero] player 1's device: %s\n", device_words(g_lead).c_str());
     for (Player& p : g.ex) {
-        p.source = Source::kPad;
-        p.joystick = -1;  // (the n-th gamepad present: player 2 the second; G3b chooses)
+        device_give(p, dealt[static_cast<size_t>(p.number - 1)]);
+        g_device_shown[p.number].store(device_code(p));
+        std::fprintf(stderr, "[multihero] player %d's device: %s\n", p.number, device_words(device_code(p)).c_str());
     }
     if (g.on != 1) turn_on("the main menu's Local");
     players_synced_rules(true, "the main menu's Local");  // (S3: Local is synced mode: one inventory, the death countdown)
@@ -3393,17 +3447,18 @@ int players_down_left(int player) {
 
 int players_local_count() { return g.on == 1 && rac1::g_split_views >= 2 ? static_cast<int>(g.ex.size()) + 1 : 0; }
 void players_device_set(int player, int device) {
-    if (player >= 2 && player <= kMaxPlayers && device >= 1) g_device_want[player].store(device);
+    if (player >= 1 && player <= kMaxPlayers && device >= 1) g_device_want[player].store(device);
 }
 void players_device_listen(int player) {
     // (a press newly made after this: what is held now, such as the Cross that chose it, is not one)
     g_keys_were = true;
     g_pads_were = ~0u;
     g_listen_frames = 0;
-    g_device_listen.store(player >= 2 && player <= kMaxPlayers ? player : 0);
+    g_device_listen.store(player >= 1 && player <= kMaxPlayers ? player : 0);
 }
 int players_device_listening() { return g_device_listen.load(); }
-int players_device(int player) { return player >= 2 && player <= kMaxPlayers ? g_device_shown[player].load() : 0; }
+void players_local_chosen() { g_lead_chosen = host_input::g_last_device; }
+int players_device(int player) { return player >= 1 && player <= kMaxPlayers ? g_device_shown[player].load() : 0; }
 
 void players_net_split(const std::vector<int>& players) {
     // N6 L2 (docs/multi-hero-n.md 13.2): a machine with two or more local players shows them in split screen, view 1 its
