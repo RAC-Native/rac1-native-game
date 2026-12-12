@@ -27,15 +27,22 @@
 //   (hero_set_state 0x2223f8: the mode 3 left, hero_mode3_exit) sets a state of its own over the one asked for, so Rilgar's
 //   hoverboard race, started in the Hologuise, has him off the board. The 1.02 build puts the state asked for back
 //   (0x222d60): its change, which 1.02 Gameplay's fix 13 made with the rest of its Hologuise changes, is this row's alone.
+// - 4: the final boss's music. Veldin's finale has one music zone (the sound emitter 62, type 6, L18:0x306fe0), which starts
+//   the level's second song (track 2) as the hero leaves it through its +x side. The North American data have it at
+//   (533.6, 630.6, 108.1), across the east edge of the fight's first arena; both PAL discs (1.00 and 2.00) moved it to its
+//   south-west edge, (498.2, 607.8, 109.7), turned to face out of the arena: the only change to it, the code is the same.
+//   The fix tests the hero against the PAL zone where the data have the North American one.
 #ifndef RAC1_GAME_ENHANCE_BUG_FIXES_H
 #define RAC1_GAME_ENHANCE_BUG_FIXES_H
+
+#include <game/ovl/ovl_common.h>
 
 #include <cstdint>
 #include <string>
 
 namespace rac1 {
 
-enum : int { BUG_FIX_RACE_MUSIC = 1, BUG_FIX_FAUCET_RIDE = 2, BUG_FIX_HOLOGUISE_STATE = 3 };
+enum : int { BUG_FIX_RACE_MUSIC = 1, BUG_FIX_FAUCET_RIDE = 2, BUG_FIX_HOLOGUISE_STATE = 3, BUG_FIX_BOSS_MUSIC = 4 };
 
 // orig: (none) — enhancement: fix `fix` on (its row, or RAC1_BUG_FIXES over it; never while every enhancement is off)
 bool bug_fix_on(int fix);
@@ -66,6 +73,10 @@ void bug_fixes_race_quit();
 // orig: (none) — enhancement: fix 2, called before the hero's update (gameplay_frame 0x297f78): riding a faucet, the hero
 // kept off its origin
 void bug_fixes_faucet_ride();
+
+// orig: (none) — enhancement: fix 4, the music zone at `at` (emitter_music_box_update L18:0x306fe0): true when it is the
+// final boss's North American one and the fix is on, `local` then the hero's place `hero` in the PAL discs' zone
+bool bug_fixes_boss_music_zone(const Vec4& at, const Vec4& hero, Vec4& local);
 
 }  // namespace rac1
 

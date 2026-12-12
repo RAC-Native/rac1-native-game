@@ -297,6 +297,7 @@ all off by default (the original's behaviour), kept in the preferences only, lik
 | Race Music After Quitting | Off, On: quitting Rilgar's hoverboard race from its results brings the planet's music back (the original keeps the race's music playing) | the preferences |
 | Hydrodisplacer Faucets | Off, On: Ratchet no longer slips off a Hydrodisplacer faucet he steps onto from some sides (the original leaves the water as it was, #131) | the preferences |
 | Hologuise at the Race | Off, On: starting Rilgar's hoverboard race in the Hologuise keeps Ratchet on the board (the original takes him off it, #193) | the preferences |
+| Final Boss Music | Off, On: the last fight's own music starts, as on the PAL discs (with the North American disc's data Veldin's music goes on) | the preferences |
 
 See [Advanced options](advanced.md#bug-fixes) for each fix and for what belongs on the page.
 

@@ -44,7 +44,7 @@ constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
 
 // The texts (ids TEXT_FIRST + T_*): the page's own, then a name and a help per fix
 constexpr int32_t TEXT_FIRST = 0x7b00;
-enum : int32_t { T_TITLE, T_OFF, T_ON, T_RACE_MUSIC, H_RACE_MUSIC, T_FAUCET_RIDE, H_FAUCET_RIDE, T_HOLOGUISE, H_HOLOGUISE, T_COUNT };
+enum : int32_t { T_TITLE, T_OFF, T_ON, T_RACE_MUSIC, H_RACE_MUSIC, T_FAUCET_RIDE, H_FAUCET_RIDE, T_HOLOGUISE, H_HOLOGUISE, T_BOSS_MUSIC, H_BOSS_MUSIC, T_COUNT };
 constexpr uint32_t STRING_SIZE = 0xa0;
 static_assert(TEXT_FIRST + T_COUNT <= 0x7c00, "the Bug Fixes texts end where the Exit page's begin");
 static_assert(STRINGS + T_COUNT * STRING_SIZE <= 0x000f2000u, "the Bug Fixes texts end at the Graphics block");
@@ -55,7 +55,9 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Hydrodisplacer Faucets",
      "Ratchet no longer slips off a Hydrodisplacer faucet when he steps onto it from some sides (the water then stayed).",
      "Hologuise at the Race",
-     "Starting Rilgar's hoverboard race in the Hologuise keeps Ratchet on the board (the original takes him off it)."},
+     "Starting Rilgar's hoverboard race in the Hologuise keeps Ratchet on the board (the original takes him off it).",
+     "Final Boss Music",
+     "The final boss's own music starts in the fight, as on the PAL discs (on the American one Veldin's music goes on)."},
     {"Fehlerkorrekturen", "Aus", "An", "Rennmusik nach Abbruch",
      "Wer das Hoverboard-Rennen bei den Ergebnissen beendet, hoert wieder die Musik des Planeten (im Original laeuft die "
      "Rennmusik weiter).",
@@ -63,20 +65,26 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Ratchet rutscht nicht mehr von einem Hahn des Hydrobeamers, wenn er ihn von manchen Seiten betritt (das "
      "Wasser blieb dann).",
      "Holo-Tarnung beim Rennen",
-     "Wer Rilgars Hoverboard-Rennen in der Holo-Tarnung startet, bleibt auf dem Board (im Original verliert Ratchet es)."},
+     "Wer Rilgars Hoverboard-Rennen in der Holo-Tarnung startet, bleibt auf dem Board (im Original verliert Ratchet es).",
+     "Musik beim Endgegner",
+     "Im Endkampf beginnt dessen eigene Musik, wie auf den PAL-Discs (auf der US-Disc laeuft Veldins Musik weiter)."},
     {"Correcciones", "No", "Si", "Musica tras abandonar la carrera",
      "Abandonar la carrera de aerotabla desde sus resultados devuelve la musica del planeta (el original deja la de la "
      "carrera).",
      "Grifos del Hidrodesplazador",
      "Ratchet ya no se cae de un grifo del Hidrodesplazador al subir desde algunos lados (el agua se quedaba).",
      "Holodisfraz en la carrera",
-     "Empezar la carrera de Rilgar con el holodisfraz mantiene a Ratchet en la aerotabla (el original lo baja)."},
+     "Empezar la carrera de Rilgar con el holodisfraz mantiene a Ratchet en la aerotabla (el original lo baja).",
+     "Musica del jefe final",
+     "En el combate final suena su propia musica, como en los discos PAL (en el americano sigue la de Veldin)."},
     {"Correzioni", "No", "Si", "Musica dopo l'abbandono",
      "Abbandonando la gara di hoverboard dai risultati torna la musica del pianeta (l'originale lascia quella della gara).",
      "Rubinetti dell'Idrosostitutore",
      "Ratchet non scivola piu' da un rubinetto dell'Idrosostitutore salendoci da certi lati (l'acqua allora restava).",
      "Olomaschera in gara",
-     "Iniziando la gara di Rilgar con l'Olomaschera Ratchet resta sull'hoverboard (l'originale lo fa scendere)."},
+     "Iniziando la gara di Rilgar con l'Olomaschera Ratchet resta sull'hoverboard (l'originale lo fa scendere).",
+     "Musica del boss finale",
+     "Nello scontro finale parte la sua musica, come nei dischi PAL (in quello americano resta quella di Veldin)."},
 };
 
 // The fixes, one row each (in their numbers' order): its number, its preferences key, its name and help texts
@@ -90,6 +98,7 @@ constexpr Fix FIXES[] = {
     {BUG_FIX_RACE_MUSIC, "bugfix_race_music", T_RACE_MUSIC, H_RACE_MUSIC},
     {BUG_FIX_FAUCET_RIDE, "bugfix_faucet_ride", T_FAUCET_RIDE, H_FAUCET_RIDE},
     {BUG_FIX_HOLOGUISE_STATE, "bugfix_hologuise_state", T_HOLOGUISE, H_HOLOGUISE},
+    {BUG_FIX_BOSS_MUSIC, "bugfix_boss_music", T_BOSS_MUSIC, H_BOSS_MUSIC},
 };
 constexpr uint32_t FIX_COUNT = sizeof(FIXES) / sizeof(Fix);
 static_assert(FIX_COUNT <= 10 && ROW_HELP + FIX_COUNT * 4 <= ROWS && ROWS + (FIX_COUNT + 1) * 0x18 <= STRINGS,
@@ -272,6 +281,18 @@ void bug_fixes_faucet_ride() {
             continue;
         hero_view().pos[k] = std::nextafter(o, 0.0f);
     }
+}
+
+// orig: (none) — enhancement (bug_fixes.h)
+bool bug_fixes_boss_music_zone(const Vec4& at, const Vec4& hero, Vec4& local) {
+    // the zone's place in the North American data (emitter 62's +0x40), and the PAL discs' place and inverse matrix (+0x50)
+    if (lw(0x0015ed84) != 18 || at.x != u2f(0x440563a2u) || at.y != u2f(0x441da657u) || !bug_fix_on(BUG_FIX_BOSS_MUSIC)) return false;
+    const float x = hero.x - u2f(0x43f916b8u), y = hero.y - u2f(0x4417f658u), z = hero.z - u2f(0x42db513du);
+    local.x = x * u2f(0xbef9dbd6u) + y * u2f(0xbf5f727cu);
+    local.y = x * u2f(0x3dae6f51u) + y * u2f(0xbd430d97u);
+    local.z = z * u2f(0x3de95e52u);
+    local.w = 0.0f;
+    return true;
 }
 
 }  // namespace rac1

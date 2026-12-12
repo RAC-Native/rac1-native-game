@@ -178,6 +178,7 @@
 #include <runtime/kernel/ee_copy.h>
 #include <runtime/ee/ee_timer.h>
 #include <game/ovl/vsync_callback.h>
+#include <game/ovl/credits_tr.h>
 #include <game/ovl/vendor_frame.h>
 #include <runtime/kernel/disc.h>
 #include <runtime/kernel/mods.h>
@@ -3741,7 +3742,8 @@ int main(int argc, char** argv) {
             fd.scene = ee_thread_suspended() && ee_thread_frame() == rac1::EeVsyncFrame::Scene;
             fd.fade = ee_thread_suspended() && !fd.scene;
             fd.fade_held = fd.fade && ee_thread_frame() == rac1::EeVsyncFrame::Held;
-            fd.vendor_pic = !fd.title && !fd.scene && vendor_picture_frame();
+            // (the credits' slides too: the whole picture sent into the frame each frame, 0x1fc558; from their first own frame on)
+            fd.vendor_pic = !fd.title && !fd.scene && (vendor_picture_frame() || (credits_picture_frame() && g_mode_at_update == 7));
             const bool fade = fd.fade;
             const bool menu_mode = fd.menu_mode, title = fd.title;
             const std::vector<uint8_t>* movie_pic = fd.movie_pic;
