@@ -1417,3 +1417,11 @@ in the pause menu crashed. Three things were one for all the players:
 
 Runs (Veldin, OpenGL, without a session's memory): player 1 with the Bomb Glove and player 2 with the Pyrocitor, both firing;
 player 2 changing item three times from the menu and once from the quick select.
+
+The class table (0x197300) has one entry for an item's class and it names the buffer of the player in place, so with both
+players holding the same item the modern renderer found no class for the other's and did not draw it. `class_of` now takes
+the moby's own class id for a header in the players' item buffers.
+
+Over the network (LAN, level 1, 1200 ticks, the guest drawing its own view): the guest's HUD button, quick select, first
+person and jumps, no desync, 41 of 41 parts equal, its own health, bolts and quick select on its screen. The build before
+this section showed the guest player 1's HUD, no quick select, and parted in the same script (parts 0x13f350).

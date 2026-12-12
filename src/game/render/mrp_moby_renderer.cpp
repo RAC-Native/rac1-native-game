@@ -21,6 +21,7 @@
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
 #include <runtime/vk/vk_context.h>
@@ -932,6 +933,11 @@ ClassGpu* class_of(uint32_t class_ptr, int class_id) {
             oc = static_cast<int>(lhu(OV(0x00197a00) + cb * 2));
             exact = oc == class_id;
         }
+    // (the item in hand of another player (multi-hero-n.md 15): the table's one entry of its class names the buffer of the player in
+    // place, and with both holding the same item the other's was not drawn. Its moby's own id names it)
+    if (oc < 0 && (class_ptr - host_layout::MULTIHERO_ITEMS < host_layout::MULTIHERO_ITEMS_SIZE * host_layout::MULTIHERO_FX_PLAYERS ||
+                   class_ptr - (lwu(OV(0x00173e14)) - 0x30000u) < 0x30000u))
+        oc = class_id;
     std::unique_ptr<mrp::MobyClass> asset;
     if (oc >= 0) {
         auto f = L.files.find(oc);
