@@ -4,10 +4,17 @@ A guide for players. It says what each mode is and how to start it from the game
 behind it are in the technical documents listed at the end.
 
 > **Work in progress.** Multiplayer is not in a release yet: it is built only from the development branch named below,
-> and it changes often. This page follows that branch: state of **2026-12-12** (rac1 `ed98799`, rac-engine `net`
-> `960a85a`). **The menu path is being reorganised right now**: the multiplayer choice is moving from its own main-menu
-> entry to the steps after **New Game** and **Load Game** (save slot, then Modern / Original, then Single / Multi, then
-> Local / Online). Until that lands, the steps below describe the menus as they are today.
+> and it changes often. This page follows that branch: state of **2026-12-12**, with the menu flow of rac1 `65355fcd`
+> (multiplayer chosen after New Game or Load Game; the main menu's own Multiplayer button is gone). Builds older than
+> that still have the Multiplayer button on the main menu.
+
+**Where multiplayer starts.** There is no separate Multiplayer entry on the main menu. You start a game as usual, and
+the last choice is how to play:
+- **New Game**: pick a save slot, **Original** or **Modern**, the graphics preset, then **Multiplayer**.
+- **Load Game**: pick the save, then **Multiplayer**.
+
+Then **Online** or **Local**, and the game starts at your last choice. When you **join** someone, the save you picked is
+the player you bring (your weapons, bolts, health); New Game brings a new player.
 
 ## The modes
 
@@ -29,12 +36,11 @@ Multiplayer menu. Every player must use the same build: a game from another vers
 
 ## Playing on one computer (split screen)
 
-1. Main menu > **Multiplayer** > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
-   **Grid**; 3 and 4 players always use the grid.
-2. Then **New Game** or **Load Game**.
+1. New Game or Load Game (above) > **Multiplayer** > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
+   **Grid**; 3 and 4 players always use the grid. The game starts.
 
 Split screen needs the **OpenGL** renderer for now (Options > Display > Renderer): with Vulkan only player 1's view is
-drawn.
+drawn (Vulkan split screen is in progress).
 
 **Controllers.** Player 1 has the keyboard and mouse and every controller nobody else took; players 2-4 take the next
 free controllers. To change: pause > **Options** > **Multiplayer** > **Controllers**, Cross on a player, then press any
@@ -44,11 +50,11 @@ playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 
 ## Playing on a local network (LAN)
 
 **Host**
-1. Main menu > **Multiplayer** > **Online** > **Host co-op**, **Host free** or **Independent**.
-2. **New Game** or **Load Game**. The game opens to friends as soon as you are playing.
+1. New Game or Load Game > **Multiplayer** > **Online** > **Host co-op**, **Host free** or **Independent**.
+2. The game starts and is open to friends as soon as you are playing.
 
 **Join**
-1. Main menu > **Multiplayer** > **Online** > **Join**.
+1. New Game or Load Game (the save is the player you bring) > **Multiplayer** > **Online** > **Join**.
 2. Pick the host's game in the list (games on your network first, then your recent games).
 3. If you are on another planet, your game travels to the host's planet and joins by itself. In Co-op your hero
    appears beside the host's.
