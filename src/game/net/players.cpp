@@ -79,6 +79,7 @@ extern bool (*g_menu_guest_hook)();                                // pause_menu
 void advanced_options_swap(int slot);                              // advanced.cpp, as the next two
 int advanced_options_in();
 void advanced_options_forget();
+void advanced_other_hero_frame();
 void class167_place(uint32_t m);                                   // veldin_shared_classes.cpp
 }  // namespace rac1
 namespace rac1::mp {
@@ -97,6 +98,7 @@ struct Range {
 };
 // the level's look camera's counters (its data block's +0x20..+0x27: camera_look.cpp): no fixed address, found by translate()
 constexpr uint32_t kLookData = 0;
+constexpr uint32_t kCamEffects = 0x00169040u, kCamEffectsSize = 0xd0u;  // (3 of 0x30 each, +0xc0 the count)
 constexpr uint32_t kCamRecords = 0x00167150u;  // (the 48 camera records, 0xa0 each)
 constexpr uint32_t kPad = 0x0013c940u, kPadSize = 0x350;  // pad 1 (pad_build.cpp: fields up to +0x348)
 constexpr uint32_t kHero = 0x0013f350u, kHeroSize = 0x2310;
@@ -124,6 +126,8 @@ const Range kList[] = {
     // wrong work block once the two players' active cameras differed)
     {kCamRecords, 48 * 0xa0, true, "camera: the records", 0, false},
     {0x00169110u, 2 * 0x280, true, "camera: the work blocks", 0, false},
+    // (the effects drawn over the view, the modern aim's reticle among them: their count the last word group, 0x169100)
+    {kCamEffects, kCamEffectsSize, true, "camera: the effects", 0, false},
     {kLookData, 8, true, "camera: the look camera's counters", 0, false},
     {0x00173e4cu, 0x8, true, "hero and camera: written each call"},
     {0x00173ec0u, 0x100, true, "camera: the active camera's record"},
@@ -1775,8 +1779,7 @@ void scene_heroes() {
         swap_player(p);
         g_frame_player = p.number == g.vendor_player ? 1 : p.number;
         pad_read_packet(kPad, packet, 6);
-        hero_frame_update();
-        camera_update();
+        advanced_other_hero_frame();
         g_frame_player = 0;
         swap_player(p);
         queue_own(p, queued);
@@ -1872,8 +1875,7 @@ void extra_heroes() {
         swap_player(p);
         g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
-        hero_frame_update();
-        camera_update();
+        advanced_other_hero_frame();
         if (lw(OV(0x0015f5c4)) == 0) {  // (its HUD's frame, the quick select in it: as gameplay_frame's for player 1)
             hud_button();
             hud_update(1);
@@ -3939,6 +3941,11 @@ void players_log_parts(const char* why, unsigned long long frame) {
 // in play, pad 1 is player 1's again (if the menu does not open within 30 frames: given up). From the packets only (the
 // network's records on every machine): the same everywhere. The Vendor (opened by a hero standing at it) is left (open)
 void players_pad(uint8_t packet[6]) {
+    // (an extra player's effects over the view: the game empties the list as it draws it, but what a drawing writes in these
+    // ranges is dropped: emptied here, before the frame that fills it again)
+    if (g.on == 1 && lw(OV(0x0015f5c4)) == 0)
+        for (Player& p : g.ex)
+            if (std::vector<uint8_t>& c = p.ctx[range_of(kCamEffects)]; c.size() == kCamEffectsSize) std::memset(c.data() + 0xc0, 0, 4);
     if (g.on != 1) return;
     std::memcpy(g.p1_packet, packet, 6);  // (F7: player 1's own, for its hero when another player's scene holds pad 1)
     vendor_end_check();

@@ -1567,5 +1567,13 @@ are dark and refused to players 2 to 4 (`advanced_row_refused`). The Controls pa
 
 Runs (headless, Vulkan, two views): player 2 sets three rings and RAC 3: his page keeps them when reopened, player 1's page
 and preferences file unchanged; the two wheels side by side, one ring and three; both holding L2 and a direction, against the same
-run without the change: player 2 strafes, player 1 ends in the same place. Not run: the Camera words, three and four players, a
-save loaded in between.
+run without the change: player 2 strafes, player 1 ends in the same place; player 2's Camera page reversed, player 1's normal.
+Not run: three and four players, a save loaded in between.
+
+Modern aiming never worked whole for an extra player, with shared options either: gameplay_frame runs four steps around player
+1's hero and camera (`advanced_aim_before_hero` .. `advanced_aim_after_camera`), and players.cpp ran none of them, so no view over
+the shoulder and no reticle. Now `advanced_other_hero_frame` does, with this machine's mouse put aside. The effects drawn over a
+view (three and their count, 0x169040..0x169110) are each player's own, or one's reticle showed in the other's view. Runs: the
+Pyrocitor and the Blaster, each player aiming alone, the reticle in his view only; both aiming and firing. **This also changes the
+simulation of the extra heroes over the network** when the host's Aiming or Movement is not Original: every machine needs the same
+build, and no network run was made with it yet.

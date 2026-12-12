@@ -2003,6 +2003,26 @@ void advanced_hero_swap(int slot) {
     swap(g_forward, s.forward);
 }
 
+// orig: (none) — enhancement: another player's hero frame and camera (players.cpp, his context in place) with the modern
+// controls' steps around them, as gameplay_frame runs them around player 1's. The mouse is this machine's player 1's: put
+// aside meanwhile. Declared there
+void advanced_other_hero_frame() {
+    if (g_advanced_disabled) {
+        hero_frame_update();
+        camera_update();
+        return;
+    }
+    const AdvancedHostInput mouse = g_host_in;
+    g_host_in.look_x = g_host_in.look_y = g_host_in.aim_x = g_host_in.aim_y = 0.0f;
+    advanced_aim_before_hero();
+    hero_frame_update();
+    advanced_aim_after_hero();
+    advanced_aim_before_camera();
+    camera_update();
+    advanced_aim_after_camera();
+    g_host_in = mouse;
+}
+
 // orig: (none) — enhancement: player `slot`'s own options exchanged with those in place: its own inverse, called with his
 // context going in and out (players.cpp swap_player, a split screen's alone: online they are the session's). Declared there
 void advanced_options_swap(int slot) {
