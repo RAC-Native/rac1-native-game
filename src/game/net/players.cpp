@@ -75,6 +75,7 @@
 namespace rac1 {
 extern void (*g_jet_spawn_hook)(uint32_t m);                       // ovl_26_2a.cpp
 extern void (*g_draw_callback_hook)(uint32_t arg, bool begin);  // render_passes.cpp
+extern bool (*g_menu_guest_hook)();                                // pause_menu.cpp
 void class167_place(uint32_t m);                                   // veldin_shared_classes.cpp
 }  // namespace rac1
 namespace rac1::mp {
@@ -1356,7 +1357,7 @@ void menu_context_in(Player& p) {
 // 12/12). Over the network as before, with player 1's context back first: what is loaded goes in place
 bool menu_leave_hook() {
     if (g.on != 1 || g.vendor_player == 0) return true;
-    if (players_local_count() >= 2) {
+    if (players_local_count() >= 2 && g.menu_player != 0) {  // (0: player 1 took the menu over, players_pad)
         std::fprintf(stderr, "[multihero] game frame %llu: player %d's choice leaves the game: player 1's only\n", g.game_frame, g.vendor_player);
         return false;
     }
@@ -1369,6 +1370,9 @@ bool menu_leave_hook() {
     menu_camera_set();
     return true;
 }
+// the pause menu driven by a split screen's player other than the first (pause_menu.cpp's g_menu_guest_hook): over the
+// network each player's menu is still whole (Daino, 12/12: to be thought about later)
+bool menu_guest_hook() { return g.on == 1 && g.menu_player != 0 && players_local_count() >= 2 && lw(OV(0x0015f5c4)) == 3; }
 void vendor_end_check() {
     if (g.vendor_player == 0 || g_inside) return;
     if (lw(OV(0x0015f5c4)) != 0) return;  // (a weapon's demo scene from the Vendor: still the Vendor's; back to 5 after)
@@ -3284,6 +3288,7 @@ void turn_on(const char* how) {
     g_jet_spawn_hook = jet_spawn_hook;
     g_draw_callback_hook = draw_callback_hook;
     g_menu_leave_hook = menu_leave_hook;
+    g_menu_guest_hook = menu_guest_hook;
     ee_host_area_classes(true);  // (the extra players' items in hand)
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
@@ -3388,6 +3393,7 @@ void players_frame(unsigned long long game_frame) {
             // window (the host composes them: orig_main.cpp SplitCompose), docs/multi-hero-n.md 12
             if (const char* sp = std::getenv("RAC1_MULTIHERO_SPLIT"); sp != nullptr && std::atoi(sp) >= 2) {
                 rac1::g_split_views = std::min(std::atoi(sp), count);
+                if (const char* la = std::getenv("RAC1_MULTIHERO_SPLIT_LAYOUT")) rac1::g_split_layout = std::atoi(la);  // (testing: 0 side by side, 1 top and bottom, 2 quarters)
                 rac1::g_split_view_hook = split_view_hook;
                 rac1::g_frame_draw_at_once = true;  // (no pipelined frame: every view drawn at once)
                 if (std::getenv("RAC1_MULTIHERO_ISOLATE") == nullptr) g.isolate = true;
@@ -4043,6 +4049,7 @@ void players_go_alone(int keep) {
     g_scene_heroes_hook = nullptr;
     g_hud_draw_hook = nullptr;
     g_menu_leave_hook = nullptr;
+    g_menu_guest_hook = nullptr;
     ee_host_area_classes(false);
     g_after_display_hook = nullptr;
     g_moby_update_hook = nullptr;

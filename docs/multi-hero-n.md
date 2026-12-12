@@ -1487,3 +1487,25 @@ From the sweep of section 17's build, both players firing the same item.
 Runs (split, 2 players, headless, Vulkan): Veldin, the Suck Cannon and the Visibomb each fired by player 1 alone, player 2
 alone, and both; both Visibombs, player 1's set off while player 2's flies; Kerwan, the Thruster-Pack again. Not run: the
 network (the context's layout changed again: the same build on every machine), the fog's objects with two players apart.
+
+## 19. The pause menu in a split screen (built, 12 December)
+
+Daino's: as Deadlocked's, the menu on every view; the players other than the first only their controls and the enhancements
+that are not graphics, the rest not to be chosen.
+
+- **One menu**, driven by whoever pressed Start, drawn in every view. Not one menu each: its opening and closing swap the moby
+  lists, the HUD textures and the camera, once for the whole game.
+- **Drawing** (orig_main.cpp): the menu's frame is prepared at a view's size and drawn once per view over that view's part of
+  the picture the menu opened on (`g_split_menu_view`, `SplitCompose::part`). In the frame it opens in, no view but player
+  1's can be drawn: the last composed picture is kept (`split_hold`).
+- **Who may choose what** (pause_menu.cpp, `menu_entry_refused`): a list of the pages let through for players 2 to 4 (Weapons,
+  Gadgets, Quick Select, Items, Help, and of Options: Camera, Controls, Advanced). Everything else is drawn dark, stepped over
+  by the cursor and refused to Cross. A page added later is player 1's until it is listed. Local split screen only: over the
+  network each player's menu is still whole.
+- The settings themselves are still shared by the players: what player 2 changes in Controls or Advanced, player 1 gets too.
+
+Testing: `RAC1_MULTIHERO_SPLIT_LAYOUT=0|1|2` (side by side, top and bottom, quarters).
+
+Runs (headless, Vulkan unless said): player 2's menu in two views top and bottom (OpenGL too) and side by side, and in four;
+the frames around its opening and closing; a weapon chosen in it; player 1's own, whole, down to quitting; player 1 closing
+player 2's after 5 s; single player's, unchanged to the eye.

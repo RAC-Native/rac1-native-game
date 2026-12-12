@@ -14,6 +14,8 @@
 #include <game/port_stubs.h>
 
 namespace rac1 {
+// (pause_menu.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
+bool menu_entry_refused(uint32_t e);
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
@@ -374,7 +376,7 @@ int32_t menu_button_draw(uint32_t w) {
             const bool sel = focused && lw(w + 0x40) == idx;
             const uint32_t e = lwu(w + 0x34) + off;
             if (hidden(e)) continue;
-            const bool active = lh(e + 2) != 0;
+            const bool active = lh(e + 2) != 0 && !menu_entry_refused(e);  // (host: or a split screen's player 1's alone)
             uint64_t colour;
             if ((lwu(w + 0x30) & 2) != 0) colour = 0xffffffff80ffa888ull;
             else if (sel && active) colour = static_cast<uint64_t>(menu_highlight_colour(lh(e + 0xa), -1, -1));

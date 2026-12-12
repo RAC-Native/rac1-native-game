@@ -1072,6 +1072,19 @@ struct FrozenFrame {
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
+    // the part (x0, y0)..(x1, y1) of the picture over the whole of a `dw` x `dh` frame (a split screen's view of the pause menu)
+    void blit_part(int x0, int y0, int x1, int y1, int dw, int dh) const {
+        const bool same = x1 - x0 == dw && y1 - y0 == dh;
+        if (rac1::vk::is_active()) {
+            rac1::vk::blit_image(const_cast<rac1::vk::GpuImage&>(vk_tex), x0, y0, x1, y1, rac1::vk::main_color_image(), 0, 0, dw, dh,
+                                 same ? VK_FILTER_NEAREST : VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            return;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(x0, y0, x1, y1, 0, 0, dw, dh, GL_COLOR_BUFFER_BIT, same ? GL_NEAREST : GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     void blit_to_screen() const {
         if (rac1::vk::is_active()) {
             if (vk_tex.image != VK_NULL_HANDLE) {
@@ -1161,8 +1174,8 @@ struct SplitCompose {
     // the window's picture (the view just drawn, `src_w` x `src_h` at its bottom-left) into view v's part (1-based) of
     // `views` (bottom-left origin: view 1 on top). Two views are drawn at their own size, half the window's height (the
     // prepare's split_half): copied as they are; three or four are whole frames, scaled to half
-    void take(int v, int views, int src_w, int src_h) {
-        int sx0 = 0, sy0 = 0, sx1 = src_w, sy1 = src_h, dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
+    static void part(int v, int views, int w, int h, int& dx0, int& dy0, int& dx1, int& dy1) {
+        dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
         if (views == 2 && rac1::g_split_layout == 0) {  // (side by side, G3: view 1 on the left)
             dx0 = v == 1 ? 0 : w - w / 2, dx1 = dx0 + w / 2;
         } else if (views == 2 && rac1::g_split_layout == 1) {  // (top and bottom: view 1 on top)
@@ -1172,6 +1185,10 @@ struct SplitCompose {
             dx0 = col * (w / 2), dx1 = dx0 + w / 2;
             dy0 = row == 0 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
         }
+    }
+    void take(int v, int views, int src_w, int src_h) {
+        int sx0 = 0, sy0 = 0, sx1 = src_w, sy1 = src_h, dx0, dy0, dx1, dy1;
+        part(v, views, w, h, dx0, dy0, dx1, dy1);
         if (rac1::vk::is_active()) {  // (the view's frame, still open: its colour image, the rows bottom-up as OpenGL's)
             if (vk_clear) {
                 vk_clear = false;
@@ -1207,6 +1224,9 @@ struct SplitCompose {
 };
 SplitCompose g_split;
 bool g_split_overlay_off = false;
+// the pause menu in a split screen (Daino, 12/12, as Deadlocked's): the one menu's frame drawn once for each view, at the view's
+// size, over that view's part of the picture the menu opened on. The view being drawn (1-based; 0: none), and of how many
+int g_split_menu_view = 0, g_split_menu_views = 0;
 bool g_split_shadows_on = false;  // (the update's mrp_shadows_begin_frame argument: each split view's drawing starts the same)
 // the 3D's render scale while a split frame's views are drawn, times the options' (Render Resolution). 1 by default: half
 // scale for three or four views (each shown at half) gained nothing, the views' cost being the CPU's (the MRP world's scene
@@ -3525,6 +3545,8 @@ int main(int argc, char** argv) {
         struct FrameDraw {
             int w = 0, h = 0, vx = 0, vy = 0, vw = 0, vh = 0;
             bool menu_mode = false, title = false, story = false, exiting = false;
+            bool split_menu = false;  // (local split screen: a pause menu's frame, drawn for each view: g_split_menu_view)
+            bool split_hold = false;  // (local split screen: the frame the pause menu opens in, the last composed picture kept)
             bool split_half = false;  // (local split screen, two views: prepared at half the window's height, its own view's size)
             // the boot's title with its main menu (game mode 3, mrp_title_view.h): the menu's boxes (its mobys seen from the menu's
             // camera) drawn by the MRP as the full-screen menu's mobys are - the game's own 4:3 projection, cut at its 4:3 frame -, the
@@ -3873,6 +3895,18 @@ int main(int argc, char** argv) {
                     if (rac1::g_split_layout == 0) fd.w /= 2;
                     else fd.h /= 2;
                     fd.split_half = true;
+                }
+            }
+            // (the pause menu: the same for its frames. The one it opens in is the gameplay's chain with the mode already 3: no view
+            // can be drawn from it but player 1's, so the last composed picture stays, which the menu then has behind it)
+            fd.split_menu = fd.split_hold = false;
+            if (rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && fd.w >= 2 && fd.h >= 2 && lw(OV(0x0015f5c4)) == 3 &&
+                !boot_active() && !exiting && last_shown.valid() && last_shown.w == fd.w && last_shown.h == fd.h) {
+                if (g_mode_at_update == 3) fd.split_menu = true;
+                else fd.split_hold = !ee_thread_suspended();
+                if (fd.split_menu && rac1::g_split_views == 2 && rac1::g_split_layout != 2) {
+                    if (rac1::g_split_layout == 0) fd.w /= 2;
+                    else fd.h /= 2;
                 }
             }
             w = fd.w;
@@ -4423,6 +4457,11 @@ int main(int argc, char** argv) {
                     mrp_moby_begin_frame(true, false, false);
                 }
             }
+            if (fd.split_hold && !fd.fade) {
+                rac1::gs::memory_join();
+                fd.fade = fd.fade_held = true;
+                mrp_moby_begin_frame(true, false, false);
+            }
             // (a frame that is not the game's own may show the last one: kept in the 3D's colour image until now, copied before the clear)
             if (menu_mode || fd.fade || fd.vendor_pic || title || movie_pic != nullptr || fd.exiting) g_lazy_shown.resolve();
             else g_lazy_shown.pending = false;  // (a frame of the game: it will be the last shown)
@@ -4460,6 +4499,10 @@ int main(int argc, char** argv) {
                 } else if (g_title_scene_host && !rac1::vk::is_active()) {  // (RAC1_TITLE_HOST=1) the old host renderers
                     title_scene_host_draw();
                 }  // (else the chain's: the ported VU1 programs and the GS replica)
+            } else if (menu_mode && g_split_menu_view != 0) {  // (a split screen's view: its part of the picture the menu opened on)
+                int x0, y0, x1, y1;
+                SplitCompose::part(g_split_menu_view, g_split_menu_views, last_shown.w, last_shown.h, x0, y0, x1, y1);
+                last_shown.blit_part(x0, y0, x1, y1, w, h);
             } else if (menu_mode && g_scene_pic.menu_pic && g_scene_pic.pic.w == w && g_scene_pic.pic.h == h) {
                 // the frame the menu's start stored (0x2a0f18), put back each frame by 0x2a0fc8: the picture shown then
                 g_scene_pic.pic.blit_to_screen();
@@ -5086,16 +5129,18 @@ int main(int argc, char** argv) {
             }
             // (local split screen, testing: the frame's own view, then the others, composed: SplitCompose)
             const bool split = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr &&
-                               !cur.menu_mode && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
+                               !cur.menu_mode && !cur.split_hold && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
                                !cur.vendor_pic && (std::min(rac1::g_split_views, 4) != 2 || rac1::g_split_layout == 2 || cur.split_half);
-            g_split_overlay_off = split;
+            const bool split_menu = cur.split_menu && cur.menu_mode && cur.movie_pic == nullptr && !cur.fade && !cur.scene;
+            g_split_overlay_off = split || split_menu;
+            if (split_menu) g_split_menu_view = 1, g_split_menu_views = std::min(rac1::g_split_views, 4);
             if (split) {
                 static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
                 g_split_scale = s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : 1.0f;
             }
             draw(cur);
             presented = true;
-            if (split) {
+            if (split || split_menu) {
                 const int views = std::min(rac1::g_split_views, 4);
                 int win_w = w, win_h = h;  // (the window's size: a view of two was drawn at its own, half the height)
                 glfwGetFramebufferSize(window, &win_w, &win_h);
@@ -5104,12 +5149,18 @@ int main(int argc, char** argv) {
                 // flips the packet buffers and runs render_frame with no update between: the networked split's runs hung
                 // the renderer, VU1 fed garbage, multi-hero-n.md 13.4)
                 static uint64_t s_split_frame = ~0ull;
-                const bool fresh = game_frame != s_split_frame;
-                s_split_frame = game_frame;
+                const bool fresh = split_menu || game_frame != s_split_frame;
+                if (split) s_split_frame = game_frame;
                 g_split.begin(win_w, win_h, fresh);
                 g_split.take(1, views, cur.w, cur.h);
                 static FrameDraw split_fd;
-                for (int v = 2; v <= views && fresh; ++v) {
+                for (int v = 2; v <= views && split_menu; ++v) {  // (the same menu over each view's own picture)
+                    g_split_menu_view = v;
+                    draw(cur);
+                    g_split.take(v, views, cur.w, cur.h);
+                }
+                g_split_menu_view = 0;
+                for (int v = 2; v <= views && fresh && split; ++v) {
                     // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
                     // and chained notes, the shadows' capture start empty and the moby scene is decoded after it. Without that the
                     // views' notes piled up on the frame's: from the third view on the world's notes named a buffer the view had
@@ -5130,19 +5181,24 @@ int main(int argc, char** argv) {
                     g_split.take(v, views, split_fd.w, split_fd.h);
                     rac1::g_split_view_hook(v, false);
                 }
-                rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
+                if (split) rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
                 g_split.put();
                 g_split_overlay_off = false;
                 g_split_scale = 1.0f;
                 w = win_w;  // (the debug menu and the shots over the composed picture: the window's size)
                 h = win_h;
-                last_shown.capture(w, h);  // (what a fade darkens and the pause menu's start stores: both views)
-                displayed_is_last_shown = true;
-                g_scene_pic.pf_valid = false;
-                g_scene_pic.shown = &last_shown;
-                g_scene_pic.shown_view[0] = g_scene_pic.shown_view[1] = 0;
-                g_scene_pic.shown_view[2] = w;
-                g_scene_pic.shown_view[3] = h;
+                if (split) {
+                    last_shown.capture(w, h);  // (what a fade darkens and the pause menu's start stores: both views)
+                    displayed_is_last_shown = true;
+                    g_scene_pic.pf_valid = false;
+                    g_scene_pic.shown = &last_shown;
+                    g_scene_pic.shown_view[0] = g_scene_pic.shown_view[1] = 0;
+                    g_scene_pic.shown_view[2] = w;
+                    g_scene_pic.shown_view[3] = h;
+                } else {
+                    displayed.capture(w, h);  // (the menu in every view: what a fade darkens)
+                    displayed_is_last_shown = false;
+                }
 #ifdef RAC1_DEVTOOLS
                 if (!headless || menu_shot) {
                     RAC1_PROF_ZONE(kDebugMenu);
