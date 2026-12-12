@@ -76,6 +76,9 @@ namespace rac1 {
 extern void (*g_jet_spawn_hook)(uint32_t m);                       // ovl_26_2a.cpp
 extern void (*g_draw_callback_hook)(uint32_t arg, bool begin);  // render_passes.cpp
 extern bool (*g_menu_guest_hook)();                                // pause_menu.cpp
+void advanced_options_swap(int slot);                              // advanced.cpp, as the next two
+int advanced_options_in();
+void advanced_options_forget();
 void class167_place(uint32_t m);                                   // veldin_shared_classes.cpp
 }  // namespace rac1
 namespace rac1::mp {
@@ -993,6 +996,13 @@ void item_class_in_place() {
     sw(OV(0x00197300) + ci * 4, at);
     sw(OV(0x0019a280) + ci * 4, lwu(at + 0x2c));
 }
+// player p's own options (docs/multi-hero-n.md 20) in place or back out: a split screen's players on this machine alone, as
+// online the options are the session's, the same for every hero
+void options_swap(const Player& p) {
+    bool local = players_local_count() >= 2;
+    for (const Player& q : g.ex) local = local && q.source != Source::kNet;
+    if (local || advanced_options_in() == p.number) advanced_options_swap(p.number);
+}
 void swap_player(Player& p) {
     for (size_t i = 0; i < kCount; ++i)
         if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
@@ -1000,6 +1010,7 @@ void swap_player(Player& p) {
     // (the host state the enhancements keep across a hero's frames, each player's own: docs/multiplayer-modes.md 13.3)
     advanced_hero_swap(p.number);
     quick_rings_hero_swap(p.number);
+    options_swap(p);
     item_class_in_place();
 }
 
@@ -2400,6 +2411,7 @@ void hud_draw_hook(bool begin) {
         if (!begin && hud) p->ctx[i] = g_hud_kept[i];
     }
     quick_rings_hero_swap(p->number);  // (its wheel's ring, dots and fade: host state, not in the ranges)
+    options_swap(*p);                  // (one ring or three)
     if (!begin) g_hud_drawn = nullptr;
 }
 // A queued draw callback of an extra player's own moby (an item copy, a jet, or the player's moby for the hero's glows,
@@ -3646,6 +3658,7 @@ void players_local_packet(int local_index, uint8_t packet[6]) {
 void players_local(int players, int layout) {
     players = std::max(2, std::min(players, kMaxPlayers));
     players_up_to(players);
+    advanced_options_forget();
     if (static_cast<int>(g.ex.size()) > players - 1) g.ex.resize(static_cast<size_t>(players - 1));
     rac1::g_split_layout = players > 2 ? 2 : std::max(0, std::min(layout, 2));
     rac1::g_split_views = players;

@@ -17,6 +17,8 @@
 #include <game/sound/sound_slots.h>
 
 namespace rac1 {
+// (advanced.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
+bool advanced_row_refused(uint32_t byte);
 
 // (exit_menu.cpp's, declared here)
 bool exit_menu_confirm(uint32_t w);
@@ -263,6 +265,10 @@ int32_t menu_settings_update(uint32_t w) {
             if (v == 0 || !(n < 4)) break;
         }
     }
+    if (advanced_row_refused(lwu(e + 4))) {  // (host: a split screen's player 1's row)
+        if ((lwu(PAD + 0x1c4) & 0x40) != 0) moby_sound_start(2, 0x11, lwu(w + 0x14));
+        return 0;
+    }
     if (advanced_settings_dpad(w, e)) return 0;  // enhancement: left / right on our pages' rows
     if ((lwu(PAD + 0x1c4) & 0x40) == 0) return 0;
     const uint32_t b = lwu(e + 4);
@@ -290,7 +296,7 @@ int32_t menu_settings_draw(uint32_t w) {
             const uint32_t e = lwu(w + 0x34) + off;
             uint64_t c = (i ^ lw(w + 0x38)) != 0 ? 0xffffffff80ffa888ull : 0xffffffff8020ffffull;
             uint64_t cv = 0x80ffa888ull;
-            if (graphics_row_dimmed(w, i)) {  // enhancement: a row of ours that does nothing now, greyed (its selection a dim yellow)
+            if (graphics_row_dimmed(w, i) || advanced_row_refused(lwu(e + 4))) {  // enhancement: a row of ours that does nothing now, greyed (its selection a dim yellow)
                 c = (i ^ lw(w + 0x38)) != 0 ? 0xffffffff80606060ull : 0xffffffff80207070ull;
                 cv = 0x80606060ull;
             }

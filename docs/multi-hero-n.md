@@ -1510,7 +1510,7 @@ Runs (headless, Vulkan unless said): player 2's menu in two views top and bottom
 the frames around its opening and closing; a weapon chosen in it; player 1's own, whole, down to quitting; player 1 closing
 player 2's after 5 s; single player's, unchanged to the eye.
 
-## 20. Each player's own options (proposal, 12 December; nothing of it built)
+## 20. Each player's own options (12 December; step 1 built, the saves' part a proposal)
 
 Daino's: each player his own controls and enhancements (not the graphics), found again when a local co-op game is resumed, as
 Deadlocked does; the saves' compatibility, both ways, studied first.
@@ -1555,3 +1555,17 @@ SETTINGS_ROWS' own, never reused. Player 1's stay where they are.
 
 Online is out of this: there the host's settings are the session's (multiplayer-modes.md 13), and options that change the
 simulation would have to be in its state.
+
+### 20.4 Built: step 1
+
+`advanced_options_swap` (advanced.cpp), called where a player's context goes in and out (players.cpp `swap_player`) and around
+his HUD's drawing: Aiming, Movement, Quick Select Rings and the game's three Camera words. Only with every player on this
+machine. The files (preferences, a save's items) take player 1's values whoever is in place (`row_value_p1`). The others start
+from a copy of player 1's at their first turn, and again after a save is loaded or a new game's mode is chosen. Until step 2
+they are lost when the game is closed. The Advanced page's other rows, Vibration and Adaptive Triggers among them until step 3,
+are dark and refused to players 2 to 4 (`advanced_row_refused`). The Controls page is still one for everyone.
+
+Runs (headless, Vulkan, two views): player 2 sets three rings and RAC 3: his page keeps them when reopened, player 1's page
+and preferences file unchanged; the two wheels side by side, one ring and three; both holding L2 and a direction, against the same
+run without the change: player 2 strafes, player 1 ends in the same place. Not run: the Camera words, three and four players, a
+save loaded in between.
