@@ -221,6 +221,8 @@ For players:
 - [Settings](docs/settings.md): the Display, Graphics, Language, Controls and Advanced pages, New Game's Original / Modern
   choice and graphics preset, the update check, where settings are kept, the debug tools.
 - [Input](docs/input.md): controllers, keyboard and mouse, rebinding.
+- [Multiplayer](docs/multiplayer.md): playing together (development builds only for now): split screen, LAN, over the
+  internet with a code; the Co-op, Free and Independent modes.
 - [Mods](docs/mods.md): making a texture mod and a sound swap step by step, the limits, the log's lines, sharing a mod, the reference.
 - [Custom levels: code](docs/custom-levels.md): a mod's own code (a native plugin): its callbacks and services, building, testing.
 - [The mod SDK: reference](docs/sdk.md): every struct, service and callback of the mods' C interface, the level's own objects, sounds and triggers, versions, limits.
@@ -261,6 +263,8 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Ambient particles](docs/particles.md): the optional dust, embers, rain and snow of our own.
 - [Audio](docs/audio.md): the 989snd sound driver, streams, movies.
 - [File formats](docs/formats/README.md): the game's formats and their decoders.
+- [Multiplayer menus](docs/multiplayer-menus.md), [Multiplayer modes](docs/multiplayer-modes.md), [Multi-hero](docs/multi-hero.md)
+  and [Multi-hero, N players](docs/multi-hero-n.md): the design and the log of the multiplayer work (rac-engine's `rac::net`).
 - [Environment variables](docs/env-vars.md): every `RAC1_*` variable, for players, debugging and
   automated tests.
 
