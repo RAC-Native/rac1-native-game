@@ -304,6 +304,16 @@ struct OwnOptions {
     uint8_t bytes[std::size(OWN_BYTES)] = {};
     uint32_t words[std::size(OWN_WORDS)] = {};
 };
+// The pad's rows, each player's own too, but the machine's as player 1's are (not a save's): a file beside player 1's
+// (advanced_options_player2.txt ...) made when he changes one; without it he follows player 1's
+constexpr uint32_t PAD_BYTES[] = {VIBRATION, TRIGGERS};
+struct PadOptions {
+    bool looked = false, own = false;
+    uint8_t bytes[std::size(PAD_BYTES)] = {};     // his
+    uint8_t in[std::size(PAD_BYTES)] = {};        // (while in place: what was put there, player 1's put aside)
+    uint8_t player1[std::size(PAD_BYTES)] = {};
+};
+PadOptions g_own_pad[kOwnPlayers];
 OwnOptions g_own[kOwnPlayers];  // (by the player's number; the one in place: player 1's are kept in his)
 int g_own_in = 0;               // the player whose options are in place, 0 player 1
 
@@ -312,6 +322,9 @@ uint8_t row_value_p1(const Row& r) {
     if (g_own_in != 0)
         for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
             if (OWN_BYTES[i] == r.byte) return g_own[g_own_in].bytes[i];
+    if (g_own_in != 0)
+        for (size_t i = 0; i < std::size(PAD_BYTES); ++i)
+            if (PAD_BYTES[i] == r.byte) return g_own_pad[g_own_in].player1[i];
     return static_cast<uint8_t>(lbu(r.byte));
 }
 // orig: (none) — enhancement: another save or game: the other players start again from player 1's options
@@ -2023,6 +2036,58 @@ void advanced_other_hero_frame() {
     g_host_in = mouse;
 }
 
+// orig: (none) — enhancement: the vibration of the player whose context is in place, after his frame (players.cpp).
+// Declared there
+void advanced_other_vibration() {
+    if (!g_advanced_disabled) vibration_frame(lbu(VIBRATION), lbu(TRIGGERS), modern_aim());
+}
+
+namespace {
+std::filesystem::path own_pad_path(int slot) {
+    const std::filesystem::path p = prefs_path();
+    return p.parent_path() / (p.stem().string() + "_player" + std::to_string(slot) + p.extension().string());
+}
+const char* own_pad_key(uint32_t byte) {
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.byte == byte) return r.key;
+    return "";
+}
+// orig: (none) — enhancement: the pad's rows of player `slot` put in place (`in`) or taken out, kept when he changed one
+void own_pad_swap(int slot, bool in) {
+    PadOptions& o = g_own_pad[slot];
+    constexpr size_t n = std::size(PAD_BYTES);
+    if (in) {
+        for (size_t i = 0; i < n; ++i) o.player1[i] = static_cast<uint8_t>(lbu(PAD_BYTES[i]));
+        if (!o.looked) {
+            o.looked = true;
+            std::copy(std::begin(o.player1), std::end(o.player1), o.bytes);
+            o.own = prefs_lines(own_pad_path(slot), [&o](const char* name, const char* value) {
+                for (size_t i = 0; i < n; ++i)
+                    if (std::strcmp(name, own_pad_key(PAD_BYTES[i])) == 0)
+                        o.bytes[i] = static_cast<uint8_t>(std::clamp(std::atoi(value), 0, PAD_BYTES[i] == VIBRATION ? 2 : 1));
+            });
+        }
+        for (size_t i = 0; i < n; ++i) {
+            o.in[i] = o.own ? o.bytes[i] : o.player1[i];
+            sb(PAD_BYTES[i], o.in[i]);
+        }
+        return;
+    }
+    bool changed = false;
+    for (size_t i = 0; i < n; ++i) {
+        o.bytes[i] = static_cast<uint8_t>(lbu(PAD_BYTES[i]));
+        changed |= o.bytes[i] != o.in[i];
+        sb(PAD_BYTES[i], o.player1[i]);
+    }
+    if (!changed) return;
+    o.own = true;
+    std::string text;
+    for (size_t i = 0; i < n; ++i) text += std::string(own_pad_key(PAD_BYTES[i])) + " " + std::to_string(o.bytes[i]) + "\n";
+    const std::filesystem::path path = own_pad_path(slot);
+    if (!platform::write_file_replace(path, text)) std::fprintf(stderr, "[advanced] cannot write %s\n", path.string().c_str());
+}
+}  // namespace
+
 // orig: (none) — enhancement: player `slot`'s own options exchanged with those in place: its own inverse, called with his
 // context going in and out (players.cpp swap_player, a split screen's alone: online they are the session's). Declared there
 void advanced_options_swap(int slot) {
@@ -2044,6 +2109,7 @@ void advanced_options_swap(int slot) {
         sw(OWN_WORDS[i], o.words[i]);
         o.words[i] = was;
     }
+    own_pad_swap(slot, g_own_in != slot);
     g_own_in = g_own_in == slot ? 0 : slot;
     combo_table_sync();  // (the wrench's table, by Movement)
 }
@@ -2058,6 +2124,8 @@ extern bool (*g_menu_guest_hook)();  // pause_menu.cpp
 bool advanced_row_refused(uint32_t byte) {
     if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
     for (const uint32_t b : OWN_BYTES)
+        if (b == byte) return false;
+    for (const uint32_t b : PAD_BYTES)
         if (b == byte) return false;
     for (const Row& r : SETTINGS_ROWS)
         if (r.byte == byte) return true;

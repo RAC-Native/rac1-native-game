@@ -210,6 +210,8 @@
 
 using namespace rac1;
 namespace rac1 {
+void vibration_take_player(int player, VibeOut& out);  // (vibration.cpp, as the next)
+void vibration_set_dualsense_players(uint32_t players);
 extern int (*g_controls_player_hook)(int* device);  // (controls.cpp)
 // orig: (host) Vulkan, right after the frame's begin (nothing recorded yet binds the ray tracing's set): the change mrp_rt_level /
 // mrp_rt_level_drop asked during a frame made (mrp_rt.cpp; declared here)
@@ -1829,10 +1831,14 @@ hi::WheelPulse g_wheel;                      // the wheel's notches, a press eac
 // given to the pad last used (g_pad_guid) once a host frame (host_input_poll: the main thread); neutral when the game's
 // thread has given nothing for 150 ms (a stalled game leaves the pad still)
 std::mutex g_rumble_lock;
-rac1::rumble::Output g_rumble;
+rac1::rumble::Output g_rumble;          // player 1's, or over the network the machine's own player's
+constexpr int kRumblePlayers = 4;
+rac1::rumble::Output g_rumbles[kRumblePlayers + 1];  // a split screen's, by player (docs/multi-hero-n.md 20.6)
+int g_rumble_count = 0;                 // how many it has (below 2: g_rumble alone)
 std::chrono::steady_clock::time_point g_rumble_time{};
 std::mutex g_pad_guid_lock;
 std::string g_pad_guid;  // (the GUID of the pad g_pad_name names)
+int g_pad_joystick = -1;  // (and its GLFW joystick)
 GLFWscrollfun g_prev_scroll = nullptr;       // the callback before ours (chained)
 // orig: (host) the window's wheel: its notches for the game (not while the debug menu has the cursor)
 void scroll_callback(GLFWwindow* win, double x, double y) {
@@ -1937,6 +1943,43 @@ void cursor_capture(GLFWwindow* win, bool on) {
 
 // Once per host frame: the cursor captured by a click in the window (when a mouse movement is bound and mouse_look is
 // on), let go when the window loses the focus or the debug menu opens; its movement gathered for the next game frame.
+// a split screen's vibration, triggers and lights: each player's to the pad it plays with (player 1: `first`, the pad
+// host_state reads for him), told from its twins by its place among the joysticks of its model. Elsewhere all given back
+bool g_split_rumble = false;
+void split_rumble(int first) {
+#if defined(RAC_RUMBLE_PADS)
+    std::vector<rac1::rumble::PadOutput> pads;
+    uint32_t dualsense = 0;
+    int count = 0;
+    rac1::rumble::Output outs[kRumblePlayers + 1];
+    {
+        std::lock_guard<std::mutex> lock(g_rumble_lock);
+        count = g_rumble_count;
+        if (std::chrono::steady_clock::now() - g_rumble_time < std::chrono::milliseconds(150)) std::copy(std::begin(g_rumbles), std::end(g_rumbles), outs);
+    }
+    for (int n = 1; n <= count; ++n) {
+        const int device = n == 1 ? 3 + first : rac1::mp::players_device(n);
+        const char* guid = device >= 3 ? glfwGetJoystickGUID(device - 3) : nullptr;
+        if (guid == nullptr) continue;
+        rac1::rumble::PadOutput p;
+        p.guid = guid;
+        for (int j = 0; j < device - 3; ++j)
+            if (const char* other = glfwGetJoystickGUID(j); other != nullptr && p.guid == other) ++p.nth;
+        p.out = outs[n];
+        p.out.player = n;  // (its colour, a stalled game's too)
+        if (rac1::dualsense::is_dualsense(p.guid)) dualsense |= 1u << n;
+        pads.push_back(std::move(p));
+    }
+    const bool on = count >= 2;
+    if (on && !g_split_rumble) rac1::rumble::set("", {});  // (the one pad's way let go first)
+    if (on || g_split_rumble) rac1::rumble::set_pads(pads);
+    g_split_rumble = on;
+    rac1::vibration_set_dualsense_players(on ? dualsense : ~0u);
+    if (on) rac1::vibration_set_dualsense(dualsense != 0);
+#else
+    (void)first;
+#endif
+}
 void host_input_poll(GLFWwindow* win, bool cursor_free) {
     if (!g_input_ready) return;
     g_cursor_free = cursor_free;
@@ -1951,19 +1994,22 @@ void host_input_poll(GLFWwindow* win, bool cursor_free) {
         g_capture_click_held = true;
     }
     if (g_capture_click_held && glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) g_capture_click_held = false;
-    {  // the vibration: the pad last used (none: stilled)
+    {  // the vibration: the pad last used (none: stilled); in a split screen each player's own pad
         std::string guid;
+        int joystick = -1;
         {
             std::lock_guard<std::mutex> lock(g_pad_guid_lock);
             guid = g_pad_guid;
+            joystick = g_pad_joystick;
         }
-        rac1::vibration_set_dualsense(rac1::dualsense::is_dualsense(guid));  // (the Adaptive Triggers row)
+        split_rumble(joystick);
+        if (!g_split_rumble) rac1::vibration_set_dualsense(rac1::dualsense::is_dualsense(guid));  // (the Adaptive Triggers row)
         rac1::rumble::Output out;
         {
             std::lock_guard<std::mutex> lock(g_rumble_lock);
             if (std::chrono::steady_clock::now() - g_rumble_time < std::chrono::milliseconds(150)) out = g_rumble;
         }
-        rac1::rumble::set(guid, out);
+        if (!g_split_rumble) rac1::rumble::set(guid, out);
     }
     if (g_cursor_captured) {
         double x = 0.0, y = 0.0;
@@ -2069,6 +2115,7 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         std::lock_guard<std::mutex> lock(g_pad_guid_lock);
         const char* g = named >= 0 ? glfwGetJoystickGUID(pads[named].j) : nullptr;
         g_pad_guid = g != nullptr ? g : "";
+        g_pad_joystick = g != nullptr ? pads[named].j : -1;
     }
     return st;
 }
@@ -2350,25 +2397,44 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     }
     rac1::advanced_host_input(extra);
     {  // the vibration of the game frame before (#10), for the pad (host_input_poll)
-        rac1::VibeOut v;
-        rac1::vibration_take(v);
-        rac1::rumble::Output out;
-        out.low = v.low;
-        out.high = v.high;
-        out.left = v.left;
-        out.right = v.right;
-        out.dualsense = v.dualsense;
-        out.r2 = rac1::rumble::Trigger{v.r2.kind, v.r2.a, v.r2.b, v.r2.c};
-        out.l2 = rac1::rumble::Trigger{v.l2.kind, v.l2.a, v.l2.b, v.l2.c};
-        out.health = v.health;
+        auto take = [](int player) {
+            rac1::VibeOut v;
+            rac1::vibration_take_player(player, v);
+            rac1::rumble::Output out;
+            out.low = v.low;
+            out.high = v.high;
+            out.left = v.left;
+            out.right = v.right;
+            out.dualsense = v.dualsense;
+            out.r2 = rac1::rumble::Trigger{v.r2.kind, v.r2.a, v.r2.b, v.r2.c};
+            out.l2 = rac1::rumble::Trigger{v.l2.kind, v.l2.a, v.l2.b, v.l2.c};
+            out.health = v.health;
+            return out;
+        };
+        const int players = std::min(rac1::mp::players_local_count(), kRumblePlayers);
+        rac1::rumble::Output out = take(rac1::mp::players_pad_player()), others[kRumblePlayers + 1];
         out.player = rac1::g_split_views >= 2 ? 1 : 0;  // (G3b: local split screen, player 1's pad in its colour)
+        others[1] = out;
+        for (int n = 2; n <= players; ++n) {
+            others[n] = take(n);
+            others[n].player = n;
+        }
         {
             std::lock_guard<std::mutex> lock(g_rumble_lock);
             g_rumble = out;
+            std::copy(std::begin(others), std::end(others), g_rumbles);
+            g_rumble_count = players;
             g_rumble_time = std::chrono::steady_clock::now();
         }
         // (testing) RAC1_DUALSENSE_OUT in a headless run: the reports written here, once a game frame (no pad is polled)
         static const bool fake_pad = std::getenv("RAC1_HEADLESS") != nullptr && std::getenv("RAC1_DUALSENSE_OUT") != nullptr;
+#if defined(RAC_RUMBLE_PADS)
+        if (fake_pad && players >= 2) {  // (a file a player: <file>, <file>.1, ...)
+            std::vector<rac1::rumble::PadOutput> pads;
+            for (int n = 1; n <= players; ++n) pads.push_back({"fake-dualsense", n - 1, others[n]});
+            rac1::rumble::set_pads(pads);
+        } else
+#endif
         if (fake_pad) rac1::rumble::set("fake-dualsense", out);
         static const bool vlog = std::getenv("RAC1_VIBRATION_LOG") != nullptr;  // (testing: what the host takes, when it changes)
         static rac1::rumble::Output vlast;

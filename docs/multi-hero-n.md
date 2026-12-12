@@ -1562,7 +1562,7 @@ simulation would have to be in its state.
 his HUD's drawing: Aiming, Movement, Quick Select Rings and the game's three Camera words. Only with every player on this
 machine. The files (preferences, a save's items) take player 1's values whoever is in place (`row_value_p1`). The others start
 from a copy of player 1's at their first turn, and again after a save is loaded or a new game's mode is chosen. Until step 2
-they are lost when the game is closed. The Advanced page's other rows, Vibration and Adaptive Triggers among them until step 3,
+they are lost when the game is closed. The Advanced page's other rows (but Vibration and Adaptive Triggers since step 3, 20.6)
 are dark and refused to players 2 to 4 (`advanced_row_refused`).
 
 Runs (headless, Vulkan, two views): player 2 sets three rings and RAC 3: his page keeps them when reopened, player 1's page
@@ -1608,6 +1608,28 @@ the new one and not with the old, only his file changed; the same after a restar
 he follows it; alone, a key rebound on the page goes to controls.txt only. Not run: real gamepads, the keyboard as player 2's,
 three and four players.
 
-Open, vibration and triggers: the engine's rumble drives one pad (rac/pad/rumble.cpp `g_state`), the one last used, so player 1's
-pulses can reach another player's. It needs a pad each, told apart by joystick and not by model, and the game's events
-(vibration.cpp) read once per player in his context.
+### 20.6 Built: step 3's vibration and adaptive triggers
+
+Before: only player 1's events were read and only player 1's pad driven, so player 2's never vibrated; and with two pads of one
+model player 1's pulses went to the first of them, which may be the other player's (the engine found the pad by its GUID alone).
+
+- **The events** (vibration.cpp): a state for each player, read after that player's frame with his context in place
+  (`advanced_other_vibration`), player 1's as ever at the start of the gameplay frame. The hits counted (0x15eea8) and, with one
+  inventory, the bolts and the ammo are one copy for everyone: a change belongs to the player in place when it was made
+  (`vibration_context`, called at each exchange), or a shot of player 1's would be felt by everyone with the same weapon in hand.
+- **The pads** (the engine's `rumble::set_pads`, branch `split-views`): each player's pad driven by its own output, a DualSense
+  or a DualShock 4 by its own reports, the others by the force feedback of their own event device; pads of one model are told
+  apart by their order. The colours go the same way, so one writer has each pad (`pad_lights` is not used with it). Alone,
+  `rumble::set` as before.
+- **The settings**: Vibration and Adaptive Triggers on the Advanced page are the player's who opened it, kept in
+  `advanced_options_player2.txt` (`_player3`, `_player4`) beside player 1's file, made at the first change; without one he follows
+  player 1's. Not with the saves.
+- **Over the network** the machine's pad now gets its own player's events, no longer the host's hero's.
+
+A blast shakes the pad of the player whose context its moby is updated in, the nearest, as it does the camera.
+
+Runs (headless, simulated pads, RAC1_DUALSENSE_OUT: a file a player): the two fire the same weapon with one inventory in turn,
+each shot only in its player's state and file; player 1 blue, player 2 red; player 2 turns Vibration off on his page, player 1's
+stays; after player 2's Vendor the shots are still each one's own; alone, the log and the reports are the same bytes as before.
+Over a LAN (two machines, p0m and p0n2) no desync, and the guest's pad gets player 2's events. Not run: real pads, two of one model, three and four players.
+Windows: XInput has no tie to GLFW's joysticks, so with Xbox pads every pad still vibrates for everyone.

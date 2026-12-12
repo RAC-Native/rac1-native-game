@@ -10,6 +10,7 @@
 #include <GLFW/glfw3.h>
 #if __has_include(<rac/pad/pad_lights.h>)
 #include <rac/pad/pad_lights.h>
+#include <rac/pad/rumble.h>
 #define RAC1_PAD_LIGHTS 1
 #endif
 
@@ -81,6 +82,8 @@ void advanced_options_swap(int slot);                              // advanced.c
 int advanced_options_in();
 void advanced_options_forget();
 void advanced_other_hero_frame();
+void advanced_other_vibration();
+void vibration_context(int player, bool one_inventory);             // vibration.cpp
 void class167_place(uint32_t m);                                   // veldin_shared_classes.cpp
 }  // namespace rac1
 namespace rac1::mp {
@@ -807,7 +810,7 @@ void pads_reserved_update() {
     for (int j = 0; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (lit[j] == g_lit[j]) continue;
         g_lit[j] = lit[j];
-#if RAC1_PAD_LIGHTS
+#if RAC1_PAD_LIGHTS && !defined(RAC_RUMBLE_PADS)  // (with it the host's rumble lights them: one writer a pad)
         const char* guid = glfwGetJoystickGUID(j);
         if (guid == nullptr) continue;
         int nth = 0;  // (the n-th present with that GUID, as the engine's device_open counts)
@@ -1031,6 +1034,7 @@ void options_swap(const Player& p) {
     if (local || advanced_options_in() == p.number) advanced_options_swap(p.number);
 }
 void swap_player(Player& p) {
+    vibration_context(p.number, items_shared());
     for (size_t i = 0; i < kCount; ++i)
         if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
     moby_exchange(lwu(OV(0x0015ffd8)), p.moby);
@@ -1903,6 +1907,7 @@ void extra_heroes() {
             hud_button();
             hud_update(1);
         }
+        if (players_local_count() >= 2 || p.number == players_pad_player()) advanced_other_vibration();  // (his pad's, 20.6)
         g_frame_player = 0;
         queue_own(p, queued);
         if (lw(OV(0x0015f630)) != 0 && !g.board_was) {  // (F4c: a boarding asked in this player's hero frame)
@@ -3702,6 +3707,7 @@ void players_local(int players, int layout) {
     players = std::max(2, std::min(players, kMaxPlayers));
     players_up_to(players);
     advanced_options_forget();
+    vibration_context(0, false);
     if (static_cast<int>(g.ex.size()) > players - 1) g.ex.resize(static_cast<size_t>(players - 1));
     rac1::g_split_layout = players > 2 ? 2 : std::max(0, std::min(layout, 2));
     rac1::g_split_views = players;
@@ -3760,6 +3766,8 @@ void players_device_listen(int player) {
 }
 int players_device_listening() { return g_device_listen.load(); }
 void players_local_chosen() { g_lead_chosen = host_input::g_last_device; }
+// the player whose vibration the pad in use gets when the machine has one player: over the network its own
+int players_pad_player() { return g.on == 1 && players_local_count() < 2 && g.view >= 2 ? g.view : 1; }
 int players_device(int player) { return player >= 1 && player <= kMaxPlayers ? g_device_shown[player].load() : 0; }
 
 void players_net_split(const std::vector<int>& players) {
@@ -4098,6 +4106,7 @@ void players_go_alone(int keep) {
         if (p.moby != 0 && !p.gone) retire(p);
     g.ex.clear();
     g.on = 0;
+    vibration_context(0, false);
     g.view = 1;
     g.hud_player = 1;
     g.hud_own = false;

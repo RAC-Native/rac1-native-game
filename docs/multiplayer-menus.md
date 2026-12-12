@@ -518,6 +518,7 @@ local session, then the save loaded in single player (one hero, one view).
   (1 blue, 2 red, 3 green, 4 pink) on a DualSense or DualShock 4 light bar, and the number on a DualSense's player
   LEDs; a pad let go gets its own colour back. Player 1's pad is the rumble's (rumble Output.player = 1 in split screen).
   Needs rac1 built against an engine with pad_lights (`__has_include`): without it, no lights.
+  Since multi-hero-n.md 20.6 the colours go with each pad's vibration (the engine's `rumble::set_pads`), when the engine has it.
 - Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:device:<player>:<kb|auto|pad<j>|listen>`; the log line
   "[multihero] player n's device: ...".
 

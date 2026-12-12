@@ -92,6 +92,7 @@ void players_local_end();
 // keyboard when player 1 plays with a gamepad; a player with none takes the first gamepad connected later. A gamepad
 // stays its player's whatever else is connected. Player 1 also keeps what nobody has (a fifth pad, the keyboard).
 int players_local_count();
+int players_pad_player();
 void players_device_set(int player, int device);
 void players_device_listen(int player);
 int players_device_listening();
