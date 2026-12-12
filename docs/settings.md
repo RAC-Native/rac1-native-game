@@ -391,7 +391,8 @@ It is not there with the enhancements off (the headless tests), so the original'
 
 ## New Game: Original or Modern, then the graphics
 
-New Game opens two windows before the game starts, in the game's own style (copies of its Options page).
+Once a save slot is chosen, New Game opens two windows before the game starts, in the game's own style (copies of its
+Options page); then Single player or Multiplayer ([Multiplayer menus](multiplayer-menus.md) G7).
 
 **The first: Original or Modern.** Only the gameplay rows (the pause menu's Advanced page) are set:
 
@@ -418,7 +419,7 @@ Fades is left as it is. The mode is kept with the save (item 37 of `save<N>.pc`)
 
 The Display page (aspect ratio, level of detail, texture detail, the window) is never touched by New Game. Triangle on the
 second window goes back to the first. Both are built in `graphics_main_menu_install` and applied by
-`graphics_new_game_choice` (`src/game/enhance/graphics.cpp`).
+`new_game_apply`, as the game starts (`src/game/enhance/graphics.cpp`).
 
 Until 2026-11-02 there was one window with three modes: Original and Modern also set the Display page (Original: 4:3,
 original detail and textures; Modern: Fill Screen, LOD High, full textures) and a third, Experimental, was Modern plus

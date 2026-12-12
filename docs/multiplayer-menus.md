@@ -426,7 +426,7 @@ The list follows the state while shown (`mp_menu_list_frame`, at `menu_button_up
 code, or with the enhancements off, nothing is added. The log says `[mp] pause menu: the Multiplayer page built` and
 `[mp] pause menu: Multiplayer <choice> chosen`.
 
-### G2: the main menu's Multiplayer pages (built; reached once G1's button is there)
+### G2: the main menu's Multiplayer pages (built; since G7 reached after the slot, not from a button)
 
 `mp_menu_main_install` (from `graphics_main_menu_install`) builds, from the boot module's copy of the Options page, the
 pages: **Multiplayer** (Online; Local once G3 is built) > **Online** (Host: together / Host: free / Join). Host goes
@@ -442,7 +442,7 @@ Without `--debug-tools` every testing variable is dropped at start-up, so a play
 PC's runs. `RAC1_TESTING=1` keeps them (input scripts, shots, frame counts, `RAC1_MP_PAGE_SCRIPT`) without creating
 the debug menu (docs/env-vars.md).
 
-### G1: the main menu's Multiplayer button and the centred column (built)
+### G1: the main menu's Multiplayer button and the centred column (built, removed by G7)
 
 The probe (206be42, 1280x720 and 800x600 alike: the boxes are in the menu's 640 x 448 space) gave the root page:
 slots 2 New Game, 3 Load Game, 4 Options, 5 Updates, 7 Exit on the 7-frame sets 0x10..0x14, held at their first frame,
@@ -476,6 +476,34 @@ first frame in play the players are on (`players_local`: players 2..n each from 
 keyboard and the first gamepad, as `RAC1_MULTIHERO_P<n>=pad`; the split as `RAC1_MULTIHERO_SPLIT`, with
 `g_split_layout` choosing the parts: `SplitCompose::take`, the prepare's half-size view). The split is OpenGL only for
 now (with Vulkan one view, player 1's). Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:local:<players>[:<layout>]`.
+
+### G7: single player or multiplayer, asked once the game is chosen (built; replaces G1's button and G2's way in)
+
+Daino's order (12 December): the main menu has New Game and Load Game, no Multiplayer button, and the pages follow the
+slot chosen:
+
+- **New Game** > the game's own slot page (a used slot still asks to overwrite) > Original / Modern > the graphics preset >
+  **Players**: Single player / Multiplayer.
+- **Load Game** > a save > **Players**.
+- **Multiplayer** > Online (Host co-op / free / independent, Join) or Local (2 / 3 / 4 players, the split), as G2 and G3.
+
+How: `save_menus.cpp` asks `game_start_ask` (graphics.cpp) where the original would take the slot (Cross on a free one, the
+overwrite answered, Circle for a game without saving, Cross on a save). In the boot module it opens our pages instead, each
+page's parent and the last choices' page (the slot page) given then (`mp_menu_start_pages`). The last choice
+(`game_start_commit`) opens the slot page again, where `game_start_go` runs what was asked, so the original's own code
+makes the save or reads it. New Game's windows are applied at that point, not before: backing out changes nothing. The pause menu's
+Save and Load pages, the challenge mode's new game, and a run with the enhancements off are the original's. Without the
+multiplayer code, New Game starts after the preset and Load Game at once.
+
+- **Join** brings the player of the save chosen (`title_save`; after New Game a new player) and goes to the host's game from
+  the title, as before. The slot chosen for a New Game is then not written.
+- **Single player**, Host and Join drop what an earlier choice left: a host to open, local players (`players_local_end`).
+- With no memory card, New Game's "Continue anyway?" starts the game without any of these pages (the original's way round
+  the slot page). On PC the card is always there.
+
+Runs (headless, on copies of saves): New Game over a used slot in single player; without saving; Triangle back from Players to the slot page;
+a save loaded into local split screen, host co-op (the game opens once in play), Join up to the code page; Quit from a
+local session, then the save loaded in single player (one hero, one view).
 
 ### G3b: a device per player, the pads in the players' colours (built)
 
@@ -598,22 +626,23 @@ Build: rac1 on branch `claude/project-thread-hm1caj` with `-DRAC1_NET_LOBBY=ON` 
 needed. In the menus, Together is shown as **Co-op**.
 
 **Host a game (online or on your network)**
-1. Main menu > **Multiplayer** > **Online** > **Host co-op** (one world, everything shared but health) or **Host free**
-   (each player on any planet, progress shared).
-2. Start a **New Game** or **Load Game**. The game opens to friends as soon as you play.
+1. Main menu > **New Game** (slot, Original / Modern, graphics) or **Load Game** (the save) > **Multiplayer**.
+2. **Online** > **Host co-op** (one world, everything shared but health) or **Host free** (each player on any planet,
+   progress shared). The game starts and opens to friends as soon as you play.
 3. Your code: pause > **Options** > **Multiplayer** > **Players** (the help line shows it; on a local network no code is
    needed, friends see your game in their list).
 
 **Join a friend's game**
-1. Main menu > **Multiplayer** > **Online** > **Join**.
+1. Main menu > **Load Game** (the save whose player you bring) or **New Game** (a new player) > **Multiplayer** > **Online** >
+   **Join**.
 2. Pick the friend's game from the list (local network games, then your recent games), or **Code / IP** to type a code
    or an address (keyboard).
 3. If you are not on the host's planet, your game travels there and joins by itself. In Co-op your hero appears beside
    the host's.
 
 **Play on one computer (split screen)**
-1. Main menu > **Multiplayer** > **Local** > 2, 3 or 4 players; for 2 players choose **Side by side**, **Top/bottom** or
-   **Grid**. Then New Game or Load Game.
+1. Main menu > **New Game** or **Load Game** > **Multiplayer** > **Local** > 2, 3 or 4 players; for 2 players choose **Side by side**, **Top/bottom** or
+   **Grid**. The game starts.
 2. Devices: player 1 has the keyboard and every controller nobody else has; players 2-4 take the next free controllers.
    To change: pause > **Options** > **Multiplayer** > **Controllers**, Cross on a player, then press any button on that
    player's controller (or a key, for the keyboard). DualSense / DualShock 4 light up in the player's colour (1 blue,

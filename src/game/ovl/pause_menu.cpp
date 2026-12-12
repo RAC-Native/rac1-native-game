@@ -578,12 +578,12 @@ int32_t menu_button_update(uint32_t w) {
             case 3:
                 update_notice_choice(w);  // enhancement: the update notice's Skip Version
                 graphics_restart_choice(w);  // enhancement: the restart popup's Restart Now
+                graphics_new_game_choice(w);  // enhancement: the new game's preset window
                 mp_menu_choice(w);  // enhancement: the Multiplayer page's choice (mp_menu.cpp)
                 page_go();
                 break;
             case 4:
             case 5: {
-                if (action == 4) graphics_new_game_choice(w);  // enhancement: the new game popup's mode
                 moby_sound_start(0, 0x11, lwu(w + 0x14));
                 const int32_t h = lw(0x0015eeb0);
                 if (h == 1 || h == 0x10) {

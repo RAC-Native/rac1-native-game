@@ -417,15 +417,30 @@ const bool g_menu_hooks_set = [] {
     h.state = menu_state;
     h.choose = menu_choose;
     h.title_host = [](int32_t mode) {  // (G2: Multiplayer > Online > Host: as the title page's Host; 0 co-op, 1 free, 2 independent)
+        g_local_players = 0;
+        players_local_end();
         lobby().open_free = mode >= 1;
         lobby().open_independent = mode == 2;
         host_on_play(true);
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
+        if (g_host_on_play) host_on_play(false);
+        players_local_end();
         g_local_players = players;
         players_local_chosen();
         g_local_layout = layout;
+    };
+    h.title_single = [] {  // (Single player: what an earlier choice left, dropped)
+        if (g_host_on_play) host_on_play(false);
+        g_local_players = 0;
+        players_local_end();
+    };
+    h.title_save = [](int32_t slot) {  // (Join: the save chosen brings its player)
+        if (g_host_on_play) host_on_play(false);
+        g_local_players = 0;
+        players_local_end();
+        do_choose_save(slot);
     };
     h.join_games = join_games;
     h.join_pick = join_pick;

@@ -20,13 +20,12 @@
 // once (the widget spreads them over its height): the widget is given a window of VISIBLE of them,
 // moved when up / down go past its ends (as the Controls page, controls.cpp).
 //
-// New Game opens two windows, each a copy of the pause menu's Options page (0x1b4950: its title, list, help label and
-// picture). The first, the mode: Original / Modern (the gameplay rows of the Advanced page, advanced_apply_mode), each
-// entry going to the second window (action 3). The second, the graphics preset: Current / Original / Low / Medium / High
-// (the Graphics page only; the Display page is never touched), each with the original New Game entry's action (4) and
-// page: picking one runs New Game as the original does, after the mode and the preset are applied
-// (graphics_new_game_choice, a hook in the list's action 4). The main menu's New Game entry points at the first window
-// (action 3).
+// New Game, once its save slot is chosen, opens two windows, each a copy of the pause menu's Options page (0x1b4950: its
+// title, list, help label and picture). The first, the mode: Original / Modern (the gameplay rows of the Advanced page,
+// advanced_apply_mode). The second, the graphics preset: Current / Original / Low / Medium / High (the Graphics page only;
+// the Display page is never touched). Then Single player / Multiplayer (mp_menu.cpp), asked for a save loaded too. The last
+// choice opens the slot page again, which starts the game, the mode and the preset applied then (game_start_ask,
+// game_start_go; docs/multiplayer-menus.md G7).
 //
 // EE RAM block GFX (0xf2000..0xf8000), in the PS2 kernel's first megabyte as the Advanced block
 // (0xf0000..0xf2000): nothing of the game or the runtime lives there.
@@ -75,7 +74,6 @@ constexpr uint32_t DSTEPS = GFX + 0x30;       // the Display page's
 constexpr uint32_t POP_ENTRIES = GFX + 0x100;  // the popup's list entries (0xc each)
 constexpr uint32_t POP_HELP = GFX + 0x140;    // its help label's texts
 constexpr uint32_t POP_PICTURES = GFX + 0x160;  // its picture's images (sector, count)
-constexpr uint32_t ROOT_ENTRY = GFX + 0x180;  // the main menu's New Game entry, pointed at the popup
 constexpr uint32_t NG_ENTRY = GFX + 0x1a0;    // the game's own New Game entry, kept (..0x1b8)
 constexpr uint32_t PAGE = GFX + 0x200;        // the Graphics page (a copy of Camera's)
 constexpr uint32_t TITLE = GFX + 0x290;       // its title (a copy of Camera's label)
@@ -133,6 +131,13 @@ constexpr OvConst<0x001b6678u> TALL_PAGE{};  // a page (state 0x1a) whose slot 3
 // The main menu (its pages are in every build; the boot module's, 0x1d45c8.., are the ones run: relocated)
 constexpr OvConst<0x001b8798u> ROOT_NEW_GAME{};  // the root page's New Game button (a one-entry list)
 constexpr OvConst<0x001b86c8u> ROOT_PAGE{};
+// The main menu's game about to start (game_start_ask): the slot page it was asked on, what (0 a new game, 1 one without a
+// save, 2 a save loaded), whether the Single player / Multiplayer pages follow, the last choice made
+struct Start {
+    uint32_t page = 0;
+    int32_t what = -1;
+    bool players = false, go = false;
+} g_start;
 constexpr int32_t TEXT_NEW_GAME = 0x4f2a;        // the game's "New Game"
 
 // Our menu pictures (advanced.cpp makes them: sectors past the end of the disc)
@@ -1403,7 +1408,8 @@ uint32_t exit_menu_root_widget();
 uint32_t exit_menu_slot();
 uint32_t exit_menu_set();
 bool mp_menu_is_page(uint32_t page);  // (mp_menu.cpp's)
-uint32_t mp_menu_main_install();
+uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent);
+void game_start_commit();  // (below)
 
 // orig: (none) — enhancement (graphics.h)
 void graphics_set_monitors(std::vector<std::string> names) {
@@ -1549,7 +1555,9 @@ void graphics_menu_back(uint32_t cur, uint32_t to, uint32_t mobys) {
 
 // orig: (none) — enhancement (graphics.h)
 void graphics_menu_forward(uint32_t cur, uint32_t to, uint32_t mobys) {
-    if (cur == POP_PAGE && to == POP2_PAGE) boxes_hold(to, mobys);
+    // (our windows on the same boxes: the pages opened from one another, and the slot page opened again by the last choice)
+    const bool ours = cur == POP_PAGE || cur == POP2_PAGE || mp_menu_is_page(cur);
+    if (ours && (to == POP2_PAGE || mp_menu_is_page(to) || (to != 0 && to == g_start.page))) boxes_hold(to, mobys);
 }
 
 // orig: (none) — enhancement (graphics.h)
@@ -1762,33 +1770,31 @@ bool graphics_restart_choice(uint32_t w) {
 void graphics_main_menu_install() {
     if (g_advanced_disabled) return;
     graphics_load();
-    // the two windows: the pause menu's Options page (its copy in the boot module), our lists, helps, pictures
+    // the two windows: the pause menu's Options page (its copy in the boot module), our lists, helps, pictures. The root's New
+    // Game opens the game's slot page as the original does; the windows come once its slot is chosen (game_start_ask), which
+    // gives them the page before and the one after
     const uint32_t opt = OPTIONS_PAGE;
-    // the root's New Game entry (action 4, its page), kept: the main menu started again finds ours there
-    if (lwu(ROOT_NEW_GAME + 0x34) != ROOT_ENTRY) ee_copy(NG_ENTRY, lwu(ROOT_NEW_GAME + 0x34), 0x18);
+    ee_copy(NG_ENTRY, lwu(ROOT_NEW_GAME + 0x34), 0x18);
     const uint32_t ng = NG_ENTRY;
+    g_start = {};
     // 1. the mode (Original, Modern), each entry to the second window (action 3)
     static constexpr int32_t MODE_NAMES[] = {T_MODE_ORIGINAL, T_MODE_MODERN};
     static constexpr int32_t MODE_HELPS[] = {H_MODE_ORIGINAL, H_MODE_MODERN};
     static constexpr uint32_t MODE_PICS[] = {PIC_ORIGINAL, PIC_MODERN};
     window_build(POP_PAGE, opt, TEXT_NEW_GAME, POP_ENTRIES, POP_HELP, POP_PICTURES, 2, MODE_NAMES, MODE_HELPS, MODE_PICS, ng, 3, POP2_PAGE, ROOT_PAGE);
-    // 2. the graphics preset (Current, Original, Low, Medium, High), each entry New Game's own (action 4, its page)
+    // 2. the graphics preset (Current, Original, Low, Medium, High), each entry to the page after (action 3)
     static constexpr int32_t PRESET_NAMES[] = {T_NG_CURRENT, T_NG_ORIGINAL, T_NG_LOW, T_NG_MEDIUM, T_NG_HIGH};
     static constexpr int32_t PRESET_HELPS[] = {H_NG_CURRENT, H_NG_ORIGINAL, H_NG_LOW, H_NG_MEDIUM, H_NG_HIGH};
     static constexpr uint32_t PRESET_PICS[] = {PIC_GFX, PIC_ORIGINAL, PIC_GFX, PIC_GFX, PIC_GFX};
-    window_build(POP2_PAGE, opt, TEXT_FIRST + T_GRAPHICS, POP2_ENTRIES, POP2_HELP, POP2_PICTURES, 5, PRESET_NAMES, PRESET_HELPS, PRESET_PICS, ng, 4, 0, POP_PAGE);
-    // the root's New Game: our entry, action 3 to the first window (its list's entries copied)
-    if (lwu(ROOT_NEW_GAME + 0x34) != ROOT_ENTRY) {
-        ee_copy(ROOT_ENTRY, ng, 0x18);
-        sh(ROOT_ENTRY + 2, 3);
-        sw(ROOT_ENTRY + 4, POP_PAGE);
-        sw(ROOT_NEW_GAME + 0x34, ROOT_ENTRY);
-    }
+    window_build(POP2_PAGE, opt, TEXT_FIRST + T_GRAPHICS, POP2_ENTRIES, POP2_HELP, POP2_PICTURES, 5, PRESET_NAMES, PRESET_HELPS, PRESET_PICS, ng, 3, ROOT_PAGE, POP_PAGE);
     update_menu_main_install();
     exit_menu_install();  // (the main menu's Exit, below Updates)
     exit_menu_page_slot(POP_PAGE);
     exit_menu_page_slot(POP2_PAGE);
-    mp_menu_main_install();  // (the Multiplayer button's pages: mp_menu.cpp, G2)
+    if (const uint32_t slots = lwu(NG_ENTRY + 4); lhu(NG_ENTRY + 2) == 4 && slots != 0) {  // (the slot page: opened from the root itself)
+        sw(slots + 5 * 4, 0x13);
+        exit_menu_page_slot(slots);
+    }
 }
 
 // orig: (none) — enhancement (graphics.h)
@@ -1815,9 +1821,15 @@ void graphics_main_options_entries(uint32_t w) {
     sw(w + 0x34, MAIN_ENTRIES);
 }
 
-// orig: (none) — enhancement (graphics.h)
+// orig: (none) — enhancement (graphics.h): the preset window's choice (the list `w`'s action 3): with no page of players
+// after it, the last
 void graphics_new_game_choice(uint32_t w) {
-    if (w != POP2_LIST) return;
+    if (w == POP2_LIST && g_start.page != 0 && !g_start.players) game_start_commit();
+}
+
+namespace {
+// orig: (none) — enhancement: the two windows' choices applied, as the new game starts
+void new_game_apply() {
     // the first window's choice (its list keeps its selection), then the second's
     const uint32_t mode = lw(POP_LIST + 0x40) == 1 ? GAME_MODE_MODERN : GAME_MODE_ORIGINAL;
     const int32_t preset = lw(POP2_LIST + 0x40);  // 0 Current, 1 Original, 2..4 Low, Medium, High
@@ -1836,5 +1848,38 @@ void graphics_new_game_choice(uint32_t w) {
     std::printf("[graphics] new game: %s mode, graphics %s\n", mode == GAME_MODE_ORIGINAL ? "Original" : "Modern",
                 PRESETS_NAMED[preset >= 0 && preset <= 4 ? preset : 0]);
 }
+
+}  // namespace
+
+// orig: (none) — enhancement: the slot page's slot is chosen (save_menus.cpp: `what` 0 a new game, 1 one without a save, 2 a
+// save loaded): true when pages of ours open first (the main menu's alone): New Game's two windows, then Single player /
+// Multiplayer (mp_menu.cpp). The last choice opens the slot page again, where game_start_go runs what was asked
+bool game_start_ask(int32_t what) {
+    if (g_advanced_disabled || ovl_reloc_level() != OVL_FRONT) return false;
+    const uint32_t ms = OV(0x001b9cf0u), page = lwu(ms + 4);
+    const uint32_t players = mp_menu_start_pages(page, what == 2 ? page : static_cast<uint32_t>(POP2_PAGE));
+    if (what == 2 && players == 0) return false;
+    g_start = {page, what, players != 0, false};
+    if (what != 2) {
+        sw(POP_PAGE + 0x38, page);
+        for (uint32_t i = 0; i < 5; ++i) sw(POP2_ENTRIES + i * 0xc + 4, players != 0 ? players : page);
+    }
+    sw(ms + 8, what == 2 ? players : static_cast<uint32_t>(POP_PAGE));
+    return true;
+}
+// orig: (none) — enhancement: the last choice made: the slot page, opened next, starts the game
+void game_start_commit() { g_start.go = g_start.page != 0; }
+// orig: (none) — enhancement: the save the pages are for (0..4), -1 a new game
+int32_t game_start_save() { return g_start.what == 2 ? lw(0x0015ee34) : -1; }
+// orig: (none) — enhancement: true once, on the slot page, when the game asked (`what`) is to start now; New Game's windows'
+// choices applied
+bool game_start_go(int32_t what) {
+    if (!g_start.go || g_start.what != what) return false;
+    g_start.go = false;
+    if (what != 2) new_game_apply();
+    return true;
+}
+// orig: (none) — enhancement: the slot page left without starting it (the card gone)
+void game_start_cancel() { g_start.go = false; }
 
 }  // namespace rac1

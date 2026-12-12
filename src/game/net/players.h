@@ -80,6 +80,8 @@ void players_net_split(const std::vector<int>& players);
 void players_local(int players, int layout);
 // the main menu's Local chosen: the device that chose it is player 1's (players_local then gives the others the rest)
 void players_local_chosen();
+// the main menu: an earlier local split screen session ended (its players, the split, its rules), before the next game
+void players_local_end();
 // G3b (docs/multiplayer-menus.md): the local players on now (0 when the main menu's Local is not on), and each extra
 // player's device (`player` 2..4): 1 the n-th gamepad present (the default), 2 the keyboard and mouse (left out of
 // player 1's then), 3 + j GLFW joystick j (left out of player 1's). Set from any thread, taken at the next frame; a device

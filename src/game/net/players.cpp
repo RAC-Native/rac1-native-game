@@ -3886,6 +3886,18 @@ void players_go_alone(int keep) {
     std::fprintf(stderr, "[multihero] game frame %llu: off, this machine plays alone\n", g.game_frame);
 }
 
+void players_local_end() {
+    if (players_local_count() < 2) return;
+    for (Player& p : g.ex) {  // (on the title: their mobys went with the level)
+        p.moby = 0;
+        p.copies.clear();
+    }
+    players_go_alone(1);
+    rac1::g_split_views = 0;
+    rac1::g_split_view_hook = nullptr;
+    players_synced_rules(false, "the local session ended");
+}
+
 void players_run_as(int number, const std::function<void()>& f) {
     Player* p = number == 1 || number == g.upd_player ? nullptr : player(number);
     if (p == nullptr || p->ctx[1].size() != kHeroSize || p->moby == 0) {

@@ -21,11 +21,14 @@ struct MpMenuHooks {
     // the multiplayer code at its next game frame
     void (*choose)(int32_t choice) = nullptr;
     // the main menu's Multiplayer > Online (G2): host (together, free or independent: the game opened to friends at the first frame
-    // in play, after New Game or Load Game), or join (the Multiplayer page opened on the title: recent, LAN, code, address)
+    // in play), or join (the Multiplayer page opened on the title: recent, LAN, code, address), bringing the save `slot`'s
+    // player (title_save; -1 a new player); title_single: alone, whatever was chosen before
+    void (*title_single)() = nullptr;
+    void (*title_save)(int32_t slot) = nullptr;
     void (*title_host)(int32_t mode) = nullptr;  // (0 together, 1 free, 2 independent: multiplayer-modes.md 16)
     void (*title_join)() = nullptr;
     // the main menu's Multiplayer > Local (G3): `players` (2..4) on this machine, the split `layout` (0 side by side,
-    // 1 top and bottom, 2 a 2x2 grid), from the next New Game or Load Game
+    // 1 top and bottom, 2 a 2x2 grid), from the game about to start
     void (*local_setup)(int32_t players, int32_t layout) = nullptr;
     // the main menu's Join page (G6): the games to join, at most `max`: each one's name in `names` (64 bytes each), its
     // kind in `kinds` (0 a recent game, 1 one on the local network); their count (the local network looked at from the

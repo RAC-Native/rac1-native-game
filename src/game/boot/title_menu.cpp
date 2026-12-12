@@ -132,10 +132,7 @@ void title_menu_close() {
 }
 
 static void menu_probe_sweep();  // (testing: below)
-// (mp_menu.cpp's: the main menu's Multiplayer button, G1)
-void mp_menu_title_frame(uint32_t mobys, float base_z, float root);
-void mp_menu_page_leave(uint32_t cur, uint32_t to);
-void mp_menu_page_back(uint32_t cur, uint32_t to, uint32_t mobys);
+// (mp_menu.cpp's: Join, back on the root page)
 void mp_menu_page_forward(uint32_t cur, uint32_t to, uint32_t mobys);
 
 // The main menu's frame (mode 3): the closing countdown then back to the title (mode 0), the
@@ -191,7 +188,6 @@ void title_menu_update() {
         const uint32_t cur = lwu(MS + 4), to = lwu(MS + 8);
         bool back = to == lwu(cur + 0x38);
         if (cur == to) back = !back;
-        if (!back) mp_menu_page_leave(cur, to);  // enhancement: the Multiplayer button's box leaves with the others (G1)
         for (uint32_t i = 0; i < 0xe; ++i) {
             const uint32_t w = widget_of(lwu(MS + 8), i);
             if (w != 0) sw(w + 0x14, lwu(MOBYS + i * 4));
@@ -205,9 +201,8 @@ void title_menu_update() {
             }
         }
         if (back) graphics_menu_back(cur, to, MOBYS);  // enhancement: leaving our pages, the parent's boxes
-        if (back) mp_menu_page_back(cur, to, MOBYS);   // enhancement: the Multiplayer button back in its row (G1)
         if (!back) mp_menu_page_forward(cur, to, MOBYS);  // enhancement: our choices back on the root, its rows played in (G1)
-        if (!back) graphics_menu_forward(cur, to, MOBYS);    // enhancement: New Game's second window, the boxes held
+        if (!back) graphics_menu_forward(cur, to, MOBYS);    // enhancement: our windows opened from one another, the boxes held
         const uint32_t shown = lwu(MS + 4);
         sw(MS, 1);
         sw(MS + 0x14, 0xc);
@@ -235,15 +230,6 @@ void title_menu_update() {
         }
     }
     menu_probe_sweep();  // testing: RAC1_MENU_PROBE's animation sweep (reads only: the moby put back)
-    {  // enhancement: the column centred (G1; else nothing): how much the root page is shown, 0..1 over a page change's 12 frames
-        float root = lwu(MS + 4) == ROOT ? 1.0f : 0.0f;
-        if (lw(MS) == 1) {  // (a page change: MS+0x14 counts 12 frames down; MS+0xd0 the page left, MS+8 the page coming)
-            const float t = static_cast<float>(lw(MS + 0x14)) / 12.0f;
-            if (lwu(MS + 8) == ROOT) root = 1.0f - t;
-            else if (lwu(MS + 0xd0) == ROOT) root = t;
-        }
-        mp_menu_title_frame(MOBYS, lwc1(FR(0x00186f40u) + 0x148), root < 0.0f ? 0.0f : root > 1.0f ? 1.0f : root);
-    }
     moby_update_visible();
     if (lw(MS + 0xc) != 0) title_menu_close();
 }

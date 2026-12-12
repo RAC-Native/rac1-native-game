@@ -31,6 +31,12 @@
 
 namespace rac1 {
 
+// (enhancement, graphics.cpp: the main menu's pages between a slot chosen and its game: 0 a new game, 1 one without a save,
+// 2 a save loaded; without them, and in the pause menu, nothing)
+bool game_start_ask(int32_t what);
+bool game_start_go(int32_t what);
+void game_start_cancel();
+
 namespace {
 constexpr uint32_t S = 0x0013d290;     // the save block (port 0's record first)
 constexpr uint32_t PAD = 0x0013c940;   // pad 1
@@ -171,9 +177,17 @@ int32_t load_slots_update(uint32_t w) {
         sh(0x0013e05a, 0);
     }
     int32_t out = 0;
-    if (exit_keys(out)) return out;
+    if (exit_keys(out)) {
+        if (lwu(MS + 8) != 0) game_start_cancel();
+        return out;
+    }
     const uint32_t keys = slot_keys(w, 0x1c4);
-    if ((keys & 0x40) != 0 && lw(S + 8) == 2 && lw(summary(lw(w + 0x40)) + 0x20) >= 0) {
+    const bool go = game_start_go(2);
+    if ((go || (keys & 0x40) != 0) && lw(S + 8) == 2 && lw(summary(lw(w + 0x40)) + 0x20) >= 0) {
+        if (!go && game_start_ask(2)) {  // enhancement: Single player / Multiplayer first
+            moby_sound_start(0, 0x11, lwu(w + 0x14));
+            return 0;
+        }
         moby_sound_start(0, 0x11, lwu(w + 0x14));
         sw(S + 0xc0, 0);
         sw(S + 0x14, lwu(w + 0x40));
@@ -200,6 +214,12 @@ int32_t new_game_slots_update(uint32_t w) {
     if (lw(w + 0x4c) == 0) {
         if (lwu(MS + 0xd0) == OV(0x001b8f38) && lw(lwu(MS + 0xd0) + 0x84) != 0) sw(w + 0x4c, 1);
         if (lw(w + 0x4c) == 0 && lwu(MS + 0xd0) == OV(0x001b9098) && lw(lwu(MS + 0xd0) + 0x84) != 0) sw(w + 0x4c, 1);
+    }
+    const bool go = game_start_go(0), go_unsaved = game_start_go(1);
+    if (go) sw(w + 0x4c, 1);
+    if (!go && lw(w + 0x4c) == 1 && (lwu(w + 0x30) & 0x2000) == 0 && game_start_ask(0)) {  // enhancement: New Game's windows first
+        sw(w + 0x4c, 2);
+        return 0;
     }
     if (lw(w + 0x4c) == 1) {
         if ((lwu(w + 0x30) & 0x2000) != 0) {
@@ -235,7 +255,8 @@ int32_t new_game_slots_update(uint32_t w) {
             sw(MS + 0xd4, challenge ? 2u : 1u);
             sw(OV(0x001b6740), lwu(w + 0x40));
         }
-    } else if ((keys & 0x20) != 0) {
+    } else if (go_unsaved || (keys & 0x20) != 0) {
+        if (!go_unsaved && game_start_ask(1)) return 0;  // enhancement: (the same)
         sw(S + 0xf4, 0);
         sw(FLAGS, lwu(FLAGS) & ~2u & ~4u);
         new_game_state();
