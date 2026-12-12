@@ -1509,3 +1509,49 @@ Testing: `RAC1_MULTIHERO_SPLIT_LAYOUT=0|1|2` (side by side, top and bottom, quar
 Runs (headless, Vulkan unless said): player 2's menu in two views top and bottom (OpenGL too) and side by side, and in four;
 the frames around its opening and closing; a weapon chosen in it; player 1's own, whole, down to quitting; player 1 closing
 player 2's after 5 s; single player's, unchanged to the eye.
+
+## 20. Each player's own options (proposal, 12 December; nothing of it built)
+
+Daino's: each player his own controls and enhancements (not the graphics), found again when a local co-op game is resumed, as
+Deadlocked does; the saves' compatibility, both ways, studied first.
+
+### 20.1 What is whose
+
+| Setting | Today | Proposed |
+|---|---|---|
+| Aiming, Movement, Quick Select Rings | the Advanced bytes, kept with the save | each player's, kept with the save |
+| Camera (the two inversions 0x15eddc / 0x15ede0, the speed) | the game's own words, in its save | each player's; player 1's stay the game's |
+| Vibration, Adaptive Triggers | the Advanced bytes, the machine's file | each player's, the machine's file |
+| Buttons, Invert Look (the Controls page) | one table for every pad, controls.txt | each player's, the machine's file |
+| Quick Select pause, Skip Cutscenes, Fades, Buy All Ammo, 1.02 rows, Cut Content, Bug Fixes | one for the game | one for the game, player 1's: they change the world or the screen for everyone |
+| Display, Graphics, Language, Sound | the machine's | unchanged, player 1's |
+
+A player is his number (1 to 4), not his pad: pads change places. A player with no options of his own yet starts from a copy of
+player 1's.
+
+### 20.2 The save
+
+The game's blocks (`save<N>.bin`; CARR and PLNT of a .r1s) are not touched: a PS2, PCSX2 and every version read them as before.
+The options of players 2 to 4 are **one new item** among the port's own (save_system.h), in the settings' chunk, with an id never
+used (0x40): a version byte, a count, then per player his number, a count and that many (u16 row id, u8 value). The row ids are
+SETTINGS_ROWS' own, never reused. Player 1's stay where they are.
+
+- **An older save in the new version:** no item, so players 2 to 4 start from player 1's options.
+- **A new save in an older version:** it loads. `settings_item_read` takes every id of its chunk and leaves those it does not
+  know (read in the code; to be run before this ships).
+- **Saved again by the older version:** `items_make` writes only the items it knows, so players 2 to 4's options are lost and
+  come back as copies of player 1's. Nothing else is. A .r1s keeps the *chunks* an older version does not know, not the items
+  inside a known chunk; a chunk of its own would survive there, but the card form has no chunks and would lose it all the same.
+- **A row or a version not known** inside the item: the row skipped; a newer item version left unread, the copies used.
+- **Single player and online** neither read nor apply the item, but write it back as loaded, so a co-op game continued alone
+  keeps its players' options.
+
+### 20.3 Steps
+
+1. The options in each player's context, nothing saved: the bytes swapped with the player (`kList`), the menu's pages showing and
+   changing the driver's. Player 1's preferences file written from his bytes only, whoever is in place.
+2. The item in the save, with the tests of 20.2: old save in new, new in old, saved again by the old, unknown row, unknown version.
+3. Buttons, vibration and triggers per player, the machine's files.
+
+Online is out of this: there the host's settings are the session's (multiplayer-modes.md 13), and options that change the
+simulation would have to be in its state.
