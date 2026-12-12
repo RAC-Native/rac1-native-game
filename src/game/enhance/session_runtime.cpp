@@ -1,4 +1,5 @@
 // See session_runtime.h.
+#include <game/ovl/mobys_state.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/enhance/session_runtime.h>
@@ -199,10 +200,13 @@ void restore(const Placed& s, bool keep_anim) {
     const uint32_t m = s.moby;
     moby_grid_move(m, GRID_OUT);
     const uint32_t chain = moby_next(m), anim = lwu(m + 0x60);
-    for (uint32_t i = 0; i < 0x100; i += 4) {
-        uint32_t w;
-        std::memcpy(&w, s.rec + i, 4);
-        sw(m + i, w);
+    {
+        const MobysEeWrite ew(m, 0x100);  // (the record whole: mobys_state.h)
+        for (uint32_t i = 0; i < 0x100; i += 4) {
+            uint32_t w;
+            std::memcpy(&w, s.rec + i, 4);
+            sw(m + i, w);
+        }
     }
     moby_set_next(m, chain);
     sw(m + 0x60, keep_anim ? anim : 0u);
@@ -217,6 +221,7 @@ void restore(const Placed& s, bool keep_anim) {
 
 void take(Placed& p, uint32_t m, uint32_t lo, uint32_t hi) {
     p.moby = m;
+    const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
     for (uint32_t i = 0; i < 0x100; ++i) p.rec[i] = lbu(m + i);
     const uint32_t pv = lwu(m + 0x78);
     if (pv != 0 && pv < ee_game_ram_end()) {

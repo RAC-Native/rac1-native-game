@@ -1,5 +1,6 @@
 // See mod_code.h and sdk/rac1_mod.h. Not a port: the host's plugin loader and the services of its C interface, written on
 // top of the game's own functions.
+#include <game/ovl/mobys_state.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -233,6 +234,7 @@ void with(Plugin& p, F&& f) {
     inventory_state_flush();  // (and the inventory: inventory_state.h)
     hero_state_flush();  // (and the hero's object: hero_state.h)
     cameras_state_flush();  // (and the cameras' object: cameras_state.h)
+    mobys_state_flush();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
     f();
     g_cur = prev;
 }
@@ -265,6 +267,7 @@ void api_sw(uint32_t a, uint32_t v) {
     const InventoryEeWrite iw(a, 4);
     const HeroEeWrite hw(a, 4);
     const CamerasEeWrite cw(a, 4);
+    const MobysEeWrite mw(a, 4);
     sw(a, v);
 }
 void api_sh(uint32_t a, uint32_t v) {
@@ -273,6 +276,7 @@ void api_sh(uint32_t a, uint32_t v) {
     const InventoryEeWrite iw(a, 2);
     const HeroEeWrite hw(a, 2);
     const CamerasEeWrite cw(a, 2);
+    const MobysEeWrite mw(a, 2);
     sh(a, v);
 }
 void api_sb(uint32_t a, uint32_t v) {
@@ -281,6 +285,7 @@ void api_sb(uint32_t a, uint32_t v) {
     const InventoryEeWrite iw(a, 1);
     const HeroEeWrite hw(a, 1);
     const CamerasEeWrite cw(a, 1);
+    const MobysEeWrite mw(a, 1);
     sb(a, v);
 }
 void api_swf(uint32_t a, float v) {
@@ -289,6 +294,7 @@ void api_swf(uint32_t a, float v) {
     const InventoryEeWrite iw(a, 4);
     const HeroEeWrite hw(a, 4);
     const CamerasEeWrite cw(a, 4);
+    const MobysEeWrite mw(a, 4);
     swc1(a, v);
 }
 
@@ -1168,7 +1174,10 @@ void pool_take(int slot) {
             o.moby = m;
             o.pvars = lwu(m + 0x78);
             o.m.resize(0x100);
-            for (uint32_t i = 0; i < 0x100; ++i) o.m[i] = static_cast<uint8_t>(lbu(m + i));
+            {
+                const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
+                for (uint32_t i = 0; i < 0x100; ++i) o.m[i] = static_cast<uint8_t>(lbu(m + i));
+            }
             if (o.pvars != 0 && lp.pvar_size > 0 && addr_ok(o.pvars, static_cast<uint32_t>(lp.pvar_size))) {
                 o.pv.resize(static_cast<size_t>(lp.pvar_size));
                 for (uint32_t i = 0; i < o.pv.size(); ++i) o.pv[i] = static_cast<uint8_t>(lbu(o.pvars + i));
@@ -1191,7 +1200,10 @@ uint32_t api_base_spawn(int32_t cls, const float pos[3], float yaw) {
         if (static_cast<int8_t>(lbu(o.moby + 0x20)) >= 0) continue;  // (in play otherwise: not ours to take)
         const uint32_t m = o.moby;
         const uint32_t grid = lwu(m + 0xa0);  // (the grid's rectangle as the retire left it: none)
-        for (uint32_t k = 0; k < 0x100; ++k) sb(m + k, o.m[k]);
+        {
+            const MobysEeWrite w(m, 0x100);  // (the record whole: mobys_state.h)
+            for (uint32_t k = 0; k < 0x100; ++k) sb(m + k, o.m[k]);
+        }
         sw(m + 0xa0, grid);
         for (uint32_t k = 0; k < o.pv.size(); ++k) sb(o.pvars + k, o.pv[k]);
         sb(m + 0xb1, 0xff);  // (its bolts: moby_drop_bolts drops none for 0xfe, a placement with no spawn rule)

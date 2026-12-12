@@ -1,4 +1,5 @@
 // See twin.h.
+#include <game/ovl/mobys_state.h>
 #include <game/hero/hero.h>
 #include <game/enhance/twin.h>
 
@@ -144,7 +145,10 @@ void log_frame(uint64_t frame) {
     if (g_t.out != nullptr) {
         put32(g_t.out, k);
         uint8_t rec[0x100];
-        for (uint32_t i = 0; i < 0x100; ++i) rec[i] = lbu(m + i);
+        {
+            const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
+            for (uint32_t i = 0; i < 0x100; ++i) rec[i] = lbu(m + i);
+        }
         put(g_t.out, rec, sizeof rec);
         std::vector<uint8_t> pv(g_t.pvars_size);
         for (uint32_t i = 0; i < g_t.pvars_size; ++i) pv[i] = lbu(g_t.pvars + i);
@@ -182,7 +186,10 @@ Member take(uint32_t m) {
     const PoolClass* row = pool_open(true) ? pool_find(g_t.level, e.cls) : nullptr;
     e.block_size = row != nullptr ? row->block_size : 0;
     for (int i = 0; i < 3; ++i) e.pos[i] = lwc1(m + 0x10 + 4 * static_cast<uint32_t>(i));
-    for (uint32_t i = 0; i < 0x100; ++i) e.rec[i] = lbu(m + i);
+    {
+        const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
+        for (uint32_t i = 0; i < 0x100; ++i) e.rec[i] = lbu(m + i);
+    }
     e.pv.resize(e.pvars_size);
     for (uint32_t i = 0; i < e.pvars_size; ++i) e.pv[i] = lbu(e.pvars + i);
     return e;
@@ -478,6 +485,7 @@ bool spawn() {
         uint8_t rec[0x100];
         std::memcpy(rec, e.rec, 0x100);
         shift(rec + 0x10, 0xf0);
+        const MobysEeWrite ew(m, 0x100);  // (the record, the kept words aside: mobys_state.h)
         for (uint32_t i = 0; i < 0x100; i += 4) {
             uint32_t w = 0;
             std::memcpy(&w, rec + i, 4);

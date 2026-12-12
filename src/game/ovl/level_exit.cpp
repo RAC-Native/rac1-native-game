@@ -5,6 +5,7 @@
 // its callees. The function's loops (the loading screen's frames, the load's wait) run one pass a
 // host frame: level_exit_start / level_exit_frame / level_exit_finish.
 
+#include <game/ovl/mobys_state.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/ovl/memory_card.h>
@@ -659,6 +660,7 @@ void exit_to_loading_screen() {
 // and movies and the code after them run in level_exit_frame, a game frame per call.
 // orig: 0x00292e08 (up to its loops)
 LevelExit level_exit_start() {
+    mobys_state_close();  // (the level is left: its mobys' native words back in EE memory, mobys_state.h)
     int32_t lang = lw(0x0015ed88) - 1;
     if (!(-1 < lang)) lang = 0;
     coll_set_query_counter(coll_query_counter() | 0x80000000u);

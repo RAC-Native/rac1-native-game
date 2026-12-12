@@ -1134,7 +1134,10 @@ uint32_t moby_update_light(uint32_t m) {
 // orig: 0x0024e930 — initialise a moby of class `cls`: clear 0x100 bytes, set defaults, look
 // up its class data (0x197300 by the class index 0x197bc0[cls]) and animation state.
 void moby_init(uint32_t m, uint32_t cls) {
-    mem_fill32(m, 0, 0x100);
+    {
+        const MobysEeWrite w(m, 0x100);  // (the record whole: mobys_state.h)
+        mem_fill32(m, 0, 0x100);
+    }
     const uint32_t ci = lbu(OV(0x00197bc0) + cls);
     sb(m + 0x23, 0x80);
     sb(m + 0x22, ci);

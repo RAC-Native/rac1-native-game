@@ -43,6 +43,7 @@
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#include <game/ovl/mobys_state.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <runtime/ee/ps2_fpu.h>
@@ -503,6 +504,7 @@ static void ram_hash_frame(FILE* f, uint64_t frame) {
     inventory_state_flush();  // (the inventory's host copy written to its EE image: inventory_state.h; RAC1_INVENTORY=native only)
     hero_state_flush();  // (and the hero's object: hero_state.h; RAC1_HERO=native only)
     cameras_state_flush();  // (and the cameras' object: cameras_state.h; RAC1_CAMERAS=native only)
+    mobys_state_flush();  // (and the mobys' native words: mobys_state.h; RAC1_MOBYS=native only)
     static std::vector<uint64_t> h;
     h.assign(8192 + 4, 0);
     auto hash_page = [](const uint8_t* p) {
@@ -1552,11 +1554,13 @@ void engine_image_load(int played) {
         return e == nullptr || std::strcmp(e, "0") != 0;
     }();
     const int level = own ? played : 0;
+    mobys_state_close();  // (the mobys' native words back in EE memory before the files' copies: mobys_state.h)
     LevelLoader::load_level_overlay(level);  // (after the level's files, as the PS2: their load writes into the overlay's data, which this copy restores)
     ovl_reloc_set_level(level);
     tables::overlay_loaded(level);  // (the overlay's static tables from the level cache: game/ovl/cached_tables.h)
     coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
     cameras_state_import();  // (the overlay's image carries the cameras' words: their object taken from it, cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
 }
 
 // The boot module's loader (0x204428: the level's files and sound bank, its reply callback
@@ -1661,6 +1665,7 @@ bool title_return() {
     inventory_state_import();  // (and the inventory: inventory_state.h)
     hero_state_import();  // (and the hero's object: hero_state.h)
     cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
     boot_return_start();
     std::printf("[orig] quit to the title: the boot module started again\n");
     return true;
@@ -3052,6 +3057,7 @@ int main(int argc, char** argv) {
         inventory_state_import();  // (and the inventory: inventory_state.h)
         hero_state_import();  // (and the hero's object: hero_state.h)
     cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
         // the title's scene: its own passes' chain (MRP / faithful); RAC1_TITLE_HOST=1 the old host renderers
         if (const char* th = std::getenv("RAC1_TITLE_HOST")) g_title_scene_host = std::atoi(th) != 0;
         if (g_title_scene_host) g_boot_title_loaded_hook = title_scene_host_load;
@@ -3552,6 +3558,7 @@ int main(int argc, char** argv) {
                     vsync_passed();
                     hero_state_frame_end();  // (the hero's lent words taken back into its object: hero_state.h; RAC1_HERO=native only)
                     cameras_state_frame_end();  // (and the cameras': cameras_state.h; RAC1_CAMERAS=native only)
+                    mobys_state_frame_end();  // (the check of the mobys' native words: RAC1_MOBYS_CHECK=1, mobys_state.h)
                     // (a game frame's RAM, also with "Original fades": the hashes of a run compare to another's game frame by game frame)
                     if (ramhash != nullptr) ram_hash_frame(ramhash, game_frame);
                     behav_trace_frame(game_frame);
@@ -5001,6 +5008,7 @@ int main(int argc, char** argv) {
     rac1::inventory_state_report();  // (testing: printed with RAC1_INVENTORY=native)
     rac1::hero_state_report();  // (testing: printed with RAC1_HERO=native)
     rac1::cameras_state_report();  // (testing: printed with RAC1_CAMERAS=native)
+    rac1::mobys_state_report();  // (testing: printed with RAC1_MOBYS=native)
     rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();

@@ -1,4 +1,5 @@
 // Ported overlay code: the gameplay data loader of the level setup (0x241940).
+#include <game/ovl/mobys_state.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/collision/collision.h>
@@ -88,6 +89,7 @@ int32_t disc_read_wait(uint32_t dst, uint32_t lba, uint32_t n) {
 // orig: 0x00241940
 uint32_t gameplay_load(int32_t level) {
     const SprScope spr_scope(SprScopeId::GameplayLoad);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
+    mobys_state_close();  // (the load writes the mobys' memory from everywhere: their native words back in EE memory until its array stands, mobys_state.h)
     level_slots_level_start(lw(0x0015ed84));  // enhancement: a level mod's level records in or out (src/host/level_slots.h)
     mod_code_level_load();                     // enhancement: the mods' code: loaded, the level before ended (src/host/mod_code.h)
     const uint32_t H = lwu(OV(0x00173e04));
@@ -538,6 +540,7 @@ uint32_t gameplay_load(int32_t level) {
         sw(OV(0x0015ffe8), s8);
         s8 = align64(s8 + (static_cast<uint32_t>(n2) << 7));
         sw(OV(0x0015ffe0), lwu(OV(0x0015ffd8)) + all - 0x100);
+        mobys_state_import();  // (the array stands: RAC1_MOBYS=native only, mobys_state.h)
     }
     // the pvars: each owner's block moved out of the file data
     if (lw(H + 0x58) != 0) {
