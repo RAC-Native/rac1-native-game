@@ -2277,6 +2277,7 @@ void hud_draw_hook(bool begin) {
         exchange(g.at[i], p->ctx[i]);
         if (!begin && hud) p->ctx[i] = g_hud_kept[i];
     }
+    quick_rings_hero_swap(p->number);  // (its wheel's ring, dots and fade: host state, not in the ranges)
     if (!begin) g_hud_drawn = nullptr;
 }
 unsigned long long g_split_undone = 0, g_split_unjournaled = 0;
@@ -3223,7 +3224,7 @@ void players_frame(unsigned long long game_frame) {
             // frame journal) hangs the modern renderer's world worker in particles_vu1 (section 13; 27299a1's VIEW=3
             // windowed run, docs/multi-hero-n.md 9): RAC1_MULTIHERO_SECOND=1 keeps it, for the old checks)
             // RAC1_MULTIHERO_SPLIT=<views> (2..4, testing): local split screen, players 1..views each in a part of the
-            // window (the host composes them: orig_main.cpp SplitCompose; OpenGL only), docs/multi-hero-n.md 12
+            // window (the host composes them: orig_main.cpp SplitCompose), docs/multi-hero-n.md 12
             if (const char* sp = std::getenv("RAC1_MULTIHERO_SPLIT"); sp != nullptr && std::atoi(sp) >= 2) {
                 rac1::g_split_views = std::min(std::atoi(sp), count);
                 rac1::g_split_view_hook = split_view_hook;

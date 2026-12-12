@@ -39,8 +39,7 @@ Multiplayer menu. Every player must use the same build: a game from another vers
 1. New Game or Load Game (above) > **Multiplayer** > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
    **Grid**; 3 and 4 players always use the grid. The game starts.
 
-Split screen needs the **OpenGL** renderer for now (Options > Display > Renderer): with Vulkan only player 1's view is
-drawn (Vulkan split screen is in progress).
+Split screen works with both renderers, Vulkan and OpenGL.
 
 **Controllers.** Player 1 has the keyboard and mouse and every controller nobody else took; players 2-4 take the next
 free controllers. To change: pause > **Options** > **Multiplayer** > **Controllers**, Cross on a player, then press any
@@ -102,7 +101,6 @@ in a window to play in it. In window 2, join with the address `127.0.0.1`.
 ## Known limits (2026-12-12)
 
 - Not in a release; development builds only (above).
-- Split screen: OpenGL only.
 - Up to 4 players.
 - No public relay yet.
 

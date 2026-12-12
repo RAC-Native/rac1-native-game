@@ -474,8 +474,8 @@ view drawn at half the window's width and its full height), **Top and bottom** (
 **Grid**; three or four players are always the 2x2 grid. Back to the main menu: New Game or Load Game, and from the
 first frame in play the players are on (`players_local`: players 2..n each from the n-th gamepad present, player 1 the
 keyboard and the first gamepad, as `RAC1_MULTIHERO_P<n>=pad`; the split as `RAC1_MULTIHERO_SPLIT`, with
-`g_split_layout` choosing the parts: `SplitCompose::take`, the prepare's half-size view). The split is OpenGL only for
-now (with Vulkan one view, player 1's). Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:local:<players>[:<layout>]`.
+`g_split_layout` choosing the parts: `SplitCompose::take`, the prepare's half-size view). With Vulkan each view is a
+frame of its own that is not shown, the window's the composed picture (rac-engine's `vk::begin_view_frame`). Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:local:<players>[:<layout>]`.
 
 ### G7: single player or multiplayer, asked once the game is chosen (built; replaces G1's button and G2's way in)
 

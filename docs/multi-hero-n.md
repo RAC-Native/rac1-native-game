@@ -301,7 +301,7 @@ now); they assume one picture per frame.
 
 ### 12.5 S1 built
 
-`RAC1_MULTIHERO_SPLIT=<views>` (2..4, with `RAC1_MULTIHERO=<n>`, testing, OpenGL). This first form differs from 12.2
+`RAC1_MULTIHERO_SPLIT=<views>` (2..4, with `RAC1_MULTIHERO=<n>`, testing; OpenGL then, Vulkan too since section 16). This first form differs from 12.2
 in one way: the extra views are drawn **after the game frame**, from the host's loop, not from a hook inside the
 Render stage. The game frame's own `render_frame` (player 1's view) is prepared and drawn first, as in single player.
 So the frame is untouched until its picture is done, and each later `render_frame` starts after the last picture
@@ -1425,3 +1425,19 @@ the moby's own class id for a header in the players' item buffers.
 Over the network (LAN, level 1, 1200 ticks, the guest drawing its own view): the guest's HUD button, quick select, first
 person and jumps, no desync, 41 of 41 parts equal, its own health, bolts and quick select on its screen. The build before
 this section showed the guest player 1's HUD, no quick select, and parted in the same script (parts 0x13f350).
+
+## 16. Split screen in Vulkan (built, 12 December)
+
+A Vulkan frame's resources (the ring, the descriptor sets, the buffers the drawers keep per frame slot) are its own, so a
+second view drawn into the same frame would overwrite the first's before the GPU read them. Each view is therefore a whole
+frame: `rac::vk::begin_view_frame` (rac-engine), submitted as any, with no swapchain image and no present, on colour and
+depth images of the view's size (kept beside the window's, so the sizes do not make them again each time).
+`SplitCompose::take` copies it into its part, and `put` opens the window's frame, shown at the present, with the composed
+picture in it. With both renderers the last shown picture (what a fade darkens, what the pause menu's start stores) is now
+the composed one.
+
+Runs (Gemlik, headless, AMD 890M): 2 players side by side and top and bottom, 3 and 4 in the grid, the pause menu opened
+and closed, every graphics row at 2 beside OpenGL's picture: the same views.
+
+The wheel with three rings (Quick Select Rings): player 2's switch was done but not drawn. The ring shown, its dots and
+its fade are host state (`quick_rings.cpp`), and the HUD's drawing had player 1's. `hud_draw_hook` now swaps them too.

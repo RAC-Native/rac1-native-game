@@ -1111,13 +1111,32 @@ LazyShown g_lazy_shown;
 // whole frame by the usual draw (a path that is proven), copied into its part of a picture of the window's size, the
 // picture put on the window once all views are in, then the debug menu over it. Two views: top and bottom, each drawn
 // at its own size (the window's width, half its height: a 2:1 view, HUD whole); three or four: quarters, each its frame
-// scaled to half. OpenGL only for now (Vulkan: one view). `g_split_overlay_off`: the views' draws leave out the debug menu
+// scaled to half. Vulkan: each view is a frame of its own that is not shown (rac::vk::begin_view_frame: what the drawers keep per
+// frame stays the view's), the composed picture put on the window's frame after them. `g_split_overlay_off`: the views' draws leave out the debug menu
 // and the screenshots (drawn once, over the composed picture)
 struct SplitCompose {
     GLuint tex = 0, fbo = 0;
+    rac1::vk::GpuImage vk_tex{};
+    bool vk_clear = false;  // the Vulkan picture made dark at the next copy into it (inside a frame)
     int w = 0, h = 0;
+    void vk_reset() {
+        if (vk_tex.image != VK_NULL_HANDLE) rac1::vk::destroy_image_now(vk_tex);
+        if (rac1::vk::is_active()) w = h = 0;
+    }
     // `clear` false: the parts keep the last composed views (a host frame with no new game frame redraws view 1 alone)
     void begin(int win_w, int win_h, bool clear = true) {
+        if (rac1::vk::is_active()) {
+            if (vk_tex.image == VK_NULL_HANDLE || w != win_w || h != win_h) {
+                clear = true;
+                w = win_w;
+                h = win_h;
+                rac1::vk::create_image(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM,
+                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                       VK_IMAGE_ASPECT_COLOR_BIT, vk_tex);
+            }
+            vk_clear = clear;
+            return;
+        }
         if (tex == 0 || w != win_w || h != win_h) {
             clear = true;
             if (tex == 0) glGenTextures(1, &tex), glGenFramebuffers(1, &fbo);
@@ -1153,6 +1172,19 @@ struct SplitCompose {
             dx0 = col * (w / 2), dx1 = dx0 + w / 2;
             dy0 = row == 0 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
         }
+        if (rac1::vk::is_active()) {  // (the view's frame, still open: its colour image, the rows bottom-up as OpenGL's)
+            if (vk_clear) {
+                vk_clear = false;
+                rac1::vk::end_rendering();
+                rac1::vk::transition_image(rac1::vk::cmd(), vk_tex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                const VkClearColorValue dark{{0.0f, 0.0f, 0.0f, 1.0f}};
+                const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                vkCmdClearColorImage(rac1::vk::cmd(), vk_tex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dark, 1, &all);
+            }
+            const bool same = sx1 == dx1 - dx0 && sy1 == dy1 - dy0;
+            rac1::vk::blit_image(rac1::vk::main_color_image(), sx0, sy0, sx1, sy1, vk_tex, dx0, dy0, dx1, dy1, same ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+            return;
+        }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
         glDisable(GL_SCISSOR_TEST);
@@ -1160,6 +1192,12 @@ struct SplitCompose {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
     void put() {  // the composed picture on the window
+        if (rac1::vk::is_active()) {  // (the window's own frame: the last view's ended by it)
+            rac1::vk::begin_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
+            rac1::vk::blit_image(vk_tex, 0, 0, w, h, rac1::vk::main_color_image(), 0, 0, w, h, VK_FILTER_NEAREST,
+                                 VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            return;
+        }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         glDisable(GL_SCISSOR_TEST);
@@ -3826,7 +3864,7 @@ int main(int argc, char** argv) {
             // the host composes the halves. The same tests as the split's own below, from the state the flags are made of;
             // in a scene (game mode 2, 6) the frame is one, whole. multi-hero-n.md 12.14)
             fd.split_half = false;
-            if (rac1::g_split_views == 2 && rac1::g_split_view_hook != nullptr && !rac1::vk::is_active() && fd.h >= 2 &&
+            if (rac1::g_split_views == 2 && rac1::g_split_view_hook != nullptr && fd.h >= 2 &&
                 lw(OV(0x0015f5c4)) == 0 && g_mode_at_update != 3 && !boot_active() && !exiting && !ee_thread_suspended() &&
                 !vendor_picture_frame()) {
                 int mw1 = 0, mh1 = 0;
@@ -4390,7 +4428,9 @@ int main(int argc, char** argv) {
             else g_lazy_shown.pending = false;  // (a frame of the game: it will be the last shown)
             if (rac1::vk::is_active()) {
                 RAC1_PROF_ZONE(kFrameBegin);
-                rac1::vk::begin_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);  // (colour, depth and stencil cleared)
+                // (colour, depth and stencil cleared; a split screen's view: a frame of its own, not shown, SplitCompose)
+                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
+                else rac1::vk::begin_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
                 mrp_rt_frame_begin();  // (a level's ray tracing structures changed here, nothing bound yet: mrp_rt.h)
                 rac1::vk::set_viewport(vx, vy, vw, vh);
             } else {
@@ -4641,7 +4681,9 @@ int main(int argc, char** argv) {
                 fprof.mark(6);
             }
             const int prof_capture = rac1::prof::begin(rac1::prof::kFrameCapture);
-            if (!menu_mode && !fd.fade && !fd.vendor_pic && !title && movie_pic == nullptr && !fd.exiting) {
+            if (g_split_overlay_off) {
+                // (a split screen's view: the last shown is the composed picture, captured once it is put on the window)
+            } else if (!menu_mode && !fd.fade && !fd.vendor_pic && !title && movie_pic == nullptr && !fd.exiting) {
                 // the last frame of the game shown: what the frame buffer holds when the pause menu's start stores it (the
                 // frame drawn when the menu opens is the gameplay chain drawn as a menu frame here: not that one)
                 static const bool lazy_on = std::getenv("RAC1_LAZY_CAPTURE") == nullptr || std::atoi(std::getenv("RAC1_LAZY_CAPTURE")) != 0;
@@ -5043,7 +5085,7 @@ int main(int argc, char** argv) {
                 presents.swap(window);
             }
             // (local split screen, testing: the frame's own view, then the others, composed: SplitCompose)
-            const bool split = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && !rac1::vk::is_active() &&
+            const bool split = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr &&
                                !cur.menu_mode && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
                                !cur.vendor_pic && (std::min(rac1::g_split_views, 4) != 2 || rac1::g_split_layout == 2 || cur.split_half);
             g_split_overlay_off = split;
@@ -5094,10 +5136,17 @@ int main(int argc, char** argv) {
                 g_split_scale = 1.0f;
                 w = win_w;  // (the debug menu and the shots over the composed picture: the window's size)
                 h = win_h;
+                last_shown.capture(w, h);  // (what a fade darkens and the pause menu's start stores: both views)
+                displayed_is_last_shown = true;
+                g_scene_pic.pf_valid = false;
+                g_scene_pic.shown = &last_shown;
+                g_scene_pic.shown_view[0] = g_scene_pic.shown_view[1] = 0;
+                g_scene_pic.shown_view[2] = w;
+                g_scene_pic.shown_view[3] = h;
 #ifdef RAC1_DEVTOOLS
                 if (!headless || menu_shot) {
                     RAC1_PROF_ZONE(kDebugMenu);
-                    glViewport(0, 0, w, h);
+                    if (!rac1::vk::is_active()) glViewport(0, 0, w, h);
                     dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
                 }
 #endif
@@ -5229,6 +5278,7 @@ int main(int argc, char** argv) {
         g_lazy_shown.pending = false;
         displayed.vk_reset();
         last_shown.vk_reset();
+        g_split.vk_reset();
         g_scene_pic.vk_reset();
         movie_picture.vk_reset();
         rac1::vk::shutdown();
