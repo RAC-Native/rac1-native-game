@@ -141,6 +141,8 @@ struct Auto {
     bool opened = false, started = false, failed = false;
     LobbyState logged = LobbyState::kIdle;
     bool code_told = false, rows_told = false;
+    int join_tries = 0;  // (a guest that found no host yet: joins again every second, up to 120 times)
+    uint64_t join_again_us = 0;
 };
 Auto g_auto;
 
@@ -207,6 +209,10 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
     }
     if (g_auto.mode == 0 || g_auto.started || g_auto.failed || game_frame < g_auto.at) return true;
     Lobby& p = lobby();
+    if (!g_auto.opened && now_us() < g_auto.join_again_us) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return false;
+    }
     if (!g_auto.opened) {
         g_auto.opened = true;
         const std::string name = g_auto.mode == 1 ? "host" : "guest";
@@ -279,6 +285,16 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
     }
     switch (l.state()) {
         case LobbyState::kEnded:
+            // (a guest started before its host, or the host not listening yet: the join again in a second)
+            if (g_auto.mode >= 2 && ++g_auto.join_tries <= 120 && l.end().why != LobbyEnd::Why::kNoRelay) {
+                std::printf("[net] game frame %llu: no host yet (%s %s), joining again in a second (%d)\n", game_frame,
+                            why_name(l.end().why), l.end().detail.c_str(), g_auto.join_tries);
+                std::fflush(stdout);
+                g_auto.opened = false;
+                g_auto.logged = LobbyState::kIdle;
+                g_auto.join_again_us = now_us() + 1'000'000;
+                return false;
+            }
             std::printf("[net] lobby ended: %s %s; offline\n", why_name(l.end().why), l.end().detail.c_str());
             std::fflush(stdout);
             g_auto.failed = true;
