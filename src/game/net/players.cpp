@@ -1303,6 +1303,14 @@ bool fx_lay(const Player& p) {
             if (at_shadow[i] != 0 && v >= g.at[i] && v < g.at[i] + kList[i].size) return v - g.at[i] + at_shadow[i];
         return v;
     };
+    // A node's first word is no address but packed fields: an animation layer's animation (+0, s16) and joint count (+2, u8:
+    // sub_0024f028), a bone node's flags. Read as one, a 20-joint layer (0x0014xxxx: the hero block's addresses) was moved,
+    // its count became 0x238 and the pose walked past the scratchpad (0x7000400c: player 2 throwing a Bomb Glove bomb)
+    auto packed = [&](uint32_t a) {
+        constexpr uint32_t kBones = 0x0017a680u, kBoneSize = 0xb0u, kLayers = 0x0018eb40u, kLayerSize = 0x40u;
+        const uint32_t b = a - OV(kBones), l = a - OV(kLayers);
+        return (b < 31 * kBoneSize && b % kBoneSize == 0) || (l < 6 * kLayerSize && l % kLayerSize == 0);
+    };
     for (size_t i = 0; i < kCount; ++i) {
         if (at_shadow[i] == 0) continue;
         const uint32_t size = kList[i].size;
@@ -1310,7 +1318,7 @@ bool fx_lay(const Player& p) {
         for (; o + 4 <= size; o += 4) {
             uint32_t v;
             std::memcpy(&v, p.ctx[i].data() + o, 4);
-            sw(at_shadow[i] + o, moved(v));
+            sw(at_shadow[i] + o, packed(g.at[i] + o) ? v : moved(v));
         }
         for (; o < size; ++o) sb(at_shadow[i] + o, p.ctx[i][o]);
     }
