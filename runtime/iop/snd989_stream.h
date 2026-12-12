@@ -37,6 +37,10 @@ void snd989_movie_gain(float& left, float& right);
 // The reader: the SPU halves the voices have left refilled from the disc, ended streams freed.
 // Called after each command batch (every frame), with the render lock held.
 void snd989_stream_update(Snd989Streams* io);
+// orig: (host) the dialogue streams' (volume group 2) gain, 0..1, over the game's own volume: only what is heard (the
+// voices' volume), nothing the game reads. 1 by default; rac1's free mode lowers it for a player away from another's
+// scene (docs/multiplayer-modes.md 15.12). Any thread; the voices follow at the next update
+void snd989_dialog_gain(float gain);
 void snd989_stream_reset(Snd989Streams* io);
 // every stream stopped, the system kept up (the network's IOP reset)
 void snd989_stream_stop_all(Snd989Streams* io);

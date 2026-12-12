@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -39,6 +40,7 @@
 #include <game/camera/cameras_state.h>
 #include <game/collision/collide_common.h>
 #include <runtime/iop/snd989_iop.h>
+#include <runtime/iop/snd989_stream.h>  // (snd989_dialog_gain: F7 part 3)
 #include <game/sound/sound_state.h>
 #include <game/collision/collision_state.h>
 #include <game/enhance/advanced.h>
@@ -1780,6 +1782,30 @@ uint32_t cameras_keep_in(std::vector<std::vector<uint8_t>>& kept, bool restore) 
     return changed;
 }
 void cameras_keep(bool restore) { cameras_keep_in(g.cam_kept, restore); }
+// F7 part 3 (15.12): on a machine showing its own player in another's scene, the scene's dialogue (volume group 2) heard
+// by distance from the scene's hero (the hero slot): whole within 10 units, fading to nothing at 60. Only what this
+// machine hears (snd989_dialog_gain: the voices' volume, nothing the game reads); 1 again out of such a scene
+void scene_dialog_gain() {
+    static float last = 1.0f;
+    float gain = 1.0f;
+    if (one_view_in && scene_live()) {
+        if (const Player* p = viewed(); p != nullptr && p->moby != 0) {
+            float d2 = 0.0f;
+            for (uint32_t k = 0; k < 3; ++k) {
+                const float d = lwc1(p->moby + 0x10 + 4 * k) - u2f(lwu(kHeroPosX + 4 * k));
+                d2 += d * d;
+            }
+            const float d = std::sqrt(d2);
+            gain = d <= 10.0f ? 1.0f : d >= 60.0f ? 0.0f : 1.0f - (d - 10.0f) / 50.0f;
+        }
+    }
+    if (std::fabs(gain - last) < 0.01f && !(gain == 1.0f && last != 1.0f)) return;
+    if ((gain == 1.0f) != (last == 1.0f))
+        std::fprintf(stderr, "[multihero] game frame %llu: the scene's voices %s\n", g.game_frame,
+                     gain == 1.0f ? "heard whole again" : "heard from where this machine's player stands");
+    last = gain;
+    snd989_dialog_gain(gain);
+}
 void view_swap_one(bool in);
 void apart_exchange(bool in);
 void check_protect();
@@ -2807,6 +2833,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         // behind the menu: player 2's cameras hold no scene, docs/multi-hero.md 42 and 46)
         if (lw(OV(0x0015f5c4)) == 0 || (scene_live() && g.vendor_player == 0)) one_view(true);  // (F7: own view in another's scene)
         g_draw_as_play = one_view_in && scene_live();  // (F7 part 2: its HUD as in play, no bars nor subtitles, 15.10)
+        scene_dialog_gain();  // (F7 part 3: the scene's voices from where this machine's player stands, 15.12)
         cameras_keep(false);
     }
     if (g.next_hook != nullptr) g.next_hook(stage, after);

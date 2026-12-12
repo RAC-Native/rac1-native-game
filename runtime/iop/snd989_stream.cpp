@@ -30,6 +30,7 @@
 #include "game/sound/common/voice.h"
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -87,6 +88,7 @@ struct Snd989Streams {
     std::array<int32_t, 16> master{};
     uint32_t cached = 0xffffffffu;  // disc_bytes' sector
     uint8_t sec[kSector];
+    float dialog_gain = 1.0f;  // (host) the gain the dialogue streams' voices were last set with (snd989_dialog_gain)
     Snd989Streams() { master.fill(0x400); }
 };
 
@@ -126,6 +128,9 @@ bool disc_bytes(uint64_t pos, uint8_t* dst, uint32_t n) {
     return true;
 }
 
+// (host) the dialogue streams' gain (snd989_dialog_gain): 1 the game's own
+std::atomic<float> g_dialog_gain{1.0f};
+
 // The voice's volume pair: 989snd's snd_MakeVolume and the volume group's master volume, the
 // formulas of OpenGOAL's VoiceManager::MakeVolume / AdjustVolToGroup (the SFX voices' too).
 // orig: (host) OpenGOAL vagvoice.cpp, as 0xeacc's voices
@@ -133,6 +138,10 @@ snd::VolPair stream_volume(const Stream& s) {
     int32_t v = 127 * 258;
     v = v * s.vol / 0x7f;
     v = v * 127 / 0x7f;
+    if (s.group == 2) {  // (host: the dialogue heard from where this machine's player stands, rac1's free mode F7)
+        const float g = g_dialog_gain.load(std::memory_order_relaxed);
+        if (g < 1.0f) v = static_cast<int32_t>(static_cast<float>(v) * (g > 0.0f ? g : 0.0f));
+    }
     if (v == 0) return {0, 0};
     int pan = s.pan;
     while (pan >= 360) pan -= 360;
@@ -521,8 +530,16 @@ bool snd989_stream_command(Snd989Streams* io, snd::Player& p, uint32_t id, const
 }
 
 // orig: (host) the IRX's SPU interrupt at a half's end waking the reader (0x116e8)
+// orig: (host) snd989_stream.h
+void snd989_dialog_gain(float gain) { g_dialog_gain.store(gain < 0.0f ? 0.0f : gain > 1.0f ? 1.0f : gain, std::memory_order_relaxed); }
+
 void snd989_stream_update(Snd989Streams* io) {
     Use use(io);
+    if (const float g = g_dialog_gain.load(std::memory_order_relaxed); g != st().dialog_gain) {  // (host: its voices follow)
+        st().dialog_gain = g;
+        for (Stream& s : st().streams)
+            if (s.handle != 0 && s.group == 2) voice_apply(s);
+    }
     for (Stream& s : st().streams) {
         if (s.handle == 0 || !s.voice) continue;
         if (s.voice->Dead()) {  // the end block played: the stream is over

@@ -970,6 +970,20 @@ Runs: (f7g) windowed, Advanced on: 0 desyncs, the scene skipped at the same tick
 (s3c-like) a windowed Co-op pair with Advanced on (the guest keeps the host's enhancements: 0 desyncs); one headless
 net run (s3a) as before.
 
+### 15.12 Built: F7, third part: the scene's voices from where each player stands (rac1)
+
+On a machine drawing its own player in another player's scene (15.9/15.10), the scene's dialogue is heard by
+distance from the scene's hero: whole within 10 units, fading linearly to nothing at 60. Only the sound this machine
+plays: `snd989_dialog_gain` (runtime/iop/snd989_stream.h) scales the voices of the dialogue streams (volume group 2)
+over the game's own volume, in the game's IOP and the audio mirror alike; no EE byte and no IOP reply changes, so
+the room's machines stay in step. Set each drawing by the players' render stage (`scene_dialog_gain`), 1 again out of
+such a scene. The scene's own machine and single player: gain 1, as before. Music and the other sounds unchanged
+(sounds placed in the world are already heard from the listener, the drawn view's camera).
+Logs: `the scene's voices heard from where this machine's player stands` / `heard whole again`.
+
+Runs: (f7i) f7a again: 0 desyncs, the guest's lines at the scene's start and end; (f7j) Daino, windowed: the guest
+walks away during the host's scene, the voice fades.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see
