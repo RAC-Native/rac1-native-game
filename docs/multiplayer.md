@@ -29,10 +29,14 @@ keeps their own health.
 
 ## Getting a build with multiplayer
 
-Multiplayer is built only on the branch `claude/project-thread-hm1caj` of this repository, with the CMake option
-`-DRAC1_NET_LOBBY=ON` and `RAC_ENGINE_DIR` pointing to a checkout of rac-engine's branch `net`. A normal build has no
-Multiplayer menu. Every player must use the same build: a game from another version is shown greyed in the list
-("Another version").
+Multiplayer is built only from a development branch of this repository, with the CMake option `-DRAC1_NET_LOBBY=ON`
+and `RAC_ENGINE_DIR` pointing to a checkout of rac-engine. Today (2026-12-12) the newest is `local/split-screen` (the new
+menu flow, split screen in Vulkan), with rac-engine's branch `split-views` (`e91e221` or later); the older
+`claude/project-thread-hm1caj` builds with rac-engine's `net`. A normal build has no Multiplayer menu.
+
+Every player must use **the same build**: a game from another version is shown greyed in the list ("Another
+version"). Builds from before `local/split-screen` cannot play with builds from it, because the data kept for each
+player changed.
 
 ## Playing on one computer (split screen)
 
