@@ -83,16 +83,14 @@ bool place(uint32_t& lo, uint32_t& bytes) {
     return true;
 }
 
-// the guard's question (guard.h, BridgeLentFn): an access to one of these words of a moby of the current list (the guard's set
-// moby_native) is the view's own in EE memory while no native word stands for it: the array not open, or the pause menu's list
+// the guard's question (guard.h, BridgeLentFn): an access to the current list (the guard's set moby_native) while no native word
+// stands for it there is the view's own in EE memory, or not a moby's word at all: the array not open, or the pause menu's list,
+// whose spare end holds its mobys' pvars
 bool in_ee_now(uint32_t a, uint32_t n) {
-    uint32_t lo, bytes;
-    if (a - g_moby_pool.lo < g_moby_pool.bytes) return false;
+    if (mobys_state_overlaps(a, n != 0 ? n : 1)) return false;
     const BridgeScope bridge;
-    if (!place(lo, bytes) || a - lo >= bytes) return false;
-    for (const uint32_t w : kMobyNativeWords)
-        if (((a - lo) & 0xff) >= w && ((a - lo) & 0xff) + (n != 0 ? n : 1) <= w + 4) return true;
-    return false;
+    uint32_t lo, bytes;
+    return place(lo, bytes) && a - lo < bytes;
 }
 [[maybe_unused]] const bool g_ready = [] {
     if (g_native) bridge_guard_lent(&in_ee_now);
