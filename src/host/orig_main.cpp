@@ -242,6 +242,7 @@ constexpr const char* PLAYER_ENV[] = {
     "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
     "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
+    "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
@@ -1859,6 +1860,25 @@ struct PadSeen {
 };
 std::array<PadSeen, GLFW_JOYSTICK_LAST + 1> g_pads_seen;
 uint64_t g_pad_polls = 0;
+// Windows: the slot whose DualSense is read by the game itself when it is on Bluetooth (dualsense.h, input_poll; #191), -1
+// none. Two DualSenses cannot be told apart by GLFW's GUIDs: the first one keeps it, two at once get none (and so no output
+// reports over Bluetooth).
+int dualsense_slot() {
+    static int slot = -1;
+#if defined(_WIN32)
+    auto at = [](int j) {
+        const char* g = glfwJoystickIsGamepad(j) ? glfwGetJoystickGUID(j) : nullptr;
+        return g != nullptr && rac1::dualsense::is_dualsense(g);
+    };
+    if (slot >= 0 && at(slot)) return slot;
+    slot = -1;
+    int n = 0;
+    for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j)
+        if (at(j) && ++n == 1) slot = j;
+    if (n > 1) slot = -1;
+#endif
+    return slot;
+}
 hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     hi::HostState st;
     for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST; ++k) st.keys[k] = glfwGetKey(win, k) == GLFW_PRESS;
@@ -1879,6 +1899,10 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     };
     std::array<Pad, GLFW_JOYSTICK_LAST + 1> pads;
     int n = 0;
+    const int ds_slot = dualsense_slot();
+    const char* ds_guid = ds_slot >= 0 ? glfwGetJoystickGUID(ds_slot) : nullptr;
+    rac1::dualsense::Input ds_in;
+    const bool ds_read = rac1::dualsense::input_poll(ds_guid != nullptr ? ds_guid : "", ds_in);
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (g_input_ready) joystick_check(j);  // (a pad connected while the game runs)
         GLFWgamepadstate s;
@@ -1887,6 +1911,10 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         p.j = j;
         for (int b = 0; b < 15; ++b) p.buttons[b] = s.buttons[b] == GLFW_PRESS;
         for (int a = 0; a < 6; ++a) p.axes[a] = s.axes[a];
+        if (ds_read && j == ds_slot) {
+            std::copy(std::begin(ds_in.buttons), std::end(ds_in.buttons), p.buttons);
+            std::copy(std::begin(ds_in.axes), std::end(ds_in.axes), p.axes);
+        }
         PadSeen& seen = g_pads_seen[j];
         const char* g = glfwGetJoystickGUID(j);
         const std::string guid = g != nullptr && *g != 0 ? g : "?";
@@ -4981,6 +5009,7 @@ int main(int argc, char** argv) {
         rac1::vk::shutdown();
     }
     rac1::rumble::shutdown();
+    rac1::dualsense::input_close();
     glfwDestroyWindow(window);
     if (g_audio_dump != nullptr) std::fclose(g_audio_dump);
     if (g_mirror_test) {  // (testing)
