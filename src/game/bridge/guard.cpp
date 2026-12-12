@@ -15,6 +15,7 @@
 // keeps the overlapping bytes (a warning says so).
 //
 // The ranges' parsing, the census, its file and the trap are the engine's (rac/verify/guard.{h,cpp}).
+#include <game/ovl/mobys_state.h>
 #include <game/bridge/guard.h>
 
 #include <game/ovl/ovl_common.h>
@@ -159,6 +160,8 @@ const char* const kSetEmitters =
 const char* const kSetMobys =
     "moby_ptrs 0x15ffd8 0x15ffe4\n"      // the first moby, the first free one, the last
     "mobys@ mobys\n";
+// (stage 7b: the words of the mobys' records the native storage may own, on every moby: moby_fields.h)
+const char* const kSetMobyNative = "moby_native@ moby_native\n";
 
 std::string builtin_set(const std::string& name) {
     if (name == "coll") return kSetColl;
@@ -176,16 +179,18 @@ std::string builtin_set(const std::string& name) {
     if (name == "camera") return kSetCamera;
     if (name == "emitters") return kSetEmitters;
     if (name == "mobys") return kSetMobys;
+    if (name == "moby_native") return kSetMobyNative;
     if (name == "stage6") return std::string(kSetSave) + kSetItems + kSetSound + kSetPlayer + kSetPlayerLinks + kSetView + kSetCamera;
     return {};
 }
 
-enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones, Emitters, Mobys };
+enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones, Emitters, Mobys, MobyNative };
 
 Derive derive_kind(const std::string& table) {
     static const std::pair<const char*, Derive> kinds[] = {{"paths", Derive::Paths}, {"volumes", Derive::Volumes}, {"rails", Derive::Rails},
                                                            {"cameras", Derive::Cameras}, {"zones", Derive::Zones},
-                                                           {"emitters", Derive::Emitters}, {"mobys", Derive::Mobys}};
+                                                           {"emitters", Derive::Emitters}, {"mobys", Derive::Mobys},
+                                                           {"moby_native", Derive::MobyNative}};
     for (const auto& [k, d] : kinds)
         if (table == k) return d;
     return Derive::None;
@@ -245,10 +250,17 @@ void derive(const std::string& table_name, std::vector<rv::GuardRange>& out, std
         src(0x13f2e0, 0x13f2e8);
         add_records(out, ovl_xlate_data(0x13f2e4), ovl_xlate_data(0x13f2e0), 0x90);
         break;
+    case Derive::MobyNative:
     case Derive::Mobys: {  // the moby array: the first 0x15ffd8 to the last 0x15ffe0, both included (0x100 bytes each)
         src(0x15ffd8, 0x15ffe4);
         const uint32_t first = ee_word(ovl_xlate_data(0x15ffd8)), last = ee_word(ovl_xlate_data(0x15ffe0));
-        if (first != 0 && last >= first && last - first < (4u << 20) && last + 0x100u <= ee_game_ram_end()) out.push_back({first, last + 0x100u});
+        if (first == 0 || last < first || last - first >= (4u << 20) || last + 0x100u > ee_game_ram_end()) break;
+        if (derive_kind(table_name) == Derive::Mobys) {
+            out.push_back({first, last + 0x100u});
+            break;
+        }
+        for (uint32_t m = first; m <= last; m += 0x100u)
+            for (const uint32_t w : kMobyNativeWords) out.push_back({m + w, m + w + 4});
         break;
     }
     case Derive::Zones: {

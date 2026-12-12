@@ -24,12 +24,12 @@ bool env_check() {
 }
 const bool g_native = env_native();
 
-constexpr uint32_t kFields = 3;
+constexpr uint32_t kFields = sizeof kMobyNativeWords / sizeof kMobyNativeWords[0];
 struct Field {
     uint32_t off;
     uint32_t* words;
 };
-const Field kField[kFields] = {{0x28, g_moby_pool.next}, {0x9c, g_moby_pool.stamp}, {0xa8, g_moby_pool.key}};
+const Field kField[kFields] = {{kMobyNativeWords[0], g_moby_pool.next}, {kMobyNativeWords[1], g_moby_pool.stamp}, {kMobyNativeWords[2], g_moby_pool.key}};
 
 uint32_t g_last[kFields][kMobySlots];  // the image as the last copy left it (the check's reference)
 int g_ee_only = 0;
@@ -82,6 +82,22 @@ bool place(uint32_t& lo, uint32_t& bytes) {
     bytes = last - lo + 0x100;
     return true;
 }
+
+// the guard's question (guard.h, BridgeLentFn): an access to one of these words of a moby of the current list (the guard's set
+// moby_native) is the view's own in EE memory while no native word stands for it: the array not open, or the pause menu's list
+bool in_ee_now(uint32_t a, uint32_t n) {
+    uint32_t lo, bytes;
+    if (a - g_moby_pool.lo < g_moby_pool.bytes) return false;
+    const BridgeScope bridge;
+    if (!place(lo, bytes) || a - lo >= bytes) return false;
+    for (const uint32_t w : kMobyNativeWords)
+        if (((a - lo) & 0xff) >= w && ((a - lo) & 0xff) + (n != 0 ? n : 1) <= w + 4) return true;
+    return false;
+}
+[[maybe_unused]] const bool g_ready = [] {
+    if (g_native) bridge_guard_lent(&in_ee_now);
+    return true;
+}();
 }  // namespace
 
 bool g_mobys_check = g_native && env_check();

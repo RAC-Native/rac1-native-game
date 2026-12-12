@@ -29,6 +29,9 @@ namespace rac1 {
 // orig: (host) the most mobys a level's array may have to be kept natively (a longer one stays in EE memory, said once)
 inline constexpr uint32_t kMobySlots = 4096;
 
+// orig: (host) the words of a moby's record the storage owns (moby_fields.h), in MobyPool's order
+inline constexpr uint32_t kMobyNativeWords[] = {0x28, 0x9c, 0xa8};
+
 // orig: (host) the native words, by slot; `bytes` 0: none open, every access in EE memory
 struct MobyPool {
     uint32_t lo = 0, bytes = 0;  // the array's place (EE address) and size
