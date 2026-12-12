@@ -905,7 +905,8 @@ not run, were hidden (parked, multi-hero.md 37) and put beside player 1 after it
 - Not parked, not moved after the scene (`scene_mode()` false for a live scene).
 - Drawing: a machine whose player is an extra player draws its own view in a scene started by player 1 (or by the
   world in player 1's context), as in play (`one_view`). In a scene started by an extra player every machine still
-  draws the scene's view (the slot), player 1's machine too.
+  draws the scene's view (the slot), player 1's machine too (since 15.13: every machine but the scene's own draws its
+  player's view).
 - Mode 6 (the ship's sequences) and the two shared scenes (Veldin's start, level 0; the finale, level 18) hold
   everyone as before. Synced mode (Co-op, heroes outside free mode) unchanged. `RAC1_FREE_SCENES=0` keeps rooms'
   scenes shared. Set on every machine of a room at its start (`players_scene_play`), off when it ends.
@@ -983,6 +984,19 @@ Logs: `the scene's voices heard from where this machine's player stands` / `hear
 
 Runs: (f7i) f7a again: 0 desyncs, the guest's lines at the scene's start and end; (f7j) Daino, windowed: the guest
 walks away during the host's scene, the voice fades.
+
+### 15.13 Built: F7, fourth part: player 1's machine in another player's scene (rac1)
+
+A scene started in an extra player's frame keeps that player in the hero slot and player 1's context in that player's
+record (vendor_begin, 12.24); player 1's hero already plays on from it (15.9, player 1's own packet). Its machine
+drew the slot, the scene. Now the record a machine's drawing shows is picked by `shown()`: its own player's record,
+except in such a scene: the scene's own machine shows the slot (the scene), player 1's machine the scene player's
+record (player 1's context, its cameras updated in `scene_heroes`), the other extra players their own as before.
+`one_view` exchanges that record's cameras in and the same record back out; the HUD and bars rule (15.10) and the
+voices by distance (15.12, from the shown context's hero) follow it. Nothing in the simulation changes.
+
+Runs: (f7k) f7b again (`RAC1_MULTIHERO_SCENE_AT=...:2`, the scene player 2's), headless: 0 desyncs, the host's
+voices line; (f7l) Daino windowed: the host walks on while the guest's scene plays, its HUD and no bars.
 
 ## 16. A later mode: independent (Daino, 2026-12-11)
 

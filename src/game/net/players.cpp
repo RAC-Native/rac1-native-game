@@ -1758,10 +1758,25 @@ void view_block_take() {  // (player 2's block, as its drawing left it)
     for (const auto& b : kViewBlocks)
         for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; ++a) g_view_block.push_back(static_cast<uint8_t>(lbu(a)));
 }
+// the record whose cameras this machine's drawing shows (F7 part 4, 15.13): its own player's, but in a live scene that
+// an extra player started (vendor_begin: that player in the hero slot, player 1's context in that player's record) the
+// scene's own machine shows the slot (none) and player 1's machine that record
+Player* shown() {
+    if (scene_live() && g.vendor_player != 0) {
+        if (g.view == g.vendor_player) return nullptr;
+        if (g.view <= 1) {
+            Player* p = player(g.vendor_player);
+            return p != nullptr && p->moby != 0 && p->ctx[1].size() == kHeroSize ? p : nullptr;
+        }
+    }
+    return viewed();
+}
+Player* g_one_view_p = nullptr;  // (the record exchanged in by one_view(true), exchanged back by one_view(false))
 void one_view(bool in) {
-    Player* p = viewed();
+    Player* p = in ? shown() : g_one_view_p;
     if (!g.one_drawing || p == nullptr || g_inside || in == one_view_in) return;
     one_view_in = in;
+    g_one_view_p = in ? p : nullptr;
     cameras_exchange(*p);
 }
 // the camera ranges' bytes kept in `kept` (restore false) or put back from it (restore true); the bytes put back counted
@@ -1789,10 +1804,12 @@ void scene_dialog_gain() {
     static float last = 1.0f;
     float gain = 1.0f;
     if (one_view_in && scene_live()) {
-        if (const Player* p = viewed(); p != nullptr && p->moby != 0) {
-            float d2 = 0.0f;
+        if (const Player* p = g_one_view_p; p != nullptr && p->ctx[1].size() == kHeroSize) {
+            float d2 = 0.0f;  // (the shown context's hero, as its record holds it, against the slot's)
             for (uint32_t k = 0; k < 3; ++k) {
-                const float d = lwc1(p->moby + 0x10 + 4 * k) - u2f(lwu(kHeroPosX + 4 * k));
+                float a;
+                std::memcpy(&a, p->ctx[1].data() + (kHeroPosX - kHero) + 4 * k, 4);
+                const float d = a - u2f(lwu(kHeroPosX + 4 * k));
                 d2 += d * d;
             }
             const float d = std::sqrt(d2);
@@ -1945,7 +1962,7 @@ void view_swap_one(bool in) {
         view_block_exchange();
         return;
     }
-    if (g_view_swapped || !g_view_block_ok || !g.one_drawing || viewed() == nullptr || g_inside || one_view_in ||
+    if (g_view_swapped || !g_view_block_ok || !g.one_drawing || shown() == nullptr || g_inside || one_view_in ||
         g_view_block.empty())
         return;
     one_view(true);
@@ -2831,7 +2848,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes. Only in play, game mode
         // 0: in a scene (2, 6), a menu or the Vendor every machine draws player 1's view, the scene's camera or the one
         // behind the menu: player 2's cameras hold no scene, docs/multi-hero.md 42 and 46)
-        if (lw(OV(0x0015f5c4)) == 0 || (scene_live() && g.vendor_player == 0)) one_view(true);  // (F7: own view in another's scene)
+        if (lw(OV(0x0015f5c4)) == 0 || scene_live()) one_view(true);  // (F7: own view in another's scene; shown() picks the record)
         g_draw_as_play = one_view_in && scene_live();  // (F7 part 2: its HUD as in play, no bars nor subtitles, 15.10)
         scene_dialog_gain();  // (F7 part 3: the scene's voices from where this machine's player stands, 15.12)
         cameras_keep(false);
