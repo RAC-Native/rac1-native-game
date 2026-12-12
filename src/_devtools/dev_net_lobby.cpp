@@ -15,6 +15,7 @@
 #include <thread>
 #include <algorithm>
 
+#include <rac/net/code.h>
 #include <rac/net/lobby.h>
 
 namespace rac1::devtools {
@@ -131,7 +132,7 @@ void dev_net_lobby_frame() {
 
 namespace {
 struct Auto {
-    int mode = -1;  // -1 not read; 0 off; 1 host; 2 join
+    int mode = -1;  // -1 not read; 0 off; 1 host; 2 join an address; 3 join a code; 4 join the code in a file
     uint16_t port = kDefaultHostPort;
     std::string address;
     unsigned long long at = 300;
@@ -139,8 +140,23 @@ struct Auto {
     uint8_t driver = 0;
     bool opened = false, started = false, failed = false;
     LobbyState logged = LobbyState::kIdle;
+    bool code_told = false, rows_told = false;
 };
 Auto g_auto;
+
+// testing, a code join (multiplayer-menus.md 9): the code in RAC1_NET_AUTO=join:code-file:<path>, as the scripted host
+// wrote it (RAC1_NET_CODE_FILE); "" until it is there
+std::string code_from_file(const std::string& path) {
+    std::string s;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[256];
+        const size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        std::fclose(f);
+        s.assign(buf, n);
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+    }
+    return s;
+}
 
 void auto_read() {
     g_auto.mode = 0;
@@ -150,11 +166,18 @@ void auto_read() {
     if (v.rfind("host", 0) == 0) {
         g_auto.mode = 1;
         if (v.size() > 5 && v[4] == ':') g_auto.port = static_cast<uint16_t>(std::atoi(v.c_str() + 5));
+    } else if (v.rfind("join:code-file:", 0) == 0) {
+        g_auto.mode = 4;
+        g_auto.address = v.substr(15);
     } else if (v.rfind("join:", 0) == 0) {
-        g_auto.mode = 2;
+        // (a code, "K7QM-2XA" or "K7QM-2XA@relay[:port]", joins through that relay, or RAC1_NET_RELAY's; else an address)
         g_auto.address = v.substr(5);
+        if (g_auto.address.rfind("code:", 0) == 0) g_auto.address = g_auto.address.substr(5);
+        SessionCode sc;
+        g_auto.mode = parse_code(g_auto.address, sc) ? 3 : 2;
     } else {
-        std::printf("[net] RAC1_NET_AUTO=%s: not host[:port] nor join:<address>[:port]; off\n", e);
+        std::printf("[net] RAC1_NET_AUTO=%s: not host[:port], join:<address>[:port], join:<code>[@relay] nor "
+                    "join:code-file:<path>; off\n", e);
         return;
     }
     if (const char* a = std::getenv("RAC1_NET_AUTO_AT")) g_auto.at = std::strtoull(a, nullptr, 10);
@@ -188,7 +211,7 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
         g_auto.opened = true;
         const std::string name = g_auto.mode == 1 ? "host" : "guest";
         std::snprintf(p.name, sizeof p.name, "%s", name.c_str());
-        LobbyConfig c = lobby_config("");
+        LobbyConfig c = lobby_config(p.relay);  // (RAC1_NET_RELAY: a host gets a code there, a code joins through it)
         c.host_port = g_auto.port;
         p.lobby = std::make_unique<LobbyModel>(c);
         if (g_auto.mode == 1) {
@@ -196,9 +219,22 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
             o.local_names = auto_names(name);
             o.name = "rac1 auto";
             o.max_players = static_cast<uint8_t>(std::max<size_t>(g_auto.players, drop_in_env() ? 4 : 2));
-            o.relay = false;
+            o.relay = p.relay[0] != 0;  // (a code too when RAC1_NET_RELAY names a relay: multiplayer-menus.md 9)
             o.game_settings = settings_of(g_auto.driver);
             p.lobby->host(o, now_us());
+        } else if (g_auto.mode >= 3) {
+            const std::string code = g_auto.mode == 4 ? code_from_file(g_auto.address) : g_auto.address;
+            if (code.empty()) {  // (the host has not written it yet: asked again next frame)
+                g_auto.opened = false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                return false;
+            }
+            std::snprintf(p.code, sizeof p.code, "%s", code.c_str());
+            if (!p.lobby->join_code(code, auto_names(name), now_us())) {
+                std::printf("[net] the code %s cannot be joined (no relay: RAC1_NET_RELAY or code@relay); offline\n", code.c_str());
+                g_auto.failed = true;
+                return true;
+            }
         } else {
             std::string err;
             const Address at = UdpTransport::resolve(g_auto.address, kDefaultHostPort, &err);
@@ -209,7 +245,8 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
             }
             p.lobby->join_address(at, auto_names(name), now_us());
         }
-        std::printf("[net] game frame %llu: %s\n", game_frame, g_auto.mode == 1 ? "hosting" : "joining");
+        std::printf("[net] game frame %llu: %s%s%s\n", game_frame, g_auto.mode == 1 ? "hosting" : "joining",
+                    g_auto.mode >= 3 ? " with the code " : "", g_auto.mode >= 3 ? p.code : "");
     }
     LobbyModel& l = *p.lobby;
     l.update(now_us());
@@ -219,6 +256,25 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
     if (l.state() != g_auto.logged) {
         g_auto.logged = l.state();
         std::printf("[net] lobby: %s\n", state_name(l.state()));
+        std::fflush(stdout);
+    }
+    // (the host's code, once the relay gave it: printed, and written to RAC1_NET_CODE_FILE for a scripted guest's
+    // join:code-file:; a relay that failed is said, the LAN still works)
+    if (g_auto.mode == 1 && !g_auto.code_told && (!l.code().empty() || !l.relay_problem().empty())) {
+        g_auto.code_told = true;
+        if (!l.code().empty()) {
+            std::printf("[net] the code: %s (relay %s, punching %s)\n", l.code().c_str(), p.relay, std::getenv("RAC1_NET_PUNCH") && std::strcmp(std::getenv("RAC1_NET_PUNCH"), "0") == 0 ? "off" : "on");
+            if (const char* f = std::getenv("RAC1_NET_CODE_FILE")) {
+                const std::string tmp = std::string(f) + ".tmp";
+                if (FILE* out = std::fopen(tmp.c_str(), "wb")) {
+                    std::fprintf(out, "%s\n", l.code().c_str());
+                    std::fclose(out);
+                    std::rename(tmp.c_str(), f);
+                }
+            }
+        } else {
+            std::printf("[net] the relay %s failed: %s (the LAN only)\n", p.relay, l.relay_problem().c_str());
+        }
         std::fflush(stdout);
     }
     switch (l.state()) {
@@ -238,6 +294,8 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
                 for (const LobbyRow& r : l.rows()) ready += r.ready ? 1 : 0;
                 if (l.rows().size() >= g_auto.players && ready == l.rows().size() && l.start(now_us())) {
                     std::printf("[net] game frame %llu: started with %zu players\n", game_frame, l.rows().size());
+                    for (const LobbyRow& r : l.rows())  // (each player's path: direct, or through the relay)
+                        if (!r.local) std::printf("[net] player %s: %s, ping %u ms\n", r.name.c_str(), r.direct ? "direct" : "relayed", r.ping_ms);
                     std::fflush(stdout);
                 }
             }

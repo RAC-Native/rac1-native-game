@@ -80,6 +80,10 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
                             {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
     c.default_relay = relay;
     c.drop_in = drop_in;
+    // (RAC1_NET_PUNCH=0: through a relay, no hole punching, every datagram relayed: rac-engine online.md 9.24; for a
+    // relay-only run on one PC, where punching finds the direct path at once. Default on: direct when the NATs allow)
+    const char* punch = std::getenv("RAC1_NET_PUNCH");
+    c.punching = punch == nullptr || std::strcmp(punch, "0") != 0;
     return c;
 }
 LobbyConfig lobby_config(const char* relay) { return lobby_config(relay, drop_in_env()); }

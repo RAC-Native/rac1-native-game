@@ -628,3 +628,32 @@ needed. In the menus, Together is shown as **Co-op**.
 - A friend: pause > Options > Multiplayer > **Leave** (your game goes on alone).
 - Select (in the pause menu) opens the Multiplayer page with the details (state, ping, the join's progress); Circle
   closes it.
+
+**Play over the internet (a code through a relay)**
+
+On a local network friends see your game in their list. Over the internet the two computers usually cannot reach each
+other directly (routers, NAT), so they meet at a **relay**: a small server anyone can run, `rac-net-server --relay`
+(rac-engine `tools/net_server`, UDP port 47110 by default). It gives the host a code (like `K7QM-2XA`) and passes the
+game's packets between players who cannot reach each other. Once two players are connected through it, the game tries a
+direct path between them (hole punching) and uses the relay only if that fails.
+1. Someone runs the relay on a machine the others can reach: a small rented server, or a home PC with UDP 47110
+   forwarded on its router. `rac-net-server --relay [--port N]`.
+2. Every player sets that relay once: the line `relay <host>:<port>` in `multiplayer.txt` (the game's config folder,
+   e.g. `~/.config/rac1-native/multiplayer.txt`; or `RAC1_NET_RELAY=<host>:<port>`). With the default port, `<host>` is
+   enough.
+3. The host hosts as above: its code (shown in pause > Options > Multiplayer > Players) now works from anywhere. A code
+   written `K7QM-2XA@<host>:<port>` carries its relay, so a friend without the setting can still join with it.
+4. A friend: Join > **Code / IP**, types the code.
+- `RAC1_NET_PUNCH=0`: no direct path tried, everything through the relay (slower, but works behind any router).
+- The log says which path each player took: `[net] player NAME: direct|relayed, ping N ms` (the host, at the start of a
+  scripted run).
+
+**Testing it on one PC (scripted, headless)**: a relay, a host that writes its code to a file, a guest that joins with it.
+
+    rac-net-server --relay --port 47110 &
+    RAC1_NET_RELAY=127.0.0.1:47110 RAC1_NET_CODE_FILE=/tmp/rac1.code RAC1_NET_AUTO=host:7781 ... rac1-native   # host
+    RAC1_NET_RELAY=127.0.0.1:47110 RAC1_NET_AUTO=join:code-file:/tmp/rac1.code ... rac1-native                 # guest
+
+`RAC1_NET_AUTO=join:<code>` or `join:<code>@<relay>[:port]` joins a known code. With `RAC1_NET_PUNCH=0` on either side the
+pair stays relayed (on one PC punching otherwise finds the direct path at once); real NATs are covered by rac-engine's
+tests (`net_punch`: simulated NAT pairs, online.md 9.15; `net_lobby`: punching on and off, 9.24).
