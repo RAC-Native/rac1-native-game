@@ -1563,7 +1563,7 @@ his HUD's drawing: Aiming, Movement, Quick Select Rings and the game's three Cam
 machine. The files (preferences, a save's items) take player 1's values whoever is in place (`row_value_p1`). The others start
 from a copy of player 1's at their first turn, and again after a save is loaded or a new game's mode is chosen. Until step 2
 they are lost when the game is closed. The Advanced page's other rows, Vibration and Adaptive Triggers among them until step 3,
-are dark and refused to players 2 to 4 (`advanced_row_refused`). The Controls page is still one for everyone.
+are dark and refused to players 2 to 4 (`advanced_row_refused`).
 
 Runs (headless, Vulkan, two views): player 2 sets three rings and RAC 3: his page keeps them when reopened, player 1's page
 and preferences file unchanged; the two wheels side by side, one ring and three; both holding L2 and a direction, against the same
@@ -1592,3 +1592,22 @@ The five were not the aim's: they last while player 2's Vendor is open, in the p
 words in player 2's record, the only time they are in the hash; drawing a HUD writes in them, and only the machine that shows
 player 1's HUD drew it. Over the network in play those writes are now dropped, as the other players' were (`hud_draw_hook`).
 Vendor runs whose HUD was not showing, or with player 1's view on both machines, never had it.
+
+### 20.5 Built: step 3's buttons
+
+An extra player's gamepad was read through a fixed layout, whatever the Controls page said, and the page, opened by player 2,
+changed player 1's table and never saw a press of player 2's pad. Now each local player has his own (`player_bindings`,
+host_input): the page shows and changes those of the player who opened the menu, on the device he plays with, and a new input is
+taken from that device while his pad is held idle. The files are beside player 1's: `controls_player2.txt`, `_player3`,
+`_player4`, made at the first change; without one a player follows player 1's table as it is. The defaults are the old fixed
+layout; sticks are now made square as player 1's are. Not for them yet: the next / previous weapon actions and the direct mouse
+(their mouse stays a stick).
+
+Runs (headless, `RAC1_MULTIHERO_P2=pad` with `RAC1_MULTIHERO_P2_PAD`): player 2 swaps Cross and Triangle on his page, jumps with
+the new one and not with the old, only his file changed; the same after a restart; no file of his own and player 1's Cross moved:
+he follows it; alone, a key rebound on the page goes to controls.txt only. Not run: real gamepads, the keyboard as player 2's,
+three and four players.
+
+Open, vibration and triggers: the engine's rumble drives one pad (rac/pad/rumble.cpp `g_state`), the one last used, so player 1's
+pulses can reach another player's. It needs a pad each, told apart by joystick and not by model, and the game's events
+(vibration.cpp) read once per player in his context.

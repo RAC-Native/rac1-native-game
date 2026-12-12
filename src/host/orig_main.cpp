@@ -210,6 +210,7 @@
 
 using namespace rac1;
 namespace rac1 {
+extern int (*g_controls_player_hook)(int* device);  // (controls.cpp)
 // orig: (host) Vulkan, right after the frame's begin (nothing recorded yet binds the ray tracing's set): the change mrp_rt_level /
 // mrp_rt_level_drop asked during a frame made (mrp_rt.cpp; declared here)
 void mrp_rt_frame_begin();
@@ -2095,16 +2096,27 @@ bool g_controls_save = false;
 // press them, one input of the list for each `h` in turn (the input names of controls.txt: key:k, pad:b, pad:-lefty, mouse:+x)
 hi::HostState g_sim_host;
 
-void controls_save() {
+// (docs/multi-hero-n.md 20, step 3) whose Controls page is open: 1, or in the local split screen the player who opened the
+// menu, whose own bindings it shows and changes
+int controls_player() { return rac1::g_split_views >= 2 ? std::clamp(rac1::mp::players_menu_player(), 1, hi::kPlayers) : 1; }
+const hi::Bindings& controls_shown() { return controls_player() >= 2 ? hi::player_bindings(controls_player()) : g_bindings; }
+hi::Bindings& controls_edited() { return controls_player() >= 2 ? hi::player_bindings_own(controls_player()) : g_bindings; }
+int g_remap_player = 1;  // (whose rebinding g_remap is)
+
+void controls_save(int player) {
+    if (player >= 2) return hi::player_bindings_save(player);
     if (!g_controls_save) return;
     if (!hi::save(g_bindings, hi::controls_path())) std::fprintf(stderr, "[controls] %s: not written\n", hi::controls_path().c_str());
 }
 
 class HostControls final : public rac1::ControlsHost {
 public:
-    std::string row_value(int row, int device) override { return hi::row_label(g_bindings, row, dev(device), style()); }
-    std::string pad_name() override { return g_pad_name; }
-    void rebind_begin(int row, int device) override { g_remap.begin(row, dev(device)); }
+    std::string row_value(int row, int device) override { return hi::row_label(controls_shown(), row, dev(device), style()); }
+    std::string pad_name() override { return pad_now(); }
+    void rebind_begin(int row, int device) override {
+        g_remap_player = controls_player();
+        g_remap.begin(row, dev(device));
+    }
     bool rebind_waiting(int* step) override {
         if (step != nullptr) *step = g_remap.step();
         return g_remap.waiting();
@@ -2114,7 +2126,7 @@ public:
         const hi::Remapper::Result r = g_remap.take_result(&controls);
         if (r == hi::Remapper::Result::kNone) return 0;
         if (r == hi::Remapper::Result::kCancelled) return 2;
-        controls_save();
+        controls_save(g_remap_player);
         if (swapped != nullptr) {  // (the controls as the page's rows)
             swapped->clear();
             for (const int c : controls)
@@ -2128,36 +2140,52 @@ public:
         return 1;
     }
     void reset(int device) override {
-        hi::reset_device(g_bindings, dev(device));
-        controls_save();
+        hi::reset_device(controls_edited(), dev(device));
+        controls_save(controls_player());
     }
-    bool invert_look() override { return g_bindings.invert_look_y; }
+    bool invert_look() override { return controls_shown().invert_look_y; }
     void set_invert_look(bool on) override {
-        g_bindings.invert_look_y = on;
-        controls_save();
+        controls_edited().invert_look_y = on;
+        controls_save(controls_player());
     }
-    float mouse_sensitivity() override { return g_bindings.mouse_sensitivity; }
+    float mouse_sensitivity() override { return controls_shown().mouse_sensitivity; }
     void set_mouse_sensitivity(float s) override {
-        g_bindings.mouse_sensitivity = s;
-        controls_save();
+        controls_edited().mouse_sensitivity = s;
+        controls_save(controls_player());
     }
-    bool mouse_direct() override { return g_bindings.mouse_mode == hi::MouseMode::kDirect; }
+    bool mouse_direct() override { return controls_shown().mouse_mode == hi::MouseMode::kDirect; }
     void set_mouse_direct(bool on) override {
-        g_bindings.mouse_mode = on ? hi::MouseMode::kDirect : hi::MouseMode::kStick;
-        controls_save();
+        controls_edited().mouse_mode = on ? hi::MouseMode::kDirect : hi::MouseMode::kStick;
+        controls_save(controls_player());
     }
-    float aim_sensitivity() override { return g_bindings.aim_sensitivity; }
+    float aim_sensitivity() override { return controls_shown().aim_sensitivity; }
     void set_aim_sensitivity(float s) override {
-        g_bindings.aim_sensitivity = s;
-        controls_save();
+        controls_edited().aim_sensitivity = s;
+        controls_save(controls_player());
     }
 
 private:
     static hi::Device dev(int d) { return d == 0 ? hi::Device::kPad : hi::Device::kKeyboardMouse; }
     // the pad's labels: its own (a PlayStation pad and no pad: the game's button glyphs)
-    static hi::PadStyle style() { return g_pad_name.empty() ? hi::PadStyle::kPlayStation : hi::pad_style(g_pad_name); }
+    static hi::PadStyle style() {
+        const std::string name = pad_now();
+        return name.empty() ? hi::PadStyle::kPlayStation : hi::pad_style(name);
+    }
+    static std::string pad_now() {  // (another player's: its own gamepad)
+        if (controls_player() < 2) return g_pad_name;
+        const int j = rac1::mp::players_device(controls_player()) - 3;
+        const char* name = j >= 0 ? glfwGetGamepadName(j) : nullptr;
+        return name != nullptr ? name : "";
+    }
 };
 HostControls g_host_controls;
+// the Controls page's player and the device it opens on (controls.cpp): what that player plays with (0 a gamepad, 1 the
+// keyboard and mouse); player 1 (and alone) as ever: -1, the page's own choice
+int controls_player_hook(int* device) {
+    const int n = controls_player();
+    *device = n < 2 ? -1 : rac1::mp::players_device(n) == 2 ? 1 : 0;
+    return n;
+}
 
 // (testing) the `h` key at `pos` of a script: the next RAC1_SIM_HOST input held this frame
 void sim_host_press(const char* keys, size_t pos) {
@@ -2250,7 +2278,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             kb.pad_present = false;
             kb.pad_buttons = {};
             kb.pad_axes = {0, 0, 0, 0, -1.0f, -1.0f};
-            hi::to_packet(hi::compute(g_bindings, kb, false), hi::g_keyboard_packet);
+            hi::to_packet(hi::compute(hi::player_bindings(hi::g_keyboard_player), kb, false), hi::g_keyboard_packet);
+            if (hi::g_keyboard_player >= 2 && hi::g_keyboard_player <= hi::kPlayers) hi::g_player_state[hi::g_keyboard_player] = kb;
             devices.keys = {};
             devices.mouse_buttons = {};
             devices.mouse_dx = devices.mouse_dy = 0.0f;
@@ -2308,7 +2337,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             }
             // (also a press for a player choosing its device, G6: the listen takes it)
             hi::g_keys_any = std::any_of(kb.keys.begin(), kb.keys.end(), [](bool k) { return k; });
-            if (hi::g_keyboard_reserved) hi::to_packet(hi::compute(g_bindings, kb, false), hi::g_keyboard_packet);
+            if (hi::g_keyboard_reserved) hi::to_packet(hi::compute(hi::player_bindings(hi::g_keyboard_player), kb, false), hi::g_keyboard_packet);
         }
         static const char* sim_item = std::getenv("RAC1_SIM_ITEM");
         for (const char* p = sim_item; p != nullptr && *p != 0;) {
@@ -2677,7 +2706,13 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     }
     // the Controls page awaits a new input: the devices go to the rebinding, the game's pad is idle (until the
     // new input is let go: no press of it reaches the game)
-    if (g_remap.active() && g_remap.frame(g_bindings, have_devices ? devices : g_sim_host)) {
+    // (another player's, in the split screen: that player's device, its bindings and its packet)
+    hi::g_player_idle = 0;
+    if (g_remap.active() && g_remap_player >= 2) {
+        hi::Bindings b = hi::player_bindings(g_remap_player);  // (its own made only when something changed: not by one cancelled)
+        if (g_remap.frame(b, hi::g_player_state[g_remap_player])) hi::g_player_idle = g_remap_player;
+        if (b.map != hi::player_bindings(g_remap_player).map) hi::player_bindings_own(g_remap_player) = b;
+    } else if (g_remap.active() && g_remap.frame(g_bindings, have_devices ? devices : g_sim_host)) {
         held = 0;
         lx = ly = rx = ry = 0.0f;
     }
@@ -2957,7 +2992,9 @@ int main(int argc, char** argv) {
     // the Controls page's host side; its changes saved in a window, headless only to an explicit RAC1_CONTROLS_FILE
     g_controls_save = !headless || std::getenv("RAC1_CONTROLS_FILE") != nullptr;
     if (headless && g_controls_save) g_bindings = hi::load_or_create(hi::controls_path());
+    hi::player_bindings_start(&g_bindings, g_controls_save);
     rac1::controls_set_host(&g_host_controls);
+    rac1::g_controls_player_hook = controls_player_hook;
     if (gl_host) {
         if (headless) glfwSwapInterval(0);
         else host_apply_swap_interval(env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync, env_vsync >= 0 ? "start (RAC1_VSYNC)" : "start");

@@ -97,6 +97,14 @@ std::string controls_path();
 Bindings load_or_create(const std::string& path);
 bool save(const Bindings& b, const std::string& path);
 
+// Local multiplayer, players 2 to 4 (docs/multi-hero-n.md 20, step 3): each player's own controls, the machine's file
+// beside player 1's (controls_player2.txt, ...). A player who has changed nothing has no file and follows player 1's.
+// `player1`: player 1's table (the host's, set once); `files`: the files read and written (a headless run: only asked for)
+void player_bindings_start(const Bindings* player1, bool files);
+const Bindings& player_bindings(int player);  // the player's own, else player 1's
+Bindings& player_bindings_own(int player);    // to be changed: made from player 1's the first time
+void player_bindings_save(int player);
+
 // What the host's devices hold, sampled once per game frame.
 struct HostState {
     std::array<bool, 349> keys{};          // by GLFW_KEY_* (GLFW_KEY_LAST 348)
@@ -126,6 +134,13 @@ struct PadOutput {
     uint16_t key_held = 0;
     float key_left = 0, key_right = 0, key_up = 0;
 };
+// (local multiplayer) what players 2 to 4's devices held when last read (a rebinding on their Controls page reads it), the
+// player who has the keyboard and mouse (0 none), and the one whose pad is held idle by that rebinding (0 none)
+constexpr int kPlayers = 4;
+extern HostState g_player_state[kPlayers + 1];
+extern int g_keyboard_player;
+extern int g_player_idle;
+
 // How much an input is pressed, 0..1.
 float input_value(const HostInput& in, const HostState& s, const Bindings& b);
 // `direct`: the mouse's movement bound to the right stick given as look_* / aim_* instead of a stick deflection (the

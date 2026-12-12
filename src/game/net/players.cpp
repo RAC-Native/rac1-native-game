@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -788,7 +789,7 @@ uint32_t g_pads_were = ~0u;
 int g_lit[GLFW_JOYSTICK_LAST + 1] = {};  // the player each joystick shows (0 none)
 void pads_reserved_update() {
     uint32_t mask = 0;
-    bool keyboard = false;
+    int keyboard = 0;  // (the player who has it)
     int lit[GLFW_JOYSTICK_LAST + 1] = {};
     for (const std::vector<Player>* list : {&g.ex, &g_locals})
         for (const Player& q : *list) {
@@ -796,10 +797,11 @@ void pads_reserved_update() {
                 mask |= 1u << q.reserved;
                 if (q.reserved <= GLFW_JOYSTICK_LAST) lit[q.reserved] = q.number;
             }
-            if (q.source == Source::kKeyboard) keyboard = true;
+            if (q.source == Source::kKeyboard) keyboard = q.number;
         }
     host_input::g_pads_reserved = mask;
-    host_input::g_keyboard_reserved = keyboard;
+    host_input::g_keyboard_reserved = keyboard != 0;
+    host_input::g_keyboard_player = keyboard;
     // the players' pads lit in their colours (only in the local split screen; a pad let go given back)
     if (rac1::g_split_views < 2) std::fill(std::begin(lit), std::end(lit), 0);
     for (int j = 0; j <= GLFW_JOYSTICK_LAST; ++j) {
@@ -919,6 +921,37 @@ void devices_step() {
     g_device_shown[1].store(g_lead);
     for (const Player& p : g.ex) g_device_shown[p.number].store(device_code(p));
 }
+// (testing) RAC1_MULTIHERO_P<n>_PAD=<f>+<n>:<input>[;...]: player n's gamepad holding an input (controls.txt's names, pad:a,
+// pad:-lefty, ...) for n game frames from f, read through that player's controls as a real one's
+void sim_pad(int player, host_input::HostState& st) {
+    struct Hold {
+        unsigned long long from = 0, frames = 0;
+        host_input::HostInput in;
+    };
+    static std::vector<Hold> holds[kMaxPlayers + 1];
+    static bool read[kMaxPlayers + 1] = {};
+    if (player < 2 || player > kMaxPlayers) return;
+    if (!read[player]) {
+        read[player] = true;
+        const char* e = std::getenv(("RAC1_MULTIHERO_P" + std::to_string(player) + "_PAD").c_str());
+        std::stringstream all(e != nullptr ? e : "");
+        for (std::string item; std::getline(all, item, ';');) {
+            Hold h;
+            int used = 0;
+            if (std::sscanf(item.c_str(), "%llu+%llu:%n", &h.from, &h.frames, &used) == 2 && used > 0 &&
+                host_input::input_from_string(std::string_view(item).substr(static_cast<size_t>(used)), h.in))
+                holds[player].push_back(h);
+            else std::fprintf(stderr, "[multihero] RAC1_MULTIHERO_P%d_PAD: '%s' not read\n", player, item.c_str());
+        }
+    }
+    if (holds[player].empty()) return;
+    st.pad_present = true;
+    for (const Hold& h : holds[player]) {
+        if (g.game_frame < h.from || g.game_frame >= h.from + h.frames) continue;
+        if (h.in.kind == host_input::InputKind::kPadButton) st.pad_buttons[static_cast<size_t>(h.in.code)] = true;
+        if (h.in.kind == host_input::InputKind::kPadAxis) st.pad_axes[static_cast<size_t>(h.in.code)] = static_cast<float>(h.in.sign);
+    }
+}
 void read_packet(Player& p) {
     switch (p.source) {
         case Source::kIdle: {  // (each frame: the scripted presses below are laid on it, and stayed held for good)
@@ -946,32 +979,22 @@ void read_packet(Player& p) {
             p.reserved = j;
             pads_reserved_update();
             GLFWgamepadstate s;
-            const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
-            if (j < 0 || !glfwGetGamepadState(j, &s)) {
-                std::memcpy(p.packet, idle, 6);
-                break;
+            host_input::HostState st;
+            if (j >= 0 && glfwGetGamepadState(j, &s)) {
+                st.pad_present = true;
+                for (int b = 0; b < 15; ++b) st.pad_buttons[static_cast<size_t>(b)] = s.buttons[b] == GLFW_PRESS;
+                for (int a = 0; a < 6; ++a) st.pad_axes[static_cast<size_t>(a)] = s.axes[a];
             }
-            // GLFW's buttons as the DualShock's bits (docs/input.md's table)
-            static constexpr uint16_t kBit[15] = {0x0040, 0x0020, 0x0080, 0x0010, 0x0004, 0x0008, 0x0100, 0x0800, 0,
-                                                  0x0200, 0x0400, 0x1000, 0x2000, 0x4000, 0x8000};
-            uint16_t held = 0;
-            for (int b = 0; b < 15; ++b)
-                if (s.buttons[b] == GLFW_PRESS) held |= kBit[b];
-            if (s.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] > 0.0f) held |= 0x0001;
-            if (s.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.0f) held |= 0x0002;
-            auto axis = [](float v) {
-                const float m = (v + 1.0f) * 127.5f;
-                return static_cast<uint8_t>(m < 0.0f ? 0 : m > 255.0f ? 255 : m);
-            };
-            const uint16_t low = static_cast<uint16_t>(~held);
-            p.packet[0] = static_cast<uint8_t>(low >> 8);
-            p.packet[1] = static_cast<uint8_t>(low & 0xff);
-            p.packet[2] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_X]);
-            p.packet[3] = axis(s.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]);
-            p.packet[4] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_X]);
-            p.packet[5] = axis(s.axes[GLFW_GAMEPAD_AXIS_LEFT_Y]);
+            sim_pad(p.number, st);
+            // (its buttons as that player's Controls page says, docs/multi-hero-n.md 20 step 3)
+            host_input::to_packet(host_input::compute(host_input::player_bindings(p.number), st), p.packet);
+            if (p.number <= host_input::kPlayers) host_input::g_player_state[p.number] = st;
             break;
         }
+    }
+    if (host_input::g_player_idle == p.number) {  // (a new input awaited on that player's Controls page)
+        const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+        std::memcpy(p.packet, idle, 6);
     }
     for (const auto& [at, held] : p.presses) {  // (testing: the buttons held two frames at each; active low)
         // (kPressByGame: a game frame, "g<n>"; else the player's frames since placed)

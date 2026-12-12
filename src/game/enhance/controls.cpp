@@ -28,6 +28,9 @@
 #include <string>
 
 namespace rac1 {
+// orig: (none) — enhancement: the player whose Controls page is open and the device to open it on (-1 the page's own choice):
+// the host's (orig_main.cpp); none: player 1
+int (*g_controls_player_hook)(int* device) = nullptr;
 
 namespace {
 constexpr uint32_t CTL = 0x000f6000u;
@@ -150,13 +153,23 @@ constexpr ControlRow CONTROL_DEF[CONTROL_ROWS] = {
 
 struct State {
     ControlsHost* host = nullptr;
-    int device = -1;  // 0 the gamepad, 1 the keyboard / mouse (-1: chosen at the first install)
+    int devices[5] = {-1, -1, -1, -1, -1};  // by player (device_shown): 0 the gamepad, 1 the keyboard / mouse (-1: not chosen yet)
     int top = 0;      // the first row shown
     int prev_sel = 0;  // the widget's selection the last frame
     int waiting_row = -1;  // a rebinding's row (page row)
     int msg_row = -1;      // the row the message is about (-1: none)
     std::string msg;
 } cs_;
+
+// orig: (none) — enhancement: the device the page shows, for the player whose page it is (a split screen's other players:
+// the one each plays with at first; player 1: the pad when one is connected)
+int& device_shown() {
+    int first = -1;
+    const int player = g_controls_player_hook != nullptr ? g_controls_player_hook(&first) : 1;
+    int& d = cs_.devices[player >= 1 && player <= 4 ? player : 1];
+    if (d < 0) d = first >= 0 ? first : cs_.host != nullptr && !cs_.host->pad_name().empty() ? 0 : 1;
+    return d;
+}
 
 // orig: (none) — enhancement: the language's texts (French in English for now, as graphics.cpp)
 const char* const* texts() {
@@ -207,7 +220,7 @@ std::string device_name(int d) { return texts()[d == 0 ? T_GAMEPAD : T_KBM]; }
 // orig: (none) — enhancement: a page row's value
 std::string row_value(int row) {
     const char* const* t = texts();
-    if (row == R_DEVICE) return device_name(cs_.device);
+    if (row == R_DEVICE) return device_name(device_shown());
     if (row == R_RESET) return "";
     if (cs_.host == nullptr) return "-";
     if (row == R_INVERT) return t[cs_.host->invert_look() ? T_ON : T_OFF];
@@ -219,7 +232,7 @@ std::string row_value(int row) {
         return b;
     }
     if (row == cs_.waiting_row) return "...";
-    return cs_.host->row_value(row - R_FIRST_CONTROL, cs_.device);
+    return cs_.host->row_value(row - R_FIRST_CONTROL, device_shown());
 }
 
 // orig: (none) — enhancement: the selected row's help, or what is happening on it
@@ -227,7 +240,7 @@ std::string help_text(int row) {
     const char* const* t = texts();
     if (cs_.host != nullptr && cs_.waiting_row >= 0) {  // a new input awaited
         const int c = cs_.waiting_row - R_FIRST_CONTROL;
-        const bool group = c >= C_FIRST_GROUP && c <= C_LAST_GROUP, pad = cs_.device == 0;
+        const bool group = c >= C_FIRST_GROUP && c <= C_LAST_GROUP, pad = device_shown() == 0;
         int step = 0;
         cs_.host->rebind_waiting(&step);
         std::string s;
@@ -251,10 +264,10 @@ std::string help_text(int row) {
         default: break;
     }
     const int c = row - R_FIRST_CONTROL;
-    const std::string confirm = cs_.host != nullptr ? cs_.host->row_value(0, cs_.device) : "-";  // (what presses Cross now)
+    const std::string confirm = cs_.host != nullptr ? cs_.host->row_value(0, device_shown()) : "-";  // (what presses Cross now)
     std::string s;
     if (CONTROL_DEF[c].action >= 0) s = std::string(t[CONTROL_DEF[c].action]) + " ";
-    const bool pad = cs_.device == 0;
+    const bool pad = device_shown() == 0;
     if (c >= C_FIRST_GROUP && c <= C_LAST_GROUP) return s + fill(t[pad ? H_GROUP_PAD : H_GROUP_KEY], confirm);
     return s + fill(t[pad ? H_BUTTON : H_KEY], confirm);
 }
@@ -291,7 +304,7 @@ void row_step(int row, int d) {
     ControlsHost* h = cs_.host;
     cs_.msg_row = -1;
     if (row == R_DEVICE) {
-        cs_.device ^= 1;
+        device_shown() ^= 1;
         return;
     }
     if (h == nullptr) return;
@@ -315,13 +328,13 @@ void row_step(int row, int d) {
     }
     if (d < 0) return;  // (the controls and reset: cross only)
     if (row == R_RESET) {
-        h->reset(cs_.device);
+        h->reset(device_shown());
         cs_.msg_row = row;
-        cs_.msg = fill(texts()[M_RESET], device_name(cs_.device));
+        cs_.msg = fill(texts()[M_RESET], device_name(device_shown()));
         return;
     }
     cs_.waiting_row = row;
-    h->rebind_begin(row - R_FIRST_CONTROL, cs_.device);
+    h->rebind_begin(row - R_FIRST_CONTROL, device_shown());
 }
 
 // orig: (none) — enhancement: the host's rebinding ended: the message
@@ -338,7 +351,7 @@ void rebind_poll() {
         cs_.msg = t[M_CANCELLED];
         return;
     }
-    cs_.msg = fill(t[M_DONE], control_name(c, true), cs_.host->row_value(c, cs_.device));
+    cs_.msg = fill(t[M_DONE], control_name(c, true), cs_.host->row_value(c, device_shown()));
     if (!swapped.empty()) {
         std::string names;
         for (const int s : swapped) names += (names.empty() ? "" : ", ") + control_name(s, true);
@@ -352,7 +365,6 @@ void controls_set_host(ControlsHost* host) { cs_.host = host; }
 
 // orig: (none) — enhancement (controls.h)
 uint32_t controls_page_install(uint32_t parent) {
-    if (cs_.device < 0) cs_.device = cs_.host != nullptr && !cs_.host->pad_name().empty() ? 0 : 1;  // (a pad connected: the pad first)
     cs_.top = 0;
     cs_.prev_sel = 0;
     cs_.msg_row = -1;
