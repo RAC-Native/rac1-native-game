@@ -1,16 +1,20 @@
 // orig: (host) see world_adapter.h
 #include <native/world_adapter.h>
 
+#include <native/sky_reader.h>
+
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_shadows.h>
+#include <game/render/render_toggles.h>
 #include <game/render/render_view.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/gs/gs_emu.h>
 
 #include <rac/scene/object_renderer.h>
 #include <rac/scene/shadow_renderer.h>
+#include <rac/scene/sky_renderer.h>
 #include <rac/scene/world_cull.h>
 #include <rac/scene/world_renderer.h>
 #include <rac/vk/gpu_vk_device.h>
@@ -71,8 +75,21 @@ const uint32_t kSpvShadowCoverVert[] = {
 const uint32_t kSpvShadowFrag[] = {
 #include <native_world/shadow.frag.inc>
 };
+const uint32_t kSpvSkyVert[] = {
+#include <native_world/sky.vert.inc>
+};
+const uint32_t kSpvSkySpriteVert[] = {
+#include <native_world/sky_sprite.vert.inc>
+};
+const uint32_t kSpvSkyFrag[] = {
+#include <native_world/sky.frag.inc>
+};
+const uint32_t kSpvSkySpriteFrag[] = {
+#include <native_world/sky_sprite.frag.inc>
+};
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
 constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
+constexpr gpu::ShaderId kSkyFirst = kShadowFirst + kShadowShaders;
 constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
 constexpr int kUploadSlot = kSlots;
 
@@ -450,6 +467,7 @@ struct Gpu {
     std::unique_ptr<WorldRenderer> renderer;
     std::unique_ptr<ObjectRenderer> objects;
     std::unique_ptr<ShadowRenderer> shadows;
+    std::unique_ptr<SkyRenderer> sky;
     bool failed = false;
 } g_gpu;
 
@@ -689,6 +707,10 @@ bool start_gpu() {
         {kShadowFirst + kShadowVert, gpu::ShaderStage::Vertex, kSpvShadowVert, sizeof kSpvShadowVert},
         {kShadowFirst + kShadowCoverVert, gpu::ShaderStage::Vertex, kSpvShadowCoverVert, sizeof kSpvShadowCoverVert},
         {kShadowFirst + kShadowFrag, gpu::ShaderStage::Fragment, kSpvShadowFrag, sizeof kSpvShadowFrag},
+        {kSkyFirst + kSkyVert, gpu::ShaderStage::Vertex, kSpvSkyVert, sizeof kSpvSkyVert},
+        {kSkyFirst + kSkySpriteVert, gpu::ShaderStage::Vertex, kSpvSkySpriteVert, sizeof kSpvSkySpriteVert},
+        {kSkyFirst + kSkyFrag, gpu::ShaderStage::Fragment, kSpvSkyFrag, sizeof kSpvSkyFrag},
+        {kSkyFirst + kSkySpriteFrag, gpu::ShaderStage::Fragment, kSpvSkySpriteFrag, sizeof kSpvSkySpriteFrag},
     };
     gpu::ShaderTable table;
     table.blobs = blobs;
@@ -704,8 +726,32 @@ bool start_gpu() {
     }
     g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, kSlots);
     g_gpu.objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, kSlots);
+    g_gpu.sky = std::make_unique<SkyRenderer>(*g_gpu.device, kSkyFirst, kSlots);
     g_gpu.shadows = std::make_unique<ShadowRenderer>(*g_gpu.device, kShadowFirst, kSlots);
     return true;
+}
+
+// The sky as it is drawn: the level's, and this frame's parts and stars
+struct LiveSky {
+    bool on = false;  // the game's passes are noted
+    uint64_t sum = 0;
+    bool loaded = false, failed = false;
+    std::vector<gpu::Image*> images;
+    SkyFrame frame;
+} g_sky;
+void drop_sky() {
+    for (gpu::Image* i : g_sky.images)
+        if (i != nullptr) g_gpu.device->destroy(i);
+    g_sky.images.clear();
+    g_sky.loaded = false;
+}
+void update_sky() {
+    static const bool off = std::getenv("RAC1_NATIVE_SKY") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_SKY")) == 0;
+    LiveSky& s = g_sky;
+    if (off) return;
+    if (!s.on) sky_install(), s.on = true;
+    s.frame = g_render_sky ? sky_frame() : SkyFrame{};
+    if (const uint64_t sum = sky_sum(); sum != s.sum) s.sum = sum, s.loaded = s.failed = false;  // (its images go when the next one's come)
 }
 
 // An array's layers, each with its mips, one after another in `px`. Null: no memory
@@ -1256,6 +1302,7 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
         read_frame(l.cap);
         read_colours(l);
     }
+    update_sky();
     l.frame = g_frame;
     l.ms_read += ms_since(start);
 }
@@ -1284,6 +1331,34 @@ bool ready() {
 }
 
 // orig: (host) see world_adapter.h
+bool sky_ready() {
+    LiveSky& s = g_sky;
+    if (!s.on || s.failed || s.sum == 0 || s.frame.parts.empty()) return false;
+    if (s.loaded) return true;
+    g_gpu.device->wait_idle();  // (the frames before may still use what goes)
+    drop_sky();
+    SkyAsset a;
+    std::string note = "its asset is not as it should be";
+    bool ok = read_sky(a);
+    std::vector<Texture> textures;
+    for (const SkyAsset::Image& i : a.images) {
+        s.images.push_back(ok ? make_array(i.w, i.h, 1, 1, i.px) : nullptr);
+        if (ok && s.images.back() == nullptr) ok = false, note = "out of memory";
+        textures.push_back({s.images.back(), {1, 0, 1, 1}});
+    }
+    if (ok) ok = g_gpu.sky->load({a.vertices, a.indices, a.ranges, a.shells, textures}, note);
+    if (!ok) {
+        drop_sky();
+        s.failed = true;
+        std::fprintf(stderr, "[native sky] the game's to draw: %s\n", note.c_str());
+        return false;
+    }
+    std::printf("[native sky] frame %llu: %zu shells, %zu vertices, %zu textures, %zu stars\n", static_cast<unsigned long long>(g_frame), a.shells.size(), a.vertices.size(),
+                a.images.size(), s.frame.sprites.size());
+    return s.loaded = true;
+}
+
+// orig: (host) see world_adapter.h
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour) {
     Live& l = g_live;
     if (w <= 0 || h <= 0 || l.drawn == evk::frame_number() || !ready()) return false;  // (a second view of the window's frame: the game's)
@@ -1302,8 +1377,8 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
     l.drawn = evk::frame_number();
     const bool ok = in_game({x, y, w, h}, slot, true, [&] {
         g_gpu.renderer->begin_frame(slot, relit, l.cap.wind);
-        return true;
-    }, [&] { return g_gpu.renderer->draw(view, l.list); });
+        return !g_sky.loaded || g_gpu.sky->begin_frame(slot, {g_sky.frame.parts, g_sky.frame.sprites});
+    }, [&] { return g_gpu.renderer->draw(view, l.list, [&] { return !g_sky.loaded || g_gpu.sky->draw(view); }); });
     l.ms_draw += ms_since(start);
     if (++l.draws % 600 == 0) {
         std::printf("[native world] %llu frames drawn, the level read %llu times, %llu colours changed; %.3f ms a frame to read, %.3f to draw; now %s\n", static_cast<unsigned long long>(l.draws),
@@ -1531,6 +1606,9 @@ void shutdown() {
         drop_mobys();
     }
     g_live = Live{};
+    drop_sky();
+    g_sky = LiveSky{};
+    g_gpu.sky.reset();
     g_gpu.shadows.reset();
     g_gpu.objects.reset();
     g_gpu.renderer.reset();

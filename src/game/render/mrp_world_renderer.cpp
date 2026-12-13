@@ -5551,10 +5551,13 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
     if (native_world::drawing() && vp != nullptr && !mrp_lighting_active() && g_mrp_world_projection == 0 && native_world::ready()) {
         float m[16];
         mrp_world_view_proj(m);
-        g_reflect_sky_only = true;  // (the game's sky, then the engine's world over it)
-        draw_frame(vp);
-        g_reflect_sky_only = false;
-        if (!native_world::draw(vp->x, vp->y, vp->w, vp->h, m, fog_colour())) draw_frame(vp, false);
+        const bool sky = native_world::sky_ready();
+        if (!sky) {
+            g_reflect_sky_only = true;  // (the game's sky, then the engine's world over it)
+            draw_frame(vp);
+            g_reflect_sky_only = false;
+        }
+        if (!native_world::draw(vp->x, vp->y, vp->w, vp->h, m, fog_colour())) draw_frame(vp, sky);
     } else
 #endif
     draw_frame(vp);

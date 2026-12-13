@@ -45,6 +45,15 @@ void ovl_28b680_tr();  // 0x0028b680
 uint32_t ovl_28b710_tr();  // 0x0028b710
 void sky_render_tr(uint32_t a0);  // 0x0023d968
 
+// orig: (host) the observer of the sky's passes (the engine draws the sky from the level's asset, src/native/sky_reader.h). All calls are
+// optional; the game code does not depend on them
+struct SkyObserver {
+    void (*begin)() = nullptr;               // a pass starts (0x28b680)
+    void (*shell)(uint32_t index) = nullptr;  // a shell drawn (0x28b848), turned by the matrix at 0x1bd7e0
+    void (*sprites)() = nullptr;             // the sprites of the sky's list drawn (0x28bd58)
+};
+extern SkyObserver g_sky_observer;
+
 }  // namespace rac1
 
 #endif

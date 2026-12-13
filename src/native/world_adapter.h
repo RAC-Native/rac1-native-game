@@ -35,7 +35,9 @@ bool drawing();
 void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level);
 // orig: (host) whether the world of this frame is the engine's to draw (its buffers made if they are not: the GPU waited for)
 bool ready();
-// orig: (host) the world into the target in force, after the sky. False: not drawn, the game's to draw
+// orig: (host) whether draw() of this frame draws the sky too (its buffers made if they are not): the game's is not to be drawn
+bool sky_ready();
+// orig: (host) the world into the target in force, after the game's sky or with its own. False: not drawn, the game's to draw
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour);
 
 // ---- the mobys, as the game's renderer has them when it draws them (src/game/render/mrp_moby_renderer.cpp fills it) ----

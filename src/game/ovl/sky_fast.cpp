@@ -21,6 +21,7 @@ uint32_t ovl_28c3c0_tr(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
 
 // orig: 0x0028bd58
 uint32_t ovl_28bd58_tr() {
+    if (g_sky_observer.sprites != nullptr) g_sky_observer.sprites();  // (host)
     uint32_t v0 = 0;
     sky_hand::sprites(v0);
     return v0;
