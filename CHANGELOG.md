@@ -33,6 +33,9 @@ What changed in each release. Releases are source only: you build the game with 
   song never starts and Veldin's music goes on (the zone that starts it sits on the wrong edge of the first arena; both
   PAL discs moved it). With the row on, the PAL zone is used.
 - **The credits show their pictures again** (#156): they were drawn as text on black, in OpenGL and Vulkan.
+- **Vulkan: the terrain's points are placed exactly as the game's on AMD's Mesa driver (RADV).** The terrain's compute shader took
+  its rounding from a fused multiply-add, which that driver makes a multiply and an add: nearly every vertex came out slightly
+  off (hundredths of a unit at most in the ones looked at). It is now done with integers, the same on every GPU. OpenGL was right.
 - **Water Reflections Medium: no more bright, flickering patches on the far sea** (#176), Pokitaru's most of all. The planar
   view's sky keeps the last sky layer's alpha (0 over the haze above the horizon, partial between the clouds), so the water took
   the reflected sky there as nothing and added it over the cube map: an over-bright band with a hard edge that changed with the
