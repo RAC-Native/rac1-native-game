@@ -1391,12 +1391,20 @@ void deaths_countdown() {
             if (h.m0 != 0) copy_in(h.m0, h.moby, kMobySize);
             h.on = true;
         } else if (h.on && h.m0 == lwu(OV(0x0015ffd8))) {
+            // (but the moby's pose-override list, its head +0x64 and the hero block's seven nodes +0xd30 in it, stays as it
+            // is: the list's other nodes, the effect table's, go on living, and an old head over them made the list a ring the
+            // next node was linked into: the game stood still, 13/12)
+            constexpr uint32_t kNodes = kHero + 0xd30;
+            static std::vector<uint8_t> s_nodes;
+            copy_in(kNodes, s_nodes, 7 * 0x40);
             copy_out(kHero, h.hero);
+            copy_out(kNodes, s_nodes);
             copy_out(kAnim, h.anim);
             if (h.m0 != 0) {
-                const uint32_t pv = lwu(h.m0 + 0x78);
+                const uint32_t pv = lwu(h.m0 + 0x78), head = lwu(h.m0 + 0x64);
                 copy_out(h.m0, h.moby);
                 sw(h.m0 + 0x78, pv);
+                sw(h.m0 + 0x64, head);
             }
         }
         if (lbu(kRespawn) != 0) sb(kRespawn, 0);  // (held back: no restart while someone lives)
