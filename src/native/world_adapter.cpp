@@ -1792,7 +1792,7 @@ bool effects_range(bool widened, EffectKind kind, uint32_t from, uint32_t to, Ef
             p.strange[out.first + i] != 0 || (p.all[out.first + i].texture >= kQuadTextures && (t >= static_cast<int32_t>(p.texels.size()) || p.texels[static_cast<size_t>(t)].w == 0))) {
             if (p.refused++ % 600 == 0) {
                 const EffectQuad& q = p.all[out.first + i];
-                std::printf("[native effects] frame %llu: a quad is the game's to draw (texture %d, %s; %llu so far)\n", static_cast<unsigned long long>(g_frame), q.texture, q.adds ? "adds" : "covers",
+                std::printf("[native effects] frame %llu: a quad is the game's to draw (texture %d, %s, why %x; %llu so far)\n", static_cast<unsigned long long>(g_frame), q.texture, q.adds ? "adds" : "covers", p.strange[out.first + i],
                             static_cast<unsigned long long>(p.refused));
             }
             return false;
@@ -2004,12 +2004,17 @@ const char* surface_state(const SurfaceRun& r, SurfaceBatch& b) {
     using Mix = SurfaceBatch::Mix;
     b.mix = blend == 0 ? Mix::Solid : blend == 1 ? Mix::Adds : Mix::Covers;
     if (blend == 3) {  // (the constant's share of it: over, or added to, what is behind)
-        if ((r.alpha & 0xff) != 0x64 && (r.alpha & 0xff) != 0x68) return "another blend";
-        b.mix = (r.alpha & 0xff) == 0x68 ? Mix::Adds : Mix::Covers;
+        const uint32_t kind = r.alpha & 0xff;
         b.opacity = static_cast<float>(r.alpha >> 32 & 255) / 128.0f;
+        if (kind != 0x64 && kind != 0x68 && !(kind == 0xa1 && b.opacity == 1.0f)) return "another blend";
+        b.mix = kind == 0x68 ? Mix::Adds : kind == 0xa1 ? Mix::Takes : Mix::Covers;
     }
     b.writes_depth = r.writes_depth;
-    if (tested && how != 1) {
+    if (tested && how == 0) {  // (no pixel passes: nothing, the colour alone, or the depth alone)
+        if (fail == 2 && r.writes_depth) return "the depth of what is not drawn";
+        if (fail == 0 || fail == 2) b.cut = 1.0e30f;
+        b.writes_depth = false;
+    } else if (tested && how != 1) {
         if (how != 5 && how != 6) return "another alpha test";
         const float cut = how == 5 ? ref : ref + 0.5f / 128.0f;
         if (fail == 0 || (fail == 2 && !r.writes_depth)) b.cut = cut;

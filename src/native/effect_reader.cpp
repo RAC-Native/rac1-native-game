@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace rac1::native_world {
@@ -118,7 +119,7 @@ QuadTable quad_table() {
 void obs_quad(uint32_t desc, uint32_t matrix) {
     Effects& out = now();
     EffectQuad q;
-    bool strange = false;
+    uint8_t strange = 0;  // (why not: 1 a clamp to a region, 2 a blend, 4 a fog, 8 a texture of its own)
     uint8_t d[0x90];
     for (uint32_t i = 0; i < sizeof d; i += 4) {  // (it may be on the scratchpad)
         const uint32_t w = lwu(desc + i);
@@ -142,17 +143,18 @@ void obs_quad(uint32_t desc, uint32_t matrix) {
         q.uv[k][0] = get<float>(d, 0x50 + 8 * k), q.uv[k][1] = get<float>(d, 0x54 + 8 * k);
     }
     const uint64_t clamp = get<uint64_t>(d, 0x70), tex0 = get<uint64_t>(d, 0x78), tex1 = get<uint64_t>(d, 0x80), alpha = get<uint64_t>(d, 0x88);
-    strange |= (clamp & 2) != 0 || (clamp & 8) != 0 || ((alpha & 0xff) != 0x44 && (alpha & 0xff) != 0x48);
+    if ((clamp & 2) != 0 || (clamp & 8) != 0) strange |= 1;
+    if ((alpha & 0xff) != 0x44 && (alpha & 0xff) != 0x48) strange |= 2;
     q.adds = (alpha & 0xff) == 0x48;
     // (the fog: what its program has left of the colour is the same for all, Q x w: all of it in every level seen)
-    strange |= lwc1(OV(0x0016cbecu)) + lwc1(OV(0x00160bf0u)) < 255.0f;
+    if (lwc1(OV(0x0016cbecu)) + lwc1(OV(0x00160bf0u)) < 255.0f) strange |= 4;
     const QuadTable t = quad_table();
     q.texture = -1;
     for (uint32_t i = 0; t.at != nullptr && i < t.count && q.texture < 0; ++i)
         if (const uint64_t have = get<uint64_t>(t.at, 16 * i); have != 0 && have == tex0)
             q.texture = kQuadTextures + static_cast<int32_t>(8 * i) + ((clamp & 1) == 0 ? kTexRepeatU : 0) + ((clamp & 4) == 0 ? kTexRepeatV : 0) + ((tex1 & 0x20) == 0 ? kTexNearest : 0);
-    strange |= q.texture < 0;
-    out.quads.push_back(q), out.strange.push_back(strange ? 1 : 0);
+    if (q.texture < 0) strange |= 8;
+    out.quads.push_back(q), out.strange.push_back(strange);
 }
 
 // orig: (host) the sparkles' 16 slots (sparkles_draw.cpp): the size is the screen's, as it was on the original's picture
@@ -251,7 +253,15 @@ TurningTexture turning_texture(const std::vector<uint32_t>& texels) {
         if (now == nullptr || from == nullptr || to == nullptr || pal == nullptr) continue;
         bool same = true;
         for (uint32_t i = 0; same && i < b.count; i += 61) same = get<uint32_t>(now, 4 * i) == texels[i];
-        if (!same) continue;
+        if (!same) {
+            static int said = 0;  // (a dozen)
+            if (said++ < 12) {
+                uint32_t at = 0;
+                while (at + 1 < b.count && get<uint32_t>(now, 4 * at) == texels[at]) ++at;
+                std::printf("[native surfaces] a texture between two at %x: texel %u is %08x, drawn with %08x\n", b.dst, at, get<uint32_t>(now, 4 * at), texels[at]);
+            }
+            continue;
+        }
         TurningTexture t;
         t.count = b.count, t.turned = b.way, t.from = b.idx0, t.to = b.idx1, t.palette = b.clut;
         uint64_t v = 0xcbf29ce484222325ull ^ b.count;
