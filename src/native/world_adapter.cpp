@@ -632,7 +632,7 @@ void read_terrain(Capture& c, const mrpw::World& w) {
     c.classes.push_back(k);
 }
 
-// The camera of a world-to-clip matrix (GL's: y up, clip w the depth)
+// The camera of a world-to-clip matrix (GL's: y up, clip w the depth, clip z from -w to w), and the depth it writes
 View view_of(const float m[16]) {
     auto row = [&](int r) { return Vec3{m[r], m[4 + r], m[8 + r]}; };
     auto length = [](const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
@@ -646,6 +646,9 @@ View view_of(const float m[16]) {
     v.tan_y = lz / ly;
     const float a = -m[12] / lx, b = -m[13] / ly, c = -m[15] / lz;
     v.eye = {v.right.x * a + v.up.x * b + v.forward.x * c, v.right.y * a + v.up.y * b + v.forward.y * c, v.right.z * a + v.up.z * b + v.forward.z * c};
+    const float scale = (m[2] * z.x + m[6] * z.y + m[10] * z.z) / (lz * lz);  // (clip z is linear in the depth)
+    v.depth = {false, 0.5f * scale + 0.5f, 0.5f * (m[14] - scale * m[15]) / lz};
+    v.rows_up = true;
     return v;
 }
 
@@ -725,8 +728,19 @@ void write_ppm(const std::string& path, int w, int h, const std::vector<uint8_t>
 
 constexpr float kEmpty[4] = {1.0f, 0.0f, 1.0f, 1.0f};  // where no world is
 
-// the game's world, by its own renderer, into a picture of its own
-bool game_picture(int w, int h, const std::function<void()>& draw, std::vector<uint8_t>& out) {
+struct Shot {
+    std::vector<uint8_t> colour;  // R G B A, from the first row down
+    std::vector<float> depth;     // as the depth buffer holds it
+};
+template <class T>
+void turn_over(std::vector<T>& v, size_t row, size_t rows) {  // (the game's pictures have their first row at the bottom)
+    for (size_t y = 0; y < rows / 2; ++y)
+        std::swap_ranges(v.begin() + static_cast<std::ptrdiff_t>(y * row), v.begin() + static_cast<std::ptrdiff_t>((y + 1) * row),
+                         v.begin() + static_cast<std::ptrdiff_t>((rows - 1 - y) * row));
+}
+
+// a picture of its own, of the formats of the game's, that `draw` draws in the game's frame
+bool picture(int w, int h, const std::function<bool()>& draw, Shot& out) {
     evk::GpuImage colour{}, depth{};
     const auto& now = evk::current_target();
     const VkFormat cf = now.color_view != VK_NULL_HANDLE ? now.color_format : evk::color_format();
@@ -736,7 +750,8 @@ bool game_picture(int w, int h, const std::function<void()>& draw, std::vector<u
         return false;
     }
     evk::create_image(uw, uh, cf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, colour);
-    evk::create_image(uw, uh, evk::depth_stencil_format(), VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, depth);
+    evk::create_image(uw, uh, evk::depth_stencil_format(), VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                      VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, depth);
     int vp[4];
     evk::get_viewport(vp);
     evk::end_rendering();
@@ -752,47 +767,44 @@ bool game_picture(int w, int h, const std::function<void()>& draw, std::vector<u
     rt.height = uh;
     evk::push_target(rt, true, kEmpty, true, 1.0f, true, 0);
     evk::set_viewport(0, 0, w, h);
-    draw();
+    const bool ok = draw();
     evk::pop_target();
     evk::set_viewport(vp[0], vp[1], vp[2], vp[3]);
-    out.resize(static_cast<size_t>(w) * h * 4);
-    evk::read_image_rgba(colour, w, h, out.data());
-    for (size_t y = 0, n = static_cast<size_t>(w) * 4; y < static_cast<size_t>(h) / 2; ++y)  // (its rows come from the bottom up)
-        std::swap_ranges(out.begin() + static_cast<std::ptrdiff_t>(y * n), out.begin() + static_cast<std::ptrdiff_t>((y + 1) * n),
-                         out.begin() + static_cast<std::ptrdiff_t>((static_cast<size_t>(h) - 1 - y) * n));
+    const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
+    out.colour.resize(4 * pixels);
+    out.depth.resize(pixels);
+    evk::read_image_rgba(colour, w, h, out.colour.data());
+    evk::read_image_region(depth, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, w, h, 4, out.depth.data(), 0);
+    if (depth.format == VK_FORMAT_D24_UNORM_S8_UINT)
+        for (float& d : out.depth) {
+            uint32_t v;
+            std::memcpy(&v, &d, 4);
+            d = static_cast<float>(v & 0xffffff) / 16777215.0f;
+        }
     evk::destroy_image(colour);
     evk::destroy_image(depth);
-    return true;
+    turn_over(out.colour, 4 * static_cast<size_t>(w), static_cast<size_t>(h));
+    turn_over(out.depth, static_cast<size_t>(w), static_cast<size_t>(h));
+    return ok;
 }
 
-// A picture drawn by the engine: `before` outside the rendering, `draw` in it
-bool picture(int w, int h, std::vector<uint8_t>& out, const std::function<bool()>& before, const std::function<bool()>& draw) {
+// The engine's draws in the game's rendering of now, in the viewport w x h from its corner. `before` outside of it
+bool in_game(int w, int h, const std::function<bool()>& before, const std::function<bool()>& draw) {
     gpu::Device& d = *g_gpu.device;
-    const uint32_t uw = static_cast<uint32_t>(w), uh = static_cast<uint32_t>(h);
-    gpu::Image* colour = d.make_image(gpu::ImageKind::Target, uw, uh, 1, 1);
-    gpu::Image* depth = d.make_image(gpu::ImageKind::Depth, uw, uh, 1, 1);
-    gpu::Buffer* back = d.make_buffer(gpu::BufferKind::Readback, static_cast<uint64_t>(4) * uw * uh);
-    bool ok = colour != nullptr && depth != nullptr && back != nullptr;
+    if (!before()) return false;
+    evk::ensure_rendering();
+    const evk::RenderTarget& rt = evk::current_target();
+    d.begin_external(evk::cmd(), 0, true);
+    bool ok = d.join_rendering(static_cast<uint32_t>(rt.color_format), static_cast<uint32_t>(rt.depth_format),
+                               static_cast<uint32_t>(rt.stencil_view != VK_NULL_HANDLE ? rt.depth_format : VK_FORMAT_UNDEFINED));
     if (ok) {
-        const float far_depth = 0.0f;
-        d.wait_slot(0);
-        d.begin_slot(0);
-        ok = before();
-        d.begin_rendering(colour, depth, kEmpty, &far_depth);
         d.set_viewport(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f);
-        d.set_scissor({0, 0, uw, uh});
-        ok = ok && draw();
-        d.end_rendering();
-        d.read_image(colour, back, 0);
-        d.submit_slot(0);
-        d.wait_slot(0);
-        out.resize(static_cast<size_t>(w) * h * 4);
-        std::memcpy(out.data(), back->ptr, out.size());
+        d.set_scissor({0, 0, static_cast<uint32_t>(w), static_cast<uint32_t>(h)});
+        ok = draw();
+        d.leave_rendering();
     }
-    d.wait_idle();
-    if (back != nullptr) d.destroy(back);
-    if (depth != nullptr) d.destroy(depth);
-    if (colour != nullptr) d.destroy(colour);
+    d.end_external();
+    evk::end_rendering();  // (what the game's renderer knows of the command buffer's state is no longer so: it starts again)
     return ok;
 }
 std::string account(size_t seen, const WorldRenderer::Stats& s) {
@@ -802,7 +814,7 @@ std::string account(size_t seen, const WorldRenderer::Stats& s) {
     return line;
 }
 
-bool engine_picture(Capture& c, int w, int h, const View& view, std::vector<uint8_t>& out, std::string& note) {
+bool engine_picture(Capture& c, int w, int h, const View& view, Shot& out, std::string& note) {
     std::vector<Texture> textures;
     for (const auto& [array, clamp] : c.mesh.textures)
         textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}});
@@ -812,17 +824,20 @@ bool engine_picture(Capture& c, int w, int h, const View& view, std::vector<uint
     if (!g_gpu.renderer->load(level, meshes, note)) return false;
     DrawList list;
     cull_world(level, view, list);
-    const bool ok = picture(w, h, out, [&] {
-        g_gpu.renderer->begin_frame(0, {}, c.wind);
-        return true;
-    }, [&] { return g_gpu.renderer->draw(view, list); });
+    const bool ok = picture(w, h, [&] {
+        return in_game(w, h, [&] {
+            g_gpu.renderer->begin_frame(0, {}, c.wind);
+            return true;
+        }, [&] { return g_gpu.renderer->draw(view, list); });
+    }, out);
     note = account(list.visible, g_gpu.renderer->stats());
     return ok;
 }
 
 // how far apart the two pictures are: the pixels where only one has the world, and how the others' colours differ
-std::string compare(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
-    uint64_t pixels = 0, missing = 0, extra = 0, both = 0, over16 = 0, over48 = 0, sum = 0;
+std::string compare(const Shot& game, const Shot& engine, const View& view) {
+    const std::vector<uint8_t>&a = game.colour, &b = engine.colour;
+    uint64_t pixels = 0, missing = 0, extra = 0, both = 0, over16 = 0, over48 = 0, sum = 0, deep = 0;
     auto empty = [](const uint8_t* p) { return p[0] == 255 && p[1] == 0 && p[2] == 255; };
     for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4, ++pixels) {
         const bool ea = empty(&a[i]), eb = empty(&b[i]);
@@ -830,6 +845,9 @@ std::string compare(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b
         extra += ea && !eb;
         if (ea || eb) continue;
         ++both;
+        // (how far each thinks the thing is: more than a thousandth of the way apart)
+        const float za = view.depth.offset / (game.depth[i / 4] - view.depth.scale), zb = view.depth.offset / (engine.depth[i / 4] - view.depth.scale);
+        deep += std::fabs(za - zb) > 0.001f * std::fabs(za);
         int most = 0;
         for (size_t c = 0; c < 3; ++c) {
             const int d = std::abs(a[i + c] - b[i + c]);
@@ -841,17 +859,17 @@ std::string compare(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b
     }
     auto share = [](uint64_t n, uint64_t of) { return of == 0 ? 0.0 : 100.0 * static_cast<double>(n) / static_cast<double>(of); };
     char line[240];
-    std::snprintf(line, sizeof line, "only the game's %.3f %%, only the engine's %.3f %%; where both: mean difference %.2f of 255, over 16 %.2f %%, over 48 %.2f %%",
+    std::snprintf(line, sizeof line, "only the game's %.3f %%, only the engine's %.3f %%; where both: mean difference %.2f of 255, over 16 %.2f %%, over 48 %.2f %%, another depth %.2f %%",
                   share(missing, pixels), share(extra, pixels), both == 0 ? 0.0 : static_cast<double>(sum) / (3.0 * static_cast<double>(both)), share(over16, both),
-                  share(over48, both));
+                  share(over48, both), share(deep, both));
     return line;
 }
-void report(const char* what, uint64_t frame, int level, int w, int h, const std::string& note, const std::vector<uint8_t>* game, const std::vector<uint8_t>* engine) {
+void report(const char* what, uint64_t frame, int level, int w, int h, const std::string& note, const View& view, const Shot* game, const Shot* engine) {
     const std::string name = std::string("native_") + what + "_" + std::to_string(frame);
-    if (game != nullptr) write_ppm(name + "_game.ppm", w, h, *game);
-    if (engine != nullptr) write_ppm(name + "_engine.ppm", w, h, *engine);
+    if (game != nullptr) write_ppm(name + "_game.ppm", w, h, game->colour);
+    if (engine != nullptr) write_ppm(name + "_engine.ppm", w, h, engine->colour);
     std::printf("[native %s] frame %llu, level %d, %dx%d: %s\n", what, static_cast<unsigned long long>(frame), level, w, h, note.c_str());
-    if (game != nullptr && engine != nullptr) std::printf("[native %s] frame %llu: %s\n", what, static_cast<unsigned long long>(frame), compare(*game, *engine).c_str());
+    if (game != nullptr && engine != nullptr) std::printf("[native %s] frame %llu: %s\n", what, static_cast<unsigned long long>(frame), compare(*game, *engine, view).c_str());
     std::fflush(stdout);
 }
 
@@ -1027,8 +1045,8 @@ void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&texture
     c.zones.assign(256, 0);
     for (uint32_t i = 0; i < 128; ++i) c.zones[i] = static_cast<uint8_t>(rb(OV(0x00173d00u) + i));
     c.zones[255] = 0xff;
-    const uint32_t w = OV(0x001c3ff0u);  // (mrp_world_static.cpp instance_rows)
-    c.wind = {static_cast<float>(ru(OV(0x0015f3f8u)) & 511), rf(w), rf(w + 16), rf(w + 8), rf(w + 12), rf(w + 4), rf(w + 28), std::sqrt(std::max(0.0f, rf(w + 20)))};
+    const uint32_t w = OV(0x001c3ff0u);  // (mrp_world_static.cpp instance_rows; its table is a sine turned over)
+    c.wind = {static_cast<float>(ru(OV(0x0015f3f8u)) & 511), rf(w), rf(w + 16), rf(w + 8), rf(w + 12), -rf(w + 4), rf(w + 28), std::sqrt(std::max(0.0f, rf(w + 20)))};
     c.near_z = rf(OV(0x0016cae0u)) * kUnit;
     for (uint32_t i = 0; i < 4; ++i) c.fog[i] = rf(OV(0x0016cc60u) + 4 * i) / 255.0f;
     c.ready = true;
@@ -1053,14 +1071,17 @@ void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const s
         view.fog_near_clear = c.fog[2];
         view.fog_far_clear = c.fog[3];
     }
-    std::vector<uint8_t> game, engine;
+    Shot game, engine;
     std::string note = "out of memory";
-    const bool have_game = game_picture(w, h, game_draw, game);
+    const bool have_game = picture(w, h, [&] {
+        game_draw();
+        return true;
+    }, game);
     const bool have_engine = upload(c) && engine_picture(c, w, h, view, engine, note);
     g_gpu.device->wait_idle();
     for (TexArray& a : c.mesh.arrays)
         if (a.image != nullptr) g_gpu.device->destroy(a.image);
-    report("world", c.frame, c.level, w, h, note, have_game ? &game : nullptr, have_engine ? &engine : nullptr);
+    report("world", c.frame, c.level, w, h, note, view, have_game ? &game : nullptr, have_engine ? &engine : nullptr);
     g_last = {c.frame, c.level, view};
     g_last.view.zones = {};
 }
@@ -1091,8 +1112,11 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
         const float* r = &in.joints[16 * i];
         joints[i] = {{r[0], r[1], r[2]}, {r[4], r[5], r[6]}, {r[8], r[9], r[10]}, {r[12], r[13], r[14]}};
     }
-    std::vector<uint8_t> game, engine;
-    const bool have_game = game_picture(w, h, game_draw, game);
+    Shot game, engine;
+    const bool have_game = picture(w, h, [&] {
+        game_draw();
+        return true;
+    }, game);
     bool ok = true;
     for (TexArray& a : m.arrays) {
         const uint32_t mips = mips_of(a.w, a.h);
@@ -1118,7 +1142,9 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
         ObjectList list;
         cull_objects(objects, g_last.view, list);
         ok = g_gpu.objects->load({m.vertices, m.indices, m.ranges, m.models, textures}, note) &&
-             picture(w, h, engine, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
+             picture(w, h, [&] {
+                 return in_game(w, h, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
+             }, engine);
         if (ok) {
             char line[240];
             std::snprintf(line, sizeof line, "%zu mobys, %zu models; %s; apart: %u corners without a matrix, %u weights not 1, %u runs of another texture function, %u mobys with "
@@ -1130,7 +1156,7 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
     g_gpu.device->wait_idle();
     for (TexArray& a : m.arrays)
         if (a.image != nullptr) g_gpu.device->destroy(a.image);
-    report("mobys", g_frame, g_last.level, w, h, note, have_game ? &game : nullptr, ok ? &engine : nullptr);
+    report("mobys", g_frame, g_last.level, w, h, note, g_last.view, have_game ? &game : nullptr, ok ? &engine : nullptr);
 }
 
 
