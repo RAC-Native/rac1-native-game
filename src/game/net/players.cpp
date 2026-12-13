@@ -2020,10 +2020,45 @@ void items_shared_check() {
         std::fprintf(stderr, "[items] game frame %llu: two players name one item, moby 0x%08x class %d\n", g.game_frame, found, lh(found + 0xa6));
     s_told = found;
 }
+// (RAC1_MULTIHERO_ANIM_TRACE) each player's animation at each frame of play: the hero's state, its moby's animation words
+// (+0x50..+0x5f), and its pose-override nodes by joint with their values: run against run, what one player's input does to another's
+void anim_trace() {
+    static const bool on = std::getenv("RAC1_MULTIHERO_ANIM_TRACE") != nullptr;
+    if (!on || lw(OV(0x0015f5c4)) != 0) return;
+    auto one = [](int n, const Player* p, uint32_t m) {
+        // (an extra player's bytes: his context's, out of place here; the mobys' are live)
+        auto word = [p](uint32_t a) -> uint32_t {
+            for (size_t i = 0; p != nullptr && i < kCount; ++i)
+                if (g.at[i] != 0 && a >= g.at[i] && a + 4 <= g.at[i] + p->ctx[i].size()) {
+                    uint32_t v;
+                    std::memcpy(&v, p->ctx[i].data() + (a - g.at[i]), 4);
+                    return v;
+                }
+            return lwu(a);
+        };
+        std::printf("[anim] %llu p%d state %d anim", g.game_frame, n, static_cast<int32_t>(word(kHero + 0x2084)));
+        for (uint32_t i = 0x50; i < 0x60; i += 4) std::printf(" %08x", lwu(m + i));
+        int left = 40;  // (a ring ends it)
+        for (uint32_t node = lwu(m + 0x64); node != 0 && left > 0; node = word(node + 8), --left) {
+            std::printf(" | %u", word(node) & 0xffu);
+            for (uint32_t i = 0x10; i < 0x40; i += 4) {
+                const uint32_t v = word(node + i);
+                float f;
+                std::memcpy(&f, &v, 4);
+                std::printf(" %.3f", f);
+            }
+        }
+        std::printf("%s\n", left == 0 ? " RING" : "");
+    };
+    one(1, nullptr, lwu(OV(0x0015ffd8)));
+    for (const Player& p : g.ex)
+        if (p.placed_now()) one(p.number, &p, p.moby);
+}
 void items_check();  // (below)
 void extra_heroes() {
     if (g_item_class_hook != nullptr) items_check();
     items_shared_check();
+    anim_trace();
     vendor_end_check();
     if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
         std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run; %s\n",
