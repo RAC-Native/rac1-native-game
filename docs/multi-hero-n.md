@@ -1682,6 +1682,10 @@ Found on the way, older than this: a guest's menu or Vendor that ends gives play
 which could be inside the drawing of another view; the view's bytes, put back after it, undid half of the exchange. Now it is done
 before a view is drawn (`split_view_hook`).
 
+Vulkan: a frame slot's ring is used again two frames later, and each view is a frame (section 16). Player 2's menu alone is
+drawn, then player 1's picture, then the menu again: the third draw bound the mobys' buffers of the first, written over since,
+and the GPU hung (a crash on the CPU device). `frame_uploaded` (mrp_moby_renderer.cpp) puts them up again in each Vulkan frame.
+
 Testing: `RAC1_MULTIHERO_MENUS_CHECK=1` says the pages the journal missed and what a closed menu leaves changed outside the live
 ranges; `RAC1_MULTIHERO_ITEMS_CHECK=1` the mobys drawn from an item buffer that holds another class; `RAC1_MULTIHERO_MENUS=one`
 is the mirrored menu of before.
