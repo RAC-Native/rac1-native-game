@@ -66,10 +66,12 @@ struct Moby {
     float sub[4];               // the tinted parts' colour
     float centre[3], radius = 0;
     uint64_t alpha = 0, test = 0;
+    bool deferred = false;        // drawn after the drop shadows (it casts one, and is not under it)
     std::vector<MobyRun> runs;
 };
 struct Mobys {
-    std::vector<MobyVertex> vertices;
+    std::function<void(std::vector<MobyVertex>&)> read_vertices;  // all of the game's, when a model not seen yet needs them
+    uint64_t epoch = 0;            // another: the models, vertices and textures are not what they were
     const std::vector<uint32_t>* indices = nullptr;
     const std::vector<mrp::Texture>* textures = nullptr;
     std::vector<float> joints;  // 4 rows of 4 each
@@ -77,6 +79,12 @@ struct Mobys {
 };
 // orig: (host) inside the frame's drawing, after the world's check of the same frame (its camera and fog): the mobys alone
 void check_mobys(const Mobys& mobys, int w, int h, const std::function<void()>& game_draw);
+
+// orig: (host) RAC1_NATIVE_WORLD=draw, after draw() of the same frame: the mobys that are drawn before the drop shadows. False: not
+// drawn, all of them the game's to draw
+bool draw_mobys(const Mobys& mobys, int x, int y, int w, int h);
+// orig: (host) the others, after the shadows; false: nothing drawn now, the rendering as it was
+bool draw_deferred_mobys();
 
 // The engine's device and renderers gone, before the window's Vulkan device
 void shutdown();

@@ -236,6 +236,8 @@ struct Level {
     vk::GpuBuffer vk_ibo{};
 };
 Level g_level;
+uint64_t g_native_epoch = 0;     // how many times the classes were resolved again (native/world_adapter.h, Mobys::epoch)
+bool g_native_scene = false;     // the scene's mobys are the engine's: here only its shadows and the batches of another view
 
 // ---- statistics (reported at the end) ----
 struct Stats {
@@ -1933,6 +1935,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         g_level.by_ptr.clear();
         g_level.miss.clear();
         g_level.guest_gpu.reset();
+        ++g_native_epoch;
         g_level.verts.clear();
         g_level.indices.clear();
         g_level.dirty = true;
@@ -2708,10 +2711,24 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         const VkFormat dfmt = rt_info.depth_view != VK_NULL_HANDLE ? rt_info.depth_format : VK_FORMAT_UNDEFINED;
         const bool has_stencil = rt_info.stencil_view != VK_NULL_HANDLE;
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (g_native_scene) {  // (those before the shadows are drawn)
+            if (!shadows_done) draw_shadows();
+            if (native_world::draw_deferred_mobys()) {
+                vk::ensure_rendering();
+                VkDeviceSize vo = 0;
+                vkCmdBindVertexBuffers(cb, 0, 1, &g_level.vk_vbo.buffer, &vo);
+                vkCmdBindIndexBuffer(cb, g_level.vk_ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
+                bind_light();
+                have = false;
+            }
+        }
+#endif
         for (const Batch& b : F.batches) {
             const Key& k = b.key;
             if (k.caster_only) continue;
             if (k.rt != rt) continue;
+            if (g_native_scene && !k.own_view) continue;
             if (rt == 0) own_view(k.own_view);
             if (!shadows_done && k.deferred) draw_shadows();
             {
@@ -3422,17 +3439,20 @@ namespace {
 void native_mobys(native_world::Mobys& out) {
     const Frame& F = g_frame;
     const MrpFrame& f = mrp_scene_draw();
-    for (const GpuVertex& g : g_level.verts) {
-        native_world::MobyVertex v{};
-        const float* ta = &F.normals[2 * (g.normal & 0xff)];
-        const float* te = &F.normals[2 * (g.normal >> 8)];
-        v.normal[0] = ta[0] * te[0], v.normal[1] = ta[1] * te[0], v.normal[2] = te[1];
-        for (int i = 0; i < 3; ++i) v.pos[i] = g.pos[i], v.joint[i] = g.joint[i], v.weight[i] = static_cast<float>(g.weight[i]) / 256.0f;
-        v.joints = g.n;
-        v.u = static_cast<float>(g.uv[0]) / 4096.0f, v.v = static_cast<float>(g.uv[1]) / 4096.0f;
-        std::memcpy(&v.rgba, g.rgba, 4);
-        out.vertices.push_back(v);
-    }
+    out.read_vertices = [](std::vector<native_world::MobyVertex>& to) {
+        for (const GpuVertex& g : g_level.verts) {
+            native_world::MobyVertex v{};
+            const float* ta = &g_frame.normals[2 * (g.normal & 0xff)];
+            const float* te = &g_frame.normals[2 * (g.normal >> 8)];
+            v.normal[0] = ta[0] * te[0], v.normal[1] = ta[1] * te[0], v.normal[2] = te[1];
+            for (int i = 0; i < 3; ++i) v.pos[i] = g.pos[i], v.joint[i] = g.joint[i], v.weight[i] = static_cast<float>(g.weight[i]) / 256.0f;
+            v.joints = g.n;
+            v.u = static_cast<float>(g.uv[0]) / 4096.0f, v.v = static_cast<float>(g.uv[1]) / 4096.0f;
+            std::memcpy(&v.rgba, g.rgba, 4);
+            to.push_back(v);
+        }
+    };
+    out.epoch = g_native_epoch << 16 ^ static_cast<uint64_t>(static_cast<uint32_t>(g_level.id)) ^ reinterpret_cast<uintptr_t>(g_level.textures.data()) << 20;
     out.indices = &g_level.indices;
     out.textures = &g_level.textures;
     for (const MrpMat4& j : F.joints_all)
@@ -3460,6 +3480,7 @@ void native_mobys(native_world::Mobys& out) {
             o.radius = F.part_rad[ref.part];
             o.alpha = ref.alpha;
             o.test = ref.test;
+            o.deferred = m.deferred;
         }
         for (const Run& run : pg.runs) {
             const PrimInfo& pi = run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size() ? pg.prims[static_cast<size_t>(run.prim)] : cur;
@@ -3500,7 +3521,15 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
         if (vk::is_active()) vk::set_viewport(vp->x, vp->y, vp->w, vp->h);
         else glViewport(vp->x, vp->y, vp->w, vp->h);
     }
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (native_world::drawing() && vp != nullptr && g_frame.mode == 0 && !g_mrp_moby_keep_scissor && !mrp_lighting_active()) {
+        native_world::Mobys mobys;
+        native_mobys(mobys);
+        g_native_scene = native_world::draw_mobys(mobys, vp->x, vp->y, vp->w, vp->h);
+    }
+#endif
     draw_batches(win_w, win_h, vp, true);
+    g_native_scene = false;
     if (g_env_prof) {
         if (g_env_prof_finish) {
             if (vk::is_active()) vk::wait_idle();

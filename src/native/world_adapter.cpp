@@ -61,7 +61,8 @@ const uint32_t kSpvObjectVert[] = {
 #include <native_world/object.vert.inc>
 };
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
-constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);
+constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
+constexpr int kUploadSlot = kSlots;
 
 uint32_t g_outside = 0, g_outside_at = 0;  // reads past the game's memory in this capture (0 in their place), the first one's address
 uint32_t ru(uint32_t a) {
@@ -679,7 +680,7 @@ bool start_gpu() {
     std::string error = "no device";
     static std::mutex queue;  // (the device wants one; the window's renderer submits from this same thread)
     g_gpu.device = evk::create_gpu_device(evk::gpu_context_from_rac_vk(&queue));
-    if (g_gpu.device == nullptr || !g_gpu.device->init(table, kSlots, error)) {
+    if (g_gpu.device == nullptr || !g_gpu.device->init(table, kSlots + 1, error)) {
         std::fprintf(stderr, "[native world] %s\n", error.c_str());
         g_gpu.device.reset();
         g_gpu.failed = true;
@@ -701,8 +702,7 @@ gpu::Image* make_array(uint32_t w, uint32_t h, uint32_t layers, uint32_t mips, c
         return nullptr;
     }
     std::memcpy(staging->ptr, px.data(), px.size() * 4);
-    d.wait_slot(0);
-    d.begin_slot(0);
+    d.begin_slot(kUploadSlot);
     uint64_t at = 0;
     for (uint32_t layer = 0; layer < layers; ++layer)
         for (uint32_t l = 0; l < mips; ++l) {
@@ -710,8 +710,8 @@ gpu::Image* make_array(uint32_t w, uint32_t h, uint32_t layers, uint32_t mips, c
             at += static_cast<uint64_t>(4) * (w >> l) * (h >> l);
         }
     d.sample(image);
-    d.submit_slot(0);
-    d.wait_slot(0);
+    d.submit_slot(kUploadSlot);
+    d.wait_slot(kUploadSlot);
     d.destroy(staging);
     return image;
 }
@@ -942,14 +942,14 @@ Tex moby_texture(MobyMeshes& m, const std::vector<mrp::Texture>& all, int index,
     if (!fresh) return it->second;
     const uint32_t w = index < 0 ? 8 : all[static_cast<size_t>(index)].width, h = index < 0 ? 8 : all[static_cast<size_t>(index)].height;
     size_t a = 0;
-    while (a < m.arrays.size() && (m.arrays[a].w != w || m.arrays[a].h != h)) ++a;
+    while (a < m.arrays.size() && (m.arrays[a].w != w || m.arrays[a].h != h || m.arrays[a].image != nullptr)) ++a;  // (one already made takes no more layers)
     if (a == m.arrays.size()) m.arrays.push_back({w, h, {}, nullptr});
     it->second = {static_cast<int>(a), static_cast<uint32_t>(m.arrays[a].textures.size()), index < 0 || !alpha || opaque(all[static_cast<size_t>(index)])};
     m.arrays[a].textures.push_back({alpha ? 0 : kNoAlpha, static_cast<size_t>(static_cast<int64_t>(index))});
     return it->second;
 }
 
-uint32_t moby_model(MobyMeshes& m, const Mobys& in, const Moby& mb) {
+uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex>& vertices, const Moby& mb) {
     struct Part {
         std::vector<uint32_t> indices;
         Surface surface;
@@ -971,7 +971,7 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const Moby& mb) {
             bool ok = true;
             for (uint32_t k = 0; k < 3; ++k) {
                 const uint32_t at = (*in.indices)[i + k];
-                const MobyVertex& v = in.vertices[at];
+                const MobyVertex& v = vertices[at];
                 if (v.joints == 0) {
                     ok = false;
                     ++m.no_matrix;
@@ -1009,6 +1009,48 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const Moby& mb) {
     }
     m.models.push_back(mesh);
     return static_cast<uint32_t>(m.models.size() - 1);
+}
+
+bool same_runs(const std::vector<MobyRun>& a, const std::vector<MobyRun>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const MobyRun& x, const MobyRun& y) {
+        return x.first_index == y.first_index && x.count == y.count && x.texture == y.texture && x.tinted == y.tinted;
+    });
+}
+
+// The images of the arrays that have none yet. False: no memory
+bool moby_images(MobyMeshes& m, const std::vector<mrp::Texture>& all) {
+    for (TexArray& a : m.arrays) {
+        if (a.image != nullptr) continue;
+        const uint32_t mips = mips_of(a.w, a.h);
+        std::vector<uint32_t> px;
+        for (const auto& [flag, index] : a.textures) {
+            const size_t at = px.size();
+            if (static_cast<int64_t>(index) < 0) {
+                for (uint32_t l = 0; l < mips; ++l) px.insert(px.end(), static_cast<size_t>(a.w >> l) * (a.h >> l), 0xff808080u);
+            } else {
+                add_texels(all[index], a.w, a.h, mips, m.levels[static_cast<int>(index)], px);
+            }
+            if (flag == kNoAlpha)
+                for (size_t q = at; q < px.size(); ++q) px[q] |= 0xff000000u;
+        }
+        a.image = make_array(a.w, a.h, static_cast<uint32_t>(a.textures.size()), mips, px);
+        if (a.image == nullptr) return false;
+    }
+    return true;
+}
+bool load_mobys(const MobyMeshes& m, std::string& error) {
+    std::vector<Texture> textures;
+    for (const auto& [array, cu, cv, linear] : m.textures)
+        textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv)}});
+    return g_gpu.objects->load({m.vertices, m.indices, m.ranges, m.models, textures}, error);
+}
+std::vector<Placement> moby_joints(const Mobys& in) {
+    std::vector<Placement> joints(in.joints.size() / 16);
+    for (size_t i = 0; i < joints.size(); ++i) {
+        const float* r = &in.joints[16 * i];
+        joints[i] = {{r[0], r[1], r[2]}, {r[4], r[5], r[6]}, {r[8], r[9], r[10]}, {r[12], r[13], r[14]}};
+    }
+    return joints;
 }
 
 // The skinning's colour is the low 16 bits of a float whose constant term is a power of two: in units of 1/128 of the vertex' colour
@@ -1139,6 +1181,7 @@ struct Live {
     uint64_t drawn = ~0ull;       // the window's frame of the last draw
     bool loaded = false, failed = false;  // given to the renderer; the renderer would not have it
     WorldLevel made;
+    View view;                    // of the last draw (its zones: the capture's)
     std::vector<uint32_t> raw;    // the colours as the game has them (Capture::colours: as they are drawn)
     std::vector<uint32_t> relit;  // in Capture::sources: changed since the last draw
     DrawList list;
@@ -1237,6 +1280,7 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
         l.colours += s.n;
     }
     l.relit.clear();
+    l.view = view;
     const int slot = static_cast<int>(evk::frame_index());
     l.drawn = evk::frame_number();
     const bool ok = in_game({x, y, w, h}, slot, true, [&] {
@@ -1307,55 +1351,29 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
     MobyMeshes m;
     std::vector<Object> objects;
     std::map<std::pair<const void*, size_t>, std::vector<std::pair<const Moby*, uint32_t>>> made;  // the same runs of the same model: one
-    const auto same = [](const std::vector<MobyRun>& a, const std::vector<MobyRun>& b) {
-        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const MobyRun& x, const MobyRun& y) {
-            return x.first_index == y.first_index && x.count == y.count && x.texture == y.texture && x.tinted == y.tinted;
-        });
-    };
+    std::vector<MobyVertex> vertices;
+    in.read_vertices(vertices);
     uint32_t blends = 0, tests = 0;
     for (const Moby& mb : in.mobys) {
         auto& list = made[{mb.model, mb.runs.size()}];
-        auto it = std::find_if(list.begin(), list.end(), [&](const auto& k) { return same(k.first->runs, mb.runs); });
-        if (it == list.end()) it = list.insert(list.end(), {&mb, moby_model(m, in, mb)});
+        auto it = std::find_if(list.begin(), list.end(), [&](const auto& k) { return same_runs(k.first->runs, mb.runs); });
+        if (it == list.end()) it = list.insert(list.end(), {&mb, moby_model(m, in, vertices, mb)});
         objects.push_back(moby_object(mb, it->second));
         blends += (mb.alpha & 0xff) != 0x44;          // (not the mix by alpha)
         tests += (mb.test & 0x3fff) != 0x360b;        // (not "opaque from 0x60, else the colour alone")
     }
-    std::vector<Placement> joints(in.joints.size() / 16);
-    for (size_t i = 0; i < joints.size(); ++i) {
-        const float* r = &in.joints[16 * i];
-        joints[i] = {{r[0], r[1], r[2]}, {r[4], r[5], r[6]}, {r[8], r[9], r[10]}, {r[12], r[13], r[14]}};
-    }
+    const std::vector<Placement> joints = moby_joints(in);
     Shot game, engine;
     const bool have_game = picture(w, h, [&] {
         game_draw();
         return true;
     }, game);
-    bool ok = true;
-    for (TexArray& a : m.arrays) {
-        const uint32_t mips = mips_of(a.w, a.h);
-        std::vector<uint32_t> px;
-        for (const auto& [flag, index] : a.textures) {
-            const size_t at = px.size();
-            if (static_cast<int64_t>(index) < 0) {
-                for (uint32_t l = 0; l < mips; ++l) px.insert(px.end(), static_cast<size_t>(a.w >> l) * (a.h >> l), 0xff808080u);
-            } else {
-                add_texels((*in.textures)[index], a.w, a.h, mips, m.levels[static_cast<int>(index)], px);
-            }
-            if (flag == kNoAlpha)
-                for (size_t q = at; q < px.size(); ++q) px[q] |= 0xff000000u;
-        }
-        a.image = make_array(a.w, a.h, static_cast<uint32_t>(a.textures.size()), mips, px);
-        ok = ok && a.image != nullptr;
-    }
+    bool ok = moby_images(m, *in.textures);
     std::string note = "out of memory";
     if (ok) {
-        std::vector<Texture> textures;
-        for (const auto& [array, cu, cv, linear] : m.textures)
-            textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv)}});
         ObjectList list;
         cull_objects(objects, g_last.view, list);
-        ok = g_gpu.objects->load({m.vertices, m.indices, m.ranges, m.models, textures}, note) &&
+        ok = load_mobys(m, note) &&
              picture(w, h, [&] {
                  return in_game({0, 0, w, h}, 0, true, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
              }, engine);
@@ -1374,11 +1392,104 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
 }
 
 
+namespace {
+// The mobys' models as the renderer has them: each made once, the first time one is drawn (RAC1_NATIVE_WORLD=draw)
+struct LiveMobys {
+    uint64_t epoch = ~0ull;
+    bool failed = false;
+    MobyMeshes meshes;
+    std::map<std::pair<const void*, size_t>, std::vector<std::pair<std::vector<MobyRun>, uint32_t>>> made;
+    std::vector<Object> objects;  // of this frame: those before the shadows, then the others
+    std::vector<Placement> joints;
+    ObjectList list[2];
+    Rect4 at{};
+    int slot = 0;
+    uint64_t frames = 0, loads = 0;
+    double ms = 0;
+} g_mobys;
+void drop_mobys() {
+    for (TexArray& a : g_mobys.meshes.arrays)
+        if (a.image != nullptr) g_gpu.device->destroy(a.image);
+    g_mobys.meshes = MobyMeshes{};
+    g_mobys.made.clear();
+}
+uint32_t* model_of(LiveMobys& l, const Moby& mb) {
+    for (auto& [runs, model] : l.made[{mb.model, mb.runs.size()}])
+        if (same_runs(runs, mb.runs)) return &model;
+    return nullptr;
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
+    LiveMobys& l = g_mobys;
+    if (g_live.drawn != evk::frame_number() || in.indices == nullptr || in.textures == nullptr) return false;  // (the world is the game's)
+    const auto start = std::chrono::steady_clock::now();
+    if (l.epoch != in.epoch) {
+        g_gpu.device->wait_idle();
+        drop_mobys();
+        l.epoch = in.epoch;
+        l.failed = false;
+    }
+    if (l.failed) return false;
+    std::vector<MobyVertex> vertices;
+    bool more = false;
+    for (const Moby& mb : in.mobys) {
+        if (model_of(l, mb) != nullptr) continue;
+        if (vertices.empty()) in.read_vertices(vertices);
+        l.made[{mb.model, mb.runs.size()}].push_back({mb.runs, moby_model(l.meshes, in, vertices, mb)});
+        more = true;
+    }
+    if (more) {
+        std::string note = "out of memory";
+        ++l.loads;
+        if (!moby_images(l.meshes, *in.textures) || !load_mobys(l.meshes, note)) {
+            l.failed = true;
+            std::fprintf(stderr, "[native mobys] the game's to draw: %s\n", note.c_str());
+            return false;
+        }
+    }
+    l.objects.clear();
+    size_t first = 0;
+    for (const bool deferred : {false, true}) {
+        for (const Moby& mb : in.mobys)
+            if (mb.deferred == deferred) l.objects.push_back(moby_object(mb, *model_of(l, mb)));
+        if (!deferred) first = l.objects.size();
+    }
+    l.joints = moby_joints(in);
+    const std::span<const Object> all(l.objects);
+    cull_objects(all.first(first), g_live.view, l.list[0]);
+    cull_objects(all.subspan(first), g_live.view, l.list[1]);
+    for (uint32_t& i : l.list[1].items) i += static_cast<uint32_t>(first);
+    l.at = {x, y, w, h};
+    l.slot = static_cast<int>(evk::frame_index());
+    const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.objects->begin_frame(l.slot, l.objects, l.joints); },
+                            [&] { return g_gpu.objects->draw(g_live.view, l.list[0]); });
+    if (!ok) l.list[1] = ObjectList{};
+    l.ms += ms_since(start);
+    if (++l.frames % 600 == 0) {
+        std::printf("[native mobys] %llu frames drawn, the models loaded %llu times; %.3f ms a frame; now %zu mobys, %zu models\n", static_cast<unsigned long long>(l.frames),
+                    static_cast<unsigned long long>(l.loads), l.ms / 600, l.objects.size(), l.meshes.models.size());
+        l.ms = 0;
+    }
+    return ok;
+}
+
+// orig: (host) see world_adapter.h
+bool draw_deferred_mobys() {
+    LiveMobys& l = g_mobys;
+    if (l.list[1].items.empty()) return false;
+    in_game(l.at, l.slot, false, [] { return true; }, [&] { return g_gpu.objects->draw(g_live.view, l.list[1]); });
+    l.list[1] = ObjectList{};
+    return true;
+}
+
 // orig: (host) see world_adapter.h
 void shutdown() {
     if (g_gpu.device != nullptr) {
         g_gpu.device->wait_idle();
         drop_textures(g_live.cap);
+        drop_mobys();
     }
     g_live = Live{};
     g_gpu.objects.reset();
