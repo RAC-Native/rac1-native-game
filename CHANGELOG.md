@@ -17,6 +17,14 @@ What changed in each release. Releases are source only: you build the game with 
   menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
 
 ### Fixes
+- **The Hologuise trick at Rilgar's race works again** (#193). Starting the hoverboard race in the Hologuise took
+  Ratchet off the board in the original game; the 1.02 Gameplay option (on by default) kept him on it, which closed the
+  trick. That change is now its own row, **main menu > Options > Bug Fixes > Hologuise at the Race**, off by default:
+  the original behaviour unless you turn it on.
+- **New row: Options > Bug Fixes > Final Boss Music** (off by default). With the North American disc's data the last fight's own
+  song never starts and Veldin's music goes on (the zone that starts it sits on the wrong edge of the first arena; both
+  PAL discs moved it). With the row on, the PAL zone is used.
+- **The credits show their pictures again** (#156): they were drawn as text on black, in OpenGL and Vulkan.
 - **Water Reflections Medium: no more bright, flickering patches on the far sea** (#176), Pokitaru's most of all. The planar
   view's sky keeps the last sky layer's alpha (0 over the haze above the horizon, partial between the clouds), so the water took
   the reflected sky there as nothing and added it over the cube map: an over-bright band with a hard edge that changed with the
