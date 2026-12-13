@@ -254,7 +254,7 @@ struct Builder {
         const uint32_t first = static_cast<uint32_t>(vertices.size());
         for (int k = 0; k < 4; ++k) {
             Vertex v;
-            v.pos = {corner[k][0], corner[k][1], corner[k][2] + up};
+            v.pos = {corner[k][0] * kUnit, corner[k][1] * kUnit, (corner[k][2] + up) * kUnit};
             v.u = corner[4 + k][0];
             v.v = corner[4 + k][1];
             v.layer = t.layer;
@@ -1124,6 +1124,15 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
     for (TexArray& a : m.arrays)
         if (a.image != nullptr) g_gpu.device->destroy(a.image);
     report("mobys", g_frame, g_last.level, w, h, note, have_game ? &game : nullptr, ok ? &engine : nullptr);
+}
+
+
+// orig: (host) see world_adapter.h
+void shutdown() {
+    if (g_gpu.device != nullptr) g_gpu.device->wait_idle();
+    g_gpu.objects.reset();
+    g_gpu.renderer.reset();
+    g_gpu.device.reset();
 }
 
 }  // namespace rac1::native_world

@@ -68,4 +68,7 @@ struct Mobys {
 // orig: (host) inside the frame's drawing, after the world's check of the same frame (its camera and fog): the mobys alone
 void check_mobys(const Mobys& mobys, int w, int h, const std::function<void()>& game_draw);
 
+// The engine's device and renderers gone, before the window's Vulkan device
+void shutdown();
+
 }  // namespace rac1::native_world

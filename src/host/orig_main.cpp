@@ -5021,6 +5021,9 @@ int main(int argc, char** argv) {
         last_shown.vk_reset();
         g_scene_pic.vk_reset();
         movie_picture.vk_reset();
+#ifdef RAC1_HAS_NATIVE_WORLD
+        rac1::native_world::shutdown();
+#endif
         rac1::vk::shutdown();
     }
     rac1::rumble::shutdown();
