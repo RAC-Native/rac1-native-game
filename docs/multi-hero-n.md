@@ -1674,6 +1674,8 @@ tell (the first time, and after a screen of the memory card's).
   buffers, and the Weapons page decompressed nothing.
 - **Our own pictures** (PC+, PAD ..) are not packed, which the host notes by buffer: each menu has its note
   (`advanced_pictures_menu`), as the menus share the buffers' addresses.
+- **The views are drawn** with the menu in memory first, then each layer: a layer's frame replaces what the drawers hold of the
+  first's (players 3 and 4: one's view showed another's menu).
 - **Player 1's menu** takes the place in memory when he opens it: Save, Load, Quit are the game's own, and leaving the game closes
   every menu.
 - Over the network the menu is the one shared menu of before.

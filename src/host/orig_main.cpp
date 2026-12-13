@@ -5260,9 +5260,12 @@ int main(int argc, char** argv) {
                 g_split.take(1, views, cur.w, cur.h);
                 static FrameDraw split_fd;
                 // (each player's own menu over his view's picture, the picture alone for a player with none: multi-hero-n.md 21.4.
-                // Over the network, the same menu in every view)
-                for (int v = 1; v <= views && split_menu; ++v) {
+                // Over the network, the same menu in every view. The menu in memory before the layers: preparing a layer's
+                // frame replaces what the drawers hold of `cur`, and a view of `cur` after it showed the layer's menu)
+                for (int i = 0; i < 2 * views && split_menu; ++i) {
+                    const int v = i % views + 1;
                     const int kind = rac1::g_split_menu_kind_hook != nullptr ? rac1::g_split_menu_kind_hook(v) : 1;
+                    if ((kind == 2) != (i >= views)) continue;
                     if (v == 1 && kind == 1) continue;  // (drawn)
                     g_split_menu_view = v;
                     if (kind == 2) {
@@ -5281,7 +5284,7 @@ int main(int argc, char** argv) {
                             continue;
                         }
                     }
-                    if (kind == 1) {
+                    if (kind == 1) {  // (before any layer: above)
                         draw(cur);
                     } else {
                         if (rac1::vk::is_active()) rac1::vk::begin_view_frame(cur.w, cur.h, 0.0f, 0.0f, 0.0f, 1.0f);
