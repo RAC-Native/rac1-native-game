@@ -920,6 +920,14 @@ View view_for(const Capture& c, const float view_proj[16], uint32_t fog_colour) 
     }
     return view;
 }
+// The mobys' program takes the same line up to a colour whole (min(.., 255), micro 0x22d), where the world's stops at the level's nearest
+View view_for_mobys(const Capture& c, View view) {
+    if (c.fog[0] < 0.0f) {
+        view.fog_near = (1.0f - c.fog[1]) / c.fog[0];
+        view.fog_near_clear = 1.0f;
+    }
+    return view;
+}
 
 bool engine_picture(Capture& c, int w, int h, const View& view, Shot& out, std::string& note) {
     const std::vector<Texture> textures = textures_of(c);
@@ -1191,7 +1199,11 @@ const uint8_t* bytes(uint32_t a, uint32_t n) {
 struct Sum {
     uint64_t v = 0xcbf29ce484222325ull;
     bool good = true;  // all of it in the game's memory
-    void add(uint64_t x) { v = (v ^ x) * 0x9e3779b97f4a7c15ull, v ^= v >> 29; }
+    std::vector<uint64_t>* words = nullptr;  // all it took, when asked why a level is read again
+    void add(uint64_t x) {
+        if (words != nullptr) words->push_back(x);
+        v = (v ^ x) * 0x9e3779b97f4a7c15ull, v ^= v >> 29;
+    }
     void add(uint32_t a, uint32_t n) {
         const uint8_t* p = bytes(a, n);
         add(a);
@@ -1208,10 +1220,26 @@ struct Sum {
 };
 // What the captured classes, places and chunks are made from: the same sum, the same level. 0: no level in memory (what a flight's
 // scene leaves in the tables may be anything: left at the first thing that cannot be a level's)
+// (RAC1_NATIVE_WORLD_WHY=1: the words of the last sum and where its parts start, ties, shrubs, terrain)
+struct Why {
+    const bool on = std::getenv("RAC1_NATIVE_WORLD_WHY") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_WORLD_WHY")) != 0;
+    std::vector<uint64_t> words, before;
+    size_t shrubs = 0, terrain = 0;
+    void say() const {
+        size_t n = 0, first = 0;
+        for (size_t i = 0; i < std::min(words.size(), before.size()); ++i)
+            if (words[i] != before[i] && n++ == 0) first = i;
+        const bool t = first >= terrain, s = first >= shrubs;
+        std::printf("[native world] frame %llu: read again for %zu words of %zu (before: %zu), the first %zu of the %s: %016llx, was %016llx\n", static_cast<unsigned long long>(g_frame), n,
+                    words.size(), before.size(), first - (t ? terrain : s ? shrubs : 0), t ? "terrain" : s ? "shrubs" : "ties", n != 0 ? static_cast<unsigned long long>(words[first]) : 0,
+                    n != 0 ? static_cast<unsigned long long>(before[first]) : 0);
+    }
+} g_why;
 uint64_t tables_sum() {
     constexpr uint32_t kMost = 1u << 16;  // (instances: far more than a level has)
     uint32_t things = 0;
     Sum s;
+    if (g_why.on) g_why.before.swap(g_why.words), g_why.words.clear(), s.words = &g_why.words;
     const uint32_t ties = std::min(ru(OV(0x00160fbcu)), 4096u), shrubs = std::min(ru(OV(0x0016048cu)), 4096u);
     s.add(ties | static_cast<uint64_t>(shrubs) << 32);
     for (uint32_t i = 0; i < ties; ++i) {
@@ -1223,6 +1251,7 @@ uint64_t tables_sum() {
         for (uint32_t q = 0; q < n; ++q) s.add(ru(at + 32 * q + 0x10), 0x40);
     }
     const uint32_t data = ru(OV(0x0016049cu));
+    g_why.shrubs = g_why.words.size();
     for (uint32_t i = 0; i < shrubs; ++i) {
         const uint32_t rec = ru(OV(0x001bc030u) + 4 * i), at = ru(rec + 0x18), n = rh(rec + 0x16);
         if (g_outside != 0 || !s.good || (things += n) > kMost) return 0;
@@ -1230,6 +1259,7 @@ uint64_t tables_sum() {
         s.add(at, 32 * n);
         for (uint32_t q = 0; q < n; ++q) s.add(data + 0x40 * rh(at + 32 * q + 0x18), 0x40);
     }
+    g_why.terrain = g_why.words.size();
     s.add(ru(OV(0x00160f4cu)), 64 * std::min(ru(OV(0x00160f50u)), 8192u));
     return g_outside == 0 && s.good ? s.v : 0;
 }
@@ -1245,6 +1275,7 @@ struct Live {
     bool loaded = false, failed = false;  // given to the renderer; the renderer would not have it
     WorldLevel made;
     View view;                    // of the last draw (its zones: the capture's)
+    View view_mobys;
     std::vector<uint32_t> raw;    // the colours as the game has them (Capture::colours: as they are drawn)
     std::vector<uint32_t> relit;  // in Capture::sources: changed since the last draw
     DrawList list;
@@ -1283,6 +1314,7 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
     g_outside = 0;
     const uint64_t sum = tables_sum();
     if (l.world != &world || l.level != level || l.sum != sum) {
+        if (g_why.on && l.level == level) g_why.say();
         if (l.loaded) {
             g_gpu.device->wait_idle();
             drop_textures(l.cap);
@@ -1296,8 +1328,8 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
         l.world = &world, l.level = level, l.sum = sum;
         l.raw = l.cap.colours;
         if (l.cap.ready)
-            std::printf("[native world] frame %llu, level %d: read (%llu so far), %zu things\n", static_cast<unsigned long long>(g_frame), level,
-                        static_cast<unsigned long long>(++l.rebuilds), l.cap.instances.size());
+            std::printf("[native world] frame %llu, level %d: read (%llu so far), %zu things, %.1f ms\n", static_cast<unsigned long long>(g_frame), level,
+                        static_cast<unsigned long long>(++l.rebuilds), l.cap.instances.size(), ms_since(start));
     } else if (l.cap.ready) {
         read_frame(l.cap);
         read_colours(l);
@@ -1373,6 +1405,7 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
     }
     l.relit.clear();
     l.view = view;
+    l.view_mobys = view_for_mobys(l.cap, view);
     const int slot = static_cast<int>(evk::frame_index());
     l.drawn = evk::frame_number();
     const bool ok = in_game({x, y, w, h}, slot, true, [&] {
@@ -1432,7 +1465,7 @@ void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const s
     g_gpu.device->wait_idle();
     drop_textures(c);
     report("world", c.frame, c.level, w, h, note, view, have_game ? &game : nullptr, have_engine ? &engine : nullptr);
-    g_last = {c.frame, c.level, view};
+    g_last = {c.frame, c.level, view_for_mobys(c, view)};
     g_last.view.zones = {};
 }
 
@@ -1550,13 +1583,13 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
     }
     l.joints = moby_joints(in);
     const std::span<const Object> all(l.objects);
-    cull_objects(all.first(first), g_live.view, l.list[0]);
-    cull_objects(all.subspan(first), g_live.view, l.list[1]);
+    cull_objects(all.first(first), g_live.view_mobys, l.list[0]);
+    cull_objects(all.subspan(first), g_live.view_mobys, l.list[1]);
     for (uint32_t& i : l.list[1].items) i += static_cast<uint32_t>(first);
     l.at = {x, y, w, h};
     l.slot = static_cast<int>(evk::frame_index());
     const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.objects->begin_frame(l.slot, l.objects, l.joints); },
-                            [&] { return g_gpu.objects->draw(g_live.view, l.list[0]); });
+                            [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[0]); });
     if (!ok) l.list[1] = ObjectList{};
     l.ms += ms_since(start);
     if (++l.frames % 600 == 0) {
@@ -1593,7 +1626,7 @@ bool draw_shadows() {
 bool draw_deferred_mobys() {
     LiveMobys& l = g_mobys;
     if (l.list[1].items.empty()) return false;
-    in_game(l.at, l.slot, false, [] { return true; }, [&] { return g_gpu.objects->draw(g_live.view, l.list[1]); });
+    in_game(l.at, l.slot, false, [] { return true; }, [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[1]); });
     l.list[1] = ObjectList{};
     return true;
 }
