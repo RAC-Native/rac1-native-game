@@ -987,7 +987,7 @@ std::string account(size_t seen, const WorldRenderer::Stats& s) {
 std::vector<Texture> textures_of(const Capture& c) {
     std::vector<Texture> textures;
     for (const auto& [array, clamp] : c.mesh.textures)
-        textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1), 1}});
+        textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}});
     return textures;
 }
 void drop_textures(Capture& c) {
@@ -1205,7 +1205,7 @@ bool moby_images(MobyMeshes& m, const std::vector<mrp::Texture>& all) {
 bool load_mobys(const MobyMeshes& m, std::string& error) {
     std::vector<Texture> textures;
     for (const auto& [array, cu, cv, linear] : m.textures)
-        textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv), 1}});
+        textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv)}});
     return g_gpu.objects->load({m.vertices, m.indices, m.ranges, m.models, textures}, error);
 }
 std::vector<Placement> moby_joints(const Mobys& in) {
@@ -1488,6 +1488,32 @@ bool sky_ready() {
     return s.loaded = true;
 }
 
+// RAC1_NATIVE_PICK=<frame>:<x>,<y> (testing): what is under a point of the picture (0..1, from its top left), by its bounds
+void pick(const Live& l, const View& v) {
+    static const std::array<double, 3> at = [] {
+        std::array<double, 3> a{-1, 0, 0};
+        if (const char* e = std::getenv("RAC1_NATIVE_PICK")) std::sscanf(e, "%lf:%lf,%lf", &a[0], &a[1], &a[2]);
+        return a;
+    }();
+    if (at[0] < 0 || g_frame != static_cast<uint64_t>(at[0])) return;
+    const float sx = (static_cast<float>(at[1]) * 2 - 1) * v.tan_x, sy = (1 - static_cast<float>(at[2]) * 2) * v.tan_y;
+    const Vec3 d{v.forward.x + v.right.x * sx + v.up.x * sy, v.forward.y + v.right.y * sx + v.up.y * sy, v.forward.z + v.right.z * sx + v.up.z * sy};
+    const float n = d.x * d.x + d.y * d.y + d.z * d.z;
+    for (const Group& g : l.list.groups)
+        for (uint32_t i = g.first; i < g.first + g.count; ++i) {
+            const Item& item = l.list.items[i];
+            const WorldInstance& in = l.cap.instances[item.instance];
+            const WorldClass& c = l.cap.classes[g.cls];
+            const Vec3 to{in.bounds.centre.x - v.eye.x, in.bounds.centre.y - v.eye.y, in.bounds.centre.z - v.eye.z};
+            const float along = (to.x * d.x + to.y * d.y + to.z * d.z) / n;
+            const Vec3 off{to.x - d.x * along, to.y - d.y * along, to.z - d.z * along};
+            const float from = std::sqrt(off.x * off.x + off.y * off.y + off.z * off.z);
+            if (along < 0 || from > in.bounds.radius || c.kind == WorldKind::Terrain) continue;
+            std::printf("[native pick] %s class %u instance %u, part %d, depth %.1f, %.2f from its middle of %.2f, morph %.2f alpha %.2f, far from %.1f\n", c.kind == WorldKind::Tie ? "tie" : "shrub", g.cls,
+                        item.instance - c.first_instance, static_cast<int>(g.part), along, from, in.bounds.radius, item.morph, item.alpha, in.far_switch);
+        }
+}
+
 // orig: (host) see world_adapter.h
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour) {
     Live& l = g_live;
@@ -1495,6 +1521,7 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
     const auto start = std::chrono::steady_clock::now();
     const View view = view_for(l.cap, view_proj, fog_colour);
     cull_world(l.made, view, l.list);
+    pick(l, view);
     std::vector<Relit> relit;
     for (const uint32_t i : l.relit) {
         const Capture::Source& s = l.cap.sources[i];
