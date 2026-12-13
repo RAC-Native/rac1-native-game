@@ -4,11 +4,13 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/mrp_lod.h>
+#include <game/render/mrp_shadows.h>
 #include <game/render/render_view.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/gs/gs_emu.h>
 
 #include <rac/scene/object_renderer.h>
+#include <rac/scene/shadow_renderer.h>
 #include <rac/scene/world_cull.h>
 #include <rac/scene/world_renderer.h>
 #include <rac/vk/gpu_vk_device.h>
@@ -60,7 +62,17 @@ const uint32_t kSpvStandInVert[] = {
 const uint32_t kSpvObjectVert[] = {
 #include <native_world/object.vert.inc>
 };
+const uint32_t kSpvShadowVert[] = {
+#include <native_world/shadow.vert.inc>
+};
+const uint32_t kSpvShadowCoverVert[] = {
+#include <native_world/shadow_cover.vert.inc>
+};
+const uint32_t kSpvShadowFrag[] = {
+#include <native_world/shadow.frag.inc>
+};
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
+constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
 constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
 constexpr int kUploadSlot = kSlots;
 
@@ -437,6 +449,7 @@ struct Gpu {
     std::unique_ptr<gpu::Device> device;
     std::unique_ptr<WorldRenderer> renderer;
     std::unique_ptr<ObjectRenderer> objects;
+    std::unique_ptr<ShadowRenderer> shadows;
     bool failed = false;
 } g_gpu;
 
@@ -673,6 +686,9 @@ bool start_gpu() {
         {1 + kTerrainVert, gpu::ShaderStage::Vertex, kSpvTerrainVert, sizeof kSpvTerrainVert},
         {1 + kStandInVert, gpu::ShaderStage::Vertex, kSpvStandInVert, sizeof kSpvStandInVert},
         {kObjectVert, gpu::ShaderStage::Vertex, kSpvObjectVert, sizeof kSpvObjectVert},
+        {kShadowFirst + kShadowVert, gpu::ShaderStage::Vertex, kSpvShadowVert, sizeof kSpvShadowVert},
+        {kShadowFirst + kShadowCoverVert, gpu::ShaderStage::Vertex, kSpvShadowCoverVert, sizeof kSpvShadowCoverVert},
+        {kShadowFirst + kShadowFrag, gpu::ShaderStage::Fragment, kSpvShadowFrag, sizeof kSpvShadowFrag},
     };
     gpu::ShaderTable table;
     table.blobs = blobs;
@@ -688,6 +704,7 @@ bool start_gpu() {
     }
     g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, kSlots);
     g_gpu.objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, kSlots);
+    g_gpu.shadows = std::make_unique<ShadowRenderer>(*g_gpu.device, kShadowFirst, kSlots);
     return true;
 }
 
@@ -1476,6 +1493,28 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
 }
 
 // orig: (host) see world_adapter.h
+bool draw_shadows() {
+    static const bool off = std::getenv("RAC1_NATIVE_SHADOWS") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_SHADOWS")) == 0;
+    MrpShadowFaces f;
+    if (off || !mrp_shadows_faces(f)) return false;
+    // (the GS's blend, (A - B) * C + D: here the darkening's, (its colour - the frame's) * FIX / 128 + the frame's)
+    if ((f.alpha & 0xff) != 0x64) return false;
+    const auto points = [](const std::vector<float>& v) { return std::span(reinterpret_cast<const Vec3*>(v.data()), v.size() / 3); };
+    const auto channel = [&](int shift) { return static_cast<float>(f.rgba >> shift & 255) / 255.0f; };
+    const Shadows s{points(*f.mark), points(*f.unmark), {channel(0), channel(8), channel(16)}, static_cast<float>(f.alpha >> 32 & 255) / 128.0f};
+    const LiveMobys& l = g_mobys;
+    const int x = std::max(l.at.x, 0), y = std::max(l.at.y, 0);
+    const gpu::Rect area{x, y, static_cast<uint32_t>(std::max(l.at.x + l.at.w - x, 0)), static_cast<uint32_t>(std::max(l.at.y + l.at.h - y, 0))};
+    const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.shadows->begin_frame(l.slot, s); }, [&] { return g_gpu.shadows->draw(g_live.view, area); });
+    static uint64_t frames = 0, refused = 0;
+    if (!ok && refused++ == 0) std::fprintf(stderr, "[native shadows] the game's to draw\n");
+    if (ok && ++frames % 600 == 0)
+        std::printf("[native shadows] %llu frames drawn, %llu refused; now %zu faces in, %zu out\n", static_cast<unsigned long long>(frames), static_cast<unsigned long long>(refused),
+                    s.front.size() / 3, s.back.size() / 3);
+    return ok;
+}
+
+// orig: (host) see world_adapter.h
 bool draw_deferred_mobys() {
     LiveMobys& l = g_mobys;
     if (l.list[1].items.empty()) return false;
@@ -1492,6 +1531,7 @@ void shutdown() {
         drop_mobys();
     }
     g_live = Live{};
+    g_gpu.shadows.reset();
     g_gpu.objects.reset();
     g_gpu.renderer.reset();
     g_gpu.device.reset();

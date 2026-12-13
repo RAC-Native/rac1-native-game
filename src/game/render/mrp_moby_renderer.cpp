@@ -2670,7 +2670,12 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         auto draw_shadows = [&] {
             shadows_done = true;
             const glm::mat4 m = world_view_proj();
-            if (!mrp_shadows_draw(glm::value_ptr(m))) return;
+#ifdef RAC1_HAS_NATIVE_WORLD
+            const bool native = g_native_scene && native_world::draw_shadows();
+#else
+            const bool native = false;
+#endif
+            if (!native && !mrp_shadows_draw(glm::value_ptr(m))) return;
             // (Lighting: Original with the occlusion: the shadows' counter left in the stencil the occlusion reads its mobys' marks from -
             // cleared, the mobys after it marking again; those drawn before lose their marks, the world's occlusion on them)
             if (mrp_lighting_vk_ao_marking()) vk::clear_attachments(false, nullptr, false, 1.0f, true, 0u);

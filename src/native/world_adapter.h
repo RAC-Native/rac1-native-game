@@ -83,6 +83,8 @@ void check_mobys(const Mobys& mobys, int w, int h, const std::function<void()>& 
 // orig: (host) RAC1_NATIVE_WORLD=draw, after draw() of the same frame: the mobys that are drawn before the drop shadows. False: not
 // drawn, all of them the game's to draw
 bool draw_mobys(const Mobys& mobys, int x, int y, int w, int h);
+// orig: (host) after draw_mobys(), over what it drew: the frame's drop shadows. False: not drawn, the game's to draw
+bool draw_shadows();
 // orig: (host) the others, after the shadows; false: nothing drawn now, the rendering as it was
 bool draw_deferred_mobys();
 

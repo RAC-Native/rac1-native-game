@@ -439,6 +439,14 @@ void mrp_shadows_snapshot() {
 }
 
 // orig: (host) see mrp_shadows.h
+bool mrp_shadows_faces(MrpShadowFaces& out) {
+    const State& X = g_draw_from_snapshot ? D : S;
+    if (!X.on || !X.captured || !X.have_apply || (X.mark.empty() && X.unmark.empty())) return false;
+    out = {&X.mark, &X.unmark, X.apply_alpha, X.apply_rgba};
+    return true;
+}
+
+// orig: (host) see mrp_shadows.h
 bool mrp_shadows_draw(const float* view_proj) {
     // (a pipelined frame draws what was captured before the next update)
     const State& X = g_draw_from_snapshot ? D : S;
