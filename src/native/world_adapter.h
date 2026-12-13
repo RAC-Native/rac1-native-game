@@ -44,6 +44,7 @@ struct MobyRun {  // triangles of one texture
     bool texture_alpha = true;  // (TCC)
     bool tinted = false;
     uint32_t function = 0;      // (TFX: 0 modulate)
+    uint32_t levels = 4;        // how many of the texture's mips are its own (MXL + 1)
 };
 struct Moby {
     uint32_t moby = 0;          // its address

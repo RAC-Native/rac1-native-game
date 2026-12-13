@@ -3473,6 +3473,7 @@ void native_mobys(native_world::Mobys& out) {
             r.texture_alpha = (pi.word >> 3 & 1) != 0;
             r.tinted = ref.tint;
             r.function = pi.word >> 1 & 3;
+            r.levels = (pi.word >> 22 & 3) + 1;
             out.mobys.back().runs.push_back(r);
         }
         if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur = pg.prims[static_cast<size_t>(pg.last_prim)];

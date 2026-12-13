@@ -6,6 +6,7 @@
 #include <game/render/mrp_lod.h>
 #include <game/render/render_view.h>
 #include <runtime/kernel/ee_memory.h>
+#include <runtime/gs/gs_emu.h>
 
 #include <rac/scene/object_renderer.h>
 #include <rac/scene/world_cull.h>
@@ -14,12 +15,15 @@
 #include <rac/vk/vk_context.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <tuple>
 
@@ -57,7 +61,12 @@ const uint32_t kSpvObjectVert[] = {
 };
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
 
+uint32_t g_outside = 0, g_outside_at = 0;  // reads past the game's memory in this capture (0 in their place), the first one's address
 uint32_t ru(uint32_t a) {
+    if (a >= ee_game_ram_end()) {
+        if (g_outside++ == 0) g_outside_at = a;
+        return 0;
+    }
     const void* p = ee_ram_ptr_read(a & ~3u);
     uint32_t v = 0;
     if (p != nullptr) std::memcpy(&v, p, 4);
@@ -90,6 +99,13 @@ struct TexArray {
     gpu::Image* image = nullptr;
 };
 
+// the levels a texture's registers let the game sample, its MXL + 1 (what the asset has past them is not the texture's)
+uint32_t levels_of(const mrpw::TexturePrim& p) {
+    for (int i = 0; i < p.n && i < 5; ++i)
+        if ((p.ad[i][1] & 0xff) == 0x14 || (p.ad[i][1] & 0xff) == 0x15) return static_cast<uint32_t>(p.ad[i][0] >> 2 & 7) + 1;
+    return kMips;
+}
+
 // (an alpha of 0x78 at full vertex opacity is over the alpha test's 0x60 whatever the sampling mixes)
 bool opaque(const mrp::Texture& t) {
     return std::all_of(t.mips[0].begin(), t.mips[0].end(), [&](uint8_t c) { return t.palette[csm1(c)] >> 24 >= 0x78; });
@@ -98,7 +114,9 @@ bool whole(const mrp::Texture& t) { return t.width != 0 && t.height != 0 && !t.m
 
 struct Builder {
     std::vector<TexArray> arrays;
-    std::vector<Tex> tex[3];  // terrain, ties, shrubs
+    std::vector<mrp::Texture> pictures;  // table 3: the far shrubs', from the GS's memory
+    std::vector<Tex> tex[4];             // terrain, ties, shrubs, pictures
+    std::vector<uint32_t> levels[4];     // how many of their mips are theirs
     std::map<std::pair<int, int>, uint16_t> texture_of;
     std::vector<std::pair<int, int>> textures;  // (array, clamp: bit 0 u, bit 1 v)
     std::vector<Vertex> vertices;
@@ -108,12 +126,26 @@ struct Builder {
     std::vector<Mesh> meshes;
     std::map<std::tuple<int, int, bool>, std::vector<uint32_t>> part;  // a mesh part's triangles by array, clamp, opaque
 
-    void find_textures(const std::vector<mrp::Texture> (&all)[3]) {
+    const std::vector<mrp::Texture>& table(const std::vector<mrp::Texture> (&all)[3], int kind) const { return kind < 3 ? all[kind] : pictures; }
+    void note_levels(int kind, const std::vector<mrpw::TexturePrim>& prims) {
+        for (const mrpw::TexturePrim& p : prims)
+            if (p.texture >= 0 && static_cast<size_t>(p.texture) < levels[kind].size()) {
+                uint32_t& l = levels[kind][static_cast<size_t>(p.texture)];
+                l = std::min(l, levels_of(p));
+            }
+    }
+    void find_textures(const std::vector<mrp::Texture> (&all)[3], const mrpw::World& w) {
+        for (int k = 0; k < 4; ++k) levels[k].assign(table(all, k).size(), kMips);
+        for (const auto& e : w.tfrags) note_levels(0, {e.textures.begin(), e.textures.end()});
+        for (const auto& c : w.ties) note_levels(1, {c.textures.begin(), c.textures.end()});
+        for (const auto& c : w.shrubs)
+            for (const auto& q : c.packets) note_levels(2, q.textures);
         std::map<std::pair<uint32_t, uint32_t>, int> by_size;
-        for (int k = 0; k < 3; ++k) {
-            tex[k].assign(all[k].size(), Tex{});
-            for (size_t i = 0; i < all[k].size(); ++i) {
-                const mrp::Texture& t = all[k][i];
+        for (int k = 0; k < 4; ++k) {
+            const std::vector<mrp::Texture>& from = table(all, k);
+            tex[k].assign(from.size(), Tex{});
+            for (size_t i = 0; i < from.size(); ++i) {
+                const mrp::Texture& t = from[i];
                 if (!whole(t)) continue;
                 const auto [it, fresh] = by_size.insert({{t.width, t.height}, static_cast<int>(arrays.size())});
                 if (fresh) arrays.push_back({t.width, t.height, {}, nullptr});
@@ -213,6 +245,24 @@ struct Builder {
             m.part[lod] = end_part();
         }
         return m;
+    }
+
+    // a far shrub's picture, as the game's record of it gives it (mrp_world_static.cpp variant_stream): `corner` 4 places (x away
+    // from the eye, y across, z up), 4 texture coordinates; `up` what its height is moved by, in heights
+    Mesh::Span picture(int index, const float (&corner)[8][4], float up) {
+        const Tex t = texture(3, index);
+        const uint32_t first = static_cast<uint32_t>(vertices.size());
+        for (int k = 0; k < 4; ++k) {
+            Vertex v;
+            v.pos = {corner[k][0], corner[k][1], corner[k][2] + up};
+            v.u = corner[4 + k][0];
+            v.v = corner[4 + k][1];
+            v.layer = t.layer;
+            vertices.push_back(v);
+        }
+        triangle(t, 3, first, first + 1, first + 2);
+        triangle(t, 3, first + 1, first + 3, first + 2);
+        return end_part();
     }
 
     Mesh shrub(const mrpw::ShrubClass& c) {
@@ -367,6 +417,8 @@ struct Capture {
     std::vector<Placement> placements;
     std::vector<uint32_t> colours;
     std::vector<Box> boxes;
+    std::vector<StandIn> stand_ins;  // by instance (the ties', before the shrubs: none)
+    std::vector<int> picture;        // by shrub class: its far picture (Builder::pictures); -1: none
     std::vector<uint8_t> zones;
     float near_z = 0.1f;
     float fog[4] = {};  // what is left of a colour at depth z: clamp(z * [0] + [1], [3], [2]), of 255
@@ -380,12 +432,13 @@ struct Gpu {
 } g_gpu;
 
 // A texture's mips as R G B A with 255 = 1 for its alpha, added to `out`
-void add_texels(const mrp::Texture& t, uint32_t tw, uint32_t th, uint32_t mips, std::vector<uint32_t>& out) {
+// (`own`: how many of the asset's levels are the texture's)
+void add_texels(const mrp::Texture& t, uint32_t tw, uint32_t th, uint32_t mips, uint32_t own, std::vector<uint32_t>& out) {
     size_t above = 0;
     for (uint32_t l = 0; l < mips; ++l) {
         const uint32_t w = tw >> l, h = th >> l;
         const size_t at = out.size();
-        if (l < t.mips.size() && t.mips[l].size() >= static_cast<size_t>(w) * h) {
+        if (l < own && l < t.mips.size() && t.mips[l].size() >= static_cast<size_t>(w) * h) {
             for (size_t q = 0; q < static_cast<size_t>(w) * h; ++q) {
                 const uint32_t p = t.palette[csm1(t.mips[l][q])];
                 out.push_back((p & 0xffffff) | std::min(255u, (p >> 24) * 2) << 24);
@@ -414,7 +467,47 @@ void read_texels(Capture& c, const std::vector<mrp::Texture> (&all)[3]) {
     for (const TexArray& a : c.mesh.arrays) {
         c.mips.push_back(mips_of(a.w, a.h));
         std::vector<uint32_t>& out = c.texels.emplace_back();
-        for (const auto& [kind, index] : a.textures) add_texels(all[kind][index], a.w, a.h, c.mips.back(), out);
+        for (const auto& [kind, index] : a.textures) add_texels(c.mesh.table(all, kind)[index], a.w, a.h, c.mips.back(), c.mesh.levels[kind][index], out);
+    }
+}
+
+// The far shrubs' pictures: their class's record (+0x1c of it) names them in the GS's memory, which has them since the level's load
+// (8-bit indices, a palette of 256 in CSM1's order; mrp_world_renderer.cpp vram_texture)
+void read_pictures(Capture& c) {
+    const uint32_t count = std::min(ru(OV(0x0016048cu)), 4096u);
+    const uint8_t* vram = gs::local_memory().vram();
+    std::map<std::array<uint64_t, 2>, int> seen;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t rec = ru(ru(OV(0x001bc030u) + 4 * i) + 0x1c);
+        c.picture.push_back(-1);
+        if (rec == 0) continue;
+        uint64_t tex1 = 0, tex0 = 0, mip1 = 0;
+        for (uint32_t q = 1; q < 4; ++q) {
+            const uint64_t v = ru(rec + 16 * q) | static_cast<uint64_t>(ru(rec + 16 * q + 4)) << 32;
+            switch (ru(rec + 16 * q + 8) & 0xff) {
+                case 0x06: case 0x07: tex0 = v; break;
+                case 0x14: case 0x15: tex1 = v; break;
+                case 0x34: case 0x35: mip1 = v; break;
+                default: break;
+            }
+        }
+        const auto [it, fresh] = seen.insert({{tex0, mip1}, static_cast<int>(c.mesh.pictures.size())});
+        c.picture.back() = it->second;
+        if (!fresh) continue;
+        mrp::Texture& t = c.mesh.pictures.emplace_back();
+        if ((tex0 >> 20 & 63) != 0x13 || (tex0 >> 51 & 15) != 0 || (tex0 >> 26 & 15) > 10 || (tex0 >> 30 & 15) > 10) continue;  // (left empty: not drawn)
+        t.width = 1u << (tex0 >> 26 & 15);
+        t.height = 1u << (tex0 >> 30 & 15);
+        const uint32_t palette = static_cast<uint32_t>(tex0 >> 37 & 0x3fff);
+        for (uint32_t e = 0; e < 256; ++e) std::memcpy(&t.palette[e], vram + gs::LocalMemory::addr32(palette, 1, e & 15, e >> 4), 4);
+        const uint32_t levels = std::min(static_cast<uint32_t>(tex1 >> 2 & 7), 3u) + 1;
+        for (uint32_t l = 0; l < levels && (t.width >> l) != 0 && (t.height >> l) != 0; ++l) {
+            const uint32_t at = static_cast<uint32_t>(l == 0 ? tex0 : mip1 >> (20 * (l - 1))) & 0x3fff;
+            const uint32_t width = static_cast<uint32_t>(l == 0 ? tex0 >> 14 : mip1 >> (20 * (l - 1) + 14)) & 63;
+            std::vector<uint8_t>& px = t.mips.emplace_back();
+            for (uint32_t y = 0; y < t.height >> l; ++y)
+                for (uint32_t x = 0; x < t.width >> l; ++x) px.push_back(vram[gs::LocalMemory::addr8(at, width, x, y)]);
+        }
     }
 }
 
@@ -461,6 +554,9 @@ void read_ties(Capture& c, const mrpw::World& w) {
 
 void read_shrubs(Capture& c, const mrpw::World& w) {
     const uint32_t count = std::min(ru(OV(0x0016048cu)), 4096u), data = ru(OV(0x0016049cu)), colours = ru(OV(0x001604a0u));
+    float corner[8][4];
+    for (uint32_t q = 0; q < 32; ++q) corner[q / 4][q % 4] = rf(OV(0x001c2cb0u) + 4 * q);
+    c.stand_ins.resize(c.instances.size());
     for (uint32_t i = 0; i < count; ++i) {
         const uint32_t rec = ru(OV(0x001bc030u) + 4 * i);
         WorldClass k;
@@ -472,9 +568,15 @@ void read_shrubs(Capture& c, const mrpw::World& w) {
         k.has_far = ru(rec + 0x1c) != 0;
         k.mesh = static_cast<uint32_t>(c.mesh.meshes.size());
         c.mesh.meshes.push_back(i < w.shrubs.size() ? c.mesh.shrub(w.shrubs[i]) : Mesh{});
+        const uint32_t far = ru(rec + 0x1c);
+        const float wide = rf(far + 4), high = rf(far + 8), up = rf(far + 12);
+        if (k.has_far && i < c.picture.size() && high != 0.0f)
+            c.mesh.meshes.back().part[static_cast<size_t>(Part::Far)] = c.mesh.picture(c.picture[i], corner, up / high);
         uint32_t at = ru(rec + 0x18);
         for (uint32_t n = 0; n < k.instance_count; ++n, at += 32) {
-            const uint32_t own = rh(at + 0x18);
+            const uint32_t own = rh(at + 0x18), size = ru(data + 0x40 * own + 0x2c);
+            const float scale = rf(data + 0x40 * own + 0x3c) / 4096.0f;
+            c.stand_ins.push_back({wide * static_cast<float>(size & 0xffff) * scale, high * static_cast<float>(size >> 16) * scale, (ru(data + 0x40 * own + 0x1c) & 0xffffff) | 0x80000000u, 0});
             WorldInstance in;
             in.bounds = sphere(at, 1.0f);
             in.distance = rf(at + 0x10);
@@ -558,8 +660,8 @@ bool start_gpu() {
     table.blobs = blobs;
     table.count = std::size(blobs);
     std::string error = "no device";
-    // (no lock for the queue: the window's renderer submits from this thread too)
-    g_gpu.device = evk::create_gpu_device(evk::gpu_context_from_rac_vk(nullptr));
+    static std::mutex queue;  // (the device wants one; the window's renderer submits from this same thread)
+    g_gpu.device = evk::create_gpu_device(evk::gpu_context_from_rac_vk(&queue));
     if (g_gpu.device == nullptr || !g_gpu.device->init(table, 1, error)) {
         std::fprintf(stderr, "[native world] %s\n", error.c_str());
         g_gpu.device.reset();
@@ -650,6 +752,9 @@ bool game_picture(int w, int h, const std::function<void()>& draw, std::vector<u
     evk::set_viewport(vp[0], vp[1], vp[2], vp[3]);
     out.resize(static_cast<size_t>(w) * h * 4);
     evk::read_image_rgba(colour, w, h, out.data());
+    for (size_t y = 0, n = static_cast<size_t>(w) * 4; y < static_cast<size_t>(h) / 2; ++y)  // (its rows come from the bottom up)
+        std::swap_ranges(out.begin() + static_cast<std::ptrdiff_t>(y * n), out.begin() + static_cast<std::ptrdiff_t>((y + 1) * n),
+                         out.begin() + static_cast<std::ptrdiff_t>((static_cast<size_t>(h) - 1 - y) * n));
     evk::destroy_image(colour);
     evk::destroy_image(depth);
     return true;
@@ -698,7 +803,7 @@ bool engine_picture(Capture& c, int w, int h, const View& view, std::vector<uint
         textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}});
     static uint32_t generation = 0;
     const WorldLevel level{c.classes, c.instances, c.placements, c.boxes, ++generation};
-    const WorldMeshes meshes{c.mesh.vertices, c.mesh.terrain, c.mesh.indices, c.mesh.ranges, c.mesh.meshes, textures, {}, c.colours};
+    const WorldMeshes meshes{c.mesh.vertices, c.mesh.terrain, c.mesh.indices, c.mesh.ranges, c.mesh.meshes, textures, c.stand_ins, c.colours};
     if (!g_gpu.renderer->load(level, meshes, note)) return false;
     DrawList list;
     cull_world(level, view, list);
@@ -761,6 +866,7 @@ struct MobyMeshes {
     std::vector<uint32_t> indices;
     std::vector<Range> ranges;
     std::vector<Mesh> models;
+    std::map<int, uint32_t> levels;  // by level texture: how many of its mips are its own
     uint32_t no_matrix = 0, weights = 0, functions = 0;  // what the converter could not take as it is
 };
 constexpr int kNoAlpha = 1 << 20;
@@ -789,6 +895,7 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const Moby& mb) {
     for (const MobyRun& r : mb.runs) {
         const Tex t = moby_texture(m, *in.textures, r.texture, r.texture_alpha);
         if (r.function != 0) ++m.functions;
+        if (const auto [l, first] = m.levels.insert({r.texture, r.levels}); !first) l->second = std::min(l->second, r.levels);
         const std::tuple<int, int, int, int> key{t.array, r.repeat_u ? 0 : 1, r.repeat_v ? 0 : 1, r.linear ? 1 : 0};
         const auto [ti, fresh] = m.texture_of.insert({key, static_cast<uint16_t>(m.textures.size())});
         if (fresh) m.textures.push_back(key);
@@ -900,11 +1007,18 @@ void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&texture
     Capture& c = g_cap;
     c.frame = g_frame;
     c.level = level;
-    c.mesh.find_textures(textures);
+    g_outside = 0;
+    read_pictures(c);
+    c.mesh.find_textures(textures, world);
     read_texels(c, textures);
     read_ties(c, world);
-    read_shrubs(c, world);
-    read_terrain(c, world);
+    if (g_outside == 0) read_shrubs(c, world);
+    if (g_outside == 0) read_terrain(c, world);
+    if (g_outside != 0) {  // (no level in memory: the tables are what the last one left)
+        std::printf("[native world] frame %llu, level %d: no world (the tables point outside the memory, at %08x)\n", static_cast<unsigned long long>(g_frame), level, g_outside_at);
+        g_cap = Capture{};
+        return;
+    }
     c.zones.assign(256, 0);
     for (uint32_t i = 0; i < 128; ++i) c.zones[i] = static_cast<uint8_t>(rb(OV(0x00173d00u) + i));
     c.zones[255] = 0xff;
@@ -981,7 +1095,7 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
             if (static_cast<int64_t>(index) < 0) {
                 for (uint32_t l = 0; l < mips; ++l) px.insert(px.end(), static_cast<size_t>(a.w >> l) * (a.h >> l), 0xff808080u);
             } else {
-                add_texels((*in.textures)[index], a.w, a.h, mips, px);
+                add_texels((*in.textures)[index], a.w, a.h, mips, m.levels[static_cast<int>(index)], px);
             }
             if (flag == kNoAlpha)
                 for (size_t q = at; q < px.size(); ++q) px[q] |= 0xff000000u;
