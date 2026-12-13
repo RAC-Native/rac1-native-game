@@ -3,6 +3,7 @@
 
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/aridia_ocean.h>
 #include <game/ovl/particles_draw.h>
 #include <game/ovl/quad_draw.h>
 #include <game/ovl/sparkles_draw.h>
@@ -93,6 +94,14 @@ void obs_list(uint32_t list, uint32_t count) {
     for (uint32_t i = 0; i < count; ++i)
         if (const uint8_t* p = bytes(pool + (static_cast<uint32_t>(lhu(list + 2 * i)) << 6), 0x40)) quad_of(p, sine, far_clip, out);
 }
+
+// orig: (host) ari_ocean_tex_upload_l2's: both through the first one's palette, as the original does by its own slip
+struct Blend {
+    uint32_t dst, idx0, clut, idx1, count;
+    float way;
+};
+std::vector<Blend> g_blends;  // the frame's
+void obs_blend(uint32_t dst, uint32_t idx0, uint32_t clut, uint32_t idx1, uint32_t count, float way) { g_blends.push_back({dst, idx0, clut, idx1, count, way}); }
 
 // The table of effect textures (hud.cpp effect_tex0): 16 bytes each, the GS's name for it while a block of draws has it, then where its
 // texels and its palette are from the textures' start, x 16, and its sides' log2
@@ -187,9 +196,10 @@ Table table() {
 }  // namespace
 
 // orig: (host) see effect_reader.h
-void effects_install() { g_particles_observer = obs_list, g_quad_observer = obs_quad, g_sparkles_observer = obs_sparkles; }
+void effects_install() { g_particles_observer = obs_list, g_quad_observer = obs_quad, g_sparkles_observer = obs_sparkles, g_texture_blend_observer = obs_blend; }
 const Effects& effects(bool widened) { return widened ? g_wide : g_own; }
 void noted_begin() {
+    g_blends.clear();
     for (Effects* e : {&g_own, &g_wide}) e->quads.clear(), e->strange.clear();
 }
 uint32_t noted() { return static_cast<uint32_t>(now().quads.size()); }
@@ -231,6 +241,43 @@ std::vector<EffectTexels> read_quad_textures() {
         texels(tex, pal, all[i].px.size(), all[i].px.data());
     }
     return all;
+}
+
+// orig: (host) see effect_reader.h
+TurningTexture turning_texture(const std::vector<uint32_t>& texels) {
+    for (const Blend& b : g_blends) {
+        if (b.count != texels.size() || b.count % 64 != 0) continue;
+        const uint8_t *now = bytes(b.dst, 4 * b.count), *from = bytes(b.idx0, b.count), *to = bytes(b.idx1, b.count), *pal = bytes(b.clut, 0x400);
+        if (now == nullptr || from == nullptr || to == nullptr || pal == nullptr) continue;
+        bool same = true;
+        for (uint32_t i = 0; same && i < b.count; i += 61) same = get<uint32_t>(now, 4 * i) == texels[i];
+        if (!same) continue;
+        TurningTexture t;
+        t.count = b.count, t.turned = b.way, t.from = b.idx0, t.to = b.idx1, t.palette = b.clut;
+        uint64_t v = 0xcbf29ce484222325ull ^ b.count;
+        const auto add = [&](const uint8_t* p, uint32_t n) {
+            for (; n >= 8; n -= 8, p += 8) v = (v ^ get<uint64_t>(p)) * 0x100000001b3ull, v ^= v >> 32;
+        };
+        add(from, b.count), add(to, b.count), add(pal, 0x400);
+        t.key = v | 1;
+        return t;
+    }
+    return {};
+}
+
+// orig: (host) see effect_reader.h
+bool read_turning_texture(const TurningTexture& t, const std::vector<uint32_t>& now, std::vector<uint32_t>& px) {
+    const uint8_t *from = bytes(t.from, t.count), *to = bytes(t.to, t.count), *pal = bytes(t.palette, 0x400);
+    if (from == nullptr || to == nullptr || pal == nullptr || now.size() != t.count) return false;
+    px.resize(2 * static_cast<size_t>(t.count));
+    texels(from, pal, t.count, px.data()), texels(to, pal, t.count, px.data() + t.count);
+    for (uint32_t i = 0; i < t.count; ++i)  // (what the game made of them this frame)
+        for (int l = 0; l < 4; ++l) {
+            const float a = static_cast<float>(px[i] >> 8 * l & 255), b = static_cast<float>(px[t.count + i] >> 8 * l & 255);
+            const float was = static_cast<float>(now[i] >> 8 * l & 255) * (l == 3 ? 2.0f : 1.0f);
+            if (std::fabs(a + (b - a) * t.turned - std::min(was, 255.0f)) > (l == 3 ? 3.0f : 1.5f)) return false;
+        }
+    return true;
 }
 
 // orig: (host) see effect_reader.h

@@ -23,6 +23,8 @@
 
 namespace rac1 {
 
+void (*g_texture_blend_observer)(uint32_t dst, uint32_t idx0, uint32_t clut, uint32_t idx1, uint32_t count, float blend) = nullptr;  // orig: (host)
+
 namespace {
 
 void load_vf(vu0l::Vu& u, int r, uint32_t addr) {
@@ -657,6 +659,7 @@ void ari_class1208_update_l2(uint32_t m) {
 // orig: L2:0x0024fca0 L3:0x0023c428 L5:0x00277b20 L7:0x002762e0 L8:0x00257d40 L9:0x0026d240 L14:0x00255ce0
 void ari_ocean_tex_upload_l2(uint32_t dst, uint32_t idx0, uint32_t clut0, uint32_t idx1, uint32_t, uint32_t count,
                              float blend) {
+    if (g_texture_blend_observer != nullptr) g_texture_blend_observer(dst, idx0, clut0, idx1, count, blend);  // (host)
     if (vu0::running()) vu0::drain();
     vu0l::Vu u;
     u.load();

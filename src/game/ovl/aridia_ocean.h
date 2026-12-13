@@ -34,6 +34,8 @@ void ari_ocean_draw_l2(uint32_t m);
 // orig: (none) -- registers the ocean's / glows' functions for the indirect calls (ovl_call_moby_fn)
 void aridia_ocean_fns_register();
 void ari_ocean_tex_upload_l2(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, uint32_t p4, uint32_t p5, float pf12);  // orig: L2:0x0024fca0 (L3:0x0023c428 L5:0x00277b20 L7:0x002762e0 L8:0x00257d40 L9:0x0026d240 L14:0x00255ce0)
+// orig: (host) the observer of every texture so blended (src/native/effect_reader.h). Optional; the game does not depend on it
+extern void (*g_texture_blend_observer)(uint32_t dst, uint32_t idx0, uint32_t clut, uint32_t idx1, uint32_t count, float blend);
 
 }  // namespace rac1
 

@@ -811,8 +811,9 @@ void drop_effects() {
 }
 void update_effects() {
     LiveEffects& p = g_effects;
-    if (effects_mode() == Mode::Off) return;
+    if (effects_mode() == Mode::Off && !surfaces_wanted()) return;
     if (!p.on) effects_install(), p.on = true;
+    if (effects_mode() == Mode::Off) return;  // (the surfaces ask for the textures between two alone)
     p.all.clear(), p.strange.clear();
     for (const int wide : {0, 1}) {
         const Effects& e = effects(wide != 0);
@@ -833,6 +834,7 @@ struct LiveSurfaces {
     struct Image {
         gpu::Image* image = nullptr;
         uint64_t frame = 0;  // the window's it was last drawn in
+        bool failed = false;
     };
     std::map<uint64_t, Image> images;  // by the game's number for its texels
     std::vector<EffectTexture> textures;  // the frame's
@@ -2030,6 +2032,29 @@ gpu::Image* surface_image(const SurfaceRun& r) {
     ++s.made;
     return i.image = make_array(r.w, r.h, 1, 1, px);
 }
+// A run's texture among the frame's; false: it cannot be had
+bool surface_texture(const SurfaceRun& r, const gpu::Sampler& sampler, SurfaceBatch& b) {
+    LiveSurfaces& s = g_surfaces;
+    b.texture = static_cast<int32_t>(s.textures.size());
+    if (const TurningTexture t = r.texels->size() == static_cast<size_t>(r.w) * r.h && !s.images.contains(r.texture) ? turning_texture(*r.texels) : TurningTexture{}; t.key != 0) {
+        LiveSurfaces::Image& i = s.images[t.key];
+        i.frame = evk::frame_number();
+        std::vector<uint32_t> px;
+        if (i.image == nullptr && !i.failed) {
+            if (read_turning_texture(t, *r.texels, px)) i.image = make_array(r.w, r.h, 2, 1, px), ++s.made;
+            i.failed = i.image == nullptr;
+            if (i.failed) std::printf("[native surfaces] frame %llu: a texture between two is not what they give\n", static_cast<unsigned long long>(g_frame));
+        }
+        if (i.image != nullptr) {
+            s.textures.push_back({{i.image, sampler}, 0}), s.textures.push_back({{i.image, sampler}, 1});
+            b.next = b.texture + 1, b.turned = t.turned;
+            return true;
+        }
+    }
+    gpu::Image* image = surface_image(r);
+    s.textures.push_back({{image, sampler}, 0});
+    return image != nullptr;
+}
 }  // namespace
 
 // orig: (host) see world_adapter.h
@@ -2067,11 +2092,8 @@ bool add_surfaces(const std::vector<SurfacePoint>& points, const std::vector<Sur
         b.first = r.first, b.count = r.count;
         const bool textured = (r.flags & 1) != 0, plain = textured && (r.flags >> 1 & 3) == 1, smooth = (r.flags >> 4 & 1) != 0, fogged = (r.flags >> 5 & 1) != 0;
         if (textured) {
-            gpu::Image* image = r.texels != nullptr ? surface_image(r) : nullptr;
-            if (image == nullptr) return false;
-            b.texture = static_cast<int32_t>(s.textures.size());
             const auto clamp = [&](uint32_t bit) { return static_cast<uint8_t>((r.flags >> bit & 1) == 0); };
-            s.textures.push_back({{image, {static_cast<uint8_t>(r.flags >> 18 & 1), 0, clamp(19), clamp(20)}}, 0});
+            if (r.texels == nullptr || !surface_texture(r, {static_cast<uint8_t>(r.flags >> 18 & 1), 0, clamp(19), clamp(20)}, b)) return false;
         }
         if (!fogged) b.clear_least = 0, b.clear_most = 1;
         for (uint32_t k = r.first; k < r.first + r.count; ++k) {
