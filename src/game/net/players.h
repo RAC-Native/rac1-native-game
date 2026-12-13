@@ -110,6 +110,8 @@ void players_net_present(int player, bool present);
 // the game reads into pad 1) given to another player's menu (docs/multi-hero-n.md 12.19, S4): an extra player's Start in
 // play opens the pause menu, which that player then drives until it is closed. Nothing unless extra heroes are on
 void players_pad(uint8_t packet[6]);
+// the gamepads read for game frames that run on the game thread (the main thread, before they start)
+void players_pads_presample();
 // player 2 is on
 bool players_on();
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged

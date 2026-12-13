@@ -1048,18 +1048,15 @@ struct FrozenFrame {
         if (vk_tex.image != VK_NULL_HANDLE) rac1::vk::destroy_image_now(vk_tex);
         if (rac1::vk::is_active()) w = h = 0;
     }
-    void capture(int cw, int ch) {
-        if (rac1::vk::is_active()) {
-            if (vk_tex.image == VK_NULL_HANDLE || cw != w || ch != h) {
-                w = cw;
-                h = ch;
-                rac1::vk::create_image(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM,
-                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                       VK_IMAGE_ASPECT_COLOR_BIT, vk_tex);
-            }
-            rac1::vk::blit_image(rac1::vk::main_color_image(), 0, 0, w, h, vk_tex, 0, 0, w, h, VK_FILTER_NEAREST);
-            return;
-        }
+    void vk_size(int cw, int ch) {
+        if (vk_tex.image != VK_NULL_HANDLE && cw == w && ch == h) return;
+        w = cw;
+        h = ch;
+        rac1::vk::create_image(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM,
+                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                               VK_IMAGE_ASPECT_COLOR_BIT, vk_tex);
+    }
+    void gl_size(int cw, int ch) {
         if (fbo == 0) {
             glGenFramebuffers(1, &fbo);
             glGenTextures(1, &tex);
@@ -1073,6 +1070,14 @@ struct FrozenFrame {
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
         }
+    }
+    void capture(int cw, int ch) {
+        if (rac1::vk::is_active()) {
+            vk_size(cw, ch);
+            rac1::vk::blit_image(rac1::vk::main_color_image(), 0, 0, w, h, vk_tex, 0, 0, w, h, VK_FILTER_NEAREST);
+            return;
+        }
+        gl_size(cw, ch);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -1214,6 +1219,19 @@ struct SplitCompose {
         glBlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, GL_COLOR_BUFFER_BIT, GL_LINEAR);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
+    void keep(FrozenFrame& f) {  // the composed picture as the last shown, not yet on the window (a frame completed the host frame after)
+        if (rac1::vk::is_active()) {  // (in the last view's frame, still open)
+            f.vk_size(w, h);
+            rac1::vk::blit_image(vk_tex, 0, 0, w, h, f.vk_tex, 0, 0, w, h, VK_FILTER_NEAREST);
+            return;
+        }
+        f.gl_size(w, h);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, f.fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
     void put() {  // the composed picture on the window
         if (rac1::vk::is_active()) {  // (the window's own frame: the last view's ended by it)
             rac1::vk::begin_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
@@ -1229,6 +1247,7 @@ struct SplitCompose {
     }
 };
 SplitCompose g_split;
+SplitCompose g_split_done;  // (a composed picture completed beside the next update, put on the window at that host frame's end)
 bool g_split_overlay_off = false;
 // the pause menu in a split screen (Daino, 12/12, as Deadlocked's): the one menu's frame drawn once for each view, at the view's
 // size, over that view's part of the picture the menu opened on. The view being drawn (1-based; 0: none), and of how many
@@ -3653,6 +3672,7 @@ int main(int argc, char** argv) {
             bool menu_mode = false, title = false, story = false, exiting = false;
             bool split_menu = false;  // (local split screen: a pause menu's frame, drawn for each view: g_split_menu_view)
             bool split_hold = false;  // (local split screen: the frame the pause menu opens in, the last composed picture kept)
+            int split_last = 0, split_views = 0;  // (local split screen: a frame's last view, of so many, drawn beside the next update; 0: not one)
             bool split_half = false;  // (local split screen, two views: prepared at half the window's height, its own view's size)
             // the boot's title with its main menu (game mode 3, mrp_title_view.h): the menu's boxes (its mobys seen from the menu's
             // camera) drawn by the MRP as the full-screen menu's mobys are - the game's own 4:3 projection, cut at its 4:3 frame -, the
@@ -3696,6 +3716,7 @@ int main(int argc, char** argv) {
         // state is the same word for word. Never in a deterministic headless run (no pipelined frame there), nor for a frame the
         // game runs in a blocking loop, a level's exit or load, the boot, the debug menu open (its tabs write the game's memory)
         bool overlap = false;
+        bool split_pend = false;  // (and the frame's last view beside the next update, as a pipelined frame)
         bool split_par = false;  // (local split screen: each extra view's drawing by the game on the game thread, beside the host's of the view before)
         {
             static const int gt_env = std::getenv("RAC1_GAME_THREAD") != nullptr ? std::atoi(std::getenv("RAC1_GAME_THREAD")) : -1;
@@ -3715,9 +3736,13 @@ int main(int argc, char** argv) {
             static const int par_env = std::getenv("RAC1_MULTIHERO_SPLIT_PAR") != nullptr ? std::atoi(std::getenv("RAC1_MULTIHERO_SPLIT_PAR")) : -1;
             split_par = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && rac1::g_split_par_ok && (par_env >= 0 ? par_env != 0 : pipeline && gt) &&
                         !pipe_testing && running && !host_paused && !menu_open && !exiting && !boot_active() && !ee_thread_suspended();
+            split_pend = split_par && pipeline && gt && (!headless || realtime_test || gt_env >= 2) && (par_env < 0 || par_env >= 2);
         }
         // (the pads' devices read here, on the main thread, for each game frame the game thread runs: GLFW's input is the main thread's)
         if (overlap && !headless) pad_presample(window, steps);
+#ifdef RAC1_DEVTOOLS
+        if (overlap && !headless && rac1::g_split_views >= 2) rac1::mp::players_pads_presample();
+#endif
         auto game_frames = [&]() {
             rac1::snd989_rand_use_game();  // (the game's sound's random numbers: the game's sequence on whatever thread runs it)
             int prof_game = rac1::prof::begin(rac1::prof::kGameFrames);
@@ -4937,7 +4962,7 @@ int main(int argc, char** argv) {
         // game's frames, their state and their order are unchanged (the drawing reads only the frame's snapshot, as the first
         // picture's). Only there: the pipelined frames of play; menus, fades, movies, loads, the debug menu open: 60 as before
         int extrap_k = 1;  // (the most pictures a step: the cap's; extrap_pictures chooses how many it draws)
-        if (overlap && g_frame_extrap && pend.frame != 0) {
+        if (overlap && g_frame_extrap && pend.frame != 0 && pend.split_last == 0) {
             int cap = env_fps_cap >= 0 ? env_fps_cap : 60;
             if (!headless) cap = env_fps_cap >= 0 ? env_fps_cap : rac1::graphics_display().fps_cap;
             static const int k_env = std::getenv("RAC1_EXTRAP") != nullptr ? std::atoi(std::getenv("RAC1_EXTRAP")) : 0;
@@ -5167,6 +5192,75 @@ int main(int argc, char** argv) {
         };
         // the pipelined frame of the last host frame: drawn now, after this host frame's game frames (its scene built meanwhile)
         bool presented = false;
+        // (a split screen's: its last view, the composed picture then complete: kept as the last shown at once, since the update may have
+        // opened the pause menu, which stores it, and put on the window by split_show)
+        bool split_composed = false;
+        uint64_t split_composed_frame = 0;
+        auto split_shown_is = [&](int win_w, int win_h) {  // (what a fade darkens and the pause menu's start stores: every view)
+            displayed_is_last_shown = true;
+            g_scene_pic.pf_valid = false;
+            g_scene_pic.shown = &last_shown;
+            g_scene_pic.shown_view[0] = g_scene_pic.shown_view[1] = 0;
+            g_scene_pic.shown_view[2] = win_w;
+            g_scene_pic.shown_view[3] = win_h;
+        };
+        auto split_scale = [] {
+            static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
+            return s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : 1.0f;
+        };
+        auto draw_pend = [&] {
+            if (pend.split_last == 0) {
+                draw(pend);
+                presented = true;
+                return;
+            }
+            g_split_overlay_off = true;
+            g_split_scale = split_scale();
+            draw(pend);
+            g_split.take(pend.split_last, pend.split_views, pend.w, pend.h);
+            g_split.keep(last_shown);
+            split_shown_is(g_split.w, g_split.h);
+            g_split_overlay_off = false;
+            g_split_scale = 1.0f;
+            std::swap(g_split, g_split_done);
+            split_composed = true;
+            split_composed_frame = pend.frame;
+        };
+        // (the composed picture's extras: the debug menu over it, the shots)
+        auto split_over = [&](uint64_t shown) {
+#ifdef RAC1_DEVTOOLS
+            if (!headless || menu_shot) {
+                RAC1_PROF_ZONE(kDebugMenu);
+                if (!rac1::vk::is_active()) glViewport(0, 0, w, h);
+                dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
+            }
+#endif
+            if (const char* shots = std::getenv("RAC1_SHOTS")) {  // (testing: the composed picture at the frames listed)
+                for (const char* q = shots; *q != 0;) {
+                    char* e;
+                    const unsigned long f = std::strtoul(q, &e, 10);
+                    if (e == q) break;
+                    // (the first split frame shown at or after f, within 8: a host frame that ran behind shows no
+                    // picture for some frames, and an exact match missed the shot)
+                    static std::vector<unsigned long> s_taken;
+                    if (f <= shown && shown - f < 8 && std::find(s_taken.begin(), s_taken.end(), f) == s_taken.end()) {
+                        s_taken.push_back(f);
+                        char fn[64];
+                        std::snprintf(fn, sizeof fn, "shot_%lu.ppm", f);
+                        save_ppm(fn, w, h);
+                    }
+                    q = *e == ',' ? e + 1 : e;
+                }
+            }
+        };
+        auto split_show = [&] {  // (the picture draw_pend completed, on the window)
+            g_split_done.put();
+            w = g_split_done.w;
+            h = g_split_done.h;
+            split_over(split_composed_frame);
+            split_composed = false;
+            presented = true;
+        };
         update_shown_draw = update_shown;  // (the debug menu's figure: the game thread may write update_shown meanwhile)
         if (overlap) {  // the game frames on the game thread, the pipelined frame drawn meanwhile (from what its prepare took)
             ++g_overlapped;
@@ -5177,11 +5271,10 @@ int main(int argc, char** argv) {
             g_draw_from_snapshot = true;
             rac1::ee_copy_use(true);
             const auto draw_t0 = std::chrono::steady_clock::now();
-            draw(pend);
+            draw_pend();
             const double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - draw_t0).count();
             rac1::ee_copy_use(false);
             g_draw_from_snapshot = false;
-            presented = true;
             if (extrap_k > 1) {  // the frame extrapolation: this picture shown now, then more carried forward until the next step's
                 extrap_pictures(pend.frame, draw_ms);
                 presented = false;  // (every picture of this frame presented)
@@ -5203,11 +5296,10 @@ int main(int argc, char** argv) {
                 rac1::frame_picture(true, 0);  // (testing: two heroes over the network, the picture's writes to the simulation put back)
                 g_draw_from_snapshot = true;
                 rac1::ee_copy_use(true);
-                draw(pend);
+                draw_pend();
                 rac1::ee_copy_use(false);
                 g_draw_from_snapshot = false;
                 rac1::frame_picture(false, 0);
-                presented = true;
             }
         }
         static FrameDraw cur;
@@ -5231,6 +5323,12 @@ int main(int argc, char** argv) {
             g_extrap.gap();
         }
         const bool pipe_this = pipelined_ok && mrp_world_pending() && !cur.menu_mode && cur.movie_pic == nullptr && !cur.title && !cur.exiting && !cur.fade && !cur.scene;
+        // (a split screen's last picture first, unless this frame's last view waits too: then it is put at this host frame's end)
+        static uint64_t s_split_frame = ~0ull;
+        split_pend = split_pend && split_par && !pipe_this && cur.split_half == (std::min(rac1::g_split_views, 4) == 2 && rac1::g_split_layout != 2) && !cur.menu_mode &&
+                     !cur.split_hold && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene && !cur.vendor_pic && game_frame != s_split_frame &&
+                     mrp_world_pending() && !(max_frames != 0 && frame >= max_frames);
+        if (split_composed && !split_pend) split_show();
         if (pipe_this) {
             pend = cur;
             have_pend = true;
@@ -5248,8 +5346,7 @@ int main(int argc, char** argv) {
             g_split_overlay_off = split || split_menu;
             if (split_menu) g_split_menu_view = 1, g_split_menu_views = std::min(rac1::g_split_views, 4);
             if (split) {
-                static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
-                g_split_scale = s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : 1.0f;
+                g_split_scale = split_scale();
             }
             // an extra view drawn by the game (its packets and the MRP's notes), after the view before it was prepared
             // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
@@ -5271,7 +5368,6 @@ int main(int argc, char** argv) {
             };
             // (split_par: view v's picture drawn from what its prepare took, as a pipelined frame's, while the game thread draws
             // view v + 1 in EE memory: multi-hero-n.md 22. `split_next`: that view was drawn)
-            static uint64_t s_split_frame = ~0ull;
             const bool par = split && split_par && game_frame != s_split_frame && mrp_world_pending();
             bool split_next = false;
             auto split_draw_beside = [&](FrameDraw& fd, int next) {
@@ -5292,7 +5388,7 @@ int main(int argc, char** argv) {
                 split_draw_beside(cur, 2);
             }
             else draw(cur);
-            presented = true;
+            if (!split_pend) presented = true;
             if (split || split_menu) {
                 const int views = std::min(rac1::g_split_views, 4);
                 int win_w = w, win_h = h;  // (the window's size: a view of two was drawn at its own, half the height)
@@ -5303,6 +5399,7 @@ int main(int argc, char** argv) {
                 // the renderer, VU1 fed garbage, multi-hero-n.md 13.4)
                 const bool fresh = split_menu || game_frame != s_split_frame;
                 if (split) s_split_frame = game_frame;
+                if (!fresh && g_split_done.w != 0) std::swap(g_split, g_split_done);  // (the parts kept: the last picture's)
                 g_split.begin(win_w, win_h, fresh);
                 g_split.take(1, views, cur.w, cur.h);
                 static FrameDraw split_fd;
@@ -5352,6 +5449,13 @@ int main(int argc, char** argv) {
                     prepare(split_fd, par);
                     if (par) {  // (all its drawing reads is taken: the view's bytes out before the next one's)
                         rac1::g_split_view_hook(v, false);
+                        if (v == views && split_pend) {  // (drawn beside the next update)
+                            pend = split_fd;
+                            pend.split_last = v;
+                            pend.split_views = views;
+                            have_pend = true;
+                            break;
+                        }
                         split_draw_beside(split_fd, v + 1);
                     } else {
                         draw(split_fd);
@@ -5360,46 +5464,27 @@ int main(int argc, char** argv) {
                     if (!par) rac1::g_split_view_hook(v, false);
                 }
                 if (split) rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
-                g_split.put();
                 g_split_overlay_off = false;
                 g_split_scale = 1.0f;
-                w = win_w;  // (the debug menu and the shots over the composed picture: the window's size)
-                h = win_h;
-                if (split) {
-                    last_shown.capture(w, h);  // (what a fade darkens and the pause menu's start stores: both views)
-                    displayed_is_last_shown = true;
-                    g_scene_pic.pf_valid = false;
-                    g_scene_pic.shown = &last_shown;
-                    g_scene_pic.shown_view[0] = g_scene_pic.shown_view[1] = 0;
-                    g_scene_pic.shown_view[2] = w;
-                    g_scene_pic.shown_view[3] = h;
-                } else {
-                    displayed.capture(w, h);  // (the menu in every view: what a fade darkens)
-                    displayed_is_last_shown = false;
-                }
-#ifdef RAC1_DEVTOOLS
-                if (!headless || menu_shot) {
-                    RAC1_PROF_ZONE(kDebugMenu);
-                    if (!rac1::vk::is_active()) glViewport(0, 0, w, h);
-                    dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
-                }
-#endif
-                if (const char* shots = std::getenv("RAC1_SHOTS")) {  // (testing: the composed picture at the frames listed)
-                    for (const char* q = shots; *q != 0;) {
-                        char* e;
-                        const unsigned long f = std::strtoul(q, &e, 10);
-                        if (e == q) break;
-                        // (the first split frame shown at or after f, within 8: a host frame that ran behind shows no
-                        // picture for some frames, and an exact match missed the shot)
-                        static std::vector<unsigned long> s_taken;
-                        if (f <= cur.frame && cur.frame - f < 8 && std::find(s_taken.begin(), s_taken.end(), f) == s_taken.end()) {
-                            s_taken.push_back(f);
-                            char fn[64];
-                            std::snprintf(fn, sizeof fn, "shot_%lu.ppm", f);
-                            save_ppm(fn, w, h);
-                        }
-                        q = *e == ',' ? e + 1 : e;
+                if (split_composed) split_show();  // (the frame before's, complete)
+                if (!(split_pend && have_pend)) {
+                    if (presented && split_pend) {  // (no last view to wait for after all: this one complete too)
+                        RAC1_PROF_ZONE(kPresent);
+                        presents.swap(window);
                     }
+                    presented = true;
+                    g_split.put();
+                    w = win_w;  // (the debug menu and the shots over the composed picture: the window's size)
+                    h = win_h;
+                    if (split) {
+                        last_shown.capture(w, h);
+                        split_shown_is(w, h);
+                    } else {
+                        displayed.capture(w, h);  // (the menu in every view: what a fade darkens)
+                        displayed_is_last_shown = false;
+                    }
+                    split_over(cur.frame);
+                    if (split) std::swap(g_split, g_split_done);
                 }
             }
         }
@@ -5513,6 +5598,7 @@ int main(int argc, char** argv) {
         displayed.vk_reset();
         last_shown.vk_reset();
         g_split.vk_reset();
+        g_split_done.vk_reset();
         g_scene_pic.vk_reset();
         movie_picture.vk_reset();
         rac1::vk::shutdown();

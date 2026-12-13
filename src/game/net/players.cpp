@@ -76,6 +76,7 @@
 #include <game/lib/libmc.h>
 #include <game/save/save_items.h>
 #include <game/save/save_system.h>
+#include <runtime/ee/game_thread.h>
 #include <runtime/kernel/ee_journal.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/kernel/ee_memory.h>
@@ -797,6 +798,27 @@ bool place(Player& p) {
     return true;
 }
 
+// The gamepads as GLFW has them. GLFW is the main thread's: a game frame on the game thread (beside the drawing) reads them as they
+// were just before it started (players_pads_presample)
+struct PadsTaken {
+    bool is[GLFW_JOYSTICK_LAST + 1] = {}, got[GLFW_JOYSTICK_LAST + 1] = {};
+    GLFWgamepadstate state[GLFW_JOYSTICK_LAST + 1] = {};
+    std::string guid[GLFW_JOYSTICK_LAST + 1], name[GLFW_JOYSTICK_LAST + 1];
+} g_pads_taken;
+bool pad_is(int j) { return rac1::game_thread::on_game_thread() ? j >= 0 && j <= GLFW_JOYSTICK_LAST && g_pads_taken.is[j] : glfwJoystickIsGamepad(j) == GLFW_TRUE; }
+bool pad_state(int j, GLFWgamepadstate* s) {
+    if (!rac1::game_thread::on_game_thread()) return glfwGetGamepadState(j, s) == GLFW_TRUE;
+    if (j < 0 || j > GLFW_JOYSTICK_LAST || !g_pads_taken.got[j]) return false;
+    *s = g_pads_taken.state[j];
+    return true;
+}
+const char* pad_text(int j, bool guid) {
+    if (!rac1::game_thread::on_game_thread()) return guid ? glfwGetJoystickGUID(j) : glfwGetGamepadName(j);
+    if (j < 0 || j > GLFW_JOYSTICK_LAST) return nullptr;
+    const std::string& t = guid ? g_pads_taken.guid[j] : g_pads_taken.name[j];
+    return t.empty() ? nullptr : t.c_str();
+}
+
 // this machine's other local players over the network (docs/multi-hero-n.md 13, N6): local index i (1..3) as a Player
 // numbered i + 1 for its source (RAC1_MULTIHERO_L<i+1>: idle, mirror, walk, pad[:<n>]; by default pad, the (i+1)-th
 // gamepad present), read only for its record
@@ -834,11 +856,11 @@ void pads_reserved_update() {
         if (lit[j] == g_lit[j]) continue;
         g_lit[j] = lit[j];
 #if RAC1_PAD_LIGHTS && !defined(RAC_RUMBLE_PADS)  // (with it the host's rumble lights them: one writer a pad)
-        const char* guid = glfwGetJoystickGUID(j);
+        const char* guid = pad_text(j, true);
         if (guid == nullptr) continue;
         int nth = 0;  // (the n-th present with that GUID, as the engine's device_open counts)
         for (int k = 0; k < j; ++k) {
-            const char* o = glfwGetJoystickGUID(k);
+            const char* o = pad_text(k, true);
             if (o != nullptr && std::strcmp(o, guid) == 0) ++nth;
         }
         rac::pad_lights::set(guid, nth, lit[j]);
@@ -855,7 +877,7 @@ int device_code(const Player& p) {
 std::vector<int> pads_present() {
     std::vector<int> v;
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j)
-        if (glfwJoystickIsGamepad(j)) v.push_back(j);
+        if (pad_is(j)) v.push_back(j);
     return v;
 }
 // the local players' devices at the game's start: player 1's `lead` (0 unknown: a gamepad when there is one for each
@@ -878,7 +900,7 @@ void device_give(Player& p, int code) {
 std::string device_words(int code) {
     if (code == 2) return "the keyboard and mouse";
     if (code < 3) return "the next gamepad connected";
-    const char* name = glfwGetGamepadName(code - 3);
+    const char* name = pad_text(code - 3, false);
     return "joystick " + std::to_string(code - 3) + " (" + (name != nullptr ? name : "?") + ")";
 }
 void devices_step() {
@@ -888,7 +910,7 @@ void devices_step() {
         uint32_t pads = 0;
         for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
             GLFWgamepadstate st;
-            if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &st)) continue;
+            if (!pad_is(j) || !pad_state(j, &st)) continue;
             for (int b = 0; b < 15; ++b)
                 if (st.buttons[b] == GLFW_PRESS) pads |= 1u << j;
         }
@@ -999,14 +1021,14 @@ void read_packet(Player& p) {
             if (j < 0) {  // the n-th gamepad present (player 2: the second)
                 int n = 0;
                 for (int k = GLFW_JOYSTICK_1; k <= GLFW_JOYSTICK_LAST && j < 0; ++k)
-                    if (glfwJoystickIsGamepad(k) && n++ == p.number - 1) j = k;
+                    if (pad_is(k) && n++ == p.number - 1) j = k;
             }
             // (player 1's pad leaves every extra player's own out, multi-hero-n.md 12.25)
             p.reserved = j;
             pads_reserved_update();
             GLFWgamepadstate s;
             host_input::HostState st;
-            if (j >= 0 && glfwGetGamepadState(j, &s)) {
+            if (j >= 0 && pad_state(j, &s)) {
                 st.pad_present = true;
                 for (int b = 0; b < 15; ++b) st.pad_buttons[static_cast<size_t>(b)] = s.buttons[b] == GLFW_PRESS;
                 for (int a = 0; a < 6; ++a) st.pad_axes[static_cast<size_t>(a)] = s.axes[a];
@@ -4499,6 +4521,17 @@ bool menus_view(int v, bool begin) {
 // menu and that player drives it, whatever player 1 presses meanwhile. Once the menu has been open and the game is back
 // in play, pad 1 is player 1's again (if the menu does not open within 30 frames: given up). From the packets only (the
 // network's records on every machine): the same everywhere. The Vendor (opened by a hero standing at it) is left (open)
+void players_pads_presample() {
+    for (int j = 0; j <= GLFW_JOYSTICK_LAST; ++j) {
+        g_pads_taken.is[j] = glfwJoystickIsGamepad(j) == GLFW_TRUE;
+        g_pads_taken.got[j] = g_pads_taken.is[j] && glfwGetGamepadState(j, &g_pads_taken.state[j]) == GLFW_TRUE;
+        const char* guid = glfwGetJoystickGUID(j);
+        const char* name = g_pads_taken.is[j] ? glfwGetGamepadName(j) : nullptr;
+        g_pads_taken.guid[j] = guid != nullptr ? guid : "";
+        g_pads_taken.name[j] = name != nullptr ? name : "";
+    }
+}
+
 void players_pad(uint8_t packet[6]) {
     // (an extra player's effects over the view: the game empties the list as it draws it, but what a drawing writes in these
     // ranges is dropped: emptied here, before the frame that fills it again)

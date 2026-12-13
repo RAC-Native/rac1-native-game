@@ -1723,3 +1723,20 @@ CPU) the new path is taken by default.
 
 Two views on the iGPU, OpenGL, 1920x1080, Veldin, uncapped, the machine busy with other runs: 23.1 and 26.1 ms a frame in a row, 17.8
 and 19.2 beside. To be measured again on a quiet machine, and in Vulkan.
+
+### 22.2 The last view drawn beside the next update
+
+In a window the frame's last view is then a pipelined frame: prepared, its bytes put back, and drawn beside the next update on the
+game thread (`split_pend`, `FrameDraw::split_last`, `draw_pend`). That completes the composed picture, put on the window at the end
+of that host frame, after the new frame's other views were drawn into a second `SplitCompose`. One frame of latency, the same a game
+alone has in a window. The composed picture is kept as the last shown as soon as it is complete, since that update may have opened
+the pause menu, which stores it. A frame whose last view cannot wait (a menu, a scene, a fade, an exit, the last of a run) first shows the picture
+before it.
+
+The extra players' gamepads are read on the main thread before the update starts (`players_pads_presample`): GLFW is that thread's.
+
+`RAC1_MULTIHERO_SPLIT_PAR`: 2 both steps, 1 only 22.1, 0 in a row; headless, 2 also needs `RAC1_PIPELINE=1 RAC1_GAME_THREAD=2`.
+
+Checked as 22.1, in a row against both steps: the same pictures and RAM hashes with two, three and four views in OpenGL, and
+with two and four in Vulkan on the NVIDIA; 3600 frames of two players' random menu presses, 12 pictures the same. Two views on
+the iGPU in OpenGL at 1920x1080, the machine busy: 12.5 and 14.1 ms a frame.
