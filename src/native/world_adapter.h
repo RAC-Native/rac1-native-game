@@ -69,6 +69,30 @@ bool checking_effects();       // (=check, this frame)
 bool effects_are_the_games();  // (=check)
 void check_effects(EffectKind kind, const EffectRange& range, const std::vector<EffectPrim>& prims);
 
+// ---- the surfaces: what else the game draws as triangles in the world (VU1 program 7's seas, lava, sand and glows; the primitive lists) ----
+// RAC1_NATIVE_SURFACES=1: the engine draws them
+struct SurfacePoint {
+    float at[3];
+    float uv[2];
+    uint8_t rgba[4];
+    float fog;  // (0..255: what it leaves)
+};
+struct SurfaceRun {  // triangles of one state
+    uint32_t first = 0, count = 0;  // points
+    uint32_t flags = 0;             // as the game's renderer packs the GS's state (mrp_fx.cpp key_and_flags)
+    uint32_t fog_colour = 0;
+    float fog_least = 0, fog_most = 255;
+    uint64_t alpha = 0;             // (ALPHA, when it is neither 0x44 nor 0x48)
+    bool tests_depth = true, writes_depth = false;
+    const std::vector<uint32_t>* texels = nullptr;                       // (alpha 0x80 = 1) kept until the call returns
+    uint32_t w = 0, h = 0;
+    uint64_t texture = 0;  // a number for them
+};
+bool surfaces_wanted();
+// orig: (host) surfaces given to the engine for this frame. False: the game's to draw (the engine lacks such a state, or has no world now)
+bool add_surfaces(const std::vector<SurfacePoint>& points, const std::vector<SurfaceRun>& runs, EffectRange& out);
+bool draw_surfaces(const EffectRange& range, int x, int y, int w, int h);
+
 // ---- the mobys, as the game's renderer has them when it draws them (src/game/render/mrp_moby_renderer.cpp fills it) ----
 struct MobyVertex {
     float pos[3];

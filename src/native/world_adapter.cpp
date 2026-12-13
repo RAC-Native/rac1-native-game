@@ -14,6 +14,7 @@
 #include <runtime/gs/gs_emu.h>
 
 #include <rac/scene/effect_renderer.h>
+#include <rac/scene/surface_renderer.h>
 #include <rac/scene/object_renderer.h>
 #include <rac/scene/shadow_renderer.h>
 #include <rac/scene/sky_renderer.h>
@@ -93,6 +94,12 @@ const uint32_t kSpvEffectVert[] = {
 const uint32_t kSpvEffectFrag[] = {
 #include <native_world/effect.frag.inc>
 };
+const uint32_t kSpvSurfaceVert[] = {
+#include <native_world/surface.vert.inc>
+};
+const uint32_t kSpvSurfaceFrag[] = {
+#include <native_world/surface.frag.inc>
+};
 const uint32_t kSpvSkySpriteFrag[] = {
 #include <native_world/sky_sprite.frag.inc>
 };
@@ -100,6 +107,7 @@ constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
 constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
 constexpr gpu::ShaderId kSkyFirst = kShadowFirst + kShadowShaders;
 constexpr gpu::ShaderId kEffectFirst = kSkyFirst + kSkyShaders;
+constexpr gpu::ShaderId kSurfaceFirst = kEffectFirst + kEffectShaders;
 constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
 constexpr int kUploadSlot = kSlots;
 
@@ -479,6 +487,7 @@ struct Gpu {
     std::unique_ptr<ShadowRenderer> shadows;
     std::unique_ptr<SkyRenderer> sky;
     std::unique_ptr<EffectRenderer> effects;
+    std::unique_ptr<SurfaceRenderer> surfaces;
     bool failed = false;
 } g_gpu;
 
@@ -724,6 +733,8 @@ bool start_gpu() {
         {kSkyFirst + kSkySpriteFrag, gpu::ShaderStage::Fragment, kSpvSkySpriteFrag, sizeof kSpvSkySpriteFrag},
         {kEffectFirst + kEffectVert, gpu::ShaderStage::Vertex, kSpvEffectVert, sizeof kSpvEffectVert},
         {kEffectFirst + kEffectFrag, gpu::ShaderStage::Fragment, kSpvEffectFrag, sizeof kSpvEffectFrag},
+        {kSurfaceFirst + kSurfaceVert, gpu::ShaderStage::Vertex, kSpvSurfaceVert, sizeof kSpvSurfaceVert},
+        {kSurfaceFirst + kSurfaceFrag, gpu::ShaderStage::Fragment, kSpvSurfaceFrag, sizeof kSpvSurfaceFrag},
     };
     gpu::ShaderTable table;
     table.blobs = blobs;
@@ -741,6 +752,7 @@ bool start_gpu() {
     g_gpu.objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, kSlots);
     g_gpu.sky = std::make_unique<SkyRenderer>(*g_gpu.device, kSkyFirst, kSlots);
     g_gpu.effects = std::make_unique<EffectRenderer>(*g_gpu.device, kEffectFirst, kSlots);
+    g_gpu.surfaces = std::make_unique<SurfaceRenderer>(*g_gpu.device, kSurfaceFirst, kSlots);
     g_gpu.shadows = std::make_unique<ShadowRenderer>(*g_gpu.device, kShadowFirst, kSlots);
     return true;
 }
@@ -788,7 +800,7 @@ struct LiveEffects {
 Mode effects_mode() {
     static const Mode m = [] {
         const char* e = std::getenv("RAC1_NATIVE_EFFECTS");
-        return e == nullptr ? Mode::Draw : std::string(e) == "check" ? Mode::Check : std::atoi(e) != 0 ? Mode::Draw : Mode::Off;
+        return e == nullptr ? Mode::Off : std::string(e) == "check" ? Mode::Check : std::atoi(e) != 0 ? Mode::Draw : Mode::Off;
     }();
     return m;
 }
@@ -814,6 +826,23 @@ void update_effects() {
         p.strange.insert(p.strange.end(), e.strange.begin(), e.strange.end());
     }
     if (const uint64_t sum = effect_textures_sum(); sum != p.sum) p.sum = sum, p.loaded = p.failed = false;
+}
+
+// The surfaces' textures, made as the game comes to them
+struct LiveSurfaces {
+    struct Image {
+        gpu::Image* image = nullptr;
+        uint64_t frame = 0;  // the window's it was last drawn in
+    };
+    std::map<uint64_t, Image> images;  // by the game's number for its texels
+    std::vector<EffectTexture> textures;  // the frame's
+    uint64_t given = ~0ull;               // the window's frame the renderer holds
+    uint64_t frames = 0, drawn = 0, made = 0;
+    std::map<std::string, uint64_t> refused;
+} g_surfaces;
+void drop_surfaces() {
+    for (auto& [key, i] : g_surfaces.images) g_gpu.device->destroy(i.image);
+    g_surfaces.images.clear();
 }
 
 // An array's layers, each with its mips, one after another in `px`. Null: no memory
@@ -1953,6 +1982,123 @@ void check_effects(EffectKind kind, const EffectRange& range, const std::vector<
 }
 
 // orig: (host) see world_adapter.h
+bool surfaces_wanted() {
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_NATIVE_SURFACES");
+        return e != nullptr && std::atoi(e) != 0;
+    }();
+    return on;
+}
+
+namespace {
+// A run's state as the engine's; what it lacks, or null
+const char* surface_state(const SurfaceRun& r, SurfaceBatch& b) {
+    const uint32_t f = r.flags, function = f >> 1 & 3, blend = f >> 24 & 3;
+    const bool tested = (f >> 6 & 1) != 0;
+    const uint32_t how = f >> 7 & 7, fail = f >> 22 & 3;
+    const float ref = static_cast<float>(f >> 10 & 255) / 128.0f;
+    if (!r.tests_depth) return "seen through everything";
+    if ((f & 1) != 0 && function > 1) return "a highlight";
+    using Mix = SurfaceBatch::Mix;
+    b.mix = blend == 0 ? Mix::Solid : blend == 1 ? Mix::Adds : Mix::Covers;
+    if (blend == 3) {  // (the constant's share of it: over, or added to, what is behind)
+        if ((r.alpha & 0xff) != 0x64 && (r.alpha & 0xff) != 0x68) return "another blend";
+        b.mix = (r.alpha & 0xff) == 0x68 ? Mix::Adds : Mix::Covers;
+        b.opacity = static_cast<float>(r.alpha >> 32 & 255) / 128.0f;
+    }
+    b.writes_depth = r.writes_depth;
+    if (tested && how != 1) {
+        if (how != 5 && how != 6) return "another alpha test";
+        const float cut = how == 5 ? ref : ref + 0.5f / 128.0f;
+        if (fail == 0 || (fail == 2 && !r.writes_depth)) b.cut = cut;
+        else if (r.writes_depth && fail == 2) return "the depth of what is not drawn";
+        else b.depth_cut = cut;  // (the colour of all of it)
+    }
+    b.texture_alpha = (f >> 3 & 1) != 0;
+    b.fog_colour = {static_cast<float>(r.fog_colour & 255) / 255.0f, static_cast<float>(r.fog_colour >> 8 & 255) / 255.0f, static_cast<float>(r.fog_colour >> 16 & 255) / 255.0f};
+    b.clear_least = r.fog_least / 255.0f, b.clear_most = r.fog_most / 255.0f;
+    return nullptr;
+}
+gpu::Image* surface_image(const SurfaceRun& r) {
+    LiveSurfaces& s = g_surfaces;
+    LiveSurfaces::Image& i = s.images[r.texture];
+    i.frame = evk::frame_number();
+    if (i.image != nullptr) return i.image;
+    if (r.texels->size() < static_cast<size_t>(r.w) * r.h) return nullptr;
+    std::vector<uint32_t> px(r.texels->begin(), r.texels->begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r.w) * r.h));
+    for (uint32_t& p : px) p = (p & 0xffffff) | std::min(255u, 2 * (p >> 24)) << 24;
+    ++s.made;
+    return i.image = make_array(r.w, r.h, 1, 1, px);
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+bool add_surfaces(const std::vector<SurfacePoint>& points, const std::vector<SurfaceRun>& runs, EffectRange& out) {
+    LiveSurfaces& s = g_surfaces;
+    if (!surfaces_wanted() || runs.empty() || g_live.drawn != evk::frame_number()) return false;  // (the world is the game's)
+    std::vector<SurfaceBatch> batches(runs.size());
+    for (size_t i = 0; i < runs.size(); ++i)
+        if (const char* lacks = surface_state(runs[i], batches[i])) {
+            if (++s.refused[lacks] == 1)
+                std::printf("[native surfaces] frame %llu: the game's to draw, %s (flags %08x, ALPHA %llx)\n", static_cast<unsigned long long>(g_frame), lacks, runs[i].flags,
+                            static_cast<unsigned long long>(runs[i].alpha));
+            return false;
+        }
+    const uint64_t frame = evk::frame_number();
+    if (s.given != frame) {
+        s.given = frame;
+        s.textures.clear();
+        if (s.images.size() > 256) {  // (what no frame still running has)
+            for (auto it = s.images.begin(); it != s.images.end();)
+                if (it->second.frame + 8 < frame) {
+                    if (it->second.image != nullptr) g_gpu.device->destroy(it->second.image);
+                    it = s.images.erase(it);
+                } else ++it;
+        }
+        g_gpu.surfaces->begin_frame(static_cast<int>(evk::frame_index()));
+        if (++s.frames % 600 == 0)
+            std::printf("[native surfaces] frame %llu: %llu triangles so far, %zu textures, %llu made\n", static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(s.drawn), s.images.size(),
+                        static_cast<unsigned long long>(s.made));
+    }
+    std::vector<SurfaceVertex> vertices(points.size());
+    for (size_t i = 0; i < runs.size(); ++i) {
+        const SurfaceRun& r = runs[i];
+        SurfaceBatch& b = batches[i];
+        b.first = r.first, b.count = r.count;
+        const bool textured = (r.flags & 1) != 0, plain = textured && (r.flags >> 1 & 3) == 1, smooth = (r.flags >> 4 & 1) != 0, fogged = (r.flags >> 5 & 1) != 0;
+        if (textured) {
+            gpu::Image* image = r.texels != nullptr ? surface_image(r) : nullptr;
+            if (image == nullptr) return false;
+            b.texture = static_cast<int32_t>(s.textures.size());
+            const auto clamp = [&](uint32_t bit) { return static_cast<uint8_t>((r.flags >> bit & 1) == 0); };
+            s.textures.push_back({{image, {static_cast<uint8_t>(r.flags >> 18 & 1), 0, clamp(19), clamp(20)}}, 0});
+        }
+        if (!fogged) b.clear_least = 0, b.clear_most = 1;
+        for (uint32_t k = r.first; k < r.first + r.count; ++k) {
+            const SurfacePoint& p = points[k];
+            const uint8_t* c = points[smooth ? k : r.first + (k - r.first) / 3 * 3 + 2].rgba;  // (one colour: the last corner's)
+            SurfaceVertex& v = vertices[k];
+            v.at = {p.at[0], p.at[1], p.at[2]}, v.uv[0] = p.uv[0], v.uv[1] = p.uv[1];
+            uint32_t rgb = static_cast<uint32_t>(c[0]) | static_cast<uint32_t>(c[1]) << 8 | static_cast<uint32_t>(c[2]) << 16, a = c[3];
+            if (plain) rgb = 0x808080, a = b.texture_alpha ? 0x80 : a;
+            else if (!textured) rgb = static_cast<uint32_t>((c[0] + 1) / 2) | static_cast<uint32_t>((c[1] + 1) / 2) << 8 | static_cast<uint32_t>((c[2] + 1) / 2) << 16;  // (255 = 1)
+            v.rgba = rgb | a << 24;
+            v.clear = fogged ? p.fog / 255.0f : 1.0f;
+        }
+    }
+    g_gpu.surfaces->textures(s.textures);
+    out.first = g_gpu.surfaces->add(vertices, batches), out.count = static_cast<uint32_t>(batches.size());
+    if (out.first == ~0u) return false;
+    s.drawn += points.size() / 3;
+    return true;
+}
+
+// orig: (host) see world_adapter.h
+bool draw_surfaces(const EffectRange& range, int x, int y, int w, int h) {
+    return in_game({x, y, w, h}, static_cast<int>(evk::frame_index()), false, [] { return true; }, [&] { return g_gpu.surfaces->draw(g_live.view, range.first, range.count); });
+}
+
+// orig: (host) see world_adapter.h
 void shutdown() {
     if (g_gpu.device != nullptr) {
         g_gpu.device->wait_idle();
@@ -1963,6 +2109,8 @@ void shutdown() {
     drop_sky();
     g_sky = LiveSky{};
     drop_effects();
+    drop_surfaces();
+    g_gpu.surfaces.reset();
     g_gpu.effects.reset();
     g_gpu.sky.reset();
     g_gpu.shadows.reset();

@@ -602,9 +602,21 @@ void atlas_note_id(Atlas& A, int l, uint64_t id) {
     A.by_id[id] = l;
 }
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+std::unordered_map<int, const gs::TexImage*> g_layer_tex;  // (mrp_fx_draw's: the textures of the layers it draws with)
+#endif
+int atlas_layer_of(const gs::TexImage& t);
+// orig: (host) the layer holding texture `t`, noted
+int atlas_layer(const gs::TexImage& t) {
+    const int l = atlas_layer_of(t);
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (l >= 0) g_layer_tex[l] = &t;
+#endif
+    return l;
+}
 // orig: (host) the layer holding texture `t` (uploaded at its first use; the atlas grown, its layers copied, up to its cap; then the
 // least recently drawn layer reused); -1: too big, or every layer drawn with this frame
-int atlas_layer(const gs::TexImage& t) {
+int atlas_layer_of(const gs::TexImage& t) {
     const bool use_vk = vk::is_active();
     Atlas& A = use_vk ? g_vk_atlas : g_atlas;
     const uint64_t now = g_st.frames;
@@ -1205,7 +1217,7 @@ void verify_vertex(const FrameNote& fn, const View& V, double X, double Y, doubl
 
 // the frame's work in the primitives' order: a run of the 2D's (gs_draw from..to: mrp_2d), of the MRP's effects' batches, or of
 // VU1 program 7's surfaces' batches (kMrpFxVu7)
-enum : int { kStepGs = 0, kStepFx = 1, kStepVu7 = 2, kStepEngine = 3 };  // (the last: the particles, drawn by the engine)
+enum : int { kStepGs = 0, kStepFx = 1, kStepVu7 = 2, kStepEngine = 3, kStepSurfaces = 4 };  // (the last two: drawn by the engine)
 struct Step {
     int kind = kStepGs;
     size_t from = 0, to = 0;  // primitives (gs) or batches (MRP)
@@ -2236,6 +2248,57 @@ EngineEffects engine_effects(const std::vector<gs::Primitive>& prims, size_t fro
     e.particles = true;
     return e;
 }
+// orig: (host) the steps drawn as triangles in the world given to the engine, those whose states it has (src/native/world_adapter.h)
+template <class Vertex>
+void give_surfaces(Step& step, const std::vector<Batch>& batches, const std::vector<Vertex>& from) {
+    static std::vector<native_world::SurfacePoint> points;
+    static std::vector<native_world::SurfaceRun> runs;
+    points.clear(), runs.clear();
+    for (size_t i = step.from; i < step.to; ++i) {
+        const Batch& b = batches[i];
+        if (b.count == 0) continue;
+        if (b.key.lines) return;
+        for (uint32_t k = b.first; k + 2 < b.first + b.count; k += 3) {
+            const Vertex& a = from[k];
+            float least = 0, most = 255;
+            if constexpr (std::is_same_v<Vertex, V7>) least = a.fogc[0], most = a.fogc[1];
+            if (runs.empty() || k == b.first || std::memcmp(a.tex, from[k - 3].tex, sizeof a.tex) != 0 || least != runs.back().fog_least || most != runs.back().fog_most) {
+                native_world::SurfaceRun r;
+                r.first = static_cast<uint32_t>(points.size());
+                r.flags = a.tex[2], r.fog_colour = a.tex[3], r.fog_least = least, r.fog_most = most, r.alpha = b.key.alpha;
+                r.tests_depth = b.key.ztest && b.key.ztst >= 2, r.writes_depth = b.key.zwrite;
+                if ((r.flags & 1) != 0) {
+                    const int layer = static_cast<int>(a.tex[0]);
+                    const auto it = g_layer_tex.find(layer);
+                    if (it == g_layer_tex.end()) return;
+                    r.texels = &it->second->px, r.w = static_cast<uint32_t>(it->second->w), r.h = static_cast<uint32_t>(it->second->h);
+                    r.texture = g_vk_atlas.hash[static_cast<size_t>(layer)];
+                }
+                runs.push_back(r);
+            }
+            float q[3];
+            for (uint32_t c = 0; c < 3; ++c) {
+                const Vertex& v = from[k + c];
+                native_world::SurfacePoint p;
+                float w = 1;
+                if constexpr (std::is_same_v<Vertex, FV>) w = v.wp[3], p.fog = v.fog;
+                else p.fog = v.fogw;
+                if (!(std::fabs(w) > 1.0e-30f)) return;
+                for (int l = 0; l < 3; ++l) p.at[l] = v.wp[l] / w;
+                q[c] = v.stq[2];
+                p.uv[0] = v.stq[0] / q[c], p.uv[1] = v.stq[1] / q[c];
+                std::memcpy(p.rgba, v.rgba, 4);
+                points.push_back(p);
+            }
+            // (program 7's are in the world before its division: one Q for a triangle, or its texture is bent on purpose)
+            if constexpr (std::is_same_v<Vertex, V7>)
+                if ((a.tex[2] & 1) != 0 && std::max(std::fabs(q[1] - q[0]), std::fabs(q[2] - q[0])) > 1.0e-3f * std::fabs(q[0])) return;
+            runs.back().count += 3;
+        }
+    }
+    native_world::EffectRange r;
+    if (!runs.empty() && native_world::add_surfaces(points, runs, r)) step = Step{kStepSurfaces, r.first, r.first + r.count};
+}
 // orig: (host) an effect's primitive for the check
 native_world::EffectPrim checked_effect(const gs::Primitive& p, const View& V) {
     native_world::EffectPrim o;
@@ -2301,6 +2364,9 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     g_steps.clear();
     g_v7.clear();
     g_b7.clear();
+#ifdef RAC1_HAS_NATIVE_WORLD
+    g_layer_tex.clear();
+#endif
     if (from == 0 || g_e7.gen == 0) vu7_emissive_refresh();
     float vpm[16];
     mrp_world_view_proj(vpm);
@@ -2504,6 +2570,11 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     if (gs_from < to) g_steps.push_back(Step{kStepGs, gs_from, to});
 #ifdef RAC1_HAS_NATIVE_WORLD
     for (const auto& [id, c] : checked) native_world::check_effects(c.kind, c.range, c.prims);
+    if (native_world::surfaces_wanted() && vp != nullptr && !vu_mode && g_render_shade == 0 && vk::is_active() && native_world::drawing())
+        for (Step& s : g_steps) {
+            if (s.kind == kStepVu7) give_surfaces(s, g_b7, g_v7);
+            else if (s.kind == kStepFx) give_surfaces(s, g_batches, g_v);
+        }
 #endif
     const auto t1 = clock::now();
     g_st.ms_build += std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -2550,6 +2621,12 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
 #ifdef RAC1_HAS_NATIVE_WORLD
         if (sp.kind == kStepEngine) {
             native_world::draw_effects({static_cast<uint32_t>(sp.from), static_cast<uint32_t>(sp.to - sp.from)}, vp->x, vp->y, vp->w, vp->h);
+            continue;
+        }
+#endif
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (sp.kind == kStepSurfaces) {
+            native_world::draw_surfaces({static_cast<uint32_t>(sp.from), static_cast<uint32_t>(sp.to - sp.from)}, vp->x, vp->y, vp->w, vp->h);
             continue;
         }
 #endif
