@@ -319,6 +319,45 @@ PadOptions g_own_pad[kOwnPlayers];
 OwnOptions g_own[kOwnPlayers];  // (by the player's number; the one in place: player 1's are kept in his)
 int g_own_in = 0;               // the player whose options are in place, 0 player 1
 
+// The same options in a save (docs/multi-hero-n.md 20.7): one item, id 0x40, of the settings' chunk (save_system.h PlayersItem).
+// Its rows are SETTINGS_ROWS' ids and, for the Camera's three words, 0x50..0x52 (ids of this item alone)
+constexpr uint16_t PLAYERS_ITEM = 0x40;
+constexpr uint16_t OWN_WORD_IDS[std::size(OWN_WORDS)] = {0x50, 0x51, 0x52};
+constexpr uint32_t OWN_WORD_VALUES[std::size(OWN_WORDS)] = {2, 2, 3};
+save_system::PlayersItem g_saved_players;  // (the save's, as read or last written)
+const Row* own_row(size_t i) {
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.byte == OWN_BYTES[i]) return &r;
+    return nullptr;
+}
+// orig: (none) — enhancement: the save's values laid over player `slot`'s options (a row the save lacks: player 1's copy)
+void own_options_from_save(int slot, OwnOptions& o) {
+    const auto* const s = g_saved_players.find(slot);
+    if (s == nullptr) return;
+    for (const auto& [id, v] : s->rows) {
+        for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+            if (const Row* r = own_row(i); r != nullptr && r->id == id && v < row_values(*r)) o.bytes[i] = v;
+        for (size_t i = 0; i < std::size(OWN_WORDS); ++i)
+            if (OWN_WORD_IDS[i] == id && v < OWN_WORD_VALUES[i]) o.words[i] = v;
+    }
+    if (o.bytes[0] != 0 && o.bytes[1] == 0) o.bytes[1] = 1;  // (Aiming = Modern needs the strafe, as at player 1's load)
+    std::printf("[advanced] player %d's own options from the save\n", slot);
+}
+static_assert(OWN_BYTES[0] == CONTROLS && OWN_BYTES[1] == MOVEMENT);
+// orig: (none) — enhancement: the options of the players who have their own now, into what a save keeps
+void own_options_to_save() {
+    for (int n = 2; n < kOwnPlayers; ++n) {
+        const OwnOptions& o = g_own[n];
+        if (!o.set) continue;
+        const bool in = g_own_in == n;  // (in place: his are in EE memory, player 1's in his slot)
+        for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+            if (const Row* r = own_row(i); r != nullptr)
+                g_saved_players.set(n, static_cast<uint16_t>(r->id), in ? static_cast<uint8_t>(lbu(OWN_BYTES[i])) : o.bytes[i]);
+        for (size_t i = 0; i < std::size(OWN_WORDS); ++i)
+            g_saved_players.set(n, OWN_WORD_IDS[i], static_cast<uint8_t>(in ? lwu(OWN_WORDS[i]) : o.words[i]));
+    }
+}
+
 // orig: (none) — enhancement: a row's value as player 1's, whoever's options are in place: what the files keep
 uint8_t row_value_p1(const Row& r) {
     if (g_own_in != 0)
@@ -410,6 +449,9 @@ void settings_items_put(save_system::ItemList& out) {
         const uint8_t v = static_cast<uint8_t>(g_game_mode);
         out.put(save_system::ItemChunk::Settings, MODE_ITEM, std::span<const uint8_t>(&v, 1));
     }
+    // the other players' own options (none: no item, the save as it always was)
+    own_options_to_save();
+    if (const std::vector<uint8_t> d = g_saved_players.bytes(); !d.empty()) out.put(save_system::ItemChunk::Settings, PLAYERS_ITEM, d);
 }
 
 // orig: (none) — enhancement: the settings as a save file's bytes (every owner's items: save_system.h)
@@ -419,6 +461,10 @@ std::vector<uint8_t> save_file_make() { return save_system::items_make().pc_byte
 // not know is left)
 bool settings_item_read(uint32_t id, const uint8_t* p, uint32_t size) {
     if (save_system::item_chunk(static_cast<uint16_t>(id)) != save_system::ItemChunk::Settings) return false;
+    if (id == PLAYERS_ITEM) {
+        g_saved_players.read({p, size});
+        return true;
+    }
     for (const Row& r : SETTINGS_ROWS)
         if (r.in_saves && r.id == id && size >= 1 && p[0] < row_values(r)) sb(r.byte, p[0]);
     // the mode: an older save's Experimental (3: Modern plus Graphics Enhanced, High) is Modern, its gameplay rows
@@ -445,6 +491,7 @@ void advanced_items_owner_add() {
     o.write = settings_items_put;
     o.reset = [](bool items) {
         if (items) g_game_mode = GAME_MODE_NONE;  // (a save of before the mode: none known)
+        g_saved_players = {};
     };
     o.read = settings_item_read;
     save_system::item_owner_add(o);
@@ -1948,6 +1995,7 @@ void advanced_apply_mode(uint32_t mode) {
     if (g_advanced_disabled) return;
     settings_load();
     own_options_forget();
+    g_saved_players = {};  // (a new game)
     g_game_mode = mode == GAME_MODE_MODERN ? GAME_MODE_MODERN : GAME_MODE_ORIGINAL;
     const uint32_t v = mode == GAME_MODE_MODERN ? 1u : 0u;
     sb(QS_PAUSE, v);
@@ -2111,6 +2159,7 @@ void advanced_options_swap(int slot) {
     if (!o.set) {
         for (size_t i = 0; i < std::size(OWN_BYTES); ++i) o.bytes[i] = static_cast<uint8_t>(lbu(OWN_BYTES[i]));
         for (size_t i = 0; i < std::size(OWN_WORDS); ++i) o.words[i] = lwu(OWN_WORDS[i]);
+        own_options_from_save(slot, o);
         o.set = true;
     }
     for (size_t i = 0; i < std::size(OWN_BYTES); ++i) {

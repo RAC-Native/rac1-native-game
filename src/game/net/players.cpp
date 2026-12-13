@@ -600,6 +600,63 @@ bool is_moby(uint32_t a, uint32_t first, uint32_t end) {
     return a >= first && a < end && (a - first) % kMobySize == 0;
 }
 
+// The hero block's words that name its item mobys: the seven slots' moby, second moby and glow moby, and moby_2 (+0x1620).
+// They change in play (an item taken in hand, put away, thrown), so whose an item is and which items a player has is read
+// from them, never from the pairs made at the placing: after a change of weapon those named nothing any more, and a hero put
+// back after a death kept the living one's own wrench (Daino, 13/12)
+constexpr size_t kItemWords = 7 * 3 + 1;
+constexpr uint32_t item_word(size_t i) {
+    constexpr uint32_t f[3] = {0x20u, 0x24u, 0x2cu};
+    return i < 21 ? 0x1070u + static_cast<uint32_t>(i / 3) * 0x50u + f[i % 3] : 0x1620u;
+}
+bool ctx_item_named(const Player& p, uint32_t m) {  // (named by the hero block in p's context slot)
+    if (m == 0 || p.ctx[1].size() != kHeroSize) return false;
+    for (size_t i = 0; i < kItemWords; ++i) {
+        uint32_t v;
+        std::memcpy(&v, p.ctx[1].data() + item_word(i), 4);
+        if (v == m) return true;
+    }
+    return false;
+}
+bool live_item(uint32_t m, uint32_t m0, uint32_t end) { return m != m0 && is_moby(m, m0, end) && lbu(m + 0x20) < 0xfd; }
+std::vector<uint32_t> ctx_items(const Player& p) {  // (the live item mobys of the hero block in p's context slot, each once)
+    std::vector<uint32_t> out;
+    if (p.ctx[1].size() != kHeroSize) return out;
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    for (size_t i = 0; i < kItemWords; ++i) {
+        uint32_t v;
+        std::memcpy(&v, p.ctx[1].data() + item_word(i), 4);
+        if (v != p.moby && live_item(v, m0, end) && std::find(out.begin(), out.end(), v) == out.end()) out.push_back(v);
+    }
+    return out;
+}
+
+// A moby changing animation in the middle of a blend keeps the pose it was in, in one of 16 buffers (0x18ecc0 + slot * 0x800)
+// taken in its own address's name (sub_0024f698). A copied record names its source's buffer: it gets its own
+void pose_own(uint32_t m) {
+    if (lbu(m + 0x52) != 0xff) return;
+    const uint32_t from = lbu(m + 0x50);
+    const int32_t to = sub_0024f698(m);
+    if (from >= 16 || to < 0 || static_cast<uint32_t>(to) == from) return;  // (none free: shared, as before)
+    const uint32_t t = static_cast<uint32_t>(to), poses = OV(0x0018ecc0u), words = OV(0x00196d00u);
+    for (uint32_t i = 0; i < 0x800; i += 4) sw(poses + t * 0x800 + i, lwu(poses + from * 0x800 + i));
+    for (uint32_t i = 0; i < 0x10; i += 4) sw(words + t * 0x10 + i, lwu(words + from * 0x10 + i));
+    sb(m + 0x50, t);
+    sw(m + 0x68, poses + t * 0x800);
+}
+// the buffers of the two heroes' mobys, whose records are exchanged: each goes on with its own. Both hero frames run at moby
+// 0's address: without it they had one buffer between them, and one player's change of animation put his pose in the other's
+// blend (the torso bending by itself: Daino, 13/12)
+void poses_exchange(uint32_t a, uint32_t b) {
+    if (a == 0 || b == 0) return;
+    const uint32_t table = OV(0x00196cc0u);
+    for (uint32_t i = 0; i < 16; ++i) {
+        const uint32_t m = lwu(table + i * 4);
+        if (m == a) sw(table + i * 4, b);
+        else if (m == b) sw(table + i * 4, a);
+    }
+}
+
 // a free moby slot that no moby word of `reserved` names (moby_spawn takes the first free one; a free slot a hero still
 // names is the one his own respawn of that item expects: M2's network run placed player 2 there, and player 1's slot 3
 // then chained player 2's moby, a cycle): those are marked busy for the call (+0x20 below 0xfe) and given back
@@ -708,6 +765,7 @@ bool place(Player& p) {
         return false;
     }
     moby_copy(m, m0);
+    pose_own(m);
     p.moby = m;
     reserved.push_back(m);
     translate();
@@ -737,6 +795,7 @@ bool place(Player& p) {
             continue;
         }
         moby_copy(c, a);
+        pose_own(c);
         reserved.push_back(c);
         copies.emplace_back(a, c);
     }
@@ -1097,6 +1156,7 @@ void swap_player(Player& p) {
         if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
     moby_exchange(lwu(OV(0x0015ffd8)), p.moby);
     sounds_exchange(lwu(OV(0x0015ffd8)), p.moby);
+    poses_exchange(lwu(OV(0x0015ffd8)), p.moby);
     // (the host state the enhancements keep across a hero's frames, each player's own: docs/multiplayer-modes.md 13.3)
     advanced_hero_swap(p.number);
     quick_rings_hero_swap(p.number);
@@ -1128,47 +1188,77 @@ void revive_ctx_from_place(Player& p, bool p1_dead) {
     const size_t buffers = range_of(kItemBuffers);
     uint32_t base = 0;  // (the lost one's own item buffers, kept)
     if (p.ctx[buffers].size() == 4) std::memcpy(&base, p.ctx[buffers].data(), 4);
+    // its items of before retired (but one another player names too), then the living one's copied, as place makes them
+    const uint32_t end = lwu(OV(0x0015ffe0));
+    std::vector<uint32_t> reserved;
+    for (uint32_t o : owned_word_offsets()) {
+        reserved.push_back(lwu(kHero + o));
+        for (const Player& q : g.ex) {
+            if (!q.placed_now()) continue;
+            uint32_t v;
+            std::memcpy(&v, q.ctx[1].data() + o, 4);
+            reserved.push_back(v);
+        }
+    }
+    size_t retired = 0;
+    for (uint32_t m : ctx_items(p)) {
+        bool other = false;
+        for (size_t i = 0; i < kItemWords; ++i) other = other || lwu(kHero + item_word(i)) == m;
+        for (const Player& q : g.ex) other = other || (&q != &p && q.placed_now() && ctx_item_named(q, m));
+        if (!other) moby_retire(m), ++retired;
+    }
+    std::vector<std::pair<uint32_t, uint32_t>> pairs;  // (the living one's item, the lost one's copy; 0: no slot free)
+    for (size_t i = 0; i < kItemWords; ++i) {
+        const uint32_t a = lwu(kHero + item_word(i));
+        if (!live_item(a, m0, end)) continue;
+        if (std::find_if(pairs.begin(), pairs.end(), [a](const auto& c) { return c.first == a; }) != pairs.end()) continue;
+        const uint32_t c = spawn_avoiding(static_cast<uint32_t>(lh(a + 0xa6)), reserved, m0, end);
+        pairs.emplace_back(a, c);
+        if (c == 0) {
+            ++p.refused;
+            continue;
+        }
+        moby_copy(c, a);
+        pose_own(c);
+        reserved.push_back(c);
+    }
     for (size_t i = 0; i < kCount; ++i) {
         if (kList[i].part != 0 || kList[i].lo == kPad || g.at[i] == 0 || p.ctx[i].empty()) continue;
         copy_in(g.at[i], p.ctx[i], kList[i].size);
     }
-    for (uint32_t o : owned_word_offsets()) {
+    auto own = [&pairs](uint32_t v) {
+        for (const auto& c : pairs)
+            if (c.first == v) return c.second;
+        return v;
+    };
+    for (size_t i = 0; i < kItemWords; ++i) {
         uint32_t v;
-        std::memcpy(&v, p.ctx[1].data() + o, 4);
-        for (const auto& c : p.copies) {
-            if (v == (p1_dead ? c.second : c.first)) {
-                v = p1_dead ? c.first : c.second;
-                break;
-            }
-        }
-        std::memcpy(p.ctx[1].data() + o, &v, 4);
+        std::memcpy(&v, p.ctx[1].data() + item_word(i), 4);
+        v = own(v);
+        std::memcpy(p.ctx[1].data() + item_word(i), &v, 4);
     }
+    // (its moby out of the collision grid before its record is replaced, and in again at its next update: the record's cells
+    // would be the living one's, its own left with its id)
+    constexpr uint32_t kGridOut = 0x80807f7fu;
+    if (static_cast<int32_t>(lwu(p.moby + 0xa0)) >= 0) moby_grid_move(p.moby, kGridOut);
     moby_copy(p.moby, m0);
-    // (the lost one's item mobys a copy of the living one's again, as place makes them: their +0x60 / +0x64 chains name the
-    // bone nodes too, and the lost one's table is now the living one's. A pair whose original no longer holds that class
-    // (the item changed meanwhile) is left as it is)
-    const uint32_t end = lwu(OV(0x0015ffe0));
-    for (const auto& c : p.copies) {
-        const uint32_t alive = p1_dead ? c.second : c.first, lost = p1_dead ? c.first : c.second;
-        if (!is_moby(alive, m0, end) || !is_moby(lost, m0, end) || lbu(alive + 0x20) >= 0xfe || lbu(lost + 0x20) >= 0xfe ||
-            lh(alive + 0xa6) != lh(lost + 0xa6))
-            continue;
-        moby_copy(lost, alive);
+    sw(p.moby + 0xa0, kGridOut);
+    pose_own(p.moby);
+    std::vector<uint32_t> items;
+    p.copies.clear();
+    for (const auto& c : pairs) {
+        if (c.second == 0) continue;
         for (uint32_t i = 0; i < kMobySize; i += 4) {
-            const uint32_t v = lwu(lost + i);
-            for (const auto& d : p.copies)
-                if (v == (p1_dead ? d.second : d.first)) {
-                    sw(lost + i, p1_dead ? d.first : d.second);
-                    break;
-                }
+            const uint32_t v = lwu(c.second + i);
+            if (const uint32_t w = own(v); w != v) sw(c.second + i, w);
         }
+        items.push_back(c.second);
+        p.copies.emplace_back(p1_dead ? c.second : c.first, p1_dead ? c.first : c.second);
     }
-    if (base != 0) {
-        std::vector<uint32_t> items;
-        for (const auto& c : p.copies)
-            if (const uint32_t m = p1_dead ? c.first : c.second; is_moby(m, m0, end) && lbu(m + 0x20) < 0xfe) items.push_back(m);
-        item_class_own(p, base, items);
-    }
+    if (base != 0) item_class_own(p, base, items);
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d's own items again: %zu retired,", g.game_frame, p1_dead ? 1 : p.number, retired);
+    for (const auto& c : pairs) std::fprintf(stderr, " 0x%08x (of 0x%08x, class %d)", c.second, c.first, lh(c.first + 0xa6));
+    std::fprintf(stderr, "\n");
     // (1.5 units aside on x, per player number for an extra player put back beside player 1: three or four heroes do not
     // stand in one place; player 2's is 1.5 either way)
     float x;
@@ -1378,13 +1468,10 @@ int nearest_player(uint32_t m) {
     if (m == m0) return 1;
     for (const Player& p : g.ex)
         if (m == p.moby) return 1;
-    for (const Player& p : g.ex) {
-        if (!p.placed_now()) continue;
-        for (const auto& c : p.copies) {
-            if (m == c.second) return p.number;
-            if (m == c.first) return 1;
-        }
-    }
+    for (size_t i = 0; i < kItemWords; ++i)  // (an item: its hero's, by the hero blocks as they are now)
+        if (lwu(kHero + item_word(i)) == m) return g.upd_player;
+    for (const Player& p : g.ex)
+        if (p.placed_now() && ctx_item_named(p, m)) return p.number == g.upd_player ? 1 : p.number;  // (the one in place: player 1's bytes)
     if (is_jet(m)) {
         const Player* p = player(jet_owner(m));
         return p != nullptr && p->placed_now() ? p->number : 1;
@@ -1621,12 +1708,10 @@ void park_begin() {
         g_park.words.emplace_back(m + 0x34, static_cast<uint16_t>(lhu(m + 0x34)));
         sh(m + 0x34, lhu(m + 0x34) | 1u);
     };
-    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     for (const Player& p : g.ex) {
         if (p.moby == 0) continue;
         hide(p.moby);
-        for (const auto& c : p.copies)
-            if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) hide(c.second);
+        for (uint32_t m : ctx_items(p)) hide(m);
     }
 }
 void park_end() {
@@ -1770,9 +1855,7 @@ bool fx_lay(const Player& p) {
         }
     };
     move_moby(p.moby);
-    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
-    for (const auto& c : p.copies)
-        if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) move_moby(c.second);
+    for (uint32_t m : ctx_items(p)) move_moby(m);
     // A check for the next run: the player's moby's animation layers (+0x60, next at +0x1c) should now name only laid
     // nodes. A node outside the laid area is printed (the first 8), with its keys (+0x10). (+0x64 names a bone node,
     // whose +0x1c is no link: f88d2d6's check printed floats from it)
@@ -1810,8 +1893,7 @@ void fx_shadow_end() {
 void retire(Player& p) {
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     size_t items = 0;
-    for (const auto& c : p.copies)
-        if (is_moby(c.second, m0, end) && lbu(c.second + 0x20) < 0xfe) moby_retire(c.second), ++items;
+    for (uint32_t m : ctx_items(p)) moby_retire(m), ++items;
     for (uint32_t a = m0; a < end; a += kMobySize)
         if (is_jet(a) && jet_owner(a) == p.number) moby_retire(a);
     if (is_moby(p.moby, m0, end) && lbu(p.moby + 0x20) < 0xfe) moby_retire(p.moby);
@@ -1897,9 +1979,43 @@ void hud_button() {
     sub_00235e18(static_cast<uint32_t>(k2), frame_scale_i(0xb4));
 }
 
+// (testing: RAC1_MULTIHERO_KILL's next entry, ';' between them)
+const char* g_kill_rest = nullptr;
+void kill_next() {
+    const char* const v = g_kill_rest;
+    if (v == nullptr || *v == 0 || std::strchr(v, ':') == nullptr) return;
+    const char* const end = std::strchr(v, ';');
+    const std::string one = end != nullptr ? std::string(v, end) : std::string(v);
+    g_kill_rest = end != nullptr ? end + 1 : nullptr;
+    g.kill_player = std::max(1, std::min(std::atoi(one.c_str()), kMaxPlayers));
+    g.kill_at = one.find(':') == std::string::npos ? 0 : std::strtoull(one.c_str() + one.find(':') + 1, nullptr, 10);
+    g.kill_die = one.find(":die") != std::string::npos;  // (the game's own death; without, the flag only)
+}
+// (RAC1_MULTIHERO_ITEMS_CHECK) two heroes naming one live item moby: told when it begins
+void items_shared_check() {
+    static const bool on = std::getenv("RAC1_MULTIHERO_ITEMS_CHECK") != nullptr;
+    if (!on) return;
+    static uint32_t s_told = 0;
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    uint32_t found = 0;
+    for (uint32_t k = 0; k < 7 * 3; ++k) {
+        const uint32_t o = 0x1070 + k / 3 * 0x50 + (k % 3 == 0 ? 0x20u : k % 3 == 1 ? 0x24u : 0x2cu), m = lwu(kHero + o);
+        if (m == m0 || !is_moby(m, m0, end) || lbu(m + 0x20) >= 0xfd) continue;
+        for (const Player& p : g.ex)
+            for (uint32_t j = 0; j < 7 * 3 && p.placed_now(); ++j) {
+                uint32_t v;
+                std::memcpy(&v, p.ctx[1].data() + 0x1070 + j / 3 * 0x50 + (j % 3 == 0 ? 0x20u : j % 3 == 1 ? 0x24u : 0x2cu), 4);
+                if (v == m) found = m;
+            }
+    }
+    if (found != s_told && found != 0)
+        std::fprintf(stderr, "[items] game frame %llu: two players name one item, moby 0x%08x class %d\n", g.game_frame, found, lh(found + 0xa6));
+    s_told = found;
+}
 void items_check();  // (below)
 void extra_heroes() {
     if (g_item_class_hook != nullptr) items_check();
+    items_shared_check();
     vendor_end_check();
     if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
         std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run; %s\n",
@@ -2025,6 +2141,7 @@ void extra_heroes() {
         }
         std::fprintf(stderr, "[multihero] game frame %llu: player %d made %s (RAC1_MULTIHERO_KILL)\n", g.game_frame, who,
                      g.kill_die ? "die" : "lost");
+        kill_next();
     }
     deaths_check();
     g_inside = false;
@@ -2598,7 +2715,6 @@ void draw_callback_hook(uint32_t arg, bool begin) {
         for (Player& p : g.ex) {
             if (!p.placed_now()) continue;
             bool own = arg == p.moby;
-            for (const auto& c : p.copies) own = own || arg == c.second;
             const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
             own = own || (is_moby(arg, m0, end) && is_jet(arg) && jet_owner(arg) == p.number);
             // (an item taken in hand since the placing: named by the hero block only)
@@ -3562,9 +3678,8 @@ void players_frame(unsigned long long game_frame) {
             return n >= 1 && n <= kMaxPlayers ? n : 1;
         };
         if (const char* v = std::getenv("RAC1_MULTIHERO_KILL"); v != nullptr && std::strchr(v, ':') != nullptr) {
-            g.kill_player = number(v);
-            g.kill_at = std::strtoull(std::strchr(v, ':') + 1, nullptr, 10);
-            g.kill_die = std::strstr(v, ":die") != nullptr;  // (<player>:<n>:die, the game's own death; without, the flag only)
+            g_kill_rest = v;
+            kill_next();
         }
         if (const char* v = std::getenv("RAC1_MULTIHERO_HUD")) {
             g.hud_own = std::strcmp(v, "own") == 0;
