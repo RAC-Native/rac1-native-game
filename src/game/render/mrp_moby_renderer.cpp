@@ -1744,6 +1744,7 @@ struct Frame {
     uint64_t env_test = 0x5360b, env_alpha = 0x44, env_zbuf = 0, env_xyoff = 0;
     bool built = false;
     bool uploaded = false;
+    uint64_t uploaded_at = 0;  // (Vulkan: in which frame, frame_uploaded)
     int mode = 0;
     float normals[0x200] = {};
     std::vector<MrpMat4> joints_all;
@@ -2478,10 +2479,16 @@ void build_frame() {
     }
 }
 
+// orig: (host) the frame's buffers are on the GPU. Vulkan: in the Vulkan frame under way, as they are in its ring, used again two
+// frames later - a split screen draws one pause menu in more than one (a view each, the picture alone between: the third draw
+// read buffers written over, the GPU hung)
+bool frame_uploaded() { return g_frame.uploaded && (!vk::is_active() || g_frame.uploaded_at == vk::frame_number()); }
+
 // orig: (host) the level's vertex / index data and the frame's buffers to the GPU
 void upload_frame() {
-    if (g_frame.uploaded) return;
+    if (frame_uploaded()) return;
     g_frame.uploaded = true;
+    if (vk::is_active()) g_frame.uploaded_at = vk::frame_number();
     Level& L = g_level;
 
     if (vk::is_active()) {
@@ -2641,7 +2648,7 @@ SplitScope::~SplitScope() {
 // `rt`: only the batches of the moby at that address drawn into a render target (0: the frame's own, those never)
 void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = false, uint32_t rt = 0) {
     if (vk::is_active()) {
-        if (!g_frame.uploaded) upload_frame();
+        if (!frame_uploaded()) upload_frame();
         Frame& F = g_frame;
         MobyVkPush push{};
         fill_common_vk_push(push, vp);
@@ -2956,7 +2963,7 @@ GLuint g_indirect_near = 0;
 void draw_casters(const float* light_vp, const float* sphere, const float* within) {
     Frame& F = g_frame;
     if (F.mode != 0 || F.batches.empty()) return;
-    if (vk::is_active() && !F.uploaded) upload_frame();
+    if (vk::is_active() && !frame_uploaded()) upload_frame();
     static std::vector<std::pair<uint32_t, uint32_t>> ranges;  // (per batch: first / count in the near buffer)
     static std::vector<DrawCmd> near;
     static std::vector<uint8_t> part_vis;
@@ -4273,7 +4280,7 @@ bool mrp_moby_rt_frame(MrpMobyRtFrame& out) {
     out.part_pose.clear();
     out.buckets.clear();
     if (!vk::is_active() || !F.active || !F.built || F.mode != 0 || F.menu || F.title || F.parts.empty() || F.part_w.size() != F.parts.size()) return false;
-    if (!F.uploaded) upload_frame();
+    if (!frame_uploaded()) upload_frame();
     const Level& L = g_level;
     if (L.vk_vbo.buffer == VK_NULL_HANDLE || L.vk_ibo.buffer == VK_NULL_HANDLE) return false;
     auto buf = [](VkBuffer b, VkDeviceSize off, size_t bytes) {
