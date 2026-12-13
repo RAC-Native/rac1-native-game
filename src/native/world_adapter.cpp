@@ -32,6 +32,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -167,6 +168,7 @@ struct Builder {
     std::vector<mrp::Texture> pictures;  // table 3: the far shrubs', from the GS's memory
     std::vector<Tex> tex[4];             // terrain, ties, shrubs, pictures
     std::vector<uint32_t> levels[4];     // how many of their mips are theirs
+    std::vector<uint32_t> most[4];       // the same by the use that has most (RAC1_NATIVE_PICK's line)
     std::map<std::pair<int, int>, uint16_t> texture_of;
     std::vector<std::pair<int, int>> textures;  // (array, clamp: bit 0 u, bit 1 v)
     std::vector<Vertex> vertices;
@@ -182,10 +184,12 @@ struct Builder {
             if (p.texture >= 0 && static_cast<size_t>(p.texture) < levels[kind].size()) {
                 uint32_t& l = levels[kind][static_cast<size_t>(p.texture)];
                 l = std::min(l, levels_of(p));
+                uint32_t& m = most[kind][static_cast<size_t>(p.texture)];
+                m = std::max(m, levels_of(p));
             }
     }
     void find_textures(const std::vector<mrp::Texture> (&all)[3], const mrpw::World& w) {
-        for (int k = 0; k < 4; ++k) levels[k].assign(table(all, k).size(), kMips);
+        for (int k = 0; k < 4; ++k) levels[k].assign(table(all, k).size(), kMips), most[k].assign(table(all, k).size(), 0);
         for (const auto& e : w.tfrags) note_levels(0, {e.textures.begin(), e.textures.end()});
         for (const auto& c : w.ties) note_levels(1, {c.textures.begin(), c.textures.end()});
         for (const auto& c : w.shrubs)
@@ -527,7 +531,29 @@ void read_texels(Capture& c, const std::vector<mrp::Texture> (&all)[3]) {
     for (const TexArray& a : c.mesh.arrays) {
         c.mips.push_back(mips_of(a.w, a.h));
         std::vector<uint32_t>& out = c.texels.emplace_back();
-        for (const auto& [kind, index] : a.textures) add_texels(c.mesh.table(all, kind)[index], a.w, a.h, c.mips.back(), c.mesh.levels[kind][index], out);
+        for (const auto& [kind, index] : a.textures) {
+            const size_t from = out.size();
+            const mrp::Texture& t = c.mesh.table(all, kind)[index];
+            add_texels(t, a.w, a.h, c.mips.back(), c.mesh.levels[kind][index], out);
+            if (std::getenv("RAC1_NATIVE_PICK") == nullptr) continue;
+            // (testing: the mean colour of each level, the asset's and the one drawn)
+            std::printf("[native pick] texture %d/%zu %ux%u, its own levels %u to %u, the asset's %zu:", static_cast<int>(kind), static_cast<size_t>(index), a.w, a.h, c.mesh.levels[kind][index], c.mesh.most[kind][index], t.mips.size());
+            size_t at = from;
+            for (uint32_t l = 0; l < c.mips.back(); ++l) {
+                const size_t n = static_cast<size_t>(a.w >> l) * (a.h >> l);
+                uint64_t own[3] = {}, drawn[3] = {};
+                const bool has = l < t.mips.size() && t.mips[l].size() >= n;
+                for (size_t q = 0; q < n; ++q)
+                    for (uint32_t ch = 0; ch < 3; ++ch) {
+                        if (has) own[ch] += t.palette[csm1(t.mips[l][q])] >> (8 * ch) & 255;
+                        drawn[ch] += out[at + q] >> (8 * ch) & 255;
+                    }
+                at += n;
+                std::printf(" %u,%u,%u/%u,%u,%u", static_cast<uint32_t>(own[0] / n), static_cast<uint32_t>(own[1] / n), static_cast<uint32_t>(own[2] / n), static_cast<uint32_t>(drawn[0] / n), static_cast<uint32_t>(drawn[1] / n),
+                            static_cast<uint32_t>(drawn[2] / n));
+            }
+            std::printf("\n");
+        }
     }
 }
 
@@ -1511,6 +1537,14 @@ void pick(const Live& l, const View& v) {
             if (along < 0 || from > in.bounds.radius || c.kind == WorldKind::Terrain) continue;
             std::printf("[native pick] %s class %u instance %u, part %d, depth %.1f, %.2f from its middle of %.2f, morph %.2f alpha %.2f, far from %.1f\n", c.kind == WorldKind::Tie ? "tie" : "shrub", g.cls,
                         item.instance - c.first_instance, static_cast<int>(g.part), along, from, in.bounds.radius, item.morph, item.alpha, in.far_switch);
+            const Mesh::Span& s = l.cap.mesh.meshes[c.mesh].part[static_cast<size_t>(g.part)];
+            for (uint32_t q = s.first; q < s.first + s.count; ++q) {
+                const Range& range = l.cap.mesh.ranges[q];
+                const TexArray& a = l.cap.mesh.arrays[static_cast<size_t>(l.cap.mesh.textures[range.texture].first)];
+                std::set<uint32_t> layers;
+                for (uint32_t k = range.first_index; k < range.first_index + range.index_count; ++k) layers.insert(l.cap.mesh.vertices[l.cap.mesh.indices[k]].layer);
+                for (const uint32_t layer : layers) std::printf("[native pick]    texture %d/%zu, %u corners in its range\n", static_cast<int>(a.textures[layer].first), static_cast<size_t>(a.textures[layer].second), range.index_count);
+            }
         }
 }
 
