@@ -295,6 +295,44 @@ int rt_scale_for(const Viewport& v, float fb_h) {
     return std::clamp(static_cast<int>(std::ceil(static_cast<float>(v.h) / std::max(fb_h, 1.0f) - 1.0f / 64.0f)), 1, 8);
 }
 
+// RAC1_2D_CENSUS=1 (testing): the states the 2D's primitives are drawn with, each with how many and the call it was first seen in;
+// "3D": one a VU1 program kicked, or tested against the scene's depth (what a producer's range left to the 2D)
+struct Census {
+    struct Seen {
+        uint64_t count = 0, calls = 0, last = 0, first = 0;
+        uint64_t tex0 = 0;
+    };
+    std::map<std::string, Seen> states;
+    uint64_t calls = 0, dropped = 0, pictures = 0, host_3d = 0;
+    void add(const Primitive& p, const Key& k, bool layer, bool full) {
+        char s[256];
+        std::snprintf(s, sizeof s, "%s%s%s%s%s%s%s alpha %llx%s tfx %d tcc %d test %d/%d/%d/%d mask %08x z %d/%d/%d mips %d filter %d wrap %d%d hud %d%s%s from %x",
+                      p.vu ? "3D " : k.ztest && !k.to_rt ? "Z " : "2D ", p.type == 1 ? "line" : p.type == 3 ? "triangle" : "sprite", k.to_rt ? " into a target" : "", k.tex.rt >= 0 ? " of a target" : "",
+                      k.scr != 0 ? " of the screen" : "", k.dt != 0 ? " by the screen's alpha" : "", k.tme != 0 ? " textured" : "", static_cast<unsigned long long>(k.alpha), k.blend ? "" : " (off)",
+                      k.tme != 0 ? k.tfx : -1, k.tme != 0 ? k.tcc : -1, k.ate, k.ate != 0 ? k.atst : -1, k.ate != 0 ? k.aref : -1, k.ate != 0 ? k.afail : -1, k.fbmsk, k.ztest ? 1 : 0, k.ztst, k.zwrite ? 1 : 0, k.mip_n,
+                      k.lin, k.wrap_s, k.wrap_t, static_cast<int>(p.hud), layer ? " layer" : "", full ? " full" : "", p.vu ? p.vu_start : 0u);
+        Seen& e = states[s];
+        if (e.count++ == 0) e.first = calls, e.tex0 = p.st.tex0;
+        if (e.last != calls) e.last = calls, ++e.calls;
+    }
+    void print() const {
+        std::printf("[2d census] %llu calls, %zu states, %llu pictures, %llu of the host's 3D; at most %llu 3D primitives of no producer in a frame, not drawn\n", static_cast<unsigned long long>(calls), states.size(),
+                    static_cast<unsigned long long>(pictures), static_cast<unsigned long long>(host_3d), static_cast<unsigned long long>(dropped));
+        for (const auto& [s, e] : states)
+            std::printf("[2d census] %9llu in %6llu calls from %6llu: %s (tex0 %016llx)\n", static_cast<unsigned long long>(e.count), static_cast<unsigned long long>(e.calls),
+                        static_cast<unsigned long long>(e.first), s.c_str(), static_cast<unsigned long long>(e.tex0));
+        std::fflush(stdout);
+    }
+};
+Census* census() {
+    static Census* const c = [] {
+        if (std::getenv("RAC1_2D_CENSUS") == nullptr) return static_cast<Census*>(nullptr);
+        std::atexit([] { census()->print(); });
+        return new Census;  // (kept to the end: the line above reads it then)
+    }();
+    return c;
+}
+
 // orig: (host)
 void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H, const DepthMap* depth, const Viewport& v, size_t from, size_t to, Built& out) {
     out.verts.clear();
@@ -611,6 +649,7 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
             k.sc[2] = sx1 - sx0;
             k.sc[3] = static_cast<int>(static_cast<float>(y1 - y0 + 1) * sy);
         }
+        if (Census* c = census()) c->add(p, k, p.layer, full_span);
         const bool alone = scr_tex || date;  // (the screen copy it reads is of this primitive's box)
         if (alone || !have || !(k == cur) || out.items.empty() || out.items.back().kind != Item::kDraw) {
             Item it;
@@ -1684,6 +1723,11 @@ void mrp_2d_draw(const MrpChainFrame& f, int win_w, int win_h, float fb_w, float
     else { v.w = win_w; v.h = win_h; }
     ++g_frame_no;
     g_rt_s = rt_scale_for(v, fb_h);
+    if (Census* c = census()) {
+        ++c->calls;
+        c->dropped = std::max(c->dropped, f.dropped_3d);
+        for (size_t i = from; i < std::min(to, f.prims.size()); ++i) c->pictures += f.prims[i].type == 7, c->host_3d += f.prims[i].type == 8;
+    }
     build(f, win_w, win_h, fb_w, fb_h, depth, v, from, to, g_built);
     if (g_built.items.empty()) return;
     if (vk::is_active()) vk_submit(g_built, win_w, win_h, fb_w, fb_h, v);
