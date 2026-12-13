@@ -938,7 +938,7 @@ std::string account(size_t seen, const WorldRenderer::Stats& s) {
 std::vector<Texture> textures_of(const Capture& c) {
     std::vector<Texture> textures;
     for (const auto& [array, clamp] : c.mesh.textures)
-        textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}});
+        textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1), 1}});
     return textures;
 }
 void drop_textures(Capture& c) {
@@ -1156,7 +1156,7 @@ bool moby_images(MobyMeshes& m, const std::vector<mrp::Texture>& all) {
 bool load_mobys(const MobyMeshes& m, std::string& error) {
     std::vector<Texture> textures;
     for (const auto& [array, cu, cv, linear] : m.textures)
-        textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv)}});
+        textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv), 1}});
     return g_gpu.objects->load({m.vertices, m.indices, m.ranges, m.models, textures}, error);
 }
 std::vector<Placement> moby_joints(const Mobys& in) {
@@ -1291,8 +1291,12 @@ uint64_t tables_sum() {
         if (g_outside != 0 || !s.good || (things += n) > kMost) return 0;
         for (const uint32_t q : {0x10u, 0x14u, 0x18u}) s.add(ru(rec + q));  // (+0x1c is the drawing's own)
         s.add(static_cast<uint64_t>(ru(rec + 0x24)) << 32 | at);
-        s.add(at, 32 * n);
-        for (uint32_t q = 0; q < n; ++q) s.add(ru(at + 32 * q + 0x10), 0x40);
+        for (uint32_t q = 0; q < n; ++q) {  // (the last bytes of each are the frame's: the lights near it, its list)
+            const uint32_t in = at + 32 * q;
+            s.add(in, 0x18);
+            s.add(rh(in + 0x18));
+            s.add(ru(in + 0x10), 0x40);
+        }
     }
     const uint32_t data = ru(OV(0x0016049cu));
     g_why.shrubs = g_why.words.size();
