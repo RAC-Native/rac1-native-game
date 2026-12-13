@@ -675,6 +675,7 @@ void picture_placeholder(uint32_t buf, uint32_t which) {
     colour(TEXT, 0x88, 0xa8, 0xff);
     colour(SHADOW, 0x04, 0x06, 0x10);
     colour(FRAME, 0x50, 0x68, 0xa0);
+    for (uint32_t o = 0; o < W * H; o += 4096) ee_ram_ptr(buf + 0x420 + o);  // (a journal's pages: every one written below)
     uint8_t* px = static_cast<uint8_t*>(ee_ram_ptr(buf + 0x420));
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) px[y * W + x] = static_cast<uint8_t>(y < VH ? (VH - 1 - y) * 127 / VH : 0);
@@ -729,6 +730,15 @@ bool advanced_picture_take(uint32_t buf) {
             return true;
         }
     return false;
+}
+
+// orig: (none) — the buffers holding our pictures, of one pause menu (a split screen's players each have theirs, with the
+// same buffers: players.cpp's menu layers): those in place put in `out`, `in`'s in place; a null `in`: none
+void advanced_pictures_menu(uint32_t* out, const uint32_t* in) {
+    for (size_t i = 0; i < std::size(g_fresh_pictures); ++i) {
+        if (out != nullptr) out[i] = g_fresh_pictures[i];
+        g_fresh_pictures[i] = in != nullptr ? in[i] : 0;
+    }
 }
 
 // orig: (none) — enhancement (advanced.h)

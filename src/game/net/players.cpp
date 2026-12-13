@@ -51,7 +51,10 @@
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory_state.h>
 #include <game/input/pad_build.h>
+#include <game/lib/snd989.h>
 #include <game/math/vecmath.h>
+#include <game/render/render_view.h>
+#include <runtime/ee/ee_thread.h>
 #include <game/level/level_registry.h>
 #include <game/camera/cameras.h>
 #include <game/ovl/pause_menu.h>
@@ -79,8 +82,13 @@
 namespace rac1 {
 extern void (*g_jet_spawn_hook)(uint32_t m);                       // ovl_26_2a.cpp
 extern void (*g_draw_callback_hook)(uint32_t arg, bool begin);  // render_passes.cpp
+extern bool g_menu_other_step;  // pause_menu.cpp: a menu's update that is not the frame's (no sound frame of its own)
+extern void (*g_menu_updated_hook)();                         // game_frame.cpp, these three
+extern int (*g_split_menu_kind_hook)(int view);
+extern bool (*g_split_menu_layer_hook)(int view, bool begin);
 extern bool (*g_menu_guest_hook)();                                // pause_menu.cpp
 extern void (*g_item_class_hook)(uint32_t dst, uint32_t cls);      // ovl_24_25.cpp
+void advanced_pictures_menu(uint32_t* out, const uint32_t* in);    // advanced.cpp
 void advanced_options_swap(int slot);                              // advanced.cpp, as the next two
 int advanced_options_in();
 void advanced_options_forget();
@@ -1437,6 +1445,10 @@ bool menu_leave_hook() {
 // the pause menu driven by a split screen's player other than the first (pause_menu.cpp's g_menu_guest_hook): over the
 // network each player's menu is still whole (Daino, 12/12: to be thought about later)
 bool menu_guest_hook() { return g.on == 1 && g.menu_player != 0 && players_local_count() >= 2 && lw(OV(0x0015f5c4)) == 3; }
+void menus_updated();  // (the split screen's menus, below)
+int menus_view_kind(int v);
+bool menus_view(int v, bool begin);
+void menus_end();
 void vendor_end_check() {
     if (g.vendor_player == 0 || g_inside) return;
     if (lw(OV(0x0015f5c4)) != 0) return;  // (a weapon's demo scene from the Vendor: still the Vendor's; back to 5 after)
@@ -2410,7 +2422,11 @@ void item_class_hook(uint32_t dst, uint32_t cls) {
     g_item_held.emplace_back(dst, cls);
 }
 void items_check() {
-    static std::vector<std::pair<uint32_t, uint32_t>> told;  // (moby, buffer's class)
+    struct Told {
+        uint32_t moby, held;
+        int frames;
+    };
+    static std::vector<Told> told;  // (said at the first frame, and once more if it lasts: a frame or two is the game's own)
     if (g_item_held.empty()) return;
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     for (uint32_t m = m0; m != 0 && m < end; m += kMobySize) {
@@ -2418,10 +2434,11 @@ void items_check() {
         const uint32_t at = lwu(m + 0x24), cls = static_cast<uint32_t>(lh(m + 0xa6));
         for (const auto& [buf, held] : g_item_held) {
             if (buf != at || held == cls) continue;
-            if (std::find(told.begin(), told.end(), std::make_pair(m, held)) != told.end()) continue;
-            told.emplace_back(m, held);
-            std::fprintf(stderr, "[items] game frame %llu: moby 0x%08x class %u drawn from buffer 0x%08x, which holds class %u (mode %d, player %d in place, hidden %x)\n",
-                         g.game_frame, m, cls, buf, held, lw(OV(0x0015f5c4)), g.upd_player, lhu(m + 0x34) & 0x81u);
+            auto t = std::find_if(told.begin(), told.end(), [&](const Told& k) { return k.moby == m && k.held == held; });
+            if (t == told.end()) t = told.insert(told.end(), Told{m, held, 0});
+            if (++t->frames != 1 && t->frames != 30) continue;
+            std::fprintf(stderr, "[items] game frame %llu (frame %d of it): moby 0x%08x class %u drawn from buffer 0x%08x, which holds class %u (mode %d, player %d in place, hidden %x)\n",
+                         g.game_frame, t->frames, m, cls, buf, held, lw(OV(0x0015f5c4)), g.upd_player, lhu(m + 0x34) & 0x81u);
         }
     }
 }
@@ -2620,6 +2637,9 @@ bool split_view_hook(int v, bool begin) {
         // 13.2) its cameras and view block were still in place here, and this view's drawing exchanged them with its
         // own player's context: the l5 runs parted from tick 0. Its later out half then finds nothing in: a no-op)
         view_swap_one(false);
+        // (a menu or a Vendor that ended this frame: player 1's context back now. The moby pass of the view's drawing did it,
+        // and the view's bytes put back then undid it in memory alone: two players' contexts mixed, a crash with three)
+        vendor_end_check();
         g_split_saved_view = g.view;
         g_split_saved_one = g.one_drawing;
         g.view = number;
@@ -3427,6 +3447,9 @@ void turn_on(const char* how) {
     g_draw_callback_hook = draw_callback_hook;
     g_menu_leave_hook = menu_leave_hook;
     g_menu_guest_hook = menu_guest_hook;
+    g_menu_updated_hook = menus_updated;
+    g_split_menu_kind_hook = menus_view_kind;
+    g_split_menu_layer_hook = menus_view;
     g_sound_listeners_hook = sound_listeners_hook;
     if (const char* v = std::getenv("RAC1_MULTIHERO_ITEMS_CHECK"); v != nullptr && *v == '1') g_item_class_hook = item_class_hook;
     ee_host_area_classes(true);  // (the extra players' items in hand)
@@ -4063,6 +4086,400 @@ void players_log_parts(const char* why, unsigned long long frame) {
     std::fprintf(stderr, "\n");
 }
 
+namespace {
+// The pause menus of a local split screen, one for each player (Daino, 13/12, as Deadlocked's; docs/multi-hero-n.md 21.4).
+// The game has one menu: its state, its pages' widgets, its mobys and the textures' buffers are one set of bytes. Here the EE
+// memory as it was when the first Start opened the menu, before the menu's own start, is kept (`base`), and each open menu
+// is what it changed of it: a layer of pages. One menu, the first, is in memory as the game has it (so one player's pause
+// is the game's own, to the byte); the others' are put in place for their update and their drawing, then out again. Live in
+// every menu, never a layer's (`live`): the players' contexts (each in its own slot), the heroes' moby records, the sounds,
+// the frame counter, what a save keeps, the settings. So a menu that closes while another is open is dropped: what its
+// player chose is already in his context, and the last one closes as the game's does. Never over the network
+struct MenuLayer {
+    int player = 1;
+    std::vector<uint32_t> pages;       // (sorted)
+    std::vector<uint8_t> data, spr;    // (the pages' bytes while out)
+    uint32_t pictures[6] = {};         // (the host's word of it: which of its buffers hold a picture of ours, not packed)
+    bool fresh = true;                 // (not drawn since its update)
+    uint32_t packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};  // (the packet's words after its update)
+};
+struct Menus {
+    bool on = false;                   // a base is kept: a menu is open
+    std::vector<uint8_t> base, spr;
+    std::vector<std::pair<uint32_t, uint32_t>> live;  // (from, to; sorted, joined)
+    MenuLayer first;                   // the one in memory
+    std::vector<MenuLayer> others;
+    bool tracked = false;              // `first.pages` complete but for what the journal has
+    bool unsure = false;               // a screen ran that writes memory from the host (the card's): compare, do not trust it
+    uint64_t barriers = 0;
+    bool down[kMaxPlayers + 1] = {};   // (Start, at the last frame)
+    std::vector<uint32_t> retired;     // the world's mobys the menus already closed took out of play (menus_retired_note)
+    unsigned long long scans = 0, steps = 0;
+} g_menus;
+bool menus_local() {
+    if (players_local_count() < 2) return false;
+    for (const Player& p : g.ex)
+        if (p.source == Source::kNet) return false;
+    static const bool off = [] {
+        const char* e = std::getenv("RAC1_MULTIHERO_MENUS");  // (testing: one, the one menu of before in every view)
+        return e != nullptr && std::strcmp(e, "one") == 0;
+    }();
+    return !off;
+}
+void menus_live_ranges() {
+    auto& l = g_menus.live;
+    l.clear();
+    auto add = [&](uint32_t a, uint32_t n) {
+        if (a != 0 && n != 0) l.emplace_back(a, a + n);
+    };
+    for (size_t i = 0; i < kCount; ++i) add(g.at[i], kList[i].size);
+    add(lwu(OV(0x0015ffd8)), kMobySize);
+    for (const Player& p : g.ex) add(p.moby, kMobySize);
+    // (the item classes' two buffers, each player its own: a menu loads the weapon it shows and leaves the hero's there)
+    const size_t bi = range_of(kItemBuffers);
+    if (g.at[bi] != 0) add(lwu(g.at[bi]), 2 * kItemBufferSize);
+    for (const Player& p : g.ex) {
+        uint32_t own = 0;
+        if (p.ctx[bi].size() == 4) std::memcpy(&own, p.ctx[bi].data(), 4);
+        add(own, 2 * kItemBufferSize);
+    }
+    add(0x0013e550u, 0xd90);           // the sounds
+    add(OV(0x0015f3f8), 4);            // the frame counter
+    add(0x0015ee24u, 4);               // the time played
+    add(0x0015ed40u, 0x18);            // the clocks
+    add(0x001516d0u, 0x90);            // the streams and their disc read (music_streams.cpp): one drive, one music
+    add(0x0015ebc0u, 0x180);           // 989snd's queue to the IOP, with the SIF's words
+    add(0x00133000u, 0x4b20);
+    add(0x0012f4d8u, 4);
+    add(0x000f0000u, 0x200);           // the enhancements' settings (advanced.cpp SETTINGS)
+    for (const save_items::Item& it : save_items::items(save_items::List::Game)) add(it.addr, it.size);
+    std::sort(l.begin(), l.end());
+    size_t n = 0;
+    for (size_t i = 1; i < l.size(); ++i) {
+        if (l[i].first <= l[n].second) l[n].second = std::max(l[n].second, l[i].second);
+        else l[++n] = l[i];
+    }
+    if (!l.empty()) l.resize(n + 1);
+}
+// f(offset, size) for each stretch of `page` that is not live
+template <class F>
+void menus_stretches(uint32_t page, const F& f) {
+    const uint32_t lo = page * 4096, hi = lo + 4096;
+    uint32_t at = lo;
+    auto it = std::upper_bound(g_menus.live.begin(), g_menus.live.end(), std::make_pair(lo, 0u),
+                               [](const auto& a, const auto& b) { return a.first < b.second; });
+    for (; it != g_menus.live.end() && it->first < hi; ++it) {
+        if (it->first > at) f(at - lo, it->first - at);
+        at = std::max(at, it->second);
+    }
+    if (at < hi) f(at - lo, hi - at);
+}
+void menus_pages_add(MenuLayer& m, const std::vector<uint32_t>& pages) {
+    const uint32_t end = static_cast<uint32_t>(g_menus.base.size() / 4096);
+    m.pages.push_back(OV(0x00197300) / 4096);  // (the class table's pages and its second words': written too as a player is put
+    m.pages.push_back(OV(0x0019a280) / 4096);  // in place, item_class_in_place, outside what the journal follows)
+    m.pages.push_back(OV(0x00197300) / 4096 - 1);
+    m.pages.push_back(OV(0x00197300) / 4096 + 1);
+    for (uint32_t p : pages)
+        if (p < end) m.pages.push_back(p);
+    std::sort(m.pages.begin(), m.pages.end());
+    m.pages.erase(std::unique(m.pages.begin(), m.pages.end()), m.pages.end());
+}
+// every page that is not the base's, found by comparing (at a second menu's opening, and where the journal could not tell)
+void menus_scan(MenuLayer& m) {
+    std::vector<uint32_t> found;
+    const uint8_t* now = ram();
+    for (size_t p = 0; p < g_menus.base.size() / 4096; ++p)
+        if (std::memcmp(now + p * 4096, g_menus.base.data() + p * 4096, 4096) != 0) found.push_back(static_cast<uint32_t>(p));
+    menus_pages_add(m, found);
+    ++g_menus.scans;
+}
+void menus_track() {
+    g_menus.barriers = ee_frame_journal_barriers();
+    ee_frame_journal_start();
+    g_menus.tracked = ee_frame_journal_on();
+}
+// what was written since menus_track, into the menu's pages
+void menus_tracked_into(MenuLayer& m) {
+    EeFrameRecord rec;
+    const bool ok = g_menus.tracked && ee_frame_journal_cut(rec);
+    if (g_menus.tracked) ee_frame_journal_stop();
+    const bool whole = ok && !g_menus.unsure && rec.foreign == 0 && ee_frame_journal_barriers() == g_menus.barriers;
+    g_menus.tracked = g_menus.unsure = false;
+    if (ok) menus_pages_add(m, rec.pages);
+    if (!whole) menus_scan(m);
+    static const bool check = std::getenv("RAC1_MULTIHERO_MENUS_CHECK") != nullptr;  // (testing: the journal against the whole memory)
+    if (check && whole) {
+        MenuLayer all;
+        menus_scan(all);
+        for (uint32_t p : all.pages) {
+            if (std::binary_search(m.pages.begin(), m.pages.end(), p)) continue;
+            bool priv = false;
+            menus_stretches(p, [&](uint32_t o, uint32_t n) {
+                priv = priv || std::memcmp(ram() + p * 4096 + o, g_menus.base.data() + p * 4096 + o, n) != 0;
+            });
+            if (priv) std::fprintf(stderr, "[menus] check: game frame %llu: page %07x written unseen, in player %d's menu\n", g.game_frame, p * 4096, m.player);
+        }
+    }
+}
+void menus_player_set(int player) {  // whose menu is in memory, as the one menu's code says it
+    g.menu_player = player == 1 ? 0 : player;
+    g.vendor_player = player == 1 ? 0 : player;
+    g.moment_scene = g.moment_live = false;
+    g.menu_open = player != 1;
+    g.menu_wait = 0;
+}
+// a menu out of memory: the base and the players' live bytes are left, player 1's context in place
+void menus_out(MenuLayer& m, bool keep) {
+    uint8_t* const mem = ee_get_ram_base();
+    if (keep) m.data.resize(m.pages.size() * 4096);
+    for (size_t i = 0; i < m.pages.size(); ++i) {
+        const size_t at = static_cast<size_t>(m.pages[i]) * 4096;
+        if (keep) std::memcpy(m.data.data() + i * 4096, mem + at, 4096);
+        menus_stretches(m.pages[i], [&](uint32_t o, uint32_t n) { std::memcpy(mem + at + o, g_menus.base.data() + at + o, n); });
+    }
+    uint8_t* const spr = ee_get_scratchpad_base();
+    if (keep) m.spr.assign(spr, spr + g_menus.spr.size());
+    std::memcpy(spr, g_menus.spr.data(), g_menus.spr.size());
+    advanced_pictures_menu(keep ? m.pictures : nullptr, nullptr);
+    upd_switch(1);
+}
+// a menu into memory, over the base
+void menus_in(MenuLayer& m) {
+    upd_switch(m.player);
+    menus_player_set(m.player);
+    uint8_t* const mem = ee_get_ram_base();
+    if (m.data.size() == m.pages.size() * 4096)
+        for (size_t i = 0; i < m.pages.size(); ++i) {
+            const size_t at = static_cast<size_t>(m.pages[i]) * 4096;
+            menus_stretches(m.pages[i], [&](uint32_t o, uint32_t n) { std::memcpy(mem + at + o, m.data.data() + i * 4096 + o, n); });
+        }
+    if (m.spr.size() == g_menus.spr.size()) std::memcpy(ee_get_scratchpad_base(), m.spr.data(), m.spr.size());
+    advanced_pictures_menu(nullptr, m.pictures);
+}
+void menus_frame_start() {  // (a frame's packet begun, as overlay_frame's start)
+    sub_002a0858();
+    sub_00201040();
+    packet_call_151b60();
+    packet_call_display();
+}
+MenuLayer* menus_other(int player) {
+    for (MenuLayer& m : g_menus.others)
+        if (m.player == player) return &m;
+    return nullptr;
+}
+void menus_held_sound() {  // (a menu's close gives the world's sounds back: held again while another menu is open)
+    snd_cmd_16(0x1d);
+    sub_00265828(0);
+    snd_flush();
+}
+// A weapon equipped in a menu closes the hero's slot: the moby it held is retired, in the world's array and its grid, both
+// a layer's. A menu that closes while another is open is dropped, so what it retired is noted here (the menu in memory)
+// and retired again once play is back (menus_retire): else the old weapon's moby lived on, with the new one's class
+void menus_retired_note() {
+    const auto word = [](uint32_t a) {
+        uint32_t v;
+        std::memcpy(&v, g_menus.base.data() + a, 4);
+        return v;
+    };
+    const uint32_t end = word(OV(0x0015ffe0));
+    for (uint32_t m = word(OV(0x0015ffd8)); m != 0 && m < end; m += kMobySize)
+        if (g_menus.base[m + 0x20] < 0xfd && lbu(m + 0x20) >= 0xfd) g_menus.retired.push_back(m);
+}
+void menus_retire() {
+    for (uint32_t m : g_menus.retired)
+        if (lbu(m + 0x20) < 0xfd) moby_retire(m);
+    g_menus.retired.clear();
+}
+void menus_end() {
+    if (g_menus.tracked) ee_frame_journal_stop();
+    g_menus.retired.clear();
+    g_menus.tracked = false;
+    g_menus.others.clear();
+    g_menus.first = {};
+    g_menus.on = false;
+}
+// the bytes a menu changed that its close leaves changed (testing, RAC1_MULTIHERO_MENUS_CHECK: what is not live is lost)
+void menus_left_log(const MenuLayer& m) {
+    if (std::getenv("RAC1_MULTIHERO_MENUS_CHECK") == nullptr) return;
+    uint32_t lo = 0, hi = 0;
+    auto put = [&] {
+        if (hi != 0) std::fprintf(stderr, "[menus] player %d's menu leaves %07x..%07x\n", m.player, lo, hi);
+    };
+    for (uint32_t p : m.pages)
+        menus_stretches(p, [&](uint32_t o, uint32_t n) {
+            for (uint32_t k = o; k < o + n; ++k) {
+                const uint32_t at = p * 4096 + k;
+                if (ram()[at] == g_menus.base[at]) continue;
+                if (hi == 0 || at > hi + 64) put(), lo = at;
+                hi = at + 1;
+            }
+        });
+    put();
+}
+// each frame with a menu open, before the game's own: the Starts of the players with none, the others' updates
+void menus_step(const uint8_t packet1[6]) {
+    const int32_t mode = lw(OV(0x0015f5c4));
+    bool pressed[kMaxPlayers + 1] = {};
+    auto edge = [&](int n, const uint8_t* pk) {
+        const bool d = (pk[0] & 0x08) == 0;
+        pressed[n] = d && !g_menus.down[n];
+        g_menus.down[n] = d;
+    };
+    edge(1, packet1);
+    for (Player& p : g.ex) {
+        if (g_menus.on && mode == 3) read_packet(p);
+        edge(p.number, p.packet);
+    }
+    if (!menus_local() || ee_thread_suspended() || g_inside) return;
+    if (mode == 0 || mode == 1 || mode == 2 || mode == 5 || mode == 6) {  // (the last menu closed, or it left the game)
+        if (g_menus.on && mode == 0) menus_retire();
+        if (g_menus.on) menus_end();
+        return;
+    }
+    if (mode != 3) {  // (a screen of player 1's menu, the card's: the others wait)
+        g_menus.unsure = true;
+        return;
+    }
+    render_view_projection_undo();
+    if (!g_menus.on) {  // (the first menu's first frame: before its start)
+        if (g.upd_player != 1) return;
+        g_menus.base.assign(ram(), ram() + ee_ram_size());
+        const uint8_t* spr = ee_get_scratchpad_base();
+        g_menus.spr.assign(spr, spr + 0x4000);
+        menus_live_ranges();
+        g_menus.first = {};
+        g_menus.first.player = g.menu_player != 0 ? g.menu_player : 1;
+        g_menus.others.clear();
+        g_menus.on = true;
+        return;
+    }
+    std::vector<int> opens;
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        if (!pressed[n] || n == g_menus.first.player || menus_other(n) != nullptr) continue;
+        const Player* p = n == 1 ? nullptr : player(n);
+        if (n != 1 && (p == nullptr || p->gone || !p->placed_now())) continue;
+        opens.push_back(n);
+    }
+    if (opens.empty() && g_menus.others.empty()) return;
+    if (g_menus.others.empty()) menus_scan(g_menus.first);  // (the first time: not followed until now)
+    else menus_tracked_into(g_menus.first);
+    menus_out(g_menus.first, true);
+    for (int n : opens) {
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d's Start: that player's own pause menu, beside player %d's\n", g.game_frame, n,
+                     g_menus.first.player);
+        MenuLayer m;
+        m.player = n;
+        g_menus.others.push_back(std::move(m));
+        if (n == 1) {  // (player 1's is the game's own: its screens, its leaving)
+            std::swap(g_menus.first, g_menus.others.back());
+            if (lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open: the hoverboard)
+        }
+    }
+    for (size_t i = 0; i < g_menus.others.size();) {
+        MenuLayer& m = g_menus.others[i];
+        Player* const p = player(m.player);
+        bool over = p == nullptr || p->gone;
+        if (!over) {
+            menus_in(m);
+            menus_track();
+            if (m.pages.empty() && lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open: the hoverboard)
+            sw(OV(0x0015f5d8), 0);
+            menus_frame_start();
+            pad_read_packet(0x0013c940, p->packet, 6);
+            g_menu_other_step = true;
+            menu_update();
+            g_menu_other_step = false;
+            sw(OV(0x0015f5c8), lwu(OV(0x0015f5c8)) + 1);
+            // (its commands to the IOP sent now, as sound_frame does at a frame's end: a disc read among them lands in the buffers
+            // of the menu in memory)
+            snd_release();
+            for (int k = 0; k < 8 && snd_flush() != 0; ++k) {
+            }
+            snd_hold();
+            over = lw(OV(0x0015f5c4)) != 3;
+            for (size_t k = 0; k < sizeof kPacketWords / sizeof kPacketWords[0]; ++k) m.packet[k] = lwu(ovl_xlate_data(kPacketWords[k]));
+            menus_tracked_into(m);
+            m.fresh = true;
+            if (over) menus_retired_note(), menus_left_log(m);
+            menus_out(m, !over);
+            ++g_menus.steps;
+        }
+        if (!over) {
+            ++i;
+            continue;
+        }
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d's pause menu closed; player %d's still open\n", g.game_frame, m.player,
+                     g_menus.first.player);
+        g_menus.others.erase(g_menus.others.begin() + static_cast<std::ptrdiff_t>(i));
+        menus_held_sound();
+    }
+    menus_in(g_menus.first);
+    if (!g_menus.others.empty()) menus_track();
+}
+// after the frame's menu update (g_menu_updated_hook): the menu in memory closed with another open, the next one takes its
+// place and the game stays paused; one that leaves the game (a level, a game loaded) ends them all
+void menus_updated() {
+    // (the last one closed: the world is drawn this same frame, the views' pictures too)
+    if (g_menus.on && g_menus.others.empty() && lw(OV(0x0015f5c4)) == 0) menus_retire();
+    if (!g_menus.on || g_menus.others.empty() || lw(OV(0x0015f5c4)) == 3 || lw(OV(0x0015f5c4)) == 4) return;
+    constexpr OvConst<0x001b9cf0u> MS{};
+    if (lw(OV(0x0015f5c4)) != 0 || lw(MS + 0xc) != 1 || lw(OV(0x0015f570)) != 0) {
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d's choice leaves the game: every menu closed\n", g.game_frame, g_menus.first.player);
+        menus_end();
+        return;
+    }
+    menus_tracked_into(g_menus.first);
+    menus_retired_note();
+    menus_left_log(g_menus.first);
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d's pause menu closed; player %d's still open\n", g.game_frame, g_menus.first.player,
+                 g_menus.others.front().player);
+    menus_out(g_menus.first, false);
+    g_menus.first = std::move(g_menus.others.front());
+    g_menus.others.erase(g_menus.others.begin());
+    menus_in(g_menus.first);
+    menus_held_sound();
+    if (!g_menus.others.empty()) menus_track();
+    sw(OV(0x0015f5d8), 0);
+    menus_frame_start();  // (this frame's drawing is the menu's now in memory)
+}
+// what view v shows while a menu is open: 0 its picture alone, 1 the menu in memory, 2 its player's own (the hook below)
+int menus_view_kind(int v) {
+    if (!g_menus.on || !menus_local()) return 1;
+    const int n = v - 1 < static_cast<int>(g.split_list.size()) ? g.split_list[static_cast<size_t>(v - 1)] : v;
+    return n == g_menus.first.player ? 1 : menus_other(n) != nullptr ? 2 : 0;
+}
+// view v's own menu in place and drawn (its chain), for the host's picture; then out
+bool menus_view(int v, bool begin) {
+    const int n = v - 1 < static_cast<int>(g.split_list.size()) ? g.split_list[static_cast<size_t>(v - 1)] : v;
+    MenuLayer* const m = menus_other(n);
+    if (m == nullptr) return false;
+    if (begin) {
+        menus_tracked_into(g_menus.first);
+        menus_out(g_menus.first, true);
+        menus_in(*m);
+        menus_track();
+        for (size_t k = 0; k < sizeof kPacketWords / sizeof kPacketWords[0]; ++k) sw(ovl_xlate_data(kPacketWords[k]), m->packet[k]);
+        menu_draw_mode3();
+        return true;
+    }
+    if (m->fresh) {  // (what the first drawing of its frame leaves goes on, as the game's; another drawing's is dropped)
+        m->fresh = false;
+        menus_tracked_into(*m);
+        menus_out(*m, true);
+    } else {
+        MenuLayer drawn;
+        drawn.player = m->player;
+        drawn.pages = m->pages;
+        menus_tracked_into(drawn);
+        menus_out(drawn, false);
+    }
+    menus_in(g_menus.first);
+    menus_track();
+    return true;
+}
+}  // namespace
+
 // S4, the menus (docs/multi-hero-n.md 12.19). The game reads its pause menu's buttons from pad 1 only, and Start in play
 // from pad 1 only: an extra player's Start did nothing. Now, in play (game mode 0), an extra player's Start (pressed in this
 // packet, not in its last) is given to pad 1, and from then on pad 1 reads that player's packet: the game opens its pause
@@ -4079,6 +4496,7 @@ void players_pad(uint8_t packet[6]) {
     std::memcpy(g.p1_packet, packet, 6);  // (F7: player 1's own, for its hero when another player's scene holds pad 1)
     vendor_end_check();
     devices_step();  // (G3b: a device chosen for a local player, before its packet is read)
+    menus_step(packet);  // (a local split screen's pause menus)
     const int32_t mode = lw(OV(0x0015f5c4));
     for (Player& p : g.ex)
         if (p.moby != 0) ++p.pad_frames;
@@ -4117,7 +4535,7 @@ void players_pad(uint8_t packet[6]) {
         const bool p1_start = (packet[0] & 0x08) == 0;
         const bool p1_pressed = p1_start && !g.p1_start_was;
         g.p1_start_was = p1_start;
-        if (mode == 3 && p1_pressed && g.menu_frames > 300) {
+        if (mode == 3 && p1_pressed && g.menu_frames > 300 && !g_menus.on) {
             std::fprintf(stderr, "[multihero] game frame %llu: player 1 takes over player %d's pause menu (open %d frames)\n", g.game_frame,
                          g.menu_player, g.menu_frames);
             g.menu_player = 0;
@@ -4200,6 +4618,10 @@ void players_go_alone(int keep) {
     g_hud_draw_hook = nullptr;
     g_menu_leave_hook = nullptr;
     g_menu_guest_hook = nullptr;
+    g_menu_updated_hook = nullptr;
+    g_split_menu_kind_hook = nullptr;
+    g_split_menu_layer_hook = nullptr;
+    menus_end();
     g_sound_listeners_hook = nullptr;
     g_item_class_hook = nullptr;
     ee_host_area_classes(false);

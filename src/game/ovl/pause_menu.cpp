@@ -43,6 +43,8 @@ uint32_t advanced_page();
 
 // (host: a split screen's pause menu, net/players.cpp) true while a player other than the first drives it; null: never
 bool (*g_menu_guest_hook)() = nullptr;
+// (host: a split screen's menus, one for each player) a menu's update beside the frame's own: the sounds' frame is the latter's
+bool g_menu_other_step = false;
 
 // orig: (none) an entry of a menu's list refused to a split screen's players other than the first (Daino, 12/12: theirs
 // are the controls and the enhancements that are not graphics, and what is their own hero's). What is let through is
@@ -776,7 +778,7 @@ void menu_update() {
         snd_cmd_17(0x1d);
         if (lw(MS + 0xc) != 2) music_volumes_default();
         snd_flush();
-        sound_frame();
+        if (!g_menu_other_step) sound_frame();
         return;
     }
     if (st == 0 || st == 0xa || st == 0xe || st == 0x11 || st == 0x21 || st == 0x2d || st == 0x23) menu_page_start();
@@ -845,7 +847,7 @@ void menu_update() {
         }
     }
     moby_update_visible();
-    sound_frame();
+    if (!g_menu_other_step) sound_frame();
     if (lw(MS + 0xc) != 0) menu_close();
 }
 

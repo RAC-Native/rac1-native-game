@@ -734,6 +734,7 @@ void level_time_stat() {
 }
 
 static bool overlay_frame_end(int32_t mode);
+extern void (*g_menu_updated_hook)();  // game_frame.cpp
 namespace {
 // Game mode 1's movie still playing. The PS2 runs the whole movie inside the mode's update 0x2999a8 (the player's own
 // loop waits for its vsyncs), in one pass of the main loop; the host runs one picture of it a host frame. The host
@@ -792,7 +793,10 @@ bool overlay_frame() {
             break;
         case 1: return overlay_movie_pass(movie_done);  // (the movie goes on in the next host frames: g_movie_pass)
         case 2: pad_read_packet(0x0013c940, g_host_pad_packet, 6); cutscene_update(); mode2_draw(); break;
-        case 3: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_update(); menu_draw_mode3(); break;
+        case 3: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_update();
+            if (g_menu_updated_hook != nullptr) g_menu_updated_hook();  // (host: a split screen's menus)
+            menu_draw_mode3();
+            break;
         case 4: pad_read_packet(0x0013c940, g_host_pad_packet, 6); screen_update(); screen_draw_mode4(); break;
         case 5:  // (the vendor screens; enhancement: the Vendor's "All Ammo" entry's input, vendor_buy_all.h)
             pad_read_packet(0x0013c940, g_host_pad_packet, 6);

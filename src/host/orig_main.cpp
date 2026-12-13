@@ -225,6 +225,8 @@ bool audio_out_hp();
 namespace rac1 {
 int advanced_audio_channels();  // advanced.cpp: Options > Sound's 5.1 / 7.1 (the device's channels)
 extern void (*g_advanced_audio_reopen)(int channels);
+extern int (*g_split_menu_kind_hook)(int view);  // (game_frame.cpp)
+extern bool (*g_split_menu_layer_hook)(int view, bool begin);
 bool advanced_audio_hp();  // advanced.cpp: Options > Sound's Mix: High Precision
 extern void (*g_advanced_audio_mix)(bool hp);
 bool exit_menu_take();  // exit_menu.cpp: the main menu's Exit confirmed (once)
@@ -5257,9 +5259,36 @@ int main(int argc, char** argv) {
                 g_split.begin(win_w, win_h, fresh);
                 g_split.take(1, views, cur.w, cur.h);
                 static FrameDraw split_fd;
-                for (int v = 2; v <= views && split_menu; ++v) {  // (the same menu over each view's own picture)
+                // (each player's own menu over his view's picture, the picture alone for a player with none: multi-hero-n.md 21.4.
+                // Over the network, the same menu in every view)
+                for (int v = 1; v <= views && split_menu; ++v) {
+                    const int kind = rac1::g_split_menu_kind_hook != nullptr ? rac1::g_split_menu_kind_hook(v) : 1;
+                    if (v == 1 && kind == 1) continue;  // (drawn)
                     g_split_menu_view = v;
-                    draw(cur);
+                    if (kind == 2) {
+                        render_view_projection_undo();
+                        mrp_shadows_begin_frame(g_split_shadows_on);
+                        mrp_scene_begin_frame();
+                        rac1::mrpw::scene_begin_update();
+                        const bool in = rac1::g_split_menu_layer_hook(v, true);
+                        mrp_scene_end_frame();
+                        if (in) {
+                            prepare(split_fd, false);
+                            draw(split_fd);
+                            g_split.take(v, views, split_fd.w, split_fd.h);
+                            render_view_projection_undo();
+                            rac1::g_split_menu_layer_hook(v, false);
+                            continue;
+                        }
+                    }
+                    if (kind == 1) {
+                        draw(cur);
+                    } else {
+                        if (rac1::vk::is_active()) rac1::vk::begin_view_frame(cur.w, cur.h, 0.0f, 0.0f, 0.0f, 1.0f);
+                        int x0, y0, x1, y1;
+                        SplitCompose::part(v, views, last_shown.w, last_shown.h, x0, y0, x1, y1);
+                        last_shown.blit_part(x0, y0, x1, y1, cur.w, cur.h);
+                    }
                     g_split.take(v, views, cur.w, cur.h);
                 }
                 g_split_menu_view = 0;

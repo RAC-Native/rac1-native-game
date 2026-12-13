@@ -1633,3 +1633,55 @@ each shot only in its player's state and file; player 1 blue, player 2 red; play
 stays; after player 2's Vendor the shots are still each one's own; alone, the log and the reports are the same bytes as before.
 Over a LAN (two machines, p0m and p0n2) no desync, and the guest's pad gets player 2's events. Not run: real pads, two of one model, three and four players.
 Windows: XInput has no tie to GLFW's joysticks, so with Xbox pads every pad still vibrates for everyone.
+
+## 21. Daino's split-screen test of 12 December, late: aim, sounds, the wrench, the pause menus (13 December)
+
+### 21.1 Player 2's aim
+
+The weapons take their direction from the view block's first matrix (0x166c80, with the rows at 0x16ccc0), written as the frame is
+drawn: for every hero it was the last view's. The two ranges are now in each player's context, so first person and the modern aim
+fire where that player's own camera looks. Run: player 2 turns his camera alone and fires, both ways of aiming.
+
+### 21.2 The sounds
+
+The game has one listener, its camera. In a local split screen each sound is placed for every local player's camera and the
+nearest one is heard (`sound_listeners.h`); and a sound follows its hero when the two heroes' moby records are exchanged, so what
+player 2's hero starts (steps, the wrench, his weapons) no longer follows player 1's. Alone and over the network, as before.
+
+### 21.3 The OmniWrench with another weapon's shape
+
+Reproduced: player 2 picks a weapon in his menu, then swings the wrench, drawn with the weapon's model. The renderer looked a
+model up by the class table's entry, shared by the players; an item buffer whose header has no entry now takes its moby's own
+class (`class_of`, mrp_moby_renderer.cpp).
+
+### 21.4 A pause menu for each player
+
+Daino: "entrambi devono essere liberi di aprirlo e chiuderlo liberamente e controllarlo in maniera indipendente"; the game stays
+paused while one is open. A view whose player has no menu shows its picture.
+
+The game has one menu, one set of bytes. The EE memory is kept at the first menu's first frame, before its start (`base`), and an
+open menu is the pages it changed of it: a layer. The first is in memory as the game has it, so that one player's pause is the
+game's own; the others' are put in place for their update (`menus_step`, before the frame's own) and their drawing
+(`menus_view`), then taken out. The pages come from the frame journal, or from a comparison of the whole memory where it cannot
+tell (the first time, and after a screen of the memory card's).
+
+- **Live in every menu**, never a layer's: the players' contexts, the heroes' moby records, each player's two item buffers, the
+  sounds, the streams and 989snd's queue, the clocks, what a save keeps, the settings.
+- **A menu that closes while another is open** is dropped, its player's choices being in his context; the last one closes as the
+  game's does. One thing it did to the world is done again at that moment: equipping retires the moby of the item held before
+  (`menus_retired_note`, `menus_retire`). Without it that moby lived on with the new weapon's model under it: a crash.
+- **Its commands to the IOP** are sent within its own update: a disc read held until the frame's end landed in another menu's
+  buffers, and the Weapons page decompressed nothing.
+- **Our own pictures** (PC+, PAD ..) are not packed, which the host notes by buffer: each menu has its note
+  (`advanced_pictures_menu`), as the menus share the buffers' addresses.
+- **Player 1's menu** takes the place in memory when he opens it: Save, Load, Quit are the game's own, and leaving the game closes
+  every menu.
+- Over the network the menu is the one shared menu of before.
+
+Found on the way, older than this: a guest's menu or Vendor that ends gives player 1's context back at the first hook in play,
+which could be inside the drawing of another view; the view's bytes, put back after it, undid half of the exchange. Now it is done
+before a view is drawn (`split_view_hook`).
+
+Testing: `RAC1_MULTIHERO_MENUS_CHECK=1` says the pages the journal missed and what a closed menu leaves changed outside the live
+ranges; `RAC1_MULTIHERO_ITEMS_CHECK=1` the mobys drawn from an item buffer that holds another class; `RAC1_MULTIHERO_MENUS=one`
+is the mirrored menu of before.

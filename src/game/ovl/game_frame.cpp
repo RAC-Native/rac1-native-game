@@ -58,6 +58,11 @@ SplitViewHook g_split_view_hook = nullptr;
 int g_split_views = 0;
 void (*g_hud_draw_hook)(bool begin) = nullptr;
 bool (*g_menu_leave_hook)() = nullptr;
+// (host) a local split screen's pause menus, one for each player (net/players.cpp): after the frame's menu update; what view v
+// shows (0 its picture, 1 the menu in memory, 2 its player's own); view v's own menu in place and drawn, then out
+void (*g_menu_updated_hook)() = nullptr;
+int (*g_split_menu_kind_hook)(int view) = nullptr;
+bool (*g_split_menu_layer_hook)(int view, bool begin) = nullptr;
 int g_split_layout = 1;  // (testing's RAC1_MULTIHERO_SPLIT: top and bottom, as before G3)
 // (host) the extra view centres (frame_stages.h); none unless a dev tool sets them
 int g_extra_view_centres = 0;
