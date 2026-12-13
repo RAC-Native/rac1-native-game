@@ -9,6 +9,8 @@ namespace rac1 {
 
 // orig: 0x001fead8
 void sparkles_draw();
+// orig: (host) the observer of the slots, once they are drawn (src/native/effect_reader.h). Optional; the game does not depend on it
+extern void (*g_sparkles_observer)();
 
 }  // namespace rac1
 

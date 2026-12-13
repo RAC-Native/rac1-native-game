@@ -15,6 +15,8 @@ namespace rac1 {
 
 // orig: 0x001fd228
 void quad_draw(uint32_t desc, uint32_t matrix);
+// orig: (host) the observer of every quad, before it is drawn (src/native/effect_reader.h). Optional; the game does not depend on it
+extern void (*g_quad_observer)(uint32_t desc, uint32_t matrix);
 // `matrix` a shape's (or a volume's) matrix (its +0x00 .. +0x30 rows): the quad's four reads of the matrix (lqc2) through
 // the level data's read API (lvd::shape_row); the MRP renderer's note of the quad (mrp_fx.cpp, the host's) still reads the
 // matrix from EE through its address when the window is on

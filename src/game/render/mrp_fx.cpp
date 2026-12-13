@@ -89,6 +89,7 @@ struct Note {
     uint32_t first = 0, end = 0;
     int32_t vu7 = -1;
     uint32_t vin = 0, vn = 0;
+    uint32_t q0 = 0, q1 = 0;  // (kMrpFxQuad, kMrpFxSparkles) its quads in the engine's list (src/native/world_adapter.h)
 };
 struct Notes {
     std::vector<Note> list;
@@ -138,6 +139,7 @@ struct FrameNote {
     uint8_t kind = 0;
     uint32_t view = 0;
     uint32_t vin = 0, vn = 0;
+    uint32_t q0 = 0, q1 = 0;  // (as Note's)
 };
 struct Frame {
     std::vector<View> views;
@@ -728,6 +730,15 @@ glm::dmat4 rows_matrix(double s) {
     return P;
 }
 
+// orig: (host) the quads the engine has noted of the pass running now
+uint32_t quads_noted() {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    return native_world::effects_noted();
+#else
+    return 0;
+#endif
+}
+
 // orig: (host) the producer's input as world points, for the vertex check (RAC1_MRP_FX_VERIFY)
 void note_inputs(Notes& N, Note& n, uint32_t a, uint32_t b) {
     n.vin = static_cast<uint32_t>(N.vin.size());
@@ -752,6 +763,9 @@ void note_inputs(Notes& N, Note& n, uint32_t a, uint32_t b) {
 
 // orig: (host) see mrp_fx.h
 void mrp_fx_frame_begin() {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::effects_frame_begin();
+#endif
     g_real.clear();
     for (Notes& N : g_shadow) N.clear();
     g_window = false;
@@ -829,6 +843,7 @@ void mrp_fx_note_vu7(uint32_t qw) {
 // orig: (host) see mrp_fx.h
 MrpFxScope::MrpFxScope(uint8_t kind, uint32_t a, uint32_t b) : kind_(kind), first_(0), on_(g_window) {
     if (!on_) return;
+    quads_ = quads_noted();
     first_ = lwu(OV(0x001611c0u));
     if (g_env_verify) {  // (the producer's input, read before it runs)
         Notes& N = notes_now();
@@ -854,6 +869,10 @@ MrpFxScope::~MrpFxScope() {
     Notes& N = notes_now();
     const size_t before = N.list.size();
     mrp_fx_note(kind_, first_, end);
+    if (end > first_ && !N.list.empty() && N.list.back().end == end) {
+        if (N.list.size() > before) N.list.back().q0 = quads_;
+        N.list.back().q1 = quads_noted();
+    }
     if (g_env_verify && N.list.size() > before) {
         N.list.back().vin = pending_vin_;
         N.list.back().vn = pending_vn_;
@@ -1033,7 +1052,7 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
             r.kind = n.kind;
             r.id = static_cast<uint32_t>(F.notes.size());
             ranges.push_back(r);
-            F.notes.push_back(FrameNote{n.kind, view, vin_base + n.vin, n.vn});
+            F.notes.push_back(FrameNote{n.kind, view, vin_base + n.vin, n.vn, n.q0, n.q1});
             ++g_st.notes[n.kind];
         }
     };
@@ -2197,14 +2216,15 @@ int g_pass = 0;
 bool z_surface(const gs::Primitive& p) { return p.type == 9 && field(p.st.test, 16, 1) != 0 && field(p.st.zbuf, 32, 1) == 0; }
 
 #ifdef RAC1_HAS_NATIVE_WORLD
-// The frame's particles, the engine's to draw (src/native/world_adapter.h)
-struct EngineParticles {
-    bool draws = false, checks = false, widened = false;
+// What of the frame's effects can be the engine's to draw (src/native/world_adapter.h)
+struct EngineEffects {
+    bool any = false, particles = false;
 };
-// orig: (host) `plain`: a picture the engine can draw. Not its to draw: those of two passes, or some hidden (our rain and snow for them)
-EngineParticles engine_particles(const std::vector<gs::Primitive>& prims, size_t from, size_t to, bool plain) {
-    EngineParticles e;
+// orig: (host) `plain`: a picture the engine can draw. Not its to draw: particles of two passes, or some hidden (our rain and snow for them)
+EngineEffects engine_effects(const std::vector<gs::Primitive>& prims, size_t from, size_t to, bool plain) {
+    EngineEffects e;
     if (!plain || g_pass == 1 || !vk::is_active() || !native_world::drawing()) return e;
+    e.any = true;
     const gs::Primitive* first = nullptr;
     for (size_t pi = from; pi < to; ++pi) {
         const gs::Primitive& p = prims[pi];
@@ -2213,16 +2233,12 @@ EngineParticles engine_particles(const std::vector<gs::Primitive>& prims, size_t
         else if (p.fx_id != first->fx_id || p.sub != first->sub) return e;
         if (g_ambient_particles > 0 && mrp_particles_hide_fx(kMrpFxParticles, p.st.tex0, p.type)) return e;
     }
-    if (first == nullptr) return e;
-    e.widened = first->sub == 1;
-    const bool ready = native_world::particles_ready(e.widened);
-    e.checks = ready && native_world::checking_particles();
-    e.draws = ready && !native_world::particles_are_the_games();
+    e.particles = true;
     return e;
 }
-// orig: (host) a particle's primitive for the check
-native_world::ParticlePrim checked_particle(const gs::Primitive& p, const View& V) {
-    native_world::ParticlePrim o;
+// orig: (host) an effect's primitive for the check
+native_world::EffectPrim checked_effect(const gs::Primitive& p, const View& V) {
+    native_world::EffectPrim o;
     const gs::DrawState& st = p.st;
     const double ox = static_cast<double>(field(st.xyoffset, 0, 16)) / 16.0, oy = static_cast<double>(field(st.xyoffset, 32, 16)) / 16.0;
     o.corners = p.type == 3 ? 3 : 2;
@@ -2232,10 +2248,12 @@ native_world::ParticlePrim checked_particle(const gs::Primitive& p, const View& 
         for (int l = 0; l < 3; ++l) o.at[i][l] = static_cast<float>(w[l] / w.w);
         const float q = a.q != 0.0f ? a.q : 1.0f;
         o.uv[i][0] = a.s / q, o.uv[i][1] = a.t / q;
+        if (field(st.prim, 8, 1) != 0 && p.tex != nullptr) o.uv[i][0] = a.u / static_cast<float>(p.tex->w), o.uv[i][1] = a.v / static_cast<float>(p.tex->h);
         o.rgba[i][0] = a.r, o.rgba[i][1] = a.g, o.rgba[i][2] = a.b, o.rgba[i][3] = a.a;
     }
     o.alpha = static_cast<uint32_t>(st.alpha), o.test = static_cast<uint32_t>(st.test), o.prim = static_cast<uint32_t>(st.prim), o.clamp = static_cast<uint32_t>(st.clamp);
     o.writes_z = field(st.zbuf, 32, 1) == 0;
+    o.fog = p.v[0].fog;
     o.texels = p.tex != nullptr ? &p.tex->px : nullptr;
     return o;
 }
@@ -2293,8 +2311,7 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     g_v7_depth = render_gs_depth(g_v7_da, g_v7_db);
     uint64_t env_xyoff = 0;
 #ifdef RAC1_HAS_NATIVE_WORLD
-    const EngineParticles engine = engine_particles(prims, from, to, vp != nullptr && !vu_mode && g_render_shade == 0);
-    std::vector<native_world::ParticlePrim> checked;
+    const EngineEffects engine = engine_effects(prims, from, to, vp != nullptr && !vu_mode && g_render_shade == 0);
 #endif
     // the run in progress: kStepGs from gs_from, or an MRP step (its batches from g_steps.back().from)
     int run = kStepGs;
@@ -2304,7 +2321,7 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         if (run == kStepGs) {
             if (pi > gs_from) g_steps.push_back(Step{kStepGs, gs_from, pi});
         } else {
-            g_steps.back().to = run == kStepEngine ? 0 : run == kStepFx ? g_batches.size() : g_b7.size();
+            if (run != kStepEngine) g_steps.back().to = run == kStepFx ? g_batches.size() : g_b7.size();
         }
         run = kind;
         if (kind == kStepGs) {
@@ -2323,6 +2340,40 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
             g_b7.back().count = 0;
         }
     };
+#ifdef RAC1_HAS_NATIVE_WORLD
+    struct Checked {
+        native_world::EffectKind kind;
+        native_world::EffectRange range;
+        std::vector<native_world::EffectPrim> prims;
+    };
+    std::map<uint32_t, Checked> checked;
+    uint32_t engine_id = ~0u;  // the note last asked about; whether it is the engine's
+    bool engine_has = false;
+    // whether the engine draws a primitive's note: all of it in its first one's place
+    const auto engines = [&](const gs::Primitive& p, const FrameNote& fn, size_t pi) {
+        if (fn.kind != kMrpFxParticles && fn.kind != kMrpFxQuad && fn.kind != kMrpFxSparkles) return false;
+        if (p.fx_id != engine_id) {
+            engine_id = p.fx_id;
+            const auto kind = fn.kind == kMrpFxParticles ? native_world::EffectKind::Particles : native_world::EffectKind::Quads;
+            native_world::EffectRange r;
+            engine_has = engine.any && (fn.kind != kMrpFxParticles || engine.particles) && native_world::effects_range(p.sub == 1, kind, fn.q0, fn.q1, r);
+            if (engine_has && native_world::effects_are_the_games()) {
+                if (native_world::checking_effects()) checked[p.fx_id] = Checked{kind, r, {}};
+                engine_has = false;
+            }
+            if (engine_has) {
+                switch_to(kStepEngine, pi);
+                Step& s = g_steps.back();
+                if (s.from == s.to) s.from = r.first, s.to = r.first + r.count;
+                else if (s.to == r.first) s.to += r.count;
+                else g_steps.push_back(Step{kStepEngine, r.first, r.first + r.count});
+            }
+        }
+        if (!engine_has && !checked.empty())
+            if (const auto it = checked.find(p.fx_id); it != checked.end()) it->second.prims.push_back(checked_effect(p, g_frame.views[fn.view]));
+        return engine_has;
+    };
+#endif
     for (size_t pi = from; pi < to; ++pi) {
         const gs::Primitive& p = prims[pi];
         // the MRP's: fx, not the real block's while the effects shadow's stands in for it (as gs::draw: those are dropped)
@@ -2350,11 +2401,7 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         if (g_ambient_particles > 0 && mrp_particles_hide_fx(fn.kind, st.tex0, p.type)) continue;
         const bool tme = field(st.prim, 4, 1) != 0, fst = field(st.prim, 8, 1) != 0;
 #ifdef RAC1_HAS_NATIVE_WORLD
-        if (fn.kind == kMrpFxParticles && engine.draws) {  // (all of them at the first one's place)
-            switch_to(kStepEngine, pi);
-            continue;
-        }
-        if (fn.kind == kMrpFxParticles && engine.checks) checked.push_back(checked_particle(p, V));
+        if (engines(p, fn, pi)) continue;
 #endif
         int layer = 0, tw = 1, th = 1;
         if (tme) {
@@ -2456,7 +2503,7 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     switch_to(kStepGs, to);  // (the run in progress closed)
     if (gs_from < to) g_steps.push_back(Step{kStepGs, gs_from, to});
 #ifdef RAC1_HAS_NATIVE_WORLD
-    if (!checked.empty()) native_world::check_particles(engine.widened, checked);
+    for (const auto& [id, c] : checked) native_world::check_effects(c.kind, c.range, c.prims);
 #endif
     const auto t1 = clock::now();
     g_st.ms_build += std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -2502,7 +2549,7 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         if (g_env_hide) continue;  // (testing)
 #ifdef RAC1_HAS_NATIVE_WORLD
         if (sp.kind == kStepEngine) {
-            native_world::draw_particles(engine.widened, vp->x, vp->y, vp->w, vp->h);
+            native_world::draw_effects({static_cast<uint32_t>(sp.from), static_cast<uint32_t>(sp.to - sp.from)}, vp->x, vp->y, vp->w, vp->h);
             continue;
         }
 #endif

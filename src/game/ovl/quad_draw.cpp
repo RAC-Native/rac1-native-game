@@ -18,6 +18,8 @@ namespace rac1 {
 
 using namespace vu0m;
 
+void (*g_quad_observer)(uint32_t desc, uint32_t matrix) = nullptr;  // orig: (host)
+
 // orig: 0x001fd85c
 uint32_t packet_direct_begin(uint32_t qwc) {
     const uint32_t at = lwu(OV(0x001611c0));
@@ -373,6 +375,7 @@ namespace {
 template <bool kShape>
 void quad_draw_body(uint32_t desc, uint32_t matrix) {
     const MrpFxScope fx(kMrpFxQuad, desc, matrix);  // (host: its packets drawn by the MRP, mrp_fx.h)
+    if (g_quad_observer != nullptr) g_quad_observer(desc, matrix);  // (host)
     Vf q[4] = {lqc2(desc), lqc2(desc + 0x10), lqc2(desc + 0x20), lqc2(desc + 0x30)};
     const Vf cam = std::bit_cast<Vf>(camera_view().position.value());
     const Vf vf30 = lqc2(OV(0x00160be0));

@@ -33,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <tuple>
 
@@ -767,35 +768,52 @@ void update_sky() {
     if (const uint64_t sum = sky_sum(); sum != s.sum) s.sum = sum, s.loaded = s.failed = false;  // (its images go when the next one's come)
 }
 
-// The particles as they are drawn
+// The effects as they are drawn
 enum class Mode : uint8_t { Off, Draw, Check };
-struct LiveParticles {
-    bool on = false;  // the game's pass is noted
+struct LiveEffects {
+    bool on = false;  // the game's passes are noted
     uint64_t sum = 0;
     bool loaded = false, failed = false;
-    gpu::Image* image = nullptr;
-    std::vector<uint32_t> px;  // (kept for the check)
-    Particles of[2];           // the game's own pass, the wider one
-    uint64_t frames = 0, drawn = 0;
-} g_particles;
-Mode particles_mode() {
+    std::vector<gpu::Image*> images;
+    std::vector<uint32_t> px;         // (the textures kept for the check: the particles', the quads')
+    std::vector<EffectTexels> texels;
+    std::vector<EffectQuad> all;      // the frame's: the game's own particles and quads, then those for a wider view
+    std::vector<uint8_t> strange;     // of each
+    uint32_t first[2][2] = {}, count[2][2] = {};  // [widened][kind]
+    uint32_t unknown[2] = {};
+    uint64_t given = ~0ull;           // the window's frame the device has them of
+    bool good = false;                // it took them
+    uint64_t frames = 0, drawn = 0, refused = 0;
+} g_effects;
+Mode effects_mode() {
     static const Mode m = [] {
-        const char* e = std::getenv("RAC1_NATIVE_PARTICLES");
+        const char* e = std::getenv("RAC1_NATIVE_EFFECTS");
         return e == nullptr ? Mode::Draw : std::string(e) == "check" ? Mode::Check : std::atoi(e) != 0 ? Mode::Draw : Mode::Off;
     }();
     return m;
 }
-void drop_particles() {
-    if (g_particles.image != nullptr) g_gpu.device->destroy(g_particles.image);
-    g_particles.image = nullptr;
-    g_particles.loaded = false;
+void drop_effects() {
+    for (gpu::Image* i : g_effects.images) g_gpu.device->destroy(i);
+    g_effects.images.clear();
+    g_effects.loaded = false;
 }
-void update_particles() {
-    LiveParticles& p = g_particles;
-    if (particles_mode() == Mode::Off) return;
-    if (!p.on) particles_install(), p.on = true;
-    for (const bool wide : {false, true}) p.of[wide] = particles(wide);
-    if (const uint64_t sum = particle_textures_sum(); sum != p.sum) p.sum = sum, p.loaded = p.failed = false;
+void update_effects() {
+    LiveEffects& p = g_effects;
+    if (effects_mode() == Mode::Off) return;
+    if (!p.on) effects_install(), p.on = true;
+    p.all.clear(), p.strange.clear();
+    for (const int wide : {0, 1}) {
+        const Effects& e = effects(wide != 0);
+        p.unknown[wide] = e.unknown;
+        for (const int kind : {0, 1}) {
+            const std::vector<EffectQuad>& from = kind == 0 ? e.particles : e.quads;
+            p.first[wide][kind] = static_cast<uint32_t>(p.all.size()), p.count[wide][kind] = static_cast<uint32_t>(from.size());
+            p.all.insert(p.all.end(), from.begin(), from.end());
+        }
+        p.strange.resize(p.first[wide][1], 0);
+        p.strange.insert(p.strange.end(), e.strange.begin(), e.strange.end());
+    }
+    if (const uint64_t sum = effect_textures_sum(); sum != p.sum) p.sum = sum, p.loaded = p.failed = false;
 }
 
 // An array's layers, each with its mips, one after another in `px`. Null: no memory
@@ -1383,7 +1401,7 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
         read_colours(l);
     }
     update_sky();
-    update_particles();
+    update_effects();
     l.frame = g_frame;
     l.ms_read += ms_since(start);
 }
@@ -1680,49 +1698,97 @@ bool draw_deferred_mobys() {
     return true;
 }
 
-// orig: (host) see world_adapter.h
-bool particles_ready(bool widened) {
-    LiveParticles& p = g_particles;
-    if (particles_mode() == Mode::Off || g_live.drawn != evk::frame_number() || p.failed || p.sum == 0 || p.of[widened].unknown != 0) return false;
-    if (p.loaded) return true;
+namespace {
+// The effects' textures on the device (the GPU waited for when they are others)
+bool effects_loaded() {
+    LiveEffects& p = g_effects;
+    if (p.loaded || p.failed || p.sum == 0) return p.loaded;
     g_gpu.device->wait_idle();  // (the frames before may still use what goes)
-    drop_particles();
+    drop_effects();
+    p.failed = true;
     uint32_t count = 0;
-    const bool read = read_particle_textures(p.px, count);
-    if (read) p.image = make_array(kParticleSide, kParticleSide, count, 1, p.px);
-    if (p.image == nullptr) {
-        p.failed = true;
-        std::fprintf(stderr, "[native particles] the game's to draw: %s\n", read ? "out of memory" : "their textures are not as they should be");
+    if (!read_particle_textures(p.px, count) || count > static_cast<uint32_t>(kQuadTextures)) {
+        std::fprintf(stderr, "[native effects] the game's to draw: their textures are not as they should be\n");
         return false;
     }
-    std::vector<EffectTexture> textures;
-    for (uint32_t i = 0; i < count; ++i) textures.push_back({{p.image, {1, 0, 1, 1}}, i});
+    p.texels = read_quad_textures();
+    std::vector<EffectTexture> textures(static_cast<size_t>(kQuadTextures) + 8 * p.texels.size());
+    const auto image = [&](uint32_t w, uint32_t h, uint32_t layers, const std::vector<uint32_t>& px) {
+        gpu::Image* i = make_array(w, h, layers, 1, px);
+        if (i != nullptr) p.images.push_back(i);
+        else std::fprintf(stderr, "[native effects] the game's to draw: out of memory\n");
+        return i;
+    };
+    gpu::Image* own = image(kParticleSide, kParticleSide, count, p.px);
+    if (own == nullptr) return false;
+    for (uint32_t i = 0; i < count; ++i) textures[i] = {{own, {1, 0, 1, 1}}, i};
+    std::map<std::pair<uint32_t, uint32_t>, std::vector<uint32_t>> sizes;
+    for (uint32_t i = 0; i < p.texels.size(); ++i)
+        if (p.texels[i].w != 0) sizes[{p.texels[i].w, p.texels[i].h}].push_back(i);
+    for (const auto& [size, which] : sizes) {
+        std::vector<uint32_t> px;
+        for (const uint32_t i : which) px.insert(px.end(), p.texels[i].px.begin(), p.texels[i].px.end());
+        gpu::Image* im = image(size.first, size.second, static_cast<uint32_t>(which.size()), px);
+        if (im == nullptr) return false;
+        for (uint32_t layer = 0; layer < which.size(); ++layer)
+            for (uint32_t how = 0; how < 8; ++how)
+                textures[static_cast<size_t>(kQuadTextures) + 8 * which[layer] + how] = {
+                    {im, {static_cast<uint8_t>((how & kTexNearest) == 0), 0, static_cast<uint8_t>((how & kTexRepeatU) == 0), static_cast<uint8_t>((how & kTexRepeatV) == 0)}}, layer};
+    }
     g_gpu.effects->textures(textures);
-    std::printf("[native particles] frame %llu: %u textures\n", static_cast<unsigned long long>(g_frame), count);
+    std::printf("[native effects] frame %llu: %u particle textures, %zu others of %zu sizes\n", static_cast<unsigned long long>(g_frame), count, p.texels.size(), sizes.size());
+    p.failed = false;
     return p.loaded = true;
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+void effects_frame_begin() {
+    if (g_effects.on) native_world::noted_begin();
+}
+uint32_t effects_noted() { return g_effects.on ? native_world::noted() : 0; }
+
+// orig: (host) see world_adapter.h
+bool effects_range(bool widened, EffectKind kind, uint32_t from, uint32_t to, EffectRange& out) {
+    LiveEffects& p = g_effects;
+    const int w = widened ? 1 : 0, k = kind == EffectKind::Particles ? 0 : 1;
+    if (effects_mode() == Mode::Off || g_live.drawn != evk::frame_number()) return false;  // (the world is the game's)
+    if (k == 0) from = 0, to = p.count[w][0];
+    if (from >= to || to > p.count[w][k] || (k == 0 && p.unknown[w] != 0) || !effects_loaded()) return false;
+    out = {p.first[w][k] + from, to - from};
+    for (uint32_t i = 0; i < out.count; ++i)
+        if (const int32_t t = (p.all[out.first + i].texture - kQuadTextures) / 8;
+            p.strange[out.first + i] != 0 || (p.all[out.first + i].texture >= kQuadTextures && (t >= static_cast<int32_t>(p.texels.size()) || p.texels[static_cast<size_t>(t)].w == 0))) {
+            if (p.refused++ % 600 == 0) {
+                const EffectQuad& q = p.all[out.first + i];
+                std::printf("[native effects] frame %llu: a quad is the game's to draw (texture %d, %s; %llu so far)\n", static_cast<unsigned long long>(g_frame), q.texture, q.adds ? "adds" : "covers",
+                            static_cast<unsigned long long>(p.refused));
+            }
+            return false;
+        }
+    return true;
 }
 
 // orig: (host) see world_adapter.h
-bool draw_particles(bool widened, int x, int y, int w, int h) {
-    LiveParticles& p = g_particles;
+bool draw_effects(const EffectRange& range, int x, int y, int w, int h) {
+    LiveEffects& p = g_effects;
     const int slot = static_cast<int>(evk::frame_index());
-    const bool ok = in_game({x, y, w, h}, slot, false, [&] { return g_gpu.effects->begin_frame(slot, p.of[widened].quads); }, [&] { return g_gpu.effects->draw(g_live.view); });
-    p.drawn += p.of[widened].quads.size();
-    if (++p.frames % 600 == 0)
-        std::printf("[native particles] %llu frames with some, %llu drawn; now %zu\n", static_cast<unsigned long long>(p.frames), static_cast<unsigned long long>(p.drawn),
-                    p.of[widened].quads.size());
+    const bool ok = in_game({x, y, w, h}, slot, false, [&] {
+        if (p.given != evk::frame_number()) p.given = evk::frame_number(), p.good = g_gpu.effects->begin_frame(slot, p.all), ++p.frames;
+        return p.good;
+    }, [&] { return g_gpu.effects->draw(g_live.view, range.first, range.count); });
+    p.drawn += range.count;
+    if (p.frames % 600 == 0 && p.given == evk::frame_number() && range.first == 0)
+        std::printf("[native effects] %llu frames with some, %llu drawn; now %zu\n", static_cast<unsigned long long>(p.frames), static_cast<unsigned long long>(p.drawn), p.all.size());
     return ok;
 }
 
 // orig: (host) see world_adapter.h
-bool checking_particles() { return particles_mode() == Mode::Check && g_frame % 20 == 0; }
+bool checking_effects() { return effects_mode() == Mode::Check && g_frame % 20 == 0; }
+bool effects_are_the_games() { return effects_mode() == Mode::Check; }
 
-// orig: (host) see world_adapter.h
-bool particles_are_the_games() { return particles_mode() == Mode::Check; }
-
-// orig: (host) see world_adapter.h
-void check_particles(bool widened, const std::vector<ParticlePrim>& prims) {
-    const std::vector<EffectQuad>& quads = g_particles.of[widened].quads;
+namespace {
+void check_particles(std::span<const EffectQuad> quads, const std::vector<EffectPrim>& prims) {
     const View& v = g_live.view;
     static int said = 0;
     size_t want = 0;
@@ -1740,7 +1806,7 @@ void check_particles(bool widened, const std::vector<ParticlePrim>& prims) {
     } n[4];
     size_t k = 0;
     if (want != prims.size()) {
-        if (said++ < 40) std::printf("[native particles] check, frame %llu: %zu triangles and lines, the game's are %zu\n", static_cast<unsigned long long>(g_frame), want, prims.size());
+        if (said++ < 40) std::printf("[native effects] check, frame %llu: %zu triangles and lines, the game's are %zu\n", static_cast<unsigned long long>(g_frame), want, prims.size());
         return;
     }
     for (const EffectQuad& q : quads) {
@@ -1765,7 +1831,7 @@ void check_particles(bool widened, const std::vector<ParticlePrim>& prims) {
         }
         const uint32_t parts = q.shape == EffectQuad::Shape::Line ? 1 : 2;
         for (uint32_t t = 0; t < parts; ++t, ++k) {
-            const ParticlePrim& p = prims[k];
+            const EffectPrim& p = prims[k];
             bool bad = p.corners != (parts == 1 ? 2 : 3);
             m.state += (p.alpha & 0xff) != (q.adds ? 0x48u : 0x44u) || p.writes_z;
             for (int i = 0; i < p.corners && !bad; ++i) {
@@ -1781,17 +1847,17 @@ void check_particles(bool widened, const std::vector<ParticlePrim>& prims) {
                 ++m.corners, m.off += off > 1.0f, m.uv += uv > 0.01f, m.colour += colour > 1;
                 m.most = std::max(m.most, off), m.most_uv = std::max(m.most_uv, uv), m.most_colour = std::max(m.most_colour, colour);
                 if ((off > 1.0f || uv > 0.01f || colour > 1) && said++ < 24)
-                    std::printf("[native particles] check, frame %llu: shape %d, triangle %u, corner %u, depth %.2f: %.1f,%.1f uv %.2f,%.2f alpha %.1f; the game's %.1f,%.1f uv %.2f,%.2f rgba %u %u %u %u\n",
+                    std::printf("[native effects] check, frame %llu: shape %d, triangle %u, corner %u, depth %.2f: %.1f,%.1f uv %.2f,%.2f alpha %.1f; the game's %.1f,%.1f uv %.2f,%.2f rgba %u %u %u %u\n",
                                 static_cast<unsigned long long>(g_frame), static_cast<int>(q.shape), t, c, z, a[0], a[1], q.uv[c][0], q.uv[c][1], static_cast<float>(rgba >> 24) * seen, b[0],
                                 b[1], p.uv[i][0], p.uv[i][1], p.rgba[i][0], p.rgba[i][1], p.rgba[i][2], p.rgba[i][3]);
             }
-            if (bad && said++ < 24) std::printf("[native particles] check: a primitive of %d corners where the shape is %d\n", p.corners, static_cast<int>(q.shape));
+            if (bad && said++ < 24) std::printf("[native effects] check: a primitive of %d corners where the shape is %d\n", p.corners, static_cast<int>(q.shape));
             if (p.texels != nullptr && q.texture >= 0 && t == 0) {
                 constexpr size_t kPixels = kParticleSide * kParticleSide;
                 const size_t first = static_cast<size_t>(q.texture) * kPixels;
-                bool same = p.texels->size() == kPixels && first + kPixels <= g_particles.px.size();
+                bool same = p.texels->size() == kPixels && first + kPixels <= g_effects.px.size();
                 for (size_t i = 0; same && i < kPixels; ++i) {
-                    const uint32_t x = (*p.texels)[i], y = g_particles.px[first + i];
+                    const uint32_t x = (*p.texels)[i], y = g_effects.px[first + i];
                     same = (x & 0xffffff) == (y & 0xffffff) && std::min(255u, 2 * (x >> 24)) == y >> 24;
                 }
                 m.texels += !same;
@@ -1801,13 +1867,89 @@ void check_particles(bool widened, const std::vector<ParticlePrim>& prims) {
     const char* const names[4] = {"flat", "facing", "line", "ribbon"};
     for (size_t s = 0; s < 4; ++s)
         if (n[s].corners != 0)
-            std::printf("[native particles] check, frame %llu, %s: %zu corners, %zu over a pixel off (the most %.2f), %zu other uv (%.2f), %zu other colours (%d), %zu other textures, %zu other states\n",
+            std::printf("[native effects] check, frame %llu, %s: %zu corners, %zu over a pixel off (the most %.2f), %zu other uv (%.2f), %zu other colours (%d), %zu other textures, %zu other states\n",
                         static_cast<unsigned long long>(g_frame), names[s], n[s].corners, n[s].off, static_cast<double>(n[s].most), n[s].uv, static_cast<double>(n[s].most_uv), n[s].colour,
                         n[s].most_colour, n[s].texels, n[s].state);
-    static std::map<std::array<uint32_t, 4>, int> states;
-    for (const ParticlePrim& p : prims)
-        if (++states[{p.alpha, p.test, p.prim, p.clamp}] == 1)
-            std::printf("[native particles] check: ALPHA %x TEST %x PRIM %x CLAMP %x, %s Z\n", p.alpha, p.test, p.prim, p.clamp, p.writes_z ? "writes" : "does not write");
+}
+
+// Quads cut at the picture's sides have corners of their own: those that are still a quad's are compared, with its texture
+void check_quads(std::span<const EffectQuad> quads, const std::vector<EffectPrim>& prims) {
+    static struct {
+        uint64_t corners = 0, cut = 0, uv = 0, colour = 0, texels = 0, adds = 0, fog = 0, calls = 0;
+        double most = 0;
+    } n;
+    static int said = 0;
+    const View& v = g_live.view;
+    const auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const auto pixel = [&](const Vec3& p, float out[2]) {
+        const Vec3 d{p.x - v.eye.x, p.y - v.eye.y, p.z - v.eye.z};
+        const float z = std::max(dot(d, v.forward), 1.0e-3f);
+        out[0] = dot(d, v.right) / (z * v.tan_y) * 720.0f, out[1] = dot(d, v.up) / (z * v.tan_y) * 720.0f;
+        return dot(d, v.forward);
+    };
+    for (const EffectPrim& p : prims)
+        for (int i = 0; i < p.corners; ++i) {
+            float b[2], best = 1.0e30f;
+            pixel({p.at[i][0], p.at[i][1], p.at[i][2]}, b);
+            const EffectQuad* of = nullptr;
+            uint32_t corner = 0;
+            int worst = 0;
+            float uv = 0;
+            for (const EffectQuad& q : quads)
+                for (uint32_t c = 0; c < 4; ++c) {
+                    const Vec3& a = q.corner[c];
+                    Vec3 at{q.at.x + a.x, q.at.y + a.y, q.at.z + a.z};
+                    if (q.shape == EffectQuad::Shape::Facing)
+                        at = {q.at.x + v.right.x * a.x + v.up.x * a.y, q.at.y + v.right.y * a.x + v.up.y * a.y, q.at.z + v.right.z * a.x + v.up.z * a.y};
+                    float s[2];
+                    if (pixel(at, s) <= 0.01f) continue;
+                    const float off = std::hypot(s[0] - b[0], s[1] - b[1]);
+                    if (off > 3.0f) continue;
+                    const float du = std::max(std::fabs(p.uv[i][0] - q.uv[c][0]), std::fabs(p.uv[i][1] - q.uv[c][1]));
+                    int dc = 0;
+                    for (int l = 0; l < 4; ++l) dc = std::max(dc, std::abs(static_cast<int>(p.rgba[i][l]) - static_cast<int>(q.rgba[c] >> (8 * l) & 255)));
+                    const float cost = off + 100.0f * du + static_cast<float>(dc);  // (several may meet at a point)
+                    if (cost < best) best = cost, of = &q, corner = c, worst = dc, uv = du, n.most = std::max(n.most, static_cast<double>(du < 0.01f && dc <= 1 ? off : 0.0f));
+                }
+            if (of == nullptr) {
+                ++n.cut;
+                continue;
+            }
+            ++n.corners, n.uv += uv > 0.01f, n.colour += worst > 1, n.fog += p.fog != 255 && (p.prim & 0x20) != 0;
+            const bool adds = (p.alpha & 0xff) == 0x48;
+            n.adds += adds != of->adds;
+            if ((uv > 0.01f || worst > 1 || adds != of->adds) && said++ < 24)
+                std::printf("[native effects] check, frame %llu: a %s quad's corner %u: uv %.3f,%.3f rgba %08x; the game's %.3f,%.3f %u %u %u %u, ALPHA %x\n", static_cast<unsigned long long>(g_frame),
+                            of->shape == EffectQuad::Shape::Facing ? "facing" : "flat", corner, of->uv[corner][0], of->uv[corner][1], of->rgba[corner], p.uv[i][0], p.uv[i][1], p.rgba[i][0],
+                            p.rgba[i][1], p.rgba[i][2], p.rgba[i][3], p.alpha);
+            if (i == 0 && p.texels != nullptr && of->texture >= kQuadTextures) {
+                const size_t t = static_cast<size_t>(of->texture - kQuadTextures) / 8;
+                bool same = t < g_effects.texels.size() && g_effects.texels[t].px.size() == p.texels->size();
+                for (size_t k = 0; same && k < p.texels->size(); ++k) {
+                    const uint32_t x = (*p.texels)[k], y = g_effects.texels[t].px[k];
+                    same = (x & 0xffffff) == (y & 0xffffff) && std::min(255u, 2 * (x >> 24)) == y >> 24;
+                }
+                if (!same && n.texels++ < 8) std::printf("[native effects] check, frame %llu: texture %zu is not the game's\n", static_cast<unsigned long long>(g_frame), t);
+            }
+        }
+    if (++n.calls % 50 == 1)
+        std::printf("[native effects] check, frame %llu, quads so far: %llu corners, %.2f pixels off at most, %llu of cut ones; %llu other uv, %llu other colours, %llu other textures, %llu other blends, "
+                    "%llu in fog\n", static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(n.corners), n.most, static_cast<unsigned long long>(n.cut),
+                    static_cast<unsigned long long>(n.uv), static_cast<unsigned long long>(n.colour), static_cast<unsigned long long>(n.texels), static_cast<unsigned long long>(n.adds),
+                    static_cast<unsigned long long>(n.fog));
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+void check_effects(EffectKind kind, const EffectRange& range, const std::vector<EffectPrim>& prims) {
+    const std::span<const EffectQuad> quads = std::span<const EffectQuad>(g_effects.all).subspan(range.first, range.count);
+    if (kind == EffectKind::Particles) check_particles(quads, prims);
+    else check_quads(quads, prims);
+    static std::map<std::array<uint32_t, 5>, int> states;
+    for (const EffectPrim& p : prims)
+        if (++states[{p.alpha, p.test, p.prim, p.clamp, static_cast<uint32_t>(kind)}] == 1)
+            std::printf("[native effects] check, %s: ALPHA %x TEST %x PRIM %x CLAMP %x, %s Z\n", kind == EffectKind::Particles ? "particles" : "quads", p.alpha, p.test, p.prim, p.clamp,
+                        p.writes_z ? "writes" : "does not write");
 }
 
 // orig: (host) see world_adapter.h
@@ -1820,7 +1962,7 @@ void shutdown() {
     g_live = Live{};
     drop_sky();
     g_sky = LiveSky{};
-    drop_particles();
+    drop_effects();
     g_gpu.effects.reset();
     g_gpu.sky.reset();
     g_gpu.shadows.reset();

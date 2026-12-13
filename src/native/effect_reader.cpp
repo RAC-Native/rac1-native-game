@@ -4,11 +4,13 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/particles_draw.h>
+#include <game/ovl/quad_draw.h>
+#include <game/ovl/sparkles_draw.h>
 #include <game/render/mrp_lod.h>
-#include <game/render/texture_mods.h>
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace rac1::native_world {
@@ -28,10 +30,20 @@ T get(const uint8_t* p, uint32_t at = 0) {
     return v;
 }
 
-Particles g_own, g_wide;
+// 256 colours through their palette, whose opacity is 0x80
+void texels(const uint8_t* tex, const uint8_t* pal, size_t n, uint32_t* out) {
+    for (size_t k = 0; k < n; ++k) {
+        const uint32_t c = tex[k];
+        const uint32_t p = get<uint32_t>(pal, 4 * (((c & 8) != 0) != ((c & 16) != 0) ? c ^ 0x18u : c));  // (CSM1's order)
+        out[k] = (p & 0xffffff) | std::min(255u, 2 * (p >> 24)) << 24;
+    }
+}
+
+Effects g_own, g_wide;
+Effects& now() { return mrp_lod_in_effects_shadow() ? g_wide : g_own; }
 
 // A record (particles_draw.cpp has its fields), as the pass and its VU1 program draw it
-void quad_of(const uint8_t* p, const uint8_t* sine, float far_clip, Particles& out) {
+void quad_of(const uint8_t* p, const uint8_t* sine, float far_clip, Effects& out) {
     EffectQuad q;
     const uint32_t shape = p[1] & 3, range = p[9];
     const auto wave = [&](uint32_t step) { return get<float>(sine, 4 * (step & 255)); };
@@ -67,19 +79,99 @@ void quad_of(const uint8_t* p, const uint8_t* sine, float far_clip, Particles& o
             q.width = get<float>(p, 0x1c), q.width_end = q.width * get<float>(p, 0x2c);
         }
     }
-    out.quads.push_back(q);
+    out.particles.push_back(q);
 }
 
 // orig: (host) the pass's list: `count` halfwords at `list`, indices in the pool, far to near
 void obs_list(uint32_t list, uint32_t count) {
-    Particles& out = mrp_lod_in_effects_shadow() ? g_wide : g_own;
-    out.quads.clear(), out.unknown = 0;
+    Effects& out = now();
+    out.particles.clear(), out.unknown = 0;
     const uint8_t* sine = bytes(OV(0x00166880u), 0x400);
     const float far_clip = static_cast<float>(lw(OV(0x0016017cu))) / 4096.0f;
     const uint32_t pool = lwu(OV(0x0016016cu));
     if (sine == nullptr) return;
     for (uint32_t i = 0; i < count; ++i)
         if (const uint8_t* p = bytes(pool + (static_cast<uint32_t>(lhu(list + 2 * i)) << 6), 0x40)) quad_of(p, sine, far_clip, out);
+}
+
+// The table of effect textures (hud.cpp effect_tex0): 16 bytes each, the GS's name for it while a block of draws has it, then where its
+// texels and its palette are from the textures' start, x 16, and its sides' log2
+struct QuadTable {
+    const uint8_t* at = nullptr;
+    uint32_t count = 0;
+};
+QuadTable quad_table() {
+    const uint32_t n = std::min(static_cast<uint32_t>(std::max(lw(OV(0x0015f41cu)), 0)), 112u);  // (0x700 bytes)
+    return {bytes(OV(0x0016d180u), 16 * n), n};
+}
+
+// orig: (host) 0x1fd228's arguments (quad_draw.h)
+void obs_quad(uint32_t desc, uint32_t matrix) {
+    Effects& out = now();
+    EffectQuad q;
+    bool strange = false;
+    uint8_t d[0x90];
+    for (uint32_t i = 0; i < sizeof d; i += 4) {  // (it may be on the scratchpad)
+        const uint32_t w = lwu(desc + i);
+        std::memcpy(d + i, &w, 4);
+    }
+    Vec3 p[4];
+    for (uint32_t k = 0; k < 4; ++k) {
+        p[k] = get<Vec3>(d, 16 * k);
+        if (matrix != 0) {
+            const float v[4] = {p[k].x, p[k].y, p[k].z, get<float>(d, 16 * k + 12)};
+            float o[3] = {};
+            for (uint32_t c = 0; c < 4; ++c)
+                for (uint32_t l = 0; l < 3; ++l) o[l] += lwc1(matrix + 16 * c + 4 * l) * v[c];
+            p[k] = {o[0], o[1], o[2]};
+        }
+    }
+    q.at = {(p[0].x + p[1].x + p[2].x + p[3].x) * 0.25f, (p[0].y + p[1].y + p[2].y + p[3].y) * 0.25f, (p[0].z + p[1].z + p[2].z + p[3].z) * 0.25f};
+    for (uint32_t k = 0; k < 4; ++k) {
+        q.corner[k] = {p[k].x - q.at.x, p[k].y - q.at.y, p[k].z - q.at.z};
+        q.rgba[k] = get<uint32_t>(d, 0x40 + 4 * k);
+        q.uv[k][0] = get<float>(d, 0x50 + 8 * k), q.uv[k][1] = get<float>(d, 0x54 + 8 * k);
+    }
+    const uint64_t clamp = get<uint64_t>(d, 0x70), tex0 = get<uint64_t>(d, 0x78), tex1 = get<uint64_t>(d, 0x80), alpha = get<uint64_t>(d, 0x88);
+    strange |= (clamp & 2) != 0 || (clamp & 8) != 0 || ((alpha & 0xff) != 0x44 && (alpha & 0xff) != 0x48);
+    q.adds = (alpha & 0xff) == 0x48;
+    // (the fog: what its program has left of the colour is the same for all, Q x w: all of it in every level seen)
+    strange |= lwc1(OV(0x0016cbecu)) + lwc1(OV(0x00160bf0u)) < 255.0f;
+    const QuadTable t = quad_table();
+    q.texture = -1;
+    for (uint32_t i = 0; t.at != nullptr && i < t.count && q.texture < 0; ++i)
+        if (const uint64_t have = get<uint64_t>(t.at, 16 * i); have != 0 && have == tex0)
+            q.texture = kQuadTextures + static_cast<int32_t>(8 * i) + ((clamp & 1) == 0 ? kTexRepeatU : 0) + ((clamp & 4) == 0 ? kTexRepeatV : 0) + ((tex1 & 0x20) == 0 ? kTexNearest : 0);
+    strange |= q.texture < 0;
+    out.quads.push_back(q), out.strange.push_back(strange ? 1 : 0);
+}
+
+// orig: (host) the sparkles' 16 slots (sparkles_draw.cpp): the size is the screen's, as it was on the original's picture
+void obs_sparkles() {
+    Effects& out = now();
+    float rows[4][4];  // [row][column] of the world seen by the camera (0x166cc0)
+    for (uint32_t c = 0; c < 4; ++c)
+        for (uint32_t l = 0; l < 4; ++l) rows[l][c] = lwc1(OV(0x00166cc0u) + 16 * c + 4 * l);
+    const auto length = [&](int l) { return std::sqrt(rows[l][0] * rows[l][0] + rows[l][1] * rows[l][1] + rows[l][2] * rows[l][2]); };
+    const float k = lwc1(OV(0x0016cc50u));
+    const Vec3 eye{lwc1(OV(0x00166dc0u)), lwc1(OV(0x00166dc4u)), lwc1(OV(0x00166dc8u))};
+    for (uint32_t i = 0; i < 16; ++i) {
+        const uint32_t e = OV(0x0016ea40u) + 32 * i;
+        if (lh(e + 0x10) <= 0) continue;
+        EffectQuad q;
+        q.at = {lwc1(e), lwc1(e + 4), lwc1(e + 8)};
+        const Vec3 d{q.at.x - eye.x, q.at.y - eye.y, q.at.z - eye.z};
+        const float away = std::clamp(std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), 2.0f, 18.0f);
+        const float w = rows[3][0] * d.x + rows[3][1] * d.y + rows[3][2] * d.z;
+        const float size = lwc1(e + 0x1c) * static_cast<float>(lh(e + 0x12) + 0x10) * 0.015625f * (24.0f - away);  // (the picture's pixels)
+        const float s = size * std::sin(lwc1(e + 0x18)), c = size * std::cos(lwc1(e + 0x18));
+        const float px = w / (k * length(0)), py = w / (k * length(1));
+        q.shape = EffectQuad::Shape::Facing, q.adds = true;
+        q.corner[0] = {s * px, -c * py, 0}, q.corner[1] = {c * px, s * py, 0}, q.corner[2] = {-c * px, -s * py, 0}, q.corner[3] = {-s * px, c * py, 0};
+        for (uint32_t& v : q.rgba) v = static_cast<uint32_t>(lh(e + 0x12)) << 24 | 0x808080u;
+        q.texture = kQuadTextures + 8 * 0x13;
+        out.quads.push_back(q), out.strange.push_back(quad_table().count > 0x13 ? 0 : 1);
+    }
 }
 
 // The textures' table: 8 bytes each, the palette's address x 16 + its format, the texels' x 16 + their side's log2
@@ -95,12 +187,17 @@ Table table() {
 }  // namespace
 
 // orig: (host) see effect_reader.h
-void particles_install() { g_particles_observer = obs_list; }
-const Particles& particles(bool widened) { return widened ? g_wide : g_own; }
+void effects_install() { g_particles_observer = obs_list, g_quad_observer = obs_quad, g_sparkles_observer = obs_sparkles; }
+const Effects& effects(bool widened) { return widened ? g_wide : g_own; }
+void noted_begin() {
+    for (Effects* e : {&g_own, &g_wide}) e->quads.clear(), e->strange.clear();
+}
+uint32_t noted() { return static_cast<uint32_t>(now().quads.size()); }
 
 // orig: (host) see effect_reader.h
-uint64_t particle_textures_sum() {
+uint64_t effect_textures_sum() {
     const Table t = table();
+    const QuadTable quads = quad_table();
     if (t.at == nullptr) return 0;
     uint64_t v = 0xcbf29ce484222325ull;
     const auto add = [&](const uint8_t* p, uint32_t n) {
@@ -110,7 +207,30 @@ uint64_t particle_textures_sum() {
     for (uint32_t i = 0; i < t.count; ++i)  // (a line of each: a level brings them all at once)
         for (const uint32_t word : {get<uint32_t>(t.at, 8 * i), get<uint32_t>(t.at, 8 * i + 4)})
             if (const uint8_t* p = bytes((word >> 4) + 0x180, 0x40)) add(p, 0x40);
+    const uint32_t from = lwu(OV(0x0015f420u));
+    for (uint32_t i = 0; quads.at != nullptr && i < quads.count; ++i) {
+        add(quads.at + 16 * i + 8, 8);
+        for (const uint32_t word : {8u, 10u})
+            if (const uint8_t* p = bytes(from + 16u * get<uint16_t>(quads.at, 16 * i + word) + 0x80, 0x40)) add(p, 0x40);
+    }
     return v | 1;
+}
+
+// orig: (host) see effect_reader.h
+std::vector<EffectTexels> read_quad_textures() {
+    const QuadTable t = quad_table();
+    std::vector<EffectTexels> all(t.at != nullptr ? t.count : 0);
+    const uint32_t from = lwu(OV(0x0015f420u));
+    for (uint32_t i = 0; i < all.size(); ++i) {
+        const uint32_t wl = get<uint16_t>(t.at, 16 * i + 12), hl = get<uint16_t>(t.at, 16 * i + 14);
+        if (wl > 9 || hl > 9) continue;
+        const uint8_t *tex = bytes(from + 16u * get<uint16_t>(t.at, 16 * i + 8), 1u << (wl + hl)), *pal = bytes(from + 16u * get<uint16_t>(t.at, 16 * i + 10), 0x400);
+        if (tex == nullptr || pal == nullptr) continue;
+        all[i].w = 1u << wl, all[i].h = 1u << hl;
+        all[i].px.resize(size_t{1} << (wl + hl));
+        texels(tex, pal, all[i].px.size(), all[i].px.data());
+    }
+    return all;
 }
 
 // orig: (host) see effect_reader.h
@@ -124,12 +244,7 @@ bool read_particle_textures(std::vector<uint32_t>& px, uint32_t& count) {
         const uint32_t a = get<uint32_t>(t.at, 8 * i), b = get<uint32_t>(t.at, 8 * i + 4);
         const uint8_t *pal = bytes(a >> 4, 0x400), *tex = bytes(b >> 4, kPixels);
         if ((a & 15) != 0 || (b & 15) != 5 || pal == nullptr || tex == nullptr) return false;
-        uint32_t* out = px.data() + static_cast<size_t>(i) * kPixels;
-        for (uint32_t k = 0; k < kPixels; ++k) {
-            const uint32_t c = tex[k];
-            const uint32_t p = get<uint32_t>(pal, 4 * (((c & 8) != 0) != ((c & 16) != 0) ? c ^ 0x18u : c));  // (CSM1's order)
-            out[k] = (p & 0xffffff) | std::min(255u, 2 * (p >> 24)) << 24;
-        }
+        texels(tex, pal, kPixels, px.data() + static_cast<size_t>(i) * kPixels);
     }
     return true;
 }

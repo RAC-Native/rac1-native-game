@@ -7,6 +7,8 @@
 
 namespace rac1 {
 
+void (*g_sparkles_observer)() = nullptr;  // orig: (host)
+
 namespace {
 // orig: (helper) a 32-bit result sign-extended into a 64-bit register
 uint64_t sx(int32_t v) { return static_cast<uint64_t>(static_cast<int64_t>(v)); }
@@ -84,6 +86,7 @@ void sparkles_draw() {
         sw(OV(0x001611c0), lwu(OV(0x001611c0)) + 0x80);
     }
     sub_002a0ba8(0x42, 0x8000000044ull);
+    if (g_sparkles_observer != nullptr) g_sparkles_observer();  // (host)
 }
 
 }  // namespace rac1

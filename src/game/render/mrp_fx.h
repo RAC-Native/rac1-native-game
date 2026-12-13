@@ -81,6 +81,7 @@ private:
     uint32_t first_;
     bool on_;
     uint32_t pending_vin_ = 0, pending_vn_ = 0;  // (the vertex check's input)
+    uint32_t quads_ = 0;                         // (the engine's quads noted before it)
 };
 // orig: (host) a draw list's callback wrote [first, end) of the chain in the update running now (the real block or a shadow's): its
 // VU1 program 7 batches are the MRP's (kMrpFxVu7); `cls` the moby class of its argument (0: not a moby), the emissive surfaces' key
