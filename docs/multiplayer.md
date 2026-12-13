@@ -50,6 +50,16 @@ free controllers. To change: pause > **Options** > **Multiplayer** > **Controlle
 button on the controller that player should use (or a key, to give them the keyboard). It works at any time while
 playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 red, 3 green, 4 pink.
 
+**Each player's own menu and settings.** Any player's Start opens the pause menu on every view. Players 2-4 can open
+their own **Help**, **Camera**, **Controls** and **Advanced** pages; the other entries belong to player 1 and are shown
+dark.
+- **Controls**: each player has their own buttons. Opened by player 2, 3 or 4, the page shows and changes that player's
+  table, and it is kept for next time.
+- **Vibration and adaptive triggers**: each player's own controller vibrates for their own hero, with their own
+  settings, kept for next time.
+- **Camera and Advanced** (aiming, movement, Quick Select rings): each player's own while you play; only player 1's are
+  kept when the game closes, for now. The Advanced rows that change the whole game stay player 1's.
+
 ## Playing on a local network (LAN)
 
 **Host**
@@ -102,10 +112,11 @@ If a router blocks the direct path, playing still works through the relay, with 
 Each window reads the controllers only while it has the focus, and the keyboard always goes to the focused window. Click
 in a window to play in it. In window 2, join with the address `127.0.0.1`.
 
-## Known limits (2026-12-12)
+## Known limits (2026-12-13)
 
 - Not in a release; development builds only (above).
 - Up to 4 players.
+- Split screen: players 2-4's Camera and Advanced choices are not kept after the game closes yet.
 - No public relay yet.
 
 ## Technical documents
