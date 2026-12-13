@@ -43,6 +43,7 @@
 #include <game/collision/collide_common.h>
 #include <runtime/iop/snd989_iop.h>
 #include <runtime/iop/snd989_stream.h>  // (snd989_dialog_gain: F7 part 3)
+#include <game/sound/sound_slots.h>
 #include <game/sound/sound_state.h>
 #include <game/collision/collision_state.h>
 #include <game/enhance/advanced.h>
@@ -66,6 +67,7 @@
 #include <game/ovl/vendor_tr.h>
 #include <host/host_input.h>
 #include <host/quick_rings.h>
+#include <host/sound_listeners.h>
 #include <formats/save_r1s.h>
 #include <game/lib/libmc.h>
 #include <game/save/save_items.h>
@@ -78,6 +80,7 @@ namespace rac1 {
 extern void (*g_jet_spawn_hook)(uint32_t m);                       // ovl_26_2a.cpp
 extern void (*g_draw_callback_hook)(uint32_t arg, bool begin);  // render_passes.cpp
 extern bool (*g_menu_guest_hook)();                                // pause_menu.cpp
+extern void (*g_item_class_hook)(uint32_t dst, uint32_t cls);      // ovl_24_25.cpp
 void advanced_options_swap(int slot);                              // advanced.cpp, as the next two
 int advanced_options_in();
 void advanced_options_forget();
@@ -124,6 +127,11 @@ const Range kList[] = {
     // with a count of its own, what a moby queued while an extra player was in place was never drawn, and that count never
     // emptied: the Tesla Claw's beam, the Swingshot's line, the level's glows near that player)
     {0x00166dc0u, 0x167020 - 0x166dc0, true, "cameras: the view and the fixed words"},
+    // (the view block, render_view_setup's: the weapons take their direction from its first matrix (the first-person view,
+    // the modern aim), so with one copy player 2's shots left along player 1's view (Daino, 13/12). Not the "camera"
+    // ranges: a view's drawing computes its own. An extra player's is computed at the end of its frame)
+    {0x00166c80u, 0x166dc0 - 0x166c80, true, "view block: the matrices", 0, false},
+    {0x0016ccc0u, 0x40, true, "view block: the rows and the camera", 0, false},
     // (the 48 camera records whole, the active camera's work block and the previous one's copy, and the look camera's
     // counters: with one copy, a player holding L1 never got the first-person view (the other player's camera frame put
     // its frame count back to 0) and the other's camera was turned back each frame; the follow camera's record named the
@@ -1033,11 +1041,25 @@ void options_swap(const Player& p) {
     for (const Player& q : g.ex) local = local && q.source != Source::kNet;
     if (local || advanced_options_in() == p.number) advanced_options_swap(p.number);
 }
+// the sounds following the two heroes' mobys, whose records are exchanged: each goes on with its own. Without it, what an
+// extra player's hero started in its frame (its moby then at moby 0's place: the wrench's swing, the steps, the voice)
+// followed player 1's hero, and was heard from there (Daino, 13/12)
+void sounds_exchange(uint32_t a, uint32_t b) {
+    if (a == 0 || b == 0) return;
+    for (uint32_t i = 0; i < 30; ++i) {
+        const SoundSlotView& e = sound_view().slots[i];
+        if (e.state == 0) continue;
+        const uint32_t m = e.moby;
+        if (m == a) e.moby = b;
+        else if (m == b) e.moby = a;
+    }
+}
 void swap_player(Player& p) {
     vibration_context(p.number, items_shared());
     for (size_t i = 0; i < kCount; ++i)
         if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
     moby_exchange(lwu(OV(0x0015ffd8)), p.moby);
+    sounds_exchange(lwu(OV(0x0015ffd8)), p.moby);
     // (the host state the enhancements keep across a hero's frames, each player's own: docs/multiplayer-modes.md 13.3)
     advanced_hero_swap(p.number);
     quick_rings_hero_swap(p.number);
@@ -1807,6 +1829,7 @@ void scene_heroes() {
         g_frame_player = p.number == g.vendor_player ? 1 : p.number;
         pad_read_packet(kPad, packet, 6);
         advanced_other_hero_frame();
+        render_view_setup();  // (its view block, as its drawing leaves player 1's: the next frame's weapons read it)
         g_frame_player = 0;
         swap_player(p);
         queue_own(p, queued);
@@ -1833,7 +1856,9 @@ void hud_button() {
     sub_00235e18(static_cast<uint32_t>(k2), frame_scale_i(0xb4));
 }
 
+void items_check();  // (below)
 void extra_heroes() {
+    if (g_item_class_hook != nullptr) items_check();
     vendor_end_check();
     if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
         std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run; %s\n",
@@ -1903,6 +1928,7 @@ void extra_heroes() {
         g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         advanced_other_hero_frame();
+        render_view_setup();  // (its view block, as its drawing leaves player 1's: the next frame's weapons read it)
         if (lw(OV(0x0015f5c4)) == 0) {  // (its HUD's frame, the quick select in it: as gameplay_frame's for player 1)
             hud_button();
             hud_update(1);
@@ -2346,6 +2372,58 @@ void sound_queries_hook(bool begin) {
     if (changed && ++g_sound_coll_put <= 3)
         std::fprintf(stderr, "[multihero] game frame %llu: the sounds' occlusion changed the collision's state: put back (%llu)\n",
                      g.game_frame, g_sound_coll_put);
+}
+
+// the split screen's listeners (src/host/sound_listeners.h): the camera in place and each other context's. In play on one
+// machine only: over the network the sound slots are compared (sim_parts), and each machine hears its own player
+int sound_listeners_hook(SoundListener* out, int max) {
+    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0 || players_local_count() < 2) return 0;
+    static const size_t view = range_of(kCamView);
+    int n = 0;
+    out[n].pos = camera_view().position.ref();
+    out[n].rows = camera_view().rows.ref();
+    out[n].under = camera_view().underwater;
+    out[n].surface = hero_view().water_z;
+    ++n;
+    for (const Player& p : g.ex) {
+        if (p.source == Source::kNet) return 0;
+        if (n >= max || p.moby == 0 || p.gone || view == kCount || p.ctx[view].size() != kList[view].size || p.ctx[1].size() != kHeroSize) continue;
+        const uint8_t* c = p.ctx[view].data();
+        std::memcpy(&out[n].pos, c, 16);
+        std::memcpy(&out[n].rows, c + (0x00166fd0u - kCamView), sizeof(Mat4));
+        std::memcpy(&out[n].under, c + (0x00167014u - kCamView), 4);
+        std::memcpy(&out[n].surface, p.ctx[1].data() + offsetof(Hero, water_z), 4);
+        ++n;
+    }
+    return n;
+}
+
+// testing (RAC1_MULTIHERO_ITEMS_CHECK=1): which class each item buffer holds, and the mobys drawn from one that holds
+// another class (an item shown with another's model): the first frame of each logged
+std::vector<std::pair<uint32_t, uint32_t>> g_item_held;  // (buffer, class)
+void item_class_hook(uint32_t dst, uint32_t cls) {
+    for (auto& [at, c] : g_item_held)
+        if (at == dst) {
+            c = cls;
+            return;
+        }
+    g_item_held.emplace_back(dst, cls);
+}
+void items_check() {
+    static std::vector<std::pair<uint32_t, uint32_t>> told;  // (moby, buffer's class)
+    if (g_item_held.empty()) return;
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    for (uint32_t m = m0; m != 0 && m < end; m += kMobySize) {
+        if (lbu(m + 0x20) >= 0xfd) continue;
+        const uint32_t at = lwu(m + 0x24), cls = static_cast<uint32_t>(lh(m + 0xa6));
+        for (const auto& [buf, held] : g_item_held) {
+            if (buf != at || held == cls) continue;
+            if (std::find(told.begin(), told.end(), std::make_pair(m, held)) != told.end()) continue;
+            told.emplace_back(m, held);
+            std::fprintf(stderr, "[items] game frame %llu: moby 0x%08x class %u drawn from buffer 0x%08x, which holds class %u (mode %d, player %d in place, hidden %x)\n",
+                         g.game_frame, m, cls, buf, held, lw(OV(0x0015f5c4)), g.upd_player, lhu(m + 0x34) & 0x81u);
+        }
+    }
 }
 
 void view_swap_hook(bool in) {  // (the host's picture: the drawing's bytes, then player 2's cameras and view block)
@@ -3349,6 +3427,8 @@ void turn_on(const char* how) {
     g_draw_callback_hook = draw_callback_hook;
     g_menu_leave_hook = menu_leave_hook;
     g_menu_guest_hook = menu_guest_hook;
+    g_sound_listeners_hook = sound_listeners_hook;
+    if (const char* v = std::getenv("RAC1_MULTIHERO_ITEMS_CHECK"); v != nullptr && *v == '1') g_item_class_hook = item_class_hook;
     ee_host_area_classes(true);  // (the extra players' items in hand)
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
@@ -4120,6 +4200,8 @@ void players_go_alone(int keep) {
     g_hud_draw_hook = nullptr;
     g_menu_leave_hook = nullptr;
     g_menu_guest_hook = nullptr;
+    g_sound_listeners_hook = nullptr;
+    g_item_class_hook = nullptr;
     ee_host_area_classes(false);
     g_after_display_hook = nullptr;
     g_moby_update_hook = nullptr;

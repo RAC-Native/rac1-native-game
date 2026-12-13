@@ -1,4 +1,5 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <host/sound_listeners.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <algorithm>
@@ -553,7 +554,8 @@ int32_t sub_0028c8b0(uint32_t obj, float x, float lo, float hi) {
 // orig: 0x0028c9a0 — sub_0028c8b0 on the range object *(obj+8) with the distance of pos
 // from the camera position 0x166dc0 and the range's limits.
 int32_t sub_0028c9a0(uint32_t obj, uint32_t pos) {
-    const float d = vec3_distance(sound_view().vec_at(pos).ref(), camera_view().position.ref());
+    float d = vec3_distance(sound_view().vec_at(pos).ref(), camera_view().position.ref());
+    (void)sound_nearest_listener(sound_view().vec_at(pos).ref(), &d);  // (host: a split screen's nearest player; else as it is)
     const uint32_t r = sound_view().slot_at(obj).def;
     return sub_0028c8b0(r, d, lwc1(r + 0), lwc1(r + 4));
 }

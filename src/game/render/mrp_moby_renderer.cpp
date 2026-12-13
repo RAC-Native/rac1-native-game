@@ -935,9 +935,12 @@ ClassGpu* class_of(uint32_t class_ptr, int class_id) {
         }
     // (the item in hand of another player (multi-hero-n.md 15): the table's one entry of its class names the buffer of the player in
     // place, and with both holding the same item the other's was not drawn. Its moby's own id names it)
-    if (oc < 0 && (class_ptr - host_layout::MULTIHERO_ITEMS < host_layout::MULTIHERO_ITEMS_SIZE * host_layout::MULTIHERO_FX_PLAYERS ||
-                   class_ptr - (lwu(OV(0x00173e14)) - 0x30000u) < 0x30000u))
+    // Nor is an entry of another class that names the buffer its: the one the buffer held before (the table keeps it), and the
+    // wrench was drawn with that weapon's mesh on its own joints (Daino, 13/12)
+    if (!exact && (class_ptr - host_layout::MULTIHERO_ITEMS < host_layout::MULTIHERO_ITEMS_SIZE * host_layout::MULTIHERO_FX_PLAYERS ||
+                   class_ptr - (lwu(OV(0x00173e14)) - 0x30000u) < 0x30000u)) {
         oc = class_id;
+    }
     std::unique_ptr<mrp::MobyClass> asset;
     if (oc >= 0) {
         auto f = L.files.find(oc);
