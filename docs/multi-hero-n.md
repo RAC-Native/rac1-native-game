@@ -1634,6 +1634,14 @@ stays; after player 2's Vendor the shots are still each one's own; alone, the lo
 Over a LAN (two machines, p0m and p0n2) no desync, and the guest's pad gets player 2's events. Not run: real pads, two of one model, three and four players.
 Windows: XInput has no tie to GLFW's joysticks, so with Xbox pads every pad still vibrates for everyone.
 
+### 20.7 Built: step 2, the save
+
+The item of 20.2, id 0x40 (`save_system::PlayersItem`, its bytes; advanced.cpp, its use): u8 version 1, u8 the number of players, then
+each: u8 his number, u8 the number of rows, then (u16 id, u8 value). The ids are SETTINGS_ROWS' for Aiming (2), Movement (3) and
+Quick Select Rings (16), and 0x50, 0x51, 0x52 for the Camera's words 0x15eddc, 0x15ede0 and 0x15ede4 (ids of this item alone). It is
+laid over a player's copy of player 1's options when that copy is made. Rows and players not known are written back; a later
+version's item is written back whole unless a player here has options of his own. Dropped by a new game and by the next save loaded.
+
 ## 21. Daino's split-screen test of 12 December, late: aim, sounds, the wrench, the pause menus (13 December)
 
 ### 21.1 Player 2's aim
@@ -1740,3 +1748,38 @@ The extra players' gamepads are read on the main thread before the update starts
 Checked as 22.1, in a row against both steps: the same pictures and RAM hashes with two, three and four views in OpenGL, and
 with two and four in Vulkan on the NVIDIA; 3600 frames of two players' random menu presses, 12 pictures the same. Two views on
 the iGPU in OpenGL at 1920x1080, the machine busy: 12.5 and 14.1 ms a frame.
+
+## 23. Daino's split-screen test of 13 December, afternoon: repeated deaths
+
+Reported: after a player's death the OmniWrench works for one of the two only, animations break, one player's input bends the
+other's torso, a yellow halo follows player 1, and after several deaths the game crashes
+(`Pointer resolution out of bounds: 0x70004001`).
+
+### 23.1 Whose an item is
+
+`Player::copies`, the pairs (player 1's item moby, this player's copy), is made when a player is placed. The items change in play,
+so after a change of weapon the pairs name mobys that are gone. Two uses of them went wrong:
+
+- **The put-back after a death** (`revive_ctx_from_place`) turned the living hero's item words into the lost one's by the pairs. With
+  stale pairs the lost hero kept the living one's own wrench: two heroes, one moby. Now the lost one's items are retired and the
+  living one's copied anew, as `place` does. Its moby also leaves the collision grid before its record is replaced.
+- **The moby pass** (`nearest_player`), the parking, the laying of the effects and `retire` asked the pairs whose an item is. Now the
+  hero blocks' words are read (`kItemWords`, `ctx_items`, `ctx_item_named`).
+
+The crash is an item moby posed with keys that are not its class's (`moby_joints.cpp`, `pose`).
+
+### 23.2 A captured pose for each hero
+
+A moby that changes animation during a blend keeps its pose in one of 16 buffers, taken in its own address's name
+(`sub_0024f698`). Both heroes' frames run at moby 0's address, so they had one buffer between them. `poses_exchange` renames the
+owners when the two records are exchanged, and `pose_own` gives a copied record a buffer of its own.
+
+### 23.3 Player 1 held while down
+
+During the countdown player 1's hero block, moby and animation layers are put back each frame. The pose-override list (the moby's
++0x64, through the hero block's seven nodes at +0xd30 and the effect table 0x17a680) was put back in part only: the table went on
+living. A node taken off the list and linked again under the old head made a ring, and the game never left `pose_overrides`. The
+list now stays live whole.
+
+`RAC1_MULTIHERO_KILL` takes several deaths, `;` between them; `RAC1_MULTIHERO_ITEMS_CHECK` also tells when two players name one item.
+**All of this changes the simulation with two or more heroes: every machine of a network game needs the same build.**
