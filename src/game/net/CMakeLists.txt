@@ -16,4 +16,11 @@ if(RAC1_NET_LOBBY)
     target_link_libraries(rac1_mp PUBLIC imgui)
     target_link_libraries(rac1_mp PUBLIC rac::net)
     target_compile_definitions(rac1_mp PRIVATE RAC1_NET_LOBBY=1)
+    # (which simulation this build runs, made again at each build: net_lobby.cpp's handshake and the online list)
+    add_custom_target(rac1_sim_id
+        COMMAND ${CMAKE_COMMAND} "-DDIRS=${CMAKE_SOURCE_DIR}/src$<SEMICOLON>${rac-engine_SOURCE_DIR}/src"
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rac1_sim_id.h -P ${CMAKE_SOURCE_DIR}/cmake/sim_id.cmake
+        BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/rac1_sim_id.h VERBATIM)
+    add_dependencies(rac1_mp rac1_sim_id)
+    target_include_directories(rac1_mp PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 endif()

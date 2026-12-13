@@ -31,10 +31,13 @@ struct MpMenuHooks {
     // 1 top and bottom, 2 a 2x2 grid), from the game about to start
     void (*local_setup)(int32_t players, int32_t layout) = nullptr;
     // the main menu's Join page (G6): the games to join, at most `max`: each one's name in `names` (64 bytes each), its
-    // kind in `kinds` (0 a recent game, 1 one on the local network); their count (the local network looked at from the
-    // first call). join_pick: the i-th of the last list joined
+    // kind in `kinds` (0 a recent game, 1 one on the local network, 2 one of the online list); their count (the local
+    // network and the list looked at from the first call). join_pick: the i-th of the last list joined
     int32_t (*join_games)(char (*names)[64], int32_t* kinds, int32_t max) = nullptr;
     void (*join_pick)(int32_t i) = nullptr;
+    // the Online page's last row: a game opened from here is on the online list (1: anyone joins) or not (0: friends, with
+    // its code). `set` 0 / 1 chooses, -1 only reads; -1 back: no online list here, no row
+    int32_t (*listed)(int32_t set) = nullptr;
     // the pause menu's Controllers page (G6, G3b): the players on this computer (0 when Local is not on); player n's
     // (2..) device: -1 listening for a press, 1 the next free gamepad, 2 the keyboard and mouse, 3 + j gamepad j (its
     // name in `pad`, `size` bytes); and its listening for the next press

@@ -1,13 +1,17 @@
 // src/game/net/net_lobby.cpp - see net_lobby.h.
 #include "net_lobby.h"
 #include "net_play.h"
+#include "mp_texts.h"
+#include "rac1_sim_id.h"  // (made at each build: cmake/sim_id.cmake)
 
 #include <game/enhance/advanced.h>
+#include <game/ovl/ovl_common.h>
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #if !defined(_WIN32)
 #include <unistd.h>
 #endif
@@ -77,7 +81,8 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     // (only this page's peers join each other; the game's frames go through Lockstep: net_play.h; free mode's progress
     // through Progress and where everyone is through Presence, docs/multiplayer-modes.md 12)
     c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
-                            {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
+                            {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true},
+                            {"sim:" RAC1_SIM_ID, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
     c.default_relay = relay;
     c.drop_in = drop_in;
     // (RAC1_NET_PUNCH=0: through a relay, no hole punching, every datagram relayed: rac-engine online.md 9.24; for a
@@ -102,16 +107,168 @@ Lobby& lobby() {
     return p;
 }
 
+// ---- the online list (net_lobby.h) ----
+namespace {
+std::mutex g_network_mutex;  // (looked at from the game's thread, the game's Join page, and from the host's)
+std::unique_ptr<Directory> g_network;
+bool g_network_changed = false;
+uint64_t g_network_look_until = 0;
+
+const char* server_env() {  // (nullptr: the player's choice)
+    if (const char* v = std::getenv("RAC1_NET_SERVER")) return v;
+    return std::getenv("RAC1_HEADLESS") != nullptr ? "" : nullptr;  // (a test run reaches no server unless told)
+}
+bool network_off() {
+    const char* v = server_env();
+    return v != nullptr && *v == 0;
+}
+// (the mutex held) the client, made at the first use
+Directory* network_locked() {
+    if (network_off()) return nullptr;
+    if (g_network_changed) g_network.reset(), g_network_changed = false;
+    if (!g_network) {
+        DirectoryConfig c;
+        c.hello = lobby_config("", true).hello;
+        c.server = network_server();
+        g_network = std::make_unique<Directory>(std::move(c));
+        std::printf("[mp] online list: %s\n", network_server().c_str());
+        std::fflush(stdout);
+    }
+    return g_network.get();
+}
+// the relay for this machine's codes: the player's own, else the online list's server's
+std::string relay_of(const Lobby& p) {
+    if (p.relay[0] != 0) return p.relay;
+    std::lock_guard<std::mutex> lock(g_network_mutex);
+    return g_network ? g_network->relay() : std::string();
+}
+// a relay to ask the server for first? (starts asking)
+bool relay_to_wait_for(Lobby& p) {
+    if (p.relay[0] != 0) return false;
+    std::lock_guard<std::mutex> lock(g_network_mutex);
+    const Directory* d = network_locked();
+    return d != nullptr && d->state() == Directory::State::kConnecting && d->problem().empty();
+}
+// this machine's open game on the list, or off it
+void network_publish(Lobby& p) {
+    LobbyModel& l = *p.lobby;
+    const LobbyState st = l.state();
+    const bool on = p.listed && p.relay[0] == 0 && l.is_host() && !l.full_code().empty() &&
+                    (st == LobbyState::kHosting || (st == LobbyState::kRunning && l.session() != nullptr && !l.session()->ended()));
+    if (!on) {
+        if (g_network) g_network->unpublish();
+        return;
+    }
+    Directory* d = network_locked();
+    if (d == nullptr) return;
+    DirectoryEntry e;
+    e.name = p.name;
+    e.mode = !p.open_free ? "coop" : p.open_independent ? "independent" : "free";
+    const int32_t level = lw(0x0015ed84);
+    if (level >= 0 && level < 19) e.map = txt_level(level);
+    e.code = l.full_code();
+    e.players = static_cast<int>(l.rows().size());
+    e.max_players = 4;
+    e.playing = st == LobbyState::kRunning;
+    e.drop_in = true;
+    d->publish(std::move(e));
+}
+void network_frame(Lobby& p) {
+    const uint64_t now = now_us();
+    std::lock_guard<std::mutex> lock(g_network_mutex);
+    network_publish(p);
+    if (!g_network) return;
+    g_network->browse(now < g_network_look_until);
+    g_network->update(now);
+    static bool s_listed = false;
+    static std::string s_problem;
+    if (g_network->published() != s_listed) {
+        s_listed = g_network->published();
+        std::printf("[mp] online list: this game is %s\n", s_listed ? "on it" : "off it");
+        std::fflush(stdout);
+    }
+    const std::string& problem = g_network->publish_problem().empty() ? g_network->problem() : g_network->publish_problem();
+    if (problem != s_problem) {
+        s_problem = problem;
+        std::printf("[mp] online list: %s\n", problem.empty() ? "answering again" : problem.c_str());
+        std::fflush(stdout);
+    }
+}
+void open_now(Lobby& p);
+void join_code_now(Lobby& p);
+}  // namespace
+
+std::string network_server() {
+    const char* v = server_env();
+    if (v != nullptr) return v;
+    const Lobby& p = lobby();
+    return p.server[0] != 0 ? p.server : kDefaultDirectory;
+}
+void network_server_changed() {
+    std::lock_guard<std::mutex> lock(g_network_mutex);
+    g_network_changed = true;
+}
+NetworkView network_look() {
+    NetworkView v;
+    std::lock_guard<std::mutex> lock(g_network_mutex);
+    const Directory* d = network_locked();
+    v.off = d == nullptr;
+    if (d == nullptr) return v;
+    g_network_look_until = now_us() + 2'000'000;
+    v.state = d->state();
+    v.name = d->name();
+    v.message = d->message();
+    v.problem = d->problem();
+    v.games = d->games();
+    v.published = d->published();
+    v.publish_problem = d->publish_problem();
+    return v;
+}
+bool network_join(const std::string& id) {
+    Lobby& p = lobby();
+    std::string code, address;
+    {
+        std::lock_guard<std::mutex> lock(g_network_mutex);
+        if (!g_network) return false;
+        for (const DirectoryGame& g : g_network->games()) {
+            if (g.id != id || !g.joinable()) continue;
+            if (!g.code.empty()) code = g_network->join_code(g);
+            else address = g.address.to_string();
+        }
+    }
+    if (code.empty() && address.empty()) return false;
+    if (code.size() >= sizeof p.code || address.size() >= sizeof p.address) return false;
+    if (!code.empty()) {
+        std::snprintf(p.code, sizeof p.code, "%s", code.c_str());
+        join_typed_code(p);
+    } else {
+        std::snprintf(p.address, sizeof p.address, "%s", address.c_str());
+        join_typed_address(p);
+    }
+    return true;
+}
+
 // "Open this game" (U1, the Online tab's button and the pause menu's page): two heroes (or free mode: p.open_free, U5),
 // drop-in, up to 4; started alone once hosting (lobby_frame)
 void open_this_game(Lobby& p) {
-    p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, true));
+    if (p.use_relay && relay_to_wait_for(p)) {  // (the code needs the server's relay: opened once it answers, lobby_frame)
+        p.wait = Lobby::Wait::kOpen;
+        p.wait_until = now_us() + 5'000'000;
+        return;
+    }
+    open_now(p);
+}
+namespace {
+void open_now(Lobby& p) {
+    const std::string relay = relay_of(p);
+    p.wait = Lobby::Wait::kNo;
+    p.lobby = std::make_unique<LobbyModel>(lobby_config(relay.c_str(), true));
     HostOptions o;
     o.local_names = {p.name};
     o.name = p.game_name;
     o.max_players = 4;
     o.lan = p.lan;
-    o.relay = p.use_relay && p.relay[0] != 0;
+    o.relay = p.use_relay && !relay.empty();
     o.host_can_pause = p.pause;
     // (kFree / kHeroes; Co-op is synced mode: one inventory, the death countdown, S3)
     o.game_settings = settings_of(p.open_free ? (p.open_independent ? kIndependentDriver : 3) : 2, true, !p.open_free);
@@ -121,8 +278,10 @@ void open_this_game(Lobby& p) {
     p.rejoin = 0;
     p.open_now = true;
 }
+}  // namespace
 // "Join address": the address in p.address
 void join_typed_address(Lobby& p) {
+    p.wait = Lobby::Wait::kNo;
     std::string err;
     const Address at = UdpTransport::resolve(p.address, kDefaultHostPort, &err);
     if (at.family == Address::Family::kNone) {
@@ -136,19 +295,36 @@ void join_typed_address(Lobby& p) {
     p.ready = false;
 }
 void join_typed_code(Lobby& p) {
+    if (std::strchr(p.code, '@') == nullptr && relay_to_wait_for(p)) {  // (a code without its relay: the server's)
+        p.wait = Lobby::Wait::kCode;
+        p.wait_until = now_us() + 5'000'000;
+        return;
+    }
+    join_code_now(p);
+}
+namespace {
+void join_code_now(Lobby& p) {
+    const std::string relay = relay_of(p);
+    p.wait = Lobby::Wait::kNo;
     net_play_stop();
-    p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));
+    p.lobby = std::make_unique<LobbyModel>(lobby_config(relay.c_str(), p.drop_in));
     p.lobby->join_code(p.code, {p.name}, now_us());
     p.ready = false;
     p.rejoin = 2;
 }
+}  // namespace
 
 bool g_lobby_pumped = false;  // (lobby_frame ran since the last game frame: page_pad's check, mp_page.cpp)
 
 void lobby_frame() {
     g_lobby_pumped = true;
     Lobby& p = lobby();
+    if (p.wait != Lobby::Wait::kNo && (!relay_to_wait_for(p) || now_us() >= p.wait_until)) {  // (answered, or not in time)
+        if (p.wait == Lobby::Wait::kOpen) open_now(p);
+        else join_code_now(p);
+    }
     p.lobby->update(now_us());
+    network_frame(p);
     // (U2: refused by a running game for its level, this machine went there: the same join again. The refusal ends the
     // session inside the game's play (net_play leaves it while it drives the session), so the lobby may still say running
     // with its session ended: run u5a, the Multiplayer page's LAN join never joined again)
@@ -157,7 +333,7 @@ void lobby_frame() {
                       (ls == LobbyState::kRunning && (p.lobby->session() == nullptr || p.lobby->session()->ended()));
     if (p.rejoin != 0 && over && net_play_travel_done()) {
         net_play_stop();
-        p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));
+        p.lobby = std::make_unique<LobbyModel>(lobby_config(relay_of(p).c_str(), p.drop_in));
         p.ready = false;
         p.last_event = "joining again, on the host's level";
         if (p.rejoin == 2) {

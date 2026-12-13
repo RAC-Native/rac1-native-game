@@ -105,6 +105,7 @@ void do_close_or_leave() {
     Lobby& p = lobby();
     const bool host = p.lobby->is_host();
     net_play_stop();
+    p.wait = Lobby::Wait::kNo;
     p.lobby->leave(now_us());
     p.rejoin = 0;
     std::printf("[mp] the Multiplayer page: %s\n", host ? "Close to friends" : "Leave");
@@ -119,7 +120,8 @@ void do_join(const char* address) {
     std::fflush(stdout);
 }
 // ---- U5: this machine's multiplayer settings and its recent games (multiplayer-menus.md U5) ----
-// <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "recent code <code>",
+// <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "server <the online list's
+// address>" (none: the project's), "public 1" (a game opened is on that list), "recent code <code>",
 // "recent address <address>" (the last five joined, newest first). RAC1_NET_NAME / RAC1_NET_RELAY still win.
 struct Recent {
     bool code = false;  // a code, else an address
@@ -143,6 +145,8 @@ void prefs_write() {
     o << "# RAC1 multiplayer: the Multiplayer page's settings and recent games\n";
     o << "name " << p.name << "\n";
     if (p.relay[0] != 0) o << "relay " << p.relay << "\n";
+    if (p.server[0] != 0) o << "server " << p.server << "\n";
+    if (p.listed) o << "public 1\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
@@ -158,6 +162,8 @@ void prefs_read() {
         const std::string key = line.substr(0, sp), value = line.substr(sp + 1);
         if (key == "name" && std::getenv("RAC1_NET_NAME") == nullptr && !value.empty()) std::snprintf(p.name, sizeof p.name, "%s", value.c_str());
         else if (key == "relay" && std::getenv("RAC1_NET_RELAY") == nullptr) std::snprintf(p.relay, sizeof p.relay, "%s", value.c_str());
+        else if (key == "server") std::snprintf(p.server, sizeof p.server, "%s", value.c_str());
+        else if (key == "public") p.listed = value == "1";
         else if (key == "recent" && g_recent.size() < 5) {
             const size_t sp2 = value.find(' ');
             if (sp2 == std::string::npos) continue;
@@ -196,6 +202,13 @@ void do_join_lan(size_t n) {
     join_typed_address(p);
     recent_add(false, at);
     std::printf("[mp] the Multiplayer page: Join the LAN game %s\n", at.c_str());
+    std::fflush(stdout);
+}
+
+// a game of the online list joined (not among the recent ones: its code ends with it)
+void do_join_network(const std::string& id, const std::string& name) {
+    const bool ok = network_join(id);
+    std::printf("[mp] the Multiplayer page: Join %s of the online list%s\n", name.c_str(), ok ? "" : " (no longer possible)");
     std::fflush(stdout);
 }
 
@@ -280,6 +293,22 @@ void script_step(unsigned long long frames) {
         else if (pr.action == "host-on-play") host_on_play(true);
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
         else if (pr.action.rfind("lan:", 0) == 0) do_join_lan(std::strtoul(pr.action.c_str() + 4, nullptr, 10));
+        else if (pr.action.rfind("net:", 0) == 0) {  // (net:<n>: the n-th game of the online list, from 0)
+            const NetworkView v = network_look();
+            const size_t n = std::strtoul(pr.action.c_str() + 4, nullptr, 10);
+            if (n < v.games.size()) do_join_network(v.games[n].id, v.games[n].name);
+            else std::printf("[mp] online list: no game %zu to join (%zu listed%s%s)\n", n, v.games.size(), v.problem.empty() ? "" : "; ", v.problem.c_str());
+        }
+        else if (pr.action == "net-look") {
+            const NetworkView v = network_look();
+            std::printf("[mp] online list: %s, %zu games%s%s\n", v.off ? "off" : v.name.empty() ? "no answer yet" : v.name.c_str(), v.games.size(),
+                        v.problem.empty() ? "" : "; ", v.problem.c_str());
+            for (const DirectoryGame& g : v.games)
+                std::printf("[mp]   %s: %s, %s, %d/%d%s\n", g.name.c_str(), g.mode.c_str(), g.map.c_str(), g.players, g.max_players, g.joinable() ? "" : " (not joinable)");
+            std::fflush(stdout);
+        }
+        else if (pr.action == "public") lobby().listed = true;
+        else if (pr.action == "private") lobby().listed = false;
         else if (pr.action == "lan-on") lobby().lobby->browse_lan(true);
         else if (pr.action.rfind("save:", 0) == 0) do_choose_save(std::atoi(pr.action.c_str() + 5));
         else if (pr.action == "leave") do_close_or_leave();
@@ -317,8 +346,10 @@ void ascii_copy(char* out, size_t size, const std::string& in) {
 bool g_close_on_play = false;  // (a join from the game's Join page: this page closed once the game plays together)
 struct JoinGame {
     bool lan;
-    std::string what;  // (the LAN game's address, or the recent code / address)
+    std::string what;  // (the LAN game's address, the recent code / address, or the online list's id)
     bool code;
+    bool net = false;
+    std::string name = {};
 };
 std::vector<JoinGame> g_join_games;  // (the last list given to the page)
 int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
@@ -341,6 +372,15 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         kinds[g_join_games.size()] = 1;
         g_join_games.push_back({true, g.address.to_string(), false});
     }
+    for (const DirectoryGame& g : network_look().games) {  // (the online list's)
+        if (static_cast<int32_t>(g_join_games.size()) >= max) break;
+        if (!g.joinable()) continue;
+        char line[64];
+        std::snprintf(line, sizeof line, "%.8s %d/%d", g.name.c_str(), g.players, g.max_players);
+        ascii_copy(names[g_join_games.size()], 64, line);
+        kinds[g_join_games.size()] = 2;
+        g_join_games.push_back({false, g.id, false, true, g.name});
+    }
     for (const Recent& r : g_recent) {
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         bool listed = false;  // (a recent address already on the local network's list)
@@ -362,7 +402,8 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
 void join_pick(int32_t i) {
     if (i < 0 || static_cast<size_t>(i) >= g_join_games.size()) return;
     const JoinGame j = g_join_games[static_cast<size_t>(i)];
-    if (j.code) do_join_code(j.what.c_str());
+    if (j.net) do_join_network(j.what, j.name);
+    else if (j.code) do_join_code(j.what.c_str());
     else {
         do_join(j.what.c_str());
         if (j.lan) recent_add(false, j.what);
@@ -444,6 +485,13 @@ const bool g_menu_hooks_set = [] {
     };
     h.join_games = join_games;
     h.join_pick = join_pick;
+    h.listed = [](int32_t set) -> int32_t {
+        prefs_read();
+        if (network_server().empty()) return -1;
+        Lobby& p = lobby();
+        if (set >= 0 && p.listed != (set != 0)) p.listed = set != 0, prefs_write();
+        return p.listed ? 1 : 0;
+    };
     h.shared = menu_shared;
     h.net_players = [](char (*rows)[64], char* code, int32_t size) {  // (G6: the pause menu's Players page)
         LobbyModel& l = *lobby().lobby;
@@ -954,7 +1002,7 @@ void page_draw() {
     ImGui::TextUnformatted(txt(Txt::kTitle));
     ImGui::SetWindowFontScale(1.15f);
     ImGui::Separator();
-    ImGui::Text("%s", txt_state(st));
+    ImGui::Text("%s", txt_state(p.wait == Lobby::Wait::kOpen ? LobbyState::kOpening : p.wait == Lobby::Wait::kCode ? LobbyState::kFinding : st));
     if (st == LobbyState::kEnded) {  // (why, in the player's words; the engine's detail under it, for a report)
         if (const char* why = txt_end(l.end())) ImGui::TextWrapped("%s", why);
         if (!l.end().detail.empty()) ImGui::TextDisabled("%s", l.end().detail.c_str());
@@ -1016,6 +1064,40 @@ void page_draw() {
                                                                             : Txt::kOpenHelp));
             ImGui::Spacing();
         }
+        const NetworkView net = network_look();  // (the online list: asked while this page is open and nothing joined)
+        if (!net.off) {
+            if (ImGui::Checkbox((std::string(txt(Txt::kPublic)) + "##public").c_str(), &p.listed)) prefs_write();
+            ImGui::TextWrapped("%s", txt(p.listed ? Txt::kPublicHelp : Txt::kFriendsOnlyHelp));
+            if (p.listed && p.relay[0] != 0) ImGui::TextWrapped("%s", txt(Txt::kPublicNoRelay));
+            ImGui::Spacing();
+            ImGui::TextUnformatted(txt(Txt::kOnlineGames));
+            if (!net.name.empty()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", net.name.c_str());
+            }
+            if (!net.message.empty()) ImGui::TextWrapped("%s", net.message.c_str());
+            if (!net.problem.empty()) {  // (in the player's words; the engine's detail under it, for a report)
+                ImGui::TextWrapped(txt(Txt::kOnlineProblem), network_server().substr(0, network_server().find('#')).c_str());
+                ImGui::TextDisabled("%s", net.problem.c_str());
+            } else if (net.games.empty()) {
+                ImGui::TextDisabled("%s", txt(net.state == Directory::State::kConnecting ? Txt::kOnlineAsking : Txt::kOnlineNone));
+            }
+            size_t shown = 0;
+            for (const DirectoryGame& g : net.games) {
+                if (++shown > 8) break;
+                ImGui::PushID(g.id.c_str());
+                const char* mode = g.mode == "coop" ? txt(Txt::kTogether) : g.mode == "free" ? txt(Txt::kFreeShort) : g.mode == "independent" ? txt(Txt::kIndependentShort) : g.mode.c_str();
+                const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : g.full() ? txt(Txt::kFull) : !g.joinable() ? txt(Txt::kPlaying) : nullptr;
+                if (why) ImGui::TextDisabled("%s  %s  %s  %d / %d  (%s)", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players, why);
+                else ImGui::Text("%s  %s  %s  %d / %d", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players);
+                if (!why) {
+                    ImGui::SameLine(w - 60);
+                    if (ImGui::SmallButton((std::string(txt(Txt::kJoin)) + "##net").c_str())) do_join_network(g.id, g.name);
+                }
+                ImGui::PopID();
+            }
+            ImGui::Spacing();
+        }
         // join with a code (a relay's game) or an address
         ImGui::TextUnformatted(txt(Txt::kJoinWithCode));
         ImGui::SetNextItemWidth(w * 0.65f);
@@ -1069,6 +1151,14 @@ void page_draw() {
                                          ImGuiInputTextFlags_EnterReturnsTrue) ||
                 ImGui::IsItemDeactivatedAfterEdit())
                 prefs_write();
+            ImGui::SetNextItemWidth(w * 0.6f);  // (the online list's server: the project's unless another is written)
+            if (ImGui::InputTextWithHint((std::string(txt(Txt::kServer)) + "##server").c_str(), kDefaultDirectory, p.server, sizeof p.server,
+                                         ImGuiInputTextFlags_EnterReturnsTrue) ||
+                ImGui::IsItemDeactivatedAfterEdit()) {
+                prefs_write();
+                network_server_changed();
+            }
+            ImGui::TextWrapped("%s", txt(Txt::kServerHelp));
         }
         // what this machine's player brings (multi-hero.md M3): weapons, ammo, bolts and health; on the title a save's,
         // read from its slot without loading it ("Choose your save", U5); in a game, the game's own
@@ -1088,9 +1178,14 @@ void page_draw() {
         }
     } else {
         if (l.is_host()) {
-            const std::string code = l.code();
+            const std::string code = p.server[0] != 0 ? l.full_code() : l.code();  // (another server's code names its relay)
             if (!code.empty()) ImGui::Text(txt(Txt::kCode), code.c_str());
             else if (p.lan) ImGui::Text(txt(Txt::kOnLan), static_cast<unsigned>(kDefaultHostPort));
+            if (p.listed) {
+                const NetworkView net = network_look();
+                if (net.published) ImGui::TextUnformatted(txt(Txt::kPublished));
+                else if (!net.off) ImGui::TextDisabled("%s %s", txt(Txt::kNotPublished), (net.publish_problem.empty() ? net.problem : net.publish_problem).c_str());
+            }
             if (!l.relay_problem().empty()) ImGui::TextDisabled(txt(Txt::kRelayProblem), l.relay_problem().c_str());
         }
         ImGui::Spacing();

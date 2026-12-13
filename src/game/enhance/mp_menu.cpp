@@ -78,6 +78,7 @@ enum : int32_t {
     I_DEV_KEYBOARD, I_DEV_AUTO, I_DEV_PRESS, I_KEEP_PLAYING, I_HOST_OPEN, I_HELP_KEEP, I_HELP_HOST_OPEN,
     I_PLAYERS_NET, I_HELP_PLAYERS_NET, I_EMPTY_SLOT, I_HELP_REMOVE, I_CODE_FMT, I_HOST_INDEPENDENT, I_HELP_HOST_INDEPENDENT,
     I_START, I_SINGLE, I_HELP_SINGLE, I_HELP_MULTI,
+    I_FRIENDS_ONLY, I_PUBLIC, I_HELP_FRIENDS_ONLY, I_HELP_PUBLIC, I_HELP_NET,
     I_STATIC_COUNT,
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
     I_PDYN = I_DYN + static_cast<int32_t>(MAX_ENTRIES),  // (the Players page's rows, this machine's words: g_pdyn)
@@ -109,7 +110,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Keyboard", "Auto", "Press...",
      "Keep playing", "Game open", "Back to the game.", "Only the host opens or closes the game to friends.",
      "Players", "Who plays in this game, and the game's code.", "-", "Cross removes that player from the game.", "Code %s. ", "Independent", "Friends join with their own game. Nothing shared: you see who is on which planet.",
-     "Players", "Single player", "Play on your own.", "Play with friends: online, or together on this computer."},
+     "Players", "Single player", "Play on your own.", "Play with friends: online, or together on this computer.",
+     "Friends only", "Public", "A game you open is joined with its code. Cross: show it to everyone.", "A game you open is on the online list: anyone can join. Cross: friends only.", "A game open to everyone, from the online list."},
     {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Coop", "Libre",
      "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
@@ -131,7 +133,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Clavier", "Auto", "Appuyez...",
      "Continuer", "Ouverte", "Retour au jeu.", "Seul l'hote ouvre ou ferme la partie aux amis.",
      "Joueurs", "Qui joue dans cette partie, et son code.", "-", "Croix retire ce joueur de la partie.", "Code %s. ", "Independant", "Les amis viennent avec leur partie. Rien de partage : vous voyez qui est sur quelle planete.",
-     "Joueurs", "Un joueur", "Jouer seul.", "Jouer avec des amis : en ligne, ou ensemble sur cet ordinateur."},
+     "Joueurs", "Un joueur", "Jouer seul.", "Jouer avec des amis : en ligne, ou ensemble sur cet ordinateur.",
+     "Amis", "Publique", "On rejoint votre partie avec son code. Croix : la montrer a tous.", "Votre partie est dans la liste en ligne : tous peuvent la rejoindre. Croix : amis seulement.", "Une partie ouverte a tous, de la liste en ligne."},
     {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Frei",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
@@ -153,7 +156,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Tastatur", "Auto", "Druecken...",
      "Weiter", "Spiel offen", "Zurueck zum Spiel.", "Nur der Host oeffnet oder schliesst das Spiel fuer Freunde.",
      "Spieler", "Wer in diesem Spiel spielt, und sein Code.", "-", "Kreuz entfernt diesen Spieler aus dem Spiel.", "Code %s. ", "Unabhaengig", "Freunde kommen mit ihrem eigenen Spiel. Nichts geteilt: ihr seht, wer auf welchem Planeten ist.",
-     "Spieler", "Einzelspieler", "Allein spielen.", "Mit Freunden spielen: online oder zusammen an diesem Computer."},
+     "Spieler", "Einzelspieler", "Allein spielen.", "Mit Freunden spielen: online oder zusammen an diesem Computer.",
+     "Nur Freunde", "Offen", "Deinem Spiel tritt man mit dem Code bei. Kreuz: allen zeigen.", "Dein Spiel steht in der Online-Liste: jeder kann beitreten. Kreuz: nur Freunde.", "Ein offenes Spiel aus der Online-Liste."},
     {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Coop", "Libre",
      "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
@@ -175,7 +179,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Teclado", "Auto", "Pulsa...",
      "Seguir", "Abierta", "Volver al juego.", "Solo el anfitrion abre o cierra la partida a los amigos.",
      "Jugadores", "Quien juega en esta partida, y su codigo.", "-", "Equis quita a ese jugador de la partida.", "Codigo %s. ", "Por separado", "Los amigos vienen con su partida. Nada compartido: veis quien esta en que planeta.",
-     "Jugadores", "Un jugador", "Jugar solo.", "Jugar con amigos: en linea, o juntos en este ordenador."},
+     "Jugadores", "Un jugador", "Jugar solo.", "Jugar con amigos: en linea, o juntos en este ordenador.",
+     "Solo amigos", "Publica", "A tu partida se entra con su codigo. Equis: mostrarla a todos.", "Tu partida esta en la lista en linea: cualquiera puede entrar. Equis: solo amigos.", "Una partida abierta a todos, de la lista en linea."},
     {"Multiplayer", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Coop",
      "Libera", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
@@ -197,7 +202,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Tastiera", "Auto", "Premi...",
      "Continua", "Aperta", "Torna al gioco.", "Solo l'host apre o chiude la partita agli amici.",
      "Giocatori", "Chi gioca in questa partita, e il suo codice.", "-", "Croce rimuove quel giocatore dalla partita.", "Codice %s. ", "Indipendente", "Gli amici entrano con la loro partita. Niente in comune: vedete chi e su quale pianeta.",
-     "Giocatori", "Singolo", "Gioca da solo.", "Gioca con gli amici: online, o insieme su questo computer."},
+     "Giocatori", "Singolo", "Gioca da solo.", "Gioca con gli amici: online, o insieme su questo computer.",
+     "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri e nella lista online: puo entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online."},
 };
 
 struct Entry {
@@ -328,6 +334,19 @@ void pause_entries(MpMenuState st) {
     g_shown = static_cast<int32_t>(st) + (local ? 0x10 : 0);
 }
 
+// orig: (none) — enhancement: the Online page's entries: the three hosts (Independent, multiplayer-modes.md 16: free mode
+// with nothing shared), Join, and whether a game opened here is on the online list (cross changes it; the page stays)
+uint32_t g_online_home = 0;  // (the page that starts the game)
+void online_entries(int32_t sel) {
+    const uint32_t home = g_online_home;
+    const int32_t listed = g_hooks.listed != nullptr ? g_hooks.listed(-1) : -1;
+    const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, home}, {I_HOST_FREE, I_HELP_HOST_FREE, home},
+                       {I_HOST_INDEPENDENT, I_HELP_HOST_INDEPENDENT, home},
+                       {I_JOIN, I_HELP_JOIN, g_built[P_JOIN] ? page_at(P_JOIN) : static_cast<uint32_t>(ROOT_PAGE)},
+                       {listed == 1 ? I_PUBLIC : I_FRIENDS_ONLY, listed == 1 ? I_HELP_PUBLIC : I_HELP_FRIENDS_ONLY, 0}};
+    entries_make(P_ONLINE, o, listed >= 0 ? 5 : 4, sel);
+}
+
 // orig: (none) — enhancement: G6, the Join page's entries: the games to join (recent, the local network's), then "Code or
 // address..." (the Multiplayer page, to type it); made again when the games change (`force`: at once)
 void join_entries(bool force) {
@@ -341,7 +360,7 @@ void join_entries(bool force) {
     g_dyn_sum[P_JOIN] = sum;
     Entry e[MAX_ENTRIES];
     uint32_t c = 0;
-    for (int32_t i = 0; i < n; ++i) e[c++] = {I_DYN + i, g_join_kinds[i] == 1 ? I_HELP_LAN : I_HELP_RECENT, ROOT_PAGE};
+    for (int32_t i = 0; i < n; ++i) e[c++] = {I_DYN + i, g_join_kinds[i] == 1 ? I_HELP_LAN : g_join_kinds[i] == 2 ? I_HELP_NET : I_HELP_RECENT, ROOT_PAGE};
     e[c++] = {I_TYPED, I_HELP_TYPED, ROOT_PAGE};
     const int32_t sel = force ? 0 : lw(list_of(P_JOIN) + 0x40);
     entries_make(P_JOIN, e, c, sel < static_cast<int32_t>(c) ? sel : static_cast<int32_t>(c) - 1);
@@ -429,16 +448,14 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
     entries_make(P_START, st, 2, 0);
     const Entry m[] = {{I_ONLINE, I_HELP_ONLINE, page_at(P_ONLINE)}, {I_LOCAL, I_HELP_LOCAL, page_at(P_PLAYERS)}};
     entries_make(P_MAIN, m, g_hooks.local_setup != nullptr ? 2 : 1, 0);
-    // (Independent, multiplayer-modes.md 16: free mode with nothing shared; last of the hosts, before Join)
-    const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, home}, {I_HOST_FREE, I_HELP_HOST_FREE, home},
-                       {I_HOST_INDEPENDENT, I_HELP_HOST_INDEPENDENT, home}, {I_JOIN, I_HELP_JOIN, join_page ? page_at(P_JOIN) : root}};
     if (join_page) {
         g_dyn_count = 0;  // (its games looked for once it is opened)
         const Entry j[] = {{I_TYPED, I_HELP_TYPED, root}};
         entries_make(P_JOIN, j, 1, 0);
         g_dyn_sum[P_JOIN] = 0;
     }
-    entries_make(P_ONLINE, o, 4, 0);
+    g_online_home = home;
+    online_entries(0);
     // (two players choose their split; three or four are the grid)
     const Entry pl[] = {{I_PLAYERS_2, I_HELP_PLAYERS, page_at(P_SPLIT)}, {I_PLAYERS_3, I_HELP_PLAYERS, home}, {I_PLAYERS_4, I_HELP_PLAYERS, home}};
     entries_make(P_PLAYERS, pl, 3, 0);
@@ -526,6 +543,11 @@ bool mp_menu_choice(uint32_t w) {
                 std::printf("[mp] main menu: Host %s chosen (opened once the game plays)\n", MODES[sel < 0 ? 0 : sel]);
                 if (g_hooks.title_host != nullptr) g_hooks.title_host(sel < 0 ? 0 : sel);
                 game_start_commit();
+            } else if (sel == 4) {
+                const int32_t on = g_hooks.listed != nullptr && g_hooks.listed(-1) == 0 ? 1 : 0;
+                if (g_hooks.listed != nullptr) g_hooks.listed(on);
+                std::printf("[mp] main menu: a game opened here is %s\n", on != 0 ? "public" : "for friends only");
+                online_entries(4);
             } else if (!g_built[P_JOIN]) {
                 std::printf("[mp] main menu: Join chosen\n");
                 if (g_hooks.title_save != nullptr) g_hooks.title_save(game_start_save());

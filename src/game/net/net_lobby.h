@@ -9,9 +9,27 @@
 #include <string>
 #include <vector>
 
+#include <rac/net/directory.h>
 #include <rac/net/lobby.h>
 
 namespace rac1::mp {
+
+// The online list (docs/multiplayer-menus.md 10): the games of this game open to everyone, kept by a RAC Native Network
+// server (rac::net::Directory), and that server's relay for the codes. Asked only while the list is looked at, a game is
+// opened or a code joined: nothing goes out before. RAC1_NET_SERVER=<address> chooses the server over the player's; empty,
+// or a headless run without it: none.
+struct NetworkView {
+    bool off = false;             // (RAC1_NET_SERVER empty)
+    rac::net::Directory::State state = rac::net::Directory::State::kConnecting;
+    std::string name, message, problem;
+    std::vector<rac::net::DirectoryGame> games;
+    bool published = false;       // this machine's game is on the list
+    std::string publish_problem;  // why it is not, when the server refused it
+};
+NetworkView network_look();              // the list as it is now, and looked at: asked again every few seconds meanwhile
+bool network_join(const std::string& id);  // the list's game `id` joined; false: no longer there, or full, or another build's
+void network_server_changed();           // p.server edited: the next look asks the new one
+std::string network_server();            // the server in use, for the page
 
 // this machine's lobby and what its pages edit (the names, the relay, the code and address typed, the host's options)
 struct Lobby {
@@ -20,7 +38,9 @@ struct Lobby {
     char guest2[rac::net::kMaxNameSize + 1] = "Player 2";
     char game_name[64] = "rac1 test";
     char relay[128] = {};
-    char code[64] = {};
+    char code[192] = {};    // (a game of the online list: its code with its relay, "K7QM-2XA@host:port")
+    char server[256] = {};  // the online list's server, as typed; empty: the project's (rac::net::kDefaultDirectory)
+    bool listed = false;    // this machine's open game is on the online list, for anyone to join; else friends with its code
     char address[128] = {};
     int max_players = 4;
     bool lan = true, use_relay = true, pause = true, ready = false;
@@ -31,6 +51,9 @@ struct Lobby {
     bool open_independent = false;  // with open_free: the independent form, nothing shared (multiplayer-modes.md 16)
     int rejoin = 0;         // how this machine last joined (1 the address, 2 the code): joined again the same way once on
                             // the host's level, after a refusal for its level (multiplayer-menus.md U2)
+    // (the server's relay not known yet: a game to open or a code to join waits for its answer, a few seconds at most)
+    enum class Wait { kNo, kOpen, kCode } wait = Wait::kNo;
+    uint64_t wait_until = 0;
     int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (net_play.h)
     std::string last_event;
 };
