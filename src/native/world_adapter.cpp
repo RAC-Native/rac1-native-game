@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +61,7 @@ const uint32_t kSpvObjectVert[] = {
 #include <native_world/object.vert.inc>
 };
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
+constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);
 
 uint32_t g_outside = 0, g_outside_at = 0;  // reads past the game's memory in this capture (0 in their place), the first one's address
 uint32_t ru(uint32_t a) {
@@ -420,6 +422,11 @@ struct Capture {
     std::vector<StandIn> stand_ins;  // by instance (the ties', before the shrubs: none)
     std::vector<int> picture;        // by shrub class: its far picture (Builder::pictures); -1: none
     std::vector<uint8_t> zones;
+    struct Source {  // where a run of `colours` comes from
+        uint32_t at, first, n;
+        bool solid = false;  // (the shrubs': drawn as if their alpha were 1)
+    };
+    std::vector<Source> sources;
     Wind wind;
     float near_z = 0.1f;
     float fog[4] = {};  // what is left of a colour at depth z: clamp(z * [0] + [1], [3], [2]), of 255
@@ -520,6 +527,7 @@ Placement placement(uint32_t at) {
 Sphere sphere(uint32_t at, float unit) { return {{rf(at) * unit, rf(at + 4) * unit, rf(at + 8) * unit}, rf(at + 12) * unit}; }
 uint32_t add_colours(Capture& c, uint32_t at, uint32_t n) {
     const uint32_t first = static_cast<uint32_t>(c.colours.size());
+    if (n != 0) c.sources.push_back({at, first, n});
     for (uint32_t i = 0; i < n; ++i) c.colours.push_back(ru(at + 4 * i));
     return first;
 }
@@ -588,6 +596,7 @@ void read_shrubs(Capture& c, const mrpw::World& w) {
             in.phase = static_cast<uint16_t>((data + 0x40 * own) & 511);
             in.zone = 255;  // (no zones: the byte past the game's, always seen)
             in.colours = add_colours(c, colours + 0x60 * own, 24);
+            c.sources.back().solid = true;
             for (uint32_t q = in.colours; q < in.colours + 24; ++q) c.colours[q] = (c.colours[q] & 0xffffff) | 0x80000000u;
             c.instances.push_back(in);
             c.placements.push_back(placement(data + 0x40 * own));
@@ -670,14 +679,14 @@ bool start_gpu() {
     std::string error = "no device";
     static std::mutex queue;  // (the device wants one; the window's renderer submits from this same thread)
     g_gpu.device = evk::create_gpu_device(evk::gpu_context_from_rac_vk(&queue));
-    if (g_gpu.device == nullptr || !g_gpu.device->init(table, 1, error)) {
+    if (g_gpu.device == nullptr || !g_gpu.device->init(table, kSlots, error)) {
         std::fprintf(stderr, "[native world] %s\n", error.c_str());
         g_gpu.device.reset();
         g_gpu.failed = true;
         return false;
     }
-    g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, 1);
-    g_gpu.objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, 1);
+    g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, kSlots);
+    g_gpu.objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, kSlots);
     return true;
 }
 
@@ -788,18 +797,23 @@ bool picture(int w, int h, const std::function<bool()>& draw, Shot& out) {
     return ok;
 }
 
-// The engine's draws in the game's rendering of now, in the viewport w x h from its corner. `before` outside of it
-bool in_game(int w, int h, const std::function<bool()>& before, const std::function<bool()>& draw) {
+struct Rect4 {
+    int x, y, w, h;
+};
+// The engine's draws in the game's rendering of now, in the viewport `at`, with the memory of `slot` (`fresh`: its first use since
+// the GPU was done with it). `before` outside of the rendering
+bool in_game(const Rect4& at, int slot, bool fresh, const std::function<bool()>& before, const std::function<bool()>& draw) {
     gpu::Device& d = *g_gpu.device;
     if (!before()) return false;
     evk::ensure_rendering();
     const evk::RenderTarget& rt = evk::current_target();
-    d.begin_external(evk::cmd(), 0, true);
+    d.begin_external(evk::cmd(), slot, fresh);
     bool ok = d.join_rendering(static_cast<uint32_t>(rt.color_format), static_cast<uint32_t>(rt.depth_format),
                                static_cast<uint32_t>(rt.stencil_view != VK_NULL_HANDLE ? rt.depth_format : VK_FORMAT_UNDEFINED));
     if (ok) {
-        d.set_viewport(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f);
-        d.set_scissor({0, 0, static_cast<uint32_t>(w), static_cast<uint32_t>(h)});
+        d.set_viewport(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.w), static_cast<float>(at.h), 0.0f, 1.0f);
+        const int x0 = std::max(at.x, 0), y0 = std::max(at.y, 0);
+        d.set_scissor({x0, y0, static_cast<uint32_t>(std::max(at.x + at.w - x0, 0)), static_cast<uint32_t>(std::max(at.y + at.h - y0, 0))});
         ok = draw();
         d.leave_rendering();
     }
@@ -814,18 +828,45 @@ std::string account(size_t seen, const WorldRenderer::Stats& s) {
     return line;
 }
 
-bool engine_picture(Capture& c, int w, int h, const View& view, Shot& out, std::string& note) {
+std::vector<Texture> textures_of(const Capture& c) {
     std::vector<Texture> textures;
     for (const auto& [array, clamp] : c.mesh.textures)
         textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}});
-    static uint32_t generation = 0;
-    const WorldLevel level{c.classes, c.instances, c.placements, c.boxes, ++generation};
+    return textures;
+}
+void drop_textures(Capture& c) {
+    for (TexArray& a : c.mesh.arrays) {
+        if (a.image != nullptr) g_gpu.device->destroy(a.image);
+        a.image = nullptr;
+    }
+}
+uint32_t g_generation = 0;  // of the levels the renderer was given
+
+// The frame's view of the captured level
+View view_for(const Capture& c, const float view_proj[16], uint32_t fog_colour) {
+    View view = view_of(view_proj);
+    view.near_z = c.near_z;
+    view.draw_distance = view.lod_distance = mrp_lod_scale(g_mrp_lod);
+    view.zones = c.zones;
+    view.fog_colour = {static_cast<float>(fog_colour & 255) / 255.0f, static_cast<float>(fog_colour >> 8 & 255) / 255.0f, static_cast<float>(fog_colour >> 16 & 255) / 255.0f};
+    if (c.fog[0] < 0.0f) {
+        view.fog_near = (c.fog[2] - c.fog[1]) / c.fog[0];
+        view.fog_far = (c.fog[3] - c.fog[1]) / c.fog[0];
+        view.fog_near_clear = c.fog[2];
+        view.fog_far_clear = c.fog[3];
+    }
+    return view;
+}
+
+bool engine_picture(Capture& c, int w, int h, const View& view, Shot& out, std::string& note) {
+    const std::vector<Texture> textures = textures_of(c);
+    const WorldLevel level{c.classes, c.instances, c.placements, c.boxes, ++g_generation};
     const WorldMeshes meshes{c.mesh.vertices, c.mesh.terrain, c.mesh.indices, c.mesh.ranges, c.mesh.meshes, textures, c.stand_ins, c.colours};
     if (!g_gpu.renderer->load(level, meshes, note)) return false;
     DrawList list;
     cull_world(level, view, list);
     const bool ok = picture(w, h, [&] {
-        return in_game(w, h, [&] {
+        return in_game({0, 0, w, h}, 0, true, [&] {
             g_gpu.renderer->begin_frame(0, {}, c.wind);
             return true;
         }, [&] { return g_gpu.renderer->draw(view, list); });
@@ -1024,6 +1065,194 @@ bool wanted() {
     return !frames.empty() && evk::is_active() && std::find(frames.begin(), frames.end(), g_frame) != frames.end();
 }
 
+namespace {
+// What the game changes of its level from one frame to the next, but for the colours
+void read_frame(Capture& c) {
+    c.zones.assign(256, 0);
+    for (uint32_t i = 0; i < 128; ++i) c.zones[i] = static_cast<uint8_t>(rb(OV(0x00173d00u) + i));
+    c.zones[255] = 0xff;
+    const uint32_t w = OV(0x001c3ff0u);  // (mrp_world_static.cpp instance_rows; its table is a sine turned over)
+    c.wind = {static_cast<float>(ru(OV(0x0015f3f8u)) & 511), rf(w), rf(w + 16), rf(w + 8), rf(w + 12), -rf(w + 4), rf(w + 28), std::sqrt(std::max(0.0f, rf(w + 20)))};
+    c.near_z = rf(OV(0x0016cae0u)) * kUnit;
+    for (uint32_t i = 0; i < 4; ++i) c.fog[i] = rf(OV(0x0016cc60u) + 4 * i) / 255.0f;
+}
+
+// `n` bytes of the game's memory at `a`; null: not all of them in it
+const uint8_t* bytes(uint32_t a, uint32_t n) {
+    if (n == 0 || a >= ee_game_ram_end() || n > ee_game_ram_end() - a) return nullptr;
+    const auto* p = static_cast<const uint8_t*>(ee_ram_ptr_read(a));
+    return p != nullptr && static_cast<const uint8_t*>(ee_ram_ptr_read(a + n - 1)) == p + (n - 1) ? p : nullptr;
+}
+struct Sum {
+    uint64_t v = 0xcbf29ce484222325ull;
+    bool good = true;  // all of it in the game's memory
+    void add(uint64_t x) { v = (v ^ x) * 0x9e3779b97f4a7c15ull, v ^= v >> 29; }
+    void add(uint32_t a, uint32_t n) {
+        const uint8_t* p = bytes(a, n);
+        add(a);
+        if (p == nullptr) {
+            good &= n == 0;
+            return;
+        }
+        for (uint32_t i = 0; i + 8 <= n; i += 8) {
+            uint64_t x;
+            std::memcpy(&x, p + i, 8);
+            add(x);
+        }
+    }
+};
+// What the captured classes, places and chunks are made from: the same sum, the same level. 0: no level in memory (what a flight's
+// scene leaves in the tables may be anything: left at the first thing that cannot be a level's)
+uint64_t tables_sum() {
+    constexpr uint32_t kMost = 1u << 16;  // (instances: far more than a level has)
+    uint32_t things = 0;
+    Sum s;
+    const uint32_t ties = std::min(ru(OV(0x00160fbcu)), 4096u), shrubs = std::min(ru(OV(0x0016048cu)), 4096u);
+    s.add(ties | static_cast<uint64_t>(shrubs) << 32);
+    for (uint32_t i = 0; i < ties; ++i) {
+        const uint32_t rec = ru(OV(0x001c5800u) + 4 * i), at = ru(rec + 0x28), n = rh(rec + 0x26);
+        if (g_outside != 0 || !s.good || (things += n) > kMost) return 0;
+        for (const uint32_t q : {0x10u, 0x14u, 0x18u}) s.add(ru(rec + q));  // (+0x1c is the drawing's own)
+        s.add(static_cast<uint64_t>(ru(rec + 0x24)) << 32 | at);
+        s.add(at, 32 * n);
+        for (uint32_t q = 0; q < n; ++q) s.add(ru(at + 32 * q + 0x10), 0x40);
+    }
+    const uint32_t data = ru(OV(0x0016049cu));
+    for (uint32_t i = 0; i < shrubs; ++i) {
+        const uint32_t rec = ru(OV(0x001bc030u) + 4 * i), at = ru(rec + 0x18), n = rh(rec + 0x16);
+        if (g_outside != 0 || !s.good || (things += n) > kMost) return 0;
+        for (const uint32_t q : {0x14u, 0x18u, 0x1cu}) s.add(ru(rec + q));
+        s.add(at, 32 * n);
+        for (uint32_t q = 0; q < n; ++q) s.add(data + 0x40 * rh(at + 32 * q + 0x18), 0x40);
+    }
+    s.add(ru(OV(0x00160f4cu)), 64 * std::min(ru(OV(0x00160f50u)), 8192u));
+    return g_outside == 0 && s.good ? s.v : 0;
+}
+
+// The level as the renderer has it, drawn every frame (RAC1_NATIVE_WORLD=draw)
+struct Live {
+    Capture cap;  // its arrays stay where they are while the renderer has them
+    const void* world = nullptr;
+    int level = -1;
+    uint64_t sum = 0;
+    uint64_t frame = ~0ull;       // the game frame the capture is at
+    uint64_t drawn = ~0ull;       // the window's frame of the last draw
+    bool loaded = false, failed = false;  // given to the renderer; the renderer would not have it
+    WorldLevel made;
+    std::vector<uint32_t> raw;    // the colours as the game has them (Capture::colours: as they are drawn)
+    std::vector<uint32_t> relit;  // in Capture::sources: changed since the last draw
+    DrawList list;
+    uint64_t draws = 0, rebuilds = 0, colours = 0;
+    double ms_read = 0, ms_draw = 0;  // on the host's thread, since the last line of them
+} g_live;
+double ms_since(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
+
+// the colours the game changed since the last frame
+void read_colours(Live& l) {
+    Capture& c = l.cap;
+    for (uint32_t i = 0; i < c.sources.size(); ++i) {
+        const Capture::Source& s = c.sources[i];
+        const uint8_t* p = bytes(s.at & ~3u, 4 * s.n);
+        if (p == nullptr || std::memcmp(p, &l.raw[s.first], 4 * static_cast<size_t>(s.n)) == 0) continue;
+        std::memcpy(&l.raw[s.first], p, 4 * static_cast<size_t>(s.n));
+        for (uint32_t q = s.first; q < s.first + s.n; ++q) c.colours[q] = s.solid ? (l.raw[q] & 0xffffff) | 0x80000000u : l.raw[q];
+        if (std::find(l.relit.begin(), l.relit.end(), i) == l.relit.end()) l.relit.push_back(i);
+    }
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+bool drawing() {
+    static const bool on = [] {
+        const char* mode = std::getenv("RAC1_NATIVE_WORLD");
+        return mode != nullptr && std::strcmp(mode, "draw") == 0;
+    }();
+    return on && evk::is_active();
+}
+
+// orig: (host) see world_adapter.h
+void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
+    const auto start = std::chrono::steady_clock::now();
+    Live& l = g_live;
+    g_outside = 0;
+    const uint64_t sum = tables_sum();
+    if (l.world != &world || l.level != level || l.sum != sum) {
+        if (l.loaded) {
+            g_gpu.device->wait_idle();
+            drop_textures(l.cap);
+        }
+        Live next;
+        next.rebuilds = l.rebuilds, next.draws = l.draws, next.colours = l.colours, next.drawn = l.drawn, next.ms_read = l.ms_read, next.ms_draw = l.ms_draw;
+        l = std::move(next);
+        if (sum != 0) capture(world, textures, level);
+        l.cap = std::move(g_cap);
+        g_cap = Capture{};
+        l.world = &world, l.level = level, l.sum = sum;
+        l.raw = l.cap.colours;
+        if (l.cap.ready)
+            std::printf("[native world] frame %llu, level %d: read (%llu so far), %zu things\n", static_cast<unsigned long long>(g_frame), level,
+                        static_cast<unsigned long long>(++l.rebuilds), l.cap.instances.size());
+    } else if (l.cap.ready) {
+        read_frame(l.cap);
+        read_colours(l);
+    }
+    l.frame = g_frame;
+    l.ms_read += ms_since(start);
+}
+
+// orig: (host) see world_adapter.h
+bool ready() {
+    Live& l = g_live;
+    if (!drawing() || !l.cap.ready || l.failed || l.frame != g_frame || !start_gpu()) return false;
+    if (l.loaded) return true;
+    Capture& c = l.cap;
+    g_gpu.device->wait_idle();  // (the frames before may still use what goes)
+    std::string note = "out of memory";
+    l.failed = !upload(c);
+    if (!l.failed) {
+        const std::vector<Texture> textures = textures_of(c);
+        l.made = {c.classes, c.instances, c.placements, c.boxes, ++g_generation};
+        l.failed = !g_gpu.renderer->load(l.made, {c.mesh.vertices, c.mesh.terrain, c.mesh.indices, c.mesh.ranges, c.mesh.meshes, textures, c.stand_ins, c.colours}, note);
+    }
+    if (l.failed) {
+        drop_textures(c);
+        std::fprintf(stderr, "[native world] level %d is the game's to draw: %s\n", l.level, note.c_str());
+        return false;
+    }
+    l.relit.clear();
+    return l.loaded = true;
+}
+
+// orig: (host) see world_adapter.h
+bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour) {
+    Live& l = g_live;
+    if (w <= 0 || h <= 0 || l.drawn == evk::frame_number() || !ready()) return false;  // (a second view of the window's frame: the game's)
+    const auto start = std::chrono::steady_clock::now();
+    const View view = view_for(l.cap, view_proj, fog_colour);
+    cull_world(l.made, view, l.list);
+    std::vector<Relit> relit;
+    for (const uint32_t i : l.relit) {
+        const Capture::Source& s = l.cap.sources[i];
+        relit.push_back({s.first, std::span<const uint32_t>(l.cap.colours).subspan(s.first, s.n)});
+        l.colours += s.n;
+    }
+    l.relit.clear();
+    const int slot = static_cast<int>(evk::frame_index());
+    l.drawn = evk::frame_number();
+    const bool ok = in_game({x, y, w, h}, slot, true, [&] {
+        g_gpu.renderer->begin_frame(slot, relit, l.cap.wind);
+        return true;
+    }, [&] { return g_gpu.renderer->draw(view, l.list); });
+    l.ms_draw += ms_since(start);
+    if (++l.draws % 600 == 0) {
+        std::printf("[native world] %llu frames drawn, the level read %llu times, %llu colours changed; %.3f ms a frame to read, %.3f to draw; now %s\n", static_cast<unsigned long long>(l.draws),
+                    static_cast<unsigned long long>(l.rebuilds), static_cast<unsigned long long>(l.colours), l.ms_read / 600, l.ms_draw / 600,
+                    account(l.list.visible, g_gpu.renderer->stats()).c_str());
+        l.ms_read = l.ms_draw = 0;
+    }
+    return ok;
+}
+
 // orig: (host) see world_adapter.h
 void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
     g_cap = Capture{};
@@ -1038,17 +1267,13 @@ void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&texture
     if (g_outside == 0) read_shrubs(c, world);
     if (g_outside == 0) read_terrain(c, world);
     if (g_outside != 0) {  // (no level in memory: the tables are what the last one left)
-        std::printf("[native world] frame %llu, level %d: no world (the tables point outside the memory, at %08x)\n", static_cast<unsigned long long>(g_frame), level, g_outside_at);
+        static int said = -1;  // (once a level)
+        if (said != level) std::printf("[native world] frame %llu, level %d: no world (the tables point outside the memory, at %08x)\n", static_cast<unsigned long long>(g_frame), level, g_outside_at);
+        said = level;
         g_cap = Capture{};
         return;
     }
-    c.zones.assign(256, 0);
-    for (uint32_t i = 0; i < 128; ++i) c.zones[i] = static_cast<uint8_t>(rb(OV(0x00173d00u) + i));
-    c.zones[255] = 0xff;
-    const uint32_t w = OV(0x001c3ff0u);  // (mrp_world_static.cpp instance_rows; its table is a sine turned over)
-    c.wind = {static_cast<float>(ru(OV(0x0015f3f8u)) & 511), rf(w), rf(w + 16), rf(w + 8), rf(w + 12), -rf(w + 4), rf(w + 28), std::sqrt(std::max(0.0f, rf(w + 20)))};
-    c.near_z = rf(OV(0x0016cae0u)) * kUnit;
-    for (uint32_t i = 0; i < 4; ++i) c.fog[i] = rf(OV(0x0016cc60u) + 4 * i) / 255.0f;
+    read_frame(c);
     c.ready = true;
 }
 
@@ -1060,17 +1285,7 @@ void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const s
     Capture c = std::move(g_cap);
     g_cap = Capture{};
     if (w <= 0 || h <= 0 || !start_gpu()) return;
-    View view = view_of(view_proj);
-    view.near_z = c.near_z;
-    view.draw_distance = view.lod_distance = mrp_lod_scale(g_mrp_lod);
-    view.zones = c.zones;
-    view.fog_colour = {static_cast<float>(fog_colour & 255) / 255.0f, static_cast<float>(fog_colour >> 8 & 255) / 255.0f, static_cast<float>(fog_colour >> 16 & 255) / 255.0f};
-    if (c.fog[0] < 0.0f) {
-        view.fog_near = (c.fog[2] - c.fog[1]) / c.fog[0];
-        view.fog_far = (c.fog[3] - c.fog[1]) / c.fog[0];
-        view.fog_near_clear = c.fog[2];
-        view.fog_far_clear = c.fog[3];
-    }
+    const View view = view_for(c, view_proj, fog_colour);
     Shot game, engine;
     std::string note = "out of memory";
     const bool have_game = picture(w, h, [&] {
@@ -1079,8 +1294,7 @@ void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const s
     }, game);
     const bool have_engine = upload(c) && engine_picture(c, w, h, view, engine, note);
     g_gpu.device->wait_idle();
-    for (TexArray& a : c.mesh.arrays)
-        if (a.image != nullptr) g_gpu.device->destroy(a.image);
+    drop_textures(c);
     report("world", c.frame, c.level, w, h, note, view, have_game ? &game : nullptr, have_engine ? &engine : nullptr);
     g_last = {c.frame, c.level, view};
     g_last.view.zones = {};
@@ -1143,7 +1357,7 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
         cull_objects(objects, g_last.view, list);
         ok = g_gpu.objects->load({m.vertices, m.indices, m.ranges, m.models, textures}, note) &&
              picture(w, h, [&] {
-                 return in_game(w, h, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
+                 return in_game({0, 0, w, h}, 0, true, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
              }, engine);
         if (ok) {
             char line[240];
@@ -1162,7 +1376,11 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
 
 // orig: (host) see world_adapter.h
 void shutdown() {
-    if (g_gpu.device != nullptr) g_gpu.device->wait_idle();
+    if (g_gpu.device != nullptr) {
+        g_gpu.device->wait_idle();
+        drop_textures(g_live.cap);
+    }
+    g_live = Live{};
     g_gpu.objects.reset();
     g_gpu.renderer.reset();
     g_gpu.device.reset();

@@ -5276,6 +5276,7 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
     if (!g_level.loaded) return;
 #ifdef RAC1_HAS_NATIVE_WORLD
     if (native_world::wanted()) native_world::capture(*g_level.world, g_level.tex, g_level.id);  // (RAC1_NATIVE_WORLD=check)
+    if (native_world::drawing()) native_world::update(*g_level.world, g_level.tex, g_level.id);  // (RAC1_NATIVE_WORLD=draw)
 #endif
     g_t_begin = now_ms();
     if (mrp_rt_active()) {  // (Water Reflections (RT): the zones' mask - the ray tracing's partitions by zone cell, mrp_rt.h)
@@ -5534,19 +5535,27 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
         g_last_vp[3] = vp->h;
     }
 #ifdef RAC1_HAS_NATIVE_WORLD
+    const auto fog_colour = [] {
+        for (const Batch& b : g_frame.batches)
+            if (!b.sky && (b.rk.fogcol >> 24 & 1) != 0) return b.rk.fogcol;
+        return 0u;
+    };
     if (native_world::captured() && vp != nullptr) {  // (RAC1_NATIVE_WORLD=check: pictures of their own, the frame as it would be)
         float m[16];
         mrp_world_view_proj(m);
-        uint32_t fog = 0;
-        for (const Batch& b : g_frame.batches)
-            if (!b.sky && (b.rk.fogcol >> 24 & 1) != 0) {
-                fog = b.rk.fogcol;
-                break;
-            }
+        const uint32_t fog = fog_colour();
         gs::Viewport own = *vp;
         own.x = own.y = 0;
         native_world::check(vp->w, vp->h, m, fog, [&own] { draw_frame(&own, false); });
     }
+    if (native_world::drawing() && vp != nullptr && !mrp_lighting_active() && g_mrp_world_projection == 0 && native_world::ready()) {
+        float m[16];
+        mrp_world_view_proj(m);
+        g_reflect_sky_only = true;  // (the game's sky, then the engine's world over it)
+        draw_frame(vp);
+        g_reflect_sky_only = false;
+        if (!native_world::draw(vp->x, vp->y, vp->w, vp->h, m, fog_colour())) draw_frame(vp, false);
+    } else
 #endif
     draw_frame(vp);
     if (g_env_prof) {
