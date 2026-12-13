@@ -420,6 +420,7 @@ struct Capture {
     std::vector<StandIn> stand_ins;  // by instance (the ties', before the shrubs: none)
     std::vector<int> picture;        // by shrub class: its far picture (Builder::pictures); -1: none
     std::vector<uint8_t> zones;
+    Wind wind;
     float near_z = 0.1f;
     float fog[4] = {};  // what is left of a colour at depth z: clamp(z * [0] + [1], [3], [2]), of 255
 } g_cap;
@@ -529,6 +530,7 @@ void read_ties(Capture& c, const mrpw::World& w) {
         const uint32_t rec = ru(OV(0x001c5800u) + 4 * i);
         WorldClass k;
         k.hidden = (rh(rec + 0x24) & 9) != 0;
+        k.sway = static_cast<uint8_t>(rh(rec + 0x24) >> 1 & 3);
         k.first_instance = static_cast<uint32_t>(c.instances.size());
         k.instance_count = rh(rec + 0x26);
         k.max_distance = rf(OV(0x00160fe0u));
@@ -544,6 +546,7 @@ void read_ties(Capture& c, const mrpw::World& w) {
             in.distance = rf(at + 0x14);
             in.zone = static_cast<uint8_t>(rb(at + 0x19));
             in.zone_groups = static_cast<uint8_t>(rb(at + 0x18));
+            in.phase = static_cast<uint16_t>(data >> 9 & 511);  // (the original's: from the instance's address, the shrubs' too)
             in.colours = add_colours(c, data + 0x40, 64);
             c.instances.push_back(in);
             c.placements.push_back(placement(data));
@@ -562,6 +565,7 @@ void read_shrubs(Capture& c, const mrpw::World& w) {
         WorldClass k;
         k.kind = WorldKind::Shrub;
         k.hidden = (rh(rec + 0x14) & 1) != 0;
+        k.sway = static_cast<uint8_t>(rh(rec + 0x14) >> 1 & 3);
         k.first_instance = static_cast<uint32_t>(c.instances.size());
         k.instance_count = rh(rec + 0x16);
         k.max_distance = rf(OV(0x001604a4u));
@@ -581,6 +585,7 @@ void read_shrubs(Capture& c, const mrpw::World& w) {
             in.bounds = sphere(at, 1.0f);
             in.distance = rf(at + 0x10);
             in.far_switch = static_cast<float>(rb(at + 0x17));
+            in.phase = static_cast<uint16_t>((data + 0x40 * own) & 511);
             in.zone = 255;  // (no zones: the byte past the game's, always seen)
             in.colours = add_colours(c, colours + 0x60 * own, 24);
             for (uint32_t q = in.colours; q < in.colours + 24; ++q) c.colours[q] = (c.colours[q] & 0xffffff) | 0x80000000u;
@@ -808,7 +813,7 @@ bool engine_picture(Capture& c, int w, int h, const View& view, std::vector<uint
     DrawList list;
     cull_world(level, view, list);
     const bool ok = picture(w, h, out, [&] {
-        g_gpu.renderer->begin_frame(0, {});
+        g_gpu.renderer->begin_frame(0, {}, c.wind);
         return true;
     }, [&] { return g_gpu.renderer->draw(view, list); });
     note = account(list.visible, g_gpu.renderer->stats());
@@ -1022,6 +1027,8 @@ void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&texture
     c.zones.assign(256, 0);
     for (uint32_t i = 0; i < 128; ++i) c.zones[i] = static_cast<uint8_t>(rb(OV(0x00173d00u) + i));
     c.zones[255] = 0xff;
+    const uint32_t w = OV(0x001c3ff0u);  // (mrp_world_static.cpp instance_rows)
+    c.wind = {static_cast<float>(ru(OV(0x0015f3f8u)) & 511), rf(w), rf(w + 16), rf(w + 8), rf(w + 12), rf(w + 4), rf(w + 28), std::sqrt(std::max(0.0f, rf(w + 20)))};
     c.near_z = rf(OV(0x0016cae0u)) * kUnit;
     for (uint32_t i = 0; i < 4; ++i) c.fog[i] = rf(OV(0x0016cc60u) + 4 * i) / 255.0f;
     c.ready = true;
