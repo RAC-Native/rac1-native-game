@@ -24,6 +24,9 @@
 #include <game/render/mrp_world_assets.h>
 #include <game/render/mrp_world_check.h>
 #include <game/render/mrp_world_scene.h>
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 #include <game/render/mrp_world_static.h>
 #include <game/render/render_toggles.h>
 #include <game/render/render_view.h>
@@ -5271,6 +5274,9 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
         g_rcols.all_dirty = true;
     }
     if (!g_level.loaded) return;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (native_world::wanted()) native_world::capture(*g_level.world, g_level.tex, g_level.id);  // (RAC1_NATIVE_WORLD=check)
+#endif
     g_t_begin = now_ms();
     if (mrp_rt_active()) {  // (Water Reflections (RT): the zones' mask - the ray tracing's partitions by zone cell, mrp_rt.h)
         if (mrp_rt_level_id() != g_level.id) mrp_rt_level(rt_gather(g_level));  // (the row turned to an RT value during the level)
@@ -5527,6 +5533,21 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
         g_last_vp[2] = vp->w;
         g_last_vp[3] = vp->h;
     }
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (native_world::captured() && vp != nullptr) {  // (RAC1_NATIVE_WORLD=check: pictures of their own, the frame as it would be)
+        float m[16];
+        mrp_world_view_proj(m);
+        uint32_t fog = 0;
+        for (const Batch& b : g_frame.batches)
+            if (!b.sky && (b.rk.fogcol >> 24 & 1) != 0) {
+                fog = b.rk.fogcol;
+                break;
+            }
+        gs::Viewport own = *vp;
+        own.x = own.y = 0;
+        native_world::check(vp->w, vp->h, m, fog, [&own] { draw_frame(&own, false); });
+    }
+#endif
     draw_frame(vp);
     if (g_env_prof) {
         g_st.ms_submit += now_ms() - t0;

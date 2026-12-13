@@ -43,6 +43,9 @@
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 #include <game/ovl/mobys_state.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -3959,6 +3962,9 @@ int main(int argc, char** argv) {
                 // (the boot's title scene too, once its level is loaded (the title loop), its main menu (game mode 3) included: the boot module draws its scene under it)
                 // (not on the Vendor's screens' frames that put their stored picture back: no world pass runs on them, and the passes
                 // noted last are an older frame's - their ranges skipped the screens' own packets at those addresses, issue #47 / #48)
+#ifdef RAC1_HAS_NATIVE_WORLD
+                native_world::g_frame = frame;
+#endif
                 mrp_world_begin_frame_async(movie_pic == nullptr && (fd.flight || ((title ? boot_in_title() : !menu_mode) && !exiting)) && !fade &&
                                                 !fd.vendor_pic && ce > cs,
                                             cs, ce);

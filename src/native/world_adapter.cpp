@@ -1,0 +1,777 @@
+// orig: (host) see world_adapter.h
+#include <native/world_adapter.h>
+
+#include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
+#include <game/render/mrp_lod.h>
+#include <game/render/render_view.h>
+#include <runtime/kernel/ee_memory.h>
+
+#include <rac/scene/world_cull.h>
+#include <rac/scene/world_renderer.h>
+#include <rac/vk/gpu_vk_device.h>
+#include <rac/vk/vk_context.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+#include <tuple>
+
+namespace rac1::native_world {
+
+uint64_t g_frame = 0;
+
+namespace {
+namespace gpu = ::rac::gpu;
+namespace evk = ::rac::vk;
+using namespace ::rac::scene;
+
+// the engine's shaders (src/rac/scene/shaders), compiled by CMakeLists.txt
+const uint32_t kSpvWorldVert[] = {
+#include <native_world/world.vert.inc>
+};
+const uint32_t kSpvWorldFrag[] = {
+#include <native_world/world.frag.inc>
+};
+const uint32_t kSpvCutoutFrag[] = {
+#include <native_world/world_cutout.frag.inc>
+};
+const uint32_t kSpvFringeFrag[] = {
+#include <native_world/world_fringe.frag.inc>
+};
+const uint32_t kSpvTerrainVert[] = {
+#include <native_world/terrain.vert.inc>
+};
+const uint32_t kSpvStandInVert[] = {
+#include <native_world/stand_in.vert.inc>
+};
+
+uint32_t ru(uint32_t a) {
+    const void* p = ee_ram_ptr_read(a & ~3u);
+    uint32_t v = 0;
+    if (p != nullptr) std::memcpy(&v, p, 4);
+    return v;
+}
+float rf(uint32_t a) {
+    const uint32_t v = ru(a);
+    float f;
+    std::memcpy(&f, &v, 4);
+    return f;
+}
+uint32_t rh(uint32_t a) { return ru(a) >> (8 * (a & 2)) & 0xffff; }
+uint32_t rb(uint32_t a) { return ru(a) >> (8 * (a & 3)) & 0xff; }
+float rs(uint32_t a) { return static_cast<float>(static_cast<int16_t>(rh(a))); }
+// a palette's entry of an index (the GS's CSM1 order)
+uint32_t csm1(uint32_t c) { return ((c & 8) != 0) != ((c & 16) != 0) ? c ^ 0x18u : c; }
+
+constexpr float kUnit = 1.0f / 1024.0f;  // the meshes' fixed point
+constexpr uint32_t kMips = 4;
+
+// ---- the level's meshes ----
+struct Tex {
+    int array = -1;
+    uint32_t layer = 0;
+    bool opaque = true;
+};
+struct TexArray {
+    uint32_t w = 0, h = 0;
+    std::vector<std::pair<int, size_t>> textures;  // (table, index) per layer
+    gpu::Image* image = nullptr;
+};
+
+struct Builder {
+    std::vector<TexArray> arrays;
+    std::vector<Tex> tex[3];  // terrain, ties, shrubs
+    std::map<std::pair<int, int>, uint16_t> texture_of;
+    std::vector<std::pair<int, int>> textures;  // (array, clamp: bit 0 u, bit 1 v)
+    std::vector<Vertex> vertices;
+    std::vector<TerrainVertex> terrain;
+    std::vector<uint32_t> indices;
+    std::vector<Range> ranges;
+    std::vector<Mesh> meshes;
+    std::map<std::tuple<int, int, bool>, std::vector<uint32_t>> part;  // a mesh part's triangles by array, clamp, opaque
+
+    void find_textures(const std::vector<mrp::Texture> (&all)[3]) {
+        std::map<std::pair<uint32_t, uint32_t>, int> by_size;
+        for (int k = 0; k < 3; ++k) {
+            tex[k].assign(all[k].size(), Tex{});
+            for (size_t i = 0; i < all[k].size(); ++i) {
+                const mrp::Texture& t = all[k][i];
+                if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
+                const auto [it, fresh] = by_size.insert({{t.width, t.height}, static_cast<int>(arrays.size())});
+                if (fresh) arrays.push_back({t.width, t.height, {}, nullptr});
+                TexArray& a = arrays[static_cast<size_t>(it->second)];
+                // (an alpha of 0x78 at full vertex opacity is over the alpha test's 0x60 whatever the sampling mixes)
+                const bool opaque = std::all_of(t.mips[0].begin(), t.mips[0].end(), [&](uint8_t c) { return t.palette[csm1(c)] >> 24 >= 0x78; });
+                tex[k][i] = {it->second, static_cast<uint32_t>(a.textures.size()), opaque};
+                a.textures.push_back({k, i});
+            }
+        }
+    }
+    Tex texture(int kind, int32_t index) const {
+        return index >= 0 && static_cast<size_t>(index) < tex[kind].size() ? tex[kind][static_cast<size_t>(index)] : Tex{};
+    }
+    static int clamp_of(const mrpw::TexturePrim& p) {
+        for (int i = 0; i < p.n && i < 5; ++i)
+            if (const uint64_t reg = p.ad[i][1] & 0xff; reg == 8 || reg == 9) {
+                const uint64_t d = p.ad[i][0];
+                return ((d & 3) == 1 ? 1 : 0) | ((d >> 2 & 3) == 1 ? 2 : 0);
+            }
+        return 0;
+    }
+    void triangle(const Tex& t, int clamp, uint32_t a, uint32_t b, uint32_t c) {
+        if (t.array < 0 || a == b || b == c || a == c) return;
+        std::vector<uint32_t>& v = part[{t.array, clamp, t.opaque}];
+        v.insert(v.end(), {a, b, c});
+    }
+    Mesh::Span end_part() {
+        Mesh::Span s{static_cast<uint32_t>(ranges.size()), 0};
+        for (const auto& [key, v] : part) {
+            const auto [array, clamp, opaque] = key;
+            const auto [it, fresh] = texture_of.insert({{array, clamp}, static_cast<uint16_t>(textures.size())});
+            if (fresh) textures.push_back({array, clamp});
+            ranges.push_back({static_cast<uint32_t>(indices.size()), static_cast<uint32_t>(v.size()), 0, it->second, opaque ? Surface::Opaque : Surface::Cutout, true});
+            indices.insert(indices.end(), v.begin(), v.end());
+            ++s.count;
+        }
+        part.clear();
+        return s;
+    }
+
+    // a packet's kick program: its strips, fans and lists as triangles. vertex(i): the index of its vertex i; texture(i): the switch
+    template <class V, class T, class D>
+    static void walk(const std::vector<mrpw::Op>& program, V vertex, T texture, D draw) {
+        uint32_t prim = 4;
+        std::vector<uint32_t> h;
+        for (const mrpw::Op& op : program) {
+            if (op.kind == mrpw::OpKind::Tag) {
+                if (op.tag[0] >> 46 & 1) prim = static_cast<uint32_t>(op.tag[0] >> 47 & 7);
+                h.clear();
+            } else if (op.kind == mrpw::OpKind::Texture) {
+                texture(static_cast<uint32_t>(op.index));
+            } else if (op.kind == mrpw::OpKind::Vertex) {
+                h.push_back(vertex(static_cast<uint32_t>(op.index)));
+                const size_t n = h.size();
+                if (n < 3) continue;
+                if (prim == 4) draw(h[n - 3], h[n - 2], h[n - 1]);
+                else if (prim == 5) draw(h[0], h[n - 2], h[n - 1]);
+                else if (prim == 3 && n % 3 == 0) draw(h[n - 3], h[n - 2], h[n - 1]);
+            }
+        }
+    }
+
+    Mesh tie(const mrpw::TieClass& c) {
+        Mesh m;
+        for (int lod = 0; lod < 3; ++lod) {
+            for (const auto& p : c.packets) {
+                if (p.lod != lod) continue;
+                Tex t;
+                int clamp = 0;
+                // (a vertex' source: a plain record, or past them one that carries how it goes to the next detail)
+                auto lane = [&](uint32_t q, int plain, int fat) { return static_cast<float>(q < p.n_dinky ? p.dinky[q][plain] : p.fat[q - p.n_dinky][fat]); };
+                walk(p.ops,
+                     [&](uint32_t i) {
+                         const auto& k = p.verts[i];
+                         Vertex v;
+                         v.pos = {lane(k.pos, 0, 4) * kUnit, lane(k.pos, 1, 5) * kUnit, lane(k.pos, 2, 6) * kUnit};
+                         if (k.pos >= p.n_dinky) {
+                             const auto& f = p.fat[k.pos - p.n_dinky];
+                             v.morph = {f[0] * kUnit, f[1] * kUnit, f[2] * kUnit};
+                         }
+                         float q = lane(k.uv, 6, 10);
+                         if (q == 0.0f) q = 4096.0f;
+                         v.u = lane(k.uv, 4, 8) / q;
+                         v.v = lane(k.uv, 5, 9) / q;
+                         v.colours = k.fat ? vertex_colours(k.colour, k.colour2[0], k.colour2[1]) : vertex_colours(k.colour, k.colour, k.colour);
+                         v.layer = t.layer;
+                         vertices.push_back(v);
+                         return static_cast<uint32_t>(vertices.size() - 1);
+                     },
+                     [&](uint32_t i) {
+                         const int32_t prim = i < p.prims.size() ? static_cast<int32_t>(p.prims[i]) : -1;
+                         const bool ok = prim >= 0 && static_cast<size_t>(prim) < c.textures.size();
+                         t = ok ? texture(1, c.textures[static_cast<size_t>(prim)].texture) : Tex{};
+                         clamp = ok ? clamp_of(c.textures[static_cast<size_t>(prim)]) : 0;
+                     },
+                     [&](uint32_t a, uint32_t b, uint32_t d) { triangle(t, clamp, a, b, d); });
+            }
+            m.part[lod] = end_part();
+        }
+        return m;
+    }
+
+    Mesh shrub(const mrpw::ShrubClass& c) {
+        Mesh m;
+        for (const auto& p : c.packets) {
+            Tex t;
+            int clamp = 0;
+            walk(p.ops,
+                 [&](uint32_t i) {
+                     const auto& k = p.verts[i];
+                     const auto& at = p.pos[k.pos];
+                     const auto& uv = p.uv[k.uv];
+                     const float q = uv[2] == 0 ? 4096.0f : static_cast<float>(uv[2]);
+                     const uint32_t colour = k.colour < 24 ? k.colour : 0;
+                     Vertex v;
+                     v.pos = {at[0] * kUnit, at[1] * kUnit, at[2] * kUnit};
+                     v.u = static_cast<float>(uv[0]) / q;
+                     v.v = static_cast<float>(uv[1]) / q;
+                     v.colours = vertex_colours(colour, colour, colour);
+                     v.layer = t.layer;
+                     vertices.push_back(v);
+                     return static_cast<uint32_t>(vertices.size() - 1);
+                 },
+                 [&](uint32_t i) {
+                     if (i >= p.textures.size()) return;
+                     t = texture(2, p.textures[i].texture);
+                     clamp = clamp_of(p.textures[i]);
+                 },
+                 [&](uint32_t a, uint32_t b, uint32_t d) { triangle(t, clamp, a, b, d); });
+        }
+        m.part[0] = end_part();
+        return m;
+    }
+
+    // A terrain chunk: each detail is the image its VU1 program gets (docs/world_render.md): records of positions and colours,
+    // vertices (texture coordinates, record), the records that go to the middle of two others, strips
+    Mesh chunk(const mrpw::TfragEntry& e) {
+        Mesh m;
+        for (int d = 0; d < 3; ++d) m.part[d] = chunk_detail(e, d);
+        return m;
+    }
+    Mesh::Span chunk_detail(const mrpw::TfragEntry& e, int detail) {
+        const std::vector<uint8_t>& im = e.lods[static_cast<size_t>(2 - detail)].image;
+        const uint32_t qwords = static_cast<uint32_t>(im.size() / 16);
+        if (qwords == 0) return end_part();
+        auto word = [&](uint32_t q, uint32_t l) {
+            uint32_t v = 0;
+            if (q < qwords) std::memcpy(&v, &im[16 * static_cast<size_t>(q) + 4 * l], 4);
+            return v;
+        };
+        auto half = [&](uint32_t q, uint32_t l) { return word(q, l) & 0xffff; };
+        auto real = [&](uint32_t q, uint32_t l) {
+            const uint32_t v = word(q, l);
+            float f;
+            std::memcpy(&f, &v, 4);
+            return f;
+        };
+        auto fixed = [&](uint32_t q, uint32_t l) { return static_cast<float>(static_cast<int32_t>(word(q, l))) * kUnit; };
+        const uint32_t records = half(1, 2), index = half(3, 1), strips = half(4, 2), prims = half(4, 3);
+        const float uv_bias = real(prims + 1, 3);
+
+        struct Going {
+            uint32_t detail = 2, a = 0, b = 0;
+        };
+        std::map<uint32_t, Going> going;  // by record
+        auto note = [&](uint32_t list, uint32_t parents, uint32_t n, uint32_t own) {
+            for (uint32_t k = 0; k < n; ++k) {
+                const uint32_t pv = word(parents + k / 4, k % 4) & 0xffff;
+                going[half(list + k, 3)] = {own, half(pv, 3), half(list + k, 2)};
+            }
+        };
+        if (detail < 2) note(half(2, 1), half(3, 2), half(0, 2), 1);
+        if (detail < 1) note(half(2, 3), half(4, 0), half(1, 0), 0);
+
+        std::map<uint32_t, uint32_t> parent;  // record -> vertex
+        std::map<std::tuple<uint32_t, uint32_t, int>, uint32_t> seen;
+        std::function<uint32_t(uint32_t)> parent_vertex;
+        auto fill = [&](uint32_t r) {
+            TerrainVertex v;
+            v.pos = {fixed(r, 0), fixed(r, 1), fixed(r, 2)};
+            v.colour = r >= records ? (r - records) / 2 : 0;
+            if (const auto i = going.find(r); i != going.end()) {
+                v.detail = i->second.detail;
+                v.parents[0] = parent_vertex(i->second.a);
+                v.parents[1] = parent_vertex(i->second.b);
+            }
+            return v;
+        };
+        parent_vertex = [&](uint32_t r) {
+            if (const auto i = parent.find(r); i != parent.end()) return i->second;
+            const TerrainVertex v = fill(r);
+            terrain.push_back(v);
+            return parent[r] = static_cast<uint32_t>(terrain.size() - 1);
+        };
+        Tex t;
+        int clamp = 0;
+        auto set_texture = [&](int at) {
+            if (const int k = at / 5; k >= 0 && static_cast<size_t>(k) < e.textures.size()) {
+                t = texture(0, e.textures[static_cast<size_t>(k)].texture);
+                clamp = clamp_of(e.textures[static_cast<size_t>(k)]);
+            }
+        };
+        auto vertex = [&](uint32_t at) {
+            const auto key = std::make_tuple(at, t.layer, t.array);
+            if (const auto i = seen.find(key); i != seen.end()) return i->second;
+            TerrainVertex v = fill(half(at, 3));
+            v.u = real(at, 0) - uv_bias;
+            v.v = real(at, 1) - uv_bias;
+            v.layer = t.layer;
+            terrain.push_back(v);
+            return seen[key] = static_cast<uint32_t>(terrain.size() - 1);
+        };
+        auto tag = [&](uint32_t q, uint32_t l) { return static_cast<int>(static_cast<int16_t>(half(q, l))); };
+        uint32_t s = strips, ix = 0;
+        int n = tag(s, 0) + 0x80;
+        set_texture(tag(s, 2));
+        ++s;
+        for (uint32_t strip = 0; strip < 4096 && s < qwords; ++strip) {
+            uint32_t h[3] = {};
+            for (int k = 0; k < n; ++k, ++ix) {
+                h[0] = h[1];
+                h[1] = h[2];
+                h[2] = vertex(word(index + ix / 4, ix % 4) & 0xffff);
+                if (k >= 2) triangle(t, clamp, h[0], h[1], h[2]);
+            }
+            const int next = tag(s, 0);
+            if (next > 0) {
+                ++s;
+                n = next;
+                continue;
+            }
+            if (next == 0) break;
+            const int eop = tag(s, 1), tex_at = tag(s, 2);
+            ++s;
+            n = next + 0x80;
+            if (eop >= 0 || tex_at >= 0) set_texture(tex_at);
+        }
+        return end_part();
+    }
+};
+
+// ---- a captured frame ----
+struct Capture {
+    bool ready = false;
+    uint64_t frame = 0;
+    int level = -1;
+    Builder mesh;
+    std::vector<std::vector<uint32_t>> texels;  // by array: its layers' mips, one after another
+    std::vector<uint32_t> mips;                 // by array
+    std::vector<WorldClass> classes;
+    std::vector<WorldInstance> instances;
+    std::vector<Placement> placements;
+    std::vector<uint32_t> colours;
+    std::vector<Box> boxes;
+    std::vector<uint8_t> zones;
+    float near_z = 0.1f;
+    float fog[4] = {};  // what is left of a colour at depth z: clamp(z * [0] + [1], [3], [2]), of 255
+} g_cap;
+
+struct Gpu {
+    std::unique_ptr<gpu::Device> device;
+    std::unique_ptr<WorldRenderer> renderer;
+    bool failed = false;
+} g_gpu;
+
+void read_texels(Capture& c, const std::vector<mrp::Texture> (&all)[3]) {
+    for (const TexArray& a : c.mesh.arrays) {
+        uint32_t mips = 1;
+        while (mips < kMips && (a.w >> mips) != 0 && (a.h >> mips) != 0) ++mips;
+        std::vector<uint32_t>& out = c.texels.emplace_back();
+        for (const auto& [kind, index] : a.textures) {
+            const mrp::Texture& t = all[kind][index];
+            size_t above = 0;
+            for (uint32_t l = 0; l < mips; ++l) {
+                const uint32_t w = a.w >> l, h = a.h >> l;
+                const size_t at = out.size();
+                if (l < t.mips.size() && t.mips[l].size() >= static_cast<size_t>(w) * h) {
+                    for (size_t q = 0; q < static_cast<size_t>(w) * h; ++q) {
+                        const uint32_t p = t.palette[csm1(t.mips[l][q])];
+                        out.push_back((p & 0xffffff) | std::min(255u, (p >> 24) * 2) << 24);
+                    }
+                } else {  // (a level the asset lacks: the one above by halves)
+                    for (uint32_t y = 0; y < h; ++y)
+                        for (uint32_t x = 0; x < w; ++x) {
+                            uint32_t o = 0;
+                            for (uint32_t ch = 0; ch < 32; ch += 8) {
+                                uint32_t sum = 2;
+                                for (uint32_t q = 0; q < 4; ++q) sum += out[above + (2 * y + (q >> 1)) * (a.w >> (l - 1)) + 2 * x + (q & 1)] >> ch & 255;
+                                o |= sum / 4 << ch;
+                            }
+                            out.push_back(o);
+                        }
+                }
+                above = at;
+            }
+        }
+        c.mips.push_back(mips);
+    }
+}
+
+Placement placement(uint32_t at) {
+    const float s = rf(at + 0x3c);
+    auto row = [&](uint32_t r) { return Vec3{rf(at + 16 * r) * s, rf(at + 16 * r + 4) * s, rf(at + 16 * r + 8) * s}; };
+    return {row(0), row(1), row(2), {rf(at + 0x30), rf(at + 0x34), rf(at + 0x38)}};
+}
+Sphere sphere(uint32_t at, float unit) { return {{rf(at) * unit, rf(at + 4) * unit, rf(at + 8) * unit}, rf(at + 12) * unit}; }
+uint32_t add_colours(Capture& c, uint32_t at, uint32_t n) {
+    const uint32_t first = static_cast<uint32_t>(c.colours.size());
+    for (uint32_t i = 0; i < n; ++i) c.colours.push_back(ru(at + 4 * i));
+    return first;
+}
+
+void read_ties(Capture& c, const mrpw::World& w) {
+    const uint32_t count = std::min(ru(OV(0x00160fbcu)), 4096u);
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t rec = ru(OV(0x001c5800u) + 4 * i);
+        WorldClass k;
+        k.hidden = (rh(rec + 0x24) & 9) != 0;
+        k.first_instance = static_cast<uint32_t>(c.instances.size());
+        k.instance_count = rh(rec + 0x26);
+        k.max_distance = rf(OV(0x00160fe0u));
+        k.mesh = static_cast<uint32_t>(c.mesh.meshes.size());
+        c.mesh.meshes.push_back(i < w.ties.size() ? c.mesh.tie(w.ties[i]) : Mesh{});
+        for (uint32_t j = 0; j < 3; ++j) k.lod[j] = rf(rec + 0x10 + 4 * j);
+        for (uint32_t j = 0; j < 8; ++j) k.box.corner[j] = {rf(rec + 0xa0 + 16 * j) * kUnit, rf(rec + 0xa4 + 16 * j) * kUnit, rf(rec + 0xa8 + 16 * j) * kUnit};
+        uint32_t at = ru(rec + 0x28);
+        for (uint32_t n = 0; n < k.instance_count; ++n, at += 32) {
+            const uint32_t data = ru(at + 0x10);
+            WorldInstance in;
+            in.bounds = sphere(at, 1.0f);
+            in.distance = rf(at + 0x14);
+            in.zone = static_cast<uint8_t>(rb(at + 0x19));
+            in.zone_groups = static_cast<uint8_t>(rb(at + 0x18));
+            in.colours = add_colours(c, data + 0x40, 64);
+            c.instances.push_back(in);
+            c.placements.push_back(placement(data));
+        }
+        c.classes.push_back(k);
+    }
+}
+
+void read_shrubs(Capture& c, const mrpw::World& w) {
+    const uint32_t count = std::min(ru(OV(0x0016048cu)), 4096u), data = ru(OV(0x0016049cu)), colours = ru(OV(0x001604a0u));
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t rec = ru(OV(0x001bc030u) + 4 * i);
+        WorldClass k;
+        k.kind = WorldKind::Shrub;
+        k.hidden = (rh(rec + 0x14) & 1) != 0;
+        k.first_instance = static_cast<uint32_t>(c.instances.size());
+        k.instance_count = rh(rec + 0x16);
+        k.max_distance = rf(OV(0x001604a4u));
+        k.has_far = ru(rec + 0x1c) != 0;
+        k.mesh = static_cast<uint32_t>(c.mesh.meshes.size());
+        c.mesh.meshes.push_back(i < w.shrubs.size() ? c.mesh.shrub(w.shrubs[i]) : Mesh{});
+        uint32_t at = ru(rec + 0x18);
+        for (uint32_t n = 0; n < k.instance_count; ++n, at += 32) {
+            const uint32_t own = rh(at + 0x18);
+            WorldInstance in;
+            in.bounds = sphere(at, 1.0f);
+            in.distance = rf(at + 0x10);
+            in.far_switch = static_cast<float>(rb(at + 0x17));
+            in.zone = 255;  // (no zones: the byte past the game's, always seen)
+            in.colours = add_colours(c, colours + 0x60 * own, 24);
+            for (uint32_t q = in.colours; q < in.colours + 24; ++q) c.colours[q] = (c.colours[q] & 0xffffff) | 0x80000000u;
+            c.instances.push_back(in);
+            c.placements.push_back(placement(data + 0x40 * own));
+        }
+        c.classes.push_back(k);
+    }
+}
+
+void read_terrain(Capture& c, const mrpw::World& w) {
+    const uint32_t table = ru(OV(0x00160f4cu)), count = ru(OV(0x00160f50u));
+    if (count >= 8192 || ru(OV(0x00169ff0u) + 0x10) == 0) return;
+    std::vector<const mrpw::TfragEntry*> entry(count, nullptr);
+    for (const mrpw::TfragEntry& e : w.tfrags)
+        if (e.index < count) entry[e.index] = &e;
+    WorldClass k;
+    k.kind = WorldKind::Terrain;
+    k.first_instance = static_cast<uint32_t>(c.instances.size());
+    k.instance_count = count;
+    k.max_distance = rf(OV(0x00160f80u)) * kUnit;
+    k.mesh = static_cast<uint32_t>(c.mesh.meshes.size());
+    for (uint32_t j = 0; j < 3; ++j) k.lod[j] = static_cast<float>(static_cast<int32_t>(ru(OV(0x00160f70u) + 4 * (2 - j)))) * kUnit;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t at = table + 64 * i, data = ru(at + 0x10);
+        WorldInstance in;
+        in.bounds = sphere(at, kUnit);
+        in.distance = 3.0e38f;
+        in.zone = static_cast<uint8_t>(rb(at + 0x3b));
+        in.zone_groups = static_cast<uint8_t>(rb(at + 0x3a));
+        in.far_switch = static_cast<float>(rb(at + 0x27));
+        uint32_t colours = 0;
+        if (entry[i] != nullptr)
+            for (const auto& l : entry[i]->lods) colours = std::max(colours, static_cast<uint32_t>(l.colour_count));
+        c.mesh.meshes.push_back(entry[i] != nullptr ? c.mesh.chunk(*entry[i]) : Mesh{});
+        in.colours = add_colours(c, data + rh(at + 0x1e), colours);
+        c.instances.push_back(in);
+        c.placements.push_back({});
+        Box b;
+        const uint32_t corners = data + rh(at + 0x38);
+        for (uint32_t j = 0; j < 8; ++j) b.corner[j] = {rs(corners + 8 * j) / 16.0f, rs(corners + 8 * j + 2) / 16.0f, rs(corners + 8 * j + 4) / 16.0f};
+        c.boxes.push_back(b);
+    }
+    c.classes.push_back(k);
+}
+
+// The camera of a world-to-clip matrix (GL's: y up, clip w the depth)
+View view_of(const float m[16]) {
+    auto row = [&](int r) { return Vec3{m[r], m[4 + r], m[8 + r]}; };
+    auto length = [](const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
+    const Vec3 x = row(0), y = row(1), z = row(3);
+    const float lx = length(x), ly = length(y), lz = length(z);
+    View v;
+    v.right = {x.x / lx, x.y / lx, x.z / lx};
+    v.up = {y.x / ly, y.y / ly, y.z / ly};
+    v.forward = {z.x / lz, z.y / lz, z.z / lz};
+    v.tan_x = lz / lx;
+    v.tan_y = lz / ly;
+    const float a = -m[12] / lx, b = -m[13] / ly, c = -m[15] / lz;
+    v.eye = {v.right.x * a + v.up.x * b + v.forward.x * c, v.right.y * a + v.up.y * b + v.forward.y * c, v.right.z * a + v.up.z * b + v.forward.z * c};
+    return v;
+}
+
+bool start_gpu() {
+    if (g_gpu.renderer != nullptr) return true;
+    if (g_gpu.failed) return false;
+    const gpu::ShaderBlob blobs[kWorldShaders] = {
+        {1 + kWorldVert, gpu::ShaderStage::Vertex, kSpvWorldVert, sizeof kSpvWorldVert},
+        {1 + kWorldFrag, gpu::ShaderStage::Fragment, kSpvWorldFrag, sizeof kSpvWorldFrag},
+        {1 + kWorldCutoutFrag, gpu::ShaderStage::Fragment, kSpvCutoutFrag, sizeof kSpvCutoutFrag},
+        {1 + kWorldFringeFrag, gpu::ShaderStage::Fragment, kSpvFringeFrag, sizeof kSpvFringeFrag},
+        {1 + kTerrainVert, gpu::ShaderStage::Vertex, kSpvTerrainVert, sizeof kSpvTerrainVert},
+        {1 + kStandInVert, gpu::ShaderStage::Vertex, kSpvStandInVert, sizeof kSpvStandInVert},
+    };
+    gpu::ShaderTable table;
+    table.blobs = blobs;
+    table.count = kWorldShaders;
+    std::string error = "no device";
+    // (no lock for the queue: the window's renderer submits from this thread too)
+    g_gpu.device = evk::create_gpu_device(evk::gpu_context_from_rac_vk(nullptr));
+    if (g_gpu.device == nullptr || !g_gpu.device->init(table, 1, error)) {
+        std::fprintf(stderr, "[native world] %s\n", error.c_str());
+        g_gpu.device.reset();
+        g_gpu.failed = true;
+        return false;
+    }
+    g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, 1);
+    return true;
+}
+
+bool upload(Capture& c) {
+    gpu::Device& d = *g_gpu.device;
+    for (size_t i = 0; i < c.mesh.arrays.size(); ++i) {
+        TexArray& a = c.mesh.arrays[i];
+        const std::vector<uint32_t>& px = c.texels[i];
+        a.image = d.make_image(gpu::ImageKind::Texture, a.w, a.h, static_cast<uint32_t>(a.textures.size()), c.mips[i]);
+        gpu::Buffer* staging = d.make_buffer(gpu::BufferKind::Staging, px.size() * 4);
+        if (a.image == nullptr || staging == nullptr) {
+            d.destroy(staging);
+            return false;
+        }
+        std::memcpy(staging->ptr, px.data(), px.size() * 4);
+        d.wait_slot(0);
+        d.begin_slot(0);
+        uint64_t at = 0;
+        for (uint32_t layer = 0; layer < a.textures.size(); ++layer)
+            for (uint32_t l = 0; l < c.mips[i]; ++l) {
+                d.upload_image(a.image, layer, l, staging, at);
+                at += static_cast<uint64_t>(4) * (a.w >> l) * (a.h >> l);
+            }
+        d.sample(a.image);
+        d.submit_slot(0);
+        d.wait_slot(0);
+        d.destroy(staging);
+    }
+    return true;
+}
+
+void write_ppm(const std::string& path, int w, int h, const std::vector<uint8_t>& rgba) {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (f == nullptr) return;
+    std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+    std::vector<uint8_t> rgb;
+    rgb.reserve(rgba.size() / 4 * 3);
+    for (size_t i = 0; i + 3 < rgba.size(); i += 4) rgb.insert(rgb.end(), {rgba[i], rgba[i + 1], rgba[i + 2]});
+    std::fwrite(rgb.data(), 1, rgb.size(), f);
+    std::fclose(f);
+}
+
+constexpr float kEmpty[4] = {1.0f, 0.0f, 1.0f, 1.0f};  // where no world is
+
+// the game's world, by its own renderer, into a picture of its own
+bool game_picture(int w, int h, const std::function<void()>& draw, std::vector<uint8_t>& out) {
+    evk::GpuImage colour{}, depth{};
+    const auto& now = evk::current_target();
+    const VkFormat cf = now.color_view != VK_NULL_HANDLE ? now.color_format : evk::color_format();
+    const uint32_t uw = static_cast<uint32_t>(w), uh = static_cast<uint32_t>(h);
+    if (cf != VK_FORMAT_R8G8B8A8_UNORM) {
+        std::fprintf(stderr, "[native world] the game's picture is not RGBA8 (format %d): not compared\n", static_cast<int>(cf));
+        return false;
+    }
+    evk::create_image(uw, uh, cf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, colour);
+    evk::create_image(uw, uh, evk::depth_stencil_format(), VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, depth);
+    int vp[4];
+    evk::get_viewport(vp);
+    evk::end_rendering();
+    evk::transition_image(evk::cmd(), colour, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    evk::transition_image(evk::cmd(), depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    evk::RenderTarget rt{};
+    rt.color_view = colour.view;
+    rt.color_format = cf;
+    rt.depth_view = depth.view;
+    rt.depth_format = depth.format;
+    rt.stencil_view = depth.view;
+    rt.width = uw;
+    rt.height = uh;
+    evk::push_target(rt, true, kEmpty, true, 1.0f, true, 0);
+    evk::set_viewport(0, 0, w, h);
+    draw();
+    evk::pop_target();
+    evk::set_viewport(vp[0], vp[1], vp[2], vp[3]);
+    out.resize(static_cast<size_t>(w) * h * 4);
+    evk::read_image_rgba(colour, w, h, out.data());
+    evk::destroy_image(colour);
+    evk::destroy_image(depth);
+    return true;
+}
+
+bool engine_picture(Capture& c, int w, int h, const View& view, std::vector<uint8_t>& out, std::string& note) {
+    gpu::Device& d = *g_gpu.device;
+    std::vector<Texture> textures;
+    for (const auto& [array, clamp] : c.mesh.textures)
+        textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}});
+    static uint32_t generation = 0;
+    const WorldLevel level{c.classes, c.instances, c.placements, c.boxes, ++generation};
+    const WorldMeshes meshes{c.mesh.vertices, c.mesh.terrain, c.mesh.indices, c.mesh.ranges, c.mesh.meshes, textures, {}, c.colours};
+    if (!g_gpu.renderer->load(level, meshes, note)) return false;
+    const uint32_t uw = static_cast<uint32_t>(w), uh = static_cast<uint32_t>(h);
+    gpu::Image* colour = d.make_image(gpu::ImageKind::Target, uw, uh, 1, 1);
+    gpu::Image* depth = d.make_image(gpu::ImageKind::Depth, uw, uh, 1, 1);
+    gpu::Buffer* back = d.make_buffer(gpu::BufferKind::Readback, static_cast<uint64_t>(4) * uw * uh);
+    bool ok = colour != nullptr && depth != nullptr && back != nullptr;
+    if (ok) {
+        DrawList list;
+        cull_world(level, view, list);
+        const float far_depth = 0.0f;
+        d.wait_slot(0);
+        d.begin_slot(0);
+        g_gpu.renderer->begin_frame(0, {});
+        d.begin_rendering(colour, depth, kEmpty, &far_depth);
+        d.set_viewport(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f);
+        d.set_scissor({0, 0, uw, uh});
+        ok = g_gpu.renderer->draw(view, list);
+        d.end_rendering();
+        d.read_image(colour, back, 0);
+        d.submit_slot(0);
+        d.wait_slot(0);
+        const auto& s = g_gpu.renderer->stats();
+        char line[160];
+        std::snprintf(line, sizeof line, "%u things seen, %u draws, %u instances, %llu triangles, %u not drawn", list.visible, s.draws, s.instances,
+                      static_cast<unsigned long long>(s.triangles), s.not_drawn);
+        note = line;
+        out.resize(static_cast<size_t>(w) * h * 4);
+        std::memcpy(out.data(), back->ptr, out.size());
+    }
+    d.wait_idle();
+    d.destroy(back);
+    d.destroy(depth);
+    d.destroy(colour);
+    return ok;
+}
+
+// how far apart the two pictures are: the pixels where only one has the world, and how the others' colours differ
+std::string compare(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+    uint64_t pixels = 0, missing = 0, extra = 0, both = 0, over16 = 0, over48 = 0, sum = 0;
+    auto empty = [](const uint8_t* p) { return p[0] == 255 && p[1] == 0 && p[2] == 255; };
+    for (size_t i = 0; i + 3 < a.size() && i + 3 < b.size(); i += 4, ++pixels) {
+        const bool ea = empty(&a[i]), eb = empty(&b[i]);
+        missing += !ea && eb;
+        extra += ea && !eb;
+        if (ea || eb) continue;
+        ++both;
+        int most = 0;
+        for (size_t c = 0; c < 3; ++c) {
+            const int d = std::abs(a[i + c] - b[i + c]);
+            most = std::max(most, d);
+            sum += static_cast<uint64_t>(d);
+        }
+        over16 += most > 16;
+        over48 += most > 48;
+    }
+    auto share = [](uint64_t n, uint64_t of) { return of == 0 ? 0.0 : 100.0 * static_cast<double>(n) / static_cast<double>(of); };
+    char line[240];
+    std::snprintf(line, sizeof line, "only the game's %.3f %%, only the engine's %.3f %%; where both: mean difference %.2f of 255, over 16 %.2f %%, over 48 %.2f %%",
+                  share(missing, pixels), share(extra, pixels), both == 0 ? 0.0 : static_cast<double>(sum) / (3.0 * static_cast<double>(both)), share(over16, both),
+                  share(over48, both));
+    return line;
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+bool wanted() {
+    static const std::vector<uint64_t> frames = [] {
+        std::vector<uint64_t> f;
+        const char* mode = std::getenv("RAC1_NATIVE_WORLD");
+        const char* at = std::getenv("RAC1_NATIVE_WORLD_AT");
+        if (mode == nullptr || at == nullptr || std::strcmp(mode, "check") != 0) return f;
+        for (char* end = nullptr; *at != 0; at = *end == ',' ? end + 1 : end) {
+            const unsigned long long n = std::strtoull(at, &end, 10);
+            if (end == at) break;
+            f.push_back(n);
+        }
+        return f;
+    }();
+    return !frames.empty() && evk::is_active() && std::find(frames.begin(), frames.end(), g_frame) != frames.end();
+}
+
+// orig: (host) see world_adapter.h
+void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
+    g_cap = Capture{};
+    Capture& c = g_cap;
+    c.frame = g_frame;
+    c.level = level;
+    c.mesh.find_textures(textures);
+    read_texels(c, textures);
+    read_ties(c, world);
+    read_shrubs(c, world);
+    read_terrain(c, world);
+    c.zones.assign(256, 0);
+    for (uint32_t i = 0; i < 128; ++i) c.zones[i] = static_cast<uint8_t>(rb(OV(0x00173d00u) + i));
+    c.zones[255] = 0xff;
+    c.near_z = rf(OV(0x0016cae0u)) * kUnit;
+    for (uint32_t i = 0; i < 4; ++i) c.fog[i] = rf(OV(0x0016cc60u) + 4 * i) / 255.0f;
+    c.ready = true;
+}
+
+// orig: (host) see world_adapter.h
+bool captured() { return g_cap.ready; }
+
+// orig: (host) see world_adapter.h
+void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const std::function<void()>& game_draw) {
+    Capture c = std::move(g_cap);
+    g_cap = Capture{};
+    if (w <= 0 || h <= 0 || !start_gpu()) return;
+    View view = view_of(view_proj);
+    view.near_z = c.near_z;
+    view.draw_distance = view.lod_distance = mrp_lod_scale(g_mrp_lod);
+    view.zones = c.zones;
+    view.fog_colour = {static_cast<float>(fog_colour & 255) / 255.0f, static_cast<float>(fog_colour >> 8 & 255) / 255.0f, static_cast<float>(fog_colour >> 16 & 255) / 255.0f};
+    if (c.fog[0] < 0.0f) {
+        view.fog_near = (c.fog[2] - c.fog[1]) / c.fog[0];
+        view.fog_far = (c.fog[3] - c.fog[1]) / c.fog[0];
+        view.fog_near_clear = c.fog[2];
+        view.fog_far_clear = c.fog[3];
+    }
+    std::vector<uint8_t> game, engine;
+    std::string note = "out of memory";
+    const bool have_game = game_picture(w, h, game_draw, game);
+    const bool have_engine = upload(c) && engine_picture(c, w, h, view, engine, note);
+    g_gpu.device->wait_idle();
+    for (TexArray& a : c.mesh.arrays)
+        if (a.image != nullptr) g_gpu.device->destroy(a.image);
+    const std::string name = "native_world_" + std::to_string(c.frame);
+    if (have_game) write_ppm(name + "_game.ppm", w, h, game);
+    if (have_engine) write_ppm(name + "_engine.ppm", w, h, engine);
+    std::printf("[native world] frame %llu, level %d, %dx%d: %s\n", static_cast<unsigned long long>(c.frame), c.level, w, h, note.c_str());
+    if (have_game && have_engine) std::printf("[native world] frame %llu: %s\n", static_cast<unsigned long long>(c.frame), compare(game, engine).c_str());
+    std::fflush(stdout);
+}
+
+}  // namespace rac1::native_world
