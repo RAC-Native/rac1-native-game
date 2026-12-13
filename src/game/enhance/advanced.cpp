@@ -10,6 +10,8 @@
 // The block ADV (EE RAM 0xf0000..0xf2000) is in the PS2 kernel's first megabyte: the port's
 // kernel is the host's, so nothing of the game or the runtime lives there. Its second half (0xf1000..) is the Bug Fixes
 // page's (bug_fixes.cpp).
+#include <any>
+#include <array>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -732,13 +734,15 @@ bool advanced_picture_take(uint32_t buf) {
     return false;
 }
 
-// orig: (none) — the buffers holding our pictures, of one pause menu (a split screen's players each have theirs, with the
-// same buffers: players.cpp's menu layers): those in place put in `out`, `in`'s in place; a null `in`: none
-void advanced_pictures_menu(uint32_t* out, const uint32_t* in) {
-    for (size_t i = 0; i < std::size(g_fresh_pictures); ++i) {
-        if (out != nullptr) out[i] = g_fresh_pictures[i];
-        g_fresh_pictures[i] = in != nullptr ? in[i] : 0;
-    }
+// orig: (none) — the pictures' host side of one pause menu (its buffers holding one of ours), as controls_menu_state
+void advanced_menu_state(std::any* out, const std::any* in) {
+    using S = std::array<uint32_t, std::size(g_fresh_pictures)>;
+    S here;
+    std::copy(std::begin(g_fresh_pictures), std::end(g_fresh_pictures), here.begin());
+    if (out != nullptr) *out = here;
+    const S* const s = in != nullptr ? std::any_cast<S>(in) : nullptr;
+    const S v = s != nullptr ? *s : S{};
+    std::copy(v.begin(), v.end(), std::begin(g_fresh_pictures));
 }
 
 // orig: (none) — enhancement (advanced.h)

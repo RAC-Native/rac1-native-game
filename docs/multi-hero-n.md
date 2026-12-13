@@ -1672,13 +1672,16 @@ tell (the first time, and after a screen of the memory card's).
   (`menus_retired_note`, `menus_retire`). Without it that moby lived on with the new weapon's model under it: a crash.
 - **Its commands to the IOP** are sent within its own update: a disc read held until the frame's end landed in another menu's
   buffers, and the Weapons page decompressed nothing.
-- **Our own pictures** (PC+, PAD ..) are not packed, which the host notes by buffer: each menu has its note
-  (`advanced_pictures_menu`), as the menus share the buffers' addresses.
+- **What our own pages keep outside the EE's memory** goes with each menu too (`kMenuStates`): the Controls, Graphics and Mods
+  pages' scroll and selection, a rebinding under way, which picture buffers hold one of ours (not packed). One control is rebound
+  at a time: another player's cross on a control does nothing until it ends.
 - **The views are drawn** with the menu in memory first, then each layer: a layer's frame replaces what the drawers hold of the
   first's (players 3 and 4: one's view showed another's menu).
 - **Player 1's menu** takes the place in memory when he opens it: Save, Load, Quit are the game's own, and leaving the game closes
   every menu.
 - Over the network the menu is the one shared menu of before.
+- Left: after player 1 opens Save or Load (screens of their own) the views' pictures behind the menus are black, as the game's
+  menu is then; a view without a menu is black too until the menus close.
 
 Found on the way, older than this: a guest's menu or Vendor that ends gives player 1's context back at the first hook in play,
 which could be inside the drawing of another view; the view's bytes, put back after it, undid half of the exchange. Now it is done

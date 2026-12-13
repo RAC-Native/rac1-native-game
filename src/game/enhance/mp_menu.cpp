@@ -28,6 +28,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <any>
 #include <cstring>
 
 namespace rac1 {
@@ -449,6 +450,13 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
         exit_menu_page_slot(page_at(k));
     }
     return page_at(P_START);
+}
+
+// orig: (none) — the pause page's host side of one pause menu (the state its rows were made for), as controls_menu_state
+void mp_menu_state(std::any* out, const std::any* in) {
+    if (out != nullptr) *out = g_shown;
+    const int32_t* const s = in != nullptr ? std::any_cast<int32_t>(in) : nullptr;
+    g_shown = s != nullptr ? *s : -1;
 }
 
 // orig: (none) — enhancement: whether `page` is one of ours (graphics_menu_back: leaving it, the parent's boxes)

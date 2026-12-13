@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <any>
 #include <cstring>
 #include <filesystem>
 #include <sstream>
@@ -88,7 +89,12 @@ extern int (*g_split_menu_kind_hook)(int view);
 extern bool (*g_split_menu_layer_hook)(int view, bool begin);
 extern bool (*g_menu_guest_hook)();                                // pause_menu.cpp
 extern void (*g_item_class_hook)(uint32_t dst, uint32_t cls);      // ovl_24_25.cpp
-void advanced_pictures_menu(uint32_t* out, const uint32_t* in);    // advanced.cpp
+void advanced_menu_state(std::any* out, const std::any* in);        // advanced.cpp: what our pages keep outside the EE's memory
+void controls_menu_state(std::any* out, const std::any* in);        // (controls.cpp, and so on), as controls_menu_state says
+void graphics_menu_state(std::any* out, const std::any* in);
+void mods_menu_state(std::any* out, const std::any* in);
+void mp_menu_state(std::any* out, const std::any* in);
+void level_slots_menu_state(std::any* out, const std::any* in);
 void advanced_options_swap(int slot);                              // advanced.cpp, as the next two
 int advanced_options_in();
 void advanced_options_forget();
@@ -4095,11 +4101,13 @@ namespace {
 // every menu, never a layer's (`live`): the players' contexts (each in its own slot), the heroes' moby records, the sounds,
 // the frame counter, what a save keeps, the settings. So a menu that closes while another is open is dropped: what its
 // player chose is already in his context, and the last one closes as the game's does. Never over the network
+constexpr void (*kMenuStates[6])(std::any*, const std::any*) = {advanced_menu_state, controls_menu_state, graphics_menu_state,
+                                                                mods_menu_state, mp_menu_state, level_slots_menu_state};
 struct MenuLayer {
     int player = 1;
     std::vector<uint32_t> pages;       // (sorted)
     std::vector<uint8_t> data, spr;    // (the pages' bytes while out)
-    uint32_t pictures[6] = {};         // (the host's word of it: which of its buffers hold a picture of ours, not packed)
+    std::any host[6];                  // (what our own pages keep of it outside the EE's memory: kMenuStates)
     bool fresh = true;                 // (not drawn since its update)
     uint32_t packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};  // (the packet's words after its update)
 };
@@ -4241,7 +4249,7 @@ void menus_out(MenuLayer& m, bool keep) {
     uint8_t* const spr = ee_get_scratchpad_base();
     if (keep) m.spr.assign(spr, spr + g_menus.spr.size());
     std::memcpy(spr, g_menus.spr.data(), g_menus.spr.size());
-    advanced_pictures_menu(keep ? m.pictures : nullptr, nullptr);
+    for (size_t i = 0; i < std::size(kMenuStates); ++i) kMenuStates[i](keep ? &m.host[i] : nullptr, nullptr);
     upd_switch(1);
 }
 // a menu into memory, over the base
@@ -4255,7 +4263,7 @@ void menus_in(MenuLayer& m) {
             menus_stretches(m.pages[i], [&](uint32_t o, uint32_t n) { std::memcpy(mem + at + o, m.data.data() + i * 4096 + o, n); });
         }
     if (m.spr.size() == g_menus.spr.size()) std::memcpy(ee_get_scratchpad_base(), m.spr.data(), m.spr.size());
-    advanced_pictures_menu(nullptr, m.pictures);
+    for (size_t i = 0; i < std::size(kMenuStates); ++i) kMenuStates[i](nullptr, &m.host[i]);
 }
 void menus_frame_start() {  // (a frame's packet begun, as overlay_frame's start)
     sub_002a0858();

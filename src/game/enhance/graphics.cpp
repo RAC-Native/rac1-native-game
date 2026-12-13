@@ -57,6 +57,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <any>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -466,7 +467,12 @@ constexpr int32_t VALUE_SLOT = T_COUNT - WORDS;  // (the value texts' first stri
 static_assert(0x1000 + (VALUE_SLOT + PAGE_COUNT * VISIBLE) * STRING_SIZE <= 0x3a00, "the Graphics page's texts end where the restart popup's block begins");
 
 // The state the host reads (C++ side: the window is not the game's)
-struct State {
+struct PageState {  // (a menu's: a split screen's players each have the pages in theirs, graphics_menu_state)
+    int top[PAGE_COUNT] = {}, prev_sel[PAGE_COUNT] = {};  // each page's window: the first row shown; the selection the last frame
+    int shown[PAGE_COUNT][32] = {};  // each page's rows shown (indexes into its PageDef's rows), and their count
+    int shown_count[PAGE_COUNT] = {};
+};
+struct State : PageState {
     // (the defaults: window, 100 %, 4:3 with bars, original LOD, 100 %, v-sync, 60, Graphics: Original with the rows under it
     // at the preset High; the monitor: the first of the host's list; full textures)
     int value[S_COUNT] = {};
@@ -479,9 +485,6 @@ struct State {
     }
     std::vector<std::string> monitors;  // the host's monitors as it named them (graphics_set_monitors), GLFW's order
     std::string monitor_name;           // the monitor chosen, by name: what the preferences keep (the order is not stable)
-    int top[PAGE_COUNT] = {}, prev_sel[PAGE_COUNT] = {};  // each page's window: the first row shown; the selection the last frame
-    int shown[PAGE_COUNT][32] = {};  // each page's rows shown (indexes into its PageDef's rows), and their count
-    int shown_count[PAGE_COUNT] = {};
     // the switch as it acts now (graphics_enhanced): the setting, or the debug menu's live choice; the renderer's live switches
     // kept aside while the debug menu holds Original
     bool live_enh = false;
@@ -1337,6 +1340,13 @@ void graphics_set_render_scale_percent(int pct) { gs_.scale_override = std::clam
 
 namespace {
 void restart_page_build();
+}
+// orig: (none) — the pages' host side of one pause menu, as controls_menu_state (controls.cpp)
+void graphics_menu_state(std::any* out, const std::any* in) {
+    PageState& here = gs_;
+    if (out != nullptr) *out = here;
+    const PageState* const s = in != nullptr ? std::any_cast<PageState>(in) : nullptr;
+    here = s != nullptr ? *s : PageState{};
 }
 // orig: (none) — enhancement (graphics.h)
 uint32_t graphics_page_install(uint32_t parent) {

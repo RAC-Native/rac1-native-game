@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <any>
 #include <cstring>
 #include <string>
 
@@ -151,15 +152,31 @@ constexpr ControlRow CONTROL_DEF[CONTROL_ROWS] = {
     {T_NEXT, "", A_NEXT, 0},            {T_PREV, "", A_PREV, 0},
 };
 
-struct State {
-    ControlsHost* host = nullptr;
-    int devices[5] = {-1, -1, -1, -1, -1};  // by player (device_shown): 0 the gamepad, 1 the keyboard / mouse (-1: not chosen yet)
+struct PageState {  // (a menu's: a split screen's players each have the page in theirs, controls_menu_state)
     int top = 0;      // the first row shown
     int prev_sel = 0;  // the widget's selection the last frame
     int waiting_row = -1;  // a rebinding's row (page row)
     int msg_row = -1;      // the row the message is about (-1: none)
     std::string msg;
+    int rebind = 0;        // its last rebinding (Rebind::id)
+};
+struct State : PageState {
+    ControlsHost* host = nullptr;
+    int devices[5] = {-1, -1, -1, -1, -1};  // by player (device_shown): 0 the gamepad, 1 the keyboard / mouse (-1: not chosen yet)
 } cs_;
+// the host rebinds one control at a time, whichever menu asked: its result kept for the page that did
+struct Rebind {
+    int last = 0, id = 0;  // the number given last; the one under way (0: none)
+    int done = 0, result = 0;
+    std::vector<int> swapped;
+    void collect() {
+        if (id == 0 || cs_.host == nullptr) return;
+        std::vector<int> s;
+        const int r = cs_.host->rebind_result(&s);
+        if (r == 0) return;
+        done = id, result = r, swapped = std::move(s), id = 0;
+    }
+} rebind_;
 
 // orig: (none) — enhancement: the device the page shows, for the player whose page it is (a split screen's other players:
 // the one each plays with at first; player 1: the pad when one is connected)
@@ -333,16 +350,20 @@ void row_step(int row, int d) {
         cs_.msg = fill(texts()[M_RESET], device_name(device_shown()));
         return;
     }
+    rebind_.collect();
+    if (rebind_.id != 0 && h->rebind_waiting(nullptr)) return;  // (another player's under way)
     cs_.waiting_row = row;
+    cs_.rebind = rebind_.id = ++rebind_.last;
     h->rebind_begin(row - R_FIRST_CONTROL, device_shown());
 }
 
 // orig: (none) — enhancement: the host's rebinding ended: the message
 void rebind_poll() {
     if (cs_.host == nullptr || cs_.waiting_row < 0) return;
-    std::vector<int> swapped;
-    const int r = cs_.host->rebind_result(&swapped);
-    if (r == 0) return;
+    rebind_.collect();
+    if (rebind_.done != cs_.rebind) return;
+    const int r = rebind_.result;
+    const std::vector<int>& swapped = rebind_.swapped;
     const char* const* t = texts();
     const int row = cs_.waiting_row, c = row - R_FIRST_CONTROL;
     cs_.waiting_row = -1;
@@ -362,6 +383,15 @@ void rebind_poll() {
 
 // orig: (none) — enhancement (controls.h)
 void controls_set_host(ControlsHost* host) { cs_.host = host; }
+
+// orig: (none) — the page's host side of one pause menu (players.cpp's menu layers): the one in place put in `out`, `in`'s in
+// place; a null `in`, or an empty one: a new page's
+void controls_menu_state(std::any* out, const std::any* in) {
+    PageState& here = cs_;
+    if (out != nullptr) *out = here;
+    const PageState* const s = in != nullptr ? std::any_cast<PageState>(in) : nullptr;
+    here = s != nullptr ? *s : PageState{};
+}
 
 // orig: (none) — enhancement (controls.h)
 uint32_t controls_page_install(uint32_t parent) {
