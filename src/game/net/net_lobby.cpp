@@ -227,13 +227,14 @@ NetworkView network_look() {
 bool network_join(const std::string& id) {
     Lobby& p = lobby();
     std::string code, address;
+    HostKey key{};
     {
         std::lock_guard<std::mutex> lock(g_network_mutex);
         if (!g_network) return false;
         for (const DirectoryGame& g : g_network->games()) {
             if (g.id != id || !g.joinable()) continue;
             if (!g.code.empty()) code = g_network->join_code(g);
-            else address = g.address.to_string();
+            else address = g.address.to_string(), key = g.key;
         }
     }
     if (code.empty() && address.empty()) return false;
@@ -243,7 +244,7 @@ bool network_join(const std::string& id) {
         join_typed_code(p);
     } else {
         std::snprintf(p.address, sizeof p.address, "%s", address.c_str());
-        join_typed_address(p);
+        join_typed_address(p, key);
     }
     return true;
 }
@@ -280,7 +281,8 @@ void open_now(Lobby& p) {
 }
 }  // namespace
 // "Join address": the address in p.address
-void join_typed_address(Lobby& p) {
+void join_typed_address(Lobby& p, const std::optional<HostKey>& key) {
+    p.address_key = key;
     p.wait = Lobby::Wait::kNo;
     std::string err;
     const Address at = UdpTransport::resolve(p.address, kDefaultHostPort, &err);
@@ -289,7 +291,7 @@ void join_typed_address(Lobby& p) {
     } else {
         net_play_stop();
         p.lobby = std::make_unique<LobbyModel>(lobby_config(p.relay, p.drop_in));  // (drop-in as checked)
-        p.lobby->join_address(at, {p.name}, now_us());
+        p.lobby->join_address(at, {p.name}, now_us(), p.address_key);
         p.rejoin = 1;
     }
     p.ready = false;
@@ -342,7 +344,7 @@ void lobby_frame() {
             std::string err;
             const Address at = UdpTransport::resolve(p.address, kDefaultHostPort, &err);
             if (at.family == Address::Family::kNone) p.last_event = err.empty() ? "cannot resolve" : err;
-            else p.lobby->join_address(at, {p.name}, now_us());
+            else p.lobby->join_address(at, {p.name}, now_us(), p.address_key);
         }
     }
     // "Open this game": once hosting, ready and started alone; friends then join the running game (drop-in)

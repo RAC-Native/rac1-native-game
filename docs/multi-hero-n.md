@@ -1783,3 +1783,12 @@ list now stays live whole.
 
 `RAC1_MULTIHERO_KILL` takes several deaths, `;` between them; `RAC1_MULTIHERO_ITEMS_CHECK` also tells when two players name one item.
 **All of this changes the simulation with two or more heroes: every machine of a network game needs the same build.**
+
+### 23.4 What still differs between two runs: the shared random numbers
+
+With `RAC1_MULTIHERO_ANIM_TRACE`, player 1 playing the same and player 2 idle or at random: player 1's state is the same at each
+of the 2226 common frames; his joints differ while he stands. Those joints are the ones of the original's idle movements (the four
+fidgets of `sub_0020a9e8`, the glances of `hero_head_motion`, and the pick of the idle
+animation), all drawn from the game's one random seed, which the other player's shots and steps draw from too. A hero standing
+still therefore still turns his head and torso by himself, at times that change with everything else in the game.
+`RAC1_MULTIHERO_OWN_RANDOM` (testing) gives each hero update its own seed, to see whether anything else differs.

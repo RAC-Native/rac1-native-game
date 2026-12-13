@@ -687,3 +687,28 @@ direct path between them (hole punching) and uses the relay only if that fails.
 `RAC1_NET_AUTO=join:<code>` or `join:<code>@<relay>[:port]` joins a known code. With `RAC1_NET_PUNCH=0` on either side the
 pair stays relayed (on one PC punching otherwise finds the direct path at once); real NATs are covered by rac-engine's
 tests (`net_punch`: simulated NAT pairs, online.md 9.15; `net_lobby`: punching on and off, 9.24).
+
+## 10. The online list (a RAC Native Network server)
+
+Games open to everyone, kept by a [RAC Native Network](https://github.com/RAC-Native/rac-native-network) server and read with
+the engine's `rac::net::Directory` (rac-engine docs/online.md 9.26). A server keeps one list per game, so RAC1 shows RAC1's games
+only.
+
+- **The game's menus** (Single player / Multiplayer > Online): a last row says whether a game opened here is for **Friends only**
+  (joined with its code, the default) or **Public** (on the list); cross changes it, and the choice is kept. **Join** lists the
+  public games after the local network's. Without an online list (a headless run, `RAC1_NET_SERVER` empty) there is no row.
+- **The Multiplayer page**: the same choice, the list with each game's mode, level and players and why one cannot be joined
+  (another version, full), and in Settings the **Server** field. Empty is the project's server (`rac::net::kDefaultDirectory`);
+  a server with its own certificate is written with the `#sha256=...` it prints.
+- **Codes**: without a relay of the player's own, the server's is used, so codes work with no setting. A game behind the player's
+  own relay is not listed. The host's page shows the short code and copies the **full code** (`code@relay#key`): with the key
+  only this host is accepted, whoever runs the relay (online.md 9.27). A listed game always carries its host's key.
+- **Who may join**: the handshake requires `sim:<id>`, a hash of the simulation's sources made at each build
+  (cmake/sim_id.cmake). Two builds that differ refuse each other with a message, and the list marks such games.
+- **When the server is asked**: only while the list is looked at (every few seconds), a game is opened or a code without its
+  relay is joined. A game to open waits up to 5 seconds for the server's relay, then opens without it (the local network works).
+- Kept in `multiplayer.txt`: `server <address>`, `public 1`.
+- Code: net_lobby.cpp (`network_*`), mp_page.cpp, mp_menu.cpp (`online_entries`).
+- Testing on one PC: `rac-net-server --relay --port 47120`, the server with `-tls self-signed -listen 127.0.0.1:8471 -relay
+  127.0.0.1:47120`, then `RAC1_NET_SERVER=https://127.0.0.1:8471#sha256=...` and `RAC1_MP_PAGE_SCRIPT` with `public`, `private`,
+  `net-look` (logs the list) and `net:<n>` (joins its n-th game, from 0).

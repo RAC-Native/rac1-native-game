@@ -11,6 +11,7 @@
 
 #include <rac/net/directory.h>
 #include <rac/net/lobby.h>
+#include <optional>
 
 namespace rac1::mp {
 
@@ -42,6 +43,7 @@ struct Lobby {
     char server[256] = {};  // the online list's server, as typed; empty: the project's (rac::net::kDefaultDirectory)
     bool listed = false;    // this machine's open game is on the online list, for anyone to join; else friends with its code
     char address[128] = {};
+    std::optional<rac::net::HostKey> address_key;  // the host's at that address, when the online list gave it: nobody else is accepted
     int max_players = 4;
     bool lan = true, use_relay = true, pause = true, ready = false;
     bool drop_in = true;    // the sessions offer drop-in (a joiner may join a running game; RAC1_NET_DROP_IN=0: off)
@@ -68,7 +70,7 @@ extern bool g_lobby_pumped;
 // "Open this game": hosting with two heroes, drop-in, up to 4, started alone at once (friends join the running game)
 void open_this_game(Lobby& p);
 // "Join address": the address in p.address joined (drop-in as p.drop_in)
-void join_typed_address(Lobby& p);
+void join_typed_address(Lobby& p, const std::optional<rac::net::HostKey>& key = std::nullopt);
 // "Join code": the code in p.code joined
 void join_typed_code(Lobby& p);
 

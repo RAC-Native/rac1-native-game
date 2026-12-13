@@ -3542,6 +3542,15 @@ void apart_exchange(bool in) {
 void stage_hook_body(FrameStage stage, bool after);
 void stage_hook(FrameStage stage, bool after) {
     if (!after) drop_old_level();
+    // (testing: each player's hero update draws its random numbers from a seed of his own and the frame's, so that what
+    // another player does, whose shots and idle movements draw from the same one, does not change them: multi-hero-n.md 23.4)
+    static const bool own_random = std::getenv("RAC1_MULTIHERO_OWN_RANDOM") != nullptr;
+    if (own_random && stage == FrameStage::Hero) {
+        static uint32_t s_shared = 0;
+        const uint32_t at = lwu(0x0012f76cu) + 0x58;  // (_impure_ptr's rand seed: libc.cpp)
+        if (after) sw(at, s_shared);
+        else s_shared = lwu(at), sw(at, (static_cast<uint32_t>(g.game_frame) * 8u + static_cast<uint32_t>(g_frame_player)) * 2654435761u);
+    }
     if (stage != FrameStage::Render) return stage_hook_body(stage, after);
     using clock = std::chrono::steady_clock;
     const auto t0 = clock::now();

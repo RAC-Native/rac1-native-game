@@ -1101,7 +1101,7 @@ void page_draw() {
         // join with a code (a relay's game) or an address
         ImGui::TextUnformatted(txt(Txt::kJoinWithCode));
         ImGui::SetNextItemWidth(w * 0.65f);
-        ImGui::InputTextWithHint("##mp_code", "K7QM-2XA", p.code, sizeof p.code, ImGuiInputTextFlags_CharsUppercase);
+        ImGui::InputTextWithHint("##mp_code", "K7QM-2XA", p.code, sizeof p.code);  // (not made upper case: a full code's key has both)
         ImGui::SameLine();
         if (ImGui::Button((std::string(txt(Txt::kJoin)) + "##code").c_str(), ImVec2(-1, 0)) && p.code[0] != 0) do_join_code(p.code);
         ImGui::SetNextItemWidth(w * 0.65f);
@@ -1178,8 +1178,13 @@ void page_draw() {
         }
     } else {
         if (l.is_host()) {
-            const std::string code = p.server[0] != 0 ? l.full_code() : l.code();  // (another server's code names its relay)
-            if (!code.empty()) ImGui::Text(txt(Txt::kCode), code.c_str());
+            const std::string code = l.code();
+            if (!code.empty()) {
+                ImGui::Text(txt(Txt::kCode), code.c_str());
+                // (the full code, with the relay and this host's key: whoever joins with it reaches this host and no other)
+                if (ImGui::SmallButton((std::string(txt(Txt::kCopyCode)) + "##copy").c_str())) ImGui::SetClipboardText(l.full_code().c_str());
+                ImGui::TextWrapped("%s", txt(Txt::kCopyCodeHelp));
+            }
             else if (p.lan) ImGui::Text(txt(Txt::kOnLan), static_cast<unsigned>(kDefaultHostPort));
             if (p.listed) {
                 const NetworkView net = network_look();
