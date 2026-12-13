@@ -56,6 +56,7 @@ bool g_frame_draw_at_once = false;
 // (host) local split screen (frame_stages.h); one view unless a dev tool sets it
 SplitViewHook g_split_view_hook = nullptr;
 int g_split_views = 0;
+bool g_split_par_ok = false;  // (host) the views may be drawn beside the game's next one: a local split screen (orig_main.cpp split_par)
 void (*g_hud_draw_hook)(bool begin) = nullptr;
 bool (*g_menu_leave_hook)() = nullptr;
 // (host) a local split screen's pause menus, one for each player (net/players.cpp): after the frame's menu update; what view v

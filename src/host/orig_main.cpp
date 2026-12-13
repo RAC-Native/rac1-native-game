@@ -227,6 +227,7 @@ int advanced_audio_channels();  // advanced.cpp: Options > Sound's 5.1 / 7.1 (th
 extern void (*g_advanced_audio_reopen)(int channels);
 extern int (*g_split_menu_kind_hook)(int view);  // (game_frame.cpp)
 extern bool (*g_split_menu_layer_hook)(int view, bool begin);
+extern bool g_split_par_ok;  // (a local split screen, not the network's)
 bool advanced_audio_hp();  // advanced.cpp: Options > Sound's Mix: High Precision
 extern void (*g_advanced_audio_mix)(bool hp);
 bool exit_menu_take();  // exit_menu.cpp: the main menu's Exit confirmed (once)
@@ -3695,6 +3696,7 @@ int main(int argc, char** argv) {
         // state is the same word for word. Never in a deterministic headless run (no pipelined frame there), nor for a frame the
         // game runs in a blocking loop, a level's exit or load, the boot, the debug menu open (its tabs write the game's memory)
         bool overlap = false;
+        bool split_par = false;  // (local split screen: each extra view's drawing by the game on the game thread, beside the host's of the view before)
         {
             static const int gt_env = std::getenv("RAC1_GAME_THREAD") != nullptr ? std::atoi(std::getenv("RAC1_GAME_THREAD")) : -1;
             bool gt = gt_env != 0;
@@ -3708,6 +3710,11 @@ int main(int argc, char** argv) {
             // (testing: RAC1_GAME_THREAD=2 also in a deterministic headless run with RAC1_PIPELINE=1 - its RAM hashes against =0's)
             overlap = gt && pipeline && have_pend && steps > 0 && running && (!headless || realtime_test || gt_env >= 2) && !host_paused && !menu_open && !exiting &&
                       !boot_active() && !ee_thread_suspended() && fb_w > 0 && fb_h > 0 && !(headless && test_zero_fb(frame)) && pend.level == lw(0x0015ed84);
+            // (as the overlap above: not beside a blocking loop, an exit or a load, the boot, the debug menu. Headless only when asked:
+            // RAC1_MULTIHERO_SPLIT_PAR=1; 0 draws the views in a row, to compare)
+            static const int par_env = std::getenv("RAC1_MULTIHERO_SPLIT_PAR") != nullptr ? std::atoi(std::getenv("RAC1_MULTIHERO_SPLIT_PAR")) : -1;
+            split_par = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && rac1::g_split_par_ok && (par_env >= 0 ? par_env != 0 : pipeline && gt) &&
+                        !pipe_testing && running && !host_paused && !menu_open && !exiting && !boot_active() && !ee_thread_suspended();
         }
         // (the pads' devices read here, on the main thread, for each game frame the game thread runs: GLFW's input is the main thread's)
         if (overlap && !headless) pad_presample(window, steps);
@@ -5213,7 +5220,8 @@ int main(int argc, char** argv) {
         const auto prep_t0 = std::chrono::steady_clock::now();
         rac1::frame_picture(true, 1);
         rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
-        prepare(cur, pipelined_ok);
+        split_par = split_par && !exiting && !ee_thread_suspended();  // (the update may have changed them)
+        prepare(cur, pipelined_ok || split_par);
         if (g_frame_extrap && overlap) {  // (the frame extrapolation's budget: the prepare that follows the carried pictures)
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prep_t0).count();
             g_extrap.cpu_prepare.add(ms);
@@ -5243,7 +5251,47 @@ int main(int argc, char** argv) {
                 static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
                 g_split_scale = s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : 1.0f;
             }
-            draw(cur);
+            // an extra view drawn by the game (its packets and the MRP's notes), after the view before it was prepared
+            // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
+            // and chained notes, the shadows' capture start empty and the moby scene is decoded after it. Without that the
+            // views' notes piled up on the frame's: from the third view on the world's notes named a buffer the view had
+            // overwritten, the MRP world fell back to walking the chain and hung in particles_vu1, multi-hero-n.md 12.8)
+            // (and the game's own projection back first, as before an update: the frame's prepare widened it in EE
+            // memory, and the view's render_frame then computed player 1's view block (render_view_setup, which the
+            // simulation reads) from the widened projection: the runs parted from the unsplit one, 12.8. The view's
+            // prepare widens it again)
+            auto split_game_draw = [&](int v) {
+                render_view_projection_undo();
+                mrp_shadows_begin_frame(g_split_shadows_on);
+                mrp_scene_begin_frame();
+                rac1::mrpw::scene_begin_update();
+                const bool drawn = rac1::g_split_view_hook(v, true);
+                mrp_scene_end_frame();
+                return drawn;
+            };
+            // (split_par: view v's picture drawn from what its prepare took, as a pipelined frame's, while the game thread draws
+            // view v + 1 in EE memory: multi-hero-n.md 22. `split_next`: that view was drawn)
+            static uint64_t s_split_frame = ~0ull;
+            const bool par = split && split_par && game_frame != s_split_frame && mrp_world_pending();
+            bool split_next = false;
+            auto split_draw_beside = [&](FrameDraw& fd, int next) {
+                const bool more = next <= std::min(rac1::g_split_views, 4);
+                split_next = false;
+                if (more) rac1::game_thread::run_async([&split_next, &split_game_draw, next] { split_next = split_game_draw(next); });
+                g_draw_from_snapshot = true;
+                rac1::ee_copy_use(true);
+                draw(fd);
+                rac1::ee_copy_use(false);
+                g_draw_from_snapshot = false;
+                if (more) rac1::game_thread::finish();
+            };
+            if (par) {
+                static bool s_said = false;
+                if (!s_said) std::printf("[orig] split screen: the views drawn beside the game's drawing of the next (game frame %llu)\n", static_cast<unsigned long long>(game_frame));
+                s_said = true;
+                split_draw_beside(cur, 2);
+            }
+            else draw(cur);
             presented = true;
             if (split || split_menu) {
                 const int views = std::min(rac1::g_split_views, 4);
@@ -5253,7 +5301,6 @@ int main(int argc, char** argv) {
                 // frames give, redraws view 1 and keeps the other parts. Their drawing again over the same game frame
                 // flips the packet buffers and runs render_frame with no update between: the networked split's runs hung
                 // the renderer, VU1 fed garbage, multi-hero-n.md 13.4)
-                static uint64_t s_split_frame = ~0ull;
                 const bool fresh = split_menu || game_frame != s_split_frame;
                 if (split) s_split_frame = game_frame;
                 g_split.begin(win_w, win_h, fresh);
@@ -5296,25 +5343,21 @@ int main(int argc, char** argv) {
                 }
                 g_split_menu_view = 0;
                 for (int v = 2; v <= views && fresh && split; ++v) {
-                    // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
-                    // and chained notes, the shadows' capture start empty and the moby scene is decoded after it. Without that the
-                    // views' notes piled up on the frame's: from the third view on the world's notes named a buffer the view had
-                    // overwritten, the MRP world fell back to walking the chain and hung in particles_vu1, multi-hero-n.md 12.8)
-                    // (and the game's own projection back first, as before an update: the frame's prepare widened it in EE
-                    // memory, and the view's render_frame then computed player 1's view block (render_view_setup, which the
-                    // simulation reads) from the widened projection: the runs parted from the unsplit one, 12.8. The view's
-                    // prepare widens it again)
-                    render_view_projection_undo();
-                    mrp_shadows_begin_frame(g_split_shadows_on);
-                    mrp_scene_begin_frame();
-                    rac1::mrpw::scene_begin_update();
-                    const bool drawn = rac1::g_split_view_hook(v, true);
-                    mrp_scene_end_frame();
+                    const bool drawn = par ? split_next : split_game_draw(v);
+                    if (par && !drawn) {  // (no such view now: its part stays dark; the next one's turn, with nothing to draw beside it)
+                        if (v < views) split_next = split_game_draw(v + 1);
+                        continue;
+                    }
                     if (!drawn) continue;  // (no such view now: its part stays dark)
-                    prepare(split_fd, false);
-                    draw(split_fd);
+                    prepare(split_fd, par);
+                    if (par) {  // (all its drawing reads is taken: the view's bytes out before the next one's)
+                        rac1::g_split_view_hook(v, false);
+                        split_draw_beside(split_fd, v + 1);
+                    } else {
+                        draw(split_fd);
+                    }
                     g_split.take(v, views, split_fd.w, split_fd.h);
-                    rac1::g_split_view_hook(v, false);
+                    if (!par) rac1::g_split_view_hook(v, false);
                 }
                 if (split) rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
                 g_split.put();

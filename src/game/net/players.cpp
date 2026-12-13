@@ -85,6 +85,7 @@ extern void (*g_jet_spawn_hook)(uint32_t m);                       // ovl_26_2a.
 extern void (*g_draw_callback_hook)(uint32_t arg, bool begin);  // render_passes.cpp
 extern bool g_menu_other_step;  // pause_menu.cpp: a menu's update that is not the frame's (no sound frame of its own)
 extern void (*g_menu_updated_hook)();                         // game_frame.cpp, these three
+extern bool g_split_par_ok;
 extern int (*g_split_menu_kind_hook)(int view);
 extern bool (*g_split_menu_layer_hook)(int view, bool begin);
 extern bool (*g_menu_guest_hook)();                                // pause_menu.cpp
@@ -2613,10 +2614,13 @@ void split_undo_put_back() {
         const uint32_t base = g_split_undo.pages[i] * 4096;
         const uint8_t* b = g_split_undo.before.data() + i * 4096;
         const uint8_t* a = g_split_undo.after.data() + i * 4096;
-        for (uint32_t k = 0; k < 4096; ++k) {
-            if (b[k] == a[k] || now[base + k] != a[k]) continue;
-            sb(base + k, b[k]);
-            ++g_split_undone;
+        for (uint32_t w = 0; w < 4096; w += 64) {  // (most of a page is as it was)
+            if (std::memcmp(b + w, a + w, 64) == 0) continue;
+            for (uint32_t k = w; k < w + 64; ++k) {
+                if (b[k] == a[k] || now[base + k] != a[k]) continue;
+                sb(base + k, b[k]);
+                ++g_split_undone;
+            }
         }
     }
     const uint8_t* spr_now = ee_get_scratchpad_base();
@@ -3565,8 +3569,8 @@ void players_frame(unsigned long long game_frame) {
                 if (const char* la = std::getenv("RAC1_MULTIHERO_SPLIT_LAYOUT")) rac1::g_split_layout = std::atoi(la);  // (testing: 0 side by side, 1 top and bottom, 2 quarters)
                 rac1::g_split_view_hook = split_view_hook;
                 rac1::g_frame_draw_at_once = true;  // (no pipelined frame: every view drawn at once)
+                rac1::g_split_par_ok = true;
                 if (std::getenv("RAC1_MULTIHERO_ISOLATE") == nullptr) g.isolate = true;
-                if (g_host_frames) g_host_frames(false);  // (the views' drawings run on the main thread, after the game frame)
                 if (const char* sh = std::getenv("RAC1_MULTIHERO_SPLIT_HUD")) g_split_hud = std::atoi(sh) != 0;
                 g.view = 1;
             }
@@ -3822,8 +3826,8 @@ void players_local(int players, int layout) {
     rac1::g_split_views = players;
     rac1::g_split_view_hook = split_view_hook;
     rac1::g_frame_draw_at_once = true;  // (no pipelined frame: every view drawn at once)
+    rac1::g_split_par_ok = true;
     g.isolate = true;
-    if (g_host_frames) g_host_frames(false);  // (the views' drawings on the main thread, after the game frame)
     g_split_hud = true;
     g.view = 1;
     g.hud_player = 1;
@@ -3894,6 +3898,7 @@ void players_net_split(const std::vector<int>& players) {
     rac1::g_split_views = static_cast<int>(g.split_list.size());
     rac1::g_split_view_hook = split_view_hook;
     rac1::g_frame_draw_at_once = true;
+    rac1::g_split_par_ok = false;
     if (g_host_frames) g_host_frames(false);
     g_split_hud = true;
     if (const char* sh = std::getenv("RAC1_MULTIHERO_SPLIT_HUD")) g_split_hud = std::atoi(sh) != 0;

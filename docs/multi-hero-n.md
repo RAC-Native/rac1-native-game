@@ -1694,3 +1694,32 @@ and the GPU hung (a crash on the CPU device). `frame_uploaded` (mrp_moby_rendere
 Testing: `RAC1_MULTIHERO_MENUS_CHECK=1` says the pages the journal missed and what a closed menu leaves changed outside the live
 ranges; `RAC1_MULTIHERO_ITEMS_CHECK=1` the mobys drawn from an item buffer that holds another class; `RAC1_MULTIHERO_MENUS=one`
 is the mirrored menu of before.
+
+## 22. The views' frame rate (13 December)
+
+Alone, a window draws each frame beside the next one's update (the pipelined frame and the game thread). With a split screen
+every view is drawn at once, so the same work ran in a row: the update, view 1's scene and draw, view 2's drawing by the game, its
+scene and draw. The processor is the limit, not the GPU: half the window (640x480) takes as long as 1920x1080.
+
+### 22.1 A view drawn beside the game's drawing of the next
+
+View v is prepared as a pipelined frame is (all its drawing reads is taken then), its bytes put back, and it is drawn from that
+while the game thread runs `split_view_hook` for view v + 1 (`split_game_draw`, `split_draw_beside`, orig_main.cpp). The EE work is the
+same, in the same order, and no latency is added. Only a local split screen (`g_split_par_ok`): not over the network, nor
+beside a blocking loop, a level's exit or load, the boot, the debug menu open. The pause menus' views stay in a row.
+
+The local split screen no longer turns off "Game update on its own thread": nothing overlaps the update there
+(`g_frame_draw_at_once`), and the setting stayed off afterwards for a game alone.
+
+`RAC1_MULTIHERO_SPLIT_PAR`: 0 in a row, 1 beside, also headless (by default as the window's settings; headless: in a row).
+
+The put-back compares 64 bytes at a time before it looks at each byte.
+
+Checked, in a row against beside: 1500 frames with the players walking and attacking, 10 pictures and the RAM hashes of every frame
+the same, with two views (Veldin), three (level 8, with a scene) and four (level 3), the modern lighting, shadows, particles, grass
+and occlusion off and on (two and four views), OpenGL. `RAC1_DRAW_MEM_CHECK` found no read of the live memory. The pause menus'
+random runs with two, three and four players in Vulkan on the NVIDIA, and with two in OpenGL: no crash. In a window (a private X server, Vulkan on the
+CPU) the new path is taken by default.
+
+Two views on the iGPU, OpenGL, 1920x1080, Veldin, uncapped, the machine busy with other runs: 23.1 and 26.1 ms a frame in a row, 17.8
+and 19.2 beside. To be measured again on a quiet machine, and in Vulkan.
