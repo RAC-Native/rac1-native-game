@@ -20,6 +20,8 @@
 
 namespace rac1 {
 
+void (*g_particles_observer)(uint32_t list, uint32_t count) = nullptr;  // orig: (host)
+
 namespace {
 
 constexpr uint32_t SPR = 0x70000000u;
@@ -266,6 +268,7 @@ void particles_draw() {
     }
     sh(list, 0);
     const uint32_t end = list;
+    if (g_particles_observer != nullptr) g_particles_observer(SPR, (end - SPR) / 2);  // (host)
     uint32_t t6 = SPR;
     t8 = SPR + 0x1000;
     if (t6 == end) return;

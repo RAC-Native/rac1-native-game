@@ -18,6 +18,9 @@
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 #include <runtime/vu/vu1.h>
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 
 #include <glad/glad.h>
 
@@ -1183,7 +1186,7 @@ void verify_vertex(const FrameNote& fn, const View& V, double X, double Y, doubl
 
 // the frame's work in the primitives' order: a run of the 2D's (gs_draw from..to: mrp_2d), of the MRP's effects' batches, or of
 // VU1 program 7's surfaces' batches (kMrpFxVu7)
-enum : int { kStepGs = 0, kStepFx = 1, kStepVu7 = 2 };
+enum : int { kStepGs = 0, kStepFx = 1, kStepVu7 = 2, kStepEngine = 3 };  // (the last: the particles, drawn by the engine)
 struct Step {
     int kind = kStepGs;
     size_t from = 0, to = 0;  // primitives (gs) or batches (MRP)
@@ -2192,6 +2195,51 @@ namespace {
 int g_pass = 0;
 // a program-7 batch's primitive (type 9) whose surface writes Z: the levels' seas, lava, sand (drawn before the ambient particles)
 bool z_surface(const gs::Primitive& p) { return p.type == 9 && field(p.st.test, 16, 1) != 0 && field(p.st.zbuf, 32, 1) == 0; }
+
+#ifdef RAC1_HAS_NATIVE_WORLD
+// The frame's particles, the engine's to draw (src/native/world_adapter.h)
+struct EngineParticles {
+    bool draws = false, checks = false, widened = false;
+};
+// orig: (host) `plain`: a picture the engine can draw. Not its to draw: those of two passes, or some hidden (our rain and snow for them)
+EngineParticles engine_particles(const std::vector<gs::Primitive>& prims, size_t from, size_t to, bool plain) {
+    EngineParticles e;
+    if (!plain || g_pass == 1 || !vk::is_active() || !native_world::drawing()) return e;
+    const gs::Primitive* first = nullptr;
+    for (size_t pi = from; pi < to; ++pi) {
+        const gs::Primitive& p = prims[pi];
+        if (p.fx != kMrpFxParticles || p.sub == 2 || p.fx_id >= g_frame.notes.size() || (p.type != 3 && p.type != 6 && p.type != 1)) continue;
+        if (first == nullptr) first = &p;
+        else if (p.fx_id != first->fx_id || p.sub != first->sub) return e;
+        if (g_ambient_particles > 0 && mrp_particles_hide_fx(kMrpFxParticles, p.st.tex0, p.type)) return e;
+    }
+    if (first == nullptr) return e;
+    e.widened = first->sub == 1;
+    const bool ready = native_world::particles_ready(e.widened);
+    e.checks = ready && native_world::checking_particles();
+    e.draws = ready && !native_world::particles_are_the_games();
+    return e;
+}
+// orig: (host) a particle's primitive for the check
+native_world::ParticlePrim checked_particle(const gs::Primitive& p, const View& V) {
+    native_world::ParticlePrim o;
+    const gs::DrawState& st = p.st;
+    const double ox = static_cast<double>(field(st.xyoffset, 0, 16)) / 16.0, oy = static_cast<double>(field(st.xyoffset, 32, 16)) / 16.0;
+    o.corners = p.type == 3 ? 3 : 2;
+    for (int i = 0; i < o.corners; ++i) {
+        const gs::Vertex& a = p.v[static_cast<size_t>(i)];
+        const glm::dvec4 w = world_of(V, static_cast<double>(a.x) + ox, static_cast<double>(a.y) + oy, static_cast<double>(a.z));
+        for (int l = 0; l < 3; ++l) o.at[i][l] = static_cast<float>(w[l] / w.w);
+        const float q = a.q != 0.0f ? a.q : 1.0f;
+        o.uv[i][0] = a.s / q, o.uv[i][1] = a.t / q;
+        o.rgba[i][0] = a.r, o.rgba[i][1] = a.g, o.rgba[i][2] = a.b, o.rgba[i][3] = a.a;
+    }
+    o.alpha = static_cast<uint32_t>(st.alpha), o.test = static_cast<uint32_t>(st.test), o.prim = static_cast<uint32_t>(st.prim), o.clamp = static_cast<uint32_t>(st.clamp);
+    o.writes_z = field(st.zbuf, 32, 1) == 0;
+    o.texels = p.tex != nullptr ? &p.tex->px : nullptr;
+    return o;
+}
+#endif
 }  // namespace
 
 // orig: (host) see mrp_fx.h
@@ -2244,6 +2292,10 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     const bool vu_mode = g_mrp_world_projection != 0;
     g_v7_depth = render_gs_depth(g_v7_da, g_v7_db);
     uint64_t env_xyoff = 0;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    const EngineParticles engine = engine_particles(prims, from, to, vp != nullptr && !vu_mode && g_render_shade == 0);
+    std::vector<native_world::ParticlePrim> checked;
+#endif
     // the run in progress: kStepGs from gs_from, or an MRP step (its batches from g_steps.back().from)
     int run = kStepGs;
     size_t gs_from = from;
@@ -2252,11 +2304,13 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         if (run == kStepGs) {
             if (pi > gs_from) g_steps.push_back(Step{kStepGs, gs_from, pi});
         } else {
-            g_steps.back().to = run == kStepFx ? g_batches.size() : g_b7.size();
+            g_steps.back().to = run == kStepEngine ? 0 : run == kStepFx ? g_batches.size() : g_b7.size();
         }
         run = kind;
         if (kind == kStepGs) {
             gs_from = pi;
+        } else if (kind == kStepEngine) {
+            g_steps.push_back(Step{kStepEngine, 0, 0});
         } else if (kind == kStepFx) {
             g_steps.push_back(Step{kStepFx, g_batches.size(), g_batches.size()});
             g_batches.push_back(Batch{});  // (a new step starts a new batch)
@@ -2295,6 +2349,13 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         // (the game's rain / snow, where our ambient particles replace it: not drawn - the game made it as ever)
         if (g_ambient_particles > 0 && mrp_particles_hide_fx(fn.kind, st.tex0, p.type)) continue;
         const bool tme = field(st.prim, 4, 1) != 0, fst = field(st.prim, 8, 1) != 0;
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (fn.kind == kMrpFxParticles && engine.draws) {  // (all of them at the first one's place)
+            switch_to(kStepEngine, pi);
+            continue;
+        }
+        if (fn.kind == kMrpFxParticles && engine.checks) checked.push_back(checked_particle(p, V));
+#endif
         int layer = 0, tw = 1, th = 1;
         if (tme) {
             if (p.tex == nullptr) continue;
@@ -2394,6 +2455,9 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     }
     switch_to(kStepGs, to);  // (the run in progress closed)
     if (gs_from < to) g_steps.push_back(Step{kStepGs, gs_from, to});
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (!checked.empty()) native_world::check_particles(engine.widened, checked);
+#endif
     const auto t1 = clock::now();
     g_st.ms_build += std::chrono::duration<double, std::milli>(t1 - t0).count();
     if (g_env_debug && g_st.frames % 60 == 1)
@@ -2436,6 +2500,12 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
             continue;
         }
         if (g_env_hide) continue;  // (testing)
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (sp.kind == kStepEngine) {
+            native_world::draw_particles(engine.widened, vp->x, vp->y, vp->w, vp->h);
+            continue;
+        }
+#endif
         if (sp.kind == kStepVu7) {  // program 7's surfaces
             if (g_v7.empty() || sp.from >= sp.to) continue;
             RAC1_PROF_ZONE(kSeas);

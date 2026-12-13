@@ -40,6 +40,26 @@ bool sky_ready();
 // orig: (host) the world into the target in force, after the game's sky or with its own. False: not drawn, the game's to draw
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour);
 
+// ---- the particles (src/native/effect_reader.h) ----
+// RAC1_NATIVE_PARTICLES=0: the game draws them; =check: it does, and what the engine would draw is compared corner by corner
+// orig: (host) whether draw_particles() would draw this frame's, the game's own or (`widened`) those of its pass for a wider view
+bool particles_ready(bool widened);
+// orig: (host) into the target in force, over what is there. False: not drawn
+bool draw_particles(bool widened, int x, int y, int w, int h);
+// a triangle or a line as the game's renderer has it
+struct ParticlePrim {
+    int corners = 3;
+    float at[3][3];   // in the world
+    float uv[3][2];
+    uint8_t rgba[3][4];
+    uint32_t alpha = 0, test = 0, prim = 0, clamp = 0;  // the GS's registers (ALPHA's, CLAMP's, TEST's low bits)
+    bool writes_z = false;
+    const std::vector<uint32_t>* texels = nullptr;  // (alpha 0x80 = 1)
+};
+bool checking_particles();
+bool particles_are_the_games();  // (=check)
+void check_particles(bool widened, const std::vector<ParticlePrim>& prims);
+
 // ---- the mobys, as the game's renderer has them when it draws them (src/game/render/mrp_moby_renderer.cpp fills it) ----
 struct MobyVertex {
     float pos[3];
