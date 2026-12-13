@@ -4,8 +4,8 @@
 //
 // RAC1_NATIVE_WORLD=check with RAC1_NATIVE_WORLD_AT=f1,f2,..: at those game frames the level's terrain, ties and shrubs are drawn
 // twice into pictures of their own, by the game's world renderer (without the sky) and by the engine's, from the same camera:
-// native_world_<f>_game.ppm, native_world_<f>_engine.ppm and a line with how far apart they are. Nothing is drawn into the game's
-// frame and nothing of the game's state is written. Vulkan only.
+// native_world_<f>_game.ppm, native_world_<f>_engine.ppm and a line with how far apart they are; the mobys too, alone, into
+// native_mobys_<f>_*.ppm (rac/scene/object_renderer.h). Nothing is drawn into the game's frame and nothing of the game's state is written. Vulkan only.
 #include <formats/moby_mrp.h>
 #include <formats/world_mrp.h>
 
@@ -26,5 +26,45 @@ bool captured();
 // orig: (host) inside the frame's drawing: `game_draw` draws the game's world into the target in force, a picture of `w` x `h`;
 // `view_proj`: its world to clip (column by column); `fog_colour`: FOGCOL
 void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const std::function<void()>& game_draw);
+
+
+// ---- the mobys, as the game's renderer has them when it draws them (src/game/render/mrp_moby_renderer.cpp fills it) ----
+struct MobyVertex {
+    float pos[3];
+    float normal[3];
+    float u, v;
+    uint32_t rgba;
+    uint8_t joint[3], joints;  // how many of them (0: no matrix found, not drawn)
+    float weight[3];
+};
+struct MobyRun {  // triangles of one texture
+    uint32_t first_index = 0, count = 0;
+    int texture = -1;  // the game's level texture; -1: none (white)
+    bool repeat_u = false, repeat_v = false, linear = true;
+    bool texture_alpha = true;  // (TCC)
+    bool tinted = false;
+    uint32_t function = 0;      // (TFX: 0 modulate)
+};
+struct Moby {
+    uint32_t moby = 0;          // its address
+    int o_class = 0;
+    const void* model = nullptr;  // the same for two of the same class
+    float world[16];            // column by column
+    uint32_t joint_first = 0, joint_count = 0;
+    float light[8][4];          // the skinning record's rows (+0x40)
+    float sub[4];               // the tinted parts' colour
+    float centre[3], radius = 0;
+    uint64_t alpha = 0, test = 0;
+    std::vector<MobyRun> runs;
+};
+struct Mobys {
+    std::vector<MobyVertex> vertices;
+    const std::vector<uint32_t>* indices = nullptr;
+    const std::vector<mrp::Texture>* textures = nullptr;
+    std::vector<float> joints;  // 4 rows of 4 each
+    std::vector<Moby> mobys;
+};
+// orig: (host) inside the frame's drawing, after the world's check of the same frame (its camera and fog): the mobys alone
+void check_mobys(const Mobys& mobys, int w, int h, const std::function<void()>& game_draw);
 
 }  // namespace rac1::native_world

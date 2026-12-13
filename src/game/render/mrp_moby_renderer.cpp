@@ -32,6 +32,9 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -3413,10 +3416,84 @@ void mrp_moby_extrap_apply() {
     if (!vk::is_active()) upload_frame();
 }
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+namespace {
+// orig: (host) RAC1_NATIVE_WORLD=check: the frame's mobys as the engine's renderer takes them (native/world_adapter.h)
+void native_mobys(native_world::Mobys& out) {
+    const Frame& F = g_frame;
+    const MrpFrame& f = mrp_scene_draw();
+    for (const GpuVertex& g : g_level.verts) {
+        native_world::MobyVertex v{};
+        const float* ta = &F.normals[2 * (g.normal & 0xff)];
+        const float* te = &F.normals[2 * (g.normal >> 8)];
+        v.normal[0] = ta[0] * te[0], v.normal[1] = ta[1] * te[0], v.normal[2] = te[1];
+        for (int i = 0; i < 3; ++i) v.pos[i] = g.pos[i], v.joint[i] = g.joint[i], v.weight[i] = static_cast<float>(g.weight[i]) / 256.0f;
+        v.joints = g.n;
+        v.u = static_cast<float>(g.uv[0]) / 4096.0f, v.v = static_cast<float>(g.uv[1]) / 4096.0f;
+        std::memcpy(&v.rgba, g.rgba, 4);
+        out.vertices.push_back(v);
+    }
+    out.indices = &g_level.indices;
+    out.textures = &g_level.textures;
+    for (const MrpMat4& j : F.joints_all)
+        for (const MrpVec4& r : j.r) out.joints.insert(out.joints.end(), {r.x, r.y, r.z, r.w});
+    // (as build_frame goes over them: the texture in force carries on from part to part)
+    PrimInfo cur;
+    cur.word = 1;
+    uint32_t last = ~0u;
+    for (const Frame::PartRef& ref : F.refs) {
+        const MrpMoby& m = f.mobys[ref.moby];
+        const PacketGpu& pg = ref.cls->packets[ref.packet];
+        if (m.rt || F.part_own[ref.part] != 0) continue;
+        if (ref.moby != last) {
+            last = ref.moby;
+            native_world::Moby& o = out.mobys.emplace_back();
+            o.moby = m.moby;
+            o.o_class = m.class_id;
+            o.model = ref.cls;
+            std::memcpy(o.world, glm::value_ptr(F.part_w[ref.part]), sizeof o.world);
+            o.joint_first = m.joint_first;
+            o.joint_count = m.joint_count;
+            std::memcpy(o.light, F.parts[ref.part].light, sizeof o.light);
+            std::memcpy(o.sub, F.parts[ref.part].sub, sizeof o.sub);
+            for (int i = 0; i < 3; ++i) o.centre[i] = F.part_pos[ref.part][i];
+            o.radius = F.part_rad[ref.part];
+            o.alpha = ref.alpha;
+            o.test = ref.test;
+        }
+        for (const Run& run : pg.runs) {
+            const PrimInfo& pi = run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size() ? pg.prims[static_cast<size_t>(run.prim)] : cur;
+            native_world::MobyRun r;
+            r.first_index = run.first_index;
+            r.count = run.count;
+            if ((pi.word & 1) == 0 && pi.bucket >= 0) r.texture = g_level.buckets[static_cast<size_t>(pi.bucket)].textures[pi.layer];
+            r.repeat_u = (pi.sampler & 4) != 0;
+            r.repeat_v = (pi.sampler & 8) != 0;
+            r.linear = (pi.sampler & 1) != 0;
+            r.texture_alpha = (pi.word >> 3 & 1) != 0;
+            r.tinted = ref.tint;
+            r.function = pi.word >> 1 & 3;
+            out.mobys.back().runs.push_back(r);
+        }
+        if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur = pg.prims[static_cast<size_t>(pg.last_prim)];
+    }
+}
+}  // namespace
+#endif
+
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
     if (!g_frame.active) return;
     prepare_frame(vp);
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (native_world::wanted() && vp != nullptr && g_frame.mode == 0) {  // (pictures of their own, the frame as it would be)
+        native_world::Mobys mobys;
+        native_mobys(mobys);
+        gs::Viewport own = *vp;
+        own.x = own.y = 0;
+        native_world::check_mobys(mobys, vp->w, vp->h, [&] { draw_batches(vp->w, vp->h, &own, true); });
+    }
+#endif
     const double t0 = now_ms();
     if (vp != nullptr) {  // (the world's viewport: the frame's rectangle in the window)
         if (vk::is_active()) vk::set_viewport(vp->x, vp->y, vp->w, vp->h);
