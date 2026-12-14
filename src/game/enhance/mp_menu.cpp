@@ -45,7 +45,7 @@ namespace {
 MpMenuHooks g_hooks;
 
 // the pages
-enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_START, P_LOBBY, P_KEYS, P_COUNT };
+enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_START, P_LOBBY, P_KEYS, P_SETTINGS, P_COUNT };
 constexpr uint32_t MPM = 0x000da000u;
 constexpr uint32_t MPM_END = 0x000df000u;  // (the level mods' block)
 constexpr uint32_t PAGE_SIZE = 0x200;          // a page: +0 the page, +0x90 title, +0xe0 list, +0x130 help label, +0x180 picture
@@ -88,6 +88,7 @@ enum : int32_t {
     I_LTITLE, I_LROW, I_LHELP = I_LROW + 5,                 // (the Lobby page's: g_lobby)
     I_NOTE, I_HELP_NOTE,                                    // (the Join page's row while it has no game: g_note)
     I_KTITLE, I_KTEXT, I_KROW, I_KHELP = I_KROW + 4,        // (the on-screen keyboard's: g_keys)
+    I_STITLE, I_SROW, I_SHELP = I_SROW + 3, I_SEND = I_SHELP + 2,  // (the Settings page's: g_set)
     I_COUNT
 };
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
@@ -213,7 +214,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
 // Each text's place: as long as its longest language, 16 bytes at least (they filled the block at 0xa0 each)
 constexpr uint32_t text_size(int32_t k) {
     if (k >= I_STATIC_COUNT) {
-        if (k == I_PHELP || k == I_LHELP || k == I_HELP_NOTE || k == I_KHELP) return STRING_SIZE;
+        if (k == I_PHELP || k == I_LHELP || k == I_HELP_NOTE || k == I_KHELP || (k >= I_SHELP && k <= I_SEND)) return STRING_SIZE;
         if (k >= I_DYN + 3 && k < I_PDYN) return STRING_SIZE;  // (the shared pause rows' helps)
         return 0x40;
     }
@@ -255,6 +256,8 @@ int32_t g_join_kinds[MAX_ENTRIES] = {};
 char g_note[64] = {}, g_note_help[160] = {};  // (the Join page's row while it has no game)
 bool g_noted = false;
 MpLobbyView g_lobby;               // (the Lobby page as last read)
+char g_set[4][64] = {}, g_set_help[3][160] = {};  // (the Settings page: its title and rows, their helps)
+int32_t g_keys_what = 0;           // (what the on-screen keyboard is for: keys_open's)
 MpKeysView g_keys;                 // (the on-screen keyboard as last read)
 uint32_t g_lobby_go = ~0u;         // (where its row 4 leads, as last made)
 uint32_t dyn_sum() {
@@ -381,9 +384,18 @@ void online_entries(int32_t sel) {
                        {I_HOST_INDEPENDENT, I_HELP_HOST_INDEPENDENT, home},
                        {I_JOIN, I_HELP_JOIN, g_built[P_JOIN] ? page_at(P_JOIN) : static_cast<uint32_t>(ROOT_PAGE)},
                        {listed == 1 ? I_PUBLIC : I_FRIENDS_ONLY, listed == 1 ? I_HELP_PUBLIC : I_HELP_FRIENDS_ONLY, 0}};
-    entries_make(P_ONLINE, o, listed >= 0 ? 5 : 4, sel);
+    Entry e[MAX_ENTRIES];
+    uint32_t c = 0;
+    for (; c < (listed >= 0 ? 5u : 4u); ++c) e[c] = o[c];
+    if (g_built[P_SETTINGS]) e[c++] = {I_STITLE, I_SHELP, page_at(P_SETTINGS)};
+    entries_make(P_ONLINE, e, c, sel);
 }
 
+// orig: (none) — enhancement: the Settings page's words, as they are now
+void settings_words() {
+    g_hooks.settings_text(-1, g_set[0], g_set_help[0]);
+    for (int32_t i = 0; i < 3; ++i) g_hooks.settings_text(i, g_set[i + 1], g_set_help[i]);
+}
 // orig: (none) — enhancement: G6, the Join page's entries: the games to join (recent, the local network's), then "Code or
 // address..." (the Multiplayer page, to type it); made again when the games change (`force`: at once)
 void join_entries(bool force) {
@@ -514,6 +526,12 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
         g_keys = MpKeysView{};
         const Entry e[] = {{I_KTEXT, I_KHELP, page_at(P_LOBBY)}};
         entries_make(P_KEYS, e, 1, 0);
+        g_built[P_SETTINGS] = false;
+        if (g_hooks.settings_text != nullptr && page_build(P_SETTINGS, I_STITLE, page_at(P_ONLINE))) {
+            settings_words();
+            const Entry s[] = {{I_SROW, I_SHELP, page_at(P_KEYS)}, {I_SROW + 1, I_SHELP + 1, page_at(P_KEYS)}, {I_SROW + 2, I_SHELP + 2, page_at(P_KEYS)}};
+            entries_make(P_SETTINGS, s, 3, 0);
+        }
     }
     const bool join_page = g_hooks.join_games != nullptr && g_hooks.join_pick != nullptr && page_build(P_JOIN, I_JOIN, page_at(P_ONLINE));
     const Entry st[] = {{I_SINGLE, I_HELP_SINGLE, home}, {I_TITLE, I_HELP_MULTI, page_at(P_MAIN)}};
@@ -533,7 +551,7 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
     entries_make(P_PLAYERS, pl, 3, 0);
     const Entry sp[] = {{I_SIDE, I_HELP_SIDE, home}, {I_STACKED, I_HELP_STACKED, home}, {I_GRID, I_HELP_GRID, home}};
     entries_make(P_SPLIT, sp, 3, 0);
-    for (uint32_t k : {P_START, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_LOBBY, P_KEYS}) {
+    for (uint32_t k : {P_START, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_LOBBY, P_KEYS, P_SETTINGS}) {
         if (!g_built[k]) continue;
         sw(page_at(k) + 5 * 4, 0x13);  // (slot 5: the root page's Updates button, held as the root leaves it: window_build)
         exit_menu_page_slot(page_at(k));
@@ -565,7 +583,11 @@ void mp_menu_list_frame(uint32_t w) {
     const uint32_t k = page_of_list(w);
     if (k == P_COUNT || !mp_menu_available()) return;
     if (k == P_JOIN) join_entries(false);
-    if (k == P_LOBBY) lobby_entries(false);
+    if (k == P_LOBBY) {
+        lobby_entries(false);
+        if ((lwu(0x0013c940u + 0x1c4) & 0x80) != 0 && lwu(OV(0x001b9cf0u) + 4) == page_at(P_LOBBY)) g_hooks.lobby_press(-2);  // (square)
+    }
+    if (k == P_SETTINGS) settings_words();
     if (k == P_CONTROLLERS) controllers_entries(false);
     if (k != P_PAUSE) return;
     const MpMenuState st = g_hooks.state();
@@ -590,10 +612,15 @@ bool mp_menu_keys_update(uint32_t w) {
     switch (g_hooks.keys_frame(pressed, &g_keys)) {
         case 1:
             std::printf("[mp] main menu: the text typed is taken\n");
+            if (g_keys_what != 0) {
+                settings_words();
+                sw(ms + 8, page_at(P_SETTINGS));
+                break;
+            }
             lobby_entries(true);
             sw(ms + 8, page_at(P_LOBBY));
             break;
-        case 2: sw(ms + 8, page_at(P_JOIN)); break;
+        case 2: sw(ms + 8, page_at(g_keys_what != 0 ? P_SETTINGS : P_JOIN)); break;
         case 3: moby_sound_start(2, 0x11, lwu(w + 0x14)); break;
         default:
             if (pressed != 0 && g_keys.rows[0][0] != 0) moby_sound_start(1, 0x11, lwu(w + 0x14));  // (the lists' move)
@@ -677,6 +704,8 @@ bool mp_menu_choice(uint32_t w) {
                 if (g_hooks.title_host != nullptr) g_hooks.title_host(sel < 0 ? 0 : sel);
                 if (g_built[P_LOBBY]) lobby_entries(true);
                 else game_start_commit();
+            } else if (sel == 5 || (sel == 4 && (g_hooks.listed == nullptr || g_hooks.listed(-1) < 0))) {
+                break;  // (Settings, a page)
             } else if (sel == 4) {
                 const int32_t on = g_hooks.listed != nullptr && g_hooks.listed(-1) == 0 ? 1 : 0;
                 if (g_hooks.listed != nullptr) g_hooks.listed(on);
@@ -699,12 +728,16 @@ bool mp_menu_choice(uint32_t w) {
                 if (g_built[P_LOBBY]) lobby_entries(true);
             } else if (g_built[P_KEYS]) {
                 std::printf("[mp] main menu: Join with a code or an address chosen: to type\n");
-                g_hooks.keys_open();
+                g_hooks.keys_open(g_keys_what = 0);
                 g_hooks.keys_frame(0, &g_keys);
             } else {
                 std::printf("[mp] main menu: Join with a code or an address chosen\n");
                 if (g_hooks.title_join != nullptr) g_hooks.title_join();
             }
+            break;
+        case P_SETTINGS:
+            g_hooks.keys_open(g_keys_what = 1 + (sel >= 0 && sel <= 2 ? sel : 0));
+            g_hooks.keys_frame(0, &g_keys);
             break;
         case P_LOBBY:
             if (sel == 4 && g_lobby_go != 0) {
@@ -780,6 +813,7 @@ uint32_t mp_menu_text(int32_t id) {
     if (static_cast<int32_t>(k) >= I_LTITLE) {  // (the Lobby page's words and the Join page's note, made by the multiplayer code)
         const char* v = k == I_LTITLE ? g_lobby.title : k == I_LHELP ? g_lobby.help : k == I_NOTE ? g_note : k == I_HELP_NOTE ? g_note_help
                         : k == I_KTITLE ? g_keys.title : k == I_KTEXT ? g_keys.text : k == I_KHELP ? g_keys.help
+                        : static_cast<int32_t>(k) >= I_SHELP ? g_set_help[k - I_SHELP] : static_cast<int32_t>(k) >= I_STITLE ? g_set[k - I_STITLE]
                         : static_cast<int32_t>(k) >= I_KROW ? g_keys.rows[k - I_KROW] : g_lobby.rows[k - I_LROW];
         std::snprintf(p, size, "%s", v[0] != 0 ? v : "-");
         return TEXT_PLACES.at[k];

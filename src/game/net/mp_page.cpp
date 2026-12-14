@@ -469,6 +469,7 @@ std::atomic<uint64_t> g_typing_until{0};  // (the field asked in the last second
 constexpr size_t kTypedMax = 120;         // (a full code or an address)
 TextPad g_pad{TextPad::Kind::kCode, "", kTypedMax};
 bool g_pad_code = true;
+int32_t g_pad_what = 0;  // (0 a game to join, 1 this player's name, 2 the online list's server, 3 the relay)
 uint64_t steady_ms() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
@@ -480,14 +481,29 @@ void pad_kind(bool code) {
     g_pad = TextPad(code ? TextPad::Kind::kCode : TextPad::Kind::kAddress, std::move(text), kTypedMax);
     g_pad_code = code;
 }
-void keys_open() {
-    pad_kind(true);
+void keys_open(int32_t what) {
+    const Lobby& p = lobby();
+    g_pad_what = what;
+    g_pad_code = false;
+    if (what == 0) pad_kind(true);
+    else if (what == 1) g_pad = TextPad(TextPad::Kind::kName, p.name, sizeof p.name - 1);
+    else if (what == 2) g_pad = TextPad(TextPad::Kind::kAddress, p.server, sizeof p.server - 1);
+    else g_pad = TextPad(TextPad::Kind::kAddress, p.relay[0] == '@' ? p.relay + 1 : p.relay, sizeof p.relay - 2);  // (its @ put by itself)
     std::lock_guard<std::mutex> lock(g_typed_mutex);
     g_typed.clear();
 }
 bool keys_take() {
-    if (!g_pad.complete()) return false;
     const std::string text = g_pad.text();
+    if (!g_pad.complete() && (g_pad_what < 2 || !text.empty())) return false;
+    if (g_pad_what != 0) {
+        Lobby& p = lobby();
+        if (g_pad_what == 1) std::snprintf(p.name, sizeof p.name, "%s", text.c_str());
+        if (g_pad_what == 2) std::snprintf(p.server, sizeof p.server, "%s", text.c_str());
+        if (g_pad_what == 3) std::snprintf(p.relay, sizeof p.relay, "%s%s", text.empty() || text[0] == '@' ? "" : "@", text.c_str());
+        prefs_write();
+        if (g_pad_what == 2) network_server_changed();
+        return true;
+    }
     SessionCode c;
     if (parse_code(text, c)) do_join_code(text.c_str());
     else do_join(text.c_str());
@@ -506,7 +522,7 @@ int32_t keys_frame(uint32_t pressed, MpKeysView* out) {
     }
     const bool keyboard = host_input::g_last_device == 2;
     if (keyboard) {
-        if (g_pad_code) pad_kind(false);  // (one field for both: which one it is, seen when it is taken)
+        if (g_pad_what == 0 && g_pad_code) pad_kind(false);  // (one field for both: which one it is, seen when it is taken)
         for (const std::string& t : typed) {
             if (result != 0) break;
             if (t == "\x08") g_pad.erase();
@@ -520,26 +536,43 @@ int32_t keys_frame(uint32_t pressed, MpKeysView* out) {
         if ((pressed & 0x4000) != 0) g_pad.move(TextPad::Move::kDown);
         if ((pressed & 0x8000) != 0) g_pad.move(TextPad::Move::kLeft);
         if ((pressed & 0x2000) != 0) g_pad.move(TextPad::Move::kRight);
-        if ((pressed & 0xc) != 0) pad_kind(!g_pad_code);
+        if ((pressed & 0xc) != 0) g_pad_what == 0 ? pad_kind(!g_pad_code) : g_pad.shift();
         else if ((pressed & 0x10) != 0) result = 2;
         else if ((pressed & 0x800) != 0) result = keys_take() ? 1 : 3;
         else if ((pressed & 0x80) != 0) g_pad.erase();
         else if ((pressed & 0x40) != 0 && !g_pad.press()) result = 3;
     }
     *out = MpKeysView{};
-    ascii_copy(out->title, sizeof out->title, menu_ascii(txt(g_pad_code ? Txt::kKeysCode : Txt::kKeysAddress)));
+    ascii_copy(out->title, sizeof out->title, menu_ascii(txt(g_pad_what == 1 ? Txt::kYourName : g_pad_what == 2 ? Txt::kServer : g_pad_what == 3 ? Txt::kRelay
+                                                                       : g_pad_code ? Txt::kKeysCode : Txt::kKeysAddress)));
     std::string shown = g_pad.text() + "_";  // (its end: the box holds about 14)
     if (shown.size() > 14) shown = ".." + shown.substr(shown.size() - 12);
     ascii_copy(out->text, sizeof out->text, shown);
     if (!keyboard) {
         const std::vector<std::string>& k = g_pad.keys();
-        for (size_t r = 0; r < k.size() && r < 4; ++r) ascii_copy(out->rows[r], sizeof out->rows[r], k[r]);
+        for (size_t r = 0; r < k.size() && r < 4; ++r) {
+            std::string row = k[r];
+            for (char& c : row)
+                if (c == ' ') c = '=';  // (the space's key, to be seen)
+            ascii_copy(out->rows[r], sizeof out->rows[r], row);
+        }
         out->row = static_cast<int32_t>(g_pad.row());
         out->column = static_cast<int32_t>(g_pad.column());
     }
-    ascii_copy(out->help, sizeof out->help, menu_ascii(txt(keyboard ? Txt::kKeysTyped : Txt::kKeysPad)));
+    ascii_copy(out->help, sizeof out->help, menu_ascii(txt(keyboard ? (g_pad_what == 0 ? Txt::kKeysTyped : Txt::kKeysEnter)
+                                                              : g_pad_what == 0 ? Txt::kKeysPad : g_pad_what == 1 ? Txt::kKeysName : Txt::kKeysField)));
     return result;
 }
+// the Settings page: what each is now, then what it is for
+void settings_text(int32_t row, char* name, char* help) {
+    const Lobby& p = lobby();
+    if (row < 0) return ascii_copy(name, 64, menu_ascii(txt(Txt::kSettings)));
+    const std::string now = row == 0 ? p.name : row == 1 ? p.server : p.relay;
+    ascii_copy(name, 64, menu_ascii(txt(row == 0 ? Txt::kYourName : row == 1 ? Txt::kServer : Txt::kRelay)));
+    ascii_copy(help, 160, menu_ascii((now.empty() ? std::string() : now.substr(0, 40) + ". ") +
+                                     txt(row == 0 ? Txt::kNameHelp : row == 1 ? Txt::kServerHelp : Txt::kRelayHelp)));
+}
+std::atomic<bool> g_copy_code{false};  // (the Lobby page's square: copied at the next page_pad, the main thread's)
 
 // ---- the main menu's Lobby page (mp_menu.cpp; docs/multiplayer-menus.md 11) ----
 unsigned long long g_lobby_seen = 0;  // (the game frame the page last asked)
@@ -574,7 +607,7 @@ void lobby_view(MpLobbyView* out) {
         // (testing: RAC1_MP_LOBBY_WAIT=<n>: no Start before n players are in, for a run whose keys cannot see the page)
         if (static const char* want = std::getenv("RAC1_MP_LOBBY_WAIT"); want != nullptr && rows < std::atoi(want)) out->go = false;
         put(out->rows[4], sizeof out->rows[4], txt(Txt::kLobbyStart));
-        if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ".");
+        if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ". " + txt(Txt::kCodeSquare));
         if (p.listed) add(std::string(txt(Txt::kPublic)) + ".");
         if (!l.relay_problem().empty()) std::snprintf(line, sizeof line, txt(Txt::kRelayProblem), l.relay_problem().c_str()), add(line);
         if (!out->go && !l.not_ready().empty()) {
@@ -606,6 +639,10 @@ void lobby_view(MpLobbyView* out) {
 void lobby_press(int32_t row) {
     Lobby& p = lobby();
     LobbyModel& l = *p.lobby;
+    if (row == -2) {
+        g_copy_code = l.is_host() && !l.code().empty();
+        return;
+    }
     if (row == -1 || (row == 4 && !l.is_host() && l.state() == LobbyState::kRunning)) {  // (his own game starts: the page is done)
         p.room = false;
         return;
@@ -706,6 +743,7 @@ const bool g_menu_hooks_set = [] {
     h.lobby = lobby_view;
     h.keys_open = keys_open;
     h.keys_frame = keys_frame;
+    h.settings_text = settings_text;
     h.lobby_press = lobby_press;
     h.listed = [](int32_t set) -> int32_t {
         prefs_read();
@@ -818,7 +856,7 @@ bool session_active() { return g_session_on.load(std::memory_order_relaxed); }
 
 bool page_typing() { return steady_ms() < g_typing_until; }
 void page_char(uint32_t c) {
-    if (!page_typing() || c <= ' ' || c >= 0x7f) return;
+    if (!page_typing() || c < ' ' || c >= 0x7f) return;
     std::lock_guard<std::mutex> lock(g_typed_mutex);
     g_typed.emplace_back(1, static_cast<char>(c));
 }
@@ -853,6 +891,11 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         g_local_cross_was = cross;
     }
     menu_choice_apply();
+    if (g_copy_code.exchange(false)) {
+        glfwSetClipboardString(nullptr, lobby().lobby->full_code().c_str());
+        std::printf("[mp] the lobby: the full code copied\n");
+        std::fflush(stdout);
+    }
     {  // (the Lobby page left on the title, by any button: the lobby with it. Not once its game is starting)
         Lobby& p = lobby();
         if (p.room && !p.starting && game_mode == -1 && g_lobby_seen != 0 && game_frame > g_lobby_seen + 60) {

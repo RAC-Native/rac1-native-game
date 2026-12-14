@@ -716,7 +716,7 @@ only.
   127.0.0.1:47120`, then `RAC1_NET_SERVER=https://127.0.0.1:8471#sha256=...` and `RAC1_MP_PAGE_SCRIPT` with `public`, `private`,
   `net-look` (logs the list) and `net:<n>` (joins its n-th game, from 0).
 
-## 11. The lobby before the game, and no page outside the game's menus (design, 2026-12-14, nothing built)
+## 11. The lobby before the game, and no page outside the game's menus (design, 2026-12-14; 11.6: what was written)
 
 What Daino asked for on 2026-12-14:
 - a lobby before the game: the host makes the game, the others come in and are seen, all start together when the host says so;
@@ -812,3 +812,24 @@ set of places used in turn, which frees enough for the new pages.
 | L6 | the room's pause and Vendor; the ImGui page out of the player's game | the free mode's runs again |
 
 L2 to L4 use the game's own pages only and come first.
+
+### 11.6 As written (2026-12-14, not proven in the game yet)
+
+Where it differs from the design above:
+- **No gate in RAC1's start.** The engine's lobby stays a lobby until the host is in play. Start tells the guests (settings byte 6)
+  and loads the host's save; on its level the host says which (byte 7) and the guests go there, not ready meanwhile, ready again
+  once there. The host's game holds at its first quiet frame until all are ready, 60 s at most, then who is missing is removed
+  (it comes in again by itself, as one who joins a running game) and the session starts. So the loads come one after the other,
+  but nobody plays ahead. Byte 5 is the level of the save chosen, for the lists and the page. `StartGate` is for games whose
+  machines load by themselves.
+- **Free and independent:** the host does not wait; each guest's own game starts by itself from the Lobby page.
+- **The keyboard is a page of the game's menus after all** (`P_KEYS`): the list's box, its update and drawing replaced
+  (`mp_menu_keys_update` / `mp_menu_keys_draw`). With a keyboard, the field alone (`page_char` / `page_key` from the window).
+  Section 8's renderer is still needed for the room's pause and Vendor.
+- **Settings** (Online's last row): name, server, relay, typed on the same page. Square on the Lobby page copies the full code.
+- **The texts' room:** each text's place is as long as its longest language (`TEXT_PLACES`), made by the compiler.
+- **Join's list:** one row for a game seen on both lists (a tag in the local answer after the name, and in the directory's extra
+  words), the host counted, and a first row that says why there is nothing to join.
+
+Testing: `RAC1_MP_LOBBY_WAIT=<n>` keeps Start away until n players are in. Not done: the room's pages (L6), and closing a lobby
+with guests in it asks nothing first.
