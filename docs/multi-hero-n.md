@@ -1797,3 +1797,14 @@ fidgets of `sub_0020a9e8`, the glances of `hero_head_motion`, and the pick of th
 animation), all drawn from the game's one random seed, which the other player's shots and steps draw from too. A hero standing
 still therefore still turns his head and torso by himself, at times that change with everything else in the game.
 `RAC1_MULTIHERO_OWN_RANDOM` (testing) gives each hero update its own seed, to see whether anything else differs.
+
+Run with it: player 1, the same input against player 2 idle or playing, is the same in state, animation and every joint (2226
+frames). Player 2, the same input against player 1 idle or playing: the same state; another number of captured pose buffer, and his
+head and neck turned while he looks at a creature near him (class 749, `hero_look_at_update`) that had moved otherwise; on 7 frames
+the idle animation had another number. Nothing of one player's input reaches the other's animation otherwise.
+
+### 23.5 Player 2's lock-strafe
+
+Run: player 2 holds L2 with Movement = RAC 3, walks sideways, turns his view and fires, while player 1 turns his view the other
+way. With Aiming = Original player 2's facing follows his own camera (apart by a frame's turn while it moves, else equal) and
+player 1's stays.
