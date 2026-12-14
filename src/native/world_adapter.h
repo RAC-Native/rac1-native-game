@@ -41,7 +41,7 @@ bool sky_ready();
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour);
 
 // ---- the effects (src/native/effect_reader.h): the particles, the quads (glows, beams, decals), the sparkles ----
-// RAC1_NATIVE_EFFECTS=0: the game draws them; =check: it does, and what the engine would draw is compared corner by corner
+// Drawn with the world (RAC1_NATIVE_WORLD=draw). RAC1_NATIVE_EFFECTS=0: the game draws them; =check: it does, and what the engine would draw is compared corner by corner
 enum class EffectKind : uint8_t { Particles, Quads };  // (Quads: the sparkles too)
 struct EffectRange {  // of the frame's effects, in the engine's list
     uint32_t first = 0, count = 0;
@@ -95,9 +95,10 @@ bool ui_wanted();
 bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h);
 // orig: (host) a run left to the game's renderer: named once, counted
 void ui_refused(const char* why, uint64_t triangles);
+void ui_report();
 
 // ---- the surfaces: what else the game draws as triangles in the world (VU1 program 7's seas, lava, sand and glows; the primitive lists) ----
-// RAC1_NATIVE_SURFACES=1: the engine draws them
+// Drawn with the world (RAC1_NATIVE_WORLD=draw). RAC1_NATIVE_SURFACES=0: the game draws them
 struct SurfacePoint {
     float at[3];
     float uv[2];

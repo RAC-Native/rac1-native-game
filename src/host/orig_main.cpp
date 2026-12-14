@@ -4926,6 +4926,7 @@ int main(int argc, char** argv) {
             mrp_world_report();
             mrp_lod_report();
             mrp_fx_report();
+            mrp_2d_report();
             mrp_reflect_report();
             rac1::ps2fpu::raw_report();
             rac1::ovl_code_memo_report();

@@ -119,7 +119,7 @@ QuadTable quad_table() {
 void obs_quad(uint32_t desc, uint32_t matrix) {
     Effects& out = now();
     EffectQuad q;
-    uint8_t strange = 0;  // (why not: 1 a clamp to a region, 2 a blend, 4 a fog, 8 a texture of its own)
+    uint8_t strange = 0;  // (why not: 1 a clamp to a region, 2 a blend, 8 a texture of its own)
     uint8_t d[0x90];
     for (uint32_t i = 0; i < sizeof d; i += 4) {  // (it may be on the scratchpad)
         const uint32_t w = lwu(desc + i);
@@ -146,8 +146,8 @@ void obs_quad(uint32_t desc, uint32_t matrix) {
     if ((clamp & 2) != 0 || (clamp & 8) != 0) strange |= 1;
     if ((alpha & 0xff) != 0x44 && (alpha & 0xff) != 0x48) strange |= 2;
     q.adds = (alpha & 0xff) == 0x48;
-    // (the fog: what its program has left of the colour is the same for all, Q x w: all of it in every level seen)
-    if (lwc1(OV(0x0016cbecu)) + lwc1(OV(0x00160bf0u)) < 255.0f) strange |= 4;
+    // (the fog's term is Q x w, the same at any depth; its byte as 0x1fd228 clamps it)
+    q.clear = std::floor(std::clamp(lwc1(OV(0x0016cbecu)) + lwc1(OV(0x00160bf0u)), 0.0f, 255.0f)) / 255.0f;
     const QuadTable t = quad_table();
     q.texture = -1;
     for (uint32_t i = 0; t.at != nullptr && i < t.count && q.texture < 0; ++i)
@@ -249,22 +249,26 @@ std::vector<EffectTexels> read_quad_textures() {
 TurningTexture turning_texture(const std::vector<uint32_t>& texels) {
     for (const Blend& b : g_blends) {
         if (b.count != texels.size() || b.count % 64 != 0) continue;
+        // (drawn as 24 bits a texel it has no alpha)
+        const bool bare = std::all_of(texels.begin(), texels.end(), [](uint32_t t) { return t >> 24 == 0; });
+        const uint32_t seen = bare ? 0xffffffu : ~0u;
         const uint8_t *now = bytes(b.dst, 4 * b.count), *from = bytes(b.idx0, b.count), *to = bytes(b.idx1, b.count), *pal = bytes(b.clut, 0x400);
         if (now == nullptr || from == nullptr || to == nullptr || pal == nullptr) continue;
         bool same = true;
-        for (uint32_t i = 0; same && i < b.count; i += 61) same = get<uint32_t>(now, 4 * i) == texels[i];
+        for (uint32_t i = 0; same && i < b.count; i += 61) same = (get<uint32_t>(now, 4 * i) & seen) == texels[i];
         if (!same) {
             static int said = 0;  // (a dozen)
             if (said++ < 12) {
                 uint32_t at = 0;
-                while (at + 1 < b.count && get<uint32_t>(now, 4 * at) == texels[at]) ++at;
+                while (at + 1 < b.count && (get<uint32_t>(now, 4 * at) & seen) == texels[at]) ++at;
                 std::printf("[native surfaces] a texture between two at %x: texel %u is %08x, drawn with %08x\n", b.dst, at, get<uint32_t>(now, 4 * at), texels[at]);
             }
             continue;
         }
         TurningTexture t;
         t.count = b.count, t.turned = b.way, t.from = b.idx0, t.to = b.idx1, t.palette = b.clut;
-        uint64_t v = 0xcbf29ce484222325ull ^ b.count;
+        t.bare = bare;
+        uint64_t v = 0xcbf29ce484222325ull ^ b.count ^ (bare ? 1ull << 40 : 0);
         const auto add = [&](const uint8_t* p, uint32_t n) {
             for (; n >= 8; n -= 8, p += 8) v = (v ^ get<uint64_t>(p)) * 0x100000001b3ull, v ^= v >> 32;
         };
@@ -281,6 +285,8 @@ bool read_turning_texture(const TurningTexture& t, const std::vector<uint32_t>& 
     if (from == nullptr || to == nullptr || pal == nullptr || now.size() != t.count) return false;
     px.resize(2 * static_cast<size_t>(t.count));
     texels(from, pal, t.count, px.data()), texels(to, pal, t.count, px.data() + t.count);
+    if (t.bare)
+        for (uint32_t& p : px) p &= 0xffffff;
     for (uint32_t i = 0; i < t.count; ++i)  // (what the game made of them this frame)
         for (int l = 0; l < 4; ++l) {
             const float a = static_cast<float>(px[i] >> 8 * l & 255), b = static_cast<float>(px[t.count + i] >> 8 * l & 255);

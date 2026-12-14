@@ -331,8 +331,7 @@ struct Census {
 Census* census() {
     static Census* const c = [] {
         if (std::getenv("RAC1_2D_CENSUS") == nullptr) return static_cast<Census*>(nullptr);
-        std::atexit([] { census()->print(); });
-        return new Census;  // (kept to the end: the line above reads it then)
+        return new Census;
     }();
     return c;
 }
@@ -1794,6 +1793,14 @@ size_t pooled() {
 }
 
 }  // namespace
+
+// orig: (host) see mrp_2d.h
+void mrp_2d_report() {
+    if (const Census* c = census()) c->print();
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::ui_report();
+#endif
+}
 
 // orig: (host) see mrp_2d.h
 void mrp_2d_draw(const MrpChainFrame& f, int win_w, int win_h, float fb_w, float fb_h, const gs::DepthMap* depth, const gs::Viewport* vp, size_t from, size_t to) {

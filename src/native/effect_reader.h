@@ -44,6 +44,7 @@ struct TurningTexture {
     uint64_t key = 0;     // another when the two are others; 0: none
     uint32_t count = 0;   // texels of each
     float turned = 0;     // how far it is
+    bool bare = false;    // drawn without an alpha
     uint32_t from = 0, to = 0, palette = 0;  // the game's addresses
 };
 // orig: (host) the one of this frame that gave these texels (alpha 0x80 = 1)

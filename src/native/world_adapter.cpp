@@ -786,6 +786,9 @@ bool start_gpu() {
         g_gpu.failed = true;
         return false;
     }
+    g_gpu.device->begin_slot(kUploadSlot);  // (its own images made ready here: the first to draw may be inside the game's rendering)
+    g_gpu.device->submit_slot(kUploadSlot);
+    g_gpu.device->wait_slot(kUploadSlot);
     g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, kSlots);
     g_gpu.objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, kSlots);
     g_gpu.sky = std::make_unique<SkyRenderer>(*g_gpu.device, kSkyFirst, kSlots);
@@ -836,10 +839,18 @@ struct LiveEffects {
     bool good = false;                // it took them
     uint64_t frames = 0, drawn = 0, refused = 0;
 } g_effects;
+bool asked_to_draw() {
+    static const bool on = [] {
+        const char* mode = std::getenv("RAC1_NATIVE_WORLD");
+        return mode != nullptr && std::strcmp(mode, "draw") == 0;
+    }();
+    return on;
+}
 Mode effects_mode() {
     static const Mode m = [] {
         const char* e = std::getenv("RAC1_NATIVE_EFFECTS");
-        return e == nullptr ? Mode::Off : std::string(e) == "check" ? Mode::Check : std::atoi(e) != 0 ? Mode::Draw : Mode::Off;
+        if (!asked_to_draw()) return Mode::Off;  // (the world is the game's)
+        return e == nullptr ? Mode::Draw : std::string(e) == "check" ? Mode::Check : std::atoi(e) != 0 ? Mode::Draw : Mode::Off;
     }();
     return m;
 }
@@ -1458,11 +1469,7 @@ void read_colours(Live& l) {
 
 // orig: (host) see world_adapter.h
 bool drawing() {
-    static const bool on = [] {
-        const char* mode = std::getenv("RAC1_NATIVE_WORLD");
-        return mode != nullptr && std::strcmp(mode, "draw") == 0;
-    }();
-    return on && evk::is_active();
+    return asked_to_draw() && evk::is_active();
 }
 
 // orig: (host) see world_adapter.h
@@ -2002,7 +2009,7 @@ void check_particles(std::span<const EffectQuad> quads, const std::vector<Effect
 // Quads cut at the picture's sides have corners of their own: those that are still a quad's are compared, with its texture
 void check_quads(std::span<const EffectQuad> quads, const std::vector<EffectPrim>& prims) {
     static struct {
-        uint64_t corners = 0, cut = 0, uv = 0, colour = 0, texels = 0, adds = 0, fog = 0, calls = 0;
+        uint64_t corners = 0, cut = 0, uv = 0, colour = 0, texels = 0, adds = 0, fog = 0, hazy = 0, calls = 0;
         double most = 0;
     } n;
     static int said = 0;
@@ -2042,7 +2049,7 @@ void check_quads(std::span<const EffectQuad> quads, const std::vector<EffectPrim
                 ++n.cut;
                 continue;
             }
-            ++n.corners, n.uv += uv > 0.01f, n.colour += worst > 1, n.fog += p.fog != 255 && (p.prim & 0x20) != 0;
+            ++n.corners, n.uv += uv > 0.01f, n.colour += worst > 1, n.fog += (p.prim & 0x20) != 0 && std::lround(of->clear * 255.0f) != static_cast<long>(p.fog), n.hazy += of->clear < 1.0f;
             const bool adds = (p.alpha & 0xff) == 0x48;
             n.adds += adds != of->adds;
             if ((uv > 0.01f || worst > 1 || adds != of->adds) && said++ < 24)
@@ -2061,9 +2068,9 @@ void check_quads(std::span<const EffectQuad> quads, const std::vector<EffectPrim
         }
     if (++n.calls % 50 == 1)
         std::printf("[native effects] check, frame %llu, quads so far: %llu corners, %.2f pixels off at most, %llu of cut ones; %llu other uv, %llu other colours, %llu other textures, %llu other blends, "
-                    "%llu in fog\n", static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(n.corners), n.most, static_cast<unsigned long long>(n.cut),
+                    "%llu in fog, %llu in another\n", static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(n.corners), n.most, static_cast<unsigned long long>(n.cut),
                     static_cast<unsigned long long>(n.uv), static_cast<unsigned long long>(n.colour), static_cast<unsigned long long>(n.texels), static_cast<unsigned long long>(n.adds),
-                    static_cast<unsigned long long>(n.fog));
+                    static_cast<unsigned long long>(n.hazy), static_cast<unsigned long long>(n.fog));
 }
 }  // namespace
 
@@ -2083,7 +2090,7 @@ void check_effects(EffectKind kind, const EffectRange& range, const std::vector<
 bool surfaces_wanted() {
     static const bool on = [] {
         const char* e = std::getenv("RAC1_NATIVE_SURFACES");
-        return e != nullptr && std::atoi(e) != 0;
+        return asked_to_draw() && (e == nullptr || std::atoi(e) != 0);
     }();
     return on;
 }
@@ -2237,6 +2244,16 @@ void ui_refused(const char* why, uint64_t triangles) {
 }
 
 // orig: (host) see world_adapter.h
+void ui_report() {
+    const LiveUi& s = g_ui;
+    if (!ui_wanted()) return;
+    std::printf("[native ui] %llu frames with some, %llu triangles, %llu textures made; the game's:", static_cast<unsigned long long>(s.frames), static_cast<unsigned long long>(s.drawn),
+                static_cast<unsigned long long>(s.made));
+    for (const auto& [why, n] : s.refused) std::printf(" %llu %s;", static_cast<unsigned long long>(n), why.c_str());
+    std::printf("\n");
+}
+
+// orig: (host) see world_adapter.h
 bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h) {
     if (runs.empty() || w <= 0 || h <= 0 || fb_w <= 0 || fb_h <= 0) return true;
     if (!start_gpu()) return false;
@@ -2251,12 +2268,7 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
                 it = s.images.erase(it);
             } else ++it;
         g_gpu.ui->begin_frame(slot);
-        if (++s.frames % 600 == 0) {
-            std::printf("[native ui] frame %llu: %llu triangles so far, %zu textures, %llu made; the game's:", static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(s.drawn), s.images.size(),
-                        static_cast<unsigned long long>(s.made));
-            for (const auto& [why, n] : s.refused) std::printf(" %llu %s;", static_cast<unsigned long long>(n), why.c_str());
-            std::printf("\n");
-        }
+        ++s.frames;
     }
     std::vector<UiVertex> vertices(points.size());
     for (size_t i = 0; i < points.size(); ++i) {

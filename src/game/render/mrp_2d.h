@@ -27,6 +27,8 @@ void mrp_2d_draw(const MrpChainFrame& f, int win_w, int win_h, float fb_w, float
 // orig: (host) the 2D's GPU textures and render targets forgotten (a level change; the GPU idle for them: Vulkan's are destroyed
 // when the frames using them are done). Returns the textures' count before.
 size_t mrp_2d_clear_caches();
+// orig: (host) (testing) a run's end: RAC1_2D_CENSUS, RAC1_NATIVE_UI
+void mrp_2d_report();
 
 }  // namespace rac1
 
