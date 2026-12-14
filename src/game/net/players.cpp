@@ -3571,8 +3571,28 @@ void stage_hook(FrameStage stage, bool after) {
     (after ? g_cost.post : g_cost.pre) += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
     if (!after) g_cost.draw_from = t1;
 }
+// The projection block (0x16ca40..: the fog line, the clip matrices, the far clip) is made at the end of each drawing
+// (render_frame's fog_setup) from the fog of the view drawn, and the next frame's view blocks (render_view_setup) are made
+// from it. Each player has a fog of his own, so after a drawing the block held the fog of whichever view this machine
+// showed: in a fog zone with one player in it, two machines' blocks parted, and the simulation reads them
+// (point_on_screen; docs/multi-hero-n.md 24). Made again here, before the frame's update, with player 1's on every machine
+unsigned long long g_fog_made_again = 0;  // (the frames where the drawing had left another fog)
+void projection_of_player_1() {
+    if (g.on != 1 || g_inside || g_second || !any_placed()) return;
+    const uint32_t fog = OV(0x0016cc58);  // (+0x218: near, far, the two intensities among them, the colour)
+    uint32_t was[9];
+    for (uint32_t i = 0; i < 9; ++i) was[i] = lwu(fog + 4 * i);
+    fog_setup();
+    render_view_setup();
+    for (uint32_t i = 0; i < 9; ++i)
+        if (lwu(fog + 4 * i) != was[i]) {
+            ++g_fog_made_again;
+            break;
+        }
+}
 void stage_hook_body(FrameStage stage, bool after) {
     vendor_end_check();
+    if (stage == FrameStage::Mobys && !after) projection_of_player_1();
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
     const bool apart = stage == FrameStage::Render && g.apart && !g_inside && !g_second;
@@ -3920,9 +3940,10 @@ void players_frame(unsigned long long game_frame) {
                 if (kList[i].part == 5 && in->ctx[i].size() == 4) std::memcpy(&bolts1, in->ctx[i].data(), 4);
         }
         std::fprintf(stderr, "[multihero] frame %llu: player 1 health %d bolts %d; view %d drawn %llu times (second drawing refused "
-                             "%llu, bytes undone %llu); sim hash %016llx; moby pass context changes %llu\n",
+                             "%llu, bytes undone %llu); sim hash %016llx; moby pass context changes %llu; "
+                             "player 1's fog put back %llu\n",
                      game_frame, health1, bolts1, g.view, g.views, g_second_refused,
-                     g_undone_bytes, static_cast<unsigned long long>(players_sim_hash()), g.target_swaps);
+                     g_undone_bytes, static_cast<unsigned long long>(players_sim_hash()), g.target_swaps, g_fog_made_again);
         if (g.isolate) {
             std::fprintf(stderr, "[multihero] the drawing's writes put back, by offset: mobys");
             for (uint32_t o = 0; o < kMobySize; ++o)

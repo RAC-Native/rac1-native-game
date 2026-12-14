@@ -1809,3 +1809,13 @@ Run: player 2 holds L2 with Movement = RAC 3, walks sideways, turns his view and
 way. Player 2's facing follows his own camera (apart by a frame's turn while it moves, else equal) and
 player 1's stays. With the other Aiming option
 in the file the run was the same; whether player 2 had taken that option was not in the log.
+
+## 24. Out of sync over the network: the fog of the view drawn (14 December)
+
+A two-player session through the relay (Novalis, vk-aa) parted at tick 3840. Of the hash's parts only player 2's view block
+(0x166c80) differed there; its rows and camera (0x16ccc0), his cameras, and everything else were the same, so what differed was
+the projection the block is made from. `render_frame` makes the projection block (0x16ca40..) at its end, `fog_setup`, from the fog
+of the view drawn; since each player has a fog of his own (the Visibomb's fix, 0x15f444), each machine left its own view's there,
+and the next frame's `render_view_setup`, for either player, took it. `projection_of_player_1` now makes the block and player 1's
+view block again before each frame's mobys, from player 1's fog, on every machine; the picture still has the fog of the view drawn.
+
