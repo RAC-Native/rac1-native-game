@@ -1191,6 +1191,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         if (net_play_left()) {
             sw(0x0013d384, 0);
             if (g_rejoin_at == 0) mp_menu_left(true);
+            if (lobby().lobby->state() == LobbyState::kEnded)  // (why, when it was not by this machine's Leave)
+                if (const char* why = txt_end(lobby().lobby->end())) g_banners.push_back({why, steady_ms() + 6000});
             std::printf("[mp] game frame %llu: the game joined is over: this machine goes on alone\n", game_frame);
             std::fflush(stdout);
         }

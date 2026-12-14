@@ -1833,7 +1833,10 @@ int32_t net_play_host_level() {
     return x != nullptr ? x->level : -1;
 }
 bool net_play_left() {
-    if (!g_guest_over || g_travel.level >= 0 || boot_active() || ee_thread_suspended()) return false;
+    if (g_travel.level >= 0 || boot_active() || ee_thread_suspended()) return false;
+    // (the host closed it, or the connection was lost: the play let go as by Leave; not for a change of mode, joined again)
+    if (g.joined_play && (g.phase == Phase::kEnded || g.phase == Phase::kFailed) && g.mode_notice == 0) net_play_stop();
+    if (!g_guest_over) return false;
     g_guest_over = false;
     return true;
 }
