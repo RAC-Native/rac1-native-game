@@ -1463,8 +1463,12 @@ uint64_t tables_sum() {
         const uint32_t rec = ru(OV(0x001bc030u) + 4 * i), at = ru(rec + 0x18), n = rh(rec + 0x16);
         if (g_outside != 0 || !s.good || (things += n) > kMost) return 0;
         for (const uint32_t q : {0x14u, 0x18u, 0x1cu}) s.add(ru(rec + q));
-        s.add(at, 32 * n);
-        for (uint32_t q = 0; q < n; ++q) s.add(data + 0x40 * rh(at + 32 * q + 0x18), 0x40);
+        for (uint32_t q = 0; q < n; ++q) {  // (+0x1b and +0x1e are the frame's: the lights near it)
+            const uint32_t in = at + 32 * q;
+            s.add(in, 0x18);
+            s.add(static_cast<uint64_t>(rh(in + 0x1c)) << 32 | rh(in + 0x18) | static_cast<uint32_t>(rb(in + 0x1a)) << 16);
+            s.add(data + 0x40 * rh(in + 0x18), 0x40);
+        }
     }
     g_why.terrain = g_why.words.size();
     const uint32_t chunks = ru(OV(0x00160f4cu)), n = std::min(ru(OV(0x00160f50u)), 8192u);
@@ -1588,7 +1592,7 @@ bool sky_ready() {
         if (ok && s.images.back() == nullptr) ok = false, note = "out of memory";
         textures.push_back({s.images.back(), {1, 0, 1, 1}});
     }
-    if (ok) ok = g_gpu.sky->load({a.vertices, a.indices, a.ranges, a.shells, textures}, note);
+    if (ok) ok = g_gpu.sky->load({a.vertices, a.indices, a.ranges, a.shells, textures, true}, note);
     if (!ok) {
         drop_sky();
         s.failed = true;
@@ -1866,14 +1870,16 @@ bool panel_view(const PanelMoby& m, const PanelPlace& at, View& v) {
     const auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
     const auto cross = [](const Vec3& a, const Vec3& b) { return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
     const auto with = [](const Vec3& a, float k, const Vec3& b, float q) { return Vec3{a.x * k + b.x * q, a.y * k + b.y * q, a.z * k + b.z * q}; };
-    const Vec3 z = lane(2), w = lane(3);
+    // (the game has both the depth and what divides by it below 0)
+    const float sign = m.proj < 0 ? -1.0f : 1.0f, proj = m.proj * sign, w1 = m.rows[15] * sign;
+    const Vec3 z = lane(2), w = with(lane(3), sign, {}, 0);
     // half the picture's sides from its middle, where the middle may be off the axis
-    const float kx = 2 * m.proj / at.w, ky = 2 * m.proj / at.h;
+    const float kx = 2 * proj / at.w, ky = 2 * proj / at.h;
     const float cx = 2 * (m.offset[0] - at.x0) / at.w - 1, cy = 2 * (m.offset[1] - at.y0) / at.h - 1;
     const Vec3 x = with(lane(0), kx, w, cx), y = with(lane(1), ky, w, cy);
-    const float x1 = m.rows[12] * kx + m.rows[15] * cx, y1 = m.rows[13] * ky + m.rows[15] * cy, w1 = m.rows[15];
+    const float x1 = m.rows[12] * kx + w1 * cx, y1 = m.rows[13] * ky + w1 * cy;
     const float lx = std::sqrt(dot(x, x)), ly = std::sqrt(dot(y, y)), lw = std::sqrt(dot(w, w)), volume = dot(x, cross(y, w));
-    if (!(m.proj > 0) || !(lx > 0) || !(ly > 0) || !(lw > 0) || !(std::fabs(volume) > 1e-4f * lx * ly * lw)) return false;
+    if (!(proj > 0) || !(lx > 0) || !(ly > 0) || !(lw > 0) || !(std::fabs(volume) > 1e-4f * lx * ly * lw)) return false;
     // the z the GS gets is a line of the depth's inverse when z is one of w
     const float a = dot(z, w) / (lw * lw);
     const Vec3 rest = with(z, 1, w, -a);
@@ -1882,10 +1888,10 @@ bool panel_view(const PanelMoby& m, const PanelPlace& at, View& v) {
     v.eye = with(with(yw, -x1 / volume, wx, -y1 / volume), 1, xy, -w1 / volume);
     v.right = with(x, 1 / lx, x, 0), v.up = with(y, 1 / ly, y, 0), v.forward = with(w, 1 / lw, w, 0);
     v.tan_x = lw / lx, v.tan_y = lw / ly;
-    v.depth = {false, at.depth_a + at.depth_b * (a * m.proj + m.offset[2]), at.depth_b * (m.rows[14] - a * w1) * m.proj / lw};
+    v.depth = {false, at.depth_a + at.depth_b * (a * proj + m.offset[2]), at.depth_b * (m.rows[14] - a * w1) * proj / lw};
     v.rows_up = true;  // (its first row is the highest, and y goes down in it)
     v.near_z = 0;
-    const float clear = std::floor(std::clamp(std::max(w1 + m.offset[3], m.fog_min), 0.0f, 255.0f)) / 255.0f;
+    const float clear = std::floor(std::clamp(std::max(m.rows[15] + m.offset[3], m.fog_min), 0.0f, 255.0f)) / 255.0f;
     v.fog_near_clear = v.fog_far_clear = clear;
     v.fog_colour = {static_cast<float>(at.fog_colour & 255) / 255.0f, static_cast<float>(at.fog_colour >> 8 & 255) / 255.0f, static_cast<float>(at.fog_colour >> 16 & 255) / 255.0f};
     return true;
@@ -1918,11 +1924,26 @@ bool draw_panel_moby(uint32_t moby, const PanelPlace& at, const std::function<vo
         l.slot = static_cast<int>(evk::frame_index());
         good = good && g_gpu.panel_objects->begin_frame(l.slot, l.objects, l.joints);
     }
-    if (!good) return false;
+    const auto no = [&](const char* why) {
+        static std::set<std::string> said;
+        if (said.insert(why).second) std::printf("[native ui] frame %llu: a model in a picture is the game's to draw: %s (%zu this frame)\n", static_cast<unsigned long long>(g_frame), why, in.mobys.size());
+        return false;
+    };
+    if (!good) return no("their models are not to be had");
     size_t i = 0;
     while (i < in.mobys.size() && in.mobys[i].moby.moby != moby) ++i;
+    if (i == in.mobys.size()) return no("not among the frame's");
     View v;
-    if (i == in.mobys.size() || !panel_view(in.mobys[i], at, v)) return false;
+    if (!panel_view(in.mobys[i], at, v)) {
+        const PanelMoby& m = in.mobys[i];
+        char why[400];
+        std::snprintf(why, sizeof why, "its view is not a camera's: %g %g %g %g, %g %g %g %g, %g %g %g %g, %g %g %g %g, proj %g, offset %g %g %g %g, %g x %g at %g %g", m.rows[0], m.rows[1], m.rows[2], m.rows[3], m.rows[4],
+                      m.rows[5], m.rows[6], m.rows[7], m.rows[8], m.rows[9], m.rows[10], m.rows[11], m.rows[12], m.rows[13], m.rows[14], m.rows[15], m.proj, m.offset[0], m.offset[1], m.offset[2], m.offset[3],
+                      at.w, at.h, at.x0, at.y0);
+        static int said = 0;
+        if (said++ < 3) std::printf("[native ui] %s\n", why);
+        return no("its view is not a camera's");
+    }
     cull_objects(std::span<const Object>(l.objects).subspan(i, 1), v, l.list[0]);
     for (uint32_t& k : l.list[0].items) k += static_cast<uint32_t>(i);
     const bool ok = in_game({0, 0, static_cast<int>(at.w) * at.scale, static_cast<int>(at.h) * at.scale}, l.slot, first_of_frame(), [] { return true; },

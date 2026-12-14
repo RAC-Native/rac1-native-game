@@ -1584,7 +1584,7 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
                 if (r.count != 0) runs.push_back(r);
             }
             if (to == at) {
-                native_world::ui_refused(lacks, it.count / 3);
+                native_world::ui_refused(lacks, std::max(it.count / 3, 1u));
             } else {
                 bind_target(-1, false);
                 if (it.key.to_rt) {
