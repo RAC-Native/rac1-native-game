@@ -7,6 +7,9 @@
 #include <game/render/render_view.h>
 #include <profiler/host_profiler.h>
 #include <runtime/vk/vk_context.h>
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 
 #include <glad/glad.h>
 
@@ -24,6 +27,9 @@
 #include <vector>
 
 namespace rac1 {
+#ifdef RAC1_HAS_NATIVE_WORLD
+const native_world::Mobys* mrp_moby_native();  // (mrp_moby_renderer.cpp: the frame's mobys as the engine takes them)
+#endif
 
 // orig: (host) see mrp_reflect.h
 int g_water_reflections = [] {
@@ -84,6 +90,7 @@ struct State {
         glm::vec3 at{0.0f};
         uint64_t last = 0, fill_frame = 0;  // (the pass it was last read / drawn into)
         int fills = 0;
+        bool whole = false;  // (the engine's: all that is around it, whatever the game's view saw)
         glm::vec3 fill_cam{0.0f}, fill_fwd{0.0f, 1.0f, 0.0f};  // (the view of its last drawing)
     } probes[kSlots];
     int active = -1;  // (this frame's probe)
@@ -290,6 +297,35 @@ void draw_view(const glm::mat4& light, const glm::vec4& cut, const glm::vec3& ey
     mrp_lighting_reflect_end();
 }
 
+// orig: (host) whether the engine draws this frame's reflections
+bool engine_draws() {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    return vk::is_active() && native_world::mirrors();
+#else
+    return false;
+#endif
+}
+// orig: (host) draw_view by the engine: the whole target's view, above the water's height `h`, only its part `part` (x0 y0 x1 y1) drawn.
+// `all`: of every zone, not the frame's alone. False: nothing drawn
+bool engine_view(const glm::mat4& view_proj, float h, int w, int hh, const int part[4], bool mobys, bool sky, bool world, bool all) {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (!engine_draws()) return false;
+    native_world::Mirror m;
+    std::memcpy(m.view_proj, glm::value_ptr(view_proj), sizeof m.view_proj);
+    m.above = h - kCutBelow;
+    m.w = w, m.h = hh;
+    m.x0 = part[0], m.y0 = part[1], m.x1 = part[2], m.y1 = part[3];
+    m.world = world, m.sky = sky, m.all_zones = all;
+    if (mobys) m.mobys = mrp_moby_native();
+    const bool ok = native_world::draw_mirror(m);
+    mrp_lighting_reflect_end();  // (the receivers' sets made again, as after draw_view)
+    return ok;
+#else
+    (void)view_proj, (void)h, (void)w, (void)hh, (void)part, (void)mobys, (void)sky, (void)world, (void)all;
+    return false;
+#endif
+}
+
 // orig: (host) probe slot `k` drawn: each face the world above its water past kNear units of it, as the frame holds it (`fresh`: over
 // nothing - alpha 0, the sky's faces or the materials' sky colour; else filled in only where nothing nearer is held - its depth kept,
 // the new one pushed a few hundredths further back, so the same scenery at another LOD does not draw over itself); then the sky's faces
@@ -300,7 +336,9 @@ void cube_capture(int k, bool fresh) {
     if (k < 0) sky_probe.at = g_r.probes[g_r.active >= 0 ? g_r.active : 0].at;
     State::Probe& pr = k >= 0 ? g_r.probes[k] : sky_probe;
     const bool sky = k < 0;
-    if (sky) fresh = !g_r.sky_made;
+    const bool engine = engine_draws();  // (it has the whole sky and level, seen by the game's view or not)
+    bool whole = engine;
+    if (sky) fresh = !g_r.sky_made || engine;
     const Saved sv = save_gl();
     const glm::mat4 P = face_proj(fresh || sky ? kNear : kNear * 0.97f);
     const glm::vec4 cut(0.0f, 0.0f, -1.0f, -(pr.h - kCutBelow));
@@ -331,7 +369,11 @@ void cube_capture(int k, bool fresh) {
             const float clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
             vk::set_viewport(0, 0, kCubeRes, kCubeRes);
             vk::push_target(rt, fresh, clear, fresh || sky, 1.0f, true, 0);
-            draw_view(light, cut, pr.at, false, sky, !sky);
+            const int all[4] = {0, 0, kCubeRes, kCubeRes};
+            if (!engine_view(light, pr.h, kCubeRes, kCubeRes, all, false, sky, !sky, true)) {
+                whole = false;
+                draw_view(light, cut, pr.at, false, sky, !sky);
+            }
             vk::pop_target();
         } else {
             glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, g_r.ctex, 0, layer);
@@ -353,6 +395,7 @@ void cube_capture(int k, bool fresh) {
         g_r.sky_made = true;
         return;
     }
+    pr.whole = whole;
     if (fresh) {
         pr.fills = 0;
         ++g_r.n_cube;
@@ -403,7 +446,8 @@ int probe_for(const glm::vec3& cam, const glm::vec3& fwd, float h) {
         p.fill_frame = g_r.frame;
         p.fill_cam = cam;
         p.fill_fwd = fwd;
-        cube_capture(k, fresh);
+        if (fresh || !engine_draws()) cube_capture(k, fresh);
+        else if (!p.whole) cube_capture(k, true);  // (made by the game: the engine makes it whole)
         cube_capture(-1, false);  // (the sky's faces: what the frame draws of it over what they hold)
     }
     return k;
@@ -451,7 +495,11 @@ void planar_draw(const int vp[4], float h, const glm::vec3& cam, const float box
         const float clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         vk::push_target(rt, true, clear, true, 1.0f, true, 0);
         vk::set_viewport(tx0, ty0, tx1 - tx0, ty1 - ty0);
-        draw_view(light, cut, eye, true);
+        const int part[4] = {tx0, ty0, tx1, ty1};
+        if (!engine_view(glm::make_mat4(vpf) * M, h, w, hh, part, true, true, true, false)) {
+            vk::set_viewport(tx0, ty0, tx1 - tx0, ty1 - ty0);
+            draw_view(light, cut, eye, true);
+        }
         vk::pop_target();
         vk::transition_image(vk::cmd(), g_r.vk_c, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     } else {

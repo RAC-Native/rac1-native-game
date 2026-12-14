@@ -153,6 +153,18 @@ const uint32_t kSpvCastFrag[] = {
 const uint32_t kSpvCastCutoutFrag[] = {
 #include <native_world/cast_cutout.frag.inc>
 };
+const uint32_t kSpvCutWorldVert[] = {
+#include <native_world/cut_world.vert.inc>
+};
+const uint32_t kSpvCutTerrainVert[] = {
+#include <native_world/cut_terrain.vert.inc>
+};
+const uint32_t kSpvCutStandInVert[] = {
+#include <native_world/cut_stand_in.vert.inc>
+};
+const uint32_t kSpvCutObjectVert[] = {
+#include <native_world/cut_object.vert.inc>
+};
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
 constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
 constexpr gpu::ShaderId kSkyFirst = kShadowFirst + kShadowShaders;
@@ -161,6 +173,7 @@ constexpr gpu::ShaderId kSurfaceFirst = kEffectFirst + kEffectShaders;
 constexpr gpu::ShaderId kUiFirst = kSurfaceFirst + kSurfaceShaders;
 constexpr gpu::ShaderId kLitFirst = kUiFirst + kUiShaders;
 constexpr gpu::ShaderId kCastFirst = kLitFirst + kLitShaders;
+constexpr gpu::ShaderId kCutFirst = kCastFirst + kCastShaders;
 constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
 constexpr int kUploadSlot = kSlots;
 
@@ -879,6 +892,10 @@ bool start_gpu() {
         {kLitFirst + kLitObjectFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFrag, sizeof kSpvLitObjectFrag},
         {kLitFirst + kLitObjectCutoutFrag, gpu::ShaderStage::Fragment, kSpvLitObjectCutoutFrag, sizeof kSpvLitObjectCutoutFrag},
         {kLitFirst + kLitObjectFringeFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFringeFrag, sizeof kSpvLitObjectFringeFrag},
+        {kCutFirst + kCutWorldVert, gpu::ShaderStage::Vertex, kSpvCutWorldVert, sizeof kSpvCutWorldVert},
+        {kCutFirst + kCutTerrainVert, gpu::ShaderStage::Vertex, kSpvCutTerrainVert, sizeof kSpvCutTerrainVert},
+        {kCutFirst + kCutStandInVert, gpu::ShaderStage::Vertex, kSpvCutStandInVert, sizeof kSpvCutStandInVert},
+        {kCutFirst + kCutObjectVert, gpu::ShaderStage::Vertex, kSpvCutObjectVert, sizeof kSpvCutObjectVert},
         {kCastFirst + kCastTerrainVert, gpu::ShaderStage::Vertex, kSpvCastTerrainVert, sizeof kSpvCastTerrainVert},
         {kCastFirst + kCastFrag, gpu::ShaderStage::Fragment, kSpvCastFrag, sizeof kSpvCastFrag},
         {kCastFirst + kCastCutoutFrag, gpu::ShaderStage::Fragment, kSpvCastCutoutFrag, sizeof kSpvCastCutoutFrag},
@@ -905,6 +922,7 @@ bool start_gpu() {
     g_gpu.effects = std::make_unique<EffectRenderer>(*g_gpu.device, kEffectFirst, kSlots);
     g_gpu.surfaces = std::make_unique<SurfaceRenderer>(*g_gpu.device, kSurfaceFirst, kSlots);
     g_gpu.ui = std::make_unique<UiRenderer>(*g_gpu.device, kUiFirst, kSlots);
+    g_gpu.renderer->set_cut(kCutFirst), g_gpu.objects->set_cut(kCutFirst);
     g_gpu.shadows = std::make_unique<ShadowRenderer>(*g_gpu.device, kShadowFirst, kSlots);
     return true;
 }
@@ -2310,6 +2328,41 @@ bool cast_into(const Sun::Cascade& k, float cut, const int* scissor, const std::
     return in_game(map, static_cast<int>(evk::frame_index()), first_of_frame(), [] { return true; }, [&] { return draw(c); }, 1 - (c.towards + c.away) / deep, &part);
 }
 }  // namespace
+
+// orig: (host) see world_adapter.h
+bool mirrors_wanted() {
+    static const bool off = std::getenv("RAC1_NATIVE_MIRRORS") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_MIRRORS")) == 0;
+    return !off && drawing();
+}
+// orig: (host) see world_adapter.h
+bool mirrors() { return mirrors_wanted() && g_live.drawn == evk::frame_number() && g_sky.loaded; }
+// orig: (host) see world_adapter.h
+bool draw_mirror(const Mirror& m) {
+    if (!mirrors()) return false;
+    Live& l = g_live;
+    if (m.mobys != nullptr && !begin_mobys(g_mobys, *m.mobys)) return false;
+    View view = view_for(l.cap, m.view_proj, 0);
+    view.fog_colour = l.view.fog_colour;
+    view.plain = view.covers = true;
+    view.cut.on = true, view.cut.normal = {0, 0, 1}, view.cut.from = m.above;
+    if (m.all_zones) view.zones = {};
+    static DrawList list;
+    static ObjectList objects;
+    if (m.world) cull_world(l.made, view, list);
+    View of_mobys = view_for_mobys(l.cap, view);
+    of_mobys.zones = {};
+    if (m.mobys != nullptr) cull_objects(g_mobys.objects, of_mobys, objects, MixedOrder::Given);
+    const Rect4 part{m.x0, m.y0, m.x1 - m.x0, m.y1 - m.y0};
+    const auto sky = [&] { return !m.sky || g_gpu.sky->draw(view); };
+    const bool ok = in_game({0, 0, m.w, m.h}, static_cast<int>(evk::frame_index()), false, [] { return true; }, [&] {
+        if (m.world ? !g_gpu.renderer->draw(view, list, sky) : !sky()) return false;
+        return m.mobys == nullptr || g_gpu.objects->draw(of_mobys, objects);
+    }, 0.0f, &part);
+    static bool said = false;
+    if (ok && m.world && !std::exchange(said, true))
+        std::printf("[native world] the engine draws the water's mirror: %zu of %u things%s\n", list.items.size(), list.tested, m.mobys != nullptr ? ", the mobys" : "");
+    return ok;
+}
 
 // orig: (host) see world_adapter.h
 bool casting_wanted() {

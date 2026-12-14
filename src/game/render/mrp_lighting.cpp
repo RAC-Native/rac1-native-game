@@ -6306,7 +6306,7 @@ bool mrp_lighting_game_scene_wanted() {
     };
     if (!native_world::casting_wanted() || !native_world::lights_wanted()) return wanted(1, "the lighting or its shadow maps are the game's");
     if (g_point_shadows != 0) return wanted(2, "the point lights' shadows");
-    if (g_water_reflections > 0 && g_surface_detail > 0)
+    if (!native_world::mirrors_wanted() && g_water_reflections > 0 && g_surface_detail > 0)
         for (const EmissiveSurface& e : g_emissive_list)  // (a sea of water's material, which the mirror is for)
             if ((e.kind < 0 || e.kind > 3) && (e.type == MAT_WATER || e.type == MAT_PUDDLE || e.type == MAT_QUICKSAND)) return wanted(4, "the water's mirror");
     if (g_native_sun_refused.load()) return wanted(8, "the last frame's lighting was refused");

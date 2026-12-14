@@ -223,6 +223,21 @@ void check_mobys(const Mobys& mobys, int w, int h, const std::function<void()>& 
 // `mark`: their pixels in the stencil's bit 0, for the ambient occlusion (the rendering in force has a stencil)
 bool draw_mobys(const Mobys& mobys, int x, int y, int w, int h, bool mark = false);
 
+// What the water mirrors (Water Reflections), drawn by the engine: into the target in force, cleared to nothing; its alpha what was drawn.
+// The mobys' colours and the world's are the game's, without the enhanced lighting, as its own reflections are
+struct Mirror {
+    float view_proj[16];     // the world to the whole target, a mirrored view or a cube's face
+    float above = 0;         // nothing below this height
+    int w = 0, h = 0;        // the target
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // the part of it that is drawn
+    bool world = true, sky = true;
+    bool all_zones = false;  // not only what the frame's camera sees of the level
+    const Mobys* mobys = nullptr;
+};
+bool mirrors_wanted();  // (RAC1_NATIVE_MIRRORS=0: the game's, whose scene is built then)
+bool mirrors();         // after draw() of the same frame: it can
+bool draw_mirror(const Mirror& mirror);  // False: not drawn, the game's to draw
+
 // orig: (host) the sun's maps, in the lighting's shadow pass (RAC1_NATIVE_CAST=1 beside RAC1_NATIVE_LIGHTING=1; off by default). begin:
 // once a frame, before the first map and outside any target, after keep_colours(); false: the game casts this frame. The others draw
 // into the target in force, a cascade's map: what is past `cut` along the sun does not cast. `scissor`: x0 y0 x1 y1; `around`: a
