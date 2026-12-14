@@ -32,11 +32,11 @@ T get(const uint8_t* p, uint32_t at = 0) {
     return v;
 }
 
-// 256 colours through their palette, whose opacity is 0x80
-void texels(const uint8_t* tex, const uint8_t* pal, size_t n, uint32_t* out) {
+// 256 colours through their palette, whose opacity is 0x80 (`rows`: as the game's own code reads one, not as the GS does)
+void texels(const uint8_t* tex, const uint8_t* pal, size_t n, uint32_t* out, bool rows = false) {
     for (size_t k = 0; k < n; ++k) {
         const uint32_t c = tex[k];
-        const uint32_t p = get<uint32_t>(pal, 4 * (((c & 8) != 0) != ((c & 16) != 0) ? c ^ 0x18u : c));  // (CSM1's order)
+        const uint32_t p = get<uint32_t>(pal, 4 * (!rows && ((c & 8) != 0) != ((c & 16) != 0) ? c ^ 0x18u : c));  // (CSM1's order)
         out[k] = (p & 0xffffff) | std::min(255u, 2 * (p >> 24)) << 24;
     }
 }
@@ -245,36 +245,44 @@ std::vector<EffectTexels> read_quad_textures() {
     return all;
 }
 
+namespace {
+// Whether `drawn` (alpha 0x80 = 1) is that much of the way between the two, looking at one texel in `step`
+bool gives(const uint8_t* from, const uint8_t* to, const uint8_t* pal, bool rows, bool bare, float way, const std::vector<uint32_t>& drawn, uint32_t step) {
+    for (uint32_t i = 0; i < drawn.size(); i += step) {
+        uint32_t a, b;
+        texels(from + i, pal, 1, &a, rows), texels(to + i, pal, 1, &b, rows);
+        for (int l = 0; l < (bare ? 3 : 4); ++l) {
+            const float x = static_cast<float>(a >> 8 * l & 255), y = static_cast<float>(b >> 8 * l & 255);
+            const float was = std::min(static_cast<float>(drawn[i] >> 8 * l & 255) * (l == 3 ? 2.0f : 1.0f), 255.0f);
+            if (std::fabs(x + (y - x) * way - was) > (l == 3 ? 3.0f : 1.5f)) return false;
+        }
+    }
+    return true;
+}
+}  // namespace
+
 // orig: (host) see effect_reader.h
 TurningTexture turning_texture(const std::vector<uint32_t>& texels) {
     for (const Blend& b : g_blends) {
         if (b.count != texels.size() || b.count % 64 != 0) continue;
+        const uint8_t *from = bytes(b.idx0, b.count), *to = bytes(b.idx1, b.count), *pal = bytes(b.clut, 0x400);
+        if (from == nullptr || to == nullptr || pal == nullptr) continue;
         // (drawn as 24 bits a texel it has no alpha)
         const bool bare = std::all_of(texels.begin(), texels.end(), [](uint32_t t) { return t >> 24 == 0; });
-        const uint32_t seen = bare ? 0xffffffu : ~0u;
-        const uint8_t *now = bytes(b.dst, 4 * b.count), *from = bytes(b.idx0, b.count), *to = bytes(b.idx1, b.count), *pal = bytes(b.clut, 0x400);
-        if (now == nullptr || from == nullptr || to == nullptr || pal == nullptr) continue;
-        bool same = true;
-        for (uint32_t i = 0; same && i < b.count; i += 61) same = (get<uint32_t>(now, 4 * i) & seen) == texels[i];
-        if (!same) {
-            static int said = 0;  // (a dozen)
-            if (said++ < 12) {
-                uint32_t at = 0;
-                while (at + 1 < b.count && (get<uint32_t>(now, 4 * at) & seen) == texels[at]) ++at;
-                std::printf("[native surfaces] a texture between two at %x (%zu this frame, %u texels): texel %u is %08x, drawn with %08x\n", b.dst, g_blends.size(), b.count, at, get<uint32_t>(now, 4 * at), texels[at]);
-            }
-            continue;
+        for (const bool rows : {true, false}) {
+            // (what it was written to may be another's by now: told by what its two give)
+            if (!gives(from, to, pal, rows, bare, b.way, texels, 61)) continue;
+            TurningTexture t;
+            t.count = b.count, t.turned = b.way, t.from = b.idx0, t.to = b.idx1, t.palette = b.clut;
+            t.bare = bare, t.rows = rows;
+            uint64_t v = 0xcbf29ce484222325ull ^ b.count ^ (bare ? 1ull << 40 : 0) ^ (rows ? 1ull << 41 : 0);
+            const auto add = [&](const uint8_t* p, uint32_t n) {
+                for (; n >= 8; n -= 8, p += 8) v = (v ^ get<uint64_t>(p)) * 0x100000001b3ull, v ^= v >> 32;
+            };
+            add(from, b.count), add(to, b.count), add(pal, 0x400);
+            t.key = v | 1;
+            return t;
         }
-        TurningTexture t;
-        t.count = b.count, t.turned = b.way, t.from = b.idx0, t.to = b.idx1, t.palette = b.clut;
-        t.bare = bare;
-        uint64_t v = 0xcbf29ce484222325ull ^ b.count ^ (bare ? 1ull << 40 : 0);
-        const auto add = [&](const uint8_t* p, uint32_t n) {
-            for (; n >= 8; n -= 8, p += 8) v = (v ^ get<uint64_t>(p)) * 0x100000001b3ull, v ^= v >> 32;
-        };
-        add(from, b.count), add(to, b.count), add(pal, 0x400);
-        t.key = v | 1;
-        return t;
     }
     return {};
 }
@@ -282,23 +290,11 @@ TurningTexture turning_texture(const std::vector<uint32_t>& texels) {
 // orig: (host) see effect_reader.h
 bool read_turning_texture(const TurningTexture& t, const std::vector<uint32_t>& now, std::vector<uint32_t>& px) {
     const uint8_t *from = bytes(t.from, t.count), *to = bytes(t.to, t.count), *pal = bytes(t.palette, 0x400);
-    if (from == nullptr || to == nullptr || pal == nullptr || now.size() != t.count) return false;
+    if (from == nullptr || to == nullptr || pal == nullptr || now.size() != t.count || !gives(from, to, pal, t.rows, t.bare, t.turned, now, 1)) return false;
     px.resize(2 * static_cast<size_t>(t.count));
-    texels(from, pal, t.count, px.data()), texels(to, pal, t.count, px.data() + t.count);
+    texels(from, pal, t.count, px.data(), t.rows), texels(to, pal, t.count, px.data() + t.count, t.rows);
     if (t.bare)
         for (uint32_t& p : px) p &= 0xffffff;
-    for (uint32_t i = 0; i < t.count; ++i)  // (what the game made of them this frame)
-        for (int l = 0; l < 4; ++l) {
-            const float a = static_cast<float>(px[i] >> 8 * l & 255), b = static_cast<float>(px[t.count + i] >> 8 * l & 255);
-            const float was = static_cast<float>(now[i] >> 8 * l & 255) * (l == 3 ? 2.0f : 1.0f);
-            if (std::fabs(a + (b - a) * t.turned - std::min(was, 255.0f)) > (l == 3 ? 3.0f : 1.5f)) {
-                static int said = 0;  // (two dozen)
-                if (said++ < 24)
-                    std::printf("[native surfaces] two textures of %u at %x and %x, palette %x, turned %.4f%s: texel %u, channel %d from %.0f to %.0f, drawn %.0f\n", t.count, t.from, t.to, t.palette, t.turned,
-                                t.bare ? ", bare" : "", i, l, a, b, was);
-                return false;
-            }
-        }
     return true;
 }
 

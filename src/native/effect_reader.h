@@ -45,11 +45,12 @@ struct TurningTexture {
     uint32_t count = 0;   // texels of each
     float turned = 0;     // how far it is
     bool bare = false;    // drawn without an alpha
+    bool rows = false;    // its palette in plain order, not the GS's
     uint32_t from = 0, to = 0, palette = 0;  // the game's addresses
 };
 // orig: (host) the one of this frame that gave these texels (alpha 0x80 = 1)
 TurningTexture turning_texture(const std::vector<uint32_t>& texels);
-// orig: (host) its two, one after the other, 255 = 1. False: not as they should be, or not what gave `texels`
+// orig: (host) its two, one after the other, 255 = 1. False: not what gave `texels`
 bool read_turning_texture(const TurningTexture& t, const std::vector<uint32_t>& texels, std::vector<uint32_t>& px);
 
 }  // namespace rac1::native_world

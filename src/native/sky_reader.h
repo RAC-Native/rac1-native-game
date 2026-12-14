@@ -26,6 +26,8 @@ struct SkyFrame {
     std::vector<rac::scene::SkySprite> sprites;
 };
 
+// The textures are in perspective, the original's are not (its Q is 1 at every vertex: sky_hand.cpp triangles): across one of the shells'
+// wide triangles its clouds slide as the camera turns, here they keep their place; up to a dozen rows apart at 720
 // orig: (host) the game's sky passes noted from now on
 void sky_install();
 // orig: (host) the last pass's; no parts: none yet

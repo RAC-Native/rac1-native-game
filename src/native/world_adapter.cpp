@@ -902,6 +902,7 @@ struct LiveUi {
     struct Image {
         gpu::Image* image = nullptr;
         uint64_t frame = 0;  // the window's it was last drawn in
+        bool twice = false;  // its alpha is 255 = 1, as no other's: its vertices' twice as much
     };
     std::map<uint64_t, Image> images;  // by the game's number for its texels
     struct Panel {  // a picture of the game's renderer as a texture of ours
@@ -1353,6 +1354,9 @@ Object moby_object(const Moby& mb, uint32_t model) {
         o.lights[i].colour = {mb.light[3 + i][0] * n / sx.unit, mb.light[3 + i][1] * n / sy.unit, mb.light[3 + i][2] * n / sz.unit};
         o.lights[i].wrap = std::fabs(mb.light[6][i]);
     }
+    // a pixel under the alpha test's bound leaves the depth alone: an explosion's outer shell does not hide the fire in it
+    const uint32_t test = static_cast<uint32_t>(mb.test), passes = test >> 1 & 7;
+    if ((test & 1) != 0 && (passes == 5 || passes == 6) && (test >> 12 & 1) != 0 && o.opacity * 128.0f < static_cast<float>(test >> 4 & 255)) o.flags |= kObjectHidesNothing;
     o.tint = 0;
     for (int c = 0; c < 4; ++c) o.tint |= static_cast<uint32_t>(std::clamp(mb.sub[c], 0.0f, 255.0f)) << (8 * c);
     return o;
@@ -1462,7 +1466,13 @@ uint64_t tables_sum() {
         for (uint32_t q = 0; q < n; ++q) s.add(data + 0x40 * rh(at + 32 * q + 0x18), 0x40);
     }
     g_why.terrain = g_why.words.size();
-    s.add(ru(OV(0x00160f4cu)), 64 * std::min(ru(OV(0x00160f50u)), 8192u));
+    const uint32_t chunks = ru(OV(0x00160f4cu)), n = std::min(ru(OV(0x00160f50u)), 8192u);
+    s.add(static_cast<uint64_t>(n) << 32 | chunks);
+    for (uint32_t at = chunks; at != chunks + 64 * n && s.good; at += 64) {  // (+0x34 .. 0x37 are the frame's: the lights near it)
+        s.add(at, 0x30);
+        s.add(ru(at + 0x30));
+        s.add(at + 0x38, 8);
+    }
     return g_outside == 0 && s.good ? s.v : 0;
 }
 
@@ -2353,11 +2363,16 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
                 const size_t n = static_cast<size_t>(r.w) * r.h;
                 if (n == 0 || r.texels->size() < n) return false;
                 std::vector<uint32_t> px(r.texels->begin(), r.texels->begin() + static_cast<std::ptrdiff_t>(n));
-                for (uint32_t& p : px) p = (p & 0xffffff) | std::min(255u, 2 * (p >> 24)) << 24;
+                // (the title's has 255, twice all of it: such a one as it is, and its vertices twice as much)
+                i.twice = std::any_of(px.begin(), px.end(), [](uint32_t p) { return p >> 24 > 0x80; });
+                if (!i.twice)
+                    for (uint32_t& p : px) p = (p & 0xffffff) | std::min(255u, 2 * (p >> 24)) << 24;
                 i.image = make_array(r.w, r.h, 1, 1, px);
                 if (i.image == nullptr) return false;
                 ++s.made;
             }
+            if (i.twice && r.texture_alpha)
+                for (uint32_t v = r.first; v < r.first + r.count; ++v) vertices[v].rgba = (vertices[v].rgba & 0xffffff) | std::min(255u, 2 * (vertices[v].rgba >> 24)) << 24;
             b.texture = static_cast<int32_t>(textures.size());
             textures.push_back({{i.image, {static_cast<uint8_t>(r.linear), 0, static_cast<uint8_t>(!r.repeat_u), static_cast<uint8_t>(!r.repeat_v)}}, 0});
         }
