@@ -3466,7 +3466,8 @@ void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>
     const Frame& F = g_frame;
     const MrpFrame& f = mrp_scene_draw();
     static float glows[256][2];  // (of the emissive surfaces' slots; the interface's models are not lit by this lighting)
-    const bool glow = panels == nullptr && mrp_lighting_active() && !g_memis.slot.empty() && mrp_lighting_native_glows(glows);
+    // (not mrp_lighting_active(): the sun's maps take the mobys first, while the shadow pass has not said yes yet)
+    const bool glow = panels == nullptr && g_modern_shadows != 0 && !g_memis.slot.empty() && mrp_lighting_native_glows(glows);
     out.read_vertices = [](std::vector<native_world::MobyVertex>& to) {
         for (const GpuVertex& g : g_level.verts) {
             native_world::MobyVertex v{};
