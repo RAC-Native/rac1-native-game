@@ -2274,7 +2274,7 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
     for (size_t i = 0; i < points.size(); ++i) {
         const UiPoint& p = points[i];
         UiVertex& v = vertices[i];
-        v.at[0] = p.at[0], v.at[1] = p.at[1], v.uv[0] = p.uv[0], v.uv[1] = p.uv[1], v.rgba = p.rgba;
+        v.at[0] = p.at[0], v.at[1] = p.at[1], v.uv[0] = p.uv[0], v.uv[1] = p.uv[1], v.rgba = p.rgba, v.depth = p.depth;
         std::copy(std::begin(p.cell), std::end(p.cell), v.cell);
     }
     std::vector<EffectTexture> textures;
@@ -2289,6 +2289,7 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
         using Mix = UiBatch::Mix;
         b.mix = !r.blends ? Mix::Solid : r.alpha == 0x48 ? Mix::Adds : Mix::Covers;
         b.cut = r.cut, b.texture_alpha = r.texture_alpha, b.vertex_colour = !r.plain;
+        b.tests_depth = r.tests_depth, b.writes_depth = r.writes_depth, b.nearer_alone = r.nearer_alone;
         if (r.texels != nullptr) {
             LiveUi::Image& i = s.images[r.texture];
             i.frame = frame;
@@ -2306,7 +2307,7 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
         }
         if (parts.empty() || parts.back().list.shape != r.narrow * static_cast<float>(w) / static_cast<float>(h)) {
             parts.emplace_back();
-            parts.back().list.rows_up = true;
+            parts.back().list.rows_up = true, parts.back().list.reversed_depth = false;
             parts.back().list.width = fb_w, parts.back().list.height = fb_h, parts.back().list.shape = r.narrow * static_cast<float>(w) / static_cast<float>(h);
         }
         const UiPlace p = ui_place(parts.back().list, UiBatch::Side::Middle, static_cast<float>(w), static_cast<float>(h));

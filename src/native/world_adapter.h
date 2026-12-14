@@ -76,6 +76,7 @@ struct UiPoint {
     float uv[2];
     float cell[4];  // (the first more than the third: none)
     uint32_t rgba;  // 0x80 = 1
+    float depth;    // the window's, nearer is less (UiRun::tests_depth)
 };
 struct UiRun {  // triangles of one state
     uint32_t first = 0, count = 0;  // points
@@ -84,6 +85,7 @@ struct UiRun {  // triangles of one state
     bool blends = false;
     uint32_t alpha = 0;             // ALPHA's low byte
     float cut = 0;
+    bool tests_depth = false, writes_depth = false, nearer_alone = false;
     bool texture_alpha = true, plain = false;  // (plain: the texture's colour as it is)
     bool linear = false, repeat_u = false, repeat_v = false;
     uint64_t texture = 0;           // the game's number for the texels

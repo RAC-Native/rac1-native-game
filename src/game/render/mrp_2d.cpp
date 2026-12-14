@@ -1447,7 +1447,9 @@ const char* engine_run(const Built& b, const Item& it, native_world::UiRun& r, s
     if (k.to_rt) return "into a panel";
     if (k.tme != 0 && k.tex.rt >= 0) return "a panel";
     if (it.alone) return "by what is behind";
-    if (k.ztest) return "among the world's depths";
+    if (k.ztest && k.ztst < 2) return "another depth test";
+    // (a failed alpha test that writes the colour and no depth: two draws)
+    if (k.ztest && k.zwrite && k.ate != 0 && k.atst != 1 && k.afail != 0) return "cut in the depths alone";
     if (k.lines) return "lines";
     if (k.tme != 0 && k.mip_n > 0) return "a texture with levels";
     if (k.tme != 0 && k.tfx > 1) return "a highlight";
@@ -1462,6 +1464,7 @@ const char* engine_run(const Built& b, const Item& it, native_world::UiRun& r, s
     r.first = static_cast<uint32_t>(points.size()), r.count = it.count;
     std::copy(std::begin(k.sc), std::end(k.sc), r.scissor);
     r.narrow = k.sx, r.blends = k.blend, r.alpha = static_cast<uint32_t>(k.alpha & 0xff);
+    r.tests_depth = k.ztest, r.writes_depth = k.zwrite, r.nearer_alone = k.ztst == 3;
     r.texture_alpha = k.tcc != 0, r.plain = k.tme != 0 && k.tfx == 1;
     if (k.tme != 0) {
         r.linear = k.lin != 0, r.repeat_u = k.wrap_s != 0, r.repeat_v = k.wrap_t != 0;
@@ -1474,7 +1477,7 @@ const char* engine_run(const Built& b, const Item& it, native_world::UiRun& r, s
             return "in perspective";
         }
         native_world::UiPoint p;
-        p.at[0] = v.x, p.at[1] = v.y, p.uv[0] = v.s / v.q, p.uv[1] = v.t / v.q;
+        p.at[0] = v.x, p.at[1] = v.y, p.depth = v.d, p.uv[0] = v.s / v.q, p.uv[1] = v.t / v.q;
         p.cell[0] = v.c0, p.cell[1] = v.c1, p.cell[2] = v.c2, p.cell[3] = v.c3;
         const auto byte = [](float c, float unit) { return static_cast<uint32_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * unit)); };
         const float unit = k.tme != 0 ? 255.0f : 128.0f;  // (with no texture 255 is all of it)
