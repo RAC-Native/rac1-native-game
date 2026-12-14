@@ -7,6 +7,10 @@
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
+
 #include <glad/glad.h>
 
 #include <algorithm>
@@ -1436,6 +1440,52 @@ void vk_rt_depth(VkRt& r) {
     vk::transition_image(vk::cmd(), r.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 }
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+// A run as the engine's interface takes it, its points after `points`; what it lacks, or null
+const char* engine_run(const Built& b, const Item& it, native_world::UiRun& r, std::vector<native_world::UiPoint>& points) {
+    const Key& k = it.key;
+    if (it.kind != Item::kDraw) return it.kind == Item::kPicture ? "a picture" : "objects in a panel";
+    if (k.to_rt) return "into a panel";
+    if (k.tme != 0 && k.tex.rt >= 0) return "a panel";
+    if (it.alone) return "by what is behind";
+    if (k.ztest) return "among the world's depths";
+    if (k.lines) return "lines";
+    if (k.tme != 0 && k.mip_n > 0) return "a texture with levels";
+    if (k.tme != 0 && k.tfx > 1) return "a highlight";
+    if (k.fge != 0) return "fog";
+    if ((k.fbmsk & 0xffffffu) != 0) return "some of the colours alone";
+    if (k.blend && (k.alpha & 0xff) != 0x44 && (k.alpha & 0xff) != 0x48) return "another blend";
+    if (k.tme != 0 && (k.tex.img == nullptr || k.tex.img->w <= 0 || k.tex.img->h <= 0)) return "no texture";
+    if (k.ate != 0 && k.atst != 1 && (k.afail == 0 || k.afail == 2)) {  // (the others write the colour all the same)
+        if (k.atst != 5 && k.atst != 6) return "another alpha test";
+        r.cut = (static_cast<float>(k.aref) + (k.atst == 6 ? 0.5f : -0.125f)) / 128.0f;
+    }
+    r.first = static_cast<uint32_t>(points.size()), r.count = it.count;
+    std::copy(std::begin(k.sc), std::end(k.sc), r.scissor);
+    r.narrow = k.sx, r.blends = k.blend, r.alpha = static_cast<uint32_t>(k.alpha & 0xff);
+    r.texture_alpha = k.tcc != 0, r.plain = k.tme != 0 && k.tfx == 1;
+    if (k.tme != 0) {
+        r.linear = k.lin != 0, r.repeat_u = k.wrap_s != 0, r.repeat_v = k.wrap_t != 0;
+        r.texture = k.tex.img->id, r.w = static_cast<uint32_t>(k.tex.img->w), r.h = static_cast<uint32_t>(k.tex.img->h), r.texels = &k.tex.img->px;
+    }
+    for (uint32_t i = it.first; i < it.first + it.count; ++i) {
+        const V& v = b.verts[i];
+        if (v.q != b.verts[it.first + (i - it.first) / 3 * 3].q) {  // (text and panels are flat)
+            points.resize(r.first);
+            return "in perspective";
+        }
+        native_world::UiPoint p;
+        p.at[0] = v.x, p.at[1] = v.y, p.uv[0] = v.s / v.q, p.uv[1] = v.t / v.q;
+        p.cell[0] = v.c0, p.cell[1] = v.c1, p.cell[2] = v.c2, p.cell[3] = v.c3;
+        const auto byte = [](float c, float unit) { return static_cast<uint32_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * unit)); };
+        const float unit = k.tme != 0 ? 255.0f : 128.0f;  // (with no texture 255 is all of it)
+        p.rgba = byte(v.r, unit) | byte(v.g, unit) << 8 | byte(v.b, unit) << 16 | (r.plain && r.texture_alpha ? 0x80u : byte(v.a, 255.0f)) << 24;
+        points.push_back(p);
+    }
+    return nullptr;
+}
+#endif
+
 // orig: (host)
 void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, const Viewport& v) {
     vk_init();
@@ -1476,7 +1526,37 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
         vbuf = vk::alloc_ring(bytes, 16);
         std::memcpy(vbuf.ptr, b.verts.data(), bytes);
     }
+#ifdef RAC1_HAS_NATIVE_WORLD
+    bool engine = native_world::ui_wanted();
+    size_t engine_to = 0;  // (the items before it are drawn)
+    std::vector<native_world::UiPoint> points;
+    std::vector<native_world::UiRun> runs;
+#endif
     for (const Item& it : b.items) {
+#ifdef RAC1_HAS_NATIVE_WORLD
+        const size_t at = static_cast<size_t>(&it - b.items.data());
+        if (at < engine_to) continue;
+        if (engine) {  // (as many as follow one another)
+            points.clear(), runs.clear();
+            const char* lacks = nullptr;
+            size_t to = at;
+            for (; to < b.items.size(); ++to) {
+                native_world::UiRun r;
+                if ((lacks = engine_run(b, b.items[to], r, points)) != nullptr) break;
+                runs.push_back(r);
+            }
+            if (to == at) {
+                native_world::ui_refused(lacks, it.count / 3);
+            } else {
+                bind_target(-1, false);
+                engine = native_world::draw_ui(points, runs, FB_W, FB_H, v.x, v.y, v.w, v.h);
+                if (engine) {
+                    engine_to = to;
+                    continue;
+                }
+            }
+        }
+#endif
         if (it.kind == Item::kPicture) {
             bind_target(-1, false);
             vk::set_scissor(false);

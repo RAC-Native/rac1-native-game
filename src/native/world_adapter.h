@@ -69,6 +69,33 @@ bool checking_effects();       // (=check, this frame)
 bool effects_are_the_games();  // (=check)
 void check_effects(EffectKind kind, const EffectRange& range, const std::vector<EffectPrim>& prims);
 
+// ---- the interface: the HUD, the menus, the text (mrp_2d.cpp finds them in the frame's lists) ----
+// RAC1_NATIVE_UI=1: the engine draws what it can of them
+struct UiPoint {
+    float at[2];  // on the game's frame
+    float uv[2];
+    float cell[4];  // (the first more than the third: none)
+    uint32_t rgba;  // 0x80 = 1
+};
+struct UiRun {  // triangles of one state
+    uint32_t first = 0, count = 0;  // points
+    int scissor[4] = {0, 0, 0, 0};  // the target's columns and rows: x, y, w, h (its first row is the picture's lowest)
+    float narrow = 1;               // the frame's width in the window's, about its middle
+    bool blends = false;
+    uint32_t alpha = 0;             // ALPHA's low byte
+    float cut = 0;
+    bool texture_alpha = true, plain = false;  // (plain: the texture's colour as it is)
+    bool linear = false, repeat_u = false, repeat_v = false;
+    uint64_t texture = 0;           // the game's number for the texels
+    uint32_t w = 0, h = 0;
+    const std::vector<uint32_t>* texels = nullptr;
+};
+bool ui_wanted();
+// orig: (host) runs of the game's `fb_w` x `fb_h` frame into the target in force, over the window's x, y, w, h. False: not drawn
+bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h);
+// orig: (host) a run left to the game's renderer: named once, counted
+void ui_refused(const char* why, uint64_t triangles);
+
 // ---- the surfaces: what else the game draws as triangles in the world (VU1 program 7's seas, lava, sand and glows; the primitive lists) ----
 // RAC1_NATIVE_SURFACES=1: the engine draws them
 struct SurfacePoint {

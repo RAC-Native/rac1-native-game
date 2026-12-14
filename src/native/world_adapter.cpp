@@ -18,6 +18,7 @@
 #include <rac/scene/object_renderer.h>
 #include <rac/scene/shadow_renderer.h>
 #include <rac/scene/sky_renderer.h>
+#include <rac/scene/ui_renderer.h>
 #include <rac/scene/world_cull.h>
 #include <rac/scene/world_renderer.h>
 #include <rac/vk/gpu_vk_device.h>
@@ -38,6 +39,7 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <utility>
 
 namespace rac1::native_world {
 
@@ -101,6 +103,12 @@ const uint32_t kSpvSurfaceVert[] = {
 const uint32_t kSpvSurfaceFrag[] = {
 #include <native_world/surface.frag.inc>
 };
+const uint32_t kSpvUiVert[] = {
+#include <native_world/ui.vert.inc>
+};
+const uint32_t kSpvUiFrag[] = {
+#include <native_world/ui.frag.inc>
+};
 const uint32_t kSpvSkySpriteFrag[] = {
 #include <native_world/sky_sprite.frag.inc>
 };
@@ -109,6 +117,7 @@ constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
 constexpr gpu::ShaderId kSkyFirst = kShadowFirst + kShadowShaders;
 constexpr gpu::ShaderId kEffectFirst = kSkyFirst + kSkyShaders;
 constexpr gpu::ShaderId kSurfaceFirst = kEffectFirst + kEffectShaders;
+constexpr gpu::ShaderId kUiFirst = kSurfaceFirst + kSurfaceShaders;
 constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
 constexpr int kUploadSlot = kSlots;
 
@@ -492,6 +501,7 @@ struct Gpu {
     std::unique_ptr<SkyRenderer> sky;
     std::unique_ptr<EffectRenderer> effects;
     std::unique_ptr<SurfaceRenderer> surfaces;
+    std::unique_ptr<UiRenderer> ui;
     bool failed = false;
 } g_gpu;
 
@@ -761,6 +771,8 @@ bool start_gpu() {
         {kEffectFirst + kEffectFrag, gpu::ShaderStage::Fragment, kSpvEffectFrag, sizeof kSpvEffectFrag},
         {kSurfaceFirst + kSurfaceVert, gpu::ShaderStage::Vertex, kSpvSurfaceVert, sizeof kSpvSurfaceVert},
         {kSurfaceFirst + kSurfaceFrag, gpu::ShaderStage::Fragment, kSpvSurfaceFrag, sizeof kSpvSurfaceFrag},
+        {kUiFirst + kUiVert, gpu::ShaderStage::Vertex, kSpvUiVert, sizeof kSpvUiVert},
+        {kUiFirst + kUiFrag, gpu::ShaderStage::Fragment, kSpvUiFrag, sizeof kSpvUiFrag},
     };
     gpu::ShaderTable table;
     table.blobs = blobs;
@@ -779,6 +791,7 @@ bool start_gpu() {
     g_gpu.sky = std::make_unique<SkyRenderer>(*g_gpu.device, kSkyFirst, kSlots);
     g_gpu.effects = std::make_unique<EffectRenderer>(*g_gpu.device, kEffectFirst, kSlots);
     g_gpu.surfaces = std::make_unique<SurfaceRenderer>(*g_gpu.device, kSurfaceFirst, kSlots);
+    g_gpu.ui = std::make_unique<UiRenderer>(*g_gpu.device, kUiFirst, kSlots);
     g_gpu.shadows = std::make_unique<ShadowRenderer>(*g_gpu.device, kShadowFirst, kSlots);
     return true;
 }
@@ -871,6 +884,23 @@ struct LiveSurfaces {
 void drop_surfaces() {
     for (auto& [key, i] : g_surfaces.images) g_gpu.device->destroy(i.image);
     g_surfaces.images.clear();
+}
+
+// The interface's
+struct LiveUi {
+    struct Image {
+        gpu::Image* image = nullptr;
+        uint64_t frame = 0;  // the window's it was last drawn in
+    };
+    std::map<uint64_t, Image> images;  // by the game's number for its texels
+    uint64_t given = ~0ull;            // the window's frame the renderer holds
+    uint64_t frames = 0, drawn = 0, made = 0;
+    std::map<std::string, uint64_t> refused;  // triangles
+} g_ui;
+void drop_ui() {
+    for (auto& [key, i] : g_ui.images)
+        if (i.image != nullptr) g_gpu.device->destroy(i.image);
+    g_ui.images.clear();
 }
 
 // An array's layers, each with its mips, one after another in `px`. Null: no memory
@@ -1002,6 +1032,11 @@ bool in_game(const Rect4& at, int slot, bool fresh, const std::function<bool()>&
     d.end_external();
     evk::end_rendering();  // (what the game's renderer knows of the command buffer's state is no longer so: it starts again)
     return ok;
+}
+// The first of a window's frame to draw: what the device kept for the slot's last one is let go
+bool first_of_frame() {
+    static uint64_t begun = ~0ull;
+    return std::exchange(begun, evk::frame_number()) != evk::frame_number();
 }
 std::string account(size_t seen, const WorldRenderer::Stats& s) {
     char line[160];
@@ -1567,7 +1602,7 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
     l.view_mobys = view_for_mobys(l.cap, view);
     const int slot = static_cast<int>(evk::frame_index());
     l.drawn = evk::frame_number();
-    const bool ok = in_game({x, y, w, h}, slot, true, [&] {
+    const bool ok = in_game({x, y, w, h}, slot, first_of_frame(), [&] {
         g_gpu.renderer->begin_frame(slot, relit, l.cap.wind);
         return !g_sky.loaded || g_gpu.sky->begin_frame(slot, {g_sky.frame.parts, g_sky.frame.sprites});
     }, [&] { return g_gpu.renderer->draw(view, l.list, [&] { return !g_sky.loaded || g_gpu.sky->draw(view); }); });
@@ -2187,6 +2222,102 @@ bool draw_surfaces(const EffectRange& range, int x, int y, int w, int h) {
 }
 
 // orig: (host) see world_adapter.h
+bool ui_wanted() {
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_NATIVE_UI");
+        return e != nullptr && std::atoi(e) != 0;
+    }();
+    return on && evk::is_active();
+}
+
+// orig: (host) see world_adapter.h
+void ui_refused(const char* why, uint64_t triangles) {
+    if ((g_ui.refused[why] += triangles) == triangles)
+        std::printf("[native ui] frame %llu: the game's to draw, %s\n", static_cast<unsigned long long>(g_frame), why);
+}
+
+// orig: (host) see world_adapter.h
+bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h) {
+    if (runs.empty() || w <= 0 || h <= 0 || fb_w <= 0 || fb_h <= 0) return true;
+    if (!start_gpu()) return false;
+    LiveUi& s = g_ui;
+    const uint64_t frame = evk::frame_number();
+    const int slot = static_cast<int>(evk::frame_index());
+    if (s.given != frame) {
+        s.given = frame;
+        for (auto it = s.images.begin(); it != s.images.end();)  // (what no frame still running has, and none has had for a while)
+            if (it->second.frame + 600 < frame) {
+                if (it->second.image != nullptr) g_gpu.device->destroy(it->second.image);
+                it = s.images.erase(it);
+            } else ++it;
+        g_gpu.ui->begin_frame(slot);
+        if (++s.frames % 600 == 0) {
+            std::printf("[native ui] frame %llu: %llu triangles so far, %zu textures, %llu made; the game's:", static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(s.drawn), s.images.size(),
+                        static_cast<unsigned long long>(s.made));
+            for (const auto& [why, n] : s.refused) std::printf(" %llu %s;", static_cast<unsigned long long>(n), why.c_str());
+            std::printf("\n");
+        }
+    }
+    std::vector<UiVertex> vertices(points.size());
+    for (size_t i = 0; i < points.size(); ++i) {
+        const UiPoint& p = points[i];
+        UiVertex& v = vertices[i];
+        v.at[0] = p.at[0], v.at[1] = p.at[1], v.uv[0] = p.uv[0], v.uv[1] = p.uv[1], v.rgba = p.rgba;
+        std::copy(std::begin(p.cell), std::end(p.cell), v.cell);
+    }
+    std::vector<EffectTexture> textures;
+    struct Part {
+        UiDrawList list;
+        std::vector<UiBatch> batches;
+    };
+    std::vector<Part> parts;  // (by how narrow the frame is in the window: one list each)
+    for (const UiRun& r : runs) {
+        UiBatch b;
+        b.first = r.first, b.count = r.count;
+        using Mix = UiBatch::Mix;
+        b.mix = !r.blends ? Mix::Solid : r.alpha == 0x48 ? Mix::Adds : Mix::Covers;
+        b.cut = r.cut, b.texture_alpha = r.texture_alpha, b.vertex_colour = !r.plain;
+        if (r.texels != nullptr) {
+            LiveUi::Image& i = s.images[r.texture];
+            i.frame = frame;
+            if (i.image == nullptr) {
+                const size_t n = static_cast<size_t>(r.w) * r.h;
+                if (n == 0 || r.texels->size() < n) return false;
+                std::vector<uint32_t> px(r.texels->begin(), r.texels->begin() + static_cast<std::ptrdiff_t>(n));
+                for (uint32_t& p : px) p = (p & 0xffffff) | std::min(255u, 2 * (p >> 24)) << 24;
+                i.image = make_array(r.w, r.h, 1, 1, px);
+                if (i.image == nullptr) return false;
+                ++s.made;
+            }
+            b.texture = static_cast<int32_t>(textures.size());
+            textures.push_back({{i.image, {static_cast<uint8_t>(r.linear), 0, static_cast<uint8_t>(!r.repeat_u), static_cast<uint8_t>(!r.repeat_v)}}, 0});
+        }
+        if (parts.empty() || parts.back().list.shape != r.narrow * static_cast<float>(w) / static_cast<float>(h)) {
+            parts.emplace_back();
+            parts.back().list.rows_up = true;
+            parts.back().list.width = fb_w, parts.back().list.height = fb_h, parts.back().list.shape = r.narrow * static_cast<float>(w) / static_cast<float>(h);
+        }
+        const UiPlace p = ui_place(parts.back().list, UiBatch::Side::Middle, static_cast<float>(w), static_cast<float>(h));
+        const float left = static_cast<float>(r.scissor[0] - x), low = static_cast<float>(r.scissor[1] - y);
+        b.clip[0] = (left - p.x[1]) / p.x[0], b.clip[2] = (left + static_cast<float>(r.scissor[2]) - p.x[1]) / p.x[0];
+        b.clip[3] = (low - p.y[1]) / p.y[0], b.clip[1] = (low + static_cast<float>(r.scissor[3]) - p.y[1]) / p.y[0];
+        parts.back().batches.push_back(b);
+        s.drawn += r.count / 3;
+    }
+    g_gpu.ui->textures(textures);
+    return in_game({x, y, w, h}, slot, first_of_frame(), [] { return true; }, [&] {
+        bool ok = true;
+        for (Part& p : parts) {
+            const uint32_t first = p.batches.front().first, end = p.batches.back().first + p.batches.back().count;  // (each list its own vertices)
+            for (UiBatch& b : p.batches) b.first -= first;
+            p.list.vertices = std::span<const UiVertex>(vertices).subspan(first, end - first), p.list.batches = p.batches;
+            ok &= g_gpu.ui->draw({x, y, static_cast<uint32_t>(w), static_cast<uint32_t>(h)}, p.list);
+        }
+        return ok;
+    });
+}
+
+// orig: (host) see world_adapter.h
 void shutdown() {
     if (g_gpu.device != nullptr) {
         g_gpu.device->wait_idle();
@@ -2198,6 +2329,8 @@ void shutdown() {
     g_sky = LiveSky{};
     drop_effects();
     drop_surfaces();
+    drop_ui();
+    g_gpu.ui.reset();
     g_gpu.surfaces.reset();
     g_gpu.effects.reset();
     g_gpu.sky.reset();
