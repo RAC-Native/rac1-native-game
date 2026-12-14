@@ -63,6 +63,16 @@ bool net_play_active();
 // travelling: on its way after such a refusal. travel_done: there and quiet, true once (the lobby then joins again)
 bool net_play_travelling();
 bool net_play_travel_done();
+// the lobby before the game (docs/multiplayer-menus.md 11), no play yet: this machine goes to the host's level (as for a
+// refusal: if the host leaves it behind meanwhile, the lobby joins again once there); there and quiet; given up; the game
+// frames held while the others get ready; this machine's game in play and quiet; and, the play started, how long the host
+// holds its game for the guests' requests (they are all there) instead of playing on alone
+void net_play_go(int32_t level);
+bool net_play_there();
+void net_play_go_cancel();
+void net_play_hold(bool on);
+bool net_play_quiet();
+void net_play_hold_host(uint64_t us);
 // once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)
 void net_play_pump();
 // the process ends (orig_main.cpp, before its std::_Exit, which runs no atexit handler): the session left, its members

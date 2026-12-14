@@ -37,7 +37,7 @@ struct Lobby {
     std::unique_ptr<rac::net::LobbyModel> lobby;
     char name[rac::net::kMaxNameSize + 1] = {};
     char guest2[rac::net::kMaxNameSize + 1] = "Player 2";
-    char game_name[64] = "rac1 test";
+    char game_name[64] = {};  // (the local network's list's; empty: the player's name)
     char relay[128] = {};
     char code[192] = {};    // (a game of the online list: its code with its relay, "K7QM-2XA@host:port")
     char server[256] = {};  // the online list's server, as typed; empty: the project's (rac::net::kDefaultDirectory)
@@ -56,6 +56,13 @@ struct Lobby {
     // (the server's relay not known yet: a game to open or a code to join waits for its answer, a few seconds at most)
     enum class Wait { kNo, kOpen, kCode } wait = Wait::kNo;
     uint64_t wait_until = 0;
+    // the lobby before the game (the main menu's Lobby page, docs/multiplayer-menus.md 11): hosted or joined from there and
+    // not playing yet; its Start chosen (the host), or seen (a guest: going to the host's level); the level the host's
+    // game starts on; when a host in play stops waiting for who is not there
+    bool room = false, starting = false;
+    int32_t room_level = 0;
+    uint64_t room_until = 0;
+    uint32_t tag = 0;  // this machine's open game, the same on the local network and on the online list (one row for both)
     int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (net_play.h)
     std::string last_event;
 };
@@ -69,6 +76,20 @@ void lobby_frame();
 extern bool g_lobby_pumped;
 // "Open this game": hosting with two heroes, drop-in, up to 4, started alone at once (friends join the running game)
 void open_this_game(Lobby& p);
+// the Lobby page's host: the same, the game not started: the players come in first. room_start: its Start, the host's game
+// loading from now on (false: a guest is not ready); the play starts in lobby_frame once everybody is there
+void open_room(Lobby& p, int32_t level);
+bool room_start(Lobby& p);
+// the guest's: what the host's game is (false: no word yet); its `level` starts on, whether it has chosen Start
+struct RoomSettings {
+    int driver = 2;
+    bool independent = false, starting = false;
+    int32_t level = -1;  // (the level it starts on, -1 not said)
+    int32_t go = -1;     // (the level it is on now: the guests go there; -1 not yet)
+};
+bool room_settings(const Lobby& p, RoomSettings& out);
+// a game of the local network's list: its name, and its tag ("" / 0 none)
+std::string lan_name(const rac::net::LanServer& g, uint32_t* tag = nullptr);
 // "Join address": the address in p.address joined (drop-in as p.drop_in)
 void join_typed_address(Lobby& p, const std::optional<rac::net::HostKey>& key = std::nullopt);
 // "Join code": the code in p.code joined

@@ -27,6 +27,10 @@
 #include <string>
 #include <vector>
 
+namespace rac1 {
+int32_t game_start_level();  // (graphics.cpp's: the level the game about to start is on)
+}
+
 namespace rac1::mp {
 
 using namespace rac::net;
@@ -332,6 +336,7 @@ void script_step(unsigned long long frames) {
 
 bool page_open() { return g_open; }
 namespace {
+unsigned long long g_page_frame = 0;  // (page_pad's game frame)
 // ---- G6: the main menu's Join page (src/game/enhance/mp_menu.cpp): the games to join, the local network's first ----
 // (the game's font: plain ASCII, anything else a '?')
 void ascii_copy(char* out, size_t size, const std::string& in) {
@@ -352,6 +357,19 @@ struct JoinGame {
     std::string name = {};
 };
 std::vector<JoinGame> g_join_games;  // (the last list given to the page)
+// (a text of ours in the game's letters: the accents off, then plain ASCII)
+std::string menu_ascii(const std::string& in) {
+    static constexpr const char* const kBase = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";  // (U+00C0..U+00FF)
+    std::string out;
+    for (size_t i = 0; i < in.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        if (c < 0x80) out += static_cast<char>(c);
+        else if (c == 0xc3 && i + 1 < in.size()) out += kBase[static_cast<unsigned char>(in[++i]) & 0x3f];
+        else if (c == 0xc2 && i + 1 < in.size()) ++i;  // (the opening ? and ! of Spanish)
+        else if (c >= 0xc0) out += '?';
+    }
+    return out;
+}
 int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
     Lobby& p = lobby();
     static bool browsing = false;
@@ -361,13 +379,18 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
     }
     if (!g_prefs_read) prefs_read();
     g_join_games.clear();
+    std::vector<std::string> lan_tags;
     for (const LanServer& g : p.lobby->lan()) {
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         if (!g.compatible || g.full()) continue;
-        const std::string name = g.info.empty() ? g.address.to_string() : std::string(g.info.begin(), g.info.end());
+        uint32_t tag = 0;
+        const std::string name = lan_name(g, &tag);
+        // (its players: its connections, the host itself not one of them)
+        const unsigned players = std::min<unsigned>(g.players + 1u, g.max_players);
+        if (tag != 0) lan_tags.push_back(std::to_string(tag));
         // (the menu's box holds about 12 letters: the name's first 8, then the players)
         char line[64];
-        std::snprintf(line, sizeof line, "%.8s %u/%u", name.c_str(), g.players, g.max_players);
+        std::snprintf(line, sizeof line, "%.8s %u/%u", name.c_str(), players, static_cast<unsigned>(g.max_players));
         ascii_copy(names[g_join_games.size()], 64, line);
         kinds[g_join_games.size()] = 1;
         g_join_games.push_back({true, g.address.to_string(), false});
@@ -375,6 +398,9 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
     for (const DirectoryGame& g : network_look().games) {  // (the online list's)
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         if (!g.joinable()) continue;
+        bool lan = false;  // (a game of the local network, already on the list)
+        for (const auto& [key, value] : g.extra) lan = lan || (key == "tag" && std::find(lan_tags.begin(), lan_tags.end(), value) != lan_tags.end());
+        if (lan) continue;
         char line[64];
         std::snprintf(line, sizeof line, "%.8s %d/%d", g.name.c_str(), g.players, g.max_players);
         ascii_copy(names[g_join_games.size()], 64, line);
@@ -408,8 +434,111 @@ void join_pick(int32_t i) {
         do_join(j.what.c_str());
         if (j.lan) recent_add(false, j.what);
     }
-    g_open = true;  // (the page shows the join's progress, closed once in play)
-    g_close_on_play = true;
+    lobby().room = true;  // (the Lobby page shows the join's progress)
+    lobby().starting = false;
+    lobby().room_until = 0;
+}
+// why the Join page has no game to show: still asking, none open, or the server does not answer
+bool join_note(char* name, char* help) {
+    const NetworkView v = network_look();
+    Txt word = Txt::kListNone;
+    std::string why = txt(Txt::kOnlineNone);
+    if (v.off) why = txt(Txt::kLanLooking), word = Txt::kListSearch;
+    else if (!v.problem.empty()) {
+        word = Txt::kListProblem;
+        char line[256];
+        std::snprintf(line, sizeof line, txt(Txt::kOnlineProblem), network_server().c_str());
+        why = line;
+        why += " " + v.problem;
+    } else if (v.name.empty()) why = txt(Txt::kOnlineAsking), word = Txt::kListSearch;
+    ascii_copy(name, 64, menu_ascii(txt(word)));
+    ascii_copy(help, 160, menu_ascii(why));
+    return true;
+}
+
+// ---- the main menu's Lobby page (mp_menu.cpp; docs/multiplayer-menus.md 11) ----
+unsigned long long g_lobby_seen = 0;  // (the game frame the page last asked)
+void lobby_view(MpLobbyView* out) {
+    g_lobby_seen = g_page_frame;
+    Lobby& p = lobby();
+    LobbyModel& l = *p.lobby;
+    *out = MpLobbyView{};
+    auto put = [](char* to, size_t size, const std::string& text) { ascii_copy(to, size, menu_ascii(text)); };
+    put(out->title, sizeof out->title, txt(Txt::kLobby));
+    const LobbyState st = l.state();
+    const bool host = l.is_host() || p.wait == Lobby::Wait::kOpen;
+    bool me_ready = false;
+    int rows = 0;
+    for (const LobbyRow& r : l.rows()) {
+        if (r.local && !r.host) me_ready = r.ready;
+        if (rows >= 4) continue;
+        char line[64];
+        std::snprintf(line, sizeof line, "%.8s %s", r.name.c_str(), r.ready || r.host ? "OK" : "...");
+        put(out->rows[rows++], sizeof out->rows[0], line);
+    }
+    char line[256];
+    std::string help;
+    auto add = [&](const std::string& t) { help += (help.empty() ? "" : " ") + t; };
+    if (st == LobbyState::kEnded) {
+        const char* why = txt_end(l.end());
+        add(why != nullptr ? why : txt(Txt::kEnded));
+    } else if (p.wait != Lobby::Wait::kNo) {
+        add(txt(Txt::kOnlineAsking));
+    } else if (host) {
+        out->go = l.not_ready().empty() && (st == LobbyState::kHosting || st == LobbyState::kOpening);
+        put(out->rows[4], sizeof out->rows[4], txt(Txt::kLobbyStart));
+        if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ".");
+        if (p.listed) add(std::string(txt(Txt::kPublic)) + ".");
+        if (!l.relay_problem().empty()) std::snprintf(line, sizeof line, txt(Txt::kRelayProblem), l.relay_problem().c_str()), add(line);
+        if (!out->go && !l.not_ready().empty()) {
+            std::string who;
+            for (const LobbyRow& r : l.not_ready()) who += (who.empty() ? "" : ", ") + r.name.substr(0, 12);
+            std::snprintf(line, sizeof line, txt(Txt::kLobbyMissing), who.c_str());
+            add(line);
+        } else if (rows <= 1) {
+            add(txt(Txt::kLobbyAlone));
+        }
+    } else if (st == LobbyState::kLobby) {
+        RoomSettings rs;
+        if (room_settings(p, rs)) {
+            add(std::string(txt(rs.driver == 3 ? (rs.independent ? Txt::kIndependentShort : Txt::kFreeShort) : Txt::kTogether)) +
+                (rs.level >= 0 ? std::string(", ") + txt_level(rs.level) : std::string()) + ".");
+            out->go = out->go_now = rs.starting && rs.driver == 3;
+        }
+        put(out->rows[4], sizeof out->rows[4], txt(me_ready ? Txt::kLobbyNotReady : Txt::kLobbyReady));
+        add(txt(rs.starting ? Txt::kLobbyStarting : me_ready ? Txt::kLobbyWait : Txt::kLobbyPress));
+    } else if (st == LobbyState::kRunning) {
+        const NetPlayStatus ps = net_play_status();
+        if (ps.free_mode) out->go = out->go_now = true;  // (a game already running where each plays his own)
+        add(txt(Txt::kLobbyStarting));
+    } else {
+        add(txt_state(st));
+    }
+    put(out->help, sizeof out->help, help);
+}
+void lobby_press(int32_t row) {
+    Lobby& p = lobby();
+    LobbyModel& l = *p.lobby;
+    if (row == -1 || (row == 4 && !l.is_host() && l.state() == LobbyState::kRunning)) {  // (his own game starts: the page is done)
+        p.room = false;
+        return;
+    }
+    if (row == 4) {
+        if (l.is_host()) {
+            const bool ok = room_start(p);
+            std::printf("[mp] the lobby: Start%s\n", ok ? "" : " refused");
+        } else if (l.state() == LobbyState::kLobby) {
+            bool ready = false;
+            for (const LobbyRow& r : l.rows()) ready = ready || (r.local && r.ready);
+            l.set_ready(!ready);
+            std::printf("[mp] the lobby: %s\n", ready ? "not ready" : "ready");
+        }
+        std::fflush(stdout);
+        return;
+    }
+    if (!l.is_host() || row < 0 || static_cast<size_t>(row) >= l.rows().size()) return;
+    const LobbyRow r = l.rows()[static_cast<size_t>(row)];  // (a copy: the rows are made again by the removal)
+    if (!r.host && !r.local) do_kick(r.member);
 }
 
 // ---- G4: the pause menu's Multiplayer page (src/game/enhance/mp_menu.cpp) ----
@@ -427,7 +556,7 @@ int shared_menu_opener() {
 }
 // (shared: this machine's own Cross, pressed on its own pad, at this game frame: the choice of a shared pause menu is
 // this machine's when its Cross came shortly before, the record's delay included)
-unsigned long long g_page_frame = 0, g_local_cross_frame = 0;
+unsigned long long g_local_cross_frame = 0;
 bool g_local_cross_was = false;
 bool menu_shared() { return shared_menu_opener() != 0; }
 MpMenuState menu_state() {
@@ -462,7 +591,8 @@ const bool g_menu_hooks_set = [] {
         players_local_end();
         lobby().open_free = mode >= 1;
         lobby().open_independent = mode == 2;
-        host_on_play(true);
+        if (g_host_on_play) host_on_play(false);
+        open_room(lobby(), game_start_level());  // (the Lobby page: the players come in, then Start)
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
@@ -485,6 +615,9 @@ const bool g_menu_hooks_set = [] {
     };
     h.join_games = join_games;
     h.join_pick = join_pick;
+    h.join_note = join_note;
+    h.lobby = lobby_view;
+    h.lobby_press = lobby_press;
     h.listed = [](int32_t set) -> int32_t {
         prefs_read();
         if (network_server().empty()) return -1;
@@ -609,6 +742,15 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         g_local_cross_was = cross;
     }
     menu_choice_apply();
+    {  // (the Lobby page left on the title, by any button: the lobby with it. Not once its game is starting)
+        Lobby& p = lobby();
+        if (p.room && !p.starting && game_mode == -1 && g_lobby_seen != 0 && game_frame > g_lobby_seen + 60) {
+            std::printf("[mp] the lobby: its page left\n");
+            p.room = false;
+            if (p.lobby->state() != LobbyState::kRunning) do_close_or_leave();
+            g_lobby_seen = 0;
+        }
+    }
     if (g_close_on_play) {  // (G6: the join from the game's Join page done, or given up)
         const NetPlayStatus ps = net_play_status();
         if (ps.playing && ps.phase == "playing") g_open = false, g_close_on_play = false;
@@ -1116,7 +1258,7 @@ void page_draw() {
         for (size_t i = 0; i < lan.size(); ++i) {
             const LanServer& g = lan[i];
             ImGui::PushID(static_cast<int>(1000 + i));
-            const std::string name = g.info.empty() ? g.address.to_string() : std::string(g.info.begin(), g.info.end());
+            const std::string name = lan_name(g);
             const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : g.full() ? txt(Txt::kFull) : nullptr;
             if (why) ImGui::TextDisabled("%s  %u / %u  (%s)", name.c_str(), g.players, g.max_players, why);
             else ImGui::Text("%s  %u / %u  %llu ms", name.c_str(), g.players, g.max_players, static_cast<unsigned long long>(g.rtt_us / 1000));

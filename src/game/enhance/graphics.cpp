@@ -1881,6 +1881,8 @@ bool game_start_ask(int32_t what) {
 void game_start_commit() { g_start.go = g_start.page != 0; }
 // orig: (none) — enhancement: the save the pages are for (0..4), -1 a new game
 int32_t game_start_save() { return g_start.what == 2 ? lw(0x0015ee34) : -1; }
+// orig: (none) — enhancement: the level it starts on: the save's, from its summary (save_menus.cpp), a new game's 0
+int32_t game_start_level() { return g_start.what == 2 ? lw(0x0013d290u + lwu(0x0015ee34) * 0x1c + 0x20) : 0; }
 // orig: (none) — enhancement: true once, on the slot page, when the game asked (`what`) is to start now; New Game's windows'
 // choices applied
 bool game_start_go(int32_t what) {

@@ -15,6 +15,16 @@ enum class MpMenuState : int32_t {
     kGuest = 3,     // joined someone else's game: no choice, Leave only
 };
 
+// The main menu's Lobby page (docs/multiplayer-menus.md 11): what it shows now, in this player's language and the menus'
+// letters. Rows 0..3 the players, row 4 what this player does (the host's Start, a guest's Ready).
+struct MpLobbyView {
+    char title[32] = {};
+    char rows[5][64] = {};
+    char help[160] = {};
+    bool go = false;       // Cross on row 4 starts this player's own game (the host's; a guest's where each plays his own)
+    bool go_now = false;   // ... and it starts by itself (the host has started)
+};
+
 struct MpMenuHooks {
     MpMenuState (*state)() = nullptr;  // (game thread)
     // the choice made in the page: 0 off (close to friends), 1 open together, 2 open free, 3 leave (a guest); applied by
@@ -35,6 +45,13 @@ struct MpMenuHooks {
     // network and the list looked at from the first call). join_pick: the i-th of the last list joined
     int32_t (*join_games)(char (*names)[64], int32_t* kinds, int32_t max) = nullptr;
     void (*join_pick)(int32_t i) = nullptr;
+    // the Join page's first row while there is nothing to join: what is being looked for, or why there is nothing (its name
+    // in `name`, 64 bytes, its help in `help`, 160); false: no such row
+    bool (*join_note)(char* name, char* help) = nullptr;
+    // the Lobby page: read at each of its frames (also how the multiplayer code knows that the page is still shown); Cross on
+    // row `row`, or -1: this player's own game starts now, the page left for good
+    void (*lobby)(MpLobbyView* out) = nullptr;
+    void (*lobby_press)(int32_t row) = nullptr;
     // the Online page's last row: a game opened from here is on the online list (1: anyone joins) or not (0: friends, with
     // its code). `set` 0 / 1 chooses, -1 only reads; -1 back: no online list here, no row
     int32_t (*listed)(int32_t set) = nullptr;

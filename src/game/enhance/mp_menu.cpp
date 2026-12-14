@@ -10,8 +10,8 @@
 //   game_start_ask; docs/multiplayer-menus.md G7):
 //     Players: Single player / Multiplayer
 //       Multiplayer: Online / Local
-//         Online: Host: together / free / independent (the game opens to friends at its first frame in play) / Join (with
-//                 the save chosen, a new player after New Game)
+//         Online: Host: together / free / independent / Join (with the save chosen, a new player after New Game); both
+//                 lead to the Lobby page (docs/multiplayer-menus.md 11), whose Start starts the game
 //         Local:  2 / 3 / 4 players (two: then Split screen: Side by side / Top and bottom / Grid; three or four: the grid)
 //   each last choice starts the game chosen (game_start_commit).
 //
@@ -43,14 +43,14 @@ namespace {
 MpMenuHooks g_hooks;
 
 // the pages
-enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_START, P_COUNT };
+enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_START, P_LOBBY, P_COUNT };
 constexpr uint32_t MPM = 0x000da000u;
 constexpr uint32_t MPM_END = 0x000df000u;  // (the level mods' block)
 constexpr uint32_t PAGE_SIZE = 0x200;          // a page: +0 the page, +0x90 title, +0xe0 list, +0x130 help label, +0x180 picture
 constexpr uint32_t LISTS = MPM + P_COUNT * 0x200;  // each page's entries (+0), helps (+0x60), pictures (+0x80), 0x100 each
 constexpr uint32_t LIST_SIZE = 0x100;
 constexpr uint32_t STRINGS = LISTS + P_COUNT * LIST_SIZE;  // the texts, made at each lookup
-constexpr uint32_t STRING_SIZE = 0xa0;
+constexpr uint32_t STRING_SIZE = 0xa0;  // (the longest a text may be; each has the room it needs: TEXT_PLACES)
 constexpr uint32_t page_at(uint32_t k) { return MPM + k * PAGE_SIZE; }
 constexpr uint32_t list_of(uint32_t k) { return page_at(k) + 0xe0; }
 constexpr uint32_t entries_of(uint32_t k) { return LISTS + k * LIST_SIZE; }
@@ -83,9 +83,10 @@ enum : int32_t {
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
     I_PDYN = I_DYN + static_cast<int32_t>(MAX_ENTRIES),  // (the Players page's rows, this machine's words: g_pdyn)
     I_PHELP = I_PDYN + 4,                                   // (its help: the game's code, what Cross does)
-    I_COUNT = I_PHELP + 1
+    I_LTITLE, I_LROW, I_LHELP = I_LROW + 5,                 // (the Lobby page's: g_lobby)
+    I_NOTE, I_HELP_NOTE,                                    // (the Join page's row while it has no game: g_note)
+    I_COUNT
 };
-static_assert(STRINGS + static_cast<uint32_t>(I_COUNT) * STRING_SIZE <= MPM_END, "the texts end where the block does");
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
 // per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
 constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
@@ -206,6 +207,34 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri e nella lista online: puo entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online."},
 };
 
+// Each text's place: as long as its longest language, 16 bytes at least (they filled the block at 0xa0 each)
+constexpr uint32_t text_size(int32_t k) {
+    if (k >= I_STATIC_COUNT) {
+        if (k == I_PHELP || k == I_LHELP || k == I_HELP_NOTE) return STRING_SIZE;
+        if (k >= I_DYN + 3 && k < I_PDYN) return STRING_SIZE;  // (the shared pause rows' helps)
+        return 0x40;
+    }
+    uint32_t n = 0;
+    for (const auto& lang : TEXTS) {
+        uint32_t c = 0;
+        while (lang[k][c] != 0) ++c;
+        if (c > n) n = c;
+    }
+    n = (n + 1 + 15) & ~15u;
+    return n < STRING_SIZE ? n : STRING_SIZE;
+}
+struct TextPlaces {
+    uint32_t at[I_COUNT + 1];
+};
+constexpr TextPlaces TEXT_PLACES = [] {
+    TextPlaces t{};
+    uint32_t a = STRINGS;
+    for (int32_t k = 0; k < I_COUNT; ++k) t.at[k] = a, a += text_size(k);
+    t.at[I_COUNT] = a;
+    return t;
+}();
+static_assert(TEXT_PLACES.at[I_COUNT] <= MPM_END, "the texts end where the block does");
+
 struct Entry {
     int32_t name, help;
     uint32_t to;  // the page cross opens (action 3)
@@ -220,6 +249,10 @@ char g_pdyn[4][64] = {};           // the Players page's rows (I_PDYN..), this m
 int32_t g_dyn_count = 0;
 uint32_t g_dyn_sum[P_COUNT] = {};  // (each dynamic page's entries as last made: made again when they change)
 int32_t g_join_kinds[MAX_ENTRIES] = {};
+char g_note[64] = {}, g_note_help[160] = {};  // (the Join page's row while it has no game)
+bool g_noted = false;
+MpLobbyView g_lobby;               // (the Lobby page as last read)
+uint32_t g_lobby_go = ~0u;         // (where its row 4 leads, as last made)
 uint32_t dyn_sum() {
     uint32_t h = 2166136261u + static_cast<uint32_t>(g_dyn_count);
     for (int32_t i = 0; i < g_dyn_count; ++i)
@@ -338,7 +371,7 @@ void pause_entries(MpMenuState st) {
 // with nothing shared), Join, and whether a game opened here is on the online list (cross changes it; the page stays)
 uint32_t g_online_home = 0;  // (the page that starts the game)
 void online_entries(int32_t sel) {
-    const uint32_t home = g_online_home;
+    const uint32_t home = g_built[P_LOBBY] ? page_at(P_LOBBY) : g_online_home;  // (the lobby before the game: 11)
     const int32_t listed = g_hooks.listed != nullptr ? g_hooks.listed(-1) : -1;
     const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, home}, {I_HOST_FREE, I_HELP_HOST_FREE, home},
                        {I_HOST_INDEPENDENT, I_HELP_HOST_INDEPENDENT, home},
@@ -355,15 +388,39 @@ void join_entries(bool force) {
     if (n < 0) n = 0;
     g_dyn_count = n;
     for (int32_t i = 0; i < n; ++i) std::memcpy(g_dyn[i], names[i], sizeof g_dyn[i]);
-    const uint32_t sum = dyn_sum();
+    bool open = false;  // (a game open now, not only ones joined before)
+    for (int32_t i = 0; i < n; ++i) open = open || g_join_kinds[i] != 0;
+    g_noted = !open && g_hooks.join_note != nullptr && g_hooks.join_note(g_note, g_note_help);
+    if (g_noted && n > static_cast<int32_t>(MAX_ENTRIES) - 2) n = g_dyn_count = static_cast<int32_t>(MAX_ENTRIES) - 2;
+    const uint32_t sum = dyn_sum() + (g_noted ? 1u : 0u);
     if (!force && sum == g_dyn_sum[P_JOIN]) return;
     g_dyn_sum[P_JOIN] = sum;
     Entry e[MAX_ENTRIES];
     uint32_t c = 0;
-    for (int32_t i = 0; i < n; ++i) e[c++] = {I_DYN + i, g_join_kinds[i] == 1 ? I_HELP_LAN : g_join_kinds[i] == 2 ? I_HELP_NET : I_HELP_RECENT, ROOT_PAGE};
+    const uint32_t to = g_built[P_LOBBY] ? page_at(P_LOBBY) : static_cast<uint32_t>(ROOT_PAGE);
+    if (g_noted) e[c++] = {I_NOTE, I_HELP_NOTE, 0};  // (cross on it: nothing, the page stays)
+    for (int32_t i = 0; i < n; ++i) e[c++] = {I_DYN + i, g_join_kinds[i] == 1 ? I_HELP_LAN : g_join_kinds[i] == 2 ? I_HELP_NET : I_HELP_RECENT, to};
     e[c++] = {I_TYPED, I_HELP_TYPED, ROOT_PAGE};
     const int32_t sel = force ? 0 : lw(list_of(P_JOIN) + 0x40);
     entries_make(P_JOIN, e, c, sel < static_cast<int32_t>(c) ? sel : static_cast<int32_t>(c) - 1);
+}
+// orig: (none) — enhancement: the Lobby page's entries (11): the four players, then this player's own row; made again when
+// where that row leads changes. When the host has started a game where each plays his own, this player's starts by itself
+void lobby_entries(bool force) {
+    g_hooks.lobby(&g_lobby);
+    const uint32_t go = g_lobby.go ? g_online_home : 0;
+    if (force || go != g_lobby_go) {
+        g_lobby_go = go;
+        const Entry e[] = {{I_LROW, I_LHELP, 0}, {I_LROW + 1, I_LHELP, 0}, {I_LROW + 2, I_LHELP, 0}, {I_LROW + 3, I_LHELP, 0}, {I_LROW + 4, I_LHELP, go}};
+        entries_make(P_LOBBY, e, 5, force ? 4 : lw(list_of(P_LOBBY) + 0x40));
+    }
+    const uint32_t ms = OV(0x001b9cf0u);  // (the full-screen menu's state: +4 the page shown, +8 the next)
+    if (g_lobby.go_now && lwu(ms + 4) == page_at(P_LOBBY) && lwu(ms + 8) == 0) {
+        std::printf("[mp] main menu: the host has started: this player's game starts\n");
+        g_hooks.lobby_press(-1);
+        game_start_commit();
+        sw(ms + 8, g_online_home);
+    }
 }
 // orig: (none) — enhancement: G6, the Controllers page's entries: "Player n: <device>" for players 1.. (cross: that player
 // takes the next device pressed; the page stays)
@@ -443,6 +500,12 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
     if (!page_build(P_START, I_START, parent) || !page_build(P_MAIN, I_TITLE, page_at(P_START)) || !page_build(P_ONLINE, I_ONLINE, page_at(P_MAIN)) ||
         !page_build(P_PLAYERS, I_LOCAL, page_at(P_MAIN)) || !page_build(P_SPLIT, I_SPLIT, page_at(P_PLAYERS)))
         return 0;
+    if (g_hooks.lobby != nullptr && g_hooks.lobby_press != nullptr && page_build(P_LOBBY, I_LTITLE, page_at(P_ONLINE))) {
+        g_lobby = MpLobbyView{};
+        g_lobby_go = 0;
+        const Entry e[] = {{I_LROW, I_LHELP, 0}, {I_LROW + 1, I_LHELP, 0}, {I_LROW + 2, I_LHELP, 0}, {I_LROW + 3, I_LHELP, 0}, {I_LROW + 4, I_LHELP, 0}};
+        entries_make(P_LOBBY, e, 5, 4);
+    }
     const bool join_page = g_hooks.join_games != nullptr && g_hooks.join_pick != nullptr && page_build(P_JOIN, I_JOIN, page_at(P_ONLINE));
     const Entry st[] = {{I_SINGLE, I_HELP_SINGLE, home}, {I_TITLE, I_HELP_MULTI, page_at(P_MAIN)}};
     entries_make(P_START, st, 2, 0);
@@ -461,7 +524,7 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
     entries_make(P_PLAYERS, pl, 3, 0);
     const Entry sp[] = {{I_SIDE, I_HELP_SIDE, home}, {I_STACKED, I_HELP_STACKED, home}, {I_GRID, I_HELP_GRID, home}};
     entries_make(P_SPLIT, sp, 3, 0);
-    for (uint32_t k : {P_START, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN}) {
+    for (uint32_t k : {P_START, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_LOBBY}) {
         if (!g_built[k]) continue;
         sw(page_at(k) + 5 * 4, 0x13);  // (slot 5: the root page's Updates button, held as the root leaves it: window_build)
         exit_menu_page_slot(page_at(k));
@@ -493,6 +556,7 @@ void mp_menu_list_frame(uint32_t w) {
     const uint32_t k = page_of_list(w);
     if (k == P_COUNT || !mp_menu_available()) return;
     if (k == P_JOIN) join_entries(false);
+    if (k == P_LOBBY) lobby_entries(false);
     if (k == P_CONTROLLERS) controllers_entries(false);
     if (k != P_PAUSE) return;
     const MpMenuState st = g_hooks.state();
@@ -540,9 +604,10 @@ bool mp_menu_choice(uint32_t w) {
         case P_ONLINE:
             if (sel <= 2) {
                 static constexpr const char* MODES[] = {"together", "free", "independent"};
-                std::printf("[mp] main menu: Host %s chosen (opened once the game plays)\n", MODES[sel < 0 ? 0 : sel]);
+                std::printf("[mp] main menu: Host %s chosen\n", MODES[sel < 0 ? 0 : sel]);
                 if (g_hooks.title_host != nullptr) g_hooks.title_host(sel < 0 ? 0 : sel);
-                game_start_commit();
+                if (g_built[P_LOBBY]) lobby_entries(true);
+                else game_start_commit();
             } else if (sel == 4) {
                 const int32_t on = g_hooks.listed != nullptr && g_hooks.listed(-1) == 0 ? 1 : 0;
                 if (g_hooks.listed != nullptr) g_hooks.listed(on);
@@ -558,12 +623,23 @@ bool mp_menu_choice(uint32_t w) {
             break;
         case P_JOIN:
             if (g_hooks.title_save != nullptr) g_hooks.title_save(game_start_save());  // (what this player brings)
-            if (sel >= 0 && sel < g_dyn_count) {
-                std::printf("[mp] main menu: Join %s chosen\n", g_dyn[sel]);
-                g_hooks.join_pick(sel);
+            if (g_noted && sel == 0) break;  // (the note: nothing to choose)
+            if (const int32_t i = sel - (g_noted ? 1 : 0); i >= 0 && i < g_dyn_count) {
+                std::printf("[mp] main menu: Join %s chosen\n", g_dyn[i]);
+                g_hooks.join_pick(i);
+                if (g_built[P_LOBBY]) lobby_entries(true);
             } else {
                 std::printf("[mp] main menu: Join with a code or an address chosen\n");
                 if (g_hooks.title_join != nullptr) g_hooks.title_join();
+            }
+            break;
+        case P_LOBBY:
+            if (sel == 4 && g_lobby_go != 0) {
+                std::printf("[mp] main menu: Start chosen\n");
+                g_hooks.lobby_press(4);
+                game_start_commit();
+            } else {
+                g_hooks.lobby_press(sel);
             }
             break;
         case P_NETPLAYERS:
@@ -607,7 +683,8 @@ uint32_t mp_menu_text(int32_t id) {
         default: break;
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
-    char* p = static_cast<char*>(ee_ram_ptr(STRINGS + k * STRING_SIZE));
+    char* p = static_cast<char*>(ee_ram_ptr(TEXT_PLACES.at[k]));
+    const size_t size = TEXT_PLACES.at[k + 1] - TEXT_PLACES.at[k];
     if (static_cast<int32_t>(k) >= I_DYN && static_cast<int32_t>(k) < I_DYN + 2 * SHARED_ROWS && g_shown < 0x100 && shared_pause() &&
         static_cast<int32_t>(lhu(entries_of(P_PAUSE))) == TEXT_FIRST + I_DYN) {
         shared_texts(g_hooks.state());  // (the rows came with the host's state: this machine's words for them)
@@ -620,12 +697,17 @@ uint32_t mp_menu_text(int32_t id) {
             char lead[48] = {};
             if (code[0] != 0) std::snprintf(lead, sizeof lead, t[I_CODE_FMT], code);
             const MpMenuState st = g_hooks.state();
-            std::snprintf(p, STRING_SIZE, "%s%s", lead, st == MpMenuState::kTogether || st == MpMenuState::kFree ? t[I_HELP_REMOVE] : t[I_HELP_PLAYERS_NET]);
+            std::snprintf(p, size, "%s%s", lead, st == MpMenuState::kTogether || st == MpMenuState::kFree ? t[I_HELP_REMOVE] : t[I_HELP_PLAYERS_NET]);
         } else {
             const char* row = g_pdyn[k - static_cast<uint32_t>(I_PDYN)];
-            std::snprintf(p, STRING_SIZE, "%s", row[0] != 0 ? row : t[I_EMPTY_SLOT]);
+            std::snprintf(p, size, "%s", row[0] != 0 ? row : t[I_EMPTY_SLOT]);
         }
-        return STRINGS + k * STRING_SIZE;
+        return TEXT_PLACES.at[k];
+    }
+    if (static_cast<int32_t>(k) >= I_LTITLE) {  // (the Lobby page's words and the Join page's note, made by the multiplayer code)
+        const char* v = k == I_LTITLE ? g_lobby.title : k == I_LHELP ? g_lobby.help : k == I_NOTE ? g_note : k == I_HELP_NOTE ? g_note_help : g_lobby.rows[k - I_LROW];
+        std::snprintf(p, size, "%s", v[0] != 0 ? v : "-");
+        return TEXT_PLACES.at[k];
     }
     if (static_cast<int32_t>(k) >= I_DYN + SHARED_ROWS && static_cast<int32_t>(k) < I_DYN + 2 * SHARED_ROWS && g_shown >= 0x100) {
         // (shared pause rows' helps: the row's word's own help)
@@ -640,8 +722,8 @@ uint32_t mp_menu_text(int32_t id) {
             case I_HOST_OPEN: help = I_HELP_HOST_OPEN; break;
             default: break;
         }
-        std::snprintf(p, STRING_SIZE, "%s", t[help]);
-        return STRINGS + k * STRING_SIZE;
+        std::snprintf(p, size, "%s", t[help]);
+        return TEXT_PLACES.at[k];
     }
     if (static_cast<int32_t>(k) >= I_DYN) {  // (G6: an entry made at the showing; a player's "n\x1fdevice" formatted)
         const char* d = g_dyn[k - static_cast<uint32_t>(I_DYN)];
@@ -652,17 +734,16 @@ uint32_t mp_menu_text(int32_t id) {
                 const int32_t i = std::atoi(dev + 1);
                 dev = i >= 0 && i < I_STATIC_COUNT ? t[i] : "";
             }
-            std::snprintf(p, STRING_SIZE, t[I_PLAYER_N], std::atoi(d), dev);
+            std::snprintf(p, size, t[I_PLAYER_N], std::atoi(d), dev);
         }
         else if (*d == '\x1e') {
             const int32_t i = std::atoi(d + 1);
-            std::snprintf(p, STRING_SIZE, "%s", i >= 0 && i < I_STATIC_COUNT ? t[i] : "");
-        } else std::snprintf(p, STRING_SIZE, "%s", d);
-        return STRINGS + k * STRING_SIZE;
+            std::snprintf(p, size, "%s", i >= 0 && i < I_STATIC_COUNT ? t[i] : "");
+        } else std::snprintf(p, size, "%s", d);
+        return TEXT_PLACES.at[k];
     }
-    std::strncpy(p, t[k], STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
-    return STRINGS + k * STRING_SIZE;
+    std::snprintf(p, size, "%s", t[k]);
+    return TEXT_PLACES.at[k];
 }
 
 }  // namespace rac1

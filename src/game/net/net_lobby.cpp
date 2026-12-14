@@ -4,6 +4,7 @@
 #include "mp_texts.h"
 #include "rac1_sim_id.h"  // (made at each build: cmake/sim_id.cmake)
 
+#include <game/boot/front_end.h>  // (boot_active)
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl_common.h>
 
@@ -72,6 +73,34 @@ std::vector<uint8_t> settings_of(int driver, bool drop_in) {
 bool synced_of(const std::vector<uint8_t>& gs) { return gs.size() >= 5 && gs[0] == 2 && gs[4] == 1; }
 bool independent_of(const std::vector<uint8_t>& gs) { return gs.size() >= 4 && gs[0] == 3 && gs[3] == 1; }
 std::vector<uint8_t> settings_of(int driver) { return settings_of(driver, drop_in_env()); }
+// (the lobby before the game) byte 5: 0 not from a lobby, else the level the host's game starts on + 1; byte 6: 1 once the
+// host chose Start; byte 7: the level it is on + 1, once it is (the guests go there; 0 not yet)
+namespace {
+void room_bytes(std::vector<uint8_t>& gs, const Lobby& p, int32_t go) {
+    gs.resize(8, 0);
+    gs[5] = static_cast<uint8_t>(p.room_level + 1);
+    gs[6] = p.starting ? 1 : 0;
+    gs[7] = static_cast<uint8_t>(go + 1);
+}
+}  // namespace
+bool room_settings(const Lobby& p, RoomSettings& out) {
+    const std::vector<uint8_t> gs = p.lobby->game_settings();
+    if (gs.empty()) return false;
+    out.driver = gs[0];
+    out.independent = independent_of(gs);
+    if (gs.size() >= 8) {
+        out.level = static_cast<int32_t>(gs[5]) - 1;
+        out.starting = gs[6] != 0;
+        out.go = static_cast<int32_t>(gs[7]) - 1;
+    }
+    return true;
+}
+std::string lan_name(const LanServer& g, uint32_t* tag) {
+    const std::string s(g.info.begin(), g.info.end());
+    const size_t at = s.find('\0');
+    if (tag != nullptr) *tag = at != std::string::npos ? static_cast<uint32_t>(std::strtoul(s.c_str() + at + 1, nullptr, 10)) : 0;
+    return s.empty() ? g.address.to_string() : s.substr(0, at);
+}
 bool drop_in_of(const std::vector<uint8_t>& gs) { return gs.size() >= 2 && gs[1] == 1; }
 
 LobbyConfig lobby_config(const char* relay, bool drop_in) {
@@ -164,13 +193,14 @@ void network_publish(Lobby& p) {
     DirectoryEntry e;
     e.name = p.name;
     e.mode = !p.open_free ? "coop" : p.open_independent ? "independent" : "free";
-    const int32_t level = lw(0x0015ed84);
+    const int32_t level = p.room ? p.room_level : lw(0x0015ed84);  // (in the lobby: the one the save chosen starts on)
     if (level >= 0 && level < 19) e.map = txt_level(level);
     e.code = l.full_code();
     e.players = static_cast<int>(l.rows().size());
     e.max_players = 4;
     e.playing = st == LobbyState::kRunning;
     e.drop_in = true;
+    if (p.tag != 0) e.extra.push_back({"tag", std::to_string(p.tag)});
     d->publish(std::move(e));
 }
 void network_frame(Lobby& p) {
@@ -195,6 +225,7 @@ void network_frame(Lobby& p) {
     }
 }
 void open_now(Lobby& p);
+void open_wait(Lobby& p);
 void join_code_now(Lobby& p);
 }  // namespace
 
@@ -252,6 +283,17 @@ bool network_join(const std::string& id) {
 // "Open this game" (U1, the Online tab's button and the pause menu's page): two heroes (or free mode: p.open_free, U5),
 // drop-in, up to 4; started alone once hosting (lobby_frame)
 void open_this_game(Lobby& p) {
+    p.room = p.starting = false;
+    open_wait(p);
+}
+void open_room(Lobby& p, int32_t level) {
+    p.room = true;
+    p.starting = false;
+    p.room_level = level;
+    open_wait(p);
+}
+namespace {
+void open_wait(Lobby& p) {
     if (p.use_relay && relay_to_wait_for(p)) {  // (the code needs the server's relay: opened once it answers, lobby_frame)
         p.wait = Lobby::Wait::kOpen;
         p.wait_until = now_us() + 5'000'000;
@@ -259,25 +301,27 @@ void open_this_game(Lobby& p) {
     }
     open_now(p);
 }
-namespace {
 void open_now(Lobby& p) {
     const std::string relay = relay_of(p);
     p.wait = Lobby::Wait::kNo;
     p.lobby = std::make_unique<LobbyModel>(lobby_config(relay.c_str(), true));
     HostOptions o;
     o.local_names = {p.name};
-    o.name = p.game_name;
+    // (the local network's list: the name, then the game's tag after a 0)
+    p.tag = static_cast<uint32_t>(now_us() * 2654435761u) | 1u;
+    o.name = (p.game_name[0] != 0 ? p.game_name : p.name) + std::string(1, '\0') + std::to_string(p.tag);
     o.max_players = 4;
     o.lan = p.lan;
     o.relay = p.use_relay && !relay.empty();
     o.host_can_pause = p.pause;
     // (kFree / kHeroes; Co-op is synced mode: one inventory, the death countdown, S3)
     o.game_settings = settings_of(p.open_free ? (p.open_independent ? kIndependentDriver : 3) : 2, true, !p.open_free);
+    if (p.room) room_bytes(o.game_settings, p, -1);
     net_play_stop();
     p.lobby->host(o, now_us());
     p.ready = false;
     p.rejoin = 0;
-    p.open_now = true;
+    p.open_now = !p.room;
 }
 }  // namespace
 // "Join address": the address in p.address
@@ -316,6 +360,97 @@ void join_code_now(Lobby& p) {
 }
 }  // namespace
 
+namespace {
+// the lobby before the game, each frame (11.2). The host's Start: its game loads; once on its level the guests are told it
+// and go there, not ready meanwhile; each says ready again once there, and waits. The host's game waits at its first quiet
+// frame for them, a minute at most (who is missing then is let go: it joins again by itself, as one who comes later), and
+// the session starts: the state goes over as at any start. Where each plays his own game (free, independent) nobody waits
+constexpr uint64_t kRoomWaitUs = 60'000'000;
+void room_over(Lobby& p) {
+    p.room = p.starting = false;
+    p.room_until = 0;
+    net_play_hold(false);
+}
+void room_say(Lobby& p, int32_t go) {
+    std::vector<uint8_t> gs = p.lobby->game_settings();
+    room_bytes(gs, p, go);
+    p.lobby->set_game_settings(gs);
+}
+void room_frame(Lobby& p) {
+    if (!p.room) return;
+    const LobbyState st = p.lobby->state();
+    if (st == LobbyState::kEnded) {
+        net_play_hold(false);
+        return;  // (the Lobby page says why; a guest left behind joins again once there: lobby_frame)
+    }
+    if (st == LobbyState::kRunning) return room_over(p);
+    if (st == LobbyState::kIdle || !p.starting) {
+        if (st != LobbyState::kLobby || p.lobby->is_host()) return;
+        RoomSettings rs;
+        if (!room_settings(p, rs) || !rs.starting) return;
+        if (rs.driver != 2) return;  // (his own game: the Lobby page starts it)
+        p.starting = true;
+        p.lobby->set_ready(false);
+        std::printf("[mp] the lobby: the host has started\n");
+        std::fflush(stdout);
+    }
+    if (!p.lobby->is_host()) {
+        RoomSettings rs;
+        if (!room_settings(p, rs) || rs.go < 0) return;
+        if (p.room_until == 0) {
+            p.room_until = 1;  // (once)
+            net_play_go(rs.go);
+        }
+        if (!net_play_there() || p.room_until == 2) return;
+        p.room_until = 2;
+        std::printf("[mp] the lobby: on the host's level, waiting for the start\n");
+        std::fflush(stdout);
+        p.lobby->set_ready(true);
+        net_play_hold(true);
+        return;
+    }
+    if (boot_active()) return;  // (the host's game loading)
+    const bool each_own = p.open_free;
+    const uint64_t now = now_us();
+    const int32_t level = lw(0x0015ed84);
+    {
+        RoomSettings rs;
+        if (!each_own && room_settings(p, rs) && rs.go != level) room_say(p, level);
+    }
+    if (!each_own) {
+        if (!net_play_quiet()) return net_play_hold(false);
+        const std::vector<LobbyRow> missing = p.lobby->not_ready();
+        if (!missing.empty()) {
+            if (p.room_until == 0) {
+                p.room_until = now + kRoomWaitUs;
+                std::printf("[mp] the lobby: the host is there, waiting for %zu\n", missing.size());
+                std::fflush(stdout);
+            }
+            net_play_hold(true);
+            if (now < p.room_until) return;
+            for (const LobbyRow& r : missing) {
+                std::printf("[mp] the lobby: %s is not there after %llu s: starting without\n", r.name.c_str(),
+                            static_cast<unsigned long long>(kRoomWaitUs / 1'000'000));
+                p.lobby->kick(r.member);
+            }
+            return;  // (the session starts at the next frame)
+        }
+    }
+    if (!p.lobby->start_now(now)) return;
+    std::printf("[mp] the lobby: the game starts with %zu players\n", p.lobby->rows().size());
+    std::fflush(stdout);
+    net_play_hold_host(each_own ? 0 : 10'000'000);
+    room_over(p);
+}
+}  // namespace
+bool room_start(Lobby& p) {
+    if (!p.room || p.starting || !p.lobby->is_host() || !p.lobby->not_ready().empty()) return false;
+    p.starting = true;
+    p.room_until = 0;
+    room_say(p, -1);
+    return true;
+}
+
 bool g_lobby_pumped = false;  // (lobby_frame ran since the last game frame: page_pad's check, mp_page.cpp)
 
 void lobby_frame() {
@@ -338,6 +473,7 @@ void lobby_frame() {
         p.lobby = std::make_unique<LobbyModel>(lobby_config(relay_of(p).c_str(), p.drop_in));
         p.ready = false;
         p.last_event = "joining again, on the host's level";
+        if (p.room) p.starting = false, p.room_until = 0;  // (the lobby before the game, left behind: in again)
         if (p.rejoin == 2) {
             p.lobby->join_code(p.code, {p.name}, now_us());
         } else {
@@ -353,6 +489,7 @@ void lobby_frame() {
         p.lobby->set_ready(true);
         if (!p.lobby->start(now_us())) p.last_event = "could not start alone";
     }
+    room_frame(p);
     SessionEvent e;
     while (p.lobby->poll(e)) {
         switch (e.kind) {

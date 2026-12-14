@@ -1692,6 +1692,18 @@ void net_play_stop() {
 
 bool net_play_active() { return g.phase != Phase::kOff; }
 
+bool g_lobby_hold = false;       // (net_play_hold)
+uint64_t g_host_hold_until = 0;  // (net_play_hold_host)
+void net_play_go(int32_t level) {
+    if (!travel_to(level)) return;
+    g_travel.rejoin = true;
+}
+bool net_play_there() { return travel_there(); }
+void net_play_go_cancel() { g_travel = Travel{}; }
+void net_play_hold(bool on) { g_lobby_hold = on; }
+bool net_play_quiet() { return !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && transfer_quiet(); }
+void net_play_hold_host(uint64_t us) { g_host_hold_until = us != 0 ? now_us() + us : 0; }
+
 bool net_play_travelling() { return g_travel.level >= 0 && g_travel.rejoin; }
 
 bool net_play_travel_done() {
@@ -2051,7 +2063,7 @@ bool net_game_frame(unsigned long long game_frame) {
             advanced_net_end();
             g.advanced_taken = false;
         }
-        return true;  // (offline)
+        return !g_lobby_hold;  // (offline; held while the lobby waits for the players on their way to this level)
     }
     pump_locked();
     log_phase(game_frame);
@@ -2178,7 +2190,9 @@ bool net_game_frame(unsigned long long game_frame) {
                 }
                 host_serve();
             } else {
-                return true;  // (the guests not all asked yet: the host plays on alone; it serves the pages as they are then)
+                // (the guests not all asked yet: the host plays on alone; it serves the pages as they are then. From the
+                // lobby they were all there at the start, so their requests are on their way: it waits for them)
+                return now_us() >= g_host_hold_until;
             }
             if (g.phase != Phase::kPlaying) return false;
             break;
