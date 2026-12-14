@@ -1642,6 +1642,11 @@ Quick Select Rings (16), and 0x50, 0x51, 0x52 for the Camera's words 0x15eddc, 0
 laid over a player's copy of player 1's options when that copy is made. Rows and players not known are written back; a later
 version's item is written back whole unless a player here has options of his own. Dropped by a new game and by the next save loaded.
 
+Run (headless, copies of a real save; each case loads, plays and writes another slot without an error, the other items of the
+Settings chunk unchanged): an older save with two players gains the item; a save with it, an unknown row and an unknown player,
+loaded with two players and with one, is written back byte for byte; the version before this loads such a save, and the save it
+then writes has no item (the other players' options are lost there, nothing else); a later version's item is written back whole.
+
 ## 21. Daino's split-screen test of 12 December, late: aim, sounds, the wrench, the pause menus (13 December)
 
 ### 21.1 Player 2's aim
