@@ -384,6 +384,11 @@ void room_frame(Lobby& p) {
         return;  // (the Lobby page says why; a guest left behind joins again once there: lobby_frame)
     }
     if (st == LobbyState::kRunning) return room_over(p);
+    if (static std::string said; p.lobby->is_host() && !p.lobby->code().empty() && said != p.lobby->code()) {
+        said = p.lobby->code();
+        std::printf("[mp] the lobby: its code is %s\n", said.c_str());
+        std::fflush(stdout);
+    }
     if (st == LobbyState::kIdle || !p.starting) {
         if (st != LobbyState::kLobby || p.lobby->is_host()) return;
         RoomSettings rs;
