@@ -1460,7 +1460,7 @@ std::set<int> alphas_read(const Built& b) {
 // A run as the engine's interface takes it, its points after `points` (none: it changes nothing); what it lacks, or null
 const char* engine_run(const Built& b, const Item& it, const std::set<int>& alphas, native_world::UiRun& r, std::vector<native_world::UiPoint>& points) {
     const Key& k = it.key;
-    if (it.kind != Item::kDraw) return it.kind == Item::kPicture ? "a picture" : "objects in a panel";
+    if (it.kind != Item::kDraw) return it.kind == Item::kPicture ? "the frame's picture put back (known by the GS's memory)" : "objects in a panel";
     const int target = k.to_rt ? static_cast<int>(k.want) : -1;
     if (target >= 0 && alphas.contains(target)) return "into a panel whose alpha is read";
     const VkRt* panel = nullptr;
@@ -1587,7 +1587,7 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
                 if (r.count != 0) runs.push_back(r);
             }
             if (to == at) {
-                if (it.kind == Item::kDraw) native_world::ui_refused(lacks, std::max(it.count / 3, 1u));  // (the window's own picture, and the models: draw_panel_moby says)
+                if (it.kind != Item::kHost3d) native_world::ui_refused(lacks, std::max(it.count / 3, 1u));  // (the models: draw_panel_moby says)
             } else {
                 bind_target(-1, false);
                 if (it.key.to_rt) {

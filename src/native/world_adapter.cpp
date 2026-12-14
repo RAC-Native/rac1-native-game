@@ -1924,15 +1924,14 @@ bool draw_panel_moby(uint32_t moby, const PanelPlace& at, const std::function<vo
         l.slot = static_cast<int>(evk::frame_index());
         good = good && g_gpu.panel_objects->begin_frame(l.slot, l.objects, l.joints);
     }
-    const auto no = [&](const char* why) {
-        static std::set<std::string> said;
-        if (said.insert(why).second) std::printf("[native ui] frame %llu: a model in a picture is the game's to draw: %s (%zu this frame)\n", static_cast<unsigned long long>(g_frame), why, in.mobys.size());
+    const auto no = [](const char* why) {
+        ui_refused(why, 1);
         return false;
     };
-    if (!good) return no("their models are not to be had");
+    if (!good) return no("models in a panel that are not to be had");
     size_t i = 0;
     while (i < in.mobys.size() && in.mobys[i].moby.moby != moby) ++i;
-    if (i == in.mobys.size()) return no("not among the frame's");
+    if (i == in.mobys.size()) return no("models in a panel not among the frame's");
     View v;
     if (!panel_view(in.mobys[i], at, v)) {
         const PanelMoby& m = in.mobys[i];
@@ -1942,7 +1941,7 @@ bool draw_panel_moby(uint32_t moby, const PanelPlace& at, const std::function<vo
                       at.w, at.h, at.x0, at.y0);
         static int said = 0;
         if (said++ < 3) std::printf("[native ui] %s\n", why);
-        return no("its view is not a camera's");
+        return no("models in a panel whose view is not a camera's");
     }
     cull_objects(std::span<const Object>(l.objects).subspan(i, 1), v, l.list[0]);
     for (uint32_t& k : l.list[0].items) k += static_cast<uint32_t>(i);
