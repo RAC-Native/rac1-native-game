@@ -488,6 +488,14 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_HOVERBOARD_AT` | <frame>[,<frame>,...] (at most 8); unset = off | At those game frames the debug menu's Hoverboard anywhere is ticked, unticked, ticked... in turn (Ratchet gets on a hoverboard where he stands, then off: the race's board on Rilgar and Kalebo III, the free board elsewhere). |
 | `RAC1_IOP_MIRROR_TEST` | `<vsync>:<n>,...` or 1; default off | Headless, without audio: drives the host's mirror of the IOP on the game's thread, rendering n frames by the mirror alone at the vsyncs listed (as during a load), and prints each change of the live streams of the game's IOP and of the mirror. |
 | `RAC1_IOP_UNHEARD` | 0 or 1; default: 1 with the mirror, nothing dumped or compared | Testing: whether the game's IOP, which nobody hears, lets its sounds go by without mixing them (1) or mixes all the same (0). The same replies to the game. |
+| `RAC1_NATIVE_WORLD` | `draw`, `check` or `off`; default: off | Experimental: rac-engine's own renderers draw the world, the objects, the drop shadows, the sky, the effects and the sea in the game's frame. Vulkan, `RAC1_LIGHTING_ORIGINAL=1` and the game's own projection only. `check`: pictures of both instead, at the frames of `RAC1_NATIVE_WORLD_AT` |
+| `RAC1_NATIVE_WORLD_AT` | frames, with commas | With `RAC1_NATIVE_WORLD=check`: when to take the two pictures |
+| `RAC1_NATIVE_SHADOWS`, `RAC1_NATIVE_SKY`, `RAC1_NATIVE_EFFECTS`, `RAC1_NATIVE_SURFACES` | 0; default: on with `RAC1_NATIVE_WORLD=draw` | Testing: that part is the game's renderer's to draw. `RAC1_NATIVE_EFFECTS=check`: what the engine is given is compared with what the game draws |
+| `RAC1_NATIVE_UI` | 1; default: off | Experimental: rac-engine draws the HUD, the menus, their panels and the models in them (Vulkan; on its own, whatever `RAC1_NATIVE_WORLD` is). What it cannot draw is the game's, and said on standard output |
+| `RAC1_NATIVE_WORLD_WHY` | 1 | Testing: what changed when the engine reads the level again |
+| `RAC1_NATIVE_MOBY_ORDER` | 0 | Testing: the objects that mix with what is behind them from far to near, not in the game's order |
+| `RAC1_NATIVE_MOBY_LOG` | a frame | Testing: the state of the objects that mix, at that frame |
+| `RAC1_2D_CENSUS` | 1 | Testing: at exit, the GS states of the 2D draws and how often each came |
 | `RAC1_IOP_VERIFY` | set (any value) = on; default off | Keeps the IOP mirror from ever playing alone so each of its vsync mixes can be compared with the emulated IOP's mix; the counts are reported at exit. |
 | `RAC1_KILL_AT` | game frame number; default off | At that game frame sets Ratchet's health to zero. |
 | `RAC1_KILL_UIDS` | <frame>:<uid>,<uid>,...; unset = off | At that game frame sets the state of the listed mobys (by unique id) to the dead state, so the things that watch for their death react. |
