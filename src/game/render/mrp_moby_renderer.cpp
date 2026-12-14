@@ -1735,6 +1735,14 @@ struct Frame {
         uint64_t test = 0, alpha = 0;  // the GS state the MRP draws the part with
     };
     std::vector<PartRef> refs;
+    struct Unseen {  // a moby outside the view, its copy cast (g_mcache)
+        uint32_t moby = 0;
+        int16_t class_id = 0;
+        uint32_t joint_first = 0, joint_count = 0, first_ref = 0, refs = 0;  // in unseen_refs
+        PrimInfo before;  // the texture in force before its first part
+    };
+    std::vector<Unseen> unseen;
+    std::vector<PartRef> unseen_refs;
     float proj = 0, offset[4] = {}, fog_min = 0;
     uint64_t prim = 0;
     uint64_t env_test = 0x5360b, env_alpha = 0x44, env_zbuf = 0, env_xyoff = 0;
@@ -1805,6 +1813,8 @@ struct CachedMoby {
     uint64_t seen = 0;
     std::vector<MrpMat4> joints;
     std::vector<CachedPart> parts;
+    std::vector<Frame::PartRef> refs;  // (its parts as the frame had them)
+    PrimInfo before;                   // the texture in force before them
 };
 std::unordered_map<uint32_t, CachedMoby> g_mcache;
 uint64_t g_mcache_frame = 0;
@@ -2122,6 +2132,8 @@ void build_frame() {
     F.draws.clear();
     F.batches.clear();
     F.refs.clear();
+    F.unseen.clear();
+    F.unseen_refs.clear();
     F.xf.clear();
     F.rt_views.clear();
     const MrpFrame& f = mrp_scene_draw();
@@ -2210,6 +2222,8 @@ void build_frame() {
             cm->class_id = m.class_id;
             std::memcpy(cm->pos, m.pos, sizeof cm->pos);
             cm->seen = g_mcache_frame;
+            cm->refs.clear();
+            cm->before = cur_tex;
             cm->joints.clear();
             for (uint32_t j = 0; j < m.joint_count && m.joint_first + j < f.joints.size(); ++j) cm->joints.push_back(f.joints[m.joint_first + j]);
         }
@@ -2334,6 +2348,7 @@ void build_frame() {
             F.part_w.push_back(glm::mat4(W));
             F.part_moby.push_back(m.moby);
             F.refs.push_back({mi, cg, pk, part_index, tint, test, alpha});
+            if (cm != nullptr) cm->refs.push_back(F.refs.back());
             if (!own_view && !m.rt && (F.xf.empty() || F.xf.back().moby != m.moby)) {  // (the moby's first part: its frame for the light editor)
                 Frame::MobyXf x;
                 x.moby = m.moby;
@@ -2443,6 +2458,11 @@ void build_frame() {
         const uint32_t jbase = static_cast<uint32_t>(F.joints_all.size());
         F.joints_all.insert(F.joints_all.end(), c.joints.begin(), c.joints.end());
         F.joints_extra.insert(F.joints_extra.end(), c.joints.begin(), c.joints.end());
+        if (c.refs.size() == c.parts.size()) {
+            F.unseen.push_back({mb, c.class_id, jbase, static_cast<uint32_t>(c.joints.size()), static_cast<uint32_t>(F.unseen_refs.size()), static_cast<uint32_t>(c.refs.size()), c.before});
+            F.unseen_refs.insert(F.unseen_refs.end(), c.refs.begin(), c.refs.end());
+            for (size_t i = 0; i < c.refs.size(); ++i) F.unseen_refs[F.unseen.back().first_ref + i].part = static_cast<uint32_t>(F.parts.size() + i);
+        }
         for (const CachedPart& cp : c.parts) {
             PartGpu P{};
             const glm::mat4 clip = glm::mat4(vp * cp.W);
@@ -3466,15 +3486,17 @@ void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>
     for (const MrpMat4& j : F.joints_all)
         for (const MrpVec4& r : j.r) out.joints.insert(out.joints.end(), {r.x, r.y, r.z, r.w});
     // (as build_frame goes over them: the texture in force carries on from part to part)
+    struct MobyOf {
+        uint32_t moby;
+        int class_id;
+        uint32_t joint_first, joint_count;
+        bool deferred, unseen;
+    };
     PrimInfo cur;
     cur.word = 1;
-    uint32_t last = ~0u;
-    for (const Frame::PartRef& ref : F.refs) {
-        const MrpMoby& m = f.mobys[ref.moby];
+    const auto add = [&](const Frame::PartRef& ref, const MobyOf& m, bool first) {
         const PacketGpu& pg = ref.cls->packets[ref.packet];
-        if (m.rt != (panels != nullptr) || (panels == nullptr && F.part_own[ref.part] != 0)) continue;
-        if (ref.moby != last) {
-            last = ref.moby;
+        if (first) {
             native_world::Moby& o = panels != nullptr ? panels->emplace_back().moby : out.mobys.emplace_back();
             if (panels != nullptr) {
                 native_world::PanelMoby& p = panels->back();
@@ -3497,6 +3519,7 @@ void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>
             o.alpha = ref.alpha;
             o.test = ref.test;
             o.deferred = m.deferred;
+            o.unseen = m.unseen;
         }
         for (const Run& run : pg.runs) {
             const PrimInfo& pi = run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size() ? pg.prims[static_cast<size_t>(run.prim)] : cur;
@@ -3516,9 +3539,32 @@ void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>
             (panels != nullptr ? panels->back().moby : out.mobys.back()).runs.push_back(r);
         }
         if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur = pg.prims[static_cast<size_t>(pg.last_prim)];
+    };
+    uint32_t last = ~0u;
+    for (const Frame::PartRef& ref : F.refs) {
+        const MrpMoby& m = f.mobys[ref.moby];
+        if (m.rt != (panels != nullptr) || (panels == nullptr && F.part_own[ref.part] != 0)) continue;
+        add(ref, {m.moby, m.class_id, m.joint_first, m.joint_count, m.deferred, false}, std::exchange(last, ref.moby) != ref.moby);
+    }
+    for (const Frame::Unseen& u : F.unseen) {
+        if (panels != nullptr) break;
+        cur = u.before;
+        for (uint32_t i = 0; i < u.refs; ++i) add(F.unseen_refs[u.first_ref + i], {u.moby, u.class_id, u.joint_first, u.joint_count, false, true}, i == 0);
     }
 }
+// (the frame's, made once: the sun's maps and the picture both draw with them)
+const native_world::Mobys& frame_mobys() {
+    static native_world::Mobys mobys;
+    static uint64_t at = ~0ull;
+    if (std::exchange(at, vk::frame_number()) != vk::frame_number()) {
+        mobys = {};
+        native_mobys(mobys);
+    }
+    return mobys;
+}
 }  // namespace
+// orig: (host) see mrp_lighting.cpp (its declaration)
+const native_world::Mobys* mrp_moby_native() { return g_frame.active && g_frame.built && g_frame.mode == 0 ? &frame_mobys() : nullptr; }
 #endif
 
 // orig: (host) see mrp_moby_renderer.h
@@ -3541,9 +3587,7 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
     }
 #ifdef RAC1_HAS_NATIVE_WORLD
     if (native_world::drawing() && vp != nullptr && g_frame.mode == 0 && !g_mrp_moby_keep_scissor && (!mrp_lighting_active() || native_world::lights())) {
-        native_world::Mobys mobys;
-        native_mobys(mobys);
-        g_native_scene = native_world::draw_mobys(mobys, vp->x, vp->y, vp->w, vp->h);
+        g_native_scene = native_world::draw_mobys(frame_mobys(), vp->x, vp->y, vp->w, vp->h);
     }
 #endif
     draw_batches(win_w, win_h, vp, true);

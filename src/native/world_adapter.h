@@ -32,8 +32,12 @@ void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const s
 bool drawing();
 // orig: (host) each game frame, on the host's thread while the game's state is frozen: the level read when it changed, else its colours,
 // wind and fog
-// `keep_colours`: the world's stay as they were read (a light of the game's is lit per pixel meanwhile)
-void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level, bool keep_colours);
+void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level);
+// orig: (host) before ready() and draw(): whether the game's renderer keeps the world's colours as they were (a light lit per pixel is not to
+// be in them too); the engine's are kept in the same frames
+void keep_colours(bool keep);
+// orig: (host) testing: how many of the game's own (`game`: those at an address) are not the engine's
+void compare_colours(const std::function<const uint32_t*(uint32_t at, uint32_t n)>& game);
 // orig: (host) whether the world of this frame is the engine's to draw (its buffers made if they are not: the GPU waited for)
 bool ready();
 // orig: (host) whether draw() of this frame draws the sky too (its buffers made if they are not): the game's is not to be drawn
@@ -48,8 +52,11 @@ struct Sun {
     float weight, strength;
     struct Cascade {
         float to_map[16], texel, part;
+        int res;  // its side in texels
     } cascades[3];
     int cascade_count;
+    void (*cast)(int cascade, bool mobys);  // draws the game's casters into a cascade's map as the target in force; null: not all of them are made
+    float cut;                              // along to_sun: nothing past it casts
     struct Point {  // rac/facade/scene.h's PointLight
         float at[3], radius, colour[3], down, aim[3], cone;
         bool on_objects;
@@ -186,6 +193,7 @@ struct Moby {
     float centre[3], radius = 0;
     uint64_t alpha = 0, test = 0;
     bool deferred = false;        // drawn after the drop shadows (it casts one, and is not under it)
+    bool unseen = false;          // out of the view, as it was last drawn: it only casts
     std::vector<MobyRun> runs;
 };
 struct Mobys {
@@ -202,6 +210,15 @@ void check_mobys(const Mobys& mobys, int w, int h, const std::function<void()>& 
 // orig: (host) RAC1_NATIVE_WORLD=draw, after draw() of the same frame: the mobys that are drawn before the drop shadows. False: not
 // drawn, all of them the game's to draw
 bool draw_mobys(const Mobys& mobys, int x, int y, int w, int h);
+
+// orig: (host) the sun's maps, in the lighting's shadow pass (RAC1_NATIVE_CAST=1 beside RAC1_NATIVE_LIGHTING=1; off by default). begin:
+// once a frame, before the first map and outside any target, after keep_colours(); false: the game casts this frame. The others draw
+// into the target in force, a cascade's map: what is past `cut` along the sun does not cast. `scissor`: x0 y0 x1 y1; `around`: a
+// sphere, only the mobys that reach into it; `within`: the same, how far from the camera a moby casts
+bool casting_wanted();
+bool begin_casting(const Mobys& mobys, const float view_proj[16], uint32_t fog_colour);
+bool cast_world(const Sun::Cascade& k, float cut);
+bool cast_mobys(const Sun::Cascade& k, float cut, const int* scissor, const float* around, const float* within);
 // orig: (host) after draw_mobys(), over what it drew: the frame's drop shadows. False: not drawn, the game's to draw
 bool draw_shadows();
 // orig: (host) the others, after the shadows; false: nothing drawn now, the rendering as it was

@@ -348,8 +348,6 @@ extern int g_point_shadows;
 // orig: (host) true when the world's resident lit colours must not take the game's relighting now: the modern point
 // lights on and one of the game's lights active (its per-vertex term would count twice); read on the scene's worker (EE memory)
 bool mrp_lighting_points_freeze();
-// orig: (host) what it will say this frame, the lights' ages left as they are (the scene's worker idle)
-bool mrp_lighting_points_frozen();
 
 // orig: (host) true when this frame gets the modern shadows: on, the MRP world and mobys drawn in the world's projection
 bool mrp_lighting_active();

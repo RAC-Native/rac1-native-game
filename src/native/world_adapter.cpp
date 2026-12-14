@@ -15,6 +15,7 @@
 
 #include <rac/scene/effect_renderer.h>
 #include <rac/scene/surface_renderer.h>
+#include <rac/scene/cast.h>
 #include <rac/scene/light.h>
 #include <rac/scene/object_renderer.h>
 #include <rac/scene/shadow_renderer.h>
@@ -143,6 +144,15 @@ const uint32_t kSpvLitObjectCutoutFrag[] = {
 const uint32_t kSpvLitObjectFringeFrag[] = {
 #include <native_world/lit_object_fringe.frag.inc>
 };
+const uint32_t kSpvCastTerrainVert[] = {
+#include <native_world/cast_terrain.vert.inc>
+};
+const uint32_t kSpvCastFrag[] = {
+#include <native_world/cast.frag.inc>
+};
+const uint32_t kSpvCastCutoutFrag[] = {
+#include <native_world/cast_cutout.frag.inc>
+};
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
 constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
 constexpr gpu::ShaderId kSkyFirst = kShadowFirst + kShadowShaders;
@@ -150,6 +160,7 @@ constexpr gpu::ShaderId kEffectFirst = kSkyFirst + kSkyShaders;
 constexpr gpu::ShaderId kSurfaceFirst = kEffectFirst + kEffectShaders;
 constexpr gpu::ShaderId kUiFirst = kSurfaceFirst + kSurfaceShaders;
 constexpr gpu::ShaderId kLitFirst = kUiFirst + kUiShaders;
+constexpr gpu::ShaderId kCastFirst = kLitFirst + kLitShaders;
 constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
 constexpr int kUploadSlot = kSlots;
 
@@ -544,6 +555,9 @@ struct LiveSun {
     std::vector<PointLight> points;
     std::vector<uint8_t> slots[3];  // (set_glows)
     std::vector<Glow> glows;
+    void (*cast)(int cascade, bool mobys) = nullptr;
+    float cut = 0;
+    int res[3] = {};
     const evk::GpuImage* map = nullptr;
     VkImageView view = VK_NULL_HANDLE;  // of the image wrapped, and its size: the game makes another when its quality changes
     uint32_t size = 0;
@@ -864,6 +878,9 @@ bool start_gpu() {
         {kLitFirst + kLitObjectFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFrag, sizeof kSpvLitObjectFrag},
         {kLitFirst + kLitObjectCutoutFrag, gpu::ShaderStage::Fragment, kSpvLitObjectCutoutFrag, sizeof kSpvLitObjectCutoutFrag},
         {kLitFirst + kLitObjectFringeFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFringeFrag, sizeof kSpvLitObjectFringeFrag},
+        {kCastFirst + kCastTerrainVert, gpu::ShaderStage::Vertex, kSpvCastTerrainVert, sizeof kSpvCastTerrainVert},
+        {kCastFirst + kCastFrag, gpu::ShaderStage::Fragment, kSpvCastFrag, sizeof kSpvCastFrag},
+        {kCastFirst + kCastCutoutFrag, gpu::ShaderStage::Fragment, kSpvCastCutoutFrag, sizeof kSpvCastCutoutFrag},
     };
     gpu::ShaderTable table;
     table.blobs = blobs;
@@ -1151,7 +1168,8 @@ struct Rect4 {
 };
 // The engine's draws in the game's rendering of now, in the viewport `at`, with the memory of `slot` (`fresh`: its first use since
 // the GPU was done with it). `before` outside of the rendering
-bool in_game(const Rect4& at, int slot, bool fresh, const std::function<bool()>& before, const std::function<bool()>& draw) {
+// (`nearest`: the depth of what is nearest; `cut`: of `at`, all that is drawn into)
+bool in_game(const Rect4& at, int slot, bool fresh, const std::function<bool()>& before, const std::function<bool()>& draw, float nearest = 0.0f, const Rect4* cut = nullptr) {
     gpu::Device& d = *g_gpu.device;
     if (!before()) return false;
     evk::ensure_rendering();
@@ -1160,15 +1178,167 @@ bool in_game(const Rect4& at, int slot, bool fresh, const std::function<bool()>&
     bool ok = d.join_rendering(static_cast<uint32_t>(rt.color_format), static_cast<uint32_t>(rt.depth_format),
                                static_cast<uint32_t>(rt.stencil_view != VK_NULL_HANDLE ? rt.depth_format : VK_FORMAT_UNDEFINED));
     if (ok) {
-        d.set_viewport(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.w), static_cast<float>(at.h), 0.0f, 1.0f);
-        const int x0 = std::max(at.x, 0), y0 = std::max(at.y, 0);
-        d.set_scissor({x0, y0, static_cast<uint32_t>(std::max(at.x + at.w - x0, 0)), static_cast<uint32_t>(std::max(at.y + at.h - y0, 0))});
+        d.set_viewport(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.w), static_cast<float>(at.h), nearest, 1.0f);
+        const Rect4& in = cut != nullptr ? *cut : at;
+        const int x0 = std::max(in.x, 0), y0 = std::max(in.y, 0);
+        d.set_scissor({x0, y0, static_cast<uint32_t>(std::max(in.x + in.w - x0, 0)), static_cast<uint32_t>(std::max(in.y + in.h - y0, 0))});
         ok = draw();
         d.leave_rendering();
     }
     d.end_external();
     evk::end_rendering();  // (what the game's renderer knows of the command buffer's state is no longer so: it starts again)
     return ok;
+}
+// The box a cascade's map is of, from what its readers are given (world to texture coordinates and depth)
+CastView cast_view(const float m[16]) {
+    const auto row = [&](int r, Vec3& unit) {
+        const double x = m[r], y = m[4 + r], z = m[8 + r], n = std::sqrt(x * x + y * y + z * z);
+        unit = {static_cast<float>(x / n), static_cast<float>(y / n), static_cast<float>(z / n)};
+        return n;
+    };
+    CastView c;
+    Vec3 from;
+    const double x = row(0, c.right), y = row(1, c.up), z = row(2, from);
+    c.to_sun = {-from.x, -from.y, -from.z};
+    c.rows_up = true;
+    c.side = static_cast<float>(0.5 / x);
+    c.towards = c.away = static_cast<float>(0.5 / z);
+    const double a = (0.5 - m[12]) / x, b = (0.5 - m[13]) / y, d = (0.5 - m[14]) / z;
+    c.at = {static_cast<float>(c.right.x * a + c.up.x * b + from.x * d), static_cast<float>(c.right.y * a + c.up.y * b + from.y * d),
+            static_cast<float>(c.right.z * a + c.up.z * b + from.z * d)};
+    return c;
+}
+// A map of the sun's of its own, `side` texels: `draw` draws into it
+bool depth_picture(int side, const std::function<bool()>& draw, std::vector<float>& out) {
+    evk::GpuImage map{};
+    const auto n = static_cast<uint32_t>(side);
+    evk::create_image(n, n, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, map);
+    int vp[4];
+    evk::get_viewport(vp);
+    evk::end_rendering();
+    evk::transition_image(evk::cmd(), map, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    evk::RenderTarget rt{};
+    rt.depth_view = map.view, rt.depth_format = VK_FORMAT_D32_SFLOAT;
+    rt.width = rt.height = n;
+    evk::set_viewport(0, 0, side, side);
+    evk::set_scissor(false);
+    evk::push_target(rt, false, nullptr, true, 1.0f, false, 0);
+    const bool ok = draw();
+    evk::pop_target();
+    evk::set_viewport(vp[0], vp[1], vp[2], vp[3]);
+    out.resize(static_cast<size_t>(side) * static_cast<size_t>(side));
+    evk::read_image_region(map, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, side, side, 4, out.data(), 0);
+    evk::destroy_image(map);
+    return ok;
+}
+// RAC1_NATIVE_WORLD=check: each cascade's map drawn by the game and by the engine, texel by texel. `before`, `cast`: the engine's
+// `explain`: says what is along a line towards the sun (a point on it), for a few texels where the two differ
+void check_casters(const char* what, bool mobys, const std::function<bool()>& before, const std::function<bool(const CastView&)>& cast,
+                   const std::function<void(const CastView&, const Vec3&)>& explain = {}) {
+    if (!g_sun.light.on || g_sun.light.cascade_count == 0) return;
+    if (g_sun.cast == nullptr) {
+        std::printf("[native casters] frame %llu, %s: not all of the game's are made (RAC1_SHADOW_CACHE=0 makes them every frame)\n", static_cast<unsigned long long>(g_frame), what);
+        return;
+    }
+    for (uint32_t k = 0; k < g_sun.light.cascade_count; ++k) {
+        CastView c = cast_view(g_sun.light.cascades[k].to_map);
+        // how far along the sun a depth of each map is; the engine's starts where the game cuts what casts
+        const float middle = c.at.x * c.to_sun.x + c.at.y * c.to_sun.y + c.at.z * c.to_sun.z;
+        const float game_top = middle + c.towards, game_deep = c.towards + c.away;
+        c.towards = std::min(c.towards, g_sun.cut - middle);
+        const float top = middle + c.towards, deep = c.towards + c.away;
+        const int side = g_sun.res[k];
+        std::vector<float> game, engine;
+        depth_picture(side, [&] { return g_sun.cast(static_cast<int>(k), mobys), true; }, game);
+        const bool ok = depth_picture(side, [&] { return in_game({0, 0, side, side}, 0, true, before, [&] { return cast(c); }); }, engine);
+        uint64_t both = 0, missing = 0, extra = 0, near = 0, far = 0, nearer = 0;  // (nearer: of the far, the engine's nearer to the sun)
+        std::vector<size_t> odd[3];  // (the game's alone, the engine's alone, another depth)
+        double sum = 0;
+        constexpr int kOut = 512;  // (the picture: grey where they agree, red the game's alone, green the engine's alone, blue another depth)
+        const int step = std::max(side / kOut, 1), w = side / step;
+        std::vector<uint8_t> rgba(4 * static_cast<size_t>(w) * static_cast<size_t>(w), 0);
+        for (size_t i = 0; i < game.size(); ++i) {
+            const bool a = game[i] < 1.0f, b = engine[i] < 1.0f;
+            if (!a && !b) continue;
+            const size_t at = 4 * (i / static_cast<size_t>(side) / static_cast<size_t>(step) * static_cast<size_t>(w) + i % static_cast<size_t>(side) / static_cast<size_t>(step));
+            if (at + 3 >= rgba.size()) continue;
+            uint8_t* p = &rgba[at];
+            if (a != b) {
+                odd[a ? 0 : 1].push_back(i);
+                (a ? missing : extra) += 1;
+                p[a ? 0 : 1] = 255;
+                continue;
+            }
+            const float apart = (top - engine[i] * deep) - (game_top - game[i] * game_deep), d = std::fabs(apart);
+            if (d > 0.5f) odd[2].push_back(i), nearer += apart > 0;
+            ++both, sum += d, near += d > 0.05f, far += d > 0.5f;
+            if (d > 0.05f) p[2] = 255;
+            for (int j = 0; j < 3; ++j) p[j] = std::max(p[j], static_cast<uint8_t>(90));
+        }
+        const auto share = [&](uint64_t n) { return 100.0 * static_cast<double>(n) / static_cast<double>(game.size()); };
+        std::printf("[native casters] frame %llu, %s, cascade %u, %d texels of %.3f: both %.3f %%, only the game's %.4f %%, only the engine's %.4f %%; apart on average %.4f, over 0.05 %.4f %%, "
+                    "over 0.5 %.4f %% (the engine nearer to the sun in %.4f %%)%s\n", static_cast<unsigned long long>(g_frame), what, k, side, 2 * c.side / static_cast<float>(side), share(both), share(missing), share(extra),
+                    both == 0 ? 0.0 : sum / static_cast<double>(both), share(near), share(far), share(nearer), ok ? "" : "; NOT DRAWN");
+        write_ppm("native_cast_" + std::string(what) + std::to_string(g_frame) + "_" + std::to_string(k) + ".ppm", w, w, rgba);
+        for (int kind = 0; kind < 3 && explain; ++kind)
+            for (size_t n = 0; n < 4 && odd[kind].size() > static_cast<size_t>(side); ++n) {
+                const size_t i = odd[kind][odd[kind].size() * (2 * n + 1) / 8];
+                const float x = (2 * (static_cast<float>(i % static_cast<size_t>(side)) + 0.5f) / static_cast<float>(side) - 1) * c.side;
+                const float y = (2 * (static_cast<float>(i / static_cast<size_t>(side)) + 0.5f) / static_cast<float>(side) - 1) * c.side;
+                std::printf("[native casters]   cascade %u, %s: the game at %.2f, the engine at %.2f (the map from %.2f to %.2f, the cut %.2f)\n", k,
+                            kind == 0 ? "only the game's" : kind == 1 ? "only the engine's" : "another depth", game_top - game[i] * game_deep, top - engine[i] * deep, middle - c.away, game_top, g_sun.cut);
+                explain(c, {c.at.x + c.right.x * x + c.up.x * y, c.at.y + c.right.y * x + c.up.y * y, c.at.z + c.right.z * x + c.up.z * y});
+            }
+    }
+}
+// What of a level is along a line towards the sun: each instance's triangles there, the nearest to the sun first (none past `most`)
+void along_the_sun(const Capture& c, const CastView& map, const Vec3& from, float most = INFINITY) {
+    const auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    struct Hit {
+        float at;
+        std::string what;
+    };
+    std::vector<Hit> hits;
+    const float fx = dot(from, map.right), fy = dot(from, map.up);
+    for (size_t ci = 0; ci < c.classes.size(); ++ci) {
+        const WorldClass& cls = c.classes[ci];
+        for (uint32_t i = cls.first_instance; i < cls.first_instance + cls.instance_count; ++i) {
+            const WorldInstance& in = c.instances[i];
+            const float dx = dot(in.bounds.centre, map.right) - fx, dy = dot(in.bounds.centre, map.up) - fy;
+            const bool in_sphere = dx * dx + dy * dy <= in.bounds.radius * in.bounds.radius;
+            for (int part = 0; part < (cls.kind == WorldKind::Shrub ? 1 : 3); ++part) {
+                const Mesh::Span& s = c.mesh.meshes[cls.mesh].part[part];
+                for (uint32_t r = s.first; r < s.first + s.count; ++r) {
+                    const Range& range = c.mesh.ranges[r];
+                    for (uint32_t q = range.first_index; q + 2 < range.first_index + range.index_count; q += 3) {
+                        float px[3], py[3], pz[3];
+                        for (uint32_t v = 0; v < 3; ++v) {
+                            const size_t at = static_cast<size_t>(static_cast<int64_t>(c.mesh.indices[q + v]) + range.vertex_base);
+                            Vec3 p;
+                            if (cls.kind == WorldKind::Terrain) p = c.mesh.terrain[at].pos;
+                            else {
+                                const Vec3 m = c.mesh.vertices[at].pos;
+                                const Placement& w = c.placements[i];
+                                p = {w.ax.x * m.x + w.ay.x * m.y + w.az.x * m.z + w.pos.x, w.ax.y * m.x + w.ay.y * m.y + w.az.y * m.z + w.pos.y, w.ax.z * m.x + w.ay.z * m.y + w.az.z * m.z + w.pos.z};
+                            }
+                            px[v] = dot(p, map.right) - fx, py[v] = dot(p, map.up) - fy, pz[v] = dot(p, map.to_sun);
+                        }
+                        const float a = px[1] * py[2] - px[2] * py[1], b = px[2] * py[0] - px[0] * py[2], d = px[0] * py[1] - px[1] * py[0], all = a + b + d;
+                        if (all == 0 || !((a >= 0 && b >= 0 && d >= 0) || (a <= 0 && b <= 0 && d <= 0))) continue;
+                        char line[240];
+                        std::snprintf(line, sizeof line, "%s class %zu%s instance %u part %d%s, sphere %.1f %.1f %.1f radius %.1f%s%s, distance %.0f (class %.0f), switch %.1f, lod %.0f %.0f %.0f",
+                                      cls.kind == WorldKind::Tie ? "tie" : cls.kind == WorldKind::Shrub ? "shrub" : "terrain", ci, cls.hidden ? " HIDDEN" : "", i - cls.first_instance, part,
+                                      range.surface == Surface::Opaque ? "" : range.surface == Surface::Cutout ? " cutout" : " blend", in.bounds.centre.x, in.bounds.centre.y, in.bounds.centre.z,
+                                      in.bounds.radius, in_sphere ? "" : " NOT IN IT",
+                                      cls.kind != WorldKind::Shrub && in.zone < c.zones.size() && (c.zones[in.zone] & in.zone_groups) == 0 ? ", its zone not seen" : "", in.distance, cls.max_distance, in.far_switch, cls.lod[0], cls.lod[1], cls.lod[2]);
+                        if (const float at = (a * pz[0] + b * pz[1] + d * pz[2]) / all; at <= most) hits.push_back({at, line});
+                    }
+                }
+            }
+        }
+    }
+    std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.at > b.at; });
+    for (size_t i = 0; i < std::min<size_t>(hits.size(), 8); ++i) std::printf("[native casters]      %.2f %s\n", hits[i].at, hits[i].what.c_str());
 }
 // The first of a window's frame to draw: what the device kept for the slot's last one is let go
 bool first_of_frame() {
@@ -1236,6 +1406,10 @@ bool engine_picture(Capture& c, int w, int h, const View& view, Shot& out, std::
         }, [&] { return g_gpu.renderer->draw(view, list); });
     }, out);
     note = account(list.visible, g_gpu.renderer->stats());
+    check_casters("world", false, [&] { return g_gpu.renderer->begin_frame(0, {}, c.wind), true; }, [&](const CastView& map) {
+        cull_casters(level, view, map, list);
+        return g_gpu.renderer->cast(map, view, list, kCastFirst);
+    }, [&](const CastView& map, const Vec3& from) { along_the_sun(c, map, from); });
     return ok;
 }
 
@@ -1294,6 +1468,7 @@ struct MobyMeshes {
     std::vector<uint32_t> indices;
     std::vector<Range> ranges;
     std::vector<Mesh> models;
+    std::vector<uint8_t> in_order;  // by model: drawn whole, its parts as the game has them (a lamp's beam, then its glass over it)
     std::map<int, uint32_t> levels;  // by level texture: how many of its mips are its own
     uint32_t no_matrix = 0, weights = 0, functions = 0;  // what the converter could not take as it is
 };
@@ -1314,12 +1489,46 @@ Tex moby_texture(MobyMeshes& m, const std::vector<mrp::Texture>& all, int index,
     return it->second;
 }
 
+// Whether it only mixes with what is behind: its texture, where its triangles have it, is under the original's bound (0x60) everywhere
+bool sheer(const MobyRun& r, const std::vector<mrp::Texture>& all, const std::vector<uint32_t>& indices, const std::vector<MobyVertex>& vertices) {
+    if (r.texture < 0 || static_cast<size_t>(r.texture) >= all.size() || !r.texture_alpha) return false;
+    const mrp::Texture& t = all[static_cast<size_t>(r.texture)];
+    if (!whole(t)) return false;
+    const auto at = [](float u, int n, bool repeat) {
+        u = repeat ? u - std::floor(u) : std::clamp(u, 0.0f, 1.0f);
+        return std::min(static_cast<int>(u * static_cast<float>(n)), n - 1);
+    };
+    bool seen = false;
+    for (uint32_t i = r.first_index; i + 2 < r.first_index + r.count; i += 3)
+        for (int k = 0; k < 4; ++k) {  // (its middle, and half way from there to each corner)
+            float u = 0, v = 0;
+            for (int c = 0; c < 3; ++c) {
+                const MobyVertex& p = vertices[indices[i + static_cast<uint32_t>(c)]];
+                const float w = k == 0 ? 1.0f / 3 : c == k - 1 ? 2.0f / 3 : 1.0f / 6;
+                u += p.u * w, v += p.v * w;
+            }
+            const int x = at(u, static_cast<int>(t.width), r.repeat_u), y = at(v, static_cast<int>(t.height), r.repeat_v);
+            const uint32_t a = t.palette[csm1(t.mips[0][static_cast<size_t>(y) * t.width + static_cast<size_t>(x)])] >> 24;
+            if (a >= 0x60) return false;
+            seen |= a != 0;
+        }
+    return seen;
+}
 uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex>& vertices, const Moby& mb) {
     struct Part {
         std::vector<uint32_t> indices;
         Surface surface;
     };
-    std::map<std::pair<uint16_t, bool>, Part> parts;
+    // in the game's order: something seen through before what covers
+    bool in_order = false, before = false;
+    for (const MobyRun& r : mb.runs) {
+        const bool through = sheer(r, *in.textures, *in.indices, vertices);
+        in_order |= before && !through;
+        before |= through;
+    }
+    std::map<std::tuple<size_t, uint16_t, bool>, Part> parts;  // (the first: which in the game's order, or 0)
+    std::pair<uint16_t, bool> last{};
+    size_t nth = 0;
     std::map<std::tuple<uint32_t, uint32_t>, uint32_t> seen;
     for (const MobyRun& r : mb.runs) {
         const Tex t = moby_texture(m, *in.textures, r.texture, r.texture_alpha, {r.glow[0], r.glow[1]});
@@ -1328,7 +1537,8 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex
         const std::tuple<int, int, int, int> key{t.array, r.repeat_u ? 0 : 1, r.repeat_v ? 0 : 1, r.linear ? 1 : 0};
         const auto [ti, fresh] = m.texture_of.insert({key, static_cast<uint16_t>(m.textures.size())});
         if (fresh) m.textures.push_back(key);
-        Part& part = parts[{ti->second, t.opaque}];
+        if (in_order && std::exchange(last, {ti->second, t.opaque}) != std::pair{ti->second, t.opaque}) ++nth;
+        Part& part = parts[{nth, ti->second, t.opaque}];
         part.surface = t.opaque ? Surface::Opaque : Surface::Cutout;
         const uint32_t layer = t.layer | (r.tinted ? kTinted : 0);
         for (uint32_t i = r.first_index; i + 2 < r.first_index + r.count; i += 3) {
@@ -1368,11 +1578,12 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex
     mesh.part[0].first = static_cast<uint32_t>(m.ranges.size());
     for (const auto& [key, p] : parts) {
         if (p.indices.empty()) continue;
-        m.ranges.push_back({static_cast<uint32_t>(m.indices.size()), static_cast<uint32_t>(p.indices.size()), 0, key.first, p.surface, true});
+        m.ranges.push_back({static_cast<uint32_t>(m.indices.size()), static_cast<uint32_t>(p.indices.size()), 0, std::get<1>(key), p.surface, true});
         m.indices.insert(m.indices.end(), p.indices.begin(), p.indices.end());
         ++mesh.part[0].count;
     }
     m.models.push_back(mesh);
+    m.in_order.push_back(in_order);
     return static_cast<uint32_t>(m.models.size() - 1);
 }
 
@@ -1425,10 +1636,13 @@ struct LightScale {
     explicit LightScale(float constant) : base(std::ldexp(1.0f, std::ilogb(constant))), unit(128.0f * std::ldexp(base, -23)) {}
 };
 
-Object moby_object(const Moby& mb, uint32_t model) {
+// (`m`: whose `model` it is)
+Object moby_object(const Moby& mb, const MobyMeshes& m, uint32_t model) {
     Object o;
+    if (model < m.in_order.size() && m.in_order[model] != 0) o.flags |= kObjectInOrder;
     o.key = mb.moby;
     o.model = model;
+    if (mb.unseen) o.views = 0;
     o.first_joint = mb.joint_first;
     o.joint_count = static_cast<uint16_t>(mb.joint_count);
     const float w = mb.world[15] != 0.0f ? mb.world[15] : 1.0f;
@@ -1584,19 +1798,22 @@ struct Live {
     uint64_t sum = 0;
     uint64_t frame = ~0ull;       // the game frame the capture is at
     uint64_t drawn = ~0ull;       // the window's frame of the last draw
+    uint64_t begun = ~0ull;       // and the last the renderer's own began at (begin_world)
     bool loaded = false, failed = false;  // given to the renderer; the renderer would not have it
     WorldLevel made;
     View view;                    // of the last draw (its zones: the capture's)
     View view_mobys;
     std::vector<uint32_t> raw;    // the colours as the game has them (Capture::colours: as they are drawn)
-    std::vector<uint32_t> relit;  // in Capture::sources: changed since the last draw
+    std::vector<uint32_t> relit;  // in Capture::sources: changed since they were last taken (take_colours)
+    std::vector<uint8_t> waits;   // by source: whether it is in relit
+    bool keep = false;            // (keep_colours)
     DrawList list;
     uint64_t draws = 0, rebuilds = 0, colours = 0;
     double ms_read = 0, ms_draw = 0;  // on the host's thread, since the last line of them
 } g_live;
 double ms_since(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
 
-// the colours the game changed since the last frame
+// the colours the game changed since the last frame, for take_colours
 void read_colours(Live& l) {
     Capture& c = l.cap;
     for (uint32_t i = 0; i < c.sources.size(); ++i) {
@@ -1604,9 +1821,22 @@ void read_colours(Live& l) {
         const uint8_t* p = bytes(s.at & ~3u, 4 * s.n);
         if (p == nullptr || std::memcmp(p, &l.raw[s.first], 4 * static_cast<size_t>(s.n)) == 0) continue;
         std::memcpy(&l.raw[s.first], p, 4 * static_cast<size_t>(s.n));
-        for (uint32_t q = s.first; q < s.first + s.n; ++q) c.colours[q] = s.solid ? (l.raw[q] & 0xffffff) | 0x80000000u : l.raw[q];
-        if (std::find(l.relit.begin(), l.relit.end(), i) == l.relit.end()) l.relit.push_back(i);
+        if (l.waits.size() != c.sources.size()) l.waits.assign(c.sources.size(), 0);
+        if (std::exchange(l.waits[i], uint8_t{1}) == 0) l.relit.push_back(i);
     }
+}
+// Those read and not drawn with yet, unless the game keeps its own
+void take_colours(Live& l, std::vector<Relit>& relit) {
+    if (l.keep) return;
+    Capture& c = l.cap;
+    for (const uint32_t i : l.relit) {
+        const Capture::Source& s = c.sources[i];
+        for (uint32_t q = s.first; q < s.first + s.n; ++q) c.colours[q] = s.solid ? (l.raw[q] & 0xffffff) | 0x80000000u : l.raw[q];
+        relit.push_back({s.first, std::span<const uint32_t>(c.colours).subspan(s.first, s.n)});
+        l.colours += s.n;
+        l.waits[i] = 0;
+    }
+    l.relit.clear();
 }
 }  // namespace
 
@@ -1616,7 +1846,7 @@ bool drawing() {
 }
 
 // orig: (host) see world_adapter.h
-void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level, bool keep_colours) {
+void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
     const auto start = std::chrono::steady_clock::now();
     Live& l = g_live;
     g_outside = 0;
@@ -1628,7 +1858,7 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
             drop_textures(l.cap);
         }
         Live next;
-        next.rebuilds = l.rebuilds, next.draws = l.draws, next.colours = l.colours, next.drawn = l.drawn, next.ms_read = l.ms_read, next.ms_draw = l.ms_draw;
+        next.rebuilds = l.rebuilds, next.draws = l.draws, next.colours = l.colours, next.drawn = l.drawn, next.begun = l.begun, next.ms_read = l.ms_read, next.ms_draw = l.ms_draw;
         l = std::move(next);
         if (sum != 0) capture(world, textures, level);
         l.cap = std::move(g_cap);
@@ -1640,12 +1870,39 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
                         static_cast<unsigned long long>(++l.rebuilds), l.cap.instances.size(), ms_since(start));
     } else if (l.cap.ready) {
         read_frame(l.cap);
-        if (!keep_colours) read_colours(l);  // (a light lit per pixel: not in the colours too)
+        read_colours(l);
     }
     update_sky();
     update_effects();
     l.frame = g_frame;
     l.ms_read += ms_since(start);
+}
+
+// orig: (host) see world_adapter.h
+void keep_colours(bool keep) { g_live.keep = keep; }
+
+// orig: (host) see world_adapter.h
+void compare_colours(const std::function<const uint32_t*(uint32_t, uint32_t)>& game) {
+    const Capture& c = g_live.cap;
+    size_t known = 0, apart = 0, stale = 0;
+    std::vector<uint32_t> old_at;
+    for (const Capture::Source& s : c.sources) {
+        const uint32_t* g = game(s.at & ~3u, s.n);
+        const uint8_t* now = bytes(s.at & ~3u, 4 * s.n);
+        if (g == nullptr || now == nullptr) continue;
+        ++known;
+        bool differs = false;
+        for (uint32_t i = 0; i < s.n; ++i) differs |= ((g[i] ^ c.colours[s.first + i]) & 0xffffff) != 0;
+        const bool old = std::memcmp(g, now, 4 * static_cast<size_t>(s.n)) != 0;
+        apart += differs, stale += old;
+        if (old) old_at.push_back(s.at & ~3u);
+    }
+    if (!old_at.empty()) {  // (where: a clipped tie is drawn by the game with the memory's, not with the kept)
+        std::printf("[native colours] kept apart from the memory, at");
+        for (const uint32_t at : old_at) std::printf(" %08x", at);
+        std::printf("\n");
+    }
+    std::printf("[native colours] frame %llu: kept %d; %zu of %zu things' colours known, %zu apart from the engine's, %zu from the memory now; %zu lights\n", static_cast<unsigned long long>(g_frame), g_live.keep, known, c.sources.size(), apart, stale, g_sun.points.size());
 }
 
 // orig: (host) see world_adapter.h
@@ -1656,6 +1913,8 @@ bool ready() {
     Capture& c = l.cap;
     g_gpu.device->wait_idle();  // (the frames before may still use what goes)
     std::string note = "out of memory";
+    std::vector<Relit> taken;  // (in the colours it is loaded with)
+    take_colours(l, taken);
     l.failed = !upload(c);
     if (!l.failed) {
         const std::vector<Texture> textures = textures_of(c);
@@ -1667,7 +1926,6 @@ bool ready() {
         std::fprintf(stderr, "[native world] level %d is the game's to draw: %s\n", l.level, note.c_str());
         return false;
     }
-    l.relit.clear();
     return l.loaded = true;
 }
 
@@ -1710,6 +1968,20 @@ void pick(const Live& l, const View& v) {
     const float sx = (static_cast<float>(at[1]) * 2 - 1) * v.tan_x, sy = (1 - static_cast<float>(at[2]) * 2) * v.tan_y;
     const Vec3 d{v.forward.x + v.right.x * sx + v.up.x * sy, v.forward.y + v.right.y * sx + v.up.y * sy, v.forward.z + v.right.z * sx + v.up.z * sy};
     const float n = d.x * d.x + d.y * d.y + d.z * d.z;
+    {  // (the triangles there, as if the sun were at the eye: the nearest first)
+        CastView line;
+        const float len = std::sqrt(n);
+        line.to_sun = {-d.x / len, -d.y / len, -d.z / len};
+        const Vec3 s = line.to_sun;
+        const float flat = std::sqrt(s.x * s.x + s.y * s.y);
+        line.right = flat > 0 ? Vec3{-s.y / flat, s.x / flat, 0} : Vec3{1, 0, 0};
+        line.up = {s.y * line.right.z - s.z * line.right.y, s.z * line.right.x - s.x * line.right.z, s.x * line.right.y - s.y * line.right.x};
+        const float eye = v.eye.x * s.x + v.eye.y * s.y + v.eye.z * s.z;
+        std::printf("[native pick] frame %llu: the eye at %.2f %.2f %.2f (%.2f), towards %.3f %.3f %.3f\n", static_cast<unsigned long long>(g_frame), v.eye.x, v.eye.y, v.eye.z, eye, -s.x, -s.y, -s.z);
+        along_the_sun(l.cap, line, v.eye, eye);
+        for (const PointLight& p : g_sun.points)
+            std::printf("[native pick]    light at %.1f %.1f %.1f, %.1f far, %.2f %.2f %.2f, down %.2f\n", p.at.x, p.at.y, p.at.z, p.radius, p.colour.x, p.colour.y, p.colour.z, p.down);
+    }
     for (const Group& g : l.list.groups)
         for (uint32_t i = g.first; i < g.first + g.count; ++i) {
             const Item& item = l.list.items[i];
@@ -1722,6 +1994,16 @@ void pick(const Live& l, const View& v) {
             if (along < 0 || from > in.bounds.radius || c.kind == WorldKind::Terrain) continue;
             std::printf("[native pick] %s class %u instance %u, part %d, depth %.1f, %.2f from its middle of %.2f, morph %.2f alpha %.2f, far from %.1f\n", c.kind == WorldKind::Tie ? "tie" : "shrub", g.cls,
                         item.instance - c.first_instance, static_cast<int>(g.part), along, from, in.bounds.radius, item.morph, item.alpha, in.far_switch);
+            for (const Capture::Source& from_at : l.cap.sources) {  // (its colours as drawn, and as the memory has them now)
+                const uint8_t* now = from_at.first == in.colours ? bytes(from_at.at & ~3u, 4 * from_at.n) : nullptr;
+                if (now == nullptr) continue;
+                double kept[3] = {}, live[3] = {};
+                for (uint32_t q = 0; q < from_at.n; ++q)
+                    for (int k = 0; k < 3; ++k) kept[k] += (l.cap.colours[from_at.first + q] >> (8 * k)) & 0xff, live[k] += now[4 * q + static_cast<uint32_t>(k)];
+                const double n_of = from_at.n;
+                std::printf("[native pick]    its %u colours at %08x: %.1f %.1f %.1f on average, in the memory now %.1f %.1f %.1f\n", from_at.n, from_at.at, kept[0] / n_of, kept[1] / n_of, kept[2] / n_of,
+                            live[0] / n_of, live[1] / n_of, live[2] / n_of);
+            }
             const Mesh::Span& s = l.cap.mesh.meshes[c.mesh].part[static_cast<size_t>(g.part)];
             for (uint32_t q = s.first; q < s.first + s.count; ++q) {
                 const Range& range = l.cap.mesh.ranges[q];
@@ -1752,6 +2034,7 @@ void set_glows(const std::vector<uint8_t>* slots, const float (*glows)[2]) {
 void set_sun(const Sun* s) {
     SunLight& l = g_sun.light = {};
     g_sun.map = nullptr;
+    g_sun.cast = nullptr;
     g_sun.points.clear();
     g_sun.glows.clear();
     if (s == nullptr) return;
@@ -1765,9 +2048,21 @@ void set_sun(const Sun* s) {
         l.cascades[k].texel = s->cascades[k].texel, l.cascades[k].part = s->cascades[k].part;
     }
     g_sun.map = static_cast<const evk::GpuImage*>(s->map);
+    g_sun.cast = s->cast, g_sun.cut = s->cut;
+    for (size_t k = 0; k < l.cascade_count; ++k) g_sun.res[k] = s->cascades[k].res;
     for (const Sun::Point& p : std::span<const Sun::Point>(s->points, static_cast<size_t>(s->point_count)))
         g_sun.points.push_back({{p.at[0], p.at[1], p.at[2]}, p.radius, {p.colour[0], p.colour[1], p.colour[2]}, p.down, {p.aim[0], p.aim[1], p.aim[2]}, p.cone, p.on_objects});
 }
+
+namespace {
+// The renderer's frame: at the first that draws with it, the sun's maps or the picture
+void begin_world(Live& l, int slot) {
+    if (std::exchange(l.begun, evk::frame_number()) == evk::frame_number()) return;
+    std::vector<Relit> relit;
+    take_colours(l, relit);
+    g_gpu.renderer->begin_frame(slot, relit, l.cap.wind);
+}
+}  // namespace
 
 // orig: (host) see world_adapter.h
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour) {
@@ -1777,19 +2072,12 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
     const View view = view_for(l.cap, view_proj, fog_colour);
     cull_world(l.made, view, l.list);
     pick(l, view);
-    std::vector<Relit> relit;
-    for (const uint32_t i : l.relit) {
-        const Capture::Source& s = l.cap.sources[i];
-        relit.push_back({s.first, std::span<const uint32_t>(l.cap.colours).subspan(s.first, s.n)});
-        l.colours += s.n;
-    }
-    l.relit.clear();
     l.view = view;
     l.view_mobys = view_for_mobys(l.cap, view);
     const int slot = static_cast<int>(evk::frame_index());
     l.drawn = evk::frame_number();
     const bool ok = in_game({x, y, w, h}, slot, first_of_frame(), [&] {
-        g_gpu.renderer->begin_frame(slot, relit, l.cap.wind);
+        begin_world(l, slot);
         give_sun(*g_gpu.renderer, glows_of(l.cap.mesh.arrays, false));
         return !g_sky.loaded || g_gpu.sky->begin_frame(slot, {g_sky.frame.parts, g_sky.frame.sprites});
     }, [&] { return g_gpu.renderer->draw(view, l.list, [&] { return !g_sky.loaded || g_gpu.sky->draw(view); }); });
@@ -1864,10 +2152,26 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
         auto& list = made[{mb.model, mb.runs.size()}];
         auto it = std::find_if(list.begin(), list.end(), [&](const auto& k) { return same_runs(k.first->runs, mb.runs); });
         if (it == list.end()) it = list.insert(list.end(), {&mb, moby_model(m, in, vertices, mb)});
-        objects.push_back(moby_object(mb, it->second));
+        objects.push_back(moby_object(mb, m, it->second));
         blends += (mb.alpha & 0xff) != 0x44;          // (not the mix by alpha)
         tests += (mb.test & 0x3fff) != 0x360b;        // (not "opaque from 0x60, else the colour alone")
     }
+    if (std::getenv("RAC1_NATIVE_MOBY_LOG") != nullptr)  // (testing) each one's runs: its textures' alpha
+        for (const Moby& mb : in.mobys) {
+            std::printf("[native mobys] moby %x class %x%s%s at %.2f %.2f %.2f radius %.2f, ALPHA %llx TEST %llx, opacity %.2f:", mb.moby, mb.o_class, mb.unseen ? " unseen" : "", mb.deferred ? " deferred" : "",
+                        mb.centre[0], mb.centre[1], mb.centre[2], mb.radius, static_cast<unsigned long long>(mb.alpha), static_cast<unsigned long long>(mb.test), moby_object(mb, m, 0).opacity);
+            for (const MobyRun& r : mb.runs) {
+                uint32_t lo = 255, hi = 0, vlo = 255, vhi = 0;
+                if (r.texture >= 0 && static_cast<size_t>(r.texture) < in.textures->size() && whole((*in.textures)[static_cast<size_t>(r.texture)]))
+                    for (const uint8_t px : (*in.textures)[static_cast<size_t>(r.texture)].mips[0]) {
+                        const uint32_t al = (*in.textures)[static_cast<size_t>(r.texture)].palette[csm1(px)] >> 24;
+                        lo = std::min(lo, al), hi = std::max(hi, al);
+                    }
+                for (uint32_t i = r.first_index; i < r.first_index + r.count; ++i) vlo = std::min(vlo, vertices[(*in.indices)[i]].rgba >> 24), vhi = std::max(vhi, vertices[(*in.indices)[i]].rgba >> 24);
+                std::printf(" [%u tris tex %d a %u-%u%s vertex a %u-%u%s fn %u]", r.count / 3, r.texture, lo, hi, r.texture_alpha ? "" : " unused", vlo, vhi, sheer(r, *in.textures, *in.indices, vertices) ? " SHEER" : r.tinted ? " tinted" : "", r.function);
+            }
+            std::printf("\n");
+        }
     const std::vector<Placement> joints = moby_joints(in);
     Shot game, engine;
     const bool have_game = picture(w, h, [&] {
@@ -1890,6 +2194,10 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
                           m.functions, blends, tests);
             note = line;
         }
+        if (ok) check_casters("mobys", true, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&](const CastView& map) {
+            cull_casters(objects, g_last.view, map, list);
+            return g_gpu.objects->cast(map, g_last.view, list, kCastFirst);
+        });
     }
     g_gpu.device->wait_idle();
     for (TexArray& a : m.arrays)
@@ -1907,6 +2215,8 @@ struct LiveMobys {
     std::map<std::pair<const void*, size_t>, std::vector<std::pair<std::vector<MobyRun>, uint32_t>>> made;
     std::vector<Object> objects;  // of this frame: those before the shadows, then the others
     std::vector<Placement> joints;
+    size_t first = 0;             // the others' first
+    uint64_t begun = ~0ull;       // the window's frame they are of (begin_mobys)
     ObjectList list[2];
     Rect4 at{};
     int slot = 0;
@@ -1951,22 +2261,113 @@ bool models_loaded(LiveMobys& l, ObjectRenderer& r, const Mobys& in, const std::
 }
 }  // namespace
 
+namespace {
+// The mobys of the frame given to the renderer, once: at the first that draws with them, the sun's maps or the picture
+bool begin_mobys(LiveMobys& l, const Mobys& in) {
+    if (l.begun == evk::frame_number()) return true;
+    if (in.indices == nullptr || in.textures == nullptr) return false;
+    std::vector<const Moby*> mobys;
+    for (const Moby& mb : in.mobys) mobys.push_back(&mb);
+    if (!models_loaded(l, *g_gpu.objects, in, mobys)) return false;
+    l.objects.clear();
+    for (const bool deferred : {false, true}) {
+        for (const Moby& mb : in.mobys)
+            if (mb.deferred == deferred) l.objects.push_back(moby_object(mb, l.meshes, *model_of(l, mb)));
+        if (!deferred) l.first = l.objects.size();
+    }
+    l.joints = moby_joints(in);
+    l.slot = static_cast<int>(evk::frame_index());
+    if (!g_gpu.objects->begin_frame(l.slot, l.objects, l.joints)) return false;
+    l.begun = evk::frame_number();
+    return true;
+}
+// The frame's casting into the sun's maps (begin_casting)
+struct Casting {
+    uint64_t frame = ~0ull;  // the window's
+    View view;
+    uint64_t worlds = 0, mobys = 0, frames = 0, left = 0;  // (left: the frames the game cast after all)
+} g_casting;
+// `draw` into a cascade's map, the target in force: the map's own depths, though nothing past `cut` casts
+bool cast_into(const Sun::Cascade& k, float cut, const int* scissor, const std::function<bool(const CastView&)>& draw) {
+    CastView c = cast_view(k.to_map);
+    const float deep = c.towards + c.away;
+    c.towards = std::min(c.towards, cut - (c.at.x * c.to_sun.x + c.at.y * c.to_sun.y + c.at.z * c.to_sun.z));
+    if (c.towards + c.away <= 0) return true;
+    const Rect4 map{0, 0, k.res, k.res};
+    Rect4 part = map;
+    if (scissor != nullptr) part = {scissor[0], scissor[1], scissor[2] - scissor[0], scissor[3] - scissor[1]};
+    return in_game(map, static_cast<int>(evk::frame_index()), first_of_frame(), [] { return true; }, [&] { return draw(c); }, 1 - (c.towards + c.away) / deep, &part);
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+bool casting_wanted() {
+    static const bool on = [] {
+        const char *light = std::getenv("RAC1_NATIVE_LIGHTING"), *cast = std::getenv("RAC1_NATIVE_CAST");
+        return light != nullptr && std::atoi(light) != 0 && cast != nullptr && std::atoi(cast) != 0;
+    }();
+    return on && drawing();
+}
+// orig: (host) see world_adapter.h
+bool begin_casting(const Mobys& mobys, const float view_proj[16], uint32_t fog_colour) {
+    Live& l = g_live;
+    g_casting.frame = ~0ull;
+    if (!casting_wanted()) return false;
+    const bool ok = ready() && begin_mobys(g_mobys, mobys);
+    g_casting.left += !ok;
+    if (++g_casting.frames % 600 == 0)
+        std::printf("[native casters] %llu frames: the engine cast the level into %llu maps and the mobys into %llu; %llu frames left to the game\n", static_cast<unsigned long long>(g_casting.frames),
+                    static_cast<unsigned long long>(g_casting.worlds), static_cast<unsigned long long>(g_casting.mobys), static_cast<unsigned long long>(g_casting.left));
+    if (!ok) return false;
+    begin_world(l, static_cast<int>(evk::frame_index()));
+    g_casting.view = view_for(l.cap, view_proj, fog_colour);
+    g_casting.frame = evk::frame_number();
+    return true;
+}
+// orig: (host) see world_adapter.h
+bool cast_world(const Sun::Cascade& k, float cut) {
+    if (g_casting.frame != evk::frame_number()) return false;
+    return cast_into(k, cut, nullptr, [&](const CastView& map) {
+        static DrawList list;
+        cull_casters(g_live.made, g_casting.view, map, list);
+        if (g_casting.worlds++ == 0) std::printf("[native casters] the engine casts: the level's %zu of %u things into the first map\n", list.items.size(), list.tested);
+        return g_gpu.renderer->cast(map, g_casting.view, list, kCastFirst);
+    });
+}
+// orig: (host) see world_adapter.h
+bool cast_mobys(const Sun::Cascade& k, float cut, const int* scissor, const float* around, const float* within) {
+    if (g_casting.frame != evk::frame_number() || g_mobys.begun != evk::frame_number()) return false;
+    return cast_into(k, cut, scissor, [&](const CastView& map) {
+        static ObjectList all, list;
+        cull_casters(g_mobys.objects, g_casting.view, map, all);
+        list.items.clear(), list.groups.clear();
+        list.tested = all.tested;
+        const auto reaches = [](const Sphere& s, const float* o, float r) {
+            const float x = s.centre.x - o[0], y = s.centre.y - o[1], z = s.centre.z - o[2];
+            return x * x + y * y + z * z <= (r + s.radius) * (r + s.radius);
+        };
+        for (ObjectGroup g : all.groups) {
+            const uint32_t first = g.first, count = g.count;
+            g.first = static_cast<uint32_t>(list.items.size()), g.count = 0;
+            for (uint32_t i = first; i < first + count; ++i) {
+                const Sphere& s = g_mobys.objects[all.items[i]].bounds;
+                if ((around != nullptr && !reaches(s, around, around[3])) || (within != nullptr && !reaches(s, within, within[3]))) continue;
+                list.items.push_back(all.items[i]), ++g.count;
+            }
+            if (g.count != 0) list.groups.push_back(g);
+        }
+        ++g_casting.mobys;
+        return g_gpu.objects->cast(map, g_casting.view, list, kCastFirst);
+    });
+}
+
 // orig: (host) see world_adapter.h
 bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
     LiveMobys& l = g_mobys;
     if (g_live.drawn != evk::frame_number() || in.indices == nullptr || in.textures == nullptr) return false;  // (the world is the game's)
     const auto start = std::chrono::steady_clock::now();
-    std::vector<const Moby*> mobys;
-    for (const Moby& mb : in.mobys) mobys.push_back(&mb);
-    if (!models_loaded(l, *g_gpu.objects, in, mobys)) return false;
-    l.objects.clear();
-    size_t first = 0;
-    for (const bool deferred : {false, true}) {
-        for (const Moby& mb : in.mobys)
-            if (mb.deferred == deferred) l.objects.push_back(moby_object(mb, *model_of(l, mb)));
-        if (!deferred) first = l.objects.size();
-    }
-    l.joints = moby_joints(in);
+    if (!begin_mobys(l, in)) return false;
+    const size_t first = l.first;
     const std::span<const Object> all(l.objects);
     // (testing) RAC1_NATIVE_MOBY_ORDER=0: what mixes far to near, not in the game's order
     static const MixedOrder order = std::getenv("RAC1_NATIVE_MOBY_ORDER") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_MOBY_ORDER")) == 0 ? MixedOrder::FarToNear : MixedOrder::Given;
@@ -1976,13 +2377,12 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
     if (g_frame == log_at)
         for (const bool deferred : {false, true})
             for (const Moby& mb : in.mobys)
-                if (const Object o = moby_object(mb, 0); mb.deferred == deferred && (o.opacity < 1.0f || (mb.alpha & 0xff) != 0x44))
+                if (const Object o = moby_object(mb, l.meshes, *model_of(l, mb)); mb.deferred == deferred && (o.opacity < 1.0f || (o.flags & kObjectInOrder) != 0 || (mb.alpha & 0xff) != 0x44))
                     std::printf("[native mobys] moby %x class %x: opacity %.3f ALPHA %llx TEST %llx%s at %.2f %.2f %.2f radius %.2f, %zu runs\n", mb.moby, mb.o_class, o.opacity,
                                 static_cast<unsigned long long>(mb.alpha), static_cast<unsigned long long>(mb.test), deferred ? " deferred" : "", mb.centre[0], mb.centre[1], mb.centre[2], mb.radius, mb.runs.size());
     for (uint32_t& i : l.list[1].items) i += static_cast<uint32_t>(first);
     l.at = {x, y, w, h};
-    l.slot = static_cast<int>(evk::frame_index());
-    const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.objects->begin_frame(l.slot, l.objects, l.joints) && (give_sun(*g_gpu.objects, glows_of(l.meshes.arrays, true)), true); },
+    const bool ok = in_game(l.at, l.slot, false, [&] { return (give_sun(*g_gpu.objects, glows_of(l.meshes.arrays, true)), true); },
                             [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[0]); });
     if (!ok) l.list[1] = ObjectList{};
     l.ms += ms_since(start);
@@ -2050,7 +2450,7 @@ bool draw_panel_moby(uint32_t moby, const PanelPlace& at, const std::function<vo
             Moby own = m.moby;
             for (int i = 0; i < 16; ++i) own.world[i] = i % 5 == 0 ? 1.0f : 0.0f;
             own.centre[0] = own.centre[1] = own.centre[2] = 0, own.radius = 1e9f;  // (drawn if it is asked for)
-            l.objects.push_back(moby_object(own, *model_of(l, m.moby)));
+            l.objects.push_back(moby_object(own, l.meshes, *model_of(l, m.moby)));
         }
         l.joints = moby_joints(in.all);
         l.slot = static_cast<int>(evk::frame_index());

@@ -5028,6 +5028,7 @@ void build_emitters() {
 }
 
 bool g_cast_cascades = false;
+std::atomic<bool> g_colours_kept = false;  // this frame's scene left them as they were (the game's point lights per pixel instead)
 int g_colours_level = -1;  // the level whose resident / tfrag colours were taken at least once (the colours held before: none) // this frame's casters outside the view made for the cascades too
 // orig: (host) the casters' frame built with the static frame (its EE reads among the scene's captured inputs)
 void shadow_static_build() {
@@ -5138,7 +5139,7 @@ struct SceneWorker {
                     {
                         const rac1::prof::PartTimer part(rac1::prof::kPartSceneDecide);
                         // (the game's point lights per pixel instead; never before the level's colours were taken once)
-                        const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+                        const bool freeze = g_colours_kept = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
                         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
                             if (!freeze) resident_colours_update(g_rcols, colours);
                             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);
@@ -5276,7 +5277,7 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
     if (!g_level.loaded) return;
 #ifdef RAC1_HAS_NATIVE_WORLD
     if (native_world::wanted()) native_world::capture(*g_level.world, g_level.tex, g_level.id);  // (RAC1_NATIVE_WORLD=check)
-    if (native_world::drawing()) native_world::update(*g_level.world, g_level.tex, g_level.id, mrp_lighting_points_frozen());  // (RAC1_NATIVE_WORLD=draw)
+    if (native_world::drawing()) native_world::update(*g_level.world, g_level.tex, g_level.id);  // (RAC1_NATIVE_WORLD=draw)
 #endif
     g_t_begin = now_ms();
     if (mrp_rt_active()) {  // (Water Reflections (RT): the zones' mask - the ray tracing's partitions by zone cell, mrp_rt.h)
@@ -5347,7 +5348,7 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
     if (scene_threaded()) {  // (the capture on the worker too: the host must call mrp_world_wait_captured before the game's state changes)
         g_worker.start(chain_start, chain_end, g_level.reset_walker, kicks, true, scene_addrs(), colour_source(), build_threaded());
     } else {
-        const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+        const bool freeze = g_colours_kept = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
             if (!freeze) resident_colours_update(g_rcols, colour_source());
             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);
@@ -5519,6 +5520,9 @@ void mrp_world_extrap_apply() {
     F.uploaded = false;  // (uploaded again at the next draw: Vulkan's frame rings are the frame's own)
 }
 
+// orig: (host) see mrp_lighting.cpp (its declaration)
+bool mrp_world_colours_kept() { return g_colours_kept; }
+
 // orig: (host) see mrp_world_renderer.h
 void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
     (void)win_w;
@@ -5555,6 +5559,7 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
         own.x = own.y = 0;
         native_world::check(vp->w, vp->h, m, fog, [&own] { draw_frame(&own, false); });
     }
+    if (native_world::drawing()) native_world::keep_colours(g_colours_kept);
     if (native_world::drawing() && vp != nullptr && (!mrp_lighting_active() || native_world::lights()) && g_mrp_world_projection == 0 && native_world::ready()) {
         float m[16];
         mrp_world_view_proj(m);
@@ -5565,6 +5570,15 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
             g_reflect_sky_only = false;
         }
         if (!native_world::draw(vp->x, vp->y, vp->w, vp->h, m, fog_colour())) draw_frame(vp, sky);
+        static const int colours_log = std::getenv("RAC1_NATIVE_COLOURS_LOG") != nullptr ? std::atoi(std::getenv("RAC1_NATIVE_COLOURS_LOG")) : 0;  // (testing: every so many frames)
+        if (static int n = 0; colours_log > 0 && n++ % colours_log == 0)
+            native_world::compare_colours([](uint32_t at, uint32_t count) -> const uint32_t* {
+                for (const TfragEntryGpu& e : g_tlevel.entries)
+                    if (e.ok && (e.colour_ee & ~3u) == at && e.colour_n >= count && e.colour_slot + count <= g_tcols.mirror.size()) return g_tcols.mirror.data() + e.colour_slot;
+                for (const int64_t slot : {g_rcols.tie_slot(at), g_rcols.shrub_slot(at)})
+                    if (slot >= 0 && static_cast<size_t>(slot) + count <= g_rcols.mirror.size()) return g_rcols.mirror.data() + slot;
+                return nullptr;
+            });
     } else
 #endif
     draw_frame(vp);

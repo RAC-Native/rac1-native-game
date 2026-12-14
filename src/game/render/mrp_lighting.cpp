@@ -97,6 +97,7 @@ constexpr int kMaxPts = 96;  // the point lights lit per pixel at most (the shad
 constexpr float kBack = 400.0f;
 // a cached cascade's box: its sphere this many times the view's slice's (the slice moves inside it this far before the
 // static world is drawn again); the casters outside the view are looked for in the same larger sphere (mrp_lighting_cull_params)
+std::atomic<bool> g_native_casts = false;  // the engine cast the last frame's maps (RAC1_NATIVE_CAST): the game's casters are not made
 constexpr float kCacheGrow = 1.25f;
 std::atomic<bool> g_sun_known{false};
 // the level's own sun direction (our data: "sun <azimuth> <elevation>" in data/lights/levelNN.txt, degrees; see mrp_lighting.h)
@@ -144,6 +145,10 @@ struct Cascade {
 // the light's clip-space rectangle of each moby part a caster pass draws, 8 floats each
 // appended to `out` (x0, y0, x1, y1, its world centre, radius); the parts' count
 int mrp_moby_caster_parts(const float* light_vp, std::vector<float>& out, const float* within = nullptr);
+#ifdef RAC1_HAS_NATIVE_WORLD
+const native_world::Mobys* mrp_moby_native();  // (the frame's mobys as the engine takes them; none: not drawn in the world)
+bool mrp_world_colours_kept();                 // (mrp_world_renderer.cpp: the frame's scene left its vertex colours as they were)
+#endif
 namespace {
 // ---- the mobys over a cascade's static cache: their rectangles (RAC1_SHADOW_CLUSTERS) ---------------------------------------------
 // Each frame a cached cascade's layer gets back the cache where last frame's mobys were drawn, then this frame's mobys are drawn,
@@ -1252,16 +1257,6 @@ bool mrp_lighting_points_freeze() {
     }
     g_slot_old.store(old);
     return young;
-}
-
-// orig: (host) see mrp_lighting.h
-bool mrp_lighting_points_frozen() {
-    if (g_modern_shadows == 0 || g_modern_points == 0) return false;
-    for (uint32_t i = 0; i < 8; ++i) {
-        const uint32_t id = draw_lwu(OV(0x001804c0u) + i * 0x30 + 0x10);
-        if (id != 0 && (id != g_slot_id[i] || g_freeze_calls + 1 - g_slot_since[i] < kOldLight)) return true;
-    }
-    return false;
 }
 
 // ---- ambient occlusion -----------------------------------------------------------------------------------------------
@@ -4782,7 +4777,7 @@ const char* mrp_user_classes_path() {
 }
 
 // orig: (host) see mrp_lighting.h
-bool mrp_lighting_casters_wanted() { return g_casc_on.load() && (g_shadow_cache == 0 || g_sh.want.load()); }
+bool mrp_lighting_casters_wanted() { return g_casc_on.load() && !g_native_casts.load() && (g_shadow_cache == 0 || g_sh.want.load()); }
 
 // orig: (host) see mrp_lighting.h
 float mrp_lighting_caster_grow() { return g_shadow_cache != 0 ? kCacheGrow : 1.0f; }
@@ -5440,6 +5435,36 @@ void mrp_lighting_shadow_pass() {
         static const int skip = std::getenv("RAC1_SHADOW_SKIP") != nullptr ? std::atoi(std::getenv("RAC1_SHADOW_SKIP")) : 0;
         const float within_v[4] = {g_sh.cam.x, g_sh.cam.y, g_sh.cam.z, g_shadow_moby_dist};
         const float* within = g_shadow_moby_dist > 0.0f ? within_v : nullptr;
+        bool engine = false;  // (the engine casts, RAC1_NATIVE_CAST: every thing there is, so a map made once is whole)
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (native_world::casting_wanted() && g_casc_on.load()) {
+            native_world::keep_colours(mrp_world_colours_kept());
+            float m[16];
+            mrp_world_view_proj(m);
+            if (const native_world::Mobys* mobys = mrp_moby_native()) engine = native_world::begin_casting(*mobys, m, 0);
+        }
+        g_native_casts.store(engine);
+        const float cut = kBack + glm::dot(g_sh.cam, g_sh.sun);
+        const auto cascade_of = [](int k) {
+            native_world::Sun::Cascade c{};
+            std::memcpy(c.to_map, glm::value_ptr(g_sh.casc[k].tex), sizeof c.to_map);
+            c.texel = g_sh.casc[k].texel, c.part = g_sh.casc[k].part, c.res = g_sh.casc[k].res;
+            return c;
+        };
+#endif
+        const auto cast_world = [&](int k) {
+            if ((skip & 1) != 0) return;
+#ifdef RAC1_HAS_NATIVE_WORLD
+            if (engine && native_world::cast_world(cascade_of(k), cut)) return;
+#endif
+            mrp_world_draw_casters(glm::value_ptr(g_sh.casc[k].vp), k);
+        };
+        const auto cast_mobys = [&](int k, const int* r, const float* around) {
+#ifdef RAC1_HAS_NATIVE_WORLD
+            if (engine && native_world::cast_mobys(cascade_of(k), cut, r, around, within)) return;
+#endif
+            mrp_moby_draw_casters(glm::value_ptr(g_sh.casc[k].vp), around, within);
+        };
         for (int k = 0; k < kCascades; ++k) {
             if (!g_casc_on.load()) continue;
             const int cres = g_sh.casc[k].res;
@@ -5457,7 +5482,7 @@ void mrp_lighting_shadow_pass() {
                     g_sh.refresh[k] = true;
                 }
                 if (g_sh.refresh[k]) {
-                    ca.incomplete = !mrp_world_casters_built();
+                    ca.incomplete = !engine && !mrp_world_casters_built();
                     if (ca.incomplete) g_sh.want = true;
                     vk::transition_image(vk::cmd(), g_vk_sh.stex[k], VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
                     vk::RenderTarget rt_s{};
@@ -5468,7 +5493,7 @@ void mrp_lighting_shadow_pass() {
                     vk::set_viewport(0, 0, cres, cres);
                     vk::set_scissor(false);
                     vk::push_target(rt_s, false, nullptr, true, 1.0f, false, 0);
-                    if ((skip & 1) == 0) mrp_world_draw_casters(glm::value_ptr(g_sh.casc[k].vp), k);
+                    cast_world(k);
                     vk::pop_target();
                     ++g_sh.refreshes;
                 } else if (far_skip(k)) {
@@ -5523,17 +5548,17 @@ void mrp_lighting_shadow_pass() {
                 vk::set_viewport(0, 0, cres, cres);
                 vk::set_scissor(false);
                 vk::push_target(rt_l, false, nullptr, true, 1.0f, false, 0);
-                if ((skip & 1) == 0) mrp_world_draw_casters(glm::value_ptr(g_sh.casc[k].vp), k);
+                cast_world(k);
             }
             if (moby_rects_now != nullptr) {  // (each rectangle's parts inside it: what the next frame puts back)
                 for (int i = 0; i < moby_rects_now->n; ++i) {
                     const int* r = moby_rects_now->r[i];
                     if (r[2] <= r[0] || r[3] <= r[1]) continue;
                     vk::set_scissor(true, r[0], r[1], r[2] - r[0], r[3] - r[1]);
-                    mrp_moby_draw_casters(glm::value_ptr(g_sh.casc[k].vp), moby_rects_now->s[i][3] >= 0.0f ? moby_rects_now->s[i] : nullptr, within);
+                    cast_mobys(k, r, moby_rects_now->s[i][3] >= 0.0f ? moby_rects_now->s[i] : nullptr);
                 }
             } else if ((skip & 2) == 0) {
-                mrp_moby_draw_casters(glm::value_ptr(g_sh.casc[k].vp), nullptr, within);
+                cast_mobys(k, nullptr, nullptr);
             }
             vk::set_scissor(false);
             vk::pop_target();
@@ -6258,6 +6283,12 @@ bool mrp_lighting_native_glows(float out[256][2]) {
     }
     return any;
 }
+// orig: (host) native_world::Sun::cast
+static void native_cast(int cascade, bool mobys) {
+    const float* vp = glm::value_ptr(g_sh.casc[cascade].vp);
+    if (mobys) mrp_moby_draw_casters(vp);
+    else mrp_world_draw_casters(vp, cascade);
+}
 // orig: (host) see mrp_lighting.h
 bool mrp_lighting_native_sun(native_world::Sun& out) {
     if (!mrp_lighting_active() || !vk::is_active()) return false;
@@ -6282,8 +6313,10 @@ bool mrp_lighting_native_sun(native_world::Sun& out) {
         out.cascade_count = kCascades, out.map = &g_vk_sh.tex;
         for (int c = 0; c < kCascades; ++c) {
             std::memcpy(out.cascades[c].to_map, glm::value_ptr(g_sh.casc[c].tex), sizeof out.cascades[c].to_map);
-            out.cascades[c].texel = g_sh.casc[c].texel, out.cascades[c].part = g_sh.casc[c].part;
+            out.cascades[c].texel = g_sh.casc[c].texel, out.cascades[c].part = g_sh.casc[c].part, out.cascades[c].res = g_sh.casc[c].res;
         }
+        out.cast = mrp_world_casters_built() ? native_cast : nullptr;
+        out.cut = kBack + glm::dot(g_sh.cam, g_sh.sun);
     }
     return true;
 }

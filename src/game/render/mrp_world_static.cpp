@@ -773,7 +773,8 @@ void static_shadow_build(const StaticLevel& L, const ResidentColours& rc, Static
                 bool clipf = false;
                 // (only the clipping-free draws: an instance across the frustum's edge is drawn by tie B, its triangles clipped to the view -
                 // its shadow cut at the screen's edge; the renderer keeps those out of the shadow maps and this whole one casts instead)
-                drawn = tie_cu.visible(S, sph, dist, zv, clipf) && !clipf;
+                static const bool zoned = std::getenv("RAC1_SHADOW_DRAWN_ZONES") != nullptr;  // (testing: one whose zone is not seen is not drawn)
+                drawn = (!zoned || (cell < 0x80 && (mask & S.zone[cell]) != 0)) && tie_cu.visible(S, sph, dist, zv, clipf) && !clipf;
             }
             if (drawn) views &= static_cast<uint16_t>(~7u);  // (the point lights' cubes take every instance near them: the frame's
                                                              // draws are not drawn there)
