@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <functional>
 #include <vector>
 
@@ -119,6 +120,9 @@ void set_vsync(bool vsync);
 
 // Frame boundaries
 void begin_frame(int win_w, int win_h, float clear_r, float clear_g, float clear_b, float clear_a = 1.0f);
+// a frame that is not shown, on images of its own (rac::vk::begin_view_frame: a split screen's view)
+void begin_view_frame(int w, int h, float clear_r, float clear_g, float clear_b, float clear_a);
+std::string device_name();
 void render_imgui(ImDrawData* draw_data);
 void imgui_init();      // (ImGui's Metal backend, its font texture; after ImGui's context is made)
 void imgui_shutdown();
