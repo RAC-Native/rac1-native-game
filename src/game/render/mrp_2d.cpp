@@ -1452,7 +1452,7 @@ std::set<int> alphas_read(const Built& b) {
         if (it.kind != Item::kDraw) continue;
         const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
         const bool cuts = k.ate != 0 && k.atst != 1 && (k.afail == 0 || k.afail == 2);
-        if (k.tme != 0 && k.tex.rt >= 0 && k.tcc != 0 && ((k.blend && how != 0x64 && how != 0x68) || cuts)) s.insert(k.tex.rt);
+        if (k.tme != 0 && k.tex.rt >= 0 && k.tcc != 0 && ((k.blend && (how >> 4) != 6) || cuts)) s.insert(k.tex.rt);
         if (k.dt != 0 || (k.blend && (how >> 4 & 3) == 1)) s.insert(k.to_rt ? static_cast<int>(k.want) : -1);
     }
     return s;
@@ -1483,7 +1483,7 @@ const char* engine_run(const Built& b, const Item& it, const std::set<int>& alph
     const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
     const bool nothing = k.blend && how == 0x4a;  // (what is there stays: its alpha alone is another)
     if (nothing && alphas.contains(target)) return "the alpha alone";
-    if (k.blend && how != 0x44 && how != 0x48 && how != 0x64 && how != 0x68 && !nothing) return "another blend";
+    if (k.blend && how != 0x42 && how != 0x44 && how != 0x48 && how != 0x62 && how != 0x64 && how != 0x68 && !nothing) return "another blend";
     r.first = static_cast<uint32_t>(points.size());
     if (nothing && !writes_depth) return nullptr;
     if (k.tme != 0 && panel == nullptr && (k.tex.img == nullptr || k.tex.img->w <= 0 || k.tex.img->h <= 0)) return "no texture";
@@ -1492,7 +1492,7 @@ const char* engine_run(const Built& b, const Item& it, const std::set<int>& alph
         (k.afail == 0 || k.afail == 2 ? r.cut : r.depth_cut) = cut;
     }
     if (nothing) r.opacity = 0;
-    else if (k.blend && (how == 0x64 || how == 0x68)) r.opacity = static_cast<float>(k.alpha >> 32 & 0xff) / 128.0f;
+    else if (k.blend && (how >> 4) == 6) r.opacity = static_cast<float>(k.alpha >> 32 & 0xff) / 128.0f;
     r.count = it.count;
     for (int i = 0; i < 4; ++i) r.scissor[i] = k.sc[i] * (target >= 0 ? g_rt_s : 1);  // (a panel's: in the game's pixels)
     r.narrow = k.sx, r.blends = k.blend, r.alpha = nothing ? 0x48 : how;

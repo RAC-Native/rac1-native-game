@@ -2260,8 +2260,8 @@ const char* surface_state(const SurfaceRun& r, SurfaceBatch& b) {
     if (blend == 3) {  // (the constant's share of it: over, or added to, what is behind)
         const uint32_t kind = r.alpha & 0xff;
         b.opacity = static_cast<float>(r.alpha >> 32 & 255) / 128.0f;
-        if (kind != 0x64 && kind != 0x68 && !(kind == 0xa1 && b.opacity == 1.0f)) return "another blend";
-        b.mix = kind == 0x68 ? Mix::Adds : kind == 0xa1 ? Mix::Takes : Mix::Covers;
+        if (kind != 0x62 && kind != 0x64 && kind != 0x68 && !(kind == 0xa1 && b.opacity == 1.0f)) return "another blend";
+        b.mix = kind == 0x68 ? Mix::Adds : kind == 0xa1 || kind == 0x62 ? Mix::Takes : Mix::Covers;
     }
     b.writes_depth = r.writes_depth;
     if (tested && how == 0) {  // (no pixel passes: nothing, the colour alone, or the depth alone)
@@ -2446,7 +2446,7 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
         UiBatch b;
         b.first = r.first, b.count = r.count;
         using Mix = UiBatch::Mix;
-        b.mix = !r.blends ? Mix::Solid : (r.alpha & 15) == 8 ? Mix::Adds : Mix::Covers;
+        b.mix = !r.blends ? Mix::Solid : (r.alpha & 15) == 8 ? Mix::Adds : (r.alpha & 15) == 2 ? Mix::Takes : Mix::Covers;
         b.opacity = r.opacity, b.depth_cut = r.depth_cut;
         b.cut = r.cut, b.texture_alpha = r.texture_alpha, b.vertex_colour = !r.plain;
         b.tests_depth = r.tests_depth, b.writes_depth = r.writes_depth, b.nearer_alone = r.nearer_alone;
