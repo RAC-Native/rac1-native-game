@@ -418,7 +418,7 @@ void room_frame(Lobby& p) {
         RoomSettings rs;
         if (!room_settings(p, rs) || !rs.starting) return;
         p.starting = true;
-        p.lobby->set_ready(false);
+        if (rs.driver == 2) p.lobby->set_ready(false);  // (ready again once there; free: nobody waits, the host starts without asking again)
         std::printf("[mp] the lobby: the host has started\n");
         std::fflush(stdout);
     }
