@@ -1,5 +1,6 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include "players.h"
+#include "net_play.h"  // (net_play_active: menu_leave_hook)
 
 #if defined(__linux__) || defined(__APPLE__)
 #include <dlfcn.h>
@@ -1550,13 +1551,16 @@ void menu_context_in(Player& p) {
     if (lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open does for player 1: the hoverboard)
 }
 // a choice in the pause menu that leaves the game (g_menu_leave_hook). In local split screen player 1's only (Daino,
-// 12/12). Over the network as before, with player 1's context back first: what is loaded goes in place
+// 12/12), and the host's over the network; with player 1's context back first: what is loaded goes in place
 bool menu_leave_hook() {
     if (g.on != 1 || g.vendor_player == 0) return true;
     if (players_local_count() >= 2 && g.menu_player != 0) {  // (0: player 1 took the menu over, players_pad)
         std::fprintf(stderr, "[multihero] game frame %llu: player %d's choice leaves the game: player 1's only\n", g.game_frame, g.vendor_player);
         return false;
     }
+    // (over the network too, 14/12: the host's game is saved, loaded and left by the host; a guest's Quit Game leaves it for him
+    // alone: mp_menu_quit, before this)
+    if (players_local_count() < 2 && net_play_active() && g.vendor_player >= 2) return false;
     g.vendor_player = 0;
     upd_switch(1);
     constexpr OvConst<0x001b9cf0u> MS{};  // (the menu's state: what it puts back, player 1's)

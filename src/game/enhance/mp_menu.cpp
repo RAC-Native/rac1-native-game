@@ -46,7 +46,7 @@ namespace {
 MpMenuHooks g_hooks;
 
 // the pages
-enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_GAME, P_LOBBY, P_KEYS, P_SETTINGS, P_HOST, P_COUNT };
+enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_GAME, P_LOBBY, P_KEYS, P_SETTINGS, P_HOST, P_LEFT, P_COUNT };
 constexpr uint32_t MPM = 0x000da000u;
 constexpr uint32_t MPM_END = 0x000df000u;  // (the level mods' block)
 constexpr uint32_t PAGE_SIZE = 0x200;          // a page: +0 the page, +0x90 title, +0xe0 list, +0x130 help label, +0x180 picture
@@ -82,7 +82,7 @@ enum : int32_t {
     I_TYPED, I_HELP_TYPED, I_HELP_RECENT, I_HELP_LAN, I_CONTROLLERS, I_HELP_CONTROLLERS, I_HELP_ASSIGN, I_PLAYER_N,
     I_DEV_KEYBOARD, I_DEV_AUTO, I_DEV_PRESS, I_KEEP_PLAYING, I_HOST_OPEN, I_HELP_KEEP, I_HELP_HOST_OPEN,
     I_PLAYERS_NET, I_HELP_PLAYERS_NET, I_EMPTY_SLOT, I_HELP_REMOVE, I_CODE_FMT, I_HOST, I_HELP_HOST,
-    I_GAME, I_HELP_NEW, I_HELP_LOAD,
+    I_GAME, I_HELP_NEW, I_HELP_LOAD, I_KEEP, I_SAVE, I_DROP, I_HELP_SAVE, I_HELP_DROP,
     I_FRIENDS_ONLY, I_PUBLIC, I_HELP_FRIENDS_ONLY, I_HELP_PUBLIC, I_HELP_NET,
     I_STATIC_COUNT,
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
@@ -102,7 +102,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Nobody can join. Players already here go on alone.",
      "Friends join this game: one world, everything shared but health.",
      "Friends join with their own game: progress shared, each on any planet.",
-     "Leave the host's game and go on alone. Only the host opens or closes it.",
+     "Leave the host's game: you choose whether to keep the progress. The others play on.",
      "Online", "Local", "Play with friends over the internet or the local network.",
      "Play together on this computer, the screen split.",
      "Host co-op", "Host free", "Join",
@@ -119,13 +119,13 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Keyboard", "Auto", "Press...",
      "Keep playing", "Game open", "Back to the game.", "Only the host opens or closes the game to friends.",
      "Players", "Who plays in this game, and the game's code.", "-", "Cross removes that player from the game.", "Code %s. ", "Host", "Make a game for your friends: the mode, then a new game or a save, then the lobby.",
-     "Game", "A new game to play together.", "Go on together from one of your saves.",
+     "Game", "A new game to play together.", "Go on together from one of your saves.", "Save?", "Save game", "Don't save", "Keep the progress in one of your own saves, then back to the main menu.", "Back to the main menu, keeping nothing.",
      "Friends only", "Public", "A game you open is joined with its code. Cross: show it to everyone.", "A game you open is on the online list: anyone can join. Cross: friends only.", "A game open to everyone, from the online list."},
     {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Coop", "Libre",
      "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
      "Les amis rejoignent avec leur partie : progression partagee, chacun sur sa planete.",
-     "Quitter la partie de l'hote et continuer seul. Seul l'hote l'ouvre ou la ferme.",
+     "Quitter la partie de l'hote : vous choisissez de garder ou non la progression. Les autres continuent.",
      "En ligne", "Local", "Jouer avec des amis sur internet ou le reseau local.",
      "Jouer ensemble sur cet ordinateur, ecran partage.",
      "Hote coop", "Hote libre", "Rejoindre",
@@ -142,7 +142,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Clavier", "Auto", "Appuyez...",
      "Continuer", "Ouverte", "Retour au jeu.", "Seul l'hote ouvre ou ferme la partie aux amis.",
      "Joueurs", "Qui joue dans cette partie, et son code.", "-", "Croix retire ce joueur de la partie.", "Code %s. ", "Creer", "Creer une partie pour vos amis : le mode, puis nouvelle ou sauvegarde, puis le salon.",
-     "Partie", "Une nouvelle partie a jouer ensemble.", "Continuer ensemble une de vos sauvegardes.",
+     "Partie", "Une nouvelle partie a jouer ensemble.", "Continuer ensemble une de vos sauvegardes.", "Sauver ?", "Sauvegarder", "Ne pas sauver", "Garder la progression dans une de vos sauvegardes, puis retour au menu principal.", "Retour au menu principal sans rien garder.",
      "Amis", "Publique", "On rejoint votre partie avec son code. Croix : la montrer a tous.", "Votre partie est dans la liste en ligne : tous peuvent la rejoindre. Croix : amis seulement.", "Une partie ouverte a tous, de la liste en ligne."},
     {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Frei",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
@@ -165,7 +165,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Tastatur", "Auto", "Druecken...",
      "Weiter", "Spiel offen", "Zurueck zum Spiel.", "Nur der Host oeffnet oder schliesst das Spiel fuer Freunde.",
      "Spieler", "Wer in diesem Spiel spielt, und sein Code.", "-", "Kreuz entfernt diesen Spieler aus dem Spiel.", "Code %s. ", "Erstellen", "Ein Spiel fuer Freunde: der Modus, dann neu oder ein Spielstand, dann die Lobby.",
-     "Spiel", "Ein neues Spiel, zusammen gespielt.", "Einen deiner Spielstaende zusammen weiterspielen.",
+     "Spiel", "Ein neues Spiel, zusammen gespielt.", "Einen deiner Spielstaende zusammen weiterspielen.", "Speichern?", "Speichern", "Verwerfen", "Den Fortschritt in einem eigenen Spielstand behalten, dann zum Hauptmenue.", "Zum Hauptmenue, ohne etwas zu behalten.",
      "Nur Freunde", "Offen", "Deinem Spiel tritt man mit dem Code bei. Kreuz: allen zeigen.", "Dein Spiel steht in der Online-Liste: jeder kann beitreten. Kreuz: nur Freunde.", "Ein offenes Spiel aus der Online-Liste."},
     {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Coop", "Libre",
      "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
@@ -188,7 +188,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Teclado", "Auto", "Pulsa...",
      "Seguir", "Abierta", "Volver al juego.", "Solo el anfitrion abre o cierra la partida a los amigos.",
      "Jugadores", "Quien juega en esta partida, y su codigo.", "-", "Equis quita a ese jugador de la partida.", "Codigo %s. ", "Crear", "Crea una partida para tus amigos: el modo, nueva o guardada, y luego la sala.",
-     "Partida", "Una partida nueva para jugar juntos.", "Seguir juntos una de tus partidas guardadas.",
+     "Partida", "Una partida nueva para jugar juntos.", "Seguir juntos una de tus partidas guardadas.", "Guardar?", "Guardar", "No guardar", "Guarda el progreso en una de tus partidas y vuelve al menu principal.", "Vuelve al menu principal sin guardar nada.",
      "Solo amigos", "Publica", "A tu partida se entra con su codigo. Equis: mostrarla a todos.", "Tu partida esta en la lista en linea: cualquiera puede entrar. Equis: solo amigos.", "Una partida abierta a todos, de la lista en linea."},
     {"Multiplayer", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Coop",
      "Libera", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
@@ -211,7 +211,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Tastiera", "Auto", "Premi...",
      "Continua", "Aperta", "Torna al gioco.", "Solo l'host apre o chiude la partita agli amici.",
      "Giocatori", "Chi gioca in questa partita, e il suo codice.", "-", "Croce rimuove quel giocatore dalla partita.", "Codice %s. ", "Crea", "Crea una partita per gli amici: la modalita, poi nuova o salvata, poi la sala d'attesa.",
-     "Partita", "Una nuova partita da giocare insieme.", "Continuate insieme un tuo salvataggio.",
+     "Partita", "Una nuova partita da giocare insieme.", "Continuate insieme un tuo salvataggio.", "Salvare?", "Salva", "Non salvare", "Tieni i progressi in uno dei tuoi salvataggi, poi torni al menu principale.", "Torni al menu principale senza tenere nulla.",
      "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri e nella lista online: puo entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online."},
 };
 
@@ -266,6 +266,8 @@ MpKeysView g_keys;                 // (the on-screen keyboard as last read)
 // what the main menu's pages are choosing a game for: 0 nothing (New Game and Load Game of the root page: alone), 1 Local, 2
 // Online's Host; its mode (0 together, 1 free)
 int32_t g_for = 0, g_host_mode = 0;
+bool g_left = false;        // a game joined is over: whether to keep its progress is to be asked (the Save? page)
+bool g_left_save = false;   // ... to be kept: once saved, the main menu
 uint32_t g_slots[2] = {};          // (the game's slot pages: New Game's, Load Game's)
 uint32_t g_lobby_go = ~0u;         // (where its row 4 leads, as last made)
 uint32_t dyn_sum() {
@@ -592,6 +594,34 @@ void mp_menu_page_forward(uint32_t cur, uint32_t to, uint32_t mobys) {
     }
 }
 
+namespace {
+// orig: (none) — enhancement: the game left for the main menu, as the pause menu's Quit Game does (menu_quit_update)
+void quit_game() {
+    g_left = g_left_save = false;
+    sw(0x0013d384, 0);
+    sw(OV(0x0015f5c0), 0xffffffffu);
+    sw(OV(0x0015f5d8), 1);
+    sw(OV(0x0015f570), 1);
+}
+}  // namespace
+// orig: (none) — enhancement: a game joined is over (`on`): the Save? page comes as soon as the pause menu is open; or not to be
+// asked any more (another game joined, the main menu)
+void mp_menu_left(bool on) {
+    g_left = on;
+    g_left_save = false;
+}
+bool mp_menu_left_asking() { return g_left; }
+// orig: (none) — enhancement: the pause menu's Save page has saved (save_slots_update): after the Save? page, the main menu
+void mp_menu_saved() {
+    if (!g_left_save) return;
+    std::printf("[mp] the progress of the game left is saved: to the main menu\n");
+    std::fflush(stdout);
+    quit_game();
+}
+// orig: (none) — enhancement: the pause menu's Quit Game confirmed (menu_quit_update): true when a guest's means leaving the
+// host's game (the Save? page follows), the others playing on
+bool mp_menu_quit() { return mp_menu_available() && g_hooks.quit != nullptr && g_hooks.quit(); }
+
 void mp_menu_set_hooks(const MpMenuHooks& h) { g_hooks = h; }
 bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != nullptr; }
 uint32_t mp_menu_overlay_text() { return TEXT_PLACES.at[I_OVER]; }
@@ -605,6 +635,22 @@ uint32_t mp_menu_pause_install(uint32_t parent) {
         // (four rows always, the same on every machine: the menu may be the world's, G4b; each machine's words in them)
         const Entry e[] = {{I_PDYN, I_PHELP, 0}, {I_PDYN + 1, I_PHELP, 0}, {I_PDYN + 2, I_PHELP, 0}, {I_PDYN + 3, I_PHELP, 0}};
         entries_make(P_NETPLAYERS, e, 4, 0);
+    }
+    // the Save? page (12): its Save the pause menu's own Save Game entry (the list entry of its first page with action 4)
+    g_built[P_LEFT] = false;
+    const uint32_t first = lwu(parent + 0x38);
+    for (uint32_t i = 0; first != 0 && i < 14 && !g_built[P_LEFT]; ++i) {
+        const uint32_t w = lwu(first + 0x44 + i * 4);
+        if (w == 0 || ovl_code_to_veldin(lwu(w)) != 0x00278840u || lwu(w + 0x34) == 0) continue;
+        for (uint32_t e = lwu(w + 0x34), n = 0; n < 12 && lh(e) != 0; e += 0xc, ++n) {
+            if (lh(e + 2) != 4 || lwu(e + 4) == 0) continue;
+            if (!page_build(P_LEFT, I_KEEP, first)) break;
+            const Entry l[] = {{I_SAVE, I_HELP_SAVE, 0}, {I_DROP, I_HELP_DROP, 0}};
+            entries_make(P_LEFT, l, 2, 0);
+            sh(entries_of(P_LEFT) + 2, 4);
+            sw(entries_of(P_LEFT) + 4, lwu(e + 4));
+            break;
+        }
     }
     pause_entries(g_hooks.state());
     static bool logged = false;
@@ -717,6 +763,17 @@ int32_t mp_menu_entry_help() { return TEXT_FIRST + I_ENTRY_HELP; }
 // the state changed (a guest joined, the game closed) while it is shown
 void mp_menu_list_frame(uint32_t w) {
     const uint32_t k = page_of_list(w);
+    if ((g_left || g_left_save) && ovl_reloc_level() != OVL_FRONT) {
+        const uint32_t ms = OV(0x001b9cf0u);
+        if (g_left_save && lwu(ms + 4) != 0 && lwu(ms + 8) == 0) g_left_save = false;  // (back from the Save page without saving)
+        if (g_left && g_built[P_LEFT] && lwu(ms + 4) != 0 && lwu(ms + 8) == 0) {
+            g_left = false;
+            std::printf("[mp] pause menu: the game joined is over: keep its progress?\n");
+            std::fflush(stdout);
+            sw(list_of(P_LEFT) + 0x40, 0);
+            sw(ms + 8, page_at(P_LEFT));
+        }
+    }
     if (k == P_COUNT || !mp_menu_available()) return;
     if (k == P_JOIN) join_entries(false);
     if (k == P_LOBBY) {
@@ -887,6 +944,10 @@ bool mp_menu_choice(uint32_t w) {
                 g_hooks.lobby_press(sel);
             }
             break;
+        case P_LEFT:  // (its first row is the game's own Save Game, action 4: mp_menu_list_action)
+            std::printf("[mp] pause menu: the progress is not kept: to the main menu\n");
+            quit_game();
+            break;
         case P_NETPLAYERS:
             std::printf("[mp] pause menu: Players row %d chosen\n", sel);
             if (g_hooks.net_remove != nullptr) g_hooks.net_remove(sel);
@@ -916,6 +977,12 @@ bool mp_menu_choice(uint32_t w) {
     }
     std::fflush(stdout);
     return true;
+}
+
+// orig: (none) — enhancement: the list `w` runs its entry's action 4 (menu_button_update): on the Save? page, the game's Save page
+// is for the progress of the game left
+void mp_menu_save_choice(uint32_t w) {
+    if (page_of_list(w) == P_LEFT) g_left_save = true;
 }
 
 // orig: (none) — enhancement: a text of ours (ids 0x7900..), 0 for others

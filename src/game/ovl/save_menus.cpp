@@ -36,6 +36,7 @@ namespace rac1 {
 bool game_start_ask(int32_t what);
 bool game_start_go(int32_t what);
 void game_start_cancel();
+void mp_menu_saved();
 
 namespace {
 constexpr uint32_t S = 0x0013d290;     // the save block (port 0's record first)
@@ -132,6 +133,7 @@ int32_t save_slots_update(uint32_t w) {
             return 0;
         }
         summary_write();
+        mp_menu_saved();  // enhancement: a game joined and left, kept: the main menu (mp_menu.cpp)
     }
     int32_t out = 0;
     if (exit_keys(out)) return out;

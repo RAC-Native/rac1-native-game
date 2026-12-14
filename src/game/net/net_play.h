@@ -75,6 +75,8 @@ bool net_play_quiet();
 void net_play_hold_host(uint64_t us);
 // how many game frames in a row this machine's game has been in play and quiet (0 not now): the picture is there after a few
 uint32_t net_play_quiet_frames();
+// true once when a game joined is over here (left, or the host is gone) and this machine's game goes on alone with what it has
+bool net_play_left();
 // free, joined: the level the host plays on, -1 not known (no word yet, or it is loading)
 int32_t net_play_host_level();
 // once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)

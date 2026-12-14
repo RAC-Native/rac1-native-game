@@ -62,6 +62,8 @@ struct MpMenuHooks {
     void (*lobby)(MpLobbyView* out) = nullptr;
     // (true: the host's Start is taken, its game starts)
     bool (*lobby_press)(int32_t row) = nullptr;
+    // the pause menu's Quit Game confirmed: true when it is a guest's, who leaves the host's game instead
+    bool (*quit)() = nullptr;
     // the on-screen keyboard: opened (a code or an address to type); read at each of its frames, after the pad's buttons of
     // that frame (0x10 triangle, 0x40 cross, 0x80 square, 0x800 start, 4 / 8 L1 / R1, 0x1000.. up right down left): 0 it goes
     // on, 1 typed and taken (the Lobby page next, or Settings again), 2 back, 3 refused (a sound)
@@ -95,5 +97,8 @@ void mp_menu_set_hooks(const MpMenuHooks& h);
 bool mp_menu_available();
 // a place of 0x80 bytes of EE memory for a text drawn now, kept empty otherwise (mp_page.cpp's messages over the game)
 uint32_t mp_menu_overlay_text();
+// a game joined is over: the pause menu asks whether to keep its progress at its next showing (12); still to be asked
+void mp_menu_left(bool on);
+bool mp_menu_left_asking();
 
 }  // namespace rac1

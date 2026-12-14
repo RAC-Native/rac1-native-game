@@ -39,6 +39,7 @@ bool graphics_restart_choice(uint32_t w);
 void mp_menu_list_frame(uint32_t w);
 bool mp_menu_choice(uint32_t w);
 bool mp_menu_keys_update(uint32_t w);
+void mp_menu_save_choice(uint32_t w);
 // (advanced.cpp's) the Advanced page's address
 uint32_t advanced_page();
 
@@ -643,6 +644,7 @@ int32_t menu_button_update(uint32_t w) {
                 break;
             case 4:
             case 5: {
+                mp_menu_save_choice(w);  // enhancement: the progress of a game left, to be kept (mp_menu.cpp)
                 moby_sound_start(0, 0x11, lwu(w + 0x14));
                 const int32_t h = lw(0x0015eeb0);
                 if (h == 1 || h == 0x10) {

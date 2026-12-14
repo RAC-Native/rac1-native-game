@@ -745,6 +745,12 @@ const bool g_menu_hooks_set = [] {
     h.keys_frame = keys_frame;
     h.settings_text = settings_text;
     h.lobby_press = lobby_press;
+    h.quit = [] {  // (the same answer on every machine when the menu is the world's; only its player's machine leaves)
+        const int opener = shared_menu_opener();
+        if (opener == 1 || (opener == 0 && menu_state() != MpMenuState::kGuest)) return false;
+        if (opener == 0 || opener == net_play_status().my_player) g_menu_choice.store(3, std::memory_order_relaxed);
+        return true;
+    };
     h.listed = [](int32_t set) -> int32_t {
         prefs_read();
         if (network_server().empty()) return -1;
@@ -1180,6 +1186,19 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         g_local_cross_was = cross;
     }
     menu_choice_apply();
+    {  // a game joined is over (12): no autosave over this machine's own saves (the slot is the host's), and the pause menu opened
+       // on its question: keep the progress? Not when the host only changes the mode (joined again in a moment)
+        if (net_play_left()) {
+            sw(0x0013d384, 0);
+            if (g_rejoin_at == 0) mp_menu_left(true);
+            std::printf("[mp] game frame %llu: the game joined is over: this machine goes on alone\n", game_frame);
+            std::fflush(stdout);
+        }
+        if (mp_menu_left_asking()) {
+            if (boot_active() || net_play_active()) mp_menu_left(false);
+            else if (game_mode == 0 && net_play_quiet_frames() > 20 && game_frame % 40 == 0) packet[0] &= static_cast<uint8_t>(~0x08);
+        }
+    }
     if (g_copy_code.exchange(false)) {
         glfwSetClipboardString(nullptr, lobby().lobby->full_code().c_str());
         std::printf("[mp] the lobby: the full code copied\n");

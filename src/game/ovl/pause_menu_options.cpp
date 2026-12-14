@@ -17,6 +17,8 @@
 #include <game/sound/sound_slots.h>
 
 namespace rac1 {
+
+bool mp_menu_quit();  // (mp_menu.cpp's)
 // (advanced.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
 bool advanced_row_refused(uint32_t byte);
 
@@ -427,6 +429,7 @@ int32_t menu_quit_update(uint32_t w) {
     }
     if (exit_menu_confirm(w)) return 0;  // enhancement: the main menu's Exit page (circle closes the game)
     if ((lwu(PAD + 0x1c4) & 0x20) != 0) {
+        if (mp_menu_quit()) return 0;  // enhancement: a guest leaves the host's game, the others play on (mp_menu.cpp)
         if (g_menu_leave_hook != nullptr && !g_menu_leave_hook()) {  // (host: player 1's only in split screen, frame_stages.h)
             moby_sound_start(2, 0x11, lwu(w + 0x14));
             return 0;

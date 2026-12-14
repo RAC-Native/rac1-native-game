@@ -319,9 +319,11 @@ struct Play {
         std::vector<uint8_t> sound;  // (the sound block 0x13e550, 0xd90 bytes: multi-hero-n.md 14.19)
         std::string iop;             // (the game's IOP as text: 14.20)
     };
+    bool joined_play = false;  // a guest whose game has the host's progress (its play started): asked whether to keep it
     std::map<uint32_t, Kept> kept;  // testing, RAC1_NET_DUMP_ON_DESYNC: the moby records at the last checksum ticks
 };
 Play g;
+std::atomic<bool> g_guest_over{false};  // (net_play_left)
 
 // docs/multiplayer-menus.md U2: a guest whose host is on another level goes there by itself. The host's answer names its
 // level: kMsgRetry at the start (the guest asks again once there), kMsgRefuse for a drop-in newcomer (the running game
@@ -404,6 +406,8 @@ void reset_locked() {
     g_level_load_clear_spawn_pvars = false;
     g.card.clear();
     if (g.card_mounted) mc_net_unmount();  // (the guest's own card back)
+    if (g.joined_play) g_guest_over = true;  // (a guest's play is over: its game goes on alone, net_game_frame)
+    g.joined_play = false;
     g.card_mounted = false;
     g.drop_in = false;
     g.joins.clear();
@@ -1425,6 +1429,7 @@ void guest_apply() {
     if (!g.card.empty()) {  // (an older host sends none: this machine's card stays, and may answer otherwise)
         if (!mc_net_mount(g.card)) return fail("the host's memory card could not be read");
         g.card_mounted = true;
+        g.joined_play = true;
         std::printf("[net] the host's memory card held here while playing (%zu bytes)\n", g.card.size());
         g.card.clear();
     }
@@ -1632,6 +1637,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
+    g_guest_over = false;  // (joined again: not over)
     g.session = &session;
     g.driver = driver;
     // (a guest: the host's Advanced settings are the session's, its "every enhancement off" too: lobby setting byte 2;
@@ -1711,6 +1717,11 @@ int32_t net_play_host_level() {
     if (!g.presence || g.session == nullptr) return -1;
     const PresenceEntry* const x = g.presence->find(kHostMember);
     return x != nullptr ? x->level : -1;
+}
+bool net_play_left() {
+    if (!g_guest_over || g_travel.level >= 0 || boot_active() || ee_thread_suspended()) return false;
+    g_guest_over = false;
+    return true;
 }
 void net_play_hold_host(uint64_t us) { g_host_hold_until = us != 0 ? now_us() + us : 0; }
 
@@ -2158,6 +2169,7 @@ bool net_game_frame(unsigned long long game_frame) {
         g.credits_remote = true;
     }
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
+        if (!g.session->is_host() && !g.independent && net_play_quiet()) g.joined_play = true;
         if (travel_there()) g_travel = Travel{};  // (there: his own game goes on from here)
         room_step(game_frame);
         return true;

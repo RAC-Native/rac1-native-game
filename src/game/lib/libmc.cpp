@@ -720,6 +720,7 @@ bool mc_net_mount(const std::vector<uint8_t>& image) {
 void mc_net_unmount() {
     if (!g_net_mounted) return;
     g_card = std::move(g_net_saved);
+    g_card.seen = false;  // (a card put in again: the game reads its slots, instead of the host's it knows)
     g_net_saved = Card{};
     g_mc = Pending{};
     g_net_mounted = false;
