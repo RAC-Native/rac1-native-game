@@ -6298,11 +6298,20 @@ static std::atomic<bool> g_native_sun_refused = false;  // the last frame's rece
 // orig: (host) see mrp_lighting.h
 bool mrp_lighting_game_scene_wanted() {
     if (g_modern_shadows == 0) return false;
-    if (!native_world::casting_wanted() || !native_world::lights_wanted() || g_point_shadows != 0) return true;
+    const auto wanted = [](int bit, const char* why) {  // (said once for each reason)
+        static int said = 0;
+        if ((said & bit) == 0) std::printf("[native world] the game's scene is built too: %s\n", why);
+        said |= bit;
+        return true;
+    };
+    if (!native_world::casting_wanted() || !native_world::lights_wanted()) return wanted(1, "the lighting or its shadow maps are the game's");
+    if (g_point_shadows != 0) return wanted(2, "the point lights' shadows");
     if (g_water_reflections > 0 && g_surface_detail > 0)
         for (const EmissiveSurface& e : g_emissive_list)  // (a sea of water's material, which the mirror is for)
-            if ((e.kind < 0 || e.kind > 3) && (e.type == MAT_WATER || e.type == MAT_PUDDLE || e.type == MAT_QUICKSAND)) return true;
-    return g_native_sun_refused.load() || (g_casc_on.load() && !g_native_casts.load());
+            if ((e.kind < 0 || e.kind > 3) && (e.type == MAT_WATER || e.type == MAT_PUDDLE || e.type == MAT_QUICKSAND)) return wanted(4, "the water's mirror");
+    if (g_native_sun_refused.load()) return wanted(8, "the last frame's lighting was refused");
+    if (g_casc_on.load() && !g_native_casts.load()) return wanted(16, "the last frame's shadow maps were the game's");
+    return false;
 }
 // orig: (host) see mrp_lighting.h
 bool mrp_lighting_native_sun(native_world::Sun& out) {
