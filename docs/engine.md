@@ -23,9 +23,11 @@ git submodule status     # no "+" or "-" before engine: engine/ is at the pinned
 - `./setup.sh` (`setup.cmd`) runs `git submodule update --init --recursive` itself and stops when `engine/` is missing,
   not at the pinned commit, or has local changes (`tools/setup.py`, `engine_check`). `play.cmd`'s check counts a wrong
   `engine/` as "a setup is due".
-- GitHub's "Download ZIP" has no submodule: `engine/` is empty and the configure stops with "engine/ (the submodule
-  rac-engine) is empty". Clone with git. (rac2's setup fetches the pinned engine by itself in a folder without git; RAC1's
-  setup does not yet.)
+- A source zip (GitHub's "Download ZIP", a release's, the ones `tools/launcher` and `--update` unpack) has no submodule:
+  `engine/` is empty. The setup then downloads the pinned engine itself (`engine_fetch_zip`): the zip carries its own commit
+  (`tools/source-commit.txt`, filled by `git archive`), GitHub's API says which engine commit that one pins, and
+  `engine/.setup-engine-commit` records what was unpacked. A build without the setup still stops with "engine/ (the
+  submodule rac-engine) is empty".
 - **Working on the engine and the game together:** `cmake -DRAC_ENGINE_DIR=<a rac-engine checkout>` builds that checkout
   instead of `engine/`. Never commit changes inside `engine/`: engine work goes to rac-engine, then the pin moves.
 
