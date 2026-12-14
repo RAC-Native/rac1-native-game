@@ -40,6 +40,23 @@ bool sky_ready();
 // orig: (host) the world into the target in force, after the game's sky or with its own. False: not drawn, the game's to draw
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour);
 
+// ---- the enhanced lighting's sun (src/game/render/mrp_lighting.h; rac/facade/scene.h's SunLight) ----
+struct Sun {
+    float to_sun[3], to_key[3];  // unit: to our sun; to the game's key light
+    float key[4];                // its colour (1: the surface's own), what it takes from the faces turned away
+    float weight, strength;
+    struct Cascade {
+        float to_map[16], texel, part;
+    } cascades[3];
+    int cascade_count;
+    const void* map;  // the cascades' rac::vk::GpuImage, kept by its owner, whose layout it follows
+};
+// orig: (host) before the frame's world is drawn or checked; null: the original's lighting
+void set_sun(const Sun* sun);
+// orig: (host) whether the engine draws the world and the mobys of this frame lit by it: RAC1_NATIVE_LIGHTING=1. Testing: the point
+// lights per pixel, what glows, the materials, the grass and the mobys' mark for the occlusion are not the engine's yet, so left out
+bool lights();
+
 // ---- the effects (src/native/effect_reader.h): the particles, the quads (glows, beams, decals), the sparkles ----
 // Drawn with the world (RAC1_NATIVE_WORLD=draw). RAC1_NATIVE_EFFECTS=0: the game draws them; =check: it does, and what the engine would draw is compared corner by corner
 enum class EffectKind : uint8_t { Particles, Quads };  // (Quads: the sparkles too)

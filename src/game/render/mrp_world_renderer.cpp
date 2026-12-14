@@ -5540,6 +5540,10 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
             if (!b.sky && (b.rk.fogcol >> 24 & 1) != 0) return b.rk.fogcol;
         return 0u;
     };
+    if (native_world::captured() || native_world::drawing()) {
+        native_world::Sun sun;
+        native_world::set_sun(mrp_lighting_native_sun(sun) ? &sun : nullptr);
+    }
     if (native_world::captured() && vp != nullptr) {  // (RAC1_NATIVE_WORLD=check: pictures of their own, the frame as it would be)
         float m[16];
         mrp_world_view_proj(m);
@@ -5548,7 +5552,7 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
         own.x = own.y = 0;
         native_world::check(vp->w, vp->h, m, fog, [&own] { draw_frame(&own, false); });
     }
-    if (native_world::drawing() && vp != nullptr && !mrp_lighting_active() && g_mrp_world_projection == 0 && native_world::ready()) {
+    if (native_world::drawing() && vp != nullptr && (!mrp_lighting_active() || native_world::lights()) && g_mrp_world_projection == 0 && native_world::ready()) {
         float m[16];
         mrp_world_view_proj(m);
         const bool sky = native_world::sky_ready();

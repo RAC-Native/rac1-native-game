@@ -15,6 +15,7 @@
 
 #include <rac/scene/effect_renderer.h>
 #include <rac/scene/surface_renderer.h>
+#include <rac/scene/light.h>
 #include <rac/scene/object_renderer.h>
 #include <rac/scene/shadow_renderer.h>
 #include <rac/scene/sky_renderer.h>
@@ -112,12 +113,43 @@ const uint32_t kSpvUiFrag[] = {
 const uint32_t kSpvSkySpriteFrag[] = {
 #include <native_world/sky_sprite.frag.inc>
 };
+const uint32_t kSpvLitWorldVert[] = {
+#include <native_world/lit_world.vert.inc>
+};
+const uint32_t kSpvLitTerrainVert[] = {
+#include <native_world/lit_terrain.vert.inc>
+};
+const uint32_t kSpvLitStandInVert[] = {
+#include <native_world/lit_stand_in.vert.inc>
+};
+const uint32_t kSpvLitWorldFrag[] = {
+#include <native_world/lit_world.frag.inc>
+};
+const uint32_t kSpvLitWorldCutoutFrag[] = {
+#include <native_world/lit_cutout.frag.inc>
+};
+const uint32_t kSpvLitWorldFringeFrag[] = {
+#include <native_world/lit_fringe.frag.inc>
+};
+const uint32_t kSpvLitObjectVert[] = {
+#include <native_world/lit_object.vert.inc>
+};
+const uint32_t kSpvLitObjectFrag[] = {
+#include <native_world/lit_object.frag.inc>
+};
+const uint32_t kSpvLitObjectCutoutFrag[] = {
+#include <native_world/lit_object_cutout.frag.inc>
+};
+const uint32_t kSpvLitObjectFringeFrag[] = {
+#include <native_world/lit_object_fringe.frag.inc>
+};
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
 constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
 constexpr gpu::ShaderId kSkyFirst = kShadowFirst + kShadowShaders;
 constexpr gpu::ShaderId kEffectFirst = kSkyFirst + kSkyShaders;
 constexpr gpu::ShaderId kSurfaceFirst = kEffectFirst + kEffectShaders;
 constexpr gpu::ShaderId kUiFirst = kSurfaceFirst + kSurfaceShaders;
+constexpr gpu::ShaderId kLitFirst = kUiFirst + kUiShaders;
 constexpr int kSlots = static_cast<int>(evk::kFramesInFlight);  // (the renderers'; the device has one more, the uploads': kUploadSlot)
 constexpr int kUploadSlot = kSlots;
 
@@ -505,6 +537,27 @@ struct Gpu {
     bool failed = false;
 } g_gpu;
 
+// The enhanced lighting's sun this frame (set_sun), and its cascades' image as the engine's
+struct LiveSun {
+    SunLight light;
+    const evk::GpuImage* map = nullptr;
+    VkImageView view = VK_NULL_HANDLE;  // of the image wrapped, and its size: the game makes another when its quality changes
+    uint32_t size = 0;
+    gpu::Image* image = nullptr;
+} g_sun;
+// What a renderer of the world's is given after its begin_frame
+template <class R>
+void give_sun(R& r) {
+    if (!g_sun.light.on) return;
+    if (g_sun.map != nullptr && (g_sun.map->view != g_sun.view || g_sun.map->width != g_sun.size)) {
+        if (g_sun.image != nullptr) g_gpu.device->destroy(g_sun.image);
+        const evk::GpuSharedImage shared{g_sun.map->image, g_sun.map->view, const_cast<VkImageLayout*>(&g_sun.map->layout)};
+        g_sun.image = g_gpu.device->wrap_image(gpu::ImageKind::DepthLayers, g_sun.map->width, g_sun.map->height, &shared);
+        g_sun.view = g_sun.map->view, g_sun.size = g_sun.map->width;
+    }
+    r.set_light(g_sun.light, kLitFirst, g_sun.map != nullptr ? g_sun.image : nullptr);
+}
+
 // A texture's mips as R G B A with 255 = 1 for its alpha, added to `out`
 // (`own`: how many of the asset's levels are the texture's)
 void add_texels(const mrp::Texture& t, uint32_t tw, uint32_t th, uint32_t mips, uint32_t own, std::vector<uint32_t>& out) {
@@ -773,6 +826,16 @@ bool start_gpu() {
         {kSurfaceFirst + kSurfaceFrag, gpu::ShaderStage::Fragment, kSpvSurfaceFrag, sizeof kSpvSurfaceFrag},
         {kUiFirst + kUiVert, gpu::ShaderStage::Vertex, kSpvUiVert, sizeof kSpvUiVert},
         {kUiFirst + kUiFrag, gpu::ShaderStage::Fragment, kSpvUiFrag, sizeof kSpvUiFrag},
+        {kLitFirst + kLitWorldVert, gpu::ShaderStage::Vertex, kSpvLitWorldVert, sizeof kSpvLitWorldVert},
+        {kLitFirst + kLitTerrainVert, gpu::ShaderStage::Vertex, kSpvLitTerrainVert, sizeof kSpvLitTerrainVert},
+        {kLitFirst + kLitStandInVert, gpu::ShaderStage::Vertex, kSpvLitStandInVert, sizeof kSpvLitStandInVert},
+        {kLitFirst + kLitWorldFrag, gpu::ShaderStage::Fragment, kSpvLitWorldFrag, sizeof kSpvLitWorldFrag},
+        {kLitFirst + kLitWorldCutoutFrag, gpu::ShaderStage::Fragment, kSpvLitWorldCutoutFrag, sizeof kSpvLitWorldCutoutFrag},
+        {kLitFirst + kLitWorldFringeFrag, gpu::ShaderStage::Fragment, kSpvLitWorldFringeFrag, sizeof kSpvLitWorldFringeFrag},
+        {kLitFirst + kLitObjectVert, gpu::ShaderStage::Vertex, kSpvLitObjectVert, sizeof kSpvLitObjectVert},
+        {kLitFirst + kLitObjectFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFrag, sizeof kSpvLitObjectFrag},
+        {kLitFirst + kLitObjectCutoutFrag, gpu::ShaderStage::Fragment, kSpvLitObjectCutoutFrag, sizeof kSpvLitObjectCutoutFrag},
+        {kLitFirst + kLitObjectFringeFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFringeFrag, sizeof kSpvLitObjectFringeFrag},
     };
     gpu::ShaderTable table;
     table.blobs = blobs;
@@ -1139,6 +1202,7 @@ bool engine_picture(Capture& c, int w, int h, const View& view, Shot& out, std::
     const bool ok = picture(w, h, [&] {
         return in_game({0, 0, w, h}, 0, true, [&] {
             g_gpu.renderer->begin_frame(0, {}, c.wind);
+            give_sun(*g_gpu.renderer);
             return true;
         }, [&] { return g_gpu.renderer->draw(view, list); });
     }, out);
@@ -1639,6 +1703,31 @@ void pick(const Live& l, const View& v) {
 }
 
 // orig: (host) see world_adapter.h
+bool lights() {
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_NATIVE_LIGHTING");
+        return e != nullptr && std::atoi(e) != 0;
+    }();
+    return on && g_sun.light.on;
+}
+// orig: (host) see world_adapter.h
+void set_sun(const Sun* s) {
+    SunLight& l = g_sun.light = {};
+    g_sun.map = nullptr;
+    if (s == nullptr) return;
+    l.on = true;
+    l.to_sun = {s->to_sun[0], s->to_sun[1], s->to_sun[2]}, l.to_key = {s->to_key[0], s->to_key[1], s->to_key[2]};
+    l.key_colour = {s->key[0], s->key[1], s->key[2]}, l.key_away = s->key[3];
+    l.weight = s->weight, l.strength = s->strength;
+    l.cascade_count = static_cast<uint32_t>(s->cascade_count);
+    for (size_t k = 0; k < l.cascade_count; ++k) {
+        std::copy(std::begin(s->cascades[k].to_map), std::end(s->cascades[k].to_map), l.cascades[k].to_map);
+        l.cascades[k].texel = s->cascades[k].texel, l.cascades[k].part = s->cascades[k].part;
+    }
+    g_sun.map = static_cast<const evk::GpuImage*>(s->map);
+}
+
+// orig: (host) see world_adapter.h
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour) {
     Live& l = g_live;
     if (w <= 0 || h <= 0 || l.drawn == evk::frame_number() || !ready()) return false;  // (a second view of the window's frame: the game's)
@@ -1659,6 +1748,7 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
     l.drawn = evk::frame_number();
     const bool ok = in_game({x, y, w, h}, slot, first_of_frame(), [&] {
         g_gpu.renderer->begin_frame(slot, relit, l.cap.wind);
+        give_sun(*g_gpu.renderer);
         return !g_sky.loaded || g_gpu.sky->begin_frame(slot, {g_sky.frame.parts, g_sky.frame.sprites});
     }, [&] { return g_gpu.renderer->draw(view, l.list, [&] { return !g_sky.loaded || g_gpu.sky->draw(view); }); });
     l.ms_draw += ms_since(start);
@@ -1749,7 +1839,7 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
         cull_objects(objects, g_last.view, list);
         ok = load_mobys(*g_gpu.objects, m, note) &&
              picture(w, h, [&] {
-                 return in_game({0, 0, w, h}, 0, true, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
+                 return in_game({0, 0, w, h}, 0, true, [&] { return g_gpu.objects->begin_frame(0, objects, joints) && (give_sun(*g_gpu.objects), true); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
              }, engine);
         if (ok) {
             char line[240];
@@ -1850,7 +1940,7 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
     for (uint32_t& i : l.list[1].items) i += static_cast<uint32_t>(first);
     l.at = {x, y, w, h};
     l.slot = static_cast<int>(evk::frame_index());
-    const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.objects->begin_frame(l.slot, l.objects, l.joints); },
+    const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.objects->begin_frame(l.slot, l.objects, l.joints) && (give_sun(*g_gpu.objects), true); },
                             [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[0]); });
     if (!ok) l.list[1] = ObjectList{};
     l.ms += ms_since(start);

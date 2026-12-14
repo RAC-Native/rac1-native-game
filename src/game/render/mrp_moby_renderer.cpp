@@ -3536,7 +3536,7 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
         else glViewport(vp->x, vp->y, vp->w, vp->h);
     }
 #ifdef RAC1_HAS_NATIVE_WORLD
-    if (native_world::drawing() && vp != nullptr && g_frame.mode == 0 && !g_mrp_moby_keep_scissor && !mrp_lighting_active()) {
+    if (native_world::drawing() && vp != nullptr && g_frame.mode == 0 && !g_mrp_moby_keep_scissor && (!mrp_lighting_active() || native_world::lights())) {
         native_world::Mobys mobys;
         native_mobys(mobys);
         g_native_scene = native_world::draw_mobys(mobys, vp->x, vp->y, vp->w, vp->h);

@@ -20,6 +20,9 @@
 #include <vector>
 
 namespace rac1 {
+namespace native_world {
+struct Sun;
+}
 
 // orig: (host) 0 the original's lighting (default), 1 the modern shadows (RAC1_SHADOWS=0|1, the Graphics page, the debug menu)
 extern int g_modern_shadows;
@@ -348,6 +351,9 @@ bool mrp_lighting_points_freeze();
 
 // orig: (host) true when this frame gets the modern shadows: on, the MRP world and mobys drawn in the world's projection
 bool mrp_lighting_active();
+// orig: (host) this frame's sun and cascades for the engine's renderers (src/native/world_adapter.h). False: not while this lighting
+// is off, on OpenGL, or where the game's key light is not known
+bool mrp_lighting_native_sun(native_world::Sun& out);
 // orig: (host) at the start of a host frame's draw: no shadows until the frame's shadow pass ran
 void mrp_lighting_frame_begin();
 // orig: (host) the frame's shadow maps: the cascades fitted to the view, the world's and the mobys' casters drawn into them (call

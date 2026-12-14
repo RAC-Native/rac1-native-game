@@ -14,6 +14,7 @@
 #include <host/mod_code.h>
 #include <profiler/host_profiler.h>
 #include <runtime/kernel/ee_copy.h>
+#include <native/world_adapter.h>
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 
@@ -6232,6 +6233,25 @@ void refl_bind_vk(uint64_t pipe_layout, int kind) {
                             &g_vk_sh.refl_ds[kind], 0, nullptr);
 }
 }  // namespace
+
+// orig: (host) see mrp_lighting.h
+bool mrp_lighting_native_sun(native_world::Sun& out) {
+    if (!mrp_lighting_active() || !vk::is_active()) return false;
+    out = {};
+    const glm::vec4& k = g_sh.key;
+    if (g_sh.sun_k > 0.0f && !(k.x + k.y + k.z > 0.0f)) return false;  // (the receivers' other estimate, receiver_ubo: uShKey.w < 0)
+    for (int i = 0; i < 3; ++i) out.to_sun[i] = g_sh.sun[i], out.to_key[i] = g_sh.key_dir[i];
+    for (int i = 0; i < 4; ++i) out.key[i] = k[i];
+    out.weight = g_sh.sun_k, out.strength = static_cast<float>(g_shadow_strength) / 100.0f;
+    if (g_has_sun.load() && g_vk_sh.tex.image != VK_NULL_HANDLE && g_vk_sh.tex.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+        out.cascade_count = kCascades, out.map = &g_vk_sh.tex;
+        for (int c = 0; c < kCascades; ++c) {
+            std::memcpy(out.cascades[c].to_map, glm::value_ptr(g_sh.casc[c].tex), sizeof out.cascades[c].to_map);
+            out.cascades[c].texel = g_sh.casc[c].texel, out.cascades[c].part = g_sh.casc[c].part;
+        }
+    }
+    return true;
+}
 
 void mrp_lighting_vk_bind_off(uint64_t pipe_layout) {
     if (g_refl.on) {
