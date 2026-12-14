@@ -2362,7 +2362,7 @@ bool cast_mobys(const Sun::Cascade& k, float cut, const int* scissor, const floa
 }
 
 // orig: (host) see world_adapter.h
-bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
+bool draw_mobys(const Mobys& in, int x, int y, int w, int h, bool mark) {
     LiveMobys& l = g_mobys;
     if (g_live.drawn != evk::frame_number() || in.indices == nullptr || in.textures == nullptr) return false;  // (the world is the game's)
     const auto start = std::chrono::steady_clock::now();
@@ -2382,8 +2382,9 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
                                 static_cast<unsigned long long>(mb.alpha), static_cast<unsigned long long>(mb.test), deferred ? " deferred" : "", mb.centre[0], mb.centre[1], mb.centre[2], mb.radius, mb.runs.size());
     for (uint32_t& i : l.list[1].items) i += static_cast<uint32_t>(first);
     l.at = {x, y, w, h};
+    mark = mark && evk::current_target().stencil_view != VK_NULL_HANDLE;
     const bool ok = in_game(l.at, l.slot, false, [&] { return (give_sun(*g_gpu.objects, glows_of(l.meshes.arrays, true)), true); },
-                            [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[0]); });
+                            [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[0], mark); });
     if (!ok) l.list[1] = ObjectList{};
     l.ms += ms_since(start);
     if (++l.frames % 600 == 0) {
@@ -2506,10 +2507,11 @@ bool draw_shadows() {
 }
 
 // orig: (host) see world_adapter.h
-bool draw_deferred_mobys() {
+bool draw_deferred_mobys(bool mark) {
     LiveMobys& l = g_mobys;
     if (l.list[1].items.empty()) return false;
-    in_game(l.at, l.slot, false, [] { return true; }, [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[1]); });
+    mark = mark && evk::current_target().stencil_view != VK_NULL_HANDLE;
+    in_game(l.at, l.slot, false, [] { return true; }, [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[1], mark); });
     l.list[1] = ObjectList{};
     return true;
 }

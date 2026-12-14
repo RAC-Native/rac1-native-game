@@ -2739,7 +2739,7 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
 #ifdef RAC1_HAS_NATIVE_WORLD
         if (g_native_scene) {  // (those before the shadows are drawn)
             if (!shadows_done) draw_shadows();
-            if (native_world::draw_deferred_mobys()) {
+            if (native_world::draw_deferred_mobys(mrp_lighting_vk_ao_marking())) {
                 vk::ensure_rendering();
                 VkDeviceSize vo = 0;
                 vkCmdBindVertexBuffers(cb, 0, 1, &g_level.vk_vbo.buffer, &vo);
@@ -3588,7 +3588,7 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
     }
 #ifdef RAC1_HAS_NATIVE_WORLD
     if (native_world::drawing() && vp != nullptr && g_frame.mode == 0 && !g_mrp_moby_keep_scissor && (!mrp_lighting_active() || native_world::lights())) {
-        g_native_scene = native_world::draw_mobys(frame_mobys(), vp->x, vp->y, vp->w, vp->h);
+        g_native_scene = native_world::draw_mobys(frame_mobys(), vp->x, vp->y, vp->w, vp->h, mrp_lighting_vk_ao_marking());
     }
 #endif
     draw_batches(win_w, win_h, vp, true);

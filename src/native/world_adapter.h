@@ -209,7 +209,8 @@ void check_mobys(const Mobys& mobys, int w, int h, const std::function<void()>& 
 
 // orig: (host) RAC1_NATIVE_WORLD=draw, after draw() of the same frame: the mobys that are drawn before the drop shadows. False: not
 // drawn, all of them the game's to draw
-bool draw_mobys(const Mobys& mobys, int x, int y, int w, int h);
+// `mark`: their pixels in the stencil's bit 0, for the ambient occlusion (the rendering in force has a stencil)
+bool draw_mobys(const Mobys& mobys, int x, int y, int w, int h, bool mark = false);
 
 // orig: (host) the sun's maps, in the lighting's shadow pass (RAC1_NATIVE_CAST=1 beside RAC1_NATIVE_LIGHTING=1; off by default). begin:
 // once a frame, before the first map and outside any target, after keep_colours(); false: the game casts this frame. The others draw
@@ -222,7 +223,7 @@ bool cast_mobys(const Sun::Cascade& k, float cut, const int* scissor, const floa
 // orig: (host) after draw_mobys(), over what it drew: the frame's drop shadows. False: not drawn, the game's to draw
 bool draw_shadows();
 // orig: (host) the others, after the shadows; false: nothing drawn now, the rendering as it was
-bool draw_deferred_mobys();
+bool draw_deferred_mobys(bool mark = false);
 
 // ---- the models the interface draws into its pictures (RAC1_NATIVE_UI=1) ----
 struct PanelMoby {            // as the VU1 program has them: p = rows * (posed x, y, z, 1), on the picture p.xyz * (proj / p.w) + offset
