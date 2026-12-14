@@ -1506,7 +1506,7 @@ const char* engine_run(const Built& b, const Item& it, const std::set<int>& alph
     for (uint32_t i = it.first; i < it.first + it.count; ++i) {
         const V& v = b.verts[i];
         const float q = b.verts[it.first + (i - it.first) / 3 * 3].q;
-        if (v.q != q && !(v.q > 0 && q > 0)) {
+        if (v.q != q && !(v.q / q > 0)) {  // (the menu has all three below 0)
             points.resize(r.first);
             return "behind the eye";
         }
