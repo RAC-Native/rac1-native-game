@@ -2523,9 +2523,13 @@ void tab_engine() {
     ImGui::Separator();
     ImGui::Text("Mobys %08x..%08x", ee_read<uint32_t>(OV(0x0015ffd8)), ee_read<uint32_t>(OV(0x0015ffdc)));
     ImGui::Separator();
-    ImGui::Text("Unported calls reached (%zu):", g_logged_port_stubs.size());
+    std::vector<std::pair<uint32_t, std::string>> v;
+    {
+        const std::scoped_lock lock(g_logged_port_stubs_lock);
+        v.assign(g_logged_port_stubs.begin(), g_logged_port_stubs.end());
+    }
+    ImGui::Text("Unported calls reached (%zu):", v.size());
     if (ImGui::BeginChild("unported", ImVec2(0, 260), true)) {
-        std::vector<std::pair<uint32_t, std::string>> v(g_logged_port_stubs.begin(), g_logged_port_stubs.end());
         std::sort(v.begin(), v.end());
         for (const auto& [a, c] : v) ImGui::Text("0x%06x  from %s", a, c.c_str());
     }
