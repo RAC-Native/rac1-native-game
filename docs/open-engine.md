@@ -39,7 +39,7 @@ section's `hero` line or a plugin (ABI 12); a base whose hero lacks an animation
 The original's EE memory is 64 MB: the PS2's 32 MB, and above them the host's own areas
 (`runtime/level/host_layout.h`). A session grows it to 256 MB.
 
-- `runtime/kernel/ee_memory.cpp` keeps the RAM in one reserved block (`platform::memory_reserve`: an anonymous mapping on
+- `engine/src/rac/ps2/ee_memory.cpp` keeps the RAM in one reserved block (`platform::memory_reserve`: an anonymous mapping on
   POSIX, reserved address space on Windows) whose pages cost memory only once they are touched. The usable size starts at
   64 MB; `ee_session_memory(bytes)` grows it (a power of two up to `ee_session_ram_max()`, 256 MB by default; nothing
   wires 256 in, `RAC1_SESSION_RAM_MB` tries other sizes up to 512) and `ee_session_memory(0)` puts it back, dropping what
@@ -53,7 +53,7 @@ The original's EE memory is 64 MB: the PS2's 32 MB, and above them the host's ow
   frame's copy of the moby array (`orig_main.cpp`, `ee_copy.cpp`), libgraph's transfers, the plugins' address check
   (`mod_code.cpp`), the movie subtitles' font.
 - The DMA chain walkers read a tag's address through `ee_dma_addr_mask()` (32 MB, or the session's RAM): the faithful
-  renderer's (`runtime/gs/gs_emu.cpp`), the modern renderer's moby and world chains (`mrp_chain.cpp`,
+  renderer's (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_emu.cpp`), the modern renderer's moby and world chains (`mrp_chain.cpp`,
   `mrp_world_scene.cpp`). This one was found by the test of a class in high memory (below): with the 32 MB mask a class's
   packets above 64 MB were read from the wrong place.
 - Left as they are: `RAC1_RAMHASH` and `RAC1_RAMDUMP` (the original's 32 MB checks), the oracle's comparisons, the game's

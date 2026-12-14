@@ -12,6 +12,12 @@
 > SDK (#145). 0.8.1 adds new music for Daino's Arena, "Awaiting Challenge" by Anya-Thoughtmane, and a
 > shorter frame in the widened view; 0.8.2 brings Windows and arena fixes (0.8.3: a Windows hotfix). See [Status](docs/status.md).
 
+**This branch, `native/1.0`,** is the work toward 1.0: the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
+the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; a zip download has
+no engine). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
+engine now; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md). The releases
+(0.8.x) are built from `main`, without the engine.
+
 A native PC port of **Ratchet & Clank** (PlayStation 2, 2002), for Linux and Windows, and macOS on
 Apple Silicon.
 
@@ -243,6 +249,8 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Decisions](docs/decisions.md): the project's architectural decisions.
 - [Architecture](docs/architecture.md): the source tree, the layers, the `// orig:` annotations, the
   per-level overlays.
+- [The shared engine](docs/engine.md): `native/1.0` on rac-engine: the modules and PS2 groups taken, what stays here,
+  getting and updating `engine/`, how a change moves between the two.
 - [Port inventory](docs/port-inventory.md): what is ported, what is left, what the game never runs.
 - [The emulated memory](docs/emulated-memory.md): which of the game's state is native data now, what still
   lives in the original's emulated memory, and the stage of the 1.0 track that moves it.

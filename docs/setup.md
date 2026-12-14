@@ -76,6 +76,11 @@ sudo pacman -S --needed cmake base-devel pkgconf mesa libx11 libxrandr libxinera
    cd rac1-native-game
    ```
 
+   On the branch `native/1.0` (the work toward 1.0, on the shared engine) clone with the engine too:
+   `git clone -b native/1.0 --recurse-submodules https://github.com/RAC-Native/rac1-native-game.git`. The setup keeps
+   `engine/` at the commit the branch pins (`git submodule update --init` at each run) and stops when it cannot; a zip
+   download has no `engine/` and does not build on that branch. See [The shared engine](engine.md#getting-it-updating-it).
+
 2. **Put your disc image in `assets/iso/` and run the setup:**
 
    ```bash
@@ -365,7 +370,7 @@ The setup takes these discs by itself when their images are in `assets/iso/` (se
   (`data_discs_removed` in `assets/setup-state.json`) until it is given with `--data-iso`.
 
 The game reads a data disc's sectors as it reads its own disc's, through the same disc layer
-(`runtime/kernel/disc.cpp`): data disc *k* is seen at the sectors `(k + 1) x 0x400000` and up, past
+(`engine/src/rac/ps2/forms/disc/rac1/disc.cpp`): data disc *k* is seen at the sectors `(k + 1) x 0x400000` and up, past
 the game's disc, so a sector number names one disc's sector. Which of its data the game reads is
 the voice language's business ([Settings](settings.md#voice)); the corrected texts are read from the data discs'
 gameplay files directly. Without a data disc, nothing changes.

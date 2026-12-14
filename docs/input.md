@@ -177,7 +177,7 @@ Vibration, and on a DualSense its adaptive triggers and light bar for Advanced >
 row shown only when that pad is a DualSense). Both are an experiment, our own, and may still change. What makes the pulses, and how each system's pad is
 reached, is in [Advanced options](advanced.md#vibration-10). In short:
 
-- A DualSense is written its own output report (`src/host/dualsense.cpp`): on Linux through its
+- A DualSense is written its own output report (`engine/src/rac/pad/dualsense.cpp`): on Linux through its
   `/dev/hidraw*` node, on Windows through the HID device. Its two actuators are a true left and right, so
   explosions, hits and moving things are felt from their side. On Linux the node needs a udev rule that
   gives the seated user access (Steam's `60-steam-input.rules`, or the system's); without one the log

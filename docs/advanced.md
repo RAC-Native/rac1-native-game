@@ -228,7 +228,7 @@ The triggers and the light bar go back to neutral (no effect, the pad's own colo
 during a level's loading, when the setting goes off and when the game ends. With Aiming = Original the
 triggers do not fire, so they stay neutral; the light bar still follows the health.
 
-**The pad** (`src/host/rumble.cpp`, `src/host/dualsense.cpp`). GLFW has no force feedback, and no library
+**The pad** (`engine/src/rac/pad/rumble.cpp`, `engine/src/rac/pad/dualsense.cpp`). GLFW has no force feedback, and no library
 is added for it:
 - A DualSense, on Linux and Windows: the game writes the pad's own output report, in the layout of the
   kernel's `hid-playstation` and SDL: report 0x02 over USB, 0x31 over Bluetooth (with its sequence number
