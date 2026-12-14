@@ -50,6 +50,7 @@ struct Sun {
     float to_sun[3], to_key[3];  // unit: to our sun; to the game's key light
     float key[4];                // its colour (1: the surface's own), what it takes from the faces turned away
     float weight, strength;
+    float sky[3], clock;         // what the materials mirror; the seconds those that move go by
     struct Cascade {
         float to_map[16], texel, part;
         int res;  // its side in texels
@@ -67,11 +68,18 @@ struct Sun {
 };
 // orig: (host) before the frame's world is drawn or checked; null: the original's lighting
 void set_sun(const Sun* sun);
-// orig: (host) after set_sun: what of the world shines by itself. `slots`: by table (tfrag, tie, shrub) and texture, its slot in `glows`
-// (0 none), each a strength and the brightness it starts from; null: nothing does
-void set_glows(const std::vector<uint8_t>* slots, const float (*glows)[2]);
-// orig: (host) whether the engine draws the world and the mobys of this frame lit by it: RAC1_NATIVE_LIGHTING=1. Testing: the
-// materials, the grass and the mobys' mark for the occlusion are not the engine's yet, so left out
+// What a texture is under it: shining by itself (a strength and the brightness it starts from), of a material (rac/facade/scene.h's)
+struct Shine {
+    float strength = 0, from = 0;
+    int material = 0;
+    float p[3] = {};
+    bool operator==(const Shine&) const = default;
+};
+// orig: (host) after set_sun: the world's. `slots`: by table (tfrag, tie, shrub) and texture, its slot in `shines` (0 none), which has
+// 256; null: none
+void set_glows(const std::vector<uint8_t>* slots, const Shine* shines);
+// orig: (host) whether the engine draws the world and the mobys of this frame lit by it: RAC1_NATIVE_LIGHTING=1. Testing:
+// the grass, the reflections and a point light's own shadows are not the engine's yet: a frame with them is the game's
 bool lights();
 
 // ---- the effects (src/native/effect_reader.h): the particles, the quads (glows, beams, decals), the sparkles ----
@@ -178,7 +186,7 @@ struct MobyRun {  // triangles of one texture
     bool repeat_u = false, repeat_v = false, linear = true;
     bool texture_alpha = true;  // (TCC)
     bool tinted = false;
-    float glow[2] = {};         // what shines by itself (Glows): strength, from which brightness
+    Shine shine;
     uint32_t function = 0;      // (TFX: 0 modulate)
     uint32_t levels = 4;        // how many of the texture's mips are its own (MXL + 1)
 };

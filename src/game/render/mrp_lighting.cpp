@@ -6270,16 +6270,21 @@ void refl_bind_vk(uint64_t pipe_layout, int kind) {
 }  // namespace
 
 // orig: (host) see mrp_lighting.h
-bool mrp_lighting_native_glows(float out[256][2]) {
+bool mrp_lighting_native_glows(native_world::Shine out[256]) {
     static_assert(kEmissivePreviewSlot == 255);
-    std::memset(out, 0, 256 * sizeof out[0]);
-    if (g_emissive == 0) return false;
+    std::fill_n(out, 256, native_world::Shine{});
     bool any = false;
     for (size_t i = 0; i < std::min<size_t>(g_emissive_list.size(), kEmissiveSlots); ++i) {
         const EmissiveSurface& e = g_emissive_list[i];
-        if (e.type == MAT_EMISSIVE) out[i + 1][0] = e.strength, out[i + 1][1] = e.threshold;
-        else if (g_surface_detail == 0 && e.type != MAT_LAVA) out[i + 1][0] = e.glow, out[i + 1][1] = e.glow_threshold;
-        any |= out[i + 1][0] > 0.0f;
+        native_world::Shine& s = out[i + 1];
+        if (e.type == MAT_EMISSIVE) {
+            if (g_emissive != 0) s.strength = e.strength, s.from = e.threshold;
+        } else if (g_surface_detail > 0 || g_emissive != 0) {
+            if (e.type != MAT_LAVA) s.strength = e.glow, s.from = e.glow_threshold;
+            constexpr int kOurs[MAT_COUNT] = {0, 1, 2, 0, 3, 0, 4, 0, 0};  // (rac::scene::Material; the others: mrp_lighting_native_sun refuses them)
+            if (g_surface_detail > 0 && kOurs[e.type] != 0) s.material = kOurs[e.type], std::copy_n(e.p, 3, s.p);
+        }
+        any |= s.strength > 0.0f || s.material != 0;
     }
     return any;
 }
@@ -6301,8 +6306,14 @@ bool mrp_lighting_native_sun(native_world::Sun& out) {
             }
         return false;
     };
-    if (g_surface_detail > 0) return refused("the materials (Surface Detail)");  // (the reflections and the ray tracing come with them)
-    if (g_grass > 0) return refused("the grass");
+    for (const EmissiveSurface& e : g_emissive_list) {
+        if (e.kind < 0 || e.kind > 3) continue;  // (program 7's surfaces are the game's)
+        if (e.type == MAT_GRASS && g_grass > 0) return refused("the grass");
+        if (g_surface_detail == 0) continue;
+        if (e.type == MAT_WATER || e.type == MAT_PUDDLE || e.type == MAT_QUICKSAND) return refused("water, puddles or quicksand in the world");
+        if (g_surface_detail > 1 && e.type == MAT_LAVA) return refused("the lava's shimmer (Surface Detail High)");
+        if (g_surface_detail > 1 && e.type == MAT_METAL && e.kind != 3 && e.p[0] < 0.45f) return refused("the polished metals' mirror (Surface Detail High)");
+    }
     out = {};
     static std::vector<native_world::Sun::Point> points;
     points.clear();
@@ -6319,6 +6330,8 @@ bool mrp_lighting_native_sun(native_world::Sun& out) {
     if (g_sh.sun_k > 0.0f && !(k.x + k.y + k.z > 0.0f)) return refused("a sun with no key light");  // (the receivers' other estimate, receiver_ubo: uShKey.w < 0)
     for (int i = 0; i < 3; ++i) out.to_sun[i] = g_sh.sun[i], out.to_key[i] = g_sh.key_dir[i];
     for (int i = 0; i < 4; ++i) out.key[i] = k[i];
+    for (int i = 0; i < 3; ++i) out.sky[i] = g_sky_file ? g_sky[i] : kSkyDefault[i];
+    out.clock = static_cast<float>(g_mat_frames % 60000u) / 60.0f;
     out.weight = g_sh.sun_k, out.strength = static_cast<float>(g_shadow_strength) / 100.0f;
     if (g_has_sun.load() && g_vk_sh.tex.image != VK_NULL_HANDLE && g_vk_sh.tex.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
         out.cascade_count = kCascades, out.map = &g_vk_sh.tex;

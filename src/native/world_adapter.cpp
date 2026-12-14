@@ -575,6 +575,7 @@ void give_sun(R& r, const std::vector<Glow>& glows) {
     }
     r.set_light(g_sun.light, kLitFirst, g_sun.map != nullptr ? g_sun.image : nullptr, g_sun.points, glows);
 }
+Glow glow_of(const Shine& s) { return {s.strength, s.from, static_cast<Material>(s.material), s.p[0], s.p[1], s.p[2]}; }
 // Where each array's layers start among the glows, one a layer, an array after another
 std::vector<uint32_t> first_glows(const std::vector<TexArray>& arrays) {
     std::vector<uint32_t> first;
@@ -593,7 +594,7 @@ std::vector<Glow> glows_of(const std::vector<TexArray>& arrays, bool mobys) {
             Glow g;
             if (mobys) g = a.glows[l];
             else if (table >= 0 && table < 3 && index < g_sun.slots[table].size()) g = g_sun.glows[g_sun.slots[table][index]];
-            any |= g.strength > 0;
+            any |= g.strength > 0 || g.material != Material::Plain;
             all.push_back(g);
         }
     if (!any) all.clear();
@@ -1461,7 +1462,7 @@ struct Last {  // the last world checked: the mobys of the same frame take its c
 // ---- the mobys ----
 struct MobyMeshes {
     std::vector<TexArray> arrays;                // (textures: (0, index); index -1: white; + kNoAlpha: its alpha left out)
-    std::map<std::tuple<int, bool, float, float>, Tex> tex;  // by level texture, with its alpha or not, its glow
+    std::map<std::tuple<int, bool, float, float, int, float, float, float>, Tex> tex;  // by level texture, with its alpha or not, its glow
     std::map<std::tuple<int, int, int, int>, uint16_t> texture_of;
     std::vector<std::tuple<int, int, int, int>> textures;  // (array, clamp u, clamp v, linear)
     std::vector<ObjectVertex> vertices;
@@ -1474,16 +1475,16 @@ struct MobyMeshes {
 };
 constexpr int kNoAlpha = 1 << 20;
 
-Tex moby_texture(MobyMeshes& m, const std::vector<mrp::Texture>& all, int index, bool alpha, const Glow& glow) {
+Tex moby_texture(MobyMeshes& m, const std::vector<mrp::Texture>& all, int index, bool alpha, const Shine& s) {
     if (index >= 0 && (static_cast<size_t>(index) >= all.size() || !whole(all[static_cast<size_t>(index)]))) index = -1;
     if (index < 0) alpha = true;
-    const auto [it, fresh] = m.tex.insert({{index, alpha, glow.strength, glow.from}, Tex{}});
+    const auto [it, fresh] = m.tex.insert({{index, alpha, s.strength, s.from, s.material, s.p[0], s.p[1], s.p[2]}, Tex{}});
     if (!fresh) return it->second;
     const uint32_t w = index < 0 ? 8 : all[static_cast<size_t>(index)].width, h = index < 0 ? 8 : all[static_cast<size_t>(index)].height;
     size_t a = 0;
     while (a < m.arrays.size() && (m.arrays[a].w != w || m.arrays[a].h != h || m.arrays[a].image != nullptr)) ++a;  // (one already made takes no more layers)
     if (a == m.arrays.size()) m.arrays.push_back({w, h, {}, {}, nullptr});
-    m.arrays[a].glows.push_back(glow);
+    m.arrays[a].glows.push_back(glow_of(s));
     it->second = {static_cast<int>(a), static_cast<uint32_t>(m.arrays[a].textures.size()), index < 0 || !alpha || opaque(all[static_cast<size_t>(index)])};
     m.arrays[a].textures.push_back({alpha ? 0 : kNoAlpha, static_cast<size_t>(static_cast<int64_t>(index))});
     return it->second;
@@ -1531,7 +1532,7 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex
     size_t nth = 0;
     std::map<std::tuple<uint32_t, uint32_t>, uint32_t> seen;
     for (const MobyRun& r : mb.runs) {
-        const Tex t = moby_texture(m, *in.textures, r.texture, r.texture_alpha, {r.glow[0], r.glow[1]});
+        const Tex t = moby_texture(m, *in.textures, r.texture, r.texture_alpha, r.shine);
         if (r.function != 0) ++m.functions;
         if (const auto [l, first] = m.levels.insert({r.texture, r.levels}); !first) l->second = std::min(l->second, r.levels);
         const std::tuple<int, int, int, int> key{t.array, r.repeat_u ? 0 : 1, r.repeat_v ? 0 : 1, r.linear ? 1 : 0};
@@ -1589,7 +1590,7 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex
 
 bool same_runs(const std::vector<MobyRun>& a, const std::vector<MobyRun>& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const MobyRun& x, const MobyRun& y) {
-        return x.first_index == y.first_index && x.count == y.count && x.texture == y.texture && x.tinted == y.tinted && x.glow[0] == y.glow[0] && x.glow[1] == y.glow[1];
+        return x.first_index == y.first_index && x.count == y.count && x.texture == y.texture && x.tinted == y.tinted && x.shine == y.shine;
     });
 }
 
@@ -1666,6 +1667,7 @@ Object moby_object(const Moby& mb, const MobyMeshes& m, uint32_t model) {
     }
     // a pixel under the alpha test's bound leaves the depth alone: an explosion's outer shell does not hide the fire in it
     const uint32_t test = static_cast<uint32_t>(mb.test), passes = test >> 1 & 7;
+    o.covers_from = (test & 1) != 0 && (passes == 5 || passes == 6) ? static_cast<float>(test >> 4 & 255) / 128.0f : 0.0f;
     if ((test & 1) != 0 && (passes == 5 || passes == 6) && (test >> 12 & 1) != 0 && o.opacity * 128.0f < static_cast<float>(test >> 4 & 255)) o.flags |= kObjectHidesNothing;
     o.tint = 0;
     for (int c = 0; c < 4; ++c) o.tint |= static_cast<uint32_t>(std::clamp(mb.sub[c], 0.0f, 255.0f)) << (8 * c);
@@ -2026,11 +2028,11 @@ bool lights_wanted() {
 // orig: (host) see world_adapter.h
 bool lights() { return lights_wanted() && g_sun.light.on; }
 // orig: (host) see world_adapter.h
-void set_glows(const std::vector<uint8_t>* slots, const float (*glows)[2]) {
+void set_glows(const std::vector<uint8_t>* slots, const Shine* shines) {
     g_sun.glows.clear();
     if (slots == nullptr) return;
     for (int t = 0; t < 3; ++t) g_sun.slots[t] = slots[t];
-    for (int i = 0; i < 256; ++i) g_sun.glows.push_back({glows[i][0], glows[i][1]});
+    for (int i = 0; i < 256; ++i) g_sun.glows.push_back(glow_of(shines[i]));
 }
 // orig: (host) see world_adapter.h
 void set_sun(const Sun* s) {
@@ -2044,6 +2046,7 @@ void set_sun(const Sun* s) {
     l.to_sun = {s->to_sun[0], s->to_sun[1], s->to_sun[2]}, l.to_key = {s->to_key[0], s->to_key[1], s->to_key[2]};
     l.key_colour = {s->key[0], s->key[1], s->key[2]}, l.key_away = s->key[3];
     l.weight = s->weight, l.strength = s->strength;
+    l.sky = {s->sky[0], s->sky[1], s->sky[2]}, l.clock = s->clock;
     l.cascade_count = static_cast<uint32_t>(s->cascade_count);
     for (size_t k = 0; k < l.cascade_count; ++k) {
         std::copy(std::begin(s->cascades[k].to_map), std::end(s->cascades[k].to_map), l.cascades[k].to_map);

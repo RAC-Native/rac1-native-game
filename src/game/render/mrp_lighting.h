@@ -22,6 +22,7 @@
 namespace rac1 {
 namespace native_world {
 struct Sun;
+struct Shine;
 }
 
 // orig: (host) 0 the original's lighting (default), 1 the modern shadows (RAC1_SHADOWS=0|1, the Graphics page, the debug menu)
@@ -356,7 +357,7 @@ bool mrp_lighting_active();
 bool mrp_lighting_native_sun(native_world::Sun& out);
 // orig: (host) what the emissive surfaces' slots (uEmis) mean to it: each a strength and the brightness it starts from; a material with
 // Surface Detail on none, its glow is sh_material's. False: nothing shines
-bool mrp_lighting_native_glows(float out[256][2]);
+bool mrp_lighting_native_glows(native_world::Shine out[256]);
 // orig: (host) at the start of a host frame's draw: no shadows until the frame's shadow pass ran
 void mrp_lighting_frame_begin();
 // orig: (host) the frame's shadow maps: the cascades fitted to the view, the world's and the mobys' casters drawn into them (call

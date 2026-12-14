@@ -2572,8 +2572,9 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     for (const auto& [id, c] : checked) native_world::check_effects(c.kind, c.range, c.prims);
     if (native_world::surfaces_wanted() && vp != nullptr && !vu_mode && g_render_shade == 0 && vk::is_active() && native_world::drawing())
         for (Step& s : g_steps) {
-            if (s.kind == kStepVu7) give_surfaces(s, g_b7, g_v7);
-            else if (s.kind == kStepFx) give_surfaces(s, g_batches, g_v);
+            if (s.kind == kStepVu7) {
+                if (!mrp_lighting_active()) give_surfaces(s, g_b7, g_v7);  // (else lit, shadowed and mirroring: the game's)
+            } else if (s.kind == kStepFx) give_surfaces(s, g_batches, g_v);
         }
 #endif
     const auto t1 = clock::now();

@@ -3465,7 +3465,7 @@ namespace {
 void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>* panels = nullptr) {
     const Frame& F = g_frame;
     const MrpFrame& f = mrp_scene_draw();
-    static float glows[256][2];  // (of the emissive surfaces' slots; the interface's models are not lit by this lighting)
+    static native_world::Shine glows[256];  // (of the emissive surfaces' slots; the interface's models are not lit by this lighting)
     // (not mrp_lighting_active(): the sun's maps take the mobys first, while the shadow pass has not said yes yet)
     const bool glow = panels == nullptr && g_modern_shadows != 0 && !g_memis.slot.empty() && mrp_lighting_native_glows(glows);
     out.read_vertices = [](std::vector<native_world::MobyVertex>& to) {
@@ -3526,7 +3526,7 @@ void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>
             const PrimInfo& pi = run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size() ? pg.prims[static_cast<size_t>(run.prim)] : cur;
             native_world::MobyRun r;
             if (glow && pi.local >= 0)
-                if (const auto s = g_memis.slot.find(emis_key(m.class_id, pi.local)); s != g_memis.slot.end()) std::copy_n(glows[s->second], 2, r.glow);
+                if (const auto s = g_memis.slot.find(emis_key(m.class_id, pi.local)); s != g_memis.slot.end()) r.shine = glows[s->second];
             r.first_index = run.first_index;
             r.count = run.count;
             if ((pi.word & 1) == 0 && pi.bucket >= 0) r.texture = g_level.buckets[static_cast<size_t>(pi.bucket)].textures[pi.layer];

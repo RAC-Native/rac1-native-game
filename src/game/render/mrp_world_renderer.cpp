@@ -5548,7 +5548,7 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
         native_world::Sun sun;
         const bool lit = mrp_lighting_native_sun(sun);
         native_world::set_sun(lit ? &sun : nullptr);
-        static float glows[256][2];
+        static native_world::Shine glows[256];
         native_world::set_glows(lit && g_emis_frame && mrp_lighting_native_glows(glows) ? g_emis.slot : nullptr, glows);
     }
     if (native_world::captured() && vp != nullptr) {  // (RAC1_NATIVE_WORLD=check: pictures of their own, the frame as it would be)
