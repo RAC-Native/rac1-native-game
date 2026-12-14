@@ -2048,6 +2048,11 @@ void anim_trace() {
                 std::printf(" %.3f", f);
             }
         }
+        if (const uint32_t t = word(kHero + 0x2274); t != 0) {  // (what his head turns to: hero_look_at_update)
+            float at[3];
+            for (uint32_t i = 0; i < 3; ++i) at[i] = lwc1(t + 0x10 + i * 4);
+            std::printf(" | look %d at %.2f %.2f %.2f", static_cast<int>(lh(t + 0xa6)), at[0], at[1], at[2]);
+        }
         std::printf("%s\n", left == 0 ? " RING" : "");
     };
     one(1, nullptr, lwu(OV(0x0015ffd8)));
