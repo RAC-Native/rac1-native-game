@@ -4099,6 +4099,7 @@ void players_device_listen(int player) {
     g_device_listen.store(player >= 1 && player <= kMaxPlayers ? player : 0);
 }
 int players_device_listening() { return g_device_listen.load(); }
+int players_view_drawn() { return g.on == 1 && g.one_drawing ? g.view : 1; }
 void players_local_chosen() { g_lead_chosen = host_input::g_last_device; }
 // the player whose vibration the pad in use gets when the machine has one player: over the network its own
 int players_pad_player() { return g.on == 1 && players_local_count() < 2 && g.view >= 2 ? g.view : 1; }

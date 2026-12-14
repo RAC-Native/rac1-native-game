@@ -167,4 +167,6 @@ void players_save_part();
 // RAC1_PLAYER_PART_APPLY=<file>: once in play, the part written over this machine's own player (the earnings taken home:
 // the game's next save keeps them). Called once per game frame (dev tools); nothing when unset.
 void players_part_apply(unsigned long long game_frame);
+// whose view the drawing under way shows (split screen: each in turn; over the network this machine's; 1 otherwise)
+int players_view_drawn();
 }  // namespace rac1::mp

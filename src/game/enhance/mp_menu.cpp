@@ -89,6 +89,7 @@ enum : int32_t {
     I_NOTE, I_HELP_NOTE,                                    // (the Join page's row while it has no game: g_note)
     I_KTITLE, I_KTEXT, I_KROW, I_KHELP = I_KROW + 4,        // (the on-screen keyboard's: g_keys)
     I_STITLE, I_SROW, I_SHELP = I_SROW + 3, I_SEND = I_SHELP + 2,  // (the Settings page's: g_set)
+    I_OVER,                                                 // (mp_menu_overlay_text's)
     I_COUNT
 };
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
@@ -214,7 +215,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
 // Each text's place: as long as its longest language, 16 bytes at least (they filled the block at 0xa0 each)
 constexpr uint32_t text_size(int32_t k) {
     if (k >= I_STATIC_COUNT) {
-        if (k == I_PHELP || k == I_LHELP || k == I_HELP_NOTE || k == I_KHELP || (k >= I_SHELP && k <= I_SEND)) return STRING_SIZE;
+        if (k == I_PHELP || k == I_LHELP || k == I_HELP_NOTE || k == I_KHELP || (k >= I_SHELP && k <= I_SEND) || k == I_OVER) return STRING_SIZE;
         if (k >= I_DYN + 3 && k < I_PDYN) return STRING_SIZE;  // (the shared pause rows' helps)
         return 0x40;
     }
@@ -488,6 +489,7 @@ void mp_menu_page_forward(uint32_t cur, uint32_t to, uint32_t mobys) {
 
 void mp_menu_set_hooks(const MpMenuHooks& h) { g_hooks = h; }
 bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != nullptr; }
+uint32_t mp_menu_overlay_text() { return TEXT_PLACES.at[I_OVER]; }
 
 // orig: (none) — enhancement: the pause menu's Multiplayer page built (advanced_menu_install, the pause menu's alone), its
 // parent `parent` (the Options page); its address, 0 when there is none (no multiplayer, the enhancements off)

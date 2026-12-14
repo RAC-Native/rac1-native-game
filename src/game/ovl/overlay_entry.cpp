@@ -472,6 +472,7 @@ static void render_frame_overlay() {
         screen_bars(!g_draw_as_play);
     }
     if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0 && !g_draw_as_play) cutscene_subtitle_draw();
+    if (g_frame_overlay_hook != nullptr && lw(OV(0x0015f5c4)) != 3) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
     render_view_keep_note(hud_at, lwu(OV(0x001611c0u)));  // (host)
     prof_mark_end(OV(0x0015f3b8), 0xe);
     prof_mark(OV(0x0015f3b8), 0xe);

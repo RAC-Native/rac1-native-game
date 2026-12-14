@@ -94,5 +94,7 @@ struct MpMenuHooks {
 // set once by the multiplayer code at start (mp_page.cpp)
 void mp_menu_set_hooks(const MpMenuHooks& h);
 bool mp_menu_available();
+// a place of 0x80 bytes of EE memory for a text drawn now, kept empty otherwise (mp_page.cpp's messages over the game)
+uint32_t mp_menu_overlay_text();
 
 }  // namespace rac1

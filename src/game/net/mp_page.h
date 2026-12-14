@@ -36,6 +36,9 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
 bool page_typing();
 void page_char(uint32_t codepoint);
 void page_key(int key, int mods, const char* (*clipboard)());
+// what is said over the game (who joined, who paused, free mode's pause and Vendor), in the HUD's boxes and letters: called in
+// the frame's 2D pass through g_frame_overlay_hook (frame_stages.h)
+void page_overlay_draw();
 // inside the host's ImGui frame: the page, when open
 void page_draw();
 

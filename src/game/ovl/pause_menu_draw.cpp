@@ -6,6 +6,7 @@
 // the host draws mobys). See pause_menu.h
 #include <game/lib/libgraph.h>
 #include <game/enhance/mods_menu.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/level_slots.h>
 #include <game/ovl/ovl_common.h>
@@ -578,6 +579,7 @@ void menu_draw(int32_t skip) {
         menu_panel_draw(lwu(MOBYS + i * 4));
     }
     mods_notice_draw();  // (enhancement: "Mods on" while mods are on, mods_menu.h)
+    if (g_frame_overlay_hook != nullptr) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
     texture_block_end();
 }
 

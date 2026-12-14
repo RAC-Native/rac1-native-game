@@ -12,6 +12,9 @@
 #include <platform/platform.h>
 #include <host/host_input.h>  // (the device last pressed)
 #include <game/ovl/frame_stages.h>
+#include <game/ovl/ovl.h>
+#include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
 
@@ -791,6 +794,7 @@ const bool g_menu_hooks_set = [] {
     };
     h.device_listen = [](int32_t player) { players_device_listen(player); };
     mp_menu_set_hooks(h);
+    g_frame_overlay_hook = page_overlay_draw;
     return true;
 }();
 // orig: (none) — the choice made in the pause menu: off closes this game to friends, together / free open it (closed
@@ -858,6 +862,289 @@ std::atomic<bool> g_cursor_wanted{false}, g_session_on{false};
 }  // namespace
 bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed); }
 bool session_active() { return g_session_on.load(std::memory_order_relaxed); }
+
+namespace {
+// ---- what is said and chosen over the game while it plays, in the HUD's own boxes and letters (docs/multiplayer-menus.md 8) ----
+// Who came in or left, who paused, who is down, who plays with what, and free mode's pause and Vendor in a room. Made at each
+// page_pad (the main thread) from this machine's state, drawn at the end of the frame's 2D pass (page_overlay_draw, the game's
+// thread), and nothing of it is left in the game's memory: the room's world, compared between the machines, never sees it
+struct OverText {
+    int32_t x = 0x100, y = 0;
+    int8_t align = 0;   // 0 centred on x, -1 from x, 1 up to x
+    bool big = true;    // the HUD's message letters, else the menus' small ones
+    bool box = false;   // in a box made to its width (the HUD's message)
+    uint32_t colour = 0x80f0f0f0u;
+    int32_t view = 0;   // 0 every view, else this player's alone (split screen)
+    std::string text;   // (the game's letters)
+};
+struct OverBox {
+    int32_t x = 0, y = 0, w = 0, h = 0;
+};
+struct Overlay {
+    std::vector<OverBox> boxes;
+    std::vector<OverText> texts;
+};
+std::mutex g_over_mutex;
+Overlay g_over;                          // (under the lock)
+std::atomic<bool> g_over_any{false};
+constexpr uint32_t kOverChosen = 0x8020ffffu, kOverPlain = 0x80f0f0f0u, kOverDim = 0x80606060u;
+void over_say(Overlay& o, int32_t y, const std::string& text, uint32_t colour = kOverPlain, int32_t view = 0) {
+    OverText t;
+    t.y = y;
+    t.box = true;
+    t.colour = colour;
+    t.view = view;
+    t.text = text.substr(0, 44);
+    o.texts.push_back(std::move(t));
+}
+void over_line(Overlay& o, int32_t x, int32_t y, int8_t align, const std::string& text, uint32_t colour, bool big = false) {
+    OverText t;
+    t.x = x;
+    t.y = y;
+    t.align = align;
+    t.big = big;
+    t.colour = colour;
+    t.text = text;
+    o.texts.push_back(std::move(t));
+}
+
+// U6: "<name> joined" / "<name> left": the lobby's rows compared from frame to frame while a game is open or joined (not at
+// this machine's own join or leave), each shown 4 s
+struct Banner {
+    std::string text;
+    uint64_t until = 0;
+};
+std::vector<Banner> g_banners;
+std::vector<std::string> g_known;  // the rows' names last seen (empty: none yet, the next rows are taken without banners)
+bool g_known_valid = false;
+void banners_step(const LobbyModel& l) {
+    const LobbyState st = l.state();
+    const bool in = st == LobbyState::kHosting || st == LobbyState::kLobby || st == LobbyState::kRunning;
+    if (!in) {
+        g_known.clear();
+        g_known_valid = false;
+        return;
+    }
+    std::vector<std::string> now;
+    for (const LobbyRow& r : l.rows())
+        if (!r.local) now.push_back(r.name);
+    std::sort(now.begin(), now.end());
+    if (g_known_valid && now != g_known) {
+        auto add = [&](Txt id, const std::string& name) {
+            char b[128];
+            std::snprintf(b, sizeof b, txt(id), name.c_str());
+            std::printf("[mp] banner: %s\n", b);
+            std::fflush(stdout);
+            g_banners.push_back({b, steady_ms() + 4000});
+        };
+        std::vector<std::string> came, went;
+        std::set_difference(now.begin(), now.end(), g_known.begin(), g_known.end(), std::back_inserter(came));
+        std::set_difference(g_known.begin(), g_known.end(), now.begin(), now.end(), std::back_inserter(went));
+        for (const std::string& n : came) add(Txt::kBannerJoined, n);
+        for (const std::string& n : went) add(Txt::kBannerLeft, n);
+    }
+    g_known = std::move(now);
+    g_known_valid = true;
+}
+void log_once(bool& logged, const char* b) {  // (once a run: a test's proof)
+    if (logged) return;
+    logged = true;
+    std::printf("[mp] banner: %s\n", b);
+    std::fflush(stdout);
+}
+// the messages at the top, one under the other
+void over_messages(Overlay& o, const NetPlayStatus& ps) {
+    int32_t y = 0x28;
+    char b[160];
+    // another machine's player holds every machine in its pause menu or Vendor (two heroes, synced)
+    if (ps.paused_by != 0 && ps.paused_by != ps.my_player) {
+        if (ps.paused_by == 1) std::snprintf(b, sizeof b, "%s", txt(Txt::kPausedByHost));
+        else if (const std::string n = net_play_hero_name(ps.paused_by); !n.empty()) std::snprintf(b, sizeof b, txt(Txt::kPausedByName), n.c_str());
+        else std::snprintf(b, sizeof b, txt(Txt::kPausedByPlayer), ps.paused_by);
+        static bool logged = false;
+        log_once(logged, b);
+        over_say(o, y, menu_ascii(b), 0x8040d0f0u);
+        y += 0x22;
+    }
+    const uint64_t now = steady_ms();
+    g_banners.erase(std::remove_if(g_banners.begin(), g_banners.end(), [now](const Banner& n) { return n.until <= now; }), g_banners.end());
+    for (const Banner& n : g_banners) over_say(o, y, menu_ascii(n.text)), y += 0x22;
+    for (int p = 1; p <= 4; ++p) {  // S3: synced mode's countdown, a line per player down
+        const int left = players_down_left(p);
+        if (left < 0) continue;
+        const int sec = (left + 59) / 60;
+        if (const std::string n = net_play_hero_name(p); !n.empty()) std::snprintf(b, sizeof b, txt(Txt::kDownName), n.c_str(), sec);
+        else std::snprintf(b, sizeof b, txt(Txt::kDownPlayer), p, sec);
+        over_say(o, y, menu_ascii(b), 0x806080f0u);
+        y += 0x22;
+    }
+    if (ps.end_waiting) {  // F8 part 2: the end menu here waits for the player who finished the game
+        if (!ps.end_chooser.empty()) std::snprintf(b, sizeof b, txt(Txt::kChoosingName), ps.end_chooser.c_str());
+        else std::snprintf(b, sizeof b, "%s", txt(Txt::kChoosingPlayer));
+        static bool logged = false;
+        log_once(logged, b);
+        over_say(o, 0x168, menu_ascii(b));
+    }
+}
+// a local player's device as the page and the labels name it
+void device_name(int player, char* out, size_t size) {
+    const int d = players_device(player);
+    if (players_device_listening() == player) std::snprintf(out, size, "%s", txt(Txt::kPressDevice));
+    else if (d == 2) std::snprintf(out, size, "%s", txt(Txt::kDevKeyboard));
+    else if (d >= 3) {
+        const char* pn = glfwGetGamepadName(d - 3);
+        std::snprintf(out, size, txt(Txt::kDevPad), pn != nullptr ? pn : "?");
+    } else std::snprintf(out, size, "%s", txt(Txt::kDevAuto));
+}
+// Local split screen: who plays with what, at the top of each player's own view, for 8 s from the first split frame and again
+// whenever a device changes
+void over_labels(Overlay& o) {
+    static int shown[5] = {};
+    static uint64_t until = 0;
+    const int local = players_local_count();
+    if (local < 2) {
+        std::fill(std::begin(shown), std::end(shown), 0);
+        return;
+    }
+    bool changed = false;
+    for (int n = 1; n <= local && n <= 4; ++n) {
+        const int d = players_device(n);
+        changed = changed || d != shown[n];
+        shown[n] = d;
+    }
+    if (changed) until = steady_ms() + 8000;
+    if (steady_ms() >= until) return;
+    for (int n = 1; n <= local && n <= 4; ++n) {
+        char who[64], dev[128];
+        std::snprintf(who, sizeof who, txt(Txt::kPlayerN), n);
+        device_name(n, dev, sizeof dev);
+        over_say(o, 0x28, menu_ascii(who), kOverPlain, n);
+        over_say(o, 0x4a, menu_ascii(dev), kOverPlain, n);
+    }
+}
+
+// free mode in a room: its pause (the world goes on) and its Vendor, worked with the pad
+int32_t g_room_sel = 0, g_vendor_sel = 0;
+uint32_t g_room_held = 0;    // (the buttons at the last frame, the stick's up and down among them)
+int32_t g_room_repeat = 0;
+bool g_room_eat = false;     // (the Cross that closed the page is not the hero's until it is let go)
+// this frame's presses on the room's page (up 1, down 2, cross 4; up and down repeated while held)
+uint32_t room_keys(const uint8_t packet[6]) {
+    uint32_t held = 0;
+    if ((packet[0] & 0x10) == 0 || packet[5] < 0x40) held |= 1;
+    if ((packet[0] & 0x40) == 0 || packet[5] > 0xc0) held |= 2;
+    if ((packet[1] & 0x40) == 0) held |= 4;
+    uint32_t pressed = held & ~g_room_held;
+    if ((held & 3) != 0 && (held & 3) == (g_room_held & 3)) {
+        if (++g_room_repeat >= 24 && (g_room_repeat - 24) % 6 == 0) pressed |= held & 3;
+    } else {
+        g_room_repeat = 0;
+    }
+    g_room_held = held;
+    return pressed;
+}
+void over_wrapped(Overlay& o, int32_t& y, const std::string& text, size_t width) {
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t n = text.size() - at;
+        if (n > width) {
+            const size_t sp = text.rfind(' ', at + width);
+            n = sp != std::string::npos && sp > at ? sp - at : width;
+        }
+        over_line(o, 0x100, y, 0, text.substr(at, n), kOverPlain);
+        y += 0x10;
+        at += n;
+        while (at < text.size() && text[at] == ' ') ++at;
+    }
+}
+void room_pause_page(Overlay& o, const NetPlayStatus& ps, uint32_t pressed) {
+    if ((pressed & 3) != 0) g_room_sel ^= 1;
+    const bool host = lobby().lobby->is_host();
+    if ((pressed & 4) != 0) {
+        g_room_eat = true;
+        if (g_room_sel == 0) return room_pause_set(false, "Resume");
+        room_pause_set(false, host ? "Close" : "Leave");
+        return do_close_or_leave();
+    }
+    int32_t y = 0x78;
+    over_line(o, 0x100, y, 0, menu_ascii(txt(Txt::kRoomPaused)), kOverPlain, true);
+    y += 0x1c;
+    over_wrapped(o, y, menu_ascii(txt(Txt::kRoomPausedHelp)), 40);
+    y += 8;
+    for (const NetPlayStatus::Where& w : ps.where) {
+        over_line(o, 0x60, y, -1, menu_ascii(w.name).substr(0, 18), w.me ? kOverChosen : kOverPlain);
+        over_line(o, 0x1a0, y, 1, w.level >= 0 ? menu_ascii(txt_level(w.level)) : "-", kOverPlain);
+        y += 0x12;
+    }
+    y += 0xc;
+    over_line(o, 0x100, y, 0, menu_ascii(txt(Txt::kResume)), g_room_sel == 0 ? kOverChosen : kOverPlain, true);
+    over_line(o, 0x100, y + 0x18, 0, menu_ascii(txt(host ? Txt::kClose : Txt::kLeave)), g_room_sel == 1 ? kOverChosen : kOverPlain, true);
+    o.boxes.push_back({0x40, 0x68, 0x180, y + 0x38 - 0x68});
+}
+void room_vendor_page(Overlay& o, uint32_t pressed) {
+    constexpr int32_t kRows = 10;
+    std::lock_guard<std::mutex> lock(g_vendor_mutex);
+    const VendorList& v = g_vendor_list;
+    const int32_t n = static_cast<int32_t>(v.rows.size());
+    if ((pressed & 1) != 0) --g_vendor_sel;
+    if ((pressed & 2) != 0) ++g_vendor_sel;
+    g_vendor_sel = n == 0 ? 0 : (g_vendor_sel + n) % n;
+    over_line(o, 0x60, 0x58, -1, menu_ascii(txt(Txt::kVendor)), kOverPlain, true);
+    char b[96];
+    std::snprintf(b, sizeof b, txt(Txt::kBolts), v.bolts);
+    over_line(o, 0x1a0, 0x5a, 1, menu_ascii(b), kOverPlain);
+    const int32_t first = std::clamp(g_vendor_sel - kRows / 2, 0, std::max(0, n - kRows));
+    int32_t y = 0x78;
+    for (int32_t i = first; i < n && i < first + kRows; ++i, y += 0x12) {
+        const VendorRow& r = v.rows[static_cast<size_t>(i)];
+        const int32_t room = std::max(0, r.most - r.have);
+        const int32_t can = !r.ammo ? (v.bolts >= r.price ? 1 : 0) : r.price > 0 ? std::min(room, v.bolts / r.price) : room;
+        const uint32_t colour = i == g_vendor_sel ? kOverChosen : can > 0 ? kOverPlain : kOverDim;
+        over_line(o, 0x60, y, -1, (r.label.empty() ? "#" + std::to_string(r.item) : r.label).substr(0, 20), colour);
+        if (r.ammo) {
+            std::snprintf(b, sizeof b, "%d/%d", r.have, r.most);
+            over_line(o, 0x148, y, 1, b, colour);
+        }
+        std::snprintf(b, sizeof b, "%d", r.ammo ? r.price * can : r.price);
+        over_line(o, 0x1a0, y, 1, b, colour);
+        if (i == g_vendor_sel && (pressed & 4) != 0 && can > 0) g_vendor_ask = {true, r.item, r.ammo, can};
+    }
+    over_line(o, 0x100, 0x78 + kRows * 0x12 + 6, 0, menu_ascii(txt(Txt::kVendorKeys)), kOverPlain);
+    o.boxes.push_back({0x40, 0x48, 0x180, kRows * 0x12 + 0x50});
+}
+}  // namespace
+
+// orig: (none) - enhancement: the overlay drawn, at the end of the frame's 2D pass (overlay_entry.cpp, inside its texture
+// block), or over the pause menu (pause_menu_draw.cpp)
+void page_overlay_draw() {
+    if (!g_over_any.load(std::memory_order_relaxed)) return;
+    Overlay o;
+    {
+        std::lock_guard<std::mutex> lock(g_over_mutex);
+        o = g_over;
+    }
+    const int32_t view = players_view_drawn();
+    const uint32_t at = mp_menu_overlay_text();  // (the text's place, 0x80 bytes: empty before and after)
+    const uint32_t depth = OV(0x0017e4e4u);      // (the HUD's sprites' depth)
+    const uint32_t depth_was = lwu(depth), colour_was = lwu(OV(0x0016c838u));
+    sw(depth, 0xfffff0);
+    for (const OverBox& b : o.boxes) hud_box(b.x, b.y, b.w, b.h, 0x60);
+    for (const OverText& t : o.texts) {
+        if (t.text.empty() || (t.view != 0 && t.view != view)) continue;
+        char* p = static_cast<char*>(ee_ram_ptr(at));
+        std::snprintf(p, 0x80, "%s", t.text.c_str());
+        const uint32_t font = t.big ? static_cast<uint32_t>(OV(0x001c3890u)) : static_cast<uint32_t>(OV(0x001c3150u));
+        const int32_t w = text_width(at, -1, font);
+        const int32_t x = t.align < 0 ? t.x : t.align > 0 ? t.x - w : t.x - (w >> 1);
+        if (t.box) hud_box(x - 0x20, t.y - 8, w + 0x40, 0x20, 0x50);
+        const uint64_t tex = effect_tex0(t.big ? 3 : 1);
+        text_draw(x + 1, t.y + 1, 0x80000000ull, at, -1, tex, font);
+        text_draw(x, t.y, t.colour, at, -1, tex, font);
+    }
+    std::memset(ee_ram_ptr(at), 0, 0x80);
+    sw(depth, depth_was);
+    sw(OV(0x0016c838u), colour_was);
+}
 
 bool page_typing() { return steady_ms() < g_typing_until; }
 void page_char(uint32_t c) {
@@ -933,8 +1220,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     }
     // (the packet's buttons are pressed-low: byte 0 bit 0 is Select)
     const bool select = (packet[0] & 0x01) == 0;
-    if (select && !g_select_was && (game_mode == 3 || game_mode == -1 || g_open)) {  // (the pause menu, the title: U5)
-        g_open = !g_open;
+    if (select && !g_select_was && g_open) {  // (opened with F4 only, for tests: everything in it is in the game's menus, 11)
+        g_open = false;
         std::printf("[mp] the Multiplayer page %s\n", g_open ? "opened" : "closed");
         std::fflush(stdout);
     }
@@ -955,6 +1242,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
                 packet[1] |= 0x20;  // (the back press is the page's, not the hero's)
             }
             if (start && !g_start_was) {
+                g_room_held = ~0u;  // (what is held when a page opens does nothing on it)
                 if (g_vendor_open) vendor_set(false, "Start");
                 else if (!g_room_pause && ps.my_player != 0 && players_hero_at_vendor(ps.my_player)) vendor_set(true, "Start at a Vendor");
                 else room_pause_set(!g_room_pause, "Start");
@@ -988,10 +1276,28 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         g_host_on_play = false;
         do_open();
     }
-    g_cursor_wanted.store(g_open || g_room_pause || g_vendor_open, std::memory_order_relaxed);
+    prefs_read();
+    g_cursor_wanted.store(g_open, std::memory_order_relaxed);
     {
         const LobbyState ls = lobby().lobby->state();
         g_session_on.store(ls != LobbyState::kIdle && ls != LobbyState::kEnded, std::memory_order_relaxed);
+    }
+    {  // what is said over the game, and the room's pages with this frame's buttons
+        const NetPlayStatus ps = net_play_status();
+        banners_step(*lobby().lobby);
+        Overlay o;
+        const bool page = (g_room_pause || g_vendor_open) && !g_open;
+        const bool idle = g_room_pause || g_vendor_open;
+        const uint32_t pressed = page ? room_keys(packet) : 0;
+        if (page && g_vendor_open) room_vendor_page(o, pressed);
+        else if (page) room_pause_page(o, ps, pressed);
+        else over_messages(o, ps), over_labels(o);
+        if ((packet[1] & 0x40) != 0) g_room_eat = false;
+        if (g_room_eat) packet[1] |= 0x40;
+        if (idle && !g_room_pause && !g_vendor_open) packet[0] = packet[1] = 0xff;  // (closed by this frame's button)
+        g_over_any.store(!o.texts.empty(), std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(g_over_mutex);
+        g_over = std::move(o);
     }
     if (g_open || g_room_pause || g_vendor_open) {  // (the game sees an idle pad while the page is open)
         packet[0] = packet[1] = 0xff;
@@ -999,201 +1305,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     }
 }
 
-namespace {
-
-// U6: the in-play banners, "<name> joined" / "<name> left": the lobby's rows compared from draw to draw while a game
-// is open or joined (not at this machine's own join or leave), each shown 4 s at the top of the screen in the page's look
-struct Banner {
-    std::string text;
-    double until = 0;
-};
-std::vector<Banner> g_banners;
-std::vector<std::string> g_known;  // the rows' names last seen (empty: none yet, the next rows are taken without banners)
-bool g_known_valid = false;
-
-void banners_step(const LobbyModel& l) {
-    const LobbyState st = l.state();
-    const bool in = st == LobbyState::kHosting || st == LobbyState::kLobby || st == LobbyState::kRunning;
-    if (!in) {
-        g_known.clear();
-        g_known_valid = false;
-        return;
-    }
-    std::vector<std::string> now;
-    for (const LobbyRow& r : l.rows())
-        if (!r.local) now.push_back(r.name);
-    std::sort(now.begin(), now.end());
-    if (g_known_valid && now != g_known) {
-        const double t = ImGui::GetTime();
-        auto add = [&](Txt id, const std::string& name) {
-            char b[128];
-            std::snprintf(b, sizeof b, txt(id), name.c_str());
-            g_banners.push_back({b, t + 4.0});
-            std::printf("[mp] banner: %s\n", b);
-            std::fflush(stdout);
-        };
-        std::vector<std::string> came, went;
-        std::set_difference(now.begin(), now.end(), g_known.begin(), g_known.end(), std::back_inserter(came));
-        std::set_difference(g_known.begin(), g_known.end(), now.begin(), now.end(), std::back_inserter(went));
-        for (const std::string& n : came) add(Txt::kBannerJoined, n);
-        for (const std::string& n : went) add(Txt::kBannerLeft, n);
-    }
-    g_known = std::move(now);
-    g_known_valid = true;
-}
-
-void banners_draw() {
-    const double t = ImGui::GetTime();
-    g_banners.erase(std::remove_if(g_banners.begin(), g_banners.end(), [t](const Banner& b) { return b.until <= t; }), g_banners.end());
-    if (g_banners.empty()) return;
-    ImDrawList* d = ImGui::GetForegroundDrawList();
-    const ImGuiIO& io = ImGui::GetIO();
-    const float scale = 1.3f, pad = 12.0f;
-    float y = io.DisplaySize.y * 0.08f;
-    for (const Banner& b : g_banners) {
-        ImFont* f = ImGui::GetFont();
-        const float size = ImGui::GetFontSize() * scale;
-        const ImVec2 ts = f->CalcTextSizeA(size, FLT_MAX, 0.0f, b.text.c_str());
-        const float alpha = static_cast<float>(std::min(1.0, (b.until - t) / 0.5));  // (fades out in its last half second)
-        const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, y), z(io.DisplaySize.x * 0.5f + ts.x * 0.5f + pad, y + ts.y + pad);
-        d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.10f, 0.82f * alpha)), 8.0f);
-        d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.55f, 0.65f, 0.80f, 0.60f * alpha)), 8.0f);
-        d->AddText(f, size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.80f, 0.82f, 0.86f, alpha)), b.text.c_str());
-        y = z.y + 6.0f;
-    }
-}
-
-// U6: "Paused by the host" / "Paused by player N": while another machine's player holds every machine in its pause menu
-// or Vendor (two heroes, synced: the menu is the world's), shown at the top of the screen, under the banners
-void paused_draw() {
-    const NetPlayStatus ps = net_play_status();
-    if (ps.paused_by == 0 || ps.paused_by == ps.my_player) return;
-    char b[128];
-    if (ps.paused_by == 1) std::snprintf(b, sizeof b, "%s", txt(Txt::kPausedByHost));
-    else if (const std::string n = net_play_hero_name(ps.paused_by); !n.empty())  // (the player's name, g4f: "Paused by Guest")
-        std::snprintf(b, sizeof b, txt(Txt::kPausedByName), n.c_str());
-    else std::snprintf(b, sizeof b, txt(Txt::kPausedByPlayer), ps.paused_by);
-    static bool logged = false;
-    if (!logged) {  // (once a run: the windowed check's proof)
-        logged = true;
-        std::printf("[mp] banner: %s\n", b);
-        std::fflush(stdout);
-    }
-    ImDrawList* d = ImGui::GetForegroundDrawList();
-    const ImGuiIO& io = ImGui::GetIO();
-    const float size = ImGui::GetFontSize() * 1.3f, pad = 12.0f;
-    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
-    const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, io.DisplaySize.y * 0.02f), z(a.x + ts.x + 2 * pad, a.y + ts.y + pad);
-    d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.10f, 0.82f)), 8.0f);
-    d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.95f, 0.80f, 0.25f, 0.70f)), 8.0f);
-    d->AddText(ImGui::GetFont(), size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.95f, 0.90f, 0.75f, 1.0f)), b);
-}
-
-// S3 (docs/multiplayer-modes.md 11): synced mode's death countdown shown to everyone, one line per player down, under
-// the other banners. Read from the players' state only (players_down_left): nothing of the game is changed
-// F8 part 2 (docs/multiplayer-modes.md 15.8): the end menu here waits for the player who finished the game
-void choosing_draw() {
-    const NetPlayStatus ps = net_play_status();
-    if (!ps.end_waiting) return;
-    char b[128];
-    if (!ps.end_chooser.empty()) std::snprintf(b, sizeof b, txt(Txt::kChoosingName), ps.end_chooser.c_str());
-    else std::snprintf(b, sizeof b, "%s", txt(Txt::kChoosingPlayer));
-    static bool logged = false;
-    if (!logged) {  // (once a run: the windowed check's proof)
-        logged = true;
-        std::printf("[mp] banner: %s\n", b);
-        std::fflush(stdout);
-    }
-    ImDrawList* d = ImGui::GetForegroundDrawList();
-    const ImGuiIO& io = ImGui::GetIO();
-    const float size = ImGui::GetFontSize() * 1.4f, pad = 12.0f;
-    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
-    const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, io.DisplaySize.y * 0.80f), z(a.x + ts.x + 2 * pad, a.y + ts.y + pad);
-    d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.12f, 0.85f)), 8.0f);
-    d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.45f, 0.65f, 1.0f, 0.75f)), 8.0f);
-    d->AddText(ImGui::GetFont(), size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.90f, 0.95f, 1.0f, 1.0f)), b);
-}
-
-void down_draw() {
-    float y = ImGui::GetIO().DisplaySize.y * 0.08f;
-    for (int p = 1; p <= 4; ++p) {
-        const int left = players_down_left(p);
-        if (left < 0) continue;
-        char b[128];
-        const int s = (left + 59) / 60;
-        if (const std::string n = net_play_hero_name(p); !n.empty()) std::snprintf(b, sizeof b, txt(Txt::kDownName), n.c_str(), s);
-        else std::snprintf(b, sizeof b, txt(Txt::kDownPlayer), p, s);
-        ImDrawList* d = ImGui::GetForegroundDrawList();
-        const ImGuiIO& io = ImGui::GetIO();
-        const float size = ImGui::GetFontSize() * 1.2f, pad = 10.0f;
-        const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
-        const ImVec2 a(io.DisplaySize.x * 0.5f - ts.x * 0.5f - pad, y), z(a.x + ts.x + 2 * pad, a.y + ts.y + pad);
-        d->AddRectFilled(a, z, ImGui::GetColorU32(ImVec4(0.10f, 0.03f, 0.03f, 0.82f)), 8.0f);
-        d->AddRect(a, z, ImGui::GetColorU32(ImVec4(0.95f, 0.35f, 0.25f, 0.70f)), 8.0f);
-        d->AddText(ImGui::GetFont(), size, ImVec2(a.x + pad, a.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(1.0f, 0.88f, 0.80f, 1.0f)), b);
-        y = z.y + 6.0f;
-    }
-}
-
-// a local player's device as the page and the labels name it
-void device_name(int player, char* out, size_t size) {
-    const int d = players_device(player);
-    if (players_device_listening() == player) std::snprintf(out, size, "%s", txt(Txt::kPressDevice));
-    else if (d == 2) std::snprintf(out, size, "%s", txt(Txt::kDevKeyboard));
-    else if (d >= 3) {
-        const char* pn = glfwGetGamepadName(d - 3);
-        std::snprintf(out, size, txt(Txt::kDevPad), pn != nullptr ? pn : "?");
-    } else std::snprintf(out, size, "%s", txt(Txt::kDevAuto));
-}
-// Local split screen: who plays with what, at the top of each player's own part of the screen, for 8 s from the first
-// split frame and again whenever a device changes
-void local_labels_draw() {
-    static int shown[5] = {};
-    static std::chrono::steady_clock::time_point until{};
-    const int local = players_local_count();
-    const auto now = std::chrono::steady_clock::now();
-    if (local < 2) {
-        std::fill(std::begin(shown), std::end(shown), 0);
-        return;
-    }
-    bool changed = false;
-    for (int n = 1; n <= local; ++n) {
-        const int d = players_device(n);
-        changed = changed || d != shown[n];
-        shown[n] = d;
-    }
-    if (changed) until = now + std::chrono::seconds(8);
-    if (now >= until) return;
-    const ImVec2 sz = ImGui::GetIO().DisplaySize;
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const float size = ImGui::GetFontSize() * 1.3f, pad = 10.0f;
-    for (int n = 1; n <= local; ++n) {
-        float x = 0.5f, y = 0.0f;  // (the part's middle and top, of the screen; as orig_main's SplitCompose::take)
-        if (local == 2 && rac1::g_split_layout == 0) x = n == 1 ? 0.25f : 0.75f;
-        else if (local == 2 && rac1::g_split_layout == 1) y = n == 1 ? 0.0f : 0.5f;
-        else x = (n - 1) % 2 == 0 ? 0.25f : 0.75f, y = n <= 2 ? 0.0f : 0.5f;
-        char who[64], dev[128], b[200];
-        std::snprintf(who, sizeof who, txt(Txt::kPlayerN), n);
-        device_name(n, dev, sizeof dev);
-        std::snprintf(b, sizeof b, "%s - %s", who, dev);
-        const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, b);
-        const ImVec2 p(sz.x * x - ts.x * 0.5f - pad, sz.y * (y + 0.02f)), z(p.x + ts.x + 2 * pad, p.y + ts.y + pad);
-        dl->AddRectFilled(p, z, ImGui::GetColorU32(ImVec4(0.03f, 0.05f, 0.12f, 0.85f)), 8.0f);
-        dl->AddRect(p, z, ImGui::GetColorU32(ImVec4(0.45f, 0.65f, 1.0f, 0.75f)), 8.0f);
-        dl->AddText(ImGui::GetFont(), size, ImVec2(p.x + pad, p.y + pad * 0.5f), ImGui::GetColorU32(ImVec4(0.90f, 0.95f, 1.0f, 1.0f)), b);
-    }
-}
-
-}  // namespace
-
 void page_draw() {
     prefs_read();
-    banners_step(*lobby().lobby);
-    banners_draw();
-    paused_draw();
-    down_draw();
-    local_labels_draw();
-    choosing_draw();
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
     // (Circle, Triangle (the game's own back) or Escape backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
     if (!ImGui::GetIO().WantTextInput &&
@@ -1202,91 +1315,8 @@ void page_draw() {
         if (g_open) {
             g_open = false;
             std::printf("[mp] the Multiplayer page closed (Circle)\n");
-        } else if (g_vendor_open) {
-            vendor_set(false, "Circle");
-        } else if (g_room_pause) {
-            room_pause_set(false, "Circle");
         }
         std::fflush(stdout);
-    }
-    if (g_vendor_open && !g_open) {  // F5b: the room's Vendor page
-        VendorList v;
-        {
-            std::lock_guard<std::mutex> lock(g_vendor_mutex);
-            v = g_vendor_list;
-        }
-        const ImGuiIO& io = ImGui::GetIO();
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(std::min(560.0f, io.DisplaySize.x - 40), 0), ImGuiCond_Always);
-        style_push();
-        ImGui::SetNextWindowFocus();
-        ImGui::Begin("Vendor##room_vendor", nullptr,
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::SetWindowFontScale(1.4f);
-        ImGui::TextUnformatted(txt(Txt::kVendor));
-        ImGui::SetWindowFontScale(1.15f);
-        ImGui::Separator();
-        ImGui::Text(txt(Txt::kBolts), v.bolts);
-        ImGui::Spacing();
-        for (const VendorRow& r : v.rows) {
-            const std::string name = r.label.empty() ? ("#" + std::to_string(r.item)) : r.label;
-            ImGui::PushID(r.item * 2 + (r.ammo ? 1 : 0));
-            if (r.ammo) {
-                const int32_t room = std::max(0, r.most - r.have);
-                const int32_t can = r.price > 0 ? std::min(room, v.bolts / r.price) : room;
-                ImGui::Text("%s  %d/%d", name.c_str(), r.have, r.most);
-                ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.62f);
-                char b[96];
-                std::snprintf(b, sizeof b, txt(Txt::kBuyAmmo), can, r.price * can);
-                ImGui::BeginDisabled(can <= 0);
-                if (ImGui::SmallButton(b)) {
-                    std::lock_guard<std::mutex> lock(g_vendor_mutex);
-                    g_vendor_ask = {true, r.item, true, can};
-                }
-                ImGui::EndDisabled();
-            } else {
-                ImGui::Text("%s", name.c_str());
-                ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.62f);
-                char b[96];
-                std::snprintf(b, sizeof b, txt(Txt::kBuyWeapon), r.price);
-                ImGui::BeginDisabled(v.bolts < r.price);
-                if (ImGui::SmallButton(b)) {
-                    std::lock_guard<std::mutex> lock(g_vendor_mutex);
-                    g_vendor_ask = {true, r.item, false, 1};
-                }
-                ImGui::EndDisabled();
-            }
-            ImGui::PopID();
-        }
-        ImGui::Spacing();
-        if (ImGui::Button((std::string(txt(Txt::kBack)) + "##vback").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0)))
-            vendor_set(false, "Back");
-        ImGui::End();
-        style_pop();
-    }
-    if (g_room_pause && !g_open) {  // F5a: the room's pause page
-        const NetPlayStatus ps = net_play_status();
-        const ImGuiIO& io = ImGui::GetIO();
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(std::min(480.0f, io.DisplaySize.x - 40), 0), ImGuiCond_Always);
-        style_push();
-        ImGui::SetNextWindowFocus();
-        ImGui::Begin("Pause##room_pause", nullptr,
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::SetWindowFontScale(1.4f);
-        ImGui::TextUnformatted(txt(Txt::kRoomPaused));
-        ImGui::SetWindowFontScale(1.15f);
-        ImGui::Separator();
-        ImGui::TextWrapped("%s", txt(Txt::kRoomPausedHelp));
-        ImGui::Spacing();
-        for (const NetPlayStatus::Where& w : ps.where)
-            ImGui::Text("%s%s  %s", w.me ? "> " : "  ", w.name.c_str(), w.level >= 0 ? txt_level(w.level) : "-");
-        ImGui::Spacing();
-        const float w = ImGui::GetContentRegionAvail().x;
-        if (ImGui::Button((std::string(txt(Txt::kResume)) + "##resume").c_str(), ImVec2(w, 0))) room_pause_set(false, "Resume");
-        if (ImGui::Button((std::string(txt(Txt::kMultiplayerPage)) + "##mp").c_str(), ImVec2(w, 0))) g_open = true;
-        ImGui::End();
-        style_pop();
     }
     if (!g_open) return;
     Lobby& p = lobby();

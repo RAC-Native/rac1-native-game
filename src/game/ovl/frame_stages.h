@@ -131,6 +131,9 @@ extern int g_split_layout;
 // orig: (host) called before the HUD's drawing and after it (hud_draw): the multiplayer code puts the shown player's HUD in
 // place for it. None otherwise
 extern void (*g_hud_draw_hook)(bool begin);
+// orig: (host) called at the end of the frame's 2D pass, inside its texture block (render_frame), and of the pause menu's: the
+// multiplayer code's messages over the game. None otherwise
+extern void (*g_frame_overlay_hook)();
 // orig: (host) the pause menu's choices that leave the running game (New Game, Load, a movie or scene replayed, Quit): false
 // refuses one (local split screen: player 1's only). None otherwise
 extern bool (*g_menu_leave_hook)();
