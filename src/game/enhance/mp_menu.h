@@ -21,8 +21,7 @@ struct MpLobbyView {
     char title[32] = {};
     char rows[5][64] = {};
     char help[160] = {};
-    bool go = false;       // Cross on row 4 starts this player's own game (the host's; a guest's where each plays his own)
-    bool go_now = false;   // ... and it starts by itself (the host has started)
+    bool go = false;       // Cross on row 4 starts the host's game (a guest's comes by itself)
 };
 
 // The main menu's on-screen keyboard (docs/multiplayer-menus.md 11), what it shows now: the keys' rows (empty with a real

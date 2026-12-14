@@ -23,9 +23,9 @@
 // New Game, once its save slot is chosen, opens two windows, each a copy of the pause menu's Options page (0x1b4950: its
 // title, list, help label and picture). The first, the mode: Original / Modern (the gameplay rows of the Advanced page,
 // advanced_apply_mode). The second, the graphics preset: Current / Original / Low / Medium / High (the Graphics page only;
-// the Display page is never touched). Then Single player / Multiplayer (mp_menu.cpp), asked for a save loaded too. The last
+// the Display page is never touched). Then the lobby, when the game is opened online (mp_menu.cpp), after a save too. The last
 // choice opens the slot page again, which starts the game, the mode and the preset applied then (game_start_ask,
-// game_start_go; docs/multiplayer-menus.md G7).
+// game_start_go; docs/multiplayer-menus.md 12).
 //
 // EE RAM block GFX (0xf2000..0xf8000), in the PS2 kernel's first megabyte as the Advanced block
 // (0xf0000..0xf2000): nothing of the game or the runtime lives there.
@@ -133,7 +133,7 @@ constexpr OvConst<0x001b6678u> TALL_PAGE{};  // a page (state 0x1a) whose slot 3
 constexpr OvConst<0x001b8798u> ROOT_NEW_GAME{};  // the root page's New Game button (a one-entry list)
 constexpr OvConst<0x001b86c8u> ROOT_PAGE{};
 // The main menu's game about to start (game_start_ask): the slot page it was asked on, what (0 a new game, 1 one without a
-// save, 2 a save loaded), whether the Single player / Multiplayer pages follow, the last choice made
+// save, 2 a save loaded), whether the lobby follows, the last choice made
 struct Start {
     uint32_t page = 0;
     int32_t what = -1;
@@ -1418,7 +1418,10 @@ uint32_t exit_menu_root_widget();
 uint32_t exit_menu_slot();
 uint32_t exit_menu_set();
 bool mp_menu_is_page(uint32_t page);  // (mp_menu.cpp's)
-uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent);
+bool mp_menu_slot_page(uint32_t page);
+void mp_menu_main_install();
+uint32_t mp_menu_start_page(uint32_t home);
+void mp_menu_lobby_open();
 void game_start_commit();  // (below)
 
 // orig: (none) — enhancement (graphics.h)
@@ -1559,7 +1562,7 @@ void graphics_menu_back(uint32_t cur, uint32_t to, uint32_t mobys) {
         swc1(mx + 0x58, -1.0f);
     }
     if (cur != PAGE && cur != DPAGE && cur != RPAGE && cur != POP_PAGE && cur != POP2_PAGE && cur != advanced_page() && cur != controls_page() && cur != language_page() && cur != mods_page() && cur != bug_fixes_page() && cur != update_notice_page() && cur != updates_page() &&
-        cur != exit_menu_page() && !mp_menu_is_page(cur)) return;
+        cur != exit_menu_page() && !mp_menu_is_page(cur) && !(mp_menu_slot_page(cur) && mp_menu_is_page(to))) return;
     boxes_hold(to, mobys);
 }
 
@@ -1567,7 +1570,7 @@ void graphics_menu_back(uint32_t cur, uint32_t to, uint32_t mobys) {
 void graphics_menu_forward(uint32_t cur, uint32_t to, uint32_t mobys) {
     // (our windows on the same boxes: the pages opened from one another, and the slot page opened again by the last choice)
     const bool ours = cur == POP_PAGE || cur == POP2_PAGE || mp_menu_is_page(cur);
-    if (ours && (to == POP2_PAGE || mp_menu_is_page(to) || (to != 0 && to == g_start.page))) boxes_hold(to, mobys);
+    if (ours && (to == POP2_PAGE || mp_menu_is_page(to) || mp_menu_slot_page(to) || (to != 0 && to == g_start.page))) boxes_hold(to, mobys);
 }
 
 // orig: (none) — enhancement (graphics.h)
@@ -1805,6 +1808,7 @@ void graphics_main_menu_install() {
         sw(slots + 5 * 4, 0x13);
         exit_menu_page_slot(slots);
     }
+    mp_menu_main_install();  // (the Multiplayer button and its pages: mp_menu.cpp)
 }
 
 // orig: (none) — enhancement (graphics.h)
@@ -1831,10 +1835,12 @@ void graphics_main_options_entries(uint32_t w) {
     sw(w + 0x34, MAIN_ENTRIES);
 }
 
-// orig: (none) — enhancement (graphics.h): the preset window's choice (the list `w`'s action 3): with no page of players
-// after it, the last
+// orig: (none) — enhancement (graphics.h): the preset window's choice (the list `w`'s action 3): the last one
+// before the game starts, or before its lobby
 void graphics_new_game_choice(uint32_t w) {
-    if (w == POP2_LIST && g_start.page != 0 && !g_start.players) game_start_commit();
+    if (w != POP2_LIST || g_start.page == 0) return;
+    if (g_start.players) mp_menu_lobby_open();
+    else game_start_commit();
 }
 
 namespace {
@@ -1862,18 +1868,19 @@ void new_game_apply() {
 }  // namespace
 
 // orig: (none) — enhancement: the slot page's slot is chosen (save_menus.cpp: `what` 0 a new game, 1 one without a save, 2 a
-// save loaded): true when pages of ours open first (the main menu's alone): New Game's two windows, then Single player /
-// Multiplayer (mp_menu.cpp). The last choice opens the slot page again, where game_start_go runs what was asked
+// save loaded): true when pages of ours open first (the main menu's alone): New Game's two windows, then the lobby of a game
+// opened online (mp_menu.cpp). The last choice opens the slot page again, where game_start_go runs what was asked
 bool game_start_ask(int32_t what) {
     if (g_advanced_disabled || ovl_reloc_level() != OVL_FRONT) return false;
     const uint32_t ms = OV(0x001b9cf0u), page = lwu(ms + 4);
-    const uint32_t players = mp_menu_start_pages(page, what == 2 ? page : static_cast<uint32_t>(POP2_PAGE));
+    const uint32_t players = mp_menu_start_page(page);
     if (what == 2 && players == 0) return false;
     g_start = {page, what, players != 0, false};
     if (what != 2) {
         sw(POP_PAGE + 0x38, page);
         for (uint32_t i = 0; i < 5; ++i) sw(POP2_ENTRIES + i * 0xc + 4, players != 0 ? players : page);
     }
+    if (what == 2) mp_menu_lobby_open();
     sw(ms + 8, what == 2 ? players : static_cast<uint32_t>(POP_PAGE));
     return true;
 }

@@ -625,13 +625,10 @@ void lobby_view(MpLobbyView* out) {
         if (room_settings(p, rs)) {
             add(std::string(txt(rs.driver == 3 ? (rs.independent ? Txt::kIndependentShort : Txt::kFreeShort) : Txt::kTogether)) +
                 (rs.level >= 0 ? std::string(", ") + txt_level(rs.level) : std::string()) + ".");
-            out->go = out->go_now = rs.starting && rs.driver == 3;
         }
         put(out->rows[4], sizeof out->rows[4], txt(me_ready ? Txt::kLobbyNotReady : Txt::kLobbyReady));
         add(txt(rs.starting ? Txt::kLobbyStarting : me_ready ? Txt::kLobbyWait : Txt::kLobbyPress));
     } else if (st == LobbyState::kRunning) {
-        const NetPlayStatus ps = net_play_status();
-        if (ps.free_mode) out->go = out->go_now = true;  // (a game already running where each plays his own)
         add(txt(Txt::kLobbyStarting));
     } else {
         add(txt_state(st));
@@ -644,10 +641,6 @@ bool lobby_press(int32_t row) {
     if (row == -2) {
         g_copy_code = l.is_host() && !l.code().empty();
         return false;
-    }
-    if (row == -1 || (row == 4 && !l.is_host() && l.state() == LobbyState::kRunning)) {  // (his own game starts: the page is done)
-        p.room = false;
-        return true;
     }
     if (row == 4) {
         bool started = false;
@@ -955,6 +948,11 @@ void log_once(bool& logged, const char* b) {  // (once a run: a test's proof)
 void over_messages(Overlay& o, const NetPlayStatus& ps) {
     int32_t y = 0x28;
     char b[160];
+    if (const Lobby& p = lobby(); p.room && p.starting && !p.waiting.empty()) {  // (the start: who is not there yet, 12)
+        std::snprintf(b, sizeof b, txt(Txt::kWaitingFor), p.waiting.c_str());
+        over_say(o, y, menu_ascii(b), 0x8040d0f0u);
+        y += 0x22;
+    }
     // another machine's player holds every machine in its pause menu or Vendor (two heroes, synced)
     if (ps.paused_by != 0 && ps.paused_by != ps.my_player) {
         if (ps.paused_by == 1) std::snprintf(b, sizeof b, "%s", txt(Txt::kPausedByHost));

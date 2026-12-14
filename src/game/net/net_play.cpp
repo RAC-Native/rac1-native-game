@@ -703,6 +703,7 @@ void on_event(const SessionEvent& e) {
                 }
                 if (travel_to(static_cast<int32_t>(level))) {  // (U2: this session left, the lobby joins again once there)
                     g_travel.rejoin = true;
+                    g_scene_skip_hook = net_play_travelling;
                     g.leave_now = true;
                     g.message = "the host's game is on level " + std::to_string(level) + ": going there, then joining again";
                     say(NetWord::kGoingToHost, static_cast<int32_t>(level));
@@ -1694,14 +1695,23 @@ bool net_play_active() { return g.phase != Phase::kOff; }
 
 bool g_lobby_hold = false;       // (net_play_hold)
 uint64_t g_host_hold_until = 0;  // (net_play_hold_host)
+uint32_t g_quiet_frames = 0;     // (net_play_quiet_frames)
 void net_play_go(int32_t level) {
     if (!travel_to(level)) return;
     g_travel.rejoin = true;
+    g_scene_skip_hook = net_play_travelling;  // (no scene of his own on the way: the host's game is waiting or going on)
 }
 bool net_play_there() { return travel_there(); }
 void net_play_go_cancel() { g_travel = Travel{}; }
 void net_play_hold(bool on) { g_lobby_hold = on; }
 bool net_play_quiet() { return !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && transfer_quiet(); }
+uint32_t net_play_quiet_frames() { return g_quiet_frames; }
+int32_t net_play_host_level() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (!g.presence || g.session == nullptr) return -1;
+    const PresenceEntry* const x = g.presence->find(kHostMember);
+    return x != nullptr ? x->level : -1;
+}
 void net_play_hold_host(uint64_t us) { g_host_hold_until = us != 0 ? now_us() + us : 0; }
 
 bool net_play_travelling() { return g_travel.level >= 0 && g_travel.rejoin; }
@@ -2054,6 +2064,7 @@ void room_step(unsigned long long game_frame) {
 bool net_game_frame(unsigned long long game_frame) {
     players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
+    g_quiet_frames = net_play_quiet() ? g_quiet_frames + 1 : 0;
     if (g_auto_frame != nullptr && !g_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
@@ -2147,6 +2158,7 @@ bool net_game_frame(unsigned long long game_frame) {
         g.credits_remote = true;
     }
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
+        if (travel_there()) g_travel = Travel{};  // (there: his own game goes on from here)
         room_step(game_frame);
         return true;
     }

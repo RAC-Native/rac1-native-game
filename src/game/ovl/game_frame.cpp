@@ -47,6 +47,7 @@ MobyUpdateHook g_moby_update_hook = nullptr;
 HeroLostHook g_hero_lost_hook = nullptr;
 FinaleCreditsHook g_finale_credits_hook = nullptr;
 SceneHeroesHook g_scene_heroes_hook = nullptr;
+SceneSkipHook g_scene_skip_hook = nullptr;
 bool g_draw_as_play = false;
 EndChoiceHook g_end_choice_hook = nullptr;
 EndChosenHook g_end_chosen_hook = nullptr;

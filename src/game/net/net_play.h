@@ -73,6 +73,10 @@ void net_play_go_cancel();
 void net_play_hold(bool on);
 bool net_play_quiet();
 void net_play_hold_host(uint64_t us);
+// how many game frames in a row this machine's game has been in play and quiet (0 not now): the picture is there after a few
+uint32_t net_play_quiet_frames();
+// free, joined: the level the host plays on, -1 not known (no word yet, or it is loading)
+int32_t net_play_host_level();
 // once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)
 void net_play_pump();
 // the process ends (orig_main.cpp, before its std::_Exit, which runs no atexit handler): the session left, its members

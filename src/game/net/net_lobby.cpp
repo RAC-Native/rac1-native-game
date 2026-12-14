@@ -363,13 +363,27 @@ void join_code_now(Lobby& p) {
 namespace {
 // the lobby before the game, each frame (11.2). The host's Start: its game loads; once on its level the guests are told it
 // and go there, not ready meanwhile; each says ready again once there, and waits. The host's game waits at its first quiet
-// frame for them, a minute at most (who is missing then is let go: it joins again by itself, as one who comes later), and
+// frame for them, saying who is missing, a minute at most (who is missing then is let go: it joins again by itself, as one who comes later), and
 // the session starts: the state goes over as at any start. Where each plays his own game (free, independent) nobody waits
 constexpr uint64_t kRoomWaitUs = 60'000'000;
 void room_over(Lobby& p) {
     p.room = p.starting = false;
     p.room_until = 0;
+    p.room_to = -1;
+    p.waiting.clear();
     net_play_hold(false);
+}
+// the game held while somebody is missing, once its picture is there (a level fades in) with the words that say who
+constexpr uint32_t kPictureFrames = 90;
+void room_wait(Lobby& p, const std::string& who) {
+    if (who != p.waiting) {
+        p.waiting = who;
+        p.waiting_drawn = 0;
+        std::printf("[mp] the lobby: waiting for %s\n", who.c_str());
+        std::fflush(stdout);
+    }
+    ++p.waiting_drawn;
+    net_play_hold(net_play_quiet_frames() >= kPictureFrames && p.waiting_drawn > 8);
 }
 void room_say(Lobby& p, int32_t go) {
     std::vector<uint8_t> gs = p.lobby->game_settings();
@@ -381,9 +395,19 @@ void room_frame(Lobby& p) {
     const LobbyState st = p.lobby->state();
     if (st == LobbyState::kEnded) {
         net_play_hold(false);
+        p.waiting.clear();
         return;  // (the Lobby page says why; a guest left behind joins again once there: lobby_frame)
     }
-    if (st == LobbyState::kRunning) return room_over(p);
+    if (st == LobbyState::kRunning) {
+        RoomSettings rs;
+        // (a game already going on where each is on his own planet, joined from the title: to the host's planet first)
+        if (!p.lobby->is_host() && boot_active() && !net_play_travelling() && room_settings(p, rs) && rs.driver == 3) {
+            const int32_t level = net_play_host_level();
+            if (level < 0) return;  // (its word on its way, or it is between two planets)
+            net_play_go(level);
+        }
+        return room_over(p);
+    }
     if (static std::string said; p.lobby->is_host() && !p.lobby->code().empty() && said != p.lobby->code()) {
         said = p.lobby->code();
         std::printf("[mp] the lobby: its code is %s\n", said.c_str());
@@ -393,7 +417,6 @@ void room_frame(Lobby& p) {
         if (st != LobbyState::kLobby || p.lobby->is_host()) return;
         RoomSettings rs;
         if (!room_settings(p, rs) || !rs.starting) return;
-        if (rs.driver != 2) return;  // (his own game: the Lobby page starts it)
         p.starting = true;
         p.lobby->set_ready(false);
         std::printf("[mp] the lobby: the host has started\n");
@@ -401,18 +424,28 @@ void room_frame(Lobby& p) {
     }
     if (!p.lobby->is_host()) {
         RoomSettings rs;
-        if (!room_settings(p, rs) || rs.go < 0) return;
-        if (p.room_until == 0) {
-            p.room_until = 1;  // (once)
-            net_play_go(rs.go);
+        if (!room_settings(p, rs)) return;
+        // (at once to the level the host's game starts on, while the host's loads too; elsewhere if it turns out to be another)
+        const int32_t to = rs.go >= 0 ? rs.go : rs.level;
+        if (to >= 0 && to != p.room_to) {
+            p.room_to = to;
+            if (p.room_until == 2) p.lobby->set_ready(false);
+            p.room_until = 1;
+            net_play_hold(false);
+            net_play_go(to);
         }
-        if (!net_play_there() || p.room_until == 2) return;
-        p.room_until = 2;
-        std::printf("[mp] the lobby: on the host's level, waiting for the start\n");
-        std::fflush(stdout);
-        p.lobby->set_ready(true);
-        net_play_hold(true);
-        return;
+        if (rs.driver != 2 || p.room_to < 0) return;  // (free: nobody waits, the session starts with the host's game)
+        if (!net_play_there()) return;
+        if (p.room_until != 2 && rs.go == p.room_to) {
+            p.room_until = 2;
+            std::printf("[mp] the lobby: on the host's level, waiting for the start\n");
+            std::fflush(stdout);
+            p.lobby->set_ready(true);
+        }
+        std::string host;
+        for (const LobbyRow& r : p.lobby->rows())
+            if (r.host) host = r.name;
+        return room_wait(p, host);
     }
     if (boot_active()) return;  // (the host's game loading)
     const bool each_own = p.open_free;
@@ -423,7 +456,10 @@ void room_frame(Lobby& p) {
         if (!each_own && room_settings(p, rs) && rs.go != level) room_say(p, level);
     }
     if (!each_own) {
-        if (!net_play_quiet()) return net_play_hold(false);
+        if (!net_play_quiet()) {
+            p.waiting.clear();
+            return net_play_hold(false);
+        }
         const std::vector<LobbyRow> missing = p.lobby->not_ready();
         if (!missing.empty()) {
             if (p.room_until == 0) {
@@ -431,7 +467,9 @@ void room_frame(Lobby& p) {
                 std::printf("[mp] the lobby: the host is there, waiting for %zu\n", missing.size());
                 std::fflush(stdout);
             }
-            net_play_hold(true);
+            std::string who;
+            for (const LobbyRow& r : missing) who += (who.empty() ? "" : ", ") + r.name.substr(0, 12);
+            room_wait(p, who);
             if (now < p.room_until) return;
             for (const LobbyRow& r : missing) {
                 std::printf("[mp] the lobby: %s is not there after %llu s: starting without\n", r.name.c_str(),
@@ -478,7 +516,7 @@ void lobby_frame() {
         p.lobby = std::make_unique<LobbyModel>(lobby_config(relay_of(p).c_str(), p.drop_in));
         p.ready = false;
         p.last_event = "joining again, on the host's level";
-        if (p.room) p.starting = false, p.room_until = 0;  // (the lobby before the game, left behind: in again)
+        if (p.room) p.starting = false, p.room_until = 0, p.room_to = -1;  // (the lobby before the game, left behind: in again)
         if (p.rejoin == 2) {
             p.lobby->join_code(p.code, {p.name}, now_us());
         } else {

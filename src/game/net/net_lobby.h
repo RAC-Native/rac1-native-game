@@ -62,6 +62,9 @@ struct Lobby {
     bool room = false, starting = false;
     int32_t room_level = 0;
     uint64_t room_until = 0;
+    int32_t room_to = -1;         // (a guest: the level it is going to)
+    std::string waiting;          // who the start waits for, said over the picture (empty: nobody)
+    uint32_t waiting_drawn = 0;   // (lobby frames since those words last changed: the picture held has them in)
     uint32_t tag = 0;  // this machine's open game, the same on the local network and on the online list (one row for both)
     int driver = 0;  // the game's setting byte 0: 0 the host's pad steers, 1 co-pilot, 2 two heroes (net_play.h)
     std::string last_event;

@@ -92,6 +92,10 @@ extern HeroLostHook g_hero_lost_hook;
 extern bool g_draw_as_play;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
+// orig: (host) asked at a scene's frame where its Start would be taken (cutscene_update): true ends it, as that Start does
+// (docs/multiplayer-menus.md 12: who joins a game sees no scene of his own on the way); null unless the network's play sets it
+using SceneSkipHook = bool (*)();
+extern SceneSkipHook g_scene_skip_hook;
 using FinaleCreditsHook = void (*)();
 extern FinaleCreditsHook g_finale_credits_hook;
 // orig: (host) the end menu's choice row (end_menu.cpp, 0x27fed8; docs/multiplayer-modes.md 15.8, F8 part 2): `pressed`
