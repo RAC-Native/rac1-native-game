@@ -2053,6 +2053,12 @@ void anim_trace() {
             for (uint32_t i = 0; i < 3; ++i) at[i] = lwc1(t + 0x10 + i * 4);
             std::printf(" | look %d at %.2f %.2f %.2f", static_cast<int>(lh(t + 0xa6)), at[0], at[1], at[2]);
         }
+        float yaw[2];  // (his facing, his camera's)
+        for (int i = 0; i < 2; ++i) {
+            const uint32_t v = word(i == 0 ? kHero + 0x98 : kCamView + 0x18);
+            std::memcpy(&yaw[i], &v, 4);
+        }
+        std::printf(" | yaw %.3f cam %.3f", yaw[0], yaw[1]);
         std::printf("%s\n", left == 0 ? " RING" : "");
     };
     one(1, nullptr, lwu(OV(0x0015ffd8)));
