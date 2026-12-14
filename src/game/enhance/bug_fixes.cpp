@@ -44,7 +44,7 @@ constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
 
 // The texts (ids TEXT_FIRST + T_*): the page's own, then a name and a help per fix
 constexpr int32_t TEXT_FIRST = 0x7b00;
-enum : int32_t { T_TITLE, T_OFF, T_ON, T_RACE_MUSIC, H_RACE_MUSIC, T_FAUCET_RIDE, H_FAUCET_RIDE, T_HOLOGUISE, H_HOLOGUISE, T_BOSS_MUSIC, H_BOSS_MUSIC, T_COUNT };
+enum : int32_t { T_TITLE, T_OFF, T_ON, T_RACE_MUSIC, H_RACE_MUSIC, T_FAUCET_RIDE, H_FAUCET_RIDE, T_HOLOGUISE, H_HOLOGUISE, T_BOSS_MUSIC, H_BOSS_MUSIC, T_FAR_MOBYS, H_FAR_MOBYS, T_COUNT };
 constexpr uint32_t STRING_SIZE = 0xa0;
 static_assert(TEXT_FIRST + T_COUNT <= 0x7c00, "the Bug Fixes texts end where the Exit page's begin");
 static_assert(STRINGS + T_COUNT * STRING_SIZE <= 0x000f2000u, "the Bug Fixes texts end at the Graphics block");
@@ -57,7 +57,9 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Hologuise at the Race",
      "Starting Rilgar's hoverboard race in the Hologuise keeps Ratchet on the board (the original takes him off it).",
      "Final Boss Music",
-     "The final boss's own music starts in the fight, as on the PAL discs (on the American one Veldin's music goes on)."},
+     "The final boss's own music starts in the fight, as on the PAL discs (on the American one Veldin's music goes on).",
+     "Distant Enemies",
+     "Enemies seen far away (widescreen, level of detail) keep moving, instead of freezing until you come near."},
     {"Fehlerkorrekturen", "Aus", "An", "Rennmusik nach Abbruch",
      "Wer das Hoverboard-Rennen bei den Ergebnissen beendet, hoert wieder die Musik des Planeten (im Original laeuft die "
      "Rennmusik weiter).",
@@ -67,7 +69,9 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Holo-Tarnung beim Rennen",
      "Wer Rilgars Hoverboard-Rennen in der Holo-Tarnung startet, bleibt auf dem Board (im Original verliert Ratchet es).",
      "Musik beim Endgegner",
-     "Im Endkampf beginnt dessen eigene Musik, wie auf den PAL-Discs (auf der US-Disc laeuft Veldins Musik weiter)."},
+     "Im Endkampf beginnt dessen eigene Musik, wie auf den PAL-Discs (auf der US-Disc laeuft Veldins Musik weiter).",
+     "Ferne Gegner",
+     "Weit entfernt sichtbare Gegner (Breitbild, Detailstufe) bewegen sich weiter, statt stillzustehen."},
     {"Correcciones", "No", "Si", "Musica tras abandonar la carrera",
      "Abandonar la carrera de aerotabla desde sus resultados devuelve la musica del planeta (el original deja la de la "
      "carrera).",
@@ -76,7 +80,9 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Holodisfraz en la carrera",
      "Empezar la carrera de Rilgar con el holodisfraz mantiene a Ratchet en la aerotabla (el original lo baja).",
      "Musica del jefe final",
-     "En el combate final suena su propia musica, como en los discos PAL (en el americano sigue la de Veldin)."},
+     "En el combate final suena su propia musica, como en los discos PAL (en el americano sigue la de Veldin).",
+     "Enemigos lejanos",
+     "Los enemigos que se ven a lo lejos (panoramico, nivel de detalle) siguen moviendose, sin quedarse quietos."},
     {"Correzioni", "No", "Si", "Musica dopo l'abbandono",
      "Abbandonando la gara di hoverboard dai risultati torna la musica del pianeta (l'originale lascia quella della gara).",
      "Rubinetti dell'Idrosostitutore",
@@ -84,7 +90,9 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Olomaschera in gara",
      "Iniziando la gara di Rilgar con l'Olomaschera Ratchet resta sull'hoverboard (l'originale lo fa scendere).",
      "Musica del boss finale",
-     "Nello scontro finale parte la sua musica, come nei dischi PAL (in quello americano resta quella di Veldin)."},
+     "Nello scontro finale parte la sua musica, come nei dischi PAL (in quello americano resta quella di Veldin).",
+     "Nemici lontani",
+     "I nemici visibili da lontano (schermo largo, livello di dettaglio) si muovono, invece di restare fermi."},
 };
 
 // The fixes, one row each (in their numbers' order): its number, its preferences key, its name and help texts
@@ -99,6 +107,7 @@ constexpr Fix FIXES[] = {
     {BUG_FIX_FAUCET_RIDE, "bugfix_faucet_ride", T_FAUCET_RIDE, H_FAUCET_RIDE},
     {BUG_FIX_HOLOGUISE_STATE, "bugfix_hologuise_state", T_HOLOGUISE, H_HOLOGUISE},
     {BUG_FIX_BOSS_MUSIC, "bugfix_boss_music", T_BOSS_MUSIC, H_BOSS_MUSIC},
+    {BUG_FIX_FAR_MOBYS, "bugfix_far_mobys", T_FAR_MOBYS, H_FAR_MOBYS},
 };
 constexpr uint32_t FIX_COUNT = sizeof(FIXES) / sizeof(Fix);
 static_assert(FIX_COUNT <= 10 && ROW_HELP + FIX_COUNT * 4 <= ROWS && ROWS + (FIX_COUNT + 1) * 0x18 <= STRINGS,

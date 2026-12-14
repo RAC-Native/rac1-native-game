@@ -4,11 +4,14 @@
 #include <game/camera/cameras.h>
 #include <game/ovl/frame_stages.h>
 #include <game/debug_hooks.h>
+#include <game/enhance/bug_fixes.h>
+#include <game/net/players.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/mod_code.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/render/mrp_lod.h>
 
 #include <cmath>
 #include <cstring>
@@ -65,6 +68,7 @@ uint32_t moby_visible_queue() {
     for (uint32_t a = SPR + 0xc80; a < SPR + 0xd00; a += 4) sw(a, 0);
     const float cx = camera_view().position.x, cy = camera_view().position.y, cz = camera_view().position.z;
     uint32_t ids = SPR + 0x800;
+    const bool far_mobys = bug_fix_on(BUG_FIX_FAR_MOBYS) && !mp::players_on();  // (each machine draws its own view: never with more players)
     const uint32_t base = lwu(OV(0x0015ffd8));
     uint32_t idx = 0xffffffffu;
     for (uint32_t m = base;; m += 0x100) {
@@ -85,7 +89,8 @@ uint32_t moby_visible_queue() {
             acc = acc - dx * dx;
             acc = acc - dy * dy;
             acc = acc - dz * dz;
-            if (std::signbit(acc) && !extra_view_near(m, fd)) continue;  // (host: the other heroes' cameras, frame_stages.h)
+            // (enhancement: Bug Fixes, fix 5: one the widened view or the longer draw distances show, too)
+            if (std::signbit(acc) && !extra_view_near(m, fd) && !(far_mobys && mrp_lod_moby_seen(m))) continue;  // (host: the other heroes' cameras, frame_stages.h)
         }
         const int8_t group = static_cast<int8_t>(lbu(m + 0x21));
         sb(SPR + 0xc80 + static_cast<uint32_t>(static_cast<int32_t>(group)), 1);

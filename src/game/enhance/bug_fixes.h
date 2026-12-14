@@ -32,6 +32,10 @@
 //   (533.6, 630.6, 108.1), across the east edge of the fight's first arena; both PAL discs (1.00 and 2.00) moved it to its
 //   south-west edge, (498.2, 607.8, 109.7), turned to face out of the arena: the only change to it, the code is the same.
 //   The fix tests the hero against the PAL zone where the data have the North American one.
+// - 5: what is seen far away keeps moving (#192). The game updates a moby while its 4:3 picture shows it (+0x31, the draw
+//   loop's) or the camera is within its update distance +0x30; its own pictures show nothing else. The widened view and the
+//   level of detail's longer draw distances do: there a moby stood still, an enemy hit from afar half way through its death
+//   until the camera came near. The fix updates those too (mrp_lod_moby_seen). Not the original's bug: our picture's.
 #ifndef RAC1_GAME_ENHANCE_BUG_FIXES_H
 #define RAC1_GAME_ENHANCE_BUG_FIXES_H
 
@@ -42,7 +46,7 @@
 
 namespace rac1 {
 
-enum : int { BUG_FIX_RACE_MUSIC = 1, BUG_FIX_FAUCET_RIDE = 2, BUG_FIX_HOLOGUISE_STATE = 3, BUG_FIX_BOSS_MUSIC = 4 };
+enum : int { BUG_FIX_RACE_MUSIC = 1, BUG_FIX_FAUCET_RIDE = 2, BUG_FIX_HOLOGUISE_STATE = 3, BUG_FIX_BOSS_MUSIC = 4, BUG_FIX_FAR_MOBYS = 5 };
 
 // orig: (none) — enhancement: fix `fix` on (its row, or RAC1_BUG_FIXES over it; never while every enhancement is off)
 bool bug_fix_on(int fix);

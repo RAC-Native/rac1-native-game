@@ -33,6 +33,9 @@ What changed in each release. Releases are source only: you build the game with 
   song never starts and Veldin's music goes on (the zone that starts it sits on the wrong edge of the first arena; both
   PAL discs moved it). With the row on, the PAL zone is used.
 - **The credits show their pictures again** (#156): they were drawn as text on black, in OpenGL and Vulkan.
+- **Options > Bug Fixes: Distant Enemies** (#192; off by default). In widescreen, or with a higher Level of Detail, enemies can be
+  seen further away than the game updates them: they stood still, and one hit from afar stayed half way through its death until
+  the camera came near. With the row on, what is seen keeps moving.
 - **Modern lighting: scenery at the edge of the screen is no longer lit twice** by an explosion's or a shot's light while the point
   lights are drawn per pixel, and scenery that stands in view but that the game does not draw there (its area is not seen) casts
   its shadow again.
