@@ -455,8 +455,7 @@ bool join_note(char* name, char* help) {
         word = Txt::kListProblem;
         char line[256];
         std::snprintf(line, sizeof line, txt(Txt::kOnlineProblem), network_server().c_str());
-        why = line;
-        why += " " + v.problem;
+        why = line;  // (the transport's own words go to the log)
     } else if (v.name.empty()) why = txt(Txt::kOnlineAsking), word = Txt::kListSearch;
     ascii_copy(name, 64, menu_ascii(txt(word)));
     ascii_copy(help, 160, menu_ascii(why));

@@ -652,6 +652,7 @@ bool mp_menu_keys_draw(uint32_t w) {
     if (!grid) y += 2 * step;
     put((width - text_width(text, -1, font)) >> 1, y, 0xffffffff8020ffffull, text, -1);
     if (grid) {
+        constexpr int32_t MARGIN = 4;  // (ten keys reach the box's frame without it)
         for (int32_t r = 0; r < 4; ++r) {
             y += step;
             const uint32_t row = mp_menu_text(TEXT_FIRST + I_KROW + r);
@@ -659,7 +660,13 @@ bool mp_menu_keys_draw(uint32_t w) {
             for (int32_t c = 0; c < n; ++c) {
                 const bool sel = r == g_keys.row && c == g_keys.column;
                 const uint32_t s = row + static_cast<uint32_t>(c);
-                put((2 * c + 1) * width / (2 * n) - (text_width(s, 1, font) >> 1), y, sel ? 0xffffffff8020ffffull : 0xffffffff80ffa888ull, s, 1);
+                const int32_t x = MARGIN + (2 * c + 1) * (width - 2 * MARGIN) / (2 * n);
+                const uint64_t colour = sel ? 0xffffffff8020ffffull : 0xffffffff80ffa888ull;
+                if (g_keys.rows[r][c] == '=') {  // (the space: a block, as the font has no letter for it)
+                    gs_flat_rect(x - 4, y + 4, x + 5, y + 11, colour & 0xffffffffu, 0);
+                    continue;
+                }
+                put(x - (text_width(s, 1, font) >> 1), y, colour, s, 1);
             }
         }
     }
