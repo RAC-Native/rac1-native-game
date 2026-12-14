@@ -20,7 +20,7 @@ the C++ function that ports it, and runs both many times:
    a RAM dump of the game running).
 2. The check varies the state the function reads: a moby's state byte, a timer, the pad, the
    random seed, a position. Every case is different.
-3. The original function runs in the R5900 interpreter (`runtime/ee/ee_interpreter.cpp`), from the
+3. The original function runs in the R5900 interpreter (`engine/src/rac/ps2/ee_interpreter.cpp`), from the
    game's own MIPS code. Its memory and its return value are kept.
 4. The memory is put back as it was, and the port runs on it.
 5. The whole of the EE's 32 MB of RAM and the scratchpad must be identical, word for word, and so
