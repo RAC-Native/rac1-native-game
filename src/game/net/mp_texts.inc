@@ -133,3 +133,8 @@ RAC1_MP_TXT(kLobbyAlone, "Start now, or wait for friends.", "Commencez, ou atten
 RAC1_MP_TXT(kListSearch, "Searching...", "Recherche...", "Suche...", "Buscando...", "Ricerca...")
 RAC1_MP_TXT(kListNone, "No games", "Aucune", "Keine Spiele", "Ninguna", "Nessuna")
 RAC1_MP_TXT(kListProblem, "No answer", "Sans reponse", "Antwortet nicht", "Sin respuesta", "Non risponde")
+// the on-screen keyboard
+RAC1_MP_TXT(kKeysCode, "Code", "Code", "Code", "Codigo", "Codice")
+RAC1_MP_TXT(kKeysAddress, "Address", "Adresse", "Adresse", "Direccion", "Indirizzo")
+RAC1_MP_TXT(kKeysPad, "Cross: letter. Square: delete. Start: join. L1: code or address.", "Croix : lettre. Carré : effacer. Start : rejoindre. L1 : code ou adresse.", "Kreuz: Zeichen. Quadrat: löschen. Start: beitreten. L1: Code oder Adresse.", "Equis: letra. Cuadrado: borrar. Start: entrar. L1: código o dirección.", "Croce: lettera. Quadrato: cancella. Start: entra. L1: codice o indirizzo.")
+RAC1_MP_TXT(kKeysTyped, "Type the code or the address, then Enter. Ctrl+V pastes.", "Tapez le code ou l'adresse, puis Entrée. Ctrl+V colle.", "Code oder Adresse eingeben, dann Enter. Strg+V fügt ein.", "Escribe el código o la dirección y pulsa Intro. Ctrl+V pega.", "Scrivi il codice o l'indirizzo, poi Invio. Ctrl+V incolla.")

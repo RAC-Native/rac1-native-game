@@ -38,6 +38,7 @@ bool graphics_restart_choice(uint32_t w);
 // (mp_menu.cpp's) the pause menu's Multiplayer page: its list's entries and its choice (docs/multiplayer-menus.md 6, G4)
 void mp_menu_list_frame(uint32_t w);
 bool mp_menu_choice(uint32_t w);
+bool mp_menu_keys_update(uint32_t w);
 // (advanced.cpp's) the Advanced page's address
 uint32_t advanced_page();
 
@@ -570,6 +571,7 @@ int32_t menu_save_entry_focus(uint32_t w) {
 // orig: 0x00278840
 int32_t menu_button_update(uint32_t w) {
     mp_menu_list_frame(w);  // enhancement: the Multiplayer page's entries follow the state (mp_menu.cpp; else nothing)
+    if (mp_menu_keys_update(w)) return 0;  // enhancement: the on-screen keyboard in the list's place (mp_menu.cpp)
     const uint32_t page = lwu(MS + 4);
     const bool focused = lwu(page + 0x40) == w;
     if (lh(lwu(w + 0x34)) != 0) {

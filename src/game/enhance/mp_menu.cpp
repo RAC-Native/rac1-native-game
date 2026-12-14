@@ -25,6 +25,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/pause_menu.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -37,13 +38,14 @@ namespace rac1 {
 void exit_menu_page_slot(uint32_t page);
 // (graphics.cpp's: the game whose slot was chosen starts; the save chosen, -1 a new game)
 void game_start_commit();
+uint32_t mp_menu_text(int32_t id);
 int32_t game_start_save();
 
 namespace {
 MpMenuHooks g_hooks;
 
 // the pages
-enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_START, P_LOBBY, P_COUNT };
+enum : uint32_t { P_PAUSE, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_CONTROLLERS, P_NETPLAYERS, P_START, P_LOBBY, P_KEYS, P_COUNT };
 constexpr uint32_t MPM = 0x000da000u;
 constexpr uint32_t MPM_END = 0x000df000u;  // (the level mods' block)
 constexpr uint32_t PAGE_SIZE = 0x200;          // a page: +0 the page, +0x90 title, +0xe0 list, +0x130 help label, +0x180 picture
@@ -85,6 +87,7 @@ enum : int32_t {
     I_PHELP = I_PDYN + 4,                                   // (its help: the game's code, what Cross does)
     I_LTITLE, I_LROW, I_LHELP = I_LROW + 5,                 // (the Lobby page's: g_lobby)
     I_NOTE, I_HELP_NOTE,                                    // (the Join page's row while it has no game: g_note)
+    I_KTITLE, I_KTEXT, I_KROW, I_KHELP = I_KROW + 4,        // (the on-screen keyboard's: g_keys)
     I_COUNT
 };
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
@@ -210,7 +213,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
 // Each text's place: as long as its longest language, 16 bytes at least (they filled the block at 0xa0 each)
 constexpr uint32_t text_size(int32_t k) {
     if (k >= I_STATIC_COUNT) {
-        if (k == I_PHELP || k == I_LHELP || k == I_HELP_NOTE) return STRING_SIZE;
+        if (k == I_PHELP || k == I_LHELP || k == I_HELP_NOTE || k == I_KHELP) return STRING_SIZE;
         if (k >= I_DYN + 3 && k < I_PDYN) return STRING_SIZE;  // (the shared pause rows' helps)
         return 0x40;
     }
@@ -252,6 +255,7 @@ int32_t g_join_kinds[MAX_ENTRIES] = {};
 char g_note[64] = {}, g_note_help[160] = {};  // (the Join page's row while it has no game)
 bool g_noted = false;
 MpLobbyView g_lobby;               // (the Lobby page as last read)
+MpKeysView g_keys;                 // (the on-screen keyboard as last read)
 uint32_t g_lobby_go = ~0u;         // (where its row 4 leads, as last made)
 uint32_t dyn_sum() {
     uint32_t h = 2166136261u + static_cast<uint32_t>(g_dyn_count);
@@ -400,7 +404,7 @@ void join_entries(bool force) {
     const uint32_t to = g_built[P_LOBBY] ? page_at(P_LOBBY) : static_cast<uint32_t>(ROOT_PAGE);
     if (g_noted) e[c++] = {I_NOTE, I_HELP_NOTE, 0};  // (cross on it: nothing, the page stays)
     for (int32_t i = 0; i < n; ++i) e[c++] = {I_DYN + i, g_join_kinds[i] == 1 ? I_HELP_LAN : g_join_kinds[i] == 2 ? I_HELP_NET : I_HELP_RECENT, to};
-    e[c++] = {I_TYPED, I_HELP_TYPED, ROOT_PAGE};
+    e[c++] = {I_TYPED, I_HELP_TYPED, g_built[P_KEYS] ? page_at(P_KEYS) : static_cast<uint32_t>(ROOT_PAGE)};
     const int32_t sel = force ? 0 : lw(list_of(P_JOIN) + 0x40);
     entries_make(P_JOIN, e, c, sel < static_cast<int32_t>(c) ? sel : static_cast<int32_t>(c) - 1);
 }
@@ -506,6 +510,11 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
         const Entry e[] = {{I_LROW, I_LHELP, 0}, {I_LROW + 1, I_LHELP, 0}, {I_LROW + 2, I_LHELP, 0}, {I_LROW + 3, I_LHELP, 0}, {I_LROW + 4, I_LHELP, 0}};
         entries_make(P_LOBBY, e, 5, 4);
     }
+    if (g_built[P_LOBBY] && g_hooks.keys_open != nullptr && g_hooks.keys_frame != nullptr && page_build(P_KEYS, I_KTITLE, page_at(P_JOIN))) {
+        g_keys = MpKeysView{};
+        const Entry e[] = {{I_KTEXT, I_KHELP, page_at(P_LOBBY)}};
+        entries_make(P_KEYS, e, 1, 0);
+    }
     const bool join_page = g_hooks.join_games != nullptr && g_hooks.join_pick != nullptr && page_build(P_JOIN, I_JOIN, page_at(P_ONLINE));
     const Entry st[] = {{I_SINGLE, I_HELP_SINGLE, home}, {I_TITLE, I_HELP_MULTI, page_at(P_MAIN)}};
     entries_make(P_START, st, 2, 0);
@@ -524,7 +533,7 @@ uint32_t mp_menu_start_pages(uint32_t home, uint32_t parent) {
     entries_make(P_PLAYERS, pl, 3, 0);
     const Entry sp[] = {{I_SIDE, I_HELP_SIDE, home}, {I_STACKED, I_HELP_STACKED, home}, {I_GRID, I_HELP_GRID, home}};
     entries_make(P_SPLIT, sp, 3, 0);
-    for (uint32_t k : {P_START, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_LOBBY}) {
+    for (uint32_t k : {P_START, P_MAIN, P_ONLINE, P_PLAYERS, P_SPLIT, P_JOIN, P_LOBBY, P_KEYS}) {
         if (!g_built[k]) continue;
         sw(page_at(k) + 5 * 4, 0x13);  // (slot 5: the root page's Updates button, held as the root leaves it: window_build)
         exit_menu_page_slot(page_at(k));
@@ -568,6 +577,66 @@ void mp_menu_list_frame(uint32_t w) {
     }
     const bool local = g_built[P_CONTROLLERS] && g_hooks.local_players != nullptr && g_hooks.local_players() >= 2;
     if (static_cast<int32_t>(st) + (local ? 0x10 : 0) != g_shown) pause_entries(st);
+}
+
+// orig: (none) — enhancement: the on-screen keyboard's update, in its list's place (menu_button_update): the pad to the
+// multiplayer code's keyboard model; false for the other lists
+bool mp_menu_keys_update(uint32_t w) {
+    if (page_of_list(w) != P_KEYS || !g_built[P_KEYS] || !mp_menu_available()) return false;
+    const uint32_t ms = OV(0x001b9cf0u);  // (the full-screen menu's state: +4 the page shown, +8 the next)
+    if (lwu(lwu(ms + 4) + 0x40) != w || lwu(ms + 4) != page_at(P_KEYS) || lwu(ms + 8) != 0) return true;
+    const uint32_t pad = 0x0013c940;  // (+0x1b4 the buttons with their repeat, +0x1c4 newly pressed)
+    const uint32_t pressed = (lwu(pad + 0x1b4) & 0xf080u) | (lwu(pad + 0x1c4) & 0x0f7fu);
+    switch (g_hooks.keys_frame(pressed, &g_keys)) {
+        case 1:
+            std::printf("[mp] main menu: the text typed is taken\n");
+            lobby_entries(true);
+            sw(ms + 8, page_at(P_LOBBY));
+            break;
+        case 2: sw(ms + 8, page_at(P_JOIN)); break;
+        case 3: moby_sound_start(2, 0x11, lwu(w + 0x14)); break;
+        default:
+            if (pressed != 0 && g_keys.rows[0][0] != 0) moby_sound_start(1, 0x11, lwu(w + 0x14));  // (the lists' move)
+            break;
+    }
+    std::fflush(stdout);
+    return true;
+}
+// orig: (none) — enhancement: ... and its drawing, in the list's box with the menus' font and colours (menu_button_draw):
+// the text typed, then the keys, the one under the cursor highlighted
+bool mp_menu_keys_draw(uint32_t w) {
+    if (page_of_list(w) != P_KEYS || !g_built[P_KEYS] || !mp_menu_available()) return false;
+    const uint32_t font = OV(0x001c3150);  // (the lists' font: 12 high)
+    const int32_t width = lw(w + 0x20), step = lw(w + 0x24) / 6;
+    const uint64_t tex = effect_tex0(1);
+    auto put = [&](int32_t x, int32_t y, uint64_t colour, uint32_t s, int32_t n) {
+        text_colour_codes_off();
+        text_draw(x + lw(OV(0x00160278)), y + lw(OV(0x0016027c)), 0x80000000ull, s, n, tex, font);
+        text_draw(x, y, colour, s, n, tex, font);
+    };
+    sub_002a0ba8(0x42, 0x44);
+    sub_002a0ba8(0x47, 0x2004b);
+    texture_block_begin(0);
+    int32_t y = step - 7;
+    const uint32_t text = mp_menu_text(TEXT_FIRST + I_KTEXT);
+    const bool grid = g_keys.rows[0][0] != 0;
+    if (!grid) y += 2 * step;
+    put((width - text_width(text, -1, font)) >> 1, y, 0xffffffff8020ffffull, text, -1);
+    if (grid) {
+        for (int32_t r = 0; r < 4; ++r) {
+            y += step;
+            const uint32_t row = mp_menu_text(TEXT_FIRST + I_KROW + r);
+            const int32_t n = static_cast<int32_t>(std::strlen(g_keys.rows[r]));
+            for (int32_t c = 0; c < n; ++c) {
+                const bool sel = r == g_keys.row && c == g_keys.column;
+                const uint32_t s = row + static_cast<uint32_t>(c);
+                put((2 * c + 1) * width / (2 * n) - (text_width(s, 1, font) >> 1), y, sel ? 0xffffffff8020ffffull : 0xffffffff80ffa888ull, s, 1);
+            }
+        }
+    }
+    sub_001fb028();  // (the texts' colour codes on again)
+    texture_block_end();
+    return true;
 }
 
 // orig: (none) — enhancement: the list `w` runs its entry's action 3 (menu_button_update): ours acts (then the entry's
@@ -628,6 +697,10 @@ bool mp_menu_choice(uint32_t w) {
                 std::printf("[mp] main menu: Join %s chosen\n", g_dyn[i]);
                 g_hooks.join_pick(i);
                 if (g_built[P_LOBBY]) lobby_entries(true);
+            } else if (g_built[P_KEYS]) {
+                std::printf("[mp] main menu: Join with a code or an address chosen: to type\n");
+                g_hooks.keys_open();
+                g_hooks.keys_frame(0, &g_keys);
             } else {
                 std::printf("[mp] main menu: Join with a code or an address chosen\n");
                 if (g_hooks.title_join != nullptr) g_hooks.title_join();
@@ -705,7 +778,9 @@ uint32_t mp_menu_text(int32_t id) {
         return TEXT_PLACES.at[k];
     }
     if (static_cast<int32_t>(k) >= I_LTITLE) {  // (the Lobby page's words and the Join page's note, made by the multiplayer code)
-        const char* v = k == I_LTITLE ? g_lobby.title : k == I_LHELP ? g_lobby.help : k == I_NOTE ? g_note : k == I_HELP_NOTE ? g_note_help : g_lobby.rows[k - I_LROW];
+        const char* v = k == I_LTITLE ? g_lobby.title : k == I_LHELP ? g_lobby.help : k == I_NOTE ? g_note : k == I_HELP_NOTE ? g_note_help
+                        : k == I_KTITLE ? g_keys.title : k == I_KTEXT ? g_keys.text : k == I_KHELP ? g_keys.help
+                        : static_cast<int32_t>(k) >= I_KROW ? g_keys.rows[k - I_KROW] : g_lobby.rows[k - I_LROW];
         std::snprintf(p, size, "%s", v[0] != 0 ? v : "-");
         return TEXT_PLACES.at[k];
     }

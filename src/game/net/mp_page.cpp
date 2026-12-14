@@ -10,12 +10,16 @@
 
 #include <imgui.h>
 #include <platform/platform.h>
+#include <host/host_input.h>  // (the device last pressed)
 #include <game/ovl/frame_stages.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
 
+#include <rac/net/text_pad.h>
+
 #include <algorithm>
 #include <cfloat>
+#include <chrono>
 #include <iterator>
 #include <cstdio>
 #include <atomic>
@@ -456,6 +460,87 @@ bool join_note(char* name, char* help) {
     return true;
 }
 
+// ---- the main menu's text field: a game's code or address (mp_menu.cpp; the engine's keyboard model) ----
+// With a pad: the keys on the screen. With a keyboard (the device last pressed): no keys, what is typed or pasted; its keys
+// mapped to the pad do nothing meanwhile
+std::mutex g_typed_mutex;
+std::vector<std::string> g_typed;         // (main thread to game thread: a character, or "\x08", "\r", "\x1b", or "\x16" + the clipboard)
+std::atomic<uint64_t> g_typing_until{0};  // (the field asked in the last second, by the steady clock's ms)
+constexpr size_t kTypedMax = 120;         // (a full code or an address)
+TextPad g_pad{TextPad::Kind::kCode, "", kTypedMax};
+bool g_pad_code = true;
+uint64_t steady_ms() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+void pad_kind(bool code) {
+    // (what is typed stays where it can: a code's letters are an address's too)
+    std::string text = code ? std::string() : g_pad.text();
+    for (char& c : text)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    g_pad = TextPad(code ? TextPad::Kind::kCode : TextPad::Kind::kAddress, std::move(text), kTypedMax);
+    g_pad_code = code;
+}
+void keys_open() {
+    pad_kind(true);
+    std::lock_guard<std::mutex> lock(g_typed_mutex);
+    g_typed.clear();
+}
+bool keys_take() {
+    if (!g_pad.complete()) return false;
+    const std::string text = g_pad.text();
+    SessionCode c;
+    if (parse_code(text, c)) do_join_code(text.c_str());
+    else do_join(text.c_str());
+    lobby().room = true;
+    lobby().starting = false;
+    lobby().room_until = 0;
+    return true;
+}
+int32_t keys_frame(uint32_t pressed, MpKeysView* out) {
+    g_typing_until = steady_ms() + 1000;
+    int32_t result = 0;
+    std::vector<std::string> typed;
+    {
+        std::lock_guard<std::mutex> lock(g_typed_mutex);
+        typed.swap(g_typed);
+    }
+    const bool keyboard = host_input::g_last_device == 2;
+    if (keyboard) {
+        if (g_pad_code) pad_kind(false);  // (one field for both: which one it is, seen when it is taken)
+        for (const std::string& t : typed) {
+            if (result != 0) break;
+            if (t == "\x08") g_pad.erase();
+            else if (t == "\r") result = keys_take() ? 1 : 3;
+            else if (t == "\x1b") result = 2;
+            else if (t[0] == '\x16') g_pad.paste(std::string_view(t).substr(1));
+            else g_pad.type(t[0]);
+        }
+    } else if (pressed != 0) {
+        if ((pressed & 0x1000) != 0) g_pad.move(TextPad::Move::kUp);
+        if ((pressed & 0x4000) != 0) g_pad.move(TextPad::Move::kDown);
+        if ((pressed & 0x8000) != 0) g_pad.move(TextPad::Move::kLeft);
+        if ((pressed & 0x2000) != 0) g_pad.move(TextPad::Move::kRight);
+        if ((pressed & 0xc) != 0) pad_kind(!g_pad_code);
+        else if ((pressed & 0x10) != 0) result = 2;
+        else if ((pressed & 0x800) != 0) result = keys_take() ? 1 : 3;
+        else if ((pressed & 0x80) != 0) g_pad.erase();
+        else if ((pressed & 0x40) != 0 && !g_pad.press()) result = 3;
+    }
+    *out = MpKeysView{};
+    ascii_copy(out->title, sizeof out->title, menu_ascii(txt(g_pad_code ? Txt::kKeysCode : Txt::kKeysAddress)));
+    std::string shown = g_pad.text() + "_";  // (its end: the box holds about 14)
+    if (shown.size() > 14) shown = ".." + shown.substr(shown.size() - 12);
+    ascii_copy(out->text, sizeof out->text, shown);
+    if (!keyboard) {
+        const std::vector<std::string>& k = g_pad.keys();
+        for (size_t r = 0; r < k.size() && r < 4; ++r) ascii_copy(out->rows[r], sizeof out->rows[r], k[r]);
+        out->row = static_cast<int32_t>(g_pad.row());
+        out->column = static_cast<int32_t>(g_pad.column());
+    }
+    ascii_copy(out->help, sizeof out->help, menu_ascii(txt(keyboard ? Txt::kKeysTyped : Txt::kKeysPad)));
+    return result;
+}
+
 // ---- the main menu's Lobby page (mp_menu.cpp; docs/multiplayer-menus.md 11) ----
 unsigned long long g_lobby_seen = 0;  // (the game frame the page last asked)
 void lobby_view(MpLobbyView* out) {
@@ -619,6 +704,8 @@ const bool g_menu_hooks_set = [] {
     h.join_pick = join_pick;
     h.join_note = join_note;
     h.lobby = lobby_view;
+    h.keys_open = keys_open;
+    h.keys_frame = keys_frame;
     h.lobby_press = lobby_press;
     h.listed = [](int32_t set) -> int32_t {
         prefs_read();
@@ -729,6 +816,28 @@ std::atomic<bool> g_cursor_wanted{false}, g_session_on{false};
 bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed); }
 bool session_active() { return g_session_on.load(std::memory_order_relaxed); }
 
+bool page_typing() { return steady_ms() < g_typing_until; }
+void page_char(uint32_t c) {
+    if (!page_typing() || c <= ' ' || c >= 0x7f) return;
+    std::lock_guard<std::mutex> lock(g_typed_mutex);
+    g_typed.emplace_back(1, static_cast<char>(c));
+}
+void page_key(int key, int mods, const char* (*clipboard)()) {
+    if (!page_typing()) return;
+    std::string t;
+    if (key == GLFW_KEY_BACKSPACE) t = "\x08";
+    else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) t = "\r";
+    else if (key == GLFW_KEY_ESCAPE) t = "\x1b";
+    else if (key == GLFW_KEY_V && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0) {
+        const char* text = clipboard();
+        if (text == nullptr) return;
+        t = std::string("\x16") + text;
+    } else {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_typed_mutex);
+    g_typed.push_back(std::move(t));
+}
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode) {
     // (the lobby pumped here when nothing else does: a headless run has no debug menu to call lobby_frame each host frame;
     // not with the scripted lobby, RAC1_NET_AUTO, which drives the same lobby its own way)

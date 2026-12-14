@@ -16,6 +16,7 @@
 namespace rac1 {
 // (pause_menu.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
 bool menu_entry_refused(uint32_t e);
+bool mp_menu_keys_draw(uint32_t w);  // (mp_menu.cpp's)
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
@@ -327,6 +328,7 @@ uint32_t menu_highlight_colour(int32_t t, int32_t c0, int32_t c1) {
 // (action 0) dark; each text with its shadow. 2 (1 when the box is too narrow: flag 8 set).
 // orig: 0x00278e10
 int32_t menu_button_draw(uint32_t w) {
+    if (mp_menu_keys_draw(w)) return 2;  // enhancement: the on-screen keyboard in the list's place
     const bool focused = lwu(lwu(MS + 4) + 0x40) == w;
     const uint32_t fl0 = lwu(w + 0x30);
     uint32_t font = OV(0x001c3150);

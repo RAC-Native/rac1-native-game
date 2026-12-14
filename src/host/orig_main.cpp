@@ -1861,12 +1861,28 @@ std::chrono::steady_clock::time_point g_rumble_time{};
 std::mutex g_pad_guid_lock;
 std::string g_pad_guid;  // (the GUID of the pad g_pad_name names)
 int g_pad_joystick = -1;  // (and its GLFW joystick)
+GLFWcharfun g_prev_char = nullptr;           // (and the characters' and keys', for the menus' text field)
+GLFWkeyfun g_prev_key = nullptr;
 GLFWscrollfun g_prev_scroll = nullptr;       // the callback before ours (chained)
 // orig: (host) the window's wheel: its notches for the game (not while the debug menu has the cursor)
 void scroll_callback(GLFWwindow* win, double x, double y) {
     if (!g_cursor_free) g_wheel.scroll(y);
     if (g_prev_scroll != nullptr) g_prev_scroll(win, x, y);
 }
+
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+// orig: (host) a text typed on a real keyboard into the game's menus (mp_page.h: a game's code)
+GLFWwindow* g_typed_win = nullptr;
+void char_callback(GLFWwindow* win, unsigned int c) {
+    rac1::mp::page_char(c);
+    if (g_prev_char != nullptr) g_prev_char(win, c);
+}
+void key_callback(GLFWwindow* win, int key, int scan, int action, int mods) {
+    g_typed_win = win;
+    if (action != GLFW_RELEASE) rac1::mp::page_key(key, mods, [] { return glfwGetClipboardString(g_typed_win); });
+    if (g_prev_key != nullptr) g_prev_key(win, key, scan, action, mods);
+}
+#endif
 
 // The standard game controller database (SDL's gamecontrollerdb.txt format, which GLFW reads): the copy bundled in
 // third_party/gamecontrollerdb, then the player's own additions (~/.config/rac1-native/gamecontrollerdb.txt), then
@@ -1952,6 +1968,10 @@ void host_input_init(GLFWwindow* win) {
     std::printf("[controls] mouse: %s, raw motion %s\n", g_bindings.mouse_mode == hi::MouseMode::kDirect ? "direct" : "stick",
                 glfwRawMouseMotionSupported() ? "on" : "not supported");
     g_prev_scroll = glfwSetScrollCallback(win, scroll_callback);
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    g_prev_char = glfwSetCharCallback(win, char_callback);
+    g_prev_key = glfwSetKeyCallback(win, key_callback);
+#endif
     g_input_ready = true;
 }
 

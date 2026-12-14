@@ -25,6 +25,16 @@ struct MpLobbyView {
     bool go_now = false;   // ... and it starts by itself (the host has started)
 };
 
+// The main menu's on-screen keyboard (docs/multiplayer-menus.md 11), what it shows now: the keys' rows (empty with a real
+// keyboard, which types by itself) with the cursor on them, and the text so far
+struct MpKeysView {
+    char title[32] = {};
+    char text[64] = {};
+    char rows[4][16] = {};
+    int32_t row = 0, column = 0;
+    char help[160] = {};
+};
+
 struct MpMenuHooks {
     MpMenuState (*state)() = nullptr;  // (game thread)
     // the choice made in the page: 0 off (close to friends), 1 open together, 2 open free, 3 leave (a guest); applied by
@@ -52,6 +62,11 @@ struct MpMenuHooks {
     // row `row`, or -1: this player's own game starts now, the page left for good
     void (*lobby)(MpLobbyView* out) = nullptr;
     void (*lobby_press)(int32_t row) = nullptr;
+    // the on-screen keyboard: opened (a code or an address to type); read at each of its frames, after the pad's buttons of
+    // that frame (0x10 triangle, 0x40 cross, 0x80 square, 0x800 start, 4 / 8 L1 / R1, 0x1000.. up right down left): 0 it goes
+    // on, 1 typed and taken (the Lobby page next), 2 back, 3 refused (a sound)
+    void (*keys_open)() = nullptr;
+    int32_t (*keys_frame)(uint32_t pressed, MpKeysView* out) = nullptr;
     // the Online page's last row: a game opened from here is on the online list (1: anyone joins) or not (0: friends, with
     // its code). `set` 0 / 1 chooses, -1 only reads; -1 back: no online list here, no row
     int32_t (*listed)(int32_t set) = nullptr;
