@@ -261,7 +261,7 @@ TurningTexture turning_texture(const std::vector<uint32_t>& texels) {
             if (said++ < 12) {
                 uint32_t at = 0;
                 while (at + 1 < b.count && (get<uint32_t>(now, 4 * at) & seen) == texels[at]) ++at;
-                std::printf("[native surfaces] a texture between two at %x: texel %u is %08x, drawn with %08x\n", b.dst, at, get<uint32_t>(now, 4 * at), texels[at]);
+                std::printf("[native surfaces] a texture between two at %x (%zu this frame, %u texels): texel %u is %08x, drawn with %08x\n", b.dst, g_blends.size(), b.count, at, get<uint32_t>(now, 4 * at), texels[at]);
             }
             continue;
         }
@@ -291,7 +291,13 @@ bool read_turning_texture(const TurningTexture& t, const std::vector<uint32_t>& 
         for (int l = 0; l < 4; ++l) {
             const float a = static_cast<float>(px[i] >> 8 * l & 255), b = static_cast<float>(px[t.count + i] >> 8 * l & 255);
             const float was = static_cast<float>(now[i] >> 8 * l & 255) * (l == 3 ? 2.0f : 1.0f);
-            if (std::fabs(a + (b - a) * t.turned - std::min(was, 255.0f)) > (l == 3 ? 3.0f : 1.5f)) return false;
+            if (std::fabs(a + (b - a) * t.turned - std::min(was, 255.0f)) > (l == 3 ? 3.0f : 1.5f)) {
+                static int said = 0;  // (two dozen)
+                if (said++ < 24)
+                    std::printf("[native surfaces] two textures of %u at %x and %x, palette %x, turned %.4f%s: texel %u, channel %d from %.0f to %.0f, drawn %.0f\n", t.count, t.from, t.to, t.palette, t.turned,
+                                t.bare ? ", bare" : "", i, l, a, b, was);
+                return false;
+            }
         }
     return true;
 }

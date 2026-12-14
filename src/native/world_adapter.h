@@ -84,17 +84,22 @@ struct UiRun {  // triangles of one state
     float narrow = 1;               // the frame's width in the window's, about its middle
     bool blends = false;
     uint32_t alpha = 0;             // ALPHA's low byte
-    float cut = 0;
+    float opacity = -1;             // ALPHA's constant, where it goes by that (1 = all of it)
+    float cut = 0, depth_cut = 0;   // (depth_cut: the colour wherever `cut` lets it, the depth only here)
     bool tests_depth = false, writes_depth = false, nearer_alone = false;
     bool texture_alpha = true, plain = false;  // (plain: the texture's colour as it is)
     bool linear = false, repeat_u = false, repeat_v = false;
     uint64_t texture = 0;           // the game's number for the texels
     uint32_t w = 0, h = 0;
     const std::vector<uint32_t>* texels = nullptr;
+    const void* panel = nullptr;    // in the texels' place: the VkImage of a picture the interface was drawn into (RGBA8, w x h, to be sampled)
 };
 bool ui_wanted();
-// orig: (host) runs of the game's `fb_w` x `fb_h` frame into the target in force, over the window's x, y, w, h. False: not drawn
-bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h);
+// orig: (host) runs of the game's `fb_w` x `fb_h` frame into the target in force, over the window's x, y, w, h. False: not drawn.
+// `panel`: the target is one of the interface's own pictures, its first row the highest; its alpha is left as it is
+bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h, bool panel = false);
+// orig: (host) images UiRun::panel named are about to be destroyed
+void ui_panels_gone();
 // orig: (host) a run left to the game's renderer: named once, counted
 void ui_refused(const char* why, uint64_t triangles);
 void ui_report();

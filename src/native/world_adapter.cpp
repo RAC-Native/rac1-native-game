@@ -904,14 +904,47 @@ struct LiveUi {
         uint64_t frame = 0;  // the window's it was last drawn in
     };
     std::map<uint64_t, Image> images;  // by the game's number for its texels
+    struct Panel {  // a picture of the game's renderer as a texture of ours
+        gpu::Image* image = nullptr;
+        VkImageView view = VK_NULL_HANDLE;
+        std::unique_ptr<VkImageLayout> layout;  // (as it is whenever it is drawn from)
+        uint64_t frame = 0;
+    };
+    std::map<const void*, Panel> panels;  // by VkImage
+    std::vector<Panel> gone;              // until no frame still running has them
     uint64_t given = ~0ull;            // the window's frame the renderer holds
     uint64_t frames = 0, drawn = 0, made = 0;
     std::map<std::string, uint64_t> refused;  // triangles
 } g_ui;
+void drop_panel(LiveUi::Panel& p) {
+    if (p.image != nullptr) g_gpu.device->destroy(p.image);
+    if (p.view != VK_NULL_HANDLE) vkDestroyImageView(evk::device(), p.view, nullptr);
+    p = {};
+}
 void drop_ui() {
     for (auto& [key, i] : g_ui.images)
         if (i.image != nullptr) g_gpu.device->destroy(i.image);
     g_ui.images.clear();
+    for (auto& [key, p] : g_ui.panels) g_ui.gone.push_back(std::move(p));
+    g_ui.panels.clear();
+    for (LiveUi::Panel& p : g_ui.gone) drop_panel(p);
+    g_ui.gone.clear();
+}
+// A picture of the game's renderer as a texture. Null: it cannot be
+gpu::Image* panel_image(const void* native, uint32_t w, uint32_t h) {
+    LiveUi::Panel& p = g_ui.panels[native];
+    p.frame = evk::frame_number();
+    if (p.image != nullptr) return p.image;
+    VkImageViewCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    ci.image = reinterpret_cast<VkImage>(const_cast<void*>(native));
+    ci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    ci.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (p.view == VK_NULL_HANDLE && vkCreateImageView(evk::device(), &ci, nullptr, &p.view) != VK_SUCCESS) return nullptr;
+    p.layout = std::make_unique<VkImageLayout>(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const evk::GpuSharedImage shared{ci.image, p.view, p.layout.get()};
+    return p.image = g_gpu.device->wrap_image(gpu::ImageKind::Texture, w, h, &shared);
 }
 
 // An array's layers, each with its mips, one after another in `px`. Null: no memory
@@ -1784,8 +1817,17 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
     }
     l.joints = moby_joints(in);
     const std::span<const Object> all(l.objects);
-    cull_objects(all.first(first), g_live.view_mobys, l.list[0]);
-    cull_objects(all.subspan(first), g_live.view_mobys, l.list[1]);
+    // (testing) RAC1_NATIVE_MOBY_ORDER=0: what mixes far to near, not in the game's order
+    static const MixedOrder order = std::getenv("RAC1_NATIVE_MOBY_ORDER") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_MOBY_ORDER")) == 0 ? MixedOrder::FarToNear : MixedOrder::Given;
+    cull_objects(all.first(first), g_live.view_mobys, l.list[0], order);
+    cull_objects(all.subspan(first), g_live.view_mobys, l.list[1], order);
+    static const uint64_t log_at = std::getenv("RAC1_NATIVE_MOBY_LOG") != nullptr ? std::strtoull(std::getenv("RAC1_NATIVE_MOBY_LOG"), nullptr, 10) : ~0ull;
+    if (g_frame == log_at)
+        for (const bool deferred : {false, true})
+            for (const Moby& mb : in.mobys)
+                if (const Object o = moby_object(mb, 0); mb.deferred == deferred && (o.opacity < 1.0f || (mb.alpha & 0xff) != 0x44))
+                    std::printf("[native mobys] moby %x class %x: opacity %.3f ALPHA %llx TEST %llx%s at %.2f %.2f %.2f radius %.2f, %zu runs\n", mb.moby, mb.o_class, o.opacity,
+                                static_cast<unsigned long long>(mb.alpha), static_cast<unsigned long long>(mb.test), deferred ? " deferred" : "", mb.centre[0], mb.centre[1], mb.centre[2], mb.radius, mb.runs.size());
     for (uint32_t& i : l.list[1].items) i += static_cast<uint32_t>(first);
     l.at = {x, y, w, h};
     l.slot = static_cast<int>(evk::frame_index());
@@ -2244,6 +2286,12 @@ void ui_refused(const char* why, uint64_t triangles) {
 }
 
 // orig: (host) see world_adapter.h
+void ui_panels_gone() {
+    for (auto& [key, p] : g_ui.panels) g_ui.gone.push_back(std::move(p));
+    g_ui.panels.clear();
+}
+
+// orig: (host) see world_adapter.h
 void ui_report() {
     const LiveUi& s = g_ui;
     if (!ui_wanted()) return;
@@ -2254,7 +2302,7 @@ void ui_report() {
 }
 
 // orig: (host) see world_adapter.h
-bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h) {
+bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs, float fb_w, float fb_h, int x, int y, int w, int h, bool panel) {
     if (runs.empty() || w <= 0 || h <= 0 || fb_w <= 0 || fb_h <= 0) return true;
     if (!start_gpu()) return false;
     LiveUi& s = g_ui;
@@ -2267,6 +2315,8 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
                 if (it->second.image != nullptr) g_gpu.device->destroy(it->second.image);
                 it = s.images.erase(it);
             } else ++it;
+        for (size_t i = s.gone.size(); i-- > 0;)
+            if (s.gone[i].frame + 8 < frame) drop_panel(s.gone[i]), s.gone.erase(s.gone.begin() + static_cast<std::ptrdiff_t>(i));
         g_gpu.ui->begin_frame(slot);
         ++s.frames;
     }
@@ -2287,10 +2337,16 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
         UiBatch b;
         b.first = r.first, b.count = r.count;
         using Mix = UiBatch::Mix;
-        b.mix = !r.blends ? Mix::Solid : r.alpha == 0x48 ? Mix::Adds : Mix::Covers;
+        b.mix = !r.blends ? Mix::Solid : (r.alpha & 15) == 8 ? Mix::Adds : Mix::Covers;
+        b.opacity = r.opacity, b.depth_cut = r.depth_cut;
         b.cut = r.cut, b.texture_alpha = r.texture_alpha, b.vertex_colour = !r.plain;
         b.tests_depth = r.tests_depth, b.writes_depth = r.writes_depth, b.nearer_alone = r.nearer_alone;
-        if (r.texels != nullptr) {
+        if (r.panel != nullptr) {
+            gpu::Image* image = panel_image(r.panel, r.w, r.h);
+            if (image == nullptr) return false;
+            b.texture = static_cast<int32_t>(textures.size());
+            textures.push_back({{image, {static_cast<uint8_t>(r.linear), 0, static_cast<uint8_t>(!r.repeat_u), static_cast<uint8_t>(!r.repeat_v)}}, 0});
+        } else if (r.texels != nullptr) {
             LiveUi::Image& i = s.images[r.texture];
             i.frame = frame;
             if (i.image == nullptr) {
@@ -2307,13 +2363,14 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
         }
         if (parts.empty() || parts.back().list.shape != r.narrow * static_cast<float>(w) / static_cast<float>(h)) {
             parts.emplace_back();
-            parts.back().list.rows_up = true, parts.back().list.reversed_depth = false;
+            parts.back().list.rows_up = !panel, parts.back().list.reversed_depth = false;
             parts.back().list.width = fb_w, parts.back().list.height = fb_h, parts.back().list.shape = r.narrow * static_cast<float>(w) / static_cast<float>(h);
         }
         const UiPlace p = ui_place(parts.back().list, UiBatch::Side::Middle, static_cast<float>(w), static_cast<float>(h));
         const float left = static_cast<float>(r.scissor[0] - x), low = static_cast<float>(r.scissor[1] - y);
         b.clip[0] = (left - p.x[1]) / p.x[0], b.clip[2] = (left + static_cast<float>(r.scissor[2]) - p.x[1]) / p.x[0];
         b.clip[3] = (low - p.y[1]) / p.y[0], b.clip[1] = (low + static_cast<float>(r.scissor[3]) - p.y[1]) / p.y[0];
+        if (panel) std::swap(b.clip[1], b.clip[3]);
         parts.back().batches.push_back(b);
         s.drawn += r.count / 3;
     }

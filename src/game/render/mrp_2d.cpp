@@ -1260,6 +1260,9 @@ void vk_shutdown() {
     g_vk_layout = VK_NULL_HANDLE;
     if (g_vk_set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(vk::device(), g_vk_set_layout, nullptr);
     g_vk_set_layout = VK_NULL_HANDLE;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::ui_panels_gone();
+#endif
     if (g_vk_vs != VK_NULL_HANDLE) vkDestroyShaderModule(vk::device(), g_vk_vs, nullptr);
     if (g_vk_fs != VK_NULL_HANDLE) vkDestroyShaderModule(vk::device(), g_vk_fs, nullptr);
     g_vk_vs = g_vk_fs = VK_NULL_HANDLE;
@@ -1440,35 +1443,64 @@ void vk_rt_depth(VkRt& r) {
 }
 
 #ifdef RAC1_HAS_NATIVE_WORLD
-// A run as the engine's interface takes it, its points after `points`; what it lacks, or null
-const char* engine_run(const Built& b, const Item& it, native_world::UiRun& r, std::vector<native_world::UiPoint>& points) {
+// orig: (host) what a call's draws read of an alpha the engine does not keep: the pictures (by their number), the frame's (-1)
+std::set<int> alphas_read(const Built& b) {
+    std::set<int> s;
+    for (const Item& it : b.items) {
+        const Key& k = it.key;
+        if (it.kind != Item::kDraw) continue;
+        const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
+        const bool cuts = k.ate != 0 && k.atst != 1 && (k.afail == 0 || k.afail == 2);
+        if (k.tme != 0 && k.tex.rt >= 0 && k.tcc != 0 && ((k.blend && how != 0x64 && how != 0x68) || cuts)) s.insert(k.tex.rt);
+        if (k.dt != 0 || (k.blend && (how >> 4 & 3) == 1)) s.insert(k.to_rt ? static_cast<int>(k.want) : -1);
+    }
+    return s;
+}
+// A run as the engine's interface takes it, its points after `points` (none: it changes nothing); what it lacks, or null
+const char* engine_run(const Built& b, const Item& it, const std::set<int>& alphas, native_world::UiRun& r, std::vector<native_world::UiPoint>& points) {
     const Key& k = it.key;
     if (it.kind != Item::kDraw) return it.kind == Item::kPicture ? "a picture" : "objects in a panel";
-    if (k.to_rt) return "into a panel";
-    if (k.tme != 0 && k.tex.rt >= 0) return "a panel";
+    const int target = k.to_rt ? static_cast<int>(k.want) : -1;
+    if (target >= 0 && alphas.contains(target)) return "into a panel whose alpha is read";
+    const VkRt* panel = nullptr;
+    if (k.tme != 0 && k.tex.rt >= 0) {
+        const auto at = g_vk_rt.find(static_cast<uint32_t>(k.tex.rt));
+        if (k.tex.rt == target || at == g_vk_rt.end() || at->second.color.image == VK_NULL_HANDLE) return "a panel that is not there";
+        if (alphas.contains(k.tex.rt)) return "a panel and its alpha";
+        panel = &at->second;
+    }
     if (it.alone) return "by what is behind";
-    if (k.ztest && k.ztst < 2) return "another depth test";
-    // (a failed alpha test that writes the colour and no depth: two draws)
-    if (k.ztest && k.zwrite && k.ate != 0 && k.atst != 1 && k.afail != 0) return "cut in the depths alone";
+    if (k.ztest && k.ztst == 0) return "another depth test";
+    const bool writes_depth = k.ztest && k.zwrite, cuts = k.ate != 0 && k.atst != 1;
+    if (writes_depth && cuts && k.afail == 2) return "the depth of what is not drawn";
+    if (cuts && k.atst != 5 && k.atst != 6 && (writes_depth || k.afail == 0 || k.afail == 2)) return "another alpha test";
     if (k.lines) return "lines";
     if (k.tme != 0 && k.mip_n > 0) return "a texture with levels";
     if (k.tme != 0 && k.tfx > 1) return "a highlight";
     if (k.fge != 0) return "fog";
     if ((k.fbmsk & 0xffffffu) != 0) return "some of the colours alone";
-    if (k.blend && (k.alpha & 0xff) != 0x44 && (k.alpha & 0xff) != 0x48) return "another blend";
-    if (k.tme != 0 && (k.tex.img == nullptr || k.tex.img->w <= 0 || k.tex.img->h <= 0)) return "no texture";
-    if (k.ate != 0 && k.atst != 1 && (k.afail == 0 || k.afail == 2)) {  // (the others write the colour all the same)
-        if (k.atst != 5 && k.atst != 6) return "another alpha test";
-        r.cut = (static_cast<float>(k.aref) + (k.atst == 6 ? 0.5f : -0.125f)) / 128.0f;
+    const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
+    const bool nothing = k.blend && how == 0x4a;  // (what is there stays: its alpha alone is another)
+    if (nothing && alphas.contains(target)) return "the alpha alone";
+    if (k.blend && how != 0x44 && how != 0x48 && how != 0x64 && how != 0x68 && !nothing) return "another blend";
+    r.first = static_cast<uint32_t>(points.size());
+    if (nothing && !writes_depth) return nullptr;
+    if (k.tme != 0 && panel == nullptr && (k.tex.img == nullptr || k.tex.img->w <= 0 || k.tex.img->h <= 0)) return "no texture";
+    if (cuts && (k.atst == 5 || k.atst == 6)) {  // (a test that fails may still write the colour)
+        const float cut = (static_cast<float>(k.aref) + (k.atst == 6 ? 0.5f : -0.125f)) / 128.0f;
+        (k.afail == 0 || k.afail == 2 ? r.cut : r.depth_cut) = cut;
     }
-    r.first = static_cast<uint32_t>(points.size()), r.count = it.count;
-    std::copy(std::begin(k.sc), std::end(k.sc), r.scissor);
-    r.narrow = k.sx, r.blends = k.blend, r.alpha = static_cast<uint32_t>(k.alpha & 0xff);
-    r.tests_depth = k.ztest, r.writes_depth = k.zwrite, r.nearer_alone = k.ztst == 3;
+    if (nothing) r.opacity = 0;
+    else if (k.blend && (how == 0x64 || how == 0x68)) r.opacity = static_cast<float>(k.alpha >> 32 & 0xff) / 128.0f;
+    r.count = it.count;
+    for (int i = 0; i < 4; ++i) r.scissor[i] = k.sc[i] * (target >= 0 ? g_rt_s : 1);  // (a panel's: in the game's pixels)
+    r.narrow = k.sx, r.blends = k.blend, r.alpha = nothing ? 0x48 : how;
+    r.tests_depth = k.ztest && k.ztst != 1, r.writes_depth = writes_depth, r.nearer_alone = k.ztst == 3;
     r.texture_alpha = k.tcc != 0, r.plain = k.tme != 0 && k.tfx == 1;
     if (k.tme != 0) {
         r.linear = k.lin != 0, r.repeat_u = k.wrap_s != 0, r.repeat_v = k.wrap_t != 0;
-        r.texture = k.tex.img->id, r.w = static_cast<uint32_t>(k.tex.img->w), r.h = static_cast<uint32_t>(k.tex.img->h), r.texels = &k.tex.img->px;
+        if (panel != nullptr) r.panel = panel->color.image, r.w = static_cast<uint32_t>(panel->w * panel->s), r.h = static_cast<uint32_t>(panel->h * panel->s), r.texture_alpha = false;
+        else r.texture = k.tex.img->id, r.w = static_cast<uint32_t>(k.tex.img->w), r.h = static_cast<uint32_t>(k.tex.img->h), r.texels = &k.tex.img->px;
     }
     for (uint32_t i = it.first; i < it.first + it.count; ++i) {
         const V& v = b.verts[i];
@@ -1531,6 +1563,7 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
 #ifdef RAC1_HAS_NATIVE_WORLD
     bool engine = native_world::ui_wanted();
     size_t engine_to = 0;  // (the items before it are drawn)
+    const std::set<int> alphas = engine ? alphas_read(b) : std::set<int>{};
     std::vector<native_world::UiPoint> points;
     std::vector<native_world::UiRun> runs;
 #endif
@@ -1543,15 +1576,24 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
             const char* lacks = nullptr;
             size_t to = at;
             for (; to < b.items.size(); ++to) {
+                const Item& next = b.items[to];
+                if (next.kind == Item::kDraw && (next.key.to_rt != it.key.to_rt || (it.key.to_rt && (next.key.want != it.key.want || next.rt_w != it.rt_w || next.rt_h != it.rt_h)))) break;  // (into another)
                 native_world::UiRun r;
-                if ((lacks = engine_run(b, b.items[to], r, points)) != nullptr) break;
-                runs.push_back(r);
+                if ((lacks = engine_run(b, next, alphas, r, points)) != nullptr) break;
+                if (r.count != 0) runs.push_back(r);
             }
             if (to == at) {
                 native_world::ui_refused(lacks, it.count / 3);
             } else {
                 bind_target(-1, false);
-                engine = native_world::draw_ui(points, runs, FB_W, FB_H, v.x, v.y, v.w, v.h);
+                if (it.key.to_rt) {
+                    VkRt& r = vk_rt(static_cast<uint32_t>(it.key.want), it.rt_w, it.rt_h);
+                    if (std::any_of(runs.begin(), runs.end(), [](const native_world::UiRun& u) { return u.tests_depth || u.writes_depth; })) vk_rt_depth(r);
+                    bind_target(it.key.want, false);
+                    engine = native_world::draw_ui(points, runs, static_cast<float>(r.w), static_cast<float>(r.h), 0, 0, r.w * r.s, r.h * r.s, true);
+                } else {
+                    engine = native_world::draw_ui(points, runs, FB_W, FB_H, v.x, v.y, v.w, v.h);
+                }
                 if (engine) {
                     engine_to = to;
                     continue;
@@ -1857,6 +1899,9 @@ size_t mrp_2d_clear_caches() {
         else glDeleteRenderbuffers(1, &id);
     }
     g_gl_rt_spare.clear();
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (!g_vk_rt_spare.empty()) native_world::ui_panels_gone();
+#endif
     for (auto& [k, im] : g_vk_rt_spare) vk::destroy_image(im);
     g_vk_rt_spare.clear();
     return n;
