@@ -77,6 +77,7 @@ struct UiPoint {
     float cell[4];  // (the first more than the third: none)
     uint32_t rgba;  // 0x80 = 1
     float depth;    // the window's, nearer is less (UiRun::tests_depth)
+    float over;     // one over its distance, its triangle's first 1
 };
 struct UiRun {  // triangles of one state
     uint32_t first = 0, count = 0;  // points

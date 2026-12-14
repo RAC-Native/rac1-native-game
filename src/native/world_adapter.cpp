@@ -2433,7 +2433,7 @@ bool draw_ui(const std::vector<UiPoint>& points, const std::vector<UiRun>& runs,
     for (size_t i = 0; i < points.size(); ++i) {
         const UiPoint& p = points[i];
         UiVertex& v = vertices[i];
-        v.at[0] = p.at[0], v.at[1] = p.at[1], v.uv[0] = p.uv[0], v.uv[1] = p.uv[1], v.rgba = p.rgba, v.depth = p.depth;
+        v.at[0] = p.at[0], v.at[1] = p.at[1], v.uv[0] = p.uv[0], v.uv[1] = p.uv[1], v.rgba = p.rgba, v.depth = p.depth, v.over = p.over;
         std::copy(std::begin(p.cell), std::end(p.cell), v.cell);
     }
     std::vector<EffectTexture> textures;

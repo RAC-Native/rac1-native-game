@@ -1505,11 +1505,13 @@ const char* engine_run(const Built& b, const Item& it, const std::set<int>& alph
     }
     for (uint32_t i = it.first; i < it.first + it.count; ++i) {
         const V& v = b.verts[i];
-        if (v.q != b.verts[it.first + (i - it.first) / 3 * 3].q) {  // (text and panels are flat)
+        const float q = b.verts[it.first + (i - it.first) / 3 * 3].q;
+        if (v.q != q && !(v.q > 0 && q > 0)) {
             points.resize(r.first);
-            return "in perspective";
+            return "behind the eye";
         }
         native_world::UiPoint p;
+        p.over = v.q == q ? 1.0f : v.q / q;  // (text and panels are flat)
         p.at[0] = v.x, p.at[1] = v.y, p.depth = v.d, p.uv[0] = v.s / v.q, p.uv[1] = v.t / v.q;
         p.cell[0] = v.c0, p.cell[1] = v.c1, p.cell[2] = v.c2, p.cell[3] = v.c3;
         const auto byte = [](float c, float unit) { return static_cast<uint32_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * unit)); };
