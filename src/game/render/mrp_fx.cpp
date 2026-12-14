@@ -2235,7 +2235,7 @@ struct EngineEffects {
 // orig: (host) `plain`: a picture the engine can draw. Not its to draw: particles of two passes, or some hidden (our rain and snow for them)
 EngineEffects engine_effects(const std::vector<gs::Primitive>& prims, size_t from, size_t to, bool plain) {
     EngineEffects e;
-    if (!plain || g_pass == 1 || !vk::is_active() || !native_world::drawing()) return e;
+    if (!plain || g_pass == 1 || !vk::is_active() || !native_world::drawing() || (mrp_lighting_active() && !native_world::lights())) return e;
     e.any = true;
     const gs::Primitive* first = nullptr;
     for (size_t pi = from; pi < to; ++pi) {

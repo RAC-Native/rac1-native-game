@@ -6292,20 +6292,31 @@ static void native_cast(int cascade, bool mobys) {
 // orig: (host) see mrp_lighting.h
 bool mrp_lighting_native_sun(native_world::Sun& out) {
     if (!mrp_lighting_active() || !vk::is_active()) return false;
+    const auto refused = [](const char* why) {  // (the frame's world and mobys are the game's then: said once for each reason)
+        static std::vector<const char*> said;
+        if (native_world::casting_wanted() || native_world::lights_wanted())
+            if (std::find(said.begin(), said.end(), why) == said.end()) {
+                said.push_back(why);
+                std::printf("[native world] frame %llu: the game draws with this lighting: %s\n", static_cast<unsigned long long>(g_sh.frame), why);
+            }
+        return false;
+    };
+    if (g_surface_detail > 0) return refused("the materials (Surface Detail)");  // (the reflections and the ray tracing come with them)
+    if (g_grass > 0) return refused("the grass");
     out = {};
     static std::vector<native_world::Sun::Point> points;
     points.clear();
     constexpr float kOne = 255.0f / 128.0f;  // (the receivers' colours: 1 = 255; the engine's: 1 = 0x80)
     for (int i = 0; i < g_sh.npts; ++i) {
         const glm::vec4 &p = g_sh.pt_pos[i], &c = g_sh.pt_col[i], &a = g_sh.pt_aim[i];
-        if (c.w >= 0.0f) return false;  // (it has a cube of shadows)
+        if (c.w >= 0.0f) return refused("a point light with shadows of its own");
         const bool aimed = a.w != 0.0f;
         points.push_back({{p.x, p.y, p.z}, p.w, {c.x * kOne, c.y * kOne, c.z * kOne}, g_sh.pt_down[i], {aimed ? a.x : 0, aimed ? a.y : 0, aimed ? a.z : 0},
                           aimed ? a.w - 2.0f : 0, i >= g_sh.ngame});
     }
     out.points = points.data(), out.point_count = static_cast<int>(points.size());
     const glm::vec4& k = g_sh.key;
-    if (g_sh.sun_k > 0.0f && !(k.x + k.y + k.z > 0.0f)) return false;  // (the receivers' other estimate, receiver_ubo: uShKey.w < 0)
+    if (g_sh.sun_k > 0.0f && !(k.x + k.y + k.z > 0.0f)) return refused("a sun with no key light");  // (the receivers' other estimate, receiver_ubo: uShKey.w < 0)
     for (int i = 0; i < 3; ++i) out.to_sun[i] = g_sh.sun[i], out.to_key[i] = g_sh.key_dir[i];
     for (int i = 0; i < 4; ++i) out.key[i] = k[i];
     out.weight = g_sh.sun_k, out.strength = static_cast<float>(g_shadow_strength) / 100.0f;

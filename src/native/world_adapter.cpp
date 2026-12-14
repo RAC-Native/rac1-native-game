@@ -2016,13 +2016,15 @@ void pick(const Live& l, const View& v) {
 }
 
 // orig: (host) see world_adapter.h
-bool lights() {
+bool lights_wanted() {
     static const bool on = [] {
         const char* e = std::getenv("RAC1_NATIVE_LIGHTING");
         return e != nullptr && std::atoi(e) != 0;
     }();
-    return on && g_sun.light.on;
+    return on;
 }
+// orig: (host) see world_adapter.h
+bool lights() { return lights_wanted() && g_sun.light.on; }
 // orig: (host) see world_adapter.h
 void set_glows(const std::vector<uint8_t>* slots, const float (*glows)[2]) {
     g_sun.glows.clear();

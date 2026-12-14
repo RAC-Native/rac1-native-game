@@ -216,6 +216,7 @@ bool draw_mobys(const Mobys& mobys, int x, int y, int w, int h, bool mark = fals
 // once a frame, before the first map and outside any target, after keep_colours(); false: the game casts this frame. The others draw
 // into the target in force, a cascade's map: what is past `cut` along the sun does not cast. `scissor`: x0 y0 x1 y1; `around`: a
 // sphere, only the mobys that reach into it; `within`: the same, how far from the camera a moby casts
+bool lights_wanted();  // (RAC1_NATIVE_LIGHTING=1, whatever this frame has)
 bool casting_wanted();
 bool begin_casting(const Mobys& mobys, const float view_proj[16], uint32_t fog_colour);
 bool cast_world(const Sun::Cascade& k, float cut);
