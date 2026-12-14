@@ -636,20 +636,24 @@ void lobby_view(MpLobbyView* out) {
     }
     put(out->help, sizeof out->help, help);
 }
-void lobby_press(int32_t row) {
+bool lobby_press(int32_t row) {
     Lobby& p = lobby();
     LobbyModel& l = *p.lobby;
     if (row == -2) {
         g_copy_code = l.is_host() && !l.code().empty();
-        return;
+        return false;
     }
     if (row == -1 || (row == 4 && !l.is_host() && l.state() == LobbyState::kRunning)) {  // (his own game starts: the page is done)
         p.room = false;
-        return;
+        return true;
     }
     if (row == 4) {
+        bool started = false;
         if (l.is_host()) {
-            const bool ok = room_start(p);
+            // (only from a row that leads into the game: the menus act on the same answer)
+            MpLobbyView v;
+            lobby_view(&v);
+            const bool ok = started = v.go && room_start(p);
             std::printf("[mp] the lobby: Start%s\n", ok ? "" : " refused");
         } else if (l.state() == LobbyState::kLobby) {
             bool ready = false;
@@ -658,11 +662,12 @@ void lobby_press(int32_t row) {
             std::printf("[mp] the lobby: %s\n", ready ? "not ready" : "ready");
         }
         std::fflush(stdout);
-        return;
+        return started;
     }
-    if (!l.is_host() || row < 0 || static_cast<size_t>(row) >= l.rows().size()) return;
+    if (!l.is_host() || row < 0 || static_cast<size_t>(row) >= l.rows().size()) return false;
     const LobbyRow r = l.rows()[static_cast<size_t>(row)];  // (a copy: the rows are made again by the removal)
     if (!r.host && !r.local) do_kick(r.member);
+    return false;
 }
 
 // ---- G4: the pause menu's Multiplayer page (src/game/enhance/mp_menu.cpp) ----

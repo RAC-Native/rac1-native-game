@@ -635,8 +635,8 @@ bool mp_menu_keys_draw(uint32_t w) {
     if (page_of_list(w) != P_KEYS || !g_built[P_KEYS] || !mp_menu_available()) return false;
     const uint32_t font = OV(0x001c3150);  // (the lists' font: 12 high)
     const int32_t width = lw(w + 0x20), step = lw(w + 0x24) / 6;
-    const uint64_t tex = effect_tex0(1);
     auto put = [&](int32_t x, int32_t y, uint64_t colour, uint32_t s, int32_t n) {
+        const uint64_t tex = effect_tex0(1);  // (asked inside the block: the texture's place is given there)
         text_colour_codes_off();
         text_draw(x + lw(OV(0x00160278)), y + lw(OV(0x0016027c)), 0x80000000ull, s, n, tex, font);
         text_draw(x, y, colour, s, n, tex, font);
@@ -742,8 +742,12 @@ bool mp_menu_choice(uint32_t w) {
         case P_LOBBY:
             if (sel == 4 && g_lobby_go != 0) {
                 std::printf("[mp] main menu: Start chosen\n");
-                g_hooks.lobby_press(4);
-                game_start_commit();
+                if (g_hooks.lobby_press(4)) {
+                    game_start_commit();
+                } else {  // (someone came in or is no longer ready since the row was made: the page stays)
+                    sw(entries_of(P_LOBBY) + 4 * 0xc + 4, 0);
+                    g_lobby_go = 0;
+                }
             } else {
                 g_hooks.lobby_press(sel);
             }
