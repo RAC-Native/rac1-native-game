@@ -33,6 +33,9 @@ What changed in each release. Releases are source only: you build the game with 
   song never starts and Veldin's music goes on (the zone that starts it sits on the wrong edge of the first arena; both
   PAL discs moved it). With the row on, the PAL zone is used.
 - **The credits show their pictures again** (#156): they were drawn as text on black, in OpenGL and Vulkan.
+- **Modern lighting: scenery at the edge of the screen is no longer lit twice** by an explosion's or a shot's light while the point
+  lights are drawn per pixel, and scenery that stands in view but that the game does not draw there (its area is not seen) casts
+  its shadow again.
 - **Vulkan: the terrain's points are placed exactly as the game's on AMD's Mesa driver (RADV).** The terrain's compute shader took
   its rounding from a fused multiply-add, which that driver makes a multiply and an add: nearly every vertex came out slightly
   off (hundredths of a unit at most in the ones looked at). It is now done with integers, the same on every GPU. OpenGL was right.

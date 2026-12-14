@@ -5161,6 +5161,7 @@ struct SceneWorker {
                         const rac1::prof::PartTimer part(rac1::prof::kPartSceneDecide);
                         // (the game's point lights per pixel instead; never before the level's colours were taken once)
                         const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+                        g_input.colours_frozen = freeze;
                         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
                             if (!freeze) resident_colours_update(g_rcols, colours);
                             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);
@@ -5366,6 +5367,7 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
         g_worker.start(chain_start, chain_end, g_level.reset_walker, kicks, true, scene_addrs(), colour_source(), build_threaded());
     } else {
         const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+        g_input.colours_frozen = freeze;
         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
             if (!freeze) resident_colours_update(g_rcols, colour_source());
             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);

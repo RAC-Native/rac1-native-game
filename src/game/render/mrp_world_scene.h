@@ -344,6 +344,9 @@ struct SceneInput {
     // the resident colours (mrp_world_static.h; updated before the build, not changed while it runs): the GPU path's
     // instances name their slot there when their colours' UNPACK came from the table
     const ResidentColours* colours = nullptr;
+    // the table kept from before the game's point lights (the modern lighting draws them per pixel): the clipping programs' draws,
+    // which read VU1 memory's colours - the game's lights in them - take the table's too (else lit twice at the screen's edge)
+    bool colours_frozen = false;
     // (stage 2) the frame's ties / shrubs made by the host (mrp_world_static.h): for a pass it covers (`stat->on`), the
     // chain's own draws in that pass's range are decoded (their effects on the VU state kept) but not drawn, and these are drawn at
     // the range's end. `stat_check` (RAC1_MRPW_STATIC_CHECK=1): nothing replaced; the walker's tie / shrub draws compared with them
