@@ -3,3 +3,6 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.bat text eol=crlf
+# The commit a source zip was made from: git archive (GitHub's "Download ZIP" and release zips) writes it in this file
+# (tools/setup.py: the engine commit to fetch, a zip having no submodule).
+tools/source-commit.txt export-subst

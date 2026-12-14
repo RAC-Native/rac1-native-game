@@ -78,8 +78,8 @@ sudo pacman -S --needed cmake base-devel pkgconf mesa libx11 libxrandr libxinera
 
    On the branch `native/1.0` (the work toward 1.0, on the shared engine) clone with the engine too:
    `git clone -b native/1.0 --recurse-submodules https://github.com/RAC-Native/rac1-native-game.git`. The setup keeps
-   `engine/` at the commit the branch pins (`git submodule update --init` at each run) and stops when it cannot; a zip
-   download has no `engine/` and does not build on that branch. See [The shared engine](engine.md#getting-it-updating-it).
+   `engine/` at the commit the branch pins (`git submodule update --init` at each run; in a zip download, which has no
+   `engine/`, it downloads that commit from GitHub) and stops when it cannot. See [The shared engine](engine.md#getting-it-updating-it).
 
 2. **Put your disc image in `assets/iso/` and run the setup:**
 

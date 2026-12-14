@@ -13,8 +13,8 @@
 > shorter frame in the widened view; 0.8.2 brings Windows and arena fixes (0.8.3: a Windows hotfix). See [Status](docs/status.md).
 
 **This branch, `native/1.0`,** is the work toward 1.0: the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
-the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; a zip download has
-no engine). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
+the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download
+the setup fetches it). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
 engine now; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md). The releases
 (0.8.x) are built from `main`, without the engine.
 
