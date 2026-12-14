@@ -1994,7 +1994,7 @@ bool rails_meshes(const std::vector<LevelTxt::Rail>& rails, const std::vector<Ob
     return true;
 }
 
-// ---- the level's own sounds: one 989snd sound bank (the format of the game's own banks, third_party/989snd's loader) ----
+// ---- the level's own sounds: one 989snd sound bank (the format of the game's own banks, engine/src/rac/sound/989snd's loader) ----
 // a sound's samples, mono, and their rate
 struct Pcm {
     std::vector<int16_t> s;

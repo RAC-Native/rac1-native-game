@@ -8,8 +8,8 @@ rac1-native is built on the public work of others. Thank you.
 the native PC port of the Jak and Daxter games.
 
 - Its reimplementation of the **989snd** sound driver, by Ziemas and the OpenGOAL team, runs this
-  port's sound: `third_party/989snd`, taken from jak-project's `game/sound/989snd` and `game/sound/common`
-  at commit `efb21c3e`, ISC licence, with the changes listed in `third_party/989snd/README.md`.
+  port's sound: `engine/src/rac/sound/989snd`, taken from jak-project's `game/sound/989snd` and `game/sound/common`
+  at commit `efb21c3e`, ISC licence, with the changes listed in `engine/src/rac/sound/989snd/README.md`.
 - The GS local-memory layout tables in `runtime/gs/gs_emu.cpp` are as OpenGOAL's
   `common/texture/texture_conversion.h` has them (ISC licence).
 - The approach itself: porting a PS2 game's code to readable native code, and drawing its 3D with a

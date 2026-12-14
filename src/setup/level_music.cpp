@@ -208,7 +208,7 @@ std::vector<float> resample(const std::vector<float>& in, size_t n_out, bool per
     return out;
 }
 
-// ---- PS-ADPCM, as the SPU2 decodes it (third_party/989snd's Voice::DecodeSamples): 16-byte blocks of 28 samples, each
+// ---- PS-ADPCM, as the SPU2 decodes it (engine/src/rac/sound/989snd's Voice::DecodeSamples): 16-byte blocks of 28 samples, each
 // the filter and shift of least error. `independent_first`: the first block's filter 0 (it does not use the samples
 // before it: a loop's start sounds the same after the loop's end as after an intro). `loop`: the first block marks the
 // loop's start, the last its end (and repeat), else the last ends the voice (the streams set their own flags). ----

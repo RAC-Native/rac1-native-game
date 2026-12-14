@@ -99,7 +99,7 @@ HOST_AREAS = [
     ("Sound: 989snd",
      "the 989snd driver on the IOP (989snd.irx) and its streams; the EE client (0x12da28 .., `snd_*`) is ported",
      ["src/game/lib/snd989.cpp", "runtime/iop/snd989_iop.cpp", "runtime/iop/snd989_stream.cpp",
-      "third_party/989snd/", "src/host/audio_out.cpp"],
+      "engine/src/rac/sound/989snd/", "src/host/audio_out.cpp"],
      "OpenGOAL's reimplementation of the driver mixes the voices; miniaudio plays them",
      "the client's ports by their batches; the driver by listening (docs/audio.md)"),
     ("The disc: libcdvd",

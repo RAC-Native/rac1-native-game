@@ -35,7 +35,7 @@ lines (`dialog_play`).
 
 `runtime/sif/sif_rpc.cpp` runs the SIF calls synchronously against servers written on the host side.
 `runtime/iop/snd989_iop.cpp` registers the two sound servers and runs them on **OpenGOAL's 989snd**
-(`third_party/989snd`, from the [jak-project](https://github.com/open-goal/jak-project), ISC licence,
+(the engine's `rac::sound`, `engine/src/rac/sound/989snd`, from the [jak-project](https://github.com/open-goal/jak-project), ISC licence,
 adapted as listed in its README). It loads the level's sound banks into IOP memory, plays, stops and
 changes sounds, and answers the game's queries ("is this sound still playing?"). As in the PS2's
 driver, a sound id the bank does not have plays nothing (the game asks for some: on Quartu the
@@ -127,7 +127,8 @@ The port therefore runs **two copies** of the driver
 ([Decisions](decisions.md#13-the-iops-sound-runs-twice), still a proposal, on by default):
 
 - **The game's IOP** answers the game's calls and holds the state the game reads. Its output is not
-  played.
+  played, so with the mirror on it is not mixed either: `snd989_iop_advance` lets its sounds go by (their place in the
+  sample, their envelope, their end), a fifth of the work. `RAC1_IOP_UNHEARD=0` makes the mix all the same.
 - **The mirror** is a second 989snd player on the host's audio thread (`iop_loop` in
   `src/host/audio_out.cpp`). The game's IOP records every command with its reply, every bank loaded
   and every vsync; the mirror replays them in order, and what it renders is what you hear. While the

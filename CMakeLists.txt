@@ -80,11 +80,10 @@ endif()
 find_package(OpenGL REQUIRED)
 
 # ---- third-party libraries (THIRD_PARTY_NOTICES.md) ----
-# kept in third_party/: glad (a generated loader), 989snd (OpenGOAL's, adapted), gamecontrollerdb (data), stb_vorbis
+# kept in third_party/: glad (a generated loader), gamecontrollerdb (data), stb_vorbis
 # (the level composer's Ogg Vorbis decoder)
 add_subdirectory(third_party/glad EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/stb_vorbis EXCLUDE_FROM_ALL)
-add_subdirectory(third_party/989snd)
 # downloaded at configure time: GLFW, GLM, Dear ImGui, TinyGLTF, miniaudio
 include(cmake/dependencies.cmake)
 
@@ -102,7 +101,7 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify sound ps2 content edit)  # (sound: opengoal_989snd)
 if(NOT APPLE)  # (the engine's native world renderer, RAC1_NATIVE_WORLD=check: src/native/world_adapter.h)
     list(APPEND RAC_GAME_MODULES scene)
     set(RAC_KNOB_VK_GPU_DEVICE 1)

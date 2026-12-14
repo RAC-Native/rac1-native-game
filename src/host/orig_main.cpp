@@ -366,7 +366,18 @@ void vsync_passed() {
     static float fpcm[800 * 2], fmulti[800 * 8];
     float* const fp = hp ? fpcm : nullptr;
     float* const fmp = hp && mp != nullptr ? fmulti : nullptr;
-    snd989_iop_render(pcm, 800, mp, multi_ch, fp, fmp);
+    // (the mirror is what is heard: the game's IOP answers the game and makes no mix, unless something compares or keeps it)
+    static const bool compared = std::getenv("RAC1_IOP_VERIFY") != nullptr;
+    static const int unheard = [] {  // (RAC1_IOP_UNHEARD, testing: 0 it mixes all the same, 1 it never does)
+        const char* e = std::getenv("RAC1_IOP_UNHEARD");
+        return e == nullptr ? -1 : std::atoi(e);
+    }();
+    if (unheard < 0 ? snd989_mirror_enabled() && g_audio_dump == nullptr && !g_mirror_test && !compared : unheard != 0) {
+        std::memset(pcm, 0, sizeof pcm);
+        snd989_iop_advance(800);
+    } else {
+        snd989_iop_render(pcm, 800, mp, multi_ch, fp, fmp);
+    }
     float movie_gl = 1.0f, movie_gr = 1.0f;
     snd989_movie_gain(movie_gl, movie_gr);  // (the IRX's volumes of the movie's voices, not unity)
     int16_t movie[800 * 2];
