@@ -393,7 +393,7 @@ if(NOT APPLE AND RAC1_GLSLC AND _rac1_glslc_name STREQUAL "glslc")
         set(_src ${_rac1_nw_engine}/src/rac/scene/shaders/${source})
         set(_out ${_rac1_nw_dir}/native_world/${out}.inc)
         add_custom_command(OUTPUT ${_out} COMMAND ${RAC1_GLSLC} --target-env=vulkan1.2 -O -mfmt=num ${_defs} ${_src} -o ${_out}
-                           DEPENDS ${_src} ${_rac1_nw_engine}/src/rac/scene/shaders/light.glsl ${_rac1_nw_engine}/src/rac/scene/shaders/sun.glsl COMMENT "Native world shader ${out}" VERBATIM)
+                           DEPENDS ${_src} ${_rac1_nw_engine}/src/rac/scene/shaders/light.glsl ${_rac1_nw_engine}/src/rac/scene/shaders/sun.glsl ${_rac1_nw_engine}/src/rac/scene/shaders/points.glsl COMMENT "Native world shader ${out}" VERBATIM)
         set(_rac1_nw_incs ${_rac1_nw_incs} ${_out} PARENT_SCOPE)
     endfunction()
     rac1_native_shader(world.vert world.vert)

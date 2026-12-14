@@ -1254,6 +1254,16 @@ bool mrp_lighting_points_freeze() {
     return young;
 }
 
+// orig: (host) see mrp_lighting.h
+bool mrp_lighting_points_frozen() {
+    if (g_modern_shadows == 0 || g_modern_points == 0) return false;
+    for (uint32_t i = 0; i < 8; ++i) {
+        const uint32_t id = draw_lwu(OV(0x001804c0u) + i * 0x30 + 0x10);
+        if (id != 0 && (id != g_slot_id[i] || g_freeze_calls + 1 - g_slot_since[i] < kOldLight)) return true;
+    }
+    return false;
+}
+
 // ---- ambient occlusion -----------------------------------------------------------------------------------------------
 //
 // Screen space, from the 3D's depth alone: the framebuffer's depth copied (a blit into a texture of its format), per pixel its world
@@ -6235,9 +6245,34 @@ void refl_bind_vk(uint64_t pipe_layout, int kind) {
 }  // namespace
 
 // orig: (host) see mrp_lighting.h
+bool mrp_lighting_native_glows(float out[256][2]) {
+    static_assert(kEmissivePreviewSlot == 255);
+    std::memset(out, 0, 256 * sizeof out[0]);
+    if (g_emissive == 0) return false;
+    bool any = false;
+    for (size_t i = 0; i < std::min<size_t>(g_emissive_list.size(), kEmissiveSlots); ++i) {
+        const EmissiveSurface& e = g_emissive_list[i];
+        if (e.type == MAT_EMISSIVE) out[i + 1][0] = e.strength, out[i + 1][1] = e.threshold;
+        else if (g_surface_detail == 0 && e.type != MAT_LAVA) out[i + 1][0] = e.glow, out[i + 1][1] = e.glow_threshold;
+        any |= out[i + 1][0] > 0.0f;
+    }
+    return any;
+}
+// orig: (host) see mrp_lighting.h
 bool mrp_lighting_native_sun(native_world::Sun& out) {
     if (!mrp_lighting_active() || !vk::is_active()) return false;
     out = {};
+    static std::vector<native_world::Sun::Point> points;
+    points.clear();
+    constexpr float kOne = 255.0f / 128.0f;  // (the receivers' colours: 1 = 255; the engine's: 1 = 0x80)
+    for (int i = 0; i < g_sh.npts; ++i) {
+        const glm::vec4 &p = g_sh.pt_pos[i], &c = g_sh.pt_col[i], &a = g_sh.pt_aim[i];
+        if (c.w >= 0.0f) return false;  // (it has a cube of shadows)
+        const bool aimed = a.w != 0.0f;
+        points.push_back({{p.x, p.y, p.z}, p.w, {c.x * kOne, c.y * kOne, c.z * kOne}, g_sh.pt_down[i], {aimed ? a.x : 0, aimed ? a.y : 0, aimed ? a.z : 0},
+                          aimed ? a.w - 2.0f : 0, i >= g_sh.ngame});
+    }
+    out.points = points.data(), out.point_count = static_cast<int>(points.size());
     const glm::vec4& k = g_sh.key;
     if (g_sh.sun_k > 0.0f && !(k.x + k.y + k.z > 0.0f)) return false;  // (the receivers' other estimate, receiver_ubo: uShKey.w < 0)
     for (int i = 0; i < 3; ++i) out.to_sun[i] = g_sh.sun[i], out.to_key[i] = g_sh.key_dir[i];

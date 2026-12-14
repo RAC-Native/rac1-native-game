@@ -32,7 +32,8 @@ void check(int w, int h, const float view_proj[16], uint32_t fog_colour, const s
 bool drawing();
 // orig: (host) each game frame, on the host's thread while the game's state is frozen: the level read when it changed, else its colours,
 // wind and fog
-void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level);
+// `keep_colours`: the world's stay as they were read (a light of the game's is lit per pixel meanwhile)
+void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level, bool keep_colours);
 // orig: (host) whether the world of this frame is the engine's to draw (its buffers made if they are not: the GPU waited for)
 bool ready();
 // orig: (host) whether draw() of this frame draws the sky too (its buffers made if they are not): the game's is not to be drawn
@@ -49,12 +50,21 @@ struct Sun {
         float to_map[16], texel, part;
     } cascades[3];
     int cascade_count;
+    struct Point {  // rac/facade/scene.h's PointLight
+        float at[3], radius, colour[3], down, aim[3], cone;
+        bool on_objects;
+    };
+    const Point* points;  // until the next set_sun
+    int point_count;
     const void* map;  // the cascades' rac::vk::GpuImage, kept by its owner, whose layout it follows
 };
 // orig: (host) before the frame's world is drawn or checked; null: the original's lighting
 void set_sun(const Sun* sun);
-// orig: (host) whether the engine draws the world and the mobys of this frame lit by it: RAC1_NATIVE_LIGHTING=1. Testing: the point
-// lights per pixel, what glows, the materials, the grass and the mobys' mark for the occlusion are not the engine's yet, so left out
+// orig: (host) after set_sun: what of the world shines by itself. `slots`: by table (tfrag, tie, shrub) and texture, its slot in `glows`
+// (0 none), each a strength and the brightness it starts from; null: nothing does
+void set_glows(const std::vector<uint8_t>* slots, const float (*glows)[2]);
+// orig: (host) whether the engine draws the world and the mobys of this frame lit by it: RAC1_NATIVE_LIGHTING=1. Testing: the
+// materials, the grass and the mobys' mark for the occlusion are not the engine's yet, so left out
 bool lights();
 
 // ---- the effects (src/native/effect_reader.h): the particles, the quads (glows, beams, decals), the sparkles ----
@@ -161,6 +171,7 @@ struct MobyRun {  // triangles of one texture
     bool repeat_u = false, repeat_v = false, linear = true;
     bool texture_alpha = true;  // (TCC)
     bool tinted = false;
+    float glow[2] = {};         // what shines by itself (Glows): strength, from which brightness
     uint32_t function = 0;      // (TFX: 0 modulate)
     uint32_t levels = 4;        // how many of the texture's mips are its own (MXL + 1)
 };

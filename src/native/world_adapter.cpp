@@ -188,6 +188,7 @@ struct Tex {
 struct TexArray {
     uint32_t w = 0, h = 0;
     std::vector<std::pair<int, size_t>> textures;  // (table, index) per layer
+    std::vector<Glow> glows;                       // (the mobys') per layer
     gpu::Image* image = nullptr;
 };
 
@@ -243,7 +244,7 @@ struct Builder {
                 const mrp::Texture& t = from[i];
                 if (!whole(t)) continue;
                 const auto [it, fresh] = by_size.insert({{t.width, t.height}, static_cast<int>(arrays.size())});
-                if (fresh) arrays.push_back({t.width, t.height, {}, nullptr});
+                if (fresh) arrays.push_back({t.width, t.height, {}, {}, nullptr});
                 TexArray& a = arrays[static_cast<size_t>(it->second)];
                 tex[k][i] = {it->second, static_cast<uint32_t>(a.textures.size()), opaque(t)};
                 a.textures.push_back({k, i});
@@ -540,6 +541,9 @@ struct Gpu {
 // The enhanced lighting's sun this frame (set_sun), and its cascades' image as the engine's
 struct LiveSun {
     SunLight light;
+    std::vector<PointLight> points;
+    std::vector<uint8_t> slots[3];  // (set_glows)
+    std::vector<Glow> glows;
     const evk::GpuImage* map = nullptr;
     VkImageView view = VK_NULL_HANDLE;  // of the image wrapped, and its size: the game makes another when its quality changes
     uint32_t size = 0;
@@ -547,7 +551,7 @@ struct LiveSun {
 } g_sun;
 // What a renderer of the world's is given after its begin_frame
 template <class R>
-void give_sun(R& r) {
+void give_sun(R& r, const std::vector<Glow>& glows) {
     if (!g_sun.light.on) return;
     if (g_sun.map != nullptr && (g_sun.map->view != g_sun.view || g_sun.map->width != g_sun.size)) {
         if (g_sun.image != nullptr) g_gpu.device->destroy(g_sun.image);
@@ -555,7 +559,31 @@ void give_sun(R& r) {
         g_sun.image = g_gpu.device->wrap_image(gpu::ImageKind::DepthLayers, g_sun.map->width, g_sun.map->height, &shared);
         g_sun.view = g_sun.map->view, g_sun.size = g_sun.map->width;
     }
-    r.set_light(g_sun.light, kLitFirst, g_sun.map != nullptr ? g_sun.image : nullptr);
+    r.set_light(g_sun.light, kLitFirst, g_sun.map != nullptr ? g_sun.image : nullptr, g_sun.points, glows);
+}
+// Where each array's layers start among the glows, one a layer, an array after another
+std::vector<uint32_t> first_glows(const std::vector<TexArray>& arrays) {
+    std::vector<uint32_t> first;
+    uint32_t n = 0;
+    for (const TexArray& a : arrays) first.push_back(n), n += static_cast<uint32_t>(a.textures.size());
+    return first;
+}
+// (none shines: an empty list)
+std::vector<Glow> glows_of(const std::vector<TexArray>& arrays, bool mobys) {
+    std::vector<Glow> all;
+    if (!g_sun.light.on || (!mobys && g_sun.glows.empty())) return all;
+    bool any = false;
+    for (const TexArray& a : arrays)
+        for (size_t l = 0; l < a.textures.size(); ++l) {
+            const auto& [table, index] = a.textures[l];
+            Glow g;
+            if (mobys) g = a.glows[l];
+            else if (table >= 0 && table < 3 && index < g_sun.slots[table].size()) g = g_sun.glows[g_sun.slots[table][index]];
+            any |= g.strength > 0;
+            all.push_back(g);
+        }
+    if (!any) all.clear();
+    return all;
 }
 
 // A texture's mips as R G B A with 255 = 1 for its alpha, added to `out`
@@ -1156,8 +1184,9 @@ std::string account(size_t seen, const WorldRenderer::Stats& s) {
 
 std::vector<Texture> textures_of(const Capture& c) {
     std::vector<Texture> textures;
+    const std::vector<uint32_t> first = first_glows(c.mesh.arrays);
     for (const auto& [array, clamp] : c.mesh.textures)
-        textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}});
+        textures.push_back({c.mesh.arrays[static_cast<size_t>(array)].image, {1, 1, static_cast<uint8_t>(clamp & 1), static_cast<uint8_t>(clamp >> 1 & 1)}, first[static_cast<size_t>(array)]});
     return textures;
 }
 void drop_textures(Capture& c) {
@@ -1202,7 +1231,7 @@ bool engine_picture(Capture& c, int w, int h, const View& view, Shot& out, std::
     const bool ok = picture(w, h, [&] {
         return in_game({0, 0, w, h}, 0, true, [&] {
             g_gpu.renderer->begin_frame(0, {}, c.wind);
-            give_sun(*g_gpu.renderer);
+            give_sun(*g_gpu.renderer, glows_of(c.mesh.arrays, false));
             return true;
         }, [&] { return g_gpu.renderer->draw(view, list); });
     }, out);
@@ -1258,7 +1287,7 @@ struct Last {  // the last world checked: the mobys of the same frame take its c
 // ---- the mobys ----
 struct MobyMeshes {
     std::vector<TexArray> arrays;                // (textures: (0, index); index -1: white; + kNoAlpha: its alpha left out)
-    std::map<std::pair<int, bool>, Tex> tex;     // by level texture, with its alpha or not
+    std::map<std::tuple<int, bool, float, float>, Tex> tex;  // by level texture, with its alpha or not, its glow
     std::map<std::tuple<int, int, int, int>, uint16_t> texture_of;
     std::vector<std::tuple<int, int, int, int>> textures;  // (array, clamp u, clamp v, linear)
     std::vector<ObjectVertex> vertices;
@@ -1270,15 +1299,16 @@ struct MobyMeshes {
 };
 constexpr int kNoAlpha = 1 << 20;
 
-Tex moby_texture(MobyMeshes& m, const std::vector<mrp::Texture>& all, int index, bool alpha) {
+Tex moby_texture(MobyMeshes& m, const std::vector<mrp::Texture>& all, int index, bool alpha, const Glow& glow) {
     if (index >= 0 && (static_cast<size_t>(index) >= all.size() || !whole(all[static_cast<size_t>(index)]))) index = -1;
     if (index < 0) alpha = true;
-    const auto [it, fresh] = m.tex.insert({{index, alpha}, Tex{}});
+    const auto [it, fresh] = m.tex.insert({{index, alpha, glow.strength, glow.from}, Tex{}});
     if (!fresh) return it->second;
     const uint32_t w = index < 0 ? 8 : all[static_cast<size_t>(index)].width, h = index < 0 ? 8 : all[static_cast<size_t>(index)].height;
     size_t a = 0;
     while (a < m.arrays.size() && (m.arrays[a].w != w || m.arrays[a].h != h || m.arrays[a].image != nullptr)) ++a;  // (one already made takes no more layers)
-    if (a == m.arrays.size()) m.arrays.push_back({w, h, {}, nullptr});
+    if (a == m.arrays.size()) m.arrays.push_back({w, h, {}, {}, nullptr});
+    m.arrays[a].glows.push_back(glow);
     it->second = {static_cast<int>(a), static_cast<uint32_t>(m.arrays[a].textures.size()), index < 0 || !alpha || opaque(all[static_cast<size_t>(index)])};
     m.arrays[a].textures.push_back({alpha ? 0 : kNoAlpha, static_cast<size_t>(static_cast<int64_t>(index))});
     return it->second;
@@ -1292,7 +1322,7 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex
     std::map<std::pair<uint16_t, bool>, Part> parts;
     std::map<std::tuple<uint32_t, uint32_t>, uint32_t> seen;
     for (const MobyRun& r : mb.runs) {
-        const Tex t = moby_texture(m, *in.textures, r.texture, r.texture_alpha);
+        const Tex t = moby_texture(m, *in.textures, r.texture, r.texture_alpha, {r.glow[0], r.glow[1]});
         if (r.function != 0) ++m.functions;
         if (const auto [l, first] = m.levels.insert({r.texture, r.levels}); !first) l->second = std::min(l->second, r.levels);
         const std::tuple<int, int, int, int> key{t.array, r.repeat_u ? 0 : 1, r.repeat_v ? 0 : 1, r.linear ? 1 : 0};
@@ -1348,7 +1378,7 @@ uint32_t moby_model(MobyMeshes& m, const Mobys& in, const std::vector<MobyVertex
 
 bool same_runs(const std::vector<MobyRun>& a, const std::vector<MobyRun>& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const MobyRun& x, const MobyRun& y) {
-        return x.first_index == y.first_index && x.count == y.count && x.texture == y.texture && x.tinted == y.tinted;
+        return x.first_index == y.first_index && x.count == y.count && x.texture == y.texture && x.tinted == y.tinted && x.glow[0] == y.glow[0] && x.glow[1] == y.glow[1];
     });
 }
 
@@ -1375,8 +1405,9 @@ bool moby_images(MobyMeshes& m, const std::vector<mrp::Texture>& all) {
 }
 bool load_mobys(ObjectRenderer& r, const MobyMeshes& m, std::string& error) {
     std::vector<Texture> textures;
+    const std::vector<uint32_t> first = first_glows(m.arrays);
     for (const auto& [array, cu, cv, linear] : m.textures)
-        textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv)}});
+        textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv)}, first[static_cast<size_t>(array)]});
     return r.load({m.vertices, m.indices, m.ranges, m.models, textures}, error);
 }
 std::vector<Placement> moby_joints(const Mobys& in) {
@@ -1585,7 +1616,7 @@ bool drawing() {
 }
 
 // orig: (host) see world_adapter.h
-void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
+void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level, bool keep_colours) {
     const auto start = std::chrono::steady_clock::now();
     Live& l = g_live;
     g_outside = 0;
@@ -1609,7 +1640,7 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
                         static_cast<unsigned long long>(++l.rebuilds), l.cap.instances.size(), ms_since(start));
     } else if (l.cap.ready) {
         read_frame(l.cap);
-        read_colours(l);
+        if (!keep_colours) read_colours(l);  // (a light lit per pixel: not in the colours too)
     }
     update_sky();
     update_effects();
@@ -1711,9 +1742,18 @@ bool lights() {
     return on && g_sun.light.on;
 }
 // orig: (host) see world_adapter.h
+void set_glows(const std::vector<uint8_t>* slots, const float (*glows)[2]) {
+    g_sun.glows.clear();
+    if (slots == nullptr) return;
+    for (int t = 0; t < 3; ++t) g_sun.slots[t] = slots[t];
+    for (int i = 0; i < 256; ++i) g_sun.glows.push_back({glows[i][0], glows[i][1]});
+}
+// orig: (host) see world_adapter.h
 void set_sun(const Sun* s) {
     SunLight& l = g_sun.light = {};
     g_sun.map = nullptr;
+    g_sun.points.clear();
+    g_sun.glows.clear();
     if (s == nullptr) return;
     l.on = true;
     l.to_sun = {s->to_sun[0], s->to_sun[1], s->to_sun[2]}, l.to_key = {s->to_key[0], s->to_key[1], s->to_key[2]};
@@ -1725,6 +1765,8 @@ void set_sun(const Sun* s) {
         l.cascades[k].texel = s->cascades[k].texel, l.cascades[k].part = s->cascades[k].part;
     }
     g_sun.map = static_cast<const evk::GpuImage*>(s->map);
+    for (const Sun::Point& p : std::span<const Sun::Point>(s->points, static_cast<size_t>(s->point_count)))
+        g_sun.points.push_back({{p.at[0], p.at[1], p.at[2]}, p.radius, {p.colour[0], p.colour[1], p.colour[2]}, p.down, {p.aim[0], p.aim[1], p.aim[2]}, p.cone, p.on_objects});
 }
 
 // orig: (host) see world_adapter.h
@@ -1748,7 +1790,7 @@ bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_co
     l.drawn = evk::frame_number();
     const bool ok = in_game({x, y, w, h}, slot, first_of_frame(), [&] {
         g_gpu.renderer->begin_frame(slot, relit, l.cap.wind);
-        give_sun(*g_gpu.renderer);
+        give_sun(*g_gpu.renderer, glows_of(l.cap.mesh.arrays, false));
         return !g_sky.loaded || g_gpu.sky->begin_frame(slot, {g_sky.frame.parts, g_sky.frame.sprites});
     }, [&] { return g_gpu.renderer->draw(view, l.list, [&] { return !g_sky.loaded || g_gpu.sky->draw(view); }); });
     l.ms_draw += ms_since(start);
@@ -1839,7 +1881,7 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
         cull_objects(objects, g_last.view, list);
         ok = load_mobys(*g_gpu.objects, m, note) &&
              picture(w, h, [&] {
-                 return in_game({0, 0, w, h}, 0, true, [&] { return g_gpu.objects->begin_frame(0, objects, joints) && (give_sun(*g_gpu.objects), true); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
+                 return in_game({0, 0, w, h}, 0, true, [&] { return g_gpu.objects->begin_frame(0, objects, joints) && (give_sun(*g_gpu.objects, glows_of(m.arrays, true)), true); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
              }, engine);
         if (ok) {
             char line[240];
@@ -1940,7 +1982,7 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
     for (uint32_t& i : l.list[1].items) i += static_cast<uint32_t>(first);
     l.at = {x, y, w, h};
     l.slot = static_cast<int>(evk::frame_index());
-    const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.objects->begin_frame(l.slot, l.objects, l.joints) && (give_sun(*g_gpu.objects), true); },
+    const bool ok = in_game(l.at, l.slot, false, [&] { return g_gpu.objects->begin_frame(l.slot, l.objects, l.joints) && (give_sun(*g_gpu.objects, glows_of(l.meshes.arrays, true)), true); },
                             [&] { return g_gpu.objects->draw(g_live.view_mobys, l.list[0]); });
     if (!ok) l.list[1] = ObjectList{};
     l.ms += ms_since(start);

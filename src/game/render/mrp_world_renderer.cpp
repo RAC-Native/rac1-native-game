@@ -5276,7 +5276,7 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
     if (!g_level.loaded) return;
 #ifdef RAC1_HAS_NATIVE_WORLD
     if (native_world::wanted()) native_world::capture(*g_level.world, g_level.tex, g_level.id);  // (RAC1_NATIVE_WORLD=check)
-    if (native_world::drawing()) native_world::update(*g_level.world, g_level.tex, g_level.id);  // (RAC1_NATIVE_WORLD=draw)
+    if (native_world::drawing()) native_world::update(*g_level.world, g_level.tex, g_level.id, mrp_lighting_points_frozen());  // (RAC1_NATIVE_WORLD=draw)
 #endif
     g_t_begin = now_ms();
     if (mrp_rt_active()) {  // (Water Reflections (RT): the zones' mask - the ray tracing's partitions by zone cell, mrp_rt.h)
@@ -5542,7 +5542,10 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
     };
     if (native_world::captured() || native_world::drawing()) {
         native_world::Sun sun;
-        native_world::set_sun(mrp_lighting_native_sun(sun) ? &sun : nullptr);
+        const bool lit = mrp_lighting_native_sun(sun);
+        native_world::set_sun(lit ? &sun : nullptr);
+        static float glows[256][2];
+        native_world::set_glows(lit && g_emis_frame && mrp_lighting_native_glows(glows) ? g_emis.slot : nullptr, glows);
     }
     if (native_world::captured() && vp != nullptr) {  // (RAC1_NATIVE_WORLD=check: pictures of their own, the frame as it would be)
         float m[16];

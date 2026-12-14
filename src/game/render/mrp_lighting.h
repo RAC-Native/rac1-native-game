@@ -348,12 +348,17 @@ extern int g_point_shadows;
 // orig: (host) true when the world's resident lit colours must not take the game's relighting now: the modern point
 // lights on and one of the game's lights active (its per-vertex term would count twice); read on the scene's worker (EE memory)
 bool mrp_lighting_points_freeze();
+// orig: (host) what it will say this frame, the lights' ages left as they are (the scene's worker idle)
+bool mrp_lighting_points_frozen();
 
 // orig: (host) true when this frame gets the modern shadows: on, the MRP world and mobys drawn in the world's projection
 bool mrp_lighting_active();
 // orig: (host) this frame's sun and cascades for the engine's renderers (src/native/world_adapter.h). False: not while this lighting
-// is off, on OpenGL, or where the game's key light is not known
+// is off, on OpenGL, where the game's key light is not known, or with the point lights' shadows on (RAC1_POINT_SHADOWS: not the engine's)
 bool mrp_lighting_native_sun(native_world::Sun& out);
+// orig: (host) what the emissive surfaces' slots (uEmis) mean to it: each a strength and the brightness it starts from; a material with
+// Surface Detail on none, its glow is sh_material's. False: nothing shines
+bool mrp_lighting_native_glows(float out[256][2]);
 // orig: (host) at the start of a host frame's draw: no shadows until the frame's shadow pass ran
 void mrp_lighting_frame_begin();
 // orig: (host) the frame's shadow maps: the cascades fitted to the view, the world's and the mobys' casters drawn into them (call
