@@ -23,6 +23,7 @@
 // menu's "Game update on its own thread" is turned off) and the game's speed is 1. Close the debug menu while playing:
 // with "pause when open" it holds the frames on this machine, and so on every machine.
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,12 @@ void net_play_start(rac::net::Session& session, NetDriver driver, bool drop_in =
                     bool synced = false);
 void net_play_stop();
 bool net_play_active();
+// this machine's game frames go with other machines' (lockstep: co-op, or a free game's room): a change of the game's memory
+// that does not come from the players' inputs parts the worlds
+bool net_play_lockstep();
+// such a change asked by a debug tool (docs/multi-hero-n.md 25): made by the host at a tick where every guest is then given
+// its state again; a guest's is refused. false: no such play, the caller makes it itself. `f` runs on the game's thread
+bool net_play_change(std::function<void()> f);
 // docs/multiplayer-menus.md U2: a guest whose host is on another level goes there by itself (RAC1_NET_TRAVEL=0: off, it
 // is told to go there first). At the start the host asks it to try again and it asks once there; a drop-in newcomer is
 // refused (the running game is not held for its load): it leaves the session, goes there, and the lobby joins again.
@@ -103,6 +110,7 @@ enum class NetWord : uint8_t {
 };
 struct NetPlayStatus {
     bool active = false;       // a play started (any phase but off)
+    uint32_t resyncs = 0;      // the times the host's state was given again (this machine's worlds had parted, or a tool's change)
     std::string phase;         // its phase's name
     std::string message;       // the last word for the player (a wait, a refusal, a failure)
     NetWord word = NetWord::kNone;  // the same, for the page's own words (NetWord)

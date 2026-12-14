@@ -1301,6 +1301,12 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     {  // what is said over the game, and the room's pages with this frame's buttons
         const NetPlayStatus ps = net_play_status();
         banners_step(*lobby().lobby);
+        {  // (out of sync, and the host's state given again: said, as everyone may see things jump)
+            static uint32_t seen = 0;
+            const uint32_t now = net_play_status().resyncs;
+            if (now > seen) g_banners.push_back({txt(Txt::kBannerResync), steady_ms() + 4000});
+            seen = now;
+        }
         Overlay o;
         const bool page = (g_room_pause || g_vendor_open) && !g_open;
         const bool idle = g_room_pause || g_vendor_open;

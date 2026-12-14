@@ -3594,6 +3594,16 @@ void projection_of_player_1() {
             break;
         }
 }
+// The fog of the player in place (under water the water's) into the projection block, for a drawing and after it: the block
+// alone kept player 1's, so another player's screen went under water with him (Daino, 14/12; 24's fix had made it
+// so). Not 0x15f458, the Visibomb's word, which fog_setup clears: the level's objects read it, on every machine alike
+// (after the drawing, `put`: nor the far clip, each player's own and already put back)
+void fog_of_view(bool put) {
+    const uint32_t word = OV(0x0015f458u), was = lwu(word), clip = OV(0x0016017cu), clip_was = lwu(clip);
+    fog_setup();
+    sw(word, was);
+    if (put) sw(clip, clip_was);
+}
 void stage_hook_body(FrameStage stage, bool after) {
     vendor_end_check();
     if (stage == FrameStage::Mobys && !after) projection_of_player_1();
@@ -3620,6 +3630,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         g_draw_as_play = one_view_in && scene_live();  // (F7 part 2: its HUD as in play, no bars nor subtitles, 15.10)
         scene_dialog_gain();  // (F7 part 3: the scene's voices from where this machine's player stands, 15.12)
         cameras_keep(false);
+        if (one_view_in) fog_of_view(false);
     }
     if (g.next_hook != nullptr) g.next_hook(stage, after);
     if (one && after) {
@@ -3629,6 +3640,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         if (was_in) ++g.views;  // (the shown extra player's view drawn: one drawing)
         one_view(false);
         if (was_in) view_block_take();  // (player 2's view block kept for the picture)
+        if (was_in) fog_of_view(true);  // (player 1's again, before his block below)
         // (player 1's view drawn (a scene): the picture shows it as drawn; the block is kept, not cleared, as a swap may be in)
         if (!g_view_swapped) g_view_block_ok = was_in;
         // (player 1's block computed afresh on every machine, whichever view it drew: the same function on the same
@@ -5040,7 +5052,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 2;  // (2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+constexpr uint64_t kNetStateVersion = 3;  // (3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state() {
@@ -5070,6 +5082,14 @@ std::vector<uint8_t> players_net_state() {
                            uint64_t(p.placed)})
             put_u64(b, v);
     }
+    // (the deaths' countdown: the frames since each went down, as the machines count their game frames apart)
+    for (unsigned long long d : g.down_at) put_u64(b, d == 0 ? 0 : g.game_frame - d + 1);
+    for (int64_t v : {int64_t(g.p1_flag), int64_t(g.all_down_told), int64_t(g.restart_pending), int64_t(g.p1_hold.on), int64_t(g.p1_hold.m0),
+                      int64_t(g.boarder), int64_t(g.board_was), int64_t(g.p1_start_was), int64_t(g.menu_frames), int64_t(g.told_lost)})
+        put_u64(b, static_cast<uint64_t>(v));
+    put_bytes(b, g.p1_hold.hero);
+    put_bytes(b, g.p1_hold.anim);
+    put_bytes(b, g.p1_hold.moby);
     return b;
 }
 
@@ -5124,6 +5144,25 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         p->since_place = f[8];
         p->placed = f[9];
     }
+    for (unsigned long long& d : g.down_at) {
+        const uint64_t since = t.u64();
+        d = since == 0 ? 0 : g.game_frame + 1 > since ? g.game_frame + 1 - since : 1;
+    }
+    int64_t w[10];
+    for (int64_t& x : w) x = static_cast<int64_t>(t.u64());
+    g.p1_flag = static_cast<uint8_t>(w[0]);
+    g.all_down_told = w[1] != 0;
+    g.restart_pending = w[2] != 0;
+    g.p1_hold.on = w[3] != 0;
+    g.p1_hold.m0 = static_cast<uint32_t>(w[4]);
+    g.boarder = static_cast<int>(w[5]);
+    g.board_was = w[6] != 0;
+    g.p1_start_was = w[7] != 0;
+    g.menu_frames = static_cast<int>(w[8]);
+    g.told_lost = static_cast<int>(w[9]);
+    g.p1_hold.hero = t.bytes();
+    g.p1_hold.anim = t.bytes();
+    g.p1_hold.moby = t.bytes();
     if (!t.ok) return false;
     std::fprintf(stderr, "[multihero] the extra players' state taken from the host (%zu bytes, %llu players)\n", b.size(),
                  static_cast<unsigned long long>(n));

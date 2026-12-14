@@ -43,6 +43,7 @@
 #include <game/net/players.h>
 #if defined(RAC1_NET_LOBBY)
 #include <game/net/mp_page.h>
+#include <game/net/net_play.h>
 #endif
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_shadows.h>
@@ -191,7 +192,9 @@ struct Freeze {
     std::set<uint32_t> mobys;
 } g_freeze;
 
+bool net_locked();
 bool moby_frozen(uint32_t m) {
+    if (net_locked()) return false;
     const Freeze& f = g_freeze;
     if (f.mobys.count(m) != 0) return true;
     const int c = moby_class(m);
@@ -207,7 +210,25 @@ void update_freeze_hook() {
 // --- the hero ---
 // a teleport: the position (hero, his moby, the position ring) set, the velocities cleared; the
 // game's next frame finds the ground (or makes him fall)
+// (over the network every machine's world is the same: a change made here alone parts them (Daino's Novalis session of 14/12).
+// The host's teleport is made at a tick where the others then get its state; what writes every frame is off, menu_note_net)
+bool net_locked() {
+#if defined(RAC1_NET_LOBBY)
+    return rac1::mp::net_play_lockstep();
+#else
+    return false;
+#endif
+}
+void hero_teleport_now(const Vec3& p, const float* yaw);
 void hero_teleport(const Vec3& p, const float* yaw = nullptr) {
+#if defined(RAC1_NET_LOBBY)
+    const bool turn = yaw != nullptr;
+    const float y = turn ? *yaw : 0.0f;
+    if (net_locked() && rac1::mp::net_play_change([p, turn, y] { hero_teleport_now(p, turn ? &y : nullptr); })) return;
+#endif
+    hero_teleport_now(p, yaw);
+}
+void hero_teleport_now(const Vec3& p, const float* yaw) {
     wv(hero_view().pos.ref(), p);
     wv(hero_view().camera_focus.ref(), p);
     for (uint32_t i = 0; i < 32; ++i) wv(hero_view().pos_ring[i].ref(), p);
@@ -346,6 +367,7 @@ struct HeroMove {
 
 void freecam_stop();
 void hero_move_set(bool on) {
+    if (net_locked()) on = false;  // (over the network: the free camera and "Hero here")
     if (on == g_move.on) return;
     if (on) {
         if (g_cam.on) freecam_stop();
@@ -2600,6 +2622,7 @@ void dev_menu_shutdown() {
 
 // the pending Save state / Load state (g_snap_pending), between game frames: the debug menu's buttons, or RAC1_SNAP_AT (testing)
 static void snap_pending_apply() {
+    if (g_snap_pending == 2 && net_locked()) g_snap_pending = 0;  // (a state loaded here alone: not over the network)
     if (g_snap_pending != 0) {  // between game frames
         constexpr size_t RAM = 64u * 1024u * 1024u;
         if (g_snap_pending == 1) {
@@ -2757,6 +2780,13 @@ void dev_snap_test(unsigned long long game_frame) {
 
 void dev_menu_game_frame() {
     const DevSettings& s = g_settings;
+    if (net_locked()) {  // (nothing of these over the network: each would be this machine's alone)
+        g_level_pending = -1;
+        g_kill_pending = false;
+        g_board_pending = 0;
+        g_move.on = false;
+        return;
+    }
     dev_level_pending_apply();
     dev_kill_apply();
     dev_hoverboard_apply();
@@ -2852,6 +2882,10 @@ void dev_menu_draw(double update_ms, double frame_ms) {
                 const bool sel = force != nullptr && std::strcmp(force, name) == 0;
                 return ImGui::BeginTabItem(name, nullptr, sel ? ImGuiTabItemFlags_SetSelected : 0);
             };
+            if (net_locked())
+                ImGui::TextWrapped("Playing over the network: moving Ratchet by hand (F2 / L3), God mode, infinite bolts / ammo, the freezes, "
+                                   "the kill, the hoverboard, level changes and Load state are off. The host's teleports work: "
+                                   "everyone's game follows. To fly: free camera, then \"Hero here\".");
             if (ImGui::BeginTabBar("tabs")) {
                 if (tab("Game")) { tab_game(); ImGui::EndTabItem(); }
                 if (tab("Player")) { tab_player(); ImGui::EndTabItem(); }

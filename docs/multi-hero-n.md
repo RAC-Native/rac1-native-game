@@ -1819,3 +1819,25 @@ of the view drawn; since each player has a fog of his own (the Visibomb's fix, 0
 and the next frame's `render_view_setup`, for either player, took it. `projection_of_player_1` now makes the block and player 1's
 view block again before each frame's mobys, from player 1's fog, on every machine; the picture still has the fog of the view drawn.
 
+## 25. Out of sync: the host's state again; debug tools; each view's fog (14 December)
+
+Daino's test of vk-ac (Novalis, two windows on one computer): player 1 moved by hand with the debug tools (F2 / L3). Both
+windows read the same pad and each moved player 1 by its own clock, outside the inputs the machines exchange: the hash parted at
+tick 22200 (first in the hero block), the two player 1s ended 30 units apart, and only the first window's reached the plumber,
+whose scene so began there alone. Deaths, places and ammunition parted from there. The machines knew (466 "out of sync" lines
+each) and did nothing.
+
+- **Resync.** At a mismatch the host stops the stream at a tick T (`Lockstep::resync`, rac-engine docs/online.md 9.29); there every
+  guest sends its pages' hashes and is given what differs, the memory card, the sound driver's table and the extra players'
+  state (`resync_step`, net_play.cpp), as a drop-in's newcomer at its join. The guests' own player parts are not taken: they
+  may be what is wrong. It waits for a frame the state may go over at (the host in play, no dialogue stream), and when mismatches
+  keep coming each waits longer (1 s, then doubling to 64 s). A guest on another level is refused and goes there, as at a join. A
+  notice says so on every screen. `players_net_state` (version 3) now carries who is down and since when. `RAC1_NET_RESYNC=0`
+  turns it off; `RAC1_NET_PART_AT=<tick>` (testing) moves player 1 on one machine alone.
+- **Debug tools.** In lockstep, what writes the game's memory every frame or at once on this machine alone is off (moving by hand,
+  God mode, infinite bolts / ammo, the freezes, the kill, the hoverboard, level changes, Load state). The host's teleports are made at a
+  resync's tick (`net_play_change`), so everyone follows. Any other change the host makes there is spread by the resync at the next hash.
+- **The fog of the view drawn.** Player 1 under water put player 2's screen under water too: 24's fix left player 1's projection
+  block (the fog, the water's when he is under) in place for the drawing of another player's view. `fog_of_view` now makes it from
+  the player whose view is drawn, and player 1's again after it. The flag itself (0x167014) was already each player's own.
+

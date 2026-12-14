@@ -41,6 +41,7 @@
 #include <rac/net/presence.h>
 #include <rac/net/progress.h>
 #include <rac/net/state_sync.h>
+#include <game/hero/hero.h>
 #include <game/net/progress_map.h>
 #include <game/net/free_vendor.h>
 #include <runtime/kernel/ee_memory.h>
@@ -110,6 +111,8 @@ enum : uint32_t {
     kMsgEndChoice,                       // free mode (F8 part 2, docs/multiplayer-modes.md 15.8): u8 the member who answered,
                                          // u8 the answer (1 Challenge Mode, 2 Timewarp): the end menu's answer, a guest's to the
                                          // host, the host's (the first it hears) to every guest
+    kMsgResyncOff,                       // host -> its guests, at a resync's tick (docs/multi-hero-n.md 25): u32 the tick: not
+                                         // now (a scene began meanwhile), everyone plays on as they are
 };
 constexpr uint16_t kEndingAction = 0x101;  // (a room's action, F8: the credits started at the tick; id the member who finished)
 constexpr uint16_t kEndChoiceAction = 0x102;  // (a room's action, F8 part 2: the answer followed at the tick; id the answer)
@@ -319,6 +322,14 @@ struct Play {
         std::vector<uint8_t> sound;  // (the sound block 0x13e550, 0xd90 bytes: multi-hero-n.md 14.19)
         std::string iop;             // (the game's IOP as text: 14.20)
     };
+    // out of sync (docs/multi-hero-n.md 25): the host stops the stream at a tick and gives every guest its state again
+    bool resync_want = false;          // the host: a mismatch was found (or a debug tool asked), not answered yet
+    int64_t resync_tick = -1;          // the tick the stream is held at for it (-1 none)
+    uint64_t resync_since = 0;         // the host: since when it waits there for the guests' hashes
+    uint64_t resync_next = 0, resync_last = 0;  // the host: not before; the last one done
+    uint32_t resync_close = 0;         // how many came close together (each waits longer)
+    uint32_t resyncs = 0;              // done here
+    std::vector<std::function<void()>> at_resync;  // the host: changes of its world to make there (the debug menu's)
     bool joined_play = false;  // a guest whose game has the host's progress (its play started): asked whether to keep it
     std::map<uint32_t, Kept> kept;  // testing, RAC1_NET_DUMP_ON_DESYNC: the moby records at the last checksum ticks
 };
@@ -410,6 +421,11 @@ void reset_locked() {
     g.joined_play = false;
     g.card_mounted = false;
     g.drop_in = false;
+    g.resync_want = false;
+    g.resync_tick = -1;
+    g.resync_since = g.resync_next = g.resync_last = 0;
+    g.resync_close = g.resyncs = 0;
+    g.at_resync.clear();
     g.joins.clear();
     g.join_bodies.clear();
     g.heroes_state.clear();
@@ -683,6 +699,9 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&ev.id, e.data.data() + 2, 4);
                 std::memcpy(&ev.value, e.data.data() + 6, 8);
                 if (ev.kind >= 0x100 && static_cast<int>(ev.id >> 16) == member_player(e.member)) g.actions.push_back(ev);  // (its own player's only)
+            } else if (e.type == kMsgResyncOff && !lead() && from_lead(e)) {
+                if (g.phase == Phase::kGuestWait && g.last_tick >= 0) g.phase = Phase::kPlaying;
+                g.resync_tick = -1;
             } else if (e.type == kMsgClock && !lead() && from_lead(e) && e.data.size() >= 8) {
                 std::memcpy(&g.clock_base, e.data.data(), 8);
             } else if (e.type == kMsgRetry && !lead() && from_lead(e) && e.data.size() >= 4) {
@@ -972,6 +991,8 @@ void pump_locked() {
                     mine == g.reported.end() ? 0ull : static_cast<unsigned long long>(mine->second));
         if (g.driver == NetDriver::kHeroes) players_log_parts("out of sync", tick);
         std::fflush(stdout);
+        static const bool off = std::getenv("RAC1_NET_RESYNC") != nullptr && std::strcmp(std::getenv("RAC1_NET_RESYNC"), "0") == 0;
+        if (lead() && !off) g.resync_want = true;  // (resync_step: at the next tick it can)
     }
 }
 
@@ -1164,7 +1185,9 @@ void enter_playing() {
     // (a level load while playing clears the spawned mobys' pvars: what was there before differs between machines that
     // drew different views, docs/multi-hero.md 48)
     g_level_load_clear_spawn_pvars = true;
-    std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
+    if (g.last_tick >= 0)
+        std::printf("[net] game frame %llu: the host's state taken again after tick %lld\n", g.game_frame, static_cast<long long>(g.last_tick)), ++g.resyncs;
+    else std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
     std::fflush(stdout);
     if (!lead()) ee_t1_set(0x2580);  // (as the host at serving_now: the timer 1 alike from the state's frame boundary)
     if (g.driver == NetDriver::kHeroes) {
@@ -1410,6 +1433,82 @@ bool joins_at(uint32_t tick) {
     }
     // (the host: every join at this tick done, the stream goes on; the newcomers' records complete it from here)
     if (lead() && g.lockstep->holding()) g.lockstep->release();
+    return true;
+}
+
+// Out of sync (docs/multi-hero-n.md 25): a machine's world differs from the host's. The host stops the stream at a tick
+// (Lockstep::resync, rac-engine docs/online.md 9.29) and there every guest is given the host's state again, as a drop-in's
+// newcomer: its pages' hashes, the pages that differ, the sound driver reset alike on every machine. Asked at the first
+// mismatch, at a frame the state may go over at (in play, no dialogue stream: a scene playing at the host is waited out);
+// when they keep coming, each waits longer than the one before. Called before the game frame of tick ls.tick(), its
+// checksum sent; false: the frame held
+bool resync_step() {
+    Lockstep& ls = *g.lockstep;
+    uint32_t t = 0;
+    const uint64_t now = now_us();
+    const bool quiet = !boot_active() && !ee_thread_suspended() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && transfer_quiet();
+    const bool joining = std::any_of(g.joins.begin(), g.joins.end(), [](const Play::Join& j) { return !j.done; });
+    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && !joining && g.held_all.empty() && ls.resync()) {
+        g.resync_since = now;
+        std::printf("[net] game frame %llu: the host gives its state again (last mismatch: %s)\n", g.game_frame,
+                    g.last_desync.empty() ? "none" : g.last_desync.c_str());
+        std::fflush(stdout);
+    }
+    while (ls.poll_resync(t)) g.resync_tick = t;
+    if (g.resync_tick < 0 || static_cast<int64_t>(ls.tick()) < g.resync_tick || !g.held_all.empty()) return true;
+    if (!lead()) {
+        g.resync_tick = -1;
+        guest_send_hashes();  // (then as a newcomer: kGuestWait, guest_apply; or refused, on another level: it goes there)
+        return false;
+    }
+    const std::vector<uint8_t> members = ls.resync_members();
+    const bool join_here = std::any_of(g.joins.begin(), g.joins.end(),
+                                       [&](const Play::Join& j) { return !j.done && j.tick == ls.tick(); });
+    auto go_on = [&] {
+        g.resync_tick = -1;
+        if (!join_here) ls.release();  // (else joins_at does, once the newcomer is served)
+    };
+    if (!quiet) {  // (a scene or a dialogue began in the ticks between: later)
+        const uint32_t at = ls.tick();
+        for (uint8_t m : members) {
+            g.session->send(m, Channel::kReliable, kMsgResyncOff, &at, 4);
+            g.requests.erase(m);
+        }
+        go_on();
+        return true;
+    }
+    const bool all = std::all_of(members.begin(), members.end(), [](uint8_t m) { return g.requests.count(m) != 0; });
+    if (!all && now - g.resync_since < 10'000'000) {
+        ++g.stalls;
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        return false;
+    }
+    for (const auto& f : g.at_resync) f();
+    g.at_resync.clear();
+    Serving s = serving_now();
+    if (g.driver == NetDriver::kHeroes) s.heroes = players_net_state();  // (the host's word on every player: their own copies may be what is wrong)
+    const uint64_t before = g.pages_moved;
+    size_t served = 0;
+    for (uint8_t m : members) {
+        auto req = g.requests.find(m);
+        if (req == g.requests.end()) continue;  // (no answer in ten seconds: an older build; it plays on as it is)
+        if (serve_member(m, req->second, s, false) == Served::kServed) ++served;
+        g.requests.erase(req);
+    }
+    if (const std::string why = snd989_iop_net_reset(s.sound); !why.empty()) {
+        fail("the sound's reset: " + why);
+        return false;
+    }
+    g.resync_want = false;
+    ++g.resyncs;
+    const uint64_t done = now_us();
+    g.resync_close = g.resync_last != 0 && done - g.resync_last < 60'000'000 ? std::min(g.resync_close + 1, 6u) : 0;
+    g.resync_last = done;
+    g.resync_next = done + (1'000'000ull << g.resync_close);
+    std::printf("[net] tick %u: the host's state given to %zu of %zu guests (%llu pages, %llu ms)\n", ls.tick(), served, members.size(),
+                static_cast<unsigned long long>(g.pages_moved - before), static_cast<unsigned long long>((done - g.resync_since) / 1000));
+    std::fflush(stdout);
+    go_on();
     return true;
 }
 
@@ -1698,6 +1797,21 @@ void net_play_stop() {
 }
 
 bool net_play_active() { return g.phase != Phase::kOff; }
+
+bool net_play_lockstep() { return g.lockstep != nullptr && g.phase != Phase::kOff && g.phase != Phase::kEnded && g.phase != Phase::kFailed; }
+bool net_play_change(std::function<void()> f) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.lockstep == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return false;
+    if (g.phase == Phase::kPlaying && lead()) {
+        g.at_resync.push_back(std::move(f));
+        g.resync_want = true;
+        g.resync_next = 0;
+    } else {
+        std::printf("[net] a debug tool's change is not made: the host's alone in a game over the network\n");
+        std::fflush(stdout);
+    }
+    return true;
+}
 
 bool g_lobby_hold = false;       // (net_play_hold)
 uint64_t g_host_hold_until = 0;  // (net_play_hold_host)
@@ -2282,6 +2396,16 @@ bool net_game_frame(unsigned long long game_frame) {
             if (room_board(who, game_frame)) return true;
         }
     }
+    {  // testing: RAC1_NET_PART_AT=<tick>: this machine alone moves player 1 at that tick, so the worlds part (25)
+        static const char* part = std::getenv("RAC1_NET_PART_AT");
+        if (part != nullptr && ls.tick() == std::strtoul(part, nullptr, 10)) {
+            hero_view().pos.x = hero_view().pos.x + 2.0f;
+            std::printf("[net] tick %u: player 1 moved on this machine alone (RAC1_NET_PART_AT)\n", ls.tick());
+            std::fflush(stdout);
+            part = nullptr;
+        }
+    }
+    if (!resync_step()) return false;
     if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)
         ++g.stalls;
         std::this_thread::sleep_for(std::chrono::microseconds(500));
@@ -2376,6 +2500,7 @@ NetPlayStatus net_play_status() {
     std::lock_guard<std::mutex> lock(g.mutex);
     NetPlayStatus st;
     st.active = g.phase != Phase::kOff;
+    st.resyncs = g.resyncs;
     st.phase = phase_name(g.phase);
     st.message = g.message;
     st.word = g.word;

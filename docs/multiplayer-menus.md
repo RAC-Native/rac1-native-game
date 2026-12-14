@@ -833,3 +833,19 @@ Where it differs from the design above:
 
 Testing: `RAC1_MP_LOBBY_WAIT=<n>` keeps Start away until n players are in. Not done: the room's pages (L6), and closing a lobby
 with guests in it asks nothing first.
+
+## 12. Multiplayer its own entry again (Daino, 2026-12-14; replaces G7's order)
+
+Approved by Daino on 14 December, after his first test of the online menus: who joined was also asked for a new game or a save.
+
+- **Main menu:** New Game and Load Game are single player only, as before multiplayer; Multiplayer is a button of its own (G1's).
+- **Online > Host:** the mode (co-op or free) and Public / Friends only, then New Game or Load Game, then the lobby. Independent is not
+  offered for now.
+- **Online > Join:** the list or a code, then straight to the lobby. Who joins never chooses a game.
+- **Local:** players and split, then New Game or Load Game.
+- **The start:** a guest goes to the host's level as soon as the host presses Start, sees no scene of its own on the way
+  (`g_scene_skip_hook`), and a machine that has to wait shows "Waiting for NAME..." over its last picture.
+- **At the end, the guest chooses** whether to keep the progress. Leave, Quit Game or the host going away opens the pause menu's
+  Save? page: Save game (the game's own Save page on the guest's own card, then the main menu) or Don't save. Before that page the
+  autosave is switched off, as the slot it knows is the host's. A guest's Quit Game leaves the host's game for that guest alone.
+
