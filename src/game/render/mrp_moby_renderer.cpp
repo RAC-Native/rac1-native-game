@@ -3440,8 +3440,9 @@ void mrp_moby_extrap_apply() {
 
 #ifdef RAC1_HAS_NATIVE_WORLD
 namespace {
-// orig: (host) RAC1_NATIVE_WORLD=check: the frame's mobys as the engine's renderer takes them (native/world_adapter.h)
-void native_mobys(native_world::Mobys& out) {
+// orig: (host) RAC1_NATIVE_WORLD=check: the frame's mobys as the engine's renderer takes them (native/world_adapter.h); `panels`: those
+// drawn into the interface's pictures in their place
+void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>* panels = nullptr) {
     const Frame& F = g_frame;
     const MrpFrame& f = mrp_scene_draw();
     out.read_vertices = [](std::vector<native_world::MobyVertex>& to) {
@@ -3469,10 +3470,18 @@ void native_mobys(native_world::Mobys& out) {
     for (const Frame::PartRef& ref : F.refs) {
         const MrpMoby& m = f.mobys[ref.moby];
         const PacketGpu& pg = ref.cls->packets[ref.packet];
-        if (m.rt || F.part_own[ref.part] != 0) continue;
+        if (m.rt != (panels != nullptr) || (panels == nullptr && F.part_own[ref.part] != 0)) continue;
         if (ref.moby != last) {
             last = ref.moby;
-            native_world::Moby& o = out.mobys.emplace_back();
+            native_world::Moby& o = panels != nullptr ? panels->emplace_back().moby : out.mobys.emplace_back();
+            if (panels != nullptr) {
+                native_world::PanelMoby& p = panels->back();
+                std::memcpy(p.rows, F.parts[ref.part].rows, sizeof p.rows);
+                if (const auto view = F.rt_views.find(m.moby); view != F.rt_views.end()) {
+                    p.proj = view->second.proj, p.fog_min = view->second.fog_min;
+                    std::copy(std::begin(view->second.offset), std::end(view->second.offset), p.offset);
+                }
+            }
             o.moby = m.moby;
             o.o_class = m.class_id;
             o.model = ref.cls;
@@ -3500,7 +3509,7 @@ void native_mobys(native_world::Mobys& out) {
             r.tinted = ref.tint;
             r.function = pi.word >> 1 & 3;
             r.levels = (pi.word >> 22 & 3) + 1;
-            out.mobys.back().runs.push_back(r);
+            (panels != nullptr ? panels->back().moby : out.mobys.back()).runs.push_back(r);
         }
         if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur = pg.prims[static_cast<size_t>(pg.last_prim)];
     }
@@ -3550,6 +3559,8 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
     }
 }
 
+int g_mrp_moby_target_engine = 0;
+
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_draw_target(uint32_t moby, uint64_t xyoffset, uint64_t zbuf, int w, int h) {
     if (!g_frame.active || moby == 0) return;
@@ -3568,6 +3579,12 @@ void mrp_moby_draw_target(uint32_t moby, uint64_t xyoffset, uint64_t zbuf, int w
     const double bits = psm == 0 ? 32.0 : psm == 1 ? 24.0 : 16.0;
     r.da = 1.0f;
     r.db = static_cast<float>(-1.0 / std::ldexp(1.0, static_cast<int>(bits)));
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (g_mrp_moby_target_engine != 0 && vk::is_active()) {
+        const native_world::PanelPlace at{r.w, r.h, r.xo / 16.0f, r.yo / 16.0f, r.da, r.db, static_cast<uint32_t>(mrp_chain_gs_reg(0x3d) & 0xffffff), g_mrp_moby_target_engine};
+        if (native_world::draw_panel_moby(moby, at, [](native_world::PanelMobys& out) { native_mobys(out.all, &out.mobys); })) return;
+    }
+#endif
     g_rt_draw = &r;
     draw_batches(w, h, nullptr, false, moby);
     g_rt_draw = nullptr;

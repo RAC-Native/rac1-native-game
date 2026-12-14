@@ -178,6 +178,25 @@ bool draw_shadows();
 // orig: (host) the others, after the shadows; false: nothing drawn now, the rendering as it was
 bool draw_deferred_mobys();
 
+// ---- the models the interface draws into its pictures (RAC1_NATIVE_UI=1) ----
+struct PanelMoby {            // as the VU1 program has them: p = rows * (posed x, y, z, 1), on the picture p.xyz * (proj / p.w) + offset
+    Moby moby;                // (its `world` is not used: lights and normals in the posed model's space)
+    float rows[16];           // a row for x, y, z and the constant
+    float proj = 0, offset[4] = {}, fog_min = 0;
+};
+struct PanelMobys {
+    Mobys all;                // (its `mobys` empty)
+    std::vector<PanelMoby> mobys;  // of this frame, whatever picture they are for
+};
+struct PanelPlace {
+    float w = 0, h = 0, x0 = 0, y0 = 0;  // the picture in the GS's pixels, its XYOFFSET in them
+    float depth_a = 0, depth_b = 0;      // the depth buffer's value from the GS's Z
+    uint32_t fog_colour = 0;
+    int scale = 1;                       // its pixels for one of the GS's
+};
+// orig: (host) one of them into the target in force; `read` fills the frame's when the first is drawn. False: the game's to draw
+bool draw_panel_moby(uint32_t moby, const PanelPlace& at, const std::function<void(PanelMobys&)>& read);
+
 // The engine's device and renderers gone, before the window's Vulkan device
 void shutdown();
 

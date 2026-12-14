@@ -496,7 +496,7 @@ struct Capture {
 struct Gpu {
     std::unique_ptr<gpu::Device> device;
     std::unique_ptr<WorldRenderer> renderer;
-    std::unique_ptr<ObjectRenderer> objects;
+    std::unique_ptr<ObjectRenderer> objects, panel_objects;  // (the world's; those in the interface's pictures)
     std::unique_ptr<ShadowRenderer> shadows;
     std::unique_ptr<SkyRenderer> sky;
     std::unique_ptr<EffectRenderer> effects;
@@ -791,6 +791,7 @@ bool start_gpu() {
     g_gpu.device->wait_slot(kUploadSlot);
     g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, kSlots);
     g_gpu.objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, kSlots);
+    g_gpu.panel_objects = std::make_unique<ObjectRenderer>(*g_gpu.device, 1, kObjectVert, kSlots);
     g_gpu.sky = std::make_unique<SkyRenderer>(*g_gpu.device, kSkyFirst, kSlots);
     g_gpu.effects = std::make_unique<EffectRenderer>(*g_gpu.device, kEffectFirst, kSlots);
     g_gpu.surfaces = std::make_unique<SurfaceRenderer>(*g_gpu.device, kSurfaceFirst, kSlots);
@@ -1308,11 +1309,11 @@ bool moby_images(MobyMeshes& m, const std::vector<mrp::Texture>& all) {
     }
     return true;
 }
-bool load_mobys(const MobyMeshes& m, std::string& error) {
+bool load_mobys(ObjectRenderer& r, const MobyMeshes& m, std::string& error) {
     std::vector<Texture> textures;
     for (const auto& [array, cu, cv, linear] : m.textures)
         textures.push_back({m.arrays[static_cast<size_t>(array)].image, {static_cast<uint8_t>(linear), 1, static_cast<uint8_t>(cu), static_cast<uint8_t>(cv)}});
-    return g_gpu.objects->load({m.vertices, m.indices, m.ranges, m.models, textures}, error);
+    return r.load({m.vertices, m.indices, m.ranges, m.models, textures}, error);
 }
 std::vector<Placement> moby_joints(const Mobys& in) {
     std::vector<Placement> joints(in.joints.size() / 16);
@@ -1742,7 +1743,7 @@ void check_mobys(const Mobys& in, int w, int h, const std::function<void()>& gam
     if (ok) {
         ObjectList list;
         cull_objects(objects, g_last.view, list);
-        ok = load_mobys(m, note) &&
+        ok = load_mobys(*g_gpu.objects, m, note) &&
              picture(w, h, [&] {
                  return in_game({0, 0, w, h}, 0, true, [&] { return g_gpu.objects->begin_frame(0, objects, joints); }, [&] { return g_gpu.objects->draw(g_last.view, list); });
              }, engine);
@@ -1775,17 +1776,42 @@ struct LiveMobys {
     int slot = 0;
     uint64_t frames = 0, loads = 0;
     double ms = 0;
-} g_mobys;
-void drop_mobys() {
-    for (TexArray& a : g_mobys.meshes.arrays)
+} g_mobys, g_panel_mobys;
+void drop_mobys(LiveMobys& l) {
+    for (TexArray& a : l.meshes.arrays)
         if (a.image != nullptr) g_gpu.device->destroy(a.image);
-    g_mobys.meshes = MobyMeshes{};
-    g_mobys.made.clear();
+    l.meshes = MobyMeshes{};
+    l.made.clear();
 }
 uint32_t* model_of(LiveMobys& l, const Moby& mb) {
     for (auto& [runs, model] : l.made[{mb.model, mb.runs.size()}])
         if (same_runs(runs, mb.runs)) return &model;
     return nullptr;
+}
+// The models of these, made and given to the renderer when they are new (the GPU waited for). False: they cannot be
+bool models_loaded(LiveMobys& l, ObjectRenderer& r, const Mobys& in, const std::vector<const Moby*>& mobys) {
+    if (l.epoch != in.epoch) {
+        g_gpu.device->wait_idle();
+        drop_mobys(l);
+        l.epoch = in.epoch;
+        l.failed = false;
+    }
+    if (l.failed) return false;
+    std::vector<MobyVertex> vertices;
+    bool more = false;
+    for (const Moby* mb : mobys) {
+        if (model_of(l, *mb) != nullptr) continue;
+        if (vertices.empty()) in.read_vertices(vertices);
+        l.made[{mb->model, mb->runs.size()}].push_back({mb->runs, moby_model(l.meshes, in, vertices, *mb)});
+        more = true;
+    }
+    if (!more) return true;
+    std::string note = "out of memory";
+    ++l.loads;
+    if (moby_images(l.meshes, *in.textures) && load_mobys(r, l.meshes, note)) return true;
+    l.failed = true;
+    std::fprintf(stderr, "[native mobys] the game's to draw: %s\n", note.c_str());
+    return false;
 }
 }  // namespace
 
@@ -1794,30 +1820,9 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
     LiveMobys& l = g_mobys;
     if (g_live.drawn != evk::frame_number() || in.indices == nullptr || in.textures == nullptr) return false;  // (the world is the game's)
     const auto start = std::chrono::steady_clock::now();
-    if (l.epoch != in.epoch) {
-        g_gpu.device->wait_idle();
-        drop_mobys();
-        l.epoch = in.epoch;
-        l.failed = false;
-    }
-    if (l.failed) return false;
-    std::vector<MobyVertex> vertices;
-    bool more = false;
-    for (const Moby& mb : in.mobys) {
-        if (model_of(l, mb) != nullptr) continue;
-        if (vertices.empty()) in.read_vertices(vertices);
-        l.made[{mb.model, mb.runs.size()}].push_back({mb.runs, moby_model(l.meshes, in, vertices, mb)});
-        more = true;
-    }
-    if (more) {
-        std::string note = "out of memory";
-        ++l.loads;
-        if (!moby_images(l.meshes, *in.textures) || !load_mobys(l.meshes, note)) {
-            l.failed = true;
-            std::fprintf(stderr, "[native mobys] the game's to draw: %s\n", note.c_str());
-            return false;
-        }
-    }
+    std::vector<const Moby*> mobys;
+    for (const Moby& mb : in.mobys) mobys.push_back(&mb);
+    if (!models_loaded(l, *g_gpu.objects, in, mobys)) return false;
     l.objects.clear();
     size_t first = 0;
     for (const bool deferred : {false, true}) {
@@ -1850,6 +1855,79 @@ bool draw_mobys(const Mobys& in, int x, int y, int w, int h) {
                     static_cast<unsigned long long>(l.loads), l.ms / 600, l.objects.size(), l.meshes.models.size());
         l.ms = 0;
     }
+    return ok;
+}
+
+namespace {
+// The view of a picture as the model itself has it (its place is where it is): what its rows make of a point, taken apart. False: they
+// are not a camera's
+bool panel_view(const PanelMoby& m, const PanelPlace& at, View& v) {
+    const auto lane = [&](int c) { return Vec3{m.rows[c], m.rows[4 + c], m.rows[8 + c]}; };
+    const auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const auto cross = [](const Vec3& a, const Vec3& b) { return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    const auto with = [](const Vec3& a, float k, const Vec3& b, float q) { return Vec3{a.x * k + b.x * q, a.y * k + b.y * q, a.z * k + b.z * q}; };
+    const Vec3 z = lane(2), w = lane(3);
+    // half the picture's sides from its middle, where the middle may be off the axis
+    const float kx = 2 * m.proj / at.w, ky = 2 * m.proj / at.h;
+    const float cx = 2 * (m.offset[0] - at.x0) / at.w - 1, cy = 2 * (m.offset[1] - at.y0) / at.h - 1;
+    const Vec3 x = with(lane(0), kx, w, cx), y = with(lane(1), ky, w, cy);
+    const float x1 = m.rows[12] * kx + m.rows[15] * cx, y1 = m.rows[13] * ky + m.rows[15] * cy, w1 = m.rows[15];
+    const float lx = std::sqrt(dot(x, x)), ly = std::sqrt(dot(y, y)), lw = std::sqrt(dot(w, w)), volume = dot(x, cross(y, w));
+    if (!(m.proj > 0) || !(lx > 0) || !(ly > 0) || !(lw > 0) || !(std::fabs(volume) > 1e-4f * lx * ly * lw)) return false;
+    // the z the GS gets is a line of the depth's inverse when z is one of w
+    const float a = dot(z, w) / (lw * lw);
+    const Vec3 rest = with(z, 1, w, -a);
+    if (dot(rest, rest) > 1e-6f * dot(z, z)) return false;
+    const Vec3 yw = cross(y, w), wx = cross(w, x), xy = cross(x, y);
+    v.eye = with(with(yw, -x1 / volume, wx, -y1 / volume), 1, xy, -w1 / volume);
+    v.right = with(x, 1 / lx, x, 0), v.up = with(y, 1 / ly, y, 0), v.forward = with(w, 1 / lw, w, 0);
+    v.tan_x = lw / lx, v.tan_y = lw / ly;
+    v.depth = {false, at.depth_a + at.depth_b * (a * m.proj + m.offset[2]), at.depth_b * (m.rows[14] - a * w1) * m.proj / lw};
+    v.rows_up = true;  // (its first row is the highest, and y goes down in it)
+    v.near_z = 0;
+    const float clear = std::floor(std::clamp(std::max(w1 + m.offset[3], m.fog_min), 0.0f, 255.0f)) / 255.0f;
+    v.fog_near_clear = v.fog_far_clear = clear;
+    v.fog_colour = {static_cast<float>(at.fog_colour & 255) / 255.0f, static_cast<float>(at.fog_colour >> 8 & 255) / 255.0f, static_cast<float>(at.fog_colour >> 16 & 255) / 255.0f};
+    return true;
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+bool draw_panel_moby(uint32_t moby, const PanelPlace& at, const std::function<void(PanelMobys&)>& read) {
+    static PanelMobys in;
+    static uint64_t frame = ~0ull, drawn = 0;
+    static bool good = false;
+    LiveMobys& l = g_panel_mobys;
+    if (!start_gpu()) return false;
+    if (frame != evk::frame_number()) {  // (the renderer takes a frame's objects once)
+        frame = evk::frame_number();
+        in = PanelMobys{};
+        read(in);
+        std::vector<const Moby*> mobys;
+        for (const PanelMoby& m : in.mobys) mobys.push_back(&m.moby);
+        good = !mobys.empty() && in.all.indices != nullptr && in.all.textures != nullptr && models_loaded(l, *g_gpu.panel_objects, in.all, mobys);
+        l.objects.clear();
+        for (const PanelMoby& m : in.mobys) {
+            if (!good) break;
+            Moby own = m.moby;
+            for (int i = 0; i < 16; ++i) own.world[i] = i % 5 == 0 ? 1.0f : 0.0f;
+            own.centre[0] = own.centre[1] = own.centre[2] = 0, own.radius = 1e9f;  // (drawn if it is asked for)
+            l.objects.push_back(moby_object(own, *model_of(l, m.moby)));
+        }
+        l.joints = moby_joints(in.all);
+        l.slot = static_cast<int>(evk::frame_index());
+        good = good && g_gpu.panel_objects->begin_frame(l.slot, l.objects, l.joints);
+    }
+    if (!good) return false;
+    size_t i = 0;
+    while (i < in.mobys.size() && in.mobys[i].moby.moby != moby) ++i;
+    View v;
+    if (i == in.mobys.size() || !panel_view(in.mobys[i], at, v)) return false;
+    cull_objects(std::span<const Object>(l.objects).subspan(i, 1), v, l.list[0]);
+    for (uint32_t& k : l.list[0].items) k += static_cast<uint32_t>(i);
+    const bool ok = in_game({0, 0, static_cast<int>(at.w) * at.scale, static_cast<int>(at.h) * at.scale}, l.slot, first_of_frame(), [] { return true; },
+                            [&] { return g_gpu.panel_objects->draw(v, l.list[0]); });
+    if (ok && ++drawn % 600 == 1) std::printf("[native ui] %llu models drawn into pictures\n", static_cast<unsigned long long>(drawn));
     return ok;
 }
 
@@ -2407,7 +2485,8 @@ void shutdown() {
     if (g_gpu.device != nullptr) {
         g_gpu.device->wait_idle();
         drop_textures(g_live.cap);
-        drop_mobys();
+        drop_mobys(g_mobys);
+        drop_mobys(g_panel_mobys);
     }
     g_live = Live{};
     drop_sky();
@@ -2421,6 +2500,7 @@ void shutdown() {
     g_gpu.sky.reset();
     g_gpu.shadows.reset();
     g_gpu.objects.reset();
+    g_gpu.panel_objects.reset();
     g_gpu.renderer.reset();
     g_gpu.device.reset();
 }

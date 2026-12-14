@@ -1,5 +1,6 @@
 // See mrp_2d.h.
 #include <game/render/mrp_2d.h>
+#include <game/render/mrp_moby_renderer.h>
 #include <game/render/texture_mods.h>
 
 #include <profiler/host_profiler.h>
@@ -1615,7 +1616,11 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
             vk::set_viewport(0, 0, r.w * r.s, r.h * r.s);
             vk::set_scissor(false);
             if (it.host_first) vk::clear_attachments(false, nullptr, true, 1.0f, false, 0);
+#ifdef RAC1_HAS_NATIVE_WORLD
+            g_mrp_moby_target_engine = native_world::ui_wanted() && !alphas.contains(it.key.want) ? r.s : 0;
+#endif
             v.host_3d(*it.p, r.w, r.h, it.host_first);
+            g_mrp_moby_target_engine = 0;
             continue;
         }
         const Key& k = it.key;

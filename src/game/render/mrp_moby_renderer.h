@@ -81,6 +81,8 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp);
 // into the bound framebuffer, the target (w x h, one pixel per GS pixel, its depth buffer attached), with the view the draw loop sent at its
 // call, the target's XYOFFSET and ZBUF (the GS's state at the moby's chain, Gs::SkipRange::host_3d); mrp_moby_draw leaves these mobys out
 void mrp_moby_draw_target(uint32_t moby, uint64_t xyoffset, uint64_t zbuf, int w, int h);
+// orig: (host) not 0: the next ones are the engine's to draw (RAC1_NATIVE_UI=1), the target so many pixels for one of the GS's
+extern int g_mrp_moby_target_engine;
 // orig: (host) the differential image check (RAC1_MRP_DIFF=1): the faithful pass's moby primitives
 // (gs::draw, the moby filter) and the MRP's, each alone in an offscreen buffer, compared per pixel
 void mrp_moby_diff(int win_w, int win_h, const gs::Viewport* vp, const gs::Gs& gs, float fb_w, float fb_h, uint64_t frame, const gs::DepthMap* depth);
