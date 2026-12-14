@@ -2031,6 +2031,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         g_level.by_ptr.clear();
         g_level.miss.clear();
         g_level.guest_gpu.reset();
+        g_mcache.clear();  // (the casters kept out of the view: their parts and indices are of the classes dropped here)
         g_level.verts.clear();
         g_level.indices.clear();
         g_level.dirty = true;
