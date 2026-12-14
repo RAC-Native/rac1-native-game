@@ -486,6 +486,8 @@ void lobby_view(MpLobbyView* out) {
         add(txt(Txt::kOnlineAsking));
     } else if (host) {
         out->go = l.not_ready().empty() && (st == LobbyState::kHosting || st == LobbyState::kOpening);
+        // (testing: RAC1_MP_LOBBY_WAIT=<n>: no Start before n players are in, for a run whose keys cannot see the page)
+        if (static const char* want = std::getenv("RAC1_MP_LOBBY_WAIT"); want != nullptr && rows < std::atoi(want)) out->go = false;
         put(out->rows[4], sizeof out->rows[4], txt(Txt::kLobbyStart));
         if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ".");
         if (p.listed) add(std::string(txt(Txt::kPublic)) + ".");
