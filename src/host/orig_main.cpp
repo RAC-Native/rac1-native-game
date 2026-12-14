@@ -2891,6 +2891,7 @@ int main(int argc, char** argv) {
         if (std::getenv("RAC1_MRP_DIFF") || std::getenv("RAC1_MRP_CHECK") || std::getenv("RAC1_MRP_SCENE_CHECK") || s_moby_diff) s_mrp_skip_mode = 0;
     }
     vu1::g_start_hook = [](vu1::Vu1& vu, uint32_t start, uint64_t hash, vu1::ProgramFn fn, const std::function<void(uint32_t)>& kick) -> bool {
+        if (mrp_chain_program_unneeded()) return true;
         // the debug menu's layers on the VU emulation path (the MRP has its own): a hidden layer's program runs, its VU
         // state left as the game's, but kicks nothing to the GS replica
         if (!vu1_layer_shown(hash)) {

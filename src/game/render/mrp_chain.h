@@ -122,6 +122,9 @@ uint64_t mrp_chain_gs_reg(uint32_t r);
 // their primitives dropped. The 2D after them draws with that state, as on the GS: the Vendor's panels, drawn into a render target
 // and from it onto the screen, take their bilinear filter (TEX1 MMAG) from the last moby's kick
 bool mrp_chain_reading_moby_state();
+// orig: (host) the program starting now on this thread is one the reader needs nothing of: program 7's on a batch it has kept, which is
+// drawn from its input (asked by vu1::g_start_hook; RAC1_VU7_RUN)
+bool mrp_chain_program_unneeded();
 // orig: (host) whether the reader reads the frames' chains: the MRP draws the world, the mobys and the effects (RAC1_MRP_CHAIN=0,
 // testing: the GS replica reads them, as before the reader)
 bool mrp_chain_wanted();

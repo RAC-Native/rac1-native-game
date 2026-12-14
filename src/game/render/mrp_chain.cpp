@@ -10,12 +10,14 @@
 #include <runtime/vu/vu1.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -158,6 +160,28 @@ struct Walk {
 
 // (the reader's thread inside a moby range read as any other: mrp_chain_reading_moby_state)
 thread_local bool t_moby_state = false;
+// (the program starting now is program 7's on a kept batch, whose run leaves nothing anybody reads: mrp_chain_program_unneeded)
+thread_local bool t_unneeded = false;
+// RAC1_VU7_RUN: whether program 7 runs all the same on the batches kept (1, as before; the default without the engine's drawing) or
+// not (0, the default with RAC1_NATIVE_WORLD=draw)
+bool vu7_runs() {
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_VU7_RUN");
+        const char* w = std::getenv("RAC1_NATIVE_WORLD");
+        return e != nullptr ? std::atoi(e) != 0 : w == nullptr || std::strcmp(w, "draw") != 0 || std::getenv("RAC1_MRP_CHAIN_CHECK") != nullptr;
+    }();
+    return on;
+}
+// RAC1_VU1_COUNT=1: the programs the reader ran, by their code and start, printed at the run's end
+bool vu1_counted() {
+    static const bool on = std::getenv("RAC1_VU1_COUNT") != nullptr;
+    return on;
+}
+struct Vu1Count {
+    uint64_t runs = 0, unneeded = 0;
+    double ms = 0;
+};
+std::map<std::pair<uint64_t, uint32_t>, Vu1Count> g_vu1_count;  // (the reader's thread, joined at the end)
 
 // The reader: the GS registers and the GIF's state, the VU1 the effects' programs run on, the frame read.
 class Reader : public vu1::StartObserver {
@@ -288,19 +312,30 @@ public:
             });
         if (scr_prim_ >= 0) screen_picture();
         if (saved != nullptr) mem.undo_end();  // (a chain that ended inside a substitute)
+        if (vu1_counted() && ++counted_ % 600 == 0)
+            for (const auto& [k, n] : g_vu1_count)
+                std::printf("[vu1 count] %llu chains: program %016llx start %03x: %llu run, %llu not needed, %.1f ms\n", static_cast<unsigned long long>(counted_),
+                            static_cast<unsigned long long>(k.first), k.second, static_cast<unsigned long long>(n.runs), static_cast<unsigned long long>(n.unneeded), n.ms);
         in_ = nullptr;
     }
 
     // vu1::StartObserver (this thread's program starts): program 7's batch in a vu7 range kept as the program finds it
     void before(vu1::Vu1& vu, uint32_t start, uint64_t hash) override;
-    void after(vu1::Vu1&, uint32_t, uint64_t) override {
-        vu7_drop_ = false;
+    void after(vu1::Vu1&, uint32_t start, uint64_t hash) override {
+        if (vu1_counted()) {
+            Vu1Count& n = g_vu1_count[{hash, start}];
+            ++(t_unneeded ? n.unneeded : n.runs);
+            n.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - count_t0_).count();
+        }
+        vu7_drop_ = t_unneeded = false;
         if (vu1_t0_ >= 0.0) rac1::prof::detail::part_add(rac1::prof::kPartChainVu1, rac1::prof::detail::part_now() - vu1_t0_);
         vu1_t0_ = -1.0;
     }
 
 private:
     const MrpChainInput* in_ = nullptr;
+    std::chrono::steady_clock::time_point count_t0_;  // (RAC1_VU1_COUNT)
+    uint64_t counted_ = 0;
     double vu1_t0_ = -1.0;  // (the profiler's part: the program's start time)
     vu1::Vu1 vu_;
     Vertex cur_;
@@ -672,6 +707,7 @@ void Reader::screen_picture() {
 // would have, and its place in the primitives' order (a type-9 primitive)
 // orig: (host)
 void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
+    if (vu1_counted()) count_t0_ = std::chrono::steady_clock::now();
     vu1_t0_ = rac1::prof::on() ? rac1::prof::detail::part_now() : -1.0;  // (the profiler's part: the VU1 programs)
     const MrpChainInput& in = *in_;
     if (!vu7_now_ || sub_drop_ || hash != in.vu7_hash || in.vu7_kind == 0 || (start != 0xc && start != 0xe)) return;
@@ -759,6 +795,10 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     frame.prims.push_back(std::move(p));
     frame.vu7_batches.push_back(std::move(b));
     vu7_drop_ = true;
+    if (!vu7_runs()) {  // (its constants stay as they are; its kick would leave the batch's PRIM)
+        t_unneeded = true;
+        if (field(tag, 46, 1) != 0) write_reg(0x00, field(tag, 47, 11));
+    }
 }
 
 // The capture: the walk's tags and data copied in its order (the game's thread)
@@ -892,6 +932,8 @@ void mrp_chain_set_used(bool used) { g_used = used; }
 
 // orig: (host) see mrp_chain.h
 bool mrp_chain_reading_moby_state() { return t_moby_state; }
+// orig: (host) see mrp_chain.h
+bool mrp_chain_program_unneeded() { return t_unneeded; }
 
 // orig: (host) see mrp_chain.h
 uint64_t mrp_chain_gs_reg(uint32_t r) { return g_used ? g_reader.regs[r & 0x7f] : gs::gs_global().reg(r); }
