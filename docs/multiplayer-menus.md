@@ -25,6 +25,9 @@ campaign, that is the wrong order now that drop-in works (multi-hero-n.md 14.26)
 A pre-game lobby (everyone ready, then start) is kept for later modes that need it: an arena, a race. `LobbyModel`
 already has it, so it is not a dead end.
 
+**Changed on 2026-12-14** (Daino): a game hosted from the main menu opens with a lobby before it starts; opening a
+running game from the pause menu, and joining one, stay as they are. Section 11.
+
 ## 2. The pages
 
 Each page is built from the game's own widgets, as Options > Advanced and the Mods page are:
@@ -712,3 +715,100 @@ only.
 - Testing on one PC: `rac-net-server --relay --port 47120`, the server with `-tls self-signed -listen 127.0.0.1:8471 -relay
   127.0.0.1:47120`, then `RAC1_NET_SERVER=https://127.0.0.1:8471#sha256=...` and `RAC1_MP_PAGE_SCRIPT` with `public`, `private`,
   `net-look` (logs the list) and `net:<n>` (joins its n-th game, from 0).
+
+## 11. The lobby before the game, and no page outside the game's menus (design, 2026-12-14, nothing built)
+
+What Daino asked for on 2026-12-14:
+- a lobby before the game: the host makes the game, the others come in and are seen, all start together when the host says so;
+  joining a game already running stays possible;
+- everything typed can be typed with a pad: an on-screen keyboard, only for who is using a controller;
+- an empty list of games says why it is empty;
+- nothing that looks foreign to the game: the pages drawn with ImGui go, or are drawn with the game's own frames and letters.
+
+### 11.1 The flow
+
+**Host.** New Game or Load Game, the slot, Multiplayer, Online, Host (co-op, free, independent): the session opens now, on the
+title, and the **Lobby** page comes up. The save is not loaded yet.
+
+| Lobby page | host | guest |
+|---|---|---|
+| rows 1 to 4 | the players: name, and whether ready; Cross on a guest removes it | the same, Cross does nothing |
+| row 5 | **Start** | **Ready** / **Not ready** |
+| help line | the code and "Public" or "Friends only"; when Start cannot go yet, who is not ready | what the host has chosen: mode, planet |
+| Triangle | closes the lobby for everyone, asked first when someone is in it | leaves |
+
+- The host is always ready: pressing Start says so. Start goes when every guest is ready; alone, it goes at once.
+- A guest is not ready when it comes in. A change of the host's settings makes nobody unready (there is nothing to change in
+  the lobby but who may join).
+- Six entries fit a page and a name's box holds about 12 letters, so the ready mark is a letter or sign the game's font has.
+
+**Guest.** Online, Join, a game: the same Lobby page, first with "Connecting...", then the players, or why it failed. A game
+already running skips the lobby and is joined as today.
+
+**On the list** (local network and online) a game in its lobby shows as not started yet. Its planet comes from the save chosen:
+0x15ed84, read today, is the game's only once in play.
+
+### 11.2 Starting together
+
+Found by reading `net_play.cpp`: with guests at the start, the host plays on alone until every guest has asked for the state
+(`kHostWait`), and a guest on the title learns the host's level only from the host's answer (`kMsgRetry`). So the loads come one
+after the other and the host runs ahead. For a start from the lobby:
+
+1. The host's Start carries the level of its save (a new game: 0). Every machine loads at once: the host its save
+   (`game_start_commit`), a guest that level (`boot_skip_to`).
+2. **The gate.** Each machine plays what comes first by itself (the arrival scene), up to its first quiet frame, and says it is
+   there. The host's game holds at its own first quiet frame until every guest is there.
+3. The state goes over as today, and tick 0 is the same for all.
+4. A guest that is not there after 60 s, or leaves, no longer holds the others. It comes in later as one who joins a running game.
+
+While the gate is shut the waiting machines say "Waiting for <name>...". Free and independent games have no shared state: each
+machine starts its own save at Start, with no gate.
+
+To settle by trying: a new game's opening film and scenes, which each machine would see (and skip) by itself before the gate.
+
+### 11.3 In the engine, for every game
+
+Already there: the player table, each member's ready, `LobbyModel::start` refused until all are ready, the settings, remove, leave,
+and joins of a running game. To add, on a branch from `net`:
+- **`rac::net::StartGate`**: after the start, each member says "here"; the host opens the gate when all are, or after a time limit;
+  who is missing can be asked, for the waiting line. No game's words in it. A test on the simulated network.
+- **`LobbyModel`**: who is not ready (`not_ready()`), and the host's own readiness given by `start`.
+- **`rac::net::TextPad`**, the on-screen keyboard's model without drawing: the keys of a kind of text (a code, an address, a name),
+  the cursor, type, delete, done, the limits. Each game draws it.
+
+RAC1's `open_now` branch of `lobby_frame`, which starts alone at once, stays for "open a running game" only.
+
+### 11.4 The keyboard, and the pages that are ImGui today
+
+The keyboard does not fit the menus' lists. It is drawn by the renderer of section 8 (the game's boxes and letters, this machine's
+state only), which the room's pause and Vendor need too. D-pad or stick moves, Cross types, Square deletes, Start ends, Triangle
+gives up. A code has its own short set of letters and puts in its dash by itself. Whether the grid shows follows the device used
+last: with the keyboard, the same field alone, typed into directly.
+
+| today in the ImGui page | goes to |
+|---|---|
+| typing a code or an address | Join, "Code / IP": the field above |
+| connecting, and why it failed | the Lobby page |
+| the online list's state | the Join page's help and first row: "Searching...", "No open games", "No answer from <server>: <why>" |
+| copying the full code | the Lobby and Players pages: Square copies it |
+| name, server, relay | a new page, Online, Settings |
+| the player brought to a join | the slot already chosen before Multiplayer |
+| the room's pause and Vendor | section 8 |
+
+The ImGui page then stays only behind `--debug-tools`; F4 and Select no longer open it in a player's game.
+
+**Room in memory.** The menus' block (0xda000..0xdf000) is nearly full: a fixed place for each text. The texts move to a small
+set of places used in turn, which frees enough for the new pages.
+
+### 11.5 Order and proof
+
+| step | what | proof (headless, the menus worked by scripted keys) |
+|---|---|---|
+| L1 | engine: the gate, `not_ready`, the text pad's model | engine tests |
+| L2 | the Lobby page; Host and Join come to it; the texts' room | host alone starts; a guest comes, is ready, leaves, comes back; the guest removed; pictures of the pages |
+| L3 | the start together | guest and host play from tick 0, 0 desyncs, the host held meanwhile; a guest that never gets there; a late one joins the running game |
+| L4 | the list says why it is empty; Settings; copying | server off, server empty, server with games |
+| L5 | the renderer and the keyboard | a code, an address and a name typed by pad alone; pictures next to the game's own menus |
+| L6 | the room's pause and Vendor; the ImGui page out of the player's game | the free mode's runs again |
+
+L2 to L4 use the game's own pages only and come first.

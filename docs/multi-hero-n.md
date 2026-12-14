@@ -1806,5 +1806,6 @@ the idle animation had another number. Nothing of one player's input reaches the
 ### 23.5 Player 2's lock-strafe
 
 Run: player 2 holds L2 with Movement = RAC 3, walks sideways, turns his view and fires, while player 1 turns his view the other
-way. With Aiming = Original player 2's facing follows his own camera (apart by a frame's turn while it moves, else equal) and
-player 1's stays.
+way. Player 2's facing follows his own camera (apart by a frame's turn while it moves, else equal) and
+player 1's stays. With the other Aiming option
+in the file the run was the same; whether player 2 had taken that option was not in the log.
