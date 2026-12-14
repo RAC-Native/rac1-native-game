@@ -323,6 +323,8 @@ CheckStats g_check;
 struct Frame {
     uint64_t build_serial = 0;  // (build_triangles counts its builds: the frame extrapolation's kept clips, mrp_world_extrap_apply)
     bool active = false;
+    bool lean = false;       // the engine draws this frame's world and sky: no scene, no batches
+    uint32_t env_fog = 0;    // the frame's FOGCOL (0x16cc70..78, what render_static_packets writes)
     SceneFrame scene;
     std::vector<GpuV> v;
     std::vector<uint32_t> idx;
@@ -374,6 +376,7 @@ struct Frame {
     double ms_build = 0;           // (its time)
 };
 Frame g_frame;
+int g_lean_hold = 0;  // (frames whose scene is built, after one that lacked it)
 
 // orig: (host) the level's tfrag / tie / shrub textures (textures_<kind>.mrpt) to RGBA (palette[CSM1 index], the GS's 0..0x80
 // alpha kept) in one texture array per size, every mip
@@ -3690,8 +3693,15 @@ SkyLate sky_late_plan(const Frame& F, const Level& L, bool caster, bool with_sky
     return s;
 }
 
+uint64_t g_lean_frames = 0, g_lean_missed = 0, g_fog_differs = 0;
 void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caster_vp = nullptr, int view = 0) {
     Frame& F = g_frame;
+    if (F.lean) {  // (something of this frame was the game's to draw after all: not drawn, the next frame's scene is built)
+        if (++g_lean_missed <= 8)
+            std::printf("[native world] the game's scene was asked for in a frame without it: %s\n", caster_vp != nullptr ? "casters" : g_reflect_draw ? "a reflection" : "the world");
+        g_lean_hold = 30;
+        return;
+    }
     Level& L = g_level;
     if (F.batches.empty()) return;
     if (g_reflect_draw) reflect_cull_prepare(F);
@@ -5028,6 +5038,19 @@ void build_emitters() {
 }
 
 bool g_cast_cascades = false;
+// orig: (host) whether the engine draws all of this frame's world and sky, and nothing else asks for the game's scene of it (its passes'
+// chain captured, walked and made triangles). RAC1_NATIVE_LEAN=0: built all the same, as before
+bool lean_frame() {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    static const bool off = std::getenv("RAC1_NATIVE_LEAN") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_LEAN")) == 0;
+    if (off || !native_world::whole() || g_mrp_world_projection != 0 || g_env_check || g_env_diff || g_tfrag_verify || native_world::wanted() || native_world::captured()) return false;
+    if (mrp_rt_active() || mrp_lighting_game_scene_wanted()) return false;
+    if (g_lean_hold > 0) return --g_lean_hold, false;
+    return true;
+#else
+    return false;
+#endif
+}
 std::atomic<bool> g_colours_kept = false;  // this frame's scene left them as they were (the game's point lights per pixel instead)
 int g_colours_level = -1;  // the level whose resident / tfrag colours were taken at least once (the colours held before: none) // this frame's casters outside the view made for the cascades too
 // orig: (host) the casters' frame built with the static frame (its EE reads among the scene's captured inputs)
@@ -5318,8 +5341,18 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
             if (r.pass != 3 || !sky_noskip) F.skips.push_back({r.first, r.end - 16});
         F.skips_ready = true;
     }
-    const bool kicks = g_env_check || std::getenv("RAC1_MRPW_CPU") != nullptr;
+    F.env_fog = (lwu(OV(0x0016cc70)) | lwu(OV(0x0016cc74)) << 8 | lwu(OV(0x0016cc78)) << 16) & 0xffffffu;
     F.pending = true;
+    F.lean = lean_frame();
+    if (F.lean) {
+        // (the colours of the game's tables stay as they were last taken; the engine takes its own, and keeps them in the same frames)
+        const bool freeze = g_colours_kept = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+        if (!freeze) g_colours_level = g_level.id;
+        g_cast_cascades = false;
+        g_level.reset_walker = true;
+        return;
+    }
+    const bool kicks = g_env_check || std::getenv("RAC1_MRPW_CPU") != nullptr;
     g_input.colours = g_static_on ? &g_rcols : nullptr;
     g_input.stat = g_static_on ? &g_sframe : nullptr;
     g_input.stat_level = g_static_on ? &g_slevel : nullptr;
@@ -5382,7 +5415,7 @@ bool mrp_world_pending() { return g_frame.pending; }
 // orig: (host) see mrp_world_renderer.h
 void mrp_world_wait_captured() {
     RAC1_PROF_ZONE(kSceneCaptureWait);
-    if (g_frame.pending && scene_threaded()) g_worker.wait_captured();
+    if (g_frame.pending && !g_frame.lean && scene_threaded()) g_worker.wait_captured();
 }
 
 // orig: (host) see mrp_world_renderer.h
@@ -5390,7 +5423,7 @@ void mrp_world_drop_frame() {
     Frame& F = g_frame;
     if (!F.pending) return;
     F.pending = false;
-    if (scene_threaded()) {
+    if (scene_threaded() && !F.lean) {
         try {
             g_worker.wait();
         } catch (...) {
@@ -5408,6 +5441,16 @@ void mrp_world_finish_frame() {
     if (!F.pending) return;
     F.pending = false;
     F.uploaded = false;
+    if (F.lean) {
+        emissive_refresh();
+        g_emis_frame = g_emis.on && F.in.modern_shadows != 0;
+        F.v.clear(), F.idx.clear(), F.batches.clear(), F.insts.clear(), F.inst_box.clear(), F.cmds.clear(), F.draws.clear(), F.tf.clear();
+        ++F.build_serial;
+        F.shadow_casters = false;
+        ++g_lean_frames;
+        F.active = true;
+        return;
+    }
     const int prof_wait = rac1::prof::begin(rac1::prof::kSceneWait);
     bool built = false;
     try {
@@ -5540,8 +5583,13 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
     }
 #ifdef RAC1_HAS_NATIVE_WORLD
     const auto fog_colour = [] {
+        if (g_frame.lean) return g_frame.env_fog;
         for (const Batch& b : g_frame.batches)
-            if (!b.sky && (b.rk.fogcol >> 24 & 1) != 0) return b.rk.fogcol;
+            if (!b.sky && (b.rk.fogcol >> 24 & 1) != 0) {
+                if ((b.rk.fogcol & 0xffffffu) != g_frame.env_fog && g_fog_differs++ == 0)
+                    std::printf("[native world] the fog's colour: the world's %06x, the game's word %06x\n", b.rk.fogcol & 0xffffffu, g_frame.env_fog);
+                return b.rk.fogcol;
+            }
         return 0u;
     };
     if (native_world::captured() || native_world::drawing()) {
@@ -5560,7 +5608,7 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
         native_world::check(vp->w, vp->h, m, fog, [&own] { draw_frame(&own, false); });
     }
     if (native_world::drawing()) native_world::keep_colours(g_colours_kept);
-    if (native_world::drawing() && vp != nullptr && (!mrp_lighting_active() || native_world::lights()) && g_mrp_world_projection == 0 && native_world::ready()) {
+    if (native_world::drawing() && vp != nullptr && (!mrp_lighting_active() || native_world::lights() || g_frame.lean) && g_mrp_world_projection == 0 && native_world::ready()) {
         float m[16];
         mrp_world_view_proj(m);
         const bool sky = native_world::sky_ready();
@@ -6319,6 +6367,9 @@ void mrp_world_after_chain(int win_w, int win_h, const gs::Viewport* vp, const g
 // orig: (host) see mrp_world_renderer.h
 void mrp_world_report() {
     if (!g_world_mrp) return;
+    if (g_lean_frames != 0)
+        std::printf("[native world] the game's scene not built in %llu frames (asked for all the same %llu times); the fog's colour not the game's word in %llu others\n",
+                    static_cast<unsigned long long>(g_lean_frames), static_cast<unsigned long long>(g_lean_missed), static_cast<unsigned long long>(g_fog_differs));
     {  // (the GS memory model's upload memo, RAC1_PERF_UPLOAD_MEMO: runtime/gs/gs_memory.h)
         const gs::LocalMemory::UploadMemoStats u = gs::local_memory().upload_memo_stats();
         if (u.skipped + u.written != 0)

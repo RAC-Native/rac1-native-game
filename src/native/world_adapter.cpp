@@ -1881,6 +1881,12 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
 }
 
 // orig: (host) see world_adapter.h
+bool whole() {
+    const Live& l = g_live;
+    return drawing() && l.cap.ready && l.loaded && !l.failed && l.frame == g_frame && g_sky.on && g_sky.loaded && !g_sky.failed && g_sky.sum != 0 && !g_sky.frame.parts.empty();
+}
+
+// orig: (host) see world_adapter.h
 void keep_colours(bool keep) { g_live.keep = keep; }
 
 // orig: (host) see world_adapter.h

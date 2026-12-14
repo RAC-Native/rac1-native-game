@@ -6294,9 +6294,20 @@ static void native_cast(int cascade, bool mobys) {
     if (mobys) mrp_moby_draw_casters(vp);
     else mrp_world_draw_casters(vp, cascade);
 }
+static std::atomic<bool> g_native_sun_refused = false;  // the last frame's receivers were the game's
+// orig: (host) see mrp_lighting.h
+bool mrp_lighting_game_scene_wanted() {
+    if (g_modern_shadows == 0) return false;
+    if (!native_world::casting_wanted() || !native_world::lights_wanted() || g_point_shadows != 0) return true;
+    if (g_water_reflections > 0 && g_surface_detail > 0)
+        for (const EmissiveSurface& e : g_emissive_list)  // (a sea of water's material, which the mirror is for)
+            if ((e.kind < 0 || e.kind > 3) && (e.type == MAT_WATER || e.type == MAT_PUDDLE || e.type == MAT_QUICKSAND)) return true;
+    return g_native_sun_refused.load() || (g_casc_on.load() && !g_native_casts.load());
+}
 // orig: (host) see mrp_lighting.h
 bool mrp_lighting_native_sun(native_world::Sun& out) {
     if (!mrp_lighting_active() || !vk::is_active()) return false;
+    g_native_sun_refused.store(true);
     const auto refused = [](const char* why) {  // (the frame's world and mobys are the game's then: said once for each reason)
         static std::vector<const char*> said;
         if (native_world::casting_wanted() || native_world::lights_wanted())
@@ -6342,6 +6353,7 @@ bool mrp_lighting_native_sun(native_world::Sun& out) {
         out.cast = mrp_world_casters_built() ? native_cast : nullptr;
         out.cut = kBack + glm::dot(g_sh.cam, g_sh.sun);
     }
+    g_native_sun_refused.store(false);
     return true;
 }
 

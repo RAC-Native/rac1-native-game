@@ -42,6 +42,9 @@ void compare_colours(const std::function<const uint32_t*(uint32_t at, uint32_t n
 bool ready();
 // orig: (host) whether draw() of this frame draws the sky too (its buffers made if they are not): the game's is not to be drawn
 bool sky_ready();
+// orig: (host) after update(): the engine has all it draws this frame's world and sky with, made for a frame before: the game's own scene
+// need not be built
+bool whole();
 // orig: (host) the world into the target in force, after the game's sky or with its own. False: not drawn, the game's to draw
 bool draw(int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour);
 

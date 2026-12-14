@@ -355,6 +355,9 @@ bool mrp_lighting_active();
 // orig: (host) this frame's sun and cascades for the engine's renderers (src/native/world_adapter.h). False: not while this lighting
 // is off, on OpenGL, where the game's key light is not known, or with the point lights' shadows on (RAC1_POINT_SHADOWS: not the engine's)
 bool mrp_lighting_native_sun(native_world::Sun& out);
+// orig: (host) with RAC1_NATIVE_WORLD=draw: whether this lighting needs the game's own scene of the next frame (its maps or its receivers are
+// not the engine's, or were not in the last frame; the water's mirror draws it)
+bool mrp_lighting_game_scene_wanted();
 // orig: (host) what the emissive surfaces' slots (uEmis) mean to it: each a strength and the brightness it starts from; a material with
 // Surface Detail on none, its glow is sh_material's. False: nothing shines
 bool mrp_lighting_native_glows(native_world::Shine out[256]);
