@@ -43,6 +43,7 @@
 #include <rac/net/state_sync.h>
 #include <game/hero/hero.h>
 #include <game/render/mrp_world_scene.h>
+#include <game/render/render_view.h>  // (render_view_projection_undo)
 #include <game/net/progress_map.h>
 #include <game/net/free_vendor.h>
 #include <runtime/kernel/ee_memory.h>
@@ -1012,7 +1013,17 @@ int member_player(uint32_t member) {
     return 0;
 }
 
+// The state goes over before the frame's own render_view_projection_undo (orig_main.cpp): until it, this machine's drawing
+// has the projection widened for its window in EE memory. A host served its widened one, and a guest whose own widened bytes
+// were others (another place in the fog, another window) then left them in place, for good: its players' view blocks parted
+// from the first tick, again after every resync (Linux host and Windows laptop, 15/12: multi-hero-n.md 26). So the game's
+// own projection first, on both sides, before the pages are hashed, served and taken
+void projection_home() {
+    if (const size_t n = render_view_projection_undo(); n != 0)
+        std::printf("[net] game frame %llu: the game's own projection back before the state goes over (%zu runs)\n", g.game_frame, n);
+}
 void guest_send_hashes() {
+    projection_home();
     std::vector<uint8_t> body(4);
     const uint32_t level = boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord);  // (the title: in no game, U2)
     std::memcpy(body.data(), &level, 4);
@@ -1222,6 +1233,7 @@ struct Serving {
     std::vector<uint8_t> sound, card, parts, heroes;
 };
 Serving serving_now() {
+    projection_home();
     // (the EE's timer 1 is the host program's, not EE memory: it counts the vsyncs since the main loop's last reset,
     // and overlay_frame adds it to 0x15ed40 and makes the frame's length 0x15f5d4 of it. Not sent with the state, so
     // the host and its guest set it alike at the state's frame boundary (enter_playing): run s3 control on c76c345
@@ -1517,6 +1529,7 @@ bool resync_step() {
 
 // the guest, at a frame boundary: the host's pages written, the modules' state taken from them, checked
 void guest_apply() {
+    projection_home();  // (a held frame drawn since the hashes widened it again)
     // (a chain walk still running on the renderer's worker reads EE memory: waited for before the pages change; a late
     // guest's hung in particles_vu1 over a half-written particle list, multi-hero-n.md 14.3)
     rac1::gs::memory_join();
