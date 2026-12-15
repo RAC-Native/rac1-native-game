@@ -129,7 +129,9 @@ void host_fatal_handlers_install() {
     // (no "has stopped working" dialog, no critical-error box for a missing drive: the handlers below end the process)
     SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     // (the C runtime's abort: no message box, no report to Windows; SIGABRT's handler ends the process)
+#if defined(_MSC_VER) || defined(_UCRT)  // (not in the old msvcrt.dll a MinGW-w64 built for it links: Debian's, Ubuntu's)
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
     std::signal(SIGABRT, on_abort);
     SetUnhandledExceptionFilter(on_crash);
 #elif !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
