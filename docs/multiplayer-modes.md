@@ -1024,7 +1024,7 @@ wire and every hash are the same (the engine's tests check its code against this
 keeps its own timer here until co-op step C2. Building with `-DRAC1_NET_LOBBY=ON` needs `RAC_ENGINE_DIR` at an engine
 checkout with PR #6.
 
-### 15.10 Built: the game's own pause menu in a room (rac1, 15 December)
+### 15.16 Built: the game's own pause menu in a room (rac1, 15 December)
 
 Daino, after the first game between two computers: in free mode Start must open the game's pause menu (the options, the quick
 select, the gadgets), without pausing anyone. F5a's page (15.2) had none of that; it stays only for where the menu cannot open.

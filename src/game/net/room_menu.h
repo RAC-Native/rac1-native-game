@@ -1,7 +1,7 @@
 #ifndef RAC1_GAME_NET_ROOM_MENU_H
 #define RAC1_GAME_NET_ROOM_MENU_H
 // src/game/net/room_menu.h - free mode: the game's own pause menu in a room, for the player who opens it alone, the world
-// going on (docs/multiplayer-modes.md 15.10). The menu runs on a copy of the game's memory made as it opens, on this machine
+// going on (docs/multiplayer-modes.md 15.16). The menu runs on a copy of the game's memory made as it opens, on this machine
 // only; what it changes of the game goes to the room's host and is done on every machine at one tick.
 #include <cstdint>
 
