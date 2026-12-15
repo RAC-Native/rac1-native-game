@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true  # (engine/)
       - name: Install the build's dependencies
         run: |
           sudo apt-get update
@@ -50,6 +52,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true  # (engine/)
       - name: Install the build's dependencies
         run: |
           sudo apt-get update
@@ -69,6 +73,8 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true  # (engine/)
       - uses: msys2/setup-msys2@v2
         with:
           msystem: CLANG64
@@ -104,6 +110,8 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true  # (engine/)
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -121,6 +129,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true  # (engine/)
       - name: Install the cross-compilers
         run: |
           sudo apt-get update

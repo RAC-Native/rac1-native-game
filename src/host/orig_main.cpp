@@ -174,7 +174,10 @@
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_backend.h>
 #if defined(RAC1_HAVE_D3D12)
-namespace rac1 { void register_d3d12_shaders(); }  // (made when the game is built: tools/gen_d3d12_shaders.py)
+namespace rac1 {
+void register_d3d12_shaders();  // (made when the game is built: tools/gen_d3d12_shaders.py)
+bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
+}
 #endif
 #include <runtime/vk/vk_shaders.h>
 #include <runtime/iop/snd989_iop.h>
@@ -2843,12 +2846,13 @@ int main(int argc, char** argv) {
         if (m != rac1::vk_safety::Marker::kNone) {
             want_vk = false;
             renderer_why = m == rac1::vk_safety::Marker::kDeviceLost ? rac1::RendererWhy::kDeviceLost : rac1::RendererWhy::kStartFailed;
-            renderer_text += ". Options > Display > Renderer: choose Vulkan again to try it";
+            renderer_text += ". Options > Display > Renderer: choose it again to try it";
         }
     }
 #if defined(RAC1_HAVE_D3D12)
-    // RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
-    const bool want_d3d12 = renderer_env != nullptr && (std::strcmp(renderer_env, "d3d12") == 0 || std::strcmp(renderer_env, "dx12") == 0);
+    // Options > Display > Renderer: DirectX 12, or RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
+    rac1::register_d3d12_shaders();  // (always: the Renderer row offers DirectX 12 only when the build has its shaders)
+    const bool want_d3d12 = rac1::graphics_d3d12_chosen();
 #endif
     if (want_vk) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -2859,11 +2863,10 @@ int main(int argc, char** argv) {
         bool started = false;
 #if defined(RAC1_HAVE_D3D12)
         if (want_d3d12 && window != nullptr) {
-            rac1::register_d3d12_shaders();
             rac1::vk::select_backend(rac1::vk::Backend::kD3D12);
             started = rac1::vk::init(window, vsync0, headless);
             if (started) {
-                std::printf("[renderer] Direct3D 12 (RAC1_RENDERER)\n");
+                std::printf("[renderer] Direct3D 12\n");
             } else {
                 std::fprintf(stderr, "[renderer] Vulkan instead of Direct3D 12: %s\n", rac1::vk::init_failure_text().c_str());
                 rac1::vk::shutdown();
