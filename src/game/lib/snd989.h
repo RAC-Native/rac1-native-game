@@ -1,5 +1,5 @@
 // The EE side of 989snd (base ELF 0x12da28..0x12f1a0): commands for the sound driver on the
-// IOP, batched in two 4 KB buffers and sent by SIF RPC (server 0x123456, batch call 0x4d; the
+// IOP, batched in two 4 KB buffers (on the PS2 sent by SIF RPC: server 0x123456, batch call 0x4d; the
 // loader server 0x123457), replies handed to per-command callbacks.
 #ifndef RAC1_GAME_LIB_SND989_H
 #define RAC1_GAME_LIB_SND989_H

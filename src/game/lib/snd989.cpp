@@ -5,8 +5,10 @@
 // buffers, 0x15ecc0 the current one, 0x15ecc4 hold (no sending), 0x15ec80 / 0x15ec84 the reply
 // awaited (buffer, count: complete when its first and last words read -1), 0x15ec88 the last
 // error, 0x15ec8c the stream system up; 0x15ecc8.. a bank load in progress (callback 0x15ecd0,
-// data 0x15ecd8, result 0x15ed00). Clients: 0x15ebc0 (commands, server 0x123456), 0x15ebe8
-// (loader, 0x123457). Synchronous calls send from 0x133140 and get 3 words at 0x133100.
+// data 0x15ecd8, result 0x15ed00). Synchronous calls send from 0x133140 and get 3 words at 0x133100.
+// (host) The driver is called as functions (runtime/iop/snd989_iop.h), not through the PS2's SIF RPC: a command is run where
+// its batch was sent. The batches stay in the game's memory: a reply still reaches its callback at the next snd_flush, as ever.
+// The clients' blocks 0x15ebc0 (commands, server 0x123456) and 0x15ebe8 (loader, 0x123457) keep what binding them left.
 #include <game/lib/snd989.h>
 #include <game/ovl/ovl_reloc.h>
 
@@ -16,8 +18,8 @@
 #include <game/port_stubs.h>
 #include <runtime/iop/snd989_iop.h>
 #include <runtime/kernel/bootstrap.h>
-#include <runtime/sif/sif_rpc.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -49,6 +51,26 @@ void call_callback(uint32_t fn, int32_t reply, uint64_t data) {
     }
     TODO_PORT(fn, "989snd callback")(reply, data);
 }
+// orig: (host) a command's bytes at `at` of the game's memory given to the driver: its reply
+int32_t run_command(uint32_t cmd, uint32_t at, uint32_t size) {
+    uint32_t w[16] = {};
+    const uint32_t n = std::min((size + 3) / 4, 16u);
+    for (uint32_t i = 0; i < n; ++i) w[i] = lwu(at + 4 * i);
+    return snd989_command(cmd, w, n);
+}
+// orig: (host) one command alone: its reply at SYNC_RECV
+void run_alone(uint32_t cmd, uint32_t size) {
+    sw(SYNC_RECV + 4, static_cast<uint32_t>(run_command(cmd, SYNC_SEND, size)));
+    sw(SYNC_RECV, 0xffffffffu);
+    sw(SYNC_RECV + 8, 0xffffffffu);
+    snd989_commands_end();
+}
+// orig: (helper) a client's block as binding it leaves it
+void client_bound(uint32_t client, uint32_t server) {
+    sw(client + 0x10, 0);
+    sw(client, 0);
+    sw(client + 0x24, server);
+}
 }  // namespace
 
 // orig: (none) — registers the port of an EE callback the replies are handed to.
@@ -64,7 +86,7 @@ void snd_register_callback(uint32_t addr, SndCallback fn) {
 
 void snd_set_trace_hooks(const SndTraceHooks& hooks) { g_trace_hooks = hooks; }
 
-// The command buffers set up, both servers bound (waiting until the IOP has them), the stream
+// The command buffers set up, the clients' blocks as bound, the stream
 // status word 0x137b00 handed to the IOP (command 0).
 // orig: 0x0012da28
 void snd_init() {
@@ -74,17 +96,12 @@ void snd_init() {
     sw(REPLIES + 4, 0x001376c0);
     sw(CBS, 0x00135280);
     sw(CBS + 4, 0x00136280);
-    sif_init_rpc(0);
-    do {
-        sif_bind_rpc(CLIENT, 0x123456, 0);
-    } while (lw(CLIENT + 0x24) == 0);
+    client_bound(CLIENT, 0x123456);
     sw(LOAD_BUSY, 0);
     sw(LOAD_CB, 0);
     sd(LOAD_DATA, 0);
     sw(LOAD_RET, 0);
-    do {
-        sif_bind_rpc(LOADER, 0x123457, 0);
-    } while (lw(LOADER + 0x24) == 0);
+    client_bound(LOADER, 0x123457);
     sw(0x00133280, 0);
     sw(0x00137b00, 0);
     sw(0x00134280, 0);
@@ -151,7 +168,6 @@ int32_t snd_reply_ready() {
     FlushCache(0);
     const uint32_t p = lwu(PEND);
     if (p == 0) return 1;
-    if (sif_check_stat_rpc(CLIENT) != 0) return 0;
     if (lw(p) == -1 && lw(p + static_cast<uint32_t>(lw(PEND_N)) * 4 + 4) == -1) {
         sw(PEND, 0);
         return 1;
@@ -169,18 +185,6 @@ void snd_reply_wait_set(uint32_t buf, int32_t n) {
     sw(buf, 0);
 }
 
-namespace {
-// waits until the client's last call is complete
-// orig: (helper) repeated in 0x0012df20
-void client_wait(uint32_t client) {
-    while (sif_check_stat_rpc(client) != 0) {
-        debug_printf_stub();
-        snd_flush();
-        FlushCache(0);
-    }
-}
-}  // namespace
-
 // Loads a sound bank from the disc (sector `loc`, `offset`) and waits for its handle (0 when a
 // load or the CD is busy, error 0x15ec88).
 // orig: 0x0012df20
@@ -191,15 +195,8 @@ int32_t snd_bank_load_by_loc(uint32_t loc, uint32_t offset) {
         return 0;
     }
     sw(0x00137b44, offset);
-    sw(LOAD_RET, 0xffffffffu);
     sw(0x00137b40, loc);
-    client_wait(LOADER);
-    if (sif_call_rpc(LOADER, 3, 1, 0x00137b40, 8, LOAD_RET, 4, 0, 0) < 0) {
-        debug_printf_stub();
-        sw(ERR, 0x106);
-        return 0;
-    }
-    while (lw(LOAD_RET) == -1) FlushCache(0);
+    sw(LOAD_RET, snd989_bank_load_disc(loc, offset));
     return lw(LOAD_RET);
 }
 
@@ -217,16 +214,10 @@ void snd_bank_load_from_ee_cb(uint32_t addr, uint32_t cb, uint64_t data) {
         return;
     }
     sw(0x00137b40, addr);
-    sw(LOAD_RET, 0xffffffffu);
     sw(LOAD_CB, cb);
     sd(LOAD_DATA, data);
-    while (sif_check_stat_rpc(LOADER) != 0) {
-        debug_printf_stub();
-        snd_flush();
-        FlushCache(0);
-    }
     sw(LOAD_BUSY, 1);
-    sif_call_rpc(LOADER, 0x57, 1, 0x00137b40, 4, LOAD_RET, 4, 0, 0);
+    sw(LOAD_RET, snd989_bank_load_ee(addr));
 }
 
 namespace {
@@ -282,16 +273,7 @@ int32_t snd_command_sync_bytes(uint32_t cmd, int32_t size, const uint8_t* data) 
         FlushCache(0);
     }
     snd_reply_wait_set(SYNC_RECV, 1);
-    while (sif_check_stat_rpc(CLIENT) != 0) {
-        debug_printf_stub();
-        snd_flush();
-        FlushCache(0);
-    }
-    if (size != 0) {
-        sif_call_rpc(CLIENT, cmd, 1, SYNC_SEND, static_cast<uint32_t>(size), SYNC_RECV, 0xc, 0, 0);
-    } else {
-        sif_call_rpc(CLIENT, cmd, 1, 0, 0, SYNC_RECV, 0xc, 0, 0);
-    }
+    run_alone(cmd, static_cast<uint32_t>(size));
     while (snd_reply_ready() == 0) {
     }
     const int32_t ret = lw(SYNC_RECV + 4);
@@ -311,12 +293,7 @@ int32_t snd_command_sync(uint32_t cmd, int32_t size, uint32_t data) {
 void snd_command_bytes(uint32_t cmd, int32_t size, const uint8_t* data, uint32_t cb, uint64_t cbdata) {
     if (lw(HOLD) == 0 && lw(PEND) == 0 && size == 0 && cb == 0) {
         snd_reply_wait_set(SYNC_RECV, 1);
-        while (sif_check_stat_rpc(CLIENT) != 0) {
-            debug_printf_stub();
-            snd_flush();
-            FlushCache(0);
-        }
-        sif_call_rpc(CLIENT, cmd, 1, 0, 0, SYNC_RECV, 0xc, 0, 0);
+        run_alone(cmd, 0);
         return;
     }
     int32_t s = size + 4;
@@ -360,19 +337,22 @@ void snd_command_added() {
     snd_flush();
 }
 
-// Sends the current batch (call 0x4d, replies into its reply buffer) and switches buffers.
+// Runs the current batch (the PS2: call 0x4d), its replies into its reply buffer, and switches buffers.
 // orig: 0x0012e9d8
 void snd_batch_send() {
     const uint32_t cur = lwu(CUR);
     snd_reply_wait_set(lwu(REPLIES + cur * 4), lw(lwu(BUFS + cur * 4)));
-    while (sif_check_stat_rpc(CLIENT) != 0) {
-        debug_printf_stub();
-        FlushCache(0);
+    const uint32_t buf = lwu(BUFS + cur * 4), replies = lwu(REPLIES + cur * 4), count = lwu(buf);
+    uint32_t p = buf + 4;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t size = lhu(p + 2);
+        sw(replies + 4 + i * 4, static_cast<uint32_t>(run_command(lhu(p), p + 4, size)));
+        p += 4 + ((size + 3) & ~3u);
     }
-    const uint32_t c = lwu(CUR);
-    const uint32_t buf = lwu(BUFS + c * 4);
-    sif_call_rpc(CLIENT, 0x4d, 1, buf, 0x1000 - lwu(LEFT + c * 4), lwu(REPLIES + c * 4), lwu(buf) * 4 + 8, 0, 0);
-    const uint32_t n = lwu(CUR) != 1 ? 1u : 0u;
+    sw(replies, 0xffffffffu);
+    sw(replies + 4 + count * 4, 0xffffffffu);
+    snd989_commands_end();
+    const uint32_t n = cur != 1 ? 1u : 0u;
     sw(CUR, n);
     sw(lwu(BUFS + n * 4), 0);
     sw(LEFT + n * 4, 0xffc);
