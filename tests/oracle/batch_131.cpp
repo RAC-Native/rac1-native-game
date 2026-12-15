@@ -17,6 +17,10 @@
 
 #include "ovl_oracle.h"
 
+#include <game/collision/collision_state.h>
+
+#include <optional>
+
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vendor_screens.h>
 #include <game/ovl/vendor_tr.h>
@@ -248,6 +252,10 @@ void batch_131() {
             seed_rand();
             return Args{{0u}, {}};
         }, [](A) { vendor_mode_update_tr(0); return uint64_t{0}; });
+        // vendor_mode_update and the moby pass reach segment_collide, whose work is on the host's stack: the collision's
+        // scratchpad ranges are left out of the demo updates' comparison (docs/oracle.md), until the hooks are restored below.
+        std::optional<CollisionScratchIgnored> demo_spr_ignored;
+        demo_spr_ignored.emplace();
         const auto saved_demo_hooks = g_extra_hooks;
         const auto saved_demo_ignored = g_ignored_words;
         // segment_collide stores a stale VU0 w lane here (as in batches 124/200).
@@ -256,8 +264,10 @@ void batch_131() {
         // The hand-ported level registers some world callbacks only with the host's
         // dispatcher. Run these world passes through the same host on both sides;
         // the vendor's scene playback, camera and actor updates remain interpreted.
-        g_extra_hooks.push_back({OVF(0x00264848), [](EeCpu&) { moby_update_visible(); }});
-        g_extra_hooks.push_back({OVF(0x00267c08), [](EeCpu&) { particles_update(); }});
+        // The host's collision keeps its last hit in native state (collision_state.h): on the original's side each pass
+        // takes it from the EE words first and writes it back after, as the harness does around the port's run.
+        g_extra_hooks.push_back({OVF(0x00264848), [](EeCpu&) { coll_state_import(); moby_update_visible(); coll_state_flush(); }});
+        g_extra_hooks.push_back({OVF(0x00267c08), [](EeCpu&) { coll_state_import(); particles_update(); coll_state_flush(); }});
         // State 3 was not exercised by vendor_update_list. Start from a real vendor visit,
         // then supply camera records for an actor-free demo: compare the whole update,
         // including the world passes, fade clamps, camera transform and sound frame.
@@ -361,6 +371,7 @@ void batch_131() {
             seed_rand();
             return Args{{0u}, {}};
         }, [](A) { vendor_mode_update_tr(0); return uint64_t{0}; });
+        demo_spr_ignored.reset();
         g_extra_hooks = saved_demo_hooks;
         g_ignored_words = saved_demo_ignored;
         g_demo_sound = false;

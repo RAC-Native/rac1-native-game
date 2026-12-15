@@ -280,7 +280,9 @@ build/tests/ovl_oracle --batch 131 --level 1
 
 The interpreted demo code uses the same host world-moby and particle passes as the port:
 some world callbacks are registered only in the native dispatcher. The demo's own camera,
-animation, block loading and exit code remain interpreted. One stale collision-record VU0
+animation, block loading and exit code remain interpreted. Around those passes the collision's
+native state is taken from and written back to its EE words, and the collision's scratchpad is
+left out (`CollisionScratchIgnored`). One stale collision-record VU0
 `w` lane is excluded, as in batches 124/200. Level 0 borrows Novalis data on Veldin's image,
 so its incompatible vendor-class callback is disabled in the demo fixture. Run other levels
 to compare their own overlays and physical vendors. These cases do not verify PAL behavior.
