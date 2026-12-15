@@ -84,6 +84,9 @@ void mrp_world_report();
 // orig: (host) whether the engine draws all of this frame's world, the game's scene of it not built (RAC1_NATIVE_LEAN); something of such a
 // frame was the game's to draw after all: the next ones' built
 bool mrp_world_lean();
+// Asked once by the game's frame before its world passes: whether nobody will read what they build (the engine has drawn this level
+// alone for a while). The frame that follows is then the engine's whatever is asked. RAC1_NATIVE_PASSES=0: never
+bool mrp_world_passes_unneeded();
 void mrp_world_lean_missed(const char* what);
 
 }  // namespace rac1

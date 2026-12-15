@@ -5038,12 +5038,16 @@ void build_emitters() {
 }
 
 bool g_cast_cascades = false;
+std::atomic<int> g_lean_run = 0, g_lean_level = -1;  // the frames the engine drew alone, one after the other, and their level
+std::atomic<bool> g_no_passes = false;               // the game frame just updated built no world passes
+uint64_t g_no_passes_frames = 0, g_no_passes_bad = 0;
 // orig: (host) whether the engine draws all of this frame's world and sky, and nothing else asks for the game's scene of it (its passes'
 // chain captured, walked and made triangles). RAC1_NATIVE_LEAN=0: built all the same, as before
 bool lean_frame() {
 #ifdef RAC1_HAS_NATIVE_WORLD
     static const bool off = std::getenv("RAC1_NATIVE_LEAN") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_LEAN")) == 0;
     if (off || !native_world::whole() || g_mrp_world_projection != 0 || g_env_check || g_env_diff || g_tfrag_verify || native_world::wanted() || native_world::captured()) return false;
+    if (g_no_passes && g_lean_level == g_level.id) return true;  // (there is no other scene to draw; what asks for it has it from the next frame on)
     if (mrp_rt_active() || mrp_lighting_game_scene_wanted()) return false;
     if (g_lean_hold > 0) return --g_lean_hold, false;
     return true;
@@ -5056,6 +5060,13 @@ int g_colours_level = -1;  // the level whose resident / tfrag colours were take
 }  // namespace
 // orig: (host) see mrp_world_renderer.h
 bool mrp_world_lean() { return g_frame.lean; }
+// orig: (host) see mrp_world_renderer.h
+bool mrp_world_passes_unneeded() {
+    static const bool off = std::getenv("RAC1_NATIVE_PASSES") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_PASSES")) == 0;
+    const bool unneeded = !off && g_lean_run > 10 && g_lean_hold == 0 && g_lean_level == world_level_id();
+    g_no_passes = unneeded;
+    return unneeded;
+}
 // orig: (host) see mrp_world_renderer.h
 void mrp_world_lean_missed(const char* what) {
     if (++g_lean_missed <= 8) std::printf("[native world] the game's drawing was asked for in a frame without it: %s\n", what);
@@ -5353,6 +5364,10 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
     F.env_fog = (lwu(OV(0x0016cc70)) | lwu(OV(0x0016cc74)) << 8 | lwu(OV(0x0016cc78)) << 16) & 0xffffffu;
     F.pending = true;
     F.lean = lean_frame();
+    g_lean_run = F.lean ? g_lean_run + 1 : 0;
+    if (g_lean_level != g_level.id) g_no_passes = false;  // (said for the level before)
+    if (g_no_passes) ++g_no_passes_frames, g_no_passes_bad += !F.lean;
+    g_lean_level = g_level.id;
     if (F.lean) {
         // (the colours of the game's tables stay as they were last taken; the engine takes its own, and keeps them in the same frames)
         const bool freeze = g_colours_kept = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
@@ -6379,6 +6394,8 @@ void mrp_world_report() {
     if (g_lean_frames != 0)
         std::printf("[native world] the game's scene not built in %llu frames (asked for all the same %llu times); the fog's colour not the game's word in %llu others\n",
                     static_cast<unsigned long long>(g_lean_frames), static_cast<unsigned long long>(g_lean_missed), static_cast<unsigned long long>(g_fog_differs));
+    if (g_no_passes_frames != 0)
+        std::printf("[native world] the game's world passes not run in %llu frames (%llu of them not the engine's)\n", static_cast<unsigned long long>(g_no_passes_frames), static_cast<unsigned long long>(g_no_passes_bad));
     {  // (the GS memory model's upload memo, RAC1_PERF_UPLOAD_MEMO: runtime/gs/gs_memory.h)
         const gs::LocalMemory::UploadMemoStats u = gs::local_memory().upload_memo_stats();
         if (u.skipped + u.written != 0)

@@ -2206,6 +2206,7 @@ void build_frame() {
             }
         }
     });
+    const uint32_t table = lwu(OV(0x0015ffd8));  // the mobys' table
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
@@ -2218,7 +2219,8 @@ void build_frame() {
                 if (cm != nullptr) cm->parts.resize(used);
             }
         } trim{cm, cm_used};
-        if (caching && !own_view) {
+        // (not the Vendor's own, made in the frame's packets for one picture: nothing says afterwards that they are gone)
+        if (caching && !own_view && m.moby >= table) {
             cm = &g_mcache[m.moby];
             cm->class_id = m.class_id;
             std::memcpy(cm->pos, m.pos, sizeof cm->pos);

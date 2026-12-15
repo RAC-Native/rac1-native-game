@@ -28,6 +28,7 @@
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_scene.h>
+#include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_world_scene.h>
 #include <game/render/render_toggles.h>
 #include <game/render/render_view.h>
@@ -384,6 +385,24 @@ void world_pass(void (*pass)(), int kind) {
 // the host's sky drawing instead (the default) running it changes the frame (it updates state the mobys' pass reads: the default image
 // differs from the one without it by a sub-pixel shift of one prop)
 static void sky_pass() { sky_render(); }
+
+// orig: (host) the colours of the static things with lights of `n` records of `stride` bytes at `table` made again, as the passes' relight
+// lists have them made (a thing with a flag at `flag` or lights at `lights`), but for all of them: the passes did not run, so the
+// ones in view are not known. `list`: the pass's list in EE memory, 511 indices at a time
+static void relight_all(uint32_t table, uint32_t n, uint32_t stride, uint32_t flag, uint32_t lights, uint32_t list, void (*light)(uint32_t)) {
+    uint32_t k = 0;
+    auto go = [&] {
+        sh(list + 2 * k, 0xffff);
+        if (k != 0) light(list);
+        k = 0;
+    };
+    for (uint32_t i = 0, r = table; i < n; ++i, r += stride) {
+        if (lbu(r + flag) == 0 && lhu(r + lights) == 0xffff) continue;
+        sh(list + 2 * k++, i);
+        if (k == 511) go();
+    }
+    go();
+}
 bool sky_wanted() {
     static const bool env = std::getenv("RAC1_SKY_CHAIN") != nullptr || std::getenv("RAC1_WORLD_CHAIN") != nullptr;
     return env || ((g_world_faithful || g_world_mrp || g_world_chain_forced) && g_render_sky);  // (the debug menu's Sky checkbox gates the faithful / MRP sky too)
@@ -513,17 +532,19 @@ void render_frame() {
         prof_mark_end(OV(0x0015f350), 0xe);
         prof_mark(OV(0x0015f350), 0xe);
     }
-    if ((flags() & 2) != 0) world_pass(world_tfrag_pass, 0);
+    // (host) the world passes' lists and packets are for the PS2's drawing: none when the engine draws (the sky's pass runs: above)
+    const bool passes = !(g_world_mrp && mrp_world_passes_unneeded());
+    if ((flags() & 2) != 0 && passes) world_pass(world_tfrag_pass, 0);
     packet_mark(0x02010000);
     if ((flags() & 4) != 0) {
         if (lw(0x0015ed80) != 0) TODO_PORT(0x00295d48, "ties, PAL (VU1)")();
-        else world_pass(world_tie_pass, 1);
+        else if (passes) world_pass(world_tie_pass, 1);
     }
     packet_mark(0x02020000);
     if (lw(EN + 0x34) != 0 && lw(OV(0x0015f42c)) != 0) draw_list_block_run(0);
     prof_mark(OV(0x0015f360), 6);
     prof_mark_end(OV(0x0015f360), 6);
-    if ((flags() & 8) != 0) world_pass(world_shrub_pass, 2);
+    if ((flags() & 8) != 0 && passes) world_pass(world_shrub_pass, 2);
     packet_mark(0x02040000);
     if (lw(EN + 0x44) != 0 && lw(OV(0x0015f330)) != 0) TODO_PORT(0x001f9f78, "screen effects list")(OV(0x0015f330u));
     if ((flags() & 0x20) != 0) {
@@ -587,8 +608,12 @@ void render_frame() {
     prof_mark(OV(0x0015f3d0), 0x11);
     if ((flags() & 2) != 0) {
         if (lw(EN + 0x10) != 0) {
-            world_tfrag_lighting(OV(0x001c5400u));
-            world_tfrag_end();
+            if (passes) {
+                world_tfrag_lighting(OV(0x001c5400u));
+                world_tfrag_end();
+            } else {
+                relight_all(lwu(OV(0x00160f4c)), lwu(OV(0x00160f50)), 0x40, 0x35, 0x36, OV(0x001c5400u), world_tfrag_lighting);
+            }
         }
         prof_mark(OV(0x001e7a00), 2);
     }
@@ -600,8 +625,13 @@ void render_frame() {
                 TODO_PORT(0x00295c50, "tie lighting, PAL")();
                 TODO_PORT(0x00295bf8, "tie end, PAL")();
             } else {
-                world_tie_lighting(OV(0x001c7300u));
-                world_tie_end();
+                if (passes) {
+                    world_tie_lighting(OV(0x001c7300u));
+                    world_tie_end();
+                } else {
+                    const uint32_t ties = lwu(OV(0x00160fc0));
+                    relight_all(ties, (lwu(OV(0x00160fc4)) - ties) / 0x20, 0x20, 0x1b, 0x1e, OV(0x001c7300u), world_tie_lighting);
+                }
             }
         }
         prof_mark(OV(0x0015f3d8), 5);
@@ -610,8 +640,13 @@ void render_frame() {
     prof_mark(OV(0x0015f3d0), 0x11);
     if ((flags() & 8) != 0) {
         if (lw(EN + 0x20) != 0) {
-            world_shrub_lighting(OV(0x001bcfb0u));
-            world_shrub_end();
+            if (passes) {
+                world_shrub_lighting(OV(0x001bcfb0u));
+                world_shrub_end();
+            } else {
+                const uint32_t shrubs = lwu(OV(0x00160494));
+                relight_all(shrubs, (lwu(OV(0x00160498)) - shrubs) / 0x20, 0x20, 0x1b, 0x1e, OV(0x001bcfb0u), world_shrub_lighting);
+            }
         }
         prof_mark(OV(0x001e7a18), 7);
     }
