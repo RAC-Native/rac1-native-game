@@ -1292,3 +1292,29 @@ Ideas for later phases, not done now:
 - **The launcher**: no Mods list there yet (the in-game menu and `mods.txt` are the way).
 - **Mods while the game runs**: a change applies at the next start; textures are not reloaded during a level.
 - **A texture's own mips**, or a replacement for one use of a shared texture.
+
+## Optional local detail layers
+
+The standalone generator needs the engine with S2b and the two stb headers already used by the game.
+Point STB_DIR at the tinygltf source directory from a configured game build. The game pin stays unchanged.
+
+```sh
+cmake -S tools/detail_layers -B build-details -DRAC_ENGINE_DIR="$ENGINE" -DSTB_DIR="$STB_DIR"
+cmake --build build-details -j2
+ctest --test-dir build-details --output-on-failure
+build-details/rac1-details "$RECIPE" "$MODS/_dump/textures" "$MODS/LocalDetails"
+```
+
+RECIPE is a folder with skin.json and original layer art made with the engine's tools/skin/make_layers.py.
+Use your own dump. The generator verifies each original hash, limits inputs and outputs to 1024 per axis
+and requires a new output directory. Game textures with alpha outside the dump's reversible range may fail
+verification. Keep all dumps and generated files outside the repository. No original textures are modified.
+
+Enable the generated mod in Mods and **Detail layers** under Display next to Texture detail, then restart.
+The graphics preference is `detail_layers 1` (default 0). The generated mod uses
+`detail/textures/<hash>.png`, so its images stay outside the normal texture index until enabled.
+Ordinary texture packs have priority. For a headless check enable RAC1_MODS and RAC1_ADVANCED as well.
+
+Use static textures only. For 2D start with the original dimensions. Large icons need minification testing
+before distribution. Each animation frame and palette has a different hash. Test atlas boundaries before
+enabling bilinear filtering on a font.
