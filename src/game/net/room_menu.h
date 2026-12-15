@@ -13,6 +13,7 @@ constexpr uint16_t kMenuAction = 0x101;  // (net_play_room_action's kind: a word
 bool room_menu_open(int player);
 // asked for or open
 bool room_menu_on();
+bool room_menu_in();     // its copy of the memory in place now (between room_menu_frame and _frame_end)
 // dropped, what it changed with it (a scene, the room's end)
 void room_menu_drop(const char* why);
 // this machine's pad for the menu, once a game frame (before the packet is made idle for the world)

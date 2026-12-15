@@ -502,6 +502,10 @@ static void moby_skips_note_undrawn() {
 }
 // orig: (host) a vsync wait inside a blocking loop (ee_thread_vsync): the chain a Kicked wait sent, then the vsync's work
 void blocking_loop_vsync(rac1::EeVsyncFrame kind) {
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    // (free mode's own pause menu waits for one as it starts, 0x276368: not the world's, whose sounds and timer step once a tick)
+    if (rac1::mp::room_menu_in()) return;
+#endif
     if (kind == rac1::EeVsyncFrame::Kicked) {
         const uint32_t idx = lwu(OV(0x001611d0));
         g_loop_kicked = KickedChain{lwu(OV(0x001611b8) + (idx & 1) * 4), lwu(OV(0x001611c0))};

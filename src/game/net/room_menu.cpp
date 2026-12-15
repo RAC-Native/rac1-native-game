@@ -51,7 +51,7 @@ struct Run {
 };
 struct Menu {
     int player = 0;          // asked for or open, 0 not
-    bool open = false, in = false, quit = false;
+    bool open = false, in = false, quit = false, starting = false;
     std::deque<std::vector<uint8_t>> pads;
     std::vector<uint8_t> vram;
     std::vector<Run> runs;
@@ -177,6 +177,7 @@ bool room_menu_open(int player) {
     return true;
 }
 bool room_menu_on() { return g.player != 0; }
+bool room_menu_in() { return g.in || g.starting; }
 bool room_menu_quit_taken() { return std::exchange(g.quit, false); }
 
 void room_menu_drop(const char* why) {
@@ -195,7 +196,10 @@ bool room_menu_frame() {
     if (g.player == 0 || g.in || (!g.open && g.pads.empty())) return false;
     snd989_menu_commands(true);
     if (!g.open) {
-        if (!start()) {
+        g.starting = true;
+        const bool ok = start();
+        g.starting = false;
+        if (!ok) {
             snd989_menu_commands(false);
             return false;
         }
