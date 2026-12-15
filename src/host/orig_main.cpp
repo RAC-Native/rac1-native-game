@@ -2642,12 +2642,27 @@ int main(int argc, char** argv) {
             renderer_text += ". Options > Display > Renderer: choose Vulkan again to try it";
         }
     }
+    // RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (docs/d3d12-plan.md); Vulkan when it cannot start
+    const bool want_d3d12 = renderer_env != nullptr && (std::strcmp(renderer_env, "d3d12") == 0 || std::strcmp(renderer_env, "dx12") == 0) &&
+                            rac1::vk::backend_available(rac1::vk::Backend::kD3D12);
     if (want_vk) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
         if (vk_by_row) rac1::vk_safety::starting();
-        if (window != nullptr && rac1::vk::init(window, vsync0, headless)) {
+        bool started = false;
+        if (want_d3d12 && window != nullptr) {
+            rac1::vk::select_backend(rac1::vk::Backend::kD3D12);
+            started = rac1::vk::init(window, vsync0, headless);
+            if (started) {
+                std::printf("[renderer] Direct3D 12 (RAC1_RENDERER)\n");
+            } else {
+                std::fprintf(stderr, "[renderer] Vulkan instead of Direct3D 12: %s\n", rac1::vk::init_failure_text().c_str());
+                rac1::vk::shutdown();
+                rac1::vk::select_backend(rac1::vk::Backend::kVulkan);
+            }
+        }
+        if (window != nullptr && (started || rac1::vk::init(window, vsync0, headless))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
             if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");

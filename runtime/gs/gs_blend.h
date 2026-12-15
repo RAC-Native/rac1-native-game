@@ -9,8 +9,11 @@
 
 #include <cstdint>
 
-namespace rac1::vk {
+namespace rac1::vk_types {
 struct GraphicsPipelineDesc;
+}
+namespace rac1::vk {
+using vk_types::GraphicsPipelineDesc;
 }
 
 namespace rac1::gs {

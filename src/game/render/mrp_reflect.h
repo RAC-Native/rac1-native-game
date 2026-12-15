@@ -20,8 +20,11 @@
 #define RAC1_GAME_RENDER_MRP_REFLECT_H
 
 namespace rac1 {
-namespace vk {
+namespace vk_types {
 struct GpuImage;
+}
+namespace vk {
+using vk_types::GpuImage;
 }
 
 // orig: (host) 0 none (Graphics: Original), 1 Low (the cube map), 2 Medium (the planar view and the cube map), 3 Medium (RT) (the

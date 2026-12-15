@@ -255,6 +255,52 @@ if(APPLE)
     target_link_libraries(rac1_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 endif()
 
+# ---- the Direct3D 12 renderer (Windows; docs/d3d12-plan.md): the Vulkan renderer's code run on Direct3D 12 by a layer
+# (runtime/d3d12/), as Metal runs it on macOS; both backends in the game, chosen at the start (runtime/vk/vk_dispatch.cpp). Its
+# shaders are made from the Vulkan renderer's GLSL at build time by tools/gen_d3d12_shaders.py (glslc, SPIRV-Cross, then DXC:
+# Microsoft's DirectXShaderCompiler, which tools/windows/toolchain.ps1 puts in .toolchain/dxc/). RAC1_D3D12: AUTO (without
+# dxc the renderer is built without its shaders and never starts), REQUIRED (no dxc: an error), OFF (left out).
+if(WIN32)
+    set(RAC1_D3D12 AUTO CACHE STRING "the Direct3D 12 renderer: AUTO (no shaders without dxc), REQUIRED (no dxc: an error) or OFF")
+    set_property(CACHE RAC1_D3D12 PROPERTY STRINGS AUTO REQUIRED OFF)
+endif()
+if(WIN32 AND NOT RAC1_D3D12 STREQUAL "OFF")
+    find_program(RAC1_DXC NAMES dxc HINTS ${CMAKE_SOURCE_DIR}/.toolchain/dxc/bin/x64 NO_SYSTEM_ENVIRONMENT_PATH
+                 DOC "DXC, Microsoft's HLSL compiler, for the Direct3D 12 renderer")
+    find_program(RAC1_SPIRV_CROSS_D3D NAMES spirv-cross DOC "SPIRV-Cross for the Direct3D 12 renderer's shaders")
+    find_program(RAC1_GLSLC_D3D NAMES glslc DOC "glslc for the Direct3D 12 renderer's shaders")
+    if(NOT RAC1_DXC OR NOT RAC1_SPIRV_CROSS_D3D OR NOT RAC1_GLSLC_D3D)
+        if(RAC1_D3D12 STREQUAL "REQUIRED")
+            message(FATAL_ERROR "The Direct3D 12 renderer's shaders need glslc, spirv-cross (MSYS2: mingw-w64-clang-x86_64-shaderc, "
+                "mingw-w64-clang-x86_64-spirv-cross) and dxc (tools/windows/toolchain.ps1 puts it in .toolchain/dxc/).")
+        endif()
+        message(STATUS "Direct3D 12 renderer: no dxc / spirv-cross / glslc - built without its shaders (it will not start)")
+        set(_rac1_dxc "")
+    else()
+        set(_rac1_dxc ${RAC1_DXC})
+        message(STATUS "Direct3D 12 renderer: shaders by ${RAC1_DXC}")
+    endif()
+    set(RAC1_D3D12_SHADERS_DIR ${CMAKE_BINARY_DIR}/generated_d3d12)
+    file(MAKE_DIRECTORY ${RAC1_D3D12_SHADERS_DIR})
+    file(CONFIGURE OUTPUT ${RAC1_D3D12_SHADERS_DIR}/compiler.txt CONTENT "${_rac1_dxc}\n")
+    add_custom_command(
+        OUTPUT ${RAC1_D3D12_SHADERS_DIR}/d3d12_shaders.cpp ${RAC1_D3D12_SHADERS_DIR}/d3d12_shaders.h ${RAC1_D3D12_SHADERS_DIR}/d3d12_shader_table.inc
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py ${RAC1_D3D12_SHADERS_DIR} "${RAC1_GLSLC_D3D}"
+                "${RAC1_SPIRV_CROSS_D3D}" "${_rac1_dxc}"
+        DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py
+                ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc
+                ${RAC1_D3D12_SHADERS_DIR}/compiler.txt
+        COMMENT "Direct3D 12 shaders (tools/gen_d3d12_shaders.py)"
+        VERBATIM)
+    target_sources(rac1_runtime PRIVATE runtime/vk/vk_dispatch.cpp runtime/d3d12/d3d12_context.cpp runtime/d3d12/d3d12_commands.cpp
+        runtime/d3d12/d3d12_rt.cpp ${RAC1_D3D12_SHADERS_DIR}/d3d12_shaders.cpp)
+    target_include_directories(rac1_runtime PUBLIC ${RAC1_D3D12_SHADERS_DIR})
+    target_compile_definitions(rac1_runtime PUBLIC RAC1_VK_DISPATCH=1 RAC1_HAVE_D3D12=1)
+    target_link_libraries(rac1_runtime PUBLIC d3d12 dxgi dxguid)
+    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
+    target_link_libraries(imgui PUBLIC d3d12 dxgi d3dcompiler)  # (ImGui's DX12 backend compiles its two shaders with d3dcompiler_47, part of Windows)
+endif()
+
 # The movies' MPEG-2 pictures (runtime/ipu/movie_hw.cpp, the IPU's stand-in): FFmpeg's libavcodec
 # when pkg-config finds it (optional). Without it the game runs and its movies are skipped (logged).
 option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)

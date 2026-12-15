@@ -618,7 +618,9 @@ void apply() {
     d.vulkan_auto = !g_advanced_disabled && gs_.renderer_auto;
     if (const char* env = std::getenv("RAC1_RENDERER")) {
         d.vulkan_auto = std::strcmp(env, "auto") == 0;
-        d.vulkan = d.vulkan_auto || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "vk") == 0;
+        // (d3d12 / dx12: the Direct3D 12 renderer, Windows; the Vulkan renderer's code on Direct3D 12, docs/d3d12-plan.md)
+        d.vulkan = d.vulkan_auto || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "vk") == 0 || std::strcmp(env, "d3d12") == 0 ||
+                   std::strcmp(env, "dx12") == 0;
     }
 #if defined(__APPLE__)
     d.vulkan = true;  // (macOS: the Vulkan renderer's code on Metal, the one renderer there: docs/metal.md)

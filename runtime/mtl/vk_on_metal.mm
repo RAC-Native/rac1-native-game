@@ -351,6 +351,11 @@ RenderTarget vk_target(const mtl::GpuImage& c, const mtl::GpuImage& d) {
 
 // ==== the rac1::vk API ====
 
+// orig: (host) one backend on macOS: this one (Direct3D 12 is Windows' only, docs/d3d12-plan.md)
+void select_backend(Backend) {}
+Backend backend() { return Backend::kVulkan; }
+bool backend_available(Backend b) { return b == Backend::kVulkan; }
+
 // orig: (host) — the tfrag compute shader's doubles: on Metal 64-bit integers, bit for bit (tools/gen_metal_shaders.py)
 bool has_float64() { return true; }
 // orig: (host) — only Intel Gen9 and older are flagged on Vulkan (issue #113); Apple GPUs run the doubles as 64-bit integers

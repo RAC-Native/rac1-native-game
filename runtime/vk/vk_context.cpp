@@ -1,4 +1,5 @@
 #define VOLK_IMPLEMENTATION
+#define RAC1_VK_IMPL_DECLS
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 #include <profiler/host_profiler.h>
@@ -22,7 +23,23 @@
 #include <tuple>
 #include <vector>
 
+// (with two backends in the game, Windows: this one's API in rac1::vk::native, runtime/vk/vk_dispatch.cpp forwarding to it)
+#if defined(RAC1_VK_DISPATCH)
+#define RAC1_VK_IMPL_NS rac1::vk::native
+#else
+#define RAC1_VK_IMPL_NS rac1::vk
+#endif
+
+#if !defined(RAC1_VK_DISPATCH)
 namespace rac1::vk {
+// orig: (host) one backend in this build: Vulkan
+void select_backend(Backend) {}
+Backend backend() { return Backend::kVulkan; }
+bool backend_available(Backend b) { return b == Backend::kVulkan; }
+}  // namespace rac1::vk
+#endif
+
+namespace RAC1_VK_IMPL_NS {
 
 namespace {
 
@@ -2727,4 +2744,4 @@ void register_shutdown_callback(void (*fn)()) {
     g_ctx.shutdown_callbacks.push_back(fn);
 }
 
-}  // namespace rac1::vk
+}  // namespace RAC1_VK_IMPL_NS

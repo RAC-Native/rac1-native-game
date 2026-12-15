@@ -26,8 +26,11 @@
 
 namespace rac1 {
 
-namespace vk {
+namespace vk_types {
 struct GpuImage;
+}
+namespace vk {
+using vk_types::GpuImage;
 }
 
 // A triangle's shading (phase 2: the hit shaded from it), 12 words in the shader's order (RtTri, sm_water_rt): its three vertices'

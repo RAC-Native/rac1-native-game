@@ -80,8 +80,15 @@ jobs:
             mingw-w64-clang-x86_64-python
             mingw-w64-clang-x86_64-pkgconf
             mingw-w64-clang-x86_64-shaderc
+            mingw-w64-clang-x86_64-spirv-cross
+            unzip
+      - name: DXC (the Direct3D 12 renderer's shaders; the release toolchain.ps1 pins)
+        run: |
+          curl -L --fail --retry 3 -o dxc.zip https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip
+          echo "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1  dxc.zip" | sha256sum -c -
+          mkdir -p .toolchain/dxc && unzip -q dxc.zip -d .toolchain/dxc
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DRAC1_NO_GENERATED=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DRAC1_NO_GENERATED=ON -DRAC1_D3D12=REQUIRED
       - name: Build
         run: cmake --build build -j 4
       - name: Oracle trial guard (no disc)
