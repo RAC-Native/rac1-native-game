@@ -1754,6 +1754,20 @@ Checked as 22.1, in a row against both steps: the same pictures and RAM hashes w
 with two and four in Vulkan on the NVIDIA; 3600 frames of two players' random menu presses, 12 pictures the same. Two views on
 the iGPU in OpenGL at 1920x1080, the machine busy: 12.5 and 14.1 ms a frame.
 
+### 22.3 With a player's real graphics settings (15 December)
+
+Two views on the iGPU, OpenGL, 1920x1080, uncapped, Daino's own graphics options, the second player walking, about 1800 game
+frames in play on each level, every host frame timed (`RAC1_FRAME_PROF=2`; headless, both steps on):
+
+| level | mean | worst second's mean | frames over 16.7 ms | longest |
+|---|---|---|---|---|
+| 1 | 7.4 ms | 10.6 ms | 1 | 17.3 ms |
+| 3 | 6.8 ms | 8.0 ms | 0 | |
+| 8 | 7.5 ms | 9.2 ms | 4 | 18.8 ms |
+
+In a row (headless' default) the same runs took 9 to 10 ms, 24 and 22 frames over 16.7 ms on levels 1 and 3, at most 24 ms. Not
+measured: heavy fights, the other levels, a window's own pacing, Vulkan.
+
 ## 23. Daino's split-screen test of 13 December, afternoon: repeated deaths
 
 Reported: after a player's death the OmniWrench works for one of the two only, animations break, one player's input bends the
