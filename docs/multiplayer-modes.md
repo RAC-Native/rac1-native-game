@@ -1024,6 +1024,26 @@ wire and every hash are the same (the engine's tests check its code against this
 keeps its own timer here until co-op step C2. Building with `-DRAC1_NET_LOBBY=ON` needs `RAC_ENGINE_DIR` at an engine
 checkout with PR #6.
 
+### 15.10 Built: the game's own pause menu in a room (rac1, 15 December)
+
+Daino, after the first game between two computers: in free mode Start must open the game's pause menu (the options, the quick
+select, the gadgets), without pausing anyone. F5a's page (15.2) had none of that; it stays only for where the menu cannot open.
+
+- **Where it runs** (`room_menu.{h,cpp}`): on this machine alone, on a copy of the game's memory made as it opens
+  (`ee_ram_aside_take` / `_swap`, ee_memory.h: the two blocks change places, no copy a frame). The copy's world stands still; the
+  real one is updated before it each frame, this player's hero idle, as with F5a. The player's context is written over player 1's
+  in the copy, so the menu shows his weapons.
+- **Its frame**: after the world's update and before the host prepares a frame, one menu update a pad read; that frame is drawn as
+  the game's menu is, over the last picture of the world. The GS memory is put back as the menu closes.
+- **What it changes**: compared at its close, a word at a time, in the places a menu writes: the hero's slot requests (what was
+  equipped), the quick select, the options the save keeps, the enhancements' settings. Each word goes to the room's host
+  (`kMenuAction`, as a Vendor purchase does) and is written on every machine at one tick, in that player's context. The options are
+  the session's, as before. A word outside those places is refused.
+- **The volumes** are each machine's (`snd989_own_volume`: the part heard, on the mirror only).
+- **Its sounds** are the mirror's alone (`snd989_menu_commands`); the world's are not paused.
+- **Left out**: the card's screens (Save, Load), the movies, the credits. Quit Game leaves the room (a guest) or closes it (the
+  host). A scene or another menu of the world, or the room's end, drops the menu and what it had changed.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

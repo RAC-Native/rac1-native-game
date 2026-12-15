@@ -47,6 +47,8 @@ uint32_t advanced_page();
 bool (*g_menu_guest_hook)() = nullptr;
 // (host: a split screen's menus, one for each player) a menu's update beside the frame's own: the sounds' frame is the latter's
 bool g_menu_other_step = false;
+// (host: a room's player's own menu, net/room_menu.h) the menu under way runs on a copy of the memory, the world going on
+bool g_menu_room = false;
 
 // orig: (none) an entry of a menu's list refused to a split screen's players other than the first (Daino, 12/12: theirs
 // are the controls and the enhancements that are not graphics, and what is their own hero's). What is let through is
@@ -54,6 +56,7 @@ bool g_menu_other_step = false;
 bool menu_entry_refused(uint32_t e) {
     if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
     const int32_t action = lh(e + 2);
+    if (g_menu_room) return action > 3;  // (a room's: every page but the card's screens, the movies, the credits)
     if (action < 3) return false;  // (0 dark already, 1 a text, 2 a sound)
     if (action != 3) return true;  // (the card's screens, the movies, the credits)
     const uint32_t to = lwu(e + 4);

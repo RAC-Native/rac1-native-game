@@ -204,6 +204,7 @@
 #if defined(RAC1_NET_LOBBY)
 #include <game/net/net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
 #include <game/net/mp_page.h>   // (the Multiplayer page)
+#include <game/net/room_menu.h>  // (free mode: a player's own pause menu)
 #endif
 #include <_devtools/dev_unlocks.h>
 #endif
@@ -5361,6 +5362,21 @@ int main(int argc, char** argv) {
         const bool title_view = boot_active() && mrp_title_view_swap_in();
         const auto prep_t0 = std::chrono::steady_clock::now();
         rac1::frame_picture(true, 1);
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        // (free mode: this machine's own pause menu over the world that goes on, room_menu.h: its updates on its copy of the
+        // game's memory, which stays in place until its frame is drawn)
+        bool room_menu = false;
+        if (rac1::mp::room_menu_on() && !ee_thread_suspended() && !exiting && !boot_active()) {
+            render_view_projection_undo();
+            mrp_shadows_begin_frame(false);
+            mrp_scene_begin_frame();
+            rac1::mrpw::scene_begin_update();
+            room_menu = rac1::mp::room_menu_frame();
+            mrp_scene_end_frame();
+            if (room_menu) g_mode_at_update = 3;
+        }
+        if (!room_menu)
+#endif
         rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
         split_par = split_par && !exiting && !ee_thread_suspended();  // (the update may have changed them)
         prepare(cur, pipelined_ok || split_par);
@@ -5540,6 +5556,12 @@ int main(int argc, char** argv) {
         }
         if (title_view) mrp_world_drop_frame();  // (a pending scene's capture done before the bytes go back: none when drawn)
         mrp_title_view_swap_out();
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        if (room_menu) {
+            render_view_projection_undo();
+            rac1::mp::room_menu_frame_end();
+        } else
+#endif
         rac1::frame_view_swap(false);
         rac1::frame_picture(false, 1);
         if (max_frames != 0 && frame >= max_frames) {

@@ -46,6 +46,7 @@
 #include <game/render/render_view.h>  // (render_view_projection_undo)
 #include <game/net/progress_map.h>
 #include <game/net/free_vendor.h>
+#include <game/net/room_menu.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
@@ -701,7 +702,9 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&ev.kind, e.data.data(), 2);
                 std::memcpy(&ev.id, e.data.data() + 2, 4);
                 std::memcpy(&ev.value, e.data.data() + 6, 8);
-                if (ev.kind >= 0x100 && static_cast<int>(ev.id >> 16) == member_player(e.member)) g.actions.push_back(ev);  // (its own player's only)
+                const int own = member_player(e.member);
+                const int of = static_cast<int>(ev.kind == kMenuAction ? ev.value >> 32 : ev.id >> 16);
+                if (ev.kind >= 0x100 && (of == own || (ev.kind == kMenuAction && of == 0))) g.actions.push_back(ev);  // (its own player's only)
             } else if (e.type == kMsgResyncOff && !lead() && from_lead(e)) {
                 if (g.phase == Phase::kGuestWait && g.last_tick >= 0) g.phase = Phase::kPlaying;
                 g.resync_tick = -1;
@@ -2142,6 +2145,8 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
                             static_cast<int32_t>(x.value), game_frame);
+        } else if (x.kind == kMenuAction) {
+            room_menu_apply(x.id, x.value, game_frame);
         } else if (x.kind < 0x100) {
             progress_map_apply(x.kind, x.id, x.value, game_frame, "a progress event, at the room's tick");
         }

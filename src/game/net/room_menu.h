@@ -1,0 +1,31 @@
+#ifndef RAC1_GAME_NET_ROOM_MENU_H
+#define RAC1_GAME_NET_ROOM_MENU_H
+// src/game/net/room_menu.h - free mode: the game's own pause menu in a room, for the player who opens it alone, the world
+// going on (docs/multiplayer-modes.md 15.10). The menu runs on a copy of the game's memory made as it opens, on this machine
+// only; what it changes of the game goes to the room's host and is done on every machine at one tick.
+#include <cstdint>
+
+namespace rac1::mp {
+
+constexpr uint16_t kMenuAction = 0x101;  // (net_play_room_action's kind: a word the menu changed; room_menu_apply)
+
+// The menu of player `player` (this machine's) asked for; opened by the next room_menu_frame. False: not here (no such mode)
+bool room_menu_open(int player);
+// asked for or open
+bool room_menu_on();
+// dropped, what it changed with it (a scene, the room's end)
+void room_menu_drop(const char* why);
+// this machine's pad for the menu, once a game frame (before the packet is made idle for the world)
+void room_menu_pad(const uint8_t packet[6]);
+// The main thread, before a host frame is prepared, the game's thread idle: the menu's updates, one a pad given. True: its
+// memory is in place and the frame is the menu's, until room_menu_frame_end (after the frame is drawn)
+bool room_menu_frame();
+void room_menu_frame_end();
+// Quit Game chosen by the room's host in the menu: once (the caller closes the room)
+bool room_menu_quit_taken();
+// a kMenuAction at the room's tick, on every machine alike
+void room_menu_apply(uint32_t id, uint64_t value, unsigned long long game_frame);
+
+}  // namespace rac1::mp
+
+#endif

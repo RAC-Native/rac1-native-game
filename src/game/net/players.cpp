@@ -86,6 +86,7 @@
 namespace rac1 {
 extern void (*g_jet_spawn_hook)(uint32_t m);                       // ovl_26_2a.cpp
 extern void (*g_draw_callback_hook)(uint32_t arg, bool begin);  // render_passes.cpp
+extern bool g_menu_room;        // pause_menu.cpp: the menu under way is a room's player's own (room_menu.h)
 extern bool g_menu_other_step;  // pause_menu.cpp: a menu's update that is not the frame's (no sound frame of its own)
 extern void (*g_menu_updated_hook)();                         // game_frame.cpp, these three
 extern bool g_split_par_ok;
@@ -1577,7 +1578,7 @@ bool menu_leave_hook() {
 }
 // the pause menu driven by a split screen's player other than the first (pause_menu.cpp's g_menu_guest_hook): over the
 // network each player's menu is still whole (Daino, 12/12: to be thought about later)
-bool menu_guest_hook() { return g.on == 1 && g.menu_player != 0 && players_local_count() >= 2 && lw(OV(0x0015f5c4)) == 3; }
+bool menu_guest_hook() { return g_menu_room || (g.on == 1 && g.menu_player != 0 && players_local_count() >= 2 && lw(OV(0x0015f5c4)) == 3); }
 void menus_updated();  // (the split screen's menus, below)
 int menus_view_kind(int v);
 bool menus_view(int v, bool begin);
@@ -4927,6 +4928,16 @@ void players_run_as(int number, const std::function<void()>& f) {
     swap_player(*p);
     f();
     swap_player(*p);
+}
+
+void players_context_copy(int number) {
+    const Player* p = number == 1 || number == g.upd_player ? nullptr : player(number);
+    if (p == nullptr || p->moby == 0) return;
+    for (size_t i = 0; i < kCount; ++i)
+        if (g.at[i] != 0 && !p->ctx[i].empty())
+            for (size_t k = 0; k < p->ctx[i].size(); ++k) sb(g.at[i] + static_cast<uint32_t>(k), p->ctx[i][k]);
+    for (uint32_t k = 0; k < kMobySize; k += 4) sw(lwu(OV(0x0015ffd8)) + k, lwu(p->moby + k));
+    item_class_in_place();
 }
 
 bool players_hero_at_vendor(int number) {

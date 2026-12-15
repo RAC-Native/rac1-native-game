@@ -354,6 +354,27 @@ void movie_add_multi(int16_t* multi, int channels, const int16_t* movie, int mov
         }
 }
 
+// The menu's commands (snd989_menu_commands) and this machine's own volumes (snd989_own_volume)
+bool g_menu_commands = false;
+constexpr uint32_t kMenuHandles = 0x7e000000u;
+uint32_t g_menu_handle = kMenuHandles;
+float g_own_volume[16] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+int32_t menu_command(Iop& io, uint32_t id, Op& op) {
+    const bool own = op.w[0] > kMenuHandles && op.w[0] <= g_menu_handle;
+    switch (id) {
+    case 0x00: case 0x30: case 0x31: case 0x32: case 0x36: case 0x37: case 0x38: case 0x4f: return command(io, id, op.w);  // (reads)
+    case 0x11:
+        if (!g_rec.on.load(std::memory_order_relaxed)) return 0;
+        op.reply = static_cast<int32_t>(++g_menu_handle);
+        record(Op(op));
+        return op.reply;
+    case 0x13: case 0x14: case 0x15: case 0x21:
+        if (own && g_rec.on.load(std::memory_order_relaxed)) record(Op(op));
+        return 0;
+    default: return 0;
+    }
+}
+
 // The command server: 0x4d a batch (word 0 the count, then u16 id, u16 size, the data padded
 // to words), its replies [-1, results..., -1]; any other function one command, reply [-1, r, -1].
 void cmd_server(uint32_t fno, uint32_t send, uint32_t ssize, uint32_t recv, uint32_t rsize) {
@@ -365,11 +386,11 @@ void cmd_server(uint32_t fno, uint32_t send, uint32_t ssize, uint32_t recv, uint
         Iop& io;
         bool rec;
         ~Refill() {
-            {
+            if (!g_menu_commands) {
                 std::scoped_lock lock(io.render_lock);
                 snd989_stream_update(io.streams);
             }
-            if (rec) record(Op{Op::Batch});
+            if (rec && !g_menu_commands) record(Op{Op::Batch});
         }
     } refill{io, rec};
     // one command: its argument words copied from the EE's buffer (the handlers read at most 7), run, recorded with its
@@ -378,9 +399,12 @@ void cmd_server(uint32_t fno, uint32_t send, uint32_t ssize, uint32_t recv, uint
         Op op;
         op.id = id;
         for (uint32_t i = 0; i < kArgWords; ++i) op.w[i] = ee_read<uint32_t>(at + i * 4);
+        if (g_menu_commands) return menu_command(io, id, op);
         op.reply = command(io, id, op.w);
         const int32_t r = op.reply;
         const uint32_t bank = op.w[0], sound = op.w[1];
+        if (id == 0x09 && op.w[0] < std::size(g_own_volume))  // (the mirror's: this machine's own part of it)
+            op.w[1] = static_cast<uint32_t>(static_cast<float>(static_cast<int32_t>(op.w[1])) * g_own_volume[op.w[0]]);
         if (rec) record(std::move(op));
         if (id == 0x11) host_play_done(bank, sound, static_cast<uint32_t>(r));  // (after its record: the mirror's handle known)
         return r;
@@ -479,6 +503,14 @@ void make(Iop& io) {
 void snd989_rand_use_game() { snd::RandUseGame(); }
 
 // orig: (none) — host, see snd989_iop.h
+void snd989_menu_commands(bool on) { g_menu_commands = on; }
+
+// orig: (host) see snd989_iop.h
+void snd989_own_volume(uint32_t group, float part) {
+    if (group < std::size(g_own_volume)) g_own_volume[group] = part;
+}
+
+// orig: (host) see snd989_iop.h
 void snd989_host_place(uint32_t handle, int mode, int pan) { host_place(handle, mode, pan); }
 
 // orig: (none) — host, see snd989_iop.h

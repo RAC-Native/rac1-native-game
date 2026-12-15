@@ -426,6 +426,32 @@ u32 ee_mirror_phys(u32 vaddr) {
     return phys < std::max<u32>(0x10000000u, RAM_SIZE) ? phys & (RAM_SIZE - 1u) : 0xffffffffu;
 }
 
+namespace {
+u8* g_aside = nullptr;  // (the block not in place; its pages cost memory once touched, as the RAM's)
+u32 g_aside_size = 0;
+std::vector<u8> g_aside_spr;
+}  // namespace
+// orig: (host) see ee_memory.h
+bool ee_ram_aside_take() {
+    if (RAM_SIZE == 0 || g_journal_on || g_frame_on) return false;
+    if (g_aside == nullptr) g_aside = static_cast<u8*>(platform::memory_reserve(g_ram_reserved));
+    if (g_aside == nullptr || !platform::memory_commit(g_aside, RAM_SIZE)) return false;
+    std::memcpy(g_aside, g_ram_block, RAM_SIZE);
+    g_aside_size = RAM_SIZE;
+    g_aside_spr = g_scratchpad_buffer;
+    return true;
+}
+// orig: (host) see ee_memory.h (the scratchpad by its bytes: pointers to its buffer are kept elsewhere)
+bool ee_ram_aside_swap() {
+    if (g_aside == nullptr || g_aside_size != RAM_SIZE || g_journal_on || g_frame_on) return false;
+    std::swap(g_ram_block, g_aside);
+    std::swap_ranges(g_scratchpad_buffer.begin(), g_scratchpad_buffer.end(), g_aside_spr.begin());
+    fast_path_update();
+    return true;
+}
+// orig: (host) see ee_memory.h
+const u8* ee_ram_aside_base() { return g_aside; }
+
 // orig: (host) see ee_memory.h
 bool ee_session_memory(u32 bytes) {
     if (bytes == 0) bytes = RAM_BASE_SIZE;
