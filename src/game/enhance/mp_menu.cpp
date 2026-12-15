@@ -636,13 +636,13 @@ uint32_t mp_menu_pause_install(uint32_t parent) {
         const Entry e[] = {{I_PDYN, I_PHELP, 0}, {I_PDYN + 1, I_PHELP, 0}, {I_PDYN + 2, I_PHELP, 0}, {I_PDYN + 3, I_PHELP, 0}};
         entries_make(P_NETPLAYERS, e, 4, 0);
     }
-    // the Save? page (12): its Save the pause menu's own Save Game entry (the list entry of its first page with action 4)
+    // the Save? page (12): its Save the pause menu's own Save Game entry (the Options page's list entry with action 4, 0x1b4aa4)
     g_built[P_LEFT] = false;
     const uint32_t first = lwu(parent + 0x38);
     for (uint32_t i = 0; first != 0 && i < 14 && !g_built[P_LEFT]; ++i) {
-        const uint32_t w = lwu(first + 0x44 + i * 4);
+        const uint32_t w = lwu(parent + 0x44 + i * 4);
         if (w == 0 || ovl_code_to_veldin(lwu(w)) != 0x00278840u || lwu(w + 0x34) == 0) continue;
-        for (uint32_t e = lwu(w + 0x34), n = 0; n < 12 && lh(e) != 0; e += 0xc, ++n) {
+        for (uint32_t e = lwu(w + 0x34), n = 0; n < 24 && lh(e) != 0; e += 0xc, ++n) {
             if (lh(e + 2) != 4 || lwu(e + 4) == 0) continue;
             if (!page_build(P_LEFT, I_KEEP, first)) break;
             const Entry l[] = {{I_SAVE, I_HELP_SAVE, 0}, {I_DROP, I_HELP_DROP, 0}};
@@ -654,7 +654,7 @@ uint32_t mp_menu_pause_install(uint32_t parent) {
     }
     pause_entries(g_hooks.state());
     static bool logged = false;
-    if (!logged) std::printf("[mp] pause menu: the Multiplayer page built\n");
+    if (!logged) std::printf("[mp] pause menu: the Multiplayer page built%s\n", g_built[P_LEFT] ? "" : ", without the Save? page");
     logged = true;
     return page_at(P_PAUSE);
 }
@@ -766,6 +766,7 @@ void mp_menu_list_frame(uint32_t w) {
     if ((g_left || g_left_save) && ovl_reloc_level() != OVL_FRONT) {
         const uint32_t ms = OV(0x001b9cf0u);
         if (g_left_save && lwu(ms + 4) != 0 && lwu(ms + 8) == 0) g_left_save = false;  // (back from the Save page without saving)
+        if (g_left && !g_built[P_LEFT]) g_left = false;  // (no such page: never asked, rather than the menu opened again and again)
         if (g_left && g_built[P_LEFT] && lwu(ms + 4) != 0 && lwu(ms + 8) == 0) {
             g_left = false;
             std::printf("[mp] pause menu: the game joined is over: keep its progress?\n");
