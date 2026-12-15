@@ -58,8 +58,9 @@ std::string snd989_iop_net_trace_take();
 // that came to the same EE memory by different paths (a guest that loaded its own save) then read different answers.
 // - snd989_iop_net_table: the game's IOP's banks (handle, its bytes' hash) and its next bank handle, from the host.
 // - snd989_iop_net_reset: on every machine at the same frame (the host after the transfer, the guest after applying it):
-//   the banks of the table taken under its handles (found by their bytes; the others unloaded), every sound, voice and
-//   stream stopped, the handles and the clocks from their start, the driver's random numbers from srand(1); the mirror
+//   the banks of the table taken under its handles (found by their bytes; the others unloaded), every sound and voice
+//   stopped, the streams (the music) going on from where the host's are, the handles and the clocks from their start, the
+//   driver's random numbers from srand(1); the mirror
 //   the same by its record. Empty when done, else why not (a bank of the host's not loaded here).
 std::vector<uint8_t> snd989_iop_net_table();
 std::string snd989_iop_net_reset(const std::vector<uint8_t>& table);

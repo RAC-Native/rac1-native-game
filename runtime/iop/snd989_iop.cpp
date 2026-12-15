@@ -173,6 +173,7 @@ struct Op {
     float gl = 1.0f, gr = 1.0f;
     std::vector<int16_t> game_pcm;  // Vsync, RAC1_IOP_VERIFY: the game's mix
     std::vector<std::pair<uint32_t, uint32_t>> rekey;  // NetReset: the game's bank handles, before -> after
+    std::vector<uint8_t> streams;                      // NetReset: the streams that go on (snd989_stream_net_state)
 };
 struct Record {
     std::atomic<bool> on{false};
@@ -255,7 +256,7 @@ void mirror_apply(Op& op) {
         for (const auto& [h, b] : m.banks) m.player->UnloadBank(b);
         m.banks = std::move(banks);
         m.player->StopAllSounds();
-        if (m.streams != nullptr) snd989_stream_stop_all(m.streams);
+        if (m.streams != nullptr) snd989_stream_net_restore(m.streams, *m.player, op.streams.data(), op.streams.size());
         m.handles.clear();
         break;
     }
@@ -519,6 +520,7 @@ std::vector<uint8_t> snd989_iop_net_table() {
         put(&handle, 4);
         put(&hash, 8);
     }
+    if (io.streams != nullptr) snd989_stream_net_state(io.streams, t);
     return t;
 }
 
@@ -529,7 +531,8 @@ std::string snd989_iop_net_reset(const std::vector<uint8_t>& table) {
     uint32_t next = 0, n = 0;
     std::memcpy(&next, table.data(), 4);
     std::memcpy(&n, table.data() + 4, 4);
-    if (table.size() != 8 + static_cast<size_t>(n) * 12) return "a sound table of the wrong size";
+    if ((table.size() - 8) / 12 < n) return "a sound table of the wrong size";
+    const std::vector<uint8_t> streams(table.begin() + 8 + static_cast<std::ptrdiff_t>(n) * 12, table.end());
     // each bank of the table found among this machine's by its bytes' hash (the same bank, under this machine's handle)
     std::map<uint32_t, snd::BankHandle> banks;
     std::map<uint32_t, uint64_t> hashes;
@@ -564,7 +567,7 @@ std::string snd989_iop_net_reset(const std::vector<uint8_t>& table) {
         io.bank_hash = std::move(hashes);
         io.next_bank = next;
         io.player->NetReset();
-        if (io.streams != nullptr) snd989_stream_stop_all(io.streams);  // (kept up: docs/multi-hero.md 39)
+        if (io.streams != nullptr) snd989_stream_net_restore(io.streams, *io.player, streams.data(), streams.size());  // (kept up: docs/multi-hero.md 39)
     }
     snd::RandResetGame();
     {
@@ -575,6 +578,7 @@ std::string snd989_iop_net_reset(const std::vector<uint8_t>& table) {
     if (g_rec.on.load(std::memory_order_relaxed)) {
         Op op{Op::NetReset};
         op.rekey = std::move(rekey);
+        op.streams = streams;
         record(std::move(op));
     }
     return {};
