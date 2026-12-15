@@ -817,11 +817,16 @@ bool pad_held(const bool (&buttons)[15], const float (&axes)[6]) {
     return false;
 }
 
-bool any_held(const HostState& s) {
-    for (const bool k : s.keys)
-        if (k) return true;
-    for (const bool m : s.mouse_buttons)
-        if (m) return true;
+bool any_held(const HostState& s) { return held_on(s, Device::kKeyboardMouse) || held_on(s, Device::kPad); }
+
+bool held_on(const HostState& s, Device d) {
+    if (d == Device::kKeyboardMouse) {
+        for (const bool k : s.keys)
+            if (k) return true;
+        for (const bool m : s.mouse_buttons)
+            if (m) return true;
+        return false;
+    }
     if (!s.pad_present) return false;
     for (const bool p : s.pad_buttons)
         if (p) return true;
@@ -833,7 +838,7 @@ bool any_held(const HostState& s) {
 void Remapper::begin(int row, Device d) {
     row_ = std::clamp(row, 0, kRemapRowCount - 1);
     device_ = d;
-    step_ = frames_ = 0;
+    step_ = frames_ = wait_ = 0;
     armed_ = false;
     releasing_ = false;
     mouse_x_ = mouse_y_ = 0.0f;
@@ -844,6 +849,7 @@ void Remapper::begin(int row, Device d) {
 void Remapper::cancel() {
     if (row_ < 0) return;
     row_ = -1;
+    wait_ = 0;
     releasing_ = true;
     result_ = Result::kCancelled;
 }
@@ -857,14 +863,17 @@ Remapper::Result Remapper::take_result(std::vector<int>* swapped) {
 
 bool Remapper::frame(Bindings& b, const HostState& s) {
     if (releasing_) {  // (the frame everything is let go is still idle: the game sees no press of the new input)
-        releasing_ = any_held(s);
+        releasing_ = any_held(s) && ++wait_ < kReleaseFrames;
         return true;
     }
     if (row_ < 0) return false;
     if (!armed_) {  // everything let go first (the button that started it, the last direction's key)
-        if (!any_held(s)) {
+        ++wait_;
+        if (wait_ > kTimeoutFrames) {
+            cancel();
+        } else if (!(wait_ > kReleaseFrames ? held_on(s, device_) : any_held(s))) {
             armed_ = true;
-            frames_ = 0;
+            frames_ = wait_ = 0;
             mouse_x_ = mouse_y_ = 0.0f;
         }
         return true;
@@ -884,6 +893,7 @@ bool Remapper::frame(Bindings& b, const HostState& s) {
         }
         swapped_ = keep;
         row_ = -1;
+        wait_ = 0;
         releasing_ = true;
         result_ = Result::kDone;
     };
@@ -959,7 +969,7 @@ bool Remapper::frame(Bindings& b, const HostState& s) {
         return true;
     }
     armed_ = false;
-    frames_ = 0;
+    frames_ = wait_ = 0;
     return true;
 }
 

@@ -48,6 +48,13 @@ What changed in each release. Releases are source only: you build the game with 
   so the next setup makes it again (its record was kept before, when a re-run of a step with some files gone failed).
 
 ### Fixes (Windows)
+- **A DualSense over Bluetooth should keep working once a level runs** (#191). Vibration and the adaptive triggers turn the pad to a
+  kind of input report that DirectInput does not understand, so it worked in the menus only, until it was turned off and on. The
+  game now reads the pad itself from then on, and keeps the vibration. `RAC1_DUALSENSE_BT=0` goes back to DirectInput, without
+  vibration over Bluetooth. USB is unchanged. Not tested on a real pad yet.
+- **Changing a control no longer leaves the Options menu stuck** (#191) when an input is never let go (a pad gone silent, a mouse
+  button whose release is lost): the wait for a new key or button ended only once everything was let go. It now ends by itself, and a
+  key or mouse button (Mouse 4 / 5 too) can be bound while the pad is stuck. Every system.
 - **The setup stops at once in a folder with accents in its path** (#185), with a clear message to move the game to a
   plain path such as `C:\Games\rac1-native`. The build tools live in the game's folder and CMake could not read their
   certificates from such a path: the build failed after the tools' download with "error adding trust anchors from

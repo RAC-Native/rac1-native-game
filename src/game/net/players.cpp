@@ -70,6 +70,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/vendor_tr.h>
+#include <host/dualsense.h>
 #include <host/host_input.h>
 #include <host/quick_rings.h>
 #include <host/sound_listeners.h>
@@ -867,7 +868,11 @@ struct PadsTaken {
 } g_pads_taken;
 bool pad_is(int j) { return rac1::game_thread::on_game_thread() ? j >= 0 && j <= GLFW_JOYSTICK_LAST && g_pads_taken.is[j] : glfwJoystickIsGamepad(j) == GLFW_TRUE; }
 bool pad_state(int j, GLFWgamepadstate* s) {
-    if (!rac1::game_thread::on_game_thread()) return glfwGetGamepadState(j, s) == GLFW_TRUE;
+    if (!rac1::game_thread::on_game_thread()) {
+        if (glfwGetGamepadState(j, s) != GLFW_TRUE) return false;
+        rac1::dualsense::read_over(j, *s);
+        return true;
+    }
     if (j < 0 || j > GLFW_JOYSTICK_LAST || !g_pads_taken.got[j]) return false;
     *s = g_pads_taken.state[j];
     return true;
@@ -4741,6 +4746,7 @@ void players_pads_presample() {
     for (int j = 0; j <= GLFW_JOYSTICK_LAST; ++j) {
         g_pads_taken.is[j] = glfwJoystickIsGamepad(j) == GLFW_TRUE;
         g_pads_taken.got[j] = g_pads_taken.is[j] && glfwGetGamepadState(j, &g_pads_taken.state[j]) == GLFW_TRUE;
+        if (g_pads_taken.got[j]) rac1::dualsense::read_over(j, g_pads_taken.state[j]);
         const char* guid = glfwGetJoystickGUID(j);
         const char* name = g_pads_taken.is[j] ? glfwGetGamepadName(j) : nullptr;
         g_pads_taken.guid[j] = guid != nullptr ? guid : "";
