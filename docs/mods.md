@@ -325,7 +325,8 @@ What the code does today (`texture_mods.cpp`, `mods.cpp` and the renderers that 
 - **A headless run is the original.** The tests and the reference checks never look at the mods unless `RAC1_MODS=1`.
 - **`RAC1_MODS=0`** turns every mod off, and the Mods page is not there in that run.
 - **`RAC1_TEX_DUMP` and `RAC1_MODS_DIR` need the debug tools** (or a headless run): without them the game removes
-  them from its environment. `RAC1_MODS` and `RAC1_MODS_FILE` always work.
+  them from its environment. `RAC1_MODS` and `RAC1_MODS_FILE` always work, and so does `RAC1_MODS_DIR` for the setup
+  (`--setup --level-mod <folder>` composes the mod from that folder: what a level editor's cook does).
 - **The mods folder is relative** to the folder the game is started from.
 - **The font** has the plain ASCII letters only: a mod's name, author or description in other characters shows `?`.
 
@@ -411,7 +412,7 @@ for its objects) comes from **code**: a plugin in the mod, built from its source
 
 The code: `src/setup/level_compose.cpp` (the composer), `src/host/level_slots.h` and `src/game/enhance/level_slots.cpp`
 (the level's slot, its row, its saves), `src/formats/host_meshes.h` (the meshes the host draws),
-`runtime/kernel/disc.cpp` (the level's files read as a disc's).
+`engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (the level's files read as a disc's).
 
 ### Try Daino's Arena
 
@@ -1139,6 +1140,24 @@ one made just before flying there). `RAC1_LEVEL_MAP_AT=<frame>` opens the ship's
 does), to choose a row with a `RAC1_SIM_INPUT=seq:` script; with `RAC1_LEVEL_TRACE=1` the list's rows and the row
 selected are printed. With a level mod in `mods/` and its build present but no `RAC1_MODS=1`, a headless
 run is the original, byte for byte.
+
+## The level editor (`native/1.0`)
+
+On `native/1.0`, the shared engine has an editor for RAC1's levels: `tools/editor/rac_editor.py` in rac-engine (Python 3
+with Tk). It shows a level from above with its objects (mobys, ties, shrubs), lets you move, copy, remove and change
+them, and cooks the result into a mod folder. With `--game <your rac1 checkout>` the game opens beside it, **held on the
+level in edit mode** (the engine's `rac::edit`; RAC1's side is `src/host/edit_mode.cpp`): objects are picked under the
+mouse and dragged with a gizmo in the game's window, a move shows at once as a live preview, Revert puts it back, Reload
+loads the level as it now is.
+
+```bash
+python3 <rac-engine>/tools/editor/rac_editor.py --rac1 <rac1>/assets 0 --game <rac1>     # 0: Veldin
+```
+
+The steps, the keys and what each one writes: rac-engine's [`docs/editor.md`](https://github.com/RAC-Native/rac-engine/blob/design/modding/docs/editor.md)
+(branch `design/modding`, where the editor grows first). Newer editor features there (the editor and the game driving each other, undo and redo, a level mod's rails
+and checkpoints, the whole level and its sky in the held view) need RAC1's side too, and reach `native/1.0` with a later
+engine pin.
 
 ## Reference
 

@@ -1,6 +1,8 @@
 // Ported overlay code: the item grids of the Weapons / Gadgets / Quick Select / Items pages (see
 // pause_menu_pages.h): a grid of HUD icons moved through with
 // the pad (to the neighbouring grids at its edges), cross equipping the item.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
@@ -107,7 +109,7 @@ int32_t menu_grid_update(uint32_t w) {
     if ((lwu(w + 0x30) & 1) != 0) return 0;
     const uint32_t cell = lwu(w + 0x48) + static_cast<uint32_t>(lw(w + 0x3c) * 10);
     const int32_t item = lh(cell + 6);
-    if (item == 0 || lbu(static_cast<uint32_t>(item) + 0x0013d4c0) == 0) {
+    if (item == 0 || inventory_view().owned[static_cast<uint32_t>(item)] == 0) {
         moby_sound_start(2, 0x11, lwu(w + 0x14));
         return 0;
     }
@@ -123,10 +125,10 @@ int32_t menu_grid_update(uint32_t w) {
         if (sub_00233e98(0x18) == 0) return 0;
         if (lw(MS) != 3) return 0;
         const uint32_t n = sub_00233e98(0x18);
-        sb(0x00141345, 1);
-        uint32_t v = lbu(0x00141347) + n;
+        hero_view().byte_1ff5 = 1;
+        uint32_t v = hero_view().drones_alive + n;
         if (!(static_cast<int32_t>(v) < 7)) v = 6;
-        sb(0x00141347, v);
+        hero_view().drones_alive = v;
         return 0;
     }
     sw(MS + 0x30 + slot * 4, static_cast<uint32_t>(it));
@@ -211,14 +213,14 @@ int32_t menu_grid_draw(uint32_t w) {
                     gs_flat_rect(sx - 0x10, sy - 0x10, sx1 + 0x10, sy1 + 0x10, static_cast<uint64_t>(static_cast<int64_t>(lw(OV(0x00160270)))), 1);
                 }
                 const int32_t kind = lh(cell + 4);
-                const uint32_t own = kind == 0 ? 0x0013d4c0u : 0x0013d388u;
-                if (lbu(static_cast<uint32_t>(lh(cell + 6)) + own) == 0) continue;
+                const uint32_t it = static_cast<uint32_t>(lh(cell + 6));
+                if ((kind == 0 ? inventory_view().owned[it] : lbu(it + 0x0013d388u)) == 0) continue;
                 int32_t add = 0;
                 if (lhu(cell + 4) == 0) {
                     const int32_t item = lh(cell + 6);
                     const uint32_t slot = lwu(OV(0x00179ac8) + static_cast<uint32_t>(item * 0x4c));
                     if (lw(MS + 0x30 + slot * 4) == item) add = (lwu(w + 0x30) & 0x20) == 0 ? 1 : 0;
-                    if (add == 0) add = lbu(0x0013e520 + static_cast<uint32_t>(item)) != 0 ? 4 : 0;
+                    if (add == 0) add = inventory_view().gold[static_cast<uint32_t>(item)] != 0 ? 4 : 0;
                     if (lw(MS + 0x134) != 0 && (lwu(w + 0x30) & 8) != 0) add = 2;
                     if (lw(MS + 0x138) != 0 && (lwu(w + 0x30) & 4) != 0) add = 2;
                 }

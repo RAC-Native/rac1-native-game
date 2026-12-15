@@ -43,7 +43,11 @@
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#include <game/ovl/mobys_state.h>
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <runtime/ee/ps2_fpu.h>
+#include <io/asset_paths.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -57,6 +61,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <map>
 #include <thread>
@@ -71,19 +76,31 @@
 #endif
 
 #include "audio_limiter.h"
+#include "behav_trace.h"
 #include "host_language.h"
 #include "dualsense.h"
 #include "rumble.h"
+#if __has_include(<rac/pad/choose.h>)  // (the engine's gamepad choice, rac-engine docs/pad-choose.md; older engines: every pad)
+#include <rac/pad/choose.h>
+#define RAC1_PAD_CHOOSE 1
+#else
+#define RAC1_PAD_CHOOSE 0
+#endif
 
 #include <atomic>
 #include <mutex>
 
 #include <game/enhance/session.h>
+#include <game/save/save_system.h>
 #include <game/enhance/section_world.h>
 #include <game/enhance/twin.h>
+#include <game/level/level_registry.h>
+#include <game/level/level_read.h>
 #include <game/enhance/advanced.h>
+#include <game/enhance/hero_modes.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
+#include <host/edit_mode.h>
 #include <host/host_window.h>
 #include <host/host_gpu_watch.h>
 #include <game/enhance/controls.h>
@@ -93,7 +110,14 @@
 #include <game/boot/front_image.h>
 #include <game/boot/level_read.h>
 #include <game/lib/libcdvd.h>
+#include <game/collision/collision_state.h>
+#include <game/sound/sound_state.h>
+#include <game/hero/inventory_state.h>
+#include <game/hero/hero_state.h>
+#include <game/camera/cameras.h>
+#include <game/camera/cameras_state.h>
 #include <game/ovl/arrival.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/level_change.h>
 #include <game/ovl/region_core.h>
@@ -128,6 +152,7 @@
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_world_scene.h>
+#include <setup/save_cli.h>
 #include <setup/setup_manager.h>
 #include <game/render/render_toggles.h>
 #include <game/render/gl_draws.h>
@@ -147,6 +172,11 @@
 #include <runtime/gs/gs_emu.h>
 #include <runtime/gs/static_geom_cache.h>
 #include <runtime/vk/vk_context.h>
+#include <runtime/vk/vk_backend.h>
+#if defined(RAC1_HAVE_D3D12)
+namespace rac1 { void register_d3d12_shaders(); }  // (made when the game is built: tools/gen_d3d12_shaders.py)
+#endif
+#include <runtime/vk/vk_shaders.h>
 #include <runtime/iop/snd989_iop.h>
 #include <game/enhance/voice_language.h>
 #include <runtime/iop/snd989_stream.h>
@@ -158,6 +188,7 @@
 #include <runtime/kernel/ee_copy.h>
 #include <runtime/ee/ee_timer.h>
 #include <game/ovl/vsync_callback.h>
+#include <game/ovl/credits_tr.h>
 #include <game/ovl/vendor_frame.h>
 #include <runtime/kernel/disc.h>
 #include <runtime/kernel/mods.h>
@@ -173,6 +204,7 @@
 #include "update_check.h"
 #include "progress.h"
 #include "vk_safety.h"
+#include <platform/gpu_select.h>
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
@@ -182,7 +214,7 @@
 using namespace rac1;
 namespace rac1 {
 // orig: (host) Vulkan, right after the frame's begin (nothing recorded yet binds the ray tracing's set): the change mrp_rt_level /
-// mrp_rt_level_drop asked during a frame made (mrp_rt.cpp; declared here, mrp_rt.h being one of the generated code's inputs)
+// mrp_rt_level_drop asked during a frame made (mrp_rt.cpp; declared here)
 void mrp_rt_frame_begin();
 }  // namespace rac1
 
@@ -219,12 +251,14 @@ namespace {
 bool g_debug_tools = false;   // the debug tools asked for
 bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, or the debug tools)
 constexpr const char* PLAYER_ENV[] = {
-    "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
-    "RAC1_RENDERER", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
+    "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
+    "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
+    "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
+    "RAC1_ASSETS",  // (the game's data elsewhere: src/io/asset_paths.h, docs/setup.md)
 };
 
 // orig: (host) the gate, from the ELF's .init_array before the static initialisers (glibc passes argc / argv; on Windows
@@ -236,9 +270,16 @@ void debug_tools_gate_args(int argc, char** argv) {
         if (argv[i] != nullptr && std::strcmp(argv[i], "--debug-tools") == 0) g_debug_tools = true;
     g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr;
     if (g_test_switches) return;
+    // the setup mode (--setup / -s) keeps RAC1_MODS_DIR: a tool (the engine's editor, its cooker) composes a mods folder
+    // that is not the game's own; the game itself, in a window, still drops it (docs/mods.md)
+    bool setup = false;
+    for (int i = 1; argv != nullptr && i < argc; ++i)
+        if (argv[i] != nullptr && (std::strcmp(argv[i], "--setup") == 0 || std::strcmp(argv[i], "-s") == 0)) setup = true;
     std::vector<std::string> drop;
     for (const std::string& name : rac1::platform::environment_names("RAC1_"))
-        if (std::none_of(std::begin(PLAYER_ENV), std::end(PLAYER_ENV), [&name](const char* n) { return name == n; })) drop.push_back(name);
+        if (std::none_of(std::begin(PLAYER_ENV), std::end(PLAYER_ENV), [&name](const char* n) { return name == n; }) &&
+            !(setup && name == "RAC1_MODS_DIR"))
+            drop.push_back(name);
     for (const std::string& n : drop) {
         std::fprintf(stderr, "[orig] %s ignored: testing switches need --debug-tools (or RAC1_DEBUG_TOOLS=1)\n", n.c_str());
         rac1::platform::unset_environment(n.c_str());
@@ -470,6 +511,12 @@ void blocking_loop_vsync(rac1::EeVsyncFrame kind) {
 
 // orig: (host) testing: the page hashes of the game's RAM and scratchpad at the end of a frame's update
 static void ram_hash_frame(FILE* f, uint64_t frame) {
+    coll_state_ee_sync();  // (the collision's results written to their EE words first: collision_state.h)
+    sound_state_flush();   // (the sound block's host copy written to its EE image: sound_state.h; RAC1_SOUND_STATE=native only)
+    inventory_state_flush();  // (the inventory's host copy written to its EE image: inventory_state.h; RAC1_INVENTORY=native only)
+    hero_state_flush();  // (and the hero's object: hero_state.h; RAC1_HERO=native only)
+    cameras_state_flush();  // (and the cameras' object: cameras_state.h; RAC1_CAMERAS=native only)
+    mobys_state_flush();  // (and the mobys' native words: mobys_state.h; RAC1_MOBYS=native only)
     static std::vector<uint64_t> h;
     h.assign(8192 + 4, 0);
     auto hash_page = [](const uint8_t* p) {
@@ -1519,8 +1566,13 @@ void engine_image_load(int played) {
         return e == nullptr || std::strcmp(e, "0") != 0;
     }();
     const int level = own ? played : 0;
+    mobys_state_close();  // (the mobys' native words back in EE memory before the files' copies: mobys_state.h)
     LevelLoader::load_level_overlay(level);  // (after the level's files, as the PS2: their load writes into the overlay's data, which this copy restores)
     ovl_reloc_set_level(level);
+    tables::overlay_loaded(level);  // (the overlay's static tables from the level cache: game/ovl/cached_tables.h)
+    coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
+    cameras_state_import();  // (the overlay's image carries the cameras' words: their object taken from it, cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
 }
 
 // The boot module's loader (0x204428: the level's files and sound bank, its reply callback
@@ -1556,7 +1608,7 @@ bool level_host_load(int level) {
     LevelLoader::load_level_wad(level);
     prof.emplace("  engine_image_load");
     engine_image_load(level);
-    g_moby_glb_dir = "assets/generated/moby_glb/level" + std::to_string(level);
+    g_moby_glb_dir = rac1::io::asset_path("generated/moby_glb/level" + std::to_string(level));
     return true;
 }
 
@@ -1603,6 +1655,7 @@ bool level_enter(bool files_read) {
         overlay_entry_start();
     }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
+    rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     return true;
 }
 
@@ -1619,6 +1672,12 @@ bool title_return() {
         return false;
     }
     ovl_reloc_set_level(OVL_FRONT);
+    coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
+    sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
+    inventory_state_import();  // (and the inventory: inventory_state.h)
+    hero_state_import();  // (and the hero's object: hero_state.h)
+    cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
     boot_return_start();
     std::printf("[orig] quit to the title: the boot module started again\n");
     return true;
@@ -1660,6 +1719,43 @@ rac1::rumble::Output g_rumble;
 std::chrono::steady_clock::time_point g_rumble_time{};
 std::mutex g_pad_guid_lock;
 std::string g_pad_guid;  // (the GUID of the pad g_pad_name names)
+// Which gamepad plays (2026-12-15, Daino: with an Xbox pad left on beside the DualSense he could not choose; rac-engine
+// docs/pad-choose.md): the engine's chooser, the Controls page's Controller row, kept in pads.txt beside controls.txt
+// (written only where controls.txt is: g_controls_save). host_state (the game's input) and the page (the game thread) share it.
+#if RAC1_PAD_CHOOSE
+std::mutex g_chooser_lock;
+rac::pad::Chooser g_chooser;
+uint32_t g_chooser_saved = 0;
+std::string pads_path() { return (std::filesystem::path(hi::controls_path()).parent_path() / "pads.txt").string(); }
+#endif
+extern bool g_controls_save;
+void pads_load() {
+#if RAC1_PAD_CHOOSE
+    std::ifstream f(pads_path());
+    std::stringstream ss;
+    if (f) ss << f.rdbuf();
+    std::lock_guard<std::mutex> lock(g_chooser_lock);
+    g_chooser.load(ss.str());
+    g_chooser_saved = g_chooser.revision();
+    const rac::pad::Choice c = g_chooser.choice(1);
+    std::printf("[controls] controller: %s\n", c.kind == rac::pad::Choice::Kind::kPad ? (c.name + " (GUID " + c.guid + ")").c_str() : "auto");
+#endif
+}
+void pads_save() {
+#if RAC1_PAD_CHOOSE
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (g_chooser.revision() == g_chooser_saved) return;
+        g_chooser_saved = g_chooser.revision();
+        text = g_chooser.save();
+    }
+    if (!g_controls_save) return;
+    std::ofstream f(pads_path());
+    f << text;
+    if (!f) std::fprintf(stderr, "[controls] %s: not written\n", pads_path().c_str());
+#endif
+}
 GLFWscrollfun g_prev_scroll = nullptr;       // the callback before ours (chained)
 // orig: (host) the window's wheel: its notches for the game (not while the debug menu has the cursor)
 void scroll_callback(GLFWwindow* win, double x, double y) {
@@ -1735,6 +1831,7 @@ void joystick_check(int j) {
 void host_input_init(GLFWwindow* win) {
     load_controller_db();
     g_bindings = hi::load_or_create(hi::controls_path());
+    pads_load();
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) joystick_check(j);
     // every joystick GLFW sees, on one line (for bug reports: issue #98)
     std::string list;
@@ -1817,6 +1914,25 @@ struct PadSeen {
 };
 std::array<PadSeen, GLFW_JOYSTICK_LAST + 1> g_pads_seen;
 uint64_t g_pad_polls = 0;
+// Windows: the slot whose DualSense is read by the game itself when it is on Bluetooth (dualsense.h, input_poll; #191), -1
+// none. Two DualSenses cannot be told apart by GLFW's GUIDs: the first one keeps it, two at once get none (and so no output
+// reports over Bluetooth).
+int dualsense_slot() {
+    static int slot = -1;
+#if defined(_WIN32)
+    auto at = [](int j) {
+        const char* g = glfwJoystickIsGamepad(j) ? glfwGetJoystickGUID(j) : nullptr;
+        return g != nullptr && rac1::dualsense::is_dualsense(g);
+    };
+    if (slot >= 0 && at(slot)) return slot;
+    slot = -1;
+    int n = 0;
+    for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j)
+        if (at(j) && ++n == 1) slot = j;
+    if (n > 1) slot = -1;
+#endif
+    return slot;
+}
 hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     hi::HostState st;
     for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST; ++k) st.keys[k] = glfwGetKey(win, k) == GLFW_PRESS;
@@ -1837,6 +1953,10 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     };
     std::array<Pad, GLFW_JOYSTICK_LAST + 1> pads;
     int n = 0;
+    const int ds_slot = dualsense_slot();
+    const char* ds_guid = ds_slot >= 0 ? glfwGetJoystickGUID(ds_slot) : nullptr;
+    rac1::dualsense::Input ds_in;
+    const bool ds_read = rac1::dualsense::input_poll(ds_guid != nullptr ? ds_guid : "", ds_in);
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (g_input_ready) joystick_check(j);  // (a pad connected while the game runs)
         GLFWgamepadstate s;
@@ -1845,6 +1965,11 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         p.j = j;
         for (int b = 0; b < 15; ++b) p.buttons[b] = s.buttons[b] == GLFW_PRESS;
         for (int a = 0; a < 6; ++a) p.axes[a] = s.axes[a];
+        if (ds_read && j == ds_slot) {
+            std::copy(std::begin(ds_in.buttons), std::end(ds_in.buttons), p.buttons);
+            std::copy(std::begin(ds_in.axes), std::end(ds_in.axes), p.axes);
+        }
+#if !RAC1_PAD_CHOOSE
         PadSeen& seen = g_pads_seen[j];
         const char* g = glfwGetJoystickGUID(j);
         const std::string guid = g != nullptr && *g != 0 ? g : "?";
@@ -1856,13 +1981,39 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         for (int a = 0; a < 6 && !seen.active; ++a) seen.active = std::fabs(p.axes[a] - seen.first[a]) > 0.3f;
         for (int b = 0; b < 15 && !seen.active; ++b) seen.active = p.buttons[b];
         if (hi::pad_held(p.buttons, p.axes)) seen.last_held = g_pad_polls;
+#endif
     }
-    int named = -1;  // (the pad last used; the first one when none has been)
+    int named = -1;  // (the pad that leads: last used; the first one when none has been)
+#if RAC1_PAD_CHOOSE
+    // the engine's chooser (the Controls page's Controller row): Auto, every pad used (#98's rule, the engine's now), the
+    // last pressed leading; or the one pad chosen
+    {
+        std::vector<rac::pad::Present> present;
+        for (int i = 0; i < n; ++i) {
+            rac::pad::Present pr;
+            pr.handle = pads[i].j;
+            if (const char* g = glfwGetJoystickGUID(pads[i].j)) pr.guid = g;
+            if (const char* nm = glfwGetGamepadName(pads[i].j)) pr.name = nm;
+            std::copy(std::begin(pads[i].buttons), std::end(pads[i].buttons), pr.buttons);
+            std::copy(std::begin(pads[i].axes), std::end(pads[i].axes), pr.axes);
+            present.push_back(std::move(pr));
+        }
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        g_chooser.update(present);
+        for (const int h : g_chooser.pads(1))
+            for (int i = 0; i < n; ++i)
+                if (pads[i].j == h) hi::merge_pad(st, pads[i].buttons, pads[i].axes);
+        for (int i = 0; i < n; ++i)
+            if (pads[i].j == g_chooser.lead(1)) named = i;
+    }
+    pads_save();
+#else
     for (int i = 0; i < n; ++i) {
         const PadSeen& seen = g_pads_seen[pads[i].j];
         if (n == 1 || seen.active) hi::merge_pad(st, pads[i].buttons, pads[i].axes);
         if (named < 0 || seen.last_held > g_pads_seen[pads[named].j].last_held) named = i;
     }
+#endif
     st.pad_present = n > 0;
     g_pad_name.clear();
     if (named >= 0)
@@ -1907,6 +2058,31 @@ class HostControls final : public rac1::ControlsHost {
 public:
     std::string row_value(int row, int device) override { return hi::row_label(g_bindings, row, dev(device), style()); }
     std::string pad_name() override { return g_pad_name; }
+    int controller(std::string* label) override {
+        if (label != nullptr) label->clear();
+#if RAC1_PAD_CHOOSE
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (g_chooser.listening() != 0) return 3;
+        const rac::pad::Choice c = g_chooser.choice(1);
+        if (c.kind == rac::pad::Choice::Kind::kPad) {
+            if (label != nullptr) *label = g_chooser.label(c);
+            return g_chooser.present(c) ? 1 : 2;
+        }
+        if (label != nullptr)
+            for (const rac::pad::Entry& e : g_chooser.list())
+                if (e.handle == g_chooser.lead(1)) *label = e.label;
+#endif
+        return 0;
+    }
+    void controller_step(int dir) override {
+#if RAC1_PAD_CHOOSE
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (dir == 0) g_chooser.listen(1);
+        else g_chooser.set_choice(1, g_chooser.step(1, dir));
+#else
+        (void)dir;
+#endif
+    }
     void rebind_begin(int row, int device) override { g_remap.begin(row, dev(device)); }
     bool rebind_waiting(int* step) override {
         if (step != nullptr) *step = g_remap.step();
@@ -2045,7 +2221,9 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     if (win != nullptr && !simulated && g_input_ready) {
         devices = pre >= 0 && static_cast<size_t>(pre) < g_pad_pre.size() ? g_pad_pre[static_cast<size_t>(pre)] : host_state(win, g_remap.active());
         have_devices = true;
-        const hi::PadOutput o = hi::compute(g_bindings, devices, direct);
+        hi::PadOutput o = hi::compute(g_bindings, devices, direct);
+        // (enhancement, #186: on the hoverboard a held side key steers as the stick pushed to that side)
+        if (!rac1::g_advanced_disabled && rac1::hero_mode_now() == rac1::HERO_MODE_BOARD) hi::board_steer_keys(o);
         held = o.held;
         lx = o.lx;
         ly = o.ly;
@@ -2189,23 +2367,23 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 320 && frame < 323) held |= 0x0080;
             if (frame >= 330 && frame < 450) ly = -1.0f;
             if (frame >= 198 && frame < 450)
-                std::printf("[wrench] frame %llu state %d step %d t %.1f speed %.2f thrown %d\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lw(0x0013f350 + 0xa60), lwc1(0x0013f350 + 0xaa8), std::hypot(lwc1(0x0013f430), lwc1(0x0013f434)) * 60.0f, lbu(0x0013f350 + 0x10aa));
+                std::printf("[wrench] frame %llu state %d step %d t %.1f speed %.2f thrown %d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            static_cast<int32_t>(hero_view().word_a60), static_cast<float>(hero_view().anim_pos), std::hypot(static_cast<float>(hero_view().move_vel.x), static_cast<float>(hero_view().move_vel.y)) * 60.0f, static_cast<uint8_t>(hero_view().slots[0].byte_3a));
         }
         if (std::strcmp(sim, "djump") == 0) {  // testing: Start at 120; cross at 200 and again at 216 (the double
             // jump); RAC1_PACK=<item> asks that pack for slot 3 at frame 150 (0x14166c, owned 0x13d4c0+item); the height logged
             if (frame >= 120 && frame < 124) held |= 0x0800;
             if (frame >= 150 && std::getenv("RAC1_PACK") != nullptr) {  // (the slot's record itself: the physics read its item)
                 const uint32_t id = static_cast<uint32_t>(std::strtol(std::getenv("RAC1_PACK"), nullptr, 0));
-                sb(0x0013d4c0 + id, 1);
+                inventory_view().owned[id] = 1;
                 sw(0x0014166c, id);
-                sw(0x0013f350 + 0x11a8, id);
+                hero_view().slots[3].item = id;
             }
             static const uint64_t again = std::getenv("RAC1_DJ_AT") != nullptr ? std::strtoull(std::getenv("RAC1_DJ_AT"), nullptr, 10) : 216;
             if ((frame >= 200 && frame < 212) || (frame >= again && frame < again + 12)) held |= 0x0040;
             if (frame >= 195 && frame < 300)
-                std::printf("[djump] frame %llu state %d z %.3f slot3 %d/%d\n", static_cast<unsigned long long>(frame), lw(0x001413d4), lwc1(lwu(0x001413d0) + 0x18),
-                            lw(0x0013f350 + 0x11a4), lw(0x0013f350 + 0x11a8));
+                std::printf("[djump] frame %llu state %d z %.3f slot3 %d/%d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state), lwc1(hero_view().moby + 0x18),
+                            static_cast<int32_t>(hero_view().slots[3].state), static_cast<int32_t>(hero_view().slots[3].item));
         }
         if (std::strcmp(sim, "move") == 0) {  // testing: Start at 120; the stick forward 200..300, back 300..360,
             // let go 360..430, forward again 430..520 with cross (jump) at 440; each frame: state, speed (u/s), facing, height
@@ -2215,8 +2393,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 430 && frame < 520) ly = -1.0f;
             if (frame >= 440 && frame < 444) held |= 0x0040;
             if (frame >= 195 && frame < 520)
-                std::printf("[move] frame %llu state %d speed %.2f facing %.3f z %.3f\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            std::hypot(lwc1(0x0013f430), lwc1(0x0013f434)) * 60.0f, lwc1(0x0013f350 + 0x98), lwc1(lwu(0x001413d0) + 0x18));
+                std::printf("[move] frame %llu state %d speed %.2f facing %.3f z %.3f\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            std::hypot(static_cast<float>(hero_view().move_vel.x), static_cast<float>(hero_view().move_vel.y)) * 60.0f, static_cast<float>(hero_view().rot.z), lwc1(hero_view().moby + 0x18));
         }
         if (std::strcmp(sim, "spin") == 0) {  // testing: Start at 120 (the arrival scene skipped), then the right stick held
             // right from 200: the hero still, the camera turning around him (the shadows' stability)
@@ -2230,9 +2408,9 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 200 && frame < 240) rx = 1.0f;
             if (frame >= 260 && frame < 300) ry = -1.0f;
             if (frame >= 190 && frame < 360 && frame % 10 == 0) {
-                const uint32_t c = lwu(OV(0x00166e00));
+                const uint32_t c = rac1::camera_view().active;
                 std::printf("[stick] frame %llu opt_x %d opt_y %d heading %.3f pitch %.3f\n", static_cast<unsigned long long>(frame), lw(0x0015ede0), lw(0x0015eddc),
-                            lwc1(OV(0x00166dd8)), std::atan2(lwc1(c + 8), std::hypot(lwc1(c), lwc1(c + 4))));
+                            static_cast<float>(camera_view().angles.z), std::atan2(lwc1(c + 8), std::hypot(lwc1(c), lwc1(c + 4))));
             }
         }
         if (std::strcmp(sim, "aimwrench") == 0) {  // testing: "aimfire", then square (the wrench) at 420 and 460;
@@ -2242,8 +2420,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 280 && frame < 360) held |= 0x0002;
             if ((frame >= 420 && frame < 424) || (frame >= 460 && frame < 464)) held |= 0x0080;
             if (frame % 20 == 0 && frame >= 140)
-                std::printf("[wrench] frame %llu state %d item %u held-class %d 0x141660 %08x %08x %08x %08x\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwu(0x0013f350 + 0x10b8), lwu(0x0013f350 + 0x15f0) != 0 ? lh(lwu(0x0013f350 + 0x15f0) + 0xa6) : -1, lwu(0x00141660), lwu(0x00141664), lwu(0x00141668),
+                std::printf("[wrench] frame %llu state %d item %u held-class %d 0x141660 %08x %08x %08x %08x\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            hero_view().slots[0].item.as<uint32_t>(), hero_view().ship_moby != 0 ? lh(hero_view().ship_moby + 0xa6) : -1, lwu(0x00141660), lwu(0x00141664), lwu(0x00141668),
                             lwu(0x0014166c));
         }
         if (std::strcmp(sim, "aimfire") == 0) {  // testing: Start at 120, L2 held 200..400, the right stick up
@@ -2269,8 +2447,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 400 && frame < 420) lx = -1.0f;
             if (frame >= 402 && frame < 406) held |= 0x0040;
             if (frame >= 250 && frame < 480)
-                std::printf("[flips] frame %llu state %d pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwc1(lwu(0x001413d0) + 0x10), lwc1(lwu(0x001413d0) + 0x14), lwc1(lwu(0x001413d0) + 0x18));
+                std::printf("[flips] frame %llu state %d pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), lwc1(hero_view().moby + 0x18));
         }
         if (std::strcmp(sim, "aimjump") == 0) {  // testing: Start at 120, L2 held 200..420 with the stick right,
             // cross (jump) at 260 and 340; every 5 frames: state, facing, camera heading, position (x, y, z)
@@ -2278,8 +2456,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 200 && frame < 420) { held |= 0x0001; lx = 1.0f; }
             if ((frame >= 260 && frame < 264) || (frame >= 340 && frame < 344)) held |= 0x0040;
             if (frame >= 250 && frame < 400 && frame % 5 == 0)
-                std::printf("[aimjump] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwc1(0x0013f350 + 0x98), lwc1(OV(0x00166dd8)), lwc1(lwu(0x001413d0) + 0x10), lwc1(lwu(0x001413d0) + 0x14), lwc1(lwu(0x001413d0) + 0x18));
+                std::printf("[aimjump] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f %.2f\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            static_cast<float>(hero_view().rot.z), static_cast<float>(camera_view().angles.z), lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), lwc1(hero_view().moby + 0x18));
         }
         if (std::strcmp(sim, "aimstrafe") == 0) {  // testing: Start at 120, L2 held 200..500 with the stick right
             // (200..330), back (330..430), the right stick turning (430..480), R2 at 300; the hero's / camera's heading logged
@@ -2291,10 +2469,10 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 300 && frame < 304) held |= 0x0002;
             if (frame % 10 == 0 || (frame >= 496 && frame < 530))
                 std::printf("[aim] frame %llu state %d facing %.3f camera %.3f pos %.2f %.2f speed %.2f cam-hero dist %.2f dz %.2f\n",
-                            static_cast<unsigned long long>(frame), lw(0x001413d4), lwc1(0x0013f350 + 0x98), lwc1(OV(0x00166dd8)),
-                            lwc1(lwu(0x001413d0) + 0x10), lwc1(lwu(0x001413d0) + 0x14), lwc1(0x0013f350 + 0x190),
-                            std::hypot(lwc1(OV(0x00166dc0)) - lwc1(0x0013f3d0), lwc1(OV(0x00166dc4)) - lwc1(0x0013f3d4)),
-                            lwc1(OV(0x00166dc8)) - lwc1(0x0013f3d8));
+                            static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state), static_cast<float>(hero_view().rot.z), static_cast<float>(camera_view().angles.z),
+                            lwc1(hero_view().moby + 0x10), lwc1(hero_view().moby + 0x14), static_cast<float>(hero_view().target_speed),
+                            std::hypot(static_cast<float>(camera_view().position.x) - hero_view().pos.x, static_cast<float>(camera_view().position.y) - hero_view().pos.y),
+                            static_cast<float>(camera_view().position.z) - hero_view().pos.z);
         }
         if (std::strcmp(sim, "strafecam") == 0 || std::strcmp(sim, "strafecam0") == 0) {  // testing (RAC1_ADVANCED=1, Movement
             // Strafing or RAC 3): Start at 120, L2 held 200..250 with the stick right, then the right stick right 255..340 (the
@@ -2303,8 +2481,8 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             if (frame >= 200 && frame < 250) { held |= 0x0001; lx = 1.0f; }
             if (sim[9] == 0 && frame >= 255 && frame < 340) rx = 1.0f;
             if (frame >= 240 && frame < 380)
-                std::printf("[strafecam] frame %llu state %d facing %.3f camera %.3f strafing %d\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
-                            lwc1(0x0013f350 + 0x98), lwc1(OV(0x00166dd8)), advanced_strafing() ? 1 : 0);
+                std::printf("[strafecam] frame %llu state %d facing %.3f camera %.3f strafing %d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
+                            static_cast<float>(hero_view().rot.z), static_cast<float>(camera_view().angles.z), advanced_strafing() ? 1 : 0);
         }
         if (std::strcmp(sim, "qshold") == 0) {  // Start at 120 (the arrival scene skipped), the quick select held 200..360
             // with the stick up, the frame counters logged (Advanced > pause in the quick select: they stop)
@@ -2455,13 +2633,13 @@ void check_mrp_assets(bool moby, bool world) {
     std::vector<std::filesystem::path> want;
     if (moby) {
         const char* r = std::getenv("RAC1_MRP_DIR");  // (mrp_moby_renderer.cpp's asset_root)
-        const std::filesystem::path root = r != nullptr ? r : "assets/generated/mrp/moby";
+        const std::filesystem::path root = r != nullptr ? r : rac1::io::asset_path("generated/mrp/moby");
         for (const std::string& d : dirs) want.push_back(root / d / "textures.mrpt");
         for (int k = 0; k < 4; ++k) want.push_back(root / "armor" / (std::to_string(k) + ".mrpt"));
     }
     if (world) {
         const char* r = std::getenv("RAC1_MRPW_DIR");  // (mrp_world_renderer.cpp's asset_root)
-        const std::filesystem::path root = r != nullptr ? r : "assets/generated/mrp/world";
+        const std::filesystem::path root = r != nullptr ? r : rac1::io::asset_path("generated/mrp/world");
         for (const std::string& d : dirs) want.push_back(root / d / "world.mrpw");
     }
     size_t missing = 0;
@@ -2486,7 +2664,14 @@ void check_mrp_assets(bool moby, bool world) {
 
 }  // namespace
 
+// (the restart, rac1::platform::relaunch_self: main's arguments, and the loop's ask for it)
+static int g_argc = 0;
+static char** g_argv = nullptr;
+static bool g_restart_after_exit = false;
+
 int main(int argc, char** argv) {
+    g_argc = argc;  // (the restart: the game started again with these)
+    g_argv = argv;
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
     // put back at the exit: platform.h)
     rac1::platform::process_begin();
@@ -2494,6 +2679,12 @@ int main(int argc, char** argv) {
     // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
     rac1::host_fatal_handlers_install();
     for (int i = 1; i < argc; ++i) {
+        // the save converter (save_cli.h): run without the game, its status the process's
+        if (rac1::save_cli::is_command(argv[i])) {
+            rac1::save_cli::Context context;
+            context.disc_dir = [] { return std::filesystem::path(rac1::io::asset_root()) / "disc"; };
+            return rac1::save_cli::run(std::vector<std::string>(argv + 1, argv + argc), std::cout, std::cerr, context);
+        }
         if (std::string(argv[i]) == "--setup" || std::string(argv[i]) == "-s") {
             return rac1::setup::run_setup(argc, argv);
         }
@@ -2527,10 +2718,14 @@ int main(int argc, char** argv) {
                              "Run the setup again from the repository's root, with your disc image:\n"
                              "  ./setup.sh --iso <path-to-your-iso>   (setup.cmd on Windows)\n"
                              "and start the game from the repository's root.\n\n",
-                     have_disc ? "the game's data is missing (assets/)." : disc_why.c_str());
+                     have_disc ? ("the game's data is missing (" + rac1::io::asset_root() + "/).").c_str() : disc_why.c_str());
         return 1;
     }
     const bool headless = std::getenv("RAC1_HEADLESS") != nullptr;
+    // the edit mode (edit_mode.h): --edit [port], the engine's editor's view; off, nothing of it runs
+    int edit_port = 0;
+    const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
+    if (edit && !rac1::edit_mode::start(edit_port)) return 1;
     // the game's own start (the boot module): by default in a window when no level is
     // asked for; RAC1_BOOT=0 / 1 decides
     bool boot = !headless && !level_asked;
@@ -2554,7 +2749,7 @@ int main(int argc, char** argv) {
     rac1::update_check::start(headless);
     rac1::progress::start(headless);  // (the launcher's progress.json: host/progress.h)
     if (const char* ck = std::getenv("RAC1_CLOCK")) g_host_clock_fixed = static_cast<std::time_t>(std::strtoll(ck, nullptr, 0));
-    const uint64_t max_frames = std::getenv("RAC1_FRAMES") ? std::strtoull(std::getenv("RAC1_FRAMES"), nullptr, 10) : (headless ? 300 : 0);
+    const uint64_t max_frames = std::getenv("RAC1_FRAMES") ? std::strtoull(std::getenv("RAC1_FRAMES"), nullptr, 10) : (headless && !edit ? 300 : 0);  // (an edit session ends when the editor says)
 
     // EE memory with the base ELF image; the level overlay's image (what the base ELF's loader
     // reads from the disc).
@@ -2574,6 +2769,15 @@ int main(int argc, char** argv) {
     // Options > Graphics: the window, the view, the level of detail as the player left them (not read in a
     // headless run: g_advanced_disabled); the testing switches below override them
     rac1::graphics_load();
+    if (std::getenv("RAC1_RELAUNCHED") != nullptr) {  // (set by the restart below: the log says so, the marker is not passed on)
+        std::printf("[restart] the game was started again by its restart\n");
+        rac1::platform::unset_environment("RAC1_RELAUNCHED");
+    }
+    rac1::graphics_set_gpu_lister([]() {  // (Options > Display > GPU: the Vulkan devices, listed once when the row first asks)
+        std::vector<rac1::GraphicsGpu> out;
+        for (const rac1::vk::GpuInfo& g : rac1::vk::list_gpus()) out.push_back({g.name, g.uuid});
+        return out;
+    });
     if (!headless) {  // Options > Graphics's Monitor row: the host's monitors, for the row and for the window to go on
         std::vector<std::string> names;
         int n = 0;
@@ -2642,16 +2846,20 @@ int main(int argc, char** argv) {
             renderer_text += ". Options > Display > Renderer: choose Vulkan again to try it";
         }
     }
-    // RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (docs/d3d12-plan.md); Vulkan when it cannot start
-    const bool want_d3d12 = renderer_env != nullptr && (std::strcmp(renderer_env, "d3d12") == 0 || std::strcmp(renderer_env, "dx12") == 0) &&
-                            rac1::vk::backend_available(rac1::vk::Backend::kD3D12);
+#if defined(RAC1_HAVE_D3D12)
+    // RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
+    const bool want_d3d12 = renderer_env != nullptr && (std::strcmp(renderer_env, "d3d12") == 0 || std::strcmp(renderer_env, "dx12") == 0);
+#endif
     if (want_vk) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
         if (vk_by_row) rac1::vk_safety::starting();
+        rac1::vk::set_gpu_choice(rac1::graphics_gpu_name(), rac1::graphics_gpu_uuid());  // (Options > Display > GPU; RAC1_GPU in vk::init)
         bool started = false;
+#if defined(RAC1_HAVE_D3D12)
         if (want_d3d12 && window != nullptr) {
+            rac1::register_d3d12_shaders();
             rac1::vk::select_backend(rac1::vk::Backend::kD3D12);
             started = rac1::vk::init(window, vsync0, headless);
             if (started) {
@@ -2662,7 +2870,10 @@ int main(int argc, char** argv) {
                 rac1::vk::select_backend(rac1::vk::Backend::kVulkan);
             }
         }
-        if (window != nullptr && (started || rac1::vk::init(window, vsync0, headless))) {
+#endif
+        // (a build without the Vulkan shaders: init_no_shaders notes init's failure, kNoShaders)
+        if (window != nullptr && (started || (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
+                                                                             : rac1::vk::init_no_shaders()))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
             if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");
@@ -2686,6 +2897,7 @@ int main(int argc, char** argv) {
     if (renderer_why != rac1::RendererWhy::kNone)
         std::fprintf(stderr, "[renderer] OpenGL instead of Vulkan: %s\n", renderer_text.empty() ? "Vulkan could not start" : renderer_text.c_str());
     rac1::graphics_set_renderer_running(window != nullptr, renderer_why);
+    if (window != nullptr) rac1::graphics_set_gpu_running(rac1::vk::device_name(), true);  // (OpenGL: below, once its context is up)
     const bool gl_host = window == nullptr;  // (the OpenGL renderer: the default)
     if (gl_host) {
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
@@ -2706,6 +2918,7 @@ int main(int argc, char** argv) {
         if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) { std::fprintf(stderr, "rac1-native: GL load failed\n"); return 1; }
         if (!ShaderManager::get().init()) { std::fprintf(stderr, "rac1-native: shaders failed\n"); return 1; }
         rac1::gl_draws_init();  // (the driver in the log; the multi-draws' single-draw path, issue #113)
+        if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
     }
     sample_prof_start();  // (testing: RAC1_SAMPLE_PROF=<file>, see sample_prof.h)
     g_use_gpu_rendering = true;
@@ -2917,6 +3130,7 @@ int main(int argc, char** argv) {
         const uint32_t cnf = ee_stack_alloc(0x800);
         if (disc_read_ee(cnf, 0x121, 1)) rac1::save_names_init(cnf);
         ee_stack_free(0x800);
+        rac1::save_system::item_owners_init();  // (the port's items of the saves: their owners, before any save or load)
         rac1::card_lib_init();
         const char* mc = std::getenv("RAC1_MEMCARD");
         const bool want = mc != nullptr ? std::atoi(mc) != 0 : (!headless || std::getenv("RAC1_MEMCARD_DIR") != nullptr);
@@ -2986,6 +3200,12 @@ int main(int argc, char** argv) {
             return 1;
         }
         ovl_reloc_set_level(OVL_FRONT);
+        coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
+        sound_state_import();  // (the main executable's image wrote the sound block: its host copy taken from it, sound_state.h)
+        inventory_state_import();  // (and the inventory: inventory_state.h)
+        hero_state_import();  // (and the hero's object: hero_state.h)
+    cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
         // the title's scene: its own passes' chain (MRP / faithful); RAC1_TITLE_HOST=1 the old host renderers
         if (const char* th = std::getenv("RAC1_TITLE_HOST")) g_title_scene_host = std::atoi(th) != 0;
         if (g_title_scene_host) g_boot_title_loaded_hook = title_scene_host_load;
@@ -3011,6 +3231,7 @@ int main(int argc, char** argv) {
                 std::printf("[camera] %u type %d (id %d) trigger %u prio %u pos %.1f %.1f %.1f\n", i, lh(c + 0x8c), lh(c + 0x86), lwu(c + 0x74), lbu(c + 0x7c), lwc1(c + 0x30), lwc1(c + 0x34), lwc1(c + 0x38));
         }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
+    rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     if (std::getenv("RAC1_MUSIC_ON") != nullptr) {  // testing: the music's pause lifted at once (0x265860), as a menu
         music_volumes_default();                      // closing or the end of a landing (0x290960) does
         std::printf("[orig] RAC1_MUSIC_ON: the music unpaused (0x265860)\n");
@@ -3026,7 +3247,8 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
     namespace dt = rac1::devtools;
     const bool menu_shot = std::getenv("RAC1_DEVMENU_SHOT") != nullptr;  // testing: the menu open in a headless screenshot
-    if (!headless || menu_shot) dt::dev_menu_init(window, g_debug_tools || menu_shot);  // (its saved settings always; the menu with the debug tools)
+    const bool menu_imgui = !headless || menu_shot || edit;  // (ImGui there: a window, the menu's screenshot, the edit mode's overlay)
+    if (menu_imgui) dt::dev_menu_init(window, g_debug_tools || menu_shot || edit);  // (its saved settings always; the menu with the debug tools or the edit mode)
     if (g_debug_tools) std::printf("[orig] debug tools on: F1 / R3 the debug menu, F2 / L3 moves Ratchet by hand\n");
     if (env_vsync >= 0 && !headless) {
         if (rac1::vk::is_active()) rac1::vk::set_vsync(env_vsync != 0);
@@ -3120,6 +3342,7 @@ int main(int argc, char** argv) {
     // (testing) RAC1_RAMHASH=<file>: after each game frame's update the 4 KB pages' hashes of the game's EE RAM
     // (32 MB) and the scratchpad are appended to the file; RAC1_RAMDUMP=<frame>,<file>: that frame's RAM + scratchpad raw
     FILE* ramhash = std::getenv("RAC1_RAMHASH") ? std::fopen(std::getenv("RAC1_RAMHASH"), "wb") : nullptr;
+    behav_trace_init();
     uint32_t display_serial = rac1::graphics_display_serial();
     int windowed_pos[2] = {100, 100};
     int display_settle = 0;  // (frames after a change before the window's size is reported back: the window manager answers late)
@@ -3142,6 +3365,22 @@ int main(int argc, char** argv) {
         rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         glfwPollEvents();
+        {  // the GPU / Renderer rows' Restart now (or the debug menu's): the game closes as by the window's close and starts again
+            static const long restart_test = std::getenv("RAC1_RESTART_TEST") != nullptr ? std::atol(std::getenv("RAC1_RESTART_TEST")) : -1;
+            if (restart_test >= 0 && static_cast<long>(frame) == restart_test) rac1::graphics_request_restart();  // (testing: the restart path once, at that game frame)
+            if (rac1::graphics_take_restart()) {
+                if (headless && restart_test < 0) {
+                    std::printf("[restart] a headless run does not start the game again\n");
+                } else if (!rac1::platform::can_relaunch_self(g_argc, g_argv)) {
+                    std::fprintf(stderr, "[restart] this program's file is not known: the game cannot start itself again, restart it by hand\n");
+                    rac1::graphics_restart_failed();
+                } else {
+                    std::printf("[restart] the game closes to start again\n");
+                    g_restart_after_exit = true;
+                    glfwSetWindowShouldClose(window, GLFW_TRUE);
+                }
+            }
+        }
         if (rac1::exit_menu_take()) {  // the main menu's Exit confirmed: the window closed, as by the system (the loop ends after this frame)
             std::printf("[orig] Exit chosen in the main menu: the window closes\n");
             glfwSetWindowShouldClose(window, GLFW_TRUE);
@@ -3242,6 +3481,15 @@ int main(int argc, char** argv) {
                 steps = static_cast<int>(std::floor(game_time + 0.5));
                 game_time -= steps;
                 steps = std::min(steps, 8);
+            }
+        }
+        if (edit) {  // (the edit mode: the editor's requests answered, its clock decides this host frame's game frames)
+            steps = rac1::edit_mode::host_frame(steps, frame);
+            if (rac1::edit_mode::quit_asked()) running = false;
+            if (steps == 0) {  // (held: as the debug menu's pause, the frames still drawn)
+                host_paused = true;
+                iop_alone = false;
+                game_time = 0.0;
             }
         }
         audio_out_set_alone(iop_alone);
@@ -3395,6 +3643,18 @@ int main(int argc, char** argv) {
                                     movie_hw_is_open() ? "open" : "closed", movie_hw_shown(mw, mh) != nullptr ? "shown" : "none");
                     }
                 }
+                {  // (the edit mode's reload: the game's level change to the level it is on, as RAC1_GOTO's)
+                    std::string rid;
+                    int rlevel = -1;
+                    if (edit && !exiting && !ee_thread_suspended() && !boot_active() && rac1::edit_mode::reload_wanted(rid, rlevel)) {
+                        if (!rid.empty()) rlevel = rac1::level_slots_choose_id(rid);
+                        if (rlevel >= 0) {
+                            level_change_request(0, rlevel);
+                            level_exit_to(rlevel);
+                        }
+                        std::printf("[edit] reload: the level change to %d (%s) at frame %llu\n", rlevel, rid.c_str(), static_cast<unsigned long long>(game_frame));
+                    }
+                }
                 // the game's frame on the EE thread's coroutine (ADR 0012): a vsync wait inside a blocking loop (the screen fade
                 // 0x1f9838) suspends it, this host frame shows that frame and the next one resumes it (the lambda not called again)
                 if (!ee_thread_suspended()) g_mode_at_update = boot_active() ? -100 : lw(OV(0x0015f5c4));
@@ -3436,6 +3696,7 @@ int main(int argc, char** argv) {
                 } else {
                     dt::dev_kill_apply();
                     dt::dev_hoverboard_apply();
+                    dt::dev_snap_test(game_frame);
                 }
     #endif
                 mrp_scene_end_frame();
@@ -3443,8 +3704,12 @@ int main(int argc, char** argv) {
                 if (game_frame_ended && k + 1 < steps) moby_skips_note_undrawn();  // (a game frame not drawn: the next may walk its chain)
                 if (game_frame_ended) {  // the main loop's own vsync (overlay_frame's wait 0x122298)
                     vsync_passed();
+                    hero_state_frame_end();  // (the hero's lent words taken back into its object: hero_state.h; RAC1_HERO=native only)
+                    cameras_state_frame_end();  // (and the cameras': cameras_state.h; RAC1_CAMERAS=native only)
+                    mobys_state_frame_end();  // (the check of the mobys' native words: RAC1_MOBYS_CHECK=1, mobys_state.h)
                     // (a game frame's RAM, also with "Original fades": the hashes of a run compare to another's game frame by game frame)
                     if (ramhash != nullptr) ram_hash_frame(ramhash, game_frame);
+                    behav_trace_frame(game_frame);
                     ++game_frame;
                 }
                 {
@@ -3466,14 +3731,19 @@ int main(int argc, char** argv) {
                 rac1::progress::frame(lw(0x0015ed84), boot_active(), exiting);  // (the launcher's progress.json)
                 if (std::getenv("RAC1_CARD_LOG") != nullptr) {  // testing: the memory card's machines and screens as they change
                     uint32_t owned = 0;  // the items owned (0x13d4c0, 0x25 bytes) as a bit mask
-                    for (uint32_t i = 0; i < 0x20; ++i) owned |= ee_read<uint8_t>(0x0013d4c0 + i) != 0 ? 1u << i : 0u;
-                    static uint32_t last[7] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
-                    const uint32_t now[7] = {lwu(0x0015eeb0), lwu(0x0015eeb4), lwu(0x0013d290 + 0xd4), lwu(0x0013d290 + 0xe4), lwu(OV(0x0015f5c4)),
-                                             lwu(OV(0x001b9cf0) + 4), owned};
+                    for (uint32_t i = 0; i < 0x20; ++i) owned |= inventory_view().owned[i] != 0 ? 1u << i : 0u;
+                    uint32_t sums = 0x811c9dc5u;  // the five slots' summaries (0x13d2b0..) as a hash
+                    for (uint32_t a = 0x0013d2b0; a < 0x0013d2b0 + 5 * 0x1c; ++a) sums = (sums ^ lbu(a)) * 0x01000193u;
+                    static uint32_t last[13] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
+                    const uint32_t now[13] = {lwu(0x0015eeb0), lwu(0x0015eeb4), lwu(0x0013d290 + 0xd4), lwu(0x0013d290 + 0xe4), lwu(OV(0x0015f5c4)),
+                                              lwu(OV(0x001b9cf0) + 4), owned, lwu(0x0013d290 + 0xdc), lwu(0x0013d290 + 0x1c), lwu(0x0013d290 + 0xac),
+                                              lwu(0x0013d290 + 0xbc), lwu(0x0013d290 + 0xc8), sums};
                     if (std::memcmp(now, last, sizeof now) != 0) {
-                        std::printf("[card] frame %llu ui %u flags %x machine %u error %x mode %u page %08x level %d slot %d items %08x bolts %d\n",
+                        std::printf("[card] frame %llu ui %u flags %x machine %u error %x mode %u page %08x level %d slot %d items %08x bolts %d"
+                                    " asked %d status %d problems %d answer %d level index %d summaries %08x\n",
                                     static_cast<unsigned long long>(frame), now[0], now[1], now[2], now[3], now[4], now[5], lw(0x0015ed84), lw(0x0013d290 + 0x14), owned,
-                                    lw(0x0015ed98));
+                                    lw(0x0015ed98), static_cast<int32_t>(now[7]), static_cast<int32_t>(now[8]), static_cast<int32_t>(now[9]),
+                                    static_cast<int32_t>(now[10]), static_cast<int32_t>(now[11]), now[12]);
                         std::memcpy(last, now, sizeof now);
                     }
                 }
@@ -3481,8 +3751,8 @@ int main(int argc, char** argv) {
                     const uint32_t hero = lwu(OV(0x0015ffd8));
                     std::printf("[orig] frame %llu mode %d update %.2f ms hero %.2f %.2f %.2f camera %.2f %.2f %.2f state %d bolts %d hp %d\n",
                                 static_cast<unsigned long long>(frame), lw(OV(0x0015f5c4)), update_ms / 60.0, hero ? lwc1(hero + 0x10) : 0.0f,
-                                hero ? lwc1(hero + 0x14) : 0.0f, hero ? lwc1(hero + 0x18) : 0.0f, lwc1(OV(0x00166dc0)), lwc1(OV(0x00166dc4)), lwc1(OV(0x00166dc8)),
-                                lw(0x001413d4), lw(0x0015ed98), lw(0x001415f8));
+                                hero ? lwc1(hero + 0x14) : 0.0f, hero ? lwc1(hero + 0x18) : 0.0f, static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z),
+                                static_cast<int32_t>(hero_view().state), lw(0x0015ed98), static_cast<int32_t>(hero_view().health));
                     update_shown = update_ms / 60.0;
                     update_ms = 0.0;
                 }
@@ -3591,7 +3861,8 @@ int main(int argc, char** argv) {
             fd.scene = ee_thread_suspended() && ee_thread_frame() == rac1::EeVsyncFrame::Scene;
             fd.fade = ee_thread_suspended() && !fd.scene;
             fd.fade_held = fd.fade && ee_thread_frame() == rac1::EeVsyncFrame::Held;
-            fd.vendor_pic = !fd.title && !fd.scene && vendor_picture_frame();
+            // (the credits' slides too: the whole picture sent into the frame each frame, 0x1fc558; from their first own frame on)
+            fd.vendor_pic = !fd.title && !fd.scene && (vendor_picture_frame() || (credits_picture_frame() && g_mode_at_update == 7));
             const bool fade = fd.fade;
             const bool menu_mode = fd.menu_mode, title = fd.title;
             const std::vector<uint8_t>* movie_pic = fd.movie_pic;
@@ -3884,6 +4155,10 @@ int main(int argc, char** argv) {
                     q = *e == ',' ? e + 1 : e;
                 }
             }
+            if (const char* f = edit ? rac1::edit_mode::shot_wanted() : nullptr) {  // (the edit mode's `shot`: this picture)
+                save_ppm(f, w, h);
+                rac1::edit_mode::shot_done(w, h);
+            }
 #ifdef RAC1_DEVTOOLS
             devtools::unlocks_testing(frame);  // testing: RAC1_UNLOCKS=<frame>:<op>,.. (the debug menu's Unlocks tab)
 #endif
@@ -3891,7 +4166,7 @@ int main(int argc, char** argv) {
                 sw(0x0015ed98, static_cast<uint32_t>(std::strtol(bo, nullptr, 0)));
             if (const char* pk = std::getenv("RAC1_POKE8"); pk != nullptr) for (const char* q = pk; *q != 0;) { char* e = nullptr; const uint64_t pf = std::strtoull(q, &e, 0); if (*e != ':') break; const uint32_t pa = static_cast<uint32_t>(std::strtoul(e + 1, &e, 0)); if (*e != '=') break; const uint32_t pv = static_cast<uint32_t>(std::strtoul(e + 1, &e, 0)); if (frame == pf) sb(pa, pv); q = *e == ',' ? e + 1 : e; }  // testing: RAC1_POKE8=<frame>:<addr>=<byte>,.. (e.g. the gold bolts found 0x14bec0[level * 4 + k])
             if (const char* eq = std::getenv("RAC1_EQUIP"); eq != nullptr && frame == give_frame + 10)  // testing: an item asked in hand (as the quick select does)
-                sw(0x0013f350 + 0x20b8, static_cast<uint32_t>(std::strtol(eq, nullptr, 0)));
+                hero_view().slot_requests[0] = static_cast<uint32_t>(std::strtol(eq, nullptr, 0));
             // testing: RAC1_EQUIP_CYCLE=<item>,<item>,...@<period>: from give_frame + 10, the next item asked in hand every
             // <period> frames, round and round
             if (const char* ec = std::getenv("RAC1_EQUIP_CYCLE"); ec != nullptr && frame >= give_frame + 10) {
@@ -3910,7 +4185,7 @@ int main(int argc, char** argv) {
                 const uint64_t k = frame - (give_frame + 10);
                 if (!items.empty() && period != 0 && k % period == 0) {
                     const uint32_t it = items[(k / period) % items.size()];
-                    sw(0x0013f350 + 0x20b8, it);
+                    hero_view().slot_requests[0] = it;
                     std::printf("[equip] frame %llu item %u\n", static_cast<unsigned long long>(frame), it);
                 }
             }
@@ -3953,7 +4228,7 @@ int main(int argc, char** argv) {
                         sw(buf + 0x1c, 0);
                         rac1::hero_place(buf, buf + 0x10, -1, 1);
                         ee_stack_free(0x20);
-                        std::printf("[orig] RAC1_HERO_AT: the hero placed at %.1f %.1f %.1f next to moby %08x of class %d at frame %llu\n", lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8), m, cls,
+                        std::printf("[orig] RAC1_HERO_AT: the hero placed at %.1f %.1f %.1f next to moby %08x of class %d at frame %llu\n", static_cast<float>(hero_view().pos.x), static_cast<float>(hero_view().pos.y), static_cast<float>(hero_view().pos.z), m, cls,
                                     static_cast<unsigned long long>(frame));
                         ++hero_at_done;
                         break;
@@ -3965,6 +4240,7 @@ int main(int argc, char** argv) {
                 rac1::twin_frame(frame);
                 rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
                 rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
+                rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
             }
             // testing: RAC1_UNLOCK_PLANETS=<l>,<l>..: at the first gameplay frame those planets made reachable by
             // the ship (the game's own 0x2607d0, as a level's infobot does: 0x13dd40[l], the list 0x13d510 the galactic map shows)
@@ -3994,7 +4270,7 @@ int main(int argc, char** argv) {
                     }
             }
             if (const char* k = std::getenv("RAC1_KILL_AT"); k != nullptr && frame == std::strtoull(k, nullptr, 0))  // testing: the hero's health to 0
-                sw(0x001415f8, 0);
+                hero_view().health = 0;
             // testing: RAC1_AMMO=<item>:<n>,...: those weapons' ammo 0x13d428[item] set at RAC1_GIVE_FRAME + 5
             if (const char* am = std::getenv("RAC1_AMMO"); am != nullptr && frame == give_frame + 5) {
                 for (const char* q = am; *q != 0;) {
@@ -4002,7 +4278,7 @@ int main(int argc, char** argv) {
                     const long it = std::strtol(q, &e, 0);
                     if (e == q || *e != ':') break;
                     const long n = std::strtol(e + 1, &e, 0);
-                    sw(0x0013d428 + 4u * static_cast<uint32_t>(it), static_cast<uint32_t>(n));
+                    inventory_view().ammo[static_cast<uint32_t>(it)] = static_cast<uint32_t>(n);
                     q = *e == ',' ? e + 1 : e;
                 }
             }
@@ -4013,12 +4289,12 @@ int main(int argc, char** argv) {
                     const uint8_t st = lbu(m + 0x20);
                     if (st >= 0xfe) continue;
                     const uint32_t fn = lwu(m + 0x74), p = lwu(m + 0x78);
-                    const float dx = lwc1(m + 0x10) - lwc1(0x0013f3d0), dy = lwc1(m + 0x14) - lwc1(0x0013f3d4);
+                    const float dx = lwc1(m + 0x10) - hero_view().pos.x, dy = lwc1(m + 0x14) - hero_view().pos.y;
                     if (fn == OVF(0x002c53c0u)) {
                         const uint32_t it = lwu(p + 8);
                         std::printf("[pickup] frame %d %08x class %d state %u item 0x%x amount %d timer %d pos %.2f %.2f %.2f vel %.3f %.3f %.3f scale %.3f ammo %d/%u hero %.2f %.2f %.2f\n", static_cast<int>(frame), m,
                                     lh(m + 0xa6), st, it, lw(p), lw(p + 0x20), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18), lwc1(p + 0x10), lwc1(p + 0x14), lwc1(p + 0x18), lwc1(m + 0x2c),
-                                    it < 0x40 ? lw(0x0013d428 + it * 4) : -1, it < 0x40 ? lhu(OV(0x001c40b0) + it * 0x18 + 0xe) : 0u, lwc1(0x0013f3d0), lwc1(0x0013f3d4), lwc1(0x0013f3d8));
+                                    it < 0x40 ? inventory_view().ammo[it] : -1, it < 0x40 ? lhu(OV(0x001c40b0) + it * 0x18 + 0xe) : 0u, static_cast<float>(hero_view().pos.x), static_cast<float>(hero_view().pos.y), static_cast<float>(hero_view().pos.z));
                     } else if (fn == OVF(0x002cf218u) && (dx * dx + dy * dy < 225.0f || frame == std::strtoul(pl, nullptr, 0))) {  // (all of them the first time)
                         std::printf("[crate] frame %d %08x class %d state %u kind +0xc6 %d +0xcb %u pos %.2f %.2f %.2f\n", static_cast<int>(frame), m, lh(m + 0xa6), st, lh(p + 0xc6), lbu(p + 0xcb),
                                     lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
@@ -4325,7 +4601,7 @@ int main(int argc, char** argv) {
                 }
                 static const bool s_hero_trace = std::getenv("RAC1_HERO_TRACE") != nullptr;  // (testing: the hero in the drawn scene)
                 if (s_hero_trace) {
-                    const uint32_t hm = lwu(0x001413d0);
+                    const uint32_t hm = hero_view().moby;
                     int in_scene = -1;
                     const MrpMoby* sm = nullptr;
                     if (mrp_moby_active())
@@ -4357,7 +4633,7 @@ int main(int argc, char** argv) {
                 static const bool lazy_on = std::getenv("RAC1_LAZY_CAPTURE") == nullptr || std::atoi(std::getenv("RAC1_LAZY_CAPTURE")) != 0;
                 bool lazy = lazy_on && rac1::vk::is_active() && last_shown.valid() && last_shown.w == w && last_shown.h == h;
 #ifdef RAC1_DEVTOOLS
-                lazy = lazy && !((!headless || menu_shot) && dt::dev_menu_drawing());  // (drawn over the frame after this point)
+                lazy = lazy && !(menu_imgui && dt::dev_menu_drawing());  // (drawn over the frame after this point)
 #endif
                 if (lazy) {
                     g_lazy_shown.pending = true;
@@ -4385,7 +4661,7 @@ int main(int argc, char** argv) {
             }
             rac1::prof::end(prof_capture);
 #ifdef RAC1_DEVTOOLS
-            if (!headless || menu_shot) {
+            if (menu_imgui) {
                 RAC1_PROF_ZONE(kDebugMenu);
                 dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
             }
@@ -4774,7 +5050,7 @@ int main(int argc, char** argv) {
             if (rac1::vk::is_active()) rac1::vk::end_frame();
             if (std::getenv("RAC1_MOBY_LIST") != nullptr)  // the live mobys near the hero at the end
                 for (uint32_t m = lwu(OV(0x0015ffd8)); lbu(m + 0x20) != 0xff && m < 0x01fe0000u; m += 0x100) {
-                    const float dx = lwc1(m + 0x10) - lwc1(0x0013f3d0), dy = lwc1(m + 0x14) - lwc1(0x0013f3d4);
+                    const float dx = lwc1(m + 0x10) - hero_view().pos.x, dy = lwc1(m + 0x14) - hero_view().pos.y;
                     if (static_cast<int8_t>(lbu(m + 0x20)) >= 0 && dx * dx + dy * dy < 400.0f)
                         std::printf("[moby-end] %08x class %d state %d fn %08x pos %.1f %.1f %.1f flags %04x\n", m, lh(m + 0xa6), lbu(m + 0x20), lwu(m + 0x74), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18), lhu(m + 0x34));
                 }
@@ -4850,7 +5126,7 @@ int main(int argc, char** argv) {
         std::printf("[prof] pacing: %llu frames late for their slot, %llu re-anchored\n", static_cast<unsigned long long>(pacer.late),
                     static_cast<unsigned long long>(pacer.resync));
 #ifdef RAC1_DEVTOOLS
-    if (!headless || menu_shot) dt::dev_menu_shutdown();
+    if (menu_imgui) dt::dev_menu_shutdown();
 #endif
     if (rac1::vk::is_active()) {
         g_lazy_shown.pending = false;
@@ -4861,6 +5137,7 @@ int main(int argc, char** argv) {
         rac1::vk::shutdown();
     }
     rac1::rumble::shutdown();
+    rac1::dualsense::input_close();
     glfwDestroyWindow(window);
     if (g_audio_dump != nullptr) std::fclose(g_audio_dump);
     if (g_mirror_test) {  // (testing)
@@ -4875,9 +5152,26 @@ int main(int argc, char** argv) {
     rac1::vu0::fallback_report();  // (testing: RAC1_VU_FALLBACK)
     rac1::vu1::fallback_report();
     rac1::world_cull_check_report();  // (testing: RAC1_WORLD_CULL_FAST=2)
+    rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
+    rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
+    rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)
+    rac1::inventory_state_report();  // (testing: printed with RAC1_INVENTORY=native)
+    rac1::hero_state_report();  // (testing: printed with RAC1_HERO=native)
+    rac1::cameras_state_report();  // (testing: printed with RAC1_CAMERAS=native)
+    rac1::mobys_state_report();  // (testing: printed with RAC1_MOBYS=native)
+    rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
+    behav_trace_shutdown();
     rac1::progress::finish();  // (the launcher's progress.json: the time played since its last write)
     rac1::platform::process_end();  // (std::_Exit runs no atexit handler)
+    if (g_restart_after_exit) {  // the GPU / Renderer rows' Restart now: the same program, arguments, environment and folder (a test's trigger dropped)
+        rac1::platform::unset_environment("RAC1_RESTART_TEST");
+        rac1::platform::set_environment("RAC1_RELAUNCHED", "1");
+        std::printf("[restart] starting the game again\n");
+        std::fflush(stdout);
+        if (!rac1::platform::relaunch_self(g_argc, g_argv)) std::fprintf(stderr, "[restart] the game could not be started again: start it by hand\n");
+        else std::_Exit(0);  // (Windows: the new process runs; POSIX never gets here)
+    }
     rac1::update_check::run_update();
 #if defined(__SANITIZE_ADDRESS__)
     __lsan_do_leak_check();  // (an AddressSanitizer build: std::_Exit skips LeakSanitizer's own check at exit)

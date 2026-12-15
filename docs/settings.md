@@ -59,6 +59,7 @@ row changes only what the host draws, never the game's state.
 | Row | Values | Default |
 |---|---|---|
 | Renderer | Vulkan, OpenGL (from the next start, see [Vulkan](vulkan.md)); on macOS Metal only ([Metal](metal.md)). Never chosen (`renderer auto` in the preferences, also a file of 0.5.0..0.7.x whose `renderer opengl` was the default then: those move to Vulkan once): Vulkan, OpenGL when Vulkan cannot start, the row showing the one running; a headless run stays OpenGL. When the renderer running is not the one chosen, the row says which (`Vulkan (OpenGL)`) and its help why ([When Vulkan cannot start](vulkan.md#when-vulkan-cannot-start)) | Vulkan (macOS: Metal) |
+| GPU | Automatic, then each graphics card Vulkan finds, by a short name ("RTX 4070 Ti", "Radeon 890M": the driver's tags and the vendor's name taken off, cut with "..." when long, " #2" for two the same; the full name is in the help line and in the saved file) (from the next start; a laptop's integrated and discrete GPU, an external one). Automatic is the best one that can run the renderer. The choice is kept by name and UUID, so it survives an external GPU showing up at another place; when that GPU is not there at the start Automatic is used, and the row marks it `(not connected)`. Greyed with the Renderer row on OpenGL. While you step the GPU or Renderer row the help says it applies after a restart; leaving the Display page (Back, Start, Select) then opens a popup, "Restart the game?" (Restart Now / Later, Later selected first), when one of the two differs from what the game started with (set back, nothing is asked): Restart Now saves the options, closes the game as a normal quit does and starts it again with the same arguments; in the pause menu the popup says that progress since the last save is lost. The debug menu's Rendering tab has the same setting (the list of GPUs, the one in use marked, a Restart now button). [Choosing the GPU](vulkan.md#choosing-the-gpu) | Automatic |
 | Display Mode | Window, Fullscreen | Window |
 | Monitor | the connected monitors by name (DP-1, HDMI-A-1, ...) | the first one |
 | Window Size | 640x480 (the original's) to 3840x2160 (16 sizes, 4:3 and 16:9 among them) | 960x720 |
@@ -295,6 +296,8 @@ all off by default (the original's behaviour), kept in the preferences only, lik
 |---|---|---|
 | Race Music After Quitting | Off, On: quitting Rilgar's hoverboard race from its results brings the planet's music back (the original keeps the race's music playing) | the preferences |
 | Hydrodisplacer Faucets | Off, On: Ratchet no longer slips off a Hydrodisplacer faucet he steps onto from some sides (the original leaves the water as it was, #131) | the preferences |
+| Hologuise at the Race | Off, On: starting Rilgar's hoverboard race in the Hologuise keeps Ratchet on the board (the original takes him off it, #193) | the preferences |
+| Final Boss Music | Off, On: the last fight's own music starts, as on the PAL discs (with the North American disc's data Veldin's music goes on) | the preferences |
 
 See [Advanced options](advanced.md#bug-fixes) for each fix and for what belongs on the page.
 

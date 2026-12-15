@@ -1,4 +1,6 @@
 // (testing) RAC1_SIM_INPUT=seq:<script>: a timed pad script for headless runs (see sim_script.h).
+#include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
 #include "sim_script.h"
 
 #include <game/ovl/ovl_common.h>
@@ -80,10 +82,11 @@ void sim_script(const char* script, uint64_t frame, uint16_t& held, float& lx, f
     // RAC1_SEQ_TRACE=<n>: every n frames the hero's state (0x1413d4), position, the game mode (0x15f5c4), the level (0x15ed84), the bolts (0x15ed98)
     static const int trace = std::getenv("RAC1_SEQ_TRACE") != nullptr ? std::atoi(std::getenv("RAC1_SEQ_TRACE")) : 0;
     if (trace > 0 && frame % static_cast<uint64_t>(trace) == 0) {
-        const uint32_t hm = static_cast<uint32_t>(lw(0x001413d0));
-        std::printf("[seq] frame %llu state %d pos %.2f %.2f %.2f mode %d level %d bolts %d tgt %08x/%d item %d/%d/%08x\n", static_cast<unsigned long long>(frame), lw(0x001413d4),
+        const uint32_t hm = static_cast<uint32_t>(hero_view().moby.as<int32_t>());
+        const HeroEeRead r85(0x0013f350 + 0x99c, 4);  // (the raw read goes past the view: hero_state.h)
+        std::printf("[seq] frame %llu state %d pos %.2f %.2f %.2f mode %d level %d bolts %d tgt %08x/%d item %d/%d/%08x\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().state),
                     hm ? lwc1(hm + 0x10) : 0.0f, hm ? lwc1(hm + 0x14) : 0.0f, hm ? lwc1(hm + 0x18) : 0.0f, lw(OV(0x0015f5c4)), lw(0x0015ed84),
-                    lw(0x0015ed98), static_cast<uint32_t>(lw(0x0013f350 + 0x968)), lw(0x0013f350 + 0x99c) >> 16, lw(0x0013f350 + 0x10b8), lw(0x0013f350 + 0x10b4), static_cast<uint32_t>(lw(0x0013f350 + 0x1090)));  // (the swingshot target +0x968, +0x99e)
+                    lw(0x0015ed98), static_cast<uint32_t>(hero_view().hook_clear), lw(0x0013f350 + 0x99c) >> 16, static_cast<int32_t>(hero_view().slots[0].item), static_cast<int32_t>(hero_view().slots[0].state), static_cast<uint32_t>(hero_view().slots[0].moby.as<int32_t>()));  // (the swingshot target +0x968, +0x99e)
         // RAC1_SEQ_PEEK=<addr>[:<n>][,...]: n signed halfwords (default 2) of EE memory from each address at each trace (testing)
         static const char* peek = std::getenv("RAC1_SEQ_PEEK");
         if (peek != nullptr) {
@@ -102,12 +105,13 @@ void sim_script(const char* script, uint64_t frame, uint16_t& held, float& lx, f
             std::printf("\n");
         }
         // the Suck Cannon in hand (item 9): the mobys it holds (the hero's carried count 0x1413c8)
-        if (lw(0x0013f350 + 0x10b8) == 9)
-            std::printf("[seq-suck] frame %llu carried %d\n", static_cast<unsigned long long>(frame), lw(0x001413c8));
+        if (hero_view().slots[0].item == 9)
+            std::printf("[seq-suck] frame %llu carried %d\n", static_cast<unsigned long long>(frame), static_cast<int32_t>(hero_view().word_2078));
         // the hero as Clank (form 0x1413f4 == 1): the form, the Gadgebots' command 0x141610, the HUD slot 3's update
+        const HeroEeRead r110(0x001413f4, 4);  // (the raw reads go past the view: hero_state.h)
         if ((lw(0x001413f4) & 0xff) != 0)
             std::printf("[seq-clank] frame %llu form %d cmd %d hud3 %08x\n", static_cast<unsigned long long>(frame), lw(0x001413f4) & 0xff,
-                        lw(0x00141610), static_cast<uint32_t>(lw(OV(0x0017dc50) + 3 * 0x90 + 0x14)));
+                        hero_view().word_22c0.as<int32_t>(), static_cast<uint32_t>(lw(OV(0x0017dc50) + 3 * 0x90 + 0x14)));
         // and each moby class the first time one is alive (the placed ones at the first trace, then what the level spawns)
         static std::vector<bool> seen(0x10000, false);
         for (uint32_t m = static_cast<uint32_t>(lw(OV(0x0015ffd8))); m < static_cast<uint32_t>(lw(OV(0x0015ffe0))); m += 0x100) {

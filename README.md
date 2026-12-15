@@ -1,6 +1,6 @@
 # rac1-native
 
-> **Current state (0.8.1):** every planet of the game is ported, from Veldin to the final fight with
+> **Current state (0.8.3):** every planet of the game is ported, from Veldin to the final fight with
 > Drek, the credits and the end menu, and of the game's code the game runs, one function is left to
 > port. **The whole game has been played through to the end** on 0.4.0. 0.8.0 brings mods (a `mods/`
 > folder with texture and sound swaps, new levels, and a native plugin SDK, with Daino's Arena as the
@@ -10,7 +10,13 @@
 > [Changelog](CHANGELOG.md#080). Windows is no longer experimental: players have played through the
 > game on it. Expect some bugs and glitches. 1.0 will make the game fully native and change the mod
 > SDK (#145). 0.8.1 adds new music for Daino's Arena, "Awaiting Challenge" by Anya-Thoughtmane, and a
-> shorter frame in the widened view. See [Status](docs/status.md).
+> shorter frame in the widened view; 0.8.2 brings Windows and arena fixes (0.8.3: a Windows hotfix). See [Status](docs/status.md).
+
+**This branch, `native/1.0`,** is the work toward 1.0: the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
+the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download
+the setup fetches it). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
+engine now; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md). The releases
+(0.8.x) are built from `main`, without the engine.
 
 A native PC port of **Ratchet & Clank** (PlayStation 2, 2002), for Linux and Windows, and macOS on
 Apple Silicon.
@@ -40,15 +46,15 @@ changing how the game behaves.
 
 1. **Setup, from your disc.** `./setup.sh` (`setup.cmd` on Windows) reads your own ISO. It extracts
    the assets (levels, textures, models, sounds) and, with the generators in `tools/codegen/`,
-   translates much of the game's MIPS and vector-unit (VU) code into C++, instruction by instruction:
-   about 2,150 of the 4,000 ported functions, most of the levels' own object code (the mobys'
-   updates), skinning, culling and the VU microprograms among them. Nothing from the disc is in this
-   repository; the generated code stays in `assets/generated/`.
-2. **The rest is ported by hand.** About 1,600 functions, among them the engine's systems, the hero,
-   the cameras, the menus and the code around the generated parts, are C++ written in this repository,
-   function by function; some 250 more pair a generated body with hand-written code. Each function
-   carries the address of the original it replaces (`// orig: 0x...`). The hand-written headers declare
-   the generated functions too, so both halves call each other directly.
+   translates the drawing code that is still generated into C++, instruction by instruction: 22 files
+   from 7 units, the 20 MIPS functions of the skinning, the drop shadows and the world's culling and
+   lighting, and the 10 vector-unit (VU) microprograms. Nothing from the disc is in this repository;
+   the generated code stays in `assets/generated/`.
+2. **The rest is ported by hand.** The engine's systems, the hero, the cameras, the menus, the levels'
+   own code (the mobys' updates) and the code around the generated parts are C++ written in this
+   repository, function by function. Each function carries the address of the original it replaces
+   (`// orig: 0x...`). The hand-written headers declare the generated functions too, so both halves
+   call each other directly.
 3. **Built together, run natively.** CMake compiles the hand-written and the generated code into one
    program. While you play nothing is emulated or interpreted: the disc's files, which the setup
    extracts from your image, are only read for data (a level, streamed music and voices), and the PS2's hardware (DMA, GS, sound processor, memory card,
@@ -243,7 +249,11 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Decisions](docs/decisions.md): the project's architectural decisions.
 - [Architecture](docs/architecture.md): the source tree, the layers, the `// orig:` annotations, the
   per-level overlays.
+- [The shared engine](docs/engine.md): `native/1.0` on rac-engine: the modules and PS2 groups taken, what stays here,
+  getting and updating `engine/`, how a change moves between the two.
 - [Port inventory](docs/port-inventory.md): what is ported, what is left, what the game never runs.
+- [The emulated memory](docs/emulated-memory.md): which of the game's state is native data now, what still
+  lives in the original's emulated memory, and the stage of the 1.0 track that moves it.
 - [Port catalog](docs/catalog/README.md): every function and moby class of the game, one by one, with its
   port and its oracle batches, and the host code that stands in for the PS2's hardware and libraries.
 - [Game logic](docs/game-logic.md): the main loop, levels, mobys, the hero, the camera, cutscenes.

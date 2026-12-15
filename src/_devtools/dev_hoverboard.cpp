@@ -3,7 +3,7 @@
 // Hoverboard anywhere on the levels without the board (all but Rilgar, 5, and Kalebo III, 16, where the game's own board is
 // mounted: dev_menu.cpp). What the board needs, and where it lives:
 // - the riding code: the board state 0x6b (sub-state 0x16), the wipe-out 0x6d and the fall 0x6e are level-own code of 5 and 16
-//   (their transliterated hero controllers, rilgar_hero_tr_*.cpp / kalebo_hero_tr_*.cpp, read their jump tables and globals
+//   (their own hero controllers' ports read their jump tables and globals
 //   at level 5's / 16's own data addresses: they cannot run on another level's memory). On every other level the hero
 //   controllers send 0x6b to the same place as state 5: nothing per frame, no transitions, the set_state's common tail only.
 //   So 0x6b is a state the host can own there: the game leaves the hero where he is (his animation, moby, camera, hits,
@@ -18,10 +18,12 @@
 // - the board's model: Kalebo III's class 439, drawn by the MRP on the hero as the frame drew him (mrp_moby_renderer.cpp,
 //   append_guest: its asset and textures from assets/generated/mrp/moby/level16/). Host draw only: no moby in the game.
 // - no sound.
+#include <game/hero/hero.h>
 #include "dev_hoverboard.h"
 
 #include <formats/level_core.h>
 #include <formats/scene_wad.h>
+#include <game/collision/collision.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/variants_l14.h>
@@ -43,6 +45,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 // (mrp_moby_renderer.cpp: the guest class the MRP draws on the hero; declared here, not in a header: see there)
@@ -58,20 +61,10 @@ namespace rac1::devtools {
 
 namespace {
 
-constexpr uint32_t P = 0x0013f350;          // the player
-constexpr uint32_t HERO_MOBY = P + 0x2080;
-constexpr uint32_t POS = P + 0x80, ROT = P + 0x90, VEL = P + 0xe0, VEL_H = P + 0x100;
-constexpr uint32_t POS_RING = P + 0x1b00;   // the last 32 positions (the stuck check)
-constexpr uint32_t STATE = P + 0x2084, SUB = P + 0x208c;
-constexpr uint32_t STICK = P + 0x1d20;      // the left stick (x, y: -1..1, y -1 forward; hero_tick copies the pad's)
 constexpr uint32_t PAD = 0x0013c940;        // pad 1: +0x1a0 the buttons held
-constexpr uint32_t HEALTH = P + 0x22a8;
 constexpr uint32_t LEVEL = 0x0015ed84;
 constexpr OvConst<0x0015f5c4u> GAME_MODE{};  // 0 playing, 3 the pause menu, 2 / 6 a dialog, a cutscene, the level's exit
-constexpr OvConst<0x00166dd8u> CAM_YAW{};   // the camera's yaw (hero_stick_move's)
 constexpr OvConst<0x0015f638u> KILL_Z{};    // the level's kill height (the input transition's fall, state 0x77)
-constexpr OvConst<0x00173e60u> HIT_POINT{};  // segment_collide's hit (0x173e40 +0x20 the point, +0x40 the normal)
-constexpr OvConst<0x00173e80u> HIT_NORMAL{};
 constexpr uint32_t CROSS = 0x40;
 
 constexpr uint32_t RIDE_STATE = 0x6b;       // the board state: nothing per frame on the levels without the board
@@ -107,7 +100,12 @@ int32_t r32(uint32_t a) { return ee_read<int32_t>(a); }
 struct V3 {
     float x = 0, y = 0, z = 0;
 };
-V3 rv(uint32_t a) { return {rf(a), rf(a + 4), rf(a + 8)}; }
+V3 rv(const Vec4& s) { return {s.x, s.y, s.z}; }  // (a host reference's first three lanes)
+void wv(Vec4& d, const V3& v) {  // (the same, written)
+    d.x = v.x;
+    d.y = v.y;
+    d.z = v.z;
+}
 void wv(uint32_t a, const V3& v) {
     wf(a, v.x);
     wf(a + 4, v.y);
@@ -131,18 +129,22 @@ bool segment(const V3& a, const V3& b, V3& hit, V3& n) {
     e.x = b.x, e.y = b.y, e.z = b.z;
     float regs[15];
     collide_vu_save(regs);
+    const CollState results = g_coll_state;  // (the game's last hit and hit list: the journal puts back only their EE words)
     ee_journal_begin();
-    const bool got = segment_collide_v(s, e, floor_flags(), ru(HERO_MOBY), nullptr) != 0;
+    const bool got = segment_collide_v(s, e, floor_flags(), hero_view().moby.as<uint32_t>(), nullptr) != 0;
     if (got) {
-        hit = rv(HIT_POINT);
+        const Vec4 p = coll_hit_point();
+        hit = {p.x, p.y, p.z};
         // the normal as the query leaves it is not of unit length (a triangle's edges crossed in the query's x 1024 units: a floor's
         // z in the millions; a sphere's, its hit minus its centre): the ride's tests (a floor above 0.5, a wall within 0.6) took
         // almost no face for a wall, and a ground hit that failed the floor's test let the board fall through the ground (#120)
-        n = rv(HIT_NORMAL);
+        const Vec4 q = coll_hit_normal();
+        n = {q.x, q.y, q.z};
         const float l = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
         if (l > 0.0f) n = {n.x / l, n.y / l, n.z / l};
     }
     ee_journal_restore();
+    g_coll_state = results;
     collide_vu_restore(regs);
     return got;
 }
@@ -214,7 +216,7 @@ struct Ride {
 // A sequence not read (no disc) stays out: Ratchet keeps the animation he had (a ride without the board's poses)
 bool seqs_hook() {
     seqs_read();
-    const uint32_t hm = ru(HERO_MOBY);
+    const uint32_t hm = hero_view().moby.as<uint32_t>();
     const uint32_t cls = hm != 0 ? ru(hm + 0x24) : 0;
     if (cls == 0) return false;
     const uint32_t count = ee_read<uint8_t>(cls + 0xc);
@@ -242,7 +244,7 @@ bool seqs_hook() {
 
 // orig: (host) the slots put back (null) once the hero plays none of the board's sequences
 void seqs_unhook() {
-    const uint32_t hm = ru(HERO_MOBY);
+    const uint32_t hm = hero_view().moby.as<uint32_t>();
     if (hm != 0) {
         const uint32_t a = ee_read<uint8_t>(hm + 0x53);
         for (int s : SEQS)
@@ -262,7 +264,7 @@ void seqs_unhook() {
 // when `restart`
 void anim(int seq, float blend, int frame = 0, bool restart = false) {
     if (g_ride.anim == seq && !restart) return;
-    const uint32_t hm = ru(HERO_MOBY);
+    const uint32_t hm = hero_view().moby.as<uint32_t>();
     const uint32_t cls = hm != 0 ? ru(hm + 0x24) : 0;
     if (cls == 0 || ru(cls + 0x48 + 4 * static_cast<uint32_t>(seq)) == 0) return;
     g_ride.anim = seq;
@@ -272,7 +274,7 @@ void anim(int seq, float blend, int frame = 0, bool restart = false) {
 // orig: (host) the hero's animation frame `f` (its frame +0x51, the part of the next +0x54), for the jump's frames in the air:
 // the game plays a sequence on at its own rate and loops it, the race's board code picks them along the arc
 void anim_frame(float f) {
-    const uint32_t hm = ru(HERO_MOBY);
+    const uint32_t hm = hero_view().moby.as<uint32_t>();
     if (hm == 0 || g_ride.anim < 0 || ee_read<uint8_t>(hm + 0x53) != static_cast<uint32_t>(g_ride.anim)) return;
     const float w = std::floor(f);
     ee_write<uint8_t>(hm + 0x51, static_cast<uint8_t>(w));
@@ -284,7 +286,7 @@ void anim_frame(float f) {
 // once, then the board ridden again
 void ride_anim() {
     Ride& R = g_ride;
-    const uint32_t hm = ru(HERO_MOBY);
+    const uint32_t hm = hero_view().moby.as<uint32_t>();
     using A = Ride::Air;
     const float up_t = JUMP_SPEED / GRAVITY;  // (the time to the top of a jump; as long again down to the same height)
     switch (R.phase) {
@@ -319,13 +321,13 @@ void ride_anim() {
 
 // orig: (host) the hero where the ride puts him: position, facing, velocity (his moby follows at his next update)
 void place(const V3& p, float yaw, const V3& vel) {
-    wv(POS, p);
-    wv(P + 0xc0, p);
-    for (uint32_t i = 0; i < 32; ++i) wv(POS_RING + i * 16, p);
-    wv(VEL, vel);
-    wv(VEL_H, {vel.x, vel.y, 0.0f});
-    wf(ROT + 8, yaw);
-    const uint32_t hm = ru(HERO_MOBY);
+    wv(hero_view().pos.ref(), p);
+    wv(hero_view().camera_focus.ref(), p);
+    for (uint32_t i = 0; i < 32; ++i) wv(hero_view().pos_ring[i].ref(), p);
+    wv(hero_view().move_vel.ref(), vel);
+    wv(hero_view().vel.ref(), {vel.x, vel.y, 0.0f});
+    hero_view().rot.z.set_as<float>(yaw);
+    const uint32_t hm = hero_view().moby.as<uint32_t>();
     if (hm != 0) {
         wv(hm + 0x10, p);
         wf(hm + 0x48, yaw);
@@ -335,7 +337,7 @@ void place(const V3& p, float yaw, const V3& vel) {
 // orig: (host) off the board: the hero on foot (the game's standing state) at `p`
 void get_off(const V3& p, float yaw) {
     place(p, yaw, {});
-    if (r32(STATE) == static_cast<int32_t>(RIDE_STATE) || r32(STATE) == static_cast<int32_t>(FALL_STATE)) hero_set_state(0, 1);
+    if (hero_view().state.as<int32_t>() == static_cast<int32_t>(RIDE_STATE) || hero_view().state.as<int32_t>() == static_cast<int32_t>(FALL_STATE)) hero_set_state(0, 1);
     g_ride.on = false;
     g_mrp_guest_on = false;
     seqs_unhook();
@@ -347,11 +349,11 @@ void step() {
     const float fs = rf(FRAME_SCALE);
     const float DT = (fs > 0.5f && fs < 1.5f ? 1.0f / fs : 1.0f) / 60.0f;  // (a 50 Hz frame is longer)
     // the stick, through the camera as the hero's own walk turns it (hero_stick_move)
-    const float sx = rf(STICK), sy = rf(STICK + 4);
+    const float sx = hero_view().stick_move.x.as<float>(), sy = hero_view().stick_move.y.as<float>();
     float mag = std::sqrt(sx * sx + sy * sy);
     if (mag > 1.0f) mag = 1.0f;
     if (mag > 0.2f) {
-        const float want = wrap(rf(CAM_YAW) + std::atan2(-sx, -sy));  // (stick up: the camera's heading; right: clockwise)
+        const float want = wrap(rf(camera_view().angles.z.ee_addr()) + std::atan2(-sx, -sy));  // (stick up: the camera's heading; right: clockwise)
         const float d = wrap(want - R.yaw);
         const float t = R.speed / MAX_SPEED;
         const float rate = (TURN_SLOW + (TURN_FAST - TURN_SLOW) * std::min(1.0f, t)) * DT;
@@ -446,7 +448,7 @@ void step() {
         }
     }
     // off the level: the void, the water, the kill height, the map's edge
-    const bool water = ee_read<uint8_t>(P + 0x12e4) != 0 && R.pos.z < rf(P + 0x2f0) - 0.2f;
+    const bool water = hero_view().byte_12e4.as<uint8_t>() != 0 && R.pos.z < hero_view().water_z.as<float>() - 0.2f;
     const bool deep = R.pos.z < rf(KILL_Z) + 1.0f;
     const bool edge = R.pos.x < 3.0f || R.pos.y < 3.0f || R.pos.x > 1021.0f || R.pos.y > 1021.0f;
     if (water || deep || edge || R.air > LOST_FRAMES) {
@@ -474,16 +476,16 @@ bool dev_free_board_start() {
     Ride& R = g_ride;
     if (R.on) return true;
     if (R.restore_pending) seqs_unhook();
-    const uint32_t hm = ru(HERO_MOBY);
-    if (hm == 0 || ee_read<uint8_t>(P + 0x20b1) != 0 || r32(HEALTH) <= 0) return false;  // (no hero / lost / dying)
-    if (ee_read<uint8_t>(P + 0x20a4) != 0 || r32(GAME_MODE) != 0) return false;        // (another movement mode: the ship...; not playing)
-    const int32_t sub = r32(SUB);
+    const uint32_t hm = hero_view().moby.as<uint32_t>();
+    if (hm == 0 || hero_view().respawn.as<uint8_t>() != 0 || hero_view().health.as<int32_t>() <= 0) return false;  // (no hero / lost / dying)
+    if (hero_view().form.as<uint8_t>() != 0 || r32(GAME_MODE) != 0) return false;        // (another movement mode: the ship...; not playing)
+    const int32_t sub = hero_view().substate.as<int32_t>();
     if (sub == 0x14) return false;
     if (!seqs_hook()) {
         seqs_unhook();
         return false;
     }
-    if (hero_set_state(RIDE_STATE, 1) == 0 || r32(STATE) != static_cast<int32_t>(RIDE_STATE)) {
+    if (hero_set_state(RIDE_STATE, 1) == 0 || hero_view().state.as<int32_t>() != static_cast<int32_t>(RIDE_STATE)) {
         seqs_unhook();
         return false;
     }
@@ -492,13 +494,13 @@ bool dev_free_board_start() {
     R.slots = std::move(slots);
     R.on = true;
     R.level = r32(LEVEL);
-    R.pos = rv(POS);
-    R.yaw = rf(ROT + 8);
+    R.pos = rv(hero_view().pos.ref());
+    R.yaw = hero_view().rot.z.as<float>();
     R.safe = R.pos;
     R.safe_yaw = R.yaw;
     R.ground = false;  // (the first step finds the ground)
     R.air = COYOTE;
-    R.tick = ru(P + 0x198);
+    R.tick = hero_view().state_frames.as<uint32_t>();
     R.cross_was = (ru(PAD + 0x1a0) & CROSS) != 0;
     g_mrp_guest_class = SOURCE_LEVEL * 10000 + BOARD_CLASS;
     g_mrp_guest_lift = BOARD_LIFT;
@@ -521,21 +523,21 @@ void dev_free_board_frame() {
         return;
     }
     // the game took him off (a hit, a cutscene, the water...) or another level: the ride ends, the game's state kept
-    if (r32(LEVEL) != R.level || ru(HERO_MOBY) == 0) {
+    if (r32(LEVEL) != R.level || hero_view().moby.as<uint32_t>() == 0) {
         R.on = false;
         g_mrp_guest_on = false;
         g_mrp_guest_class = -1;  // (not loaded with the next level's)
         R.slots.clear();  // (a new level: the hero's class is the new level's)
         return;
     }
-    if (r32(STATE) == static_cast<int32_t>(FALL_STATE)) {  // (a level's pit: back on the last ground at once, as off the level)
+    if (hero_view().state.as<int32_t>() == static_cast<int32_t>(FALL_STATE)) {  // (a level's pit: back on the last ground at once, as off the level)
         std::printf("[hoverboard] fell into the level's pit: back on foot at %.2f %.2f %.2f\n", R.safe.x, R.safe.y, R.safe.z);
         get_off(R.safe, R.safe_yaw);
         return;
     }
-    if (r32(STATE) != static_cast<int32_t>(RIDE_STATE)) {
-        std::printf("[hoverboard] the game took Ratchet off the board: state 0x%x (sub-state 0x%x, nanotech %d) at %.2f %.2f %.2f (kill height %.2f)\n", r32(STATE), r32(SUB),
-                    r32(HEALTH), rf(POS), rf(POS + 4), rf(POS + 8), rf(KILL_Z));
+    if (hero_view().state.as<int32_t>() != static_cast<int32_t>(RIDE_STATE)) {
+        std::printf("[hoverboard] the game took Ratchet off the board: state 0x%x (sub-state 0x%x, nanotech %d) at %.2f %.2f %.2f (kill height %.2f)\n", hero_view().state.as<int32_t>(), hero_view().substate.as<int32_t>(),
+                    hero_view().health.as<int32_t>(), hero_view().pos.x.as<float>(), hero_view().pos.y.as<float>(), hero_view().pos.z.as<float>(), rf(KILL_Z));
         R.on = false;
         g_mrp_guest_on = false;
         seqs_unhook();
@@ -546,7 +548,7 @@ void dev_free_board_frame() {
     const bool cross = (ru(PAD + 0x1a0) & CROSS) != 0;  // (the press seen at any call: it jumps at the next step)
     if (mode == 0 && cross && !R.cross_was) R.jump_asked = true;
     R.cross_was = cross;
-    const uint32_t tick = ru(P + 0x198);
+    const uint32_t tick = hero_view().state_frames.as<uint32_t>();
     if (tick == R.tick || mode != 0) return;  // (the hero not updated, or not playing: paused, a dialog, the level's exit)
     R.tick = tick;
     step();

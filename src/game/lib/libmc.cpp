@@ -1,6 +1,7 @@
 // libmc's host stand-ins: a virtual memory card (see libmc.h).
 #include <game/lib/libmc.h>
 
+#include <game/save/save_system.h>
 #include <runtime/kernel/ee_memory.h>
 
 #include <platform/platform.h>
@@ -481,6 +482,9 @@ void mc_card_insert(const std::string& dir) {
     g_card = Card{};
     g_card.present = true;
     g_card.host = dir;
+    // (the r1s form: the save system holds the slots and answers the game's card calls itself, save_system.h; the virtual
+    // card stays for the boot's card check and never holds the saves)
+    if (!dir.empty() && save_system::format() == save_system::Format::R1s) save_system::menus_insert(dir);
     if (!dir.empty()) {
         std::error_code ec;
         fs::create_directories(dir, ec);
@@ -489,10 +493,21 @@ void mc_card_insert(const std::string& dir) {
 }
 
 // orig: (host)
-void mc_card_remove() { g_card = Card{}; }
+void mc_card_remove() {
+    g_card = Card{};
+}
 
 // orig: (host)
 bool mc_card_present() { return g_card.present; }
+
+// orig: (host) see libmc.h
+int32_t mc_card_status(int32_t port, int32_t slot) {
+    int32_t r = card_state(port, slot);
+    const bool card = r != NO_CARD;
+    if (card && r == 0 && !g_card.seen) r = CHANGED;
+    if (card) g_card.seen = true;
+    return r;
+}
 
 // orig: (host)
 std::string mc_default_card_dir() {

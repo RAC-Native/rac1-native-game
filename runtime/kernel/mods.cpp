@@ -1,7 +1,19 @@
 // See mods.h.
 #include "mods.h"
 
+#include <io/asset_paths.h>
 #include <platform/platform.h>
+
+// The mods' files are looked up by the engine's content file system (engine/src/rac/content: the mounts in load order, the
+// disc files' size rule, the conflicts' log lines; docs/modding.md of the engine, step M1). Reached by its place in the
+// submodule, as platform.h is: rac1_runtime's flags stay what they were (rac::content linked as $<LINK_ONLY:...>).
+#if __has_include(<rac/content/content_fs.h>)
+#include <rac/content/content_fs.h>
+#include <rac/content/cook.h>
+#else
+#include "../../engine/src/rac/content/content_fs.h"
+#include "../../engine/src/rac/content/cook.h"
+#endif
 
 #include <json.hpp>  // (nlohmann::json, bundled with TinyGLTF)
 
@@ -13,6 +25,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 
 namespace rac1 {
@@ -84,21 +97,19 @@ std::vector<std::pair<std::string, std::filesystem::path>> files_under(const std
     return out;
 }
 
-// The disc files the mods on give: the layout's path -> the winner's file and the others' (for the size check)
-struct DiscEntry {
-    std::vector<std::pair<const ModInfo*, std::filesystem::path>> by_order;  // the load order: the first wins
-};
-std::map<std::string, DiscEntry>* g_disc = nullptr;
-
-// orig: (none) — enhancement: the mods' disc files indexed (once)
-std::map<std::string, DiscEntry>& disc_index() {
-    if (g_disc != nullptr) return *g_disc;
-    g_disc = new std::map<std::string, DiscEntry>();
-    for (const ModInfo& m : g_mods) {
-        if (!m.active) continue;
-        for (auto& [rel, path] : files_under(m.dir / "disc")) (*g_disc)[rel].by_order.emplace_back(&m, path);
-    }
-    return *g_disc;
+// orig: (none) — enhancement: the mods on, mounted in the engine's content file system (once, at the first lookup: the mods
+// on are known by then, mods_start has run): disc/ under the size rule, a use said as "disc file <path> from <mod>"
+rac::content::ContentFs& content() {
+    static rac::content::ContentFs* fs = nullptr;
+    if (fs != nullptr) return *fs;
+    fs = new rac::content::ContentFs();
+    fs->set_log([](rac::content::LogLevel lv, const std::string& line) {
+        std::fprintf(lv == rac::content::LogLevel::kWarn ? stderr : stdout, "%s\n", line.c_str());
+    });
+    fs->set_policy("disc", rac::content::Policy::kSameSize, "disc file");
+    for (const ModInfo& m : g_mods)
+        if (m.active) fs->add_mount({m.folder, m.dir, m.priority});
+    return *fs;
 }
 }  // namespace
 
@@ -354,106 +365,69 @@ bool mods_restart_pending() {
 std::filesystem::path mods_disc_file(const std::string& rel, uint64_t size) {
     std::scoped_lock lock(g_lock);
     if (!mods_on()) return {};
-    const auto& index = disc_index();
-    const auto it = index.find(rel);
-    if (it == index.end()) return {};
-    std::filesystem::path chosen;
-    const ModInfo* winner = nullptr;
-    for (const auto& [m, path] : it->second.by_order) {
-        std::error_code ec;
-        const uint64_t have = std::filesystem::file_size(path, ec);
-        if (ec || have != size) {
-            std::fprintf(stderr, "[mods] %s: %s's file is %llu bytes, the disc's %llu: not used (a mod's disc file keeps the original's size)\n",
-                         rel.c_str(), m->folder.c_str(), static_cast<unsigned long long>(ec ? 0 : have), static_cast<unsigned long long>(size));
-            continue;
-        }
-        if (winner == nullptr) {
-            winner = m;
-            chosen = path;
-        } else {
-            std::fprintf(stderr, "[mods] conflict: %s from %s (priority %d) over %s (priority %d)\n", rel.c_str(), winner->folder.c_str(), winner->priority,
-                         m->folder.c_str(), m->priority);
-        }
-    }
-    if (winner != nullptr) std::printf("[mods] disc file %s from %s\n", rel.c_str(), winner->folder.c_str());
-    return chosen;
+    const rac::content::Resolved r = content().resolve("disc", rel, size);
+    return r.from != nullptr ? r.path : std::filesystem::path();
 }
 
 // orig: (none) — enhancement (mods.h)
 std::vector<std::pair<std::string, std::filesystem::path>> mods_files(const char* sub) {
     std::vector<std::pair<std::string, std::filesystem::path>> out;
-    std::map<std::string, const ModInfo*> winner;
-    for (const ModInfo* m : mods_active())
-        for (auto& [rel, path] : files_under(m->dir / sub)) {
-            const auto [it, fresh] = winner.emplace(rel, m);
-            if (!fresh) {
-                std::fprintf(stderr, "[mods] conflict: %s/%s from %s (priority %d) over %s (priority %d)\n", sub, rel.c_str(), it->second->folder.c_str(),
-                             it->second->priority, m->folder.c_str(), m->priority);
-                continue;
-            }
-            out.emplace_back(rel, path);
-        }
+    if (!mods_on()) return out;  // (no mod on: nothing mounted, and the mounts are made only once the mods on are known)
+    for (auto& [rel, r] : content().list(sub)) out.emplace_back(rel, r.path);
     return out;
 }
 
 // orig: (none) — enhancement (mods.h)
-std::filesystem::path mods_level_build_dir(const std::string& folder) { return std::filesystem::path("assets/generated/mods") / folder; }
+std::filesystem::path mods_level_build_dir(const std::string& folder) { return std::filesystem::path(io::asset_path("generated/mods")) / folder; }
 
 // orig: (none) — enhancement (mods.h)
-// orig: (none) — enhancement: the stamp of `files` (their paths, sizes and bytes)
-static uint64_t files_stamp(std::vector<std::pair<std::string, std::filesystem::path>> files) {
-    uint64_t h = 1469598103934665603ull;  // (FNV-1a, 64 bits)
-    auto mix = [&h](const void* p, size_t n) {
-        const auto* b = static_cast<const uint8_t*>(p);
-        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
-    };
-    std::sort(files.begin(), files.end());
-    std::vector<char> buf(1 << 16);
-    for (const auto& [rel, path] : files) {
-        mix(rel.data(), rel.size() + 1);
-        std::ifstream f(path, std::ios::binary);
-        uint64_t n = 0;
-        while (f) {
-            f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-            const auto got = static_cast<size_t>(f.gcount());
-            mix(buf.data(), got);
-            n += got;
-        }
-        mix(&n, sizeof n);
+// orig: (none) — enhancement (mods.h): the stamps and the checks are the engine's cooker interface's (rac/content/cook.h,
+// engine docs/modding.md step M4: rac1's stamps and words, bit for bit); the records' JSON stays read here
+uint64_t mods_level_inputs_stamp(const std::filesystem::path& mod_dir) { return rac::content::inputs_stamp(mod_dir, {"level"}, {"mod.json"}); }
+
+// orig: (none) — enhancement (mods.h)
+uint64_t mods_plugin_inputs_stamp(const std::filesystem::path& mod_dir) { return rac::content::inputs_stamp(mod_dir, {"plugin"}, {}); }
+
+namespace {
+// a build's record (build.json, plugin.json) as the engine's check reads it: none, damaged, or its version and its stamp
+std::optional<rac::content::BuildRecord> build_record(const std::filesystem::path& file, const char* version_key) {
+    std::ifstream f(file, std::ios::binary);
+    if (!f) return std::nullopt;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
+    rac::content::BuildRecord r;
+    if (j.is_discarded() || !j.is_object()) {
+        r.damaged = true;
+        return r;
     }
-    return h;
+    if (version_key != nullptr) {
+        const auto v = j.find(version_key);
+        if (v != j.end() && v->is_number_integer()) r.version = v->get<int64_t>();
+    }
+    r.inputs = field(j, "inputs", "", 32);
+    return r;
 }
+}  // namespace
 
 // orig: (none) — enhancement (mods.h)
-uint64_t mods_level_inputs_stamp(const std::filesystem::path& mod_dir) {
-    std::vector<std::pair<std::string, std::filesystem::path>> files = files_under(mod_dir / "level");
-    for (auto& f : files) f.first = "level/" + f.first;
-    files.emplace_back("mod.json", mod_dir / "mod.json");
-    return files_stamp(std::move(files));
-}
-
-// orig: (none) — enhancement (mods.h)
-uint64_t mods_plugin_inputs_stamp(const std::filesystem::path& mod_dir) {
-    std::vector<std::pair<std::string, std::filesystem::path>> files = files_under(mod_dir / "plugin");
-    for (auto& f : files) f.first = "plugin/" + f.first;
-    return files_stamp(std::move(files));
+std::string mods_level_build_check(const ModInfo& m) {
+    const std::filesystem::path dir = mods_level_build_dir(m.folder);
+    return rac::content::build_check(dir, build_record(dir / "build.json", "composer"), kLevelComposerVersion,
+                                     mods_level_inputs_stamp(m.dir), {"data.wad", "gameplay.bin"});
 }
 
 // orig: (none) — enhancement (mods.h)
 std::string mods_plugin_build_check(const ModInfo& m) {
     const std::filesystem::path dir = mods_level_build_dir(m.folder) / "plugin";
-    std::ifstream f(dir / "plugin.json", std::ios::binary);
-    if (!f) return "needs setup (its code is not built: run the setup)";
-    std::stringstream ss;
-    ss << f.rdbuf();
-    const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return "needs setup (its plugin.json is damaged)";
-    char want[24];
-    std::snprintf(want, sizeof want, "%016llx", static_cast<unsigned long long>(mods_plugin_inputs_stamp(m.dir)));
-    if (field(j, "inputs", "", 32) != want) return "needs setup (its code changed since it was built)";
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(dir / kPluginFile, ec)) return std::string("needs setup (no ") + kPluginFile + " built)";
-    return "";
+    rac::content::BuildWords w;
+    w.record = "plugin.json";
+    w.versioned = false;
+    w.none = "needs setup (its code is not built: run the setup)";
+    w.damaged = "needs setup (its plugin.json is damaged)";
+    w.changed = "needs setup (its code changed since it was built)";
+    w.missing = "needs setup (no {file} built)";
+    return rac::content::build_check(dir, build_record(dir / "plugin.json", nullptr), 0, mods_plugin_inputs_stamp(m.dir), {kPluginFile}, w);
 }
 
 // orig: (none) — enhancement (mods.h)
@@ -468,27 +442,6 @@ std::vector<const ModInfo*> mods_code() {
     for (const ModInfo& m : g_mods)
         if (m.active && m.code_on) out.push_back(&m);
     return out;
-}
-
-// orig: (none) — enhancement (mods.h)
-std::string mods_level_build_check(const ModInfo& m) {
-    const std::filesystem::path dir = mods_level_build_dir(m.folder);
-    std::ifstream f(dir / "build.json", std::ios::binary);
-    if (!f) return "needs setup (no build in " + dir.generic_string() + ": run the setup)";
-    std::stringstream ss;
-    ss << f.rdbuf();
-    const nlohmann::json j = nlohmann::json::parse(ss.str(), nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return "needs setup (its build.json is damaged)";
-    const auto v = j.find("composer");
-    if (v == j.end() || !v->is_number_integer() || v->get<int64_t>() != kLevelComposerVersion) return "needs setup (built by another version)";
-    char want[24];
-    std::snprintf(want, sizeof want, "%016llx", static_cast<unsigned long long>(mods_level_inputs_stamp(m.dir)));
-    if (field(j, "inputs", "", 32) != want) return "needs setup (the mod's files changed since its build)";
-    for (const char* file : {"data.wad", "gameplay.bin"}) {
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(dir / file, ec)) return std::string("needs setup (its build has no ") + file + ")";
-    }
-    return "";
 }
 
 // orig: (none) — enhancement (mods.h)

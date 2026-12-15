@@ -1,6 +1,7 @@
 # Direct3D 12: the plan
 
-Status: **accepted** (2026-11-13), in progress on `feat/dx12-renderer`. When the backend lands this page becomes `docs/d3d12.md`,
+Status: **accepted** (2026-11-13). Since 2026-12-15 the code is in the shared engine, for every game: the engine's `docs/d3d12.md`
+says how it is built and where it stands. This page keeps the plan, its reasons and the measurements. When the backend lands it becomes `docs/d3d12.md`,
 written like [Vulkan](vulkan.md) and [Metal](metal.md).
 
 ## Progress

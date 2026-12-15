@@ -10,6 +10,8 @@
 //      (RAC1_HAND_CHECK_EVERY: about one call in n).
 // orig: (host)
 #include <game/ovl/world_cull.h>
+#include <game/camera/cameras_state.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/world_cull_hand.h>
 
 #include <runtime/kernel/ee_memory.h>
@@ -153,14 +155,21 @@ HandCheck g_checks[3] = {{"[world-cull]", "RAC1_WORLD_CULL_FAST", "tfrag cull"},
                          {"[world-cull]", "RAC1_WORLD_CULL_FAST", "shrub cull"}};
 
 void run(int which, bool (*hand)(), void (*tr)()) {
+    // the transliteration reads the view's position by its EE address (view + 0x140): with RAC1_CAMERAS=native its words
+    // are lent to EE memory for the frame first (cameras.h), the hand-written routines read them through the view
+    const auto tr_lent = [&tr] {
+        if (cameras_state_native()) (void)camera_view().position.ee_addr();
+        tr();
+    };
     const int m = cull_mode();
-    if (m == 0) return tr();
+    if (m == 0) return tr_lent();
     // (the LOD slider's / wide view's re-runs are inside the renderer's own journal: no check there)
     if (m == 1 || ee_journal_active()) {
-        if (!hand()) tr();
+        if (!hand()) tr_lent();
         return;
     }
-    if (!vu0l::usable()) return tr();
+    if (!vu0l::usable()) return tr_lent();
+    if (cameras_state_native()) (void)camera_view().position.ee_addr();  // (before both runs: the same RAM for each)
     hand_check(g_checks[which], hand, tr);
 }
 

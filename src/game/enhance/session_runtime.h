@@ -20,6 +20,10 @@
 
 namespace rac1 {
 
+namespace save_system {
+struct ItemList;
+}
+
 // (a format 3 level mod's session is current: the hooks' one test on every other level)
 extern bool g_session_rt;
 
@@ -82,6 +86,9 @@ uint32_t session_respawns();
 // orig: (host) the session's item appended to `d` (a save made in a session; a loaded one not yet entered carried over):
 // its count
 uint32_t session_rt_pc_items(std::vector<uint8_t>& d);
+// orig: (host) the same item put into a save's item list under the sessions' chunk (save_system.h); level_slots_pc_items's owner
+// calls it between its own two groups
+void session_rt_items_put(save_system::ItemList& out);
 // orig: (host) save<N>.pc's item `id` read: true when it is the session's
 bool session_rt_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 // orig: (host) a .pc about to be read: the session item of the save before forgotten

@@ -106,7 +106,7 @@ is later translated to C++ leaves the interpreter path.
 
 **Consequence.** The animation and the VU-drawn passes worked as soon as the real code ran. The
 programs were then translated to C++ instruction by instruction and registered by the hash of their
-code (`runtime/vu/vu1.cpp`, `runtime/vu/vu0.cpp`). The interpreter remains as the reference they
+code (`engine/src/rac/ps2/forms/vu1/rac1/vu1.cpp`, `engine/src/rac/ps2/vu0.cpp`). The interpreter remains as the reference they
 are checked against. While playing, a VU0 program without a translation still runs on it; a VU1
 program without one is skipped and logged (`RAC1_VU1_INTERP` runs it on the interpreter instead).
 
@@ -118,7 +118,7 @@ numbers. Nothing compared a port with the original.
 
 **Decision.**
 
-- **Accepted: the oracle.** A small R5900 interpreter (`runtime/ee/ee_interpreter.cpp`) runs the
+- **Accepted: the oracle.** A small R5900 interpreter (`engine/src/rac/ps2/ee_interpreter.cpp`) runs the
   original function on a RAM snapshot recorded in PCSX2; the port runs on the same snapshot; their
   memory writes and return values must match. The interpreter is not an emulator: no timing, no
   interrupts, no GS, VIF or IOP.
@@ -239,7 +239,7 @@ caller simply blocks there while the frames go by. Cutting each such loop by han
 machine resumed by the host would mean splitting every caller; the fade alone has 33 call sites on
 Veldin, some in machine-translated files that cannot be split.
 
-**Decision.** The game's frame runs on a coroutine of the host thread (`runtime/ee/ee_thread.cpp`:
+**Decision.** The game's frame runs on a coroutine of the host thread (`engine/src/rac/ps2/ee_thread.cpp`:
 a hand-written context switch on Linux (x86-64 and AArch64; `ucontext` on other architectures), a fiber on Windows, through `src/platform/`, with its own 64 MB stack). The
 host calls `ee_thread_run` for one game frame. A vsync wait inside a blocking loop calls
 `ee_thread_vsync`, which suspends the coroutine: the host frame ends there and presents what the PS2 would show after that vsync, and the next host frame resumes
@@ -269,7 +269,7 @@ vsyncs only. But when the game's thread stalls for longer than the audio queue, 
 Advancing the sound on the host's clock instead would make the game's state depend on the host's
 speed.
 
-**Decision.** Two copies of the 989snd driver run (`runtime/iop/snd989_iop.cpp`):
+**Decision.** Two copies of the 989snd driver run (`engine/src/rac/ps2/forms/iop/rac1/snd989_iop.cpp`):
 
 - **The game's IOP**, as before, on the game's thread. Its replies and state are what the game
   reads. Its output is no longer played.

@@ -6,6 +6,7 @@
 // status, ...) and the menus' card state 0x15eeb0 (handlers 0x184538; its flags 0x15eeb4: 1 / 2 /
 // 4 the main menu's operations, 0x20 / 0x40 / 0x80 / 0x100 the screens' answers), which the memory
 // card screens (game mode 4, kind 3) show and answer.
+#include <game/hero/inventory_state.h>
 #include <game/enhance/fixes102.h>
 #include <game/enhance/language.h>
 #include <host/level_slots.h>
@@ -444,8 +445,14 @@ int32_t save_block_read(uint32_t src, int32_t index, uint32_t list) {
                 n = size;
                 sw(r + 0xc, static_cast<uint32_t>(-2));
             }
-            if (libc_memcmp(dst, p + 8, n) != 0) sw(OV(0x0015ff28), lwu(OV(0x0015ff28)) + 1);
-            mem_copy(dst, p + 8, static_cast<int32_t>(n));
+            {
+                // (an item of the inventory: its EE image made current for the comparison, the copy taken back into it after,
+                // inventory_state.h)
+                const InventoryEeRead inv_read(dst, n);
+                const InventoryEeWrite inv_write(dst, n);
+                if (libc_memcmp(dst, p + 8, n) != 0) sw(OV(0x0015ff28), lwu(OV(0x0015ff28)) + 1);
+                mem_copy(dst, p + 8, static_cast<int32_t>(n));
+            }
             done = done + 8 + ((n + 3) & ~3u);
         } else {
             ++bad;

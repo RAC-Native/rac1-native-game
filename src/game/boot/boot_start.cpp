@@ -16,6 +16,7 @@
 #include <game/port_stubs.h>
 #include <runtime/ee/ee_timer.h>
 #include <runtime/kernel/disc.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -195,16 +196,15 @@ void boot_picture(uint32_t src) {
 // sound's busy flag 0x13e594 held meanwhile.
 // orig: front:0x0022d708
 int32_t boot_bank_load(uint32_t lsn) {
-    constexpr uint32_t S = 0x0013e550;
     int32_t h = 0;
-    if (lw(S + 0x44) == 0) {
-        sw(S + 0x44, 1);
+    if (sound_view().bank_busy == 0) {
+        sound_view().bank_busy = 1;
         TODO_PORT(0x00120c30, "libcdvd: sceCdSync")(0);
         h = snd_bank_load_by_loc(lsn, 0);
         snd_stream_reads_wait(1);
         snd_cd_status(0);
         snd_cmd_08();
-        sw(S + 0x44, 0);
+        sound_view().bank_busy = 0;
     }
     return h;
 }

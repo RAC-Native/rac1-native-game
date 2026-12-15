@@ -33,11 +33,11 @@ compiles one of them. `src/game/` and `runtime/` call the interface and stay sta
 
 | Area | Where it is used | Linux | Windows |
 |---|---|---|---|
-| The game frame's coroutine ([Decisions](decisions.md), 12) | `runtime/ee/ee_thread.cpp` | a hand-written context switch on x86-64 and AArch64 (`src/platform/coroutine_*.S`, `ctx_switch.h`), `ucontext` on other architectures; a 64 MB `mmap` stack | a fiber (`CreateFiberEx`, 64 MB reserved) |
+| The game frame's coroutine ([Decisions](decisions.md), 12) | `engine/src/rac/ps2/ee_thread.cpp` | a hand-written context switch on x86-64 and AArch64 (`engine/src/rac/platform/coroutine_*.S`, `ctx_switch.h`), `ucontext` on other architectures; a 64 MB `mmap` stack | a fiber (`CreateFiberEx`, 64 MB reserved) |
 | The FPU mode in the coroutine ([Decisions](decisions.md), 11) | the coroutine's start | the new context's frame copies the thread's (MXCSR and the x87 control word, or FPCR), and each switch saves and restores them, as `getcontext` / `swapcontext` do | the fiber copies the host thread's (`fegetenv` and MXCSR), and each fiber keeps its own (`FIBER_FLAG_FLOAT_SWITCH`) |
 | Float rounding toward zero ([Decisions](decisions.md), 11) | `runtime/ee/ps2_fpu.h` | `fesetround` and MXCSR | the same calls (MinGW-w64 has both) |
 | Memory-mapped files | `src/io/mapped_file.h` (the setup) | `mmap` | `CreateFileMapping` / `MapViewOfFile` |
-| Reads of the disc at an offset | `runtime/kernel/disc.cpp` (the disc's files in `assets/disc/`, or the image with `RAC1_READ_ISO=1`; a data disc's in `assets/disc-<serial>-<version>/`, through the same reads) | `pread`, `posix_fadvise` | `ReadFile` with an offset; a file past 240 characters opened with the `\\?\` prefix |
+| Reads of the disc at an offset | `engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (the disc's files in `assets/disc/`, or the image with `RAC1_READ_ISO=1`; a data disc's in `assets/disc-<serial>-<version>/`, through the same reads) | `pread`, `posix_fadvise` | `ReadFile` with an offset; a file past 240 characters opened with the `\\?\` prefix |
 | Settings and saves folders | the options pages, the controls, the memory card | `~/.config/rac1-native/`, `~/.local/share/rac1-native/` (or `XDG_*`) | `%APPDATA%\rac1-native\` |
 | Files by path | the settings files | `fopen` | `_wfopen` (any characters) |
 | The local time | the memory card's dates, the CDVD clock | `localtime_r` | `localtime_s` |
@@ -45,10 +45,10 @@ compiles one of them. `src/game/` and `runtime/` call the interface and stay sta
 | The process's resources (`process_memory`, `process_cpu_ms`, `process_threads`, `gpu_client_info`) | the debug menu's profiler (`src/profiler/`) | `/proc/self/status`, `/proc/self/task/*/{comm,schedstat}`, `CLOCK_PROCESS_CPUTIME_ID`, the DRM's `/proc/self/fdinfo` and amdgpu's sysfs | `GetProcessMemoryInfo`, `GetProcessTimes`, a Toolhelp snapshot with `GetThreadTimes` / `GetThreadDescription`; no GPU account (the GL extensions instead) |
 | The setup's helper programs | `src/setup/setup_manager.cpp` | `posix_spawnp` | `CreateProcessW` |
 | The environment | the debug tools gate | `environ`, `unsetenv` | `_environ`, `_putenv_s` |
-| Backtraces (`EE_BT`) | `runtime/kernel/ee_memory.cpp` | glibc's `backtrace` | the return addresses (`CaptureStackBackTrace`), for `addr2line` |
+| Backtraces (`EE_BT`) | `engine/src/rac/ps2/ee_memory.cpp` | glibc's `backtrace` | the return addresses (`CaptureStackBackTrace`), for `addr2line` |
 | The console and the timer at start (`process_begin` / `process_end`) | `src/host/orig_main.cpp`'s `main` | nothing | the console's QuickEdit mode off (a click in the console window paused the game) and `timeBeginPeriod(1)` (a sleep wakes up within ~1 ms, not 15.6 ms), both put back at the exit |
 | Thread priority | `src/host/host_priority_{posix,win32}.cpp` | rtkit over D-Bus | `SetThreadPriority` |
-| The disc image's link | the setup, `runtime/kernel/disc.cpp` (`RAC1_READ_ISO=1`) | a symbolic link | a link if allowed, else the path in `assets/iso/disc-path.txt` |
+| The disc image's link | the setup, `engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (`RAC1_READ_ISO=1`) | a symbolic link | a link if allowed, else the path in `assets/iso/disc-path.txt` |
 | The disc's extraction | `tools/disc_extract.py` (the setup) | plain files | plain files (no links); a path past 240 characters with the `\\?\` prefix |
 | The data discs (`--data-iso`) | `tools/setup.py`, `assets/data-discs.txt` | plain files, as the disc's | plain files, as the disc's; `setup.cmd` passes `--data-iso` on (a disc image dropped on it is the game's disc) |
 
@@ -59,7 +59,7 @@ a no-op elsewhere) and the overlay matcher's `--ported` count (it calls `grep`; 
 use it).
 
 The coroutine's switch on POSIX systems is written by hand for x86-64 and AArch64
-(`src/platform/coroutine_x86_64.S`, `coroutine_aarch64.S`, adapted from the R&C2 port,
+(`engine/src/rac/platform/coroutine_x86_64.S`, `coroutine_aarch64.S`, adapted from the R&C2 port,
 rac2-native-game, MIT): it saves the callee-saved registers and the float control registers (MXCSR
 and the x87 control word, or FPCR) on the context's own stack and swaps the stack pointers. It
 replaced `ucontext` for compatibility, not speed: `ucontext` is deprecated on macOS and Android's C

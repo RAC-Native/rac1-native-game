@@ -153,7 +153,8 @@ nothing, so an object whose class is not ported stands still or does not appear.
 | Keyboard, mouse and controller mapping, remapping in Options > Controls | Implemented, known issues may remain; see [Input](input.md). |
 | Debug tools behind `--debug-tools` (with the Profiler and Unlocks tabs) | Implemented; see [Settings](settings.md#debug-tools). |
 | The launcher (Windows and Linux x86-64): install, update, play, saves | New in 0.5.0; on the Steam Deck, Bazzite and other immutable Linux systems it builds the game in a container (new in 0.6.0); Settings > Disc images lists the disc images and what each one is for (new in 0.7.0); see [The launcher](launcher.md). |
-| Mods: a `mods/` folder (disc file and texture replacement), level mods, native plugins (the mod SDK, ABI 19) and the open engine behind them | New in 0.8.0, experimental; Daino's Arena (`examples/night-arena`) is the one complete example. The SDK will change with 1.0: mods made before it will very likely break (#145). See [Mods](mods.md), [The mod SDK](sdk.md), [The open engine](open-engine.md). |
+| Mods: a `mods/` folder (disc file and texture replacement), level mods, native plugins (the mod SDK, ABI 19; ABI 20 on `native/1.0`) and the open engine behind them | New in 0.8.0, experimental; Daino's Arena (`examples/night-arena`) is the one complete example. The SDK will change with 1.0: mods made before it will very likely break (#145). See [Mods](mods.md), [The mod SDK](sdk.md), [The open engine](open-engine.md). |
+| The shared engine (`native/1.0` only) | The platform, profiler, job pool, Vulkan device, pad, audio limiter and the PS2 runtime (`rac::ps2`) come from rac-engine, the submodule `engine/`; the editor's edit mode (`rac::edit`) and the mods' file system (`rac::content`) too. See [The shared engine](engine.md). |
 
 ## Not done yet
 
@@ -183,8 +184,7 @@ nothing, so an object whose class is not ported stands still or does not appear.
 - **Regions.** The North American disc (`SCUS-97199`) is the reference. The European PAL disc
   (`SCES-50916`) can now be used on its own, through its region table: the setup, the generated code
   and the game run from it, in the PAL game's 60 Hz mode. The Platinum re-release (version 2.00, a later
-  build) is supported as the game's disc too, through its own table (#64, #127); its changed functions that the
-  port generates carry the 1.02 behaviour, and those ported by hand run the North American port, with
-  the 1.02 rows' fixes as on the other discs. The Japanese disc is not a game's disc yet, only a data disc. Still to do
-  for PAL: the functions the PAL build changed run as the North American port, or, for ten generated ones, as stand-ins translated from the PAL code that are not yet proved; the 50 Hz mode; the
+  build) is supported as the game's disc too, through its own table (#64, #127); its changed functions run
+  the North American port, with the 1.02 rows' fixes as on the other discs (some taken there whatever the row). The Japanese disc is not a game's disc yet, only a data disc. Still to do
+  for PAL: the functions the PAL build changed run as the North American port, unless a 1.02 row ports the change; the 50 Hz mode; the
   levels after Umbris have not been tried. See [Setup](setup.md#the-european-pal-disc).

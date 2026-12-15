@@ -6,6 +6,7 @@
 #ifndef RAC1_GAME_OVL_WORLD_CULL_HAND_H
 #define RAC1_GAME_OVL_WORLD_CULL_HAND_H
 
+#include <game/camera/cameras.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/vu0_local.h>
@@ -75,6 +76,11 @@ inline void ram_setq(uint32_t a, const Qw& v) { ee_write<Qw>(a & ~15u, v); }
 template <class V>
 inline void ram_load_vf(V& u, int r, uint32_t a) {
     const Qw v = ram_q(a);
+    u.set_words(r, static_cast<uint32_t>(v.lo), static_cast<uint32_t>(v.lo >> 32), static_cast<uint32_t>(v.hi), static_cast<uint32_t>(v.hi >> 32));
+}
+// a VF register's four lanes from a quadword given by value (the cameras' view's vectors: cameras.h)
+template <class V>
+inline void load_vf_q(V& u, int r, const Qw& v) {
     u.set_words(r, static_cast<uint32_t>(v.lo), static_cast<uint32_t>(v.lo >> 32), static_cast<uint32_t>(v.hi), static_cast<uint32_t>(v.hi >> 32));
 }
 template <class V>

@@ -1,5 +1,7 @@
 // The class-1440 enemy of Veldin (update 0x2e0b88) and the helpers its chain needs.
+#include <game/hero/hero.h>
 #include <cmath>
+#include <game/collision/collision.h>
 #include <game/ovl/ovl_reloc.h>
 #include <cstring>
 
@@ -7,6 +9,9 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -185,22 +190,25 @@ void joint_node_spring(uint32_t m, uint32_t node, uint32_t idx, float k, float d
 
 // Is the point p (x / y) inside the polygon of n corners (16 bytes apart from v)? Even-odd
 // rule on the crossings of the horizontal through p left of it.
-// orig: 0x00259740
-int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n) {
+// orig: 0x00259740 (the point by value: a shape's centre read through the level data's read API)
+int32_t point_in_polygon_v(const Vec4& p, uint32_t v, int32_t n) {
     int32_t in = 0;
-    const float px = lwc1(p), py = lwc1(p + 4);
+    const float px = p.x, py = p.y;
     int32_t j = 0;
+    const lvd::PathView pts(v);  // (the polygon's points: one lookup for the loop)
     for (int32_t i = 0; i < n; ++i) {
         const uint32_t a = v + static_cast<uint32_t>(i) * 0x10;
         if (++j == n) j = 0;
         const uint32_t b = v + static_cast<uint32_t>(j) * 0x10;
-        const float ay = lwc1(a + 4), by = lwc1(b + 4);
+        const float ay = pts.f32(a + 4), by = pts.f32(b + 4);
         if (!((ay < py && py <= by) || (by < py && py <= ay))) continue;
-        const float x = lwc1(a) + fpu_div(py - ay, by - ay) * (lwc1(b) - lwc1(a));
+        const float x = pts.f32(a) + fpu_div(py - ay, by - ay) * (pts.f32(b) - pts.f32(a));
         if (x < px) in = in == 0 ? 1 : 0;
     }
     return in;
 }
+// orig: 0x00259740 (EE-address form)
+int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n) { return point_in_polygon_v(V(p), v, n); }
 
 // A direction vector's yaw (atan2 of x / y) into yaw; when its w is the marker 5627.925 its
 // flat length scales a and its z scales b too.
@@ -348,8 +356,7 @@ void color_pulse_update(uint32_t m, uint32_t rec) {
 // hero, 1 another moby, 2 none.
 // orig: 0x0025ff38
 int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox, uint32_t poly, int32_t npoly, float range) {
-    constexpr uint32_t P = 0x0013f350;
-    uint32_t best = lwu(P + 0x2080);
+    uint32_t best = hero_view().moby;
     int32_t status = 0;
     auto in_area = [&](uint32_t pos) {
         if (nbox > 0) {
@@ -360,7 +367,16 @@ int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox,
         if (poly != 0 && npoly > 0) return point_in_polygon(pos, poly, npoly) != 0;
         return true;
     };
-    if (lw(P + 0x208c) == 0x18 || lw(P + 0x2084) == 0x72 || !in_area(0x0013f3d0)) {
+    auto in_area_hero = [&] {  // in_area on the hero's position, through its host reference
+        if (nbox > 0) {
+            for (int32_t i = 0; i < nbox - 1; ++i)
+                if (point_in_box_ref(hero_view().pos, lw(boxes + static_cast<uint32_t>(i) * 4)) != 0) return false;
+            return true;
+        }
+        if (poly != 0 && npoly > 0) return point_in_polygon_v(hero_view().pos.ref(), poly, npoly) != 0;
+        return true;
+    };
+    if (hero_view().substate == 0x18 || hero_view().state == 0x72 || !in_area_hero()) {
         status = 2;
         best = 0;
     }
@@ -390,9 +406,9 @@ int32_t target_select(uint32_t self, uint32_t out, uint32_t boxes, int32_t nbox,
         sw(out + 0x40, best);
         lq_sq(out, best + 0x10);
         lq_sq(out + 0x10, best + 0x40);
-        if (best == lwu(P + 0x2080)) {
-            lq_sq(out + 0x20, P + 0xc0);
-            lq_sq(out + 0x30, P + 0xd0);
+        if (best == hero_view().moby) {
+            hero_view().camera_focus.copy_to_ee(out + 0x20);
+            hero_view().centre.copy_to_ee(out + 0x30);
         } else {
             lq_sq(out + 0x30, out);
             swc1(out + 0x38, lwc1(out + 0x38) + u2f(0x3f19999au));
@@ -481,7 +497,8 @@ uint32_t debris_spawn_v(uint32_t src, uint32_t cls, const Vec4& pos, const Vec4&
     } else {
         swc1(pv + 0x38, grav);
     }
-    Vec4 tmp = Vec4{};  // a stack quad in the original (its w a leftover, 0 here)
+    Vec4 tmp = Vec4{};  // a stack quad in the original (its w a leftover, 0 here: pvars +0xc / +0x1c; the pieces' update does
+                        // not read them, batch 129 deals them at random, #145)
     if (vec3_length(vel) == 0.0f) {
         const float a = rand_angle();
         const float sp = rand_range_f(2.0f, 4.0f) * lwc1(0x0015ed6c);
@@ -545,8 +562,10 @@ void debris_burst(uint32_t m, int32_t cls0, int32_t n0, int32_t cls1, int32_t nr
 // orange shards off `src` (if any), a camera shake (0x166de0 = scale / 10 for 20 frames) when
 // on screen, the sound `snd` on `src` (not -1, src alive) and the blast effect 0x1b02f0 sized
 // `size` (none at 0; 13 when negative).
+// (`pos` by value, `pos_q` the quadword at `pos & ~15` that the blast effect's spawn takes, as the original's lq: a shape's
+// centre read through the level data's read API, or the EE vector at an address through the address form below)
 // orig: 0x0025f090
-void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float size) {
+void explosion_burst_v(uint32_t src, const Vec4& pos, int32_t snd, float scale, float size, const Vec4& pos_q) {
     Vec4 still;
     vec_clear(still);
     for (int32_t i = 0; i < 3; ++i) {
@@ -558,17 +577,17 @@ void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float
         const int32_t life = rand_range(a, frame_scale_i(0x14));
         const int32_t b = frame_scale_i(0x19);
         const int32_t fade = rand_range(b, frame_scale_i(0x1e));
-        spawn_particle_0b_v(V(pos), still, c0, c1, static_cast<uint32_t>(life), static_cast<uint32_t>(fade), 0, 0, fx, sp * scale);
+        spawn_particle_0b_v(pos, still, c0, c1, static_cast<uint32_t>(life), static_cast<uint32_t>(fade), 0, 0, fx, sp * scale);
     }
     if (src != 0) {
-        shard_spawn_v(src, V(pos), still, static_cast<uint32_t>(frame_scale_i(0x14)), 0x7f, 0x40, 0, 0x30, scale * 4.0f);
-        shard_spawn_v(src, V(pos), still, static_cast<uint32_t>(frame_scale_i(0x1d)), 0x60, 0x20, 0, 0x20, scale * 3.0f);
+        shard_spawn_v(src, pos, still, static_cast<uint32_t>(frame_scale_i(0x14)), 0x7f, 0x40, 0, 0x30, scale * 4.0f);
+        shard_spawn_v(src, pos, still, static_cast<uint32_t>(frame_scale_i(0x1d)), 0x60, 0x20, 0, 0x20, scale * 3.0f);
     }
-    Vec4 at = V(pos);
+    Vec4 at = pos;
     at.w = 2.0f;
     if (point_on_screen_v(at, 10.0f) != -1) {
-        swc1(OV(0x00166de0), scale * u2f(0x3dcccccdu));
-        sw(OV(0x00166de8), static_cast<uint32_t>(frame_scale_i(0x14)));
+        camera_view().shake.x = scale * u2f(0x3dcccccdu);
+        camera_view().shake.z.set_as<uint32_t>(static_cast<uint32_t>(frame_scale_i(0x14)));
     }
     if (src != 0) {
         const uint32_t st = lbu(src + 0x20);
@@ -579,8 +598,10 @@ void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float
     swc1(OV(0x001b02f0) + 0x20, sz);
     swc1(OV(0x001b02f0) + 0x24, sz);
     swc1(OV(0x001b02f0) + 0x28, sz);
-    effect_spawn(OV(0x001b02f0), pos, 0, 0);
+    effect_spawn_v(OV(0x001b02f0), pos_q, 0, 0);
 }
+// orig: 0x0025f090 (EE-address form)
+void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float size) { explosion_burst_v(src, V(pos), snd, scale, size, V(pos & ~15u)); }
 
 // The class-1440 enemy's hits and target (0x2e1678, a moby out of state 0): a pending alert
 // (+0x38) arms the alert timer +0x1da (180..300 frames). A hit (0x25a420 / 0x25a478 on its
@@ -592,7 +613,6 @@ void explosion_burst(uint32_t src, uint32_t pos, int32_t snd, float scale, float
 // (+0x114 = 2) when beyond; the hero by default, or the moby +0x1bc when that is nearer.
 // orig: 0x002e1678
 void e1440_hits_and_target(uint32_t m) {
-    constexpr uint32_t P = 0x0013f350;
     const uint32_t pv = lwu(m + 0x78);
     if (lbu(m + 0x20) == 0) return;
     if (lw(pv + 0x38) != 0) {
@@ -660,15 +680,15 @@ void e1440_hits_and_target(uint32_t m) {
     color_pulse_update(m, pulse);
     const uint32_t st = lbu(m + 0x20);
     if (st == 1) {
-        const uint32_t area = lwu(OV(0x001b04b0) + lwu(pv + 0x1b4) * 4);
-        target_select(m, pv + 0xd0, 0, 0, area + 0x10, lw(area), 64.0f);
+        const uint32_t area = lvd::path(lwu(pv + 0x1b4));
+        target_select(m, pv + 0xd0, 0, 0, area + 0x10, lvd::path_n(area), 64.0f);
     } else if (st != 5) {
         const float r = lh(pv + 0x1da) != 0 ? 37.0f : lwc1(OV(0x00166c00u - 0x5030));
         if (target_select_any(m, pv + 0xd0, r) != 2 && r < vec2_distance(V(m + 0x10), V(pv + 0xd0))) sw(pv + 0x114, 2);
     }
     if (lw(pv + 0x110) == 0) {
-        sw(pv + 0x110, lwu(P + 0x2080));
-        lq_sq(pv + 0xd0, P + 0x80);
+        sw(pv + 0x110, hero_view().moby);
+        hero_view().pos.copy_to_ee(pv + 0xd0);
     }
     const int32_t k = lw(pv + 0x1bc);
     if (k < 0) return;
@@ -697,7 +717,6 @@ void e1440_hits_and_target(uint32_t m) {
 // 0x78d..0x78f, then it is removed. Every state but the removal ends with the flash 0x2e1aa8.
 // orig: 0x002e0b88
 void e1440_update(uint32_t m) {
-    constexpr uint32_t P = 0x0013f350;
     const uint32_t pv = lwu(m + 0x78);
     e1440_hits_and_target(m);
     const uint32_t node = pv + 0x120;
@@ -707,7 +726,7 @@ void e1440_update(uint32_t m) {
         const float g = lwc1(OV(0x00166c00u - 0x7e9c));
         joint_node_spring(m, node, 2, g * u2f(0x3cf5c28fu), g * u2f(0x3e99999au));
     }
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 27.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 27.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x15);
     }
@@ -737,7 +756,7 @@ void e1440_update(uint32_t m) {
                 moby_retire(m);
                 return;
             }
-            lq_sq(m + 0x10, lwu(OV(0x001b04b0) + static_cast<uint32_t>(path) * 4) + 0x10);
+            lvd::path_copy_row(m + 0x10, lvd::path(path) + 0x10);
             sb(m + 0x20, 1);
         } else {
             sb(m + 0x20, 3);
@@ -760,19 +779,19 @@ void e1440_update(uint32_t m) {
         if (lbu(m + 0x53) != 9) moby_anim_set(m, 9, 0, frame_scale_i(10));
         break;
     case 2: {
-        const uint32_t path = lwu(OV(0x001b04b0) + lwu(pv + 0x1b8) * 4);
+        const uint32_t path = lvd::path(lwu(pv + 0x1b8));
         float left = 0.0f;
-        const Vec4 wp = V(path + lwu(pv + 0x1dc) * 0x10 + 0x10);
+        const Vec4 wp = lvd::path_row(path + lwu(pv + 0x1dc) * 0x10 + 0x10);
         turn_to(wp.x, wp.y, lwc1(0x0015ed70) * four_pi, lwc1(0x0015ed6c) * four_pi);
         Vec4 d;
         vec3_sub(d, wp, V(m + 0x10));
-        const float dist = vec3_distance(V(m + 0x10), V(path + lwu(path) * 0x10));
+        const float dist = vec3_distance(V(m + 0x10), lvd::path_row(path + lvd::path_u32(path) * 0x10));
         const float dt2 = lwc1(0x0015ed70), dt = lwc1(0x0015ed6c);
         seek_1d_v(left, *static_cast<float*>(ee_ram_ptr(pv + 0x1d4)), dist, dt2 * 8.0f, dt2 * 16.0f, dt * 12.0f);
         if (vec3_length(d) < lwc1(pv + 0x1d4) + lwc1(pv + 0x1d4)) {
             const int32_t n = lw(pv + 0x1dc) + 1;
             sw(pv + 0x1dc, static_cast<uint32_t>(n));
-            if (n == lw(path)) {
+            if (n == lvd::path_n(path)) {
                 sb(m + 0x20, 3);
                 set(1, frame_scale_i(10));
             }
@@ -783,7 +802,7 @@ void e1440_update(uint32_t m) {
     }
     case 3:
         turn_to(lwc1(tgt + 0x10), lwc1(tgt + 0x14), lwc1(0x0015ed70) * four_pi, lwc1(0x0015ed6c) * four_pi);
-        if (vec2_distance(V(m + 0x10), V(0x0013f3d0)) < 20.0f) {
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 20.0f) {
             set(4, frame_scale_i(0x14));
         } else if ((lbu(m + 0x70) & 2u) != 0) {
             const uint32_t a = lbu(m + 0x53);
@@ -838,10 +857,10 @@ void e1440_update(uint32_t m) {
             sb(m + 0x20, 6);
             set(7, frame_scale_i(10));
         };
-        if (segment_collide_v(start, body, 0, m, rec) != 0 && done && lwu(OV(0x00173e58)) == lwu(0x001413d0)) hit_hero();
+        if (segment_collide_v(start, body, 0, m, rec) != 0 && done && coll_hit_moby() == hero_view().moby) hit_hero();
         if (segment_collide_v(start, end, 0, m, rec) != 0) {
-            end = V(OV(0x00173e60));
-            if (done && lwu(OV(0x00173e58)) == lwu(0x001413d0)) hit_hero();
+            end = coll_hit_point();
+            if (done && coll_hit_moby() == hero_view().moby) hit_hero();
         }
         fx1471_set_v(m, mat, end);
         if ((lbu(m + 0x70) & 2u) == 0) break;

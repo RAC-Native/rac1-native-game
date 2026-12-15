@@ -1,15 +1,5 @@
-// The IOP's 2 MB of RAM on the host: what the EE puts there by SIF DMA (sceSifSetDma) and the
-// host IOP modules (src: runtime/iop) read and answer from.
-#ifndef RAC1_RUNTIME_IOP_IOP_RAM_H
-#define RAC1_RUNTIME_IOP_IOP_RAM_H
+// runtime/iop/iop_ram.h: forwarding header. This part of the PS2 runtime lives in the shared engine now, engine/src/rac/ps2/iop_ram.h
+// (rac::ps2, stage A5; rac1's form through its knobs in CMakeLists.txt), in namespace rac1 (RAC_PS2_NS).
+#pragma once
 
-#include <cstdint>
-
-namespace rac1 {
-
-constexpr uint32_t kIopRamSize = 0x200000;
-uint8_t* iop_ram();  // kIopRamSize bytes, zeroed at start
-
-}  // namespace rac1
-
-#endif
+#include <rac/ps2/iop_ram.h>

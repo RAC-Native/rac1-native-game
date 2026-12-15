@@ -1,5 +1,8 @@
 // orig: (host) The MRP world's terrain on the GPU (see mrp_tfrag_gpu.h).
+#include <bit>
 #include <game/render/mrp_tfrag_gpu.h>
+
+#include <game/camera/cameras.h>
 #include <profiler/host_profiler.h>
 #include <profiler/perf_switch.h>
 #include <game/render/mrp_world_static.h>
@@ -635,7 +638,7 @@ void tfrag_note_pass(bool handle, float scale, float widen) {
     S.scale = scale;
     S.widen = widen;
     for (uint32_t r = 0; r < 3; ++r) S.rot[r] = rq(OV(0x00166c80u) + 0x10 * r);
-    S.cam = rq(OV(0x00166dc0u));
+    S.cam = std::bit_cast<std::array<float, 4>>(camera_view().position.value());
     for (uint32_t r = 0; r < 4; ++r) S.clip[r] = rq(OV(0x00166d80u) + 0x10 * r);
     S.c23 = rq(OV(0x0016cae0u));
     S.c24 = rq(OV(0x0016caf0u));

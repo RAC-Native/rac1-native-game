@@ -7,6 +7,8 @@
 #include <game/enhance/sections.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
+#include <game/level/level_registry.h>
+#include <game/level/level_write.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <runtime/kernel/ee_memory.h>
@@ -198,6 +200,7 @@ bool ld_registry_make(int level) {
     R->block = session_heap_alloc(R->size, owner(level));
     if (R->block == 0) return false;
     if (!g.empty()) lay_out(g, R->block, &R->own_paths);
+    lvd::registry_context_made(level, real, g, R->block);  // (stage 5) its native twin (src/game/level/level_registry.h)
     // its shared pvar data (the level's block: (size, count, -, -), the data, then the pointers)
     if (const uint32_t p = static_cast<uint32_t>(rd32(g, 0x4c)); p != 0 && p + 0x10 <= g.size()) {
         const uint32_t size = static_cast<uint32_t>(rd32(g, p));
@@ -220,6 +223,7 @@ void ld_registry_drop(int level) {
     if (g_taken == level) ld_engine_restore();  // (a world section's: the engine's objects back first)
     session_heap_free_owner(owner(level));
     g_reg[level].reset();
+    lvd::registry_context_dropped(level);  // (stage 5) its native twin and its records in the address index
     for (uint8_t& l : g_ld_class_level)
         if (l == level + 1) l = 0;
 }
@@ -238,6 +242,7 @@ void ld_base_reset() {
     if (session_memory_on()) session_heap_free_owner(BASE_OWNER);
     g_base_added.clear();
     g_base_free.clear();
+    lvd::registry_base_added_reset();  // (stage 5) the base registry's added paths
 }
 
 // orig: (host) see leveldata.h
@@ -260,6 +265,8 @@ int32_t ld_path_reserve(int level, int n, uint32_t* mem) {
         g_base_added[slot] = a;
         sw(PATH_TABLE + static_cast<uint32_t>(slot) * 4, a);
         *mem = a;
+        lvd::registry_path_added(lvd::KEY_BASE, slot, a, size);  // (stage 5) a record of the base registry
+        lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_PATH + static_cast<uint32_t>(slot), a);  // (and the engine's table's slot)
         return slot;
     }
     if (!ld_registry_has(level)) {  // (the base's own objects)
@@ -269,6 +276,8 @@ int32_t ld_path_reserve(int level, int n, uint32_t* mem) {
         g_base_mem += size;
         for (uint32_t k = 0; k < size; k += 4) sw(*mem + k, 0);
         sw(PATH_TABLE + static_cast<uint32_t>(slot) * 4, *mem);
+        lvd::registry_path_added(lvd::KEY_BASE, slot, *mem, size);  // (stage 5) a record of the base registry
+        lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_PATH + static_cast<uint32_t>(slot), *mem);  // (and the engine's table's slot)
         return slot;
     }
     Registry& R = *g_reg[level];
@@ -288,6 +297,8 @@ int32_t ld_path_reserve(int level, int n, uint32_t* mem) {
     R.added[slot] = a;
     sw(R.block + R_PATHS + static_cast<uint32_t>(slot) * 4, a);
     *mem = a;
+    lvd::registry_path_added(level, slot, a, size);  // (stage 5) a record of its native twin
+    lvd::registry_table_written(level, lvd::TW_PATH + static_cast<uint32_t>(slot), a);  // (and its block's slot)
     return slot;
 }
 
@@ -300,6 +311,8 @@ void ld_path_release(int level, int32_t index) {
         g_base_added.erase(it);
         sw(PATH_TABLE + static_cast<uint32_t>(index) * 4, 0);
         g_base_free.push_back(index);
+        lvd::registry_path_released(lvd::KEY_BASE, index);
+        lvd::registry_table_written(lvd::KEY_ENGINE, lvd::TW_PATH + static_cast<uint32_t>(index), 0);
         return;
     }
     Registry& R = *g_reg[level];
@@ -309,6 +322,8 @@ void ld_path_release(int level, int32_t index) {
     R.added.erase(it);
     sw(R.block + R_PATHS + static_cast<uint32_t>(index) * 4, 0);
     R.free_slots.push_back(index);
+    lvd::registry_path_released(level, index);
+    lvd::registry_table_written(level, lvd::TW_PATH + static_cast<uint32_t>(index), 0);
 }
 
 // orig: (host) see leveldata.h
@@ -316,6 +331,7 @@ void ld_path_set(uint32_t mem, const float (*pts)[3], int n) {
     sw(mem, static_cast<uint32_t>(n));
     for (int k = 0; k < n; ++k)
         for (uint32_t c = 0; c < 4; ++c) swc1(mem + 0x10 + 0x10 * static_cast<uint32_t>(k) + 4 * c, c < 3 ? pts[k][c] : 0.0f);
+    lvd::registry_path_set(mem, pts, n);  // (stage 5) the same words into its native record
 }
 
 // orig: (host) see leveldata.h
@@ -396,6 +412,8 @@ void ld_rails_put(int level, uint32_t table, uint32_t count) {
     if (!ld_registry_has(level)) return;
     sw(g_reg[level]->block + R_RAILS, table);
     sw(g_reg[level]->block + R_RAILS + 4, count);
+    lvd::registry_table_written(level, lvd::TW_RAILS, table);  // (stage 5) its native tables' words
+    lvd::registry_table_written(level, lvd::TW_RAIL_COUNT, count);
 }
 
 // orig: (host) see leveldata.h
@@ -448,6 +466,7 @@ int ld_enter(uint32_t moby) {
                 sw(b + k, *b0++);
             }
         }
+        lvd::registry_tables_base_enter();  // (stage 5) the current native registry: the base's
         static bool said = false;
         if (!said) std::printf("[ld] the base's enemies update on the base's level data in level %d's world (class %u first)\n", g_taken, cls);
         said = true;
@@ -463,6 +482,7 @@ int ld_enter(uint32_t moby) {
             sw(b + k, lwu(r + o.off + k));
         }
     }
+    lvd::registry_tables_enter(level);  // (stage 5) the current native registry: the class's level's
     return level;
 }
 
@@ -478,6 +498,7 @@ void ld_leave(int level) {
                 sw(b + k, *s++);
             }
         }
+        lvd::registry_tables_base_leave();  // (stage 5) the current native registry: the world's again
         return;
     }
     if (level < 0 || !ld_registry_has(level)) return;
@@ -490,6 +511,7 @@ void ld_leave(int level) {
             sw(b + k, *s++);
         }
     }
+    lvd::registry_tables_leave(level);  // (stage 5) the current native registry: the one ld_enter found
 }
 
 // ---- a world section's objects the engine's (stage 8) ----
@@ -508,6 +530,7 @@ bool ld_engine_take(int level) {
     }
     g_taken = level;
     g_ld_world = true;
+    lvd::registry_tables_take(level);  // (stage 5) the current native registry: the world's
     return true;
 }
 
@@ -526,6 +549,7 @@ void ld_engine_restore() {
     }
     g_taken = -1;
     g_ld_world = false;
+    lvd::registry_tables_restore(has);  // (stage 5) the current native registry: the one ld_engine_take found
 }
 
 // ---- placements ----
@@ -591,6 +615,7 @@ bool ld_paths_take(int level, uint32_t table, uint32_t n) {
     R.free_slots.clear();
     for (const auto& [i, a] : R.added) session_heap_free(a);
     R.added.clear();
+    lvd::registry_paths_taken(level, table, n);  // (stage 5) the table's paths its native twin's records
     return true;
 }
 
@@ -602,7 +627,7 @@ void ld_registry_move(int level, const float d[3]) {
     for (uint32_t l = 0; l < 3; ++l) {  // (the three lists of 0x80-byte volumes: their centre at +0x30)
         const uint32_t a = lwu(r + R_VOLUMES + 8 + 8 * l), c = lwu(r + R_VOLUMES + 12 + 8 * l);
         for (uint32_t k = 0; a != 0 && k < c; ++k, ++n)
-            for (uint32_t i = 0; i < 3; ++i) swc1(a + k * 0x80 + 0x30 + 4 * i, lwc1(a + k * 0x80 + 0x30 + 4 * i) + d[i]);
+            lvd::move_shape_centre(a + k * 0x80, d);  // (the EE words and the native record)
     }
     std::printf("[ld] level %d's registry: its %zu volumes moved by %.2f %.2f %.2f\n", level, n, d[0], d[1], d[2]);
 }

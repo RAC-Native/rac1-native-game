@@ -17,7 +17,7 @@ on a small layer that implements Vulkan's calls with Metal:
   backend.
 - `runtime/mtl/vk_on_metal.mm`: the `rac1::vk` API (`runtime/vk/vk_context.h`, unchanged) on top of
   `rac1::mtl`, and volk's function pointers (`vkCmdDraw`, `vkCreatePipeline`, `vkUpdateDescriptorSets`
-  ...) pointed at Metal versions. On macOS it replaces `runtime/vk/vk_context.cpp`.
+  ...) pointed at Metal versions. On macOS it replaces `engine/src/rac/vk/vk_context.cpp`.
 - The shaders: made at build time, as the Vulkan renderer's, and not kept in the repository.
   `tools/gen_metal_shaders.py` takes the GLSL of `tools/gen_vk_shaders.py`, compiles it with glslc and
   turns it into MSL with SPIRV-Cross (`brew install shaderc spirv-cross`, done by `setup.py`), with a

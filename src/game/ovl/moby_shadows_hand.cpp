@@ -28,11 +28,14 @@
 // orig: (host)
 #include <game/ovl/moby_shadows_hand.h>
 
+#include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/world_cull_hand.h>
 
 #include <runtime/vu/vu0.h>
+
+#include <bit>
 
 namespace rac1::shadow_hand {
 
@@ -383,7 +386,7 @@ struct Shadows {
         ram_vf(21, m + 0xd0);
         ram_vf(22, m + 0xe0);
         ram_vf(23, m + 0xf0);
-        ram_vf(31, m + 0x140);
+        world_hand::load_vf_q(u, 31, std::bit_cast<world_hand::Qw>(camera_view().position.value()));
         ram_vf(28, vp + 0x190);
         ram_vf(29, vp + 0x1a0);
         ram_vf(18, vp + 0x200);

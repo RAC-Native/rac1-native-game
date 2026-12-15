@@ -5,34 +5,37 @@
 // records, the next block read every 0x60 frames (0x50 PAL); at its end (or skipped with Start)
 // the hero is given back and the music's pause lifted after 30 frames (0x265880).
 
+#include <game/hero/hero.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/region_core.h>
 #include <game/lib/libvu0.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/ovl/screen_fade.h>
-#include <game/ovl/shared_fx_tr.h>
-#include <game/ovl/umbris_call.h>
+#include <game/ovl/shared_cutscene_fx.h>
+#include <game/ovl/umbris_mobys.h>
 #include <game/ovl/oltanis_mobys.h>
 #include <game/ovl/particle_16_spawn.h>
 #include <game/ovl/variants_l14.h>
-#include <game/ovl/quartu_call.h>
+#include <game/ovl/variants_l15.h>
+#include <game/ovl/variants_l7.h>
+#include <game/ovl/quartu_mobys.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr OvConst<0x0016c860u> SC{};   // the scene
 constexpr uint32_t S = 0x001516d0;    // the streams
-constexpr uint32_t P = 0x0013f350;    // the hero
 constexpr OvConst<0x0016c058u> C{};    // the frame control (+8 the update bits)
 constexpr OvConst<0x00179100u> TK{};   // the talk state
 constexpr uint32_t PAD = 0x0013c940;
-constexpr OvConst<0x00166dc0u> CAM{};
 
 // orig: (helper) repeated in 0x00298840 / 0x00298b18: the mobys past *(0x15ffdc) of class 0x4a /
 // 0xcb (but those flagged 0x80 in +0x20) hidden (+0x34 | 0x80) or shown again
@@ -64,7 +67,7 @@ bool update_on(uint32_t bit, uint32_t mask) {
 void cutscene_start(int32_t scene) {
     if (scene < 0) return;
     if (fixes102_cutscene_refused()) return;  // enhancement: 1.02 Fixes, fix 15: none while one runs (off: never)
-    if (lw(P + 0x22a8) == 0) {
+    if (hero_view().health == 0) {
         hero_lost();
         return;
     }
@@ -92,7 +95,7 @@ void cutscene_start(int32_t scene) {
     fixes102_cutscene_start();  // enhancement: 1.02 Fixes, fix 15: the underwater view put aside (off: nothing)
     sw(OV(0x0015f400), 0);
     hero_set_state(0x64, 2);
-    sb(P + 0x20a5, 1);
+    hero_view().byte_20a5 = 1;
     sub_00232fe8();
     if (const uint32_t m = lwu(TK + 8); m != 0) sh(m + 0x34, lhu(m + 0x34) | 1u);
     if (const uint32_t m = lwu(OV(0x001b9ddc)); m != 0) sh(m + 0x34, lhu(m + 0x34) | 1u);
@@ -148,30 +151,29 @@ int32_t cutscene_camera() {
     swc1(OV(0x0016caf0), fov);
     if (lbu(0x0015edb0) != 0) swc1(OV(0x0016caf0), fov * lwc1(OV(0x0015f59c)));
     projection_setup();
-    lq_sq(CAM, fr);
+    camera_view().position.copy_from_ee(fr);
     Mat4 r;
     vu0_unit_matrix(r);
     vu0_rot_matrix_x(r, r, lwc1(fr + 0x10));
     vu0_rot_matrix_y(r, r, lwc1(s1 + 4));
     vu0_rot_matrix_z(r, r, lwc1(s1 + 8));
-    const uint32_t V0 = CAM - 0x140;
     const uint8_t cross = lbu(0x0015edb4);
-    swc1(V0 + 0x378, r.r[1].z);
-    swc1(V0 + 0x350, -r.r[2].x);
-    swc1(V0 + 0x360, -r.r[0].x);
-    swc1(V0 + 0x370, r.r[1].x);
-    swc1(V0 + 0x354, -r.r[2].y);
-    swc1(V0 + 0x364, -r.r[0].y);
-    swc1(V0 + 0x374, r.r[1].y);
-    swc1(V0 + 0x358, -r.r[2].z);
-    swc1(V0 + 0x368, -r.r[0].z);
-    if (cross != 0) vec3_cross_ba(V(CAM + 0x220), V(CAM + 0x230), V(CAM + 0x210));
+    camera_view().rows.r2.z = r.r[1].z;
+    camera_view().rows.r0.x = -r.r[2].x;
+    camera_view().rows.r1.x = -r.r[0].x;
+    camera_view().rows.r2.x = r.r[1].x;
+    camera_view().rows.r0.y = -r.r[2].y;
+    camera_view().rows.r1.y = -r.r[0].y;
+    camera_view().rows.r2.y = r.r[1].y;
+    camera_view().rows.r0.z = -r.r[2].z;
+    camera_view().rows.r1.z = -r.r[0].z;
+    if (cross != 0) vec3_cross_ba(camera_view().rows.r1.ref(), camera_view().rows.r2.ref(), camera_view().rows.r0.ref());
     const float back = lwc1(OV(0x0015f5a0));
     if (lbu(0x0015edb0) == 0) return flag;
     if (back == 0.0f) return flag;
-    Vec4 d = V(CAM + 0x210);
+    Vec4 d = camera_view().rows.r0.ref();
     vec3_set_length(d, d, back);
-    vec3_sub(V(CAM), V(CAM), d);
+    vec3_sub(camera_view().position.ref(), camera_view().position.ref(), d);
     return flag;
 }
 
@@ -284,13 +286,15 @@ void cutscene_end() {
     }
     markers_hide(false);
     hero_set_state(0, 1);
-    float f20 = floor_probe(0.5f, P + 0x80, 0);
+    float f20 = floor_probe(0.5f, hero_view().pos.ee_addr(), 0);
     if (2.0f < f20) {
-        if (abs_f(lwc1(P + 0x88) - f20) < 4.5f) swc1(P + 0x88, f20);
+        if (abs_f(hero_view().pos.z - f20) < 4.5f) hero_view().pos.z = f20;
     }
-    sb(P + 0x20a5, 0);
+    hero_view().byte_20a5 = 0;
     sub_002330d0();
-    if (lh(SC + 0x46) != 0) {
+    // (region: the 1.02 build, the PAL disc 2.00, keeps the flag as a byte at +0x4a, its +0x46 the scene's frame count; its
+    // own walk-to code sets it there: the levels' copies the code generators translate from that disc, 0x00299e70 reads it)
+    if (region_core_moved() ? lbu(SC + 0x4a) != 0 : lh(SC + 0x46) != 0) {
         f20 = floor_probe(0.5f, SC + 0x10, 0);
         if (2.0f < f20) {
             if (abs_f(lwc1(SC + 0x18) - f20) < 2.0f) swc1(SC + 0x18, f20);
@@ -315,16 +319,15 @@ void cutscene_end() {
 // engines (0x2935b8); level 2, the class 0x1b1 mobys flagged 0x800; level 3 scene 5 frames
 // 900..1100, four sparks (particle_16_spawn 0x26ced0) from the scene's fourth moby's (+0x184) chain points; level 7
 // scene 4, the ship (0x214, second moby) with its engines; level 14 scene 0 frames 0x1c..0x21,
-// the first moby's effect 0x23e008 and its draw 0x23db30 (shared_fx_tr.cpp; Oltanis runs its own
-// build of this function, so only a level 14 without it would reach them); level 15 scenes 3 / 4,
-// the mobys' lights. Aridia's and Kerwan's overlays carry their own builds with only their level's branch (L2:0x002400c8,
-// L3:0x0022c728: the same instructions as this one's level 2 / level 3 branch; the others are keyed on other levels): this
-// port runs there, proved against both builds by batch 410.
-// orig: 0x0023e268 L2:0x002400c8 L3:0x0022c728
+// the second moby's (+0x17c) effect 0x23e008 (shared_cutscene_fx.cpp) and its draw 0x23db30 queued; level 15 scenes 3 / 4,
+// the mobys' lights. Aridia's, Kerwan's and Oltanis's overlays carry their own builds with only their level's branch
+// (L2:0x002400c8, L3:0x0022c728, L14:0x002460f8: the same instructions as this one's level 2 / 3 / 14 branch, relocated; the
+// others are keyed on other levels): this port runs there, proved against Aridia's and Kerwan's builds by batch 410 and
+// against Oltanis's (its own effect 0x245e98 and draw 0x2459c0) by batches 221 and 223.
+// orig: 0x0023e268 L2:0x002400c8 L3:0x0022c728 L14:0x002460f8
 void cutscene_level_extras() {
-    if (on_umbris()) { umb_call(umb_cutscene_level_extras_u); return; }  // (level 7's own: L7:0x00265bd8)
-    if (on_oltanis()) { olt_cutscene_level_extras_l14(0); return; }  // (level 14's own: L14:0x002460f8, its scene 0 effect and draw)
-    if (on_level(QUARTU)) { qua_call(qua_cutscene_level_extras_u); return; }  // (level 15's own: L15:0x0022db50; its overlay's only, never a hero context's)
+    if (on_umbris()) { umb_cutscene_level_extras_l7(); return; }  // (level 7's own: L7:0x00265bd8, umbris_scene_fx.cpp)
+    if (on_level(QUARTU)) { qua_cutscene_level_extras_l15(); return; }  // (level 15's own: L15:0x0022db50, quartu_props.cpp)
     if (lw(0x0015ed84) == 0) {
         for (int32_t i = 0; i < lh(SC + 0x44); ++i) {
             const uint32_t m = lwu(SC + 0x178 + static_cast<uint32_t>(i) * 4);
@@ -366,7 +369,7 @@ void cutscene_level_extras() {
     if (lw(0x0015ed84) == 0xe && lw(SC + 0x30) == 0) {
         const uint32_t m = lwu(SC + 0x17c);
         if (m != 0 && static_cast<uint32_t>(lw(SC + 0x34) - 0x1c) < 6u) {
-            cutscene_l14_effect_tr(m);
+            cutscene_l14_effect(m);
             sub_001f93e0(OVF(0x0023db30), m);
         }
     }

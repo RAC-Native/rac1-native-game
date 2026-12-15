@@ -5,7 +5,107 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Controls
+- **Options > Controls > Controller: choose which gamepad plays.** With two pads connected (an Xbox pad left on beside a
+  DualSense) the game merged them and could not be told to use one. Auto (the default) works as before; left / right pick one
+  connected pad, Cross waits for a press on the pad you want. Two pads of the same model are told apart. The choice is kept
+  (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
+
+### Graphics
+- **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an
+  external one. Automatic (the default) is the best one that works, as before. The choice is kept by name and UUID and takes
+  effect at the next start; if that GPU is not there (an unplugged external one) the game starts on Automatic and the log says
+  why. The row is greyed with the OpenGL renderer. `RAC1_GPU=<number|name part>` chooses for one run, and the log lists the
+  devices (`[gpu] Vulkan devices: ...`). The row shows a short name ("RTX 4070 Ti", "Radeon 890M"; the full name is in its
+  help line and the saved file).
+- **Leaving the Display page after changing the GPU or the Renderer row asks to restart**: a popup, "Restart Now / Later" (not while stepping the values, and not when the row is set back); Restart Now closes the game and
+  starts it again with the same arguments (the pause menu's says that progress since the last save is lost). The debug
+  menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
+
+### Fixes
+- **The Hologuise trick at Rilgar's race works again** (#193). Starting the hoverboard race in the Hologuise took
+  Ratchet off the board in the original game; the 1.02 Gameplay option (on by default) kept him on it, which closed the
+  trick. That change is now its own row, **main menu > Options > Bug Fixes > Hologuise at the Race**, off by default:
+  the original behaviour unless you turn it on.
+- **New row: Options > Bug Fixes > Final Boss Music** (off by default). With the North American disc's data the last fight's own
+  song never starts and Veldin's music goes on (the zone that starts it sits on the wrong edge of the first arena; both
+  PAL discs moved it). With the row on, the PAL zone is used.
+- **The credits show their pictures again** (#156): they were drawn as text on black, in OpenGL and Vulkan.
+- **Water Reflections Medium: no more bright, flickering patches on the far sea** (#176), Pokitaru's most of all. The planar
+  view's sky keeps the last sky layer's alpha (0 over the haze above the horizon, partial between the clouds), so the water took
+  the reflected sky there as nothing and added it over the cube map: an over-bright band with a hard edge that changed with the
+  clouds and the camera. Whatever the planar view drew now counts as there (as Low's sky faces already did). Graphics: Original
+  and the RT values are unchanged.
+- **The hoverboard turns fully with the keyboard** (#186). The board steers toward the stick's direction, so A / D with W
+  held asked for half the turn of a stick pushed to the side, and W with the Right arrow did not turn at all. On the board a
+  held side key (A / D or the Left / Right arrows) now steers as the stick pushed fully to that side and W / Up is let go
+  while it is held (W does not speed the board); S with a side key keeps the sharper turn. A gamepad is unchanged.
+- **PAL discs: Ratchet moves left and right again while hanging from a ledge** (#130, #168), on Aridia's construction site
+  and the other levels where it failed. The PAL setup left the shimmy's speed tables (and a few other values: the boss
+  bar, the race HUD's words) at the NTSC addresses on 13 levels, so the game read a speed of 0. The PAL maps now place them
+  by their bytes; NTSC-U is unchanged. Run the setup again to pick it up.
+- **An item that cannot be held is no longer equipped from the Quick Select, which crashed the game** (#178). A pack (the
+  Heli-Pack, say) in a Quick Select place made the hero load a weapon class it does not have when it was equipped. With the Advanced settings on, a place
+  now holds only a held item (a weapon or a gadget such as the Swingshot): any other item shows an empty place and is never
+  equipped, and the places of a save that already hold one are emptied once a level is running (`[quick rings] ... emptied` in
+  the log, with the Advanced settings on). The Quick Select Rings' new-item rule is the game's: only a held item goes to a free place. Nothing changes for
+  a save without such an item.
+- **The main menu's Exit button keeps its text and closes the game after a visit to Options > Language** (#187, #137).
+  The Language page's texts ran past their memory block into the Exit button's and page's, so the button lost its text and
+  choosing it left the menu stuck (Alt+F4 was the only way out). The texts now fit their block. Any disc and language.
+
+- **The setup checks the free disk space before it writes, and says when the disk is full** (#189). A disk that filled
+  up during the setup made a step fail with a generic error ("Generating the moby models and textures failed") and could
+  leave a half-made install behind. The setup now adds up what its steps still have to write (about 7.5 GB for a first
+  setup; a run again needs only what changed) and stops at once with how much is free, how much is needed and where; a
+  disk that fills up anyway is reported as "The disk is full", and a step that did not finish is never recorded as made,
+  so the next setup makes it again (its record was kept before, when a re-run of a step with some files gone failed).
+
 ### Fixes (Windows)
+- **A DualSense over Bluetooth should keep working once a level runs** (#191). Vibration and the adaptive triggers turn the pad to a
+  kind of input report that DirectInput does not understand, so it worked in the menus only, until it was turned off and on. The
+  game now reads the pad itself from then on, and keeps the vibration. `RAC1_DUALSENSE_BT=0` goes back to DirectInput, without
+  vibration over Bluetooth. USB is unchanged. Not tested on a real pad yet.
+- **Changing a control no longer leaves the Options menu stuck** (#191) when an input is never let go (a pad gone silent, a mouse
+  button whose release is lost): the wait for a new key or button ended only once everything was let go. It now ends by itself, and a
+  key or mouse button (Mouse 4 / 5 too) can be bound while the pad is stuck. Every system.
+- **The setup stops at once in a folder with accents in its path** (#185), with a clear message to move the game to a
+  plain path such as `C:\Games\rac1-native`. The build tools live in the game's folder and CMake could not read their
+  certificates from such a path: the build failed after the tools' download with "error adding trust anchors from
+  file".
+
+## 0.8.3
+
+A hotfix for Windows.
+
+- **The mouse works again outside the game on Windows** (#175). 0.8.2 took the fullscreen window out of the "always on
+  top" band every frame and asked for the focus at the start; on some systems the game's window then could not be dragged,
+  got in the way of the debug menu and kept other windows from being clicked, until the game was ended from the Task
+  Manager. That handling is off again, as in 0.8.1; `RAC1_WINDOW_NOT_TOPMOST=1` turns it on. The other 0.8.2 changes stay
+  (a fatal error still ends the game with its reason in the log).
+
+## 0.8.2
+
+A patch update: Windows fixes from the 0.8.x reports (the window always on top, a frozen window after a fatal error, Vulkan
+ray tracing freezing the picture), a shorter freeze at a level's start, Daino's Arena fixes, and a crash log on Linux and
+macOS too.
+
+### Daino's Arena (version 0.7)
+- **The enemies no longer walk through the walls.** The walkers, the small ones most, went through the low covers and
+  vanished inside the hub or a ramp's side; a step through the level's collision is now taken back (or turned along the
+  wall), the plugin's walkers follow their path only as far as they can see, and one shut in is put back on the open floor.
+- **The Gadgetron robots' weapons are no longer left lying in the arena.** A robot the arena took away (into the lava, a
+  challenge's end, Ratchet's death) left its weapon behind for good; it now goes with the robot.
+- The setup updates an arena it installed and you have not changed; a `mods/night-arena` you made or changed yourself is
+  kept as it is (move it aside and run the setup again to get the new one).
+
+### Diagnostics (Linux, macOS)
+- **A crash leaves its reason and frames in the log.** A SIGSEGV, SIGBUS, SIGFPE, SIGILL or abort now writes a `[fatal]` line
+  (the signal and the faulting address) and the stack's frames to `build/game.log`, then ends the game as before (a core dump
+  where the system keeps them). Until now only an uncaught C++ exception left a line. For the crashes reported when flying
+  from one planet to the next (#135, #164), which no log came with.
+
+### Fixes
 - **The game window is no longer "always on top".** GLFW makes a fullscreen window topmost on Windows; the game now takes
   the flag off at its start and whenever GLFW sets it again (a restore from the taskbar), so the Task Manager or any other
   window can come in front of it, also while the game is busy or not answering. Its start still asks for the focus
@@ -39,6 +139,9 @@ What changed in each release. Releases are source only: you build the game with 
   35 W ran it at 60. `RAC1_GPU_WATCH=0` turns it off.
 - The debug menu's profiler no longer makes the game stutter on Windows: its thread list came from a snapshot of every
   thread of the system (30 to 40 ms on the main thread, twice a second); it is now taken on a thread of its own, every 5 s.
+
+### Development
+- The oracle builds on Windows: its trial guards are one portable helper, tested in CI (#167, thanks to Igynx).
 
 ## 0.8.1
 

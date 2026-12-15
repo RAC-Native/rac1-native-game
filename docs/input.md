@@ -177,7 +177,7 @@ Vibration, and on a DualSense its adaptive triggers and light bar for Advanced >
 row shown only when that pad is a DualSense). Both are an experiment, our own, and may still change. What makes the pulses, and how each system's pad is
 reached, is in [Advanced options](advanced.md#vibration-10). In short:
 
-- A DualSense is written its own output report (`src/host/dualsense.cpp`): on Linux through its
+- A DualSense is written its own output report (`engine/src/rac/pad/dualsense.cpp`): on Linux through its
   `/dev/hidraw*` node, on Windows through the HID device. Its two actuators are a true left and right, so
   explosions, hits and moving things are felt from their side. On Linux the node needs a udev rule that
   gives the seated user access (Steam's `60-steam-input.rules`, or the system's); without one the log
@@ -186,6 +186,19 @@ reached, is in [Advanced options](advanced.md#vibration-10). In short:
   ```
   [rumble] DualSense: /dev/hidraw4: Permission denied (no udev rule gives this user the pad's hidraw node); the kernel's force feedback instead (no adaptive triggers)
   ```
+
+- **Windows, a DualSense over Bluetooth** (#191): what the game sends the pad turns it to its full input reports, which
+  DirectInput does not understand, until it is turned off. So the game reads the pad's HID device itself from then on (also
+  when another program had already changed it). The log (`build/game.log` when started from the launcher) says so:
+
+  ```
+  [controls] DualSense over Bluetooth: its HID device opened (input reports of 78 bytes)
+  [controls] DualSense over Bluetooth: input report 0x31, 78 bytes (after the game's first own request to the pad): the pad is read from it now, not through DirectInput
+  ```
+
+  In that mode the pad has the standard layout (a mapping of your own for it is not used). With two DualSenses connected
+  at once from the start, neither is read this way and nothing is sent over Bluetooth. `RAC1_DUALSENSE_BT=0` turns it
+  all off: no vibration over Bluetooth.
 
 - Other pads: the kernel's force feedback on Linux (`FF_RUMBLE` on the pad's event device), XInput on
   Windows. Their two motors are the low and the high frequencies, so every pulse is centred.
@@ -223,6 +236,16 @@ right_stick_left = pad:-rightx, mouse:-x, key:j
 Options > Controls (`src/game/enhance/controls.cpp`), in the pause menu and the main menu:
 
 - **Device**: Gamepad or Keyboard / Mouse, the set of bindings shown and edited.
+- **Controller** (2026-12-15): which gamepad plays, through the engine's chooser (rac-engine
+  `rac/pad/choose.h`, docs/pad-choose.md). **Auto** (the default) is the behaviour described under
+  Gamepads above (every pad used, merged; the value names the one that leads: "Auto (DualSense)").
+  Left / right pick one pad instead (each connected pad, by its GUID and its place among pads of the
+  same model, so two DualSenses are told apart): only that pad plays, and a pad left on by mistake (an
+  Xbox pad beside the DualSense) does nothing. **Cross**: "Press a button", and the next pad pressed is
+  chosen (that press does not reach the game). A chosen pad that is not connected shows "(not
+  connected)" and the game reads the other pads until it comes back. Kept in `pads.txt` beside
+  controls.txt (`player 1 pad <guid> <n> <name>` or `player 1 auto`). Needs an engine with the chooser
+  (`__has_include`): with an older one the row stays at Auto.
 - One row per control: Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Start, Select,
   D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon.
 - **Invert Look**, **Mouse Mode** (Direct, Stick), **Mouse Sensitivity** (0.25 to 4), **Aim

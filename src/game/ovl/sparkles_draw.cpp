@@ -1,9 +1,9 @@
 // Ported overlay code: the sparkles' draw (see sparkles_draw.h).
 #include <game/ovl/sparkles_draw.h>
 
-#include <game/ovl/blarg_call.h>
-#include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
 
 namespace rac1 {
 
@@ -19,7 +19,6 @@ uint64_t sx(int32_t v) { return static_cast<uint64_t>(static_cast<int64_t>(v)); 
 // alpha).
 // orig: 0x001fead8
 void sparkles_draw() {
-    if (on_blarg()) { blg_call(blg_sparkles_draw_u); return; }  // (level 6's own: L6:0x002167c0)
     sub_002a0ba8(0x42, 0x8000000048ull);
     constexpr OvConst<0x0016ca40u> S{};
     const float k16 = 16.0f;
@@ -27,7 +26,7 @@ void sparkles_draw() {
         const uint32_t e = OV(0x0016ea40) + static_cast<uint32_t>(i) * 0x20;
         if (lh(e + 0x10) <= 0) continue;
         Vec4 p;
-        vec3_sub(p, V(e), V(OV(0x00166dc0)));
+        vec3_sub(p, V(e), camera_view().position.ref());
         p.w = 1.0f;
         float dist = vec3_length(p);
         vec3_scale(p, p, 1024.0f);

@@ -1,7 +1,10 @@
 // Three quick select rings (see src/host/quick_rings.h). Not a port: everything here is new, on top of the game's quick
 // select (quick_select.cpp: its slots 0x17dac0, 0x1c bytes each, +0 the icon's animation, +0x18 the item) and the pause
 // menu's Quick Select page (pause_menu_quick.cpp: its items at w+0x30).
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <host/quick_rings.h>
+#include <game/enhance/advanced.h>
 #include <host/mod_code.h>
 
 #include <game/math/vecmath.h>
@@ -10,6 +13,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
+#include <game/save/save_system.h>
 
 #include <cstdio>
 #include <cstring>
@@ -18,8 +22,6 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t PAD = 0x0013c940;    // pad 1's state (pad_build)
-constexpr uint32_t RING1 = 0x00141ea0;  // the game's quick select items (ring 1), in its save
-constexpr uint32_t OWNED = 0x0013d4c0;  // the items owned (a byte each)
 constexpr uint32_t ITEMS = 0x25;        // the item ids
 constexpr uint32_t PC_ITEM = 0x400;     // our item in save<N>.pc (advanced.cpp's ids are below 0x100, the level mods' 0x200,
                                         // the mods' code's 0x300)
@@ -54,7 +56,7 @@ bool quick_select_open() { return lw(OV(0x0015f5c4)) == 0 && lwu(OV(0x0017dc50) 
 void slots_fill() {
     for (uint32_t i = 0; i < 8; ++i) {
         uint32_t item = quick_rings_item(g_current, static_cast<int>(i));
-        if (!mod_code_weapon_allowed(item)) item = 0;
+        if (!mod_code_weapon_allowed(item) || !quick_rings_item_valid(item)) item = 0;
         sw(OV(0x0017dac0) + i * 0x1c + 0x18, item);
         sw(OV(0x0017dac0) + i * 0x1c, lhu(item * 0x4c + OV(0x00179ac0) + 0x38));
     }
@@ -88,7 +90,7 @@ void ring_dots(int32_t cx, int32_t y, int lit, uint64_t col, int32_t alpha) {
 void ring_write(int r, uint32_t src) {
     for (uint32_t i = 0; i < 8; ++i) {
         const uint32_t item = lwu(src + i * 4);
-        if (r == 0) sw(RING1 + i * 4, item);
+        if (r == 0) inventory_view().ring[i] = item;
         else g_rings[r - 1][i] = static_cast<uint8_t>(item < ITEMS ? item : 0);
     }
 }
@@ -97,16 +99,42 @@ void ring_write(int r, uint32_t src) {
 // orig: (none) — enhancement (quick_rings.h)
 int quick_rings_shown() { return quick_rings_count() > 1 ? g_current : 0; }
 
+// orig: (none) — robustness (#178, quick_rings.h)
+bool quick_rings_item_valid(uint32_t item) {
+    if (item == 0) return true;
+    return item < ITEMS && lw(OV(0x00179ac0) + item * 0x4c + 8) == 0;
+}
+
+// orig: (none) — enhancement (#178, quick_rings.h)
+bool quick_rings_equip_ok(uint32_t item) { return g_advanced_disabled || quick_rings_item_valid(item); }
+
+// orig: (none) — robustness (#178, quick_rings.h)
+void quick_rings_sanitize() {
+    for (uint32_t i = 0; i < 8; ++i) {
+        const uint32_t item = inventory_view().ring[i];
+        if (quick_rings_item_valid(item)) continue;
+        std::printf("[quick rings] ring 1 place %u held item 0x%x, which is not a held item: emptied\n", i + 1, item);
+        inventory_view().ring[i] = 0;
+    }
+    for (int r = 0; r < 2; ++r)
+        for (uint32_t i = 0; i < 8; ++i) {
+            const uint32_t item = g_rings[r][i];
+            if (quick_rings_item_valid(item)) continue;
+            std::printf("[quick rings] ring %d place %u held item 0x%x, which is not a held item: emptied\n", r + 2, i + 1, item);
+            g_rings[r][i] = 0;
+        }
+}
+
 // orig: (none) — enhancement (quick_rings.h)
 uint32_t quick_rings_item(int ring, int place) {
     if (place < 0 || place >= 8) return 0;
-    if (ring <= 0 || ring > 2) return lwu(RING1 + static_cast<uint32_t>(place) * 4);
-    return g_rings[ring - 1][place];
+    const uint32_t item = ring <= 0 || ring > 2 ? static_cast<uint32_t>(inventory_view().ring[static_cast<uint32_t>(place)]) : g_rings[ring - 1][place];
+    return g_advanced_disabled || quick_rings_item_valid(item) ? item : 0;  // (enhancements on: an item that cannot be held, the place shown empty)
 }
 
 // orig: (none) — enhancement (quick_rings.h)
 uint32_t quick_rings_shown_item(int32_t place) {
-    if (quick_rings_shown() == 0) return lwu(RING1 + static_cast<uint32_t>(place) * 4);  // (the game's read, as it was)
+    if (quick_rings_shown() == 0) return inventory_view().ring[static_cast<uint32_t>(place)];  // (the game's read, as it was)
     return quick_rings_item(g_current, place);
 }
 
@@ -138,7 +166,7 @@ void quick_rings_start(uint32_t) {
     g_closed = false;
     g_fade = fade_frames();
     if (quick_rings_count() < 3) return;
-    std::printf("[quick rings] opened on ring %d (in hand 0x%x)\n", g_current + 1, lwu(0x0013f350 + 0x10b8));
+    std::printf("[quick rings] opened on ring %d (in hand 0x%x)\n", g_current + 1, hero_view().slots[0].item.as<uint32_t>());
     if (g_current != 0) slots_fill();
 }
 
@@ -237,7 +265,7 @@ void quick_rings_menu_draw(uint32_t w) {
 
 // orig: (none) — enhancement (quick_rings.h)
 void quick_rings_give(uint32_t id) {
-    if (quick_rings_count() < 3 || id == 0 || id >= ITEMS) return;
+    if (quick_rings_count() < 3 || id == 0 || id >= ITEMS || !quick_rings_item_valid(id)) return;
     for (auto& ring : g_rings)
         for (uint8_t& place : ring)
             if (place == 0) {
@@ -246,21 +274,24 @@ void quick_rings_give(uint32_t id) {
             }
 }
 
-// orig: (none) — enhancement (quick_rings.h)
-uint32_t quick_rings_pc_items(std::vector<uint8_t>& d) {
+namespace {
+// orig: (none) — enhancement: rings 2 and 3 and the ring last used put into a save's item list, when there is something to keep
+void rings_items_put(save_system::ItemList& out) {
     bool any = g_current != 0;
     for (const auto& ring : g_rings)
         for (uint8_t place : ring) any = any || place != 0;
-    if (!any) return 0;
-    constexpr uint32_t SIZE = 2 + 16;
-    d.push_back(static_cast<uint8_t>(PC_ITEM));
-    d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-    d.push_back(static_cast<uint8_t>(SIZE));
-    d.push_back(0);
-    d.push_back(PC_VERSION);
-    d.push_back(static_cast<uint8_t>(g_current));
-    for (const auto& ring : g_rings) d.insert(d.end(), ring, ring + 8);
-    return 1;
+    if (!any) return;
+    std::vector<uint8_t> item = {PC_VERSION, static_cast<uint8_t>(g_current)};
+    for (const auto& ring : g_rings) item.insert(item.end(), ring, ring + 8);
+    out.put(save_system::ItemChunk::QuickRings, static_cast<uint16_t>(PC_ITEM), item);
+}
+}  // namespace
+
+// orig: (none) — enhancement (quick_rings.h)
+uint32_t quick_rings_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    rings_items_put(l);
+    return l.append_items(d);
 }
 
 // orig: (none) — enhancement (quick_rings.h)
@@ -297,7 +328,7 @@ void quick_rings_challenge_restore() {
     for (uint32_t r = 0; r < 2; ++r)
         for (uint32_t i = 0; i < 8; ++i) {
             const uint8_t item = g_kept[r][i];
-            g_rings[r][i] = item != 0 && lbu(OWNED + item) != 0 ? item : 0;
+            g_rings[r][i] = item != 0 && inventory_view().owned[item] != 0 ? item : 0;
         }
     g_current = g_kept_current;
 }
@@ -313,6 +344,17 @@ uint32_t quick_rings_text(int32_t id) {
     std::snprintf(s, sizeof s, "%s %d", WORD[lang], id - TEXT_FIRST + 1);
     std::memcpy(ee_ram_ptr(LABEL), s, sizeof s);
     return LABEL;
+}
+
+// orig: (none) — enhancement (src/host/quick_rings.h): this owner added to the save system's list
+void quick_rings_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "quick rings";
+    o.order = 30;
+    o.write = rings_items_put;
+    o.reset = [](bool) { quick_rings_pc_reset(); };
+    o.read = quick_rings_pc_item;
+    save_system::item_owner_add(o);
 }
 
 }  // namespace rac1

@@ -1,9 +1,14 @@
 // See mod_code.h and sdk/rac1_mod.h. Not a port: the host's plugin loader and the services of its C interface, written on
 // top of the game's own functions.
+#include <game/ovl/mobys_state.h>
+#include <game/camera/cameras.h>
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <host/mod_code.h>
 
 #include <host/level_slots.h>
 #include <runtime/iop/snd989_iop.h>
+#include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/class_profiles.h>
 #include <game/enhance/hero_modes.h>
@@ -26,6 +31,7 @@
 #include <game/ovl/pause_menu.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/render_view.h>
+#include <game/save/save_system.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/kernel/mods.h>
 #include <formats/host_meshes.h>
@@ -53,6 +59,11 @@
 #endif
 
 #include "../../../sdk/rac1_mod.h"
+#include <game/sound/sound_slots.h>
+#include <game/sound/sound_state.h>
+#include <game/hero/inventory_state.h>
+#include <game/hero/hero_state.h>
+#include <game/camera/cameras_state.h>
 
 // (stage 7) ABI 7's room filled with its 16 services: the services after it where they were (ABI 8's path_find first)
 static_assert(offsetof(rac1_api, path_find) == offsetof(rac1_api, rail_find) + 16 * sizeof(void (*)(void)), "ABI 7's room is 16 entries");
@@ -206,6 +217,7 @@ std::vector<Plugin> g_plugins;
 Plugin* g_cur = nullptr;   // the plugin whose callback runs (its log's name, its files, its allocations)
 bool g_tried = false;
 bool g_in_hud = false;
+uint64_t g_level_starts = 0;  // (the edit mode: levels started, mod_code_level_starts)
 bool g_started = true;     // the current level's start given (false: at its next frame)
 int g_level_slot = -1;     // the level the plugins were last told of (its slot)
 uint32_t g_heap = HEAP;
@@ -218,6 +230,11 @@ template <typename F>
 void with(Plugin& p, F&& f) {
     Plugin* prev = g_cur;
     g_cur = &p;
+    sound_state_flush();  // (a plugin may read the sound block through api->ram: its EE image made current first, sound_state.h)
+    inventory_state_flush();  // (and the inventory: inventory_state.h)
+    hero_state_flush();  // (and the hero's object: hero_state.h)
+    cameras_state_flush();  // (and the cameras' object: cameras_state.h)
+    mobys_state_flush();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
     f();
     g_cur = prev;
 }
@@ -242,10 +259,150 @@ int api_mod_path(const char* name, char* out, size_t cap) {
 }
 
 uint32_t api_ov(uint32_t a) { return ovl_xlate_data(a); }
-void api_sw(uint32_t a, uint32_t v) { addr_ok(a, 4) ? sw(a, v) : say("a write", a); }
-void api_sh(uint32_t a, uint32_t v) { addr_ok(a, 2) ? sh(a, v) : say("a write", a); }
-void api_sb(uint32_t a, uint32_t v) { addr_ok(a, 1) ? sb(a, v) : say("a write", a); }
-void api_swf(uint32_t a, float v) { addr_ok(a, 4) ? swc1(a, v) : say("a write", a); }
+// (a write into the sound block, the inventory or the hero's block also reaches its host copy: SoundEeWrite, sound_state.h;
+// InventoryEeWrite, inventory_state.h; HeroEeWrite, hero_state.h; CamerasEeWrite, cameras_state.h)
+void api_sw(uint32_t a, uint32_t v) {
+    if (!addr_ok(a, 4)) return say("a write", a);
+    const SoundEeWrite w(a, 4);
+    const InventoryEeWrite iw(a, 4);
+    const HeroEeWrite hw(a, 4);
+    const CamerasEeWrite cw(a, 4);
+    const MobysEeWrite mw(a, 4);
+    sw(a, v);
+}
+void api_sh(uint32_t a, uint32_t v) {
+    if (!addr_ok(a, 2)) return say("a write", a);
+    const SoundEeWrite w(a, 2);
+    const InventoryEeWrite iw(a, 2);
+    const HeroEeWrite hw(a, 2);
+    const CamerasEeWrite cw(a, 2);
+    const MobysEeWrite mw(a, 2);
+    sh(a, v);
+}
+void api_sb(uint32_t a, uint32_t v) {
+    if (!addr_ok(a, 1)) return say("a write", a);
+    const SoundEeWrite w(a, 1);
+    const InventoryEeWrite iw(a, 1);
+    const HeroEeWrite hw(a, 1);
+    const CamerasEeWrite cw(a, 1);
+    const MobysEeWrite mw(a, 1);
+    sb(a, v);
+}
+void api_swf(uint32_t a, float v) {
+    if (!addr_ok(a, 4)) return say("a write", a);
+    const SoundEeWrite w(a, 4);
+    const InventoryEeWrite iw(a, 4);
+    const HeroEeWrite hw(a, 4);
+    const CamerasEeWrite cw(a, 4);
+    const MobysEeWrite mw(a, 4);
+    swc1(a, v);
+}
+
+// (ABI 20) the typed reads and writes (sdk/rac1_mod.h; rac-engine docs/modding.md, section 13): each the read or the write a
+// plugin made through api->ram and api_sw / api_sb / api_swf at that place, nothing more (the same journaled writes, in the
+// same order); a read the game's memory does not hold gives 0
+uint32_t rd_w(uint32_t a) { return addr_ok(a, 4) ? lwu(a) : 0; }
+uint32_t rd_h(uint32_t a) { return addr_ok(a, 2) ? static_cast<uint32_t>(lhu(a)) : 0; }
+uint32_t rd_b(uint32_t a) { return addr_ok(a, 1) ? static_cast<uint32_t>(lbu(a)) : 0; }
+float rd_f(uint32_t a) { return addr_ok(a, 4) ? lwc1(a) : 0.0f; }
+constexpr uint32_t ITEMS_OWNED = 0x0013d4c0, ITEMS_GOLD = 0x0013e520, HERO_STATE_W = 0x001413d4, HERO_ITEM_W = 0x00140408,
+                   HEALTH_W = 0x001415f8, LANGUAGE_W = 0x0015ed88, LEVEL_W = 0x0015ed84;
+
+int32_t api_moby_pos(uint32_t m, float out[3]) {
+    if (!addr_ok(m + 0x10, 12)) return 0;
+    for (uint32_t i = 0; i < 3; ++i) out[i] = lwc1(m + 0x10 + 4 * i);
+    return 1;
+}
+void api_moby_set_pos(uint32_t m, const float p[3], uint32_t axes) {
+    for (uint32_t i = 0; i < 3; ++i)
+        if (axes & (1u << i)) api_swf(m + 0x10 + 4 * i, p[i]);
+}
+float api_moby_yaw(uint32_t m) { return rd_f(m + 0x48); }
+void api_moby_set_yaw(uint32_t m, float yaw) { api_swf(m + 0x48, yaw); }
+int32_t api_moby_state(uint32_t m) { return static_cast<int8_t>(rd_b(m + 0x20)); }
+void api_moby_set_state(uint32_t m, int32_t st) { api_sb(m + 0x20, static_cast<uint32_t>(st)); }
+uint32_t api_moby_flags(uint32_t m) { return rd_h(m + 0x34); }
+uint32_t api_moby_class(uint32_t m) { return rd_h(m + 0xa6); }
+uint32_t api_moby_uid(uint32_t m) { return rd_h(m + 0xb2); }
+int32_t api_moby_has_pvars(uint32_t m) { return rd_w(m + 0x78) != 0 ? 1 : 0; }
+uint32_t api_moby_pvar(uint32_t m, uint32_t off) {
+    const uint32_t pv = rd_w(m + 0x78);
+    return pv != 0 ? rd_w(pv + off) : 0;
+}
+float api_moby_pvarf(uint32_t m, uint32_t off) {
+    const uint32_t pv = rd_w(m + 0x78);
+    return pv != 0 ? rd_f(pv + off) : 0.0f;
+}
+void api_moby_set_pvar(uint32_t m, uint32_t off, uint32_t v) {
+    const uint32_t pv = rd_w(m + 0x78);
+    if (pv != 0) api_sw(pv + off, v);
+}
+void api_moby_set_pvarf(uint32_t m, uint32_t off, float v) {
+    const uint32_t pv = rd_w(m + 0x78);
+    if (pv != 0) api_swf(pv + off, v);
+}
+uint32_t api_hero_state() { return rd_w(HERO_STATE_W); }
+uint32_t api_hero_item() { return rd_w(HERO_ITEM_W); }
+void api_hero_set_health(int32_t h) { api_sw(HEALTH_W, static_cast<uint32_t>(h)); }
+int32_t api_item_owned(int32_t item) { return item >= 0 && item < 0x40 && rd_b(ITEMS_OWNED + static_cast<uint32_t>(item)) != 0 ? 1 : 0; }
+void api_item_set_owned(int32_t item, int32_t owned) {
+    if (item >= 0 && item < 0x40) api_sb(ITEMS_OWNED + static_cast<uint32_t>(item), owned != 0 ? 1u : 0u);
+}
+int32_t api_item_gold(int32_t item) { return item >= 0 && item < 0x40 && rd_b(ITEMS_GOLD + static_cast<uint32_t>(item)) != 0 ? 1 : 0; }
+int32_t api_item_text_id(int32_t item, int32_t gold) {
+    if (item < 0 || item >= 0x40) return -1;
+    return static_cast<int16_t>(rd_h(api_ov(0x00179ac0) + 0x4cu * static_cast<uint32_t>(item) + (gold ? 0x48u : 0x46u)));
+}
+int32_t api_game_language() { return static_cast<int32_t>(rd_w(LANGUAGE_W)); }
+int32_t api_text_count() { return static_cast<int32_t>(rd_w(api_ov(0x0017943c))); }
+int32_t text_bytes(uint32_t str, uint8_t* out, int32_t cap) {
+    int32_t k = 0;
+    if (out == nullptr || cap <= 0) return 0;
+    for (; str != 0 && k + 1 < cap; ++k) {
+        const uint8_t c = static_cast<uint8_t>(rd_b(str + static_cast<uint32_t>(k)));
+        if (c == 0) break;
+        out[k] = c;
+    }
+    out[k] = 0;
+    return k;
+}
+int32_t api_text_at(int32_t i, int32_t* id, uint8_t* out, int32_t cap) {
+    const uint32_t list = rd_w(api_ov(0x0015f660));
+    if (list == 0 || i < 0 || i >= api_text_count()) return -1;
+    if (id != nullptr) *id = static_cast<int32_t>(rd_w(list + 16u * static_cast<uint32_t>(i) + 4));
+    return text_bytes(rd_w(list + 16u * static_cast<uint32_t>(i)), out, cap);
+}
+int32_t api_text_find(int32_t id, uint8_t* out, int32_t cap) {
+    const uint32_t list = rd_w(api_ov(0x0015f660));
+    const int32_t n = api_text_count();
+    for (int32_t i = 0; list != 0 && i < n; ++i)
+        if (static_cast<int32_t>(rd_w(list + 16u * static_cast<uint32_t>(i) + 4)) == id) {
+            const uint32_t str = rd_w(list + 16u * static_cast<uint32_t>(i));
+            if (str != 0) return text_bytes(str, out, cap);
+        }
+    if (out != nullptr && cap > 0) out[0] = 0;
+    return -1;
+}
+int32_t api_level_current() { return static_cast<int32_t>(rd_w(LEVEL_W)); }
+int32_t api_grind_rail_count() { return static_cast<int32_t>(rd_w(api_ov(0x0015f710))); }
+int32_t points_of(uint32_t path, float* pts, int32_t max) {
+    const int32_t n = path != 0 ? static_cast<int32_t>(rd_w(path)) : 0;
+    for (int32_t k = 0; pts != nullptr && k < n && k < max; ++k)
+        for (uint32_t c = 0; c < 4; ++c) pts[4 * k + static_cast<int32_t>(c)] = rd_f(path + 0x10 + 16u * static_cast<uint32_t>(k) + 4 * c);
+    return n;
+}
+int32_t api_grind_rail(int32_t i, float head[4], int32_t* loop, float* pts, int32_t max) {
+    if (i < 0 || i >= api_grind_rail_count()) return -1;
+    const uint32_t e = rd_w(api_ov(0x0015f70c)) + 0x20u * static_cast<uint32_t>(i);
+    for (uint32_t c = 0; head != nullptr && c < 4; ++c) head[c] = rd_f(e + 4 * c);
+    if (loop != nullptr) *loop = static_cast<int32_t>(rd_w(e + 0x14));
+    return points_of(rd_w(e + 0x10), pts, max);
+}
+int32_t api_level_path_count() { return static_cast<int32_t>(rd_w(api_ov(0x00160104))); }
+int32_t api_level_path(int32_t i, float* pts, int32_t max) {
+    if (i < 0 || i >= api_level_path_count()) return -1;
+    return points_of(rd_w(api_ov(0x001b04b0) + 4u * static_cast<uint32_t>(i)), pts, max);
+}
 
 uint32_t api_ee_alloc(uint32_t size) {
     const uint32_t at = (g_heap + 15) & ~15u;
@@ -321,7 +478,7 @@ int api_collide_line(const float from[3], const float to[3], float hit[3]) {
     swc1(SCRATCH + 0x1c, 1.0f);
     const int32_t r = segment_collide(SCRATCH, SCRATCH + 0x10, 0, 0, 0);
     if (r != 0 && hit != nullptr)
-        for (int i = 0; i < 3; ++i) hit[i] = lwc1(OV(0x00173e60) + 4 * static_cast<uint32_t>(i));
+        for (int i = 0; i < 3; ++i) hit[i] = coll_hit_point_lane(static_cast<uint32_t>(i));
     return r != 0 ? 1 : 0;
 }
 
@@ -335,11 +492,12 @@ void api_hero_place(const float pos[3], float yaw) {
     swc1(SCRATCH + 0x38, fold_angle(yaw));
     swc1(SCRATCH + 0x3c, 0.0f);
     hero_place(SCRATCH + 0x20, SCRATCH + 0x30, 0, 1);  // (state 0, standing, as the game's own teleports: -1 left a blend between two animations without its second, a crash)
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
 }
 
 int32_t api_bolts() { return lw(0x0015ed98); }
 void api_bolts_add(int32_t n) { sw(0x0015ed98, static_cast<uint32_t>(std::max(0, lw(0x0015ed98) + n))); }
-int32_t api_health() { return lw(0x001415f8); }
+int32_t api_health() { return hero_view().health; }
 
 int32_t api_sound(int32_t idx, uint32_t m) {
     if (idx < 0 || idx >= lw(OV(0x0015f574))) return -1;
@@ -450,7 +608,9 @@ void api_hud_text(int32_t x, int32_t y, uint32_t abgr, const char* text) {
 }
 
 void api_camera_position(float out[3]) {
-    for (int i = 0; i < 3; ++i) out[i] = lwc1(OV(0x00166dc0) + 4 * static_cast<uint32_t>(i));
+    out[0] = camera_view().position.x;
+    out[1] = camera_view().position.y;
+    out[2] = camera_view().position.z;
 }
 
 // (ABI 4) the pad as read this frame, before input_hold kept it from the game (mod_code_pad_read)
@@ -473,6 +633,7 @@ int api_call_port(uint32_t veldin_addr, uint32_t arg) {
     const uint32_t at = ovl_xlate_code(veldin_addr);
     if (at == 0 || !ovl_moby_fn_ported(at)) return 0;
     ovl_call_moby_fn(at, arg);
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
     return 1;
 }
 
@@ -831,14 +992,13 @@ int api_collide_ray(const float from[3], const float to[3], uint32_t ignore, uin
     if (r == 0) return 0;
     rac1_ray_hit h{};
     h.size = sizeof h;
-    const uint32_t outb = OV(0x00173e40);
     for (uint32_t k = 0; k < 3; ++k) {
-        h.point[k] = lwc1(outb + 0x20 + 4 * k);
-        h.normal[k] = lwc1(outb + 0x40 + 4 * k);
+        h.point[k] = coll_hit_point_lane(k);
+        h.normal[k] = coll_hit_normal_lane(k);
     }
     const float nl = std::sqrt(h.normal[0] * h.normal[0] + h.normal[1] * h.normal[1] + h.normal[2] * h.normal[2]);
     for (float& c : h.normal) c = nl > 0.0f && std::isfinite(nl) ? c / nl : 0.0f;  // (the test leaves it unscaled)
-    const uint32_t m = lwu(outb + 0x18);
+    const uint32_t m = coll_hit_moby();
     h.moby = is_moby(m) ? m : 0;
     h.object = api_object_of_moby(h.moby);
     fill_out(out, h);
@@ -894,6 +1054,7 @@ void api_hit_send(uint32_t m, uint32_t kinds, float strength, uint32_t from) {
     for (uint32_t k = 0; k < 3; ++k) swc1(SCRATCH + 0x40 + 4 * k, lwc1(at + 0x10 + 4 * k));
     swc1(SCRATCH + 0x4c, 1.0f);
     sub_00259bc8_v(m, from, kinds, SCRATCH + 0x40, Vec4{0.0f, 0.0f, 0.0f, 0.0f}, strength);
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
 }
 
 int api_hero_damage(int32_t amount, uint32_t from) {
@@ -922,6 +1083,7 @@ int api_hero_damage(int32_t amount, uint32_t from) {
     swc1(SCRATCH + 0x48, lwc1(SCRATCH + 0x48) + 0.75f);
     swc1(SCRATCH + 0x4c, 1.0f);
     sub_00259bc8_v(h, from, RAC1_HIT_HERO, SCRATCH + 0x40, Vec4{dx, dy, 0.0f, 0.0f}, static_cast<float>(amount));
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
     return 1;
 }
 
@@ -940,12 +1102,13 @@ int32_t api_sfx_find(const char* name) {
     return -1;
 }
 
-// slot `slot` (sound_start's 0x13e550 + slot * 0x70: +0x74 its state, +0x78 its definition) plays the level's sound
+// slot `slot` (sound_start's slot: its state and its definition) plays the level's sound
 // `sound` (-1: any of the level's)
 int api_sfx_active(int32_t slot, int32_t sound) {
     if (slot < 0 || slot >= 0x1e || g_sdk.bank == 0) return 0;
-    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70, def = lwu(e + 0x78);
-    if (lbu(e + 0x74) == 0 || def < SFX_DEFS || def >= SFX_DEFS + SFX_MAX * 0x20) return 0;
+    const SoundSlotView& e = sound_view().slots[slot];
+    const uint32_t def = e.def;
+    if (e.state == 0 || def < SFX_DEFS || def >= SFX_DEFS + SFX_MAX * 0x20) return 0;
     return sound < 0 || def == SFX_DEFS + static_cast<uint32_t>(sound) * 0x20 ? 1 : 0;
 }
 
@@ -959,12 +1122,14 @@ int32_t api_sfx_play(int32_t sound, uint32_t m, const float pos[3]) {
         at = SCRATCH + 0x60;
     }
     const int32_t s = sound_start(SFX_DEFS + static_cast<uint32_t>(sound) * 0x20, g_sdk.sounds[static_cast<size_t>(sound)].loop ? 4u : 0u, m, at, 0x400);
-    if (s >= 0) sw(0x0013e550 + static_cast<uint32_t>(s) * 0x70 + 0x88, m);  // (the moby it follows, as sound_play_indexed)
+    if (s >= 0) sound_view().slots[s].moby = m;  // (the moby it follows, as sound_play_indexed)
+    sound_state_flush();  // (the calling plugin may read the slot through api->ram next)
     return s;
 }
 
 void api_sfx_stop(int32_t slot) {
     if (api_sfx_active(slot, -1)) sub_0028d918(slot);
+    sound_state_flush();  // (the calling plugin may read the slot through api->ram next)
 }
 
 // ---- (ABI 2) triggers, time ----
@@ -1009,7 +1174,10 @@ void pool_take(int slot) {
             o.moby = m;
             o.pvars = lwu(m + 0x78);
             o.m.resize(0x100);
-            for (uint32_t i = 0; i < 0x100; ++i) o.m[i] = static_cast<uint8_t>(lbu(m + i));
+            {
+                const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
+                for (uint32_t i = 0; i < 0x100; ++i) o.m[i] = static_cast<uint8_t>(lbu(m + i));
+            }
             if (o.pvars != 0 && lp.pvar_size > 0 && addr_ok(o.pvars, static_cast<uint32_t>(lp.pvar_size))) {
                 o.pv.resize(static_cast<size_t>(lp.pvar_size));
                 for (uint32_t i = 0; i < o.pv.size(); ++i) o.pv[i] = static_cast<uint8_t>(lbu(o.pvars + i));
@@ -1032,7 +1200,10 @@ uint32_t api_base_spawn(int32_t cls, const float pos[3], float yaw) {
         if (static_cast<int8_t>(lbu(o.moby + 0x20)) >= 0) continue;  // (in play otherwise: not ours to take)
         const uint32_t m = o.moby;
         const uint32_t grid = lwu(m + 0xa0);  // (the grid's rectangle as the retire left it: none)
-        for (uint32_t k = 0; k < 0x100; ++k) sb(m + k, o.m[k]);
+        {
+            const MobysEeWrite w(m, 0x100);  // (the record whole: mobys_state.h)
+            for (uint32_t k = 0; k < 0x100; ++k) sb(m + k, o.m[k]);
+        }
         sw(m + 0xa0, grid);
         for (uint32_t k = 0; k < o.pv.size(); ++k) sb(o.pvars + k, o.pv[k]);
         sb(m + 0xb1, 0xff);  // (its bolts: moby_drop_bolts drops none for 0xfe, a placement with no spawn rule)
@@ -1136,14 +1307,25 @@ int32_t api_section_current(char* name, int32_t cap) {
 int32_t api_section_policy(const char* name, int32_t policy) { return name != nullptr ? section_policy(name, policy) : -1; }
 
 // ---- (ABI 12) hero contexts and modes (hero_modes.h) ----
-int api_hero_build(int32_t level) { return hero_build_set(level, "the plugin's hero_build") ? 1 : 0; }
+int api_hero_build(int32_t level) {
+    const bool ok = hero_build_set(level, "the plugin's hero_build");
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
+    return ok ? 1 : 0;
+}
 int32_t api_hero_build_now() { return hero_build_level(); }
 int32_t api_board_rule(int32_t rule) { return hero_board_rule(rule); }
-void api_board_return(const float pos[3], float yaw) { hero_board_return(pos, yaw); }
+void api_board_return(const float pos[3], float yaw) {
+    hero_board_return(pos, yaw);
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
+}
 void api_board_fall(int32_t set, float z) { hero_board_fall(set != 0, z); }
 int32_t api_board_touching(uint32_t* out, int32_t max) { return out == nullptr || max <= 0 ? 0 : hero_board_touching(out, max); }
 int api_section_reset(const char* name) { return name != nullptr ? section_reset(name) : 0; }  // (ABI 17)
-int api_hero_mode(int32_t mode, uint32_t obj) { return g_session_rt && hero_mode_set(mode, obj, "the plugin's hero_mode") ? 1 : 0; }
+int api_hero_mode(int32_t mode, uint32_t obj) {
+    const bool ok = g_session_rt && hero_mode_set(mode, obj, "the plugin's hero_mode");
+    hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
+    return ok ? 1 : 0;
+}
 int32_t api_hero_mode_now() { return hero_mode_now(); }
 int32_t api_hero_energy(int32_t set) { return g_session_rt ? hero_giant_energy(set) : -1; }  // (ABI 18)
 
@@ -1342,12 +1524,12 @@ int api_base_hunt(uint32_t m, int on) {
 // pickups 0x2a5bd8 and the quick select stop at), the item asked in hand P+0x20b8 (what the quick select writes when Triangle
 // is let go, 0x237ba0; the hero's slot update 0x20fea0 then switches, its animation and its sound as for the quick select;
 // the Drone Device 0x18 by P+0x1ff5), the item in hand P+0x10b8, the quick select's ring 0x141ea0[8].
-constexpr uint32_t W_P = 0x0013f350u, W_OWNED = 0x0013d4c0u, W_AMMO = 0x0013d428u, W_RING = 0x00141ea0u, W_WRENCH = 8;
+constexpr uint32_t W_WRENCH = 8;
 constexpr OvConst<0x001c40b0u> W_ROWS{};
 // the pause menu's Weapons page's items (the weapons: 0x09 Suck Cannon .. 0x19 Decoy Glove, not the Swingshot 0x0c nor the
 // Hydrodisplacer 0x16)
 bool weapon_item(uint32_t i) { return i >= 0x09 && i <= 0x19 && i != 0x0c && i != 0x16; }
-bool item_owned(uint32_t i) { return i < 0x25 && lbu(W_OWNED + i) != 0; }
+bool item_owned(uint32_t i) { return i < 0x25 && inventory_view().owned[i] != 0; }
 uint8_t g_allow[0x25];  // weapon_allow's (g_mod_weapons_limited: only these)
 uint32_t g_w_last = W_WRENCH;  // the last item in hand that was allowed
 uint32_t g_w_wait = 0;          // frames a weapon not allowed has stayed in hand while a switch to an allowed one was pending
@@ -1367,25 +1549,24 @@ int32_t api_weapons_owned(int32_t* out, int32_t max) {
 // it, not in a vehicle, a ship or on a hoverboard (+0x20a4 not 0 or 3), not while an item is being switched or used (+0x10ac
 // 2, +0x20ac / +0x20a7), nor with the game's input taken (0x15f594)
 bool hero_can_switch() {
-    const int32_t st = lw(W_P + 0x2084);
+    const int32_t st = hero_view().state;
     const bool aim = st == 0 || st == 2 || st == 3 || st == 0x73 || st == 7 || (st >= 9 && st <= 0x12) || st == 0x1c || st == 0x3c || st == 0x49 ||
                      st == 0x4c || st == 0x5e || st == 0x69;
-    const uint32_t mode = lbu(W_P + 0x20a4);
-    if (!aim || lbu(W_P + 0x10ac) == 2 || lw(OV(0x0015f594)) != 0 || (mode != 0 && mode != 3)) return false;
-    if (!(lbu(W_P + 0x20ac) == 0 || mode == 1 || lh(W_P + 0x1b2) != 0)) return false;
-    if (!(lbu(W_P + 0x20a7) == 0 || mode == 1 || lh(W_P + 0x1b2) != 0)) return false;
+    const uint32_t mode = hero_view().form;
+    if (!aim || hero_view().slots[0].byte_3c == 2 || lw(OV(0x0015f594)) != 0 || (mode != 0 && mode != 3)) return false;
+    if (!(hero_view().byte_20ac == 0 || mode == 1 || hero_view().half_1b2 != 0)) return false;
+    if (!(hero_view().byte_20a7 == 0 || mode == 1 || hero_view().half_1b2 != 0)) return false;
     return true;
 }
 
 // the quick select's equip (0x237ba0 on Triangle's release): the request, the ammo clamped to its most
 void weapon_request(uint32_t item) {
-    if (item == 0x18) sb(W_P + 0x1ff5, 1);
-    else sw(W_P + 0x20b8, item);
+    if (item == 0x18) hero_view().byte_1ff5 = 1;
+    else hero_view().slot_requests[0] = item;
     const uint32_t row = item * 0x18 + W_ROWS;
     if (lhu(row + 8) != 0) {
-        const uint32_t a = W_AMMO + item * 4;
         const int32_t mx = static_cast<int32_t>(lhu(row + 0xe));
-        if (mx < lw(a)) sw(a, static_cast<uint32_t>(mx));
+        if (mx < inventory_view().ammo[item]) inventory_view().ammo[item] = static_cast<uint32_t>(mx);
     }
 }
 
@@ -1393,9 +1574,11 @@ int api_weapon_equip(int32_t item) {
     if (g_in_hud || ee_journal_active() || moby_base() == 0 || lw(OV(0x0015f5c4)) != 0) return 0;
     const uint32_t i = static_cast<uint32_t>(item);
     if (item < 0 || !weapon_item(i) || !item_owned(i) || !mod_code_weapon_allowed(i)) return 0;
-    if (lwu(W_P + 0x10b8) == i) return 1;  // (in hand already)
+    if (hero_view().slots[0].item.as<uint32_t>() == i) return 1;  // (in hand already)
     if (!hero_can_switch()) return 0;
     weapon_request(i);
+    inventory_state_flush();  // (the calling plugin may read the ammo through api->ram next, inventory_state.h)
+    hero_state_flush();  // (and the hero's weapon request, hero_state.h)
     return 1;
 }
 
@@ -1413,7 +1596,8 @@ int api_ammo_fill(int32_t item) {
     if (item < 0 || item >= 0x25 || !item_owned(static_cast<uint32_t>(item))) return 0;
     const uint32_t row = static_cast<uint32_t>(item) * 0x18 + W_ROWS;
     if (lhu(row + 8) == 0) return 0;
-    sw(W_AMMO + static_cast<uint32_t>(item) * 4, lhu(row + 0xe));
+    inventory_view().ammo[static_cast<uint32_t>(item)] = lhu(row + 0xe);
+    inventory_state_flush();  // (the calling plugin may read the ammo through api->ram next, inventory_state.h)
     return 1;
 }
 
@@ -1429,16 +1613,16 @@ bool weapon_target_ok(uint32_t i) { return i == W_WRENCH || (i < 0x25 && weapon_
 // either order, in one frame or across frames, end with the new weapon in hand, not the wrench. (A switch still pending
 // after 2 s is overruled.)
 void weapons_frame() {
-    const uint32_t req = lwu(W_P + 0x20b8);
-    if (req < 0x25 && weapon_item(req) && g_allow[req] == 0) sw(W_P + 0x20b8, 0);
-    const uint32_t now = lwu(W_P + 0x10b8);
+    const uint32_t req = hero_view().slot_requests[0].as<uint32_t>();
+    if (req < 0x25 && weapon_item(req) && g_allow[req] == 0) hero_view().slot_requests[0] = 0;
+    const uint32_t now = hero_view().slots[0].item.as<uint32_t>();
     const bool bad = now < 0x25 && weapon_item(now) && g_allow[now] == 0;
     if (!bad) {
         g_w_wait = 0;
         if (now != 0 && now < 0x25 && (now == W_WRENCH || weapon_item(now))) g_w_last = now;
         return;
     }
-    const uint32_t asked = lwu(W_P + 0x20b8), taking = lwu(W_P + 0x20d4);
+    const uint32_t asked = hero_view().slot_requests[0].as<uint32_t>(), taking = hero_view().slot_kinds[0].as<uint32_t>();
     const bool pending = weapon_target_ok(asked) || (asked == 0 && taking != now && weapon_target_ok(taking));
     if (pending && ++g_w_wait <= 120) return;
     if (asked != 0 && !weapon_target_ok(asked)) return;  // (another item asked: a gadget's own switch)
@@ -1563,7 +1747,7 @@ const char* game_save_refusal() {
     if (!g_started || moby_base() == 0) return "no level in play";
     if (lw(OV(0x0015f5c4)) != 0) return "not in play (a menu, a cutscene, the ship, the vendor, a screen)";
     if (lw(OV(0x0015f5d8)) != 0 || lw(OV(0x0015f570)) != 0) return "the level is being left";
-    if (lbu(0x00141401) != 0 || lw(0x001415f8) <= 0) return "Ratchet is dead";
+    if (hero_view().respawn != 0 || hero_view().health <= 0) return "Ratchet is dead";
     if (sections_switching()) return "a section switch";
     if (session_rt_placing()) return "a loaded save not placed yet";
     const int32_t port = lw(SAVE_BLOCK + 0xc0);
@@ -1790,6 +1974,36 @@ void load_all() {
     g_api.hero_energy = api_hero_energy;      // (ABI 18)
     g_api.music_track = api_music_track;      // (ABI 19)
     g_api.music_track_now = api_music_track_now;
+    g_api.moby_pos = api_moby_pos;  // (ABI 20: typed reads and writes)
+    g_api.moby_set_pos = api_moby_set_pos;
+    g_api.moby_yaw = api_moby_yaw;
+    g_api.moby_set_yaw = api_moby_set_yaw;
+    g_api.moby_state = api_moby_state;
+    g_api.moby_set_state = api_moby_set_state;
+    g_api.moby_flags = api_moby_flags;
+    g_api.moby_class = api_moby_class;
+    g_api.moby_uid = api_moby_uid;
+    g_api.moby_has_pvars = api_moby_has_pvars;
+    g_api.moby_pvar = api_moby_pvar;
+    g_api.moby_pvarf = api_moby_pvarf;
+    g_api.moby_set_pvar = api_moby_set_pvar;
+    g_api.moby_set_pvarf = api_moby_set_pvarf;
+    g_api.hero_state = api_hero_state;
+    g_api.hero_item = api_hero_item;
+    g_api.hero_set_health = api_hero_set_health;
+    g_api.item_owned = api_item_owned;
+    g_api.item_set_owned = api_item_set_owned;
+    g_api.item_gold = api_item_gold;
+    g_api.item_text_id = api_item_text_id;
+    g_api.game_language = api_game_language;
+    g_api.text_count = api_text_count;
+    g_api.text_at = api_text_at;
+    g_api.text_find = api_text_find;
+    g_api.level_current = api_level_current;
+    g_api.grind_rail_count = api_grind_rail_count;
+    g_api.grind_rail = api_grind_rail;
+    g_api.level_path_count = api_level_path_count;
+    g_api.level_path = api_level_path;
     {
         SetpiecesHost h;
         h.hero_damage = api_hero_damage;
@@ -2089,6 +2303,7 @@ void sdk_publish() {
 // the level the plugins see now
 void level_started() {
     g_started = true;
+    ++g_level_starts;
     const int slot = level_slot();
     g_level_slot = slot;
     const ModInfo* lm = slot >= kFirstLevelSlot ? mods_level_at_slot(slot) : nullptr;
@@ -2283,18 +2498,10 @@ void mod_code_new_game() {
         if (p.cb.new_game != nullptr) with(p, [&] { p.cb.new_game(p.cb.user); });
 }
 
-// orig: (none) — enhancement (mod_code.h)
-uint32_t mod_code_pc_items(std::vector<uint8_t>& d) {
-    uint32_t count = 0;
-    auto put_item = [&](const std::vector<uint8_t>& item) {
-        if (item.size() > 0xffff) return;
-        d.push_back(static_cast<uint8_t>(PC_ITEM));
-        d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-        d.push_back(static_cast<uint8_t>(item.size()));
-        d.push_back(static_cast<uint8_t>(item.size() >> 8));
-        d.insert(d.end(), item.begin(), item.end());
-        ++count;
-    };
+namespace {
+// orig: (none) — enhancement: the plugins' items put into a save's item list
+void plugin_items_put(save_system::ItemList& out) {
+    auto put_item = [&out](const std::vector<uint8_t>& item) { out.put(save_system::ItemChunk::Plugins, static_cast<uint16_t>(PC_ITEM), item); };
     for (const std::vector<uint8_t>& c : g_carried) put_item(c);
     for (Plugin& p : g_plugins) {
         if (p.cb.save == nullptr) continue;
@@ -2314,7 +2521,14 @@ uint32_t mod_code_pc_items(std::vector<uint8_t>& d) {
         item.insert(item.end(), buf.begin(), buf.begin() + n);
         put_item(item);
     }
-    return count;
+}
+}  // namespace
+
+// orig: (none) — enhancement (mod_code.h)
+uint32_t mod_code_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    plugin_items_put(l);
+    return l.append_items(d);
 }
 
 // orig: (none) — enhancement (mod_code.h)
@@ -2403,6 +2617,105 @@ void mod_code_session_load(const std::string& folder, const uint8_t* data, uint3
 void mod_code_save_loaded() {
     for (Plugin& p : g_plugins)
         if (!p.loaded_item && p.cb.load != nullptr) with(p, [&] { p.cb.load(p.cb.user, nullptr, 0); });
+}
+
+// orig: (none) — enhancement (src/host/mod_code.h): this owner added to the save system's list
+void mod_code_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "plugins";
+    o.order = 20;
+    o.write = plugin_items_put;
+    o.reset = [](bool) { mod_code_pc_reset(); };
+    o.read = mod_code_pc_item;
+    o.loaded = [](bool) {
+        if (g_mod_code_any) mod_code_save_loaded();  // (the plugins with no bytes in the save: theirs reset)
+    };
+    save_system::item_owner_add(o);
+}
+
+// orig: (none) — enhancement (mod_code.h)
+uint64_t mod_code_level_starts() { return g_level_starts; }
+
+// orig: (none) — enhancement (mod_code.h): read only, the game's memory as it is (the edit mode asks while the game is held)
+void mod_code_edit_entities(std::vector<EditEntity>& out) {
+    out.clear();
+    if (g_sdk.on) {
+        for (size_t i = 0; i < g_sdk.objs.size(); ++i) {
+            const Obj& o = g_sdk.objs[i];
+            if (!o.live) continue;
+            EditEntity e;
+            e.kind = "object";
+            std::string name;
+            if (o.placed >= 0 && param_of(g_sdk.placed[static_cast<size_t>(o.placed)].params, "name", name)) e.key = name;
+            e.cls = o.cls >= 0 && static_cast<size_t>(o.cls) < g_sdk.classes.size() ? g_sdk.classes[static_cast<size_t>(o.cls)].name : "?";
+            for (uint32_t k = 0; k < 3; ++k) e.pos[k] = rd_f(o.moby + 0x10 + 4 * k);
+            for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = rd_f(o.moby + 4 * k) / 1024.0f;  // (in 1/1024 units)
+            e.yaw = rd_f(o.moby + 0x48);
+            e.moby = o.moby;
+            e.section = o.section;
+            e.placed = o.placed;
+            out.push_back(std::move(e));
+        }
+        for (const SdkTrigger& t : g_sdk.triggers) {
+            EditEntity e;
+            e.kind = "trigger";
+            e.trigger = static_cast<int32_t>(&t - g_sdk.triggers.data());
+            e.key = t.name;
+            e.box = true;
+            for (int k = 0; k < 3; ++k) e.pos[k] = t.lo[k], e.hi[k] = t.hi[k];
+            out.push_back(std::move(e));
+        }
+        for (const SdkPath& pa : g_sdk.paths) {
+            if (pa.pts.empty()) continue;
+            EditEntity e;
+            e.kind = "path";
+            e.key = pa.name;
+            for (int k = 0; k < 3; ++k) e.pos[k] = e.sphere[k] = pa.pts[0][static_cast<size_t>(k)];
+            e.sphere[3] = 0.5f;
+            e.points = pa.pts;
+            out.push_back(std::move(e));
+        }
+    }
+    const uint32_t base = moby_base();
+    if (base == 0) return;
+    // (the level's mobys come first, in their records' order; a moby the game's code spawned carries no uid of its own
+    // (0, as the level's first record): the first moby with a uid takes "moby:<uid>", a later one "moby@<slot>")
+    std::vector<bool> uid_seen;
+    for (uint32_t m = base; addr_ok(m, 0x100) && lbu(m + 0x20) != 0xff && m < 0x01fe0000u; m += 0x100) {
+        if (obj_of_moby(m) >= 0) continue;  // (an object's carrier: listed as the object)
+        EditEntity e;
+        e.kind = "moby";
+        e.uid = lh(m + 0xb2);
+        const size_t u = static_cast<uint16_t>(e.uid);
+        if (u >= uid_seen.size()) uid_seen.resize(u + 1, false);
+        e.key = uid_seen[u] ? "moby@" + std::to_string((m - base) / 0x100) : "moby:" + std::to_string(e.uid);
+        uid_seen[u] = true;
+        e.cls = std::to_string(lh(m + 0xa6));
+        e.state = static_cast<int8_t>(lbu(m + 0x20));
+        for (uint32_t k = 0; k < 3; ++k) e.pos[k] = lwc1(m + 0x10 + 4 * k);
+        for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = lwc1(m + 4 * k) / 1024.0f;  // (in 1/1024 units)
+        e.yaw = lwc1(m + 0x48);
+        e.moby = m;
+        out.push_back(std::move(e));
+    }
+}
+
+bool mod_code_edit_place(const EditEntity& e, const float pos[3], const float* yaw) {
+    if (e.trigger >= 0) {
+        if (!g_sdk.on || static_cast<size_t>(e.trigger) >= g_sdk.triggers.size()) return false;
+        SdkTrigger& t = g_sdk.triggers[static_cast<size_t>(e.trigger)];
+        for (int k = 0; k < 3; ++k) {
+            const float size = t.hi[k] - t.lo[k];
+            t.lo[k] = pos[k];
+            t.hi[k] = pos[k] + size;
+        }
+        return true;
+    }
+    if (e.moby == 0 || !is_moby(e.moby)) return false;
+    api_moby_set_pos(e.moby, pos, 7);
+    if (yaw != nullptr) api_moby_set_yaw(e.moby, *yaw);
+    api_moby_moved(e.moby);
+    return true;
 }
 
 }  // namespace rac1

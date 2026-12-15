@@ -3,6 +3,8 @@
 // the counted value's address), +0x40 its animation state (hud_anim_frame), +0x50 its x, +0x58
 // / +0x5c its size, +0x70 / +0x71 the fade of its box / its contents, +0x74 / +0x78 the value
 // shown / to show, +0x7c the time it stays up, +0x80 its animation counters.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/hud_o2.h>
 #include <game/ovl/hud_slot7_tr.h>
@@ -17,7 +19,6 @@
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;  // the hero
 // a ratio clamped to 0..1 (the original's compares: NaN is kept)
 // orig: (helper) repeated in 0x00239810 / 0x00239df8
 float clamp01(float v) {
@@ -39,8 +40,8 @@ void hud_element_size(uint32_t e) {
         sw(e + 0x74, 99999);
         sw(e + 0x78, 99999);
     } else {
-        sw(e + 0x78, lwu(c));
-        if (lw(e + 8) < lw(c)) sw(e + 0x78, lwu(e + 8));
+        sw(e + 0x78, HeroView::at<uint32_t>(c));  // (a hero field's address is read through the view, hero.h)
+        if (lw(e + 8) < HeroView::at<int32_t>(c)) sw(e + 0x78, lwu(e + 8));
         sw(e + 0x74, lwu(e + 0x78));
     }
     int32_t digits = 0;
@@ -122,7 +123,7 @@ void hud_health_start(uint32_t e) {
 void hud_health_update(uint32_t e) {
     const uint32_t b = e + 0x70;
     if (lwu(e + 0xc) != 0) {
-        int32_t v = lw(lwu(e + 0xc));
+        int32_t v = HeroView::at<int32_t>(lwu(e + 0xc));  // (a hero field's address is read through the view, hero.h)
         if (!(-1 < v)) v = 0;
         sw(e + 0x78, static_cast<uint32_t>(v));
         const uint32_t s = lwu(e + 0x80);
@@ -165,7 +166,7 @@ void hud_health_update(uint32_t e) {
 // state 0x32.
 // orig: 0x00239810
 int32_t hud_health_draw(uint32_t e) {
-    if (lbu(P + 0x20a4) == 2 || lw(P + 0x2084) == 0x32) return lw(e + 0x58);
+    if (hero_view().form == 2 || hero_view().state == 0x32) return lw(e + 0x58);
     const int32_t x = lw(e + 0x50);
     const int32_t y = lw(0x0015ed80) == 0 ? lw(OV(0x0015f808)) + 0x12 : lw(OV(0x0015f808)) + 10;
     const int32_t count = lw(e + 0x78);
@@ -178,7 +179,7 @@ int32_t hud_health_draw(uint32_t e) {
     int32_t ph = static_cast<int16_t>(lhu(ctr)) >> 1;
     if (count == 0) ph = 0x1e;
     int32_t max = lw(0x0015eda0);
-    if (lbu(P + 0x20a4) == 1) max = lw(P + 0x22ac);
+    if (hero_view().form == 1) max = hero_view().word_22ac.as<int32_t>();
     uint32_t layout;
     int32_t half, half2;
     if (max == 8) {
@@ -270,7 +271,7 @@ void hud_bolts_update(uint32_t e) {
 // orig: 0x00239df8
 int32_t hud_bolts_draw(uint32_t e) {
     const uint32_t ctr = lwu(e + 0x80);
-    if (lw(P + 0x2084) == 0x32 || lbu(e + 0x70) == 0) return lw(e + 0x58);
+    if (hero_view().state == 0x32 || lbu(e + 0x70) == 0) return lw(e + 0x58);
     const int32_t y = lw(0x0015ed80) != 0 ? 10 : 0x12;
     const int32_t x = lw(e + 0x50);
     const float fbox = clamp01(fpu_div(int_to_float(lbu(e + 0x70)), int_to_float(lw(OV(0x0015f824)))));
@@ -320,13 +321,21 @@ void hud_plain_start(uint32_t e) {
     hud_element_size(e);
 }
 
+// The value of type T at a counter's EE address: a hero field through the hero's view (hero.h), an item's ammo
+// through the inventory's (inventory.h), any other address from EE memory.
+template <typename T>
+[[gnu::always_inline]] inline T counter_at(uint32_t a) {
+    if (a - g::PLAYER < sizeof(Hero)) return HeroView::at<T>(a);
+    return InventoryView::at<T>(a);
+}
+
 // A plain counter element's frame: the shown value (+0x74) counts toward the value (+0x78) in
 // steps growing with the distance (the remainder kept in +0x73), 3 s up on a change; the fades.
 // orig: 0x00235ea0
 void hud_plain_update(uint32_t e) {
     const uint32_t b = e + 0x70;
     if (lwu(e + 0xc) != 0) {
-        int32_t v = lw(lwu(e + 0xc));
+        int32_t v = counter_at<int32_t>(lwu(e + 0xc));  // (the counter's address: a hero field or an item's ammo)
         if (!(-1 < v)) v = 0;
         sw(e + 0x78, static_cast<uint32_t>(v));
         if (lw(e + 8) < v) sw(e + 0x78, lwu(e + 8));
@@ -368,7 +377,7 @@ void hud_plain_update(uint32_t e) {
 // fades.
 // orig: 0x0023cdb8
 void hud_ammo_update(uint32_t e) {
-    const int32_t v = lw(lwu(e + 0xc)), max = lw(e + 8);
+    const int32_t v = InventoryView::at<int32_t>(lwu(e + 0xc)), max = lw(e + 8);  // (the item's ammo by its address, inventory.h)
     sw(e + 0x74, static_cast<uint32_t>(v));
     if (max < v) sw(e + 0x74, static_cast<uint32_t>(max));
     else if (v < 0) sw(e + 0x74, 0);
@@ -451,7 +460,7 @@ int32_t hud_mode2_draw(uint32_t e) {
     const int32_t bar = lw(e + 0x74) * 0xdd / lw(e + 8) + 0x1b;
     hud_sprite_texels(hud_frame(0x7558, 1), lw(xy), lw(xy + 4), bar, 0x40, 0x80);
     hud_sprite(hud_frame(0x7558, 0), lw(xy), lw(xy + 4), 0x100, 0x40, 0x80);
-    const uint64_t a = lh(0x00140986) != 0 ? 0x80u : 0u;
+    const uint64_t a = hero_view().half_1636 != 0 ? 0x80u : 0u;
     hud_sprite(hud_frame(0x7558, 2), lw(xy), lw(xy + 4), 0x20, 0x20, a);
     ee_stack_free(0x10);
     return lw(e + 0x58);
@@ -485,7 +494,7 @@ void hud_element_fns_register() {
     ovl_register_moby_fn(0x00235dc0, hud_slot7_start_tr);  // (slot 7, the Metal Detector's)
     ovl_register_moby_fn(0x0023a218, hud_slot7_update_tr);
     // (its draw, the Metal Detector's display: every level has the same code; Batalia, Drek's fleet and the Veldin finale keep the
-    // transliterations of their own copies, registered for the level, which the dispatch tries first)
+    // ports of their own copies, registered for the level, which the dispatch tries first)
     ovl_register_moby_fn(0x0023a2d0, hud_slot7_draw_tr);
     hud_o2_fns_register();
 }

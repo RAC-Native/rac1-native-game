@@ -8,17 +8,18 @@
 // button is held, +0x10 the next step's wait, +0x14 the enemy taken in this round, +0x18 the frames
 // since the taunt started. 0x2b7398 keeps the expanding rings (records at 0x1db440, the draw
 // callback 0x2b7568).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 constexpr uint32_t PAD = 0x0013c940;
 }  // namespace
 
@@ -52,12 +53,12 @@ int32_t taunter_hit(uint32_t m, float range) {
             if (f20 < u2f(0x41400000u)) {
                 const uint32_t cls = lhu(s0 + 0xa6);
                 if ((cls - 0x1f4u) < 2u || static_cast<int16_t>(cls) == 0x1f9 || static_cast<int16_t>(cls) == 0x1ff) {
-                    const float bearing = atan2_f(lwc1(s0 + 0x10) - lwc1(P + 0x80), lwc1(s0 + 0x14) - lwc1(P + 0x84));
-                    if (angle_dist(lwc1(P + 0x98), bearing) < cone) {
+                    const float bearing = atan2_f(lwc1(s0 + 0x10) - hero_view().pos.x, lwc1(s0 + 0x14) - hero_view().pos.y);
+                    if (angle_dist(hero_view().rot.z, bearing) < cone) {
                         if (lw(pv + 0x14) == lw(sp + 0x20)) {
                             vec3_sub(V(sp + 0x10), V(s0 + 0x10), V(m + 0x10));
                             vec3_set_length(V(sp + 0x10), V(sp + 0x10), u2f(0x3fc00000u));
-                            sub_00259bc8(s0, m, 0x10000, P + 0x80, sp + 0x10, 1.0f);
+                            sub_00259bc8(s0, m, 0x10000, hero_view().pos.ee_addr(), sp + 0x10, 1.0f);
                             const int32_t r = rand_range(5, 0x2d);
                             sw(pv + 0x10, static_cast<uint32_t>(frame_scale_i(r)));
                         }
@@ -66,8 +67,8 @@ int32_t taunter_hit(uint32_t m, float range) {
                 }
             }
             if (f20 < range) {
-                const float bearing = atan2_f(lwc1(s0 + 0x10) - lwc1(P + 0x80), lwc1(s0 + 0x14) - lwc1(P + 0x84));
-                if (angle_dist(lwc1(P + 0x98), bearing) < cone) {
+                const float bearing = atan2_f(lwc1(s0 + 0x10) - hero_view().pos.x, lwc1(s0 + 0x14) - hero_view().pos.y);
+                if (angle_dist(hero_view().rot.z, bearing) < cone) {
                     const uint32_t taunter = lwu(s2 + 0x18);
                     if (taunter == 0 || f20 < vec2_distance(V(taunter + 0x10), V(s0 + 0x10))) {
                         sw(s2 + 0x18, m);
@@ -87,8 +88,8 @@ int32_t taunter_hit(uint32_t m, float range) {
             if (mo != 0 && static_cast<int8_t>(lbu(mo + 0x20)) >= 0) {
                 const uint32_t mpv = lwu(mo + 0x78);
                 if (vec2_distance(V(sp), V(mo + 0x10)) < range) {
-                    const float bearing = atan2_f(lwc1(mo + 0x10) - lwc1(P + 0x80), lwc1(mo + 0x14) - lwc1(P + 0x84));
-                    if (angle_dist(lwc1(P + 0x98), bearing) < cone) {
+                    const float bearing = atan2_f(lwc1(mo + 0x10) - hero_view().pos.x, lwc1(mo + 0x14) - hero_view().pos.y);
+                    if (angle_dist(hero_view().rot.z, bearing) < cone) {
                         sw(mpv + 0x78, m);
                         ++s7;
                     }
@@ -185,7 +186,7 @@ void taunter_update(uint32_t m) {
             sw(pv + 0xc, 0);
         }
     } else if (st == 2) {
-        if (lbu(m + 0x53) == 3 && lbu(P + 0x20ac) == 0) {
+        if (lbu(m + 0x53) == 3 && hero_view().byte_20ac == 0) {
             sw(OV(0x001614d4), 0);
             sw(pv + 0x18, lwu(pv + 0x18) + 1u);
         } else {
@@ -196,13 +197,13 @@ void taunter_update(uint32_t m) {
             sw(pv + 0xc, lwu(pv + 0xc) + 1u);
             uint32_t v0;
             bool release = false;
-            if ((lwu(0x0013cae0) & lwu(P + 0x10a0)) != 0) {
-                v0 = lbu(P + 0x20ac);
+            if ((lwu(0x0013cae0) & hero_view().slots[0].button) != 0) {
+                v0 = hero_view().byte_20ac;
             } else if (frame_scale_i(0x1e) < lw(pv + 0x18)) {
                 release = true;
                 v0 = 0;
             } else {
-                v0 = lbu(P + 0x20ac);
+                v0 = hero_view().byte_20ac;
             }
             if (!release) {
                 if (v0 == 0) {
@@ -214,8 +215,8 @@ void taunter_update(uint32_t m) {
             {
                 const int32_t slot = lw(pv + 4);
                 if (slot != -1) {
-                    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70u;
-                    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                    const SoundSlotView& e = sound_view().slots[slot];
+                    if (e.moby == m && e.state != 0) sub_0028d918(slot);
                 }
                 sw(pv + 0xc, 0);
                 sw(pv + 4, 0xffffffffu);
@@ -223,13 +224,13 @@ void taunter_update(uint32_t m) {
             goto L_735c;
         }
         {
-            const uint32_t held_mask = lwu(P + 0x10a0);
+            const uint32_t held_mask = hero_view().slots[0].button;
             const uint32_t pressed = lwu(PAD + 0x1a4) & held_mask;
             bool fire = false;
             if (pressed != 0) {
-                fire = lbu(P + 0x20ac) == 0;
+                fire = hero_view().byte_20ac == 0;
             } else if ((lwu(PAD + 0x1a0) & held_mask) != 0 && !(lw(pv + 0xc) < 0x11)) {
-                fire = lbu(P + 0x20ac) == 0;
+                fire = hero_view().byte_20ac == 0;
             }
             if (fire) {
                 if (pressed != 0) {
@@ -270,21 +271,21 @@ void taunter_update(uint32_t m) {
                 if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(5));
                 const int32_t slot = lw(pv + 4);
                 if (slot != -1) {
-                    const uint32_t e = 0x0013e550u + static_cast<uint32_t>(slot) * 0x70u;
-                    if (lwu(e + 0x88) == m && lbu(e + 0x74) != 0) sub_0028d918(slot);
+                    const SoundSlotView& e = sound_view().slots[slot];
+                    if (e.moby == m && e.state != 0) sub_0028d918(slot);
                 }
                 sw(pv + 0xc, 0);
                 sw(pv + 4, 0xffffffffu);
                 goto L_735c;
             }
-            if ((lwu(PAD + 0x1a0) & lwu(P + 0x10a0)) == 0) sw(pv + 0xc, 0);
-            else if (lbu(P + 0x20ac) != 0) sw(pv + 0xc, 0);
+            if ((lwu(PAD + 0x1a0) & hero_view().slots[0].button) == 0) sw(pv + 0xc, 0);
+            else if (hero_view().byte_20ac != 0) sw(pv + 0xc, 0);
             else sw(pv + 0xc, lwu(pv + 0xc) + 1u);
             if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, frame_scale_i(5));
         }
     }
 L_735c:
-    if (lw(P + 0x10b4) != 3) taunter_rings(m);
+    if (hero_view().slots[0].state != 3) taunter_rings(m);
 }
 
 // orig: (none) — the Taunter's update for the hand moby's indirect call.

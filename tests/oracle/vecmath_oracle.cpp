@@ -13,7 +13,7 @@
 #include <random>
 
 using namespace rac1;
-using namespace rac1::oracle;
+using namespace rac1::oracle;  // (ee_ref: the oracle's, qualified: rac1::ee_ref from the engine's ee_memory.h is visible too)
 
 namespace {
 
@@ -38,8 +38,8 @@ void check(const char* name, uint32_t orig, int iters, Ret ret, const std::funct
     if (!check_fn(name, orig, iters, ret, gen, port, Scope::TestArea, ignore_word)) ++g_failures;
 }
 
-Vec4& V(uint32_t a) { return ee_ref<Vec4>(a); }
-Mat4& M(uint32_t a) { return ee_ref<Mat4>(a); }
+Vec4& V(uint32_t a) { return oracle::ee_ref<Vec4>(a); }
+Mat4& M(uint32_t a) { return oracle::ee_ref<Mat4>(a); }
 
 Args vec_args(int n_vec_words, float lo, float hi, std::vector<uint32_t> ptrs, std::vector<float> fl = {}) {
     fill_floats(A, n_vec_words, lo, hi);
@@ -60,9 +60,9 @@ int main() {
     check("frame_scale_i", 0x001fef20, N, Ret::Int32, [] { return Args{{static_cast<uint32_t>(static_cast<int32_t>(rng() % 20000) - 10000)}, {}}; },
           [](const Args& a) { return (uint64_t)(uint32_t)frame_scale_i((int32_t)a.i[0]); });
     check("timer_tick_i32", 0x001fef68, N, Ret::Int32, [] { ee_write<int32_t>(A, (int32_t)(rng() % 7) - 2); return Args{{A}, {}}; },
-          [](const Args& a) { return (uint64_t)(uint32_t)timer_tick_i32(ee_ref<int32_t>(a.i[0])); });
+          [](const Args& a) { return (uint64_t)(uint32_t)timer_tick_i32(oracle::ee_ref<int32_t>(a.i[0])); });
     check("timer_tick_i16", 0x001fef98, N, Ret::Int32, [] { ee_write<int16_t>(A, (int16_t)((int32_t)(rng() % 7) - 2)); return Args{{A}, {}}; },
-          [](const Args& a) { return (uint64_t)(uint32_t)timer_tick_i16(ee_ref<int16_t>(a.i[0])); });
+          [](const Args& a) { return (uint64_t)(uint32_t)timer_tick_i16(oracle::ee_ref<int16_t>(a.i[0])); });
     check("highest_bit_index", 0x001feff8, N, Ret::Int32, [] { return Args{{static_cast<uint32_t>(rng() >> (rng() % 32))}, {}}; },
           [](const Args& a) { return (uint64_t)(uint32_t)highest_bit_index((int32_t)a.i[0]); });
     check("mem_fill32", 0x001ff040, N, Ret::None, [] { fill_random_words(A, 64); return Args{{A + 4 * (rng() % 4), (uint32_t)rng(), 4 * (1 + rng() % 40)}, {}}; },
@@ -97,7 +97,7 @@ int main() {
     check("angle_dist", 0x002001f0, N, Ret::Float, [] { return Args{{}, {rnd(-4, 4), rnd(-4, 4)}}; },
           [](const Args& a) { return fbits(angle_dist(a.f[0], a.f[1])); });
     check("split_int_frac", 0x00200228, N, Ret::Float, [] { return Args{{D}, {rnd(-1000, 1000)}}; },
-          [](const Args& a) { return fbits(split_int_frac(&ee_ref<float>(a.i[0]), a.f[0])); });
+          [](const Args& a) { return fbits(split_int_frac(&oracle::ee_ref<float>(a.i[0]), a.f[0])); });
     check("int_to_float", 0x00200240, N, Ret::Float, [] { return Args{{(uint32_t)rng()}, {}}; },
           [](const Args& a) { return fbits(int_to_float((int32_t)a.i[0])); });
     check("float_to_int", 0x00200250, N, Ret::Int32, [] { return Args{{}, {rnd(-3e9f, 3e9f)}}; },

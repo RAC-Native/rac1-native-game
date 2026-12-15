@@ -3,6 +3,8 @@
 // the hero's facing, or with the strafe aim along the camera, the nearest hit as the target) and, on the
 // throw (state 3 of the glove), sets the agent flying (0x2c82f0) on the arc 0x2c7320 computes. The
 // glove's pvars: +0x40 the agent's place in the hand, +0x50 the agent held, +0x54 the throw timer.
+#include <game/hero/hero.h>
+#include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
@@ -11,11 +13,11 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 constexpr uint32_t PAD = 0x0013c940;
 }  // namespace
 
@@ -37,13 +39,13 @@ void doom_throw_velocity(uint32_t from, uint32_t target, uint32_t out, float g, 
     float yaw = atan2_f(lwc1(sp) - lwc1(from), lwc1(sp + 4) - lwc1(from + 4));
     float f1 = lwc1(sp + 4);
     (void)f1;
-    bool facing = u2f(0x3f5f66f3u) < angle_dist(lwc1(P + 0x98), yaw);
+    bool facing = u2f(0x3f5f66f3u) < angle_dist(hero_view().rot.z, yaw);
     if (!facing) facing = vec2_distance(V(from), V(sp)) < u2f(0x3fc00000u);
     if (facing) {
-        yaw = lwc1(P + 0x98);
+        yaw = hero_view().rot.z;
         Vec4 d{};
         d.x = cos_vu(yaw) * u2f(0x3fc00000u);
-        d.y = sin_vu(lwc1(P + 0x98)) * u2f(0x3fc00000u);
+        d.y = sin_vu(hero_view().rot.z) * u2f(0x3fc00000u);
         d.z = 0.0f;
         vec3_add(d, d, V(from));
         swc1(sp, d.x);
@@ -77,7 +79,7 @@ uint32_t doom_agent_spawn(uint32_t hand, uint32_t pos, uint32_t vel) {
     sh(pv + 0x38, 0);
     sw(pv + 0x34, 0);
     swc1(a + 0x2c, lwc1(lwu(a + 0x24) + 0x24) * u2f(0x3c23d70au));
-    if (lbu(P + 0x20a5) != 0 || lbu(P + 0x20af) != 0) sh(a + 0x34, lhu(a + 0x34) | 0x41u);
+    if (hero_view().byte_20a5 != 0 || hero_view().byte_20af != 0) sh(a + 0x34, lhu(a + 0x34) | 0x41u);
     // (1.02 Fixes, fix 3: the 1.02 build, 0x2c9578, keeps the last 20 agents in a ring, 1.02's 0x1dd400 / index
     // 0x16190c, here FIX_RING: the agent 20 spawns ago, when still an agent and not dying, 0xfd / 0xfe, goes to state 4)
     if (fixes102_on(3)) {
@@ -97,19 +99,19 @@ uint32_t doom_agent_spawn(uint32_t hand, uint32_t pos, uint32_t vel) {
 void doom_agent_launch(uint32_t from, uint32_t agent, uint32_t vel) {
     const uint32_t pv = lwu(agent + 0x78);
     V(pv) = V(vel);
-    if (lwu(P + 0x2fc) != 0 && moby_pvar_word2(lwu(P + 0x2fc)) != 0) vec3_add(V(pv), V(pv), V(P + 0x100));
+    if (hero_view().word_2fc.as<uint32_t>() != 0 && moby_pvar_word2(hero_view().word_2fc.as<uint32_t>()) != 0) vec3_add(V(pv), V(pv), hero_view().vel.ref());
     V(agent + 0x10) = V(from);
     const uint32_t frame = ee_stack_alloc(0x40);
     const uint32_t sp = frame;
-    V(sp) = V(lwu(P + 0x2080) + 0x10);
+    V(sp) = V(hero_view().moby + 0x10);
     swc1(sp + 8, lwc1(from + 8));
-    if (segment_collide(sp, from, 0, lwu(P + 0x2080), 0) != 0) {
-        V(agent + 0x10) = V(OV(0x00173e60));
+    if (segment_collide(sp, from, 0, hero_view().moby, 0) != 0) {
+        V(agent + 0x10) = coll_hit_point();
         const float g = lwc1(0x0015ed70);
         const float len = g * u2f(0x41100000u) - g * u2f(0x3dcccccdu);
-        vec3_set_length(V(sp + 0x10), V(OV(0x00173e80)), len);
+        vec3_set_length(V(sp + 0x10), coll_hit_normal(), len);
         vec3_add(V(agent + 0x10), V(agent + 0x10), V(sp + 0x10));
-        vec3_reflect(V(pv), V(pv), V(OV(0x00173e80)));
+        vec3_reflect(V(pv), V(pv), coll_hit_normal());
         vec3_scale(V(pv), V(pv), u2f(0x3f19999au));
     }
     ee_stack_free(0x40);
@@ -125,9 +127,8 @@ void doom_agent_launch(uint32_t from, uint32_t agent, uint32_t vel) {
 void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
     const uint32_t frame = ee_stack_alloc(0x1a0);
     const uint32_t sp = frame;
-    const uint32_t cam = OV(0x00166c80);
     V(sp) = V(from_pos);
-    mat3_copy(M(sp + 0x10), M(cam));
+    mat3_copy(M(sp + 0x10), camera_view().view_matrices[0].ref());
     mat3_transpose(M(sp + 0x40), M(sp + 0x10));
     const uint32_t agent = lwu(pv + 0x50);
     if (agent == 0) {
@@ -137,12 +138,12 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
     const uint32_t apv = lwu(agent + 0x78);
     V(sp + 0x80) = Vec4{};
     swc1(sp + 0x80, 1.0f);
-    mat3_transform(V(sp + 0x80), V(sp + 0x80), M(P + 0x640));
+    mat3_transform(V(sp + 0x80), V(sp + 0x80), hero_view().mat_640.ref());
     const float lean = u2f(0xbeb953dfu);
-    swc1(sp, cos_vu(angle_add(lean, atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu));
-    swc1(sp + 4, sin_vu(angle_add(lean, atan2_f(lwc1(P + 0x670), lwc1(P + 0x674)))) * u2f(0x3f5be9fbu));
+    swc1(sp, cos_vu(angle_add(lean, atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu));
+    swc1(sp + 4, sin_vu(angle_add(lean, atan2_f(hero_view().mat_640.r3.x, hero_view().mat_640.r3.y))) * u2f(0x3f5be9fbu));
     sw(sp + 8, 0);
-    vec3_add(V(sp), V(sp), V(P + 0x80));
+    vec3_add(V(sp), V(sp), hero_view().pos.ref());
     swc1(sp + 8, lwc1(sp + 8) + u2f(0x3ec8198fu));
     (void)atan2_f(lwc1(sp + 0x80), lwc1(sp + 0x84));
     const bool strafe = advanced_camera_aim(lwu(PAD + 0x1a0));
@@ -150,11 +151,11 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
     vec3_add(V(sp + 0x90), V(sp + 0x90), V(sp));
     float f22 = 0.0f, f21 = 0.0f, f23 = 0.0f;
     bool aimed = false;
-    if (strafe && lbu(P + 0x20ac) == 0) {
+    if (strafe && hero_view().byte_20ac == 0) {
         V(sp + 0xa0) = Vec4{};
         swc1(sp + 0xa8, 1.0f);
         mat4_transform(V(sp + 0xa0), V(sp + 0xa0), M(sp + 0x40));
-        const uint32_t hero = lwu(P + 0x2080);
+        const uint32_t hero = hero_view().moby;
         (void)angle_sub(lwc1(hero + 0x48), atan2_f(lwc1(sp + 0xa0), lwc1(sp + 0xa4)));
         f22 = atan2_f(lwc1(sp + 0xa0), lwc1(sp + 0xa4));
         float pitch = atan2_f(vec2_length(V(sp + 0xa0)), lwc1(sp + 0xa8));
@@ -162,7 +163,7 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
         if (pitch < u2f(0xbfb2b8c2u)) pitch = u2f(0xbfb2b8c2u);
         const float rr = advanced_camera_aim(lwu(PAD + 0x1a0)) ? u2f(0x40600000u) : u2f(0x40200000u);
         vec_from_spherical_v(V(sp + 0xa0), rr, f22, pitch);
-        V(sp + 0xb0) = V(OV(0x00166dc0));
+        V(sp + 0xb0) = camera_view().position.ref();
         const float len = vec2_length(V(sp + 0xa0));
         const float slope = len == 0.0f ? fpu_div(lwc1(sp + 0xa8), u2f(0x3c23d70au)) : fpu_div(lwc1(sp + 0xa8), len);
         const float g70 = lwc1(0x0015ed70);
@@ -175,9 +176,9 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
             swc1(sp + 0xa0, cos_vu(f22) * f21);
             swc1(sp + 0xa4, sin_vu(f22) * f21);
             swc1(sp + 0xa8, f23);
-            vec3_add(V(sp + 0xc0), V(OV(0x00166dc0)), V(sp + 0xa0));
-            if (segment_collide_v(V(OV(0x00166dc0)), V(sp + 0xc0), 2, hand, nullptr) != 0 && lwu(OV(0x00173e40) + 0x18) != lwu(P + 0x2080)) {
-                V(sp + 0x90) = V(OV(0x00173e60));
+            vec3_add(V(sp + 0xc0), camera_view().position.ref(), V(sp + 0xa0));
+            if (segment_collide_v(camera_view().position.ref(), V(sp + 0xc0), 2, hand, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
+                V(sp + 0x90) = coll_hit_point();
                 aimed = true;
                 f22 = atan2_f(lwc1(sp + 0x90) - lwc1(sp), lwc1(sp + 0x94) - lwc1(sp + 4));
             }
@@ -185,11 +186,11 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
                 swc1(sp + 0x90, (cos_vu(f22) * f21) * u2f(0x40a00000u));
                 swc1(sp + 0x94, (sin_vu(f22) * f21) * u2f(0x40a00000u));
                 swc1(sp + 0x98, f23 * u2f(0x40a00000u));
-                vec3_add(V(sp + 0x90), V(sp + 0x90), V(OV(0x00166dc0)));
+                vec3_add(V(sp + 0x90), V(sp + 0x90), camera_view().position.ref());
             }
         }
     } else {
-        sw(0x0013fda0, 0);
+        hero_view().word_a50 = 0;
     }
     const float g = lwc1(0x0015ed70) * u2f(0x41100000u);
     const float range = strafe ? u2f(0x40600000u) : u2f(0x40200000u);
@@ -223,12 +224,12 @@ void doom_glove_update(uint32_t m) {
     } else {
         sw(pv + 0x50, 0);
     }
-    if (lw(P + 0x2084) == 1) hero_set_state(0x1e, 1);
+    if (hero_view().state == 1) hero_set_state(0x1e, 1);
     bool thrown = false;
-    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x54))) != 0 && lbu(P + 0x20ac) == 0) {
-        if (lbu(P + 0x20a8) != 0 && lw(P + 0x1bc) == frame_scale_i(0x11)) thrown = true;
-        if (!thrown && (lwu(0x0013cae4) & lwu(P + 0x10a0)) != 0 && lw(P + 0x2084) == 0x1e && sub_00233e98(-1) != 0) thrown = true;
-        if (!thrown && lw(P + 0x2084) == 0x23 && lw(P + 0x198) == frame_scale_i(0x10)) thrown = true;
+    if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x54))) != 0 && hero_view().byte_20ac == 0) {
+        if (hero_view().holds != 0 && hero_view().item_frames.as<int32_t>() == frame_scale_i(0x11)) thrown = true;
+        if (!thrown && (lwu(0x0013cae4) & hero_view().slots[0].button) != 0 && hero_view().state == 0x1e && sub_00233e98(-1) != 0) thrown = true;
+        if (!thrown && hero_view().state == 0x23 && hero_view().state_frames == frame_scale_i(0x10)) thrown = true;
         if (thrown) {
             hero_sound_start(0x1a, 0);
             sub_00233db8(-1, 1);
@@ -263,7 +264,7 @@ void doom_glove_update(uint32_t m) {
             sw(pv + 0x54, static_cast<uint32_t>(frame_scale_i(0x14)));
             break;
         case 4:
-            if (lw(P + 0x2084) != 0x23 && lbu(P + 0x20a8) == 0) sb(m + 0x20, 2);
+            if (hero_view().state != 0x23 && hero_view().holds == 0) sb(m + 0x20, 2);
             break;
         case 5:
             sb(m + 0x20, 6);

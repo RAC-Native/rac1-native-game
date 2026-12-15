@@ -1,6 +1,7 @@
 // The ship sequences' scene file: read from the disc through the stream system into the buffer
 // *(0x16c8bc), cut into blocks (0x60 frames each, 0x50 on PAL), a block decompressed into
 // *(0x16c8b8) and its mobys spawned / given their animation.
+#include <game/hero/hero.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/music_streams.h>
@@ -81,7 +82,7 @@ void scene_block_decode() {
             sh(m + 0x34, lhu(m + 0x34) | 6u);
             sb(m + 0x52, n);
             sw(m + 0x94, 0);
-            const uint32_t hero = lwu(0x0013f350 + 0x2080);
+            const uint32_t hero = hero_view().moby;
             if (hero != 0) sd(m + 0x38, ld(hero + 0x38));
             else sd(m + 0x38, uint64_t{0xe0e0e000u} << 22);
             if (lbu(lwu(m + 0x24) + 6) != 0) sb(m + 0x73, 0x18);
