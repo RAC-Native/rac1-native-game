@@ -1198,7 +1198,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         }
         if (mp_menu_left_asking()) {
             if (boot_active() || net_play_active()) mp_menu_left(false);
-            else if (game_mode == 0 && net_play_quiet_frames() > 20 && game_frame % 40 == 0) packet[0] &= static_cast<uint8_t>(~0x08);
+            else if (game_mode == 0 && net_play_quiet() && game_frame % 40 == 0) packet[0] &= static_cast<uint8_t>(~0x08);
         }
     }
     if (g_copy_code.exchange(false)) {
