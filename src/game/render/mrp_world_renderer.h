@@ -81,6 +81,10 @@ void mrp_world_program_kick(const uint8_t* data, uint32_t qwc);
 void mrp_world_after_chain(int win_w, int win_h, const gs::Viewport* vp, const gs::Gs& gs, float fb_w, float fb_h, uint64_t frame, const gs::DepthMap* depth);
 // orig: (host) the totals at the run's end
 void mrp_world_report();
+// orig: (host) whether the engine draws all of this frame's world, the game's scene of it not built (RAC1_NATIVE_LEAN); something of such a
+// frame was the game's to draw after all: the next ones' built
+bool mrp_world_lean();
+void mrp_world_lean_missed(const char* what);
 
 }  // namespace rac1
 

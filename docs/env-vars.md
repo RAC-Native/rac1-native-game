@@ -495,6 +495,8 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_NATIVE_LEAN` | 0; default: on with `RAC1_NATIVE_WORLD=draw` | Testing: 0 builds the game's own scene each frame (the world passes' chain captured, walked and made into triangles) even when the engine draws all of it, as before. Otherwise it is built only for what still needs it: ray tracing, point lights with shadows, a lighting the engine does not draw |
 | `RAC1_NATIVE_MIRRORS` | 0; default: on with `RAC1_NATIVE_WORLD=draw` | Testing: 0 leaves what the water mirrors (the planar view, the cube map) to the game's renderer, whose scene is built then |
 | `RAC1_VU7_RUN` | 0 / 1; default: 0 with `RAC1_NATIVE_WORLD=draw`, else 1 | Whether VU1 program 7 (the seas, the shadow meshes) still runs on the batches the MRP keeps and draws from their input. Its output is dropped either way |
+| `RAC1_FX_VU_RUN` | 1; default: off | Testing: the particles' VU1 program runs also in the frames whose particles the engine draws from their records |
+| `RAC1_FX_VU_CHECK` | 1 | Testing: that program runs as well, and the GS registers it leaves are compared with the ones the reader works out (`[fx vu check]`) |
 | `RAC1_VU1_COUNT` | 1; default: off | Testing: every 600 frames, the VU1 programs the chain's reader ran (code hash, start), how often, how long, and those not needed |
 | `RAC1_NATIVE_UI` | 0 / 1; default: on with `RAC1_NATIVE_WORLD=draw`, else off | rac-engine draws the HUD, the menus, their panels and the models in them (Vulkan; on its own, whatever `RAC1_NATIVE_WORLD` is). What it cannot draw is the game's, and said on standard output |
 | `RAC1_NATIVE_WORLD_WHY` | 1 | Testing: what changed when the engine reads the level again |

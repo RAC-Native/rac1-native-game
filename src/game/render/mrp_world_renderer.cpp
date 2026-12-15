@@ -5053,6 +5053,15 @@ bool lean_frame() {
 }
 std::atomic<bool> g_colours_kept = false;  // this frame's scene left them as they were (the game's point lights per pixel instead)
 int g_colours_level = -1;  // the level whose resident / tfrag colours were taken at least once (the colours held before: none) // this frame's casters outside the view made for the cascades too
+}  // namespace
+// orig: (host) see mrp_world_renderer.h
+bool mrp_world_lean() { return g_frame.lean; }
+// orig: (host) see mrp_world_renderer.h
+void mrp_world_lean_missed(const char* what) {
+    if (++g_lean_missed <= 8) std::printf("[native world] the game's drawing was asked for in a frame without it: %s\n", what);
+    g_lean_hold = 30;
+}
+namespace {
 // orig: (host) the casters' frame built with the static frame (its EE reads among the scene's captured inputs)
 void shadow_static_build() {
     ShadowCull c;

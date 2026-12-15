@@ -1077,6 +1077,19 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
     }
     F.slots = fx_sub ? g_slots_shadow : g_slots_real;
     F.cam = cam;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    // the particles the engine draws from their records: their program not run (RAC1_FX_VU_RUN=1: run all the same). As
+    // engine_effects will ask: one pass of them (and its stand-in for a wider view), none hidden for the host's own
+    static const bool runs = std::getenv("RAC1_FX_VU_RUN") != nullptr && std::atoi(std::getenv("RAC1_FX_VU_RUN")) != 0;
+    if (!runs && mrp_world_lean() && native_world::particles_certain() && (!mrp_lighting_active() || native_world::lights()) && g_ambient_particles == 0 && g_render_shade == 0 &&
+        vk::is_active() && !g_env_verify) {
+        const auto passes = [&](bool widened) {
+            return std::count_if(ranges.begin(), ranges.end(), [&](const MrpChainInput::Fx& r) { return r.kind == kMrpFxParticles && (r.sub != 0) == widened; });
+        };
+        if (passes(false) <= 1 && passes(true) <= 1)
+            for (MrpChainInput::Fx& r : ranges) r.engine = r.kind == kMrpFxParticles;
+    }
+#endif
     return !ranges.empty() || !vu7.empty();
 }
 
@@ -2240,7 +2253,7 @@ EngineEffects engine_effects(const std::vector<gs::Primitive>& prims, size_t fro
     const gs::Primitive* first = nullptr;
     for (size_t pi = from; pi < to; ++pi) {
         const gs::Primitive& p = prims[pi];
-        if (p.fx != kMrpFxParticles || p.sub == 2 || p.fx_id >= g_frame.notes.size() || (p.type != 3 && p.type != 6 && p.type != 1)) continue;
+        if (p.fx != kMrpFxParticles || p.sub == 2 || p.fx_id >= g_frame.notes.size() || (p.type != 3 && p.type != 6 && p.type != 1 && p.type != 10)) continue;
         if (first == nullptr) first = &p;
         else if (p.fx_id != first->fx_id || p.sub != first->sub) return e;
         if (g_ambient_particles > 0 && mrp_particles_hide_fx(kMrpFxParticles, p.st.tex0, p.type)) return e;
@@ -2458,9 +2471,15 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
             }
             continue;
         }
-        if (p.type != 3 && p.type != 6 && p.type != 1) continue;
+        if (p.type != 3 && p.type != 6 && p.type != 1 && p.type != 10) continue;
         if (p.fx_id >= g_frame.notes.size()) continue;
         const FrameNote& fn = g_frame.notes[p.fx_id];
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (p.type == 10) {  // (particles whose program did not run: the engine's, or not drawn this once)
+            if (!engines(p, fn, pi)) mrp_world_lean_missed("the particles");
+            continue;
+        }
+#endif
         const View& V = g_frame.views[fn.view];
         const gs::DrawState& st = p.st;
         // (the game's rain / snow, where our ambient particles replace it: not drawn - the game made it as ever)

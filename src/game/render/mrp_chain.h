@@ -59,6 +59,7 @@ struct MrpChainInput {
         uint8_t sub = 0;
         uint8_t kind = 1;
         uint32_t id = 0;
+        bool engine = false;  // the engine draws it from the game's records (particles): its programs not run, a type-10 primitive in its place
     };
     std::vector<Fx> fx;
     // VU1 program 7's ranges (the draw lists' callbacks): each start of the program whose code hashes to vu7_hash at 0xc / 0xe

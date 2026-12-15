@@ -2652,6 +2652,12 @@ bool effects_range(bool widened, EffectKind kind, uint32_t from, uint32_t to, Ef
 }
 
 // orig: (host) see world_adapter.h
+bool particles_certain() {
+    const LiveEffects& p = g_effects;
+    return effects_mode() == Mode::Draw && p.loaded && !p.failed && p.sum != 0 && p.unknown[0] == 0 && p.unknown[1] == 0;
+}
+
+// orig: (host) see world_adapter.h
 bool draw_effects(const EffectRange& range, int x, int y, int w, int h) {
     LiveEffects& p = g_effects;
     const int slot = static_cast<int>(evk::frame_index());

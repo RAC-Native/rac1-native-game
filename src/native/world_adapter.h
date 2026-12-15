@@ -110,6 +110,8 @@ struct EffectPrim {
     bool writes_z = false;
     const std::vector<uint32_t>* texels = nullptr;  // (alpha 0x80 = 1)
 };
+// orig: (host) whether the engine will have all of this frame's particles when they are drawn, as far as their records and textures say
+bool particles_certain();
 bool checking_effects();       // (=check, this frame)
 bool effects_are_the_games();  // (=check)
 void check_effects(EffectKind kind, const EffectRange& range, const std::vector<EffectPrim>& prims);

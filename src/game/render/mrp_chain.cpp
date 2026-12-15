@@ -162,6 +162,7 @@ struct Walk {
 thread_local bool t_moby_state = false;
 // (the program starting now is program 7's on a kept batch, whose run leaves nothing anybody reads: mrp_chain_program_unneeded)
 thread_local bool t_unneeded = false;
+constexpr uint64_t kParticlesHash = 0x901435981696d0d3ull;  // (particles_vu1.cpp)
 // RAC1_VU7_RUN: whether program 7 runs all the same on the batches kept (1, as before; the default without the engine's drawing) or
 // not (0, the default with RAC1_NATIVE_WORLD=draw)
 bool vu7_runs() {
@@ -327,6 +328,7 @@ public:
             ++(t_unneeded ? n.unneeded : n.runs);
             n.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - count_t0_).count();
         }
+        if (checking_) particles_checked();
         vu7_drop_ = t_unneeded = false;
         if (vu1_t0_ >= 0.0) rac1::prof::detail::part_add(rac1::prof::kPartChainVu1, rac1::prof::detail::part_now() - vu1_t0_);
         vu1_t0_ = -1.0;
@@ -347,6 +349,7 @@ private:
     bool sub_wide_ = false, sub_drop_ = false;
     uint8_t fx_now_ = 0;
     uint32_t fx_id_ = 0;
+    bool fx_engine_ = false;  // (MrpChainInput::Fx::engine)
     bool layer_now_ = false;
     uint8_t hud_now_ = 0;
     bool proj_now_ = false;
@@ -361,6 +364,7 @@ private:
         const MrpChainInput& in = *in_;
         fx_now_ = 0;
         fx_id_ = 0;
+        fx_engine_ = false;
         if (!in.fx.empty()) {
             auto it = std::upper_bound(in.fx.begin(), in.fx.end(), std::make_pair(sb, addr), [](const std::pair<uint8_t, uint32_t>& k, const MrpChainInput::Fx& r) {
                 return k.first != r.sub ? k.first < r.sub : k.second < r.first;
@@ -370,6 +374,7 @@ private:
                 if (it->sub == sb && addr >= it->first && addr <= it->last) {
                     fx_now_ = it->kind;
                     fx_id_ = it->id;
+                    fx_engine_ = it->engine;
                 }
             }
         }
@@ -415,6 +420,11 @@ private:
     void screen_transfer(uint32_t dbp);
     void screen_picture();
     void mscal(uint32_t code);
+    void particles(const VUState& st);
+    void particles_checked();
+    bool checking_ = false;  // (RAC1_FX_VU_CHECK)
+    uint64_t want_regs_[0x80] = {};
+    Vertex want_vertex_;
 };
 
 // orig: (host)
@@ -592,7 +602,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     if (static_cast<int>(queue_.size()) < need) return;
     // kept: not a kick of program 7's kept batch (the MRP draws the batch from its input), not a kick of a program run only for
     // its GS state, not an effect of a real range a substitute stood in for (the substitute's are drawn)
-    const bool keep = draw && type != 0 && !(vu_kick_ && (vu7_drop_ || kicks_dropped_)) && !(sub_drop_ && fx_now_ != 0);
+    const bool keep = draw && type != 0 && !(vu_kick_ && (vu7_drop_ || kicks_dropped_ || checking_)) && !(sub_drop_ && fx_now_ != 0);
     if (draw && type != 0 && vu_kick_ && kicks_dropped_) ++frame.dropped_3d;
     if (keep) {
         if (scr_prim_ >= 0) screen_picture();  // (the frame's picture put back before this primitive)
@@ -710,6 +720,7 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     if (vu1_counted()) count_t0_ = std::chrono::steady_clock::now();
     vu1_t0_ = rac1::prof::on() ? rac1::prof::detail::part_now() : -1.0;  // (the profiler's part: the VU1 programs)
     const MrpChainInput& in = *in_;
+    if (fx_engine_ && hash == kParticlesHash && start == 0x14) return particles(vu.st);
     if (!vu7_now_ || sub_drop_ || hash != in.vu7_hash || in.vu7_kind == 0 || (start != 0xc && start != 0xe)) return;
     const VUState& st = vu.st;
     auto q = [&st](uint32_t a) { return &st.mem[(a & 0x3ffu) << 4]; };
@@ -799,6 +810,83 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
         t_unneeded = true;
         if (field(tag, 46, 1) != 0) write_reg(0x00, field(tag, 47, 11));
     }
+}
+
+// A chunk of particles the engine draws: its place in the primitives' order (one type-10 primitive a range), and the GS registers its
+// kick would leave, which the 2D after it may draw with (particles_vu1.cpp: the chunk's layout, and the packets'). RAC1_FX_VU_CHECK=1
+// (testing): the program run as well, its registers compared with these, its primitives dropped
+// orig: (host)
+void Reader::particles(const VUState& st) {
+    static const bool check = std::getenv("RAC1_FX_VU_CHECK") != nullptr;
+    if (!sub_drop_ && (frame.prims.empty() || frame.prims.back().type != 10 || frame.prims.back().fx_id != fx_id_)) {
+        if (scr_prim_ >= 0) screen_picture();
+        Primitive p;
+        p.type = 10;
+        p.sub = sub_wide_ ? 1 : 0;
+        p.wide = sub_wide_;
+        p.fx = fx_now_;
+        p.fx_id = fx_id_;
+        frame.prims.push_back(std::move(p));
+    }
+    uint64_t before[0x80];
+    std::memcpy(before, regs, sizeof regs);
+    const Vertex vertex = cur_;
+    const uint32_t at = (static_cast<uint32_t>(st.vi[15]) + 0x200) & 0x3ff;
+    auto q = [&st](uint32_t a) { return &st.mem[(a & 0x3ffu) << 4]; };
+    const uint32_t count = r32(q(at + 2) + 12) & 0xffff;
+    VUVector word = st.vf[19], tex0 = st.vf[20];
+    for (uint32_t i = 0; i < count && i < 0x200;) {
+        const int kind = static_cast<int16_t>(r32(q(at + i) + 12) & 0xffff);
+        const bool line = kind == -1, streak = kind == -2;
+        const VUVector& tag = st.vf[line ? 17 : streak ? 18 : 16];
+        const uint64_t lo = tag.u[0] | static_cast<uint64_t>(tag.u[1]) << 32, names = tag.u[2] | static_cast<uint64_t>(tag.u[3]) << 32;
+        if (field(lo, 46, 1) != 0) write_reg(0x00, field(lo, 47, 11));
+        word.u[0] = line ? 0x44 : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(r32(q(at + i + (streak ? 5 : 2)) + 8) & 0xffff)));
+        const uint8_t* own = reinterpret_cast<const uint8_t*>(word.u);
+        uint32_t k = 0;  // (the packet's quadwords in turn, the positions left out)
+        const uint32_t nreg = field(lo, 60, 4) == 0 ? 16 : field(lo, 60, 4);
+        auto put = [&](const uint8_t* d) {
+            packed(d, field(names, static_cast<int>(4 * (k % nreg)), 4));
+            ++k;
+        };
+        put(own);
+        if (!line) {
+            std::memcpy(tex0.u, q(at + i + (streak ? 5 : 3)), 8);
+            put(reinterpret_cast<const uint8_t*>(tex0.u));
+        }
+        put(q(at + i + (streak ? 3 : 1)));
+        if (line) {
+            ++k, put(q(at + i + 3));
+        } else {
+            put(reinterpret_cast<const uint8_t*>(st.vf[21].u)), ++k;
+            put(reinterpret_cast<const uint8_t*>(st.vf[22].u)), ++k;
+            if (streak) put(q(at + i + 4));
+            put(reinterpret_cast<const uint8_t*>(st.vf[23].u)), ++k;
+            put(reinterpret_cast<const uint8_t*>(st.vf[24].u));
+        }
+        i += streak ? 6 : 4;
+    }
+    if (!check) {
+        t_unneeded = true;
+        return;
+    }
+    std::memcpy(want_regs_, regs, sizeof regs);
+    std::memcpy(regs, before, sizeof regs);
+    want_vertex_ = cur_, cur_ = vertex, checking_ = true;
+}
+
+// orig: (host)
+void Reader::particles_checked() {
+    static uint64_t chunks = 0, apart = 0;
+    checking_ = false;
+    bool same = std::memcmp(&cur_, &want_vertex_, sizeof cur_) == 0;
+    for (uint32_t r = 0; r < 0x80; ++r) {
+        if (regs[r] == want_regs_[r] || r == 0x04 || r == 0x05 || r == 0x0c || r == 0x0d) continue;
+        same = false;
+        if (apart < 20) std::printf("[fx vu check] register %02x: %016llx, the program's %016llx\n", r, static_cast<unsigned long long>(want_regs_[r]), static_cast<unsigned long long>(regs[r]));
+    }
+    apart += !same;
+    if (++chunks % 500 == 0) std::printf("[fx vu check] %llu chunks of particles, %llu with other registers\n", static_cast<unsigned long long>(chunks), static_cast<unsigned long long>(apart));
 }
 
 // The capture: the walk's tags and data copied in its order (the game's thread)
