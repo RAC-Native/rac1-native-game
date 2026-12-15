@@ -1841,3 +1841,12 @@ each) and did nothing.
   block (the fog, the water's when he is under) in place for the drawing of another player's view. `fog_of_view` now makes it from
   the player whose view is drawn, and player 1's again after it. The flag itself (0x167014) was already each player's own.
 
+### 25.1 What the proofs of 15/12 found
+
+- **The fog, proved.** Novalis, player 1 swimming under water, player 2's view drawn alone (`RAC1_MULTIHERO_VIEW=2`, as a guest's machine
+  draws it): before, player 2's picture above the water was blue with player 1's fog; now it has its own. The split screen never showed it.
+  The underwater view starts when the camera crosses the surface (`camera_ground_check`): a hero placed below it shows nothing.
+- **A guest stopped by the state's transfer.** One run of about fifteen: the frame drawn between the state applied and the guest's next update
+  read the world passes its own last update had noted, ranges of packet buffers that held the host's bytes by then (an address
+  out of memory on the world's worker). `guest_apply` forgets them; that frame's world is drawn from the chain. A resync takes the same way.
+  Rare, so the runs after the fix say only that it did not come back.
