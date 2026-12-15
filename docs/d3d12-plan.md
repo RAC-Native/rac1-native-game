@@ -6,6 +6,15 @@ written like [Vulkan](vulkan.md) and [Metal](metal.md).
 
 ## Progress
 
+**2026-12-15: in the shared engine.** `runtime/d3d12/` and the dispatcher are now the engine's `src/rac/vk/`; the paths below are the old
+ones. RAC1 keeps `tools/gen_d3d12_shaders.py` (what its own shaders need changed), the `RAC1_D3D12` option (AUTO, REQUIRED, OFF) and the
+start in `src/host/orig_main.cpp`. Checked again after the move, with the numbers: the engine's `docs/d3d12.md`, section 5. The window's
+picture has now been looked at (movies, title, play: as Vulkan's). Built without dxc, the game starts Vulkan and says why.
+
+Found on the way, not Direct3D 12's: at level 6 with Surface Detail on, OpenGL, Vulkan and Direct3D 12 all differ from each other by 3.6 to
+3.8 % of the pixels, a speckle on evenly coloured walls (a threshold in the shader falling on the walls' own value).
+
+
 - **M0 done.** `tools/gen_d3d12_shaders.py` takes every shader of `gen_vk_shaders.py` (44) to signed DXIL with DXC v1.9.2609
   (fetched by `toolchain.ps1`, pinned and checked), plus the layer's own blit shaders. The open points of §2:
   - **Ray queries:** SPIRV-Cross translates `GL_EXT_ray_query` to `RayQuery<>` as it is; only the RT variants' texture array
