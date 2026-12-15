@@ -1566,7 +1566,9 @@ bool menu_leave_hook() {
     }
     // (over the network too, 14/12: the host's game is saved, loaded and left by the host; a guest's Quit Game leaves it for him
     // alone: mp_menu_quit, before this)
+#ifdef RAC1_NET_LOBBY  // (a build without the network has no net_play.cpp)
     if (players_local_count() < 2 && net_play_active() && g.vendor_player >= 2) return false;
+#endif
     g.vendor_player = 0;
     upd_switch(1);
     constexpr OvConst<0x001b9cf0u> MS{};  // (the menu's state: what it puts back, player 1's)
