@@ -1042,7 +1042,8 @@ std::string value_text(Setting s) {
         case S_RENDERER: {  // (the choice; the renderer running when it is another: "Vulkan (OpenGL)"; auto: the one running, its value)
             static constexpr const char* NAMES[3] = {"OpenGL", "Vulkan", "DirectX 12"};
             if (!gs_.run_known || gs_.run_renderer == v) return NAMES[v];
-            return std::string(NAMES[v]) + " (" + NAMES[gs_.run_renderer] + ")";  // (why: the row's help, renderer_help)
+            static constexpr const char* SHORT[3] = {"OpenGL", "Vulkan", "DX12"};  // (two names beside the row's: the long one does not fit)
+            return std::string(SHORT[v]) + " (" + SHORT[gs_.run_renderer] + ")";  // (why: the row's help, renderer_help)
         }
 #endif
         case S_GPU: {

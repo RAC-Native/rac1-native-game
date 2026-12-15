@@ -119,7 +119,30 @@ if(WIN32)
     set(RAC1_D3D12 AUTO CACHE STRING "the Direct3D 12 renderer: AUTO (no shaders without dxc), REQUIRED (no dxc: an error) or OFF")
     set_property(CACHE RAC1_D3D12 PROPERTY STRINGS AUTO REQUIRED OFF)
     if(NOT RAC1_D3D12 STREQUAL "OFF")
-        set(RAC_KNOB_VK_D3D12 1)
+        # (what the layer and ImGui's DX12 backend use that an old MinGW-w64's headers have not: Ubuntu 24.04's, 11)
+        include(CheckCXXSourceCompiles)
+        check_cxx_source_compiles("
+            #include <windows.h>
+            #include <d3d12.h>
+            #include <dxgi1_6.h>
+            int main() {
+                PFN_D3D12_SERIALIZE_ROOT_SIGNATURE serialize = nullptr;
+                ID3D12GraphicsCommandList5* list = nullptr;
+                ID3D12DeviceRemovedExtendedData* dred = nullptr;
+                ID3D12InfoQueue* queue = nullptr;
+                IDXGIFactory6* factory = nullptr;
+                D3D12_FEATURE_DATA_D3D12_OPTIONS6 options = {};
+                D3D12_RAYTRACING_INSTANCE_DESC instance = {};
+                (void)serialize; (void)list; (void)dred; (void)queue; (void)factory; (void)options; (void)instance;
+                return D3D12_RAYTRACING_TIER_1_1 + D3D_SHADER_MODEL_6_6 + D3D12_SHADING_RATE_2X2;
+            }" RAC1_D3D12_HEADERS)
+        if(RAC1_D3D12_HEADERS)
+            set(RAC_KNOB_VK_D3D12 1)
+        elseif(RAC1_D3D12 STREQUAL "REQUIRED")
+            message(FATAL_ERROR "RAC1_D3D12=REQUIRED: this compiler's Direct3D 12 headers are too old (MinGW-w64 12 or later).")
+        else()
+            message(STATUS "Direct3D 12: this compiler's headers are too old - left out")
+        endif()
     endif()
 endif()
 set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")  # (the log's line when the GPU is lost)
