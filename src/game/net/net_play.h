@@ -84,6 +84,8 @@ void net_play_hold_host(uint64_t us);
 uint32_t net_play_quiet_frames();
 // true once when a game joined is over here (left, or the host is gone) and this machine's game goes on alone with what it has
 bool net_play_left();
+// why the last session ended by itself (rac::net::Reason), once; -1: it did not (this machine left)
+int net_play_end_reason();
 // free, joined: the level the host plays on, -1 not known (no word yet, or it is loading)
 int32_t net_play_host_level();
 // once per host frame, on the main thread: the network (while the game frames hold, nothing else pumps it)

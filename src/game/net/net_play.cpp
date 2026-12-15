@@ -335,6 +335,7 @@ struct Play {
 };
 Play g;
 std::atomic<bool> g_guest_over{false};  // (net_play_left)
+std::atomic<int> g_end_reason{-1};        // (net_play_end_reason)
 
 // docs/multiplayer-menus.md U2: a guest whose host is on another level goes there by itself. The host's answer names its
 // level: kMsgRetry at the start (the guest asks again once there), kMsgRefuse for a drop-in newcomer (the running game
@@ -770,6 +771,7 @@ void on_event(const SessionEvent& e) {
                 g.phase = Phase::kEnded;
                 break;
             }
+            g_end_reason = static_cast<int>(e.reason);
             g.message = (g.phase == Phase::kGuestSend || g.phase == Phase::kGuestWait) && e.reason == Reason::kKicked
                             ? std::string("the host removed this machine at the start: every machine must be on the host's level")
                             : std::string("the session ended: ") + reason_name(e.reason) + "; the game goes on offline";
@@ -1832,6 +1834,7 @@ int32_t net_play_host_level() {
     const PresenceEntry* const x = g.presence->find(kHostMember);
     return x != nullptr ? x->level : -1;
 }
+int net_play_end_reason() { return g_end_reason.exchange(-1); }
 bool net_play_left() {
     if (g_travel.level >= 0 || boot_active() || ee_thread_suspended()) return false;
     // (the host closed it, or the connection was lost: the play let go as by Leave; not for a change of mode, joined again)

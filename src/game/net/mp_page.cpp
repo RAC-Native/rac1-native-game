@@ -1191,8 +1191,18 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         if (net_play_left()) {
             sw(0x0013d384, 0);
             if (g_rejoin_at == 0) mp_menu_left(true);
-            if (lobby().lobby->state() == LobbyState::kEnded)  // (why, when it was not by this machine's Leave)
-                if (const char* why = txt_end(lobby().lobby->end())) g_banners.push_back({why, steady_ms() + 6000});
+            if (const int r = net_play_end_reason(); r >= 0 && g_rejoin_at == 0) {  // (not by this machine's Leave: why, and the lobby let go,
+                // whose ended session would be played again)
+                const Reason why = static_cast<Reason>(r);
+                g_banners.push_back({txt(why == Reason::kSessionClosed ? Txt::kEndClosed
+                                         : why == Reason::kKicked  ? Txt::kEndKicked
+                                         : why == Reason::kTimeout  ? Txt::kEndTimeout
+                                                                    : Txt::kEndOther),
+                                     steady_ms() + 6000});
+                Lobby& p = lobby();
+                p.lobby->leave(now_us());
+                p.rejoin = 0;
+            }
             std::printf("[mp] game frame %llu: the game joined is over: this machine goes on alone\n", game_frame);
             std::fflush(stdout);
         }
