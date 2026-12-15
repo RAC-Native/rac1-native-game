@@ -102,7 +102,7 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify skin)  # (skin: game/render/skins.h)
 # (testing: the debug menu's Online tab, src/_devtools/dev_net_lobby.h, over the engine's net module; that module is on
 # rac-engine's branch `net` only, so it needs -DRAC_ENGINE_DIR=<that checkout>. Off: the build is as without it)
 option(RAC1_NET_LOBBY "testing: the debug menu's Online tab (needs -DRAC_ENGINE_DIR at rac-engine's branch net)" OFF)

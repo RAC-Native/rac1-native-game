@@ -4172,6 +4172,14 @@ void players_frame_begin() {
 }
 
 bool players_on() { return g.on == 1; }
+int players_hero_number(uint32_t moby) {
+    if (moby == 0) return 0;
+    if (moby == lwu(OV(0x0015ffd8))) return 1;
+    if (g.on != 1) return 0;
+    for (const Player& p : g.ex)
+        if (p.moby == moby) return p.number;
+    return 0;
+}
 
 namespace {
 // the sim hash's parts (players_sim_hash): each part's hash, in the order of `names`
