@@ -3483,17 +3483,24 @@ int main(int argc, char** argv) {
                 {  // the MRP skips what only the GS / VU1 path needs: asked
                    // before the update, for a frame the MRP will draw (not the title, the level exit, a movie, the debug diffs)
                     int mw0 = 0, mh0 = 0;
-                    // (not on the Vendor's screens, game mode 5 once the picture is stored: their frames over it are drawn by the GS path;
+                    // (on the Vendor's screens, game mode 5 once the picture is stored, only when the engine draws: the reader then knows the
+                    // filter their mobys' kicks leave, MrpChainInput::moby_filter; RAC1_VENDOR_MOBY_SKIP=0: not there either;
                     // in the level exit only in the loading screen's flight, which the MRP draws: s_mrp_skip_flight)
                     // In the flight only the skinning and the host's walk of its chain tags (parts 1 and 8): the sub-mesh fill and the
                     // texture slots are cheap there and write the flight's class data, kept as they were. The game state is then the
                     // same but for the bytes only the GS / VU1 path reads: the scratchpad and the frame's packets during the flight,
                     // and after it the packet ring's parts that the next level's own skipped mobys leave unwritten (the flight's
                     // skinned vertices before, older bytes now) - RAMHASH differs in those pages only.
+#ifdef RAC1_HAS_NATIVE_WORLD
+                    static const bool s_vendor_skip = native_world::ui_wanted() && mrp_chain_wanted() && std::getenv("RAC1_MRP_CHAIN_CHECK") == nullptr &&
+                                                      (std::getenv("RAC1_VENDOR_MOBY_SKIP") == nullptr || std::atoi(std::getenv("RAC1_VENDOR_MOBY_SKIP")) != 0);
+#else
+                    static const bool s_vendor_skip = false;
+#endif
                     const bool skip_exit = !exiting || (s_mrp_skip_flight && level_exit_loading_screen());
                     g_moby_mrp_skip_parts = exiting ? s_mrp_skip_parts & 9u : s_mrp_skip_parts;
                     g_moby_mrp_skip = s_mrp_skip_mode != 0 && mrp_moby_ready() && !boot_active() && skip_exit && movie_hw_shown(mw0, mh0) == nullptr &&
-                                      (lw(OV(0x0015f5c4)) != 5 || (lw(OV(0x001ca4c8)) == 0 && !ee_thread_suspended()));
+                                      (lw(OV(0x0015f5c4)) != 5 || ((lw(OV(0x001ca4c8)) == 0 || s_vendor_skip) && !ee_thread_suspended()));
                     g_moby_mrp_skip_verify = g_moby_mrp_skip && s_mrp_skip_mode == 2;
                     // the MRP's drop shadows: the shadow pass's data captured on a frame the MRP draws (whatever the skipping; the boot's title loop too)
                     mrp_shadows_begin_frame(mrp_moby_ready() && (!boot_active() || boot_in_title()) && !exiting && movie_hw_shown(mw0, mh0) == nullptr);
@@ -3816,6 +3823,7 @@ int main(int argc, char** argv) {
                     // the MRP draws the mobys: their chain tags (UNPACK vertex data, DIRECT fade state) and the texture uploads
                     // 0x2555c0 built for the GS path are walked but not processed; the VU1's double buffer flips as before
                     moby_skips_note(start, end, &skips);  // (noted for the next frame, which may walk this chain again)
+                    ci.moby_filter = fd.vendor_pic;
                     if (std::getenv("RAC1_SKIP_DBG")) { std::fprintf(stderr, "[skipdbg] frame %llu chain %08x..%08x ranges:", static_cast<unsigned long long>(frame), start, end); for (auto& r : skips) { std::fprintf(stderr, " %08x-%08x(%zu:", r.first, r.last, r.mscals.size()); for (auto m : r.mscals) std::fprintf(stderr, "%x,", m); std::fprintf(stderr, ")"); } std::fprintf(stderr, "\n"); }
                 } else if (chain_runs && g_moby_skips_memo.start == start && g_moby_skips_memo.end == end && !g_moby_skips_memo.ranges.empty() &&
                            g_moby_skips_memo.hash == chain_bytes_hash(start, end)) {

@@ -44,6 +44,8 @@ struct MrpChainInput {
         bool dry = true;
     };
     std::vector<Skip> skips;
+    // the Vendor's screens with their mobys' ranges dry: after each the texture filter its last kick would leave, which the panels take
+    bool moby_filter = false;
     // the widened view's shadow chains (mrp_lod.h), each read before the real range [first, end) it stands for: the effects
     // (their 3D) from the substitute, the 2D from the real range (gs::Primitive::sub 1 / 2); the uploads and the GS state the
     // substitute changed put back before the real range

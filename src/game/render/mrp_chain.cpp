@@ -291,6 +291,8 @@ public:
                         if (dry) {
                             for (uint32_t m = 0; m < r.mscals; ++m) vu1::flip_buffers(vu_, vu_.next_pc);
                             frame.flips += r.mscals;
+                            // (as every moby kick leaves them: TEX1 linear near and far, its K far below 0, so level 0 for the 2D; CLAMP repeating)
+                            if (in.moby_filter && r.moby) regs[0x14] = 0x0000ff9200000120ull, regs[0x08] = 0;
                         }
                     }
                     if (dry) return;  // (its VIF codes and data not read)
