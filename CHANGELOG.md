@@ -5,6 +5,12 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Controls
+- **Options > Controls > Controller: choose which gamepad plays.** With two pads connected (an Xbox pad left on beside a
+  DualSense) the game merged them and could not be told to use one. Auto (the default) works as before; left / right pick one
+  connected pad, Cross waits for a press on the pad you want. Two pads of the same model are told apart. The choice is kept
+  (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
+
 ### Graphics
 - **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an
   external one. Automatic (the default) is the best one that works, as before. The choice is kept by name and UUID and takes
