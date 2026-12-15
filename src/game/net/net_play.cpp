@@ -42,6 +42,7 @@
 #include <rac/net/progress.h>
 #include <rac/net/state_sync.h>
 #include <game/hero/hero.h>
+#include <game/render/mrp_world_scene.h>
 #include <game/net/progress_map.h>
 #include <game/net/free_vendor.h>
 #include <runtime/kernel/ee_memory.h>
@@ -1524,6 +1525,9 @@ void guest_apply() {
     for (const std::vector<uint8_t>& b : g.blocks) applied += state_pages_apply(src, b.data(), b.size());
     g.blocks.clear();
     src.import();
+    // (the world passes this machine's last update noted name ranges of its own packet buffers, which now hold the host's bytes:
+    // forgotten until its next update, or a frame drawn before it read them as its own and stopped the game, 15/12)
+    mrpw::scene_begin_update();
     g.pages_moved = applied;
     if (applied != g.expect_pages) return fail("the state transfer is incomplete");
     if (state_hash() != g.expect_hash) return fail("the state after the transfer is not the host's (a module's state missing?)");
