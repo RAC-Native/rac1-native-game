@@ -2979,8 +2979,9 @@ bool draw_surfaces(const EffectRange& range, int x, int y, int w, int h) {
 // orig: (host) see world_adapter.h
 bool ui_wanted() {
     static const bool on = [] {
-        const char* e = std::getenv("RAC1_NATIVE_UI");
-        return e != nullptr && std::atoi(e) != 0;
+        const char* e = std::getenv("RAC1_NATIVE_UI");  // (unset: on with the engine's drawing of the world)
+        const char* w = std::getenv("RAC1_NATIVE_WORLD");
+        return e != nullptr ? std::atoi(e) != 0 : w != nullptr && std::strcmp(w, "draw") == 0;
     }();
     return on && evk::is_active();
 }

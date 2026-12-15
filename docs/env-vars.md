@@ -496,7 +496,7 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_NATIVE_MIRRORS` | 0; default: on with `RAC1_NATIVE_WORLD=draw` | Testing: 0 leaves what the water mirrors (the planar view, the cube map) to the game's renderer, whose scene is built then |
 | `RAC1_VU7_RUN` | 0 / 1; default: 0 with `RAC1_NATIVE_WORLD=draw`, else 1 | Whether VU1 program 7 (the seas, the shadow meshes) still runs on the batches the MRP keeps and draws from their input. Its output is dropped either way |
 | `RAC1_VU1_COUNT` | 1; default: off | Testing: every 600 frames, the VU1 programs the chain's reader ran (code hash, start), how often, how long, and those not needed |
-| `RAC1_NATIVE_UI` | 1; default: off | Experimental: rac-engine draws the HUD, the menus, their panels and the models in them (Vulkan; on its own, whatever `RAC1_NATIVE_WORLD` is). What it cannot draw is the game's, and said on standard output |
+| `RAC1_NATIVE_UI` | 0 / 1; default: on with `RAC1_NATIVE_WORLD=draw`, else off | rac-engine draws the HUD, the menus, their panels and the models in them (Vulkan; on its own, whatever `RAC1_NATIVE_WORLD` is). What it cannot draw is the game's, and said on standard output |
 | `RAC1_NATIVE_WORLD_WHY` | 1 | Testing: what changed when the engine reads the level again |
 | `RAC1_NATIVE_MOBY_ORDER` | 0 | Testing: the objects that mix with what is behind them from far to near, not in the game's order |
 | `RAC1_NATIVE_MOBY_LOG` | a frame | Testing: the state of the objects that mix, at that frame |
