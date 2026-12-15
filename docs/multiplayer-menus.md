@@ -626,27 +626,24 @@ the first build).
 
 ## 9. How to play multiplayer (from the game's menus)
 
-Build: rac1 on branch `claude/project-thread-hm1caj` with `-DRAC1_NET_LOBBY=ON` and rac-engine `net`. No debug tools
-needed. In the menus, Together is shown as **Co-op**.
+Build: rac1 on branch `local/split-screen` with `-DRAC1_NET_LOBBY=ON` and rac-engine `split-views`. No debug tools
+needed. Every machine needs the same build. The order of the menus is section 12's.
 
 **Host a game (online or on your network)**
-1. Main menu > **New Game** (slot, Original / Modern, graphics) or **Load Game** (the save) > **Multiplayer**.
-2. **Online** > **Host co-op** (one world, everything shared but health) or **Host free** (each player on any planet,
-   progress shared). The game starts and opens to friends as soon as you play.
-3. Your code: pause > **Options** > **Multiplayer** > **Players** (the help line shows it; on a local network no code is
-   needed, friends see your game in their list).
+1. Main menu > **Multiplayer** > **Online** > **Host**: **Co-op** (one world, everything shared but health) or **Free** (each
+   player on any planet, progress shared), and who may join (**Public** or **Friends only**).
+2. **New Game** or **Load Game** (the save you play), then the lobby: who is in, who is ready, the game's code.
+3. **Start** once everyone is ready: in co-op all begin together on your level. Friends can still join later.
 
 **Join a friend's game**
-1. Main menu > **Load Game** (the save whose player you bring) or **New Game** (a new player) > **Multiplayer** > **Online** >
-   **Join**.
-2. Pick the friend's game from the list (local network games, then your recent games), or **Code / IP** to type a code
-   or an address (keyboard).
-3. If you are not on the host's planet, your game travels there and joins by itself. In Co-op your hero appears beside
-   the host's.
+1. Main menu > **Multiplayer** > **Online** > **Join**: pick the game from the list, or type its code (the keyboard, or the
+   letters on the screen with a controller). You go straight to its lobby: there is no game or save to choose.
+2. **Ready**. When the host starts, your game goes to the host's planet by itself.
+3. When you leave, or the host ends the game, you are asked whether to keep the progress, and in which of your slots.
 
 **Play on one computer (split screen)**
-1. Main menu > **New Game** or **Load Game** > **Multiplayer** > **Local** > 2, 3 or 4 players; for 2 players choose **Side by side**, **Top/bottom** or
-   **Grid**. The game starts.
+1. Main menu > **Multiplayer** > **Local** > 2, 3 or 4 players; for 2 players choose **Side by side**, **Top/bottom** or
+   **Grid**. Then **New Game** or **Load Game**. The game starts.
 2. Devices: player 1 has the keyboard and every controller nobody else has; players 2-4 take the next free controllers.
    To change: pause > **Options** > **Multiplayer** > **Controllers**, Cross on a player, then press any button on that
    player's controller (or a key, for the keyboard). DualSense / DualShock 4 light up in the player's colour (1 blue,
@@ -658,7 +655,8 @@ needed. In the menus, Together is shown as **Co-op**.
 - Player names: RAC1_NET_NAME, else the system's user name, else this computer's name (so two machines differ).
 - The host: pause > Options > Multiplayer > **Off** (close to friends), **Co-op** / **Free** (switch mode: friends are
   carried over and join again by themselves), **Players** (Cross on a player removes them).
-- A friend: pause > Options > Multiplayer > **Leave** (your game goes on alone).
+- A friend: pause > Options > Multiplayer > **Leave**: the progress kept or not, then the main menu.
+- If two games part, the host gives its state again by itself: a short stop, and a notice on every screen (multi-hero-n.md 25).
 - Select (in the pause menu) opens the Multiplayer page with the details (state, ping, the join's progress); Circle
   closes it.
 
@@ -813,7 +811,7 @@ set of places used in turn, which frees enough for the new pages.
 
 L2 to L4 use the game's own pages only and come first.
 
-### 11.6 As written (2026-12-14, not proven in the game yet)
+### 11.6 As written (2026-12-14; proved in the game on 15 December: a loaded save, a new game of 19200 ticks, 0 desyncs)
 
 Where it differs from the design above:
 - **No gate in RAC1's start.** The engine's lobby stays a lobby until the host is in play. Start tells the guests (settings byte 6)
