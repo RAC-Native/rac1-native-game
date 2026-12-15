@@ -599,7 +599,8 @@ if(WIN32 AND NOT RAC1_NO_GENERATED)
     target_link_options(rac1-native PRIVATE -Wl,--stack,67108864)
     # the C++ runtime linked in (no MinGW DLLs beside the program); with FFmpeg, whose static libraries need
     # more than pkg-config lists, everything stays a DLL, and the DLLs it uses are copied beside the program
-    if(NOT RAC1_AVCODEC_FOUND)
+    # (a cross build with RAC1_WIN_PREFIX links its own static FFmpeg, the MPEG-2 decoder alone: nothing more is needed)
+    if(NOT RAC1_AVCODEC_FOUND OR (CMAKE_CROSSCOMPILING AND RAC1_WIN_PREFIX))
         target_link_options(rac1-native PRIVATE -static)
     else()
         get_filename_component(RAC1_COMPILER_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)

@@ -35,7 +35,12 @@ set(CMAKE_MODULE_LINKER_FLAGS_INIT "${_rac1_link}")
 
 set(CMAKE_FIND_ROOT_PATH /usr/${_rac1_mingw})
 # pkg-config (FFmpeg, optional) looks in the Windows libraries only, never in the Linux system's
+# (RAC1_WIN_PREFIX: a folder with a Windows FFmpeg of your own, its lib/pkgconfig searched first)
+set(RAC1_WIN_PREFIX "" CACHE PATH "A folder of Windows libraries (a static FFmpeg) for a cross build")
 set(ENV{PKG_CONFIG_LIBDIR} /usr/${_rac1_mingw}/lib/pkgconfig)
+if(RAC1_WIN_PREFIX)
+    set(ENV{PKG_CONFIG_LIBDIR} "${RAC1_WIN_PREFIX}/lib/pkgconfig:$ENV{PKG_CONFIG_LIBDIR}")
+endif()
 set(ENV{PKG_CONFIG_PATH} "")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
