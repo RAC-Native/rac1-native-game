@@ -115,7 +115,8 @@ void players_pads_presample();
 // player 2 is on
 bool players_on();
 // the player (1..4) whose hero `moby` (EE address) is now: moby 0 player 1's (in single player too), each extra
-// player's own moby its number; 0 for any other (the skins, game/render/skins.h)
+// player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
+// holds) that hero's; 0 for any other (the skins, game/render/skins.h)
 int players_hero_number(uint32_t moby);
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
 void players_frame_begin();
