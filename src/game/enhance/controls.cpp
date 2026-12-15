@@ -15,6 +15,7 @@
 //
 // EE RAM block CTL (0xf6000..0xf8000): the end of the Graphics page's block (graphics.cpp: up to
 // 0xf6000 used), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/controls.h>
 
 #include <game/enhance/advanced.h>
@@ -78,7 +79,7 @@ enum : int32_t { I_TITLE = 0, I_OPTIONS_HELP = 1, I_NAME = 2, I_VALUE = I_NAME +
 constexpr uint32_t STRING_SIZE[] = {0x40, 0x80, 0x40, 0x80, 0x200};  // title, Options help, names, values, help
 
 // %1 / %2: replaced (the font's '%' is a button glyph: never shown)
-constexpr const char* TEXTS[4][T_COUNT] = {
+constexpr const char* TEXTS[5][T_COUNT] = {
     {"Controls", "The buttons, keys and mouse that play the game, changed for each PS2 control",
      "Device", "Gamepad", "Keyboard / Mouse", "Invert Look", "Mouse Sensitivity", "Reset to Defaults", "Off", "On",
      "Cross", "Circle", "Square", "Triangle", "Start", "Select", "D-pad", "Left Stick", "Right Stick", "Next Weapon", "Previous Weapon",
@@ -145,8 +146,25 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      " Oppure muovi il mouse.", " 5 secondi senza nulla: annulla.", "su", "giu", "sinistra", "destra",
      "%1: %2.", " Scambiato con %1.", "Niente premuto: invariato.", "Controlli predefiniti per %1.",
      "Controller", "Auto", "Premi un tasto", "non collegato",
-     "Il gamepad che gioca. Sinistra / destra: Auto (ogni gamepad che usi) o uno. %1: premi un tasto su quello che vuoi.",
-     "Premi un tasto sul gamepad che deve giocare."},
+     "Usa sinistra e destra per scegliere il controller. Premi %1 per rilevarlo con un tasto.",
+     "Premi un tasto sul controller da usare."},
+    {"Commandes", "Configurer les commandes de jeu.",
+     "Appareil", "Manette", "Clavier / Souris", "Inverser la vue", "Sensibilite", "Retablir", "Non", "Oui",
+     "Croix", "Rond", "Carre", "Triangle", "Start", "Select", "Croix directionnelle", "Stick gauche", "Stick droit", "Arme suivante", "Arme precedente",
+     "Mode souris", "Direct", "Stick", "Visee",
+     "Direct fait tourner la camera. Stick simule le stick droit.",
+     "Vitesse de la souris en visee moderne.", "Objet suivant du menu rapide.", "Objet precedent du menu rapide.",
+     "Saut.", "Utiliser.", "Cle.", "Menu rapide.", "Vue subjective.", "Se baisser.", "Afficher le HUD.", "Pause.", "Carte.", "Mouvement.", "Camera.",
+     "Choisir les commandes a modifier.", "Aucune manette.",
+     "Appuie sur %1 puis sur le nouveau bouton.", "Appuie sur %1 puis sur la nouvelle touche.",
+     "Appuie sur %1 puis utilise un stick ou la croix.", "Appuie sur %1 puis indique les quatre directions.",
+     "Inverser la camera sur son axe vertical.", "Vitesse de la camera.", "Retablir les commandes de cet appareil.",
+     "Nouveau bouton pour %1.", "Nouvelle touche pour %1.", "Utilise un stick ou la croix pour %1.", "Touche pour %1 vers %2.",
+     " Ou bouge la souris.", " Annulation apres 5 secondes.", "le haut", "le bas", "la gauche", "la droite",
+     "%1 - %2.", " Echange avec %1.", "Aucun changement.", "Commandes de %1 retablies.",
+     "Manette", "Auto", "Appuie sur un bouton", "hors ligne",
+     "Gauche ou droite pour choisir une manette. %1 pour la choisir en appuyant sur un bouton.",
+     "Appuie sur un bouton de la manette voulue."},
 };
 
 // The PS2 controls' names (the host's remap rows) and what the game does with them (-1: no one action), the game font's
@@ -175,9 +193,10 @@ struct State {
     std::string msg;
 } cs_;
 
-// orig: (none) — enhancement: the language's texts (French in English for now, as graphics.cpp)
+// orig: (none) — enhancement: the language's texts
 const char* const* texts() {
     switch (lwu(0x0015ed88)) {
+        case 2: return TEXTS[4];
         case 3: return TEXTS[1];
         case 4: return TEXTS[2];
         case 5: return TEXTS[3];
@@ -489,4 +508,29 @@ bool controls_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
     return true;
 }
 
+
+// The section view uses the same host, rebinding lifecycle and row numbers
+// as the original scrolling widget. Never step a binding on a direction.
+namespace options_ui {
+static int control_row(int section, int i) {
+    if (section == 0) return R_CONTROLLER;
+    if (section == 3) return R_INVERT + i;
+    if (i == 0) return R_DEVICE;
+    return i > CONTROL_ROWS ? R_RESET : R_FIRST_CONTROL + i - 1;
+}
+std::string binding(int section, int i, int field) {
+    int r = control_row(section, i);
+    if (field == 0 && r >= R_FIRST_CONTROL + 4 && r <= R_FIRST_CONTROL + 7)
+        return control_name(r - R_FIRST_CONTROL, true).substr(0, 1);
+    return field == 0 ? row_name(r) : field == 1 ? row_value(r) : help_text(r);
+}
+void step(int section, int i, int dir, bool confirm) {
+    if (!confirm && section == 2 && i != 0) return;
+    row_step(control_row(section, i), dir, confirm);
+}
+bool poll() {
+    rebind_poll();
+    return cs_.waiting_row >= 0;
+}
+} // namespace options_ui
 }  // namespace rac1

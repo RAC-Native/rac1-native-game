@@ -1,3 +1,4 @@
+#include <game/enhance/options_ui.hpp>
 // The update notice and the main menu's "Updates" ("Aggiornamenti") page (see update_notice.h).
 // Not a port: everything here is new, written on top of the original's menu data so that the panels look
 // and behave like the game's own pages.
@@ -325,6 +326,7 @@ void update_menu_main_install() {
 
 // orig: (none) — enhancement: the Updates page's address (graphics_menu_back)
 uint32_t updates_page() { return U_PAGE; }
+int32_t options_ui::updates_text() { return U_TEXT_FIRST + I_U_TITLE; }
 
 // orig: (none) — enhancement: the root page's Updates button, its widget in slot 5 once installed (graphics_menu_back)
 uint32_t updates_root_widget() { return U_ROOT_WIDGET; }

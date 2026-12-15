@@ -90,6 +90,7 @@
 #include <atomic>
 #include <mutex>
 
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/session.h>
 #include <game/save/save_system.h>
 #include <game/enhance/section_world.h>
@@ -3537,6 +3538,7 @@ int main(int argc, char** argv) {
 #endif
             int fb_w = 1, fb_h = 1;
             if (!headless) glfwGetFramebufferSize(window, &fb_w, &fb_h);
+            rac1::options_ui::resize(headless ? win_w0 : fb_w, headless ? win_h0 : fb_h);
             // (testing: RAC1_GAME_THREAD=2 also in a deterministic headless run with RAC1_PIPELINE=1 - its RAM hashes against =0's)
             overlap = gt && pipeline && have_pend && steps > 0 && running && (!headless || realtime_test || gt_env >= 2) && !host_paused && !menu_open && !exiting &&
                       !boot_active() && !ee_thread_suspended() && fb_w > 0 && fb_h > 0 && !(headless && test_zero_fb(frame)) && pend.level == lw(0x0015ed84);
