@@ -1,6 +1,6 @@
 # Options and Controls on native/1.0
 
-The title and pause menus share the Options grid and the five Controls links. The current disc's list still owns every action. A visual index maps to its original 12-byte entry, keeping the help, picture and action indices in sync. The UI runs only with enhancements enabled.
+The title and pause menus share the Options grid and the five Controls links. The current disc's list still owns every action. A visual index maps to its original 12-byte entry, keeping the help, picture and action indices in sync. Enable Grid menus in Advanced on the title screen and restart. The default is off. To revert use Game Version. The setting is global (grid_menus, id 17), outside the save.
 
 ## Pages
 
@@ -22,7 +22,7 @@ Stock pages keep their 3D panel animation. When entering the new grid the menu s
 
 Build with `RAC1_UNIT_TESTS=ON` and run `ctest --test-dir build --output-on-failure`. The layout test checks containment, reachability and overlaps for 1 to 12 destinations across the whole margin range.
 
-For visual checks use private config and card directories. Headless checks require `RAC1_HEADLESS=1 RAC1_ADVANCED=1 RAC1_NO_MOVIES=1 RAC1_VIEW_MODE=2`. Set `RAC1_WINDOW` for each output size. These input scripts use the US data set, no mods, and the default title order.
+For visual checks use private config and card directories. Headless checks require `RAC1_HEADLESS=1 RAC1_ADVANCED=1 RAC1_NO_MOVIES=1 RAC1_VIEW_MODE=2`. Use `grid_menus 1` in the private preferences. Set `RAC1_WINDOW` for each output size. These input scripts use the US data set, no mods, and the default title order.
 
 | Path | Environment | Expected result |
 |---|---|---|

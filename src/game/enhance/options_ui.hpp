@@ -3,6 +3,7 @@
 #include <string>
 
 namespace rac1::options_ui {
+bool enabled();
 struct Box {
     int x, y, w, h;
 };

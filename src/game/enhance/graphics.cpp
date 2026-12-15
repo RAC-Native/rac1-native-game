@@ -1802,6 +1802,7 @@ void graphics_main_options_entries(uint32_t w) {
     const uint32_t gp = PAGE, ap = advanced_main_page();  // (Advanced: the global rows, when there are any)
     const struct { int32_t text; uint32_t page; } ours[] = {{TEXT_FIRST + T_DISPLAY_PAGE, DPAGE}, {TEXT_FIRST + T_GRAPHICS, gp}, {controls_title_text(), controls_page()}, {options_ui::gameplay_text(), options_ui::gameplay_page}, {advanced_title_text(), ap}, {options_ui::updates_text(), updates_page()}, {bug_fixes_title_text(), bug_fixes_page()}, {mods_title_text(), mods_page()}};
     for (const auto& o : ours) {
+        if (!options_ui::enabled() && (o.page == options_ui::gameplay_page || o.text == options_ui::updates_text())) continue;
         if (o.page == 0) continue;
         sh(d, static_cast<uint32_t>(o.text));
         sh(d + 2, 3);  // action 3: the page +4

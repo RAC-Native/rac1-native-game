@@ -229,7 +229,7 @@ static int transition(uint32_t ms) {
     return 0;
 }
 bool active(uint32_t ms) {
-    if (g_advanced_disabled) return false;
+    if (!enabled()) return false;
     uint32_t p = lwu(ms + 4);
     return custom(p) || transition(ms);
 }
@@ -542,7 +542,7 @@ void begin_projection(uint32_t ms) {
     if (lw(ms) == 1 && lw(ms + 0x14) == 7) projected = Layout{};
 }
 void remember(uint32_t ms, int x, int y, int w, int h) {
-    if (g_advanced_disabled || lw(ms) != 1 || lw(ms + 0x14) != 7 || !custom(lwu(ms + 8))) return;
+    if (!enabled() || lw(ms) != 1 || lw(ms + 0x14) != 7 || !custom(lwu(ms + 8))) return;
     if (w < 14 || h < 14 || x < 0 || x + w > 512 || y < 0 || y + h > lw(0x13e504)) return;
     projected.add({x, y - (lw(0x13e504) - 416) / 2, w, h});
 }
