@@ -1864,3 +1864,19 @@ each) and did nothing.
   read the world passes its own last update had noted, ranges of packet buffers that held the host's bytes by then (an address
   out of memory on the world's worker). `guest_apply` forgets them; that frame's world is drawn from the chain. A resync takes the same way.
   Rare, so the runs after the fix say only that it did not come back.
+
+## 26. Out of sync all the time between two computers (15 December)
+
+Daino's first game between two computers (a Linux host in a window, a Windows laptop at 3840 x 2160, free mode, a New Game):
+55 checks out of sync in 3300 ticks, each a state transfer. At the first check only `p2:166c80` (player 2's view block) differed.
+
+- **Cause found**: the host's picture widens the game's projection in the EE's memory (the window's shape, the field of view) and
+  puts it back before the next update. A state was served, and taken, with the widened one in place: the guest's own widening
+  then started from a value it did not know. Reproduced on one computer with the guest's field of view at 120 (40 checks out of
+  sync of 40, the same first part) and with its window wider (39).
+- **Fix**: `projection_home()` (net_play.cpp) puts the game's own back before the hashes, the serving and the taking.
+- **Runs** (2400 ticks or more, 0 out of sync): the field of view, the wide window, the laptop's settings, co-op, the pipeline and
+  the game's thread on, a New Game on Veldin in free mode.
+- **Not explained in full**: with the laptop's settings and the host's window alike in shape the old build stays in sync here, so
+  the two pictures of that evening differed in a way the logs do not name.
+- **For the runs to come**: the two machines of a net run never with the same display settings only.
