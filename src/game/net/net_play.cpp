@@ -118,6 +118,7 @@ enum : uint32_t {
                                          // now (a scene began meanwhile), everyone plays on as they are
 };
 constexpr uint16_t kEndingAction = 0x101;  // (a room's action, F8: the credits started at the tick; id the member who finished)
+static_assert(kMenuAction != 0x101 && kMenuAction != 0x102 && kMenuAction != kVendorAction);
 constexpr uint16_t kEndChoiceAction = 0x102;  // (a room's action, F8 part 2: the answer followed at the tick; id the answer)
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)

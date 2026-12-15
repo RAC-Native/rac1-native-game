@@ -177,6 +177,7 @@ bool room_menu_open(int player) {
     return true;
 }
 bool room_menu_on() { return g.player != 0; }
+bool room_menu_ready() { return g.player != 0 && !g.in && (g.open || !g.pads.empty()); }
 bool room_menu_in() { return g.in || g.starting; }
 bool room_menu_quit_taken() { return std::exchange(g.quit, false); }
 

@@ -4112,6 +4112,9 @@ int main(int argc, char** argv) {
             // and the frame's packets are the menu's: the update began in mode 3 (the frame Start opens the menu
             // in is the gameplay frame's chain: drawn as one, not as a menu frame - that was a frame of partial pictures)
             fd.menu_mode = lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            fd.menu_mode = fd.menu_mode || rac1::mp::room_menu_in();  // (its closing frame too: its memory has no world's chain)
+#endif
             fd.movie_pic = movie_hw_shown(fd.mw, fd.mh);
             // the boot (its own image): the host's level data is not loaded (the title's scene draws
             // its mobys through the original pass; its ties, shrubs and sky: see title_scene_draw)
@@ -5370,7 +5373,7 @@ int main(int argc, char** argv) {
         // (free mode: this machine's own pause menu over the world that goes on, room_menu.h: its updates on its copy of the
         // game's memory, which stays in place until its frame is drawn)
         bool room_menu = false;
-        if (rac1::mp::room_menu_on() && !ee_thread_suspended() && !exiting && !boot_active()) {
+        if (rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {  // (else the world's scene stays as its update left it)
             render_view_projection_undo();
             mrp_shadows_begin_frame(false);
             mrp_scene_begin_frame();

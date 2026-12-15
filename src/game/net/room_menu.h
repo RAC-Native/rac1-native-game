@@ -7,12 +7,13 @@
 
 namespace rac1::mp {
 
-constexpr uint16_t kMenuAction = 0x101;  // (net_play_room_action's kind: a word the menu changed; room_menu_apply)
+constexpr uint16_t kMenuAction = 0x103;  // (0x100 .. 0x102 are free_vendor.h's and net_play.cpp's; net_play_room_action's kind: a word the menu changed; room_menu_apply)
 
 // The menu of player `player` (this machine's) asked for; opened by the next room_menu_frame. False: not here (no such mode)
 bool room_menu_open(int player);
 // asked for or open
 bool room_menu_on();
+bool room_menu_ready();  // open, or its first pad is here: the next room_menu_frame runs it
 bool room_menu_in();     // its copy of the memory in place now (between room_menu_frame and _frame_end)
 // dropped, what it changed with it (a scene, the room's end)
 void room_menu_drop(const char* why);
