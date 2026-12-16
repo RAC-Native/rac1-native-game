@@ -114,6 +114,10 @@ void players_pad(uint8_t packet[6]);
 void players_pads_presample();
 // player 2 is on
 bool players_on();
+// the player (1..4) whose hero `moby` (EE address) is now: moby 0 player 1's (in single player too), each extra
+// player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
+// holds) that hero's; 0 for any other (the skins, game/render/skins.h)
+int players_hero_number(uint32_t moby);
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
 void players_frame_begin();
 // the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what
@@ -156,6 +160,9 @@ int players_boarder();
 // F5b (docs/multiplayer-modes.md 15.3): `f` run with player `number`'s context in place (1: player 1's, as it is), at a
 // frame boundary; the context put back after. The simulation's bytes only: the same on every machine that runs it alike
 void players_run_as(int number, const std::function<void()>& f);
+// a room's own menu (room_menu.h), in its copy of the memory: player `number`'s context (and its hero's moby record) written over
+// player 1's, the players' own state as it is
+void players_context_copy(int number);
 // F5b: player `number`'s hero stands at a Vendor (the test of game_frame.cpp: sub-state 9, state 0x32, its +0x15f0 moby
 // a Vendor's class 0x45 / 0x563 / 0x4da), read from its context (player 1's from memory)
 bool players_hero_at_vendor(int number);

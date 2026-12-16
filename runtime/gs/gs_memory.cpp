@@ -688,6 +688,15 @@ void LocalMemory::undo_restore() {
     vundo_.clear();
 }
 
+void LocalMemory::set_bytes(const std::vector<uint8_t>& b) {
+    constexpr size_t kPiece = 256;
+    for (size_t a = 0; a + kPiece <= vram_.size() && a + kPiece <= b.size(); a += kPiece) {
+        if (std::memcmp(&vram_[a], &b[a], kPiece) == 0) continue;
+        std::memcpy(&vram_[a], &b[a], kPiece);
+        note_change(static_cast<uint32_t>(a), static_cast<uint32_t>(kPiece));
+    }
+}
+
 bool LocalMemory::changed_since(uint64_t seq, uint32_t lo, uint32_t hi) const {
     if (seq < wr_floor_) return true;
     for (size_t i = wr_log_.size(); i-- > 0;) {

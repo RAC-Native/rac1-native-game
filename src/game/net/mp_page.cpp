@@ -7,6 +7,7 @@
 
 #include <GLFW/glfw3.h>
 #include "free_vendor.h"
+#include "room_menu.h"
 
 #include <imgui.h>
 #include <platform/platform.h>
@@ -290,6 +291,7 @@ void script_step(unsigned long long frames) {
         if (pr.action == "open") g_open = true;
         else if (pr.action == "close") g_open = false;
         else if (pr.action == "room-pause") room_pause_set(true, "script");
+        else if (pr.action == "room-menu") room_menu_open(net_play_status().my_player);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "vendor-open") vendor_set(true, "script");
         else if (pr.action == "vendor-close") vendor_set(false, "script");
@@ -1263,7 +1265,13 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool circle = (packet[1] & 0x20) == 0;
         const bool circle_pressed = circle && !g_circle_was;
         g_circle_was = circle;
-        if (in_room && game_mode == 0) {
+        if (room_menu_quit_taken()) do_close_or_leave();
+        if (room_menu_on() && (!in_room || game_mode != 0)) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
+        if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
+            room_menu_pad(packet);
+            packet[0] = packet[1] = 0xff;
+            packet[2] = packet[3] = packet[4] = packet[5] = 0x7f;
+        } else if (in_room && game_mode == 0) {
             if (circle_pressed && (g_vendor_open || g_room_pause)) {
                 if (g_vendor_open) vendor_set(false, "Circle");
                 else room_pause_set(false, "Circle");
@@ -1273,7 +1281,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
                 g_room_held = ~0u;  // (what is held when a page opens does nothing on it)
                 if (g_vendor_open) vendor_set(false, "Start");
                 else if (!g_room_pause && ps.my_player != 0 && players_hero_at_vendor(ps.my_player)) vendor_set(true, "Start at a Vendor");
-                else room_pause_set(!g_room_pause, "Start");
+                else if (g_room_pause || !room_menu_open(ps.my_player)) room_pause_set(!g_room_pause, "Start");
             }
             packet[0] |= 0x09;
         } else if (!in_room) {

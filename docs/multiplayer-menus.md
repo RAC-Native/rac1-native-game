@@ -855,3 +855,9 @@ Approved by Daino on 14 December, after his first test of the online menus: who 
   Save? page: Save game (the game's own Save page on the guest's own card, then the main menu) or Don't save. Before that page the
   autosave is switched off, as the slot it knows is the host's. A guest's Quit Game leaves the host's game for that guest alone.
 
+## 12. The modes' names (15 December)
+
+Daino, after the first game between two computers: free mode needs another name, and he did not find the independent one. It was
+only on the F4 page. The Host page now has three modes: **Co-op**, **Shared** (free mode: one progress, each on any planet) and
+**Separate** (independent: each his own game); in Italian Coop, Condivisa, Separata. Then the Public row. The pause menu keeps
+Off / Co-op / Shared. In the code and the logs the names stay `free` and `independent`.

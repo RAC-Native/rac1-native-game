@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace snd {
 class Player;
@@ -42,8 +43,11 @@ void snd989_stream_update(Snd989Streams* io);
 // scene (docs/multiplayer-modes.md 15.12). Any thread; the voices follow at the next update
 void snd989_dialog_gain(float gain);
 void snd989_stream_reset(Snd989Streams* io);
-// every stream stopped, the system kept up (the network's IOP reset)
-void snd989_stream_stop_all(Snd989Streams* io);
+// orig: (none) — host, network play (snd989_iop_net_reset): the streams playing and where each one is, appended to `out`; and
+// every stream stopped but those of such a state, which go on from there, the system kept up (an empty state: all stopped).
+// A mirror's stream already there plays on untouched
+void snd989_stream_net_state(Snd989Streams* io, std::vector<uint8_t>& out);
+void snd989_stream_net_restore(Snd989Streams* io, snd::Player& p, const uint8_t* state, size_t size);
 // (testing) the live streams as text, "group:sector" each ("p" when paused), in slot order
 std::string snd989_stream_describe(Snd989Streams* io);
 // orig: (host) testing, net play: each stream's handle, group, part, cursor, half and bytes played / copied, its end and

@@ -21,6 +21,7 @@
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#include <game/render/skins.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
@@ -201,6 +202,9 @@ struct Level {
     std::vector<mrp::Texture> textures;
     std::vector<int> tex_bucket, tex_layer;
     std::vector<Bucket> buckets;
+    // the skins' textures (skins.h): (skin slot << 32 | level texture) -> its bucket and layer, in buckets of their own after
+    // the level's (made at the load for every skin found: a player's hero draws its skin's in place of the level's)
+    std::unordered_map<uint64_t, std::pair<int, int>> skin_tex;
     std::vector<std::unique_ptr<mrp::MobyClass>> armor;  // armor/<k>_<s>.mrpm (the hero's classes, matched by vertex data)
     std::vector<int> armor_k, armor_s;                   // their armor file k, class s
     size_t level_textures = 0;  // the level's moby textures (textures.mrpt); the armors' after them, 2 per file
@@ -662,6 +666,7 @@ void import_classes(Level& L) {
 }
 
 void upload_buckets(Level& L, size_t first);
+void upload_skins(Level& L);
 
 // orig: (host) the import list changed during play (a session's class loaded or released): the new classes read and their
 // textures uploaded into arrays of their own, the released ones dropped; the level's own classes, textures and vertex data
@@ -740,6 +745,92 @@ void load_textures(Level& L) {
     L.tex_bucket.assign(L.textures.size(), -1);
     L.tex_layer.assign(L.textures.size(), 0);
     upload_buckets(L, 0);
+    upload_skins(L);
+}
+
+// orig: (none) — enhancement: the skins' textures (skins.h) for the level's and the armors' textures they change, each
+// skin's made from the texture as the level has it (level 0, the palette's colours: texture_mods' hash), uploaded into
+// texture arrays of their own by size. Nothing without skins
+void upload_skins(Level& L) {
+    L.skin_tex.clear();
+    if (!skins::on()) return;
+    auto csm1 = [](uint32_t i) { return ((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i; };
+    struct Made {
+        uint64_t key;
+        int texture;
+        std::shared_ptr<const skins::Texture> img;
+    };
+    std::vector<Made> made;
+    std::vector<uint32_t> px;
+    for (size_t i = 0; i < L.textures.size(); ++i) {
+        const mrp::Texture& t = L.textures[i];
+        if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
+        px.resize(static_cast<size_t>(t.width) * t.height);
+        for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
+        for (int slot = 0; slot < skins::count(); ++slot)
+            if (auto img = skins::texture(slot, t.width, t.height, px.data()))
+                made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(img)});
+    }
+    std::map<std::pair<uint32_t, uint32_t>, int> by_size;
+    for (const Made& m : made) {
+        auto [it, fresh] = by_size.insert({{m.img->w, m.img->h}, static_cast<int>(L.buckets.size())});
+        if (fresh) {
+            Bucket b;
+            b.w = m.img->w;
+            b.h = m.img->h;
+            L.buckets.push_back(b);
+        }
+        Bucket& b = L.buckets[static_cast<size_t>(it->second)];
+        L.skin_tex[m.key] = {it->second, static_cast<int>(b.textures.size())};
+        b.textures.push_back(m.texture);
+        b.levels = std::max<uint32_t>(b.levels, static_cast<uint32_t>(std::min<size_t>(m.img->mips.size(), 4)));
+    }
+    for (const auto& [size, bi] : by_size) {
+        Bucket& b = L.buckets[static_cast<size_t>(bi)];
+        b.levels = std::max(1u, b.levels);
+        const uint32_t layers = static_cast<uint32_t>(b.textures.size());
+        if (vk::is_active()) {
+            vk::create_image(b.w, b.h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, b.vk_tex,
+                             layers, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, b.levels);
+        } else {
+            glGenTextures(1, &b.tex);
+            rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &b.tex, "MRP mobys: skins' texture arrays");
+            glBindTexture(GL_TEXTURE_2D_ARRAY, b.tex);
+            for (uint32_t l = 0; l < b.levels; ++l)
+                glTexImage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLint>(l), GL_RGBA8, static_cast<GLsizei>(std::max(1u, b.w >> l)), static_cast<GLsizei>(std::max(1u, b.h >> l)),
+                             static_cast<GLsizei>(layers), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(b.levels) - 1);
+        }
+    }
+    for (const Made& m : made) {
+        const auto [bi, layer] = L.skin_tex[m.key];
+        Bucket& b = L.buckets[static_cast<size_t>(bi)];
+        if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, b.tex);
+        for (uint32_t l = 0; l < b.levels && l < m.img->mips.size(); ++l) {
+            const uint32_t w = std::max(1u, b.w >> l), h = std::max(1u, b.h >> l);
+            const std::vector<uint32_t>& lv = m.img->mips[l];
+            if (lv.size() != static_cast<size_t>(w) * h) continue;
+            if (vk::is_active())
+                vk::upload_image_2d(b.vk_tex, lv.data(), lv.size() * 4, 0, 0, static_cast<int>(w), static_cast<int>(h), 0, static_cast<uint32_t>(layer), l);
+            else
+                glTexSubImage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLint>(l), 0, 0, static_cast<GLint>(layer), static_cast<GLsizei>(w), static_cast<GLsizei>(h), 1, GL_RGBA,
+                                GL_UNSIGNED_BYTE, lv.data());
+        }
+    }
+    if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    if (!made.empty()) std::printf("[skins] level %d: %zu skin textures in %zu arrays\n", L.id, made.size(), by_size.size());
+}
+
+// orig: (none) — enhancement: a draw's texture swapped for the skin's when the moby is a hero wearing one (skins.h)
+inline void skin_swap(int skin_slot, PrimInfo& pi) {
+    if (skin_slot < 0 || pi.bucket < 0 || (pi.word & 1) != 0 || g_level.skin_tex.empty()) return;
+    const Bucket& b = g_level.buckets[static_cast<size_t>(pi.bucket)];
+    if (pi.layer >= b.textures.size()) return;
+    const auto it = g_level.skin_tex.find(static_cast<uint64_t>(skin_slot) << 32 | static_cast<uint32_t>(b.textures[pi.layer]));
+    if (it == g_level.skin_tex.end()) return;
+    pi.bucket = it->second.first;
+    pi.layer = static_cast<uint32_t>(it->second.second);
 }
 
 // orig: (host) the textures from `first` on put in texture arrays of their own (one per size: the buckets the draws bind) and
@@ -2200,6 +2291,7 @@ void build_frame() {
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
+        const int skin_slot = skins::on() ? skins::worn_slot(skins::hero_of(m.moby)) : -1;  // (a hero wearing a skin: skins.h)
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)
         struct Trim {
@@ -2376,6 +2468,7 @@ void build_frame() {
                 // packets drawn before (the kick program's A+D comes after its first vertices, e.g. Ratchet's packet 1)
                 PrimInfo pi = cur_tex;
                 if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) pi = pg.prims[static_cast<size_t>(run.prim)];
+                skin_swap(skin_slot, pi);
                 const uint32_t ci = static_cast<uint32_t>(F.cmds.size() / 4);
                 uint32_t word = pi.word;
                 // (testing, RAC1_MRP_MIP0=1: the textures whose big mip the frame did not upload, 0x199e80's slot 0: the

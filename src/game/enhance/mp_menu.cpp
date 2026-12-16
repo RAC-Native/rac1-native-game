@@ -83,7 +83,7 @@ enum : int32_t {
     I_DEV_KEYBOARD, I_DEV_AUTO, I_DEV_PRESS, I_KEEP_PLAYING, I_HOST_OPEN, I_HELP_KEEP, I_HELP_HOST_OPEN,
     I_PLAYERS_NET, I_HELP_PLAYERS_NET, I_EMPTY_SLOT, I_HELP_REMOVE, I_CODE_FMT, I_HOST, I_HELP_HOST,
     I_GAME, I_HELP_NEW, I_HELP_LOAD, I_KEEP, I_SAVE, I_DROP, I_HELP_SAVE, I_HELP_DROP,
-    I_FRIENDS_ONLY, I_PUBLIC, I_HELP_FRIENDS_ONLY, I_HELP_PUBLIC, I_HELP_NET,
+    I_FRIENDS_ONLY, I_PUBLIC, I_HELP_FRIENDS_ONLY, I_HELP_PUBLIC, I_HELP_NET, I_HOST_SEPARATE, I_HELP_HOST_SEPARATE,
     I_STATIC_COUNT,
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
     I_PDYN = I_DYN + static_cast<int32_t>(MAX_ENTRIES),  // (the Players page's rows, this machine's words: g_pdyn)
@@ -98,16 +98,16 @@ enum : int32_t {
 static_assert(TEXT_FIRST + I_COUNT <= 0x7a00, "the text ids end where the quick rings' begin");
 // per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
 constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
-    {"Multiplayer", "Open this game to friends, or close it", "Multiplayer", "Off", "Co-op", "Free", "Leave",
+    {"Multiplayer", "Open this game to friends, or close it", "Multiplayer", "Off", "Co-op", "Shared", "Leave",
      "Nobody can join. Players already here go on alone.",
      "Friends join this game: one world, everything shared but health.",
      "Friends join with their own game: progress shared, each on any planet.",
      "Leave the host's game: you choose whether to keep the progress. The others play on.",
      "Online", "Local", "Play with friends over the internet or the local network.",
      "Play together on this computer, the screen split.",
-     "Host co-op", "Host free", "Join",
+     "Co-op", "Shared", "Join",
      "Friends join this game. One world, everything shared but health.",
-     "Friends play your campaign with you, each on any planet.",
+     "One progress for everyone, but each on any planet they like.",
      "Join a friend's game: recent games, the local network, a code or an address.",
      "2 players", "3 players", "4 players", "Players on this computer, each with a controller or the keyboard.",
      "Split screen", "Side by side", "Top/bottom", "Grid",
@@ -120,17 +120,18 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Keep playing", "Game open", "Back to the game.", "Only the host opens or closes the game to friends.",
      "Players", "Who plays in this game, and the game's code.", "-", "Cross removes that player from the game.", "Code %s. ", "Host", "Make a game for your friends: the mode, then a new game or a save, then the lobby.",
      "Game", "A new game to play together.", "Go on together from one of your saves.", "Save?", "Save game", "Don't save", "Keep the progress in one of your own saves, then back to the main menu.", "Back to the main menu, keeping nothing.",
-     "Friends only", "Public", "A game you open is joined with its code. Cross: show it to everyone.", "A game you open is on the online list: anyone can join. Cross: friends only.", "A game open to everyone, from the online list."},
-    {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Coop", "Libre",
+     "Friends only", "Public", "A game you open is joined with its code. Cross: show it to everyone.", "A game you open is on the online list: anyone can join. Cross: friends only.", "A game open to everyone, from the online list.", "Separate",
+     "Each plays their own game with their own progress. You see who is on which planet."},
+    {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Coop", "Partagee",
      "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
      "Les amis rejoignent avec leur partie : progression partagee, chacun sur sa planete.",
      "Quitter la partie de l'hote : vous choisissez de garder ou non la progression. Les autres continuent.",
      "En ligne", "Local", "Jouer avec des amis sur internet ou le reseau local.",
      "Jouer ensemble sur cet ordinateur, ecran partage.",
-     "Hote coop", "Hote libre", "Rejoindre",
+     "Coop", "Partagee", "Rejoindre",
      "Les amis rejoignent cette partie. Un seul monde, tout partage sauf la sante.",
-     "Les amis jouent votre campagne avec vous, chacun sur sa planete.",
+     "Une seule progression pour tous, mais chacun sur la planete de son choix.",
      "Rejoindre la partie d'un ami : parties recentes, reseau local, code ou adresse.",
      "2 joueurs", "3 joueurs", "4 joueurs", "Joueurs sur cet ordinateur, chacun avec une manette ou le clavier.",
      "Ecran partage", "Cote a cote", "Haut/bas", "Grille",
@@ -143,17 +144,18 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Continuer", "Ouverte", "Retour au jeu.", "Seul l'hote ouvre ou ferme la partie aux amis.",
      "Joueurs", "Qui joue dans cette partie, et son code.", "-", "Croix retire ce joueur de la partie.", "Code %s. ", "Creer", "Creer une partie pour vos amis : le mode, puis nouvelle ou sauvegarde, puis le salon.",
      "Partie", "Une nouvelle partie a jouer ensemble.", "Continuer ensemble une de vos sauvegardes.", "Sauver ?", "Sauvegarder", "Ne pas sauver", "Garder la progression dans une de vos sauvegardes, puis retour au menu principal.", "Retour au menu principal sans rien garder.",
-     "Amis", "Publique", "On rejoint votre partie avec son code. Croix : la montrer a tous.", "Votre partie est dans la liste en ligne : tous peuvent la rejoindre. Croix : amis seulement.", "Une partie ouverte a tous, de la liste en ligne."},
-    {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Frei",
+     "Amis", "Publique", "On rejoint votre partie avec son code. Croix : la montrer a tous.", "Votre partie est dans la liste en ligne : tous peuvent la rejoindre. Croix : amis seulement.", "Une partie ouverte a tous, de la liste en ligne.", "Separee",
+     "Chacun joue sa partie avec sa progression. Vous voyez qui est sur quelle planete."},
+    {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Geteilt",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
      "Freunde treten mit ihrem Spiel bei: Fortschritt geteilt, jeder auf jedem Planeten.",
      "Das Spiel des Hosts verlassen: du entscheidest, ob der Fortschritt bleibt. Die anderen spielen weiter.",
      "Online", "Lokal", "Mit Freunden ueber das Internet oder das lokale Netz spielen.",
      "Zusammen an diesem Computer spielen, der Bildschirm geteilt.",
-     "Host Koop", "Host frei", "Beitreten",
+     "Koop", "Geteilt", "Beitreten",
      "Freunde treten diesem Spiel bei. Eine Welt, alles geteilt ausser Gesundheit.",
-     "Freunde spielen deine Kampagne mit, jeder auf jedem Planeten.",
+     "Ein Fortschritt fuer alle, aber jeder auf dem Planeten seiner Wahl.",
      "Dem Spiel eines Freundes beitreten: letzte Spiele, lokales Netz, Code oder Adresse.",
      "2 Spieler", "3 Spieler", "4 Spieler", "Spieler an diesem Computer, jeder mit Controller oder Tastatur.",
      "Geteilter Bildschirm", "Seitlich", "Oben/unten", "Raster",
@@ -166,17 +168,18 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Weiter", "Spiel offen", "Zurueck zum Spiel.", "Nur der Host oeffnet oder schliesst das Spiel fuer Freunde.",
      "Spieler", "Wer in diesem Spiel spielt, und sein Code.", "-", "Kreuz entfernt diesen Spieler aus dem Spiel.", "Code %s. ", "Erstellen", "Ein Spiel fuer Freunde: der Modus, dann neu oder ein Spielstand, dann die Lobby.",
      "Spiel", "Ein neues Spiel, zusammen gespielt.", "Einen deiner Spielstaende zusammen weiterspielen.", "Speichern?", "Speichern", "Verwerfen", "Den Fortschritt in einem eigenen Spielstand behalten, dann zum Hauptmenue.", "Zum Hauptmenue, ohne etwas zu behalten.",
-     "Nur Freunde", "Offen", "Deinem Spiel tritt man mit dem Code bei. Kreuz: allen zeigen.", "Dein Spiel steht in der Online-Liste: jeder kann beitreten. Kreuz: nur Freunde.", "Ein offenes Spiel aus der Online-Liste."},
-    {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Coop", "Libre",
+     "Nur Freunde", "Offen", "Deinem Spiel tritt man mit dem Code bei. Kreuz: allen zeigen.", "Dein Spiel steht in der Online-Liste: jeder kann beitreten. Kreuz: nur Freunde.", "Ein offenes Spiel aus der Online-Liste.", "Getrennt",
+     "Jeder spielt sein eigenes Spiel mit eigenem Stand. Ihr seht, wer auf welchem Planeten ist."},
+    {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Coop", "Compartida",
      "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
      "Los amigos se unen con su partida: progreso compartido, cada uno en cualquier planeta.",
      "Salir de la partida del anfitrion: eliges si guardar el progreso. Los demas siguen jugando.",
      "En linea", "Local", "Jugar con amigos por internet o la red local.",
      "Jugar juntos en este ordenador, con la pantalla dividida.",
-     "Crear coop", "Crear libre", "Unirse",
+     "Coop", "Compartida", "Unirse",
      "Los amigos se unen a esta partida. Un mundo, todo compartido menos la salud.",
-     "Los amigos juegan tu campana contigo, cada uno en cualquier planeta.",
+     "Un solo progreso para todos, pero cada uno en el planeta que quiera.",
      "Unirse a la partida de un amigo: recientes, red local, codigo o direccion.",
      "2 jugadores", "3 jugadores", "4 jugadores", "Jugadores en este ordenador, cada uno con un mando o el teclado.",
      "Pantalla dividida", "Lado a lado", "Arriba/abajo", "Cuadricula",
@@ -189,17 +192,18 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Seguir", "Abierta", "Volver al juego.", "Solo el anfitrion abre o cierra la partida a los amigos.",
      "Jugadores", "Quien juega en esta partida, y su codigo.", "-", "Equis quita a ese jugador de la partida.", "Codigo %s. ", "Crear", "Crea una partida para tus amigos: el modo, nueva o guardada, y luego la sala.",
      "Partida", "Una partida nueva para jugar juntos.", "Seguir juntos una de tus partidas guardadas.", "Guardar?", "Guardar", "No guardar", "Guarda el progreso en una de tus partidas y vuelve al menu principal.", "Vuelve al menu principal sin guardar nada.",
-     "Solo amigos", "Publica", "A tu partida se entra con su codigo. Equis: mostrarla a todos.", "Tu partida esta en la lista en linea: cualquiera puede entrar. Equis: solo amigos.", "Una partida abierta a todos, de la lista en linea."},
+     "Solo amigos", "Publica", "A tu partida se entra con su codigo. Equis: mostrarla a todos.", "Tu partida esta en la lista en linea: cualquiera puede entrar. Equis: solo amigos.", "Una partida abierta a todos, de la lista en linea.", "Separada",
+     "Cada uno juega su partida con su progreso. Veis quien esta en que planeta."},
     {"Multiplayer", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Coop",
-     "Libera", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
+     "Condivisa", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
      "Gli amici entrano con la loro partita: progressi condivisi, ognuno su qualsiasi pianeta.",
      "Esci dalla partita dell'host: scegli tu se tenere i progressi. Gli altri continuano.",
      "Online", "Locale", "Gioca con gli amici su internet o sulla rete locale.",
      "Giocate insieme su questo computer, a schermo diviso.",
-     "Host coop", "Host libera", "Entra",
+     "Coop", "Condivisa", "Entra",
      "Gli amici entrano in questa partita. Un mondo, tutto condiviso tranne la salute.",
-     "Gli amici giocano la tua campagna con te, ognuno su qualsiasi pianeta.",
+     "Progressi in comune, ma ognuno sul pianeta che vuole.",
      "Entra nella partita di un amico: recenti, rete locale, codice o indirizzo.",
      "2 giocatori", "3 giocatori", "4 giocatori", "Giocatori su questo computer, ognuno con un controller o la tastiera.",
      "Schermo diviso", "Affiancati", "Sopra/sotto", "Griglia",
@@ -212,7 +216,8 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Continua", "Aperta", "Torna al gioco.", "Solo l'host apre o chiude la partita agli amici.",
      "Giocatori", "Chi gioca in questa partita, e il suo codice.", "-", "Croce rimuove quel giocatore dalla partita.", "Codice %s. ", "Crea", "Crea una partita per gli amici: la modalita, poi nuova o salvata, poi la sala d'attesa.",
      "Partita", "Una nuova partita da giocare insieme.", "Continuate insieme un tuo salvataggio.", "Salvare?", "Salva", "Non salvare", "Tieni i progressi in uno dei tuoi salvataggi, poi torni al menu principale.", "Torni al menu principale senza tenere nulla.",
-     "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri e nella lista online: puo entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online."},
+     "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri e nella lista online: puo entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online.", "Separata",
+     "Ognuno gioca la sua partita con i suoi progressi. Vedete chi e su quale pianeta."},
 };
 
 // Each text's place: as long as its longest language, 16 bytes at least (they filled the block at 0xa0 each)
@@ -390,8 +395,9 @@ uint32_t g_online_home = 0;  // (the page that starts the game: the slot page it
 void host_entries(int32_t sel) {
     const int32_t listed = g_hooks.listed != nullptr ? g_hooks.listed(-1) : -1;
     const Entry o[] = {{I_HOST_TOGETHER, I_HELP_HOST_TOGETHER, page_at(P_GAME)}, {I_HOST_FREE, I_HELP_HOST_FREE, page_at(P_GAME)},
+                       {I_HOST_SEPARATE, I_HELP_HOST_SEPARATE, page_at(P_GAME)},
                        {listed == 1 ? I_PUBLIC : I_FRIENDS_ONLY, listed == 1 ? I_HELP_PUBLIC : I_HELP_FRIENDS_ONLY, 0}};
-    entries_make(P_HOST, o, listed >= 0 ? 3 : 2, sel);
+    entries_make(P_HOST, o, listed >= 0 ? 4 : 3, sel);
 }
 // orig: (none) — enhancement: the page New Game / Load Game: the root page's own two entries (their texts, actions and slot pages),
 // for a game played together; `parent` the page the mode was chosen on
@@ -733,7 +739,7 @@ uint32_t mp_menu_start_page(uint32_t home) {
     return page_at(P_LOBBY);
 }
 void mp_menu_lobby_open() {
-    std::printf("[mp] main menu: Host %s: the lobby\n", g_host_mode == 0 ? "together" : "free");
+    std::printf("[mp] main menu: Host %s: the lobby\n", g_host_mode == 0 ? "together" : g_host_mode == 1 ? "free" : "independent");
     g_hooks.title_host(g_host_mode);
     lobby_entries(true);
 }
@@ -900,17 +906,17 @@ bool mp_menu_choice(uint32_t w) {
             }
             break;
         case P_HOST:
-            if (sel == 2) {
+            if (sel == 3) {
                 const int32_t on = g_hooks.listed != nullptr && g_hooks.listed(-1) == 0 ? 1 : 0;
                 if (g_hooks.listed != nullptr) g_hooks.listed(on);
                 std::printf("[mp] main menu: a game opened here is %s\n", on != 0 ? "public" : "for friends only");
-                host_entries(2);
+                host_entries(3);
                 break;
             }
             g_for = 2;
-            g_host_mode = sel == 1 ? 1 : 0;
+            g_host_mode = sel;  // (0 co-op, 1 free, 2 independent: title_host)
             game_entries(page_at(P_HOST));
-            std::printf("[mp] main menu: Host %s chosen\n", g_host_mode == 0 ? "together" : "free");
+            std::printf("[mp] main menu: Host %s chosen\n", g_host_mode == 0 ? "together" : g_host_mode == 1 ? "free" : "independent");
             break;
         case P_JOIN:
             if (g_noted && sel == 0) break;  // (the note: nothing to choose)

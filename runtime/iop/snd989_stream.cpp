@@ -74,6 +74,7 @@ struct Stream {
     std::shared_ptr<snd::Voice> voice;
     std::vector<uint16_t> spu2;           // (host) a stereo stream's right channel: its SPU buffer and voice
     std::shared_ptr<snd::Voice> voice2;
+    bool reverb = false;  // (the play's flag 2)
 };
 
 }  // namespace
@@ -304,6 +305,33 @@ void stream_free(Stream& s, const char* why) {
     s.queue.clear();
 }
 
+// the SPU buffer filled from the cursor on, and its voice started (a stereo stream's two: each allocated once the one
+// before is submitted, its slot taken)
+// orig: (host) the IRX's 0xeacc
+void stream_start(snd::Player& p, Stream& s) {
+    s.channels = s.part_channels;
+    s.spu.assign(st().size / 2 / 2, 0);  // half the stream's buffer, in 16-bit words
+    if (s.channels == 2) s.spu2.assign(s.spu.size(), 0);
+    else s.spu2.clear();
+    fill_half(s, 0);
+    fill_half(s, 1);
+    s.half = 0;
+    for (int c = 0; c < s.channels; ++c) {
+        std::shared_ptr<snd::Voice>& v = c == 0 ? s.voice : s.voice2;
+        v = std::make_shared<snd::Voice>();
+        v->SetAsdr1(0x000f);  // the IRX's stream voices (0xa3d8 / 0xa430)
+        v->SetAsdr2(0x1fc0);
+        v->SetSample(c == 0 ? s.spu.data() : s.spu2.data());
+        v->SetReverb(s.reverb);           // (the record's 0x100: the voice's VMIXE, 0xef8c / 0x1372c)
+        p.AllocVoice(*v, s.group, 0x7f);  // (its SPU2 voice, 0xe948: the group's range; its core)
+        v->KeyOn();
+        if (c + 1 == s.channels) voice_apply(s);
+        std::shared_ptr<snd::Voice> submitted = v;
+        p.SubmitVoice(submitted);
+    }
+    s.started = true;  // the first buffer is in (host: at once)
+}
+
 // 0x2c: play / queue
 // orig: (host) the IRX's 0xeacc
 int32_t stream_play(snd::Player& p, const uint32_t* args) {
@@ -345,28 +373,8 @@ int32_t stream_play(snd::Player& p, const uint32_t* args) {
         s->handle = 0;
         return 0;
     }
-    s->channels = s->part_channels;
-    s->spu.assign(st().size / 2 / 2, 0);  // half the stream's buffer, in 16-bit words
-    if (s->channels == 2) s->spu2.assign(s->spu.size(), 0);
-    else s->spu2.clear();
-    fill_half(*s, 0);
-    fill_half(*s, 1);
-    s->half = 0;
-    // its voice (a stereo stream's two: each allocated once the one before is submitted, its slot taken)
-    for (int c = 0; c < s->channels; ++c) {
-        std::shared_ptr<snd::Voice>& v = c == 0 ? s->voice : s->voice2;
-        v = std::make_shared<snd::Voice>();
-        v->SetAsdr1(0x000f);  // the IRX's stream voices (0xa3d8 / 0xa430)
-        v->SetAsdr2(0x1fc0);
-        v->SetSample(c == 0 ? s->spu.data() : s->spu2.data());
-        v->SetReverb((flags & 2) != 0);  // (the record's 0x100: the voice's VMIXE, 0xef8c / 0x1372c)
-        p.AllocVoice(*v, group, 0x7f);   // (its SPU2 voice, 0xe948: the group's range; its core)
-        v->KeyOn();
-        if (c + 1 == s->channels) voice_apply(*s);
-        std::shared_ptr<snd::Voice> submitted = v;
-        p.SubmitVoice(submitted);
-    }
-    s->started = true;  // the first buffer is in (host: at once)
+    s->reverb = (flags & 2) != 0;
+    stream_start(p, *s);
     if (!quiet()) std::fprintf(stderr, "[989snd] stream %08x play: sector 0x%x vol %d pan %d group %d flags %x%s%s\n", s->handle, loc1, s->vol, s->pan, group,
                  flags, s->paused ? " (paused)" : "", s->channels == 2 ? " (stereo: two voices)" : "");
     return static_cast<int32_t>(s->handle);
@@ -564,15 +572,121 @@ void snd989_stream_reset(Snd989Streams* io) {
     st().up = false;
 }
 
-// The network's reset (snd989_iop_net_reset, Player::NetReset): every stream stopped and freed, the system left up with
-// as many free slots of the same buffer size (command 0x2a's), its status word kept. snd989_stream_reset (the IOP's stop)
-// takes the system down: a reset machine then answered no stream play (stream_play returns 0 while not up), and the
-// network's two heroes hung in the first scene's dialog line (docs/multi-hero.md 39)
-void snd989_stream_stop_all(Snd989Streams* io) {
+// (host, network play) the streams that play, for every machine to go on from the same place (snd989_iop_net_reset): the
+// music then plays on through a state transfer, which stopped it and had the game start its track again (Daino, 15/12).
+// Per stream: where its voice is in the data now (a whole ADPCM block), not the buffer's bytes. A stream in its last
+// buffer, or one that has just gone on to a queued part, is left out: it ends there, as before
+namespace {
+struct NetStream {
+    uint32_t index, handle, serial, flags;  // (1 paused, 2 paused by group, 4 reverb, 8 looped)
+    int32_t vol, pan, group;
+    uint32_t lsn, offset, cursor, queued;  // (then `queued` parts of 3 words)
+    uint32_t played_lo, played_hi, copied_lo, copied_hi;
+};
+static_assert(sizeof(NetStream) == 15 * 4);
+// where the voice is: the bytes of the stream's data before it, and those played of it by then (false: not told)
+bool stream_at(const Stream& s, uint32_t& cursor, uint64_t& played, uint64_t& copied) {
+    const uint32_t half_words = static_cast<uint32_t>(s.spu.size()) / 2;
+    if (s.handle == 0 || !s.voice || s.voice->Dead() || s.data_end || half_words == 0 || s.size < 16) return false;
+    const uint32_t nax = s.voice->GetNax(), half = half_words * 2;
+    if (nax >= half_words * 2) return false;
+    const int h = nax >= half_words ? 1 : 0;
+    const uint32_t in = (nax - static_cast<uint32_t>(h) * half_words) / 8 * 16;  // (in its half, whole blocks)
+    const bool turned = h != s.half;  // (into the other half since the last update, not filled behind it yet)
+    const uint32_t ahead = (turned ? half : 2 * half) - in;  // the bytes read ahead of the voice
+    if (s.cursor >= ahead) {
+        cursor = s.cursor - ahead;
+    } else {
+        if (!s.part.loop || s.copied < ahead) return false;
+        const uint32_t whole = s.size / 16 * 16;
+        cursor = static_cast<uint32_t>((uint64_t{s.cursor} + uint64_t{whole} * (ahead / whole + 1) - ahead) % whole);
+    }
+    played = s.played + (turned ? half : 0) + in;
+    copied = s.copied - ahead;
+    return true;
+}
+}  // namespace
+
+// orig: (none) — host, network play: see snd989_stream.h
+void snd989_stream_net_state(Snd989Streams* io, std::vector<uint8_t>& out) {
     Use use(io);
-    const size_t n = st().streams.size();
-    for (Stream& s : st().streams) stream_free(s, "net reset");
-    st().streams.assign(n, Stream{});
+    auto put = [&out](const void* p, size_t n) { out.insert(out.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
+    for (size_t i = 0; i < st().streams.size(); ++i) {
+        const Stream& s = st().streams[i];
+        uint32_t cursor = 0;
+        uint64_t played = 0, copied = 0;
+        if (!stream_at(s, cursor, played, copied)) continue;
+        const NetStream n{static_cast<uint32_t>(i), s.handle, s.serial,
+                          (s.paused ? 1u : 0u) | (s.group_paused ? 2u : 0u) | (s.reverb ? 4u : 0u) | (s.part.loop ? 8u : 0u),
+                          s.vol, s.pan, s.group, s.part.lsn, s.part.offset, cursor, static_cast<uint32_t>(s.queue.size()),
+                          static_cast<uint32_t>(played), static_cast<uint32_t>(played >> 32), static_cast<uint32_t>(copied),
+                          static_cast<uint32_t>(copied >> 32)};
+        put(&n, sizeof n);
+        for (const Part& q : s.queue) {
+            const uint32_t w[3] = {q.lsn, q.offset, q.loop ? 1u : 0u};
+            put(w, sizeof w);
+        }
+    }
+}
+
+// The network's reset (snd989_iop_net_reset, Player::NetReset): every stream stopped and freed but those of `state`, which
+// go on from their place; the system left up with as many slots of the same buffer size (command 0x2a's), its status word
+// kept. snd989_stream_reset (the IOP's stop) takes the system down: a reset machine then answered no stream play
+// (stream_play returns 0 while not up), and the network's two heroes hung in the first scene's dialog line
+// (docs/multi-hero.md 39)
+// orig: (none) — host, network play: see snd989_stream.h
+void snd989_stream_net_restore(Snd989Streams* io, snd::Player& p, const uint8_t* state, size_t size) {
+    Use use(io);
+    std::vector<bool> kept(st().streams.size(), false);
+    std::vector<std::pair<NetStream, std::deque<Part>>> in;
+    for (size_t at = 0; at + sizeof(NetStream) <= size;) {
+        NetStream n;
+        std::memcpy(&n, state + at, sizeof n);
+        at += sizeof n;
+        if (n.queued > (size - at) / 12) break;
+        std::deque<Part> queue;
+        for (uint32_t q = 0; q < n.queued; ++q, at += 12) {
+            uint32_t w[3];
+            std::memcpy(w, state + at, sizeof w);
+            queue.push_back({w[0], w[1], w[2] != 0});
+        }
+        if (n.index >= st().streams.size()) continue;
+        // (what is heard, the mirror: the same track at the same place, within a second, just plays on)
+        const Stream& s = st().streams[n.index];
+        uint32_t cursor = 0;
+        uint64_t played = 0, copied = 0;
+        if (quiet() && s.handle == n.handle && s.part.lsn == n.lsn && s.part.offset == n.offset && stream_at(s, cursor, played, copied)) {
+            const uint32_t apart = cursor > n.cursor ? cursor - n.cursor : n.cursor - cursor;
+            kept[n.index] = apart / 16 * 28 <= s.rate;
+        }
+        in.emplace_back(n, std::move(queue));
+    }
+    for (size_t i = 0; i < st().streams.size(); ++i) {
+        if (kept[i]) continue;
+        stream_free(st().streams[i], "net reset");
+        st().streams[i] = Stream{};
+    }
+    for (auto& [n, queue] : in) {
+        Stream& s = st().streams[n.index];
+        s.vol = n.vol, s.pan = n.pan, s.group = n.group;
+        s.paused = (n.flags & 1) != 0, s.group_paused = (n.flags & 2) != 0;
+        s.queue = std::move(queue);
+        if (kept[n.index]) {
+            voice_apply(s);
+            continue;
+        }
+        s.handle = n.handle, s.serial = static_cast<uint16_t>(n.serial), s.reverb = (n.flags & 4) != 0;
+        if (!part_open(s, {n.lsn, n.offset, (n.flags & 8) != 0})) {
+            s.handle = 0;
+            s.queue.clear();
+            continue;
+        }
+        s.cursor = n.cursor;
+        s.played = uint64_t{n.played_hi} << 32 | n.played_lo;
+        s.copied = uint64_t{n.copied_hi} << 32 | n.copied_lo;
+        stream_start(p, s);
+        if (!quiet()) std::fprintf(stderr, "[989snd] stream %08x goes on from byte %u of %u (net reset)\n", s.handle, n.cursor, s.size);
+    }
 }
 
 // (testing) the streams playing, as text: "group:sector[p]" per live stream (p: paused), in slot order

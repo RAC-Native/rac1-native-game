@@ -74,6 +74,9 @@ public:
     // the real range it stands for: its uploads must not reach the real range's textures)
     void undo_begin();
     void undo_restore();
+    // (host) the memory's bytes as they were (a room's own pause menu drawn over the world's textures, put back as it closes)
+    std::vector<uint8_t> bytes() const { return vram_; }
+    void set_bytes(const std::vector<uint8_t>& b);
     void undo_end() { vundo_on_ = false; }  // (the writes no longer kept, those kept not put back)
 
     // (host) the upload memo (RAC1_PERF_UPLOAD_MEMO, transfer_data): pieces skipped whole / written; with =2 every piece is written and

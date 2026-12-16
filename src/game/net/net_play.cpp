@@ -43,8 +43,11 @@
 #include <rac/net/state_sync.h>
 #include <game/hero/hero.h>
 #include <game/render/mrp_world_scene.h>
+#include <game/render/render_view.h>  // (render_view_projection_undo)
 #include <game/net/progress_map.h>
+#include <game/render/skins.h>
 #include <game/net/free_vendor.h>
+#include <game/net/room_menu.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
@@ -116,6 +119,7 @@ enum : uint32_t {
                                          // now (a scene began meanwhile), everyone plays on as they are
 };
 constexpr uint16_t kEndingAction = 0x101;  // (a room's action, F8: the credits started at the tick; id the member who finished)
+static_assert(kMenuAction != 0x101 && kMenuAction != 0x102 && kMenuAction != kVendorAction);
 constexpr uint16_t kEndChoiceAction = 0x102;  // (a room's action, F8 part 2: the answer followed at the tick; id the answer)
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
@@ -700,7 +704,9 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&ev.kind, e.data.data(), 2);
                 std::memcpy(&ev.id, e.data.data() + 2, 4);
                 std::memcpy(&ev.value, e.data.data() + 6, 8);
-                if (ev.kind >= 0x100 && static_cast<int>(ev.id >> 16) == member_player(e.member)) g.actions.push_back(ev);  // (its own player's only)
+                const int own = member_player(e.member);
+                const int of = static_cast<int>(ev.kind == kMenuAction ? ev.value >> 32 : ev.id >> 16);
+                if (ev.kind >= 0x100 && (of == own || (ev.kind == kMenuAction && of == 0))) g.actions.push_back(ev);  // (its own player's only)
             } else if (e.type == kMsgResyncOff && !lead() && from_lead(e)) {
                 if (g.phase == Phase::kGuestWait && g.last_tick >= 0) g.phase = Phase::kPlaying;
                 g.resync_tick = -1;
@@ -1012,7 +1018,17 @@ int member_player(uint32_t member) {
     return 0;
 }
 
+// The state goes over before the frame's own render_view_projection_undo (orig_main.cpp): until it, this machine's drawing
+// has the projection widened for its window in EE memory. A host served its widened one, and a guest whose own widened bytes
+// were others (another place in the fog, another window) then left them in place, for good: its players' view blocks parted
+// from the first tick, again after every resync (Linux host and Windows laptop, 15/12: multi-hero-n.md 26). So the game's
+// own projection first, on both sides, before the pages are hashed, served and taken
+void projection_home() {
+    if (const size_t n = render_view_projection_undo(); n != 0)
+        std::printf("[net] game frame %llu: the game's own projection back before the state goes over (%zu runs)\n", g.game_frame, n);
+}
 void guest_send_hashes() {
+    projection_home();
     std::vector<uint8_t> body(4);
     const uint32_t level = boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord);  // (the title: in no game, U2)
     std::memcpy(body.data(), &level, 4);
@@ -1222,6 +1238,7 @@ struct Serving {
     std::vector<uint8_t> sound, card, parts, heroes;
 };
 Serving serving_now() {
+    projection_home();
     // (the EE's timer 1 is the host program's, not EE memory: it counts the vsyncs since the main loop's last reset,
     // and overlay_frame adds it to 0x15ed40 and makes the frame's length 0x15f5d4 of it. Not sent with the state, so
     // the host and its guest set it alike at the state's frame boundary (enter_playing): run s3 control on c76c345
@@ -1517,6 +1534,7 @@ bool resync_step() {
 
 // the guest, at a frame boundary: the host's pages written, the modules' state taken from them, checked
 void guest_apply() {
+    projection_home();  // (a held frame drawn since the hashes widened it again)
     // (a chain walk still running on the renderer's worker reads EE memory: waited for before the pages change; a late
     // guest's hung in particles_vu1 over a half-written particle list, multi-hero-n.md 14.3)
     rac1::gs::memory_join();
@@ -2129,6 +2147,8 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
                             static_cast<int32_t>(x.value), game_frame);
+        } else if (x.kind == kMenuAction) {
+            room_menu_apply(x.id, x.value, game_frame);
         } else if (x.kind < 0x100) {
             progress_map_apply(x.kind, x.id, x.value, game_frame, "a progress event, at the room's tick");
         }
@@ -2196,12 +2216,34 @@ void room_step(unsigned long long game_frame) {
                                 "; directory:" + seen);
 }
 
+namespace {
+// the skins' view of the session (skins.h, rac-engine docs/skins.md S3): whose look each hero wears now. Cosmetic
+void skins_frame() {
+    if (!skins::on()) return;
+    if (g.session == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return skins::session_frame(nullptr);
+    skins::SessionView v;
+    v.seed = g.session->seed();
+    for (const SessionPlayer& p : g.session->roster().players) {
+        if (p.slot >= 4) continue;
+        v.looks[p.slot] = p.look;
+        if (g.phase == Phase::kPlaying) {
+            const int hero = hero_of_slot(p.slot);
+            if (hero >= 1 && hero <= 4) v.hero_slot[static_cast<size_t>(hero - 1)] = p.slot;
+        } else if (p.member == g.session->member() && p.local_index == 0) {
+            v.hero_slot[0] = p.slot;  // (alone in its own game: the host waiting, free mode outside a room)
+        }
+    }
+    skins::session_frame(&v);
+}
+}  // namespace
+
 bool net_game_frame(unsigned long long game_frame) {
     players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
     g_quiet_frames = net_play_quiet() ? g_quiet_frames + 1 : 0;
     if (g_auto_frame != nullptr && !g_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
+    skins_frame();
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
         log_phase(game_frame);
         if (g.advanced_taken) {  // (the session over, its host gone or this machine left: its own Advanced settings again, here

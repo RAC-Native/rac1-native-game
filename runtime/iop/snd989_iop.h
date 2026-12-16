@@ -58,8 +58,9 @@ std::string snd989_iop_net_trace_take();
 // that came to the same EE memory by different paths (a guest that loaded its own save) then read different answers.
 // - snd989_iop_net_table: the game's IOP's banks (handle, its bytes' hash) and its next bank handle, from the host.
 // - snd989_iop_net_reset: on every machine at the same frame (the host after the transfer, the guest after applying it):
-//   the banks of the table taken under its handles (found by their bytes; the others unloaded), every sound, voice and
-//   stream stopped, the handles and the clocks from their start, the driver's random numbers from srand(1); the mirror
+//   the banks of the table taken under its handles (found by their bytes; the others unloaded), every sound and voice
+//   stopped, the streams (the music) going on from where the host's are, the handles and the clocks from their start, the
+//   driver's random numbers from srand(1); the mirror
 //   the same by its record. Empty when done, else why not (a bank of the host's not loaded here).
 std::vector<uint8_t> snd989_iop_net_table();
 std::string snd989_iop_net_reset(const std::vector<uint8_t>& table);
@@ -73,6 +74,12 @@ std::string snd989_iop_net_reset(const std::vector<uint8_t>& table);
 //   snd989_host_play_sent for each one, in order; the game's IOP gives the place to the sound that command starts
 //   (checked by its bank and sound).
 void snd989_host_place(uint32_t handle, int mode, int pan);
+// Host: the commands of a room's own pause menu (src/game/net/room_menu.h), while `on`: the world goes on on every machine and
+// the game's IOP is part of it, so they leave it as it is. A sound is played by the mirror alone (heard here, its handle one
+// of the menu's), a disc read is done, what would pause, stop or change the world's sounds is dropped.
+void snd989_menu_commands(bool on);
+// Host: this machine's own volume of a group of sounds, as a part of the session's (1: the same): the mirror's only
+void snd989_own_volume(uint32_t group, float part);
 // Host: a sound bank of the host's own (a 989snd file, as the game's: a level mod's sounds.bnk, src/game/enhance/mod_code.cpp)
 // handed to the game's IOP (and the mirror, by its record): its handle (as the game's banks', for the play command's sound
 // definitions), 0 when it is not a bank; and unloaded (its sounds stopped)
