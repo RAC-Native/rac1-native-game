@@ -32,7 +32,7 @@ std::atomic<bool> g_dump{false};
 std::atomic<int> g_on{-1};  // -1: not decided yet
 std::set<uint64_t> g_dumped;
 std::atomic<size_t> g_replaced{0};
-std::set<uint64_t> g_replaced_seen;
+std::set<uint64_t> g_replaced_seen, g_generated;
 constexpr size_t kMaxDumps = 20000;  // (a guard: a screen that makes new pictures every frame)
 
 // orig: (none) — enhancement: "0123456789abcdef.png" (any case) to its hash; false for other names
@@ -67,14 +67,14 @@ void index_pngs() {
     if (g_details) {
         for (const auto& entry : mods_files("detail/textures")) {
             uint64_t h = 0;
-            if (name_hash(entry.second.filename().string(), h)) g_pngs.emplace(h, entry.second);
+            if (name_hash(entry.second.filename().string(), h) && g_pngs.emplace(h, entry.second).second) g_generated.insert(h);
         }
     }
     if (!g_pngs.empty()) std::printf("[mods] %zu replacement textures\n", g_pngs.size());
 }
 
 // orig: (none) — enhancement: a PNG decoded to RGBA with the GS's alpha (0..255 -> 0..0x80), its mip chain made
-std::shared_ptr<const Image> load(const std::filesystem::path& path) {
+std::shared_ptr<const Image> load(const std::filesystem::path& path, bool generated) {
     std::FILE* f = platform::open_file(path, "rb");
     if (f == nullptr) return nullptr;
     int w = 0, h = 0, n = 0;
@@ -86,6 +86,7 @@ std::shared_ptr<const Image> load(const std::filesystem::path& path) {
         return nullptr;
     }
     auto img = std::make_shared<Image>();
+    img->generated = generated;
     img->w = static_cast<uint32_t>(w);
     img->h = static_cast<uint32_t>(h);
     std::vector<uint32_t> px(static_cast<size_t>(w) * h);
@@ -197,13 +198,51 @@ std::shared_ptr<const Image> find(uint32_t w, uint32_t h, const uint32_t* px, co
     const auto it = g_pngs.find(hsh);
     if (it == g_pngs.end()) return nullptr;
     auto [l, fresh] = g_loaded.try_emplace(hsh);
-    if (fresh) l->second = load(it->second);
+    if (fresh) l->second = load(it->second, g_generated.contains(hsh));
     if (l->second != nullptr && g_replaced_seen.insert(hsh).second) {
         ++g_replaced;
         std::printf("[mods] texture %016llx (%s %ux%u) replaced: %s (%ux%u)\n", static_cast<unsigned long long>(hsh), kind != nullptr ? kind : "2d", w, h, it->second.string().c_str(),
                     l->second->w, l->second->h);
     }
     return l->second;
+}
+
+// orig: (none) — box filter at upload time. A destination pixel spans k
+// subunits, a source pixel spans s. Integral scale keeps every cell of a
+// sprite sheet inside its own boundaries, including 3x and 5x artwork.
+std::shared_ptr<const Image> prefilter_2d(std::shared_ptr<const Image> src, uint32_t w, uint32_t h, uint32_t s) {
+    if (!src || !src->generated || !w || !h || !s || src->w % w || src->h % h) return src;
+    const auto k = src->w / w;
+    if (k <= s || k > 8 || src->h / h != k || src->w > 1024 || src->h > 1024) return src;
+    auto out = std::make_shared<Image>();
+    out->generated = true;
+    out->w = w * s;
+    out->h = h * s;
+    auto& pixels = out->mips.emplace_back(size_t(out->w) * out->h);
+    for (unsigned y = 0; y < out->h; ++y) {
+        const unsigned top = y * k, bottom = top + k;
+        for (unsigned x = 0; x < out->w; ++x) {
+            const unsigned left = x * k, right = left + k;
+            unsigned alpha = 0, rgb[3]{};
+            for (unsigned j = top / s; j * s < bottom; ++j) {
+                const auto dy = std::min(bottom, (j+1)*s) - std::max(top, j*s);
+                for (unsigned i = left / s; i * s < right; ++i) {
+                    const auto dx = std::min(right, (i+1)*s) - std::max(left, i*s);
+                    const auto pixel = src->mips[0][j * src->w + i];
+                    const auto weight = (pixel >> 24) * dx * dy;
+                    alpha += weight;
+                    for (int c = 0; c < 3; ++c) rgb[c] += ((pixel >> (c*8)) & 255) * weight;
+                }
+            }
+            const auto a = (alpha + k*k/2) / (k*k);
+            if (a < 0x80) out->opaque = false;
+            auto& dst = pixels[y * out->w + x];
+            dst = a << 24;
+            if (alpha)
+                for (int c = 0; c < 3; ++c) dst |= ((rgb[c] + alpha/2) / alpha) << (c*8);
+        }
+    }
+    return out;
 }
 
 // orig: (none) — enhancement (texture_mods.h)

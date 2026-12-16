@@ -1318,3 +1318,9 @@ Ordinary texture packs have priority. For a headless check enable RAC1_MODS and 
 Use static textures only. For 2D start with the original dimensions. Large icons need minification testing
 before distribution. Each animation frame and palette has a different hash. Test atlas boundaries before
 enabling bilinear filtering on a font.
+
+The combined review branch filters generated 2D layers at upload to the current
+integer render-target scale. Each output sample covers an exact area of its own
+source cell and weights colour by alpha. Ordinary mods and the 3D mip chain
+keep their existing path. A resident sprite keeps the scale from its upload
+until reloaded. This filter cannot track the zoom of individual sprites.
