@@ -534,8 +534,10 @@ void styles() {
     for (int r = 1; r < rows(style); ++r, y += pitch) {
         const auto [name, val] = choice_text(choice(r));
         // (the value gets the wider side: "< Spostamento laterale >")
-        text(130 - extra / 2, y, 160 + extra, name, ui.row == r);
-        text(335 + extra / 2, y, 240 + extra, "< " + val + " >", ui.row == r);
+        // (Lock-Strafe's: the names get it, the disc's "Movimento sinistra/destra")
+        const bool lock = current() == 2;
+        text(130 - extra / 2 + (lock ? 41 : 0), y, 160 + extra + (lock ? 68 : 0), name, ui.row == r);
+        text(335 + extra / 2 + (lock ? 12 : 0), y, 240 + extra - (lock ? 24 : 0), "< " + val + " >", ui.row == r);
     }
     const int aiming = setting(2);
     text(256, y, 390 + 2 * extra,
