@@ -4175,6 +4175,18 @@ void players_frame_begin() {
 }
 
 bool players_on() { return g.on == 1; }
+int players_hero_number(uint32_t moby) {
+    if (moby == 0) return 0;
+    if (moby == lwu(OV(0x0015ffd8))) return 1;
+    // the items the hero in place wears or holds (its block's item words: the slots' mobys and moby_2, the helmet among them),
+    // player 1's outside the exchanges (the drawing's time)
+    for (size_t i = 0; i < kItemWords; ++i)
+        if (lwu(kHero + item_word(i)) == moby) return 1;
+    if (g.on != 1) return 0;
+    for (const Player& p : g.ex)
+        if (p.moby == moby || ctx_item_named(p, moby)) return p.number;
+    return 0;
+}
 
 namespace {
 // the sim hash's parts (players_sim_hash): each part's hash, in the order of `names`
