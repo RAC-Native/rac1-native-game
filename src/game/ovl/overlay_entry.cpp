@@ -5,6 +5,8 @@
 // The zone grid *(0x15f600) (zone_grid_cell, zones_from_camera) is read from its host copy with RAC1_LD_GRIDS=native
 // (src/game/level/level_grids.h); the masks' EE addresses and the visible masks 0x173d00 .. are as before.
 #include <game/hero/hero.h>
+#include <game/ovl/frame_stages.h>
+#include <game/bridge/guard.h>
 #include <host/mod_code.h>
 #include <game/enhance/session_runtime.h>
 #include <game/level/level_cache_load.h>
@@ -450,12 +452,28 @@ static void render_frame_overlay() {
     prof_mark_end(OV(0x0015f3b0), 0xf);
     packet_ref_1c24f0();
     if ((flags() & 0x10000) != 0) render_pass_297e28();
+    const uint32_t hud_at = lwu(OV(0x001611c0u));  // (host: the HUD part's chain range, render_view_keep_note)
     if ((flags() & 0x80) != 0 && lw(EN + 0x40) != 0) {
-        hud_draw();
+        if (g_draw_as_play) {  // (host, F7: a player at play in another's scene: its HUD as in play, no bars)
+            // (the HUD's elements 0x17dc50.. and its state 0x17e4d8..: put back after, so the simulation sees the bytes the
+            // scene's drawing leaves on the other machines, where the HUD is not drawn)
+            constexpr uint32_t kFrom = 0x0017dc50u, kTo = 0x0017e510u;
+            uint32_t kept[(kTo - kFrom) / 4];
+            for (uint32_t a = kFrom, i = 0; a < kTo; a += 4, ++i) kept[i] = lwu(ovl_xlate_data(a));
+            const uint32_t scene = lwu(OV(0x0015f404));
+            sw(OV(0x0015f404), 0);
+            hud_draw();
+            sw(OV(0x0015f404), scene);
+            for (uint32_t a = kFrom, i = 0; a < kTo; a += 4, ++i) sw(ovl_xlate_data(a), kept[i]);
+        } else {
+            hud_draw();
+        }
         help_draw();
-        screen_bars();
+        screen_bars(!g_draw_as_play);
     }
-    if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0) cutscene_subtitle_draw();
+    if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0 && !g_draw_as_play) cutscene_subtitle_draw();
+    if (g_frame_overlay_hook != nullptr && lw(OV(0x0015f5c4)) != 3) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
+    render_view_keep_note(hud_at, lwu(OV(0x001611c0u)));  // (host)
     prof_mark_end(OV(0x0015f3b8), 0xe);
     prof_mark(OV(0x0015f3b8), 0xe);
     texture_block_end();
@@ -490,6 +508,10 @@ static void draw_list_block_run(int list) {
 // here), then the profiler marks of the DMA waits and the fog for the next frame.
 // orig: 0x001f85b8
 void render_frame() {
+    // (host: the testing hook, frame_stages.h; nothing unless set. Here, not in render_frame_gate: the scenes' drawings
+    // (mode2_draw, ship_sequence_draw), the arrival's, the screens' and the Vendor's call render_frame directly, and the two
+    // heroes' isolation of the drawing has to cover them too, docs/multi-hero.md 46)
+    const FrameStageScope stage_scope(FrameStage::Render);
     RAC1_PROF_ZONE(kGameRender);  // (host: the profiler's sub-stages of the game code, nothing of the game's)
     auto flags = [] { return lwu(OV(0x0015f3f4)); };
     constexpr OvConst<0x00169ff0u> EN{};  // the render enables (render_enables_init)
@@ -646,7 +668,9 @@ void render_frame_gate() {
     if (lw(OV(0x0015f5d8)) != 0 || hero_view().respawn != 0) return;
     sw(OV(0x0015f3f4), 0x100ff);
     if (lw(OV(0x0015f5c4)) == 3) sw(OV(0x0015f3f4), 0x7f);
+    if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(true);  // (host: RAC1_BRIDGE_TAINT, bridge/guard.h)
     render_frame();
+    if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(false);
 }
 
 // The game's start on the level: the overlay's globals cleared, the start-up tables, the level
@@ -711,6 +735,7 @@ void level_time_stat() {
 }
 
 static bool overlay_frame_end(int32_t mode);
+extern void (*g_menu_updated_hook)();  // game_frame.cpp
 namespace {
 // Game mode 1's movie still playing. The PS2 runs the whole movie inside the mode's update 0x2999a8 (the player's own
 // loop waits for its vsyncs), in one pass of the main loop; the host runs one picture of it a host frame. The host
@@ -759,6 +784,7 @@ bool overlay_frame() {
     packet_call_151b60();
     packet_call_display();
     snd_flush();
+    frame_after_display();  // (host: testing, two heroes' views, frame_stages.h; nothing unless set)
     const int32_t mode = lw(OV(0x0015f5c4));
     switch (mode) {
         case 0:
@@ -768,7 +794,10 @@ bool overlay_frame() {
             break;
         case 1: return overlay_movie_pass(movie_done);  // (the movie goes on in the next host frames: g_movie_pass)
         case 2: pad_read_packet(0x0013c940, g_host_pad_packet, 6); cutscene_update(); mode2_draw(); break;
-        case 3: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_update(); menu_draw_mode3(); break;
+        case 3: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_update();
+            if (g_menu_updated_hook != nullptr) g_menu_updated_hook();  // (host: a split screen's menus)
+            menu_draw_mode3();
+            break;
         case 4: pad_read_packet(0x0013c940, g_host_pad_packet, 6); screen_update(); screen_draw_mode4(); break;
         case 5:  // (the vendor screens; enhancement: the Vendor's "All Ammo" entry's input, vendor_buy_all.h)
             pad_read_packet(0x0013c940, g_host_pad_packet, 6);

@@ -3,10 +3,12 @@
 // pages and widgets are game data (0x1b2588. in the overlay); see pause_menu.h Callees not ported are TODO_PORT (the other
 // pages' functions,
 // the frame capture, the planet map / ship screens).
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
+#include <game/enhance/controls.h>
 #include <game/enhance/fixes102.h>
 #include <game/enhance/graphics.h>
 #include <game/enhance/update_notice.h>
@@ -33,8 +35,63 @@ namespace rac1 {
 
 // (graphics.cpp's, declared here: the headers of src/game are the generated code's fingerprint) the GPU / Renderer rows' restart popup
 bool graphics_restart_choice(uint32_t w);
+// (mp_menu.cpp's) the pause menu's Multiplayer page: its list's entries and its choice (docs/multiplayer-menus.md 6, G4)
+void mp_menu_list_frame(uint32_t w);
+bool mp_menu_choice(uint32_t w);
+bool mp_menu_keys_update(uint32_t w);
+void mp_menu_save_choice(uint32_t w);
+// (advanced.cpp's) the Advanced page's address
+uint32_t advanced_page();
+
+// (host: a split screen's pause menu, net/players.cpp) true while a player other than the first drives it; null: never
+bool (*g_menu_guest_hook)() = nullptr;
+// (host: a split screen's menus, one for each player) a menu's update beside the frame's own: the sounds' frame is the latter's
+bool g_menu_other_step = false;
+// (host: a room's player's own menu, net/room_menu.h) the menu under way runs on a copy of the memory, the world going on
+bool g_menu_room = false;
+
+// orig: (none) an entry of a menu's list refused to a split screen's players other than the first (Daino, 12/12: theirs
+// are the controls and the enhancements that are not graphics, and what is their own hero's). What is let through is
+// listed, so a page added later is player 1's until it is put here
+bool menu_entry_refused(uint32_t e) {
+    if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
+    const int32_t action = lh(e + 2);
+    if (g_menu_room) return action > 3;  // (a room's: every page but the card's screens, the movies, the credits)
+    if (action < 3) return false;  // (0 dark already, 1 a text, 2 a sound)
+    if (action != 3) return true;  // (the card's screens, the movies, the credits)
+    const uint32_t to = lwu(e + 4);
+    const uint32_t pages[] = {
+        OV(0x001b2db8u), OV(0x001b28e8u), OV(0x001b32b8u), OV(0x001b5cb8u),                   // Weapons, Gadgets, Quick Select, Items
+        OV(0x001b3998u), OV(0x001b3c60u), OV(0x001b4500u), OV(0x001b4648u), OV(0x001b4d20u), OV(0x001b50a8u),  // Help and its pages
+        OV(0x001b4950u), OV(0x001b5a60u),                                                        // Options, its Camera
+        controls_page(), advanced_page(),
+    };
+    for (const uint32_t p : pages)
+        if (p != 0 && p == to) return false;
+    return true;
+}
 
 namespace {
+// a list's first entry from `from` by `step` that can be chosen, -1 none; and the next widget by the links at `link`
+// (+0x38 up, +0x3c down) with one
+int32_t menu_entry_next(uint32_t w, int32_t from, int32_t step) {
+    int32_t count = 0;
+    while (lh(lwu(w + 0x34) + static_cast<uint32_t>(count) * 0xc) != 0) ++count;
+    for (int32_t i = from; i >= 0 && i < count; i += step) {
+        const uint32_t e = lwu(w + 0x34) + static_cast<uint32_t>(i) * 0xc;
+        if (lh(e + 2) != 0 && !menu_entry_refused(e)) return i;
+    }
+    return -1;
+}
+uint32_t menu_widget_next(uint32_t w, uint32_t link) {
+    uint32_t n = lwu(w + link);
+    for (int k = 0; k < 14 && n != 0 && n != w; ++k) {
+        if (ovl_code_to_veldin(lwu(n)) != 0x00278840u || menu_entry_next(n, 0, 1) >= 0) return n;
+        n = lwu(n + link);
+    }
+    return n == w ? 0u : n;
+}
+
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
 constexpr OvConst<0x001b9e90u> MOBYS{};  // its 14 mobys
 constexpr uint32_t PAD = 0x0013c940;    // pad 1
@@ -517,6 +574,8 @@ int32_t menu_save_entry_focus(uint32_t w) {
 // selection or the widgets above / below.
 // orig: 0x00278840
 int32_t menu_button_update(uint32_t w) {
+    mp_menu_list_frame(w);  // enhancement: the Multiplayer page's entries follow the state (mp_menu.cpp; else nothing)
+    if (mp_menu_keys_update(w)) return 0;  // enhancement: the on-screen keyboard in the list's place (mp_menu.cpp)
     const uint32_t page = lwu(MS + 4);
     const bool focused = lwu(page + 0x40) == w;
     if (lh(lwu(w + 0x34)) != 0) {
@@ -537,6 +596,14 @@ int32_t menu_button_update(uint32_t w) {
         }
     }
     if (!focused) return 0;
+    const bool guest = g_menu_guest_hook != nullptr && g_menu_guest_hook();
+    if (guest && menu_entry_refused(lwu(w + 0x34) + static_cast<uint32_t>(lw(w + 0x40) * 0xc))) {  // (host: opened on one, left there by player 1)
+        if (const int32_t n = menu_entry_next(w, 0, 1); n >= 0) sw(w + 0x40, static_cast<uint32_t>(n));
+        else if (const uint32_t to = menu_widget_next(w, 0x3c); to != 0 && lwu(lwu(MS + 4) + 0x80) == 0) {
+            sw(lwu(MS + 4) + 0x80, to);
+            return 0;
+        }
+    }
     const uint32_t pressed = lwu(PAD + 0x1c4);
     if ((pressed & 0xd00) != 0) {
         if ((lwu(w + 0x30) & 0x20) != 0) sw(OV(0x00184414), lwu(0x0015ed84));
@@ -557,7 +624,10 @@ int32_t menu_button_update(uint32_t w) {
         const int32_t sel = lw(w + 0x40);
         const uint32_t items = lwu(w + 0x34);
         const uint32_t e = items + static_cast<uint32_t>(sel * 0xc);
-        const int32_t action = lh(e + 2);
+        int32_t action = lh(e + 2);
+        // (host: a choice that leaves the game, refused to the other players of a split screen: the dark entry's sound)
+        if (menu_entry_refused(e)) action = 2;
+        if (action >= 4 && action != 9 && g_menu_leave_hook != nullptr && !g_menu_leave_hook()) action = 2;
         auto page_go = [w] { sw(MS + 8, lwu(lwu(w + 0x34) + static_cast<uint32_t>(lw(w + 0x40) * 0xc) + 4)); };
         auto mode3 = [w](int32_t kind) {
             sw(MS + 0xc, static_cast<uint32_t>(kind));
@@ -571,11 +641,13 @@ int32_t menu_button_update(uint32_t w) {
             case 3:
                 update_notice_choice(w);  // enhancement: the update notice's Skip Version
                 graphics_restart_choice(w);  // enhancement: the restart popup's Restart Now
+                graphics_new_game_choice(w);  // enhancement: the new game's preset window
+                mp_menu_choice(w);  // enhancement: the Multiplayer page's choice (mp_menu.cpp)
                 page_go();
                 break;
             case 4:
             case 5: {
-                if (action == 4) graphics_new_game_choice(w);  // enhancement: the new game popup's mode
+                mp_menu_save_choice(w);  // enhancement: the progress of a game left, to be kept (mp_menu.cpp)
                 moby_sound_start(0, 0x11, lwu(w + 0x14));
                 const int32_t h = lw(0x0015eeb0);
                 if (h == 1 || h == 0x10) {
@@ -626,6 +698,18 @@ int32_t menu_button_update(uint32_t w) {
         if (lh(next) != 0 && lh(next + 2) != 0) sw(w + 0x40, static_cast<uint32_t>(s + 1));
         else if ((lwu(w + 0x30) & 0x1000) != 0) sw(w + 0x40, 0);
         else sw(lwu(MS + 4) + 0x80, lwu(w + 0x3c));
+    }
+    if (guest) {  // (host: the refused entries stepped over, in the way the cursor went)
+        const int32_t now = lw(w + 0x40);
+        const uint32_t to = lwu(lwu(MS + 4) + 0x80);
+        if (now != old) {
+            const bool up = (b & 0x1000) != 0 || ((flags & 0x100) != 0 && (b & 4) != 0);
+            int32_t n = menu_entry_next(w, now, up ? -1 : 1);
+            if (n < 0 && (flags & 0x1000) != 0) n = menu_entry_next(w, up ? count - 1 : 0, up ? -1 : 1);
+            sw(w + 0x40, static_cast<uint32_t>(n < 0 ? old : n));
+        } else if (to != 0 && ovl_code_to_veldin(lwu(to)) == 0x00278840u && menu_entry_next(to, 0, 1) < 0) {
+            sw(lwu(MS + 4) + 0x80, menu_widget_next(w, to == lwu(w + 0x38) ? 0x38 : 0x3c));
+        }
     }
     if (lw(w + 0x40) == old && lwu(lwu(MS + 4) + 0x80) == 0) return 0;
     moby_sound_start(1, 0x11, lwu(w + 0x14));
@@ -701,7 +785,7 @@ void menu_update() {
         snd_cmd_17(0x1d);
         if (lw(MS + 0xc) != 2) music_volumes_default();
         snd_flush();
-        sound_frame();
+        if (!g_menu_other_step) sound_frame();
         return;
     }
     if (st == 0 || st == 0xa || st == 0xe || st == 0x11 || st == 0x21 || st == 0x2d || st == 0x23) menu_page_start();
@@ -770,7 +854,7 @@ void menu_update() {
         }
     }
     moby_update_visible();
-    sound_frame();
+    if (!g_menu_other_step) sound_frame();
     if (lw(MS + 0xc) != 0) menu_close();
 }
 

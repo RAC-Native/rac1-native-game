@@ -7,6 +7,7 @@
 #include <game/camera/cameras.h>
 #include <game/lib/libgraph.h>
 #include <game/enhance/mods_menu.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/level_slots.h>
 #include <game/ovl/ovl_common.h>
@@ -15,6 +16,9 @@
 #include <game/port_stubs.h>
 
 namespace rac1 {
+// (pause_menu.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
+bool menu_entry_refused(uint32_t e);
+bool mp_menu_keys_draw(uint32_t w);  // (mp_menu.cpp's)
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
@@ -326,6 +330,7 @@ uint32_t menu_highlight_colour(int32_t t, int32_t c0, int32_t c1) {
 // (action 0) dark; each text with its shadow. 2 (1 when the box is too narrow: flag 8 set).
 // orig: 0x00278e10
 int32_t menu_button_draw(uint32_t w) {
+    if (mp_menu_keys_draw(w)) return 2;  // enhancement: the on-screen keyboard in the list's place
     const bool focused = lwu(lwu(MS + 4) + 0x40) == w;
     const uint32_t fl0 = lwu(w + 0x30);
     uint32_t font = OV(0x001c3150);
@@ -375,7 +380,7 @@ int32_t menu_button_draw(uint32_t w) {
             const bool sel = focused && lw(w + 0x40) == idx;
             const uint32_t e = lwu(w + 0x34) + off;
             if (hidden(e)) continue;
-            const bool active = lh(e + 2) != 0;
+            const bool active = lh(e + 2) != 0 && !menu_entry_refused(e);  // (host: or a split screen's player 1's alone)
             uint64_t colour;
             if ((lwu(w + 0x30) & 2) != 0) colour = 0xffffffff80ffa888ull;
             else if (sel && active) colour = static_cast<uint64_t>(menu_highlight_colour(lh(e + 0xa), -1, -1));
@@ -575,6 +580,7 @@ void menu_draw(int32_t skip) {
         menu_panel_draw(lwu(MOBYS + i * 4));
     }
     mods_notice_draw();  // (enhancement: "Mods on" while mods are on, mods_menu.h)
+    if (g_frame_overlay_hook != nullptr) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
     texture_block_end();
 }
 

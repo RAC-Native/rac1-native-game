@@ -17,6 +17,16 @@
 
 namespace rac1::host_input {
 
+// (testing: see host_input.h) the joysticks pad 1 leaves out, one bit each; 0 none
+uint32_t g_pads_reserved = 0;
+bool g_keyboard_reserved = false;
+uint8_t g_keyboard_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+bool g_keys_any = false;
+int g_last_device = 0;
+HostState g_player_state[kPlayers + 1];
+int g_keyboard_player = 0;
+int g_player_idle = 0;
+
 namespace {
 
 // orig: (host) the PS2 pad's controls; the actions are the ones the RE notes name (
@@ -335,6 +345,54 @@ Bindings load_or_create(const std::string& path) {
     for (const std::string& w : warnings) std::fprintf(stderr, "[controls] %s: %s\n", path.c_str(), w.c_str());
     std::printf("[controls] %s\n", path.c_str());
     return b;
+}
+
+namespace {
+struct PlayerBindings {
+    bool looked = false, own = false;
+    Bindings b;
+};
+PlayerBindings g_player_bindings[kPlayers + 1];
+const Bindings* g_player1_bindings = nullptr;
+bool g_player_files = false;
+std::string player_path(int player) {
+    const std::filesystem::path p(controls_path());
+    return (p.parent_path() / (p.stem().string() + "_player" + std::to_string(player) + p.extension().string())).string();
+}
+}  // namespace
+
+void player_bindings_start(const Bindings* player1, bool files) {
+    g_player1_bindings = player1;
+    g_player_files = files;
+}
+const Bindings& player_bindings(int player) {
+    static const Bindings defaults = default_bindings();
+    const Bindings& first = g_player1_bindings != nullptr ? *g_player1_bindings : defaults;
+    if (player < 2 || player > kPlayers) return first;
+    PlayerBindings& p = g_player_bindings[player];
+    if (!p.looked) {
+        p.looked = true;
+        std::error_code ec;
+        if (const std::string path = player_path(player); g_player_files && std::filesystem::exists(path, ec)) {
+            p.b = load_or_create(path);
+            p.own = true;
+        }
+    }
+    return p.own ? p.b : first;
+}
+Bindings& player_bindings_own(int player) {
+    player = std::clamp(player, 2, kPlayers);
+    const Bindings& now = player_bindings(player);
+    PlayerBindings& p = g_player_bindings[player];
+    if (!p.own) {
+        p.b = now;
+        p.own = true;
+    }
+    return p.b;
+}
+void player_bindings_save(int player) {
+    if (!g_player_files || player < 2 || player > kPlayers) return;
+    if (!save(player_bindings(player), player_path(player))) std::fprintf(stderr, "[controls] %s: not written\n", player_path(player).c_str());
 }
 
 float input_value(const HostInput& in, const HostState& s, const Bindings& b) {

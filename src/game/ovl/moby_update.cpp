@@ -2,6 +2,7 @@
 // queue it walks (0x250768).
 #include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
+#include <game/ovl/frame_stages.h>
 #include <game/debug_hooks.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/mod_code.h>
@@ -33,6 +34,20 @@ void queue_add(uint32_t m, uint32_t& ids) {
     } else {
         moby_set_next(tail, m);
     }
+}
+// (host: testing, docs/multi-hero.md M2) moby `m` within its draw distance `fd` of one of the extra view centres
+// (frame_stages.h); false with none, the original's test alone
+bool extra_view_near(uint32_t m, float fd) {
+    for (int i = 0; i < g_extra_view_centres; ++i) {
+        const float dx = lwc1(m + 0x10) - g_extra_view_centre[i][0], dy = lwc1(m + 0x14) - g_extra_view_centre[i][1],
+                    dz = lwc1(m + 0x18) - g_extra_view_centre[i][2];
+        float acc = fd * fd;
+        acc = acc - dx * dx;
+        acc = acc - dy * dy;
+        acc = acc - dz * dz;
+        if (!std::signbit(acc)) return true;
+    }
+    return false;
 }
 }  // namespace
 
@@ -70,7 +85,7 @@ uint32_t moby_visible_queue() {
             acc = acc - dx * dx;
             acc = acc - dy * dy;
             acc = acc - dz * dz;
-            if (std::signbit(acc)) continue;
+            if (std::signbit(acc) && !extra_view_near(m, fd)) continue;  // (host: the other heroes' cameras, frame_stages.h)
         }
         const int8_t group = static_cast<int8_t>(lbu(m + 0x21));
         sb(SPR + 0xc80 + static_cast<uint32_t>(static_cast<int32_t>(group)), 1);
@@ -120,6 +135,7 @@ void moby_update_visible() {
         if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         if (g_debug_moby_frozen != nullptr && g_debug_moby_frozen(m)) continue;  // host debug menu (not in the original)
         if ((lhu(m + 0x34) & 0x40u) == 0) moby_anim_advance(m);
+        frame_moby_update(m);  // (host: the two heroes' testing hook, frame_stages.h; nothing unless set)
         // (enhancement: a level mod's placed object a plugin updates instead, src/host/mod_code.h; else as the original)
         if (g_mod_code_objects && mod_code_object_update(m)) {
         } else if (const uint32_t fn = lwu(m + 0x74); fn != 0) {
@@ -127,6 +143,7 @@ void moby_update_visible() {
         }
         if ((lhu(m + 0x34) & 4u) == 0) moby_update_transform(m);
     }
+    frame_moby_update(0);
 }
 
 // The moby updates of the frame; with L1 + L2 + R2 and R1 held (0x13cae0) the same pass is
@@ -134,6 +151,7 @@ void moby_update_visible() {
 // to skip).
 // orig: 0x002648e0
 void moby_updates() {
+    const FrameStageScope stage_scope(FrameStage::Mobys);  // (host: the testing hook, frame_stages.h; nothing unless set)
     if ((ld(0x0013cae0) & 0x800000007ull) == 0x800000007ull) TODO_PORT(0x002648e0, "moby update profile (VU0 memory, RCNT0)")();
     moby_update_visible();
 }

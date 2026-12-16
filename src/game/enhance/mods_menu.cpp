@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <any>
+#include <array>
 #include <cstring>
 #include <string>
 
@@ -200,6 +202,15 @@ uint32_t mods_page_install(uint32_t parent) {
     sw(PAGE + 0x80, 0);
     g_built = true;
     return PAGE;
+}
+
+// orig: (none) — the page's host side of one pause menu, as controls_menu_state
+void mods_menu_state(std::any* out, const std::any* in) {
+    using S = std::array<int, 3>;
+    if (out != nullptr) *out = S{g_top, g_confirm, g_prev_sel};
+    const S* const s = in != nullptr ? std::any_cast<S>(in) : nullptr;
+    const S v = s != nullptr ? *s : S{0, -1, 0};
+    g_top = v[0], g_confirm = v[1], g_prev_sel = v[2];
 }
 
 // orig: (none) — enhancement (mods_menu.h)

@@ -10,6 +10,8 @@
 // The block ADV (EE RAM 0xf0000..0xf2000) is in the PS2 kernel's first megabyte: the port's
 // kernel is the host's, so nothing of the game or the runtime lives there. Its second half (0xf1000..) is the Bug Fixes
 // page's (bug_fixes.cpp).
+#include <any>
+#include <array>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -39,12 +41,18 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 #include <game/camera/cameras.h>
 
 namespace rac1 {
 
 uint32_t exit_menu_text(int32_t id);  // (exit_menu.cpp's: the headers of src/game are the generated code's fingerprint)
+// (mp_menu.cpp's: the pause menu's Multiplayer page, docs/multiplayer-menus.md 6, G4)
+uint32_t mp_menu_pause_install(uint32_t parent);
+int32_t mp_menu_entry_text();
+int32_t mp_menu_entry_help();
+uint32_t mp_menu_text(int32_t id);
 
 bool g_advanced_disabled = false;
 
@@ -287,9 +295,88 @@ bool prefs_read(const std::filesystem::path& path) {
     });
 }
 
+// --- each player's own options (a split screen's, docs/multi-hero-n.md 20) ---
+// The rows that are a player's own, and the game's Camera options (the two inversions, the speed): each player of a split
+// screen his own, in place while his context is (advanced_options_swap). The other rows are the game's, player 1's to change.
+constexpr uint32_t OWN_BYTES[] = {CONTROLS, MOVEMENT, QS_RINGS};
+constexpr uint32_t OWN_WORDS[] = {0x0015eddcu, 0x0015ede0u, 0x0015ede4u};
+constexpr int kOwnPlayers = 8;
+struct OwnOptions {
+    bool set = false;  // (false: not his yet, a copy of player 1's at his next turn)
+    uint8_t bytes[std::size(OWN_BYTES)] = {};
+    uint32_t words[std::size(OWN_WORDS)] = {};
+};
+// The pad's rows, each player's own too, but the machine's as player 1's are (not a save's): a file beside player 1's
+// (advanced_options_player2.txt ...) made when he changes one; without it he follows player 1's
+constexpr uint32_t PAD_BYTES[] = {VIBRATION, TRIGGERS};
+struct PadOptions {
+    bool looked = false, own = false;
+    uint8_t bytes[std::size(PAD_BYTES)] = {};     // his
+    uint8_t in[std::size(PAD_BYTES)] = {};        // (while in place: what was put there, player 1's put aside)
+    uint8_t player1[std::size(PAD_BYTES)] = {};
+};
+PadOptions g_own_pad[kOwnPlayers];
+OwnOptions g_own[kOwnPlayers];  // (by the player's number; the one in place: player 1's are kept in his)
+int g_own_in = 0;               // the player whose options are in place, 0 player 1
+
+// The same options in a save (docs/multi-hero-n.md 20.7): one item, id 0x40, of the settings' chunk (save_system.h PlayersItem).
+// Its rows are SETTINGS_ROWS' ids and, for the Camera's three words, 0x50..0x52 (ids of this item alone)
+constexpr uint16_t PLAYERS_ITEM = 0x40;
+constexpr uint16_t OWN_WORD_IDS[std::size(OWN_WORDS)] = {0x50, 0x51, 0x52};
+constexpr uint32_t OWN_WORD_VALUES[std::size(OWN_WORDS)] = {2, 2, 3};
+save_system::PlayersItem g_saved_players;  // (the save's, as read or last written)
+const Row* own_row(size_t i) {
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.byte == OWN_BYTES[i]) return &r;
+    return nullptr;
+}
+// orig: (none) — enhancement: the save's values laid over player `slot`'s options (a row the save lacks: player 1's copy)
+void own_options_from_save(int slot, OwnOptions& o) {
+    const auto* const s = g_saved_players.find(slot);
+    if (s == nullptr) return;
+    for (const auto& [id, v] : s->rows) {
+        for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+            if (const Row* r = own_row(i); r != nullptr && r->id == id && v < row_values(*r)) o.bytes[i] = v;
+        for (size_t i = 0; i < std::size(OWN_WORDS); ++i)
+            if (OWN_WORD_IDS[i] == id && v < OWN_WORD_VALUES[i]) o.words[i] = v;
+    }
+    if (o.bytes[0] != 0 && o.bytes[1] == 0) o.bytes[1] = 1;  // (Aiming = Modern needs the strafe, as at player 1's load)
+    std::printf("[advanced] player %d's own options from the save\n", slot);
+}
+static_assert(OWN_BYTES[0] == CONTROLS && OWN_BYTES[1] == MOVEMENT);
+// orig: (none) — enhancement: the options of the players who have their own now, into what a save keeps
+void own_options_to_save() {
+    for (int n = 2; n < kOwnPlayers; ++n) {
+        const OwnOptions& o = g_own[n];
+        if (!o.set) continue;
+        const bool in = g_own_in == n;  // (in place: his are in EE memory, player 1's in his slot)
+        for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+            if (const Row* r = own_row(i); r != nullptr)
+                g_saved_players.set(n, static_cast<uint16_t>(r->id), in ? static_cast<uint8_t>(lbu(OWN_BYTES[i])) : o.bytes[i]);
+        for (size_t i = 0; i < std::size(OWN_WORDS); ++i)
+            g_saved_players.set(n, OWN_WORD_IDS[i], static_cast<uint8_t>(in ? lwu(OWN_WORDS[i]) : o.words[i]));
+    }
+}
+
+// orig: (none) — enhancement: a row's value as player 1's, whoever's options are in place: what the files keep
+uint8_t row_value_p1(const Row& r) {
+    if (g_own_in != 0)
+        for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+            if (OWN_BYTES[i] == r.byte) return g_own[g_own_in].bytes[i];
+    if (g_own_in != 0)
+        for (size_t i = 0; i < std::size(PAD_BYTES); ++i)
+            if (PAD_BYTES[i] == r.byte) return g_own_pad[g_own_in].player1[i];
+    return static_cast<uint8_t>(lbu(r.byte));
+}
+// orig: (none) — enhancement: another save or game: the other players start again from player 1's options
+void own_options_forget() {
+    for (int i = 0; i < kOwnPlayers; ++i)
+        if (i != g_own_in) g_own[i].set = false;
+}
+
 // orig: (none) — enhancement: the settings as they are now, noted as saved
 void settings_mark_saved() {
-    for (uint32_t i = 0; i < ROW_COUNT; ++i) g_saved[i] = lbu(SETTINGS_ROWS[i].byte);
+    for (uint32_t i = 0; i < ROW_COUNT; ++i) g_saved[i] = row_value_p1(SETTINGS_ROWS[i]);
 }
 
 // orig: (none) — enhancement: the preferences read, once
@@ -305,13 +392,17 @@ void settings_load() {
     settings_mark_saved();
 }
 
+bool g_net = false;            // online as a guest: the host's settings, this machine's file left alone (advanced_net_begin)
+bool g_net_disabled_before = false;
+
 // orig: (none) — enhancement: the settings to the preferences file
 void settings_save() {
+    if (g_net) return;  // (the host's settings while online: not this machine's preferences)
     const std::filesystem::path path = prefs_path();
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
     std::string text;
-    for (const Row& r : SETTINGS_ROWS) text += std::string(r.key) + " " + std::to_string(lbu(r.byte)) + "\n";
+    for (const Row& r : SETTINGS_ROWS) text += std::string(r.key) + " " + std::to_string(row_value_p1(r)) + "\n";
     text += language_prefs_text();  // (the Language page's)
     text += bug_fixes_prefs_text();  // (the Bug Fixes page's)
     text += "update_check_off " + std::to_string(lbu(UPDATE_OFF)) + "\n";
@@ -350,7 +441,7 @@ std::string save_file_path(int32_t n) {
 void settings_items_put(save_system::ItemList& out) {
     for (const Row& r : SETTINGS_ROWS) {
         if (!r.in_saves) continue;
-        const uint8_t v = lbu(r.byte);
+        const uint8_t v = row_value_p1(r);
         out.put(save_system::ItemChunk::Settings, r.id, std::span<const uint8_t>(&v, 1));
     }
     // the mode (37; the ids 32..56 around it were the Display and Graphics pages' settings, the machine's now: not written)
@@ -358,6 +449,9 @@ void settings_items_put(save_system::ItemList& out) {
         const uint8_t v = static_cast<uint8_t>(g_game_mode);
         out.put(save_system::ItemChunk::Settings, MODE_ITEM, std::span<const uint8_t>(&v, 1));
     }
+    // the other players' own options (none: no item, the save as it always was)
+    own_options_to_save();
+    if (const std::vector<uint8_t> d = g_saved_players.bytes(); !d.empty()) out.put(save_system::ItemChunk::Settings, PLAYERS_ITEM, d);
 }
 
 // orig: (none) — enhancement: the settings as a save file's bytes (every owner's items: save_system.h)
@@ -367,6 +461,10 @@ std::vector<uint8_t> save_file_make() { return save_system::items_make().pc_byte
 // not know is left)
 bool settings_item_read(uint32_t id, const uint8_t* p, uint32_t size) {
     if (save_system::item_chunk(static_cast<uint16_t>(id)) != save_system::ItemChunk::Settings) return false;
+    if (id == PLAYERS_ITEM) {
+        g_saved_players.read({p, size});
+        return true;
+    }
     for (const Row& r : SETTINGS_ROWS)
         if (r.in_saves && r.id == id && size >= 1 && p[0] < row_values(r)) sb(r.byte, p[0]);
     // the mode: an older save's Experimental (3: Modern plus Graphics Enhanced, High) is Modern, its gameplay rows
@@ -393,6 +491,7 @@ void advanced_items_owner_add() {
     o.write = settings_items_put;
     o.reset = [](bool items) {
         if (items) g_game_mode = GAME_MODE_NONE;  // (a save of before the mode: none known)
+        g_saved_players = {};
     };
     o.read = settings_item_read;
     save_system::item_owner_add(o);
@@ -400,6 +499,29 @@ void advanced_items_owner_add() {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_load() { settings_load(); }
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_net_begin(bool disabled) {
+    if (g_net) return;
+    g_net = true;
+    g_net_disabled_before = g_advanced_disabled;
+    g_advanced_disabled = disabled;
+    g_loaded = true;  // (the bytes are the host's, from the state transfer: this machine's file not read over them)
+    std::printf("[advanced] online as a guest: the host's settings (every enhancement %s; this machine's were %s), this machine's "
+                "file left alone\n", disabled ? "off" : "as the host has them", g_net_disabled_before ? "off" : "on");
+    std::fflush(stdout);
+}
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_net_end() {
+    if (!g_net) return;
+    g_net = false;
+    g_advanced_disabled = g_net_disabled_before;
+    g_loaded = false;
+    settings_load();  // (this machine's own preferences again)
+    std::printf("[advanced] offline again: this machine's own settings (every enhancement %s)\n", g_advanced_disabled ? "off" : "on");
+    std::fflush(stdout);
+}
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_save() {
@@ -446,6 +568,8 @@ void advanced_menu_install() {
     const uint32_t language = language_page_install(front ? static_cast<uint32_t>(MAIN_OPTIONS_PAGE) : static_cast<uint32_t>(OPTIONS_PAGE), front);
     if (front) mods_page_install(MAIN_OPTIONS_PAGE);  // (the main menu's alone; none without mods: mods_menu.h)
     if (front) bug_fixes_page_install(MAIN_OPTIONS_PAGE);  // (the main menu's alone: global settings, bug_fixes.h)
+    // the pause menu's Multiplayer page (G4: built with the multiplayer code alone; 0 without it)
+    const uint32_t multiplayer = front ? 0u : mp_menu_pause_install(OPTIONS_PAGE);
     sw(PAGE + 0x40, ROWS_WIDGET);
     for (uint32_t i = 0; i < 14; ++i) {
         const uint32_t slot = PAGE + 0x44 + i * 4;
@@ -530,6 +654,19 @@ void advanced_menu_install() {
                 sw(pic, PICTURE_SECTOR + PIC_PLACEHOLDER);  // our picture
                 sw(pic + 4, 1);
                 pic += 8;
+                if (multiplayer != 0 && n + 6 <= 16) {  // (Multiplayer, G4; the pictures' table holds 16)
+                    sh(d, static_cast<uint32_t>(mp_menu_entry_text()));
+                    sh(d + 2, 3);
+                    sw(d + 4, multiplayer);
+                    sh(d + 8, 0);
+                    sh(d + 0xa, 0);
+                    d += 0xc;
+                    sw(h, static_cast<uint32_t>(mp_menu_entry_help()));
+                    h += 4;
+                    sw(pic, PICTURE_SECTOR + PIC_PLACEHOLDER);
+                    sw(pic + 4, 1);
+                    pic += 8;
+                }
             }
             ee_copy(d, src + static_cast<uint32_t>(i) * 0xc, 0xc);
             sw(h, lwu(help_src + static_cast<uint32_t>(i) * 4));
@@ -555,6 +692,7 @@ uint32_t advanced_text(int32_t id) {
     if (const uint32_t s = mods_text(id)) return s;
     if (const uint32_t s = bug_fixes_text(id)) return s;
     if (const uint32_t s = exit_menu_text(id)) return s;
+    if (const uint32_t s = mp_menu_text(id)) return s;
     if (const uint32_t s = level_slots_text(id)) return s;
     if (const uint32_t s = quick_rings_text(id)) return s;
     if (id < TEXT_FIRST || id >= TEXT_FIRST + T_COUNT) return 0;
@@ -586,6 +724,7 @@ void picture_placeholder(uint32_t buf, uint32_t which) {
     colour(TEXT, 0x88, 0xa8, 0xff);
     colour(SHADOW, 0x04, 0x06, 0x10);
     colour(FRAME, 0x50, 0x68, 0xa0);
+    for (uint32_t o = 0; o < W * H; o += 4096) ee_ram_ptr(buf + 0x420 + o);  // (a journal's pages: every one written below)
     uint8_t* px = static_cast<uint8_t*>(ee_ram_ptr(buf + 0x420));
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) px[y * W + x] = static_cast<uint8_t>(y < VH ? (VH - 1 - y) * 127 / VH : 0);
@@ -642,6 +781,17 @@ bool advanced_picture_take(uint32_t buf) {
     return false;
 }
 
+// orig: (none) — the pictures' host side of one pause menu (its buffers holding one of ours), as controls_menu_state
+void advanced_menu_state(std::any* out, const std::any* in) {
+    using S = std::array<uint32_t, std::size(g_fresh_pictures)>;
+    S here;
+    std::copy(std::begin(g_fresh_pictures), std::end(g_fresh_pictures), here.begin());
+    if (out != nullptr) *out = here;
+    const S* const s = in != nullptr ? std::any_cast<S>(in) : nullptr;
+    const S v = s != nullptr ? *s : S{};
+    std::copy(v.begin(), v.end(), std::begin(g_fresh_pictures));
+}
+
 // orig: (none) — enhancement (advanced.h)
 void advanced_save_written(int32_t slot) {
     settings_load();
@@ -652,6 +802,7 @@ void advanced_save_written(int32_t slot) {
 // orig: (none) — enhancement (advanced.h)
 void advanced_save_loaded(int32_t slot) {
     settings_load();
+    own_options_forget();
     language_game_state_read();  // (the Subtitles choice over the save's)
     // (each owner's state of the save before is dropped, the items read, then each owner told: level_slots.cpp, mod_code.cpp,
     // quick_rings.cpp, session_runtime.cpp)
@@ -687,7 +838,7 @@ void advanced_frame() {
     items_frame();
     vibration_frame(lbu(VIBRATION), lbu(TRIGGERS), modern_aim());
     for (uint32_t i = 0; i < ROW_COUNT; ++i)
-        if (lbu(SETTINGS_ROWS[i].byte) != g_saved[i]) {
+        if (row_value_p1(SETTINGS_ROWS[i]) != g_saved[i]) {
             settings_save();
             break;
         }
@@ -701,7 +852,13 @@ int quick_rings_count() {
 }
 
 // orig: (none) — enhancement (advanced.h)
+namespace {
+bool g_world_pause_off = false;  // (free mode, F5)
+}  // namespace
+void advanced_world_pause_off(bool off) { g_world_pause_off = off; }
+
 bool advanced_world_paused() {
+    if (g_world_pause_off) return false;
     if (lbu(QS_PAUSE) == 0) return false;
     if ((lwu(0x0013c940 + 0x1c0) & 0x10) == 0) return false;  // triangle held
     // the quick select (slot 3 of the HUD's elements, its update +0x14: 0x237ba0, or 0x238b80
@@ -1332,6 +1489,9 @@ void advanced_host_input(const AdvancedHostInput& in) {
 }
 
 // orig: (none) — enhancement (advanced.h)
+AdvancedHostInput advanced_host_input_now() { return g_host_in; }
+
+// orig: (none) — enhancement (advanced.h)
 bool advanced_mouse_direct() {
     if (g_advanced_disabled) return false;
     const bool ran = g_follow_ran;
@@ -1834,6 +1994,8 @@ int32_t advanced_title_text() { return TEXT_FIRST + T_ADVANCED; }
 void advanced_apply_mode(uint32_t mode) {
     if (g_advanced_disabled) return;
     settings_load();
+    own_options_forget();
+    g_saved_players = {};  // (a new game)
     g_game_mode = mode == GAME_MODE_MODERN ? GAME_MODE_MODERN : GAME_MODE_ORIGINAL;
     const uint32_t v = mode == GAME_MODE_MODERN ? 1u : 0u;
     sb(QS_PAUSE, v);
@@ -1867,6 +2029,175 @@ bool advanced_settings_dpad(uint32_t w, uint32_t e) {
             return true;
         }
     return false;
+}
+
+// --- each hero's own controls state (multi-hero) -------------------------------------
+// The modern controls and R&C 3's movement keep host state across frames (the aim's button, heading and pitch, the
+// release's frames, the shoulder view, the strafe's flip, the legs' twist and the run's kept frames, the mouse's pitch).
+// It belongs to the hero whose frame ran: with two or more heroes each player's frame (src/game/net/players.cpp
+// swap_player) puts its own in place and back, as its context's EE bytes (docs/multiplayer-modes.md 13.3). The PC's
+// next / previous weapon keys (g_item_was) and the mouse's look input stay this machine's player 1's.
+
+namespace {
+struct HeroLocal {
+    bool aim_button = false, aim_turned = false, strafe_flip = false, aim_was = false, pitch_was = false;
+    float aim_yaw = 0.0f, saved_rx = 0.0f, saved_ry = 0.0f, aim_pitch = 0.0f, shoulder = 0.0f;
+    int32_t pitch_release = 0, release = 0;
+    bool follow_ran = false, mouse_pitch_on = false;
+    float mouse_pitch = 0.0f;
+    float leg_twist = 0.0f;
+    bool backpedal = false;
+    ForwardFrame forward{};
+};
+constexpr int kHeroSlots = 8;
+HeroLocal g_hero_local[kHeroSlots];
+}  // namespace
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_hero_swap(int slot) {
+    if (slot < 0 || slot >= kHeroSlots) return;
+    HeroLocal& s = g_hero_local[slot];
+    using std::swap;
+    swap(g_aim_button, s.aim_button);
+    swap(g_aim_turned, s.aim_turned);
+    swap(g_strafe_flip, s.strafe_flip);
+    swap(g_aim_was, s.aim_was);
+    swap(g_pitch_was, s.pitch_was);
+    swap(g_aim_yaw, s.aim_yaw);
+    swap(g_saved_rx, s.saved_rx);
+    swap(g_saved_ry, s.saved_ry);
+    swap(g_aim_pitch, s.aim_pitch);
+    swap(g_shoulder, s.shoulder);
+    swap(g_pitch_release, s.pitch_release);
+    swap(g_release, s.release);
+    swap(g_follow_ran, s.follow_ran);
+    swap(g_mouse_pitch_on, s.mouse_pitch_on);
+    swap(g_mouse_pitch, s.mouse_pitch);
+    swap(g_leg_twist, s.leg_twist);
+    swap(g_backpedal, s.backpedal);
+    swap(g_forward, s.forward);
+}
+
+// orig: (none) — enhancement: another player's hero frame and camera (players.cpp, his context in place) with the modern
+// controls' steps around them, as gameplay_frame runs them around player 1's. The mouse is this machine's player 1's: put
+// aside meanwhile. Declared there
+void advanced_other_hero_frame() {
+    if (g_advanced_disabled) {
+        hero_frame_update();
+        camera_update();
+        return;
+    }
+    const AdvancedHostInput mouse = g_host_in;
+    g_host_in.look_x = g_host_in.look_y = g_host_in.aim_x = g_host_in.aim_y = 0.0f;
+    advanced_aim_before_hero();
+    hero_frame_update();
+    advanced_aim_after_hero();
+    advanced_aim_before_camera();
+    camera_update();
+    advanced_aim_after_camera();
+    g_host_in = mouse;
+}
+
+// orig: (none) — enhancement: the vibration of the player whose context is in place, after his frame (players.cpp).
+// Declared there
+void advanced_other_vibration() {
+    if (!g_advanced_disabled) vibration_frame(lbu(VIBRATION), lbu(TRIGGERS), modern_aim());
+}
+
+namespace {
+std::filesystem::path own_pad_path(int slot) {
+    const std::filesystem::path p = prefs_path();
+    return p.parent_path() / (p.stem().string() + "_player" + std::to_string(slot) + p.extension().string());
+}
+const char* own_pad_key(uint32_t byte) {
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.byte == byte) return r.key;
+    return "";
+}
+// orig: (none) — enhancement: the pad's rows of player `slot` put in place (`in`) or taken out, kept when he changed one
+void own_pad_swap(int slot, bool in) {
+    PadOptions& o = g_own_pad[slot];
+    constexpr size_t n = std::size(PAD_BYTES);
+    if (in) {
+        for (size_t i = 0; i < n; ++i) o.player1[i] = static_cast<uint8_t>(lbu(PAD_BYTES[i]));
+        if (!o.looked) {
+            o.looked = true;
+            std::copy(std::begin(o.player1), std::end(o.player1), o.bytes);
+            o.own = prefs_lines(own_pad_path(slot), [&o](const char* name, const char* value) {
+                for (size_t i = 0; i < n; ++i)
+                    if (std::strcmp(name, own_pad_key(PAD_BYTES[i])) == 0)
+                        o.bytes[i] = static_cast<uint8_t>(std::clamp(std::atoi(value), 0, PAD_BYTES[i] == VIBRATION ? 2 : 1));
+            });
+        }
+        for (size_t i = 0; i < n; ++i) {
+            o.in[i] = o.own ? o.bytes[i] : o.player1[i];
+            sb(PAD_BYTES[i], o.in[i]);
+        }
+        return;
+    }
+    bool changed = false;
+    for (size_t i = 0; i < n; ++i) {
+        o.bytes[i] = static_cast<uint8_t>(lbu(PAD_BYTES[i]));
+        changed |= o.bytes[i] != o.in[i];
+        sb(PAD_BYTES[i], o.player1[i]);
+    }
+    if (!changed) return;
+    o.own = true;
+    std::string text;
+    for (size_t i = 0; i < n; ++i) text += std::string(own_pad_key(PAD_BYTES[i])) + " " + std::to_string(o.bytes[i]) + "\n";
+    const std::filesystem::path path = own_pad_path(slot);
+    if (!platform::write_file_replace(path, text)) std::fprintf(stderr, "[advanced] cannot write %s\n", path.string().c_str());
+}
+}  // namespace
+
+// orig: (none) — enhancement: player `slot`'s own options exchanged with those in place: its own inverse, called with his
+// context going in and out (players.cpp swap_player, a split screen's alone: online they are the session's). Declared there
+void advanced_options_swap(int slot) {
+    if (g_advanced_disabled || slot < 1 || slot >= kOwnPlayers) return;
+    settings_load();
+    OwnOptions& o = g_own[slot];
+    if (!o.set) {
+        for (size_t i = 0; i < std::size(OWN_BYTES); ++i) o.bytes[i] = static_cast<uint8_t>(lbu(OWN_BYTES[i]));
+        for (size_t i = 0; i < std::size(OWN_WORDS); ++i) o.words[i] = lwu(OWN_WORDS[i]);
+        own_options_from_save(slot, o);
+        o.set = true;
+    }
+    for (size_t i = 0; i < std::size(OWN_BYTES); ++i) {
+        const uint8_t was = static_cast<uint8_t>(lbu(OWN_BYTES[i]));
+        sb(OWN_BYTES[i], o.bytes[i]);
+        o.bytes[i] = was;
+    }
+    for (size_t i = 0; i < std::size(OWN_WORDS); ++i) {
+        const uint32_t was = lwu(OWN_WORDS[i]);
+        sw(OWN_WORDS[i], o.words[i]);
+        o.words[i] = was;
+    }
+    own_pad_swap(slot, g_own_in != slot);
+    g_own_in = g_own_in == slot ? 0 : slot;
+    combo_table_sync();  // (the wrench's table, by Movement)
+}
+// orig: (none) — enhancement: the player whose options are in place (0: player 1's)
+int advanced_options_in() { return g_own_in; }
+// orig: (none) — enhancement: the options of the players other than the first forgotten (a split screen begun)
+void advanced_options_forget() { own_options_forget(); }
+
+extern bool (*g_menu_guest_hook)();  // pause_menu.cpp
+// orig: (none) — enhancement: a settings row (its byte) refused to a split screen's players other than the first: one of
+// the game's, not his own. The Camera's and the Controls page's rows are not among these bytes
+bool advanced_row_refused(uint32_t byte) {
+    if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
+    for (const uint32_t b : OWN_BYTES)
+        if (b == byte) return false;
+    for (const uint32_t b : PAD_BYTES)
+        if (b == byte) return false;
+    for (const Row& r : SETTINGS_ROWS)
+        if (r.byte == byte) return true;
+    return false;
+}
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_hero_reset(int slot) {
+    if (0 <= slot && slot < kHeroSlots) g_hero_local[slot] = HeroLocal{};
 }
 
 }  // namespace rac1

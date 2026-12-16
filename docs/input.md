@@ -197,7 +197,9 @@ reached, is in [Advanced options](advanced.md#vibration-10). In short:
   ```
 
   In that mode the pad has the standard layout (a mapping of your own for it is not used). With two DualSenses connected
-  at once from the start, neither is read this way and nothing is sent over Bluetooth. `RAC1_DUALSENSE_BT=0` turns it
+  at once from the start, neither is read this way and nothing is sent over Bluetooth. In local multiplayer the
+  pad read this way can be any player's. A DualShock 4 over Bluetooth gets nothing from the game (the same limit of
+  DirectInput; its input is not read here): no vibration and no player colour, over USB both. `RAC1_DUALSENSE_BT=0` turns it
   all off: no vibration over Bluetooth.
 
 - Other pads: the kernel's force feedback on Linux (`FF_RUMBLE` on the pad's event device), XInput on

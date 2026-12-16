@@ -1,0 +1,129 @@
+# Multiplayer: how to play together
+
+A guide for players. It says what each mode is and how to start it from the game's menus. The design and the code
+behind it are in the technical documents listed at the end.
+
+> **Work in progress.** Multiplayer is not in a release yet: it is built only from the development branch named below,
+> and it changes often. This page follows that branch: state of **2026-12-12**, with the menu flow of rac1 `65355fcd`
+> (multiplayer chosen after New Game or Load Game; the main menu's own Multiplayer button is gone). Builds older than
+> that still have the Multiplayer button on the main menu.
+
+**Where multiplayer starts.** There is no separate Multiplayer entry on the main menu. You start a game as usual, and
+the last choice is how to play:
+- **New Game**: pick a save slot, **Original** or **Modern**, the graphics preset, then **Multiplayer**.
+- **Load Game**: pick the save, then **Multiplayer**.
+
+Then **Online** or **Local**, and the game starts at your last choice. When you **join** someone, the save you picked is
+the player you bring (your weapons, bolts, health); New Game brings a new player.
+
+## The modes
+
+| Mode | In the menus | What is shared | Best for |
+|------|--------------|----------------|----------|
+| **Co-op** (synced) | Host co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. One player's pause menu or Vendor is shown to everyone. | Split screen, or friends playing the story side by side |
+| **Free** | Host free | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Each player can be on a different planet; nothing pauses the others (pause menu, Vendor, quick select). A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
+| **Independent** | Independent | Nothing: each player keeps their own game and progress. Players see each other in the player list (who is on which planet). | Playing "next to" a friend |
+
+Joining a **Free** game: the host's campaign (its unlocks and progress) replaces yours for that game. Each player
+keeps their own health.
+
+## Getting a build with multiplayer
+
+Multiplayer is built only from a development branch of this repository, with the CMake option `-DRAC1_NET_LOBBY=ON`
+and `RAC_ENGINE_DIR` pointing to a checkout of rac-engine. Today (2026-12-12) the newest is `local/split-screen` (the new
+menu flow, split screen in Vulkan), with rac-engine's branch `split-views` (`e91e221` or later); the older
+`claude/project-thread-hm1caj` builds with rac-engine's `net`. A normal build has no Multiplayer menu.
+
+Every player must use **the same build**: a game from another version is shown greyed in the list ("Another
+version"). Builds from before `local/split-screen` cannot play with builds from it, because the data kept for each
+player changed.
+
+## Playing on one computer (split screen)
+
+1. New Game or Load Game (above) > **Multiplayer** > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
+   **Grid**; 3 and 4 players always use the grid. The game starts.
+
+Split screen works with both renderers, Vulkan and OpenGL.
+
+**Controllers.** Player 1 has the keyboard and mouse and every controller nobody else took; players 2-4 take the next
+free controllers. To change: pause > **Options** > **Multiplayer** > **Controllers**, Cross on a player, then press any
+button on the controller that player should use (or a key, to give them the keyboard). It works at any time while
+playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 red, 3 green, 4 pink.
+
+**Each player's own menu and settings.** Any player's Start opens the pause menu on every view. Players 2-4 can open
+their own **Help**, **Camera**, **Controls** and **Advanced** pages; the other entries belong to player 1 and are shown
+dark.
+- **Controls**: each player has their own buttons. Opened by player 2, 3 or 4, the page shows and changes that player's
+  table, and it is kept for next time.
+- **Vibration and adaptive triggers**: each player's own controller vibrates for their own hero, with their own
+  settings, kept for next time.
+- **Camera and Advanced** (aiming, movement, Quick Select rings): each player's own while you play; only player 1's are
+  kept when the game closes, for now. The Advanced rows that change the whole game stay player 1's.
+
+## Playing on a local network (LAN)
+
+**Host**
+1. New Game or Load Game > **Multiplayer** > **Online** > **Host co-op**, **Host free** or **Independent**.
+2. The game starts and is open to friends as soon as you are playing.
+
+**Join**
+1. New Game or Load Game (the save is the player you bring) > **Multiplayer** > **Online** > **Join**.
+2. Pick the host's game in the list (games on your network first, then your recent games).
+3. If you are on another planet, your game travels to the host's planet and joins by itself. In Co-op your hero
+   appears beside the host's.
+
+On one network no code is needed. **Code / IP** on the Join page also takes the host's address (for example
+`192.168.1.20`).
+
+## Playing over the internet (a code through a relay)
+
+Over the internet two computers usually cannot reach each other directly (routers, NAT). They meet at a **relay**: a
+small server anyone can run. It gives the host a **code** (like `K7QM-2XA`) and passes the game's data between players
+who cannot reach each other. Once connected, the game tries a direct path between the players and uses the relay only
+when that fails. There is no public relay of the project yet, so for now one of you runs it.
+
+1. **Someone runs the relay** on a machine everyone can reach (a small rented server, or a home PC with UDP port
+   47110 forwarded on its router): `rac-net-server --relay` (from rac-engine, `tools/net_server`; `--port N` for
+   another port).
+2. **Every player sets the relay once**: the line `relay <host>:<port>` in `multiplayer.txt`, in the game's settings
+   folder (on Linux `~/.config/rac1-native/multiplayer.txt`). With the default port, `relay <host>` is enough.
+3. **The host** hosts as on a LAN. The code is shown in pause > **Options** > **Multiplayer** > **Players**.
+4. **A friend**: Join > **Code / IP**, and types the code. A code written as `K7QM-2XA@<host>:<port>` carries its relay,
+   so a friend who has not set one can still join with it.
+
+If a router blocks the direct path, playing still works through the relay, with a bit more lag.
+
+## During a game
+
+- **Pause (Co-op).** Any player's Start pauses the game for everyone ("Paused by player N") and that player drives the
+  menu. If it stays open more than 5 seconds, the host's Start can take it over and close it.
+- **Pause (Free / Independent).** Your pause menu, the Vendor and the quick select are yours: the others keep playing.
+- **The host's options**, pause > **Options** > **Multiplayer**: **Off** closes the game to friends; **Co-op** /
+  **Free** switch the mode (friends are carried over and join again by themselves); **Players** shows the code and the
+  players, and Cross on a player removes them.
+- **A friend's options**: pause > **Options** > **Multiplayer** > **Leave**: your game goes on alone.
+- **Details**: Select in the pause menu opens the Multiplayer page (the connection's state, ping, the join's progress);
+  Circle closes it.
+- **Player names** come from your system's user name (or the computer's name). The `RAC1_NET_NAME` environment
+  variable sets another.
+
+## Two game windows on one PC (for testing)
+
+Each window reads the controllers only while it has the focus, and the keyboard always goes to the focused window. Click
+in a window to play in it. In window 2, join with the address `127.0.0.1`.
+
+## Known limits (2026-12-13)
+
+- Not in a release; development builds only (above).
+- Up to 4 players.
+- Split screen: players 2-4's Camera and Advanced choices are not kept after the game closes yet.
+- No public relay yet.
+
+## Technical documents
+
+- [Multiplayer menus](multiplayer-menus.md): the menus' design and every step built (U1-U6, G0-G6), the scripted tests.
+- [Multiplayer modes](multiplayer-modes.md): synced, free and independent modes: rules, rooms, shared progress, milestones.
+- [Multi-hero](multi-hero.md) and [Multi-hero, N players](multi-hero-n.md): several Ratchets in one world, split screen,
+  drop-in.
+- [Environment variables](env-vars.md): every `RAC1_NET_*` and `RAC1_MULTIHERO_*` switch.
+- rac-engine `docs/online.md` (the network layer, `rac::net`) and `docs/online-ui.md` (the screens shared by every game).

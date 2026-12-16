@@ -11,6 +11,10 @@
 #include <game/hero/inventory.h>
 #include <io/asset_paths.h>
 #include "dev_profiler.h"
+#include <host/sim_state.h>
+#if defined(RAC1_NET_LOBBY)
+#include "dev_net_lobby.h"  // (testing: the Online tab, -DRAC1_NET_LOBBY=ON)
+#endif
 
 #include <game/collision/collision_state.h>
 #include <game/sound/sound_state.h>
@@ -37,6 +41,11 @@
 #include <platform/gpu_select.h>
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_lod.h>
+#include <game/net/players.h>
+#if defined(RAC1_NET_LOBBY)
+#include <game/net/mp_page.h>
+#include <game/net/net_play.h>
+#endif
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_shadows.h>
 #include <game/render/render_toggles.h>
@@ -111,6 +120,9 @@ DevSettings g_settings;
 GLFWwindow* g_window = nullptr;
 bool g_imgui_vk = false;  // (ImGui drawn by Vulkan)
 bool g_menu = false;  // the menu and the debug tools: only with --debug-tools / RAC1_DEBUG_TOOLS=1
+// ImGui's context is up: with the menu, or (built with the Multiplayer pages, RAC1_NET_LOBBY) always, for those pages
+// alone (G5, docs/multiplayer-menus.md: the game's Multiplayer pages need no --debug-tools; nothing drawn while none is open)
+bool g_overlay = false;
 bool g_prev_toggle = false;
 constexpr const char* DISPLAY_FILE = "devmenu_display.txt";
 
@@ -186,7 +198,9 @@ struct Freeze {
     std::set<uint32_t> mobys;
 } g_freeze;
 
+bool net_locked();
 bool moby_frozen(uint32_t m) {
+    if (net_locked()) return false;
     const Freeze& f = g_freeze;
     if (f.mobys.count(m) != 0) return true;
     const int c = moby_class(m);
@@ -202,7 +216,25 @@ void update_freeze_hook() {
 // --- the hero ---
 // a teleport: the position (hero, his moby, the position ring) set, the velocities cleared; the
 // game's next frame finds the ground (or makes him fall)
+// (over the network every machine's world is the same: a change made here alone parts them (Daino's Novalis session of 14/12).
+// The host's teleport is made at a tick where the others then get its state; what writes every frame is off, menu_note_net)
+bool net_locked() {
+#if defined(RAC1_NET_LOBBY)
+    return rac1::mp::net_play_lockstep();
+#else
+    return false;
+#endif
+}
+void hero_teleport_now(const Vec3& p, const float* yaw);
 void hero_teleport(const Vec3& p, const float* yaw = nullptr) {
+#if defined(RAC1_NET_LOBBY)
+    const bool turn = yaw != nullptr;
+    const float y = turn ? *yaw : 0.0f;
+    if (net_locked() && rac1::mp::net_play_change([p, turn, y] { hero_teleport_now(p, turn ? &y : nullptr); })) return;
+#endif
+    hero_teleport_now(p, yaw);
+}
+void hero_teleport_now(const Vec3& p, const float* yaw) {
     wv(hero_view().pos.ref(), p);
     wv(hero_view().camera_focus.ref(), p);
     for (uint32_t i = 0; i < 32; ++i) wv(hero_view().pos_ring[i].ref(), p);
@@ -341,6 +373,7 @@ struct HeroMove {
 
 void freecam_stop();
 void hero_move_set(bool on) {
+    if (net_locked()) on = false;  // (over the network: the free camera and "Hero here")
     if (on == g_move.on) return;
     if (on) {
         if (g_cam.on) freecam_stop();
@@ -2502,6 +2535,13 @@ void tab_engine() {
 
 DevSettings& dev_settings() { return g_settings; }
 
+// (the players' and the online play's ask, src/game/net/players.h: the game frames on the main thread, and online the
+// game's speed 1; set once at start)
+const bool g_host_frames_set = (rac1::mp::g_host_frames = [](bool speed_one) {
+    g_settings.game_thread = false;
+    if (speed_one) g_settings.speed = 1.0f;
+}, true);
+
 bool dev_boot_wanted() {
     int v = 1;
     if (FILE* f = std::fopen(DISPLAY_FILE, "r")) {
@@ -2535,7 +2575,12 @@ void dev_menu_init(GLFWwindow* window, bool with_menu) {
         std::fclose(f);
     }
     g_menu = with_menu;
-    if (!g_menu) return;  // (the display settings above only)
+#if defined(RAC1_NET_LOBBY)
+    g_overlay = true;  // (the Multiplayer pages, also without the debug menu)
+#else
+    g_overlay = g_menu;
+#endif
+    if (!g_overlay) return;  // (the display settings above only)
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -2590,8 +2635,9 @@ void dev_menu_shutdown() {
     if (g_cam.on) freecam_stop();
     g_move.on = false;
     if (g_window == nullptr) return;
-    if (!g_menu) { g_window = nullptr; return; }
+    if (!g_overlay) { g_window = nullptr; return; }
     g_menu = false;
+    g_overlay = false;
     tex_page_free();  // (the Textures tab's atlas)
     g_tex.level = -1;
     if (g_imgui_vk) {
@@ -2615,30 +2661,18 @@ void dev_menu_shutdown() {
 
 // the pending Save state / Load state (g_snap_pending), between game frames: the debug menu's buttons, or RAC1_SNAP_AT (testing)
 static void snap_pending_apply() {
+    if (g_snap_pending == 2 && net_locked()) g_snap_pending = 0;  // (a state loaded here alone: not over the network)
     if (g_snap_pending != 0) {  // between game frames
         constexpr size_t RAM = 64u * 1024u * 1024u;
         if (g_snap_pending == 1) {
-            coll_state_ee_sync();  // (the collision's hit and hit list written to their EE words first: the snapshot carries them)
-            sound_state_flush();   // (the sound block's host copy too: sound_state.h)
-            inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
-            hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
-            cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
-            mobys_state_flush();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
+            sim_state::flush();  // (the native modules' host copies written to their EE words first: the snapshot carries them)
             g_snap_ram.assign(ee_get_ram_base(), ee_get_ram_base() + RAM);
             g_snap_spr.assign(ee_get_scratchpad_base(), ee_get_scratchpad_base() + SPR_SIZE);
             g_snap_level = r32(0x0015ed84);
         } else if (!g_snap_ram.empty() && g_snap_level == r32(0x0015ed84)) {
             std::memcpy(ee_get_ram_base(), g_snap_ram.data(), RAM);
             std::memcpy(ee_get_scratchpad_base(), g_snap_spr.data(), SPR_SIZE);
-            coll_state_import();  // (the collision's hit and hit list: their native state taken from the snapshot's words)
-            sound_state_import();  // (the sound block's host copy taken from the snapshot's bytes)
-            inventory_state_import();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
-            hero_state_import();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
-            cameras_state_import();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
-            mobys_state_import();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
-            // (the level registry's native records: taken again from the snapshot's tables and records, as the oracle's import
-            // does; the collision scene's and the grids' kept copies are keyed on their EE bytes' hash, unchanged within a level)
-            lvd::registry_pull_from_ee();
+            sim_state::import();  // (the native modules' host copies and the level registry's records taken from the snapshot)
             g_freeze.mobys.clear();  // the spawned mobys may not be the same any more
             update_freeze_hook();
         }
@@ -2647,6 +2681,9 @@ static void snap_pending_apply() {
 }
 
 void dev_menu_poll(GLFWwindow* window) {
+#if defined(RAC1_NET_LOBBY)
+    if (g_overlay) dev_net_lobby_frame();  // (the lobby's session lives with the menu closed too, and without the debug menu)
+#endif
     if (!g_menu) return;  // (no menu, no moving Ratchet by hand without the debug tools)
     bool down = glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS;
     GLFWgamepadstate s;
@@ -2782,6 +2819,13 @@ void dev_snap_test(unsigned long long game_frame) {
 
 void dev_menu_game_frame() {
     const DevSettings& s = g_settings;
+    if (net_locked()) {  // (nothing of these over the network: each would be this machine's alone)
+        g_level_pending = -1;
+        g_kill_pending = false;
+        g_board_pending = 0;
+        g_move.on = false;
+        return;
+    }
     dev_level_pending_apply();
     dev_kill_apply();
     dev_hoverboard_apply();
@@ -2793,8 +2837,19 @@ void dev_menu_game_frame() {
             if (ammo_max(id) > 0 && inventory_view().owned[id] != 0) inventory_view().ammo[id] = static_cast<uint32_t>(ammo_max(id));
 }
 
+// (the Multiplayer page open: the ImGui frame drawn for it; mp_page.h)
+bool mp_page_wanted() {
+#if defined(RAC1_NET_LOBBY)
+    // (the page, the room's pause or Vendor page, or a session on: its banners, joined / left / paused, are drawn each frame)
+    return rac1::mp::page_open() || rac1::mp::page_wants_cursor() || rac1::mp::session_active();
+#else
+    return false;
+#endif
+}
+
 // orig: (host) see dev_menu.h
-bool dev_menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted() || rac1::edit_mode::overlay_wanted()); }
+static bool menu_drawing() { return g_menu && (g_settings.open || g_settings.show_stats || profiler_overlay_wanted() || rac1::edit_mode::overlay_wanted()); }
+bool dev_menu_drawing() { return menu_drawing() || (g_overlay && mp_page_wanted()); }
 
 void dev_menu_draw(double update_ms, double frame_ms) {
     g_user_light_selected = -1;  // (the Lights tab's selection pulses while the tab is shown)
@@ -2803,7 +2858,7 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         float unused[3];
         mrp_lighting_screen_point(-1.0f, -1.0f, unused);
     }
-    if (!g_menu || (!g_settings.open && !g_settings.show_stats && !profiler_overlay_wanted() && !rac1::edit_mode::overlay_wanted())) return;
+    if (!dev_menu_drawing()) return;
 #if defined(__APPLE__)
     if (!g_imgui_vk) ImGui_ImplOpenGL3_NewFrame();  // (Metal's: in rac1::vk::render_imgui, at its pass)
 #else
@@ -2815,8 +2870,41 @@ void dev_menu_draw(double update_ms, double frame_ms) {
     else ImGui_ImplOpenGL3_NewFrame();
 #endif
     ImGui_ImplGlfw_NewFrame();
+    {  // (every gamepad drives the pages, not only GLFW's first joystick as the backend reads: the multiplayer pages by
+       // pad alone, docs/multiplayer-menus.md 7. Buttons OR'ed, each axis the one pushed furthest; after the backend's
+       // events, so these win)
+        ImGuiIO& io = ImGui::GetIO();
+        bool b[15] = {};
+        float ax[6] = {0, 0, 0, 0, -1.0f, -1.0f};
+        bool any = false;
+        for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
+            GLFWgamepadstate st;
+            if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &st)) continue;
+            any = true;
+            for (int i = 0; i < 15; ++i) b[i] = b[i] || st.buttons[i] == GLFW_PRESS;
+            for (int i = 0; i < 6; ++i)
+                if (std::fabs(st.axes[i]) > std::fabs(ax[i]) || (i >= 4 && st.axes[i] > ax[i])) ax[i] = st.axes[i];
+        }
+        if (any) {
+            io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            const struct { ImGuiKey key; int button; } map[] = {
+                {ImGuiKey_GamepadFaceDown, GLFW_GAMEPAD_BUTTON_A}, {ImGuiKey_GamepadFaceRight, GLFW_GAMEPAD_BUTTON_B},
+                {ImGuiKey_GamepadFaceLeft, GLFW_GAMEPAD_BUTTON_X}, {ImGuiKey_GamepadFaceUp, GLFW_GAMEPAD_BUTTON_Y},
+                {ImGuiKey_GamepadDpadUp, GLFW_GAMEPAD_BUTTON_DPAD_UP}, {ImGuiKey_GamepadDpadDown, GLFW_GAMEPAD_BUTTON_DPAD_DOWN},
+                {ImGuiKey_GamepadDpadLeft, GLFW_GAMEPAD_BUTTON_DPAD_LEFT}, {ImGuiKey_GamepadDpadRight, GLFW_GAMEPAD_BUTTON_DPAD_RIGHT},
+                {ImGuiKey_GamepadL1, GLFW_GAMEPAD_BUTTON_LEFT_BUMPER}, {ImGuiKey_GamepadR1, GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER},
+                {ImGuiKey_GamepadStart, GLFW_GAMEPAD_BUTTON_START}, {ImGuiKey_GamepadBack, GLFW_GAMEPAD_BUTTON_BACK}};
+            for (const auto& m : map) io.AddKeyEvent(m.key, b[m.button]);
+            auto stick = [&](ImGuiKey neg, ImGuiKey pos, float v) {
+                io.AddKeyAnalogEvent(neg, v < -0.3f, v < -0.3f ? -v : 0.0f);
+                io.AddKeyAnalogEvent(pos, v > 0.3f, v > 0.3f ? v : 0.0f);
+            };
+            stick(ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight, ax[GLFW_GAMEPAD_AXIS_LEFT_X]);
+            stick(ImGuiKey_GamepadLStickUp, ImGuiKey_GamepadLStickDown, ax[GLFW_GAMEPAD_AXIS_LEFT_Y]);
+        }
+    }
     ImGui::NewFrame();
-    if (g_settings.show_stats) {
+    if (g_menu && g_settings.show_stats) {
         ImGui::SetNextWindowPos(ImVec2(8, 8));
         ImGui::SetNextWindowBgAlpha(0.5f);
         ImGui::Begin("stats", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs);
@@ -2826,9 +2914,9 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         ImGui::Text("nanotech %d/%d  bolts %d  sounds %d", hero_view().health.as<int32_t>(), r32(HEALTH_MAX), r32(BOLTS), snd989_iop_active_sounds());
         ImGui::End();
     }
-    profiler_overlay();
-    edit_overlay();  // (the edit mode's, over the picture: under the menu's windows)
-    if (g_settings.open) {
+    if (g_menu) profiler_overlay();
+    if (g_menu) edit_overlay();  // (the edit mode's, over the picture: under the menu's windows)
+    if (g_menu && g_settings.open) {
         ImGui::SetNextWindowSize(ImVec2(720, 600), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowPos(ImVec2(40, 110), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowBgAlpha(0.85f);
@@ -2838,6 +2926,10 @@ void dev_menu_draw(double update_ms, double frame_ms) {
                 const bool sel = force != nullptr && std::strcmp(force, name) == 0;
                 return ImGui::BeginTabItem(name, nullptr, sel ? ImGuiTabItemFlags_SetSelected : 0);
             };
+            if (net_locked())
+                ImGui::TextWrapped("Playing over the network: moving Ratchet by hand (F2 / L3), God mode, infinite bolts / ammo, the freezes, "
+                                   "the kill, the hoverboard, level changes and Load state are off. The host's teleports work: "
+                                   "everyone's game follows. To fly: free camera, then \"Hero here\".");
             if (ImGui::BeginTabBar("tabs")) {
                 if (tab("Game")) { tab_game(); ImGui::EndTabItem(); }
                 if (tab("Player")) { tab_player(); ImGui::EndTabItem(); }
@@ -2856,11 +2948,17 @@ void dev_menu_draw(double update_ms, double frame_ms) {
                 if (tab("Levels")) { tab_levels(); ImGui::EndTabItem(); }
                 if (tab("Engine")) { tab_engine(); ImGui::EndTabItem(); }
                 if (tab("Profiler")) { tab_profiler(); ImGui::EndTabItem(); }
+#if defined(RAC1_NET_LOBBY)
+                if (tab("Online")) { tab_online(); ImGui::EndTabItem(); }  // (testing: dev_net_lobby.h)
+#endif
                 ImGui::EndTabBar();
             }
         }
         ImGui::End();
     }
+#if defined(RAC1_NET_LOBBY)
+    rac1::mp::page_draw();  // (the Multiplayer page, mp_page.h)
+#endif
     ImGui::Render();
     if (g_imgui_vk) rac1::vk::render_imgui(ImGui::GetDrawData());
     else ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

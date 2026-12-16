@@ -7,6 +7,7 @@
 
 #include <game/hero/hero.h>
 #include <game/ovl/cutscene.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/region_core.h>
 #include <game/lib/libvu0.h>
@@ -195,6 +196,7 @@ void cutscene_update() {
     }
     prof_mark(OV(0x00160ff8), 3);
     if (update_on(1, 0x200)) hero_frame_update();
+    if (g_scene_heroes_hook != nullptr) g_scene_heroes_hook();  // (free mode: the other players play on, F7; null alone)
     prof_mark(OV(0x00161008), 7);
     if (update_on(4, 0x200)) particles_update();
     const float f20 = 0.0f;
@@ -212,7 +214,9 @@ void cutscene_update() {
     if (!(lw(SC + 0x34) < t18) && lwc1(OV(0x0015f3fc)) == f20) {
         bool start_alone = lw(0x0015eea0) != 0 || lw(0x0015ee20) != 0 || lw(0x0015eed8) != 0 || !(0 < lw(0x0015ed84)) ||
                            advanced_skip_cutscenes();  // (the PC's Always: the condition passes, the skip is the game's)
-        if (start_alone && (lwu(PAD + 0x1a4) & 0x800) != 0) {
+        if (g_scene_skip_hook != nullptr && g_scene_skip_hook()) {  // (on the way to the host's game: multiplayer alone)
+            end = 1;
+        } else if (start_alone && (lwu(PAD + 0x1a4) & 0x800) != 0) {
             end = 1;
         } else {
             constexpr uint64_t keys = (uint64_t{0x8000} << 28) | 0xf;

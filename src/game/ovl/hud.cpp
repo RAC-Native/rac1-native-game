@@ -4,6 +4,7 @@
 // the textures, +0x28 the palettes) comes from the level; its textures go into the GS memory on
 // demand (the upload queue 0x16cd80). Sprites and text are GS packets (REGLIST) in the frame
 // packet; positions in 1/16 pixels from the screen area origin 0x13e510 / 0x13e514.
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -400,6 +401,10 @@ void hud_message_box(int32_t x, int32_t y, uint64_t colour, uint32_t s) {
 // 0x15f648, 100 when none).
 // orig: 0x0023af48
 void hud_draw() {
+    struct HudDrawScope {  // (host: the shown player's HUD in place, frame_stages.h; nothing unless set)
+        HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
+        ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); }
+    } const hud_draw_scope;
     if (lw(H + 0x30) != 0 || lw(OV(0x0015f404)) != 0) {
         sw(H + 0x30, 0);
         return;
@@ -539,6 +544,7 @@ void hud_weapon_element() {
 // request started once faded out, the update function (+0x14) with `run`. The slots shown.
 // orig: 0x0023ac78
 int32_t hud_update(int32_t run) {
+    const FrameStageScope stage_scope(FrameStage::Hud);  // (host: the testing hook, frame_stages.h; nothing unless set)
     hud_weapon_element();
     int32_t shown = 0;
     for (uint32_t e = OV(0x0017dc50); e < OV(0x0017dc50) + 0x750; e += 0x90) {

@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "ame_handler.h"
@@ -81,6 +82,19 @@ class Player {
   void AutoReverb(s16 depth, s32 delta_time, s32 channel_flags);
   s32 GetTick() { return mTick; };
   void StopAllSounds();
+  // rac1 (host, network play): the state the game reads from the driver made the same on every machine, the banks kept:
+  // every sound and voice dropped, the handles from 1 again, the clocks back to their start (snd989_iop_net_reset)
+  void NetReset();
+  // rac1 (testing, net play): the handlers' clock and counters, each handler (handle, sound id), the synth's voices,
+  // as text (rac1 docs/multi-hero-n.md 14.20)
+  std::string NetDescribe();
+  // rac1 (testing, net play): each handler that ends is appended here (its handle), when set
+  void SetNetDoneLog(std::vector<u32>* log) { std::scoped_lock lock(mTickLock); mNetDone = log; }
+  // rac1 (testing, net play): the synth's allocations and dead voices logged (Synth::SetNetLogs)
+  void SetNetVoiceLogs(std::vector<u32>* alloc, std::vector<u32>* freed) {
+    std::scoped_lock lock(mTickLock);
+    mSynth.SetNetLogs(alloc, freed);
+  }
   int ActiveSounds() { std::scoped_lock lock(mTickLock); return static_cast<int>(mHandlers.size()); }  // rac1: a debug count
   s32 GetSoundUserData(BankHandle block_handle,
                        char* block_name,
@@ -105,6 +119,7 @@ class Player {
   Synth mSynth;
   VoiceManager mVmanager;
   s32 mTick{0};
+  std::vector<u32>* mNetDone{nullptr};  // rac1: SetNetDoneLog
   int mHTick{200}, mSTick{48000};  // rac1: Tick's counters, statics before (one per player)
 
 };

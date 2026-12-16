@@ -33,6 +33,7 @@
 #include <game/ovl/cutscene.h>
 #include <game/ovl/movie_mode.h>
 #include <game/ovl/ovl.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
@@ -882,6 +883,7 @@ bool state_end(uint32_t m, uint32_t pv, uint32_t sp) {
     }
     const int32_t mode = lw(L18_ADDR(0x0015f5c4));
     if (step == 9 && mode == 0) {
+        if (g_finale_credits_hook != nullptr) g_finale_credits_hook();  // (host: free mode's end for everyone, F8)
         credits_start_tr(0);  // (the original passes a leftover register; the port reads none)
         sw(pv + 0x34c, 0xa);
         return true;

@@ -24,10 +24,14 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <any>
 #include <cstring>
 #include <string>
 
 namespace rac1 {
+// orig: (none) — enhancement: the player whose Controls page is open and the device to open it on (-1 the page's own choice):
+// the host's (orig_main.cpp); none: player 1
+int (*g_controls_player_hook)(int* device) = nullptr;
 
 namespace {
 constexpr uint32_t CTL = 0x000f6000u;
@@ -93,7 +97,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Press the new button for %1.", "Press the new key or mouse button for %1.", "Move a stick or press the D-pad for %1.", "Press the key for %1: %2.",
      " Or move the mouse.", " Nothing for 5 seconds cancels.", "up", "down", "left", "right",
      "%1: %2.", " Swapped with %1.", "Nothing pressed: unchanged.", "Default controls back for the %1.",
-     "Controller", "Auto", "Press a button", "not connected",
+     "Controller", "Auto", "Press a button", "away",
      "The gamepad that plays. Left / right: Auto (every pad you play with) or one pad. %1: press a button on the pad you want.",
      "Press a button on the gamepad that should play."},
     {"Steuerung", "Tasten, Maus und Gamepad fur jede PS2-Taste andern",
@@ -110,7 +114,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Die neue Taste fur %1 drucken.", "Die neue Taste oder Maustaste fur %1 drucken.", "Einen Stick bewegen oder das Steuerkreuz drucken fur %1.", "Die Taste fur %1 drucken: %2.",
      " Oder die Maus bewegen.", " 5 Sekunden nichts: Abbruch.", "oben", "unten", "links", "rechts",
      "%1: %2.", " Getauscht mit %1.", "Nichts gedruckt: unverandert.", "Standardsteuerung fur %1 zuruck.",
-     "Controller", "Auto", "Taste drucken", "nicht verbunden",
+     "Controller", "Auto", "Taste drucken", "weg",
      "Das Gamepad, das spielt. Links / rechts: Auto (jedes benutzte Gamepad) oder eines. %1: eine Taste auf dem gewunschten drucken.",
      "Eine Taste auf dem Gamepad drucken, das spielen soll."},
     {"Controles", "Botones, teclas y raton para cada control de PS2",
@@ -127,7 +131,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Pulsa el nuevo boton para %1.", "Pulsa la nueva tecla o boton del raton para %1.", "Mueve un stick o pulsa la cruceta para %1.", "Pulsa la tecla para %1: %2.",
      " O mueve el raton.", " 5 segundos sin nada: se cancela.", "arriba", "abajo", "izquierda", "derecha",
      "%1: %2.", " Intercambiado con %1.", "Nada pulsado: sin cambios.", "Controles por defecto para %1.",
-     "Mando", "Auto", "Pulsa un boton", "no conectado",
+     "Mando", "Auto", "Pulsa un boton", "fuera",
      "El mando que juega. Izquierda / derecha: Auto (cada mando que usas) o uno. %1: pulsa un boton en el que quieras.",
      "Pulsa un boton en el mando que debe jugar."},
     {"Controlli", "Tasti, mouse e gamepad per ogni comando della PS2",
@@ -144,7 +148,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Premi il nuovo tasto per %1.", "Premi il nuovo tasto o tasto del mouse per %1.", "Muovi una levetta o premi la croce direzionale per %1.", "Premi il tasto per %1: %2.",
      " Oppure muovi il mouse.", " 5 secondi senza nulla: annulla.", "su", "giu", "sinistra", "destra",
      "%1: %2.", " Scambiato con %1.", "Niente premuto: invariato.", "Controlli predefiniti per %1.",
-     "Controller", "Auto", "Premi un tasto", "non collegato",
+     "Controller", "Auto", "Premi un tasto", "assente",
      "Il gamepad che gioca. Sinistra / destra: Auto (ogni gamepad che usi) o uno. %1: premi un tasto su quello che vuoi.",
      "Premi un tasto sul gamepad che deve giocare."},
 };
@@ -165,15 +169,41 @@ constexpr ControlRow CONTROL_DEF[CONTROL_ROWS] = {
     {T_NEXT, "", A_NEXT, 0},            {T_PREV, "", A_PREV, 0},
 };
 
-struct State {
-    ControlsHost* host = nullptr;
-    int device = -1;  // 0 the gamepad, 1 the keyboard / mouse (-1: chosen at the first install)
+struct PageState {  // (a menu's: a split screen's players each have the page in theirs, controls_menu_state)
     int top = 0;      // the first row shown
     int prev_sel = 0;  // the widget's selection the last frame
     int waiting_row = -1;  // a rebinding's row (page row)
     int msg_row = -1;      // the row the message is about (-1: none)
     std::string msg;
+    int rebind = 0;        // its last rebinding (Rebind::id)
+};
+struct State : PageState {
+    ControlsHost* host = nullptr;
+    int devices[5] = {-1, -1, -1, -1, -1};  // by player (device_shown): 0 the gamepad, 1 the keyboard / mouse (-1: not chosen yet)
 } cs_;
+// the host rebinds one control at a time, whichever menu asked: its result kept for the page that did
+struct Rebind {
+    int last = 0, id = 0;  // the number given last; the one under way (0: none)
+    int done = 0, result = 0;
+    std::vector<int> swapped;
+    void collect() {
+        if (id == 0 || cs_.host == nullptr) return;
+        std::vector<int> s;
+        const int r = cs_.host->rebind_result(&s);
+        if (r == 0) return;
+        done = id, result = r, swapped = std::move(s), id = 0;
+    }
+} rebind_;
+
+// orig: (none) — enhancement: the device the page shows, for the player whose page it is (a split screen's other players:
+// the one each plays with at first; player 1: the pad when one is connected)
+int& device_shown() {
+    int first = -1;
+    const int player = g_controls_player_hook != nullptr ? g_controls_player_hook(&first) : 1;
+    int& d = cs_.devices[player >= 1 && player <= 4 ? player : 1];
+    if (d < 0) d = first >= 0 ? first : cs_.host != nullptr && !cs_.host->pad_name().empty() ? 0 : 1;
+    return d;
+}
 
 // orig: (none) — enhancement: the language's texts (French in English for now, as graphics.cpp)
 const char* const* texts() {
@@ -225,7 +255,7 @@ std::string device_name(int d) { return texts()[d == 0 ? T_GAMEPAD : T_KBM]; }
 // orig: (none) — enhancement: a page row's value
 std::string row_value(int row) {
     const char* const* t = texts();
-    if (row == R_DEVICE) return device_name(cs_.device);
+    if (row == R_DEVICE) return device_name(device_shown());
     if (row == R_RESET) return "";
     if (cs_.host == nullptr) return "-";
     if (row == R_CONTROLLER) {  // Auto (the pad it reads now), the pad chosen (not connected: said), or the wait for a press
@@ -244,7 +274,7 @@ std::string row_value(int row) {
         return b;
     }
     if (row == cs_.waiting_row) return "...";
-    return cs_.host->row_value(row - R_FIRST_CONTROL, cs_.device);
+    return cs_.host->row_value(row - R_FIRST_CONTROL, device_shown());
 }
 
 // orig: (none) — enhancement: the selected row's help, or what is happening on it
@@ -252,7 +282,7 @@ std::string help_text(int row) {
     const char* const* t = texts();
     if (cs_.host != nullptr && cs_.waiting_row >= 0) {  // a new input awaited
         const int c = cs_.waiting_row - R_FIRST_CONTROL;
-        const bool group = c >= C_FIRST_GROUP && c <= C_LAST_GROUP, pad = cs_.device == 0;
+        const bool group = c >= C_FIRST_GROUP && c <= C_LAST_GROUP, pad = device_shown() == 0;
         int step = 0;
         cs_.host->rebind_waiting(&step);
         std::string s;
@@ -281,10 +311,10 @@ std::string help_text(int row) {
         default: break;
     }
     const int c = row - R_FIRST_CONTROL;
-    const std::string confirm = cs_.host != nullptr ? cs_.host->row_value(0, cs_.device) : "-";  // (what presses Cross now)
+    const std::string confirm = cs_.host != nullptr ? cs_.host->row_value(0, device_shown()) : "-";  // (what presses Cross now)
     std::string s;
     if (CONTROL_DEF[c].action >= 0) s = std::string(t[CONTROL_DEF[c].action]) + " ";
-    const bool pad = cs_.device == 0;
+    const bool pad = device_shown() == 0;
     if (c >= C_FIRST_GROUP && c <= C_LAST_GROUP) return s + fill(t[pad ? H_GROUP_PAD : H_GROUP_KEY], confirm);
     return s + fill(t[pad ? H_BUTTON : H_KEY], confirm);
 }
@@ -321,7 +351,7 @@ void row_step(int row, int d, bool cross = false) {
     ControlsHost* h = cs_.host;
     cs_.msg_row = -1;
     if (row == R_DEVICE) {
-        cs_.device ^= 1;
+        device_shown() ^= 1;
         return;
     }
     if (h == nullptr) return;
@@ -349,21 +379,25 @@ void row_step(int row, int d, bool cross = false) {
     }
     if (d < 0) return;  // (the controls and reset: cross only)
     if (row == R_RESET) {
-        h->reset(cs_.device);
+        h->reset(device_shown());
         cs_.msg_row = row;
-        cs_.msg = fill(texts()[M_RESET], device_name(cs_.device));
+        cs_.msg = fill(texts()[M_RESET], device_name(device_shown()));
         return;
     }
+    rebind_.collect();
+    if (rebind_.id != 0 && h->rebind_waiting(nullptr)) return;  // (another player's under way)
     cs_.waiting_row = row;
-    h->rebind_begin(row - R_FIRST_CONTROL, cs_.device);
+    cs_.rebind = rebind_.id = ++rebind_.last;
+    h->rebind_begin(row - R_FIRST_CONTROL, device_shown());
 }
 
 // orig: (none) — enhancement: the host's rebinding ended: the message
 void rebind_poll() {
     if (cs_.host == nullptr || cs_.waiting_row < 0) return;
-    std::vector<int> swapped;
-    const int r = cs_.host->rebind_result(&swapped);
-    if (r == 0) return;
+    rebind_.collect();
+    if (rebind_.done != cs_.rebind) return;
+    const int r = rebind_.result;
+    const std::vector<int>& swapped = rebind_.swapped;
     const char* const* t = texts();
     const int row = cs_.waiting_row, c = row - R_FIRST_CONTROL;
     cs_.waiting_row = -1;
@@ -372,7 +406,7 @@ void rebind_poll() {
         cs_.msg = t[M_CANCELLED];
         return;
     }
-    cs_.msg = fill(t[M_DONE], control_name(c, true), cs_.host->row_value(c, cs_.device));
+    cs_.msg = fill(t[M_DONE], control_name(c, true), cs_.host->row_value(c, device_shown()));
     if (!swapped.empty()) {
         std::string names;
         for (const int s : swapped) names += (names.empty() ? "" : ", ") + control_name(s, true);
@@ -384,9 +418,17 @@ void rebind_poll() {
 // orig: (none) — enhancement (controls.h)
 void controls_set_host(ControlsHost* host) { cs_.host = host; }
 
+// orig: (none) — the page's host side of one pause menu (players.cpp's menu layers): the one in place put in `out`, `in`'s in
+// place; a null `in`, or an empty one: a new page's
+void controls_menu_state(std::any* out, const std::any* in) {
+    PageState& here = cs_;
+    if (out != nullptr) *out = here;
+    const PageState* const s = in != nullptr ? std::any_cast<PageState>(in) : nullptr;
+    here = s != nullptr ? *s : PageState{};
+}
+
 // orig: (none) — enhancement (controls.h)
 uint32_t controls_page_install(uint32_t parent) {
-    if (cs_.device < 0) cs_.device = cs_.host != nullptr && !cs_.host->pad_name().empty() ? 0 : 1;  // (a pad connected: the pad first)
     cs_.top = 0;
     cs_.prev_sel = 0;
     cs_.msg_row = -1;

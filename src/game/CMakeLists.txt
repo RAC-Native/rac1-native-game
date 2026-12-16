@@ -621,6 +621,7 @@ add_library(rac1_game STATIC
     enhance/language.cpp
     enhance/mods_menu.cpp
     enhance/exit_menu.cpp
+    enhance/mp_menu.cpp
     enhance/movie_subtitles.cpp
     enhance/corrected_texts.cpp
     enhance/cut_content.cpp
@@ -785,6 +786,7 @@ add_library(rac1_game STATIC
     render/mrp_title_view.cpp
     render/mrp_2d.cpp
     render/texture_mods.cpp
+    render/skins.cpp
     render/mrp_chain.cpp
     render/mrp_fx.cpp
     render/mrp_shadows.cpp
@@ -801,7 +803,7 @@ add_library(rac1_game STATIC
     render/texture_loader.cpp
 )
 target_include_directories(rac1_game PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(rac1_game PUBLIC rac1_runtime tinygltf_headers ${CMAKE_DL_LIBS})  # (dlopen: the mods' plugins, enhance/mod_code.cpp)
+target_link_libraries(rac1_game PUBLIC rac1_runtime tinygltf_headers ${CMAKE_DL_LIBS} PRIVATE rac::skin)  # (rac::skin: render/skins.cpp)  # (dlopen: the mods' plugins, enhance/mod_code.cpp)
 # the bridge guard (bridge/guard.h): in the runtime's library, beside ee_memory.cpp that calls it (so every program linking it has it)
 target_sources(rac1_runtime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bridge/guard.cpp)
 

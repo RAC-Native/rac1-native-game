@@ -5,6 +5,7 @@
 
 #include <game/hero/hero.h>
 #include <game/ovl/end_menu_tr.h>
+#include <game/ovl/frame_stages.h>
 #include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
 #include <game/ovl/arrival.h>
@@ -179,12 +180,17 @@ uint32_t end_menu_panel_focus_out_tr(uint32_t w, uint32_t) {
 
 // orig: 0x0027fed8
 uint32_t end_menu_choice_update_tr(uint32_t, uint32_t) {
-    const uint32_t pressed = lwu(0x0013cae4u);
+    uint32_t pressed = lwu(0x0013cae4u);
+    if (g_end_choice_hook != nullptr) {  // (free mode: another player's answer, F8 part 2; null in single player)
+        pressed = g_end_choice_hook(pressed);
+        if (pressed == kEndMenuClose) return 0xffffffffu;
+    }
     if ((pressed & 0x20u) != 0) {
         const int32_t card = lw(0x0015eeb0u);
         if (card == 1 || card == 0x10) {
             sw(OV(0x001b9cf8u), OV(0x001b8fc0u));
         } else {
+            if (g_end_chosen_hook != nullptr) g_end_chosen_hook(1);
             challenge_game_image(-1);
             level_exit_to(0);
             sh(0x0013e05au, 1u);
@@ -192,6 +198,7 @@ uint32_t end_menu_choice_update_tr(uint32_t, uint32_t) {
         return 0u;
     }
     if ((pressed & 0x40u) == 0) return 0u;
+    if (g_end_chosen_hook != nullptr) g_end_chosen_hook(2);
 
     const uint8_t saved_byte = lbu(0x0013d425u);
     uint8_t saved_4[4];

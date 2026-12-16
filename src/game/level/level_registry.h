@@ -171,6 +171,8 @@ const LevelRegistry* registry_of(int key);
 // orig: (host) gameplay_load (level_load.cpp), once the level data is laid out: the base registry built from the gameplay file
 // unpacked at EE `gameplay`
 void registry_level_loaded(uint32_t gameplay);
+// orig: (host) how many levels have loaded (registry_level_loaded's calls): the rollback's barrier (src/host/sim_state.h)
+uint32_t registry_loads();
 // orig: (host) ld_registry_make (leveldata.cpp): registry `key`'s twin built from `gameplay` (level `level`'s gameplay file),
 // the one lay_out has just laid out into the session heap block `block`
 void registry_context_made(int key, int level, const std::vector<uint8_t>& gameplay, uint32_t block);

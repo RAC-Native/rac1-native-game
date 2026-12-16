@@ -389,8 +389,7 @@ bool is_active() { return mtl::is_active(); }
 void wait_idle() { mtl::wait_idle(); }
 void set_vsync(bool vsync) { mtl::set_vsync(vsync); }
 
-void begin_frame(int win_w, int win_h, float r, float g, float b, float a) {
-    mtl::begin_frame(win_w, win_h, r, g, b, a);
+static void frame_begun() {
     const uint32_t slot = mtl::frame_index();
     if (g_sets_frame[slot] != mtl::frame_number()) {  // (the slot's frame before last done: its descriptor sets freed)
         g_sets[slot].clear();
@@ -400,6 +399,21 @@ void begin_frame(int win_w, int win_h, float r, float g, float b, float a) {
     g_targets.clear();
     g_targets.push_back(vk_target(mtl::main_color_image(), mtl::main_depth_image()));
 }
+void begin_frame(int win_w, int win_h, float r, float g, float b, float a) {
+    mtl::begin_frame(win_w, win_h, r, g, b, a);
+    frame_begun();
+}
+void begin_view_frame(int w, int h, float r, float g, float b, float a) {
+    mtl::begin_view_frame(w, h, r, g, b, a);
+    frame_begun();
+}
+// (one GPU: no choice to make)
+const std::vector<GpuInfo>& list_gpus() {
+    static const std::vector<GpuInfo> none;
+    return none;
+}
+std::string device_name() { return mtl::is_active() ? mtl::device_name() : std::string(); }
+void set_gpu_choice(const std::string&, const std::string&) {}
 
 void render_imgui(ImDrawData* draw_data) { mtl::render_imgui(draw_data); }
 void end_frame() { mtl::end_frame(); }

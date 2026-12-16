@@ -458,6 +458,64 @@ std::vector<ItemOwner>& owners() {
 }  // namespace
 
 // orig: (host) see save_system.h
+const PlayersItem::Player* PlayersItem::find(int number) const {
+    for (const Player& p : players)
+        if (p.number == number) return &p;
+    return nullptr;
+}
+
+// orig: (host) see save_system.h
+void PlayersItem::set(int number, uint16_t id, uint8_t value) {
+    later.clear();
+    Player* p = const_cast<Player*>(find(number));
+    if (p == nullptr) p = &players.emplace_back(Player{static_cast<uint8_t>(number), {}});
+    for (auto& row : p->rows)
+        if (row.first == id) {
+            row.second = value;
+            return;
+        }
+    p->rows.emplace_back(id, value);
+}
+
+// orig: (host) see save_system.h
+std::vector<uint8_t> PlayersItem::bytes() const {
+    if (players.empty()) return later;
+    std::vector<uint8_t> d = {VERSION, static_cast<uint8_t>(players.size())};
+    for (const Player& p : players) {
+        d.push_back(p.number);
+        d.push_back(static_cast<uint8_t>(p.rows.size()));
+        for (const auto& [id, v] : p.rows) {
+            d.push_back(static_cast<uint8_t>(id));
+            d.push_back(static_cast<uint8_t>(id >> 8));
+            d.push_back(v);
+        }
+    }
+    return d;
+}
+
+// orig: (host) see save_system.h
+void PlayersItem::read(std::span<const uint8_t> d) {
+    players.clear();
+    later.clear();
+    if (d.size() < 2) return;
+    if (d[0] != VERSION) {
+        later.assign(d.begin(), d.end());
+        return;
+    }
+    size_t at = 2;
+    for (uint32_t k = 0; k < d[1] && at + 2 <= d.size(); ++k) {
+        Player p;
+        p.number = d[at];
+        const size_t rows = d[at + 1];
+        at += 2;
+        if (at + rows * 3 > d.size()) break;
+        for (size_t i = 0; i < rows; ++i, at += 3)
+            p.rows.emplace_back(static_cast<uint16_t>(d[at] | (d[at + 1] << 8)), d[at + 2]);
+        if (find(p.number) == nullptr) players.push_back(std::move(p));
+    }
+}
+
+// orig: (host) see save_system.h
 void item_owner_add(const ItemOwner& owner) {
     std::vector<ItemOwner>& l = owners();
     auto at = l.begin();

@@ -1,0 +1,45 @@
+#pragma once
+// src/game/net/mp_page.h - the Multiplayer page (docs/multiplayer-menus.md 2 and 5, U4): a host-drawn overlay over the
+// game, in the game's style (a dark rounded box, grey text), the same in both modes (docs/multiplayer-modes.md): it never
+// stops the world itself. In the pause menu (game mode 3) Select (or F4) opens it; Select, F4 or Back closes it. While it is
+// open the game's pad 1 reads idle, so the menu or the hero behind it does not move.
+//
+// What it shows, from the lobby (net_lobby.h) and the play (net_play.h):
+//   - nobody connected: "Open to friends" (the game opened, two heroes, drop-in: friends join while it runs), and the
+//     address to join (typed);
+//   - hosting: the code (with a relay) and the LAN port, the players with their ping, Remove for each guest, "Close to
+//     friends" (the session ended: the guests go on offline);
+//   - a guest: the players, "Leave" (this machine goes on offline);
+//   - the play's state line (waiting, going to the host's level, playing, out of sync).
+// First form: drawn with Dear ImGui through the debug tools' frame (--debug-tools); the style of the game's own font and
+// boxes comes later (multiplayer-menus.md 5, U4).
+//
+// Testing: RAC1_MP_PAGE_SCRIPT=<game frame>:<action>[,...] presses the page's buttons at game frames (headless too) (PC runs on Wayland
+// cannot click): open, close, host (Open to friends), join:<address>, leave, kick:<member>.
+#include <cstdint>
+
+namespace rac1::mp {
+
+// the page shown
+bool page_open();
+// a page of this machine is open (the Multiplayer page, the room's pause or Vendor page): the host lets the mouse go so
+// the page can be clicked (orig_main.cpp: the cursor not captured while true)
+bool page_wants_cursor();
+// a multiplayer lobby or game is on here (the lobby neither idle nor ended): with two windows on one PC each reads only the
+// gamepads while focused (orig_main.cpp, RAC1_PADS). Updated at each game frame; any thread may read it
+bool session_active();
+// before each game frame, with the packet built for pad 1 (g_host_pad_packet) and the game mode (0x15f5c4): Select in the
+// pause menu opens or closes the page; while it is open the packet is made idle
+void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode);
+// the window's typed characters and keys (GLFW's callbacks, the main thread), for a text field of the game's menus: true
+// while one takes them
+bool page_typing();
+void page_char(uint32_t codepoint);
+void page_key(int key, int mods, const char* (*clipboard)());
+// what is said over the game (who joined, who paused, free mode's pause and Vendor), in the HUD's boxes and letters: called in
+// the frame's 2D pass through g_frame_overlay_hook (frame_stages.h)
+void page_overlay_draw();
+// inside the host's ImGui frame: the page, when open
+void page_draw();
+
+}  // namespace rac1::mp

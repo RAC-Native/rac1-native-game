@@ -1755,6 +1755,9 @@ void moby_class_relocate(uint32_t cls, uint32_t tex, uint32_t remap, uint32_t id
     }
 }
 
+// (host, testing: players.cpp's RAC1_MULTIHERO_ITEMS_CHECK) an item class about to be loaded at `dst`; null: nothing
+void (*g_item_class_hook)(uint32_t dst, uint32_t cls) = nullptr;
+
 // Loads the item (gadget / weapon) moby class `cls` into its slot of the level's gadget table
 // 0x1afbc0 (count 0x160008; the current slot 0x16000c, kept when it already holds `cls`): its
 // compressed data (0x1afc20) unpacked into one of the two 0x18000 item buffers at *(0x173e10)
@@ -1776,6 +1779,7 @@ void item_class_load(uint32_t cls, int32_t buf) {
     if (buf == -1) buf = lw(OV(0x00160010)) == 0 ? 1 : 0;
     const uint32_t dst = lwu(OV(0x00173e10)) + static_cast<uint32_t>(buf) * 0x18000u;
     sw(OV(0x00160010), static_cast<uint32_t>(buf));
+    if (g_item_class_hook != nullptr) g_item_class_hook(dst, cls);
     FlushCache(0);
     wad_decompress(lwu(OV(0x001afc20) + lwu(OV(0x0016000c)) * 4), dst);
     FlushCache(0);
