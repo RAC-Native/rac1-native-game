@@ -167,6 +167,16 @@ uint64_t state_hash() { return rac::net::state_hash(state_source(true)); }
 
 // this machine's record: the packet as the game would read it now, the PC actions and the mouse
 // (the record is the engine's, rac::net::PadRecord: online.md 9.23)
+// the inputs on a network that delays and loses packets (the engine's docs/online.md 9.31): sent in the frame they are made in,
+// and a guest's given up to 6 ticks ahead (100 ms) instead of 3 while the others keep waiting for them
+// (RAC1_NET_PACE=0: as before, to compare; what is played is the same)
+void pace(LockstepConfig& c) {
+    static const char* off = std::getenv("RAC1_NET_PACE");
+    if (off != nullptr && off[0] == '0') return;
+    c.send_at_once = true;
+    c.max_lead = 6;
+}
+
 void make_record(uint8_t* r, bool heroes) {
     PadRecord rec;
     pad_record_from_packet(rec, g_host_pad_packet);  // (pressed bits, the centre zero: an idle pad is zero)
@@ -1799,6 +1809,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     LockstepConfig c;
     c.input_size = kRecord;
     c.delay = 3;
+    pace(c);
     c.checksum_interval = 60;
     // (drop-in: every machine keeps the heroes' four slots from the start, a newcomer fills a free one, multi-hero-n.md 14)
     g.drop_in = drop_in;
@@ -1915,6 +1926,7 @@ LockstepConfig room_config(uint8_t host, bool join) {
     LockstepConfig c;
     c.input_size = kRecord;
     c.delay = 3;
+    pace(c);
     c.checksum_interval = 60;
     c.capacity = kMaxHeroes;
     c.room = static_cast<uint8_t>(host + 1);  // (one room per hosting member: never two of one id)
@@ -2475,6 +2487,22 @@ bool net_game_frame(unsigned long long game_frame) {
             make_record_of_packet(mine.data() + i * kRecord, pk);
         }
         ls.submit(mine.data());
+        // (the lead grew: one more record, the same buttons and sticks; what is done once, the PC's next / previous item and
+        // the mouse's movement, is not done again)
+        if (ls.needs_input()) {
+            for (size_t i = 0; i < mine.size(); i += kRecord) {
+                PadRecord again = pad_record_decode(mine.data() + i);
+                again.flags &= static_cast<uint8_t>(~(kPadRecordNext | kPadRecordPrev));
+                for (auto& look : again.look) look = 0;
+                pad_record_encode(again, mine.data() + i);
+            }
+            ls.submit(mine.data());
+        }
+        static uint32_t s_lead = 0;
+        if (ls.lead() != s_lead) {
+            if (s_lead != 0) std::printf("[net] tick %u: this machine's inputs %u ticks ahead (%u before)\n", ls.tick(), ls.lead(), s_lead);
+            s_lead = ls.lead();
+        }
     }
     std::vector<uint8_t> all;
     uint32_t tick = ls.tick();
