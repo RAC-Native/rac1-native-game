@@ -35,7 +35,11 @@ static bool check(int n, int extra) {
     return true;
 }
 int main() {
-    static_assert(style_index(0) == 1 && style_index(1) == 0 && style_index(2) == 2);
+    // (every tab keeps its aiming value; both of Modern's views are its tab)
+    static_assert(style_tab(style_aiming(0)) == 0 && style_tab(style_aiming(1)) == 1 && style_tab(style_aiming(2)) == 2);
+    static_assert(style_tab(2) == 0 && style_aiming(1) == 0 && style_aiming(2) == 3);
+    static_assert(style_box(0, 0).y + style_box(0, 0).h <= 287 && style_box(1, 0).y + style_box(1, 0).h <= 287 &&
+                  style_box(2, 0).y >= 132 && style_box(2, 0).y + style_box(2, 0).h <= 297);
     static_assert(spread(640, 480) == 0 && spread(1920, 1080) == 8);
     static_assert(spread(2560, 1080) == 14 && spread(3840, 1080) == 14);
     static_assert(spread(0, 0) == 0 && spread(480, 640) == 0);

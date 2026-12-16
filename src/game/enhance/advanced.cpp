@@ -48,6 +48,10 @@
 #include <vector>
 #include <game/camera/cameras.h>
 
+#include <rac/control/lock.h>
+#include <rac/control/remap.h>
+#include <rac/control/style.h>
+
 namespace rac1 {
 
 uint32_t exit_menu_text(int32_t id);  // (exit_menu.cpp's: the headers of src/game are the generated code's fingerprint)
@@ -92,7 +96,8 @@ constexpr uint32_t ADV = 0x000f0000u;
 constexpr uint32_t SETTINGS = ADV;             // one byte per setting (the settings widget writes them)
 constexpr uint32_t QS_PAUSE = SETTINGS + 0;    // the world paused while the quick select is open
 constexpr uint32_t CONTROLS = SETTINGS + 1;    // 1: the modern controls (L2 aims with the strafe, R2 fires); 2: the same without the
-                                               // shoulder view (#70: R&C 3's lock-strafe camera, at the follow distance)
+                                               // shoulder view (#70), at the follow distance; 3: the Lock-Strafe Mode of R&C 3
+                                               // and Deadlocked (rac::control::Lock, below)
 constexpr uint32_t MOVEMENT = SETTINGS + 2;    // 1: the strafe with R&C 1's movement, 2: R&C 3's on-foot movement
 constexpr uint32_t FADES = SETTINGS + 3;       // 1: the original's screen fades shown (0: run in one host frame)
 constexpr uint32_t UPDATE_OFF = SETTINGS + 4;  // 1: no update check at start (update_notice.h)
@@ -106,6 +111,11 @@ constexpr uint32_t CORRECTED_TEXTS = SETTINGS + 11;  // 1: the later discs' corr
 constexpr uint32_t FIXES102 = SETTINGS + 12;  // 1: the 1.02 build's fixes, first batch (fixes102.h; global)
 constexpr uint32_t GAMEPLAY102 = SETTINGS + 13;  // 1: the 1.02 build's fixes that change how the game plays (fixes102.h; global)
 constexpr uint32_t QS_RINGS = SETTINGS + 14;  // 1: three quick select rings (src/host/quick_rings.h), 0 the game's one
+constexpr uint32_t LOCK_BUTTONS = SETTINGS + 17;  // the Lock-Strafe Mode's: its buttons (0 R&C 3's, 1 Deadlocked's)
+constexpr uint32_t LOCK_SPEED = SETTINGS + 18;    // the camera's rotation speed (0..64, the games' own scale and default 50)
+constexpr uint32_t LOCK_PITCH = SETTINGS + 19;    // 1: up / down reversed
+constexpr uint32_t LOCK_YAW = SETTINGS + 20;      // 1: left / right reversed
+constexpr uint32_t LOCK_ASSIST = SETTINGS + 21;   // 1: the aim assist
 constexpr uint32_t ENTRIES = ADV + 0x680;      // the Options list's entries, ours added (0x100 before ten rows overflowed into HELP)
 constexpr uint32_t HELP = ADV + 0x180;         // the Options help label's texts, ours added
 constexpr uint32_t PICTURES = ADV + 0x600;     // the Options picture's images (sector, count), ours added (0x1c0 before two more rows did not fit)
@@ -136,15 +146,15 @@ constexpr OvConst<0x001b6678u> TALL_PAGE{};          // a page whose slot 3 box 
 
 // Our text ids, after the game's (0x4e00..0x5300 in the level text tables)
 constexpr int32_t TEXT_FIRST = 0x7f00;
-enum : int32_t { T_ADVANCED, T_HELP, T_QUICK_SELECT, T_NORMAL, T_PAUSE, T_CONTROLS, T_CLASSIC, T_MODERN, T_MOVEMENT, T_ORIGINAL, T_STRAFING, T_RAC3, T_FADES, T_FAST, T_FADES_ORIGINAL, T_SOUND_51, T_SOUND_71, T_BUY_ALL, T_OFF, T_ON, T_NO_ZOOM, T_VIBRATION, T_LOW, T_HIGH, T_TRIGGERS, T_SKIP_SCENES, T_ALWAYS, T_CUT_CONTENT, T_CORRECTED_TEXTS, T_FIXES102, T_GAMEPLAY102, T_MIX, T_MIX_HP, T_MIX_HELP, T_QS_RINGS, T_ONE, T_THREE, T_GAMEPLAY, T_GRID, T_VERSION, T_TAP, T_TWO, T_COUNT };
+enum : int32_t { T_ADVANCED, T_HELP, T_QUICK_SELECT, T_NORMAL, T_PAUSE, T_CONTROLS, T_CLASSIC, T_MODERN, T_MOVEMENT, T_ORIGINAL, T_STRAFING, T_RAC3, T_FADES, T_FAST, T_FADES_ORIGINAL, T_SOUND_51, T_SOUND_71, T_BUY_ALL, T_OFF, T_ON, T_NO_ZOOM, T_VIBRATION, T_LOW, T_HIGH, T_TRIGGERS, T_SKIP_SCENES, T_ALWAYS, T_CUT_CONTENT, T_CORRECTED_TEXTS, T_FIXES102, T_GAMEPLAY102, T_MIX, T_MIX_HP, T_MIX_HELP, T_QS_RINGS, T_ONE, T_THREE, T_GAMEPLAY, T_GRID, T_VERSION, T_TAP, T_TWO, T_LOCK, T_COUNT };
 // per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
 constexpr const char* TEXTS[6][T_COUNT] = {
-    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, Centred", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2"},
-    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, Centred", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2"},
-    {"Avance", "Reglages de la version PC", "Menu rapide", "Normal", "Pause", "Visee", "Classique", "Moderne", "Mouvement", "Classique", "D\x8cpl. lat\x8cral", "RAC 3", "Fondus", "Rapides", "Classiques", "5.1", "7.1", "Tout acheter", "Non", "Oui", "Moderne centr\x8c" "e", "Vibration", "Faible", "Forte", "Gachettes", "Passer les scenes", "Toujours", "Contenu coupe", "Textes corriges", "Correctifs 1.02", "Jeu 1.02", "Mixage", "Haute precision", "16 bits ou haute precision", "Anneaux", "1", "3", "Jeu", "Grille (redemarrer)", "Version du jeu", "Appui Triangle", "2"},
-    {"Erweitert", "Extra-Einstellungen der PC-Version", "Schnellwahl", "Normal", "Pause", "Zielen", "Original", "Modern", "Bewegung", "Original", "Seitwaerts", "RAC 3", "Blenden", "Schnell", "Original", "5.1", "7.1", "Alle Munition", "Aus", "An", "Modern, zentriert", "Vibration", "Schwach", "Stark", "Adaptive Trigger", "Szenen ueberspringen", "Immer", "Entfernte Inhalte", "Korrigierte Texte", "Korrekturen 1.02", "Spielablauf 1.02", "Mischung", "Hohe Praezision", "16 Bit wie PS2, oder Float ohne Clipping", "Schnellwahl-Ringe", "1", "3", "Spielablauf", "Raster (Neustart)", "Spielversion", "Dreieck kurz", "2"},
-    {"Avanzado", "Ajustes extra de la version PC", "Seleccion rapida", "Normal", "Pausa", "Apuntado", "Original", "Moderno", "Movimiento", "Original", "Movimiento lateral", "RAC 3", "Fundidos", "Rapidos", "Originales", "5.1", "7.1", "Toda la municion", "No", "Si", "Moderno centrado", "Vibracion", "Baja", "Alta", "Gatillos adaptativos", "Saltar escenas", "Siempre", "Contenido eliminado", "Textos corregidos", "Correcciones 1.02", "Jugabilidad 1.02", "Mezcla", "Alta precision", "16 bits como la PS2, o float: sin saturar", "Anillos de seleccion", "1", "3", "Juego", "Cuadricula (reiniciar)", "Version juego", "Toque Triangulo", "2"},
-    {"Avanzate", "Impostazioni extra della versione PC", "Scelta rapida", "Normale", "Pausa", "Mira", "Originale", "Moderna", "Movimento", "Originale", "Spostamento laterale", "RAC 3", "Dissolvenze", "Rapide", "Originali", "5.1", "7.1", "Tutte le munizioni", "No", "S\x95", "Moderna centrata", "Vibrazioni controller", "Bassa", "Alta", "Grilletti adattivi", "Salta filmati", "Sempre", "Contenuti tagliati", "Testi corretti", "Correzioni 1.02", "Giocabilit\x85 1.02", "Mix", "Alta precisione", "16 bit come la PS2, o float: senza clipping", "Anelli scelta rapida", "1", "3", "Gioco", "Griglia (riavvia)", "Versione gioco", "Tocco Triangolo", "2"},
+    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, Centred", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2", "Lock-Strafe"},
+    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, Centred", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2", "Lock-Strafe"},
+    {"Avance", "Reglages de la version PC", "Menu rapide", "Normal", "Pause", "Visee", "Classique", "Moderne", "Mouvement", "Classique", "D\x8cpl. lat\x8cral", "RAC 3", "Fondus", "Rapides", "Classiques", "5.1", "7.1", "Tout acheter", "Non", "Oui", "Moderne centr\x8c" "e", "Vibration", "Faible", "Forte", "Gachettes", "Passer les scenes", "Toujours", "Contenu coupe", "Textes corriges", "Correctifs 1.02", "Jeu 1.02", "Mixage", "Haute precision", "16 bits ou haute precision", "Anneaux", "1", "3", "Jeu", "Grille (redemarrer)", "Version du jeu", "Appui Triangle", "2", "Verr. d\x8cpl.-lat\x8cral"},
+    {"Erweitert", "Extra-Einstellungen der PC-Version", "Schnellwahl", "Normal", "Pause", "Zielen", "Original", "Modern", "Bewegung", "Original", "Seitwaerts", "RAC 3", "Blenden", "Schnell", "Original", "5.1", "7.1", "Alle Munition", "Aus", "An", "Modern, zentriert", "Vibration", "Schwach", "Stark", "Adaptive Trigger", "Szenen ueberspringen", "Immer", "Entfernte Inhalte", "Korrigierte Texte", "Korrekturen 1.02", "Spielablauf 1.02", "Mischung", "Hohe Praezision", "16 Bit wie PS2, oder Float ohne Clipping", "Schnellwahl-Ringe", "1", "3", "Spielablauf", "Raster (Neustart)", "Spielversion", "Dreieck kurz", "2", "Erfassen-Seitw."},
+    {"Avanzado", "Ajustes extra de la version PC", "Seleccion rapida", "Normal", "Pausa", "Apuntado", "Original", "Moderno", "Movimiento", "Original", "Movimiento lateral", "RAC 3", "Fundidos", "Rapidos", "Originales", "5.1", "7.1", "Toda la municion", "No", "Si", "Moderno centrado", "Vibracion", "Baja", "Alta", "Gatillos adaptativos", "Saltar escenas", "Siempre", "Contenido eliminado", "Textos corregidos", "Correcciones 1.02", "Jugabilidad 1.02", "Mezcla", "Alta precision", "16 bits como la PS2, o float: sin saturar", "Anillos de seleccion", "1", "3", "Juego", "Cuadricula (reiniciar)", "Version juego", "Toque Triangulo", "2", "Fij. despl.-lateral"},
+    {"Avanzate", "Impostazioni extra della versione PC", "Scelta rapida", "Normale", "Pausa", "Mira", "Originale", "Moderna", "Movimento", "Originale", "Spostamento laterale", "RAC 3", "Dissolvenze", "Rapide", "Originali", "5.1", "7.1", "Tutte le munizioni", "No", "S\x95", "Moderna centrata", "Vibrazioni controller", "Bassa", "Alta", "Grilletti adattivi", "Salta filmati", "Sempre", "Contenuti tagliati", "Testi corretti", "Correzioni 1.02", "Giocabilit\x85 1.02", "Mix", "Alta precisione", "16 bit come la PS2, o float: senza clipping", "Anelli scelta rapida", "1", "3", "Gioco", "Griglia (riavvia)", "Versione gioco", "Tocco Triangolo", "2", "Blocco spostamento"},
 };
 constexpr uint32_t STRING_SIZE = 0x2c;
 static_assert([] {
@@ -169,6 +179,8 @@ struct Row {
     bool in_saves = true;
     bool global = false;
     uint8_t def = 0;  // the value where no preferences file names the row (the 1.02 rows: 1, on)
+    uint8_t count = 0;  // its number of values when they have no texts (a number); 0: the texts'
+    bool style = false;  // shown on Controls > Style alone (options_ui.cpp), never on the game's own pages
 };
 constexpr uint32_t GRID = SETTINGS + 15;
 constexpr uint32_t TAP_MODE = SETTINGS + 16;
@@ -178,7 +190,7 @@ constexpr Row SETTINGS_ROWS[] = {
     {"grid_menus", 17, GRID, T_GRID, {T_OFF, T_ON, -1, -1}, false, true},
     {"quick_select_pause", 1, QS_PAUSE, T_QUICK_SELECT, {T_NORMAL, T_PAUSE, -1, -1}},
     {"quick_select_rings", 16, QS_RINGS, T_QS_RINGS, {T_ONE, T_THREE, -1, -1}},  // (src/host/quick_rings.h)
-    {"controls", 2, CONTROLS, T_CONTROLS, {T_CLASSIC, T_MODERN, T_NO_ZOOM, -1}},
+    {"controls", 2, CONTROLS, T_CONTROLS, {T_CLASSIC, T_MODERN, T_NO_ZOOM, T_LOCK}},
     {"movement", 3, MOVEMENT, T_MOVEMENT, {T_ORIGINAL, T_STRAFING, T_RAC3, -1}},
     {"fades", 4, FADES, T_FADES, {T_FAST, T_FADES_ORIGINAL, -1, -1}},
     {"vendor_buy_all", 5, VENDOR_ALL, T_BUY_ALL, {T_OFF, T_ON, -1, -1}},
@@ -190,6 +202,11 @@ constexpr Row SETTINGS_ROWS[] = {
                                                                                                        // that gives the texts)
     {"fixes_1_02", 14, FIXES102, T_FIXES102, {T_OFF, T_ON, -1, -1}, false, true, 1},  // (global; on unless turned off)
     {"gameplay_1_02", 15, GAMEPLAY102, T_GAMEPLAY102, {T_OFF, T_ON, -1, -1}, false, true, 1},  // (global; on unless turned off)
+    {"lock_buttons", 20, LOCK_BUTTONS, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 2, true},
+    {"lock_speed", 21, LOCK_SPEED, T_LOCK, {-1, -1, -1, -1}, true, false, 50, 65, true},
+    {"lock_up_down", 22, LOCK_PITCH, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 2, true},
+    {"lock_left_right", 23, LOCK_YAW, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 2, true},
+    {"lock_aim_assist", 24, LOCK_ASSIST, T_LOCK, {T_OFF, T_ON, -1, -1}, true, false, 1, 0, true},
 };
 // (the keys "fixes_102" and "gameplay_102" were these two rows while they were off by default: a settings file that has
 // them loads, the values ignored, so the rows start on for everyone)
@@ -236,6 +253,7 @@ int g_fades_disabled = -1;
 
 // orig: (none) — enhancement: a row's number of values
 uint32_t row_values(const Row& r) {
+    if (r.count != 0) return r.count;
     uint32_t n = 0;
     while (n < 4 && r.values[n] >= 0) ++n;
     return n;
@@ -310,7 +328,7 @@ bool prefs_read(const std::filesystem::path& path) {
 // --- each player's own options (a split screen's, docs/multi-hero-n.md 20) ---
 // The rows that are a player's own, and the game's Camera options (the two inversions, the speed): each player of a split
 // screen his own, in place while his context is (advanced_options_swap). The other rows are the game's, player 1's to change.
-constexpr uint32_t OWN_BYTES[] = {CONTROLS, MOVEMENT, QS_RINGS};
+constexpr uint32_t OWN_BYTES[] = {CONTROLS, MOVEMENT, QS_RINGS, LOCK_BUTTONS, LOCK_SPEED, LOCK_PITCH, LOCK_YAW, LOCK_ASSIST};
 constexpr uint32_t OWN_WORDS[] = {0x0015eddcu, 0x0015ede0u, 0x0015ede4u};
 constexpr int kOwnPlayers = 8;
 struct OwnOptions {
@@ -516,7 +534,9 @@ int options_ui::setting(int id, int delta) {
         if (row.id != id || !row_shown(row)) continue;
         const int n = static_cast<int>(row_values(row));
         if (delta && n) {
-            sb(row.byte, static_cast<uint32_t>((lbu(row.byte) + n + delta) % n));
+            // (a number stops at its ends, the others go round)
+            const int v = lbu(row.byte) + delta;
+            sb(row.byte, static_cast<uint32_t>(row.count > 4 ? std::clamp(v, 0, n - 1) : (v + n) % n));
             advanced_setting_changed(row.byte);
         }
         return lbu(row.byte);
@@ -598,7 +618,7 @@ void advanced_menu_install() {
     };
     constexpr auto count = [moved] {
         unsigned n = 0;
-        for (const Row& r : SETTINGS_ROWS) if (!r.global && !moved(r)) ++n;
+        for (const Row& r : SETTINGS_ROWS) if (!r.global && !moved(r) && !r.style) ++n;
         return n;
     }();
     static_assert(options_ui::gameplay_page == 0xf0800 && options_ui::gameplay_page + 0x84 <= game_title &&
@@ -607,7 +627,7 @@ void advanced_menu_install() {
     uint32_t row = ROWS, local = game_rows;
     g_page_rows = 0;
     for (const Row& r : SETTINGS_ROWS) {
-        if (!row_shown(r) || (!front && r.global)) continue;
+        if (!row_shown(r) || r.style || (!front && r.global)) continue;
         if (grid_enabled ? moved(r) : r.global != front) continue;
         uint32_t& dst = front && !r.global ? local : row;
         if (r.global == front) ++g_page_rows;
@@ -1038,7 +1058,8 @@ float rac3_tilt() {
 // orig: (none) — enhancement: the hero's states the aim works in: on the ground, standing or
 // moving (0 standing, 2 running, 3 stopping, 0x73 the slower run), and the jump family's
 // (jump_update, 0x217970 block 0x21ead0: 7, 9..0x12, 0x1c, 0x3c, 0x49, 0x4c, 0x5e, 0x69)
-bool modern_aim() { return lbu(CONTROLS) != 0 && lbu(MOVEMENT) != 0; }  // orig: (none) — Aiming = Modern (needs RAC 3)
+bool modern_aim() { return (lbu(CONTROLS) == 1 || lbu(CONTROLS) == 2) && lbu(MOVEMENT) != 0; }  // orig: (none) — Aiming = Modern
+bool lock_mode() { return lbu(CONTROLS) == 3 && lbu(MOVEMENT) != 0; }  // orig: (none) — the Lock-Strafe Mode (docs/advanced.md)
 
 // orig: (none) — enhancement: the states the strafe works in (#129: also Clank's and Giant Clank's stand and walk, the 0x43
 // set's 0x43 / 0x44 / 0x50 and the 0x5a set's 0x5a / 0x5b; their jumps 0x49 / 0x4c / 0x5e are the jump family's)
@@ -1055,6 +1076,85 @@ bool aim_state(int32_t st) {
 // controls' rules made for the world's up (the aim's heading and pitch held on the camera's, R&C 3's run speed, turn and
 // stop on the world's x / y) are not applied: the original's own rules hold there
 bool on_magnet() { return hero_view().move_mode != 0 || hero_view().half_308 != 0; }
+
+// --- The Lock-Strafe Mode of R&C 3 and Deadlocked ("Blocco spostamento") ---
+// The mode itself is the engine's (rac::control::Lock: the stick, the limits, the camera's place, the aim assist, the two
+// games' numbers); here are RAC1's conditions, its buttons, its collision and its mobys. docs/advanced.md, Lock-Strafe.
+struct LockLocal {  // (each hero's own: HeroLocal)
+    rac::control::Lock lock;
+    rac::control::LockFrame frame;      // the last camera step's
+    float view = 0.0f;                  // 0..1: the view eased onto the mode's place
+    float height = 0.0f, distance = 0.0f;  // the place's, kept for the ease out
+    uint32_t target = 0;                // the aim assist's moby last frame, its place and the hero's
+    Vec4 target_at{}, hero_at{};
+};
+LockLocal g_lock;
+
+// orig: (none) — enhancement: the player's choices as the engine's settings
+rac::control::Settings control_settings() {
+    rac::control::Rac1Bytes b;
+    const uint32_t c = lbu(CONTROLS);
+    b.aiming = static_cast<uint8_t>(c == 3 ? 0 : c);
+    b.movement = static_cast<uint8_t>(lbu(MOVEMENT));
+    b.vibration = static_cast<uint8_t>(lbu(VIBRATION));
+    b.triggers = static_cast<uint8_t>(lbu(TRIGGERS));
+    rac::control::Settings s = rac::control::from_rac1(b);
+    if (c != 3) return s;
+    s.style = rac::control::Style::kLockStrafe;
+    s.lock_layout = lbu(LOCK_BUTTONS) != 0 ? rac::control::LockLayout::kDeadlocked : rac::control::LockLayout::kRac3;
+    s.lock_speed = static_cast<int>(lbu(LOCK_SPEED));
+    s.lock_invert_pitch = lbu(LOCK_PITCH) != 0;
+    s.lock_invert_yaw = lbu(LOCK_YAW) != 0;
+    s.aim_assist = lbu(LOCK_ASSIST) != 0;
+    return s;
+}
+
+// orig: (none) — enhancement: the hero's states the mode is suspended in (the original camera and buttons there): the ones
+// with a movement or a camera of their own
+bool lock_suspended_state(int32_t st) {
+    if (0x18 <= st && st <= 0x1b) return true;                // hanging from a ledge
+    if (0x24 <= st && st <= 0x26) return true;                // the Swingshot's aim, pull and swing
+    if (0x28 <= st && st <= 0x2f) return true;                // the rails, the swing targets, the skate
+    if (0x30 <= st && st <= 0x3a) return true;                // talking, swimming, riding a platform
+    if (st == 0x3d || st == 0x3e || st == 0x3f) return true;  // dying, 0x3e, the narrow beam
+    if (0x42 <= st && st <= 0x62 && st != 0x51) return true;  // a rail, Clank's and Giant Clank's, wading's set, under water
+    if (0x63 <= st && st <= 0x68) return true;                // scripted: walking to a point, the bounce
+    if (0x6a <= st && st <= 0x71) return true;                // drowning, the hoverboard, the magnetic stance and jump
+    if (0x74 <= st && st <= 0x79) return true;                // a rail, the water, falling out of the level, a slide
+    return (0x7b <= st && st <= 0x80) || st == 0x82;          // the warps, dying
+}
+
+// orig: (none) — enhancement: the mode wanted now: chosen, in gameplay, as Ratchet, alive, in a state that is not suspended
+bool lock_wanted() {
+    return lock_mode() && lw(OV(0x0015f5c4)) == 0 && hero_view().form == 0 && hero_view().health != 0 && !on_magnet() &&
+           !lock_suspended_state(hero_view().state);
+}
+
+// orig: (none) — enhancement: an item that strafes in hand: any but the wrench (R&C 3's rule)
+bool lock_weapon() { return hero_view().slots[0].item != 8 && hero_view().slots[0].item != 0; }
+
+// orig: (none) — enhancement: the mode strafes: in force, a weapon in hand, and a state whose heading is the player's to
+// hold (not the wrench's attacks, the skid, the side flips, a moby carried, the flight, whose own strafe the pad remap holds)
+bool lock_strafing() {
+    if (!g_lock.frame.active || !lock_wanted() || !lock_weapon()) return false;
+    const int32_t st = hero_view().state;
+    if ((0x13 <= st && st <= 0x16) || (0x20 <= st && st <= 0x22)) return false;
+    return st != 0x1d && st != 0x40 && st != 0x41 && st != 0x51 && st != 0x72 && st != 0x7a && st != 0x81;
+}
+
+// orig: (none) — enhancement: the pad's buttons in the mode (rac::control::lock_remap: L2 looks, R1 fires, L1 jumps, R2
+// crouches; or Deadlocked's), onto RAC1's: L1 looks, R1 crouches
+uint32_t lock_pad(uint32_t held) {
+    if (!lock_wanted()) return held;
+    uint32_t out = rac::control::lock_remap(held, true, control_settings());
+    // the look is for standing still (RAC1's states 1 and 0x1e, held); Deadlocked's L2 crouches when it does not look
+    const int32_t st = hero_view().state;
+    const bool standing = st == 0 || st == 1 || st == 0x1d || st == 0x1e || st == 0x72;
+    if (!standing) out &= ~0x4u;
+    else if ((out & 0x4u) != 0) out &= ~0x8u;
+    if (st == 0x81 && lock_weapon()) out |= 0x1u;  // (the Thruster-Pack's flight: the original's own strafe, held)
+    return out;
+}
 }  // namespace
 
 // orig: (none) — decide only at the two original wheel requests. Raw
@@ -1098,6 +1198,7 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
     g_aim_button = false;
     // only with Movement = RAC 3, in gameplay (circle confirms Quit Game in the menus)
     if (lbu(MOVEMENT) == 0 || lw(OV(0x0015f5c4)) != 0) return held;
+    if (lock_mode()) return lock_pad(held);
     // as Ratchet, Clank and Giant Clank (the hero's form +0x20a4: 1 / 2; #129: their stand and walk are aim_state's too,
     // L1 keeps their first-person view 1, R2 is Giant Clank's missiles); not in the Hologuise (3), whose states have no strafe
     if (2 < hero_view().form) return held;
@@ -1113,17 +1214,18 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
         if (modern_aim() && (held & 0x2u) != 0) held = (held & ~0x2u) | 0x20u;
         return held;
     }
-    if (modern_aim()) {                     // Aiming = Modern: L2 aims (strafing), R2 fires
-        g_aim_button = (held & 0x1u) != 0;
-        if ((held & 0x2u) != 0) held |= 0x20u;  // R2: circle
-    } else {                                // R&C 3's strafe on L2 or R2 (UYA hero_tick 0x4ea708: pad & 3)
-        g_aim_button = (held & 0x3u) != 0;
+    if (modern_aim()) {                     // Aiming = Modern: L2 aims (strafing), R2 fires (circle)
+        const rac::control::Remapped m = rac::control::remap(held, true, control_settings());
+        g_aim_button = m.aim;
+        return m.held;
     }
+    g_aim_button = (held & 0x3u) != 0;      // R&C 3's strafe on L2 or R2 (UYA hero_tick 0x4ea708: pad & 3)
     return held & ~0x3u;                    // L2 / R2 not seen as such (L1 / R1 keep the view / crouch)
 }
 
 // orig: (none) — enhancement (advanced.h)
 bool advanced_strafing() {
+    if (lock_mode()) return lock_strafing();
     const int32_t st = hero_view().state;
     // (with the modern aim also the gloves' standing throw 0x23: the aim held through it, so the
     // gloves' camera aim and its pitch are those of the reticle when the throw leaves the hand)
@@ -1133,7 +1235,7 @@ bool advanced_strafing() {
 }
 
 // orig: (none) — enhancement (advanced.h)
-bool advanced_aiming() { return modern_aim() && advanced_strafing(); }
+bool advanced_aiming() { return (modern_aim() || lock_mode()) && advanced_strafing(); }
 
 // orig: (none) — enhancement (advanced.h)
 float advanced_turn_target(float target, float& k, float& d, float& vmax) {
@@ -1235,10 +1337,133 @@ void turn_point(uint32_t a, float px, float py, float c, float s) {
 }
 }  // namespace
 
+namespace {
+// orig: (none) — enhancement: the mode's pivot, `height` over the hero, under a ceiling where there is one (R&C 3 0x411538)
+Vec4 lock_pivot(float height) {
+    const Vec4 chest = Vec4{hero_view().pos.x, hero_view().pos.y, hero_view().pos.z + 1.0f, 0.0f};
+    Vec4 pivot = Vec4{chest.x, chest.y, hero_view().pos.z + height, 0.0f};
+    if (chest.z < pivot.z && segment_collide_v(chest, pivot, 0x94, hero_view().moby, nullptr) != 0) {
+        pivot.z = coll_hit_point().z - 0.2f;
+        if (pivot.z < chest.z) pivot.z = chest.z;
+    }
+    return pivot;
+}
+// orig: (none) — enhancement: the aim's forward (the pitch positive down)
+Vec4 lock_forward(float yaw, float pitch) {
+    const float c = cos_vu(pitch);
+    return Vec4{cos_vu(yaw) * c, sin_vu(yaw) * c, -sin_vu(pitch), 0.0f};
+}
+// orig: (none) — enhancement: an enemy, as the Devastator's homing takes one (0x1aba00's list: alive, the targets' flag 0x1000,
+// the class's kind 5, so no crates), its point to `at`: the position raised by its first pvar block's +0x10, else 0.5
+bool lock_enemy(uint32_t m, Vec4& at) {
+    if (m == 0 || m == hero_view().moby || static_cast<int8_t>(lbu(m + 0x20)) < 0 || (lhu(m + 0x34) & 0x1000u) == 0) return false;
+    const uint32_t info = lwu(m + 0x24);
+    if (info == 0 || lh(info + 0x46) != 5) return false;
+    const uint32_t pv = moby_pvar_word0(m);
+    at = Vec4{lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18) + (pv != 0 ? lwc1(pv + 0x10) : 0.5f), 0.0f};
+    return true;
+}
+// orig: (none) — enhancement: the aim assist's target: the enemy the aim's ray meets (score 1), else the best in the cone
+// with nothing in between; the measures rac::control::Lock takes
+void lock_target(rac::control::LockInput& in, const rac::control::LockTuning& t) {
+    const Vec4 eye = camera_view().position.ref(), hero = hero_view().pos.ref();
+    const Vec4 f = lock_forward(g_lock.frame.yaw, g_lock.frame.pitch);
+    uint32_t best = 0;
+    Vec4 at{};
+    float score = 0.0f;
+    const Vec4 far = Vec4{eye.x + f.x * t.range, eye.y + f.y * t.range, eye.z + f.z * t.range, 0.0f};
+    if (segment_collide_v(eye, far, 0, hero_view().moby, nullptr) != 0 && lock_enemy(coll_hit_moby(), at)) {
+        best = coll_hit_moby();
+        score = 1.0f;
+    } else {
+        const float cone = cos_vu(rac::control::lock_cone(in.fov, t));
+        float cost = 1e9f;
+        for (uint32_t p = OV(0x001aba00); lwu(p) != 0; p += 4) {  // (the game's list of live targets, 0-terminated)
+            const uint32_t m = lwu(p);
+            Vec4 a;
+            if (!lock_enemy(m, a)) continue;
+            const float dx = a.x - eye.x, dy = a.y - eye.y, dz = a.z - eye.z, d = sqrt_f(dx * dx + dy * dy + dz * dz);
+            if (d < 0.5f || t.range < d) continue;
+            const float s = rac::control::lock_score((dx * f.x + dy * f.y + dz * f.z) / d, cone);
+            if (s <= 0.0f || cost <= d * (2.0f - s)) continue;
+            if (segment_collide_v(eye, a, 0, hero_view().moby, nullptr) != 0 && coll_hit_moby() != m) continue;
+            cost = d * (2.0f - s);
+            best = m;
+            score = s;
+            at = a;
+        }
+    }
+    if (best != 0) {
+        in.target = true;
+        in.score = score;
+        const float dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z;
+        in.distance = sqrt_f(dx * dx + dy * dy + dz * dz);
+        if (best == g_lock.target) {  // this frame's movement of the hero against the target's, along the aim's left and up
+            const float mx = (hero.x - g_lock.hero_at.x) - (at.x - g_lock.target_at.x), my = (hero.y - g_lock.hero_at.y) - (at.y - g_lock.target_at.y),
+                        mz = (hero.z - g_lock.hero_at.z) - (at.z - g_lock.target_at.z);
+            const float cy = cos_vu(g_lock.frame.yaw), sy = sin_vu(g_lock.frame.yaw), cp = cos_vu(g_lock.frame.pitch), sp = sin_vu(g_lock.frame.pitch);
+            in.rel_left = my * cy - mx * sy;
+            in.rel_up = (mx * cy + my * sy) * sp + mz * cp;
+        }
+    }
+    g_lock.target = best;
+    g_lock.target_at = at;
+    g_lock.hero_at = hero;
+}
+
+// orig: (none) — enhancement: the mode's step, once a frame before the camera's update: `rx`, `ry` the right stick
+void lock_step(float rx, float ry) {
+    const uint32_t cam = camera_view().active;
+    const rac::control::Settings s = control_settings();
+    rac::control::LockTuning t = rac::control::lock_tuning(s.lock_layout);
+    t.invert_yaw = t.invert_pitch = false;  // (Normal here: the view turns where the stick points)
+    rac::control::LockInput in;
+    // (the follow camera only: the level's fixed cameras, the first-person look and the scripted ones suspend it)
+    in.allowed = lock_wanted() && cam != 0 && camera_at(cam).type == 0 && lw(OV(0x0016c06c)) == 0;
+    if (in.allowed) {
+        in.weapon = lock_weapon();
+        in.rx = rx;
+        in.ry = ry;
+        in.mouse_yaw = g_host_in.look_x != 0.0f ? mouse_yaw(g_host_in.look_x) : 0.0f;
+        in.mouse_pitch = g_host_in.look_y;
+        in.camera_yaw = camera_view().angles.z;
+        in.camera_pitch = -camera_pitch(cam);
+        const int32_t st = hero_view().state;
+        in.airborne = st == 7 || (9 <= st && st <= 0x12) || st == 0x1c || st == 0x3c || st == 0x69;
+        in.above_ground = in.airborne ? hero_view().pos.z - hero_view().ground_z : 0.0f;
+        if (in.above_ground < 0.0f) in.above_ground = 0.0f;
+        if (g_lock.frame.active) {
+            // the wall behind: the ray from the pivot along the view's offset, 0.5 longer (R&C 3 0x411538)
+            const Vec4 pivot = lock_pivot(g_lock.frame.height), f = lock_forward(g_lock.frame.yaw, g_lock.frame.pitch);
+            // and a second one that ends 0.6 lower, so that a ledge just under the camera does not cover the hero (RAC1's
+            // ground has many behind him; R&C 3 casts only the first)
+            const float len = t.back + 0.5f;
+            for (const float low : {0.0f, 0.6f}) {
+                const Vec4 end = Vec4{pivot.x - f.x * len, pivot.y - f.y * len, pivot.z - f.z * len - low, 0.0f};
+                if (segment_collide_v(pivot, end, 0x94, hero_view().moby, nullptr) == 0) continue;
+                Vec4 d;
+                vec3_sub(d, coll_hit_point(), pivot);
+                const float w = vec3_length(d) - 0.5f, wall = w < 0.0f ? 0.0f : w;
+                if (in.wall < 0.0f || wall < in.wall) in.wall = wall;
+            }
+            if (s.aim_assist && in.weapon) lock_target(in, t);
+        }
+    }
+    if (!in.target) g_lock.target = 0;
+    g_lock.frame = g_lock.lock.step(s, in, t);
+    if (g_lock.frame.active) {
+        g_lock.height = g_lock.frame.height;
+        g_lock.distance = g_lock.frame.distance;
+    }
+}
+}  // namespace
+
 // orig: (none) — enhancement (advanced.h)
 void advanced_aim_before_camera() {
-    // the strafe holds the heading (the right stick's x turns it); the modern aim also the pitch
-    const bool aim = advanced_strafing(), pitch_aim = aim && modern_aim();
+    if (lock_mode() || g_lock.frame.active) lock_step(lwc1(PAD + 0x100), lwc1(PAD + 0x104));
+    const bool lock = g_lock.frame.active;
+    // the strafe holds the heading (the right stick's x turns it); the modern aim and the Lock-Strafe Mode also the pitch
+    const bool aim = lock || advanced_strafing(), pitch_aim = lock || (aim && modern_aim());
     if (aim && !g_aim_was) {
         g_aim_yaw = camera_view().angles.z;
         g_release = 0;
@@ -1255,6 +1480,14 @@ void advanced_aim_before_camera() {
     g_saved_rx = lwc1(PAD + 0x100);
     g_saved_ry = lwc1(PAD + 0x104);
     if (!aim) return;
+    if (lock) {  // the mode's own aim (lock_step), nothing of the stick and the mouse left to the camera
+        g_aim_yaw = g_lock.frame.yaw;
+        g_aim_pitch = -g_lock.frame.pitch;
+        g_host_in.look_x = g_host_in.look_y = 0.0f;
+        swc1(PAD + 0x100, 0.0f);
+        swc1(PAD + 0x104, 0.0f);
+        return;
+    }
     // the right stick turns the aim (the camera's own stick turn, 0x2e89b0, sees no x), the same way
     // as the camera: its input a = x, negated when the option 0x15ede0 is 0, turns the heading by +a
     // (measured: RAC1_SIM_INPUT=stick)
@@ -1301,8 +1534,19 @@ void aim_shoulder(uint32_t cam, bool aiming) {
     if (g_shoulder < target) g_shoulder = g_shoulder + SHOULDER_RATE < target ? g_shoulder + SHOULDER_RATE : target;
     else g_shoulder = target < g_shoulder - SHOULDER_RATE ? g_shoulder - SHOULDER_RATE : target;
     const float w = g_shoulder * g_shoulder * (3.0f - 2.0f * g_shoulder);  // smoothstep
-    const Vec4 pivot = Vec4{hero_view().pos.x, hero_view().pos.y, hero_view().pos.z + AIM_PIVOT_HEIGHT, 0.0f};
+    Vec4 pivot = Vec4{hero_view().pos.x, hero_view().pos.y, hero_view().pos.z + AIM_PIVOT_HEIGHT, 0.0f};
     Vec4 pos = V(cam + 0x30);
+    // the Lock-Strafe Mode's place: behind its pivot along the aim, eased in and out as the shoulder's
+    if (g_lock.frame.active) g_lock.view = g_lock.view + SHOULDER_RATE < 1.0f ? g_lock.view + SHOULDER_RATE : 1.0f;
+    else g_lock.view = 0.0f < g_lock.view - SHOULDER_RATE ? g_lock.view - SHOULDER_RATE : 0.0f;
+    if (0.0f < g_lock.view) {
+        const float k = g_lock.view * g_lock.view * (3.0f - 2.0f * g_lock.view);
+        const Vec4 f = V(cam), at = lock_pivot(g_lock.height);
+        pos.x = pos.x + (at.x - f.x * g_lock.distance - pos.x) * k;
+        pos.y = pos.y + (at.y - f.y * g_lock.distance - pos.y) * k;
+        pos.z = pos.z + (at.z - f.z * g_lock.distance - pos.z) * k;
+        pivot = at;
+    }
     const float side = shoulder_side();
     if (0.0f < w) {
         const Vec4 f = V(cam);  // the camera's forward row (already on the aim's heading and pitch)
@@ -1365,14 +1609,15 @@ void advanced_aim_after_camera() {
     // (its points and offset, which kept following the hero) is turned onto the aim once; its
     // springs then reach the aim's heading in about 30 frames, while the view eases from the aim
     // back to the camera's own heading (a cut back to it was a jolt)
-    const bool aiming = g_aim_was && advanced_strafing();  // the heading held (strafe or aim)
+    const bool aiming = g_aim_was && (g_lock.frame.active || advanced_strafing());  // the heading held (strafe or aim)
     const bool modern = aiming && g_pitch_was;              // the pitch and the shoulder view too
-    if (!aiming && g_release <= 0 && g_pitch_release <= 0 && g_shoulder <= 0.0f) return;
+    if (!aiming && g_release <= 0 && g_pitch_release <= 0 && g_shoulder <= 0.0f && g_lock.view <= 0.0f) return;
     const uint32_t cam = camera_view().active;
     if (cam == 0 || camera_at(cam).type != 0 || lw(OV(0x0016c06c)) != 0) {  // the follow camera only
         g_release = 0;
         g_pitch_release = 0;
         g_shoulder = 0.0f;
+        g_lock.view = 0.0f;
         return;
     }
     if (aiming || g_release > 0) {
@@ -1410,7 +1655,7 @@ void advanced_aim_after_camera() {
     aim_pitch_hold(cam, modern);
     // the view the renderer reads, as camera_update makes it from the active camera (its position
     // moved over the shoulder / out of the walls)
-    aim_shoulder(cam, modern && lbu(CONTROLS) != 2);  // (Modern, No Zoom: the view stays at the follow distance, #70)
+    aim_shoulder(cam, modern && lbu(CONTROLS) == 1);  // (Modern, No Zoom: the view stays at the follow distance, #70)
     camera_view().rows.r0.copy_from_ee(cam);
     camera_view().rows.r1.copy_from_ee(camera_at(cam).rows[1].ee_addr());
     camera_view().rows.r2.copy_from_ee(camera_at(cam).rows[2].ee_addr());
@@ -2162,6 +2407,7 @@ struct HeroLocal {
     float leg_twist = 0.0f;
     bool backpedal = false;
     ForwardFrame forward{};
+    LockLocal lock;
 };
 constexpr int kHeroSlots = 8;
 HeroLocal g_hero_local[kHeroSlots];
@@ -2190,6 +2436,7 @@ void advanced_hero_swap(int slot) {
     swap(g_leg_twist, s.leg_twist);
     swap(g_backpedal, s.backpedal);
     swap(g_forward, s.forward);
+    swap(g_lock, s.lock);
 }
 
 // orig: (none) — enhancement: another player's hero frame and camera (players.cpp, his context in place) with the modern

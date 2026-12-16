@@ -25,7 +25,7 @@ The Advanced page has these rows:
 |---|---|---|
 | Quick Select | Normal, Pause | enhancement |
 | Quick Select Rings | 1, 3 | enhancement |
-| Aiming | Original, Modern, Modern, Centred | enhancement |
+| Aiming | Original, Modern, Modern Centred, Lock-Strafe | enhancement (with the grid menus: Controls > Style) |
 | Movement | Original, Strafing, RAC 3 | enhancement |
 | Fades | Fast, Original | a removed compromise: Fast is the port's default, Original the PS2's |
 | Buy All Ammo | Off, On | enhancement |
@@ -75,7 +75,9 @@ now on the Language page, never written with the saves; 12, Cut Content, 13, Cor
 1.02 Gameplay, are global and never written with the saves either: none reused).
 
 Global preferences 17 (`grid_menus`) and 18 (`quick_tap`) use the bytes at 0xf000f and 0xf0010. They stay out of
-save files. 19 was `hud_accents`, removed. The [menu notes](options-ui.md)
+save files. 19 was `hud_accents`, removed. 20 to 24 are the Lock-Strafe Mode's (`lock_buttons`, `lock_speed`,
+`lock_up_down`, `lock_left_right`, `lock_aim_assist`; bytes 0xf0011..0xf0015), kept with the saves, shown on Controls >
+Style alone. Aiming's value 3 is the mode itself: a build from before it skips a value it does not know. The [menu notes](options-ui.md)
 cover the controls and the distinction between recent equipment and Quick Select rings.
 
 **The Language page's rows** have more values than the widget's four: each byte is a step byte with two values whose
@@ -94,7 +96,7 @@ DualSense, Adaptive Triggers on; "Original" turns them all off
 (`advanced_apply_mode`). Fades and the global rows are left as they are. Every setting can be changed at any time
 afterwards. The Controls page's mouse settings are the machine's and no mode changes them.
 
-**Linked settings.** Modern aiming is built on the strafe, so turning Aiming to Modern when Movement
+**Linked settings.** Modern aiming and the Lock-Strafe Mode are built on the strafe, so turning Aiming to one of them when Movement
 is Original turns Movement to Strafing (keeping RAC 3 if already chosen), and turning Movement back
 to Original turns Aiming back to Original (`advanced_setting_changed`).
 
@@ -539,16 +541,45 @@ on the strafe:
 ### Modern, Centred (#70)
 
 Aiming = **Modern, Centred** (called "Modern, No Zoom" before 2026-12-16) is Modern aiming without the view over the
-shoulder. It is not the Lock-Strafe Mode of *Ratchet & Clank 3* and *Deadlocked* ("Blocco spostamento" in Italian):
-there the strafe and the aim are on all the time with a weapon in hand, with no button held, and the camera is locked
-behind the hero; here L2 still has to be held. That mode is not in this game yet (plan: rac-engine
-docs/control-styles.md). L2 aims and R2 fires, the right stick (or the mouse) turns the
+shoulder: the Modern tab's View row, Centred. It is not the Lock-Strafe Mode of *Ratchet & Clank 3* and *Deadlocked*
+(below), which needs no button held. L2 aims and R2 fires, the right stick (or the mouse) turns the
 aim's heading and pitch, the reticle is at the screen's centre and the shots go along it, as with
 Modern; but the view stays at the follow camera's own distance, behind and above Ratchet, held on the
 aim's heading and turned about the point 1.2 above him for the pitch (`aim_shoulder` is given no
 shoulder weight: only its wall test runs). The screen's centre is above Ratchet's head there, so the
 reticle is not hidden by him. It is the Aiming byte's third value (2): everything that tests "Modern"
 (the trigger mapping, the pitch, the reticle, the shots) takes it too.
+
+### Lock-Strafe ("Blocco spostamento")
+
+Aiming = **Lock-Strafe** (3) is the Lock-Strafe Mode of *Ratchet & Clank 3* and *Deadlocked*. The mode is the engine's
+`rac::control::Lock` (rac-engine `docs/control-styles.md` 3.4: its numbers come from the two games' code), RAC1 gives it
+its conditions, collision and mobys (`lock_step` and around it in `advanced.cpp`):
+
+- **No button held.** With any item in hand but the wrench Ratchet strafes all the time, facing the aim; with the wrench
+  he moves freely. Either way the camera is locked behind the aim, 6 units back from a point 2 above him, drawn in at
+  once by a wall and let out slowly; it does not follow a jump lower than 3 units.
+- **The right stick turns the aim**, with the later games' curve, acceleration and turbo; Rotation speed is their 0..64
+  (50). Up / down and left / right can be reversed, for this mode alone. A Direct mouse turns it as it is.
+- **The buttons** are R&C 3's (L2 looks, standing still; R1 fires, L1 jumps, R2 crouches; Circle, Cross, Triangle and Square as
+  they were) or Deadlocked's (R2 opens the Quick Select, L2 looks when he stands and crouches when he moves; the stick is
+  linear). `lock_pad` gives them to the game as its own.
+- **The look** is R&C1's own first-person view: the mode is suspended in it and starts again from where it looked.
+- **The reticle and the shots** are Modern's: the screen's centre, every weapon listed above.
+- **The aim assist** slows the stick over an enemy and keeps the reticle on it while one of the two moves; it does not pull. An enemy
+  is what the Devastator's homing takes (the live targets' list 0x1aba00, flag 0x1000, class kind 5: no crates), found by the aim's
+  ray, else in a 15° cone (20° Deadlocked) within 30 units (45).
+
+It is **suspended**, with the original's camera and buttons, where R&C1 has a camera or a movement of its own: outside
+gameplay, under any camera but the follow camera (the levels' fixed cameras, the scripted ones), as Clank, Giant Clank
+or in the Hologuise, on magnetic surfaces, dead, and in the states `lock_suspended_state` lists: ledges, the Swingshot,
+rails, water, platforms ridden, the beam, the hoverboard, slides, talking and scripted walks, warps, dying. In the Thruster-Pack's
+flight the camera stays locked and the original's flight strafe is held for him.
+
+Not as in the later games: the camera also keeps clear of a ledge just under it (a second ray, 0.6 lower); the assist's flick is missing; its range is one for every weapon (theirs changes with the weapon); among
+several enemies in the cone the nearer and the more central wins, not their exact rule; Normal up / down is the stick up looks up,
+which was not checked against R&C 3's menu; R&C1 has no sideways run animations (the legs' twist above). The first-person
+mode of the two games is not here.
 
 ### On magnetic surfaces (#136)
 
