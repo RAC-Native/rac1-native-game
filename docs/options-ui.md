@@ -56,3 +56,13 @@ underline turns orange at one fifth capacity. The selected wheel icon has corner
 These use the existing GS packet range of each element so the Display HUD width still
 controls placement. No files of the game are changed. This is a layout and readability
 pass. It does not replace the original sprite art.
+
+## Pause rendering regression check
+
+In an isolated English profile with grid menus on, use the OpenGL renderer at 640x480,
+boot 0, the modern view, `RAC1_MENU_AT=255` and `RAC1_SIM_INPUT=menu:uxxd`.
+Record frames 430 and 431 with `RAC1_SKIP_DBG=1 RAC1_CHAIN_LOG=1`. The middle of
+“Style” should remain visible on both frames. Check the crop at (190,178), 90 by 26
+pixels. Before the fix a moby upload range survived a frame with no moby pass.
+Reusing one of the two DMA buffers then dropped two glyphs on alternate frames.
+Replaying an actual previous chain still uses the saved ranges after checking its hash.

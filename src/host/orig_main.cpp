@@ -3593,6 +3593,10 @@ int main(int argc, char** argv) {
                     }
     #endif
                 mrp_scene_begin_frame();
+                // A pause frame can reuse the DMA ring without running the moby pass.
+                // Its old upload range would then hide unrelated menu glyphs every
+                // other frame. Replayed chains have their own hash-checked skip memo.
+                g_moby_upload_chain_first = g_moby_upload_chain_last = 0;
                 rac1::mrpw::scene_begin_update();  // (the MRP world: the world passes' chain ranges of this update)
                 g_world_chain_forced = boot_active() && !g_title_scene_host;  // (the title's passes keep their chain)
                 if (movie_at >= 0 && static_cast<long long>(game_frame) == movie_at && !exiting && !ee_thread_suspended() && !boot_active() && lw(OV(0x0015f5c4)) == 0) {
