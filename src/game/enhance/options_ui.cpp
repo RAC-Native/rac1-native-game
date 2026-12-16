@@ -471,8 +471,9 @@ void styles() {
             for (int j = -1; j <= 1; ++j) rect(b.x + b.w / 2 + j * 6, 122, 3, 3, blue);
     }
     panel(page.boxes[5], ui.row);
-    text(151, 194, 185, tr("Movement", "Mouvement", "Bewegung", "Movimiento", "Movimento"), ui.row);
-    text(360, 194, 184, "< " + value(3) + " >", ui.row);
+    // (the value gets the wider side: "< Spostamento laterale >")
+    text(110, 194, 120, tr("Movement", "Mouvement", "Bewegung", "Movimiento", "Movimento"), ui.row);
+    text(320, 194, 280, "< " + value(3) + " >", ui.row);
     text(256, 239, 390,
          setting(2) == 0   ? tr("Original camera", "Cam\x8cra classique", "Originalkamera", "C\x84mara original", "Telecamera originale")
          : setting(2) == 1 ? tr("Over the shoulder, L2 to aim", "Vue \x8cpaule, L2 pour viser", "Schulterblick, L2 zielt", "Al hombro, L2 apunta", "Visuale in spalla, L2 per mirare")
