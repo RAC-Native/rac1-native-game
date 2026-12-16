@@ -5119,6 +5119,8 @@ int main(int argc, char** argv) {
     rac1::dualsense::input_close();
     glfwDestroyWindow(window);
     if (g_audio_dump != nullptr) std::fclose(g_audio_dump);
+    // _Exit skips stdio cleanup. Keep the final partial buffer of page hashes.
+    if (ramhash != nullptr && std::fclose(ramhash) != 0) std::perror("RAC1_RAMHASH");
     if (g_mirror_test) {  // (testing)
         snd989_mirror_report();
         if (g_mirror_dump != nullptr) std::fclose(g_mirror_dump);
