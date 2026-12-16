@@ -4,6 +4,8 @@
 // / +0x5c its size, +0x70 / +0x71 the fade of its box / its contents, +0x74 / +0x78 the value
 // shown / to show, +0x7c the time it stays up, +0x80 its animation counters.
 #include <game/hero/hero.h>
+#include <game/enhance/hud_accents.hpp>
+#include <game/ovl/pause_menu.h>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/hud_o2.h>
@@ -17,6 +19,12 @@
 #include <vector>
 
 namespace rac1 {
+
+// orig: (none) — untextured GS detail lines, no texture or frame state.
+void hud_accents::rect(int x, int y, int width, int height, uint32_t rgb, int alpha) {
+    if (width > 0 && height > 0 && alpha > 0)
+        gs_flat_rect(x, y, x + width, y + height, rgb | (uint64_t(std::min(128, alpha)) << 24), 0);
+}
 
 namespace {
 // a ratio clamped to 0..1 (the original's compares: NaN is kept)
@@ -209,6 +217,7 @@ int32_t hud_health_draw(uint32_t e) {
         hud_sprite(end, x - half2 - lw(OV(0x0015f81c)), by, lw(OV(0x0015f81c)), lw(OV(0x0015f81c)), ba);
     }
     const uint64_t a = static_cast<uint64_t>(static_cast<int64_t>(alpha));
+    const bool accents = hud_accents_enabled();
     for (int32_t i = 0; i < max;) {
         const int32_t f = hud_frame(0x7536, ph);
         const int32_t n = i + 1;
@@ -222,6 +231,12 @@ int32_t hud_health_draw(uint32_t e) {
             const int32_t sa = float_to_int(static_cast<float>(lvl) * fin);
             hud_sprite(shine, sx, sy, 0x22, 0x22, static_cast<uint64_t>(static_cast<int64_t>(sa)));
             ph = count == n ? 0x1e : ee_rem(ph + 6, 0x1e);
+        }
+        if (accents) {
+            const int px = x + lh(p) + lh(e + 0x48), py = y + lh(p + 2) + lh(e + 0x4a) + 12;
+            const auto color = n > count ? 0x574738u : count == 1 ? hud_accents::danger : hud_accents::ice;
+            hud_accents::rect(px - 6, py, 12, 3, 0x17130e, alpha / 2);
+            hud_accents::rect(px - 5, py + 1, 10, 1, color, alpha);
         }
         i = n;
     }
@@ -287,6 +302,12 @@ int32_t hud_bolts_draw(uint32_t e) {
     hud_sprite_flip(hud_frame(0x7580, 1), x - 0xc, y, 0x20, 0x20, ba);
     hud_sprite(hud_frame(0x7580, 0), l, y, w + 0x10, 0x20, ba);
     hud_sprite(hud_frame(0x7580, 1), l - 0x20, y, 0x20, 0x20, ba);
+    if (hud_accents_enabled() && w > 0) {
+        hud_accents::rect(l - 1, y + 26, w + 2, 3, 0x151309, boxa);
+        hud_accents::rect(l, y + 27, w, 1, hud_accents::gold, a0);
+        const int phase = lhu(ctr) & 31;
+        hud_accents::rect(l + w * phase / 32, y + 27, std::min(3, w - w * phase / 32), 1, 0xe6ffff, a0);
+    }
     hud_sprite_at(e, hud_frame(0x754f, static_cast<int16_t>(lhu(ctr)) >> 1), x - 0x20, y, 0, 0x80);
     const uint32_t col = rgba_lerp(lwu(OV(0x0015f82c)), lwu(OV(0x0015f830)), fin);
     const uint32_t shadow = rgba_lerp(0, 0x80000000u, fin);
@@ -415,6 +436,8 @@ int32_t hud_ammo_draw(uint32_t e) {
     sw(e + 0x44, static_cast<uint32_t>(icon));
     hud_sprite_at(e, icon, x, y, 0, static_cast<uint64_t>(static_cast<int64_t>(a)));
     const int32_t ammo = lw(e + 0x74);
+    if (hud_accents_enabled())
+        hud_accents::gauge(hud_accents::rect, x + 32, y + 26, w - 24, ammo, lw(e + 8), a);
     const uint32_t buf = ee_stack_alloc(0x40);
     const std::vector<uint64_t> args = {static_cast<uint64_t>(static_cast<int64_t>(ammo)), static_cast<uint64_t>(static_cast<int64_t>(lw(e + 8)))};
     libc_sprintf(buf, OV(0x0015f7c8), args);

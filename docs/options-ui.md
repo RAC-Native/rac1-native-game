@@ -46,3 +46,13 @@ History resets on overlay install and does not enter a save.
 Both hero controllers make this decision at the existing wheel request so other uses of
 Triangle retain the raw press. Intended for single player. Before a multiplayer integration
 move QuickTap with the per-hero state and negotiate the same mode for every participant.
+
+## HUD accents
+
+Enable HUD accents on the same global page (`hud_accents 1`, default 0).
+The stock counters, health orbs, icons and focus animation remain in the HUD draw pass.
+Small marks follow the Nanotech orbs, a glint follows the bolt animation, and the ammo
+underline turns orange at one fifth capacity. The selected wheel icon has corner marks.
+These use the existing GS packet range of each element so the Display HUD width still
+controls placement. No files of the game are changed. This is a layout and readability
+pass. It does not replace the original sprite art.
