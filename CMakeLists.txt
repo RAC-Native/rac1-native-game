@@ -369,6 +369,9 @@ target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURC
 target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify rac::ps2 glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
 # (rac::content: the mods' file lookup, runtime/kernel/mods.cpp; link only, rac1_runtime's flags unchanged)
 target_link_libraries(rac1_runtime PRIVATE $<LINK_ONLY:rac::content>)
+# (the engine's PS2 runtime calls back into the game's: the mods' files, the assets' paths, the bridge guard. Said here, a
+#  program that links little else, as ee_frame_journal_test, gets both libraries in an order that resolves)
+target_link_libraries(rac_ps2 INTERFACE $<LINK_ONLY:rac1_runtime>)
 
 # ---- the Metal renderer (macOS; docs/metal.md): its shaders are MSL made from the Vulkan renderer's GLSL at build time by
 # tools/gen_metal_shaders.py (glslc, then SPIRV-Cross: brew install shaderc spirv-cross), embedded as text and compiled
