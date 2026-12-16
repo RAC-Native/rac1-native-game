@@ -9,6 +9,7 @@
 #endif
 
 #include <GLFW/glfw3.h>
+#include <host/pad_choose.h>  // (the engine's gamepad chooser, the host's: G3b's choices by GUID, docs/pad-choose.md)
 #if __has_include(<rac/pad/pad_lights.h>)
 #include <rac/pad/pad_lights.h>
 #include <rac/pad/rumble.h>
@@ -234,6 +235,8 @@ struct Player {
     Source source = Source::kIdle;
     int joystick = -1;            // kPad: the GLFW joystick (-1: the n-th gamepad present, n = number - 1)
     int reserved = -1;            // kPad: the joystick it read last (left out of player 1's pad; -1 none)
+    bool chosen = false;          // kPad in the local split screen: its pad is the chooser's (pad_now), not the n-th present
+    int pad_now = -1;             // (chosen) the joystick the chooser gives it this frame (-1 none)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
     std::vector<uint8_t> ctx[kCount];  // the player's bytes of each range (while another is in place)
     bool inventory_kept = false;  // the player part made (kept across levels)
@@ -958,10 +961,40 @@ std::vector<int> devices_deal(int players, int lead, const std::vector<int>& pad
     while (static_cast<int>(out.size()) < players) out.push_back(1);
     return out;
 }
+// (2026-12-15) G3b's device codes kept on the engine's chooser too (rac-engine docs/pad-choose.md): a player's gamepad is
+// remembered by its GUID and its place among pads of that model, so it stays the player's when unplugged and plugged back
+// (in any slot) and is saved in pads.txt with the Controls page's Controller row, which is the same choice. Code 1 is the
+// chooser's Auto (the next free pad, kept), 2 (the keyboard) its None, 3 + j the pad in joystick j. Player 1: 2 is Auto
+// (player 1 keeps every pad nobody has), 3 + j that pad.
+void choice_sync(int player, int code) {
+#if RAC1_PAD_CHOOSE
+    host_input::with_chooser([&](rac::pad::Chooser& c) {
+        rac::pad::Choice ch;
+        if (code == 2) ch.kind = player == 1 ? rac::pad::Choice::Kind::kAuto : rac::pad::Choice::Kind::kNone;
+        if (code >= 3) {
+            bool found = false;
+            for (const rac::pad::Entry& e : c.list())
+                if (e.handle == code - 3) {
+                    ch.kind = rac::pad::Choice::Kind::kPad;
+                    ch.guid = e.guid;
+                    ch.nth = e.nth;
+                    ch.name = e.name;
+                    found = true;
+                }
+            if (!found) return;  // (not a pad the chooser knows yet: left as it is)
+        }
+        c.set_choice(player, ch);
+    });
+#else
+    (void)player;
+    (void)code;
+#endif
+}
 void device_give(Player& p, int code) {
     p.source = code == 2 ? Source::kKeyboard : Source::kPad;
     p.joystick = code >= 3 ? code - 3 : -1;
     p.reserved = -1;
+    choice_sync(p.number, code);
 }
 std::string device_words(int code) {
     if (code == 2) return "the keyboard and mouse";
@@ -1002,12 +1035,13 @@ void devices_step() {
         for (Player& q : g.ex)  // (another player's: that player takes player 1's old)
             if (device_code(q) == want) device_give(q, g_lead);
         g_lead = want;
+        choice_sync(1, want);
         std::fprintf(stderr, "[multihero] player 1's device: %s\n", device_words(want).c_str());
         pads_reserved_update();
     }
     for (Player& p : g.ex) {
         int want = g_device_want[p.number].exchange(0);
-        if (want == 0 && g_lead != 0 && p.source == Source::kPad && p.joystick < 0) {  // (none yet: a gamepad nobody has)
+        if (want == 0 && g_lead != 0 && p.source == Source::kPad && p.joystick < 0 && !RAC1_PAD_CHOOSE) {  // (none yet: a gamepad nobody has; with the chooser its Auto deals it)
             for (int j : pads_present()) {
                 bool had = g_lead == 3 + j;
                 for (const Player& q : g.ex) had = had || device_code(q) == 3 + j;
@@ -1019,19 +1053,32 @@ void devices_step() {
         }
         if (want == 0) continue;
         // a device another player had: that player takes this one's old (a swap; player 1 too, and keeps the rest)
-        if (want >= 2 && want == g_lead) g_lead = device_code(p) >= 2 ? device_code(p) : 2;
+        if (want >= 2 && want == g_lead) {
+            g_lead = device_code(p) >= 2 ? device_code(p) : 2;
+            choice_sync(1, g_lead);
+        }
         const int old = device_code(p);
         if (want >= 2)
             for (Player& q : g.ex)
-                if (&q != &p && device_code(q) == want) {
-                    q.source = old == 2 ? Source::kKeyboard : Source::kPad;
-                    q.joystick = old >= 3 ? old - 3 : -1;
-                    q.reserved = -1;
-                }
+                if (&q != &p && device_code(q) == want) device_give(q, old >= 1 ? old : 1);
         device_give(p, want);
         std::fprintf(stderr, "[multihero] player %d's device: %s\n", p.number, device_words(want).c_str());
         pads_reserved_update();
     }
+#if RAC1_PAD_CHOOSE
+    // each extra player's pad this frame, as the chooser deals it (its players: the local split screen's)
+    const int local = players_local_count();
+    host_input::with_chooser([&](rac::pad::Chooser& c) {
+        c.set_players(std::max(1, local));
+        for (Player& p : g.ex) {
+            p.chosen = local >= 2 && p.source == Source::kPad;
+            if (!p.chosen) continue;
+            p.pad_now = c.lead(p.number);
+            const rac::pad::Choice ch = c.choice(p.number);
+            if (ch.kind == rac::pad::Choice::Kind::kPad && p.pad_now >= 0) p.joystick = p.pad_now;  // (its slot now, for the page)
+        }
+    });
+#endif
     g_device_shown[1].store(g_lead);
     for (const Player& p : g.ex) g_device_shown[p.number].store(device_code(p));
 }
@@ -1083,8 +1130,8 @@ void read_packet(Player& p) {
             break;
         }
         case Source::kPad: {
-            int j = p.joystick;
-            if (j < 0) {  // the n-th gamepad present (player 2: the second)
+            int j = p.chosen ? p.pad_now : p.joystick;  // (the split screen's: the chooser's, devices_step)
+            if (j < 0 && !p.chosen) {  // the n-th gamepad present (player 2: the second)
                 int n = 0;
                 for (int k = GLFW_JOYSTICK_1; k <= GLFW_JOYSTICK_LAST && j < 0; ++k)
                     if (pad_is(k) && n++ == p.number - 1) j = k;
@@ -4079,6 +4126,7 @@ void players_local(int players, int layout) {
     const std::vector<int> dealt = devices_deal(players, g_lead_chosen, pads_present());
     g_lead_chosen = 0;
     g_lead = dealt[0];
+    if (g_lead >= 3) choice_sync(1, g_lead);  // (a keyboard lead keeps player 1's own choice: its pads are the rest)
     g_device_shown[1].store(g_lead);
     std::fprintf(stderr, "[multihero] player 1's device: %s\n", device_words(g_lead).c_str());
     for (Player& p : g.ex) {

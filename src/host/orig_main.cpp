@@ -81,6 +81,7 @@
 #include "host_language.h"
 #include "dualsense.h"
 #include "rumble.h"
+#include "pad_choose.h"  // (the engine's gamepad choice, rac-engine docs/pad-choose.md; older engines: every pad)
 
 #include <atomic>
 #include <mutex>
@@ -1869,6 +1870,51 @@ std::string g_pad_guid;  // (the GUID of the pad g_pad_name names)
 int g_pad_joystick = -1;  // (and its GLFW joystick)
 GLFWcharfun g_prev_char = nullptr;           // (and the characters' and keys', for the menus' text field)
 GLFWkeyfun g_prev_key = nullptr;
+// Which gamepad plays (2026-12-15, Daino: with an Xbox pad left on beside the DualSense he could not choose; rac-engine
+// docs/pad-choose.md): the engine's chooser, the Controls page's Controller row, kept in pads.txt beside controls.txt
+// (written only where controls.txt is: g_controls_save). host_state (the game's input) and the page (the game thread) share it.
+#if RAC1_PAD_CHOOSE
+std::mutex g_chooser_lock;
+rac::pad::Chooser g_chooser;
+uint32_t g_chooser_saved = 0;
+std::string pads_path() { return (std::filesystem::path(hi::controls_path()).parent_path() / "pads.txt").string(); }
+#endif
+}  // namespace (closed for with_chooser, then opened again)
+#if RAC1_PAD_CHOOSE
+void rac1::host_input::with_chooser(const std::function<void(rac::pad::Chooser&)>& f) {
+    std::lock_guard<std::mutex> lock(g_chooser_lock);
+    f(g_chooser);
+}
+#endif
+namespace {
+extern bool g_controls_save;
+void pads_load() {
+#if RAC1_PAD_CHOOSE
+    std::ifstream f(pads_path());
+    std::stringstream ss;
+    if (f) ss << f.rdbuf();
+    std::lock_guard<std::mutex> lock(g_chooser_lock);
+    g_chooser.load(ss.str());
+    g_chooser_saved = g_chooser.revision();
+    const rac::pad::Choice c = g_chooser.choice(1);
+    std::printf("[controls] controller: %s\n", c.kind == rac::pad::Choice::Kind::kPad ? (c.name + " (GUID " + c.guid + ")").c_str() : "auto");
+#endif
+}
+void pads_save() {
+#if RAC1_PAD_CHOOSE
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (g_chooser.revision() == g_chooser_saved) return;
+        g_chooser_saved = g_chooser.revision();
+        text = g_chooser.save();
+    }
+    if (!g_controls_save) return;
+    std::ofstream f(pads_path());
+    f << text;
+    if (!f) std::fprintf(stderr, "[controls] %s: not written\n", pads_path().c_str());
+#endif
+}
 GLFWscrollfun g_prev_scroll = nullptr;       // the callback before ours (chained)
 // orig: (host) the window's wheel: its notches for the game (not while the debug menu has the cursor)
 void scroll_callback(GLFWwindow* win, double x, double y) {
@@ -1958,6 +2004,7 @@ void joystick_check(int j) {
 void host_input_init(GLFWwindow* win) {
     load_controller_db();
     g_bindings = hi::load_or_create(hi::controls_path());
+    pads_load();
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) joystick_check(j);
     // every joystick GLFW sees, on one line (for bug reports: issue #98)
     std::string list;
@@ -2151,8 +2198,10 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     rac1::dualsense::g_read = ds_in;
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (g_input_ready) joystick_check(j);  // (a pad connected while the game runs)
+#if !RAC1_PAD_CHOOSE  // (the chooser sees every pad: whose each is; player 1 merges only its own, below)
         if (!pads_on) continue;  // (RAC1_PADS: not this window's now)
         if ((hi::g_pads_reserved >> j) & 1u) continue;  // (testing: the extra heroes' own pads, host_input.h; none by default)
+#endif
         GLFWgamepadstate s;
         if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &s)) continue;
         Pad& p = pads[n++];
@@ -2163,6 +2212,7 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
             std::copy(std::begin(ds_in.buttons), std::end(ds_in.buttons), p.buttons);
             std::copy(std::begin(ds_in.axes), std::end(ds_in.axes), p.axes);
         }
+#if !RAC1_PAD_CHOOSE
         PadSeen& seen = g_pads_seen[j];
         const char* g = glfwGetJoystickGUID(j);
         const std::string guid = g != nullptr && *g != 0 ? g : "?";
@@ -2177,14 +2227,49 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
             seen.last_held = g_pad_polls;
             if (seen.active) hi::g_last_device = 3 + j;
         }
+#endif
     }
-    int named = -1;  // (the pad last used; the first one when none has been)
+    int named = -1;  // (the pad that leads: last used; the first one when none has been)
+    bool pads_ours = n > 0;  // (a pad player 1 may read)
+#if RAC1_PAD_CHOOSE
+    // the engine's chooser (the Controls page's Controller row): Auto, every pad used (#98's rule, the engine's now), the
+    // last pressed leading; or the one pad chosen
+    {
+        std::vector<rac::pad::Present> present;
+        for (int i = 0; i < n; ++i) {
+            rac::pad::Present pr;
+            pr.handle = pads[i].j;
+            if (const char* g = glfwGetJoystickGUID(pads[i].j)) pr.guid = g;
+            if (const char* nm = glfwGetGamepadName(pads[i].j)) pr.name = nm;
+            std::copy(std::begin(pads[i].buttons), std::end(pads[i].buttons), pr.buttons);
+            std::copy(std::begin(pads[i].axes), std::end(pads[i].axes), pr.axes);
+            present.push_back(std::move(pr));
+        }
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        g_chooser.update(present);
+        // (player 1's pads: not another local player's - the split screen's, players.cpp G3b, or the network's local players
+        // g_pads_reserved names -, and only while this window reads pads: RAC1_PADS)
+        auto ours = [&](int j) { return pads_on && !((hi::g_pads_reserved >> j) & 1u); };
+        pads_ours = false;
+        for (int i = 0; i < n; ++i) pads_ours |= ours(pads[i].j);
+        for (const int h : g_chooser.pads(1))
+            for (int i = 0; i < n; ++i)
+                if (pads[i].j == h && ours(h)) {
+                    hi::merge_pad(st, pads[i].buttons, pads[i].axes);
+                    if (hi::pad_held(pads[i].buttons, pads[i].axes)) hi::g_last_device = 3 + h;
+                }
+        for (int i = 0; i < n; ++i)
+            if (pads[i].j == g_chooser.lead(1) && ours(pads[i].j)) named = i;
+    }
+    pads_save();
+#else
     for (int i = 0; i < n; ++i) {
         const PadSeen& seen = g_pads_seen[pads[i].j];
         if (n == 1 || seen.active) hi::merge_pad(st, pads[i].buttons, pads[i].axes);
         if (named < 0 || seen.last_held > g_pads_seen[pads[named].j].last_held) named = i;
     }
-    st.pad_present = n > 0;
+#endif
+    st.pad_present = pads_ours;
     g_pad_name.clear();
     if (named >= 0)
         if (const char* nm = glfwGetGamepadName(pads[named].j)) g_pad_name = nm;
@@ -2237,6 +2322,58 @@ class HostControls final : public rac1::ControlsHost {
 public:
     std::string row_value(int row, int device) override { return hi::row_label(controls_shown(), row, dev(device), style()); }
     std::string pad_name() override { return pad_now(); }
+    // the Controller row (rac-engine docs/pad-choose.md): the page's player's own (controls_player: in the local split
+    // screen each player's page shows and changes that player's pad, the same choice as G3b's Controllers page)
+    int controller(std::string* label) override {
+        if (label != nullptr) label->clear();
+#if RAC1_PAD_CHOOSE
+        const int player = controls_player();
+        if (rac1::mp::players_local_count() >= 2 && rac1::mp::players_device_listening() == player) return 3;
+        if (rac1::mp::players_local_count() >= 2 && player >= 2 && rac1::mp::players_device(player) == 2) {
+            if (label != nullptr) *label = "-";  // (that player plays with the keyboard)
+            return 1;
+        }
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (g_chooser.listening() == player) return 3;
+        const rac::pad::Choice c = g_chooser.choice(player);
+        if (c.kind == rac::pad::Choice::Kind::kPad) {
+            if (label != nullptr) *label = g_chooser.label(c);
+            return g_chooser.present(c) ? 1 : 2;
+        }
+        if (label != nullptr)
+            for (const rac::pad::Entry& e : g_chooser.list())
+                if (e.handle == g_chooser.lead(player)) *label = e.label;
+#endif
+        return 0;
+    }
+    void controller_step(int dir) override {
+#if RAC1_PAD_CHOOSE
+        const int player = controls_player();
+        if (rac1::mp::players_local_count() >= 2) {  // (the split screen: through G3b, which also swaps a keyboard player's)
+            if (dir == 0) return rac1::mp::players_device_listen(player);
+            int code = 0;
+            {
+                std::lock_guard<std::mutex> lock(g_chooser_lock);
+                const rac::pad::Choice c = g_chooser.step(player, dir);
+                if (c.kind == rac::pad::Choice::Kind::kAuto) code = player == 1 ? 2 : 1;
+                else
+                    for (const rac::pad::Entry& e : g_chooser.list())
+                        if (c.kind == rac::pad::Choice::Kind::kPad && e.guid == c.guid && e.nth == c.nth) code = 3 + e.handle;
+                if (code == 0) {  // (a pad away: kept as the choice, G3b unchanged)
+                    g_chooser.set_choice(player, c);
+                    return;
+                }
+            }
+            rac1::mp::players_device_set(player, code);
+            return;
+        }
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (dir == 0) g_chooser.listen(player);
+        else g_chooser.set_choice(player, g_chooser.step(player, dir));
+#else
+        (void)dir;
+#endif
+    }
     void rebind_begin(int row, int device) override {
         g_remap_player = controls_player();
         g_remap.begin(row, dev(device));

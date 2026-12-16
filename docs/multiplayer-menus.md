@@ -524,6 +524,14 @@ local session, then the save loaded in single player (one hero, one view).
   Since multi-hero-n.md 20.6 the colours go with each pad's vibration (the engine's `rumble::set_pads`), when the engine has it.
 - Testing: `RAC1_MP_PAGE_SCRIPT=<frame>:device:<player>:<kb|auto|pad<j>|listen>`; the log line
   "[multihero] player n's device: ...".
+- **On the engine's chooser** (2026-12-15, rac-engine `rac/pad/choose.h`, docs/pad-choose.md; with an engine that has it):
+  each player's gamepad is also the chooser's choice for that player, by GUID and place among pads of the model, not a
+  joystick number. So a pad unplugged and plugged back (in any slot) is its player's again, Auto (a player's default) is
+  the chooser's (the next free pad, kept while connected), and the choices are saved in `pads.txt` with the Controls
+  page's **Controller** row, which is the same choice: on each player's own Controls page (split screen) that row shows
+  and changes that player's pad (left / right through G3b, so a keyboard player is swapped as here; Cross = G3b's listen).
+  Player 1 keeps every pad nobody has (the chooser's Auto), or the one pad chosen. The keyboard stays G3b's own
+  (the chooser only deals gamepads: a keyboard player is its None).
 
 ### G4b: the shared pause menu (together over the network)
 

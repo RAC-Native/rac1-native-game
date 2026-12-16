@@ -54,7 +54,7 @@ constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics pag
 constexpr uint32_t PAD = 0x0013c940;          // g_pad_state (+0x1c4 the buttons pressed this frame)
 
 // The page's rows: the device, the host's 17 remap rows, then five settings
-enum : int { R_DEVICE = 0, R_FIRST_CONTROL = 1, CONTROL_ROWS = 17, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_RESET, ROW_COUNT };
+enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 17, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_RESET, ROW_COUNT };
 constexpr int C_FIRST_GROUP = 12, C_LAST_GROUP = 14;  // the remap rows of four (the D-pad, the sticks)
 constexpr int VISIBLE = 10;  // the rows the box shows at once (the widget spreads its rows over the box's height)
 constexpr int SENS[] = {25, 50, 75, 100, 125, 150, 200, 250, 300, 400};  // the mouse's sensitivity, percent
@@ -70,9 +70,14 @@ enum : int32_t {
     H_DEVICE, H_NO_PAD, H_BUTTON, H_KEY, H_GROUP_PAD, H_GROUP_KEY, H_INVERT, H_SENS, H_RESET,
     W_BUTTON, W_KEY, W_GROUP_PAD, W_GROUP_KEY, W_MOUSE, W_CANCEL, D_UP, D_DOWN, D_LEFT, D_RIGHT,
     M_DONE, M_SWAPPED, M_CANCELLED, M_RESET,
+    T_CONTROLLER, T_AUTO, T_PRESS, T_AWAY, H_CONTROLLER, H_LISTEN,  // (2026-12-15: the Controller row)
     T_COUNT
 };
-// (the ids of the page's own strings: the title, the Options help, the shown rows' names and values, the help)
+// (the ids of the page's own strings: the title, the Options help, the shown rows' names and values, the help), from ID_FIRST:
+// 0x7fdf..0x7ff5 (TEXT_FIRST + the 63 texts the page had until the Controller row's six: the ids kept where they were, under
+// 0x8000 and after the Language page's 0x7fc0..)
+constexpr int32_t ID_FIRST = TEXT_FIRST + 63;
+static_assert(T_COUNT == 63 + 6, "the texts' table grew: ID_FIRST stays (the ids are not the texts' indexes)");
 enum : int32_t { I_TITLE = 0, I_OPTIONS_HELP = 1, I_NAME = 2, I_VALUE = I_NAME + VISIBLE, I_HELP = I_VALUE + VISIBLE, I_COUNT };
 constexpr uint32_t STRING_SIZE[] = {0x40, 0x80, 0x40, 0x80, 0x200};  // title, Options help, names, values, help
 
@@ -91,7 +96,10 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Up and down of the camera swapped (right stick and mouse).", "How far the mouse turns the camera.", "Puts back the default controls of this device.",
      "Press the new button for %1.", "Press the new key or mouse button for %1.", "Move a stick or press the D-pad for %1.", "Press the key for %1: %2.",
      " Or move the mouse.", " Nothing for 5 seconds cancels.", "up", "down", "left", "right",
-     "%1: %2.", " Swapped with %1.", "Nothing pressed: unchanged.", "Default controls back for the %1."},
+     "%1: %2.", " Swapped with %1.", "Nothing pressed: unchanged.", "Default controls back for the %1.",
+     "Controller", "Auto", "Press a button", "away",
+     "The gamepad that plays. Left / right: Auto (every pad you play with) or one pad. %1: press a button on the pad you want.",
+     "Press a button on the gamepad that should play."},
     {"Steuerung", "Tasten, Maus und Gamepad fur jede PS2-Taste andern",
      "Gerat", "Gamepad", "Tastatur / Maus", "Blick umkehren", "Mausempfindlichkeit", "Standard", "Aus", "An",
      "Kreuz", "Kreis", "Quadrat", "Dreieck", "Start", "Select", "Steuerkreuz", "Linker Stick", "Rechter Stick", "Nachste Waffe", "Vorherige Waffe",
@@ -105,7 +113,10 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Kamera oben und unten vertauscht (rechter Stick und Maus).", "Wie weit die Maus die Kamera dreht.", "Die Standardsteuerung dieses Gerats.",
      "Die neue Taste fur %1 drucken.", "Die neue Taste oder Maustaste fur %1 drucken.", "Einen Stick bewegen oder das Steuerkreuz drucken fur %1.", "Die Taste fur %1 drucken: %2.",
      " Oder die Maus bewegen.", " 5 Sekunden nichts: Abbruch.", "oben", "unten", "links", "rechts",
-     "%1: %2.", " Getauscht mit %1.", "Nichts gedruckt: unverandert.", "Standardsteuerung fur %1 zuruck."},
+     "%1: %2.", " Getauscht mit %1.", "Nichts gedruckt: unverandert.", "Standardsteuerung fur %1 zuruck.",
+     "Controller", "Auto", "Taste drucken", "weg",
+     "Das Gamepad, das spielt. Links / rechts: Auto (jedes benutzte Gamepad) oder eines. %1: eine Taste auf dem gewunschten drucken.",
+     "Eine Taste auf dem Gamepad drucken, das spielen soll."},
     {"Controles", "Botones, teclas y raton para cada control de PS2",
      "Dispositivo", "Mando", "Teclado / Raton", "Invertir vista", "Sensibilidad del raton", "Restablecer", "No", "Si",
      "Equis", "Circulo", "Cuadrado", "Triangulo", "Start", "Select", "Cruceta", "Stick izquierdo", "Stick derecho", "Arma siguiente", "Arma anterior",
@@ -119,7 +130,10 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Arriba y abajo de la camara invertidos (stick derecho y raton).", "Cuanto gira la camara el raton.", "Vuelven los controles por defecto de este dispositivo.",
      "Pulsa el nuevo boton para %1.", "Pulsa la nueva tecla o boton del raton para %1.", "Mueve un stick o pulsa la cruceta para %1.", "Pulsa la tecla para %1: %2.",
      " O mueve el raton.", " 5 segundos sin nada: se cancela.", "arriba", "abajo", "izquierda", "derecha",
-     "%1: %2.", " Intercambiado con %1.", "Nada pulsado: sin cambios.", "Controles por defecto para %1."},
+     "%1: %2.", " Intercambiado con %1.", "Nada pulsado: sin cambios.", "Controles por defecto para %1.",
+     "Mando", "Auto", "Pulsa un boton", "fuera",
+     "El mando que juega. Izquierda / derecha: Auto (cada mando que usas) o uno. %1: pulsa un boton en el que quieras.",
+     "Pulsa un boton en el mando que debe jugar."},
     {"Controlli", "Tasti, mouse e gamepad per ogni comando della PS2",
      "Dispositivo", "Gamepad", "Tastiera / Mouse", "Inverti visuale", "Sensibilita mouse", "Ripristina", "No", "Si",
      "Croce", "Cerchio", "Quadrato", "Triangolo", "Start", "Select", "Croce direzionale", "Levetta sinistra", "Levetta destra", "Arma successiva", "Arma precedente",
@@ -133,7 +147,10 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Su e giu della telecamera invertiti (levetta destra e mouse).", "Quanto il mouse gira la telecamera.", "Rimette i controlli predefiniti di questo dispositivo.",
      "Premi il nuovo tasto per %1.", "Premi il nuovo tasto o tasto del mouse per %1.", "Muovi una levetta o premi la croce direzionale per %1.", "Premi il tasto per %1: %2.",
      " Oppure muovi il mouse.", " 5 secondi senza nulla: annulla.", "su", "giu", "sinistra", "destra",
-     "%1: %2.", " Scambiato con %1.", "Niente premuto: invariato.", "Controlli predefiniti per %1."},
+     "%1: %2.", " Scambiato con %1.", "Niente premuto: invariato.", "Controlli predefiniti per %1.",
+     "Controller", "Auto", "Premi un tasto", "assente",
+     "Il gamepad che gioca. Sinistra / destra: Auto (ogni gamepad che usi) o uno. %1: premi un tasto su quello che vuoi.",
+     "Premi un tasto sul gamepad che deve giocare."},
 };
 
 // The PS2 controls' names (the host's remap rows) and what the game does with them (-1: no one action), the game font's
@@ -224,6 +241,7 @@ std::string control_name(int c, bool glyph) {
 std::string row_name(int row) {
     const char* const* t = texts();
     if (row == R_DEVICE) return t[T_DEVICE];
+    if (row == R_CONTROLLER) return t[T_CONTROLLER];
     if (row == R_INVERT) return t[T_INVERT];
     if (row == R_SENS) return t[T_SENS];
     if (row == R_MOUSE_MODE) return t[T_MOUSE_MODE];
@@ -240,6 +258,13 @@ std::string row_value(int row) {
     if (row == R_DEVICE) return device_name(device_shown());
     if (row == R_RESET) return "";
     if (cs_.host == nullptr) return "-";
+    if (row == R_CONTROLLER) {  // Auto (the pad it reads now), the pad chosen (not connected: said), or the wait for a press
+        std::string label;
+        const int k = cs_.host->controller(&label);
+        if (k == 3) return t[T_PRESS];
+        if (k == 0) return label.empty() ? std::string(t[T_AUTO]) : std::string(t[T_AUTO]) + " (" + label + ")";
+        return k == 1 ? label : label + " (" + t[T_AWAY] + ")";
+    }
     if (row == R_INVERT) return t[cs_.host->invert_look() ? T_ON : T_OFF];
     if (row == R_MOUSE_MODE) return t[cs_.host->mouse_direct() ? T_DIRECT : T_STICK];
     if (row == R_SENS || row == R_AIM_SENS) {
@@ -273,6 +298,11 @@ std::string help_text(int row) {
             const std::string pad = cs_.host != nullptr ? cs_.host->pad_name() : "";
             return s + " " + (pad.empty() ? std::string(t[H_NO_PAD]) : device_name(0) + ": " + pad + ".");
         }
+        case R_CONTROLLER: {
+            std::string label;
+            if (cs_.host != nullptr && cs_.host->controller(&label) == 3) return t[H_LISTEN];
+            return fill(t[H_CONTROLLER], cs_.host != nullptr ? cs_.host->row_value(0, 0) : "-");  // (what presses Cross on the pad)
+        }
         case R_INVERT: return t[H_INVERT];
         case R_SENS: return t[H_SENS];
         case R_MOUSE_MODE: return t[H_MOUSE_MODE];
@@ -293,15 +323,15 @@ std::string help_text(int row) {
 void rows_write() {
     uint32_t row = ROWS;
     for (int i = 0; i < VISIBLE; ++i, row += 0x18) {
-        const uint32_t vt = static_cast<uint32_t>(TEXT_FIRST + T_COUNT + I_VALUE + i);
-        sw(row, static_cast<uint32_t>(TEXT_FIRST + T_COUNT + I_NAME + i));
+        const uint32_t vt = static_cast<uint32_t>(ID_FIRST + I_VALUE + i);
+        sw(row, static_cast<uint32_t>(ID_FIRST + I_NAME + i));
         sw(row + 4, STEPS + static_cast<uint32_t>(i));
         sw(row + 8, vt);  // (two values, both the value's text: cross steps the byte, controls_setting_changed acts)
         sw(row + 0xc, vt);
         sw(row + 0x10, 0);
         sw(row + 0x14, 0);
         sb(STEPS + static_cast<uint32_t>(i), 0);
-        sw(ROW_HELP + static_cast<uint32_t>(i) * 4, static_cast<uint32_t>(TEXT_FIRST + T_COUNT + I_HELP));
+        sw(ROW_HELP + static_cast<uint32_t>(i) * 4, static_cast<uint32_t>(ID_FIRST + I_HELP));
     }
     for (uint32_t i = 0; i < 0x18; i += 4) sw(row + i, 0);
 }
@@ -316,8 +346,8 @@ void slot_replace(uint32_t page, uint32_t from, uint32_t to) {
         if (lwu(page + 0x44 + i * 4) == from) sw(page + 0x44 + i * 4, to);
 }
 
-// orig: (none) — enhancement: a row's value stepped by d (cross: +1; left / right: -1 / +1)
-void row_step(int row, int d) {
+// orig: (none) — enhancement: a row's value stepped by d (cross: +1, `cross` set; left / right: -1 / +1)
+void row_step(int row, int d, bool cross = false) {
     ControlsHost* h = cs_.host;
     cs_.msg_row = -1;
     if (row == R_DEVICE) {
@@ -325,6 +355,10 @@ void row_step(int row, int d) {
         return;
     }
     if (h == nullptr) return;
+    if (row == R_CONTROLLER) {  // left / right: the choices; Cross: the next pad pressed
+        h->controller_step(cross ? 0 : d);
+        return;
+    }
     if (row == R_INVERT) {
         h->set_invert_look(!h->invert_look());
         return;
@@ -402,7 +436,7 @@ uint32_t controls_page_install(uint32_t parent) {
     ee_copy(TITLE, CAMERA_TITLE, 0x50);
     ee_copy(ROWS_WIDGET, CAMERA_SETTINGS, 0x50);
     ee_copy(HELP_WIDGET, OPTIONS_HELP, 0x50);
-    sw(TITLE + 0x34, static_cast<uint32_t>(TEXT_FIRST + T_COUNT + I_TITLE));
+    sw(TITLE + 0x34, static_cast<uint32_t>(ID_FIRST + I_TITLE));
     rows_write();
     sw(ROWS_WIDGET + 0x34, ROWS);
     sw(ROWS_WIDGET + 0x38, 0);
@@ -427,8 +461,8 @@ uint32_t controls_page() { return PAGE; }
 
 // orig: (none) — enhancement (controls.h)
 uint32_t controls_text(int32_t id) {
-    // (the ids the widgets are given: TEXT_FIRST + T_COUNT + I_*; T_* index the TEXTS tables only)
-    const int32_t i = id - TEXT_FIRST - T_COUNT;
+    // (the ids the widgets are given: ID_FIRST + I_*; T_* index the TEXTS tables only)
+    const int32_t i = id - ID_FIRST;
     if (i < 0 || i >= I_COUNT) return 0;
     std::string s;
     int kind = 0, slot = 0;  // (the string's kind: title, Options help, name, value, help; its slot)
@@ -461,15 +495,15 @@ uint32_t controls_text(int32_t id) {
 }
 
 // orig: (none) — enhancement (controls.h)
-int32_t controls_title_text() { return TEXT_FIRST + T_COUNT + I_TITLE; }
+int32_t controls_title_text() { return ID_FIRST + I_TITLE; }
 // orig: (none) — enhancement (controls.h)
-int32_t controls_help_text() { return TEXT_FIRST + T_COUNT + I_OPTIONS_HELP; }
+int32_t controls_help_text() { return ID_FIRST + I_OPTIONS_HELP; }
 
 // orig: (none) — enhancement (controls.h)
 bool controls_setting_changed(uint32_t byte) {
     if (byte < STEPS || byte >= STEPS + VISIBLE) return false;
     sb(byte, 0);
-    if (cs_.waiting_row < 0) row_step(cs_.top + static_cast<int>(byte - STEPS), 1);
+    if (cs_.waiting_row < 0) row_step(cs_.top + static_cast<int>(byte - STEPS), 1, true);
     return true;
 }
 

@@ -238,6 +238,16 @@ right_stick_left = pad:-rightx, mouse:-x, key:j
 Options > Controls (`src/game/enhance/controls.cpp`), in the pause menu and the main menu:
 
 - **Device**: Gamepad or Keyboard / Mouse, the set of bindings shown and edited.
+- **Controller** (2026-12-15): which gamepad plays, through the engine's chooser (rac-engine
+  `rac/pad/choose.h`, docs/pad-choose.md). **Auto** (the default) is the behaviour described under
+  Gamepads above (every pad used, merged; the value names the one that leads: "Auto (DualSense)").
+  Left / right pick one pad instead (each connected pad, by its GUID and its place among pads of the
+  same model, so two DualSenses are told apart): only that pad plays, and a pad left on by mistake (an
+  Xbox pad beside the DualSense) does nothing. **Cross**: "Press a button", and the next pad pressed is
+  chosen (that press does not reach the game). A chosen pad that is not connected shows "(not
+  connected)" and the game reads the other pads until it comes back. Kept in `pads.txt` beside
+  controls.txt (`player 1 pad <guid> <n> <name>` or `player 1 auto`). Needs an engine with the chooser
+  (`__has_include`): with an older one the row stays at Auto.
 - One row per control: Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Start, Select,
   D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon.
 - **Invert Look**, **Mouse Mode** (Direct, Stick), **Mouse Sensitivity** (0.25 to 4), **Aim
