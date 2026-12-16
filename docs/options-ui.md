@@ -20,15 +20,15 @@ Stock pages keep their 3D panel animation. When entering the new grid the menu s
 
 ## Verification
 
-Build with `RAC1_UNIT_TESTS=ON` and run `ctest --test-dir build --output-on-failure`. The layout test checks containment, reachability and overlaps for 1 to 12 destinations across the whole margin range.
+Build with `RAC1_UNIT_TESTS=ON` and run `ctest --test-dir build --output-on-failure`. The layout test checks containment, reachability and overlaps for 1 to 15 destinations across the whole margin range.
 
 For visual checks use private config and card directories. Headless checks require `RAC1_HEADLESS=1 RAC1_ADVANCED=1 RAC1_NO_MOVIES=1 RAC1_VIEW_MODE=2`. Use `grid_menus 1` in the private preferences. Set `RAC1_WINDOW` for each output size. These input scripts use the US data set, no mods, and the default title order.
 
 | Path | Environment | Expected result |
 |---|---|---|
-| Title | `RAC1_BOOT=1 RAC1_TITLE_WAIT=5 RAC1_SIM_INPUT=title:ddxxdxl RAC1_FRAMES=480` | Options, Controls, Style, Modern |
+| Title | `RAC1_BOOT=1 RAC1_TITLE_WAIT=5 RAC1_SIM_INPUT=title:dddxxdxl RAC1_FRAMES=480` | Options, Controls, Style, Modern |
 | Pause | `RAC1_BOOT=0 RAC1_MENU_AT=255 RAC1_SIM_INPUT=menu:uxxdx2 RAC1_FRAMES=525` | Pause, Options, Controls, Style, next tab |
-| Return | `RAC1_BOOT=1 RAC1_TITLE_WAIT=5 RAC1_SIM_INPUT=title:ddxddrxt RAC1_FRAMES=520` | Updates returns to its grid tile |
+| Return | `RAC1_BOOT=1 RAC1_TITLE_WAIT=5 RAC1_SIM_INPUT=title:dddxddrxt RAC1_FRAMES=520` | Updates returns to its grid tile |
 
 A real pad is needed to validate controller discovery, rumble and adaptive trigger feedback. The keyboard and mouse bindings still use the host's pad abstraction. No new mouse hit testing is included.
 

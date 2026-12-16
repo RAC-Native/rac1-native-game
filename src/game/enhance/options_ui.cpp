@@ -411,7 +411,7 @@ void grid(const Grid& g) {
         panel(b, f);
         int x = b.x + b.w / 2;
         auto e = g.entries[i];
-        icon(e.icon, x, b.y + b.h / 2 - (b.h > 60 ? 12 : 10), f, b.h > 60 ? 2 : 1);
+        icon(e.icon, x, b.y + b.h / 2 - (b.h > 60 ? 12 : b.h < 60 ? 13 : 10), f, b.h > 60 ? 2 : 1);
         std::string label = game_text(lh(g.list + e.index * 12));
         if (lwu(0x15ed88) == 3 && e.icon == 14) label = "Korrekturen";
         if (lwu(0x15ed88) == 2) {
@@ -421,7 +421,7 @@ void grid(const Grid& g) {
             if (e.icon == 8) label = "Mises a jour";
             if (e.icon == 14) label = "Correctifs";
         }
-        text(x, b.y + b.h / 2 + (b.h > 60 ? 17 : 11), b.w - 11, label, f);
+        text(x, b.y + b.h / 2 + (b.h > 60 ? 17 : b.h < 60 ? 6 : 11), b.w - 11, label, f);
     }
 }
 void links() {
