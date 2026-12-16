@@ -23,6 +23,7 @@ import gen_vk_shaders as vk  # noqa: E402
 AO_STENCIL = re.compile(r"texture\(uStencil, ([^()]*)\)")
 TFRAG_TRI_VK = "else { outi[t] = c - 2u; outi[t + 1u] = c - 1u; outi[t + 2u] = c; }"
 TFRAG_TRI_MTL = "else { outi[t] = c; outi[t + 1u] = c - 2u; outi[t + 2u] = c - 1u; }"
+UMUL_EXT = re.compile(r"\bumulExtended\((.+), (.+), hi, lo\);")
 
 
 def d3d_source(name: str, stage: str, src: str) -> str:
@@ -30,6 +31,10 @@ def d3d_source(name: str, stage: str, src: str) -> str:
         out = mtl.metal_tfrag(src)
         if TFRAG_TRI_MTL not in out:
             raise SystemExit("gen_d3d12_shaders: the tfrag shader's triangle write not found (gen_metal_shaders.py changed?)")
+        # (SPIRV-Cross writes umulExtended into the HLSL as it is, which HLSL does not have: the same 64-bit product)
+        out = UMUL_EXT.sub(r"{ uint64_t p64 = uint64_t(\1) * uint64_t(\2); hi = uint(p64 >> 32); lo = uint(p64); }", out)
+        if "umulExtended" in out:
+            raise SystemExit("gen_d3d12_shaders: an umulExtended left in the tfrag shader (gen_vk_shaders.py changed?)")
         return out.replace(TFRAG_TRI_MTL, TFRAG_TRI_VK)
     if "usampler2D uStencil" in src:
         # (nearest sampling of an unsigned texture: the texel under the point, the edge's texel outside)
