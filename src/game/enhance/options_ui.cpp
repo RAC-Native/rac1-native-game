@@ -497,8 +497,8 @@ struct RowText {
     std::string name, val;
 };
 RowText choice_text(Choice c) {
-    // (the game's own words where it has them: its Camera options', 0x4f8f..0x4f92)
-    const auto sense = [](int id) { return game_text(setting(id) ? 0x4f92 : 0x4f91); };
+    // (the game's own words where it has them: its Camera options', 0x4fa2..0x4fa5)
+    const auto sense = [](int id) { return game_text(setting(id) ? 0x4fa5 : 0x4fa4); };
     switch (c) {
         case Choice::Move:
             return {tr("Movement", "Mouvement", "Bewegung", "Movimiento", "Movimento"), value(3)};
@@ -511,9 +511,9 @@ RowText choice_text(Choice c) {
         case Choice::Speed:
             return {tr("Rotation speed", "Vitesse de rotation", "Drehtempo", "Velocidad rotaci\x9cn", "Velocit\x85 rotazione"), std::to_string(setting(21))};
         case Choice::UpDown:
-            return {game_text(0x4f90), sense(22)};
+            return {game_text(0x4fa3), sense(22)};
         case Choice::LeftRight:
-            return {game_text(0x4f8f), sense(23)};
+            return {game_text(0x4fa2), sense(23)};
         default:
             return {tr("Aim assist", "Aide \x85 la vis\x8c" "e", "Zielhilfe", "Ayuda al apuntar", "Aiuto mira"), value(24)};
     }
@@ -526,7 +526,7 @@ void styles() {
         panel(b, f && !ui.row);
         caption_text(b.x + b.w / 2, 105, b.w - 14, tab(i), f && !ui.row);
         if (f && ui.row)
-            for (int j = -1; j <= 1; ++j) rect(b.x + b.w / 2 + j * 6, 122, 3, 3, blue);
+            for (int j = -1; j <= 1; ++j) rect(b.x + b.w / 2 + j * 6, 125, 3, 2, blue);  // (clear of a caption's second line)
     }
     panel(page.boxes[5], ui.row);
     const int pitch = style_pitch(current());

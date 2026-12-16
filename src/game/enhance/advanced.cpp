@@ -1147,9 +1147,9 @@ bool lock_strafing() {
 uint32_t lock_pad(uint32_t held) {
     if (!lock_wanted()) return held;
     uint32_t out = rac::control::lock_remap(held, true, control_settings());
-    // the look is for standing still (R&C 3's states 1 / 0x1d); Deadlocked's L2 crouches when it does not look
+    // the look is for standing still (RAC1's states 1 and 0x1e, held); Deadlocked's L2 crouches when it does not look
     const int32_t st = hero_view().state;
-    const bool standing = st == 0 || st == 1 || st == 0x1d || st == 0x72;
+    const bool standing = st == 0 || st == 1 || st == 0x1d || st == 0x1e || st == 0x72;
     if (!standing) out &= ~0x4u;
     else if ((out & 0x4u) != 0) out &= ~0x8u;
     if (st == 0x81 && lock_weapon()) out |= 0x1u;  // (the Thruster-Pack's flight: the original's own strafe, held)
