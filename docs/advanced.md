@@ -567,8 +567,8 @@ its conditions, collision and mobys (`lock_step` and around it in `advanced.cpp`
 - **The look** is R&C1's own first-person view: the mode is suspended in it and starts again from where it looked.
 - **The reticle and the shots** are Modern's: the screen's centre, every weapon listed above.
 - **The aim assist** slows the stick over an enemy and keeps the reticle on it while one of the two moves; it does not pull. An enemy
-  is a moby the follow camera's own nearby-enemy test counts (+0xd of its first pvar block), found by the aim's ray, else in a 15°
-  cone (20° Deadlocked) within 30 units (45).
+  is what the Devastator's homing takes (the live targets' list 0x1aba00, flag 0x1000, class kind 5: no crates), found by the aim's
+  ray, else in a 15° cone (20° Deadlocked) within 30 units (45).
 
 It is **suspended**, with the original's camera and buttons, where R&C1 has a camera or a movement of its own: outside
 gameplay, under any camera but the follow camera (the levels' fixed cameras, the scripted ones), as Clank, Giant Clank

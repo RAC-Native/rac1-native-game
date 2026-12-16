@@ -1353,13 +1353,14 @@ Vec4 lock_forward(float yaw, float pitch) {
     const float c = cos_vu(pitch);
     return Vec4{cos_vu(yaw) * c, sin_vu(yaw) * c, -sin_vu(pitch), 0.0f};
 }
-// orig: (none) — enhancement: an enemy (the mobys the follow camera's own test counts as one, 0x2e4d40's: +0xd of their
-// first pvar block), its body's middle (the bounding sphere's) to `at`
+// orig: (none) — enhancement: an enemy, as the Devastator's homing takes one (0x1aba00's list: alive, the targets' flag 0x1000,
+// the class's kind 5, so no crates), its point to `at`: the position raised by its first pvar block's +0x10, else 0.5
 bool lock_enemy(uint32_t m, Vec4& at) {
-    if (m == 0 || m == hero_view().moby) return false;
+    if (m == 0 || m == hero_view().moby || static_cast<int8_t>(lbu(m + 0x20)) < 0 || (lhu(m + 0x34) & 0x1000u) == 0) return false;
+    const uint32_t info = lwu(m + 0x24);
+    if (info == 0 || lh(info + 0x46) != 5) return false;
     const uint32_t pv = moby_pvar_word0(m);
-    if (pv == 0 || lbu(pv + 0xd) == 0) return false;
-    at = Vec4{lwc1(m) / 1024.0f, lwc1(m + 4) / 1024.0f, lwc1(m + 8) / 1024.0f, 0.0f};
+    at = Vec4{lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18) + (pv != 0 ? lwc1(pv + 0x10) : 0.5f), 0.0f};
     return true;
 }
 // orig: (none) — enhancement: the aim assist's target: the enemy the aim's ray meets (score 1), else the best in the cone
@@ -1376,21 +1377,18 @@ void lock_target(rac::control::LockInput& in, const rac::control::LockTuning& t)
         score = 1.0f;
     } else {
         const float cone = cos_vu(rac::control::lock_cone(in.fov, t));
-        uint32_t mobys[16];
-        int32_t n = mobys_in_sphere_v(eye, t.range, 1, hero_view().moby, nullptr), kept = 0;
-        for (int32_t i = 0; i < n && kept < 16; ++i)
-            if (Vec4 a; lock_enemy(coll_hit_list_at(i), a)) mobys[kept++] = coll_hit_list_at(i);
         float cost = 1e9f;
-        for (int32_t i = 0; i < kept; ++i) {
+        for (uint32_t p = OV(0x001aba00); lwu(p) != 0; p += 4) {  // (the game's list of live targets, 0-terminated)
+            const uint32_t m = lwu(p);
             Vec4 a;
-            lock_enemy(mobys[i], a);
+            if (!lock_enemy(m, a)) continue;
             const float dx = a.x - eye.x, dy = a.y - eye.y, dz = a.z - eye.z, d = sqrt_f(dx * dx + dy * dy + dz * dz);
             if (d < 0.5f || t.range < d) continue;
             const float s = rac::control::lock_score((dx * f.x + dy * f.y + dz * f.z) / d, cone);
             if (s <= 0.0f || cost <= d * (2.0f - s)) continue;
-            if (segment_collide_v(eye, a, 0, hero_view().moby, nullptr) != 0 && coll_hit_moby() != mobys[i]) continue;
+            if (segment_collide_v(eye, a, 0, hero_view().moby, nullptr) != 0 && coll_hit_moby() != m) continue;
             cost = d * (2.0f - s);
-            best = mobys[i];
+            best = m;
             score = s;
             at = a;
         }
