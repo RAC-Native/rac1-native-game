@@ -5,6 +5,7 @@
 // 0x17dac0 (+0 the icon's animation, +8 / +0xc / +0x10 / +0x14 the d-pad neighbours, +0x18 the
 // item); the slot shown +0x74, the stick's hold timer +0x78.
 #include <game/hero/hero.h>
+#include <game/enhance/hud_accents.hpp>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
@@ -252,6 +253,8 @@ int32_t quick_select_draw(uint32_t e) {
             const uint32_t item = lwu(qs_slot(i) + 0x18);
             const int32_t f = hud_frame(lwu(qs_slot(i)), inventory_view().gold[item] != 0 ? 4 : 0);
             hud_sprite_at(e, f, sx, sy, 1, static_cast<uint64_t>(static_cast<int64_t>(ia)));
+            if (i == lw(e + 0x74) && hud_accents_enabled())
+                hud_accents::focus(hud_accents::rect, sx, sy, std::min(ia, ring_a));
         }
     }
     const int32_t sel = lw(e + 0x74);

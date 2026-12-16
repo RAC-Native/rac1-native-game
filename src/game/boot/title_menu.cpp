@@ -1,6 +1,7 @@
 // See title_menu.h. The addresses below are the boot module's.
 #include <game/boot/title_menu.h>
 
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/advanced.h>
 #include <game/enhance/graphics.h>
 #include <game/enhance/update_notice.h>
@@ -216,7 +217,7 @@ void title_menu_update() {
         sw(MS + 4, 0);
     }
     const uint32_t page = lwu(MS + 4);
-    if (page != 0) {
+    if (page != 0 && !options_ui::update(MS)) {
         const uint32_t ws = page + 0x44;
         uint32_t a = ws;
         for (int32_t k = 0xd; k >= 0; --k, a += 4) {
@@ -374,6 +375,13 @@ void title_menu_draw() {
     moby_draw_list(lwu(FR(0x0015ff18)), 4);  // (the boot module's 0x20d330: the overlays' 0x24ff08)
     menu_camera_set();
     render_view_setup();
+    if (options_ui::active(MS)) {
+        spr_moby_load();
+        moby_pass_end();
+        options_ui::draw(MS);
+        return;
+    }
+    options_ui::begin_projection(MS);
     for (uint32_t i = 0; i < 0xe; ++i) {
         if (lwu(SLOTS + i * 4) == 0) continue;
         const uint32_t m = lwu(MOBYS + i * 4);
@@ -393,6 +401,7 @@ void title_menu_draw() {
         lq_sq(box + 0x10, d + 0x30);
         menu_box_project(box, box + 0x10, box + 0x20, box + 0x24, box + 0x28, box + 0x2c);
         const int32_t x = lw(box + 0x28) + 1, y = lw(box + 0x2c) + 1, bw = lw(box + 0x20), bh = lw(box + 0x24);
+        options_ui::remember(MS, x, y, bw, bh);
         if (ws != 0) {
             const uint32_t w = lwu(ws + i * 4);
             if (w != 0) {

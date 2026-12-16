@@ -74,6 +74,10 @@ Adaptive Triggers 9 have ids but are not written with the saves; 7 and 8 are rem
 now on the Language page, never written with the saves; 12, Cut Content, 13, Corrected Texts, 14, 1.02 Fixes, and 15,
 1.02 Gameplay, are global and never written with the saves either: none reused).
 
+Global preferences 17 (`grid_menus`), 18 (`quick_tap`) and 19 (`hud_accents`) use
+the bytes at 0xf000f through 0xf0011. They stay out of save files. The [menu notes](options-ui.md)
+cover the controls and the distinction between recent equipment and Quick Select rings.
+
 **The Language page's rows** have more values than the widget's four: each byte is a step byte with two values whose
 texts are both the row's value, made at each lookup (as the Graphics page's rows); when Cross or left / right step it,
 the setting moves on and the byte goes back to 0. Voice is kept as `voice_language same|en|fr|de|es|it|ja`, Subtitles as

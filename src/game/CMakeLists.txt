@@ -614,6 +614,7 @@ add_library(rac1_game STATIC
     enhance/quick_rings.cpp
     enhance/graphics.cpp
     enhance/controls.cpp
+    enhance/options_ui.cpp
     enhance/update_notice.cpp
     enhance/vendor_buy_all.cpp
     enhance/vibration.cpp

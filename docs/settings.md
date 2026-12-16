@@ -72,6 +72,7 @@ row changes only what the host draws, never the game's state.
 | Field of View | x0.75 to x1.50 of the original's | x1.00 |
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
+| Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host
@@ -258,7 +259,10 @@ the machine's, kept in `controls.txt`, not with the saves, and no New Game mode 
 
 ### Advanced
 
-Two pages of the same name. **The pause menu's** holds a playthrough's settings, the gameplay rows:
+With the default list, **Advanced** in pause holds the gameplay rows. With
+[Grid menus](options-ui.md) enabled, **Gameplay** appears in pause and on the title screen.
+Aiming and Movement move to Controls → Style. Vibration and Adaptive Triggers move to
+Controls → Feedback. Global preferences are under Game Version.
 
 | Row | Values (default first) | Kept |
 |---|---|---|
@@ -277,13 +281,15 @@ preferences only:
 
 | Row | Values (default first) | Kept |
 |---|---|---|
+| HUD accents | Off, On. Adds status marks to the existing HUD and wheel | the preferences |
+| Tap Triangle | Off, 2, 3. Tap to cycle through recent equipment and hold for the wheel | the preferences |
+| Grid menus | Off, On. Restart to apply the layout to both menus | the preferences |
 | Cut Content | Off, On: things the game has on the disc but never shows, brought back (Kerwan's citizens so far); read at a level's load | the preferences |
 | Corrected Texts | Off, On: the texts as the later discs correct them (shown only with a data disc that gives them: the PAL or the Japanese disc, beside the North American one); at once on the main menu | the preferences |
 | 1.02 Fixes | Off, On: fixes of the game's later build (1.02, the Japanese and Platinum discs) on the North American code: New Game keeping the sound settings, explosions sparing moby slots, at most 20 Glove of Doom agents, the Thruster-Pack's jump sound, Ratchet's colour pulse in cutscenes, the talk prompt, the pause menu's goals, the cutscenes' underwater view, circle skipping the ship's scenes, Aridia's sand sharks' burst, the hoverbike races' texts, Blarg's far debris, Rilgar's race music and skill point message | the preferences |
 | 1.02 Gameplay | Off, On: the later build's fixes that change how the game plays (exploits stay possible with it off): the RYNO's targets, the Visibomb's steering, deadly ground for the Hologuise, the hoverboard and quicksand, the characters' talk guards, Ratchet's tilt to the ground, the Hologuise's use, the decoy pushed by a swimming Ratchet, Rilgar's rising water carrying him | the preferences |
 
-All of the pause menu's rows are changed in the pause menu (New Game's Original / Modern sets them first); the main
-menu's Options has an Advanced entry only while there is a global row.
+New Game's Original and Modern choices leave these global preferences unchanged.
 
 See [Advanced options](advanced.md) for what each one does and how it is built.
 

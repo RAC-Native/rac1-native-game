@@ -87,6 +87,7 @@
 #include <atomic>
 #include <mutex>
 
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/session.h>
 #include <game/save/save_system.h>
 #include <game/enhance/section_world.h>
@@ -3977,6 +3978,7 @@ int main(int argc, char** argv) {
 #endif
             int fb_w = 1, fb_h = 1;
             if (!headless) glfwGetFramebufferSize(window, &fb_w, &fb_h);
+            rac1::options_ui::resize(headless ? win_w0 : fb_w, headless ? win_h0 : fb_h);
             // (testing: RAC1_GAME_THREAD=2 also in a deterministic headless run with RAC1_PIPELINE=1 - its RAM hashes against =0's)
             overlap = gt && pipeline && have_pend && steps > 0 && running && (!headless || realtime_test || gt_env >= 2) && !host_paused && !menu_open && !exiting &&
                       !boot_active() && !ee_thread_suspended() && fb_w > 0 && fb_h > 0 && !(headless && test_zero_fb(frame)) && pend.level == lw(0x0015ed84);
@@ -4051,6 +4053,10 @@ int main(int argc, char** argv) {
                     }
     #endif
                 mrp_scene_begin_frame();
+                // A pause frame can reuse the DMA ring without running the moby pass.
+                // Its old upload range would then hide unrelated menu glyphs every
+                // other frame. Replayed chains have their own hash-checked skip memo.
+                g_moby_upload_chain_first = g_moby_upload_chain_last = 0;
                 rac1::mrpw::scene_begin_update();  // (the MRP world: the world passes' chain ranges of this update)
                 g_world_chain_forced = boot_active() && !g_title_scene_host;  // (the title's passes keep their chain)
                 if (movie_at >= 0 && static_cast<long long>(game_frame) == movie_at && !exiting && !ee_thread_suspended() && !boot_active() && lw(OV(0x0015f5c4)) == 0) {
@@ -5898,6 +5904,8 @@ int main(int argc, char** argv) {
     rac1::dualsense::input_close();
     glfwDestroyWindow(window);
     if (g_audio_dump != nullptr) std::fclose(g_audio_dump);
+    // _Exit skips stdio cleanup. Keep the final partial buffer of page hashes.
+    if (ramhash != nullptr && std::fclose(ramhash) != 0) std::perror("RAC1_RAMHASH");
     if (g_mirror_test) {  // (testing)
         snd989_mirror_report();
         if (g_mirror_dump != nullptr) std::fclose(g_mirror_dump);

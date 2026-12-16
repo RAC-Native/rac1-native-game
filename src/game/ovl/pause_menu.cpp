@@ -7,6 +7,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/advanced.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/fixes102.h>
@@ -644,6 +645,9 @@ int32_t menu_button_update(uint32_t w) {
                 graphics_new_game_choice(w);  // enhancement: the new game's preset window
                 mp_menu_choice(w);  // enhancement: the Multiplayer page's choice (mp_menu.cpp)
                 page_go();
+                // Updates can be opened both from the title root and from Options.
+                if (!g_advanced_disabled && ovl_reloc_level() == OVL_FRONT &&
+                    lh(e) == options_ui::updates_text()) sw(lwu(e + 4) + 0x38, page);
                 break;
             case 4:
             case 5: {
@@ -835,7 +839,7 @@ void menu_update() {
         sw(MS + 0xd0, lwu(MS + 4));
         sw(MS + 4, 0);
     }
-    if (lwu(MS + 4) != 0) {
+    if (lwu(MS + 4) != 0 && !options_ui::update(MS)) {
         const uint32_t slots = lwu(MS + 4) + 0x44;
         for (uint32_t i = 0; i < 0xe; ++i) {
             const uint32_t w = lwu(slots + i * 4);

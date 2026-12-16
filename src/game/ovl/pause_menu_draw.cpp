@@ -6,6 +6,7 @@
 // the host draws mobys). See pause_menu.h
 #include <game/camera/cameras.h>
 #include <game/lib/libgraph.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/mods_menu.h>
 #include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
@@ -429,10 +430,21 @@ void menu_panel_draw(uint32_t m) {
     const bool in = lw(0x0015ed80) != 0 ? y < 0x1c1 : y < 0x1a1;
     if (!in) return;
     if (y + h < 0) return;
+    options_ui::surface(x, y, w, h, d, -1);
+}
+
+// The game's scanlines and glints, also on the responsive panels. The latter
+// have no moby state, so use a short focus pulse without consuming game RNG.
+void options_ui::surface(int x, int y, int w, int h, uint32_t d, int pulse) {
     sub_002a0ba8(8, 0);
     sub_002a0ba8(0x42, 0x8000000044ull);
     hud_sprite_xyz(hud_frame(0xe99e, 7), x << 4, y << 4, w << 4, h << 4, 0x80);
-    if (lw(d + 0x48) != 0) {
+    if (!d) {
+        if (pulse >= 0 && pulse < 3) {
+            sub_002a0ba8(0x42, (static_cast<uint64_t>(64 - pulse * 18) << 32) | 0x68);
+            glyph_sprite(x, y, w, h, 47 * pulse, 73 * pulse, w, h, 0x808080, effect_tex0(0x1a));
+        }
+    } else if (lw(d + 0x48) != 0) {
         sw(d + 0x4c, static_cast<uint32_t>(lw(d + 0x4c) + 2));
         const int32_t u = rand_mod(0xc8);
         const int32_t v = rand_mod(0xc8);
@@ -468,6 +480,12 @@ void menu_draw(int32_t skip) {
     render_static_packets();
     sub_001fa050(0, 0, 0, 0x30);
     if (lw(MS) == 0x14) return;
+    if (options_ui::draw(MS)) {
+        texture_block_begin(0);
+        mods_notice_draw();
+        texture_block_end();
+        return;
+    }
     sub_002a0ba8(0x47, 0x5360b);
     moby_pass_start();  // (the menu mobys, the panels' frames, through the moby pass)
     spr_moby_fill();
@@ -491,6 +509,7 @@ void menu_draw(int32_t skip) {
         lq_sq(box + 0x10, d + 0x30);
         menu_box_project(box, box + 0x10, box + 0x20, box + 0x24, box + 0x28, box + 0x2c);
         const int32_t x = lw(box + 0x28) + 1, y = lw(box + 0x2c) + 1, bw = lw(box + 0x20), bh = lw(box + 0x24);
+        options_ui::remember(MS, x, y, bw, bh);
         if (ws != 0) {
             const uint32_t w = lwu(ws + i * 4);
             if (w != 0) {

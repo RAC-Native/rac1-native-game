@@ -15,10 +15,14 @@
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/advanced.h>
+#include <game/net/players.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
 #include <host/quick_rings.h>
+#include <game/enhance/quick_tap.hpp>
+#include <game/enhance/hud_accents.hpp>
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/corrected_texts.h>
@@ -133,18 +137,22 @@ constexpr OvConst<0x001b6678u> TALL_PAGE{};          // a page whose slot 3 box 
 
 // Our text ids, after the game's (0x4e00..0x5300 in the level text tables)
 constexpr int32_t TEXT_FIRST = 0x7f00;
-enum : int32_t { T_ADVANCED, T_HELP, T_QUICK_SELECT, T_NORMAL, T_PAUSE, T_CONTROLS, T_CLASSIC, T_MODERN, T_MOVEMENT, T_ORIGINAL, T_STRAFING, T_RAC3, T_FADES, T_FAST, T_FADES_ORIGINAL, T_SOUND_51, T_SOUND_71, T_BUY_ALL, T_OFF, T_ON, T_NO_ZOOM, T_VIBRATION, T_LOW, T_HIGH, T_TRIGGERS, T_SKIP_SCENES, T_ALWAYS, T_CUT_CONTENT, T_CORRECTED_TEXTS, T_FIXES102, T_GAMEPLAY102, T_MIX, T_MIX_HP, T_MIX_HELP, T_QS_RINGS, T_ONE, T_THREE, T_COUNT };
-// per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian; French in English
-// for now, the font's accented letters not looked at yet)
+enum : int32_t { T_ADVANCED, T_HELP, T_QUICK_SELECT, T_NORMAL, T_PAUSE, T_CONTROLS, T_CLASSIC, T_MODERN, T_MOVEMENT, T_ORIGINAL, T_STRAFING, T_RAC3, T_FADES, T_FAST, T_FADES_ORIGINAL, T_SOUND_51, T_SOUND_71, T_BUY_ALL, T_OFF, T_ON, T_NO_ZOOM, T_VIBRATION, T_LOW, T_HIGH, T_TRIGGERS, T_SKIP_SCENES, T_ALWAYS, T_CUT_CONTENT, T_CORRECTED_TEXTS, T_FIXES102, T_GAMEPLAY102, T_MIX, T_MIX_HP, T_MIX_HELP, T_QS_RINGS, T_ONE, T_THREE, T_GAMEPLAY, T_GRID, T_VERSION, T_TAP, T_TWO, T_HUD_ACCENTS, T_COUNT };
+// per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
 constexpr const char* TEXTS[6][T_COUNT] = {
-    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3"},
-    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3"},
-    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3"},
-    {"Erweitert", "Extra-Einstellungen der PC-Version", "Schnellwahl", "Normal", "Pause", "Zielen", "Original", "Modern", "Bewegung", "Original", "Strafing", "RAC 3", "Blenden", "Schnell", "Original", "5.1", "7.1", "Alle Munition", "Aus", "An", "Modern, ohne Zoom", "Vibration", "Schwach", "Stark", "Adaptive Trigger", "Szenen ueberspringen", "Immer", "Entfernte Inhalte", "Korrigierte Texte", "Korrekturen 1.02", "Spielablauf 1.02", "Mischung", "Hohe Praezision", "16 Bit wie PS2, oder Float ohne Clipping", "Schnellwahl-Ringe", "1", "3"},
-    {"Avanzado", "Ajustes extra de la version PC", "Seleccion rapida", "Normal", "Pausa", "Apuntado", "Original", "Moderno", "Movimiento", "Original", "Strafing", "RAC 3", "Fundidos", "Rapidos", "Originales", "5.1", "7.1", "Toda la municion", "No", "Si", "Moderno, sin zoom", "Vibracion", "Baja", "Alta", "Gatillos adaptativos", "Saltar escenas", "Siempre", "Contenido eliminado", "Textos corregidos", "Correcciones 1.02", "Jugabilidad 1.02", "Mezcla", "Alta precision", "16 bits como la PS2, o float: sin saturar", "Anillos de seleccion", "1", "3"},
-    {"Avanzate", "Impostazioni extra della versione PC", "Scelta rapida", "Normale", "Pausa", "Mira", "Originale", "Moderna", "Movimento", "Originale", "Strafing", "RAC 3", "Dissolvenze", "Rapide", "Originali", "5.1", "7.1", "Tutte le munizioni", "No", "Si", "Moderna, senza zoom", "Vibrazione", "Bassa", "Alta", "Grilletti adattivi", "Salta filmati", "Sempre", "Contenuti tagliati", "Testi corretti", "Correzioni 1.02", "Giocabilita 1.02", "Mix", "Alta precisione", "16 bit come la PS2, o float: senza clipping", "Anelli scelta rapida", "1", "3"},
+    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2", "HUD accents"},
+    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2", "HUD accents"},
+    {"Avance", "Reglages de la version PC", "Menu rapide", "Normal", "Pause", "Visee", "Classique", "Moderne", "Mouvement", "Classique", "Lateral", "RAC 3", "Fondus", "Rapides", "Classiques", "5.1", "7.1", "Tout acheter", "Non", "Oui", "Sans zoom", "Vibration", "Faible", "Forte", "Gachettes", "Passer les scenes", "Toujours", "Contenu coupe", "Textes corriges", "Correctifs 1.02", "Jeu 1.02", "Mixage", "Haute precision", "16 bits ou haute precision", "Anneaux", "1", "3", "Jeu", "Grille (redemarrer)", "Version du jeu", "Appui Triangle", "2", "Details ATH"},
+    {"Erweitert", "Extra-Einstellungen der PC-Version", "Schnellwahl", "Normal", "Pause", "Zielen", "Original", "Modern", "Bewegung", "Original", "Seitwaerts", "RAC 3", "Blenden", "Schnell", "Original", "5.1", "7.1", "Alle Munition", "Aus", "An", "Modern, ohne Zoom", "Vibration", "Schwach", "Stark", "Adaptive Trigger", "Szenen ueberspringen", "Immer", "Entfernte Inhalte", "Korrigierte Texte", "Korrekturen 1.02", "Spielablauf 1.02", "Mischung", "Hohe Praezision", "16 Bit wie PS2, oder Float ohne Clipping", "Schnellwahl-Ringe", "1", "3", "Spielablauf", "Raster (Neustart)", "Spielversion", "Dreieck kurz", "2", "HUD-Details"},
+    {"Avanzado", "Ajustes extra de la version PC", "Seleccion rapida", "Normal", "Pausa", "Apuntado", "Original", "Moderno", "Movimiento", "Original", "Lateral", "RAC 3", "Fundidos", "Rapidos", "Originales", "5.1", "7.1", "Toda la municion", "No", "Si", "Moderno, sin zoom", "Vibracion", "Baja", "Alta", "Gatillos adaptativos", "Saltar escenas", "Siempre", "Contenido eliminado", "Textos corregidos", "Correcciones 1.02", "Jugabilidad 1.02", "Mezcla", "Alta precision", "16 bits como la PS2, o float: sin saturar", "Anillos de seleccion", "1", "3", "Juego", "Cuadricula (reiniciar)", "Version juego", "Toque Triangulo", "2", "Detalles HUD"},
+    {"Avanzate", "Impostazioni extra della versione PC", "Scelta rapida", "Normale", "Pausa", "Mira", "Originale", "Moderna", "Movimento", "Originale", "Laterale", "RAC 3", "Dissolvenze", "Rapide", "Originali", "5.1", "7.1", "Tutte le munizioni", "No", "Si", "Moderna, senza zoom", "Vibrazione", "Bassa", "Alta", "Grilletti adattivi", "Salta filmati", "Sempre", "Contenuti tagliati", "Testi corretti", "Correzioni 1.02", "Giocabilita 1.02", "Mix", "Alta precisione", "16 bit come la PS2, o float: senza clipping", "Anelli scelta rapida", "1", "3", "Gioco", "Griglia (riavvia)", "Versione gioco", "Tocco Triangolo", "2", "Dettagli HUD"},
 };
-constexpr uint32_t STRING_SIZE = 0x30;
+constexpr uint32_t STRING_SIZE = 0x2c;
+static_assert([] {
+    for (auto& lang : TEXTS)
+        for (auto label : lang) if (!label || std::char_traits<char>::length(label) >= STRING_SIZE) return false;
+    return true;
+}(), "each translation must fit its EE text slot");
 static_assert(6 * T_COUNT * STRING_SIZE <= 0x3000, "the Advanced page's texts fit in 0xfb000..0xfe000");
 
 // The page's rows: the name in the settings file, the id in the saves' files (never reused),
@@ -163,7 +171,14 @@ struct Row {
     bool global = false;
     uint8_t def = 0;  // the value where no preferences file names the row (the 1.02 rows: 1, on)
 };
+constexpr uint32_t GRID = SETTINGS + 15;
+constexpr uint32_t TAP_MODE = SETTINGS + 16;
+QuickTap tap_state;
+constexpr uint32_t HUD_ACCENTS = SETTINGS + 17;
 constexpr Row SETTINGS_ROWS[] = {
+    {"hud_accents", 19, HUD_ACCENTS, T_HUD_ACCENTS, {T_OFF, T_ON, -1, -1}, false, true},
+    {"quick_tap", 18, TAP_MODE, T_TAP, {T_OFF, T_TWO, T_THREE, -1}, false, true},
+    {"grid_menus", 17, GRID, T_GRID, {T_OFF, T_ON, -1, -1}, false, true},
     {"quick_select_pause", 1, QS_PAUSE, T_QUICK_SELECT, {T_NORMAL, T_PAUSE, -1, -1}},
     {"quick_select_rings", 16, QS_RINGS, T_QS_RINGS, {T_ONE, T_THREE, -1, -1}},  // (src/host/quick_rings.h)
     {"controls", 2, CONTROLS, T_CONTROLS, {T_CLASSIC, T_MODERN, T_NO_ZOOM, -1}},
@@ -498,6 +513,29 @@ void advanced_items_owner_add() {
 }
 
 // orig: (none) — enhancement (advanced.h)
+// Keep the persisted IDs and all dependencies in the existing settings layer.
+int options_ui::setting(int id, int delta) {
+    for (const Row& row : SETTINGS_ROWS) {
+        if (row.id != id || !row_shown(row)) continue;
+        const int n = static_cast<int>(row_values(row));
+        if (delta && n) {
+            sb(row.byte, static_cast<uint32_t>((lbu(row.byte) + n + delta) % n));
+            advanced_setting_changed(row.byte);
+        }
+        return lbu(row.byte);
+    }
+    return -1;
+}
+
+std::string options_ui::value(int id) {
+    for (const Row& row : SETTINGS_ROWS) {
+        if (row.id != id) continue;
+        int k = lbu(row.byte);
+        if (k < 4 && row.values[k] >= 0) return TEXTS[std::min(lwu(0x0015ed88), 5u)][row.values[k]];
+    }
+    return {};
+}
+
 void advanced_prefs_load() { settings_load(); }
 
 // orig: (none) — enhancement (advanced.h)
@@ -529,10 +567,17 @@ void advanced_prefs_save() {
 }
 
 // orig: (none) — enhancement (advanced.h)
+static bool grid_enabled = false;
+// (its state is this machine's: with more players the menus are the game's own list, the same on every machine)
+bool options_ui::enabled() { return grid_enabled && !g_advanced_disabled && !mp::players_on(); }
+
 void advanced_menu_install() {
+    options_ui::reset();
+    tap_state = {};
     if (g_advanced_disabled) return;
     settings_load();
 
+    grid_enabled = lbu(GRID) != 0 && !mp::players_on();
     // the texts (all languages: the lookup picks)
     for (uint32_t lang = 0; lang < 6; ++lang)
         for (uint32_t t = 0; t < T_COUNT; ++t) {
@@ -547,16 +592,32 @@ void advanced_menu_install() {
     ee_copy(PAGE, CAMERA_PAGE, 0x84);
     ee_copy(TITLE, CAMERA_TITLE, 0x50);
     ee_copy(ROWS_WIDGET, CAMERA_SETTINGS, 0x50);
-    sw(TITLE + 0x34, TEXT_FIRST + T_ADVANCED);
-    uint32_t row = ROWS;
+    sw(TITLE + 0x34, TEXT_FIRST + (grid_enabled ? (front ? T_VERSION : T_GAMEPLAY) : T_ADVANCED));
+    // Separate storage in the unused tail of ADV. Both pages must keep
+    // their own selection and value lists while the title menu is open.
+    constexpr uint32_t game_title = ADV + 0x890, game_widget = options_ui::gameplay_widget, game_rows = ADV + 0x980;
+    constexpr auto moved = [](const Row& r) {
+        return r.byte == CONTROLS || r.byte == MOVEMENT || r.byte == VIBRATION || r.byte == TRIGGERS;
+    };
+    constexpr auto count = [moved] {
+        unsigned n = 0;
+        for (const Row& r : SETTINGS_ROWS) if (!r.global && !moved(r)) ++n;
+        return n;
+    }();
+    static_assert(options_ui::gameplay_page == 0xf0800 && options_ui::gameplay_page + 0x84 <= game_title &&
+                  game_title + 0x50 <= game_widget && game_widget + 0x50 <= game_rows &&
+                  game_rows + count * 0x18 + 4 <= 0xf0a10);
+    uint32_t row = ROWS, local = game_rows;
     g_page_rows = 0;
     for (const Row& r : SETTINGS_ROWS) {
-        if (!row_shown(r) || r.global != front) continue;
-        ++g_page_rows;
-        sw(row, static_cast<uint32_t>(TEXT_FIRST + r.name));
-        sw(row + 4, r.byte);
-        for (uint32_t k = 0; k < 4; ++k) sw(row + 8 + k * 4, r.values[k] >= 0 ? static_cast<uint32_t>(TEXT_FIRST + r.values[k]) : 0u);
-        row += 0x18;
+        if (!row_shown(r) || (!front && r.global)) continue;
+        if (grid_enabled ? moved(r) : r.global != front) continue;
+        uint32_t& dst = front && !r.global ? local : row;
+        if (r.global == front) ++g_page_rows;
+        sw(dst, static_cast<uint32_t>(TEXT_FIRST + r.name));
+        sw(dst + 4, r.byte);
+        for (uint32_t k = 0; k < 4; ++k) sw(dst + 8 + k * 4, r.values[k] >= 0 ? static_cast<uint32_t>(TEXT_FIRST + r.values[k]) : 0u);
+        dst += 0x18;
     }
     for (uint32_t i = 0; i < 0x18; i += 4) sw(row + i, 0);
     sw(ROWS_WIDGET + 0x34, ROWS);
@@ -576,11 +637,25 @@ void advanced_menu_install() {
         if (lwu(slot) == CAMERA_TITLE) sw(slot, TITLE);
         else if (lwu(slot) == CAMERA_SETTINGS) sw(slot, ROWS_WIDGET);
     }
-    // the rows in the taller box of page 0x1b6678 (its slot 3), as the Graphics page's: Camera's box holds 5 rows, ours
-    // are 7, or 8 with a DualSense (#10 added Vibration and Adaptive Triggers, then Skip Cutscenes); the box shows 10
+    // Both the global and per-game pages can now exceed five rows.
     sw(PAGE + 0xc, lwu(TALL_PAGE + 0xc));
     sw(PAGE + 0x80, 0);
 
+    if (front && grid_enabled) {
+        const uint32_t gp = options_ui::gameplay_page;
+        ee_copy(gp, PAGE, 0x84);
+        ee_copy(game_title, TITLE, 0x50);
+        ee_copy(game_widget, ROWS_WIDGET, 0x50);
+        sw(game_title + 0x34, TEXT_FIRST + T_GAMEPLAY);
+        sw(game_widget + 0x34, game_rows);
+        sw(local, 0);
+        sw(gp + 0xc, lwu(TALL_PAGE + 0xc));
+        sw(gp + 0x40, game_widget);
+        for (uint32_t slot = gp + 0x44; slot < gp + 0x7c; slot += 4) {
+            if (lwu(slot) == TITLE) sw(slot, game_title);
+            if (lwu(slot) == ROWS_WIDGET) sw(slot, game_widget);
+        }
+    }
     // the Options list: our entries (Display, Graphics, Controls, then Advanced) before the last one (Quit
     // Game), once per overlay load
     const uint32_t list = OPTIONS_LIST, help = OPTIONS_HELP;
@@ -643,7 +718,7 @@ void advanced_menu_install() {
                 sw(pic, PICTURE_SECTOR + PIC_CONTROLS);
                 sw(pic + 4, 1);
                 pic += 8;
-                sh(d, TEXT_FIRST + T_ADVANCED);
+                sh(d, TEXT_FIRST + (grid_enabled ? T_GAMEPLAY : T_ADVANCED));
                 sh(d + 2, 3);  // action 3: the page +4
                 sw(d + 4, PAGE);
                 sh(d + 8, 0);
@@ -984,6 +1059,47 @@ bool aim_state(int32_t st) {
 // stop on the world's x / y) are not applied: the original's own rules hold there
 bool on_magnet() { return hero_view().move_mode != 0 || hero_view().half_308 != 0; }
 }  // namespace
+
+// orig: (none) — leave special screens on the stock presentation.
+bool hud_accents_enabled() {
+    if (g_advanced_disabled || !lbu(HUD_ACCENTS) || lw(OV(0x0015f5c4)) || hero_view().form != 0) return false;
+    const auto state = hero_view().state.as<int32_t>();
+    return state != 0x32 && (state < 0x6b || state > 0x6f);
+}
+
+// orig: (none) — decide only at the two original wheel requests. Raw
+// Triangle stays available to interactions, the Vendor and Clank.
+SelectDecision quick_tap_decide(bool press) {
+    // (one history, not one per hero: single player's alone)
+    if (g_advanced_disabled || !lbu(TAP_MODE) || mp::players_on()) return {press, true};
+    const uint32_t form = hero_view().form;
+    if (lw(OV(0x0015f5c4)) || (form != 0 && form != 3) || !aim_state(hero_view().state) ||
+        hero_view().slots[0].byte_3c == 2 || lw(OV(0x0015f594)) ||
+        ((hero_view().byte_20ac || hero_view().byte_20a7) && !hero_view().half_1b2) ||
+        lwu(OV(0x0017dc50) + 3 * 0x90 + 0x14)) {
+        tap_state.ticks = 0;
+        return {press, false};
+    }
+    const auto allowed = [](uint32_t item) {
+        return item && item < kInventoryItems && inventory_view().owned[item] &&
+               quick_rings_equip_ok(item) && mod_code_weapon_allowed(item);
+    };
+    const auto equipped = hero_view().slots[0].item.as<uint32_t>();
+    if (equipped != tap_state.observed && allowed(equipped)) tap_state.observe(equipped);
+    const auto action = tap_state.update(press, lwu(PAD + 0x1c0) & 0x10, lwu(PAD + 0x1b8) & 0x10,
+                                         std::max(1, frame_scale_i(9)));
+    if (action == QuickTap::Tap) {
+        const auto item = tap_state.choose(lbu(TAP_MODE) == 1 ? 2 : 3, allowed);
+        if (item && item != equipped) {
+            if (item == 0x18) hero_view().byte_1ff5 = 1;
+            else hero_view().slot_requests[0] = item;
+            const auto row = item * 0x18 + OV(0x001c40b0);
+            if (lhu(row + 8) && inventory_view().ammo[item] > lhu(row + 0xe))
+                inventory_view().ammo[item] = lhu(row + 0xe);
+        }
+    }
+    return {action == QuickTap::Wheel, false};
+}
 
 // orig: (none) — enhancement (advanced.h)
 uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
@@ -1987,7 +2103,8 @@ uint32_t advanced_page() { return PAGE; }
 // orig: (none) — enhancement (advanced.h)
 uint32_t advanced_main_page() { return ovl_reloc_level() == OVL_FRONT && g_page_rows != 0 ? PAGE : 0u; }
 // orig: (none) — enhancement (advanced.h)
-int32_t advanced_title_text() { return TEXT_FIRST + T_ADVANCED; }
+int32_t advanced_title_text() { return TEXT_FIRST + (grid_enabled ? T_VERSION : T_ADVANCED); }
+int32_t options_ui::gameplay_text() { return TEXT_FIRST + T_GAMEPLAY; }
 
 // orig: (none) — enhancement (graphics.h): Original: every gameplay row off; Modern: on. Fades is not an enhancement but
 // a console compromise removed (its 0 is the port's fast fade): left as it is; the global rows (the main menu's) too
@@ -2018,7 +2135,7 @@ bool advanced_settings_dpad(uint32_t w, uint32_t e) {
     if (language_settings_dpad(w, e, pressed)) return true;
     if (mods_settings_dpad(w, e, pressed)) return true;
     if (bug_fixes_settings_dpad(w, e, pressed)) return true;
-    if (w != ROWS_WIDGET || (pressed & 0xa000u) == 0) return false;
+    if ((w != ROWS_WIDGET && w != options_ui::gameplay_widget) || (pressed & 0xa000u) == 0) return false;
     // our Advanced rows: left / right step the value back / forward (the widget's cross steps it forward)
     const uint32_t b = lwu(e + 4);
     for (const Row& r : SETTINGS_ROWS)
