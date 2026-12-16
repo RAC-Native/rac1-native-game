@@ -11,6 +11,8 @@
 #include <stb_image.h>  // (its implementation: static_skinned_render.cpp, with TinyGLTF's)
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <map>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +27,11 @@ std::unique_ptr<rac::skin::Catalog> g_catalog;
 std::mutex g_lock;
 std::map<std::pair<int, uint64_t>, std::shared_ptr<const Texture>> g_made;  // (slot, texture hash)
 std::vector<std::string> g_worn_sp, g_worn_mp;  // per player 1..4: an id or "original"
+std::vector<std::string> g_chosen;              // per player 1..4: RAC1_SKIN_P<n>, empty when not chosen
+std::vector<rac::skin::Offer> g_offers_mp;      // what multiplayer hands out
+// a network game (session_frame): written by the game's thread, read by the renderer's
+std::atomic<bool> g_session{false};
+std::array<std::atomic<int>, 4> g_session_worn;  // per hero 1..4: the skin's slot, -1 the original's
 
 // orig: (none) — enhancement: a PNG as 8-bit RGBA, alpha 0..255 (rac::skin's)
 bool load_png(const std::filesystem::path& path, rac::skin::Image& out, std::string& error) {
@@ -72,6 +79,8 @@ void start() {
     if (std::none_of(offers.begin(), offers.end(), [](const rac::skin::Offer& o) { return o.slot_default == 1; }))
         offers.insert(offers.begin(), rac::skin::Offer{std::string(rac::skin::kOriginal), 1});
     g_worn_mp = rac::skin::assign(chosen, offers, true, 0);
+    g_chosen = std::move(chosen);
+    g_offers_mp = std::move(offers);
     for (int p = 1; p <= 4; ++p)
         std::printf("[skins] player %d: %s alone, %s in multiplayer\n", p, g_worn_sp[static_cast<size_t>(p - 1)].c_str(), g_worn_mp[static_cast<size_t>(p - 1)].c_str());
     g_catalog = std::move(cat);
@@ -98,6 +107,7 @@ int count() { return on() ? static_cast<int>(g_catalog->skins().size()) : 0; }
 // orig: (none) — enhancement (skins.h)
 int worn_slot(int player) {
     if (!on() || player < 1 || player > 4) return -1;
+    if (g_session.load(std::memory_order_acquire)) return g_session_worn[static_cast<size_t>(player - 1)].load(std::memory_order_relaxed);
     const std::vector<std::string>& worn = mp::players_on() ? g_worn_mp : g_worn_sp;
     return slot_of(worn[static_cast<size_t>(player - 1)]);
 }
@@ -151,5 +161,53 @@ std::shared_ptr<const Texture> texture(int slot, uint32_t w, uint32_t h, const u
 
 // orig: (none) — enhancement (skins.h)
 int hero_of(uint32_t moby) { return mp::players_hero_number(moby); }
+
+// orig: (none) — enhancement (skins.h)
+std::string own_look() {
+    if (!on() || g_chosen[0].empty()) return {};
+    if (g_chosen[0] == rac::skin::kOriginal) return ":" + g_chosen[0];
+    const rac::skin::Skin* s = g_catalog->find(g_chosen[0]);
+    if (s == nullptr) return {};
+    char stamp[20];
+    std::snprintf(stamp, sizeof stamp, "%016llx:", static_cast<unsigned long long>(s->stamp));
+    return stamp + s->id;
+}
+
+// orig: (none) — enhancement (skins.h)
+void session_frame(const SessionView* view) {
+    static SessionView s_last;  // (the game's thread only)
+    static bool s_on = false;
+    if (view == nullptr || !on()) {
+        s_on = false;
+        g_session.store(false, std::memory_order_release);
+        return;
+    }
+    if (s_on && *view == s_last) return;
+    const bool looks_changed = !s_on || view->looks != s_last.looks || view->seed != s_last.seed;
+    static std::vector<std::string> s_worn;  // per session slot
+    if (looks_changed) {
+        // a player's choice counts when this machine has the same skin, by its files' stamp; else that player gets a default
+        std::vector<std::string> chosen(4);
+        for (size_t i = 0; i < 4; ++i) {
+            const std::string& look = view->looks[i];
+            const size_t at = look.find(':');
+            if (look.empty() || at == std::string::npos) continue;
+            const std::string id = look.substr(at + 1);
+            const rac::skin::Skin* s = g_catalog->find(id);
+            if (id == rac::skin::kOriginal || (s != nullptr && std::strtoull(look.substr(0, at).c_str(), nullptr, 16) == s->stamp)) chosen[i] = id;
+            else std::printf("[skins] session slot %zu's skin %s here: that player wears a default\n", i, s == nullptr ? "is not" : "is another version");
+        }
+        s_worn = rac::skin::assign(chosen, g_offers_mp, true, view->seed);
+    }
+    for (size_t h = 0; h < 4; ++h) {
+        const int slot = view->hero_slot[h];
+        g_session_worn[h].store(slot < 0 || slot >= 4 ? -1 : slot_of(s_worn[static_cast<size_t>(slot)]), std::memory_order_relaxed);
+        if (slot >= 0 && slot < 4) std::printf("[skins] network: hero %zu is session slot %d, wears %s\n", h + 1, slot, s_worn[static_cast<size_t>(slot)].c_str());
+    }
+    std::fflush(stdout);
+    s_last = *view;
+    s_on = true;
+    g_session.store(true, std::memory_order_release);
+}
 
 }  // namespace rac1::skins

@@ -5,13 +5,16 @@
 //
 // The player's choice: RAC1_SKIN_P<n>=<id> (n 1..4; "original": the game's own look); a menu comes later (S6). Single
 // player: an unchosen player 1 wears the original. Multiplayer (net/players.h players_on): the original is offered for
-// player 1, each skin to its slot_default player first, the rest at random (seed 0 until the lobby carries a session's:
-// S3). RAC1_SKINS=0: no skins at all (vanilla). Only the modern renderer (RAC1_MRP) draws them; nothing here enters the
+// player 1, each skin to its slot_default player first, the rest at random (seed 0). Over the network (S3) each machine's
+// own choice is its RAC1_SKIN_P1; it travels with the session's table (rac::net SessionPlayer::look) and every machine
+// hands the looks out the same way, by session slot, with the session's seed. RAC1_SKINS=0: no skins at all (vanilla). Only the modern renderer (RAC1_MRP) draws them; nothing here enters the
 // simulation, so lockstep and the RAM checks are untouched.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace rac1::skins {
@@ -33,5 +36,20 @@ int worn_slot(int player);
 std::shared_ptr<const Texture> texture(int slot, uint32_t w, uint32_t h, const uint32_t* px);
 // orig: (none) — enhancement: the player (1..4) whose hero `moby` (EE address) is now, 0 none
 int hero_of(uint32_t moby);
+
+
+// orig: (none) — enhancement: this machine's own player's look as the session's table carries it: "<stamp, 16 hex digits>:
+// <id>" of the skin chosen (RAC1_SKIN_P1), ":original", or empty (not chosen, or no such skin here)
+std::string own_look();
+// A network game as the skins see it: each session slot's look, and which slot's player each hero is now (-1: not here).
+// In free mode a player is hero 1 at home and another number in a room: the look stays the player's
+struct SessionView {
+    uint64_t seed = 0;
+    std::array<std::string, 4> looks;
+    std::array<int, 4> hero_slot{-1, -1, -1, -1};
+    bool operator==(const SessionView&) const = default;
+};
+// orig: (none) — enhancement: the network game's view, from the game's thread at each frame (null: no network game)
+void session_frame(const SessionView* view);
 
 }  // namespace rac1::skins

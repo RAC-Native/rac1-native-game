@@ -45,6 +45,7 @@
 #include <game/render/mrp_world_scene.h>
 #include <game/render/render_view.h>  // (render_view_projection_undo)
 #include <game/net/progress_map.h>
+#include <game/render/skins.h>
 #include <game/net/free_vendor.h>
 #include <game/net/room_menu.h>
 #include <runtime/kernel/ee_memory.h>
@@ -2215,12 +2216,34 @@ void room_step(unsigned long long game_frame) {
                                 "; directory:" + seen);
 }
 
+namespace {
+// the skins' view of the session (skins.h, rac-engine docs/skins.md S3): whose look each hero wears now. Cosmetic
+void skins_frame() {
+    if (!skins::on()) return;
+    if (g.session == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return skins::session_frame(nullptr);
+    skins::SessionView v;
+    v.seed = g.session->seed();
+    for (const SessionPlayer& p : g.session->roster().players) {
+        if (p.slot >= 4) continue;
+        v.looks[p.slot] = p.look;
+        if (g.phase == Phase::kPlaying) {
+            const int hero = hero_of_slot(p.slot);
+            if (hero >= 1 && hero <= 4) v.hero_slot[static_cast<size_t>(hero - 1)] = p.slot;
+        } else if (p.member == g.session->member() && p.local_index == 0) {
+            v.hero_slot[0] = p.slot;  // (alone in its own game: the host waiting, free mode outside a room)
+        }
+    }
+    skins::session_frame(&v);
+}
+}  // namespace
+
 bool net_game_frame(unsigned long long game_frame) {
     players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
     g_quiet_frames = net_play_quiet() ? g_quiet_frames + 1 : 0;
     if (g_auto_frame != nullptr && !g_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
+    skins_frame();
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
         log_phase(game_frame);
         if (g.advanced_taken) {  // (the session over, its host gone or this machine left: its own Advanced settings again, here
