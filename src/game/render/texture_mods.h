@@ -19,6 +19,9 @@
 
 namespace rac1::texture_mods {
 
+// Called once at startup, before the texture index is built.
+void enable_details(bool enabled);
+
 // A replacement: RGBA with the GS's alpha, its mip chain down to 1 x 1 (each level a box filter of the one above)
 struct Image {
     uint32_t w = 0, h = 0;

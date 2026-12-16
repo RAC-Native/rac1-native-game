@@ -25,6 +25,7 @@ namespace rac1::texture_mods {
 namespace {
 std::mutex g_lock;
 bool g_indexed = false;
+bool g_details = false;
 std::unordered_map<uint64_t, std::filesystem::path> g_pngs;                 // the mods' textures by hash
 std::unordered_map<uint64_t, std::shared_ptr<const Image>> g_loaded;        // decoded (null: the PNG could not be read)
 std::atomic<bool> g_dump{false};
@@ -61,6 +62,13 @@ void index_pngs() {
         if (!g_pngs.emplace(h, path).second)
             std::fprintf(stderr, "[mods] texture %016llx twice: %s kept, %s ignored\n", static_cast<unsigned long long>(h), g_pngs[h].string().c_str(),
                          path.string().c_str());
+    }
+    // Explicit texture replacements take priority over generated details.
+    if (g_details) {
+        for (const auto& entry : mods_files("detail/textures")) {
+            uint64_t h = 0;
+            if (name_hash(entry.second.filename().string(), h)) g_pngs.emplace(h, entry.second);
+        }
     }
     if (!g_pngs.empty()) std::printf("[mods] %zu replacement textures\n", g_pngs.size());
 }
@@ -145,6 +153,12 @@ void dump(uint64_t hsh, uint32_t w, uint32_t h, const uint32_t* px, const char* 
     if (g_dumped.size() == kMaxDumps) std::fprintf(stderr, "[mods] %zu textures dumped: no more in this run\n", kMaxDumps);
 }
 }  // namespace
+
+// orig: (none) — enhancement (texture_mods.h)
+void enable_details(bool enabled) {
+    std::scoped_lock lock(g_lock);
+    g_details = enabled;
+}
 
 // orig: (none) — enhancement (texture_mods.h)
 bool on() {
