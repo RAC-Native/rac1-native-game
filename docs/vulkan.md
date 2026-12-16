@@ -16,7 +16,7 @@ kept.
 Until the player chooses the row, the preferences say `renderer auto`: Vulkan in a window (OpenGL when
 it cannot start, as above; the row shows the renderer running), OpenGL in a headless run, so the
 tests' pictures do not move (`RAC1_RENDERER=auto` takes the auto path headless too). Choosing the row
-writes the choice (`renderer opengl` or `renderer vulkan`) with `renderer_set 1`. A preferences file
+writes the choice (`renderer opengl`, `renderer vulkan`, or `renderer d3d12` for DirectX 12 on Windows, which the two markers below cover too) with `renderer_set 1`. A preferences file
 without `renderer_set` (0.5.0 to 0.7.x wrote `renderer opengl` as their default) is read as auto: those
 players move to Vulkan once, and Options > Display > Renderer takes them back to OpenGL; `renderer
 vulkan` stays. Versions up to 0.7.x read `auto` as OpenGL.

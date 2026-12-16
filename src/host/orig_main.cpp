@@ -172,6 +172,13 @@
 #include <runtime/gs/gs_emu.h>
 #include <runtime/gs/static_geom_cache.h>
 #include <runtime/vk/vk_context.h>
+#include <runtime/vk/vk_backend.h>
+#if defined(RAC1_HAVE_D3D12)
+namespace rac1 {
+void register_d3d12_shaders();  // (made when the game is built: tools/gen_d3d12_shaders.py)
+bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
+}
+#endif
 #include <runtime/vk/vk_shaders.h>
 #include <runtime/iop/snd989_iop.h>
 #include <game/enhance/voice_language.h>
@@ -2839,18 +2846,37 @@ int main(int argc, char** argv) {
         if (m != rac1::vk_safety::Marker::kNone) {
             want_vk = false;
             renderer_why = m == rac1::vk_safety::Marker::kDeviceLost ? rac1::RendererWhy::kDeviceLost : rac1::RendererWhy::kStartFailed;
-            renderer_text += ". Options > Display > Renderer: choose Vulkan again to try it";
+            renderer_text += ". Options > Display > Renderer: choose it again to try it";
         }
     }
+#if defined(RAC1_HAVE_D3D12)
+    // Options > Display > Renderer: DirectX 12, or RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
+    rac1::register_d3d12_shaders();  // (always: the Renderer row offers DirectX 12 only when the build has its shaders)
+    const bool want_d3d12 = rac1::graphics_d3d12_chosen();
+#endif
     if (want_vk) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
         if (vk_by_row) rac1::vk_safety::starting();
         rac1::vk::set_gpu_choice(rac1::graphics_gpu_name(), rac1::graphics_gpu_uuid());  // (Options > Display > GPU; RAC1_GPU in vk::init)
+        bool started = false;
+#if defined(RAC1_HAVE_D3D12)
+        if (want_d3d12 && window != nullptr) {
+            rac1::vk::select_backend(rac1::vk::Backend::kD3D12);
+            started = rac1::vk::init(window, vsync0, headless);
+            if (started) {
+                std::printf("[renderer] Direct3D 12\n");
+            } else {
+                std::fprintf(stderr, "[renderer] Vulkan instead of Direct3D 12: %s\n", rac1::vk::init_failure_text().c_str());
+                rac1::vk::shutdown();
+                rac1::vk::select_backend(rac1::vk::Backend::kVulkan);
+            }
+        }
+#endif
         // (a build without the Vulkan shaders: init_no_shaders notes init's failure, kNoShaders)
-        if (window != nullptr && (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
-                                                                 : rac1::vk::init_no_shaders())) {
+        if (window != nullptr && (started || (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
+                                                                             : rac1::vk::init_no_shaders()))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
             if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");

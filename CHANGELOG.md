@@ -12,6 +12,8 @@ What changed in each release. Releases are source only: you build the game with 
   (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
 
 ### Graphics
+- **Options > Display > Renderer: DirectX 12, on Windows (in testing).** Beside OpenGL and Vulkan, which stays the default; from the
+  next start. The same picture as Vulkan, slower in heavy levels for now. When it cannot start the game uses Vulkan and the row says so.
 - **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an
   external one. Automatic (the default) is the best one that works, as before. The choice is kept by name and UUID and takes
   effect at the next start; if that GPU is not there (an unplugged external one) the game starts on Automatic and the log says

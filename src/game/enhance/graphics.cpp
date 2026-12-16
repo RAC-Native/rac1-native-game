@@ -53,6 +53,10 @@
 
 #include <platform/gpu_select.h>
 #include <platform/platform.h>
+#include <runtime/vk/vk_backend.h>
+#if defined(RAC1_HAVE_D3D12)
+#include <rac/vk/d3d12/d3d12_host.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -368,6 +372,16 @@ constexpr const char* RENDERER_WHY[4][10] = {
      "Scelto per questa esecuzione da RAC1_RENDERER."},
 };
 #endif
+#if defined(RAC1_HAVE_D3D12)
+// The Renderer row's third value, DirectX 12 (Windows; the engine's docs/d3d12.md), and its help when another renderer runs, per
+// language as TEXTS: Vulkan runs (it could not start), OpenGL runs (the safety net: its last run went wrong)
+constexpr const char* D3D12_WHY[4][2] = {
+    {"Vulkan now: DirectX 12 could not start (the log says why).", "OpenGL now: the last DirectX 12 run failed. Choose it again to retry."},
+    {"Jetzt Vulkan: DirectX 12 konnte nicht starten (siehe Log).", "Jetzt OpenGL: der letzte DirectX-12-Lauf schlug fehl. Erneut wahlen."},
+    {"Ahora Vulkan: DirectX 12 no pudo arrancar (ver el log).", "Ahora OpenGL: DirectX 12 fallo la ultima vez. Eligelo otra vez."},
+    {"Ora Vulkan: DirectX 12 non e partito (vedi il log).", "Ora OpenGL: l'ultimo avvio con DirectX 12 e fallito. Risceglilo per riprovare."},
+};
+#endif
 // The Lighting row's Original (#138; not texts asked for by id - the ids end at the Controls page's): its help, and the help of the rows
 // it greys (they need the modern lighting's sun), per language as TEXTS
 constexpr const char* LIGHT_ORIGINAL_TEXTS[4][2] = {
@@ -494,6 +508,7 @@ struct State {
     // the renderer running (graphics_set_renderer_running; run_known false until the host says), why it is not the row's, the
     // row's value it started from (another value chosen since: "until restart"), the host's hook for a new choice
     bool run_known = false, run_vulkan = false;
+    int run_renderer = 0;  // (the renderer running as the row's value: 0 OpenGL, 1 Vulkan, 2 DirectX 12 - run_vulkan is true for both)
     RendererWhy run_why = RendererWhy::kNone;
     int run_choice = 0, renderer_seen = 0;  // (renderer_seen: the row's value at the last change, for the hook)
     void (*chosen_hook)() = nullptr;
@@ -520,7 +535,13 @@ struct State {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_RENDERER: case S_GFX: return 2;
+        case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
+        case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
+#if defined(RAC1_HAVE_D3D12)
+            return 3;
+#else
+            return 2;
+#endif
         case S_PRESET: return PRESET_COUNT;  // (Custom is shown, never chosen)
         case S_AO: return 11;  // Off, SSAO, SSAO+, HBAO, GTAO, GTAO 1/2, SSAO 1/2, SSAO+ 1/2, HBAO 1/2, MXAO, MXAO 1/2 (the new ones after the old: the saves' values kept)
         case S_SEC_LIGHTS: return 3;
@@ -674,7 +695,9 @@ void apply() {
     d.vulkan_auto = !g_advanced_disabled && gs_.renderer_auto;
     if (const char* env = std::getenv("RAC1_RENDERER")) {
         d.vulkan_auto = std::strcmp(env, "auto") == 0;
-        d.vulkan = d.vulkan_auto || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "vk") == 0;
+        // (d3d12 / dx12: the Direct3D 12 renderer, Windows; the Vulkan renderer's code on Direct3D 12, the engine's docs/d3d12.md)
+        d.vulkan = d.vulkan_auto || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "vk") == 0 || std::strcmp(env, "d3d12") == 0 ||
+                   std::strcmp(env, "dx12") == 0;
     }
 #if defined(__APPLE__)
     d.vulkan = true;  // (macOS: the Vulkan renderer's code on Metal, the one renderer there: docs/metal.md)
@@ -730,6 +753,11 @@ bool prefs_read(const std::filesystem::path& path) {
             if (std::fscanf(f, "%31s", name) == 1) {
                 std::memcpy(renderer, name, sizeof renderer);
                 gs_.value[S_RENDERER] = std::strcmp(name, "vulkan") == 0 ? 1 : 0;
+#if defined(RAC1_HAVE_D3D12)
+                if (std::strcmp(name, "d3d12") == 0) gs_.value[S_RENDERER] = 2;
+#else
+                if (std::strcmp(name, "d3d12") == 0) gs_.value[S_RENDERER] = 1;  // (a Windows file read by a build without it)
+#endif
             }
             continue;
         }
@@ -810,7 +838,7 @@ bool prefs_read(const std::filesystem::path& path) {
     std::fclose(f);
     // the Renderer row: `vulkan` kept; `auto`, or a file whose row the player never chose (no `renderer_set`: the
     // `renderer opengl` every file got as the default from 0.5.0 to 0.7.x) moves to auto once; chosen, kept
-    const bool explicit_vk = std::strcmp(renderer, "vulkan") == 0;
+    const bool explicit_vk = std::strcmp(renderer, "vulkan") == 0 || std::strcmp(renderer, "d3d12") == 0;
     gs_.renderer_auto = std::strcmp(renderer, "auto") == 0 || (!gs_.renderer_set && !explicit_vk);
     if (gs_.renderer_auto) gs_.value[S_RENDERER] = 0;
     if (gs_.renderer_auto && std::strcmp(renderer, "auto") != 0)
@@ -872,7 +900,7 @@ void prefs_write() {
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS],
-                     v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
+                     v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
                      v[S_GFX], v[S_LIGHTING]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
@@ -1012,9 +1040,10 @@ std::string value_text(Setting s) {
         case S_RENDERER: return "Metal";
 #else
         case S_RENDERER: {  // (the choice; the renderer running when it is another: "Vulkan (OpenGL)"; auto: the one running, its value)
-            const char* chosen = v != 0 ? "Vulkan" : "OpenGL";
-            if (!gs_.run_known || gs_.run_vulkan == (v != 0)) return chosen;
-            return std::string(chosen) + (gs_.run_vulkan ? " (Vulkan)" : " (OpenGL)");  // (why: the row's help, renderer_help)
+            static constexpr const char* NAMES[3] = {"OpenGL", "Vulkan", "DirectX 12"};
+            if (!gs_.run_known || gs_.run_renderer == v) return NAMES[v];
+            static constexpr const char* SHORT[3] = {"OpenGL", "Vulkan", "DX12"};  // (two names beside the row's: the long one does not fit)
+            return std::string(SHORT[v]) + " (" + SHORT[gs_.run_renderer] + ")";  // (why: the row's help, renderer_help)
         }
 #endif
         case S_GPU: {
@@ -1068,8 +1097,12 @@ std::string renderer_help() {
     const int v = gs_.value[S_RENDERER];
     // (auto fell back to OpenGL: the row says OpenGL, the help why)
     const bool auto_fell = gs_.renderer_auto && gs_.run_known && !gs_.run_vulkan && gs_.run_why != RendererWhy::kNone && gs_.run_why != RendererWhy::kEnv;
-    if (auto_fell || (gs_.run_known && gs_.run_vulkan != (v != 0))) {
+    if (auto_fell || (gs_.run_known && gs_.run_renderer != v)) {
         const int why = v != gs_.run_choice ? 0 : static_cast<int>(gs_.run_why);
+#if defined(RAC1_HAVE_D3D12)
+        if (v == 2 && why != 0 && gs_.run_why != RendererWhy::kEnv)
+            return D3D12_WHY[t == TEXTS[1] ? 1 : t == TEXTS[2] ? 2 : t == TEXTS[3] ? 3 : 0][gs_.run_renderer == 1 ? 0 : 1];
+#endif
         return RENDERER_WHY[t == TEXTS[1] ? 1 : t == TEXTS[2] ? 2 : t == TEXTS[3] ? 3 : 0][why];
     }
 #endif
@@ -1082,6 +1115,9 @@ std::string renderer_help() {
 // be picked; a value chosen before (another display) stays, shown as it is
 bool value_supported(Setting s, int v) {
     constexpr float kSlack = 0.01f;
+#if defined(RAC1_HAVE_D3D12)
+    if (s == S_RENDERER && v == 2) return ::rac::d3d12::have_shaders();  // (a build made without dxc: not offered)
+#endif
     if (s == S_WREFL && v >= 2) return mrp_rt_supported();  // (the RT values: Vulkan with ray queries; a saved one elsewhere plays as Medium)
     if (gs_.out_w <= 0 || gs_.out_h <= 0) return true;
     if (s == S_ASPECT && v == 1) return std::fabs(static_cast<float>(gs_.out_w) / static_cast<float>(gs_.out_h) - 16.0f / 9.0f) > kSlack;
@@ -1433,10 +1469,19 @@ void graphics_set_renderer_running(bool vulkan, RendererWhy why) {
     gs_.display.vulkan = vulkan;
     gs_.run_known = true;
     // (auto: the row's value is the renderer running - not written to the EE byte, which only the row's changes write)
-    if (gs_.renderer_auto) gs_.value[S_RENDERER] = vulkan ? 1 : 0;
+    gs_.run_renderer = !vulkan ? 0 : vk::backend() == vk::Backend::kD3D12 ? 2 : 1;
+    if (gs_.renderer_auto) gs_.value[S_RENDERER] = gs_.run_renderer;
     gs_.run_vulkan = vulkan;
     gs_.run_choice = gs_.renderer_seen = gs_.value[S_RENDERER];
-    gs_.run_why = why == RendererWhy::kNone && vulkan != (gs_.value[S_RENDERER] != 0) ? RendererWhy::kEnv : why;
+    gs_.run_why = why;
+    if (why == RendererWhy::kNone && gs_.run_renderer != gs_.value[S_RENDERER])  // (DirectX 12 chosen, Vulkan running: it could not start)
+        gs_.run_why = std::getenv("RAC1_RENDERER") == nullptr && gs_.value[S_RENDERER] == 2 ? RendererWhy::kOther : RendererWhy::kEnv;
+}
+// orig: (none) — enhancement: DirectX 12 asked for, by RAC1_RENDERER or by the Renderer row (the host, orig_main.cpp, which declares it:
+// the headers of src/game are the generated code's fingerprint)
+bool graphics_d3d12_chosen() {
+    if (const char* env = std::getenv("RAC1_RENDERER")) return std::strcmp(env, "d3d12") == 0 || std::strcmp(env, "dx12") == 0;
+    return !g_advanced_disabled && !gs_.renderer_auto && gs_.value[S_RENDERER] == 2;
 }
 // orig: (none) — enhancement (gpu_select.h)
 void graphics_set_gpu_lister(std::vector<GraphicsGpu> (*fn)()) { gs_.gpu_lister = fn; }

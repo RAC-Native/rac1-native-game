@@ -51,6 +51,10 @@
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/kernel/mods.h>
 #include <runtime/vk/vk_context.h>
+#if defined(RAC1_HAVE_D3D12)
+#include <rac/vk/d3d12/d3d12_imgui.h>
+#include <runtime/vk/vk_backend.h>
+#endif
 #include <profiler/host_profiler.h>
 #include <host/edit_mode.h>
 #if defined(__APPLE__)
@@ -2252,6 +2256,9 @@ void tex_page_free() {
 }
 void tex_page_build(int level) {
     tex_page_free();
+#if defined(RAC1_HAVE_D3D12)
+    if (g_imgui_vk && vk::backend() == vk::Backend::kD3D12) return;  // (the Textures tab's atlas: not on Direct3D 12 yet)
+#endif
     g_tex.level = level;
     g_tex.sel = -1;
     g_tex.list = mrp_world_texture_list(kTexThumb);
@@ -2538,6 +2545,12 @@ void dev_menu_init(GLFWwindow* window, bool with_menu) {
     ImGui::GetStyle().ScaleAllSizes(1.2f);
     io.FontGlobalScale = 1.2f;
     g_imgui_vk = rac1::vk::is_active();
+#if defined(RAC1_HAVE_D3D12)  // (the Vulkan renderer's code on Direct3D 12: ImGui's DX12 backend, drawn at the present)
+    if (g_imgui_vk && rac1::vk::backend() == rac1::vk::Backend::kD3D12) {
+        ImGui_ImplGlfw_InitForOther(window, true);
+        rac::d3d12::imgui_init();
+    } else
+#endif
 #if defined(__APPLE__)  // (the Vulkan renderer's code on Metal: ImGui's Metal backend, docs/metal.md)
     if (g_imgui_vk) {
         ImGui_ImplGlfw_InitForOther(window, true);
@@ -2586,6 +2599,10 @@ void dev_menu_shutdown() {
 #if defined(__APPLE__)
         rac1::mtl::imgui_shutdown();
 #else
+#if defined(RAC1_HAVE_D3D12)
+        if (rac1::vk::backend() == rac1::vk::Backend::kD3D12) rac::d3d12::imgui_shutdown();
+        else
+#endif
         ImGui_ImplVulkan_Shutdown();
 #endif
     } else {
@@ -2790,6 +2807,10 @@ void dev_menu_draw(double update_ms, double frame_ms) {
 #if defined(__APPLE__)
     if (!g_imgui_vk) ImGui_ImplOpenGL3_NewFrame();  // (Metal's: in rac1::vk::render_imgui, at its pass)
 #else
+#if defined(RAC1_HAVE_D3D12)
+    if (g_imgui_vk && rac1::vk::backend() == rac1::vk::Backend::kD3D12) rac::d3d12::imgui_new_frame();
+    else
+#endif
     if (g_imgui_vk) ImGui_ImplVulkan_NewFrame();
     else ImGui_ImplOpenGL3_NewFrame();
 #endif

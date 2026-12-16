@@ -113,6 +113,38 @@ set(RAC_KNOB_JOBS_PLACED 0)         # (the job pool: the workers never placed on
 set(RAC_KNOB_VK_RAY_TRACING 1)      # (Vulkan: ray queries turned on when the device has them, unless RAC1_RT=0: Water Reflections' RT values)
 set(RAC_KNOB_VK_GPU_CHOICE 1)       # (Vulkan: the GPU row, Options > Display > GPU, RAC1_GPU)
 set(RAC_KNOB_VK_PERF 0)             # (Vulkan: none of rac3-native-game's extra device features; its frame switches off unless set to 1)
+# (Windows: the Direct3D 12 renderer beside Vulkan, RAC1_RENDERER=d3d12, the engine's docs/d3d12.md. RAC1_D3D12: AUTO, without dxc
+# built without its shaders and never starting; REQUIRED, no dxc an error; OFF, left out)
+if(WIN32)
+    set(RAC1_D3D12 AUTO CACHE STRING "the Direct3D 12 renderer: AUTO (no shaders without dxc), REQUIRED (no dxc: an error) or OFF")
+    set_property(CACHE RAC1_D3D12 PROPERTY STRINGS AUTO REQUIRED OFF)
+    if(NOT RAC1_D3D12 STREQUAL "OFF")
+        # (what the layer and ImGui's DX12 backend use that an old MinGW-w64's headers have not: Ubuntu 24.04's, 11)
+        include(CheckCXXSourceCompiles)
+        check_cxx_source_compiles("
+            #include <windows.h>
+            #include <d3d12.h>
+            #include <dxgi1_6.h>
+            int main() {
+                PFN_D3D12_SERIALIZE_ROOT_SIGNATURE serialize = nullptr;
+                ID3D12GraphicsCommandList5* list = nullptr;
+                ID3D12DeviceRemovedExtendedData* dred = nullptr;
+                ID3D12InfoQueue* queue = nullptr;
+                IDXGIFactory6* factory = nullptr;
+                D3D12_FEATURE_DATA_D3D12_OPTIONS6 options = {};
+                D3D12_RAYTRACING_INSTANCE_DESC instance = {};
+                (void)serialize; (void)list; (void)dred; (void)queue; (void)factory; (void)options; (void)instance;
+                return D3D12_RAYTRACING_TIER_1_1 + D3D_SHADER_MODEL_6_6 + D3D12_SHADING_RATE_2X2;
+            }" RAC1_D3D12_HEADERS)
+        if(RAC1_D3D12_HEADERS)
+            set(RAC_KNOB_VK_D3D12 1)
+        elseif(RAC1_D3D12 STREQUAL "REQUIRED")
+            message(FATAL_ERROR "RAC1_D3D12=REQUIRED: this compiler's Direct3D 12 headers are too old (MinGW-w64 12 or later).")
+        else()
+            message(STATUS "Direct3D 12: this compiler's headers are too old - left out")
+        endif()
+    endif()
+endif()
 set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")  # (the log's line when the GPU is lost)
 set(RAC_KNOB_GUARD_FULL 1)          # (the bridge guard: the engine's core with what RAC1's has beyond it, and RAC1's log lines)
 set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each frame, RAC1's log lines)
@@ -363,6 +395,23 @@ if(APPLE)
     target_link_libraries(rac1_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 endif()
 
+# ---- the Direct3D 12 renderer's shaders (Windows; the engine's docs/d3d12.md; RAC1_D3D12 above): made from the Vulkan renderer's
+# GLSL when the game is built, by tools/gen_d3d12_shaders.py with the engine's tools/d3d12/gen_shaders.py (glslc, SPIRV-Cross, then
+# DXC: Microsoft's DirectXShaderCompiler, which tools/windows/toolchain.ps1 puts in .toolchain/dxc/) ----
+if(RAC_KNOB_VK_D3D12)
+    set(_rac1_d3d12_required "")
+    if(RAC1_D3D12 STREQUAL "REQUIRED")
+        set(_rac1_d3d12_required REQUIRED)
+    endif()
+    rac_vk_d3d12_shaders(rac1_runtime SCRIPT ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py
+        DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc
+        DXC_HINTS ${CMAKE_SOURCE_DIR}/.toolchain/dxc/bin/x64
+        ${_rac1_d3d12_required})
+    target_compile_definitions(rac1_runtime PUBLIC RAC1_HAVE_D3D12=1)
+    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
+    target_link_libraries(imgui PUBLIC d3d12 dxgi d3dcompiler)  # (ImGui's DX12 backend compiles its two shaders with d3dcompiler_47, part of Windows)
+endif()
 
 # Without the generated sources (they are made from the player's disc by ./setup.sh): everything that does
 # not need them is compiled, the game's hand-written code included, and nothing is linked. For a CI build
