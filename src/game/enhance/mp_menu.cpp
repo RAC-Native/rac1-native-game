@@ -610,6 +610,8 @@ void quit_game() {
     sw(OV(0x0015f570), 1);
 }
 }  // namespace
+// orig: (none) — enhancement: the same for a room's host, whose Quit Game was confirmed in its own pause menu (room_menu.h)
+void mp_menu_quit_game() { quit_game(); }
 // orig: (none) — enhancement: a game joined is over (`on`): the Save? page comes as soon as the pause menu is open; or not to be
 // asked any more (another game joined, the main menu)
 void mp_menu_left(bool on) {

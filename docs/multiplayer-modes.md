@@ -1041,8 +1041,8 @@ select, the gadgets), without pausing anyone. F5a's page (15.2) had none of that
   the session's, as before. A word outside those places is refused.
 - **The volumes** are each machine's (`snd989_own_volume`: the part heard, on the mirror only).
 - **Its sounds** are the mirror's alone (`snd989_menu_commands`); the world's are not paused.
-- **Left out**: the card's screens (Save, Load), the movies, the credits. Quit Game leaves the room (a guest) or closes it (the
-  host). A scene or another menu of the world, or the room's end, drops the menu and what it had changed.
+- **Left out**: the card's screens (Save, Load), the movies, the credits. Quit Game leaves the room (a guest, then its Save?
+  page) or closes it and goes to the main menu (the host). A scene or another menu of the world, or the room's end, drops the menu and what it had changed.
 
 ## 16. A later mode: independent (Daino, 2026-12-11)
 

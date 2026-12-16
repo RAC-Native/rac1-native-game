@@ -99,6 +99,8 @@ bool mp_menu_available();
 uint32_t mp_menu_overlay_text();
 // a game joined is over: the pause menu asks whether to keep its progress at its next showing (12); still to be asked
 void mp_menu_left(bool on);
+// the game left for the main menu at once, as the pause menu's Quit Game does
+void mp_menu_quit_game();
 bool mp_menu_left_asking();
 
 }  // namespace rac1

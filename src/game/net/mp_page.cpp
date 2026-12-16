@@ -1265,7 +1265,11 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool circle = (packet[1] & 0x20) == 0;
         const bool circle_pressed = circle && !g_circle_was;
         g_circle_was = circle;
-        if (room_menu_quit_taken()) do_close_or_leave();
+        if (room_menu_quit_taken()) {  // (a guest: the Save? page follows; the host, whose game it was: to the main menu)
+            const bool host = lobby().lobby->is_host();
+            do_close_or_leave();
+            if (host) mp_menu_quit_game();
+        }
         if (room_menu_on() && (!in_room || game_mode != 0)) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
         if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
             room_menu_pad(packet);
