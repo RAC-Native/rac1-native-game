@@ -576,7 +576,7 @@ or in the Hologuise, on magnetic surfaces, dead, and in the states `lock_suspend
 rails, water, platforms ridden, the beam, the hoverboard, slides, talking and scripted walks, warps, dying. In the Thruster-Pack's
 flight the camera stays locked and the original's flight strafe is held for him.
 
-Not as in the later games: the assist's flick is missing; its range is one for every weapon (theirs changes with the weapon); among
+Not as in the later games: the camera also keeps clear of a ledge just under it (a second ray, 0.6 lower); the assist's flick is missing; its range is one for every weapon (theirs changes with the weapon); among
 several enemies in the cone the nearer and the more central wins, not their exact rule; Normal up / down is the stick up looks up,
 which was not checked against R&C 3's menu; R&C1 has no sideways run animations (the legs' twist above). The first-person
 mode of the two games is not here.

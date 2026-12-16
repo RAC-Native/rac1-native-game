@@ -1435,13 +1435,16 @@ void lock_step(float rx, float ry) {
         if (g_lock.frame.active) {
             // the wall behind: the ray from the pivot along the view's offset, 0.5 longer (R&C 3 0x411538)
             const Vec4 pivot = lock_pivot(g_lock.frame.height), f = lock_forward(g_lock.frame.yaw, g_lock.frame.pitch);
+            // and a second one that ends 0.6 lower, so that a ledge just under the camera does not cover the hero (RAC1's
+            // ground has many behind him; R&C 3 casts only the first)
             const float len = t.back + 0.5f;
-            const Vec4 end = Vec4{pivot.x - f.x * len, pivot.y - f.y * len, pivot.z - f.z * len, 0.0f};
-            if (segment_collide_v(pivot, end, 0x94, hero_view().moby, nullptr) != 0) {
+            for (const float low : {0.0f, 0.6f}) {
+                const Vec4 end = Vec4{pivot.x - f.x * len, pivot.y - f.y * len, pivot.z - f.z * len - low, 0.0f};
+                if (segment_collide_v(pivot, end, 0x94, hero_view().moby, nullptr) == 0) continue;
                 Vec4 d;
                 vec3_sub(d, coll_hit_point(), pivot);
-                const float w = vec3_length(d) - 0.5f;
-                in.wall = w < 0.0f ? 0.0f : w;
+                const float w = vec3_length(d) - 0.5f, wall = w < 0.0f ? 0.0f : w;
+                if (in.wall < 0.0f || wall < in.wall) in.wall = wall;
             }
             if (s.aim_assist && in.weapon) lock_target(in, t);
         }
