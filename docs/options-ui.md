@@ -31,3 +31,18 @@ For visual checks use private config and card directories. Headless checks requi
 | Return | `RAC1_BOOT=1 RAC1_TITLE_WAIT=5 RAC1_SIM_INPUT=title:ddxddrxt RAC1_FRAMES=520` | Updates returns to its grid tile |
 
 A real pad is needed to validate controller discovery, rumble and adaptive trigger feedback. The keyboard and mouse bindings still use the host's pad abstraction. No new mouse hit testing is included.
+
+## Short Triangle press
+
+The global Tap Triangle row on the title screen (Advanced, or Game Version with the grid)
+selects Off, 2 or 3. In advanced_options.txt these are `quick_tap 0`, `quick_tap 1` and
+`quick_tap 2` respectively. This is separate from the number of Quick Select rings.
+Off keeps the original immediate wheel and double press. With the option on, release before
+nine scaled ticks to cycle recent equipment, or hold to open the existing wheel. The active
+item counts toward the limit. Until a second item is equipped there is no alternate.
+Manual changes promote a new item. A quick switch rotates the list on observed equip.
+History resets on overlay install and does not enter a save.
+
+Both hero controllers make this decision at the existing wheel request so other uses of
+Triangle retain the raw press. Intended for single player. Before a multiplayer integration
+move QuickTap with the per-hero state and negotiate the same mode for every participant.
