@@ -122,9 +122,12 @@ const char* section(int i) {
     }
 }
 const char* tab(int i) {
+    // The official words of R&C 3 / Deadlocked's Camera Mode (their short forms, 0xf2a); accents in the font's codes
+    // (0x80..0xa7: the game's text_draw puts the mark over the letter). The third tab is our Modern without the shoulder
+    // view (the stored value 2): not the games' Lock-Strafe, which is not in this game yet.
     if (i == 0) return tr("Modern", "Moderne", "Modern", "Moderno", "Moderno");
-    if (i == 1) return tr("Third Person", "Vue externe", "Dritte Person", "Tercera persona", "Terza persona");
-    return tr("Lock-Strafe", "Pas lateral", "Seitwaerts", "Paso lateral", "Passo laterale");
+    if (i == 1) return tr("Third Person", "3\x8dme personne", "Dritte Person", "Tercera persona", "3a persona");
+    return tr("Modern, Centred", "Moderne centr\x8c" "e", "Modern, zentriert", "Moderno centrado", "Moderno centrato");
 }
 int current() {
     return style_index(setting(2));
@@ -471,9 +474,9 @@ void styles() {
     text(151, 194, 185, tr("Movement", "Mouvement", "Bewegung", "Movimiento", "Movimento"), ui.row);
     text(360, 194, 184, "< " + value(3) + " >", ui.row);
     text(256, 239, 390,
-         setting(2) == 0   ? tr("Original camera", "Camera classique", "Originalkamera", "Camara original", "Telecamera classica")
-         : setting(2) == 1 ? tr("Shoulder view", "Vue epaule", "Schulterblick", "Al hombro", "In spalla")
-                           : tr("No zoom", "Sans zoom", "Ohne Zoom", "Sin zoom", "Senza zoom"));
+         setting(2) == 0   ? tr("Original camera", "Cam\x8cra classique", "Originalkamera", "C\x84mara original", "Telecamera originale")
+         : setting(2) == 1 ? tr("Over the shoulder, L2 to aim", "Vue \x8cpaule, L2 pour viser", "Schulterblick, L2 zielt", "Al hombro, L2 apunta", "Visuale in spalla, L2 per mirare")
+                           : tr("Centred view, L2 to aim", "Vue centr\x8c" "e, L2 pour viser", "Zentrierte Sicht, L2 zielt", "Vista centrada, L2 apunta", "Visuale centrata, L2 per mirare"));
     panel(page.boxes[6]);
     text(256, 308, 210, std::string("\x14  ") + section(1) + "  \x15");
 }
@@ -509,7 +512,7 @@ void settings() {
         std::string name, val;
         if (ui.section == feedback) {
             name = r ? tr("Adaptive Triggers", "Gachettes", "Adaptive Trigger", "Gatillos", "Grilletti")
-                     : tr("Vibration", "Vibration", "Vibration", "Vibracion", "Vibrazione");
+                     : tr("Vibration", "Vibration", "Vibration", "Vibraci\x9cn", "Vibrazioni controller");
             val = value(r ? 9 : 6);
         } else {
             name = binding(ui.section, r, 0);

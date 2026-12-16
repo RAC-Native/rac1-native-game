@@ -25,7 +25,7 @@ The Advanced page has these rows:
 |---|---|---|
 | Quick Select | Normal, Pause | enhancement |
 | Quick Select Rings | 1, 3 | enhancement |
-| Aiming | Original, Modern, Modern, No Zoom | enhancement |
+| Aiming | Original, Modern, Modern, Centred | enhancement |
 | Movement | Original, Strafing, RAC 3 | enhancement |
 | Fades | Fast, Original | a removed compromise: Fast is the port's default, Original the PS2's |
 | Buy All Ammo | Off, On | enhancement |
@@ -379,7 +379,7 @@ into circle), so only the R1 and L1 tricks could be done and Tricky could not be
 Clank (and Giant Clank) strafe too (#129): with Movement = Strafing or RAC 3, L2 held (L2 or R2 with Aiming =
 Original) keeps him facing the camera's heading while the left stick moves him in any direction, standing,
 walking and jumping (his stand 0x43, walk 0x44 / 0x50 and jumps 0x49 / 0x4c; Giant Clank's 0x5a, 0x5b, 0x5e:
-`aim_state`), and the right stick turns the aim and him with it; with Aiming = Modern (or Modern, No Zoom) the view is
+`aim_state`), and the right stick turns the aim and him with it; with Aiming = Modern (or Modern, Centred) the view is
 the aim's, as Ratchet's, and R2 is circle (Giant Clank's missiles). His attacks (square: the kick 0x51, Giant Clank's
 punches 0x60) go the way he faces, the aim's heading; the strafe pauses during them, as during Ratchet's wrench
 swing. There is no reticle (he has no weapon that aims at it), L1 is still his first-person view, and the Hologuise
@@ -532,10 +532,13 @@ on the strafe:
   points), the Drone Device (no hand code: the drones pick their targets), the Hydrodisplacer and
   the Metal Detector (no direction).
 
-### Modern, No Zoom (#70)
+### Modern, Centred (#70)
 
-Aiming = **Modern, No Zoom** is Modern aiming without the view over the shoulder: the lock-strafe of
-*Ratchet & Clank 3* and *Deadlocked*. L2 aims and R2 fires, the right stick (or the mouse) turns the
+Aiming = **Modern, Centred** (called "Modern, No Zoom" before 2026-12-16) is Modern aiming without the view over the
+shoulder. It is not the Lock-Strafe Mode of *Ratchet & Clank 3* and *Deadlocked* ("Blocco spostamento" in Italian):
+there the strafe and the aim are on all the time with a weapon in hand, with no button held, and the camera is locked
+behind the hero; here L2 still has to be held. That mode is not in this game yet (plan: rac-engine
+docs/control-styles.md). L2 aims and R2 fires, the right stick (or the mouse) turns the
 aim's heading and pitch, the reticle is at the screen's centre and the shots go along it, as with
 Modern; but the view stays at the follow camera's own distance, behind and above Ratchet, held on the
 aim's heading and turned about the point 1.2 above him for the pitch (`aim_shoulder` is given no
