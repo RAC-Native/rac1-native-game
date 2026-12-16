@@ -1324,3 +1324,25 @@ integer render-target scale. Each output sample covers an exact area of its own
 source cell and weights colour by alpha. Ordinary mods and the 3D mip chain
 keep their existing path. A resident sprite keeps the scale from its upload
 until reloaded. This filter cannot track the zoom of individual sprites.
+
+### Ratchet (default look)
+
+`tools/detail_layers/ratchet/` holds a procedural generator and UV polygon region mask for Ratchet's
+starting look (`14e3ea5766389479` body 256 x 256, `e968945d2d9fbd6c` trousers 128 x 128,
+`716f98ec1a7af7f1` cap 64 x 64). Only scripts and text (`regions.json`) live in the repository; the
+masks, detail layers and `skin.json` are generated locally when you build the mod. It needs Python 3
+with `numpy` and `Pillow`, a built `rac1-details` executable and your own Veldin texture dump:
+
+```sh
+python3 tools/detail_layers/ratchet/build_mod.py \
+  --dump "$MODS/_dump/textures" \
+  --out "$MODS/RatchetDetails" \
+  --generator build-details/rac1-details
+```
+
+The default scale is `4` (1024 x 1024 body, 512 x 512 trousers, 256 x 256 cap); pass `--scale 2` for
+half that resolution, or `--recipe-only --out <folder>` to write only the generated masks, layers and
+`skin.json` without a dump. `regions.json` maps the UV islands to flat region numbers (`0` none,
+`1` fur, `2` cloth, `3` leather, `4` metal, `5` pad, `6` eye, `7` mouth) for per-region layers and
+future renderer materials. Run the synthetic tests (no game data required) directly with
+`python3 tools/detail_layers/ratchet/test_ratchet.py` or through `ctest --test-dir build-details`.
