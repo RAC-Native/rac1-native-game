@@ -49,16 +49,6 @@ the grid's state are one per machine, so with more players on (net play, split s
 rows have no effect and the menus are the stock lists (`mp::players_on()` in advanced.cpp).
 A per hero history in the players' state would lift that.
 
-## HUD accents
-
-Enable HUD accents on the same global page (`hud_accents 1`, default 0).
-The stock counters, health orbs, icons and focus animation remain in the HUD draw pass.
-Small marks follow the Nanotech orbs, a glint follows the bolt animation, and the ammo
-underline turns orange at one fifth capacity. The selected wheel icon has corner marks.
-These use the existing GS packet range of each element so the Display HUD width still
-controls placement. No files of the game are changed. This is a layout and readability
-pass. It does not replace the original sprite art.
-
 ## Pause rendering regression check
 
 In an isolated English profile with grid menus on, use the OpenGL renderer at 640x480,

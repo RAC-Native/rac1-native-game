@@ -22,7 +22,6 @@
 #include <host/mod_code.h>
 #include <host/quick_rings.h>
 #include <game/enhance/quick_tap.hpp>
-#include <game/enhance/hud_accents.hpp>
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/corrected_texts.h>
@@ -137,15 +136,15 @@ constexpr OvConst<0x001b6678u> TALL_PAGE{};          // a page whose slot 3 box 
 
 // Our text ids, after the game's (0x4e00..0x5300 in the level text tables)
 constexpr int32_t TEXT_FIRST = 0x7f00;
-enum : int32_t { T_ADVANCED, T_HELP, T_QUICK_SELECT, T_NORMAL, T_PAUSE, T_CONTROLS, T_CLASSIC, T_MODERN, T_MOVEMENT, T_ORIGINAL, T_STRAFING, T_RAC3, T_FADES, T_FAST, T_FADES_ORIGINAL, T_SOUND_51, T_SOUND_71, T_BUY_ALL, T_OFF, T_ON, T_NO_ZOOM, T_VIBRATION, T_LOW, T_HIGH, T_TRIGGERS, T_SKIP_SCENES, T_ALWAYS, T_CUT_CONTENT, T_CORRECTED_TEXTS, T_FIXES102, T_GAMEPLAY102, T_MIX, T_MIX_HP, T_MIX_HELP, T_QS_RINGS, T_ONE, T_THREE, T_GAMEPLAY, T_GRID, T_VERSION, T_TAP, T_TWO, T_HUD_ACCENTS, T_COUNT };
+enum : int32_t { T_ADVANCED, T_HELP, T_QUICK_SELECT, T_NORMAL, T_PAUSE, T_CONTROLS, T_CLASSIC, T_MODERN, T_MOVEMENT, T_ORIGINAL, T_STRAFING, T_RAC3, T_FADES, T_FAST, T_FADES_ORIGINAL, T_SOUND_51, T_SOUND_71, T_BUY_ALL, T_OFF, T_ON, T_NO_ZOOM, T_VIBRATION, T_LOW, T_HIGH, T_TRIGGERS, T_SKIP_SCENES, T_ALWAYS, T_CUT_CONTENT, T_CORRECTED_TEXTS, T_FIXES102, T_GAMEPLAY102, T_MIX, T_MIX_HP, T_MIX_HELP, T_QS_RINGS, T_ONE, T_THREE, T_GAMEPLAY, T_GRID, T_VERSION, T_TAP, T_TWO, T_COUNT };
 // per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
 constexpr const char* TEXTS[6][T_COUNT] = {
-    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2", "HUD accents"},
-    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2", "HUD accents"},
-    {"Avance", "Reglages de la version PC", "Menu rapide", "Normal", "Pause", "Visee", "Classique", "Moderne", "Mouvement", "Classique", "Lateral", "RAC 3", "Fondus", "Rapides", "Classiques", "5.1", "7.1", "Tout acheter", "Non", "Oui", "Sans zoom", "Vibration", "Faible", "Forte", "Gachettes", "Passer les scenes", "Toujours", "Contenu coupe", "Textes corriges", "Correctifs 1.02", "Jeu 1.02", "Mixage", "Haute precision", "16 bits ou haute precision", "Anneaux", "1", "3", "Jeu", "Grille (redemarrer)", "Version du jeu", "Appui Triangle", "2", "Details ATH"},
-    {"Erweitert", "Extra-Einstellungen der PC-Version", "Schnellwahl", "Normal", "Pause", "Zielen", "Original", "Modern", "Bewegung", "Original", "Seitwaerts", "RAC 3", "Blenden", "Schnell", "Original", "5.1", "7.1", "Alle Munition", "Aus", "An", "Modern, ohne Zoom", "Vibration", "Schwach", "Stark", "Adaptive Trigger", "Szenen ueberspringen", "Immer", "Entfernte Inhalte", "Korrigierte Texte", "Korrekturen 1.02", "Spielablauf 1.02", "Mischung", "Hohe Praezision", "16 Bit wie PS2, oder Float ohne Clipping", "Schnellwahl-Ringe", "1", "3", "Spielablauf", "Raster (Neustart)", "Spielversion", "Dreieck kurz", "2", "HUD-Details"},
-    {"Avanzado", "Ajustes extra de la version PC", "Seleccion rapida", "Normal", "Pausa", "Apuntado", "Original", "Moderno", "Movimiento", "Original", "Lateral", "RAC 3", "Fundidos", "Rapidos", "Originales", "5.1", "7.1", "Toda la municion", "No", "Si", "Moderno, sin zoom", "Vibracion", "Baja", "Alta", "Gatillos adaptativos", "Saltar escenas", "Siempre", "Contenido eliminado", "Textos corregidos", "Correcciones 1.02", "Jugabilidad 1.02", "Mezcla", "Alta precision", "16 bits como la PS2, o float: sin saturar", "Anillos de seleccion", "1", "3", "Juego", "Cuadricula (reiniciar)", "Version juego", "Toque Triangulo", "2", "Detalles HUD"},
-    {"Avanzate", "Impostazioni extra della versione PC", "Scelta rapida", "Normale", "Pausa", "Mira", "Originale", "Moderna", "Movimento", "Originale", "Laterale", "RAC 3", "Dissolvenze", "Rapide", "Originali", "5.1", "7.1", "Tutte le munizioni", "No", "Si", "Moderna, senza zoom", "Vibrazione", "Bassa", "Alta", "Grilletti adattivi", "Salta filmati", "Sempre", "Contenuti tagliati", "Testi corretti", "Correzioni 1.02", "Giocabilita 1.02", "Mix", "Alta precisione", "16 bit come la PS2, o float: senza clipping", "Anelli scelta rapida", "1", "3", "Gioco", "Griglia (riavvia)", "Versione gioco", "Tocco Triangolo", "2", "Dettagli HUD"},
+    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2"},
+    {"Advanced", "Extra settings of the PC version", "Quick Select", "Normal", "Pause", "Aiming", "Original", "Modern", "Movement", "Original", "Strafing", "RAC 3", "Fades", "Fast", "Original", "5.1", "7.1", "Buy All Ammo", "Off", "On", "Modern, No Zoom", "Vibration", "Low", "High", "Adaptive Triggers", "Skip Cutscenes", "Always", "Cut Content", "Corrected Texts", "1.02 Fixes", "1.02 Gameplay", "Mix", "High Precision", "16-bit like the PS2, or float: no clipping", "Quick Select Rings", "1", "3", "Gameplay", "Grid menus (restart)", "Game Version", "Tap Triangle", "2"},
+    {"Avance", "Reglages de la version PC", "Menu rapide", "Normal", "Pause", "Visee", "Classique", "Moderne", "Mouvement", "Classique", "Lateral", "RAC 3", "Fondus", "Rapides", "Classiques", "5.1", "7.1", "Tout acheter", "Non", "Oui", "Sans zoom", "Vibration", "Faible", "Forte", "Gachettes", "Passer les scenes", "Toujours", "Contenu coupe", "Textes corriges", "Correctifs 1.02", "Jeu 1.02", "Mixage", "Haute precision", "16 bits ou haute precision", "Anneaux", "1", "3", "Jeu", "Grille (redemarrer)", "Version du jeu", "Appui Triangle", "2"},
+    {"Erweitert", "Extra-Einstellungen der PC-Version", "Schnellwahl", "Normal", "Pause", "Zielen", "Original", "Modern", "Bewegung", "Original", "Seitwaerts", "RAC 3", "Blenden", "Schnell", "Original", "5.1", "7.1", "Alle Munition", "Aus", "An", "Modern, ohne Zoom", "Vibration", "Schwach", "Stark", "Adaptive Trigger", "Szenen ueberspringen", "Immer", "Entfernte Inhalte", "Korrigierte Texte", "Korrekturen 1.02", "Spielablauf 1.02", "Mischung", "Hohe Praezision", "16 Bit wie PS2, oder Float ohne Clipping", "Schnellwahl-Ringe", "1", "3", "Spielablauf", "Raster (Neustart)", "Spielversion", "Dreieck kurz", "2"},
+    {"Avanzado", "Ajustes extra de la version PC", "Seleccion rapida", "Normal", "Pausa", "Apuntado", "Original", "Moderno", "Movimiento", "Original", "Lateral", "RAC 3", "Fundidos", "Rapidos", "Originales", "5.1", "7.1", "Toda la municion", "No", "Si", "Moderno, sin zoom", "Vibracion", "Baja", "Alta", "Gatillos adaptativos", "Saltar escenas", "Siempre", "Contenido eliminado", "Textos corregidos", "Correcciones 1.02", "Jugabilidad 1.02", "Mezcla", "Alta precision", "16 bits como la PS2, o float: sin saturar", "Anillos de seleccion", "1", "3", "Juego", "Cuadricula (reiniciar)", "Version juego", "Toque Triangulo", "2"},
+    {"Avanzate", "Impostazioni extra della versione PC", "Scelta rapida", "Normale", "Pausa", "Mira", "Originale", "Moderna", "Movimento", "Originale", "Laterale", "RAC 3", "Dissolvenze", "Rapide", "Originali", "5.1", "7.1", "Tutte le munizioni", "No", "Si", "Moderna, senza zoom", "Vibrazione", "Bassa", "Alta", "Grilletti adattivi", "Salta filmati", "Sempre", "Contenuti tagliati", "Testi corretti", "Correzioni 1.02", "Giocabilita 1.02", "Mix", "Alta precisione", "16 bit come la PS2, o float: senza clipping", "Anelli scelta rapida", "1", "3", "Gioco", "Griglia (riavvia)", "Versione gioco", "Tocco Triangolo", "2"},
 };
 constexpr uint32_t STRING_SIZE = 0x2c;
 static_assert([] {
@@ -174,9 +173,7 @@ struct Row {
 constexpr uint32_t GRID = SETTINGS + 15;
 constexpr uint32_t TAP_MODE = SETTINGS + 16;
 QuickTap tap_state;
-constexpr uint32_t HUD_ACCENTS = SETTINGS + 17;
 constexpr Row SETTINGS_ROWS[] = {
-    {"hud_accents", 19, HUD_ACCENTS, T_HUD_ACCENTS, {T_OFF, T_ON, -1, -1}, false, true},
     {"quick_tap", 18, TAP_MODE, T_TAP, {T_OFF, T_TWO, T_THREE, -1}, false, true},
     {"grid_menus", 17, GRID, T_GRID, {T_OFF, T_ON, -1, -1}, false, true},
     {"quick_select_pause", 1, QS_PAUSE, T_QUICK_SELECT, {T_NORMAL, T_PAUSE, -1, -1}},
@@ -199,8 +196,8 @@ constexpr Row SETTINGS_ROWS[] = {
 // (ids 7 and 8, keys "ship" and "clank": the ship selector and Clank's movement, removed; a settings file or a save
 // that has them loads, the values ignored. Id 11, key "voice_step": the Voice row, now on the Language page
 // (language.cpp), never written with the saves. Ids 32..56: the Display and Graphics pages' settings and the mode, written
-// by graphics.cpp until those became the machine's (2026-11-02): read and ignored, except 37, the mode, ours now. Never
-// reused)
+// by graphics.cpp until those became the machine's (2026-11-02): read and ignored, except 37, the mode, ours now. Id 19,
+// key "hud_accents": marks added to the HUD, removed. Never reused)
 constexpr uint32_t ROW_COUNT = sizeof(SETTINGS_ROWS) / sizeof(Row);
 
 // orig: (none) — enhancement: a row on the page (Adaptive Triggers only when the pad is a DualSense: the host's
@@ -1059,13 +1056,6 @@ bool aim_state(int32_t st) {
 // stop on the world's x / y) are not applied: the original's own rules hold there
 bool on_magnet() { return hero_view().move_mode != 0 || hero_view().half_308 != 0; }
 }  // namespace
-
-// orig: (none) — leave special screens on the stock presentation.
-bool hud_accents_enabled() {
-    if (g_advanced_disabled || !lbu(HUD_ACCENTS) || lw(OV(0x0015f5c4)) || hero_view().form != 0) return false;
-    const auto state = hero_view().state.as<int32_t>();
-    return state != 0x32 && (state < 0x6b || state > 0x6f);
-}
 
 // orig: (none) — decide only at the two original wheel requests. Raw
 // Triangle stays available to interactions, the Vendor and Clank.

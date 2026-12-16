@@ -281,7 +281,6 @@ preferences only:
 
 | Row | Values (default first) | Kept |
 |---|---|---|
-| HUD accents | Off, On. Adds status marks to the existing HUD and wheel | the preferences |
 | Tap Triangle | Off, 2, 3. Tap to cycle through recent equipment and hold for the wheel | the preferences |
 | Grid menus | Off, On. Restart to apply the layout to both menus | the preferences |
 | Cut Content | Off, On: things the game has on the disc but never shows, brought back (Kerwan's citizens so far); read at a level's load | the preferences |
