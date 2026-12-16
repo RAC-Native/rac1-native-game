@@ -123,14 +123,13 @@ const char* section(int i) {
 }
 const char* tab(int i) {
     // The official words of R&C 3 / Deadlocked's Camera Mode (their short forms, 0xf2a); accents in the font's codes
-    // (0x80..0xa7: the game's text_draw puts the mark over the letter). The third tab is our Modern without the shoulder
-    // view (the stored value 2): not the games' Lock-Strafe, which is not in this game yet.
+    // (0x80..0xa7: the game's text_draw puts the mark over the letter).
     if (i == 0) return tr("Modern", "Moderne", "Modern", "Moderno", "Moderno");
     if (i == 1) return tr("Third Person", "3\x8dme personne", "Dritte Person", "Tercera persona", "3a persona");
-    return tr("Modern, Centred", "Moderne centr\x8c" "e", "Modern, zentriert", "Moderno centrado", "Moderno centrato");
+    return tr("Lock-Strafe", "Verr. d\x8cpl.-lat\x8cral", "Erfassen Seitw.", "Fij. despl.-lateral", "Blocco spostamento");
 }
 int current() {
-    return style_index(setting(2));
+    return style_tab(setting(2));
 }
 int rows(int section) {
     switch (section) {
@@ -139,7 +138,7 @@ int rows(int section) {
         case 0:
             return 1;
         case style:
-            return 2;
+            return 1 + style_rows(current());
         case buttons:
             return 19;
         case 3:
@@ -161,9 +160,46 @@ void enter(int s) {
 }
 void change_style(int dir) {
     int next = (current() + dir + 3) % 3;
-    int v = style_index(next);
+    int v = style_aiming(next);
     setting(2, v - setting(2));
     ui.row = 0;
+}
+// The Style page's rows (after the tabs' own, 0), by tab.
+enum class Choice { Move, View, Buttons, Speed, UpDown, LeftRight, Assist };
+Choice choice(int row) {
+    if (current() != 2) return row == 1 ? Choice::Move : Choice::View;
+    constexpr Choice lock[] = {Choice::Buttons, Choice::Speed, Choice::UpDown, Choice::LeftRight, Choice::Assist, Choice::Move};
+    return lock[std::clamp(row - 1, 0, 5)];
+}
+void change_choice(int row, int dir) {
+    switch (choice(row)) {
+        case Choice::Move:
+            // Original (0) disables modern aiming in the original preference
+            // handler. Do not silently leave a tab while changing its movement.
+            if (setting(2) != 0) dir = setting(3) == 1 ? 1 : -1;
+            setting(3, dir);
+            break;
+        case Choice::View:
+            setting(2, setting(2) == 1 ? 1 : -1);
+            break;
+        case Choice::Buttons:
+            setting(20, 1);
+            break;
+        case Choice::Speed: {  // 0..64 as the later games', by fours
+            const int v = setting(21);
+            setting(21, (dir > 0 ? (v / 4 + 1) * 4 : (v - 1) / 4 * 4) - v);
+            break;
+        }
+        case Choice::UpDown:
+            setting(22, 1);
+            break;
+        case Choice::LeftRight:
+            setting(23, 1);
+            break;
+        case Choice::Assist:
+            setting(24, 1);
+            break;
+    }
 }
 void controls(uint32_t ms, uint32_t w, uint32_t pad) {
     if (poll()) return;
@@ -209,10 +245,7 @@ void controls(uint32_t ms, uint32_t w, uint32_t pad) {
         return;
     }
     if (ui.section == style) {
-        // Original (0) disables modern aiming in the original preference
-        // handler. Do not silently leave a tab while changing its movement.
-        if (setting(2) != 0) dir = setting(3) == 1 ? 1 : -1;
-        setting(3, dir);
+        change_choice(ui.row, dir);
     } else if (ui.section == feedback)
         setting(ui.row ? 9 : 6, dir);
     else
@@ -312,8 +345,8 @@ Layout layout(uint32_t page, int section) {
             b.h = 52;
             out.add(b);
         }
-        out.add({48 - extra, 167, 416 + 2 * extra, 105});
-        out.add({144, 287, 224, 42});
+        out.add(style_box(current(), extra));
+        out.add({144, current() == 2 ? 297 : 287, 224, 42});
     } else {
         int n = std::min(10, rows(section));
         int h = n * (n > 5 ? 19 : 34) + 24;
@@ -460,6 +493,31 @@ void links() {
     }
     caption_text(382 + extra / 2, 271, 141 + extra, caption, false);
 }
+struct RowText {
+    std::string name, val;
+};
+RowText choice_text(Choice c) {
+    // (the game's own words where it has them: its Camera options', 0x4f8f..0x4f92)
+    const auto sense = [](int id) { return game_text(setting(id) ? 0x4f92 : 0x4f91); };
+    switch (c) {
+        case Choice::Move:
+            return {tr("Movement", "Mouvement", "Bewegung", "Movimiento", "Movimento"), value(3)};
+        case Choice::View:
+            return {tr("View", "Vue", "Sicht", "Vista", "Visuale"),
+                    setting(2) == 1 ? tr("Over the shoulder", "Sur l'\x8cpaule", "Schulterblick", "Al hombro", "In spalla")
+                                    : tr("Centred", "Centr\x8c" "e", "Zentriert", "Centrada", "Centrata")};
+        case Choice::Buttons:
+            return {section(buttons), setting(20) ? "Deadlocked" : "RAC 3"};
+        case Choice::Speed:
+            return {tr("Rotation speed", "Vitesse de rotation", "Drehtempo", "Velocidad rotaci\x9cn", "Velocit\x85 rotazione"), std::to_string(setting(21))};
+        case Choice::UpDown:
+            return {game_text(0x4f90), sense(22)};
+        case Choice::LeftRight:
+            return {game_text(0x4f8f), sense(23)};
+        default:
+            return {tr("Aim assist", "Aide \x85 la vis\x8c" "e", "Zielhilfe", "Ayuda al apuntar", "Aiuto mira"), value(24)};
+    }
+}
 void styles() {
     const Layout page = layout(controls_page(), style);
     for (int i = 0; i < 3; ++i) {
@@ -471,15 +529,22 @@ void styles() {
             for (int j = -1; j <= 1; ++j) rect(b.x + b.w / 2 + j * 6, 122, 3, 3, blue);
     }
     panel(page.boxes[5], ui.row);
-    // (the value gets the wider side: "< Spostamento laterale >")
-    text(110, 194, 120, tr("Movement", "Mouvement", "Bewegung", "Movimiento", "Movimento"), ui.row);
-    text(320, 194, 280, "< " + value(3) + " >", ui.row);
-    text(256, 239, 390,
-         setting(2) == 0   ? tr("Original camera", "Cam\x8cra classique", "Originalkamera", "C\x84mara original", "Telecamera originale")
-         : setting(2) == 1 ? tr("Over the shoulder, L2 to aim", "Vue \x8cpaule, L2 pour viser", "Schulterblick, L2 zielt", "Al hombro, L2 apunta", "Visuale in spalla, L2 per mirare")
-                           : tr("Centred view, L2 to aim", "Vue centr\x8c" "e, L2 pour viser", "Zentrierte Sicht, L2 zielt", "Vista centrada, L2 apunta", "Visuale centrata, L2 per mirare"));
+    const int pitch = style_pitch(current());
+    int y = page.boxes[5].y + 6 + pitch / 2;
+    for (int r = 1; r < rows(style); ++r, y += pitch) {
+        const auto [name, val] = choice_text(choice(r));
+        // (the value gets the wider side: "< Spostamento laterale >")
+        text(130 - extra / 2, y, 160 + extra, name, ui.row == r);
+        text(335 + extra / 2, y, 240 + extra, "< " + val + " >", ui.row == r);
+    }
+    const int aiming = setting(2);
+    text(256, y, 390 + 2 * extra,
+         aiming == 0   ? tr("Original camera", "Cam\x8cra classique", "Originalkamera", "C\x84mara original", "Telecamera originale")
+         : aiming != 3 ? tr("L2 to aim, R2 to fire", "L2 pour viser, R2 pour tirer", "L2 zielt, R2 feuert", "L2 apunta, R2 dispara", "L2 per mirare, R2 per sparare")
+         : setting(20) ? tr("R1 fires, L1 jumps, R2 selects", "R1 tire, L1 saute, R2 choisit", "R1 feuert, L1 springt, R2 waehlt", "R1 dispara, L1 salta, R2 elige", "R1 spara, L1 salta, R2 scelta rapida")
+                       : tr("R1 fires, L1 jumps, R2 crouches", "R1 tire, L1 saute, R2 accroupit", "R1 feuert, L1 springt, R2 duckt", "R1 dispara, L1 salta, R2 agacha", "R1 spara, L1 salta, R2 accovaccia"));
     panel(page.boxes[6]);
-    text(256, 308, 210, std::string("\x14  ") + section(1) + "  \x15");
+    text(256, page.boxes[6].y + 21, 210, std::string("\x14  ") + section(1) + "  \x15");
 }
 void help(const std::string& message, int width) {
     std::string lines[3];

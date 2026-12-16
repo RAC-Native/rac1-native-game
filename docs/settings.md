@@ -268,7 +268,8 @@ Controls → Feedback. Global preferences are under Game Version.
 |---|---|---|
 | Quick Select | Normal, Pause | with the save |
 | Quick Select Rings | 1, 3 | with the save (rings 2 and 3 too) |
-| Aiming | Original, Modern, Modern, Centred | with the save |
+| Aiming | Original, Modern, Modern Centred, Lock-Strafe | with the save |
+| Lock-Strafe's Buttons, Rotation speed, Up/Down, Left/Right, Aim assist | RAC 3 / Deadlocked, 0 to 64 (50), Normal / Reversed twice, Off / On (On) | with the save |
 | Movement | Original, Strafing, RAC 3 | with the save |
 | Fades | Fast, Original | with the save |
 | Buy All Ammo | Off, On | with the save |
