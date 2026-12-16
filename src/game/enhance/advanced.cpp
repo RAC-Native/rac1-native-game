@@ -1106,6 +1106,13 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
     // "Tricky" (the Twisty McMarx, 0x13d40f) needs all four in one jump (#28); the board has no strafe or aim
     const int32_t st = hero_view().state;
     if (0x6b <= st && st <= 0x6f) return held;
+    // in the Thruster-Pack's flight (state 0x81: crouch_update, 0x21e628, and the follow camera's 0x81 branch read L2 / R2
+    // of the pad) the original has a strafe of its own on them, Ratchet held on the camera's heading: it was lost with any
+    // Movement but Original. The game sees them there; Aiming = Modern keeps R2 as the fire button, L2 strafes
+    if (st == 0x81) {
+        if (modern_aim() && (held & 0x2u) != 0) held = (held & ~0x2u) | 0x20u;
+        return held;
+    }
     if (modern_aim()) {                     // Aiming = Modern: L2 aims (strafing), R2 fires
         g_aim_button = (held & 0x1u) != 0;
         if ((held & 0x2u) != 0) held |= 0x20u;  // R2: circle
