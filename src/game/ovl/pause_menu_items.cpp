@@ -1,6 +1,7 @@
 // Ported overlay code: the item grids of the Weapons / Gadgets / Quick Select / Items pages (see
 // pause_menu_pages.h): a grid of HUD icons moved through with
 // the pad (to the neighbouring grids at its edges), cross equipping the item.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/ovl_common.h>
@@ -104,7 +105,7 @@ int32_t menu_grid_update(uint32_t w) {
             sw(w + 0x3c, static_cast<uint32_t>(lw(w + 0x3c) + 1 - lw(w + 0x44)));
         }
     }
-    if (lw(w + 0x3c) != sel || lwu(lwu(MS + 4) + 0x80) != 0) moby_sound_start(1, 0x11, lwu(w + 0x14));
+    if (lw(w + 0x3c) != menu_pointer::was(w, sel) || lwu(lwu(MS + 4) + 0x80) != 0) moby_sound_start(1, 0x11, lwu(w + 0x14));
     if ((lwu(PAD + 0x1c4) & 0x40) == 0) return 0;
     if ((lwu(w + 0x30) & 1) != 0) return 0;
     const uint32_t cell = lwu(w + 0x48) + static_cast<uint32_t>(lw(w + 0x3c) * 10);
@@ -206,6 +207,8 @@ int32_t menu_grid_draw(uint32_t w) {
             for (int32_t c = 0; c < lw(w + 0x44); ++c, cell += 10, x = fpu_add(x, dx)) {
                 const int32_t sx = cvt_w_s(fpu_mul(k, x));
                 const int32_t sx1 = sx + sw_;
+                menu_pointer::item(w, r * lw(w + 0x44) + c, static_cast<float>(sx) / 16.0f - 3.0f, static_cast<float>(sy) / 16.0f - 3.0f,
+                                   static_cast<float>(sw_) / 16.0f + 6.0f, static_cast<float>(sh_) / 16.0f + 6.0f);  // enhancement: the mouse's
                 if (focused && lw(w + 0x3c) == static_cast<int32_t>((cell - lwu(w + 0x48)) / 10)) {
                     const int32_t a = abs_i(static_cast<int32_t>(lwu(OV(0x0015f3f8)) & 0x3f) - 0x20);
                     const uint32_t col = (static_cast<uint32_t>(a + 0x40) * 0x10202u) | 0x80000000u;

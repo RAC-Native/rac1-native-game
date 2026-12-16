@@ -7,6 +7,7 @@
 // Game page (0x281200: a new game, or the challenge mode's new game keeping the items, saved
 // into the slot, then Veldin). The drawing: the slot list (0x281628) and the focused slot's
 // planet (0x2809e0).
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
 #include <game/ovl/save_menus.h>
 
@@ -279,6 +280,8 @@ int32_t save_slots_draw(uint32_t w) {
     texture_block_begin(0);
     for (int32_t i = 0; i < 5; ++i) {
         const int32_t width = lw(w + 0x20);
+        if (lwu(lwu(MS + 4) + 0x40) == w)  // (not under the question)
+            menu_pointer::item(w, i, 0.0f, static_cast<float>(y - 4), static_cast<float>(width), 56.0f);  // enhancement: the mouse's
         if (lw(S + 0xd4) < 3 && lw(S + 0xdc) < 0 && lw(w + 0x40) == i) {
             gs_flat_rect(0, y - 4, width, y + 0x34, 0x8020ffffu, 0);
             gs_flat_rect(3, y - 1, width - 3, y + 0x31, static_cast<uint64_t>(static_cast<int64_t>(lw(OV(0x00160270)))), 0);

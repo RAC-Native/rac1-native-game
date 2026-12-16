@@ -4,6 +4,7 @@
 // waits on (the RCNT1 counter, vsync, DMA kicks) is the host's: see host_rcnt1().
 // The zone grid *(0x15f600) (zone_grid_cell, zones_from_camera) is read from its host copy with RAC1_LD_GRIDS=native
 // (src/game/level/level_grids.h); the masks' EE addresses and the visible masks 0x173d00 .. are as before.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/hero.h>
 #include <game/ovl/frame_stages.h>
 #include <game/bridge/guard.h>
@@ -798,9 +799,10 @@ bool overlay_frame() {
             if (g_menu_updated_hook != nullptr) g_menu_updated_hook();  // (host: a split screen's menus)
             menu_draw_mode3();
             break;
-        case 4: pad_read_packet(0x0013c940, g_host_pad_packet, 6); screen_update(); screen_draw_mode4(); break;
+        case 4: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_pointer::screen_frame(); screen_update(); screen_draw_mode4(); break;
         case 5:  // (the vendor screens; enhancement: the Vendor's "All Ammo" entry's input, vendor_buy_all.h)
             pad_read_packet(0x0013c940, g_host_pad_packet, 6);
+            menu_pointer::vendor_frame();  // enhancement: the mouse (src/host/menu_pointer.h)
             vendor_buy_all_input();
             vendor_mode_update_tr(0);
             vendor_mode_draw_tr(0);

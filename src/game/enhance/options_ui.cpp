@@ -2,6 +2,7 @@
 // pages. Keep the table in disc order so its parallel help and picture arrays
 // stay valid, and translate only the visual index.
 #include <game/enhance/options_ui.hpp>
+#include <host/menu_pointer.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/graphics.h>
@@ -319,6 +320,35 @@ bool update(uint32_t ms) {
     return true;
 }
 
+// The mouse's side (src/game/enhance/menu_pointer.cpp): the row chosen on our pages (false: not ours), one chosen, a style.
+bool pointer_chosen(uint32_t ms, uint32_t& owner, int32_t& index) {
+    const uint32_t p = lwu(ms + 4);
+    if (!enabled() || !custom(p)) return false;
+    owner = p;
+    index = p == options() ? lw(lwu(p + 0x40) + 0x40) : ui.row;
+    return true;
+}
+void pointer_choose(uint32_t ms, uint32_t owner, int32_t index) {
+    const uint32_t p = lwu(ms + 4), w = lwu(p + 0x40);
+    if (owner != p || (p == controls_page() && ui.flight)) return;
+    if (p == options())
+        sw(w + 0x40, index);
+    else
+        ui.row = std::clamp(index, 0, rows(ui.section) - 1);
+    ui.fade = 0;
+    ui.first = false;
+    sound(w, 1);
+}
+void pointer_style(uint32_t ms, int tab) {
+    if (lwu(ms + 4) != controls_page() || ui.section != style || ui.flight) return;
+    if (tab != current()) {
+        change_style(tab - current());
+        sound(lwu(controls_page() + 0x40), 1);
+    }
+    ui.row = 0;
+    ui.fade = 0;
+}
+
 namespace {
 int yoffset;
 struct Surface {
@@ -370,6 +400,10 @@ Layout layout(uint32_t page, int section) {
 }
 void rect(int x, int y, int w, int h, uint32_t c) {
     gs_flat_rect(x, y + yoffset, x + w, y + yoffset + h, c, 0);
+}
+// A box of the mouse's (src/host/menu_pointer.h): the options' list entry or the controls' row `index`.
+void pointer_item(uint32_t page, int index, Box b, uint32_t action = 0) {
+    menu_pointer::item_at(page, index, float(b.x), float(b.y + yoffset), float(b.w), float(b.h), action);
 }
 uint32_t ink(bool focus) {
     if (!focus) return blue;
@@ -449,6 +483,7 @@ void heading(const std::string& name, bool choose) {
     text(187, 375, 138,
          std::string("\x10 ") + (choose ? tr("Select", "Choisir", "Waehlen", "Elegir", "Scegli")
                                         : tr("Change", "Changer", "Aendern", "Cambiar", "Cambia")));
+    menu_pointer::button_at(controls_page(), 262.0f, float(356 + yoffset), 134.0f, 38.0f, back);
     text(327, 375, 123, std::string("\x12 ") + tr("Back", "Retour", "Zurueck", "Volver", "Indietro"));
 }
 void grid(const Grid& g) {
@@ -459,6 +494,7 @@ void grid(const Grid& g) {
         panel(b, f);
         int x = b.x + b.w / 2;
         auto e = g.entries[i];
+        pointer_item(options(), e.index, b);
         // (the icon and the capitals under it: about the same space above, between and below, in each of the three heights)
         icon(e.icon, x, b.y + b.h / 2 - (b.h > 60 ? 10 : 9), f, b.h > 60 ? 2 : 1);
         std::string label = game_text(lh(g.list + e.index * 12));
@@ -478,6 +514,7 @@ void links() {
     panel(page.boxes[2]);
     for (int i = 0; i < 5; ++i) {
         int y = 124 + 42 * i;
+        pointer_item(controls_page(), i, {52 - extra, y - 21, 241 + extra, 42});
         icon(9 + i, 85 - extra, y, i == ui.row);
         text(186 - extra / 2, y, 185 + extra, section(i), i == ui.row);
     }
@@ -552,6 +589,7 @@ void styles() {
         Box b = page.boxes[i + 2];
         bool f = current() == i;
         panel(b, f && !ui.row);
+        menu_pointer::button_at(controls_page(), float(b.x), float(b.y + yoffset), float(b.w), float(b.h), menu_pointer::kStyle + unsigned(i));
         caption_text(b.x + b.w / 2, 105, b.w - 14, tab(i), f && !ui.row);
         if (f && ui.row)
             for (int j = -1; j <= 1; ++j) rect(b.x + b.w / 2 + j * 6, 125, 3, 2, blue);  // (clear of a caption's second line)
@@ -564,6 +602,9 @@ void styles() {
         // (the value gets the wider side: "< Spostamento laterale >")
         // (Lock-Strafe's: the names get it, the disc's "Movimento sinistra/destra")
         const bool lock = current() == 2;
+        pointer_item(controls_page(), r, {52 - extra, y - pitch / 2, 408 + 2 * extra, pitch});
+        // (a click left of the value's middle: the one before)
+        pointer_item(controls_page(), r, {215 + extra / 2 + (lock ? 24 : 0), y - pitch / 2, 120 - (lock ? 12 : 0), pitch}, left);
         text(130 - extra / 2 + (lock ? 41 : 0), y, 160 + extra + (lock ? 68 : 0), name, ui.row == r);
         text(335 + extra / 2 + (lock ? 12 : 0), y, 240 + extra - (lock ? 24 : 0), "< " + val + " >", ui.row == r);
     }
@@ -605,6 +646,7 @@ void settings() {
     for (int i = 0; i < visible; ++i) {
         int r = ui.top + i, cy = y + 12 + pitch / 2 + i * pitch;
         bool f = r == ui.row;
+        pointer_item(controls_page(), r, {34 - extra, cy - pitch / 2, 444 + 2 * extra, pitch});
         std::string name, val;
         if (ui.section == feedback) {
             name = r ? tr("Adaptive Triggers", "Gachettes", "Adaptive Trigger", "Gatillos", "Grilletti")

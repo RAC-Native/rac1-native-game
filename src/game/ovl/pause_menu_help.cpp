@@ -2,6 +2,7 @@
 // read from the disc
 // into the menu's buffer and swapped in as the text table), the scrolling text lists, the
 // skill / map pictures, the weapons / gadgets help lists.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
 #include <game/enhance/corrected_texts.h>
 #include <game/enhance/fixes102.h>
@@ -158,6 +159,7 @@ int32_t text_list_draw(uint32_t w) {
         do {
             const bool sel = focused && lw(w + 0x40) == i;
             const bool active = lh(lwu(w + 0x34) + off + 2) != 0;
+            const float top = static_cast<float>(lh(sp + 0xa));
             uint64_t c;
             if ((lwu(w + 0x30) & 2) != 0) c = 0xffffffff80ffa888ull;
             else if (sel) c = active ? 0xffffffff8020ffffull : 0xffffffff80006060ull;
@@ -185,6 +187,8 @@ int32_t text_list_draw(uint32_t w) {
             }
             const uint32_t y = lhu(sp + 0xa) + 8u;
             sh(sp + 0xa, y);
+            if (active && (lwu(w + 0x30) & 2) == 0)  // enhancement: the mouse's: the entry's lines
+                menu_pointer::item(w, i, 0.0f, top - 4.0f, static_cast<float>(lw(w + 0x20)), static_cast<float>(static_cast<int16_t>(y)) - top);
             const uint32_t f2 = lwu(w + 0x30);
             if ((f2 & 0x10000) == 0 && sel) {
                 const int32_t bottom = static_cast<int16_t>(y) + static_cast<int16_t>(lhu(sp + 0xe));
@@ -279,7 +283,7 @@ int32_t icon_list_update(uint32_t w) {
         const int32_t v = lw(w + 0x3c) + 1;
         if (v < lw(w + 0x40)) sw(w + 0x3c, static_cast<uint32_t>(v));
     }
-    if (lw(w + 0x3c) != old) moby_sound_start(1, 0x11, lwu(w + 0x14));
+    if (lw(w + 0x3c) != menu_pointer::was(w, old)) moby_sound_start(1, 0x11, lwu(w + 0x14));
     // (1.02 Fixes, fix 28: the 1.02 build, 2.00 0x00278a50..0x00278adc, packs the icons 0x252 apart (37.1 pixels, not 38)
     // and starts them 0x52 / 0x182 down (not 0x60 / 0x190): its icon_list_draw steps the same 0x252)
     const bool tight = fixes102_on(28);
@@ -317,6 +321,7 @@ int32_t icon_list_draw(uint32_t w) {
         const int32_t step = fixes102_on(28) ? 0x252 : 0x260;
         for (int32_t i = 0; i < lw(w + 0x40); ++i, off += 10, y += step) {
             const uint32_t cell = lwu(w + 0x48) + off;
+            menu_pointer::item(w, i, static_cast<float>(x) / 16.0f - 3.0f, static_cast<float>(y) / 16.0f - 3.0f, 38.0f, 38.0f);  // enhancement: the mouse's
             if (lw(w + 0x3c) == i) {
                 const int32_t a = abs_i(static_cast<int32_t>(lwu(OV(0x0015f3f8)) & 0x3f) - 0x20);
                 const uint32_t col = (static_cast<uint32_t>(a + 0x40) * 0x10202u) | 0x80000000u;

@@ -56,6 +56,7 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include <bitset>
 #include <chrono>
 #include <ctime>
 #include <cstdio>
@@ -196,6 +197,8 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/level/level_loader.h>
 #include "host_priority.h"
+#include <host/menu_pointer.h>
+#include <rac/ui/cursor.h>
 #include "host_input.h"
 #include "sample_prof.h"
 #include "profiler/host_profiler.h"
@@ -1938,10 +1941,20 @@ void pads_save() {
     if (!f) std::fprintf(stderr, "[controls] %s: not written\n", pads_path().c_str());
 #endif
 }
+// The mouse in the game's own menus (src/host/menu_pointer.h): while one is open the cursor is free and its clicks and wheel
+// are the menu's, not the bindings' (a rebinding on the Controls page takes them all: host_input_poll)
+bool g_menu_mouse = false;
+bool g_menu_was = false;              // a menu was open in the last poll
+bool g_menu_resume = false;           // the mouse goes back to the game when it closes
+GLFWcursor* g_menu_cursors[2] = {};   // the game's: over nothing, over an item
+int g_menu_cursor_size = 0, g_menu_cursor_now = -1;  // (-1: the system's, -2: hidden, 0 / 1 ours)
 GLFWscrollfun g_prev_scroll = nullptr;       // the callback before ours (chained)
 // orig: (host) the window's wheel: its notches for the game (not while the debug menu has the cursor)
 void scroll_callback(GLFWwindow* win, double x, double y) {
-    if (!g_cursor_free) g_wheel.scroll(y);
+    if (!g_cursor_free) {
+        if (g_menu_mouse) rac1::menu_pointer::pointer().wheel(y);
+        else g_wheel.scroll(y);
+    }
     if (g_prev_scroll != nullptr) g_prev_scroll(win, x, y);
 }
 
@@ -2051,6 +2064,34 @@ void host_input_init(GLFWwindow* win) {
     g_input_ready = true;
 }
 
+// The menus' cursor: `which` as g_menu_cursor_now. Ours is drawn by the system (no lag, the same under every renderer), in
+// the menus' blue, their highlight's yellow over an item
+void menu_cursor(GLFWwindow* win, int which) {
+    if (which >= 0) {
+        int ww = 0, wh = 0;
+        glfwGetWindowSize(win, &ww, &wh);
+        // (a cursor's picture is in the window's units on Wayland and macOS, in pixels on X11 and Windows, where the window's
+        // size is in pixels too)
+        if (const int size = rac::ui::cursor_size(wh); size != g_menu_cursor_size) {
+            constexpr rac::ui::CursorStyle kStyles[2] = {{{0xc4, 0xd6, 0xff}, {0x6c, 0x8c, 0xf4}, {0x2e, 0x3c, 0x86}, {8, 8, 14}},
+                                                         {{0xff, 0xff, 0xa0}, {0xff, 0xd8, 0x10}, {0x96, 0x6c, 0x08}, {8, 8, 14}}};
+            glfwSetCursor(win, nullptr);
+            for (int i = 0; i < 2; ++i) {
+                if (g_menu_cursors[i] != nullptr) glfwDestroyCursor(g_menu_cursors[i]);
+                rac::ui::CursorImage img = rac::ui::cursor_image(size, kStyles[i]);
+                const GLFWimage g{img.size, img.size, img.rgba.data()};
+                g_menu_cursors[i] = glfwCreateCursor(&g, img.hot_x, img.hot_y);  // (null: the system's arrow)
+            }
+            g_menu_cursor_size = size;
+            g_menu_cursor_now = -3;
+        }
+    }
+    if (which == g_menu_cursor_now) return;
+    g_menu_cursor_now = which;
+    glfwSetCursor(win, which >= 0 ? g_menu_cursors[which] : nullptr);
+    if (!g_cursor_captured) glfwSetInputMode(win, GLFW_CURSOR, which == -2 ? GLFW_CURSOR_HIDDEN : GLFW_CURSOR_NORMAL);
+}
+
 void cursor_capture(GLFWwindow* win, bool on) {
     if (on == g_cursor_captured) return;
     glfwSetInputMode(win, GLFW_CURSOR, on ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
@@ -2098,15 +2139,41 @@ void split_rumble(int first) {
     (void)first;
 #endif
 }
-void host_input_poll(GLFWwindow* win, bool cursor_free) {
+void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     if (!g_input_ready) return;
     g_cursor_free = cursor_free;
     bool mouse_bound = false;
     for (const auto& v : g_bindings.map)
         for (const auto& in : v) mouse_bound |= in.kind == hi::InputKind::kMouseAxis;
     const bool focused = glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
-    if (g_cursor_captured && (!focused || cursor_free || !g_bindings.mouse_look)) cursor_capture(win, false);
-    if (!g_cursor_captured && focused && !cursor_free && g_bindings.mouse_look && mouse_bound &&
+    const bool menu = rac1::menu_pointer::open() && !cursor_free;
+    if (menu && !g_menu_was) g_menu_resume = g_cursor_captured;
+    if (g_cursor_captured && (!focused || cursor_free || menu || !g_bindings.mouse_look)) cursor_capture(win, false);
+    g_menu_mouse = menu && !rebinding;
+    {  // the menus' pointer
+        rac::ui::Pointer& p = rac1::menu_pointer::pointer();
+        p.set_active(menu);
+        if (menu) {
+            int ww = 0, wh = 0;
+            double x = 0.0, y = 0.0;
+            glfwGetWindowSize(win, &ww, &wh);
+            glfwGetCursorPos(win, &x, &y);
+            p.set_mapping(rac1::menu_pointer::mapping(static_cast<float>(ww), static_cast<float>(wh)));
+            p.sample(x, y, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
+                     focused && !rebinding && x >= 0.0 && y >= 0.0 && x < ww && y < wh);
+            menu_cursor(win, !focused ? -1 : !p.cursor_shown() ? -2 : rac1::menu_pointer::over_item() ? 1 : 0);
+        } else {
+            menu_cursor(win, -1);
+        }
+    }
+    if (g_menu_was && !menu && !cursor_free) {  // (the menu left: the mouse the game's again, if it was or if it was used there)
+        if ((g_menu_resume || rac1::menu_pointer::pointer().used()) && focused && g_bindings.mouse_look && mouse_bound) {
+            cursor_capture(win, true);
+            g_capture_click_held = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        }
+    }
+    g_menu_was = menu;
+    if (!g_cursor_captured && focused && !cursor_free && !menu && g_bindings.mouse_look && mouse_bound &&
         glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
         cursor_capture(win, true);
         g_capture_click_held = true;
@@ -2197,6 +2264,8 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST; ++k) st.keys[k] = glfwGetKey(win, k) == GLFW_PRESS;
     if (!g_cursor_free) {  // (the debug menu's clicks are not the game's)
         for (int m = 0; m < static_cast<int>(st.mouse_buttons.size()); ++m) st.mouse_buttons[m] = glfwGetMouseButton(win, m) == GLFW_PRESS;
+        if (!raw && g_menu_mouse)  // (nor the menus': their pointer's)
+            for (const int m : {GLFW_MOUSE_BUTTON_LEFT, GLFW_MOUSE_BUTTON_RIGHT}) st.mouse_buttons[m] = false;
         // (the click that captured the cursor is not the game's; nor a left click while the cursor is not captured)
         if (!raw && (g_capture_click_held || (g_bindings.mouse_look && !g_cursor_captured))) st.mouse_buttons[GLFW_MOUSE_BUTTON_LEFT] = false;
     }
@@ -2205,6 +2274,11 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     g_mouse_dx = g_mouse_dy = 0.0f;
     g_wheel.frame(st);  // (one game frame: a notch's press, or its release)
     ++g_pad_polls;
+    // (a key or a pad newly pressed: the menus' pointer rests. Newly: a device that holds an input for ever is not a player)
+    constexpr size_t kPadInputs = 17;
+    static std::bitset<GLFW_KEY_LAST + 1 + (GLFW_JOYSTICK_LAST + 1) * kPadInputs> was_held;
+    std::remove_cv_t<decltype(was_held)> held;
+    for (size_t k = 0; k < st.keys.size(); ++k) held[k] = st.keys[k];
     struct Pad {
         int j;
         bool buttons[15];
@@ -2235,6 +2309,11 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
             std::copy(std::begin(ds_in.buttons), std::end(ds_in.buttons), p.buttons);
             std::copy(std::begin(ds_in.axes), std::end(ds_in.axes), p.axes);
         }
+        if (pads_on) {
+            const size_t at = GLFW_KEY_LAST + 1 + static_cast<size_t>(j) * kPadInputs;
+            for (size_t b = 0; b < 15; ++b) held[at + b] = p.buttons[b];
+            for (size_t a = 0; a < 2; ++a) held[at + 15 + a] = std::fabs(p.axes[a]) > 0.6f;
+        }
 #if !RAC1_PAD_CHOOSE
         PadSeen& seen = g_pads_seen[j];
         const char* g = glfwGetJoystickGUID(j);
@@ -2252,6 +2331,8 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         }
 #endif
     }
+    if (g_menu_mouse && (held & ~was_held).any()) rac1::menu_pointer::pointer().other_input();
+    was_held = held;
     int named = -1;  // (the pad that leads: last used; the first one when none has been)
     bool pads_ours = n > 0;  // (a pad player 1 may read)
 #if RAC1_PAD_CHOOSE
@@ -3838,7 +3919,7 @@ int main(int argc, char** argv) {
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
             cursor_free = cursor_free || rac1::mp::page_wants_cursor();  // (the Multiplayer / pause / Vendor page: clickable)
 #endif
-            host_input_poll(window, cursor_free);
+            host_input_poll(window, cursor_free, g_remap.active());
             rac1::host_window_frame(window);  // (GLFW's fullscreen made it topmost again: an ordinary window, host_window.h)
         }
         const auto now0 = std::chrono::steady_clock::now();
@@ -4319,6 +4400,11 @@ int main(int argc, char** argv) {
             h = fd.h;
             fd.vx = 0, fd.vy = 0, fd.vw = fd.w, fd.vh = fd.h;
             render_view_rect(fd.w, fd.h, fd.vx, fd.vy, fd.vw, fd.vh);
+            if (fd.w > 0 && fd.h > 0) {  // (the menus' mouse: where the frame is in the window)
+                const float iw = 1.0f / static_cast<float>(fd.w), ih = 1.0f / static_cast<float>(fd.h);
+                rac1::menu_pointer::view(static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw,
+                                         static_cast<float>(fd.vh) * ih, 1.0f / g_view_widen, static_cast<float>(lw(0x0013e504)));
+            }
             render_view_projection(fd.w, fd.h);  // the debug menu's fov / widescreen on the game's projection
             // the full-screen menu (mode 3) draws no world: its background is the frame captured
             // when it opened (0x2a0f18, uploaded back each frame by 0x2a0fc8), here the host's last

@@ -4,6 +4,7 @@
 // its memory, 0x2010b0) then copied to the screen as a sprite; the menu mobys' panels (2D) over
 // them. The menu mobys themselves are 3D (the VU moby draw 0x24ff08 / 0x24ff88: TODO_PORT,
 // the host draws mobys). See pause_menu.h
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/camera/cameras.h>
 #include <game/lib/libgraph.h>
 #include <game/enhance/options_ui.hpp>
@@ -394,6 +395,16 @@ int32_t menu_button_draw(uint32_t w) {
             const uint32_t f2 = lwu(w + 0x30);
             if ((f2 & 0x40) != 0) x = 4;
             else if ((f2 & 0x4000) != 0) x = cx - (widest >> 1);
+            if (active && (flags & 2) == 0) {  // enhancement: the mouse's item: the entry's whole row, with its second text
+                const int32_t lines = lh(e + 8) != 0 ? 2 : 1;
+                const float top = static_cast<float>(y + lh0 / 2 - step / 2), tall = static_cast<float>(step * lines);
+                if (off == 0 && lh(lwu(w + 0x34) + 0xc) == 0)  // (an only entry, as the main menu's: its whole panel, frame included)
+                    menu_pointer::item_at(w, idx, static_cast<float>(lw(w + 0x18) - 4), static_cast<float>(lw(w + 0x1c)) + top - 12.0f, static_cast<float>(bw + 8), tall + 24.0f);
+                else
+                    menu_pointer::item(w, idx, 0.0f, top, static_cast<float>(bw), tall);
+            } else if ((flags & 2) != 0) {  // (a page's buttons, "X Select file": each a button of the mouse's)
+                menu_pointer::legend(w, s, 0.0f, static_cast<float>(y + lh0 / 2 - step / 2), static_cast<float>(bw), static_cast<float>(step));
+            }
             text_colour_codes_off();
             text_draw(x + lw(OV(0x00160278)), y + lw(OV(0x0016027c)), 0x80000000ull, s, -1, effect_tex0(tex), font);
             sub_001fb028();
@@ -477,6 +488,7 @@ void menu_draw(int32_t skip) {
     sub_00200fd8();
     gs_upload_rows(lwu(MS + 0x10), lw(0x0015ee84), lw(0x0013e504) << 11);
     if (skip != 0) return;
+    menu_pointer::begin();  // enhancement: the mouse's items, registered by what is drawn below
     render_static_packets();
     sub_001fa050(0, 0, 0, 0x30);
     if (lw(MS) == 0x14) return;

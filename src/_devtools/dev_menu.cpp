@@ -66,6 +66,7 @@
 #endif
 #include <profiler/host_profiler.h>
 #include <host/edit_mode.h>
+#include <host/menu_pointer.h>
 #if defined(__APPLE__)
 #include <runtime/mtl/mtl_context.h>
 #endif
@@ -2873,6 +2874,14 @@ void dev_menu_draw(double update_ms, double frame_ms) {
     if (g_imgui_vk) ImGui_ImplVulkan_NewFrame();
     else ImGui_ImplOpenGL3_NewFrame();
 #endif
+    {  // (while one of the game's own menus has the mouse, the cursor is the host's: src/host/menu_pointer.h)
+        bool host_cursor = rac1::menu_pointer::open() && !g_settings.open;
+#if defined(RAC1_NET_LOBBY)
+        host_cursor = host_cursor && !rac1::mp::page_wants_cursor();
+#endif
+        int& flags = ImGui::GetIO().ConfigFlags;
+        flags = host_cursor ? flags | ImGuiConfigFlags_NoMouseCursorChange : flags & ~ImGuiConfigFlags_NoMouseCursorChange;
+    }
     ImGui_ImplGlfw_NewFrame();
     {  // (every gamepad drives the pages, not only GLFW's first joystick as the backend reads: the multiplayer pages by
        // pad alone, docs/multiplayer-menus.md 7. Buttons OR'ed, each axis the one pushed furthest; after the backend's
