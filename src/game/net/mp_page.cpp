@@ -108,7 +108,7 @@ void recent_add(bool code, const std::string& what);  // (U5, below)
 
 void do_open() {
     Lobby& p = lobby();
-    open_this_game(p);
+    p.open_this_game();
     std::printf("[mp] the Multiplayer page: Open to friends (%s)\n",
                 !p.open_free ? "together" : p.open_independent ? "independent: nothing shared" : "free: each their own game");
     std::fflush(stdout);
@@ -126,7 +126,7 @@ void do_close_or_leave() {
 void do_join(const char* address) {
     Lobby& p = lobby();
     std::snprintf(p.address, sizeof p.address, "%s", address);
-    join_typed_address(p);
+    p.join_address();
     recent_add(false, p.address);
     std::printf("[mp] the Multiplayer page: Join %s\n", address);
     std::fflush(stdout);
@@ -195,7 +195,7 @@ void recent_add(bool code, const std::string& what) {
 void do_join_code(const char* code) {
     Lobby& p = lobby();
     std::snprintf(p.code, sizeof p.code, "%s", code);
-    join_typed_code(p);
+    p.join_code();
     recent_add(true, p.code);
     std::printf("[mp] the Multiplayer page: Join code %s\n", p.code);
     std::fflush(stdout);
@@ -211,7 +211,7 @@ void do_join_lan(size_t n) {
     }
     const std::string at = lan[n].address.to_string();
     std::snprintf(p.address, sizeof p.address, "%s", at.c_str());
-    join_typed_address(p);
+    p.join_address();
     recent_add(false, at);
     std::printf("[mp] the Multiplayer page: Join the LAN game %s\n", at.c_str());
     std::fflush(stdout);
@@ -219,7 +219,7 @@ void do_join_lan(size_t n) {
 
 // a game of the online list joined (not among the recent ones: its code ends with it)
 void do_join_network(const std::string& id, const std::string& name) {
-    const bool ok = network_join(id);
+    const bool ok = lobby().join_listed(id);
     std::printf("[mp] the Multiplayer page: Join %s of the online list%s\n", name.c_str(), ok ? "" : " (no longer possible)");
     std::fflush(stdout);
 }
@@ -307,13 +307,13 @@ void script_step(unsigned long long frames) {
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
         else if (pr.action.rfind("lan:", 0) == 0) do_join_lan(std::strtoul(pr.action.c_str() + 4, nullptr, 10));
         else if (pr.action.rfind("net:", 0) == 0) {  // (net:<n>: the n-th game of the online list, from 0)
-            const NetworkView v = network_look();
+            const NetworkView v = lobby().look();
             const size_t n = std::strtoul(pr.action.c_str() + 4, nullptr, 10);
             if (n < v.games.size()) do_join_network(v.games[n].id, v.games[n].name);
             else std::printf("[mp] online list: no game %zu to join (%zu listed%s%s)\n", n, v.games.size(), v.problem.empty() ? "" : "; ", v.problem.c_str());
         }
         else if (pr.action == "net-look") {
-            const NetworkView v = network_look();
+            const NetworkView v = lobby().look();
             std::printf("[mp] online list: %s, %zu games%s%s\n", v.off ? "off" : v.name.empty() ? "no answer yet" : v.name.c_str(), v.games.size(),
                         v.problem.empty() ? "" : "; ", v.problem.c_str());
             for (const DirectoryGame& g : v.games)
@@ -393,7 +393,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         if (!g.compatible || g.full()) continue;
         uint32_t tag = 0;
-        const std::string name = lan_name(g, &tag);
+        const std::string name = lan_game_name(g, &tag);
         // (its players: its connections, the host itself not one of them)
         const unsigned players = std::min<unsigned>(g.players + 1u, g.max_players);
         if (tag != 0) lan_tags.push_back(std::to_string(tag));
@@ -404,7 +404,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         kinds[g_join_games.size()] = 1;
         g_join_games.push_back({true, g.address.to_string(), false});
     }
-    for (const DirectoryGame& g : network_look().games) {  // (the online list's)
+    for (const DirectoryGame& g : lobby().look().games) {  // (the online list's)
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         if (!g.joinable()) continue;
         bool lan = false;  // (a game of the local network, already on the list)
@@ -449,14 +449,14 @@ void join_pick(int32_t i) {
 }
 // why the Join page has no game to show: still asking, none open, or the server does not answer
 bool join_note(char* name, char* help) {
-    const NetworkView v = network_look();
+    const NetworkView v = lobby().look();
     Txt word = Txt::kListNone;
     std::string why = txt(Txt::kOnlineNone);
     if (v.off) why = txt(Txt::kLanLooking), word = Txt::kListSearch;
     else if (!v.problem.empty()) {
         word = Txt::kListProblem;
         char line[256];
-        std::snprintf(line, sizeof line, txt(Txt::kOnlineProblem), network_server().c_str());
+        std::snprintf(line, sizeof line, txt(Txt::kOnlineProblem), lobby().server_address().c_str());
         why = line;  // (the transport's own words go to the log)
     } else if (v.name.empty()) why = txt(Txt::kOnlineAsking), word = Txt::kListSearch;
     // (games there are, none to join: said, rather than an empty list. Two builds of the game do not see each other's otherwise)
@@ -511,7 +511,7 @@ bool keys_take() {
         if (g_pad_what == 2) std::snprintf(p.server, sizeof p.server, "%s", text.c_str());
         if (g_pad_what == 3) std::snprintf(p.relay, sizeof p.relay, "%s%s", text.empty() || text[0] == '@' ? "" : "@", text.c_str());
         prefs_write();
-        if (g_pad_what == 2) network_server_changed();
+        if (g_pad_what == 2) lobby().server_changed();
         return true;
     }
     SessionCode c;
@@ -640,7 +640,7 @@ void lobby_view(MpLobbyView* out) {
         }
     } else if (st == LobbyState::kLobby) {
         RoomSettings rs;
-        if (room_settings(p, rs)) {
+        if (p.settings(rs)) {
             add(std::string(txt(rs.driver == 3 ? (rs.independent ? Txt::kIndependentShort : Txt::kFreeShort) : Txt::kTogether)) +
                 (rs.level >= 0 ? std::string(", ") + txt_level(rs.level) : std::string()) + ".");
         }
@@ -672,7 +672,7 @@ bool lobby_press(int32_t row) {
             // (only from a row that leads into the game: the menus act on the same answer)
             MpLobbyView v;
             lobby_view(&v);
-            const bool ok = started = v.go && room_start(p);
+            const bool ok = started = v.go && p.start_room();
             std::printf("[mp] the lobby: Start%s\n", ok ? "" : " refused");
         } else if (l.state() == LobbyState::kLobby) {
             bool ready = false;
@@ -740,7 +740,7 @@ const bool g_menu_hooks_set = [] {
         lobby().open_free = mode >= 1;
         lobby().open_independent = mode == 2;
         if (g_host_on_play) host_on_play(false);
-        open_room(lobby(), game_start_level());  // (the Lobby page: the players come in, then Start)
+        lobby().open_room(game_start_level());  // (the Lobby page: the players come in, then Start)
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
@@ -777,7 +777,7 @@ const bool g_menu_hooks_set = [] {
     };
     h.listed = [](int32_t set) -> int32_t {
         prefs_read();
-        if (network_server().empty()) return -1;
+        if (lobby().server_address().empty()) return -1;
         Lobby& p = lobby();
         if (set >= 0 && p.listed != (set != 0)) p.listed = set != 0, prefs_write();
         return p.listed ? 1 : 0;
@@ -1465,7 +1465,7 @@ void page_draw(bool tests) {
                                                                             : Txt::kOpenHelp));
             ImGui::Spacing();
         }
-        const NetworkView net = network_look();  // (the online list: asked while this page is open and nothing joined)
+        const NetworkView net = lobby().look();  // (the online list: asked while this page is open and nothing joined)
         if (!net.off) {
             if (ImGui::Checkbox((std::string(txt(Txt::kPublic)) + "##public").c_str(), &p.listed)) prefs_write();
             ImGui::TextWrapped("%s", txt(p.listed ? Txt::kPublicHelp : Txt::kFriendsOnlyHelp));
@@ -1478,7 +1478,7 @@ void page_draw(bool tests) {
             }
             if (!net.message.empty()) ImGui::TextWrapped("%s", net.message.c_str());
             if (!net.problem.empty()) {  // (in the player's words; the engine's detail under it, for a report)
-                ImGui::TextWrapped(txt(Txt::kOnlineProblem), network_server().substr(0, network_server().find('#')).c_str());
+                ImGui::TextWrapped(txt(Txt::kOnlineProblem), lobby().server_address().substr(0, lobby().server_address().find('#')).c_str());
                 ImGui::TextDisabled("%s", net.problem.c_str());
             } else if (net.games.empty()) {
                 ImGui::TextDisabled("%s", txt(net.state == Directory::State::kConnecting ? Txt::kOnlineAsking : Txt::kOnlineNone));
@@ -1517,7 +1517,7 @@ void page_draw(bool tests) {
         for (size_t i = 0; i < lan.size(); ++i) {
             const LanServer& g = lan[i];
             ImGui::PushID(static_cast<int>(1000 + i));
-            const std::string name = lan_name(g);
+            const std::string name = lan_game_name(g);
             const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : g.full() ? txt(Txt::kFull) : nullptr;
             if (why) ImGui::TextDisabled("%s  %u / %u  (%s)", name.c_str(), g.players, g.max_players, why);
             else ImGui::Text("%s  %u / %u  %llu ms", name.c_str(), g.players, g.max_players, static_cast<unsigned long long>(g.rtt_us / 1000));
@@ -1557,7 +1557,7 @@ void page_draw(bool tests) {
                                          ImGuiInputTextFlags_EnterReturnsTrue) ||
                 ImGui::IsItemDeactivatedAfterEdit()) {
                 prefs_write();
-                network_server_changed();
+                lobby().server_changed();
             }
             ImGui::TextWrapped("%s", txt(Txt::kServerHelp));
         }
@@ -1588,7 +1588,7 @@ void page_draw(bool tests) {
             }
             else if (p.lan) ImGui::Text(txt(Txt::kOnLan), static_cast<unsigned>(kDefaultHostPort));
             if (p.listed) {
-                const NetworkView net = network_look();
+                const NetworkView net = lobby().look();
                 if (net.published) ImGui::TextUnformatted(txt(Txt::kPublished));
                 else if (!net.off) ImGui::TextDisabled("%s %s", txt(Txt::kNotPublished), (net.publish_problem.empty() ? net.problem : net.publish_problem).c_str());
             }
