@@ -734,6 +734,97 @@
     "    vec3 r = sm_material(lit, orig, tex, light, s, ty);\n"                                                                                          \
     "    return ty == 4 || uMat[0].x == 0.0 ? r : sh_glow(r, orig, tex, uEmis[s]);  /* (Surface Detail Off: sh_emissive glowed it already) */\n"         \
     "}\n"                                                                                                                                                \
+    "#ifdef SH_MOBY\n"                                                                                                                                   \
+    "/* Per-region surface materials on mobys (Step B of docs/skins.md): one R8_UNORM nearest mask array and a 256-entry shader table.\n"                \
+    "   vCmd.w packs: bits 0..7 emissive/material slot, bits 8..15 mask layer + 1 (0 none), bits 16..23 table base, bits 24..31 max region id.\n"        \
+    "   Precedence: editor preview (uEmis[s].w > 0) always wins; for pixels with rid > 0, per-region shading replaces a coarse whole-texture\n"         \
+    "   material moby line while preserving any emissive/glow on uEmis[s]; unmasked pixels (rid == 0) fall back to the level light file. */\n"           \
+    "#ifdef VULKAN\n"                                                                                                                                    \
+    "layout(set = 0, binding = 5) uniform sampler2DArray uRegMask;\n"                                                                                    \
+    "layout(std430, set = 0, binding = 6) readonly buffer RacRegMatTable { vec4 uRegMat[512]; };\n"                                                      \
+    "#else\n"                                                                                                                                            \
+    "uniform sampler2DArray uRegMask;\n"                                                                                                                 \
+    "layout(std430, binding = 4) readonly buffer RacRegMatTable { vec4 uRegMat[512]; };\n"                                                               \
+    "#endif\n"                                                                                                                                           \
+    "vec3 sh_region_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, vec2 st, vec3 smooth_n, uint cmd_w) {\n"                                         \
+    "    vec3 A = clamp(tex * (255.0 / 128.0), 0.0, 1.0);\n"                                                                                             \
+    "    float lum = dot(A, vec3(0.299, 0.587, 0.114));\n"                                                                                               \
+    "    vec2 dlum = vec2(dFdx(lum), dFdy(lum));\n"                                                                                                      \
+    "    vec3 dPdx = dFdx(vShWorld), dPdy = dFdy(vShWorld);\n"                                                                                           \
+    "    vec2 fw_st = fwidth(st);\n"                                                                                                                     \
+    "    uint s = cmd_w & 255u;\n"                                                                                                                       \
+    "    uint reg_layer = (cmd_w >> 8) & 255u;\n"                                                                                                        \
+    "    if (uShOn == 0 || uShPass != 0) return lit;\n"                                                                                                  \
+    "    if (s != 0u && uEmis[0].x != 0.0 && uEmis[s].w > 0.0) return sh_emissive(lit, orig, tex, s);\n"                                                 \
+    "    if (reg_layer != 0u) {\n"                                                                                                                       \
+    "        uint base = (cmd_w >> 16) & 255u;\n"                                                                                                        \
+    "        uint max_id = (cmd_w >> 24) & 255u;\n"                                                                                                      \
+    "        uint rid = uint(textureLod(uRegMask, vec3(st, float(reg_layer - 1u)), 0.0).r * 255.0 + 0.5);\n"                                             \
+    "        uint idx = base + rid;\n"                                                                                                                   \
+    "        if (rid != 0u && rid <= max_id && idx < 256u) {\n"                                                                                          \
+    "            vec4 p0 = uRegMat[2u * idx];\n"                                                                                                         \
+    "            vec4 p1 = uRegMat[2u * idx + 1u];\n"                                                                                                    \
+    "            float rough = clamp(p0.x, 0.03, 1.0);\n"                                                                                                \
+    "            float spec_k = p0.y;\n"                                                                                                                 \
+    "            float metal = clamp(p0.z, 0.0, 1.0);\n"                                                                                                 \
+    "            float rim_k = p0.w;\n"                                                                                                                  \
+    "            float rim_pw = max(p1.x, 0.5);\n"                                                                                                       \
+    "            float env_k = p1.y;\n"                                                                                                                  \
+    "            float norm_k = p1.z;\n"                                                                                                                 \
+    "            float f0_val = p1.w;\n"                                                                                                                 \
+    "            vec3 P = vShWorld;\n"                                                                                                                   \
+    "            vec3 V = normalize(uShCam - P);\n"                                                                                                      \
+    "            float sn2 = dot(smooth_n, smooth_n);\n"                                                                                                 \
+    "            vec3 N = sn2 > 1e-6 ? smooth_n * inversesqrt(sn2) : sh_n;\n"                                                                            \
+    "            if (dot(N, sh_n) < 0.0) N = -N;\n"                                                                                                      \
+    "            if (norm_k > 0.0) {\n"                                                                                                                  \
+    "                float fade = 1.0 - smoothstep(0.008, 0.035, max(fw_st.x, fw_st.y));\n"                                                              \
+    "                vec3 r1 = cross(dPdy, N), r2 = cross(N, dPdx);\n"                                                                                   \
+    "                float det = dot(dPdx, r1);\n"                                                                                                       \
+    "                if (fade > 0.0 && abs(det) > 1e-8) {\n"                                                                                             \
+    "                    vec3 g = (r1 * dlum.x + r2 * dlum.y) / det;\n"                                                                                  \
+    "                    float gl = length(g);\n"                                                                                                        \
+    "                    if (gl > 1e-5) N = normalize(N - g * (min(gl, 8.0) / gl) * (norm_k * fade * 0.28));\n"                                          \
+    "                }\n"                                                                                                                                \
+    "            }\n"                                                                                                                                    \
+    "            float ndv = max(dot(N, V), 0.0);\n"                                                                                                     \
+    "            vec3 L = clamp(light, 0.0, 1.5);\n"                                                                                                     \
+    "            float light_lum = clamp(dot(L, vec3(0.299, 0.587, 0.114)), 0.0, 1.5);\n"                                                                \
+    "            float raw_vis = clamp(1.0 - (1.0 - sh_vis) / max(uShStrength, 0.01), 0.0, 1.0);\n"                                                      \
+    "            float sun_vis = sh_state.w > 0.0 ? mix(1.0, raw_vis, uShSunK) : 1.0;\n"                                                                 \
+    "            float sun_nd = dot(N, uShSun);\n"                                                                                                       \
+    "            float sun_face = mix(1.0, smoothstep(-0.15, 0.25, sun_nd), uShKey.w >= 0.0 ? uShSunK : 0.0);\n"                                         \
+    "            float gloss = 1.0 - rough;\n"                                                                                                           \
+    "            vec3 F0 = mix(vec3(f0_val), A, metal * 0.80);\n"                                                                                        \
+    "            vec3 out_c = lit * (1.0 - metal * mix(0.10, 0.28, gloss * gloss));\n"                                                                   \
+    "            if (spec_k > 0.0) out_c += sm_spec(N, V, rough, F0) * spec_k;\n"                                                                        \
+    "            if (env_k > 0.0) {\n"                                                                                                                   \
+    "                vec3 R = reflect(-V, N);\n"                                                                                                         \
+    "                float up = clamp(R.z * mix(1.0, 4.0, gloss * gloss) + 0.5, 0.0, 1.0);\n"                                                            \
+    "                vec3 sky_col = uSsrSky.rgb;\n"                                                                                                      \
+    "                if (uShKey.w >= 0.0 && uShSunK > 0.0)\n"                                                                                            \
+    "                    sky_col = mix(sky_col, mix(sky_col, uShKey.rgb * (255.0 / 128.0), 0.45), sun_face * uShSunK);\n"                                \
+    "                vec3 env = sky_col * mix(0.22, 1.10, up * up * (3.0 - 2.0 * up)) * L;\n"                                                            \
+    "                vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);\n"                                                                                 \
+    "                float env_vis = mix(0.05, 1.0, sun_vis * sm_sky(P)) * mix(0.42, 1.0, sun_face);\n"                                                  \
+    "                out_c += env * Fv * (env_k * mix(0.35, 1.40, gloss * gloss) * env_vis);\n"                                                          \
+    "            }\n"                                                                                                                                    \
+    "            if (rim_k > 0.0) {\n"                                                                                                                   \
+    "                float rim = pow(1.0 - ndv, rim_pw) * rim_k;\n"                                                                                      \
+    "                vec3 key_col = uShKey.w >= 0.0 ? uShKey.rgb * (255.0 / 128.0) : uSsrSky.rgb;\n"                                                     \
+    "                float rim_sun = sun_vis * mix(1.0, smoothstep(-0.25, 0.35, sun_nd), uShKey.w >= 0.0 ? uShSunK : 0.0);\n"                            \
+    "                vec3 rim_light = mix(uSsrSky.rgb * 0.18, key_col * 0.78 + uSsrSky.rgb * 0.22, rim_sun);\n"                                          \
+    "                float head_room = clamp(1.0 - 0.35 * max(out_c.r, max(out_c.g, out_c.b)), 0.35, 1.0);\n"                                            \
+    "                out_c += mix(A, vec3(1.0), 0.16) * rim_light * (rim * min(light_lum, 1.0) * head_room * mix(0.04, 1.0, rim_sun));\n"                \
+    "            }\n"                                                                                                                                    \
+    "            if (s != 0u && uEmis[0].x != 0.0) out_c = sh_glow(out_c, orig, tex, uEmis[s]);\n"                                                       \
+    "            return out_c;\n"                                                                                                                        \
+    "        }\n"                                                                                                                                        \
+    "    }\n"                                                                                                                                            \
+    "    vec3 r = sh_emissive(lit, orig, tex, s);\n"                                                                                                     \
+    "    return sh_material(r, orig, tex, light, s);\n"                                                                                                  \
+    "}\n"                                                                                                                                                \
+    "#endif\n"                                                                                                                                           \
     "#endif\n"
 
 #define RAC1_NATURE_VS \
