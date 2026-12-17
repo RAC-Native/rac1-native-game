@@ -341,22 +341,22 @@ std::shared_ptr<const TextureRegions> decode_mask(uint64_t hsh, const PendingEnt
     tr->max_region_id = pe.max_region_id;
     tr->entries = pe.entries;
     tr->has_entry = pe.has_entry;
-    for (size_t i = 1; i < tr->entries.size(); ++i) {
-        if (i < tr->has_entry.size() && tr->has_entry[i] != 0 && tr->entries[i].p2[0] > 0.0f) {
-            tr->has_fur = true;
-            break;
-        }
-    }
     if (!pe.aux_path.empty()) {
         std::FILE* fa = platform::open_file(pe.aux_path, "rb");
         if (fa != nullptr) {
             int aw = 0, ah = 0, an = 0;
+            // Force 4 channels so both compact 2-channel LA PNGs (L->R, A->A) and legacy RGBA PNGs (R, A) pack cleanly into RG8.
             stbi_uc* adata = stbi_load_from_file(fa, &aw, &ah, &an, 4);
             std::fclose(fa);
             if (adata != nullptr && aw > 0 && ah > 0 && aw <= 4096 && ah <= 4096) {
                 tr->aux_w = static_cast<uint32_t>(aw);
                 tr->aux_h = static_cast<uint32_t>(ah);
-                tr->aux_rgba8.assign(adata, adata + static_cast<size_t>(aw) * ah * 4);
+                const size_t n_px = static_cast<size_t>(aw) * static_cast<size_t>(ah);
+                tr->aux_rg8.resize(n_px * 2);
+                for (size_t i = 0; i < n_px; ++i) {
+                    tr->aux_rg8[2 * i + 0] = adata[4 * i + 0];  // height (128 neutral)
+                    tr->aux_rg8[2 * i + 1] = adata[4 * i + 3];  // interior flag (255 inside, 0 near border)
+                }
             } else {
                 std::fprintf(stderr, "[materials] %s: ignoring invalid aux PNG (%s)\n", pe.aux_path.string().c_str(),
                              adata == nullptr ? stbi_failure_reason() : "past 4096 pixels");

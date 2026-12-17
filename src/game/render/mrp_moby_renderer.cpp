@@ -1001,7 +1001,7 @@ void upload_region_masks_gpu(Level& L) {
 
     bool any_aux = false;
     for (const auto& tr : L.reg_layers) {
-        if (!tr->aux_rgba8.empty()) { any_aux = true; break; }
+        if (!tr->aux_rg8.empty()) { any_aux = true; break; }
     }
     uint32_t aux_mips = 1;
     if (any_aux) {
@@ -1010,22 +1010,20 @@ void upload_region_masks_gpu(Level& L) {
     }
     L.reg_aux_mips = aux_mips;
 
-    auto build_aux_base = [&](const region_materials::TextureRegions& tr, std::vector<uint8_t>& out_rgba) {
-        out_rgba.resize(static_cast<size_t>(aw) * ah * 4);
-        if (tr.aux_rgba8.empty() || tr.aux_w == 0 || tr.aux_h == 0) {
+    auto build_aux_base = [&](const region_materials::TextureRegions& tr, std::vector<uint8_t>& out_rg) {
+        out_rg.resize(static_cast<size_t>(aw) * ah * 2);
+        if (tr.aux_rg8.empty() || tr.aux_w == 0 || tr.aux_h == 0) {
             for (size_t i = 0; i < static_cast<size_t>(aw) * ah; ++i) {
-                out_rgba[4 * i + 0] = 128;
-                out_rgba[4 * i + 1] = 255;
-                out_rgba[4 * i + 2] = 128;
-                out_rgba[4 * i + 3] = 255;
+                out_rg[2 * i + 0] = 128;
+                out_rg[2 * i + 1] = 255;
             }
             return;
         }
         if (tr.aux_w == aw && tr.aux_h == ah) {
-            std::memcpy(out_rgba.data(), tr.aux_rgba8.data(), out_rgba.size());
+            std::memcpy(out_rg.data(), tr.aux_rg8.data(), out_rg.size());
             return;
         }
-        // Bilinear resample keeps smooth height gradients and flow vectors when layers have mixed sizes.
+        // Bilinear resample keeps smooth height gradients and border flags when layers have mixed sizes.
         for (uint32_t y = 0; y < ah; ++y) {
             const float fy = (static_cast<float>(y) + 0.5f) * static_cast<float>(tr.aux_h) / static_cast<float>(ah) - 0.5f;
             const int y0 = std::clamp(static_cast<int>(std::floor(fy)), 0, static_cast<int>(tr.aux_h) - 1);
@@ -1036,12 +1034,12 @@ void upload_region_masks_gpu(Level& L) {
                 const int x0 = std::clamp(static_cast<int>(std::floor(fx)), 0, static_cast<int>(tr.aux_w) - 1);
                 const int x1 = std::min(x0 + 1, static_cast<int>(tr.aux_w) - 1);
                 const float wx = std::clamp(fx - static_cast<float>(x0), 0.0f, 1.0f);
-                const uint8_t* p00 = tr.aux_rgba8.data() + (static_cast<size_t>(y0) * tr.aux_w + x0) * 4;
-                const uint8_t* p10 = tr.aux_rgba8.data() + (static_cast<size_t>(y0) * tr.aux_w + x1) * 4;
-                const uint8_t* p01 = tr.aux_rgba8.data() + (static_cast<size_t>(y1) * tr.aux_w + x0) * 4;
-                const uint8_t* p11 = tr.aux_rgba8.data() + (static_cast<size_t>(y1) * tr.aux_w + x1) * 4;
-                uint8_t* dst = out_rgba.data() + (static_cast<size_t>(y) * aw + x) * 4;
-                for (int c = 0; c < 4; ++c) {
+                const uint8_t* p00 = tr.aux_rg8.data() + (static_cast<size_t>(y0) * tr.aux_w + x0) * 2;
+                const uint8_t* p10 = tr.aux_rg8.data() + (static_cast<size_t>(y0) * tr.aux_w + x1) * 2;
+                const uint8_t* p01 = tr.aux_rg8.data() + (static_cast<size_t>(y1) * tr.aux_w + x0) * 2;
+                const uint8_t* p11 = tr.aux_rg8.data() + (static_cast<size_t>(y1) * tr.aux_w + x1) * 2;
+                uint8_t* dst = out_rg.data() + (static_cast<size_t>(y) * aw + x) * 2;
+                for (int c = 0; c < 2; ++c) {
                     const float top = static_cast<float>(p00[c]) * (1.0f - wx) + static_cast<float>(p10[c]) * wx;
                     const float bot = static_cast<float>(p01[c]) * (1.0f - wx) + static_cast<float>(p11[c]) * wx;
                     dst[c] = static_cast<uint8_t>(std::clamp(std::lround(top * (1.0f - wy) + bot * wy), 0l, 255l));
@@ -1049,22 +1047,22 @@ void upload_region_masks_gpu(Level& L) {
             }
         }
     };
-    auto downsample_rgba = [](const std::vector<uint8_t>& src, uint32_t sw, uint32_t sh, std::vector<uint8_t>& dst, uint32_t& dw, uint32_t& dh) {
+    auto downsample_rg = [](const std::vector<uint8_t>& src, uint32_t sw, uint32_t sh, std::vector<uint8_t>& dst, uint32_t& dw, uint32_t& dh) {
         dw = std::max(1u, sw >> 1);
         dh = std::max(1u, sh >> 1);
-        dst.resize(static_cast<size_t>(dw) * dh * 4);
+        dst.resize(static_cast<size_t>(dw) * dh * 2);
         for (uint32_t y = 0; y < dh; ++y) {
             const uint32_t sy0 = std::min(y * 2, sh - 1);
             const uint32_t sy1 = std::min(y * 2 + 1, sh - 1);
             for (uint32_t x = 0; x < dw; ++x) {
                 const uint32_t sx0 = std::min(x * 2, sw - 1);
                 const uint32_t sx1 = std::min(x * 2 + 1, sw - 1);
-                const uint8_t* p00 = src.data() + (static_cast<size_t>(sy0) * sw + sx0) * 4;
-                const uint8_t* p10 = src.data() + (static_cast<size_t>(sy0) * sw + sx1) * 4;
-                const uint8_t* p01 = src.data() + (static_cast<size_t>(sy1) * sw + sx0) * 4;
-                const uint8_t* p11 = src.data() + (static_cast<size_t>(sy1) * sw + sx1) * 4;
-                uint8_t* out = dst.data() + (static_cast<size_t>(y) * dw + x) * 4;
-                for (int c = 0; c < 4; ++c)
+                const uint8_t* p00 = src.data() + (static_cast<size_t>(sy0) * sw + sx0) * 2;
+                const uint8_t* p10 = src.data() + (static_cast<size_t>(sy0) * sw + sx1) * 2;
+                const uint8_t* p01 = src.data() + (static_cast<size_t>(sy1) * sw + sx0) * 2;
+                const uint8_t* p11 = src.data() + (static_cast<size_t>(sy1) * sw + sx1) * 2;
+                uint8_t* out = dst.data() + (static_cast<size_t>(y) * dw + x) * 2;
+                for (int c = 0; c < 2; ++c)
                     out[c] = static_cast<uint8_t>((static_cast<uint32_t>(p00[c]) + p10[c] + p01[c] + p11[c] + 2u) >> 2);
             }
         }
@@ -1078,7 +1076,7 @@ void upload_region_masks_gpu(Level& L) {
                          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                          VK_IMAGE_ASPECT_COLOR_BIT, L.reg_vk_tex, layers, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1);
         if (any_aux) {
-            vk::create_image(aw, ah, VK_FORMAT_R8G8B8A8_UNORM,
+            vk::create_image(aw, ah, VK_FORMAT_R8G8_UNORM,
                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                              VK_IMAGE_ASPECT_COLOR_BIT, L.reg_vk_aux, layers, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, aux_mips);
         }
@@ -1106,7 +1104,7 @@ void upload_region_masks_gpu(Level& L) {
                     aux_mb += static_cast<double>(mip_cur.size()) / (1024.0 * 1024.0);
                     if (m + 1 < aux_mips) {
                         uint32_t nw = 1, nh = 1;
-                        downsample_rgba(mip_cur, mw, mh, mip_nxt, nw, nh);
+                        downsample_rg(mip_cur, mw, mh, mip_nxt, nw, nh);
                         mip_cur.swap(mip_nxt);
                         mw = nw; mh = nh;
                     }
@@ -1148,15 +1146,14 @@ void upload_region_masks_gpu(Level& L) {
                                 GL_RED, GL_UNSIGNED_BYTE, scaled.data());
             }
         }
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         if (any_aux) {
             glGenTextures(1, &L.reg_aux_tex);
             rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &L.reg_aux_tex, "MRP mobys: region aux maps");
             glBindTexture(GL_TEXTURE_2D_ARRAY, L.reg_aux_tex);
             for (uint32_t m = 0; m < aux_mips; ++m) {
                 const uint32_t mw = std::max(1u, aw >> m), mh = std::max(1u, ah >> m);
-                glTexImage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLint>(m), GL_RGBA8, static_cast<GLsizei>(mw), static_cast<GLsizei>(mh),
-                             static_cast<GLsizei>(layers), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexImage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLint>(m), GL_RG8, static_cast<GLsizei>(mw), static_cast<GLsizei>(mh),
+                             static_cast<GLsizei>(layers), 0, GL_RG, GL_UNSIGNED_BYTE, nullptr);
             }
             glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, aux_mips > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -1170,17 +1167,18 @@ void upload_region_masks_gpu(Level& L) {
                 uint32_t mw = aw, mh = ah;
                 for (uint32_t m = 0; m < aux_mips; ++m) {
                     glTexSubImage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLint>(m), 0, 0, static_cast<GLint>(li),
-                                    static_cast<GLsizei>(mw), static_cast<GLsizei>(mh), 1, GL_RGBA, GL_UNSIGNED_BYTE, mip_cur.data());
+                                    static_cast<GLsizei>(mw), static_cast<GLsizei>(mh), 1, GL_RG, GL_UNSIGNED_BYTE, mip_cur.data());
                     aux_mb += static_cast<double>(mip_cur.size()) / (1024.0 * 1024.0);
                     if (m + 1 < aux_mips) {
                         uint32_t nw = 1, nh = 1;
-                        downsample_rgba(mip_cur, mw, mh, mip_nxt, nw, nh);
+                        downsample_rg(mip_cur, mw, mh, mip_nxt, nw, nh);
                         mip_cur.swap(mip_nxt);
                         mw = nw; mh = nh;
                     }
                 }
             }
         }
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         if (L.reg_ssbo == 0) {
             glGenBuffers(1, &L.reg_ssbo);
@@ -1194,7 +1192,7 @@ void upload_region_masks_gpu(Level& L) {
     L.reg_arr_h = ah;
     ++L.reg_gen;
     const double mb = static_cast<double>(aw) * ah * layers / (1024.0 * 1024.0);
-    std::printf("[materials] uploaded %u region masks (%ux%u R8, %.2f MB), aux maps (%u mips, %.2f MB), and %u/%u region entries\n",
+    std::printf("[materials] uploaded %u region masks (%ux%u R8, %.2f MB), aux maps (RG8, %u mips, %.2f MB), and %u/%u region entries\n",
                 layers, aw, ah, mb, any_aux ? aux_mips : 0u, aux_mb, L.reg_used_entries, region_materials::kMaxEntries);
 }
 
@@ -1428,7 +1426,6 @@ layout(std430, binding = 3) readonly buffer Normals { vec2 normals[]; };
 
 uniform int uMode;       // 0 the world's projection, 1 the VU1's onto the frame
 uniform float uProj;     // B+292 x: Q = uProj / w
-uniform int uFurShell;   // 0 normal draw; else (shell_idx | (shell_count << 8)) for optional fur shells prototype
 uniform vec4 uOffset;    // B+296
 uniform vec4 uFrame;     // fb width, fb height, x scale, 1 a render target (its rows not flipped)
 uniform vec4 uXyOff;     // XYOFFSET x, y (1/16 px), depth a, depth b
@@ -1574,13 +1571,7 @@ void main() {
             vec4 cn = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(n.xyz * qn, 0.0);
             vec3 wn = (uShInvView * vec4(cn.x / uShProj.x, cn.y / uShProj.y, -cn.w, 0.0)).xyz;
             float wnl = length(wn);
-            if (wnl > 1e-6) {
-                vShNorm = wn / wnl;
-                if (uFurShell != 0) {
-                    float h_sh = float(uFurShell & 255) / float(max(uFurShell >> 8, 1));
-                    cpos += (cn / wnl) * (0.014 * h_sh);
-                }
-            }
+            if (wnl > 1e-6) vShNorm = wn / wnl;
         }
 #endif
         gl_Position = sh_clip(cpos);
@@ -1628,7 +1619,6 @@ uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // a batch with Z writes whose alpha test's fail mode writes one of colour / Z only (AFAIL FB_ONLY / RGB_ONLY / ZB_ONLY) is
 // drawn twice: 0 the colour (no Z writes), 1 the Z (colour masked), each pass keeping the pixels the GS writes that buffer for
 uniform int uPass;
-uniform int uFurShell;   // 0 normal draw; else (shell_idx | (shell_count << 8))
 uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
 )" RAC1_SHADOW_FS R"(
 out vec4 FragColor;
@@ -1679,16 +1669,7 @@ void main() {
         else if (tfx == 2u) { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a + c.a : c.a; }
         else { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a : c.a; }
 #ifdef SH_SPLIT
-        if (uFurShell != 0) {
-            float fsa = sh_fur_shell_alpha(st, st_dx, st_dy, vCmd.w, uFurShell);
-            if (fsa <= 0.0) discard;
-            o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
-            float h_sh = float(uFurShell & 255) / float(max(uFurShell >> 8, 1));
-            o.rgb *= mix(0.92, 1.15, h_sh);
-            o.a = fsa * (128.0 / 255.0);
-        } else {
-            o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
-        }
+        o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }
@@ -1700,11 +1681,7 @@ void main() {
         o.rgb = o.rgb * f + uFogCol * (1.0 - f);
     }
     float a = o.a * 255.0;
-#ifdef SH_SPLIT
-    if (uAte != 0 && uFurShell == 0) {
-#else
     if (uAte != 0) {
-#endif
         bool pass = true;
         if (uAtst == 0) pass = false;
         else if (uAtst == 2) pass = a < float(uAref);
@@ -1729,7 +1706,7 @@ GLuint g_ssbo[4] = {}, g_indirect = 0, g_tf_buf = 0;
 GLuint g_reg_dummy_tex = 0, g_reg_dummy_aux = 0, g_reg_dummy_ssbo = 0;
 GLuint g_samplers[2][16] = {};  // [mip mode][sampler bits]
 struct Loc {
-    GLint mode, proj, offset, frame, xyoff, tex, reg_mask, reg_aux, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass, fur_shell;
+    GLint mode, proj, offset, frame, xyoff, tex, reg_mask, reg_aux, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass;
     ShadowLocs sh;  // (the modern lighting, mrp_lighting.h)
 } g_loc{}, g_tf_loc{}, g_loc_split{};
 // orig: (host) the draw's program and locations swapped for the lighting's variant while it is on (restored at the scope's end)
@@ -1768,7 +1745,6 @@ Loc locs(GLuint p) {
     l.aref = glGetUniformLocation(p, "uAref");
     l.afail = glGetUniformLocation(p, "uAfail");
     l.pass = glGetUniformLocation(p, "uPass");
-    l.fur_shell = glGetUniformLocation(p, "uFurShell");
     l.mip = glGetUniformLocation(p, "uMipMode");
     l.shade = glGetUniformLocation(p, "uShade");
     l.fogmin = glGetUniformLocation(p, "uFogMin");
@@ -1857,10 +1833,12 @@ bool init_gl() {
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
-        const uint8_t aux_px[4] = {128, 255, 128, 255};
+        const uint8_t aux_px[2] = {128, 255};
         glGenTextures(1, &g_reg_dummy_aux);
         glBindTexture(GL_TEXTURE_2D_ARRAY, g_reg_dummy_aux);
-        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, aux_px);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RG8, 1, 1, 1, 0, GL_RG, GL_UNSIGNED_BYTE, aux_px);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -1908,7 +1886,7 @@ struct MobyVkPush {
     int32_t uShade;
     int32_t uFge;
     int32_t uPass;
-    int32_t uFurShell = 0;
+    int32_t _pad = 0;
 };
 static_assert(sizeof(MobyVkPush) == 112);
 
@@ -2048,11 +2026,11 @@ bool init_vk() {
                          VK_IMAGE_ASPECT_COLOR_BIT, g_vk_moby.reg_dummy_tex, 1, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1);
         uint8_t zero_px = 0;
         vk::upload_image_2d(g_vk_moby.reg_dummy_tex, &zero_px, 1, 0, 0, 1, 1, 0, 0, 0);
-        vk::create_image(1, 1, VK_FORMAT_R8G8B8A8_UNORM,
+        vk::create_image(1, 1, VK_FORMAT_R8G8_UNORM,
                          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                          VK_IMAGE_ASPECT_COLOR_BIT, g_vk_moby.reg_dummy_aux, 1, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1);
-        const uint8_t aux_px[4] = {128, 255, 128, 255};
-        vk::upload_image_2d(g_vk_moby.reg_dummy_aux, aux_px, 4, 0, 0, 1, 1, 0, 0, 0);
+        const uint8_t aux_px[2] = {128, 255};
+        vk::upload_image_2d(g_vk_moby.reg_dummy_aux, aux_px, 2, 0, 0, 1, 1, 0, 0, 0);
         std::array<region_materials::PackedEntry, region_materials::kMaxEntries> zero_tbl{};
         vk::upload_buffer(g_vk_moby.reg_dummy_ssbo, zero_tbl.data(), sizeof(zero_tbl), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     }
@@ -2247,17 +2225,7 @@ struct Key {
 struct Batch {
     Key key;
     uint32_t first = 0, count = 0;  // into the frame's draw commands
-    bool has_fur = false;
 };
-
-int fur_shell_count() {
-    static const int n = []() {
-        const char* s = std::getenv("RAC1_FUR_SHELLS");
-        if (s == nullptr || *s == '\0') return 0;
-        return std::clamp(std::atoi(s), 0, 4);
-    }();
-    return n;
-}
 
 struct Frame {
     bool active = false;
@@ -2917,16 +2885,12 @@ void build_frame() {
                 PrimInfo pi = cur_tex;
                 if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) pi = pg.prims[static_cast<size_t>(run.prim)];
                 uint32_t reg_packed = 0;
-                bool draw_has_fur = false;
                 if (reg_on && !g_level.tex_reg_packed.empty() && pi.bucket >= 0 && static_cast<size_t>(pi.bucket) < g_level.buckets.size()) {
                     const Bucket& tb = g_level.buckets[static_cast<size_t>(pi.bucket)];
                     if (pi.layer < tb.textures.size()) {
                         const int ti = tb.textures[pi.layer];
-                        if (ti >= 0 && static_cast<size_t>(ti) < g_level.tex_reg_packed.size()) {
+                        if (ti >= 0 && static_cast<size_t>(ti) < g_level.tex_reg_packed.size())
                             reg_packed = g_level.tex_reg_packed[static_cast<size_t>(ti)];
-                            if (reg_packed != 0u && static_cast<size_t>(ti) < g_level.tex_reg.size() && g_level.tex_reg[static_cast<size_t>(ti)] != nullptr)
-                                draw_has_fur = g_level.tex_reg[static_cast<size_t>(ti)]->has_fur;
-                        }
                     }
                 }
                 skin_swap(skin_slot, pi);
@@ -2958,10 +2922,9 @@ void build_frame() {
                     key.sampler = b->key.sampler;
                 }
                 if (b == nullptr || !(b->key == key)) {
-                    F.batches.push_back(Batch{key, static_cast<uint32_t>(F.draws.size()), 0, false});
+                    F.batches.push_back(Batch{key, static_cast<uint32_t>(F.draws.size()), 0});
                     b = &F.batches.back();
                 }
-                if (draw_has_fur) b->has_fur = true;
                 F.draws.push_back(DrawCmd{run.count, 1, run.first_index, 0, ci});
                 ++b->count;
                 ++g_st.draws;
@@ -3359,23 +3322,6 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer, g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(b.first) * sizeof(DrawCmd), b.count,
                                      sizeof(DrawCmd));
             ++g_st.gl_calls;
-            const int n_shells = fur_shell_count();
-            if (n_shells > 0 && b.has_fur && split_prog && F.mode == 0 && rt == 0 && zwrite) {
-                MobyVkPipeKey pk_sh = pk;
-                pk_sh.depth_write = false;
-                if (kztst != 0) pk_sh.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
-                pk_sh.prim = 1ull << 6;  // ABE=1
-                pk_sh.alpha = 0x44;      // (Cs - Cd) * As + Cd = SRC_ALPHA, ONE_MINUS_SRC_ALPHA
-                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, get_moby_vk_pipeline(pk_sh));
-                for (int sh = 1; sh <= n_shells; ++sh) {
-                    push.uFurShell = sh | (n_shells << 8);
-                    vkCmdPushConstants(cb, g_vk_moby.pipe_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
-                    vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer, g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(b.first) * sizeof(DrawCmd), b.count,
-                                             sizeof(DrawCmd));
-                    ++g_st.gl_calls;
-                }
-                push.uFurShell = 0;
-            }
         }
         if (!shadows_done) draw_shadows();
         own_view(false);
@@ -3408,7 +3354,6 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
     glUniform1i(g_loc.mip, g_mrp_moby_mip);
     glUniform1i(g_loc.shade, g_render_shade);
     glUniform1i(g_loc.pass, 0);
-    if (g_loc.fur_shell >= 0) glUniform1i(g_loc.fur_shell, 0);
     glDisable(GL_CULL_FACE);
     if (!g_mrp_moby_keep_scissor) glDisable(GL_SCISSOR_TEST);  // (the full-screen menu's 4:3 cut kept)
     // the VU projection: the GS's depth clamped as gs_draw clamps it (the near plane: w > 0 by the side planes);
@@ -3528,21 +3473,6 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         }
         gl_multi_draw_elements(F.draws.data(), b.first, b.count);
         ++g_st.gl_calls;
-        const int n_shells = fur_shell_count();
-        if (n_shells > 0 && b.has_fur && split_scope.on && F.mode == 0 && rt == 0 && zwrite && g_loc.fur_shell >= 0) {
-            glDepthMask(GL_FALSE);
-            if (kztst != 0) glDepthFunc(GL_LEQUAL);
-            glEnable(GL_BLEND);
-            glBlendEquation(GL_FUNC_ADD);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            for (int sh = 1; sh <= n_shells; ++sh) {
-                glUniform1i(g_loc.fur_shell, sh | (n_shells << 8));
-                gl_multi_draw_elements(F.draws.data(), b.first, b.count);
-                ++g_st.gl_calls;
-            }
-            glUniform1i(g_loc.fur_shell, 0);
-            have = false;  // restore blend/depth state cleanly on the next batch
-        }
         if (split) {
             glDepthMask(GL_TRUE);
             glDepthFunc(kztst == 0 ? GL_NEVER : kztst == 2 ? GL_LEQUAL : GL_LESS);
