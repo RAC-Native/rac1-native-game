@@ -518,11 +518,12 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
     gleam, eye catchlights, and velvety fur shading curve smoothly across low-polygon geometry without faceted edges,
     and attenuate cleanly in cast shadows and under roofs (`sm_sky`).
   - **Polished and brushed metal** (`sh_chrome_env`): `polished_metal` leaves the original upscaled texture colour
-    untouched (no added grey grain or streaks) and uses a wide, curvature-softened horizon with a warm bounce-lifted
-    lower hemisphere computed from live level uniforms (blending the live reflection cube map `uReflCube` softly when
-    active; zero baked reflection textures), preserving original panel brightness while adding clean moving highlights,
-    grazing Fresnel rims, and smooth broad gradients without dark horizon stains or flat-slab cutoffs. Brushed `metal`
-    adds anisotropic specular stretch in shine rather than colour.
+    untouched (no added grey grain or streaks) and uses a curvature-adaptive horizon (`hw ~ 0.24..0.34` on curved
+    domes, widening to a slow gradient on flat panels via world-space normal curvature `|dN/dP|`), a warm bounce-lifted
+    lower hemisphere contrasted cleanly against a bright sky-dome upper band, a second soft sky reflection band for
+    outdoor shade, bright grazing Fresnel edges, and a reflected sun spot with a broad sheen halo computed from live
+    level uniforms (blending the live reflection cube map `uReflCube` softly when active; zero baked reflection
+    textures). Brushed `metal` adds anisotropic specular stretch in shine rather than colour.
   - **Dedicated general fur shader** (`fur_weight > 0`): applies (1) soft wrapped diffuse light (`wrap_light`), (2)
     subtle root darkening from the fine fur-root height channel in `aux.r` when viewed straight-on, (3) continuous
     surface-aligned Kajiya-Kay anisotropic sheen (`aniso_strength`, widened by specular AA and free of UV/mirror seam
@@ -548,13 +549,12 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
     height/border maps (`1024 x 1024 RG8`, 6 mips) = `29.32 MB` (`26.66 MB` on Novalis/Orxon — halved from `58.65 MB`
     `RGBA8` with full height and border sharpness); `RacRegMatTable` SSBO = `12 KB`.
   - **GPU time (`Mobys (MRP)`, steady-state `RAC1_PROFILER_DUMP=120`)**:
-    - `1920 x 1080` normal gameplay (Veldin): `OFF 0.244 ms` -> `Step C4 full 0.449–0.488 ms` (`+0.026–0.065 ms` over
-      Step C2 `0.375–0.423 ms`, well within the `+0.3 ms` budget). Orxon Clank `1080p`: `0.223–0.228 ms`.
-    - `2560 x 1440` close-up: Veldin Ratchet near `1.334–1.362 ms`; Orxon Clank front `0.280–0.290 ms`; Novalis Clank
-      shade `1.095–1.097 ms`.
+    - `1920 x 1080` normal gameplay (Veldin): `OFF 0.244 ms` -> `Step C5 full 0.425–0.448 ms` (well within the `+0.3 ms`
+      budget over Step C2 `0.375–0.423 ms`).
+    - `2560 x 1440` close-up: Orxon Clank front `0.284–0.294 ms`; Novalis Clank shade `1.102–1.104 ms`.
   - **Determinism & parity**: with the option off, frames are byte-identical to `bin/rac1-dev` in both OpenGL and Vulkan
-    (1 player); OpenGL ON and Vulkan ON (`RAC1_VK_VALIDATION=1`) match on Clank (`mean 0.071 / 255`, `p99 = 1 / 255`)
-    and Ratchet (`mean 0.58 / 255`, `p99 = 3 / 255`), with zero new Vulkan validation messages.
+    (1 player); OpenGL ON and Vulkan ON (`RAC1_VK_VALIDATION=1`) match on Clank (`mean 0.071 / 255`, `p99 = 1 / 255`),
+    with zero new Vulkan validation messages.
 
 ## Limits
 
