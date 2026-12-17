@@ -58,7 +58,8 @@ struct MpMenuHooks {
     // in `name`, 64 bytes, its help in `help`, 160); false: no such row
     bool (*join_note)(char* name, char* help) = nullptr;
     // the Lobby page: read at each of its frames (also how the multiplayer code knows that the page is still shown); Cross on
-    // row `row`, or -1: this player's own game starts now, the page left for good; -2: square, the code copied
+    // row `row`, or -1: this player's own game starts now, the page left for good; -2: square, the code copied;
+    // -3: the page about to be left, true when it stays (the host asked first whether to close a lobby with others in it)
     void (*lobby)(MpLobbyView* out) = nullptr;
     // (true: the host's Start is taken, its game starts)
     bool (*lobby_press)(int32_t row) = nullptr;

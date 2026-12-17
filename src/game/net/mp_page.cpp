@@ -580,6 +580,13 @@ std::atomic<bool> g_copy_code{false};  // (the Lobby page's square: copied at th
 
 // ---- the main menu's Lobby page (mp_menu.cpp; docs/multiplayer-menus.md 11) ----
 unsigned long long g_lobby_seen = 0;  // (the game frame the page last asked)
+std::chrono::steady_clock::time_point g_lobby_close_until{};  // (until then the host's second press closes a lobby with others in it)
+bool lobby_close_asked() { return std::chrono::steady_clock::now() < g_lobby_close_until; }
+bool lobby_others(const LobbyModel& l) {
+    for (const LobbyRow& r : l.rows())
+        if (!r.local) return true;
+    return false;
+}
 void lobby_view(MpLobbyView* out) {
     g_lobby_seen = g_page_frame;
     Lobby& p = lobby();
@@ -607,14 +614,17 @@ void lobby_view(MpLobbyView* out) {
     } else if (p.wait != Lobby::Wait::kNo) {
         add(txt(Txt::kOnlineAsking));
     } else if (host) {
+        const bool closing = lobby_close_asked() && lobby_others(l);
         out->go = l.not_ready().empty() && (st == LobbyState::kHosting || st == LobbyState::kOpening);
         // (testing: RAC1_MP_LOBBY_WAIT=<n>: no Start before n players are in, for a run whose keys cannot see the page)
         if (static const char* want = std::getenv("RAC1_MP_LOBBY_WAIT"); want != nullptr && rows < std::atoi(want)) out->go = false;
         put(out->rows[4], sizeof out->rows[4], txt(Txt::kLobbyStart));
-        if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ". " + txt(Txt::kCodeSquare));
-        if (p.listed) add(std::string(txt(Txt::kPublic)) + ".");
+        if (closing) add(txt(Txt::kLobbyClosing));
+        else if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ". " + txt(Txt::kCodeSquare));
+        if (p.listed && !closing) add(std::string(txt(Txt::kPublic)) + ".");
         if (!l.relay_problem().empty()) std::snprintf(line, sizeof line, txt(Txt::kRelayProblem), l.relay_problem().c_str()), add(line);
-        if (!out->go && !l.not_ready().empty()) {
+        if (closing) {  // (only the question)
+        } else if (!out->go && !l.not_ready().empty()) {
             std::string who;
             for (const LobbyRow& r : l.not_ready()) who += (who.empty() ? "" : ", ") + r.name.substr(0, 12);
             std::snprintf(line, sizeof line, txt(Txt::kLobbyMissing), who.c_str());
@@ -643,6 +653,12 @@ bool lobby_press(int32_t row) {
     if (row == -2) {
         g_copy_code = l.is_host() && !l.code().empty();
         return false;
+    }
+    if (row == -3) {
+        const bool ask = l.is_host() && l.state() == LobbyState::kHosting && lobby_others(l) && !lobby_close_asked();
+        g_lobby_close_until = ask ? std::chrono::steady_clock::now() + std::chrono::seconds(6) : std::chrono::steady_clock::time_point{};
+        if (ask) std::printf("[mp] the lobby: others are in it, closing asked first\n"), std::fflush(stdout);
+        return ask;
     }
     if (row == 4) {
         bool started = false;

@@ -133,6 +133,7 @@ RAC1_MP_TXT(kLobbyWait, "Waiting for the host to start.", "En attente du départ
 RAC1_MP_TXT(kLobbyStarting, "The game is starting...", "La partie commence...", "Das Spiel startet...", "La partida empieza...", "La partita sta per iniziare...")
 RAC1_MP_TXT(kWaitingFor, "Waiting for %s...", "En attente de %s...", "Warte auf %s...", "Esperando a %s...", "In attesa di %s...")
 RAC1_MP_TXT(kLobbyAlone, "Start now, or wait for friends.", "Commencez, ou attendez vos amis.", "Starte jetzt oder warte auf Freunde.", "Empieza ya o espera a tus amigos.", "Avvia ora o aspetta gli amici.")
+RAC1_MP_TXT(kLobbyClosing, "Others are here. Press again to close it for everyone.", "D'autres sont là. Appuyez encore pour fermer pour tous.", "Es sind andere da. Nochmal drücken schließt für alle.", "Hay más jugadores. Pulsa otra vez para cerrarla a todos.", "Ci sono altri giocatori. Premi ancora per chiuderla a tutti.")
 RAC1_MP_TXT(kListSearch, "Searching...", "Recherche...", "Suche...", "Buscando...", "Ricerca...")
 RAC1_MP_TXT(kListNone, "No games", "Aucune", "Keine Spiele", "Ninguna", "Nessuna")
 RAC1_MP_TXT(kListProblem, "No answer", "Sans reponse", "Antwortet nicht", "Sin respuesta", "Non risponde")

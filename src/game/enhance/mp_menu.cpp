@@ -787,6 +787,12 @@ void mp_menu_list_frame(uint32_t w) {
     if (k == P_JOIN) join_entries(false);
     if (k == P_LOBBY) {
         lobby_entries(false);
+        // (leaving it closes the lobby: the host is asked first when others are in it, by a second press)
+        if (const uint32_t pressed = lwu(0x0013c940u + 0x1c4); (pressed & 0xd10) != 0 && lwu(OV(0x001b9cf0u) + 4) == page_at(P_LOBBY) &&
+                                                               lwu(OV(0x001b9cf0u) + 8) == 0 && g_hooks.lobby_press(-3)) {
+            sw(0x0013c940u + 0x1c4, pressed & ~0xd10u);
+            moby_sound_start(2, 0x11, lwu(w + 0x14));
+        }
         if ((lwu(0x0013c940u + 0x1c4) & 0x80) != 0 && lwu(OV(0x001b9cf0u) + 4) == page_at(P_LOBBY)) g_hooks.lobby_press(-2);  // (square)
     }
     if (k == P_SETTINGS) settings_words();

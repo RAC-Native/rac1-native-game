@@ -837,8 +837,8 @@ Where it differs from the design above:
 - **Join's list:** one row for a game seen on both lists (a tag in the local answer after the name, and in the directory's extra
   words), the host counted, and a first row that says why there is nothing to join.
 
-Testing: `RAC1_MP_LOBBY_WAIT=<n>` keeps Start away until n players are in. Not done: the room's pages (L6), and closing a lobby
-with guests in it asks nothing first.
+Testing: `RAC1_MP_LOBBY_WAIT=<n>` keeps Start away until n players are in. Closing a lobby with guests
+in it asks first (17 December): the page stays, its help says so, a second press within 6 s closes it.
 
 ## 12. Multiplayer its own entry again (Daino, 2026-12-14; replaces G7's order)
 
