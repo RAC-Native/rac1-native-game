@@ -77,7 +77,8 @@ now on the Language page, never written with the saves; 12, Cut Content, 13, Cor
 Global preferences 17 (`grid_menus`) and 18 (`quick_tap`) use the bytes at 0xf000f and 0xf0010. They stay out of
 save files. 19 was `hud_accents`, removed. 20 to 24 are the Lock-Strafe Mode's (`lock_buttons`, `lock_speed`,
 `lock_up_down`, `lock_left_right`, `lock_aim_assist`; bytes 0xf0011..0xf0015), kept with the saves, shown on Controls >
-Style alone. Aiming's value 3 is the mode itself: a build from before it skips a value it does not know. The [menu notes](options-ui.md)
+Style alone. 25 is Modern's Aim Height (`aim_height`, byte 0xf0016: 0 to 15 for +0.0 to +1.5, 16 to 20 for -0.5 to -0.1),
+kept and shown as those. Aiming's value 3 is the mode itself: a build from before it skips a value it does not know. The [menu notes](options-ui.md)
 cover the controls and the distinction between recent equipment and Quick Select rings.
 
 **The Language page's rows** have more values than the widget's four: each byte is a step byte with two values whose
@@ -537,6 +538,14 @@ on the strafe:
   distances and a horizontal cone), the Walloper (a punch), the Swingshot (it locks onto swing
   points), the Drone Device (no hand code: the drones pick their targets), the Hydrodisplacer and
   the Metal Detector (no direction).
+
+### Aim Height
+
+Modern's third row on Controls > Style: the view up to 0.5 lower or 1.5 higher than its own height, in either view (asked for on
+rac3 PR #7). 0.0, the default, is the view as it always was. It eases in and out with the aim, over 8 frames; the wall test
+still starts from the point 1.2 above Ratchet, so a raised view stops under a ceiling. Each player has his own. The shots go
+where the reticle is, whatever the height. Tricks that lean on the camera can behave differently with Modern; Third Person
+leaves the camera the original's.
 
 ### Modern, Centred (#70)
 
