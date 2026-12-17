@@ -66,8 +66,8 @@ bool log_on() {
     return on;
 }
 
-// (testing) RAC1_SIM_POINTER=<n>:<x>,<y>[l|r|u|d|p|e];...: at the menus' n-th frame (frame() counted) the pointer is at x, y of the
-// frame (512 wide), or with @<k> / #<k> at the middle of the page's k-th item / button, and l clicks, r right-clicks, u / d turn the wheel, p presses the left button and e lets it go
+// (testing) RAC1_SIM_POINTER=<n>:<x>,<y>[l|r|u|d|p|o];...: at the menus' n-th frame (frame() counted) the pointer is at x, y of the
+// frame (512 wide), or with @<k> / #<k> at the middle of the page's k-th item / button, and l clicks, r right-clicks, u / d turn the wheel, p presses the left button and o lets it go
 void simulate() {
     static const char* s = std::getenv("RAC1_SIM_POINTER");
     if (s == nullptr) return;
@@ -100,7 +100,7 @@ void simulate() {
         g_pointer.sample(0.0, 0.0, held, false, true);  // (so that the first place is a movement)
         g_pointer.sample(x, y, held, false, true);
         if (what == 'l' || what == 'p') g_pointer.sample(x, y, held = true, false, true);
-        if (what == 'l' || what == 'e') g_pointer.sample(x, y, held = false, false, true);
+        if (what == 'l' || what == 'o') g_pointer.sample(x, y, held = false, false, true);
         if (what == 'r') g_pointer.sample(x, y, false, true, true), g_pointer.sample(x, y, false, false, true);
         if (what == 'u') g_pointer.wheel(1.0);
         if (what == 'd') g_pointer.wheel(-1.0);

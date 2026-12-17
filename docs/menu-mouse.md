@@ -33,6 +33,6 @@ Nothing is written to the game's memory while the mouse is not used, so the trac
 
 ## Testing
 
-`RAC1_SIM_POINTER=<n>:<x>,<y>[l|r|u|d|p|e];...` (or `<n>:@<k>...` / `<n>:#<k>...`, the middle of the page's k-th item / button) plays a mouse in a headless run: at the menus' n-th frame the pointer is at x, y of
-the 512-wide frame, then clicks (l), right-clicks (r), turns the wheel (u, d), presses (p) or lets go (e). `RAC1_POINTER_LOG=1`
+`RAC1_SIM_POINTER=<n>:<x>,<y>[l|r|u|d|p|o];...` (or `<n>:@<k>...` / `<n>:#<k>...`, the middle of the page's k-th item / button) plays a mouse in a headless run: at the menus' n-th frame the pointer is at x, y of
+the 512-wide frame, then clicks (l), right-clicks (r), turns the wheel (u, d), presses (p) or lets go (o). `RAC1_POINTER_LOG=1`
 prints each page's items and what the pointer did.
