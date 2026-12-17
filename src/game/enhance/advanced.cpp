@@ -117,6 +117,8 @@ constexpr uint32_t LOCK_PITCH = SETTINGS + 19;    // 1: up / down reversed
 constexpr uint32_t LOCK_YAW = SETTINGS + 20;      // 1: left / right reversed
 constexpr uint32_t LOCK_ASSIST = SETTINGS + 21;   // 1: the aim assist
 constexpr uint32_t AIM_HEIGHT = SETTINGS + 22;    // Modern's view, higher or lower than its own: 0..15 = +0.0..+1.5, 16..20 = -0.5..-0.1
+constexpr uint32_t AIM_DISTANCE_ROW = SETTINGS + 23;  // and nearer or farther: 0..6 = 3.0..6.0 by 0.5, 7 = 2.5
+constexpr uint32_t AIM_SIDE = SETTINGS + 24;      // and over the shoulder, to the right: 0..3 = 0.75..1.20 by 0.15, 4..8 = 0.00..0.60
 constexpr uint32_t ENTRIES = ADV + 0x680;      // the Options list's entries, ours added (0x100 before ten rows overflowed into HELP)
 constexpr uint32_t HELP = ADV + 0x180;         // the Options help label's texts, ours added
 constexpr uint32_t PICTURES = ADV + 0x600;     // the Options picture's images (sector, count), ours added (0x1c0 before two more rows did not fit)
@@ -209,6 +211,8 @@ constexpr Row SETTINGS_ROWS[] = {
     {"lock_left_right", 23, LOCK_YAW, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 2, true},
     {"lock_aim_assist", 24, LOCK_ASSIST, T_LOCK, {T_OFF, T_ON, -1, -1}, true, false, 1, 0, true},
     {"aim_height", 25, AIM_HEIGHT, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 21, true},
+    {"aim_distance", 26, AIM_DISTANCE_ROW, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 8, true},
+    {"aim_side", 27, AIM_SIDE, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 9, true},
 };
 // (the keys "fixes_102" and "gameplay_102" were these two rows while they were off by default: a settings file that has
 // them loads, the values ignored, so the rows start on for everyone)
@@ -330,7 +334,7 @@ bool prefs_read(const std::filesystem::path& path) {
 // --- each player's own options (a split screen's, docs/multi-hero-n.md 20) ---
 // The rows that are a player's own, and the game's Camera options (the two inversions, the speed): each player of a split
 // screen his own, in place while his context is (advanced_options_swap). The other rows are the game's, player 1's to change.
-constexpr uint32_t OWN_BYTES[] = {CONTROLS, MOVEMENT, QS_RINGS, LOCK_BUTTONS, LOCK_SPEED, LOCK_PITCH, LOCK_YAW, LOCK_ASSIST, AIM_HEIGHT};
+constexpr uint32_t OWN_BYTES[] = {CONTROLS, MOVEMENT, QS_RINGS, LOCK_BUTTONS, LOCK_SPEED, LOCK_PITCH, LOCK_YAW, LOCK_ASSIST, AIM_HEIGHT, AIM_DISTANCE_ROW, AIM_SIDE};
 constexpr uint32_t OWN_WORDS[] = {0x0015eddcu, 0x0015ede0u, 0x0015ede4u};
 constexpr int kOwnPlayers = 8;
 struct OwnOptions {
@@ -536,9 +540,9 @@ int options_ui::setting(int id, int delta) {
         if (row.id != id || !row_shown(row)) continue;
         const int n = static_cast<int>(row_values(row));
         if (delta && n) {
-            // (a number stops at its ends, the others go round; Aim Height too, as the engine's row)
+            // (a number stops at its ends, the others go round; Modern's view too, as the engine's rows)
             const int v = lbu(row.byte) + delta;
-            sb(row.byte, static_cast<uint32_t>(row.count > 4 && row.byte != AIM_HEIGHT ? std::clamp(v, 0, n - 1) : (v + n) % n));
+            sb(row.byte, static_cast<uint32_t>(row.count > 4 && row.byte < AIM_HEIGHT ? std::clamp(v, 0, n - 1) : (v + n) % n));
             advanced_setting_changed(row.byte);
         }
         return lbu(row.byte);
@@ -1098,6 +1102,19 @@ float aim_height() {
     return static_cast<float>(v < 16 ? v : v - 21) * 0.1f;
 }
 
+// orig: (none) — enhancement: Modern's Aim Distance, behind the pivot over the shoulder; centred, the follow distance moved by as
+// much as this is from 3
+float aim_distance() {
+    const int v = lbu(AIM_DISTANCE_ROW);
+    return 3.0f + static_cast<float>(v < 7 ? v : v - 8) * 0.5f;
+}
+
+// orig: (none) — enhancement: Modern's Side Offset, to the right on the screen (over the shoulder alone)
+float aim_side() {
+    const int v = lbu(AIM_SIDE);
+    return 0.75f + static_cast<float>(v < 4 ? v : v - 9) * 0.15f;
+}
+
 // orig: (none) — enhancement: the player's choices as the engine's settings
 rac::control::Settings control_settings() {
     rac::control::Rac1Bytes b;
@@ -1108,6 +1125,8 @@ rac::control::Settings control_settings() {
     b.triggers = static_cast<uint8_t>(lbu(TRIGGERS));
     rac::control::Settings s = rac::control::from_rac1(b);
     s.aim_height = aim_height();
+    s.aim_distance = aim_distance();
+    s.aim_side = aim_side();
     if (c != 3) return s;
     s.style = rac::control::Style::kLockStrafe;
     s.lock_layout = lbu(LOCK_BUTTONS) != 0 ? rac::control::LockLayout::kDeadlocked : rac::control::LockLayout::kRac3;
@@ -1542,23 +1561,23 @@ void advanced_aim_before_camera() {
 }
 
 namespace {
-constexpr float SHOULDER_DIST = 3.0f;    // the aiming camera: this far behind the pivot above the hero,
-constexpr float SHOULDER_SIDE = 0.75f;   // this far to the right (on the screen: shoulder_side),
+// the aiming camera: aim_distance() behind the pivot above the hero, aim_side() to the right (on the screen: shoulder_side),
 constexpr float SHOULDER_UP = 0.1f;      // this far up
 constexpr float SHOULDER_RATE = 0.125f;  // eased in / out over 8 frames
 float g_shoulder = 0.0f;
-float g_raise = 0.0f, g_raise_by = 0.0f;  // the Aim Height's weight, eased as the shoulder's, and the height it eases
+float g_raise = 0.0f, g_raise_by = 0.0f;  // the Aim Height's weight, eased as the shoulder's, and the height it eases,
+float g_back_by = 0.0f;                   // with the Aim Distance's part, centred
 
-// orig: (none) — enhancement: SHOULDER_SIDE in the world: the mirrored levels (0x15edb4) draw the world's left on the screen's
+// orig: (none) — enhancement: the Side Offset in the world: the mirrored levels (0x15edb4) draw the world's left on the screen's
 // right, so the view goes to the world's left to stay over the right shoulder (issue #95)
-float shoulder_side() { return lbu(0x0015edb4) != 0 ? -SHOULDER_SIDE : SHOULDER_SIDE; }
+float shoulder_side() { return lbu(0x0015edb4) != 0 ? -aim_side() : aim_side(); }
 
 // orig: (none) — enhancement: the aiming view over the right shoulder (eased in while aiming, out
 // after), and in any case kept out of the walls: when the view turned by the aim (or moved here)
 // ends up behind a wall seen from the pivot above the hero, it is put in front of the wall. Only
 // the view the renderer reads (0x166dc0) moves: the follow camera's own position is the state its
 // springs go on from (writing it there drew the camera in after the aim). `modern`: the aim in either of Modern's views, put at
-// the player's Aim Height; the wall test starts from the pivot as it was, so no ceiling is passed
+// the player's Aim Height, and centred moved by his Aim Distance; the wall test starts from the pivot as it was, so no ceiling is passed
 void aim_shoulder(uint32_t cam, bool aiming, bool modern) {
     const float target = aiming ? 1.0f : 0.0f;
     if (g_shoulder < target) g_shoulder = g_shoulder + SHOULDER_RATE < target ? g_shoulder + SHOULDER_RATE : target;
@@ -1580,19 +1599,30 @@ void aim_shoulder(uint32_t cam, bool aiming, bool modern) {
     const float side = shoulder_side();
     if (0.0f < w) {
         const Vec4 f = V(cam);  // the camera's forward row (already on the aim's heading and pitch)
-        const float h = g_aim_yaw;
-        const Vec4 shoulder = Vec4{pivot.x - f.x * SHOULDER_DIST + sin_vu(h) * side, pivot.y - f.y * SHOULDER_DIST - cos_vu(h) * side,
-                      pivot.z - f.z * SHOULDER_DIST + SHOULDER_UP, pos.w};
+        const float h = g_aim_yaw, dist = aim_distance();
+        const Vec4 shoulder = Vec4{pivot.x - f.x * dist + sin_vu(h) * side, pivot.y - f.y * dist - cos_vu(h) * side,
+                      pivot.z - f.z * dist + SHOULDER_UP, pos.w};
         pos.x = pos.x + (shoulder.x - pos.x) * w;
         pos.y = pos.y + (shoulder.y - pos.y) * w;
         pos.z = pos.z + (shoulder.z - pos.z) * w;
     }
     const float raise = modern ? aim_height() : 0.0f;
-    if (raise != 0.0f) {
+    const float back = modern && !aiming ? aim_distance() - 3.0f : 0.0f;
+    if (raise != 0.0f || back != 0.0f) {
         g_raise_by = raise;
+        g_back_by = back;
         g_raise = g_raise + SHOULDER_RATE < 1.0f ? g_raise + SHOULDER_RATE : 1.0f;
     } else g_raise = 0.0f < g_raise - SHOULDER_RATE ? g_raise - SHOULDER_RATE : 0.0f;
-    if (0.0f < g_raise) pos.z = pos.z + g_raise_by * g_raise * g_raise * (3.0f - 2.0f * g_raise);
+    if (0.0f < g_raise) {
+        const float k = g_raise * g_raise * (3.0f - 2.0f * g_raise);
+        pos.z = pos.z + g_raise_by * k;
+        if (g_back_by != 0.0f) {
+            const Vec4 f = V(cam);
+            pos.x = pos.x - f.x * g_back_by * k;
+            pos.y = pos.y - f.y * g_back_by * k;
+            pos.z = pos.z - f.z * g_back_by * k;
+        }
+    }
     // out of the walls: the segment from the shoulder (the pivot moved right as far as the view is
     // over the shoulder) to the camera, with the follow camera's own collision flags (0x94,
     // camera_follow.cpp: what blocks the camera, not every plant and pole); backed against a wall,
@@ -2476,7 +2506,7 @@ bool advanced_settings_dpad(uint32_t w, uint32_t e) {
 namespace {
 struct HeroLocal {
     bool aim_button = false, aim_turned = false, strafe_flip = false, aim_was = false, pitch_was = false;
-    float aim_yaw = 0.0f, saved_rx = 0.0f, saved_ry = 0.0f, aim_pitch = 0.0f, shoulder = 0.0f, raise = 0.0f, raise_by = 0.0f;
+    float aim_yaw = 0.0f, saved_rx = 0.0f, saved_ry = 0.0f, aim_pitch = 0.0f, shoulder = 0.0f, raise = 0.0f, raise_by = 0.0f, back_by = 0.0f;
     int32_t pitch_release = 0, release = 0;
     bool follow_ran = false, mouse_pitch_on = false;
     float mouse_pitch = 0.0f;
@@ -2506,6 +2536,7 @@ void advanced_hero_swap(int slot) {
     swap(g_shoulder, s.shoulder);
     swap(g_raise, s.raise);
     swap(g_raise_by, s.raise_by);
+    swap(g_back_by, s.back_by);
     swap(g_pitch_release, s.pitch_release);
     swap(g_release, s.release);
     swap(g_follow_ran, s.follow_ran);

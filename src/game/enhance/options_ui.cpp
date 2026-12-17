@@ -138,7 +138,7 @@ int rows(int section) {
         case 0:
             return 1;
         case style:
-            return 1 + style_rows(current());
+            return 1 + style_rows(current(), setting(2) == 2);
         case buttons:
             return 19;
         case 3:
@@ -165,9 +165,12 @@ void change_style(int dir) {
     ui.row = 0;
 }
 // The Style page's rows (after the tabs' own, 0), by tab.
-enum class Choice { Move, View, Height, Buttons, Speed, UpDown, LeftRight, Assist };
+enum class Choice { Move, View, Distance, Side, Height, Buttons, Speed, UpDown, LeftRight, Assist };
 Choice choice(int row) {
-    if (current() != 2) return row == 1 ? Choice::Move : row == 2 ? Choice::View : Choice::Height;
+    if (current() != 2) {  // (the Side Offset is the shoulder view's: centred has none)
+        constexpr Choice modern[] = {Choice::Move, Choice::View, Choice::Distance, Choice::Side, Choice::Height};
+        return modern[std::clamp(setting(2) == 2 && row > 3 ? row : row - 1, 0, 4)];
+    }
     constexpr Choice lock[] = {Choice::Buttons, Choice::Speed, Choice::UpDown, Choice::LeftRight, Choice::Assist, Choice::Move};
     return lock[std::clamp(row - 1, 0, 5)];
 }
@@ -181,6 +184,12 @@ void change_choice(int row, int dir) {
             break;
         case Choice::View:
             setting(2, setting(2) == 1 ? 1 : -1);
+            break;
+        case Choice::Distance:
+            setting(26, dir);
+            break;
+        case Choice::Side:
+            setting(27, dir);
             break;
         case Choice::Height:
             setting(25, dir);
@@ -348,7 +357,7 @@ Layout layout(uint32_t page, int section) {
             b.h = 52;
             out.add(b);
         }
-        out.add(style_box(current(), extra));
+        out.add(style_box(current(), extra, setting(2) == 2));
         out.add({144, current() == 2 ? 297 : 287, 224, 42});
     } else {
         int n = std::min(10, rows(section));
@@ -509,6 +518,17 @@ RowText choice_text(Choice c) {
             return {tr("View", "Vue", "Sicht", "Vista", "Visuale"),
                     setting(2) == 1 ? tr("Over the shoulder", "Sur l'\x8cpaule", "Schulterblick", "Al hombro", "In spalla")
                                     : tr("Centred", "Centr\x8c" "e", "Zentriert", "Centrada", "Centrata")};
+        case Choice::Distance: {  // (the byte: 0..6 from 3.0 up by halves, 7 2.5; centred, from the follow camera's own place)
+            const int v = setting(26), t = (v < 7 ? v : v - 8) * 5, a = t < 0 ? -t : t;
+            const auto tenths = [](int n) { return std::to_string(n / 10) + "." + std::to_string(n % 10); };
+            return {tr("Aim distance", "Distance de vis\x8c" "e", "Zielabstand", "Distancia apuntado", "Distanza di mira"),
+                    setting(2) == 2 ? (t < 0 ? "-" : t ? "+" : "") + tenths(a) : tenths(30 + t)};
+        }
+        case Choice::Side: {  // (the byte: 0..3 from 0.75 up by 0.15, 4..8 the five from 0.00)
+            const int v = setting(27), n = 75 + (v < 4 ? v : v - 9) * 15;
+            return {tr("Side offset", "D\x8c" "calage lat\x8cral", "Seitenversatz", "Desv\x94o lateral", "Scarto laterale"),
+                    std::to_string(n / 100) + "." + std::to_string(n / 10 % 10) + std::to_string(n % 10)};
+        }
         case Choice::Height: {  // (the byte: 0..15 up by tenths, 16..20 the five under 0)
             const int v = setting(25), t = v < 16 ? v : v - 21, a = t < 0 ? -t : t;
             return {tr("Aim height", "Hauteur de vis\x8c" "e", "Zielhoehe", "Altura de apuntado", "Altezza di mira"),
