@@ -40,6 +40,6 @@ void page_key(int key, int mods, const char* (*clipboard)());
 // the frame's 2D pass through g_frame_overlay_hook (frame_stages.h)
 void page_overlay_draw();
 // inside the host's ImGui frame: the page, when open
-void page_draw();
+void page_draw(bool tests);  // (tests: the debug tools are on, F4 opens it)
 
 }  // namespace rac1::mp

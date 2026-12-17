@@ -2961,7 +2961,7 @@ void dev_menu_draw(double update_ms, double frame_ms) {
         ImGui::End();
     }
 #if defined(RAC1_NET_LOBBY)
-    rac1::mp::page_draw();  // (the Multiplayer page, mp_page.h)
+    rac1::mp::page_draw(g_menu);  // (the Multiplayer page, mp_page.h)
 #endif
     ImGui::Render();
     if (g_imgui_vk) rac1::vk::render_imgui(ImGui::GetDrawData());

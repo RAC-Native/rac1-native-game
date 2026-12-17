@@ -836,6 +836,8 @@ Where it differs from the design above:
 - **The texts' room:** each text's place is as long as its longest language (`TEXT_PLACES`), made by the compiler.
 - **Join's list:** one row for a game seen on both lists (a tag in the local answer after the name, and in the directory's extra
   words), the host counted, and a first row that says why there is nothing to join.
+  Games there are but none to join (another version, full, started and closed): its help says which (17 December).
+- **F4** opens the ImGui page only with the debug tools on (17 December).
 
 Testing: `RAC1_MP_LOBBY_WAIT=<n>` keeps Start away until n players are in. Closing a lobby with guests
 in it asks first (17 December): the page stays, its help says so, a second press within 6 s closes it.

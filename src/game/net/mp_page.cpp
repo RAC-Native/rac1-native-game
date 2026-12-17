@@ -459,6 +459,12 @@ bool join_note(char* name, char* help) {
         std::snprintf(line, sizeof line, txt(Txt::kOnlineProblem), network_server().c_str());
         why = line;  // (the transport's own words go to the log)
     } else if (v.name.empty()) why = txt(Txt::kOnlineAsking), word = Txt::kListSearch;
+    // (games there are, none to join: said, rather than an empty list. Two builds of the game do not see each other's otherwise)
+    bool other = false, full = false, playing = false;
+    for (const DirectoryGame& g : v.games) other = other || !g.compatible, full = full || (g.compatible && g.full()), playing = playing || (g.compatible && !g.full() && !g.joinable());
+    for (const LanServer& g : lobby().lobby->lan()) other = other || !g.compatible, full = full || (g.compatible && g.full());
+    if (playing || full) word = playing ? Txt::kListNone : Txt::kFull, why = txt(playing ? Txt::kListPlaying : Txt::kListFull);
+    else if (other) word = Txt::kListNone, why = txt(Txt::kListOther);
     ascii_copy(name, 64, menu_ascii(txt(word)));
     ascii_copy(help, 160, menu_ascii(why));
     return true;
@@ -1369,9 +1375,9 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     }
 }
 
-void page_draw() {
+void page_draw(bool tests) {
     prefs_read();
-    if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
+    if (tests && ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;  // (a player has the game's own menus)
     // (Circle, Triangle (the game's own back) or Escape backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
     if (!ImGui::GetIO().WantTextInput &&
         (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false) ||
