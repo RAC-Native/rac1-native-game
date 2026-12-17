@@ -1428,6 +1428,7 @@ layout(std430, binding = 3) readonly buffer Normals { vec2 normals[]; };
 
 uniform int uMode;       // 0 the world's projection, 1 the VU1's onto the frame
 uniform float uProj;     // B+292 x: Q = uProj / w
+uniform int uFurShell;   // 0 normal draw; else (shell_idx | (shell_count << 8)) for optional fur shells prototype
 uniform vec4 uOffset;    // B+296
 uniform vec4 uFrame;     // fb width, fb height, x scale, 1 a render target (its rows not flipped)
 uniform vec4 uXyOff;     // XYOFFSET x, y (1/16 px), depth a, depth b
@@ -1566,16 +1567,23 @@ void main() {
     int xi = ftoi4(X), yi = ftoi4(Y), zi = ftoi4(Z);
 
     if (uMode == 0) {
-        gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0));
+        vec4 cpos = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0);
 #ifdef SH_SPLIT
         vShNorm = vec3(0.0, 0.0, 1.0);
         if (uShOn != 0 && uShPass == 0) {
             vec4 cn = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(n.xyz * qn, 0.0);
             vec3 wn = (uShInvView * vec4(cn.x / uShProj.x, cn.y / uShProj.y, -cn.w, 0.0)).xyz;
             float wnl = length(wn);
-            if (wnl > 1e-6) vShNorm = wn / wnl;
+            if (wnl > 1e-6) {
+                vShNorm = wn / wnl;
+                if (uFurShell != 0) {
+                    float h_sh = float(uFurShell & 255) / float(max(uFurShell >> 8, 1));
+                    cpos += (cn / wnl) * (0.014 * h_sh);
+                }
+            }
         }
 #endif
+        gl_Position = sh_clip(cpos);
     } else {
         vShWorld = vec3(0.0);  // the GS's frame: x = (X16 - XYOFFSET) / 16 px (the VU's 1/16 px snap), the host's depth a + b Z
 #ifdef SH_SPLIT
@@ -1620,6 +1628,7 @@ uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // a batch with Z writes whose alpha test's fail mode writes one of colour / Z only (AFAIL FB_ONLY / RGB_ONLY / ZB_ONLY) is
 // drawn twice: 0 the colour (no Z writes), 1 the Z (colour masked), each pass keeping the pixels the GS writes that buffer for
 uniform int uPass;
+uniform int uFurShell;   // 0 normal draw; else (shell_idx | (shell_count << 8))
 uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
 )" RAC1_SHADOW_FS R"(
 out vec4 FragColor;
@@ -1670,7 +1679,16 @@ void main() {
         else if (tfx == 2u) { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a + c.a : c.a; }
         else { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a : c.a; }
 #ifdef SH_SPLIT
-        o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
+        if (uFurShell != 0) {
+            float fsa = sh_fur_shell_alpha(st, st_dx, st_dy, vCmd.w, uFurShell);
+            if (fsa <= 0.0) discard;
+            o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
+            float h_sh = float(uFurShell & 255) / float(max(uFurShell >> 8, 1));
+            o.rgb *= mix(0.92, 1.15, h_sh);
+            o.a = fsa * (128.0 / 255.0);
+        } else {
+            o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
+        }
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }
@@ -1682,7 +1700,11 @@ void main() {
         o.rgb = o.rgb * f + uFogCol * (1.0 - f);
     }
     float a = o.a * 255.0;
+#ifdef SH_SPLIT
+    if (uAte != 0 && uFurShell == 0) {
+#else
     if (uAte != 0) {
+#endif
         bool pass = true;
         if (uAtst == 0) pass = false;
         else if (uAtst == 2) pass = a < float(uAref);
@@ -1707,7 +1729,7 @@ GLuint g_ssbo[4] = {}, g_indirect = 0, g_tf_buf = 0;
 GLuint g_reg_dummy_tex = 0, g_reg_dummy_aux = 0, g_reg_dummy_ssbo = 0;
 GLuint g_samplers[2][16] = {};  // [mip mode][sampler bits]
 struct Loc {
-    GLint mode, proj, offset, frame, xyoff, tex, reg_mask, reg_aux, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass;
+    GLint mode, proj, offset, frame, xyoff, tex, reg_mask, reg_aux, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass, fur_shell;
     ShadowLocs sh;  // (the modern lighting, mrp_lighting.h)
 } g_loc{}, g_tf_loc{}, g_loc_split{};
 // orig: (host) the draw's program and locations swapped for the lighting's variant while it is on (restored at the scope's end)
@@ -1746,6 +1768,7 @@ Loc locs(GLuint p) {
     l.aref = glGetUniformLocation(p, "uAref");
     l.afail = glGetUniformLocation(p, "uAfail");
     l.pass = glGetUniformLocation(p, "uPass");
+    l.fur_shell = glGetUniformLocation(p, "uFurShell");
     l.mip = glGetUniformLocation(p, "uMipMode");
     l.shade = glGetUniformLocation(p, "uShade");
     l.fogmin = glGetUniformLocation(p, "uFogMin");
@@ -1885,7 +1908,7 @@ struct MobyVkPush {
     int32_t uShade;
     int32_t uFge;
     int32_t uPass;
-    int32_t _pad = 0;
+    int32_t uFurShell = 0;
 };
 static_assert(sizeof(MobyVkPush) == 112);
 
@@ -2224,7 +2247,17 @@ struct Key {
 struct Batch {
     Key key;
     uint32_t first = 0, count = 0;  // into the frame's draw commands
+    bool has_fur = false;
 };
+
+int fur_shell_count() {
+    static const int n = []() {
+        const char* s = std::getenv("RAC1_FUR_SHELLS");
+        if (s == nullptr || *s == '\0') return 0;
+        return std::clamp(std::atoi(s), 0, 4);
+    }();
+    return n;
+}
 
 struct Frame {
     bool active = false;
@@ -2884,12 +2917,16 @@ void build_frame() {
                 PrimInfo pi = cur_tex;
                 if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) pi = pg.prims[static_cast<size_t>(run.prim)];
                 uint32_t reg_packed = 0;
+                bool draw_has_fur = false;
                 if (reg_on && !g_level.tex_reg_packed.empty() && pi.bucket >= 0 && static_cast<size_t>(pi.bucket) < g_level.buckets.size()) {
                     const Bucket& tb = g_level.buckets[static_cast<size_t>(pi.bucket)];
                     if (pi.layer < tb.textures.size()) {
                         const int ti = tb.textures[pi.layer];
-                        if (ti >= 0 && static_cast<size_t>(ti) < g_level.tex_reg_packed.size())
+                        if (ti >= 0 && static_cast<size_t>(ti) < g_level.tex_reg_packed.size()) {
                             reg_packed = g_level.tex_reg_packed[static_cast<size_t>(ti)];
+                            if (reg_packed != 0u && static_cast<size_t>(ti) < g_level.tex_reg.size() && g_level.tex_reg[static_cast<size_t>(ti)] != nullptr)
+                                draw_has_fur = g_level.tex_reg[static_cast<size_t>(ti)]->has_fur;
+                        }
                     }
                 }
                 skin_swap(skin_slot, pi);
@@ -2921,9 +2958,10 @@ void build_frame() {
                     key.sampler = b->key.sampler;
                 }
                 if (b == nullptr || !(b->key == key)) {
-                    F.batches.push_back(Batch{key, static_cast<uint32_t>(F.draws.size()), 0});
+                    F.batches.push_back(Batch{key, static_cast<uint32_t>(F.draws.size()), 0, false});
                     b = &F.batches.back();
                 }
+                if (draw_has_fur) b->has_fur = true;
                 F.draws.push_back(DrawCmd{run.count, 1, run.first_index, 0, ci});
                 ++b->count;
                 ++g_st.draws;
@@ -3321,6 +3359,23 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer, g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(b.first) * sizeof(DrawCmd), b.count,
                                      sizeof(DrawCmd));
             ++g_st.gl_calls;
+            const int n_shells = fur_shell_count();
+            if (n_shells > 0 && b.has_fur && split_prog && F.mode == 0 && rt == 0 && zwrite) {
+                MobyVkPipeKey pk_sh = pk;
+                pk_sh.depth_write = false;
+                if (kztst != 0) pk_sh.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
+                pk_sh.prim = 1ull << 6;  // ABE=1
+                pk_sh.alpha = 0x44;      // (Cs - Cd) * As + Cd = SRC_ALPHA, ONE_MINUS_SRC_ALPHA
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, get_moby_vk_pipeline(pk_sh));
+                for (int sh = 1; sh <= n_shells; ++sh) {
+                    push.uFurShell = sh | (n_shells << 8);
+                    vkCmdPushConstants(cb, g_vk_moby.pipe_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+                    vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer, g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(b.first) * sizeof(DrawCmd), b.count,
+                                             sizeof(DrawCmd));
+                    ++g_st.gl_calls;
+                }
+                push.uFurShell = 0;
+            }
         }
         if (!shadows_done) draw_shadows();
         own_view(false);
@@ -3353,6 +3408,7 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
     glUniform1i(g_loc.mip, g_mrp_moby_mip);
     glUniform1i(g_loc.shade, g_render_shade);
     glUniform1i(g_loc.pass, 0);
+    if (g_loc.fur_shell >= 0) glUniform1i(g_loc.fur_shell, 0);
     glDisable(GL_CULL_FACE);
     if (!g_mrp_moby_keep_scissor) glDisable(GL_SCISSOR_TEST);  // (the full-screen menu's 4:3 cut kept)
     // the VU projection: the GS's depth clamped as gs_draw clamps it (the near plane: w > 0 by the side planes);
@@ -3472,6 +3528,21 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         }
         gl_multi_draw_elements(F.draws.data(), b.first, b.count);
         ++g_st.gl_calls;
+        const int n_shells = fur_shell_count();
+        if (n_shells > 0 && b.has_fur && split_scope.on && F.mode == 0 && rt == 0 && zwrite && g_loc.fur_shell >= 0) {
+            glDepthMask(GL_FALSE);
+            if (kztst != 0) glDepthFunc(GL_LEQUAL);
+            glEnable(GL_BLEND);
+            glBlendEquation(GL_FUNC_ADD);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            for (int sh = 1; sh <= n_shells; ++sh) {
+                glUniform1i(g_loc.fur_shell, sh | (n_shells << 8));
+                gl_multi_draw_elements(F.draws.data(), b.first, b.count);
+                ++g_st.gl_calls;
+            }
+            glUniform1i(g_loc.fur_shell, 0);
+            have = false;  // restore blend/depth state cleanly on the next batch
+        }
         if (split) {
             glDepthMask(GL_TRUE);
             glDepthFunc(kztst == 0 ? GL_NEVER : kztst == 2 ? GL_LEQUAL : GL_LESS);

@@ -373,7 +373,7 @@ layout(push_constant) uniform Push {
     int uMode;
     int uShade;
     int uPass;
-    int _pad;
+    int uFurShell;
 };
 """
 
@@ -1585,7 +1585,7 @@ layout(push_constant) uniform Push {
     int uShade;
     int uFge;
     int uPass;
-    int _pad;
+    int uFurShell;
 };
 #define uFogCol (uFogCol_Min.xyz)
 #define uFogMin (uFogCol_Min.w)
@@ -1733,16 +1733,23 @@ void main() {
     int xi = ftoi4(X), yi = ftoi4(Y), zi = ftoi4(Z);
 
     if (uMode == 0) {
-        gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0));
+        vec4 cpos = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0);
 #ifdef SH_SPLIT
         vShNorm = vec3(0.0, 0.0, 1.0);
         if (uShOn != 0 && uShPass == 0) {
             vec4 cn = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(n.xyz * qn, 0.0);
             vec3 wn = (uShInvView * vec4(cn.x / uShProj.x, cn.y / uShProj.y, -cn.w, 0.0)).xyz;
             float wnl = length(wn);
-            if (wnl > 1e-6) vShNorm = wn / wnl;
+            if (wnl > 1e-6) {
+                vShNorm = wn / wnl;
+                if (uFurShell != 0) {
+                    float h_sh = float(uFurShell & 255) / float(max(uFurShell >> 8, 1));
+                    cpos += (cn / wnl) * (0.014 * h_sh);
+                }
+            }
         }
 #endif
+        gl_Position = sh_clip(cpos);
     } else {
         vShWorld = vec3(0.0);
 #ifdef SH_SPLIT
@@ -1824,7 +1831,16 @@ void main() {
         else if (tfx == 2u) { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a + c.a : c.a; }
         else { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a : c.a; }
 #ifdef SH_SPLIT
-        o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
+        if (uFurShell != 0) {
+            float fsa = sh_fur_shell_alpha(st, st_dx, st_dy, vCmd.w, uFurShell);
+            if (fsa <= 0.0) discard;
+            o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
+            float h_sh = float(uFurShell & 255) / float(max(uFurShell >> 8, 1));
+            o.rgb *= mix(0.92, 1.15, h_sh);
+            o.a = fsa * (128.0 / 255.0);
+        } else {
+            o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
+        }
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }
@@ -1836,7 +1852,11 @@ void main() {
         o.rgb = o.rgb * f + uFogCol * (1.0 - f);
     }
     float a = o.a * 255.0;
+#ifdef SH_SPLIT
+    if (uAte != 0 && uFurShell == 0) {
+#else
     if (uAte != 0) {
+#endif
         bool pass = true;
         if (uAtst == 0) pass = false;
         else if (uAtst == 2) pass = a < float(uAref);

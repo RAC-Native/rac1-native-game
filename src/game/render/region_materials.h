@@ -46,6 +46,7 @@ struct TextureRegions {
     uint32_t aux_h = 0;
     std::vector<uint8_t> aux_rgba8;        // optional RGBA8 auxiliary map (R=height, G/B=flow, A=interior)
     uint8_t max_region_id = 0;             // highest declared region ID (1..255)
+    bool has_fur = false;                  // true if any declared region uses fur shading (p2[0] > 0)
     std::vector<PackedEntry> entries;      // size max_region_id + 1, indexed by region ID
     std::vector<uint8_t> has_entry;        // 1 if region ID is declared, else 0
 };

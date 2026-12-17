@@ -341,6 +341,12 @@ std::shared_ptr<const TextureRegions> decode_mask(uint64_t hsh, const PendingEnt
     tr->max_region_id = pe.max_region_id;
     tr->entries = pe.entries;
     tr->has_entry = pe.has_entry;
+    for (size_t i = 1; i < tr->entries.size(); ++i) {
+        if (i < tr->has_entry.size() && tr->has_entry[i] != 0 && tr->entries[i].p2[0] > 0.0f) {
+            tr->has_fur = true;
+            break;
+        }
+    }
     if (!pe.aux_path.empty()) {
         std::FILE* fa = platform::open_file(pe.aux_path, "rb");
         if (fa != nullptr) {
