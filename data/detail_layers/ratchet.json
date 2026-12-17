@@ -833,14 +833,6 @@
           "color_opacity": 0.24
         },
         {
-          "name": "cap_front_rivets",
-          "kind": "rivet",
-          "positions": [[0.478, 0.396], [0.478, 0.518], [0.934, 0.335]],
-          "radius": 0.018,
-          "depth": 0.78,
-          "color_opacity": 0.24
-        },
-        {
           "name": "cap_ear_flap_edge",
           "kind": "strap_edge",
           "region": "leather",

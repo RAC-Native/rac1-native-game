@@ -76,7 +76,7 @@
         "metallic": 0.0,
         "env_strength": 0.75,
         "normal_strength": 0.0,
-        "height_strength": 0.80
+        "height_strength": 0.0
       }
     }
   },
@@ -115,8 +115,8 @@
           ]
         },
         {
-          "name": "ear_shoulder_screw_cap",
-          "region": "chrome_metal",
+          "name": "antenna_bulb",
+          "region": "antenna_light",
           "smooth": true,
           "curve_steps": 8,
           "polygon": [
@@ -284,23 +284,6 @@
           "color_opacity": 0.20
         },
         {
-          "name": "head_side_rivets",
-          "kind": "rivet",
-          "positions": [[0.232, 0.232], [0.232, 0.282]],
-          "radius": 0.0065,
-          "depth": 0.78,
-          "color_opacity": 0.20
-        },
-        {
-          "name": "ear_shoulder_screw",
-          "kind": "screw",
-          "pos": [0.627, 0.155],
-          "radius": 0.014,
-          "slot_deg": 45.0,
-          "depth": 0.84,
-          "color_opacity": 0.26
-        },
-        {
           "name": "joint_collar_bezel",
           "kind": "bezel",
           "center": [0.959, 0.229],
@@ -461,25 +444,15 @@
           ]
         },
         {
-          "name": "foot_toe_plates_chrome",
-          "region": "chrome_metal",
+          "name": "torso_arm_cavity_surround",
+          "region": "painted_trim",
           "polygon": [
             [0.486, 0.008], [0.714, 0.008], [0.714, 0.298], [0.486, 0.298]
           ]
         },
         {
-          "name": "foot_center_arch_trim",
-          "region": "painted_trim",
-          "smooth": true,
-          "curve_steps": 8,
-          "polygon": [
-            [0.548, 0.012], [0.652, 0.012], [0.672, 0.145],
-            [0.672, 0.296], [0.528, 0.296], [0.528, 0.145]
-          ]
-        },
-        {
-          "name": "ear_shoulder_screw_cap",
-          "region": "chrome_metal",
+          "name": "antenna_bulb",
+          "region": "antenna_light",
           "smooth": true,
           "curve_steps": 8,
           "polygon": [
@@ -707,29 +680,12 @@
           "color_opacity": 0.28
         },
         {
-          "name": "ear_shoulder_screw",
-          "kind": "screw",
-          "pos": [0.627, 0.155],
-          "radius": 0.014,
-          "slot_deg": 45.0,
-          "depth": 0.84,
-          "color_opacity": 0.26
-        },
-        {
           "name": "eye_socket_outer_bezel",
           "kind": "bezel",
           "center": [0.398, 0.205],
           "radii": [0.048, 0.062],
           "width": 0.007,
           "depth": 0.65,
-          "color_opacity": 0.20
-        },
-        {
-          "name": "head_side_rivets",
-          "kind": "rivet",
-          "positions": [[0.232, 0.232], [0.232, 0.282]],
-          "radius": 0.0065,
-          "depth": 0.78,
           "color_opacity": 0.20
         },
         {
@@ -838,7 +794,7 @@
         {
           "name": "hand_plate_rivets",
           "kind": "rivet",
-          "positions": [[0.046, 0.696], [0.082, 0.696], [0.118, 0.696], [0.152, 0.696]],
+          "positions": [[0.047, 0.696], [0.082, 0.696], [0.112, 0.696], [0.141, 0.696]],
           "radius": 0.0062,
           "depth": 0.84,
           "color_opacity": 0.22,
@@ -851,57 +807,6 @@
           "width": 0.0040,
           "depth": -0.64,
           "color_opacity": 0.22
-        },
-        {
-          "name": "hand_plate_edge",
-          "kind": "panel_edge",
-          "closed": false,
-          "points": [[0.030, 0.602], [0.030, 0.720], [0.165, 0.720], [0.165, 0.602]],
-          "width": 0.0045,
-          "depth": 0.52,
-          "color_opacity": 0.18
-        },
-        {
-          "name": "foot_toe_seam_left",
-          "kind": "groove",
-          "points": [[0.546, 0.030], [0.530, 0.145], [0.530, 0.282]],
-          "width": 0.0046,
-          "depth": -0.62,
-          "color_opacity": 0.22
-        },
-        {
-          "name": "foot_toe_seam_right",
-          "kind": "groove",
-          "points": [[0.652, 0.030], [0.670, 0.145], [0.670, 0.282]],
-          "width": 0.0046,
-          "depth": -0.62,
-          "color_opacity": 0.22
-        },
-        {
-          "name": "knee_center_groove",
-          "kind": "groove",
-          "points": [[0.808, 0.788], [0.808, 0.904]],
-          "width": 0.0050,
-          "depth": -0.64,
-          "color_opacity": 0.22
-        },
-        {
-          "name": "shoulder_joint_bezel",
-          "kind": "bezel",
-          "center": [0.948, 0.782],
-          "radius": 0.022,
-          "width": 0.005,
-          "depth": 0.74,
-          "color_opacity": 0.22
-        },
-        {
-          "name": "shoulder_plate_bezel",
-          "kind": "bezel",
-          "center": [0.915, 0.939],
-          "radius": 0.038,
-          "width": 0.006,
-          "depth": 0.72,
-          "color_opacity": 0.20
         },
         {
           "name": "back_plate_edge",
@@ -931,15 +836,6 @@
           "slot_deg": 28.0,
           "depth": 0.86,
           "color_opacity": 0.28
-        },
-        {
-          "name": "torso_side_socket_bezel",
-          "kind": "bezel",
-          "center": [0.660, 0.856],
-          "radius": 0.026,
-          "width": 0.006,
-          "depth": 0.70,
-          "color_opacity": 0.22
         },
         {
           "name": "shoulder_hex_collar_bolt",
