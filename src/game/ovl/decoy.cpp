@@ -157,6 +157,7 @@ int32_t decoy_2c35c0(uint32_t p0, uint32_t p1, uint32_t p2) {
 
 // orig: 0x002d1f30
 void decoy_2d1f30(uint32_t p0, uint32_t p1, uint32_t p2, float pf12, float pf13, float pf14) {
+    const float facing_yaw = advanced_throw_yaw(hero_view().rot.z);  // enhancement: the aim's heading while aiming (advanced.h)
     (void)pf13;
     const uint32_t tgt = ee_stack_alloc(0x10);
 
@@ -171,9 +172,9 @@ void decoy_2d1f30(uint32_t p0, uint32_t p1, uint32_t p2, float pf12, float pf13,
 
     float yaw = atan2_f(fpu_sub(lwc1(tgt + 0x0), lwc1(p0 + 0x0)), fpu_sub(lwc1(tgt + 0x4), lwc1(p0 + 0x4)));
     float dt;
-    if (u2f(0x3f5f66f3u) < angle_dist(hero_view().rot.z, yaw) || vec2_distance(V(p0), V(tgt)) < 1.5f) {
-        yaw = hero_view().rot.z;
-        Vec4 near_pt{fpu_mul(cos_vu(yaw), 1.5f), fpu_mul(sin_vu(hero_view().rot.z), 1.5f), 0.0f, 0.0f};
+    if (u2f(0x3f5f66f3u) < angle_dist(facing_yaw, yaw) || vec2_distance(V(p0), V(tgt)) < 1.5f) {
+        yaw = facing_yaw;
+        Vec4 near_pt{fpu_mul(cos_vu(yaw), 1.5f), fpu_mul(sin_vu(facing_yaw), 1.5f), 0.0f, 0.0f};
         vec3_add(near_pt, near_pt, V(p0));
         swc1(tgt + 0x0, near_pt.x);
         swc1(tgt + 0x4, near_pt.y);
@@ -263,8 +264,9 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
             dir.y = fpu_mul(sin_vu(cam_yaw), reach);
 
             Vec4 ray_end{};
-            vec3_add(ray_end, camera_view().position.ref(), dir);
-            if (segment_collide_v(camera_view().position.ref(), ray_end, 2u, p0, nullptr) != 0) {
+            const Vec4 eye = advanced_throw_eye(V(from));  // enhancement: the camera, or beside the hand (advanced.h)
+            vec3_add(ray_end, eye, dir);
+            if (segment_collide_v(eye, ray_end, 2u, p0, nullptr) != 0) {
                 if (coll_hit_moby() != hero_view().moby) {
                     V(target) = coll_hit_point();
                     hit_ok = 1;
@@ -276,7 +278,7 @@ void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
                 swc1(target + 0x0, fpu_mul(fpu_mul(cos_vu(cam_yaw), reach), 5.0f));
                 swc1(target + 0x8, fpu_mul(reach_z, 5.0f));
                 swc1(target + 0x4, fpu_mul(fpu_mul(sin_vu(cam_yaw), reach), 5.0f));
-                vec3_add(V(target), V(target), camera_view().position.ref());
+                vec3_add(V(target), V(target), eye);
             }
         }
     }

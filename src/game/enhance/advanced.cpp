@@ -1244,7 +1244,26 @@ bool advanced_strafing() {
 }
 
 // orig: (none) — enhancement (advanced.h)
-bool advanced_aiming() { return (modern_aim() || lock_mode()) && advanced_strafing(); }
+// (the Lock-Strafe Mode's shots go to the reticle in every state it is in force, also those without its strafe: hit, for half a
+// second (0x16), they left level along his facing, wherever the reticle was, #221)
+bool advanced_aiming() {
+    if (lock_mode()) return g_lock.frame.active && lock_wanted() && lock_weapon();
+    return modern_aim() && advanced_strafing();
+}
+
+// orig: (none) — enhancement (advanced.h)
+float advanced_throw_yaw(float facing) { return advanced_aiming() && g_aim_was ? g_aim_yaw : facing; }
+
+// orig: (none) — enhancement (advanced.h)
+int advanced_lock_heading(float range, float& yaw) {
+    const uint32_t item = hero_view().slots[0].item.as<uint32_t>();
+    if (range != 11.0f || item == 8 || !g_aim_was) return 0;
+    const bool punch = item == 0x12;
+    // (Modern's strafe does not cover the punch's state: its button held is enough)
+    if (!advanced_aiming() && !(punch && modern_aim() && g_aim_button && !on_magnet())) return 0;
+    yaw = g_aim_yaw;
+    return punch ? 2 : 1;
+}
 
 // orig: (none) — enhancement (advanced.h)
 float advanced_turn_target(float target, float& k, float& d, float& vmax) {
@@ -1706,8 +1725,26 @@ void advanced_aim_after_hero() {
 bool advanced_camera_aim(uint32_t pad_held) { return (pad_held & 5u) != 0 || advanced_aiming(); }
 
 namespace {
+constexpr float AIM_AHEAD = 0.5f;  // a point aimed at is at least this far ahead of the weapon, along the view
+
+// orig: (none) — enhancement: `to` is ahead of `from` along the view's forward `f`, and not behind it on the ground's plane
+// (looking steeply down the ray can meet the ground under the weapon). The camera is up to 6 behind Ratchet: what its ray
+// meets before him (a crate, a wall's edge, a slope he backs up) would turn the shot back toward the camera (issue #221)
+bool aim_ahead(const Vec4& from, const Vec4& to, const Vec4& f) {
+    Vec4 d;
+    vec3_sub(d, to, from);
+    return AIM_AHEAD < d.x * f.x + d.y * f.y + d.z * f.z && 0.0f <= d.x * f.x + d.y * f.y;
+}
+
+// orig: (none) — enhancement: the point of the view's centre ray (`eye`, `f`) just past the weapon at `from`
+Vec4 aim_beside(const Vec4& eye, const Vec4& from, const Vec4& f) {
+    float along = (from.x - eye.x) * f.x + (from.y - eye.y) * f.y + (from.z - eye.z) * f.z + AIM_AHEAD;
+    if (along < 0.0f) along = 0.0f;
+    return Vec4{eye.x + f.x * along, eye.y + f.y * along, eye.z + f.z * along, 0.0f};
+}
+
 // orig: (none) — enhancement: the shot from `from` toward the point under the screen's centre (the
-// first thing the screen's centre ray meets within AIM_DISTANCE, not the hero; else that far), of
+// first thing the screen's centre ray meets within AIM_DISTANCE ahead of the weapon, not the hero; else that far), of
 // length `speed`
 Vec4 aim_shot(const Vec4& from, float speed) {
     // the camera's forward (the view matrix 0x166c80 transposed, as the blaster's first-person aim)
@@ -1724,7 +1761,16 @@ Vec4 aim_shot(const Vec4& from, float speed) {
         const Vec4 hit = coll_hit_point();
         Vec4 to;
         vec3_sub(to, hit, eye);
-        if (2.0f < vec3_length(to)) aim = hit;  // (a hit right at the camera: ignored)
+        if (2.0f < vec3_length(to)) {  // (a hit right at the camera: ignored)
+            if (aim_ahead(from, hit, f)) aim = hit;
+            else {  // met before the weapon: the ray goes on from beside it
+                const Vec4 past = aim_beside(eye, from, f);
+                if (segment_collide_v(past, aim, 0, hero_view().moby, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
+                    const Vec4 next = coll_hit_point();
+                    if (aim_ahead(from, next, f)) aim = next;
+                }
+            }
+        }
     }
     Vec4 d;
     vec3_sub(d, aim, from);
@@ -1766,6 +1812,18 @@ void advanced_aim_frame_hand(uint32_t hand, uint32_t rows) {
         swc1(rows + i * 0x10 + 4, r.y);
         swc1(rows + i * 0x10 + 8, r.z);
     }
+}
+
+// orig: (none) — enhancement (advanced.h)
+Vec4 advanced_throw_eye(const Vec4& from) {
+    const Vec4 eye = camera_view().position.ref();
+    if (!advanced_aiming()) return eye;
+    Mat4 t;
+    mat3_transpose(t, camera_view().view_matrices[0].ref());
+    Vec4 f = Vec4{0.0f, 0.0f, 1.0f, 0.0f};
+    mat4_transform(f, f, t);
+    vec3_set_length(f, f, 1.0f);
+    return aim_beside(eye, from, f);
 }
 
 // orig: (none) — enhancement (advanced.h)

@@ -239,8 +239,9 @@ void mine_glove_update(uint32_t m) {
                 aim.y = sin_vu(yaw) * reach;
                 aim.z = slope_reach;
                 Vec4 end;
-                vec3_add(end, camera_view().position.ref(), aim);
-                if (segment_collide_v(camera_view().position.ref(), end, 2, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
+                const Vec4 eye = advanced_throw_eye(from);  // enhancement: the camera, or beside the hand (advanced.h)
+                vec3_add(end, eye, aim);
+                if (segment_collide_v(eye, end, 2, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
                     target = coll_hit_point();
                     hit = true;
                     yaw = atan2_f(target.x - from.x, target.y - from.y);
@@ -249,7 +250,7 @@ void mine_glove_update(uint32_t m) {
                     target.x = (cos_vu(yaw) * reach) * 5.0f;
                     target.y = (sin_vu(yaw) * reach) * 5.0f;
                     target.z = slope_reach * 5.0f;
-                    vec3_add(target, target, camera_view().position.ref());
+                    vec3_add(target, target, eye);
                 }
             }
         }
