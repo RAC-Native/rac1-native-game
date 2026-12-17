@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Regenerates the moby pass's ported VU programs: src/game/ovl/moby_vu0.cpp / moby_vu1.cpp (the exact step functions,
-# tools/codegen/vu2cpp.py) and moby_vu0_fast.cpp / moby_vu1_fast.cpp (their fast form, tools/codegen/vu2cpp_fast.py):
+# engine/tools/codegen/vu2cpp.py) and moby_vu0_fast.cpp / moby_vu1_fast.cpp (their fast form, engine/tools/codegen/vu2cpp_fast.py):
 # gen_moby_vu_fast.py [<vu0_micro.bin> <vu1_micro.bin>] [--elf ELF] [--out DIR] [--mutate latency|qready] [--debug-file ]
 # The micro memories: by default read from the boot ELF (assets/dumps/SCUS_971.99: the VIF packets that MPG them, tools/codegen/vu_micro.py,
 #), or given as files (vu0_micro.bin: the VU0 micro memory, 4 KB, dumped by the
@@ -10,11 +10,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import engine_tools  # noqa: F401 (the next ones, from engine/tools/codegen)
 import vu2cpp
 import vu2cpp_fast
 import vu_micro
 
-HEAD = '''// Ported {what} micro code, fast form (tools/codegen/gen_moby_vu_fast.py: tools/codegen/vu2cpp.py --fast): the same
+HEAD = '''// Ported {what} micro code, fast form (tools/codegen/gen_moby_vu_fast.py: engine/tools/codegen/vu2cpp.py --fast): the same
 // programs as {exact}, as basic blocks in one function, the flags kept only where a later
 // instruction (or the caller) can read them, the float ops on four lanes at once (runtime/vu/
 // vu_native_fast.h). Observably identical to the exact port and to the VU interpreter (
@@ -30,7 +31,7 @@ namespace rac1 {{
 '''
 
 
-HEAD_EXACT0 = '''// Ported VU0 micro code (tools/codegen/vu2cpp.py, instruction by instruction): the programs the
+HEAD_EXACT0 = '''// Ported VU0 micro code (engine/tools/codegen/vu2cpp.py, instruction by instruction): the programs the
 // moby pass runs beside the EE -- the skinning set (micro 0x000..0x147: the vertex program 0x000
 // of 0x1ee858, the per-vertex entries 0x111 / 0x121 / 0x12d of its second half) and the set the
 // overlay's main sends (0x190..0x1ed: the drop shadows' 0x190 / 0x192). Each runs the instruction
@@ -45,7 +46,7 @@ namespace rac1 {
 
 '''
 
-HEAD_EXACT1 = '''// Ported VU1 micro code (tools/codegen/vu2cpp.py, instruction by instruction): the moby programs the
+HEAD_EXACT1 = '''// Ported VU1 micro code (engine/tools/codegen/vu2cpp.py, instruction by instruction): the moby programs the
 // moby pass's chain starts (MPG at 0x10faa0, lhu 0x10fa90 quadwords: micro 0x000..0x507, the
 // vertex transform / lighting / clipping / GIF packet build of each moby submesh). Each step runs
 // the instruction at the pipeline's pc exactly as the VU interpreter does (runtime/vu/

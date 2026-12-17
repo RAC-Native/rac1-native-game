@@ -3082,6 +3082,7 @@ int main(int argc, char** argv) {
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
     // put back at the exit: platform.h)
     rac1::platform::process_begin();
+    hi::set_game(hi::rac1_controls());
     std::atexit(rac1::platform::process_end);
     // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
     rac1::host_fatal_handlers_install();
