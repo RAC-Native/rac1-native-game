@@ -59,7 +59,7 @@
       "generator": "none"
     },
     "eye": {
-      "generator": "none"
+      "generator": "gloss"
     },
     "mouth": {
       "generator": "none"
