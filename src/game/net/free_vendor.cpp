@@ -17,7 +17,7 @@ constexpr uint32_t kForSale = 0x0015edd0;   // the Vendor's list of the planet: 
 constexpr uint32_t kBolts = 0x0015ed98;
 constexpr int32_t kDroneDevice = 0x18;
 uint32_t rec(int32_t item) { return OV(0x001c40b0) + static_cast<uint32_t>(item) * 0x18; }  // price +0 / +4, round +8, most +0xe
-uint32_t name_of(int32_t item) { return lwu(OV(0x001c2108) + static_cast<uint32_t>(item) * 0x14); }
+uint32_t name_of(int32_t item) { return lwu(OV(0x00179ac0) + static_cast<uint32_t>(item) * 0x4c); }  // (the name on the Vendor's monitor: panel_monitor, vendor_draw.cpp)
 std::string label_of(uint32_t text) {  // (the game's text record, sub_00203ad8: a C string in EE memory)
     std::string s;
     const uint32_t a = sub_00203ad8(static_cast<int32_t>(text));

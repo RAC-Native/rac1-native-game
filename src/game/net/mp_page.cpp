@@ -1126,7 +1126,9 @@ void room_vendor_page(Overlay& o, uint32_t pressed) {
             std::snprintf(b, sizeof b, "%d/%d", r.have, r.most);
             over_line(o, 0x148, y, 1, b, colour);
         }
-        std::snprintf(b, sizeof b, "%d", r.ammo ? r.price * can : r.price);
+        // (ammo: what Cross buys; none affordable: what filling it up costs)
+        if (r.ammo && room == 0) std::snprintf(b, sizeof b, "-");
+        else std::snprintf(b, sizeof b, "%d", r.ammo ? r.price * (can > 0 ? can : room) : r.price);
         over_line(o, 0x1a0, y, 1, b, colour);
         if (i == g_vendor_sel && (pressed & 4) != 0 && can > 0) g_vendor_ask = {true, r.item, r.ammo, can};
     }
