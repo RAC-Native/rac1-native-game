@@ -26,6 +26,7 @@ constexpr uint32_t PAD = 0x0013c940;
 // gravity `g`, capped by g * (2.5, or 3.5 with the strafe aim) / speed / 2.
 // orig: 0x002c7320
 void doom_throw_velocity(uint32_t from, uint32_t target, uint32_t out, float g, float lo, float range) {
+    const float facing_yaw = advanced_throw_yaw(hero_view().rot.z);  // enhancement: the aim's heading while aiming (advanced.h)
     (void)lo;
     const uint32_t frame = ee_stack_alloc(0x40);
     const uint32_t sp = frame;
@@ -39,13 +40,13 @@ void doom_throw_velocity(uint32_t from, uint32_t target, uint32_t out, float g, 
     float yaw = atan2_f(lwc1(sp) - lwc1(from), lwc1(sp + 4) - lwc1(from + 4));
     float f1 = lwc1(sp + 4);
     (void)f1;
-    bool facing = u2f(0x3f5f66f3u) < angle_dist(hero_view().rot.z, yaw);
+    bool facing = u2f(0x3f5f66f3u) < angle_dist(facing_yaw, yaw);
     if (!facing) facing = vec2_distance(V(from), V(sp)) < u2f(0x3fc00000u);
     if (facing) {
-        yaw = hero_view().rot.z;
+        yaw = facing_yaw;
         Vec4 d{};
         d.x = cos_vu(yaw) * u2f(0x3fc00000u);
-        d.y = sin_vu(hero_view().rot.z) * u2f(0x3fc00000u);
+        d.y = sin_vu(facing_yaw) * u2f(0x3fc00000u);
         d.z = 0.0f;
         vec3_add(d, d, V(from));
         swc1(sp, d.x);
@@ -176,8 +177,9 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
             swc1(sp + 0xa0, cos_vu(f22) * f21);
             swc1(sp + 0xa4, sin_vu(f22) * f21);
             swc1(sp + 0xa8, f23);
-            vec3_add(V(sp + 0xc0), camera_view().position.ref(), V(sp + 0xa0));
-            if (segment_collide_v(camera_view().position.ref(), V(sp + 0xc0), 2, hand, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
+            const Vec4 eye = advanced_throw_eye(V(sp));  // enhancement: the camera, or beside the hand (advanced.h)
+            vec3_add(V(sp + 0xc0), eye, V(sp + 0xa0));
+            if (segment_collide_v(eye, V(sp + 0xc0), 2, hand, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
                 V(sp + 0x90) = coll_hit_point();
                 aimed = true;
                 f22 = atan2_f(lwc1(sp + 0x90) - lwc1(sp), lwc1(sp + 0x94) - lwc1(sp + 4));
@@ -186,7 +188,7 @@ void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
                 swc1(sp + 0x90, (cos_vu(f22) * f21) * u2f(0x40a00000u));
                 swc1(sp + 0x94, (sin_vu(f22) * f21) * u2f(0x40a00000u));
                 swc1(sp + 0x98, f23 * u2f(0x40a00000u));
-                vec3_add(V(sp + 0x90), V(sp + 0x90), camera_view().position.ref());
+                vec3_add(V(sp + 0x90), V(sp + 0x90), eye);
             }
         }
     } else {

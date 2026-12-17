@@ -31,6 +31,7 @@ float bomb_range() {
 // 8.5 * 0x15ed6c along the direction, vertical from the arc 0x25abf0 under gravity `g`, capped.
 // orig: 0x002c2488
 void bomb_throw_velocity_v(const Vec4& from, const Vec4& target, Vec4& out, float g, float range) {
+    const float facing_yaw = advanced_throw_yaw(hero_view().rot.z);  // enhancement: the aim's heading while aiming (advanced.h)
     Vec4 t;
     if (range < vec3_distance(from, target)) {
         vec3_sub(t, target, from);
@@ -40,13 +41,13 @@ void bomb_throw_velocity_v(const Vec4& from, const Vec4& target, Vec4& out, floa
         t = target;
     }
     float a = atan2_f(t.x - from.x, t.y - from.y);
-    bool facing = u2f(0x3f5f66f3u) < angle_dist(hero_view().rot.z, a);
+    bool facing = u2f(0x3f5f66f3u) < angle_dist(facing_yaw, a);
     if (!facing) facing = vec2_distance(from, t) < 1.5f;
     if (facing) {
-        a = hero_view().rot.z;
+        a = facing_yaw;
         Vec4 d;
         d.x = cos_vu(a) * 1.5f;
-        d.y = sin_vu(hero_view().rot.z) * 1.5f;
+        d.y = sin_vu(facing_yaw) * 1.5f;
         d.z = 0.0f;
         d.w = 0.0f;
         vec3_add(d, d, from);
@@ -275,8 +276,9 @@ void bomb_glove_update(uint32_t m) {
                 d.y = sin_vu(yaw) * reach;
                 d.z = slope;
                 Vec4 end;
-                vec3_add(end, camera_view().position.ref(), d);
-                if (segment_collide_v(camera_view().position.ref(), end, 2, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
+                const Vec4 eye = advanced_throw_eye(from);  // enhancement: the camera, or beside the hand (advanced.h)
+                vec3_add(end, eye, d);
+                if (segment_collide_v(eye, end, 2, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
                     target = coll_hit_point();
                     hit = true;
                     yaw = atan2_f(target.x - from.x, target.y - from.y);
@@ -285,7 +287,7 @@ void bomb_glove_update(uint32_t m) {
                     target.x = cos_vu(yaw) * reach * 5.0f;
                     target.y = sin_vu(yaw) * reach * 5.0f;
                     target.z = slope * 5.0f;
-                    vec3_add(target, target, camera_view().position.ref());
+                    vec3_add(target, target, eye);
                 }
             }
         } else {

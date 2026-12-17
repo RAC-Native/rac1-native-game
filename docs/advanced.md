@@ -78,7 +78,8 @@ Global preferences 17 (`grid_menus`) and 18 (`quick_tap`) use the bytes at 0xf00
 save files. 19 was `hud_accents`, removed. 20 to 24 are the Lock-Strafe Mode's (`lock_buttons`, `lock_speed`,
 `lock_up_down`, `lock_left_right`, `lock_aim_assist`; bytes 0xf0011..0xf0015), kept with the saves, shown on Controls >
 Style alone. 25 is Modern's Aim Height (`aim_height`, byte 0xf0016: 0 to 15 for +0.0 to +1.5, 16 to 20 for -0.5 to -0.1),
-kept and shown as those. Aiming's value 3 is the mode itself: a build from before it skips a value it does not know. The [menu notes](options-ui.md)
+kept and shown as those; 26 and 27 are its Aim Distance (`aim_distance`, 0xf0017: 0 to 6 for 3.0 to 6.0 by 0.5, 7 for 2.5)
+and Side Offset (`aim_side`, 0xf0018: 0 to 3 for 0.75 to 1.20 by 0.15, 4 to 8 for 0.00 to 0.60), likewise. Aiming's value 3 is the mode itself: a build from before it skips a value it does not know. The [menu notes](options-ui.md)
 cover the controls and the distinction between recent equipment and Quick Select rings.
 
 **The Language page's rows** have more values than the widget's four: each byte is a step byte with two values whose
@@ -535,13 +536,27 @@ on the strafe:
   their standing throw (state 0x23) so the camera, and with it the throw, is still on the reticle
   when the glove lets go. As in the original, leaning on a wall keeps the hand's own direction and
   the first-person view the camera's. Left as they are: the Taunter (its reach is flat: horizontal
-  distances and a horizontal cone), the Walloper (a punch), the Swingshot (it locks onto swing
+  distances and a horizontal cone), the Swingshot (it locks onto swing
   points), the Drone Device (no hand code: the drones pick their targets), the Hydrodisplacer and
   the Metal Detector (no direction).
+- **Never toward the camera** (#221). The original turns the Walloper's punch (state 0x20) and a glove's standing throw
+  (0x23) to the left stick, so with the stick pulled back both went at the camera; while aiming, `hero_lock_heading` takes
+  the aim's heading (`advanced_lock_heading`): the punch still looks for an enemy around it, the throw goes to the reticle.
+  A bomb, a decoy or an agent thrown more than 50 degrees off Ratchet's facing is thrown along that facing in the original;
+  while aiming, along the aim (`advanced_throw_yaw`), so also in the few frames he is still turning to it. The centre ray is
+  taken from the weapon on (`aim_shot`, `advanced_throw_eye`): what stands between the camera and the weapon is no target.
+
+### Aim Distance and Side Offset
+
+Modern's third and fourth rows on Controls > Style (#221), the engine's and RAC3's: how far behind Ratchet the view is, 2.5 to
+6.0 by halves (3.0), and how far over the right shoulder, 0.00 to 1.20 by 0.15 (0.75). Over the shoulder they are the view's own
+place. Centred, the view stays at the follow camera's distance, so Aim Distance moves it from there and is shown as the
+difference (-0.5 to +3.0); Side Offset is not shown, the view being in the middle. The factory values are the view as it
+was. Both ease with the aim, keep the wall test, and are each player's own.
 
 ### Aim Height
 
-Modern's third row on Controls > Style: the view up to 0.5 lower or 1.5 higher than its own height, in either view (asked for on
+Modern's last row on Controls > Style: the view up to 0.5 lower or 1.5 higher than its own height, in either view (asked for on
 rac3 PR #7). 0.0, the default, is the view as it always was. It eases in and out with the aim, over 8 frames; the wall test
 still starts from the point 1.2 above Ratchet, so a raised view stops under a ceiling. Each player has his own. The shots go
 where the reticle is, whatever the height. Tricks that lean on the camera can behave differently with Modern; Third Person
@@ -574,7 +589,8 @@ its conditions, collision and mobys (`lock_step` and around it in `advanced.cpp`
   they were) or Deadlocked's (R2 opens the Quick Select, L2 looks when he stands and crouches when he moves; the stick is
   linear). `lock_pad` gives them to the game as its own.
 - **The look** is R&C1's own first-person view: the mode is suspended in it and starts again from where it looked.
-- **The reticle and the shots** are Modern's: the screen's centre, every weapon listed above.
+- **The reticle and the shots** are Modern's: the screen's centre, every weapon listed above, in every state the mode is in force,
+  also when he is hit (0x16), where he does not strafe (#221).
 - **The aim assist** slows the stick over an enemy and keeps the reticle on it while one of the two moves; it does not pull. An enemy
   is what the Devastator's homing takes (the live targets' list 0x1aba00, flag 0x1000, class kind 5: no crates), found by the aim's
   ray, else in a 15° cone (20° Deadlocked) within 30 units (45).

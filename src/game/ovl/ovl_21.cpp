@@ -865,7 +865,15 @@ void hero_stick_speed_orig() {
 void hero_lock_heading(float range, float b, float c) {
     if (hero_view().word_a58 != 0) return;
     float yaw = hero_view().rot.z;
-    if (0.5f < hero_view().stick_tilt) {
+    const int held = advanced_lock_heading(range, yaw);  // enhancement: aiming, a punch and a throw go to the aim (advanced.h)
+    if (held == 1) {
+        hero_view().float_a5c = yaw;
+        return;
+    }
+    if (held == 2) {
+        hero_view().word_a58 = 1;
+        hero_view().word_a54 = 0;
+    } else if (0.5f < hero_view().stick_tilt) {
         hero_stick_move(0, 1.0f);
         hero_view().word_a58 = 1;
         hero_view().word_a54 = 0;
