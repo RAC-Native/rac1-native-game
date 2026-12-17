@@ -1327,9 +1327,9 @@ until reloaded. This filter cannot track the zoom of individual sprites.
 
 ### Model data files and local generation
 
-The UV-polygon mask rasteriser, procedural material library (`fur`, `leather`, `cloth`, `metal`, `rubber`,
-`pad`, `wood`, `none`), and recipe builder live in the engine (`tools/skin/detail_*.py`). This repository
-holds only the model data files under `data/detail_layers/` (text JSON only, no images) and the thin
+The UV-polygon mask rasteriser, procedural material library (`fur`, `leather`, `cloth`, `metal`, `gloss`, `rubber`,
+`pad`, `wood`, `none`), shader defaults, and recipe/materials builder live in the engine (`tools/skin/detail_*.py`).
+This repository holds only the model data files under `data/detail_layers/` (text JSON only, no images) and the thin
 command `tools/detail_layers/build_mod.py` that builds a local mod from any data file(s):
 
 - `data/detail_layers/ratchet.json` — Ratchet's default look (`14e3ea5766389479` body 256 x 256,
@@ -1342,15 +1342,22 @@ It needs Python 3 with `numpy` and `Pillow`, an engine checkout with `tools/skin
 ```sh
 python3 tools/detail_layers/build_mod.py \
   --spec data/detail_layers/ratchet.json \
+  --spec data/detail_layers/crate.json \
   --engine "$ENGINE" \
   --dump "$MODS/_dump/textures" \
   --out "$MODS/RatchetDetails" \
   --generator build-details/rac1-details
 ```
 
-Pass `--spec` more than once to combine several data files into one mod, `--scale 2` to override the scale
-(default `4`), or `--recipe-only --out <folder>` to write only the generated masks, layers and `skin.json`
-without a dump. Adding another model requires only a new JSON data file (and optional hand-painted PNG
-layers referenced by it), with no code changes. Run the synthetic tests (no game data required) via
-`ctest --test-dir build-details` (pass `-DPython3_EXECUTABLE="$(which python3)"` if CMake picks a Python
-without `numpy` and `Pillow`).
+Alongside `detail/textures/<hash>.png`, the builder writes `detail/materials/materials.json` and single-channel region
+masks `detail/materials/masks/<hash>.png` (at the detail layers' scale by default; override with `--mask-scale 1..8`).
+Those region files contain no game pixels, so they also work with `Detail layers` off (`detail_layers 0`) and can be
+built without a dump via `--materials-only --out <folder>`. Enable **Material regions** under Options > Display
+(`material_regions 1`, off by default, active with Graphics: Enhanced and Surface Detail on; see
+[Materials](materials.md#per-region-moby-materials)).
+
+Pass `--spec` more than once to combine several data files into one mod, `--scale 2` to override the layer scale
+(default `4`), or `--recipe-only --out <folder>` to write only the generated masks, layers and `skin.json` without a
+dump. Adding another model requires only a new JSON data file (and optional hand-painted PNG layers referenced by it),
+with no code changes. Run the synthetic tests (no game data required) via `ctest --test-dir build-details` (pass
+`-DPython3_EXECUTABLE="$(which python3)"` if CMake picks a Python without `numpy` and `Pillow`).
