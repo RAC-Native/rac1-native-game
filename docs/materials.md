@@ -512,6 +512,13 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
   - Smooth skinned world-space normals (`vShNorm`) are passed from the moby vertex shader so leather specular, metallic
     gleam, eye catchlights, and velvety fur rim sheen curve smoothly across low-polygon geometry without faceted edges,
     and attenuate cleanly in cast shadows and under roofs (`sm_sky`).
+  - **Texture-space micro-normals & specular anti-aliasing**: regions with `normal_strength > 0` sample four symmetric
+    neighboring luminance taps directly from `uTex` (inheriting wrap mode, array layer, and replaced-texture size) at
+    the isotropic mip level computed from explicit UV gradients (`dFdx(st), dFdy(st)` taken outside any branch), spaced
+    by at least one mip-texel and one pixel and faded with distance; regions with `normal_strength == 0` pay no extra
+    taps. Roughness is widened via normal-variance specular anti-aliasing (`rough_aa = sqrt(rough^2 + aa_var)`, combining
+    geometric normal curvature and micro-bump / sub-pixel grain variance) and feeds both the direct specular and
+    environment reflection terms, eliminating 2x2-quad highlight specks and camera-motion shimmer.
 - **Precedence with level light files**:
   1. Editor preview (`uEmis[s].w > 0`) always wins.
   2. For masked pixels (`rid > 0`), per-region shading replaces a coarse whole-texture `material moby` line, while
@@ -526,11 +533,14 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
     plus `8 KB` for the material table; `Mobys (MRP)` GPU time `+0.055–0.058 ms` at `1920 x 1080` normal distance and
     `+0.149 ms` in a `2560 x 1440` close-up.
   - All 7 Step C models loaded together (11 textures at `4x`, 11 masks at `1024 x 1024 R8`, `46/256` region entries on
-    Veldin, `43/256` on Novalis; `1920 x 1080` normal gameplay): `11.00 MB` VRAM for region masks + `8 KB` material
-    table (`+23.0 MB` for the 11 `4x` RGBA detail textures); `Mobys (MRP)` GPU avg `0.277 -> 0.360 ms` (`+0.083 ms`,
-    total GPU busy `6.53 -> 6.57 ms`, within frame noise).
+    Veldin, `43/256` on Novalis): `11.00 MB` VRAM for region masks + `8 KB` material table (`+23.0 MB` for the 11 `4x`
+    RGBA detail textures). With texture-space micro-normals and specular anti-aliasing active, `Mobys (MRP)` GPU time
+    is `0.375–0.423 ms` at `1920 x 1080` normal gameplay (`+0.01–0.02 ms` vs the earlier screen-derivative bump; total
+    GPU busy `6.57 ms`) and `1.157 ms` in a `2560 x 1440` close-up (`1.109 -> 1.157 ms`, `+0.048 ms`; total GPU busy
+    `5.73 -> 5.88 ms`).
   - With the option off, frames are byte-identical to no-mod and pre-change builds in OpenGL and Vulkan (1 player);
-    Novalis (`RAC1_GOTO=1@60`) renders identically in OpenGL and Vulkan with zero new Vulkan validation errors.
+    OpenGL ON and Vulkan ON (`RAC1_VK_VALIDATION=1`) match (`mean 0.034 / 255`, `p99 = 1 / 255`) with zero new Vulkan
+    validation errors.
 
 ## Limits
 
