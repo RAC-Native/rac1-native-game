@@ -268,4 +268,11 @@ std::filesystem::path dump_dir() {
 // orig: (none) — enhancement (texture_mods.h)
 size_t replaced_count() { return g_replaced.load(); }
 
+// orig: (none) — enhancement (texture_mods.h)
+bool is_explicit_override(uint64_t hsh) {
+    on();
+    std::scoped_lock lock(g_lock);
+    return g_pngs.contains(hsh) && !g_generated.contains(hsh);
+}
+
 }  // namespace rac1::texture_mods

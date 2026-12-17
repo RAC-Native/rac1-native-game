@@ -787,6 +787,7 @@ add_library(rac1_game STATIC
     render/mrp_title_view.cpp
     render/mrp_2d.cpp
     render/texture_mods.cpp
+    render/region_materials.cpp
     render/skins.cpp
     render/mrp_chain.cpp
     render/mrp_fx.cpp
