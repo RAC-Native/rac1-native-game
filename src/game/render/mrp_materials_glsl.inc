@@ -750,50 +750,59 @@
     "layout(std430, binding = 4) readonly buffer RacRegMatTable { vec4 uRegMat[768]; };\n"                                                               \
     "#endif\n"                                                                                                                                           \
     "/* Runtime level-coloured chrome/polished-metal environment built from live level uniforms (uSsrSky, uShKey, uShSun) and uReflCube when live.\n"    \
-    "   Uses a wide, curvature-softened horizon and warm lifted bounce in the lower hemisphere so low-polygon domes and flat panels get smooth\n"        \
-    "   broad gradients, crisp moving highlights, and clean grazing rims without wavy dark horizon stains or flat-slab cutoffs. */\n"                    \
-    "vec3 sh_chrome_env(vec3 R, float rough_aa, float geom_var, float sun_vis, float sky_open, vec3 light_bounce) {\n"                                   \
+    "   Uses a curvature-adaptive horizon (clear soft band on curved domes, slow gentle gradient on flat panels), lifted warm bounce in the lower\n"       \
+    "   hemisphere, a second soft sky reflection band for shade, and a sun spot with a broad sheen halo so polished metal gleams without stains. */\n"    \
+    "vec3 sh_chrome_env(vec3 R, float rough_aa, float curved, float sun_vis, float sky_open, vec3 light_bounce) {\n"                                     \
     "    float g = 1.0 - rough_aa;\n"                                                                                                                    \
     "    float g2 = g * g;\n"                                                                                                                            \
     "    vec3 sky_raw = uSsrSky.rgb;\n"                                                                                                                  \
     "    float sky_l = max(dot(sky_raw, vec3(0.299, 0.587, 0.114)), 0.08);\n"                                                                            \
-    "    vec3 sky = sky_raw * (clamp(sky_l, 0.34, 0.72) / sky_l);\n"                                                                                     \
-    "    vec3 key_raw = uShKey.w >= 0.0 ? uShKey.rgb * (255.0 / 128.0) : sky * 1.10;\n"                                                                  \
+    "    vec3 sky = sky_raw * (clamp(sky_l, 0.36, 0.78) / sky_l);\n"                                                                                     \
+    "    vec3 key_raw = uShKey.w >= 0.0 ? uShKey.rgb * (255.0 / 128.0) : sky * 1.15;\n"                                                                  \
     "    float key_l = max(dot(key_raw, vec3(0.299, 0.587, 0.114)), 0.08);\n"                                                                            \
-    "    vec3 key = key_raw * (clamp(key_l, 0.38, 0.88) / key_l);\n"                                                                                     \
+    "    vec3 key = key_raw * (clamp(key_l, 0.42, 0.96) / key_l);\n"                                                                                     \
     "    vec3 sun_dir = uShKey.w >= 0.0 ? normalize(uShSun) : vec3(0.3, 0.4, 0.86);\n"                                                                   \
     "    vec2 s_xy = length(sun_dir.xy) > 1e-3 ? normalize(sun_dir.xy) : vec2(1.0, 0.0);\n"                                                              \
     "    vec2 s_perp = vec2(-s_xy.y, s_xy.x);\n"                                                                                                         \
     "    float az_sun = dot(R.xy, s_xy);\n"                                                                                                              \
     "    float az_side = dot(R.xy, s_perp);\n"                                                                                                           \
-    "    /* Broad, smooth horizon transition widened further where triangle normals curve quickly or panels are nearly vertical/flat. */\n"              \
-    "    float curv_soft = clamp(smoothstep(0.0, 0.055, geom_var) * 0.55, 0.0, 0.55);\n"                                                                 \
-    "    float hw = mix(0.48, 0.92, clamp(rough_aa * 1.15 + curv_soft, 0.0, 1.0));\n"                                                                    \
+    "    /* Clear yet soft band (hw ~0.24..0.34) on curved surfaces, widening to a slow gradient on flat panels (no straight cutoffs or stains). */\n"   \
+    "    float hw = clamp(mix(0.56, 0.22, curved) + rough_aa * 0.30, 0.22, 0.86);\n"                                                                     \
     "    float above = smoothstep(-hw, hw, R.z);\n"                                                                                                      \
-    "    /* Lifted warm ground/bounce lower hemisphere (never near-black dirt); gentle sky dome above. */\n"                                             \
-    "    vec3 bounce = mix(sky * 0.62, mix(key, light_bounce, 0.45) * 0.72, 0.42);\n"                                                                    \
-    "    vec3 lower = bounce * mix(0.76, 1.02, smoothstep(-0.95, 0.15, R.z));\n"                                                                         \
-    "    vec3 upper = mix(sky * 0.88, mix(sky, key, 0.28) * 1.08, smoothstep(-0.10, 0.85, R.z));\n"                                                      \
+    "    /* Lifted warm ground/bounce belly (no black dirt) contrasted cleanly against a bright sky-dome upper band. */\n"                               \
+    "    vec3 bounce = mix(sky * 0.42, mix(key, light_bounce, 0.50) * 0.48, 0.45);\n"                                                                    \
+    "    vec3 lower = bounce * mix(0.62, 1.02, smoothstep(-0.92, 0.10, R.z));\n"                                                                         \
+    "    float sky_ribbon = exp(-pow((R.z - 0.38) / mix(0.52, 0.30, curved * g), 2.0));\n"                                                               \
+    "    vec3 upper = mix(sky * 1.04, mix(sky, key, 0.32) * 1.38, smoothstep(-0.05, 0.78, R.z));\n"                                                      \
+    "    upper += mix(sky, vec3(1.0), 0.35) * (sky_ribbon * mix(0.18, 0.48, curved * g2));\n"                                                            \
     "    float az_wave = 0.5 + 0.5 * (az_side * 0.75 + az_sun * 0.66);\n"                                                                                \
-    "    upper *= mix(0.90, 1.08, az_wave);\n"                                                                                                           \
-    "    lower *= mix(0.92, 1.06, 0.5 + 0.5 * az_sun);\n"                                                                                                \
+    "    upper *= mix(0.84, 1.16, az_wave);\n"                                                                                                           \
+    "    lower *= mix(0.88, 1.10, 0.5 + 0.5 * az_sun);\n"                                                                                                \
     "    vec3 env = mix(lower, upper, above);\n"                                                                                                         \
-    "    /* Clean reflected sun-sky highlight lobe along R (controlled like the back of a smooth dome in sun, muted in shade). */\n"                     \
+    "    /* Second soft sky reflection band for shaded curved metal so chrome stays clearly metallic in outdoor shade. */\n"                             \
+    "    float shade_w = sky_open * mix(1.0, 0.22, sun_vis);\n"                                                                                          \
+    "    vec3 shade_dir = normalize(vec3(-s_xy.x * 0.45 + s_perp.x * 0.55, -s_xy.y * 0.45 + s_perp.y * 0.55, 0.70));\n"                                  \
+    "    float r_shade = max(dot(R, shade_dir), 0.0);\n"                                                                                                 \
+    "    float shade_band = pow(r_shade, mix(3.5, 9.0, g2));\n"                                                                                          \
+    "    env += mix(sky, vec3(1.0), 0.28) * (shade_band * mix(0.24, 0.68, curved * g2) * shade_w);\n"                                                    \
+    "    /* Crisp reflected sun spot plus a broad metallic halo around it. */\n"                                                                         \
     "    if (uShKey.w >= 0.0 && uShSunK > 0.0) {\n"                                                                                                      \
     "        float r_sun = max(dot(R, sun_dir), 0.0);\n"                                                                                                 \
-    "        float lobe = pow(r_sun, mix(8.0, 48.0, g2));\n"                                                                                             \
-    "        env += key * (lobe * mix(0.18, 0.72, g2) * uShSunK * mix(0.06, 1.0, sun_vis));\n"                                                           \
+    "        float halo = pow(r_sun, mix(5.0, 14.0, g2));\n"                                                                                             \
+    "        float core = pow(r_sun, mix(24.0, 72.0, g2));\n"                                                                                            \
+    "        float s_vis = uShSunK * mix(0.08, 1.0, sun_vis);\n"                                                                                         \
+    "        env += key * ((halo * mix(0.22, 0.52, g2) + core * mix(0.28, 1.10, g2)) * s_vis);\n"                                                        \
     "    }\n"                                                                                                                                            \
     "    /* Blend live runtime level cube map softly when active, keeping its dark floor lifted to prevent patches. */\n"                                \
     "    if (uMat2[253].w > 0.5) {\n"                                                                                                                    \
     "        vec4 rc = sm_refl_cube(R, uMat2[251].x);\n"                                                                                                 \
     "        vec4 rsky = uMat2[251].y >= 0.0 ? sm_refl_sky(R, uMat2[251].y) : vec4(0.0);\n"                                                              \
     "        vec3 live_c = mix(rsky.rgb, rc.rgb, rc.a);\n"                                                                                               \
-    "        live_c = max(live_c, bounce * 0.70);\n"                                                                                                     \
+    "        live_c = max(live_c, bounce * 0.68);\n"                                                                                                     \
     "        vec3 live = mix(env, live_c, max(rc.a, rsky.a));\n"                                                                                         \
     "        env = mix(env, live, mix(0.18, 0.36, g2));\n"                                                                                               \
     "    }\n"                                                                                                                                            \
-    "    return env * mix(0.32, 1.0, sky_open);\n"                                                                                                       \
+    "    return env * mix(0.38, 1.0, sky_open);\n"                                                                                                       \
     "}\n"                                                                                                                                                \
     "vec3 sh_region_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, vec2 st, vec2 st_dx, vec2 st_dy, float tex_layer, float tex_max_lod, bool tex_valid, vec3 smooth_n, uint cmd_w) {\n" \
     "    vec3 A = clamp(tex * (255.0 / 128.0), 0.0, 1.0);\n"                                                                                             \
@@ -931,6 +940,8 @@
     "                N = normalize(N_geom - (T_uv * total_slope.x + B_uv * total_slope.y));\n"                                                           \
     "            }\n"                                                                                                                                    \
     "            float geom_var = dot(dNdx, dNdx) + dot(dNdy, dNdy);\n"                                                                                  \
+    "            float px_w = sqrt(max(0.5 * (dot(dPdx, dPdx) + dot(dPdy, dPdy)), 1e-10));\n"                                                            \
+    "            float curved = smoothstep(0.50, 2.40, sqrt(max(geom_var, 0.0)) / px_w);\n"                                                              \
     "            float aa_var = min(0.35 * geom_var, 0.18) + min(bump_var, 0.25);\n"                                                                     \
     "            float rough_aa = sqrt(clamp(rough * rough + aa_var, 0.0009, 1.0));\n"                                                                   \
     "            float ndv = max(dot(N, V), 0.0);\n"                                                                                                     \
@@ -943,8 +954,8 @@
     "            float sky_open = sm_sky(P);\n"                                                                                                          \
     "            float gloss = 1.0 - rough_aa;\n"                                                                                                        \
     "            vec3 F0 = mix(vec3(f0_val), A, metal * 0.85);\n"                                                                                        \
-    "            /* Preserve original panel brightness on metal: gentle diffuse reduction balanced by broad reflection bands and Fresnel rim. */\n"      \
-    "            float diff_atten = metal * mix(0.08, 0.22, gloss * gloss);\n"                                                                           \
+    "            /* Metallic energy split: attenuate diffuse so reflection bands read cleanly while keeping median panel luminance near original. */\n"  \
+    "            float diff_atten = metal * mix(0.20, 0.42, gloss * gloss);\n"                                                                           \
     "            vec3 out_c = lit * (1.0 - diff_atten);\n"                                                                                               \
     "            if (spec_k > 0.0) {\n"                                                                                                                  \
     "                vec3 N_spec = N;\n"                                                                                                                 \
@@ -954,24 +965,24 @@
     "                    N_spec = normalize(N - T_uv * (dot(H_b, T_uv) * aniso_k * 0.42));\n"                                                            \
     "                }\n"                                                                                                                                \
     "                out_c += sm_spec(N_spec, V, rough_aa, F0) * spec_k;\n"                                                                              \
-    "                /* Subtle zenith sky-dome catchlight for smooth metal and glass when in outdoor shade. */\n"                                        \
+    "                /* Sky-dome catchlight for smooth metal and glass when in outdoor shade. */\n"                                                      \
     "                if (gloss > 0.55) {\n"                                                                                                              \
     "                    vec3 H_sky = normalize(vec3(0.0, 0.0, 1.0) + V);\n"                                                                             \
     "                    float ndh_s = max(dot(N, H_sky), 0.0);\n"                                                                                       \
-    "                    float pw_s = clamp(mix(14.0, 120.0, gloss * gloss), 14.0, 120.0);\n"                                                            \
+    "                    float pw_s = clamp(mix(12.0, 96.0, gloss * gloss), 12.0, 96.0);\n"                                                              \
     "                    float shade_fill = sky_open * mix(1.0, 0.25, sun_vis * sun_face);\n"                                                            \
-    "                    out_c += uSsrSky.rgb * F0 * (pow(ndh_s, pw_s) * spec_k * 0.14 * shade_fill);\n"                                                  \
+    "                    out_c += uSsrSky.rgb * F0 * (pow(ndh_s, pw_s) * spec_k * 0.24 * shade_fill);\n"                                                  \
     "                }\n"                                                                                                                                \
     "            }\n"                                                                                                                                    \
     "            if (env_k > 0.0) {\n"                                                                                                                   \
     "                vec3 R = reflect(-V, N);\n"                                                                                                         \
-    "                vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, mix(5.0, 3.2, metal));\n"                                                                \
+    "                vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, mix(5.0, 3.0, metal));\n"                                                                \
     "                if (metal > 0.5) {\n"                                                                                                               \
-    "                    vec3 env = sh_chrome_env(R, rough_aa, geom_var, sun_vis, sky_open, L);\n"                                                       \
-    "                    /* Balanced reflection energy: lifts grazing edges and adds soft metallic sheen while keeping panel luminance near original. */\n" \
-    "                    float env_scale = mix(0.46, 0.72, sun_vis) * clamp(0.62 + 0.30 * light_lum, 0.52, 0.96);\n"                                     \
-    "                    float edge_boost = mix(0.72, 1.32, pow(1.0 - ndv, 2.2));\n"                                                                     \
-    "                    out_c += env * Fv * (env_k * mix(0.20, 0.40, gloss * gloss) * env_scale * edge_boost);\n"                                       \
+    "                    vec3 env = sh_chrome_env(R, rough_aa, curved, sun_vis, sky_open, L);\n"                                                         \
+    "                    /* Strong metallic reflection contrast with bright grazing Fresnel edges while keeping flat panels near original brightness. */\n" \
+    "                    float env_scale = mix(0.62, 0.92, sun_vis) * clamp(0.68 + 0.34 * light_lum, 0.58, 1.08);\n"                                     \
+    "                    float edge_boost = mix(0.78, 1.72, pow(1.0 - ndv, 2.4));\n"                                                                     \
+    "                    out_c += env * Fv * (env_k * mix(0.28, 0.58, gloss * gloss) * env_scale * edge_boost);\n"                                       \
     "                } else {\n"                                                                                                                         \
     "                    float up = clamp(R.z * mix(1.0, 4.5, gloss * gloss) + 0.5, 0.0, 1.0);\n"                                                        \
     "                    vec3 sky_col = uSsrSky.rgb;\n"                                                                                                  \
