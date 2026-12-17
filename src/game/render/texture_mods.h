@@ -47,5 +47,8 @@ bool dump_on();
 std::filesystem::path dump_dir();
 // orig: (none) — enhancement: the textures replaced so far in this run (the debug menu, the log)
 size_t replaced_count();
+// orig: (none) — enhancement: true when a user texture pack explicitly replaces this hash (mods/<pack>/textures/<hash>.png,
+// not generated detail/textures): per-region material masks skip custom full repaints whose UV layout may differ
+bool is_explicit_override(uint64_t hsh);
 
 }  // namespace rac1::texture_mods

@@ -250,6 +250,9 @@ extern int g_emissive;
 // (lit and animated: specular, wet, ripples, flow), 2 High (also the reflections from the last frame's picture and the lava's heat
 // shimmer). Only with Lighting not Original (RAC1_SURFACE_DETAIL overrides it, testing)
 extern int g_surface_detail;
+// orig: (none) — enhancement: per-region surface materials on mobys (0 off, 1 on; off by default).
+// Only active with Graphics: Enhanced and Surface Detail on (RAC1_MATERIAL_REGIONS overrides it, testing).
+extern int g_material_regions;
 // orig: (host) Options > Graphics > Grass: 0 Off (default), 1 Low (the blades as a detail relief of the ground, no geometry), 2 High
 // (also 4 very low shells) over the tfrags with the `grass` material (RAC1_GRASS); g_grass_shells > 0 the shells' count instead
 // (RAC1_GRASS_SHELLS, the debug menu), g_grass_distance how far they are drawn (units; RAC1_GRASS_DIST)

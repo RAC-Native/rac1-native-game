@@ -73,6 +73,7 @@ row changes only what the host draws, never the game's state.
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
 | Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
+| Material regions | Off, On (per-region moby shading from a [local pack](mods.md#optional-local-detail-layers), active only with Graphics: Enhanced and Surface Detail on; `material_regions` in the preferences; see [Materials](materials.md#per-region-moby-materials)) | Off |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host

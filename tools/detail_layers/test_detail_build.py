@@ -155,6 +155,12 @@ def main(argv: list[str] | None = None) -> int:
                 subprocess.run(cmd, check=True)
 
             assert json.loads((mod_a / "mod.json").read_text(encoding="utf-8"))["name"]
+            mat_json_a = mod_a / "detail" / "materials" / "materials.json"
+            mat_json_b = mod_b / "detail" / "materials" / "materials.json"
+            assert mat_json_a.is_file() and mat_json_b.is_file()
+            assert mat_json_a.read_bytes() == mat_json_b.read_bytes()
+            mat_manifest = json.loads(mat_json_a.read_text(encoding="utf-8"))
+            assert mat_manifest["version"] == 1
             for shash, exp_sz in expected_sizes.items():
                 fa = mod_a / "detail" / "textures" / f"{shash}.png"
                 fb = mod_b / "detail" / "textures" / f"{shash}.png"
@@ -162,6 +168,35 @@ def main(argv: list[str] | None = None) -> int:
                 assert fa.read_bytes() == fb.read_bytes()
                 with Image.open(fa) as im:
                     assert im.size == exp_sz
+                assert shash in mat_manifest["textures"]
+                ma = mod_a / "detail" / "materials" / mat_manifest["textures"][shash]["mask"]
+                mb = mod_b / "detail" / "materials" / mat_manifest["textures"][shash]["mask"]
+                assert ma.is_file() and ma.read_bytes() == mb.read_bytes()
+                with Image.open(ma) as mim:
+                    assert mim.size == exp_sz
+
+        # 3. Standalone --materials-only build (no dump, no rac1-details, 1x mask scale).
+        mat_only = root / "mat_only"
+        subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "build_mod.py"),
+                "--spec", str(ratchet_spec),
+                "--spec", str(crate_spec),
+                "--engine", str(engine_dir),
+                "--materials-only",
+                "--mask-scale", "1",
+                "--out", str(mat_only),
+            ],
+            check=True,
+        )
+        assert (mat_only / "mod.json").is_file()
+        assert not (mat_only / "detail" / "textures").exists()
+        mo_manifest = json.loads((mat_only / "detail" / "materials" / "materials.json").read_text(encoding="utf-8"))
+        assert len(mo_manifest["textures"]) == 4
+        for tex_hash, tex_meta in mo_manifest["textures"].items():
+            assert tex_meta["mask_size"] == tex_meta["base_size"]
+            assert (mat_only / "detail" / "materials" / tex_meta["mask"]).is_file()
 
     print("test_detail_build: all checks passed")
     return 0

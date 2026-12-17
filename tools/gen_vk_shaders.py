@@ -1619,6 +1619,7 @@ layout(location = 2) noperspective out float vFog;
 layout(location = 3) flat out uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective out vec4 vColorNoKey;
+layout(location = 5) smooth out vec3 vShNorm;
 #endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
@@ -1733,8 +1734,20 @@ void main() {
 
     if (uMode == 0) {
         gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0));
+#ifdef SH_SPLIT
+        vShNorm = vec3(0.0, 0.0, 1.0);
+        if (uShOn != 0 && uShPass == 0) {
+            vec4 cn = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(n.xyz * qn, 0.0);
+            vec3 wn = (uShInvView * vec4(cn.x / uShProj.x, cn.y / uShProj.y, -cn.w, 0.0)).xyz;
+            float wnl = length(wn);
+            if (wnl > 1e-6) vShNorm = wn / wnl;
+        }
+#endif
     } else {
         vShWorld = vec3(0.0);
+#ifdef SH_SPLIT
+        vShNorm = vec3(0.0, 0.0, 1.0);
+#endif
         gl_ClipDistance[0] = 1.0;
         float wq = p.w / uProj;
         float X1 = uFrame.x * 0.5;
@@ -1760,6 +1773,7 @@ layout(location = 2) noperspective in float vFog;
 layout(location = 3) flat in uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective in vec4 vColorNoKey;
+layout(location = 5) smooth in vec3 vShNorm;
 #endif
 layout(location = 0) out vec4 FragColor;
 void main() {
@@ -1810,8 +1824,7 @@ void main() {
         else if (tfx == 2u) { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a + c.a : c.a; }
         else { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a : c.a; }
 #ifdef SH_SPLIT
-        o.rgb = sh_emissive(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, vCmd.w & 255u);
-        o.rgb = sh_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), vCmd.w & 255u);
+        o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, vShNorm, vCmd.w);
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }

@@ -21,6 +21,7 @@
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#include <game/render/region_materials.h>
 #include <game/render/skins.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
@@ -236,6 +237,20 @@ struct Level {
     size_t vbo_cap = 0, ibo_cap = 0;
     vk::GpuBuffer vk_vbo{};
     vk::GpuBuffer vk_ibo{};
+    // Per-region surface materials (Step B of docs/skins.md): lazily prepared & uploaded when g_material_regions != 0.
+    std::vector<std::shared_ptr<const region_materials::TextureRegions>> tex_reg;
+    std::vector<uint32_t> tex_reg_packed;  // bits 8..31 ready to OR into vCmd.w (0 = none)
+    std::array<region_materials::PackedEntry, region_materials::kMaxEntries> reg_table{};
+    std::vector<std::shared_ptr<const region_materials::TextureRegions>> reg_layers;
+    uint32_t reg_used_entries = 1;
+    bool reg_cpu_dirty = false;
+    bool reg_gl_uploaded = false;
+    bool reg_vk_uploaded = false;
+    uint32_t reg_arr_w = 0, reg_arr_h = 0;
+    GLuint reg_tex = 0, reg_ssbo = 0;
+    vk::GpuImage reg_vk_tex{};
+    vk::GpuBuffer reg_vk_ssbo{};
+    uint64_t reg_gen = 0;
 };
 Level g_level;
 
@@ -841,15 +856,28 @@ void upload_buckets(Level& L, size_t first) {
     auto csm1 = [](uint32_t i) { return ((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i; };
     std::vector<uint32_t> px;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
-    // bucket of the replacement's size
+    // bucket of the replacement's size. Per-region material masks (region_materials.h) match the same original hash even when
+    // detail_layers is off.
     std::vector<std::shared_ptr<const texture_mods::Image>> rep(L.textures.size());
-    if (texture_mods::on())
+    const bool want_tex_mods = texture_mods::on();
+    const bool want_reg_mats = region_materials::has_any();
+    if (L.tex_reg.size() < L.textures.size()) L.tex_reg.resize(L.textures.size());
+    if (want_tex_mods || want_reg_mats)
         for (size_t i = first; i < L.textures.size(); ++i) {
             const mrp::Texture& t = L.textures[i];
             if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
             px.resize(static_cast<size_t>(t.width) * t.height);
             for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
-            rep[i] = texture_mods::find(t.width, t.height, px.data(), "moby");
+            if (want_tex_mods) rep[i] = texture_mods::find(t.width, t.height, px.data(), "moby");
+            if (want_reg_mats) {
+                auto tr = region_materials::find(texture_mods::hash(t.width, t.height, px.data()));
+                if (tr != nullptr) {
+                    L.tex_reg[i] = std::move(tr);
+                    L.reg_cpu_dirty = true;
+                    L.reg_gl_uploaded = false;
+                    L.reg_vk_uploaded = false;
+                }
+            }
         }
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     for (size_t i = first; i < L.textures.size(); ++i) {
@@ -913,6 +941,136 @@ void upload_buckets(Level& L, size_t first) {
     if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 }
 
+void prepare_region_table_cpu(Level& L) {
+    L.reg_cpu_dirty = false;
+    L.tex_reg_packed.assign(L.tex_reg.size(), 0u);
+    L.reg_table.fill(region_materials::PackedEntry{});
+    L.reg_layers.clear();
+    uint32_t used = 1;  // entry 0 reserved as neutral
+    std::unordered_map<uint64_t, uint32_t> by_hash;
+    for (size_t i = 0; i < L.tex_reg.size(); ++i) {
+        const auto& tr = L.tex_reg[i];
+        if (tr == nullptr || tr->max_region_id == 0) continue;
+        if (const auto it = by_hash.find(tr->hash); it != by_hash.end()) {
+            L.tex_reg_packed[i] = it->second;
+            continue;
+        }
+        if (L.reg_layers.size() >= region_materials::kMaxMaskLayers) {
+            std::fprintf(stderr, "[materials] mask array full (limit %u): skipping texture %016llx\n",
+                         region_materials::kMaxMaskLayers, static_cast<unsigned long long>(tr->hash));
+            by_hash.emplace(tr->hash, 0u);
+            continue;
+        }
+        if (used + static_cast<uint32_t>(tr->max_region_id) > region_materials::kMaxEntries) {
+            std::fprintf(stderr, "[materials] region table full (limit %u): skipping texture %016llx (needs %u entries, %u/%u used)\n",
+                         region_materials::kMaxEntries, static_cast<unsigned long long>(tr->hash),
+                         static_cast<unsigned>(tr->max_region_id), used, region_materials::kMaxEntries);
+            by_hash.emplace(tr->hash, 0u);
+            continue;
+        }
+        const uint32_t layer_plus1 = static_cast<uint32_t>(L.reg_layers.size()) + 1u;
+        const uint32_t base = used - 1u;  // rid 1..max_id map to base+1..base+max_id = used..used+max_id-1
+        for (uint32_t rid = 1; rid <= tr->max_region_id; ++rid) {
+            if (rid < tr->entries.size() && rid < tr->has_entry.size() && tr->has_entry[rid] != 0)
+                L.reg_table[base + rid] = tr->entries[rid];
+        }
+        used += static_cast<uint32_t>(tr->max_region_id);
+        L.reg_layers.push_back(tr);
+        const uint32_t packed = (static_cast<uint32_t>(tr->max_region_id) << 24) | (base << 16) | (layer_plus1 << 8);
+        by_hash.emplace(tr->hash, packed);
+        L.tex_reg_packed[i] = packed;
+    }
+    L.reg_used_entries = used;
+    L.reg_gl_uploaded = false;
+    L.reg_vk_uploaded = false;
+}
+
+void upload_region_masks_gpu(Level& L) {
+    if (L.reg_layers.empty()) return;
+    if (vk::is_active() ? L.reg_vk_uploaded : L.reg_gl_uploaded) return;
+    uint32_t aw = 1, ah = 1;
+    for (const auto& tr : L.reg_layers) {
+        aw = std::max(aw, tr->mask_w);
+        ah = std::max(ah, tr->mask_h);
+    }
+    aw = std::min(aw, 2048u);
+    ah = std::min(ah, 2048u);
+    const uint32_t layers = static_cast<uint32_t>(L.reg_layers.size());
+    std::vector<uint8_t> scaled(static_cast<size_t>(aw) * ah);
+
+    if (vk::is_active()) {
+        if (L.reg_vk_tex.image != VK_NULL_HANDLE) vk::destroy_image(L.reg_vk_tex);
+        vk::create_image(aw, ah, VK_FORMAT_R8_UNORM,
+                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT, L.reg_vk_tex, layers, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1);
+        for (uint32_t li = 0; li < layers; ++li) {
+            const auto& tr = L.reg_layers[li];
+            const uint8_t* src = tr->mask_r8.data();
+            if (tr->mask_w == aw && tr->mask_h == ah) {
+                vk::upload_image_2d(L.reg_vk_tex, src, scaled.size(), 0, 0, static_cast<int>(aw), static_cast<int>(ah), 0, li, 0);
+            } else {
+                for (uint32_t y = 0; y < ah; ++y) {
+                    const uint32_t sy = static_cast<uint32_t>((static_cast<uint64_t>(y) * tr->mask_h) / ah);
+                    const uint8_t* row = src + static_cast<size_t>(sy) * tr->mask_w;
+                    uint8_t* dst = scaled.data() + static_cast<size_t>(y) * aw;
+                    for (uint32_t x = 0; x < aw; ++x)
+                        dst[x] = row[static_cast<uint32_t>((static_cast<uint64_t>(x) * tr->mask_w) / aw)];
+                }
+                vk::upload_image_2d(L.reg_vk_tex, scaled.data(), scaled.size(), 0, 0, static_cast<int>(aw), static_cast<int>(ah), 0, li, 0);
+            }
+        }
+        vk::upload_buffer(L.reg_vk_ssbo, L.reg_table.data(), sizeof(L.reg_table), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        L.reg_vk_uploaded = true;
+    } else {
+        if (L.reg_tex != 0) glDeleteTextures(1, &L.reg_tex);
+        glGenTextures(1, &L.reg_tex);
+        rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &L.reg_tex, "MRP mobys: region masks");
+        glBindTexture(GL_TEXTURE_2D_ARRAY, L.reg_tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R8, static_cast<GLsizei>(aw), static_cast<GLsizei>(ah),
+                     static_cast<GLsizei>(layers), 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
+        for (uint32_t li = 0; li < layers; ++li) {
+            const auto& tr = L.reg_layers[li];
+            const uint8_t* src = tr->mask_r8.data();
+            if (tr->mask_w == aw && tr->mask_h == ah) {
+                glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(li), static_cast<GLsizei>(aw), static_cast<GLsizei>(ah), 1,
+                                GL_RED, GL_UNSIGNED_BYTE, src);
+            } else {
+                for (uint32_t y = 0; y < ah; ++y) {
+                    const uint32_t sy = static_cast<uint32_t>((static_cast<uint64_t>(y) * tr->mask_h) / ah);
+                    const uint8_t* row = src + static_cast<size_t>(sy) * tr->mask_w;
+                    uint8_t* dst = scaled.data() + static_cast<size_t>(y) * aw;
+                    for (uint32_t x = 0; x < aw; ++x)
+                        dst[x] = row[static_cast<uint32_t>((static_cast<uint64_t>(x) * tr->mask_w) / aw)];
+                }
+                glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(li), static_cast<GLsizei>(aw), static_cast<GLsizei>(ah), 1,
+                                GL_RED, GL_UNSIGNED_BYTE, scaled.data());
+            }
+        }
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        if (L.reg_ssbo == 0) {
+            glGenBuffers(1, &L.reg_ssbo);
+            rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.reg_ssbo, "MRP mobys: region materials");
+        }
+        glBindBuffer(kGlShaderStorageBuffer, L.reg_ssbo);
+        glBufferData(kGlShaderStorageBuffer, static_cast<GLsizeiptr>(sizeof(L.reg_table)), L.reg_table.data(), GL_STATIC_DRAW);
+        L.reg_gl_uploaded = true;
+    }
+    L.reg_arr_w = aw;
+    L.reg_arr_h = ah;
+    ++L.reg_gen;
+    const double mb = static_cast<double>(aw) * ah * layers / (1024.0 * 1024.0);
+    std::printf("[materials] uploaded %u region masks (%ux%u R8, %.2f MB) and %u/%u region entries\n",
+                layers, aw, ah, mb, L.reg_used_entries, region_materials::kMaxEntries);
+}
+
 void free_level(Level& L) {
     for (Bucket& b : L.buckets) {
         if (!vk::is_active() && b.tex != 0) glDeleteTextures(1, &b.tex);
@@ -922,9 +1080,13 @@ void free_level(Level& L) {
         if (L.vao != 0) glDeleteVertexArrays(1, &L.vao);
         if (L.vbo != 0) glDeleteBuffers(1, &L.vbo);
         if (L.ibo != 0) glDeleteBuffers(1, &L.ibo);
+        if (L.reg_tex != 0) glDeleteTextures(1, &L.reg_tex);
+        if (L.reg_ssbo != 0) glDeleteBuffers(1, &L.reg_ssbo);
     } else {
         if (L.vk_vbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_vbo);
         if (L.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_ibo);
+        if (L.reg_vk_tex.image != VK_NULL_HANDLE) vk::destroy_image(L.reg_vk_tex);
+        if (L.reg_vk_ssbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.reg_vk_ssbo);
     }
     L = Level{};
 }
@@ -1155,6 +1317,7 @@ flat out ivec4 tfXyz;
 // varyings: their interpolation unchanged)
 #ifdef SH_SPLIT
 noperspective out vec4 vColorNoKey;
+smooth out vec3 vShNorm;
 #endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
@@ -1275,8 +1438,20 @@ void main() {
 
     if (uMode == 0) {
         gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0));
+#ifdef SH_SPLIT
+        vShNorm = vec3(0.0, 0.0, 1.0);
+        if (uShOn != 0 && uShPass == 0) {
+            vec4 cn = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(n.xyz * qn, 0.0);
+            vec3 wn = (uShInvView * vec4(cn.x / uShProj.x, cn.y / uShProj.y, -cn.w, 0.0)).xyz;
+            float wnl = length(wn);
+            if (wnl > 1e-6) vShNorm = wn / wnl;
+        }
+#endif
     } else {
         vShWorld = vec3(0.0);  // the GS's frame: x = (X16 - XYOFFSET) / 16 px (the VU's 1/16 px snap), the host's depth a + b Z
+#ifdef SH_SPLIT
+        vShNorm = vec3(0.0, 0.0, 1.0);
+#endif
         // as homogeneous coordinates with w = 1 / Q = p.w / proj (x w, y w, z w all linear in p) so that the GPU
         // clips at the near plane what the VU's clipping program (0x00a) clips; behind the camera (w <= 0) no snap
         float wq = p.w / uProj;
@@ -1309,6 +1484,7 @@ noperspective in float vFog;
 flat in uvec4 vCmd;
 #ifdef SH_SPLIT
 noperspective in vec4 vColorNoKey;  // (last)
+smooth in vec3 vShNorm;
 #endif
 uniform sampler2DArray uTex;
 uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
@@ -1364,8 +1540,7 @@ void main() {
         else if (tfx == 2u) { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a + c.a : c.a; }
         else { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a : c.a; }
 #ifdef SH_SPLIT
-        o.rgb = sh_emissive(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, vCmd.w & 255u);  // (the command's fourth word)
-        o.rgb = sh_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), vCmd.w & 255u);
+        o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, vShNorm, vCmd.w);
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }
@@ -1399,9 +1574,10 @@ GLuint g_prog = 0, g_tf_prog = 0;
 // on, so that the original's program - its interpolation - stays as it was
 GLuint g_prog_split = 0;
 GLuint g_ssbo[4] = {}, g_indirect = 0, g_tf_buf = 0;
+GLuint g_reg_dummy_tex = 0, g_reg_dummy_ssbo = 0;
 GLuint g_samplers[2][16] = {};  // [mip mode][sampler bits]
 struct Loc {
-    GLint mode, proj, offset, frame, xyoff, tex, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass;
+    GLint mode, proj, offset, frame, xyoff, tex, reg_mask, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass;
     ShadowLocs sh;  // (the modern lighting, mrp_lighting.h)
 } g_loc{}, g_tf_loc{}, g_loc_split{};
 // orig: (host) the draw's program and locations swapped for the lighting's variant while it is on (restored at the scope's end)
@@ -1432,6 +1608,7 @@ Loc locs(GLuint p) {
     l.frame = glGetUniformLocation(p, "uFrame");
     l.xyoff = glGetUniformLocation(p, "uXyOff");
     l.tex = glGetUniformLocation(p, "uTex");
+    l.reg_mask = glGetUniformLocation(p, "uRegMask");
     l.tme = glGetUniformLocation(p, "uTme");
     l.ate = glGetUniformLocation(p, "uAte");
     l.atst = glGetUniformLocation(p, "uAtst");
@@ -1513,6 +1690,25 @@ bool init_gl() {
     rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &g_indirect, "MRP mobys: frame buffers");
     glGenBuffers(1, &g_tf_buf);
     rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &g_tf_buf, "MRP mobys: frame buffers");
+    {
+        uint8_t zero_px = 0;
+        glGenTextures(1, &g_reg_dummy_tex);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, g_reg_dummy_tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R8, 1, 1, 1, 0, GL_RED, GL_UNSIGNED_BYTE, &zero_px);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        std::array<region_materials::PackedEntry, region_materials::kMaxEntries> zero_tbl{};
+        glGenBuffers(1, &g_reg_dummy_ssbo);
+        glBindBuffer(kGlShaderStorageBuffer, g_reg_dummy_ssbo);
+        glBufferData(kGlShaderStorageBuffer, static_cast<GLsizeiptr>(sizeof(zero_tbl)), zero_tbl.data(), GL_STATIC_DRAW);
+    }
     float aniso = 1.0f;
     glGetFloatv(kGlMaxAnisotropy, &aniso);
     for (int mm = 0; mm < 2; ++mm)
@@ -1584,6 +1780,8 @@ struct MobyVkState {
     vk::RingAlloc cmds_alloc{};
     vk::RingAlloc normals_alloc{};
     vk::RingAlloc indirect_alloc{};
+    vk::GpuImage reg_dummy_tex{};
+    vk::GpuBuffer reg_dummy_ssbo{};
 } g_vk_moby;
 
 void moby_vk_shutdown() {
@@ -1593,8 +1791,14 @@ void moby_vk_shutdown() {
     }
     if (g_level.vk_vbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_vbo);
     if (g_level.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_ibo);
+    if (g_level.reg_vk_tex.image != VK_NULL_HANDLE) vk::destroy_image_now(g_level.reg_vk_tex);
+    if (g_level.reg_vk_ssbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.reg_vk_ssbo);
+    g_level.reg_vk_uploaded = false;
     g_level.vk_loaded = false;
     if (g_level.id >= 0 && !g_level.gl_loaded) g_level.id = -1;
+
+    if (g_vk_moby.reg_dummy_tex.image != VK_NULL_HANDLE) vk::destroy_image_now(g_vk_moby.reg_dummy_tex);
+    if (g_vk_moby.reg_dummy_ssbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_vk_moby.reg_dummy_ssbo);
 
     for (auto& [k, p] : g_vk_moby.pipes) {
         if (p != VK_NULL_HANDLE) vkDestroyPipeline(dev, p, nullptr);
@@ -1620,7 +1824,7 @@ bool init_vk() {
         g_vk_moby.shutdown_reg = true;
     }
 
-    VkDescriptorSetLayoutBinding bindings[5]{};
+    VkDescriptorSetLayoutBinding bindings[7]{};
     for (uint32_t i = 0; i < 4; ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -1631,10 +1835,18 @@ bool init_vk() {
     bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[4].descriptorCount = 1;
     bindings[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[5].binding = 5;
+    bindings[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[5].descriptorCount = 1;
+    bindings[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[6].binding = 6;
+    bindings[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    bindings[6].descriptorCount = 1;
+    bindings[6].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
     VkDescriptorSetLayoutCreateInfo dslci{};
     dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 5;
+    dslci.bindingCount = 7;
     dslci.pBindings = bindings;
     vkCreateDescriptorSetLayout(dev, &dslci, nullptr, &g_vk_moby.set_layout);
 
@@ -1659,6 +1871,15 @@ bool init_vk() {
     g_vk_moby.fs = vk::create_shader_module(vk::shaders::kMrpMobyFs, sizeof(vk::shaders::kMrpMobyFs));
     g_vk_moby.split_vs = vk::create_shader_module(vk::shaders::kMrpMobySplitVs, sizeof(vk::shaders::kMrpMobySplitVs));
     g_vk_moby.split_fs = vk::create_shader_module(vk::shaders::kMrpMobySplitFs, sizeof(vk::shaders::kMrpMobySplitFs));
+    {
+        vk::create_image(1, 1, VK_FORMAT_R8_UNORM,
+                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT, g_vk_moby.reg_dummy_tex, 1, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1);
+        uint8_t zero_px = 0;
+        vk::upload_image_2d(g_vk_moby.reg_dummy_tex, &zero_px, 1, 0, 0, 1, 1, 0, 0, 0);
+        std::array<region_materials::PackedEntry, region_materials::kMaxEntries> zero_tbl{};
+        vk::upload_buffer(g_vk_moby.reg_dummy_ssbo, zero_tbl.data(), sizeof(zero_tbl), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    }
     g_vk_moby.inited = true;
     return true;
 }
@@ -1719,17 +1940,19 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
     // (the frame's sets kept by what they bind - the texture array, the sampler, the frame's buffers -: a batch binding the same
     // as one before, the casters' passes' too, reuses its set; the transient pools are reset at each frame's start, the cache with them)
     static uint64_t cache_frame = ~0ull;
-    static std::map<std::array<uint64_t, 10>, VkDescriptorSet> cache;
+    static std::map<std::array<uint64_t, 11>, VkDescriptorSet> cache;
     if (cache_frame != vk::frame_number()) {
         cache_frame = vk::frame_number();
         cache.clear();
     }
     const vk::RingAlloc* rb[4] = {&g_vk_moby.joints_alloc, &g_vk_moby.parts_alloc, &g_vk_moby.cmds_alloc, &g_vk_moby.normals_alloc};
-    std::array<uint64_t, 10> key = {static_cast<uint64_t>(static_cast<int64_t>(bucket)), (sampler_bits & 15u) | (static_cast<uint64_t>(mm) << 8)};
+    const bool use_reg = g_level.reg_vk_uploaded && g_level.reg_vk_tex.view != VK_NULL_HANDLE && g_level.reg_vk_ssbo.buffer != VK_NULL_HANDLE;
+    std::array<uint64_t, 11> key = {static_cast<uint64_t>(static_cast<int64_t>(bucket)), (sampler_bits & 15u) | (static_cast<uint64_t>(mm) << 8)};
     for (int i = 0; i < 4; ++i) {
         key[static_cast<size_t>(2 + i * 2)] = reinterpret_cast<uint64_t>(rb[i]->buffer);
         key[static_cast<size_t>(3 + i * 2)] = rb[i]->offset;
     }
+    key[10] = use_reg ? g_level.reg_gen : 0ull;
     VkDescriptorSet& cached = cache[key];
     if (cached != VK_NULL_HANDLE) {
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_moby.pipe_layout, 0, 1, &cached, 0, nullptr);
@@ -1760,7 +1983,18 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
     }
     iinfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-    VkWriteDescriptorSet writes[5]{};
+    VkDescriptorImageInfo rinfo{};
+    rinfo.sampler = vk::get_sampler(VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_REPEAT,
+                                    false, VK_COMPARE_OP_ALWAYS, 1.0f, VK_SAMPLER_MIPMAP_MODE_NEAREST, 0.0f);
+    rinfo.imageView = use_reg ? g_level.reg_vk_tex.view : g_vk_moby.reg_dummy_tex.view;
+    rinfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkDescriptorBufferInfo rbuf{};
+    rbuf.buffer = use_reg ? g_level.reg_vk_ssbo.buffer : g_vk_moby.reg_dummy_ssbo.buffer;
+    rbuf.offset = 0;
+    rbuf.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet writes[7]{};
     for (uint32_t i = 0; i < 4; ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = set;
@@ -1775,7 +2009,19 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
     writes[4].descriptorCount = 1;
     writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     writes[4].pImageInfo = &iinfo;
-    vkUpdateDescriptorSets(vk::device(), 5, writes, 0, nullptr);
+    writes[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[5].dstSet = set;
+    writes[5].dstBinding = 5;
+    writes[5].descriptorCount = 1;
+    writes[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[5].pImageInfo = &rinfo;
+    writes[6].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[6].dstSet = set;
+    writes[6].dstBinding = 6;
+    writes[6].descriptorCount = 1;
+    writes[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    writes[6].pBufferInfo = &rbuf;
+    vkUpdateDescriptorSets(vk::device(), 7, writes, 0, nullptr);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_moby.pipe_layout, 0, 1, &set, 0, nullptr);
 }
 
@@ -2208,6 +2454,8 @@ void build_frame() {
     F.built = true;
     moby_emissive_refresh();
     const bool emis = !g_memis.slot.empty() && g_modern_shadows != 0;  // (RAC1_EMISSIVE=0: the shaders ignore the emissive slots, uEmis[0])
+    const bool reg_on = g_modern_shadows != 0 && g_surface_detail != 0 && g_material_regions != 0 && !F.menu && !F.title;
+    if (reg_on && g_level.reg_cpu_dirty) prepare_region_table_cpu(g_level);
     F.parts.clear();
     F.part_pos.clear();
     F.part_rad.clear();
@@ -2469,6 +2717,15 @@ void build_frame() {
                 // packets drawn before (the kick program's A+D comes after its first vertices, e.g. Ratchet's packet 1)
                 PrimInfo pi = cur_tex;
                 if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) pi = pg.prims[static_cast<size_t>(run.prim)];
+                uint32_t reg_packed = 0;
+                if (reg_on && !g_level.tex_reg_packed.empty() && pi.bucket >= 0 && static_cast<size_t>(pi.bucket) < g_level.buckets.size()) {
+                    const Bucket& tb = g_level.buckets[static_cast<size_t>(pi.bucket)];
+                    if (pi.layer < tb.textures.size()) {
+                        const int ti = tb.textures[pi.layer];
+                        if (ti >= 0 && static_cast<size_t>(ti) < g_level.tex_reg_packed.size())
+                            reg_packed = g_level.tex_reg_packed[static_cast<size_t>(ti)];
+                    }
+                }
                 skin_swap(skin_slot, pi);
                 const uint32_t ci = static_cast<uint32_t>(F.cmds.size() / 4);
                 uint32_t word = pi.word;
@@ -2477,9 +2734,10 @@ void build_frame() {
                 static const bool mark_mip0 = std::getenv("RAC1_MRP_MIP0") != nullptr;
                 if (mark_mip0 && pi.game_texture >= 0 && lh(OV(0x00199e80) + 4 * static_cast<uint32_t>(pi.game_texture)) == 0) word |= 1u << 25;
                 if (mark_mip0 && pi.game_texture >= 0 && lh(OV(0x00199e80) + 4 * static_cast<uint32_t>(pi.game_texture) + 2) == 0) word |= 1u << 26;
-                uint32_t slot = 0;  // (an emissive surface's or a material's slot: the command's fourth word)
+                uint32_t slot = 0;  // (bits 0..7: emissive / material slot; bits 8..31: per-region material mask & table slice)
                 if (emis && pi.local >= 0)
                     if (const auto es = g_memis.slot.find(emis_key(m.class_id, pi.local)); es != g_memis.slot.end()) slot = es->second;
+                slot |= reg_packed;
                 F.cmds.insert(F.cmds.end(), {part_index, word, pi.layer, slot});
                 Key key;
                 key.bucket = pi.bucket;
@@ -2586,6 +2844,8 @@ void upload_frame() {
     Level& L = g_level;
 
     if (vk::is_active()) {
+        if (g_modern_shadows != 0 && g_surface_detail != 0 && g_material_regions != 0 && !L.reg_layers.empty())
+            upload_region_masks_gpu(L);
         if (L.vk_dirty || L.vk_vbo.buffer == VK_NULL_HANDLE || L.vk_ibo.buffer == VK_NULL_HANDLE) {
             GpuVertex dummy_v{};
             uint32_t dummy_i = 0;
@@ -2613,6 +2873,8 @@ void upload_frame() {
         return;
     }
 
+    if (g_modern_shadows != 0 && g_surface_detail != 0 && g_material_regions != 0 && !L.reg_layers.empty())
+        upload_region_masks_gpu(L);
     if (L.dirty) {
         glBindVertexArray(L.vao);
         glBindBuffer(GL_ARRAY_BUFFER, L.vbo);
@@ -2903,12 +3165,19 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
     Frame& F = g_frame;
     // (the frame's storage buffers bound again: uploaded at its prepare, the world's draw may have bound its own since)
     for (int i = 0; i < 4; ++i) glBindBufferBase(kGlShaderStorageBuffer, static_cast<GLuint>(i), g_ssbo[i]);
+    glBindBufferBase(kGlShaderStorageBuffer, 4, g_level.reg_gl_uploaded && g_level.reg_ssbo != 0 ? g_level.reg_ssbo : g_reg_dummy_ssbo);
     glUseProgram(g_prog);
     glBindVertexArray(g_level.vao);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_level.ibo);
     glBindBuffer(kGlDrawIndirectBuffer, g_indirect);
     set_common_uniforms(g_loc, win_w, win_h, vp);
     glUniform1i(g_loc.tex, 0);
+    if (g_loc.reg_mask >= 0) {
+        glUniform1i(g_loc.reg_mask, 1);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, g_level.reg_gl_uploaded && g_level.reg_tex != 0 ? g_level.reg_tex : g_reg_dummy_tex);
+        glBindSampler(1, 0);
+    }
     glUniform1i(g_loc.mip, g_mrp_moby_mip);
     glUniform1i(g_loc.shade, g_render_shade);
     glUniform1i(g_loc.pass, 0);
