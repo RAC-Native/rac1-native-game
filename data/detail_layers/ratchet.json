@@ -58,6 +58,24 @@
     "pad": {
       "generator": "none"
     },
+    "rubber": {
+      "generator": "rubber",
+      "params": {
+        "grain_size": 4.2,
+        "contrast": 24.0,
+        "opacity": 0.28,
+        "tread_period": 0.0,
+        "edge_fade_px": 3.0
+      },
+      "shader": {
+        "roughness": 0.62,
+        "specular": 0.34,
+        "f0": 0.04,
+        "metallic": 0.0,
+        "env_strength": 0.12,
+        "normal_strength": 0.10
+      }
+    },
     "eye": {
       "generator": "gloss"
     },
@@ -373,7 +391,8 @@
       "filter": "bilinear",
       "pad_uv": 0.008,
       "regions": [
-        { "id": 2, "name": "cloth", "material": "cloth" }
+        { "id": 2, "name": "cloth", "material": "cloth" },
+        { "id": 8, "name": "rubber", "material": "rubber" }
       ],
       "shapes": [
         {
@@ -386,6 +405,15 @@
             [0.418, 0.916], [0.389, 0.865], [0.279, 0.859], [0.262, 0.795],
             [0.227, 0.771], [0.170, 0.785], [0.148, 0.859], [0.016, 0.859],
             [0.016, 0.068], [0.383, 0.068]
+          ]
+        },
+        {
+          "name": "knee_pads",
+          "region": "rubber",
+          "params": { "flow_deg": 0.0, "grain_size": 4.0, "contrast": 26.0, "opacity": 0.30, "edge_fade_px": 3.0 },
+          "polygon": [
+            [0.595, 0.115], [0.775, 0.115], [0.795, 0.135], [0.795, 0.365],
+            [0.775, 0.385], [0.595, 0.385], [0.575, 0.365], [0.575, 0.135]
           ]
         },
         {

@@ -1,0 +1,106 @@
+{
+  "name": "Stronger Material Response",
+  "description": "Optional stronger per-region shader preset for clearer material separation at normal gameplay distance while staying cartoon-faithful (pass via --shader-preset; default values remain unchanged).",
+  "materials": {
+    "fur": {
+      "roughness": 0.88,
+      "specular": 0.04,
+      "f0": 0.02,
+      "metallic": 0.0,
+      "rim_sheen": 0.92,
+      "rim_power": 2.15,
+      "env_strength": 0.0,
+      "normal_strength": 0.0
+    },
+    "leather": {
+      "roughness": 0.36,
+      "specular": 1.70,
+      "f0": 0.075,
+      "metallic": 0.0,
+      "rim_sheen": 0.0,
+      "rim_power": 3.2,
+      "env_strength": 0.78,
+      "normal_strength": 0.20
+    },
+    "cloth": {
+      "roughness": 0.96,
+      "specular": 0.0,
+      "f0": 0.02,
+      "metallic": 0.0,
+      "rim_sheen": 0.10,
+      "rim_power": 3.8,
+      "env_strength": 0.0,
+      "normal_strength": 0.0
+    },
+    "metal": {
+      "roughness": 0.24,
+      "specular": 1.55,
+      "f0": 0.04,
+      "metallic": 0.92,
+      "rim_sheen": 0.0,
+      "rim_power": 3.0,
+      "env_strength": 1.35,
+      "normal_strength": 0.06
+    },
+    "painted_metal": {
+      "roughness": 0.38,
+      "specular": 1.35,
+      "f0": 0.065,
+      "metallic": 0.44,
+      "rim_sheen": 0.0,
+      "rim_power": 3.0,
+      "env_strength": 0.62,
+      "normal_strength": 0.05
+    },
+    "gloss": {
+      "roughness": 0.13,
+      "specular": 1.85,
+      "f0": 0.09,
+      "metallic": 0.0,
+      "rim_sheen": 0.0,
+      "rim_power": 3.0,
+      "env_strength": 1.20,
+      "normal_strength": 0.0
+    },
+    "rubber": {
+      "roughness": 0.74,
+      "specular": 0.24,
+      "f0": 0.04,
+      "metallic": 0.0,
+      "rim_sheen": 0.0,
+      "rim_power": 3.0,
+      "env_strength": 0.08,
+      "normal_strength": 0.08
+    },
+    "pad": {
+      "roughness": 0.86,
+      "specular": 0.08,
+      "f0": 0.03,
+      "metallic": 0.0,
+      "rim_sheen": 0.0,
+      "rim_power": 3.0,
+      "env_strength": 0.0,
+      "normal_strength": 0.0
+    },
+    "wood": {
+      "roughness": 0.78,
+      "specular": 0.20,
+      "f0": 0.04,
+      "metallic": 0.0,
+      "rim_sheen": 0.0,
+      "rim_power": 3.0,
+      "env_strength": 0.05,
+      "normal_strength": 0.16
+    },
+    "hide": {
+      "roughness": 0.56,
+      "specular": 0.58,
+      "f0": 0.045,
+      "metallic": 0.0,
+      "rim_sheen": 0.14,
+      "rim_power": 3.0,
+      "env_strength": 0.18,
+      "normal_strength": 0.18
+    }
+  }
+}
