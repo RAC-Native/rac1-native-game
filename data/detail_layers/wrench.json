@@ -129,42 +129,8 @@
           "pos": [0.478, 0.492],
           "radius": 0.044,
           "slot_deg": 28.0,
-          "depth": 0.72,
-          "color_opacity": 0.24
-        },
-        {
-          "name": "hub_housing_bezel",
-          "kind": "panel_edge",
-          "rect": [0.562, 0.335, 0.736, 0.468],
-          "corner_radius": 0.022,
-          "width": 0.009,
-          "depth": 0.58,
-          "color_opacity": 0.18
-        },
-        {
-          "name": "guard_hex_bolt",
-          "kind": "bolt",
-          "pos": [0.836, 0.696],
-          "radius": 0.036,
-          "sides": 6,
           "depth": 0.78,
-          "color_opacity": 0.22
-        },
-        {
-          "name": "guard_side_rivet",
-          "kind": "rivet",
-          "pos": [0.912, 0.566],
-          "radius": 0.030,
-          "depth": 0.72,
-          "color_opacity": 0.18
-        },
-        {
-          "name": "jaw_outer_seam",
-          "kind": "seam",
-          "points": [[0.305, 0.172], [0.712, 0.172]],
-          "width": 0.006,
-          "depth": -0.52,
-          "color_opacity": 0.16
+          "color_opacity": 0.26
         }
       ]
     }

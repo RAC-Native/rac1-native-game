@@ -102,6 +102,18 @@
     "eye": {
       "generator": "gloss"
     },
+    "gem": {
+      "generator": "gloss",
+      "shader": {
+        "roughness": 0.10,
+        "specular": 1.75,
+        "f0": 0.08,
+        "metallic": 0.0,
+        "env_strength": 0.85,
+        "normal_strength": 0.0,
+        "height_strength": 0.90
+      }
+    },
     "teeth": {
       "generator": "none",
       "shader": {
@@ -134,7 +146,8 @@
         { "id": 6, "name": "eye", "material": "eye" },
         { "id": 7, "name": "mouth", "material": "mouth" },
         { "id": 9, "name": "muzzle_fur", "material": "muzzle_fur" },
-        { "id": 10, "name": "teeth", "material": "teeth" }
+        { "id": 10, "name": "teeth", "material": "teeth" },
+        { "id": 11, "name": "gem", "material": "gem" }
       ],
       "shapes": [
         {
@@ -374,6 +387,13 @@
           ]
         },
         {
+          "name": "buckle_front_gem",
+          "region": "gem",
+          "polygon": [
+            [0.010, 0.104], [0.029, 0.104], [0.010, 0.077]
+          ]
+        },
+        {
           "name": "buckle_back",
           "region": "metal",
           "polygon": [
@@ -571,19 +591,30 @@
           "name": "buckle_front_bezel",
           "kind": "bezel",
           "region": "metal",
-          "points": [[0.047, 0.064], [0.016, 0.064], [0.016, 0.114], [0.047, 0.114]],
-          "width": 0.005,
-          "depth": 0.72,
+          "closed": false,
+          "points": [[0.011, 0.115], [0.044, 0.115], [0.044, 0.064], [0.011, 0.064]],
+          "width": 0.0040,
+          "depth": 0.65,
           "color_opacity": 0.18
+        },
+        {
+          "name": "buckle_gem_bezel",
+          "kind": "groove",
+          "closed": false,
+          "points": [[0.011, 0.104], [0.029, 0.104], [0.011, 0.077]],
+          "width": 0.0026,
+          "depth": -0.58,
+          "color_opacity": 0.22
         },
         {
           "name": "buckle_back_bezel",
           "kind": "bezel",
           "region": "metal",
-          "points": [[0.920, 0.584], [0.916, 0.612], [0.888, 0.628], [0.860, 0.610]],
-          "width": 0.005,
-          "depth": 0.72,
-          "color_opacity": 0.20
+          "closed": false,
+          "points": [[0.922, 0.580], [0.916, 0.612], [0.888, 0.628]],
+          "width": 0.0042,
+          "depth": 0.65,
+          "color_opacity": 0.18
         }
       ]
     },

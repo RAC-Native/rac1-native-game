@@ -66,14 +66,6 @@
       ],
       "features": [
         {
-          "name": "strut_rivets",
-          "kind": "rivet",
-          "positions": [[0.085, 0.060], [0.085, 0.280], [0.085, 0.510]],
-          "radius": 0.014,
-          "depth": 0.72,
-          "color_opacity": 0.18
-        },
-        {
           "name": "enamel_panel_bezel",
           "kind": "panel_edge",
           "rect": [0.665, 0.398, 0.958, 0.955],
