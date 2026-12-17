@@ -1382,13 +1382,12 @@ python3 tools/detail_layers/extract_uv.py \
 ```
 
 Alongside `detail/textures/<hash>.png`, the builder writes `detail/materials/materials.json`, single-channel region
-masks `detail/materials/masks/<hash>.png`, and RGBA8 auxiliary maps `detail/materials/aux/<hash>.png` (drawn-feature
-height, anisotropic flow direction, and soft region-border flags, at the detail layers' scale by default; override with
-`--mask-scale 1..8`). Those region files contain no game pixels, so they also work with `Detail layers` off
-(`detail_layers 0`) and can be built without a dump via `--materials-only --out <folder>`. Enable **Material regions**
-under Options > Display (`material_regions 1`, off by default, active with Graphics: Enhanced and Surface Detail on;
-optional short fur-shells prototype behind `RAC1_FUR_SHELLS=1..4`, default `0`; see
-[Materials](materials.md#per-region-moby-materials)).
+masks `detail/materials/masks/<hash>.png`, and compact 2-channel `LA` auxiliary maps `detail/materials/aux/<hash>.png`
+(uploaded as `RG8` on the GPU: drawn-feature / fur-root height and soft region-border flags, at the detail layers' scale
+by default; override with `--mask-scale 1..8`). Those region files contain no game pixels, so they also work with
+`Detail layers` off (`detail_layers 0`) and can be built without a dump via `--materials-only --out <folder>`. Enable
+**Material regions** under Options > Display (`material_regions 1`, off by default, active with Graphics: Enhanced and
+Surface Detail on; see [Materials](materials.md#per-region-moby-materials)).
 
 Pass `--spec` more than once to combine several data files into one mod, `--shader-preset <file.json>` to try an
 alternate shader preset, `--scale 2` to override the layer scale (default `4`), or `--recipe-only --out <folder>` to

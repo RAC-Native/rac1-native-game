@@ -503,32 +503,30 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
 - **How it is drawn** (`src/game/render/region_materials.{h,cpp}`, `mrp_moby_renderer.cpp`, `mrp_materials_glsl.inc`,
   `tools/gen_vk_shaders.py`):
   - Active masks are packed into one single-channel `R8_UNORM` nearest `sampler2DArray` (`uRegMask`: OpenGL unit 1,
-    Vulkan set 0 binding 5) with no mipmaps, paired with an optional mipmapped `RGBA8_UNORM` auxiliary array (`uRegAux`:
-    OpenGL unit 2, Vulkan set 0 binding 7, up to 6 mip levels packing `R` = signed drawn-feature / fur-root height,
-    `G/B` = anisotropic flow `cos/sin`, `A` = region interior flag `0` within 2 texels of a region border) and a 12 KB
-    `std430` table (`RacRegMatTable`, `vec4 uRegMat[768]`, 48 bytes per entry for up to 256 region entries: OpenGL
-    binding 4, Vulkan set 0 binding 6). All three are allocated lazily only when the option is on.
+    Vulkan set 0 binding 5) with no mipmaps, paired with an optional mipmapped `RG8_UNORM` auxiliary array (`uRegAux`:
+    OpenGL unit 2, Vulkan set 0 binding 7, up to 6 mip levels packing `R` = signed drawn-feature / fur-root height and
+    `G` = region interior flag `0` within 2 texels of a region border) and a 12 KB `std430` table (`RacRegMatTable`,
+    `vec4 uRegMat[768]`, 48 bytes per entry for up to 256 region entries: OpenGL binding 4, Vulkan set 0 binding 6).
+    All three are allocated lazily only when the option is on.
   - Each moby draw command's `vCmd.w` keeps the level light file's slot in bits `0..7` and packs `mask_layer + 1`
     (bits `8..15`), `table_base` (bits `16..23`), and `max_region_id` (bits `24..31`). The loader enforces the 256-entry
     and 255-layer caps cleanly with an error log, and the shader bounds-checks `rid != 0u && rid <= max_id && idx < 256u`.
-  - **Soft region borders**: whenever `aux.a < 0.99` (pixels within 2 mask texels of a region boundary), the shader
+  - **Soft region borders**: whenever `aux.g < 0.99` (pixels within 2 mask texels of a region boundary), the shader
     performs a 2x2 bilinear blend of the four neighbouring texels' shader parameters (`p0, p1, p2`), eliminating crisp
     1-texel stair-steps where curved materials meet without adding overhead in region interiors.
   - Smooth skinned world-space normals (`vShNorm`) are passed from the moby vertex shader so leather specular, metallic
     gleam, eye catchlights, and velvety fur shading curve smoothly across low-polygon geometry without faceted edges,
     and attenuate cleanly in cast shadows and under roofs (`sm_sky`).
   - **Polished and brushed metal** (`sh_chrome_env`): `polished_metal` leaves the original upscaled texture colour
-    untouched (no added grey grain or streaks) and relies on smooth moving environment bands computed from the live
-    sky/sun/ground/bounce colours (blending the live reflection cube map `uReflCube` when active; no baked per-level
-    reflection textures) plus a filmic highlight shoulder so curved chrome stays bright and readable in both direct sun
-    and full shade without clipping to flat white. Brushed `metal` adds anisotropic specular stretch along the authored
-    flow direction in `aux.gb`.
+    untouched (no added grey grain or streaks) and uses a wide, curvature-softened horizon with a warm bounce-lifted
+    lower hemisphere computed from live level uniforms (blending the live reflection cube map `uReflCube` softly when
+    active; zero baked reflection textures), preserving original panel brightness while adding clean moving highlights,
+    grazing Fresnel rims, and smooth broad gradients without dark horizon stains or flat-slab cutoffs. Brushed `metal`
+    adds anisotropic specular stretch in shine rather than colour.
   - **Dedicated general fur shader** (`fur_weight > 0`): applies (1) soft wrapped diffuse light (`wrap_light`), (2)
     subtle root darkening from the fine fur-root height channel in `aux.r` when viewed straight-on, (3) continuous
     surface-aligned Kajiya-Kay anisotropic sheen (`aniso_strength`, widened by specular AA and free of UV/mirror seam
-    jumps), and (4) a soft scattered outline rim in both direct sun and outdoor shade. An opt-in prototype for short
-    extruded fur shells is available via `RAC1_FUR_SHELLS=1..4` (off by default, `0` cost when `0`, draws only on
-    opaque batches that carry at least one `fur` region).
+    jumps), and (4) a soft scattered outline rim in both direct sun and outdoor shade.
   - **Drawn-feature height normals, micro-normals & specular anti-aliasing**: regions with `height_strength > 0` sample
     symmetric central differences from the mipmapped `aux.r` height channel (for crisp vector seams, panel edges, bezels,
     rivets, grooves, and stitching without pixelated texture noise); regions with `normal_strength > 0` additionally
@@ -545,16 +543,18 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
 - **Manifest parsing & safety**: `region_materials.cpp` parses floating-point shader values with `std::from_chars`
   (strict RFC 8259 JSON number grammar, independent of the process locale) and confines every `"mask"` and `"aux"` path
   strictly inside its mod's `materials/` folder (refusing empty paths, absolute paths, drive prefixes, and `..` segments).
-- **Cost (Radeon 890M, OpenGL, all 7 models loaded: 11 masked textures at 4x, 50/256 region entries)**:
-  - **VRAM**: region masks (`1024 x 1024 R8`, 1 mip) = `11.00 MB` (`10.00 MB` on Novalis with 10 masks); auxiliary
-    height/flow/border maps (`1024 x 1024 RGBA8`, 6 mips) = `58.65 MB` (`53.32 MB` on Novalis); `RacRegMatTable` SSBO =
-    `12 KB`.
+- **Cost (Radeon 890M, OpenGL, all 7 models loaded: 11 masked textures at 4x, 51/256 region entries on Veldin, 48/256 on Novalis/Orxon)**:
+  - **VRAM**: region masks (`1024 x 1024 R8`, 1 mip) = `11.00 MB` (`10.00 MB` on Novalis/Orxon with 10 masks); auxiliary
+    height/border maps (`1024 x 1024 RG8`, 6 mips) = `29.32 MB` (`26.66 MB` on Novalis/Orxon — halved from `58.65 MB`
+    `RGBA8` with full height and border sharpness); `RacRegMatTable` SSBO = `12 KB`.
   - **GPU time (`Mobys (MRP)`, steady-state `RAC1_PROFILER_DUMP=120`)**:
-    - `1920 x 1080` normal gameplay (Veldin): `OFF 0.244 ms` -> `no-aux (metal + fur) 0.348 ms` -> `no-fur (metal + height) 0.428 ms` (`+0.080 ms` for height channel) -> `full (metal + fur + height, shells=0) 0.439 ms` (`+0.011 ms` for fur shader; `+0.016–0.064 ms` over Step C2 `0.375–0.423 ms`, well within the `+0.3 ms` budget) -> `RAC1_FUR_SHELLS=3` prototype `0.602 ms` (`+0.163 ms`). Orxon Clank `1080p`: `0.241 ms`.
-    - `2560 x 1440` close-up (Veldin Ratchet near): `OFF 0.920 ms` -> `full (shells=0) 1.405 ms` -> `RAC1_FUR_SHELLS=3` prototype `2.468 ms` (`+1.06 ms`, why shells remain opt-in and off by default). Orxon Clank `1440p` close-up: `0.311–0.388 ms`.
+    - `1920 x 1080` normal gameplay (Veldin): `OFF 0.244 ms` -> `Step C4 full 0.449–0.488 ms` (`+0.026–0.065 ms` over
+      Step C2 `0.375–0.423 ms`, well within the `+0.3 ms` budget). Orxon Clank `1080p`: `0.223–0.228 ms`.
+    - `2560 x 1440` close-up: Veldin Ratchet near `1.334–1.362 ms`; Orxon Clank front `0.280–0.290 ms`; Novalis Clank
+      shade `1.095–1.097 ms`.
   - **Determinism & parity**: with the option off, frames are byte-identical to `bin/rac1-dev` in both OpenGL and Vulkan
-    (1 player); OpenGL ON and Vulkan ON (`RAC1_VK_VALIDATION=1`) match on Ratchet (`mean 0.58 / 255`, `p99 = 3 / 255`,
-    with zero new Vulkan validation messages).
+    (1 player); OpenGL ON and Vulkan ON (`RAC1_VK_VALIDATION=1`) match on Clank (`mean 0.071 / 255`, `p99 = 1 / 255`)
+    and Ratchet (`mean 0.58 / 255`, `p99 = 3 / 255`), with zero new Vulkan validation messages.
 
 ## Limits
 
