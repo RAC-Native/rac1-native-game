@@ -80,9 +80,14 @@ void test_locale_independent_manifest_and_traversal() {
     fs::remove_all(tmp, ec);
     const fs::path mod_mat = tmp / "mod" / "detail" / "materials";
     fs::create_directories(mod_mat / "masks", ec);
+    fs::create_directories(mod_mat / "aux", ec);
     // Put a real file both inside masks/ and outside mod/ so check_exists=true verifies path refusal, not missing file.
     {
         std::ofstream f(mod_mat / "masks" / "0123456789abcdef.png", std::ios::binary);
+        f << "stub";
+    }
+    {
+        std::ofstream f(mod_mat / "aux" / "0123456789abcdef.png", std::ios::binary);
         f << "stub";
     }
     {
@@ -114,6 +119,7 @@ void test_locale_independent_manifest_and_traversal() {
   "textures": {
     "0123456789abcdef": {
       "mask": "masks/0123456789abcdef.png",
+      "aux": "aux/0123456789abcdef.png",
       "regions": [
         {
           "id": 1,
@@ -123,9 +129,13 @@ void test_locale_independent_manifest_and_traversal() {
             "metallic": 0.92,
             "rim_sheen": 0.48,
             "rim_power": 2.6,
-            "env_strength": 0.95,
+            "env_strength": 1.75,
             "normal_strength": 1.4e-1,
-            "f0": 0.055
+            "f0": 0.055,
+            "fur_weight": 0.0,
+            "wrap_light": 0.45,
+            "aniso_strength": 0.65,
+            "height_strength": 1.0
           }
         }
       ]
@@ -141,6 +151,13 @@ void test_locale_independent_manifest_and_traversal() {
       "regions": [
         { "id": 1, "shader": { "roughness": 0.5 } }
       ]
+    },
+    "3333333333333333": {
+      "mask": "masks/0123456789abcdef.png",
+      "aux": "../../../outside.png",
+      "regions": [
+        { "id": 1, "shader": { "roughness": 0.5 } }
+      ]
     }
   }
 })JSON";
@@ -149,10 +166,11 @@ void test_locale_independent_manifest_and_traversal() {
     std::string err;
     check(rac1::region_materials::parse_manifest_text(manifest, mod_mat, parsed, &err, true),
           "manifest parses cleanly under comma-decimal locale");
-    check(parsed.size() == 1, "only the confined relative-path texture is accepted (2 unsafe paths rejected)");
+    check(parsed.size() == 1, "only the confined relative-path texture is accepted (3 unsafe paths rejected)");
     if (parsed.size() == 1) {
         const auto& pt = parsed[0];
         check(pt.hash == 0x0123456789abcdefULL, "texture hash parsed");
+        check(pt.aux_path == mod_mat / "aux/0123456789abcdef.png", "aux path resolved cleanly");
         check(pt.max_region_id == 1 && pt.entries.size() == 2 && pt.has_entry[1] == 1, "region 1 present");
         const auto& e = pt.entries[1];
         check(near(e.p0[0], 0.44f), "roughness 0.44 parsed under comma locale");
@@ -160,9 +178,13 @@ void test_locale_independent_manifest_and_traversal() {
         check(near(e.p0[2], 0.92f), "metallic 0.92 parsed under comma locale");
         check(near(e.p0[3], 0.48f), "rim_sheen 0.48 parsed under comma locale");
         check(near(e.p1[0], 2.6f), "rim_power 2.6 parsed under comma locale");
-        check(near(e.p1[1], 0.95f), "env_strength 0.95 parsed under comma locale");
+        check(near(e.p1[1], 1.75f), "env_strength 1.75 parsed under comma locale");
         check(near(e.p1[2], 0.14f), "normal_strength 1.4e-1 parsed under comma locale");
         check(near(e.p1[3], 0.055f), "f0 0.055 parsed under comma locale");
+        check(near(e.p2[0], 0.0f), "fur_weight 0.0 parsed");
+        check(near(e.p2[1], 0.45f), "wrap_light 0.45 parsed");
+        check(near(e.p2[2], 0.65f), "aniso_strength 0.65 parsed");
+        check(near(e.p2[3], 1.0f), "height_strength 1.0 parsed");
     }
 
     // Invalid JSON numbers must be rejected cleanly.
