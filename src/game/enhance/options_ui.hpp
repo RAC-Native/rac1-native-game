@@ -22,10 +22,10 @@ constexpr int style_aiming(int tab) {
 // The Style page's rows under the tabs: how many, and their step (a line of
 // help under them).
 constexpr int style_rows(int tab) {
-    return tab == 0 ? 2 : tab == 1 ? 1 : 6;
+    return tab == 0 ? 3 : tab == 1 ? 1 : 6;
 }
 constexpr int style_pitch(int tab) {
-    return tab == 0 ? 30 : tab == 1 ? 45 : 19;
+    return tab == 0 ? 26 : tab == 1 ? 45 : 19;
 }
 constexpr Box style_box(int tab, int extra) {
     const int h = (style_rows(tab) + 1) * style_pitch(tab) + (tab == 2 ? 12 : 15);

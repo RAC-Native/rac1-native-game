@@ -116,6 +116,7 @@ constexpr uint32_t LOCK_SPEED = SETTINGS + 18;    // the camera's rotation speed
 constexpr uint32_t LOCK_PITCH = SETTINGS + 19;    // 1: up / down reversed
 constexpr uint32_t LOCK_YAW = SETTINGS + 20;      // 1: left / right reversed
 constexpr uint32_t LOCK_ASSIST = SETTINGS + 21;   // 1: the aim assist
+constexpr uint32_t AIM_HEIGHT = SETTINGS + 22;    // Modern's view, higher or lower than its own: 0..15 = +0.0..+1.5, 16..20 = -0.5..-0.1
 constexpr uint32_t ENTRIES = ADV + 0x680;      // the Options list's entries, ours added (0x100 before ten rows overflowed into HELP)
 constexpr uint32_t HELP = ADV + 0x180;         // the Options help label's texts, ours added
 constexpr uint32_t PICTURES = ADV + 0x600;     // the Options picture's images (sector, count), ours added (0x1c0 before two more rows did not fit)
@@ -207,6 +208,7 @@ constexpr Row SETTINGS_ROWS[] = {
     {"lock_up_down", 22, LOCK_PITCH, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 2, true},
     {"lock_left_right", 23, LOCK_YAW, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 2, true},
     {"lock_aim_assist", 24, LOCK_ASSIST, T_LOCK, {T_OFF, T_ON, -1, -1}, true, false, 1, 0, true},
+    {"aim_height", 25, AIM_HEIGHT, T_LOCK, {-1, -1, -1, -1}, true, false, 0, 21, true},
 };
 // (the keys "fixes_102" and "gameplay_102" were these two rows while they were off by default: a settings file that has
 // them loads, the values ignored, so the rows start on for everyone)
@@ -328,7 +330,7 @@ bool prefs_read(const std::filesystem::path& path) {
 // --- each player's own options (a split screen's, docs/multi-hero-n.md 20) ---
 // The rows that are a player's own, and the game's Camera options (the two inversions, the speed): each player of a split
 // screen his own, in place while his context is (advanced_options_swap). The other rows are the game's, player 1's to change.
-constexpr uint32_t OWN_BYTES[] = {CONTROLS, MOVEMENT, QS_RINGS, LOCK_BUTTONS, LOCK_SPEED, LOCK_PITCH, LOCK_YAW, LOCK_ASSIST};
+constexpr uint32_t OWN_BYTES[] = {CONTROLS, MOVEMENT, QS_RINGS, LOCK_BUTTONS, LOCK_SPEED, LOCK_PITCH, LOCK_YAW, LOCK_ASSIST, AIM_HEIGHT};
 constexpr uint32_t OWN_WORDS[] = {0x0015eddcu, 0x0015ede0u, 0x0015ede4u};
 constexpr int kOwnPlayers = 8;
 struct OwnOptions {
@@ -534,9 +536,9 @@ int options_ui::setting(int id, int delta) {
         if (row.id != id || !row_shown(row)) continue;
         const int n = static_cast<int>(row_values(row));
         if (delta && n) {
-            // (a number stops at its ends, the others go round)
+            // (a number stops at its ends, the others go round; Aim Height too, as the engine's row)
             const int v = lbu(row.byte) + delta;
-            sb(row.byte, static_cast<uint32_t>(row.count > 4 ? std::clamp(v, 0, n - 1) : (v + n) % n));
+            sb(row.byte, static_cast<uint32_t>(row.count > 4 && row.byte != AIM_HEIGHT ? std::clamp(v, 0, n - 1) : (v + n) % n));
             advanced_setting_changed(row.byte);
         }
         return lbu(row.byte);
@@ -1090,6 +1092,12 @@ struct LockLocal {  // (each hero's own: HeroLocal)
 };
 LockLocal g_lock;
 
+// orig: (none) — enhancement: Modern's Aim Height, in units over its own
+float aim_height() {
+    const int v = lbu(AIM_HEIGHT);
+    return static_cast<float>(v < 16 ? v : v - 21) * 0.1f;
+}
+
 // orig: (none) — enhancement: the player's choices as the engine's settings
 rac::control::Settings control_settings() {
     rac::control::Rac1Bytes b;
@@ -1099,6 +1107,7 @@ rac::control::Settings control_settings() {
     b.vibration = static_cast<uint8_t>(lbu(VIBRATION));
     b.triggers = static_cast<uint8_t>(lbu(TRIGGERS));
     rac::control::Settings s = rac::control::from_rac1(b);
+    s.aim_height = aim_height();
     if (c != 3) return s;
     s.style = rac::control::Style::kLockStrafe;
     s.lock_layout = lbu(LOCK_BUTTONS) != 0 ? rac::control::LockLayout::kDeadlocked : rac::control::LockLayout::kRac3;
@@ -1519,6 +1528,7 @@ constexpr float SHOULDER_SIDE = 0.75f;   // this far to the right (on the screen
 constexpr float SHOULDER_UP = 0.1f;      // this far up
 constexpr float SHOULDER_RATE = 0.125f;  // eased in / out over 8 frames
 float g_shoulder = 0.0f;
+float g_raise = 0.0f, g_raise_by = 0.0f;  // the Aim Height's weight, eased as the shoulder's, and the height it eases
 
 // orig: (none) — enhancement: SHOULDER_SIDE in the world: the mirrored levels (0x15edb4) draw the world's left on the screen's
 // right, so the view goes to the world's left to stay over the right shoulder (issue #95)
@@ -1528,8 +1538,9 @@ float shoulder_side() { return lbu(0x0015edb4) != 0 ? -SHOULDER_SIDE : SHOULDER_
 // after), and in any case kept out of the walls: when the view turned by the aim (or moved here)
 // ends up behind a wall seen from the pivot above the hero, it is put in front of the wall. Only
 // the view the renderer reads (0x166dc0) moves: the follow camera's own position is the state its
-// springs go on from (writing it there drew the camera in after the aim)
-void aim_shoulder(uint32_t cam, bool aiming) {
+// springs go on from (writing it there drew the camera in after the aim). `modern`: the aim in either of Modern's views, put at
+// the player's Aim Height; the wall test starts from the pivot as it was, so no ceiling is passed
+void aim_shoulder(uint32_t cam, bool aiming, bool modern) {
     const float target = aiming ? 1.0f : 0.0f;
     if (g_shoulder < target) g_shoulder = g_shoulder + SHOULDER_RATE < target ? g_shoulder + SHOULDER_RATE : target;
     else g_shoulder = target < g_shoulder - SHOULDER_RATE ? g_shoulder - SHOULDER_RATE : target;
@@ -1557,6 +1568,12 @@ void aim_shoulder(uint32_t cam, bool aiming) {
         pos.y = pos.y + (shoulder.y - pos.y) * w;
         pos.z = pos.z + (shoulder.z - pos.z) * w;
     }
+    const float raise = modern ? aim_height() : 0.0f;
+    if (raise != 0.0f) {
+        g_raise_by = raise;
+        g_raise = g_raise + SHOULDER_RATE < 1.0f ? g_raise + SHOULDER_RATE : 1.0f;
+    } else g_raise = 0.0f < g_raise - SHOULDER_RATE ? g_raise - SHOULDER_RATE : 0.0f;
+    if (0.0f < g_raise) pos.z = pos.z + g_raise_by * g_raise * g_raise * (3.0f - 2.0f * g_raise);
     // out of the walls: the segment from the shoulder (the pivot moved right as far as the view is
     // over the shoulder) to the camera, with the follow camera's own collision flags (0x94,
     // camera_follow.cpp: what blocks the camera, not every plant and pole); backed against a wall,
@@ -1611,12 +1628,13 @@ void advanced_aim_after_camera() {
     // back to the camera's own heading (a cut back to it was a jolt)
     const bool aiming = g_aim_was && (g_lock.frame.active || advanced_strafing());  // the heading held (strafe or aim)
     const bool modern = aiming && g_pitch_was;              // the pitch and the shoulder view too
-    if (!aiming && g_release <= 0 && g_pitch_release <= 0 && g_shoulder <= 0.0f && g_lock.view <= 0.0f) return;
+    if (!aiming && g_release <= 0 && g_pitch_release <= 0 && g_shoulder <= 0.0f && g_raise <= 0.0f && g_lock.view <= 0.0f) return;
     const uint32_t cam = camera_view().active;
     if (cam == 0 || camera_at(cam).type != 0 || lw(OV(0x0016c06c)) != 0) {  // the follow camera only
         g_release = 0;
         g_pitch_release = 0;
         g_shoulder = 0.0f;
+        g_raise = 0.0f;
         g_lock.view = 0.0f;
         return;
     }
@@ -1655,7 +1673,7 @@ void advanced_aim_after_camera() {
     aim_pitch_hold(cam, modern);
     // the view the renderer reads, as camera_update makes it from the active camera (its position
     // moved over the shoulder / out of the walls)
-    aim_shoulder(cam, modern && lbu(CONTROLS) == 1);  // (Modern, No Zoom: the view stays at the follow distance, #70)
+    aim_shoulder(cam, modern && lbu(CONTROLS) == 1, modern && lbu(CONTROLS) != 3);  // (Modern, No Zoom: the view stays at the follow distance, #70)
     camera_view().rows.r0.copy_from_ee(cam);
     camera_view().rows.r1.copy_from_ee(camera_at(cam).rows[1].ee_addr());
     camera_view().rows.r2.copy_from_ee(camera_at(cam).rows[2].ee_addr());
@@ -2400,7 +2418,7 @@ bool advanced_settings_dpad(uint32_t w, uint32_t e) {
 namespace {
 struct HeroLocal {
     bool aim_button = false, aim_turned = false, strafe_flip = false, aim_was = false, pitch_was = false;
-    float aim_yaw = 0.0f, saved_rx = 0.0f, saved_ry = 0.0f, aim_pitch = 0.0f, shoulder = 0.0f;
+    float aim_yaw = 0.0f, saved_rx = 0.0f, saved_ry = 0.0f, aim_pitch = 0.0f, shoulder = 0.0f, raise = 0.0f, raise_by = 0.0f;
     int32_t pitch_release = 0, release = 0;
     bool follow_ran = false, mouse_pitch_on = false;
     float mouse_pitch = 0.0f;
@@ -2428,6 +2446,8 @@ void advanced_hero_swap(int slot) {
     swap(g_saved_ry, s.saved_ry);
     swap(g_aim_pitch, s.aim_pitch);
     swap(g_shoulder, s.shoulder);
+    swap(g_raise, s.raise);
+    swap(g_raise_by, s.raise_by);
     swap(g_pitch_release, s.pitch_release);
     swap(g_release, s.release);
     swap(g_follow_ran, s.follow_ran);

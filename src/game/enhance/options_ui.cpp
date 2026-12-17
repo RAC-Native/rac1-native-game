@@ -165,9 +165,9 @@ void change_style(int dir) {
     ui.row = 0;
 }
 // The Style page's rows (after the tabs' own, 0), by tab.
-enum class Choice { Move, View, Buttons, Speed, UpDown, LeftRight, Assist };
+enum class Choice { Move, View, Height, Buttons, Speed, UpDown, LeftRight, Assist };
 Choice choice(int row) {
-    if (current() != 2) return row == 1 ? Choice::Move : Choice::View;
+    if (current() != 2) return row == 1 ? Choice::Move : row == 2 ? Choice::View : Choice::Height;
     constexpr Choice lock[] = {Choice::Buttons, Choice::Speed, Choice::UpDown, Choice::LeftRight, Choice::Assist, Choice::Move};
     return lock[std::clamp(row - 1, 0, 5)];
 }
@@ -181,6 +181,9 @@ void change_choice(int row, int dir) {
             break;
         case Choice::View:
             setting(2, setting(2) == 1 ? 1 : -1);
+            break;
+        case Choice::Height:
+            setting(25, dir);
             break;
         case Choice::Buttons:
             setting(20, 1);
@@ -506,6 +509,11 @@ RowText choice_text(Choice c) {
             return {tr("View", "Vue", "Sicht", "Vista", "Visuale"),
                     setting(2) == 1 ? tr("Over the shoulder", "Sur l'\x8cpaule", "Schulterblick", "Al hombro", "In spalla")
                                     : tr("Centred", "Centr\x8c" "e", "Zentriert", "Centrada", "Centrata")};
+        case Choice::Height: {  // (the byte: 0..15 up by tenths, 16..20 the five under 0)
+            const int v = setting(25), t = v < 16 ? v : v - 21, a = t < 0 ? -t : t;
+            return {tr("Aim height", "Hauteur de vis\x8c" "e", "Zielhoehe", "Altura de apuntado", "Altezza di mira"),
+                    (t < 0 ? "-" : t ? "+" : "") + std::to_string(a / 10) + "." + std::to_string(a % 10)};
+        }
         case Choice::Buttons:
             return {section(buttons), setting(20) ? "Deadlocked" : "RAC 3"};
         case Choice::Speed:
