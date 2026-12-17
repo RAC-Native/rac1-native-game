@@ -14,7 +14,9 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace rac1::region_materials {
@@ -51,5 +53,25 @@ bool has_any();
 // Returns nullptr if no mod defines it, if loading failed, or if an explicit user texture
 // pack overrides this hash (mods/<pack>/textures/<hash>.png). Thread-safe.
 std::shared_ptr<const TextureRegions> find(uint64_t hash);
+
+struct ParsedTexture {
+    uint64_t hash = 0;
+    std::filesystem::path mask_path;
+    uint8_t max_region_id = 0;
+    std::vector<PackedEntry> entries;
+    std::vector<uint8_t> has_entry;
+};
+
+// orig: (none) — enhancement: resolve a relative mask path strictly inside `base_dir`.
+// Refuses empty strings, absolute paths (POSIX or Windows drive/UNC), and any `..` segment.
+bool resolve_safe_mask_path(const std::filesystem::path& base_dir, const std::string& rel, std::filesystem::path& out);
+
+// orig: (none) — enhancement: parse a `materials.json` document independently of process locale.
+// Exposed for unit testing (locale-independent numbers and mask path confinement).
+bool parse_manifest_text(const std::string& text,
+                         const std::filesystem::path& base_dir,
+                         std::vector<ParsedTexture>& out,
+                         std::string* err = nullptr,
+                         bool check_exists = true);
 
 }  // namespace rac1::region_materials

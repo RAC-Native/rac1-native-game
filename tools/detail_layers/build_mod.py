@@ -65,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="override upscale factor (1..8) for all textures")
     parser.add_argument("--mask-scale", type=int, choices=range(1, 9), default=None,
                         help="override rasterisation scale (1..8) for material region masks (default: texture scale)")
+    parser.add_argument("--shader-preset", type=Path, default=None,
+                        help="optional JSON preset file overriding default shader parameters per material generator")
     parser.add_argument("--textures", nargs="+", default=None,
                         help="optional subset of 16-hex texture hashes to generate")
     parser.add_argument("--recipe-only", action="store_true",
@@ -98,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd.extend(["--scale", str(args.scale)])
         if args.mask_scale is not None:
             cmd.extend(["--mask-scale", str(args.mask_scale)])
+        if args.shader_preset is not None and (materials_only or materials_out is not None):
+            cmd.extend(["--shader-preset", str(args.shader_preset)])
         if args.textures:
             cmd.append("--textures")
             cmd.extend(args.textures)

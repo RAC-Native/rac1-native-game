@@ -1,0 +1,123 @@
+{
+  "name": "OmniWrench 8000 Detail Layers",
+  "game": "rac1",
+  "character": "wrench",
+  "description": "Data-only detail layers and material regions for Ratchet's OmniWrench 8000 (moby class 71, texture 7925f76dfe6c0764).",
+  "materials": {
+    "wrench_steel": {
+      "generator": "metal",
+      "params": {
+        "brush_length": 26.0,
+        "brush_width": 2.4,
+        "contrast": 28.0,
+        "opacity": 0.28,
+        "scratches": 5,
+        "scratch_opacity": 0.10,
+        "edge_fade_px": 4.0
+      },
+      "shader": {
+        "roughness": 0.26,
+        "specular": 1.15,
+        "f0": 0.04,
+        "metallic": 0.90,
+        "env_strength": 0.78,
+        "normal_strength": 0.06
+      }
+    },
+    "wrench_painted": {
+      "generator": "painted_metal",
+      "params": {
+        "speckle_size": 3.6,
+        "macro_variation": 0.14,
+        "contrast": 16.0,
+        "opacity": 0.20,
+        "edge_fade_px": 4.0
+      },
+      "shader": {
+        "roughness": 0.46,
+        "specular": 0.82,
+        "f0": 0.05,
+        "metallic": 0.30,
+        "env_strength": 0.30,
+        "normal_strength": 0.04
+      }
+    },
+    "wrench_grip": {
+      "generator": "rubber",
+      "params": {
+        "grain_size": 4.2,
+        "contrast": 24.0,
+        "opacity": 0.28,
+        "tread_period": 10.0,
+        "tread_opacity": 0.18,
+        "edge_fade_px": 3.0
+      },
+      "shader": {
+        "roughness": 0.76,
+        "specular": 0.16,
+        "f0": 0.035,
+        "metallic": 0.0,
+        "env_strength": 0.04,
+        "normal_strength": 0.10
+      }
+    }
+  },
+  "textures": {
+    "7925f76dfe6c0764": {
+      "label": "omniwrench",
+      "base_size": [128, 128],
+      "scale": 4,
+      "filter": "bilinear",
+      "pad_uv": 0.008,
+      "regions": [
+        { "id": 1, "name": "steel", "material": "wrench_steel" },
+        { "id": 2, "name": "painted", "material": "wrench_painted" },
+        { "id": 3, "name": "grip", "material": "wrench_grip" }
+      ],
+      "shapes": [
+        {
+          "name": "fork_jaws_outer",
+          "region": "steel",
+          "params": { "flow_deg": 0.0 },
+          "polygon": [[0.010, 0.008], [0.730, 0.008], [0.730, 0.320], [0.010, 0.320]]
+        },
+        {
+          "name": "fork_jaw_bevel_inner",
+          "region": "painted",
+          "polygon": [[0.732, 0.008], [0.992, 0.008], [0.992, 0.428], [0.732, 0.428]]
+        },
+        {
+          "name": "fork_side_caps_and_hub",
+          "region": "steel",
+          "params": { "flow_deg": 0.0 },
+          "polygon": [
+            [0.010, 0.322], [0.730, 0.322], [0.730, 0.486], [0.638, 0.486],
+            [0.638, 0.548], [0.010, 0.548]
+          ]
+        },
+        {
+          "name": "handle_rubber_grip",
+          "region": "grip",
+          "params": { "flow_deg": 90.0 },
+          "polygon": [[0.012, 0.550], [0.638, 0.550], [0.638, 0.808], [0.012, 0.808]]
+        },
+        {
+          "name": "collar_housing",
+          "region": "painted",
+          "polygon": [[0.640, 0.488], [0.745, 0.488], [0.745, 0.810], [0.640, 0.810]]
+        },
+        {
+          "name": "knuckle_guard_and_bolts",
+          "region": "steel",
+          "params": { "flow_deg": 90.0 },
+          "polygon": [[0.747, 0.430], [0.995, 0.430], [0.995, 0.810], [0.747, 0.810]]
+        },
+        {
+          "name": "neck_and_pommel_painted",
+          "region": "painted",
+          "polygon": [[0.012, 0.810], [0.995, 0.810], [0.995, 0.992], [0.012, 0.992]]
+        }
+      ]
+    }
+  }
+}

@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Tests for tools/detail_layers/build_mod.py and data/detail_layers/*.json on synthetic textures.
+"""Tests for tools/detail_layers/build_mod.py, extract_uv.py, and data/detail_layers/*.json on synthetic data.
 
-Validates all shipped data files (ratchet.json, crate.json) without any game data:
+Validates all shipped data files (ratchet, crate, clank, wrench, bomb_glove,
+veldin_toad, nanotech_crate) and optional shader presets without any game data:
 - Determinism: two independent runs produce byte-identical recipes and generated mods.
 - Valid region masks, exact dimensions, transparent layers outside target regions.
+- Optional --shader-preset override leaves defaults unchanged when omitted and
+  overrides shader parameters cleanly when supplied.
 - End-to-end compositing through rac1-details on made-up RGBA textures whose hashes
   match re-keyed synthetic copies of the real data files.
+- Synthetic .mrpm UV extraction + starter polygon + coverage/overlap check via extract_uv.py.
 """
 from __future__ import annotations
 
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -61,29 +66,41 @@ def main(argv: list[str] | None = None) -> int:
         print(f"test_detail_build: skipped (engine at {engine_dir} has no tools/skin/detail_recipe.py)")
         raise SystemExit(77)
 
+    all_specs = sorted(DATA_DIR.glob("*.json"))
+    spec_names = [p.name for p in all_specs]
+    for required in (
+        "ratchet.json",
+        "crate.json",
+        "clank.json",
+        "wrench.json",
+        "bomb_glove.json",
+        "veldin_toad.json",
+        "nanotech_crate.json",
+    ):
+        assert required in spec_names, f"missing shipped spec {required}"
+    stronger_preset = DATA_DIR / "presets" / "stronger_materials.json"
+    assert stronger_preset.is_file()
+
     ratchet_spec = DATA_DIR / "ratchet.json"
     crate_spec = DATA_DIR / "crate.json"
-    assert ratchet_spec.is_file() and crate_spec.is_file()
 
-    # 1. Recipe-only determinism & mask validation across BOTH real data files at scale 2.
+    # 1. Recipe-only determinism & mask validation across ALL shipped data files at scale 2.
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         rec_a = root / "rec_a"
         rec_b = root / "rec_b"
         for out_dir in (rec_a, rec_b):
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(HERE / "build_mod.py"),
-                    "--spec", str(ratchet_spec),
-                    "--spec", str(crate_spec),
-                    "--engine", str(engine_dir),
-                    "--scale", "2",
-                    "--recipe-only",
-                    "--out", str(out_dir),
-                ],
-                check=True,
-            )
+            cmd = [
+                sys.executable,
+                str(HERE / "build_mod.py"),
+                "--engine", str(engine_dir),
+                "--scale", "2",
+                "--recipe-only",
+                "--out", str(out_dir),
+            ]
+            for sp in all_specs:
+                cmd.extend(["--spec", str(sp)])
+            subprocess.run(cmd, check=True)
 
         files_a = sorted(p.name for p in rec_a.iterdir())
         files_b = sorted(p.name for p in rec_b.iterdir())
@@ -92,12 +109,12 @@ def main(argv: list[str] | None = None) -> int:
             assert (rec_a / name).read_bytes() == (rec_b / name).read_bytes(), f"non-deterministic: {name}"
 
         skin = json.loads((rec_a / "skin.json").read_text(encoding="utf-8"))
-        # 3 Ratchet textures + 1 bolt crate texture.
-        assert len(skin["textures"]) == 4
+        # 3 Ratchet + 1 crate + 2 Clank + 1 wrench + 2 bomb glove + 1 toad + 1 nanotech crate = 11 textures.
+        assert len(skin["textures"]) == 11, f"expected 11 textures, got {len(skin['textures'])}"
 
         # Check every texture's mask & layer dimensions and region isolation.
         all_entries = {}
-        for sp in (ratchet_spec, crate_spec):
+        for sp in all_specs:
             all_entries.update(json.loads(sp.read_text(encoding="utf-8"))["textures"])
 
         for tex_hash, recipe in skin["textures"].items():
@@ -175,28 +192,111 @@ def main(argv: list[str] | None = None) -> int:
                 with Image.open(ma) as mim:
                     assert mim.size == exp_sz
 
-        # 3. Standalone --materials-only build (no dump, no rac1-details, 1x mask scale).
-        mat_only = root / "mat_only"
-        subprocess.run(
-            [
+        # 3. Standalone --materials-only build (all specs + optional stronger shader preset).
+        mat_default = root / "mat_default"
+        mat_stronger = root / "mat_stronger"
+        for out_dir, preset in ((mat_default, None), (mat_stronger, stronger_preset)):
+            cmd = [
                 sys.executable,
                 str(HERE / "build_mod.py"),
-                "--spec", str(ratchet_spec),
-                "--spec", str(crate_spec),
                 "--engine", str(engine_dir),
                 "--materials-only",
                 "--mask-scale", "1",
-                "--out", str(mat_only),
+                "--out", str(out_dir),
+            ]
+            for sp in all_specs:
+                cmd.extend(["--spec", str(sp)])
+            if preset is not None:
+                cmd.extend(["--shader-preset", str(preset)])
+            subprocess.run(cmd, check=True)
+        assert (mat_default / "mod.json").is_file()
+        assert not (mat_default / "detail" / "textures").exists()
+        mo_default = json.loads((mat_default / "detail" / "materials" / "materials.json").read_text(encoding="utf-8"))
+        mo_stronger = json.loads((mat_stronger / "detail" / "materials" / "materials.json").read_text(encoding="utf-8"))
+        assert len(mo_default["textures"]) == 11
+        assert len(mo_stronger["textures"]) == 11
+        # Ratchet trousers must contain both cloth (id 2) and rubber knee pads (id 8).
+        trousers_regs = {r["id"]: r["shader"] for r in mo_default["textures"]["e968945d2d9fbd6c"]["regions"]}
+        assert 2 in trousers_regs and 8 in trousers_regs
+        assert trousers_regs[8]["roughness"] < trousers_regs[2]["roughness"]
+        # Stronger preset must raise Ratchet leather specular & fur rim_sheen above default.
+        body_def = {r["id"]: r["shader"] for r in mo_default["textures"]["14e3ea5766389479"]["regions"]}
+        body_str = {r["id"]: r["shader"] for r in mo_stronger["textures"]["14e3ea5766389479"]["regions"]}
+        assert body_str[3]["specular"] > body_def[3]["specular"]
+        assert body_str[1]["rim_sheen"] > body_def[1]["rim_sheen"]
+        for tex_hash, tex_meta in mo_default["textures"].items():
+            assert tex_meta["mask_size"] == tex_meta["base_size"]
+            assert (mat_default / "detail" / "materials" / tex_meta["mask"]).is_file()
+
+        # 4. Synthetic minimal .mrpm end-to-end test for tools/detail_layers/extract_uv.py (zero game data).
+        synth_mrpm = root / "synth.mrpm"
+        buf = bytearray()
+        buf += struct.pack("<IIiiI", 0x4D50524D, 1, 0, 999, 0)  # magic, ver, level, o_class, gadget
+        buf += struct.pack("<I", 0)  # empty header blob
+        buf += b"\x00" * (8 + 20 + 16)  # lod_count/shadow/joints/tint + scale/bsphere + texture_remap
+        buf += struct.pack("<III", 0, 0, 0)  # joint_count, n_inv, n_jb
+        buf += struct.pack("<I", 1)  # n_packets = 1
+        # Packet 0 (LOD 0)
+        buf += struct.pack("<BB", 0, 0) + b"\x00" * 16  # lod, idx_in_lod, entry
+        buf += struct.pack("<III", 0, 0, 4)  # vif blob len, vdata blob len, n_slots
+        # 4 UV corners of a quad in [0.1..0.4, 0.2..0.6] (fixed-point * 4096)
+        uv_pts = [(410, 819), (1638, 819), (410, 2458), (1638, 2458)]
+        buf += struct.pack("<I", len(uv_pts))
+        for su, sv in uv_pts:
+            buf += struct.pack("<hh", su, sv)
+        buf += struct.pack("<II", 0, 0)  # index_header, n_indices
+        # 1 tex_prim: local_tex=0, level_tex=7, size=64x64
+        buf += struct.pack("<I", 1)
+        buf += b"\x00" * 32 + b"\x00" * 4 + struct.pack("<bii", 0, 0, 7) + b"\x00" * 32 + struct.pack("<B", 0)
+        tex_entry = bytearray(16)
+        struct.pack_into("<HH", tex_entry, 4, 64, 64)
+        buf += bytes(tex_entry) + struct.pack("<B", 1)  # has_entry=1
+        # Strip with 4 vertices (2 triangles) on tex_prim 0 (1-based UV slots; tprim=-1 keeps strip running)
+        buf += struct.pack("<I", 4)
+        for slot, adc, tprim in ((1, 1, 0), (2, 1, -1), (3, 0, -1), (4, 0, -1)):
+            buf += struct.pack("<BBh", slot, adc, tprim)
+        # n_kicks=0, n_kicks_clip=0, kicks_ok=0, note_len=0, tail(14), n_mt=0, n_verts=0, n_dup=0
+        buf += struct.pack("<IIBI", 0, 0, 0, 0) + b"\x00" * 14 + struct.pack("<III", 0, 0, 0)
+        synth_mrpm.write_bytes(bytes(buf))
+
+        synth_spec = root / "synth_uv_spec.json"
+        synth_spec.write_text(json.dumps({
+            "name": "Synth UV Test",
+            "materials": {"m": {"generator": "metal"}},
+            "textures": {
+                "0123456789abcdef": {
+                    "label": "synth_quad",
+                    "base_size": [64, 64],
+                    "scale": 2,
+                    "regions": [{"id": 1, "name": "m", "material": "m"}],
+                    "shapes": [
+                        {"name": "quad", "region": "m", "polygon": [[0.08, 0.18], [0.42, 0.18], [0.42, 0.62], [0.08, 0.62]]}
+                    ],
+                }
+            },
+        }), encoding="utf-8")
+        plots_dir = root / "plots"
+        uv_json = root / "uv_out.json"
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "extract_uv.py"),
+                "--mrpm", str(synth_mrpm),
+                "--engine", str(engine_dir),
+                "--hash-map", "0=0123456789abcdef",
+                "--out-uv", str(uv_json),
+                "--out-plots", str(plots_dir),
+                "--print-starters",
+                "--check-spec", str(synth_spec),
+                "--strict",
             ],
+            capture_output=True,
+            text=True,
             check=True,
         )
-        assert (mat_only / "mod.json").is_file()
-        assert not (mat_only / "detail" / "textures").exists()
-        mo_manifest = json.loads((mat_only / "detail" / "materials" / "materials.json").read_text(encoding="utf-8"))
-        assert len(mo_manifest["textures"]) == 4
-        for tex_hash, tex_meta in mo_manifest["textures"].items():
-            assert tex_meta["mask_size"] == tex_meta["base_size"]
-            assert (mat_only / "detail" / "materials" / tex_meta["mask"]).is_file()
+        assert "covered 2/2 triangles, 0 uncovered, 0 shape overlap(s)" in res.stdout, res.stdout
+        assert uv_json.is_file()
+        assert (plots_dir / "uv_0123456789abcdef.png").is_file()
 
     print("test_detail_build: all checks passed")
     return 0
