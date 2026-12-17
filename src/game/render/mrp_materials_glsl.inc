@@ -746,12 +746,14 @@
     "uniform sampler2DArray uRegMask;\n"                                                                                                                 \
     "layout(std430, binding = 4) readonly buffer RacRegMatTable { vec4 uRegMat[512]; };\n"                                                               \
     "#endif\n"                                                                                                                                           \
-    "vec3 sh_region_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, vec2 st, vec3 smooth_n, uint cmd_w) {\n"                                         \
+    "vec3 sh_region_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, vec2 st, vec2 st_dx, vec2 st_dy, float tex_layer, float tex_max_lod, bool tex_valid, vec3 smooth_n, uint cmd_w) {\n" \
     "    vec3 A = clamp(tex * (255.0 / 128.0), 0.0, 1.0);\n"                                                                                             \
     "    float lum = dot(A, vec3(0.299, 0.587, 0.114));\n"                                                                                               \
-    "    vec2 dlum = vec2(dFdx(lum), dFdy(lum));\n"                                                                                                      \
     "    vec3 dPdx = dFdx(vShWorld), dPdy = dFdy(vShWorld);\n"                                                                                           \
-    "    vec2 fw_st = fwidth(st);\n"                                                                                                                     \
+    "    float sn2 = dot(smooth_n, smooth_n);\n"                                                                                                         \
+    "    vec3 N_geom = sn2 > 1e-6 ? smooth_n * inversesqrt(sn2) : sh_n;\n"                                                                               \
+    "    if (dot(N_geom, sh_n) < 0.0) N_geom = -N_geom;\n"                                                                                               \
+    "    vec3 dNdx = dFdx(N_geom), dNdy = dFdy(N_geom);\n"                                                                                               \
     "    uint s = cmd_w & 255u;\n"                                                                                                                       \
     "    uint reg_layer = (cmd_w >> 8) & 255u;\n"                                                                                                        \
     "    if (uShOn == 0 || uShPass != 0) return lit;\n"                                                                                                  \
@@ -774,19 +776,50 @@
     "            float f0_val = p1.w;\n"                                                                                                                 \
     "            vec3 P = vShWorld;\n"                                                                                                                   \
     "            vec3 V = normalize(uShCam - P);\n"                                                                                                      \
-    "            float sn2 = dot(smooth_n, smooth_n);\n"                                                                                                 \
-    "            vec3 N = sn2 > 1e-6 ? smooth_n * inversesqrt(sn2) : sh_n;\n"                                                                            \
-    "            if (dot(N, sh_n) < 0.0) N = -N;\n"                                                                                                      \
-    "            if (norm_k > 0.0) {\n"                                                                                                                  \
-    "                float fade = 1.0 - smoothstep(0.008, 0.035, max(fw_st.x, fw_st.y));\n"                                                              \
-    "                vec3 r1 = cross(dPdy, N), r2 = cross(N, dPdx);\n"                                                                                   \
-    "                float det = dot(dPdx, r1);\n"                                                                                                       \
-    "                if (fade > 0.0 && abs(det) > 1e-8) {\n"                                                                                             \
-    "                    vec3 g = (r1 * dlum.x + r2 * dlum.y) / det;\n"                                                                                  \
-    "                    float gl = length(g);\n"                                                                                                        \
-    "                    if (gl > 1e-5) N = normalize(N - g * (min(gl, 8.0) / gl) * (norm_k * fade * 0.28));\n"                                          \
+    "            vec3 N = N_geom;\n"                                                                                                                     \
+    "            float bump_var = 0.0;\n"                                                                                                                \
+    "            if (norm_k > 0.0 && tex_valid) {\n"                                                                                                     \
+    "                vec2 tsz = vec2(textureSize(uTex, 0).xy);\n"                                                                                        \
+    "                vec2 inv_tsz = 1.0 / max(tsz, vec2(1.0));\n"                                                                                        \
+    "                vec2 ddx_t = st_dx * tsz, ddy_t = st_dy * tsz;\n"                                                                                   \
+    "                float rho2 = max(dot(ddx_t, ddx_t), dot(ddy_t, ddy_t));\n"                                                                          \
+    "                float tap_lod = clamp(0.5 * log2(max(rho2, 1e-12)), 0.0, tex_max_lod);\n"                                                           \
+    "                vec2 px_uv = vec2(length(vec2(st_dx.x, st_dy.x)), length(vec2(st_dx.y, st_dy.y)));\n"                                               \
+    "                vec2 step_uv = max(inv_tsz * exp2(tap_lod), px_uv);\n"                                                                              \
+    "                float l_xp = dot(clamp(textureLod(uTex, vec3(st + vec2(step_uv.x, 0.0), tex_layer), tap_lod).rgb * (255.0 / 128.0), 0.0, 1.0), vec3(0.299, 0.587, 0.114));\n" \
+    "                float l_xn = dot(clamp(textureLod(uTex, vec3(st - vec2(step_uv.x, 0.0), tex_layer), tap_lod).rgb * (255.0 / 128.0), 0.0, 1.0), vec3(0.299, 0.587, 0.114));\n" \
+    "                float l_yp = dot(clamp(textureLod(uTex, vec3(st + vec2(0.0, step_uv.y), tex_layer), tap_lod).rgb * (255.0 / 128.0), 0.0, 1.0), vec3(0.299, 0.587, 0.114));\n" \
+    "                float l_yn = dot(clamp(textureLod(uTex, vec3(st - vec2(0.0, step_uv.y), tex_layer), tap_lod).rgb * (255.0 / 128.0), 0.0, 1.0), vec3(0.299, 0.587, 0.114));\n" \
+    "                float dh_u = (l_xp - l_xn) * 0.5;\n"                                                                                                \
+    "                float dh_v = (l_yp - l_yn) * 0.5;\n"                                                                                                \
+    "                float d2_u = l_xp - 2.0 * lum + l_xn;\n"                                                                                            \
+    "                float d2_v = l_yp - 2.0 * lum + l_yn;\n"                                                                                            \
+    "                float fade = 1.0 - smoothstep(0.008, 0.035, max(px_uv.x, px_uv.y));\n"                                                              \
+    "                float det_uv = st_dx.x * st_dy.y - st_dx.y * st_dy.x;\n"                                                                            \
+    "                if (fade > 0.0 && abs(det_uv) > 1e-12) {\n"                                                                                         \
+    "                    float inv_det = 1.0 / det_uv;\n"                                                                                                \
+    "                    vec3 T_raw = (dPdx * st_dy.y - dPdy * st_dx.y) * inv_det;\n"                                                                    \
+    "                    vec3 B_raw = (-dPdx * st_dy.x + dPdy * st_dx.x) * inv_det;\n"                                                                   \
+    "                    vec3 T = T_raw - N * dot(N, T_raw);\n"                                                                                          \
+    "                    vec3 B = B_raw - N * dot(N, B_raw);\n"                                                                                          \
+    "                    float tl = length(T), bl = length(B);\n"                                                                                        \
+    "                    if (tl > 1e-6 && bl > 1e-6) {\n"                                                                                                \
+    "                        T /= tl;\n"                                                                                                                 \
+    "                        B /= bl;\n"                                                                                                                 \
+    "                        vec2 slope = vec2(dh_u, dh_v) * (norm_k * fade * 2.2);\n"                                                                   \
+    "                        float sl = length(slope);\n"                                                                                                \
+    "                        if (sl > 0.45) slope *= (0.45 / sl);\n"                                                                                     \
+    "                        N = normalize(N - (T * slope.x + B * slope.y));\n"                                                                          \
+    "                    }\n"                                                                                                                            \
     "                }\n"                                                                                                                                \
+    "                float b_gain = norm_k * 2.2;\n"                                                                                                     \
+    "                float slope_var = (dh_u * dh_u + dh_v * dh_v + 0.35 * (d2_u * d2_u + d2_v * d2_v)) * (b_gain * b_gain);\n"                          \
+    "                float subpx = smoothstep(0.0, 2.0, tap_lod);\n"                                                                                     \
+    "                bump_var = slope_var * 1.2 + (norm_k * norm_k) * subpx * 1.6;\n"                                                                    \
     "            }\n"                                                                                                                                    \
+    "            float geom_var = dot(dNdx, dNdx) + dot(dNdy, dNdy);\n"                                                                                  \
+    "            float aa_var = min(0.35 * geom_var, 0.18) + min(bump_var, 0.25);\n"                                                                     \
+    "            float rough_aa = sqrt(clamp(rough * rough + aa_var, 0.0009, 1.0));\n"                                                                   \
     "            float ndv = max(dot(N, V), 0.0);\n"                                                                                                     \
     "            vec3 L = clamp(light, 0.0, 1.5);\n"                                                                                                     \
     "            float light_lum = clamp(dot(L, vec3(0.299, 0.587, 0.114)), 0.0, 1.5);\n"                                                                \
@@ -794,20 +827,20 @@
     "            float sun_vis = sh_state.w > 0.0 ? mix(1.0, raw_vis, uShSunK) : 1.0;\n"                                                                 \
     "            float sun_nd = dot(N, uShSun);\n"                                                                                                       \
     "            float sun_face = mix(1.0, smoothstep(-0.15, 0.25, sun_nd), uShKey.w >= 0.0 ? uShSunK : 0.0);\n"                                         \
-    "            float gloss = 1.0 - rough;\n"                                                                                                           \
+    "            float gloss = 1.0 - rough_aa;\n"                                                                                                        \
     "            vec3 F0 = mix(vec3(f0_val), A, metal * 0.80);\n"                                                                                        \
     "            vec3 out_c = lit * (1.0 - metal * mix(0.10, 0.28, gloss * gloss));\n"                                                                   \
-    "            if (spec_k > 0.0) out_c += sm_spec(N, V, rough, F0) * spec_k;\n"                                                                        \
+    "            if (spec_k > 0.0) out_c += sm_spec(N, V, rough_aa, F0) * spec_k;\n"                                                                     \
     "            if (env_k > 0.0) {\n"                                                                                                                   \
     "                vec3 R = reflect(-V, N);\n"                                                                                                         \
     "                float up = clamp(R.z * mix(1.0, 4.0, gloss * gloss) + 0.5, 0.0, 1.0);\n"                                                            \
     "                vec3 sky_col = uSsrSky.rgb;\n"                                                                                                      \
     "                if (uShKey.w >= 0.0 && uShSunK > 0.0)\n"                                                                                            \
     "                    sky_col = mix(sky_col, mix(sky_col, uShKey.rgb * (255.0 / 128.0), 0.45), sun_face * uShSunK);\n"                                \
-    "                vec3 env = sky_col * mix(0.22, 1.10, up * up * (3.0 - 2.0 * up)) * L;\n"                                                            \
+    "                vec3 env = sky_col * mix(0.14, 1.22, up * up * (3.0 - 2.0 * up)) * L;\n"                                                            \
     "                vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);\n"                                                                                 \
-    "                float env_vis = mix(0.05, 1.0, sun_vis * sm_sky(P)) * mix(0.42, 1.0, sun_face);\n"                                                  \
-    "                out_c += env * Fv * (env_k * mix(0.35, 1.40, gloss * gloss) * env_vis);\n"                                                          \
+    "                float env_vis = mix(0.05, 1.0, sm_sky(P)) * mix(0.50, 1.0, sun_vis) * mix(0.55, 1.0, sun_face);\n"                                  \
+    "                out_c += env * Fv * (env_k * mix(0.35, 1.45, gloss * gloss) * env_vis);\n"                                                          \
     "            }\n"                                                                                                                                    \
     "            if (rim_k > 0.0) {\n"                                                                                                                   \
     "                float rim = pow(1.0 - ndv, rim_pw) * rim_k;\n"                                                                                      \

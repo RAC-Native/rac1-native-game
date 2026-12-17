@@ -1511,6 +1511,7 @@ void main() {
     uint w = vCmd.y;
     if (uTme != 0) {
         vec2 st = vStq.xy / vStq.z;
+        vec2 st_dx = dFdx(st), st_dy = dFdy(st);
 #ifdef SH_SPLIT
         st = sh_mat_uv(st, vCmd.w & 255u);  // (lava, mud, quicksand: the slow flow)
 #endif
@@ -1540,7 +1541,7 @@ void main() {
         else if (tfx == 2u) { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a + c.a : c.a; }
         else { o.rgb = t.rgb * c.rgb * (255.0 / 128.0) + c.a; o.a = tcc != 0u ? t.a : c.a; }
 #ifdef SH_SPLIT
-        o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, vShNorm, vCmd.w);
+        o.rgb = sh_region_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), st, st_dx, st_dy, float(vCmd.z), float(int((w >> 22) & 7u)), (w & 1u) == 0u, vShNorm, vCmd.w);
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }
