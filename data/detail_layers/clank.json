@@ -745,7 +745,7 @@
         {
           "name": "back_side_rivets",
           "kind": "rivet",
-          "positions": [[0.155, 0.481], [0.197, 0.481]],
+          "positions": [[0.1654, 0.481], [0.2007, 0.481]],
           "radius": 0.0080,
           "depth": 0.86,
           "color_opacity": 0.24,
@@ -794,7 +794,7 @@
         {
           "name": "hand_plate_rivets",
           "kind": "rivet",
-          "positions": [[0.047, 0.696], [0.082, 0.696], [0.112, 0.696], [0.141, 0.696]],
+          "positions": [[0.0573, 0.6936], [0.0886, 0.6936], [0.1179, 0.6936], [0.1493, 0.6936]],
           "radius": 0.0062,
           "depth": 0.84,
           "color_opacity": 0.22,
