@@ -1,21 +1,13 @@
-// tests/host/remapper_test.cpp — the Controls page's rebinding (src/host/host_input.h, Remapper): an input that is never let
+// tests/host/remapper_test.cpp — the Controls page's rebinding (the engine's rac/input/host_input.h, Remapper): an input that is never let
 // go does not hold the menu for ever (#191), Mouse 4 / 5 are bound as any other input. Host code only, no window:
 //   cmake --build build --target remapper_test && ./build/remapper_test
 #include <host/host_input.h>
-
-#include <platform/platform.h>
 
 #include <GLFW/glfw3.h>
 
 #include <cstdio>
 
 namespace hi = rac1::host_input;
-
-// (host_input.cpp's reading and writing of the controls file alone asks for them: not called here)
-// orig: (none) — test
-std::filesystem::path rac1::platform::config_dir() { return {}; }
-// orig: (none) — test
-std::FILE* rac1::platform::open_file(const std::filesystem::path&, const char*) { return nullptr; }
 
 namespace {
 int g_failed = 0;

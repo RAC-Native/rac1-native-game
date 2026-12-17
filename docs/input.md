@@ -66,8 +66,8 @@ code reading these fields.
 ## How the host builds the packet
 
 `host_input_poll` and `pad_packet` in `src/host/orig_main.cpp` read the devices through GLFW;
-`src/host/host_input.cpp` holds the bindings and turns the inputs into the packet
-(`host_input::compute`, `to_packet`).
+the engine's `engine/src/rac/input/host_input.cpp` (`src/host/host_input.h` forwards to it) holds the bindings and
+turns the inputs into the packet (`host_input::compute`, `to_packet`).
 
 - **Gamepads.** Every joystick GLFW recognises as a gamepad is read, and their inputs are merged: the
   buttons of all of them, each stick from the pad that deflects it furthest, each trigger from the
