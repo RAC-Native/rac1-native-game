@@ -129,8 +129,9 @@ def main(argv: list[str] | None = None) -> int:
             for layer in recipe["overlay"]:
                 l_rgba = np.asarray(Image.open(rec_a / layer["file"]).convert("RGBA"))
                 assert l_rgba.shape[:2] == (expected_size[1], expected_size[0])
-                reg = layer["region"]
-                assert np.all(l_rgba[region_ids != reg, 3] == 0), f"leak outside region {reg} in {layer['file']}"
+                if "region" in layer:
+                    reg = layer["region"]
+                    assert np.all(l_rgba[region_ids != reg, 3] == 0), f"leak outside region {reg} in {layer['file']}"
 
         # 2. End-to-end compositing via rac1-details on synthetic textures for both models.
         if rac1_details_exe is not None:
@@ -227,6 +228,13 @@ def main(argv: list[str] | None = None) -> int:
         for tex_hash, tex_meta in mo_default["textures"].items():
             assert tex_meta["mask_size"] == tex_meta["base_size"]
             assert (mat_default / "detail" / "materials" / tex_meta["mask"]).is_file()
+            assert (mat_default / "detail" / "materials" / tex_meta["aux"]).is_file()
+        # Clank plain metal uses polished_metal (no colour grain overlay on region 1; height_strength > 0.8).
+        clank_full = skin["textures"]["368f0441571e098a"]
+        assert not any(l.get("region") == 1 for l in clank_full["overlay"]), "Clank polished metal must have zero grain overlays"
+        clank_regs = {r["id"]: r["shader"] for r in mo_default["textures"]["368f0441571e098a"]["regions"]}
+        assert clank_regs[1]["metallic"] > 0.9 and clank_regs[1]["roughness"] < 0.2
+        assert clank_regs[1]["height_strength"] > 0.8
 
         # 4. Synthetic minimal .mrpm end-to-end test for tools/detail_layers/extract_uv.py (zero game data).
         synth_mrpm = root / "synth.mrpm"

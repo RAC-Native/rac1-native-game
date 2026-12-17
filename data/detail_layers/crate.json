@@ -2,7 +2,7 @@
   "name": "Veldin Bolt Crate Detail Layers",
   "game": "rac1",
   "character": "crate",
-  "description": "Data-only detail layers for the Veldin bolt crate (moby class 500, texture aa633d8cb6dca71b).",
+  "description": "Data-only detail layers for the Veldin bolt crate (moby class 500, texture aa633d8cb6dca71b). Metal trim puts brushed texture mainly in anisotropic shine and crisp rivets rather than colour streaks.",
   "materials": {
     "crate_wood": {
       "generator": "wood",
@@ -11,20 +11,30 @@
         "grain_width": 4.0,
         "ring_warp": 4.5,
         "contrast": 26.0,
-        "opacity": 0.28,
+        "opacity": 0.26,
         "edge_fade_px": 4.0
       }
     },
     "crate_trim": {
       "generator": "metal",
       "params": {
-        "brush_length": 24.0,
+        "brush_length": 28.0,
         "brush_width": 2.6,
-        "contrast": 22.0,
-        "opacity": 0.22,
-        "scratches": 3,
-        "scratch_opacity": 0.08,
+        "contrast": 14.0,
+        "opacity": 0.10,
+        "scratches": 2,
+        "scratch_opacity": 0.04,
         "edge_fade_px": 4.0
+      },
+      "shader": {
+        "roughness": 0.30,
+        "specular": 1.35,
+        "f0": 0.04,
+        "metallic": 0.90,
+        "env_strength": 1.25,
+        "normal_strength": 0.02,
+        "aniso_strength": 0.35,
+        "height_strength": 1.00
       }
     }
   },
@@ -83,11 +93,22 @@
           "polygon": [[0.838, 0.330], [0.980, 0.330], [0.980, 0.985], [0.838, 0.985]]
         }
       ],
-      "seam_lines": [
+      "features": [
         {
-          "region": "wood",
-          "points": [[0.122, 0.415], [0.716, 0.415], [0.716, 0.896], [0.122, 0.896], [0.122, 0.415]],
-          "params": { "groove_only": true, "width_px": 2.0, "dark_opacity": 0.22 }
+          "name": "face_inner_bezel",
+          "kind": "panel_edge",
+          "rect": [0.122, 0.415, 0.716, 0.896],
+          "width": 0.010,
+          "depth": -0.68,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "frame_corner_rivets",
+          "kind": "rivet",
+          "positions": [[0.072, 0.372], [0.766, 0.372], [0.766, 0.940], [0.072, 0.940]],
+          "radius": 0.014,
+          "depth": 0.72,
+          "color_opacity": 0.20
         }
       ]
     }

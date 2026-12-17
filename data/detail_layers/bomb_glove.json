@@ -2,52 +2,45 @@
   "name": "Bomb Glove Detail Layers",
   "game": "rac1",
   "character": "bomb_glove",
-  "description": "Data-only detail layers and material regions for the Bomb Glove (hand moby class 176, texture 3f4a5e4759e59f8a) and its thrown bomb (moby class 121, texture a7a7c6a6bfdc5906).",
+  "description": "Data-only detail layers, clean polished/brushed metal shading, and crisp vector hardware details for the Bomb Glove (hand moby class 176, texture 3f4a5e4759e59f8a) and its thrown bomb (moby class 121, texture a7a7c6a6bfdc5906).",
   "materials": {
     "glove_steel": {
-      "generator": "metal",
-      "params": {
-        "brush_length": 24.0,
-        "brush_width": 2.4,
-        "contrast": 26.0,
-        "opacity": 0.26,
-        "scratches": 3,
-        "scratch_opacity": 0.08,
-        "edge_fade_px": 4.0
-      },
+      "generator": "polished_metal",
       "shader": {
-        "roughness": 0.28,
-        "specular": 1.12,
+        "roughness": 0.18,
+        "specular": 1.55,
         "f0": 0.04,
-        "metallic": 0.88,
-        "env_strength": 0.72,
-        "normal_strength": 0.06
+        "metallic": 0.94,
+        "env_strength": 1.55,
+        "normal_strength": 0.0,
+        "height_strength": 1.00
       }
     },
     "glove_enamel": {
       "generator": "painted_metal",
       "params": {
-        "speckle_size": 3.6,
-        "macro_variation": 0.14,
-        "contrast": 18.0,
-        "opacity": 0.22,
+        "speckle_size": 3.8,
+        "macro_variation": 0.10,
+        "contrast": 12.0,
+        "opacity": 0.10,
         "edge_fade_px": 4.0
       },
       "shader": {
-        "roughness": 0.42,
-        "specular": 0.92,
+        "roughness": 0.40,
+        "specular": 0.95,
         "f0": 0.055,
         "metallic": 0.34,
-        "env_strength": 0.36,
-        "normal_strength": 0.04
+        "env_strength": 0.42,
+        "normal_strength": 0.02,
+        "height_strength": 0.95
       }
     },
     "glove_rubber": {
       "generator": "rubber",
       "params": {
         "grain_size": 4.2,
-        "contrast": 24.0,
-        "opacity": 0.26,
+        "contrast": 22.0,
+        "opacity": 0.22,
         "tread_period": 12.0,
         "tread_opacity": 0.16,
         "edge_fade_px": 3.0
@@ -58,18 +51,20 @@
         "f0": 0.035,
         "metallic": 0.0,
         "env_strength": 0.05,
-        "normal_strength": 0.08
+        "normal_strength": 0.06,
+        "height_strength": 0.85
       }
     },
     "bomb_lens": {
       "generator": "gloss",
       "shader": {
-        "roughness": 0.12,
-        "specular": 1.55,
-        "f0": 0.075,
+        "roughness": 0.10,
+        "specular": 1.65,
+        "f0": 0.08,
         "metallic": 0.0,
-        "env_strength": 0.60,
-        "normal_strength": 0.0
+        "env_strength": 0.75,
+        "normal_strength": 0.0,
+        "height_strength": 0.85
       }
     }
   },
@@ -89,7 +84,6 @@
         {
           "name": "armored_fingers",
           "region": "steel",
-          "params": { "flow_deg": 0.0 },
           "polygon": [[0.008, 0.005], [0.388, 0.005], [0.388, 0.265], [0.008, 0.265]]
         },
         {
@@ -112,8 +106,35 @@
         {
           "name": "cuff_rivets_and_valves",
           "region": "steel",
-          "params": { "flow_deg": 0.0 },
           "polygon": [[0.708, 0.594], [0.996, 0.594], [0.996, 0.990], [0.708, 0.990]]
+        }
+      ],
+      "features": [
+        {
+          "name": "cuff_valve_cap",
+          "kind": "bezel",
+          "center": [0.778, 0.722],
+          "radius": 0.062,
+          "width": 0.010,
+          "depth": 0.70,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "cuff_valve_bolt",
+          "kind": "bolt",
+          "pos": [0.822, 0.625],
+          "radius": 0.022,
+          "sides": 6,
+          "depth": 0.75,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "gauntlet_seam",
+          "kind": "seam",
+          "points": [[0.502, 0.285], [0.805, 0.285]],
+          "width": 0.006,
+          "depth": -0.58,
+          "color_opacity": 0.18
         }
       ]
     },
@@ -132,15 +153,17 @@
         {
           "name": "bomb_upper_cap",
           "region": "steel",
-          "params": { "flow_deg": 0.0 },
           "polygon": [[0.040, 0.012], [0.822, 0.012], [0.822, 0.378], [0.040, 0.378]]
         },
         {
           "name": "bomb_detonator_lens",
           "region": "lens",
+          "smooth": true,
+          "curve_steps": 8,
           "polygon": [
-            [0.370, 0.115], [0.475, 0.115], [0.512, 0.198],
-            [0.475, 0.282], [0.370, 0.282], [0.335, 0.198]
+            [0.422, 0.118], [0.482, 0.140], [0.506, 0.198],
+            [0.482, 0.258], [0.422, 0.280], [0.362, 0.258],
+            [0.340, 0.198], [0.362, 0.140]
           ]
         },
         {
@@ -151,8 +174,26 @@
         {
           "name": "bomb_side_pin",
           "region": "steel",
-          "params": { "flow_deg": 0.0 },
           "polygon": [[0.755, 0.780], [0.892, 0.780], [0.892, 0.968], [0.755, 0.968]]
+        }
+      ],
+      "features": [
+        {
+          "name": "bomb_lens_bezel",
+          "kind": "bezel",
+          "center": [0.422, 0.198],
+          "radius": 0.088,
+          "width": 0.014,
+          "depth": 0.76,
+          "color_opacity": 0.24
+        },
+        {
+          "name": "bomb_cap_rivets",
+          "kind": "rivet",
+          "ring": { "center": [0.422, 0.198], "radius": [0.22, 0.12], "count": 6, "start_deg": 0.0 },
+          "radius": 0.016,
+          "depth": 0.70,
+          "color_opacity": 0.20
         }
       ]
     }
