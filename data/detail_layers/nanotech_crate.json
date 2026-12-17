@@ -1,0 +1,78 @@
+{
+  "name": "Nanotech Crate Detail Layers",
+  "game": "rac1",
+  "character": "nanotech_crate",
+  "description": "Data-only detail layers and material regions for the Nanotech Crate (moby class 501, texture 8d6f3eaa47efe24b), common on Veldin, Novalis, and every planet.",
+  "materials": {
+    "crate_metal_frame": {
+      "generator": "metal",
+      "params": {
+        "brush_length": 26.0,
+        "brush_width": 2.4,
+        "contrast": 26.0,
+        "opacity": 0.26,
+        "scratches": 3,
+        "scratch_opacity": 0.08,
+        "edge_fade_px": 4.0
+      },
+      "shader": {
+        "roughness": 0.28,
+        "specular": 1.12,
+        "f0": 0.04,
+        "metallic": 0.90,
+        "env_strength": 0.78,
+        "normal_strength": 0.06
+      }
+    },
+    "crate_enamel_panel": {
+      "generator": "painted_metal",
+      "params": {
+        "speckle_size": 3.8,
+        "macro_variation": 0.14,
+        "contrast": 16.0,
+        "opacity": 0.18,
+        "edge_fade_px": 4.0
+      },
+      "shader": {
+        "roughness": 0.36,
+        "specular": 1.05,
+        "f0": 0.055,
+        "metallic": 0.35,
+        "env_strength": 0.45,
+        "normal_strength": 0.04
+      }
+    }
+  },
+  "textures": {
+    "8d6f3eaa47efe24b": {
+      "label": "nanotech_crate",
+      "base_size": [128, 128],
+      "scale": 4,
+      "filter": "bilinear",
+      "pad_uv": 0.008,
+      "regions": [
+        { "id": 1, "name": "metal_frame", "material": "crate_metal_frame" },
+        { "id": 2, "name": "enamel_panel", "material": "crate_enamel_panel" }
+      ],
+      "shapes": [
+        {
+          "name": "outer_cage_struts",
+          "region": "metal_frame",
+          "params": { "flow_deg": 90.0 },
+          "polygon": [[0.012, 0.008], [0.198, 0.008], [0.198, 0.562], [0.012, 0.562]]
+        },
+        {
+          "name": "corner_brackets",
+          "region": "metal_frame",
+          "params": { "flow_deg": 0.0 },
+          "polygon": [[0.402, 0.575], [0.478, 0.575], [0.478, 0.608], [0.402, 0.608]]
+        },
+        {
+          "name": "top_and_base_panel",
+          "region": "enamel_panel",
+          "polygon": [[0.640, 0.368], [0.985, 0.368], [0.985, 0.985], [0.640, 0.985]]
+        }
+      ]
+    }
+  }
+}

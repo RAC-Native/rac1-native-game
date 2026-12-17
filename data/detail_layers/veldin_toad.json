@@ -1,0 +1,132 @@
+{
+  "name": "Veldin Horned Toad Detail Layers",
+  "game": "rac1",
+  "character": "veldin_toad",
+  "description": "Data-only detail layers and material regions for the Veldin Horned Toad enemy (moby class 749, texture ab10033e4a546bee).",
+  "materials": {
+    "toad_hide": {
+      "generator": "hide",
+      "params": {
+        "scale_size": 8.5,
+        "mottle_weight": 0.20,
+        "contrast": 28.0,
+        "opacity": 0.32,
+        "edge_fade_px": 5.0
+      },
+      "shader": {
+        "roughness": 0.56,
+        "specular": 0.44,
+        "f0": 0.04,
+        "metallic": 0.0,
+        "rim_sheen": 0.10,
+        "rim_power": 3.0,
+        "env_strength": 0.14,
+        "normal_strength": 0.14
+      }
+    },
+    "toad_horn": {
+      "generator": "pad",
+      "params": {
+        "grain_size": 4.2,
+        "contrast": 16.0,
+        "opacity": 0.16,
+        "edge_fade_px": 4.0
+      },
+      "shader": {
+        "roughness": 0.52,
+        "specular": 0.50,
+        "f0": 0.045,
+        "metallic": 0.0,
+        "env_strength": 0.12,
+        "normal_strength": 0.08
+      }
+    },
+    "toad_eye": {
+      "generator": "gloss",
+      "shader": {
+        "roughness": 0.12,
+        "specular": 1.45,
+        "f0": 0.065,
+        "metallic": 0.0,
+        "env_strength": 0.48,
+        "normal_strength": 0.0
+      }
+    }
+  },
+  "textures": {
+    "ab10033e4a546bee": {
+      "label": "veldin_toad",
+      "base_size": [128, 128],
+      "scale": 4,
+      "filter": "bilinear",
+      "pad_uv": 0.008,
+      "regions": [
+        { "id": 1, "name": "hide", "material": "toad_hide" },
+        { "id": 2, "name": "horn", "material": "toad_horn" },
+        { "id": 3, "name": "eye", "material": "toad_eye" }
+      ],
+      "shapes": [
+        {
+          "name": "head_and_flanks_hide",
+          "region": "hide",
+          "polygon": [
+            [0.200, 0.010], [0.768, 0.010], [0.768, 0.240], [0.806, 0.240],
+            [0.806, 0.350], [0.768, 0.410], [0.640, 0.480], [0.515, 0.495],
+            [0.515, 0.452], [0.435, 0.452], [0.435, 0.556], [0.156, 0.556],
+            [0.156, 0.455], [0.025, 0.455], [0.015, 0.420], [0.015, 0.160],
+            [0.105, 0.085]
+          ]
+        },
+        {
+          "name": "eye_socket_lens",
+          "region": "eye",
+          "polygon": [
+            [0.185, 0.285], [0.285, 0.285], [0.312, 0.350], [0.285, 0.415],
+            [0.185, 0.415], [0.160, 0.350]
+          ]
+        },
+        {
+          "name": "upper_horn_spike",
+          "region": "horn",
+          "polygon": [[0.018, 0.010], [0.198, 0.010], [0.102, 0.084], [0.018, 0.100]]
+        },
+        {
+          "name": "lower_horn_spike",
+          "region": "horn",
+          "polygon": [[0.025, 0.455], [0.155, 0.455], [0.155, 0.545], [0.025, 0.545]]
+        },
+        {
+          "name": "back_and_belly_hide",
+          "region": "hide",
+          "params": { "scale_size": 10.0, "contrast": 30.0 },
+          "polygon": [[0.018, 0.558], [0.568, 0.558], [0.568, 0.992], [0.018, 0.992]]
+        },
+        {
+          "name": "small_nostril_or_eye",
+          "region": "eye",
+          "polygon": [[0.435, 0.452], [0.515, 0.452], [0.515, 0.552], [0.435, 0.552]]
+        },
+        {
+          "name": "hind_legs_and_feet_hide",
+          "region": "hide",
+          "polygon": [
+            [0.772, 0.010], [0.994, 0.010], [0.994, 0.445], [0.945, 0.445],
+            [0.945, 0.520], [0.908, 0.520], [0.908, 0.680], [0.960, 0.680],
+            [0.960, 0.988], [0.650, 0.988], [0.650, 0.805], [0.572, 0.610],
+            [0.640, 0.480], [0.772, 0.410]
+          ]
+        },
+        {
+          "name": "side_claw_spike",
+          "region": "horn",
+          "polygon": [[0.910, 0.522], [0.994, 0.522], [0.994, 0.678], [0.910, 0.678]]
+        },
+        {
+          "name": "rear_claw_spike",
+          "region": "horn",
+          "polygon": [[0.569, 0.822], [0.646, 0.822], [0.646, 0.975], [0.569, 0.975]]
+        }
+      ]
+    }
+  }
+}
