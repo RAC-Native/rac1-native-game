@@ -23,9 +23,9 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
     add_test(NAME generate COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_generate.py
         $<TARGET_FILE:rac1-details> $<TARGET_FILE:check-details> ${RAC_ENGINE_DIR}/tools)
-    add_test(NAME ratchet COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ratchet/test_ratchet.py
-        $<TARGET_FILE:rac1-details> ${RAC_ENGINE_DIR}/tools)
-    set_tests_properties(ratchet PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME detail_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_detail_build.py
+        $<TARGET_FILE:rac1-details> ${RAC_ENGINE_DIR})
+    set_tests_properties(detail_build PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 add_executable(check-details check.cpp ../../src/game/render/texture_mods.cpp)
 target_include_directories(check-details PRIVATE ../.. ../../src)
