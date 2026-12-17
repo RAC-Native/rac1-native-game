@@ -26,6 +26,8 @@ inline Game rac1_controls() {
     for (const P c : {P::kLeftStickLeft, P::kLeftStickRight, P::kLeftStickUp, P::kLeftStickDown}) says(c, "Move");
     says(P::kNextItem, "The quick select's next item (its ring's while it is open)");
     says(P::kPrevItem, "The quick select's previous item");
+    says(P::kChat, "Write to the other players (online)");
+    g.chat = true;
     return g;
 }
 

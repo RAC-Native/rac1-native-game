@@ -13,12 +13,15 @@
 #include <platform/platform.h>
 #include <host/host_input.h>  // (the device last pressed)
 #include <game/ovl/frame_stages.h>
+#include <game/render/mrp_lod.h>
+#include <game/render/render_view.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
 
+#include <rac/net/chat.h>
 #include <rac/net/text_pad.h>
 
 #include <algorithm>
@@ -909,6 +912,41 @@ struct Overlay {
 std::mutex g_over_mutex;
 Overlay g_over;                          // (under the lock)
 std::atomic<bool> g_over_any{false};
+struct ChatView {  // (the chat as it is drawn, in the game's letters)
+    struct Line {
+        std::string name, text;
+        uint32_t colour = 0;  // the name's (its alpha from `visible`)
+        uint32_t number = 0;  // the line's, 0 the hint
+    };
+    std::vector<Line> lines;
+    std::string typed;
+    bool typing = false;
+    uint32_t newest = 0;  // the last line's number, shown or not
+    float visible = 0.0f;
+};
+ChatView g_chat_view;                    // (under the lock)
+std::atomic<bool> g_chat_any{false};
+// (a player's words in the game's font, which has buttons or nothing where these are: the nearest it has)
+std::string chat_ascii(const std::string& text) {
+    std::string out;
+    for (const char c : menu_ascii(text))
+        switch (c) {
+            case '%': out += "o/o"; break;
+            case '#': out += "n."; break;
+            case '@': out += "(a)"; break;
+            case '$': out += 'S'; break;
+            case '&': case '*': out += '+'; break;
+            case '=': out += ':'; break;
+            case '[': case '{': out += '('; break;
+            case ']': case '}': out += ')'; break;
+            case '|': case '\\': out += '/'; break;
+            case '^': case '`': out += '\''; break;
+            case '~': out += '-'; break;
+            default:
+                if (c >= ' ' && c < 0x7f) out += c;
+        }
+    return out;
+}
 constexpr uint32_t kOverChosen = 0x8020ffffu, kOverPlain = 0x80f0f0f0u, kOverDim = 0x80606060u;
 void over_say(Overlay& o, int32_t y, const std::string& text, uint32_t colour = kOverPlain, int32_t view = 0) {
     OverText t;
@@ -1143,10 +1181,102 @@ void room_vendor_page(Overlay& o, uint32_t pressed) {
 }
 }  // namespace
 
+namespace {
+// the chat, at the HUD's left side: the last lines, then the line being written. In a split screen, in its first view
+constexpr int32_t kChatX = 0x20, kChatBottom = 0x138, kChatWidth = 0xe8, kChatRowHeight = 0x10, kChatRows = 6;
+constexpr int32_t kChatMenuBottom = 0x188, kChatMenuRows = 3;
+void chat_draw(uint32_t at, uint32_t font) {
+    ChatView v;
+    {
+        std::lock_guard<std::mutex> lock(g_over_mutex);
+        v = g_chat_view;
+    }
+    const uint32_t alpha = static_cast<uint32_t>(v.visible * 128.0f);
+    // over the pause menu: under its buttons, and only the lines that came since it opened, the older ones being in the still
+    // picture behind it (a player's own menu has the world's draws going on under it: opened is when none was drawn for a while)
+    static uint32_t opened_at = 0;  // (the last line when the menu opened)
+    static uint64_t menu_drawn = 0;
+    const bool menu = lw(OV(0x0015f5c4)) == 3;
+    const int32_t bottom = menu ? kChatMenuBottom : kChatBottom;
+    const size_t most = menu ? kChatMenuRows : kChatRows;
+    if (menu) {
+        if (v.newest < opened_at || steady_ms() > menu_drawn + 250) opened_at = v.newest;
+        menu_drawn = steady_ms();
+        std::erase_if(v.lines, [](const ChatView::Line& l) { return l.number <= opened_at; });
+        if (v.lines.empty() && !v.typing) return;
+    }
+    if (alpha == 0) return;
+    const auto put = [&](const std::string& s) { std::snprintf(static_cast<char*>(ee_ram_ptr(at)), 0x80, "%s", s.c_str()); };
+    const auto width = [&](const std::string& s) { return put(s), text_width(at, -1, font); };
+    if (static bool told = std::getenv("RAC1_SIM_CHAT") == nullptr; !told) {  // (testing: the characters the font lacks)
+        told = true;
+        std::string none;
+        for (char c = ' '; c < 0x7f; ++c)
+            if (width(std::string(1, c)) <= 0) none += c;
+        std::printf("[mp] chat: no width in the font: %s\n", none.c_str());
+    }
+    struct Row {
+        std::string name, text;
+        uint32_t colour;
+    };
+    std::vector<Row> rows;  // (from the last line back, each line's rows in order)
+    for (auto l = v.lines.rbegin(); l != v.lines.rend() && rows.size() < most; ++l) {
+        std::vector<Row> of;
+        Row row{l->name, "", l->colour};
+        int32_t left = kChatWidth - (l->name.empty() ? 0 : width(l->name));
+        size_t i = 0;
+        while (i < l->text.size()) {  // (a word at a time; one longer than a row is cut)
+            size_t end = l->text.find(' ', i + 1);
+            if (end == std::string::npos) end = l->text.size();
+            std::string word = l->text.substr(i, end - i);
+            if (row.text.empty() && word[0] == ' ' && row.name.empty()) word.erase(0, 1);
+            if (width(row.text + word) <= left) {
+                row.text += word;
+                i = end;
+                continue;
+            }
+            if (row.text.empty() && row.name.empty()) {
+                while (word.size() > 1 && width(word) > left) word.pop_back();
+                row.text = word;
+                i += word.size() + (l->text[i] == ' ' && word[0] != ' ' ? 1 : 0);
+            }
+            of.push_back(std::move(row));
+            row = Row{"", "", l->colour};
+            left = kChatWidth;
+        }
+        of.push_back(std::move(row));
+        rows.insert(rows.begin(), of.begin(), of.end());
+    }
+    if (rows.size() > most) rows.erase(rows.begin(), rows.end() - static_cast<std::ptrdiff_t>(most));
+    const int32_t shown = static_cast<int32_t>(rows.size()) + (v.typing ? 1 : 0);
+    int32_t y = bottom - shown * kChatRowHeight;
+    hud_box(kChatX - 0x10, y - 6, kChatWidth + 0x20, shown * kChatRowHeight + 10, alpha * 5 / 8);
+    const uint64_t tex = effect_tex0(1);
+    const auto say = [&](int32_t x, const std::string& s, uint32_t colour) {
+        if (s.empty()) return 0;
+        const int32_t w = width(s);
+        text_draw(x + 1, y + 1, static_cast<uint64_t>(alpha) << 24, at, -1, tex, font);
+        text_draw(x, y, alpha << 24 | (colour & 0xffffffu), at, -1, tex, font);
+        return w;
+    };
+    for (const Row& r : rows) {
+        const int32_t w = say(kChatX, r.name, r.colour);
+        say(kChatX + w, r.text, kOverPlain);
+        y += kChatRowHeight;
+    }
+    if (v.typing) {  // (its end, when it is longer than the row)
+        std::string s = v.typed;
+        while (!s.empty() && width("> " + s + "_") > kChatWidth) s.erase(0, 1);
+        say(kChatX, "> " + s + "_", kOverChosen);
+    }
+}
+}  // namespace
+
 // orig: (none) - enhancement: the overlay drawn, at the end of the frame's 2D pass (overlay_entry.cpp, inside its texture
 // block), or over the pause menu (pause_menu_draw.cpp)
 void page_overlay_draw() {
-    if (!g_over_any.load(std::memory_order_relaxed)) return;
+    const bool chat = g_chat_any.load(std::memory_order_relaxed);
+    if (!chat && !g_over_any.load(std::memory_order_relaxed)) return;
     Overlay o;
     {
         std::lock_guard<std::mutex> lock(g_over_mutex);
@@ -1170,18 +1300,112 @@ void page_overlay_draw() {
         text_draw(x + 1, t.y + 1, 0x80000000ull, at, -1, tex, font);
         text_draw(x, t.y, t.colour, at, -1, tex, font);
     }
+    if (chat && (view <= 1 || players_local_count() < 2)) {  // (a side element of a HUD wider than 4:3, Options > Graphics > HUD: moved to its edge as hud_draw's)
+        const uint32_t cursor = OV(0x001611c0u);
+        const uint32_t from = lwu(cursor);
+        chat_draw(at, static_cast<uint32_t>(OV(0x001c3150u)));
+        if (render_view_hud_wide() && mrp_lod_shadow_slot() < 0 && lw(OV(0x0015f5c4)) != 5) render_view_hud_note(from, lwu(cursor), 1);
+    }
     std::memset(ee_ram_ptr(at), 0, 0x80);
     sw(depth, depth_was);
     sw(OV(0x0016c838u), colour_was);
 }
 
+// ---- the players' chat (the engine's Chat and ChatBox; main thread but chat_draw) ----
+namespace {
+ChatBox g_chat_box;
+uint32_t g_chat_seen = 0;   // (the last line's number shown)
+bool g_chat_was_on = false;
+std::string g_chat_hint;    // (the key, said at a play's start)
+uint64_t steady_us() { return now_us(); }
+void chat_send() {
+    const std::string text = g_chat_box.take();
+    if (!text.empty() && !net_play_chat_say(text)) std::printf("[mp] chat: a line not sent\n");
+}
+// testing: RAC1_SIM_CHAT (mp_page.h)
+void chat_script(unsigned long long frame) {
+    static const char* const script = std::getenv("RAC1_SIM_CHAT");
+    static unsigned long long last = ~0ull;
+    if (script == nullptr || frame == last) return;
+    last = frame;
+    for (const char* p = script; p != nullptr && *p != 0;) {
+        char* text = nullptr;
+        const unsigned long long at = std::strtoull(p, &text, 10);
+        const char* const end = std::strchr(p, ';');
+        if (text != nullptr && *text == ':') {
+            const char* const from = text + 1;
+            std::string line(from, end != nullptr ? static_cast<size_t>(end - from) : std::strlen(from));
+            std::replace(line.begin(), line.end(), '_', ' ');
+            if (frame + 60 == at) g_chat_box.open(), g_chat_box.paste(line);
+            if (frame == at) chat_send();
+        }
+        p = end != nullptr ? end + 1 : nullptr;
+    }
+}
+void chat_step(unsigned long long game_frame) {
+    const bool on = net_play_chat_on();
+    if (!on) {
+        g_chat_box.close();
+        g_chat_seen = 0;
+        g_chat_hint.clear();
+    } else if (!g_chat_was_on) {
+        const host_input::Bindings& b = host_input::player_bindings(1);
+        if (!host_input::device_inputs(b, host_input::PadControl::kChat, host_input::Device::kKeyboardMouse).empty()) {
+            char t[96];
+            std::snprintf(t, sizeof t, txt(Txt::kChatHint),
+                          host_input::row_label(b, host_input::kChatRow, host_input::Device::kKeyboardMouse, host_input::PadStyle::kGeneric).c_str());
+            g_chat_hint = t;
+            g_chat_box.shown(steady_us());
+        }
+    }
+    g_chat_was_on = on;
+    if (on) chat_script(game_frame);
+    const std::vector<ChatLine> lines = on ? net_play_chat() : std::vector<ChatLine>{};  // (an ended session's are over)
+    if (!lines.empty() && lines.back().number != g_chat_seen) {
+        g_chat_seen = lines.back().number;
+        g_chat_hint.clear();
+        g_chat_box.shown(steady_us());
+        std::printf("[mp] chat: line %u, of member %u, %zu bytes\n", g_chat_seen, static_cast<unsigned>(lines.back().member), lines.back().text.size());
+        std::fflush(stdout);
+    }
+    ChatView v;
+    v.newest = g_chat_seen;
+    v.visible = on ? g_chat_box.visible(steady_us()) : 0.0f;
+    if (v.visible > 0.0f) {
+        static constexpr uint32_t kNames[] = {0x00f0c060u, 0x0060f0a0u, 0x0040a0f0u, 0x00f080d0u};
+        for (const ChatLine& l : lines)
+            v.lines.push_back({chat_ascii(l.name) + ": ", chat_ascii(l.text), kNames[l.member % 4u], l.number});
+        if (!g_chat_hint.empty()) v.lines.push_back({"", chat_ascii(g_chat_hint), kOverPlain, 0});
+        v.typing = g_chat_box.typing();
+        v.typed = chat_ascii(g_chat_box.text());
+    }
+    g_chat_any.store(on, std::memory_order_relaxed);  // (faded too: chat_draw knows by its calls when the pause menu opened)
+    std::lock_guard<std::mutex> lock(g_over_mutex);
+    g_chat_view = std::move(v);
+}
+}  // namespace
+void chat_keys(host_input::HostState& devices, bool may_open) {
+    const bool held = host_input::control_held(host_input::player_bindings(1), host_input::PadControl::kChat, devices);
+    g_chat_box.keys(devices.keys.data(), devices.keys.size(), held, may_open && g_chat_was_on && !page_typing() && !g_open);
+}
+
 bool page_typing() { return steady_ms() < g_typing_until; }
-void page_char(uint32_t c) {
+void page_char(uint32_t c, bool repeat) {
+    if (g_chat_box.typing()) return g_chat_box.type(c, repeat);
     if (!page_typing() || c < ' ' || c >= 0x7f) return;
     std::lock_guard<std::mutex> lock(g_typed_mutex);
     g_typed.emplace_back(1, static_cast<char>(c));
 }
 void page_key(int key, int mods, const char* (*clipboard)()) {
+    if (g_chat_box.typing()) {
+        if (key == GLFW_KEY_BACKSPACE) g_chat_box.erase();
+        else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) chat_send();
+        else if (key == GLFW_KEY_ESCAPE) g_chat_box.close();
+        else if (key == GLFW_KEY_V && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0) {
+            if (const char* text = clipboard(); text != nullptr) g_chat_box.paste(text);
+        }
+        return;
+    }
     if (!page_typing()) return;
     std::string t;
     if (key == GLFW_KEY_BACKSPACE) t = "\x08";
@@ -1346,6 +1570,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const LobbyState ls = lobby().lobby->state();
         g_session_on.store(ls != LobbyState::kIdle && ls != LobbyState::kEnded, std::memory_order_relaxed);
     }
+    chat_step(game_frame);
     {  // what is said over the game, and the room's pages with this frame's buttons
         const NetPlayStatus ps = net_play_status();
         banners_step(*lobby().lobby);

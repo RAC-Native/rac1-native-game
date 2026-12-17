@@ -140,6 +140,8 @@ RAC1_MP_TXT(kLobbyClosing, "Others are here. Press again to close it for everyon
 RAC1_MP_TXT(kListSearch, "Searching...", "Recherche...", "Suche...", "Buscando...", "Ricerca...")
 RAC1_MP_TXT(kListNone, "No games", "Aucune", "Keine Spiele", "Ninguna", "Nessuna")
 RAC1_MP_TXT(kListProblem, "No answer", "Sans reponse", "Kein Kontakt", "Sin respuesta", "Non risponde")
+// the chat's key said once when a game starts (its %s: the key)
+RAC1_MP_TXT(kChatHint, "%s: write to the others", "%s : écrire aux autres", "%s: den anderen schreiben", "%s: escribir a los demás", "%s: scrivi agli altri")
 // the on-screen keyboard
 RAC1_MP_TXT(kKeysCode, "Code", "Code", "Code", "Codigo", "Codice")
 RAC1_MP_TXT(kKeysAddress, "Address", "Adresse", "Adresse", "Direccion", "Indirizzo")
