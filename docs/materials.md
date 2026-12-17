@@ -518,10 +518,19 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
      `sh_glow` preserves any `emissive` / `glow` on the same texture's slot `s`.
   3. Unmasked pixels (`rid == 0`) fall back to the level light file (`sh_emissive` + `sh_material`). Unmasked textures
      on the same character (such as Ratchet's cyan wrist gauge, `emissive moby 0 tex 3`) keep working untouched.
-- **Cost (Radeon 890M, OpenGL, `render_scale 150`)**: 4 masks at `4x` (`1024 x 1024 R8`) use `4.00 MB` VRAM (`0.25 MB`
-  at `1x`) plus `8 KB` for the material table; `Mobys (MRP)` GPU time increases by `+0.055–0.058 ms` at `1920 x 1080`
-  normal gameplay distance and `+0.149 ms` in a `2560 x 1440` close-up. With the option off, frames are byte-identical
-  in OpenGL and Vulkan.
+- **Manifest parsing & safety**: `region_materials.cpp` parses floating-point shader values with `std::from_chars`
+  (strict RFC 8259 JSON number grammar, independent of the process locale) and confines every `"mask"` path strictly
+  inside its mod's `materials/` folder (refusing empty paths, absolute paths, drive prefixes, and `..` segments).
+- **Cost (Radeon 890M, OpenGL)**:
+  - 4 masks at `4x` (`1024 x 1024 R8`, Ratchet + Bolt Crate, `render_scale 150`): `4.00 MB` VRAM (`0.25 MB` at `1x`)
+    plus `8 KB` for the material table; `Mobys (MRP)` GPU time `+0.055–0.058 ms` at `1920 x 1080` normal distance and
+    `+0.149 ms` in a `2560 x 1440` close-up.
+  - All 7 Step C models loaded together (11 textures at `4x`, 11 masks at `1024 x 1024 R8`, `46/256` region entries on
+    Veldin, `43/256` on Novalis; `1920 x 1080` normal gameplay): `11.00 MB` VRAM for region masks + `8 KB` material
+    table (`+23.0 MB` for the 11 `4x` RGBA detail textures); `Mobys (MRP)` GPU avg `0.277 -> 0.360 ms` (`+0.083 ms`,
+    total GPU busy `6.53 -> 6.57 ms`, within frame noise).
+  - With the option off, frames are byte-identical to no-mod and pre-change builds in OpenGL and Vulkan (1 player);
+    Novalis (`RAC1_GOTO=1@60`) renders identically in OpenGL and Vulkan with zero new Vulkan validation errors.
 
 ## Limits
 

@@ -1327,14 +1327,26 @@ until reloaded. This filter cannot track the zoom of individual sprites.
 
 ### Model data files and local generation
 
-The UV-polygon mask rasteriser, procedural material library (`fur`, `leather`, `cloth`, `metal`, `gloss`, `rubber`,
-`pad`, `wood`, `none`), shader defaults, and recipe/materials builder live in the engine (`tools/skin/detail_*.py`).
-This repository holds only the model data files under `data/detail_layers/` (text JSON only, no images) and the thin
-command `tools/detail_layers/build_mod.py` that builds a local mod from any data file(s):
+The UV-polygon mask rasteriser, UV-island authoring helper, procedural material library (`fur`, `leather`, `cloth`,
+`metal`, `painted_metal`, `gloss`, `rubber`, `pad`, `wood`, `hide`, `none`), shader defaults, and recipe/materials
+builder live in the engine (`tools/skin/detail_*.py`). This repository holds only the model data files under
+`data/detail_layers/` (text JSON only, no images), optional shader presets under `data/detail_layers/presets/`, the
+thin `.mrpm` UV geometry extractor `tools/detail_layers/extract_uv.py`, and `tools/detail_layers/build_mod.py` that
+builds a local mod from any data file(s):
 
 - `data/detail_layers/ratchet.json` — Ratchet's default look (`14e3ea5766389479` body 256 x 256,
-  `e968945d2d9fbd6c` trousers 128 x 128, `716f98ec1a7af7f1` cap 64 x 64).
+  `e968945d2d9fbd6c` trousers 128 x 128 including hand-drawn rubber knee pads, `716f98ec1a7af7f1` cap 64 x 64).
 - `data/detail_layers/crate.json` — Veldin bolt crate (`aa633d8cb6dca71b` 128 x 128).
+- `data/detail_layers/clank.json` — Clank on Ratchet's back (`74fb09cd39135adc` 256 x 256, class 601) and
+  full/playable Clank (`368f0441571e098a` 256 x 256, classes 10 and 87): brushed metal panels, painted metal trim,
+  glass eyes, rubber joints, and glossy antenna bulb.
+- `data/detail_layers/wrench.json` — OmniWrench 8000 (`7925f76dfe6c0764` 128 x 128, class 71).
+- `data/detail_layers/bomb_glove.json` — Bomb Glove hand (`3f4a5e4759e59f8a` 128 x 128, class 176) and bomb
+  (`a7a7c6a6bfdc5906` 64 x 64, class 121).
+- `data/detail_layers/veldin_toad.json` — Veldin Horned Toad (`ab10033e4a546bee` 128 x 128, class 749).
+- `data/detail_layers/nanotech_crate.json` — Nanotech Crate (`8d6f3eaa47efe24b` 128 x 128, class 501).
+- `data/detail_layers/presets/stronger_materials.json` — Optional stronger shader preset for clearer material reading at
+  normal gameplay distance (pass via `--shader-preset`; defaults stay unchanged when omitted).
 
 It needs Python 3 with `numpy` and `Pillow`, an engine checkout with `tools/skin/detail_recipe.py`
 (`--engine` or `RAC_ENGINE_DIR`), a built `rac1-details` executable, and your own texture dump:
@@ -1342,11 +1354,25 @@ It needs Python 3 with `numpy` and `Pillow`, an engine checkout with `tools/skin
 ```sh
 python3 tools/detail_layers/build_mod.py \
   --spec data/detail_layers/ratchet.json \
-  --spec data/detail_layers/crate.json \
+  --spec data/detail_layers/clank.json \
+  --spec data/detail_layers/wrench.json \
   --engine "$ENGINE" \
   --dump "$MODS/_dump/textures" \
-  --out "$MODS/RatchetDetails" \
+  --out "$MODS/Rac1Details" \
   --generator build-details/rac1-details
+```
+
+To author or check a model's UV polygons without touching texture pixels, run the geometry-only extractor on a local
+`.mrpm` file:
+
+```sh
+python3 tools/detail_layers/extract_uv.py \
+  --mrpm "$ASSETS/generated/mrp/moby/level0/71.mrpm" \
+  --engine "$ENGINE" \
+  --hash-map 0=7925f76dfe6c0764 \
+  --out-plots uv_plots/ \
+  --print-starters \
+  --check-spec data/detail_layers/wrench.json
 ```
 
 Alongside `detail/textures/<hash>.png`, the builder writes `detail/materials/materials.json` and single-channel region
@@ -1356,8 +1382,9 @@ built without a dump via `--materials-only --out <folder>`. Enable **Material re
 (`material_regions 1`, off by default, active with Graphics: Enhanced and Surface Detail on; see
 [Materials](materials.md#per-region-moby-materials)).
 
-Pass `--spec` more than once to combine several data files into one mod, `--scale 2` to override the layer scale
-(default `4`), or `--recipe-only --out <folder>` to write only the generated masks, layers and `skin.json` without a
-dump. Adding another model requires only a new JSON data file (and optional hand-painted PNG layers referenced by it),
-with no code changes. Run the synthetic tests (no game data required) via `ctest --test-dir build-details` (pass
-`-DPython3_EXECUTABLE="$(which python3)"` if CMake picks a Python without `numpy` and `Pillow`).
+Pass `--spec` more than once to combine several data files into one mod, `--shader-preset <file.json>` to try an
+alternate shader preset, `--scale 2` to override the layer scale (default `4`), or `--recipe-only --out <folder>` to
+write only the generated masks, layers and `skin.json` without a dump. Adding another model requires only a new JSON
+data file (and optional hand-painted PNG layers referenced by it), with no code changes. Run the synthetic tests (no
+game data required) via `ctest --test-dir build-details` (pass `-DPython3_EXECUTABLE="$(which python3)"` if CMake picks
+a Python without `numpy` and `Pillow`).
