@@ -243,6 +243,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-plots", type=Path, default=None, help="Directory to write geometry-only wireframe PNG plots")
     ap.add_argument("--print-starters", action="store_true", help="Print simplified starter polygons per texture")
     ap.add_argument("--check-spec", type=Path, default=None, help="Detail-layer JSON spec to check for overlaps and uncovered triangles")
+    ap.add_argument("--outline-mode", choices=("hull", "contour"), default="hull", help="Starter outline mode: 'hull' or non-convex 'contour'")
+    ap.add_argument("--dump-dir", type=Path, default=None, help="Optional local texture dump directory for alignment inspection plots")
+    ap.add_argument("--out-inspect", type=Path, default=None, help="Optional local directory for side-by-side mask alignment PNGs")
+    ap.add_argument("--allow-nested", action="store_true", help="With --strict, allow nested sub-region overlaps")
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if overlaps or uncovered triangles are found")
     args = ap.parse_args(argv)
 
@@ -296,6 +300,14 @@ def main(argv: list[str] | None = None) -> int:
                 helper_args.append("--print-starters")
             if args.check_spec is not None:
                 helper_args += ["--check-spec", str(args.check_spec)]
+            if args.outline_mode != "hull":
+                helper_args += ["--outline-mode", args.outline_mode]
+            if args.dump_dir is not None:
+                helper_args += ["--dump-dir", str(args.dump_dir)]
+            if args.out_inspect is not None:
+                helper_args += ["--out-inspect", str(args.out_inspect)]
+            if args.allow_nested:
+                helper_args.append("--allow-nested")
             if args.strict:
                 helper_args.append("--strict")
             return detail_uv_helper.main(helper_args)

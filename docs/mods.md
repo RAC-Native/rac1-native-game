@@ -1376,10 +1376,15 @@ python3 tools/detail_layers/extract_uv.py \
   --mrpm "$ASSETS/generated/mrp/moby/level0/71.mrpm" \
   --engine "$ENGINE" \
   --hash-map 0=7925f76dfe6c0764 \
+  --outline-mode contour \
   --out-plots uv_plots/ \
   --print-starters \
-  --check-spec data/detail_layers/wrench.json
+  --check-spec data/detail_layers/wrench.json \
+  --allow-nested --strict
 ```
+
+Pass `--dump-dir <local_dump> --out-inspect <scratch_dir>` when checking painted border alignment locally (writes
+side-by-side texture/mask diagnostic PNGs to `<scratch_dir>`; never commit generated plots or dumped textures).
 
 Alongside `detail/textures/<hash>.png`, the builder writes `detail/materials/materials.json`, single-channel region
 masks `detail/materials/masks/<hash>.png`, and compact 2-channel `LA` auxiliary maps `detail/materials/aux/<hash>.png`
