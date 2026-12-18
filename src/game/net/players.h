@@ -118,6 +118,10 @@ bool players_on();
 // player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
 // holds) that hero's; 0 for any other (the skins, game/render/skins.h)
 int players_hero_number(uint32_t moby);
+// the player (1..4) whose context is in place now (g.upd_player: 1 between frames, in play; another's in a Vendor or scene it
+// started, and in the moby pass); 1 when only one hero plays. With player N in place, moby 0 is N's hero (players_hero_number
+// names moby 0 player 1's)
+int players_in_place();
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
 void players_frame_begin();
 // the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what

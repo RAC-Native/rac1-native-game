@@ -18,6 +18,7 @@
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/advanced.h>
 #include <game/net/players.h>
+#include <game/render/mrp_scene.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
 #include <host/quick_rings.h>
@@ -957,6 +958,9 @@ void advanced_world_pause_off(bool off) { g_world_pause_off = off; }
 
 bool advanced_world_paused() {
     if (g_world_pause_off) return false;
+    // (more than one hero: the pause reads pad 1 and holds player 1's frame alone, the other heroes would go on: it never
+    // pauses, as in free mode; players_on() is the simulation's state on every machine, docs/multiplayer-modes.md 6, 8)
+    if (mp::players_on()) return false;
     if (lbu(QS_PAUSE) == 0) return false;
     if ((lwu(0x0013c940 + 0x1c0) & 0x10) == 0) return false;  // triangle held
     // the quick select (slot 3 of the HUD's elements, its update +0x14: 0x237ba0, or 0x238b80
@@ -2219,6 +2223,8 @@ namespace {
 constexpr float PI_F = 3.14159265f;
 float g_leg_twist = 0.0f;  // radians the lower body is turned (eased)
 bool g_backpedal = false;
+float leg_twist_of(int player, int in_place);  // (below, with the per-hero slots)
+void leg_twist_drop_slots();
 struct ForwardFrame {      // the run's real frames, kept while the reverse ones are shown
     bool saved = false;
     uint32_t moby = 0;
@@ -2282,16 +2288,37 @@ void backpedal_restore() {
 void advanced_pose_hook(uint32_t rec) {
     // the turn is eased by legs_update, after the hero's update: only in gameplay (game mode 0). In
     // a scene, a menu or the ship the hero is posed by them and the turn is dropped (issue #40: a
-    // scene started while strafing kept Ratchet's lower body turned, frozen, for the whole scene)
+    // scene started while strafing kept Ratchet's lower body turned, frozen, for the whole scene).
+    // With several heroes every player's turn is dropped (the statics in place and the slots')
     if (lw(OV(0x0015f5c4)) != 0) {
         g_leg_twist = 0.0f;
         g_backpedal = false;
+        if (mp::players_on()) leg_twist_drop_slots();
         return;
     }
-    if (abs_f(g_leg_twist) < 0.01f || lhu(rec + 0x10) != 111) return;  // Ratchet: 111 joints
+    float twist = g_leg_twist;
+    if (mp::players_on()) {
+        // each hero's moby gets that hero's own twist, a Ratchet that is nobody's hero none. The record does not name its
+        // moby: the draw loop's list does (the MRP scene's pose slot, taken for this record before its pose is noted)
+        if (lhu(rec + 0x10) != 111) return;
+        uint32_t moby = 0;
+        bool far = false;
+        if (!mrp_scene_pose_slot(rec, moby, far)) return;
+        const int in_place = mp::players_in_place();
+        int who = mp::players_hero_number(moby);
+        // (players_hero_number takes moby 0 for player 1's: with another's context in place, moby 0 is that player's hero
+        // and player 1's record is in that player's moby)
+        if (in_place != 1) {
+            if (moby == lwu(OV(0x0015ffd8))) who = in_place;
+            else if (who == in_place) who = 1;
+        }
+        if (who == 0) return;
+        twist = leg_twist_of(who, in_place);
+    }
+    if (abs_f(twist) < 0.01f || lhu(rec + 0x10) != 111) return;  // Ratchet: 111 joints
     // the joint matrices on the scratchpad (0x40 each): the pelvis 1, the legs 92..103 and the tail
     // 104..110 turned about the moby's vertical axis
-    const float c = cos_vu(g_leg_twist * LEG_TWIST_SIGN), sn = sin_vu(g_leg_twist * LEG_TWIST_SIGN);
+    const float c = cos_vu(twist * LEG_TWIST_SIGN), sn = sin_vu(twist * LEG_TWIST_SIGN);
     auto turn = [c, sn](uint32_t j) {
         const uint32_t mtx = 0x70000000u + j * 0x40;
         for (uint32_t r = 0; r < 0x40; r += 0x10) {
@@ -2517,6 +2544,23 @@ struct HeroLocal {
 };
 constexpr int kHeroSlots = 8;
 HeroLocal g_hero_local[kHeroSlots];
+
+// orig: (none) — enhancement: player `player`'s lower-body turn, `in_place` being the player whose statics the globals hold
+// (players.cpp swap_player is an exchange with player 1's: with player N in place, slot[N] holds player 1's values and
+// slot[k] each other player's own)
+float leg_twist_of(int player, int in_place) {
+    if (player == in_place) return g_leg_twist;
+    const int slot = (in_place != 1 && player == 1) ? in_place : player;
+    return 0 < slot && slot < kHeroSlots ? g_hero_local[slot].leg_twist : 0.0f;
+}
+
+// orig: (none) — enhancement: every slot's turn and backpedal dropped (the pose hook, outside play)
+void leg_twist_drop_slots() {
+    for (HeroLocal& s : g_hero_local) {
+        s.leg_twist = 0.0f;
+        s.backpedal = false;
+    }
+}
 }  // namespace
 
 // orig: (none) — enhancement (advanced.h)

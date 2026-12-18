@@ -4223,6 +4223,8 @@ void players_frame_begin() {
 }
 
 bool players_on() { return g.on == 1; }
+// orig: (none) — enhancement (players.h)
+int players_in_place() { return g.on == 1 ? g.upd_player : 1; }
 int players_hero_number(uint32_t moby) {
     if (moby == 0) return 0;
     if (moby == lwu(OV(0x0015ffd8))) return 1;

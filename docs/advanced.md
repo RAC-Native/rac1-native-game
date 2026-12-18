@@ -112,6 +112,9 @@ element is the one open (its update function is 0x237ba0, or 0x238b80 for the va
 in his other mode). `gameplay_frame` (0x297f78, `src/game/ovl/game_frame.cpp`) then skips the hero,
 the mobys, the particles and the camera for that frame, and the play-time statistic does not count it.
 
+With more than one player on (split screen or network) it is never true (18 December 2026): the pause read pad 1 and held
+player 1's frame alone while the other heroes went on, so it is ignored there, as in free mode.
+
 ## Quick Select Rings: 1 or 3
 
 With 3, the quick select has three rings of eight places, as in the later games: ring 1 is the game's own, rings 2 and 3

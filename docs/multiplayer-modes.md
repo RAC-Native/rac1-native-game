@@ -103,6 +103,9 @@ world, but the rule is the same for simplicity and for when someone arrives.
 
 - **Weapon quick-select**: the wheel opens without slowing or stopping the world (the setting is ignored in free mode).
   It reads the player's own inventory.
+  (18 December 2026: with more than one player on, split screen or network, the setting is ignored in every mode, synced
+  included: `advanced_world_paused` reads pad 1 and holds player 1's frame alone, so the other heroes went on and player 1
+  hung in the air. `advanced_world_paused` is false while `players_on()`, the same on every machine.)
 - **Pause menu and Vendor**: the original menus stop the world (game mode 5). In free mode they are drawn as an overlay
   for the player who opened them while the world runs. That player's hero stands idle (its records are zero while the
   menu is open), and the menu's input is local. Two ways to build it:
@@ -156,6 +159,9 @@ countdown starts and is shown to everyone. If another player is still alive when
 beside them (today's revive). If every player is dead before it ends, the level is soft reset: everyone starts again
 from the last checkpoint, as the original's death does with one hero. Free mode keeps today's rules (a dead player
 comes back beside another player in the room, or at the checkpoint when alone).
+
+The quick select's pause (Advanced > Quick Select = Pause) is not applied in synced mode either (18 December 2026): with
+more than one player on it never pauses the world, as in free mode. The pause menu and the Vendor are the shared menus above.
 
 ## 9. Milestones
 
@@ -490,6 +496,14 @@ ground's bounce, at 198.14 183.60 23.54 on Novalis, with Daino's options: Moveme
 - `advanced_hero_swap(slot)` / `quick_rings_hero_swap(slot)`: the statics exchanged with the player's own slot; called
   from `swap_player` (players.cpp), so they go in and out with the player's context, its own inverse as the rest.
 - `advanced_hero_reset(slot)` when a player is placed.
+- The strafe's lower-body twist is applied per hero (18 December 2026). `advanced_pose_hook` (after each skinned moby's
+  pose) used to turn the legs of every 111-joint record by the twist of whichever player's statics were in place at the
+  drawing, so one player's Modern aim moved the other's feet and a player never showed his own twist. With more than one
+  player on, the hook takes the record's moby (`mrp_scene_pose_slot`), its player (`players_hero_number`, with moby 0
+  corrected for the player in place, `players_in_place`) and that player's twist (`leg_twist_of`: the globals for the
+  one in place, else his slot, remembering the exchange with player 1's); a Ratchet that is no player's hero is not turned.
+  The pose memo keeps the matrices before the hook, so it never carries a twist. Outside play the hook drops every
+  player's twist and backpedal, the slots' too.
 - Left as this machine's player 1's: the PC's next / previous weapon keys (`items_frame`, once a gameplay frame) and the
   mouse's look (taken once, by player 1's camera; over the net player 1's record carries it).
 - Not covered yet: hero_modes.cpp's hoverboard rule state (`g_board_*`), only on the race levels; to do if a two-hero
