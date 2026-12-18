@@ -272,6 +272,7 @@ struct State {
     uint32_t at[kCount] = {};     // each range's EE address on this level (0: not translatable, left out)
     std::vector<Player> ex;       // the extra players (players 2..), in number order
     int hud_player = 1;            // whose HUD is drawn (RAC1_MULTIHERO_HUD, or the network's local player)
+    int net_me = 0;                // over the network: this machine's player (players_net), 0 on one machine
     int menu_player = 0;           // the extra player whose Start opened the menu, which drives it (0: none; 12.19)
     int menu_wait = 0;             // frames left for the menu to open after that Start
     bool menu_open = false;        // the menu (game mode 3) seen open since
@@ -2794,25 +2795,33 @@ void sound_queries_hook(bool begin) {
                      g.game_frame, g_sound_coll_put);
 }
 
-// the split screen's listeners (src/host/sound_listeners.h): the camera in place and each other context's. In play on one
-// machine only: over the network the sound slots are compared (sim_parts), and each machine hears its own player
+// the listeners (src/host/sound_listeners.h): the camera in place and each other context's. A local split screen's, and over
+// the network every machine's alike (the players' contexts are the session's, the same everywhere: which sounds start and
+// stop is the session's), with this machine's own player marked: what it hears (snd_own_next) is from its own camera
 int sound_listeners_hook(SoundListener* out, int max) {
-    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0 || players_local_count() < 2) return 0;
+    const bool net = g.net_me != 0;
+    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0 || (!net && players_local_count() < 2)) return 0;
     static const size_t view = range_of(kCamView);
     int n = 0;
+    out[n] = SoundListener{};
     out[n].pos = camera_view().position.ref();
     out[n].rows = camera_view().rows.ref();
     out[n].under = camera_view().underwater;
     out[n].surface = hero_view().water_z;
+    out[n].hero = hero_view().moby;
+    out[n].own = net && g.net_me == 1;
     ++n;
     for (const Player& p : g.ex) {
-        if (p.source == Source::kNet) return 0;
+        if (!net && p.source == Source::kNet) return 0;
         if (n >= max || p.moby == 0 || p.gone || view == kCount || p.ctx[view].size() != kList[view].size || p.ctx[1].size() != kHeroSize) continue;
         const uint8_t* c = p.ctx[view].data();
+        out[n] = SoundListener{};
         std::memcpy(&out[n].pos, c, 16);
         std::memcpy(&out[n].rows, c + (0x00166fd0u - kCamView), sizeof(Mat4));
         std::memcpy(&out[n].under, c + (0x00167014u - kCamView), 4);
         std::memcpy(&out[n].surface, p.ctx[1].data() + offsetof(Hero, water_z), 4);
+        out[n].hero = p.moby;
+        out[n].own = net && g.net_me == p.number;
         ++n;
     }
     return n;
@@ -4206,6 +4215,7 @@ void players_net(int local_player, int players, bool own) {
     const bool hud_own = hv != nullptr ? g.hud_own || std::strcmp(hv, "own") == 0 : own;
     g.hud_own = hud_own;
     g.hud_player = hud_own ? local_player : 1;
+    g.net_me = local_player;
     const char* nv = std::getenv("RAC1_MULTIHERO_NET_VIEW");
     g.view = (nv != nullptr ? std::strcmp(nv, "own") == 0 : own) ? local_player : 1;
     // (one drawing per machine, and on every machine the same isolation of what the drawing writes, whichever view it
@@ -5105,6 +5115,7 @@ void players_go_alone(int keep) {
     g.view = 1;
     g.hud_player = 1;
     g.hud_own = false;
+    g.net_me = 0;
     g.menu_player = 0;
     g.split_list.clear();
     g.one_drawing = false;

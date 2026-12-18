@@ -20,7 +20,7 @@ the player you bring (your weapons, bolts, health); New Game brings a new player
 
 | Mode | In the menus | What is shared | Best for |
 |------|--------------|----------------|----------|
-| **Co-op** (synced) | Host co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. One player's pause menu or Vendor is shown to everyone. | Split screen, or friends playing the story side by side |
+| **Co-op** (synced) | Host co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. On one computer one player's pause menu or Vendor is shown to everyone; online each player's pause menu and Vendor are their own and the game goes on. | Split screen, or friends playing the story side by side |
 | **Free** | Host free | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Each player can be on a different planet; nothing pauses the others (pause menu, Vendor, quick select). A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
 | **Independent** | Independent | Nothing: each player keeps their own game and progress. Players see each other in the player list (who is on which planet). | Playing "next to" a friend |
 
@@ -110,9 +110,11 @@ If a router blocks the direct path, playing still works through the relay, with 
 
 ## During a game
 
-- **Pause (Co-op).** Any player's Start pauses the game for everyone ("Paused by player N") and that player drives the
-  menu. If it stays open more than 5 seconds, the host's Start can take it over and close it.
-- **Pause (Free / Independent).** Your pause menu, the Vendor and the quick select are yours: the others keep playing.
+- **Pause (Co-op on one computer).** Any player's Start pauses the game for everyone ("Paused by player N") and that
+  player drives the menu. If it stays open more than 5 seconds, the host's Start can take it over and close it.
+- **Pause (Co-op online, Free / Independent).** Your pause menu and the Vendor (Start or Triangle at it) are yours: the
+  others keep playing, and your settings (graphics, sound) change on your computer only.
+- **Sound online.** Each computer hears the world from its own player and camera.
 - **The host's options**, pause > **Options** > **Multiplayer**: **Off** closes the game to friends; **Co-op** /
   **Free** switch the mode (friends are carried over and join again by themselves); **Players** shows the code and the
   players, and Cross on a player removes them.

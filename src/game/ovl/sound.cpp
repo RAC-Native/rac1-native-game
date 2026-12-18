@@ -3,6 +3,7 @@
 // sound's definition (+0x1a the sound, +0x1c the bank), +0x18 the moby it follows, +0x20 the
 // position; their per-frame update 0x28cc08 sends them to 989snd.
 #include <algorithm>
+#include <cstdio>
 
 #include <host/sound_listeners.h>
 #include <game/hero/hero.h>
@@ -123,6 +124,31 @@ int32_t sound_pan_from(uint32_t pos, const Mat4& m, const Vec4& cam) {
     const float a = atan2_f(t.x, t.y);
     return float_to_int(-a * 180.0f * k * 0.31830987f);
 }
+// orig: (none) — host, network play: this machine's own volume and pan of a slot's next play / set command (snd_own_next):
+// from its own listener `own` when the session's (`ear`, the nearest player's camera) is another's, and for another player's
+// hero's own sounds (no distance in the game: from wherever that hero is), as the game would for its distance
+void own_next(const SoundSlotView& e, uint32_t todo, int ear, int own, const SoundListener* ears, const Mat4& own_view, int32_t vol,
+              int32_t f) {
+    const uint32_t m = e.moby;
+    bool other_hero = false;
+    if ((e.flags & 0x10) != 0 && m != 0 && m != ears[own].hero)
+        for (int k = 0; k < kSoundListenersMax; ++k)
+            if (k != own && ears[k].hero == m) other_hero = true;
+    if (ear == own && !other_hero) return;
+    const uint32_t def = e.def;
+    const float d = vec3_distance(e.pos.ref(), ears[own].pos);
+    const int32_t fo = sub_0028c8b0(def, d, lwc1(def + 0), lwc1(def + 4));
+    int32_t v;
+    if (other_hero || f <= 0) {
+        const int32_t x = fo * vol;
+        v = (x < 0 ? x + 0x3ff : x) >> 10;
+    } else {
+        v = static_cast<int32_t>(static_cast<int64_t>(vol) * fo / f);
+    }
+    int32_t pan = 0;
+    if ((todo & 2) != 0 || other_hero) pan = sound_pan_from(e.ee_addr() + offsetof(SoundSlot, pos), own_view, ears[own].pos);
+    snd_own_next(std::clamp(v, 0, 0x400), pan);
+}
 // orig: (none) the other listeners' motion over their last 4 positions, as sound_frame's of the camera (0x13e550)
 struct ListenerTrack {
     Vec4 ring[4]{};
@@ -228,6 +254,20 @@ int32_t sound_frame() {
     // (host, a local split screen: each sound's listener, the nearest; `ear` 0 and `ears` 0: the camera, as the original)
     SoundListener ear_of[kSoundListenersMax];
     const int ears = g_sound_listeners_hook != nullptr ? g_sound_listeners_hook(ear_of, kSoundListenersMax) : 0;
+    // (host, network play: this machine's own listener, what it hears; -1 the session's own, as the original)
+    int own = -1;
+    for (int k = 0; k < ears; ++k)
+        if (ear_of[k].own) own = k;
+    snd_own_feed(own >= 0);
+    if (own >= 0) {  // (testing: how much this machine's own hearing changed, every 30 s)
+        static unsigned frames = 0;
+        if (++frames % 1800 == 0) {
+            unsigned long long used = 0, lost = 0;
+            snd989_host_own_counts(used, lost);
+            std::fprintf(stderr, "[sound] own listener %d of %d: commands heard from it %llu, queues out of step %llu\n", own, ears, used, lost);
+        }
+    }
+    int32_t fsim[30] = {};
     Vec4 ear_motion[kSoundListenersMax] = {}, ear_point[kSoundListenersMax] = {};
     for (int k = 1; k < ears; ++k) {
         ear_motion[k] = listener_motion(k, ear_of[k].pos);
@@ -282,6 +322,7 @@ int32_t sound_frame() {
         int32_t f;
         if ((e.flags & 0x10) == 0) {
             f = sub_0028c9a0(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos));
+            fsim[i] = f;
             const int32_t v = f * e.volume;
             vol[i] = (v < 0 ? v + 0x3ff : v) >> 10;
             if ((lbu(e.def + 0x19) & 2) == 0) todo[i] |= 8;
@@ -416,6 +457,7 @@ int32_t sound_frame() {
                 place = 2;
             }
         }
+        if (own >= 0) own_next(e, t, ear[i], own, ear_of, own == 0 ? view : ear_view[own], vol[i], fsim[i]);
         if (e.state == 7) {
             e.state = 1;
             const uint32_t def = e.def;

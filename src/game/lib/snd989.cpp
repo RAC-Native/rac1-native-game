@@ -229,6 +229,24 @@ void snd_bank_load_from_ee_cb(uint32_t addr, uint32_t cb, uint64_t data) {
     sif_call_rpc(LOADER, 0x57, 1, 0x00137b40, 4, LOAD_RET, 4, 0, 0);
 }
 
+// (host, network play: this machine's own listener's volume and pan for the next play / set command, snd989_host_own)
+namespace {
+struct OwnNext {
+    bool feed = false, on = false;
+    int32_t vol = 0, pan = 0;
+} g_own_next;
+void own_sent(uint32_t id, uint32_t key) {
+    if (g_own_next.feed) snd989_host_own(id, key, g_own_next.on, g_own_next.vol, g_own_next.pan);
+    g_own_next.on = false;
+}
+}  // namespace
+void snd_own_feed(bool on) { g_own_next.feed = on; }
+void snd_own_next(int32_t vol, int32_t pan) {
+    g_own_next.on = true;
+    g_own_next.vol = vol;
+    g_own_next.pan = pan;
+}
+
 namespace {
 // the stubs' argument words (on the EE stack in the original)
 template <size_t N>
@@ -256,6 +274,7 @@ void snd_cmd_4e(uint32_t a, uint32_t b, uint32_t c) { send(0x4e, {a, b, c}); }
 void snd_play_sound(uint32_t bank, uint32_t snd, int32_t vol, int32_t pan, int32_t pm, int32_t pb, uint32_t cb, uint64_t data) {
     if (g_trace_hooks.sfx != nullptr) g_trace_hooks.sfx(snd, vol, pan, pm, pb);
     snd989_host_play_sent(bank, snd);
+    own_sent(0x11, bank);
     send(0x11, {bank, snd, static_cast<uint32_t>(vol), static_cast<uint32_t>(pan), static_cast<uint32_t>(pm), static_cast<uint32_t>(pb)}, cb, data);
 }
 // orig: 0x0012e368
@@ -270,6 +289,7 @@ void snd_cmd_17(uint32_t a) { send(0x17, {a}); }
 void snd_sound_is_playing(uint32_t handle, uint32_t cb, uint64_t data) { send(0x19, {handle}, cb, data); }
 // orig: 0x0012e4c0
 void snd_set_sound(uint32_t handle, uint32_t flags, int32_t vol, int32_t pan, int32_t pm, int32_t pb, uint32_t cb, uint64_t data) {
+    own_sent(0x21, handle);
     send(0x21, {handle, flags, static_cast<uint32_t>(vol), static_cast<uint32_t>(pan), static_cast<uint32_t>(pm), static_cast<uint32_t>(pb)}, cb, data);
 }
 

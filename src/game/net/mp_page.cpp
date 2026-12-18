@@ -57,6 +57,7 @@ bool g_select_was = false;  // (Select held at the last frame: an edge opens or 
 bool g_room_pause = false;
 bool g_start_was = false;
 bool g_circle_was = false;
+bool g_triangle_was = false;  // (Triangle at a Vendor in a room: this player's Vendor)
 // F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
 // thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
 bool g_vendor_open = false;
@@ -1581,7 +1582,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     {  // F5a: in a room, Start is this machine's pause page; Start and Select (the map) never reach the room's world
         const bool start = (packet[0] & 0x08) == 0;
         const NetPlayStatus ps = net_play_status();
-        const bool in_room = ps.free_mode && ps.room != 0;
+        const bool in_room = (ps.free_mode && ps.room != 0) || ps.coop_own;  // (Co-op over the network: the session is one room)
         // (Circle backs out of the room's page on top, read from this machine's pad as Start is: also with no window,
         // where the ImGui page reads no pad, run g7 on b94fdd6)
         const bool circle = (packet[1] & 0x20) == 0;
@@ -1609,6 +1610,16 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
                 else if (!g_room_pause && ps.my_player != 0 && players_hero_at_vendor(ps.my_player)) vendor_set(true, "Start at a Vendor");
                 else if (g_room_pause || !room_menu_open(ps.my_player)) room_pause_set(!g_room_pause, "Start");
             }
+            // (Triangle at a Vendor, the game's own way to open it, opens this player's Vendor too: the world's (game mode 5)
+            // would hold the whole room)
+            const bool triangle = (packet[1] & 0x10) == 0;
+            if (triangle && !g_triangle_was && !g_vendor_open && !g_room_pause && ps.my_player != 0 &&
+                players_hero_at_vendor(ps.my_player)) {
+                g_room_held = ~0u;
+                vendor_set(true, "Triangle at a Vendor");
+            }
+            if (triangle && (g_vendor_open || players_hero_at_vendor(ps.my_player))) packet[1] |= 0x10;  // (never the world's Vendor)
+            g_triangle_was = triangle;
             packet[0] |= 0x09;
         } else if (!in_room) {
             room_pause_set(false, "not in a room");

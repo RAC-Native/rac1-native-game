@@ -479,6 +479,13 @@ const char* phase_name(Phase p);
 
 // the play's lead: the session's host, or in a room its host (F4b). The guests' messages go to it; it serves the state
 bool lead() { return g.room != 0 ? g.session->member() == g.room_host : g.session->is_host(); }
+// Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
+// room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
+// records carrying the number. The session is the room: every member, one world
+bool coop_events() {
+    return g.room == 0 && !g.free_mode && !g.independent && g.driver == NetDriver::kHeroes && g.session != nullptr && g.lockstep != nullptr;
+}
+bool events_on() { return g.room != 0 || coop_events(); }
 uint8_t lead_member() { return g.room != 0 ? g.room_host : kHostMember; }
 // a message a guest takes from the lead only (in a room, a member of another room or a free machine says nothing to it)
 bool from_lead(const SessionEvent& e) { return e.member == lead_member(); }
@@ -716,15 +723,15 @@ void on_event(const SessionEvent& e) {
                 std::memcpy(&tick, e.data.data(), 4);
                 std::memcpy(&member, e.data.data() + 4, 4);
                 g.join_bodies[{tick, member}] = e.data;
-            } else if (e.type == kMsgApply && g.room != 0 && !lead() && from_lead(e) && e.data.size() >= 15) {
+            } else if (e.type == kMsgApply && events_on() && !lead() && from_lead(e) && e.data.size() >= 15) {
                 ProgressEvent ev;
                 const uint8_t seq = e.data[0];
                 std::memcpy(&ev.kind, e.data.data() + 1, 2);
                 std::memcpy(&ev.id, e.data.data() + 3, 4);
                 std::memcpy(&ev.value, e.data.data() + 7, 8);
                 if (seq >= 1 && seq <= 31) g.room_events[seq] = ev;
-            } else if (e.type == kMsgAction && g.room != 0 && lead() && e.data.size() >= 14 &&
-                       std::find(g.room_members.begin(), g.room_members.end(), e.member) != g.room_members.end()) {
+            } else if (e.type == kMsgAction && events_on() && lead() && e.data.size() >= 14 &&
+                       (g.room == 0 || std::find(g.room_members.begin(), g.room_members.end(), e.member) != g.room_members.end())) {
                 ProgressEvent ev;
                 std::memcpy(&ev.kind, e.data.data(), 2);
                 std::memcpy(&ev.id, e.data.data() + 2, 4);
@@ -2154,7 +2161,7 @@ public:
             return true;
         }
         if (g.phase != Phase::kPlaying || g.driver != NetDriver::kHeroes || !g.lockstep) return false;
-        if (g.room == 0) {
+        if (g.room == 0 && !coop_events()) {
             if (g.free_mode) return false;
             g.cmd_out.push_back(code);
             return true;
@@ -2196,7 +2203,7 @@ void command_apply(uint8_t code, int hero, unsigned long long game_frame, bool a
 
 // Co-op, after a tick's records: the commands they carry, by slot (the same order on every machine)
 void commands_take(const std::vector<uint8_t>& all, size_t slots, unsigned long long game_frame) {
-    if (g.room != 0 || g.free_mode || g.driver != NetDriver::kHeroes) return;
+    if (g.room != 0 || g.free_mode || g.driver != NetDriver::kHeroes || coop_events()) return;  // (Co-op online: as a room's actions)
     for (size_t s = 0; s < slots && s < 4; ++s) {
         const uint8_t* r = all.data() + s * kRecord;
         if (s * kRecord + kRecord > all.size() || !pad_record_present(r)) continue;
@@ -2253,7 +2260,7 @@ void room_send_event(uint8_t member, uint8_t seq, const ProgressEvent& ev) {
 // room's members; its next records carry the last number, and every machine applies them at the tick those records make
 // (room_seq_take). At most 24 in flight (the number is 5 bits); the rest wait in Progress
 void room_give_events() {
-    if (g.room == 0 || !lead() || !g.progress || g.phase != Phase::kPlaying) return;
+    if (!events_on() || !lead() || (g.room != 0 && !g.progress) || g.phase != Phase::kPlaying) return;
     ProgressEvent ev;
     auto take = [&](ProgressEvent& out) {  // (the members' actions first, then the progress from elsewhere)
         if (!g.actions.empty()) {
@@ -2261,11 +2268,15 @@ void room_give_events() {
             g.actions.erase(g.actions.begin());
             return true;
         }
-        return g.progress->poll(out);
+        return g.progress != nullptr && g.room != 0 && g.progress->poll(out);
     };
     while ((g.seq_given + 31 - g.seq_applied) % 31 < 24 && take(ev)) {
         g.seq_given = seq_next(g.seq_given);
         g.room_events[g.seq_given] = ev;
+        if (g.room == 0) {  // (Co-op: the session is the room)
+            room_send_event(kAllMembers, g.seq_given, ev);
+            continue;
+        }
         for (uint8_t m : g.room_members)
             if (m != g.session->member()) room_send_event(m, g.seq_given, ev);
     }
@@ -2279,7 +2290,7 @@ void room_send_pending(uint8_t member) {
 // after a tick's records, on every machine of a room: the numbers the room host's record carries. `apply` false: only
 // whether every event up to it is known here (false: hold the tick until it arrives); true: applied, in order
 bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_frame, bool apply) {
-    if (g.room == 0 || !g.free_mode || g.driver != NetDriver::kHeroes) return true;
+    if (g.driver != NetDriver::kHeroes || (g.room != 0 ? !g.free_mode : !coop_events())) return true;
     const size_t at = static_cast<size_t>(slot_of_hero(1)) * kRecord + 6;
     if (at >= all.size()) return true;
     const uint8_t seq = static_cast<uint8_t>((all[at] >> 2) & 31);
@@ -2445,6 +2456,8 @@ bool net_game_frame(unsigned long long game_frame) {
         if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0);
         room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
+    } else if (coop_events()) {
+        room_give_events();  // (Co-op over the network: the players' own menus' and Vendors' changes, numbered by the host)
     }
     {  // (testing: RAC1_FREE_ENDING_AT=<game frame>: this machine's game ends there, as the finale's step 9 would: the hook,
        // then its own credits; F8)
@@ -2638,8 +2651,8 @@ bool net_game_frame(unsigned long long game_frame) {
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty()) make_record(mine.data(), g.driver == NetDriver::kHeroes);
-        if (!mine.empty() && g.room != 0 && lead()) mine[6] |= static_cast<uint8_t>(g.seq_given << 2);  // (F4d: the events' number)
-        if (!mine.empty() && g.room == 0 && g.driver == NetDriver::kHeroes && !g.free_mode && !g.cmd_out.empty()) {  // (Co-op: a chat command, one a tick: this machine's first player's record)
+        if (!mine.empty() && events_on() && lead()) mine[6] |= static_cast<uint8_t>(g.seq_given << 2);  // (F4d: the events' number; Co-op online too)
+        if (!mine.empty() && g.room == 0 && !coop_events() && g.driver == NetDriver::kHeroes && !g.free_mode && !g.cmd_out.empty()) {  // (a chat command in a record: only where no events' number uses the bits, never now that Co-op over the network has them)
             mine[6] |= static_cast<uint8_t>((g.cmd_out.front() & 31) << 2);
             g.cmd_out.pop_front();
         }
@@ -2657,7 +2670,7 @@ bool net_game_frame(unsigned long long game_frame) {
             for (size_t i = 0; i < mine.size(); i += kRecord) {
                 PadRecord again = pad_record_decode(mine.data() + i);
                 again.flags &= static_cast<uint8_t>(~(kPadRecordNext | kPadRecordPrev));
-                if (g.room == 0) again.flags &= static_cast<uint8_t>(~0x7cu);  // (Co-op: a chat command is done once, in the first record)
+                if (g.room == 0 && !coop_events()) again.flags &= static_cast<uint8_t>(~0x7cu);  // (Co-op: a chat command is done once, in the first record)
                 for (auto& look : again.look) look = 0;
                 pad_record_encode(again, mine.data() + i);
             }
@@ -2717,7 +2730,7 @@ bool net_play_mode_notice(bool free_mode) {
 
 bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (g.room == 0 || !g.session || g.phase != Phase::kPlaying) return false;
+    if (!events_on() || !g.session || g.phase != Phase::kPlaying) return false;
     ProgressEvent ev;
     ev.kind = kind;
     ev.id = id;
@@ -2789,6 +2802,7 @@ NetPlayStatus net_play_status() {
     st.free_mode = g.free_mode;
     st.independent = g.independent;
     st.room = g.room;
+    st.coop_own = coop_events();
     st.pages_moved = g.pages_moved;
     st.playing = g.lockstep != nullptr;
     if (g.lockstep) st.tick = g.lockstep->tick();
