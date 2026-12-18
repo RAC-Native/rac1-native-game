@@ -501,8 +501,6 @@ bool parse_manifest_text(const std::string& text,
             e.p1[1] = read_clamped(sh, "env_strength", 0.0f, 0.0f, 2.5f);
             e.p1[2] = read_clamped(sh, "normal_strength", 0.0f, 0.0f, 1.0f);
             e.p1[3] = read_clamped(sh, "f0", 0.04f, 0.0f, 1.0f);
-            e.p2[0] = read_clamped(sh, "fur_weight", 0.0f, 0.0f, 1.0f);
-            e.p2[1] = read_clamped(sh, "wrap_light", 0.0f, 0.0f, 1.0f);
             e.p2[2] = read_clamped(sh, "aniso_strength", 0.0f, 0.0f, 1.5f);
             e.p2[3] = read_clamped(sh, "height_strength", 0.0f, 0.0f, 2.0f);
 

@@ -855,8 +855,6 @@
     "            float env_k = p1.y;\n"                                                                                                                  \
     "            float norm_k = p1.z;\n"                                                                                                                 \
     "            float f0_val = p1.w;\n"                                                                                                                 \
-    "            float fur_w = clamp(p2.x, 0.0, 1.0);\n"                                                                                                 \
-    "            float wrap_k = clamp(p2.y, 0.0, 1.0);\n"                                                                                                \
     "            float aniso_k = p2.z;\n"                                                                                                                \
     "            float height_k = p2.w;\n"                                                                                                               \
     "            vec3 P = vShWorld;\n"                                                                                                                   \
@@ -864,7 +862,7 @@
     "            vec3 N = N_geom;\n"                                                                                                                     \
     "            float bump_var = 0.0;\n"                                                                                                                \
     "            vec2 px_uv = vec2(length(vec2(st_dx.x, st_dy.x)), length(vec2(st_dx.y, st_dy.y)));\n"                                                   \
-    "            bool need_tb = (height_k > 0.0) || (norm_k > 0.0 && tex_valid) || (aniso_k > 0.0) || (fur_w > 0.0);\n"                                  \
+    "            bool need_tb = (height_k > 0.0) || (norm_k > 0.0 && tex_valid) || (aniso_k > 0.0);\n"                                  \
     "            vec3 T_uv = vec3(0.0), B_uv = vec3(0.0);\n"                                                                                             \
     "            bool have_tb = false;\n"                                                                                                                \
     "            if (need_tb) {\n"                                                                                                                       \
@@ -997,39 +995,10 @@
     "                float rim = pow(1.0 - ndv, rim_pw) * rim_k;\n"                                                                                      \
     "                vec3 key_col = uShKey.w >= 0.0 ? uShKey.rgb * (255.0 / 128.0) : uSsrSky.rgb;\n"                                                     \
     "                float rim_sun = sun_vis * mix(1.0, smoothstep(-0.25, 0.35, sun_nd), uShKey.w >= 0.0 ? uShSunK : 0.0);\n"                            \
-    "                vec3 rim_light = mix(uSsrSky.rgb * mix(0.18, 0.42, fur_w), key_col * 0.78 + uSsrSky.rgb * 0.22, rim_sun);\n"                        \
+    "                vec3 rim_light = mix(uSsrSky.rgb * 0.18, key_col * 0.78 + uSsrSky.rgb * 0.22, rim_sun);\n"                        \
     "                float head_room = clamp(1.0 - 0.35 * max(out_c.r, max(out_c.g, out_c.b)), 0.35, 1.0);\n"                                            \
-    "                float rim_floor = mix(0.04, 0.28 * sky_open, fur_w);\n"                                                                             \
-    "                out_c += mix(A, vec3(1.0), mix(0.16, 0.28, fur_w)) * rim_light * (rim * clamp(light_lum, 0.35 * fur_w, 1.0) * head_room * mix(rim_floor, 1.0, rim_sun));\n" \
-    "            }\n"                                                                                                                                    \
-    "            /* Dedicated general fur shading (any model using material 'fur', blended continuously by fur_w across soft borders):\n"                \
-    "               1) soft wrapped diffuse around the body, 2) subtle root darkening from fine fur height in aux.r,\n"                                  \
-    "               3) Kajiya-Kay anisotropic sheen stretched along the authored hair flow in aux.gb (specular-AA widened). */\n"                        \
-    "            if (fur_w > 0.0) {\n"                                                                                                                   \
-    "                vec3 key_col = uShKey.w >= 0.0 ? uShKey.rgb * (255.0 / 128.0) : uSsrSky.rgb;\n"                                                     \
-    "                float fur_fade = 1.0 - smoothstep(0.010, 0.042, max(px_uv.x, px_uv.y));\n"                                                          \
-    "                /* 1) Subtle root darkening when looking straight into the coat; grazing angles see bright tips. */\n"                              \
-    "                float h_fur = clamp((aux_c.r - 0.5) * 6.5, -1.0, 1.0);\n"                                                                           \
-    "                float root_ao = 1.0 + clamp(h_fur, -1.0, 0.25) * (0.14 * ndv * fur_fade * fur_w);\n"                                                \
-    "                out_c *= root_ao;\n"                                                                                                                \
-    "                /* 2) Soft wrapped light around curved furred limbs, cheeks, and ears. */\n"                                                        \
-    "                if (wrap_k > 0.0 && uShKey.w >= 0.0 && uShSunK > 0.0) {\n"                                                                          \
-    "                    float nd_wrap = clamp((sun_nd + wrap_k) / (1.0 + wrap_k), 0.0, 1.0);\n"                                                         \
-    "                    float wrap_extra = max(nd_wrap - max(sun_nd, 0.0), 0.0) * wrap_k * 0.44 * uShSunK * sun_vis * fur_w;\n"                         \
-    "                    out_c += mix(A, A * key_col, 0.48) * wrap_extra;\n"                                                                             \
-    "                }\n"                                                                                                                                \
-    "                /* 3) Kajiya-Kay anisotropic hair sheen aligned smoothly along surface flow (continuous across UV/mirror seams) with micro-tilt from aux.r. */\n" \
-    "                if (aniso_k > 0.0 && uShKey.w >= 0.0 && uShSunK > 0.0) {\n"                                                                        \
-    "                    vec3 up_ref = abs(N.z) < 0.94 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);\n"                                                    \
-    "                    vec3 T_hair = normalize(up_ref - N * dot(up_ref, N) + N * (h_fur * 0.16 * fur_fade));\n"                                        \
-    "                    vec3 H_f = normalize(uShSun + V);\n"                                                                                            \
-    "                    float tdh = dot(T_hair, H_f);\n"                                                                                                \
-    "                    float sin_th = sqrt(max(1.0 - tdh * tdh, 0.0));\n"                                                                              \
-    "                    float kk_exp = mix(14.0, 34.0, 1.0 - rough_aa) / (1.0 + aa_var * 8.0);\n"                                                       \
-    "                    float kk_vis = smoothstep(-0.18, 0.32, sun_nd) * sun_vis * uShSunK;\n"                                                          \
-    "                    float kk = pow(sin_th, kk_exp) * kk_vis * aniso_k * 0.24 * fur_w;\n"                                                            \
-    "                    out_c += mix(A, vec3(1.0), 0.30) * key_col * (kk * clamp(light_lum, 0.3, 1.1));\n"                                              \
-    "                }\n"                                                                                                                                \
+    "                float rim_floor = 0.04;\n"                                                                             \
+    "                out_c += mix(A, vec3(1.0), 0.16) * rim_light * (rim * clamp(light_lum, 0.0, 1.0) * head_room * mix(rim_floor, 1.0, rim_sun));\n" \
     "            }\n"                                                                                                                                    \
     "            /* Smooth highlight shoulder keeps sky reflections rich and preserves original cartoon hue without flat white clipping. */\n"           \
     "            vec3 excess = max(out_c - vec3(0.84), vec3(0.0));\n"                                                                                    \

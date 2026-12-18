@@ -132,8 +132,6 @@ void test_locale_independent_manifest_and_traversal() {
             "env_strength": 1.75,
             "normal_strength": 1.4e-1,
             "f0": 0.055,
-            "fur_weight": 0.0,
-            "wrap_light": 0.45,
             "aniso_strength": 0.65,
             "height_strength": 1.0
           }
@@ -181,8 +179,6 @@ void test_locale_independent_manifest_and_traversal() {
         check(near(e.p1[1], 1.75f), "env_strength 1.75 parsed under comma locale");
         check(near(e.p1[2], 0.14f), "normal_strength 1.4e-1 parsed under comma locale");
         check(near(e.p1[3], 0.055f), "f0 0.055 parsed under comma locale");
-        check(near(e.p2[0], 0.0f), "fur_weight 0.0 parsed");
-        check(near(e.p2[1], 0.45f), "wrap_light 0.45 parsed");
         check(near(e.p2[2], 0.65f), "aniso_strength 0.65 parsed");
         check(near(e.p2[3], 1.0f), "height_strength 1.0 parsed");
     }

@@ -524,10 +524,6 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
     outdoor shade, bright grazing Fresnel edges, and a reflected sun spot with a broad sheen halo computed from live
     level uniforms (blending the live reflection cube map `uReflCube` softly when active; zero baked reflection
     textures). Brushed `metal` adds anisotropic specular stretch in shine rather than colour.
-  - **Dedicated general fur shader** (`fur_weight > 0`): applies (1) soft wrapped diffuse light (`wrap_light`), (2)
-    subtle root darkening from the fine fur-root height channel in `aux.r` when viewed straight-on, (3) continuous
-    surface-aligned Kajiya-Kay anisotropic sheen (`aniso_strength`, widened by specular AA and free of UV/mirror seam
-    jumps), and (4) a soft scattered outline rim in both direct sun and outdoor shade.
   - **Drawn-feature height normals, micro-normals & specular anti-aliasing**: regions with `height_strength > 0` sample
     symmetric central differences from the mipmapped `aux.r` height channel (for crisp vector seams, panel edges, bezels,
     rivets, grooves, and stitching without pixelated texture noise); regions with `normal_strength > 0` additionally

@@ -29,7 +29,7 @@ constexpr uint32_t kMaxMaskLayers = 255;
 // GPU layout of one region entry in RacRegMatTable (three vec4s = 48 bytes, std430):
 //   p0 = (roughness, specular, metallic, rim_sheen)
 //   p1 = (rim_power, env_strength, normal_strength, f0)
-//   p2 = (fur_weight, wrap_light, aniso_strength, height_strength)
+//   p2 = (unused, unused, aniso_strength, height_strength)
 struct PackedEntry {
     float p0[4] = {0.90f, 0.0f, 0.0f, 0.0f};
     float p1[4] = {3.0f, 0.0f, 0.0f, 0.03f};

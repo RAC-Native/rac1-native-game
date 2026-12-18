@@ -36,8 +36,6 @@
         "rim_power": 2.4,
         "env_strength": 0.0,
         "normal_strength": 0.0,
-        "fur_weight": 0.82,
-        "wrap_light": 0.56,
         "aniso_strength": 0.36,
         "height_strength": 0.20
       }
@@ -76,7 +74,6 @@
         "metallic": 0.0,
         "env_strength": 0.24,
         "normal_strength": 0.0,
-        "wrap_light": 0.18,
         "height_strength": 0.65
       }
     },
