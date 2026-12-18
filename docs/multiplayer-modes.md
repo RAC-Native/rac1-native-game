@@ -1047,8 +1047,15 @@ select, the gadgets), without pausing anyone. F5a's page (15.2) had none of that
   (`ee_ram_aside_take` / `_swap`, ee_memory.h: the two blocks change places, no copy a frame). The copy's world stands still; the
   real one is updated before it each frame, this player's hero idle, as with F5a. The player's context is written over player 1's
   in the copy, so the menu shows his weapons.
-- **Its frame**: after the world's update and before the host prepares a frame, one menu update a pad read; that frame is drawn as
-  the game's menu is, over the last picture of the world. The GS memory is put back as the menu closes.
+- **Its frame**: after the world's update and before the host prepares the menu's frame, one menu update a pad read; that frame
+  is drawn as the game's menu is. The GS memory is put back as the menu closes.
+- **The world behind it, live** (18 December 2026, `orig_main.cpp`): the menu no longer sits over a still picture. Each host frame
+  with the menu open first makes the world's own picture, in the world's memory before the menu's is swapped in: this player's
+  view and HUD, prepared as a gameplay frame (not pipelined, not extrapolated) and drawn as a frame that is not shown (a view
+  frame in Vulkan, as a split screen's views; no debug menu, no screenshots), then copied (a GPU copy) into `last_shown`. The
+  menu's frame, run and drawn as before, draws over that `last_shown` (`g_room_live_bg`, ahead of the picture the menu's start
+  stored). One picture is presented a host frame, as before. `RAC1_ROOM_MENU_LIVE=0` (read once) keeps the old still picture.
+  A local split screen (two or more views) keeps the still picture too.
 - **What it changes**: compared at its close, a word at a time, in the places a menu writes: the hero's slot requests (what was
   equipped), the quick select, the options the save keeps, the enhancements' settings. Each word goes to the room's host
   (`kMenuAction`, as a Vendor purchase does) and is written on every machine at one tick, in that player's context. The options are

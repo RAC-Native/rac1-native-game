@@ -1275,6 +1275,9 @@ struct SplitCompose {
 SplitCompose g_split;
 SplitCompose g_split_done;  // (a composed picture completed beside the next update, put on the window at that host frame's end)
 bool g_split_overlay_off = false;
+// free mode's own pause menu (15.16): the room menu's frame is drawn over the world's picture of this very host frame, kept as `last_shown`
+// (RAC1_ROOM_MENU_LIVE=0: the still picture the menu opened on)
+bool g_room_live_bg = false;
 // the pause menu in a split screen (Daino, 12/12, as Deadlocked's): the one menu's frame drawn once for each view, at the view's
 // size, over that view's part of the picture the menu opened on. The view being drawn (1-based; 0: none), and of how many
 int g_split_menu_view = 0, g_split_menu_views = 0;
@@ -4922,6 +4925,8 @@ int main(int argc, char** argv) {
                 int x0, y0, x1, y1;
                 SplitCompose::part(g_split_menu_view, g_split_menu_views, last_shown.w, last_shown.h, x0, y0, x1, y1);
                 last_shown.blit_part(x0, y0, x1, y1, w, h);
+            } else if (menu_mode && g_room_live_bg && last_shown.valid() && last_shown.w == w && last_shown.h == h) {  // (the room menu's: the world's picture of this host frame)
+                last_shown.blit_to_screen();
             } else if (menu_mode && g_scene_pic.menu_pic && g_scene_pic.pic.w == w && g_scene_pic.pic.h == h) {
                 // the frame the menu's start stored (0x2a0f18), put back each frame by 0x2a0fc8: the picture shown then
                 g_scene_pic.pic.blit_to_screen();
@@ -5597,6 +5602,41 @@ int main(int argc, char** argv) {
         // (free mode: this machine's own pause menu over the world that goes on, room_menu.h: its updates on its copy of the
         // game's memory, which stays in place until its frame is drawn)
         bool room_menu = false;
+        bool room_live = false;
+        // (the world's own picture first, this player's view and HUD, as a gameplay frame of this machine: prepared in the world's
+        // memory before the menu's frame swaps its own in, drawn as a view frame that is not shown and kept as `last_shown`, which the
+        // menu's frame then draws over. Not pipelined, not extrapolated. A local split screen keeps the still picture)
+        static const bool room_live_on = std::getenv("RAC1_ROOM_MENU_LIVE") == nullptr || std::atoi(std::getenv("RAC1_ROOM_MENU_LIVE")) != 0;
+        if (room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {
+            if (presented) {  // (a pipelined picture drawn this host frame: shown before this one's frames begin)
+                fprof.mark(7);
+                RAC1_PROF_ZONE(kPresent);
+                presents.swap(window);
+                presented = false;
+            }
+            if (g_mode_at_update == 3) g_mode_at_update = lw(OV(0x0015f5c4));  // (a menu frame's mark from the host frame before: the world's own mode)
+            static FrameDraw room_fd;
+            rac1::frame_view_swap(true);
+            prepare(room_fd, false);
+            if (!room_fd.menu_mode && !room_fd.title && room_fd.movie_pic == nullptr && !room_fd.exiting && !room_fd.fade && !room_fd.scene &&
+                !room_fd.vendor_pic && room_fd.w > 0 && room_fd.h > 0) {
+                g_split_overlay_off = true;  // (a frame of its own, not shown; no debug menu nor screenshots over it)
+                draw(room_fd);
+                g_split_overlay_off = false;
+                last_shown.capture(w, h);  // (a GPU copy, inside the view's frame in Vulkan)
+                displayed_is_last_shown = true;
+                g_scene_pic.pf_valid = false;
+                g_scene_pic.shown = &last_shown;
+                g_scene_pic.shown_view[0] = room_fd.vx;
+                g_scene_pic.shown_view[1] = room_fd.vy;
+                g_scene_pic.shown_view[2] = room_fd.vw;
+                g_scene_pic.shown_view[3] = room_fd.vh;
+                room_live = true;
+            } else {
+                mrp_world_drop_frame();  // (not a plain gameplay frame: the still picture, as with the switch off)
+            }
+            rac1::frame_view_swap(false);
+        }
         if (rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {  // (else the world's scene stays as its update left it)
             render_view_projection_undo();
             mrp_shadows_begin_frame(false);
@@ -5606,6 +5646,7 @@ int main(int argc, char** argv) {
             mrp_scene_end_frame();
             if (room_menu) g_mode_at_update = 3;
         }
+        g_room_live_bg = room_live && room_menu;
         if (!room_menu)
 #endif
         rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
@@ -5788,6 +5829,7 @@ int main(int argc, char** argv) {
         if (title_view) mrp_world_drop_frame();  // (a pending scene's capture done before the bytes go back: none when drawn)
         mrp_title_view_swap_out();
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        g_room_live_bg = false;
         if (room_menu) {
             render_view_projection_undo();
             rac1::mp::room_menu_frame_end();
