@@ -148,6 +148,9 @@ std::string net_play_hero_name(int hero);
 bool net_play_chat_say(const std::string& text);
 std::vector<rac::net::ChatLine> net_play_chat();
 bool net_play_chat_on();
+// a typed chat line that starts with "/" (chat_commands.h): run as a command here and, for the lockstep ones, on every machine of this
+// machine's world at one tick. True: it was a command (answered or done: not said to the others). Main thread, no lock held
+bool net_play_chat_command(const std::string& text);
 // free mode, in a room (docs/multiplayer-modes.md 15.4, F5b): an action of this machine's player (kind 0x100 and up:
 // free_vendor.h's kVendorAction) sent to the room's host, which numbers it with the progress events: every machine runs it
 // at the same tick. false: not in a room playing

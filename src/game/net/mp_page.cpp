@@ -22,6 +22,7 @@
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
 
 #include <rac/net/chat.h>
+#include <game/net/chat_commands.h>  // (a typed "/" line is a command; its local answers drawn with the chat)
 #include <rac/net/text_pad.h>
 
 #include <algorithm>
@@ -1315,6 +1316,7 @@ void page_overlay_draw() {
 namespace {
 ChatBox g_chat_box;
 uint32_t g_chat_seen = 0;   // (the last line's number shown)
+uint32_t g_reply_seen = 0;  // (the last local line, a command's answer, shown: chat_commands.h)
 bool g_chat_was_on = false;
 std::string g_chat_hint;    // (the key, said when this machine plays with the others)
 bool g_chat_hint_armed = false;  // (the hint waits for the play: a Co-op machine is held by the state transfer for seconds after the session starts)
@@ -1323,6 +1325,11 @@ uint64_t steady_us() { return now_us(); }
 void chat_send() {
     const std::string text = g_chat_box.take();
     if (text.empty()) return;
+    if (net_play_chat_command(text)) {  // (a line that starts with "/": a command, not said to the others; its answers come back as local lines)
+        std::printf("[mp] chat: a command typed, %zu bytes\n", text.size());
+        std::fflush(stdout);
+        return;
+    }
     if (net_play_chat_say(text)) std::printf("[mp] chat: a line sent, %zu bytes\n", text.size());
     else std::printf("[mp] chat: a line not sent (no session, or the engine refused it), %zu bytes\n", text.size());
     std::fflush(stdout);
@@ -1362,6 +1369,8 @@ void chat_step(unsigned long long game_frame) {
     if (!on) {
         g_chat_box.close();
         g_chat_seen = 0;
+        g_reply_seen = 0;
+        chat_replies_clear();
         g_chat_hint.clear();
         g_chat_hint_armed = false;
         g_chat_peers = 0;
@@ -1403,13 +1412,29 @@ void chat_step(unsigned long long game_frame) {
         std::printf("[mp] chat: line %u, of member %u, %zu bytes\n", g_chat_seen, static_cast<unsigned>(lines.back().member), lines.back().text.size());
         std::fflush(stdout);
     }
+    // (a command's answers, in this pane only: shown after the chat line that was the last when they came)
+    const std::vector<LocalLine> replies = on ? chat_replies(lines.empty() ? 0u : lines.back().number) : std::vector<LocalLine>{};
+    if (!replies.empty() && replies.back().id != g_reply_seen) {
+        g_reply_seen = replies.back().id;
+        g_chat_hint.clear();
+        g_chat_box.shown(steady_us());
+    }
     ChatView v;
     v.newest = g_chat_seen;
     v.visible = on ? g_chat_box.visible(steady_us()) : 0.0f;
     if (v.visible > 0.0f) {
         static constexpr uint32_t kNames[] = {0x00f0c060u, 0x0060f0a0u, 0x0040a0f0u, 0x00f080d0u};
-        for (const ChatLine& l : lines)
+        size_t next = 0;  // (the replies placed before the first line, after each line, and what is left)
+        const auto replies_until = [&](uint32_t number) {
+            for (; next < replies.size() && replies[next].after <= number; ++next)
+                v.lines.push_back({"", chat_ascii("* " + replies[next].text), kOverPlain, replies[next].after});
+        };
+        replies_until(0);
+        for (const ChatLine& l : lines) {
             v.lines.push_back({chat_ascii(l.name) + ": ", chat_ascii(l.text), kNames[l.member % 4u], l.number});
+            replies_until(l.number);
+        }
+        replies_until(~0u);
         if (!g_chat_hint.empty()) v.lines.push_back({"", chat_ascii(g_chat_hint), kOverPlain, 0});
         v.typing = g_chat_box.typing();
         v.typed = chat_ascii(g_chat_box.text());

@@ -49,6 +49,8 @@
 #include <game/render/skins.h>
 #include <game/net/free_vendor.h>
 #include <game/net/room_menu.h>
+#include <game/net/chat_commands.h>  // (the chat's commands: run at a tick, below)
+#include <game/net/mp_texts.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
@@ -122,6 +124,8 @@ enum : uint32_t {
 constexpr uint16_t kEndingAction = 0x101;  // (a room's action, F8: the credits started at the tick; id the member who finished)
 static_assert(kMenuAction != 0x101 && kMenuAction != 0x102 && kMenuAction != kVendorAction);
 constexpr uint16_t kEndChoiceAction = 0x102;  // (a room's action, F8 part 2: the answer followed at the tick; id the answer)
+constexpr uint16_t kCommandAction = 0x104;    // (a room's action, a chat command: id = the asking hero << 16 | the command's code, chat_commands.h)
+static_assert(kCommandAction != kMenuAction && kCommandAction != kVendorAction && kCommandAction != kEndingAction && kCommandAction != kEndChoiceAction);
 
 constexpr int kMaxHeroes = 4;  // (the heroes' players: the host's and up to three guests', docs/multi-hero-n.md)
 
@@ -279,6 +283,10 @@ struct Play {
     int32_t room_level = -1;             // the level the arrival rule looked at last, and since when it is there quiet
     unsigned long long room_level_since = 0;
     std::string room_end_why;            // a room's end asked (in an event): done at the next frame boundary (room_end_now)
+    // the chat's commands (chat_commands.h)
+    std::deque<uint8_t> cmd_out;         // Co-op: commands asked here, one in each tick's record (flags bits 2..6, nothing else uses them there)
+    std::deque<uint8_t> cmd_alone;       // alone (free mode outside a room): commands asked here, run at the next frame boundary
+    bool reload_pending = false;         // a /reload applied at a tick: the level change is made at the next frame boundary (reload_step)
     uint32_t presence_logged = 0;        // (the directory's version last logged)
     bool advanced_taken = false;         // a guest: the host's Advanced settings taken (advanced_net_begin) until the end
     NetDriver driver = NetDriver::kHost;
@@ -407,6 +415,9 @@ void reset_locked() {
     g.room_level = -1;
     g.room_level_since = 0;
     g.room_end_why.clear();
+    g.cmd_out.clear();
+    g.cmd_alone.clear();
+    g.reload_pending = false;
     g_lead_slot = 0;
     if (g.advanced_taken) advanced_net_end();
     g.advanced_taken = false;
@@ -2088,6 +2099,143 @@ bool room_board(int who, unsigned long long game_frame) {
     return false;
 }
 
+// ---- the chat's commands (chat_commands.h, docs/multiplayer.md): carried to every machine of a world, run at one tick ----
+// Co-op carries a command in the asking machine's record (flags bits 2..6: its code), so every machine reads it at the same tick; a
+// room carries it as an action numbered with the progress events (kCommandAction); alone it is run at the next frame boundary.
+namespace {
+
+// whether the world is in play: the world's own state, so that every machine of a lockstep world decides alike at a tick
+// (not a scene, a menu, the Vendor, a level load or the hero's own loss under way)
+Say world_check() {
+    if (boot_active()) return Say::kNotNow;
+    if (ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) != 0 || ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0 ||
+        ee_read<int32_t>(ovl_xlate_data(0x0015f5d8u)) != 0 || ee_read<uint8_t>(0x0013f350u + 0x20b1u) != 0)
+        return Say::kNotNow;
+    return Say::kNone;
+}
+
+// (under the lock) hero `hero`'s name in the roster; this machine's own when alone
+std::string command_name(int hero, bool alone) {
+    for (const SessionPlayer& p : g.session->roster().players)
+        if (alone ? (p.member == g.session->member() && p.local_index == 0) : p.slot == slot_of_hero(hero)) return p.name;
+    return {};
+}
+
+class NetChatGame final : public ChatGame {
+public:
+    std::string say(Say id, const std::string& arg) override {
+        Txt t = Txt::kCmdUnknown;
+        switch (id) {
+            case Say::kUnknown: t = Txt::kCmdUnknown; break;
+            case Say::kHelpHead: t = Txt::kCmdHelpHead; break;
+            case Say::kHelpHelp: t = Txt::kCmdHelpHelp; break;
+            case Say::kHelpRespawn: t = Txt::kCmdHelpRespawn; break;
+            case Say::kHelpReload: t = Txt::kCmdHelpReload; break;
+            case Say::kNoGame: t = Txt::kCmdNoGame; break;
+            case Say::kNotNow: t = Txt::kCmdNotNow; break;
+            case Say::kReloaded: t = Txt::kCmdReloaded; break;
+            case Say::kNone: return {};
+        }
+        std::string s = txt(t);
+        if (const size_t at = s.find("%s"); at != std::string::npos) s.replace(at, 2, arg);
+        return s;
+    }
+    void reply(const std::string& line) override {
+        std::printf("[cmd] a line here: %s\n", line.c_str());
+        std::fflush(stdout);
+        chat_reply_add(line);
+    }
+    // the sender's machine, no lock held: Co-op in the next record, a room through its host, alone at the next frame boundary
+    bool carry(uint8_t code) override {
+        std::unique_lock<std::mutex> lock(g.mutex);
+        if (g.session == nullptr) return false;
+        if (g.phase == Phase::kFree) {
+            g.cmd_alone.push_back(code);
+            return true;
+        }
+        if (g.phase != Phase::kPlaying || g.driver != NetDriver::kHeroes || !g.lockstep) return false;
+        if (g.room == 0) {
+            if (g.free_mode) return false;
+            g.cmd_out.push_back(code);
+            return true;
+        }
+        const uint32_t id = static_cast<uint32_t>(my_player()) << 16 | code;
+        lock.unlock();
+        return net_play_room_action(kCommandAction, id, 0);
+    }
+    Say respawn_check() override { return world_check(); }
+    Say reload_check() override { return world_check(); }
+    // (from here on at a tick, under the lock, on every machine of the world alike)
+    void respawn(const Origin& who) override {
+        std::printf("[cmd] game frame %llu: hero %d (%s) respawns\n", g.game_frame, who.hero, who.name.c_str());
+        std::fflush(stdout);
+        players_respawn(who.hero);
+    }
+    void reload(const Origin& who) override {
+        std::printf("[cmd] game frame %llu: hero %d (%s) reloads the planet%s\n", g.game_frame, who.hero, who.name.c_str(),
+                    g.room != 0 ? ": the room ends, each member loads alone and the room forms again" : "");
+        std::fflush(stdout);
+        chat_reply_add(say(Say::kReloaded, who.name));  // (every machine of the world says it, from the same name)
+        g.reload_pending = true;
+        if (g.room != 0 && g.room_end_why.empty()) g.room_end_why = "the planet was reloaded";  // (room_end_now at the next frame boundary)
+    }
+} g_chat_game;
+
+// at a tick (or at a frame boundary, alone): code `code` of hero `hero`
+void command_apply(uint8_t code, int hero, unsigned long long game_frame, bool alone) {
+    if (hero < 1 || hero > kMaxHeroes || g.session == nullptr) return;
+    Origin o;
+    o.hero = hero;
+    o.mine = alone || (g.lockstep != nullptr && hero == my_player());
+    o.name = command_name(hero, alone);
+    std::printf("[cmd] game frame %llu: command %u of hero %d (%s)%s\n", game_frame, static_cast<unsigned>(code), hero, o.name.c_str(),
+                o.mine ? ", this machine's" : "");
+    std::fflush(stdout);
+    chat_command_apply(g_chat_game, code, o);
+}
+
+// Co-op, after a tick's records: the commands they carry, by slot (the same order on every machine)
+void commands_take(const std::vector<uint8_t>& all, size_t slots, unsigned long long game_frame) {
+    if (g.room != 0 || g.free_mode || g.driver != NetDriver::kHeroes) return;
+    for (size_t s = 0; s < slots && s < 4; ++s) {
+        const uint8_t* r = all.data() + s * kRecord;
+        if (s * kRecord + kRecord > all.size() || !pad_record_present(r)) continue;
+        if (const uint8_t code = (r[6] >> 2) & 31; code != 0) command_apply(code, hero_of_slot(static_cast<uint8_t>(s)), game_frame, false);
+    }
+}
+
+// alone (free mode outside a room), at a frame boundary: the commands asked here
+void commands_alone(unsigned long long game_frame) {
+    while (!g.cmd_alone.empty()) {
+        const uint8_t code = g.cmd_alone.front();
+        g.cmd_alone.pop_front();
+        command_apply(code, 1, game_frame, true);
+    }
+}
+
+// a /reload asked at a tick, at the next frame boundary: the game's own level change to the level it is on (RAC1_GOTO's and the edit
+// mode's reload: level_change_request, which keeps the progress, then level_exit_to; the level is then set up as for an arrival).
+// Co-op (`alone` false): every machine does it at the same boundary and the lockstep goes on through the load as through a planet
+// change. In a room it waited for room_end_now: each member is alone by now and loads by itself, the room forms again by the arrival
+// rule. If the world is no longer in play (a scene began in the frame between), nobody reloads, on every machine alike
+void reload_step(unsigned long long game_frame, bool alone) {
+    if (!g.reload_pending || g.room != 0 || alone != (g.phase == Phase::kFree)) return;
+    if (ee_thread_suspended()) return;  // (a blocking loop of the game's runs: the next boundary)
+    g.reload_pending = false;
+    if (world_check() != Say::kNone) {
+        std::printf("[cmd] game frame %llu: the reload is not made: the world is not in play any more\n", game_frame);
+        std::fflush(stdout);
+        return;
+    }
+    const int32_t level = ee_read<int32_t>(kLevelWord);
+    std::printf("[cmd] game frame %llu: the reload: the level change to %d (the level it is on)\n", game_frame, level);
+    std::fflush(stdout);
+    level_change_request(0, level);
+    level_exit_to(level);
+}
+
+}  // namespace
+
 // ---- F4d: progress inside a room (docs/multiplayer-modes.md 14.6) ----
 
 uint8_t seq_next(uint8_t s) { return static_cast<uint8_t>(s % 31 + 1); }
@@ -2168,6 +2316,8 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
                             static_cast<int32_t>(x.value), game_frame);
         } else if (x.kind == kMenuAction) {
             room_menu_apply(x.id, x.value, game_frame);
+        } else if (x.kind == kCommandAction) {
+            command_apply(static_cast<uint8_t>(x.id & 0xff), static_cast<int>(x.id >> 16), game_frame, false);  // (a chat command, at the room's tick)
         } else if (x.kind < 0x100) {
             progress_map_apply(x.kind, x.id, x.value, game_frame, "a progress event, at the room's tick");
         }
@@ -2354,6 +2504,8 @@ bool net_game_frame(unsigned long long game_frame) {
         g.credits_remote = true;
     }
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
+        commands_alone(game_frame);  // (the chat's commands asked here, and a reload they or a room's tick asked)
+        reload_step(game_frame, true);
         if (!g.session->is_host() && !g.independent && net_play_quiet()) g.joined_play = true;
         if (travel_there()) g_travel = Travel{};  // (there: his own game goes on from here)
         room_step(game_frame);
@@ -2476,6 +2628,7 @@ bool net_game_frame(unsigned long long game_frame) {
             part = nullptr;
         }
     }
+    reload_step(game_frame, false);  // (Co-op: a /reload applied at the last tick, after its hash: the same frame boundary on every machine)
     if (!resync_step()) return false;
     if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)
         ++g.stalls;
@@ -2486,6 +2639,10 @@ bool net_game_frame(unsigned long long game_frame) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty()) make_record(mine.data(), g.driver == NetDriver::kHeroes);
         if (!mine.empty() && g.room != 0 && lead()) mine[6] |= static_cast<uint8_t>(g.seq_given << 2);  // (F4d: the events' number)
+        if (!mine.empty() && g.room == 0 && g.driver == NetDriver::kHeroes && !g.free_mode && !g.cmd_out.empty()) {  // (Co-op: a chat command, one a tick: this machine's first player's record)
+            mine[6] |= static_cast<uint8_t>((g.cmd_out.front() & 31) << 2);
+            g.cmd_out.pop_front();
+        }
         // (heroes: this machine's other local players, each from its own source, docs/multi-hero-n.md 13; other drivers:
         // one pad here, the others idle)
         for (size_t i = 1; i < mine.size() / kRecord && g.driver == NetDriver::kHeroes; ++i) {
@@ -2500,6 +2657,7 @@ bool net_game_frame(unsigned long long game_frame) {
             for (size_t i = 0; i < mine.size(); i += kRecord) {
                 PadRecord again = pad_record_decode(mine.data() + i);
                 again.flags &= static_cast<uint8_t>(~(kPadRecordNext | kPadRecordPrev));
+                if (g.room == 0) again.flags &= static_cast<uint8_t>(~0x7cu);  // (Co-op: a chat command is done once, in the first record)
                 for (auto& look : again.look) look = 0;
                 pad_record_encode(again, mine.data() + i);
             }
@@ -2530,6 +2688,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     apply_records(all, ls.slot_count(), g.driver);
     room_seq_take(all, game_frame, true);  // (F4d: the room's events at this tick, on every machine)
+    commands_take(all, ls.slot_count(), game_frame);  // (Co-op: the chat commands this tick's records carry)
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
     vsyncs_check(tick);   // (testing: the game's IOP steps of each game frame, multi-hero-n.md 14.18)
     iop_trace_at(tick);   // (testing: RAC1_NET_IOP_TRACE, 14.23)
@@ -2581,6 +2740,17 @@ bool net_play_chat_on() {
 bool net_play_chat_say(const std::string& text) {
     std::lock_guard<std::mutex> lock(g.mutex);
     return g.chat != nullptr && g.session != nullptr && g.chat->say(text);
+}
+bool net_play_chat_command(const std::string& text) {
+    if (text.empty() || text[0] != '/') return false;
+    Origin me;
+    {
+        std::lock_guard<std::mutex> lock(g.mutex);
+        const bool together = g.session != nullptr && g.phase == Phase::kPlaying && g.lockstep != nullptr && g.driver == NetDriver::kHeroes;
+        me.hero = together ? my_player() : 1;
+        me.name = g.session != nullptr ? command_name(me.hero, !together) : std::string();
+    }
+    return chat_command_typed(g_chat_game, text, me);
 }
 std::vector<ChatLine> net_play_chat() {
     std::lock_guard<std::mutex> lock(g.mutex);

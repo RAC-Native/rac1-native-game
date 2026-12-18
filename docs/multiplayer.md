@@ -122,6 +122,26 @@ If a router blocks the direct path, playing still works through the relay, with 
 - **Player names** come from your system's user name (or the computer's name). The `RAC1_NET_NAME` environment
   variable sets another.
 
+## Chat commands (18 December 2026)
+
+A chat line that starts with `/` is a command: it is not sent to the others, and its answer (a line starting with `*`) shows in your
+chat pane only. The command's name is not case sensitive. An unknown one answers "Unknown command. Try /help".
+
+| Command | What it does |
+|---|---|
+| `/help` | Lists the commands (on your machine only). |
+| `/respawn` | Puts your hero back in play as after a death, for when you are stuck (a scripted hold, a fall, under the world): at the last checkpoint, or beside another living player where the mode's rule puts a lost hero back; the camera and controls reset, the held and scripted states cleared, the health full. Weapons, ammo, bolts and progress are kept. |
+| `/reload` | Loads the current planet again for everyone in your world, keeping all progress, as when one arrives on the planet (scripts, enemies, cameras and players made anew). Co-op: everyone. Shared: the players in your room (each loads, and the room forms again on arrival); players on another planet are not touched. Alone, or Separate: only you. Everybody's pane says who asked ("NAME reloaded the planet"). |
+
+Both refuse with "Not now: wait for the scene to end" while the world is not in play (a scene, a menu, the Vendor, a load, or your
+hero already lost), and with "Not in a game with the others" before the game has started together. Nothing is lost by asking
+twice. (Respawn does not help in a scene that never ends: the game has to be in play.)
+
+How they travel: Co-op carries the command in the asking machine's pad record (five spare bits of its flags byte), so every machine
+reads it at the same tick; a Shared room carries it as an action numbered with the progress events (the way a Vendor purchase is);
+alone it runs at the next frame. Code: `src/game/net/chat_commands.{h,cpp}` (the parser and the registry, plain C++: adding a command is
+one entry), `net_play.cpp` (the carrying and what the commands do to the game).
+
 ## Two game windows on one PC (for testing)
 
 Each window reads the controllers only while it has the focus, and the keyboard always goes to the focused window. Click
