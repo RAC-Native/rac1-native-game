@@ -343,6 +343,7 @@ struct State {
     int32_t hold_pre = 0;
     std::vector<uint8_t> uid5_kept;  // (the scripted camera's moby's pvars +0x80..+0xa0 before a Vendor or scene another player opened)
     int told_lost = 0;                    // (deaths_check's line: which players were lost when last told)
+    uint32_t respawn_want = 0;            // /respawn (chat_commands.h): players whose hero is flagged lost in the next frame in play (bit = number - 1)
     int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
     unsigned long long goto_at = 0;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
@@ -2299,7 +2300,10 @@ void extra_heroes() {
         p.scene_seen = false;
         any = true;
     }
-    if (!any) return;
+    if (!any) {
+        g.respawn_want = 0;  // (a stale request never loses a later hero)
+        return;
+    }
     board_note();  // (F4c: a boarding asked in player 1's own hero frame, after the moby pass: player 1's)
     Player& first = g.ex.front();  // (the testing switches count player 2's frames)
     if (g.goto_level >= 0 && first.moby != 0 && first.since_place == g.goto_at) {  // (testing: a level change on every machine at the same frame, 40)
@@ -2388,6 +2392,18 @@ void extra_heroes() {
         std::fprintf(stderr, "[multihero] game frame %llu: player %d made %s (RAC1_MULTIHERO_KILL)\n", g.game_frame, who,
                      g.kill_die ? "die" : "lost");
         kill_next();
+    }
+    if (g.respawn_want != 0) {  // (/respawn: the lost flag as the death's end sets it; deaths_check / deaths_countdown put the hero back)
+        for (int n = 1; n <= kMaxPlayers; ++n) {
+            if ((g.respawn_want & (1u << (n - 1))) == 0) continue;
+            if (n == 1) {
+                if (lbu(kHero + 0x20b1) == 0) sb(kHero + 0x20b1, 1);
+            } else if (Player* q = player(n); q != nullptr && q->moby != 0 && q->ctx[1].size() == kHeroSize && q->ctx[1][0x20b1] == 0) {
+                q->ctx[1][0x20b1] = 1;
+            }
+            std::fprintf(stderr, "[multihero] game frame %llu: player %d respawns (chat command)\n", g.game_frame, n);
+        }
+        g.respawn_want = 0;
     }
     deaths_check();
     g_inside = false;
@@ -4376,12 +4392,14 @@ namespace {
 struct Parts {
     std::vector<std::string> names;
     std::vector<uint64_t> hash;
+    std::vector<bool> logged_only;  // (a part shown on the parts line and left out of players_sim_hash's total)
 };
 Parts sim_parts(uint32_t moby_groups) {
     Parts p;
-    auto add = [&](const std::string& name) {
+    auto add = [&](const std::string& name, bool logged_only = false) {
         p.names.push_back(name);
         p.hash.push_back(0xcbf29ce484222325ull);
+        p.logged_only.push_back(logged_only);
     };
     auto feed = [&](const uint8_t* b, size_t n) {
         uint64_t& h = p.hash.back();
@@ -4450,6 +4468,18 @@ Parts sim_parts(uint32_t moby_groups) {
         const std::string d = snd989_iop_describe();
         feed(reinterpret_cast<const uint8_t*>(d.data()), d.size());
     }
+    // the controls state the simulation reads and EE memory does not hold (advanced.cpp's heroes' aim, release, shoulder, mouse pitch,
+    // lock frame, kept run frames, weapon keys' edge; quick_rings.cpp's per-player buttons and rings): the canonical bytes of what a
+    // joining machine is given (players_net_state), as they lie (upd_player's context in the globals). LOGGED ONLY: not in
+    // players_sim_hash's total yet, so that a wrong classification of one of its fields cannot make a false out-of-sync report.
+    // To fold in (drop the flag) once two-machine runs, before and after a join, show it equal on both machines
+    add("controls", true);
+    {
+        std::vector<uint8_t> c;
+        advanced_heroes_state(c);
+        quick_rings_heroes_state(c);
+        feed(c.data(), c.size());
+    }
     return p;
 }
 }  // namespace
@@ -4512,7 +4542,8 @@ std::vector<uint8_t> players_moby_bytes(uint32_t& first) {
 uint64_t players_sim_hash() {
     const Parts p = sim_parts(0);
     uint64_t h = 0xcbf29ce484222325ull;
-    for (uint64_t x : p.hash) h = (h ^ x) * 1099511628211ull;
+    for (size_t i = 0; i < p.hash.size(); ++i)
+        if (!p.logged_only[i]) h = (h ^ p.hash[i]) * 1099511628211ull;  // (the logged-only parts left out)
     return h;
 }
 
@@ -5116,6 +5147,20 @@ void players_local_end() {
     players_synced_rules(false, "the local session ended");
 }
 
+// /respawn (chat_commands.h): player `number`'s hero lost as the death's end loses it, at a frame boundary, at the same tick on every
+// machine. One hero in play: the original's flag (the restart at the checkpoint, overlay_frame_end). Several: asked of extra_heroes, which
+// flags it in the frame before deaths_check, so the existing rules put it back beside a living hero (or restart if none lives)
+void players_respawn(int number) {
+    if (number < 1 || number > kMaxPlayers) return;
+    bool extras = false;
+    for (const Player& p : g.ex) extras = extras || (p.moby != 0 && !p.gone);
+    if (!extras) {
+        if (number == 1 && lbu(kHero + 0x20b1) == 0) sb(kHero + 0x20b1, 1);
+        return;
+    }
+    g.respawn_want |= 1u << (number - 1);
+}
+
 void players_run_as(int number, const std::function<void()>& f) {
     Player* p = number == 1 || number == g.upd_player ? nullptr : player(number);
     if (p == nullptr || p->ctx[1].size() != kHeroSize || p->moby == 0) {
@@ -5266,7 +5311,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 4;  // (4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+constexpr uint64_t kNetStateVersion = 5;  // (5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state() {
@@ -5312,6 +5357,14 @@ std::vector<uint8_t> players_net_state() {
         put_u64(b, h.since == 0 ? 0 : g.game_frame - h.since + 1);  // (the frames since, as the machines count their game frames apart)
     }
     put_bytes(b, g.uid5_kept);
+    // (5: the controls state, as it lies: the hero in place's statics are in the globals, every slot's in its slot, with another
+    // player in place (g.upd_player above) player 1's in his slot; the receiver sets the same arrangement. Docs 13.3)
+    std::vector<uint8_t> controls;
+    advanced_heroes_state(controls);
+    put_bytes(b, controls);
+    controls.clear();
+    quick_rings_heroes_state(controls);
+    put_bytes(b, controls);
     return b;
 }
 
@@ -5398,7 +5451,12 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     }
     g.holds_loads = loads;
     g.uid5_kept = t.bytes();
+    const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
     if (!t.ok) return false;
+    if (!advanced_heroes_set_state(adv.data(), adv.size()) || !quick_rings_heroes_set_state(rings.data(), rings.size())) {
+        std::fprintf(stderr, "[multihero] the host's controls state is not one this build reads (%zu + %zu bytes): refused\n", adv.size(), rings.size());
+        return false;
+    }
     std::fprintf(stderr, "[multihero] the extra players' state taken from the host (%zu bytes, %llu players)\n", b.size(),
                  static_cast<unsigned long long>(n));
     return true;

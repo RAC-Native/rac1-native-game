@@ -504,6 +504,16 @@ ground's bounce, at 198.14 183.60 23.54 on Novalis, with Daino's options: Moveme
   one in place, else his slot, remembering the exchange with player 1's); a Ratchet that is no player's hero is not turned.
   The pose memo keeps the matrices before the hook, so it never carries a twist. Outside play the hook drops every
   player's twist and backpedal, the slots' too.
+- The controls state over the network (18 December 2026). These statics drive the simulation but are outside the emulated memory,
+  so a machine that joined a running game or was resynced kept its own (stale or zero) while the host's were live, and the checksum
+  did not see them. `advanced_heroes_state` / `advanced_heroes_set_state` (advanced.cpp) and `quick_rings_heroes_state` /
+  `quick_rings_heroes_set_state` (quick_rings.cpp) write and read, in little endian 32-bit words (a version word and the counts first,
+  a refused form changes nothing), the hero in place's statics, every slot's, and the globals no slot holds (the PC weapon keys' edge,
+  the combo table kept, the quick tap's list; rings 2 and 3, the pause page's ring, the challenge's kept rings). `players_net_state`
+  appends both at its end (version 5): the arrangement is raw, as the contexts' (with another player in place, `g.upd_player`
+  travels with the state and his slot holds player 1's). Left out: the legs' twist and backpedal and the icons' fade (drawing), and
+  the lock-strafe's springs (rac::control::Lock's private words, the engine's). The checksum has a new part "controls" (the same
+  bytes) on the parts line only, not in `players_sim_hash`: to be folded in once two-machine runs show it equal before and after a join.
 - Left as this machine's player 1's: the PC's next / previous weapon keys (`items_frame`, once a gameplay frame) and the
   mouse's look (taken once, by player 1's camera; over the net player 1's record carries it).
 - Not covered yet: hero_modes.cpp's hoverboard rule state (`g_board_*`), only on the race levels; to do if a two-hero

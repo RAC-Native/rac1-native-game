@@ -12,8 +12,10 @@
 #ifndef RAC1_GAME_ENHANCE_ADVANCED_H
 #define RAC1_GAME_ENHANCE_ADVANCED_H
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace rac1 {
 
@@ -159,6 +161,15 @@ bool advanced_strafing();
 // (docs/multiplayer-modes.md 13.3); advanced_hero_reset empties a slot (a player placed)
 void advanced_hero_swap(int slot);
 void advanced_hero_reset(int slot);
+// orig: (none) — enhancement: the controls state the simulation reads (the aim's heading and pitch, the release's frames, the
+// shoulder view, the mouse's pitch, the lock-strafe's last frame, the run's kept frames, the PC weapon keys' edge, the combo
+// table kept, the quick tap's list) of the hero in place and of every slot, in a canonical byte form (little endian 32-bit words:
+// a version word, the words of a hero's record and of the globals, then the records), appended to `out`; and read back (false,
+// nothing changed, when the form is not the one this build writes: another version, another length). For a machine that joins
+// a running game or is resynced (players.cpp players_net_state) and for the "controls" part of the checksum (docs/multiplayer-modes.md
+// 13.3). What the legs' twist and backpedal are (drawing) and the lock-strafe's internal springs (the engine's) are not in it
+void advanced_heroes_state(std::vector<uint8_t>& out);
+bool advanced_heroes_set_state(const uint8_t* p, size_t n);
 // orig: (none) — enhancement: aiming now (strafing with Aiming = Modern, which needs RAC 3): the
 // shoulder view, the pitch, the reticle, the weapons along the camera
 bool advanced_aiming();

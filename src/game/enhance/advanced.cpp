@@ -2592,6 +2592,226 @@ void advanced_hero_swap(int slot) {
     swap(g_lock, s.lock);
 }
 
+// --- the controls state over the network (docs/multiplayer-modes.md 13.3, 18 December 2026) -------------------------
+// What a machine that joins a running game, or is resynced after a checksum mismatch, must take from the host with the
+// emulated memory: the host statics the simulation reads (class (a) of the audit: computed only from the pad records and the
+// game's memory, so equal on every machine by construction). Written word by word, each a little endian 32-bit word (a bool
+// 0 / 1, a float its bit pattern, a byte widened), field by field from one list (`hero_fields`, `globals_fields`) that the
+// writer, the reader and the length all use. Never a struct copied as bytes (padding).
+// - the hero in place (the globals: player 1's, or the player's whose context is in place: players.cpp `g.upd_player`, which
+//   travels with the state) and all kHeroSlots slots as they lie (with another player in place, his slot holds player 1's): the
+//   receiver sets the same arrangement, so no exchange is needed here
+// - the globals no slot holds: the PC weapon keys' edge (g_item_was: set from player 1's record over the network), the combo
+//   table kept (g_combo_table / g_combo_orig: the patched table is in the memory, the values to put back are here) and the quick tap's list
+// Not in it: the legs' twist and backpedal (drawing only; a joiner's ease from 0), g_aim_turned (written, never read), g_host_in
+// (set from the record before every game frame), the pose memo; the lock-strafe's springs (rac::control::Lock's private words:
+// the engine's, to add with an accessor there: until then a joiner's lock-strafe eases from rest)
+namespace {
+constexpr uint32_t kControlsVersion = 1;
+
+struct WordPut {
+    std::vector<uint8_t>& out;
+    void w(uint32_t v) {
+        for (int k = 0; k < 4; ++k) out.push_back(static_cast<uint8_t>(v >> (8 * k)));
+    }
+    void operator()(bool& x) { w(x ? 1u : 0u); }
+    void operator()(float& x) {
+        uint32_t v;
+        std::memcpy(&v, &x, 4);
+        w(v);
+    }
+    void operator()(int32_t& x) { w(static_cast<uint32_t>(x)); }
+    void operator()(uint32_t& x) { w(x); }
+    void operator()(uint8_t& x) { w(x); }
+};
+struct WordGet {
+    const uint8_t* p;
+    size_t n, at = 0;
+    bool ok = true;
+    uint32_t w() {
+        if (at + 4 > n) return ok = false, 0u;
+        const uint32_t v = static_cast<uint32_t>(p[at]) | static_cast<uint32_t>(p[at + 1]) << 8 | static_cast<uint32_t>(p[at + 2]) << 16 |
+                           static_cast<uint32_t>(p[at + 3]) << 24;
+        at += 4;
+        return v;
+    }
+    void operator()(bool& x) { x = w() != 0; }
+    void operator()(float& x) {
+        const uint32_t v = w();
+        std::memcpy(&x, &v, 4);
+    }
+    void operator()(int32_t& x) { x = static_cast<int32_t>(w()); }
+    void operator()(uint32_t& x) { x = w(); }
+    void operator()(uint8_t& x) { x = static_cast<uint8_t>(w()); }
+};
+struct WordCount {
+    size_t words = 0;
+    template <class T>
+    void operator()(T&) {
+        ++words;
+    }
+};
+
+template <class V>
+void vec_fields(V& v, Vec4& a) {
+    v(a.x);
+    v(a.y);
+    v(a.z);
+    v(a.w);
+}
+
+// one hero's words (HeroLocal's, but the legs' twist and backpedal, g_aim_turned and the lock's springs)
+template <class V>
+void hero_fields(V& v, HeroLocal& h) {
+    v(h.aim_button);
+    v(h.strafe_flip);
+    v(h.aim_was);
+    v(h.pitch_was);
+    v(h.aim_yaw);
+    v(h.saved_rx);
+    v(h.saved_ry);
+    v(h.aim_pitch);
+    v(h.shoulder);
+    v(h.raise);
+    v(h.raise_by);
+    v(h.back_by);
+    v(h.pitch_release);
+    v(h.release);
+    v(h.follow_ran);
+    v(h.mouse_pitch_on);
+    v(h.mouse_pitch);
+    v(h.forward.saved);
+    v(h.forward.moby);
+    v(h.forward.f0);
+    v(h.forward.f1);
+    v(h.forward.pos);
+    v(h.forward.shown0);
+    v(h.forward.shown1);
+    v(h.forward.clip);
+    rac::control::LockFrame& f = h.lock.frame;
+    v(f.active);
+    v(f.strafe);
+    v(f.first_person);
+    v(f.started);
+    v(f.ended);
+    v(f.yaw);
+    v(f.pitch);
+    v(f.distance);
+    v(f.height);
+    v(h.lock.view);
+    v(h.lock.height);
+    v(h.lock.distance);
+    v(h.lock.target);
+    vec_fields(v, h.lock.target_at);
+    vec_fields(v, h.lock.hero_at);
+}
+
+struct ControlsGlobals {
+    bool item_was[2] = {};
+    uint32_t combo_table = 0;
+    int32_t combo_orig[COMBO_COUNT] = {};
+    QuickTap tap;
+};
+template <class V>
+void globals_fields(V& v, ControlsGlobals& g) {
+    v(g.item_was[0]);
+    v(g.item_was[1]);
+    v(g.combo_table);
+    for (int32_t& x : g.combo_orig) v(x);
+    for (uint32_t& x : g.tap.recent) v(x);
+    v(g.tap.observed);
+    v(g.tap.pending);
+    v(g.tap.triple);
+    v(g.tap.ticks);
+}
+
+HeroLocal hero_in_place() {
+    HeroLocal h;
+    h.aim_button = g_aim_button, h.aim_turned = g_aim_turned, h.strafe_flip = g_strafe_flip, h.aim_was = g_aim_was, h.pitch_was = g_pitch_was;
+    h.aim_yaw = g_aim_yaw, h.saved_rx = g_saved_rx, h.saved_ry = g_saved_ry, h.aim_pitch = g_aim_pitch, h.shoulder = g_shoulder;
+    h.raise = g_raise, h.raise_by = g_raise_by, h.back_by = g_back_by;
+    h.pitch_release = g_pitch_release, h.release = g_release;
+    h.follow_ran = g_follow_ran, h.mouse_pitch_on = g_mouse_pitch_on, h.mouse_pitch = g_mouse_pitch;
+    h.leg_twist = g_leg_twist, h.backpedal = g_backpedal;
+    h.forward = g_forward;
+    h.lock = g_lock;
+    return h;
+}
+void hero_put_in_place(const HeroLocal& h) {
+    g_aim_button = h.aim_button, g_aim_turned = h.aim_turned, g_strafe_flip = h.strafe_flip, g_aim_was = h.aim_was, g_pitch_was = h.pitch_was;
+    g_aim_yaw = h.aim_yaw, g_saved_rx = h.saved_rx, g_saved_ry = h.saved_ry, g_aim_pitch = h.aim_pitch, g_shoulder = h.shoulder;
+    g_raise = h.raise, g_raise_by = h.raise_by, g_back_by = h.back_by;
+    g_pitch_release = h.pitch_release, g_release = h.release;
+    g_follow_ran = h.follow_ran, g_mouse_pitch_on = h.mouse_pitch_on, g_mouse_pitch = h.mouse_pitch;
+    g_leg_twist = h.leg_twist, g_backpedal = h.backpedal;
+    g_forward = h.forward;
+    g_lock = h.lock;
+}
+ControlsGlobals controls_globals() {
+    ControlsGlobals g;
+    g.item_was[0] = g_item_was[0], g.item_was[1] = g_item_was[1];
+    g.combo_table = g_combo_table;
+    std::copy(std::begin(g_combo_orig), std::end(g_combo_orig), g.combo_orig);
+    g.tap = tap_state;
+    return g;
+}
+size_t controls_hero_words() {
+    WordCount c;
+    HeroLocal h;
+    hero_fields(c, h);
+    return c.words;
+}
+size_t controls_global_words() {
+    WordCount c;
+    ControlsGlobals g;
+    globals_fields(c, g);
+    return c.words;
+}
+}  // namespace
+
+// orig: (none) — enhancement (advanced.h)
+void advanced_heroes_state(std::vector<uint8_t>& out) {
+    WordPut put{out};
+    put.w(kControlsVersion);
+    put.w(static_cast<uint32_t>(controls_hero_words()));
+    put.w(kHeroSlots);
+    put.w(static_cast<uint32_t>(controls_global_words()));
+    HeroLocal cur = hero_in_place();  // (a copy: the visitors take references)
+    hero_fields(put, cur);
+    for (int k = 0; k < kHeroSlots; ++k) {
+        HeroLocal s = g_hero_local[k];
+        hero_fields(put, s);
+    }
+    ControlsGlobals g = controls_globals();
+    globals_fields(put, g);
+}
+
+// orig: (none) — enhancement (advanced.h)
+bool advanced_heroes_set_state(const uint8_t* p, size_t n) {
+    WordGet get{p, n};
+    const size_t hw = controls_hero_words(), gw = controls_global_words();
+    if (get.w() != kControlsVersion || get.w() != hw || get.w() != kHeroSlots || get.w() != gw) return false;
+    if (n != 4 * (4 + (1 + kHeroSlots) * hw + gw)) return false;
+    // (read whole into copies, then put in place: a refused blob changes nothing; the fields it does not carry are kept)
+    HeroLocal cur = hero_in_place();
+    hero_fields(get, cur);
+    HeroLocal slots[kHeroSlots];
+    for (int k = 0; k < kHeroSlots; ++k) {
+        slots[k] = g_hero_local[k];
+        hero_fields(get, slots[k]);
+    }
+    ControlsGlobals g = controls_globals();
+    globals_fields(get, g);
+    if (!get.ok || get.at != n) return false;
+    hero_put_in_place(cur);
+    for (int k = 0; k < kHeroSlots; ++k) g_hero_local[k] = slots[k];
+    g_item_was[0] = g.item_was[0], g_item_was[1] = g.item_was[1];
+    g_combo_table = g.combo_table;
+    std::copy(std::begin(g.combo_orig), std::end(g.combo_orig), g_combo_orig);
+    tap_state = g.tap;
+    return true;
+}
+
 // orig: (none) — enhancement: another player's hero frame and camera (players.cpp, his context in place) with the modern
 // controls' steps around them, as gameplay_frame runs them around player 1's. The mouse is this machine's player 1's: put
 // aside meanwhile. Declared there
