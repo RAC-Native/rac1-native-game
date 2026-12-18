@@ -57,6 +57,14 @@ Graphics > HUD). The messages go through the host's game (rac-engine `docs/net-g
 is saved, and who joins later gets the last 20. The game's font has no `& * = [ ] { } | \ ^ ~ # $ % @`: the nearest
 letters are drawn. Not yet: writing with a pad, the chat in the lobby, a side to choose, sounds.
 
+*18 December 2026, the chat in Co-op.* The chat exists in every online mode from `net_play_start` (T works at once); only local
+play (split screen, no session) has none: `net_play_chat_on()` is false without `g.chat` and a live session. Its hint ("T: write
+to the others", 8 s) was shown on the first frame, which in Co-op is before the state transfer (seconds of a held game), so the
+player never saw it. It now waits until this machine plays with the others (Co-op: phase "playing"; Shared and Separate: free
+mode; not while a guest travels to the host's level or waits for a quiet frame) and is armed again when a machine joins while
+nobody has written. The log says it: `[mp] chat: on (mode, host|guest)`, `hint shown`, `box opened by its key`, `key refused
+(reason)`, `a line sent|not sent`, `box closed (Escape)`.
+
 **Each player's own menu and settings.** Any player's Start opens the pause menu on every view. Players 2-4 can open
 their own **Help**, **Camera**, **Controls** and **Advanced** pages; the other entries belong to player 1 and are shown
 dark.

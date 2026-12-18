@@ -1316,11 +1316,23 @@ namespace {
 ChatBox g_chat_box;
 uint32_t g_chat_seen = 0;   // (the last line's number shown)
 bool g_chat_was_on = false;
-std::string g_chat_hint;    // (the key, said at a play's start)
+std::string g_chat_hint;    // (the key, said when this machine plays with the others)
+bool g_chat_hint_armed = false;  // (the hint waits for the play: a Co-op machine is held by the state transfer for seconds after the session starts)
+size_t g_chat_peers = 0;         // (the other machines in the lobby, when the hint was last armed)
 uint64_t steady_us() { return now_us(); }
 void chat_send() {
     const std::string text = g_chat_box.take();
-    if (!text.empty() && !net_play_chat_say(text)) std::printf("[mp] chat: a line not sent\n");
+    if (text.empty()) return;
+    if (net_play_chat_say(text)) std::printf("[mp] chat: a line sent, %zu bytes\n", text.size());
+    else std::printf("[mp] chat: a line not sent (no session, or the engine refused it), %zu bytes\n", text.size());
+    std::fflush(stdout);
+}
+// (this machine is in the play, the picture is back: Co-op is "playing" after the state transfer, Shared and Separate are "free"
+// from the start; a guest on its way to the host's level, or waiting for a quiet frame, is not there yet)
+bool chat_visible_play(const NetPlayStatus& ps) {
+    if (!ps.active || boot_active()) return false;
+    if (ps.word == NetWord::kGoingToHost || ps.word == NetWord::kGoThereFirst || ps.word == NetWord::kWaitingQuiet) return false;
+    return ps.free_mode || (ps.playing && ps.phase == "playing");
 }
 // testing: RAC1_SIM_CHAT (mp_page.h)
 void chat_script(unsigned long long frame) {
@@ -1344,18 +1356,41 @@ void chat_script(unsigned long long frame) {
 }
 void chat_step(unsigned long long game_frame) {
     const bool on = net_play_chat_on();
+    size_t peers = 0;  // (the other machines in the lobby)
+    for (const LobbyRow& r : lobby().lobby->rows())
+        if (!r.local) ++peers;
     if (!on) {
         g_chat_box.close();
         g_chat_seen = 0;
         g_chat_hint.clear();
-    } else if (!g_chat_was_on) {
-        const host_input::Bindings& b = host_input::player_bindings(1);
-        if (!host_input::device_inputs(b, host_input::PadControl::kChat, host_input::Device::kKeyboardMouse).empty()) {
-            char t[96];
-            std::snprintf(t, sizeof t, txt(Txt::kChatHint),
-                          host_input::row_label(b, host_input::kChatRow, host_input::Device::kKeyboardMouse, host_input::PadStyle::kGeneric).c_str());
-            g_chat_hint = t;
-            g_chat_box.shown(steady_us());
+        g_chat_hint_armed = false;
+        g_chat_peers = 0;
+    } else {
+        const NetPlayStatus ps = net_play_status();
+        if (!g_chat_was_on) {  // (the chat exists from the session's start: T opens it at once; its hint waits for the play)
+            std::printf("[mp] chat: on (%s, %s)\n", ps.free_mode ? (ps.independent ? "separate" : "shared") : ps.driver == NetDriver::kHeroes ? "co-op" : "pad",
+                        lobby().lobby->is_host() ? "host" : "guest");
+            std::fflush(stdout);
+            g_chat_hint_armed = true;
+            g_chat_peers = peers;
+        } else if (peers > g_chat_peers) {  // (a player came in: the hint again, while nobody has written)
+            if (g_chat_seen == 0) g_chat_hint_armed = true;
+            g_chat_peers = peers;
+        } else {
+            g_chat_peers = peers;
+        }
+        if (g_chat_hint_armed && chat_visible_play(ps)) {
+            g_chat_hint_armed = false;
+            const host_input::Bindings& b = host_input::player_bindings(1);
+            if (!host_input::device_inputs(b, host_input::PadControl::kChat, host_input::Device::kKeyboardMouse).empty()) {
+                char t[96];
+                std::snprintf(t, sizeof t, txt(Txt::kChatHint),
+                              host_input::row_label(b, host_input::kChatRow, host_input::Device::kKeyboardMouse, host_input::PadStyle::kGeneric).c_str());
+                g_chat_hint = t;
+                g_chat_box.shown(steady_us());
+                std::printf("[mp] chat: hint shown (%s, phase '%s')\n", g_chat_hint.c_str(), ps.phase.c_str());
+                std::fflush(stdout);
+            }
         }
     }
     g_chat_was_on = on;
@@ -1386,7 +1421,18 @@ void chat_step(unsigned long long game_frame) {
 }  // namespace
 void chat_keys(host_input::HostState& devices, bool may_open) {
     const bool held = host_input::control_held(host_input::player_bindings(1), host_input::PadControl::kChat, devices);
-    g_chat_box.keys(devices.keys.data(), devices.keys.size(), held, may_open && g_chat_was_on && !page_typing() && !g_open);
+    const bool can = may_open && g_chat_was_on && !page_typing() && !g_open;
+    static bool was_held = false;
+    const bool was_typing = g_chat_box.typing();
+    g_chat_box.keys(devices.keys.data(), devices.keys.size(), held, can);
+    if (!was_typing && g_chat_box.typing()) {
+        std::printf("[mp] chat: box opened by its key\n");
+        std::fflush(stdout);
+    } else if (held && !was_held && !was_typing && !can) {  // (the key came and was refused: the reason)
+        std::printf("[mp] chat: key refused (%s)\n", !g_chat_was_on ? "no session" : g_open ? "the Multiplayer page is open" : page_typing() ? "a text field of the page is open" : "keys remapped or the cursor free");
+        std::fflush(stdout);
+    }
+    was_held = held;
 }
 
 bool page_typing() { return steady_ms() < g_typing_until; }
@@ -1400,8 +1446,11 @@ void page_key(int key, int mods, const char* (*clipboard)()) {
     if (g_chat_box.typing()) {
         if (key == GLFW_KEY_BACKSPACE) g_chat_box.erase();
         else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) chat_send();
-        else if (key == GLFW_KEY_ESCAPE) g_chat_box.close();
-        else if (key == GLFW_KEY_V && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0) {
+        else if (key == GLFW_KEY_ESCAPE) {
+            g_chat_box.close();
+            std::printf("[mp] chat: box closed (Escape)\n");
+            std::fflush(stdout);
+        } else if (key == GLFW_KEY_V && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0) {
             if (const char* text = clipboard(); text != nullptr) g_chat_box.paste(text);
         }
         return;
