@@ -140,7 +140,7 @@ int rows(int section) {
         case style:
             return 1 + style_rows(current(), setting(2) == 2);
         case buttons:
-            return 19;
+            return 20;
         case 3:
             return 4;
         default:

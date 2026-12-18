@@ -50,6 +50,13 @@ free controllers. To change: pause > **Options** > **Multiplayer** > **Controlle
 button on the controller that player should use (or a key, to give them the keyboard). It works at any time while
 playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 red, 3 green, 4 pink.
 
+**Chat** (online). T (the **Chat** row of Options > Controls, Keyboard / Mouse) opens a line at the left of the HUD; Enter
+sends it, Escape drops it, and the keyboard does not move Ratchet meanwhile. The chat shows when a message comes and fades
+after 8 seconds; over the pause menu the new messages are under its buttons. It stays inside the HUD's width (Options >
+Graphics > HUD). The messages go through the host's game (rac-engine `docs/net-game.md` 2b): no server keeps them, nothing
+is saved, and who joins later gets the last 20. The game's font has no `& * = [ ] { } | \ ^ ~ # $ % @`: the nearest
+letters are drawn. Not yet: writing with a pad, the chat in the lobby, a side to choose, sounds.
+
 **Each player's own menu and settings.** Any player's Start opens the pause menu on every view. Players 2-4 can open
 their own **Help**, **Camera**, **Controls** and **Advanced** pages; the other entries belong to player 1 and are shown
 dark.

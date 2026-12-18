@@ -35,6 +35,7 @@
 #include <game/lib/libmc.h>
 #include <host/sim_state.h>
 #include <game/sound/sound_state.h>
+#include <rac/net/chat.h>
 #include <rac/net/coop.h>
 #include <rac/net/lockstep.h>
 #include <rac/net/pad_record.h>
@@ -240,6 +241,7 @@ struct Play {
     Session* session = nullptr;
     std::unique_ptr<Lockstep> lockstep;
     std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
+    std::unique_ptr<Chat> chat;          // the players' messages, as long as the session
     std::unique_ptr<Presence> presence;  // free: where everyone is (multiplayer-modes.md 12.5)
     // free mode's rooms (docs/multiplayer-modes.md 14, F4b): two or more machines on one planet play it together as the
     // heroes do (driver kHeroes while in the room), with a Lockstep over the room's members. 0: alone
@@ -376,6 +378,7 @@ void reset_locked() {
     g.lockstep.reset();
     g.progress.reset();
     g.presence.reset();
+    g.chat.reset();
     g.presence_logged = 0;
     g.free_mode = false;
     g.independent = false;
@@ -638,6 +641,7 @@ void on_event(const SessionEvent& e) {
     // (free mode in a room: the session's progress and presence messages come through the room's Lockstep too)
     if (g.free_mode && g.progress && g.progress->on_event(e)) return;
     if (g.free_mode && g.presence && g.presence->on_event(e)) return;
+    if (g.chat && g.chat->on_event(e)) return;
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
             if (e.type == kMsgHashes && lead()) {
@@ -935,9 +939,11 @@ void pump_locked() {
             if (!(g.progress && g.progress->on_event(e)) && !(g.presence && g.presence->on_event(e))) on_event(e);
         if (g.progress) g.progress->update(now_us());
         if (g.presence) g.presence->update(now_us());
+        if (g.chat) g.chat->update(now_us());
         return;
     }
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
+    if (g.chat) g.chat->update(now_us());
     // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
     // for 5 s is dropped by its peers; a gap over 1 s is logged with the phase it fell in)
     const uint64_t t = now_us();
@@ -1772,6 +1778,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     reset_locked();
     g_guest_over = false;  // (joined again: not over)
     g.session = &session;
+    g.chat = std::make_unique<Chat>(session);
     g.driver = driver;
     // (a guest: the host's Advanced settings are the session's, its "every enhancement off" too: lobby setting byte 2;
     // the bytes come with the state transfer. A free game keeps its own: its world is its own, docs/multiplayer-modes.md 13)
@@ -2565,6 +2572,20 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     std::memcpy(b + 2, &id, 4);
     std::memcpy(b + 6, &value, 8);
     return g.session->send(g.room_host, Channel::kReliable, kMsgAction, b, sizeof b);
+}
+
+bool net_play_chat_on() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    return g.chat != nullptr && g.session != nullptr && !g.session->ended();
+}
+bool net_play_chat_say(const std::string& text) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    return g.chat != nullptr && g.session != nullptr && g.chat->say(text);
+}
+std::vector<ChatLine> net_play_chat() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.chat == nullptr) return {};
+    return {g.chat->lines().begin(), g.chat->lines().end()};
 }
 
 std::string net_play_hero_name(int hero) {

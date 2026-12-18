@@ -249,7 +249,7 @@ Options > Controls (`src/game/enhance/controls.cpp`), in the pause menu and the 
   controls.txt (`player 1 pad <guid> <n> <name>` or `player 1 auto`). Needs an engine with the chooser
   (`__has_include`): with an older one the row stays at Auto.
 - One row per control: Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Start, Select,
-  D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon.
+  D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon, Chat (T: the online chat, multiplayer.md).
 - **Invert Look**, **Mouse Mode** (Direct, Stick), **Mouse Sensitivity** (0.25 to 4), **Aim
   Sensitivity** (0.25 to 4, of the mouse's), and **Reset to Defaults** (the keyboard and mouse's also
   puts back the mouse's mode and sensitivities).

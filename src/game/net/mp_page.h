@@ -16,7 +16,10 @@
 //
 // Testing: RAC1_MP_PAGE_SCRIPT=<game frame>:<action>[,...] presses the page's buttons at game frames (headless too) (PC runs on Wayland
 // cannot click): open, close, host (Open to friends), join:<address>, leave, kick:<member>.
+// RAC1_SIM_CHAT=<game frame>:<text>[;...]: a line written and sent at that frame, its field opened 60 frames before ("_": a space).
 #include <cstdint>
+
+#include <host/host_input.h>
 
 namespace rac1::mp {
 
@@ -34,8 +37,12 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
 // the window's typed characters and keys (GLFW's callbacks, the main thread), for a text field of the game's menus: true
 // while one takes them
 bool page_typing();
-void page_char(uint32_t codepoint);
+void page_char(uint32_t codepoint, bool repeat = false);
 void page_key(int key, int mods, const char* (*clipboard)());
+// the players' chat (rac-engine rac/net/chat.h): its key (Controls > Chat, T) opens a line to write, Enter sends it, Escape
+// leaves it. At each game frame, with the window's devices before the game reads them: the keys are the chat's while a line is
+// written (the pad and the mouse stay the game's). `may_open` false: the keys are something else's now
+void chat_keys(host_input::HostState& devices, bool may_open);
 // what is said over the game (who joined, who paused, free mode's pause and Vendor), in the HUD's boxes and letters: called in
 // the frame's 2D pass through g_frame_overlay_hook (frame_stages.h)
 void page_overlay_draw();
