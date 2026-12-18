@@ -330,6 +330,18 @@ struct State {
     int boarder = 0;                         // F4c: the player whose context was in place when the ship's boarding was asked
     bool board_was = false;                  //   (0x15f630 set during the moby pass; docs/multiplayer-modes.md 14.5)
     unsigned long long target_swaps = 0;     // (context changes in the pass)
+    // docs/multi-hero-n.md 27: a moby whose update put a player's hero in the hold (state 0x72: a scripted scene in the
+    // world) runs in that player's context until he is released. In the simulation's bytes and the net state (version 4)
+    struct Hold {
+        uint32_t moby = 0;
+        int player = 0;
+        unsigned long long since = 0;  // (the game frame it began: the line's length)
+    };
+    std::vector<Hold> holds;
+    uint64_t holds_loads = 0;        // (the level load they belong to)
+    uint32_t hold_prev = 0;          // (the moby whose update runs, 0 between passes) and the hero in place's state before it
+    int32_t hold_pre = 0;
+    std::vector<uint8_t> uid5_kept;  // (the scripted camera's moby's pvars +0x80..+0xa0 before a Vendor or scene another player opened)
     int told_lost = 0;                    // (deaths_check's line: which players were lost when last told)
     int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
     unsigned long long goto_at = 0;
@@ -375,6 +387,11 @@ void drop_old_level() {
             p.moby = 0;
             p.copies.clear();
         }
+    if (!g.holds.empty() && g.holds_loads != loads) {  // (the holding mobys went with the old level)
+        std::fprintf(stderr, "[multihero] game frame %llu: a level load: %zu hold(s) dropped\n", g.game_frame, g.holds.size());
+        g.holds.clear();
+        g.uid5_kept.clear();
+    }
 }
 
 // The two heroes' own costs (docs/multi-hero.md 45), summed in ns and printed every 600 game frames as ms per frame:
@@ -1237,8 +1254,10 @@ bool g_inside = false;
 // the simulation's bytes only: the same on every machine.
 // `p` the extra player whose context slot is revived: its own (p1_dead false: the lost one is p, player 1 in place), or
 // player 1's (p1_dead: player 1 lost, swapped out with p in place): its item links name player 1's originals again
+void holds_drop_player(int number, const char* why);  // (the hold, 27: below)
 void revive_ctx_from_place(Player& p, bool p1_dead) {
     const uint32_t m0 = lwu(OV(0x0015ffd8));
+    holds_drop_player(p1_dead ? 1 : p.number, "was placed again");
     const size_t buffers = range_of(kItemBuffers);
     uint32_t base = 0;  // (the lost one's own item buffers, kept)
     if (p.ctx[buffers].size() == 4) std::memcpy(&base, p.ctx[buffers].data(), 4);
@@ -1525,11 +1544,89 @@ int hero_alive_dist(int number, uint32_t m, float* d2) {
     *d2 = dx * dx + dy * dy + dz * dz;
     return 1;
 }
+// The hold (docs/multi-hero-n.md 27). An object of the world that begins a scripted scene without a game mode (Novalis's bomber
+// at the bridge, the scripted camera's trigger, the Blarg scientist, the Umbris lifts, the Rilgar water monster..) puts the
+// hero in state 0x72 from its update, runs its own timer / script, and gives the release (hero_set_state(0) / hero_enter_idle,
+// the scripted camera's end) from its update some frames later. Each of those calls goes to "the hero" of whichever context
+// is in place, the nearest player's at that frame: when another player was nearer at the end, the release went to him and the
+// held one stayed in 0x72 for good (Daino's online game of 17/12). Nothing in the hero's block names the holder, so it is
+// remembered here: the moby whose update turned the in-place hero's state into 0x72 keeps running in that player's context
+// until his state leaves 0x72
+constexpr int32_t kHeroHeld = 0x72;
+constexpr uint32_t kHeroStateAt = offsetof(Hero, state);
+// the state of player `number`'s hero by where its bytes are now (-1: not there)
+int32_t hero_state_of(int number) {
+    if (number == g.upd_player) return lw(kHero + kHeroStateAt);
+    const Player* slot = player(number == 1 ? g.upd_player : number);  // (player 1's bytes lie in the slot of the one in place)
+    if (slot == nullptr || !slot->placed_now()) return -1;
+    int32_t s;
+    std::memcpy(&s, slot->ctx[1].data() + kHeroStateAt, 4);
+    return s;
+}
+const State::Hold* hold_of(uint32_t m) {
+    for (const State::Hold& h : g.holds)
+        if (h.moby == m) return &h;
+    return nullptr;
+}
+// a moby that may hold a hero: not the heroes, their items and jets (those are always with their owner)
+bool hold_bindable(uint32_t m) {
+    if (m == 0 || m == lwu(OV(0x0015ffd8)) || is_jet(m)) return false;
+    for (const Player& p : g.ex)
+        if (m == p.moby) return false;
+    for (size_t i = 0; i < kItemWords; ++i)
+        if (lwu(kHero + item_word(i)) == m) return false;
+    for (const Player& p : g.ex)
+        if (p.placed_now() && ctx_item_named(p, m)) return false;
+    return true;
+}
+// the holds of player `number` dropped (he left, was placed again, rejoined)
+void holds_drop_player(int number, const char* why) {
+    for (size_t i = 0; i < g.holds.size();) {
+        if (g.holds[i].player != number) {
+            ++i;
+            continue;
+        }
+        std::fprintf(stderr, "[multihero] game frame %llu: hold of moby 0x%x dropped: player %d %s\n", g.game_frame, g.holds[i].moby,
+                     number, why);
+        g.holds.erase(g.holds.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+// called before each moby update, with the context of the previous one still in place: a hold ended by his state, a hold
+// begun by the previous moby's update (the in-place hero went into 0x72 during it). From the simulation's bytes only
+void hold_note() {
+    const uint32_t prev = g.hold_prev;
+    g.hold_prev = 0;
+    if (g.on != 1) return;
+    for (size_t i = 0; i < g.holds.size();) {
+        const State::Hold h = g.holds[i];
+        const int32_t s = hero_state_of(h.player);
+        if (s == kHeroHeld) {
+            ++i;
+            continue;
+        }
+        std::fprintf(stderr,
+                     "[multihero] game frame %llu: player %d's hold by moby 0x%x (class %d) released after %llu frames (state now 0x%x): "
+                     "the moby is the nearest player's again\n",
+                     g.game_frame, h.player, h.moby, static_cast<int>(lh(h.moby + 0xa6)), g.game_frame - h.since,
+                     static_cast<unsigned>(s));
+        g.holds.erase(g.holds.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    if (prev == 0 || g.hold_pre == kHeroHeld || lw(kHero + kHeroStateAt) != kHeroHeld || !hold_bindable(prev) || hold_of(prev) != nullptr)
+        return;
+    const uint64_t loads = lvd::registry_loads();
+    if (g.holds.empty()) g.holds_loads = loads;
+    g.holds.push_back({prev, g.upd_player, g.game_frame});
+    std::fprintf(stderr,
+                 "[multihero] game frame %llu: moby 0x%x (class %d) put player %d's hero in the hold (state 0x72): it runs in that "
+                 "player's context until he is released\n",
+                 g.game_frame, prev, static_cast<int>(lh(prev + 0xa6)), g.upd_player);
+}
 int nearest_player(uint32_t m) {
     const uint32_t m0 = lwu(OV(0x0015ffd8));
     if (m == m0) return 1;
     for (const Player& p : g.ex)
         if (m == p.moby) return 1;
+    if (const State::Hold* h = hold_of(m)) return h->player;  // (his hold's: its begin, timer and release in one context; hold_note frees it)
     for (size_t i = 0; i < kItemWords; ++i)  // (an item: its hero's, by the hero blocks as they are now)
         if (lwu(kHero + item_word(i)) == m) return g.upd_player;
     for (const Player& p : g.ex)
@@ -1579,12 +1676,44 @@ void upd_switch(int want) {
 // beside it (as after a scene, 37, roles exchanged: player 1 keeps its health), then player 1's context comes back; the
 // others follow at their next play frame (after_scene, beside player 1, now beside the scene's hero)
 bool moment_mode(int32_t mode) { return mode == 5 || mode == 2 || mode == 6; }
+// The scripted camera's moby (uid 5) is one for the whole world, not in a context: its pvars +0x80 (the position) and +0x90 (the
+// target) are what a held player's scripted camera follows, and a Vendor writes them every frame for its own screens. While a
+// hold is on, they are kept when another player's Vendor or scene begins and put back when it ends (docs/multi-hero-n.md 27.4)
+uint32_t scripted_pvars() {
+    const uint32_t u = moby_table_find_by_uid(5);
+    return u == 0 ? 0 : lwu(u + 0x70);
+}
+void scripted_keep() {
+    g.uid5_kept.clear();
+    if (g.holds.empty()) return;
+    const uint32_t pv = scripted_pvars();
+    if (pv == 0) return;
+    g.uid5_kept.resize(0x20);
+    for (uint32_t k = 0; k < 0x20; k += 4) {
+        const uint32_t v = lwu(pv + 0x80 + k);
+        std::memcpy(g.uid5_kept.data() + k, &v, 4);
+    }
+}
+void scripted_put_back() {
+    if (g.uid5_kept.size() != 0x20) return;
+    const uint32_t pv = scripted_pvars();
+    if (pv != 0 && !g.holds.empty()) {
+        for (uint32_t k = 0; k < 0x20; k += 4) {
+            uint32_t v;
+            std::memcpy(&v, g.uid5_kept.data() + k, 4);
+            sw(pv + 0x80 + k, v);
+        }
+        std::fprintf(stderr, "[multihero] game frame %llu: the scripted camera's pvars put back for the held player\n", g.game_frame);
+    }
+    g.uid5_kept.clear();
+}
 bool scene_live();  // (below)
 void vendor_begin(int number) {
     const int32_t mode = lw(OV(0x0015f5c4));
     g.vendor_player = number;
     g.moment_scene = mode != 5;
     g.moment_live = g.moment_scene && scene_live();
+    scripted_keep();
     g.upd_player = number;
     g.menu_player = number;  // (pad 1 its packet until play again, players_pad)
     g.menu_open = true;
@@ -1660,6 +1789,7 @@ void vendor_end_check() {
     g.vendor_player = 0;
     g.moment_scene = false;
     g.moment_live = false;
+    scripted_put_back();
     upd_switch(1);
 }
 // testing (RAC1_NET_RING, multi-hero-n.md 14.14-14.16): every collision query (g_coll_query_hook, +1 each) charged by
@@ -1726,6 +1856,7 @@ void moby_update_hook(uint32_t m) {
     query_charge(m);
     drop_old_level();
     if (g.on == 1) board_note();
+    hold_note();  // (before vendor_end_check and any switch: the previous moby's context is still in place)
     vendor_end_check();
     if (m == 0) {  // (the pass's end: player 1's context back; a Vendor opened in another's context: that one stays)
         const CostScope cost(g_cost.mobys);
@@ -1744,6 +1875,8 @@ void moby_update_hook(uint32_t m) {
         upd_switch(want);
         ++g.target_swaps;
     }
+    g.hold_prev = m;  // (hold_note at the next hook: did this update put the hero in place into the hold?)
+    g.hold_pre = lw(kHero + kHeroStateAt);
     if (g.isolate && is_jet(m)) class167_place(m);  // (its drawing's place is put back)
 }
 void jet_spawn_hook(uint32_t m) { jet_own(m, g_frame_player != 0 ? g_frame_player : 1); }
@@ -5133,7 +5266,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 3;  // (3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+constexpr uint64_t kNetStateVersion = 4;  // (4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state() {
@@ -5171,6 +5304,14 @@ std::vector<uint8_t> players_net_state() {
     put_bytes(b, g.p1_hold.hero);
     put_bytes(b, g.p1_hold.anim);
     put_bytes(b, g.p1_hold.moby);
+    // (4: the holds: a machine that joins or is resynced mid-hold makes the same choice for the holding moby)
+    put_u64(b, g.holds.size());
+    for (const State::Hold& h : g.holds) {
+        put_u64(b, h.moby);
+        put_u64(b, static_cast<uint64_t>(h.player));
+        put_u64(b, h.since == 0 ? 0 : g.game_frame - h.since + 1);  // (the frames since, as the machines count their game frames apart)
+    }
+    put_bytes(b, g.uid5_kept);
     return b;
 }
 
@@ -5244,6 +5385,19 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     g.p1_hold.hero = t.bytes();
     g.p1_hold.anim = t.bytes();
     g.p1_hold.moby = t.bytes();
+    const uint64_t nh = t.u64();
+    if (!t.ok || nh > 64) return false;
+    g.holds.clear();
+    for (uint64_t k = 0; k < nh && t.ok; ++k) {
+        State::Hold h;
+        h.moby = static_cast<uint32_t>(t.u64());
+        h.player = static_cast<int>(t.u64());
+        const uint64_t since = t.u64();
+        h.since = since == 0 ? 0 : g.game_frame + 1 > since ? g.game_frame + 1 - since : 1;
+        g.holds.push_back(h);
+    }
+    g.holds_loads = loads;
+    g.uid5_kept = t.bytes();
     if (!t.ok) return false;
     std::fprintf(stderr, "[multihero] the extra players' state taken from the host (%zu bytes, %llu players)\n", b.size(),
                  static_cast<unsigned long long>(n));
@@ -5264,6 +5418,7 @@ void players_net_rejoin(int number) {
         for (std::vector<uint8_t>& c : p->ctx) c.clear();
         p->since_place = 0;
     }
+    holds_drop_player(number, "rejoined");
     p->seen = false;
     std::fprintf(stderr, "[multihero] game frame %llu: player %d joins the running game\n", g.game_frame, number);
 }

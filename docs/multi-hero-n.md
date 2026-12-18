@@ -1880,3 +1880,94 @@ Daino's first game between two computers (a Linux host in a window, a Windows la
 - **Not explained in full**: with the laptop's settings and the host's window alike in shape the old build stays in sync here, so
   the two pictures of that evening differed in a way the logs do not name.
 - **For the runs to come**: the two machines of a net run never with the same display settings only.
+
+## 27. A hero held for good by a scene of the world, and the camera that followed (18 December 2026)
+
+Daino's online game of 17/12 (Shared mode, two players in one room, Novalis, level 1): "player 1 goes onto the bridge where a short
+sequence shows a bomber making holes in the bridge and enemies drop. After that player 1 is frozen: the pause menu works and the game
+goes on, but the hero no longer moves. Player 2 can go on." The log (`online1-nuovo.log`): player 1's hero moves normally to frame
+~62100, then from 62160 to the end sits at 69.50 189.61 46.13 in game mode 0, hero state 114 (0x72), camera fixed. No "a scene in the room"
+line: it is not a game-mode scene.
+
+### 27.1 The mechanism
+
+- The sequence is an object of the world that holds the hero without a game mode. Novalis's bomber jet (class 688,
+  `jet_bomber_update_l1`, `src/game/ovl/novalis_jets.cpp` ~455-505): when "the hero" is in its trigger box (pvar +0x170) it calls
+  `hero_set_state_l1(0x72, 0)`, starts the scripted camera at the box +0x174 (`camera_scripted_set_shape`, 0x15f404 = 1) and sets its
+  own timer, pvar +0x186 = `frame_scale(0x1fe)`. Each later update counts the timer (`timer_tick_i16`), and at its end it calls
+  `hydro_2eac18(0)` (the scripted camera's end), `hero_set_state_l1(0, 1)` (the release), sets the level's bit and retires itself. The
+  scripted camera's trigger (class 737, `scripted_camera_trigger_update_l1`, `novalis_mobys.cpp` ~250-330) is the same shape:
+  `hero_place(.., 0x72, 1)` at state 1, `hero_enter_idle()` + `hydro_2eac18` at the end of state 2.
+- "The hero" in those calls is the context in place, and the moby pass puts there the NEAREST player at each frame (36,
+  `moby_update_hook`). The bomber flies along its path while the players walk, so the nearest one changes during its ~510-frame timer.
+  When player 2 was nearer at the timer's end, the release (and the camera's end) ran in player 2's context: player 2, who was in
+  state 0, got `hero_set_state(0)` again, and player 1 stayed in 0x72. The bomber then retired: nobody was left to release him.
+  The hypothesis was right.
+- What ties the held hero to his holder: nothing in the hero's block. State 0x72 (`hero_state.cpp` ~1632-1640, the standing family in
+  `hero_state_update.cpp` ~2360) only plays the pose and does `hero_hold_release()`, which is about a carried moby (his +0x1414e0
+  words), not this hold. The tie is the holder's own script bytes (its state or timer), which are not per player. So it has to be
+  remembered here.
+- Also seen: the START of such a scene is taken by the nearest player to the moby, not by whoever walks into the box
+  (`point_in_box_ref(hero_view().pos, ..)` reads the in-place hero): a player in the box with the other one nearer to the jet does not
+  start it. Not changed.
+
+### 27.2 The rule (`players.cpp`: `hold_note`, `State::Hold`)
+
+- Before each moby update, with the previous moby's context still in place: if that update turned the in-place hero's state into 0x72
+  (it was not 0x72 before it), the moby is bound to that player (`g.holds`, the moby and the player; not the heroes, their items, jets).
+  `nearest_player(m)` returns the bound player for it, so its begin, its timer and its release all run with the same context.
+- A hold ends when that player's hero state is not 0x72 any more (read where his bytes are: in place, or in his slot; player 1's in the
+  slot of the one in place). A hold is dropped at a level load (`drop_old_level`), when its player is placed again
+  (`revive_ctx_from_place`) or rejoins (`players_net_rejoin`); a player who left reads as "not 0x72".
+- Deterministic: it reads only the emulated memory and the contexts; no clock, no window. A joining or resynced machine receives the
+  holds: `players_net_state` / `players_set_net_state`, appended at the end, `kNetStateVersion` 3 -> 4 (both directions: the two
+  machines must run the same build).
+- Log lines: `moby 0x.. (class N) put player P's hero in the hold (state 0x72): it runs in that player's context until he is released`
+  and `player P's hold by moby 0x.. (class N) released after K frames (state now 0x..)`; `a level load: N hold(s) dropped`,
+  `hold of moby .. dropped: player P was placed again`.
+- Limits: a hold begun by a hero's own state change (no moby update) is not bound; a release that comes from a DIFFERENT moby than the
+  one that held him goes to whoever is nearest to it (none seen on Novalis: the bomber and the trigger release themselves); if the
+  holder is retired while the hero is held, nothing frees him (as in the original).
+
+### 27.3 The same class next to it (not changed)
+
+Mobys that put "the hero" in a state from their update and release it later (all: nearest context at each end):
+state 0x72 (`hero_set_state(0x72..)` / `hero_place(.., 0x72, ..)`): umbris_lifts.cpp:87, gemlik_lift.cpp:159,288, gaspar_lift.cpp:46,
+shared_cam19.cpp:153, veldin_orbit_monitor.cpp:185, veldin_finale_camera_pan.cpp (88, 107, 124: the finale is a shared scene),
+blarg_scientist.cpp:138, blarg_tank.cpp:128, aridia_transport_pod.cpp:275,312, rilgar_water_monster.cpp:181 (swallowed: he is lost when
+it falls), umbris_director.cpp:156, shared_gold_bolt.cpp:294, novalis_mobys.cpp:270 and novalis_jets.cpp:491 (the two fixed here), the
+checks `state == 0x72` of enemies, aridia_sand_shark.cpp:457, gemlik_ship.cpp:469, veldin_finale_*.cpp, screen_effects.cpp:132 (the
+fade). All are covered by the rule, since it follows the state, not the moby.
+Other states set by an object and held for frames, which the rule does not cover: 0x1e (swingshot.cpp:51, suck_cannon.cpp:877, the
+glove / weapon gadgets: the swing and the aim), 0x32 (the ships and turrets: veldin_orbit_ship, pokitaru_jet, gemlik_ship, hoven_turret,
+gaspar_turret: the rider is named in the hero's block word `rider_moby`, which `nearest_player` does not read), 0x64 (vendor_screens,
+shared_gold_scene, cutscene: game modes, 12.22-12.24), 0x38-0x3a (hydro.cpp), 0x77 / 0x78 (veldin_finale_platforms,
+umbris_snagglebeast), 0x3d (umbris_walker), 0x1f (novalis_birdbot), 0x21 (moby_classes.cpp:2473), 0x6b (shared_hoverboard).
+The hero's block also names a platform: `platform_moby` / `platform_latch` (`ovl_23.cpp` 860-880: the hero rides the moving platform), and
+`rider_moby`; lifts and platforms ask `moby_hero_on_l1(m)` of the in-place hero, so a platform with player 1 on it and player 2 nearer
+sees nobody on it. A stateless rule like the jets' ("the player whose block names this moby in `platform_moby` / `rider_moby` is its
+player") is the natural next step; it changes the lifts of every level, so it waits for a proof.
+
+### 27.4 The second symptom: player 1's camera at the Vendor's place
+
+Frames 63689-63834: player 2 opened the Vendor at 167.68 137.38 61.49 while player 1 was held. After it player 1's camera sat at
+the Vendor's camera position. A consequence of the hold, but through a shared object, not through `vendor_begin` / `cameras_exchange`
+(which exchange the camera RECORDS correctly: the camera at 63840, 75.83 186.33 50.93, was player 1's own). The scripted camera
+(`camera_scripted_set`) is a camera record that FOLLOWS the pvars +0x80 / +0x90 of the one moby with uid 5, and the Vendor
+(`vendor_update.cpp` ~600) writes its own camera there every frame (`uid5_set_pvar_80/90`). That moby is one for the world, not in
+a context, so player 1's scripted camera, alive because of the hold, flew to the Vendor's place when the Vendor closed (63840 -> 63960).
+Without the hold nobody has a scripted camera and the leak does not show. Fixed on the same occasion while a hold is on: the 32 bytes
+are kept when another player's Vendor or scene begins (`vendor_begin`, `scripted_keep`) and put back when it ends
+(`vendor_end_check`, `scripted_put_back`; line: "the scripted camera's pvars put back for the held player"); they are in the net state.
+Not covered: two players with scripted cameras at once, or a scene of a player with another's scripted camera running and no hold
+(a scripted camera is also made by the gadgets' and ships' scenes): the pvars are one set for all.
+
+### 27.5 A test
+
+Novalis is level 1. Single machine, two heroes (not run here): `RAC1_LEVEL=1 RAC1_MULTIHERO=2 RAC1_MULTIHERO_P2=pad ...` with the
+scripts of `rac1-scratch/net-play/split/` (`aim.sh` shows the pattern: `RAC1_MULTIHERO_P2_PAD="<frame>+<n>:pad:<button>;.."` for player 2's
+pad, `RAC1_SIM_EXTRA` for player 1's), player 1 put in the bomber's trigger box with `RAC1_HERO_AT=-1@<frame>,69.5,189.6,47.3` (the
+frame the log gives: the hero's pose at 62160) and player 2 sent along the bridge toward the bomber's path so that he is the nearer at
+the timer's end (about 510 frames after the start). The proof is in the log: `put player 1's hero in the hold ... (class 688)`, then
+`player 1's hold by moby .. released after ~510 frames`, and the `[orig] frame` lines going back from state 114 to 0 for player 1, and
+player 2's `state` not set to 0 by it. Before the fix the first line does not exist and player 1 stays at 114.
