@@ -3,7 +3,7 @@
 #
 # A function's listing straight from a level's overlay (read from the ISO by tools/overlay_match, no Ghidra
 # project needed): lines `addr word mnemonic operands` in Ghidra's operand style (`addiu sp,sp,-0x60`), the
-# input of tools/codegen/asm2cpp.py (gen_asm2cpp.py; the text is tools/codegen/r5900dis.py's). The function runs from `addr` to the first `jr ra` (and its delay slot)
+# input of tools/codegen/asm2cpp.py (gen_asm2cpp.py; the text is engine/tools/codegen/r5900dis.py's). The function runs from `addr` to the first `jr ra` (and its delay slot)
 # that no earlier branch of the function jumps beyond, capped at the next function start.
 import os
 import re
@@ -55,8 +55,9 @@ def _known(O, a):
 
 
 def _text(w, a):
-    """The instruction's text (a comment only: tools/codegen/r5900dis.py, Ghidra's style; no capstone, whose MIPS64 mode
+    """The instruction's text (a comment only: engine/tools/codegen/r5900dis.py, Ghidra's style; no capstone, whose MIPS64 mode
     printed the R5900's lq / sq / MMI / COP2 ops as MSA / DSP ones and whose text varied with its version)."""
+    import engine_tools  # noqa: F401 (r5900dis, from engine/tools/codegen)
     import r5900dis
     return r5900dis.text(w, a)
 

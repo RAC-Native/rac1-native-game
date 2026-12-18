@@ -112,10 +112,12 @@ REGIONS = ROOT / "data/regions"
 # The generated code's sources: the generators and their inputs, the overlay readers they import and the region tables
 # (a PAL disc's code is read at NTSC-U's addresses through them). No header of src/game: the generators left read
 # none. (The boot executable they also read is a step of its own, below.)
-CODE_SOURCES = ["tools/codegen/**/*", "tools/overlay_match/overlay_match.py", "tools/overlay_match/front_match.py",
+# (ENGINE_CODEGEN: the ones the ports share, tools/codegen/engine_tools.py's NAMES)
+ENGINE_CODEGEN = ["engine/tools/codegen/%s.py" % n for n in ("r5900dis", "vu_timing", "vu2cpp", "vu2cpp_fast", "gen_common")]
+CODE_SOURCES = ["tools/codegen/**/*", *ENGINE_CODEGEN, "tools/overlay_match/overlay_match.py", "tools/overlay_match/front_match.py",
                 "tools/overlay_match/region_maps.py", "tools/overlay_match/region_view.py", "data/regions/*.txt"]
 # What the generated VU programs come from, for the data steps that run them
-VU_CODEGEN = ["tools/codegen/vu2cpp*.py", "tools/codegen/vu_micro.py"]
+VU_CODEGEN = ["engine/tools/codegen/vu2cpp*.py", "engine/tools/codegen/vu_timing.py", "tools/codegen/vu_micro.py"]
 
 # The disc's files: every byte of the image, extracted once (redone when the disc or the extractor changes).
 DISC_STEP = ("disc", "the disc's files", ["tools/disc_extract.py"])

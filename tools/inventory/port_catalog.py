@@ -114,7 +114,7 @@ HOST_AREAS = [
      "the save code's batches; saving and loading in playtests"),
     ("The pad: libpad and the SIO2",
      "the pad library and the SIO2 driver's packet read (0x267148)",
-     ["src/host/host_input.cpp", "src/game/input/pad_build.cpp", "src/host/orig_main.cpp"],
+     ["src/host/host_input.h", "src/game/input/pad_build.cpp", "src/host/orig_main.cpp"],
      "the host builds the DualShock 2's 6-byte packet from the keyboard, mouse and gamepads; the game's own code reads it",
      "the pad code's batches; docs/input.md"),
     ("Movies: the IPU and the MPEG library",
@@ -138,7 +138,7 @@ HOST_AREAS = [
 HOST_RULES = [  # the host replacement of a function by the words of its note: (regex, files)
     (r"movie player", ["src/game/lib/movie_player.cpp", "runtime/ipu/movie_hw.cpp"]),
     (r"VU1|ties'", ["src/game/render/mrp_world_renderer.cpp"]),
-    (r"pad", ["src/host/host_input.cpp", "src/game/input/pad_build.cpp"]),
+    (r"pad", ["src/host/host_input.h", "src/game/input/pad_build.cpp"]),
     (r"IOP|sound", ["runtime/iop/", "runtime/sif/sif_rpc.cpp"]),
     (r"debug font", ["runtime/gs/gs_emu.cpp"]),
     (r"decompression|wad_decompress", ["src/game/ovl/level_setup.cpp"]),

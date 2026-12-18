@@ -3496,6 +3496,21 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
 // (`sphere` (x, y, z, r): a point light's cube - the draws of the parts within its radius (+ a margin for the part's size) alone,
 // their commands in a buffer of their own)
 GLuint g_indirect_near = 0;
+// a draw command within the index list its draw reads. One past its end is never submitted: Radeon RX 5000 (GFX10) hangs on an
+// indexed draw with nothing left in its index buffer, and the drivers cannot see an indirect draw's first index (#210)
+bool caster_draw_ok(const DrawCmd& c) { return static_cast<uint64_t>(c.first_index) + c.count <= g_level.indices.size(); }
+// orig: (host) the batch's draws all within the index list (the first ones refused are logged)
+bool caster_batch_ok(const Frame& F, const Batch& b) {
+    if (static_cast<uint64_t>(b.first) + b.count > F.draws.size()) return false;
+    for (uint32_t i = b.first; i < b.first + b.count; ++i)
+        if (!caster_draw_ok(F.draws[i])) {
+            static uint32_t shown = 0;
+            if (shown++ < 8)
+                std::fprintf(stderr, "[mrp] shadow casters refused (indices): first %u count %u of %zu\n", F.draws[i].first_index, F.draws[i].count, g_level.indices.size());
+            return false;
+        }
+    return true;
+}
 void draw_casters(const float* light_vp, const float* sphere, const float* within) {
     Frame& F = g_frame;
     if (F.mode != 0 || F.batches.empty()) return;
@@ -3559,7 +3574,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
                 for (uint32_t i = b.first; i < b.first + b.count && i < F.draws.size(); ++i) {
                     const uint32_t ci = F.draws[i].base_instance;
                     const uint32_t part = 4 * ci < F.cmds.size() ? F.cmds[4 * ci] : 0xffffffffu;
-                    if (part >= nparts || !part_vis[part]) continue;
+                    if (part >= nparts || !part_vis[part] || !caster_draw_ok(F.draws[i])) continue;
                     near.push_back(F.draws[i]);
                 }
             }
@@ -3614,7 +3629,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
             const uint32_t kztst = gs::field(k.test, 17, 2);
             const bool zwrite = gs::field(k.test, 16, 1) != 0 && kztst != 1 && gs::field(k.zbuf, 32, 1) == 0;
             if (!zwrite || k.own_view) continue;
-            if (static_cast<uint64_t>(b.first) + b.count > F.draws.size()) continue;
+            if (!filter && !caster_batch_ok(F, b)) continue;
             const uint32_t dfirst = filter ? ranges[bi].first : b.first, dcount = filter ? ranges[bi].second : b.count;
             if (dcount == 0) continue;
             if (!have || k.bucket != cur.bucket || k.sampler != cur.sampler) {
@@ -3657,7 +3672,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
         const uint32_t kztst = gs::field(k.test, 17, 2);
         const bool zwrite = gs::field(k.test, 16, 1) != 0 && kztst != 1 && gs::field(k.zbuf, 32, 1) == 0;
         if (!zwrite || k.own_view) continue;
-        if (static_cast<uint64_t>(b.first) + b.count > F.draws.size()) continue;
+        if (!filter && !caster_batch_ok(F, b)) continue;
         const uint32_t dfirst = filter ? ranges[bi].first : b.first, dcount = filter ? ranges[bi].second : b.count;
         if (dcount == 0) continue;
         if (!have || k.bucket != cur.bucket) glBindTexture(GL_TEXTURE_2D_ARRAY, k.bucket >= 0 ? g_level.buckets[static_cast<size_t>(k.bucket)].tex : 0);

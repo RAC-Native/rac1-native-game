@@ -17,6 +17,8 @@
 
 namespace rac1 {
 
+struct Vec4;
+
 // Every enhancement off and the preferences file never read (the oracle: the faithful port alone)
 extern bool g_advanced_disabled;
 
@@ -126,6 +128,22 @@ bool advanced_skip_cutscenes();
 bool advanced_original_fades();
 // orig: (none) — the setting changed (the debug menu, the oracle)
 void advanced_set_original_fades(bool on);
+
+// orig: (none) — enhancement: where the gloves' camera aim starts its ray: the camera as in the original, or while an
+// enhanced aim is on the same ray's point beside the throw's start `from`. From the camera, up to 6 behind Ratchet, the
+// throw's short reach ended behind him when he looked up, or on what stood between them (issue #221)
+Vec4 advanced_throw_eye(const Vec4& from);
+
+// orig: (none) — enhancement: the heading a glove's throw is held to when its target is too close, or over 50 degrees off his
+// `facing` (the original's rule): the aim's while an enhanced aim is on, so a throw made while he is still turning to the
+// aim does not leave toward the camera (issue #221)
+float advanced_throw_yaw(float facing);
+
+// orig: (none) — enhancement: hero_lock_heading's heading while an enhanced aim is on, put in `yaw`: 0 the original's (the
+// stick's when it is held), 1 the aim's, a glove's throw (0x23), no target looked for (the throw goes to the reticle); 2 the
+// aim's, the Walloper's punch (0x20), the target then looked for around it. Along the stick, both went toward the camera
+// when he backed up (issue #221). `range`: 11 in those two states alone
+int advanced_lock_heading(float range, float& yaw);
 
 // --- The modern controls ---
 // orig: (none) — enhancement: pad_build's held buttons of pad `pad` remapped (Modern, in gameplay:

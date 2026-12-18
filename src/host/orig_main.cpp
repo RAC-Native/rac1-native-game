@@ -1948,12 +1948,14 @@ void scroll_callback(GLFWwindow* win, double x, double y) {
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
 // orig: (host) a text typed on a real keyboard into the game's menus (mp_page.h: a game's code)
 GLFWwindow* g_typed_win = nullptr;
+bool g_key_repeat = false;  // (the last key's event is a held key's, its character too)
 void char_callback(GLFWwindow* win, unsigned int c) {
-    rac1::mp::page_char(c);
+    rac1::mp::page_char(c, g_key_repeat);
     if (g_prev_char != nullptr) g_prev_char(win, c);
 }
 void key_callback(GLFWwindow* win, int key, int scan, int action, int mods) {
     g_typed_win = win;
+    g_key_repeat = action == GLFW_REPEAT;
     if (action != GLFW_RELEASE) rac1::mp::page_key(key, mods, [] { return glfwGetClipboardString(g_typed_win); });
     if (g_prev_key != nullptr) g_prev_key(win, key, scan, action, mods);
 }
@@ -2554,6 +2556,9 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     if (win != nullptr && !simulated && g_input_ready) {
         devices = pre >= 0 && static_cast<size_t>(pre) < g_pad_pre.size() ? g_pad_pre[static_cast<size_t>(pre)] : host_state(win, g_remap.active());
         have_devices = true;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        rac1::mp::chat_keys(devices, !g_remap.active() && !g_cursor_free);  // (the chat's key; while a message is written the keys are its own)
+#endif
         hi::g_keys_any = std::any_of(devices.keys.begin(), devices.keys.end(), [](bool k) { return k; }) ||
                          std::any_of(devices.mouse_buttons.begin(), devices.mouse_buttons.end(), [](bool k) { return k; });
         if (hi::g_keys_any) hi::g_last_device = 2;
@@ -3082,6 +3087,7 @@ int main(int argc, char** argv) {
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
     // put back at the exit: platform.h)
     rac1::platform::process_begin();
+    hi::set_game(hi::rac1_controls());
     std::atexit(rac1::platform::process_end);
     // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
     rac1::host_fatal_handlers_install();

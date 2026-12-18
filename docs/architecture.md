@@ -175,7 +175,7 @@ is hand-written now; the drawing and culling routines below are the generated co
 write). The generators read only:
 
 - the disc image: Veldin's overlay, read from the disc by `tools/overlay_match/`
-  (`tools/codegen/ovlist.py`), with `tools/codegen/r5900dis.py` disassembling it (from the PAL disc,
+  (`tools/codegen/ovlist.py`), with `engine/tools/codegen/r5900dis.py` disassembling it (from the PAL disc,
   through the region table: see [The region layer](#the-region-layer));
 - the boot executable, `assets/dumps/SCUS_971.99`, made from the disc by the setup;
 - their committed inputs in `tools/codegen/`, which hold no game data: `gen/units.txt` (the units this

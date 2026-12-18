@@ -66,8 +66,8 @@ code reading these fields.
 ## How the host builds the packet
 
 `host_input_poll` and `pad_packet` in `src/host/orig_main.cpp` read the devices through GLFW;
-`src/host/host_input.cpp` holds the bindings and turns the inputs into the packet
-(`host_input::compute`, `to_packet`).
+the engine's `engine/src/rac/input/host_input.cpp` (`src/host/host_input.h` forwards to it) holds the bindings and
+turns the inputs into the packet (`host_input::compute`, `to_packet`).
 
 - **Gamepads.** Every joystick GLFW recognises as a gamepad is read, and their inputs are merged: the
   buttons of all of them, each stick from the pad that deflects it furthest, each trigger from the
@@ -249,7 +249,7 @@ Options > Controls (`src/game/enhance/controls.cpp`), in the pause menu and the 
   controls.txt (`player 1 pad <guid> <n> <name>` or `player 1 auto`). Needs an engine with the chooser
   (`__has_include`): with an older one the row stays at Auto.
 - One row per control: Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Start, Select,
-  D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon.
+  D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon, Chat (T: the online chat, multiplayer.md).
 - **Invert Look**, **Mouse Mode** (Direct, Stick), **Mouse Sensitivity** (0.25 to 4), **Aim
   Sensitivity** (0.25 to 4, of the mouse's), and **Reset to Defaults** (the keyboard and mouse's also
   puts back the mouse's mode and sensitivities).

@@ -21,15 +21,15 @@ constexpr int style_aiming(int tab) {
 }
 // The Style page's rows under the tabs: how many, and their step (a line of
 // help under them).
-constexpr int style_rows(int tab) {
-    return tab == 0 ? 2 : tab == 1 ? 1 : 6;
+constexpr int style_rows(int tab, bool centred = false) {
+    return tab == 0 ? (centred ? 4 : 5) : tab == 1 ? 1 : 6;
 }
 constexpr int style_pitch(int tab) {
-    return tab == 0 ? 30 : tab == 1 ? 45 : 19;
+    return tab == 0 ? 21 : tab == 1 ? 45 : 19;
 }
-constexpr Box style_box(int tab, int extra) {
-    const int h = (style_rows(tab) + 1) * style_pitch(tab) + (tab == 2 ? 12 : 15);
-    return {48 - extra, tab == 2 ? 139 : 167, 416 + 2 * extra, h};
+constexpr Box style_box(int tab, int extra, bool centred = false) {
+    const int h = (style_rows(tab, centred) + 1) * style_pitch(tab) + (tab == 2 ? 12 : 15);
+    return {48 - extra, tab == 2 ? 139 : tab == 0 ? 285 - h : 167, 416 + 2 * extra, h};
 }
 constexpr int move(int index, int count, uint32_t pad) {
     if ((pad & 0x1000) && index >= columns) return index - columns;

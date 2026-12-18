@@ -25,6 +25,10 @@ What changed in each release. Releases are source only: you build the game with 
   menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
 
 ### Fixes
+- **Modern shadows no longer draw from outside their buffer** (#210; the likely cause of the GPU resets on a Radeon RX 5700 XT, not
+  yet confirmed by the reporter). The objects out of view that still cast a shadow kept their place in a list that is made anew
+  when a weapon is taken in hand or a vendor opens. Radeon RX 5000 cards can hang on such a draw. They are now forgotten with the
+  list, and the shadow pass refuses a draw outside it.
 - **The Hologuise trick at Rilgar's race works again** (#193). Starting the hoverboard race in the Hologuise took
   Ratchet off the board in the original game; the 1.02 Gameplay option (on by default) kept him on it, which closed the
   trick. That change is now its own row, **main menu > Options > Bug Fixes > Hologuise at the Race**, off by default:

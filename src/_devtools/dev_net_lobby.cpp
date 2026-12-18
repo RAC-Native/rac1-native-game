@@ -113,13 +113,13 @@ void ui_script(Lobby& p) {
     if (open_at >= 0 && frames == static_cast<unsigned long long>(open_at)) {
         std::printf("[net] host frame %llu: \"Open this game\" (RAC1_NET_UI_OPEN_AT)\n", frames);
         std::fflush(stdout);
-        open_this_game(p);
+        p.open_this_game();
     }
     if (join_at >= 0 && frames == static_cast<unsigned long long>(join_at)) {
         std::printf("[net] host frame %llu: \"Join address\" %s (RAC1_NET_UI_JOIN_AT)\n", frames, join_address.c_str());
         std::fflush(stdout);
         std::snprintf(p.address, sizeof p.address, "%s", join_address.c_str());
-        join_typed_address(p);
+        p.join_address();
     }
 }
 
@@ -323,7 +323,8 @@ bool dev_net_auto_frame(unsigned long long game_frame) {
         // (the host's driver its own; a guest's the host's setting)
         net_play_start(*l.session(), g_auto.driver != 0 ? net_driver_of(static_cast<uint8_t>(g_auto.driver == kIndependentDriver ? 3 : g_auto.driver))
                                      : l.game_settings().empty() ? NetDriver::kHost : net_driver_of(l.game_settings()[0]),
-                       drop_in_of(l.game_settings()), independent_of(l.game_settings()), synced_of(l.game_settings()));
+                       GameSettings::of(l.game_settings()).drop_in, GameSettings::of(l.game_settings()).independent,
+                       GameSettings::of(l.game_settings()).synced);
         g_auto.started = true;
         return true;  // (the play's own hook holds the frame from here: the state transfer first)
     }
@@ -364,7 +365,7 @@ void tab_online() {
             }
             // (docs/multiplayer-menus.md U1: the campaign's way, the host plays and opens its game; two heroes, drop-in)
             if (ImGui::Button("Open this game")) {
-                open_this_game(p);
+                p.open_this_game();
                 return;
             }
             ImGui::SameLine();
@@ -390,12 +391,12 @@ void tab_online() {
             ImGui::InputText("Code", p.code, sizeof p.code);
             ImGui::SameLine();
             if (ImGui::Button("Join code")) {
-                join_typed_code(p);
+                p.join_code();
                 return;
             }
             ImGui::InputText("Address", p.address, sizeof p.address);
             ImGui::SameLine();
-            if (ImGui::Button("Join address")) join_typed_address(p);
+            if (ImGui::Button("Join address")) p.join_address();
             l.browse_lan(true);  // (the list fills while this tab is open)
             ImGui::Text("On the LAN:");
             int i = 0;
@@ -440,7 +441,7 @@ void tab_online() {
         int driver = gs.empty() || gs[0] > 3 ? 0 : gs[0];  // (two heroes, 2, and free, 3, shown too)
         if (l.is_host() && st != LobbyState::kRunning) {
             if (ImGui::Combo("Driver##lobby", &driver, "The host's pad\0Co-pilot (every pad)\0Two heroes\0Free (own games)\0"))
-                l.set_game_settings(settings_of(driver, drop_in_of(gs)));
+                l.set_game_settings(settings_of(driver, GameSettings::of(gs).drop_in));
         } else {
             ImGui::Text("Driver: %s", driver == 1   ? "co-pilot (every pad)"
                                       : driver == 2 ? "two heroes"

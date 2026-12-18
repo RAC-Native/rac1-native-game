@@ -13,12 +13,15 @@
 #include <platform/platform.h>
 #include <host/host_input.h>  // (the device last pressed)
 #include <game/ovl/frame_stages.h>
+#include <game/render/mrp_lod.h>
+#include <game/render/render_view.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
 
+#include <rac/net/chat.h>
 #include <rac/net/text_pad.h>
 
 #include <algorithm>
@@ -108,7 +111,7 @@ void recent_add(bool code, const std::string& what);  // (U5, below)
 
 void do_open() {
     Lobby& p = lobby();
-    open_this_game(p);
+    p.open_this_game();
     std::printf("[mp] the Multiplayer page: Open to friends (%s)\n",
                 !p.open_free ? "together" : p.open_independent ? "independent: nothing shared" : "free: each their own game");
     std::fflush(stdout);
@@ -126,7 +129,7 @@ void do_close_or_leave() {
 void do_join(const char* address) {
     Lobby& p = lobby();
     std::snprintf(p.address, sizeof p.address, "%s", address);
-    join_typed_address(p);
+    p.join_address();
     recent_add(false, p.address);
     std::printf("[mp] the Multiplayer page: Join %s\n", address);
     std::fflush(stdout);
@@ -195,7 +198,7 @@ void recent_add(bool code, const std::string& what) {
 void do_join_code(const char* code) {
     Lobby& p = lobby();
     std::snprintf(p.code, sizeof p.code, "%s", code);
-    join_typed_code(p);
+    p.join_code();
     recent_add(true, p.code);
     std::printf("[mp] the Multiplayer page: Join code %s\n", p.code);
     std::fflush(stdout);
@@ -211,7 +214,7 @@ void do_join_lan(size_t n) {
     }
     const std::string at = lan[n].address.to_string();
     std::snprintf(p.address, sizeof p.address, "%s", at.c_str());
-    join_typed_address(p);
+    p.join_address();
     recent_add(false, at);
     std::printf("[mp] the Multiplayer page: Join the LAN game %s\n", at.c_str());
     std::fflush(stdout);
@@ -219,7 +222,7 @@ void do_join_lan(size_t n) {
 
 // a game of the online list joined (not among the recent ones: its code ends with it)
 void do_join_network(const std::string& id, const std::string& name) {
-    const bool ok = network_join(id);
+    const bool ok = lobby().join_listed(id);
     std::printf("[mp] the Multiplayer page: Join %s of the online list%s\n", name.c_str(), ok ? "" : " (no longer possible)");
     std::fflush(stdout);
 }
@@ -307,13 +310,13 @@ void script_step(unsigned long long frames) {
         else if (pr.action.rfind("code:", 0) == 0) do_join_code(pr.action.c_str() + 5);
         else if (pr.action.rfind("lan:", 0) == 0) do_join_lan(std::strtoul(pr.action.c_str() + 4, nullptr, 10));
         else if (pr.action.rfind("net:", 0) == 0) {  // (net:<n>: the n-th game of the online list, from 0)
-            const NetworkView v = network_look();
+            const NetworkView v = lobby().look();
             const size_t n = std::strtoul(pr.action.c_str() + 4, nullptr, 10);
             if (n < v.games.size()) do_join_network(v.games[n].id, v.games[n].name);
             else std::printf("[mp] online list: no game %zu to join (%zu listed%s%s)\n", n, v.games.size(), v.problem.empty() ? "" : "; ", v.problem.c_str());
         }
         else if (pr.action == "net-look") {
-            const NetworkView v = network_look();
+            const NetworkView v = lobby().look();
             std::printf("[mp] online list: %s, %zu games%s%s\n", v.off ? "off" : v.name.empty() ? "no answer yet" : v.name.c_str(), v.games.size(),
                         v.problem.empty() ? "" : "; ", v.problem.c_str());
             for (const DirectoryGame& g : v.games)
@@ -393,7 +396,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         if (!g.compatible || g.full()) continue;
         uint32_t tag = 0;
-        const std::string name = lan_name(g, &tag);
+        const std::string name = lan_game_name(g, &tag);
         // (its players: its connections, the host itself not one of them)
         const unsigned players = std::min<unsigned>(g.players + 1u, g.max_players);
         if (tag != 0) lan_tags.push_back(std::to_string(tag));
@@ -404,7 +407,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         kinds[g_join_games.size()] = 1;
         g_join_games.push_back({true, g.address.to_string(), false});
     }
-    for (const DirectoryGame& g : network_look().games) {  // (the online list's)
+    for (const DirectoryGame& g : lobby().look().games) {  // (the online list's)
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
         if (!g.joinable()) continue;
         bool lan = false;  // (a game of the local network, already on the list)
@@ -449,16 +452,22 @@ void join_pick(int32_t i) {
 }
 // why the Join page has no game to show: still asking, none open, or the server does not answer
 bool join_note(char* name, char* help) {
-    const NetworkView v = network_look();
+    const NetworkView v = lobby().look();
     Txt word = Txt::kListNone;
     std::string why = txt(Txt::kOnlineNone);
     if (v.off) why = txt(Txt::kLanLooking), word = Txt::kListSearch;
     else if (!v.problem.empty()) {
         word = Txt::kListProblem;
         char line[256];
-        std::snprintf(line, sizeof line, txt(Txt::kOnlineProblem), network_server().c_str());
+        std::snprintf(line, sizeof line, txt(Txt::kOnlineProblem), lobby().server_address().c_str());
         why = line;  // (the transport's own words go to the log)
     } else if (v.name.empty()) why = txt(Txt::kOnlineAsking), word = Txt::kListSearch;
+    // (games there are, none to join: said, rather than an empty list. Two builds of the game do not see each other's otherwise)
+    bool other = false, full = false, playing = false;
+    for (const DirectoryGame& g : v.games) other = other || !g.compatible, full = full || (g.compatible && g.full()), playing = playing || (g.compatible && !g.full() && !g.joinable());
+    for (const LanServer& g : lobby().lobby->lan()) other = other || !g.compatible, full = full || (g.compatible && g.full());
+    if (playing || full) word = playing ? Txt::kListNone : Txt::kFull, why = txt(playing ? Txt::kListPlaying : Txt::kListFull);
+    else if (other) word = Txt::kListNone, why = txt(Txt::kListOther);
     ascii_copy(name, 64, menu_ascii(txt(word)));
     ascii_copy(help, 160, menu_ascii(why));
     return true;
@@ -505,7 +514,7 @@ bool keys_take() {
         if (g_pad_what == 2) std::snprintf(p.server, sizeof p.server, "%s", text.c_str());
         if (g_pad_what == 3) std::snprintf(p.relay, sizeof p.relay, "%s%s", text.empty() || text[0] == '@' ? "" : "@", text.c_str());
         prefs_write();
-        if (g_pad_what == 2) network_server_changed();
+        if (g_pad_what == 2) lobby().server_changed();
         return true;
     }
     SessionCode c;
@@ -580,6 +589,13 @@ std::atomic<bool> g_copy_code{false};  // (the Lobby page's square: copied at th
 
 // ---- the main menu's Lobby page (mp_menu.cpp; docs/multiplayer-menus.md 11) ----
 unsigned long long g_lobby_seen = 0;  // (the game frame the page last asked)
+std::chrono::steady_clock::time_point g_lobby_close_until{};  // (until then the host's second press closes a lobby with others in it)
+bool lobby_close_asked() { return std::chrono::steady_clock::now() < g_lobby_close_until; }
+bool lobby_others(const LobbyModel& l) {
+    for (const LobbyRow& r : l.rows())
+        if (!r.local) return true;
+    return false;
+}
 void lobby_view(MpLobbyView* out) {
     g_lobby_seen = g_page_frame;
     Lobby& p = lobby();
@@ -607,14 +623,17 @@ void lobby_view(MpLobbyView* out) {
     } else if (p.wait != Lobby::Wait::kNo) {
         add(txt(Txt::kOnlineAsking));
     } else if (host) {
+        const bool closing = lobby_close_asked() && lobby_others(l);
         out->go = l.not_ready().empty() && (st == LobbyState::kHosting || st == LobbyState::kOpening);
         // (testing: RAC1_MP_LOBBY_WAIT=<n>: no Start before n players are in, for a run whose keys cannot see the page)
         if (static const char* want = std::getenv("RAC1_MP_LOBBY_WAIT"); want != nullptr && rows < std::atoi(want)) out->go = false;
         put(out->rows[4], sizeof out->rows[4], txt(Txt::kLobbyStart));
-        if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ". " + txt(Txt::kCodeSquare));
-        if (p.listed) add(std::string(txt(Txt::kPublic)) + ".");
+        if (closing) add(txt(Txt::kLobbyClosing));
+        else if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ". " + txt(Txt::kCodeSquare));
+        if (p.listed && !closing) add(std::string(txt(Txt::kPublic)) + ".");
         if (!l.relay_problem().empty()) std::snprintf(line, sizeof line, txt(Txt::kRelayProblem), l.relay_problem().c_str()), add(line);
-        if (!out->go && !l.not_ready().empty()) {
+        if (closing) {  // (only the question)
+        } else if (!out->go && !l.not_ready().empty()) {
             std::string who;
             for (const LobbyRow& r : l.not_ready()) who += (who.empty() ? "" : ", ") + r.name.substr(0, 12);
             std::snprintf(line, sizeof line, txt(Txt::kLobbyMissing), who.c_str());
@@ -624,7 +643,7 @@ void lobby_view(MpLobbyView* out) {
         }
     } else if (st == LobbyState::kLobby) {
         RoomSettings rs;
-        if (room_settings(p, rs)) {
+        if (p.settings(rs)) {
             add(std::string(txt(rs.driver == 3 ? (rs.independent ? Txt::kIndependentShort : Txt::kFreeShort) : Txt::kTogether)) +
                 (rs.level >= 0 ? std::string(", ") + txt_level(rs.level) : std::string()) + ".");
         }
@@ -644,13 +663,19 @@ bool lobby_press(int32_t row) {
         g_copy_code = l.is_host() && !l.code().empty();
         return false;
     }
+    if (row == -3) {
+        const bool ask = l.is_host() && l.state() == LobbyState::kHosting && lobby_others(l) && !lobby_close_asked();
+        g_lobby_close_until = ask ? std::chrono::steady_clock::now() + std::chrono::seconds(6) : std::chrono::steady_clock::time_point{};
+        if (ask) std::printf("[mp] the lobby: others are in it, closing asked first\n"), std::fflush(stdout);
+        return ask;
+    }
     if (row == 4) {
         bool started = false;
         if (l.is_host()) {
             // (only from a row that leads into the game: the menus act on the same answer)
             MpLobbyView v;
             lobby_view(&v);
-            const bool ok = started = v.go && room_start(p);
+            const bool ok = started = v.go && p.start_room();
             std::printf("[mp] the lobby: Start%s\n", ok ? "" : " refused");
         } else if (l.state() == LobbyState::kLobby) {
             bool ready = false;
@@ -718,7 +743,7 @@ const bool g_menu_hooks_set = [] {
         lobby().open_free = mode >= 1;
         lobby().open_independent = mode == 2;
         if (g_host_on_play) host_on_play(false);
-        open_room(lobby(), game_start_level());  // (the Lobby page: the players come in, then Start)
+        lobby().open_room(game_start_level());  // (the Lobby page: the players come in, then Start)
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
@@ -755,7 +780,7 @@ const bool g_menu_hooks_set = [] {
     };
     h.listed = [](int32_t set) -> int32_t {
         prefs_read();
-        if (network_server().empty()) return -1;
+        if (lobby().server_address().empty()) return -1;
         Lobby& p = lobby();
         if (set >= 0 && p.listed != (set != 0)) p.listed = set != 0, prefs_write();
         return p.listed ? 1 : 0;
@@ -887,6 +912,41 @@ struct Overlay {
 std::mutex g_over_mutex;
 Overlay g_over;                          // (under the lock)
 std::atomic<bool> g_over_any{false};
+struct ChatView {  // (the chat as it is drawn, in the game's letters)
+    struct Line {
+        std::string name, text;
+        uint32_t colour = 0;  // the name's (its alpha from `visible`)
+        uint32_t number = 0;  // the line's, 0 the hint
+    };
+    std::vector<Line> lines;
+    std::string typed;
+    bool typing = false;
+    uint32_t newest = 0;  // the last line's number, shown or not
+    float visible = 0.0f;
+};
+ChatView g_chat_view;                    // (under the lock)
+std::atomic<bool> g_chat_any{false};
+// (a player's words in the game's font, which has buttons or nothing where these are: the nearest it has)
+std::string chat_ascii(const std::string& text) {
+    std::string out;
+    for (const char c : menu_ascii(text))
+        switch (c) {
+            case '%': out += "o/o"; break;
+            case '#': out += "n."; break;
+            case '@': out += "(a)"; break;
+            case '$': out += 'S'; break;
+            case '&': case '*': out += '+'; break;
+            case '=': out += ':'; break;
+            case '[': case '{': out += '('; break;
+            case ']': case '}': out += ')'; break;
+            case '|': case '\\': out += '/'; break;
+            case '^': case '`': out += '\''; break;
+            case '~': out += '-'; break;
+            default:
+                if (c >= ' ' && c < 0x7f) out += c;
+        }
+    return out;
+}
 constexpr uint32_t kOverChosen = 0x8020ffffu, kOverPlain = 0x80f0f0f0u, kOverDim = 0x80606060u;
 void over_say(Overlay& o, int32_t y, const std::string& text, uint32_t colour = kOverPlain, int32_t view = 0) {
     OverText t;
@@ -1110,7 +1170,9 @@ void room_vendor_page(Overlay& o, uint32_t pressed) {
             std::snprintf(b, sizeof b, "%d/%d", r.have, r.most);
             over_line(o, 0x148, y, 1, b, colour);
         }
-        std::snprintf(b, sizeof b, "%d", r.ammo ? r.price * can : r.price);
+        // (ammo: what Cross buys; none affordable: what filling it up costs)
+        if (r.ammo && room == 0) std::snprintf(b, sizeof b, "-");
+        else std::snprintf(b, sizeof b, "%d", r.ammo ? r.price * (can > 0 ? can : room) : r.price);
         over_line(o, 0x1a0, y, 1, b, colour);
         if (i == g_vendor_sel && (pressed & 4) != 0 && can > 0) g_vendor_ask = {true, r.item, r.ammo, can};
     }
@@ -1119,10 +1181,102 @@ void room_vendor_page(Overlay& o, uint32_t pressed) {
 }
 }  // namespace
 
+namespace {
+// the chat, at the HUD's left side: the last lines, then the line being written. In a split screen, in its first view
+constexpr int32_t kChatX = 0x20, kChatBottom = 0x138, kChatWidth = 0xe8, kChatRowHeight = 0x10, kChatRows = 6;
+constexpr int32_t kChatMenuBottom = 0x188, kChatMenuRows = 3;
+void chat_draw(uint32_t at, uint32_t font) {
+    ChatView v;
+    {
+        std::lock_guard<std::mutex> lock(g_over_mutex);
+        v = g_chat_view;
+    }
+    const uint32_t alpha = static_cast<uint32_t>(v.visible * 128.0f);
+    // over the pause menu: under its buttons, and only the lines that came since it opened, the older ones being in the still
+    // picture behind it (a player's own menu has the world's draws going on under it: opened is when none was drawn for a while)
+    static uint32_t opened_at = 0;  // (the last line when the menu opened)
+    static uint64_t menu_drawn = 0;
+    const bool menu = lw(OV(0x0015f5c4)) == 3;
+    const int32_t bottom = menu ? kChatMenuBottom : kChatBottom;
+    const size_t most = menu ? kChatMenuRows : kChatRows;
+    if (menu) {
+        if (v.newest < opened_at || steady_ms() > menu_drawn + 250) opened_at = v.newest;
+        menu_drawn = steady_ms();
+        std::erase_if(v.lines, [](const ChatView::Line& l) { return l.number <= opened_at; });
+        if (v.lines.empty() && !v.typing) return;
+    }
+    if (alpha == 0) return;
+    const auto put = [&](const std::string& s) { std::snprintf(static_cast<char*>(ee_ram_ptr(at)), 0x80, "%s", s.c_str()); };
+    const auto width = [&](const std::string& s) { return put(s), text_width(at, -1, font); };
+    if (static bool told = std::getenv("RAC1_SIM_CHAT") == nullptr; !told) {  // (testing: the characters the font lacks)
+        told = true;
+        std::string none;
+        for (char c = ' '; c < 0x7f; ++c)
+            if (width(std::string(1, c)) <= 0) none += c;
+        std::printf("[mp] chat: no width in the font: %s\n", none.c_str());
+    }
+    struct Row {
+        std::string name, text;
+        uint32_t colour;
+    };
+    std::vector<Row> rows;  // (from the last line back, each line's rows in order)
+    for (auto l = v.lines.rbegin(); l != v.lines.rend() && rows.size() < most; ++l) {
+        std::vector<Row> of;
+        Row row{l->name, "", l->colour};
+        int32_t left = kChatWidth - (l->name.empty() ? 0 : width(l->name));
+        size_t i = 0;
+        while (i < l->text.size()) {  // (a word at a time; one longer than a row is cut)
+            size_t end = l->text.find(' ', i + 1);
+            if (end == std::string::npos) end = l->text.size();
+            std::string word = l->text.substr(i, end - i);
+            if (row.text.empty() && word[0] == ' ' && row.name.empty()) word.erase(0, 1);
+            if (width(row.text + word) <= left) {
+                row.text += word;
+                i = end;
+                continue;
+            }
+            if (row.text.empty() && row.name.empty()) {
+                while (word.size() > 1 && width(word) > left) word.pop_back();
+                row.text = word;
+                i += word.size() + (l->text[i] == ' ' && word[0] != ' ' ? 1 : 0);
+            }
+            of.push_back(std::move(row));
+            row = Row{"", "", l->colour};
+            left = kChatWidth;
+        }
+        of.push_back(std::move(row));
+        rows.insert(rows.begin(), of.begin(), of.end());
+    }
+    if (rows.size() > most) rows.erase(rows.begin(), rows.end() - static_cast<std::ptrdiff_t>(most));
+    const int32_t shown = static_cast<int32_t>(rows.size()) + (v.typing ? 1 : 0);
+    int32_t y = bottom - shown * kChatRowHeight;
+    hud_box(kChatX - 0x10, y - 6, kChatWidth + 0x20, shown * kChatRowHeight + 10, alpha * 5 / 8);
+    const uint64_t tex = effect_tex0(1);
+    const auto say = [&](int32_t x, const std::string& s, uint32_t colour) {
+        if (s.empty()) return 0;
+        const int32_t w = width(s);
+        text_draw(x + 1, y + 1, static_cast<uint64_t>(alpha) << 24, at, -1, tex, font);
+        text_draw(x, y, alpha << 24 | (colour & 0xffffffu), at, -1, tex, font);
+        return w;
+    };
+    for (const Row& r : rows) {
+        const int32_t w = say(kChatX, r.name, r.colour);
+        say(kChatX + w, r.text, kOverPlain);
+        y += kChatRowHeight;
+    }
+    if (v.typing) {  // (its end, when it is longer than the row)
+        std::string s = v.typed;
+        while (!s.empty() && width("> " + s + "_") > kChatWidth) s.erase(0, 1);
+        say(kChatX, "> " + s + "_", kOverChosen);
+    }
+}
+}  // namespace
+
 // orig: (none) - enhancement: the overlay drawn, at the end of the frame's 2D pass (overlay_entry.cpp, inside its texture
 // block), or over the pause menu (pause_menu_draw.cpp)
 void page_overlay_draw() {
-    if (!g_over_any.load(std::memory_order_relaxed)) return;
+    const bool chat = g_chat_any.load(std::memory_order_relaxed);
+    if (!chat && !g_over_any.load(std::memory_order_relaxed)) return;
     Overlay o;
     {
         std::lock_guard<std::mutex> lock(g_over_mutex);
@@ -1146,18 +1300,112 @@ void page_overlay_draw() {
         text_draw(x + 1, t.y + 1, 0x80000000ull, at, -1, tex, font);
         text_draw(x, t.y, t.colour, at, -1, tex, font);
     }
+    if (chat && (view <= 1 || players_local_count() < 2)) {  // (a side element of a HUD wider than 4:3, Options > Graphics > HUD: moved to its edge as hud_draw's)
+        const uint32_t cursor = OV(0x001611c0u);
+        const uint32_t from = lwu(cursor);
+        chat_draw(at, static_cast<uint32_t>(OV(0x001c3150u)));
+        if (render_view_hud_wide() && mrp_lod_shadow_slot() < 0 && lw(OV(0x0015f5c4)) != 5) render_view_hud_note(from, lwu(cursor), 1);
+    }
     std::memset(ee_ram_ptr(at), 0, 0x80);
     sw(depth, depth_was);
     sw(OV(0x0016c838u), colour_was);
 }
 
+// ---- the players' chat (the engine's Chat and ChatBox; main thread but chat_draw) ----
+namespace {
+ChatBox g_chat_box;
+uint32_t g_chat_seen = 0;   // (the last line's number shown)
+bool g_chat_was_on = false;
+std::string g_chat_hint;    // (the key, said at a play's start)
+uint64_t steady_us() { return now_us(); }
+void chat_send() {
+    const std::string text = g_chat_box.take();
+    if (!text.empty() && !net_play_chat_say(text)) std::printf("[mp] chat: a line not sent\n");
+}
+// testing: RAC1_SIM_CHAT (mp_page.h)
+void chat_script(unsigned long long frame) {
+    static const char* const script = std::getenv("RAC1_SIM_CHAT");
+    static unsigned long long last = ~0ull;
+    if (script == nullptr || frame == last) return;
+    last = frame;
+    for (const char* p = script; p != nullptr && *p != 0;) {
+        char* text = nullptr;
+        const unsigned long long at = std::strtoull(p, &text, 10);
+        const char* const end = std::strchr(p, ';');
+        if (text != nullptr && *text == ':') {
+            const char* const from = text + 1;
+            std::string line(from, end != nullptr ? static_cast<size_t>(end - from) : std::strlen(from));
+            std::replace(line.begin(), line.end(), '_', ' ');
+            if (frame + 60 == at) g_chat_box.open(), g_chat_box.paste(line);
+            if (frame == at) chat_send();
+        }
+        p = end != nullptr ? end + 1 : nullptr;
+    }
+}
+void chat_step(unsigned long long game_frame) {
+    const bool on = net_play_chat_on();
+    if (!on) {
+        g_chat_box.close();
+        g_chat_seen = 0;
+        g_chat_hint.clear();
+    } else if (!g_chat_was_on) {
+        const host_input::Bindings& b = host_input::player_bindings(1);
+        if (!host_input::device_inputs(b, host_input::PadControl::kChat, host_input::Device::kKeyboardMouse).empty()) {
+            char t[96];
+            std::snprintf(t, sizeof t, txt(Txt::kChatHint),
+                          host_input::row_label(b, host_input::kChatRow, host_input::Device::kKeyboardMouse, host_input::PadStyle::kGeneric).c_str());
+            g_chat_hint = t;
+            g_chat_box.shown(steady_us());
+        }
+    }
+    g_chat_was_on = on;
+    if (on) chat_script(game_frame);
+    const std::vector<ChatLine> lines = on ? net_play_chat() : std::vector<ChatLine>{};  // (an ended session's are over)
+    if (!lines.empty() && lines.back().number != g_chat_seen) {
+        g_chat_seen = lines.back().number;
+        g_chat_hint.clear();
+        g_chat_box.shown(steady_us());
+        std::printf("[mp] chat: line %u, of member %u, %zu bytes\n", g_chat_seen, static_cast<unsigned>(lines.back().member), lines.back().text.size());
+        std::fflush(stdout);
+    }
+    ChatView v;
+    v.newest = g_chat_seen;
+    v.visible = on ? g_chat_box.visible(steady_us()) : 0.0f;
+    if (v.visible > 0.0f) {
+        static constexpr uint32_t kNames[] = {0x00f0c060u, 0x0060f0a0u, 0x0040a0f0u, 0x00f080d0u};
+        for (const ChatLine& l : lines)
+            v.lines.push_back({chat_ascii(l.name) + ": ", chat_ascii(l.text), kNames[l.member % 4u], l.number});
+        if (!g_chat_hint.empty()) v.lines.push_back({"", chat_ascii(g_chat_hint), kOverPlain, 0});
+        v.typing = g_chat_box.typing();
+        v.typed = chat_ascii(g_chat_box.text());
+    }
+    g_chat_any.store(on, std::memory_order_relaxed);  // (faded too: chat_draw knows by its calls when the pause menu opened)
+    std::lock_guard<std::mutex> lock(g_over_mutex);
+    g_chat_view = std::move(v);
+}
+}  // namespace
+void chat_keys(host_input::HostState& devices, bool may_open) {
+    const bool held = host_input::control_held(host_input::player_bindings(1), host_input::PadControl::kChat, devices);
+    g_chat_box.keys(devices.keys.data(), devices.keys.size(), held, may_open && g_chat_was_on && !page_typing() && !g_open);
+}
+
 bool page_typing() { return steady_ms() < g_typing_until; }
-void page_char(uint32_t c) {
+void page_char(uint32_t c, bool repeat) {
+    if (g_chat_box.typing()) return g_chat_box.type(c, repeat);
     if (!page_typing() || c < ' ' || c >= 0x7f) return;
     std::lock_guard<std::mutex> lock(g_typed_mutex);
     g_typed.emplace_back(1, static_cast<char>(c));
 }
 void page_key(int key, int mods, const char* (*clipboard)()) {
+    if (g_chat_box.typing()) {
+        if (key == GLFW_KEY_BACKSPACE) g_chat_box.erase();
+        else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) chat_send();
+        else if (key == GLFW_KEY_ESCAPE) g_chat_box.close();
+        else if (key == GLFW_KEY_V && (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0) {
+            if (const char* text = clipboard(); text != nullptr) g_chat_box.paste(text);
+        }
+        return;
+    }
     if (!page_typing()) return;
     std::string t;
     if (key == GLFW_KEY_BACKSPACE) t = "\x08";
@@ -1322,6 +1570,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const LobbyState ls = lobby().lobby->state();
         g_session_on.store(ls != LobbyState::kIdle && ls != LobbyState::kEnded, std::memory_order_relaxed);
     }
+    chat_step(game_frame);
     {  // what is said over the game, and the room's pages with this frame's buttons
         const NetPlayStatus ps = net_play_status();
         banners_step(*lobby().lobby);
@@ -1351,9 +1600,9 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     }
 }
 
-void page_draw() {
+void page_draw(bool tests) {
     prefs_read();
-    if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;
+    if (tests && ImGui::IsKeyPressed(ImGuiKey_F4, false)) g_open = !g_open;  // (a player has the game's own menus)
     // (Circle, Triangle (the game's own back) or Escape backs out of the page on top: no mouse needed, docs/multiplayer-menus.md 7; not while typing)
     if (!ImGui::GetIO().WantTextInput &&
         (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false) ||
@@ -1441,7 +1690,7 @@ void page_draw() {
                                                                             : Txt::kOpenHelp));
             ImGui::Spacing();
         }
-        const NetworkView net = network_look();  // (the online list: asked while this page is open and nothing joined)
+        const NetworkView net = lobby().look();  // (the online list: asked while this page is open and nothing joined)
         if (!net.off) {
             if (ImGui::Checkbox((std::string(txt(Txt::kPublic)) + "##public").c_str(), &p.listed)) prefs_write();
             ImGui::TextWrapped("%s", txt(p.listed ? Txt::kPublicHelp : Txt::kFriendsOnlyHelp));
@@ -1454,7 +1703,7 @@ void page_draw() {
             }
             if (!net.message.empty()) ImGui::TextWrapped("%s", net.message.c_str());
             if (!net.problem.empty()) {  // (in the player's words; the engine's detail under it, for a report)
-                ImGui::TextWrapped(txt(Txt::kOnlineProblem), network_server().substr(0, network_server().find('#')).c_str());
+                ImGui::TextWrapped(txt(Txt::kOnlineProblem), lobby().server_address().substr(0, lobby().server_address().find('#')).c_str());
                 ImGui::TextDisabled("%s", net.problem.c_str());
             } else if (net.games.empty()) {
                 ImGui::TextDisabled("%s", txt(net.state == Directory::State::kConnecting ? Txt::kOnlineAsking : Txt::kOnlineNone));
@@ -1493,7 +1742,7 @@ void page_draw() {
         for (size_t i = 0; i < lan.size(); ++i) {
             const LanServer& g = lan[i];
             ImGui::PushID(static_cast<int>(1000 + i));
-            const std::string name = lan_name(g);
+            const std::string name = lan_game_name(g);
             const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : g.full() ? txt(Txt::kFull) : nullptr;
             if (why) ImGui::TextDisabled("%s  %u / %u  (%s)", name.c_str(), g.players, g.max_players, why);
             else ImGui::Text("%s  %u / %u  %llu ms", name.c_str(), g.players, g.max_players, static_cast<unsigned long long>(g.rtt_us / 1000));
@@ -1533,7 +1782,7 @@ void page_draw() {
                                          ImGuiInputTextFlags_EnterReturnsTrue) ||
                 ImGui::IsItemDeactivatedAfterEdit()) {
                 prefs_write();
-                network_server_changed();
+                lobby().server_changed();
             }
             ImGui::TextWrapped("%s", txt(Txt::kServerHelp));
         }
@@ -1564,7 +1813,7 @@ void page_draw() {
             }
             else if (p.lan) ImGui::Text(txt(Txt::kOnLan), static_cast<unsigned>(kDefaultHostPort));
             if (p.listed) {
-                const NetworkView net = network_look();
+                const NetworkView net = lobby().look();
                 if (net.published) ImGui::TextUnformatted(txt(Txt::kPublished));
                 else if (!net.off) ImGui::TextDisabled("%s %s", txt(Txt::kNotPublished), (net.publish_problem.empty() ? net.problem : net.publish_problem).c_str());
             }

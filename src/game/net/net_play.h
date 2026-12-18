@@ -22,6 +22,7 @@
 // mismatch shows in the tab (the tick and the machine). While online the game frames run on the main thread (the debug
 // menu's "Game update on its own thread" is turned off) and the game's speed is 1. Close the debug menu while playing:
 // with "pause when open" it holds the frames on this machine, and so on every machine.
+#include <rac/net/chat.h>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -143,6 +144,10 @@ struct NetPlayStatus {
 NetPlayStatus net_play_status();
 // the name of hero `hero`'s player as the session's roster has it ("" offline or unknown): the banners' words
 std::string net_play_hero_name(int hero);
+// the players' chat (rac/net/chat.h) while a play over the network is on: a line said (false: not sent), and the last lines
+bool net_play_chat_say(const std::string& text);
+std::vector<rac::net::ChatLine> net_play_chat();
+bool net_play_chat_on();
 // free mode, in a room (docs/multiplayer-modes.md 15.4, F5b): an action of this machine's player (kind 0x100 and up:
 // free_vendor.h's kVendorAction) sent to the room's host, which numbers it with the progress events: every machine runs it
 // at the same tick. false: not in a room playing

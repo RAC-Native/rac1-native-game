@@ -102,7 +102,7 @@ set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control)  # (control: game/enhance/advanced.cpp; skin: game/render/skins.h)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input)  # (control: game/enhance/advanced.cpp; skin: game/render/skins.h; input: host/host_input.h)
 # (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
 option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
 if(RAC1_NET_LOBBY)
@@ -526,9 +526,9 @@ endif()
 
 # ---- tests/host/ : the Controls page's rebinding (host code only, no window: not built by default) ----
 #   cmake --build build --target remapper_test && ./build/remapper_test
-add_executable(remapper_test EXCLUDE_FROM_ALL tests/host/remapper_test.cpp src/host/host_input.cpp)
+add_executable(remapper_test EXCLUDE_FROM_ALL tests/host/remapper_test.cpp)
 target_include_directories(remapper_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(remapper_test PRIVATE glfw)
+target_link_libraries(remapper_test PRIVATE rac::input glfw)
 
 # ---- tests/gpu/ : the GPU row's short names on real-world device strings (header only: not built by default) ----
 #   cmake --build build --target gpu_name_test && ./build/gpu_name_test
@@ -598,7 +598,6 @@ set(RAC1_HOST_SOURCES
     src/host/orig_main.cpp
     src/host/audio_out.cpp
     src/host/sample_prof.cpp
-    src/host/host_input.cpp
     src/host/host_language.cpp
     src/host/sim_script.cpp
     src/host/edit_mode.cpp
@@ -625,6 +624,7 @@ endif()
 target_link_libraries(rac1-native PRIVATE rac1_runtime rac1_game rac1_setup miniaudio_headers)
 target_link_libraries(rac1-native PRIVATE $<LINK_ONLY:rac::edit>)  # (E1: the edit mode's link, src/host/edit_mode.cpp; the engine's docs/editor.md)
 target_link_libraries(rac1-native PRIVATE rac::pad)  # (the engine's: the gamepad's rumble and a DualSense's report; src/host/rumble.h, dualsense.h forward)
+target_link_libraries(rac1-native PRIVATE rac::input)  # (the engine's: keyboard, mouse and gamepads to the pad's packet; src/host/host_input.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::platform)  # (the engine's: the operating system; src/platform/platform.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::audio)  # (the engine's: the high-precision mix's limiter; src/host/audio_limiter.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::vk_safety)  # (the engine's: the Vulkan renderer's safety net, without its device context; src/host/vk_safety.h forwards)
