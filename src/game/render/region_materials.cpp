@@ -254,6 +254,7 @@ float read_clamped(const JsonObj& obj, const char* key, float def, float lo, flo
 
 struct PendingEntry {
     std::filesystem::path mask_path;
+    std::filesystem::path aux_path;
     uint8_t max_region_id = 0;
     std::vector<PackedEntry> entries;
     std::vector<uint8_t> has_entry;
@@ -291,6 +292,7 @@ void load_manifest(const std::filesystem::path& path) {
         if (g_entries.contains(pt.hash)) continue;  // higher-priority mod already won this hash
         PendingEntry pe;
         pe.mask_path = std::move(pt.mask_path);
+        pe.aux_path = std::move(pt.aux_path);
         pe.max_region_id = pt.max_region_id;
         pe.entries = std::move(pt.entries);
         pe.has_entry = std::move(pt.has_entry);
@@ -339,6 +341,29 @@ std::shared_ptr<const TextureRegions> decode_mask(uint64_t hsh, const PendingEnt
     tr->max_region_id = pe.max_region_id;
     tr->entries = pe.entries;
     tr->has_entry = pe.has_entry;
+    if (!pe.aux_path.empty()) {
+        std::FILE* fa = platform::open_file(pe.aux_path, "rb");
+        if (fa != nullptr) {
+            int aw = 0, ah = 0, an = 0;
+            // Force 4 channels so both compact 2-channel LA PNGs (L->R, A->A) and legacy RGBA PNGs (R, A) pack cleanly into RG8.
+            stbi_uc* adata = stbi_load_from_file(fa, &aw, &ah, &an, 4);
+            std::fclose(fa);
+            if (adata != nullptr && aw > 0 && ah > 0 && aw <= 4096 && ah <= 4096) {
+                tr->aux_w = static_cast<uint32_t>(aw);
+                tr->aux_h = static_cast<uint32_t>(ah);
+                const size_t n_px = static_cast<size_t>(aw) * static_cast<size_t>(ah);
+                tr->aux_rg8.resize(n_px * 2);
+                for (size_t i = 0; i < n_px; ++i) {
+                    tr->aux_rg8[2 * i + 0] = adata[4 * i + 0];  // height (128 neutral)
+                    tr->aux_rg8[2 * i + 1] = adata[4 * i + 3];  // interior flag (255 inside, 0 near border)
+                }
+            } else {
+                std::fprintf(stderr, "[materials] %s: ignoring invalid aux PNG (%s)\n", pe.aux_path.string().c_str(),
+                             adata == nullptr ? stbi_failure_reason() : "past 4096 pixels");
+            }
+            if (adata != nullptr) stbi_image_free(adata);
+        }
+    }
     return tr;
 }
 
@@ -430,9 +455,27 @@ bool parse_manifest_text(const std::string& text,
             }
         }
 
+        std::filesystem::path aux_path;
+        if (const auto ait = tobj.find("aux"); ait != tobj.end() && ait->second.is_str()) {
+            if (!resolve_safe_mask_path(base_dir, ait->second.str(), aux_path)) {
+                std::fprintf(stderr, "[materials] texture %s refused unsafe aux path '%s'\n",
+                             hex.c_str(), ait->second.str().c_str());
+                continue;
+            }
+            if (check_exists) {
+                std::error_code ec;
+                if (!std::filesystem::is_regular_file(aux_path, ec)) {
+                    std::fprintf(stderr, "[materials] texture %s aux not found: %s\n",
+                                 hex.c_str(), aux_path.string().c_str());
+                    aux_path.clear();
+                }
+            }
+        }
+
         ParsedTexture pt;
         pt.hash = hsh;
         pt.mask_path = std::move(mask_path);
+        pt.aux_path = std::move(aux_path);
         pt.entries.resize(1);
         pt.has_entry.resize(1, 0);
         for (const JsonVal& rval : rit->second.arr()) {
@@ -455,9 +498,11 @@ bool parse_manifest_text(const std::string& text,
             e.p0[2] = read_clamped(sh, "metallic", 0.0f, 0.0f, 1.0f);
             e.p0[3] = read_clamped(sh, "rim_sheen", 0.0f, 0.0f, 1.5f);
             e.p1[0] = read_clamped(sh, "rim_power", 3.0f, 0.5f, 8.0f);
-            e.p1[1] = read_clamped(sh, "env_strength", 0.0f, 0.0f, 2.0f);
+            e.p1[1] = read_clamped(sh, "env_strength", 0.0f, 0.0f, 2.5f);
             e.p1[2] = read_clamped(sh, "normal_strength", 0.0f, 0.0f, 1.0f);
             e.p1[3] = read_clamped(sh, "f0", 0.04f, 0.0f, 1.0f);
+            e.p2[2] = read_clamped(sh, "aniso_strength", 0.0f, 0.0f, 1.5f);
+            e.p2[3] = read_clamped(sh, "height_strength", 0.0f, 0.0f, 2.0f);
 
             const size_t idx = static_cast<size_t>(rid);
             if (idx >= pt.entries.size()) {

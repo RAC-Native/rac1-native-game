@@ -26,20 +26,25 @@ constexpr uint32_t kMaxEntries = 256;
 // Maximum mask layers in the 2D array (0 = no mask in vCmd.w bits 8..15; layers 1..255).
 constexpr uint32_t kMaxMaskLayers = 255;
 
-// GPU layout of one region entry in RacRegMatTable (two vec4s = 32 bytes, std430):
+// GPU layout of one region entry in RacRegMatTable (three vec4s = 48 bytes, std430):
 //   p0 = (roughness, specular, metallic, rim_sheen)
 //   p1 = (rim_power, env_strength, normal_strength, f0)
+//   p2 = (unused, unused, aniso_strength, height_strength)
 struct PackedEntry {
     float p0[4] = {0.90f, 0.0f, 0.0f, 0.0f};
     float p1[4] = {3.0f, 0.0f, 0.0f, 0.03f};
+    float p2[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
-static_assert(sizeof(PackedEntry) == 32);
+static_assert(sizeof(PackedEntry) == 48);
 
 struct TextureRegions {
     uint64_t hash = 0;
     uint32_t mask_w = 0;
     uint32_t mask_h = 0;
     std::vector<uint8_t> mask_r8;          // mask_w * mask_h single-channel region IDs (0..255)
+    uint32_t aux_w = 0;
+    uint32_t aux_h = 0;
+    std::vector<uint8_t> aux_rg8;          // optional RG8 auxiliary map (R=height, G=interior border flag)
     uint8_t max_region_id = 0;             // highest declared region ID (1..255)
     std::vector<PackedEntry> entries;      // size max_region_id + 1, indexed by region ID
     std::vector<uint8_t> has_entry;        // 1 if region ID is declared, else 0
@@ -57,6 +62,7 @@ std::shared_ptr<const TextureRegions> find(uint64_t hash);
 struct ParsedTexture {
     uint64_t hash = 0;
     std::filesystem::path mask_path;
+    std::filesystem::path aux_path;
     uint8_t max_region_id = 0;
     std::vector<PackedEntry> entries;
     std::vector<uint8_t> has_entry;

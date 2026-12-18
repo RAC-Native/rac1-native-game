@@ -2,27 +2,51 @@
   "name": "Ratchet Detail Layers",
   "game": "rac1",
   "character": "hero",
-  "description": "UV-space region masks and material parameters for Ratchet's default Veldin look.",
+  "description": "Smooth curved UV-space region masks, dedicated fur shading, polished-metal buckles and cap rivets, and crisp vector drawn features (stitching, strap edges, glove creases, cap rivets, trouser folds) for Ratchet's default Veldin look.",
   "materials": {
     "fur": {
       "generator": "fur",
       "params": {
-        "strand_length": 14.0,
-        "strand_width": 2.7,
+        "strand_length": 13.0,
+        "strand_width": 2.6,
         "warp_amp": 1.4,
-        "macro_weight": 0.06,
-        "contrast": 34.0,
-        "opacity": 0.34,
+        "macro_weight": 0.05,
+        "contrast": 22.0,
+        "opacity": 0.22,
         "edge_fade_px": 10.0
+      }
+    },
+    "muzzle_fur": {
+      "generator": "fur",
+      "params": {
+        "strand_length": 8.0,
+        "strand_width": 2.2,
+        "warp_amp": 0.9,
+        "macro_weight": 0.04,
+        "contrast": 12.0,
+        "opacity": 0.12,
+        "edge_fade_px": 8.0
+      },
+      "shader": {
+        "roughness": 0.88,
+        "specular": 0.10,
+        "f0": 0.025,
+        "metallic": 0.0,
+        "rim_sheen": 0.48,
+        "rim_power": 2.4,
+        "env_strength": 0.0,
+        "normal_strength": 0.0,
+        "aniso_strength": 0.36,
+        "height_strength": 0.20
       }
     },
     "cloth": {
       "generator": "cloth",
       "params": {
         "weave_period": 4.4,
-        "fold_weight": 0.24,
-        "contrast": 24.0,
-        "opacity": 0.26,
+        "fold_weight": 0.20,
+        "contrast": 20.0,
+        "opacity": 0.20,
         "edge_fade_px": 6.0,
         "contour_seams": false
       }
@@ -32,38 +56,33 @@
       "params": {
         "grain_size": 5.4,
         "macro_variation": 0.04,
-        "contrast": 34.0,
-        "opacity": 0.36,
+        "contrast": 22.0,
+        "opacity": 0.24,
         "edge_fade_px": 6.0,
-        "contour_seams": false,
-        "seam_inset_px": 6.0,
-        "seam_pitch_px": 12.0,
-        "seam_dash_px": 5.5,
-        "seam_dark_opacity": 0.24,
-        "seam_hi_opacity": 0.12
+        "contour_seams": false
       }
     },
     "metal": {
-      "generator": "metal",
-      "params": {
-        "brush_length": 24.0,
-        "brush_width": 2.4,
-        "contrast": 30.0,
-        "opacity": 0.30,
-        "scratches": 3,
-        "scratch_opacity": 0.08,
-        "edge_fade_px": 4.0
-      }
+      "generator": "polished_metal"
     },
     "pad": {
-      "generator": "none"
+      "generator": "none",
+      "shader": {
+        "roughness": 0.34,
+        "specular": 0.86,
+        "f0": 0.05,
+        "metallic": 0.0,
+        "env_strength": 0.24,
+        "normal_strength": 0.0,
+        "height_strength": 0.65
+      }
     },
     "rubber": {
       "generator": "rubber",
       "params": {
         "grain_size": 4.2,
-        "contrast": 24.0,
-        "opacity": 0.28,
+        "contrast": 20.0,
+        "opacity": 0.20,
         "tread_period": 0.0,
         "edge_fade_px": 3.0
       },
@@ -73,11 +92,36 @@
         "f0": 0.04,
         "metallic": 0.0,
         "env_strength": 0.12,
-        "normal_strength": 0.10
+        "normal_strength": 0.08,
+        "height_strength": 1.00
       }
     },
     "eye": {
       "generator": "gloss"
+    },
+    "gem": {
+      "generator": "gloss",
+      "shader": {
+        "roughness": 0.10,
+        "specular": 1.75,
+        "f0": 0.08,
+        "metallic": 0.0,
+        "env_strength": 0.85,
+        "normal_strength": 0.0,
+        "height_strength": 0.90
+      }
+    },
+    "teeth": {
+      "generator": "none",
+      "shader": {
+        "roughness": 0.24,
+        "specular": 0.88,
+        "f0": 0.05,
+        "metallic": 0.0,
+        "env_strength": 0.22,
+        "normal_strength": 0.0,
+        "height_strength": 0.60
+      }
     },
     "mouth": {
       "generator": "none"
@@ -97,13 +141,18 @@
         { "id": 4, "name": "metal", "material": "metal" },
         { "id": 5, "name": "pad", "material": "pad" },
         { "id": 6, "name": "eye", "material": "eye" },
-        { "id": 7, "name": "mouth", "material": "mouth" }
+        { "id": 7, "name": "mouth", "material": "mouth" },
+        { "id": 9, "name": "muzzle_fur", "material": "muzzle_fur" },
+        { "id": 10, "name": "teeth", "material": "teeth" },
+        { "id": 11, "name": "gem", "material": "gem" }
       ],
       "shapes": [
         {
           "name": "head_face",
           "region": "fur",
-          "params": { "flow_deg": 95.0, "strength": 0.58, "strand_length": 11.0, "strand_width": 2.4, "edge_fade_px": 16.0 },
+          "smooth": true,
+          "curve_steps": 6,
+          "params": { "flow_deg": 95.0, "strength": 0.56, "strand_length": 11.0, "strand_width": 2.4, "edge_fade_px": 14.0 },
           "polygon": [
             [0.391, 0.006], [0.436, 0.031], [0.441, 0.072], [0.438, 0.410],
             [0.379, 0.459], [0.322, 0.484], [0.254, 0.494], [0.223, 0.494],
@@ -113,26 +162,44 @@
           ]
         },
         {
+          "name": "muzzle_snout",
+          "region": "muzzle_fur",
+          "smooth": true,
+          "curve_steps": 8,
+          "params": { "flow_deg": 105.0, "strength": 0.42, "edge_fade_px": 10.0 },
+          "polygon": [
+            [0.392, 0.254], [0.438, 0.254], [0.440, 0.346],
+            [0.424, 0.414], [0.360, 0.436], [0.312, 0.392],
+            [0.324, 0.312], [0.358, 0.268]
+          ]
+        },
+        {
           "name": "nose_tip",
           "region": "pad",
+          "smooth": true,
+          "curve_steps": 8,
           "polygon": [
-            [0.412, 0.256], [0.442, 0.256], [0.442, 0.298], [0.412, 0.298],
-            [0.404, 0.277]
+            [0.422, 0.256], [0.440, 0.264], [0.440, 0.281],
+            [0.426, 0.286], [0.415, 0.277], [0.416, 0.262]
           ]
         },
         {
           "name": "brow_forehead",
           "region": "fur",
-          "params": { "flow_deg": 100.0, "strength": 0.55, "strand_length": 11.0, "edge_fade_px": 12.0 },
+          "smooth": true,
+          "curve_steps": 6,
+          "params": { "flow_deg": 100.0, "strength": 0.55, "strand_length": 10.5, "edge_fade_px": 10.0 },
           "polygon": [
-            [0.375, 0.123], [0.400, 0.133], [0.400, 0.199],
-            [0.346, 0.189], [0.357, 0.141]
+            [0.375, 0.123], [0.401, 0.135], [0.401, 0.199],
+            [0.346, 0.190], [0.357, 0.141]
           ]
         },
         {
           "name": "ears",
           "region": "fur",
-          "params": { "flow_deg": 90.0, "strength": 0.78, "strand_length": 13.0, "strand_width": 2.5, "macro_weight": 0.05, "edge_fade_px": 12.0 },
+          "smooth": true,
+          "curve_steps": 6,
+          "params": { "flow_deg": 90.0, "strength": 0.78, "strand_length": 13.0, "strand_width": 2.5, "macro_weight": 0.05, "edge_fade_px": 10.0 },
           "polygon": [
             [0.814, 0.291], [0.854, 0.324], [0.932, 0.344], [0.955, 0.340],
             [0.986, 0.299], [0.992, 0.336], [0.979, 0.453], [0.953, 0.510],
@@ -141,9 +208,23 @@
           ]
         },
         {
+          "name": "inner_ear",
+          "region": "muzzle_fur",
+          "smooth": true,
+          "curve_steps": 8,
+          "params": { "flow_deg": 90.0, "strength": 0.36, "edge_fade_px": 8.0 },
+          "polygon": [
+            [0.822, 0.346], [0.886, 0.366], [0.916, 0.432],
+            [0.882, 0.526], [0.828, 0.562], [0.776, 0.506],
+            [0.766, 0.418], [0.788, 0.356]
+          ]
+        },
+        {
           "name": "upper_arms",
           "region": "fur",
-          "params": { "flow_deg": 90.0, "strength": 0.78, "edge_fade_px": 10.0 },
+          "smooth": true,
+          "curve_steps": 4,
+          "params": { "flow_deg": 90.0, "strength": 0.76, "edge_fade_px": 10.0 },
           "polygon": [
             [0.158, 0.006], [0.254, 0.020], [0.275, 0.041], [0.254, 0.062],
             [0.250, 0.215], [0.064, 0.215], [0.057, 0.061], [0.029, 0.039],
@@ -153,7 +234,7 @@
         {
           "name": "torso",
           "region": "fur",
-          "params": { "flow_deg": -50.0, "strength": 0.85, "edge_fade_px": 10.0 },
+          "params": { "flow_deg": -50.0, "strength": 0.82, "edge_fade_px": 10.0 },
           "polygon": [
             [0.777, 0.008], [0.939, 0.145], [0.869, 0.309], [0.805, 0.258],
             [0.807, 0.211], [0.771, 0.172], [0.727, 0.162], [0.699, 0.176],
@@ -173,6 +254,8 @@
         {
           "name": "feet_top",
           "region": "fur",
+          "smooth": true,
+          "curve_steps": 5,
           "params": { "flow_deg": 0.0, "strength": 0.65, "edge_fade_px": 10.0 },
           "polygon": [
             [0.283, 0.785], [0.301, 0.791], [0.314, 0.812], [0.312, 0.838],
@@ -194,6 +277,8 @@
         {
           "name": "tail_tuft",
           "region": "fur",
+          "smooth": true,
+          "curve_steps": 6,
           "params": { "flow_deg": 192.0, "strength": 0.85, "edge_fade_px": 8.0 },
           "polygon": [
             [0.926, 0.008], [0.963, 0.018], [0.984, 0.053], [0.980, 0.086],
@@ -202,8 +287,10 @@
         },
         {
           "name": "eyelids",
-          "region": "fur",
-          "params": { "flow_deg": 0.0, "strength": 0.30, "edge_fade_px": 8.0 },
+          "region": "muzzle_fur",
+          "smooth": true,
+          "curve_steps": 8,
+          "params": { "flow_deg": 0.0, "strength": 0.26, "edge_fade_px": 6.0 },
           "polygon": [
             [0.369, 0.785], [0.408, 0.797], [0.402, 0.846], [0.369, 0.854],
             [0.346, 0.850], [0.332, 0.836], [0.332, 0.803]
@@ -212,7 +299,9 @@
         {
           "name": "glove_top",
           "region": "leather",
-          "params": { "flow_deg": 90.0, "grain_size": 5.4, "strength": 0.92, "contour_seams": false },
+          "smooth": true,
+          "curve_steps": 4,
+          "params": { "flow_deg": 90.0, "grain_size": 5.4, "strength": 0.88 },
           "polygon": [
             [0.473, 0.008], [0.660, 0.008], [0.637, 0.115], [0.639, 0.154],
             [0.711, 0.195], [0.750, 0.189], [0.768, 0.209], [0.760, 0.240],
@@ -226,7 +315,9 @@
         {
           "name": "glove_palm",
           "region": "leather",
-          "params": { "flow_deg": 90.0, "grain_size": 5.4, "strength": 0.92, "contour_seams": false },
+          "smooth": true,
+          "curve_steps": 4,
+          "params": { "flow_deg": 90.0, "grain_size": 5.4, "strength": 0.88 },
           "polygon": [
             [0.445, 0.434], [0.617, 0.434], [0.590, 0.543], [0.596, 0.594],
             [0.658, 0.619], [0.707, 0.621], [0.727, 0.639], [0.715, 0.666],
@@ -240,7 +331,9 @@
         {
           "name": "glove_cuff_rim",
           "region": "leather",
-          "params": { "grain_size": 4.6, "strength": 0.75, "contour_seams": false },
+          "smooth": true,
+          "curve_steps": 8,
+          "params": { "grain_size": 4.6, "strength": 0.72 },
           "polygon": [
             [0.934, 0.244], [0.959, 0.256], [0.973, 0.285], [0.959, 0.318],
             [0.934, 0.330], [0.900, 0.309], [0.896, 0.291], [0.900, 0.266]
@@ -249,7 +342,7 @@
         {
           "name": "harness_front",
           "region": "leather",
-          "params": { "flow_deg": 145.0, "contour_seams": true, "seam_inset_px": 5.5 },
+          "params": { "flow_deg": 145.0 },
           "polygon": [
             [0.846, 0.660], [0.863, 0.693], [0.787, 0.723], [0.814, 0.760],
             [0.777, 0.793], [0.742, 0.748], [0.693, 0.744], [0.639, 0.719],
@@ -259,7 +352,7 @@
         {
           "name": "harness_back",
           "region": "leather",
-          "params": { "flow_deg": 42.0, "contour_seams": true, "seam_inset_px": 5.5 },
+          "params": { "flow_deg": 42.0 },
           "polygon": [
             [0.715, 0.512], [0.748, 0.547], [0.727, 0.576], [0.807, 0.639],
             [0.775, 0.670], [0.676, 0.580], [0.613, 0.586], [0.604, 0.549],
@@ -269,7 +362,7 @@
         {
           "name": "waist_belt",
           "region": "leather",
-          "params": { "flow_deg": -18.0, "contour_seams": true, "seam_inset_px": 5.5 },
+          "params": { "flow_deg": -18.0 },
           "polygon": [
             [0.143, 0.225], [0.156, 0.266], [0.018, 0.311], [0.006, 0.270]
           ]
@@ -277,7 +370,7 @@
         {
           "name": "chin_strap",
           "region": "leather",
-          "params": { "flow_deg": 82.0, "contour_seams": false },
+          "params": { "flow_deg": 82.0 },
           "polygon": [
             [0.455, 0.023], [0.475, 0.076], [0.484, 0.143], [0.451, 0.162],
             [0.447, 0.027]
@@ -286,15 +379,20 @@
         {
           "name": "buckle_front",
           "region": "metal",
-          "params": { "flow_deg": 0.0 },
           "polygon": [
             [0.012, 0.059], [0.047, 0.064], [0.047, 0.117], [0.012, 0.119]
           ]
         },
         {
+          "name": "buckle_front_gem",
+          "region": "gem",
+          "polygon": [
+            [0.010, 0.104], [0.029, 0.104], [0.010, 0.077]
+          ]
+        },
+        {
           "name": "buckle_back",
           "region": "metal",
-          "params": { "flow_deg": 20.0 },
           "polygon": [
             [0.924, 0.578], [0.920, 0.615], [0.887, 0.633], [0.854, 0.611]
           ]
@@ -302,6 +400,8 @@
         {
           "name": "feet_sole",
           "region": "pad",
+          "smooth": true,
+          "curve_steps": 5,
           "polygon": [
             [0.332, 0.857], [0.502, 0.883], [0.529, 0.906], [0.529, 0.932],
             [0.502, 0.957], [0.355, 0.982], [0.354, 0.965], [0.328, 0.967],
@@ -311,6 +411,8 @@
         {
           "name": "eyes",
           "region": "eye",
+          "smooth": true,
+          "curve_steps": 10,
           "polygon": [
             [0.650, 0.426], [0.684, 0.430], [0.709, 0.459], [0.699, 0.508],
             [0.676, 0.523], [0.650, 0.523], [0.629, 0.512], [0.617, 0.488],
@@ -336,7 +438,7 @@
         },
         {
           "name": "teeth_upper",
-          "region": "mouth",
+          "region": "teeth",
           "polygon": [
             [0.525, 0.871], [0.760, 0.873], [0.760, 0.943], [0.541, 0.943],
             [0.541, 0.904], [0.525, 0.887]
@@ -344,43 +446,172 @@
         },
         {
           "name": "teeth_lower",
-          "region": "mouth",
+          "region": "teeth",
           "polygon": [
             [0.965, 0.521], [0.986, 0.521], [0.988, 0.541], [0.986, 0.756],
             [0.932, 0.756], [0.934, 0.555], [0.967, 0.555]
           ]
         }
       ],
-      "seam_lines": [
+      "features": [
         {
+          "name": "glove_top_cuff_stitch",
+          "kind": "stitch",
           "region": "leather",
-          "points": [[0.482, 0.020], [0.650, 0.020]],
-          "params": { "pitch_px": 13.0, "dash_px": 6.0, "width_px": 1.6, "dark_opacity": 0.28, "hi_opacity": 0.14 }
+          "points": [[0.482, 0.022], [0.650, 0.022]],
+          "pitch": 0.012,
+          "dash": 0.006,
+          "width": 0.0026,
+          "depth": 0.55,
+          "color_opacity": 0.24
         },
         {
+          "name": "glove_top_wrist_stitch",
+          "kind": "stitch",
           "region": "leather",
           "points": [[0.496, 0.145], [0.635, 0.145]],
-          "params": { "pitch_px": 12.0, "dash_px": 5.5, "width_px": 1.6, "dark_opacity": 0.28, "hi_opacity": 0.14 }
+          "pitch": 0.011,
+          "dash": 0.0055,
+          "width": 0.0026,
+          "depth": 0.55,
+          "color_opacity": 0.24
         },
         {
+          "name": "glove_top_side_stitch",
+          "kind": "stitch",
           "region": "leather",
-          "points": [[0.472, 0.188], [0.466, 0.240], [0.468, 0.355]],
-          "params": { "pitch_px": 12.0, "dash_px": 5.5, "width_px": 1.4, "dark_opacity": 0.24, "hi_opacity": 0.12 }
+          "smooth": true,
+          "points": [[0.474, 0.188], [0.468, 0.250], [0.470, 0.352]],
+          "pitch": 0.011,
+          "dash": 0.0055,
+          "width": 0.0024,
+          "depth": 0.50,
+          "color_opacity": 0.22
         },
         {
+          "name": "glove_top_wrist_fold",
+          "kind": "fold",
           "region": "leather",
-          "points": [[0.440, 0.446], [0.608, 0.446]],
-          "params": { "pitch_px": 13.0, "dash_px": 6.0, "width_px": 1.6, "dark_opacity": 0.28, "hi_opacity": 0.14 }
+          "points": [[0.492, 0.118], [0.568, 0.124], [0.632, 0.116]],
+          "width": 0.011,
+          "depth": -0.44,
+          "color_opacity": 0.16
         },
         {
+          "name": "glove_top_knuckle_crease",
+          "kind": "crease",
+          "region": "leather",
+          "smooth": true,
+          "points": [[0.478, 0.264], [0.560, 0.272], [0.652, 0.262]],
+          "width": 0.0045,
+          "depth": -0.46,
+          "color_opacity": 0.16
+        },
+        {
+          "name": "glove_palm_cuff_stitch",
+          "kind": "stitch",
+          "region": "leather",
+          "points": [[0.440, 0.448], [0.608, 0.448]],
+          "pitch": 0.012,
+          "dash": 0.006,
+          "width": 0.0026,
+          "depth": 0.55,
+          "color_opacity": 0.24
+        },
+        {
+          "name": "glove_palm_wrist_stitch",
+          "kind": "stitch",
           "region": "leather",
           "points": [[0.448, 0.568], [0.592, 0.568]],
-          "params": { "pitch_px": 12.0, "dash_px": 5.5, "width_px": 1.6, "dark_opacity": 0.28, "hi_opacity": 0.14 }
+          "pitch": 0.011,
+          "dash": 0.0055,
+          "width": 0.0026,
+          "depth": 0.55,
+          "color_opacity": 0.24
         },
         {
+          "name": "glove_palm_crease",
+          "kind": "fold",
           "region": "leather",
-          "points": [[0.432, 0.605], [0.422, 0.670], [0.425, 0.785]],
-          "params": { "pitch_px": 12.0, "dash_px": 5.5, "width_px": 1.4, "dark_opacity": 0.24, "hi_opacity": 0.12 }
+          "points": [[0.432, 0.674], [0.522, 0.664], [0.608, 0.676]],
+          "width": 0.010,
+          "depth": -0.42,
+          "color_opacity": 0.16
+        },
+        {
+          "name": "harness_front_edge",
+          "kind": "strap_edge",
+          "region": "leather",
+          "points": [
+            [0.844, 0.664], [0.858, 0.691], [0.782, 0.722], [0.808, 0.758],
+            [0.777, 0.786], [0.744, 0.744], [0.695, 0.740], [0.644, 0.717],
+            [0.656, 0.691], [0.689, 0.708], [0.733, 0.718]
+          ],
+          "width": 0.0042,
+          "depth": 0.52,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "harness_back_edge",
+          "kind": "strap_edge",
+          "region": "leather",
+          "points": [
+            [0.715, 0.518], [0.742, 0.547], [0.722, 0.576], [0.800, 0.638],
+            [0.774, 0.664], [0.678, 0.576], [0.616, 0.582], [0.609, 0.552],
+            [0.642, 0.543], [0.685, 0.550]
+          ],
+          "width": 0.0042,
+          "depth": 0.52,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "waist_belt_edge",
+          "kind": "strap_edge",
+          "region": "leather",
+          "points": [[0.141, 0.229], [0.152, 0.264], [0.020, 0.307], [0.010, 0.273]],
+          "width": 0.004,
+          "depth": 0.52,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "waist_belt_stitch",
+          "kind": "stitch",
+          "region": "leather",
+          "points": [[0.018, 0.289], [0.144, 0.247]],
+          "pitch": 0.011,
+          "dash": 0.0055,
+          "width": 0.0022,
+          "depth": 0.50,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "buckle_front_bezel",
+          "kind": "bezel",
+          "region": "metal",
+          "closed": false,
+          "points": [[0.011, 0.115], [0.044, 0.115], [0.044, 0.064], [0.011, 0.064]],
+          "width": 0.0040,
+          "depth": 0.65,
+          "color_opacity": 0.18
+        },
+        {
+          "name": "buckle_gem_bezel",
+          "kind": "groove",
+          "closed": false,
+          "points": [[0.011, 0.104], [0.029, 0.104], [0.011, 0.077]],
+          "width": 0.0026,
+          "depth": -0.58,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "buckle_back_bezel",
+          "kind": "bezel",
+          "region": "metal",
+          "closed": false,
+          "points": [[0.922, 0.580], [0.916, 0.612], [0.888, 0.628]],
+          "width": 0.0042,
+          "depth": 0.65,
+          "color_opacity": 0.18
         }
       ]
     },
@@ -398,7 +629,7 @@
         {
           "name": "trousers_main",
           "region": "cloth",
-          "params": { "flow_deg": 0.0, "contour_seams": false },
+          "params": { "flow_deg": 0.0 },
           "polygon": [
             [0.461, 0.016], [0.924, 0.016], [0.959, 0.021], [0.969, 0.037],
             [0.984, 0.066], [0.984, 0.869], [0.957, 0.904], [0.924, 0.914],
@@ -410,26 +641,81 @@
         {
           "name": "knee_pads",
           "region": "rubber",
-          "params": { "flow_deg": 0.0, "grain_size": 4.0, "contrast": 26.0, "opacity": 0.30, "edge_fade_px": 3.0 },
+          "smooth": true,
+          "curve_steps": 8,
+          "params": { "flow_deg": 0.0, "grain_size": 4.0, "contrast": 20.0, "opacity": 0.22, "edge_fade_px": 3.0 },
           "polygon": [
-            [0.595, 0.115], [0.775, 0.115], [0.795, 0.135], [0.795, 0.365],
-            [0.775, 0.385], [0.595, 0.385], [0.575, 0.365], [0.575, 0.135]
+            [0.610, 0.116], [0.760, 0.116], [0.794, 0.156], [0.794, 0.344],
+            [0.760, 0.384], [0.610, 0.384], [0.576, 0.344], [0.576, 0.156]
           ]
         },
         {
           "name": "trousers_cuff",
           "region": "cloth",
-          "params": { "flow_deg": 90.0, "contour_seams": false },
+          "params": { "flow_deg": 90.0 },
           "polygon": [
             [0.018, 0.881], [0.283, 0.881], [0.283, 0.977], [0.018, 0.977]
           ]
         }
       ],
-      "seam_lines": [
+      "features": [
         {
+          "name": "knee_pad_outer_bezel",
+          "kind": "panel_edge",
+          "rect": [0.582, 0.122, 0.788, 0.378],
+          "corner_radius": 0.032,
+          "width": 0.010,
+          "depth": 0.62,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "knee_pad_ribs",
+          "kind": "groove",
+          "region": "rubber",
+          "points": [[0.606, 0.212], [0.764, 0.212]],
+          "width": 0.008,
+          "depth": -0.55,
+          "color_opacity": 0.18
+        },
+        {
+          "name": "knee_pad_ribs_low",
+          "kind": "groove",
+          "region": "rubber",
+          "points": [[0.606, 0.288], [0.764, 0.288]],
+          "width": 0.008,
+          "depth": -0.55,
+          "color_opacity": 0.18
+        },
+        {
+          "name": "trousers_side_seam",
+          "kind": "stitch",
           "region": "cloth",
-          "points": [[0.030, 0.900], [0.270, 0.900]],
-          "params": { "pitch_px": 10.0, "dash_px": 5.0, "width_px": 1.5, "dark_opacity": 0.28, "hi_opacity": 0.14, "hi_rgb": [210, 232, 230] }
+          "points": [[0.460, 0.032], [0.460, 0.896]],
+          "pitch": 0.018,
+          "dash": 0.009,
+          "width": 0.004,
+          "depth": 0.45,
+          "color_opacity": 0.18
+        },
+        {
+          "name": "trousers_cuff_stitch",
+          "kind": "stitch",
+          "region": "cloth",
+          "points": [[0.030, 0.902], [0.270, 0.902]],
+          "pitch": 0.018,
+          "dash": 0.009,
+          "width": 0.0045,
+          "depth": 0.50,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "trousers_drape_fold",
+          "kind": "fold",
+          "region": "cloth",
+          "points": [[0.140, 0.465], [0.340, 0.480], [0.540, 0.462]],
+          "width": 0.018,
+          "depth": -0.35,
+          "color_opacity": 0.14
         }
       ]
     },
@@ -440,13 +726,16 @@
       "filter": "bilinear",
       "pad_uv": 0.010,
       "regions": [
-        { "id": 3, "name": "leather", "material": "leather", "params": { "grain_size": 4.8, "opacity": 0.34 } }
+        { "id": 3, "name": "leather", "material": "leather", "params": { "grain_size": 4.8, "opacity": 0.24 } },
+        { "id": 4, "name": "metal", "material": "metal" }
       ],
       "shapes": [
         {
           "name": "cap_top",
           "region": "leather",
-          "params": { "flow_deg": 0.0, "contour_seams": false },
+          "smooth": true,
+          "curve_steps": 6,
+          "params": { "flow_deg": 0.0 },
           "polygon": [
             [0.025, 0.119], [0.051, 0.121], [0.113, 0.186], [0.283, 0.318],
             [0.406, 0.367], [0.525, 0.369], [0.529, 0.541], [0.438, 0.570],
@@ -457,7 +746,9 @@
         {
           "name": "cap_back",
           "region": "leather",
-          "params": { "flow_deg": 10.0, "contour_seams": false },
+          "smooth": true,
+          "curve_steps": 5,
+          "params": { "flow_deg": 10.0 },
           "polygon": [
             [0.361, 0.018], [0.971, 0.021], [0.939, 0.131], [0.852, 0.260],
             [0.852, 0.385], [0.777, 0.387], [0.760, 0.305], [0.668, 0.250],
@@ -468,7 +759,7 @@
         {
           "name": "cap_strap_front",
           "region": "leather",
-          "params": { "flow_deg": 90.0, "contour_seams": false },
+          "params": { "flow_deg": 90.0 },
           "polygon": [
             [0.506, 0.395], [0.533, 0.395], [0.533, 0.520], [0.506, 0.520]
           ]
@@ -476,27 +767,76 @@
         {
           "name": "cap_ear_flap",
           "region": "leather",
-          "params": { "flow_deg": 90.0, "contour_seams": false },
+          "params": { "flow_deg": 90.0 },
           "polygon": [
             [0.898, 0.262], [0.973, 0.271], [0.982, 0.412], [0.885, 0.408]
           ]
+        },
+        {
+          "name": "cap_rivet_top_l",
+          "region": "metal",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.478, 0.376], [0.494, 0.384], [0.498, 0.400], [0.490, 0.414],
+            [0.474, 0.416], [0.460, 0.406], [0.458, 0.390], [0.466, 0.378]
+          ]
+        },
+        {
+          "name": "cap_rivet_top_r",
+          "region": "metal",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.478, 0.498], [0.494, 0.506], [0.498, 0.522], [0.490, 0.536],
+            [0.474, 0.538], [0.460, 0.528], [0.458, 0.512], [0.466, 0.500]
+          ]
         }
       ],
-      "seam_lines": [
+      "features": [
         {
+          "name": "cap_crown_stitch_top",
+          "kind": "stitch",
           "region": "leather",
-          "points": [[0.045, 0.155], [0.275, 0.340], [0.495, 0.395]],
-          "params": { "pitch_px": 10.0, "dash_px": 4.8, "width_px": 1.3, "dark_opacity": 0.26, "hi_opacity": 0.12 }
+          "smooth": true,
+          "points": [[0.045, 0.160], [0.275, 0.340], [0.492, 0.395]],
+          "pitch": 0.032,
+          "dash": 0.016,
+          "width": 0.008,
+          "depth": 0.55,
+          "color_opacity": 0.24
         },
         {
+          "name": "cap_crown_stitch_bot",
+          "kind": "stitch",
           "region": "leather",
-          "points": [[0.045, 0.740], [0.295, 0.630], [0.495, 0.520]],
-          "params": { "pitch_px": 10.0, "dash_px": 4.8, "width_px": 1.3, "dark_opacity": 0.26, "hi_opacity": 0.12 }
+          "smooth": true,
+          "points": [[0.045, 0.735], [0.295, 0.625], [0.492, 0.518]],
+          "pitch": 0.032,
+          "dash": 0.016,
+          "width": 0.008,
+          "depth": 0.55,
+          "color_opacity": 0.24
         },
         {
+          "name": "cap_back_stitch",
+          "kind": "stitch",
           "region": "leather",
-          "points": [[0.295, 0.040], [0.940, 0.042]],
-          "params": { "pitch_px": 10.0, "dash_px": 4.8, "width_px": 1.3, "dark_opacity": 0.24, "hi_opacity": 0.12 }
+          "points": [[0.295, 0.044], [0.940, 0.046]],
+          "pitch": 0.034,
+          "dash": 0.016,
+          "width": 0.008,
+          "depth": 0.55,
+          "color_opacity": 0.24
+        },
+        {
+          "name": "cap_ear_flap_edge",
+          "kind": "strap_edge",
+          "region": "leather",
+          "points": [[0.902, 0.270], [0.968, 0.278], [0.974, 0.402], [0.892, 0.400]],
+          "width": 0.012,
+          "depth": 0.52,
+          "color_opacity": 0.20
         }
       ]
     }

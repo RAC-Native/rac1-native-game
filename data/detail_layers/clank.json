@@ -2,69 +2,81 @@
   "name": "Clank Detail Layers",
   "game": "rac1",
   "character": "clank",
-  "description": "Data-only detail layers and material regions for Clank on Ratchet's back (moby class 601, texture 74fb09cd39135adc) and full/playable Clank (moby classes 10 and 87, texture 368f0441571e098a). Both share the same UV layout.",
+  "description": "Data-only detail layers, smooth curved region masks, and crisp vector drawn features for Clank on Ratchet's back (moby class 601, texture 74fb09cd39135adc) and full/playable Clank (moby classes 10 and 87, texture 368f0441571e098a). Plain metal stays 100% original upscaled colour with stain-free polished-metal shading; chest seam/tabs, chest and back rivets, vent louvers and bezels, back hex dial, hand plate bolt and rivets, ear/shoulder/joint bolts, and foot seams live in the drawn-feature height channel and thin shading.",
   "materials": {
-    "brushed_metal": {
-      "generator": "metal",
-      "params": {
-        "brush_length": 28.0,
-        "brush_width": 2.4,
-        "contrast": 26.0,
-        "opacity": 0.26,
-        "scratches": 4,
-        "scratch_opacity": 0.08,
-        "edge_fade_px": 4.0
+    "chrome_metal": {
+      "generator": "polished_metal",
+      "shader": {
+        "roughness": 0.18,
+        "specular": 1.55,
+        "f0": 0.04,
+        "metallic": 0.94,
+        "env_strength": 1.35,
+        "normal_strength": 0.0,
+        "height_strength": 1.15
       }
     },
     "painted_trim": {
       "generator": "painted_metal",
       "params": {
-        "speckle_size": 3.8,
-        "macro_variation": 0.14,
-        "contrast": 16.0,
-        "opacity": 0.20,
+        "speckle_size": 4.0,
+        "macro_variation": 0.08,
+        "contrast": 10.0,
+        "opacity": 0.08,
         "edge_fade_px": 4.0
+      },
+      "shader": {
+        "roughness": 0.46,
+        "specular": 0.85,
+        "f0": 0.05,
+        "metallic": 0.30,
+        "env_strength": 0.38,
+        "normal_strength": 0.0,
+        "height_strength": 1.15
       }
     },
     "glass_eye": {
       "generator": "gloss",
       "shader": {
-        "roughness": 0.10,
-        "specular": 1.60,
-        "f0": 0.075,
+        "roughness": 0.08,
+        "specular": 1.80,
+        "f0": 0.085,
         "metallic": 0.0,
-        "env_strength": 0.65,
-        "normal_strength": 0.0
+        "env_strength": 0.95,
+        "normal_strength": 0.0,
+        "height_strength": 0.80
       }
     },
     "rubber_joint": {
       "generator": "rubber",
       "params": {
         "grain_size": 4.2,
-        "contrast": 22.0,
-        "opacity": 0.24,
-        "tread_period": 12.0,
-        "tread_opacity": 0.18,
+        "contrast": 14.0,
+        "opacity": 0.12,
+        "tread_period": 0.0,
+        "tread_opacity": 0.0,
         "edge_fade_px": 3.0
       },
       "shader": {
-        "roughness": 0.76,
-        "specular": 0.16,
+        "roughness": 0.78,
+        "specular": 0.14,
         "f0": 0.035,
         "metallic": 0.0,
         "env_strength": 0.04,
-        "normal_strength": 0.08
+        "normal_strength": 0.06,
+        "height_strength": 0.90
       }
     },
     "antenna_light": {
       "generator": "gloss",
       "shader": {
-        "roughness": 0.12,
-        "specular": 1.50,
+        "roughness": 0.10,
+        "specular": 1.70,
         "f0": 0.08,
         "metallic": 0.0,
-        "env_strength": 0.50,
-        "normal_strength": 0.0
+        "env_strength": 0.75,
+        "normal_strength": 0.0,
+        "height_strength": 0.0
       }
     }
   },
@@ -76,7 +88,7 @@
       "filter": "bilinear",
       "pad_uv": 0.005,
       "regions": [
-        { "id": 1, "name": "brushed_metal", "material": "brushed_metal" },
+        { "id": 1, "name": "chrome_metal", "material": "chrome_metal" },
         { "id": 2, "name": "painted_trim", "material": "painted_trim" },
         { "id": 3, "name": "glass_eye", "material": "glass_eye" },
         { "id": 4, "name": "rubber_joint", "material": "rubber_joint" },
@@ -85,104 +97,306 @@
       "shapes": [
         {
           "name": "head_dome",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 0.0 },
-          "polygon": [[0.006, 0.008], [0.478, 0.008], [0.478, 0.430], [0.006, 0.430]]
+          "region": "chrome_metal",
+          "polygon": [
+            [0.006, 0.068], [0.200, 0.008], [0.335, 0.008], [0.478, 0.068],
+            [0.478, 0.428], [0.006, 0.428]
+          ]
         },
         {
           "name": "head_socket_bezel",
           "region": "painted_trim",
+          "smooth": true,
+          "curve_steps": 8,
           "polygon": [
-            [0.352, 0.138], [0.440, 0.138], [0.460, 0.205],
-            [0.440, 0.272], [0.352, 0.272], [0.335, 0.205]
+            [0.398, 0.136], [0.442, 0.156], [0.456, 0.205],
+            [0.442, 0.256], [0.398, 0.274], [0.354, 0.256],
+            [0.340, 0.205], [0.354, 0.156]
+          ]
+        },
+        {
+          "name": "antenna_bulb",
+          "region": "antenna_light",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.627, 0.134], [0.644, 0.142], [0.648, 0.155], [0.644, 0.168],
+            [0.627, 0.175], [0.610, 0.168], [0.606, 0.155], [0.610, 0.142]
           ]
         },
         {
           "name": "mouth_and_brow_trim",
           "region": "painted_trim",
-          "polygon": [[0.488, 0.130], [0.710, 0.130], [0.710, 0.295], [0.488, 0.295]]
+          "smooth": true,
+          "curve_steps": 6,
+          "polygon": [
+            [0.494, 0.204], [0.600, 0.200], [0.700, 0.206],
+            [0.696, 0.268], [0.598, 0.274], [0.498, 0.266]
+          ]
         },
         {
           "name": "neck_rubber_joint",
           "region": "rubber_joint",
           "params": { "flow_deg": 0.0 },
-          "polygon": [[0.488, 0.296], [0.710, 0.296], [0.710, 0.365], [0.488, 0.365]]
+          "polygon": [[0.486, 0.298], [0.672, 0.298], [0.672, 0.360], [0.486, 0.360]]
         },
         {
-          "name": "eyelids_trim",
+          "name": "upper_eyelid_trim",
           "region": "painted_trim",
-          "polygon": [[0.720, 0.178], [0.832, 0.178], [0.832, 0.195], [0.868, 0.195], [0.868, 0.274], [0.832, 0.274], [0.832, 0.345], [0.720, 0.345]]
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.734, 0.244], [0.762, 0.194], [0.808, 0.180],
+            [0.852, 0.202], [0.864, 0.258], [0.800, 0.252]
+          ]
         },
         {
-          "name": "forehead_panel_trim",
+          "name": "lower_eyelid_trim",
           "region": "painted_trim",
-          "polygon": [[0.832, 0.274], [0.972, 0.274], [0.972, 0.525], [0.832, 0.525]]
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.728, 0.256], [0.794, 0.270], [0.854, 0.288],
+            [0.836, 0.332], [0.780, 0.342], [0.736, 0.312]
+          ]
         },
         {
-          "name": "back_vent_louvers",
+          "name": "forehead_crest_trim",
           "region": "painted_trim",
-          "polygon": [[0.790, 0.004], [0.922, 0.004], [0.922, 0.178], [0.790, 0.178]]
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.896, 0.270], [0.954, 0.308], [0.976, 0.402],
+            [0.954, 0.496], [0.896, 0.526], [0.850, 0.492],
+            [0.830, 0.402], [0.852, 0.308]
+          ]
+        },
+        {
+          "name": "chest_vent_louvers",
+          "region": "painted_trim",
+          "polygon": [[0.790, 0.004], [0.840, 0.004], [0.840, 0.146], [0.790, 0.146]]
+        },
+        {
+          "name": "top_crest_and_vents",
+          "region": "painted_trim",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.842, 0.006], [0.920, 0.006], [0.936, 0.095],
+            [0.920, 0.188], [0.856, 0.188], [0.842, 0.148]
+          ]
         },
         {
           "name": "antenna_stalk",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 90.0 },
-          "polygon": [[0.942, 0.088], [0.985, 0.088], [0.985, 0.192], [0.942, 0.192]]
+          "region": "chrome_metal",
+          "polygon": [[0.946, 0.088], [0.984, 0.088], [0.984, 0.192], [0.946, 0.192]]
         },
         {
           "name": "antenna_bulb_top",
           "region": "antenna_light",
-          "polygon": [[0.922, 0.004], [0.996, 0.004], [0.996, 0.084], [0.922, 0.084]]
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.962, 0.006], [0.992, 0.022], [0.996, 0.048],
+            [0.986, 0.076], [0.962, 0.084], [0.934, 0.072],
+            [0.926, 0.046], [0.936, 0.018]
+          ]
         },
         {
-          "name": "antenna_bulb_base",
-          "region": "antenna_light",
-          "polygon": [[0.924, 0.194], [0.994, 0.194], [0.994, 0.274], [0.924, 0.274]]
+          "name": "joint_collar_ring",
+          "region": "chrome_metal",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.960, 0.194], [0.988, 0.212], [0.992, 0.238],
+            [0.980, 0.264], [0.960, 0.270], [0.934, 0.260],
+            [0.926, 0.234], [0.936, 0.206]
+          ]
         },
         {
-          "name": "jaw_and_collar",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 0.0 },
-          "polygon": [[0.352, 0.440], [0.665, 0.440], [0.665, 0.502], [0.352, 0.502]]
+          "name": "front_chest_shell",
+          "region": "chrome_metal",
+          "polygon": [[0.354, 0.440], [0.664, 0.440], [0.664, 0.562], [0.354, 0.562]]
         },
         {
-          "name": "pelvis_and_limbs_silver",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 90.0 },
-          "polygon": [[0.185, 0.502], [0.785, 0.502], [0.785, 0.760], [0.185, 0.760]]
+          "name": "pelvis_and_limbs_chrome",
+          "region": "chrome_metal",
+          "polygon": [[0.185, 0.498], [0.785, 0.498], [0.785, 0.768], [0.185, 0.768]]
         },
         {
           "name": "side_arms_and_ears",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 90.0 },
-          "polygon": [[0.822, 0.525], [0.998, 0.525], [0.998, 0.745], [0.822, 0.745]]
+          "region": "chrome_metal",
+          "polygon": [[0.822, 0.526], [0.996, 0.526], [0.996, 0.744], [0.822, 0.744]]
         },
         {
           "name": "glass_eye_lens",
           "region": "glass_eye",
+          "smooth": true,
+          "curve_steps": 10,
           "polygon": [
-            [0.032, 0.838], [0.102, 0.838], [0.132, 0.880], [0.132, 0.942],
-            [0.100, 0.985], [0.034, 0.985], [0.005, 0.942], [0.005, 0.880]
+            [0.068, 0.838], [0.106, 0.854], [0.130, 0.888], [0.130, 0.936],
+            [0.104, 0.972], [0.068, 0.986], [0.032, 0.972], [0.008, 0.936],
+            [0.008, 0.888], [0.032, 0.854]
           ]
         },
         {
-          "name": "torso_front_back_panels",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 0.0 },
+          "name": "torso_front_back_chrome",
+          "region": "chrome_metal",
           "polygon": [
-            [0.135, 0.760], [0.742, 0.760], [0.742, 0.960], [0.558, 0.960],
-            [0.558, 0.992], [0.135, 0.992]
+            [0.142, 0.762], [0.742, 0.762], [0.742, 0.960], [0.558, 0.960],
+            [0.558, 0.992], [0.142, 0.992]
+          ]
+        },
+        {
+          "name": "chest_vent_recess",
+          "region": "painted_trim",
+          "polygon": [
+            [0.228, 0.818], [0.342, 0.818], [0.354, 0.946], [0.218, 0.946]
+          ]
+        },
+        {
+          "name": "back_hex_emblem",
+          "region": "painted_trim",
+          "polygon": [
+            [0.476, 0.806], [0.528, 0.836], [0.528, 0.910],
+            [0.476, 0.940], [0.424, 0.910], [0.424, 0.836]
           ]
         },
         {
           "name": "waist_band_trim",
           "region": "painted_trim",
-          "polygon": [[0.558, 0.960], [0.788, 0.960], [0.788, 0.994], [0.558, 0.994]]
+          "polygon": [[0.562, 0.962], [0.786, 0.962], [0.786, 0.992], [0.562, 0.992]]
         },
         {
           "name": "side_cavity_trim",
           "region": "painted_trim",
-          "polygon": [[0.742, 0.760], [0.845, 0.760], [0.845, 0.960], [0.742, 0.960]]
+          "polygon": [[0.744, 0.766], [0.844, 0.766], [0.844, 0.958], [0.744, 0.958]]
+        }
+      ],
+      "features": [
+        {
+          "name": "eye_socket_outer_bezel",
+          "kind": "bezel",
+          "center": [0.398, 0.205],
+          "radii": [0.048, 0.062],
+          "width": 0.007,
+          "depth": 0.65,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "joint_collar_bezel",
+          "kind": "bezel",
+          "center": [0.959, 0.229],
+          "radius": 0.024,
+          "width": 0.005,
+          "depth": 0.72,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "forehead_crest_rib_top",
+          "kind": "groove",
+          "points": [[0.852, 0.355], [0.948, 0.355]],
+          "width": 0.0045,
+          "depth": -0.62,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "forehead_crest_rib_mid",
+          "kind": "groove",
+          "points": [[0.844, 0.402], [0.956, 0.402]],
+          "width": 0.0045,
+          "depth": -0.62,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "forehead_crest_rib_bot",
+          "kind": "groove",
+          "points": [[0.852, 0.449], [0.948, 0.449]],
+          "width": 0.0045,
+          "depth": -0.62,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "chest_upper_tab_seam",
+          "kind": "groove",
+          "points": [
+            [0.464, 0.435], [0.464, 0.478], [0.446, 0.483],
+            [0.446, 0.525], [0.465, 0.530], [0.465, 0.558]
+          ],
+          "width": 0.0044,
+          "depth": -0.74,
+          "color_opacity": 0.28,
+          "hi_opacity": 0.16
+        },
+        {
+          "name": "chest_three_rivets",
+          "kind": "rivet",
+          "positions": [[0.459, 0.504], [0.456, 0.556]],
+          "radius": 0.0095,
+          "depth": 0.88,
+          "color_opacity": 0.24,
+          "hi_opacity": 0.22
+        },
+        {
+          "name": "chest_vent_louver_top",
+          "kind": "groove",
+          "points": [[0.803, 0.008], [0.803, 0.138]],
+          "width": 0.0042,
+          "depth": -0.68,
+          "color_opacity": 0.26
+        },
+        {
+          "name": "chest_vent_louver_bot",
+          "kind": "groove",
+          "points": [[0.824, 0.008], [0.824, 0.138]],
+          "width": 0.0042,
+          "depth": -0.68,
+          "color_opacity": 0.26
+        },
+        {
+          "name": "chest_vent_outer_bezel",
+          "kind": "panel_edge",
+          "points": [[0.214, 0.786], [0.354, 0.786], [0.372, 0.966], [0.194, 0.966]],
+          "width": 0.005,
+          "depth": 0.58,
+          "color_opacity": 0.18
+        },
+        {
+          "name": "chest_vent_inner_lip",
+          "kind": "panel_edge",
+          "points": [[0.228, 0.818], [0.342, 0.818], [0.354, 0.946], [0.218, 0.946]],
+          "width": 0.0045,
+          "depth": -0.64,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "back_plate_edge",
+          "kind": "panel_edge",
+          "points": [[0.402, 0.782], [0.558, 0.782], [0.538, 0.974], [0.422, 0.974]],
+          "width": 0.005,
+          "depth": 0.52,
+          "color_opacity": 0.16
+        },
+        {
+          "name": "back_hex_bezel",
+          "kind": "bezel",
+          "points": [
+            [0.476, 0.806], [0.528, 0.836], [0.528, 0.910],
+            [0.476, 0.940], [0.424, 0.910], [0.424, 0.836]
+          ],
+          "width": 0.007,
+          "depth": 0.80,
+          "inner_depth": -0.35,
+          "color_opacity": 0.24
+        },
+        {
+          "name": "back_hex_center_screw",
+          "kind": "screw",
+          "pos": [0.476, 0.873],
+          "radius": 0.026,
+          "slot_deg": 28.0,
+          "depth": 0.85,
+          "color_opacity": 0.28
         }
       ]
     },
@@ -193,7 +407,7 @@
       "filter": "bilinear",
       "pad_uv": 0.005,
       "regions": [
-        { "id": 1, "name": "brushed_metal", "material": "brushed_metal" },
+        { "id": 1, "name": "chrome_metal", "material": "chrome_metal" },
         { "id": 2, "name": "painted_trim", "material": "painted_trim" },
         { "id": 3, "name": "glass_eye", "material": "glass_eye" },
         { "id": 4, "name": "rubber_joint", "material": "rubber_joint" },
@@ -201,65 +415,145 @@
       ],
       "shapes": [
         {
+          "name": "joint_slotted_bolts",
+          "region": "chrome_metal",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.043, 0.013], [0.062, 0.020], [0.068, 0.040], [0.062, 0.059],
+            [0.043, 0.066], [0.023, 0.059], [0.017, 0.040], [0.023, 0.020]
+          ]
+        },
+        {
           "name": "head_dome",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 0.0 },
-          "polygon": [[0.006, 0.008], [0.494, 0.008], [0.494, 0.430], [0.006, 0.430]]
+          "region": "chrome_metal",
+          "polygon": [
+            [0.006, 0.068], [0.200, 0.008], [0.335, 0.008], [0.486, 0.012],
+            [0.486, 0.064], [0.478, 0.068], [0.478, 0.428], [0.006, 0.428]
+          ]
         },
         {
           "name": "head_socket_bezel",
           "region": "painted_trim",
+          "smooth": true,
+          "curve_steps": 8,
           "polygon": [
-            [0.352, 0.138], [0.440, 0.138], [0.460, 0.205],
-            [0.440, 0.272], [0.352, 0.272], [0.335, 0.205]
+            [0.398, 0.136], [0.442, 0.156], [0.456, 0.205],
+            [0.442, 0.256], [0.398, 0.274], [0.354, 0.256],
+            [0.340, 0.205], [0.354, 0.156]
           ]
         },
         {
-          "name": "upper_back_and_trim",
+          "name": "torso_arm_cavity_surround",
           "region": "painted_trim",
-          "polygon": [[0.495, 0.006], [0.718, 0.006], [0.718, 0.305], [0.495, 0.305]]
+          "polygon": [
+            [0.486, 0.008], [0.714, 0.008], [0.714, 0.298], [0.486, 0.298]
+          ]
+        },
+        {
+          "name": "antenna_bulb",
+          "region": "antenna_light",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.627, 0.134], [0.644, 0.142], [0.648, 0.155], [0.644, 0.168],
+            [0.627, 0.175], [0.610, 0.168], [0.606, 0.155], [0.610, 0.142]
+          ]
+        },
+        {
+          "name": "neck_rubber_small",
+          "region": "rubber_joint",
+          "polygon": [[0.486, 0.304], [0.528, 0.304], [0.528, 0.342], [0.486, 0.342]]
         },
         {
           "name": "mouth_and_chin_trim",
           "region": "painted_trim",
-          "polygon": [[0.494, 0.305], [0.659, 0.305], [0.659, 0.435], [0.494, 0.435]]
+          "polygon": [[0.478, 0.348], [0.625, 0.348], [0.625, 0.432], [0.478, 0.432]]
         },
         {
           "name": "rubber_arm_tubes",
           "region": "rubber_joint",
           "params": { "flow_deg": 90.0 },
-          "polygon": [[0.719, 0.004], [0.842, 0.004], [0.842, 0.195], [0.719, 0.195]]
+          "polygon": [[0.715, 0.004], [0.790, 0.004], [0.790, 0.190], [0.715, 0.190]]
         },
         {
-          "name": "eyelids_trim",
+          "name": "chest_vent_louvers",
           "region": "painted_trim",
-          "polygon": [[0.720, 0.196], [0.838, 0.196], [0.838, 0.342], [0.720, 0.342]]
+          "polygon": [[0.792, 0.004], [0.840, 0.004], [0.840, 0.146], [0.792, 0.146]]
         },
         {
-          "name": "back_vent_louvers",
+          "name": "upper_eyelid_trim",
           "region": "painted_trim",
-          "polygon": [[0.843, 0.008], [0.922, 0.008], [0.922, 0.195], [0.843, 0.195]]
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.732, 0.244], [0.762, 0.192], [0.808, 0.178],
+            [0.854, 0.200], [0.866, 0.262], [0.798, 0.252]
+          ]
         },
         {
-          "name": "forehead_panel_trim",
+          "name": "lower_eyelid_trim",
           "region": "painted_trim",
-          "polygon": [[0.838, 0.272], [0.972, 0.272], [0.972, 0.525], [0.838, 0.525]]
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.722, 0.244], [0.794, 0.264], [0.858, 0.288],
+            [0.836, 0.336], [0.778, 0.346], [0.726, 0.314]
+          ]
+        },
+        {
+          "name": "top_crest_vents",
+          "region": "painted_trim",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.892, 0.008], [0.928, 0.048], [0.936, 0.104],
+            [0.922, 0.184], [0.888, 0.192], [0.856, 0.172],
+            [0.850, 0.100], [0.862, 0.036]
+          ]
+        },
+        {
+          "name": "crest_side_trim",
+          "region": "painted_trim",
+          "polygon": [[0.868, 0.194], [0.922, 0.194], [0.922, 0.266], [0.868, 0.266]]
+        },
+        {
+          "name": "forehead_crest_trim",
+          "region": "painted_trim",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.904, 0.270], [0.956, 0.308], [0.976, 0.404],
+            [0.952, 0.498], [0.900, 0.526], [0.852, 0.492],
+            [0.834, 0.402], [0.856, 0.306]
+          ]
         },
         {
           "name": "antenna_stalk",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 90.0 },
-          "polygon": [[0.942, 0.088], [0.985, 0.088], [0.985, 0.192], [0.942, 0.192]]
+          "region": "chrome_metal",
+          "polygon": [[0.946, 0.088], [0.984, 0.088], [0.984, 0.192], [0.946, 0.192]]
         },
         {
           "name": "antenna_bulb_top",
           "region": "antenna_light",
-          "polygon": [[0.922, 0.004], [0.996, 0.004], [0.996, 0.084], [0.922, 0.084]]
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.962, 0.006], [0.992, 0.022], [0.996, 0.048],
+            [0.986, 0.076], [0.962, 0.084], [0.934, 0.072],
+            [0.926, 0.046], [0.936, 0.018]
+          ]
         },
         {
-          "name": "antenna_bulb_base",
-          "region": "antenna_light",
-          "polygon": [[0.870, 0.194], [0.994, 0.194], [0.994, 0.270], [0.870, 0.270]]
+          "name": "joint_collar_ring",
+          "region": "chrome_metal",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.960, 0.194], [0.988, 0.212], [0.992, 0.238],
+            [0.978, 0.264], [0.958, 0.268], [0.934, 0.258],
+            [0.926, 0.232], [0.936, 0.206]
+          ]
         },
         {
           "name": "rubber_leg_tubes",
@@ -268,57 +562,289 @@
           "polygon": [[0.782, 0.344], [0.836, 0.344], [0.836, 0.748], [0.782, 0.748]]
         },
         {
-          "name": "jaw_and_collar",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 0.0 },
-          "polygon": [[0.006, 0.435], [0.658, 0.435], [0.658, 0.562], [0.006, 0.562]]
+          "name": "front_back_torso_shell",
+          "region": "chrome_metal",
+          "polygon": [[0.004, 0.435], [0.658, 0.435], [0.658, 0.564], [0.004, 0.564]]
         },
         {
           "name": "side_panel_inner",
           "region": "painted_trim",
-          "polygon": [[0.659, 0.310], [0.780, 0.310], [0.780, 0.542], [0.659, 0.542]]
+          "polygon": [[0.622, 0.302], [0.780, 0.302], [0.780, 0.542], [0.622, 0.542]]
         },
         {
-          "name": "hands_feet_and_limbs_silver",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 90.0 },
+          "name": "hands_feet_and_limbs_chrome",
+          "region": "chrome_metal",
           "polygon": [
-            [0.012, 0.562], [0.780, 0.562], [0.780, 0.748], [0.746, 0.748],
+            [0.012, 0.564], [0.780, 0.564], [0.780, 0.748], [0.746, 0.748],
             [0.746, 0.760], [0.232, 0.760], [0.232, 0.812], [0.012, 0.812]
           ]
         },
         {
           "name": "side_arms_and_ears",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 90.0 },
-          "polygon": [[0.838, 0.526], [0.998, 0.526], [0.998, 0.745], [0.838, 0.745]]
+          "region": "chrome_metal",
+          "polygon": [[0.838, 0.526], [0.996, 0.526], [0.996, 0.744], [0.838, 0.744]]
         },
         {
           "name": "glass_eye_lens",
           "region": "glass_eye",
+          "smooth": true,
+          "curve_steps": 10,
           "polygon": [
-            [0.032, 0.822], [0.102, 0.822], [0.130, 0.865], [0.130, 0.925],
-            [0.100, 0.968], [0.034, 0.968], [0.006, 0.925], [0.006, 0.865]
+            [0.068, 0.822], [0.104, 0.836], [0.128, 0.870], [0.128, 0.920],
+            [0.102, 0.954], [0.068, 0.968], [0.034, 0.954], [0.010, 0.920],
+            [0.010, 0.870], [0.034, 0.836]
           ]
         },
         {
-          "name": "torso_front_back_panels",
-          "region": "brushed_metal",
-          "params": { "flow_deg": 0.0 },
+          "name": "torso_front_back_chrome",
+          "region": "chrome_metal",
           "polygon": [
-            [0.232, 0.760], [0.746, 0.760], [0.746, 0.960], [0.558, 0.960],
-            [0.558, 0.994], [0.132, 0.994], [0.132, 0.812], [0.232, 0.812]
+            [0.180, 0.760], [0.746, 0.760], [0.746, 0.960], [0.558, 0.960],
+            [0.558, 0.994], [0.132, 0.994], [0.132, 0.812], [0.180, 0.812]
+          ]
+        },
+        {
+          "name": "chest_vent_recess",
+          "region": "painted_trim",
+          "polygon": [
+            [0.232, 0.798], [0.340, 0.798], [0.358, 0.950], [0.214, 0.950]
+          ]
+        },
+        {
+          "name": "back_hex_emblem",
+          "region": "painted_trim",
+          "polygon": [
+            [0.476, 0.806], [0.528, 0.836], [0.528, 0.910],
+            [0.476, 0.940], [0.424, 0.910], [0.424, 0.836]
+          ]
+        },
+        {
+          "name": "torso_side_cavity",
+          "region": "painted_trim",
+          "smooth": true,
+          "curve_steps": 6,
+          "polygon": [
+            [0.658, 0.798], [0.714, 0.822], [0.728, 0.946],
+            [0.658, 0.954], [0.592, 0.946], [0.606, 0.822]
           ]
         },
         {
           "name": "waist_band_trim",
           "region": "painted_trim",
-          "polygon": [[0.558, 0.960], [0.746, 0.960], [0.746, 0.994], [0.558, 0.994]]
+          "polygon": [[0.558, 0.962], [0.748, 0.962], [0.748, 0.994], [0.558, 0.994]]
         },
         {
           "name": "side_cavity_and_bolts_trim",
           "region": "painted_trim",
-          "polygon": [[0.746, 0.748], [0.992, 0.748], [0.992, 0.994], [0.746, 0.994]]
+          "polygon": [[0.748, 0.748], [0.992, 0.748], [0.992, 0.994], [0.748, 0.994]]
+        },
+        {
+          "name": "shoulder_joint_ring",
+          "region": "chrome_metal",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.948, 0.748], [0.970, 0.758], [0.976, 0.782], [0.970, 0.806],
+            [0.948, 0.816], [0.926, 0.806], [0.920, 0.782], [0.926, 0.758]
+          ]
+        },
+        {
+          "name": "shoulder_hex_collar",
+          "region": "chrome_metal",
+          "smooth": true,
+          "curve_steps": 6,
+          "polygon": [
+            [0.821, 0.918], [0.854, 0.935], [0.854, 0.972],
+            [0.821, 0.990], [0.786, 0.972], [0.786, 0.935]
+          ]
+        },
+        {
+          "name": "shoulder_plate_cap",
+          "region": "chrome_metal",
+          "smooth": true,
+          "curve_steps": 8,
+          "polygon": [
+            [0.915, 0.888], [0.950, 0.904], [0.962, 0.939], [0.950, 0.974],
+            [0.915, 0.990], [0.880, 0.974], [0.868, 0.939], [0.880, 0.904]
+          ]
+        }
+      ],
+      "features": [
+        {
+          "name": "joint_bolt_screw",
+          "kind": "screw",
+          "pos": [0.0425, 0.0395],
+          "radius": 0.019,
+          "slot_deg": 45.0,
+          "depth": 0.88,
+          "color_opacity": 0.28
+        },
+        {
+          "name": "eye_socket_outer_bezel",
+          "kind": "bezel",
+          "center": [0.398, 0.205],
+          "radii": [0.048, 0.062],
+          "width": 0.007,
+          "depth": 0.65,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "joint_collar_bezel",
+          "kind": "bezel",
+          "center": [0.959, 0.229],
+          "radius": 0.024,
+          "width": 0.005,
+          "depth": 0.72,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "forehead_crest_rib_top",
+          "kind": "groove",
+          "points": [[0.858, 0.355], [0.952, 0.355]],
+          "width": 0.0045,
+          "depth": -0.62,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "forehead_crest_rib_mid",
+          "kind": "groove",
+          "points": [[0.848, 0.402], [0.960, 0.402]],
+          "width": 0.0045,
+          "depth": -0.62,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "forehead_crest_rib_bot",
+          "kind": "groove",
+          "points": [[0.858, 0.449], [0.952, 0.449]],
+          "width": 0.0045,
+          "depth": -0.62,
+          "color_opacity": 0.20
+        },
+        {
+          "name": "chest_upper_tab_seam",
+          "kind": "groove",
+          "points": [
+            [0.464, 0.435], [0.464, 0.478], [0.446, 0.483],
+            [0.446, 0.525], [0.465, 0.530], [0.465, 0.558]
+          ],
+          "width": 0.0044,
+          "depth": -0.74,
+          "color_opacity": 0.28,
+          "hi_opacity": 0.16
+        },
+        {
+          "name": "chest_three_rivets",
+          "kind": "rivet",
+          "positions": [[0.459, 0.504], [0.456, 0.562]],
+          "radius": 0.0095,
+          "depth": 0.88,
+          "color_opacity": 0.24,
+          "hi_opacity": 0.22
+        },
+        {
+          "name": "back_side_rivets",
+          "kind": "rivet",
+          "positions": [[0.1654, 0.481], [0.2007, 0.481]],
+          "radius": 0.0080,
+          "depth": 0.86,
+          "color_opacity": 0.24,
+          "hi_opacity": 0.22
+        },
+        {
+          "name": "back_side_seam",
+          "kind": "groove",
+          "points": [[0.176, 0.438], [0.176, 0.514]],
+          "width": 0.0038,
+          "depth": -0.62,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "chest_vent_louver_top",
+          "kind": "groove",
+          "points": [[0.803, 0.008], [0.803, 0.138]],
+          "width": 0.0042,
+          "depth": -0.68,
+          "color_opacity": 0.26
+        },
+        {
+          "name": "chest_vent_louver_bot",
+          "kind": "groove",
+          "points": [[0.824, 0.008], [0.824, 0.138]],
+          "width": 0.0042,
+          "depth": -0.68,
+          "color_opacity": 0.26
+        },
+        {
+          "name": "chest_vent_outer_bezel",
+          "kind": "panel_edge",
+          "points": [[0.218, 0.782], [0.354, 0.782], [0.374, 0.968], [0.196, 0.968]],
+          "width": 0.005,
+          "depth": 0.58,
+          "color_opacity": 0.18
+        },
+        {
+          "name": "chest_vent_inner_lip",
+          "kind": "panel_edge",
+          "points": [[0.232, 0.798], [0.340, 0.798], [0.358, 0.950], [0.214, 0.950]],
+          "width": 0.0045,
+          "depth": -0.64,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "hand_plate_rivets",
+          "kind": "rivet",
+          "positions": [[0.0573, 0.6936], [0.0886, 0.6936], [0.1179, 0.6936], [0.1493, 0.6936]],
+          "radius": 0.0062,
+          "depth": 0.84,
+          "color_opacity": 0.22,
+          "hi_opacity": 0.20
+        },
+        {
+          "name": "hand_plate_finger_seam",
+          "kind": "groove",
+          "points": [[0.032, 0.708], [0.162, 0.708]],
+          "width": 0.0040,
+          "depth": -0.64,
+          "color_opacity": 0.22
+        },
+        {
+          "name": "back_plate_edge",
+          "kind": "panel_edge",
+          "points": [[0.394, 0.772], [0.568, 0.772], [0.542, 0.978], [0.420, 0.978]],
+          "width": 0.0052,
+          "depth": 0.52,
+          "color_opacity": 0.16
+        },
+        {
+          "name": "back_hex_bezel",
+          "kind": "bezel",
+          "points": [
+            [0.476, 0.806], [0.528, 0.836], [0.528, 0.910],
+            [0.476, 0.940], [0.424, 0.910], [0.424, 0.836]
+          ],
+          "width": 0.0075,
+          "depth": 0.82,
+          "inner_depth": -0.38,
+          "color_opacity": 0.24
+        },
+        {
+          "name": "back_hex_center_screw",
+          "kind": "screw",
+          "pos": [0.476, 0.873],
+          "radius": 0.028,
+          "slot_deg": 28.0,
+          "depth": 0.86,
+          "color_opacity": 0.28
+        },
+        {
+          "name": "shoulder_hex_collar_bolt",
+          "kind": "bolt",
+          "pos": [0.821, 0.954],
+          "radius": 0.028,
+          "sides": 6,
+          "depth": 0.78,
+          "color_opacity": 0.22
         }
       ]
     }

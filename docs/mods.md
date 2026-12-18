@@ -1327,19 +1327,25 @@ until reloaded. This filter cannot track the zoom of individual sprites.
 
 ### Model data files and local generation
 
-The UV-polygon mask rasteriser, UV-island authoring helper, procedural material library (`fur`, `leather`, `cloth`,
-`metal`, `painted_metal`, `gloss`, `rubber`, `pad`, `wood`, `hide`, `none`), shader defaults, and recipe/materials
-builder live in the engine (`tools/skin/detail_*.py`). This repository holds only the model data files under
-`data/detail_layers/` (text JSON only, no images), optional shader presets under `data/detail_layers/presets/`, the
-thin `.mrpm` UV geometry extractor `tools/detail_layers/extract_uv.py`, and `tools/detail_layers/build_mod.py` that
-builds a local mod from any data file(s):
+The UV-polygon mask rasteriser (with optional smooth Catmull-Rom curves), vector drawn-feature rasteriser
+(`detail_features.py`: seams, bezels, rivets, bolts, screws, louvers, stitching, creases, folds), UV-island authoring
+helper, procedural material library (`fur`, `leather`, `cloth`, `metal`, `polished_metal`, `painted_metal`, `gloss`,
+`rubber`, `pad`, `wood`, `hide`, `none`), shader defaults, and recipe/materials builder live in the engine
+(`tools/skin/detail_*.py`). This repository holds only the model data files under `data/detail_layers/` (text JSON only,
+no images), optional shader presets under `data/detail_layers/presets/`, the thin `.mrpm` UV geometry extractor
+`tools/detail_layers/extract_uv.py`, and `tools/detail_layers/build_mod.py` that builds a local mod from any data
+file(s):
 
-- `data/detail_layers/ratchet.json` — Ratchet's default look (`14e3ea5766389479` body 256 x 256,
-  `e968945d2d9fbd6c` trousers 128 x 128 including hand-drawn rubber knee pads, `716f98ec1a7af7f1` cap 64 x 64).
-- `data/detail_layers/crate.json` — Veldin bolt crate (`aa633d8cb6dca71b` 128 x 128).
+- `data/detail_layers/ratchet.json` — Ratchet's default look (`14e3ea5766389479` body 256 x 256 with smooth curved
+  masks, dedicated fur shading, separate muzzle/inner-ear/teeth/nose/eye regions, polished-metal buckles, and vector
+  stitching, strap edges, and glove creases; `e968945d2d9fbd6c` trousers 128 x 128 with curved rubber knee pads and
+  seams/folds; `716f98ec1a7af7f1` cap 64 x 64 with stitched seams and brass cap rivets).
+- `data/detail_layers/crate.json` — Veldin bolt crate (`aa633d8cb6dca71b` 128 x 128): fibrous wood planks and subtle
+  anisotropic metal trim with bezel and corner rivets.
 - `data/detail_layers/clank.json` — Clank on Ratchet's back (`74fb09cd39135adc` 256 x 256, class 601) and
-  full/playable Clank (`368f0441571e098a` 256 x 256, classes 10 and 87): brushed metal panels, painted metal trim,
-  glass eyes, rubber joints, and glossy antenna bulb.
+  full/playable Clank (`368f0441571e098a` 256 x 256, classes 10 and 87): grain-free `polished_metal` chrome panels,
+  curved masks, crisp vector bezels/bolts/eye sockets/back hexagon, satin painted trim, matte rubber joints, glowing
+  glass eyes, and glossy antenna bulb.
 - `data/detail_layers/wrench.json` — OmniWrench 8000 (`7925f76dfe6c0764` 128 x 128, class 71).
 - `data/detail_layers/bomb_glove.json` — Bomb Glove hand (`3f4a5e4759e59f8a` 128 x 128, class 176) and bomb
   (`a7a7c6a6bfdc5906` 64 x 64, class 121).
@@ -1375,12 +1381,13 @@ python3 tools/detail_layers/extract_uv.py \
   --check-spec data/detail_layers/wrench.json
 ```
 
-Alongside `detail/textures/<hash>.png`, the builder writes `detail/materials/materials.json` and single-channel region
-masks `detail/materials/masks/<hash>.png` (at the detail layers' scale by default; override with `--mask-scale 1..8`).
-Those region files contain no game pixels, so they also work with `Detail layers` off (`detail_layers 0`) and can be
-built without a dump via `--materials-only --out <folder>`. Enable **Material regions** under Options > Display
-(`material_regions 1`, off by default, active with Graphics: Enhanced and Surface Detail on; see
-[Materials](materials.md#per-region-moby-materials)).
+Alongside `detail/textures/<hash>.png`, the builder writes `detail/materials/materials.json`, single-channel region
+masks `detail/materials/masks/<hash>.png`, and compact 2-channel `LA` auxiliary maps `detail/materials/aux/<hash>.png`
+(uploaded as `RG8` on the GPU: drawn-feature / fur-root height and soft region-border flags, at the detail layers' scale
+by default; override with `--mask-scale 1..8`). Those region files contain no game pixels, so they also work with
+`Detail layers` off (`detail_layers 0`) and can be built without a dump via `--materials-only --out <folder>`. Enable
+**Material regions** under Options > Display (`material_regions 1`, off by default, active with Graphics: Enhanced and
+Surface Detail on; see [Materials](materials.md#per-region-moby-materials)).
 
 Pass `--spec` more than once to combine several data files into one mod, `--shader-preset <file.json>` to try an
 alternate shader preset, `--scale 2` to override the layer scale (default `4`), or `--recipe-only --out <folder>` to

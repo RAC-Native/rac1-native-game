@@ -1733,7 +1733,7 @@ void main() {
     int xi = ftoi4(X), yi = ftoi4(Y), zi = ftoi4(Z);
 
     if (uMode == 0) {
-        gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0));
+        vec4 cpos = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0);
 #ifdef SH_SPLIT
         vShNorm = vec3(0.0, 0.0, 1.0);
         if (uShOn != 0 && uShPass == 0) {
@@ -1743,6 +1743,7 @@ void main() {
             if (wnl > 1e-6) vShNorm = wn / wnl;
         }
 #endif
+        gl_Position = sh_clip(cpos);
     } else {
         vShWorld = vec3(0.0);
 #ifdef SH_SPLIT
