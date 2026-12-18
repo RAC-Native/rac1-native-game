@@ -2,6 +2,7 @@
 // stereo switch),
 // Camera (a list of settings, each a byte cycled through its texts), Subtitles and Help Desk
 // (on / off switches), Quit Game.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/ovl/frame_stages.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/language.h>
@@ -127,7 +128,7 @@ int32_t menu_sound_update(uint32_t w) {
     const int32_t old = lw(w + 0x40);
     if ((lwu(PAD + 0x1c4) & 0x1000) != 0) sw(w + 0x40, static_cast<uint32_t>(ee_rem(old + rows - 1, rows)));
     if ((lwu(PAD + 0x1c4) & 0x4000) != 0) sw(w + 0x40, static_cast<uint32_t>(ee_rem(lw(w + 0x40) + 1, rows)));
-    if (lw(w + 0x40) != old || lwu(lwu(MS + 4) + 0x80) != 0) {
+    if (lw(w + 0x40) != menu_pointer::was(w, old) || lwu(lwu(MS + 4) + 0x80) != 0) {
         moby_sound_start(1, 0x11, lwu(w + 0x14));
         if ((lwu(w + 0x30) & 0x20) != 0 && lw(w + 0x40) < 3)  // (enhancement: the game's table has the three rows')
             sw(OV(0x00184414), lwu(lwu(OV(0x001602a0)) + static_cast<uint32_t>(lw(w + 0x40)) * 4));
@@ -138,6 +139,9 @@ int32_t menu_sound_update(uint32_t w) {
         return 0;
     }
     const int32_t music0 = lw(VOL_MUSIC), fx0 = lw(VOL_FX);
+    // enhancement: a volume's bar held with the mouse
+    if (const float v = menu_pointer::dragged(w, 0); v >= 0.0f) sw(VOL_FX, static_cast<uint32_t>(v * 1024.0f));
+    if (const float v = menu_pointer::dragged(w, 1); v >= 0.0f) sw(VOL_MUSIC, static_cast<uint32_t>(v * 1024.0f));
     if ((lwu(PAD + 0x1c0) & 0x2000) != 0) {
         const int32_t k = lw(w + 0x40);
         if (k == 0) {
@@ -199,6 +203,11 @@ int32_t menu_sound_draw(uint32_t w) {
     texture_block_begin(0);
     const int32_t y0 = q - 8;
     const int32_t xl = cx - 8, xf = cx + 7, xb = cx + 9;
+    for (int32_t i = 0; i < (mix ? 4 : 3); ++i) {  // enhancement: the mouse's: the two volumes' bars, the other rows
+        const float top = static_cast<float>(q * (i + 1) - q / 2), wide = static_cast<float>(lw(w + 0x20));
+        if (i < 2) menu_pointer::slider(w, i, 0.0f, top, wide, static_cast<float>(q), static_cast<float>(xb), static_cast<float>(lw(w + 0x20) - 0x41 - xb));
+        else menu_pointer::item(w, i, 0.0f, top, wide, static_cast<float>(q));
+    }
     if (lw(w + 0x40) == 0) c = 0x8020ffffull;
     const uint32_t s0 = sub_00203ad8(TXT(0x5212));
     const int32_t yi = q - 6, xs = cx + 0x4a;
@@ -257,7 +266,7 @@ int32_t menu_settings_update(uint32_t w) {
         const int32_t k = lw(w + 0x38);
         if (lwu(lwu(w + 0x34) + static_cast<uint32_t>(k * 0x18) + 0x18) != 0) sw(w + 0x38, static_cast<uint32_t>(k + 1));
     }
-    if (old != lw(w + 0x38)) moby_sound_start(1, 0x11, lwu(w + 0x14));
+    if (menu_pointer::was(w, old) != lw(w + 0x38)) moby_sound_start(1, 0x11, lwu(w + 0x14));
     const uint32_t e = lwu(w + 0x34) + static_cast<uint32_t>(lw(w + 0x38) * 0x18);
     int32_t n = 0;
     if (lwu(e + 8) != 0) {
@@ -303,6 +312,7 @@ int32_t menu_settings_draw(uint32_t w) {
                 cv = 0x80606060ull;
             }
             off += 0x18;
+            menu_pointer::item(w, i, 0.0f, static_cast<float>(y + 8 - step / 2), static_cast<float>(lw(w + 0x20)), static_cast<float>(step));  // enhancement: the mouse's
             text_small(0xc, y, c, sub_00203ad8(lw(e)), -1);
             ++i;
             const int32_t xr = lw(w + 0x20) - 0xc;
@@ -357,7 +367,7 @@ int32_t menu_switches_update(uint32_t w) {
             language_switch_changed(b);  // enhancement: the Subtitles switch kept as the choice (Options > Language)
         }
     }
-    if (lw(w + 0x38) != old) moby_sound_start(1, 0x11, lwu(w + 0x14));
+    if (lw(w + 0x38) != menu_pointer::was(w, old)) moby_sound_start(1, 0x11, lwu(w + 0x14));
     return 0;
 }
 
@@ -396,6 +406,7 @@ int32_t menu_switches_draw(uint32_t w) {
             uint32_t on = 0;
             if (lwu(e + 4) != 0) on = lbu(lwu(e + 4));
             const uint64_t c = (i ^ lw(w + 0x38)) == 0 ? 0xffffffff8020ffffull : 0xffffffff80ffa888ull;
+            menu_pointer::item(w, i, 0.0f, static_cast<float>(y + 8 - step / 2), static_cast<float>(lw(w + 0x20)), static_cast<float>(step));  // enhancement: the mouse's
             text_small(0xc, y, c, sub_00203ad8(lw(e)), -1);
             const int32_t xr = lw(w + 0x20) - 0xc;
             const int32_t id = on != 0 ? lw(e + 8) : lw(e + 0xc);
@@ -467,6 +478,8 @@ int32_t menu_quit_draw(uint32_t w) {
     const int32_t w2 = text_width_small(sub_00203ad8(TXT(0x524f)), -1);
     if (!(w2 < wd)) wd = w2;
     const int32_t x = (lw(w + 0x20) - wd) >> 1;
+    menu_pointer::button(w, static_cast<float>(x - 12), static_cast<float>(bh - 0x2a), static_cast<float>(wd + 24), 20.0f, 0x20);  // enhancement: the mouse's: yes
+    menu_pointer::button(w, static_cast<float>(x - 12), static_cast<float>(bh - 0x16), static_cast<float>(wd + 24), 20.0f, 0x10);  // and no
     text_small(x, bh - 0x28, 0x80ffa888ull, sub_00203ad8(TXT(0x524b)), -1);
     text_small(x, bh - 0x14, 0x80ffa888ull, sub_00203ad8(TXT(0x524f)), -1);
     ee_stack_free(0x20);

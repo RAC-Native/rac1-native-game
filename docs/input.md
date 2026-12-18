@@ -110,8 +110,9 @@ turns the inputs into the packet (`host_input::compute`, `to_packet`).
   deflection) or to mouse movement.
 - **Mouse look.** When the right stick is bound to the mouse and mouse look is on, a left click in the
   window captures the cursor (raw motion when the system supports it, `glfwRawMouseMotionSupported`:
-  no pointer acceleration); that click is not passed to the game. Losing focus or opening the debug
-  menu releases it. The mouse has two modes (`mouse_mode`, Options > Controls > Mouse Mode, #117):
+  no pointer acceleration); that click is not passed to the game. Losing focus, opening the debug
+  menu or one of the game's own menus releases it: in those the mouse is a pointer
+  ([The mouse in the menus](menu-mouse.md)), and the game takes it back when they close. The mouse has two modes (`mouse_mode`, Options > Controls > Mouse Mode, #117):
   - **Direct** (the default): the mouse's movement turns the camera by an angle proportional to it,
     with no acceleration, no speed cap and no stick in between, so it does not depend on the frame
     rate (the movement of each game frame is applied whole). At sensitivity 1.0 a pixel is 0.0025

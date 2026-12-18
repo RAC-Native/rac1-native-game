@@ -1,4 +1,5 @@
 // See title_menu.h. The addresses below are the boot module's.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/boot/title_menu.h>
 
 #include <game/enhance/options_ui.hpp>
@@ -217,6 +218,7 @@ void title_menu_update() {
         sw(MS + 4, 0);
     }
     const uint32_t page = lwu(MS + 4);
+    menu_pointer::frame(MS);  // enhancement: the mouse (src/host/menu_pointer.h)
     if (page != 0 && !options_ui::update(MS)) {
         const uint32_t ws = page + 0x44;
         uint32_t a = ws;
@@ -368,6 +370,7 @@ static void menu_probe(uint32_t page) {
 }
 
 void title_menu_draw() {
+    menu_pointer::begin();  // enhancement: the mouse's items, registered by what is drawn below
     sub_002a0ba8(0x47, 0x5360b);
     moby_pass_start();
     spr_moby_fill();

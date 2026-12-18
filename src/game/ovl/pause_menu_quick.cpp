@@ -1,5 +1,6 @@
 // Ported overlay code: the Quick Select page's ring and the Items page's statistics panel (see
 // pause_menu_pages.h).
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
@@ -138,6 +139,7 @@ int32_t menu_quick_draw(uint32_t w) {
         const float a = angle_wrap(fpu_add(fpu_mul(static_cast<float>(i), u2f(0x3f490fdb)), u2f(0xbfc90fdb)));
         const float x = fpu_add(cx, fpu_mul(cos_vu(a), r));
         const float y = fpu_add(cy, fpu_mul(sin_vu(a), r));
+        menu_pointer::button(w, x - 18.0f, y - 18.0f, 36.0f, 36.0f, menu_pointer::kRing + static_cast<uint32_t>(i));  // enhancement: the mouse's
         if (i == lw(w + 0x50)) {
             const int32_t px = cvt_w_s(x), py = cvt_w_s(y);
             gs_flat_rect(px - 0x13, py - 0x13, px + 0x13, py + 0x13, pulse_colour(), 0);

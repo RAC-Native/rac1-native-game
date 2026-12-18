@@ -30,7 +30,7 @@ For visual checks use private config and card directories. Headless checks requi
 | Pause | `RAC1_BOOT=0 RAC1_MENU_AT=255 RAC1_SIM_INPUT=menu:uxxdx2 RAC1_FRAMES=525` | Pause, Options, Controls, Style, next tab |
 | Return | `RAC1_BOOT=1 RAC1_TITLE_WAIT=5 RAC1_SIM_INPUT=title:dddxddrxt RAC1_FRAMES=520` | Updates returns to its grid tile |
 
-A real pad is needed to validate controller discovery, rumble and adaptive trigger feedback. The keyboard and mouse bindings still use the host's pad abstraction. No new mouse hit testing is included.
+A real pad is needed to validate controller discovery, rumble and adaptive trigger feedback. The keyboard and mouse bindings still use the host's pad abstraction. The mouse works in the grids as in every menu: [The mouse in the menus](menu-mouse.md).
 
 ## Short Triangle press
 

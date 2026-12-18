@@ -2,6 +2,7 @@
 // image, see front_image.h) ported at its own addresses (`// orig: front:0x...`); the engine code
 // it shares with the levels is the ports' (src/game/ovl) relocated onto the boot module. The
 // addresses below are the boot module's.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/camera/cameras.h>
 #include <game/enhance/mods_menu.h>
 #include <game/boot/title.h>
@@ -201,6 +202,7 @@ void title_update() {
             const float c = cos_vu(int_to_float(k) * u2f(0x3dd67750u) + u2f(0xc0490fdbu));
             sw(FR(0x0015ef54), static_cast<uint32_t>(float_to_int(c * 32.0f) + 0x60));
         }
+        menu_pointer::screen_frame(0x800);  // enhancement: a click is Start
         if ((lwu(0x0013c940 + 0x1a4) & 0x840) != 0) title_menu_open();
         sound_frame();
     } else if (mode == 3) {
@@ -214,6 +216,7 @@ void title_update() {
         title_menu_update();
         sound_frame();
     } else if (mode == 4) {
+        menu_pointer::screen_frame();  // enhancement: the mouse
         screen_update();
         sound_frame();
     }

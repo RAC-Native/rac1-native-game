@@ -3,6 +3,7 @@
 // pages and widgets are game data (0x1b2588. in the overlay); see pause_menu.h Callees not ported are TODO_PORT (the other
 // pages' functions,
 // the frame capture, the planet map / ship screens).
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -686,7 +687,7 @@ int32_t menu_button_update(uint32_t w) {
         }
     }
     const uint32_t items = lwu(w + 0x34);
-    const int32_t old = lw(w + 0x40);
+    const int32_t old = menu_pointer::was(w, lw(w + 0x40));  // (enhancement: moved by the mouse this frame: its sound, below)
     int32_t count = 0;
     for (uint32_t p = items; lh(p) != 0; p += 0xc) ++count;
     const uint32_t flags = lwu(w + 0x30);
@@ -839,6 +840,7 @@ void menu_update() {
         sw(MS + 0xd0, lwu(MS + 4));
         sw(MS + 4, 0);
     }
+    menu_pointer::frame(MS);  // enhancement: the mouse (src/host/menu_pointer.h): its selection and presses, before the page's update
     if (lwu(MS + 4) != 0 && !options_ui::update(MS)) {
         const uint32_t slots = lwu(MS + 4) + 0x44;
         for (uint32_t i = 0; i < 0xe; ++i) {

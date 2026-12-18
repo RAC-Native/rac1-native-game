@@ -6,6 +6,11 @@ What changed in each release. Releases are source only: you build the game with 
 ## Unreleased
 
 ### Controls
+- **The mouse works in the menus.** The main menu, the pause menu and its pages, Options, the save slots and the Vendor: the
+  item under the pointer is chosen, the left button confirms, the right one goes back, the wheel moves along the list, a
+  volume's bar can be dragged, and the lines that name a button ("X Select", "Exit") can be clicked. The pointer, in the
+  menus' colours, shows when the mouse moves and hides when a key or a pad is used. The mouse is no longer captured while a
+  menu is open; the game takes it back when the menu closes ([details](docs/menu-mouse.md)).
 - **Options > Controls > Controller: choose which gamepad plays.** With two pads connected (an Xbox pad left on beside a
   DualSense) the game merged them and could not be told to use one. Auto (the default) works as before; left / right pick one
   connected pad, Cross waits for a press on the pad you want. Two pads of the same model are told apart. The choice is kept
