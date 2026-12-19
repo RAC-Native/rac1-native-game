@@ -60,6 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rac1-launcher-windows
+          retention-days: 5
           path: |
             out/rac1-launcher.exe
             out/rac1-launcher.exe.sha256
@@ -111,6 +112,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rac1-launcher-linux
+          retention-days: 5
           path: |
             out/rac1-launcher-linux-x64
             out/rac1-launcher-linux-x64.sha256
@@ -118,6 +120,7 @@ jobs:
         if: always()
         with:
           name: rac1-launcher-linux-screenshot
+          retention-days: 5
           path: launcher-linux.png
           if-no-files-found: ignore
       - name: Attach to the release
