@@ -633,18 +633,23 @@
     "    return true;\n"                                                                                                                                 \
     "}\n"                                                                                                                                                \
     "/* a material's texel: lit the texel as lit (after the emissive), orig as the original lighting shows it (the game's vertex colour,\n"              \
-    "   unshadowed), tex the texel, light the lit vertex colour (x 255 / 128: 1 the texture as painted) */\n"                                            \
-    "vec3 sm_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, uint s, int ty) {\n"                                                                    \
+    "   unshadowed), tex the texel, light the lit vertex colour (x 255 / 128: 1 the texture as painted), N the surface normal (face normal on\n"          \
+    "   the world, smooth interpolated vertex normal on mobys), geom_var the normal's screen-space variance computed in uniform control flow */\n"       \
+    "vec3 sm_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, uint s, int ty, vec3 N, float geom_var) {\n"                                            \
     "    vec4 m = uMat[s];\n"                                                                                                                            \
     "    float t = uMat[0].y, rain = uMat[0].z;\n"                                                                                                       \
-    "    vec3 P = vShWorld, N = sh_n, V = normalize(uShCam - P);\n"                                                                                      \
+    "    vec3 P = vShWorld, V = normalize(uShCam - P);\n"                                                                                                \
     "    vec3 A = clamp(tex * (255.0 / 128.0), 0.0, 1.0);\n"                                                                                             \
     "    vec3 L = clamp(light, 0.0, 1.5);\n"                                                                                                             \
     "    float ndv = max(dot(N, V), 0.0);\n"                                                                                                             \
     "    vec3 R = reflect(-V, N);\n"                                                                                                                     \
     "    if (ty == 8) return sm_grass_detail(lit, s);  /* (Low: the blades as a detail relief of the ground; High's shells over it) */\n"                \
     "    if (ty == 1) {  /* metal: a roughness (0 a mirror .. 1 brushed), b strength */\n"                                                               \
-    "        float r = clamp(m.x, 0.03, 1.0), gloss = 1.0 - r;\n"                                                                                        \
+    "        float r = clamp(m.x, 0.03, 1.0);\n"                                                                                                         \
+    "#ifdef SH_MOBY\n"                                                                                                                                   \
+    "        r = sqrt(clamp(r * r + min(0.35 * geom_var, 0.18), 0.0009, 1.0));\n"                                                                        \
+    "#endif\n"                                                                                                                                           \
+    "        float gloss = 1.0 - r;\n"                                                                                                                   \
     "        vec3 F0 = mix(vec3(0.04), A, 0.85);\n"                                                                                                      \
     "        vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);\n"                                                                                         \
     "        /* what it mirrors: the sky above and the ground's shade below, its horizon sharper the more polished it is (at most four\n"                \
@@ -728,11 +733,14 @@
     "}\n"                                                                                                                                                \
     "/* the material, then its glow (an emissive line's strength and threshold on the same texture: a lamp's metal body and its bulb);\n"                \
     "   lava is emissive by itself */\n"                                                                                                                 \
-    "vec3 sh_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, uint s) {\n"                                                                            \
+    "vec3 sh_material_n(vec3 lit, vec3 orig, vec3 tex, vec3 light, uint s, vec3 N, float geom_var) {\n"                                                  \
     "    int ty = sm_type(s);\n"                                                                                                                         \
     "    if (ty == 0) return lit;\n"                                                                                                                     \
-    "    vec3 r = sm_material(lit, orig, tex, light, s, ty);\n"                                                                                          \
+    "    vec3 r = sm_material(lit, orig, tex, light, s, ty, N, geom_var);\n"                                                                             \
     "    return ty == 4 || uMat[0].x == 0.0 ? r : sh_glow(r, orig, tex, uEmis[s]);  /* (Surface Detail Off: sh_emissive glowed it already) */\n"         \
+    "}\n"                                                                                                                                                \
+    "vec3 sh_material(vec3 lit, vec3 orig, vec3 tex, vec3 light, uint s) {\n"                                                                            \
+    "    return sh_material_n(lit, orig, tex, light, s, sh_n, 0.0);\n"                                                                                   \
     "}\n"                                                                                                                                                \
     "#ifdef SH_MOBY\n"                                                                                                                                   \
     "/* Per-region surface materials on mobys (docs/skins.md): one R8_UNORM nearest mask array, one RG8_UNORM mipmapped auxiliary array\n"               \
@@ -1032,7 +1040,7 @@
     "        }\n"                                                                                                                                        \
     "    }\n"                                                                                                                                            \
     "    vec3 r = sh_emissive(lit, orig, tex, s);\n"                                                                                                     \
-    "    return sh_material(r, orig, tex, light, s);\n"                                                                                                  \
+    "    return sh_material_n(r, orig, tex, light, s, N_geom, dot(dNdx, dNdx) + dot(dNdy, dNdy));\n"                                                     \
     "}\n"                                                                                                                                                \
     "#endif\n"                                                                                                                                           \
     "#endif\n"

@@ -544,7 +544,9 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
   1. Editor preview (`uEmis[s].w > 0`) always wins.
   2. For masked pixels (`rid > 0`), per-region shading replaces a coarse whole-texture `material moby` line, while
      `sh_glow` preserves any `emissive` / `glow` on the same texture's slot `s`.
-  3. Unmasked pixels (`rid == 0`) fall back to the level light file (`sh_emissive` + `sh_material`). Unmasked textures
+  3. Unmasked pixels (`rid == 0`) fall back to the level light file (`sh_emissive` + `sh_material_n`), now also using the
+     moby's smooth interpolated normal (`vShNorm`) and normal-curvature specular AA so whole-texture moby metals
+     (Thruster-Pack, Heli-Pack, ships, bolts, bots) shade smoothly without flat-triangle faceting. Unmasked textures
      on the same character (such as Ratchet's cyan wrist gauge, `emissive moby 0 tex 3`) keep working untouched.
 - **Manifest parsing & safety**: `region_materials.cpp` parses floating-point shader values with `std::from_chars`
   (strict RFC 8259 JSON number grammar, independent of the process locale) and confines every `"mask"` and `"aux"` path
