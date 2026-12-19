@@ -12,16 +12,6 @@
         "contrast": 28.0,
         "opacity": 0.32,
         "edge_fade_px": 5.0
-      },
-      "shader": {
-        "roughness": 0.56,
-        "specular": 0.44,
-        "f0": 0.04,
-        "metallic": 0.0,
-        "rim_sheen": 0.10,
-        "rim_power": 3.0,
-        "env_strength": 0.14,
-        "normal_strength": 0.14
       }
     },
     "toad_horn": {
@@ -33,24 +23,16 @@
         "edge_fade_px": 4.0
       },
       "shader": {
-        "roughness": 0.52,
-        "specular": 0.50,
-        "f0": 0.045,
+        "roughness": 0.44,
+        "specular": 0.72,
+        "f0": 0.05,
         "metallic": 0.0,
-        "env_strength": 0.12,
-        "normal_strength": 0.08
+        "env_strength": 0.24,
+        "normal_strength": 0.06
       }
     },
     "toad_eye": {
-      "generator": "gloss",
-      "shader": {
-        "roughness": 0.12,
-        "specular": 1.45,
-        "f0": 0.065,
-        "metallic": 0.0,
-        "env_strength": 0.48,
-        "normal_strength": 0.0
-      }
+      "generator": "gloss"
     }
   },
   "textures": {

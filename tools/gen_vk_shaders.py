@@ -1620,6 +1620,8 @@ layout(location = 3) flat out uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective out vec4 vColorNoKey;
 layout(location = 5) smooth out vec3 vShNorm;
+layout(location = 6) smooth out vec3 vSkinnedNorm;
+layout(location = 8) noperspective out vec4 vVertRgba;
 #endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
@@ -1736,11 +1738,14 @@ void main() {
         vec4 cpos = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0);
 #ifdef SH_SPLIT
         vShNorm = vec3(0.0, 0.0, 1.0);
+        vSkinnedNorm = vec3(0.0);
+        vVertRgba = vec4(aRgba);
         if (uShOn != 0 && uShPass == 0) {
             vec4 cn = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(n.xyz * qn, 0.0);
             vec3 wn = (uShInvView * vec4(cn.x / uShProj.x, cn.y / uShProj.y, -cn.w, 0.0)).xyz;
             float wnl = length(wn);
             if (wnl > 1e-6) vShNorm = wn / wnl;
+            if (len2 > 0.0) vSkinnedNorm = n.xyz * qn;
         }
 #endif
         gl_Position = sh_clip(cpos);
@@ -1748,6 +1753,8 @@ void main() {
         vShWorld = vec3(0.0);
 #ifdef SH_SPLIT
         vShNorm = vec3(0.0, 0.0, 1.0);
+        vSkinnedNorm = vec3(0.0);
+        vVertRgba = vec4(aRgba);
 #endif
         gl_ClipDistance[0] = 1.0;
         float wq = p.w / uProj;
@@ -1766,6 +1773,16 @@ void main() {
 """
 
 MRP_MOBY_FS_BODY = """
+#ifdef SH_SPLIT
+struct Part {
+    vec4 clip[4];
+    vec4 rows[4];
+    vec4 light[8];
+    vec4 sub;
+    ivec4 info;
+};
+layout(std430, set = 0, binding = 1) readonly buffer Parts { Part parts[]; };
+#endif
 layout(set = 0, binding = 4) uniform sampler2DArray uTex;
 """ + MRP_MOBY_PUSH + RAC1_VK_SHADOW_FS + """
 layout(location = 0) noperspective in vec4 vColor;
@@ -1775,6 +1792,8 @@ layout(location = 3) flat in uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective in vec4 vColorNoKey;
 layout(location = 5) smooth in vec3 vShNorm;
+layout(location = 6) smooth in vec3 vSkinnedNorm;
+layout(location = 8) noperspective in vec4 vVertRgba;
 #endif
 layout(location = 0) out vec4 FragColor;
 void main() {
@@ -1782,8 +1801,35 @@ void main() {
     vec4 c = vColor;
 #ifdef SH_SPLIT
     vec3 c_game = c.rgb;
-    c.rgb = sh_apply_split(c.rgb, vColorNoKey.rgb);
-    c.rgb = sh_points_moby(c.rgb);  // (ours per pixel, the game's left to the record: #110)
+    vec3 N_smooth = sh_n;
+    if (uShOn != 0 && uShPass == 0) {
+        float sn2 = dot(vShNorm, vShNorm);
+        if (sn2 > 1e-6) {
+            N_smooth = vShNorm * inversesqrt(sn2);
+            if (dot(N_smooth, sh_n) < 0.0) N_smooth = -N_smooth;
+        }
+        Part P = parts[vCmd.x];
+        float sk2 = dot(vSkinnedNorm, vSkinnedNorm);
+        if ((P.info.z & 1) == 0 && sk2 > 1e-6 && abs(P.light[7].r - 12582912.0) < 65536.0) {
+            vec3 sn = vSkinnedNorm * inversesqrt(sk2);
+            vec4 dp = P.light[0] * sn.x + P.light[1] * sn.y + P.light[2] * sn.z;
+            dp = max(dp, dp * (-abs(P.light[6])));
+            vec4 a_full = P.light[3] * dp.x + P.light[4] * dp.y + P.light[5] * dp.z;
+            vec4 a_nokey = P.light[4] * dp.y + P.light[5] * dp.z;
+            vec3 amb = P.light[7].rgb - vec3(12582912.0);
+            vec3 pr_full = clamp((a_full.rgb + amb) * vVertRgba.rgb, -32768.0, 32767.0);
+            vec3 pr_nokey = clamp((a_nokey.rgb + amb) * vVertRgba.rgb, -32768.0, 32767.0);
+            vec3 c_full = clamp(pr_full * (1.0 / 128.0), 0.0, 255.0) * (1.0 / 255.0);
+            vec3 c_nokey = clamp(pr_nokey * (1.0 / 128.0), 0.0, 255.0) * (1.0 / 255.0);
+            c_game = c_full;
+            c.rgb = sh_apply_split(c_full, c_nokey);
+        } else {
+            c.rgb = sh_apply_split(c.rgb, vColorNoKey.rgb);
+        }
+    } else {
+        c.rgb = sh_apply_split(c.rgb, vColorNoKey.rgb);
+    }
+    c.rgb = sh_points_moby(c.rgb, N_smooth);  // (ours per pixel, the game's left to the record: #110)
 #else
     c.rgb = sh_apply(c.rgb);
 #endif

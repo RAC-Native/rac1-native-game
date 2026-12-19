@@ -24,15 +24,6 @@
         "contrast": 12.0,
         "opacity": 0.10,
         "edge_fade_px": 4.0
-      },
-      "shader": {
-        "roughness": 0.40,
-        "specular": 0.95,
-        "f0": 0.055,
-        "metallic": 0.34,
-        "env_strength": 0.42,
-        "normal_strength": 0.02,
-        "height_strength": 0.95
       }
     },
     "glove_rubber": {
@@ -44,28 +35,10 @@
         "tread_period": 12.0,
         "tread_opacity": 0.16,
         "edge_fade_px": 3.0
-      },
-      "shader": {
-        "roughness": 0.74,
-        "specular": 0.18,
-        "f0": 0.035,
-        "metallic": 0.0,
-        "env_strength": 0.05,
-        "normal_strength": 0.06,
-        "height_strength": 0.85
       }
     },
     "bomb_lens": {
-      "generator": "gloss",
-      "shader": {
-        "roughness": 0.10,
-        "specular": 1.65,
-        "f0": 0.08,
-        "metallic": 0.0,
-        "env_strength": 0.75,
-        "normal_strength": 0.0,
-        "height_strength": 0.85
-      }
+      "generator": "gloss"
     }
   },
   "textures": {

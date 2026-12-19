@@ -483,9 +483,9 @@
     "    return mix(c, textureLod(uSsrCol, clamp(uv + o, vec2(0.0), vec2(1.0)), 0.0).rgb, 0.35);\n"                                                      \
     "}\n"                                                                                                                                                \
     "/* the mobys (SH_SPLIT, #110): the modern point lights per pixel - the lights placed by hand, per class, the beams, the automatic\n"                \
-    "   emitters. The game's own (the list's first uEmis[0].y) light the mobys already, per vertex in the skinning's record: left out.\n"                \
-    "   No cube shadows (a moby casts into them: it would shadow itself); the face normal as the world's (sh_n) */\n"                                    \
-    "vec3 sh_points_moby(vec3 c) {\n"                                                                                                                    \
+    "   emitters. The game's own (the list's first uEmis[0].y) light the mobys already, per vertex/pixel in the skinning's record: left out.\n"          \
+    "   No cube shadows (a moby casts into them: it would shadow itself); uses the moby's smooth interpolated normal N */\n"                               \
+    "vec3 sh_points_moby(vec3 c, vec3 N) {\n"                                                                                                            \
     "    if (uShOn == 0 || uShPass == 1 || uPtN <= 0) return c;\n"                                                                                       \
     "    int first = int(uEmis[0].y + 0.5);\n"                                                                                                           \
     "    if (first >= uPtN) return c;\n"                                                                                                                 \
@@ -505,7 +505,7 @@
     "        float r = uPtPos[i].w, d2 = dot(L, L);\n"                                                                                                   \
     "        if (d2 >= r * r || d2 <= 0.0) continue;\n"                                                                                                  \
     "        float inv_d = inversesqrt(d2), d = d2 * inv_d;\n"                                                                                           \
-    "        float ndl_p = dot(sh_n, L) * inv_d;\n"                                                                                                      \
+    "        float ndl_p = dot(N, L) * inv_d;\n"                                                                                                         \
     "        if (ndl_p <= 0.0) continue;\n"                                                                                                              \
     "        float att = 1.0 - d / r;\n"                                                                                                                 \
     "        att = mix(att, att * att * max(L.z * inv_d, 0.0), uPtDown[i >> 2][i & 3]);\n"                                                               \
@@ -940,7 +940,8 @@
     "            float geom_var = dot(dNdx, dNdx) + dot(dNdy, dNdy);\n"                                                                                  \
     "            float px_w = sqrt(max(0.5 * (dot(dPdx, dPdx) + dot(dPdy, dPdy)), 1e-10));\n"                                                            \
     "            float curved = smoothstep(0.50, 2.40, sqrt(max(geom_var, 0.0)) / px_w);\n"                                                              \
-    "            float aa_var = min(0.35 * geom_var, 0.18) + min(bump_var, 0.25);\n"                                                                     \
+    "            float is_metal = step(0.5, metal);\n"                                                                                                   \
+    "            float aa_var = min(mix(0.14, 0.35, is_metal) * geom_var, mix(0.08, 0.18, is_metal)) + min(bump_var, 0.25);\n"                           \
     "            float rough_aa = sqrt(clamp(rough * rough + aa_var, 0.0009, 1.0));\n"                                                                   \
     "            float ndv = max(dot(N, V), 0.0);\n"                                                                                                     \
     "            vec3 L = clamp(light, 0.0, 1.5);\n"                                                                                                     \
@@ -952,8 +953,10 @@
     "            float sky_open = sm_sky(P);\n"                                                                                                          \
     "            float gloss = 1.0 - rough_aa;\n"                                                                                                        \
     "            vec3 F0 = mix(vec3(f0_val), A, metal * 0.85);\n"                                                                                        \
-    "            /* Metallic energy split: attenuate diffuse so reflection bands read cleanly while keeping median panel luminance near original. */\n"  \
-    "            float diff_atten = metal * mix(0.20, 0.42, gloss * gloss);\n"                                                                           \
+    "            /* Energy split: bare chrome keeps its approved contrast; glossy/satin dielectrics & painted enamel deepen base slightly so sheen reads at play distance. */\n" \
+    "            float diff_atten = metal > 0.5\n"                                                                                                       \
+    "                ? metal * mix(0.20, 0.42, gloss * gloss)\n"                                                                                         \
+    "                : min(env_k * gloss * gloss * 0.14 + metal * 0.16, 0.24);\n"                                                                        \
     "            vec3 out_c = lit * (1.0 - diff_atten);\n"                                                                                               \
     "            if (spec_k > 0.0) {\n"                                                                                                                  \
     "                vec3 N_spec = N;\n"                                                                                                                 \
@@ -963,42 +966,63 @@
     "                    N_spec = normalize(N - T_uv * (dot(H_b, T_uv) * aniso_k * 0.42));\n"                                                            \
     "                }\n"                                                                                                                                \
     "                out_c += sm_spec(N_spec, V, rough_aa, F0) * spec_k;\n"                                                                              \
-    "                /* Sky-dome catchlight for smooth metal and glass when in outdoor shade. */\n"                                                      \
-    "                if (gloss > 0.55) {\n"                                                                                                              \
+    "                /* Sky-dome catchlight: unchanged for bare metal (gloss > 0.55); softer broad lobe down to gloss 0.32 for leather/enamel/rubber/glass in shade. */\n" \
+    "                if (metal > 0.5) {\n"                                                                                                               \
+    "                    if (gloss > 0.55) {\n"                                                                                                          \
+    "                        vec3 H_sky = normalize(vec3(0.0, 0.0, 1.0) + V);\n"                                                                         \
+    "                        float ndh_s = max(dot(N, H_sky), 0.0);\n"                                                                                   \
+    "                        float pw_s = clamp(mix(12.0, 96.0, gloss * gloss), 12.0, 96.0);\n"                                                          \
+    "                        float shade_fill = sky_open * mix(1.0, 0.25, sun_vis * sun_face);\n"                                                        \
+    "                        out_c += uSsrSky.rgb * F0 * (pow(ndh_s, pw_s) * spec_k * 0.24 * shade_fill);\n"                                              \
+    "                    }\n"                                                                                                                            \
+    "                } else if (gloss > 0.32) {\n"                                                                                                       \
     "                    vec3 H_sky = normalize(vec3(0.0, 0.0, 1.0) + V);\n"                                                                             \
     "                    float ndh_s = max(dot(N, H_sky), 0.0);\n"                                                                                       \
-    "                    float pw_s = clamp(mix(12.0, 96.0, gloss * gloss), 12.0, 96.0);\n"                                                              \
-    "                    float shade_fill = sky_open * mix(1.0, 0.25, sun_vis * sun_face);\n"                                                            \
-    "                    out_c += uSsrSky.rgb * F0 * (pow(ndh_s, pw_s) * spec_k * 0.24 * shade_fill);\n"                                                  \
+    "                    float pw_s = clamp(mix(8.0, 72.0, gloss * gloss), 8.0, 72.0);\n"                                                                \
+    "                    float g_fade = smoothstep(0.32, 0.56, gloss);\n"                                                                                \
+    "                    float shade_fill = sky_open * mix(1.0, 0.32, sun_vis * sun_face);\n"                                                            \
+    "                    out_c += mix(uSsrSky.rgb, vec3(1.0), 0.20) * (F0 + vec3(0.03)) * (pow(ndh_s, pw_s) * spec_k * 0.42 * g_fade * shade_fill);\n"    \
     "                }\n"                                                                                                                                \
     "            }\n"                                                                                                                                    \
     "            if (env_k > 0.0) {\n"                                                                                                                   \
     "                vec3 R = reflect(-V, N);\n"                                                                                                         \
-    "                vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, mix(5.0, 3.0, metal));\n"                                                                \
     "                if (metal > 0.5) {\n"                                                                                                               \
+    "                    vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, 3.0);\n"                                                                             \
     "                    vec3 env = sh_chrome_env(R, rough_aa, curved, sun_vis, sky_open, L);\n"                                                         \
     "                    /* Strong metallic reflection contrast with bright grazing Fresnel edges while keeping flat panels near original brightness. */\n" \
     "                    float env_scale = mix(0.62, 0.92, sun_vis) * clamp(0.68 + 0.34 * light_lum, 0.58, 1.08);\n"                                     \
     "                    float edge_boost = mix(0.78, 1.72, pow(1.0 - ndv, 2.4));\n"                                                                     \
     "                    out_c += env * Fv * (env_k * mix(0.28, 0.58, gloss * gloss) * env_scale * edge_boost);\n"                                       \
     "                } else {\n"                                                                                                                         \
-    "                    float up = clamp(R.z * mix(1.0, 4.5, gloss * gloss) + 0.5, 0.0, 1.0);\n"                                                        \
+    "                    vec3 Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, 4.0);\n"                                                                             \
+    "                    float up = clamp(R.z * mix(1.2, 4.2, gloss * gloss) + 0.45, 0.0, 1.0);\n"                                                       \
     "                    vec3 sky_col = uSsrSky.rgb;\n"                                                                                                  \
+    "                    float sky_l = max(dot(sky_col, vec3(0.299, 0.587, 0.114)), 0.08);\n"                                                            \
+    "                    sky_col *= clamp(sky_l, 0.40, 0.85) / sky_l;\n"                                                                                 \
     "                    if (uShKey.w >= 0.0 && uShSunK > 0.0)\n"                                                                                        \
     "                        sky_col = mix(sky_col, mix(sky_col, uShKey.rgb * (255.0 / 128.0), 0.45), sun_face * uShSunK);\n"                            \
-    "                    vec3 env = sky_col * mix(0.14, 1.24, up * up * (3.0 - 2.0 * up)) * max(L, vec3(0.32 * sky_open));\n"                            \
-    "                    float env_vis = mix(0.10, 1.0, sky_open) * mix(0.62, 1.0, sun_vis) * mix(0.65, 1.0, sun_face);\n"                               \
-    "                    out_c += env * Fv * (env_k * mix(0.30, 1.15, gloss * gloss) * env_vis);\n"                                                      \
+    "                    vec3 env = sky_col * mix(0.16, 1.35, up * up * (3.0 - 2.0 * up)) * clamp(0.45 + 0.55 * light_lum, 0.36, 1.12);\n"               \
+    "                    float env_vis = mix(0.18, 1.0, sky_open) * mix(0.72, 1.0, sun_vis) * mix(0.76, 1.0, sun_face);\n"                               \
+    "                    out_c += env * Fv * (env_k * mix(0.42, 1.85, gloss * gloss) * env_vis);\n"                                                      \
+    "                    /* Clearcoat enamel sheen for painted_metal (metallic ~0.2..0.45): crisp neutral top coat distinct from bare chrome. */\n"       \
+    "                    if (metal > 0.15) {\n"                                                                                                          \
+    "                        float coat_f = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);\n"                                                                        \
+    "                        float coat_w = smoothstep(0.15, 0.35, metal) * env_k * mix(0.30, 0.95, gloss * gloss);\n"                                   \
+    "                        out_c += mix(sky_col, vec3(1.0), 0.25) * (coat_f * coat_w * env_vis * mix(0.20, 1.10, up));\n"                               \
+    "                    }\n"                                                                                                                            \
     "                }\n"                                                                                                                                \
     "            }\n"                                                                                                                                    \
     "            if (rim_k > 0.0) {\n"                                                                                                                   \
+    "                /* Basic short-fur / velvet fabric fuzz sheen: soft grazing warmth visible in sun and outdoor shade, broken gently by aux.r micro-relief. */\n" \
     "                float rim = pow(1.0 - ndv, rim_pw) * rim_k;\n"                                                                                      \
     "                vec3 key_col = uShKey.w >= 0.0 ? uShKey.rgb * (255.0 / 128.0) : uSsrSky.rgb;\n"                                                     \
-    "                float rim_sun = sun_vis * mix(1.0, smoothstep(-0.25, 0.35, sun_nd), uShKey.w >= 0.0 ? uShSunK : 0.0);\n"                            \
-    "                vec3 rim_light = mix(uSsrSky.rgb * 0.18, key_col * 0.78 + uSsrSky.rgb * 0.22, rim_sun);\n"                        \
-    "                float head_room = clamp(1.0 - 0.35 * max(out_c.r, max(out_c.g, out_c.b)), 0.35, 1.0);\n"                                            \
-    "                float rim_floor = 0.04;\n"                                                                             \
-    "                out_c += mix(A, vec3(1.0), 0.16) * rim_light * (rim * clamp(light_lum, 0.0, 1.0) * head_room * mix(rim_floor, 1.0, rim_sun));\n" \
+    "                float rim_sun = sun_vis * mix(1.0, smoothstep(-0.30, 0.30, sun_nd), uShKey.w >= 0.0 ? uShSunK : 0.0);\n"                            \
+    "                vec3 rim_light = mix(uSsrSky.rgb * 0.44 + vec3(0.06), key_col * 0.78 + uSsrSky.rgb * 0.28, rim_sun);\n"                             \
+    "                float head_room = clamp(1.0 - 0.30 * max(out_c.r, max(out_c.g, out_c.b)), 0.40, 1.0);\n"                                            \
+    "                float rim_floor = mix(0.08, 0.36, sky_open);\n"                                                                                     \
+    "                float fur_tip = 1.0 + clamp((aux_c.r - 0.5) * 2.2, -0.35, 0.35) * min(height_k, 1.0);\n"                                            \
+    "                float rim_lum = clamp(0.22 * sky_open + 0.85 * light_lum, 0.0, 1.05);\n"                                                            \
+    "                out_c += mix(A, vec3(1.0), 0.22) * rim_light * (rim * fur_tip * rim_lum * head_room * mix(rim_floor, 1.0, rim_sun));\n"             \
     "            }\n"                                                                                                                                    \
     "            /* Smooth highlight shoulder keeps sky reflections rich and preserves original cartoon hue without flat white clipping. */\n"           \
     "            vec3 excess = max(out_c - vec3(0.84), vec3(0.0));\n"                                                                                    \

@@ -514,9 +514,12 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
   - **Soft region borders**: whenever `aux.g < 0.99` (pixels within 2 mask texels of a region boundary), the shader
     performs a 2x2 bilinear blend of the four neighbouring texels' shader parameters (`p0, p1, p2`), eliminating crisp
     1-texel stair-steps where curved materials meet without adding overhead in region interiors.
-  - Smooth skinned world-space normals (`vShNorm`) are passed from the moby vertex shader so leather specular, metallic
-    gleam, eye catchlights, and velvety fur shading curve smoothly across low-polygon geometry without faceted edges,
-    and attenuate cleanly in cast shadows and under roofs (`sm_sky`).
+  - **Smooth per-pixel moby lighting**: in the modern lighting path (`SH_SPLIT`, `uShOn != 0`), the moby vertex shader
+    passes smooth skinned normals in both world space (`vShNorm`) and part space (`vSkinnedNorm`) alongside vertex tint
+    (`vVertRgba`). The fragment shader evaluates the PS2 3-directional + ambient lighting record (`parts[vCmd.x].light`)
+    and all modern point lights (`sh_points_moby`) per pixel using those smooth interpolated normals, eliminating faceted
+    Gouraud triangle boundaries across low-polygon characters and props while keeping lighting off (`uShOn == 0`)
+    byte-identical to `dev`.
   - **Polished and brushed metal** (`sh_chrome_env`): `polished_metal` leaves the original upscaled texture colour
     untouched (no added grey grain or streaks) and uses a curvature-adaptive horizon (`hw ~ 0.24..0.34` on curved
     domes, widening to a slow gradient on flat panels via world-space normal curvature `|dN/dP|`), a warm bounce-lifted
@@ -524,13 +527,19 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
     outdoor shade, bright grazing Fresnel edges, and a reflected sun spot with a broad sheen halo computed from live
     level uniforms (blending the live reflection cube map `uReflCube` softly when active; zero baked reflection
     textures). Brushed `metal` adds anisotropic specular stretch in shine rather than colour.
-  - **Drawn-feature height normals, micro-normals & specular anti-aliasing**: regions with `height_strength > 0` sample
-    symmetric central differences from the mipmapped `aux.r` height channel (for crisp vector seams, panel edges, bezels,
-    rivets, grooves, and stitching without pixelated texture noise); regions with `normal_strength > 0` additionally
-    sample four symmetric neighboring luminance taps directly from `uTex` at the explicit-gradient mip level. Both feed
-    normal-variance specular anti-aliasing (`rough_aa = sqrt(rough^2 + aa_var)`, combining geometric normal curvature
-    and micro-bump / height-slope curvature) so direct specular, Kajiya-Kay fur sheen, and chrome reflections stay free
-    of 2x2-quad highlight specks and camera-motion shimmer.
+  - **Dielectrics, painted enamel & short-fur/velvet sheen**: non-metallic surfaces (`leather`, `rubber`, `gloss`, `wood`,
+    `hide`) and `painted_metal` apply gentle diffuse energy contrast, a clear sky-over-ground environment gradient (with
+    clearcoat Fresnel for `painted_metal` and a broad sky catchlight in outdoor shade down to `gloss > 0.32`), and
+    gentler dielectric normal-curvature AA so materials stay distinct at normal gameplay distance in both sun and shade.
+    Fibrous/furred materials (`fur`, `cloth`) use a lightweight grazing velvet/fuzz sheen (`rim_k`) visible in outdoor
+    shade and modulated by procedural short-fur micro-relief in `aux.r`.
+  - **Drawn-feature & procedural height normals, micro-normals & specular anti-aliasing**: regions with
+    `height_strength > 0` sample symmetric central differences from the mipmapped `aux.r` height channel (carrying vector
+    seams, panel edges, bezels, rivets, grooves, and stitching, plus band-limited procedural micro-relief on plain
+    `fur`/`leather`/`cloth`/`rubber`/`wood`/`hide` areas while keeping `polished_metal`/`metal`/`painted_metal`/`gloss`
+    flat `128`); regions with `normal_strength > 0` additionally sample four symmetric neighboring luminance taps from
+    `uTex` at the explicit-gradient mip level. Both feed normal-variance specular anti-aliasing
+    (`rough_aa = sqrt(rough^2 + aa_var)`) to stay free of 2x2-quad highlight specks and camera-motion shimmer.
 - **Precedence with level light files**:
   1. Editor preview (`uEmis[s].w > 0`) always wins.
   2. For masked pixels (`rid > 0`), per-region shading replaces a coarse whole-texture `material moby` line, while
@@ -540,17 +549,18 @@ from active mods (`detail/materials/materials.json` or `materials/materials.json
 - **Manifest parsing & safety**: `region_materials.cpp` parses floating-point shader values with `std::from_chars`
   (strict RFC 8259 JSON number grammar, independent of the process locale) and confines every `"mask"` and `"aux"` path
   strictly inside its mod's `materials/` folder (refusing empty paths, absolute paths, drive prefixes, and `..` segments).
-- **Cost (Radeon 890M, OpenGL, all 7 models loaded: 11 masked textures at 4x, 51/256 region entries on Veldin, 48/256 on Novalis/Orxon)**:
+- **Cost (Radeon 890M, OpenGL, all 7 models loaded: 11 masked textures at 4x, 52/256 region entries on Veldin, 48/256 on Novalis/Orxon)**:
   - **VRAM**: region masks (`1024 x 1024 R8`, 1 mip) = `11.00 MB` (`10.00 MB` on Novalis/Orxon with 10 masks); auxiliary
     height/border maps (`1024 x 1024 RG8`, 6 mips) = `29.32 MB` (`26.66 MB` on Novalis/Orxon — halved from `58.65 MB`
     `RGBA8` with full height and border sharpness); `RacRegMatTable` SSBO = `12 KB`.
   - **GPU time (`Mobys (MRP)`, steady-state `RAC1_PROFILER_DUMP=120`)**:
-    - `1920 x 1080` normal gameplay (Veldin): `OFF 0.244 ms` -> `Step C5 full 0.425–0.448 ms` (well within the `+0.3 ms`
-      budget over Step C2 `0.375–0.423 ms`).
+    - `1920 x 1080` normal gameplay (Veldin): `OFF 0.244 ms` -> `Step C5 0.425–0.448 ms` -> **per-pixel moby lighting +
+      calibrated materials `0.614–0.689 ms`** (total GPU busy `7.09–8.24 ms`).
     - `2560 x 1440` close-up: Orxon Clank front `0.284–0.294 ms`; Novalis Clank shade `1.102–1.104 ms`.
   - **Determinism & parity**: with the option off, frames are byte-identical to `bin/rac1-dev` in both OpenGL and Vulkan
-    (1 player); OpenGL ON and Vulkan ON (`RAC1_VK_VALIDATION=1`) match on Clank (`mean 0.071 / 255`, `p99 = 1 / 255`),
-    with zero new Vulkan validation messages.
+    (1 player); OpenGL ON and Vulkan ON (`RAC1_VK_VALIDATION=1`) match on Ratchet (`2560 x 1440` close-up: trousers
+    `mean 0.068 / 255, p99 = 1`; chest/harness `mean 0.172 / 255, p99 = 2`; face `mean 0.694 / 255, p99 = 3`) and Clank
+    (`mean 0.071 / 255, p99 = 1`), with zero new Vulkan validation messages.
 
 ## Limits
 
