@@ -9,6 +9,9 @@
 #include <game/ovl/ovl_common.h>
 #include <game/render/skins.h>
 
+#include <runtime/kernel/disc.h>
+#include <runtime/kernel/mods.h>
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -49,6 +52,35 @@ std::vector<uint8_t> settings_of(int driver, bool drop_in) {
 // setting byte 1, so a machine may join the game once it runs (docs/multi-hero-n.md 14)
 std::vector<uint8_t> settings_of(int driver) { return settings_of(driver, drop_in_env()); }
 
+// What else must be the same on every machine of a game, beside the build (sim:): each a required capability, so a
+// machine that differs is refused at the handshake with the id, before the host's state is sent (a game of two
+// simulations froze the guest: IT against EN, 19/12). The ids start with "x." so they sort after "sim:" (negotiate
+// names the smallest missing id: a different build is still called a different build, txt_end in mp_texts.cpp names the rest).
+//   x.lang:<n>  the game's language (0x15ed88): the texts, subtitles and the HUD's tables live in EE memory
+//   x.disc:<r>  the disc's region (the PAL disc's overlays run through the region's maps: another memory)
+//   x.mods:<h>  the mods on in this run, in their load order (folder and version), "none" without mods
+static std::vector<Capability> join_check_capabilities() {
+    char lang[24], mods[32];
+    std::snprintf(lang, sizeof lang, "x.lang:%d", static_cast<int>(lw(0x0015ed88)));
+    const std::vector<const ModInfo*> on = mods_active();
+    if (on.empty()) {
+        std::snprintf(mods, sizeof mods, "x.mods:none");
+    } else {
+        uint64_t h = 1469598103934665603ull;  // (FNV-1a)
+        auto eat = [&h](const std::string& t) {
+            for (unsigned char ch : t) h = (h ^ ch) * 1099511628211ull;
+            h = (h ^ 0xffu) * 1099511628211ull;
+        };
+        for (const ModInfo* m : on) {
+            eat(m->folder);
+            eat(m->version);
+        }
+        std::snprintf(mods, sizeof mods, "x.mods:%016llx", static_cast<unsigned long long>(h));
+    }
+    const char* disc = disc_other_region() ? "x.disc:other" : "x.disc:ntsc-u";
+    return {{lang, 1, true}, {disc, 1, true}, {mods, 1, true}};
+}
+
 LobbyConfig lobby_config(const char* relay, bool drop_in) {
     LobbyConfig c;
     c.hello.game_id = 1;
@@ -58,6 +90,7 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
                             {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}, {kCapabilityChat, 1, false},
                             {"sim:" RAC1_SIM_ID, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
+    for (const Capability& x : join_check_capabilities()) c.hello.capabilities.push_back(x);
     c.default_relay = relay;
     c.drop_in = drop_in;
     c.local_looks = {skins::own_look()};  // (this player's skin: skins.h)
@@ -163,6 +196,18 @@ void lobby_frame() {
     Lobby& l = lobby();
     lobby_chat_frame(l, true);
     l.frame();
+    {  // (the end's reason logged once, with the words the player reads: the join check's test reads it)
+        static bool told = false;
+        LobbyModel* m = l.lobby.get();
+        const bool ended = m != nullptr && m->state() == LobbyState::kEnded;
+        if (ended && !told) {
+            const char* why = txt_end(m->end());
+            std::printf("[mp] the lobby ended (%s%s%s): %s\n", reason_name(m->end().reason), m->end().detail.empty() ? "" : ": ",
+                        m->end().detail.c_str(), why != nullptr ? why : "-");
+            std::fflush(stdout);
+        }
+        told = ended;
+    }
     lobby_chat_frame(l, false);  // (the session may be another now: a join again, a stopped play)
 }
 
