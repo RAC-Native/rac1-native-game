@@ -1,6 +1,6 @@
 # Options and Controls on native/1.0
 
-The title and pause menus share the Options grid and the five Controls links. The current disc's list still owns every action. A visual index maps to its original 12-byte entry, keeping the help, picture and action indices in sync. Enable Grid menus in Advanced on the title screen and restart. The default is off. To revert use Game Version. The setting is global (grid_menus, id 17), outside the save.
+The title and pause menus share the Options grid and the five Controls links. The current disc's list still owns every action. A visual index maps to its original 12-byte entry, keeping the help, picture and action indices in sync. The grids are on by default; Options > Display > Grid menus turns them off (the original lists) after a restart. The setting is this machine's (`grid_menus` in graphics_options.txt), outside the save. Until 2026-12-20 it was Advanced's row 17, off by default: that file's `grid_menus` line is ignored now, so everyone starts on the grids.
 
 ## Pages
 
@@ -22,7 +22,7 @@ Stock pages keep their 3D panel animation. When entering the new grid the menu s
 
 Build with `RAC1_UNIT_TESTS=ON` and run `ctest --test-dir build --output-on-failure`. The layout test checks containment, reachability and overlaps for 1 to 15 destinations across the whole margin range.
 
-For visual checks use private config and card directories. Headless checks require `RAC1_HEADLESS=1 RAC1_ADVANCED=1 RAC1_NO_MOVIES=1 RAC1_VIEW_MODE=2`. Use `grid_menus 1` in the private preferences. Set `RAC1_WINDOW` for each output size. These input scripts use the US data set, no mods, and the default title order.
+For visual checks use private config and card directories. Headless checks require `RAC1_HEADLESS=1 RAC1_ADVANCED=1 RAC1_NO_MOVIES=1 RAC1_VIEW_MODE=2`. The grids are on unless the private graphics_options.txt says `grid_menus 0`. Set `RAC1_WINDOW` for each output size. These input scripts use the US data set, no mods, and the default title order.
 
 | Path | Environment | Expected result |
 |---|---|---|
@@ -44,10 +44,20 @@ Manual changes promote a new item. A quick switch rotates the list on observed e
 History resets on overlay install and does not enter a save.
 
 Both hero controllers make this decision at the existing wheel request so other uses of
-Triangle retain the raw press. Single player only: the tap history and
-the grid's state are one per machine, so with more players on (net play, split screen) both
-rows have no effect and the menus are the stock lists (`mp::players_on()` in advanced.cpp).
+Triangle retain the raw press. Single player only: the tap history is one per machine, so with
+more players on (net play, split screen) the row has no effect (`mp::players_on()` in advanced.cpp).
 A per hero history in the players' state would lift that.
+
+## With more players
+
+The grids are in every pause menu with more players too (from 2026-12-20, as in R&C 2 and 3): a split
+screen's views, a room's player's own menu and the shared menus of Co-op. Their state (`options_ui_menu_state`)
+is each menu's, kept with our other pages' (players.cpp `kMenuStates`, room_menu.cpp), and starts again at each
+menu's opening (`menu_open` → `advanced_menu_install` → `options_ui::reset`). Whether they are on is a byte of the
+EE's memory (advanced.cpp `GRID`, 0xf000f), written from Options > Display at each install while the game is played
+alone: with more players it stays as it was when they joined, so online every machine has the host's (a guest has it
+from the state transfer) and a shared menu runs the same everywhere. The mouse stays off in the menus with more
+players, as before (menu_pointer.cpp).
 
 ## Pause rendering regression check
 

@@ -1205,8 +1205,10 @@ void room_vendor_page(Overlay& o, uint32_t pressed) {
 
 namespace {
 // the chat, at the HUD's left side: the last lines, then the line being written. In a split screen, in its first view
-constexpr int32_t kChatX = 0x20, kChatBottom = 0x138, kChatWidth = 0xe8, kChatRowHeight = 0x10, kChatRows = 6;
-constexpr int32_t kChatMenuBottom = 0x188, kChatMenuRows = 3;
+// (the small font drawn at kChatScale: Daino, 19/12, "i font sono giganteschi, la chat è piccola": more rows in a wider box)
+constexpr float kChatScale = 0.6f;
+constexpr int32_t kChatX = 0x20, kChatBottom = 0x138, kChatWidth = 0x150, kChatRowHeight = 0x0a, kChatRows = 12;
+constexpr int32_t kChatMenuBottom = 0x188, kChatMenuRows = 4;
 void chat_draw(uint32_t at, uint32_t font) {
     ChatView v;
     {
@@ -1229,7 +1231,7 @@ void chat_draw(uint32_t at, uint32_t font) {
     }
     if (alpha == 0) return;
     const auto put = [&](const std::string& s) { std::snprintf(static_cast<char*>(ee_ram_ptr(at)), 0x80, "%s", s.c_str()); };
-    const auto width = [&](const std::string& s) { return put(s), text_width(at, -1, font); };
+    const auto width = [&](const std::string& s) { return put(s), static_cast<int32_t>(static_cast<float>(text_width(at, -1, font)) * kChatScale + 0.5f); };
     if (static bool told = std::getenv("RAC1_SIM_CHAT") == nullptr; !told) {  // (testing: the characters the font lacks)
         told = true;
         std::string none;
@@ -1277,8 +1279,8 @@ void chat_draw(uint32_t at, uint32_t font) {
     const auto say = [&](int32_t x, const std::string& s, uint32_t colour) {
         if (s.empty()) return 0;
         const int32_t w = width(s);
-        text_draw(x + 1, y + 1, static_cast<uint64_t>(alpha) << 24, at, -1, tex, font);
-        text_draw(x, y, alpha << 24 | (colour & 0xffffffu), at, -1, tex, font);
+        text_draw_f(static_cast<uint64_t>(alpha) << 24, at, -1, tex, font, static_cast<float>(x + 1), static_cast<float>(y + 1), kChatScale);
+        text_draw_f(alpha << 24 | (colour & 0xffffffu), at, -1, tex, font, static_cast<float>(x), static_cast<float>(y), kChatScale);
         return w;
     };
     for (const Row& r : rows) {

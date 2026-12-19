@@ -5,6 +5,13 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Menus
+- **The new grid menus are on by default**, and their switch is easy to find: Options > Display > Grid menus (On, Off for
+  the original lists; after a restart). It was a row of Advanced on the title screen, off by default: that old setting is
+  ignored, so everyone starts on the grids ([details](docs/options-ui.md)).
+- **The grid menus in multiplayer too**: the pause menu of a split screen's players, of Shared rooms and of Co-op online now has
+  the grids instead of the original lists. Online every machine follows the host's choice, taken when the session starts.
+
 ### Controls
 - **The mouse works in the menus.** The main menu, the pause menu and its pages, Options, the save slots and the Vendor: the
   item under the pointer is chosen, the left button confirms, the right one goes back, the wheel moves along the list, a

@@ -14,6 +14,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
 #include <algorithm>
+#include <any>
 #include <cstring>
 
 namespace rac1 {
@@ -739,3 +740,14 @@ bool draw(uint32_t ms) {
     return true;
 }
 }  // namespace rac1::options_ui
+
+namespace rac1 {
+// orig: (none) — enhancement: the grid's state (its section, row, transitions) of a menu, as controls_menu_state's: with more players
+// each menu has its own (a split screen's views, a room's player's own), and a menu that opens starts from none on every machine
+void options_ui_menu_state(std::any* out, const std::any* in) {
+    auto& here = options_ui::ui;
+    if (out != nullptr) *out = here;
+    const auto* const s = in != nullptr ? std::any_cast<std::decay_t<decltype(here)>>(in) : nullptr;
+    here = s != nullptr ? *s : std::decay_t<decltype(here)>{};
+}
+}  // namespace rac1

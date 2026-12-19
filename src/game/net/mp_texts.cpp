@@ -89,7 +89,12 @@ const char* txt_end(const LobbyEnd& e) {
         case Reason::kRemoteClose: return txt(Txt::kEndClosed);
         case Reason::kVersion:
         case Reason::kGame:
-        case Reason::kCapability: return txt(Txt::kEndVersion);
+        case Reason::kCapability:
+            // (net_lobby.cpp, join_check_capabilities: what must be the same beside the build)
+            if (e.detail.rfind("x.lang:", 0) == 0) return txt(Txt::kEndLanguage);
+            if (e.detail.rfind("x.disc:", 0) == 0) return txt(Txt::kEndRegion);
+            if (e.detail.rfind("x.mods:", 0) == 0) return txt(Txt::kEndMods);
+            return txt(Txt::kEndVersion);
         case Reason::kTimeout: return txt(Txt::kEndTimeout);
         case Reason::kNotListening:
         case Reason::kRejected: return txt(Txt::kEndUnreachable);
