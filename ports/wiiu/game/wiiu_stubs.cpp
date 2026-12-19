@@ -110,6 +110,10 @@ void glfwGetCursorPos(GLFWwindow*, double* x, double* y) {
     if (x != nullptr) *x = 0.0;
     if (y != nullptr) *y = 0.0;
 }
+// (the menus' pointer, rac::ui: no mouse cursor on the Wii U)
+GLFWcursor* glfwCreateCursor(const GLFWimage*, int, int) { return nullptr; }
+void glfwDestroyCursor(GLFWcursor*) {}
+void glfwSetCursor(GLFWwindow*, GLFWcursor*) {}
 int glfwJoystickPresent(int) { return GLFW_FALSE; }
 int glfwJoystickIsGamepad(int) { return GLFW_FALSE; }
 const char* glfwGetJoystickName(int) { return nullptr; }

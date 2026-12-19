@@ -55,9 +55,11 @@ file(GLOB SND989_SRC ${ROOT}/third_party/989snd/game/sound/989snd/*.cpp ${ROOT}/
 set(HOST_SRC
     ${ROOT}/src/host/orig_main.cpp
     ${ROOT}/src/host/sample_prof.cpp
-    ${ROOT}/src/host/host_input.cpp
     ${ROOT}/src/host/host_language.cpp
     ${ROOT}/src/host/sim_script.cpp
+    ${ROOT}/src/host/sim_state.cpp
+    ${ROOT}/src/host/edit_mode.cpp
+    ${ROOT}/src/game/net/players.cpp
     ${ROOT}/src/host/sim_autopilot.cpp
     ${ROOT}/src/host/update_check.cpp
     ${ROOT}/src/host/progress.cpp
@@ -117,7 +119,7 @@ set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui)  # (the PC's, without net: the multiplayer comes later)
 set(RAC_GAME_PROFILER_ZONES ${ROOT}/src/rac_game/profiler_zones.def)
 set(RAC_KNOB_COROUTINE 1)
 set(RAC_KNOB_WIN32_THREAD_LIST 1)
@@ -130,7 +132,8 @@ set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")
 set(RAC_KNOB_GUARD_FULL 1)
 set(RAC_KNOB_TRACE_FLUSH 0)
 # (the PS2 runtime, rac::ps2, stage A5: as the PC's, with EE memory as the host's native words - the console is big-endian)
-set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif)
+set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif vu1=rac1 iop=rac1 movie=rac1 gs_emu=rac1 disc=rac1)  # (the PC's)
+set(RAC_KNOB_MOVIE_DECODER 2)      # (the movies: the engine's own MPEG-2 decoder, rac/ps2/mpeg2_dec.h; no FFmpeg on the Wii U)
 set(RAC_KNOB_EE_SESSION 1)
 set(RAC_KNOB_EE_ACCESSORS 0)        # (out of line: with EE_WORDS_BE the accessors swizzle, port/wiiu's form)
 set(RAC_KNOB_EE_WORDS_BE 1)
@@ -140,6 +143,9 @@ set(RAC_KNOB_EE_INTERP 1)
 set(RAC_KNOB_VU_INTERP 1)
 set(RAC_KNOB_VU0_INTERLOCK 0)
 set(RAC_KNOB_SIF_FULL 0)
+# (OpenGOAL's 989snd as the PC builds it, made before the engine: its ps2 group iop links the target)
+add_subdirectory(${ROOT}/third_party/989snd 989snd)
+target_include_directories(opengoal_989snd PRIVATE ${ROOT}/src)  # (util.cpp's platform/per_thread.h on the Wii U)
 set(RAC_ENGINE_DIR "" CACHE PATH "a rac-engine checkout to build instead of the submodule engine/ (local engine work only)")
 if(RAC_ENGINE_DIR)
     add_subdirectory(${RAC_ENGINE_DIR} engine)
@@ -147,7 +153,8 @@ else()
     add_subdirectory(${ROOT}/engine engine)
 endif()
 
-add_executable(rac1_wiiu ${HOST_SRC} ${RUNTIME_SRC} ${FORMATS_SRC} ${SETUP_SRC} ${GAME_SRC} ${GEN_SRC} ${SND989_SRC})
+target_link_libraries(opengoal_989snd PRIVATE rac::platform)  # (rac/platform/per_thread.h, header only)
+add_executable(rac1_wiiu ${HOST_SRC} ${RUNTIME_SRC} ${FORMATS_SRC} ${SETUP_SRC} ${GAME_SRC} ${GEN_SRC})
 list(FILTER RUNTIME_SRC EXCLUDE REGEX "^$")
 target_include_directories(rac1_wiiu PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/compat
@@ -172,7 +179,7 @@ set_source_files_properties(${GEN_SRC} PROPERTIES COMPILE_OPTIONS "-g0")
 # (wiiu_usb.cpp: the USB storage through Aroma's Mocha)
 target_include_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/include)
 target_link_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/lib)
-target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha rac::pad rac::platform rac::io rac::audio rac::vk_safety rac::profiler rac::jobs rac::vk rac::verify rac::ps2 rac::content)
+target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha opengoal_989snd rac::pad rac::platform rac::io rac::audio rac::vk_safety rac::profiler rac::jobs rac::vk rac::verify rac::ps2 rac::content rac::edit rac::skin rac::control rac::input rac::ui)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=abort -Wl,--wrap=__cxa_throw)  # (wiiu_main.cpp: the stack on the log first)
 # The code must stay under 32 MB: a PowerPC bl reaches +-32 MB, and past it the linker puts a branch island right
 # after the call in the .init section, which __do_global_ctors_aux then returns into and runs again (the static

@@ -170,10 +170,17 @@ struct RandState {
     }
 };
 RandState g_game_rand;                       // (the game's 989snd: the main thread's, the game thread's)
+}  // namespace
+
+std::atomic<unsigned long long> g_game_draws{0};
+std::atomic<int> g_game_threads{0};
+
+namespace {
 #if defined(__WIIU__)  // (no thread-local storage there: per OS thread all the same, platform/per_thread.h)
 struct RandSlot {
   RandState* use = nullptr;  // (null: the thread's own, own)
   RandState own;
+  bool drew = false;  // rac1 (testing): RandGameThreads
 };
 rac1::platform::PerThread<RandSlot> t_slots;
 }  // namespace
@@ -181,6 +188,10 @@ rac1::platform::PerThread<RandSlot> t_slots;
 int Rand() {
   RandSlot& t = t_slots.get();
   RandState& st = t.use != nullptr ? *t.use : t.own;
+  if (t.use == &g_game_rand) {  // rac1 (testing): RandGameDraws / RandGameThreads
+    if (!t.drew) t.drew = true, g_game_threads.fetch_add(1, std::memory_order_relaxed);
+    g_game_draws.fetch_add(1, std::memory_order_relaxed);
+  }
   return static_cast<int>(st.Next() >> 1);
 }
 
@@ -188,9 +199,6 @@ void RandUseGame() { t_slots.get().use = &g_game_rand; }
 #else
 thread_local RandState* t_rand = nullptr;    // (null: the thread's own, t_own_rand)
 }  // namespace
-
-std::atomic<unsigned long long> g_game_draws{0};
-std::atomic<int> g_game_threads{0};
 
 int Rand() {
   thread_local RandState t_own_rand;

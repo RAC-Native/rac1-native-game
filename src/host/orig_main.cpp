@@ -239,7 +239,11 @@ extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 #include <_devtools/dev_menu.h>
 #include <_devtools/dev_hero_footprint.h>
 #include <_devtools/dev_save_map.h>
+#endif
+#if defined(RAC1_DEVTOOLS) || defined(__WIIU__)  // (the Wii U: the players without the dev tools, as the rumble's and the controls' code reads them)
 #include <game/net/players.h>
+#endif
+#ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_rollback_probe.h>
 #if defined(RAC1_NET_LOBBY)
 #include <game/net/net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)

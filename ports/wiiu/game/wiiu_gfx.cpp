@@ -444,7 +444,7 @@ void rac1_wiiu_cycle() {
     // their vertices (RAC1_MRP_VU7_KICK), the fast lane rules (RAC1_VU1_FAST)
     {
         const rac1::vu1::LookupStats ls = rac1::vu1::lookup_stats();
-        const uint64_t memo = rac1::gs::local_memory().texture_memo_hits();
+        const uint64_t memo = 0;  // (the textures' memo of the old runtime/gs: not in the engine's gs_memory yet)
         std::printf(" | a cycle: ports' lookups %.1f (ranges hashed %.1f, %.1f KB; images compared %.1f), textures from the memo %.1f, program 7's kicks without "
                     "their vertices %.1f (%.0f vertices); RAC1_VU1_FAST %s, RAC1_PERF_VU1_LOOKUP %s\n",
                     (ls.misses - g_cw_lookups.misses) / n, (ls.hashed - g_cw_lookups.hashed) / n, static_cast<double>(ls.hashed_bytes - g_cw_lookups.hashed_bytes) / 1024.0 / n,
