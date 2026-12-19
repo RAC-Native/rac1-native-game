@@ -24,8 +24,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
+# (a hook runs with GIT_DIR and the like set to the game's repository: engine/'s commands must not inherit them, or
+# they read the game's objects; a worktree's GIT_DIR is not ROOT/.git either)
+_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def git(*args, cwd=ROOT):
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=_ENV)
     return r.returncode, r.stdout.strip()
 
 
