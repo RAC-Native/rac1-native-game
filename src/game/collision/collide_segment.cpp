@@ -4,7 +4,9 @@
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
+#if defined(__WIIU__)
 #include <platform/per_thread.h>
+#endif
 #include <cstdio>
 #include <vector>
 
@@ -27,6 +29,7 @@ struct MeshCache {
     static constexpr uint32_t kN = 128;
     MeshCacheEntry e[kN];
 };
+#if defined(__WIIU__)
 // (the Wii U's default 1 - 2026-11-01, its game step: the mobys' meshes a measurable part of the collisions -, the PC's 0)
 int mesh_cache_mode() {
 #if defined(__WIIU__) && !defined(RAC1_VU0_EXACT)
@@ -41,6 +44,15 @@ MeshCache& mesh_cache() {
     static platform::PerThread<MeshCache, 4> c;
     return c.get();
 #else
+    static thread_local MeshCache c{};
+    return c;
+#endif
+#else
+int mesh_cache_mode() {
+    static const int on = std::getenv("RAC1_PERF_COLL_MESH") != nullptr ? std::atoi(std::getenv("RAC1_PERF_COLL_MESH")) : 0;
+    return on;
+}
+MeshCache& mesh_cache() {
     static thread_local MeshCache c{};
     return c;
 #endif

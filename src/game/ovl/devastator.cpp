@@ -610,7 +610,11 @@ void devastator_update(uint32_t m) {
             swc1(rec, r);
             swc1(rec + 4, g);
         }
+#if defined(__WIIU__)
         (void)timer_tick_i16(ee_ref<int16_t>(pv + 0x1e));
+#else
+        (void)timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x1e)));
+#endif
     } else {
         const int32_t slot = lh(pv + 0x1c);
         if (slot != -1) {

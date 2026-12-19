@@ -17,8 +17,12 @@ namespace rac1 {
 // product computed once, not per texel: the same product), the same VU0 registers left (vf2..vf9 of the last group; not the ops'
 // MAC / status flags, which the routine's code does not read after - RAMHASH the same); true and `*v0` (the routine's return: the
 // last group's first word) when done, false (the loop as transliterated) when off - RAC1_PERF_PALETTE_BLEND=0 - or when there is
+#if defined(__WIIU__)
 // nothing to do. With RAC1_PALETTE_BLEND_DIRECT (default 1) the texels go through one host pointer per stream and without the
 // clamps, when the palettes' products and the streams' places allow it (palette_blend.cpp direct_ok / safe): the same words.
+#else
+// nothing to do.
+#endif
 bool palette_blend_loop(uint32_t a0, uint32_t a1, uint32_t a3, uint32_t t1, uint32_t* v0);
 
 }  // namespace rac1

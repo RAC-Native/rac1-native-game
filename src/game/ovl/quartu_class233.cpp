@@ -463,7 +463,11 @@ void qua_class233_update_l15(uint32_t m) {
             qua_2c52b8_l15(m, step, target);
             lq_sq(vel, chased + 0x10);
             qua_2c4f88_l15(m, V(step), V(vel));
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x168)) == 0) break;
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x168))) == 0) break;
+#endif
             if (lwu(pv + 0x164) != 0) break;
             sh(pv + 0x168, static_cast<uint32_t>(frame_scale_i(0x3c)));
             lq_sq(aim, target);
@@ -475,7 +479,11 @@ void qua_class233_update_l15(uint32_t m) {
             break;
         }
         case 6: {  // (0x002c60e8) thrown off: drifting back (slowing by 4 units/s^2) until the pause is over
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x16a)) != 0) {
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x16a))) != 0) {
+#endif
                 sb(m + 0x20, lbu(m + 0xbc));
                 break;
             }

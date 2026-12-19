@@ -167,7 +167,11 @@ void umb_3120d8_l7(uint32_t m) {
 // Tick and colour-fade the Snagglebeast's dynamic light region (`pv + 0x280..0x28c`), clearing it when its timer expires.
 // orig: L7:0x00312150
 void umb_312150_l7(uint32_t pv) {
+#if defined(__WIIU__)
     if (timer_tick_i16(ee_ref<int16_t>(pv + 0x284)) != 0) {
+#else
+    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x284))) != 0) {
+#endif
         const int32_t slot = lh(pv + 0x280);
         if (slot == -1) return;
         region_clear(static_cast<uint32_t>(slot));
@@ -939,14 +943,23 @@ void umb_class1106_update_l7(uint32_t m) {
             want_walk = true;
         }
     }
+#if defined(__WIIU__)
     bool want_stomp = timer_tick_i16(ee_ref<int16_t>(pv + 0x194)) > 0;
     bool want_charge = timer_tick_i16(ee_ref<int16_t>(pv + 0x19a)) != 0 && 9.0f < tgt_dist;
+#else
+    bool want_stomp = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x194))) > 0;
+    bool want_charge = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x19a))) != 0 && 9.0f < tgt_dist;
+#endif
     bool want_suck = false;
     if (lbu(pv + 0x1c7) != 0 && lwu(sp + 0x70) == hero_view().moby && tgt_dist < 30.0f) {
         if (abs_f(angle_sub(tgt_yaw, lwc1(m + 0x48))) < u2f(0x3fb2b8c2u)) want_suck = true;  // (80 degrees)
     }
     bool want_balls = false;
+#if defined(__WIIU__)
     if (timer_tick_i16(ee_ref<int16_t>(pv + 0x198)) != 0) {
+#else
+    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x198))) != 0) {
+#endif
         const float lim = (lbu(m + 0x20) == 5 || (lbu(m + 0xbc) % 3u) == 1u) ? 14.0f : 10.0f;
         if (tgt_dist < lim) want_balls = true;
     }

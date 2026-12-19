@@ -13,11 +13,15 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/vu0_regs.h>
 
+#if defined(__WIIU__)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#else
+#include <cstdlib>
+#endif
 #if defined(__x86_64__)
 #include <immintrin.h>
 #endif
@@ -850,6 +854,7 @@ template <bool Raw>
     } while (m != last);
 }
 
+#if defined(__WIIU__)
 // ---- The pose's hot loops in plain floats (RAC1_WIIU_FAST_POSE: the Wii U's default, 2026-10-28) ----
 // The same arithmetic on the pose's data without the VU0's rules: no operand / result clamps (the pose's numbers are never
 // denormal, infinite or NaN), no MAC / status flags, the scratchpad reached through its host pointer, the s16 keys made floats
@@ -1076,6 +1081,7 @@ template <bool X>
     }
 }
 
+#endif
 }  // namespace
 
 // orig: (host) testing (oracle batch 470, joints_simd): one of the pose's loops - 0 the listed scales and translations (`a` the
@@ -1098,9 +1104,32 @@ void moby_joints_pose_loop(int loop, int mode, uint32_t a, uint32_t b, int32_t n
 }
 
 namespace {
+#if defined(__WIIU__)
 // orig: 0x00250fe0 (`fast`: the hot loops in plain floats, g_pose_fast's modes; 0 the VU0's ops)
 void pose(uint32_t a0, uint32_t a1, int fast) {
     const bool ex = fast == 2;
+#else
+void pose(uint32_t a0, uint32_t a1);
+}  // namespace
+
+MobyPoseMemo g_moby_pose_memo;
+
+// orig: 0x00250fe0
+void moby_joints_pose(uint32_t a0, uint32_t a1) {
+    // orig: (host) the second moby pass's memo (mrp_pose_memo.h)
+    if (g_moby_pose_memo.lookup != nullptr) {
+        if (g_moby_pose_memo.lookup(a0)) return;
+        pose(a0, a1);
+        g_moby_pose_memo.store(a0);
+        return;
+    }
+    pose(a0, a1);
+}
+
+namespace {
+// orig: (helper) the pose itself (0x00250fe0)
+void pose(uint32_t a0, uint32_t a1) {
+#endif
     LocalFlags fl(regs());  // (host: the ops' flags in locals, the VU0's written back at the return: the same values)
     Vf* const v = vf();
     qset_xy(v[28], sx(a1));  // (the caller's s0..s2 parked in vf29..vf31: no such registers here)
@@ -1290,14 +1319,22 @@ void pose(uint32_t a0, uint32_t a1, int fast) {
         }
         // the listed scales and translations lerped by t
         v[10].v[3] = v[0].v[3];
+#if defined(__WIIU__)
         if (fast) ex ? lerp_lists_fast<true>(t5) : lerp_lists_fast<false>(t5);
         else if (g_pose_simd) lerp_lists_simd(fl, t5);
+#else
+        if (g_pose_simd) lerp_lists_simd(fl, t5);
+#endif
         else lerp_lists_ref(fl, t5);
         // the rotations, two joints at a time: lerped along the shorter arc and normalised
         // (flag 0x400: lerped only)
         const bool plain = (flags & 0x400) != 0;
+#if defined(__WIIU__)
         if (fast) ex ? lerp_rotations_fast<true>(n, at, k2, plain) : lerp_rotations_fast<false>(n, at, k2, plain);
         else if (g_pose_simd) lerp_rotations_simd(fl, n, at, k2, plain);
+#else
+        if (g_pose_simd) lerp_rotations_simd(fl, n, at, k2, plain);
+#endif
         else lerp_rotations_ref(fl, n, at, k2, plain);
     } else {  // one keyframe
         {
@@ -1363,6 +1400,7 @@ void pose(uint32_t a0, uint32_t a1, int fast) {
             sqc2(jp + 0x20, v[8]);
             sw(jp + 0x2c, keep);
         }
+#if defined(__WIIU__)
         if (fast) {
             single_key_fast(n, at);
         } else {
@@ -1380,6 +1418,21 @@ void pose(uint32_t a0, uint32_t a1, int fast) {
                 sqc2(p, v[9]);
             } while (c > 0);
         }
+#else
+        int32_t c = n;
+        uint32_t p = SPR - 0x40;
+        unpack_s16(v[8], ld(at));
+        at += 8;
+        do {
+            const uint64_t d = ld(at);
+            itof_lanes(v[9], v[8], XYZW, 1.0f / 32768.0f);
+            --c;
+            at += 8;
+            unpack_s16(v[8], d);
+            p += 0x40;
+            sqc2(p, v[9]);
+        } while (c > 0);
+#endif
     }
     // the blend channels: per channel (+8 its weight, +0x10 its keys, 3 quadwords per joint,
     // +0x2c the joint's record) blended into the joints by weight
@@ -1390,10 +1443,12 @@ void pose(uint32_t a0, uint32_t a1, int fast) {
         qset_xy(v[21], sx(lwu(t9 + 8)));
         t9 = lwu(t9 + 0x1c);
         sub(fl, v[20], v[4], v[21], X);
+#if defined(__WIIU__)
         if (fast) {
             (ex ? blend_channel_fast<true> : blend_channel_fast<false>)(SPR + 0x2000, end, v[20].v[0], v[21].v[0]);
             continue;
         }
+#endif
         uint32_t r = SPR + 0x2000;
         do {
             const uint32_t j = lwu(r + 0x2c);
@@ -1472,8 +1527,12 @@ void pose(uint32_t a0, uint32_t a1, int fast) {
     sw((un << 6) + SPR + 0x1bfc, 0xffffffffu);  // (the transfer's last word: the original waits on it)
     spr_dma_to(0x1c00, lwu(t7 + 0x1c), un << 2);
     const uint32_t last = (un << 6) + SPR;
+#if defined(__WIIU__)
     if (fast) ex ? joint_matrices_fast<true>(last) : joint_matrices_fast<false>(last);
     else if (g_pose_simd) joint_matrices_simd(fl, last);
+#else
+    if (g_pose_simd) joint_matrices_simd(fl, last);
+#endif
     else joint_matrices_ref(fl, last);
     // the record scales (lerped by t with a second key) on the joints' rows
     for (uint32_t r = lwu(t5 - 4); r != 0;) {
@@ -1496,6 +1555,7 @@ void pose(uint32_t a0, uint32_t a1, int fast) {
         sqc2(m + 0x20, v[4]);
     }
     // each joint's matrix times its bind matrix
+#if defined(__WIIU__)
     if (fast) ex ? bind_matrices_fast<true>(last) : bind_matrices_fast<false>(last);
     else if (g_pose_simd) bind_matrices_simd(fl, last);
     else bind_matrices_ref(fl, last);
@@ -1573,4 +1633,12 @@ void moby_joints_pose(uint32_t a0, uint32_t a1) {
     pose_run(a0, a1);
 }
 
+#else
+    if (g_pose_simd) bind_matrices_simd(fl, last);
+    else bind_matrices_ref(fl, last);
+}
+
+}  // namespace
+
+#endif
 }  // namespace rac1

@@ -22,7 +22,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#if defined(__WIIU__)
 #include <io/host_endian.h>
+#endif
 #include <cstring>
 #include <exception>
 #include <span>
@@ -106,7 +108,9 @@ void fred_idle_read() {
             auto rd32 = [&](size_t o) {
                 uint32_t v = 0;
                 if (o + 4 <= room) std::memcpy(&v, c + o, 4);
+#if defined(__WIIU__)
                 le_fix_field(v);  // (the level file's little-endian words)
+#endif
                 return v;
             };
             const uint32_t seq = rd32(0x48 + 4 * IDLE_SEQ);
@@ -117,11 +121,17 @@ void fred_idle_read() {
                 uint16_t rot_bytes = 0;
                 if (fo == 0 || fo + 0x10 + IDLE_JOINTS * 8 > room) break;
                 std::memcpy(&rot_bytes, c + fo + 8, 2);
+#if defined(__WIIU__)
                 le_fix_field(rot_bytes);
                 if (rot_bytes != IDLE_JOINTS * 8) break;
                 std::vector<uint64_t> r(IDLE_JOINTS);
                 std::memcpy(r.data(), c + fo + 0x10, IDLE_JOINTS * 8);
                 for (uint64_t& x : r) le_fix_field(x);
+#else
+                if (rot_bytes != IDLE_JOINTS * 8) break;
+                std::vector<uint64_t> r(IDLE_JOINTS);
+                std::memcpy(r.data(), c + fo + 0x10, IDLE_JOINTS * 8);
+#endif
                 g_idle.rotations.push_back(std::move(r));
                 // its translations: +0xe of them, 8 bytes each, at +0xc past the rotations' start
                 uint16_t at = 0, count = 0;
@@ -378,7 +388,11 @@ void cut_content_ships_update_l4(uint32_t m) {
             }
         }
     }
+#if defined(__WIIU__)
     timer_tick_i16(ee_ref<int16_t>(pv + 0x156));  // (a halfword: its swizzled place on a big-endian host)
+#else
+    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x156)));
+#endif
     if (lw(pv + 0x158) != 0 && lh(pv + 0x156) == 0) {
         // dropping: the next one it carries let go, facing Ratchet, in its class's drop state; the next 5 to 8 frames on
         for (uint32_t k = 0; k < 4; ++k) {

@@ -356,7 +356,11 @@ void class631_update(uint32_t m) {
                 break;
             }
             if (point_in_box(target, lw(pv + 0x208)) == 0) break;
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x204)) == 0 && (lwu(pv + 0x240) != 0 || lwu(pv + 0x254) == 0)) break;
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x204))) == 0 && (lwu(pv + 0x240) != 0 || lwu(pv + 0x254) == 0)) break;
+#endif
             sh(pv + 0x204, static_cast<uint32_t>(frame_scale_i(0x168)));
             const uint32_t to = sp + 0xf0, vel = sp + 0xe0;
             lq_sq(to, target);
@@ -405,7 +409,11 @@ void class631_update(uint32_t m) {
             break;
         }
         case 4: {  // (0x2cdc70) pausing: slowing down, then on to its next state
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x206)) != 0) {
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x206))) != 0) {
+#endif
                 sb(m + 0x20, lbu(m + 0xbc));
                 break;
             }

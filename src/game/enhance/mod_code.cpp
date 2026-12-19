@@ -49,6 +49,7 @@
 #include <string>
 #include <vector>
 
+#if defined(__WIIU__)
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -56,6 +57,16 @@
 #include <windows.h>
 #elif !defined(__WIIU__)
 #include <dlfcn.h>
+#endif
+#else
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #endif
 
 #include "../../../sdk/rac1_mod.h"
@@ -1809,6 +1820,7 @@ int32_t api_hud_text_width(const char* text, float scale) {
 
 // ---- loading ----
 void* lib_open(const std::string& path, std::string& err) {
+#if defined(__WIIU__)
 #if defined(_WIN32)
     const int n = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
     std::wstring w(static_cast<size_t>(n > 0 ? n : 1), L'\0');
@@ -1828,9 +1840,24 @@ void* lib_open(const std::string& path, std::string& err) {
     if (h == nullptr) err = dlerror();
     return h;
 #endif
+#else
+#if defined(_WIN32)
+    const int n = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    std::wstring w(static_cast<size_t>(n > 0 ? n : 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, w.data(), n);
+    HMODULE h = LoadLibraryW(w.c_str());
+    if (h == nullptr) err = "LoadLibrary failed (" + std::to_string(GetLastError()) + ")";
+    return reinterpret_cast<void*>(h);
+#else
+    void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (h == nullptr) err = dlerror();
+    return h;
+#endif
+#endif
 }
 
 void* lib_sym(void* lib, const char* name) {
+#if defined(__WIIU__)
 #if defined(_WIN32)
     return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(lib), name));
 #elif defined(__WIIU__)
@@ -1841,15 +1868,30 @@ void* lib_sym(void* lib, const char* name) {
 #else
     return dlsym(lib, name);
 #endif
+#else
+#if defined(_WIN32)
+    return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(lib), name));
+#else
+    return dlsym(lib, name);
+#endif
+#endif
 }
 
 void lib_close(void* lib) {
+#if defined(__WIIU__)
 #if defined(_WIN32)
     FreeLibrary(reinterpret_cast<HMODULE>(lib));
 #elif defined(__WIIU__)
     (void)lib;
 #else
     dlclose(lib);
+#endif
+#else
+#if defined(_WIN32)
+    FreeLibrary(reinterpret_cast<HMODULE>(lib));
+#else
+    dlclose(lib);
+#endif
 #endif
 }
 
@@ -2202,7 +2244,11 @@ void sdk_level_load(int slot) {
                              b.size() < 0x10 ? "not read" : "the meshes' room of 8 KB is full");
                 continue;
             }
+#if defined(__WIIU__)
             ee_copy_in(at, b.data(), b.size());  // (the file's bytes: the PS2's order, ee_memory.h)
+#else
+            std::memcpy(ee_ram_ptr_write(at, static_cast<uint32_t>(b.size())), b.data(), b.size());
+#endif
             s.classes[ci].coll = at;
             at += static_cast<uint32_t>((b.size() + 15) & ~size_t{15});
             std::printf("[sdk] class \"%s\": its collision mesh %s at %08x (%zu bytes, %d triangles)\n", s.classes[ci].name.c_str(), file.c_str(), s.classes[ci].coll,

@@ -31,6 +31,7 @@ void FileAttributes::Read(BinaryReader& data) {
     where[i].offset = data.read<u32>();
     where[i].size = data.read<u32>();
   }
+#if defined(__WIIU__)
 }
 
 // rac1 (the Wii U port): the ADPCM samples are read by the voices as 16-bit words (voice.cpp): on a big-endian host each
@@ -45,6 +46,7 @@ static void snd_samples_to_host(u8* p, size_t n) {
 #else
   (void)p;
   (void)n;
+#endif
 #endif
 }
 
@@ -167,9 +169,13 @@ static Grain ReadGrainV2(BinaryReader& data, BinaryReader grainData, u8* samples
   grain.Type = static_cast<GrainType>(op.type);
   grain.Delay = data.read<s32>();
 
+#if defined(__WIIU__)
   // rac1: the low 24 bits as the file's bytes give them (the union's u32 is the host's order)
   u32 value = static_cast<u8>(op.arg[0]) | static_cast<u32>(static_cast<u8>(op.arg[1])) << 8 |
               static_cast<u32>(static_cast<u8>(op.arg[2])) << 16;
+#else
+  u32 value = op.Opcode & 0xFFFFFF;
+#endif
 
   switch (grain.Type) {
     case GrainType::TONE:
@@ -219,7 +225,9 @@ SFXBlock* SFXBlock::ReadBlock(std::span<u8> bank_data, std::span<u8> samples) {
 
   block->SampleData = std::make_unique<u8[]>(samples.size());
   std::copy(samples.begin(), samples.end(), block->SampleData.get());
+#if defined(__WIIU__)
   snd_samples_to_host(block->SampleData.get(), samples.size());  // rac1: the voices read 16-bit words
+#endif
 
   block->Version = data.read<u32>();
   block->Flags.flags = data.read<u32>();
@@ -294,6 +302,7 @@ SFXBlock* SFXBlock::ReadBlock(std::span<u8> bank_data, std::span<u8> samples) {
 
     data.set_seek(BlockNames);
     auto names = data.read<SFXBlockNames>();
+#if defined(__WIIU__)
     // rac1: the offsets in the host's order (the names are characters)
     bin_le_swap(names.SFXNameTableOffset);
     bin_le_swap(names.VAGNameTableOffset);
@@ -301,6 +310,7 @@ SFXBlock* SFXBlock::ReadBlock(std::span<u8> bank_data, std::span<u8> samples) {
     bin_le_swap(names.VAGExportsTableOffset);
     bin_le_swap(names.SFXHashOffsets);
     bin_le_swap(names.VAGHashOffsets);
+#endif
 
     char buf[17];
     buf[16] = 0;
@@ -317,9 +327,13 @@ SFXBlock* SFXBlock::ReadBlock(std::span<u8> bank_data, std::span<u8> samples) {
 
         std::string str(buf);
         if (block->Names.find(str) == block->Names.end()) {
+#if defined(__WIIU__)
           s16 index = name->Index;
           bin_le_swap(index);  // rac1
           block->Names[str] = index;
+#else
+          block->Names[str] = name->Index;
+#endif
         }
 
         name++;
@@ -374,7 +388,9 @@ MusicBank* MusicBank::ReadBank(std::span<u8> bank_data,
 
   bank->SampleData = std::make_unique<u8[]>(samples.size_bytes());
   std::copy(samples.begin(), samples.end(), bank->SampleData.get());
+#if defined(__WIIU__)
   snd_samples_to_host(bank->SampleData.get(), samples.size());  // rac1: the voices read 16-bit words
+#endif
 
   bank->SeqData = std::make_unique<u8[]>(midi_data.size_bytes());
   std::copy(midi_data.begin(), midi_data.end(), bank->SeqData.get());

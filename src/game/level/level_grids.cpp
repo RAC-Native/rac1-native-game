@@ -3,7 +3,9 @@
 #include <game/level/level_grids.h>
 
 #include <game/math/vecmath.h>
+#if defined(__WIIU__)
 #include <platform/per_thread.h>
+#endif
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
@@ -23,11 +25,22 @@ namespace {
 // a reader the bridge guard's census looks for), little-endian as the EE stores them (collision_scene.cpp's rules).
 bool ram_ok(uint32_t a, uint64_t n) { return a >= 0x1000u && static_cast<uint64_t>(a) + n <= ee_ram_size(); }
 const uint8_t* ram(uint32_t a) { return ee_get_ram_base() + a; }
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
 // (a big-endian host keeps EE memory as native words, a byte at a ^ 3 and a halfword at a ^ 2: ee_memory.h; the accessors
 // find them there)
 uint32_t rd16(uint32_t a) { return ee_read<uint16_t>(a); }
 uint32_t rd32(uint32_t a) { return ee_read<uint32_t>(a); }
+#else
+uint32_t rd16(uint32_t a) {
+    const uint8_t* p = ram(a);
+    return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8;
+}
+uint32_t rd32(uint32_t a) {
+    const uint8_t* p = ram(a);
+    return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16 | static_cast<uint32_t>(p[3]) << 24;
+}
+#endif
 #else
 uint32_t rd16(uint32_t a) {
     const uint8_t* p = ram(a);
@@ -338,6 +351,7 @@ struct Current {
     uint64_t gen = 0;
     std::shared_ptr<const S> s;
 };
+#if defined(__WIIU__)
 #if defined(__WIIU__)  // (no thread_local on the Wii U: src/platform/per_thread.h)
 platform::PerThread<Current<ZoneGridCopy>, 8> t_zone_per_thread;
 #define t_zone (t_zone_per_thread.get())
@@ -348,6 +362,10 @@ thread_local Current<ZoneGridCopy> t_zone;
 platform::PerThread<Current<CamGridCopy>, 8> t_cam_per_thread;
 #define t_cam (t_cam_per_thread.get())
 #else
+thread_local Current<CamGridCopy> t_cam;
+#endif
+#else
+thread_local Current<ZoneGridCopy> t_zone;
 thread_local Current<CamGridCopy> t_cam;
 #endif
 
@@ -509,6 +527,7 @@ void ld_grids_level_started() {
     g_gen.fetch_add(1, std::memory_order_acq_rel);
 }
 
+#if defined(__WIIU__)
 // a quadword of the masks' copy as the two doublewords mem_copy128 moves (the copy holds EE memory's bytes as they are:
 // on a big-endian host its native words, the low word of each doubleword first)
 [[gnu::always_inline]] static inline void mask_dwords(const uint8_t* q, uint64_t& lo, uint64_t& hi) {
@@ -523,6 +542,7 @@ void ld_grids_level_started() {
 #endif
 }
 
+#endif
 void ld_grids_mask_copy(uint32_t g, uint32_t dst, uint32_t src) {
     std::shared_ptr<const ZoneGridCopy> keep;
     const uint8_t* m = zone_mask(g, src, keep);
@@ -532,7 +552,12 @@ void ld_grids_mask_copy(uint32_t g, uint32_t dst, uint32_t src) {
     }
     for (uint32_t k = 0; k < 0x80; k += 16) {  // (mem_copy128's stores: each quadword to (dst + k) & ~15)
         uint64_t lo, hi;
+#if defined(__WIIU__)
         mask_dwords(m + k, lo, hi);
+#else
+        std::memcpy(&lo, m + k, 8);
+        std::memcpy(&hi, m + k + 8, 8);
+#endif
         ee_write<uint64_t>((dst + k) & ~15u, lo);
         ee_write<uint64_t>(((dst + k) & ~15u) + 8, hi);
     }
@@ -547,7 +572,12 @@ void ld_grids_mask_or(uint32_t g, uint32_t dst, uint32_t a, uint32_t b) {
     }
     for (uint32_t k = 0; k < 0x80; k += 16) {  // (mem_or128's: a's quadword read, ored with b's, stored to (dst + k) & ~15)
         uint64_t lo, hi;
+#if defined(__WIIU__)
         mask_dwords(m + k, lo, hi);
+#else
+        std::memcpy(&lo, m + k, 8);
+        std::memcpy(&hi, m + k + 8, 8);
+#endif
         lo = ee_read<uint64_t>((a + k) & ~15u) | lo;
         hi = ee_read<uint64_t>(((a + k) & ~15u) + 8) | hi;
         ee_write<uint64_t>((dst + k) & ~15u, lo);

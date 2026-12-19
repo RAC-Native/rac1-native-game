@@ -15,6 +15,7 @@ namespace rac1 {
 // orig: 0x002559c0
 uint32_t moby_draw_loop(uint32_t first, uint32_t ring, int32_t count, uint32_t defer);
 
+#if defined(__WIIU__)
 // orig: (host) one VU1 program start (MSCAL) of a moby's chain as the draw loop builds it, given to the observer by the
 // MRP-only pass (g_moby_pass_mrp, moby_pass.h) instead of the chain: the MSCAL's address, the model-to-view matrix the part
 // uploads itself (VU1 0x129 / 0x28d, 0 none: the parts after the first two reuse the buffers'), the GS state its DIRECT
@@ -27,10 +28,12 @@ struct MobyDrawPart {
     uint32_t gs[8] = {};       // the GIF tag and its A+D quadword
 };
 
+#endif
 // orig: (host) an observer of the draw loop (no effect on it: called once per moby drawn, after
 // its chain parts and its skinning record are written): the moby, its chain parts [chain_begin,
 // chain_end) in the packet buffer, the record's place in the ring (ring) and in the scratchpad
 // (spr_rec, `qwords` quadwords, sent to the ring by the fromSPR just issued), the moby's detail
+#if defined(__WIIU__)
 // (0 near / 1 far mesh) and whether this is the deferred (drop shadow) pass; with the MRP-only
 // pass the parts as the loop built them (`parts`, `nparts`; else null: the chain has them). Used
 // by the MRP scene state (render/mrp_scene.h).
@@ -41,6 +44,13 @@ extern MobyDrawObserver g_moby_draw_observer;
 // mrp_lod.cpp's patch_moby writes them (the same rule: x scale in double, capped; a class not loaded and a distance <= 0 kept):
 // set by the Wii U's real pass (mrp_lod.cpp widen_real) instead of patching every moby and putting it back; 1 off
 extern float g_moby_lod_read_scale;
+#else
+// (0 near / 1 far mesh) and whether this is the deferred (drop shadow) pass. Used by the MRP
+// scene state (render/mrp_scene.h).
+using MobyDrawObserver = void (*)(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t ring, uint32_t spr_rec, uint32_t qwords, uint32_t far_lod,
+                                  uint32_t deferred);
+extern MobyDrawObserver g_moby_draw_observer;
+#endif
 // orig: (host) the VU1 program's start the loop chose for the moby it is drawing (its MSCAL: 0xa the clipping program - the
 // moby crosses the guard band -, 0xe the other), set where the moby's draw begins (0x255e48)
 extern uint32_t g_moby_draw_mscal;

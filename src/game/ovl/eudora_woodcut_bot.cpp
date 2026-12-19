@@ -212,7 +212,11 @@ void eud_class563_update_l4(uint32_t m) {
     const float frame = moby_anim_time(m);
     lq_sq(sp + 0x60, pos);
     lq_sq(sp + 0x70, pos);
+#if defined(__WIIU__)
     timer_tick_i16(ee_ref<int16_t>(pv + 0x3c4));
+#else
+    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x3c4)));
+#endif
 
     // ---- the hit (the weapons' mask 0xa10000)
     const uint32_t state0 = lbu(m + 0x20);
@@ -299,7 +303,11 @@ void eud_class563_update_l4(uint32_t m) {
     sb(m + 0xa4, 0xff);
     if (lw(pv + 0x38) != 0) sh(pv + 0x3c6, static_cast<uint32_t>(frame_scale_i(0xf0)));
     sw(pv + 0x38, 0);
+#if defined(__WIIU__)
     timer_tick_i16(ee_ref<int16_t>(pv + 0x3c6));
+#else
+    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x3c6)));
+#endif
 
     // ---- the swing (animation 4, its frames 16 .. 27): the segments between its six arm joints (the list L4:0x1dc450),
     // a sphere between the first and the fifth, and one at its joint 0x11, hit what they meet; the hit record pushes the
@@ -321,7 +329,11 @@ void eud_class563_update_l4(uint32_t m) {
         moby_chain_point(m, 0x11, mid);
         mobys_in_sphere(mid, 0.5f, 0x10, m, blow);
     }
+#if defined(__WIIU__)
     timer_tick_i16(ee_ref<int16_t>(pv + 0x3c2));
+#else
+    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x3c2)));
+#endif
 
     // ---- the states
     auto anim_ended = [&] { return (lbu(m + 0x70) & 2) != 0; };

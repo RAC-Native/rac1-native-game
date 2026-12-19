@@ -85,7 +85,11 @@ void class256_update(uint32_t m) {
         const float speed = lwc1(pv + 0x20);
         swc1(pv + 0x20, fpu_add(speed, fpu_mul(fpu_div(fpu_sub(lwc1(pv + 0x34), speed), 10.0f), lwc1(0x0015ed64))));
     }
+#if defined(__WIIU__)
     timer_tick_i16(ee_ref<int16_t>(pv + 0x3c));
+#else
+    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x3c)));
+#endif
     {
         const float share = int_to_float(lh(pv + 0x3c));
         vec3_scale(V(carry), hero_view().vec_140.ref(), fpu_div(share, int_to_float(lh(pv + 0x3e))));

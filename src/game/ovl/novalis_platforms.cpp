@@ -89,7 +89,11 @@ void lift_update_l1(uint32_t m) {
         }
     }
     const Vec4 start = V(m + 0x10);  // (the position before this frame)
+#if defined(__WIIU__)
     timer_tick_i16(ee_ref<int16_t>(pv + 0xba));
+#else
+    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xba)));
+#endif
     if (lbu(m + 0x20) == 0) {
         sb(pv + 0x28, 4);
         sh(pv + 0x3e, 5);
@@ -322,7 +326,11 @@ void door_update_l1(uint32_t m) {
 void piston_platform_update_l1(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     const Vec4 start = V(m + 0x10);
+#if defined(__WIIU__)
     timer_tick_i16(ee_ref<int16_t>(pv + 0xa6));
+#else
+    timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0xa6)));
+#endif
     if (lbu(m + 0x20) == 0) {
         sb(pv + 0x28, 4);
         sh(pv + 0x3e, 0xd);

@@ -1,8 +1,10 @@
 // Copyright: 2021 - 2024, Ziemas
 // SPDX-License-Identifier: ISC
 #pragma once
+#if defined(__WIIU__)
 
 #include <algorithm>
+#endif
 
 #include "bitfield.h"
 
@@ -146,6 +148,7 @@ struct VolumePair {
     right.Reset();
   }
 };
+#if defined(__WIIU__)
 // rac1: Step and Run inline (each voice's every sample; Voice::RunState's loop)
 inline void Envelope::Step() {
   // arbitrary number of bits, this is probably incorrect for the
@@ -204,4 +207,5 @@ inline void ADSR::Run() {
   }
 }
 
+#endif
 }  // namespace snd

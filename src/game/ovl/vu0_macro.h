@@ -10,10 +10,12 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#if defined(__WIIU__)
 
 namespace rac1 {
 RAC1_EE_WORDS_ONLY(VUVector);  // (four 32-bit lanes: laid out as EE memory)
 }  // namespace rac1
+#endif
 
 namespace rac1::vu0m {
 

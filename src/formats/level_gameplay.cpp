@@ -1,4 +1,6 @@
+#if defined(__WIIU__)
 #include "io/host_endian.h"
+#endif
 #include <formats/level_gameplay.h>
 #include <formats/scene_wad.h>
 
@@ -15,7 +17,9 @@ template <class T>
 T get(std::span<const std::byte> b, std::size_t at) {
     T v;
     std::memcpy(&v, b.data() + at, sizeof(T));
+#if defined(__WIIU__)
     le_fix_value(v);  // (numbers and records of 4-byte fields)
+#endif
     return v;
 }
 

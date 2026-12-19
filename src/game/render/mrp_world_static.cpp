@@ -1,8 +1,10 @@
 // orig: (host) The MRP world's static data (see mrp_world_static.h).
 #include <bit>
 #include <game/render/mrp_world_static.h>
+#if defined(__WIIU__)
 #include <game/render/vec_room.h>
 #include "mrp_world_wiiu.inc"
+#endif
 
 #include <game/camera/cameras.h>
 #include <game/ovl/ovl_common.h>
@@ -10,7 +12,9 @@
 #include <game/ovl/vu0_regs.h>
 #include <game/render/mrp_world_assets.h>
 #include <runtime/kernel/ee_memory.h>
+#if defined(__WIIU__)
 #include "io/host_endian.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -71,8 +75,12 @@ void compare_table(ResidentColours& rc, uint32_t first, uint32_t n, uint32_t wor
 void resident_colours_update(ResidentColours& rc, const ColourSource& src) {
     ++rc.updates;
     bool all = rc.all_dirty;
+#if defined(__WIIU__)
     if (!(src == rc.src) || rc.mirror.size() != static_cast<size_t>(src.tie_count) * kTieColours + static_cast<size_t>(src.shrub_count) * kShrubColours + rc.extra) {
         rc.extra = 0;
+#else
+    if (!(src == rc.src) || rc.mirror.size() != static_cast<size_t>(src.tie_count) * kTieColours + static_cast<size_t>(src.shrub_count) * kShrubColours) {
+#endif
         rc.src = src;
         rc.mirror.assign(static_cast<size_t>(src.tie_count) * kTieColours + static_cast<size_t>(src.shrub_count) * kShrubColours, 0);
         all = true;
@@ -84,6 +92,7 @@ void resident_colours_update(ResidentColours& rc, const ColourSource& src) {
     compare_table(rc, 0, src.tie_count, kTieColours, src.tie_data, kTieDataStride, kTieColourOffset, all);
     compare_table(rc, rc.shrub_first(), src.shrub_count, kShrubColours, src.shrub_cols, kShrubColourStride, 0, all);
     rc.all_dirty = all;  // (the draw sends the whole table and clears it)
+#if defined(__WIIU__)
 }
 
 namespace {
@@ -173,6 +182,7 @@ void resident_colours_update_touched(ResidentColours& rc, const ColourSource& sr
     g_touch[0].clear();
     g_touch[1].clear();
     g_touch_over = false;
+#endif
 }
 
 // ---- stage 2 ---------------------------------------------------------------------------------------------------------------
@@ -269,7 +279,12 @@ bool tie_matches(uint32_t rec, const TieClass& c) {
     // (the LOD distances +0x10..+0x18, the packet / prim counts +0x20, the bytes +0x30..+0x43; +0x1c, +0x24.. and the lists are the
     // pass's / the level load's at run time)
     for (uint32_t o : {0x10u, 0x14u, 0x18u, 0x20u, 0x30u, 0x34u, 0x38u, 0x3cu, 0x40u}) {
+#if defined(__WIIU__)
         const uint32_t h = le32(c.header.data() + o);  // (the file's bytes: little-endian)
+#else
+        uint32_t h;
+        std::memcpy(&h, c.header.data() + o, 4);
+#endif
         if (ru(rec + o) != h) return false;
     }
     return true;
@@ -386,12 +401,21 @@ struct Cull {
 // +0xa0..+0x110) through the instance's matrix (rows x scale, (position - camera) x 1024) and the clip matrix 0x166d80, VCLIPW against w:
 // culled when all the corners are outside one plane (the AND of the unscaled corners' flags, cfc2 before the 0x160f90 scaling, non-zero;
 // the scaled ones only choose tie A / B). `xs` / `ys`: the widening (the 4:3 clip matrix's x / y narrowed by it; the shadow runs kept it 4:3)
+#if defined(__WIIU__)
 bool box_outside(const EeRead& mr, const StaticSnapshot& S, uint32_t rec, uint32_t data, float xs, float ys) {
     float m[4][4];
     const std::array<float, 4> pos = mr.q(data + 0x30);
     float rows[4][3];
     for (uint32_t r = 0; r < 3; ++r)
         for (uint32_t l = 0; l < 3; ++l) rows[r][l] = mr.f(data + 0x10 * r + 4 * l) * pos[3];
+#else
+bool box_outside(const StaticSnapshot& S, uint32_t rec, uint32_t data, float xs, float ys) {
+    float m[4][4];
+    const std::array<float, 4> pos = rq(data + 0x30);
+    float rows[4][3];
+    for (uint32_t r = 0; r < 3; ++r)
+        for (uint32_t l = 0; l < 3; ++l) rows[r][l] = rf(data + 0x10 * r + 4 * l) * pos[3];
+#endif
     for (uint32_t l = 0; l < 3; ++l) rows[3][l] = (pos[l] - S.cam[l]) * 1024.0f;
     for (int r = 0; r < 4; ++r)
         for (int l = 0; l < 4; ++l) {
@@ -402,7 +426,11 @@ bool box_outside(const EeRead& mr, const StaticSnapshot& S, uint32_t rec, uint32
         }
     uint32_t all = 0x3f;
     for (uint32_t k = 0; k < 8; ++k) {
+#if defined(__WIIU__)
         const std::array<float, 4> c = mr.q(rec + 0xa0 + 0x10 * k);
+#else
+        const std::array<float, 4> c = rq(rec + 0xa0 + 0x10 * k);
+#endif
         float p[4];
         for (int l = 0; l < 4; ++l) {
             float acc = m[0][l] * c[0];
@@ -422,11 +450,19 @@ bool box_outside(const EeRead& mr, const StaticSnapshot& S, uint32_t rec, uint32
 // orig: (host) the instance's rows (tie 0x296888.. / shrub 0x2874dc..): the matrix rows (data +0, +0x10, +0x20) times the scale (+0x3c),
 // the position (+0x30) less the camera, the wind's shear when the class sways (0x296a4c / 0x287618), the position x 1024, then
 // R_i = A M_i (no translation), T = A P + A3
+#if defined(__WIIU__)
 void instance_rows(const EeRead& mr, const StaticSnapshot& S, uint32_t data, uint32_t sway, bool shrub, float rows[4][4]) {
     float m[3][3];
     const std::array<float, 4> pos = mr.q(data + 0x30);
     for (uint32_t r = 0; r < 3; ++r)
         for (uint32_t l = 0; l < 3; ++l) m[r][l] = mr.f(data + 0x10 * r + 4 * l) * pos[3];
+#else
+void instance_rows(const StaticSnapshot& S, uint32_t data, uint32_t sway, bool shrub, float rows[4][4]) {
+    float m[3][3];
+    const std::array<float, 4> pos = rq(data + 0x30);
+    for (uint32_t r = 0; r < 3; ++r)
+        for (uint32_t l = 0; l < 3; ++l) m[r][l] = rf(data + 0x10 * r + 4 * l) * pos[3];
+#endif
     float p[3] = {pos[0] - S.cam[0], pos[1] - S.cam[1], pos[2] - S.cam[2]};
     if (sway != 0) {
         const float* w8 = S.wind.data();
@@ -482,19 +518,32 @@ namespace {
 // scaled by the variant record's +4 / +8 and the instance's +0x2c halfwords / 4096 (z offset by +0xc of it) and the position's w; then
 // Q = vf22.x / w, F = clamp(w + vf23.w), X / Y / Z = xyz Q + vf23, FTOI4. The pass's DMA tags / VIF DIRECT codes are left out (the
 // walker takes the DIRECT data alone). The list's PS2 capacity (0x300 entries, SPR 0x2000..0x2c00) is not kept.
+#if defined(__WIIU__)
 void variant_stream(const EeRead& mr, const StaticSnapshot& S, const StaticLevel& L, const std::vector<std::vector<std::pair<uint32_t, uint32_t>>>& variants, StaticFrame& f) {
     using namespace vu0m;
     auto& out = f.variant_gif;
     auto f2w = [](float v) { uint32_t u; std::memcpy(&u, &v, 4); return u; };
     auto rw = [&mr](uint32_t a) { return std::array<uint32_t, 4>{mr.u(a), mr.u(a + 4), mr.u(a + 8), mr.u(a + 12)}; };
+#else
+void variant_stream(const StaticSnapshot& S, const StaticLevel& L, const std::vector<std::vector<std::pair<uint32_t, uint32_t>>>& variants, StaticFrame& f) {
+    using namespace vu0m;
+    auto& out = f.variant_gif;
+    auto f2w = [](float v) { uint32_t u; std::memcpy(&u, &v, 4); return u; };
+    auto rw = [](uint32_t a) { return std::array<uint32_t, 4>{ru(a), ru(a + 4), ru(a + 8), ru(a + 12)}; };
+#endif
     for (uint32_t q = 1; q < 4; ++q) out.push_back(S.vhdr[q]);
     for (const uint32_t sec : {0x80u, 0x7fu}) {
         if (sec == 0x7fu)
             for (uint32_t q = 1; q < 3; ++q) out.push_back(S.vhdr2[q]);
         for (size_t c = 0; c < L.shrubs.size() && c < variants.size(); ++c) {
             if (variants[c].empty()) continue;
+#if defined(__WIIU__)
             const uint32_t vrec = mr.u(L.shrubs[c].rec + 0x1c);
             const std::array<float, 4> v16 = mr.q(vrec);
+#else
+            const uint32_t vrec = ru(L.shrubs[c].rec + 0x1c);
+            const std::array<float, 4> v16 = rq(vrec);
+#endif
             bool first = vrec != 0;
             for (const auto& [idx, alpha] : variants[c]) {
                 if ((alpha & sec) == 0) continue;
@@ -506,8 +555,13 @@ void variant_stream(const EeRead& mr, const StaticSnapshot& S, const StaticLevel
                 out.push_back(S.vtpl[3]);
                 ++f.variants;
                 const uint32_t data = S.shrub_data + 0x40 * idx;
+#if defined(__WIIU__)
                 const std::array<float, 4> pos = mr.q(data + 0x30);
                 const uint32_t col = mr.u(data + 0x1c) | (alpha << 24), hw = mr.u(data + 0x2c);
+#else
+                const std::array<float, 4> pos = rq(data + 0x30);
+                const uint32_t col = ru(data + 0x1c) | (alpha << 24), hw = ru(data + 0x2c);
+#endif
                 const std::array<uint32_t, 4> rgba{col & 0xff, (col >> 8) & 0xff, (col >> 16) & 0xff, col >> 24};
                 const float d[3] = {sub(pos[0], S.cam[0]), sub(pos[1], S.cam[1]), sub(pos[2], S.cam[2])};
                 const float v3x = static_cast<float>(static_cast<int32_t>(hw & 0xffff)) * (1.0f / 4096.0f);
@@ -546,6 +600,7 @@ void variant_stream(const EeRead& mr, const StaticSnapshot& S, const StaticLevel
 }  // namespace
 
 // orig: (host) see mrp_world_static.h
+#if defined(__WIIU__)
 void static_frame_build(const StaticLevel& L, const ResidentColours& rc, StaticFrame& f, bool check) { static_frame_build_at(L, rc, f, check, g_snap, nullptr); }
 
 // orig: (host) see mrp_world_wiiu.inc
@@ -554,6 +609,10 @@ const StaticSnapshot& static_snapshot() { return g_snap; }
 // orig: (host) see mrp_world_wiiu.inc
 void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, StaticFrame& f, bool check, const StaticSnapshot& S, const EePages* pages) {
     const EeRead mr{pages};
+#else
+void static_frame_build(const StaticLevel& L, const ResidentColours& rc, StaticFrame& f, bool check) {
+    const StaticSnapshot& S = g_snap;
+#endif
     f.insts.clear();
     f.draws[0].clear();
     f.draws[1].clear();
@@ -591,6 +650,7 @@ void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, Stat
         const float tmax = bits_f(S.tie_max);
         for (const StaticTieClass& c : L.ties) {
             if (c.lod[0].empty() && c.lod[1].empty() && c.lod[2].empty()) continue;
+#if defined(__WIIU__)
             const uint32_t flags = mr.h(c.rec + 0x24);
             if ((flags & 9) != 0) continue;
             const uint32_t sway = (flags & 6) >> 1;
@@ -613,6 +673,27 @@ void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, Stat
                 bool clipf = false;
                 if (!cu.visible(S, sph, dist, zv, clipf)) continue;
                 if (clipf && box_outside(mr, S, c.rec, mr.u(b + 0x10), boxx, boxy)) continue;
+#else
+            const uint32_t flags = rh(c.rec + 0x24);
+            if ((flags & 9) != 0) continue;
+            const uint32_t sway = (flags & 6) >> 1;
+            const float d16[3] = {scaled(rf(c.rec + 0x10), s), scaled(rf(c.rec + 0x14), s), scaled(rf(c.rec + 0x18), s)};
+            const uint32_t bounds = ru(c.rec + 0x28), n = rh(c.rec + 0x26);
+            std::vector<uint32_t> lists[3];
+            for (uint32_t i = 0; i < n; ++i) {
+                const uint32_t b = bounds + 0x20 * i;
+                ++f.tested[0];
+                const uint32_t mask = rb(b + 0x18), cell = rb(b + 0x19);
+                if (cell >= 0x80 || (mask & S.zone[cell]) == 0) continue;
+                const uint32_t dbits = ru(b + 0x14);
+                const float dist = scaled(bits_f(static_cast<int32_t>(dbits) < static_cast<int32_t>(S.tie_max) ? dbits : S.tie_max), s);
+                (void)tmax;
+                const float sph[4] = {rf(b), rf(b + 4), rf(b + 8), rf(b + 12)};
+                float zv = 0;
+                bool clipf = false;
+                if (!cu.visible(S, sph, dist, zv, clipf)) continue;
+                if (clipf && box_outside(S, c.rec, ru(b + 0x10), boxx, boxy)) continue;
+#endif
                 ++f.visible[0];
                 const float d = std::max(0.0f, zv);
                 StaticInst si;
@@ -638,6 +719,7 @@ void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, Stat
                 fog = std::min(fog, S.fog[2]);
                 fog = std::max(S.fog[3], fog);
                 si.fog = (static_cast<uint32_t>(ftoi(fog, 16.0f)) >> 4) & 0xff;
+#if defined(__WIIU__)
                 const uint32_t data = mr.u(b + 0x10);
                 const int64_t slot = rc.tie_slot(data + kTieColourOffset);
                 if (slot < 0) continue;
@@ -652,12 +734,26 @@ void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, Stat
                     vec_room_zeroed(f.draws[0], lists[lod].size());
                     for (auto it = lists[lod].rbegin(); it != lists[lod].rend(); ++it) f.draws[0].push_back({&pk, *it});
                 }
+#else
+                const uint32_t data = ru(b + 0x10);
+                const int64_t slot = rc.tie_slot(data + kTieColourOffset);
+                if (slot < 0) continue;
+                si.slot = static_cast<uint32_t>(slot);
+                instance_rows(S, data, sway, false, si.rows);
+                lists[lod].push_back(static_cast<uint32_t>(f.insts.size()));
+                f.insts.push_back(si);
+            }
+            for (int lod = 0; lod < 3; ++lod)
+                for (const StaticPacket& pk : c.lod[lod])
+                    for (auto it = lists[lod].rbegin(); it != lists[lod].rend(); ++it) f.draws[0].push_back({&pk, *it});
+#endif
         }
     }
     // ---- shrubs (0x286f10): per class record (+0x14 flags, +0x16 instances, +0x18 their bounds: sphere, +0x10 the draw distance, +0x17 the
     // far variant's switch (units), +0x18 the instance's index), the fade near the draw distance (alpha = min((dist - z) 4096, 0x8000)
     // >> 8); the opaque ones per class, the faded ones after all the classes
     if (f.on[1]) {
+#if defined(__WIIU__)
         // ((2026-10-31) kept between frames, one set per thread: no allocation per class and frame)
         static thread_local std::vector<std::vector<uint32_t>> faded;
         faded.resize(L.shrubs.size());
@@ -685,6 +781,29 @@ void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, Stat
                 bool clipf = false;
                 if (!cu.visible(S, sph, dist, zv, clipf)) continue;
                 const uint32_t idx = mr.h(b + 0x18);
+#else
+        std::vector<std::vector<uint32_t>> faded(L.shrubs.size());
+        // (per class its far variants' entries in the pass's order: the instance's index, the variant's alpha; SPR 0x2000 / 0x3600)
+        std::vector<std::vector<std::pair<uint32_t, uint32_t>>> variants(L.shrubs.size());
+        for (const StaticShrubClass& c : L.shrubs) {
+            if (c.packets.empty()) continue;
+            const uint32_t flags = rh(c.rec + 0x14);
+            if ((flags & 1) != 0) continue;
+            const uint32_t sway = (flags & 6) >> 1;
+            const bool variant = ru(c.rec + 0x1c) != 0 && s != 0.0f;  // (at the slider's max the far variant is off)
+            const uint32_t bounds = ru(c.rec + 0x18), n = rh(c.rec + 0x16);
+            std::vector<uint32_t> opaque;
+            for (uint32_t i = 0; i < n; ++i) {
+                const uint32_t b = bounds + 0x20 * i;
+                ++f.tested[1];
+                const uint32_t dbits = ru(b + 0x10);
+                const float dist = scaled(bits_f(static_cast<int32_t>(dbits) < static_cast<int32_t>(S.shrub_max) ? dbits : S.shrub_max), s);
+                const float sph[4] = {rf(b), rf(b + 4), rf(b + 8), rf(b + 12)};
+                float zv = 0;
+                bool clipf = false;
+                if (!cu.visible(S, sph, dist, zv, clipf)) continue;
+                const uint32_t idx = rh(b + 0x18);
+#endif
                 // the shrub's alpha source: the fade near the draw distance (vf3.y = (dist - r) - (z - r), FTOI12), or with a far variant
                 // (0x2873a0..): the switch distance sw (bounds +0x17, units) against z12 = FTOI12(max(0, z)) (vf5.y): nearer than sw the
                 // shrub alone (0x8000 + (sw - z) 4096), within 8 units past it both (the variant's alpha (z - sw) 4096 >> 8, the shrub's the
@@ -693,7 +812,11 @@ void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, Stat
                 int64_t src = fade12;
                 int32_t valpha = -1;
                 if (variant) {
+#if defined(__WIIU__)
                     uint32_t sw = mr.b(b + 0x17);
+#else
+                    uint32_t sw = rb(b + 0x17);
+#endif
                     if (s != 1.0f) {  // (mrp_lod.cpp patch_shrub: the switch scaled, capped at 255 units)
                         const double dd = static_cast<double>(sw) * static_cast<double>(s);
                         sw = static_cast<uint32_t>(dd > 255.0 ? 255.0 : dd);
@@ -723,25 +846,41 @@ void static_frame_build_at(const StaticLevel& L, const ResidentColours& rc, Stat
                 if (slot < 0) continue;
                 StaticInst si;
                 si.slot = static_cast<uint32_t>(slot);
+#if defined(__WIIU__)
                 instance_rows(mr, S, S.shrub_data + 0x40 * idx, sway, true, si.rows);
                 if (src < 0) continue;
                 si.alpha = static_cast<uint32_t>(std::min<int64_t>(src, 0x8000)) >> 8;
                 const uint32_t at = static_cast<uint32_t>(f.insts.size());
                 vec_room_zeroed(f.insts, 1);
+#else
+                instance_rows(S, S.shrub_data + 0x40 * idx, sway, true, si.rows);
+                if (src < 0) continue;
+                si.alpha = static_cast<uint32_t>(std::min<int64_t>(src, 0x8000)) >> 8;
+                const uint32_t at = static_cast<uint32_t>(f.insts.size());
+#endif
                 f.insts.push_back(si);
                 if (si.alpha == 0x80) opaque.push_back(at);
                 else faded[static_cast<size_t>(&c - L.shrubs.data())].push_back(at);
             }
+#if defined(__WIIU__)
             for (const StaticPacket& pk : c.packets) {
                 vec_room_zeroed(f.draws[1], opaque.size());
                 for (uint32_t at : opaque) f.draws[1].push_back({&pk, at});
             }
+#else
+            for (const StaticPacket& pk : c.packets)
+                for (uint32_t at : opaque) f.draws[1].push_back({&pk, at});
+#endif
         }
         // (the faded ones after every class's opaque ones, per class, per packet: 0x287a04.., the counts at SPR 0x3680)
         for (size_t k = 0; k < L.shrubs.size(); ++k)
             for (const StaticPacket& pk : L.shrubs[k].packets)
                 for (uint32_t at : faded[k]) f.draws[1].push_back({&pk, at});
+#if defined(__WIIU__)
         variant_stream(mr, S, L, variants, f);
+#else
+        variant_stream(S, L, variants, f);
+#endif
     }
 }
 
@@ -924,9 +1063,14 @@ void static_shadow_build(const StaticLevel& L, const ResidentColours& rc, Static
             if (slot < 0) continue;
             si.slot = static_cast<uint32_t>(slot);
             si.mask = views;
+#if defined(__WIIU__)
             instance_rows(EeRead{}, S, data, sway, false, si.rows);
             lists[lod].push_back(static_cast<uint32_t>(f.insts.size()));
             vec_room_zeroed(f.insts, 1);
+#else
+            instance_rows(S, data, sway, false, si.rows);
+            lists[lod].push_back(static_cast<uint32_t>(f.insts.size()));
+#endif
             f.insts.push_back(si);
         }
         for (int lod = 0; lod < 3; ++lod)
@@ -956,9 +1100,14 @@ void static_shadow_build(const StaticLevel& L, const ResidentColours& rc, Static
             StaticInst si;
             si.slot = static_cast<uint32_t>(slot);
             si.mask = views;
+#if defined(__WIIU__)
             instance_rows(EeRead{}, S, S.shrub_data + 0x40 * idx, sway, true, si.rows);
             list.push_back(static_cast<uint32_t>(f.insts.size()));
             vec_room_zeroed(f.insts, 1);
+#else
+            instance_rows(S, S.shrub_data + 0x40 * idx, sway, true, si.rows);
+            list.push_back(static_cast<uint32_t>(f.insts.size()));
+#endif
             f.insts.push_back(si);
         }
         for (const StaticPacket& pk : sc.packets)
@@ -969,6 +1118,7 @@ void static_shadow_build(const StaticLevel& L, const ResidentColours& rc, Static
         std::stable_sort(f.draws[k].begin(), f.draws[k].end(), [&f](const StaticDraw& a, const StaticDraw& b) { return f.insts[a.inst].mask < f.insts[b.inst].mask; });
 }
 
+#if defined(__WIIU__)
 // ---- the Wii U's world preparation on its worker (mrp_world_wiiu.inc) ----------------------------------------------------------
 
 // orig: (host) see mrp_world_wiiu.inc
@@ -1054,4 +1204,5 @@ void static_pages_note(const StaticLevel& L, EePages& pg) {
     }
 }
 
+#endif
 }  // namespace rac1::mrpw

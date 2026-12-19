@@ -725,7 +725,6 @@ add_library(rac1_game STATIC
     ovl/region_core.cpp
     ovl/moby_vu0_reg.cpp
     ovl/palette_blend.cpp
-    ovl/novalis_water_fast.cpp
     ovl/particles_vu1.cpp
     ovl/shadows.cpp
     ovl/shadows_vu1.cpp

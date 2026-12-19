@@ -31,6 +31,7 @@ namespace rac1::game_thread {
 namespace {
 // orig: (host) the float environment a job runs with: the caller's (the EE's rounding toward zero; MXCSR's flush-to-zero and
 // denormals-are-zero bits, which not every C library's fenv_t carries)
+#if defined(__WIIU__)
 #if (defined(__PPC__) || defined(__powerpc__)) && !defined(__powerpc64__)
 // (32-bit PowerPC, the Wii U: the whole FPSCR - its NI bit, the non-IEEE mode, is not in newlib's fenv -, as job_pool.cpp's)
 struct FloatEnv {
@@ -66,6 +67,28 @@ constexpr double kSpinMs = 0.0;
 #else
 constexpr double kSpinMs = 4.0;  // (the game thread's poll for its next job, when the jobs come that close)
 #endif
+#else
+struct FloatEnv {
+    std::fenv_t env{};
+#ifdef RAC1_GT_SSE
+    unsigned csr = 0;
+#endif
+    void take() {
+        std::fegetenv(&env);
+#ifdef RAC1_GT_SSE
+        csr = _mm_getcsr();
+#endif
+    }
+    void apply() const {
+        std::fesetenv(&env);
+#ifdef RAC1_GT_SSE
+        _mm_setcsr(csr);
+#endif
+    }
+};
+
+constexpr double kSpinMs = 4.0;  // (the game thread's poll for its next job, when the jobs come that close)
+#endif
 inline void spin_pause() {
 #ifdef RAC1_GT_SSE
     _mm_pause();
@@ -82,7 +105,9 @@ struct Runner {
     FloatEnv fenv;
     bool started = false;
     bool has_job = false, busy = false, drawn = true;
+#if defined(__WIIU__)
     bool quit = false;  // (stop: the loop left)
+#endif
     // (the hand-offs: the waiting side polls these a while before it sleeps - a sleeping thread's wake-up took milliseconds on a
     // loaded machine, the whole gain of the overlap. The main thread polls for the job's end (it would wait anyway); the game thread
     // polls for its next job only as long as the last gap between jobs was short: a host frame bound by the CPU, not paced)
@@ -118,8 +143,12 @@ struct Runner {
                 while (!a_job.load(std::memory_order_acquire) && Clock::now() - t0 < std::chrono::duration<double, std::milli>(kSpinMs)) spin_pause();
                 lk.lock();
             }
+#if defined(__WIIU__)
             cv.wait(lk, [this] { return has_job || quit; });
             if (!has_job) return;  // (stop)
+#else
+            cv.wait(lk, [this] { return has_job; });
+#endif
             a_job.store(false, std::memory_order_relaxed);
             has_job = false;
             std::function<void()> fn = std::move(job);
@@ -149,6 +178,7 @@ struct Runner {
     }
 };
 Runner g_run;
+#if defined(__WIIU__)
 #if defined(__WIIU__)
 // The Wii U: the game thread an OS thread of its own (std::thread's stack is wut's 128 KB, on any core), and no thread_local there
 // (platform/per_thread.h): the game thread told by its OSThread. Its core RAC1_WIIU_GAME_CORE (default 2: the IOP's mirror there is
@@ -208,6 +238,21 @@ void run_async(std::function<void()> job, bool draw_reads_gs) {
             r.loop();
         }).detach();  // (the process ends with std::_Exit: the thread is never joined)
 #endif
+#else
+thread_local bool t_game = false;
+}  // namespace
+
+// orig: (host) see game_thread.h
+void run_async(std::function<void()> job) {
+    Runner& r = g_run;
+    std::unique_lock<std::mutex> lk(r.m);
+    if (!r.started) {
+        r.started = true;
+        std::thread([&r] {
+            t_game = true;
+            r.loop();
+        }).detach();  // (the process ends with std::_Exit: the thread is never joined)
+#endif
     }
     {
         const Runner::Clock::time_point now = Runner::Clock::now();
@@ -216,7 +261,11 @@ void run_async(std::function<void()> job, bool draw_reads_gs) {
     r.fenv.take();
     r.job = std::move(job);
     r.error = nullptr;
+#if defined(__WIIU__)
     r.drawn = !draw_reads_gs;
+#else
+    r.drawn = false;
+#endif
     r.busy = true;
     r.running.store(true, std::memory_order_release);
     r.has_job = true;
@@ -253,7 +302,12 @@ void finish() {
             r.ms_slept += std::chrono::duration<double, std::milli>(Runner::Clock::now() - now).count();
         }
     }
+#if defined(__WIIU__)
 #if !defined(__WIIU__)
+    // (polled: the job's end or a request; the wait below then returns at once)
+    while (r.a_busy.load(std::memory_order_acquire) && !r.a_request.load(std::memory_order_acquire)) spin_pause();
+#endif
+#else
     // (polled: the job's end or a request; the wait below then returns at once)
     while (r.a_busy.load(std::memory_order_acquire) && !r.a_request.load(std::memory_order_acquire)) spin_pause();
 #endif
@@ -305,6 +359,7 @@ bool running() { return g_run.running.load(std::memory_order_acquire); }
 
 // orig: (host) see game_thread.h
 #if defined(__WIIU__)
+#if defined(__WIIU__)
 bool on_game_thread() { return on_game_os_thread(); }
 #else
 bool on_game_thread() { return t_game; }
@@ -313,6 +368,13 @@ bool on_game_thread() { return t_game; }
 // orig: (host) see game_thread.h
 void wait_draw() {
     if (!on_game_thread()) return;
+#else
+bool on_game_thread() { return t_game; }
+
+// orig: (host) see game_thread.h
+void wait_draw() {
+    if (!t_game) return;
+#endif
     Runner& r = g_run;
     std::unique_lock<std::mutex> lk(r.m);
     if (r.drawn) return;
@@ -323,7 +385,11 @@ void wait_draw() {
 
 // orig: (host) see game_thread.h
 void on_main(const std::function<void()>& fn) {
+#if defined(__WIIU__)
     if (!on_game_thread()) {
+#else
+    if (!t_game) {
+#endif
         fn();
         return;
     }
@@ -344,6 +410,7 @@ void on_main(const std::function<void()>& fn) {
     }
 }
 
+#if defined(__WIIU__)
 // orig: (host) see game_thread.h
 void stop() {
 #if defined(__WIIU__)
@@ -363,4 +430,5 @@ void stop() {
 #endif
 }
 
+#endif
 }  // namespace rac1::game_thread

@@ -230,6 +230,7 @@ Program program_of(const uint64_t* micro) {
         Program prog = Program::None;
     };
     constexpr unsigned kSeen = 8;
+#if defined(__WIIU__)
     struct Ring {
         Seen seen[kSeen];
         unsigned next = 0;
@@ -242,6 +243,10 @@ Program program_of(const uint64_t* micro) {
 #endif
     Seen (&seen)[kSeen] = ring.seen;
     unsigned& next = ring.next;
+#else
+    thread_local Seen seen[kSeen];
+    thread_local unsigned next = 0;
+#endif
     for (const Seen& s : seen)
         if (s.words.size() == span && std::memcmp(s.words.data(), micro, static_cast<size_t>(span) * 8) == 0) return s.prog;
     Seen& s = seen[next++ % kSeen];

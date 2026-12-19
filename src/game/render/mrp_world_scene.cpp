@@ -1,6 +1,7 @@
 // The MRP world's scene: see mrp_world_scene.h. Host code.
 #include <game/render/mrp_world_scene.h>
 #if defined(__WIIU__)
+#if defined(__WIIU__)
 #include <platform/per_thread.h>
 #endif
 #include "io/host_endian.h"
@@ -8,12 +9,16 @@
 #include "mrp_world_wiiu.inc"
 
 #include <game/math/vecmath.h>
+#else
+
+#endif
 #include <game/camera/cameras.h>
 
 #include <formats/host_meshes.h>
 
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#if defined(__WIIU__)
 #include <game/ovl/sky_ee.h>
 #include <game/ovl/variants_sky.h>
 #include <game/ovl/world_vu1.h>
@@ -21,6 +26,10 @@
 #include <game/render/vec_room.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/vu/vu0.h>
+#else
+#include <game/ovl/world_vu1.h>
+#include <runtime/kernel/ee_memory.h>
+#endif
 #include <runtime/vu/vu1.h>
 #include <runtime/vu/vu_interpreter.h>
 
@@ -65,11 +74,18 @@ std::array<uint32_t, 4> q128(const uint8_t* mem, uint32_t qw) {
     std::memcpy(r.data(), mem + ((qw & 0x3ff) << 4), 16);
     return r;
 }
+#if defined(__WIIU__)
 // a doubleword of EE / VU memory (host-order 32-bit words): its low word first on any host (gs_emu.cpp's r64)
 uint64_t r64(const uint8_t* p) {
     uint32_t w[2];
     std::memcpy(w, p, 8);
     return (static_cast<uint64_t>(w[1]) << 32) | w[0];
+#else
+uint64_t r64(const uint8_t* p) {
+    uint64_t v;
+    std::memcpy(&v, p, 8);
+    return v;
+#endif
 }
 // FTOI4 as the VU does (saturated)
 int32_t ftoi4(float f) {
@@ -130,22 +146,32 @@ std::array<double, 16> view_of_ee(const float a[16], const float cam_in[3]) {
     std::memcpy(r.data(), &M[0][0], sizeof r);
     return r;
 }
+#if defined(__WIIU__)
 // the tfrag view (VU1 base + 5..8: R0, R1, R2, T on the records' world x 1024 integer positions; `v` their 16 floats, qword by qword)
 std::array<double, 16> view_of_tfrag(const float v[16]) {
     glm::dmat4 V;
     for (int c = 0; c < 4; ++c) V[c] = glm::dvec4(v[4 * c], v[4 * c + 1], v[4 * c + 2], v[4 * c + 3]);
+#else
+// the tfrag view (VU1 base + 5..8: R0, R1, R2, T on the records' world x 1024 integer positions)
+std::array<double, 16> view_of_tfrag(const uint8_t* mem, uint32_t base) {
+    glm::dmat4 V;
+    for (int c = 0; c < 4; ++c) V[c] = glm::dvec4(f32(mem, base + 5 + static_cast<uint32_t>(c), 0), f32(mem, base + 5 + static_cast<uint32_t>(c), 1), f32(mem, base + 5 + static_cast<uint32_t>(c), 2),
+                                                  f32(mem, base + 5 + static_cast<uint32_t>(c), 3));
+#endif
     glm::dmat4 S(1.0 / 1024.0);
     S[3][3] = 1.0;
     const glm::dmat4 M = std::fabs(glm::determinant(V)) > 1e-30 ? S * glm::inverse(V) : glm::dmat4(0.0);
     std::array<double, 16> r;
     std::memcpy(r.data(), &M[0][0], sizeof r);
     return r;
+#if defined(__WIIU__)
 }
 std::array<double, 16> view_of_tfrag(const uint8_t* mem, uint32_t base) {
     float v[16];
     for (uint32_t c = 0; c < 4; ++c)
         for (int l = 0; l < 4; ++l) v[4 * c + static_cast<uint32_t>(l)] = f32(mem, base + 5 + c, l);
     return view_of_tfrag(v);
+#endif
 }
 
 int tfrag_lod(Program prog, uint32_t start) {
@@ -223,6 +249,7 @@ struct Build {
     std::array<double, 16> ch_tf_view{};
     void push(Kicked&& k, Program prog, uint32_t start, int view, int table, bool state = false) {
         ScenePacket p;
+#if defined(__WIIU__)
         PacketCpu& c = p.cpu.get();
         if (scr_scale != nullptr) {
             for (int l = 0; l < 3; ++l) {
@@ -232,6 +259,16 @@ struct Build {
             c.scr_k = 1;
         }
         c.k = std::move(k);
+#else
+        if (scr_scale != nullptr) {
+            for (int l = 0; l < 3; ++l) {
+                p.scr_scale[l] = scr_scale[l];
+                p.scr_off[l] = scr_off[l];
+            }
+            p.scr_k = 1;
+        }
+        p.k = std::move(k);
+#endif
         p.prog = prog;
         p.start = static_cast<uint16_t>(start);
         p.seq = f.draw_starts;
@@ -875,6 +912,7 @@ void draw_shrub_chained(Build& b, VUState& st) {
 
 void emit_variants(Build& b);
 
+#if defined(__WIIU__)
 // orig: (host) a tie A alpha-test state packet (A+D only: its GIF tag `tag`, the TEST_1 A+D qword `test`), as the walker pushes it
 // (emit_static's; scene_from_static's from the overlay's copy of those qwords)
 void state_packet(SceneFrame& f, const std::array<uint32_t, 4>& tag, const std::array<uint32_t, 4>& test) {
@@ -911,6 +949,44 @@ void static_draws(SceneFrame& f, const StaticFrame& sf, const StaticLevel& sl, i
         const StaticInst& si = sf.insts[d.inst];
         if (map[d.inst] < 0) {
             map[d.inst] = static_cast<int32_t>(f.insts.size());
+#else
+// orig: (host) the host's ties (kind 0) / shrubs (1) of the frame drawn where the pass's range ends, as the GPU path's
+// packets (the instance's rows, morph, F, alpha; its resident colours; the class's texture prims as VU1 memory would hold them);
+// a tie A alpha-test state packet first when the program's state (0x3cb y) is not the host instances' 0; after the shrubs their
+// far variants' quads (emit_variants)
+void emit_static(Build& b, VUState& st, int kind) {
+    const StaticFrame* sf = b.in.stat;
+    const StaticLevel* sl = b.in.stat_level;
+    if (sf == nullptr || sl == nullptr || b.in.stat_check || !sf->on[kind] || b.emitted[kind]) return;
+    b.emitted[kind] = true;
+    uint8_t* mem = st.mem.data();
+    if (kind == 0 && (w32(mem, 0x3cb, 1) & 0xffff) != 0 && !sf->draws[0].empty()) {
+        Kicked s;
+        s.q.push_back(q128(mem, 0x3cc));
+        s.q.push_back(q128(mem, 0x3cd));
+        s.part = {0, 1};
+        s.clip = {0, 0};
+        s.want_hp = true;
+        s.hp.assign(2, std::array<float, 4>{});
+        b.push(std::move(s), Program::TieA, 0x000, -1, 1, true);
+    }
+    if (kind == 1 && !b.shrub_fog_ok) {  // (no shrub draw this frame: the registers the pass's constants start left)
+        b.shrub_fog[0] = st.vf[30].f[2];
+        b.shrub_fog[1] = st.vf[30].f[3];
+        b.shrub_fog[2] = st.vf[29].f[0];
+        b.shrub_fog[3] = st.vf[29].f[1];
+    }
+    uint32_t tex_base = static_cast<uint32_t>(b.f.tex.size());
+    if (b.f.static_tex_base >= 0 && b.f.static_tex_gen == sl->gen && b.f.static_tex_n == sl->tex.size())
+        tex_base = static_cast<uint32_t>(b.f.static_tex_base);  // (the level's table kept in the frame: scene_build)
+    else b.f.tex.insert(b.f.tex.end(), sl->tex.begin(), sl->tex.end());
+    std::vector<int32_t> map(sf->insts.size(), -1);
+    const int view = b.view(false);
+    for (const StaticDraw& d : sf->draws[kind]) {
+        const StaticInst& si = sf->insts[d.inst];
+        if (map[d.inst] < 0) {
+            map[d.inst] = static_cast<int32_t>(b.f.insts.size());
+#endif
             SceneInst x;
             std::memcpy(x.rows, si.rows, sizeof x.rows);
             std::memcpy(x.morph, si.morph, sizeof x.morph);
@@ -920,6 +996,7 @@ void static_draws(SceneFrame& f, const StaticFrame& sf, const StaticLevel& sl, i
             if (kind == 0) {
                 x.fog = si.fog;
             } else {  // (shrub_kick's F: clamp(T.w x scale + offset, floor, ceiling), FTOI4)
+#if defined(__WIIU__)
                 float fog = si.rows[3][3] * shrub_fog[0];
                 fog = fog + shrub_fog[1];
                 fog = std::max(fog, shrub_fog[2]);
@@ -936,11 +1013,24 @@ void static_draws(SceneFrame& f, const StaticFrame& sf, const StaticLevel& sl, i
         sp.seq = f.draw_starts;
         sp.view = view;
         sp.table = kind == 0 ? 1 : 2;
+#else
+                float fog = si.rows[3][3] * b.shrub_fog[0];
+                fog = fog + b.shrub_fog[1];
+                fog = std::max(fog, b.shrub_fog[2]);
+                fog = std::min(fog, b.shrub_fog[3]);
+                x.fog = (static_cast<uint32_t>(ftoi4(fog)) >> 4) & 0xff;
+            }
+            b.f.insts.push_back(x);
+        }
+        b.push(Kicked{}, kind == 0 ? Program::TieA : Program::ShrubA, kind == 0 ? 0x000 : 0x063, view, kind == 0 ? 1 : 2);
+        ScenePacket& sp = b.f.packets.back();
+#endif
         sp.tie = d.pk->tie;
         sp.shrub = d.pk->shrub;
         sp.tex = tex_base + d.pk->tex_first;
         sp.ntex = d.pk->ntex;
         sp.inst = static_cast<uint32_t>(map[d.inst]);
+#if defined(__WIIU__)
         ++f.stat_draws[kind];
     }
 }
@@ -962,6 +1052,10 @@ void emit_static(Build& b, VUState& st, int kind) {
         b.shrub_fog[3] = st.vf[29].f[1];
     }
     static_draws(b.f, *sf, *sl, kind, b.view(false), b.shrub_fog);
+#else
+        ++b.f.stat_draws[kind];
+    }
+#endif
     if (kind == 1) emit_variants(b);
 }
 
@@ -1290,6 +1384,7 @@ void static_check(Build& b) {
     }
 }
 
+#if defined(__WIIU__)
 // orig: (host) the GIF tags the plans assume (the renderer's replay): the constants' 0x292 the strips' (PACKED, PRE: PRIM, ST / RGBAQ /
 // XYZF2), 0x294 the texture's (5 A+D)
 bool tfrag_tags_ok(const std::array<uint32_t, 4 * 14>& consts) {
@@ -1333,6 +1428,7 @@ void tfrag_add(SceneFrame& f, int cls, int lod, uint32_t start, bool isb, const 
     f.packets.push_back(std::move(p));
 }
 
+#endif
 // orig: (host) a tfrag draw for the GPU path (mrp_tfrag_gpu.h): the entry, its image / start, the view (VU1 base + 5..8)
 // and the pass's constants (0x290..0x29d) as VU1 memory holds them; false when the entry has no plan for it (the CPU reference then)
 // orig: (host) the GIF tags the tfrag plans assume (the renderer's replay), in the pass's constants: VU1 0x292 the strips' (PACKED,
@@ -1358,6 +1454,10 @@ bool tfrag_gpu_draw(Build& b, const uint8_t* mem, uint32_t base, Program prog, u
     const bool isb = prog == Program::TfragB;
     const TfragPlan* pl = e.ok ? e.plan(lod, start, isb) : nullptr;
     if (pl == nullptr) return false;
+#if defined(__WIIU__)
+#else
+    TfragFrame& T = b.f.tfrag;
+#endif
     std::array<float, 16> view;
     for (uint32_t r = 0; r < 4; ++r)
         for (int l = 0; l < 4; ++l) view[4 * r + static_cast<uint32_t>(l)] = f32(mem, base + 5 + r, l);
@@ -1365,6 +1465,18 @@ bool tfrag_gpu_draw(Build& b, const uint8_t* mem, uint32_t base, Program prog, u
     for (uint32_t c = 0; c < 14; ++c)
         for (int l = 0; l < 4; ++l) consts[4 * c + static_cast<uint32_t>(l)] = w32(mem, 0x290 + c, l);
     if (!tfrag_tags_ok(mem)) return false;
+#if defined(__WIIU__)
+#else
+    if (T.views.empty() || T.views.back() != view) T.views.push_back(view);
+    if (T.consts.empty() || T.consts.back() != consts) T.consts.push_back(consts);
+    TfragDraw d;
+    d.entry = static_cast<uint32_t>(cls);
+    d.lod = static_cast<uint8_t>(lod);
+    d.code = static_cast<uint8_t>(start);
+    d.b = isb;
+    d.view = static_cast<uint32_t>(T.views.size() - 1);
+    d.consts = static_cast<uint32_t>(T.consts.size() - 1);
+#endif
     static const bool selfcheck = std::getenv("RAC1_MRPW_TFRAG_SELFCHECK") != nullptr;
     if (selfcheck && b.in.tfrag_colours != nullptr && !b.tfrag_emitted) {
         const TfragColours& C = *b.in.tfrag_colours;
@@ -1376,6 +1488,7 @@ bool tfrag_gpu_draw(Build& b, const uint8_t* mem, uint32_t base, Program prog, u
         std::vector<Kicked> ks;
         if (isb) tfrag_b_kick(mem, base, ks, true);
         else tfrag_kick(mem, base, start, ks, true);
+#if defined(__WIIU__)
         Kicked& pk = p.cpu.get().k;
         pk.want_hp = true;
         for (Kicked& k : ks) {
@@ -1386,6 +1499,29 @@ bool tfrag_gpu_draw(Build& b, const uint8_t* mem, uint32_t base, Program prog, u
         }
     }
     tfrag_add(b.f, cls, lod, start, isb, view, consts, b.last_tfrag_view, std::move(p));
+#else
+        p.k.want_hp = true;
+        for (Kicked& k : ks) {
+            p.k.q.insert(p.k.q.end(), k.q.begin(), k.q.end());
+            p.k.part.insert(p.k.part.end(), k.part.begin(), k.part.end());
+            p.k.clip.insert(p.k.clip.end(), k.clip.begin(), k.clip.end());
+            p.k.hp.insert(p.k.hp.end(), k.hp.begin(), k.hp.end());
+        }
+    }
+    p.prog = prog;
+    p.start = static_cast<uint16_t>(start);
+    p.seq = b.f.draw_starts;
+    p.view = b.last_tfrag_view;
+    p.table = 0;
+    for (int l = 0; l < 3; ++l) {  // (the screen formula, as draw_tfrag's packets: X = P.x C0.x / P.w + C5.x)
+        p.scr_scale[l] = 1.0f;
+        p.scr_off[l] = f32(mem, 0x295, l);
+    }
+    p.scr_k = 1;
+    p.tfrag = static_cast<int32_t>(T.draws.size());
+    T.draws.push_back(d);
+    b.f.packets.push_back(std::move(p));
+#endif
     return true;
 }
 
@@ -1589,7 +1725,11 @@ void packed_write(uint32_t d, const uint8_t* q, std::vector<SkyWrite>& out) {
                                static_cast<uint8_t>(adc ? 3 : 0)});
         break;
     case 0xa: out.push_back(SkyWrite{static_cast<uint64_t>((w3 >> 4) & 0xff) << 56, 0, 0x0a, 0}); break;
+#if defined(__WIIU__)
     case 0xe: out.push_back(SkyWrite{r64(q), 0, q[ee_byte_addr(8)], 0}); break;
+#else
+    case 0xe: out.push_back(SkyWrite{r64(q), 0, q[8], 0}); break;
+#endif
     case 0xf: break;
     default: out.push_back(SkyWrite{r64(q), 0, static_cast<uint8_t>(d), 0}); break;
     }
@@ -1669,7 +1809,11 @@ struct GifPath {
             }
             if (flg == 0) {
                 const uint32_t d = static_cast<uint32_t>(regs >> (4 * reg)) & 0xf;
+#if defined(__WIIU__)
                 if (d == 0xe) reg_write(f, q[ee_byte_addr(8)], r64(q));
+#else
+                if (d == 0xe) reg_write(f, q[8], r64(q));
+#endif
                 else if (d == 0x0) reg_write(f, 0x00, r64(q) & 0x7ff);
                 else if (draw && d != 0xf) {
                     if (open == 0xffffffffu) open = static_cast<uint32_t>(out(f).size());
@@ -2587,11 +2731,19 @@ void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, con
         }
         uint64_t lo = 0;
         if (in_sh(addr)) {
+#if defined(__WIIU__)
             lo = r64(sh->bytes.data() + (addr - sh->base));
         } else {
             const uint8_t* t = take(addr, 16);
             if (t == nullptr) break;
             lo = r64(t);
+#else
+            std::memcpy(&lo, sh->bytes.data() + (addr - sh->base), 8);
+        } else {
+            const uint8_t* t = take(addr, 16);
+            if (t == nullptr) break;
+            std::memcpy(&lo, t, 8);
+#endif
         }
         const uint32_t qwc = lo & 0xffff, id = (lo >> 28) & 7;
         const uint32_t a = static_cast<uint32_t>(lo >> 32) & ee_dma_addr_mask();
@@ -2659,6 +2811,7 @@ void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, con
 // orig: (host) see mrp_world_scene.h
 uint64_t scene_capture_misses() { return g_capture_misses; }
 
+#if defined(__WIIU__)
 namespace {
 // orig: (host) a frame's scene emptied (its run-long counters, setup_starts, kept)
 void scene_reset(SceneFrame& f) {
@@ -2695,6 +2848,7 @@ void scene_reset(SceneFrame& f) {
 }
 }  // namespace
 
+#endif
 // orig: (host) see mrp_world_scene.h
 int direct_world_mode() {
     static const int m = perf::switch_value("RAC1_PERF_DIRECT_WORLD", 1);
@@ -2838,11 +2992,18 @@ bool scene_compare(const SceneFrame& w0, const SceneFrame& d0, bool chained) {
     st.regs += w.regs.size();
     for (size_t i = 0; ok && i < w.packets.size(); ++i) {
         const ScenePacket &x = w.packets[i], &y = d.packets[i];
+#if defined(__WIIU__)
         const PacketCpu &xc = x.cpu.view(), &yc = y.cpu.view();  // (port/wiiu: a packet's CPU part held apart)
         ++st.packets;
         const std::string at = "packet " + std::to_string(i) + ": ";
         if (x.prog != y.prog || x.start != y.start || x.seq != y.seq || x.table != y.table || x.state != y.state || x.sky != y.sky || x.gif != y.gif || x.shadow != y.shadow ||
             x.shadow_views != y.shadow_views || xc.scr_k != yc.scr_k || !same_packet(x.tie, y.tie, x.shrub, y.shrub) || x.ntex != y.ntex || (x.tfrag < 0) != (y.tfrag < 0)) {
+#else
+        ++st.packets;
+        const std::string at = "packet " + std::to_string(i) + ": ";
+        if (x.prog != y.prog || x.start != y.start || x.seq != y.seq || x.table != y.table || x.state != y.state || x.sky != y.sky || x.gif != y.gif || x.shadow != y.shadow ||
+            x.shadow_views != y.shadow_views || x.scr_k != y.scr_k || !same_packet(x.tie, y.tie, x.shrub, y.shrub) || x.ntex != y.ntex || (x.tfrag < 0) != (y.tfrag < 0)) {
+#endif
             char t[240];
             std::snprintf(t, sizeof t, "prog %d/%d start %x/%x seq %u/%u table %d/%d state %d/%d sky %d/%d gif %d/%d tfrag %d/%d tie %d/%d shrub %d/%d", static_cast<int>(x.prog), static_cast<int>(y.prog),
                           x.start, y.start, x.seq, y.seq, x.table, y.table, x.state, y.state, x.sky, y.sky, x.gif, y.gif, x.tfrag, y.tfrag, x.tie != nullptr, y.tie != nullptr, x.shrub != nullptr,
@@ -2850,6 +3011,7 @@ bool scene_compare(const SceneFrame& w0, const SceneFrame& d0, bool chained) {
             ok = bad(at + t);
             break;
         }
+#if defined(__WIIU__)
         if (std::memcmp(xc.scr_scale, yc.scr_scale, sizeof xc.scr_scale) != 0 || std::memcmp(xc.scr_off, yc.scr_off, sizeof xc.scr_off) != 0) ok = bad(at + "screen formula");
         if (!same_view(x.view, y.view)) ok = bad(at + "view");
         if (!same_kicked(xc.k, yc.k)) {
@@ -2859,6 +3021,17 @@ bool scene_compare(const SceneFrame& w0, const SceneFrame& d0, bool chained) {
             const auto wq = q < xc.k.q.size() ? xc.k.q[q] : std::array<uint32_t, 4>{}, dq = q < yc.k.q.size() ? yc.k.q[q] : std::array<uint32_t, 4>{};
             std::snprintf(t, sizeof t, "kicks: qwords %zu walker, %zu direct; first difference %zu (part %d): walker %08x %08x %08x %08x direct %08x %08x %08x %08x", xc.k.q.size(), yc.k.q.size(), q,
                           q < xc.k.part.size() ? xc.k.part[q] : -1, wq[0], wq[1], wq[2], wq[3], dq[0], dq[1], dq[2], dq[3]);
+#else
+        if (std::memcmp(x.scr_scale, y.scr_scale, sizeof x.scr_scale) != 0 || std::memcmp(x.scr_off, y.scr_off, sizeof x.scr_off) != 0) ok = bad(at + "screen formula");
+        if (!same_view(x.view, y.view)) ok = bad(at + "view");
+        if (!same_kicked(x.k, y.k)) {
+            size_t q = 0;
+            while (q < x.k.q.size() && q < y.k.q.size() && x.k.q[q] == y.k.q[q] && (q >= x.k.hp.size() || q >= y.k.hp.size() || std::memcmp(x.k.hp[q].data(), y.k.hp[q].data(), 16) == 0)) ++q;
+            char t[300];
+            const auto wq = q < x.k.q.size() ? x.k.q[q] : std::array<uint32_t, 4>{}, dq = q < y.k.q.size() ? y.k.q[q] : std::array<uint32_t, 4>{};
+            std::snprintf(t, sizeof t, "kicks: qwords %zu walker, %zu direct; first difference %zu (part %d): walker %08x %08x %08x %08x direct %08x %08x %08x %08x", x.k.q.size(), y.k.q.size(), q,
+                          q < x.k.part.size() ? x.k.part[q] : -1, wq[0], wq[1], wq[2], wq[3], dq[0], dq[1], dq[2], dq[3]);
+#endif
             ok = bad(at + t);
         }
         if ((x.sky || x.gif) && !same_writes(x.sky_first, x.sky_count, y.sky_first, y.sky_count)) ok = bad(at + "GIF / sky writes");
@@ -3388,6 +3561,7 @@ bool scene_build(const WorldIndex& idx, const SceneInput& in, SceneFrame& f, boo
     return ok;
 }
 
+#if defined(__WIIU__)
 namespace {
 // the sky capture's private VU1 (persistent, as the walker's: the particle program's MPG and constants carry over between frames)
 vu1::Vu1* g_sky_vu = nullptr;
@@ -3695,6 +3869,7 @@ bool scene_from_static_k(const StaticFrame& sf, const StaticLevel& sl, const std
     return true;
 }
 
+#endif
 // ---- the in-game check -------------------------------------------------------------------------
 
 namespace {
@@ -3728,7 +3903,11 @@ void scene_check_frame(const SceneFrame& f, CheckStats& stats) {
     std::vector<uint32_t> mstart(f.draw_starts, 0);
     for (const ScenePacket& p : f.packets)
         if (p.seq < f.draw_starts) {
+#if defined(__WIIU__)
             mine[p.seq].push_back(p.cpu.view().k);
+#else
+            mine[p.seq].push_back(p.k);
+#endif
             mprog[p.seq] = p.prog;
             mstart[p.seq] = p.start;
         }
@@ -3759,7 +3938,9 @@ void scene_check_frame(const SceneFrame& f, CheckStats& stats) {
     g_check.clear();
 }
 
+#if defined(__WIIU__)
 // ((2026-10-28) the host sky: its model, variants and stream - sky_capture_copy, SkyGif above)
 #include "mrp_sky_host.inc"
 
+#endif
 }  // namespace rac1::mrpw

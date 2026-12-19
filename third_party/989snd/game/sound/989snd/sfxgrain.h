@@ -1,5 +1,7 @@
 #pragma once
+#if defined(__WIIU__)
 #include "common/util/BinaryReader.h"  // rac1: bin_le_swap
+#endif
 #include <map>
 
 #include "common/common_types.h"
@@ -51,6 +53,7 @@ struct PluginParams {
   /*   4 */ u32 index;
   /*   8 */ u8 data[24];
 };
+#if defined(__WIIU__)
 
 // rac1 (the Wii U port): the records' fields in the host's order (BinaryReader.h)
 inline void bin_le_record(RandDelayParams& r) { bin_le_swap(r.Amount); }
@@ -71,6 +74,7 @@ inline void bin_le_record(PluginParams& r) {
   bin_le_swap(r.id);
   bin_le_swap(r.index);
 }
+#endif
 
 enum class GrainType : u32 {
   NULL_GRAIN = 0,

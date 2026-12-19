@@ -9,6 +9,7 @@
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/vu/vu1.h>
 #if defined(__WIIU__)
+#if defined(__WIIU__)
 #include <game/ovl/shadows_vu1.h>
 #endif
 #include <platform/core_timeline.h>
@@ -16,6 +17,10 @@
 
 #include <algorithm>
 #include <chrono>
+#else
+
+#include <algorithm>
+#endif
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -41,6 +46,7 @@ using gs::Vertex;
 using gs::Vu7Batch;
 using gs::Vu7Vertex;
 
+#if defined(__WIIU__)
 // orig: (host) a doubleword of EE / VU memory: host-native 32-bit words, the low one first (ee_memory.h; the same on a
 // little-endian host)
 uint64_t r64(const uint8_t* p) {
@@ -50,6 +56,14 @@ uint64_t r64(const uint8_t* p) {
 }
 // orig: (host) the PS2's byte i of a word-aligned block of EE memory
 uint8_t byte_at(const uint8_t* p, uint32_t i) { return p[i ^ EE_BYTE_SWIZZLE]; }
+#else
+// orig: (host)
+uint64_t r64(const uint8_t* p) {
+    uint64_t v;
+    std::memcpy(&v, p, 8);
+    return v;
+}
+#endif
 // orig: (host)
 uint32_t r32(const uint8_t* p) {
     uint32_t v;
@@ -182,6 +196,7 @@ public:
     void read(const Capture& c) {
         const MrpChainInput& in = c.in;
         in_ = &in;
+#if defined(__WIIU__)
         ctl::chain_begin();  // ((2026-10-30) the cores' timeline, the Wii U's timing: the reading's start and its time by kind)
         t_read0_ = std::chrono::steady_clock::now();
         np_ = 0;  // (the primitives of the reading before kept to be made again: their vertices' memory - new_prim)
@@ -189,12 +204,17 @@ public:
             frame.prims.clear();
             spare_.clear();
         }
+#else
+        frame.prims.clear();
+#endif
         frame.vu7_batches.clear();
         frame.vu7_verts.clear();
         frame.fx_mark = frame.moby_mark = SIZE_MAX;
         frame.fx_external = !in.fx.empty() || (!in.vu7.empty() && in.vu7_kind != 0);
         frame.tags = frame.skipped_tags = frame.program_runs = frame.flips = frame.dropped_3d = 0;
+#if defined(__WIIU__)
         frame.regs_at_ok = false;
+#endif
         tag_left_ = 0;
         scr_prim_ = -1;
         skip_started_.assign(in.skips.size(), false);
@@ -255,10 +275,12 @@ public:
                     tag_regs_ = saved->tag_regs;
                     saved.reset();
                 }
+#if defined(__WIIU__)
                 if (in.regs_tag != 0 && !in_sub && !drop && !frame.regs_at_ok && addr == (in.regs_tag & 0x01fffff0u)) {  // (the registers before this tag)
                     std::memcpy(frame.regs_at, regs, sizeof regs);
                     frame.regs_at_ok = true;
                 }
+#endif
                 sub_wide_ = in_sub;
                 sub_drop_ = drop;
                 ++frame.tags;
@@ -277,10 +299,17 @@ public:
                     if (!skip_started_[k]) {  // the range's VU1 program starts, once: the double buffer flipped
                         skip_started_[k] = true;
                         const MrpChainInput::Skip& r = in.skips[k];
+#if defined(__WIIU__)
                         if (r.moby && frame.moby_mark == SIZE_MAX) frame.moby_mark = np_;
                         if (r.host_3d != 0) {  // the host's 3D in the primitives' order, with context 1's state now
                             if (scr_prim_ >= 0) screen_picture();
                             Primitive& p = new_prim();
+#else
+                        if (r.moby && frame.moby_mark == SIZE_MAX) frame.moby_mark = frame.prims.size();
+                        if (r.host_3d != 0) {  // the host's 3D in the primitives' order, with context 1's state now
+                            if (scr_prim_ >= 0) screen_picture();
+                            Primitive p;
+#endif
                             p.type = 8;
                             DrawState& s = p.st;
                             s.prim = regs[0x00];
@@ -292,6 +321,10 @@ public:
                             s.zbuf = regs[0x4e];
                             s.xyoffset = regs[0x18];
                             p.fx_id = r.host_3d;
+#if defined(__WIIU__)
+#else
+                            frame.prims.push_back(std::move(p));
+#endif
                         }
                         if (dry) {
                             for (uint32_t m = 0; m < r.mscals; ++m) vu1::flip_buffers(vu_, vu_.next_pc);
@@ -312,16 +345,24 @@ public:
                     buf_.assign(16, 0);
                     std::memcpy(buf_.data() + 8, t + 8, 8);
                     if (d != nullptr) buf_.insert(buf_.end(), d, d + static_cast<size_t>(qwc) * 16);
+#if defined(__WIIU__)
                     vif_stream(buf_.data(), static_cast<uint32_t>(buf_.size()), 8u);
+#else
+                    vif_stream(buf_.data(), static_cast<uint32_t>(buf_.size()));
+#endif
                 }
                 t_moby_state = false;
             });
         if (scr_prim_ >= 0) screen_picture();
         if (saved != nullptr) mem.undo_end();  // (a chain that ended inside a substitute)
+#if defined(__WIIU__)
         prims_end();
         frame_hash();
         in_ = nullptr;
         ctl::chain_end();
+#else
+        in_ = nullptr;
+#endif
     }
 
     // vu1::StartObserver (this thread's program starts): program 7's batch in a vu7 range kept as the program finds it
@@ -363,6 +404,7 @@ private:
     bool vu7_drop_ = false;
     bool kicks_dropped_ = false;  // a program outside the ranges runs: its kicks read for the GS registers only
     long scr_prim_ = -1;
+#if defined(__WIIU__)
     // ((2026-10-31) the primitives without an allocation each: frame.prims' elements made again from one reading to the next (their
     // vertices' vectors keep their memory), those past the reading's count kept aside, not freed)
     size_t np_ = 0;
@@ -402,6 +444,7 @@ private:
     std::chrono::steady_clock::time_point t_read0_;
     bool kicked_done_ = false;  // (vu7_kick: the kept batch's ADC flags already taken)
     bool vu7_kick(const uint8_t* d, uint32_t qwc);
+#endif
 
     // the tag at `addr` in a HUD part (MrpChainInput::keep) of the real chain (sb 0) or of substitute sb - 1
     bool keep_at(uint32_t addr, uint8_t sb) const {
@@ -429,7 +472,11 @@ private:
                 }
             }
         }
+#if defined(__WIIU__)
         if (fx_now_ != 0 && frame.fx_mark == SIZE_MAX) frame.fx_mark = np_;
+#else
+        if (fx_now_ != 0 && frame.fx_mark == SIZE_MAX) frame.fx_mark = frame.prims.size();
+#endif
         layer_now_ = false;
         if (!in.layers.empty() && !in_sub) {
             auto it = std::upper_bound(in.layers.begin(), in.layers.end(), addr, [](uint32_t a, const std::pair<uint32_t, uint32_t>& r) { return a < r.first; });
@@ -508,6 +555,7 @@ void Reader::mscal(uint32_t code) {
     const bool range = (fx_now_ != 0 || vu7_now_) && !sub_drop_ && !sub_skip_;
     kicks_dropped_ = !range;
     ++frame.program_runs;
+#if defined(__WIIU__)
     const uint64_t t0 = ctl::now();  // ((2026-10-30) the Wii U's timing: the run's time by program, its kicks apart)
     {
         const ctl::CatScope cs(range ? ctl::kCatVuRange : ctl::kCatVuOther);
@@ -559,6 +607,14 @@ bool Reader::vu7_kick(const uint8_t* d, uint32_t qwc) {
     ++vu7_kicks_;
     ctl::vu7_kick_note(n);
     return true;
+#else
+    vu1::vif1_command(vu_, code, nullptr, [this](const uint8_t* d, uint32_t q) {
+        vu_kick_ = true;
+        gif(d, q);
+        vu_kick_ = false;
+    });
+    kicks_dropped_ = false;
+#endif
 }
 
 // GIF data, a quadword at a time: a tag and its data may arrive in separate transfers (an IMAGE tag in a CNT, its pixels in the
@@ -593,7 +649,9 @@ void Reader::gif(const uint8_t* p, uint32_t qwc) {
             }
         } else {
             const uint32_t take = std::min(tag_left_, qwc - i);
+#if defined(__WIIU__)
             const ctl::CatScope cs(ctl::kCatXfer);
+#endif
             const rac1::prof::PartTimer part(rac1::prof::kPartChainUploads);
             gs::local_memory().transfer_data(regs[0x50], regs[0x51], regs[0x52], q, take * 16);
             tag_left_ -= take;
@@ -626,7 +684,11 @@ void Reader::packed(const uint8_t* q, uint32_t d) {
         break;
     }
     case 0xa: cur_.fog = (w3 >> 4) & 0xff; break;
+#if defined(__WIIU__)
     case 0xe: write_reg(byte_at(q, 8), r64(q)); break;
+#else
+    case 0xe: write_reg(q[8], r64(q)); break;
+#endif
     case 0xf: break;
     default: write_reg(d, r64(q)); break;  // TEX0 / CLAMP: the register's own layout
     }
@@ -659,11 +721,17 @@ void Reader::write_reg(uint32_t reg, uint64_t v) {
     }
     case 0x53:  // TRXDIR: host -> local
         if (field(v, 0, 2) == 0) {
+#if defined(__WIIU__)
             const ctl::CatScope cs(ctl::kCatXfer);
             gs::local_memory().transfer_start();
             if (in_->scr_bw != 0) screen_transfer(field(regs[0x50], 32, 14));
         } else {
             const ctl::CatScope cs(ctl::kCatXfer);
+#else
+            gs::local_memory().transfer_start();
+            if (in_->scr_bw != 0) screen_transfer(field(regs[0x50], 32, 14));
+        } else {
+#endif
             gs::local_memory().transfer_stop();
         }
         break;
@@ -673,7 +741,11 @@ void Reader::write_reg(uint32_t reg, uint64_t v) {
 
 // orig: (host)
 void Reader::vertex_kick(const Vertex& vin, bool draw) {
+#if defined(__WIIU__)
     if (vu7_drop_ && vu_kick_ && !kicked_done_ && !frame.vu7_batches.empty()) {  // (a kept batch's strip as the program kicked it: its ADC flags)
+#else
+    if (vu7_drop_ && vu_kick_ && !frame.vu7_batches.empty()) {  // (a kept batch's strip as the program kicked it: its ADC flags)
+#endif
         const uint32_t t = field(regs[0x00], 0, 3);
         if (t == 3 || t == 4) frame.vu7_batches.back().kicked.push_back(draw ? 1 : 0);
     }
@@ -700,7 +772,11 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     if (draw && type != 0 && vu_kick_ && kicks_dropped_) ++frame.dropped_3d;
     if (keep) {
         if (scr_prim_ >= 0) screen_picture();  // (the frame's picture put back before this primitive)
+#if defined(__WIIU__)
         Primitive& p = new_prim();
+#else
+        Primitive p;
+#endif
         p.type = assembled;
         DrawState& s = p.st;
         s.prim = prim;
@@ -755,13 +831,17 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
                     const int idx = l - lo - 1;
                     if (idx >= 0 && idx < 3) {
                         p.mip_tex0[idx] = level_tex0(l);
+#if defined(__WIIU__)
                         const ctl::CatScope cs(ctl::kCatTex);
+#endif
                         p.mip_tex[idx] = mem.texture_at_kick(p.mip_tex0[idx], s.texa);
                     }
                 }
                 s.tex0 = level_tex0(lo);
             }
+#if defined(__WIIU__)
             const ctl::CatScope cs(ctl::kCatTex);
+#endif
             p.tex = mem.texture_at_kick(s.tex0, s.texa);
         }
         if (!field(prim, 3, 1))  // flat: the last vertex's colour
@@ -775,6 +855,10 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
         p.layer = layer_now_;
         p.hud = hud_now_;
         p.proj = proj_now_;
+#if defined(__WIIU__)
+#else
+        frame.prims.push_back(std::move(p));
+#endif
     }
     switch (type) {
     case 2: queue_.erase(queue_.begin(), queue_.end() - 1); break;
@@ -790,19 +874,30 @@ void Reader::screen_transfer(uint32_t dbp) {
     const MrpChainInput& in = *in_;
     const uint32_t blocks = in.scr_bw * 64 * in.scr_h * 4 / 256;
     if (dbp < in.scr_bp || dbp >= in.scr_bp + blocks || scr_prim_ >= 0) return;
+#if defined(__WIIU__)
     scr_prim_ = static_cast<long>(np_);
     Primitive& p = new_prim();
+#else
+    Primitive p;
+#endif
     p.type = 7;
     p.v.resize(2);
     p.v[1].x = static_cast<float>(in.scr_bw * 64);
     p.v[1].y = static_cast<float>(in.scr_h);
     p.st.frame = (in.scr_bp / 32) | (static_cast<uint64_t>(in.scr_bw) << 16);
+#if defined(__WIIU__)
+#else
+    scr_prim_ = static_cast<long>(frame.prims.size());
+    frame.prims.push_back(std::move(p));
+#endif
 }
 
 // orig: (host)
 void Reader::screen_picture() {
     const MrpChainInput& in = *in_;
+#if defined(__WIIU__)
     const ctl::CatScope cs(ctl::kCatTex);
+#endif
     frame.prims[static_cast<size_t>(scr_prim_)].tex = gs::local_memory().picture_ct32(in.scr_bp, in.scr_bw, in.scr_bw * 64, in.scr_h);
     scr_prim_ = -1;
 }
@@ -818,7 +913,12 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     const VUState& st = vu.st;
     auto q = [&st](uint32_t a) { return &st.mem[(a & 0x3ffu) << 4]; };
     const uint32_t x = st.xtop;
+#if defined(__WIIU__)
     const uint64_t tag = r64(q(x));
+#else
+    uint64_t tag;
+    std::memcpy(&tag, q(x), 8);
+#endif
     const uint32_t n = static_cast<uint32_t>(tag & 0x7fff);
     if (n < 3 || n > 0x150) return;  // (a batch holds at most (0x1d2 - 1) / 3 vertices)
     Vu7Batch b;
@@ -845,14 +945,21 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
         s.dthe = regs[0x45];
         s.xyoffset = regs[0x18 + ctx];
         if (field(prim, 4, 1) != 0) {
+#if defined(__WIIU__)
             const ctl::CatScope cs(ctl::kCatTex);
+#endif
             tex = gs::local_memory().texture_at_kick(s.tex0, s.texa);
             if (mip != nullptr) *mip = std::min(field(s.tex1, 2, 3), 3u) != 0 && field(s.tex1, 6, 3) >= 2;
         }
     };
     state_of(tag, b.st, b.tex, &b.mip);
     if (start == 0xe) {
+#if defined(__WIIU__)
         const uint64_t ft = r64(reinterpret_cast<const uint8_t*>(&st.vf[31].u[0]));
+#else
+        uint64_t ft;
+        std::memcpy(&ft, &st.vf[31].u[0], 8);
+#endif
         state_of(ft, b.st_fan, b.tex_fan, nullptr);
     }
     const DrawState& s = b.st;
@@ -886,7 +993,11 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
         frame.vu7_verts.push_back(v);
     }
     if (scr_prim_ >= 0) screen_picture();
+#if defined(__WIIU__)
     Primitive& p = new_prim();  // (its place in the primitives' order)
+#else
+    Primitive p;  // (its place in the primitives' order)
+#endif
     p.type = 9;
     p.st = s;
     p.fx = in.vu7_kind;
@@ -895,6 +1006,7 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     p.wide = sub_wide_;
     p.vu = true;
     p.vu_start = start;
+#if defined(__WIIU__)
     frame.vu7_batches.push_back(std::move(b));
     vu7_drop_ = true;
 #if defined(__WIIU__)
@@ -1017,6 +1129,11 @@ void Reader::frame_hash() {
                  static_cast<unsigned long long>(readings_), frame.prims.size(), frame.vu7_batches.size(), static_cast<unsigned long long>(h),
                  static_cast<unsigned long long>(vu7_kicks_), ls.misses, static_cast<unsigned long long>(ls.hashed_bytes / 1024), ms);
     if (readings_ % 60 == 0) std::fflush(out);
+#else
+    frame.prims.push_back(std::move(p));
+    frame.vu7_batches.push_back(std::move(b));
+    vu7_drop_ = true;
+#endif
 }
 
 // The capture: the walk's tags and data copied in its order (the game's thread)
@@ -1054,6 +1171,7 @@ void capture(MrpChainInput&& in, Capture& c) {
 struct Worker {
     std::mutex m;
     std::condition_variable cv;
+#if defined(__WIIU__)
     PinnedThread th;
     bool job = false, busy = false, quit = false;
     std::exception_ptr error;
@@ -1062,6 +1180,11 @@ struct Worker {
     // ((2026-11-09) RAC1_WIIU_CHAIN_CAPTURE_W) the capture left to the job: its input, and whether it is still to be made
     MrpChainInput pending;
     bool capture_pending = false;
+#endif
+#else
+    std::thread th;
+    bool job = false, busy = false, quit = false;
+    std::exception_ptr error;
 #endif
     void loop();
     ~Worker() {
@@ -1087,6 +1210,7 @@ void Worker::loop() {
         if (quit) return;
         job = false;
 #if defined(__WIIU__)
+#if defined(__WIIU__)
         __asm__ volatile("mtfsf 0xff, %0" : : "f"(fpscr));
 #endif
         lk.unlock();
@@ -1108,6 +1232,11 @@ void Worker::loop() {
                 cv.notify_all();
                 lk.unlock();
             }
+#endif
+#else
+        lk.unlock();
+        try {
+            const rac1::prof::Job prof_job(rac1::prof::kWorkerChain);  // (the debug menu's profiler: the job's time)
 #endif
             g_reader.read(g_capture);
         } catch (...) {
@@ -1153,6 +1282,7 @@ void mrp_chain_start(MrpChainInput&& in, bool async) {
     }
     Worker& w = g_worker;
     std::lock_guard<std::mutex> lk(w.m);
+#if defined(__WIIU__)
     if (!w.th.joinable()) {
         // (the Wii U: the worker on a core of its own - RAC1_WIIU_CHAIN_CORE, default 0; the game thread on core 2, the main thread on
         // core 1 -, -1: any core. Created there: pinned_thread.h)
@@ -1170,6 +1300,12 @@ void mrp_chain_start(MrpChainInput&& in, bool async) {
     }
 #if defined(__WIIU__)
     __asm__ volatile("mffs %0" : "=f"(w.fpscr));
+#endif
+#else
+    if (!w.th.joinable()) w.th = std::thread([&w] {
+        rac1::prof::thread_name("MRP chain worker");
+        w.loop();
+    });
 #endif
     w.error = nullptr;
     w.busy = true;
@@ -1191,6 +1327,7 @@ void mrp_chain_join() {
 }
 
 // orig: (host) see mrp_chain.h
+#if defined(__WIIU__)
 void mrp_chain_wait_captured() {
 #if defined(__WIIU__)
     Worker& w = g_worker;
@@ -1214,6 +1351,7 @@ bool mrp_chain_is_idle() {
 }
 
 // orig: (host) see mrp_chain.h
+#endif
 const MrpChainFrame& mrp_chain_frame() { return g_reader.frame; }
 
 // orig: (host) see mrp_chain.h
@@ -1224,7 +1362,9 @@ void mrp_chain_clear() {
     g_reader.frame.vu7_verts.clear();
     g_reader.frame.fx_mark = g_reader.frame.moby_mark = SIZE_MAX;
     g_reader.frame.fx_external = false;
+#if defined(__WIIU__)
     g_reader.frame.regs_at_ok = false;
+#endif
 }
 
 // orig: (host) see mrp_chain.h

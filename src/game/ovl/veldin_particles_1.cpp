@@ -15,7 +15,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__)
 int16_t& h16(uint32_t a) { return ee_ref<int16_t>(a); }
+#else
+int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
+#endif
 int32_t& w32_ref(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }
 int32_t div4_s32(int32_t x) {
     const int32_t adj = x >= 0 ? x : static_cast<int32_t>(static_cast<uint32_t>(x) + 3u);

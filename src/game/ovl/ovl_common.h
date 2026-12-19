@@ -36,6 +36,7 @@ RAC1_HOT_INLINE uint32_t f2u(float f) { return std::bit_cast<uint32_t>(f); }
 // (rounded to nearest, PCSX2's FPUDiv setting), VU code vuc(). Game data stays in range.
 // orig: (helper) an EE FPU operand: exponent 255 is an ordinary number (up to 2^129, the PS2
 // has no Inf / NaN, game data uses 0x7f800000 as "very large"), denormals read as signed zero.
+#if defined(__WIIU__)
 #if defined(RAC1_VUC_FPU)
 [[gnu::noinline, gnu::cold]] inline double fpu_in_rare(float f);
 inline double fpu_in(float f) {
@@ -46,6 +47,9 @@ inline double fpu_in(float f) {
     return fpu_in_rare(f);
 }
 inline double fpu_in_rare(float f) {
+#else
+RAC1_HOT_INLINE double fpu_in(float f) {
+#endif
 #else
 RAC1_HOT_INLINE double fpu_in(float f) {
 #endif
@@ -64,11 +68,13 @@ RAC1_HOT_INLINE double fpu_in(float f) {
 RAC1_HOT_INLINE float fpu_out(double r) {
     if (__builtin_expect(std::fabs(r) > static_cast<double>(FLT_MAX), 0)) return std::signbit(r) ? -FLT_MAX : FLT_MAX;
     const float f = static_cast<float>(r);
+#if defined(__WIIU__)
 #if defined(RAC1_VUC_FPU)
     {  // (RAC1_VUC_FPU, as fpu_in: a normal result or a zero decided on the FPU, kept)
         const float a = __builtin_fabsf(f);
         if (__builtin_expect(a <= 3.40282347e+38f && (a >= 1.17549435e-38f || a == 0.0f), 1)) return f;
     }
+#endif
 #endif
     const uint32_t u = f2u(f), m = u & 0x7fffffffu;
     if (__builtin_expect(m >= 0x7f800000u || (m - 1u < 0x007fffffu), 0)) {
@@ -141,12 +147,17 @@ inline int32_t ee_div(int32_t a, int32_t b) { return b == 0 ? (a >= 0 ? -1 : 1) 
 // orig: (helper) R5900 DIV remainder (HI): x/0 leaves HI = x, INT_MIN/-1 gives 0.
 inline int32_t ee_rem(int32_t a, int32_t b) { return b == 0 ? a : (b == -1 ? 0 : a % b); }
 // orig: (helper) VU0 float operand/result rule — denormals are signed zero, Inf/NaN are +-max.
+#if defined(__WIIU__)
 RAC1_HOT_INLINE float vuc_bits(float f) {
+#else
+RAC1_HOT_INLINE float vuc(float f) {
+#endif
     const uint32_t u = std::bit_cast<uint32_t>(f);
     const uint32_t m = u & 0x7fffffffu;
     if (__builtin_expect(m >= 0x7f800000u || (m - 1u < 0x007fffffu), 0)) return std::bit_cast<float>((u & 0x80000000u) | (m >= 0x7f800000u ? 0x7f7fffffu : 0u));
     return f;
 }
+#if defined(__WIIU__)
 #if defined(RAC1_VUC_FPU)
 // (RAC1_VUC_FPU, testing: the common case decided on the FPU - a normal finite number is returned as it is, as vuc_bits does; the
 // rest (zeros, denormals, infinities, NaNs: any comparison of a NaN is false) by vuc_bits, out of line. The same value always. Off:
@@ -160,6 +171,7 @@ inline float vuc(float f) {
 }
 #else
 RAC1_HOT_INLINE float vuc(float f) { return vuc_bits(f); }
+#endif
 #endif
 // Views of EE RAM as the math library's vector / matrix types.
 RAC1_HOT_INLINE Vec4& V(uint32_t a) { return *static_cast<Vec4*>(ee_ram_ptr(a)); }
@@ -194,6 +206,7 @@ private:
     uint8_t* host_;
 };
 RAC1_HOT_INLINE void lq_sq(uint32_t dst, uint32_t src) {  // 128-bit aligned copy
+#if defined(__WIIU__)
     ee_write<EeQuad>(dst & ~15u, ee_read<EeQuad>(src & ~15u));
 }
 // the 16 bytes at EE `src & ~15` read at once (lq_sq's read) as a vector value
@@ -203,6 +216,14 @@ RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
 #else
     struct Qw { uint64_t lo, hi; };
 #endif
+#else
+    struct Qw { uint64_t lo, hi; };
+    ee_write<Qw>(dst & ~15u, ee_read<Qw>(src & ~15u));
+}
+// the 16 bytes at EE `src & ~15` read at once (lq_sq's read) as a vector value
+RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
+    struct Qw { uint64_t lo, hi; };
+#endif
     const Qw q = ee_read<Qw>(src & ~15u);
     Vec4 v;
     std::memcpy(&v, &q, 16);
@@ -210,8 +231,12 @@ RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
 }
 // a vector value's 16 bytes written at EE `dst & ~15` at once (lq_sq's write)
 RAC1_HOT_INLINE void sq_v(uint32_t dst, const Vec4& v) {
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)  // (as lq_v)
     using Qw = EeQuad;
+#else
+    struct Qw { uint64_t lo, hi; };
+#endif
 #else
     struct Qw { uint64_t lo, hi; };
 #endif
@@ -222,6 +247,7 @@ RAC1_HOT_INLINE void sq_v(uint32_t dst, const Vec4& v) {
 // orig: (helper) scratchpad DMA, normal mode, done synchronously: toSPR (ch9, 0x1000d400) copies
 // qwc quadwords from RAM madr to the scratchpad at sadr (wrapping in 16 KB); fromSPR (ch8) back.
 inline void spr_dma_to(uint32_t sadr, uint32_t madr, uint32_t qwc) {
+#if defined(__WIIU__)
     // (host) one copy when the quadwords neither wrap in the scratchpad nor leave one host block of the source: the same bytes as
     // the quadword loop (the skinning's poses, ~1.3% of Kerwan's game thread on the Wii U quadword by quadword)
     const uint32_t n = (qwc & 0xffffu) * 16, s0 = sadr & 0x3ff0u;
@@ -234,6 +260,7 @@ inline void spr_dma_to(uint32_t sadr, uint32_t madr, uint32_t qwc) {
             }
         }
     }
+#endif
     for (uint32_t q = 0; q < (qwc & 0xffffu); ++q) lq_sq(0x70000000u + ((sadr + q * 16) & 0x3ff0u), madr + q * 16);
 }
 inline void spr_dma_from(uint32_t madr, uint32_t sadr, uint32_t qwc) {

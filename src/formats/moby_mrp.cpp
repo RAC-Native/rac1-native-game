@@ -1,9 +1,11 @@
 // The MRP moby asset: decoding a class's packets, the file format, the CPU reference of the
 // skinning (see moby_mrp.h).
 #include <formats/moby_mrp.h>
+#if defined(__WIIU__)
 
 #include "io/host_endian.h"
 #include <platform/platform.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -15,10 +17,16 @@ namespace rac1::mrp {
 
 namespace {
 
+#if defined(__WIIU__)
 // (the class's bytes are the PS2's: little-endian)
 template <typename T> T rd(std::span<const uint8_t> b, size_t at) {
     T v{};
     if (at + sizeof(T) <= b.size()) v = le_load<T>(b.data() + at);
+#else
+template <typename T> T rd(std::span<const uint8_t> b, size_t at) {
+    T v{};
+    if (at + sizeof(T) <= b.size()) std::memcpy(&v, b.data() + at, sizeof(T));
+#endif
     return v;
 }
 
@@ -135,8 +143,13 @@ bool decode_class(std::span<const uint8_t> cls, uint32_t base, MobyClass& c, std
         const uint32_t vsize = cls[e + 0xc] * 16u;
         // the entry as offsets
         const uint32_t ov = vif, od = vd;
+#if defined(__WIIU__)
         le_store(p.entry, ov);
         le_store(p.entry + 8, od);
+#else
+        std::memcpy(p.entry, &ov, 4);
+        std::memcpy(p.entry + 8, &od, 4);
+#endif
         if (k < c.lod_count[0]) {
             p.lod = 0;
             p.index_in_lod = static_cast<uint8_t>(k);
@@ -180,7 +193,12 @@ bool decode_class(std::span<const uint8_t> cls, uint32_t base, MobyClass& c, std
                     for (int r = 0; r < 4; ++r) {
                         const size_t q = u.data + (t + static_cast<uint32_t>(r)) * 16;
                         tp.file[r] = rd<uint64_t>(vs, q);
+#if defined(__WIIU__)
                         const float a = rd<float>(vs, q + 8);
+#else
+                        float a;
+                        std::memcpy(&a, vs.data() + q + 8, 4);
+#endif
                         tp.reg[r] = static_cast<uint8_t>(static_cast<int32_t>(a));  // (stored as a float: the VU1 program's FTOI)
                     }
                     tp.next_secret = rd<int8_t>(vs, u.data + t * 16 + 0xc);
@@ -401,6 +419,7 @@ void build_prim_gs(TexturePrim& t, std::span<const uint8_t> tex_table) {
 
 namespace {
 
+#if defined(__WIIU__)
 // (every number little-endian, an array's one by one: le_fix_elements; the palette's words are bytes: raw)
 struct Out {
     std::vector<uint8_t> b;
@@ -411,6 +430,11 @@ struct Out {
         put_raw(v);
     }
     template <typename T> void put_raw(const T& v) {
+#else
+struct Out {
+    std::vector<uint8_t> b;
+    template <typename T> void put(const T& v) {
+#endif
         const auto* p = reinterpret_cast<const uint8_t*>(&v);
         b.insert(b.end(), p, p + sizeof(T));
     }
@@ -424,11 +448,13 @@ struct In {
     size_t at = 0;
     bool ok = true;
     template <typename T> T get() {
+#if defined(__WIIU__)
         T v = get_raw<T>();
         le_fix_elements(v);
         return v;
     }
     template <typename T> T get_raw() {
+#endif
         T v{};
         if (at + sizeof(T) > b.size()) {
             ok = false;
@@ -457,7 +483,9 @@ bool save(const std::string& path, const std::vector<uint8_t>& b) {
     return std::fclose(f) == 0 && ok;
 }
 bool load(const std::string& path, std::vector<uint8_t>& b) {
+#if defined(__WIIU__)
     if (platform::read_packed(path, b)) return true;  // (the Wii U: from its folder's pack)
+#endif
     FILE* f = std::fopen(path.c_str(), "rb");
     if (f == nullptr) return false;
     std::fseek(f, 0, SEEK_END);
@@ -707,7 +735,11 @@ bool write_textures(const std::string& path, const std::vector<Texture>& t) {
         o.put(x.index);
         o.put(x.width);
         o.put(x.height);
+#if defined(__WIIU__)
         o.put_raw(x.palette);  // (the palette's RGBA bytes as stored: their order in memory, not words)
+#else
+        o.put(x.palette);
+#endif
         o.put(static_cast<uint32_t>(x.mips.size()));
         for (const auto& m : x.mips) o.bytes(m);
     }
@@ -723,7 +755,11 @@ bool read_textures(const std::string& path, std::vector<Texture>& t) {
         x.index = in.get<uint32_t>();
         x.width = in.get<uint32_t>();
         x.height = in.get<uint32_t>();
+#if defined(__WIIU__)
         x.palette = in.get_raw<std::array<uint32_t, 256>>();  // (RGBA bytes: kept in their file order, as the texture uploads read them)
+#else
+        x.palette = in.get<std::array<uint32_t, 256>>();
+#endif
         x.mips.resize(in.get<uint32_t>());
         for (auto& m : x.mips) m = in.bytes();
     }

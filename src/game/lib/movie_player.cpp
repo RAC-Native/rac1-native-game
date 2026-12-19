@@ -62,13 +62,19 @@ bool movie_player_loop_frame() {
         ++p.frame;
         const double fps = movie_hw_fps() > 0.0 ? movie_hw_fps() : 30.0;
         const auto want = static_cast<uint64_t>(static_cast<double>(p.frame) * fps / 60.0) + 1;
+#if defined(__WIIU__)
         bool decoded = false;
         while (p.shown < want) {
             if (!movie_hw_next_picture(p.picture, p.shown + 1 >= want)) {
+#else
+        while (p.shown < want) {
+            if (!movie_hw_next_picture(p.picture)) {
+#endif
                 p.stopping = true;
                 break;
             }
             ++p.shown;
+#if defined(__WIIU__)
             decoded = true;
         }
         if (decoded && !p.picture.empty()) {
@@ -77,6 +83,12 @@ bool movie_player_loop_frame() {
             // (the picture itself, no subtitle on it: handed over, not copied)
             if (&shown == &p.picture) movie_hw_show_swap(p.picture, movie_hw_width(), movie_hw_height());
             else movie_hw_show(shown, movie_hw_width(), movie_hw_height());
+#else
+        }
+        if (!p.picture.empty()) {
+            const double at = static_cast<double>(p.shown - 1) / fps;  // (the picture's time in the movie)
+            movie_hw_show(movie_subtitles_picture(p.picture, movie_hw_width(), movie_hw_height(), at), movie_hw_width(), movie_hw_height());
+#endif
         }
         if (!p.stopping) return false;
     }

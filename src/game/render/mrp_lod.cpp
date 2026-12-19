@@ -1,5 +1,7 @@
 // orig: (host) The MRP's level of detail slider (see mrp_lod.h).
+#if defined(__WIIU__)
 #include <game/ovl/moby_draw.h>
+#endif
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_fx.h>
 
@@ -24,7 +26,9 @@
 #include <game/render/render_toggles.h>
 #include <game/render/render_view.h>
 #include <runtime/kernel/ee_memory.h>
+#if defined(__WIIU__)
 #include <runtime/kernel/ee_journal.h>
+#endif
 #include <runtime/vu/vu0.h>
 #include <profiler/host_profiler.h>
 #include <profiler/perf_switch.h>
@@ -979,6 +983,7 @@ void patch_moby_undo() {
     }
     g_moby_undo.clear();
 }
+#if defined(__WIIU__)
 // ((2026-10-29) the Wii U's real moby pass, widen_real) patch_moby's writes with their own undo log, not through the EE journal: the
 // journal saved every page the patch touched (a 4 KB copy each), then diffed them byte by byte into runs (two vectors allocated per run)
 // - ~10% of the game thread on Novalis for a few hundred halfwords and bytes. Each field written is logged with its value before and
@@ -1042,6 +1047,7 @@ void patch_moby_logged_undo() {
     }
     g_moby_field_undo.clear();
 }
+#endif
 struct MobyStats {
     uint64_t runs = 0, widened = 0, mobys_real = 0, mobys_shadow = 0, faded = 0;
     double ms = 0;
@@ -1244,6 +1250,7 @@ void mrp_lod_moby_shadow(void (*pass)(), size_t real_first, size_t real_count) {
     g_mst.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
+#if defined(__WIIU__)
 namespace {
 // the A (0x166d00) the last real sky pass widened by mrp_lod_sky_widen_real projected with (mrp_lod_sky_real_a)
 std::array<float, 16> g_real_sky_a{};
@@ -1320,6 +1327,7 @@ void mrp_lod_sky_widen_real(void (*pass)(), float w) {
 // orig: (host) see mrp_lod.h
 const float* mrp_lod_sky_real_a() { return g_real_sky_a_on ? g_real_sky_a.data() : nullptr; }
 
+#endif
 // orig: (host)
 void mrp_lod_report() {
     mrp_scene_lod_drop_report();

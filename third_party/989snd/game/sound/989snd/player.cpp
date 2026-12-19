@@ -3,7 +3,9 @@
 #include <cstdio>
 #include "player.h"
 
+#if defined(__WIIU__)
 #include <algorithm>
+#endif
 #include <fstream>
 
 #include "sfxblock.h"
@@ -62,6 +64,7 @@ void Player::Tick(s16Output* stream, int samples, s16* multi, int channels, floa
     if (hpMulti != nullptr) {
       hpMulti += channels;
     }
+#if defined(__WIIU__)
   }
 }
 
@@ -91,6 +94,7 @@ void Player::TickState(int samples) {
     htick += n;
     mSynth.TickState(n);
     i += n;
+#endif
   }
 }
 

@@ -72,7 +72,11 @@ void morph_275aa0_update(uint32_t m) {
         }
     }
 
+#if defined(__WIIU__)
     if (timer_tick_i16(ee_ref<int16_t>(m + 0xau)) != 0) {
+#else
+    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(m + 0xau))) != 0) {
+#endif
         free_particle(m);
     }
 }

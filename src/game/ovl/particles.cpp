@@ -21,7 +21,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__)
 int16_t& h16(uint32_t a) { return ee_ref<int16_t>(a); }
+#else
+int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
+#endif
 }  // namespace
 
 // Every live particle's type function, in pool order. The walk's next record (0x160190) and its
@@ -886,7 +890,11 @@ void particle_2f_update(uint32_t p) {
 // orig: 0x00270710
 void particle_29_update(uint32_t p) {
     if (lh(p + 0xa) == -1) return;
+#if defined(__WIIU__)
     if (timer_tick_i16(ee_ref<int16_t>(p + 0xa)) != 0) free_particle(p);
+#else
+    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(p + 0xa))) != 0) free_particle(p);
+#endif
 }
 
 // Type 0x3b: on the hero (mode +0x30 1: at the hero plus +0x20), for its frames.

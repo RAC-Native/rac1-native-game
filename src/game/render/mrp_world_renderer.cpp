@@ -3,12 +3,17 @@
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
 #include <io/asset_paths.h>
+#if defined(__WIIU__)
 #include <game/render/vec_room.h>
 #include <game/render/gl_draws.h>
 #include <game/render/mrp_chain.h>
 #include "mrp_world_backend.inc"
 #include "mrp_world_sky.inc"
 #include "mrp_world_wiiu.inc"
+#else
+#include <game/render/gl_draws.h>
+#include <game/render/mrp_chain.h>
+#endif
 
 #include <formats/host_meshes.h>
 #include <game/enhance/section_world.h>
@@ -18,7 +23,9 @@
 #include <game/ovl/level_change.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#if defined(__WIIU__)
 #include <game/ovl/vu0_regs.h>
+#endif
 #include <game/ovl/world_vu1.h>
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_lod.h>
@@ -32,16 +39,23 @@
 #include <game/render/mrp_world_static.h>
 #include <game/render/render_toggles.h>
 #include <game/render/render_view.h>
+#if defined(__WIIU__)
 #include <platform/core_timeline.h>
 #include <platform/pinned_thread.h>
 #include <host/level_slots.h>
 #include <profiler/host_profiler.h>
 #include <runtime/kernel/load_prof.h>
+#else
+#include <host/level_slots.h>
+#include <profiler/host_profiler.h>
+#endif
 #include <profiler/perf_switch.h>
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
 #include <runtime/kernel/ee_memory.h>
+#if defined(__WIIU__)
 #include <runtime/vu/vu0.h>
+#endif
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 
@@ -103,6 +117,7 @@ double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::
 std::string asset_root() {
     const char* r = std::getenv("RAC1_MRPW_DIR");
     return r != nullptr ? r : io::asset_path("generated/mrp/world");
+#if defined(__WIIU__)
 }
 
 // a doubleword of a VU1 memory image (host-order 32-bit words, as vif1_command writes them): its low word first on any host
@@ -110,6 +125,7 @@ uint64_t img_r64(const uint8_t* p) {
     uint32_t w[2];
     std::memcpy(w, p, 8);
     return (static_cast<uint64_t>(w[1]) << 32) | w[0];
+#endif
 }
 
 // the assets' level: the level 0x15ed84 names, or the boot module's title level while the boot runs (the title loop
@@ -151,6 +167,7 @@ struct TexRef {
     uint32_t layer = 0, mips = 1;
     bool opaque = false;  // (host) every texel of the levels it is sampled at (0 .. mips - 1) has an alpha >= 0x80 (RAC1_PERF_OPAQUE)
 };
+#if defined(__WIIU__)
 // the GPU path's template vertex, the frame's instances, draw commands and batches: mrp_world_backend.inc (the backends' boundary)
 using mrpwb::Batch;
 using mrpwb::DrawCmd;
@@ -159,6 +176,17 @@ using mrpwb::Key;
 using mrpwb::P2Run;
 using mrpwb::RKey;
 using mrpwb::TVert;
+#else
+// The GPU path's static data of a tie / shrub packet (its kick program evaluated once, by the GS's rules): one GPU vertex per
+// kicked vertex (its sources), the triangles as runs of one texture slot and PRIM.
+struct TVert {
+    int16_t pos[4];    // the position (tie fat: the base), flags (1: a tie fat vertex)
+    int16_t delta[4];  // tie fat: the delta the morph factor scales
+    int16_t uv[4];     // s, t, q (shrub h), x 4096
+    uint8_t col[4];    // the colour indices (tie fat: c0, c1, c2)
+};
+static_assert(sizeof(TVert) == 28);
+#endif
 struct TplRun {
     uint32_t first = 0, count = 0;  // indices, relative to the template's
     int slot = -1;                  // the texture slot / prim in force (-1: the GS's before the packet)
@@ -179,7 +207,9 @@ struct Level {
     std::unique_ptr<World> world;
     std::unique_ptr<WorldIndex> idx;
     std::vector<mrp::Texture> tex[3];  // tfrag, tie, shrub
+#if defined(__WIIU__)
     std::vector<std::shared_ptr<const texture_mods::Image>> rep[3];  // (the mods' replacements of tex, texture_mods.h; none: nullptr)
+#endif
     std::vector<mrp::Texture> host_tex;  // (a session's world section: the session's host mesh textures added after the tie ones)
     size_t host_first_tie = 0;           // (and its first tie class of the session's, whose textures load_textures moves past the level's)
     std::vector<TexRef> ref[3];
@@ -200,13 +230,16 @@ struct Level {
     std::map<std::tuple<uint64_t, uint64_t, uint32_t>, TexRef> vram_tex;
 };
 Level g_level;
+#if defined(__WIIU__)
 uint64_t g_level_loads = 0;  // (a new number for each level loaded: mrpwb::LevelView::loads)
+#endif
 // (stage 2) the level's classes as the passes find them, the frame's host-made ties / shrubs, the check switch
 StaticLevel g_slevel;
 // the level's tfrags for the GPU path (mrp_tfrag_gpu.h), their resident lit colours, the VAO over the vertices / indices the
 // compute program writes; RAC1_MRPW_TFRAG_VERIFY=1: the GPU's vertices / triangles read back and compared with the CPU reference's
 TfragLevel g_tlevel;
 TfragColours g_tcols;
+#if defined(__WIIU__)
 // ((2026-10-30) the tfrags' programs in a vertex shader, mrp_tfrag_gpu_vs.inc: the level's tables - the Wii U's RAC1_WIIU_TFRAG_VS, the
 // PC's check RAC1_MRPW_TFRAG_VS_CHECK)
 TfragVsLevel g_tvs;
@@ -234,6 +267,7 @@ bool tfrag_vs_wanted() {
     return tfrag_vs_check_on();
 #endif
 }
+#endif
 uint64_t g_tcols_resets = 0;  // (g_tcols made anew: a level's arrival; its counters start again)
 GLuint g_tfrag_vao = 0;
 // The GPU path's draws find their command (cmds[2 x i]) by an instanced vertex attribute (location 8, divisor 1) over the
@@ -271,18 +305,95 @@ StaticFrame g_sframe;
 StaticFrame g_shframe;
 const bool g_static_check = std::getenv("RAC1_MRPW_STATIC_CHECK") != nullptr;
 
+#if defined(__WIIU__)
 // One GPU vertex: mrp_world_backend.inc (the backends' boundary)
 using mrpwb::GpuV;
+#else
+// One GPU vertex (an XYZF2 the programs kick): its world point (homogeneous), its point on the GS's frame (x w), the STQ
+// undivided ((S, T, Q) x w: S / Q is the texture coordinate), the GS's Q (the mip level), RGBA, F.
+struct GpuV {
+    float wp[4];
+    float vu[4];
+    float stq[3];
+    float lodq;
+    uint8_t rgba[4];
+    float fog;
+    uint32_t word, layer;  // the texture (the triangle this vertex closes: flat, the last vertex provokes)
+    uint32_t state[2];     // its GS state as data (draw_flags, FOGCOL), flat as the texture
+};
+static_assert(sizeof(GpuV) == 72);
+
+// the GL state of a run of triangles
+struct Key {
+    int bucket = -1;
+    uint32_t layer = 0, word = 1, sampler = 0;
+    uint64_t prim = 0, test = 0, alpha = 0, zbuf = 0;
+    uint32_t fogcol = 0;
+    bool opaque = false;  // (host) the texture's TexRef::opaque: not GS state, not compared
+    bool operator==(const Key& o) const {
+        return bucket == o.bucket && layer == o.layer && word == o.word && sampler == o.sampler && prim == o.prim && test == o.test && alpha == o.alpha &&
+               zbuf == o.zbuf && fogcol == o.fogcol;
+    }
+};
+// what a batch's draws share: the GL state the GS state maps to (blending: PRIM ABE + ALPHA; the depth test; the depth
+// write; the alpha test's second pass, AFAIL), and for the CPU path its texture (bucket, sampler); the rest of the GS state (TME, IIP,
+// FGE, the alpha test itself, FOGCOL; the GPU path's texture unit) is per draw data (draw_flags), so runs that differ only in it are
+// one multi-draw
+struct RKey {
+    bool gpu = false, sky = false;
+    bool shadow = false;  // the modern lighting's casters outside the view: drawn into the shadow maps only
+    uint16_t views = 0;   // a caster's shadow views (bits 0..2 the cascades, 3 + i point light slot i)
+    bool view_only = false;  // the frame's shrubs while the lighting casts its own (full models): not drawn into the shadow maps
+    uint32_t abe = 0, ztest = 0, zwrite = 0, pass2 = 0, sampler = 0, fogcol = 0;
+    uint64_t alpha = 0;
+    int bucket = -1;
+    bool operator==(const RKey&) const = default;
+};
+struct Batch {
+    Key key;
+    bool gpu = false;               // the GPU path's draws (word / layer in its draw records)
+    bool sky = false;               // the sky's (in the world projection, directions: the depth clamped to the far plane)
+    uint32_t first = 0, count = 0;  // indices (CPU path) / draw commands (GPU path)
+    RKey rk;
+    int epoch = -1;                 // the GPU path's texture units (Frame::epochs)
+    bool tfrag = false;             // the GPU path's tfrag triangles (first / count: in the compute program's indices)
+    bool ate = false;               // one of its draws has the alpha test on (the shadow pass's depth-only program not for it)
+    // (host, RAC1_PERF_OPAQUE) its draws as runs of Frame::p2runs [r0, r0 + rn) by whether their pixels can fail the alpha test;
+    // runs_ok: the runs cover [first, first + count) in order (else the batch is drawn whole, as before)
+    uint32_t r0 = 0, rn = 0;
+    bool runs_ok = true;
+};
+// (host, RAC1_PERF_OPAQUE) a run of a batch's draws (draw commands on the GPU path, indices otherwise): state 0 no alpha test (its mode
+// off), 1 the test on but no pixel can fail it (every texel sampled and every vertex colour has an alpha >= 0x80, the test GEQUAL /
+// GREATER below that), 2 pixels may fail it
+struct P2Run {
+    uint32_t first = 0, count = 0;
+    uint8_t state = 2;
+};
+struct InstGpu {
+    float clip[16];  // model -> GL clip (the world's projection)
+    float rows[16];  // R0, R1, R2, T
+    float morph[4];
+    uint32_t info[4];  // colour first, F, alpha, kind (0 tie, 1 shrub)
+};
+struct DrawCmd {  // DrawElementsIndirectCommand
+    uint32_t count, instances, first_index;
+    int32_t base_vertex;
+    uint32_t base_instance;
+};
+#endif
 
 struct Stats {
     uint64_t gpu_packets = 0;
     uint64_t tfrag_gpu_draws = 0, tfrag_cpu_draws = 0, tfrag_checked = 0, tfrag_bad = 0, tfrag_host = 0;
     uint64_t tv_frames = 0, tv_verts = 0, tv_vbad = 0, tv_tris = 0, tv_tbad = 0, tv_field[8] = {};
+#if defined(__WIIU__)
     // the tfrag CPU route (tfrag_frame_cpu): frames, draws, vertices, triangle slots, degenerate (ADC) ones, its time (ms: the sum, the
     // most); RAC1_MRPW_TFRAG_CPU=2: its output against the compute program's read back (frames, vertices / indices compared, differing)
     uint64_t tc_frames = 0, tc_draws = 0, tc_verts = 0, tc_tris = 0, tc_adc = 0, tc_ranges = 0, tc_batches = 0;
     double tc_ms = 0, tc_max = 0;
     uint64_t tcmp_frames = 0, tcmp_verts = 0, tcmp_vbad = 0, tcmp_idx = 0, tcmp_ibad = 0;
+#endif
     uint64_t tchk_walker = 0, tchk_found = 0, tchk_missing = 0, tchk_extra = 0, tchk_code = 0;
     uint64_t col_resident = 0, col_copied = 0, col_verified = 0, col_bad = 0;
     uint64_t stat_draws[2] = {}, chk_walker[2] = {}, chk_found[2] = {}, chk_missing[2] = {}, chk_extra[2] = {};
@@ -311,7 +422,9 @@ struct Frame {
     std::vector<GpuV> v;
     std::vector<uint32_t> idx;
     std::vector<Batch> batches;
+#if defined(__WIIU__)
     std::vector<mrpwb::SkyHostDraw> sky_host;  // ((2026-10-28) the host sky's shell runs: Batch::host)
+#endif
     std::vector<InstGpu> insts;
     // (per record of `insts`: its world box, lo and hi - Water Reflections' views cull by it; lo.x > hi.x: no packet yet; NaN: not known)
     std::vector<std::array<float, 6>> inst_box;
@@ -346,6 +459,7 @@ struct Frame {
         std::vector<uint32_t> tri;
     };
     std::vector<TfragExpect> tf_expect;
+#if defined(__WIIU__)
     // the tfrag draws' host side (per TfragGpuFrame draw: its entry, plan, image), the CPU route's output (tfrag_frame_cpu: the
     // compute program's vertices / indices), the batches' ranges by texture unit (mrpwb::TfragRange)
     struct TfragCpuDraw {
@@ -371,6 +485,7 @@ struct Frame {
     bool tvs = false;
     double tf_ms = 0;  // (the CPU route's time)
     double sky_ms = 0;  // (the Wii U: the sky's packets' build time, build_triangles)
+#endif
     // what build_triangles reads of the host's state, taken when the frame's scene starts (mrp_world_begin_frame_async, the host
     // thread): the same values as the host thread had at its end, the build may run on the scene's worker (RAC1_MRPW_BUILD_THREAD)
     struct BuildInputs {
@@ -384,6 +499,7 @@ struct Frame {
     double ms_build = 0;           // (its time)
 };
 Frame g_frame;
+#if defined(__WIIU__)
 
 // orig: (host) the texels of one layer's mip level of a texture array (level l: max(1, w >> l) x max(1, h >> l)): the palette (its
 // CSM1 order) applied, RGBA bytes in memory order on any host (Texture::palette's); a level the texture lacks: transparent black
@@ -403,6 +519,7 @@ void bucket_texels(const Level& L, const Bucket& b, size_t layer, uint32_t l, st
     if (l < t.mips.size() && t.mips[l].size() >= static_cast<size_t>(w) * h)
         for (size_t q = 0; q < px.size(); ++q) px[q] = pal[t.mips[l][q]];
 }
+#endif
 
 // orig: (host) the level's tfrag / tie / shrub textures (textures_<kind>.mrpt) to RGBA (palette[CSM1 index], the GS's 0..0x80
 // alpha kept) in one texture array per size, every mip
@@ -431,11 +548,18 @@ std::shared_ptr<Prefetched> prefetch_take(int id) {
 
 void load_textures(Level& L, Prefetched* pf = nullptr) {
     static const char* names[3] = {"tfrag", "tie", "shrub"};
+#if defined(__WIIU__)
     auto csm1 = [](uint32_t i) { return ((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i; };
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
     auto& rep = L.rep;  // (kept: bucket_texels reads them)
+#else
+    std::map<std::pair<uint32_t, uint32_t>, int> by_size;
+    // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
+    // bucket of the replacement's size
+    std::vector<std::shared_ptr<const texture_mods::Image>> rep[3];
+#endif
     for (int k = 0; k < 3; ++k) {
         int dir_level = L.id;
         const std::string root = world_root(L.id, dir_level);
@@ -487,7 +611,11 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
             {  // (host, RAC1_PERF_OPAQUE) every texel of the levels sampled (the palette's CSM1 entries, as uploaded below) with alpha >= 0x80
                 auto csm1 = [](uint32_t c) { return ((c & 0x08) != 0) != ((c & 0x10) != 0) ? c ^ 0x18u : c; };
                 bool pal_opq[256];
+#if defined(__WIIU__)
                 for (uint32_t c = 0; c < 256; ++c) pal_opq[c] = reinterpret_cast<const uint8_t*>(&t.palette[csm1(c)])[3] >= 0x80u;  // (its bytes R, G, B, A in memory on any host)
+#else
+                for (uint32_t c = 0; c < 256; ++c) pal_opq[c] = (t.palette[csm1(c)] >> 24) >= 0x80u;
+#endif
                 bool opq = true;
                 for (uint32_t l = 0; opq && l < L.ref[k][i].mips; ++l) {
                     const size_t n = static_cast<size_t>(std::max(1u, t.width >> l)) * std::max(1u, t.height >> l);
@@ -504,6 +632,10 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
             b.levels = std::max<uint32_t>(b.levels, L.ref[k][i].mips);
         }
     }
+#if defined(__WIIU__)
+#else
+    auto csm1 = [](uint32_t i) { return ((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i; };
+#endif
     std::vector<uint32_t> px;
     for (Bucket& b : L.buckets) {
         uint32_t maxl = 1;
@@ -527,9 +659,23 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
             glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(b.levels) - 1);
         }
         for (size_t layer = 0; layer < b.textures.size(); ++layer) {
+#if defined(__WIIU__)
             for (uint32_t l = 0; l < b.levels; ++l) {
                 const uint32_t w = std::max(1u, b.w >> l), h = std::max(1u, b.h >> l);
                 bucket_texels(L, b, layer, l, px);
+#else
+            const mrp::Texture& t = L.tex[b.textures[layer].first][static_cast<size_t>(b.textures[layer].second)];
+            const texture_mods::Image* r = rep[b.textures[layer].first][static_cast<size_t>(b.textures[layer].second)].get();
+            uint32_t pal[256];
+            for (uint32_t i = 0; i < 256; ++i) pal[i] = t.palette[csm1(i)];
+            for (uint32_t l = 0; l < b.levels; ++l) {
+                const uint32_t w = std::max(1u, b.w >> l), h = std::max(1u, b.h >> l);
+                px.assign(static_cast<size_t>(w) * h, 0u);
+                if (r != nullptr) {
+                    if (l < r->mips.size() && r->mips[l].size() == px.size()) px = r->mips[l];
+                } else if (l < t.mips.size() && t.mips[l].size() >= static_cast<size_t>(w) * h)
+                    for (size_t q = 0; q < px.size(); ++q) px[q] = pal[t.mips[l][q]];
+#endif
                 if (vk::is_active()) {
                     vk::upload_image_2d(b.vk_tex, px.data(), px.size() * 4, 0, 0, static_cast<int>(w), static_cast<int>(h), 0,
                                         static_cast<uint32_t>(layer), l);
@@ -540,6 +686,7 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
             }
         }
     }
+#if defined(__WIIU__)
 #if !defined(__WIIU__)  // (the Wii U: no GL - glad's functions never loaded, a call jumps to 0)
     if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 #endif
@@ -549,6 +696,12 @@ void free_level(Level& L) {
 #if defined(__WIIU__)
     L = Level{};  // (the Wii U: no GL / Vulkan objects - the GX2 backend frees its own when the level's `loads` changes)
     return;
+#endif
+#else
+    if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+}
+
+void free_level(Level& L) {
 #endif
     if (vk::is_active()) {
         for (Bucket& b : L.buckets) vk::destroy_image(b.vk_tex);
@@ -863,6 +1016,7 @@ void load_level(int id) {
     if (!L.world->host_class_map.empty()) host_meshes_bind(L.idx.get(), L.world.get());
     const double t_index = now_ms();
 #if defined(__WIIU__)
+#if defined(__WIIU__)
     const double t_i = now_ms();
 #endif
     load_textures(L, pf.get());
@@ -927,11 +1081,67 @@ void load_level(int id) {
         glBindVertexArray(0);
     }
 #endif
+#else
+    load_textures(L, pf.get());
+    const double t_tex = now_ms();
+    // the GPU path's templates (static)
+    build_templates(L);
+    if (vk::is_active()) {
+        const size_t vbytes = std::max<size_t>(L.tverts.size() * sizeof(TVert), sizeof(TVert));
+        TVert dummy_v{};
+        vk::upload_buffer(L.vk_tvbo, L.tverts.empty() ? &dummy_v : L.tverts.data(), vbytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        const size_t ibytes = std::max<size_t>(L.tidx.size() * sizeof(uint32_t), sizeof(uint32_t));
+        uint32_t dummy_i = 0;
+        vk::upload_buffer(L.vk_tibo, L.tidx.empty() ? &dummy_i : L.tidx.data(), ibytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    } else {
+        glGenVertexArrays(1, &L.vao);
+        glGenBuffers(1, &L.vbo);
+        rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.vbo, "MRP world: meshes");
+        glGenBuffers(1, &L.ibo);
+        rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.ibo, "MRP world: meshes");
+        glBindVertexArray(L.vao);
+        glBindBuffer(GL_ARRAY_BUFFER, L.vbo);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, L.ibo);
+        const GLsizei S = sizeof(GpuV);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, S, reinterpret_cast<void*>(offsetof(GpuV, wp)));
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, S, reinterpret_cast<void*>(offsetof(GpuV, vu)));
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, S, reinterpret_cast<void*>(offsetof(GpuV, stq)));
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, S, reinterpret_cast<void*>(offsetof(GpuV, lodq)));
+        glVertexAttribIPointer(4, 4, GL_UNSIGNED_BYTE, S, reinterpret_cast<void*>(offsetof(GpuV, rgba)));
+        glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, S, reinterpret_cast<void*>(offsetof(GpuV, fog)));
+        glVertexAttribIPointer(6, 2, GL_UNSIGNED_INT, S, reinterpret_cast<void*>(offsetof(GpuV, word)));
+        glVertexAttribIPointer(7, 2, GL_UNSIGNED_INT, S, reinterpret_cast<void*>(offsetof(GpuV, state)));
+        for (GLuint a = 0; a < 8; ++a) glEnableVertexAttribArray(a);
+        glGenVertexArrays(1, &L.tvao);
+        glGenBuffers(1, &L.tvbo);
+        rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.tvbo, "MRP world: meshes");
+        glGenBuffers(1, &L.tibo);
+        rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.tibo, "MRP world: meshes");
+        glBindVertexArray(L.tvao);
+        glBindBuffer(GL_ARRAY_BUFFER, L.tvbo);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(L.tverts.size() * sizeof(TVert)), L.tverts.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, L.tibo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(L.tidx.size() * sizeof(uint32_t)), L.tidx.data(), GL_STATIC_DRAW);
+        const GLsizei T = sizeof(TVert);
+        glVertexAttribIPointer(0, 4, GL_SHORT, T, reinterpret_cast<void*>(offsetof(TVert, pos)));
+        glVertexAttribIPointer(1, 4, GL_SHORT, T, reinterpret_cast<void*>(offsetof(TVert, delta)));
+        glVertexAttribIPointer(2, 4, GL_SHORT, T, reinterpret_cast<void*>(offsetof(TVert, uv)));
+        glVertexAttribIPointer(3, 4, GL_UNSIGNED_BYTE, T, reinterpret_cast<void*>(offsetof(TVert, col)));
+        for (GLuint a = 0; a < 4; ++a) glEnableVertexAttribArray(a);
+        draw_ids_reserve(0);  // (the draw's index: g_draw_ids)
+        glVertexAttribIPointer(8, 1, GL_UNSIGNED_INT, sizeof(uint32_t), nullptr);
+        glVertexAttribDivisor(8, 1);
+        glEnableVertexAttribArray(8);
+        glBindVertexArray(0);
+    }
+#endif
     L.loaded = true;
     const double t_gpu = now_ms();
     static_level_build(g_slevel, *L.world);  // (the classes as the passes find them in EE memory)
     tfrag_level_build(g_tlevel, *L.world);   // (the tfrag images / plans from EE memory)
+#if defined(__WIIU__)
     if (tfrag_vs_wanted()) tfrag_vs_build(g_tlevel, g_tvs);  // ((2026-10-30) the vertex shader's tables)
+#endif
     const double t_ee = now_ms();
     if (world_renderer_level_get() == id && level_slot() >= 19) g_wkey[id] = world_cache_key();  // (a world section's: kept when left)
     g_tcols = TfragColours{};
@@ -944,7 +1154,9 @@ void load_level(int id) {
     for (const auto& c : L.world->ties) nt += c.packets.size();
     std::printf("[mrpw] level %d: %zu shrub classes (%zu packets), %zu tie classes (%zu packets), %zu tfrags; %zu / %zu / %zu textures in %zu arrays (%.0f ms)\n", id,
                 L.world->shrubs.size(), ns, L.world->ties.size(), nt, L.world->tfrags.size(), L.tex[0].size(), L.tex[1].size(), L.tex[2].size(), L.buckets.size(), now_ms() - t0);
+#if defined(__WIIU__)
     if (load_prof_on()) std::printf("[load] %s: %u MB in use\n", "the world's level assets", host_mem_mb());
+#endif
     // (where the load's time went: a session's game world section's, and every level's - its start's stall, on the main thread)
     std::printf("[mrpw] level %d (%s): the world %.0f ms, its index %.0f, textures %.0f, templates and buffers %.0f, the EE tables %.0f, "
                     "the rest %.0f\n",
@@ -1900,6 +2112,7 @@ void create_new_buckets(Level& L) {
 // asset's texture data *(asset + 0x14)) and palette (+0xa) as the sky's texture uploads send them (texture_uploads 0x24d760: the
 // texels as PSMT8 rows, the palette 16 x 16 PSMCT32, CSM1), decoded once per level to RGBA (the GS's 0..0x80 alpha kept)
 #if defined(__WIIU__)
+#if defined(__WIIU__)
 // ((2026-10-28) the Wii U, g_wiiu_sky_at_prepare: the frame's sky textures resolved by the prepare's first half - the entries' offsets
 // read from EE memory, a texture missing decoded -, the second half on its worker, beside the game thread's update, then reading
 // no EE memory: sky_texture finds them here)
@@ -1913,6 +2126,9 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
             if (t == tex0) return r;
         return nullptr;
     }
+#endif
+#else
+const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
 #endif
     uint32_t e = 0;
     for (const auto& [t, a] : S.sky_tex)
@@ -1935,12 +2151,17 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
         return nullptr;
     }
     // (reads only: never a journal's page, the build may run on the scene's worker while the game's thread re-runs a pass, mrp_lod.h)
+#if defined(__WIIU__)
     const uint32_t o = img & 3u;  // (the texels' first byte in its word)
     const uint8_t* pix = static_cast<const uint8_t*>(ee_ram_ptr_read(img - o));
+#else
+    const uint8_t* pix = static_cast<const uint8_t*>(ee_ram_ptr_read(img));
+#endif
     const uint8_t* clut = static_cast<const uint8_t*>(ee_ram_ptr_read(pal));
     const uint32_t bytes = psm == 0x13 ? w * h : w * h / 2;
     if (pix == nullptr || clut == nullptr || ee_ram_ptr_read(img + bytes - 1) == nullptr) return nullptr;
     auto csm1 = [](uint32_t i) { return ((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i; };
+#if defined(__WIIU__)
     // (EE memory as the host holds it: its bytes by ee_byte_addr, its CLUT entries as 32-bit words - RGBA from the low byte -, the
     // texels' bytes R, G, B, A in memory on any host: the big-endian Wii U's too)
     std::vector<uint32_t> px(static_cast<size_t>(w) * h);
@@ -1951,6 +2172,13 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
         std::memcpy(&c, clut + 4 * ci, 4);
         const uint8_t rgba[4] = {static_cast<uint8_t>(c), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c >> 16), static_cast<uint8_t>(c >> 24)};
         std::memcpy(&px[i], rgba, 4);
+#else
+    std::vector<uint32_t> px(static_cast<size_t>(w) * h);
+    for (uint32_t i = 0; i < w * h; ++i) {
+        const uint32_t idx = psm == 0x13 ? pix[i] : (pix[i >> 1] >> (4 * (i & 1))) & 0xf;
+        const uint32_t ci = psm == 0x13 && csm == 0 ? csm1(idx) : idx;
+        std::memcpy(&px[i], clut + 4 * ci, 4);
+#endif
     }
     std::vector<std::vector<uint32_t>> lv;
     uint32_t bw = w, bh = h;
@@ -1993,8 +2221,12 @@ const TexRef* vram_texture(Level& L, uint64_t tex0, uint64_t tex1, uint64_t mip1
     uint32_t clut[256];
     for (uint32_t i = 0; i < 256; ++i) {
         const uint32_t j = (i & 0xe7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1);  // (CSM1)
+#if defined(__WIIU__)
         const uint8_t* c = vram + gs::LocalMemory::addr32(cbp, 1, j & 0xf, j >> 4);  // (the local memory's pixel little-endian)
         clut[i] = c[0] | (c[1] << 8) | (c[2] << 16) | (static_cast<uint32_t>(c[3]) << 24);
+#else
+        std::memcpy(&clut[i], vram + gs::LocalMemory::addr32(cbp, 1, j & 0xf, j >> 4), 4);
+#endif
     }
     uint32_t levels = 1;
     while (levels <= mxl && (w >> levels) >= 1 && (h >> levels) >= 1) ++levels;
@@ -2096,6 +2328,7 @@ void emissive_refresh() {
     }
 }
 bool g_emis_frame = false;  // (this frame's batches carry the slots)
+#if defined(__WIIU__)
 
 // ((2026-10-28) the host sky's check, RAC1_SKY_HOST_CHECK=2) where the pass's 0x28c14c puts a shell's point `p` turned by `m` on the GS's
 // frame: its VU0 macro code as sky_ee.cpp runs it, on VU0's registers (the caller keeps them), the view 0x166d80 and the screen's scale /
@@ -2177,6 +2410,7 @@ const std::vector<GpuV>* sky_host_verts(uint64_t& serial) {
     }
     return &g_sky_host_v;
 }
+#endif
 
 // orig: (host) the GS's state along the world's packets (the registers as the replica keeps them, gs_emu.cpp) and the vertex
 // queue; the triangles the GS would draw become GPU triangles with the state of their closing vertex
@@ -2322,6 +2556,7 @@ struct GsFront {
         const double n = glm::length(d);
         return n > 0.0 ? d / n : d;
     }
+#if defined(__WIIU__)
     // ((2026-10-28) the host sky, mrp_sky_host.inc) a corner turned to the world's axes `d` (a direction): wp the unit direction, vu where
     // the projection A puts it (the GS's X, Y the capture's would have, unsnapped: the check's), STQ x its clip w - its own, negative
     // behind the camera: the GPU clips the triangle with the attribute homogeneous (the capture's directions are all in front)
@@ -2398,6 +2633,7 @@ struct GsFront {
             }
         }
     }
+#endif
     // a world pass's GIF stream (gif_now): its points (X, Y, Z) taken back to the world through the pass's view
     // (hp = (X, Y, Z, 1) up to its w: the EE's quads are projected as the pass's programs are, by A), drawn with the world
     bool gif_now = false;
@@ -2426,7 +2662,11 @@ struct GsFront {
         v.stq[1] = static_cast<float>(t * w);
         v.stq[2] = static_cast<float>(q * w);
         v.lodq = q;
+#if defined(__WIIU__)
         for (int c = 0; c < 4; ++c) v.rgba[c] = static_cast<uint8_t>(rgba_ >> (8 * c));  // (R the low byte: its bytes R, G, B, A on any host)
+#else
+        std::memcpy(v.rgba, &rgba_, 4);
+#endif
         v.fog = fog;
         const uint32_t index = static_cast<uint32_t>(F.v.size());
         F.v.push_back(v);
@@ -2492,6 +2732,7 @@ struct GsFront {
         static int dumped = 0;
         for (uint32_t k = p.sky_first; k < p.sky_first + p.sky_count && k < S.sky.size(); ++k) {
             const SkyWrite& w = S.sky[k];
+#if defined(__WIIU__)
             if (w.mode == 4 || w.mode == 5) {  // ((2026-10-28) the host sky's shell, its matrix's columns in the four writes after it)
                 if (w.mode == 4 && k + 4 < p.sky_first + p.sky_count && k + 4 < S.sky.size()) {
                     float m[16] = {};
@@ -2506,6 +2747,7 @@ struct GsFront {
                 }
                 continue;
             }
+#endif
             if (dump && dumped < 400 && w.mode == 0 && w.reg != 0x01 && w.reg != 0x02 && w.reg != 0x04 && w.reg != 0x05) {
                 ++dumped;
                 std::printf("[mrpw-sky] packet %u reg %02x %016llx\n", p.sky_first, w.reg, static_cast<unsigned long long>(w.v));
@@ -2547,7 +2789,11 @@ struct GsFront {
     // a vertex kick (XYZF2 / XYZ2 PACKED): the GPU vertex, the GS's primitive assembly (gs_emu.cpp vertex_kick)
     void vertex(const ScenePacket& p, size_t qi, const std::array<uint32_t, 4>& q, bool xyzf) {
         GpuV v{};
+#if defined(__WIIU__)
         const std::array<float, 4> hp = qi < p.cpu.view().k.hp.size() ? p.cpu.view().k.hp[qi] : std::array<float, 4>{};
+#else
+        const std::array<float, 4> hp = qi < p.k.hp.size() ? p.k.hp[qi] : std::array<float, 4>{};
+#endif
         const float W = hp[3];
         if (p.view >= 0 && static_cast<size_t>(p.view) < S.views.size()) {
             const std::array<double, 16>& m = S.views[static_cast<size_t>(p.view)];
@@ -2564,12 +2810,20 @@ struct GsFront {
                             static_cast<double>(stq[2]), q[0], q[1], q[2], q[3], static_cast<double>(v.wp[0]), static_cast<double>(v.wp[1]), static_cast<double>(v.wp[2]),
                             static_cast<double>(v.wp[3]));
         }
+#if defined(__WIIU__)
         const bool flagged = qi < p.cpu.view().k.clip.size() && p.cpu.view().k.clip[qi] != 0;
+#else
+        const bool flagged = qi < p.k.clip.size() && p.k.clip[qi] != 0;
+#endif
         const bool clipping = p.prog == Program::TfragB || p.prog == Program::TieB || p.prog == Program::ShrubB;
         // the program's screen formula X = (hp.x k scale.x + offset.x hp.w) / hp.w (k: 1, or the vertex's Q x hp.w: tfrag C0.x, shrub B h,
         // tie B q); in front of the camera where Q > 0, i.e. hp.w k > 0: the homogeneous point taken with the sign that makes its w
         // positive (the tfrag view's w is negative, C0.x too)
+#if defined(__WIIU__)
         const float k = p.cpu.view().scr_k != 0 ? stq[2] * W : 1.0f;
+#else
+        const float k = p.scr_k != 0 ? stq[2] * W : 1.0f;
+#endif
         const float sgn = k < 0.0f ? -1.0f : 1.0f;
         const float Wg = W * sgn;
         if (Wg > 0.0f && !(clipping && flagged)) {  // (the GS's coordinates as kicked: the 1/16 px snap)
@@ -2579,7 +2833,11 @@ struct GsFront {
             v.vu[3] = Wg;
         } else {  // a clipping program's vertex outside its volume (its 16-bit coordinates wrap; behind the camera): the linear form of
                   // the program's screen formula, which the GPU clips as the program does
+#if defined(__WIIU__)
             for (int l = 0; l < 3; ++l) v.vu[l] = sgn * (hp[static_cast<size_t>(l)] * k * p.cpu.view().scr_scale[l] + p.cpu.view().scr_off[l] * W);
+#else
+            for (int l = 0; l < 3; ++l) v.vu[l] = sgn * (hp[static_cast<size_t>(l)] * k * p.scr_scale[l] + p.scr_off[l] * W);
+#endif
             v.vu[3] = Wg;
         }
         // (STQ undivided: x the positive w, the GPU's perspective interpolation then gives the GS's S / Q)
@@ -2613,7 +2871,11 @@ struct GsFront {
         else queue.erase(queue.begin() + 1);
     }
     void packet(const ScenePacket& p) {
+#if defined(__WIIU__)
         const auto& pk = p.cpu.view().k.q;
+#else
+        const auto& pk = p.k.q;
+#endif
         size_t i = 0;
         while (i < pk.size()) {
             const uint64_t lo = static_cast<uint64_t>(pk[i][0]) | static_cast<uint64_t>(pk[i][1]) << 32;
@@ -2721,6 +2983,7 @@ bool tfrag_entry_opaque(uint32_t entry) {
     return entry < g_tfrag_entry_opq.size() && g_tfrag_entry_opq[entry] != 0;
 }
 
+#if defined(__WIIU__)
 // True when a draw's fragments can fail its alpha test (so Pass 1 needs the `discard` shader and Pass 2 must run for it).
 // When every sampled texel has alpha >= 0x80 (`k.opaque`) and/or every vertex colour has alpha >= 0x80 (`vert_opq`, >= 0x7f after
 // morphing), `o.a * 255.0 >= 127.0` for 100% of fragments; under ATST GEQUAL (`5`) with AREF <= 0x7f (e.g. world TEST_1 0x5360b:
@@ -2758,6 +3021,7 @@ bool draw_opaque(const Key& k, uint32_t fl, bool vert_opq) {
 // decided as the full replay decides them, without the A+D writes, key_now, the units' search and batch_key of every run. The same output by
 // construction (the replay is a function of those inputs). Also the world's view-projection times the packet's view kept per view
 // (vp * V, the product the instance's clip starts with: the same doubles).
+#endif
 // (host, RAC1_PERF_PKT_MEMO; found while profiling a low-end target) The host's ties / shrubs come packet by packet, each packet for
 // every instance of its class at that LOD in a row (static_frame_build's order): the same template, texture prims and incoming GS
 // state, so the same runs, keys, texture units and batch keys - only the instance (and its vertices' alpha, RAC1_PERF_OPAQUE)
@@ -2788,11 +3052,14 @@ struct PktMemo {
         RKey rk;
         uint32_t word = 0, layer = 0, fl = 0, fogcol = 0, unit = 0, count = 0, first = 0;
         int epoch = -1;
+#if defined(__WIIU__)
         bool p2[2] = {};  // (pass 2 for the instance's vertices not opaque / opaque: the draw record's, the Wii U's GX2 backend reads it)
+#endif
         uint8_t astate[2] = {2, 2};  // (RAC1_PERF_OPAQUE: for an instance whose vertices are not / are opaque)
         bool ate = false;
     };
     std::vector<Run> runs;
+#if defined(__WIIU__)
     // the view-projection times a view (vp * V), for one build
     int32_t vv_view = -2;
     glm::dmat4 vv{1.0};
@@ -2812,10 +3079,17 @@ inline void cmds_put(std::vector<uint32_t>& c, uint32_t a, uint32_t b, uint32_t 
     c.push_back(g);
     c.push_back(0u);
 }
+#else
+    int32_t vv_view = -2;  // (the view-projection times a view, for one build)
+    glm::dmat4 vv{1.0};
+};
+PktMemo g_pkt_memo;
+#endif
 uint64_t g_memo_hits = 0, g_memo_packets = 0, g_memo_checked = 0, g_memo_bad = 0;
 
 // orig: (host) a GPU path packet (tie A / shrub A): its instance record, its template's runs as draw commands with the GS state
 // at each (its texture prims' A+D from the instance's VU1 memory applied to the registers as the GS would)
+#if defined(__WIIU__)
 #if defined(__WIIU__)
 bool part_time_on();
 // ((2026-11-03) RAC1_WIIU_PREP_TIME) gpu_packet's time by part: the instance's data made (its first packet in the frame), the replays of the
@@ -2848,6 +3122,9 @@ void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp
     };
     bool pt_replayed = false;
     PktTimeEnd pt_end{timed, pt1, &pt_replayed};
+#endif
+#else
+void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp) {
 #endif
     const Level& L = g_level;
     const void* key = p.tie != nullptr ? static_cast<const void*>(p.tie) : static_cast<const void*>(p.shrub);
@@ -2898,6 +3175,7 @@ void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp
     inst = static_cast<uint32_t>(F.insts.size());
     F.inst_of[p.inst] = inst;
 #if defined(__WIIU__)
+#if defined(__WIIU__)
     vec_room_zeroed(F.insts, 1);
 #endif
     F.insts.push_back(ig);
@@ -2943,6 +3221,42 @@ void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp
         }
     }
 #endif
+#else
+    F.insts.push_back(ig);
+    F.inst_box.push_back({1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f});  // (none yet: its packets' boxes below)
+    }
+    // (Water Reflections' views cull by it: the instance's world bounding sphere grown by this packet's template's box, through the
+    // view's matrix to the world and the instance's rows - an instance is drawn by several packets, each a part of it. Made only
+    // when such a view can be drawn this frame (the row on, with Surface Detail: mrp_reflect_pass draws none otherwise); an
+    // instance without a box is never left out, as before the views culled. RAC1_PERF_REFLECT_BOX=0: always, as before)
+    static const bool box_always = perf::switch_value("RAC1_PERF_REFLECT_BOX", 1) == 0;
+    if (box_always || (g_water_reflections > 0 && g_surface_detail > 0)) {
+        std::array<float, 6>& bx = F.inst_box[inst];
+        if (std::isnan(bx[0])) {
+            // (a box that could not be taken: never left out)
+        } else if (t.bmin[0] > t.bmax[0]) {
+            bx[0] = std::numeric_limits<float>::quiet_NaN();
+        } else {
+            glm::dmat4 V(0.0), Rw;
+            if (p.view >= 0 && static_cast<size_t>(p.view) < F.scene.views.size()) std::memcpy(&V[0][0], F.scene.views[static_cast<size_t>(p.view)].data(), sizeof(double) * 16);
+            for (int r = 0; r < 4; ++r) Rw[r] = glm::dvec4(si.rows[r][0], si.rows[r][1], si.rows[r][2], si.rows[r][3]);
+            const glm::dmat4 W = V * Rw;
+            bool ok = true;
+            for (int c = 0; c < 8 && ok; ++c) {
+                const glm::dvec4 q = W * glm::dvec4((c & 1) ? t.bmax[0] : t.bmin[0], (c & 2) ? t.bmax[1] : t.bmin[1], (c & 4) ? t.bmax[2] : t.bmin[2], 1.0);
+                ok = q.w > 1e-6 && std::isfinite(q.x + q.y + q.z);
+                if (!ok) break;
+                const bool first = bx[0] > bx[3];
+                for (int k = 0; k < 3; ++k) {
+                    const float v = static_cast<float>(q[k] / q.w);
+                    bx[k] = first && c == 0 ? v : std::min(bx[k], v);
+                    bx[3 + k] = first && c == 0 ? v : std::max(bx[3 + k], v);
+                }
+            }
+            if (!ok) bx[0] = std::numeric_limits<float>::quiet_NaN();
+        }
+    }
+#endif
     // (RAC1_PERF_PKT_MEMO) the kept runs appended when this packet's inputs are the kept one's
     const bool memo_hit = memo_mode != 0 && M.valid && M.key == key && M.table == p.table && M.tex == p.tex && M.ntex == p.ntex && M.shadow == g_shadow_emit &&
                           M.views == (g_shadow_emit ? g_shadow_emit_views : 0) && M.view_only == g_view_only_emit && M.gif == g.gif_now && M.sky == g.sky_now &&
@@ -2951,7 +3265,11 @@ void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp
     auto replay = [&] {
         for (const PktMemo::Run& r : M.runs) {
             const uint32_t cmd = static_cast<uint32_t>(F.cmds.size() / 8);
+#if defined(__WIIU__)
             cmds_put(F.cmds, inst, r.word, r.layer, r.fl, r.fogcol, r.p2[vert_opq ? 1 : 0] ? 1u : 0u);
+#else
+            F.cmds.insert(F.cmds.end(), {inst, r.word, r.layer, r.fl, r.fogcol, 0u, 0u, 0u});
+#endif
             if (F.batches.empty() || F.batches.back().tfrag || !(F.batches.back().rk == r.rk) || (r.rk.pass2 != 0 && !F.merge_afail && !(F.batches.back().key == r.k)) ||
                 (r.unit != 0 && F.batches.back().epoch >= 0 && F.batches.back().epoch != r.epoch)) {
                 F.batches.push_back(Batch{r.k, true, false, static_cast<uint32_t>(F.draws.size()), 0, r.rk});
@@ -3087,9 +3405,14 @@ void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp
             unit = static_cast<uint32_t>(u) + 1;
         }
         const uint32_t fl = draw_flags(k, unit);
+#if defined(__WIIU__)
         const bool pass2 = draw_needs_pass2(k, fl, vert_opq);  // (the draw record's: the Wii U's GX2 backend reads it)
         const uint8_t astate = perf_opaque() != 0 ? alpha_state(k, fl, vert_opq) : 2;
         cmds_put(F.cmds, inst, k.word, k.layer, fl, k.fogcol, pass2 ? 1u : 0u);
+#else
+        const uint8_t astate = perf_opaque() != 0 ? alpha_state(k, fl, vert_opq) : 2;
+        F.cmds.insert(F.cmds.end(), {inst, k.word, k.layer, fl, k.fogcol, 0u, 0u, 0u});
+#endif
         k.word = 0;
         k.layer = 0;
         RKey rk = batch_key(k, true, false);
@@ -3123,11 +3446,17 @@ void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp
             r.count = run.count;
             r.first = t.first_index + run.first;
             r.epoch = epoch;
+#if defined(__WIIU__)
             Key kf = k;  // (pass 2 for either kind of instance: draw_needs_pass2 / alpha_state read the texture's word, cleared in k)
             kf.word = r.word;
             r.p2[0] = draw_needs_pass2(kf, fl, false);
             r.p2[1] = draw_needs_pass2(kf, fl, true);
             if (perf_opaque() != 0) {
+#else
+            if (perf_opaque() != 0) {  // (alpha_state reads the texture's word, cleared in k)
+                Key kf = k;
+                kf.word = r.word;
+#endif
                 r.astate[0] = alpha_state(kf, fl, false);
                 r.astate[1] = alpha_state(kf, fl, true);
             }
@@ -3175,7 +3504,11 @@ void gpu_packet(GsFront& g, Frame& F, const ScenePacket& p, const glm::dmat4& vp
         for (size_t i = 0; same && i < chk_batches.size(); ++i) {
             const Batch &a = chk_batches[i], &b = F.batches[b0 + i];
             same = a.key == b.key && a.gpu == b.gpu && a.sky == b.sky && a.first == b.first && a.count == b.count && a.rk == b.rk && a.epoch == b.epoch && a.tfrag == b.tfrag &&
+#if defined(__WIIU__)
                    a.ate == b.ate && a.host == b.host && a.r0 == b.r0 && a.rn == b.rn && a.runs_ok == b.runs_ok;
+#else
+                   a.ate == b.ate && a.r0 == b.r0 && a.rn == b.rn && a.runs_ok == b.runs_ok;
+#endif
         }
         const size_t r0 = chk_r == 0 ? 0 : chk_r - 1;
         same = same && chk_runs.size() == F.p2runs.size() - r0;
@@ -3528,8 +3861,10 @@ void tfrag_packet(GsFront& g, Frame& F, const ScenePacket& p) {
             unit = static_cast<uint32_t>(u) + 1;
         }
         const uint32_t fl = draw_flags(k, unit);
+#if defined(__WIIU__)
         const bool run_pass2 = draw_needs_pass2(k, fl, vert_opq);  // (the Wii U's GX2 backend: TfragRange)
         const bool run_opaque = draw_opaque(k, fl, vert_opq);
+#endif
         const uint8_t astate = perf_opaque() != 0 ? alpha_state(k, fl, vert_opq) : 2;
         T.runs.insert(T.runs.end(), {k.word, k.layer, fl, k.fogcol});
         if (ntri == 0) continue;
@@ -3550,6 +3885,7 @@ void tfrag_packet(GsFront& g, Frame& F, const ScenePacket& p) {
         note_run(F.p2runs, F.batches.back(), gd.ibase + 3 * pl->runs[r].first_tri, 3 * ntri, astate);
         F.batches.back().count += 3 * ntri;
         g_st.triangles += ntri;
+#if defined(__WIIU__)
         const uint32_t first = gd.ibase + 3 * pl->runs[r].first_tri, batch = static_cast<uint32_t>(F.batches.size() - 1);
         auto& tr = F.tf_ranges;
         if (!tr.empty() && tr.back().batch == batch && tr.back().unit == unit && tr.back().pass2 == run_pass2 && tr.back().opaque == run_opaque &&
@@ -3561,6 +3897,11 @@ void tfrag_packet(GsFront& g, Frame& F, const ScenePacket& p) {
     g.queue.clear();
     T.draws.push_back(gd);
     F.tf_cpu.push_back({d.entry, pl, d.lod});
+#else
+    }
+    g.queue.clear();
+    T.draws.push_back(gd);
+#endif
     ++g_st.tfrag_gpu_draws;
 }
 
@@ -3592,7 +3933,9 @@ void build_triangles(Frame& F) {
     F.v.clear();
     F.idx.clear();
     F.batches.clear();
+#if defined(__WIIU__)
     F.sky_host.clear();
+#endif
     F.p2runs.clear();
     F.insts.clear();
     ++F.build_serial;
@@ -3606,6 +3949,7 @@ void build_triangles(Frame& F) {
     if (tf_keep) F.tf.clear();
     else F.tf = TfragGpuFrame{};
     F.tf_expect.clear();
+#if defined(__WIIU__)
     F.tf_cpu.clear();
     F.tf_ranges.clear();
 #if !defined(__WIIU__)
@@ -3614,6 +3958,7 @@ void build_triangles(Frame& F) {
 #endif
     F.tf_ms = 0;
     F.sky_ms = 0;
+#endif
     for (const auto& v : F.scene.tfrag.views) F.tf.vu_views.insert(F.tf.vu_views.end(), v.begin(), v.end());
     for (const auto& c : F.scene.tfrag.consts) F.tf.consts.insert(F.tf.consts.end(), c.begin(), c.end());
     if (!F.scene.tfrag.draws.empty())
@@ -3623,8 +3968,10 @@ void build_triangles(Frame& F) {
         F.merge_afail = env != nullptr ? std::atoi(env) != 0 : (F.scene.stat_draws[0] + F.scene.stat_draws[1]) != 0;
     }
     GsFront g(F);
+#if defined(__WIIU__)
     g_pkt_memo.valid = false;  // ((2026-10-31) RAC1_MRPW_PKT_MEMO: nothing kept from another build - its view-projection, its templates)
     g_pkt_memo.vv_view = -2;
+#endif
     // the GS's registers as the last chain read left them, before this frame's chain (the frame packets set them again: the
     // scene's DIRECT writes from the chain's start)
     for (uint32_t r = 0; r < 128; ++r) g.regs[r] = F.gs_regs[r];  // (taken before the frame's chain: mrp_world_begin_frame_async)
@@ -3650,8 +3997,13 @@ void build_triangles(Frame& F) {
             ++ri;
         }
         const ScenePacket& p = F.scene.packets[pi];
+#if defined(__WIIU__)
         // ((2026-10-31) RAC1_MRPW_PKT_MEMO: a packet not the GPU path's may set the registers otherwise - the kept packet dropped)
         if (p.sky || p.gif || p.tfrag >= 0 || (p.tie == nullptr && p.shrub == nullptr) || (no_gpu && !p.cpu.view().k.q.empty())) g_pkt_memo.valid = false;
+#else
+        // (RAC1_PERF_PKT_MEMO: a packet not the GPU path's may set the registers otherwise - the kept packet dropped)
+        if (p.sky || p.gif || p.tfrag >= 0 || (p.tie == nullptr && p.shrub == nullptr) || (no_gpu && !p.k.q.empty())) g_pkt_memo.valid = false;
+#endif
         // with the lighting's casters made (g_shframe), the frame's shrubs - their far variants camera-facing quads, the
         // faded ones without depth writes - are the view's only: the casters' full shrub models cast instead
         // ... and so are the clipping programs' draws (tie B, tfrag B: their triangles cut to the view): the casters' whole instances cast instead
@@ -3687,9 +4039,15 @@ void build_triangles(Frame& F) {
             g.queue.clear();
             F.shadow_casters = true;
         } else if (p.tfrag >= 0) {
+#if defined(__WIIU__)
             if (g_tfrag_verify && !p.cpu.view().k.q.empty()) tfrag_expect(g, F, p, F.tf.nverts);
             tfrag_packet(g, F, p);
         } else if ((p.tie != nullptr || p.shrub != nullptr) && !(no_gpu && !p.cpu.view().k.q.empty())) {
+#else
+            if (g_tfrag_verify && !p.k.q.empty()) tfrag_expect(g, F, p, F.tf.nverts);
+            tfrag_packet(g, F, p);
+        } else if ((p.tie != nullptr || p.shrub != nullptr) && !(no_gpu && !p.k.q.empty())) {
+#endif
             const int kind = p.tie != nullptr ? 0 : 1;
             if (!cast_have[kind] && p.view >= 0) {  // (the GS state and view the casters' packets of that kind start from)
                 cast_have[kind] = true;
@@ -3706,9 +4064,16 @@ void build_triangles(Frame& F) {
     if (g_shframe.on[0] && (cast_have[0] || cast_have[1])) {
         const StaticFrame& sf = g_shframe;
         uint32_t tex_base = static_cast<uint32_t>(F.scene.tex.size());
+#if defined(__WIIU__)
         if (F.scene.static_tex_base >= 0 && F.scene.static_tex_gen == g_slevel.gen && F.scene.static_tex_n == g_slevel.tex.size() &&
             static_cast<size_t>(F.scene.static_tex_base) + g_slevel.tex.size() <= F.scene.tex.size())
             tex_base = static_cast<uint32_t>(F.scene.static_tex_base);  // (the level's table already there: scene_from_static_k)
+#else
+        const SceneFrame& S = F.scene;
+        if (S.static_tex_base >= 0 && S.static_tex_gen == g_slevel.gen && S.static_tex_n == g_slevel.tex.size() &&
+            static_cast<size_t>(S.static_tex_base) + g_slevel.tex.size() <= S.tex.size())
+            tex_base = static_cast<uint32_t>(S.static_tex_base);  // (the level's table kept in the frame: scene_build)
+#endif
         else F.scene.tex.insert(F.scene.tex.end(), g_slevel.tex.begin(), g_slevel.tex.end());
         const uint32_t inst_base = static_cast<uint32_t>(F.scene.insts.size());
         for (const StaticInst& si : sf.insts) {
@@ -3750,6 +4115,7 @@ void build_triangles(Frame& F) {
             if (b.gpu) g_opq_by_level[static_cast<size_t>(g_level.id) & 31][F.p2runs[r].state] += F.p2runs[r].count;
         }
 }
+#if defined(__WIIU__)
 
 // ---- the tfrag CPU route ---------------------------------------------------------------------------
 
@@ -4451,6 +4817,7 @@ void tfrag_cpu_compare(Frame& F) {
         if (F.tf_idx[i] != ib[i]) ++g_st.tcmp_ibad;
     }
 }
+#endif
 #endif
 
 // ---- drawing -----------------------------------------------------------------------------------
@@ -5251,11 +5618,15 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
     if (upload && !F.tf.draws.empty()) {  // the compute program writes the frame's tfrag vertices / triangles (first: it binds the storage buffers of its own)
         tfrag_gpu_level(g_tlevel);
         tfrag_gpu_colours(g_tcols);
+#if defined(__WIIU__)
 #if !defined(__WIIU__)
         if (tfrag_cpu_mode() == 1) tfrag_cpu_upload(F);  // (testing: the CPU route's instead, RAC1_MRPW_TFRAG_CPU)
         else tfrag_gpu_dispatch(F.tf, sizeof(GpuV));
         if (tfrag_cpu_mode() == 1 && tfrag_vs_check_on()) tfrag_vs_check(F);  // (testing: the vertex shader's C++ twin against it)
         if (tfrag_cpu_mode() == 2) tfrag_cpu_compare(F);
+#else
+        tfrag_gpu_dispatch(F.tf, sizeof(GpuV));
+#endif
 #else
         tfrag_gpu_dispatch(F.tf, sizeof(GpuV));
 #endif
@@ -5712,6 +6083,7 @@ int program_index(uint64_t hash) {
 // orig: (host) see mrp_world_renderer.h
 // orig: (host) see mrp_world_renderer.h
 #if defined(__WIIU__)
+#if defined(__WIIU__)
 // (the Wii U: no g_world_mrp - the GX2 backend draws the world; the read on an OS thread pinned to core 0, where the chain
 // reader and the world's preparation worker run, at priority 28: below the game thread's 25 and the streams' I/O thread's 24,
 // so the music's reads and the game's steps go first; 1 MB of stack, as the main thread's for the VU1 images. One at a time:
@@ -5766,6 +6138,24 @@ bool mrp_world_ready() {
     return g_world_mrp && (vk::is_active() ? g_vk_world.inited : g_prog != 0) && g_level.loaded && g_level.id == world_level_id();
 #endif
 }
+#else
+void mrp_world_prefetch(int level) {
+    if (!g_world_mrp || level < 0 || level >= 19) return;
+    std::lock_guard<std::mutex> lk(g_pf_mu);
+    if (g_pf.count(level) != 0) return;
+    g_pf[level] = std::async(std::launch::async, [level] {
+                      auto p = std::make_shared<Prefetched>();
+                      p->world = std::make_unique<World>();
+                      const std::string root = asset_root();
+                      p->ok = load_world(root, level, *p->world);
+                      for (int k = 0; k < 3 && p->ok; ++k)
+                          mrp::read_textures(root + "/" + level_dir_name(level) + "/textures_" + kTexNames[k] + ".mrpt", p->tex[k]);
+                      return p;
+                  }).share();
+}
+
+bool mrp_world_ready() { return g_world_mrp && (vk::is_active() ? g_vk_world.inited : g_prog != 0) && g_level.loaded && g_level.id == world_level_id(); }
+#endif
 
 // orig: (host) see mrp_world_renderer.h
 bool mrp_world_active() { return g_frame.active; }
@@ -6027,7 +6417,13 @@ void build_emitters() {
                     for (uint32_t r = 0; r < 5; ++r) {
                         const size_t o = 16u * (ev.at + r);
                         if (o + 16 > img.size()) break;
+#if defined(__WIIU__)
                         const uint64_t data = img_r64(img.data() + o), reg = img_r64(img.data() + o + 8);
+#else
+                        uint64_t data, reg;
+                        std::memcpy(&data, img.data() + o, 8);
+                        std::memcpy(&reg, img.data() + o + 8, 8);
+#endif
                         if ((reg & 0xff) == 0x08) cur = static_cast<int>(data >> 24);  // (CLAMP_1's MINV: the texture's index)
                     }
                     if (run < run_tex.size()) run_tex[run] = cur;
@@ -6179,6 +6575,7 @@ void build_emitters() {
                 before_merge - tie_emitters, now_ms() - t0);
 }
 
+#if defined(__WIIU__)
 // (testing, any host, RAC1_MRPW_PAGES_CHECK=1, 2026-10-28) the Wii U worker's culling against the frame's own: after the capture step's
 // static_frame_build / tfrag_decide, the same made again from a copy of their snapshots and from EE memory's pages as the Wii U's
 // prepare keeps them (mrp_world_wiiu.inc EePages: noted once a level, copied again here every frame) - the instances, their rows,
@@ -6231,6 +6628,7 @@ void pages_check() {
     if (frames % 300 == 0) insts = tdraws = 0;
 }
 
+#endif
 bool g_cast_cascades = false;
 int g_colours_level = -1;  // the level whose resident / tfrag colours were taken at least once (the colours held before: none) // this frame's casters outside the view made for the cascades too
 // orig: (host) the casters' frame built with the static frame (its EE reads among the scene's captured inputs)
@@ -6347,7 +6745,9 @@ struct SceneWorker {
                         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
                             if (!freeze) resident_colours_update(g_rcols, colours);
                             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);
+#if defined(__WIIU__)
                             if (g_pages_check) pages_check();
+#endif
                         }
                         shadow_static_build();
                         if ((g_input.tfrag_level != nullptr || g_input.tfrag_cpu != nullptr) && !freeze) tfrag_colours_update(g_tcols, g_tlevel);
@@ -6452,6 +6852,7 @@ bool scene_threaded() {
     }();
     return on;
 }
+#if defined(__WIIU__)
 // (testing, RAC1_MRPW_SKY_CHECK=1, with RAC1_MRPW_THREAD=0 - the scene built on the game's thread, the chain in EE memory still the frame's -,
 // 2026-10-28) the sky as the Wii U's capture makes it (mrpw::sky_capture, mrp_world_sky.inc: the sky pass's range walked in EE memory) against
 // the walker's in the frame's scene: its packets and their writes, the asset, the texture entries, the projection A; the first differences
@@ -6762,6 +7163,7 @@ void sky_host_pc(SceneFrame& S, bool reset) {
     sky_prepend(S, hf);
 }
 
+#endif
 // (RAC1_MRPW_BUILD_THREAD=0: the frame's triangles built on the host thread when it takes the frame, as before; the testing
 // modes too - their checks compare the build with the faithful path's on the host thread)
 bool build_threaded() {
@@ -6864,7 +7266,9 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
             if (!freeze) resident_colours_update(g_rcols, colour_source());
             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);
+#if defined(__WIIU__)
             if (g_pages_check) pages_check();
+#endif
         }
         shadow_static_build();
         if ((g_input.tfrag_level != nullptr || g_input.tfrag_cpu != nullptr) && !freeze) tfrag_colours_update(g_tcols, g_tlevel);
@@ -6885,9 +7289,11 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
             scene_compare(F.scene, g_scene_direct, true);
         if (g_worker.built) direct_count(direct_world_compare() ? g_input_direct : g_input);
         g_worker.ms = now_ms() - g_t_begin;
+#if defined(__WIIU__)
         sky_check(F.scene, g_level.reset_walker);  // (testing, RAC1_MRPW_SKY_CHECK=1)
         sky_host_check(F.scene, g_level.reset_walker);  // (testing, RAC1_SKY_HOST_CHECK=1)
         sky_host_pc(F.scene, g_level.reset_walker);     // (testing, RAC1_WIIU_SKY_HOST=1: the pass not run)
+#endif
     }
     g_level.reset_walker = false;
 }
@@ -8211,7 +8617,13 @@ void tfrag_tris_build() {
             for (uint32_t r = 0; r < 5; ++r) {
                 const size_t o = 16u * (ev.at + r);
                 if (o + 16 > img.size()) break;
+#if defined(__WIIU__)
                 const uint64_t data = img_r64(img.data() + o), reg = img_r64(img.data() + o + 8);
+#else
+                uint64_t data, reg;
+                std::memcpy(&data, img.data() + o, 8);
+                std::memcpy(&reg, img.data() + o + 8, 8);
+#endif
                 if ((reg & 0xff) == 0x08) cur = static_cast<int>(data >> 24);  // (CLAMP_1's MINV: the texture's index)
             }
             if (run < run_tex.size()) run_tex[run] = cur;
@@ -8908,10 +9320,12 @@ void mrp_world_report() {
                 static_cast<unsigned long long>(g_rcols.words_uploaded));
     std::printf("[mrpw] static ties / shrubs: host draws %llu / %llu, shrub far variants' quads %llu\n", static_cast<unsigned long long>(g_st.stat_draws[0]),
                 static_cast<unsigned long long>(g_st.stat_draws[1]), static_cast<unsigned long long>(g_st.stat_variants));
+#if defined(__WIIU__)
     if (pkt_memo_mode() != 0)
         std::printf("[mrpw] packet memo (RAC1_MRPW_PKT_MEMO=%d): %llu GPU path packets, %llu replayed from the packet before; %llu checked against the full replay, %llu differing\n",
                     pkt_memo_mode(), static_cast<unsigned long long>(g_memo_packets), static_cast<unsigned long long>(g_memo_hits), static_cast<unsigned long long>(g_memo_checked),
                     static_cast<unsigned long long>(g_memo_bad));
+#endif
     if (g_static_check) {
         for (int k = 0; k < 2; ++k)
             std::printf("[mrpw] static check %s: walker draws %llu, found %llu, missing %llu, host extra %llu\n", k == 0 ? "ties" : "shrubs", static_cast<unsigned long long>(g_st.chk_walker[k]),
@@ -8935,6 +9349,7 @@ void mrp_world_report() {
                     static_cast<unsigned long long>(g_st.tv_field[0]), static_cast<unsigned long long>(g_st.tv_field[1]), static_cast<unsigned long long>(g_st.tv_field[2]),
                     static_cast<unsigned long long>(g_st.tv_field[3]), static_cast<unsigned long long>(g_st.tv_field[4]), static_cast<unsigned long long>(g_st.tv_tris),
                     static_cast<unsigned long long>(g_st.tv_tbad), static_cast<unsigned long long>(g_st.tv_field[5]));
+#if defined(__WIIU__)
     if (g_st.tc_frames != 0)
         std::printf("[mrpw] tfrag CPU route: %llu frames, a frame %.1f draws, %.0f vertices, %.0f triangles (%.0f degenerate: ADC), %.1f batches in %.1f runs of one "
                     "texture unit, %.3f ms (the most %.3f ms)\n",
@@ -8946,6 +9361,7 @@ void mrp_world_report() {
         std::printf("[mrpw] tfrag CPU route against the compute program: %llu frames, %llu vertices (%llu differ), %llu indices (%llu differ)\n",
                     static_cast<unsigned long long>(g_st.tcmp_frames), static_cast<unsigned long long>(g_st.tcmp_verts), static_cast<unsigned long long>(g_st.tcmp_vbad),
                     static_cast<unsigned long long>(g_st.tcmp_idx), static_cast<unsigned long long>(g_st.tcmp_ibad));
+#endif
     if (g_st.tchk_walker + g_st.tchk_extra != 0)
         std::printf("[mrpw] tfrag check (host decisions against the walker's): walker draws %llu, found %llu (code differing %llu), missing %llu, host extra %llu\n",
                     static_cast<unsigned long long>(g_st.tchk_walker), static_cast<unsigned long long>(g_st.tchk_found), static_cast<unsigned long long>(g_st.tchk_code),
@@ -8974,6 +9390,7 @@ void mrp_world_report() {
     }
 }
 
+#if defined(__WIIU__)
 // ---- the backends' accessors (mrp_world_backend.inc) --------------------------------------------------------------------
 
 namespace mrpwb {
@@ -9120,4 +9537,5 @@ void tfrag_vs_colours_taken() {
 
 }  // namespace mrpwb
 
+#endif
 }  // namespace rac1

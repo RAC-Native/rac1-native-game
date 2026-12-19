@@ -119,14 +119,22 @@ void floor_switch_update(uint32_t m) {
             finish(m, pv);
             break;
         }
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv)) != 0) {  // the time is out: the group back
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv))) != 0) {  // the time is out: the group back
+#endif
             sh(pv + 4, 0);
             sb(pv + 0xa, 0);
             moby_sound_start(2, SOUND_FLAGS, m);
             moby_group_set_state(lbu(m + 0x21), 3);
             break;
         }
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv + 2)) == 0) break;
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 2))) == 0) break;
+#endif
         // the tick, again sooner as the time runs out
         moby_sound_start(0, SOUND_FLAGS, m);
         const int32_t longest = frame_scale_i(0x2d);
@@ -146,7 +154,11 @@ void floor_switch_update(uint32_t m) {
         sb(m + 0x20, 1);
         break;
     case 4: {  // (0x002e5d7c) done: blinks, its flag set
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv + 6)) != 0) {
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 6))) != 0) {
+#endif
             sh(pv + 6, static_cast<uint32_t>(frame_scale_i(0x14)));
             if (lbu(pv + 8) == 0) {
                 moby_set_color_hi(m, 0xff, 0xff, 0xff);

@@ -11,7 +11,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#if defined(__WIIU__)
 #include <io/host_endian.h>
+#endif
 #include <cstring>
 #include <map>
 #include <set>
@@ -69,7 +71,9 @@ std::map<int32_t, Table> gameplay_tables(const std::string& path) {
     auto u32 = [&b](size_t at) {
         uint32_t v = 0;
         if (at + 4 <= b.size()) std::memcpy(&v, b.data() + at, 4);
+#if defined(__WIIU__)
         le_fix_field(v);  // (the file's little-endian word)
+#endif
         return v;
     };
     if (b.size() < 0x30) return out;
@@ -246,7 +250,11 @@ void patch_table(uint32_t table, int32_t count, int32_t lang, std::vector<std::p
     corrections_build();
     if (g_corr.where.empty()) return;
     // (the strings written each time: the block is ours, and a table may be patched before anything else ran)
+#if defined(__WIIU__)
     ee_copy_in(CTX, g_corr.block.data(), g_corr.block.size());  // (the PS2's bytes: swizzled on a big-endian host)
+#else
+    std::memcpy(ee_ram_ptr(CTX), g_corr.block.data(), g_corr.block.size());
+#endif
     int32_t n = 0;
     for (int32_t i = 0; i < count; ++i) {
         const uint32_t rec = table + static_cast<uint32_t>(i) * 16;

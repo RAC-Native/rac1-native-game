@@ -5,9 +5,11 @@
 #include <game/ovl/moby_shadows.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#if defined(__WIIU__)
 #include <game/ovl/ovl.h>
 #include <game/render/mrp_scene.h>
 #include <game/render/mrp_shadows_gpu.inc>
+#endif
 #include <game/render/render_toggles.h>
 #include <runtime/gs/gs_blend.h>
 #include <runtime/gs/gs_emu.h>
@@ -18,7 +20,9 @@
 
 #include <algorithm>
 #include <bit>
+#if defined(__WIIU__)
 #include <chrono>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -145,9 +149,13 @@ void obs_apply(uint64_t alpha_reg, uint32_t rgba) {
     S.have_apply = true;
 }
 
+#if defined(__WIIU__)
 void ds_time_end();
 void obs_chain(uint32_t first, uint32_t last) {
     ds_time_end();
+#else
+void obs_chain(uint32_t first, uint32_t last) {
+#endif
     if (!S.on) return;
     S.chain_first = first;
     S.chain_last = last;
@@ -391,6 +399,7 @@ void check_pass(const float* vp) {
     }
 }
 
+#if defined(__WIIU__)
 // ---- RAC1_WIIU_SHADOWS_GPU: the shapes taken by the host (mrp_shadows_gpu.inc) -------------------------------------------------------
 
 DropShadowFrame g_ds;       // (this frame's capture)
@@ -805,6 +814,7 @@ void mrp_drop_shadows_volumes(const DropShadowFrame& f, const float cam[3], int 
     }
 }
 namespace {
+#endif
 }  // namespace
 
 // orig: (host) see mrp_shadows.h
@@ -816,6 +826,7 @@ void mrp_shadows_install() {
     g_drop_shadow_observer.layer = obs_layer;
     g_drop_shadow_observer.apply = obs_apply;
     g_drop_shadow_observer.chain = obs_chain;
+#if defined(__WIIU__)
     // (2026-10-30, RAC1_WIIU_SHADOWS_GPU: the game's shadow code skipped, the shapes taken by the host - mrp_shadows_gpu.inc; the Wii U's
     // default, off elsewhere: the PC's game unchanged)
 #if defined(__WIIU__)
@@ -826,6 +837,7 @@ void mrp_shadows_install() {
     g_ds_log = std::getenv("RAC1_WIIU_SHADOWS_GPU_LOG") != nullptr && std::atoi(std::getenv("RAC1_WIIU_SHADOWS_GPU_LOG")) != 0;
     g_ds_time = std::getenv("RAC1_WIIU_SHADOWS_GPU_TIME") != nullptr && std::atoi(std::getenv("RAC1_WIIU_SHADOWS_GPU_TIME")) != 0;
     g_drop_shadows_native = ds_capture;
+#endif
 }
 
 // orig: (host) see mrp_shadows.h
@@ -842,8 +854,10 @@ void mrp_shadows_begin_frame(bool on) {
     S.mark.clear();
     S.unmark.clear();
     S.ordered.clear();
+#if defined(__WIIU__)
     g_ds.casters.clear();
     g_ds.prims.clear();
+#endif
 }
 
 // orig: (host) see mrp_shadows.h
@@ -868,6 +882,7 @@ void mrp_shadows_snapshot() {
     D.apply_rgba = S.apply_rgba;
     D.mark = S.mark;
     D.unmark = S.unmark;
+#if defined(__WIIU__)
     g_ds_draw = g_ds;
 }
 
@@ -893,11 +908,13 @@ bool mrp_shadows_wiiu_view(MrpShadowsWiiuView& out) {
     out.apply_rgba = X.apply_rgba;
     ++S.drawn_frames;
     return true;
+#endif
 }
 
 // orig: (host) see mrp_shadows.h
 bool mrp_shadows_draw(const float* view_proj) {
     // (a pipelined frame draws what was captured before the next update)
+#if defined(__WIIU__)
     const State& X0 = g_draw_from_snapshot ? D : S;
     // ((2026-10-30) RAC1_WIIU_SHADOWS_GPU on the PC: the host's shapes (mrp_shadows_gpu.inc) as the counter's faces - the prisms' faces
     // toward the camera marking, the others unmarking -, the original's darkening: the shapes and their place seen on the PC)
@@ -931,6 +948,9 @@ bool mrp_shadows_draw(const float* view_proj) {
         N.on = false;
     }
     const State& X = N.on ? N : X0;
+#else
+    const State& X = g_draw_from_snapshot ? D : S;
+#endif
     if (!X.on || !X.captured || !X.have_apply) return false;
     if (X.mark.empty() && X.unmark.empty()) return false;
     if (vk::is_active()) {
@@ -1165,12 +1185,14 @@ void mrp_shadows_report() {
                     "from the GS's, max vertex distance %.3f px, max depth difference %.6f\n",
                     static_cast<unsigned long long>(g_chk_gs.frames), static_cast<unsigned long long>(g_chk_gs.count_differs), static_cast<unsigned long long>(g_chk_gs.faces),
                     static_cast<unsigned long long>(g_chk_gs.alpha_differs), static_cast<unsigned long long>(g_chk_gs.pos_differs), g_chk_gs.max_px, g_chk_gs.max_dz);
+#if defined(__WIIU__)
     if (g_ds_check)
         std::printf("[shadows-gpu-check] %llu frames, %llu deferred mobys (poses: %llu the scene's, %llu the game's), %llu shapes compared, %llu differ by more than "
                     "0.001, the largest difference %.6f (radius %.6f)\n",
                     static_cast<unsigned long long>(g_dsc.frames), static_cast<unsigned long long>(g_dsc.mobys), static_cast<unsigned long long>(g_dsc.scene),
                     static_cast<unsigned long long>(g_dsc.game), static_cast<unsigned long long>(g_dsc.points), static_cast<unsigned long long>(g_dsc.differ), g_dsc.max_d,
                     g_dsc.max_r);
+#endif
     if (S.frames == 0) return;
     if (S.check)
         std::printf("[mrp-shadows-check] %llu frames, %llu faces (%llu skipped at the near plane), %llu pixels compared (%llu shadowed by the CPU), %llu differ, %llu border pixels not compared\n",

@@ -6,12 +6,14 @@
 // (src/game/level/level_grids.h); the masks' EE addresses and the visible masks 0x173d00 .. are as before.
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/hero.h>
+#if defined(__WIIU__)
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <utility>
 #include <vector>
 #include <game/boot/front_end.h>
+#endif
 #include <game/ovl/frame_stages.h>
 #include <game/bridge/guard.h>
 #include <host/mod_code.h>
@@ -19,7 +21,9 @@
 #include <game/level/level_cache_load.h>
 #include <game/level/level_grids.h>
 #include <game/ovl/credits_tr.h>
+#if defined(__WIIU__)
 #include <game/ovl/game_skips.h>
+#endif
 #include <game/ovl/screen_flash.h>
 #include <game/ovl/memory_card.h>
 #include <game/ovl/ovl_reloc.h>
@@ -39,11 +43,13 @@
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_scene.h>
 #include <game/render/mrp_world_scene.h>
+#if defined(__WIIU__)
 #include <game/render/mrp_world_static.h>
 #include <game/render/mrp_world_sky.inc>
 #include <game/render/mrp_world_wiiu.inc>
 #if defined(__WIIU__)
 #include <game/render/mrp_world_renderer.h>
+#endif
 #endif
 #include <game/render/render_toggles.h>
 #include <game/render/render_view.h>
@@ -374,6 +380,7 @@ void zones_update() {
 // lists): the VU1 chain it builds in the frame packet (the world's REF tags, the textures' uploads) is taken back unless RAC1_WORLD_CHAIN=1,
 // the host's world renderers draw the world (and the VU1 world programs are not run). With the MRP world the chain is kept
 // and its range noted: the MRP decodes it (mrp_world_scene.h), the GS replica skips it. `kind`: 0 tfrag, 1 tie, 2 shrub, -1 the sky.
+#if defined(__WIIU__)
 // orig: (host) testing (the Wii U port): RAC1_WORLD_PASS_SKIP, a mask of the kinds whose culling, and then relighting, is not run (2 tie,
 // 4 shrub: the game's own render enable off while they run; not the tfrag, whose packets read the culling's lists). The game state stays
 // (600 Veldin frames: hero and camera identical); the instances keep the colours of the level's load, but for the point lights' (see
@@ -528,10 +535,15 @@ std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 void world_pass(void (*pass)(), int kind) {
     RAC1_PROF_ZONE(kGameWorldPasses);
     if (kind < 0) mrpw::sky_host_forget();  // ((2026-10-28) a sky pass runs - the flight's, the title's: the host sky's ops not this frame's)
+#else
+void world_pass(void (*pass)(), int kind) {
+    RAC1_PROF_ZONE(kGameWorldPasses);
+#endif
     static const bool keep_env = std::getenv("RAC1_WORLD_CHAIN") != nullptr;
     const bool keep = keep_env || g_world_faithful || g_world_mrp || g_world_chain_forced;  // (RAC1_WORLD_FAITHFUL / the debug menu: the chain is the world's drawing)
     const uint32_t cur = lwu(OV(0x001611c0));
     if (g_world_mrp) mrp_lod_world_shadow(kind >= 0 ? kind : 3, pass, cur);  // (the LOD slider's shadow run first, the memory put back)
+#if defined(__WIIU__)
 #if defined(__WIIU__)
     // (the Wii U's MRP-lite: its ties / shrubs always made by the host from the pass's inputs - mrp_world_static.h, MRP_LITE.md phase 3 -,
     // whose snapshot is taken here, as mrp_lod_world_shadow does on the PC: no LOD slider (the widening below); its tfrags' decisions too -
@@ -579,6 +591,12 @@ void world_pass(void (*pass)(), int kind) {
             for (double& v : wp_ms) v = 0;
         }
     }
+#else
+    // (the pass's notes of what it chains, for the MRP's chained world: world_chained.h, RAC1_PERF_WORLD_CHAINED)
+    if (g_world_mrp && mrpw::chained_world_mode() != 0) world_chained_begin(kind, cur);
+    pass();
+    world_chained_end();
+#endif
     static const bool sky_only = std::getenv("RAC1_SKY_ONLY") != nullptr;  // (testing: the world's chain taken back: the sky alone)
     if (sky_only && kind >= 0) {
         sw(OV(0x001611c0), cur);
@@ -586,9 +604,11 @@ void world_pass(void (*pass)(), int kind) {
     }
     if (g_world_mrp) mrpw::scene_note_pass(kind >= 0 ? kind : 3, cur, lwu(OV(0x001611c0)));  // (the sky: 3)
 #if defined(__WIIU__)
+#if defined(__WIIU__)
     else if (kind < 0) mrpw::scene_note_pass(3, cur, lwu(OV(0x001611c0)));  // (the Wii U's sky: its range walked by mrpw::sky_capture, mrp_world_sky.inc)
 #endif
     if (g_world_pass_ranges_on && lwu(OV(0x001611c0)) > cur) g_world_pass_ranges.emplace_back(cur, lwu(OV(0x001611c0)));
+#endif
     if (g_world_mrp) mrp_lod_world_after(kind >= 0 ? kind : 3, cur, lwu(OV(0x001611c0)));  // (the shadow chain in place of this range)
     static const bool trace = std::getenv("RAC1_VU1_TRACE") != nullptr;  // (testing)
     if (trace) std::fprintf(stderr, "[VU1] world pass chain %08x..%08x\n", cur, lwu(OV(0x001611c0)));
@@ -713,7 +733,9 @@ static void draw_list_block_dc80() { draw_list_block(0); }
 static void draw_list_block_de80() { draw_list_block(1); }
 // (host) the block run as a shadow first in a widened view (the memory put back), then for real
 static void draw_list_block_run(int list) {
+#if defined(__WIIU__)
     if (g_skip_effects || g_skip_draw_lists) return;
+#endif
     RAC1_PROF_ZONE(kGameEffects);
     const uint32_t cur = lwu(OV(0x001611c0));
     mrp_lod_list_shadow(list, list == 0 ? draw_list_block_dc80 : draw_list_block_de80, cur);
@@ -747,6 +769,7 @@ void render_frame() {
     prof_mark_end(OV(0x0015f340), 0xf);
     if (lwu(OV(0x0016051c)) != 0 && (flags() & 1) != 0) {
         if (lw(EN + 8) != 0) {
+#if defined(__WIIU__)
             // ((2026-10-28) the host sky, mrp_world_sky.inc: the level's variant's game state in place of the pass - the sky drawn from the
             // decoded asset)
             if (mrpw::sky_host_frame()) {
@@ -754,6 +777,9 @@ void render_frame() {
                 mrpw::sky_host_note_pass();  // (testing: the host sky's check)
                 world_pass(sky_pass, -1);
             }
+#else
+            if (sky_wanted()) world_pass(sky_pass, -1);
+#endif
             else TODO_PORT(0x0023d968, "sky (VU1): the host's sky draws instead")();
         }
         prof_mark_end(OV(0x0015f350), 0xe);
@@ -777,7 +803,11 @@ void render_frame() {
         // (host: the level's shadow meshes are VU1 program 7's batches: noted for the MRP, which draws them from their input, mrp_fx.h)
         const uint32_t scur = lwu(OV(0x001611c0u));
         mrp_fx_window(true);
+#if defined(__WIIU__)
         if (!g_skip_shadows) shadows_draw(0x00150000);  // $s6 as the main loop holds it (0x245c88): read by 0x1fe6d8
+#else
+        shadows_draw(0x00150000);  // $s6 as the main loop holds it (0x245c88): read by 0x1fe6d8
+#endif
         mrp_fx_note_list(scur, lwu(OV(0x001611c0u)), 0);
         mrp_fx_window(false);
         texture_block_end();
@@ -810,7 +840,11 @@ void render_frame() {
         else TODO_PORT(0x00250038, "mobys (VU1): the host's model drawer instead")();
     }
     packet_mark(0x02080000);
+#if defined(__WIIU__)
     if (!g_skip_effects) {  // (host: the widened view's 3D effects - particles, glows, the canopy shine, sparkles - run first as a shadow, the memory put back)
+#else
+    {  // (host: the widened view's 3D effects - particles, glows, the canopy shine, sparkles - run first as a shadow, the memory put back)
+#endif
         RAC1_PROF_ZONE(kGameEffects);
         const uint32_t ecur = lwu(OV(0x001611c0));
         mrp_lod_effects_shadow(render_frame_overlay, ecur);
@@ -840,18 +874,28 @@ void render_frame() {
     dma_wait(2);
     prof_mark(OV(0x0015f3d0), 0x11);
     if ((flags() & 2) != 0) {
+#if defined(__WIIU__)
         if (lw(EN + 0x10) != 0 && !tfrag_pass_off()) {
             world_tfrag_lighting(OV(0x001c5400u));
             world_tfrag_end();
         } else if (lw(EN + 0x10) != 0) {
             world_relight(0);  // (host: the pass off, its relighting from the flags - g_world_relight)
+#else
+        if (lw(EN + 0x10) != 0) {
+            world_tfrag_lighting(OV(0x001c5400u));
+            world_tfrag_end();
+#endif
         }
         prof_mark(OV(0x001e7a00), 2);
     }
     dma_wait(4);
     prof_mark(OV(0x0015f3d0), 0x11);
     if ((flags() & 4) != 0) {
+#if defined(__WIIU__)
         if (lw(EN + 0x18) != 0 && !world_pass_skipped(1)) {
+#else
+        if (lw(EN + 0x18) != 0) {
+#endif
             if (lw(0x0015ed80) != 0) {
                 TODO_PORT(0x00295c50, "tie lighting, PAL")();
                 TODO_PORT(0x00295bf8, "tie end, PAL")();
@@ -859,19 +903,27 @@ void render_frame() {
                 world_tie_lighting(OV(0x001c7300u));
                 world_tie_end();
             }
+#if defined(__WIIU__)
         } else if (lw(EN + 0x18) != 0 && lw(0x0015ed80) == 0) {
             world_relight(1);  // (host: the culling skipped, its relighting from the flags - g_world_relight)
+#endif
         }
         prof_mark(OV(0x0015f3d8), 5);
     }
     dma_wait(8);
     prof_mark(OV(0x0015f3d0), 0x11);
     if ((flags() & 8) != 0) {
+#if defined(__WIIU__)
         if (lw(EN + 0x20) != 0 && !world_pass_skipped(2)) {
             world_shrub_lighting(OV(0x001bcfb0u));
             world_shrub_end();
         } else if (lw(EN + 0x20) != 0) {
             world_relight(2);  // (host: the culling skipped, its relighting from the flags - g_world_relight)
+#else
+        if (lw(EN + 0x20) != 0) {
+            world_shrub_lighting(OV(0x001bcfb0u));
+            world_shrub_end();
+#endif
         }
         prof_mark(OV(0x001e7a18), 7);
     }
@@ -1029,7 +1081,11 @@ bool overlay_frame() {
         case 0:
             pad_read_packet(0x0013c940, g_host_pad_packet, 6);
             gameplay_frame();
+#if defined(__WIIU__)
             if (!g_draw_last_step_only || g_mrp_lod_frame_drawn) render_frame_gate();  // (game_skips.h: a catch-up frame not shown, not drawn)
+#else
+            render_frame_gate();
+#endif
             break;
         case 1: return overlay_movie_pass(movie_done);  // (the movie goes on in the next host frames: g_movie_pass)
         case 2: pad_read_packet(0x0013c940, g_host_pad_packet, 6); cutscene_update(); mode2_draw(); break;

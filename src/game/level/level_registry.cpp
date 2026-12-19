@@ -109,9 +109,14 @@ void copy_zone_grid(uint32_t g, ZoneGrid& out) {
         end = std::max(end, masks + (static_cast<uint32_t>(top) + 1) * 0x80);
     }
     // (EE memory is a byte image, as the file it came from: the bytes copied as they are)
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
     out.bytes.resize(end - g);  // (a big-endian host keeps native words: the bytes put back in the PS2's order)
     ee_copy_out(out.bytes.data(), g, end - g);
+#else
+    const uint8_t* src = ee_get_ram_base() + g;
+    out.bytes.assign(src, src + (end - g));
+#endif
 #else
     const uint8_t* src = ee_get_ram_base() + g;
     out.bytes.assign(src, src + (end - g));
@@ -871,12 +876,14 @@ bool registry_parse(std::span<const uint8_t> file, int level, LevelRegistry& out
     return true;
 }
 
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
 namespace {
 uint32_t g_gameplay_bytes = 0;
 }  // namespace
 // orig: (host) see level_registry.h
 void registry_gameplay_bytes(uint32_t n) { g_gameplay_bytes = n; }
+#endif
 #endif
 static uint32_t g_level_loads = 0;  // (registry_loads)
 
@@ -903,6 +910,7 @@ void registry_level_loaded(uint32_t gameplay) {
     const uint32_t ram = ee_ram_size();
     if (gameplay == 0 || gameplay >= ram) return;
     // (the file the load has just unpacked: the bytes it lays out, read in place; a byte image, as on the disc)
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
     // (a big-endian host keeps native words: a copy in the PS2's byte order, freed once parsed; the file's own size when
     // gameplay_load gave it, else all of EE memory above it)
@@ -911,6 +919,9 @@ void registry_level_loaded(uint32_t gameplay) {
     std::vector<uint8_t> file_bytes(n_copy);
     ee_copy_out(file_bytes.data(), gameplay, file_bytes.size());
     const std::span<const uint8_t> file(file_bytes);
+#else
+    const std::span<const uint8_t> file(ee_get_ram_base() + gameplay, ram - gameplay);
+#endif
 #else
     const std::span<const uint8_t> file(ee_get_ram_base() + gameplay, ram - gameplay);
 #endif

@@ -7,12 +7,16 @@
 //  - the chain (DMA tags + VIF codes in the packet buffer) is decoded into the parts and UNPACKs.
 #include <bit>
 #include <game/render/mrp_scene.h>
+#if defined(__WIIU__)
 #include <game/render/vec_room.h>
+#endif
 #include <game/camera/cameras.h>
 #include <game/render/mrp_pose_memo.h>
 
 #include <game/ovl/moby_draw.h>
+#if defined(__WIIU__)
 #include <game/ovl/moby_pass.h>
+#endif
 #include <game/ovl/moby_skin.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -94,6 +98,7 @@ MrpVec4 vec4_at(uint32_t a) {
 }
 MrpMat4 mat4_at(uint32_t a) {
     MrpMat4 m;
+#if defined(__WIIU__)
 #if defined(__WIIU__)
     static_assert(sizeof(MrpMat4) == 64, "four rows of four floats");
     if ((a & 3u) == 0 && a - SPR_BASE <= static_cast<uint32_t>(SPR_SIZE) - 64u) {  // (the scratchpad's words as lwc1 reads them)
@@ -191,14 +196,28 @@ void direct_parts(uint32_t mi, const MobyDrawPart* dp, uint32_t n, std::vector<M
         });
     }
 }
+#else
+    if (g_reads != 0) {
+        copy_at(&m, a, sizeof m);
+        return m;
+    }
+    for (int i = 0; i < 4; ++i) m.r[i] = vec4_at_words(a + 16 * static_cast<uint32_t>(i));
+    return m;
+}
+
+#endif
 // (the draw loop's key of a moby's distance decisions, g_moby_draw_lod, against what the loop then did: its model, its tint's alpha)
 uint64_t g_lod_key_bad = 0;
 
 // ---- observers -----------------------------------------------------------------------------
 
 // orig: (host) the draw loop's observer (0x002559c0, at the record's send, 0x256668)
+#if defined(__WIIU__)
 void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t ring, uint32_t spr_rec, uint32_t qwords, uint32_t far_lod, uint32_t deferred,
              const MobyDrawPart* parts, uint32_t nparts) {
+#else
+void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t ring, uint32_t spr_rec, uint32_t qwords, uint32_t far_lod, uint32_t deferred) {
+#endif
     const double t0 = g_prof ? now_ms() : 0.0;
     MrpFrame& f = g_frame;
     // a moby drawn into a render target (the screen globals the texture's size, not the display's)
@@ -215,9 +234,13 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     // good part of the observer's time (=0: built aside and copied, as before)
     static const bool in_place = std::getenv("RAC1_PERF_COPIES") == nullptr || std::atoi(std::getenv("RAC1_PERF_COPIES")) != 0;
     std::optional<MrpMoby> aside;
+#if defined(__WIIU__)
     if (in_place) vec_room_zeroed(f.mobys, 1);
     MrpMoby& m = in_place ? f.mobys.emplace_back() : aside.emplace();
     const uint32_t mi = static_cast<uint32_t>(f.mobys.size()) - (in_place ? 1u : 0u);  // (its index in the frame's list)
+#else
+    MrpMoby& m = in_place ? f.mobys.emplace_back() : aside.emplace();
+#endif
     if (!rt) {  // (the view the loop uses now against the frame's)
         auto same = [](const MrpVec4& a, const MrpVec4& b, size_t n) { return std::memcmp(&a, &b, n) == 0; };
         bool s = same(f.cam_pos, std::bit_cast<MrpVec4>(camera_view().position.value()), 12);
@@ -254,6 +277,7 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     m.record_qwords = qwords;
     m.record_first = static_cast<uint32_t>(f.records.size());
 #if defined(__WIIU__)
+#if defined(__WIIU__)
     const uint32_t nbytes = qwords * 16;
     if ((spr_rec & 3u) == 0 && spr_rec - SPR_BASE < static_cast<uint32_t>(SPR_SIZE) && nbytes <= SPR_SIZE - (spr_rec - SPR_BASE)) {
         // (the scratchpad's words in the host's order, as lwu reads them: one copy, the same bytes; appended, not zeroed first)
@@ -281,6 +305,10 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
             m.part_count = nparts;
         }
     }
+#else
+    f.records.resize(f.records.size() + static_cast<size_t>(qwords) * 16);
+    if (qwords != 0) copy_at(&f.records[m.record_first], spr_rec, qwords * 16);
+#endif
     if (!in_place) f.mobys.push_back(m);
     if (g_prof) g_prof_obs_ms += now_ms() - t0;
 }
@@ -589,7 +617,9 @@ void decode_all(MrpFrame& f) {
     if (g_parts_noted) {  // (the parts from the loop's notes: no chain read, nothing for a job)
         for (uint32_t i = 0; i < n; ++i) {
             decode_record(f, f.mobys[i]);
+#if defined(__WIIU__)
             if (f.mobys[i].direct) continue;  // (the MRP-only pass's: its parts given already, no chain written for them)
+#endif
             if (!parts_noted(f.mobys[i], i, f.parts, static_cast<uint32_t>(f.unpacks.size()))) {
                 ++g_parts_decoded;
                 decode_chain(f, i);
@@ -622,12 +652,19 @@ void decode_all(MrpFrame& f) {
         }
     } compare{f};
     const size_t nc = jobs::chunks(n, kDecodeGrain);
+#if defined(__WIIU__)
     bool any_direct = false;  // (the MRP-only pass's mobys: their parts given, only their records decoded)
     for (const MrpMoby& m : f.mobys) any_direct = any_direct || m.direct;
     if (jobs::threads() <= 1 || nc <= 1 || any_direct) {
         for (uint32_t i = 0; i < n; ++i) {
             decode_record(f, f.mobys[i]);
             if (!f.mobys[i].direct) decode_chain(f, i);
+#else
+    if (jobs::threads() <= 1 || nc <= 1) {
+        for (uint32_t i = 0; i < n; ++i) {
+            decode_record(f, f.mobys[i]);
+            decode_chain(f, i);
+#endif
         }
         return;
     }
@@ -657,6 +694,7 @@ void decode_all(MrpFrame& f) {
         g_dec.guard += c.st.guard;
         g_dec.bad_tags += c.st.bad_tags;
     }
+#if defined(__WIIU__)
 }
 
 // orig: (host) testing, RAC1_MOBY_PASS_MRP=verify: the parts the draw loop gave (MrpFrame::check_parts) against the ones decoded
@@ -752,6 +790,7 @@ uint64_t scene_frame_hash(const MrpFrame& d) {
         }
     }
     return h;
+#endif
 }
 
 // ---- the differential check ------------------------------------------------------------------
@@ -961,9 +1000,13 @@ void mrp_scene_shadow_end(const std::vector<uint32_t>* left_out) {
     g_ram_end = ee_ram_size();
     decode_all(f);
     g_ram_end = ee_game_ram_end();
+#if defined(__WIIU__)
     direct_verify(f);
     for (MrpPart& p : f.parts)  // (the MRP-only pass's parts: their GS state resolved already)
         if (!p.gs_resolved) resolve_gs(p);
+#else
+    for (MrpPart& p : f.parts) resolve_gs(p);
+#endif
     g_extras.on = left_out != nullptr;
     if (left_out != nullptr) {
         g_extras.left_out = *left_out;
@@ -1263,6 +1306,7 @@ void mrp_scene_end_frame() {
     ++g_frame_no;
     g_ram_end = ee_game_ram_end();  // (a session's RAM while its memory is on: its classes' packets above 64 MB)
     decode_all(f);
+#if defined(__WIIU__)
     direct_verify(f);
     {  // (testing: RAC1_MRP_SCENE_HASH=frame)
         static const bool per_frame = std::getenv("RAC1_MRP_SCENE_HASH") != nullptr && std::strcmp(std::getenv("RAC1_MRP_SCENE_HASH"), "frame") == 0;
@@ -1273,6 +1317,7 @@ void mrp_scene_end_frame() {
             std::fprintf(stderr, "\n");
         }
     }
+#endif
     if (g_check) {
         ++g_cs.frames;
         g_cs.scene_mobys += f.mobys.size();
@@ -1353,7 +1398,11 @@ void mrp_scene_end_frame() {
         lod_drop_check(f, g_shadow_frame);
         lod_keep_real(f, g_shadow_frame);
     }
+#if defined(__WIIU__)
     if (std::getenv("RAC1_MRP_SCENE_HASH") != nullptr && std::strcmp(std::getenv("RAC1_MRP_SCENE_HASH"), "frame") != 0) {  // (testing: a hash of every drawn scene, to compare two runs draw for draw)
+#else
+    if (std::getenv("RAC1_MRP_SCENE_HASH") != nullptr) {  // (testing: a hash of every drawn scene, to compare two runs draw for draw)
+#endif
         // (the whole scene in h; its kinds of data apart in hk - the mobys and their matrices, the joints, the records, the parts,
         // the unpacks' shape, the unpacks' data addresses, and of the records the lights and tint the renderer reads, +0x40..+0xbf
         // (not in h) - to tell what differs between two runs)

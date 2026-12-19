@@ -239,7 +239,11 @@ void ryno_update(uint32_t m) {
             }
         }
 
+#if defined(__WIIU__)
         if (lwu(pv) != 0 && timer_tick_i16(ee_ref<int16_t>(pv + 0x10)) != 0 &&
+#else
+        if (lwu(pv) != 0 && timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x10))) != 0 &&
+#endif
             sub_00233e98(-1) != 0) {
             const uint32_t tgt = lwu(pv);
             if (tgt == 0 || lbu(tgt + 0x20) == 0xfe || lbu(tgt + 0x20) == 0xfd) {
@@ -297,7 +301,11 @@ void ryno_update(uint32_t m) {
         return;
 
     case 4: {  // (0x002ccb7c) firing 7-rocket burst
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv + 6)) == 0) return;
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 6))) == 0) return;
+#endif
 
         sh(pv + 6, static_cast<uint32_t>(frame_scale_i(9)));
         const uint32_t barrel_inc = lbu(pv + 5) + 1u;
@@ -384,7 +392,11 @@ void ryno_update(uint32_t m) {
     }
 
     case 5:  // (0x002cce94) post-burst cooldown
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv + 6)) != 0) {
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 6))) != 0) {
+#endif
             sw(pv, 0);
             sb(pv + 4, 0);
             sb(m + 0x20, 2);

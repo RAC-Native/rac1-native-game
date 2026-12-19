@@ -679,7 +679,11 @@ L_256668: {
     t8 &= 0x2c00;
     n >>= 4;
     spr_dma_from(t9, t8, n);
+#if defined(__WIIU__)
     if (g_moby_draw_observer != nullptr) g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u, nullptr, 0u);  // (host)
+#else
+    if (g_moby_draw_observer != nullptr) g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u);  // (host)
+#endif
     t9 += n << 4;
     t8 += SPR;
 }

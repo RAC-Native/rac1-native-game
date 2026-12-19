@@ -60,7 +60,11 @@ void walk_to_spot(uint32_t m, bool raise) {
 // to the set 0 when it has played out.
 void idle_fidget(uint32_t m, uint32_t timer, uint32_t fidget) {
     if (lbu(m + 0x53) == 0) {
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(timer)) == 0) return;
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(timer))) == 0) return;
+#endif
         sh(timer, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(1200.0f, 2400.0f)))));
         if (lbu(m + 0x53) != fidget) moby_anim_set(m, fidget, 0, frame_scale_i(0xa));
         return;
@@ -82,7 +86,11 @@ struct Look {
 void look_about(uint32_t m, uint32_t pv, uint32_t frame, const Look& c) {
     float k_spring = u2f(0x3ca3d70au), k_damp = u2f(0x3e99999au);  // (0.02, 0.3)
     auto tick = [&](uint32_t t) {
+#if defined(__WIIU__)
         return c.wide ? timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + t))) : timer_tick_i16(ee_ref<int16_t>(pv + t));
+#else
+        return c.wide ? timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + t))) : timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + t)));
+#endif
     };
     auto held = [&] { return c.wide ? lw(pv + c.hold) : static_cast<int32_t>(lh(pv + c.hold)); };
     auto hold_set = [&](uint32_t v) { if (c.wide) sw(pv + c.hold, v); else sh(pv + c.hold, v); };
@@ -159,7 +167,11 @@ void skid_race_start_l2(uint32_t m) {
             return;
         }
         if (lw(pv + 0x14c) != 0 || lw(pv + 0x150) != 0) return;
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv + 0x168)) == 0) return;
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x168))) == 0) return;
+#endif
         sw(pv + 0x180, 2);
         screen_fade(frame_scale_i(0x10));
         sub_002359f8(lwu(pv + 0x160), 0);
@@ -234,7 +246,11 @@ void skid_update_l2(uint32_t m) {
             return;
         }
         if (lbu(m + 0x53) == 0) {
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x16a)) != 0) {
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x16a))) != 0) {
+#endif
                 sh(pv + 0x16a, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(1200.0f, 2400.0f)))));
                 const uint32_t set = rand_mod(2) == 0 ? 2u : 1u;
                 if (lbu(m + 0x53) != set) moby_anim_set(m, set, 0, frame_scale_i(0xa));

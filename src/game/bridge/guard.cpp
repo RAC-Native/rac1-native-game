@@ -21,7 +21,9 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <platform/platform.h>
+#if defined(__WIIU__)
 #include <platform/per_thread.h>
+#endif
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>

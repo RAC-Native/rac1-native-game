@@ -35,11 +35,13 @@ class Synth {
   // (stereo / `channels`): the voices, the volumes, the reverb and the master volume in float, nothing clamped (the host
   // limits the sum at its end). Only these outputs differ: every voice's state, the s16 mix and what the driver answers
   // are the same with or without them.
+#if defined(__WIIU__)
   // rac1 (host): `samples` Ticks' state alone, no output (RAC1_IOP_STATE_ONLY: the game's IOP while the host's mirror
   // plays the sound): the voices' positions, flags and envelopes, each dead voice dropped at the sample Tick drops it
   // (the handlers see a voice end by its weak_ptr expiring). Nothing may start a voice in between: Player::TickState
   // calls it between the handlers' ticks.
   void TickState(int samples);
+#endif
   void AddVoice(std::shared_ptr<Voice> voice);
   // rac1 (host, network play): every voice dropped and the allocation's clock back to its start (Player::NetReset)
   void DropVoices();

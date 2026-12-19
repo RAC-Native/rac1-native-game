@@ -4,12 +4,23 @@
 #define RAC1_GAME_OVL_VU0_REGS_H
 
 #include <game/ovl/vu0_macro.h>
+#if defined(__WIIU__)
 // The ops below run on four lanes at once with SSE2 integer / float ops on x86; elsewhere (ARM NEON, the Wii U's PowerPC) the
 // same call sites map to runtime/vu/vu_simd_shim.h's twins, keeping the x86 path byte-identical.
 #if defined(__SSE2__) || defined(__x86_64__)
 #include <emmintrin.h>
 #else
 #include <runtime/vu/vu_simd_shim.h>
+#endif
+#else
+// The macro ops below run on four lanes at once with SSE2 integer / float ops
+// on x86; on ARM NEON the same call sites map to NEON twins, keeping the x86
+// path byte-identical (runtime/vu/vu_simd_shim.h).
+#if defined(__ARM_NEON) || defined(__aarch64__)
+#include <runtime/vu/vu_simd_shim.h>
+#else
+#include <emmintrin.h>
+#endif
 #endif
 
 #include <runtime/ee/ps2_fpu.h>
@@ -149,6 +160,7 @@ inline uint32_t status_bits(uint32_t mac) {
 // macro ops that never reads the flags from the VU0 state, nor runs a VU0 micro program (vcallms, ctc2) or anything that
 // does (moby_joints_pose: its ops' flags are read by nobody before it returns).
 // orig: (host)
+#if defined(__WIIU__)
 // (no SSE2, the Wii U: the flags as MAC words at once, fin_lanes; their bytes' vectors cost more there than the words)
 #if defined(__SSE2__) || defined(__x86_64__)
 #define RAC1_VU0_FLAG_BYTES 1
@@ -161,10 +173,17 @@ struct LocalFlags {
 #else
     uint32_t last = 0, sticky = 0;  // (the MAC words of the last op and of every op)
 #endif
+#else
+struct LocalFlags {
+    Regs& R;
+    uint32_t macflag, statusflag;
+    __m128i last = _mm_setzero_si128(), sticky = _mm_setzero_si128();
+#endif
     bool pending = false;  // ops since the last sync
     explicit LocalFlags(Regs& r) : R(r), macflag(r.macflag), statusflag(r.statusflag) {}
     void sync() {
         if (!pending) return;
+#if defined(__WIIU__)
 #ifdef RAC1_VU0_FLAG_BYTES
         macflag = static_cast<uint32_t>(_mm_movemask_epi8(last));
         const uint32_t any = status_bits(static_cast<uint32_t>(_mm_movemask_epi8(sticky)));
@@ -175,6 +194,12 @@ struct LocalFlags {
         sticky = 0;
 #endif
         statusflag = (statusflag & 0xfc0) | (any << 6) | status_bits(macflag);
+#else
+        macflag = static_cast<uint32_t>(_mm_movemask_epi8(last));
+        const uint32_t any = status_bits(static_cast<uint32_t>(_mm_movemask_epi8(sticky)));
+        statusflag = (statusflag & 0xfc0) | (any << 6) | status_bits(macflag);
+        sticky = _mm_setzero_si128();
+#endif
         pending = false;
     }
     ~LocalFlags() {
@@ -196,6 +221,7 @@ constexpr uint32_t mask_rev(int m) {
 // MAC / status flags for the written lanes `m` (zero, sign, underflow, overflow; the lanes not written clear); the
 // status flag's sticky bits kept. The flags are built on the lanes reversed (w first: the flag's bit order) and packed
 // into one mask with a single movemask.
+#if defined(__WIIU__)
 // fin_m's work lane by lane: `in`'s lanes clamped into `out`, the MAC flag word of the written lanes returned (the same
 // bits as fin_m's movemask: lane i's zero / sign / underflow / overflow at bits 3 - i, 7 - i, 11 - i, 15 - i)
 inline uint32_t fin_lanes(const uint32_t in[4], uint32_t out[4], int m) {
@@ -263,6 +289,41 @@ template <FlagSink F>
     }
     return __m128i{static_cast<int32_t>(out[0]), static_cast<int32_t>(out[1]), static_cast<int32_t>(out[2]), static_cast<int32_t>(out[3])};
 #else
+    const __m128i vr = _mm_shuffle_epi32(v, _MM_SHUFFLE(0, 1, 2, 3));  // (w z y x)
+    const __m128i expm = _mm_set1_epi32(0x7f800000);
+    const __m128i e = _mm_and_si128(vr, expm);
+    const __m128i isz = _mm_cmpeq_epi32(e, _mm_setzero_si128());
+    const __m128i isi = _mm_cmpeq_epi32(e, expm);
+    const __m128i sgn = _mm_srai_epi32(vr, 31);
+    // (a zero exponent: the signed zero; the largest: the mantissa all ones, the exponent one less, the sign kept)
+    __m128i r = _mm_or_si128(vr, _mm_and_si128(isi, _mm_set1_epi32(0x007fffff)));
+    r = _mm_add_epi32(r, _mm_slli_epi32(isi, 23));
+    r = _mm_andnot_si128(_mm_and_si128(isz, _mm_set1_epi32(0x7fffffff)), r);
+    const __m128i den = _mm_andnot_si128(_mm_cmpeq_epi32(_mm_and_si128(vr, _mm_set1_epi32(0x007fffff)), _mm_setzero_si128()), isz);  // (underflow)
+    // the four masks' lanes as bytes: zero (bits 0..3), sign (4..7), underflow (8..11), overflow (12..15), w..x in each
+    fin_flags(R, _mm_packs_epi16(_mm_packs_epi32(isz, sgn), _mm_packs_epi32(den, isi)), m);
+    return _mm_shuffle_epi32(r, _MM_SHUFFLE(0, 1, 2, 3));
+#endif
+#else
+// orig: (helper) an op's flag bytes `b` (fin_m's: zero, sign, underflow, overflow per lane, w first) into the sink, the lanes `m`
+template <FlagSink F>
+[[gnu::always_inline]] inline void fin_flags(F& R, __m128i b, int m) {
+    if constexpr (std::same_as<F, LocalFlags>) {  // (the flag bytes of the written lanes kept: LocalFlags)
+        const __m128i k = _mm_set1_epi32(static_cast<int>(((m & 8) != 0 ? 0xffu : 0u) | ((m & 4) != 0 ? 0xff00u : 0u) |
+                                                          ((m & 2) != 0 ? 0xff0000u : 0u) | ((m & 1) != 0 ? 0xff000000u : 0u)));
+        const __m128i x = _mm_and_si128(b, k);
+        R.last = x;
+        R.sticky = _mm_or_si128(R.sticky, x);
+        R.pending = true;
+    } else {
+        const uint32_t x = static_cast<uint32_t>(_mm_movemask_epi8(b)) & (mask_rev(m) * 0x1111u);
+        R.macflag = x;
+        const uint32_t st = status_bits(x);
+        R.statusflag = (R.statusflag & 0xfc0) | st | (st << 6);
+    }
+}
+template <FlagSink F>
+[[gnu::always_inline]] inline __m128i fin_m(F& R, __m128i v, int m) {
     const __m128i vr = _mm_shuffle_epi32(v, _MM_SHUFFLE(0, 1, 2, 3));  // (w z y x)
     const __m128i expm = _mm_set1_epi32(0x7f800000);
     const __m128i e = _mm_and_si128(vr, expm);

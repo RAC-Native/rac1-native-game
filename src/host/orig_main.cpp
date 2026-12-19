@@ -1,4 +1,6 @@
+#if defined(__WIIU__)
 // wiiu: thread sync for load/reload
+#endif
 // The original runtime: the game's own start on a level and its main loop, ported
 // (src/game/ovl), with the host standing in for the hardware: the disc (the user's ISO), the pad
 // (keyboard / gamepad -> the controller packet), the vsync (60 Hz pacing) and the GS / VU (the
@@ -69,14 +71,18 @@
 #include <string>
 #include <map>
 #include <thread>
+#if defined(__WIIU__)
 #include <malloc.h>
+#endif
 #include <set>
 #include <sstream>
 #include <optional>
 #include <vector>
 
 #include <platform/platform.h>
+#if defined(__WIIU__)
 #include <platform/core_timeline.h>
+#endif
 #if defined(__SANITIZE_ADDRESS__)
 #include <sanitizer/lsan_interface.h>
 #endif
@@ -121,7 +127,9 @@
 #include <game/ovl/arrival.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
+#if defined(__WIIU__)
 #include <game/ovl/game_skips.h>
+#endif
 #include <game/ovl/level_change.h>
 #include <game/ovl/region_core.h>
 #include <game/ovl/movie_mode.h>
@@ -150,16 +158,24 @@
 #include <game/render/mrp_moby_renderer.h>
 #include <game/render/mrp_shadows.h>
 #include <game/render/mrp_2d.h>
+#if defined(__WIIU__)
 #include <game/render/mrp_2d_backend.inc>
+#endif
 #include <game/render/mrp_chain.h>
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_world_renderer.h>
+#if defined(__WIIU__)
 #include <game/render/mrp_world_sky.inc>
 #include <game/render/mrp_world_scene.h>
 #include <setup/save_cli.h>
 #include <setup/setup_manager.h>
 #include <formats/mrp_asset_check.h>
+#else
+#include <game/render/mrp_world_scene.h>
+#include <setup/save_cli.h>
+#include <setup/setup_manager.h>
+#endif
 #include <game/render/render_toggles.h>
 #include <game/render/gl_draws.h>
 #include <game/render/render_view.h>
@@ -208,6 +224,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include <rac/ui/cursor.h>
 #include "host_input.h"
 #if defined(__WIIU__)
+#if defined(__WIIU__)
 rac1::host_input::HostState rac1_wiiu_pad_state();  // ports/wiiu/game/wiiu_input.cpp: the GamePad and the Pro / Classic controllers
 bool rac1_wiiu_frame();                             // (ProcUI each host frame: false when the application closes)
 bool rac1_wiiu_picture();                           // ports/wiiu/game/wiiu_gfx.cpp: the picture is up (RAC1_WIIU_GFX)
@@ -225,6 +242,7 @@ namespace rac1 {
 extern bool g_world_pass_ranges_on;  // src/game/ovl/overlay_entry.cpp: the world passes' chain ranges noted
 extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 }  // namespace rac1
+#endif
 #include "sample_prof.h"
 #include "profiler/host_profiler.h"
 #include "profiler/perf_switch.h"
@@ -235,6 +253,7 @@ extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 #include "vk_safety.h"
 #include <platform/gpu_select.h>
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
+#if defined(__WIIU__)
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
 #include <_devtools/dev_hero_footprint.h>
@@ -251,6 +270,21 @@ extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 #include <game/net/room_menu.h>  // (free mode: a player's own pause menu)
 #endif
 #include <_devtools/dev_unlocks.h>
+#endif
+#else
+#ifdef RAC1_DEVTOOLS
+#include <_devtools/dev_menu.h>
+#include <_devtools/dev_hero_footprint.h>
+#include <_devtools/dev_save_map.h>
+#include <game/net/players.h>
+#include <_devtools/dev_rollback_probe.h>
+#if defined(RAC1_NET_LOBBY)
+#include <game/net/net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
+#include <game/net/mp_page.h>   // (the Multiplayer page)
+#include <game/net/room_menu.h>  // (free mode: a player's own pause menu)
+#endif
+#include <_devtools/dev_unlocks.h>
+#endif
 #endif
 
 using namespace rac1;
@@ -281,6 +315,7 @@ void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
 uint64_t audio_out_alone_total();
+#if defined(__WIIU__)
 // orig: (host) a level started: the sound's mirror not left alone through the host's preparation of it (the MRP's classes,
 // textures and world built on its first frames, seconds on the Wii U - the level's music ran on alone meanwhile, ahead of the
 // landing or the cutscene it opens) nor the host frames after (orig_main's main loop: g_level_hold)
@@ -291,6 +326,7 @@ void level_started_hold_sound() {
     audio_out_set_alone(false);
     g_level_hold = 3;
 }
+#endif
 void audio_out_step(bool in_step);
 namespace rac1 {
 void gs_texture_cache_clear();  // runtime/gs/gs_renderer.cpp (its header clashes with gs_emu.h)
@@ -309,7 +345,11 @@ namespace {
 bool g_debug_tools = false;   // the debug tools asked for
 bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, the debug tools, or RAC1_TESTING=1)
 constexpr const char* PLAYER_ENV[] = {
+#if defined(__WIIU__)
     "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_NO_GRAPHICS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
+#else
+    "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
+#endif
     "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
     "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
@@ -326,12 +366,19 @@ void debug_tools_gate_args(int argc, char** argv) {
     g_debug_tools = env != nullptr && std::atoi(env) != 0;
     for (int i = 1; argv != nullptr && i < argc; ++i)
         if (argv[i] != nullptr && std::strcmp(argv[i], "--debug-tools") == 0) g_debug_tools = true;
+#if defined(__WIIU__)
     // (RAC1_NO_GRAPHICS is a headless run: kept whatever the gate decides, never a window instead; RAC1_TESTING=1: the
     // testing switches honoured without the debug menu, as a player's window has it: the PC's runs of the game's own
     // menus, docs/multiplayer-menus.md 6)
     const char* testing = std::getenv("RAC1_TESTING");
     g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr || std::getenv("RAC1_NO_GRAPHICS") != nullptr ||
                       (testing != nullptr && std::atoi(testing) != 0);
+#else
+    // (RAC1_TESTING=1: the testing switches honoured without the debug menu, as a player's window has it: the PC's runs of
+    // the game's own menus, docs/multiplayer-menus.md 6)
+    const char* testing = std::getenv("RAC1_TESTING");
+    g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr || (testing != nullptr && std::atoi(testing) != 0);
+#endif
     if (g_test_switches) return;
     // the setup mode (--setup / -s) keeps RAC1_MODS_DIR: a tool (the engine's editor, its cooker) composes a mods folder
     // that is not the game's own; the game itself, in a window, still drops it (docs/mods.md)
@@ -348,6 +395,7 @@ void debug_tools_gate_args(int argc, char** argv) {
         rac1::platform::unset_environment(n.c_str());
     }
 }
+#if defined(__WIIU__)
 #if defined(_WIN32)
 __attribute__((constructor(101))) void debug_tools_gate() { debug_tools_gate_args(__argc, __argv); }
 #elif defined(__WIIU__)
@@ -359,13 +407,22 @@ namespace {
 #else
 __attribute__((constructor(101))) void debug_tools_gate(int argc, char** argv, char** /*envp*/) { debug_tools_gate_args(argc, argv); }
 #endif
+#else
+#if defined(_WIN32)
+__attribute__((constructor(101))) void debug_tools_gate() { debug_tools_gate_args(__argc, __argv); }
+#else
+__attribute__((constructor(101))) void debug_tools_gate(int argc, char** argv, char** /*envp*/) { debug_tools_gate_args(argc, argv); }
+#endif
+#endif
 
 // Testing (RAC1_FRAME_PROF=1): the frame's host stages timed (each closed by glFinish, so the GPU's
 // work counts in its stage), averaged and printed every 120 frames.
 // orig: (host) a profiler of the host's frame
 double g_prof_vu_moby_ms = 0;  // the moby VU1 programs' own time inside the GS chain stage (RAC1_FRAME_PROF)
 static int s_mrp_skip_mode = 1;  // orig: (host) RAC1_MRP_SKIP, see main()
+#if defined(__WIIU__)
 static int s_moby_pass_mrp_mode = 0;  // orig: (host) RAC1_MOBY_PASS_MRP (moby_pass.h g_moby_pass_mrp: 1 on, 2 verify), see main()
+#endif
 static bool s_mrp_skip_flight = true;  // orig: (host) RAC1_MRP_SKIP_FLIGHT: the skip also in the loading screen's flight, see main()
 static unsigned s_mrp_skip_parts = 0xf;  // orig: (host) the skip's parts asked (RAC1_MRP_SKIP_PARTS); the flight's: the skinning's alone
 
@@ -449,12 +506,16 @@ void vsync_passed() {
     static float fpcm[800 * 2], fmulti[800 * 8];
     float* const fp = hp ? fpcm : nullptr;
     float* const fmp = hp && mp != nullptr ? fmulti : nullptr;
+#if defined(__WIIU__)
     if (g_audio_dump == nullptr && !hp && snd989_iop_state_only()) {  // (the mirror plays the sound: the game's IOP's state alone, no mix)
         snd989_iop_tick_state(800);
         std::memset(pcm, 0, sizeof(pcm));
     } else {
         snd989_iop_render(pcm, 800, mp, multi_ch, fp, fmp);
     }
+#else
+    snd989_iop_render(pcm, 800, mp, multi_ch, fp, fmp);
+#endif
     float movie_gl = 1.0f, movie_gr = 1.0f;
     snd989_movie_gain(movie_gl, movie_gr);  // (the IRX's volumes of the movie's voices, not unity)
 #ifdef RAC1_DEVTOOLS
@@ -512,12 +573,18 @@ KickedChain g_loop_kicked;
 // buffer's chain is then a frame never walked, and with no ranges for it the replica ran its garbage - VU1 programs that do not
 // exist ("no port for the microprogram"), the GS memory and the VU1 state written with garbage, or the game hung for good in the
 // particle program's endless loop on the chain worker (Aridia's arrival, with two or three game frames in its last host frames: #104).
+#if defined(__WIIU__)
 // (With the MRP-only moby pass, g_moby_pass_mrp, a moby's range is one NEXT over bytes nothing wrote, the uploads' one NEXT too:
 // the ranges hold while their first tags are those NEXTs - `tags`: the hash is of the ranges' first tags, not of the chain.)
 struct MobySkipsMemo {
     uint32_t start = 0, end = 0;
     uint64_t hash = 0;
     bool tags = false;
+#else
+struct MobySkipsMemo {
+    uint32_t start = 0, end = 0;
+    uint64_t hash = 0;
+#endif
     std::vector<rac1::gs::Gs::SkipRange> ranges;
 };
 MobySkipsMemo g_moby_skips_memo;
@@ -553,6 +620,7 @@ static uint64_t chain_bytes_hash(uint32_t a, uint32_t e) {
     }
     return h;
 }
+#if defined(__WIIU__)
 // orig: (host) the hash of the ranges' first tags (MobySkipsMemo::tags)
 static uint64_t chain_tags_hash(uint32_t start, uint32_t end, const std::vector<rac1::gs::Gs::SkipRange>& ranges) {
     uint64_t h = (1469598103934665603ull ^ start) * 1099511628211ull;
@@ -577,6 +645,15 @@ static void moby_skips_note(uint32_t start, uint32_t end, std::vector<rac1::gs::
                 for (uint32_t k = 0; k < m.part_count; ++k) b.mscals.push_back(sf.parts[m.part_first + k].mscal);
                 continue;
             }
+#else
+// orig: (host) the moby ranges the replica skips in the chain (start, end) of the game frame just updated (its MRP scene),
+// noted in g_moby_skips_memo; appended to `out` when given
+static void moby_skips_note(uint32_t start, uint32_t end, std::vector<rac1::gs::Gs::SkipRange>* out) {
+    const MrpFrame& sf = mrp_scene();
+    std::vector<rac1::gs::Gs::SkipRange> ranges;
+    for (const MrpMoby& m : sf.mobys)
+        if (m.chain_end > m.chain_begin) {
+#endif
             rac1::gs::Gs::SkipRange r;
             r.first = m.chain_begin;
             r.last = m.chain_end - 1;
@@ -593,6 +670,7 @@ static void moby_skips_note(uint32_t start, uint32_t end, std::vector<rac1::gs::
     }
     g_moby_skips_memo.start = start;
     g_moby_skips_memo.end = end;
+#if defined(__WIIU__)
     g_moby_skips_memo.tags = merge;
     g_moby_skips_memo.hash = merge ? chain_tags_hash(start, end, ranges) : chain_bytes_hash(start, end);
     if (out != nullptr) out->insert(out->end(), ranges.begin(), ranges.end());
@@ -629,6 +707,11 @@ static void gs_prims_dump(const std::vector<rac1::gs::Primitive>& prims, uint64_
         for (const rac1::gs::Vertex& v : p.v) std::printf(" (%.1f %.1f rgba %02x%02x%02x%02x uv %.1f %.1f)", v.x, v.y, v.r, v.g, v.b, v.a, v.u, v.v);
         std::printf("\n");
     }
+#else
+    g_moby_skips_memo.hash = chain_bytes_hash(start, end);
+    if (out != nullptr) out->insert(out->end(), ranges.begin(), ranges.end());
+    g_moby_skips_memo.ranges = std::move(ranges);
+#endif
 }
 // orig: (host) a game frame a host frame ran without drawing it: its moby skip ranges noted (the next frame may walk its chain)
 static void moby_skips_note_undrawn() {
@@ -665,8 +748,10 @@ static void ram_hash_frame(FILE* f, uint64_t frame) {
         for (int i = 0; i < 4096; i += 8) {
             uint64_t w;
             std::memcpy(&w, p + i, 8);
+#if defined(__WIIU__)
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
             w = w << 32 | w >> 32;  // (EE memory as host words: the doubleword's low word first, as the PS2 reads it)
+#endif
 #endif
             a = (a ^ w) * 0x100000001b3ull;
             a ^= a >> 29;
@@ -677,8 +762,10 @@ static void ram_hash_frame(FILE* f, uint64_t frame) {
     for (uint32_t pg = 0; pg < 8192; ++pg) h[pg] = hash_page(ram + static_cast<size_t>(pg) * 4096);
     const uint8_t* spr = static_cast<const uint8_t*>(ee_ram_ptr(0x70000000u));
     for (uint32_t pg = 0; pg < 4; ++pg) h[8192 + pg] = hash_page(spr + pg * 4096);
+#if defined(__WIIU__)
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     for (uint64_t& v : h) v = __builtin_bswap64(v);  // (the file little-endian, as the PC writes it: the runs compare)
+#endif
 #endif
     std::fwrite(h.data(), 8, h.size(), f);
     static const char* dump = std::getenv("RAC1_RAMDUMP");
@@ -1913,6 +2000,7 @@ bool level_host_load(int level) {
 // reads still happen at its load's steps, in its order; they find the disc's sectors in the host's cache.
 // orig: (host) a read ahead of the level's files
 void level_prefetch(int level) {
+#if defined(__WIIU__)
 #if !defined(__WIIU__)
     if (!disc_has_level(level)) return;
     LevelLoader::prefetch(level);
@@ -1932,6 +2020,22 @@ void level_prefetch(int level) {
     // (the Wii U: the modern renderer's world asset alone, read and derived on a core-0 thread while the loading screen or the
     // movies play - mrp_world_prefetch; the disc's files are left to the game's own reads, which the SD serves)
     mrp_world_prefetch(level);
+#endif
+#else
+    if (!disc_has_level(level)) return;
+    LevelLoader::prefetch(level);
+    // (the modern renderer's world asset and textures read and decoded on a worker too, while the loading screen or the story's
+    // movies play: else read on the main thread at the level's first frame, 80 ms with the file in the system's cache and 300 to
+    // 500 ms from the disk - the picture frozen at the level's start, the sound going on alone)
+    mrp_world_prefetch(level);
+    const uint32_t header_lba = lwu(0x0013a448 + static_cast<uint32_t>(level) * 8);  // (the table of contents, read at the start: toc_read)
+    if (header_lba == 0) return;
+    std::thread([header_lba] {
+        std::vector<uint8_t> h(5 * 2048);
+        if (!disc_read(header_lba, 5, h.data())) return;
+        auto word = [&h](uint32_t o) { uint32_t v = 0; std::memcpy(&v, &h[o], 4); return v; };
+        for (uint32_t o : {0x08u, 0x10u, 0x18u}) disc_will_need(word(o), word(o + 4));  // (0x13a4e8 the data, 0x13a4f0 / 0x13a4f8 the gameplay NTSC / PAL)
+    }).detach();
 #endif
 }
 
@@ -1956,7 +2060,9 @@ bool level_enter(bool files_read) {
         overlay_entry_start();
     }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
+#if defined(__WIIU__)
     level_started_hold_sound();
+#endif
     rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     return true;
 }
@@ -1968,6 +2074,7 @@ bool level_enter(bool files_read) {
 // relocated onto it, and starts it: the title, its main menu, a new game or a loaded one from
 // there as at the boot.
 // orig: (host) the base ELF's main loop between the overlay and the boot module read back
+#if defined(__WIIU__)
 // (RAC1_QUIT_ENDS=1: the Quit ends the host's main loop instead - the game's main returns, as at a frame limit. The Wii U's
 // default, wiiu_main.cpp read_settings: its title runs under 1 fps there, 2026-10-28)
 bool title_return() {
@@ -1975,6 +2082,9 @@ bool title_return() {
         std::printf("[orig] quit: the game ends (RAC1_QUIT_ENDS=1)\n");
         return false;
     }
+#else
+bool title_return() {
+#endif
     if (!front_image_load()) {
         std::fprintf(stderr, "rac1-native: cannot read the boot module from %s\n", disc_boot_elf_path().c_str());
         return false;
@@ -2982,6 +3092,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
                 if (md != 0 && md != 3 && frame % 20 == 0) held |= 0x0800;  // one frame a press, never in gameplay (the pause menu)
             } else if (md == 2 && frame < 1000 && frame % 20 < 4) {
                 held |= 0x0800;
+#if defined(__WIIU__)
             }
         }
         if (std::strcmp(sim, "explore") == 0) {  // testing (the levels' checks): out of gameplay Start every 20 frames as "shipskip";
@@ -2994,6 +3105,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
                 if (frame % 240 < 40) lx = 1.0f;
                 if (frame % 90 < 4) held |= 0x0040;
                 if (frame % 150 < 3) held |= 0x0080;
+#endif
             }
         }
         if (std::strcmp(sim, "animsheet") == 0) {  // testing: Start at 120; from 200 the hero's update off (the frame's
@@ -3336,12 +3448,16 @@ static char** g_argv = nullptr;
 static bool g_restart_after_exit = false;
 
 #if defined(__WIIU__)
+#if defined(__WIIU__)
 #define RAC1_WIIU_TRACE(s) std::fprintf(stderr, "[wiiu-trace] %s (%u MB in use)\n", s, rac1::host_mem_mb())  // (the Wii U's bring-up: where the start stops)
 #else
 #define RAC1_WIIU_TRACE(s) ((void)0)
 #endif
 int main(int argc, char** argv) {
     RAC1_WIIU_TRACE("main");
+#else
+int main(int argc, char** argv) {
+#endif
     g_argc = argc;  // (the restart: the game started again with these)
     g_argv = argv;
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
@@ -3363,7 +3479,9 @@ int main(int argc, char** argv) {
         }
     }
     rac1::ps2fpu::enter_ee_rounding();  // the EE's float rounding (toward zero) for everything the ports run
+#if defined(__WIIU__)
     RAC1_WIIU_TRACE("rounding");
+#endif
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     int level = std::getenv("RAC1_LEVEL") != nullptr ? std::atoi(std::getenv("RAC1_LEVEL")) : 0;  // testing: the level to start on
     bool level_asked = std::getenv("RAC1_LEVEL") != nullptr || std::getenv("RAC1_GOTO") != nullptr || std::getenv("RAC1_ARRIVE") != nullptr;
@@ -3387,7 +3505,9 @@ int main(int argc, char** argv) {
     rac1::mods_start(std::getenv("RAC1_HEADLESS") != nullptr);
     std::string disc_why;
     const bool have_disc = disc_ready(disc_why);
+#if defined(__WIIU__)
     RAC1_WIIU_TRACE(have_disc ? "disc found" : disc_why.c_str());
+#endif
     if (!have_disc || !std::filesystem::exists(disc_boot_elf_path()) || !disc_has_level(level)) {
         std::fprintf(stderr, "\nrac1-native: %s\n"
                              "Run the setup again from the repository's root, with your disc image:\n"
@@ -3396,6 +3516,7 @@ int main(int argc, char** argv) {
                      have_disc ? ("the game's data is missing (" + rac1::io::asset_root() + "/).").c_str() : disc_why.c_str());
         return 1;
     }
+#if defined(__WIIU__)
     // RAC1_NO_GRAPHICS=1: the game's update alone, no window, no GL / Vulkan context and nothing prepared or drawn, the
     // renderers' switches at the faithful path (the game's state is then that of RAC1_MRP=0 RAC1_WORLD_FAITHFUL=1); a
     // headless run. For machines with no renderer yet (the Wii U port, ports/wiiu) and to check such a build on the PC
@@ -3410,6 +3531,9 @@ int main(int argc, char** argv) {
     // takes the mobys from the MRP scene state, as the Wii U's will (its game state is then that of a run with the MRP)
     const bool no_graphics_skip = no_graphics && std::atoi(std::getenv("RAC1_NO_GRAPHICS")) == 2;
     const bool headless = no_graphics || std::getenv("RAC1_HEADLESS") != nullptr;
+#else
+    const bool headless = std::getenv("RAC1_HEADLESS") != nullptr;
+#endif
     // the edit mode (edit_mode.h): --edit [port], the engine's editor's view; off, nothing of it runs
     int edit_port = 0;
     const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
@@ -3441,16 +3565,21 @@ int main(int argc, char** argv) {
 
     // EE memory with the base ELF image; the level overlay's image (what the base ELF's loader
     // reads from the disc).
+#if defined(__WIIU__)
     RAC1_WIIU_TRACE("init_memory");
+#endif
     init_memory();
     rac1::session_start_tests();  // (testing: RAC1_SESSION_MEM, RAC1_SESSION_HEAP_TEST: game/enhance/session.h)
     rac1::mod_code_start();    // (the mods' plugins loaded: their errors in Options > Mods; none without a mod with code on)
     rac1::region_core_load();  // (another build's core, the PAL disc 2.00's: at the NTSC-U addresses the ports read; game/ovl/region_core.h)
+#if defined(__WIIU__)
     RAC1_WIIU_TRACE("memory");
+#endif
     g_ee_null_is_ram = true;
     g_view_from_game = true;
     g_legacy_host_writes = false;
 
+#if defined(__WIIU__)
     if (!no_graphics && !glfwInit()) { std::fprintf(stderr, "rac1-native: GLFW init failed\n"); return 1; }
     if (no_graphics) {  // (the frame profiler with no GPU to time: its timestamps' pool none, its stages the CPU's alone)
         static const rac1::prof::GpuApi k_no_gpu = {
@@ -3458,6 +3587,9 @@ int main(int argc, char** argv) {
             nullptr, [](rac1::prof::Resources*) {}, [](std::vector<rac1::prof::GlOwnerRow>*) {}};
         rac1::prof::set_gpu_api(&k_no_gpu);
     }
+#else
+    if (!glfwInit()) { std::fprintf(stderr, "rac1-native: GLFW init failed\n"); return 1; }
+#endif
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -3528,7 +3660,11 @@ int main(int argc, char** argv) {
     // RAC1_RENDERER=auto: the same path headless too, safety net included)
     const char* renderer_env = std::getenv("RAC1_RENDERER");
     const bool vk_auto = rac1::graphics_display().vulkan_auto;
+#if defined(__WIIU__)
     bool want_vk = !no_graphics && (rac1::graphics_display().vulkan || (vk_auto && !headless));
+#else
+    bool want_vk = rac1::graphics_display().vulkan || (vk_auto && !headless);
+#endif
     const bool vk_by_row = want_vk && (renderer_env == nullptr || vk_auto);
     rac1::RendererWhy renderer_why = rac1::RendererWhy::kNone;
     std::string renderer_text;
@@ -3594,7 +3730,11 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[renderer] OpenGL instead of Vulkan: %s\n", renderer_text.empty() ? "Vulkan could not start" : renderer_text.c_str());
     rac1::graphics_set_renderer_running(window != nullptr, renderer_why);
     if (window != nullptr) rac1::graphics_set_gpu_running(rac1::vk::device_name(), true);  // (OpenGL: below, once its context is up)
+#if defined(__WIIU__)
     const bool gl_host = !no_graphics && window == nullptr;  // (the OpenGL renderer: the default)
+#else
+    const bool gl_host = window == nullptr;  // (the OpenGL renderer: the default)
+#endif
     if (gl_host) {
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         if (window == nullptr) { std::fprintf(stderr, "rac1-native: no OpenGL 4.6 window\n"); return 1; }
@@ -3623,19 +3763,29 @@ int main(int argc, char** argv) {
         if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
     }
     sample_prof_start();  // (testing: RAC1_SAMPLE_PROF=<file>, see sample_prof.h)
+#if defined(__WIIU__)
     g_use_gpu_rendering = !no_graphics;
+#else
+    g_use_gpu_rendering = true;
+#endif
     particles_vu1_register();
     moby_vu0_register();  // the ported VU0 / VU1 programs, run when the game uploads their code
     moby_vu1_register();
     world_light_vu0_register();  // the world's static lighting VU0 set
     if (const char* wf = std::getenv("RAC1_WORLD_FAITHFUL"); wf != nullptr && std::atoi(wf) != 0) g_world_faithful = true;
+#if defined(__WIIU__)
     if (no_graphics) g_world_faithful = true;
+#endif
     // the whole Modern Rendering Pipeline, the default: the MRP mobys, world and sky with every
     // mip ("full texture"). RAC1_MRP=0 the faithful path (the reference); RAC1_WORLD_MRP / RAC1_MOBY_MRP, when set, decide for their part
     // (e.g. RAC1_MOBY_MRP=0: the MRP world and sky with the faithful mobys); RAC1_WORLD_FAITHFUL=1 / RAC1_MOBY_VU1 / RAC1_MOBY_GPU, when
     // set, turn their part's MRP off unless its own switch says otherwise
     const char* mrp_env = std::getenv("RAC1_MRP");
+#if defined(__WIIU__)
     const bool mrp_all = !no_graphics && (mrp_env == nullptr || std::atoi(mrp_env) != 0);
+#else
+    const bool mrp_all = mrp_env == nullptr || std::atoi(mrp_env) != 0;
+#endif
     auto mrp_part = [mrp_all](const char* name, bool other_chosen) {
         const char* v = std::getenv(name);
         return v != nullptr ? std::atoi(v) != 0 : (mrp_all && !other_chosen);
@@ -3683,6 +3833,7 @@ int main(int argc, char** argv) {
     }
 
     check_mrp_assets(g_moby_renderer == MobyRenderer::kMrp, g_world_mrp);
+#if defined(__WIIU__)
     // (testing) RAC1_MRP_ASSET_CHECK=<level>: that level's MRP asset files read by the format readers (no GPU: also with
     // RAC1_NO_GRAPHICS=1, and on the Wii U), one hashed line per file: the same on either byte order (mrp_asset_check.h)
     if (const char* lv = std::getenv("RAC1_MRP_ASSET_CHECK")) {
@@ -3690,6 +3841,7 @@ int main(int argc, char** argv) {
         const char* wr = std::getenv("RAC1_MRPW_DIR");
         mrp::asset_check(std::atoi(lv), mr != nullptr ? mr : "assets/generated/mrp/moby", wr != nullptr ? wr : "assets/generated/mrp/world");
     }
+#endif
     // the legacy host renderers' copy of a level, built only while one of them is in use (level_loader.h)
     g_legacy_level_needed = [] { return (!g_world_mrp && !g_world_faithful) || !g_moby_vu1_pass || g_moby_renderer == MobyRenderer::kGlb || g_title_scene_host; };
     static const bool s_moby_diff = std::getenv("RAC1_MOBY_DIFF") != nullptr;
@@ -3704,10 +3856,12 @@ int main(int argc, char** argv) {
         if (const char* mf = std::getenv("RAC1_MRP_SKIP_FLIGHT")) s_mrp_skip_flight = std::atoi(mf) != 0;
         s_mrp_skip_parts = g_moby_mrp_skip_parts;
         if (std::getenv("RAC1_MRP_DIFF") || std::getenv("RAC1_MRP_CHECK") || std::getenv("RAC1_MRP_SCENE_CHECK") || s_moby_diff) s_mrp_skip_mode = 0;
+#if defined(__WIIU__)
         // the MRP-only moby pass (moby_pass.h): RAC1_MOBY_PASS_MRP=1 (a Wii U default) / 0 (off, the default) / verify (the chain written
         // too, the parts given compared with the decoded ones)
         const char* mp = std::getenv("RAC1_MOBY_PASS_MRP");
         s_moby_pass_mrp_mode = mp == nullptr ? 0 : std::string(mp) == "verify" ? 2 : std::atoi(mp) != 0 ? 1 : 0;
+#endif
     }
     vu1::g_start_hook = [](vu1::Vu1& vu, uint32_t start, uint64_t hash, vu1::ProgramFn fn, const std::function<void(uint32_t)>& kick) -> bool {
         // the debug menu's layers on the VU emulation path (the MRP has its own): a hidden layer's program runs, its VU
@@ -3915,7 +4069,11 @@ int main(int argc, char** argv) {
     g_audio_dump_ch = advanced_audio_channels();
     ee_thread_set_vsync_hook(blocking_loop_vsync);  // (the vsync waits inside the game's code: the start's, a blocking loop's)
     // (on the game thread: by the main thread once its drawing is over - the frame's picture is in its GL / Vulkan context)
+#if defined(__WIIU__)
     if (!no_graphics) rac1::gs::set_store_image_hook([](uint32_t bp, uint32_t, uint32_t psm) { rac1::game_thread::on_main([&] { g_scene_pic.store(bp, psm); }); });
+#else
+    rac1::gs::set_store_image_hook([](uint32_t bp, uint32_t, uint32_t psm) { rac1::game_thread::on_main([&] { g_scene_pic.store(bp, psm); }); });
+#endif
     if (boot) {  // the boot module: its own image, the ports relocated onto it
         if (!front_image_load()) {
             std::fprintf(stderr, "rac1-native: cannot read the boot module from %s\n", disc_boot_elf_path().c_str());
@@ -3953,7 +4111,9 @@ int main(int argc, char** argv) {
                 std::printf("[camera] %u type %d (id %d) trigger %u prio %u pos %.1f %.1f %.1f\n", i, lh(c + 0x8c), lh(c + 0x86), lwu(c + 0x74), lbu(c + 0x7c), lwc1(c + 0x30), lwc1(c + 0x34), lwc1(c + 0x38));
         }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
+#if defined(__WIIU__)
     level_started_hold_sound();
+#endif
     rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     if (std::getenv("RAC1_MUSIC_ON") != nullptr) {  // testing: the music's pause lifted at once (0x265860), as a menu
         music_volumes_default();                      // closing or the end of a landing (0x290960) does
@@ -4071,6 +4231,7 @@ int main(int argc, char** argv) {
     int display_settle = 0;  // (frames after a change before the window's size is reported back: the window manager answers late)
     bool unlock_done = false;  // RAC1_UNLOCK_PLANETS done
     int hero_at_done = 0;  // RAC1_HERO_AT: the entries placed (several, '/'-separated, in order)
+#if defined(__WIIU__)
     // testing: RAC1_HERO_AT, between two game frames (the PC: the host frame's testing hooks; the Wii U: game_frames, its own
     // frame path not reaching those hooks)
     auto hero_at_step = [&]() {
@@ -4121,6 +4282,7 @@ int main(int argc, char** argv) {
             }
         }
     };
+#endif
     // (testing, RAC1_REALTIME) the game's speed over the run, 60 = real time
     const auto run_t0 = std::chrono::steady_clock::now();
     uint64_t run_host_frames = 0;
@@ -4133,11 +4295,19 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(run_host_frames), secs, static_cast<double>(frame) / secs,
                     static_cast<double>(run_host_frames) / secs);
     };
+#if defined(__WIIU__)
     while (running && (window == nullptr || !glfwWindowShouldClose(window))) {
         ++run_host_frames;
         rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         if (window != nullptr) glfwPollEvents();
+#else
+    while (running && !glfwWindowShouldClose(window)) {
+        ++run_host_frames;
+        rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
+        int prof_events = rac1::prof::begin(rac1::prof::kEvents);
+        glfwPollEvents();
+#endif
         {  // the GPU / Renderer rows' Restart now (or the debug menu's): the game closes as by the window's close and starts again
             static const long restart_test = std::getenv("RAC1_RESTART_TEST") != nullptr ? std::atol(std::getenv("RAC1_RESTART_TEST")) : -1;
             if (restart_test >= 0 && static_cast<long>(frame) == restart_test) rac1::graphics_request_restart();  // (testing: the restart path once, at that game frame)
@@ -4156,8 +4326,12 @@ int main(int argc, char** argv) {
         }
         if (rac1::exit_menu_take()) {  // the main menu's Exit confirmed: the window closed, as by the system (the loop ends after this frame)
             std::printf("[orig] Exit chosen in the main menu: the window closes\n");
+#if defined(__WIIU__)
             if (window != nullptr) glfwSetWindowShouldClose(window, GLFW_TRUE);
             else running = false;  // (no window: the Wii U)
+#else
+            glfwSetWindowShouldClose(window, GLFW_TRUE);
+#endif
         }
         if (!headless) {  // Options > Graphics: the window's settings changed there applied now; the window as it is reported
             const bool is_fs = glfwGetWindowMonitor(window) != nullptr;
@@ -4235,6 +4409,7 @@ int main(int argc, char** argv) {
             if (paused) dt::dev_settings().step_once = false;
 #endif
             iop_alone = !paused && speed == 1.0;
+#if defined(__WIIU__)
             // ((2026-10-31) RAC1_SCENE_NO_ALONE, default 1: in a scene played to the picture - a cutscene (game mode 2), a ship's
             // landing (game mode 6 but the level exit's flight) - the IOP's mirror does not play on alone while the game is late. A
             // stall there (the level's first frames, the load after a skipped movie) had the music and the dialogue run ahead of the
@@ -4250,6 +4425,7 @@ int main(int argc, char** argv) {
                 iop_alone = false;
                 --g_level_hold;
             }
+#endif
             host_paused = paused;
             if (paused) {
                 game_time = 0.0;
@@ -4267,6 +4443,7 @@ int main(int argc, char** argv) {
                 static uint64_t alone_seen = 0;
                 const uint64_t alone_now = audio_out_alone_total();
                 game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
+#if defined(__WIIU__)
                 {  // testing: RAC1_STALL_LOG: the frames the IOP's mirror played alone, and the game mode they were played in
                     static const double stall_log_ms = std::getenv("RAC1_STALL_LOG") != nullptr ? std::atof(std::getenv("RAC1_STALL_LOG")) : -1.0;
                     const bool stall_log = stall_log_ms >= 0.0;
@@ -4276,11 +4453,13 @@ int main(int argc, char** argv) {
                         std::printf("[stall] frame %llu: %llu frames played by the IOP alone, mode %d\n", static_cast<unsigned long long>(frame),
                                     static_cast<unsigned long long>(alone_now - alone_seen), lw(OV(0x0015f5c4)));
                 }
+#endif
                 alone_seen = alone_now;
                 // (the nearest whole number of game frames, the rest carried (-0.5 .. 0.5): host frames of 1/60 s give one
                 // game frame each even when their measured length jitters around it - the floor gave 0 then 2, a frame shown twice)
                 steps = static_cast<int>(std::floor(game_time + 0.5));
                 game_time -= steps;
+#if defined(__WIIU__)
                 steps = std::min(steps, movie_hw_is_open() ? 2 : 8);
                 // ((2026-11-04, testing / an option) RAC1_MAX_STEPS=<n>: at most n game frames a host frame, the time owed beyond them
                 // dropped - a scene too heavy for the host then runs slower, as the PS2 did, instead of catching up: the catch-up
@@ -4291,6 +4470,9 @@ int main(int argc, char** argv) {
                     steps = max_steps;
                     game_time = std::min(game_time, 0.0);
                 }
+#else
+                steps = std::min(steps, 8);
+#endif
             }
         }
         if (edit) {  // (the edit mode: the editor's requests answered, its clock decides this host frame's game frames)
@@ -4426,7 +4608,11 @@ int main(int argc, char** argv) {
                 }
                 render_view_projection_undo();  // (the game's own projection back before its update: its state is a 4:3 run's)
                 {  // the MRP skips what only the GS / VU1 path needs: asked
+#if defined(__WIIU__)
                    // before the update, for a frame the MRP will draw (not the title on the PC, the level exit, a movie, the debug diffs)
+#else
+                   // before the update, for a frame the MRP will draw (not the title, the level exit, a movie, the debug diffs)
+#endif
                     int mw0 = 0, mh0 = 0;
                     // (not on the Vendor's screens, game mode 5 once the picture is stored: their frames over it are drawn by the GS path;
                     // in the level exit only in the loading screen's flight, which the MRP draws: s_mrp_skip_flight)
@@ -4438,6 +4624,7 @@ int main(int argc, char** argv) {
                     const bool skip_exit = !exiting || (s_mrp_skip_flight && level_exit_loading_screen());
                     g_moby_mrp_skip_parts = exiting ? s_mrp_skip_parts & 9u : s_mrp_skip_parts;
 #if defined(__WIIU__)
+#if defined(__WIIU__)
                     const bool skip_boot = !boot_active() || boot_in_title();  // (the Wii U: the title screen's too, which the MRP draws)
 #else
                     const bool skip_boot = !boot_active();
@@ -4448,6 +4635,11 @@ int main(int argc, char** argv) {
                     // the MRP-only moby pass: with every skip on (the host's chain processing skipping the mobys' ranges)
                     g_moby_pass_mrp = s_moby_pass_mrp_mode != 0 && g_moby_mrp_skip && (g_moby_mrp_skip_parts & 0xf) == 0xf && !g_moby_mrp_skip_verify;
                     g_moby_pass_mrp_verify = g_moby_pass_mrp && s_moby_pass_mrp_mode == 2;
+#else
+                    g_moby_mrp_skip = s_mrp_skip_mode != 0 && mrp_moby_ready() && !boot_active() && skip_exit && movie_hw_shown(mw0, mh0) == nullptr &&
+                                      (lw(OV(0x0015f5c4)) != 5 || (lw(OV(0x001ca4c8)) == 0 && !ee_thread_suspended()));
+                    g_moby_mrp_skip_verify = g_moby_mrp_skip && s_mrp_skip_mode == 2;
+#endif
                     // the MRP's drop shadows: the shadow pass's data captured on a frame the MRP draws (whatever the skipping; the boot's title loop too)
                     g_split_shadows_on = mrp_moby_ready() && (!boot_active() || boot_in_title()) && !exiting && movie_hw_shown(mw0, mh0) == nullptr;
                     mrp_shadows_begin_frame(g_split_shadows_on);
@@ -4470,6 +4662,7 @@ int main(int argc, char** argv) {
                 g_moby_upload_chain_first = g_moby_upload_chain_last = 0;
                 rac1::mrpw::scene_begin_update();  // (the MRP world: the world passes' chain ranges of this update)
 #if defined(__WIIU__)
+#if defined(__WIIU__)
                 g_world_chain_forced = false;
 #else
                 g_world_chain_forced = boot_active() && !g_title_scene_host;  // (the title's passes keep their chain)
@@ -4491,6 +4684,9 @@ int main(int argc, char** argv) {
                         main_synced = true;
                     }
                 };
+#else
+                g_world_chain_forced = boot_active() && !g_title_scene_host;  // (the title's passes keep their chain)
+#endif
                 if (movie_at >= 0 && static_cast<long long>(game_frame) == movie_at && !exiting && !ee_thread_suspended() && !boot_active() && lw(OV(0x0015f5c4)) == 0) {
                     if (movie_at_help) movie_play(movie_at_n);
                     else movie_story_play(movie_at_n);
@@ -4509,7 +4705,9 @@ int main(int argc, char** argv) {
                     if (goto_level < 0) goto_frame = 0;
                 }
                 if (goto_level >= 0 && game_frame == goto_frame && !exiting && !ee_thread_suspended()) {
+#if defined(__WIIU__)
                     sync_main_for_transition();
+#endif
                     if (boot_active()) {  // the boot's title left for the level (the debug menu's skip)
                         boot_skip_to(goto_level);
                     } else if (movie_mode_stop()) {  // (a movie playing, game mode 1: ended first, the change at the next frame)
@@ -4542,6 +4740,7 @@ int main(int argc, char** argv) {
                 if (!ee_thread_suspended()) g_mode_at_update = boot_active() ? -100 : lw(OV(0x0015f5c4));
                 rac1::host_language::note(lwu(0x0015ed88));  // (a language chosen in the game: kept as the console's)
 #if defined(__WIIU__)
+#if defined(__WIIU__)
                 hero_at_step();  // (testing: its frame path does not reach the host frame's testing hooks)
                 // (the open engine's frame - a session's sections, portals, fades, unloads -, as the host frame's hooks run it below:
                 // that path not reached on the Wii U either)
@@ -4555,6 +4754,11 @@ int main(int argc, char** argv) {
                 ee_thread_run([&] {
                     if (exiting) {  // the level exit's loops (the loading screen, the load), then the new level
                         sync_main_for_transition();
+#else
+                const int prof_code = rac1::prof::begin(rac1::prof::kGameCode);
+                ee_thread_run([&] {
+                    if (exiting) {  // the level exit's loops (the loading screen, the load), then the new level
+#endif
                         static uint64_t flight_frames = 0, flight_first = 0;  // (the frames the loading screen's flight was drawn)
                         if (level_exit_loading_screen() && lw(OV(0x0015f5d8)) == 0 && flight_frames++ == 0) flight_first = frame;
                         if (level_exit_frame()) {
@@ -4566,7 +4770,9 @@ int main(int argc, char** argv) {
                             running = level_enter(level_exit_files_read());
                         }
                     } else if (boot_active() ? !boot_frame() : !overlay_frame()) {  // the main loop (or the boot's title loop) left (0x15f570): the level exit
+#if defined(__WIIU__)
                         sync_main_for_transition();
+#endif
                         switch (level_exit_start()) {
                             case LevelExit::Load:
                                 exiting = true;
@@ -4584,6 +4790,7 @@ int main(int argc, char** argv) {
                 });
                 rac1::prof::end(prof_code);
                 if (rac1::update_check::update_requested()) running = false;
+#if defined(__WIIU__)
     #ifdef RAC1_DEVTOOLS
                 if (!headless) {
                     dt::dev_menu_game_frame();
@@ -4596,6 +4803,17 @@ int main(int argc, char** argv) {
     #if defined(__WIIU__)
                 if (!exiting && !ee_thread_suspended() && !boot_active()) debug_menu_game_frame();
     #endif
+#else
+    #ifdef RAC1_DEVTOOLS
+                if (!headless) {
+                    dt::dev_menu_game_frame();
+                } else {
+                    dt::dev_kill_apply();
+                    dt::dev_hoverboard_apply();
+                    dt::dev_snap_test(game_frame);
+                }
+    #endif
+#endif
                 mrp_scene_end_frame();
                 const bool game_frame_ended = !ee_thread_suspended();
                 if (game_frame_ended && k + 1 < steps) moby_skips_note_undrawn();  // (a game frame not drawn: the next may walk its chain)
@@ -4671,6 +4889,7 @@ int main(int argc, char** argv) {
             }
             rac1::prof::end(prof_game);
         };
+#if defined(__WIIU__)
         // (testing, RAC1_NO_GRAPHICS_WALK=1: the no-graphics branch's walk below on any host, to try the Wii U's path on the PC)
         static const bool walk_test = std::getenv("RAC1_NO_GRAPHICS_WALK") != nullptr && std::atoi(std::getenv("RAC1_NO_GRAPHICS_WALK")) != 0;
         // ((2026-10-28) the Wii U's game thread, runtime/ee/game_thread.h; RAC1_WIIU_GAME_THREAD, on by default, =0 the host frame in series
@@ -5038,6 +5257,9 @@ int main(int argc, char** argv) {
             if (realtime_test && steps == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (ahead of the clock: no busy loop)
             continue;
         }
+#else
+        if (!overlap) game_frames();
+#endif
         // a host frame that ran no game frame (it came sooner than 1/60 s: a jitter in the host's timing, a faster display)
         // shows nothing new: not prepared nor drawn again (the picture on the screen stays), the host waits for the next game
         // frame instead. A frame prepared twice without the game's update between went wrong: the projection's widening
@@ -5235,7 +5457,11 @@ int main(int argc, char** argv) {
                     moby_skips_note(start, end, &skips);  // (noted for the next frame, which may walk this chain again)
                     if (std::getenv("RAC1_SKIP_DBG")) { std::fprintf(stderr, "[skipdbg] frame %llu chain %08x..%08x ranges:", static_cast<unsigned long long>(frame), start, end); for (auto& r : skips) { std::fprintf(stderr, " %08x-%08x(%zu:", r.first, r.last, r.mscals.size()); for (auto m : r.mscals) std::fprintf(stderr, "%x,", m); std::fprintf(stderr, ")"); } std::fprintf(stderr, "\n"); }
                 } else if (chain_runs && g_moby_skips_memo.start == start && g_moby_skips_memo.end == end && !g_moby_skips_memo.ranges.empty() &&
+#if defined(__WIIU__)
                            g_moby_skips_memo.hash == (g_moby_skips_memo.tags ? chain_tags_hash(start, end, g_moby_skips_memo.ranges) : chain_bytes_hash(start, end))) {
+#else
+                           g_moby_skips_memo.hash == chain_bytes_hash(start, end)) {
+#endif
                     // the chain of the frame before walked (kept at 0x1611c4; a fade's frame; a frame not drawn): the mobys whose
                     // skinning the MRP skipped have no vertex data in it (their NEXT parts' inline quads are the buffer's older bytes,
                     // which the VIF would take for codes: STMOD 1 with a stale ROW broke the particles' UNPACK, an endless VU1 loop),
@@ -5520,7 +5746,56 @@ int main(int argc, char** argv) {
                     std::printf("[equip] frame %llu item %u\n", static_cast<unsigned long long>(frame), it);
                 }
             }
+#if defined(__WIIU__)
             hero_at_step();
+#else
+            // testing: RAC1_HERO_AT=<class>@<frame>[,dx,dy,dz]: at that game frame, in game mode 0,
+            // the hero put by the game's own placement (0x216f90, as a respawn does) next to the first
+            // moby of that class (its position + the offset, default 3 0 1), facing it. Only a place:
+            // no flag of the story is touched (e.g. 834 = Veldin's ship on its pad, 531 = Ratchet's ship).
+            const char* ha = std::getenv("RAC1_HERO_AT");
+            for (int k = 0; ha != nullptr && k < hero_at_done; ++k) ha = std::strchr(ha, '/') != nullptr ? std::strchr(ha, '/') + 1 : nullptr;
+            if (ha != nullptr && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
+                int cls = 0;
+                unsigned long long hf = 0;
+                float off[3] = {3.0f, 0.0f, 1.0f};
+                float yaw = 1e9f;  // (an optional 6th value, the hero's yaw itself)
+                if (const int nf = std::sscanf(ha, "%d@%llu,%f,%f,%f,%f", &cls, &hf, &off[0], &off[1], &off[2], &yaw); nf >= 2 && frame >= hf) {
+                    // (class -1 = the offset is the position itself)
+                    // (class -2 = the level's ship *(0x13e030), spawned by the level's load past the placed mobys; without
+                    // an offset the hero is put at its hatch)
+                    for (uint32_t m = cls == -2 ? lwu(0x0013e030) : cls < 0 ? 0u : lwu(OV(0x0015ffd8)); cls < 0 || (m <= lwu(OV(0x0015ffe0)) && lbu(m + 0x20) != 0xff); m += 0x100) {  // (the spawned mobys too)
+                        if (cls == -2) {
+                            if (m == 0) break;
+                            cls = lh(m + 0xa6);
+                            if (nf == 2) {  // (no offset: the ship's hatch, the point its boarding prompt measures, 0x1bd880[variant] through its rotation)
+                                Vec4 h;
+                                mat3_transform(h, V(OV(0x001bd880) + static_cast<uint32_t>(lh(0x0013e056)) * 0x10), M(m + 0xc0));
+                                off[0] = h.x;
+                                off[1] = h.y;
+                                off[2] = h.z;
+                            }
+                        }
+                        else if (cls >= 0 && (lh(m + 0xa6) != cls || static_cast<int8_t>(lbu(m + 0x20)) < 0)) continue;
+                        const uint32_t buf = ee_stack_alloc(0x20);
+                        swc1(buf, (cls < 0 ? 0.0f : lwc1(m + 0x10)) + off[0]);
+                        swc1(buf + 4, (cls < 0 ? 0.0f : lwc1(m + 0x14)) + off[1]);
+                        swc1(buf + 8, (cls < 0 ? 0.0f : lwc1(m + 0x18)) + off[2]);
+                        swc1(buf + 0xc, 0.0f);
+                        sw(buf + 0x10, 0);
+                        sw(buf + 0x14, 0);
+                        swc1(buf + 0x18, yaw != 1e9f ? yaw : std::atan2(-off[1], -off[0]) + 1.5707963f);
+                        sw(buf + 0x1c, 0);
+                        rac1::hero_place(buf, buf + 0x10, -1, 1);
+                        ee_stack_free(0x20);
+                        std::printf("[orig] RAC1_HERO_AT: the hero placed at %.1f %.1f %.1f next to moby %08x of class %d at frame %llu\n", static_cast<float>(hero_view().pos.x), static_cast<float>(hero_view().pos.y), static_cast<float>(hero_view().pos.z), m, cls,
+                                    static_cast<unsigned long long>(frame));
+                        ++hero_at_done;
+                        break;
+                    }
+                }
+            }
+#endif
             // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
             if (!exiting && !ee_thread_suspended()) {
                 rac1::twin_frame(frame);
@@ -5776,7 +6051,9 @@ int main(int argc, char** argv) {
             {
                 rac1::gs::memory_join();  // (the frame's chain run on the worker thread)
                 rac1::gs::Gs& gs = rac1::gs::gs_global();
+#if defined(__WIIU__)
                 gs_prims_dump(gs.primitives(), game_frame);  // (testing)
+#endif
                 fprof.mark(4);
                 rac1::gs::Viewport& gv = fd.gv;
                 const bool has_dm = fd.has_dm;
@@ -6732,7 +7009,11 @@ int main(int argc, char** argv) {
     }
     rac1::rumble::shutdown();
     rac1::dualsense::input_close();
+#if defined(__WIIU__)
     if (window != nullptr) glfwDestroyWindow(window);
+#else
+    glfwDestroyWindow(window);
+#endif
     if (g_audio_dump != nullptr) std::fclose(g_audio_dump);
     // _Exit skips stdio cleanup. Keep the final partial buffer of page hashes.
     if (ramhash != nullptr && std::fclose(ramhash) != 0) std::perror("RAC1_RAMHASH");
@@ -6742,14 +7023,20 @@ int main(int argc, char** argv) {
     }
     audio_out_stop();
     snd989_iop_stop();
+#if defined(__WIIU__)
     if (!no_graphics) glfwTerminate();
+#else
+    glfwTerminate();
+#endif
     std::fflush(stdout);
     if (rac1::vuprof::enabled()) rac1::vuprof::report();  // (testing: RAC1_VU_PROF)
     rac1::vu0::fallback_report();  // (testing: RAC1_VU_FALLBACK)
     rac1::vu1::fallback_report();
+#if defined(__WIIU__)
     if (no_graphics_skip && s_mrp_skip_mode == 2)  // (the graphics path's own report is at its last frame)
         std::printf("[mrp-skip] verify: skipped skinning's next record equal %llu, different %llu\n", static_cast<unsigned long long>(g_moby_mrp_skip_next_ok),
                     static_cast<unsigned long long>(g_moby_mrp_skip_next_bad));
+#endif
     rac1::world_cull_check_report();  // (testing: RAC1_WORLD_CULL_FAST=2)
     rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)

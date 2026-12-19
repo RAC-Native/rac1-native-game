@@ -9,10 +9,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#if defined(__WIIU__)
 #include <cstring>
 #include <span>
 
 #include "io/host_endian.h"
+#else
+#include <span>
+#endif
 
 namespace rac1 {
 
@@ -164,6 +168,7 @@ static_assert(sizeof(EffectTextureRecord) == 16);
 
 #pragma pack(pop)
 
+#if defined(__WIIU__)
 // The records in the host's byte order (they are read as the PS2's bytes, from the file or from EE memory: io/host_endian.h)
 inline void le_fix(TableRef& r) { le_fix_words32(r); }
 inline void le_fix(FileSpan& r) { le_fix_words32(r); }
@@ -205,6 +210,7 @@ inline void le_fix(ShrubClassRecord& r) {
     std::memcpy(reinterpret_cast<unsigned char*>(&r) + offsetof(ShrubClassRecord, billboard), &b, sizeof b);
 }
 
+#endif
 // The level data file inside `file`: `file` itself, or, when `file` starts with the 48-byte
 // header of the extracted level files (assets/extracted/level_wads: first word 48, the level
 // data's sector and sector count at +0x10 / +0x14), the range that header names when it lies

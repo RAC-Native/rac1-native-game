@@ -212,6 +212,7 @@ glm::mat4 view_matrix_live() {
 }  // namespace
 
 // orig: (host) the projection scales of 0x001f7980's fov tangents
+#if defined(__WIIU__)
 namespace {
 float fov_scale_now();
 }  // namespace
@@ -221,6 +222,11 @@ float render_proj_x(float aspect, float fov) {
     if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / (t * g_view_draw_widen * fov_scale_now());
 #else
     if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / (t * g_view_draw_widen);  // widened in the game's own (render_view_projection) or by the host (the Wii U)
+#endif
+#else
+float render_proj_x(float aspect, float fov) {
+    const float t = g_draw_from_snapshot ? g_vs.tx : ee_read<float>(OV(0x0016caf0));
+    if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / t;  // widened in the game's own (render_view_projection)
 #endif
     return 1.0f / (aspect * std::tan(fov * 0.5f));
 }
@@ -260,8 +266,10 @@ bool gs_depth_live(double& a, double& b) {
 }  // namespace
 
 float g_view_widen = 1.0f;
+#if defined(__WIIU__)
 float g_view_draw_widen = 1.0f;
 bool g_view_draw_widen_mobys = true;
+#endif
 float g_view_fov_scale = 1.0f;
 
 float g_hud_aspect = 0.0f;
@@ -289,10 +297,17 @@ void hud_note_add(uint32_t first, uint32_t end, uint8_t side, int8_t slot) {
 }  // namespace
 
 // orig: (host) see render_view.h
+#if defined(__WIIU__)
 bool render_view_hud_wide() { return g_hud_aspect > 4.0f / 3.0f && std::max(g_view_widen, g_view_draw_widen) > 1.0f; }
 float render_view_hud_widen() {
     if (!render_view_hud_wide()) return 1.0f;
     const float widen = std::min(g_hud_aspect * 0.75f, std::max(g_view_widen, g_view_draw_widen));  // (the HUD's width over the 4:3 frame's)
+#else
+bool render_view_hud_wide() { return g_hud_aspect > 4.0f / 3.0f && g_view_widen > 1.0f; }
+float render_view_hud_widen() {
+    if (!render_view_hud_wide()) return 1.0f;
+    const float widen = std::min(g_hud_aspect * 0.75f, g_view_widen);  // (the HUD's width over the 4:3 frame's)
+#endif
     return widen > 1.0f ? widen : 1.0f;
 }
 float render_view_hud_shift(float fb_w) {

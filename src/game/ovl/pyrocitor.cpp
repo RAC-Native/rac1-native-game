@@ -24,7 +24,11 @@ namespace rac1 {
 
 namespace {
 constexpr uint32_t PAD = 0x0013c940;
+#if defined(__WIIU__)
 int16_t& h16(uint32_t a) { return ee_ref<int16_t>(a); }
+#else
+int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
+#endif
 }  // namespace
 
 // The UV offsets of every packet of the moby class `cls` moved by (`du`, `dv`) (a scrolling

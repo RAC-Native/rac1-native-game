@@ -3,7 +3,9 @@
 #include <any>
 #include <array>
 #include <host/level_slots.h>
+#if defined(__WIIU__)
 #include "io/host_endian.h"
+#endif
 
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
@@ -285,7 +287,9 @@ void music_set(int slot) {
             return;
         }
         std::memcpy(words, h.data() + 0x148, sizeof words);
+#if defined(__WIIU__)
         le_fix_elements(words);  // (the disc's: little-endian)
+#endif
     }
     for (uint32_t i = 0; i < WORDS; ++i) sw(MUSIC + i * 4, words[i]);
     std::printf("[levels] level slot %d's music: %s (sectors %#x, %#x)\n", slot,

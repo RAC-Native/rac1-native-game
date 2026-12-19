@@ -6,8 +6,10 @@
 #include <cstdint>
 
 #include <span>
+#if defined(__WIIU__)
 
 #include "io/host_endian.h"
+#endif
 
 namespace rac1 {
 
@@ -52,6 +54,7 @@ struct TextureHeader {
 };
 #pragma pack(pop)
 static_assert(sizeof(TextureHeader) == 12);
+#if defined(__WIIU__)
 inline void le_fix(TextureHeader& h) {
     RAC1_LE_FIX(h, palette_addr);
     RAC1_LE_FIX(h, width);
@@ -59,6 +62,7 @@ inline void le_fix(TextureHeader& h) {
     RAC1_LE_FIX(h, type);
     RAC1_LE_FIX(h, pad);
 }
+#endif
 
 class LevelLoader {
 public:

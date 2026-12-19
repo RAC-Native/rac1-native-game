@@ -7,7 +7,9 @@
 #include <game/enhance/mods_menu.h>
 #include <game/boot/title.h>
 
+#if defined(__WIIU__)
 #include <cstdlib>
+#endif
 #include <game/boot/title_menu.h>
 #include <game/boot/title_sky.h>
 #include <game/lib/libc.h>

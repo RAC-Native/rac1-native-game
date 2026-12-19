@@ -8,11 +8,17 @@
 
 #include <algorithm>
 #include <array>
+#if defined(__WIIU__)
 #include <cerrno>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#else
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#endif
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -188,6 +194,7 @@ void ovl_reloc_set_level(int level) {
     const std::string path = io::asset_path(level == OVL_FRONT ? std::string("generated/overlay_map/front_reloc.txt")
                                                                : "generated/overlay_map/level" + std::to_string(level) + ".txt");
     std::ifstream in(path);
+#if defined(__WIIU__)
     if (!in) {  // (no handle left - the Wii U's file system has few -: the disc's kept files closed and the open tried again)
         const int err = errno;
         disc_close_kept();
@@ -197,6 +204,10 @@ void ovl_reloc_set_level(int level) {
     }
     if (!in) {
         std::fprintf(stderr, "[ovl_reloc] %s missing (setup.sh): level %d kept on Veldin's addresses (%s)\n", path.c_str(), level, std::strerror(errno));
+#else
+    if (!in) {
+        std::fprintf(stderr, "[ovl_reloc] %s missing (setup.sh): level %d kept on Veldin's addresses\n", path.c_str(), level);
+#endif
         g_level = 0;
         g_identity = true;
         return;

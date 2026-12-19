@@ -201,7 +201,11 @@ uint32_t class437_find_target(uint32_t m, uint32_t from, uint32_t angles, float 
 
 // orig: L1:0x002e35a8 L2:0x002cc290 L4:0x002c74b0
 void class437_shoot(uint32_t m, uint32_t pv) {
+#if defined(__WIIU__)
     if (timer_tick_i16(ee_ref<int16_t>(pv + 0x4e)) == 0) return;
+#else
+    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x4e))) == 0) return;
+#endif
     const uint32_t sp = ee_stack_alloc(0xa0);
     const uint32_t from = sp, at = sp + 0x10, ahead = sp + 0x20;
     const uint32_t t = tunings();
@@ -500,7 +504,11 @@ void class437_update(uint32_t m) {
             return Exit::Out;
         }
         case 6: {  // (L2:0x002cd560) burrowing back: dust, spinning, fading; at the end its fall into its house (19)
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x4c)) != 0) {
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x4c))) != 0) {
+#endif
                 sb(m + 0x23, 0x80);
                 lq_sq(m + 0x10, pv + 0x30);
                 lq_sq(pv, pv + 0x30);

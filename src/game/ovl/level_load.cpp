@@ -108,8 +108,12 @@ uint32_t gameplay_load(int32_t level) {
         sw(0x0015ee50, s8);
     }
     // 0x118a80 (sceGsSyncPath) before and after: the GS, no memory effect
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
     lvd::registry_gameplay_bytes(static_cast<uint32_t>(wad_decompress(lwu(0x0015ee50), H)));  // (the registry's copy: level_registry.h)
+#else
+    wad_decompress(lwu(0x0015ee50), H);
+#endif
 #else
     wad_decompress(lwu(0x0015ee50), H);
 #endif

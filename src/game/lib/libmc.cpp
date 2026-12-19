@@ -176,16 +176,24 @@ void host_load(const fs::path& root) {
     std::error_code ec;
     std::vector<std::pair<std::string, Entry>> found;
     for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+#if defined(__WIIU__)
         const std::string rel = it->path().lexically_relative(root).generic_string();
         if (rel.empty() || rel == "." || rel.rfind("..", 0) == 0) continue;
         std::error_code item_ec;
         Entry e;
         e.dir = it->is_directory(item_ec);
         if (item_ec) continue;
+#else
+        const std::string rel = fs::relative(it->path(), root, ec).generic_string();
+        if (ec || rel.empty()) continue;
+        Entry e;
+        e.dir = it->is_directory(ec);
+#endif
         if (!e.dir && it->path().extension() == ".tmp") continue;  // (a write that never finished: host_write's temporary file)
         if (!e.dir) {
             std::ifstream f(it->path(), std::ios::binary);
             e.data.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+#if defined(__WIIU__)
 #if defined(__WIIU__)
             if (e.data.empty()) continue;
 #endif
@@ -198,6 +206,12 @@ void host_load(const fs::path& root) {
         } else {
             e.created = e.modified = std::time(nullptr);
         }
+#else
+        }
+        const auto t = fs::last_write_time(it->path(), ec);
+        const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+        e.created = e.modified = std::chrono::system_clock::to_time_t(sys);
+#endif
         found.emplace_back(rel, std::move(e));
     }
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -291,7 +305,11 @@ int32_t do_open(int32_t port, int32_t slot, const std::string& name, int32_t mod
         e.order = g_card.next_order++;
         e.created = e.modified = card_now();
         it = g_card.entries.emplace(p, e).first;
+#if defined(__WIIU__)
 #if !defined(__WIIU__)
+        host_write(p);
+#endif
+#else
         host_write(p);
 #endif
     } else if (it->second.dir) {

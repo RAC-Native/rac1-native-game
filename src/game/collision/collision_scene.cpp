@@ -2,7 +2,9 @@
 // list from EE memory, the kept parts, the switch and the check mode.
 #include <game/collision/collision_scene.h>
 
+#if defined(__WIIU__)
 #include <platform/per_thread.h>
+#endif
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
@@ -22,12 +24,23 @@ namespace {
 // a reader the bridge guard's census looks for), little-endian as the EE stores them.
 bool ram_ok(uint32_t a, uint64_t n) { return a >= 0x1000u && static_cast<uint64_t>(a) + n <= ee_ram_size(); }
 const uint8_t* ram(uint32_t a) { return ee_get_ram_base() + a; }
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
 // (a big-endian host keeps EE memory as native words, a byte at a ^ 3 and a halfword at a ^ 2: ee_memory.h; the accessors
 // find them there)
 uint8_t rd8(uint32_t a) { return ee_read<uint8_t>(a); }
 uint32_t rd16(uint32_t a) { return ee_read<uint16_t>(a); }
 uint32_t rd32(uint32_t a) { return ee_read<uint32_t>(a); }
+#else
+uint32_t rd16(uint32_t a) {
+    const uint8_t* p = ram(a);
+    return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8;
+}
+uint32_t rd32(uint32_t a) {
+    const uint8_t* p = ram(a);
+    return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16 | static_cast<uint32_t>(p[3]) << 24;
+}
+#endif
 #else
 uint32_t rd16(uint32_t a) {
     const uint8_t* p = ram(a);
@@ -212,8 +225,12 @@ std::shared_ptr<const CollMeshScene> CollMeshScene::parse(uint32_t list) {
         const uint32_t e = list + 0x10 + static_cast<uint32_t>(i) * 0x10;
         Chunk c{};
         for (uint32_t k = 0; k < 4; ++k) c.s[k] = static_cast<uint16_t>(rd16(e + k * 2));
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
         c.ntri = rd8(e + 8);
+#else
+        c.ntri = ram(e + 8)[0];
+#endif
 #else
         c.ntri = ram(e + 8)[0];
 #endif
@@ -294,6 +311,7 @@ struct Current {
     uint64_t gen = 0;
     std::shared_ptr<const S> s;
 };
+#if defined(__WIIU__)
 #if defined(__WIIU__)  // (no thread_local on the Wii U: src/platform/per_thread.h)
 platform::PerThread<Current<CollTreeScene>, 8> t_tree_per_thread;
 #define t_tree (t_tree_per_thread.get())
@@ -304,6 +322,10 @@ thread_local Current<CollTreeScene> t_tree;
 platform::PerThread<Current<CollMeshScene>, 8> t_mesh_per_thread;
 #define t_mesh (t_mesh_per_thread.get())
 #else
+thread_local Current<CollMeshScene> t_mesh;
+#endif
+#else
+thread_local Current<CollTreeScene> t_tree;
 thread_local Current<CollMeshScene> t_mesh;
 #endif
 

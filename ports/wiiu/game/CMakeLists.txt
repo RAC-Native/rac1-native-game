@@ -60,6 +60,8 @@ set(HOST_SRC
     ${ROOT}/src/host/sim_state.cpp
     ${ROOT}/src/host/edit_mode.cpp
     ${ROOT}/src/game/net/players.cpp
+    ${ROOT}/src/formats/mrp_asset_check.cpp     # (the Wii U's only: the MRP packs' check, and Novalis' water's fast path)
+    ${ROOT}/src/game/ovl/novalis_water_fast.cpp
     ${ROOT}/src/host/sim_autopilot.cpp
     ${ROOT}/src/host/update_check.cpp
     ${ROOT}/src/host/progress.cpp

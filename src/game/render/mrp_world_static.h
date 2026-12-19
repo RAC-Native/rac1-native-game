@@ -41,7 +41,9 @@ struct ResidentColours {
     std::vector<std::pair<uint32_t, uint32_t>> dirty;
     std::vector<uint32_t> dirty_words;
     bool all_dirty = true;  // (a new level: the whole table sent)
+#if defined(__WIIU__)
     uint32_t extra = 0;     // (the Wii U: the host's words past the level's - a level mod's host meshes' colours -, kept by the size check)
+#endif
     uint64_t updates = 0, instances_changed = 0, words_uploaded = 0;
     uint32_t shrub_first() const { return src.tie_count * kTieColours; }
     // the slot (index of the first u32) of the tie instance whose colours start at EE address `addr` (-1: not one)
@@ -52,6 +54,7 @@ struct ResidentColours {
 // orig: (host) after the game's update (its state frozen; any thread): the mirror compared with EE memory, the changed instances
 // copied and queued for upload (a new source: everything)
 void resident_colours_update(ResidentColours& rc, const ColourSource& src);
+#if defined(__WIIU__)
 // orig: (host) the Wii U port (2026-10-28): an instance a skipped pass's relighting relit (overlay_entry.cpp world_relight; game
 // thread), noted for resident_colours_update_touched - the Wii U compares the whole table only every RAC1_WIIU_COLOUR_EVERY frames
 // (`shrub`: a shrub's index, else a tie's). Past 4096 notes between two updates the next one compares the whole table.
@@ -70,6 +73,7 @@ void relight_visible_mark(int kind, uint32_t index);
 int relight_visible(int kind, uint32_t index);
 // (2026-11-01) the kind's drawn indices in increasing order (each once), or nullptr when it has no marks (all visible)
 const std::vector<uint32_t>* relight_visible_list(int kind);
+#endif
 
 // ---- Stage 2: the ties and shrubs at LOD > 0 / widened, without the passes' shadow runs ---------------------------------------
 //

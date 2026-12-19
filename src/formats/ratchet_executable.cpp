@@ -1,6 +1,8 @@
 #include <formats/ratchet_executable.h>
+#if defined(__WIIU__)
 
 #include "io/host_endian.h"
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -58,7 +60,9 @@ RatchetExecutable parse_ratchet_executable(std::span<const std::byte> data) {
         const int index = static_cast<int>(exe.sections.size());
         OverlayBlockHeader hdr;
         std::memcpy(&hdr, data.data() + pos, sizeof(hdr));
+#if defined(__WIIU__)
         le_fix_words32(hdr);  // (the PS2's bytes: io/host_endian.h)
+#endif
 
         if (index == 0) {
             exe.entry_point = hdr.entry;

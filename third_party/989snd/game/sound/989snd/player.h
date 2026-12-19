@@ -111,6 +111,7 @@ class Player {
   // high-precision mix, stereo / `channels` floats per frame (Synth::Tick)
   void Tick(s16Output* stream, int samples, s16* multi = nullptr, int channels = 2, float* hp = nullptr,
             float* hpMulti = nullptr);
+#if defined(__WIIU__)
   // rac1 (host): Tick without the output (RAC1_IOP_STATE_ONLY, Synth::TickState): the handlers ticked at the same
   // samples, the voices' state between them
   void TickState(int samples);
@@ -128,6 +129,11 @@ class Player {
   };
   RecursiveMutex mTickLock;
 #else
+  std::recursive_mutex mTickLock;  // TODO does not need to recursive with some light restructuring
+#endif
+#else
+
+ private:
   std::recursive_mutex mTickLock;  // TODO does not need to recursive with some light restructuring
 #endif
   IdAllocator mHandleAllocator;

@@ -452,6 +452,7 @@ s16Output Synth::Tick(s16* multi, int channels, float* hp, float* hpMulti) {
   return out;
 }
 
+#if defined(__WIIU__)
 // orig: (host) Tick's state for `samples` samples, voice by voice (they are independent without the mix): a voice dead at
 // the start of one of them dropped (Tick's remove_if at that sample), one that dies at the last kept until the next
 // call, as Tick keeps it until its next sample. The reverb's delay line and the master / reverb volumes' ramps are not
@@ -460,6 +461,7 @@ void Synth::TickState(int samples) {
   mVoices.remove_if([samples](std::shared_ptr<Voice>& v) { return !v->RunState(samples); });
 }
 
+#endif
 void Synth::DropVoices() {
   mVoices.clear();
   mSlots.fill({});

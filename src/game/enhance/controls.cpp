@@ -54,11 +54,16 @@ constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
 constexpr uint32_t PAD = 0x0013c940;          // g_pad_state (+0x1c4 the buttons pressed this frame)
 
+#if defined(__WIIU__)
 // The page's rows: the device, the controller, the host's 17 remap rows and the chat's key, then five settings (the Wii U:
 // the GamePad alone, no device, controller or mouse rows)
 #if defined(__WIIU__)
 enum : int { R_FIRST_CONTROL = 0, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_RESET, ROW_COUNT, R_DEVICE = -1, R_MOUSE_MODE = -2, R_SENS = -3, R_AIM_SENS = -4, R_CONTROLLER = -5 };
 #else
+enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_RESET, ROW_COUNT };
+#endif
+#else
+// The page's rows: the device, the host's 17 remap rows and the chat's key, then five settings
 enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_RESET, ROW_COUNT };
 #endif
 constexpr int C_FIRST_GROUP = 12, C_LAST_GROUP = 14;  // the remap rows of four (the D-pad, the sticks)
@@ -516,8 +521,14 @@ uint32_t controls_text(int32_t id) {
     uint32_t at = STRINGS;
     for (int i = 0; i < kind; ++i) at += STRING_SIZE[i] * (i >= 2 && i <= 3 ? VISIBLE : 1);
     at += STRING_SIZE[kind] * static_cast<uint32_t>(slot);
+#if defined(__WIIU__)
     ee_zero(at, STRING_SIZE[kind]);
     ee_copy_in(at, s.c_str(), std::min<size_t>(s.size(), STRING_SIZE[kind] - 1));
+#else
+    char* p = static_cast<char*>(ee_ram_ptr(at));
+    std::strncpy(p, s.c_str(), STRING_SIZE[kind] - 1);
+    p[STRING_SIZE[kind] - 1] = 0;
+#endif
     return at;
 }
 

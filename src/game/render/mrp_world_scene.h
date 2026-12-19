@@ -30,6 +30,7 @@
 
 namespace rac1::mrpw {
 
+#if defined(__WIIU__)
 // What the CPU reference keeps of a packet (the GPU path's packets have none): the kicked packet and the program's screen formula
 // as linear in hp (for a vertex behind the camera): X w = hp.x k scale.x + offset.x hp.w, k = 1 or (scr_k) the vertex's STQ q x hp.w
 // (tfrag: C0.x; shrub B: h; tie B: q)
@@ -67,12 +68,24 @@ private:
 // A GIF packet a world program kicks, as the CPU reference makes it (Kicked::hp: the positions before the projection; cpu.view()).
 struct ScenePacket {
     PacketCpuBox cpu;
+#else
+// A GIF packet a world program kicks, as the CPU reference makes it (Kicked::hp: the positions before the projection).
+struct ScenePacket {
+    Kicked k;
+#endif
     Program prog = Program::None;
     uint16_t start = 0;
     uint32_t seq = 0;    // the draw start it belongs to (in the frame's order)
     int32_t view = -1;   // SceneFrame::views: the matrix from hp to the world (homogeneous)
     int32_t table = 0;   // the texture table its CLAMP's texture index names: 0 tfrag, 1 tie, 2 shrub
     bool state = false;  // a tie A alpha-test state packet (A+D only)
+#if defined(__WIIU__)
+#else
+    // the program's screen formula as linear in hp (for a vertex behind the camera): X w = hp.x k scale.x + offset.x hp.w, k = 1
+    // or (scr_k) the vertex's STQ q x hp.w (tfrag: C0.x; shrub B: h; tie B: q)
+    float scr_scale[3] = {1, 1, 1}, scr_off[3] = {0, 0, 0};
+    uint8_t scr_k = 0;
+#endif
     // the GPU path (tie A; shrub A but the packets whose colours read the output buffers): `k` left empty (unless the check asked
     // for the kicks), the asset packet, the instance (SceneFrame::insts), its texture prims' A+D qwords as VU1 memory holds them
     // (SceneFrame::tex: 5 per tie slot, 4 per shrub prim)
@@ -443,6 +456,7 @@ struct SceneAddrs {
 SceneAddrs scene_addrs();
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, const SceneAddrs& ad);
 bool scene_build(const WorldIndex& idx, const SceneInput& in, SceneFrame& out, bool reset, bool kicks);
+#if defined(__WIIU__)
 // orig: (host) the frame's scene without the walker (the Wii U's MRP-lite: the world VU1 programs are not in its build): the host's
 // ties / shrubs of `sf` as the GPU path's packets (as the walk emits them at its passes' ends, emit_static), in the view of the
 // projection A `a` (0x166d00) and the camera; the walker's VU state those packets take - the tie A alpha-test state packet, the shrub
@@ -456,6 +470,7 @@ bool scene_from_static(const StaticFrame& sf, const StaticLevel& sl, const std::
 // the end of the tfrag range: 5..8 (R0, R1, R2, T) and 0x290..0x29d -, read from where the chain takes them (game thread, after the
 // update: EE memory). false: not found (no tfrag pass this frame)
 bool tfrag_pass_vu(std::array<float, 16>& view, std::array<uint32_t, 4 * 14>& consts);
+#endif
 // orig: (host) the build's EE reads the capture did not have (0: the walk and the capture agree)
 uint64_t scene_capture_misses();
 

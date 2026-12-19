@@ -1,4 +1,6 @@
+#if defined(__WIIU__)
 #include "io/host_endian.h"
+#endif
 #include <formats/scene_wad.h>
 #include <array>
 #include <io/byte_reader.h>
@@ -54,7 +56,12 @@ bool decompress_wad(std::span<const std::byte> src, std::vector<std::uint8_t>& d
     if (src.size() < 16) return false;
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(src.data());
     if (bytes[0] != 'W' || bytes[1] != 'A' || bytes[2] != 'D') return false;
+#if defined(__WIIU__)
     const std::uint32_t total = le32(bytes + 3);
+#else
+    std::uint32_t total;
+    std::memcpy(&total, bytes + 3, 4);
+#endif
     if (total > src.size()) return false;
 
     LzInput in(bytes + 16, bytes + total);

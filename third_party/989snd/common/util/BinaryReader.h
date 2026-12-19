@@ -8,11 +8,14 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#if defined(__WIIU__)
 #include <type_traits>
+#endif
 #include <vector>
 
 #include "common/common_types.h"
 #include "common/util/Assert.h"
+#if defined(__WIIU__)
 
 // rac1 (the Wii U port, a big-endian host): the files are little-endian. A number read whole is put in the host's order;
 // a record is too through its bin_le_record(T&) (found by ADL; a record of bytes alone has none and stays as read).
@@ -37,6 +40,7 @@ template <typename T, size_t N>
 inline void bin_le_swap(T (&a)[N]) {
   for (T& v : a) bin_le_swap(v);
 }
+#endif
 
 class BinaryReader {
  public:
@@ -48,11 +52,13 @@ class BinaryReader {
     T obj;
     memcpy(&obj, m_span.data() + m_seek, sizeof(T));
     m_seek += sizeof(T);
+#if defined(__WIIU__)
     if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
       bin_le_swap(obj);
     } else if constexpr (requires { bin_le_record(obj); }) {
       bin_le_record(obj);
     }
+#endif
     return obj;
   }
 

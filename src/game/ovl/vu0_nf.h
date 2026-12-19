@@ -29,6 +29,7 @@ inline const bool g_on = [] {
 }();
 // orig: (helper) the flagged form wanted: the switch off, or the destination vf0 (an op kept for its flags)
 [[gnu::always_inline]] inline bool flagged(const Vf& d) { return !g_on || &d == vu0m::vf(); }
+#if defined(__WIIU__)
 }  // namespace detail
 
 #if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
@@ -230,6 +231,128 @@ RAC1_HOT_INLINE void msubav(Vf& a, Vf& b, int m) {
 
 #endif  // __WIIU__
 
+#else
+// orig: (helper) an op's lanes (vu0_regs.h's raw::value: the raw form, or the operands clamped, the op, the result clamped) into
+// the masked lanes of `d`; x, y and c (ACC, for VMADD / VMSUB) the operands' lanes as the registers hold them
+template <int K>
+[[gnu::always_inline]] inline void put(Vf& d, __m128i x, __m128i y, __m128i c, int m) { vu0m::st4_m(d, vu0m::raw::value<K>(x, y, c, m), m); }
+using vu0m::raw::bcr;
+using vu0m::raw::none;
+}  // namespace detail
+
+// (with RAC1_INLINE_HELPERS: the ops inline, their flagged form - the switch off, or an op into vf0 - a call out of line)
+#if defined(RAC1_INLINE_HELPERS) && RAC1_INLINE_HELPERS
+namespace detail {
+RAC1_COLD_PATH inline void flagged_add(Vf& d, Vf& a, Vf& b, int m) { vu0m::add(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_sub(Vf& d, Vf& a, Vf& b, int m) { vu0m::sub(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_mul(Vf& d, Vf& a, Vf& b, int m) { vu0m::mul(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_addbc(Vf& d, Vf& a, float b, int m) { vu0m::addbc(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_subbc(Vf& d, Vf& a, float b, int m) { vu0m::subbc(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_mulbc(Vf& d, Vf& a, float b, int m) { vu0m::mulbc(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_maddbc(Vf& d, Vf& a, float b, int m) { vu0m::maddbc(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_msubbc(Vf& d, Vf& a, float b, int m) { vu0m::msubbc(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_maddv(Vf& d, Vf& a, Vf& b, int m) { vu0m::maddv(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_msubv(Vf& d, Vf& a, Vf& b, int m) { vu0m::msubv(d, a, b, m); }
+RAC1_COLD_PATH inline void flagged_addabc(Vf& a, float b, int m) { vu0m::addabc(a, b, m); }
+RAC1_COLD_PATH inline void flagged_subabc(Vf& a, float b, int m) { vu0m::subabc(a, b, m); }
+RAC1_COLD_PATH inline void flagged_mulabc(Vf& a, float b, int m) { vu0m::mulabc(a, b, m); }
+RAC1_COLD_PATH inline void flagged_maddabc(Vf& a, float b, int m) { vu0m::maddabc(a, b, m); }
+RAC1_COLD_PATH inline void flagged_msubabc(Vf& a, float b, int m) { vu0m::msubabc(a, b, m); }
+RAC1_COLD_PATH inline void flagged_addav(Vf& a, Vf& b, int m) { vu0m::addav(a, b, m); }
+RAC1_COLD_PATH inline void flagged_subav(Vf& a, Vf& b, int m) { vu0m::subav(a, b, m); }
+RAC1_COLD_PATH inline void flagged_mulav(Vf& a, Vf& b, int m) { vu0m::mulav(a, b, m); }
+RAC1_COLD_PATH inline void flagged_maddav(Vf& a, Vf& b, int m) { vu0m::maddav(a, b, m); }
+RAC1_COLD_PATH inline void flagged_msubav(Vf& a, Vf& b, int m) { vu0m::msubav(a, b, m); }
+}  // namespace detail
+#define RAC1_NF_FLAGGED(fn) detail::flagged_##fn
+#else
+#define RAC1_NF_FLAGGED(fn) vu0m::fn
+#endif
+
+// orig: (helper) VADD / VSUB / VMUL and their broadcast forms, VMADD / VMSUB (broadcast, vector), the ACC forms: vu0_regs.h's
+// without the flags (to vf0, or switched off: vu0_regs.h's own)
+RAC1_HOT_INLINE void add(Vf& d, Vf& a, Vf& b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(add)(d, a, b, m);
+    detail::put<vu0m::raw::kAdd>(d, ld4(a), ld4(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void sub(Vf& d, Vf& a, Vf& b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(sub)(d, a, b, m);
+    detail::put<vu0m::raw::kSub>(d, ld4(a), ld4(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void mul(Vf& d, Vf& a, Vf& b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(mul)(d, a, b, m);
+    detail::put<vu0m::raw::kMul>(d, ld4(a), ld4(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void addbc(Vf& d, Vf& a, float b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(addbc)(d, a, b, m);
+    detail::put<vu0m::raw::kAdd>(d, ld4(a), detail::bcr(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void subbc(Vf& d, Vf& a, float b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(subbc)(d, a, b, m);
+    detail::put<vu0m::raw::kSub>(d, ld4(a), detail::bcr(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void mulbc(Vf& d, Vf& a, float b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(mulbc)(d, a, b, m);
+    detail::put<vu0m::raw::kMul>(d, ld4(a), detail::bcr(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void maddbc(Vf& d, Vf& a, float b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(maddbc)(d, a, b, m);
+    detail::put<vu0m::raw::kMadd>(d, ld4(a), detail::bcr(b), ld4(acc()), m);
+}
+RAC1_HOT_INLINE void msubbc(Vf& d, Vf& a, float b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(msubbc)(d, a, b, m);
+    detail::put<vu0m::raw::kMsub>(d, ld4(a), detail::bcr(b), ld4(acc()), m);
+}
+RAC1_HOT_INLINE void maddv(Vf& d, Vf& a, Vf& b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(maddv)(d, a, b, m);
+    detail::put<vu0m::raw::kMadd>(d, ld4(a), ld4(b), ld4(acc()), m);
+}
+RAC1_HOT_INLINE void msubv(Vf& d, Vf& a, Vf& b, int m) {
+    if (detail::flagged(d)) return RAC1_NF_FLAGGED(msubv)(d, a, b, m);
+    detail::put<vu0m::raw::kMsub>(d, ld4(a), ld4(b), ld4(acc()), m);
+}
+RAC1_HOT_INLINE void addabc(Vf& a, float b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(addabc)(a, b, m);
+    detail::put<vu0m::raw::kAdd>(acc(), ld4(a), detail::bcr(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void subabc(Vf& a, float b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(subabc)(a, b, m);
+    detail::put<vu0m::raw::kSub>(acc(), ld4(a), detail::bcr(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void mulabc(Vf& a, float b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(mulabc)(a, b, m);
+    detail::put<vu0m::raw::kMul>(acc(), ld4(a), detail::bcr(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void maddabc(Vf& a, float b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(maddabc)(a, b, m);
+    detail::put<vu0m::raw::kMadd>(acc(), ld4(a), detail::bcr(b), ld4(acc()), m);
+}
+RAC1_HOT_INLINE void msubabc(Vf& a, float b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(msubabc)(a, b, m);
+    detail::put<vu0m::raw::kMsub>(acc(), ld4(a), detail::bcr(b), ld4(acc()), m);
+}
+RAC1_HOT_INLINE void addav(Vf& a, Vf& b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(addav)(a, b, m);
+    detail::put<vu0m::raw::kAdd>(acc(), ld4(a), ld4(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void subav(Vf& a, Vf& b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(subav)(a, b, m);
+    detail::put<vu0m::raw::kSub>(acc(), ld4(a), ld4(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void mulav(Vf& a, Vf& b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(mulav)(a, b, m);
+    detail::put<vu0m::raw::kMul>(acc(), ld4(a), ld4(b), detail::none(), m);
+}
+RAC1_HOT_INLINE void maddav(Vf& a, Vf& b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(maddav)(a, b, m);
+    detail::put<vu0m::raw::kMadd>(acc(), ld4(a), ld4(b), ld4(acc()), m);
+}
+RAC1_HOT_INLINE void msubav(Vf& a, Vf& b, int m) {
+    if (!detail::g_on) return RAC1_NF_FLAGGED(msubav)(a, b, m);
+    detail::put<vu0m::raw::kMsub>(acc(), ld4(a), ld4(b), ld4(acc()), m);
+}
+
+#endif
 }  // namespace rac1::vu0nf
 
 #endif

@@ -223,6 +223,7 @@ struct VuT {
     [[gnu::always_inline]] float lane(int r, int i) const { return vf[r].v[i]; }
 
 private:
+#if defined(__WIIU__)
 #if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
     enum { kAdd, kSub, kMul, kMadd };
     // orig: (host) the op on the masked lanes of `d`: `bv` the second operand's lanes or `bs` a broadcast; kMadd: ACC + the product
@@ -245,6 +246,7 @@ private:
 #endif
     [[gnu::always_inline]] __m128i op(int a) const { return vu0m::cop4(vu0m::ld4(vf[a])); }
     [[gnu::always_inline]] __m128i opacc() const { return vu0m::cop4(vu0m::ld4(acc)); }
+#endif
     [[gnu::always_inline]] __m128i ld(int a) const { return vu0m::ld4(vf[a]); }
     [[gnu::always_inline]] __m128i ldacc() const { return vu0m::ld4(acc); }
     // one FMAC op on the lanes x, y (c: ACC's) as the copy holds them, into the lanes `m` of vf[d] (finacc: of ACC). The raw

@@ -12,7 +12,9 @@
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_moby_renderer.h>
+#if defined(__WIIU__)
 #include <game/render/mrp_world_backend.inc>
+#endif
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_world_renderer.h>
@@ -38,7 +40,9 @@
 #include <array>
 #include <map>
 #include <mutex>
+#if defined(__WIIU__)
 #include <new>
+#endif
 #include <set>
 #include <chrono>
 #include <cmath>
@@ -1353,7 +1357,9 @@ uint32_t tex_average(const gs::TexImage& t, bool alpha) {
 // the host's map of the GS's Z onto the depth buffer (render_gs_depth: window depth = a + b Z), for the surfaces' depth
 bool g_v7_depth = false;
 double g_v7_da = 0.0, g_v7_db = 0.0;
+#if defined(__WIIU__)
 void wiiu_vu7_check(const MrpChainFrame& gs);
+#endif
 bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
     const auto& bs = gs.vu7_batches;
     if (p.fx_id >= bs.size()) return false;
@@ -1677,6 +1683,7 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
     // the water, the near sea white with the original lighting, dark with the modern one, the posts under it gone, every few frames.
     // Such a triangle is cut at the view's near plane here (emit) and drawn with the view's own depth (in front of the eye the two
     // depths are the same map)
+#if defined(__WIIU__)
 #if defined(__WIIU__)  // (thread_local is defined away there: a bare one would be a local of each call)
     static platform::PerThread<std::vector<uint8_t>> gs_z_per_thread;
     std::vector<uint8_t>& gs_z = gs_z_per_thread.get();
@@ -1693,6 +1700,12 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         static platform::PerThread<std::vector<uint8_t>> zbad_per_thread;
         std::vector<uint8_t>& zbad = zbad_per_thread.get();
 #else
+        thread_local std::vector<uint8_t> flags, behind, zbad;
+#endif
+#else
+    thread_local std::vector<uint8_t> gs_z;
+    gs_z.assign(tris.size(), 1);
+    {
         thread_local std::vector<uint8_t> flags, behind, zbad;
 #endif
         flags.assign(b.n, 0);
@@ -2283,8 +2296,10 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         }
         g_p7.cur = FxSurfacePick{};
     }
+#if defined(__WIIU__)
     static const bool wiiu_check = std::getenv("RAC1_MRP_FX_WIIU_CHECK") != nullptr;  // (testing: see wiiu_vu7_check)
     if (wiiu_check && from == 0 && g_pass == 0) wiiu_vu7_check(gs);
+#endif
     g_v.clear();
     g_batches.clear();
     g_steps.clear();
@@ -2840,6 +2855,7 @@ void mrp_fx_report() {
     }
 }
 
+#if defined(__WIIU__)
 namespace {
 uint64_t g_wiiu_fx_serial = 0;
 // ((2026-10-31) RAC1_WIIU_FX_DIRECT, on by default on the Wii U: the GPU reads the effects' vertices where the prepare writes them - no copy
@@ -3233,5 +3249,6 @@ bool mrp_fx_wiiu_view(MrpFxWiiuView& out) {
     return !g_wiiu_fx_verts.empty() && !g_wiiu_fx_batches.empty();
 }
 
+#endif
 }  // namespace rac1
 

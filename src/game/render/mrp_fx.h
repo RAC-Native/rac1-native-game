@@ -144,6 +144,7 @@ FxSurfacePick mrp_fx_surface_pick_result();
 // orig: (host) the program 7 surfaces the level has drawn since it started (class, texture), for the debug menu's Textures tab
 std::vector<std::pair<int, int>> mrp_fx_surfaces_seen();
 
+#if defined(__WIIU__)
 struct MrpFxWiiuBatch {
     uint64_t prim = 0, test = 0, alpha = 0, zbuf = 0;
     uint32_t fogcol = 0, pass2 = 0, sampler = 0, ztst = 2;
@@ -164,6 +165,7 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt = nullptr
 // orig: (host) reads the latest prepared Wii U GX2 effects snapshot
 bool mrp_fx_wiiu_view(MrpFxWiiuView& out);
 
+#endif
 }  // namespace rac1
 
 #endif

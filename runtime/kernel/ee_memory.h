@@ -4,6 +4,7 @@
 
 #include <runtime/kernel/hot_inline.h>  // (RAC1_HOT_INLINE for rac1's code that reaches it through this header)
 #include <rac/ps2/ee_memory.h>
+#if defined(__WIIU__)
 
 // (the Wii U port's names for the engine's big-endian layer, RAC_KNOB_EE_WORDS_BE: ports/wiiu/ENGINE_PLAN.md)
 #if defined(RAC_PS2_EE_WORDS_BE) && RAC_PS2_EE_WORDS_BE
@@ -15,3 +16,4 @@
 namespace rac1 {
 RAC1_EE_WORDS_ONLY(Vec4);  // (a VF register's four floats: laid out as EE memory)
 }  // namespace rac1
+#endif

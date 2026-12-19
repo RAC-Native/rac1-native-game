@@ -220,7 +220,11 @@ void hum_and_switches(uint32_t m, uint32_t pv) {
         sw(pv + 0x14, static_cast<uint32_t>(moby_sound_play(0, 5, lwu(pv + 0x84), SOUND_SET)));
     if (lbu(m + 0x20) == 1 && sub_0028d8c0(lwu(pv + 0x84), lw(pv + 0x80)) == 0)
         sw(pv + 0x80, static_cast<uint32_t>(moby_sound_play(1, 5, lwu(pv + 0x84), SOUND_SET)));
+#if defined(__WIIU__)
     if (timer_tick_i16(ee_ref<int16_t>(pv + 0x12)) != 0 && lbu(m + 0x20) == 2) recharge(m, pv);
+#else
+    if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x12))) != 0 && lbu(m + 0x20) == 2) recharge(m, pv);
+#endif
     for (uint32_t k = 0; k < 4; ++k) {
         const int32_t idx = lw(pv + k * 4);
         if (idx == -1) continue;
@@ -283,7 +287,11 @@ void class655_update(uint32_t m) {
         bool in_area = false, grounded = false;
         if (state == 1) {
             grounded = class655_hero_grounded() != 0;
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x10)) != 0) {  // charged: striking (state 2)
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x10))) != 0) {  // charged: striking (state 2)
+#endif
                 sh(pv + 0x12, static_cast<uint32_t>(seconds(lwc1(words(4)))));
                 sb(m + 0x20, 2);
                 if (lwu(pv + 0x84) != 0) {
@@ -346,7 +354,11 @@ void class655_update(uint32_t m) {
             held = 0;
         }
         sw(pv + 0x8c, held);
+#if defined(__WIIU__)
         bool up = timer_tick_i16(ee_ref<int16_t>(pv + 0x12)) != 0;
+#else
+        bool up = timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x12))) != 0;
+#endif
         if (!up) {
             if (point_in_box_ref(hero_view().pos, lw(pv + 0x70)) != 0 && hero_view().half_30e == 0) up = true;
             else if (point_in_box_ref(hero_view().pos, lw(pv + 0x128)) != 0) up = true;
@@ -508,7 +520,11 @@ void class655_arcs(uint32_t m) {
         }
         const uint32_t timer = words(0xf8) + j * 2;
         const uint32_t p0 = arc(0x470) + j * 0x50;
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(timer)) != 0) {
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(timer))) != 0) {
+#endif
             sh(timer, static_cast<uint32_t>(frame_scale_i(lh(words(0x108) + j * 2))));
             sh(words(0x100) + j * 2, 0);
             const float pitch = rand_range_signed_f(u2f(0x3f060a92u), u2f(0x3f860a92u));

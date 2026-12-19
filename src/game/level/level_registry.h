@@ -171,10 +171,12 @@ const LevelRegistry* registry_of(int key);
 // orig: (host) gameplay_load (level_load.cpp), once the level data is laid out: the base registry built from the gameplay file
 // unpacked at EE `gameplay`
 void registry_level_loaded(uint32_t gameplay);
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
 // (a big-endian host: the gameplay file's unpacked size, wad_decompress's result, so registry_level_loaded copies that many
 // bytes out in the PS2's order and not all of EE memory above it - 1.15 s a level on the Wii U, 2026-12-10)
 void registry_gameplay_bytes(uint32_t n);
+#endif
 #endif
 // orig: (host) how many levels have loaded (registry_level_loaded's calls): the rollback's barrier (src/host/sim_state.h)
 uint32_t registry_loads();

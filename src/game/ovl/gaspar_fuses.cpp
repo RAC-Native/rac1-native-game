@@ -155,7 +155,11 @@ void gas_class1172_update_l9(uint32_t m) {
             return;
         }
         case 2:
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x74)) == 0) return;
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x74))) == 0) return;
+#endif
             set_off(lw(pv + 0x70));
             sb(m + 0x20, 3);
             return;
@@ -293,7 +297,11 @@ void gas_class1181_update_l9(uint32_t m) {
                 vec3_add(V(pos), V(pos), a);
                 turn_to(m, from, vec2_distance(V(pos), V(from + 0x10)), 0.5f);
             }
+#if defined(__WIIU__)
             if (timer_tick_i16(ee_ref<int16_t>(pv + 0x6a)) == 0) return;
+#else
+            if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x6a))) == 0) return;
+#endif
             set_off(lw(pv + 0x60));
             set_off(lw(pv + 0x64));
             sb(m + 0x20, 3);

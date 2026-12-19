@@ -22,7 +22,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__)
 int16_t& h16(uint32_t a) { return ee_ref<int16_t>(a); }
+#else
+int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
+#endif
 int32_t trunc_i32(float f) { return static_cast<int32_t>(f2u(eer::cvt_w(f))); }
 }  // namespace
 

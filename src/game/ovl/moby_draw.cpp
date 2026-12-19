@@ -17,6 +17,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/enhance/packet_rings.h>
 #include <game/ovl/ovl_common.h>
+#if defined(__WIIU__)
 #include <game/ovl/moby_pass.h>
 #include <game/ovl/vu0_macro.h>
 #include <game/ovl/vu0_regs.h>
@@ -24,12 +25,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#else
+#include <game/ovl/vu0_macro.h>
+#include <game/ovl/vu0_regs.h>
+#endif
 
 namespace rac1 {
 
 // orig: (host) the MRP scene state's observer of the draw loop (mrp_scene.h); null: nothing
 MobyDrawObserver g_moby_draw_observer = nullptr;
+#if defined(__WIIU__)
 float g_moby_lod_read_scale = 1.0f;
+#endif
 uint32_t g_moby_draw_mscal = 0;
 uint32_t g_moby_draw_lod = 0;
 MobyDrawSkip g_moby_draw_skip = nullptr;
@@ -74,6 +81,7 @@ void chain_gs_state(uint32_t& sp) {
     sq(sp + 0x10, lq(SPR + 0x3f10));
 }
 
+#if defined(__WIIU__)
 // orig: (host) the MRP-only pass (moby_pass.h): the moby's parts as the loop builds them, for the observer
 std::vector<MobyDrawPart> g_parts;
 MobyDrawPart g_part;  // the part being built (its MSCAL ends it)
@@ -130,6 +138,13 @@ template <class FL>
 uint32_t draw_loop(FL& fl, uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t a3_in) {
     // orig: (host) the MRP-only pass: the parts given to the observer (`mrp`), the mobys' chain parts written or not (`chain`)
     const bool mrp = g_moby_pass_mrp, chain = !mrp || g_moby_pass_mrp_verify;
+#else
+}  // namespace
+
+// orig: 0x002559c0 -- the transliteration (the reference: moby_draw_fast.cpp picks it or moby_draw_hand.cpp's form)
+uint32_t moby_draw_loop_tr(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t a3_in) {
+    LocalFlags fl(regs());  // (host: the ops' flags in locals, the VU0's written back at the return: the same values)
+#endif
     Vf* const v = vf();
     uint32_t s8 = a0_in - 0x100;
     const uint32_t s5 = (static_cast<uint32_t>(a2_in) << 8) + a0_in;  // the list's end
@@ -237,7 +252,11 @@ uint32_t draw_loop(FL& fl, uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32
     Vf t3v;  // t3 as QMFC2 of vf1 left it (the deferred path)
 
 L_255d18:
+#if defined(__WIIU__)
     v0 = sx(static_cast<uint32_t>(lh(s8 + 0x132) > 0 ? lod_read(s8 + 0x100, lh(s8 + 0x132), 0x7fff) : lh(s8 + 0x132)));  // (the next moby's)
+#else
+    v0 = sx(static_cast<uint32_t>(lh(s8 + 0x132)));
+#endif
     s8 += 0x100;
     v[1] = vu0m::lqc2(s8);
     if (s8 == s5) goto L_2566e0;
@@ -313,10 +332,12 @@ L_255e48:
     }
     g_moby_draw_parts = MobyDrawParts{};  // (host)
     chain_begin = sp;
+#if defined(__WIIU__)
     if (mrp) {
         g_parts.clear();
         g_part = MobyDrawPart();
     }
+#endif
     at = sx(static_cast<uint32_t>(lw(static_cast<uint32_t>(a3) + 0x3a00)));
     s2 = 2;
     v[18] = vu0m::lqc2(s8 + 0x10);
@@ -373,7 +394,11 @@ L_255e48:
     s1 = lwu(s8 + 0x24);
     t7 = lbu(s8 + 0x73);
     t1 = t1 + SPR + 0x2600;
+#if defined(__WIIU__)
     at = static_cast<uint32_t>(lod_read(s8, static_cast<int32_t>(lbu(s8 + 0x72)), 0xff));
+#else
+    at = lbu(s8 + 0x72);
+#endif
     t0 = qlo(v[1]);
     if (t7 != 0) goto L_256b20;
 L_255fd0:
@@ -611,11 +636,14 @@ L_2564c8:
     g_moby_draw_parts.group[pg] = MobyDrawParts::Group{0, sp, 0, s4 < 0 ? 0x28du : 0x129u, static_cast<uint32_t>(s3) & 0xffffu};
     // the chain, a part per packet of the class's mesh (s1..s0, 0x10 each): the matrices (the
     // first two parts, VU1 0x129 / 0x28d by turns), the vertex data references, the program call
+#if defined(__WIIU__)
     // (host: the MRP-only pass computes the same positions, the records' words, without writing the chain's: `chain`)
+#endif
     do {
         ++g_moby_draw_parts.group[pg].count;  // (host)
         s4 = -s4;
         if (s2 > 0) {
+#if defined(__WIIU__)
             --s2;
             const uint32_t dest = s4 > 0 ? 0x28d : 0x129;
             if (chain) {
@@ -627,11 +655,21 @@ L_2564c8:
                 sh(sp + 0xc, dest);
             }
             if (mrp) part_matrix(dest, &v[15]);
+#else
+            sq(sp, t1q);
+            --s2;
+            vu0m::sqc2(sp + 0x10, v[15]);
+            vu0m::sqc2(sp + 0x20, v[16]);
+            vu0m::sqc2(sp + 0x30, v[17]);
+            vu0m::sqc2(sp + 0x40, v[18]);
+            sh(sp + 0xc, s4 > 0 ? 0x28d : 0x129);
+#endif
             sp += 0x50;
         }
         {
             const uint32_t n = lwu(s1 + 8), d = lwu(s1 + 0xc);
             uint32_t p = sp + 0x20;
+#if defined(__WIIU__)
             if (chain) {
                 sq(sp, t2q);
                 sq(sp + 0x10, t3q);
@@ -660,6 +698,33 @@ L_2564c8:
         s1 += 0x10;
         sp += 0x10;
         if (s2 > 0 && t6 != 0) {  // the first part of a faded / alpha-tested moby: its GS state
+#else
+            sq(sp, t2q);
+            sq(sp + 0x10, t3q);
+            sw(t8, (n << 4) | (d & 0xff));
+            sw(t8 + 4, p);
+            sb(sp + 0xe, d >> 24);
+            sb(sp + 0x1e, d >> 24);
+            sh(sp, (d >> 8) & 0xff);
+            sh(sp + 0x10, (d >> 16) & 0xff);
+            t8 += 8;
+            p += ((d >> 16) & 0xff) << 4;
+            sw(sp + 4, p);
+            p += ((d >> 8) & 0xff) << 4;
+            sw(sp + 0x14, p);
+            sp = p;
+        }
+        {
+            const uint64_t r = ld(s1);
+            s1 += 0x10;
+            sq(sp, t4q);
+            sp += 0x10;
+            sw(sp - 0xc, static_cast<uint32_t>(r));
+            sh(sp - 0x10, static_cast<uint32_t>(r >> 32));
+        }
+        if (s2 > 0 && t6 != 0) {  // the first part of a faded / alpha-tested moby: its GS state
+            chain_gs_state(sp);
+#endif
             g_moby_draw_parts.group[pg].gs_tag = sp;  // (host)
             Q128 g;
             if ((t6 & 0x200) != 0) {
@@ -669,6 +734,7 @@ L_2564c8:
                 g = lq(SPR + 0x3f30);
                 g.lo = sx(static_cast<uint32_t>(g.lo) + (static_cast<uint32_t>(t6) << 4) - 0x600);
             }
+#if defined(__WIIU__)
             if (chain) {
                 chain_gs_state(sp);
                 sq(sp + 0x20, g);
@@ -695,6 +761,20 @@ L_2564c8:
             sp += 0x10;
         }
         if (mrp) part_gs(g);  // (host: a DIRECT after the last MSCAL: the shadow mesh's first part's, if one follows)
+#else
+            sq(sp + 0x20, g);
+            sp += 0x30;
+        }
+        sq(sp, t5q);
+        sp += 0x10;
+        sh(sp - 4, static_cast<uint32_t>(s3));
+    } while (s1 != s0);
+    if (t6 != 0) {  // the GS state put back
+        chain_gs_state(sp);
+        g_moby_draw_parts.put_back = sp;  // (host)
+        const Q128 g = (t6 & 0x200) != 0 ? lq(SPR + 0x3f20) : lq(SPR + 0x3f30);
+        sq(sp + 0x20, g);
+#endif
         sp += 0x30;
     }
     sd(t8, 0);
@@ -707,6 +787,7 @@ L_256668: {
     t8 &= 0x2c00;
     n >>= 4;
     spr_dma_from(t9, t8, n);
+#if defined(__WIIU__)
     if (!chain && sp != chain_begin) {  // (host: the MRP-only pass: the moby's range one NEXT over it)
         sw(chain_begin, 0x20000000u);
         sw(chain_begin + 4, sp);
@@ -715,6 +796,9 @@ L_256668: {
     }
     if (g_moby_draw_observer != nullptr)  // (host)
         g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u, mrp ? g_parts.data() : nullptr, mrp ? static_cast<uint32_t>(g_parts.size()) : 0u);
+#else
+    if (g_moby_draw_observer != nullptr) g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u);  // (host)
+#endif
     t9 += n << 4;
     t8 += SPR;
 }
@@ -769,7 +853,11 @@ L_256840: {
     t3 = sx(static_cast<uint32_t>(lw(r + 0xc)));
     t6 = lhu(s8 + 0x34);
     a3 = (t1 << 1) + SPR;
+#if defined(__WIIU__)
     at = sx(static_cast<uint32_t>(lh(s8 + 0x32) > 0 ? lod_read(s8, lh(s8 + 0x32), 0x7fff) : lh(s8 + 0x32)));
+#else
+    at = sx(static_cast<uint32_t>(lh(s8 + 0x32)));
+#endif
     s3 = sx(static_cast<uint32_t>(lh(r + 0xa)));
     r += 0x10;
     sw(SPR + 0x3ef0, r);
@@ -895,7 +983,11 @@ L_256a78:
     s5_hi = static_cast<uint32_t>(t5);
     goto L_255d18;
 L_256a90:  // its shadow not seen: the moby drawn now
+#if defined(__WIIU__)
     at = sx(static_cast<uint32_t>(lh(s8 + 0x32) > 0 ? lod_read(s8, lh(s8 + 0x32), 0x7fff) : lh(s8 + 0x32)));
+#else
+    at = sx(static_cast<uint32_t>(lh(s8 + 0x32)));
+#endif
     if (s3 == 0) goto L_255d18;
     at = sx((static_cast<uint32_t>(at) << 10) - static_cast<uint32_t>(t3));
     v[1] = t3v;
@@ -994,6 +1086,7 @@ L_256b50: {  // the shadow mesh (class +6 / +7 packets): flattened along the lig
         ++g_moby_draw_parts.group[pg].count;  // (host)
         s4 = -s4;
         if (s2 > 0) {
+#if defined(__WIIU__)
             --s2;
             const uint32_t dest = s4 > 0 ? 0x28d : 0x129;
             if (chain) {
@@ -1005,11 +1098,21 @@ L_256b50: {  // the shadow mesh (class +6 / +7 packets): flattened along the lig
                 sh(sp + 0xc, dest);
             }
             if (mrp) part_matrix(dest, &v[15]);
+#else
+            sq(sp, t1q);
+            --s2;
+            vu0m::sqc2(sp + 0x10, v[15]);
+            vu0m::sqc2(sp + 0x20, v[16]);
+            vu0m::sqc2(sp + 0x30, v[17]);
+            vu0m::sqc2(sp + 0x40, v[18]);
+            sh(sp + 0xc, s4 > 0 ? 0x28d : 0x129);
+#endif
             sp += 0x50;
         }
         {
             const uint32_t n = lwu(s1 + 8), d = lwu(s1 + 0xc);
             uint32_t p = sp + 0x30;
+#if defined(__WIIU__)
             if (chain) {
                 sq(sp, t2q);
                 sq(sp + 0x10, t3q);
@@ -1045,6 +1148,37 @@ L_256b50: {  // the shadow mesh (class +6 / +7 packets): flattened along the lig
         s1 += 0x10;
         sp += 0x20;
         if (mrp) part_end(static_cast<uint32_t>(s3) & 0xffff);
+#else
+            sq(sp, t2q);
+            sq(sp + 0x10, t3q);
+            sq(sp + 0x20, t4q);
+            sw(t8, (n << 4) | (d & 0xff));
+            sw(t8 + 4, p);
+            sb(sp + 0xe, d >> 24);
+            sb(sp + 0x1e, d >> 24);
+            sb(sp + 0x2e, d >> 24);
+            sh(sp, (d >> 8) & 0xff);
+            sh(sp + 0x10, (d >> 16) & 0xff);
+            sh(sp + 0x20, (d >> 16) & 0xff);
+            t8 += 8;
+            p += ((d >> 16) & 0xff) << 4;
+            sw(sp + 4, p);
+            p += ((d >> 8) & 0xff) << 4;
+            sw(sp + 0x14, p);
+            p += ((d >> 16) & 0xff) << 4;
+            sw(sp + 0x24, p);
+            sp = p;
+        }
+        const uint64_t r = ld(s1);
+        s1 += 0x10;
+        sq(sp, t5q);
+        sp += 0x10;
+        sw(sp - 0xc, static_cast<uint32_t>(r));
+        sh(sp - 0x10, static_cast<uint32_t>(r >> 32));
+        sq(sp, t6q);
+        sp += 0x10;
+        sh(sp - 4, static_cast<uint32_t>(s3));
+#endif
     } while (s1 != s0);
     sd(t8, 0);
     t8 += 0x10;
@@ -1052,6 +1186,7 @@ L_256b50: {  // the shadow mesh (class +6 / +7 packets): flattened along the lig
 }
 }
 
+#if defined(__WIIU__)
 }  // namespace
 
 // orig: 0x002559c0 -- the transliteration (the reference: moby_draw_fast.cpp picks it or moby_draw_hand.cpp's form)
@@ -1076,4 +1211,5 @@ uint32_t moby_draw_loop(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t 
 }
 #endif
 
+#endif
 }  // namespace rac1

@@ -18,6 +18,7 @@ bool enabled() {
         return e == nullptr || std::atoi(e) != 0;
     }();
     return on;
+#if defined(__WIIU__)
 }
 // RAC1_PALETTE_BLEND_DIRECT (default 1; 0 for A/B): the texels read and written through one host pointer each, without the
 // clamps, when they cannot change anything (direct_ok)
@@ -43,6 +44,7 @@ bool direct_ok(uint32_t a0, uint32_t a1, uint32_t a3, uint32_t groups) {
     if (a0 == 0 || a1 == 0 || a3 == 0 || a0 > kTop - nw || a1 > kTop - ni || a3 > kTop - ni) return false;
     const auto apart = [](uint32_t x, uint32_t nx, uint32_t y, uint32_t ny) { return x + nx <= y || y + ny <= x; };
     return apart(a0, nw, a1, ni) && apart(a0, nw, a3, ni);
+#endif
 }
 }  // namespace
 

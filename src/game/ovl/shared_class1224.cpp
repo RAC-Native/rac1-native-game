@@ -370,14 +370,22 @@ void class1224_update(uint32_t m) {
         break;
     }
     case 2:
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv + 0x10)) != 0) {
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x10))) != 0) {
+#endif
             sb(m + 0x20, 3);
             sh(pv + 0x10, static_cast<uint32_t>(frame_scale_i(lh(pv + 4))));
             class1224_bolt(m);
         }
         break;
     case 3:
+#if defined(__WIIU__)
         if (timer_tick_i16(ee_ref<int16_t>(pv + 0x10)) != 0) {
+#else
+        if (timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x10))) != 0) {
+#endif
             int32_t frames = lh(pv + 4);
             if (lh(pv + 6) != 0) {
                 sb(m + 0x20, 2);

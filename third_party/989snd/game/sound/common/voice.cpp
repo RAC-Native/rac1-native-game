@@ -54,6 +54,7 @@ void Voice::DecodeSamples() {
       }
     }
 
+#if defined(__WIIU__)
     mNAX++;
 
     if ((mNAX & 0x7) == 0) {
@@ -86,6 +87,7 @@ void Voice::DecodeState() {
 
   while (mDecodeBuf.Size() < 16) {
     mDecodeBuf.PushSkip(4);
+#endif
     mNAX++;
 
     if ((mNAX & 0x7) == 0) {
@@ -223,6 +225,7 @@ s16Output Voice::Run(float* hp) {
 
   return s16Output{left, right};
 }
+#if defined(__WIIU__)
 // rac1 (host): Run's state for `n` samples (Synth::TickState): the noise's and the samples' values not made, nor the
 // last sample (the 5.1 / 7.1 placement's), nor the volumes' ramps (nothing but the samples reads them)
 bool Voice::RunState(int n) {
@@ -242,4 +245,5 @@ bool Voice::RunState(int n) {
   }
   return true;
 }
+#endif
 }  // namespace snd

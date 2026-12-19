@@ -1495,12 +1495,19 @@ uint32_t graphics_text(int32_t id) {
         else if (k == RT_HELP_NOW) s = what + " " + rt[gs_.rp_pause ? 5 : 6];
         else s = what + " " + rt[gs_.rp_pause ? 5 : 7];  // (Later's help, the one shown first: the pause menu's warning too)
         const uint32_t at = R_STRINGS + R_OFFSETS[k];
+#if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
         // (a big-endian host keeps native words: the text's bytes put at their places, as strncpy pads them with zeros)
         const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
         std::string text(size, '\0');
         std::strncpy(text.data(), s.c_str(), size - 1);
         ee_copy_in(at, text.data(), size);
+#else
+        char* p = static_cast<char*>(ee_ram_ptr(at));
+        const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
+        std::strncpy(p, s.c_str(), size - 1);
+        p[size - 1] = 0;
+#endif
 #else
         char* p = static_cast<char*>(ee_ram_ptr(at));
         const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
@@ -1540,8 +1547,14 @@ uint32_t graphics_text(int32_t id) {
         slot = string_slot(k);
     }
     const uint32_t at = STRINGS + static_cast<uint32_t>(slot) * STRING_SIZE;
+#if defined(__WIIU__)
     ee_zero(at, STRING_SIZE);  // (the PS2's bytes: a big-endian host's words hold them swizzled)
     ee_copy_in(at, s.c_str(), std::min<size_t>(s.size(), STRING_SIZE - 1));
+#else
+    char* p = static_cast<char*>(ee_ram_ptr(at));
+    std::strncpy(p, s.c_str(), STRING_SIZE - 1);
+    p[STRING_SIZE - 1] = 0;
+#endif
     return at;
 }
 
@@ -1947,7 +1960,11 @@ void graphics_main_menu_install() {
     static constexpr int32_t PRESET_HELPS[] = {H_NG_CURRENT, H_NG_ORIGINAL, H_NG_LOW, H_NG_MEDIUM, H_NG_HIGH};
     static constexpr uint32_t PRESET_PICS[] = {PIC_GFX, PIC_ORIGINAL, PIC_GFX, PIC_GFX, PIC_GFX};
     window_build(POP2_PAGE, opt, TEXT_FIRST + T_GRAPHICS, POP2_ENTRIES, POP2_HELP, POP2_PICTURES, 5, PRESET_NAMES, PRESET_HELPS, PRESET_PICS, ng, 3, ROOT_PAGE, POP_PAGE);
+#if defined(__WIIU__)
 #if !defined(__WIIU__)  // (the Wii U: no updates from the game)
+    update_menu_main_install();
+#endif
+#else
     update_menu_main_install();
 #endif
     exit_menu_install();  // (the main menu's Exit, below Updates)

@@ -7,9 +7,11 @@
 
 #include <game/hero/hero.h>
 #include <game/ovl/cutscene.h>
+#if defined(__WIIU__)
 
 #include <cstdio>
 #include <cstdlib>
+#endif
 #include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/region_core.h>
@@ -227,10 +229,12 @@ void cutscene_update() {
         }
     }
     if (end != 0) {
+#if defined(__WIIU__)
         if (std::getenv("RAC1_CUTSCENE_LOG") != nullptr)  // (testing: why a scene ended)
             std::printf("[cutscene] scene %d ended: frame %d of %d, dialog frame %d, fade %.3f, pad %08x %016llx, flags %d %d %d %d\n",
                         lw(SC + 0x30), lw(SC + 0x34), lh(SC + 0x40), lh(SC + 0x48), lwc1(OV(0x0015f3fc)), lwu(PAD + 0x1a4),
                         static_cast<unsigned long long>(ld(PAD + 0x1a0)), lw(0x0015eea0), lw(0x0015ee20), lw(0x0015eed8), lw(0x0015ed84));
+#endif
         cutscene_end();
     } else {
         if (!(lw(SC + 0x38) < (lw(0x0015ed80) != 0 ? 0x50 : 0x60))) {

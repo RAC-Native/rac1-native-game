@@ -91,11 +91,15 @@ std::vector<std::pair<std::string, std::filesystem::path>> files_under(const std
     for (auto it = std::filesystem::recursive_directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec);
          !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
+#if defined(__WIIU__)
         // (the path under `dir` by its prefix - the iterator's paths are `dir` / ...; the Wii U's std::filesystem::relative gives "" -,
         // relative() otherwise)
         const std::string full = it->path().generic_string(), base = dir.generic_string() + "/";
         out.emplace_back(full.compare(0, base.size(), base) == 0 ? full.substr(base.size()) : std::filesystem::relative(it->path(), dir, ec).generic_string(),
                          it->path());
+#else
+        out.emplace_back(std::filesystem::relative(it->path(), dir, ec).generic_string(), it->path());
+#endif
     }
     std::sort(out.begin(), out.end());
     return out;

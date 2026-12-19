@@ -12,7 +12,9 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#if defined(__WIIU__)
 #include <io/host_endian.h>
+#endif
 #include <cstring>
 #include <map>
 
@@ -60,7 +62,9 @@ Japanese* japanese() {
             if (disc_read(d->base + 1500, 6, g_jp.toc.data())) {
                 std::memcpy(&magic, g_jp.toc.data(), 4);
                 std::memcpy(&size, g_jp.toc.data() + 4, 4);
+#if defined(__WIIU__)
                 le_fix_fields(magic, size);  // (the disc's little-endian words)
+#endif
             }
             if (magic == 1 && size > 8 && static_cast<uint32_t>(size) <= TOC_BYTES) {
                 g_jp.disc = d;
@@ -76,7 +80,9 @@ Japanese* japanese() {
 uint32_t word(const std::vector<uint8_t>& b, uint32_t at) {
     uint32_t v = 0;
     if (at + 4 <= b.size()) std::memcpy(&v, b.data() + at, 4);
+#if defined(__WIIU__)
     le_fix_field(v);
+#endif
     return v;
 }
 
@@ -91,7 +97,9 @@ const std::vector<uint8_t>* japanese_header(Japanese& jp, int32_t level) {
         if (lsn != 0 && disc_read(jp.disc->base + lsn, 5, h.data())) {
             std::memcpy(&id, h.data(), 4);
             std::memcpy(&size, h.data() + 4, 4);
+#if defined(__WIIU__)
             le_fix_fields(id, size);
+#endif
         }
         if (id != level || size != 0x2434) h.clear();
         it = jp.headers.emplace(level, std::move(h)).first;
@@ -275,7 +283,9 @@ void voice_level_bank(std::vector<uint8_t>& bank) {
         uint32_t off = 0, size = 0;
         std::memcpy(&off, head + 8, 4);
         std::memcpy(&size, head + 12, 4);
+#if defined(__WIIU__)
         le_fix_fields(off, size);
+#endif
         if (size == 0 || size > (16u << 20)) return false;
         const uint32_t first = off / 2048, n = (off % 2048 + size + 2047) / 2048;
         std::vector<uint8_t> b(static_cast<size_t>(n) * 2048);
