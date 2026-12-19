@@ -51,6 +51,8 @@
 #include <game/net/room_menu.h>
 #include <game/net/chat_commands.h>  // (the chat's commands: run at a tick, below)
 #include <game/net/mp_texts.h>
+#include <platform/platform.h>  // (data_dir: the chat's file)
+#include <filesystem>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
@@ -383,7 +385,9 @@ bool travel_on() {
 }
 bool travel_to(int32_t level);  // (below, with transfer_quiet)
 
+void chat_hist_take_locked();  // (the chat's history, below)
 void reset_locked() {
+    if (g.chat_owner == nullptr) chat_hist_take_locked();
     g.phase = Phase::kOff;
     g.session = nullptr;
     g.lockstep.reset();
@@ -2759,11 +2763,71 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
 }
 
 namespace {
+// The chat as the player saw it, kept across sessions (Daino, 19/12: the chat must not go with a session that ends between
+// worlds, at a rejoin, or with a room): every line a session's chat had, in the order they came, numbered here (ChatLine::number
+// is this list's, from 1, not a host's). A session's lines are taken by their host's number, so the earlier lines a later chat of
+// the same session asks for again are not taken twice. RAC1_CHAT_LOG=1 (or a file's path) also writes them to a text file:
+// <data folder>/chat/<date>.txt, one "hh:mm:ss name: text" a line.
+struct ChatHistory {
+    std::deque<ChatLine> lines;
+    uint32_t next = 1;
+    const Session* from = nullptr;  // the session the last lines came from
+    uint32_t from_last = 0;         // its host's number of the last one taken
+    std::FILE* file = nullptr;
+    bool file_tried = false;
+};
+ChatHistory g_hist;
+constexpr size_t kHistKept = 60;
+void chat_file_line(const ChatLine& l) {
+    if (!g_hist.file_tried) {
+        g_hist.file_tried = true;
+        const char* e = std::getenv("RAC1_CHAT_LOG");
+        if (e != nullptr && std::strcmp(e, "0") != 0) {
+            std::filesystem::path path = e;
+            if (std::strcmp(e, "1") == 0) {
+                const std::filesystem::path d = platform::data_dir();
+                char day[16];
+                const std::time_t now = std::time(nullptr);
+                std::strftime(day, sizeof day, "%Y-%m-%d", std::localtime(&now));
+                path = (d.empty() ? std::filesystem::path("chat") : d / "chat") / (std::string(day) + ".txt");
+            }
+            std::error_code ec;
+            if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
+            g_hist.file = std::fopen(path.string().c_str(), "a");
+            std::printf("[mp] chat: %s %s\n", g_hist.file != nullptr ? "written to" : "cannot write", path.string().c_str());
+            std::fflush(stdout);
+        }
+    }
+    if (g_hist.file == nullptr) return;
+    char at[16];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(at, sizeof at, "%H:%M:%S", std::localtime(&now));
+    std::fprintf(g_hist.file, "%s %s: %s\n", at, l.name.c_str(), l.text.c_str());
+    std::fflush(g_hist.file);
+}
+// (under the lock) the current chat's new lines into the history
+void chat_hist_take_locked() {
+    if (g.chat == nullptr || g.chat_session == nullptr) return;
+    if (g_hist.from != g.chat_session) {
+        g_hist.from = g.chat_session;
+        g_hist.from_last = 0;
+    }
+    for (const ChatLine& l : g.chat->lines()) {
+        if (l.number <= g_hist.from_last) continue;
+        g_hist.from_last = l.number;
+        ChatLine c = l;
+        c.number = g_hist.next++;
+        chat_file_line(c);
+        g_hist.lines.push_back(std::move(c));
+        if (g_hist.lines.size() > kHistKept) g_hist.lines.pop_front();
+    }
+}
 // (under the lock) the chat, when there is one and its session is the one it was made for. A lobby's chat is checked against the
 // lobby's session as it is now before the session is touched: a menu may have reset the lobby since its last frame
 bool chat_valid_locked() {
     if (g.chat == nullptr || g.chat_session == nullptr) return false;
     if (g.chat_owner != nullptr && g.chat_probe != nullptr && g.chat_probe() != g.chat_session) {
+        chat_hist_take_locked();
         g.chat.reset();
         g.chat_session = nullptr;
         g.chat_owner = nullptr;
@@ -2811,15 +2875,16 @@ bool net_play_chat_command(const std::string& text) {
 }
 std::vector<ChatLine> net_play_chat() {
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (!chat_valid_locked()) return {};
-    return {g.chat->lines().begin(), g.chat->lines().end()};
+    if (chat_valid_locked()) chat_hist_take_locked();
+    return {g_hist.lines.begin(), g_hist.lines.end()};
 }
 
 bool net_play_chat_session(Session* session, const void* owner, Session* (*probe)()) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.chat != nullptr && g.chat_owner != nullptr && (session == nullptr || g.chat_session != session || g.chat_owner != owner)) {
-        std::printf("[mp] chat: off (%s), %zu lines gone\n", session == nullptr ? "the lobby's session ended" : "the lobby's session was replaced",
-                    g.chat->lines().size());
+        chat_hist_take_locked();
+        std::printf("[mp] chat: off (%s), %zu lines kept\n", session == nullptr ? "the lobby's session ended" : "the lobby's session was replaced",
+                    g_hist.lines.size());
         std::fflush(stdout);
         g.chat.reset();
         g.chat_session = nullptr;
